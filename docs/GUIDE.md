@@ -1,4 +1,4 @@
-# Welcome to AGY-Nexus MCP
+# Welcome to AGY-Nexus MCP (`v4.4.0`)
 
 If you are seeing **AGY-Nexus MCP** for the first time, think of it as a quiet control room that connects your mobile or browser Gemini chat directly to your local coding workstation—without opening your workspace to the public internet or burning top-tier model credits on routine tasks.
 
@@ -6,71 +6,68 @@ This guide explains what AGY-Nexus MCP does in everyday language and translates 
 
 ---
 
-## Three Everyday Payoffs
+## Everyday Payoffs
 
-1. **Steer your local Antigravity coding workstation from Gemini on a phone or web browser (`ag-bridge-mcp`)**  
+1. **Steer your local Antigravity coding workstation from Gemini on a phone or web browser (`Nexus Server`, `15` tools)**  
    Read files, inspect git diffs, review screenshots, and send a structured handoff back to your desktop IDE while away from your desk—protected behind a secret URL and a spoken or typed passphrase.
 
-2. **See real Gemini and Claude Quota & Resets Percentage Left plus API equivalent value alongside `Plus` / `Pro` / `Ultra 5x` / `Ultra 20x` subscriptions in one calm dashboard**  
-   Instead of guessing how much headroom remains in your subscription pools, open `/web` (or ask Gemini directly) to view live `100%` down to `0%` bars, reset countdowns, and what the same token volume would cost at public API rates.
+2. **Watch `Gemini IDE Pool`, `Partner IDE Pool`, and `Gemini API Budget` in one unified `Live Quota & Burndown` card**  
+   Instead of guessing how much headroom remains, open `/web` (or ask Gemini directly) to see the three-up **Pool Split** (`▾ 5h` / `△ 7d` G/P splits), the 2-row × 3-column **Live Quota & Burndown** panel with `100%` down to `0%` bars, reset countdowns, and editable **Limits** (`$5` / `$20` / `$70` defaults), alongside estimated API value compared to `Plus`, `Pro`, `Ultra 5x`, and `Ultra 20x` plans.
 
-3. **Route everyday scouting, doc updates, and routine code edits to faster lower-cost helper models with clean Model Routing Checks**  
-   Keep directory scans, test runs, documentation edits, and straightforward wiring on nimble helper agents while reserving heavier reasoning models for system architecture, concurrency, and independent security review.
+3. **Offload diff checks onto `API Code Review` and keep routine edits on `Hydrogen 4` / `Neon 4`**  
+   Use single-shot **API Code Review** (`praxis_cloud_review`) on your **Gemini API Budget** at zero IDE pool cost, rely on deterministic 4-line **Run Advisor** launch cards on every check-in, and verify with **Model Routing Checks** that scouting, docs, and routine wiring stayed on nimble helper tiers.
 
 ---
 
 ## Builder Shorthand, Translated
 
-### 1. Two-Doorway Setup
+### 1. Two-Doorway Setup (`26` MCP Tools)
 
 AGY-Nexus MCP separates **remote access** from **local IDE indexing** using two distinct doorways so each environment gets only the access it needs:
 
-- **External Locked Doorway (`ag-bridge-mcp`)**:  
+- **Nexus Server (`ag-bridge-mcp`, `15` remote tools)**:  
   Built for Google Gemini (Mobile and Web) and remote MCP clients. Over HTTP, it listens on `BIND_HOST=0.0.0.0` port `8765` behind a random 12-character subdomain and 48-character path (`https://ag-{SUBDOMAIN_HASH}.<your-domain>/{PATH_SECRET}/mcp`). Every private read or handoff tool stays locked until you verify your passphrase.
-  - **Container `--stdio` option**: For local MCP clients (VS Code, Copilot CLI, Claude Code, or MCP Inspector), you can launch the public OCI image (`ghcr.io/frankxlt/agy-nexus-mcp:4.3.0 --stdio`) over standard input/output with zero `stdout` banners and no `PATH_SECRET` needed. Without `PASS_HASH`, safe catalog tools such as `list_models_and_agents` work right away while private workspace tools stay fail-closed.
-- **Local Workstation IDE Doorway (`agy-praxis-mcp`)**:  
-  Built for your Antigravity IDE and local subagents running on the same machine. It connects locally at `/praxis/{PRAXIS_MCP_TOKEN}/mcp` (with backward-compatible `/polyglot/{POLYGLOT_MCP_TOKEN}/mcp` support) or via `--stdio` (`python3 -m agy_nexus.tools_praxis --stdio`). `PRAXIS_MCP_TOKEN` is derived deterministically from `PATH_SECRET` (`HMAC-SHA256(PATH_SECRET, "agy-praxis-mcp-v1")[:48]`) and strictly rejects reverse-proxy headers, browser `Origin` headers, public `Host` names, and non-private client IPs.
-- **Loopback Host Companion (`agy-host-bridge.service`)**:  
-  Runs strictly on `127.0.0.1:8098` (authenticated by `HOST_BRIDGE_TOKEN` in `X-Bridge-Token`) whenever the MCP server needs to wake an Antigravity chat session, register a new project, or inspect host worktree state.
+  - **Container `--stdio` option**: For local MCP clients (VS Code, Copilot CLI, Claude Code, or MCP Inspector), launch `ghcr.io/frankxlt/agy-nexus-mcp:4.4.0 --stdio` over standard input/output with zero `stdout` banners and no `PATH_SECRET` needed. Without `PASS_HASH`, safe catalog tools such as `list_models_and_agents` work right away while private workspace tools stay fail-closed.
+- **Praxis IDE Tools (`agy-praxis-mcp`, `11` local IDE tools)**:  
+  Built for your Antigravity IDE and local subagents running on the same machine (`polyglot_map`, `polyglot_search`, `polyglot_outline`, `<repo-slug>-NN` handoffs, Selective Relay reads, `praxis_review_bundle`, and `praxis_cloud_review`). It connects locally at `/praxis/{PRAXIS_MCP_TOKEN}/mcp` (with backward-compatible `/polyglot/{POLYGLOT_MCP_TOKEN}/mcp` support) or via `--stdio` (`python3 -m agy_nexus.tools_praxis --stdio`). `PRAXIS_MCP_TOKEN` is derived deterministically from `PATH_SECRET` and strictly rejects reverse-proxy headers, browser `Origin` headers, public `Host` names, and non-private client IPs.
+- **Agy Launcher (`agy-host-bridge.service`)**:  
+  Runs strictly on `127.0.0.1:8098` (authenticated by `HOST_BRIDGE_TOKEN` in `X-Bridge-Token`) whenever the MCP server wakes an Antigravity chat session, registers a new project, inspects host worktree state, or checks `background_api_run` capability.
 
 ### 2. Thirty-Minute Passphrase Lock
 
-Even if someone somehow guessed your random URL, the external doorway stays shut behind an inactivity deadbolt:
+Even if someone guessed your random URL, the external doorway stays shut behind an inactivity deadbolt:
 
-- **Configurable lock timer (`TTL_SECONDS`)**: Set `TTL_SECONDS=1800` in `/home/dev/.config/ag-bridge-mcp/secrets.env` (`0600` permissions) for a **30-minute inactivity lock**. The default generated by `scripts/init_secrets.py` is `7200` seconds (2 hours), and the enforced minimum floor is `300` seconds (5 minutes).
+- **Configurable lock timer (`TTL_SECONDS`)**: Set `TTL_SECONDS=1800` in `~/.config/ag-bridge-mcp/secrets.env` (`0600` permissions) for a **30-minute inactivity lock**. The default generated by `scripts/init_secrets.py` is `7200` seconds (2 hours), and the enforced minimum floor is `300` seconds (5 minutes).
 - **Spoken or typed SHA-256 verification**: Your passphrase is never stored in plain text—only its `PASS_HASH` (64-character SHA-256 digest). Input normalization strips punctuation and ignores letter case, so speaking your phrase into Gemini on a phone unlocks the bridge just as reliably as typing it.
 - **Explicit lock**: You can also lock the bridge on demand at any time with `lock_bridge`.
 
-### 3. Quota & Resets Percentage Left
+### 3. Live Quota & Burndown, `Gemini API Budget` & Caliper Share Bars
 
-The `/web` dashboard (and the `get_session_tree` / `list_models_and_agents` MCP tools) turns raw session logs into clear remaining-headroom gauges:
+The `/web` Analytics studio turns raw session logs and live Language Server quota snapshots into calm, readable gauges:
 
-- **Live `100%` down to `0%` bars**: Each model pool displays how much capacity remains right now alongside clear status labels:
-  - `OK` — plenty of headroom left in the current window
-  - `LOW LEFT` — getting low; shift routine edits to lighter helper tiers
-  - `NEAR LIMIT` — nearly exhausted; hold remaining capacity for critical fixes or wait for the reset countdown
-- **Reset countdowns**: Shows the exact `resets in ...` window next to each pool so you know when fresh capacity arrives.
-- **Subscription & API equivalent context**: Compares your actual usage and API-rate equivalent value side by side against `Plus`, `Pro`, `Ultra 5x`, and `Ultra 20x` plan tiers, backed by the two-file Price Book (`src/agy_nexus/data/model_catalog.json` and `src/agy_nexus/data/cost_ledger.json`) with optional 1-click upstream updates in `/web`.
+- **Three-Up Row 1 (`Pool Split`)**: Separates routing strategy from reset timers across a foldable-safe 3-up row (**Steps**, **Tokens & Est. $**, and **Pool Split**), showing single-line Gemini vs. Partner `%`, `▾ 5h` and `△ 7d` G/P splits, and the plan target guide (`90/10` on `Ultra 20x`, `75/25` on `Ultra 5x`).
+- **Unified `Live Quota & Burndown` Card (`2` rows × `3` columns)**: Pairs `5h` and `7d` rows across **Gemini IDE Pool**, **Partner IDE Pool**, and **Gemini API Budget**, displaying `% remaining` (`100%` down to `0%`) and `$ remaining` bars, `OK` / `LOW LEFT` / `NEAR LIMIT` / `STALE` / `IDE OFFLINE` / `Not Configured` pills, reset countdowns, tethered `5h`/`7d` burndown trajectories, the **Run Advisor** pill, and an inline **Limits** popover wired to `GET`/`POST /web/api/budget`.
+- **Gemini API Budget (`5h` / `7d` / `28d` Limits)**: Keeps Google AI Studio API spend isolated from your IDE subscription pools with editable rolling caps (defaults `$5` / `$20` / `$70`) and a loose `$1` minimum-headroom start gate (`$0.25` in-flight hold settled at Price Book rates). Without `GEMINI_API_KEY`, the budget cleanly reads `Not Configured`.
+- **API Code Review (`praxis_cloud_review`)**: Sends one bounded diff + symbol-span prompt (`<= 120K` tokens) to `Hydrogen 4` (or `Carbon 4` on security-boundary paths / release closeouts) on the **Gemini API Budget** at zero IDE pool cost and returns a `< 4 KB` verdict (`REVIEWED`, `UNCONFIGURED`, `BUDGET_LOW`, `API_ERROR`, or `NO_CHANGES`).
+- **Caliper Share Bars (`▾` `5h` above, `△` `7d` below)**: **Model Workload**, **Subagent Workload**, and **Top Projects** share unified caliper markers (`▾` trailing `5h` above, `△` trailing `7d` below) regardless of the selected date preset, plus a per-model breakdown when inspecting a single project.
 
-### 4. Model Routing Check
+### 4. Run Advisor Launch Cards & Model Routing Check
 
-Running every small edit through a flagship model drains scarce pool quota fast. A **Model Routing Check** keeps each task matched to the right tier:
+Running every small edit through a flagship model drains scarce pool quota fast. **Run Advisor** and **Model Routing Checks** keep each task matched to the right tier:
 
+- **Run Advisor (`launch_card`)**: Every check-in, session tree, and handoff attaches a deterministic `recommended_setup` and 4-line `launch_card` (Task Size & Path, Recommended Pool & Why, IDE Setup, and Prompt to Paste in IDE) plus `<= 36`-char 1-tap reply chips—also surfaced via the **Run Advisor** pill in **Live Quota & Burndown**. `Start Background API Run` appears only for compact tasks when **Gemini API Budget** headroom is `>= $1` and **Agy Launcher** advertises `background_api_run`.
 - **Live pool check (`quota-router.sh`)**: Run `quota-router.sh status` or `quota-router.sh route <role> json` to inspect active pool cooldowns, main-chat affinity, and `% left` before dispatching work.
-- **Helper tiers for everyday work**:
-  - `flash-scout` — fast multi-file reconnaissance, symbol mapping, and log scanning
-  - `flash-surgeon` — mechanical edits, tests, docs, version bumps, and cohesive file splits
-  - `hydrogen-surgeon` — everyday multi-file feature and API wiring
-  - `neon-surgeon` — CSS layout geometry, client state, and SVG/chart views
-- **Heavier tiers reserved for high-stakes work**:
-  - `argon` (`argon-architect`, `argon-surgeon`, `argon-sentinel`) and `carbon` (`carbon-sentinel`) handle 1M-context blueprints, concurrency, state machines, and orthogonal Tab 1 dual-review at zero Partner pool cost.
-  - `claude-specialist` and `claude-sentinel` (Claude 5.5) stay reserved in Tab 2 for Strike-2 escalations and cross-family security audits.
-- **Intended vs. actual receipts**: Telemetry tracks both each role's intended `targetModel` and the actual model executed—flagging cases like `Intended: Sonnet 5.5 · Ran: 84% Carbon 4 (inherited)` and alerting you with a 1-click GitHub issue link if a brand-new `MODEL_PLACEHOLDER_M*` code appears unmapped.
+- **Active Post-Nov-30 Helper Tiers**:
+  - **Hydrogen 4** (`flash-scout`, `flash-surgeon`, `hydrogen-surgeon`, `flash-auditor`) — fast multi-file scans, mechanical edits, docs/tests, everyday wiring, bounded checks, and default **API Code Review**.
+  - **Neon 4** (`neon-surgeon`, `argon-surgeon`, `argon-sentinel`) — CSS layout geometry, client state, charts, complex state machines, and diff-scoped bug/leak audits.
+  - **Carbon 4** (`swarm-orchestrator`, `argon-architect`, `carbon-sentinel`) — `< 250`-step orchestration, 1M-context blueprints, Tab 1 Mode A review at `0%` Partner cost, and security **API Code Review**.
+  - **Claude Opus / Sonnet** (`claude-specialist`, `claude-sentinel`, `pool-failover`) — Strike-2 debugging escalations, cross-family security audits, and Partner-pool failover when Google weekly quota runs low.
+- **Intended vs. actual receipts**: Telemetry tracks both each role's intended `targetModel` and the actual model executed—flagging cases like `Intended: Sonnet 5.5 · Ran: 84% Carbon 4 (inherited)` and alerting you with a 1-click GitHub issue link if a new `MODEL_PLACEHOLDER_M*` code appears unmapped.
 
 ### 5. Portfolio Header Switcher & Search Topics
 
 - **Portfolio Header Switcher**: A compact top navigation strip linking the project landing site (`https://projects.oaworkbench.org/agy-nexus-mcp/`), the static interactive preview (`./demo/`), and the documentation hub (`./docs/`). Whether you arrive from GitHub, the MCP Registry, or a shared link, you can jump between live-style charts, workspace captures, and setup guides in one click.
-- **Search Topics**: AGY-Nexus MCP uses **14 curated discovery tags** across GitHub and registry metadata (covering MCP protocol terms, Gemini, Antigravity IDE, Claude Code, subagent orchestration, quota tracking, and self-hosted PWA tooling). See the full list in [`docs/DISCOVERABILITY.md`](DISCOVERABILITY.md).
+- **Search Topics**: AGY-Nexus MCP uses **14 curated discovery tags** across GitHub and registry metadata (covering MCP protocol terms, Gemini, Antigravity IDE, Claude Code, subagent orchestration, quota tracking, and self-hosted PWA tooling). See [`docs/DISCOVERABILITY.md`](DISCOVERABILITY.md).
 
 ---
 
@@ -78,16 +75,16 @@ Running every small edit through a flagship model drains scarce pool quota fast.
 
 | Scenario | Doorway / Mode | Auth & Lock | Notes |
 | :--- | :--- | :--- | :--- |
-| Steering IDE from Gemini Web/Mobile | `ag-bridge-mcp` (`/{PATH_SECRET}/mcp`) | `PATH_SECRET` + `PASS_HASH` (`TTL_SECONDS`) | Port `8765`, pairs with `127.0.0.1:8098` companion |
-| IDE subagents & fast code outlines | `agy-praxis-mcp` (`/praxis/{PRAXIS_MCP_TOKEN}/mcp`) | Local token + private-IP/no-proxy check | `polyglot_map`, `polyglot_search`, `polyglot_outline`, handoffs |
-| Zero-secret local client / Docker CLI | `ghcr.io/frankxlt/agy-nexus-mcp:4.3.0 --stdio` | Optional `PASS_HASH` for private tools | Zero `stdout` noise; safe catalog tools work immediately |
-| Checking usage, quota, & artifacts | `/web` Studio (or `./demo/` static preview) | Local `/web` or signed 7-day `/web/media/` links | Analytics + 2-Pane Workspace Explorer + Lightbox |
+| Steering IDE from Gemini Web/Mobile | **Nexus Server** (`/{PATH_SECRET}/mcp`) | `PATH_SECRET` + `PASS_HASH` (`TTL_SECONDS`) | Port `8765`, pairs with `127.0.0.1:8098` **Agy Launcher** |
+| IDE subagents, outlines & API Code Review | **Praxis IDE Tools** (`/praxis/{PRAXIS_MCP_TOKEN}/mcp`) | Local token + private-IP/no-proxy check | `polyglot_*`, handoffs, Relay, `praxis_cloud_review` |
+| Zero-secret local client / Docker CLI | `ghcr.io/frankxlt/agy-nexus-mcp:4.4.0 --stdio` | Optional `PASS_HASH` for private tools | Zero `stdout` noise; safe catalog tools work immediately |
+| Checking usage, budget limits & artifacts | `/web` Studio (or `./demo/` static preview) | Local `/web` or signed 7-day `/web/media/` links | Analytics (`Live Quota & Burndown`) + 2-Pane Workspace + Lightbox |
 
 ---
 
 ## First-Time Quick Checks
 
-1. **Generate secrets outside the repo** (writes `/home/dev/.config/ag-bridge-mcp/secrets.env` with `0600` permissions):
+1. **Generate secrets outside the repo** (writes `~/.config/ag-bridge-mcp/secrets.env` with `0600` permissions):
    ```bash
    python3 scripts/init_secrets.py --domain <your-domain>
    ```
@@ -101,9 +98,82 @@ Running every small edit through a flagship model drains scarce pool quota fast.
 
 ---
 
+<details>
+<summary>Sample Terminal &amp; ASCII Telemetry Views (<code>v4.4.0</code>)</summary>
+
+### 1. Copy-Ready 76-Column Session Hierarchy (`get_session_tree`)
+
+```text
+╔══════════════════════════════════════════════════════════════════════════╗
+║ AGY-NEXUS v4.4.0 // PROJECT -> CHAT -> SESSION ID HIERARCHY (COPY-READY) ║
+╠══════════════════════════════════════════════════════════════════════════╣
+║ SLOTS: 3 | STAGED: 0 | IN-WORK: 3 | PINNED: 24 | TTL: 119.5m             ║
+║ 3-2-1 BACKUP: a83e7f8 (SYNCED ✓ · 23763.1 KB · 2h ago)                   ║
+╚══════════════════════════════════════════════════════════════════════════╝
+
+[PROJECT 1] AGY Nexus MCP [SHARED REPO] [▶ 1 IN-WORK]
+  project_id : f1378431-5b09-4545-a48c-ac5c67c04fd3
+  workspaces : /home/dev/agentic_workspace/projects/agy-nexus-mcp
+  ├─ [HANDOFF agy-nexus-mcp-78] AGY Nexus — Live Quota & Burndown & Run Advisor
+  │   pass_off   : [▶ IN-WORK] · plan/feature_update · 1h ago
+  │   session_id : 19891ec2-aa3c-4eb5-b421-e7a03c8eee52
+  ├─ [HANDOFF agy-nexus-mcp-77] AGY Nexus — Gemini API Budget & API Code Review
+  │   pass_off   : [✓ COMPLETED] · plan/feature_update · 2h ago
+  │   session_id : a7f919d1-9e7c-49dd-92ec-3684ca729602
+  ├─ (+4 older completed)
+  ├─ [#1] AGY Nexus — Live Quota & Burndown & Run Advisor
+  │   session_id : 19891ec2-aa3c-4eb5-b421-e7a03c8eee52
+  │   workspace  : /home/dev/agentic_workspace/projects/agy-nexus-mcp
+  │   status     : [● RUNNING] · MAIN WRITER · 240 steps · 10s ago
+  └─ [#4] AGY Nexus — Gemini API Budget & API Code Review
+      session_id : a7f919d1-9e7c-49dd-92ec-3684ca729602
+      workspace  : /home/dev/agentic_workspace/projects/agy-nexus-mcp
+      status     : [◉ PINNED · IDLE] · SHARED (READ-ONLY) · 276 steps · 2h ago
+```
+
+### 2. `style="default"` (72-Column Standard Layout) & `style="quick"` (40-Column Mobile)
+
+```text
+════════════════════════════════════════╤═══════════════════════════════
+AGY-NEXUS v4.4.0 // 91d (Nov 29 ◄── Aug ┆ Up to Date (v4.4.0)           
+════════════════════════════════════════╪═══════════════════════════════
+GOOGLE 20x :  90.4% [████████┼█] HEALTHY┆ 0x 429s | Ultra-20x (T:>=90%) 
+PARTNER 1x :   9.6% [░┼░░░░░░░░] OK     ┆ 88.0% Wk Left | Lim <=14.3%/d 
+API BUDGET :  $0.42/$5 (5h) · $1.10/$20 ┆ $1.10/$70 (28d) | Ready >=$1  
+STEPS/TOOLS: 396,327s | 222,779t | 301c ┆ 6,953 s/act-d | 4,355 s/cal-d 
+TOKEN BURN : ~20.6B | $5,402.87         ┆ 361.1M/d | $94.79/d (1783r)   
+MCP WIRE   : 95% <20KB (avg 10.1/189.7KB┆ 151 req (423k tok) | Web+Praxi
+CODE HEALTH: Poly 4371 syms | 110/110 <=┆ 0 >650L | Praxis+Serena       
+────────────────────────────────────────┴───────────────────────────────
+MODEL       [QUOTA ┼ TARGET] SHARE    CALLS     TOK    EST.$  DLT  STAT
+Carbon 4    [██┼░░░░░░░░░░░] 18.2%  18,544   2.8B    $984.0  -4%  OK  
+Neon 4      [███┼█░░░░░░░░░] 26.4%  26,779   4.3B    $1,412  +2%  OK  
+Hydrogen 4  [████┼█░░░░░░░░] 45.8%  46,907  11.9B    $2,410  +3%  OK  
+Opus 5.5    [▏░░░░░░░░░░░░░]  1.4%   1,102  210.0M   $142.0  -1%  OK  
+Sonnet 5.5  [█░░░░░░░░░░░░░]  8.2%   8,232   1.4B    $454.8  +0%  OK  
+════════════════════════════════════════════════════════════════════════
+```
+
+```text
+════════════════════════════════════════
+AGY-NEXUS v4.4.0 // 91d (Nov 29 ◄── Aug 
+════════════════════════════════════════
+G-20x:  90% [████████┼█] OK | 0x 429s
+P-1x :  10% [░┼░░░░░░░░] OK | 88% WkLft
+API$ : $0.42/$5 (5h) | $1.10/$20 (7d)
+Steps:396.3k | Tools:222.8k | Act:57d
+Burn:20.6B | $5,403 | 361.1M/d
+Health: Poly 4371s | 110/110 <=500L | up
+════════════════════════════════════════
+```
+
+</details>
+
+---
+
 ## Where to Read Next
 
 - **Deep technical internals**: [`docs/HOW_IT_IS_BUILT.md`](HOW_IT_IS_BUILT.md) — module architecture, wire-budget compaction, security boundaries, and telemetry scanning.
 - **Step-by-step installation & systemd/Docker setup**: [`docs/DEPLOYMENT.md`](DEPLOYMENT.md) — `init_secrets.py`, `agy-host-bridge.service`, reverse proxy headers, and troubleshooting.
-- **Real end-to-end journeys**: [`docs/WORKFLOWS.md`](WORKFLOWS.md) — mobile handoffs, Workspace Explorer, OCI `--stdio` publishing, and Price Book updates.
-- **Release metadata & discovery tags**: [`docs/DISCOVERABILITY.md`](DISCOVERABILITY.md) — v4.3.0 summary, 14 GitHub search topics, registry URLs, and social preview asset checklist.
+- **Real end-to-end journeys**: [`docs/WORKFLOWS.md`](WORKFLOWS.md) — mobile handoffs (`WF-01..WF-11`), Workspace Explorer, Live Quota & Burndown, and API Code Review.
+- **Release metadata & discovery tags**: [`docs/DISCOVERABILITY.md`](DISCOVERABILITY.md) — `v4.4.0` summary, 14 GitHub search topics, registry URLs, and social preview asset checklist.

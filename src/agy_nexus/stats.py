@@ -30,6 +30,7 @@ from agy_nexus.stats_aggregator import (
     load_agent_role_specs, load_agent_target_map, load_db_conversations,
 )
 from agy_nexus.stats_metrics import build_model_comparison_rows, build_subagent_list_rows, compute_pool_window_burn, compute_trailing_24h_slots
+from agy_nexus.stats_budget_views import attach_budget_and_advisor_views
 from agy_nexus.stats_recent import enrich_bundle_with_recent_windows
 from agy_nexus.stats_series import MODEL_SHORT_LABELS, build_series_and_project_hierarchy, load_projects_meta, resolve_root_conversation, resolve_subagent_model
 from agy_nexus.ls_quota_probe import read_quota_snapshot
@@ -436,6 +437,7 @@ def _assemble_stats_output(
         main_mk=str(rc.get("main_mk") or "argon"), main_switch_date=str(rc.get("main_switch_date") or ""),
         agent_target_map=rc.get("agent_target_map") or {}, bg_dir=bg_dir,
     )
+    attach_budget_and_advisor_views(bundle, quota_info=quota_info, bg_dir=bg_dir)
     if include_ascii:
         bundle["project_session_tree"] = tree_bundle
         bundle["ascii_report_default"], bundle["ascii_report_quick"], bundle["ascii_report_rich"] = render_ascii_default(bundle), render_ascii_quick(bundle), render_ascii_rich(bundle)

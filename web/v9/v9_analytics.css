@@ -459,6 +459,12 @@
   }
   @media (max-width: 960px) { .v9-p-long { display: none; } .v9-p-short { display: inline; } }
   @media (min-width: 350px) and (max-width: 1099px) { .v9-stage .va-kpi-gauge-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
+  .v9-stage .va-kpi-gauge-grid:has(> :nth-child(3):last-child),
+  .v9-stage .va-kpi-gauge-grid.is-three-up { grid-template-columns: repeat(3, minmax(0, 1fr)); }
+  @media (max-width: 759px) {
+    .v9-stage .va-kpi-gauge-grid:has(> :nth-child(3):last-child),
+    .v9-stage .va-kpi-gauge-grid.is-three-up { grid-template-columns: minmax(0, 1fr); }
+  }
   @media (max-width: 639px) {
     .v9-stage { inline-size: calc(100% - 0.5rem); }
     .v9-stage .v9-card { padding: 0.65rem; }

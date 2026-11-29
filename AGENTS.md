@@ -14,7 +14,7 @@ All server implementation code lives in `src/agy_nexus/`. The root `ag_bridge.py
 
 | Module | Lines | Responsibility |
 | :--- | :---: | :--- |
-| `src/agy_nexus/__init__.py` | ~5 | Package metadata and canonical `__version__` (`4.3.0`) |
+| `src/agy_nexus/__init__.py` | ~5 | Package metadata and canonical `__version__` (`4.4.0`) |
 | `src/agy_nexus/config.py` | ~472 | Environment/secrets loading (`secrets.env`), `PRAXIS_MCP_TOKEN` + legacy `POLYGLOT_MCP_TOKEN` derivation, SHA-256 voice passphrase normalization, sliding-TTL Deadbolt gate, `fcntl.flock` atomic `active_contexts` slots + `prune_stale_context_slots()`, Sequential Read-Only Governance instructions, and `FastMCP` initialization |
 | `src/agy_nexus/hygiene.py` | ~426 | `<= 18.5 KB` inner / `<= 19.8 KB` escaped outer `< 20 KB` progressive wire compaction (`within_wire_budget`, `compact_payload_to_wire_budget`), centralized `is_sensitive_filename()` filter, line-range file slicing (`slice_file_content`), diff pagination (`slice_git_diff`), and `<= 500L` (`650L` ceiling) modular auditing |
 | `src/agy_nexus/polyglot_lang_outliners.py` | ~376 | Markup, config, and comment-summary outliners for Markdown, JSON/JSONC, YAML (with scalar redaction), HTML, and CSS/SCSS alongside shared leading-comment extractors |

@@ -302,6 +302,7 @@ for (const f of [
   "web/v9/v9_state.js",
   "web/v9/v9_table_sort.js",
   "web/v9/v9_spark_bars.js",
+  "web/v9/v9_caliper_bars.js",
   "web/v9/v9_project_view.js",
   "web/v9/v9_analytics.js",
   "web/v9/v9_demo_adapter.js",
@@ -356,26 +357,28 @@ const bundle = {
   code_health: { installed_version: "4.0.4", status: "up_to_date", files: [] },
 };
 
-// 1. Whole-fleet render across all 3 metrics
+// 1. Whole-fleet render across all 3 metrics (Pass B caliper share bars + direct whisker checks)
 for (const metric of ["steps", "tokens", "cost"]) {
   V9.state.metric = metric;
   V9.state.projectId = "";
   V9.Analytics.renderAnalytics(bundle, {}, () => {});
 
   const projHtml = byId.get("v9ProjTableWrap").innerHTML;
-  assert.ok(projHtml.includes("v9-whisk-bar") && projHtml.includes("v9-whisk-avg"), `missing project whisker in ${metric}`);
-  assert.ok(projHtml.includes("v9-whisk-dot is-idle"), `Beta Idle missing hollow 24h dot in ${metric}`);
+  assert.ok(projHtml.includes('data-caliper="1"') && projHtml.includes("v9-caret-fill"), `missing project caliper bar in ${metric}`);
   assert.ok(projHtml.includes('role="img" aria-label='), `missing accessible track role in ${metric}`);
+  const betaPm = V9.SparkBars.computeProjectMetrics(bundle.project_hierarchy.top_projects[1], metric, bundle.series.dates, 1);
+  const betaWhisk = V9.SparkBars.renderProjectWhisker(betaPm, 500, metric, "#166534");
+  assert.ok(betaWhisk.includes("v9-whisk-bar") && betaWhisk.includes("v9-whisk-avg") && betaWhisk.includes("v9-whisk-dot is-idle"), `whisker fallback broken in ${metric}`);
 
   const modelHtml = byId.get("v9ModelTableBody").innerHTML;
-  assert.ok(modelHtml.includes("v9-caret-fill") && modelHtml.includes("v9-top-caret"), `missing model caret bar in ${metric}`);
+  assert.ok(modelHtml.includes("v9-caret-fill") && modelHtml.includes('data-caliper="1"'), `missing model caliper bar in ${metric}`);
   if (metric === "cost") assert.ok(modelHtml.includes("83.3%"), "Model share did not switch to cost_share_pct");
 
   const subHtml = byId.get("v9SubagentTableBody").innerHTML;
-  assert.ok(subHtml.includes("&gt;120") && subHtml.includes('data-state="fault"'), `missing >120 step-cap alert in ${metric}`);
+  assert.ok(subHtml.includes("&gt;120"), `missing >120 step-cap alert in ${metric}`);
   assert.ok(!byId.get("v9ModelPlotSub").textContent.includes("▾") && !byId.get("v9SubPlotSub").textContent.includes("●"));
-  assert.ok(byId.get("v9ModelTableLegend").innerHTML.includes("Last 24h share"));
-  assert.ok(byId.get("v9SubagentTableLegend").innerHTML.includes("Latest run"));
+  assert.ok(byId.get("v9ModelTableLegend").innerHTML.includes("5h share") && byId.get("v9ModelTableLegend").innerHTML.includes("7d share"));
+  assert.ok(byId.get("v9SubagentTableLegend").innerHTML.includes("Min–Max / run") && byId.get("v9SubagentTableLegend").innerHTML.includes("&gt;120"));
 }
 
 // 2. Subagent heavy burn warn (2.5x without >120)
@@ -442,13 +445,13 @@ assert.ok(V9.SparkBars.renderProjectWhisker(closedPm.hasLast24h ? closedPm : { m
 V9.state.metric = "tokens";
 V9.TableSort.setSort("projects", "share", "desc");
 const tokTieBundle = JSON.parse(JSON.stringify(bundle));
-tokTieBundle.project_hierarchy.top_projects[0].max_daily_tokens = 35000000;
+tokTieBundle.project_hierarchy.top_projects[0].window_tokens = 60000000;
 tokTieBundle.project_hierarchy.top_projects[0].avg_daily_tokens = 30000000;
-tokTieBundle.project_hierarchy.top_projects[1].max_daily_tokens = 35000010;
+tokTieBundle.project_hierarchy.top_projects[1].window_tokens = 60000010;
 tokTieBundle.project_hierarchy.top_projects[1].avg_daily_tokens = 1000000;
 V9.ProjectView.renderTopProjectsTable(tokTieBundle, {});
 const tokSortedHtml = byId.get("v9ProjTableWrap").innerHTML;
-assert.ok(tokSortedHtml.indexOf("Beta Idle") < tokSortedHtml.indexOf("Alpha Core"), "Tokens max primary sort corrupted by avg tie-breaker");
+assert.ok(tokSortedHtml.indexOf("Beta Idle") < tokSortedHtml.indexOf("Alpha Core"), "Tokens share primary sort corrupted by avg tie-breaker");
 """
     res = subprocess.run(["node", "-e", probe], cwd=str(REPO_ROOT), capture_output=True, text=True, check=False)
     assert res.returncode == 0, f"Node v4.0.4 probe failed:\n{res.stderr}\n{res.stdout}"
@@ -486,11 +489,11 @@ def test_v404_budgets_forced_colors_pwa_parity_and_workflows() -> None:
 
     assert "v9/v9_spark_bars.js" in web_routes.PWA_ASSETS
     sw_txt = (WEB_DIR / "sw.js").read_text(encoding="utf-8")
-    assert 'CACHE_NAME = "agy-nexus-v4.3.0"' in sw_txt
-    assert "/web/v9/v9_spark_bars.js?v=4.3.0" in sw_txt and '"v9/v9_spark_bars.js"' in sw_txt
+    assert 'CACHE_NAME = "agy-nexus-v4.4.0"' in sw_txt
+    assert "/web/v9/v9_spark_bars.js?v=4.4.0" in sw_txt and '"v9/v9_spark_bars.js"' in sw_txt
     html_txt = (V9_DIR / "index.html").read_text(encoding="utf-8")
     assert html_txt == (WEB_DIR / "index.html").read_text(encoding="utf-8")
-    assert '/web/v9/v9_spark_bars.js?v=4.3.0' in html_txt
+    assert '/web/v9/v9_spark_bars.js?v=4.4.0' in html_txt
 
     wf_txt = (REPO_ROOT / "docs" / "WORKFLOWS.md").read_text(encoding="utf-8")
     assert "Workflow 6:" in wf_txt and "v4.0.8" in wf_txt

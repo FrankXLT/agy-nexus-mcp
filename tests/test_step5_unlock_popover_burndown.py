@@ -179,7 +179,7 @@ def test_dynamic_asset_tag_without_disk_mutation() -> None:
     sw_path, v9_html_path = WEB_DIR / "sw.js", V9_DIR / "index.html"
     sw_before, html_before = sw_path.read_bytes(), v9_html_path.read_bytes()
     expected_tag = web_routes._WEB_ASSET_TAG
-    assert expected_tag.startswith("4.3.0-") and len(expected_tag) == len("4.3.0-") + 10
+    assert expected_tag.startswith("4.4.0-") and len(expected_tag) == len("4.4.0-") + 10
 
     for html_route in ("/web", "/web/v9"):
         handled, st, hdrs, body = _run_web_req(html_route)
@@ -192,7 +192,7 @@ def test_dynamic_asset_tag_without_disk_mutation() -> None:
     assert handled_sw and st_sw == 200 and "no-store" in hdrs_sw.get("cache-control", "")
     assert f'CACHE_NAME = "agy-nexus-v{expected_tag}"' in sw_served and f"?v={expected_tag}" in sw_served
     assert sw_path.read_bytes() == sw_before and v9_html_path.read_bytes() == html_before
-    assert 'CACHE_NAME = "agy-nexus-v4.3.0"' in sw_before.decode("utf-8") and 'name="agy-asset-tag"' not in html_before.decode("utf-8")
+    assert 'CACHE_NAME = "agy-nexus-v4.4.0"' in sw_before.decode("utf-8") and 'name="agy-asset-tag"' not in html_before.decode("utf-8")
 
 
 # --- 4. quota_burndown Logic & Calibrator Merge ---
@@ -280,7 +280,7 @@ vm.runInNewContext(code, ctx);
   const ok = await p;
   const k = ctx.V9AuthBoot.buildStatsKey({{ timeframe: "month", horizon_mode: "to_date", offset: 0, project_id: "p1" }});
   ss.setItem("unrelated_key", "keep");
-  const wrote = ctx.V9AuthBoot.writeWarmStats(k, {{ version: "4.3.0", kpis: {{ steps: 42 }} }});
+  const wrote = ctx.V9AuthBoot.writeWarmStats(k, {{ version: "4.4.0", kpis: {{ steps: 42 }} }});
   const readSteps = ctx.V9AuthBoot.readWarmStats(k).kpis.steps;
   const cleared = ctx.V9AuthBoot.clearWarmStats();
   console.log(JSON.stringify({{ preventedEmpty, emptyInvalid, emptyMsg, prevBeforeFetch, ok,
@@ -366,17 +366,19 @@ const bundle = {{ quota_and_pools: {{ active_tier_profile: "ultra-20x", active_m
     "5h": [{{ id: "google_5h", label: "Gemini 5h", pool: "google", window: "5h", hue_key: "cobalt", elapsed_pct: 25, remaining_pct: 70, previous_remaining_pct: 85, sample_count: 1, points: [{{ elapsed_pct: 25, remaining_pct: 70 }}] }}],
     "7d": [{{ id: "claude_7d", label: "Partner 7d", pool: "claude", window: "7d", hue_key: "vermilion", elapsed_pct: 18, remaining_pct: 92, previous_remaining_pct: 95, sample_count: 1, points: [{{ elapsed_pct: 18, remaining_pct: 92 }}] }}],
   }} }} }} }};
-const splitHtml = ctx.AgyV9.QuotaCards.renderPoolSplitCard(bundle, "steps");
-const resetsHtml = ctx.AgyV9.QuotaCards.renderQuotaResetsCard(bundle);
-ctx.AgyV9.Burndown.renderBurndown(bundle);
-const whiteSvg = els.v9BurndownChart.innerHTML, whiteSummary = els.v9BurndownSummary.innerHTML, whiteMeta = els.v9BurndownMeta.innerHTML;
-theme = "dark"; ctx.AgyV9.state.theme = "dark"; ctx.AgyV9.Burndown.renderBurndown(bundle);
-const darkSvg = els.v9BurndownChart.innerHTML;
-btns[1].click(); const leg5h = els.v9BurndownLegend.innerHTML, p5h = btns.map((b) => b.getAttribute("aria-pressed"));
-btns[2].click(); const leg7d = els.v9BurndownLegend.innerHTML, p7d = btns.map((b) => b.getAttribute("aria-pressed"));
-btns[0].click(); const legAll = els.v9BurndownLegend.innerHTML;
-console.log(JSON.stringify({{ splitHtml, resetsHtml, whiteSvg, whiteSummary, whiteMeta, darkSvg, leg5h, p5h, leg7d, p7d, legAll }}));
-"""
+    const splitHtml = ctx.AgyV9.QuotaCards.renderPoolSplitCard(bundle, "steps");
+    const row5h = ctx.AgyV9.QuotaCards.renderQuotaWindowRow({{ fullPrefix: "Google 5h", shortPrefix: "G 5h", fullName: "Google 5h", bucket: bundle.quota_and_pools.pools.google.bucket_5h, defaultWinSec: 18000 }});
+    const rowWk = ctx.AgyV9.QuotaCards.renderQuotaWindowRow({{ fullPrefix: "Google Wk", shortPrefix: "G Wk", fullName: "Google Weekly", bucket: bundle.quota_and_pools.pools.google.bucket_weekly, defaultWinSec: 604800 }});
+    const resetsHtml = row5h + rowWk;
+    ctx.AgyV9.Burndown.renderBurndown(bundle);
+    const whiteSvg = els.v9BurndownChart.innerHTML, whiteSummary = els.v9BurndownSummary.innerHTML, whiteMeta = els.v9BurndownMeta.innerHTML;
+    theme = "dark"; ctx.AgyV9.state.theme = "dark"; ctx.AgyV9.Burndown.renderBurndown(bundle);
+    const darkSvg = els.v9BurndownChart.innerHTML;
+    btns[1].click(); const leg5h = els.v9BurndownLegend.innerHTML, p5h = btns.map((b) => b.getAttribute("aria-pressed"));
+    btns[2].click(); const leg7d = els.v9BurndownLegend.innerHTML, p7d = btns.map((b) => b.getAttribute("aria-pressed"));
+    btns[0].click(); const legAll = els.v9BurndownLegend.innerHTML;
+    console.log(JSON.stringify({{ splitHtml, resetsHtml, whiteSvg, whiteSummary, whiteMeta, darkSvg, leg5h, p5h, leg7d, p7d, legAll }}));
+    """
     out = _run_node_cjs(tmp_path, "test_cards_burndown.cjs", script)
     assert "v9-split-caret" in out["splitHtml"] and "v9-split-guide" in out["splitHtml"]
     m_5h = re.search(r'<div class="v9-tether-track" data-window="5h"[^>]*>(.*?)</div>', out["resetsHtml"], re.S)
@@ -399,7 +401,7 @@ def test_css_disabled_rule_html_parity_and_popover_nesting() -> None:
     assert live_bytes == v9_bytes
     v9_html = v9_bytes.decode("utf-8")
     assert 480 < len(v9_html.splitlines()) <= 500
-    assert 'id="v9BurndownSummary"' in v9_html and "v9BurndownMeta" not in v9_html and "v9-bd-foot" not in v9_html
+    assert 'id="v9LiveQuotaCard"' in v9_html and "v9BurndownMeta" not in v9_html and "v9-bd-foot" not in v9_html
     bell_m = re.search(r'id="v9NoticeBtn"[\s\S]*?<svg[\s\S]*?</svg>', v9_html)
     assert bell_m and "M12 6A4 4 0 0 0 4 6" in bell_m.group(0) and "<circle" not in bell_m.group(0)
 

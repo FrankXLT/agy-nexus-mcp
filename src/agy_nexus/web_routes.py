@@ -44,8 +44,8 @@ _PNG = b"image/png"
 PWA_ASSETS: dict[str, bytes] = {
     **{k: _CSS for k in (
         "styles.css", "workspace.css", "gallery_page.css", "v9/v9_layers.css", "v9/v9_shell.css",
-        "v9/v9_rail.css", "v9/v9_analytics.css", "v9/v9_quota_cards.css", "v9/v9_workspace.css",
-        "v9/v9_tables_and_rail.css", "v9/v9_catalog_banner.css", "v9/v9_relay.css",
+        "v9/v9_rail.css", "v9/v9_analytics.css", "v9/v9_quota_cards.css", "v9/v9_live_quota.css",
+        "v9/v9_workspace.css", "v9/v9_tables_and_rail.css", "v9/v9_catalog_banner.css", "v9/v9_relay.css",
         "v9/vendor/quiet-ui-tokens.css", "v9/vendor/quiet-evidence-bundle.css",
     )},
     **{k: _JS for k in (
@@ -53,8 +53,10 @@ PWA_ASSETS: dict[str, bytes] = {
         "app.js", "heatmap.js", "workspace_resizer.js", "uploads.js", "explorer.js", "gallery_select.js",
         "gallery_view.js", "gallery_page.js", "sheet_builder.js", "markdown_renderer.js", "sw.js",
         "v9/v9_auth_boot.js", "v9/v9_state.js", "v9/v9_table_sort.js", "v9/v9_spark_bars.js",
-        "v9/v9_demo_docs.js", "v9/v9_demo_adapter.js", "v9/v9_catalog_banner.js", "v9/v9_billing.js",
+        "v9/v9_caliper_bars.js", "v9/v9_demo_docs.js", "v9/v9_demo_quota.js", "v9/v9_demo_recent.js",
+        "v9/v9_demo_adapter.js", "v9/v9_catalog_banner.js", "v9/v9_billing.js",
         "v9/v9_burndown.js", "v9/v9_charts.js", "v9/v9_heatmap.js", "v9/v9_quota_cards.js",
+        "v9/v9_budget_limits.js", "v9/v9_live_quota.js",
         "v9/v9_analytics.js", "v9/v9_project_view.js", "v9/v9_hierarchy.js", "v9/v9_markdown.js",
         "v9/v9_workspace.js", "v9/v9_gallery.js", "v9/v9_lightbox.js", "v9/v9_relay_helpers.js",
         "v9/v9_relay.js", "v9/v9_app.js", "v9/vendor/echarts.min.js",
@@ -94,7 +96,7 @@ def _resolve_path_str(path: Path | str) -> str:
 
 
 def _compute_web_asset_tag(web_dir: Path) -> str:
-    """Compute deterministic startup content hash `4.3.0-<sha256[:10]>` across web_dir assets."""
+    """Compute deterministic startup content hash `4.4.0-<sha256[:10]>` across web_dir assets."""
     digest = hashlib.sha256()
     try:
         root = web_dir.resolve()
@@ -133,7 +135,7 @@ def _get_web_asset_tag(web_dir: Path) -> str:
 
 def _rewrite_asset_versions(text: str, asset_tag: str) -> str:
     text = text.replace(f"?v={__version__}", f"?v={asset_tag}")
-    return text.replace("?v=4.3.0", f"?v={asset_tag}") if __version__ != "4.3.0" else text
+    return text.replace("?v=4.4.0", f"?v={asset_tag}") if __version__ != "4.4.0" else text
 
 
 def _render_tagged_html(target_html: Path, asset_tag: str) -> bytes:
@@ -153,8 +155,8 @@ def _render_tagged_sw(asset_path: Path, asset_tag: str) -> bytes:
     """Read sw.js and rewrite cache name and ?v= query strings with asset_tag."""
     sw_text = _rewrite_asset_versions(asset_path.read_text(encoding="utf-8"), asset_tag)
     sw_text = sw_text.replace(f"agy-nexus-v{__version__}", f"agy-nexus-v{asset_tag}")
-    if __version__ != "4.3.0":
-        sw_text = sw_text.replace("agy-nexus-v4.3.0", f"agy-nexus-v{asset_tag}")
+    if __version__ != "4.4.0":
+        sw_text = sw_text.replace("agy-nexus-v4.4.0", f"agy-nexus-v{asset_tag}")
     return sw_text.encode("utf-8")
 
 

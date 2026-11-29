@@ -1,0 +1,323 @@
+/* SPDX-License-Identifier: Apache-2.0 */
+/* AGY-Nexus /web/v9 — Unified Row 2 Live Quota & Burndown Card + Budget Limits Dialog */
+
+@layer views {
+  .v9-lq-card {
+    position: relative;
+    background: var(--bg-surface);
+    border: 1px solid var(--border-subtle);
+    border-radius: var(--radius-card);
+    padding: var(--density-card-pad, 0.85rem);
+    box-shadow: var(--v9-shadow-card);
+    display: flex;
+    flex-direction: column;
+    gap: 0.65rem;
+    min-inline-size: 0;
+    color: var(--text-primary);
+    container-type: inline-size;
+  }
+  .v9-lq-head {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    justify-content: space-between;
+    gap: 0.45rem 0.75rem;
+    min-inline-size: 0;
+  }
+  .v9-lq-head-left,
+  .v9-lq-head-right {
+    display: inline-flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 0.45rem;
+    min-inline-size: 0;
+  }
+
+  /* Run Advisor Interactive Pill & Launch Card Popover */
+  .v9-advisor-wrap {
+    position: relative;
+    display: inline-flex;
+    align-items: center;
+    min-inline-size: 0;
+    max-inline-size: 100%;
+  }
+  button.v9-advisor-pill {
+    min-block-size: 36px;
+    max-block-size: none;
+    padding: 0.3rem 0.72rem;
+    border: 1px solid var(--border-strong);
+    border-radius: var(--radius-pill, 999px);
+    background: var(--bg-elevated);
+    color: var(--text-primary);
+    font-family: var(--font-mono);
+    font-size: var(--ts-xs);
+    font-weight: 600;
+    cursor: pointer;
+    max-inline-size: 100%;
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+  }
+  button.v9-advisor-pill:hover,
+  button.v9-advisor-pill[aria-expanded="true"] {
+    border-color: var(--accent-primary);
+    color: var(--accent-primary);
+    background: var(--bg-surface);
+  }
+  button.v9-advisor-pill:focus-visible {
+    outline: 2px solid var(--accent-primary);
+    outline-offset: 2px;
+  }
+  .v9-advisor-popover {
+    inline-size: min(380px, calc(100dvw - 24px));
+    inset-inline-end: 0;
+    inset-inline-start: auto;
+    z-index: 65;
+  }
+  .v9-advisor-pop-hdr,
+  .v9-advisor-pop-ftr {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 0.5rem;
+  }
+  .v9-advisor-why {
+    font-size: var(--ts-xs);
+    color: var(--text-secondary);
+    line-height: 1.4;
+  }
+  .v9-advisor-launch {
+    margin: 0;
+    padding: 0.55rem 0.65rem;
+    border: 1px solid var(--border-hairline);
+    border-radius: var(--radius-inner, 4px);
+    background: var(--bg-elevated);
+    color: var(--text-primary);
+    font-family: var(--font-mono);
+    font-size: var(--ts-xs);
+    line-height: 1.45;
+    white-space: pre-wrap;
+    overflow-wrap: anywhere;
+  }
+
+  /* 2x3 Unified Live Quota Grid (>=760px: 2 rows x 3 cols) */
+  .v9-lq-grid {
+    display: grid;
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+    gap: 0.65rem;
+    min-inline-size: 0;
+  }
+  .v9-lq-cell {
+    display: flex;
+    flex-direction: column;
+    gap: 0.36rem;
+    padding: 0.62rem 0.72rem;
+    background: var(--bg-elevated);
+    border: 1px solid var(--border-hairline);
+    border-radius: var(--radius-inner, 4px);
+    min-inline-size: 0;
+  }
+  .v9-lq-cell.is-dimmed progress.v9-qr-prog,
+  .v9-lq-cell.is-dimmed .v9-lq-chart-wrap {
+    opacity: 0.65;
+  }
+  .v9-lq-cell-head {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 0.35rem;
+    min-inline-size: 0;
+  }
+  .v9-lq-cell-title {
+    font-size: var(--ts-xs);
+    font-weight: 700;
+    color: var(--text-secondary);
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+  }
+  .v9-lq-cell-right {
+    display: inline-flex;
+    align-items: center;
+    gap: 0.3rem;
+    flex-shrink: 0;
+  }
+  .v9-lq-win-badge {
+    font-family: var(--font-mono);
+    font-size: 11px;
+    font-weight: 700;
+    color: var(--text-muted);
+    padding: 1px 6px;
+    border: 1px solid var(--border-subtle);
+    border-radius: var(--radius-xs, 2px);
+    background: var(--bg-surface);
+    white-space: nowrap;
+  }
+  .v9-lq-stat-row {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: baseline;
+    justify-content: space-between;
+    gap: 0.2rem 0.45rem;
+    font-family: var(--font-mono);
+    font-variant-numeric: var(--font-nums);
+    min-inline-size: 0;
+  }
+  .v9-lq-rem {
+    font-size: var(--ts-sm);
+    font-weight: 700;
+    color: var(--text-primary);
+  }
+  .v9-lq-rst {
+    font-size: 11px;
+    color: var(--text-muted);
+    white-space: nowrap;
+  }
+  .v9-lq-chart-wrap {
+    margin-block-start: 0.15rem;
+    inline-size: 100%;
+    min-inline-size: 0;
+  }
+  .v9-lq-spark {
+    display: block;
+    inline-size: 100%;
+    block-size: auto;
+    aspect-ratio: 260 / 84;
+    overflow: visible;
+  }
+  .v9-lq-empty,
+  .v9-lq-unconfigured {
+    font-family: var(--font-mono);
+    font-size: var(--ts-xs);
+    color: var(--text-muted);
+    padding-block: 0.35rem;
+    line-height: 1.4;
+  }
+
+  /* Gemini API Budget Cell Footer & Limits Button */
+  .v9-lq-budget-cell {
+    justify-content: space-between;
+  }
+  .v9-lq-budget-foot {
+    margin-block-start: auto;
+    padding-block-start: 0.35rem;
+    border-block-start: 1px solid var(--border-hairline);
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    justify-content: space-between;
+    gap: 0.35rem 0.5rem;
+    font-family: var(--font-mono);
+    font-variant-numeric: var(--font-nums);
+    font-size: var(--ts-xs);
+    color: var(--text-secondary);
+  }
+  .v9-lq-budget-4w {
+    color: var(--text-muted);
+    white-space: nowrap;
+  }
+  button.v9-limits-btn {
+    min-block-size: 36px;
+    padding-inline: 0.72rem;
+  }
+
+  /* Budget Limits Modal Dialog */
+  dialog.v9-budget-dialog {
+    inline-size: min(440px, calc(100dvw - 24px));
+  }
+  .v9-budget-helper {
+    margin: 0;
+    font-size: var(--ts-xs);
+    color: var(--text-secondary);
+    line-height: 1.45;
+  }
+  .v9-budget-fields {
+    display: grid;
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+    gap: 0.65rem;
+  }
+  .v9-budget-field {
+    display: flex;
+    flex-direction: column;
+    gap: 0.28rem;
+    font-size: var(--ts-xs);
+    font-weight: 600;
+    color: var(--text-secondary);
+    min-inline-size: 0;
+  }
+  .v9-budget-field .v9-input {
+    flex: 0 0 auto;
+    inline-size: 100%;
+    min-block-size: 38px;
+  }
+  .v9-budget-error {
+    padding: 0.45rem 0.65rem;
+    border: 1px solid var(--status-danger);
+    border-radius: var(--radius-sm);
+    background: var(--status-err-bg);
+    color: var(--status-danger);
+    font-family: var(--font-mono);
+    font-size: var(--ts-xs);
+  }
+  .v9-budget-actions {
+    display: flex;
+    justify-content: flex-end;
+    gap: 0.5rem;
+    padding-block-start: 0.35rem;
+  }
+  .v9-budget-actions .v9-nav-btn {
+    min-block-size: 36px;
+    padding-inline: 0.85rem;
+  }
+}
+
+@layer utilities {
+  /* 560px - 759px: 3 rows x 2 columns */
+  @media (min-width: 560px) and (max-width: 759px) {
+    .v9-lq-grid {
+      grid-template-columns: repeat(2, minmax(0, 1fr));
+    }
+    .v9-advisor-popover {
+      inset-inline-start: 0;
+      inset-inline-end: auto;
+    }
+  }
+
+  /* <= 559px (390px handset): 1 column */
+  @media (max-width: 559px) {
+    .v9-lq-card {
+      padding: 0.65rem;
+    }
+    .v9-lq-grid {
+      grid-template-columns: minmax(0, 1fr);
+    }
+    .v9-budget-fields {
+      grid-template-columns: minmax(0, 1fr);
+    }
+    .v9-advisor-popover {
+      inset-inline-start: 0;
+      inset-inline-end: auto;
+    }
+  }
+
+  @media (prefers-reduced-motion: reduce) {
+    .v9-lq-card *,
+    .v9-budget-dialog * {
+      transition: none;
+    }
+  }
+
+  @media (forced-colors: active) {
+    .v9-lq-card,
+    .v9-lq-cell,
+    button.v9-advisor-pill,
+    .v9-lq-win-badge,
+    dialog.v9-budget-dialog {
+      border: 1px solid CanvasText;
+    }
+    .v9-lq-spark polyline,
+    .v9-lq-spark line {
+      stroke: CanvasText;
+    }
+  }
+}

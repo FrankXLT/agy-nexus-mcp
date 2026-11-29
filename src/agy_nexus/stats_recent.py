@@ -24,6 +24,7 @@ from agy_nexus.stats_series import (
     resolve_root_conversation,
     resolve_subagent_model,
 )
+from agy_nexus.stats_budget_views import build_pool_split_recent
 from agy_nexus.telemetry_scanner import DISPLAY_TZ, to_1h_slot
 
 
@@ -298,7 +299,9 @@ def enrich_bundle_with_recent_windows(
         parent_model_map=parent_model_map, main_mk=main_mk, main_switch_date=main_switch_date,
         agent_target_map=agent_target_map, bg_dir=bg_dir,
     )
-    _attach_row_windows(bundle, acc, get_model_specs_map(), is_live=is_live)
+    specs = get_model_specs_map()
+    _attach_row_windows(bundle, acc, specs, is_live=is_live)
+    bundle["pool_split_recent"] = build_pool_split_recent(acc["mod"], specs, is_live=is_live)
 
     if target_pid:
         breakdown = [

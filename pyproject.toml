@@ -1,6 +1,6 @@
 [project]
 name = "agy-nexus-mcp"
-version = "4.3.0"
+version = "4.4.0"
 description = "Two-doorway MCP server to steer your IDE from Gemini, track quota % left, and route helper models."
 readme = "README.md"
 license = { file = "LICENSE" }

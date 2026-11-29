@@ -378,6 +378,7 @@
     lastBundle = null;
     activeWin = "all";
     if (V9.state) V9.state.burndownWindow = "all";
+    V9.LiveQuota?.dispose?.();
   }
 
   function isExplicitZeroHost(host) {
@@ -409,7 +410,14 @@
   }
 
   function renderBurndown(bundle) {
-    const doc = getDoc(), card = doc?.getElementById?.("v9BurndownCard"), host = doc?.getElementById?.("v9BurndownChart");
+    const doc = getDoc();
+    const lqCard = doc?.getElementById?.("v9LiveQuotaCard");
+    if (lqCard && V9.LiveQuota?.render) {
+      lastBundle = bundle || null;
+      V9.LiveQuota.render(bundle);
+      return;
+    }
+    const card = doc?.getElementById?.("v9BurndownCard"), host = doc?.getElementById?.("v9BurndownChart");
     if (!card || !host) return;
     if (V9.state?.burndownWindow) activeWin = normalizeWindowFilter(V9.state.burndownWindow);
     syncToggleAndBind(card, doc, activeWin);
@@ -456,7 +464,10 @@
     if (targetBundle) renderBurndown(targetBundle);
   }
 
-  const api = { renderBurndown, setWindowFilter, dispose };
+  const api = {
+    renderBurndown, setWindowFilter, dispose, extractBurndownWindows,
+    collectVisibleSeries, readThemeTokens, THEMES, POOL_HUE_ORDER, clampPct, numOrNull,
+  };
   V9.Burndown = api;
   winRef.V9.Burndown = api;
 })();

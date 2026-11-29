@@ -4,6 +4,13 @@ All notable changes to **AGY-Nexus MCP** (`agy-nexus-mcp`) are documented in thi
 
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [4.4.0] — 2026-11-29
+
+- **Gemini API Budget & Single-Shot API Code Review (`gemini_budget.py`, `budget_web_api.py`, `cloud_review.py`, `tools_praxis.py`)**: Added `gemini_api_budget.json` (`5h` `$5` / `7d` `$20` / `28d` `$70`, `$0.25` hold, `>= $1` headroom gate, `GET`/`POST /web/api/budget`) and LAN-only `praxis_cloud_review` (`11` Praxis tools / `26` total) sending bounded `<= 120K`-token diff hunks to `Gemini 4 Hydrogen` (or `Carbon 4` on security boundaries).
+- **Run Advisor & `5h`/`7d` Rolling Telemetry (`run_advisor.py`, `launcher_capability.py`, `stats_recent.py`, `handoff.py`, `retirement.py`)**: Attached deterministic `recommended_setup`, 4-line `launch_card` outputs, and `<= 36`-char reply chips across check-ins/handoffs (gating `Start Background API Run` on `>= $1` headroom and launcher `/health`), plus `last_5h`/`last_7d` rollups across models, subagents, and projects.
+- **Pass B Studio UI (`v9_live_quota.{js,css}`, `v9_budget_limits.js`, `v9_caliper_bars.js`, `v9_quota_cards.js`, `v9_spark_bars.js`)**: Consolidated Row 1 into a foldable-safe three-up **Pool Split** strip (`▾ 5h` / `△ 7d`), added the unified `2x3` **Live Quota & Burndown** card with **Run Advisor** and inline **Limits** popovers, and rendered **Caliper share bars** (`▾` `5h` / `△` `7d`) across tables.
+- **Docs & Release Sync (`README.md`, `docs/GUIDE.md`, `docs/WORKFLOWS.md`, `CHANGELOG.md`)**: Streamlined `README.md` with badges, Quick Navigation hub, `26`-tool/`13`-role summary, and Support block; moved ASCII telemetry samples to `docs/GUIDE.md` and updated `WF-03`, `WF-06`, and `WF-11` in `docs/WORKFLOWS.md`.
+
 ## [4.3.0] — 2026-11-28
 
 Rolls up pull requests 4 through 6 and Steps 1 through 5B on `develop`.

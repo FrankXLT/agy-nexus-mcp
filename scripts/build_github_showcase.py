@@ -34,7 +34,7 @@ _ALLOWED_PUBLIC_STRINGS = (
     "https://projects.oaworkbench.org/mcp-adv-netutils/search-index.json", "https://projects.oaworkbench.org", "projects.oaworkbench.org", "https://oaworkbench.org/search-index.json",
     "https://oaworkbench.org", "oaworkbench.org", "https://learn.oaworkbench.org/search-index.json", "https://learn.oaworkbench.org", "learn.oaworkbench.org",
     "https://research.oaworkbench.org/search-index.json", "https://research.oaworkbench.org", "research.oaworkbench.org", "https://www.oaworkbench.org", "www.oaworkbench.org",
-    "@users.noreply.github.com", "/home/dev/", "/home/dev", "selftest_runner.py", "google-nexus 27.8%",
+    "@users.noreply.github.com", "/home/dev/", "/home/dev", "selftest_runner.py", "google-nexus 27.8%", "github.com/sponsors/FrankXLT", "raw.githubusercontent.com/FrankXLT/.github", "FrankXLT Supporters Hall of Fame",
 )
 _BANNED_HASHES = frozenset({
     "d3b2fffdf371", "7e4712893a83", "b69a2bdcf5ff", "c79698445329", "c96d8cec0414", "706b7e095944", "5ee3540e48a0", "6f85b417c3da", "03aac20b09f0",
@@ -410,7 +410,7 @@ def _extract_demo_oaw_topbar(site_index_path: Path, version: str) -> str:
 
     bar = re.sub(r'<a\b[^>]*data-oaw-tab="(overview|demo)"[^>]*>', _flip_tab, bar)
     assert bar.count('aria-current="page" data-oaw-tab="demo"') == 1
-    return bar.replace("?v=4.3.0", f"?v={version}")
+    return bar.replace("?v=4.4.0", f"?v={version}")
 
 
 def _rewrite_demo_index_for_static(html_text: str) -> str:
