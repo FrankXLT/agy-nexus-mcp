@@ -88,7 +88,8 @@ def test_v323_showcase_zero_private_strings_and_hash_leak_guard() -> None:
             scrubbed = scrubbed.replace(f"github.com/{home_user}/agy-nexus-mcp", "github.com/ORG/agy-nexus-mcp")
             scrubbed = scrubbed.replace(f"io.github.{home_user}/agy-nexus-mcp", "io.github.ORG/agy-nexus-mcp")
             scrubbed = scrubbed.replace(f"{home_user}.github.io/agy-nexus-mcp", "ORG.github.io/agy-nexus-mcp")
-            assert not re.search(rf"\b{re.escape(home_user)}\b", scrubbed), f"Home username leaked in {fp.name}"
+            if home_user.lower() not in {"dev", "root", "user", "runner", "ubuntu", "actions", "docker"}:
+                assert not re.search(rf"\b{re.escape(home_user)}\b", scrubbed), f"Home username leaked in {fp.name}"
         for sec in local_secrets:
             assert sec not in raw, f"Runtime secret value leaked in {fp.name}"
         lan_hits = [m.group(0) for m in re.finditer(r"(?<![<a-z0-9-])\b[a-z0-9-]+\.lan\b", raw, flags=re.I)]
