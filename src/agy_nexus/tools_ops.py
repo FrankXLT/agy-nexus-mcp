@@ -25,6 +25,7 @@ from agy_nexus.inventory import (
     collect_rules_inventory, collect_skills_inventory, evaluate_session_customization_scope,
     resolve_customization_file,
 )
+from agy_nexus.run_advisor import attach_checkin_advice
 from agy_nexus.search import _get_configured_mcp_servers
 from agy_nexus.session_tree import build_project_session_tree
 from agy_nexus.sessions import _list_saved_sessions_internal, _load_projects_map
@@ -50,7 +51,7 @@ def _compact_usage_calibrator(uc: dict[str, Any]) -> dict[str, Any]:
     }
     if alerts:
         out["alerts"] = alerts
-    for k in ("standard_rate_comparison", "fleet_session_averages"):
+    for k in ("standard_rate_comparison", "fleet_session_averages", "quota_projection"):
         if isinstance(uc.get(k), dict):
             out[k] = uc[k]
     return out
@@ -162,6 +163,8 @@ def get_session_tree(
         ),
         **stats_extra, **tree_bundle,
     }
+    if unlocked_now and not include_stats:
+        attach_checkin_advice(out_payload, project_filter)
     return _compact_session_tree_payload(out_payload, max_bytes=17500)
 
 
@@ -309,10 +312,15 @@ def manage_background_run(
             "project_hierarchy", "ascii_mobile_dashboard", "ascii_report_default", "ascii_report_quick",
             "ascii_report_rich", "summary", "project_session_tree", "hourly_whiskers", "all_workspaces",
             "subagent_role_breakdown", "subagent_list", "wire_telemetry", "code_health", "routing_telemetry", "backup_321",
+            "gemini_api_budget", "run_advisor", "pool_split_recent", "error_summary",
         }
         compact_bundle = {k: v for k, v in bundle.items() if k not in drop_keys}
         if "quota_and_pools" in compact_bundle:
             compact_bundle["quota_and_pools"] = _compact_quota_for_mcp(compact_bundle["quota_and_pools"])
+        if isinstance(compact_bundle.get("usage_calibrator"), dict):
+            compact_bundle["usage_calibrator"] = _compact_usage_calibrator(compact_bundle["usage_calibrator"])
+        if isinstance(compact_bundle.get("billing_comparison"), dict):
+            compact_bundle["billing_comparison"] = {k: v for k, v in compact_bundle["billing_comparison"].items() if k != "tiers"}
         if isinstance(compact_bundle.get("model_usage_vs_target"), list):
             mvt_keys = ("model_key", "label", "actual_calls", "est_tokens", "est_cost_usd", "actual_pct", "target_pct", "status")
             compact_bundle["model_usage_vs_target"] = [{k: r[k] for k in mvt_keys if k in r} for r in compact_bundle["model_usage_vs_target"] if isinstance(r, dict)]

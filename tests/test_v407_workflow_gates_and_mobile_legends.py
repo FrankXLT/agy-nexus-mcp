@@ -92,25 +92,25 @@ def _mcp_call(client: TestClient, secret: str, req_id: int, tool_name: str, argu
 
 
 def test_v407_workflows_doc_glossary_structure_and_wire_readin(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
-    """Verify WORKFLOWS.md has Common Terms + WF-01..WF-10, zero banned words, and full read-in without cutoff."""
+    """Verify WORKFLOWS.md has Common Terms + WF-01..WF-11, zero banned words, and full read-in without cutoff."""
     wf_txt = (REPO_ROOT / "docs" / "WORKFLOWS.md").read_text(encoding="utf-8")
     assert "## Common Terms Glossary" in wf_txt
-    for n in range(1, 11):
+    for n in range(1, 12):
         assert f"## Workflow {n}: WF-{n:02d}" in wf_txt
     for banned in ("diurnal", "plain-english", "posture", "surface"):
         assert banned not in wf_txt.lower(), f"Banned term '{banned}' found in docs/WORKFLOWS.md"
 
     wf_info = wb_mod.discover_project_workflows(REPO_ROOT)
     assert wf_info["workflow_status"] == "READY"
-    assert len(wf_info["workflows"]) == 10
-    assert [w["id"] for w in wf_info["workflows"]] == [f"WF-{n:02d}" for n in range(1, 11)]
+    assert len(wf_info["workflows"]) == 11
+    assert [w["id"] for w in wf_info["workflows"]] == [f"WF-{n:02d}" for n in range(1, 12)]
     assert len(wf_info["common_terms"]) >= 4
 
     wire = wb_mod.format_workflow_baseline_for_wire(wf_info, max_chars=1400)
     assert len(wire) <= 1400
     assert "**Established Workflows (`docs/WORKFLOWS.md`)**:" in wire
     assert "**Common Terms**:" in wire
-    for n in range(1, 11):
+    for n in range(1, 12):
         assert f"WF-{n:02d}" in wire
 
     # Live read-in tools expose READY vs MISSING_BASELINE accurately
@@ -134,12 +134,12 @@ def test_v407_workflows_doc_glossary_structure_and_wire_readin(tmp_path: Path, m
         txt = json.dumps(baseline_resp)
         assert "MISSING_BASELINE" in txt
 
-        # Now copy real docs/WORKFLOWS.md into brown_repo and confirm READY index returns all WF-01..WF-10
+        # Now copy real docs/WORKFLOWS.md into brown_repo and confirm READY index returns all WF-01..WF-11
         (brown_repo / "docs").mkdir()
         shutil.copy2(REPO_ROOT / "docs" / "WORKFLOWS.md", brown_repo / "docs" / "WORKFLOWS.md")
         loaded_ready = _mcp_call(client, secret, 4, "load_session_into_gemini", {"session_identifier": cid_b})
         assert loaded_ready["project_workflows"]["workflow_status"] == "READY"
-        assert len(loaded_ready["project_workflows"]["workflows"]) == 10
+        assert len(loaded_ready["project_workflows"]["workflows"]) == 11
         assert len(loaded_ready["project_workflows"]["common_terms"]) >= 4
 
 
@@ -336,7 +336,7 @@ const ctx = {
 ctx.window = ctx;
 ctx.window.AgyV9 = {};
 ctx.window.innerWidth = 390;
-for (const f of ["web/v9/v9_state.js", "web/v9/v9_table_sort.js", "web/v9/v9_spark_bars.js", "web/v9/v9_billing.js", "web/v9/v9_analytics.js", "web/v9/v9_project_view.js"]) {
+for (const f of ["web/v9/v9_state.js", "web/v9/v9_table_sort.js", "web/v9/v9_spark_bars.js", "web/v9/v9_caliper_bars.js", "web/v9/v9_billing.js", "web/v9/v9_analytics.js", "web/v9/v9_project_view.js"]) {
   vm.runInNewContext(fs.readFileSync(f, "utf-8"), ctx);
 }
 const V9 = ctx.AgyV9;
@@ -375,7 +375,7 @@ for (const metric of ["steps", "tokens", "cost"]) {
   assert.ok(byId.get("v9ModelTableLegend").innerHTML.includes("Window share") && byId.get("v9ModelTableLegend").innerHTML.includes("Tap row to solo"));
   assert.ok(byId.get("v9SubagentTableLegend").innerHTML.includes("Min–Max / run") && byId.get("v9SubagentTableLegend").innerHTML.includes("&gt;120"));
   assert.ok(byId.get("v9SubagentTableBody").innerHTML.includes("avg") && byId.get("v9SubagentTableBody").innerHTML.includes("max"));
-  assert.ok(byId.get("v9ProjTableWrap").innerHTML.includes("Active-day Min–Peak") && byId.get("v9ProjTableWrap").innerHTML.includes("Idle 24h"));
+  assert.ok(byId.get("v9ProjTableWrap").innerHTML.includes("5h share") && byId.get("v9ProjTableWrap").innerHTML.includes("G/P split prefers 5h"));
   V9.ProjectView.renderProjectSessionsCard(Object.assign({}, bundle, { project_scope: { project_id: "p1" }, project_sessions_series: { dates: ["2026-11-23T10"], step_hours: 1, sessions: [sessRow] } }), {});
   const sHtml = byId.get("v9ProjTableWrap").innerHTML;
   if (metric === "steps") assert.ok(sHtml.includes("320 clean seam") && sHtml.includes("700 rollover limit"));

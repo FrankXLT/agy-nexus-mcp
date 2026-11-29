@@ -50,12 +50,13 @@ def record_handoff_ticket(
     job_id: str = "", supersede_handoff_id: str = "", append_to_existing: bool = False,
     create_new_project: bool = False, default_branch: str = "", retire_after_closeout: bool = False,
     workflow_ids: list[str] | tuple[str, ...] | str = "", workflow_delta: str = "",
-    workflows_doc_mtime: float | None = None, workflows_doc_sha256: str = "",
+    workflows_doc_mtime: float | None = None, workflows_doc_sha256: str = "", wave_label: str = "",
 ) -> dict[str, Any]:
     """Atomically mint `<repo-slug>-NN` (or append), auto-supersede matching unclaimed tickets, and write file."""
     ts_iso = datetime.now(timezone.utc).isoformat()
     clean_slug = slugify_token(repo_slug, "general", 36)
     title_clean = (title or "Gemini Research Handoff").strip()[:120]
+    wave_clean = str(wave_label or "").strip()[:80]
     topic_slug = slugify_token(title_clean, "handoff", 32)
     sup_target = canonicalize_handoff_id(supersede_handoff_id)
     eff_status = initial_status.upper() if initial_status.upper() in VALID_HANDOFF_STATES else "STAGED"
@@ -93,6 +94,8 @@ def record_handoff_ticket(
                         ex["default_branch"] = str(default_branch)
                     if retire_after_closeout:
                         ex["retire_after_closeout"] = True
+                    if wave_clean:
+                        ex["wave_label"] = wave_clean
                     if wf_id_list:
                         ex["workflow_ids"] = list(dict.fromkeys([*(ex.get("workflow_ids") or []), *wf_id_list]))
                     if wf_delta_str and wf_delta_str != "unchanged":
@@ -109,16 +112,13 @@ def record_handoff_ticket(
         ticket_file = q_dir / f"{handoff_id}__{topic_slug}.md"
         superseded_ids = _supersede_matching_tickets(tickets, clean_slug, sup_target, target_conversation_id, topic_slug, handoff_id, ts_iso)
 
-        env_line = (
-            f"<!-- Handoff-ID: {handoff_id} | Status: {eff_status} | Repo: {clean_slug} | Project: {project_name or clean_slug} "
-            f"| Workspace: {workspace_path or '(auto)'} | Target-Session: {target_conversation_id or '(new-chat)'} | Rollover-From: {rollover_from or 'none'} -->\n"
-        )
+        env_line = f"<!-- Handoff-ID: {handoff_id} | Status: {eff_status} | Repo: {clean_slug} | Project: {project_name or clean_slug} | Workspace: {workspace_path or '(auto)'} | Target-Session: {target_conversation_id or '(new-chat)'} | Rollover-From: {rollover_from or 'none'} -->\n"
         hdr = "<!-- Handshake Gemini Research Handoff -->\n"
         _write_mode_600(ticket_file, full_markdown.replace(hdr, f"{hdr}{env_line}", 1) if hdr in full_markdown else (env_line + full_markdown))
 
         entry: dict[str, Any] = {
             "handoff_id": handoff_id, "sequence": next_num, "repo_slug": clean_slug, "topic_slug": topic_slug,
-            "title": title_clean, "status": eff_status, "project_id": project_id, "project_name": project_name or clean_slug,
+            "title": title_clean, "wave_label": wave_clean, "status": eff_status, "project_id": project_id, "project_name": project_name or clean_slug,
             "workspace_path": workspace_path, "target_conversation_id": target_conversation_id,
             "claimed_by_conversation_id": claimed_by_conversation_id or (target_conversation_id if eff_status == "IN_WORK" else ""),
             "rollover_from": rollover_from, "execution_mode": execution_mode, "handoff_mode": handoff_mode,
@@ -201,6 +201,7 @@ def mark_ticket_status(
     claim_method: str = "",
     notes: str = "",
     retire_after_closeout: bool | None = None,
+    force: bool = False,
 ) -> dict[str, Any] | None:
     """Transition an existing handoff ticket to IN_WORK, STAGED, SUPERSEDED, or COMPLETED."""
     cid_norm = canonicalize_handoff_id(handoff_id)
@@ -214,7 +215,7 @@ def mark_ticket_status(
         for t in doc["tickets"]:
             if t.get("handoff_id") == cid_norm:
                 cur_st = str(t.get("status") or "STAGED").upper()
-                if st_up == "SUPERSEDED" and cur_st in ("IN_WORK", "COMPLETED"):
+                if not force and st_up == "SUPERSEDED" and cur_st in ("IN_WORK", "COMPLETED"):
                     return None
                 t["status"] = st_up
                 t["updated_at"] = ts_iso

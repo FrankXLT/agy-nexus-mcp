@@ -235,7 +235,7 @@ const fs = require("fs");
 const vm = require("vm");
 
 function noop() {}
-const kpiGrid = { innerHTML: "" }, modelTbody = { innerHTML: "", querySelectorAll: () => [] };
+const kpiGrid = { innerHTML: "" }, liveQuotaCard = { innerHTML: "", attrs: {}, setAttribute(k, v) { this.attrs[k] = String(v); } }, modelTbody = { innerHTML: "", querySelectorAll: () => [] };
 const heatHost = {
   _html: "", clientWidth: 1360, dataset: {},
   set innerHTML(v) { this._html = v; },
@@ -245,8 +245,11 @@ const heatHost = {
 const ctx = {
   window: { innerWidth: 1440, AgyV9: {} },
   document: {
+    documentElement: { getAttribute: () => "white" },
+    addEventListener: noop,
+    querySelector: () => null,
     getElementById: (id) => ({
-      v9HeatHost: heatHost, v9KpiGrid: kpiGrid, v9ModelTableBody: modelTbody,
+      v9HeatHost: heatHost, v9KpiGrid: kpiGrid, v9LiveQuotaCard: liveQuotaCard, v9ModelTableBody: modelTbody,
       v9HeatInspect: { innerHTML: "", textContent: "" },
       v9HeatSummary: { textContent: "" },
       v9HeatWeeksBtn: { dataset: {}, classList: { toggle: noop }, addEventListener: noop, textContent: "" },
@@ -255,13 +258,16 @@ const ctx = {
   setTimeout, clearTimeout, Date, Math, Number, String, Array, Object, Set, Map, JSON, RegExp, Intl,
 };
 ctx.window.AgyV9 = {
-  state: { metric: "steps", heatWeeks: 53, heatPinned: false, heatSelectedDate: "", heatPeriodKey: "" },
+  state: { metric: "steps", theme: "white", heatWeeks: 53, heatPinned: false, heatSelectedDate: "", heatPeriodKey: "" },
   escHtml: (s) => String(s == null ? "" : s).replace(/&/g, "&amp;").replace(/"/g, "&quot;").replace(/</g, "&lt;").replace(/>/g, "&gt;"),
   fmtNum: (n) => Math.round(Number(n || 0)).toLocaleString("en-US"),
   fmtUsd: (n) => `$${Number(n || 0).toFixed(2)}`, getSeriesColor: () => "#2563eb",
 };
 vm.runInNewContext(fs.readFileSync("web/v9/v9_spark_bars.js", "utf-8"), ctx);
 vm.runInNewContext(fs.readFileSync("web/v9/v9_quota_cards.js", "utf-8"), ctx);
+vm.runInNewContext(fs.readFileSync("web/v9/v9_burndown.js", "utf-8"), ctx);
+vm.runInNewContext(fs.readFileSync("web/v9/v9_budget_limits.js", "utf-8"), ctx);
+vm.runInNewContext(fs.readFileSync("web/v9/v9_live_quota.js", "utf-8"), ctx);
 vm.runInNewContext(fs.readFileSync("web/v9/v9_heatmap.js", "utf-8"), ctx);
 vm.runInNewContext(fs.readFileSync("web/v9/v9_analytics.js", "utf-8"), ctx);
 
@@ -348,28 +354,42 @@ const bundleCoolAndWarm = {
     },
   },
   model_usage_vs_target: sampleModels20x,
+  pool_split_recent: {
+    live: true,
+    "5h": { steps: { google_pct: 92, partner_pct: 8 }, tokens: { google_pct: 91, partner_pct: 9 }, cost: { google_pct: 64, partner_pct: 36 } },
+    "7d": { steps: { google_pct: 90, partner_pct: 10 }, tokens: { google_pct: 88, partner_pct: 12 }, cost: { google_pct: 58, partner_pct: 42 } },
+  },
 };
+const LQ = ctx.window.AgyV9.LiveQuota;
 const assertNoLegacyPacing = (html) => { assert.ok(!html.includes("Quota Pacing") && !html.includes("ON PACE") && !html.includes(">WARM<") && !html.includes(">HOT<"), "Legacy Quota Pacing text leaked"); };
 ctx.window.AgyV9.state.metric = "steps";
 AN.renderAnalytics(bundleCoolAndWarm, noop, {});
+LQ.render(bundleCoolAndWarm);
+assert.strictEqual((kpiGrid.innerHTML.match(/class="va-kpi-gauge-card(?: [^"]*)?"/g) || []).length, 2, "Row 1 KPI grid must render exactly 2 cards (Workload & Cost + Pool Split)");
+assert.ok(kpiGrid.innerHTML.includes("Workload &amp; Cost"), "Workload & Cost merged card present");
+assert.ok(!kpiGrid.innerHTML.includes("Quota &amp; Resets"), "Quota & Resets must be removed from Row 1 KPI grid");
 assert.ok(kpiGrid.innerHTML.includes("Pool Split") && kpiGrid.innerHTML.includes("Target 90/10"));
 assert.ok(kpiGrid.innerHTML.includes("90.0%</strong>") && kpiGrid.innerHTML.includes("10.0%</strong>"));
-assert.ok(kpiGrid.innerHTML.includes('class="v9-split-caret" style="inset-inline-start:90.0%"'));
-assert.ok(kpiGrid.innerHTML.includes("Carbon 4") && kpiGrid.innerHTML.includes("429s: 0"));
-assert.ok(kpiGrid.innerHTML.includes("Quota &amp; Resets") && kpiGrid.innerHTML.includes(">OK<"));
-assert.ok(kpiGrid.innerHTML.includes("v9-qr-prog") && kpiGrid.innerHTML.includes('data-level="ok"'));
-assert.ok(kpiGrid.innerHTML.includes("Google 5h") && kpiGrid.innerHTML.includes("85% left"));
-assert.ok(kpiGrid.innerHTML.includes("Partner 5h") && kpiGrid.innerHTML.includes("Partner Wk") && kpiGrid.innerHTML.includes("100% left · Standby"));
-assert.ok(kpiGrid.innerHTML.indexOf("100% left", kpiGrid.innerHTML.indexOf("Partner Wk")) > kpiGrid.innerHTML.indexOf("Partner Wk"));
+assert.ok(kpiGrid.innerHTML.includes('class="v9-split-guide" style="inset-inline-start:90.0%"') && !kpiGrid.innerHTML.includes("v9-split-caret"));
+assert.ok(kpiGrid.innerHTML.includes("Active in IDE: Carbon 4") && kpiGrid.innerHTML.includes("Plan: Ultra 20x") && !kpiGrid.innerHTML.includes("429s"));
+assert.ok(kpiGrid.innerHTML.includes(">5h<") && kpiGrid.innerHTML.includes("G 92% · P 8%") && kpiGrid.innerHTML.includes(">7d<") && kpiGrid.innerHTML.includes("G 90% · P 10%"));
+assert.ok(liveQuotaCard.innerHTML.includes("Live Quota &amp; Burndown") && liveQuotaCard.innerHTML.includes(">OK<"));
+assert.ok(!liveQuotaCard.innerHTML.includes("v9-qr-prog") && liveQuotaCard.innerHTML.includes('data-level="ok"'));
+assert.ok(liveQuotaCard.innerHTML.includes("Gemini 5-Hour IDE Pool") && liveQuotaCard.innerHTML.includes("85% left"));
+assert.ok(liveQuotaCard.innerHTML.includes("Partner 5-Hour IDE Pool") && liveQuotaCard.innerHTML.includes("100% left · Standby"));
 assert.ok(modelTbody.innerHTML.includes("Partner · 100") && !modelTbody.innerHTML.includes("Partner 1x"));
 const bStandby = JSON.parse(JSON.stringify(bundleCoolAndWarm)); bStandby.quota_and_pools.pools.claude.bucket_weekly.has_active_reset = false;
+bStandby.pool_split_recent.live = false;
 AN.renderKpiCards(bStandby);
-assert.strictEqual((kpiGrid.innerHTML.match(/class="v9-qr-rst">100% left · Standby</g) || []).length, 2);
-assertNoLegacyPacing(kpiGrid.innerHTML);
+LQ.render(bStandby);
+assert.ok(!kpiGrid.innerHTML.includes("v9-split-recent"), "Live split markers must hide when pool_split_recent.live is false");
+assert.strictEqual((liveQuotaCard.innerHTML.match(/class="v9-lq-stat">100% left · Standby</g) || []).length, 2);
+assertNoLegacyPacing(kpiGrid.innerHTML + liveQuotaCard.innerHTML);
 
 ctx.window.AgyV9.state.metric = "cost";
 AN.renderKpiCards(bundleCoolAndWarm);
 assert.ok(kpiGrid.innerHTML.includes("50.0%</strong>"), "Switching metric to cost must recompute Card 3 Pool Split");
+assert.ok(kpiGrid.innerHTML.includes("G 64% · P 36%") && kpiGrid.innerHTML.includes("G 58% · P 42%"), "Pool Split recent markers must follow active metric");
 
 ctx.window.AgyV9.state.metric = "steps";
 const bundlePartnerActive = JSON.parse(JSON.stringify(bundleCoolAndWarm));
@@ -384,36 +404,37 @@ bundlePartnerActive.quota_and_pools.pools.google.bucket_weekly.remaining_pct = 8
 bundlePartnerActive.quota_and_pools.pools.claude.bucket_weekly.used_pct = 18.5;
 bundlePartnerActive.quota_and_pools.pools.claude.bucket_weekly.remaining_pct = 81.5;
 AN.renderKpiCards(bundlePartnerActive);
+LQ.render(bundlePartnerActive);
 assert.ok(kpiGrid.innerHTML.includes("Target 75/25") && kpiGrid.innerHTML.includes('inset-inline-start:75.0%'));
-assert.ok(kpiGrid.innerHTML.includes(">OK<") && kpiGrid.innerHTML.includes("Partner Wk") && kpiGrid.innerHTML.includes("82% left"));
-assertNoLegacyPacing(kpiGrid.innerHTML);
+assert.ok(liveQuotaCard.innerHTML.includes(">OK<") && liveQuotaCard.innerHTML.includes("82% left"));
+assertNoLegacyPacing(kpiGrid.innerHTML + liveQuotaCard.innerHTML);
 
 const bundleLow = JSON.parse(JSON.stringify(bundleCoolAndWarm));
 bundleLow.quota_and_pools.pools.google.bucket_5h.used_pct = 82.0;
 bundleLow.quota_and_pools.pools.google.bucket_5h.remaining_pct = 18.0;
-AN.renderKpiCards(bundleLow);
-assert.ok(kpiGrid.innerHTML.includes(">LOW LEFT<") && kpiGrid.innerHTML.includes('data-level="low"'));
-assertNoLegacyPacing(kpiGrid.innerHTML);
+LQ.render(bundleLow);
+assert.ok(liveQuotaCard.innerHTML.includes(">LOW LEFT<") && liveQuotaCard.innerHTML.includes('data-level="low"'));
+assertNoLegacyPacing(liveQuotaCard.innerHTML);
 
 const bundleNear = JSON.parse(JSON.stringify(bundleCoolAndWarm));
 bundleNear.quota_and_pools.pools.google.bucket_5h.used_pct = 94.0;
 bundleNear.quota_and_pools.pools.google.bucket_5h.remaining_pct = 6.0;
-AN.renderKpiCards(bundleNear);
-assert.ok(kpiGrid.innerHTML.includes(">NEAR LIMIT<") && kpiGrid.innerHTML.includes('data-level="near"'));
-assertNoLegacyPacing(kpiGrid.innerHTML);
+LQ.render(bundleNear);
+assert.ok(liveQuotaCard.innerHTML.includes(">NEAR LIMIT<") && liveQuotaCard.innerHTML.includes('data-level="near"'));
+assertNoLegacyPacing(liveQuotaCard.innerHTML);
 
 const bundleCachedOff = JSON.parse(JSON.stringify(bundleCoolAndWarm));
 bundleCachedOff.quota_and_pools.live_quota = { state: "IDE_OFFLINE", ls_alive: false, is_fresh: false, snapshot_age_seconds: null };
-AN.renderKpiCards(bundleCachedOff);
-assert.ok(!kpiGrid.innerHTML.includes("· offline"), "Must never append '· offline' when snapshot_age_seconds is null");
-assert.ok(kpiGrid.innerHTML.includes("v9-qr-list is-dimmed"));
+LQ.render(bundleCachedOff);
+assert.ok(!liveQuotaCard.innerHTML.includes("· offline"), "Must never append '· offline' when snapshot_age_seconds is null");
+assert.ok(liveQuotaCard.innerHTML.includes("v9-lq-cell is-dimmed"));
 
-AN.renderKpiCards({
+LQ.render({
   period: { total_days: 30 }, kpis: {},
   quota_and_pools: { live_quota: { state: "IDE_OFFLINE", ls_alive: false }, pools: { google: { status: "HEALTHY", call_share_pct: 90 }, claude: { status: "HEALTHY", call_share_pct: 10 } } },
   model_usage_vs_target: [],
 });
-assert.ok(kpiGrid.innerHTML.includes("IDE Offline") && kpiGrid.innerHTML.includes("IDE OFFLINE"));
+assert.ok(liveQuotaCard.innerHTML.includes("IDE Offline") && liveQuotaCard.innerHTML.includes("IDE OFFLINE"));
 console.log("V409_WAVE5_UI_OK");
 """
 
@@ -456,7 +477,7 @@ def test_wave5_malformed_ls_values_and_demo_sanitizer_budget() -> None:
     assert sanitized["tier_target_split"]["label"] == "90/10"
     assert sanitized["pools"]["google"]["bucket_5h"]["window_seconds"] == 18000
 
-    for rel in ("v9_analytics.css", "v9_quota_cards.css", "v9_shell.css", "v9_heatmap.js", "v9_quota_cards.js", "v9_analytics.js", "v9_demo_adapter.js", "v9_app.js"):
+    for rel in ("v9_analytics.css", "v9_quota_cards.css", "v9_live_quota.css", "v9_shell.css", "v9_heatmap.js", "v9_quota_cards.js", "v9_live_quota.js", "v9_budget_limits.js", "v9_demo_quota.js", "v9_analytics.js", "v9_demo_adapter.js", "v9_app.js"):
         p = WEB_V9 / rel
         lines = p.read_text(encoding="utf-8").splitlines()
         assert len(lines) <= 500, f"{rel} exceeded 500L ({len(lines)})"

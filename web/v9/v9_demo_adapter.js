@@ -115,6 +115,8 @@
     });
     enrichDemoQuotaAndBurndown(bundle);
     ensureDemoCalibratorAlerts(bundle);
+    if (V9.DemoQuota && typeof V9.DemoQuota.decorate === "function") V9.DemoQuota.decorate(bundle);
+    if (window.V9DemoRecent && typeof window.V9DemoRecent.decorate === "function") window.V9DemoRecent.decorate(bundle);
     if (!bundle.code_health && snap.code_health) bundle.code_health = cloneJson(snap.code_health);
     return bundle;
   }
@@ -123,7 +125,7 @@
 
   const getDemoWorkspaceTree = () => ((window.DEMO_SNAPSHOT && window.DEMO_SNAPSHOT.workspace_tree)
     ? cloneJson(window.DEMO_SNAPSHOT.workspace_tree)
-    : { ok: true, version: "4.3.0", queue: { staged_count: 0, tickets: [] }, projects: [] });
+    : { ok: true, version: "4.4.0", queue: { staged_count: 0, tickets: [] }, projects: [] });
 
   function getDemoSessionBucket(sessionId) {
     const tree = V9.state.wsTree || getDemoWorkspaceTree();

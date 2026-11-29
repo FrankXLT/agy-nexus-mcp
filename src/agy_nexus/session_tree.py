@@ -164,6 +164,7 @@ def _attach_handoffs_to_groups(
         pg.setdefault("staged_handoffs", []).append({
             "handoff_id": str(t.get("handoff_id") or ""), "sequence": int(t.get("sequence") or 0),
             "repo_slug": t_slug, "title": str(t.get("title") or "Gemini Research Handoff"),
+            "wave_label": str(t.get("wave_label") or ""),
             "status": st, "status_label": str(t.get("status_label") or st), "is_unclaimed": bool(st == "STAGED"),
             "workspace_path": t_ws, "target_conversation_id": str(t.get("target_conversation_id") or ""),
             "claimed_by_conversation_id": str(t.get("claimed_by_conversation_id") or ""),
@@ -353,7 +354,8 @@ def render_ascii_session_tree(
             else:
                 st_str = f"[⊘ SUPERSEDED -> {h.get('superseded_by') or 'newer'}]"
             owner = h.get("claimed_by_conversation_id") or h.get("target_conversation_id") or "(unclaimed · new chat)"
-            lines.append(f"  {branch} [HANDOFF {h.get('handoff_id', '?')}] {h.get('title', 'Handoff')}")
+            w_tag = f"[{h['wave_label']}] " if h.get("wave_label") else ""
+            lines.append(f"  {branch} [HANDOFF {h.get('handoff_id', '?')}] {w_tag}{h.get('title', 'Handoff')}")
             lines.append(f"  {pipe} pass_off   : {st_str} · {h.get('execution_mode', 'plan')}/{h.get('handoff_mode', 'intent')} · {h.get('relative_age', '')}")
             lines.append(f"  {pipe} session_id : {owner}")
         if older_comp > 0:

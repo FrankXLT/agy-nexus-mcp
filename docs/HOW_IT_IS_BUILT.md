@@ -1,4 +1,4 @@
-# How It Is Built — Deep Technical Architecture (`AGY-Nexus MCP v4.3.0`)
+# How It Is Built — Deep Technical Architecture (`AGY-Nexus MCP v4.4.0`)
 
 `agy-nexus-mcp` is built as a modular dual-doorway Model Context Protocol (MCP) runtime, a host-level Language Server companion, and a zero-CDN Quiet UI Studio frontend. Every subsystem is constrained by deterministic file-size ceilings, strict `< 20 KB` wire budgets, constant-time cryptographic boundary checks, and fail-closed privacy verification.
 
@@ -8,7 +8,7 @@
 
 The runtime separates untrusted external MCP transport, deadbolt session isolation, local IDE indexing, and host process orchestration across strict privilege boundaries styled with Quiet UI CSS tokens (`--bg-canvas`, `--bg-card`, `--bg-elevated`, `--border-hairline`, `--accent-focal`):
 
-<svg viewBox="0 0 920 384" width="100%" role="img" aria-label="AGY-Nexus MCP v4.3.0 Dual-Doorway Architecture Diagram" xmlns="http://www.w3.org/2000/svg">
+<svg viewBox="0 0 920 384" width="100%" role="img" aria-label="AGY-Nexus MCP v4.4.0 Dual-Doorway Architecture Diagram" xmlns="http://www.w3.org/2000/svg">
   <defs>
     <marker id="agyArrow" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="6" markerHeight="6" orient="auto-start-reverse">
       <path d="M 1 1 L 9 5 L 1 9 z" fill="var(--accent-focal, #2563eb)" />
@@ -20,7 +20,7 @@ The runtime separates untrusted external MCP transport, deadbolt session isolati
 
   <rect x="2" y="2" width="916" height="380" rx="10" fill="var(--bg-canvas, #f8fafc)" stroke="var(--border-hairline, #e2e8f0)" stroke-width="1.5" />
   <rect x="2" y="2" width="916" height="4" rx="2" fill="var(--accent-focal, #2563eb)" />
-  <text x="24" y="34" font-family="-apple-system, BlinkMacSystemFont, Inter, Segoe UI, sans-serif" font-size="13" font-weight="700" letter-spacing="0.04em" fill="var(--text-primary, #0f172a)">AGY-NEXUS MCP v4.3.0 — DUAL-DOORWAY, WIRE-BUDGET &amp; ROUTING ARCHITECTURE</text>
+  <text x="24" y="34" font-family="-apple-system, BlinkMacSystemFont, Inter, Segoe UI, sans-serif" font-size="13" font-weight="700" letter-spacing="0.04em" fill="var(--text-primary, #0f172a)">AGY-NEXUS MCP v4.4.0 — DUAL-DOORWAY, WIRE-BUDGET &amp; ROUTING ARCHITECTURE</text>
   <text x="896" y="34" text-anchor="end" font-family="JetBrains Mono, ui-monospace, monospace" font-size="11" fill="var(--text-secondary, #475569)">&lt;= 500L Modules · &lt; 20 KB Wire Cap</text>
 
   <!-- Column 1: Clients -->
@@ -66,40 +66,40 @@ The runtime separates untrusted external MCP transport, deadbolt session isolati
   <rect x="518" y="56" width="204" height="106" rx="8" fill="var(--bg-card, #ffffff)" stroke="var(--border-strong, #cbd5e1)" />
   <rect x="518" y="56" width="4" height="106" rx="2" fill="var(--accent-emerald, #0b7d71)" />
   <text x="534" y="79" font-family="-apple-system, BlinkMacSystemFont, Inter, sans-serif" font-size="12" font-weight="700" fill="var(--text-primary, #0f172a)">agy-praxis-mcp (LAN)</text>
-  <text x="534" y="98" font-family="JetBrains Mono, ui-monospace, monospace" font-size="10" fill="var(--text-secondary, #475569)">/praxis/{TOKEN}/mcp</text>
+  <text x="534" y="98" font-family="JetBrains Mono, ui-monospace, monospace" font-size="10" fill="var(--text-secondary, #475569)">/praxis/{TOKEN}/mcp (11 tools)</text>
   <text x="534" y="115" font-family="-apple-system, BlinkMacSystemFont, Inter, sans-serif" font-size="10.5" fill="var(--text-secondary, #475569)">403 Proxy &amp; Origin Guard</text>
-  <text x="534" y="132" font-family="-apple-system, BlinkMacSystemFont, Inter, sans-serif" font-size="10.5" fill="var(--text-secondary, #475569)">SHA-256 Polyglot Lstart-Lend</text>
+  <text x="534" y="132" font-family="-apple-system, BlinkMacSystemFont, Inter, sans-serif" font-size="10.5" fill="var(--text-secondary, #475569)">Polyglot + praxis_cloud_review</text>
   <text x="534" y="149" font-family="JetBrains Mono, ui-monospace, monospace" font-size="10" fill="var(--text-secondary, #475569)">&lt;repo-slug&gt;-NN Handoff Inbox</text>
 
   <rect x="518" y="178" width="204" height="94" rx="8" fill="var(--bg-card, #ffffff)" stroke="var(--border-strong, #cbd5e1)" />
-  <text x="532" y="201" font-family="-apple-system, BlinkMacSystemFont, Inter, sans-serif" font-size="12" font-weight="700" fill="var(--text-primary, #0f172a)">Host Companion :8098</text>
+  <text x="532" y="201" font-family="-apple-system, BlinkMacSystemFont, Inter, sans-serif" font-size="12" font-weight="700" fill="var(--text-primary, #0f172a)">Agy Launcher :8098</text>
   <text x="532" y="220" font-family="JetBrains Mono, ui-monospace, monospace" font-size="10" fill="var(--text-secondary, #475569)">X-Bridge-Token + CIDR Auth</text>
   <text x="532" y="237" font-family="JetBrains Mono, ui-monospace, monospace" font-size="10" fill="var(--text-secondary, #475569)">CreateProject Connect-RPC</text>
-  <text x="532" y="254" font-family="JetBrains Mono, ui-monospace, monospace" font-size="10" fill="var(--text-secondary, #475569)">agentapi conversationId</text>
+  <text x="532" y="254" font-family="JetBrains Mono, ui-monospace, monospace" font-size="10" fill="var(--text-secondary, #475569)">/health capabilities + agentapi</text>
 
   <rect x="518" y="288" width="204" height="70" rx="8" fill="var(--bg-card, #ffffff)" stroke="var(--border-strong, #cbd5e1)" />
-  <text x="532" y="311" font-family="-apple-system, BlinkMacSystemFont, Inter, sans-serif" font-size="12" font-weight="700" fill="var(--text-primary, #0f172a)">Loopback Quota Probe</text>
-  <text x="532" y="330" font-family="JetBrains Mono, ui-monospace, monospace" font-size="10" fill="var(--text-secondary, #475569)">127.0.0.1 RetrieveUserQuota</text>
-  <text x="532" y="346" font-family="JetBrains Mono, ui-monospace, monospace" font-size="10" fill="var(--text-secondary, #475569)">0600 live_quota_snapshot.json</text>
+  <text x="532" y="311" font-family="-apple-system, BlinkMacSystemFont, Inter, sans-serif" font-size="12" font-weight="700" fill="var(--text-primary, #0f172a)">Quota &amp; API Budget</text>
+  <text x="532" y="330" font-family="JetBrains Mono, ui-monospace, monospace" font-size="10" fill="var(--text-secondary, #475569)">live_quota_snapshot.json</text>
+  <text x="532" y="346" font-family="JetBrains Mono, ui-monospace, monospace" font-size="10" fill="var(--text-secondary, #475569)">gemini_api_budget.json ($5/$20/$70)</text>
 
   <!-- Column 4: Pools & Routing -->
   <rect x="760" y="56" width="138" height="106" rx="8" fill="var(--bg-card, #ffffff)" stroke="var(--border-strong, #cbd5e1)" />
-  <text x="774" y="79" font-family="-apple-system, BlinkMacSystemFont, Inter, sans-serif" font-size="11.5" font-weight="700" fill="var(--text-primary, #0f172a)">Google 20x Pool</text>
+  <text x="774" y="79" font-family="-apple-system, BlinkMacSystemFont, Inter, sans-serif" font-size="11.5" font-weight="700" fill="var(--text-primary, #0f172a)">Gemini Pool &amp; API</text>
   <text x="774" y="99" font-family="JetBrains Mono, ui-monospace, monospace" font-size="10" fill="var(--text-secondary, #475569)">Gemini 4 Carbon</text>
-  <text x="774" y="116" font-family="JetBrains Mono, ui-monospace, monospace" font-size="10" fill="var(--text-secondary, #475569)">Neon · Argon</text>
-  <text x="774" y="133" font-family="JetBrains Mono, ui-monospace, monospace" font-size="10" fill="var(--text-secondary, #475569)">Hydrogen</text>
-  <text x="774" y="150" font-family="JetBrains Mono, ui-monospace, monospace" font-size="10" fill="var(--text-secondary, #475569)">Flash 3.8</text>
+  <text x="774" y="116" font-family="JetBrains Mono, ui-monospace, monospace" font-size="10" fill="var(--text-secondary, #475569)">Gemini 4 Neon</text>
+  <text x="774" y="133" font-family="JetBrains Mono, ui-monospace, monospace" font-size="10" fill="var(--text-secondary, #475569)">Gemini 4 Hydrogen</text>
+  <text x="774" y="150" font-family="JetBrains Mono, ui-monospace, monospace" font-size="10" fill="var(--text-secondary, #475569)">API Budget $5/$20/$70</text>
 
   <rect x="760" y="178" width="138" height="94" rx="8" fill="var(--bg-card, #ffffff)" stroke="var(--border-strong, #cbd5e1)" />
-  <text x="774" y="201" font-family="-apple-system, BlinkMacSystemFont, Inter, sans-serif" font-size="11.5" font-weight="700" fill="var(--text-primary, #0f172a)">Partner Pool</text>
+  <text x="774" y="201" font-family="-apple-system, BlinkMacSystemFont, Inter, sans-serif" font-size="11.5" font-weight="700" fill="var(--text-primary, #0f172a)">Partner IDE Pool</text>
   <text x="774" y="221" font-family="JetBrains Mono, ui-monospace, monospace" font-size="10" fill="var(--text-secondary, #475569)">Claude Opus 5.5</text>
   <text x="774" y="238" font-family="JetBrains Mono, ui-monospace, monospace" font-size="10" fill="var(--text-secondary, #475569)">Claude Sonnet 5.5</text>
-  <text x="774" y="255" font-family="JetBrains Mono, ui-monospace, monospace" font-size="10" fill="var(--text-secondary, #475569)">GPT-OSS 120B</text>
+  <text x="774" y="255" font-family="JetBrains Mono, ui-monospace, monospace" font-size="10" fill="var(--text-secondary, #475569)">Strike-2 &amp; Failover</text>
 
   <rect x="760" y="288" width="138" height="70" rx="8" fill="var(--bg-card, #ffffff)" stroke="var(--border-strong, #cbd5e1)" />
-  <text x="774" y="311" font-family="-apple-system, BlinkMacSystemFont, Inter, sans-serif" font-size="11.5" font-weight="700" fill="var(--text-primary, #0f172a)">13-Agent Roster</text>
+  <text x="774" y="311" font-family="-apple-system, BlinkMacSystemFont, Inter, sans-serif" font-size="11.5" font-weight="700" fill="var(--text-primary, #0f172a)">13-Agent + Advisor</text>
   <text x="774" y="330" font-family="JetBrains Mono, ui-monospace, monospace" font-size="10" fill="var(--text-secondary, #475569)">12 Subagents &lt;=120</text>
-  <text x="774" y="346" font-family="JetBrains Mono, ui-monospace, monospace" font-size="10" fill="var(--text-secondary, #475569)">Orchestrator &lt;250</text>
+  <text x="774" y="346" font-family="JetBrains Mono, ui-monospace, monospace" font-size="10" fill="var(--text-secondary, #475569)">4-Line Launch Card</text>
 
   <!-- Connectors -->
   <line x1="206" y1="99" x2="246" y2="120" stroke="var(--accent-focal, #2563eb)" stroke-width="1.6" marker-end="url(#agyArrow)" />
@@ -143,7 +143,7 @@ The `ag-bridge-mcp` service (`agy-nexus-mcp`) exposes two isolated protocol door
 4. **Configurable Sliding-TTL Lock & Parallel Context Isolation**: `TTL_SECONDS` defaults to `7200` seconds (clamped above `MIN_TTL_SECONDS = 300`) and can be tuned in `secrets.env` or container environment—for example, `TTL_SECONDS=1800` enables a **Thirty-Minute Passphrase Lock**. Every valid `is_unlocked()` call refreshes `SESSION_STATE["unlocked_at"]` and persists atomically to `STATE_FILE` via `fcntl.flock(..., LOCK_EX)` + temporary file `os.replace()`. When expired, `_clear_selected_session_state()` clears active pointers and `active_contexts`, while `prune_stale_context_slots()` sweeps missing `/tmp/` paths and orphaned synthetic test slots.
 
 ### Internal Workstation Doorway (`agy-praxis-mcp`)
-- **Deadbolt-Free Local Endpoint with Zero-Trust LAN Guard**: `tools_praxis.py` exposes `FastMCP("agy-praxis-mcp")` (`polyglot_map`, `polyglot_search`, `polyglot_outline`, `praxis_handoff_inbox`, `praxis_claim_handoff`, `praxis_update_handoff`) at `/praxis/{PRAXIS_MCP_TOKEN}/mcp` (plus `/polyglot/{POLYGLOT_MCP_TOKEN}/mcp` compatibility routing). When explicit tokens are unset, `get_praxis_mcp_token()` derives a 48-hex token via `hmac.new(PATH_SECRET, b"agy-praxis-mcp-v1", sha256)`.
+- **Deadbolt-Free Local Endpoint with Zero-Trust LAN Guard**: `tools_praxis.py` exposes `FastMCP("agy-praxis-mcp")` (`11` tools: `polyglot_map`, `polyglot_search`, `polyglot_outline`, `praxis_handoff_inbox`, `praxis_claim_handoff`, `praxis_update_handoff`, `praxis_read_relay`, `praxis_mark_relay`, `praxis_post_relay`, `praxis_review_bundle`, `praxis_cloud_review`) at `/praxis/{PRAXIS_MCP_TOKEN}/mcp` (plus `/polyglot/{POLYGLOT_MCP_TOKEN}/mcp` compatibility routing). When explicit tokens are unset, `get_praxis_mcp_token()` derives a 48-hex token via `hmac.new(PATH_SECRET, b"agy-praxis-mcp-v1", sha256)`.
 - **Strict `403` Boundary Enforcement**: `BridgeCompatMiddleware._route_praxis_doorway()` rejects (`403`) any request carrying reverse-proxy headers (`X-Forwarded-For`, `X-Real-IP`, `Forwarded`, `CF-Connecting-IP`, `X-Forwarded-Host`, `Via`, etc.), duplicate `Host`/`Origin` headers, non-LAN `Host` or `Origin` values, or non-private client IPs before performing constant-time `hmac.compare_digest()` token verification.
 
 ### Zero-Stdout `--stdio` Container Mode
@@ -206,7 +206,7 @@ Cloud MCP adapters impose strict `20 KB` payload ceilings on JSON-RPC responses�
 - `web/v9/v9_layers.css` establishes deterministic cascade precedence (`@layer reset, tokens, shell, archetypes, evidence, views, utilities;`) with zero `!important` overrides.
 - `web/v9/vendor/quiet-ui-tokens.css` defines fluid root scaling (`16px` up to `22px` at 4K), 4 polarity themes (`white`, `paper`, `dark-paper`, `dark`), concentric corner radii (`--radius-inner: max(0px, calc(var(--radius-card) - var(--inset-pad)))`), and `D1–D4` density tokens.
 
-### Dual-Pool Model & 13-Agent Routing (`agents/`, `ls_quota_probe.py`, `routing.py`)
-- **Dual-Pool Quota Split**: Separates the **Google 20x Pool** (`Gemini 4 Carbon`, `Neon`, `Argon`, `Hydrogen`, `Gemini 3.8 Flash`) from the **Partner Pool** (`Claude Opus 5.5`, `Claude Sonnet 5.5`, `GPT-OSS 120B`). `ls_quota_probe.py` polls the loopback Language Server (`127.0.0.1` `RetrieveUserQuotaSummary`) to persist sanitized `0600` `live_quota_snapshot.json` telemetry (`Quota & Resets % left` and reset countdowns) with zero tokens or emails stored.
-- **13-Agent Orthogonal Roster**: `agents/*.md` defines 12 specialized subagents capped at `<= 120` steps (`flash-scout`, `argon-architect`, `flash-surgeon`, `hydrogen-surgeon`, `neon-surgeon`, `argon-surgeon`, `flash-auditor`, `argon-sentinel`, `carbon-sentinel`, `claude-specialist`, `claude-sentinel`, `pool-failover`) plus `swarm-orchestrator` (`< 250` steps). Dual-Tab orchestration routes routine verification through `0%`-Partner Mode A (`carbon-sentinel`) and reserves Partner quota for Strike-2 escalation (`claude-specialist` / `claude-sentinel`) or automatic `pool-failover`.
+### Dual-Pool, `Gemini API Budget` & 13-Agent Routing (`agents/`, `ls_quota_probe.py`, `gemini_budget.py`, `cloud_review.py`, `run_advisor.py`, `routing.py`)
+- **Dual-Pool Quota Split & Isolated API Budget**: Separates the **Gemini IDE Pool** (`Gemini 4 Carbon`, `Gemini 4 Neon`, `Gemini 4 Hydrogen`) and **Partner IDE Pool** (`Claude Opus 5.5`, `Claude Sonnet 5.5`) from the **Gemini API Budget** (`gemini_budget.py`, `0600` `fcntl.flock` `gemini_api_budget.json` tracking `5h` `$5`, `7d` `$20`, and `28d` `$70` rolling caps with `$0.25` holds, `>= $1` start gate, and `GET`/`POST /web/api/budget`). `ls_quota_probe.py` polls the loopback Language Server (`127.0.0.1` `RetrieveUserQuotaSummary`) to persist sanitized `0600` `live_quota_snapshot.json` telemetry (`Live Quota & Burndown`) with zero tokens or emails stored, while `stats_recent.py` supplies trailing `5h` / `7d` caliper share metrics.
+- **13-Agent Orthogonal Roster, API Code Review & Run Advisor**: `agents/*.md` defines 12 specialized subagents capped at `<= 120` steps (`flash-scout`, `argon-architect`, `flash-surgeon`, `hydrogen-surgeon`, `neon-surgeon`, `argon-surgeon`, `flash-auditor`, `argon-sentinel`, `carbon-sentinel`, `claude-specialist`, `claude-sentinel`, `pool-failover`) plus `swarm-orchestrator` (`< 250` steps). `cloud_review.py` (`praxis_cloud_review`) executes single-shot `<= 120K`-token diff reviews on `Hydrogen 4` / `Carbon 4` at zero IDE pool cost, and `run_advisor.py` attaches deterministic `recommended_setup` + 4-line `launch_card` guidance (gating `Start Background API Run` on `>= $1` budget headroom and `launcher_capability.py`).
 - **Cross-Repo Slot Isolation & `<repo-slug>-NN` Queue**: `routing.py` resolves target sessions deterministically (`_resolve_target_session_for_handoff`) and refuses to borrow another repository's active slot, staging incremental `<repo-slug>-NN` tickets (`STAGED -> IN_WORK -> COMPLETED | SUPERSEDED`) inside `handoff_queue.py` for IDE pickup via `agy-praxis-mcp`.

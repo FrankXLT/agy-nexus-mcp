@@ -79,14 +79,30 @@
     pointer-events: none;
     z-index: 3;
   }
-  .v9-split-24h {
+  .v9-split-24h,
+  .v9-split-recent {
     font-family: var(--font-mono);
     font-variant-numeric: var(--font-nums);
     font-size: 11px;
     color: var(--text-muted);
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 0.18rem 0.55rem;
+    min-inline-size: 0;
+  }
+  .v9-split-recent-item {
+    display: inline-flex;
+    align-items: baseline;
+    gap: 0.25rem;
     white-space: nowrap;
-    overflow: hidden;
-    text-overflow: ellipsis;
+  }
+  .v9-split-win-lbl {
+    font-weight: 700;
+    color: var(--text-secondary);
+  }
+  .v9-split-win-val {
+    color: var(--text-primary);
   }
 
   /* Card 4: Quota & Resets Status Pill & Remaining Progress Rows */
@@ -187,6 +203,9 @@
     display: block;
     padding-block-start: 7px;
     min-inline-size: 0;
+  }
+  .v9-qr-prog-wrap.is-clean {
+    padding-block-start: 0;
   }
   .v9-tether-track {
     position: absolute;

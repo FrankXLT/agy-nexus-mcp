@@ -15,13 +15,13 @@ REPO_ROOT = Path(__file__).resolve().parents[1]
 
 def test_step6_version_and_console_scripts() -> None:
     meta = tomllib.loads((REPO_ROOT / "pyproject.toml").read_text(encoding="utf-8"))
-    assert meta["project"]["version"] == agy_nexus.__version__ == "4.3.0"
+    assert meta["project"]["version"] == agy_nexus.__version__ == "4.4.0"
     scripts = meta["project"]["scripts"]
     assert scripts["agy-visual-matrix"] == "agy_nexus.cli_entrypoints:visual_matrix_main"
     assert scripts["agy-check-digest"] == "agy_nexus.cli_entrypoints:check_digest_main"
     assert scripts["agy-nexus-mcp"] == "agy_nexus.server:main"
     srv = (REPO_ROOT / "server.json").read_text(encoding="utf-8")
-    assert '"version": "4.3.0"' in srv and "agy-nexus-mcp:4.3.0" in srv
+    assert '"version": "4.4.0"' in srv and "agy-nexus-mcp:4.4.0" in srv
 
 
 def test_step6_cli_parsers_and_wrappers() -> None:
@@ -49,7 +49,8 @@ def test_step6_partner_mode_resolution_and_footer(monkeypatch) -> None:
     assert "Mandatory 4-Step Execution Lifecycle" in partner and "Partner-Conserving Dispatch" in partner
     assert "`claude-specialist` (`model='inherit'`)" in partner and "claude-sentinel" in partner
     assert "`neon-surgeon` (`model='pro'`" not in partner
-    assert "on Gemini-led tabs, pair `argon-sentinel` + `carbon-sentinel`" in partner
+    assert "Main Agent Direct" in partner and "`model='pro'` or `model='flash'` subagent" in partner and "plan-mode approval" in partner
+    assert "`flash-auditor` call" not in partner and "delegate `pytest`" not in partner
     wake = ht.build_existing_session_lifecycle_text("plan", "feature_update", body, "GATE", partner_mode=True)
     assert "Partner-Conserving" in wake and "claude-specialist" in wake and wake.endswith("Gate: GATE")
 

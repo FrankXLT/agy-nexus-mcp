@@ -88,6 +88,9 @@ def test_v323_showcase_zero_private_strings_and_hash_leak_guard() -> None:
             scrubbed = scrubbed.replace(f"github.com/{home_user}/agy-nexus-mcp", "github.com/ORG/agy-nexus-mcp")
             scrubbed = scrubbed.replace(f"io.github.{home_user}/agy-nexus-mcp", "io.github.ORG/agy-nexus-mcp")
             scrubbed = scrubbed.replace(f"{home_user}.github.io/agy-nexus-mcp", "ORG.github.io/agy-nexus-mcp")
+            scrubbed = scrubbed.replace(f"github.com/sponsors/{home_user}", "github.com/sponsors/ORG")
+            scrubbed = scrubbed.replace(f"raw.githubusercontent.com/{home_user}/.github", "raw.githubusercontent.com/ORG/.github")
+            scrubbed = scrubbed.replace(f"{home_user} Supporters Hall of Fame", "ORG Supporters Hall of Fame")
             if home_user.lower() not in {"dev", "root", "user", "runner", "ubuntu", "actions", "docker"}:
                 assert not re.search(rf"\b{re.escape(home_user)}\b", scrubbed), f"Home username leaked in {fp.name}"
         for sec in local_secrets:
@@ -115,6 +118,8 @@ def test_v323_showcase_zero_private_strings_and_hash_leak_guard() -> None:
                 "https://research.oaworkbench.org",
                 "https://projects.oaworkbench.org",
                 "https://learn.oaworkbench.org",
+                "projects.oaworkbench.org",
+                "oaworkbench.org",
             ):
                 scan_txt = scan_txt.replace(pub_url, "https://example.org")
         if fp.name != "demo_snapshot.js":
@@ -165,7 +170,7 @@ def test_v323_showcase_asset_parity_readme_and_modular_budgets() -> None:
 
     sw_js = (WEB_DIR / "sw.js").read_text(encoding="utf-8")
     index_html = (WEB_DIR / "index.html").read_text(encoding="utf-8")
-    assert 'CACHE_NAME = "agy-nexus-v4.3.0"' in sw_js
+    assert 'CACHE_NAME = "agy-nexus-v4.4.0"' in sw_js
     assert "demo_snapshot.js" in PWA_ASSETS and "demo_snapshot.js" in sw_js and "/web/demo_snapshot.js" in index_html
     for thumb in DEMO_THUMBS:
         assert thumb in PWA_ASSETS and thumb in sw_js, f"Missing showcase thumb {thumb} from PWA/SW"
@@ -175,14 +180,14 @@ def test_v323_showcase_asset_parity_readme_and_modular_budgets() -> None:
         hp = REPO_ROOT / "docs" / "assets" / hero
         assert hp.is_file() and hp.read_bytes().startswith(b"\x89PNG") and hp.stat().st_size > 10_000
 
-    readme = (REPO_ROOT / "README.md").read_text(encoding="utf-8")
-    blocks = re.findall(r"```text\n([\s\S]*?)\n```", readme)
-    assert len(blocks) >= 4
-    quick_block, rich_block = blocks[2], blocks[3]
+    guide = (REPO_ROOT / "docs" / "GUIDE.md").read_text(encoding="utf-8")
+    blocks = re.findall(r"```text\n([\s\S]*?)\n```", guide)
+    assert len(blocks) >= 3
+    tree_block, default_block, quick_block = blocks[0], blocks[1], blocks[2]
     for q_ln in quick_block.splitlines():
         assert len(q_ln) <= 40, f"Quick ASCII line exceeded 40 chars ({len(q_ln)}): {q_ln}"
-    assert "v4.3.0" in rich_block and "WORKSPACES (" in rich_block and "SUBAGENTS (" in rich_block
-    assert "v3.1.0" not in blocks[0] + blocks[1] + blocks[2] + blocks[3]
+    assert "v4.4.0" in tree_block and "v4.4.0" in default_block and "v4.4.0" in quick_block
+    assert "v3.1.0" not in tree_block + default_block + quick_block
     snap_chk = subprocess.run(["node", "--check", str(WEB_DIR / "demo_snapshot.js")], capture_output=True, text=True, check=False)
     assert snap_chk.returncode == 0, snap_chk.stderr
 

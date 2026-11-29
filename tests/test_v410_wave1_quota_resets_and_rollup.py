@@ -137,19 +137,36 @@ const assert = require("assert");
 const fs = require("fs");
 const vm = require("vm");
 
+const liveCard = {
+  innerHTML: "",
+  attrs: {},
+  setAttribute(k, v) { this.attrs[k] = String(v); },
+  getAttribute(k) { return this.attrs[k] ?? null; },
+};
 const ctx = {
   window: { AgyV9: {} },
-  document: { getElementById: () => null },
+  document: {
+    documentElement: { getAttribute: () => "white" },
+    getElementById: (id) => (id === "v9LiveQuotaCard" ? liveCard : null),
+    addEventListener: () => {},
+    querySelector: () => null,
+  },
   Date, Math, Number, String, Array, Object, Set, Map, JSON, RegExp, Intl,
 };
 ctx.window.AgyV9 = {
-  state: { metric: "steps" },
+  state: { metric: "steps", theme: "white", demoMode: false },
   escHtml: (s) => String(s == null ? "" : s).replace(/&/g, "&amp;").replace(/"/g, "&quot;").replace(/</g, "&lt;").replace(/>/g, "&gt;"),
   fmtNum: (n) => String(Math.round(Number(n || 0))),
   fmtUsd: (n) => `$${Number(n || 0).toFixed(2)}`,
 };
 vm.runInNewContext(fs.readFileSync("web/v9/v9_quota_cards.js", "utf-8"), ctx);
+vm.runInNewContext(fs.readFileSync("web/v9/v9_burndown.js", "utf-8"), ctx);
+vm.runInNewContext(fs.readFileSync("web/v9/v9_budget_limits.js", "utf-8"), ctx);
+vm.runInNewContext(fs.readFileSync("web/v9/v9_live_quota.js", "utf-8"), ctx);
+vm.runInNewContext(fs.readFileSync("web/v9/v9_demo_quota.js", "utf-8"), ctx);
 const QC = ctx.window.AgyV9.QuotaCards;
+const LQ = ctx.window.AgyV9.LiveQuota;
+const DQ = ctx.window.AgyV9.DemoQuota;
 
 const future5h = new Date(Date.now() + 2 * 3600000).toISOString();
 const futureWk = new Date(Date.now() + 3 * 86400000).toISOString();
@@ -163,86 +180,126 @@ function makeBundle(g5, gw, p5, pw, gStatus = "HEALTHY", pStatus = "HEALTHY") {
         google: { status: gStatus, call_share_pct: 90, total_429_count: 0, bucket_5h: g5, bucket_weekly: gw, burn_5h: { steps: 10, cost_usd: 0.5 }, burn_7d: { steps: 100, cost_usd: 2.0 } },
         claude: { status: pStatus, call_share_pct: 10, total_429_count: 0, bucket_5h: p5, bucket_weekly: pw, burn_5h: { steps: 0, cost_usd: 0 }, burn_7d: { steps: 0, cost_usd: 0 } },
       },
+      burndown: {
+        windows: {
+          "5h": [
+            { id: "google_5h", pool: "google", window: "5h", elapsed_pct: 40, remaining_pct: g5.remaining_pct ?? (100 - (g5.used_pct || 0)), points: [{ elapsed_pct: 0, remaining_pct: 100 }, { elapsed_pct: 40, remaining_pct: g5.remaining_pct ?? (100 - (g5.used_pct || 0)) }] },
+            { id: "idle_ghost_5h", label: "Idle Ghost Model", pool: "google", window: "5h", elapsed_pct: 40, remaining_pct: 100, points: [{ elapsed_pct: 0, remaining_pct: 100 }, { elapsed_pct: 40, remaining_pct: 100 }] },
+          ],
+          "7d": [],
+        },
+      },
+    },
+    gemini_api_budget: {
+      state: "OK",
+      configured: true,
+      windows: {
+        "5h": { limit_usd: 5, spent_usd: 0.12, headroom_usd: 4.88, headroom_ok: true },
+        "7d": { limit_usd: 20, spent_usd: 3.45, headroom_usd: 16.55, headroom_ok: true },
+        "28d": { limit_usd: 70, spent_usd: 14.8, headroom_usd: 55.2, headroom_ok: true },
+      },
+    },
+    run_advisor: {
+      recommended_setup: { pool: "Partner", model: "Claude Sonnet 5.5", ide_mode: "Tab 2", why: "Use Partner pool" },
+      launch_card: "Tab 2 · Claude Sonnet 5.5",
     },
     model_usage_vs_target: [],
   };
 }
 
-// 10% used (remaining_pct omitted) -> 90.0 progress value & OK (>=25%) + untouched Standby + Partner Wk countdown
-const html10 = QC.renderQuotaResetsCard(makeBundle(
+// Row 1 KPI grid omits old Quota & Resets card
+assert.strictEqual(QC.renderQuotaResetsCard(makeBundle({ used_pct: 10 }, {}, {}, {})), "");
+
+// 10% used (remaining_pct omitted) -> 90.0 progress value & OK (>=25%) + untouched Standby + Run Advisor + API Budget
+LQ.render(makeBundle(
   { used_pct: 10.0, has_active_reset: true, reset_time: future5h },
   { used_pct: 0.0, remaining_pct: 100.0, has_active_reset: false },
   { used_pct: 0.0, remaining_pct: 100.0, has_active_reset: false },
   { used_pct: 0.0, remaining_pct: 100.0, has_active_reset: true, reset_time: futureWk }
 ));
-assert.ok(html10.includes('class="v9-qr-prog" data-level="ok" value="90.0"'));
-assert.ok(html10.includes(">OK<") && html10.includes("90% left"));
+const html10 = liveCard.innerHTML;
+assert.ok(html10.includes('data-level="ok"') && !html10.includes("v9-qr-prog"), "Cells are graph-only (no progress bars)");
+assert.ok(html10.includes(">OK<"));
+assert.ok(html10.includes("90% left"));
 assert.ok(html10.includes("100% left · Standby"));
-assert.ok(html10.includes("Partner 5h") && html10.includes("Partner Wk"));
-assert.ok(html10.includes('<span class="v9-qr-prefix-short">G 5h</span>') && html10.includes('<span class="v9-qr-prefix-short">P 5h</span>') && html10.includes('<span class="v9-qr-prefix-short">P Wk</span>'));
-assert.ok(html10.includes('<span class="v9-qr-rst-pfx">resets in </span>') && /class="[^"]*\bv9-kpi-foot\b[^"]*"[^>]*>[\s\S]*7d burn/.test(html10));
+assert.ok(html10.includes("Gemini 5-Hour IDE Pool") && html10.includes("Partner 7-Day IDE Pool") && html10.includes("Gemini 7-Day API Budget"));
+assert.ok(!html10.includes("v9-tether-caret"), "Row 2 must not render tether carets");
+assert.ok(!html10.includes("Idle Ghost Model"), "100% standby ghost model series must never appear");
+assert.ok(html10.includes("Use in IDE: Claude Sonnet 5.5 · Partner"));
+assert.ok(html10.includes("$4.88 left of $5") && html10.includes("4-wk API: $55.20 left of $70") && html10.includes('id="v9BudgetLimitsBtn"'));
+assert.ok(html10.includes("Start") && html10.includes("Now") && html10.includes("Reset"));
 
 // Exact 25% boundary -> OK; 24.9% and 10.0% -> LOW LEFT; 9.9% and COOLDOWN_429 -> NEAR LIMIT
-const html25 = QC.renderQuotaResetsCard(makeBundle(
+LQ.render(makeBundle(
   { used_pct: 75.0, remaining_pct: 25.0, has_active_reset: true, reset_time: future5h },
   { used_pct: 0.0, remaining_pct: 100.0, has_active_reset: false },
   { used_pct: 0.0, remaining_pct: 100.0, has_active_reset: false },
   { used_pct: 0.0, remaining_pct: 100.0, has_active_reset: false }
 ));
-assert.ok(html25.includes(">OK<") && html25.includes('data-level="ok"'));
+assert.ok(liveCard.innerHTML.includes(">OK<") && liveCard.innerHTML.includes('data-level="ok"'));
 
 for (const rem of [24.9, 10.0]) {
-  const htmlLow = QC.renderQuotaResetsCard(makeBundle(
+  LQ.render(makeBundle(
     { used_pct: 100 - rem, remaining_pct: rem, has_active_reset: true, reset_time: future5h },
     { used_pct: 0.0, remaining_pct: 100.0, has_active_reset: false },
     { used_pct: 0.0, remaining_pct: 100.0, has_active_reset: false },
     { used_pct: 0.0, remaining_pct: 100.0, has_active_reset: false }
   ));
-  assert.ok(htmlLow.includes(">LOW LEFT<") && htmlLow.includes('data-level="low"'));
+  assert.ok(liveCard.innerHTML.includes(">LOW LEFT<") && liveCard.innerHTML.includes('data-level="low"'));
 }
 
-const htmlNearRem = QC.renderQuotaResetsCard(makeBundle(
+LQ.render(makeBundle(
   { used_pct: 90.1, remaining_pct: 9.9, has_active_reset: true, reset_time: future5h },
   { used_pct: 0.0, remaining_pct: 100.0, has_active_reset: false },
   { used_pct: 0.0, remaining_pct: 100.0, has_active_reset: false },
   { used_pct: 0.0, remaining_pct: 100.0, has_active_reset: false }
 ));
-assert.ok(htmlNearRem.includes(">NEAR LIMIT<") && htmlNearRem.includes('data-level="near"'));
+assert.ok(liveCard.innerHTML.includes(">NEAR LIMIT<") && liveCard.innerHTML.includes('data-level="near"'));
+assert.ok(liveCard.innerHTML.includes("0% in "), "Fast burn should trigger early 0% run-out alert");
 
-const htmlCd = QC.renderQuotaResetsCard(makeBundle(
+LQ.render(makeBundle(
   { used_pct: 40.0, remaining_pct: 60.0, has_active_reset: true, reset_time: future5h },
   { used_pct: 0.0, remaining_pct: 100.0, has_active_reset: false },
   { used_pct: 0.0, remaining_pct: 100.0, has_active_reset: false },
   { used_pct: 0.0, remaining_pct: 100.0, has_active_reset: false },
   "COOLDOWN_429"
 ));
-assert.ok(htmlCd.includes(">NEAR LIMIT<") && htmlCd.includes('data-level="near"'));
+assert.ok(liveCard.innerHTML.includes(">NEAR LIMIT<") && liveCard.innerHTML.includes('data-level="near"'));
 
-// Partner auto-expand when Partner remaining_pct < 100%
-const htmlPartner = QC.renderQuotaResetsCard(makeBundle(
-  { used_pct: 10.0, remaining_pct: 90.0, has_active_reset: true, reset_time: future5h },
-  { used_pct: 20.0, remaining_pct: 80.0, has_active_reset: true, reset_time: futureWk },
-  { used_pct: 12.0, remaining_pct: 88.0, has_active_reset: true, reset_time: future5h },
-  { used_pct: 5.0, remaining_pct: 95.0, has_active_reset: true, reset_time: futureWk }
-));
-assert.ok(htmlPartner.includes("Partner 5h") && htmlPartner.includes("88% left"));
-assert.ok(htmlPartner.includes("Partner Wk") && htmlPartner.includes("95% left"));
-assert.ok(htmlPartner.includes('<span class="v9-qr-prefix-short">P 5h</span>') && htmlPartner.includes('<span class="v9-qr-prefix-short">P Wk</span>'));
+// Not Configured budget disables Limits calmly, and DemoQuota updates limits locally
+const unconfBundle = makeBundle({ used_pct: 10, remaining_pct: 90, has_active_reset: true, reset_time: future5h }, {}, {}, {});
+unconfBundle.gemini_api_budget = { state: "Not Configured", configured: false, windows: {} };
+LQ.render(unconfBundle);
+assert.ok(liveCard.innerHTML.includes("Not Configured — add GEMINI_API_KEY"));
+assert.ok(liveCard.innerHTML.includes('id="v9BudgetLimitsBtn" class="v9-nav-btn v9-limits-btn" disabled'));
+
+const demoBundle = makeBundle({ used_pct: 10, remaining_pct: 90, has_active_reset: true, reset_time: future5h }, {}, {}, {});
+DQ.setLimits({ "5h": 10, "7d": 30, "28d": 100 });
+DQ.decorate(demoBundle);
+LQ.render(demoBundle);
+assert.ok(liveCard.innerHTML.includes("$9.88 left of $10") && liveCard.innerHTML.includes("4-wk API: $85.20 left of $100"));
+assert.ok(liveCard.innerHTML.includes("v9-lq-spark") && liveCard.innerHTML.includes('stroke-dasharray="3 3"'), "API Budget cells plot a burndown graph with a $1 minimum gate");
 console.log("V410_QUOTA_CARDS_OK");
 """
 
 
 def test_v410_quota_resets_card_states_node(tmp_path: Path) -> None:
-    """Verify Card 4 Quota & Resets remaining %, levels, Standby, Partner auto-expand, and mobile short prefixes."""
+    """Verify Row 2 Live Quota & Burndown states, Run Advisor, Gemini API Budget, and responsive CSS grid rules."""
     probe = tmp_path / "quota_resets_probe.cjs"
     probe.write_text(_QUOTA_RESETS_NODE_CJS, encoding="utf-8")
     proc = subprocess.run(["node", str(probe)], cwd=str(REPO_ROOT), capture_output=True, text=True, check=False)
     assert proc.returncode == 0, f"STDOUT:\n{proc.stdout}\nSTDERR:\n{proc.stderr}"
     assert "V410_QUOTA_CARDS_OK" in proc.stdout
 
-    qc_css = (WEB_V9 / "v9_quota_cards.css").read_text(encoding="utf-8")
-    assert "@container (max-width: 215px)" in qc_css and "@media (max-width: 479px)" in qc_css
-    assert ".v9-qr-standby-word" in qc_css and ".v9-stage .v9-qr-standby-word" in qc_css
+    lq_css = (WEB_V9 / "v9_live_quota.css").read_text(encoding="utf-8")
+    assert "@media (min-width: 560px) and (max-width: 759px)" in lq_css
+    assert "@media (max-width: 559px)" in lq_css
+    assert "prefers-reduced-motion: reduce" in lq_css
+    assert "forced-colors: active" in lq_css
+
+    an_css = (WEB_V9 / "v9_analytics.css").read_text(encoding="utf-8")
+    assert ":has(> :nth-child(3):last-child)" in an_css
+    assert "@media (max-width: 759px)" in an_css
 
 
 _ROLLUP_CHARTS_WHISKERS_CJS = r"""

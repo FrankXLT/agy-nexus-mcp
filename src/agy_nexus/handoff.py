@@ -19,8 +19,10 @@ from agy_nexus.handoff_templates import build_execution_lifecycle_footer, build_
 from agy_nexus.hygiene import ENFORCE_MODULAR_HYGIENE, MODULAR_HYGIENE_MARKDOWN_BLOCK
 from agy_nexus.inventory import _resolve_skill_directives, build_interjection_directive, evaluate_session_customization_scope  # noqa: F401
 from agy_nexus.lane_guard import enforce_home_lane_handoff_guard
+from agy_nexus.praxis_guards import maybe_retire_prior_clean_session
 from agy_nexus.routing import _resolve_session_identifier, _resolve_target_session_for_handoff, _session_matches_repo_hint
 from agy_nexus.retirement import build_suggested_actions, get_closeout_directives, is_closeout_intent, is_session_retired, record_session_retirement
+from agy_nexus.run_advisor import attach_recommended_setup
 from agy_nexus.session_status import _get_selected_session_quick_status, check_context_exceeded, check_inflight_handoff_mutex, evaluate_rollover_posture, extract_prior_session_baton
 from agy_nexus.target_resolver import _USER_BODY_END, _USER_BODY_START, apply_global_scope_isolation, extract_markdown_heading as _extract_markdown_heading, infer_workspace_and_project as _infer_workspace_and_project, post_host_bridge as _post_bridge, resolve_handoff_target, unwrap_staged_handoff_markdown as _unwrap_staged_handoff_markdown
 from agy_nexus.telemetry_scanner import get_active_mainchat_model, get_live_quota_and_pool_status
@@ -62,7 +64,7 @@ def _compose_handoff_document(
     )
     closeout_block = get_closeout_directives(active_ws, conv_id=conv_id, retire_after_closeout=retire_after_closeout) if (retire_session or is_closeout) else ""
     try:
-        quota_snapshot = get_live_quota_and_pool_status(AGY_DATA_DIR, AGY_CONFIG_DIR)
+        quota_snapshot = get_live_quota_and_pool_status(AGY_DATA_DIR, AGY_CONFIG_DIR, bg_dir=cfg.AGY_BG_DIR)
     except Exception:  # noqa: BLE001 - telemetry must not block handoff staging
         quota_snapshot = None
     partner_mode = resolve_partner_mode(target_agent_role, quota_snapshot)
@@ -74,7 +76,7 @@ def _compose_handoff_document(
         "full_content": full_content, "workflow_block": workflow_block, "stage_gate_block": stage_gate_block,
         "interjection_block": interjection_block, "closeout_block": closeout_block,
         "hygiene_suffix": hygiene_suffix, "subagent_footer": subagent_footer, "partner_mode": partner_mode,
-        "cust_scope_info": cust_scope_info, "main_model_info": main_model_info,
+        "cust_scope_info": cust_scope_info, "main_model_info": main_model_info, "quota_snapshot": quota_snapshot,
     }
 
 
@@ -138,7 +140,7 @@ def _run_headless_new_session(ctx: dict[str, Any]) -> str:
             initial_status="IN_WORK" if bridge_ok else "STAGED", claimed_by_conversation_id=new_conv_id if bridge_ok else "",
             job_id=job_id, supersede_handoff_id=ctx["supersede_handoff_id"], append_to_existing=ctx["append_to_existing"],
             create_new_project=create_new_proj, default_branch=eff_branch, retire_after_closeout=defer_retire,
-            workflow_ids=ctx.get("workflow_ids", []), workflow_delta=ctx.get("workflow_delta", ""),
+            workflow_ids=ctx.get("workflow_ids", []), workflow_delta=ctx.get("workflow_delta", ""), wave_label=ctx.get("wave_label", ""),
         )
 
     if new_conv_id:
@@ -153,7 +155,7 @@ def _run_headless_new_session(ctx: dict[str, Any]) -> str:
 
     cfg.AGY_BG_DIR.mkdir(parents=True, exist_ok=True)
     hid = str(ticket.get("handoff_id") or "")
-    job_meta: dict[str, Any] = {"job_id": job_id, "handoff_id": hid, "conversation_id": new_conv_id, "project_id": pinned_pid, "project_name": pinned_pname, "workspace_path": pinned_ws, "create_new_project": create_new_proj, "default_branch": eff_branch, "started_at": ts_now, "execution_mode": eff_exec_mode, "handoff_mode": eff_handoff_mode, "workflow_ids": ctx.get("workflow_ids", []), "workflow_delta": ctx.get("workflow_delta", ""), "allow_chained_publish": allow_chained_publish, "model": model, "active_mainchat_model": doc["main_model_info"], "effort": effort, "created_new_session": bool(new_conv_id and bridge_ok), "modular_hygiene_enforced": apply_hygiene, "customization_scope_info": doc["cust_scope_info"], "bridge_response": bridge_response}
+    job_meta: dict[str, Any] = {"job_id": job_id, "handoff_id": hid, "conversation_id": new_conv_id, "project_id": pinned_pid, "project_name": pinned_pname, "workspace_path": pinned_ws, "create_new_project": create_new_proj, "default_branch": eff_branch, "started_at": ts_now, "execution_mode": eff_exec_mode, "handoff_mode": eff_handoff_mode, "workflow_ids": ctx.get("workflow_ids", []), "workflow_delta": ctx.get("workflow_delta", ""), "wave_label": ctx.get("wave_label", ""), "allow_chained_publish": allow_chained_publish, "model": model, "active_mainchat_model": doc["main_model_info"], "effort": effort, "created_new_session": bool(new_conv_id and bridge_ok), "modular_hygiene_enforced": apply_hygiene, "customization_scope_info": doc["cust_scope_info"], "bridge_response": bridge_response}
     if defer_retire:
         job_meta["retire_after_closeout"] = True
     if ctx["auto_rollover_from"]:
@@ -166,19 +168,13 @@ def _run_headless_new_session(ctx: dict[str, Any]) -> str:
     )
     t_stat = str(ticket.get("status", "IN_WORK"))
     out: dict[str, Any] = {"ok": bridge_ok, "status": "RESUMED" if bridge_ok else "FAILED", "handoff_id": hid, "handoff_status": t_stat, "ticket_status": t_stat, "created_new_session": bool(new_conv_id and bridge_ok), "create_new_project": create_new_proj, "default_branch": eff_branch, "resumed": bridge_ok, "write_mode": write_mode, "chars_written": len(body_clean), "execution_mode": eff_exec_mode, "modular_hygiene_enforced": apply_hygiene, "customization_scope_info": doc["cust_scope_info"], "active_mainchat_model": doc["main_model_info"], "job_id": job_id, "conversation_id": new_conv_id, "handoff_mode": eff_handoff_mode, "workflow_ids": ctx.get("workflow_ids", []), "workflow_delta": ctx.get("workflow_delta", ""), "allow_chained_publish": allow_chained_publish, "workspace_path": pinned_ws, "project_id": pinned_pid, "project_name": pinned_pname, "handoff_file": str(handoff_file), "assistant_guidance": guidance, "bridge_response": bridge_response}
-    out["suggested_actions"] = build_suggested_actions("in_flight" if bridge_ok else "ready_to_run", target=repo_slug, conv_id=new_conv_id, is_running=bridge_ok, handoff_id=hid)
-    if defer_retire:
-        out["retire_after_closeout"] = True
-    if ctx.get("coerced_from_fast"):
-        out["coerced_from_fast"] = True
-    if ctx["execution_mode_advisory"]:
-        out["execution_mode_advisory"] = ctx["execution_mode_advisory"]
+    attach_recommended_setup(out, handoff_id=hid, execution_mode=eff_exec_mode, handoff_mode=eff_handoff_mode, quota_info=doc.get("quota_snapshot"), workspace=pinned_ws, conv_id=new_conv_id, wave_label=ctx.get("wave_label", ""), title=title_clean, create_new_session=True)
+    out["suggested_actions"] = build_suggested_actions("in_flight" if bridge_ok else "ready_to_run", target=repo_slug, conv_id=new_conv_id, is_running=bridge_ok, handoff_id=hid, execution_mode=eff_exec_mode, task_size_hint=eff_handoff_mode, api_budget_ok=out["recommended_setup"]["api_budget_ok"], launcher_api_capable=out["recommended_setup"]["launcher_api_capable"])
     if ctx["auto_rollover_from"]:
         out["auto_rollover_from"], out["auto_promoted_rollover"] = ctx["auto_rollover_from"], True
-    if ctx["size_warning"]:
-        out["size_warning"] = ctx["size_warning"]
-    if ctx.get("handoff_advisory"):
-        out["handoff_advisory"] = ctx["handoff_advisory"]
+    for k_opt, v_opt in (("wave_label", ctx.get("wave_label")), ("retired_prior_session", ctx.get("retired_prior_session")), ("retire_skipped_reason", ctx.get("retire_skipped_reason")), ("retire_after_closeout", defer_retire), ("coerced_from_fast", bool(ctx.get("coerced_from_fast"))), ("execution_mode_advisory", ctx["execution_mode_advisory"]), ("size_warning", ctx["size_warning"]), ("handoff_advisory", ctx.get("handoff_advisory"))):
+        if v_opt:
+            out[k_opt] = v_opt
     return json.dumps(out, indent=2)
 
 
@@ -209,7 +205,7 @@ def _stage_new_chat_handoff(ctx: dict[str, Any]) -> str:
         handoff_mode=ctx["eff_handoff_mode"], allow_chained_publish=ctx["allow_chained_publish"],
         initial_status="STAGED", supersede_handoff_id=ctx["supersede_handoff_id"],
         append_to_existing=ctx["append_to_existing"], create_new_project=create_new_proj, default_branch=eff_branch,
-        retire_after_closeout=defer_retire, workflow_ids=ctx.get("workflow_ids", []), workflow_delta=ctx.get("workflow_delta", ""),
+        retire_after_closeout=defer_retire, workflow_ids=ctx.get("workflow_ids", []), workflow_delta=ctx.get("workflow_delta", ""), wave_label=ctx.get("wave_label", ""),
     )
     hid, tfile = str(ticket["handoff_id"]), str(ticket["handoff_file"])
     sup_note = f" (superseded {', '.join(ticket['superseded_ids'])})" if ticket.get("superseded_ids") else ""
@@ -222,11 +218,12 @@ def _stage_new_chat_handoff(ctx: dict[str, Any]) -> str:
         "execution_mode": ctx["eff_exec_mode"], "handoff_mode": ctx["eff_handoff_mode"], "workflow_ids": ctx.get("workflow_ids", []), "workflow_delta": ctx.get("workflow_delta", ""), "allow_chained_publish": ctx["allow_chained_publish"], "modular_hygiene_enforced": ctx["apply_hygiene"],
         "customization_scope_info": doc["cust_scope_info"], "active_mainchat_model": doc["main_model_info"],
         "conversation_id": "", "handoff_file": tfile,
-        "assistant_guidance": f"STOP AND REPLY TO USER NOW: Handoff `{hid}`{sup_note} is staged (UNCLAIMED) for `{repo_slug}` ({title_clean}). Tell the user they can open a new or existing chat on `{repo_slug}` in Antigravity IDE and say 'Run handoff {hid}' (picked up via agy-praxis-mcp without file paths). You MUST end your response with this exact prompt: 'Do you understand the risk and would you like me to override and resume it headlessly anyway?' {REPLY_PROMPT_GUIDANCE}",
+        "assistant_guidance": f"STOP AND REPLY TO USER NOW: Handoff `{hid}`{sup_note} is staged (UNCLAIMED) for `{repo_slug}` ({title_clean}). Keep your opening sentence short, render `launch_card` verbatim (preserving Unicode em-spaces, indented sub-bullets, and the fenced Copy box), and end with `suggested_actions.followup_xml`. {REPLY_PROMPT_GUIDANCE}",
         "message": f"Research handoff staged as {hid}{sup_note} at {tfile} without headless wakeup.",
     }
-    out_staged["suggested_actions"] = build_suggested_actions("ready_to_run", target=repo_slug, conv_id="", handoff_id=hid)
-    for k_opt, v_opt in (("retire_after_closeout", defer_retire), ("coerced_from_fast", bool(ctx.get("coerced_from_fast"))), ("execution_mode_advisory", ctx["execution_mode_advisory"]), ("ensure_project_warning", ensure_warn), ("auto_rollover_from", ctx["auto_rollover_from"]), ("size_warning", ctx["size_warning"]), ("handoff_advisory", ctx.get("handoff_advisory"))):
+    attach_recommended_setup(out_staged, handoff_id=hid, execution_mode=ctx["eff_exec_mode"], handoff_mode=ctx["eff_handoff_mode"], quota_info=doc.get("quota_snapshot"), workspace=eff_ws, wave_label=ctx.get("wave_label", ""), title=title_clean, create_new_session=True)
+    out_staged["suggested_actions"] = build_suggested_actions("ready_to_run", target=repo_slug, conv_id="", handoff_id=hid, execution_mode=ctx["eff_exec_mode"], task_size_hint=ctx["eff_handoff_mode"], api_budget_ok=out_staged["recommended_setup"]["api_budget_ok"], launcher_api_capable=out_staged["recommended_setup"]["launcher_api_capable"])
+    for k_opt, v_opt in (("wave_label", ctx.get("wave_label")), ("retired_prior_session", ctx.get("retired_prior_session")), ("retire_skipped_reason", ctx.get("retire_skipped_reason")), ("retire_after_closeout", defer_retire), ("coerced_from_fast", bool(ctx.get("coerced_from_fast"))), ("execution_mode_advisory", ctx["execution_mode_advisory"]), ("ensure_project_warning", ensure_warn), ("auto_rollover_from", ctx["auto_rollover_from"]), ("size_warning", ctx["size_warning"]), ("handoff_advisory", ctx.get("handoff_advisory"))):
         if v_opt:
             out_staged[k_opt] = v_opt
     if ctx.get("cross_lane_staged"):
@@ -278,9 +275,10 @@ def _run_headless_existing_session(ctx: dict[str, Any]) -> str:
     )
     t_stat2 = "IN_WORK" if bridge_ok else "STAGED"
     out: dict[str, Any] = {"ok": bridge_ok, "status": "RESUMED" if bridge_ok else "FAILED", "handoff_id": hid, "handoff_status": t_stat2, "ticket_status": t_stat2, "resumed": bridge_ok, "write_mode": ctx["write_mode"], "chars_written": len(body_clean), "execution_mode": eff_exec_mode, "modular_hygiene_enforced": apply_hygiene, "customization_scope_info": doc["cust_scope_info"], "active_mainchat_model": doc["main_model_info"], "job_id": job_id, "conversation_id": conv_id, "conversation_title": conv_title, "project_id": eff_pid, "project_name": eff_pname, "workspace_path": eff_ws, "routing_reason": ctx["routing_reason"], "mode": sess_mode, "other_running_sessions": other_writers, "handoff_mode": eff_handoff_mode, "workflow_ids": ctx.get("workflow_ids", []), "workflow_delta": ctx.get("workflow_delta", ""), "allow_chained_publish": allow_chained_publish, "handoff_file": str(handoff_file), "assistant_guidance": guidance, "bridge_response": bridge_response}
-    out["suggested_actions"] = build_suggested_actions("in_flight" if bridge_ok else "ready_to_run", target=eff_pname or ctx.get("repo_slug", "task"), conv_id=conv_id, is_running=bridge_ok, handoff_id=hid)
+    attach_recommended_setup(out, handoff_id=hid, execution_mode=eff_exec_mode, handoff_mode=eff_handoff_mode, quota_info=doc.get("quota_snapshot"), workspace=eff_ws, conv_id=conv_id, wave_label=ctx.get("wave_label", ""), title=ctx["title_clean"], create_new_session=False)
+    out["suggested_actions"] = build_suggested_actions("in_flight" if bridge_ok else "ready_to_run", target=eff_pname or ctx.get("repo_slug", "task"), conv_id=conv_id, is_running=bridge_ok, handoff_id=hid, execution_mode=eff_exec_mode, task_size_hint=eff_handoff_mode, api_budget_ok=out["recommended_setup"]["api_budget_ok"], launcher_api_capable=out["recommended_setup"]["launcher_api_capable"])
     warn_multi = f"Note: {len(other_writers)} other conversation(s) targeting this workspace are currently running; consider use_worktree=True for parallel edits." if (other_writers and not use_worktree) else ""
-    for k_opt, v_opt in (("retire_after_closeout", defer_retire), ("coerced_from_fast", bool(ctx.get("coerced_from_fast"))), ("execution_mode_advisory", ctx["execution_mode_advisory"]), ("concurrent_writer_warning", warn_multi), ("size_warning", ctx["size_warning"]), ("handoff_advisory", ctx.get("handoff_advisory"))):
+    for k_opt, v_opt in (("wave_label", ctx.get("wave_label")), ("retire_after_closeout", defer_retire), ("coerced_from_fast", bool(ctx.get("coerced_from_fast"))), ("execution_mode_advisory", ctx["execution_mode_advisory"]), ("concurrent_writer_warning", warn_multi), ("size_warning", ctx["size_warning"]), ("handoff_advisory", ctx.get("handoff_advisory"))):
         if v_opt:
             out[k_opt] = v_opt
     return json.dumps(out, indent=2)
@@ -305,14 +303,15 @@ def _stage_or_run_existing_session(conv_id: str, routing_reason: str, base_ctx: 
     handoff_file = scratch_dir / "gemini_research_handoff.md"
     write_mode = _write_or_append_scratch(handoff_file, doc["full_content"], body_clean, base_ctx["baton_block"], doc["interjection_block"], base_ctx["ts_now"], base_ctx["is_resume_staged"], base_ctx["append_to_existing"])
     resumed_tid = base_ctx["resumed_ticket_id"]
-    ticket = {"handoff_id": resumed_tid, "status": "STAGED", "superseded_ids": []} if resumed_tid else record_handoff_ticket(cfg.AGY_BG_DIR, full_markdown=doc["full_content"], chars_written=len(body_clean), repo_slug=repo_slug, title=title_clean, project_id=eff_pid, project_name=eff_pname, workspace_path=eff_ws or active_ws, target_conversation_id=conv_id, execution_mode=base_ctx["eff_exec_mode"], handoff_mode=eff_handoff_mode, allow_chained_publish=allow_chained_publish, initial_status="STAGED", supersede_handoff_id=base_ctx["supersede_handoff_id"], append_to_existing=base_ctx["append_to_existing"], retire_after_closeout=defer_retire, workflow_ids=base_ctx.get("workflow_ids", []), workflow_delta=base_ctx.get("workflow_delta", ""))
+    ticket = {"handoff_id": resumed_tid, "status": "STAGED", "superseded_ids": []} if resumed_tid else record_handoff_ticket(cfg.AGY_BG_DIR, full_markdown=doc["full_content"], chars_written=len(body_clean), repo_slug=repo_slug, title=title_clean, project_id=eff_pid, project_name=eff_pname, workspace_path=eff_ws or active_ws, target_conversation_id=conv_id, execution_mode=base_ctx["eff_exec_mode"], handoff_mode=eff_handoff_mode, allow_chained_publish=allow_chained_publish, initial_status="STAGED", supersede_handoff_id=base_ctx["supersede_handoff_id"], append_to_existing=base_ctx["append_to_existing"], retire_after_closeout=defer_retire, workflow_ids=base_ctx.get("workflow_ids", []), workflow_delta=base_ctx.get("workflow_delta", ""), wave_label=base_ctx.get("wave_label", ""))
     sess_mode, eff_conv_ws = ("WORKTREE" if base_ctx["use_worktree"] else ("MAIN WRITER" if resume_headless else str(quick_st.get("mode") or "MAIN TREE"))), (eff_ws or active_ws)
     pin_session_context(conv_id, title=conv_title, project_id=eff_pid, project_name=eff_pname, workspace=eff_conv_ws, mode=sess_mode, last_tool="send_handoff_and_resume", set_default=True)
     if not resume_headless:
         hid, sup_note = str(ticket["handoff_id"]), (f" (superseded {', '.join(ticket['superseded_ids'])})" if ticket.get("superseded_ids") else "")
-        out_local: dict[str, Any] = {"ok": True, "status": "STAGED_ONLY", "handoff_id": hid, "handoff_status": "STAGED", "ticket_status": "STAGED", "superseded_ids": ticket.get("superseded_ids", []), "repo_slug": repo_slug, "resumed": False, "write_mode": write_mode, "chars_written": len(body_clean), "execution_mode": base_ctx["eff_exec_mode"], "modular_hygiene_enforced": base_ctx["apply_hygiene"], "handoff_mode": eff_handoff_mode, "workflow_ids": base_ctx.get("workflow_ids", []), "workflow_delta": base_ctx.get("workflow_delta", ""), "allow_chained_publish": allow_chained_publish, "customization_scope_info": doc["cust_scope_info"], "active_mainchat_model": doc["main_model_info"], "conversation_id": conv_id, "conversation_title": conv_title, "project_id": eff_pid, "project_name": eff_pname or repo_slug, "workspace_path": eff_conv_ws, "routing_reason": routing_reason, "mode": sess_mode, "other_running_sessions": other_writers, "handoff_file": str(handoff_file), "ticket_file": str(ticket.get("handoff_file") or ""), "assistant_guidance": f"STOP AND REPLY TO USER NOW: Handoff `{hid}`{sup_note} is staged (UNCLAIMED) for `{repo_slug}` ({title_clean}). Advise the user they can say 'Run handoff {hid}' in any new or existing Antigravity chat on `{repo_slug}`. You MUST end your response with this exact prompt: 'Do you understand the risk and would you like me to override and resume it headlessly anyway?' {REPLY_PROMPT_GUIDANCE}", "message": f"Research handoff staged as {hid}{sup_note} ({len(body_clean)} chars) without headless wakeup."}
-        out_local["suggested_actions"] = build_suggested_actions("ready_to_run", target=repo_slug, conv_id=conv_id, handoff_id=hid)
-        for k_opt, v_opt in (("retire_after_closeout", defer_retire), ("coerced_from_fast", bool(base_ctx.get("coerced_from_fast"))), ("execution_mode_advisory", base_ctx["execution_mode_advisory"]), ("size_warning", base_ctx["size_warning"]), ("handoff_advisory", base_ctx.get("handoff_advisory"))):
+        out_local: dict[str, Any] = {"ok": True, "status": "STAGED_ONLY", "handoff_id": hid, "handoff_status": "STAGED", "ticket_status": "STAGED", "superseded_ids": ticket.get("superseded_ids", []), "repo_slug": repo_slug, "resumed": False, "write_mode": write_mode, "chars_written": len(body_clean), "execution_mode": base_ctx["eff_exec_mode"], "modular_hygiene_enforced": base_ctx["apply_hygiene"], "handoff_mode": eff_handoff_mode, "workflow_ids": base_ctx.get("workflow_ids", []), "workflow_delta": base_ctx.get("workflow_delta", ""), "allow_chained_publish": allow_chained_publish, "customization_scope_info": doc["cust_scope_info"], "active_mainchat_model": doc["main_model_info"], "conversation_id": conv_id, "conversation_title": conv_title, "project_id": eff_pid, "project_name": eff_pname or repo_slug, "workspace_path": eff_conv_ws, "routing_reason": routing_reason, "mode": sess_mode, "other_running_sessions": other_writers, "handoff_file": str(handoff_file), "ticket_file": str(ticket.get("handoff_file") or ""), "assistant_guidance": f"STOP AND REPLY TO USER NOW: Handoff `{hid}`{sup_note} is staged (UNCLAIMED) for `{repo_slug}` ({title_clean}). Keep your opening sentence short, render `launch_card` verbatim (preserving Unicode em-spaces, indented sub-bullets, and the fenced Copy box), and end with `suggested_actions.followup_xml`. {REPLY_PROMPT_GUIDANCE}", "message": f"Research handoff staged as {hid}{sup_note} ({len(body_clean)} chars) without headless wakeup."}
+        attach_recommended_setup(out_local, handoff_id=hid, execution_mode=base_ctx["eff_exec_mode"], handoff_mode=eff_handoff_mode, quota_info=doc.get("quota_snapshot"), workspace=eff_conv_ws, conv_id=conv_id, wave_label=base_ctx.get("wave_label", ""), title=title_clean, create_new_session=False)
+        out_local["suggested_actions"] = build_suggested_actions("ready_to_run", target=repo_slug, conv_id=conv_id, handoff_id=hid, execution_mode=base_ctx["eff_exec_mode"], task_size_hint=eff_handoff_mode, api_budget_ok=out_local["recommended_setup"]["api_budget_ok"], launcher_api_capable=out_local["recommended_setup"]["launcher_api_capable"])
+        for k_opt, v_opt in (("wave_label", base_ctx.get("wave_label")), ("retire_after_closeout", defer_retire), ("coerced_from_fast", bool(base_ctx.get("coerced_from_fast"))), ("execution_mode_advisory", base_ctx["execution_mode_advisory"]), ("size_warning", base_ctx["size_warning"]), ("handoff_advisory", base_ctx.get("handoff_advisory"))):
             if v_opt:
                 out_local[k_opt] = v_opt
         if base_ctx.get("cross_lane_staged"):
@@ -412,9 +411,9 @@ def send_handoff_and_resume(
     workspace_path: str = "", handoff_id: str = "", supersede_handoff_id: str = "", append_to_existing: bool = False,
     enforce_modular_hygiene: bool = True, activate_skills: str = "", target_agent_role: str = "",
     customization_edit_scope: str = "none", session_continuity: str = "auto", retire_session: bool = False,
-    workflow_ids: str = "", workflow_delta: str = "auto", user_terms: str = "", caller_project: str = "", spoken_passphrase: str = "",
+    workflow_ids: str = "", workflow_delta: str = "auto", user_terms: str = "", caller_project: str = "", wave_label: str = "", spoken_passphrase: str = "",
 ) -> str:
-    """Stage/wake handoff: bind caller_project (home lane), WF-XX, delta ('auto'|'unchanged'|'update_existing'|'add_new'|'bootstrap'), and terms."""
+    """Stage/wake handoff: bind caller_project (home lane), wave_label, WF-XX, delta, and terms."""
     caller_gave_ws, eff_project_arg = bool((workspace_path or "").strip()), (project_name or repo_hint).strip()
     if not is_unlocked(spoken_passphrase):
         if ALLOW_LOCKED_STAGING and not resume_headless and not create_new_session and not create_new_project:
@@ -430,17 +429,17 @@ def send_handoff_and_resume(
     size_warning = f"research_markdown was {len(raw_caller_body)} chars (recommended <= 24,000 chars per call)." if (not is_resume_staged and len(raw_caller_body) > 24000) else ""
     pre_staged = resolve_staged_ticket_for_resume(cfg.AGY_BG_DIR, handoff_id=explicit_hid) if (is_resume_staged and explicit_hid) else None
     is_pure_closeout = bool((eff_handoff_mode == "release_closeout" or (pre_staged and pre_staged.get("handoff_mode") == "release_closeout")) and not create_new_project)
-    is_close = bool(is_pure_closeout or retire_session or is_closeout_intent(raw_caller_body, retire_session, session_continuity) or (pre_staged and pre_staged.get("retire_after_closeout")))
+    retire_in_place = bool(retire_session and not create_new_session)
+    is_close = bool(is_pure_closeout or retire_in_place or is_closeout_intent(raw_caller_body, retire_in_place, session_continuity) or (pre_staged and pre_staged.get("retire_after_closeout")))
     implicit_hid_repo = explicit_hid.rsplit("-", 1)[0] if (explicit_hid and not session_identifier and not workspace_path and not eff_project_arg) else ""
     if (caller_project or "").strip() and any(((workspace_path or "").strip(), eff_project_arg, implicit_hid_repo, pre_staged)):
         pre_guard = enforce_home_lane_handoff_guard(caller_project, str((pre_staged or {}).get("project_id") or ""), str((pre_staged or {}).get("project_name") or eff_project_arg or ""), str((pre_staged or {}).get("repo_slug") or eff_project_arg or implicit_hid_repo or ""), resume_headless, allow_chained_publish, target_ws=str((workspace_path or "").strip() or (pre_staged or {}).get("workspace_path") or ""))
-        if not pre_guard["ok"]:
-            return json.dumps(pre_guard, indent=2)
+        if not pre_guard["ok"]: return json.dumps(pre_guard, indent=2)
     state_snap, resolved_conv_id, routing_reason, auto_rollover_from = _snapshot_session_state(), "", "create_new_session", ""
     if not create_new_session and (resume_headless or session_identifier):
         resolved_conv_id, routing_reason = _resolve_target_session_for_handoff(session_identifier=session_identifier, workspace_path=workspace_path, project_name=eff_project_arg or implicit_hid_repo, session_title=session_title, activate_skills=activate_skills, research_markdown="" if is_resume_staged else raw_caller_body, persist=False)
         if resolved_conv_id:
-            resolved_conv_id, extra_reason, create_new_session, auto_rollover_from = _evaluate_target_session(resolved_conv_id, is_close=is_close, workspace_path=workspace_path, raw_caller_body=raw_caller_body, session_continuity=session_continuity, allow_chained_publish=allow_chained_publish, retire_session=retire_session, is_resume_staged=is_resume_staged)
+            resolved_conv_id, extra_reason, create_new_session, auto_rollover_from = _evaluate_target_session(resolved_conv_id, is_close=is_close, workspace_path=workspace_path, raw_caller_body=raw_caller_body, session_continuity=session_continuity, allow_chained_publish=allow_chained_publish, retire_session=retire_in_place, is_resume_staged=is_resume_staged)
             routing_reason = extra_reason or routing_reason
     conv_id, body_clean, resumed_ticket_id, tk_pid, staged_defer_retire = ("" if create_new_session else resolved_conv_id), raw_caller_body, "", "", False
     rollover_ref_cid = conv_id or auto_rollover_from or (_resolve_session_identifier(session_identifier.strip()) if (create_new_session and session_identifier.strip() and not create_new_project) else "")
@@ -451,11 +450,10 @@ def send_handoff_and_resume(
         if not hyd["body_clean"]:
             return _abort_handoff(state_snap, {"ok": False, "status": "NO_STAGED_HANDOFF_FOR_REPO", "error": f"No matching STAGED handoff found for '{explicit_hid or pre_slug}'. Pass handoff_id='<repo>-01' or provide research_markdown."})
         resumed_ticket_id, body_clean, workspace_path, session_title, tk_pid, project_name, repo_hint, create_new_project, default_branch, eff_handoff_mode, raw_exec_mode, staged_defer_retire = hyd["resumed_tid"], hyd["body_clean"], hyd["ws"], hyd["title"], hyd["pid"], hyd["project_name"], hyd["repo_hint"], hyd["cnp"], hyd["branch"], hyd["handoff_mode"], hyd["exec_mode"], bool(hyd.get("retire_after_closeout"))
-        workflow_ids = workflow_ids or ",".join(hyd.get("workflow_ids") or [])
-        workflow_delta = workflow_delta if workflow_delta != "auto" else (hyd.get("workflow_delta") or "auto")
+        workflow_ids, workflow_delta = (workflow_ids or ",".join(hyd.get("workflow_ids") or [])), (workflow_delta if workflow_delta != "auto" else (hyd.get("workflow_delta") or "auto"))
+        wave_label = wave_label or str((pre_staged or {}).get("wave_label") or "")
         is_pure_closeout, is_close = bool((eff_handoff_mode == "release_closeout") and not create_new_project), bool(is_close or eff_handoff_mode == "release_closeout" or staged_defer_retire)
-        if hyd["force_new"]:
-            create_new_session, conv_id = True, ""
+        if hyd["force_new"]: create_new_session, conv_id = True, ""
     eff_exec_mode, coerced_from_fast, coerced_reason = resolve_execution_mode_with_reason(raw_exec_mode, eff_handoff_mode, body_clean, allow_chained_publish, resume_headless)
     if coerced_reason: execution_mode_advisory = f"{execution_mode_advisory} {coerced_reason}".strip()
     tgt = resolve_handoff_target(workspace_path=workspace_path, project_name=project_name, repo_hint=repo_hint, session_title=session_title, activate_skills=activate_skills, body_clean=body_clean, conv_id=rollover_ref_cid, create_new_project=create_new_project, default_branch=default_branch, resume_headless=resume_headless, customization_edit_scope=customization_edit_scope, explicit_caller_ws=caller_gave_ws)
@@ -477,7 +475,7 @@ def send_handoff_and_resume(
     if _snapshot_session_state() != state_snap: _save_session_state()
     handoff_advisory = wf_gate["quality"].get("advisory", "")
     if conv_id and conv_id != pre_iso_cid and not create_new_session:
-        conv_id, extra_iso, create_new_session, auto_rollover_from = _evaluate_target_session(conv_id, is_close=is_close, workspace_path=eff_ws, raw_caller_body=raw_caller_body, session_continuity=session_continuity, allow_chained_publish=allow_chained_publish, retire_session=retire_session, is_resume_staged=is_resume_staged)
+        conv_id, extra_iso, create_new_session, auto_rollover_from = _evaluate_target_session(conv_id, is_close=is_close, workspace_path=eff_ws, raw_caller_body=raw_caller_body, session_continuity=session_continuity, allow_chained_publish=allow_chained_publish, retire_session=bool(retire_session and not create_new_session), is_resume_staged=is_resume_staged)
         routing_reason = extra_iso or routing_reason
     baton_block = ""
     if create_new_session and rollover_ref_cid and not create_new_project and edit_scope_clean != "global":
@@ -486,10 +484,12 @@ def send_handoff_and_resume(
         tgt_st2 = _get_selected_session_quick_status(conv_id)
         if int(tgt_st2.get("step_count") or 0) >= 350 or bool(tgt_st2.get("context_exceeded") or check_context_exceeded(conv_id, cfg.AGY_BRAIN_DIR)):
             baton_block = extract_prior_session_baton(conv_id, cfg.AGY_BRAIN_DIR, ws_path=active_ws)
-    retire_after_closeout = bool(staged_defer_retire or (retire_session and resume_headless and is_close))
-    title_clean = session_title.strip() or _extract_markdown_heading(body_clean) or "Gemini Research Handoff"
-    doc = _compose_handoff_document(ts_now=ts_now, eff_exec_mode=eff_exec_mode, eff_handoff_mode=eff_handoff_mode, allow_chained_publish=allow_chained_publish, model=model, effort=effort, apply_hygiene=apply_hygiene, body_clean=body_clean, baton_block=baton_block, activate_skills=activate_skills, target_agent_role=target_agent_role, edit_scope_clean=edit_scope_clean, active_ws=active_ws, retire_session=retire_session, is_closeout=is_close, conv_id=conv_id, retire_after_closeout=retire_after_closeout, workflow_block=wf_gate["workflow_block"])
-    base_ctx = {"title_clean": title_clean, "body_clean": body_clean, "eff_ws": eff_ws, "eff_pid": eff_pid, "eff_pname": eff_pname, "repo_slug": repo_slug, "target_exists": tgt["target_exists"], "create_new_project": create_new_project, "default_branch": eff_branch, "doc": doc, "ts_now": ts_now, "model": model, "effort": effort, "eff_exec_mode": eff_exec_mode, "eff_handoff_mode": eff_handoff_mode, "workflow_ids": wf_gate["workflow_ids"], "workflow_delta": wf_gate["eff_delta"], "allow_chained_publish": allow_chained_publish, "apply_hygiene": apply_hygiene, "use_worktree": use_worktree, "baton_block": baton_block, "resumed_ticket_id": resumed_ticket_id, "auto_rollover_from": auto_rollover_from, "supersede_handoff_id": supersede_handoff_id, "append_to_existing": append_to_existing, "is_resume_staged": is_resume_staged, "execution_mode_advisory": execution_mode_advisory, "size_warning": size_warning, "handoff_advisory": handoff_advisory, "retire_session": retire_session, "retire_after_closeout": retire_after_closeout, "coerced_from_fast": coerced_from_fast, "cross_lane_staged": bool(guard.get("cross_lane")), "caller_project": str(guard.get("caller_project") or caller_project)}
+    eff_retire_in_place = bool(retire_session and not create_new_session)
+    retire_after_closeout = bool(staged_defer_retire or (eff_retire_in_place and resume_headless and is_close))
+    ret_prior_cid, ret_skip_note = maybe_retire_prior_clean_session(rollover_ref_cid, active_ws, cfg.AGY_BRAIN_DIR, retire_session=retire_session, create_new_session=create_new_session, defer_retire=retire_after_closeout)
+    title_clean, wave_clean = (session_title.strip() or _extract_markdown_heading(body_clean) or "Gemini Research Handoff"), str(wave_label or "").strip()[:80]
+    doc = _compose_handoff_document(ts_now=ts_now, eff_exec_mode=eff_exec_mode, eff_handoff_mode=eff_handoff_mode, allow_chained_publish=allow_chained_publish, model=model, effort=effort, apply_hygiene=apply_hygiene, body_clean=body_clean, baton_block=baton_block, activate_skills=activate_skills, target_agent_role=target_agent_role, edit_scope_clean=edit_scope_clean, active_ws=active_ws, retire_session=eff_retire_in_place, is_closeout=is_close, conv_id=conv_id, retire_after_closeout=retire_after_closeout, workflow_block=wf_gate["workflow_block"])
+    base_ctx = {"title_clean": title_clean, "wave_label": wave_clean, "retired_prior_session": ret_prior_cid, "retire_skipped_reason": ret_skip_note, "body_clean": body_clean, "eff_ws": eff_ws, "eff_pid": eff_pid, "eff_pname": eff_pname, "repo_slug": repo_slug, "target_exists": tgt["target_exists"], "create_new_project": create_new_project, "default_branch": eff_branch, "doc": doc, "ts_now": ts_now, "model": model, "effort": effort, "eff_exec_mode": eff_exec_mode, "eff_handoff_mode": eff_handoff_mode, "workflow_ids": wf_gate["workflow_ids"], "workflow_delta": wf_gate["eff_delta"], "allow_chained_publish": allow_chained_publish, "apply_hygiene": apply_hygiene, "use_worktree": use_worktree, "baton_block": baton_block, "resumed_ticket_id": resumed_ticket_id, "auto_rollover_from": auto_rollover_from, "supersede_handoff_id": supersede_handoff_id, "append_to_existing": append_to_existing, "is_resume_staged": is_resume_staged, "execution_mode_advisory": execution_mode_advisory, "size_warning": size_warning, "handoff_advisory": handoff_advisory, "retire_session": eff_retire_in_place, "retire_after_closeout": retire_after_closeout, "coerced_from_fast": coerced_from_fast, "cross_lane_staged": bool(guard.get("cross_lane")), "caller_project": str(guard.get("caller_project") or caller_project)}
     if not conv_id:
         return _run_headless_new_session(base_ctx) if resume_headless else _stage_new_chat_handoff(base_ctx)
     return _stage_or_run_existing_session(conv_id, routing_reason, base_ctx, force_interrupt, resume_headless, active_ws)

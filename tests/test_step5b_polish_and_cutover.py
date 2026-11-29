@@ -256,13 +256,15 @@ def test_step5b_node_vm_burndown_dedupe_and_symmetric_quota_cards(tmp_path: Path
 const btns = ["all", "5h", "7d"].map((w) => {{ const b = makeDomEl("button"); b.setAttribute("data-v9-bdwin", w); if (w === "all") b.classList.add("is-active"); return b; }});
 const els = {{ v9BurndownCard: Object.assign(makeDomEl("article", "v9BurndownCard"), {{ querySelectorAll: () => btns }}),
   v9BurndownChart: Object.assign(makeDomEl("div", "v9BurndownChart"), {{ clientWidth: 640, clientHeight: 220 }}),
-  v9BurndownLegend: makeDomEl("div", "v9BurndownLegend"), v9BurndownSummary: makeDomEl("span", "v9BurndownSummary") }};
+  v9BurndownLegend: makeDomEl("div", "v9BurndownLegend"), v9BurndownSummary: makeDomEl("span", "v9BurndownSummary"),
+  v9LiveQuotaCard: makeDomEl("article", "v9LiveQuotaCard") }};
 const ctx = {{ Set, Array, Object, String, Number, Boolean, JSON, Math, Date, WeakSet, RegExp, Intl, innerWidth: 1024, addEventListener() {{}}, removeEventListener() {{}},
   document: {{ documentElement: {{ getAttribute: () => "white" }}, getElementById: (id) => els[id] || null, querySelectorAll: () => btns }} }};
 ctx.window = ctx.globalThis = ctx;
 ctx.AgyV9 = ctx.V9 = {{ state: {{ burndownWindow: "all", theme: "white" }}, escHtml: (s) => String(s ?? "").replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;").replace(/"/g, "&quot;"), fmtNum: (n) => String(n), fmtUsd: (n) => `$${{Number(n || 0).toFixed(2)}}` }};
 vm.runInNewContext(fs.readFileSync({json.dumps(str(V9_DIR / "v9_quota_cards.js"))}, "utf8"), ctx);
 vm.runInNewContext(fs.readFileSync({json.dumps(str(V9_DIR / "v9_burndown.js"))}, "utf8"), ctx);
+vm.runInNewContext(fs.readFileSync({json.dumps(str(V9_DIR / "v9_live_quota.js"))}, "utf8"), ctx);
 
 const rt5h = new Date(Date.now() + 3 * 3600e3).toISOString(), rtAlt = new Date(Date.now() + 2 * 3600e3).toISOString(), rt7d = new Date(Date.now() + 96 * 3600e3).toISOString();
 const bundle = {{ quota_and_pools: {{
@@ -285,17 +287,32 @@ const bundle = {{ quota_and_pools: {{
     ],
   }} }},
 }} }};
+const lqRef = els.v9LiveQuotaCard;
+els.v9LiveQuotaCard = null;
 ctx.AgyV9.Burndown.renderBurndown(bundle);
 const legAll = els.v9BurndownLegend.innerHTML, sumAll = els.v9BurndownSummary.innerHTML;
 btns[1].click(); const leg5h = els.v9BurndownLegend.innerHTML;
 btns[2].click(); const leg7d = els.v9BurndownLegend.innerHTML;
-const resetsHtml = ctx.AgyV9.QuotaCards.renderQuotaResetsCard(bundle);
-console.log(JSON.stringify({{ legAll, sumAll, leg5h, leg7d, resetsHtml }}));
+els.v9LiveQuotaCard = lqRef;
+ctx.AgyV9.LiveQuota.render(bundle);
+const lqHtml = els.v9LiveQuotaCard.innerHTML;
+const resetsHtml = [
+  ctx.AgyV9.QuotaCards.renderQuotaWindowRow({{ fullPrefix: "Google 5h", shortPrefix: "G 5h", fullName: "Google 5h", bucket: bundle.quota_and_pools.pools.google.bucket_5h, defaultWinSec: 18000 }}),
+  ctx.AgyV9.QuotaCards.renderQuotaWindowRow({{ fullPrefix: "Google Wk", shortPrefix: "G Wk", fullName: "Google Weekly", bucket: bundle.quota_and_pools.pools.google.bucket_weekly, defaultWinSec: 604800 }}),
+  ctx.AgyV9.QuotaCards.renderQuotaWindowRow({{ fullPrefix: "Partner 5h", shortPrefix: "P 5h", fullName: "Partner 5h", bucket: bundle.quota_and_pools.pools.claude.bucket_5h, defaultWinSec: 18000 }}),
+  ctx.AgyV9.QuotaCards.renderQuotaWindowRow({{ fullPrefix: "Partner Wk", shortPrefix: "P Wk", fullName: "Partner Weekly", bucket: bundle.quota_and_pools.pools.claude.bucket_weekly, defaultWinSec: 604800 }}),
+].join("");
+console.log(JSON.stringify({{ legAll, sumAll, leg5h, leg7d, lqHtml, resetsHtml }}));
 """
     out = _run_node(tmp_path, "step5b_bd_cards.cjs", script)
     assert out["legAll"].count("v9-bd-leg-item") == 6 and "Alt Reset" in out["legAll"]
     assert "Carbon dup" not in out["legAll"] and "Misclassified 7d" not in out["legAll"] and "Misclassified 7d" not in out["leg5h"]
     assert "5 series" in out["sumAll"] and "waiting for telemetry" not in out["sumAll"]
+    assert out["lqHtml"].count('<section class="v9-lq-cell') == 6
+    assert out["lqHtml"].count('<span class="v9-lq-stat">100% left · Standby</span>') == 2
+    for lbl in ("Gemini 5-Hour IDE Pool", "Partner 5-Hour IDE Pool", "Gemini 5-Hour API Budget", "Gemini 7-Day IDE Pool", "Partner 7-Day IDE Pool", "Gemini 7-Day API Budget"):
+        assert lbl in out["lqHtml"]
+    assert "v9-qr-prog" not in out["lqHtml"] and "Paused" not in out["lqHtml"]
     assert out["resetsHtml"].count('class="v9-qr-row"') == 4
     for lbl in ("Google 5h", "Google Wk", "Partner 5h", "Partner Wk"):
         assert lbl in out["resetsHtml"]

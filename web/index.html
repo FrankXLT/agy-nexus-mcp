@@ -10,17 +10,18 @@
   <link rel="apple-touch-icon" href="/web/icon-192.png" />
   <link rel="manifest" id="v9ManifestLink" href="/web/manifest.webmanifest" />
   <meta name="mobile-web-app-capable" content="yes" />
-  <link rel="stylesheet" href="/web/v9/v9_layers.css?v=4.3.0" />
-  <link rel="stylesheet" href="/web/v9/vendor/quiet-ui-tokens.css?v=4.3.0" />
-  <link rel="stylesheet" href="/web/v9/vendor/quiet-evidence-bundle.css?v=4.3.0" />
-  <link rel="stylesheet" href="/web/v9/v9_shell.css?v=4.3.0" />
-  <link rel="stylesheet" href="/web/v9/v9_rail.css?v=4.3.0" />
-  <link rel="stylesheet" href="/web/v9/v9_analytics.css?v=4.3.0" />
-  <link rel="stylesheet" href="/web/v9/v9_quota_cards.css?v=4.3.0" />
-  <link rel="stylesheet" href="/web/v9/v9_workspace.css?v=4.3.0" />
-  <link rel="stylesheet" href="/web/v9/v9_tables_and_rail.css?v=4.3.0" />
-  <link rel="stylesheet" href="/web/v9/v9_catalog_banner.css?v=4.3.0" />
-  <link rel="stylesheet" href="/web/v9/v9_relay.css?v=4.3.0" />
+  <link rel="stylesheet" href="/web/v9/v9_layers.css?v=4.4.0" />
+  <link rel="stylesheet" href="/web/v9/vendor/quiet-ui-tokens.css?v=4.4.0" />
+  <link rel="stylesheet" href="/web/v9/vendor/quiet-evidence-bundle.css?v=4.4.0" />
+  <link rel="stylesheet" href="/web/v9/v9_shell.css?v=4.4.0" />
+  <link rel="stylesheet" href="/web/v9/v9_rail.css?v=4.4.0" />
+  <link rel="stylesheet" href="/web/v9/v9_analytics.css?v=4.4.0" />
+  <link rel="stylesheet" href="/web/v9/v9_quota_cards.css?v=4.4.0" />
+  <link rel="stylesheet" href="/web/v9/v9_live_quota.css?v=4.4.0" />
+  <link rel="stylesheet" href="/web/v9/v9_workspace.css?v=4.4.0" />
+  <link rel="stylesheet" href="/web/v9/v9_tables_and_rail.css?v=4.4.0" />
+  <link rel="stylesheet" href="/web/v9/v9_catalog_banner.css?v=4.4.0" />
+  <link rel="stylesheet" href="/web/v9/v9_relay.css?v=4.4.0" />
 </head>
 <body>
   <nav id="v9ShowcaseBar" class="v9-showcase-bar hidden" aria-label="Project site navigation">
@@ -176,7 +177,7 @@
       <div id="v9AuthStatus" class="v9-auth-status" role="status" aria-live="polite"></div>
       <div id="v9RelayLockedCard" class="v9-relay-locked-wrap hidden"></div>
     </section>
-    <script src="/web/v9/v9_auth_boot.js?v=4.3.0"></script>
+    <script src="/web/v9/v9_auth_boot.js?v=4.4.0"></script>
 
     <div id="v9AppShell" class="v9-app-shell hidden">
       <aside id="v9NavRail" class="v9-nav-rail" aria-label="Projects and sessions menu"></aside>
@@ -185,21 +186,7 @@
         <section id="v9AnalyticsView" class="v9-stage hidden" role="tabpanel" aria-labelledby="v9TabAnalytics">
           <div id="v9KpiGrid" class="va-kpi-gauge-grid" aria-label="Operational key metrics"></div>
 
-          <article id="v9BurndownCard" class="va-card v9-card v9-bd-card" aria-labelledby="v9BurndownTitle">
-            <div class="v9-bd-head">
-              <h2 id="v9BurndownTitle" class="v9-card-title">Dual-Pool Convergence Burndown</h2>
-              <div class="v9-bd-controls">
-                <span id="v9BurndownSummary" class="v9-bd-summary"></span>
-                <div class="va-tb-group" role="group" aria-label="Burndown window filter">
-                  <button type="button" class="va-tb-btn is-active" data-v9-bdwin="all" aria-pressed="true">All</button>
-                  <button type="button" class="va-tb-btn" data-v9-bdwin="5h" aria-pressed="false">5h</button>
-                  <button type="button" class="va-tb-btn" data-v9-bdwin="7d" aria-pressed="false">7d</button>
-                </div>
-              </div>
-            </div>
-            <div id="v9BurndownLegend" class="v9-bd-legend"></div>
-            <div id="v9BurndownChart" class="v9-bd-chart" role="region" aria-label="Dual-pool convergence burndown plot"></div>
-          </article>
+          <article id="v9LiveQuotaCard" class="va-card v9-card v9-lq-card" aria-labelledby="v9LiveQuotaTitle"></article>
 
           <section class="v9-card" aria-labelledby="v9HeatHeading">
             <div class="v9-card-head">
@@ -222,7 +209,7 @@
               <div class="va-table-wrap v9-table-scroll" tabindex="0" role="region" aria-label="Model workload summary">
                 <div id="v9ModelTableLegend"></div>
                 <table class="v9-table booktabs" data-v9-table="models">
-                  <thead id="v9ModelTableHead"><tr><th scope="col">Model</th><th scope="col" class="v9-col-secondary">Pool · Calls · Rate</th><th scope="col">Share</th><th scope="col" class="num">Guide<span class="v9-col-secondary"> / Delta</span></th><th scope="col" class="num">Tokens</th><th scope="col" class="num">Est. $</th></tr></thead>
+                  <thead id="v9ModelTableHead"><tr><th scope="col">Model</th><th scope="col" class="v9-col-secondary">Pool · Calls · Rate</th><th scope="col">Share</th><th scope="col" class="num">Guide<span class="v9-col-secondary"> / Delta</span></th><th scope="col" class="num">Tokens</th><th scope="col" class="num">Est. $</th><th scope="col" class="num">Errors</th></tr></thead>
                   <tbody id="v9ModelTableBody"></tbody>
                 </table>
               </div>
@@ -252,6 +239,8 @@
               <div id="v9ProjTableWrap" class="va-table-wrap v9-table-scroll" tabindex="0" role="region" aria-label="Projects and sessions breakdown"></div>
               <div id="v9ProjFoot" class="v9-card-sub"></div>
             </article>
+
+            <article id="v9ErrorsCard" class="va-card v9-card v9-errors-card hidden" aria-labelledby="v9ErrorsTitle"></article>
           </div>
 
           <div class="v9-secondary-pair" id="v9SecondaryPair" aria-label="Activity by hour of day and subscription billing comparison">
@@ -446,36 +435,65 @@
     </div>
   </dialog>
 
+  <dialog id="v9BudgetLimitsDialog" class="v9-dialog v9-budget-dialog" closedby="any" aria-labelledby="v9BudgetLimitsTitle">
+    <div class="v9-dialog-hdr">
+      <h2 id="v9BudgetLimitsTitle" class="v9-dialog-title">Gemini API Budget Limits</h2>
+      <button type="button" id="v9BudgetLimitsCloseBtn" class="v9-nav-btn" aria-label="Close budget limits">
+        <svg width="12" height="12" viewBox="0 0 16 16" fill="none" aria-hidden="true"><path d="M4 4L12 12M12 4L4 12" stroke="currentColor" stroke-width="1.7" stroke-linecap="round"/></svg>
+        <span>Close</span>
+      </button>
+    </div>
+    <form id="v9BudgetLimitsForm" class="v9-dialog-body" novalidate>
+      <p class="v9-budget-helper">Recommended defaults: $5 per 5 hours, $20 per 7 days, $70 per 4 weeks</p>
+      <div class="v9-budget-fields">
+        <label class="v9-budget-field" for="v9Limit5hInput">5-hour ($)<input id="v9Limit5hInput" class="v9-input" type="number" min="0" step="0.5" inputmode="decimal" required /></label>
+        <label class="v9-budget-field" for="v9Limit7dInput">7-day ($)<input id="v9Limit7dInput" class="v9-input" type="number" min="0" step="0.5" inputmode="decimal" required /></label>
+        <label class="v9-budget-field" for="v9Limit28dInput">4-week ($)<input id="v9Limit28dInput" class="v9-input" type="number" min="0" step="1" inputmode="decimal" required /></label>
+      </div>
+      <div id="v9BudgetLimitsError" class="v9-budget-error hidden" role="alert"></div>
+      <div class="v9-budget-actions">
+        <button type="button" id="v9BudgetLimitsCancelBtn" class="v9-nav-btn">Cancel</button>
+        <button type="submit" id="v9BudgetLimitsSaveBtn" class="v9-nav-btn v9-btn-primary">Save</button>
+      </div>
+    </form>
+  </dialog>
+
   <div id="v9SortStatus" class="v9-sr-only" role="status" aria-live="polite"></div>
   <div id="v9Toast" class="v9-toast hidden" role="status" aria-live="polite"></div>
 
-  <script src="/web/v9/vendor/echarts.min.js?v=4.3.0" defer></script>
-  <script src="/web/v9/vendor/quiet-evidence-bundle.js?v=4.3.0" defer></script>
-  <script src="/web/v9/vendor/echarts-layout-defaults.js?v=4.3.0" defer></script>
-  <script src="/web/v9/vendor/echarts-quiet-adapter.js?v=4.3.0" defer></script>
-  <script src="/web/demo_snapshot.js?v=4.3.0" defer></script>
-  <script src="/web/gallery_select.js?v=4.3.0" defer></script>
-  <script src="/web/sheet_builder.js?v=4.3.0" defer></script>
-  <script src="/web/v9/v9_state.js?v=4.3.0" defer></script>
-  <script src="/web/v9/v9_table_sort.js?v=4.3.0" defer></script>
-  <script src="/web/v9/v9_spark_bars.js?v=4.3.0" defer></script>
-  <script src="/web/v9/v9_demo_docs.js?v=4.3.0" defer></script>
-  <script src="/web/v9/v9_demo_adapter.js?v=4.3.0" defer></script>
-  <script src="/web/v9/v9_catalog_banner.js?v=4.3.0" defer></script>
-  <script src="/web/v9/v9_billing.js?v=4.3.0" defer></script>
-  <script src="/web/v9/v9_burndown.js?v=4.3.0" defer></script>
-  <script src="/web/v9/v9_charts.js?v=4.3.0" defer></script>
-  <script src="/web/v9/v9_heatmap.js?v=4.3.0" defer></script>
-  <script src="/web/v9/v9_project_view.js?v=4.3.0" defer></script>
-  <script src="/web/v9/v9_quota_cards.js?v=4.3.0" defer></script>
-  <script src="/web/v9/v9_analytics.js?v=4.3.0" defer></script>
-  <script src="/web/v9/v9_hierarchy.js?v=4.3.0" defer></script>
-  <script src="/web/v9/v9_markdown.js?v=4.3.0" defer></script>
-  <script src="/web/v9/v9_workspace.js?v=4.3.0" defer></script>
-  <script src="/web/v9/v9_gallery.js?v=4.3.0" defer></script>
-  <script src="/web/v9/v9_lightbox.js?v=4.3.0" defer></script>
-  <script src="/web/v9/v9_relay_helpers.js?v=4.3.0" defer></script>
-  <script src="/web/v9/v9_relay.js?v=4.3.0" defer></script>
-  <script src="/web/v9/v9_app.js?v=4.3.0" defer></script>
+  <script src="/web/v9/vendor/echarts.min.js?v=4.4.0" defer></script>
+  <script src="/web/v9/vendor/quiet-evidence-bundle.js?v=4.4.0" defer></script>
+  <script src="/web/v9/vendor/echarts-layout-defaults.js?v=4.4.0" defer></script>
+  <script src="/web/v9/vendor/echarts-quiet-adapter.js?v=4.4.0" defer></script>
+  <script src="/web/demo_snapshot.js?v=4.4.0" defer></script>
+  <script src="/web/gallery_select.js?v=4.4.0" defer></script>
+  <script src="/web/sheet_builder.js?v=4.4.0" defer></script>
+  <script src="/web/v9/v9_state.js?v=4.4.0" defer></script>
+  <script src="/web/v9/v9_table_sort.js?v=4.4.0" defer></script>
+  <script src="/web/v9/v9_spark_bars.js?v=4.4.0" defer></script>
+  <script src="/web/v9/v9_caliper_bars.js?v=4.4.0" defer></script>
+  <script src="/web/v9/v9_demo_docs.js?v=4.4.0" defer></script>
+  <script src="/web/v9/v9_demo_quota.js?v=4.4.0" defer></script>
+  <script src="/web/v9/v9_demo_recent.js?v=4.4.0" defer></script>
+  <script src="/web/v9/v9_demo_adapter.js?v=4.4.0" defer></script>
+  <script src="/web/v9/v9_catalog_banner.js?v=4.4.0" defer></script>
+  <script src="/web/v9/v9_billing.js?v=4.4.0" defer></script>
+  <script src="/web/v9/v9_burndown.js?v=4.4.0" defer></script>
+  <script src="/web/v9/v9_charts.js?v=4.4.0" defer></script>
+  <script src="/web/v9/v9_heatmap.js?v=4.4.0" defer></script>
+  <script src="/web/v9/v9_project_view.js?v=4.4.0" defer></script>
+  <script src="/web/v9/v9_quota_cards.js?v=4.4.0" defer></script>
+  <script src="/web/v9/v9_budget_limits.js?v=4.4.0" defer></script>
+  <script src="/web/v9/v9_errors_card.js?v=4.4.0" defer></script>
+  <script src="/web/v9/v9_live_quota.js?v=4.4.0" defer></script>
+  <script src="/web/v9/v9_analytics.js?v=4.4.0" defer></script>
+  <script src="/web/v9/v9_hierarchy.js?v=4.4.0" defer></script>
+  <script src="/web/v9/v9_markdown.js?v=4.4.0" defer></script>
+  <script src="/web/v9/v9_workspace.js?v=4.4.0" defer></script>
+  <script src="/web/v9/v9_gallery.js?v=4.4.0" defer></script>
+  <script src="/web/v9/v9_lightbox.js?v=4.4.0" defer></script>
+  <script src="/web/v9/v9_relay_helpers.js?v=4.4.0" defer></script>
+  <script src="/web/v9/v9_relay.js?v=4.4.0" defer></script>
+  <script src="/web/v9/v9_app.js?v=4.4.0" defer></script>
 </body>
 </html>

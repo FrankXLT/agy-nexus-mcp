@@ -149,12 +149,12 @@ def classify_model_key_status(raw_model: str, agent_name: str = "") -> tuple[str
         if raw_low in mids or raw_low in aliases:
             return str(m["key"]), True
     if raw_up.startswith(("MODEL_PLACEHOLDER_", "MODEL_OPENAI_")):
-        return "argon", False
+        return "hydrogen", False
     s = f"{raw_model or ''} {agent_name or ''}".lower()
     for mk, toks in _FAMILY_TOKEN_TABLE:
         if any(tok in s for tok in toks):
             return mk, True
-    return "argon", False
+    return "hydrogen", False
 
 
 def is_mapped_model_identifier(raw_model: str) -> bool:
@@ -201,7 +201,7 @@ def resolve_rate_epoch(
 ) -> dict[str, Any]:
     """Return the active (or upcoming forecast) rate epoch in integer micro-USD per 1M tokens."""
     specs = get_model_specs_map()
-    spec = specs.get(model_key) or specs["argon"]
+    spec = specs.get(model_key) or specs.get("hydrogen") or specs["carbon"]
     epochs = list(spec.get("rate_epochs") or [])
     if not epochs:
         return {"input_micros": 0, "output_micros": 0, "cache_read_micros": 0, "note": ""}

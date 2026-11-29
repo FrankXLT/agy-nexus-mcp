@@ -154,7 +154,7 @@ def _test_stats_and_http_routes(test_secret: str, test_phrase: str = "", expecte
         r_praxis = tc.post(f"/praxis/{praxis_tok}/mcp", json={"jsonrpc": "2.0", "id": 1, "method": "tools/list"})
         r_poly = tc.post(f"/polyglot/{poly_tok}/mcp", json={"jsonrpc": "2.0", "id": 1, "method": "tools/list"})
         praxis_tools = [t["name"] for t in r_praxis.json()["result"]["tools"]]
-        assert r_praxis.status_code == 200 and r_poly.status_code == 200 and len(praxis_tools) == 10
+        assert r_praxis.status_code == 200 and r_poly.status_code == 200 and len(praxis_tools) == 11
         assert "praxis_claim_handoff" in praxis_tools and "polyglot_map" in praxis_tools and "praxis_review_bundle" in praxis_tools
         assert "praxis_read_relay" in praxis_tools and "praxis_mark_relay" in praxis_tools and "praxis_post_relay" in praxis_tools
         r_nex = tc.post(f"/{test_secret}/mcp", json={"jsonrpc": "2.0", "id": 1, "method": "tools/list"})

@@ -389,7 +389,7 @@ def compute_pool_window_burn(
                     cm_v = int(md_c[mk_r]) if (isinstance(md_c, dict) and mk_r in md_c and dst_mk == mk_raw) else compute_cost_fn(dst_mk, sl_k[:10], *split_fn(tk_v), bg_dir=bg_dir)
                     _add_pool_burn(acc, slots_5[pk], slots_7[pk], sl_k, pk, int((md_s or {}).get(mk_r) or 0), tk_v, cm_v)
             else:
-                dst_mk = resolve_subagent_fn(role, root_cid, parent_model_map, main_mk, main_switch_date, sl_k, agent_target_map)[0] if is_sub else classify_fn(str(cdata.get("last_conv_model") or main_mk or "argon"))
+                dst_mk = resolve_subagent_fn(role, root_cid, parent_model_map, main_mk, main_switch_date, sl_k, agent_target_map)[0] if is_sub else classify_fn(str(cdata.get("last_conv_model") or main_mk or "hydrogen"))
                 pk = "google" if str((specs.get(dst_mk) or {}).get("pool_key") or "google") == "google" else "claude"
                 _add_pool_burn(acc, slots_5[pk], slots_7[pk], sl_k, pk, int(s1_st.get(sl_k) or 0), int(s1_tk.get(sl_k) or 0), int(s1_cs.get(sl_k) or 0))
     return {

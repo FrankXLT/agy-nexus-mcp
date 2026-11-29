@@ -169,8 +169,9 @@ def _clean_chip_text(val: Any) -> str:
 
 
 def _elicit_group(msg: str, items: list[tuple[str, str]]) -> str:
+    from agy_nexus.run_advisor import clip_chip_label
     esc = lambda s: html.escape(_clean_chip_text(s), quote=True)
-    inner = "".join(f'<Elicitation label="{esc(lbl)}" query="{esc(qry)}" />' for lbl, qry in items)
+    inner = "".join(f'<Elicitation label="{esc(clip_chip_label(lbl))}" query="{esc(qry)}" />' for lbl, qry in items)
     return f'<ElicitationsGroup message="{esc(msg)}">{inner}</ElicitationsGroup>'
 
 
@@ -182,8 +183,10 @@ def _ret_chips(res: dict[str, Any], phase: str, is_running: bool, has_visuals: b
 def build_suggested_actions(
     phase: str, target: str = "", conv_id: str = "", step_count: int = 0,
     catches_count: int = 0, is_running: bool = False, handoff_id: str = "", has_visuals: bool = False,
+    execution_mode: str = "plan", task_size_hint: str = "", api_budget_ok: bool = False, launcher_api_capable: bool = False,
 ) -> dict[str, Any]:
-    """Generate job-focused 1-tap Yes transitions and @Agy Nexus Mcp XML reply chips."""
+    """Generate job-focused 1-tap Yes transitions and @Agy Nexus Mcp XML chips with <=36-char Common Term labels."""
+    from agy_nexus.run_advisor import build_ready_to_run_chips, clip_chip_label
     tgt = _clean_chip_text(target) or "target"
     tgt_short = tgt if len(tgt) <= 24 else tgt[:21] + "..."
     cid, hid, p_norm = _clean_chip_text(conv_id), _clean_chip_text(handoff_id), _clean_chip_text(phase).lower()
@@ -192,25 +195,25 @@ def build_suggested_actions(
         return _ret_chips({}, p_norm, False, True, tgt, cid, hid)
     if p_norm == "retired" and not is_running:
         prompt = "Start next task or view session tree?"
-        q1 = "@Agy Nexus Mcp Show get_session_tree(include_stats=True, style='rich') across workspaces."
-        q2 = f"@Agy Nexus Mcp Inspect {tgt} workspace for the next task."
-        xml = _elicit_group("Session retired cleanly — what next?", [("View active session tree", q1), (f"Start a fresh session on {tgt_short}", q2)])
-        return _ret_chips({"phase": "retired", "prompt": prompt, "actions": [prompt], "options": [{"label": "Yes", "value": q1}, {"label": f"Inspect {tgt_short}", "value": q2}], "followup_xml": xml}, p_norm, is_running, has_visuals, tgt, cid, hid)
+        q1 = "@Agy Nexus Mcp Show the Nexus Server session tree and pool status across workspaces."
+        q2 = f"@Agy Nexus Mcp Inspect {tgt} workspace via Nexus Server for the next task."
+        xml = _elicit_group("Session retired cleanly — what next?", [("View Nexus Server Tree", q1), (f"New Task on {tgt_short}", q2)])
+        return _ret_chips({"phase": "retired", "prompt": prompt, "actions": [prompt], "options": [{"label": "Yes", "value": q1}, {"label": clip_chip_label(f"Inspect {tgt_short}"), "value": q2}], "followup_xml": xml}, p_norm, is_running, has_visuals, tgt, cid, hid)
     if p_norm == "in_flight" or is_running:
         prompt = "Check in on the build?"
         ctx_meta = f" ({hid}, {tgt})" if hid else f" ({tgt})"
-        q1 = f"@Agy Nexus Mcp Check in on {cid}{ctx_meta} to inspect build progress, visual captures, and test status." if cid else (f"@Agy Nexus Mcp Check in on {hid or tgt} build" if (hid or tgt != "target") else "@Agy Nexus Mcp Check in on the build")
-        lbl = f"Check in on {tgt_short} build" if tgt != "target" else "Check in on the build"
-        return {"phase": "in_flight", "prompt": prompt, "actions": [prompt], "options": [{"label": "Yes", "value": q1}], "followup_xml": f'<FollowUp label="{html.escape(_clean_chip_text(lbl), quote=True)}" query="{html.escape(_clean_chip_text(q1), quote=True)}" />'}
+        q1 = f"@Agy Nexus Mcp Check in on {cid}{ctx_meta} via Nexus Server to inspect build progress, visual captures, and test status." if cid else (f"@Agy Nexus Mcp Check in on {hid or tgt} build via Nexus Server" if (hid or tgt != "target") else "@Agy Nexus Mcp Check in on the build via Nexus Server")
+        lbl = clip_chip_label(f"Check {tgt_short} Build") if tgt != "target" else "Check In on Build"
+        return {"phase": "in_flight", "prompt": prompt, "actions": [prompt], "options": [{"label": "Yes", "value": q1}], "followup_xml": f'<FollowUp label="{html.escape(lbl, quote=True)}" query="{html.escape(_clean_chip_text(q1), quote=True)}" />'}
     if p_norm in ("ready_to_ship", "audit_clean", "high_step_retirement") or (step_count or 0) >= 900:
         prompt = f"Ship {tgt} to GitHub?"
-        q1 = f"@Agy Nexus Mcp Run release_closeout on {cid} ({tgt}, allow_chained_publish=True, retire_session=True) to verify tests, commit, tag, push to GitHub, and retire the session." if cid else f"@Agy Nexus Mcp Ship {tgt} to GitHub"
-        q2 = f"@Agy Nexus Mcp Inspect git diff on {cid or tgt}"
-        xml = _elicit_group(f"Ready to ship {tgt_short} or make adjustments?", [(f"Ship {tgt_short} to GitHub & retire session", q1), (f"Inspect git diff on {tgt_short}", q2)])
-        return _ret_chips({"phase": "ready_to_ship", "prompt": prompt, "actions": [prompt], "options": [{"label": "Yes", "value": q1}, {"label": f"Inspect git diff on {tgt_short}", "value": q2}], "followup_xml": xml}, p_norm, is_running, has_visuals, tgt, cid, hid)
+        q1 = f"@Agy Nexus Mcp Run release closeout on {cid} ({tgt}) to verify tests, commit, tag, push to GitHub, and retire the session." if cid else f"@Agy Nexus Mcp Ship {tgt} to GitHub and close out the session."
+        q2 = f"@Agy Nexus Mcp Run API Code Review or inspect git diff on {cid or tgt}."
+        xml = _elicit_group(f"Ready to ship {tgt_short} or run review?", [(f"Ship {tgt_short} & Retire", q1), ("Run API Code Review", q2)])
+        return _ret_chips({"phase": "ready_to_ship", "prompt": prompt, "actions": [prompt], "options": [{"label": "Yes", "value": q1}, {"label": clip_chip_label(f"API Code Review: {tgt_short}"), "value": q2}], "followup_xml": xml}, p_norm, is_running, has_visuals, tgt, cid, hid)
     prompt = "Run these changes and update the live preview?"
-    ctx_run = f" (session {cid})" if cid else ""
-    q1 = f"@Agy Nexus Mcp Launch {hid or tgt} headlessly on {tgt}{ctx_run} and update the live preview."
-    q2 = f"@Agy Nexus Mcp Check in on {hid or cid or tgt}"
-    xml = _elicit_group(f"How would you like to run {ref_lbl}?", [(f"Launch {ref_lbl} headlessly now", q1), ("Check in after running in IDE", q2)])
-    return _ret_chips({"phase": "ready_to_run", "prompt": prompt, "actions": [prompt], "options": [{"label": "Yes", "value": q1}, {"label": "Check in after running in IDE", "value": q2}], "followup_xml": xml}, p_norm, is_running, has_visuals, tgt, cid, hid)
+    chips = build_ready_to_run_chips(tgt, cid, hid, execution_mode, task_size_hint, api_budget_ok, launcher_api_capable)
+    xml = _elicit_group(f"How would you like to run {ref_lbl}?", chips)
+    q_yes = chips[1][1] if (api_budget_ok and launcher_api_capable and "Background API Run" in chips[1][1]) else chips[0][1]
+    opts = [{"label": "Yes", "value": q_yes}, {"label": chips[1][0], "value": chips[1][1]}, {"label": chips[2][0], "value": chips[2][1]}]
+    return _ret_chips({"phase": "ready_to_run", "prompt": prompt, "actions": [prompt], "options": opts, "followup_xml": xml}, p_norm, is_running, has_visuals, tgt, cid, hid)

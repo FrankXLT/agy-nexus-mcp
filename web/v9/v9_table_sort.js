@@ -9,6 +9,7 @@
     sessions: { key: "steps", dir: "desc" },
     models: { key: "share", dir: "desc" },
     subagents: { key: "share", dir: "desc" },
+    model_breakdown: { key: "steps", dir: "desc" },
   };
 
   function ensureSortState() {

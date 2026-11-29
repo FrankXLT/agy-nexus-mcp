@@ -434,8 +434,8 @@ def _build_changelog_chapter(repo_root: Path, used_ids: set[str]) -> dict[str, A
     ]
     return _make_chapter(
         "changelog", "Changelog & Quiet UI Field Report", "Release & History",
-        "Full release history (v1.0.0 through v4.3.0) alongside the Quiet UI v9.3.0 visual grammar and production parity report.",
-        ["changelog", "v4.3.0", "quiet ui", "field report", "archive", "release notes"],
+        "Full release history (v1.0.0 through v4.4.0) alongside the Quiet UI v9.3.0 visual grammar and production parity report.",
+        ["changelog", "v4.4.0", "quiet ui", "field report", "archive", "release notes"],
         "\n<hr />\n".join(parts),
     )
 

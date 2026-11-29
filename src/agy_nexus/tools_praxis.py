@@ -18,6 +18,7 @@ from typing import Any
 from fastmcp import FastMCP
 
 import agy_nexus.config as cfg
+from agy_nexus.cloud_review import run_cloud_review
 from agy_nexus.config import HANDOFF_ANNOTATIONS, READONLY_ANNOTATIONS, _compact_json
 from agy_nexus.handoff_queue import (
     claim_handoff_for_ide,
@@ -30,6 +31,7 @@ from agy_nexus.polyglot_index import (
     polyglot_repo_map,
     polyglot_symbol_search,
 )
+from agy_nexus.praxis_guards import build_claim_warnings, build_wave_complete_receipt
 from agy_nexus.praxis_relay import (
     get_pending_directed_relays,
     praxis_mark_relay_impl,
@@ -101,13 +103,13 @@ praxis_mcp = FastMCP(
     name="agy-praxis-mcp",
     instructions=(
         "AGY-PRAXIS-MCP — Local Antigravity IDE Execution Doorway (Semantic Codebase Index + Gemini Handoff Inbox).\n"
-        "- Codebase Navigation: Call `polyglot_map`, `polyglot_search`, and `polyglot_outline` first to read incremental SHA-256 cached Lstart-Lend symbol spans before viewing full files.\n"
-        "- Staged Gemini Handoffs: When the user says 'Run staged handoff', 'Run <repo>-01', or asks what handoffs are queued from Gemini, call `praxis_handoff_inbox(workspace=...)` or `praxis_claim_handoff(handoff_id=..., workspace=..., conversation_id=...)`.\n"
-        "  - If `praxis_claim_handoff` returns `AMBIGUOUS_MULTIPLE_STAGED`, present the returned candidates to the user so they can pick which `<repo>-NN` ticket to execute.\n"
-        "  - Once execution finishes, call `praxis_update_handoff(handoff_id=..., status='COMPLETED')`.\n"
+        "- Wave Sizing & Clean-Seam Rule: Target Waves at <=250 steps ending at a clean commit seam. Read files strictly via `polyglot_map` / `polyglot_search` / `polyglot_outline` Lstart-Lend spans instead of full-file reads.\n"
+        "- Environment Rules (composer `Ctrl+.`): (1) Default `Local` on the main checkout (`develop`) when no parallel chat is active; (2) `New Worktree` only when a parallel writer is editing the same repo — then immediately switch its branch dropdown from `main` to `develop`; (3) Existing worktree only when continuing an unmerged side branch.\n"
+        "- Quota Guardrail: Execute pre-scoped Waves directly in Main Agent with ZERO `model: pro`/`flash` subagent fan-out while conserving the Gemini IDE Pool; delegate only to `claude-specialist` (`model: inherit`) on a genuinely Claude-led session.\n"
+        "- Staged Gemini Handoffs: Call `praxis_handoff_inbox(workspace=...)` or `praxis_claim_handoff(handoff_id=..., workspace=..., conversation_id=...)` (returns `AMBIGUOUS_MULTIPLE_STAGED` if 2+ staged, plus `SESSION_SEAM_WARNING` / `STALE_WORKTREE_WARNING` when triggered). Mark done with `praxis_update_handoff(handoff_id=..., status='COMPLETED')` to emit the `🏁 Wave Complete` receipt.\n"
         "- Selective Relay Reads: `praxis_handoff_inbox` and `praxis_claim_handoff` surface compact `pending_directed_relays` hints targeted directly to your workspace. Call `praxis_read_relay(ids=...)` ONLY for explicit relevant IDs (never sweep the full 30-day feed), then update receipts via `praxis_mark_relay(ids=..., status='accepted'|'skipped'|'replied', linked_handoff_id=...)`.\n"
-        "- One-Way `@gemini` Upward Requests: Instead of burning 80+ IDE steps guessing, call `praxis_post_relay(workspace=..., to='@gemini', kind='QUESTION', area=..., summary=..., what_and_why=...)` for: (1) external web/API research, (2) cross-repo questions across 1:1:1 lanes, or (3) quota/seam stop decisions.\n"
-        "- Diff & Impact Review Bundle: Call `praxis_review_bundle(workspace=..., conversation_id=..., base_ref=...)` to write a bounded `review_diff.patch` to scratch/temp and inspect touched Polyglot symbols plus >500L/>650L/>100L modularity flags in <18 KB."
+        "- One-Way `@gemini` Upward Requests: Call `praxis_post_relay(workspace=..., to='@gemini', kind='QUESTION', area=..., summary=..., what_and_why=...)` for external research, cross-repo questions, or seam decisions.\n"
+        "- API Code Review First (`praxis_cloud_review`): Always run `praxis_cloud_review(workspace=..., base_ref=..., release_closeout=...)` FIRST before local sentinel fan-out (zero IDE pool cost; fall back to `praxis_review_bundle` + sentinels only on `UNCONFIGURED` or `BUDGET_LOW`)."
     ),
 )
 
@@ -210,6 +212,9 @@ def praxis_claim_handoff(
         res["specification_markdown"] = clean_md
     ticket = res.get("ticket") if isinstance(res.get("ticket"), dict) else {}
     eff_ws = workspace or (str(ticket.get("workspace_path") or "") if res.get("ok") else "")
+    if eff_ws or conversation_id:
+        warnings = build_claim_warnings(eff_ws, conversation_id, brain_dir=cfg.AGY_BRAIN_DIR)
+        res.update(warnings)
     res["pending_directed_relays"] = get_pending_directed_relays(
         workspace=eff_ws,
         conversation_id=conversation_id,
@@ -223,9 +228,11 @@ def praxis_update_handoff(
     status: str = "COMPLETED",
     conversation_id: str = "",
     notes: str = "",
+    force: bool = False,
 ) -> str:
-    """Update handoff ticket state (COMPLETED, IN_WORK, STAGED to release, or SUPERSEDED)."""
-    if status.strip().upper() == "COMPLETED":
+    """Update handoff ticket state (COMPLETED, IN_WORK, STAGED to release, or SUPERSEDED) and return Wave receipt."""
+    st_clean = status.strip().upper()
+    if st_clean == "COMPLETED":
         ticket_cur = get_handoff_ticket(cfg.AGY_BG_DIR, handoff_id)
         wf_chk = verify_workflow_doc_updated_for_completion(ticket_cur)
         if not wf_chk.get("ok"):
@@ -237,10 +244,16 @@ def praxis_update_handoff(
         conversation_id=conversation_id,
         claim_method="praxis_ide",
         notes=notes,
+        force=force,
     )
     if not updated:
         return _compact_json({"ok": False, "error": f"Could not update handoff '{handoff_id}' to '{status}'."})
-    return _compact_json({"ok": True, "ticket": updated})
+    out: dict[str, Any] = {"ok": True, "ticket": updated}
+    if st_clean == "COMPLETED":
+        receipt = build_wave_complete_receipt(str(updated.get("handoff_id") or handoff_id), updated, conversation_id=conversation_id)
+        out["wave_receipt"] = receipt
+        out["receipt_text"] = receipt["summary"]
+    return _compact_json(out)
 
 
 @praxis_mcp.tool(annotations=HANDOFF_ANNOTATIONS, output_schema=None)
@@ -323,6 +336,22 @@ def praxis_review_bundle(
         conversation_id=conversation_id,
         base_ref=base_ref,
         max_patch_lines=max_patch_lines,
+        include_untracked=include_untracked,
+    )
+
+
+@praxis_mcp.tool(annotations=READONLY_ANNOTATIONS, output_schema=None)
+def praxis_cloud_review(
+    workspace: str = "",
+    base_ref: str = "",
+    release_closeout: bool = False,
+    include_untracked: bool = True,
+) -> str:
+    """API Code Review: single-shot Gemini API diff + symbol review on the Gemini API Budget (zero IDE pool cost); returns a <4 KB verdict or UNCONFIGURED."""
+    return run_cloud_review(
+        workspace=workspace,
+        base_ref=base_ref,
+        release_closeout=release_closeout,
         include_untracked=include_untracked,
     )
 
