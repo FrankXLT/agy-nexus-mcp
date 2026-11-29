@@ -294,7 +294,7 @@ def test_managed_server_cleanup_on_exit_and_error() -> None:
 def test_praxis_review_bundle_registered_on_both_servers() -> None:
     p_names = [t.name for t in asyncio.run(tools_praxis.praxis_mcp.list_tools())]
     g_names = [t.name for t in asyncio.run(tools_polyglot.polyglot_mcp.list_tools())]
-    assert len(p_names) == 10 and "praxis_review_bundle" in p_names
+    assert len(p_names) == 11 and "praxis_review_bundle" in p_names and "praxis_cloud_review" in p_names
     assert p_names == g_names
 
 

@@ -1,0 +1,321 @@
+#!/usr/bin/env python3
+"""
+agy_nexus.stats_recent — Rolling 5h / 7d Window Metrics, Subagent Recent Models,
+Project Pool Splits & Single-Project Model Breakdown.
+"""
+
+from __future__ import annotations
+
+from datetime import datetime, timedelta
+from pathlib import Path
+from typing import Any
+
+from agy_nexus.model_pricing import (
+    classify_model_key,
+    compute_step_cost_micros,
+    get_model_specs_map,
+    split_estimated_tokens,
+)
+from agy_nexus.project_stats import resolve_session_project_identity
+from agy_nexus.stats_metrics import _slot_set_for_epoch_span
+from agy_nexus.stats_series import (
+    MODEL_SHORT_LABELS,
+    resolve_canonical_project,
+    resolve_root_conversation,
+    resolve_subagent_model,
+)
+from agy_nexus.telemetry_scanner import DISPLAY_TZ, to_1h_slot
+
+
+def _compute_rolling_windows(now_loc: datetime, display_tz: Any) -> dict[str, Any]:
+    """Build trailing 5h and 7d 1h-slot sets plus day-granularity fallback sets."""
+    now_ep = now_loc.timestamp()
+    today_d = now_loc.date()
+    # Day-granularity approximation when a cache/ledger entry lacks 1h slot timestamps:
+    # last_5h approximates to today's calendar date; last_7d approximates to the last 7 calendar days.
+    return {
+        "now_ep": now_ep,
+        "slots_5h": _slot_set_for_epoch_span(now_ep - 5 * 3600, now_ep, display_tz),
+        "slots_7d": _slot_set_for_epoch_span(now_ep - 7 * 86400, now_ep, display_tz),
+        "days_5h": {today_d.strftime("%Y-%m-%d")},
+        "days_7d": {(today_d - timedelta(days=i)).strftime("%Y-%m-%d") for i in range(7)},
+    }
+
+
+def _bump_triple(bucket: dict[str, list[int]], key: str, st: int, tk: int, cm: int) -> None:
+    cur = bucket.setdefault(key, [0, 0, 0])
+    cur[0], cur[1], cur[2] = cur[0] + int(st), cur[1] + int(tk), cur[2] + int(cm)
+
+
+def _record_sample(
+    acc: dict[str, Any], win_keys: tuple[str, ...], *,
+    mk: str, pid: str, is_sub: bool, role: str, st: int, tk: int, cm: int,
+) -> None:
+    if st <= 0 and tk <= 0 and cm <= 0:
+        return
+    for wk in win_keys:
+        _bump_triple(acc["mod"][wk], mk, st, tk, cm)
+        if pid:
+            _bump_triple(acc["proj"][wk], pid, st, tk, cm)
+            _bump_triple(acc["proj_mods"][wk].setdefault(pid, {}), mk, st, tk, cm)
+        if is_sub and role:
+            _bump_triple(acc["sub"][wk], role, st, tk, cm)
+            _bump_triple(acc["sub_mods"][wk].setdefault(role, {}), mk, st, tk, cm)
+
+
+def _fold_conv_buckets(
+    acc: dict[str, Any], cdata: dict[str, Any], *,
+    use_slots: bool, keys_5h: set[str], keys_7d: set[str],
+    is_sub: bool, role: str, root_cid: str, pid: str,
+    parent_model_map: dict[str, str], main_mk: str, main_switch_date: str,
+    agent_target_map: dict[str, str], bg_dir: Path,
+) -> None:
+    """Fold either 1h-slot or day-granularity buckets for one conversation across 5h and 7d."""
+    pfx = "slot_1h" if use_slots else "day"
+    st_map = cdata.get(f"{pfx}_steps") or {}
+    tk_map = cdata.get(f"{pfx}_tokens") or {}
+    cs_map = cdata.get(f"{pfx}_cost_micros") or {}
+    ps_map = cdata.get("slot_1h_planner_splits") or {} if use_slots else {}
+    m_map = cdata.get(f"{pfx}_models") or {}
+    mt_map = cdata.get(f"{pfx}_model_tokens") or {}
+    mc_map = cdata.get(f"{pfx}_model_cost_micros") or {}
+    has_cost = f"{pfx}_cost_micros" in cdata
+    has_exp = "explicit_day_models" in cdata
+    exp_days = cdata.get("explicit_day_models") or {}
+    base_mk = classify_model_key(str(cdata.get("last_conv_model") or main_mk or "argon"))
+
+    for bk in (set(st_map) | set(tk_map) | set(m_map) | set(mt_map)) & keys_7d:
+        wins: tuple[str, ...] = ("5h", "7d") if bk in keys_5h else ("7d",)
+        day_s = bk[:10]
+        md_s = m_map.get(bk) if isinstance(m_map.get(bk), dict) else None
+        md_t = mt_map.get(bk) if isinstance(mt_map.get(bk), dict) else None
+        md_c = mc_map.get(bk) if isinstance(mc_map.get(bk), dict) else None
+
+        if is_sub:
+            smk = resolve_subagent_model(role, root_cid, parent_model_map, main_mk, main_switch_date, bk, agent_target_map)[0]
+            ek = {classify_model_key(k) for k, v in (exp_days.get(day_s) or {}).items() if int(v) > 0} if isinstance(exp_days.get(day_s), dict) else set()
+            if (md_s or md_t) and (ek or not has_exp):
+                for mk_r in set(md_s or {}) | set(md_t or {}):
+                    mk_n = classify_model_key(mk_r)
+                    dst_mk = mk_n if (not has_exp or mk_n in ek) else smk
+                    st_v, tk_v = int((md_s or {}).get(mk_r) or 0), int((md_t or {}).get(mk_r) or 0)
+                    cm_v = int(md_c[mk_r]) if (md_c is not None and mk_r in md_c and dst_mk == mk_n) else (
+                        compute_step_cost_micros(dst_mk, day_s, *split_estimated_tokens(tk_v), bg_dir=bg_dir) if tk_v > 0 else 0
+                    )
+                    _record_sample(acc, wins, mk=dst_mk, pid=pid, is_sub=True, role=role, st=st_v, tk=tk_v, cm=cm_v)
+                continue
+            st_v, tk_v = int(st_map.get(bk) or 0), int(tk_map.get(bk) or 0)
+            if has_cost and (not use_slots or smk == base_mk):
+                cm_v = int(cs_map.get(bk) or 0)
+            elif use_slots and isinstance(ps_map.get(bk), list) and len(ps_map[bk]) == 3:
+                sp = ps_map[bk]
+                cm_v = compute_step_cost_micros(smk, day_s, int(sp[0]), int(sp[1]), int(sp[2]), bg_dir=bg_dir)
+            else:
+                cm_v = 0 if (use_slots and has_cost) else (compute_step_cost_micros(smk, day_s, *split_estimated_tokens(tk_v), bg_dir=bg_dir) if tk_v > 0 else 0)
+            _record_sample(acc, wins, mk=smk, pid=pid, is_sub=True, role=role, st=st_v, tk=tk_v, cm=cm_v)
+            continue
+
+        if md_s or md_t:
+            raw_keys = sorted(set(md_s or {}) | set(md_t or {}))
+            ex_st = int(st_map.get(bk) or 0) if not md_s else 0
+            ex_tk = int(tk_map.get(bk) or 0) if not md_t else 0
+            for idx, mk_r in enumerate(raw_keys):
+                mk = classify_model_key(mk_r)
+                st_v = int((md_s or {}).get(mk_r) or (ex_st if idx == 0 else 0))
+                tk_v = int((md_t or {}).get(mk_r) or (ex_tk if idx == 0 else 0))
+                if md_c is not None and mk_r in md_c:
+                    cm_v = int(md_c[mk_r])
+                elif has_cost and len(raw_keys) == 1 and bk in cs_map:
+                    cm_v = int(cs_map[bk])
+                else:
+                    cm_v = compute_step_cost_micros(mk, day_s, *split_estimated_tokens(tk_v), bg_dir=bg_dir) if tk_v > 0 else 0
+                _record_sample(acc, wins, mk=mk, pid=pid, is_sub=False, role=role, st=st_v, tk=tk_v, cm=cm_v)
+        else:
+            st_v, tk_v = int(st_map.get(bk) or 0), int(tk_map.get(bk) or 0)
+            cm_v = int(cs_map[bk]) if (has_cost and bk in cs_map) else (compute_step_cost_micros(base_mk, day_s, *split_estimated_tokens(tk_v), bg_dir=bg_dir) if tk_v > 0 else 0)
+            _record_sample(acc, wins, mk=base_mk, pid=pid, is_sub=False, role=role, st=st_v, tk=tk_v, cm=cm_v)
+
+
+def _fold_orphaned_and_ledger_recent(
+    acc: dict[str, Any], *,
+    db_convs: dict[str, dict[str, Any]], conv_cache: dict[str, dict[str, Any]],
+    ledger: dict[str, Any] | None, full_live_cids: set[str],
+    live_sess_map: dict[str, dict[str, Any]], projects_map: dict[str, dict[str, Any]],
+    win_spec: dict[str, Any], target_pid: str, parent_model_map: dict[str, str],
+    main_mk: str, main_switch_date: str, agent_target_map: dict[str, str], bg_dir: Path,
+) -> None:
+    """Fold SQLite-only subagents and day-granularity archived cost_ledger entries."""
+    slots_5h, slots_7d = win_spec["slots_5h"], win_spec["slots_7d"]
+    days_5h, days_7d, now_ep = win_spec["days_5h"], win_spec["days_7d"], win_spec["now_ep"]
+    for cid, meta in db_convs.items():
+        if not (meta.get("is_subagent") and cid not in conv_cache and int(meta.get("step_count") or 0) > 0):
+            continue
+        d_str, s1_str, _ = to_1h_slot(str(meta.get("last_modified") or ""), now_ep)
+        if s1_str not in slots_7d:
+            continue
+        wins: tuple[str, ...] = ("5h", "7d") if s1_str in slots_5h else ("7d",)
+        role, st_c = str(meta.get("agent_name") or "subagent"), int(meta["step_count"])
+        tok_est = st_c * 380
+        root_cid, pid, _, _ = resolve_session_project_identity(cid, db_convs, live_sess_map, projects_map)
+        if target_pid and pid != target_pid:
+            continue
+        smk = resolve_subagent_model(role, root_cid, parent_model_map, main_mk, main_switch_date, d_str, agent_target_map)[0]
+        cm = compute_step_cost_micros(smk, d_str, *split_estimated_tokens(tok_est), bg_dir=bg_dir)
+        _record_sample(acc, wins, mk=smk, pid=pid, is_sub=True, role=role, st=st_c, tk=tok_est, cm=cm)
+
+    for cid, entry in ((ledger or {}).get("conversations") or {}).items():
+        if cid in full_live_cids or not isinstance(entry, dict):
+            continue
+        pid = str(entry.get("project_id") or "") or resolve_canonical_project({"workspace": entry.get("workspace") or ""}, projects_map)[0]
+        if target_pid and pid != target_pid:
+            continue
+        is_sub, role = bool(entry.get("is_subagent")), str(entry.get("agent_name") or "subagent")
+        for ds, dmap in (entry.get("by_date_model") or {}).items():
+            if ds not in days_7d or not isinstance(dmap, dict):
+                continue
+            wins = ("5h", "7d") if ds in days_5h else ("7d",)
+            for mk_raw, mv in dmap.items():
+                if isinstance(mv, dict):
+                    _record_sample(
+                        acc, wins, mk=classify_model_key(mk_raw), pid=pid, is_sub=is_sub, role=role,
+                        st=int(mv.get("steps") or 0), tk=int(mv.get("tokens") or 0), cm=int(mv.get("cost_usd_micros") or 0),
+                    )
+
+
+def _window_obj(st: int, tk: int, cm: int, tot_st: int, tot_tk: int, tot_cm: int, *, is_live: bool) -> dict[str, Any]:
+    return {
+        "steps": int(st), "tokens": int(tk), "cost_micros": int(cm),
+        "cost_usd": round(int(cm) / 1_000_000.0, 4),
+        "steps_pct": round((st / tot_st) * 100.0, 1) if tot_st > 0 else 0.0,
+        "tokens_pct": round((tk / tot_tk) * 100.0, 1) if tot_tk > 0 else 0.0,
+        "cost_pct": round((cm / tot_cm) * 100.0, 1) if tot_cm > 0 else 0.0,
+        "share_pct": round((st / tot_st) * 100.0, 1) if tot_st > 0 else 0.0,
+        "live": is_live,
+    }
+
+
+def _top_models_list(
+    mod_map: dict[str, list[int]], specs: dict[str, dict[str, Any]], *, limit: int = 5, include_pool: bool = False,
+) -> list[dict[str, Any]]:
+    items = sorted(((mk, v) for mk, v in (mod_map or {}).items() if v[0] > 0 or v[1] > 0), key=lambda kv: (-kv[1][0], -kv[1][1], -kv[1][2], kv[0]))
+    tot_st, tot_tk = sum(v[0] for _, v in items), sum(v[1] for _, v in items)
+    out: list[dict[str, Any]] = []
+    for mk, (st, tk, cm) in items[:limit]:
+        pct = round((st / tot_st) * 100.0, 1) if tot_st > 0 else (round((tk / tot_tk) * 100.0, 1) if tot_tk > 0 else 0.0)
+        row: dict[str, Any] = {
+            "model_key": mk, "label": MODEL_SHORT_LABELS.get(mk, str((specs.get(mk) or {}).get("short_label") or mk)),
+            "steps": int(st), "tokens": int(tk), "cost_micros": int(cm), "pct": pct,
+        }
+        if include_pool:
+            raw_pk = str((specs.get(mk) or {}).get("pool_key") or "google").lower()
+            is_g = raw_pk == "google"
+            row["pool_key"], row["pool"] = ("google" if is_g else raw_pk), ("Google" if is_g else "Partner")
+        out.append(row)
+    return out
+
+
+def _build_pool_split_window(mod_map: dict[str, list[int]], specs: dict[str, dict[str, Any]]) -> dict[str, Any]:
+    g_st = g_tk = g_cm = p_st = p_tk = p_cm = 0
+    for mk, (st, tk, cm) in (mod_map or {}).items():
+        if str((specs.get(mk) or {}).get("pool_key") or "google").lower() == "google":
+            g_st, g_tk, g_cm = g_st + int(st), g_tk + int(tk), g_cm + int(cm)
+        else:
+            p_st, p_tk, p_cm = p_st + int(st), p_tk + int(tk), p_cm + int(cm)
+    tot_st, tot_tk = g_st + p_st, g_tk + p_tk
+    if tot_st > 0:
+        g_pct = round((g_st / tot_st) * 100.0, 1)
+        p_pct = round(max(0.0, 100.0 - g_pct), 1)
+    elif tot_tk > 0:
+        g_pct = round((g_tk / tot_tk) * 100.0, 1)
+        p_pct = round(max(0.0, 100.0 - g_pct), 1)
+    else:
+        g_pct = p_pct = 0.0
+    return {
+        "google_pct": g_pct, "partner_pct": p_pct,
+        "google_steps": g_st, "partner_steps": p_st,
+        "google_tokens": g_tk, "partner_tokens": p_tk,
+        "google_cost_micros": g_cm, "partner_cost_micros": p_cm,
+        "top_models": _top_models_list(mod_map, specs, include_pool=True),
+    }
+
+
+def _attach_row_windows(bundle: dict[str, Any], acc: dict[str, Any], specs: dict[str, dict[str, Any]], *, is_live: bool) -> None:
+    mod_tot = {wk: [sum(v[i] for v in acc["mod"][wk].values()) for i in range(3)] for wk in ("5h", "7d")}
+    for row in bundle.get("model_usage_vs_target") or []:
+        mk = str(row.get("model_key") or "")
+        row["last_5h"] = _window_obj(*acc["mod"]["5h"].get(mk, [0, 0, 0]), *mod_tot["5h"], is_live=is_live)
+        row["last_7d"] = _window_obj(*acc["mod"]["7d"].get(mk, [0, 0, 0]), *mod_tot["7d"], is_live=is_live)
+
+    sub_tot = {wk: [sum(v[i] for v in acc["sub"][wk].values()) for i in range(3)] for wk in ("5h", "7d")}
+    for row in bundle.get("subagent_list") or []:
+        rk = str(row.get("role") or "")
+        row["last_5h"] = _window_obj(*acc["sub"]["5h"].get(rk, [0, 0, 0]), *sub_tot["5h"], is_live=is_live)
+        row["last_7d"] = _window_obj(*acc["sub"]["7d"].get(rk, [0, 0, 0]), *sub_tot["7d"], is_live=is_live)
+        row["recent_models"] = {"5h": _top_models_list(acc["sub_mods"]["5h"].get(rk, {}), specs), "7d": _top_models_list(acc["sub_mods"]["7d"].get(rk, {}), specs)}
+
+    proj_tot = {wk: [sum(v[i] for v in acc["proj"][wk].values()) for i in range(3)] for wk in ("5h", "7d")}
+    p_hier = bundle.get("project_hierarchy") or {}
+    for proj in [*(p_hier.get("top_projects") or []), *(p_hier.get("idle_projects") or [])]:
+        pid = str(proj.get("project_id") or "")
+        proj["last_5h"] = _window_obj(*acc["proj"]["5h"].get(pid, [0, 0, 0]), *proj_tot["5h"], is_live=is_live)
+        proj["last_7d"] = _window_obj(*acc["proj"]["7d"].get(pid, [0, 0, 0]), *proj_tot["7d"], is_live=is_live)
+        proj["recent_pool_split"] = {"5h": _build_pool_split_window(acc["proj_mods"]["5h"].get(pid, {}), specs), "7d": _build_pool_split_window(acc["proj_mods"]["7d"].get(pid, {}), specs)}
+
+
+def enrich_bundle_with_recent_windows(
+    bundle: dict[str, Any], *,
+    conv_cache: dict[str, dict[str, Any]], db_convs: dict[str, dict[str, Any]],
+    ledger: dict[str, Any] | None, full_live_cids: set[str], tree_bundle: dict[str, Any],
+    projects_map: dict[str, dict[str, Any]], now_loc: datetime, tf: str, offset: int, target_pid: str,
+    parent_model_map: dict[str, str], main_mk: str, main_switch_date: str, agent_target_map: dict[str, str], bg_dir: Path,
+) -> None:
+    """Attach rolling last_5h/last_7d rows, recent_models, recent_pool_split, model_breakdown, and live flag."""
+    # Suppress/mark live=False only when viewing a historical past month (offset < 0).
+    is_live = not (str(tf).strip().lower() == "month" and int(offset) < 0)
+    bundle["live"] = is_live
+    if isinstance(bundle.get("period"), dict):
+        bundle["period"]["live"] = is_live
+
+    live_sess_map = {str(s["conversation_id"]): s for tp in (tree_bundle.get("projects") or []) for s in (tp.get("sessions") or []) if s.get("conversation_id")}
+    win_spec = _compute_rolling_windows(now_loc, DISPLAY_TZ)
+    acc: dict[str, Any] = {k: {"5h": {}, "7d": {}} for k in ("mod", "sub", "sub_mods", "proj", "proj_mods")}
+    for cid, cdata in conv_cache.items():
+        meta = db_convs.get(cid, {})
+        is_sub, role = bool(meta.get("is_subagent")), str(meta.get("agent_name") or "subagent")
+        root_cid, pid, _, _ = resolve_session_project_identity(cid, db_convs, live_sess_map, projects_map)
+        use_slots = bool(cdata.get("slot_1h_steps") or cdata.get("slot_1h_models") or cdata.get("slot_1h_model_tokens"))
+        _fold_conv_buckets(
+            acc, cdata, use_slots=use_slots,
+            keys_5h=(win_spec["slots_5h"] if use_slots else win_spec["days_5h"]),
+            keys_7d=(win_spec["slots_7d"] if use_slots else win_spec["days_7d"]),
+            is_sub=is_sub, role=role, root_cid=root_cid, pid=pid,
+            parent_model_map=parent_model_map, main_mk=main_mk, main_switch_date=main_switch_date,
+            agent_target_map=agent_target_map, bg_dir=bg_dir,
+        )
+    _fold_orphaned_and_ledger_recent(
+        acc, db_convs=db_convs, conv_cache=conv_cache, ledger=ledger, full_live_cids=full_live_cids,
+        live_sess_map=live_sess_map, projects_map=projects_map, win_spec=win_spec, target_pid=target_pid,
+        parent_model_map=parent_model_map, main_mk=main_mk, main_switch_date=main_switch_date,
+        agent_target_map=agent_target_map, bg_dir=bg_dir,
+    )
+    _attach_row_windows(bundle, acc, get_model_specs_map(), is_live=is_live)
+
+    if target_pid:
+        breakdown = [
+            {
+                "model_key": r["model_key"], "label": r["label"], "short_label": r["short_label"],
+                "pool": r["pool"], "pool_key": r["pool_key"],
+                "steps": int(r.get("actual_calls") or 0), "actual_calls": int(r.get("actual_calls") or 0),
+                "tokens": int(r.get("est_tokens") or 0), "est_tokens": int(r.get("est_tokens") or 0),
+                "cost_micros": int(r.get("cost_usd_micros") or 0), "cost_usd": float(r.get("est_cost_usd") or 0.0),
+                "steps_pct": float(r.get("actual_pct") or 0.0), "tokens_pct": float(r.get("token_share_pct") or 0.0),
+                "cost_pct": float(r.get("cost_share_pct") or 0.0), "share_pct": float(r.get("actual_pct") or 0.0),
+                "last_5h": r["last_5h"], "last_7d": r["last_7d"],
+            }
+            for r in (bundle.get("model_usage_vs_target") or [])
+            if any((int(r.get("actual_calls") or 0), int(r.get("est_tokens") or 0), int(r.get("cost_usd_micros") or 0), int((r.get("last_5h") or {}).get("steps") or 0), int((r.get("last_7d") or {}).get("steps") or 0)))
+        ]
+        breakdown.sort(key=lambda x: (-x["steps"], -x["tokens"], -x["cost_micros"], x["model_key"]))
+        bundle["model_breakdown"] = breakdown
+        if isinstance(bundle.get("project_scope"), dict):
+            bundle["project_scope"]["model_breakdown"] = breakdown

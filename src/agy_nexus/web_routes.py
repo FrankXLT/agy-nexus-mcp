@@ -26,6 +26,7 @@ from agy_nexus.config import (
 )
 from agy_nexus.hygiene import resolve_package_resource_dir
 from agy_nexus.media import verify_and_resolve_media
+from agy_nexus.budget_web_api import handle_budget_api_request
 from agy_nexus.relay_web_api import handle_relay_api_request
 from agy_nexus.session_gallery import (
     build_session_gallery_payload,
@@ -472,9 +473,11 @@ async def handle_web_request(
         return await _handle_catalog_api(headers, clean_path, method, raw_qs, send)
     if method in ("GET", "HEAD") and ("/web/gallery/" in clean_path or clean_path.endswith("/web/gallery")):
         return await _handle_gallery_request(req_path, method, send)
+    if method in ("GET", "HEAD", "POST") and clean_path.endswith("/web/api/budget"):
+        return await handle_budget_api_request(headers, method, receive, send)
     if method in ("GET", "HEAD") and clean_path.endswith("/web/api/relay"):
         return await handle_relay_api_request(headers, raw_qs, t0, send, method=method)
-    if method in ("GET", "HEAD") and "/web/" in req_path and not clean_path.endswith(("/web/api/stats", "/web/api/relay")):
+    if method in ("GET", "HEAD") and "/web/" in req_path and not clean_path.endswith(("/web/api/stats", "/web/api/relay", "/web/api/budget")):
         if await _serve_static_or_media(web_dir, req_path, method, send):
             return True
     if ("/api/workspace/" in req_path or "/api/sessions/" in req_path) and not clean_path.endswith("/upload"):

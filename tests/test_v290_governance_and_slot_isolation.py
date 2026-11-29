@@ -178,8 +178,29 @@ def test_cross_repo_slot_isolation_in_inspect_visual_artifacts(monkeypatch: pyte
 def test_real_workspace_cross_repo_slot_isolation() -> None:
     """Verify slot isolation with real existing project workspaces on disk."""
     ws_nexus = Path(__file__).resolve().parents[1]
+
+    def _is_real_checkout(p: Path) -> bool:
+        # Linked git worktrees have a `.git` *file*; only plain checkouts (`.git` dir) are valid siblings.
+        return p.is_dir() and (p / ".git").is_dir()
+
+    search_roots = [ws_nexus.parent]
+    own_checkouts = {ws_nexus}
+    if (ws_nexus / ".git").is_file():  # running inside a linked worktree: look beside the main checkout instead
+        try:
+            gitdir = (ws_nexus / ".git").read_text(encoding="utf-8").split("gitdir:", 1)[1].strip()
+            main_checkout = Path(gitdir).resolve().parents[2]
+            own_checkouts.add(main_checkout)
+            search_roots.append(main_checkout.parent)
+        except (OSError, IndexError):
+            pass
     ws_sibling = next(
-        (p for p in sorted(ws_nexus.parent.iterdir()) if p.is_dir() and p != ws_nexus and not p.name.startswith(".")),
+        (
+            p
+            for root in search_roots
+            if root.is_dir()
+            for p in sorted(root.iterdir())
+            if p not in own_checkouts and not p.name.startswith(".") and _is_real_checkout(p)
+        ),
         None,
     )
     if ws_sibling is None or not ws_nexus.is_dir():
@@ -200,7 +221,7 @@ def test_real_workspace_cross_repo_slot_isolation() -> None:
         tool_name="ask_workspace_readonly",
     )
     assert resolved_cid == ""
-    assert resolved_ws.resolve() == ws_nexus.resolve()
+    assert resolved_ws.resolve() in {p.resolve() for p in own_checkouts}
 
     # Slot must be preserved
     assert SESSION_STATE["active_contexts"][conv_sib]["workspace"] == str(ws_sibling)

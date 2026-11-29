@@ -30,6 +30,7 @@ from agy_nexus.stats_aggregator import (
     load_agent_role_specs, load_agent_target_map, load_db_conversations,
 )
 from agy_nexus.stats_metrics import build_model_comparison_rows, build_subagent_list_rows, compute_pool_window_burn, compute_trailing_24h_slots
+from agy_nexus.stats_recent import enrich_bundle_with_recent_windows
 from agy_nexus.stats_series import MODEL_SHORT_LABELS, build_series_and_project_hierarchy, load_projects_meta, resolve_root_conversation, resolve_subagent_model
 from agy_nexus.ls_quota_probe import read_quota_snapshot
 from agy_nexus.quota_burndown import build_burndown_payload, merge_burndown_observations, propagate_previous_remaining_to_pools, update_snapshot_burndown
@@ -66,7 +67,7 @@ def render_ascii_stats(bundle: dict[str, Any], style: str = "default") -> str:
 
 def _resolve_window_bounds(
     period: str, timeframe: str, horizon_mode: str, offset: int, anchor_date: str, today: date,
-) -> tuple[date, date, str, str, str, str, date]:
+) -> tuple[date, date, str, str, str, str, date, int]:
     anchor = today
     if anchor_date:
         try:
@@ -99,7 +100,7 @@ def _resolve_window_bounds(
             nm = m_idx + 1
             last_d = date(nm // 12, (nm % 12) + 1, 1) - timedelta(days=1)
             end_d = min(today, last_d) if (ty == today.year and tm == today.month) else last_d
-            return start_d, end_d, start_d.strftime("%b %Y"), ("current_month" if (ty == today.year and tm == today.month) else f"month_{ty}_{tm:02d}"), tf, hm, anchor
+            return start_d, end_d, start_d.strftime("%b %Y"), ("current_month" if (ty == today.year and tm == today.month) else f"month_{ty}_{tm:02d}"), tf, hm, anchor, int(offset)
         if tf == "quarter":
             q_idx = anchor.year * 4 + ((anchor.month - 1) // 3) + int(offset)
             ty, tq = q_idx // 4, (q_idx % 4) + 1
@@ -108,24 +109,24 @@ def _resolve_window_bounds(
             em = sm + 2
             last_d = (date(ty + 1, 1, 1) if em == 12 else date(ty, em + 1, 1)) - timedelta(days=1)
             end_d = min(today, last_d) if (ty == today.year and ((today.month - 1) // 3 + 1) == tq) else last_d
-            return start_d, end_d, f"{ty} Q{tq}", f"quarter_{ty}_q{tq}", tf, hm, anchor
+            return start_d, end_d, f"{ty} Q{tq}", f"quarter_{ty}_q{tq}", tf, hm, anchor, int(offset)
         ty = anchor.year + int(offset)
         start_d, last_d = date(ty, 1, 1), date(ty, 12, 31)
-        return start_d, (min(today, last_d) if ty == today.year else last_d), f"{ty}", ("ytd" if ty == today.year else f"year_{ty}"), tf, hm, anchor
+        return start_d, (min(today, last_d) if ty == today.year else last_d), f"{ty}", ("ytd" if ty == today.year else f"year_{ty}"), tf, hm, anchor, int(offset)
 
     if tf == "month":
         end_d = min(today, anchor + timedelta(days=int(offset) * 30))
         start_d = end_d - timedelta(days=29)
-        return start_d, end_d, f"Rolling 30D ({start_d.strftime('%b %d')}–{end_d.strftime('%b %d')})", "month_rolling", tf, hm, anchor
+        return start_d, end_d, f"Rolling 30D ({start_d.strftime('%b %d')}–{end_d.strftime('%b %d')})", "month_rolling", tf, hm, anchor, int(offset)
     if tf == "quarter":
         end_d = min(today, anchor + timedelta(days=int(offset) * 91))
         start_d = end_d - timedelta(days=90)
         p_lbl = "Rolling 90 Days" if int(offset) == 0 else f"Rolling 91D ({start_d.strftime('%b %d')}–{end_d.strftime('%b %d')})"
-        return start_d, end_d, p_lbl, ("last_90d" if int(offset) == 0 else "quarter_rolling"), tf, hm, anchor
+        return start_d, end_d, p_lbl, ("last_90d" if int(offset) == 0 else "quarter_rolling"), tf, hm, anchor, int(offset)
     end_d = min(today, anchor + timedelta(days=int(offset) * 364))
     start_d = end_d - timedelta(days=363)
     p_lbl = "Rolling 52 Weeks" if int(offset) == 0 else f"Rolling 52W ({start_d.strftime('%b %d, %Y')}–{end_d.strftime('%b %d, %Y')})"
-    return start_d, end_d, p_lbl, ("last_year" if int(offset) == 0 else "year_rolling"), tf, hm, anchor
+    return start_d, end_d, p_lbl, ("last_year" if int(offset) == 0 else "year_rolling"), tf, hm, anchor, int(offset)
 
 
 def _build_heatmap_and_tables(
@@ -266,7 +267,7 @@ def build_nexus_stats_bundle(
     now_loc = datetime.now(DISPLAY_TZ)
     today = now_loc.date()
 
-    start_d, end_d, p_label, pk, tf, hm, anchor = _resolve_window_bounds(period, timeframe, horizon_mode, offset, anchor_date, today)
+    start_d, end_d, p_label, pk, tf, hm, anchor, offset = _resolve_window_bounds(period, timeframe, horizon_mode, offset, anchor_date, today)
     s_iso, e_iso = start_d.strftime("%Y-%m-%d"), end_d.strftime("%Y-%m-%d")
     quota_info = get_live_quota_and_pool_status(base_data, agy_config_dir, bg_dir=bg_dir)
     main_info = quota_info.get("active_mainchat_model") or {}
@@ -347,6 +348,7 @@ def build_nexus_stats_bundle(
         sess_s1_cost=sess_s1_cost, start_d=start_d, end_d=end_d, today=today, now_loc=now_loc, anchor=anchor, pk=pk,
         p_label=p_label, s_iso=s_iso, e_iso=e_iso, tf=tf, hm=hm, offset=offset, style=style, bg_dir=bg_dir,
         include_ascii=include_ascii, base_data=base_data, config_dir=agy_config_dir, full_conv_cache=full_conv_cache, ledger=ledger,
+        recent_ctx={"conv_cache": conv_cache, "full_live_cids": full_live_cids, "parent_model_map": parent_model_map, "main_mk": main_mk, "main_switch_date": main_switch_date, "agent_target_map": agent_target_map},
     )
 
 
@@ -360,6 +362,7 @@ def _assemble_stats_output(
     pk: str, p_label: str, s_iso: str, e_iso: str, tf: str, hm: str, offset: int,
     style: str, bg_dir: Path, include_ascii: bool, base_data: Path | None = None, config_dir: Path | None = None,
     full_conv_cache: dict[str, dict[str, Any]] | None = None, ledger: dict[str, Any] | None = None,
+    recent_ctx: dict[str, Any] | None = None,
 ) -> dict[str, Any]:
     win_cost_micros = max(int(tbl["win_cost_sum"]), sum(int(v) for v in agg["model_cost"].values()))
     win_fore_micros = max(win_cost_micros, sum(int(v) for v in agg["model_fore"].values()))
@@ -424,6 +427,15 @@ def _assemble_stats_output(
         bundle["project_scope"] = build_project_scope_payload(
             target_pid, proj_meta, fleet_idx, pb_match, tbl["win_steps_sum"], tbl["win_tokens_sum"], tbl["active_days"], win_cost_micros=win_cost_micros,
         )
+    rc = recent_ctx or {}
+    enrich_bundle_with_recent_windows(
+        bundle, conv_cache=rc.get("conv_cache") or full_conv_cache or {}, db_convs=db_convs,
+        ledger=ledger, full_live_cids=rc.get("full_live_cids") or set((full_conv_cache or {}).keys()),
+        tree_bundle=tree_bundle, projects_map=projects_map, now_loc=now_loc, tf=tf, offset=offset,
+        target_pid=target_pid, parent_model_map=rc.get("parent_model_map") or {},
+        main_mk=str(rc.get("main_mk") or "argon"), main_switch_date=str(rc.get("main_switch_date") or ""),
+        agent_target_map=rc.get("agent_target_map") or {}, bg_dir=bg_dir,
+    )
     if include_ascii:
         bundle["project_session_tree"] = tree_bundle
         bundle["ascii_report_default"], bundle["ascii_report_quick"], bundle["ascii_report_rich"] = render_ascii_default(bundle), render_ascii_quick(bundle), render_ascii_rich(bundle)

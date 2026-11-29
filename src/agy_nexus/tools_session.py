@@ -40,6 +40,7 @@ from agy_nexus.hygiene import (
 )
 from .media import VISUAL_INSPECTION_HINT, discover_visual_artifacts
 from agy_nexus.retirement import build_suggested_actions, is_session_retired
+from agy_nexus.run_advisor import attach_checkin_advice
 from agy_nexus.routing import _resolve_session_identifier
 from agy_nexus.search import _search_workspaces_and_history
 from agy_nexus.session_gallery import COPY_READY_LINK_GUIDANCE, build_tool_gallery_links
@@ -369,6 +370,7 @@ def load_session_into_gemini(session_identifier: str, spoken_passphrase: str = "
     if included_files:
         payload["included_files"] = included_files
 
+    attach_checkin_advice(payload, workspace)
     return _compact_loaded_session_payload(payload, raw_latest_assistant, recent_turns, has_inc, (task_raw, plan_raw, walk_raw))
 
 

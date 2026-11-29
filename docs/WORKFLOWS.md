@@ -71,6 +71,16 @@ This document defines the primary user journeys, workflows, and operational ergo
 - **Topbar Bell Notice Popover**: Zero-height topbar bell Notice trigger (`#v9NoticeBtn`) with live badge count, viewport clamping, `Escape`/outside-click close, per-warning `localStorage` dismissal (`nexus_dismissed_notices_v1`), and `Dismiss All` for Price Book updates, unmapped `M*` codes, and calibrator notices.
 - **Tethered Dual Carets**: Card 4 (`Quota & Resets`) delta markers pairing filled downward triangles (`5h`) and hollow downward triangles (`7d`/`Wk`) connected by a `1px` gray tether line above each `<progress>` bar alongside the `>= 1%` / `>= 1h` caret anchor and pace guide tick (`│`).
 - **Dual-Pool Convergence Burndown**: Deduplicated 4-series `5h` and `7d` quota trajectory chart (`#v9BurndownCard`, mapping `> 6h` horizons to `7d` with a concise inline header pace summary and no redundant meta/footer boxes) plotting Cool Gemini hues (`Cobalt`/`Amethyst`/`Cerulean`/`Viridian`) against Warm Partner hues (`Vermilion`/`Gold`/`Crimson`) with dashed projection tails converging toward `0%` remaining at `100%` reset across all 4 themes.
+- **Nexus Server**: Read-only MCP and web server that talks to Gemini on phone or browser, tracks pool limits, and executes single-shot API Code Reviews (`15` tools).
+- **Praxis IDE Tools**: Local code-search, handoff-inbox, relay, and review tools inside the Antigravity IDE (`11` tools; `26` MCP tools across both doorways).
+- **Agy Launcher**: Desktop companion service (`agy-host-bridge`) that starts local CLI or IDE runs and pushes to GitHub on the host machine; advertises `background_api_run` in its `/health` `capabilities` once it supports Background API Run.
+- **Gemini IDE Pool**: Google subscription quota (`5h` and `7d` windows) inside the Antigravity IDE.
+- **Partner IDE Pool**: Claude subscription quota (`5h` and `7d` windows) inside the Antigravity IDE.
+- **Gemini API Budget**: User-capped Google AI Studio API spend tracked across three rolling windows (`5h` / `7d` / `28d`, defaults `$5` / `$20` / `$70`) with a loose `$1` minimum-headroom gate checked only at kickoff; isolated from Gemini IDE Pool and Partner IDE Pool percentages.
+- **API Code Review**: Single-shot diff + symbol review (`praxis_cloud_review`) sent to the Gemini API on the Gemini API Budget at zero IDE pool cost.
+- **Staged IDE Build**: Multi-file feature or build saved locally for manual launch inside the Antigravity IDE on the recommended model tab.
+- **Background API Run**: Compact fix or release closeout started from a phone through Agy Launcher on the Gemini API Budget, offered only once Agy Launcher reports API capability.
+- **Run Advisor / Launch Card**: Deterministic `recommended_setup` + 4-line `launch_card` (Task Size & Path, Recommended Pool & Why, IDE Setup, Prompt to Paste in IDE) attached to check-ins, session trees, and handoff responses.
 
 ---
 
@@ -380,3 +390,20 @@ When multiple Gemini chats run concurrently across sibling OAW repositories, pol
    - **Phone Status Board (`< 640px`)**: The project status strip collapses behind a single `Project status · N active · M stale` summary toggle (a `<details>` that auto-opens at `>= 640px`) so relay notes sit near the top, and the topbar notice bell stays on row one beside the brand and tabs while the metric and period controls wrap to row two (`.v9-topbar-right:not(.hidden) { display: contents; }` below `680px`).
    - **Responsive Form Factors & Slim Status Strip**: At `390px` mobile, filter pills wrap cleanly with `36px–44px` tap targets and technical nuggets render inside horizontally scrollable `<pre>` blocks (`overflow-x: auto`); at `860px–900px` unfolded foldable/tablet widths, cards expand via inline disclosure (`hidden="until-found"`); at `1440px` desktop (`>= 1024px`), the Relay Room displays a slim top status strip (with `> 4h` stale attenuation) above a `39% / 61%` (`minmax(340px, 0.64fr) minmax(0, 1fr)`) two-column reading split with a Copy button (`Copied!` feedback) and clickable per-project receipt disclosures across all 4 visual themes.
    - **Deadbolt Lock, Instant Unlock & Public Showcase Redaction**: When the 30-minute passphrase deadbolt is locked (or re-locked, purging `sessionStorage` warm stats via `clearWarmStats()`), `/web/api/relay` returns ONLY `{ok, locked: true, counts}` and `#v9RelayView` renders a safe aggregate counts-only Deadbolt card with zero message bodies or project titles, unlocked in `< 10ms` via `POST /web/api/auth/verify` (`v9_auth_boot.js` + `POST /web` `303` fallback); in `/web?demo=1` and the static GitHub Pages showcase, `build_demo_relay_snapshot()` supplies synthetic demo entries with `0` live `relay_room.json` leaks.
+
+---
+
+## Workflow 11: WF-11 — Gemini API Budget Governor, API Code Review & Run Advisor (`v4.4.0` Pass A)
+
+### User Goal
+Offload expensive multi-step code reviews onto the Google AI Studio **Gemini API Budget**, see rolling `5h` / `7d` shares across models, subagents, and projects, and get a consistent 4-line launch card on every check-in—without burning scarce **Gemini IDE Pool** weekly quota.
+
+### Flow
+1. **Budget Governor (`src/agy_nexus/gemini_budget.py`, `src/agy_nexus/budget_web_api.py`)**: `gemini_api_budget.json` (`0600`, `fcntl.flock`) holds three editable limits (`5h` `$5`, `7d` `$20`, `28d` `$70`). The loose start gate runs only at kickoff: it takes a `$0.25` in-flight hold and requires `>= $1` headroom in every window; once cleared the call runs to completion and settles actual input/output/thinking/cached spend at Price Book rates. `GET`/`POST /web/api/budget` (Deadbolt header required; locked callers see only `{ok, locked}`) read and update limits for Pass B settings controls. Without `GEMINI_API_KEY` the budget reads `Not Configured`.
+2. **API Code Review (`praxis_cloud_review`, `src/agy_nexus/cloud_review.py`)**: Builds a dedicated prompt (`<= 120K` tokens: full diff hunks + touched symbol spans), sends one HTTPS request defaulting to `Gemini 4 Hydrogen` (`Gemini 4 Carbon` on security-boundary paths or `release_closeout=True`), and returns a `< 4 KB` verdict. States: `REVIEWED`, `UNCONFIGURED`, `BUDGET_LOW`, `API_ERROR` (hold released, no spend), `NO_CHANGES`.
+3. **Telemetry (`src/agy_nexus/stats_recent.py`)**: `last_5h` / `last_7d` steps, tokens, cost, and shares on Model Workload, Subagent Workload (`recent_models`), and Top Projects (`recent_pool_split`, per-project `model_breakdown`) regardless of the selected range; `live=False` only for past months.
+4. **Run Advisor (`src/agy_nexus/run_advisor.py`)**: `recommended_setup` + 4-line `launch_card` on handoff and check-in responses (and the non-stats session tree); chips are `<= 36` chars; `Start Background API Run` appears only on compact tasks when Gemini API Budget headroom is `>= $1` **and** Agy Launcher advertises `background_api_run` (`src/agy_nexus/launcher_capability.py`).
+
+### Empty & Error States
+- No `GEMINI_API_KEY` (CI, stdio container): `UNCONFIGURED`, budget `Not Configured`, no errors.
+- Agy Launcher without capability: Background API Run chip hidden (a directed Relay note requests the launcher update).

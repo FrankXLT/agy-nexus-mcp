@@ -124,19 +124,38 @@ def test_v406_build_suggested_actions_xml_and_all_phases() -> None:
 
     for idx, act in enumerate((a_flight, a_ship, a_run, a_ret)):
         assert act["options"][0]["label"] == "Yes"
+        assert all(len(str(opt["label"])) <= 36 for opt in act["options"])
         assert all(str(opt["value"]).startswith("@Agy Nexus Mcp ") for opt in act["options"])
         root = ET.fromstring(act["followup_xml"])
         if root.tag == "FollowUp":
+            labels = [root.attrib["label"]]
             queries = [root.attrib["query"]]
         else:
             assert root.tag == "ElicitationsGroup"
+            labels = [el.attrib["label"] for el in root.findall("Elicitation")]
             queries = [el.attrib["query"] for el in root.findall("Elicitation")]
             assert len(queries) >= 2
+        assert all(len(lbl) <= 36 for lbl in labels), f"Chip label >36 chars: {labels}"
         assert all(q.startswith("@Agy Nexus Mcp ") for q in queries)
+        assert all("get_session_tree(" not in q and "allow_chained_publish=" not in q for q in queries)
         if idx < 3:
             assert cid in queries[0] and tgt in queries[0]
         if idx in (0, 2):
             assert hid in queries[0]
+
+    assert "headlessly" not in a_run["followup_xml"].lower()
+    assert "Start Background API Run" not in a_run["followup_xml"]
+    assert "Staged IDE Build" in a_run["followup_xml"]
+    assert "Nexus Server" in a_ret["followup_xml"]
+    assert "API Code Review" in a_ship["followup_xml"]
+
+    a_api = build_suggested_actions(
+        "ready_to_run", target=tgt, conv_id=cid, handoff_id=hid,
+        execution_mode="fast", api_budget_ok=True, launcher_api_capable=True,
+    )
+    assert "Start Background API Run" in a_api["followup_xml"]
+    assert "Agy Launcher" in a_api["options"][0]["value"]
+    assert "Gemini API Budget" in a_api["options"][0]["value"]
 
     dirty = build_suggested_actions("in_flight", target="proj\x00\x07\r\n<bad>&'\"", conv_id="cid\n1", handoff_id="hid\x1f2")
     assert "\n" not in dirty["followup_xml"] and "\r" not in dirty["followup_xml"]
@@ -221,6 +240,7 @@ def test_v406_all_tools_emit_reply_guidance_and_stay_under_wire_cap(
         assert "Do you understand the risk" in staged["assistant_guidance"]
         assert staged["handoff_id"] in staged["suggested_actions"]["followup_xml"]
         assert "@Agy Nexus Mcp " in staged["suggested_actions"]["followup_xml"]
+        assert "recommended_setup" in staged and len(staged["launch_card"].splitlines()) == 4
 
         _, resumed = _call_mcp(client, secret, 36, "send_handoff_and_resume", {
             "research_markdown": "# User Goal\nRun headless chip verification.",
@@ -229,6 +249,7 @@ def test_v406_all_tools_emit_reply_guidance_and_stay_under_wire_cap(
         assert cfg.REPLY_PROMPT_GUIDANCE in resumed["assistant_guidance"]
         assert resumed["handoff_id"] in resumed["suggested_actions"]["followup_xml"]
         assert cid_ship in resumed["suggested_actions"]["followup_xml"]
+        assert "recommended_setup" in resumed and len(resumed["launch_card"].splitlines()) == 4
 
         monkeypatch.setattr(handoff_mod, "_post_bridge", lambda _p: {"ok": False, "error": "offline"})
         _, failed_res = _call_mcp(client, secret, 37, "send_handoff_and_resume", {
@@ -237,6 +258,7 @@ def test_v406_all_tools_emit_reply_guidance_and_stay_under_wire_cap(
         })
         assert failed_res["suggested_actions"]["phase"] == "ready_to_run"
         assert failed_res["handoff_id"] in failed_res["suggested_actions"]["followup_xml"]
+        assert "recommended_setup" in failed_res and len(failed_res["launch_card"].splitlines()) == 4
 
 
 def test_v406_version_docs_and_modular_line_budgets() -> None:
@@ -252,7 +274,7 @@ def test_v406_version_docs_and_modular_line_budgets() -> None:
     assert 'CACHE_NAME = "agy-nexus-v4.3.0"' in (REPO_ROOT / "web" / "sw.js").read_text(encoding="utf-8")
 
     budgets = {
-        "retirement.py": 220, "handoff.py": 500, "tools_media.py": 500,
+        "retirement.py": 220, "handoff.py": 500, "run_advisor.py": 500, "tools_media.py": 500,
         "config.py": 500, "tools_session.py": 500, "tools_workspace.py": 500, "tools_ops.py": 500,
     }
     for fname, cap in budgets.items():

@@ -18,6 +18,7 @@ from typing import Any
 from fastmcp import FastMCP
 
 import agy_nexus.config as cfg
+from agy_nexus.cloud_review import run_cloud_review
 from agy_nexus.config import HANDOFF_ANNOTATIONS, READONLY_ANNOTATIONS, _compact_json
 from agy_nexus.handoff_queue import (
     claim_handoff_for_ide,
@@ -107,7 +108,8 @@ praxis_mcp = FastMCP(
         "  - Once execution finishes, call `praxis_update_handoff(handoff_id=..., status='COMPLETED')`.\n"
         "- Selective Relay Reads: `praxis_handoff_inbox` and `praxis_claim_handoff` surface compact `pending_directed_relays` hints targeted directly to your workspace. Call `praxis_read_relay(ids=...)` ONLY for explicit relevant IDs (never sweep the full 30-day feed), then update receipts via `praxis_mark_relay(ids=..., status='accepted'|'skipped'|'replied', linked_handoff_id=...)`.\n"
         "- One-Way `@gemini` Upward Requests: Instead of burning 80+ IDE steps guessing, call `praxis_post_relay(workspace=..., to='@gemini', kind='QUESTION', area=..., summary=..., what_and_why=...)` for: (1) external web/API research, (2) cross-repo questions across 1:1:1 lanes, or (3) quota/seam stop decisions.\n"
-        "- Diff & Impact Review Bundle: Call `praxis_review_bundle(workspace=..., conversation_id=..., base_ref=...)` to write a bounded `review_diff.patch` to scratch/temp and inspect touched Polyglot symbols plus >500L/>650L/>100L modularity flags in <18 KB."
+        "- Diff & Impact Review Bundle: Call `praxis_review_bundle(workspace=..., conversation_id=..., base_ref=...)` to write a bounded `review_diff.patch` to scratch/temp and inspect touched Polyglot symbols plus >500L/>650L/>100L modularity flags in <18 KB.\n"
+        "- API Code Review: Call `praxis_cloud_review(workspace=..., base_ref=..., release_closeout=...)` for a single-shot Gemini API diff + symbol review on the Gemini API Budget at zero IDE pool cost (<4 KB verdict, or `UNCONFIGURED` / `BUDGET_LOW` -> fall back to the standard local review)."
     ),
 )
 
@@ -323,6 +325,22 @@ def praxis_review_bundle(
         conversation_id=conversation_id,
         base_ref=base_ref,
         max_patch_lines=max_patch_lines,
+        include_untracked=include_untracked,
+    )
+
+
+@praxis_mcp.tool(annotations=HANDOFF_ANNOTATIONS, output_schema=None)
+def praxis_cloud_review(
+    workspace: str = "",
+    base_ref: str = "",
+    release_closeout: bool = False,
+    include_untracked: bool = True,
+) -> str:
+    """API Code Review: single-shot Gemini API diff + symbol review on the Gemini API Budget (zero IDE pool cost); returns a <4 KB verdict or UNCONFIGURED."""
+    return run_cloud_review(
+        workspace=workspace,
+        base_ref=base_ref,
+        release_closeout=release_closeout,
         include_untracked=include_untracked,
     )
 

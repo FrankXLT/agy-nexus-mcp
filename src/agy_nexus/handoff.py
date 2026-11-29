@@ -21,6 +21,7 @@ from agy_nexus.inventory import _resolve_skill_directives, build_interjection_di
 from agy_nexus.lane_guard import enforce_home_lane_handoff_guard
 from agy_nexus.routing import _resolve_session_identifier, _resolve_target_session_for_handoff, _session_matches_repo_hint
 from agy_nexus.retirement import build_suggested_actions, get_closeout_directives, is_closeout_intent, is_session_retired, record_session_retirement
+from agy_nexus.run_advisor import attach_recommended_setup
 from agy_nexus.session_status import _get_selected_session_quick_status, check_context_exceeded, check_inflight_handoff_mutex, evaluate_rollover_posture, extract_prior_session_baton
 from agy_nexus.target_resolver import _USER_BODY_END, _USER_BODY_START, apply_global_scope_isolation, extract_markdown_heading as _extract_markdown_heading, infer_workspace_and_project as _infer_workspace_and_project, post_host_bridge as _post_bridge, resolve_handoff_target, unwrap_staged_handoff_markdown as _unwrap_staged_handoff_markdown
 from agy_nexus.telemetry_scanner import get_active_mainchat_model, get_live_quota_and_pool_status
@@ -62,7 +63,7 @@ def _compose_handoff_document(
     )
     closeout_block = get_closeout_directives(active_ws, conv_id=conv_id, retire_after_closeout=retire_after_closeout) if (retire_session or is_closeout) else ""
     try:
-        quota_snapshot = get_live_quota_and_pool_status(AGY_DATA_DIR, AGY_CONFIG_DIR)
+        quota_snapshot = get_live_quota_and_pool_status(AGY_DATA_DIR, AGY_CONFIG_DIR, bg_dir=cfg.AGY_BG_DIR)
     except Exception:  # noqa: BLE001 - telemetry must not block handoff staging
         quota_snapshot = None
     partner_mode = resolve_partner_mode(target_agent_role, quota_snapshot)
@@ -74,7 +75,7 @@ def _compose_handoff_document(
         "full_content": full_content, "workflow_block": workflow_block, "stage_gate_block": stage_gate_block,
         "interjection_block": interjection_block, "closeout_block": closeout_block,
         "hygiene_suffix": hygiene_suffix, "subagent_footer": subagent_footer, "partner_mode": partner_mode,
-        "cust_scope_info": cust_scope_info, "main_model_info": main_model_info,
+        "cust_scope_info": cust_scope_info, "main_model_info": main_model_info, "quota_snapshot": quota_snapshot,
     }
 
 
@@ -166,19 +167,13 @@ def _run_headless_new_session(ctx: dict[str, Any]) -> str:
     )
     t_stat = str(ticket.get("status", "IN_WORK"))
     out: dict[str, Any] = {"ok": bridge_ok, "status": "RESUMED" if bridge_ok else "FAILED", "handoff_id": hid, "handoff_status": t_stat, "ticket_status": t_stat, "created_new_session": bool(new_conv_id and bridge_ok), "create_new_project": create_new_proj, "default_branch": eff_branch, "resumed": bridge_ok, "write_mode": write_mode, "chars_written": len(body_clean), "execution_mode": eff_exec_mode, "modular_hygiene_enforced": apply_hygiene, "customization_scope_info": doc["cust_scope_info"], "active_mainchat_model": doc["main_model_info"], "job_id": job_id, "conversation_id": new_conv_id, "handoff_mode": eff_handoff_mode, "workflow_ids": ctx.get("workflow_ids", []), "workflow_delta": ctx.get("workflow_delta", ""), "allow_chained_publish": allow_chained_publish, "workspace_path": pinned_ws, "project_id": pinned_pid, "project_name": pinned_pname, "handoff_file": str(handoff_file), "assistant_guidance": guidance, "bridge_response": bridge_response}
-    out["suggested_actions"] = build_suggested_actions("in_flight" if bridge_ok else "ready_to_run", target=repo_slug, conv_id=new_conv_id, is_running=bridge_ok, handoff_id=hid)
-    if defer_retire:
-        out["retire_after_closeout"] = True
-    if ctx.get("coerced_from_fast"):
-        out["coerced_from_fast"] = True
-    if ctx["execution_mode_advisory"]:
-        out["execution_mode_advisory"] = ctx["execution_mode_advisory"]
+    attach_recommended_setup(out, handoff_id=hid, execution_mode=eff_exec_mode, handoff_mode=eff_handoff_mode, quota_info=doc.get("quota_snapshot"))
+    out["suggested_actions"] = build_suggested_actions("in_flight" if bridge_ok else "ready_to_run", target=repo_slug, conv_id=new_conv_id, is_running=bridge_ok, handoff_id=hid, execution_mode=eff_exec_mode, task_size_hint=eff_handoff_mode, api_budget_ok=out["recommended_setup"]["api_budget_ok"], launcher_api_capable=out["recommended_setup"]["launcher_api_capable"])
     if ctx["auto_rollover_from"]:
         out["auto_rollover_from"], out["auto_promoted_rollover"] = ctx["auto_rollover_from"], True
-    if ctx["size_warning"]:
-        out["size_warning"] = ctx["size_warning"]
-    if ctx.get("handoff_advisory"):
-        out["handoff_advisory"] = ctx["handoff_advisory"]
+    for k_opt, v_opt in (("retire_after_closeout", defer_retire), ("coerced_from_fast", bool(ctx.get("coerced_from_fast"))), ("execution_mode_advisory", ctx["execution_mode_advisory"]), ("size_warning", ctx["size_warning"]), ("handoff_advisory", ctx.get("handoff_advisory"))):
+        if v_opt:
+            out[k_opt] = v_opt
     return json.dumps(out, indent=2)
 
 
@@ -225,7 +220,8 @@ def _stage_new_chat_handoff(ctx: dict[str, Any]) -> str:
         "assistant_guidance": f"STOP AND REPLY TO USER NOW: Handoff `{hid}`{sup_note} is staged (UNCLAIMED) for `{repo_slug}` ({title_clean}). Tell the user they can open a new or existing chat on `{repo_slug}` in Antigravity IDE and say 'Run handoff {hid}' (picked up via agy-praxis-mcp without file paths). You MUST end your response with this exact prompt: 'Do you understand the risk and would you like me to override and resume it headlessly anyway?' {REPLY_PROMPT_GUIDANCE}",
         "message": f"Research handoff staged as {hid}{sup_note} at {tfile} without headless wakeup.",
     }
-    out_staged["suggested_actions"] = build_suggested_actions("ready_to_run", target=repo_slug, conv_id="", handoff_id=hid)
+    attach_recommended_setup(out_staged, handoff_id=hid, execution_mode=ctx["eff_exec_mode"], handoff_mode=ctx["eff_handoff_mode"], quota_info=doc.get("quota_snapshot"))
+    out_staged["suggested_actions"] = build_suggested_actions("ready_to_run", target=repo_slug, conv_id="", handoff_id=hid, execution_mode=ctx["eff_exec_mode"], task_size_hint=ctx["eff_handoff_mode"], api_budget_ok=out_staged["recommended_setup"]["api_budget_ok"], launcher_api_capable=out_staged["recommended_setup"]["launcher_api_capable"])
     for k_opt, v_opt in (("retire_after_closeout", defer_retire), ("coerced_from_fast", bool(ctx.get("coerced_from_fast"))), ("execution_mode_advisory", ctx["execution_mode_advisory"]), ("ensure_project_warning", ensure_warn), ("auto_rollover_from", ctx["auto_rollover_from"]), ("size_warning", ctx["size_warning"]), ("handoff_advisory", ctx.get("handoff_advisory"))):
         if v_opt:
             out_staged[k_opt] = v_opt
@@ -278,7 +274,8 @@ def _run_headless_existing_session(ctx: dict[str, Any]) -> str:
     )
     t_stat2 = "IN_WORK" if bridge_ok else "STAGED"
     out: dict[str, Any] = {"ok": bridge_ok, "status": "RESUMED" if bridge_ok else "FAILED", "handoff_id": hid, "handoff_status": t_stat2, "ticket_status": t_stat2, "resumed": bridge_ok, "write_mode": ctx["write_mode"], "chars_written": len(body_clean), "execution_mode": eff_exec_mode, "modular_hygiene_enforced": apply_hygiene, "customization_scope_info": doc["cust_scope_info"], "active_mainchat_model": doc["main_model_info"], "job_id": job_id, "conversation_id": conv_id, "conversation_title": conv_title, "project_id": eff_pid, "project_name": eff_pname, "workspace_path": eff_ws, "routing_reason": ctx["routing_reason"], "mode": sess_mode, "other_running_sessions": other_writers, "handoff_mode": eff_handoff_mode, "workflow_ids": ctx.get("workflow_ids", []), "workflow_delta": ctx.get("workflow_delta", ""), "allow_chained_publish": allow_chained_publish, "handoff_file": str(handoff_file), "assistant_guidance": guidance, "bridge_response": bridge_response}
-    out["suggested_actions"] = build_suggested_actions("in_flight" if bridge_ok else "ready_to_run", target=eff_pname or ctx.get("repo_slug", "task"), conv_id=conv_id, is_running=bridge_ok, handoff_id=hid)
+    attach_recommended_setup(out, handoff_id=hid, execution_mode=eff_exec_mode, handoff_mode=eff_handoff_mode, quota_info=doc.get("quota_snapshot"))
+    out["suggested_actions"] = build_suggested_actions("in_flight" if bridge_ok else "ready_to_run", target=eff_pname or ctx.get("repo_slug", "task"), conv_id=conv_id, is_running=bridge_ok, handoff_id=hid, execution_mode=eff_exec_mode, task_size_hint=eff_handoff_mode, api_budget_ok=out["recommended_setup"]["api_budget_ok"], launcher_api_capable=out["recommended_setup"]["launcher_api_capable"])
     warn_multi = f"Note: {len(other_writers)} other conversation(s) targeting this workspace are currently running; consider use_worktree=True for parallel edits." if (other_writers and not use_worktree) else ""
     for k_opt, v_opt in (("retire_after_closeout", defer_retire), ("coerced_from_fast", bool(ctx.get("coerced_from_fast"))), ("execution_mode_advisory", ctx["execution_mode_advisory"]), ("concurrent_writer_warning", warn_multi), ("size_warning", ctx["size_warning"]), ("handoff_advisory", ctx.get("handoff_advisory"))):
         if v_opt:
@@ -311,7 +308,8 @@ def _stage_or_run_existing_session(conv_id: str, routing_reason: str, base_ctx: 
     if not resume_headless:
         hid, sup_note = str(ticket["handoff_id"]), (f" (superseded {', '.join(ticket['superseded_ids'])})" if ticket.get("superseded_ids") else "")
         out_local: dict[str, Any] = {"ok": True, "status": "STAGED_ONLY", "handoff_id": hid, "handoff_status": "STAGED", "ticket_status": "STAGED", "superseded_ids": ticket.get("superseded_ids", []), "repo_slug": repo_slug, "resumed": False, "write_mode": write_mode, "chars_written": len(body_clean), "execution_mode": base_ctx["eff_exec_mode"], "modular_hygiene_enforced": base_ctx["apply_hygiene"], "handoff_mode": eff_handoff_mode, "workflow_ids": base_ctx.get("workflow_ids", []), "workflow_delta": base_ctx.get("workflow_delta", ""), "allow_chained_publish": allow_chained_publish, "customization_scope_info": doc["cust_scope_info"], "active_mainchat_model": doc["main_model_info"], "conversation_id": conv_id, "conversation_title": conv_title, "project_id": eff_pid, "project_name": eff_pname or repo_slug, "workspace_path": eff_conv_ws, "routing_reason": routing_reason, "mode": sess_mode, "other_running_sessions": other_writers, "handoff_file": str(handoff_file), "ticket_file": str(ticket.get("handoff_file") or ""), "assistant_guidance": f"STOP AND REPLY TO USER NOW: Handoff `{hid}`{sup_note} is staged (UNCLAIMED) for `{repo_slug}` ({title_clean}). Advise the user they can say 'Run handoff {hid}' in any new or existing Antigravity chat on `{repo_slug}`. You MUST end your response with this exact prompt: 'Do you understand the risk and would you like me to override and resume it headlessly anyway?' {REPLY_PROMPT_GUIDANCE}", "message": f"Research handoff staged as {hid}{sup_note} ({len(body_clean)} chars) without headless wakeup."}
-        out_local["suggested_actions"] = build_suggested_actions("ready_to_run", target=repo_slug, conv_id=conv_id, handoff_id=hid)
+        attach_recommended_setup(out_local, handoff_id=hid, execution_mode=base_ctx["eff_exec_mode"], handoff_mode=eff_handoff_mode, quota_info=doc.get("quota_snapshot"))
+        out_local["suggested_actions"] = build_suggested_actions("ready_to_run", target=repo_slug, conv_id=conv_id, handoff_id=hid, execution_mode=base_ctx["eff_exec_mode"], task_size_hint=eff_handoff_mode, api_budget_ok=out_local["recommended_setup"]["api_budget_ok"], launcher_api_capable=out_local["recommended_setup"]["launcher_api_capable"])
         for k_opt, v_opt in (("retire_after_closeout", defer_retire), ("coerced_from_fast", bool(base_ctx.get("coerced_from_fast"))), ("execution_mode_advisory", base_ctx["execution_mode_advisory"]), ("size_warning", base_ctx["size_warning"]), ("handoff_advisory", base_ctx.get("handoff_advisory"))):
             if v_opt:
                 out_local[k_opt] = v_opt

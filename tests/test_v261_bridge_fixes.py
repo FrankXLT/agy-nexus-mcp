@@ -321,6 +321,7 @@ def test_6_streamable_http_405_and_polyglot_zero_trust_lan_guard() -> None:
             "praxis_mark_relay",
             "praxis_post_relay",
             "praxis_review_bundle",
+            "praxis_cloud_review",
         }
         # Direct LAN POST to agy-praxis-mcp AND backward-compatible /polyglot/* succeeds with zero deadbolt passphrase
         for endpoint in (f"/praxis/{praxis_tok}/mcp", f"/polyglot/{poly_tok}/mcp"):
