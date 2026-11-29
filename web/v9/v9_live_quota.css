@@ -123,9 +123,10 @@
   }
   .v9-lq-cell-head {
     display: flex;
+    flex-wrap: wrap;
     align-items: center;
     justify-content: space-between;
-    gap: 0.35rem;
+    gap: 0.2rem 0.4rem;
     min-inline-size: 0;
   }
   .v9-lq-cell-title {
@@ -135,12 +136,15 @@
     white-space: nowrap;
     overflow: hidden;
     text-overflow: ellipsis;
+    max-inline-size: 100%;
+    flex: 0 0 auto;
   }
   .v9-lq-cell-right {
     display: inline-flex;
+    flex-wrap: wrap;
     align-items: center;
     gap: 0.3rem;
-    flex-shrink: 0;
+    max-inline-size: 100%;
   }
   .v9-lq-win-badge {
     font-family: var(--font-mono);
