@@ -34,7 +34,7 @@ To keep `main` protected with GitHub Repository Rulesets and required status che
 
 ## 2. Repository Layout & Modular Rules
 
-Before submitting a Pull Request, please review [`AGENTS.md`](AGENTS.md), [`.github/README.md`](.github/README.md), and [`src/agy_nexus/data/README.md`](src/agy_nexus/data/README.md), and adhere to these structural standards:
+Before submitting a Pull Request, please review [`AGENTS.md`](AGENTS.md), [`.github/WORKFLOWS_GOVERNANCE.md`](.github/WORKFLOWS_GOVERNANCE.md), and [`src/agy_nexus/data/README.md`](src/agy_nexus/data/README.md), and adhere to these structural standards:
 
 1. **Keep Modules Cohesive (`<= 500 Lines` Target, `650 Lines` Hard Ceiling, Functions `<= 100 Lines`)**:
    - Place backend code inside `src/agy_nexus/` in cohesive domain modules without artificial micro-file sprawl.

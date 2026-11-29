@@ -219,8 +219,9 @@ def test_wave3_workflows_path_allowlist_readmes_and_budgets() -> None:
     for tok in ("jsonschema", "--validate-strict", "--no-renames", "--name-only", "--cached", "--raw", "verify_catalog_bot_changed_paths", "assert_antigravity_ide_untouched", "100644", "src/agy_nexus/data/model_catalog.json", "src/agy_nexus/data/cost_ledger.json", "docs/PRICING_HISTORY.md"):
         assert tok in sync_yml, f"Missing token in catalog-sync.yml: {tok}"
 
-    gh_readme = (REPO_ROOT / ".github" / "README.md").read_text(encoding="utf-8")
-    assert "develop" in gh_readme and "publish-mcp.yml" in gh_readme and "catalog-sync.yml" in gh_readme and "antigravity_ide" in gh_readme
+    assert not any(p.name.lower().startswith("readme") for p in (REPO_ROOT / ".github").iterdir() if p.is_file()), ".github/README* overrides root README.md on GitHub"
+    gh_governance = (REPO_ROOT / ".github" / "WORKFLOWS_GOVERNANCE.md").read_text(encoding="utf-8")
+    assert "develop" in gh_governance and "publish-mcp.yml" in gh_governance and "catalog-sync.yml" in gh_governance and "antigravity_ide" in gh_governance
 
     pr_tpl = (REPO_ROOT / ".github" / "PULL_REQUEST_TEMPLATE.md").read_text(encoding="utf-8")
     assert "--validate-strict" in pr_tpl and "antigravity_ide" in pr_tpl
