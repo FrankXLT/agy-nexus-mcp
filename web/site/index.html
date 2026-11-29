@@ -416,6 +416,36 @@
           </div>
         </div>
       </section>
+
+      <section class="site-section" aria-labelledby="handsOffTitle" id="hands-off-setup">
+        <div class="section-header">
+          <span class="section-kicker">Hands-Off Antigravity IDE Setup</span>
+          <h2 id="handsOffTitle" class="section-title">Four settings so Waves run start to finish</h2>
+          <p class="section-lead">Set these under <strong>Settings &rarr; General</strong> once. Then in the New Conversation box choose <code>+ New Conversation</code>, <code>&lt;Model&gt; Medium</code> &middot; <code>Turbo</code> &middot; <code>Main Agent</code>, Environment (<code>Ctrl+.</code>) <code>Local</code>, and paste <code>Run handoff &lt;id&gt;</code>.</p>
+        </div>
+        <div class="bridge-grid">
+          <div class="bridge-card">
+            <span class="bridge-term">Queued Messages</span>
+            <h3 class="card-title">Set to <code>Queue</code></h3>
+            <p class="card-body">Holds follow-up messages until the current step finishes instead of interrupting a running tool.</p>
+          </div>
+          <div class="bridge-card">
+            <span class="bridge-term">Permission Preset</span>
+            <h3 class="card-title">Set to <code>Turbo</code></h3>
+            <p class="card-body">Runs build, test, and git commands hands-off. Also check <strong>Settings &rarr; Projects</strong> and clear per-project overrides like <code>Auto (Preview)</code>, which silently beat global Turbo.</p>
+          </div>
+          <div class="bridge-card">
+            <span class="bridge-term">Plan Review Policy</span>
+            <h3 class="card-title">Set to <code>Always Proceed</code></h3>
+            <p class="card-body">Pre-scoped Waves never wait for manual plan sign-off. Type the slash command <code>plan</code> in an ad-hoc chat when you want an interactive plan.</p>
+          </div>
+          <div class="bridge-card">
+            <span class="bridge-term">Browser Javascript Execution Policy</span>
+            <h3 class="card-title">Set to <code>Request Review</code></h3>
+            <p class="card-body">Keeps custom browser-script automation gated while code, test, and terminal Waves run uninterrupted.</p>
+          </div>
+        </div>
+      </section>
     </div>
   </main>
 

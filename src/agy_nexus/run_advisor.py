@@ -153,7 +153,7 @@ def build_recommended_setup(
     execution_mode: str | None = None, handoff_mode: str = "", wave_label: str = "", title: str = "",
     session_steps: int | None = None, has_uncommitted_work: bool = False, open_task_items: int = 0,
     create_new_session: bool = False, branch: str = "develop",
-    parallel_writer_active: bool = False, unmerged_side_branch: bool = False,
+    parallel_writer_active: bool = False, unmerged_side_branch: bool = False, project_name: str = "",
 ) -> dict[str, Any]:
     """Build recommended_setup metadata and mobile-polished Four-Step Emoji Launch Card."""
     compact = is_compact_task(execution_mode or "", task_size_hint, handoff_mode)
@@ -193,20 +193,35 @@ def build_recommended_setup(
     p_str = f"{p_wk:.0f}% weekly remaining" if p_wk is not None else "unavailable"
     g_str = f"{g_wk:.0f}% weekly remaining" if g_wk is not None else "unavailable"
     em = "\u2003"
+    proj_name = (project_name or "").strip()
+    if sw["wt_rec"] == "New Worktree ON":
+        env_line = f"**New Worktree** — then switch the branch dropdown from `main` to `{sw['branch']}`"
+        env_sub = "New Worktree defaults to `main`; switch it immediately so work branches from `develop`"
+    elif sw["wt_rec"] == "Existing Worktree":
+        env_line = f"**Existing Worktree** on `{sw['branch']}`"
+        env_sub = sw["wt_why"]
+    else:
+        env_line = "**Local**"
+        env_sub = f"Commits land directly on `{sw['branch']}` in the main checkout (no parallel chat active)"
+    step2_sub = [
+        f"  - **Partner IDE Pool:** {p_str}{' — recommended' if use_partner else ''}",
+        f"  - **Gemini IDE Pool:** {g_str}{'' if use_partner else ' — recommended'}",
+    ]
+    if use_partner:
+        step2_sub.append("  - Remote phone launch via Agy Launcher uses Gemini IDE Pool; pasting the prompt in the IDE uses Partner IDE Pool")
     launch_card = "\n".join((
         f"🧭{em}**{hdr_title}**",
         sub_hdr,
         "",
-        f"1️⃣{em}**Session:** {sw['sess_rec']}",
-        f"  - {sw['sess_why']}",
+        f"1️⃣{em}**Conversation & Project:** Click **+ New Conversation**" + (f", confirm Project **{proj_name}**" if proj_name else ", confirm the Project above the composer"),
+        f"  - {sw['sess_rec']}: {sw['sess_why']}",
         "",
-        f"2️⃣{em}**Model & Mode:** {model_label} · {ide_mode}",
-        f"  - **Partner IDE Pool:** {p_str}{' — recommended' if use_partner else ''}",
-        f"  - **Gemini IDE Pool:** {g_str}{'' if use_partner else ' — recommended'}",
+        f"2️⃣{em}**Model, Policy & Agent:** {model_label} Medium · Turbo · Main Agent",
+        *step2_sub,
+        "  - Main Agent runs a pre-scoped Wave in one clean context without swarm-orchestrator quota fan-out",
         "",
-        f"3️⃣{em}**Worktree & Branch:** {sw['wt_line']}",
-        f"  - {sw['wt_why']}",
-        "  - Main checkout builds cleanly with existing dependencies and zero worktree drift" if sw["wt_rec"] == "Keep Worktree OFF" else "  - Keep commits focused and clean up worktree once merged",
+        f"3️⃣{em}**Environment (Ctrl+.):** {env_line}",
+        f"  - {env_sub}",
         "",
         f"4️⃣{em}**Prompt to Submit:**",
         "```text",
@@ -339,9 +354,10 @@ def build_ready_to_run_chips(
             f"(research_markdown='{staged_arg}', resume_headless=True) using Agy Launcher."
         )
     q_lock = "@Agy Nexus Mcp Call lock_bridge to Lock Nexus Server Deadbolt now."
+    launch_label = "Remote Launch (Uses Gemini API)" if launcher_api_capable else "Remote Launch (Uses Gemini Pool)"
     return [
         ("Check In After IDE Run", q_check),
-        ("Have Gemini Launch It Now", q_launch),
+        (launch_label, q_launch),
         ("Lock Nexus Server Deadbolt", q_lock),
     ]
 

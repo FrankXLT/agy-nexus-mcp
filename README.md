@@ -41,10 +41,10 @@ Explore the zero-backend showcase online at [**projects.oaworkbench.org/agy-nexu
 
 ## What AGY-Nexus Solves
 
-- **Nexus Server (`15` remote tools, passphrase-locked):** Inspect active coding chats, diffs, and 7-day signed `/web/media/` & `/web/gallery/` screenshot galleries from Gemini Web, Mobile, or Tasks, and stage numbered `<repo-slug>-NN` handoffs behind a voice-normalized SHA-256 **Thirty-Minute Passphrase Lock** (`TTL_SECONDS`).
-- **Praxis IDE Tools (`11` LAN-only local tools + API Code Review):** Give Antigravity IDE subagents fast SHA-256 `polyglot_map` / `polyglot_search` / `polyglot_outline` code spans, `<repo-slug>-NN` handoff claims, Selective Relay reads, `praxis_review_bundle`, and single-shot **API Code Review** (`praxis_cloud_review`)—rejecting reverse-proxy headers and browser origins with `403`.
-- **Unified Live Quota & Burndown (`Gemini IDE Pool`, `Partner IDE Pool`, `Gemini API Budget`):** Track foldable-safe three-up **Pool Split** (`▾ 5h` / `△ 7d`), the unified 2-row × 3-column **Live Quota & Burndown** card with an inline **Limits** popover (`GET`/`POST /web/api/budget`), and **Caliper share bars** (`▾` `5h` above, `△` `7d` below) across models, subagents, and projects.
-- **Run Advisor & Model Routing Checks:** Attach a deterministic 4-line **Run Advisor** launch card (`recommended_setup`, pool choice, IDE setup, and pasteable prompt) to check-ins and handoffs, and verify that routine scouting and edits stayed on **Hydrogen 4** / **Neon 4** instead of drifting onto expensive defaults or burning **Partner IDE Pool** headroom.
+- **01 · Remote Bridge & Deadbolt (`15` remote tools, passphrase-locked):** Inspect active coding chats, diffs, and 7-day signed `/web/media/` & `/web/gallery/` screenshot galleries from Gemini Web, Mobile, or Tasks, and stage numbered `<repo-slug>-NN` handoffs behind a voice-normalized SHA-256 **Thirty-Minute Passphrase Lock** (`TTL_SECONDS`). The Praxis IDE doorway (`11` LAN-only tools) stays isolated and rejects reverse-proxy headers with `403`.
+- **02 · Wave & Session Guardrails:** Numbered `<repo-slug>-NN` Waves, Clean-Seam session rollover hints, stale-worktree warnings, and a four-step **Emoji Launch Card** that matches the real Antigravity composer (`+ New Conversation` · `<Model> Medium` · `Turbo` · `Main Agent` · Environment `Local` or `New Worktree`, then paste `Run handoff <id>`).
+- **03 · Zero-Pool API Code Review:** Single-shot, read-only `praxis_cloud_review` on the **Gemini API Budget** (never the IDE pools), so Antigravity never pauses for tool approval and a Wave closes out with a short verdict instead of local reviewer fan-out.
+- **04 · Relay Room & Live Quota:** A 30-day **Relay Room** for cross-project notes, plus a graph-only 2×3 **Live Quota & Burndown** card (**Gemini** / **Partner** IDE pools and **Gemini API Budget** across `5-Hour` and `7-Day`), gray `prev → now` **Caliper** carets, and a **Model & Connection Errors** panel.
 
 ---
 
@@ -85,6 +85,21 @@ python3 ag_bridge.py
 
 ---
 
+## Hands-Off Antigravity IDE Setup
+
+Set these four options under **Settings → General** so pre-scoped Waves run start to finish without approval stalls:
+
+| Setting | Value | Why it matters |
+| :--- | :--- | :--- |
+| **Queued Messages** | `Queue` | Holds follow-up messages until the current step finishes instead of interrupting a running tool. |
+| **Permission Preset** | `Turbo` | Runs build, test, and git commands hands-off. Also open **Settings → Projects** (and look for a project-override note under **Settings → General**) and clear overrides such as `Auto (Preview)`, which silently beat global Turbo and bring back constant prompts. |
+| **Plan Review Policy** | `Always Proceed` | Stops pre-scoped Waves from waiting on manual plan sign-off. For an interactive plan in an un-scoped ad-hoc chat, type the slash command `plan` in the composer. |
+| **Browser Javascript Execution Policy** | `Request Review` | Keeps custom browser-script automation gated while local code, test, and terminal Waves run uninterrupted. |
+
+In the **New Conversation** composer, click **`+ New Conversation`**, confirm the Project, pick **`<Model> Medium` · `Turbo` · `Main Agent`** (one clean context window, no extra `swarm-orchestrator` fan-out), set **Environment** (`Ctrl+.`) to **`Local`** (or **`New Worktree`** and immediately switch its branch from `main` to `develop`), then paste `Run handoff <id>`.
+
+---
+
 ## Active Models, `26` MCP Tools & Repository Map
 
 AGY-Nexus `v4.4.0` tracks the post-November-30 active model lineup across **Gemini IDE Pool**, **Partner IDE Pool**, and **Gemini API Budget**, routing work across **`26` MCP tools** (`15` **Nexus Server** + `11` **Praxis IDE Tools**) and the **`13`-role helper roster** (`agents/`):
@@ -106,7 +121,7 @@ AGY-Nexus `v4.4.0` tracks the post-November-30 active model lineup across **Gemi
 | **Neon 4** | `neon-surgeon`, `argon-surgeon`, `argon-sentinel` | Quiet UI CSS geometry, charts, complex state machines, and diff-scoped bug/leak audits. |
 | **Claude Opus / Sonnet** | `claude-specialist`, `claude-sentinel`, `pool-failover` | Strike-2 escalation fixes, cross-family security audits, and Partner-pool failover. |
 
-Inside `/web` **Analytics**, Row 1 presents the foldable-safe three-up **Pool Split** strip (`▾ 5h` / `△ 7d` G/P splits), followed by the unified 2-row × 3-column **Live Quota & Burndown** card (**Gemini IDE Pool** | **Partner IDE Pool** | **Gemini API Budget** with **Run Advisor** pill and inline **Limits** popover backed by `GET`/`POST /web/api/budget`), **Caliper share bars** (`▾` `5h` above, `△` `7d` below), and per-model project breakdowns.
+Inside `/web` **Analytics**, Row 1 is a balanced two-up strip (**Workload & Cost** beside **Pool Split**, with a single `Target 90 to 10` tick), followed by the graph-only 2-row × 3-column **Live Quota & Burndown** card (**Gemini** / **Partner** `5-Hour` and `7-Day` IDE pools plus **Gemini API Budget** burndown graphs, with the **Limits** popover backed by `GET`/`POST /web/api/budget`), **Caliper share bars** with gray dashed `prev → now` carets, and a bottom **Model & Connection Errors** panel.
 
 ### Repository Map
 

@@ -104,8 +104,8 @@ praxis_mcp = FastMCP(
     instructions=(
         "AGY-PRAXIS-MCP — Local Antigravity IDE Execution Doorway (Semantic Codebase Index + Gemini Handoff Inbox).\n"
         "- Wave Sizing & Clean-Seam Rule: Target Waves at <=250 steps ending at a clean commit seam. Read files strictly via `polyglot_map` / `polyglot_search` / `polyglot_outline` Lstart-Lend spans instead of full-file reads.\n"
-        "- Worktree Rules: (1) Default Worktree OFF on the main checkout (`develop`) when no parallel chat is active; (2) New Worktree ON only when a parallel writer is editing the same repo; (3) Existing Worktree only when continuing an unmerged side branch.\n"
-        "- Quota Guardrail: Execute with ZERO `model: inherit` subagent fan-out while the main chat runs on the 1x Partner Pool (Claude); delegate only to Google 20x workers (`flash-auditor`, `flash-surgeon`, `hydrogen-surgeon`, `neon-surgeon`) when needed.\n"
+        "- Environment Rules (composer `Ctrl+.`): (1) Default `Local` on the main checkout (`develop`) when no parallel chat is active; (2) `New Worktree` only when a parallel writer is editing the same repo — then immediately switch its branch dropdown from `main` to `develop`; (3) Existing worktree only when continuing an unmerged side branch.\n"
+        "- Quota Guardrail: Execute pre-scoped Waves directly in Main Agent with ZERO `model: pro`/`flash` subagent fan-out while conserving the Gemini IDE Pool; delegate only to `claude-specialist` (`model: inherit`) on a genuinely Claude-led session.\n"
         "- Staged Gemini Handoffs: Call `praxis_handoff_inbox(workspace=...)` or `praxis_claim_handoff(handoff_id=..., workspace=..., conversation_id=...)` (returns `AMBIGUOUS_MULTIPLE_STAGED` if 2+ staged, plus `SESSION_SEAM_WARNING` / `STALE_WORKTREE_WARNING` when triggered). Mark done with `praxis_update_handoff(handoff_id=..., status='COMPLETED')` to emit the `🏁 Wave Complete` receipt.\n"
         "- Selective Relay Reads: `praxis_handoff_inbox` and `praxis_claim_handoff` surface compact `pending_directed_relays` hints targeted directly to your workspace. Call `praxis_read_relay(ids=...)` ONLY for explicit relevant IDs (never sweep the full 30-day feed), then update receipts via `praxis_mark_relay(ids=..., status='accepted'|'skipped'|'replied', linked_handoff_id=...)`.\n"
         "- One-Way `@gemini` Upward Requests: Call `praxis_post_relay(workspace=..., to='@gemini', kind='QUESTION', area=..., summary=..., what_and_why=...)` for external research, cross-repo questions, or seam decisions.\n"
@@ -340,7 +340,7 @@ def praxis_review_bundle(
     )
 
 
-@praxis_mcp.tool(annotations=HANDOFF_ANNOTATIONS, output_schema=None)
+@praxis_mcp.tool(annotations=READONLY_ANNOTATIONS, output_schema=None)
 def praxis_cloud_review(
     workspace: str = "",
     base_ref: str = "",

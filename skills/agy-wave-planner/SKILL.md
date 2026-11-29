@@ -19,15 +19,17 @@ Use this repository skill whenever breaking a large feature sprint into **Waves*
 - **Retire Clean Completed Sessions**: When rolling forward to a fresh chat with `create_new_session=True`, pass `retire_session=True` + the prior `session_identifier` so Nexus Server retires the finished clean session automatically.
 - **Never Interrupt Dirty Mid-Edits**: If uncommitted edits or open checklist items remain (`< 650` steps), keep work in the current tab until committed cleanly.
 
-## 3. Three Worktree Rules (Default Worktree OFF)
-1. **`Keep Worktree OFF — Main Workspace on develop`** *(Default)*: Whenever no parallel chat is editing the same repository and recent commits land on `develop`, work in the main checkout with **Worktree OFF** (keeps shared dependencies built and avoids stale branch drift).
-2. **`New Worktree ON`**: Only turn a new worktree ON when a second active chat is concurrently editing the same repository.
-3. **`Existing Worktree`**: Only target an existing worktree when continuing an unmerged side branch that already exists there.
+## 3. Environment Rules (composer `Ctrl+.`, Default `Local`)
+1. **`Local`** *(Default)*: Whenever no parallel chat is editing the same repository, work in the main checkout so commits land directly on `develop` (keeps shared dependencies built and avoids stale branch drift).
+2. **`New Worktree`**: Only when a second active chat is concurrently editing the same repository. `New Worktree` defaults its branch dropdown to `main` (with a checkmark), so **immediately switch the branch from `main` to `develop`**.
+3. **Existing worktree**: Only target one when continuing an unmerged side branch that already exists there.
 
 ## 4. Verbatim Four-Step Emoji Launch Card UX
 Render `launch_card` **verbatim** after one short opening sentence, and finish with `suggested_actions.followup_xml`:
 - Header: `🧭\u2003**<Wave or Task Title>**` + italicized estimate line (`*Big Build · ~150 steps*` or `*Small Fix or Closeout · Fast mode*`).
 - Top-level steps `1️⃣`, `2️⃣`, `3️⃣`, `4️⃣`: NO leading `- ` bullets (prevents double-bullets on Gemini Mobile), `U+2003` em-space after every emoji, details on indented `- ` sub-bullets, and NEVER wrap inline backtick code spans inside parentheses.
-- Step `2️⃣` lists **`Partner IDE Pool:`** and **`Gemini IDE Pool:`** weekly `%` remaining on separate sub-bullets, marking the chosen pool `— recommended`.
+- Step `1️⃣` (**Conversation & Project**): click **`+ New Conversation`** in the top-left sidebar and confirm the Project above the composer.
+- Step `2️⃣` (**Model, Policy & Agent**): **`<Model> Medium`** · **`Turbo`** · **`Main Agent`**. `Main Agent` runs a pre-scoped Wave in one clean context window without extra `swarm-orchestrator` subagent quota fan-out. Keep **`Partner IDE Pool:`** and **`Gemini IDE Pool:`** weekly `%` remaining on separate sub-bullets, marking the chosen pool `— recommended`; when Partner is recommended, note that remote phone launch via `Agy Launcher` uses Gemini IDE Pool while pasting in the IDE uses Partner IDE Pool. Never emit the legacy "Set Mode to Plan" instruction (slash `plan` is only for raw ad-hoc chats).
+- Step `3️⃣` (**Environment, `Ctrl+.`**): `Local` by default, or `New Worktree` plus the explicit "switch the branch dropdown from `main` to `develop`" reminder.
 - Step `4️⃣` (`Prompt to Submit`) places `Run handoff <handoff_id>` inside a fenced ```` ```text ```` Copy block immediately on the next line.
-- End with all three `<= 36`-char `ready_to_run` chips: **Check In After IDE Run**, **Have Gemini Launch It Now**, and **Lock Nexus Server Deadbolt**.
+- End with all three `<= 36`-char `ready_to_run` chips: **Check In After IDE Run**, the pool-labeled remote launch (**`Remote Launch (Uses Gemini Pool)`** while the launcher only supports Google models, **`Remote Launch (Uses Gemini API)`** once API-capable), and **Lock Nexus Server Deadbolt**.

@@ -54,6 +54,7 @@
   function renderProjectKpis(b) {
     const grid = document.getElementById("v9KpiGrid");
     if (!grid || !b || !b.project_scope) return false;
+    if (grid.classList) grid.classList.remove("is-two-up");
     const ps = b.project_scope;
     const k = b.kpis || {};
     const p = b.period || {};
@@ -229,14 +230,13 @@
       let barHtml = `<div class="v9-inline-share"><span class="va-inline-bar"><span class="va-inline-bar-fill" style="inline-size:${Math.min(100, pct).toFixed(1)}%;background:${color}"></span></span><span class="v9-inline-pct">${pct.toFixed(1)}%</span></div>`;
       if (SB && SB.renderCaliperShareBar && SB.resolveCaliperShares) {
         const cal = SB.resolveCaliperShares(p, metric, isLive);
-        barHtml = SB.renderCaliperShareBar({ sharePct: pct, last5hPct: cal.pct5, last7dPct: cal.pct7, live5h: cal.live5, live7d: cal.live7, color, extraTip: `${avgStepsTxt}/d avg` });
+        barHtml = SB.renderCaliperShareBar({ sharePct: pct, last5hPct: cal.pct5, last7dPct: cal.pct7, prev5hPct: cal.prev5, prev7dPct: cal.prev7, live5h: cal.live5, live7d: cal.live7, color, extraTip: `${avgStepsTxt}/d avg` });
       }
-      const splitHtml = SB && SB.renderProjectPoolSplitHtml ? SB.renderProjectPoolSplitHtml(p, isLive) : "";
+      const summaryLine = SB && SB.renderProjectSummaryLine ? SB.renderProjectSummaryLine(p, actSess, totSess, isLive, avgStepsTxt) : `${actSess}/${totSess} sess · ${avgStepsTxt}/d avg`;
       return `<tr class="v9-row-click v9-row-compact" data-proj-row="${V9.escHtml(pid)}" data-series-name="${V9.escHtml(p.project_name || pid)}">
         <td>
           <div class="v9-tbl-name-wrap"><span class="v9-swatch-dot" style="background:${color}"></span><span class="v9-tbl-name-txt" title="${V9.escHtml(p.project_name)}">${V9.escHtml(p.project_name)}</span></div>
-          <div class="v9-cell-sub">${actSess}/${totSess} sess · ${V9.escHtml(avgStepsTxt)}/d avg · ${V9.fmtUsd(p.window_cost_usd || 0)}</div>
-          ${splitHtml}
+          <div class="v9-cell-sub v9-proj-summary" title="${V9.escHtml(summaryLine)}">${V9.escHtml(summaryLine)}</div>
         </td>
         <td class="num v9-mono-num">${V9.escHtml(ageLabel)}</td>
         <td class="v9-col-secondary num">${actSess} / ${totSess}</td>
@@ -356,7 +356,7 @@
       let barHtml = `<div class="v9-inline-share"><span class="va-inline-bar"><span class="va-inline-bar-fill" style="inline-size:${Math.min(100, e.sharePct).toFixed(1)}%;background:${col}"></span></span><span class="v9-inline-pct">${e.sharePct.toFixed(1)}%</span></div>`;
       if (SB && SB.renderCaliperShareBar && SB.resolveCaliperShares) {
         const cal = SB.resolveCaliperShares(r, metric, isLive);
-        barHtml = SB.renderCaliperShareBar({ sharePct: e.sharePct, last5hPct: cal.pct5, last7dPct: cal.pct7, live5h: cal.live5, live7d: cal.live7, color: col });
+        barHtml = SB.renderCaliperShareBar({ sharePct: e.sharePct, last5hPct: cal.pct5, last7dPct: cal.pct7, prev5hPct: cal.prev5, prev7dPct: cal.prev7, live5h: cal.live5, live7d: cal.live7, color: col });
       }
       const pk = String(r.pool_key || r.pool || "google").toLowerCase().includes("partner") ? "partner" : "google";
       return `<tr class="v9-row-compact">

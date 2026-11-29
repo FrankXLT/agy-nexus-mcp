@@ -218,14 +218,15 @@ LQ.render(makeBundle(
   { used_pct: 0.0, remaining_pct: 100.0, has_active_reset: true, reset_time: futureWk }
 ));
 const html10 = liveCard.innerHTML;
-assert.ok(html10.includes('class="v9-qr-prog" data-level="ok" value="90.0"'));
-assert.ok(html10.includes(">OK<") && html10.includes("90% left"));
+assert.ok(html10.includes('data-level="ok"') && !html10.includes("v9-qr-prog"), "Cells are graph-only (no progress bars)");
+assert.ok(html10.includes(">OK<"));
+assert.ok(html10.includes("90% left"));
 assert.ok(html10.includes("100% left · Standby"));
-assert.ok(html10.includes("Gemini IDE Pool") && html10.includes("Partner IDE Pool") && html10.includes("Gemini API Budget"));
+assert.ok(html10.includes("Gemini 5-Hour IDE Pool") && html10.includes("Partner 7-Day IDE Pool") && html10.includes("Gemini 7-Day API Budget"));
 assert.ok(!html10.includes("v9-tether-caret"), "Row 2 must not render tether carets");
 assert.ok(!html10.includes("Idle Ghost Model"), "100% standby ghost model series must never appear");
-assert.ok(html10.includes("Run Advisor · Partner · Claude Sonnet 5.5"));
-assert.ok(html10.includes("$4.88 left · $0.12 spent") && html10.includes("4w: $14.80 of $70") && html10.includes('id="v9BudgetLimitsBtn"'));
+assert.ok(html10.includes("Use in IDE: Claude Sonnet 5.5 · Partner"));
+assert.ok(html10.includes("$4.88 left of $5") && html10.includes("4-wk API: $55.20 left of $70") && html10.includes('id="v9BudgetLimitsBtn"'));
 assert.ok(html10.includes("Start") && html10.includes("Now") && html10.includes("Reset"));
 
 // Exact 25% boundary -> OK; 24.9% and 10.0% -> LOW LEFT; 9.9% and COOLDOWN_429 -> NEAR LIMIT
@@ -276,7 +277,8 @@ const demoBundle = makeBundle({ used_pct: 10, remaining_pct: 90, has_active_rese
 DQ.setLimits({ "5h": 10, "7d": 30, "28d": 100 });
 DQ.decorate(demoBundle);
 LQ.render(demoBundle);
-assert.ok(liveCard.innerHTML.includes("$9.88 left · $0.12 spent") && liveCard.innerHTML.includes("4w: $14.80 of $100"));
+assert.ok(liveCard.innerHTML.includes("$9.88 left of $10") && liveCard.innerHTML.includes("4-wk API: $85.20 left of $100"));
+assert.ok(liveCard.innerHTML.includes("v9-lq-spark") && liveCard.innerHTML.includes('stroke-dasharray="3 3"'), "API Budget cells plot a burndown graph with a $1 minimum gate");
 console.log("V410_QUOTA_CARDS_OK");
 """
 

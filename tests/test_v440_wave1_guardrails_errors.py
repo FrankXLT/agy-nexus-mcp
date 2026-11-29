@@ -59,7 +59,7 @@ def test_wave1_launch_card_clean_seam_worktrees_and_three_buttons() -> None:
     c_220 = build_recommended_setup("plan", "repo-01", quota_info=q, wave_label="Wave 1", title="Guardrails", session_steps=220, has_uncommitted_work=False, open_task_items=0)
     assert c_220["recommended_setup"]["session_recommendation"] == "Open a New IDE Chat"
     assert c_220["recommended_setup"]["worktree_recommendation"] == "Keep Worktree OFF"
-    assert "Keep Worktree OFF — Main Workspace on `develop`" in c_220["launch_card"]
+    assert "**Environment (Ctrl+.):** **Local**" in c_220["launch_card"]
     assert not re.search(r"\([^)]*`[^)]*\)", c_220["launch_card"])
 
     s_250 = build_recommended_setup("fast", "repo-02", quota_info=q, session_steps=250)
@@ -75,12 +75,12 @@ def test_wave1_launch_card_clean_seam_worktrees_and_three_buttons() -> None:
     assert wt_side["recommended_setup"]["worktree_recommendation"] == "Existing Worktree"
 
     chips = build_ready_to_run_chips("repo", "cid-1", "repo-07", "plan", "big_build", False, False)
-    assert [c[0] for c in chips] == ["Check In After IDE Run", "Have Gemini Launch It Now", "Lock Nexus Server Deadbolt"]
+    assert [c[0] for c in chips] == ["Check In After IDE Run", "Remote Launch (Uses Gemini Pool)", "Lock Nexus Server Deadbolt"]
     assert all(len(c[0]) <= 36 for c in chips)
     assert "RESUME_STAGED:repo-07" in chips[1][1] and "Agy Launcher" in chips[1][1] and "headlessly" not in chips[1][1].lower()
 
     chips_api = build_ready_to_run_chips("repo", "cid-1", "repo-08", "fast", "small_fix", True, True)
-    assert [c[0] for c in chips_api] == ["Check In After IDE Run", "Have Gemini Launch It Now", "Lock Nexus Server Deadbolt"]
+    assert [c[0] for c in chips_api] == ["Check In After IDE Run", "Remote Launch (Uses Gemini API)", "Lock Nexus Server Deadbolt"]
     assert "Start Background API Run" in chips_api[1][1]
 
 
@@ -149,7 +149,7 @@ def test_wave1_retire_on_create_new_and_praxis_guards_and_receipt(tmp_path: Path
     (repo / "docs" / "WORKFLOWS.md").write_text("# Workflows\n\n## Workflow 1: WF-01 — Updated\n", encoding="utf-8")
     done = json.loads(tp.praxis_update_handoff(handoff_id=res["handoff_id"], status="COMPLETED", conversation_id=claim_cid))
     assert done["ok"] is True and "🏁 Wave Complete" in done["receipt_text"] and "👉 Next Up" in done["receipt_text"]
-    assert "New IDE Chat (Worktree OFF)" in done["receipt_text"]
+    assert "New IDE Chat (Environment: Local)" in done["receipt_text"]
 
     # force=False blocks IN_WORK -> SUPERSEDED; force=True allows it
     tk2 = hq.record_handoff_ticket(bg_dir, full_markdown="# T2\nBody", chars_written=12, repo_slug="demo-wave", title="T2", initial_status="IN_WORK")

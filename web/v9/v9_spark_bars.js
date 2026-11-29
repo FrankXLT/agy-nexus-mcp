@@ -170,7 +170,7 @@
     const m = (mm && mm.m) || mm || {}, CB = V9.CaliperBars || V9.SparkBars;
     if ((m.last_5h || m.last_7d) && CB && CB.renderCaliperShareBar && CB.resolveCaliperShares) {
       const cal = CB.resolveCaliperShares(m, metric || (V9.state && V9.state.metric) || "steps", bundleLive);
-      return CB.renderCaliperShareBar({ sharePct: mm.actualPct, targetPct: mm.targetPct, last5hPct: cal.pct5, last7dPct: cal.pct7, live5h: cal.live5, live7d: cal.live7, color });
+      return CB.renderCaliperShareBar({ sharePct: mm.actualPct, targetPct: mm.targetPct, last5hPct: cal.pct5, last7dPct: cal.pct7, prev5hPct: cal.prev5, prev7dPct: cal.prev7, live5h: cal.live5, live7d: cal.live7, color });
     }
     const actPct = fin(mm.actualPct, 0), tgtPct = fin(mm.targetPct, 0), actP = clampPct(actPct), tgtP = clampPct(tgtPct);
     const l24Str = mm.last24hPct != null ? `${fin(mm.last24hPct, 0).toFixed(1)}%` : "N/A";

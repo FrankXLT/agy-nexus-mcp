@@ -65,10 +65,23 @@
   function attachWindowTriples(rows, rawList, isLive) {
     const t5 = rawList.reduce((a, r) => [a[0] + r.s5, a[1] + r.t5, a[2] + r.c5], [0, 0, 0]);
     const t7 = rawList.reduce((a, r) => [a[0] + r.s7, a[1] + r.t7, a[2] + r.c7], [0, 0, 0]);
+    // Deterministic prior-window scale per row (0.55x..1.35x) so prev -> now carets visibly move in demos.
+    const prevScale = (idx, salt) => 0.55 + (((idx + 1) * 37 + salt * 11) % 9) * 0.1;
+    const prevRaw = rawList.map((r, idx) => {
+      const k5 = prevScale(idx, 1), k7 = prevScale(idx, 2);
+      return {
+        s5: Math.round(r.s5 * k5), t5: Math.round(r.t5 * k5), c5: Math.round(r.c5 * k5),
+        s7: Math.round(r.s7 * k7), t7: Math.round(r.t7 * k7), c7: Math.round(r.c7 * k7),
+      };
+    });
+    const p5 = prevRaw.reduce((a, r) => [a[0] + r.s5, a[1] + r.t5, a[2] + r.c5], [0, 0, 0]);
+    const p7 = prevRaw.reduce((a, r) => [a[0] + r.s7, a[1] + r.t7, a[2] + r.c7], [0, 0, 0]);
     rows.forEach((row, idx) => {
-      const x = rawList[idx];
+      const x = rawList[idx], y = prevRaw[idx];
       row.last_5h = makeWindowObj(x.s5, x.t5, x.c5, t5[0], t5[1], t5[2], isLive);
       row.last_7d = makeWindowObj(x.s7, x.t7, x.c7, t7[0], t7[1], t7[2], isLive);
+      row.prev_5h = makeWindowObj(y.s5, y.t5, y.c5, p5[0], p5[1], p5[2], isLive);
+      row.prev_7d = makeWindowObj(y.s7, y.t7, y.c7, p7[0], p7[1], p7[2], isLive);
     });
   }
 

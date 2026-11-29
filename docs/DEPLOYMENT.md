@@ -204,6 +204,21 @@ Keep headless resume off (`resume_headless=False`, the default) and let `send_ha
 
 ---
 
+## 5b. Hands-Off Antigravity IDE Setup
+
+Configure Antigravity IDE once so staged Waves run unattended. Under **Settings → General** set:
+
+| Setting | Value | Reason |
+| :--- | :--- | :--- |
+| **Queued Messages** | `Queue` | Follow-ups wait for the current step instead of interrupting a running tool. |
+| **Permission Preset** | `Turbo` | Whitelisted build, test, and git commands run hands-off. Clear per-project overrides (for example `Auto (Preview)`) under **Settings → Projects** — and any project-override note under **Settings → General** — because they silently override global Turbo and trigger constant prompts. |
+| **Plan Review Policy** | `Always Proceed` | Pre-scoped Waves never wait for manual plan sign-off. Type the slash command `plan` in the composer when you want an interactive plan in an un-scoped ad-hoc chat. |
+| **Browser Javascript Execution Policy** | `Request Review` | Custom browser-script automation stays gated while code, test, and terminal Waves run uninterrupted. |
+
+`praxis_cloud_review` (**API Code Review**) is annotated read-only (`readOnlyHint=true`), so the IDE never blocks it with an MCP tool-permission prompt. In the composer, use **`+ New Conversation`**, **`<Model> Medium` · `Turbo` · `Main Agent`**, Environment (`Ctrl+.`) **`Local`** (or **`New Worktree`** with the branch dropdown switched from `main` to `develop`), then paste `Run handoff <id>`.
+
+---
+
 ## 6. Viewing Request Logs & Troubleshooting
 
 Every request prints a single clean log line with zero secrets or passphrases:

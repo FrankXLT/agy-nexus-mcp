@@ -171,20 +171,31 @@ Health: Poly 4371s | 110/110 <=500L | up
 
 ---
 
-## Git Branches vs IDE Worktrees
+## Hands-Off Antigravity IDE Setup
 
-Antigravity IDE separates **which Git branch you commit to** from **where files sit on disk** (`Worktree OFF` vs `New Worktree ON`). Choosing the right mode avoids stale branches, missing `node_modules`, and duplicate installs:
+Set these four options under **Settings → General** once, so every pre-scoped Wave runs start to finish:
 
-1. **Default — `Keep Worktree OFF` (Main Workspace on `develop`)**:
-   - Use whenever no parallel Antigravity chat is editing the same repository and recent commits land on `develop`.
-   - Your changes happen directly inside the main checkout (`/projects/<repo>`), dependencies stay cached, and commits immediately move the repo forward cleanly.
-2. **Parallel Edit Only — `New Worktree ON`**:
-   - Turn on ONLY when a second active chat is modifying the same repository concurrently. Antigravity creates a temporary linked checkout (`~/.gemini/antigravity/worktrees/<repo>/<name>`) so parallel writers do not trample uncommitted edits.
+- **Queued Messages → `Queue`**: holds follow-up messages until the current step finishes instead of interrupting a running tool.
+- **Permission Preset → `Turbo`**: runs build, test, and git commands without halting. Also check **Settings → Projects** (and any project-override note under **Settings → General**) and clear per-project overrides such as `Auto (Preview)`, which silently override global Turbo and bring back constant approval prompts.
+- **Plan Review Policy → `Always Proceed`**: stops pre-scoped Waves from waiting for manual plan sign-off. When you *do* want an interactive plan in a raw ad-hoc chat, type the slash command `plan` in the composer.
+- **Browser Javascript Execution Policy → `Request Review`**: keeps custom browser-script automation gated while local code, test, and terminal Waves run uninterrupted.
+
+---
+
+## Git Branches vs IDE Worktrees (Environment: `Local` vs `New Worktree`)
+
+The New Conversation composer separates **which Git branch you commit to** from **where files sit on disk** through the **Environment** selector (`Ctrl+.`): `Local` or `New Worktree`, plus a branch dropdown. Choosing the right mode avoids stale branches, missing `node_modules`, and duplicate installs:
+
+1. **Default — `Local` (main checkout on `develop`)**:
+   - Use whenever no parallel Antigravity chat is editing the same repository.
+   - Your changes happen directly inside the main checkout (`/projects/<repo>`), dependencies stay cached, and commits immediately move `develop` forward.
+2. **Parallel Edit Only — `New Worktree`**:
+   - Pick it ONLY when a second active chat is modifying the same repository concurrently. **`New Worktree` defaults its branch dropdown to `main` (with a checkmark), so immediately switch the dropdown from `main` to `develop`**; otherwise the worktree branches off `main`.
    - Commit or merge the temporary branch into `develop` when finished, then prune it (`git worktree remove ...` + `git worktree prune`) so later runs do not fork off an old SHA.
-3. **Unmerged Side Branch — `Existing Worktree`**:
-   - Select an existing worktree only when finishing or rebasing work already sitting on an unmerged side branch inside that linked folder. `praxis_claim_handoff` warns with `STALE_WORKTREE_WARNING` automatically whenever a linked worktree falls behind `develop`.
+3. **Unmerged Side Branch — existing worktree**:
+   - Select an existing worktree only when finishing or rebasing work already sitting on an unmerged side branch. `praxis_claim_handoff` warns with `STALE_WORKTREE_WARNING` automatically whenever a linked worktree falls behind `develop`.
 
-> **Tip (`Run Advisor`)**: Every staged handoff's four-step Emoji Launch Card automatically checks active parallel chats and local branch state to recommend `Keep Worktree OFF`, `New Worktree ON`, or `Existing Worktree` before you paste `Run handoff <id>`.
+> **Tip (`Run Advisor`)**: Every staged handoff's four-step Emoji Launch Card checks active parallel chats and local branch state, then tells you which Environment to pick (`Local` or `New Worktree` → switch to `develop`) before you paste `Run handoff <id>`. Step 2 reads **`<Model> Medium` · `Turbo` · `Main Agent`**: `Main Agent` runs a pre-scoped Wave in one clean context window, without extra `swarm-orchestrator` subagent quota fan-out.
 
 ---
 

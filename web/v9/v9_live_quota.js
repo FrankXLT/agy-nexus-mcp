@@ -137,7 +137,7 @@
     return { pts, nowEl, nowRem, status: "projecting", tailEndEl: 100, tailEndRem: clampPct(remAtReset), etaSec: null };
   }
 
-  function renderMiniBurndownSvg(seriesList, primaryProj, poolKey, winLabel) {
+  function renderMiniBurndownSvg(seriesList, primaryProj, poolKey, winLabel, standby) {
     const w = 260, h = 84, padL = 24, padR = 8, padT = 8, padB = 18;
     const pw = w - padL - padR, ph = h - padT - padB;
     const px = (el) => (padL + (clampPct(el) / 100) * pw).toFixed(1);
@@ -172,30 +172,28 @@
     }).join("");
 
     let statusNote = "";
-    if (primaryProj.status === "paused") {
-      const tagX = Math.min(padL + pw - 2, Number(px(Math.min(92, (primaryProj.nowEl + 100) / 2))));
-      const tagY = Math.max(padT + 9, Math.min(padT + ph - 4, Number(py(primaryProj.nowRem)) - 4));
-      statusNote = `<text x="${tagX}" y="${tagY}" text-anchor="middle" fill="var(--text-muted)" font-size="8.5" font-weight="700" font-family="var(--font-mono)">Paused</text>`;
-    } else if (primaryProj.status === "runout") {
+    if (primaryProj.status === "runout") {
       const runX = Math.max(padL + 18, Math.min(padL + pw - 4, Number(px(primaryProj.tailEndEl))));
       statusNote = `<text x="${runX}" y="${padT + ph - 5}" text-anchor="end" fill="var(--v9-quota-near)" font-size="8.5" font-weight="700" font-family="var(--font-mono)">0%</text>`;
     }
+    const nowLabel = standby ? "" : `<text x="${nowLblX}" y="${h - 4}" text-anchor="middle" fill="var(--text-secondary)" font-size="8.5" font-weight="700" font-family="var(--font-mono)">Now</text>`;
+    const axisFinal = axisLabels.replace(/<text[^>]*>Now<\/text>/, nowLabel);
 
     return `<svg class="v9-lq-spark" viewBox="0 0 ${w} ${h}" role="img" aria-label="${esc(winLabel)} ${poolKey === "google" ? "Gemini" : "Partner"} burndown on Start to Now to Reset timeline">`
       + `${gridLines}<line x1="${padL}" y1="${padT + ph}" x2="${padL + pw}" y2="${padT + ph}" stroke="var(--border-strong)" />`
-      + `${nowLine}${curves}${statusNote}${axisLabels}</svg>`;
+      + `${standby ? "" : nowLine}${curves}${statusNote}${axisFinal}</svg>`;
   }
 
   function renderIdePoolCell({ poolKey, poolTitle, winKey, winLabel, bucket, poolObj, defWinSec, windows, isDimmed }) {
     const QC = V9.QuotaCards || {};
+    const cellTitle = `${poolTitle} ${winKey === "7d" ? "7-Day" : "5-Hour"} IDE Pool`;
     const hasBucket = Boolean(bucket && (numOrNull(bucket.remaining_pct) !== null || numOrNull(bucket.used_pct) !== null));
     const cellSeries = selectCellSeries(windows, poolKey, winKey);
     if (!hasBucket && !cellSeries.length) {
       return `
-        <section class="v9-lq-cell" data-lq-pool="${poolKey}" data-lq-win="${winKey}" aria-label="${esc(poolTitle)} ${esc(winLabel)}">
+        <section class="v9-lq-cell" data-lq-pool="${poolKey}" data-lq-win="${winKey}" aria-label="${esc(cellTitle)}">
           <div class="v9-lq-cell-head">
-            <span class="v9-lq-cell-title">${esc(poolTitle)}</span>
-            <span class="v9-lq-win-badge">${esc(winLabel)}</span>
+            <span class="v9-lq-cell-title">${esc(cellTitle)}</span>
           </div>
           <div class="v9-lq-empty">IDE Offline — waiting for quota sync</div>
         </section>`;
@@ -208,82 +206,94 @@
     const level = QC.classifyRemainingLevel ? QC.classifyRemainingLevel(rem, isCd) : "ok";
     const rst = QC.formatCompactReset ? QC.formatCompactReset(bkt) : { short: standby ? "Standby" : "Active" };
     const remTxt = QC.fmtRemText ? QC.fmtRemText(rem) : String(Math.round(rem));
-    const rstLabel = standby ? "100% left · Standby"
+    const rstLabel = standby ? "Standby"
       : (!hasReset && isCd ? "Cooldown"
         : (rst.short === "Due" ? "Due" : (hasReset && rst.short !== "Active" ? `resets in ${rst.short}` : "Active")));
     const proj = computeVelocityProjection(cellSeries[0] || { elapsed_pct: bkt.elapsed_pct ?? 0, remaining_pct: rem, previous_remaining_pct: bkt.previous_remaining_pct }, bkt, defWinSec);
     const alertBadge = proj.status === "runout"
       ? `<span class="va-pill v9-lq-alert" data-variant="status" data-state="fault" role="status">0% in ${esc(formatDurationShort(proj.etaSec))}</span>`
-      : (proj.status === "paused"
-        ? `<span class="va-pill v9-lq-paused" data-variant="tag">Paused</span>`
-        : "");
+      : "";
     const dimCls = isDimmed ? " is-dimmed" : "";
-    const remHead = standby ? "100% left" : `${esc(remTxt)}% left`;
+    const statTxt = standby ? "100% left · Standby" : `${remTxt}% left · ${rstLabel}`;
     return `
-      <section class="v9-lq-cell${dimCls}" data-lq-pool="${poolKey}" data-lq-win="${winKey}" data-proj-state="${esc(proj.status)}" aria-label="${esc(poolTitle)} ${esc(winLabel)}">
+      <section class="v9-lq-cell${dimCls}" data-lq-pool="${poolKey}" data-lq-win="${winKey}" data-level="${esc(level)}" data-proj-state="${esc(proj.status)}" aria-label="${esc(`${cellTitle}: ${statTxt}`)}">
         <div class="v9-lq-cell-head">
-          <span class="v9-lq-cell-title">${esc(poolTitle)}</span>
-          <span class="v9-lq-cell-right">${alertBadge}<span class="v9-lq-win-badge">${esc(winLabel)}</span></span>
+          <span class="v9-lq-cell-title">${esc(cellTitle)}</span>
+          <span class="v9-lq-cell-right">${alertBadge}<span class="v9-lq-stat">${esc(statTxt)}</span></span>
         </div>
-        <div class="v9-lq-stat-row">
-          <strong class="v9-lq-rem">${remHead}</strong>
-          <span class="v9-lq-rst">${esc(rstLabel)}</span>
-        </div>
-        <div class="v9-qr-prog-wrap is-clean">
-          <progress class="v9-qr-prog" data-level="${esc(level)}" value="${rem.toFixed(1)}" max="100" aria-label="${esc(`${poolTitle} ${winLabel}: ${rem.toFixed(1)}% remaining, ${rstLabel}`)}"></progress>
-        </div>
-        <div class="v9-lq-chart-wrap">${renderMiniBurndownSvg(cellSeries, proj, poolKey, winLabel)}</div>
+        <div class="v9-lq-chart-wrap">${renderMiniBurndownSvg(cellSeries, proj, poolKey, winKey, standby)}</div>
       </section>`;
+  }
+
+  function renderBudgetSvg(series, limit, winKey) {
+    const w = 260, h = 84, padL = 24, padR = 8, padT = 8, padB = 18;
+    const pw = w - padL - padR, ph = h - padT - padB;
+    const top = limit > 0 ? limit : 1;
+    const px = (el) => (padL + (clampPct(el) / 100) * pw).toFixed(1);
+    const py = (usd) => (padT + ((top - Math.max(0, Math.min(top, usd))) / top) * ph).toFixed(1);
+    const pts = (Array.isArray(series) && series.length ? series : [{ elapsed_pct: 0, remaining_usd: top }, { elapsed_pct: 100, remaining_usd: top }])
+      .map((p) => ({ el: Number(p.elapsed_pct) || 0, usd: Number(p.remaining_usd) || 0 }));
+    let d = `M${px(pts[0].el)},${py(pts[0].usd)}`;
+    for (let i = 1; i < pts.length; i += 1) d += ` H${px(pts[i].el)} V${py(pts[i].usd)}`;
+    const grid = [0, top].map((v) => `<line x1="${padL}" y1="${py(v)}" x2="${padL + pw}" y2="${py(v)}" stroke="var(--border-hairline)" stroke-dasharray="2 2" /><text x="${padL - 4}" y="${Number(py(v)) + 3}" text-anchor="end" fill="var(--text-muted)" font-size="8.5" font-family="var(--font-mono)">${esc(fmtCompactUsd(v))}</text>`).join("");
+    const gate = top > 1 ? `<line x1="${padL}" y1="${py(1)}" x2="${padL + pw}" y2="${py(1)}" stroke="var(--v9-quota-low)" stroke-width="1" stroke-dasharray="3 3" opacity="0.75" />` : "";
+    const last = pts[pts.length - 1];
+    const dot = `<circle cx="${px(last.el)}" cy="${py(last.usd)}" r="2.8" fill="var(--accent-primary)" stroke="var(--bg-surface)" stroke-width="1.1" />`;
+    const axis = `<text x="${padL}" y="${h - 4}" text-anchor="start" fill="var(--text-muted)" font-size="8.5" font-family="var(--font-mono)">${winKey === "7d" ? "-7d" : "-5h"}</text><text x="${padL + pw}" y="${h - 4}" text-anchor="end" fill="var(--text-secondary)" font-size="8.5" font-weight="700" font-family="var(--font-mono)">Now</text>`;
+    return `<svg class="v9-lq-spark" viewBox="0 0 ${w} ${h}" role="img" aria-label="Gemini API budget ${winKey === "7d" ? "7-day" : "5-hour"} remaining dollars, $1 minimum gate dashed">${grid}${gate}<path d="${d}" fill="none" stroke="var(--accent-primary)" stroke-width="1.8" stroke-linejoin="round" />${dot}<line x1="${padL}" y1="${padT + ph}" x2="${padL + pw}" y2="${padT + ph}" stroke="var(--border-strong)" />${axis}</svg>`;
   }
 
   function renderApiBudgetCell(budget, winKey) {
     const is7d = winKey === "7d";
-    const winLabel = is7d ? "7-Day" : "5-Hour";
+    const winText = is7d ? "7-Day" : "5-Hour";
+    const cellTitle = `Gemini ${winText} API Budget`;
     const configured = Boolean(budget && budget.configured !== false && budget.state !== "Not Configured");
     if (!configured) {
-      const footerHtml = is7d
-        ? `<div class="v9-lq-budget-foot"><span class="v9-lq-budget-4w">4w: — of $70</span><button type="button" id="v9BudgetLimitsBtn" class="v9-nav-btn v9-limits-btn" disabled aria-disabled="true">Limits</button></div>`
-        : `<div class="v9-lq-budget-foot"><span class="v9-lq-budget-4w">Limits: $5 / 5h</span></div>`;
       return `
-        <section class="v9-lq-cell v9-lq-budget-cell is-unconfigured" data-lq-pool="api" data-lq-win="${winKey}" aria-label="Gemini API Budget ${esc(winLabel)}">
+        <section class="v9-lq-cell v9-lq-budget-cell is-unconfigured" data-lq-pool="api" data-lq-win="${winKey}" aria-label="${esc(cellTitle)}">
           <div class="v9-lq-cell-head">
-            <span class="v9-lq-cell-title">Gemini API Budget</span>
-            <span class="v9-lq-win-badge">${esc(winLabel)}</span>
+            <span class="v9-lq-cell-title">${esc(cellTitle)}</span>
           </div>
           <div class="v9-lq-unconfigured">Not Configured — add GEMINI_API_KEY</div>
-          ${footerHtml}
         </section>`;
     }
-    const windows = budget.windows || {};
-    const w = windows[winKey] || {};
-    const w28 = windows["28d"] || {};
+    const w = (budget.windows || {})[winKey] || {};
     const limit = Number(w.limit_usd != null ? w.limit_usd : (is7d ? 20 : 5));
     const spent = Number(w.spent_usd || 0);
     const headroom = Number(w.headroom_usd != null ? w.headroom_usd : Math.max(0, limit - spent));
+    const statTxt = `${fmtUsd(headroom)} left of ${fmtCompactUsd(limit)}`;
+    const w28 = (budget.windows || {})["28d"] || {};
     const pctLeft = limit > 0 ? clampPct((headroom / limit) * 100) : (spent > 0 ? 0 : 100);
     const isLow = w.headroom_ok === false || (is7d && w28.headroom_ok === false) || budget.state === "LOW HEADROOM";
     const level = pctLeft < 10 || headroom <= 0 ? "near" : (isLow || pctLeft < 25 ? "low" : "ok");
-    const statusPill = isLow
-      ? `<span class="va-pill" data-variant="status" data-state="${level === "near" ? "fault" : "warn"}">LOW HEADROOM</span>`
-      : `<span class="va-pill v9-qr-pill is-ok" data-variant="status" data-state="nominal">OK</span>`;
-    const mainTxt = `${fmtUsd(headroom)} left · ${fmtUsd(spent)} spent`;
-    const footerHtml = is7d
-      ? `<div class="v9-lq-budget-foot"><span class="v9-lq-budget-4w">4w: ${esc(fmtCompactUsd(w28.spent_usd || 0))} of ${esc(fmtCompactUsd(w28.limit_usd != null ? w28.limit_usd : 70))}</span><button type="button" id="v9BudgetLimitsBtn" class="v9-nav-btn v9-limits-btn" aria-haspopup="dialog" aria-controls="v9BudgetLimitsDialog">Limits</button></div>`
-      : `<div class="v9-lq-budget-foot"><span class="v9-lq-budget-4w">Cap: ${esc(fmtCompactUsd(limit))} per 5h</span></div>`;
     return `
-      <section class="v9-lq-cell v9-lq-budget-cell" data-lq-pool="api" data-lq-win="${winKey}" aria-label="Gemini API Budget ${esc(winLabel)}">
+      <section class="v9-lq-cell v9-lq-budget-cell" data-lq-pool="api" data-lq-win="${winKey}" data-level="${level}" aria-label="${esc(`${cellTitle}: ${statTxt}`)}">
         <div class="v9-lq-cell-head">
-          <span class="v9-lq-cell-title">Gemini API Budget</span>
-          <span class="v9-lq-cell-right">${statusPill}<span class="v9-lq-win-badge">${esc(winLabel)}</span></span>
+          <span class="v9-lq-cell-title">${esc(cellTitle)}</span>
+          <span class="v9-lq-cell-right"><span class="v9-lq-stat">${esc(statTxt)}</span></span>
         </div>
-        <div class="v9-lq-stat-row">
-          <strong class="v9-lq-rem">${esc(mainTxt)}</strong>
-        </div>
-        <div class="v9-qr-prog-wrap is-clean">
-          <progress class="v9-qr-prog" data-level="${level}" value="${pctLeft.toFixed(1)}" max="100" aria-label="${esc(`Gemini API ${winLabel}: ${mainTxt}`)}"></progress>
-        </div>
-        ${footerHtml}
+        <div class="v9-lq-chart-wrap">${renderBudgetSvg(w.series, limit, winKey)}</div>
       </section>`;
+  }
+
+  function fuelGaugeIcon(state) {
+    if (state !== "warn" && state !== "fault") return "";
+    const col = state === "fault" ? "var(--v9-quota-near)" : "var(--v9-quota-low)";
+    const label = state === "fault" ? "Quota critically low" : "Quota running low";
+    return `<svg class="v9-lq-gauge" width="14" height="14" viewBox="0 0 16 16" role="img" aria-label="${label}" fill="none" stroke="${col}" stroke-width="1.6" stroke-linecap="round"><path d="M2 12a6 6 0 1 1 12 0"/><path d="M8 12l3-4"/></svg>`;
+  }
+
+  function renderBudgetHeaderHtml(bundle) {
+    const b = bundle && bundle.gemini_api_budget;
+    const configured = Boolean(b && b.configured !== false && b.state !== "Not Configured");
+    const w28 = (configured && b.windows && b.windows["28d"]) || {};
+    const limit28 = w28.limit_usd != null ? w28.limit_usd : 70;
+    const left28 = w28.headroom_usd != null ? w28.headroom_usd : (limit28 - Number(w28.spent_usd || 0));
+    const txt = configured ? `4-wk API: ${fmtCompactUsd(left28)} left of ${fmtCompactUsd(limit28)}` : `4-wk API: — of ${fmtCompactUsd(limit28)}`;
+    const btn = configured
+      ? `<button type="button" id="v9BudgetLimitsBtn" class="v9-nav-btn v9-limits-btn" aria-haspopup="dialog" aria-controls="v9BudgetLimitsDialog">Limits</button>`
+      : `<button type="button" id="v9BudgetLimitsBtn" class="v9-nav-btn v9-limits-btn" disabled aria-disabled="true">Limits</button>`;
+    return `<span class="v9-lq-budget-4w">${esc(txt)}</span>${btn}`;
   }
 
   function renderAdvisorHeaderHtml(bundle) {
@@ -293,12 +303,12 @@
     const pool = String(rec.pool || "").trim();
     const model = formatRunAdvisorModel(rec.model || "");
     const launchCard = String(ra.launch_card || rec.why || "").trim();
-    const pillLabel = pool ? `Run Advisor · ${pool} · ${model}` : `Run Advisor · ${model}`;
+    const pillLabel = pool ? `Use in IDE: ${model} · ${pool}` : `Use in IDE: ${model}`;
     const whyHtml = rec.why ? `<div class="v9-advisor-why">${esc(rec.why)}</div>` : "";
     const modeHtml = rec.ide_mode ? `<div class="v9-pop-label">${esc(rec.ide_mode)}</div>` : "";
     return `
       <div class="v9-advisor-wrap" id="v9RunAdvisorWrap">
-        <button type="button" id="v9RunAdvisorBtn" class="va-pill v9-advisor-pill" data-variant="chip" aria-haspopup="dialog" aria-expanded="${advisorOpen ? "true" : "false"}" aria-controls="v9RunAdvisorPopover" title="${esc(launchCard)}">${esc(pillLabel)}</button>
+        <button type="button" id="v9RunAdvisorBtn" class="v9-advisor-pill v9-advisor-text" aria-haspopup="dialog" aria-expanded="${advisorOpen ? "true" : "false"}" aria-controls="v9RunAdvisorPopover" title="${esc(launchCard)}">${esc(pillLabel)}</button>
         <div id="v9RunAdvisorPopover" class="v9-popover v9-advisor-popover${advisorOpen ? "" : " hidden"}" role="dialog" aria-label="Run Advisor Launch Card" tabindex="-1">
           <div class="v9-advisor-pop-hdr">
             <span class="v9-pop-label">Run Advisor</span>
@@ -383,22 +393,24 @@
     card.setAttribute?.("data-state", status.cardState || "nominal");
 
     const cells = [
-      renderIdePoolCell({ poolKey: "google", poolTitle: "Gemini IDE Pool", winKey: "5h", winLabel: "5h", bucket: status.hasG ? status.g5 : null, poolObj: status.gPool, defWinSec: 18000, windows, isDimmed: status.isDimmed }),
-      renderIdePoolCell({ poolKey: "claude", poolTitle: "Partner IDE Pool", winKey: "5h", winLabel: "5h", bucket: status.p5 || null, poolObj: status.pPool, defWinSec: 18000, windows, isDimmed: status.isDimmed }),
+      renderIdePoolCell({ poolKey: "google", poolTitle: "Gemini", winKey: "5h", winLabel: "5h", bucket: status.hasG ? status.g5 : null, poolObj: status.gPool, defWinSec: 18000, windows, isDimmed: status.isDimmed }),
+      renderIdePoolCell({ poolKey: "claude", poolTitle: "Partner", winKey: "5h", winLabel: "5h", bucket: status.p5 || null, poolObj: status.pPool, defWinSec: 18000, windows, isDimmed: status.isDimmed }),
       renderApiBudgetCell(bundle.gemini_api_budget, "5h"),
-      renderIdePoolCell({ poolKey: "google", poolTitle: "Gemini IDE Pool", winKey: "7d", winLabel: "7d", bucket: status.hasG ? status.gw : null, poolObj: status.gPool, defWinSec: 604800, windows, isDimmed: status.isDimmed }),
-      renderIdePoolCell({ poolKey: "claude", poolTitle: "Partner IDE Pool", winKey: "7d", winLabel: "7d", bucket: status.pw || null, poolObj: status.pPool, defWinSec: 604800, windows, isDimmed: status.isDimmed }),
+      renderIdePoolCell({ poolKey: "google", poolTitle: "Gemini", winKey: "7d", winLabel: "7d", bucket: status.hasG ? status.gw : null, poolObj: status.gPool, defWinSec: 604800, windows, isDimmed: status.isDimmed }),
+      renderIdePoolCell({ poolKey: "claude", poolTitle: "Partner", winKey: "7d", winLabel: "7d", bucket: status.pw || null, poolObj: status.pPool, defWinSec: 604800, windows, isDimmed: status.isDimmed }),
       renderApiBudgetCell(bundle.gemini_api_budget, "7d"),
     ].join("");
 
     card.innerHTML = `
       <div class="v9-lq-head">
         <div class="v9-lq-head-left">
+          ${fuelGaugeIcon(status.pillState)}
           <h2 id="v9LiveQuotaTitle" class="v9-card-title">Live Quota &amp; Burndown</h2>
-          <span class="va-pill ${status.pillCls}" data-variant="status" data-state="${esc(status.pillState)}"${status.pillAria ? ` aria-label="${esc(status.pillAria)}"` : ""}>${status.pillHtml}</span>
+          <span class="v9-lq-status" data-state="${esc(status.pillState)}"${status.pillAria ? ` aria-label="${esc(status.pillAria)}"` : ""}>${status.pillHtml}</span>
         </div>
         <div class="v9-lq-head-right">
           ${renderAdvisorHeaderHtml(bundle)}
+          ${renderBudgetHeaderHtml(bundle)}
         </div>
       </div>
       <div class="v9-lq-grid">${cells}</div>`;

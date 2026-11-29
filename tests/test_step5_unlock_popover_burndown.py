@@ -380,7 +380,8 @@ const bundle = {{ quota_and_pools: {{ active_tier_profile: "ultra-20x", active_m
     console.log(JSON.stringify({{ splitHtml, resetsHtml, whiteSvg, whiteSummary, whiteMeta, darkSvg, leg5h, p5h, leg7d, p7d, legAll }}));
     """
     out = _run_node_cjs(tmp_path, "test_cards_burndown.cjs", script)
-    assert "v9-split-caret" in out["splitHtml"] and "v9-split-guide" in out["splitHtml"]
+    assert "v9-split-caret" not in out["splitHtml"] and "v9-split-guide" in out["splitHtml"]
+    assert "Active in IDE: Carbon 4" in out["splitHtml"] and "429s" not in out["splitHtml"]
     m_5h = re.search(r'<div class="v9-tether-track" data-window="5h"[^>]*>(.*?)</div>', out["resetsHtml"], re.S)
     m_wk = re.search(r'<div class="v9-tether-track" data-window="wk"[^>]*>(.*?)</div>', out["resetsHtml"], re.S)
     assert m_5h and m_wk

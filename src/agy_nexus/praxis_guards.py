@@ -113,7 +113,7 @@ def check_stale_worktree(ws_path: str) -> dict[str, Any]:
             break
     warn = (
         f"STALE_WORKTREE_WARNING: Linked worktree branch '{branch or 'HEAD'}' is {behind} commit(s) "
-        "behind develop — switch to the main workspace (Worktree OFF) or recreate from develop."
+        "behind develop — switch to Environment `Local` (main checkout) or recreate the worktree from develop."
         if behind > 0 else ""
     )
     return {"is_linked_worktree": True, "behind_develop": behind, "branch": branch, "warning": warn}
@@ -129,7 +129,7 @@ def build_claim_warnings(workspace: str, conversation_id: str, brain_dir: Path |
     if steps >= 300 and not uncommitted and open_tasks == 0:
         out["session_seam_warning"] = (
             f"SESSION_SEAM_WARNING: Claiming chat has {steps} steps on a clean repo — "
-            "consider opening a New IDE Chat (Worktree OFF) before starting a big Wave."
+            "consider opening a New IDE Chat (Environment: Local) before starting a big Wave."
         )
     wt = check_stale_worktree(workspace)
     if wt.get("warning"):
@@ -171,9 +171,9 @@ def build_wave_complete_receipt(
     g_txt = f"{g_pct:.0f}% weekly" if g_pct is not None else "n/a"
     p_txt = f"{p_pct:.0f}% weekly" if p_pct is not None else "n/a"
     next_up = (
-        f"Open a **New IDE Chat (Worktree OFF)** for the next Wave (current chat at {steps} steps >= 220)."
+        f"Open a **New IDE Chat (Environment: Local)** for the next Wave (current chat at {steps} steps >= 220)."
         if steps >= 220
-        else f"Stay in current IDE chat (Worktree OFF, {steps} steps) or check Nexus Server for next Wave."
+        else f"Stay in current IDE chat (Environment: Local, {steps} steps) or check Nexus Server for next Wave."
     )
     summary = (
         f"🏁 Wave Complete — {hid_lbl} · {steps} steps\n"

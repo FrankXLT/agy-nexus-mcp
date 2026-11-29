@@ -49,7 +49,8 @@ def test_step6_partner_mode_resolution_and_footer(monkeypatch) -> None:
     assert "Mandatory 4-Step Execution Lifecycle" in partner and "Partner-Conserving Dispatch" in partner
     assert "`claude-specialist` (`model='inherit'`)" in partner and "claude-sentinel" in partner
     assert "`neon-surgeon` (`model='pro'`" not in partner
-    assert "on Gemini-led tabs, pair `argon-sentinel` + `carbon-sentinel`" in partner
+    assert "Main Agent Direct" in partner and "`model='pro'` or `model='flash'` subagent" in partner and "plan-mode approval" in partner
+    assert "`flash-auditor` call" not in partner and "delegate `pytest`" not in partner
     wake = ht.build_existing_session_lifecycle_text("plan", "feature_update", body, "GATE", partner_mode=True)
     assert "Partner-Conserving" in wake and "claude-specialist" in wake and wake.endswith("Gate: GATE")
 

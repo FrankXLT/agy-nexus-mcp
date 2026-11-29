@@ -142,6 +142,7 @@ _THIN_COORDINATOR_LAW = (
 
 
 _PARTNER_ROLE_NAMES = ("claude-specialist", "claude-sentinel")
+_DIRECT_ROLE_NAMES = ("main-agent", "main_agent", "main agent")
 
 
 def is_partner_conservation_active(quota_and_pools: dict | None = None, today_iso: str | None = None) -> bool:
@@ -158,23 +159,21 @@ def is_partner_conservation_active(quota_and_pools: dict | None = None, today_is
 
 
 def resolve_partner_mode(target_agent_role: str = "", quota_and_pools: dict | None = None) -> bool:
-    """Partner dispatch applies for explicit claude-specialist/sentinel targets or Google weekly conservation."""
+    """Direct (no Google subagent dispatch) lifecycle applies for explicit Main Agent / claude-specialist / claude-sentinel targets, or whenever Google weekly conservation is active."""
     role = (target_agent_role or "").strip().lower().strip("`")
-    return role in _PARTNER_ROLE_NAMES or is_partner_conservation_active(quota_and_pools)
+    return role in _PARTNER_ROLE_NAMES or role in _DIRECT_ROLE_NAMES or is_partner_conservation_active(quota_and_pools)
 
 
 _PARTNER_DISPATCH_BLOCK = (
-    "2. **Implement (Partner-Conserving Dispatch — Google weekly runway low or Claude specialist requested)**: Do **NOT** spawn Google Pro surgeons "
-    "(`neon-surgeon`, `argon-surgeon`, `argon-architect`). Delegate `1–2` owned files per dispatch (`40–80` target steps, hard `<= 120` cap, `<= 500L`/file, `650L` ceiling, functions `<= 100L`):\n"
-    "   - `claude-specialist` (`model='inherit'`): primary multi-file implementer on a genuinely Claude-led session (Anti-Masquerade: `inherit` resolves to the active tab's model).\n"
-    "   - `flash-surgeon` / `hydrogen-surgeon` (`model='flash'`): mechanical edits, tests, docs, version bumps, everyday wiring (Google Flash pool).\n"
-    "   Update `docs/WORKFLOWS.md` whenever behavior changes.\n"
-    "3. **Audit (`flash-auditor` & Mode B Dual-Review)**: Invoke `flash-auditor` (`model='flash'`, `40–80` steps) for bounded-flag test/lint/self-test (and `visual_matrix` when UI changed). "
-    "Prefer Mode B `/dual-review` pairing `claude-sentinel` (`model='inherit'`) + `argon-sentinel` (`model='pro'`) only on a genuinely Claude-led session (on Gemini-led tabs, pair `argon-sentinel` + `carbon-sentinel`), strictly shell-free read-only scoped to `review_diff.patch` + touched `Lstart-Lend` spans. Never fall back to `\"research\"` / `\"self\"`.\n"
+    "2. **Implement (Main Agent Direct — Partner-Conserving, Gemini IDE Pool at 0% spend)**: Execute the Wave directly in Main Agent; do **NOT** spawn any `model='pro'` or `model='flash'` subagent "
+    "(`neon-surgeon`, `argon-surgeon`, `argon-architect`, `flash-surgeon`, `hydrogen-surgeon`, `flash-scout`, `flash-auditor`) and do **NOT** pause for plan-mode approval (pre-scoped handoffs proceed immediately; slash `plan` is for raw ad-hoc chats only). "
+    "Keep files `<= 500L` (`650L` ceiling, functions `<= 100L`) and update `docs/WORKFLOWS.md` whenever behavior changes.\n"
+    "   - Optional delegation: only `claude-specialist` (`model='inherit'`) for `1–2` owned files (`40–80` target steps, hard `<= 120` cap) on a genuinely Claude-led session (Anti-Masquerade: `inherit` resolves to the active tab's model).\n"
+    "3. **Verify (Main Agent Direct)**: Run `pytest` + `--self-test` + `agy-visual-matrix` directly with bounded flags. For review use the read-only API Code Review (`praxis_cloud_review`) and, if needed, Mode B `claude-sentinel` (`model='inherit'`) on a genuinely Claude-led session. Never fall back to `\"research\"` / `\"self\"` or any Google subagent.\n"
 )
 
 _PARTNER_VISUAL_STEP = (
-    "4. **Visual & Preview Gate**: If any `.html`, `.css`, or frontend `.js` files were modified, delegate `pytest` + `agy-visual-matrix --matrix ...` together in **one bounded `flash-auditor` call** across `390px` / `860px` / `1440px`. "
+    "4. **Visual & Preview Gate**: If any `.html`, `.css`, or frontend `.js` files were modified, run `agy-visual-matrix --matrix ...` directly in Main Agent across `390px` / `860px` / `1440px` (no `flash-auditor`). "
     "When `allow_chained_publish=False`, halt at local staging + preview without pushing (restart `ag-bridge-mcp` whenever Python/web files change).\n"
 )
 
@@ -201,7 +200,7 @@ def build_execution_lifecycle_footer(eff_exec_mode: str, eff_handoff_mode: str, 
             "\n---\n\n"
             "## Mandatory 4-Step Execution Lifecycle & Thin-Coordinator Verification Gate (Partner-Conserving Dispatch)\n\n"
             f"- {_THIN_COORDINATOR_LAW}\n\n"
-            "1. **Scout (`agy-praxis-mcp` / Serena LSP / `flash-scout`)**: Read attached `SKILL.md` contracts first. Use `agy-praxis-mcp` (`polyglot_map`, `polyglot_search`, `polyglot_outline`) or `serena` LSP directly when `< 3` files; delegate reconnaissance across `3+` unfamiliar modules to `flash-scout` (`model='flash'`, `20–50` steps).\n"
+            "1. **Direct Scout (`agy-praxis-mcp` / Serena LSP)**: Read attached `SKILL.md` contracts first and inspect target spans directly in Main Agent via `agy-praxis-mcp` (`polyglot_map`, `polyglot_search`, `polyglot_outline`) or `serena` LSP. Do **NOT** spawn `flash-scout`.\n"
             + _PARTNER_DISPATCH_BLOCK
             + _PARTNER_VISUAL_STEP
         )
@@ -243,7 +242,7 @@ def build_existing_session_lifecycle_text(
         return (
             "Follow the Partner-Conserving 4-Step Execution Lifecycle (Thin-Coordinator Hybrid):\n"
             f"- {_THIN_COORDINATOR_LAW}\n"
-            "1. Scout: Read attached SKILL.md contracts first; use agy-praxis-mcp or serena LSP directly when < 3 files, or delegate 3+ unfamiliar modules to flash-scout (model='flash', 20-50 steps).\n"
+            "1. Scout: Read attached SKILL.md contracts first and inspect target spans directly in Main Agent via agy-praxis-mcp or serena LSP (do not spawn flash-scout).\n"
             + _PARTNER_DISPATCH_BLOCK
             + _PARTNER_VISUAL_STEP
             + f"Gate: {gate_directive}"

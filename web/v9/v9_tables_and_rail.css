@@ -81,6 +81,19 @@
   }
   .v9-caliper-5h { inset-block-start: -6px; color: var(--text-primary); z-index: 4; }
   .v9-caliper-7d { inset-block-end: -6px; color: var(--text-secondary); z-index: 3; }
+  .v9-caliper-prev {
+    position: absolute; inline-size: 8px; block-size: 6px; transform: translateX(-4px);
+    display: inline-flex; align-items: center; justify-content: center;
+    color: var(--text-muted); opacity: 0.7; z-index: 2;
+  }
+  .v9-caliper-prev.is-5h { inset-block-start: -6px; }
+  .v9-caliper-prev.is-7d { inset-block-end: -6px; }
+  .v9-caliper-tether {
+    position: absolute; block-size: 0; border-block-start: 1px dashed var(--text-muted); opacity: 0.65; z-index: 1;
+    pointer-events: none;
+  }
+  .v9-caliper-tether.is-5h { inset-block-start: -3px; }
+  .v9-caliper-tether.is-7d { inset-block-end: -3px; }
   .v9-spk-val {
     display: inline-flex; align-items: center; justify-content: flex-end; flex: 0 0 auto; gap: 0.22rem;
     font-family: var(--font-mono); font-size: var(--ts-xs); color: var(--text-secondary);
@@ -93,6 +106,23 @@
   .v9-cap-flag.is-fault { color: var(--status-danger); background: var(--status-err-bg); }
   .v9-cap-flag.is-warn { color: var(--status-warn); background: var(--status-warn-bg); }
   .v9-cap-flag.is-muted { color: var(--text-muted); background: var(--bg-elevated); border-color: var(--border-subtle); }
+  .v9-cap-note { display: inline-flex; align-items: center; gap: 3px; margin-inline-start: 4px; color: var(--text-muted); font-size: 11px; white-space: nowrap; }
+  .v9-cap-note svg { flex: none; color: var(--status-warn); }
+  .v9-adj-pill.is-plain { border: 0; background: transparent; padding: 0; color: var(--text-secondary); }
+  .v9-sub-more { display: inline-block; margin-inline-start: 3px; padding: 0 4px; border-radius: 999px; font-size: 11px; color: var(--text-muted); background: var(--bg-elevated); cursor: help; }
+  .v9-err-cell { color: var(--text-muted); }
+  .v9-err-cell.has-errors { color: var(--status-warn); font-weight: 600; }
+  .v9-stage .va-kpi-gauge-grid.is-two-up { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .v9-workload-split { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 0.45rem 1rem; min-inline-size: 0; }
+  .v9-workload-col { display: flex; flex-direction: column; gap: 0.28rem; min-inline-size: 0; }
+  .v9-workload-col .va-kpi-gauge-val { font-size: clamp(1rem, 2.2vw, 1.3rem); overflow-wrap: anywhere; }
+  .v9-err-strip { display: block; inline-size: 100%; block-size: 90px; margin-block-end: 0.5rem; }
+  .v9-err-calm { padding: 0.65rem 0.8rem; border: 1px solid var(--border-hairline); border-radius: var(--radius-inner, 4px); background: var(--bg-elevated); color: var(--text-secondary); font-size: var(--ts-sm); }
+  .v9-proj-summary { color: var(--text-muted); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; max-inline-size: 36ch; }
+  @media (max-width: 1099px) {
+    .v9-stage .v9-tbl-actions { flex-wrap: wrap; justify-content: flex-end; gap: 4px; min-inline-size: 0; }
+    .v9-stage .v9-tbl-actions .v9-tbl-btn { min-inline-size: 0; padding-inline: 0.45rem; }
+  }
   .v9-table-legend {
     display: flex; flex-wrap: wrap; align-items: center; gap: 0.3rem 0.65rem;
     padding: 0.34rem 0.6rem; border-block-end: 1px solid var(--border-subtle);
@@ -164,6 +194,10 @@
 @layer utilities {
   .v9-sr-only {
     position: absolute; inline-size: 1px; block-size: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap;
+  }
+
+  @media (max-width: 759px) {
+    .v9-stage .va-kpi-gauge-grid.is-two-up, .v9-workload-split { grid-template-columns: minmax(0, 1fr); }
   }
 
   @media (max-width: 1099px) {

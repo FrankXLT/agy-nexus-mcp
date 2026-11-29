@@ -148,8 +148,8 @@
     if (!psr || psr.live !== true) return { html: "", tipPart: "" };
     const mKey = metric === "cost" ? "cost" : (metric === "tokens" ? "tokens" : "steps");
     const items = [
-      ["5h", "▾ 5h", psr["5h"]],
-      ["7d", "△ 7d", psr["7d"]],
+      ["5h", "5h", psr["5h"]],
+      ["7d", "7d", psr["7d"]],
     ].map(([winKey, badge, winObj]) => {
       const slot = winObj && typeof winObj === "object" ? winObj[mKey] : null;
       if (!slot || typeof slot !== "object") return null;
@@ -175,8 +175,7 @@
     const sp = derivePoolSplit(bundle, metric);
     const tier = String(qp.active_tier_profile || "ultra-20x");
     const tierHtml = tier.startsWith("ultra-")
-      ? `<span class="v9-tier-pfx">ultra-</span>${V9.escHtml(tier.slice(6))}` : V9.escHtml(tier);
-    const tot429 = Number((pools.google && pools.google.total_429_count) || 0) + Number((pools.claude && pools.claude.total_429_count) || 0);
+      ? `Ultra ${V9.escHtml(tier.slice(6))}` : V9.escHtml(tier);
     const mainShort = shortModelName(qp.active_mainchat_model);
     const metricLbl = metric === "cost" ? "$ Cost" : (metric === "tokens" ? "Tokens" : "Steps");
     const recent = renderRecentPoolSplit(bundle, metric);
@@ -203,13 +202,12 @@
           <span class="v9-split-side is-partner"><strong class="v9-split-pct">${sp.pPct.toFixed(1)}%</strong> <span class="v9-split-lbl">Partner</span></span>
         </div>
         <div class="v9-split-bar-wrap" role="img" aria-label="${V9.escHtml(tip)}">
-          <span class="v9-split-caret" style="inset-inline-start:${sp.gTgt.toFixed(1)}%">${CARET_SVG}</span>
           <div class="v9-split-track">${fillsHtml}</div>
           <span class="v9-split-guide" style="inset-inline-start:${sp.gTgt.toFixed(1)}%"></span>
         </div>
         ${recent.html}
         <div class="va-kpi-gauge-stats v9-kpi-foot">
-          <span>${V9.escHtml(mainShort)} · ${tierHtml} · 429s: ${tot429}</span>
+          <span>Active in IDE: ${V9.escHtml(mainShort)} · Plan: ${tierHtml}</span>
         </div>
       </div>`;
   }

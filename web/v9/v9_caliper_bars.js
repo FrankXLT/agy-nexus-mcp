@@ -23,10 +23,25 @@
     const live7 = bundleLive !== false && (!l7 || l7.live !== false);
     const pct5 = l5 && live5 ? fin(l5[pk] != null ? l5[pk] : l5.share_pct, 0) : 0;
     const pct7 = l7 && live7 ? fin(l7[pk] != null ? l7[pk] : l7.share_pct, 0) : 0;
-    return { live5, live7, pct5, pct7 };
+    const p5 = row && row.prev_5h;
+    const p7 = row && row.prev_7d;
+    const prev5 = p5 && live5 ? fin(p5[pk] != null ? p5[pk] : p5.share_pct, 0) : 0;
+    const prev7 = p7 && live7 ? fin(p7[pk] != null ? p7[pk] : p7.share_pct, 0) : 0;
+    return { live5, live7, pct5, pct7, prev5, prev7 };
   }
 
-  function renderCaliperShareBar({ sharePct, targetPct, last5hPct, last7dPct, live5h, live7d, color, guideLabel, extraTip }) {
+  // Muted gray previous caret joined to the current caret by a gray dashed tether (skipped for 0% -> 0% idle pairs).
+  function renderPrevTether(kind, prevPct, curPct, enabled) {
+    const p = fin(prevPct, 0), c = fin(curPct, 0);
+    if (!enabled || (p <= 0 && c <= 0) || Math.abs(p - c) < 0.05) return "";
+    const lo = clampPct(Math.min(p, c)), hi = clampPct(Math.max(p, c));
+    const svg = kind === "5h" ? CALIPER_5H_SVG : CALIPER_7D_SVG;
+    const lbl = `${kind} share was ${p.toFixed(1)}%, now ${c.toFixed(1)}%`;
+    return `<span class="v9-caliper-tether is-${kind}" style="inset-inline-start:${lo.toFixed(1)}%;inline-size:${(hi - lo).toFixed(1)}%" aria-hidden="true"></span>`
+      + `<span class="v9-caliper-prev is-${kind}" style="inset-inline-start:${clampPct(p).toFixed(1)}%" role="img" aria-label="${esc(lbl)}" title="${esc(lbl)}">${svg}</span>`;
+  }
+
+  function renderCaliperShareBar({ sharePct, targetPct, last5hPct, last7dPct, prev5hPct, prev7dPct, live5h, live7d, color, guideLabel, extraTip }) {
     const actPct = fin(sharePct, 0);
     const actP = clampPct(actPct);
     const hasTgt = targetPct != null && Number.isFinite(Number(targetPct));
@@ -45,7 +60,9 @@
     if (hasTgt) parts.push(`${guideLabel || "Guide"}: ${tgtPct.toFixed(0)}%`);
     if (extraTip) parts.push(extraTip);
     const tip = parts.join(" · ");
-    return `<div class="v9-spk v9-spk-inline" data-caliper="1" title="${esc(tip)}"><span class="v9-spk-track" role="img" aria-label="${esc(tip)}"><span class="v9-spk-rail"><span class="v9-caret-fill" style="inline-size:${actP.toFixed(1)}%;background:${esc(safeCol(color))}"></span>${tgtPin}${cal5}${cal7}</span></span><span class="v9-spk-val">${actPct.toFixed(1)}%</span></div>`;
+    const prevT5 = renderPrevTether("5h", prev5hPct, p5, prev5hPct != null && live5h !== false);
+    const prevT7 = renderPrevTether("7d", prev7dPct, p7, prev7dPct != null && live7d !== false);
+    return `<div class="v9-spk v9-spk-inline" data-caliper="1" title="${esc(tip)}"><span class="v9-spk-track" role="img" aria-label="${esc(tip)}"><span class="v9-spk-rail"><span class="v9-caret-fill" style="inline-size:${actP.toFixed(1)}%;background:${esc(safeCol(color))}"></span>${tgtPin}${prevT5}${prevT7}${cal5}${cal7}</span></span><span class="v9-spk-val">${actPct.toFixed(1)}%</span></div>`;
   }
 
   function formatSubagentRecentModels(item, bundleLive) {
@@ -93,7 +110,46 @@
     return `<div class="v9-proj-recent-strip" title="${esc(tip)}">${pill}${tags}</div>`;
   }
 
-  const exports = { resolveCaliperShares, renderCaliperShareBar, formatSubagentRecentModels, renderProjectPoolSplitHtml };
+  // One clean primary model per subagent role; "+N" badge (with full tooltip) only when more than one model ran.
+  function formatPrimaryModel(item, bundleLive) {
+    const rm = formatSubagentRecentModels(item, bundleLive);
+    const labels = [];
+    const recent = item && item.recent_models;
+    if (recent && typeof recent === "object") {
+      ["5h", "7d"].forEach((w) => (recent[w] || []).forEach((x) => {
+        const l = String((x && (x.label || x.model_key)) || "").trim();
+        if (l && !labels.includes(l)) labels.push(l);
+      }));
+    }
+    const primary = String((item && (item.dominant_model_label || item.dominant_model_key)) || labels[0] || "").trim() || "—";
+    const extra = Math.max(0, labels.filter((l) => l !== primary).length);
+    const badge = extra > 0 ? ` <span class="v9-sub-more" title="${esc(rm.fullTip)}">+${extra}</span>` : "";
+    return { html: `<span class="v9-sub-primary" title="${esc(rm.fullTip)}">${esc(primary)}</span>${badge}`, text: primary, adjStatus: rm.adjStatus, fullTip: rm.fullTip };
+  }
+
+  function renderOverCapNote(count, fallbackOver) {
+    const n = Number(count || 0);
+    if (n <= 0 && !fallbackOver) return "";
+    const txt = n > 0 ? `${n} over cap` : "over cap";
+    const tip = n > 0 ? `${n} run(s) over the >120-step cap` : "A run went over the >120-step cap";
+    return ` <span class="v9-cap-note" title="${esc(tip)}"><svg width="10" height="10" viewBox="0 0 16 16" fill="none" aria-hidden="true"><path d="M8 2.2L14.4 13.4H1.6L8 2.2Z" stroke="currentColor" stroke-width="1.5" stroke-linejoin="round"/><path d="M8 6.6v3M8 11.6v.1" stroke="currentColor" stroke-width="1.5" stroke-linecap="round"/></svg>${esc(txt)}</span>`;
+  }
+
+  // Plain muted second line for Top Projects cells: "59 sess · 63% G, 37% P · Top: Sonnet" (no bordered pills).
+  function renderProjectSummaryLine(proj, actSess, totSess, bundleLive, avgTxt) {
+    const base = `${actSess}/${totSess} sess`;
+    const rps = proj && proj.recent_pool_split;
+    const liveOk = bundleLive !== false && (!proj || !proj.last_5h || proj.last_5h.live !== false);
+    const pick = (w) => w && ((fin(w.google_pct, 0) + fin(w.partner_pct, 0)) > 0 || (Array.isArray(w.top_models) && w.top_models.length > 0));
+    const w = rps && liveOk ? (pick(rps["5h"]) ? rps["5h"] : (pick(rps["7d"]) ? rps["7d"] : null)) : null;
+    if (!w) return `${base} · ${avgTxt}/d avg`;
+    const top = (w.top_models || [])[0];
+    const topLbl = top ? String(top.label || top.model_key || "").replace(/^(Claude|Gemini 4)\s+/i, "").replace(/\s+\d(\.\d)*$/, "").trim() : "";
+    const split = `${Math.round(fin(w.google_pct, 0))}% G, ${Math.round(fin(w.partner_pct, 0))}% P`;
+    return `${base} · ${split}${topLbl ? ` · Top: ${topLbl}` : ""}`;
+  }
+
+  const exports = { resolveCaliperShares, renderCaliperShareBar, formatSubagentRecentModels, formatPrimaryModel, renderOverCapNote, renderProjectPoolSplitHtml, renderProjectSummaryLine };
   V9.CaliperBars = exports;
   V9.SparkBars = Object.assign(V9.SparkBars || {}, exports);
 })();

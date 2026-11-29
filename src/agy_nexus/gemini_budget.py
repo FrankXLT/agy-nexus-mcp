@@ -110,16 +110,37 @@ def _window_spend(ledger: dict[str, Any], now: float, *, exclude_hold: str = "")
     return out
 
 
+def _spend_series(ledger: dict[str, Any], now: float, secs: int, lim_micros: int) -> list[dict[str, float]]:
+    """Return [{elapsed_pct, remaining_usd}] across the rolling window (0 = window start, 100 = now)."""
+    start = now - secs
+    entries = sorted(
+        ((float(e.get("ts") or 0), int(e.get("micros") or 0)) for e in ledger["entries"]),
+        key=lambda t: t[0],
+    )
+
+    def remaining_at(t: float) -> float:
+        used = sum(m for ts, m in entries if t - secs < ts <= t)
+        return round(max(0, lim_micros - used) / MICROS, 4)
+
+    stamps = [start] + [ts for ts, _m in entries if start < ts < now] + [now]
+    return [
+        {"elapsed_pct": round(max(0.0, min(100.0, (t - start) / secs * 100)), 2), "remaining_usd": remaining_at(t)}
+        for t in stamps
+    ]
+
+
 def _summarize(ledger: dict[str, Any], now: float) -> dict[str, Any]:
     spent = _window_spend(ledger, now)
     windows: dict[str, Any] = {}
-    for name in WINDOWS:
+    for name, secs in WINDOWS.items():
         lim = int(ledger["limits_micros"][name])
         headroom = lim - spent[name]
         windows[name] = {
             "limit_usd": round(lim / MICROS, 2), "spent_usd": round(spent[name] / MICROS, 2),
             "headroom_usd": round(headroom / MICROS, 2), "headroom_ok": headroom >= MIN_HEADROOM_MICROS,
         }
+        if name in ("5h", "7d"):
+            windows[name]["series"] = _spend_series(ledger, now, secs, lim)
     return windows
 
 

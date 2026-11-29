@@ -56,7 +56,7 @@ PWA_ASSETS: dict[str, bytes] = {
         "v9/v9_caliper_bars.js", "v9/v9_demo_docs.js", "v9/v9_demo_quota.js", "v9/v9_demo_recent.js",
         "v9/v9_demo_adapter.js", "v9/v9_catalog_banner.js", "v9/v9_billing.js",
         "v9/v9_burndown.js", "v9/v9_charts.js", "v9/v9_heatmap.js", "v9/v9_quota_cards.js",
-        "v9/v9_budget_limits.js", "v9/v9_live_quota.js",
+        "v9/v9_budget_limits.js", "v9/v9_errors_card.js", "v9/v9_live_quota.js",
         "v9/v9_analytics.js", "v9/v9_project_view.js", "v9/v9_hierarchy.js", "v9/v9_markdown.js",
         "v9/v9_workspace.js", "v9/v9_gallery.js", "v9/v9_lightbox.js", "v9/v9_relay_helpers.js",
         "v9/v9_relay.js", "v9/v9_app.js", "v9/vendor/echarts.min.js",
