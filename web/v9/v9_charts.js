@@ -400,7 +400,10 @@
   }
 
   function renderAllCharts(b) {
-    if (!b) return;
+    if (!b) {
+      V9.Burndown?.dispose?.();
+      return;
+    }
     const t = themeSpec();
     const host1 = document.getElementById("v9ModelChart");
     const cadHost = document.getElementById("v9CadenceChart");
@@ -437,6 +440,7 @@
     if (cadFoot) cadFoot.textContent = cadPkg.footNote;
 
     disposeOrRenderHost("v9WireScatterWrap", wirePkg.opt, "Warming up — 0 samples collected");
+    V9.Burndown?.renderBurndown?.(b);
   }
 
   function hostNeedsSync(id, optional) {
@@ -469,6 +473,7 @@
     [pendingMap, resizeMap].forEach((m) => { m.forEach((fn) => { if (typeof fn === "function") fn(); }); m.clear(); });
     chartMap.forEach((c) => { if (c && !c.isDisposed()) c.dispose(); });
     chartMap.clear();
+    V9.Burndown?.dispose?.();
   }
 
   V9.Charts = { renderAllCharts, syncChartsOnLayout, disposeAll, scheduleRealign, highlightSeries };

@@ -14,6 +14,14 @@ from agy_nexus.telemetry_scanner import WIRE_TELEMETRY_RING
 
 
 @pytest.fixture(autouse=True)
+def hermetic_partner_quota(monkeypatch: pytest.MonkeyPatch) -> None:
+    """Keep handoff lifecycle tests independent of the workstation's live Google/Partner quota."""
+    import agy_nexus.handoff as handoff_mod
+
+    monkeypatch.setattr(handoff_mod, "get_live_quota_and_pool_status", lambda *a, **k: None)
+
+
+@pytest.fixture(autouse=True)
 def isolate_session_state(tmp_path: Path) -> Iterator[None]:
     """Snapshot SESSION_STATE, WIRE_TELEMETRY_RING, STATE_FILE, and AGY_BG_DIR to temporary per-test paths."""
     orig_state_file = cfg.STATE_FILE

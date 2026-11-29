@@ -8,6 +8,7 @@ import fcntl
 import json
 import os
 from pathlib import Path
+import posixpath
 import re
 from typing import Any, Iterator
 
@@ -26,6 +27,40 @@ def slugify_token(value: str, fallback: str = "general", max_len: int = 36) -> s
     return (cleaned[:max_len].rstrip("-") if cleaned else fallback) or fallback
 
 
+def _strip_ws_uri(workspace_path: str) -> str:
+    """Strip file:// scheme, normalize slashes, and trim trailing slash."""
+    raw = (workspace_path or "").strip()
+    if not raw:
+        return ""
+    if raw.startswith("file://"):
+        raw = raw[7:]
+    raw = raw.replace("\\", "/")
+    return raw.rstrip("/") if raw != "/" else raw
+
+
+def extract_worktree_repo_segment(workspace_path: str) -> str:
+    """Extract raw `<seg>` after `/worktrees/` without slugifying (preserving dots, underscores, and case)."""
+    raw = _strip_ws_uri(workspace_path)
+    if not raw:
+        return ""
+    norm = posixpath.normpath(raw)
+    if norm == ".":
+        return ""
+    m = re.search(r"(?:^|/)worktrees/([^/]+)", norm)
+    if not m:
+        return ""
+    seg = m.group(1).strip()
+    if not seg or seg.startswith("."):
+        return ""
+    return seg
+
+
+def extract_worktree_repo_slug(workspace_path: str) -> str:
+    """Extract normalized repo slug when workspace_path points into a `.../worktrees/<repo_slug>` tree."""
+    seg = extract_worktree_repo_segment(workspace_path)
+    return slugify_token(seg, "", 36) if seg else ""
+
+
 def normalize_repo_slug(
     workspace_path: str = "",
     project_name: str = "",
@@ -33,8 +68,11 @@ def normalize_repo_slug(
     umbrella_roots: set[Path] | None = None,
 ) -> str:
     """Derive canonical repository slug for `<repo-slug>-NN` ticket numbering."""
-    ws_clean = (workspace_path or "").strip().rstrip("/")
+    ws_clean = _strip_ws_uri(workspace_path)
     if ws_clean:
+        wt_slug = extract_worktree_repo_slug(ws_clean)
+        if wt_slug:
+            return wt_slug
         p = Path(ws_clean)
         try:
             resolved = p.resolve()
@@ -48,6 +86,121 @@ def normalize_repo_slug(
     if (project_name or "").strip():
         return slugify_token(project_name, "general", 36)
     return "general"
+
+
+def _parse_workspace_uris(raw: Any) -> list[str]:
+    """Parse JSON list or string workspace_uris value into stripped URI strings."""
+    if isinstance(raw, list):
+        return [str(u).strip() for u in raw if str(u or "").strip()]
+    if isinstance(raw, str):
+        s = raw.strip()
+        if not s:
+            return []
+        if s.startswith("["):
+            try:
+                loaded = json.loads(s)
+                if isinstance(loaded, list):
+                    return [str(u).strip() for u in loaded if str(u or "").strip()]
+            except Exception:
+                return []
+        return [s]
+    return []
+
+
+def _build_repo_context(
+    source: str, workspace_path: str = "", project_id: str = "", *, config_dir: Path | None = None
+) -> dict[str, str] | None:
+    """Normalize a workspace/project pair into `{source, workspace_path, repo_slug, project_id}`."""
+    ws_clean = _strip_ws_uri(workspace_path)
+    pid_clean = (project_id or "").strip()
+    raw_wt = extract_worktree_repo_segment(ws_clean) if ws_clean else ""
+    wt_slug = slugify_token(raw_wt, "", 36) if raw_wt else ""
+    repo_slug = wt_slug or (normalize_repo_slug(workspace_path=ws_clean) if ws_clean else "")
+    probe = raw_wt or ws_clean or pid_clean
+    if probe:
+        try:
+            from agy_nexus import lane_guard
+            info = lane_guard.resolve_project_identity(probe, config_dir=config_dir, require_existing_dir=False)
+            if info:
+                info_pid = str(info.get("project_id") or "").strip()
+                if info_pid and (not pid_clean or pid_clean.startswith("ws:")):
+                    pid_clean = info_pid
+                if not repo_slug or repo_slug == "general":
+                    repo_slug = slugify_token(str(info.get("slug") or ""), "", 36)
+        except Exception:
+            pass
+    if not ws_clean and not repo_slug and not pid_clean:
+        return None
+    return {"source": source, "workspace_path": ws_clean, "repo_slug": repo_slug, "project_id": pid_clean}
+
+
+def _lookup_conv_ws_and_pid(conv_id: str) -> tuple[list[str], str]:
+    """Read workspace paths and project_id for conv_id from SESSION_STATE and read-only SQLite."""
+    ws_candidates: list[str] = []
+    pid = ""
+    try:
+        import agy_nexus.config as cfg
+        state = cfg.SESSION_STATE
+        slot = (state.get("active_contexts") or {}).get(conv_id)
+        if isinstance(slot, dict):
+            if slot.get("workspace"):
+                ws_candidates.append(str(slot["workspace"]).strip())
+            ws_candidates.extend(_parse_workspace_uris(slot.get("workspace_uris")))
+            pid = str(slot.get("project_id") or "").strip()
+        ws_map_val = str((state.get("session_workspace_map") or {}).get(conv_id) or "").strip()
+        if ws_map_val:
+            ws_candidates.append(ws_map_val)
+        ws_candidates.extend(_parse_workspace_uris((state.get("session_workspace_uris_map") or {}).get(conv_id)))
+        if not pid:
+            pid = str((state.get("session_project_map") or {}).get(conv_id) or "").strip()
+        if (not ws_candidates or not pid) and cfg.AGY_DB_FILE.is_file():
+            import sqlite3
+            con = sqlite3.connect(f"file:{cfg.AGY_DB_FILE}?mode=ro", uri=True, timeout=2.0)
+            try:
+                row = con.execute(
+                    "SELECT project_id, workspace_uris FROM conversation_summaries WHERE conversation_id = ? LIMIT 1",
+                    (conv_id,),
+                ).fetchone()
+                if row:
+                    db_pid = str(row[0] or "").strip()
+                    if db_pid and not pid:
+                        pid = db_pid
+                    ws_candidates.extend(_parse_workspace_uris(row[1]))
+            finally:
+                con.close()
+    except Exception:
+        pass
+    deduped: list[str] = []
+    seen: set[str] = set()
+    for raw_ws in ws_candidates:
+        norm_ws = _strip_ws_uri(raw_ws)
+        if norm_ws and norm_ws not in seen:
+            seen.add(norm_ws)
+            deduped.append(norm_ws)
+    return deduped, pid
+
+
+def resolve_caller_repo_contexts(
+    workspace: str = "", conversation_id: str = "", *, config_dir: Path | None = None
+) -> list[dict[str, str]]:
+    """Resolve caller repository contexts from explicit workspace and/or conversation_id."""
+    contexts: list[dict[str, str]] = []
+    ws_clean = _strip_ws_uri(workspace)
+    if ws_clean:
+        ws_ctx = _build_repo_context("workspace", workspace_path=ws_clean, config_dir=config_dir)
+        if ws_ctx:
+            contexts.append(ws_ctx)
+    conv_clean = (conversation_id or "").strip()
+    if conv_clean:
+        ws_list, conv_pid = _lookup_conv_ws_and_pid(conv_clean)
+        primary_ws = ws_list[0] if ws_list else ""
+        if primary_ws or conv_pid:
+            conv_ctx = _build_repo_context(
+                "conversation_id", workspace_path=primary_ws, project_id=conv_pid, config_dir=config_dir
+            )
+            if conv_ctx:
+                contexts.append(conv_ctx)
+    return contexts
 
 
 def canonicalize_handoff_id(raw_id: str) -> str:

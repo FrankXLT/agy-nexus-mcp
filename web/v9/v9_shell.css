@@ -256,11 +256,14 @@
     color: #090D16;
   }
   .v9-btn-primary:hover { opacity: 0.92; }
-  .v9-btn-primary:disabled {
-    background: var(--bg-elevated);
-    border-color: var(--border-subtle);
-    color: var(--text-muted);
-    opacity: 0.7;
+  [data-theme] .v9-btn-primary:disabled,
+  .v9-btn-primary:disabled,
+  .v9-btn-primary:disabled:hover {
+    background: var(--bg-subtle, var(--bg-elevated));
+    border-color: var(--border-strong, var(--border-subtle));
+    color: var(--text-primary);
+    opacity: 0.92;
+    cursor: not-allowed;
   }
 
   /* Segmented Toolbar Controls */
@@ -417,6 +420,16 @@
     .v9-active-filter { max-inline-size: 124px; }
   }
 
+  .v9-warm-pill,
+  #v9UpdatingHint {
+    display: inline-flex; align-items: center; gap: 0.28rem;
+    padding: 0.14rem 0.48rem;
+    border: 1px solid var(--border-subtle); border-radius: 999px;
+    background: var(--bg-elevated); color: var(--text-secondary);
+    font-family: var(--font-mono); font-size: var(--ts-xs); font-weight: 600;
+    line-height: 1.25; white-space: nowrap; flex-shrink: 0;
+  }
+
   /* Static Showcase Topbar Integration (live /web keeps #v9ShowcaseBar hidden) */
   #v9ShowcaseBar:not(.hidden) ~ .v9-topbar { position: static; }
   #v9ShowcaseBar.oaw-topbar { z-index: 40; }
@@ -438,18 +451,26 @@
       row-gap: 6px;
       column-gap: 6px;
     }
-    .v9-topbar-left { inline-size: 100%; flex: 1 0 100%; justify-content: space-between; gap: 4px; }
+    .v9-topbar-left { inline-size: auto; flex: 1 1 0; min-inline-size: 0; order: 0; justify-content: space-between; gap: 2px; }
     .v9-topbar-right { inline-size: 100%; flex: 1 0 100%; justify-content: space-between; margin-inline-start: 0; gap: 6px; min-inline-size: 0; }
+    .v9-topbar-right:not(.hidden) { display: contents; }
+    .v9-topbar-right > .v9-topbar-mode-grp { order: 2; flex: 1 0 100%; }
+    .v9-topbar-right > .v9-warm-pill { order: 2; }
+    .v9-topbar-right > .v9-notice-wrap { order: 1; margin-inline-start: auto; }
+    .v9-topbar .v9-notice-btn { min-block-size: 40px; padding-inline: 8px; }
     .v9-topbar-mode-grp { inline-size: 100%; flex-wrap: wrap; justify-content: space-between; gap: 6px; min-inline-size: 0; }
     .v9-topbar-right-tools { flex: 1 1 260px; flex-wrap: wrap; justify-content: space-between; gap: 6px; min-inline-size: 0; }
     .v9-topbar .v9-active-filter { max-inline-size: 140px; min-block-size: 36px; block-size: 36px; padding: 0 4px 0 8px; font-size: 11px; }
     .v9-topbar .v9-chip-clear { inline-size: 22px; block-size: 22px; min-block-size: 22px; min-inline-size: 22px; }
     .v9-topbar-left .v9-ghost-btn,
     .v9-topbar-left .v9-tab-btn,
-    .v9-topbar-left .v9-brand-link { min-block-size: 40px; block-size: 40px; padding-block: 0; padding-inline: 7px; font-size: 13px; }
+    .v9-topbar-left .v9-brand-link { min-block-size: 40px; block-size: 40px; padding-block: 0; padding-inline: 5px; font-size: 12px; }
+    .v9-topbar-left .v9-tab-strip { min-inline-size: 0; flex: 0 1 auto; overflow-x: auto; scrollbar-width: none; }
+    .v9-topbar-left .v9-tab-btn { padding-inline: 5px; font-size: 12px; gap: 3px; flex-shrink: 0; }
     .v9-topbar .v9-menu-btn { min-inline-size: 40px; padding-inline: 8px; }
     .v9-topbar .v9-menu-btn svg { inline-size: 18px; block-size: 18px; }
-    .v9-topbar .v9-brand-link { padding-inline: 2px; font-size: 12px; gap: 4px; }
+    .v9-topbar .v9-brand-link { padding-inline: 4px; font-size: 11px; gap: 3px; }
+    .v9-topbar .v9-brand-text { display: none; }
     .v9-topbar-right .v9-ghost-btn,
     .v9-topbar-right .v9-nav-btn,
     .v9-topbar .va-tb-group .va-tb-btn {

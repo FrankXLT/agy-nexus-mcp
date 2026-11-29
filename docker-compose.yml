@@ -24,6 +24,7 @@ services:
       - AGY_BG_DIR=${HOME}/.gemini/antigravity/sidecar_data/ag-bridge-bg
       - AGY_HOST_BRIDGE_URL=${AGY_HOST_BRIDGE_URL:-http://host.docker.internal:8098/agentapi}
       - AG_BRIDGE_PUBLIC_URL=${AG_BRIDGE_PUBLIC_URL:-}
+      - AG_BRIDGE_OVERWATCH_URL=${AG_BRIDGE_OVERWATCH_URL:-}
       - AG_BRIDGE_DOMAIN=${AG_BRIDGE_DOMAIN:-}
       - BIND_HOST=0.0.0.0
       - BIND_PORT=8765

@@ -20,10 +20,12 @@ from agy_nexus.handoff_queue_store import (
     _prune_old_tickets,
     _queue_dir,
     _read_index_unlocked,
+    _strip_ws_uri,
     _supersede_matching_tickets,
     _write_mode_600,
     canonicalize_handoff_id,
     normalize_repo_slug,
+    resolve_caller_repo_contexts,
     slugify_token,
 )
 
@@ -237,12 +239,75 @@ def mark_ticket_status(
     return None
 
 
+def _ticket_matches_workspace(t: dict[str, Any], ws_clean: str, ws_slug: str) -> bool:
+    """Return True if ticket belongs to ws_clean or its worktree-normalized repo slug."""
+    if not ws_clean:
+        return True
+    t_ws = _strip_ws_uri(str(t.get("workspace_path") or ""))
+    if t_ws == ws_clean:
+        return True
+    t_slug = str(t.get("repo_slug") or "").strip().lower() or (normalize_repo_slug(workspace_path=t_ws) if t_ws else "")
+    return bool(ws_slug and ws_slug != "general" and t_slug == ws_slug)
+
+
+def _ticket_matches_context(t: dict[str, Any], ctx: dict[str, str]) -> bool:
+    """Return True if ticket matches a resolved caller context by workspace, repo_slug, or project_id."""
+    ctx_ws = str(ctx.get("workspace_path") or "").strip()
+    ctx_slug = str(ctx.get("repo_slug") or "").strip().lower()
+    ctx_pid = str(ctx.get("project_id") or "").strip()
+    if ctx_ws and _ticket_matches_workspace(t, ctx_ws, ctx_slug):
+        return True
+    t_ws = _strip_ws_uri(str(t.get("workspace_path") or ""))
+    t_slug = str(t.get("repo_slug") or "").strip().lower() or (normalize_repo_slug(workspace_path=t_ws) if t_ws else "")
+    if ctx_slug and ctx_slug != "general" and t_slug == ctx_slug:
+        return True
+    t_pid = str(t.get("project_id") or "").strip()
+    return bool(ctx_pid and t_pid and not ctx_pid.startswith("ws:") and not t_pid.startswith("ws:") and ctx_pid.lower() == t_pid.lower())
+
+
+def _other_workspaces_summary(staged_all: list[dict[str, Any]]) -> list[dict[str, Any]]:
+    """Return decorated summary entries for up to 10 most recently staged tickets."""
+    return [{"handoff_id": c["handoff_id"], "repo_slug": c["repo_slug"], "title": c["title"], "relative_age": c["relative_age"]} for c in (_decorate_ticket(t) for t in list(reversed(staged_all))[:10])]
+
+
+def _check_workspace_mismatch(chosen: dict[str, Any], cid_norm: str, ws_clean: str, conv_clean: str) -> dict[str, Any] | None:
+    """Return WORKSPACE_MISMATCH payload if any caller repo context targets a different repository."""
+    chosen_pid = str(chosen.get("project_id") or "").strip()
+    chosen_ws = _strip_ws_uri(str(chosen.get("workspace_path") or ""))
+    chosen_slug = slugify_token(str(chosen.get("repo_slug") or ""), "", 36) or (normalize_repo_slug(workspace_path=chosen_ws) if chosen_ws else "")
+    chosen_proj = str(chosen.get("project_name") or chosen_slug)
+    for ctx in resolve_caller_repo_contexts(workspace=ws_clean, conversation_id=conv_clean):
+        ctx_pid = str(ctx.get("project_id") or "").strip()
+        ctx_slug = str(ctx.get("repo_slug") or "").strip().lower()
+        ctx_ws = str(ctx.get("workspace_path") or "").strip()
+        both_pid = bool(ctx_pid and chosen_pid and not ctx_pid.startswith("ws:") and not chosen_pid.startswith("ws:"))
+        mismatch = (ctx_pid.lower() != chosen_pid.lower()) if both_pid else bool(
+            ctx_slug and chosen_slug and ctx_slug != "general" and chosen_slug != "general" and ctx_slug != chosen_slug.lower()
+        )
+        if mismatch:
+            return {
+                "ok": False,
+                "status": "WORKSPACE_MISMATCH",
+                "handoff_id": cid_norm,
+                "expected_repo": chosen_slug,
+                "expected_project": chosen_proj,
+                "caller_repo": ctx_slug,
+                "caller_workspace": ctx_ws,
+                "error": (
+                    f"Ticket {cid_norm} belongs to '{chosen_proj}' ({chosen_slug}), "
+                    f"not current workspace '{ctx_slug or ctx_ws}'. "
+                    f"Switch to '{chosen_slug}' before claiming (or pass force=True)."
+                ),
+            }
+    return None
+
+
 def claim_handoff_for_ide(
     bg_dir: Path, brain_dir: Path, *, handoff_id: str = "", workspace: str = "", conversation_id: str = "", force: bool = False
 ) -> dict[str, Any]:
     """Claim a staged handoff ticket from Antigravity IDE (`agy-praxis-mcp`), disambiguating multiple items."""
     cid_norm = canonicalize_handoff_id(handoff_id)
-    ws_clean = (workspace or "").strip().rstrip("/")
+    ws_clean = _strip_ws_uri(workspace)
     ws_slug = normalize_repo_slug(workspace_path=ws_clean) if ws_clean else ""
     conv_clean = (conversation_id or "").strip()
     ts_iso = datetime.now(timezone.utc).isoformat()
@@ -256,6 +321,9 @@ def claim_handoff_for_ide(
                 return {"ok": False, "status": "NOT_FOUND", "error": f"Handoff ticket '{handoff_id}' was not found in staged_handoffs."}
             cur_st, cur_owner = str(chosen.get("status") or "STAGED").upper(), str(chosen.get("claimed_by_conversation_id") or "")
             if not force:
+                mismatch = _check_workspace_mismatch(chosen, cid_norm, ws_clean, conv_clean)
+                if mismatch is not None:
+                    return mismatch
                 if cur_st == "COMPLETED":
                     return {"ok": False, "status": "ALREADY_COMPLETED", "handoff_id": cid_norm, "message": f"Ticket {cid_norm} is already COMPLETED. Pass force=True to re-open."}
                 if cur_st == "SUPERSEDED":
@@ -265,10 +333,20 @@ def claim_handoff_for_ide(
                     return {"ok": False, "status": "ALREADY_IN_WORK", "handoff_id": cid_norm, "claimed_by_conversation_id": cur_owner, "message": f"Ticket {cid_norm} is already IN-WORK{f' by session {cur_owner}' if cur_owner else ''}. Pass force=True to re-claim."}
         else:
             staged_all = [t for t in tickets if str(t.get("status") or "").upper() == "STAGED" and Path(str(t.get("handoff_file") or "")).is_file()]
-            matched = [
-                t for t in staged_all
-                if (ws_clean and str(t.get("workspace_path") or "").rstrip("/") == ws_clean) or (ws_slug and ws_slug != "general" and t.get("repo_slug") == ws_slug)
-            ] if ws_clean else staged_all
+            if ws_clean:
+                matched = [t for t in staged_all if _ticket_matches_workspace(t, ws_clean, ws_slug)]
+            else:
+                caller_ctxs = [
+                    c for c in (resolve_caller_repo_contexts(conversation_id=conv_clean) if conv_clean else [])
+                    if c.get("workspace_path") or (c.get("repo_slug") and c.get("repo_slug") != "general") or (c.get("project_id") and not str(c.get("project_id")).startswith("ws:"))
+                ]
+                if not caller_ctxs and not force:
+                    return {
+                        "ok": False, "status": "WORKSPACE_UNRESOLVED", "workspace": ws_clean,
+                        "other_workspaces_staged": _other_workspaces_summary(staged_all),
+                        "error": "Cannot auto-pick a staged handoff without handoff_id or a resolved workspace. Pass workspace=... or handoff_id=....",
+                    }
+                matched = [t for t in staged_all if any(_ticket_matches_context(t, c) for c in caller_ctxs)] if caller_ctxs else staged_all
             if len(matched) > 1:
                 cands = [_decorate_ticket(t) for t in reversed(matched)]
                 return {
@@ -278,11 +356,14 @@ def claim_handoff_for_ide(
                 }
             if len(matched) == 1:
                 chosen = matched[0]
+                if not force:
+                    mismatch = _check_workspace_mismatch(chosen, str(chosen.get("handoff_id") or ""), ws_clean, conv_clean)
+                    if mismatch is not None:
+                        return mismatch
             else:
-                other_unclaimed = [_decorate_ticket(t) for t in reversed(staged_all)]
                 return {
                     "ok": False, "status": "NONE_STAGED", "workspace": ws_clean,
-                    "other_workspaces_staged": [{"handoff_id": c["handoff_id"], "repo_slug": c["repo_slug"], "title": c["title"], "relative_age": c["relative_age"]} for c in other_unclaimed[:10]],
+                    "other_workspaces_staged": _other_workspaces_summary(staged_all),
                     "message": f"No unclaimed STAGED handoffs found for '{ws_slug or ws_clean or 'current workspace'}'.",
                 }
 
@@ -370,7 +451,7 @@ def list_handoff_tickets(
             pass
     doc = _read_index_unlocked(bg_dir)
     now_utc = datetime.now(timezone.utc)
-    ws_clean = (workspace or "").strip().rstrip("/")
+    ws_clean = _strip_ws_uri(workspace)
     ws_slug = normalize_repo_slug(workspace_path=ws_clean) if ws_clean else ""
     sf = (status_filter or "ALL").strip().upper()
 
@@ -388,12 +469,7 @@ def list_handoff_tickets(
                 continue
             elif sf in VALID_HANDOFF_STATES and st != sf:
                 continue
-        matches_ws = (
-            not ws_clean
-            or str(t.get("workspace_path") or "").rstrip("/") == ws_clean
-            or (ws_slug and ws_slug != "general" and t.get("repo_slug") == ws_slug)
-        )
-        if matches_ws:
+        if _ticket_matches_workspace(t, ws_clean, ws_slug):
             filtered.append(t)
         elif st == "STAGED":
             other_staged.append({"handoff_id": t["handoff_id"], "repo_slug": t["repo_slug"], "title": t["title"], "relative_age": t["relative_age"]})

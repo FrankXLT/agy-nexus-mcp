@@ -1,0 +1,75 @@
+#!/usr/bin/env python3
+"""Step 6 regression tests: CLI entrypoints, Partner-aware handoff lifecycle, NPM docs, 390px Relay board."""
+from __future__ import annotations
+
+import tomllib
+from pathlib import Path
+
+import agy_nexus
+from agy_nexus import handoff_templates as ht
+from agy_nexus import usage_calibrator as uc
+from agy_nexus.cli_entrypoints import build_check_digest_parser, build_visual_matrix_parser, check_digest_main
+
+REPO_ROOT = Path(__file__).resolve().parents[1]
+
+
+def test_step6_version_and_console_scripts() -> None:
+    meta = tomllib.loads((REPO_ROOT / "pyproject.toml").read_text(encoding="utf-8"))
+    assert meta["project"]["version"] == agy_nexus.__version__ == "4.3.0"
+    scripts = meta["project"]["scripts"]
+    assert scripts["agy-visual-matrix"] == "agy_nexus.cli_entrypoints:visual_matrix_main"
+    assert scripts["agy-check-digest"] == "agy_nexus.cli_entrypoints:check_digest_main"
+    assert scripts["agy-nexus-mcp"] == "agy_nexus.server:main"
+    srv = (REPO_ROOT / "server.json").read_text(encoding="utf-8")
+    assert '"version": "4.3.0"' in srv and "agy-nexus-mcp:4.3.0" in srv
+
+
+def test_step6_cli_parsers_and_wrappers() -> None:
+    assert build_visual_matrix_parser().parse_args(["--spec", "{}"]).prefix == "vmat"
+    assert build_check_digest_parser().parse_args(["--", "true"]).cmd == ["--", "true"]
+    assert check_digest_main([]) == 2
+    wrapper = (REPO_ROOT / "scripts" / "bounded_check.py").read_text(encoding="utf-8")
+    assert "cli_entrypoints" in wrapper
+
+
+def test_step6_partner_mode_resolution_and_footer(monkeypatch) -> None:
+    assert ht.resolve_partner_mode("claude-specialist", None) is True
+    assert ht.resolve_partner_mode("hydrogen-surgeon", None) is False
+    assert ht.is_partner_conservation_active(None) is False
+
+    monkeypatch.setattr(uc, "evaluate_calibrator_alerts", lambda *a, **k: [{"code": "SHIFT_PARTNER"}])
+    assert ht.is_partner_conservation_active({"windows": []}) is True
+    monkeypatch.setattr(uc, "evaluate_calibrator_alerts", lambda *a, **k: [{"code": "MODEL_SUNSET"}])
+    assert ht.is_partner_conservation_active({"windows": []}) is False
+
+    body = "# Feature\n1. one\n2. two\n3. three\n"
+    default = ht.build_execution_lifecycle_footer("plan", "feature_update", body)
+    partner = ht.build_execution_lifecycle_footer("plan", "feature_update", body, partner_mode=True)
+    assert "`neon-surgeon` (`model='pro'`" in default and "Partner-Conserving" not in default
+    assert "Mandatory 4-Step Execution Lifecycle" in partner and "Partner-Conserving Dispatch" in partner
+    assert "`claude-specialist` (`model='inherit'`)" in partner and "claude-sentinel" in partner
+    assert "`neon-surgeon` (`model='pro'`" not in partner
+    assert "on Gemini-led tabs, pair `argon-sentinel` + `carbon-sentinel`" in partner
+    wake = ht.build_existing_session_lifecycle_text("plan", "feature_update", body, "GATE", partner_mode=True)
+    assert "Partner-Conserving" in wake and "claude-specialist" in wake and wake.endswith("Gate: GATE")
+
+
+def test_step6_deployment_npm_snippet_and_relay_board() -> None:
+    dep = (REPO_ROOT / "docs" / "DEPLOYMENT.md").read_text(encoding="utf-8")
+    start = dep.index("### Step 2: Nginx Proxy Manager")
+    snippet = dep[start : dep.index("## 5. Connect Google Gemini")]
+    code_lines = [ln for ln in snippet.splitlines() if ln.strip().startswith(("proxy_http_version", "proxy_set_header Connection"))]
+    assert code_lines == []
+    assert "icon\\.svg" in snippet and "AG_BRIDGE_OVERWATCH_URL" in dep and "Staged IDE Kickoff" in dep
+
+    from agy_nexus.cli_entrypoints import visual_matrix_main  # noqa: E402
+    assert visual_matrix_main(["--spec", "{}", "--prefix", ".."]) == 2
+    assert visual_matrix_main(["--spec", "{}", "--prefix", ""]) == 2
+
+    helpers = (REPO_ROOT / "web" / "v9" / "v9_relay_helpers.js").read_text(encoding="utf-8")
+    assert "v9-relay-status-board" in helpers and "statusBoardMq" in helpers and "max-width: 639px" in helpers
+    shell = (REPO_ROOT / "web" / "v9" / "v9_shell.css").read_text(encoding="utf-8")
+    assert ".v9-topbar-right:not(.hidden) { display: contents; }" in shell and ".v9-brand-text { display: none; }" in shell
+    assert "!important" not in shell and "!important" not in (REPO_ROOT / "web" / "v9" / "v9_relay.css").read_text(encoding="utf-8")
+    for wf in (".github/workflows/ci.yml", ".github/workflows/publish-mcp.yml"):
+        assert 'len(parsed[2]["result"]["tools"]) == 15' in (REPO_ROOT / wf).read_text(encoding="utf-8")

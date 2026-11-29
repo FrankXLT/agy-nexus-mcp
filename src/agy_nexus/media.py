@@ -123,6 +123,22 @@ def get_public_base_url() -> str:
     return f"http://{host}:{cfg.BIND_PORT}"
 
 
+def get_overwatch_base_url() -> str:
+    """Return Overwatch app origin (AG_BRIDGE_OVERWATCH_URL) stripped to scheme://netloc, falling back to get_public_base_url()."""
+    raw = os.getenv("AG_BRIDGE_OVERWATCH_URL", "").strip()
+    if raw and "://" in raw:
+        parsed = urllib.parse.urlparse(raw)
+        if parsed.scheme in ("https", "http") and parsed.hostname:
+            try:
+                host_port = f"{parsed.hostname}:{parsed.port}" if parsed.port else parsed.hostname
+            except ValueError:
+                host_port = ""
+            clean = _sanitize_public_origin(f"{parsed.scheme}://{host_port}")
+            if clean:
+                return clean
+    return get_public_base_url()
+
+
 def compute_media_hmac(exp_ts: int, scope: str, rel_path: str, pass_hash: str | None = None) -> str:
     """Compute 32-char hex HMAC-SHA256 signature for a 7-day signed media link."""
     secret_hex = (pass_hash if pass_hash is not None else cfg.PASS_HASH) or "default-unconfigured-hash"
@@ -276,7 +292,7 @@ def build_workspace_deep_link(
     clean_rel = rel_path.lstrip("/")
     eff_scope = scope or (f"brain:{conv_id}" if conv_id else "")
     sig = compute_media_hmac(exp_val, eff_scope, clean_rel)
-    base = get_public_base_url()
+    base = get_overwatch_base_url()
     params_dict: dict[str, str] = {
         "view": "workspace",
         "session": conv_id,

@@ -1,8 +1,8 @@
-# AGY-Nexus `v4.2.0` (`/web` & Three-Route Project Site) — Quiet UI `v9.3.0` Field Report
+# AGY-Nexus `v4.3.0` (`/web` & Three-Route Project Site) — Quiet UI `v9.3.0` Field Report
 
 ## 1. Executive Summary & Production Parity
 
-Originally introduced at `/web/v9`, the **Quiet UI Skills v9.3.0** Studio (`quiet-ui`, `quiet-evidence`, `quiet-bridge`) powers both the live **`/web`** dashboard in **`v4.2.0`** (retaining `/web/v9` route compatibility) and the **Three-Route Public Project Site** (`./`, `./demo/`, and `./docs/` under `build/gh-pages/`). Inside `/web` and `./demo/`, everything runs directly from `/web/api/*` 8-model cost ledgers, hourly active-day whiskers, multi-column sortable tables, desktop pinned rail navigation, and session artifact views with zero external CDNs, Playwright, or `!important` CSS overrides.
+Originally introduced at `/web/v9`, the **Quiet UI Skills v9.3.0** Studio (`quiet-ui`, `quiet-evidence`, `quiet-bridge`) powers both the live **`/web`** dashboard in **`v4.3.0`** (retaining `/web/v9` route compatibility) and the **Three-Route Public Project Site** (`./`, `./demo/`, and `./docs/` under `build/gh-pages/`). Inside `/web` and `./demo/`, everything runs directly from `/web/api/*` 8-model cost ledgers, hourly active-day whiskers, multi-column sortable tables, desktop pinned rail navigation, and session artifact views with zero external CDNs, Playwright, or `!important` CSS overrides.
 
 Tested across folded phone (`390×844`), Pixel Fold (`820×1080`), desktop (`1440×900`), and widescreen (`2560×1440`), `/web` and `./demo/` share single-row toolbar simplicity, 1-column aligned daily timelines, active-day hourly whisker charts, wrapped mobile document tabs + `[Captures (N)]` modal, and verified compliance with `audit_quiet_html.py`, `verify_visual_contract.py`, and `scripts/build_github_showcase.py`.
 
@@ -23,7 +23,7 @@ Tested across folded phone (`390×844`), Pixel Fold (`820×1080`), desktop (`144
 
 ---
 
-## 3. Data-to-Widget Binding Map (`v4.2.0`)
+## 3. Data-to-Widget Binding Map (`v4.3.0`)
 
 | Panel / Widget | Source Endpoints & Fields | Rendering & Honesty Contract |
 | :--- | :--- | :--- |
@@ -40,7 +40,7 @@ Tested across folded phone (`390×844`), Pixel Fold (`820×1080`), desktop (`144
 
 ## 4. Offline Vendoring & Three-Route Public Project Site (`gh-pages`)
 
-- Zero-CDN Studio runtime: all `/web` and `./demo/` styles, ECharts `v5.6.0`, Quiet UI `v9.3.0` adapters, and client scripts load strictly from `/web/v9/vendor/` (cached in `web/sw.js` `CACHE_NAME = "agy-nexus-v4.2.0"`) or relative `./v9/vendor/` inside `build/gh-pages/` via `scripts/build_github_showcase.py`; public `./` and `./docs/` pages additionally include `referrerpolicy="no-referrer"` editorial font stylesheets (`Newsreader`, `Inter`, `JetBrains Mono`) with full local system font fallbacks.
+- Zero-CDN Studio runtime: all `/web` and `./demo/` styles, ECharts `v5.6.0`, Quiet UI `v9.3.0` adapters, and client scripts load strictly from `/web/v9/vendor/` (cached in `web/sw.js` `CACHE_NAME = "agy-nexus-v4.3.0"`) or relative `./v9/vendor/` inside `build/gh-pages/` via `scripts/build_github_showcase.py`; public `./` and `./docs/` pages additionally include `referrerpolicy="no-referrer"` editorial font stylesheets (`Newsreader`, `Inter`, `JetBrains Mono`) with full local system font fallbacks.
 - All showcase outputs pass PNG chunk metadata scrubbing (`tEXt`/`iTXt`/`zTXt`/`eXIf`/`tIME` removed) and automated fail-closed `scan_showcase_privacy()` (`0` private slugs/domains/LAN IPs/UUIDs).
 
 ---

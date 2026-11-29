@@ -88,7 +88,7 @@ def _read_package_version(src_root: Path) -> str:
         m = re.search(r'^version\s*=\s*"([^"]+)"', pyproject.read_text(encoding="utf-8"), re.M)
         if m:
             return m.group(1).strip()
-    return "4.2.0"
+    return "4.3.0"
 
 
 def _extract_changelog_section(src_root: Path, version: str) -> str:
@@ -173,8 +173,10 @@ def _sync_branch(
                 subprocess.run(["git", "checkout", "-B", branch, "FETCH_HEAD"], cwd=str(tmp_path), check=True, capture_output=True)
         subprocess.run([
             "rsync", "-a", "--delete", "--exclude=.git/", "--exclude=.venv/", "--exclude=build/",
-            "--exclude=__pycache__/", "--exclude=*.pyc", "--exclude=.pytest_cache/",
-            "--exclude=.env", "--exclude=secrets.env", f"{src_dir}/", f"{tmp_path}/",
+            "--exclude=__pycache__/", "--exclude=*.pyc", "--exclude=.pytest_cache/", "--exclude=.ruff_cache/",
+            "--exclude=.mypy_cache/", "--exclude=.serena/", "--exclude=.coverage", "--exclude=uv.lock",
+            "--exclude=.env", "--exclude=.env.*", "--exclude=secrets.env", "--exclude=secrets.env.*",
+            "--exclude=*.pem", "--exclude=*.key", f"{src_dir}/", f"{tmp_path}/",
         ], check=True)
         subprocess.run(["git", "add", "-A"], cwd=str(tmp_path), check=True)
         status_proc = subprocess.run(["git", "status", "--porcelain"], cwd=str(tmp_path), capture_output=True, text=True, check=True)
@@ -250,6 +252,7 @@ def main() -> int:
     parser.add_argument("--release-title", default="", help="Custom GitHub Release title")
     parser.add_argument("--no-release", action="store_true", help="Skip creating/updating the GitHub Release tag")
     parser.add_argument("--no-pages", action="store_true", help="Skip gh-pages showcase push and GitHub Pages API setup")
+    parser.add_argument("--skip-main", action="store_true", help="Skip syncing main branch when origin/main is already pushed via git")
     parser.add_argument("--dry-run", action="store_true", help="Build showcase & verify privacy gate locally without pushing")
     args = parser.parse_args()
 
@@ -258,7 +261,7 @@ def main() -> int:
     tag_name = f"v{pkg_version}"
     homepage = args.homepage.strip()
     topics = [t.strip() for t in args.topics.split(",") if t.strip()]
-    rel_title = args.release_title.strip() or f"{tag_name} — Plain-Language Docs, Three-Route Project Site & Quota Resets"
+    rel_title = args.release_title.strip() or f"{tag_name} — Relay Room, 4-Series Burndown, 4-Bar Quota & Overwatch App Origin"
     showcase_dir = src_root / "build" / "gh-pages"
     pages_res = build_showcase(showcase_dir, refresh=False) if not args.no_pages else {"files": 0, "bytes": 0, "privacy_findings": 0}
     if args.dry_run:
@@ -287,8 +290,9 @@ def main() -> int:
     auth_header_value = f"AUTHORIZATION: basic {base64.b64encode(f'x-access-token:{token}'.encode()).decode('ascii')}"
     remote_url = f"https://github.com/{gh_login}/{args.repo.strip()}.git"
     msg_main = args.message.strip() or f"chore(release): sync {args.repo.strip()} {tag_name}"
-    if _sync_branch(src_root, "main", remote_url, auth_header_value, author_name, author_email, msg_main) != 0:
-        return 1
+    if not args.skip_main:
+        if _sync_branch(src_root, "main", remote_url, auth_header_value, author_name, author_email, msg_main) != 0:
+            return 1
     if not args.no_pages:
         if _sync_branch(showcase_dir, "gh-pages", remote_url, auth_header_value, author_name, author_email, f"chore(pages): publish {tag_name} static showcase", force_orphan=True) != 0:
             return 1

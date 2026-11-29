@@ -174,7 +174,7 @@
       const idle = fin(mm.last24hPct, 0) <= 0;
       caret = `<span class="v9-top-caret${idle ? " is-idle" : ""}" style="inset-inline-start:${clampPct(mm.last24hPct).toFixed(1)}%">${CARET_SVG}</span>`;
     }
-    return `<div class="v9-spk" title="${esc(tip)}"><span class="v9-spk-track" role="img" aria-label="${esc(tip)}"><span class="v9-spk-rail"><span class="v9-caret-fill" style="inline-size:${actP.toFixed(1)}%;background:${esc(safeCol(color))}"></span><span class="v9-whisk-avg" style="inset-inline-start:${tgtP.toFixed(1)}%"></span>${caret}</span></span><span class="v9-spk-val">${actPct.toFixed(1)}%</span></div>`;
+    return `<div class="v9-spk v9-spk-inline" title="${esc(tip)}"><span class="v9-spk-track" role="img" aria-label="${esc(tip)}"><span class="v9-spk-rail"><span class="v9-caret-fill" style="inline-size:${actP.toFixed(1)}%;background:${esc(safeCol(color))}"></span><span class="v9-whisk-avg" style="inset-inline-start:${tgtP.toFixed(1)}%"></span>${caret}</span></span><span class="v9-spk-val">${actPct.toFixed(1)}%</span></div>`;
   }
 
   function renderSessionCaretBar(sm, scaleMax, avgActive, metric, color) {

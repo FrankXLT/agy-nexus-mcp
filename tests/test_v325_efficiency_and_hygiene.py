@@ -190,12 +190,12 @@ def test_v325_outer_wire_caps_and_tools_list(
     app = build_nexus_http_app(secret, cfg.get_polyglot_mcp_token(secret), cfg.get_praxis_mcp_token(secret))
     with TestClient(app) as client:
         rt_list = client.post(f"/{secret}/mcp", json={"jsonrpc": "2.0", "id": 10, "method": "tools/list", "params": {}})
-        assert rt_list.status_code == 200 and len(rt_list.content) <= 8600
+        assert rt_list.status_code == 200 and len(rt_list.content) <= 12500
         tools = rt_list.json()["result"]["tools"]
-        assert len(tools) == 11
+        assert len(tools) == 15
         for t in tools:
-            assert t.get("_meta") != {"fastmcp": {"tags": []}}
-            assert t.get("title") != str(t.get("name", "")).replace("_", " ").title()
+            assert "_meta" not in t and t.get("_meta") != {"fastmcp": {"tags": []}}
+            assert "title" not in t and t.get("title") != str(t.get("name", "")).replace("_", " ").title()
         vis_t = next(t for t in tools if t["name"] == "inspect_visual_artifacts")
         assert "strip binary" in vis_t["description"].lower() and "7-day" in vis_t["description"].lower()
 
@@ -297,10 +297,10 @@ def test_v325_100pct_500l_compliance_and_compat_exports() -> None:
     _s, fmt_y, _sym = polyglot_outline.outline_yaml(["secrets:", "  - name: ghp_realTokenShouldRedact999", "  - name: public_label"])
     assert "ghp_realTokenShouldRedact999" not in "\n".join(fmt_y) and "[REDACTED]" in "\n".join(fmt_y)
 
-    assert agy_nexus.__version__ == "4.2.0"
-    assert 'version = "4.2.0"' in (REPO_ROOT / "pyproject.toml").read_text(encoding="utf-8")
-    assert "?v=4.2.0" in (REPO_ROOT / "web" / "index.html").read_text(encoding="utf-8")
-    assert 'CACHE_NAME = "agy-nexus-v4.2.0"' in (REPO_ROOT / "web" / "sw.js").read_text(encoding="utf-8")
+    assert agy_nexus.__version__ == "4.3.0"
+    assert 'version = "4.3.0"' in (REPO_ROOT / "pyproject.toml").read_text(encoding="utf-8")
+    assert "?v=4.3.0" in (REPO_ROOT / "web" / "index.html").read_text(encoding="utf-8")
+    assert 'CACHE_NAME = "agy-nexus-v4.3.0"' in (REPO_ROOT / "web" / "sw.js").read_text(encoding="utf-8")
 
     for fn in ("outline_markdown", "outline_json", "outline_yaml", "_outline_html_css", "_clean_one_liner"):
         assert callable(getattr(polyglot_outline, fn))

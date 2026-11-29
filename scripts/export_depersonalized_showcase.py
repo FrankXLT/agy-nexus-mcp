@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 """
-scripts/export_depersonalized_showcase.py — Export Live Telemetry to Public v4.2.0 Showcases.
+scripts/export_depersonalized_showcase.py — Export Live Telemetry to Public v4.3.0 Showcases.
 
 Reads live workstation bundles (current_month, last_month, qtd, ytd, last_30d, last_90d, last_year),
 Workspace Explorer tree, bundled demo docs, and Code Health, applies deterministic 1-to-1 SHA-256-keyed
@@ -23,6 +23,7 @@ from agy_nexus.ascii_rich import render_ascii_rich
 from agy_nexus.bucket_api import build_workspace_tree_payload
 from agy_nexus.code_health import get_code_health_summary
 from agy_nexus.config import AGY_BG_DIR, AGY_BRAIN_DIR, AGY_CONFIG_DIR, AGY_DATA_DIR, AGY_DB_FILE
+from agy_nexus.relay_schema import build_demo_relay_snapshot
 from agy_nexus.session_tree import build_project_session_tree, render_ascii_session_tree
 from agy_nexus.stats import build_nexus_stats_bundle
 
@@ -71,7 +72,7 @@ _DOMAIN_TITLES: dict[str, list[str]] = {
     "scratch-prototypes": ["Workspace Hygiene v1.0 — Session Archiver & Standardization"],
 }
 _FALLBACK_SLUGS: tuple[str, ...] = ("telemetry-ingestor", "edge-proxy-rs", "task-dispatcher", "media-pipeline", "auth-broker-oidc", "billing-ledger", "cache-shard-kv", "sensor-fusion-py")
-_FALLBACK_TITLES: tuple[str, ...] = ("Phase 1.0 — Core Pipeline Architecture & Modular Hygiene", "Phase 1.1 — Responsive Telemetry Surface & Parity Checks", "Phase 1.2 — Worker Buffering, Retry Backoff & Verification")
+_FALLBACK_TITLES: tuple[str, ...] = ("Phase 1.0 — Core Pipeline Architecture & Modular Hygiene", "Phase 1.1 — Responsive Telemetry Views & Parity Checks", "Phase 1.2 — Worker Buffering, Retry Backoff & Verification")
 _TARGET_SLUGS: frozenset[str] = PUBLIC_REPOS | {v[0] for v in _WS_HASH_ALIASES.values()} | set(_FALLBACK_SLUGS)
 _CLEAN_WORKTREE_LEAVES: tuple[str, ...] = ("feat_api_gateway", "fix_telemetry_sync", "perf_canvas_solver", "feat_oidc_auth", "fix_mobile_grid", "refactor_worker_pool", "feat_cache_layer", "fix_ws_reconnect")
 
@@ -290,8 +291,7 @@ def depersonalize_stats_bundle(raw_bundle: dict[str, Any], dp: ShowcaseDepersona
             if id(w) not in seen_ws_ids:
                 seen_ws_ids.add(id(w))
                 w["workspace"] = dp.alias_repo(str(w.get("workspace") or ""))
-    ws_ser = b.get("workspace_series") or {}
-    if isinstance(ws_ser, dict):
+    if isinstance((ws_ser := b.get("workspace_series")), dict):
         ws_ser["keys"] = [dp.alias_repo(k) for k in (ws_ser.get("keys") or [])]
         for map_k in ("layers", "token_layers"):
             ws_ser[map_k] = {dp.alias_repo(k): v for k, v in (ws_ser.get(map_k) or {}).items()}
@@ -302,14 +302,13 @@ def depersonalize_stats_bundle(raw_bundle: dict[str, Any], dp: ShowcaseDepersona
         ph[pk] = [_depersonalize_project_group(pg, dp) for pg in (ph.get(pk) or [])]
     if isinstance(ph.get("other_projects"), dict):
         ph["other_projects"] = _depersonalize_project_group(ph["other_projects"], dp)
+
     def scrub_obj(obj: Any) -> Any:
         if isinstance(obj, str):
             return dp.scrub_text(obj)
         if isinstance(obj, list):
             return [scrub_obj(x) for x in obj]
-        if isinstance(obj, dict):
-            return {(dp.scrub_text(k) if isinstance(k, str) else k): scrub_obj(v) for k, v in obj.items()}
-        return obj
+        return {(dp.scrub_text(k) if isinstance(k, str) else k): scrub_obj(v) for k, v in obj.items()} if isinstance(obj, dict) else obj
 
     ch = b.get("code_health") or {}
     if isinstance(ch.get("version"), dict):
@@ -334,6 +333,7 @@ def depersonalize_stats_bundle(raw_bundle: dict[str, Any], dp: ShowcaseDepersona
         sl["project_name"] = dp.alias_project_name(sl["project_id"], str(sl.get("project_name") or ""))
         sl["title"] = dp.alias_title(str(sl.get("title") or ""), Path(sl["workspace"]).name if sl["workspace"] else "scratch-prototypes", sl["conversation_id"])
     b["quota_and_pools"] = sanitize_demo_quota_and_pools(b.get("quota_and_pools"), b.get("model_usage_vs_target"))
+    b["usage_calibrator"] = _sanitize_demo_calibrator(b.get("usage_calibrator"), b.get("billing_comparison"), b.get("kpis"))
     return b
 
 
@@ -342,7 +342,6 @@ def build_depersonalized_workspace_tree(dp: ShowcaseDepersonalizer, bundle_90d: 
     q = wt.get("queue") or {}
     q["tickets"] = [_scrub_handoff_record(dict(tk), dp, "", idx_t) for idx_t, tk in enumerate((q.get("tickets") or [])[:25])]
     q["staged_count"] = sum(1 for t in q["tickets"] if t.get("status") == "STAGED")
-
     projects_out = [_depersonalize_project_group(pg, dp) for pg in (wt.get("projects") or [])]
     seen_names = {p["project_name"].lower() for p in projects_out}
     base_ts = max((float(p.get("last_updated_ts") or 0) for p in projects_out), default=1795050000.0)
@@ -354,44 +353,30 @@ def build_depersonalized_workspace_tree(dp: ShowcaseDepersonalizer, bundle_90d: 
         if p_disp.lower() in seen_names:
             continue
         seen_names.add(p_disp.lower())
-        ts_val = base_ts - len(projects_out) * 72000.0
-        cid = dp.uuid_alias(f"demo-{w_slug}")
+        ts_val, cid = base_ts - len(projects_out) * 72000.0, dp.uuid_alias(f"demo-{w_slug}")
         projects_out.append({
-            "project_id": dp.uuid_alias(f"proj-{w_slug}"), "project_name": p_disp,
-            "last_updated_ts": ts_val, "staged_count": 0, "in_work_count": 0, "completed_count": 1,
-            "sessions": [{
-                "conversation_id": cid, "title": dp.alias_title("", w_slug, cid),
-                "workspace_path": f"/home/dev/agentic_workspace/projects/{w_slug}",
-                "is_running": False, "is_pinned": False, "step_count": int(ws_row.get("steps") or 120),
-                "relative_age": f"{max(1, len(projects_out) // 2)}d ago", "last_updated_ts": ts_val,
-                "rollover_posture": "FRESH", "capture_count": 0, "upload_batches": [], "artifacts": [],
-            }],
-            "staged_handoffs": [],
+            "project_id": dp.uuid_alias(f"proj-{w_slug}"), "project_name": p_disp, "last_updated_ts": ts_val,
+            "staged_count": 0, "in_work_count": 0, "completed_count": 1, "staged_handoffs": [],
+            "sessions": [{"conversation_id": cid, "title": dp.alias_title("", w_slug, cid), "workspace_path": f"/home/dev/agentic_workspace/projects/{w_slug}", "is_running": False, "is_pinned": False, "step_count": int(ws_row.get("steps") or 120), "relative_age": f"{max(1, len(projects_out) // 2)}d ago", "last_updated_ts": ts_val, "rollover_posture": "FRESH", "capture_count": 0, "upload_batches": [], "artifacts": []}],
         })
     for p in projects_out:
         for s in p.get("sessions") or []:
-            s["rollover_posture"] = str(s.get("rollover_posture") or "FRESH")
-            s["upload_batches"] = []
-            s["artifacts"] = []
+            s["rollover_posture"], s["upload_batches"], s["artifacts"] = str(s.get("rollover_posture") or "FRESH"), [], []
             if p["project_name"] == "AGY Nexus MCP" and (s.get("is_running") or __version__ in s.get("title", "")):
                 s["capture_count"] = max(4, int(s.get("capture_count") or 4))
     projects_out.sort(key=lambda p: (-(float(p.get("last_updated_ts") or 0.0)), p["project_name"].lower()))
     sel_sess = next((p["sessions"][0]["conversation_id"] for p in projects_out if p["project_name"] == "AGY Nexus MCP" and p.get("sessions")), "")
     if not sel_sess and projects_out and projects_out[0].get("sessions"):
         sel_sess = projects_out[0]["sessions"][0]["conversation_id"]
-    ch_ver = (bundle_90d.get("code_health") or {}).get("version") or {
-        "installed": __version__, "remote": f"v{__version__}", "status": "up_to_date", "status_label": f"Up to Date (v{__version__})",
-    }
+    ch_ver = (bundle_90d.get("code_health") or {}).get("version") or {"installed": __version__, "remote": f"v{__version__}", "status": "up_to_date", "status_label": f"Up to Date (v{__version__})"}
     return {"ok": True, "version": __version__, "version_info": ch_ver, "queue": q, "projects": projects_out, "selected_session": sel_sess}
 
 
 def _build_showcase_session_tree_ascii(dp: ShowcaseDepersonalizer) -> str:
-    raw_tree = build_project_session_tree(active_only=False, limit=60, bg_dir=AGY_BG_DIR)
-    picked: list[dict[str, Any]] = []
+    raw_tree, picked = build_project_session_tree(active_only=False, limit=60, bg_dir=AGY_BG_DIR), []
     for pg in raw_tree.get("projects") or []:
         dep = _depersonalize_project_group(pg, dp)
-        dep["sessions"] = dep["sessions"][:3]
-        dep["staged_handoffs"] = dep["staged_handoffs"][:2]
+        dep["sessions"], dep["staged_handoffs"] = dep["sessions"][:3], dep["staged_handoffs"][:2]
         picked.append(dep)
         if len(picked) >= 3:
             break
@@ -402,10 +387,44 @@ def _build_showcase_session_tree_ascii(dp: ShowcaseDepersonalizer) -> str:
     return render_ascii_session_tree(picked, routing, bk)
 
 
+def _sanitize_demo_calibrator(raw_cal: Any, billing: Any, kpis: Any) -> dict[str, Any]:
+    """Return zero-leak usage_calibrator payload with scrubbed rate/seam metrics and clean quota projection."""
+    pick = lambda *vals: next((v for v in vals if v is not None), 0)
+    cal = raw_cal if isinstance(raw_cal, dict) else {}
+    rc = cal.get("standard_rate_comparison") if isinstance(cal.get("standard_rate_comparison"), dict) else {}
+    fa = cal.get("fleet_session_averages") if isinstance(cal.get("fleet_session_averages"), dict) else {}
+    bc, kp = (billing if isinstance(billing, dict) else {}), (kpis if isinstance(kpis, dict) else {})
+    promo = round(max(0.0, float(pick(bc.get("promo_usd"), bc.get("historical_usd"), rc.get("promo_usd"), kp.get("window_cost_usd")))), 2)
+    std = round(max(0.0, float(pick(bc.get("standard_usd"), bc.get("forecast_usd"), rc.get("standard_usd"), kp.get("forecast_cost_usd"), promo))), 2)
+    tot_tok = max(0, int(pick(rc.get("total_tokens"), fa.get("total_tokens"), kp.get("window_tokens"))))
+    delta = round(std - promo, 2)
+    sess = max(0, int(pick(fa.get("sessions_count"), kp.get("total_conversations"))))
+    steps = max(0, int(pick(fa.get("total_steps"), kp.get("window_steps"), kp.get("period_steps"))))
+    avg_steps = round(float(pick(fa.get("avg_steps"), (steps / sess if sess > 0 else 0.0))), 1)
+    avg_tok = round(float(pick(fa.get("avg_tokens"), (tot_tok / sess if sess > 0 else 0.0))), 1)
+    return {
+        "schema_version": 1, "clean_seam_steps": 320,
+        "standard_rate_comparison": {
+            "promo_usd": promo, "standard_usd": std, "standard_delta_usd": delta,
+            "standard_delta_pct": round((delta / promo) * 100.0, 1) if promo > 0 else 0.0,
+            "tokens_per_standard_dollar": round(tot_tok / std, 1) if std > 0 else 0.0, "total_tokens": tot_tok,
+        },
+        "fleet_session_averages": {
+            "sessions_count": sess, "total_steps": steps, "total_tokens": tot_tok, "avg_steps": avg_steps, "avg_tokens": avg_tok,
+            "avg_touched_files": round(max(0.0, float(fa.get("avg_touched_files") or 0.0)), 1),
+            "avg_diff_lines": round(max(0.0, float(fa.get("avg_diff_lines") or 0.0)), 1),
+            "clean_seam_steps": 320, "clean_seam_pct": round((avg_steps / 320.0) * 100.0, 1),
+        },
+        "quota_projection": {"calibration_status": "UNINITIALIZED", "windows": {}, "samples_total": 0},
+        "alerts": [], "alert_count": 0, "relay_notices": {"ok": True, "emitted_count": 0},
+    }
+
+
 def _trim_bundle_for_snapshot(b: dict[str, Any], ascii_tree_str: str) -> dict[str, Any]:
     from build_github_showcase import sanitize_demo_quota_and_pools
-    out = {k: b.get(k) for k in ("period", "kpis", "quota_and_pools", "model_usage_vs_target", "subagent_role_breakdown", "subagent_list", "all_workspaces", "top_workspaces", "velocity_series", "model_series", "subagent_series", "project_hierarchy", "heatmap_series", "wire_telemetry", "hourly_whiskers", "billing_comparison", "model_drift_status")}
+    out = {k: b.get(k) for k in ("period", "kpis", "quota_and_pools", "model_usage_vs_target", "subagent_role_breakdown", "subagent_list", "all_workspaces", "top_workspaces", "velocity_series", "model_series", "subagent_series", "project_hierarchy", "heatmap_series", "wire_telemetry", "hourly_whiskers", "billing_comparison", "usage_calibrator", "model_drift_status")}
     out["quota_and_pools"] = sanitize_demo_quota_and_pools(out.get("quota_and_pools"), out.get("model_usage_vs_target"))
+    out["usage_calibrator"] = _sanitize_demo_calibrator(out.get("usage_calibrator"), out.get("billing_comparison"), out.get("kpis"))
     out.update({"server": b.get("server", "agy-nexus-mcp"), "version": __version__, "routing_telemetry": {"active_slots": 3, "pinned_calls": 24, "auto_resolved_calls": 11}, "project_session_tree": {"ascii_tree": ascii_tree_str}})
     out["backup_321"] = {k: v for k, v in (b.get("backup_321") or {}).items() if k in ("ok", "short_sha", "shas_match", "age", "bundle_size_kb", "status_label")}
     return out
@@ -415,11 +434,8 @@ def _collect_shared_dates(bundles: dict[str, dict[str, Any]]) -> dict[tuple[str,
     seen: dict[tuple[str, ...], str] = {}
     for b in bundles.values():
         for sec in ("velocity_series", "model_series", "subagent_series", "project_hierarchy"):
-            d = (b.get(sec) or {}).get("dates")
-            if isinstance(d, list) and len(d) >= 10:
-                t = tuple(str(x) for x in d)
-                if t not in seen:
-                    seen[t] = f"_D{len(seen)}"
+            if isinstance((d := (b.get(sec) or {}).get("dates")), list) and len(d) >= 10 and (t := tuple(str(x) for x in d)) not in seen:
+                seen[t] = f"_D{len(seen)}"
     return seen
 
 
@@ -427,10 +443,8 @@ def _to_compact_js(val: Any, date_vars: dict[tuple[str, ...], str]) -> str:
     if isinstance(val, dict):
         return "{" + ",".join(f"{json.dumps(str(k))}:{_to_compact_js(v, date_vars)}" for k, v in val.items()) + "}"
     if isinstance(val, list):
-        if len(val) >= 10 and all(isinstance(x, str) for x in val):
-            t = tuple(val)
-            if t in date_vars:
-                return f"{date_vars[t]}.slice()"
+        if len(val) >= 10 and all(isinstance(x, str) for x in val) and (t := tuple(val)) in date_vars:
+            return f"{date_vars[t]}.slice()"
         if len(val) >= 40 and all(isinstance(x, (int, float)) and not isinstance(x, bool) for x in val):
             pairs = [f"{i},{x}" for i, x in enumerate(val) if x]
             if len(pairs) * 2 + 4 < len(val):
@@ -441,8 +455,7 @@ def _to_compact_js(val: Any, date_vars: dict[tuple[str, ...], str]) -> str:
 
 def _update_readme_blocks(tree_ascii: str, def_ascii: str, qck_ascii: str, rich_ascii: str) -> None:
     readme_p = REPO_ROOT / "README.md"
-    txt = readme_p.read_text(encoding="utf-8")
-    blocks = [tree_ascii, def_ascii, qck_ascii, rich_ascii]
+    txt, blocks = readme_p.read_text(encoding="utf-8"), [tree_ascii, def_ascii, qck_ascii, rich_ascii]
     all_m = list(re.compile(r"```text\n([\s\S]*?)```").finditer(txt))
     matches = sc if len(sc := [m for m in all_m if "═══" in m.group(0)]) >= 4 else all_m
     assert len(matches) >= 4, f"Expected at least 4 ```text blocks in README.md, found {len(matches)}"
@@ -456,37 +469,27 @@ def _update_readme_blocks(tree_ascii: str, def_ascii: str, qck_ascii: str, rich_
 
 
 def main() -> None:
-    dp = ShowcaseDepersonalizer()
-    raw_90 = build_nexus_stats_bundle(data_dir=AGY_DATA_DIR, brain_dir=AGY_BRAIN_DIR, db_file=AGY_DB_FILE, config_dir=AGY_CONFIG_DIR, bg_dir=AGY_BG_DIR, period="last_90d", style="default")
-    dep_90 = depersonalize_stats_bundle(raw_90, dp)
-    tree_ascii = _build_showcase_session_tree_ascii(dp)
+    dp, dirs = ShowcaseDepersonalizer(), {"data_dir": AGY_DATA_DIR, "brain_dir": AGY_BRAIN_DIR, "db_file": AGY_DB_FILE, "config_dir": AGY_CONFIG_DIR, "bg_dir": AGY_BG_DIR}
+    raw_90 = build_nexus_stats_bundle(**dirs, period="last_90d", style="default")
+    dep_90, tree_ascii = depersonalize_stats_bundle(raw_90, dp), _build_showcase_session_tree_ascii(dp)
     def_ascii, qck_ascii, rich_ascii = render_ascii_default(dep_90), render_ascii_quick(dep_90), render_ascii_rich(dep_90)
     for ln in qck_ascii.splitlines():
         assert len(ln) <= 40, f"quick line >40 chars ({len(ln)}): {ln}"
-    export_specs = (
-        ("current_month", "month", "to_date", 0), ("last_month", "month", "to_date", -1),
-        ("qtd", "quarter", "to_date", 0), ("ytd", "year", "to_date", 0),
-        ("last_30d", "month", "rolling", 0), ("last_90d", "quarter", "rolling", 0), ("last_year", "year", "rolling", 0),
-    )
-    bundles: dict[str, Any] = {}
-    for pk, tf, hm, off in export_specs:
-        rb = raw_90 if pk == "last_90d" else build_nexus_stats_bundle(data_dir=AGY_DATA_DIR, brain_dir=AGY_BRAIN_DIR, db_file=AGY_DB_FILE, config_dir=AGY_CONFIG_DIR, bg_dir=AGY_BG_DIR, timeframe=tf, horizon_mode=hm, offset=off, style="default")
-        bundles[pk] = _trim_bundle_for_snapshot(depersonalize_stats_bundle(rb, dp), tree_ascii)
-    date_vars = _collect_shared_dates(bundles)
-    ws_tree = build_depersonalized_workspace_tree(dp, dep_90)
+    export_specs = (("current_month", "month", "to_date", 0), ("last_month", "month", "to_date", -1), ("qtd", "quarter", "to_date", 0), ("ytd", "year", "to_date", 0), ("last_30d", "month", "rolling", 0), ("last_90d", "quarter", "rolling", 0), ("last_year", "year", "rolling", 0))
+    bundles = {pk: _trim_bundle_for_snapshot(depersonalize_stats_bundle(raw_90 if pk == "last_90d" else build_nexus_stats_bundle(**dirs, timeframe=tf, horizon_mode=hm, offset=off, style="default"), dp), tree_ascii) for pk, tf, hm, off in export_specs}
+    date_vars, ws_tree = _collect_shared_dates(bundles), build_depersonalized_workspace_tree(dp, dep_90)
     from build_github_showcase import build_demo_sessions
-    demo_sessions = build_demo_sessions(dp, ws_tree, bundles)
+    demo_sessions, _jd = build_demo_sessions(dp, ws_tree, bundles), lambda v: json.dumps(v, separators=(",", ":"), ensure_ascii=False)
     snap_lines = [
-        f"// Auto-generated depersonalized live showcase snapshot (v{__version__})",
-        "(() => {",
+        f"// Auto-generated depersonalized live showcase snapshot (v{__version__})", "(() => {",
         "  const _z = (n, p) => { const a = new Array(n).fill(0); for (let i = 0; i < p.length; i += 2) a[p[i]] = p[i + 1]; return a; };",
-        *[f"  const {var_n} = {json.dumps(list(dt_tup), separators=(',', ':'))};" for dt_tup, var_n in date_vars.items()],
-        "  window.DEMO_SNAPSHOT = {", f'    version: "{__version__}",',
-        f"    code_health: {json.dumps(dep_90['code_health'], separators=(',', ':'), ensure_ascii=False)},",
-        f"    workspace_tree: {json.dumps(ws_tree, separators=(',', ':'), ensure_ascii=False)},",
-        f"    demo_sessions: {json.dumps(demo_sessions, separators=(',', ':'), ensure_ascii=False)},",
-        "    bundles: {", *[f'      "{pk}": {_to_compact_js(bundles[pk], date_vars)},' for pk, _, _, _ in export_specs], "    },",
-        "  };", "})();", "",
+        *[f"  const {var_n} = {_jd(list(dt_tup))};" for dt_tup, var_n in date_vars.items()],
+        f'  window.DEMO_SNAPSHOT = {{ version: "{__version__}",',
+        f'    code_health: {_jd(dep_90["code_health"])},',
+        f'    workspace_tree: {_jd(ws_tree)},',
+        f'    demo_sessions: {_jd(demo_sessions)},',
+        f'    relay_room: {_jd(build_demo_relay_snapshot(__version__))},',
+        "    bundles: {", *[f'      "{pk}": {_to_compact_js(bundles[pk], date_vars)},' for pk, _, _, _ in export_specs], "    },", "  };", "})();", "",
     ]
     snap_path = REPO_ROOT / "web" / "demo_snapshot.js"
     snap_path.write_text("\n".join(snap_lines), encoding="utf-8")
@@ -494,5 +497,4 @@ def main() -> None:
     print(f"Wrote {snap_path.name} ({len(snap_lines)}L, {snap_path.stat().st_size} B) and updated README.md (4 ASCII blocks).")
 
 
-if __name__ == "__main__":
-    main()
+if __name__ == "__main__": main()

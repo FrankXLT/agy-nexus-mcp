@@ -24,9 +24,10 @@ import urllib.error
 import urllib.request
 
 from agy_nexus.model_pricing import classify_model_key, get_model_specs_map
+from agy_nexus.quota_burndown import propagate_previous_remaining_to_pools, update_snapshot_burndown
 
 SNAPSHOT_FILENAME = "live_quota_snapshot.json"
-MAX_SNAPSHOT_BYTES = 131_072
+MAX_SNAPSHOT_BYTES = 262_144
 DEFAULT_MAX_STALE_SECONDS = 900
 _LOOPBACK_TIMEOUT_SEC = 1.5
 _EMPTY_SSL_CTX = ssl.create_default_context()
@@ -211,7 +212,7 @@ def _normalize_bucket(raw: dict[str, Any], default_window: str, now_epoch: float
         "reset_time": rt_raw if has_reset else None,
         "reset_epoch": round(rt_epoch, 3) if (has_reset and rt_epoch) else None,
         "window_start_epoch": win_start_epoch,
-        "has_active_reset": has_reset,
+        "has_active_reset": has_reset, "previous_remaining_pct": None,
         "description": desc,
     }
 
@@ -235,16 +236,15 @@ def _extract_sanitized_configs(status_data: dict[str, Any], now_epoch: float) ->
         rf = max(0.0, min(1.0, _safe_float(qinfo.get("remainingFraction"), 1.0)))
         rt_raw = str(qinfo.get("resetTime") or "").strip() or None
         rt_epoch = parse_utc_epoch(rt_raw) if rt_raw else None
-        if rt_epoch is None or is_untouched_rolling_reset(rf, "", rt_epoch, now_epoch, 5 * 3600):
+        is_7d = rt_epoch is not None and (rt_epoch - now_epoch) > 6 * 3600
+        win_sec = 7 * 86400 if is_7d else 5 * 3600
+        if rt_epoch is None or is_untouched_rolling_reset(rf, "", rt_epoch, now_epoch, win_sec):
             rt_raw = None
         out.append({
-            "modelOrAlias": {"model": mid},
-            "label": lbl,
-            "model_key": mk,
-            "pool_key": pk,
+            "modelOrAlias": {"model": mid}, "label": lbl, "model_key": mk, "pool_key": pk,
+            "window": "7d" if is_7d else "5h", "window_seconds": win_sec,
             "quotaInfo": {"remainingFraction": round(rf, 6), **({"resetTime": rt_raw} if rt_raw else {})},
-            "used_pct": round((1.0 - rf) * 100.0, 1),
-            "remaining_pct": round(rf * 100.0, 1),
+            "used_pct": round((1.0 - rf) * 100.0, 1), "remaining_pct": round(rf * 100.0, 1),
         })
     return out
 
@@ -382,9 +382,6 @@ def write_quota_snapshot(bg_dir: Path, live_payload: dict[str, Any] | None, *, n
     """Persist live LS snapshot atomically (0600); when LS is offline, preserve prior buckets and mark ls_alive=False."""
     now_ep = float(now_epoch if now_epoch is not None else time.time())
     snap_path = bg_dir / SNAPSHOT_FILENAME
-    if live_payload and live_payload.get("ls_alive"):
-        _atomic_write_json_600(snap_path, live_payload)
-        return live_payload
     prev: dict[str, Any] = {}
     if snap_path.is_file() and not snap_path.is_symlink():
         try:
@@ -394,12 +391,18 @@ def write_quota_snapshot(bg_dir: Path, live_payload: dict[str, Any] | None, *, n
                     prev = loaded
         except Exception:
             prev = {}
+    if live_payload and live_payload.get("ls_alive"):
+        has_ts = any(live_payload.get(k) for k in ("last_live_epoch", "captured_epoch", "last_live_at", "captured_at"))
+        src = live_payload if has_ts else {**live_payload, "captured_epoch": round(now_ep, 3)}
+        enriched = update_snapshot_burndown(src, prev or None)
+        _atomic_write_json_600(snap_path, enriched)
+        return enriched
     now_iso = datetime.fromtimestamp(now_ep, tz=timezone.utc).isoformat()
-    offline_payload = {
+    offline_payload = update_snapshot_burndown({
         **prev, "schema_version": 1, "source": prev.get("source") or "antigravity_ls", "ls_alive": False,
         "checked_at": now_iso, "checked_epoch": round(now_ep, 3),
         "pools": prev.get("pools") or {}, "client_model_configs": prev.get("client_model_configs") or [],
-    }
+    }, prev or None)
     _atomic_write_json_600(snap_path, offline_payload)
     return offline_payload
 
@@ -440,9 +443,12 @@ def probe_or_read_quota_snapshot(
         if live and live.get("ls_alive"):
             if write_if_live and bg_dir:
                 try:
-                    write_quota_snapshot(bg_dir, live, now_epoch=now_epoch)
+                    live = write_quota_snapshot(bg_dir, live, now_epoch=now_epoch)
                 except Exception:
-                    pass
+                    live = update_snapshot_burndown(live, None)
+            else:
+                prior = read_quota_snapshot(bg_dir, max_stale_seconds=max_stale_seconds, now_epoch=now_epoch) if bg_dir else None
+                live = update_snapshot_burndown(live, prior if (prior and prior.get("state") != "UNAVAILABLE") else None)
             return {**live, "state": "LIVE", "is_fresh": True, "source": "ls_direct", "snapshot_age_seconds": 0}
     return read_quota_snapshot(bg_dir, max_stale_seconds=max_stale_seconds, now_epoch=now_epoch)
 
@@ -462,6 +468,7 @@ def enrich_quota_and_pools(
         for bk_key in ("bucket_5h", "bucket_weekly"):
             if isinstance(sp.get(bk_key), dict):
                 dst[bk_key] = dict(sp[bk_key])
+    propagate_previous_remaining_to_pools(pools_out, snap)
     ut, ps = _as_dict(snap.get("user_tier")), _as_dict(snap.get("plan_status"))
     return {
         "state": str(snap.get("state") or "UNAVAILABLE"),

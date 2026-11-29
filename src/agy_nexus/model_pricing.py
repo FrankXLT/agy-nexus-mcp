@@ -2,6 +2,7 @@
 """agy_nexus.model_pricing — 8-Model Catalog, Effective-Dated Micro-USD Pricing & Billing Math."""
 from __future__ import annotations
 
+from datetime import date
 import json
 import os
 from pathlib import Path
@@ -276,14 +277,27 @@ def build_billing_comparison(
     active_days: int = 1,
     active_profile: str = "ultra-20x",
     drift_status: dict[str, Any] | None = None,
+    model_token_splits: dict[str, Any] | list[dict[str, Any]] | None = None,
+    total_tokens: int | None = None,
+    date_iso: str = "",
+    bg_dir: Path | str | None = None,
 ) -> dict[str, Any]:
     """Compute Subscription Break-Even & Client Billing comparison payload."""
+    from agy_nexus.usage_calibrator import compute_standard_rate_comparison
+
     cat = load_model_catalog()
     months_factor = max(1.0, float(max(1, window_days)) / 30.0)
     hist_usd = round(historical_cost_micros / 1_000_000.0, 2)
     fore_usd = round(forecast_cost_micros / 1_000_000.0, 2)
     delta_usd = round(fore_usd - hist_usd, 2)
     delta_pct = round(((fore_usd - hist_usd) / hist_usd) * 100.0, 1) if hist_usd > 0 else 0.0
+    std_cmp = compute_standard_rate_comparison(
+        model_token_splits,
+        promo_usd=hist_usd,
+        total_tokens=total_tokens,
+        date_iso=date_iso,
+        bg_dir=bg_dir,
+    )
     tiers = []
     for t in cat.get("subscription_tiers") or []:
         mo_usd = int(t.get("monthly_usd_micros") or 0) / 1_000_000.0
@@ -314,6 +328,11 @@ def build_billing_comparison(
         "forecast_cost_micros": int(forecast_cost_micros),
         "forecast_delta_usd": delta_usd,
         "forecast_delta_pct": delta_pct,
+        "promo_usd": std_cmp["promo_usd"],
+        "standard_usd": std_cmp["standard_usd"],
+        "standard_delta_usd": std_cmp["standard_delta_usd"],
+        "standard_delta_pct": std_cmp["standard_delta_pct"],
+        "tokens_per_standard_dollar": std_cmp["tokens_per_standard_dollar"],
         "avg_usd_per_active_day": round(hist_usd / max(1, active_days), 2),
         "tiers": tiers,
         "drift_status": {
@@ -333,3 +352,58 @@ def format_usd(usd_or_micros: float | int, *, from_micros: bool = False) -> str:
     if val >= 10.0:
         return f"${val:.1f}"
     return f"${val:.2f}"
+
+
+def compute_fleet_cumulative_counts(
+    full_conv_cache: dict[str, dict[str, Any]] | None,
+    ledger: dict[str, Any] | None,
+) -> tuple[int, int, int]:
+    """Compute window-independent monotonic fleet-wide steps, tokens, and conversation count."""
+    cache_src = full_conv_cache if isinstance(full_conv_cache, dict) else {}
+    cum_steps = sum(int(v or 0) for cd in cache_src.values() if isinstance(cd, dict) for v in (cd.get("day_steps") or {}).values())
+    cum_tokens = sum(int(v or 0) for cd in cache_src.values() if isinstance(cd, dict) for v in (cd.get("day_tokens") or {}).values())
+    sess_cnt = len(cache_src)
+    for cid, entry in ((ledger or {}).get("conversations") or {}).items():
+        if cid in cache_src or not isinstance(entry, dict):
+            continue
+        vals = [mv for dm in (entry.get("by_date_model") or {}).values() if isinstance(dm, dict) for mv in dm.values() if isinstance(mv, dict)]
+        e_st, e_tk = sum(int(mv.get("steps") or 0) for mv in vals), sum(int(mv.get("tokens") or 0) for mv in vals)
+        cum_steps, cum_tokens = cum_steps + e_st, cum_tokens + e_tk
+        if e_st > 0 or e_tk > 0:
+            sess_cnt += 1
+    return cum_steps, cum_tokens, sess_cnt
+
+
+def build_calibrator_and_sync_billing(
+    *, agg: dict[str, Any], tbl: dict[str, Any], quota_info: dict[str, Any], billing_cmp: dict[str, Any],
+    base_data: Path | None, config_dir: Path | None, bg_dir: Path, today: date, end_d: date, e_iso: str, target_pid: str,
+    full_conv_cache: dict[str, dict[str, Any]] | None = None, ledger: dict[str, Any] | None = None,
+) -> dict[str, Any]:
+    """Build usage calibrator summary (read-only for closed/filtered windows) and sync billing rate fields."""
+    from agy_nexus.usage_calibrator import build_usage_calibrator_summary
+
+    session_rows = [
+        {
+            "session_id": cid, "steps": int(st.get("win_steps") or 0), "tokens": int(st.get("win_tokens") or 0),
+            "touched_files": st.get("win_touched_files", 0), "diff_lines": st.get("win_diff_lines", 0),
+        }
+        for cid, st in (agg.get("root_sess_stats") or {}).items()
+        if int(st.get("win_steps") or 0) > 0 or int(st.get("win_tokens") or 0) > 0
+    ]
+    is_live_window = (today <= end_d) and not bool(target_pid)
+    model_rows = tbl["model_comp"]
+    has_fleet = full_conv_cache is not None or ledger is not None
+    fleet_cum_steps, fleet_cum_tokens, fleet_sess_count = compute_fleet_cumulative_counts(full_conv_cache, ledger) if has_fleet else (None, None, None)
+    cal_summary = build_usage_calibrator_summary(
+        data_dir=base_data, config_dir=config_dir, bg_dir=bg_dir, quota_and_pools=quota_info,
+        model_usage_vs_target=model_rows, model_token_splits=model_rows, session_rows=session_rows,
+        promo_usd=billing_cmp["historical_usd"], total_steps=tbl["win_steps_sum"], total_tokens=tbl["win_tokens_sum"],
+        cumulative_steps=fleet_cum_steps, cumulative_tokens=fleet_cum_tokens, session_count=fleet_sess_count,
+        today_iso=today.isoformat(), date_iso=e_iso, record_snapshot=is_live_window, emit_relay_notices=is_live_window,
+    )
+    rate_cmp = cal_summary.get("standard_rate_comparison") or {}
+    if rate_cmp.get("standard_usd", 0.0) > 0 or rate_cmp.get("total_tokens", 0) > 0:
+        for k in ("promo_usd", "standard_usd", "standard_delta_usd", "standard_delta_pct", "tokens_per_standard_dollar"):
+            if k in rate_cmp:
+                billing_cmp[k] = rate_cmp[k]
+    return cal_summary

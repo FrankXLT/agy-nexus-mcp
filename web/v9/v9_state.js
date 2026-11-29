@@ -26,7 +26,7 @@
   const state = {
     theme: localStorage.getItem("nexus_v9_theme") || DEFAULT_THEME,
     density: normalizeDensity(localStorage.getItem("nexus_v9_density")),
-    surfaceView: window.location.hash === "#workspace" ? "workspace" : "analytics",
+    surfaceView: window.location.hash === "#workspace" ? "workspace" : (window.location.hash === "#relay" ? "relay" : "analytics"),
     metric: "steps",
     timeframe: "month",
     mode: "to_date",
@@ -57,6 +57,11 @@
     currentDocPath: "",
     comparePair: null,
     pendingArtifact: "",
+    relayScope: "all",
+    relayUnreadOnly: false,
+    relayHideSuperseded: true,
+    relaySelectedId: "",
+    relayData: null,
   };
 
   function syncUrlState() {
@@ -69,7 +74,7 @@
     if (state.surfaceView === "workspace" && state.selectedSession) params.set("session", state.selectedSession);
     else if (state.surfaceView !== "workspace") params.delete("session");
     const qs = params.toString();
-    const hash = state.surfaceView === "workspace" ? "#workspace" : "#analytics";
+    const hash = state.surfaceView === "workspace" ? "#workspace" : (state.surfaceView === "relay" ? "#relay" : "#analytics");
     window.history.replaceState(null, "", `${window.location.pathname}${qs ? `?${qs}` : ""}${hash}`);
   }
 
@@ -264,11 +269,12 @@
   function registerServiceWorker() {
     if (isStaticShowcase() || !("serviceWorker" in navigator)) return;
     navigator.serviceWorker.register(`${getBasePath()}/web/sw.js`, { scope: `${getBasePath() || ""}/` }).catch(() => {});
+    const assetTag = document.querySelector('meta[name="agy-asset-tag"]')?.getAttribute("content") || "4.3.0";
     let swReloading = false;
     navigator.serviceWorker.addEventListener("controllerchange", () => {
-      if (swReloading || sessionStorage.getItem("nexus_sw_reloaded") === "4.2.0") return;
+      if (swReloading || sessionStorage.getItem("nexus_sw_reloaded") === assetTag) return;
       swReloading = true;
-      sessionStorage.setItem("nexus_sw_reloaded", "4.2.0");
+      sessionStorage.setItem("nexus_sw_reloaded", assetTag);
       window.location.reload();
     });
   }

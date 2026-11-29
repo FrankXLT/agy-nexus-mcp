@@ -16,6 +16,14 @@ import subprocess
 from typing import Any
 
 from agy_nexus.hygiene import is_sensitive_filename
+from agy_nexus.polyglot_extra_outliners import (
+    _c_file_top_summary,
+    _ps_file_top_summary,
+    match_js_ns_symbol,
+    outline_c_cpp,
+    outline_powershell,
+    outline_toml,
+)
 from agy_nexus.polyglot_lang_outliners import (
     _clean_jsonc,
     _clean_one_liner,
@@ -30,6 +38,9 @@ from agy_nexus.polyglot_lang_outliners import (
 )
 
 LONG_FUNCTION_LINES = int(os.getenv("LONG_FUNCTION_LINES", "100"))
+_JS_TS_EXTS = (".js", ".mjs", ".cjs", ".jsx", ".ts", ".tsx")
+_PS_EXTS = (".ps1", ".psm1", ".psd1")
+_C_CPP_EXTS = (".c", ".h", ".cpp", ".cc", ".cxx", ".hpp", ".hh", ".hxx")
 
 EXT_LANG: dict[str, str] = {
     ".py": "python", ".pyi": "python",
@@ -39,6 +50,9 @@ EXT_LANG: dict[str, str] = {
     ".css": "css", ".scss": "scss",
     ".html": "html", ".htm": "html", ".vue": "vue",
     ".sh": "shell", ".bash": "shell", ".zsh": "shell",
+    **{e: "powershell" for e in _PS_EXTS},
+    ".c": "c", ".h": "c",
+    **{e: "cpp" for e in (".cpp", ".cc", ".cxx", ".hpp", ".hh", ".hxx")},
     ".sql": "sql", ".go": "go", ".rs": "rust",
     **{e: "javascript" for e in (".js", ".mjs", ".cjs", ".jsx")},
     **{e: "typescript" for e in (".ts", ".tsx")},
@@ -132,23 +146,26 @@ def outline_code(ext: str, lines: list[str]) -> tuple[list[str], list[str], list
     active: list[tuple[int, str, str, str, int, bool]] = []
     for idx, line in enumerate(lines, 1):
         s = line.strip()
+        sc = re.sub(r"/\*.*?\*/|//.*$|([\"'`])(?:\\.|[^\\])*?\1", "", s)
         if len(imports) < 15 and imp_pat.match(s):
             imports.append(f"L{idx:03d} {s[:100]}")
         if m := sym_pat.match(s):
             name = m.group(2) or m.group(4) or m.group(5) or m.group(6) or m.group(8) or m.group(9) or "symbol"
             kind = "class" if m.group(3) in ("class", "struct", "trait") else (m.group(3) or "function")
             decl = s.split("{")[0].strip().rstrip(";")
-            active.append((cur_depth, name, kind, decl, idx, "{" in s))
-        sc = re.sub(r"/\*.*?\*/|//.*$|([\"'`])(?:\\.|[^\\])*?\1", "", s)
+            active.append((cur_depth, name, kind, decl, idx, "{" in sc))
+        elif ext in _JS_TS_EXTS and (ns_m := match_js_ns_symbol(s)):
+            name, kind, decl = ns_m
+            active.append((cur_depth, name, kind, decl, idx, "{" in sc))
         co, cc = sc.count("{"), sc.count("}")
-        if active and not active[-1][5] and "{" in s:
+        if active and not active[-1][5] and "{" in sc:
             d, nm, kd, dec, st, _ = active.pop()
             active.append((d, nm, kd, dec, st, True))
         cur_depth += co - cc
         if active:
             for a_i in range(len(active) - 1, -1, -1):
                 bd, nm, kd, bdecl, bs, has_b = active[a_i]
-                if (has_b and cur_depth <= bd) or (not has_b and (";" in s or co > 0)):
+                if (has_b and cur_depth <= bd) or (not has_b and (";" in sc or co > 0)):
                     sym_items.append({
                         "name": nm, "kind": kd, "start_line": bs, "end_line": idx,
                         "lines": idx - bs + 1, "signature": bdecl, "summary": _leading_comment_summary(lines, bs),
@@ -188,6 +205,39 @@ def find_symbol_callers(symbol_name: str, ws_root: Path | None, max_refs: int = 
         return empty
 
 
+def _dispatch_outline(
+    ext: str,
+    lang: str,
+    lines: list[str],
+    full_text: str,
+    filename: str,
+) -> tuple[str, list[str], list[str], list[dict[str, Any]], str | None]:
+    """Route a file to its language-specific outliner."""
+    imports: list[str] = []
+    syntax_error: str | None = None
+    if ext in (".py", ".pyi"):
+        py_res = outline_python(lines, full_text, filename=filename)
+        return py_res["summary"], py_res["imports"], py_res["symbols"], py_res["symbol_items"], py_res["syntax_error"]
+    if ext in (".md", ".markdown"):
+        summary, symbols, symbol_items = outline_markdown(lines)
+    elif ext in (".json", ".jsonc"):
+        summary, symbols, symbol_items = outline_json(lines)
+    elif ext in (".yaml", ".yml"):
+        summary, symbols, symbol_items = outline_yaml(lines)
+    elif ext == ".toml":
+        summary, symbols, symbol_items = outline_toml(lines)
+    elif ext in _PS_EXTS:
+        imports, symbols, symbol_items = outline_powershell(lines)
+        summary = _ps_file_top_summary(lines)
+    elif ext in _C_CPP_EXTS:
+        imports, symbols, symbol_items = outline_c_cpp(lines)
+        summary = _c_file_top_summary(lines)
+    else:
+        imports, symbols, symbol_items = outline_code(ext, lines)
+        summary = _file_top_summary(lines, lang)
+    return summary, imports, symbols, symbol_items, syntax_error
+
+
 def build_polyglot_outline(
     file_path: Path,
     full_text: str | None = None,
@@ -201,25 +251,9 @@ def build_polyglot_outline(
     total_lines = len(lines)
     ext = file_path.suffix.lower()
     lang = EXT_LANG.get(ext, ext.lstrip(".") or "text")
-    imports: list[str] = []
-    syntax_error: str | None = None
-
-    if ext in (".py", ".pyi"):
-        py_res = outline_python(lines, full_text, filename=file_path.name)
-        summary = py_res["summary"]
-        imports = py_res["imports"]
-        symbols = py_res["symbols"]
-        symbol_items = py_res["symbol_items"]
-        syntax_error = py_res["syntax_error"]
-    elif ext in (".md", ".markdown"):
-        summary, symbols, symbol_items = outline_markdown(lines)
-    elif ext in (".json", ".jsonc"):
-        summary, symbols, symbol_items = outline_json(lines)
-    elif ext in (".yaml", ".yml"):
-        summary, symbols, symbol_items = outline_yaml(lines)
-    else:
-        imports, symbols, symbol_items = outline_code(ext, lines)
-        summary = _file_top_summary(lines, lang)
+    summary, imports, symbols, symbol_items, syntax_error = _dispatch_outline(
+        ext, lang, lines, full_text, file_path.name
+    )
 
     long_functions = [
         {

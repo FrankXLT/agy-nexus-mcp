@@ -23,7 +23,7 @@ from agy_nexus.model_pricing import (
     get_placeholder_map, get_pool_target_split, get_target_allocation_map, split_estimated_tokens,
 )
 
-CACHE_VERSION = 9
+CACHE_VERSION = 10
 _WIRE_RING_LOCK = threading.Lock()
 _CACHE_LOCK = threading.Lock()
 WIRE_TELEMETRY_RING: list[dict[str, Any]] = []
@@ -78,10 +78,7 @@ def get_display_tz() -> Any:
 
 
 DISPLAY_TZ = get_display_tz()
-MODEL_TARGET_ALLOCATION = {
-    "ultra-20x": get_target_allocation_map("ultra-20x"),
-    "ultra-5x": get_target_allocation_map("ultra-5x"),
-}
+MODEL_TARGET_ALLOCATION = {"ultra-20x": get_target_allocation_map("ultra-20x"), "ultra-5x": get_target_allocation_map("ultra-5x")}
 
 
 def detect_product_name(raw_product: str = "", user_agent: str = "", tool_name: str = "", doorway: str = "") -> str:
@@ -117,15 +114,7 @@ def _effective_record_product(rec: dict[str, Any]) -> str:
     return str(rec.get("product") or "Gemini MCP Client")
 
 
-def record_wire_telemetry(
-    tool_or_event: str | dict[str, Any],
-    payload_or_bg_dir: Any = "",
-    duration_ms: float = 0.0,
-    *,
-    bg_dir: Path | None = None,
-    product: str = "",
-    reported_tokens: int = 0,
-) -> dict[str, Any]:
+def record_wire_telemetry(tool_or_event: str | dict[str, Any], payload_or_bg_dir: Any = "", duration_ms: float = 0.0, *, bg_dir: Path | None = None, product: str = "", reported_tokens: int = 0) -> dict[str, Any]:
     """Record wire payload size, estimated context tokens, product source, and latency for MCP calls."""
     req_bytes, user_agent, rpc_kind, doorway = 0, "", "", ""
     if isinstance(tool_or_event, dict):
@@ -295,14 +284,7 @@ def to_4h_slot(c_str: str, fallback_mtime: float) -> tuple[str, str]:
     return d, s4
 
 
-def _extract_tool_and_subagent_calls(
-    obj: dict[str, Any],
-    cur_mk: str,
-    day_s: str,
-    d_tools: dict[str, int],
-    d_models: dict[str, dict[str, int]],
-    m_counts: dict[str, int],
-) -> tuple[int, int]:
+def _extract_tool_and_subagent_calls(obj: dict[str, Any], cur_mk: str, day_s: str, d_tools: dict[str, int], d_models: dict[str, dict[str, int]], m_counts: dict[str, int]) -> tuple[int, int]:
     """Compute tool-call character count and count subagent spawns for one transcript row."""
     tcs = obj.get("tool_calls")
     if not isinstance(tcs, list) or not tcs:
@@ -333,13 +315,7 @@ def _extract_tool_and_subagent_calls(
     return extra_chars, subs_added
 
 
-def _compute_step_tokens_and_cost(
-    obj: dict[str, Any],
-    cur_mk: str,
-    day_s: str,
-    step_chars: int,
-    bg_dir: Path,
-) -> tuple[bool, int, int, int, int, int, int]:
+def _compute_step_tokens_and_cost(obj: dict[str, Any], cur_mk: str, day_s: str, step_chars: int, bg_dir: Path) -> tuple[bool, int, int, int, int, int, int]:
     """Compute token split (uncached, cached, output) and effective-dated micro-USD step cost."""
     is_planner = obj.get("type") == "PLANNER_RESPONSE"
     u_in = int(obj.get("input_tokens") or 0)
@@ -357,17 +333,14 @@ def _compute_step_tokens_and_cost(
     return True, est_tok, u_in, c_in, out_t, step_cost, step_fore
 
 
-def _scan_single_transcript(
-    t_path: Path,
-    mtime: float,
-    fsize: int,
-    main_mk: str,
-    main_switch_date: str,
-    bg_dir: Path,
-) -> dict[str, Any]:
+def _scan_single_transcript(t_path: Path, mtime: float, fsize: int, main_mk: str, main_switch_date: str, bg_dir: Path) -> dict[str, Any]:
     """Parse one transcript JSONL into daily/1h counts, 8-model attribution, token splits, cost & unmapped models."""
+    from agy_nexus.usage_calibrator import extract_step_edit_metrics
+
     m_keys = get_canonical_model_keys()
     d_steps, d_tools, d_tokens, d_cost, slot_steps = {}, {}, {}, {}, {}
+    d_touched_sets: dict[str, set[str]] = {}
+    d_diff_lines: dict[str, int] = {}
     d_models, d_mtoks, d_mcost, d_mfore, d_msplits = {}, {}, {}, {}, {}
     s1_steps, s1_toks, s1_cost, s1_psplits = {}, {}, {}, {}
     s1_models, s1_mtoks, s1_mcost = {}, {}, {}
@@ -384,6 +357,11 @@ def _scan_single_transcript(
             obj = json.loads(line)
             created_raw = str(obj.get("created_at") or "")
             day_s, s1, slot_s = to_1h_slot(created_raw, mtime)
+            t_files, diff_l = extract_step_edit_metrics(obj)
+            if t_files:
+                d_touched_sets.setdefault(day_s, set()).update(t_files)
+            if diff_l:
+                d_diff_lines[day_s] = d_diff_lines.get(day_s, 0) + diff_l
             c_txt = str(obj.get("content") or "")
             if "Model Selection" in c_txt:
                 m_hits = MODEL_CHANGE_RE.findall(c_txt)
@@ -428,6 +406,7 @@ def _scan_single_transcript(
 
     return {
         "mtime": mtime, "size": fsize, "day_steps": d_steps, "day_tools": d_tools, "day_tokens": d_tokens, "day_cost_micros": d_cost,
+        "day_touched_files": {ds: len(ps) for ds, ps in d_touched_sets.items()}, "day_diff_lines": d_diff_lines,
         "slot_steps": slot_steps, "slot_1h_steps": s1_steps, "slot_1h_tokens": s1_toks, "slot_1h_cost_micros": s1_cost,
         "slot_1h_planner_splits": s1_psplits, "slot_1h_models": s1_models, "slot_1h_model_tokens": s1_mtoks,
         "slot_1h_model_cost_micros": s1_mcost, "day_models": d_models, "explicit_day_models": exp_models, "unmapped_models": unmapped,

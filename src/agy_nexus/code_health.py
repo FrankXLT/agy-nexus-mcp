@@ -28,7 +28,7 @@ _REFRESH_IN_PROGRESS = False
 
 _CACHE_SUMMARY: dict[str, Any] | None = None
 _CACHE_SUMMARY_TIME: float = 0.0
-_CACHE_TTL: float = 30.0
+_CACHE_TTL: float = 60.0
 
 
 def _parse_semver(ver: str | None) -> tuple[int, ...]:
@@ -316,7 +316,7 @@ def get_local_lsp_summary() -> dict[str, Any]:
 
 
 def get_code_health_summary(force_refresh: bool = False) -> dict[str, Any]:
-    """Aggregate package health status with 30s in-memory caching."""
+    """Aggregate package health status with 60s in-memory caching."""
     global _CACHE_SUMMARY, _CACHE_SUMMARY_TIME
     now = time.time()
     if not force_refresh and _CACHE_SUMMARY is not None and (now - _CACHE_SUMMARY_TIME) < _CACHE_TTL:

@@ -447,7 +447,9 @@ mcp = FastMCP(
         "6. OPT-IN GEMINI VM VISUAL AUDIT: Share clickable `signed_url` screenshot & showcase HTML links at zero extra token cost. "
         "Gemini's Linux workspace CAN fetch them (`curl -A 'Mozilla/5.0 (compatible; Google-Agent; +https://developers.google.com/crawling/docs/crawlers-fetchers/google-agent)'` + `view_file`), "
         "but NEVER auto-fetch images unprompted—ALWAYS prompt first with `<Elicitation label=\"Have Gemini audit screenshots in VM (uses extra tokens)\" ... />`.\n"
-        "7. EMBEDDED PLAIN-LABEL WEB LINKS: Whenever `gallery_url` or verified `verified_urls` are returned by `load_session_into_gemini` or `inspect_visual_artifacts`, ALWAYS present them as tappable embedded Markdown links using plain English labels (such as `[Open Session Gallery](<gallery_url>)`, `[Open in Antigravity Web](<workspace_url>)`, or `[Open Documentation](...)`). NEVER place raw domain names or URLs inside the `[...]` square brackets and NEVER dump URLs inside fenced code blocks."
+        "7. EMBEDDED PLAIN-LABEL WEB LINKS: Whenever `gallery_url` or verified `verified_urls` are returned by `load_session_into_gemini` or `inspect_visual_artifacts`, ALWAYS present them as tappable embedded Markdown links using plain English labels (such as `[Open Session Gallery](<gallery_url>)`, `[Open in Antigravity Web](<workspace_url>)`, or `[Open Documentation](...)`). NEVER place raw domain names or URLs inside the `[...]` square brackets and NEVER dump URLs inside fenced code blocks.\n"
+        "8. HOME LANE & 30-DAY RELAY ROOM (`WF-10`): Always pass `caller_project` (this pinned chat's single home repository slug/project) on `send_handoff_and_resume`, `list_relay_headers`, `read_relay_messages`, `mark_relay_status`, and `post_relay_message`. "
+        "Before starting new work, check `list_relay_headers(caller_project=..., unread_only=True)`, open relevant notes with `read_relay_messages`, and skip unrelated items cleanly."
     ),
 )
 

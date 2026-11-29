@@ -479,7 +479,7 @@
     .v9-stage .v9-inline-pct { min-inline-size: auto; }
     .v9-stage .v9-heat-scroll { padding-inline: 0; }
     .v9-stage .v9-heat-layout { --v9-heat-cell: 10px; --v9-heat-gap: 3px; gap: 0.2rem; }
-    .v9-stage .v9-heat-dow { font-size: 9.5px; padding-block-start: calc(1.15rem + 4px); }
+    .v9-stage .v9-heat-dow { font-size: 11px; padding-block-start: calc(1.15rem + 4px); }
     .v9-stage .v9-heat-months { margin-block-end: 4px; }
     .v9-stage .v9-heat-dow > span:nth-child(even) { visibility: hidden; }
   }

@@ -27,7 +27,7 @@ AGY-Nexus MCP separates **remote access** from **local IDE indexing** using two 
 
 - **External Locked Doorway (`ag-bridge-mcp`)**:  
   Built for Google Gemini (Mobile and Web) and remote MCP clients. Over HTTP, it listens on `BIND_HOST=0.0.0.0` port `8765` behind a random 12-character subdomain and 48-character path (`https://ag-{SUBDOMAIN_HASH}.<your-domain>/{PATH_SECRET}/mcp`). Every private read or handoff tool stays locked until you verify your passphrase.
-  - **Container `--stdio` option**: For local MCP clients (VS Code, Copilot CLI, Claude Code, or MCP Inspector), you can launch the public OCI image (`ghcr.io/frankxlt/agy-nexus-mcp:4.2.0 --stdio`) over standard input/output with zero `stdout` banners and no `PATH_SECRET` needed. Without `PASS_HASH`, safe catalog tools such as `list_models_and_agents` work right away while private workspace tools stay fail-closed.
+  - **Container `--stdio` option**: For local MCP clients (VS Code, Copilot CLI, Claude Code, or MCP Inspector), you can launch the public OCI image (`ghcr.io/frankxlt/agy-nexus-mcp:4.3.0 --stdio`) over standard input/output with zero `stdout` banners and no `PATH_SECRET` needed. Without `PASS_HASH`, safe catalog tools such as `list_models_and_agents` work right away while private workspace tools stay fail-closed.
 - **Local Workstation IDE Doorway (`agy-praxis-mcp`)**:  
   Built for your Antigravity IDE and local subagents running on the same machine. It connects locally at `/praxis/{PRAXIS_MCP_TOKEN}/mcp` (with backward-compatible `/polyglot/{POLYGLOT_MCP_TOKEN}/mcp` support) or via `--stdio` (`python3 -m agy_nexus.tools_praxis --stdio`). `PRAXIS_MCP_TOKEN` is derived deterministically from `PATH_SECRET` (`HMAC-SHA256(PATH_SECRET, "agy-praxis-mcp-v1")[:48]`) and strictly rejects reverse-proxy headers, browser `Origin` headers, public `Host` names, and non-private client IPs.
 - **Loopback Host Companion (`agy-host-bridge.service`)**:  
@@ -80,7 +80,7 @@ Running every small edit through a flagship model drains scarce pool quota fast.
 | :--- | :--- | :--- | :--- |
 | Steering IDE from Gemini Web/Mobile | `ag-bridge-mcp` (`/{PATH_SECRET}/mcp`) | `PATH_SECRET` + `PASS_HASH` (`TTL_SECONDS`) | Port `8765`, pairs with `127.0.0.1:8098` companion |
 | IDE subagents & fast code outlines | `agy-praxis-mcp` (`/praxis/{PRAXIS_MCP_TOKEN}/mcp`) | Local token + private-IP/no-proxy check | `polyglot_map`, `polyglot_search`, `polyglot_outline`, handoffs |
-| Zero-secret local client / Docker CLI | `ghcr.io/frankxlt/agy-nexus-mcp:4.2.0 --stdio` | Optional `PASS_HASH` for private tools | Zero `stdout` noise; safe catalog tools work immediately |
+| Zero-secret local client / Docker CLI | `ghcr.io/frankxlt/agy-nexus-mcp:4.3.0 --stdio` | Optional `PASS_HASH` for private tools | Zero `stdout` noise; safe catalog tools work immediately |
 | Checking usage, quota, & artifacts | `/web` Studio (or `./demo/` static preview) | Local `/web` or signed 7-day `/web/media/` links | Analytics + 2-Pane Workspace Explorer + Lightbox |
 
 ---
@@ -106,4 +106,4 @@ Running every small edit through a flagship model drains scarce pool quota fast.
 - **Deep technical internals**: [`docs/HOW_IT_IS_BUILT.md`](HOW_IT_IS_BUILT.md) — module architecture, wire-budget compaction, security boundaries, and telemetry scanning.
 - **Step-by-step installation & systemd/Docker setup**: [`docs/DEPLOYMENT.md`](DEPLOYMENT.md) — `init_secrets.py`, `agy-host-bridge.service`, reverse proxy headers, and troubleshooting.
 - **Real end-to-end journeys**: [`docs/WORKFLOWS.md`](WORKFLOWS.md) — mobile handoffs, Workspace Explorer, OCI `--stdio` publishing, and Price Book updates.
-- **Release metadata & discovery tags**: [`docs/DISCOVERABILITY.md`](DISCOVERABILITY.md) — v4.2.0 summary, 14 GitHub search topics, registry URLs, and social preview asset checklist.
+- **Release metadata & discovery tags**: [`docs/DISCOVERABILITY.md`](DISCOVERABILITY.md) — v4.3.0 summary, 14 GitHub search topics, registry URLs, and social preview asset checklist.

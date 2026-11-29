@@ -1,7 +1,26 @@
 /* SPDX-License-Identifier: Apache-2.0 */
 /* AGY-Nexus /web/v9 — Active-Day Hourly Min/Avg/Max Whiskers & Subscription Break-Even Card */
 (() => {
-  const V9 = window.AgyV9;
+  const V9 = (window.AgyV9 = window.AgyV9 || {});
+  const rawEsc = (s) => String(s ?? "")
+    .replace(/&/g, "&amp;")
+    .replace(/</g, "&lt;")
+    .replace(/>/g, "&gt;")
+    .replace(/"/g, "&quot;")
+    .replace(/'/g, "&#39;");
+  const esc = (s) => (V9.escHtml ? V9.escHtml(s) : rawEsc(s));
+
+  function finiteNum(val, fallback = 0) {
+    if (val == null || val === "" || typeof val === "boolean") return fallback;
+    const n = Number(val);
+    return Number.isFinite(n) ? n : fallback;
+  }
+
+  function formatCompactMetric(val) {
+    const n = finiteNum(val, 0);
+    if (Math.abs(n) >= 1000) return V9.fmtNum(n);
+    return Math.abs(n - Math.round(n)) < 0.05 ? String(Math.round(n)) : n.toFixed(1);
+  }
 
   function formatWhiskerVal(val, metric) {
     if (metric === "cost") return V9.fmtUsd(val);
@@ -159,6 +178,108 @@
     };
   }
 
+  function resolveRateComparison(bc, uc, k) {
+    const rateCmp = uc.standard_rate_comparison && typeof uc.standard_rate_comparison === "object"
+      ? uc.standard_rate_comparison : {};
+    const fleetAvg = uc.fleet_session_averages && typeof uc.fleet_session_averages === "object"
+      ? uc.fleet_session_averages : {};
+    const histUsd = finiteNum(bc.historical_usd ?? k.window_cost_usd ?? rateCmp.promo_usd, 0);
+    const foreUsd = finiteNum(bc.forecast_usd ?? k.forecast_cost_usd ?? rateCmp.standard_usd, histUsd);
+    const promoUsd = finiteNum(bc.promo_usd, histUsd);
+    const stdUsd = finiteNum(bc.standard_usd, foreUsd);
+    const avgDay = finiteNum(bc.avg_usd_per_active_day ?? k.cost_per_day_usd, 0);
+
+    const hasExplicitStd = bc.standard_usd != null || bc.promo_usd != null;
+    const deltaPct = bc.standard_delta_pct != null
+      ? finiteNum(bc.standard_delta_pct, 0)
+      : (!hasExplicitStd && bc.forecast_delta_pct != null
+        ? finiteNum(bc.forecast_delta_pct, 0)
+        : (promoUsd > 0 && stdUsd !== promoUsd
+          ? ((stdUsd - promoUsd) / promoUsd) * 100
+          : finiteNum(rateCmp.standard_delta_pct, 0)));
+    const stdSub = promoUsd > 0 && Math.abs(deltaPct) >= 0.5
+      ? `${deltaPct >= 0 ? "+" : ""}${deltaPct.toFixed(0)}% vs intro rate`
+      : "Standard API rates";
+
+    const totTok = Math.max(0, finiteNum(rateCmp.total_tokens ?? fleetAvg.total_tokens ?? k.window_tokens, 0));
+    const rawTokPerStd = finiteNum(rateCmp.tokens_per_standard_dollar, 0);
+    const tokPerStd = rawTokPerStd > 0 ? rawTokPerStd : (stdUsd > 0 && totTok > 0 ? totTok / stdUsd : 0);
+    return {
+      promoUsd, stdUsd, avgDay, stdSub,
+      tokPerStdVal: tokPerStd > 0 ? V9.fmtNum(tokPerStd) : "—",
+      tokPerStdSub: totTok > 0 ? `${V9.fmtNum(totTok)} tok` : "No token volume",
+    };
+  }
+
+  function resolveCleanSeamSummary(uc) {
+    const fleet = uc.fleet_session_averages && typeof uc.fleet_session_averages === "object"
+      ? uc.fleet_session_averages : null;
+    const seamSteps = Math.max(1, Math.round(finiteNum(fleet?.clean_seam_steps ?? uc.clean_seam_steps, 320)));
+    if (!fleet) return { val: `— / ${seamSteps}s`, sub: "Awaiting session rows" };
+    const avgSteps = Math.max(0, finiteNum(fleet.avg_steps, 0));
+    const avgFiles = Math.max(0, finiteNum(fleet.avg_touched_files, 0));
+    const avgLines = Math.max(0, finiteNum(fleet.avg_diff_lines, 0));
+    return {
+      val: `${formatCompactMetric(avgSteps)} / ${seamSteps}s`,
+      sub: `${formatCompactMetric(avgFiles)} files · ${formatCompactMetric(avgLines)} lines`,
+    };
+  }
+
+  function resolveCalibratorSummary(uc) {
+    const qp = uc.quota_projection && typeof uc.quota_projection === "object" ? uc.quota_projection : null;
+    const wins = qp?.windows && typeof qp.windows === "object" ? qp.windows : {};
+    const order = ["google.5h", "google.weekly", "partner.5h", "partner.weekly"];
+    const keys = [...order.filter((k) => wins[k]), ...Object.keys(wins).filter((k) => !order.includes(k))];
+    const calibrated = [];
+    let anyAwaiting = qp?.calibration_status === "AWAITING_DELTA";
+    let totalSamples = 0;
+
+    keys.forEach((wk) => {
+      const w = wins[wk];
+      if (!w || typeof w !== "object") return;
+      totalSamples += Math.max(0, finiteNum(w.samples, 0));
+      if (w.calibration_status === "AWAITING_DELTA") anyAwaiting = true;
+      const left = w.projected_clean_sessions_left;
+      if (w.calibration_status === "CALIBRATED" && left != null && Number.isFinite(Number(left))) {
+        calibrated.push({ key: wk, w, left: Math.max(0, Math.round(Number(left))) });
+      }
+    });
+
+    if (!calibrated.length || qp?.calibration_status === "UNINITIALIZED") {
+      return {
+        val: "Awaiting first % delta",
+        sub: anyAwaiting ? "Baseline captured · 0 deltas" : (totalSamples > 0 ? "Calibrating local deltas" : "No quota deltas yet"),
+      };
+    }
+    calibrated.sort((a, b) => a.left - b.left);
+    const lead = calibrated[0];
+    const poolRaw = String(lead.w.pool || (lead.key.startsWith("partner") ? "partner" : "google")).toLowerCase();
+    const poolLbl = poolRaw.includes("partner") || poolRaw.includes("claude") ? "Partner" : "Google";
+    const winLbl = String(lead.w.window || (lead.key.includes("weekly") ? "weekly" : "5h"));
+    const rate = finiteNum(lead.w.pct_per_clean_session, 0);
+    const rateTxt = rate > 0 ? ` · ${rate < 1 ? rate.toFixed(2) : rate.toFixed(1)}%/sess` : "";
+    return { val: `~${lead.left} clean sess left`, sub: `${poolLbl} ${winLbl}${rateTxt}` };
+  }
+
+  function renderTierRows(tiers, activeProf, baseUsd) {
+    const fmtExactUsd = (val) => `$${Math.abs(finiteNum(val, 0)).toLocaleString("en-US", { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`;
+    return tiers.map((tier) => {
+      const tid = String(tier?.id || "");
+      const isCur = (activeProf.includes("20x") && tid.includes("20x")) || (activeProf.includes("5x") && tid.includes("5x"));
+      const subWin = finiteNum(tier?.window_cost_usd ?? tier?.monthly_usd, 0);
+      const rawMult = finiteNum(tier?.value_multiplier, 0);
+      const mult = rawMult > 0 ? rawMult : (subWin > 0 ? baseUsd / subWin : 0);
+      const net = tier?.net_savings_usd != null ? finiteNum(tier.net_savings_usd, 0) : (baseUsd - subWin);
+      const netCls = net >= 0 ? "v9-delta-pos" : "v9-delta-neg";
+      return `<tr class="${isCur ? "is-solo" : ""}">
+        <td><span class="v9-cell-main">${esc(tier?.label)}</span><div class="v9-cell-sub">${esc(tier?.notes || "")}</div></td>
+        <td class="num v9-mono-num">${esc(fmtExactUsd(subWin))}</td>
+        <td class="num v9-mono-num"><span class="${netCls}">${net >= 0 ? "+" : "-"}${esc(V9.fmtUsd(Math.abs(net)))}</span></td>
+        <td class="num v9-mono-num"><strong>${esc(mult.toFixed(1))}x</strong></td>
+      </tr>`;
+    }).join("");
+  }
+
   function renderBillingCard(b) {
     const bodyEl = document.getElementById("v9BillingBody");
     const subEl = document.getElementById("v9BillingSub");
@@ -166,68 +287,68 @@
     if (!bodyEl || !b) return;
     const bc = b.billing_comparison || {};
     const k = b.kpis || {};
+    const uc = b.usage_calibrator && typeof b.usage_calibrator === "object" ? b.usage_calibrator : {};
     const drift = b.model_drift_status || bc.drift_status || {};
     const dStatus = String(drift.status || "NOT_RUN");
-    const dCount = Number(drift.drift_count || 0);
+    const dCount = finiteNum(drift.drift_count, 0);
     const pillState = dStatus === "DRIFT_DETECTED" ? "warn" : (dStatus === "OK" ? "nominal" : "neutral");
     const pillLabel = dStatus === "OK" ? "0 drift (01:45)" : (dStatus === "DRIFT_DETECTED" ? `${dCount} drift (01:45)` : "Drift check pending");
 
     if (subEl) {
-      subEl.innerHTML = `<span class="va-pill" data-variant="status" data-state="${pillState}">${V9.escHtml(pillLabel)}</span>`;
+      subEl.innerHTML = `<span class="va-pill" data-variant="status" data-state="${esc(pillState)}">${esc(pillLabel)}</span>`;
     }
 
-    const histUsd = Number(bc.historical_usd != null ? bc.historical_usd : (k.window_cost_usd || 0));
-    const foreUsd = Number(bc.forecast_usd != null ? bc.forecast_usd : (k.forecast_cost_usd || histUsd));
-    const deltaPct = Number(bc.forecast_delta_pct || (histUsd > 0 ? ((foreUsd - histUsd) / histUsd) * 100 : 0));
-    const avgDay = Number(bc.avg_usd_per_active_day != null ? bc.avg_usd_per_active_day : (k.cost_per_day_usd || 0));
+    const rate = resolveRateComparison(bc, uc, k);
+    const seam = resolveCleanSeamSummary(uc);
+    const cal = resolveCalibratorSummary(uc);
 
-    const uIn = Number(k.uncached_input_tokens || 0);
-    const cIn = Number(k.cached_input_tokens || 0);
-    const oTok = Number(k.output_tokens || 0);
+    const uIn = Math.max(0, finiteNum(k.uncached_input_tokens, 0));
+    const cIn = Math.max(0, finiteNum(k.cached_input_tokens, 0));
+    const oTok = Math.max(0, finiteNum(k.output_tokens, 0));
     const totSplit = Math.max(1, uIn + cIn + oTok);
     const uPct = Math.round((uIn / totSplit) * 100);
     const cPct = Math.round((cIn / totSplit) * 100);
     const oPct = Math.max(0, 100 - uPct - cPct);
 
     const tiers = Array.isArray(bc.tiers) ? bc.tiers : [];
-    const activeProf = String(bc.active_profile || "");
-    const fmtExactUsd = (val) => `$${Math.abs(Number(val || 0)).toLocaleString("en-US", { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`;
-    const tierRows = tiers.map((tier) => {
-      const tid = String(tier.id || "");
-      const isCur = (activeProf.includes("20x") && tid.includes("20x")) || (activeProf.includes("5x") && tid.includes("5x"));
-      const subWin = Number(tier.window_cost_usd || tier.monthly_usd || 0);
-      const mult = Number(tier.value_multiplier || (subWin > 0 ? histUsd / subWin : 0));
-      const net = Number(tier.net_savings_usd != null ? tier.net_savings_usd : (histUsd - subWin));
-      const netCls = net >= 0 ? "v9-delta-pos" : "v9-delta-neg";
-      return `<tr class="${isCur ? "is-solo" : ""}">
-        <td><span class="v9-cell-main">${V9.escHtml(tier.label)}</span><div class="v9-cell-sub">${V9.escHtml(tier.notes || "")}</div></td>
-        <td class="num v9-mono-num">${fmtExactUsd(subWin)}</td>
-        <td class="num v9-mono-num"><span class="${netCls}">${net >= 0 ? "+" : "-"}${V9.fmtUsd(Math.abs(net))}</span></td>
-        <td class="num v9-mono-num"><strong>${mult.toFixed(1)}x</strong></td>
-      </tr>`;
-    }).join("");
+    const tierRows = renderTierRows(tiers, String(bc.active_profile || ""), rate.promoUsd);
 
     bodyEl.innerHTML = `
       <div class="v9-billing-kpis">
         <div class="v9-billing-kpi">
           <div class="v9-billing-lbl">Est. API Retail</div>
-          <div class="v9-billing-val v9-mono-num">${V9.fmtUsd(histUsd)}</div>
-          <div class="v9-billing-sub">${V9.fmtUsd(avgDay)}/act-d</div>
+          <div class="v9-billing-val v9-mono-num">${esc(V9.fmtUsd(rate.promoUsd))}</div>
+          <div class="v9-billing-sub">${esc(V9.fmtUsd(rate.avgDay))}/act-d</div>
         </div>
         <div class="v9-billing-kpi">
-          <div class="v9-billing-lbl">Dec Rate Forecast</div>
-          <div class="v9-billing-val v9-mono-num">${V9.fmtUsd(foreUsd)}</div>
-          <div class="v9-billing-sub">${deltaPct >= 0 ? "+" : ""}${deltaPct.toFixed(0)}% Dec rate</div>
+          <div class="v9-billing-lbl">Standard Rate Value</div>
+          <div class="v9-billing-val v9-mono-num">${esc(V9.fmtUsd(rate.stdUsd))}</div>
+          <div class="v9-billing-sub">${esc(rate.stdSub)}</div>
         </div>
         <div class="v9-billing-kpi">
           <div class="v9-billing-lbl">Token Billing Split</div>
-          <div class="v9-billing-val v9-mono-num">${cPct}% cache</div>
-          <div class="v9-billing-sub">${uPct}% in · ${oPct}% out</div>
+          <div class="v9-billing-val v9-mono-num">${esc(cPct)}% cache</div>
+          <div class="v9-billing-sub">${esc(uPct)}% in · ${esc(oPct)}% out</div>
+        </div>
+        <div class="v9-billing-kpi">
+          <div class="v9-billing-lbl">Tokens / Std $</div>
+          <div class="v9-billing-val v9-mono-num">${esc(rate.tokPerStdVal)}</div>
+          <div class="v9-billing-sub">${esc(rate.tokPerStdSub)}</div>
+        </div>
+        <div class="v9-billing-kpi">
+          <div class="v9-billing-lbl">Clean Seam Avg</div>
+          <div class="v9-billing-val v9-mono-num">${esc(seam.val)}</div>
+          <div class="v9-billing-sub">${esc(seam.sub)}</div>
+        </div>
+        <div class="v9-billing-kpi">
+          <div class="v9-billing-lbl">Local Calibrator</div>
+          <div class="v9-billing-val v9-mono-num">${esc(cal.val)}</div>
+          <div class="v9-billing-sub">${esc(cal.sub)}</div>
         </div>
       </div>
       <div class="va-table-wrap v9-table-scroll" tabindex="0" role="region" aria-label="Subscription break-even comparison">
         <table class="v9-table booktabs">
-          <thead><tr><th>Subscription Tier</th><th class="num">Window Sub</th><th class="num">API Savings</th><th class="num">Value</th></tr></thead>
+          <thead><tr><th scope="col">Subscription Tier</th><th scope="col" class="num">Window Sub</th><th scope="col" class="num">API Savings</th><th scope="col" class="num">Value</th></tr></thead>
           <tbody>${tierRows || `<tr><td colspan="4" class="v9-cell-sub">Tier pricing loaded from catalog</td></tr>`}</tbody>
         </table>
       </div>`;

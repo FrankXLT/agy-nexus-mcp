@@ -11,6 +11,7 @@ from typing import Any
 from . import __version__
 
 from agy_nexus.ascii_default import (
+    _trunc_line,
     build_quota_bar_with_pin,
     build_reversed_8h_stack_canvas,
     build_reversed_weeks,
@@ -20,6 +21,8 @@ from agy_nexus.ascii_default import (
     fmt_tok,
     get_model_short_labels,
     is_google_pool_model,
+    resolve_std_rate_fields,
+    summarize_calibrator,
 )
 from agy_nexus.model_pricing import format_usd
 
@@ -51,13 +54,42 @@ def _fmt_wk_3c(steps: int) -> str:
     return f"{steps:>3}"
 
 
+def _build_rich_calibrator_rows(billing: dict[str, Any], calibrator: dict[str, Any] | None) -> list[str]:
+    """Build 76-col boxed rows for StdRate comparison, clean-seam fleet averages, projection, and alerts."""
+    rows: list[str] = []
+    if billing or (calibrator and calibrator.get("standard_rate_comparison")):
+        p_u, s_u, d_pct, tok_per_std, mult = resolve_std_rate_fields(billing, calibrator)
+        tok_part = f" | {fmt_tok(tok_per_std, False)}/std$" if tok_per_std > 0 else ""
+        mult_part = f" | 20x {mult:.1f}x" if billing else ""
+        std_row = f"StdRate CMP: Promo {format_usd(p_u)} vs Std {format_usd(s_u)} ({d_pct:+.0f}%){tok_part}{mult_part}"
+        if len(std_row) > 72 and mult_part and tok_part:
+            std_row = f"StdRate CMP: Promo {format_usd(p_u)} vs Std {format_usd(s_u)} ({d_pct:+.0f}%){tok_part}"
+        rows.append(_box_full(std_row))
+
+    cal = summarize_calibrator(calibrator)
+    if cal and cal["has_fleet_or_proj"]:
+        seam_base = f"CALIBRATOR : Seam {cal['avg_steps_str']}/{cal['seam_steps']}s · {cal['avg_files_str']}f · {cal['avg_diff_str']}L"
+        seam_row = f"{seam_base} | {cal['proj_label']}"
+        if len(seam_row) > 72 and cal["proj_left"] is not None:
+            seam_row = f"{seam_base} | ~{cal['proj_left']} sess"
+        rows.append(_box_full(seam_row))
+
+    for al in (cal or {}).get("alerts", []):
+        code = str(al.get("code") or "").strip()
+        sev = str(al.get("severity") or "WARN").upper()[:4]
+        msg = str(al.get("summary") or al.get("title") or code).strip()
+        rows.append(_box_full(_trunc_line(f"ALERT [{sev}] {code}: {msg}", 72)))
+    return rows
+
+
 def _build_rich_model_and_tables(
     models: list[dict[str, Any]],
     billing: dict[str, Any],
     workspaces: list[dict[str, Any]],
     subagents: list[dict[str, Any]],
+    calibrator: dict[str, Any] | None = None,
 ) -> list[str]:
-    """Build 76-col boxed 8-model quota+cost rows, billing summary, workspaces, and subagents."""
+    """Build 76-col boxed 8-model quota+cost rows, standard-rate/calibrator rows, workspaces, and subagents."""
     s11, _ = get_model_short_labels()
     lines = [
         "╠══════════════════════════════════════════════════════════════════════════╣",
@@ -73,15 +105,7 @@ def _build_rich_model_and_tables(
         stat = "OK  " if abs(dp) <= 12.0 else "WRN "
         lines.append(_box_full(f"{ml} [{b14}] {ap:>4.1f}% {int(m.get('actual_calls', 0)):>7,} {tks:>7} {usd_s:>7} {dp:>+4.0f}% {stat}"))
 
-    if billing:
-        h_u, f_u = float(billing.get("historical_usd", 0.0) or 0.0), float(billing.get("forecast_usd", 0.0) or 0.0)
-        d_pct = float(billing.get("forecast_delta_pct", 0.0) or 0.0)
-        tiers = billing.get("tiers") or []
-        u20 = next((t for t in tiers if "20x" in str(t.get("id") or "")), tiers[-1] if tiers else {})
-        mult = float(u20.get("value_multiplier", 0.0) or 0.0)
-        lines.append(_box_full(
-            f"BILLING CMP: Hist {format_usd(h_u)} | NextRate {format_usd(f_u)} ({d_pct:+.0f}%) | 20x {mult:.1f}x"
-        ))
+    lines.extend(_build_rich_calibrator_rows(billing, calibrator))
 
     lines.extend([
         "╠══════════════════════════════════════════════════════════════════════════╣",
@@ -303,7 +327,7 @@ def render_ascii_rich(bundle: dict[str, Any]) -> str:
     models = bundle.get("model_usage_vs_target") or []
     workspaces = bundle.get("all_workspaces") or bundle.get("top_workspaces") or []
     subagents, series = bundle.get("subagent_list") or [], bundle.get("heatmap_series") or []
-    billing = bundle.get("billing_comparison") or {}
+    billing, calibrator = bundle.get("billing_comparison") or {}, bundle.get("usage_calibrator") or {}
 
     s_dt, e_dt = fmt_short_date(str(period.get("start_date") or "")), fmt_short_date(str(period.get("end_date") or ""))
     act_days = max(1, int(kpis.get("active_days", period.get("active_days", 1)) or 1))
@@ -313,6 +337,11 @@ def render_ascii_rich(bundle: dict[str, Any]) -> str:
     tot_tok, tot_cost = int(kpis.get("window_tokens", 0)), float(kpis.get("window_cost_usd", 0.0) or 0.0)
     fore_cost = float(kpis.get("forecast_cost_usd", tot_cost) or tot_cost)
     cost_d = float(kpis.get("cost_per_day_usd", tot_cost / act_days) or 0.0)
+    p_u, s_u, d_pct, tok_per_std, _ = resolve_std_rate_fields(billing, calibrator, fallback_promo=tot_cost, fallback_std=fore_cost)
+    tok_s = f"{fmt_tok(tok_per_std, False)}/$" if tok_per_std > 0 else "0/$"
+    std_rt_cell = f"StdRt:{format_usd(p_u)}/{format_usd(s_u)} {d_pct:+.0f}% {tok_s}"
+    if len(std_rt_cell) > 35:
+        std_rt_cell = f"StdRt:{format_usd(p_u)}/{format_usd(s_u)} ({d_pct:+.0f}%)"
 
     import time as _time
     q_lines = _format_rich_quota_lines(quota, models, _time.time())
@@ -342,7 +371,7 @@ def render_ascii_rich(bundle: dict[str, Any]) -> str:
         _box_split("TOKEN BURN & API COST LEDGER", "MCP WIRE & CLIENT SURFACES"),
         _box_split(f"Total : {fmt_tok(tot_tok)} | ${tot_cost:,.2f}", f"Wire  : {w_pct}% <20KB (avg {w_avg:.1f}/{w_max:.1f}KB)"),
         _box_split(f"Daily : {fmt_rate(tot_tok / act_days)}/d (${cost_d:,.2f}/d)", f"Calls : {w_calls} MCP reqs ({w_tok} tok)"),
-        _box_split(f"NextRt: ${fore_cost:,.2f} API Forecast", client_line),
+        _box_split(std_rt_cell, client_line),
         "╠════════════════════════════════════╦═════════════════════════════════════╣",
         _box_split("VERSION & RELEASE STATUS", "POLYGLOT & MODULAR CODE HEALTH"),
         _box_split(
@@ -353,5 +382,5 @@ def render_ascii_rich(bundle: dict[str, Any]) -> str:
         "╠════════════════════════════════════╩═════════════════════════════════════╣",
     ]
     lines.extend(_build_rich_activity_section(bundle, series, kpis, act_days, tot_steps, tot_subs, workspaces))
-    lines.extend(_build_rich_model_and_tables(models, billing, workspaces, subagents))
+    lines.extend(_build_rich_model_and_tables(models, billing, workspaces, subagents, calibrator))
     return "\n".join(lines)

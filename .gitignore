@@ -9,8 +9,12 @@ secrets.env
 dist/
 build/
 .pytest_cache/
+.ruff_cache/
+.mypy_cache/
+.coverage
 uv.lock
-*.egg-info/
-dist/
-build/
 .serena/
+.visual_matrix_cache/
+.env.*
+secrets.env.*
+*.secrets*

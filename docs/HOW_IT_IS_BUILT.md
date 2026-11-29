@@ -1,4 +1,4 @@
-# How It Is Built — Deep Technical Architecture (`AGY-Nexus MCP v4.2.0`)
+# How It Is Built — Deep Technical Architecture (`AGY-Nexus MCP v4.3.0`)
 
 `agy-nexus-mcp` is built as a modular dual-doorway Model Context Protocol (MCP) runtime, a host-level Language Server companion, and a zero-CDN Quiet UI Studio frontend. Every subsystem is constrained by deterministic file-size ceilings, strict `< 20 KB` wire budgets, constant-time cryptographic boundary checks, and fail-closed privacy verification.
 
@@ -8,7 +8,7 @@
 
 The runtime separates untrusted external MCP transport, deadbolt session isolation, local IDE indexing, and host process orchestration across strict privilege boundaries styled with Quiet UI CSS tokens (`--bg-canvas`, `--bg-card`, `--bg-elevated`, `--border-hairline`, `--accent-focal`):
 
-<svg viewBox="0 0 920 384" width="100%" role="img" aria-label="AGY-Nexus MCP v4.2.0 Dual-Doorway Architecture Diagram" xmlns="http://www.w3.org/2000/svg">
+<svg viewBox="0 0 920 384" width="100%" role="img" aria-label="AGY-Nexus MCP v4.3.0 Dual-Doorway Architecture Diagram" xmlns="http://www.w3.org/2000/svg">
   <defs>
     <marker id="agyArrow" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="6" markerHeight="6" orient="auto-start-reverse">
       <path d="M 1 1 L 9 5 L 1 9 z" fill="var(--accent-focal, #2563eb)" />
@@ -20,7 +20,7 @@ The runtime separates untrusted external MCP transport, deadbolt session isolati
 
   <rect x="2" y="2" width="916" height="380" rx="10" fill="var(--bg-canvas, #f8fafc)" stroke="var(--border-hairline, #e2e8f0)" stroke-width="1.5" />
   <rect x="2" y="2" width="916" height="4" rx="2" fill="var(--accent-focal, #2563eb)" />
-  <text x="24" y="34" font-family="-apple-system, BlinkMacSystemFont, Inter, Segoe UI, sans-serif" font-size="13" font-weight="700" letter-spacing="0.04em" fill="var(--text-primary, #0f172a)">AGY-NEXUS MCP v4.2.0 — DUAL-DOORWAY, WIRE-BUDGET &amp; ROUTING ARCHITECTURE</text>
+  <text x="24" y="34" font-family="-apple-system, BlinkMacSystemFont, Inter, Segoe UI, sans-serif" font-size="13" font-weight="700" letter-spacing="0.04em" fill="var(--text-primary, #0f172a)">AGY-NEXUS MCP v4.3.0 — DUAL-DOORWAY, WIRE-BUDGET &amp; ROUTING ARCHITECTURE</text>
   <text x="896" y="34" text-anchor="end" font-family="JetBrains Mono, ui-monospace, monospace" font-size="11" fill="var(--text-secondary, #475569)">&lt;= 500L Modules · &lt; 20 KB Wire Cap</text>
 
   <!-- Column 1: Clients -->

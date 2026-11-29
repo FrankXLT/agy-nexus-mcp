@@ -23,6 +23,7 @@ from agy_nexus.config import (
 )
 import agy_nexus.config as cfg
 from agy_nexus.handoff_queue import resolve_session_from_handoff_id, slugify_token
+from agy_nexus.lane_guard import is_archived_workspace_path
 from agy_nexus.sessions import (
     NEXUS_TITLE_KEYWORDS,
     _list_saved_sessions_internal,
@@ -169,43 +170,47 @@ def _extract_handoff_repo_hint(
     """Extract target repository slug from explicit arguments, pillar paths, or title/target headers without skill-keyword hijacking."""
     del activate_skills  # Never infer target repo from activated global skill names
     umb_abs = {Path(u).resolve() for u in cfg.get_umbrella_roots()}
+    arch_names = {"archive", "archived", ".archive"}
     for explicit in (workspace_path, project_name):
         clean_exp = re.sub(r"^file://", "", (explicit or "").strip()).rstrip("/")
-        if not clean_exp:
+        if not clean_exp or is_archived_workspace_path(clean_exp):
             continue
         resolved = _resolve_workspace_str(clean_exp)
-        if resolved and Path(resolved).is_dir() and Path(resolved).resolve() not in umb_abs:
+        if resolved and not is_archived_workspace_path(resolved) and Path(resolved).is_dir() and Path(resolved).resolve() not in umb_abs:
             return Path(resolved).name.lower()
         _, norm_slug, _ = normalize_pillar_target_path(clean_exp)
-        if norm_slug:
+        if norm_slug and norm_slug.lower() not in arch_names:
             return slugify_token(norm_slug, "", 36)
         leaf = Path(clean_exp).name if "/" in clean_exp else clean_exp
         tok = slugify_token(leaf, "", 36)
-        if tok:
+        if tok and tok not in arch_names:
             return tok
 
     md = f"{session_title or ''}\n{research_markdown or ''}"
     file_ext_re = re.compile(r"\.(?:md|py|js|ts|tsx|jsx|json|ya?ml|toml|sql|sh|html|css|txt|env|lock|ini|cfg|xml|csv)$", re.I)
     for host_dir in cfg.get_workspace_pillar_roots():
         m_repo = re.search(rf"{re.escape(str(host_dir))}/([a-zA-Z0-9._-]+)", md)
-        if m_repo and not file_ext_re.search(m_repo.group(1)):
-            return m_repo.group(1).lower()
+        if m_repo and not file_ext_re.search(m_repo.group(1)) and m_repo.group(1).lower() not in arch_names:
+            cand = host_dir / m_repo.group(1)
+            if not is_archived_workspace_path(str(cand)):
+                return m_repo.group(1).lower()
     for base_dir in {cfg.AGY_WORKSPACE_DIR, Path.home(), cfg.AGY_WORKSPACE_DIR.parent}:
         b_str = str(base_dir).rstrip("/")
         if b_str and b_str != "/":
             m_ws = re.search(rf"{re.escape(b_str)}/(?:projects|workbooks|configuration)/([a-zA-Z0-9._-]+)", md)
-            if m_ws and not file_ext_re.search(m_ws.group(1)):
+            if m_ws and not file_ext_re.search(m_ws.group(1)) and m_ws.group(1).lower() not in arch_names and not is_archived_workspace_path(m_ws.group(0)):
                 return m_ws.group(1).lower()
     m_rel = re.search(
         r"(?:(?:Target\s+(?:Workspace|Repo|Project)|Workspace|Repository|Directory)\s*[:=-]\s*[`'\"\s]*|(?:init|initialize|create|bootstrap)\s+(?:repo(?:sitory)?\s+|project\s+|workspace\s+)?[`'\"\s]*)(?:projects|workbooks|configuration)/([a-zA-Z0-9_-]+)(?![a-zA-Z0-9_./-])",
         md[:1500],
         re.I,
     )
-    if m_rel:
+    if m_rel and m_rel.group(1).lower() not in arch_names:
         return m_rel.group(1).lower()
     for m_cand in re.finditer(r"(?:^|[\s`'\"(])(projects|workbooks|configuration)/([a-zA-Z0-9_-]+)(?=$|[\s`'\")/])", md, re.M):
         p_dir = getattr(cfg, f"AGY_{m_cand.group(1).upper()}_DIR", None)
-        if isinstance(p_dir, Path) and (p_dir / m_cand.group(2)).is_dir():
+        cand_dir = (p_dir / m_cand.group(2)) if isinstance(p_dir, Path) else None
+        if cand_dir is not None and m_cand.group(2).lower() not in arch_names and cand_dir.is_dir() and not is_archived_workspace_path(str(cand_dir)):
             return m_cand.group(2).lower()
 
     target_hdrs = "\n".join(
@@ -223,12 +228,17 @@ def _extract_handoff_repo_hint(
         return "agy-nexus-mcp" if sidecar_dir.is_symlink() else "antigravity-config"
 
     known_repos: list[str] = ["agy-nexus-mcp", "antigravity-config"]
-    for host_dir in cfg.get_workspace_pillar_roots():
-        if host_dir.is_dir():
-            known_repos.extend(d.name.lower() for d in host_dir.iterdir() if d.is_dir() and not d.name.startswith("."))
-    wt_root = cfg.AGY_DATA_DIR / "worktrees"
-    if wt_root.is_dir():
-        known_repos.extend(d.name.lower() for d in wt_root.iterdir() if d.is_dir() and not d.name.startswith("."))
+    _archived_names = {"archive", "archived", ".archive"}
+    for scan_root in [*cfg.get_workspace_pillar_roots(), cfg.AGY_DATA_DIR / "worktrees"]:
+        if scan_root.is_dir():
+            known_repos.extend(
+                d.name.lower()
+                for d in scan_root.iterdir()
+                if d.is_dir()
+                and not d.name.startswith(".")
+                and d.name.lower() not in _archived_names
+                and not is_archived_workspace_path(str(d))
+            )
     for known_repo in dict.fromkeys(known_repos):
         if len(known_repo) >= 3 and re.search(rf"\b{re.escape(known_repo)}\b", header_zone, re.I):
             return known_repo
@@ -241,6 +251,8 @@ def _resolve_target_session_for_handoff(
     session_title: str,
     activate_skills: str,
     research_markdown: str,
+    *,
+    persist: bool = True,
 ) -> tuple[str, str]:
     """Deterministically resolve the target conversation_id for send_handoff_and_resume and guard against stale cross-project misrouting."""
     ident_clean = (session_identifier or "").strip()
@@ -252,7 +264,8 @@ def _resolve_target_session_for_handoff(
             SESSION_STATE["selected_workspace"] = SESSION_STATE["session_workspace_map"].get(cached_conv, "")
             SESSION_STATE["selected_workspace_uris"] = SESSION_STATE["session_workspace_uris_map"].get(cached_conv, [])
             SESSION_STATE["selected_project"] = SESSION_STATE["session_project_map"].get(cached_conv, "")
-            _save_session_state()
+            if persist:
+                _save_session_state()
             return cached_conv, f"explicit_session_identifier ({ident_clean})"
 
     sessions = _list_saved_sessions_internal(limit=20, status_filter="ALL", include_subagents=False)
@@ -265,7 +278,8 @@ def _resolve_target_session_for_handoff(
             SESSION_STATE["selected_workspace"] = SESSION_STATE["session_workspace_map"].get(resolved, "")
             SESSION_STATE["selected_workspace_uris"] = SESSION_STATE["session_workspace_uris_map"].get(resolved, [])
             SESSION_STATE["selected_project"] = SESSION_STATE["session_project_map"].get(resolved, "")
-            _save_session_state()
+            if persist:
+                _save_session_state()
             return resolved, f"explicit_session_identifier ({ident_clean})"
 
     # 2. Check repo/project hint from handoff markdown & arguments against selected_session
@@ -284,7 +298,8 @@ def _resolve_target_session_for_handoff(
                 SESSION_STATE["selected_workspace"] = SESSION_STATE["session_workspace_map"].get(sid, "")
                 SESSION_STATE["selected_workspace_uris"] = SESSION_STATE["session_workspace_uris_map"].get(sid, [])
                 SESSION_STATE["selected_project"] = SESSION_STATE["session_project_map"].get(sid, "")
-                _save_session_state()
+                if persist:
+                    _save_session_state()
                 return sid, f"auto_matched_repo:{repo_hint} ({prev_note})"
         # Brand-new repo with zero matching sessions: do NOT hijack an unrelated session!
         return "", f"new_repo_unclaimed:{repo_hint}"
@@ -299,6 +314,7 @@ def _resolve_target_session_for_handoff(
             SESSION_STATE["selected_workspace"] = SESSION_STATE["session_workspace_map"].get(top_id, "")
             SESSION_STATE["selected_workspace_uris"] = SESSION_STATE["session_workspace_uris_map"].get(top_id, [])
             SESSION_STATE["selected_project"] = SESSION_STATE["session_project_map"].get(top_id, "")
-            _save_session_state()
+            if persist:
+                _save_session_state()
             return top_id, "most_recent_session_fallback"
     return "", "none"
