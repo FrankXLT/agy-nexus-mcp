@@ -28,18 +28,27 @@ from agy_nexus.stats_budget_views import build_pool_split_recent
 from agy_nexus.telemetry_scanner import DISPLAY_TZ, to_1h_slot
 
 
+_ROLLING_WINS = ("5h", "prev_5h", "7d", "prev_7d")
+_SUNSET_MODEL_KEYS = frozenset({"argon", "flash_3_8", "gpt_oss_120b"})
+
+
 def _compute_rolling_windows(now_loc: datetime, display_tz: Any) -> dict[str, Any]:
-    """Build trailing 5h and 7d 1h-slot sets plus day-granularity fallback sets."""
+    """Build trailing 5h, prev_5h, 7d, and prev_7d 1h-slot sets plus day-granularity fallback sets."""
     now_ep = now_loc.timestamp()
     today_d = now_loc.date()
-    # Day-granularity approximation when a cache/ledger entry lacks 1h slot timestamps:
-    # last_5h approximates to today's calendar date; last_7d approximates to the last 7 calendar days.
+    s5 = _slot_set_for_epoch_span(now_ep - 5 * 3600, now_ep, display_tz)
+    sp5 = _slot_set_for_epoch_span(now_ep - 10 * 3600, now_ep - 5 * 3600, display_tz) - s5
+    s7 = _slot_set_for_epoch_span(now_ep - 7 * 86400, now_ep, display_tz)
+    sp7 = _slot_set_for_epoch_span(now_ep - 14 * 86400, now_ep - 7 * 86400, display_tz) - s7
     return {
         "now_ep": now_ep,
-        "slots_5h": _slot_set_for_epoch_span(now_ep - 5 * 3600, now_ep, display_tz),
-        "slots_7d": _slot_set_for_epoch_span(now_ep - 7 * 86400, now_ep, display_tz),
-        "days_5h": {today_d.strftime("%Y-%m-%d")},
-        "days_7d": {(today_d - timedelta(days=i)).strftime("%Y-%m-%d") for i in range(7)},
+        "slots": {"5h": s5, "prev_5h": sp5, "7d": s7, "prev_7d": sp7},
+        "days": {
+            "5h": {today_d.strftime("%Y-%m-%d")},
+            "prev_5h": {(today_d - timedelta(days=1)).strftime("%Y-%m-%d")},
+            "7d": {(today_d - timedelta(days=i)).strftime("%Y-%m-%d") for i in range(7)},
+            "prev_7d": {(today_d - timedelta(days=i)).strftime("%Y-%m-%d") for i in range(7, 14)},
+        },
     }
 
 
@@ -66,27 +75,22 @@ def _record_sample(
 
 def _fold_conv_buckets(
     acc: dict[str, Any], cdata: dict[str, Any], *,
-    use_slots: bool, keys_5h: set[str], keys_7d: set[str],
+    use_slots: bool, key_sets: dict[str, set[str]],
     is_sub: bool, role: str, root_cid: str, pid: str,
     parent_model_map: dict[str, str], main_mk: str, main_switch_date: str,
     agent_target_map: dict[str, str], bg_dir: Path,
 ) -> None:
-    """Fold either 1h-slot or day-granularity buckets for one conversation across 5h and 7d."""
+    """Fold either 1h-slot or day-granularity buckets for one conversation across rolling windows."""
     pfx = "slot_1h" if use_slots else "day"
-    st_map = cdata.get(f"{pfx}_steps") or {}
-    tk_map = cdata.get(f"{pfx}_tokens") or {}
-    cs_map = cdata.get(f"{pfx}_cost_micros") or {}
+    st_map, tk_map, cs_map = cdata.get(f"{pfx}_steps") or {}, cdata.get(f"{pfx}_tokens") or {}, cdata.get(f"{pfx}_cost_micros") or {}
     ps_map = cdata.get("slot_1h_planner_splits") or {} if use_slots else {}
-    m_map = cdata.get(f"{pfx}_models") or {}
-    mt_map = cdata.get(f"{pfx}_model_tokens") or {}
-    mc_map = cdata.get(f"{pfx}_model_cost_micros") or {}
-    has_cost = f"{pfx}_cost_micros" in cdata
-    has_exp = "explicit_day_models" in cdata
-    exp_days = cdata.get("explicit_day_models") or {}
-    base_mk = classify_model_key(str(cdata.get("last_conv_model") or main_mk or "argon"))
+    m_map, mt_map, mc_map = cdata.get(f"{pfx}_models") or {}, cdata.get(f"{pfx}_model_tokens") or {}, cdata.get(f"{pfx}_model_cost_micros") or {}
+    has_cost, has_exp, exp_days = (f"{pfx}_cost_micros" in cdata), ("explicit_day_models" in cdata), (cdata.get("explicit_day_models") or {})
+    base_mk = classify_model_key(str(cdata.get("last_conv_model") or main_mk or "hydrogen"))
+    all_keys = set().union(*key_sets.values())
 
-    for bk in (set(st_map) | set(tk_map) | set(m_map) | set(mt_map)) & keys_7d:
-        wins: tuple[str, ...] = ("5h", "7d") if bk in keys_5h else ("7d",)
+    for bk in (set(st_map) | set(tk_map) | set(m_map) | set(mt_map)) & all_keys:
+        wins = tuple(wk for wk in _ROLLING_WINS if bk in key_sets[wk])
         day_s = bk[:10]
         md_s = m_map.get(bk) if isinstance(m_map.get(bk), dict) else None
         md_t = mt_map.get(bk) if isinstance(mt_map.get(bk), dict) else None
@@ -146,15 +150,16 @@ def _fold_orphaned_and_ledger_recent(
     main_mk: str, main_switch_date: str, agent_target_map: dict[str, str], bg_dir: Path,
 ) -> None:
     """Fold SQLite-only subagents and day-granularity archived cost_ledger entries."""
-    slots_5h, slots_7d = win_spec["slots_5h"], win_spec["slots_7d"]
-    days_5h, days_7d, now_ep = win_spec["days_5h"], win_spec["days_7d"], win_spec["now_ep"]
+    slots_map, days_map, now_ep = win_spec["slots"], win_spec["days"], win_spec["now_ep"]
+    all_slots = set().union(*slots_map.values())
+    all_days = set().union(*days_map.values())
     for cid, meta in db_convs.items():
         if not (meta.get("is_subagent") and cid not in conv_cache and int(meta.get("step_count") or 0) > 0):
             continue
         d_str, s1_str, _ = to_1h_slot(str(meta.get("last_modified") or ""), now_ep)
-        if s1_str not in slots_7d:
+        if s1_str not in all_slots:
             continue
-        wins: tuple[str, ...] = ("5h", "7d") if s1_str in slots_5h else ("7d",)
+        wins = tuple(wk for wk in _ROLLING_WINS if s1_str in slots_map[wk])
         role, st_c = str(meta.get("agent_name") or "subagent"), int(meta["step_count"])
         tok_est = st_c * 380
         root_cid, pid, _, _ = resolve_session_project_identity(cid, db_convs, live_sess_map, projects_map)
@@ -172,9 +177,9 @@ def _fold_orphaned_and_ledger_recent(
             continue
         is_sub, role = bool(entry.get("is_subagent")), str(entry.get("agent_name") or "subagent")
         for ds, dmap in (entry.get("by_date_model") or {}).items():
-            if ds not in days_7d or not isinstance(dmap, dict):
+            if ds not in all_days or not isinstance(dmap, dict):
                 continue
-            wins = ("5h", "7d") if ds in days_5h else ("7d",)
+            wins = tuple(wk for wk in _ROLLING_WINS if ds in days_map[wk])
             for mk_raw, mv in dmap.items():
                 if isinstance(mv, dict):
                     _record_sample(
@@ -241,25 +246,35 @@ def _build_pool_split_window(mod_map: dict[str, list[int]], specs: dict[str, dic
 
 
 def _attach_row_windows(bundle: dict[str, Any], acc: dict[str, Any], specs: dict[str, dict[str, Any]], *, is_live: bool) -> None:
-    mod_tot = {wk: [sum(v[i] for v in acc["mod"][wk].values()) for i in range(3)] for wk in ("5h", "7d")}
+    def _tot(bucket: str) -> dict[str, list[int]]:
+        return {wk: [sum(v[i] for v in acc[bucket][wk].values()) for i in range(3)] for wk in _ROLLING_WINS}
+
+    def _fill(row: dict[str, Any], bucket: str, key: str, tot: dict[str, list[int]]) -> None:
+        for dst, wk in (("last_5h", "5h"), ("prev_5h", "prev_5h"), ("last_7d", "7d"), ("prev_7d", "prev_7d")):
+            row[dst] = _window_obj(*acc[bucket][wk].get(key, [0, 0, 0]), *tot[wk], is_live=is_live)
+
+    mod_tot, sub_tot, proj_tot = _tot("mod"), _tot("sub"), _tot("proj")
+    kept_models: list[dict[str, Any]] = []
     for row in bundle.get("model_usage_vs_target") or []:
         mk = str(row.get("model_key") or "")
-        row["last_5h"] = _window_obj(*acc["mod"]["5h"].get(mk, [0, 0, 0]), *mod_tot["5h"], is_live=is_live)
-        row["last_7d"] = _window_obj(*acc["mod"]["7d"].get(mk, [0, 0, 0]), *mod_tot["7d"], is_live=is_live)
+        _fill(row, "mod", mk, mod_tot)
+        has_use = any((
+            int(row.get("actual_calls") or 0), int(row.get("est_tokens") or 0), int(row.get("cost_usd_micros") or 0),
+            *(int((row.get(k) or {}).get("steps") or 0) for k in ("last_5h", "prev_5h", "last_7d", "prev_7d")),
+        ))
+        if mk not in _SUNSET_MODEL_KEYS or has_use:
+            kept_models.append(row)
+    bundle["model_usage_vs_target"] = kept_models
 
-    sub_tot = {wk: [sum(v[i] for v in acc["sub"][wk].values()) for i in range(3)] for wk in ("5h", "7d")}
     for row in bundle.get("subagent_list") or []:
         rk = str(row.get("role") or "")
-        row["last_5h"] = _window_obj(*acc["sub"]["5h"].get(rk, [0, 0, 0]), *sub_tot["5h"], is_live=is_live)
-        row["last_7d"] = _window_obj(*acc["sub"]["7d"].get(rk, [0, 0, 0]), *sub_tot["7d"], is_live=is_live)
+        _fill(row, "sub", rk, sub_tot)
         row["recent_models"] = {"5h": _top_models_list(acc["sub_mods"]["5h"].get(rk, {}), specs), "7d": _top_models_list(acc["sub_mods"]["7d"].get(rk, {}), specs)}
 
-    proj_tot = {wk: [sum(v[i] for v in acc["proj"][wk].values()) for i in range(3)] for wk in ("5h", "7d")}
     p_hier = bundle.get("project_hierarchy") or {}
     for proj in [*(p_hier.get("top_projects") or []), *(p_hier.get("idle_projects") or [])]:
         pid = str(proj.get("project_id") or "")
-        proj["last_5h"] = _window_obj(*acc["proj"]["5h"].get(pid, [0, 0, 0]), *proj_tot["5h"], is_live=is_live)
-        proj["last_7d"] = _window_obj(*acc["proj"]["7d"].get(pid, [0, 0, 0]), *proj_tot["7d"], is_live=is_live)
+        _fill(proj, "proj", pid, proj_tot)
         proj["recent_pool_split"] = {"5h": _build_pool_split_window(acc["proj_mods"]["5h"].get(pid, {}), specs), "7d": _build_pool_split_window(acc["proj_mods"]["7d"].get(pid, {}), specs)}
 
 
@@ -270,8 +285,7 @@ def enrich_bundle_with_recent_windows(
     projects_map: dict[str, dict[str, Any]], now_loc: datetime, tf: str, offset: int, target_pid: str,
     parent_model_map: dict[str, str], main_mk: str, main_switch_date: str, agent_target_map: dict[str, str], bg_dir: Path,
 ) -> None:
-    """Attach rolling last_5h/last_7d rows, recent_models, recent_pool_split, model_breakdown, and live flag."""
-    # Suppress/mark live=False only when viewing a historical past month (offset < 0).
+    """Attach rolling last_5h/prev_5h/last_7d/prev_7d rows, recent_models, recent_pool_split, model_breakdown, and live flag."""
     is_live = not (str(tf).strip().lower() == "month" and int(offset) < 0)
     bundle["live"] = is_live
     if isinstance(bundle.get("period"), dict):
@@ -279,16 +293,14 @@ def enrich_bundle_with_recent_windows(
 
     live_sess_map = {str(s["conversation_id"]): s for tp in (tree_bundle.get("projects") or []) for s in (tp.get("sessions") or []) if s.get("conversation_id")}
     win_spec = _compute_rolling_windows(now_loc, DISPLAY_TZ)
-    acc: dict[str, Any] = {k: {"5h": {}, "7d": {}} for k in ("mod", "sub", "sub_mods", "proj", "proj_mods")}
+    acc: dict[str, Any] = {k: {wk: {} for wk in _ROLLING_WINS} for k in ("mod", "sub", "sub_mods", "proj", "proj_mods")}
     for cid, cdata in conv_cache.items():
         meta = db_convs.get(cid, {})
         is_sub, role = bool(meta.get("is_subagent")), str(meta.get("agent_name") or "subagent")
         root_cid, pid, _, _ = resolve_session_project_identity(cid, db_convs, live_sess_map, projects_map)
         use_slots = bool(cdata.get("slot_1h_steps") or cdata.get("slot_1h_models") or cdata.get("slot_1h_model_tokens"))
         _fold_conv_buckets(
-            acc, cdata, use_slots=use_slots,
-            keys_5h=(win_spec["slots_5h"] if use_slots else win_spec["days_5h"]),
-            keys_7d=(win_spec["slots_7d"] if use_slots else win_spec["days_7d"]),
+            acc, cdata, use_slots=use_slots, key_sets=(win_spec["slots"] if use_slots else win_spec["days"]),
             is_sub=is_sub, role=role, root_cid=root_cid, pid=pid,
             parent_model_map=parent_model_map, main_mk=main_mk, main_switch_date=main_switch_date,
             agent_target_map=agent_target_map, bg_dir=bg_dir,
@@ -313,7 +325,7 @@ def enrich_bundle_with_recent_windows(
                 "cost_micros": int(r.get("cost_usd_micros") or 0), "cost_usd": float(r.get("est_cost_usd") or 0.0),
                 "steps_pct": float(r.get("actual_pct") or 0.0), "tokens_pct": float(r.get("token_share_pct") or 0.0),
                 "cost_pct": float(r.get("cost_share_pct") or 0.0), "share_pct": float(r.get("actual_pct") or 0.0),
-                "last_5h": r["last_5h"], "last_7d": r["last_7d"],
+                "last_5h": r["last_5h"], "prev_5h": r["prev_5h"], "last_7d": r["last_7d"], "prev_7d": r["prev_7d"],
             }
             for r in (bundle.get("model_usage_vs_target") or [])
             if any((int(r.get("actual_calls") or 0), int(r.get("est_tokens") or 0), int(r.get("cost_usd_micros") or 0), int((r.get("last_5h") or {}).get("steps") or 0), int((r.get("last_7d") or {}).get("steps") or 0)))

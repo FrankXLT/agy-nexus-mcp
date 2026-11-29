@@ -171,6 +171,23 @@ Health: Poly 4371s | 110/110 <=500L | up
 
 ---
 
+## Git Branches vs IDE Worktrees
+
+Antigravity IDE separates **which Git branch you commit to** from **where files sit on disk** (`Worktree OFF` vs `New Worktree ON`). Choosing the right mode avoids stale branches, missing `node_modules`, and duplicate installs:
+
+1. **Default — `Keep Worktree OFF` (Main Workspace on `develop`)**:
+   - Use whenever no parallel Antigravity chat is editing the same repository and recent commits land on `develop`.
+   - Your changes happen directly inside the main checkout (`/projects/<repo>`), dependencies stay cached, and commits immediately move the repo forward cleanly.
+2. **Parallel Edit Only — `New Worktree ON`**:
+   - Turn on ONLY when a second active chat is modifying the same repository concurrently. Antigravity creates a temporary linked checkout (`~/.gemini/antigravity/worktrees/<repo>/<name>`) so parallel writers do not trample uncommitted edits.
+   - Commit or merge the temporary branch into `develop` when finished, then prune it (`git worktree remove ...` + `git worktree prune`) so later runs do not fork off an old SHA.
+3. **Unmerged Side Branch — `Existing Worktree`**:
+   - Select an existing worktree only when finishing or rebasing work already sitting on an unmerged side branch inside that linked folder. `praxis_claim_handoff` warns with `STALE_WORKTREE_WARNING` automatically whenever a linked worktree falls behind `develop`.
+
+> **Tip (`Run Advisor`)**: Every staged handoff's four-step Emoji Launch Card automatically checks active parallel chats and local branch state to recommend `Keep Worktree OFF`, `New Worktree ON`, or `Existing Worktree` before you paste `Run handoff <id>`.
+
+---
+
 ## Where to Read Next
 
 - **Deep technical internals**: [`docs/HOW_IT_IS_BUILT.md`](HOW_IT_IS_BUILT.md) — module architecture, wire-budget compaction, security boundaries, and telemetry scanning.

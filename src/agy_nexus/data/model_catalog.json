@@ -84,7 +84,7 @@
           "Medium": "MODEL_PLACEHOLDER_M437",
           "High": "MODEL_PLACEHOLDER_M427"
         },
-        "target_pct": {"ultra-20x": 20.0, "ultra-5x": 12.0}
+        "target_pct": {"ultra-20x": 30.0, "ultra-5x": 25.0}
       }
     },
     {
@@ -125,7 +125,7 @@
           "High": "MODEL_PLACEHOLDER_M532",
           "XHigh": "MODEL_PLACEHOLDER_M535"
         },
-        "target_pct": {"ultra-20x": 10.0, "ultra-5x": 5.0}
+        "target_pct": {"ultra-20x": 20.0, "ultra-5x": 15.0}
       }
     },
     {
@@ -170,7 +170,7 @@
           "Medium": "MODEL_PLACEHOLDER_M418",
           "High": "MODEL_PLACEHOLDER_M417"
         },
-        "target_pct": {"ultra-20x": 25.0, "ultra-5x": 18.0}
+        "target_pct": {"ultra-20x": 0.0, "ultra-5x": 0.0}
       }
     },
     {
@@ -217,7 +217,7 @@
           "High": "MODEL_PLACEHOLDER_M525",
           "XHigh": "MODEL_PLACEHOLDER_M528"
         },
-        "target_pct": {"ultra-20x": 15.0, "ultra-5x": 15.0}
+        "target_pct": {"ultra-20x": 40.0, "ultra-5x": 35.0}
       }
     },
     {
@@ -271,7 +271,7 @@
           "High": "MODEL_PLACEHOLDER_M318",
           "Tiered": "MODEL_PLACEHOLDER_M322"
         },
-        "target_pct": {"ultra-20x": 20.0, "ultra-5x": 25.0}
+        "target_pct": {"ultra-20x": 0.0, "ultra-5x": 0.0}
       }
     },
     {
@@ -309,7 +309,7 @@
           "Medium": "MODEL_PLACEHOLDER_M401",
           "High": "MODEL_PLACEHOLDER_M402"
         },
-        "target_pct": {"ultra-20x": 3.0, "ultra-5x": 7.0}
+        "target_pct": {"ultra-20x": 3.0, "ultra-5x": 8.0}
       }
     },
     {
@@ -354,7 +354,7 @@
           "Medium": "MODEL_PLACEHOLDER_M404",
           "High": "MODEL_PLACEHOLDER_M405"
         },
-        "target_pct": {"ultra-20x": 5.0, "ultra-5x": 13.0}
+        "target_pct": {"ultra-20x": 7.0, "ultra-5x": 17.0}
       }
     },
     {
@@ -382,7 +382,7 @@
         "tier_placeholders": {
           "Medium": "MODEL_OPENAI_GPT_OSS_120B_MEDIUM"
         },
-        "target_pct": {"ultra-20x": 2.0, "ultra-5x": 5.0}
+        "target_pct": {"ultra-20x": 0.0, "ultra-5x": 0.0}
       }
     }
   ]

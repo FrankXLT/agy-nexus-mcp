@@ -1,32 +1,30 @@
 ---
 name: agy-nexus-stats
-description: Render live Dual-Pool Quota & Resets, Daily Activity Heatmaps, Per-Model & Pool Bars (░▒▓█), Token Volume, and Client Product Telemetry for Gemini Mobile and Gemini Web. Activate whenever the user asks for "latest stats", "quota status", "activity heatmap", or "telemetry".
+description: Render live Dual-Pool Quota & Resets, Gemini API Budget, Run Advisor Launch Card, Daily Activity Heatmaps, Model & Connection Errors, and Clean-Seam guidance for Gemini Mobile and Gemini Web. Activate whenever the user asks for "latest stats", "quota status", "activity heatmap", or "telemetry".
 ---
 
-# `agy-nexus-stats` — Policy-Safe Three-Tier Telemetry & Mobile/Desktop ASCII Skill
+# `agy-nexus-stats` — Telemetry, Run Advisor & Clean-Seam Guidance Skill
 
-Whenever the user asks for their **latest stats**, **Quota & Resets**, **daily activity heatmap**, **model usage**, or **token telemetry**:
+Whenever the user asks for their **latest stats**, **Quota & Resets**, **Gemini API Budget**, **daily activity heatmap**, **error telemetry**, or **Run Advisor**:
 
 ## 1. Policy-Safe Single-Call Execution (`get_session_tree` / `telemetry:stats`), Default Period & `style`
-1. **Default Timeframe (`period="last_90d"`)**: Never pause to ask the user which timeframe they want unless they explicitly specify one (`"current_month"`, `"last_month"`, `"last_90d"`, `"last_year"`). Always default immediately to `period="last_90d"`.
+1. **Default Timeframe (`period="last_90d"`)**: Never pause to ask the user which timeframe they want unless they explicitly specify one (`"current_month"`, `"last_month"`, `"last_90d"`, `"last_year"`). Default immediately to `period="last_90d"`.
 2. **Three-Tier `style` Selection**:
-   - `style="default"` (**72-column boxed dashboard**): The standard report when the user asks for *"latest stats"*, *"telemetry"*, or *"status"*. Renders a complete 72-column Unicode box (`╔═══...═══╗`) with Executive Summary, 28-Day 7×4 Activity Calendar Grid (`░▒▓█`), Pool & Model Actual vs Target Quota with `│` target markers, and Top Projects.
-   - `style="quick"` (**`<= 40`-column borderless mobile summary**): Use when the user asks for *"quick stats"*, *"mobile summary"*, or is on a narrow phone screen without horizontal scroll. Uses `═`/`─` horizontal dividers with zero side borders (`<= 40` columns).
-   - `style="rich"` (**76-column dual-column widescreen cockpit**): Use when the user asks for *"rich stats"*, *"detailed telemetry"*, *"deep dive"*, or *"full report"*. Renders a 76-column side-by-side layout pairing the 28-Day 7×4 Calendar + 14-Day Velocity Sparkline (`▂▃▄▅▆▇█`) on the left with Pool Split & Quota & Resets on the right, plus Project Velocity + Agent Orchestration Matrix at the bottom.
+   - `style="default"` (**72-column boxed dashboard**): Standard report showing Executive Summary, 28-Day Activity Calendar (`░▒▓█`), Pool & Model Actual vs Target Quota, Gemini API Budget, and Top Projects.
+   - `style="quick"` (**`<= 40`-column borderless mobile summary**): Compact narrow phone screen summary with zero side borders.
+   - `style="rich"` (**76-column dual-column widescreen cockpit**): Calendar + 14-Day Velocity Sparkline, Dual-Pool Quota & Resets, Project Velocity, and Agent Matrix.
 3. **Zero Redundant Calls & `custom_mcp_sybill_policy` Safety**:
-   - If `unlock_sessions` or `get_session_tree(include_stats=True)` was already called in this turn and `style="default"` fits the request, its response **already contains** `ascii_mobile_report` and `quota_and_pools`. **Do NOT make a redundant second tool call**—render `ascii_mobile_report` immediately.
-   - Otherwise, call **`get_session_tree`** **once** (avoid calling `manage_background_run` from Gemini Web/Mobile, as hosted policy gates may deny background-job verbs):
-     - `include_stats=True`
-     - `period="last_90d"` (or `"current_month"`, `"last_month"`, `"last_year"`)
-     - `style="default"` (or `"quick"` / `"rich"`)
-     - `spoken_passphrase="<passphrase if locked>"`
-   - **Same-Turn Fallback**: If any tool call is denied by client policy, immediately invoke `ask_workspace_readonly(question="Latest telemetry stats", file_subpath="telemetry:stats:last_90d:default")` in the same turn via a sequential follow-up call (never in parallel).
+   - If `unlock_sessions` or `get_session_tree(include_stats=True)` already ran in this turn for `style="default"`, render its `ascii_mobile_report`, `quota_and_pools`, `gemini_api_budget`, and `run_advisor` immediately without a second tool call.
+   - Otherwise call **`get_session_tree`** once (`include_stats=True`, `period="last_90d"`, `style=...`, `spoken_passphrase=...`) — fallback sequentially once to `ask_workspace_readonly(question="Latest telemetry stats", file_subpath="telemetry:stats:last_90d:default")` if denied.
 
-## 2. Output Format (Always Render `ascii_mobile_report` Verbatim in ```` ```text ````)
-Place the exact `ascii_mobile_report` string returned by the tool inside a fenced ```` ```text ```` block at the very top of your response, followed by 3 concise bullets (Dual-Pool Quota & Resets, Active Days & Token Volume, and Top Projects) and a pointer to `/web` for the interactive 4-hour sub-daily stacked area charts.
+## 2. Output Format & Three-Pool Metrics
+1. Place `ascii_mobile_report` verbatim inside a fenced ```` ```text ```` block at the top of your reply.
+2. Summarize in 3 concise bullets:
+   - **Gemini IDE Pool** (`5h` & `7d` `% left` + resets) vs **Partner IDE Pool** (`5h` & `7d` `% left` + resets) and **Gemini API Budget** (`$5` / `$20` / `$70` windows or `Not Configured`),
+   - Active Days, Token Volume, and **Clean-Seam Rollover** status (`220` steps before a Big Build / `300` before any new Wave on clean repos),
+   - Top Projects & point users to `/web` for live **Caliper share bars**, `prev_5h`/`prev_7d` comparison markers, and **Model & Connection Errors**.
 
-## 3. Two-Step Repo-Prefixed Handoff Staging & Override Protocol
-1. **Default Repo-Prefixed Staging (`resume_headless=False`)**: When dispatching research handoffs via `send_handoff_and_resume`, always default to `resume_headless=False`. Report the returned **`handoff_id`** (`<repo-slug>-01`, `<repo-slug>-02`, ...) and `handoff_file` (`sidecar_data/ag-bridge-bg/staged_handoffs/<repo-slug>-NN.md`), and advise the user they can claim it in any existing or brand-new Antigravity IDE chat via `agy-praxis-mcp` (`"Run handoff <repo-slug>-NN"`).
-2. **Override Gate Prompt**: Conclude your response with the exact prompt:
-   *"Do you understand the risk and would you like me to override and resume it headlessly anyway?"*
-3. **Zero-Reupload Repo-Isolated Override (`RESUME_STAGED:<repo-slug>-NN`)**: If the user answers "Yes" (or instructs you to proceed headlessly), call `send_handoff_and_resume` with `resume_headless=True` and `research_markdown="RESUME_STAGED:<handoff_id>"` (or `"RESUME_STAGED"` scoped strictly to the target repo). This re-uses the exact staged ticket without double-wrapping or cross-repo contamination and transitions the ticket to `IN_WORK`.
+## 3. Verbatim Four-Step Emoji Launch Card & Three-Button Action Bar (`send_handoff_and_resume`)
+1. **Default Repo-Prefixed Staging (`resume_headless=False`)**: Stage handoffs with explicit `workflow_ids`, `workflow_delta`, and optional `wave_label` (e.g., `"Wave 1 of 2"`). Keep your confirmation sentence short and render the returned **`launch_card` verbatim** — preserving `🧭\u2003` + `1️⃣\u2003`..`4️⃣\u2003` Unicode em-spaces, indented sub-bullets, separate **Partner IDE Pool** / **Gemini IDE Pool** bullets, **Worktree OFF** default on `develop`, and the fenced ```` ```text ```` `Run handoff <handoff_id>` Copy block.
+2. **Zero Scare Prompts & Three-Button Action Bar**: Never emit legacy headless override confirmation hurdles. Finish with `suggested_actions.followup_xml` providing all three `<= 36`-char chips: **`Check In After IDE Run`**, **`Have Gemini Launch It Now`** (remote launch via `Agy Launcher` or `Start Background API Run`), and **`Lock Nexus Server Deadbolt`**.
+3. **Clean-Seam Session Retirement**: When starting a fresh chat for a finished clean session, pass `create_new_session=True`, `retire_session=True`, and the prior `session_identifier` so Nexus Server writes `RETIRED.json` automatically.

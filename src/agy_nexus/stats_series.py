@@ -65,14 +65,14 @@ def resolve_subagent_model(
             return classify_model_key(parent_model_map[parent_id]), True
         if main_mk and (not main_switch_date or (day_or_slot or "")[:10] >= main_switch_date):
             return classify_model_key(main_mk), True
-        return "argon", True
+        return "hydrogen", True
     if any(k in r_low for k in ("opus", "sonnet", "claude", "gpt", "120b", "neon", "hydrogen", "flash", "argon", "carbon")):
         return classify_model_key(r_low, r_low), False
     if parent_id and parent_model_map.get(parent_id):
         return classify_model_key(parent_model_map[parent_id]), True
     if main_mk and main_switch_date and (day_or_slot or "")[:10] >= main_switch_date:
         return classify_model_key(main_mk), True
-    return "argon", True
+    return "hydrogen", True
 
 
 def resolve_root_conversation(cid: str, db_convs: dict[str, dict[str, Any]]) -> str:

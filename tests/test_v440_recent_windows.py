@@ -115,24 +115,26 @@ def test_v440_rolling_5h_7d_across_all_topbar_ranges(tmp_path: Path, monkeypatch
             assert b["period"]["offset"] == -1
 
         models = {r["model_key"]: r for r in b["model_usage_vs_target"]}
-        assert len(models) == 8
+        assert "gpt_oss_120b" not in models
+        assert {"carbon", "neon", "hydrogen", "claude_opus_5_5", "claude_sonnet_5_5", "flash_3_8"} <= set(models)
         for m in models.values():
-            for wk in ("last_5h", "last_7d"):
+            for wk in ("last_5h", "prev_5h", "last_7d", "prev_7d"):
                 w = m[wk]
                 assert {"steps", "tokens", "cost_micros", "cost_usd", "steps_pct", "tokens_pct", "cost_pct", "share_pct", "live"} <= set(w)
                 assert w["live"] is expected_live
 
-            # 5h: carbon=2, flash_3_8=1, claude_sonnet_5_5=1 (beta), argon=0 (12d old excluded)
+            # 5h: carbon=2, flash_3_8=1, claude_sonnet_5_5=1 (beta), argon=0 (12d old excluded from 5h/7d)
             assert models["carbon"]["last_5h"]["steps"] == 2
             assert models["flash_3_8"]["last_5h"]["steps"] == 1
             assert models["claude_sonnet_5_5"]["last_5h"]["steps"] == 1
-            assert models["argon"]["last_5h"]["steps"] == 0
+            if "argon" in models:
+                assert models["argon"]["last_5h"]["steps"] == 0
+                assert models["argon"]["last_7d"]["steps"] == 0
 
-            # 7d: carbon=2, flash_3_8=1, claude_sonnet_5_5=3 (alpha 3d + sub 3d + beta 2h), argon=0 (12d old excluded)
+            # 7d: carbon=2, flash_3_8=1, claude_sonnet_5_5=3 (alpha 3d + sub 3d + beta 2h)
             assert models["carbon"]["last_7d"]["steps"] == 2
             assert models["flash_3_8"]["last_7d"]["steps"] == 1
             assert models["claude_sonnet_5_5"]["last_7d"]["steps"] == 3
-            assert models["argon"]["last_7d"]["steps"] == 0
             assert round(sum(m["last_5h"]["steps_pct"] for m in models.values()), 1) == 100.0
             assert round(sum(m["last_7d"]["steps_pct"] for m in models.values()), 1) == 100.0
 

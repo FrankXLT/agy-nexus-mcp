@@ -312,7 +312,7 @@ def manage_background_run(
             "project_hierarchy", "ascii_mobile_dashboard", "ascii_report_default", "ascii_report_quick",
             "ascii_report_rich", "summary", "project_session_tree", "hourly_whiskers", "all_workspaces",
             "subagent_role_breakdown", "subagent_list", "wire_telemetry", "code_health", "routing_telemetry", "backup_321",
-            "gemini_api_budget", "run_advisor", "pool_split_recent",
+            "gemini_api_budget", "run_advisor", "pool_split_recent", "error_summary",
         }
         compact_bundle = {k: v for k, v in bundle.items() if k not in drop_keys}
         if "quota_and_pools" in compact_bundle:

@@ -212,6 +212,8 @@ def build_suggested_actions(
         xml = _elicit_group(f"Ready to ship {tgt_short} or run review?", [(f"Ship {tgt_short} & Retire", q1), ("Run API Code Review", q2)])
         return _ret_chips({"phase": "ready_to_ship", "prompt": prompt, "actions": [prompt], "options": [{"label": "Yes", "value": q1}, {"label": clip_chip_label(f"API Code Review: {tgt_short}"), "value": q2}], "followup_xml": xml}, p_norm, is_running, has_visuals, tgt, cid, hid)
     prompt = "Run these changes and update the live preview?"
-    lbl1, q1, lbl2, q2 = build_ready_to_run_chips(tgt, cid, hid, execution_mode, task_size_hint, api_budget_ok, launcher_api_capable)
-    xml = _elicit_group(f"How would you like to run {ref_lbl}?", [(lbl1, q1), (lbl2, q2)])
-    return _ret_chips({"phase": "ready_to_run", "prompt": prompt, "actions": [prompt], "options": [{"label": "Yes", "value": q1}, {"label": lbl2, "value": q2}], "followup_xml": xml}, p_norm, is_running, has_visuals, tgt, cid, hid)
+    chips = build_ready_to_run_chips(tgt, cid, hid, execution_mode, task_size_hint, api_budget_ok, launcher_api_capable)
+    xml = _elicit_group(f"How would you like to run {ref_lbl}?", chips)
+    q_yes = chips[1][1] if (api_budget_ok and launcher_api_capable and "Background API Run" in chips[1][1]) else chips[0][1]
+    opts = [{"label": "Yes", "value": q_yes}, {"label": chips[1][0], "value": chips[1][1]}, {"label": chips[2][0], "value": chips[2][1]}]
+    return _ret_chips({"phase": "ready_to_run", "prompt": prompt, "actions": [prompt], "options": opts, "followup_xml": xml}, p_norm, is_running, has_visuals, tgt, cid, hid)

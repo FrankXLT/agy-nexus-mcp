@@ -35,35 +35,41 @@ def _q(google_wk: float | None, partner_wk: float | None, *, key: str = "claude"
     return {"pools": pools}
 
 
+def _assert_emoji_card_shape(card: str, hid: str, *, mode_line: str, rec_pool: str, model_line: str) -> None:
+    import re
+    lines = card.splitlines()
+    assert lines[0].startswith("🧭\u2003**") and lines[1] == mode_line
+    for emoji in ("1️⃣", "2️⃣", "3️⃣", "4️⃣"):
+        matches = [ln for ln in lines if emoji in ln]
+        assert len(matches) == 1 and matches[0].startswith(f"{emoji}\u2003**"), f"Bad top step for {emoji}: {matches!r}"
+        assert not matches[0].startswith("- ")
+    assert not re.search(r"\([^)]*`[^)]*\)", card), f"Wrapped code span inside parens: {card}"
+    assert f"2️⃣\u2003**Model & Mode:** {model_line}" in lines
+    assert any(ln.startswith("  - **Partner IDE Pool:**") and (("— recommended" in ln) == (rec_pool == "Partner IDE Pool")) for ln in lines)
+    assert any(ln.startswith("  - **Gemini IDE Pool:**") and (("— recommended" in ln) == (rec_pool == "Gemini IDE Pool")) for ln in lines)
+    assert f"4️⃣\u2003**Prompt to Submit:**\n```text\nRun handoff {hid}\n```" in card
+
+
 def test_recommended_setup_4_line_card_and_pool_routing() -> None:
     # Missing/corrupt quota data -> defaults to Gemini IDE Pool + Gemini 4 Carbon
     for bad_q in (None, {}, {"pools": None}, {"pools": {"google": {"bucket_weekly": {"remaining_pct": True}}}}, {"pools": {"google": {"bucket_weekly": {"remaining_pct": math.nan}}}}):
         res = build_recommended_setup("big_build", "agy-nexus-mcp-12", quota_info=bad_q)
-        lines = res["launch_card"].splitlines()
-        assert len(lines) == 4
-        assert lines[0] == "Task Size & Path: Big Build — Staged IDE Build"
-        assert lines[1].startswith("Recommended Pool & Why: Gemini IDE Pool")
-        assert lines[2] == "IDE Setup: Model Gemini 4 Carbon · Mode Plan"
-        assert lines[3] == "Prompt to Paste in IDE: Run handoff agy-nexus-mcp-12"
+        _assert_emoji_card_shape(res["launch_card"], "agy-nexus-mcp-12", mode_line="*Big Build · ~150 steps*", rec_pool="Gemini IDE Pool", model_line="Gemini 4 Carbon · Plan")
         assert res["recommended_setup"]["pool"] == "Gemini IDE Pool"
         assert res["recommended_setup"]["model"] == "Gemini 4 Carbon"
 
     # Healthy Gemini pool: Big Build -> Gemini 4 Carbon (Plan); Compact -> Gemini 4 Hydrogen (Fast)
     big = build_recommended_setup(execution_mode="plan", handoff_id="proj-01", quota_info=_q(68.0, 90.0))
-    assert big["launch_card"].splitlines()[0] == "Task Size & Path: Big Build — Staged IDE Build"
-    assert big["launch_card"].splitlines()[2] == "IDE Setup: Model Gemini 4 Carbon · Mode Plan"
+    _assert_emoji_card_shape(big["launch_card"], "proj-01", mode_line="*Big Build · ~150 steps*", rec_pool="Gemini IDE Pool", model_line="Gemini 4 Carbon · Plan")
+    assert "Keep Worktree OFF — Main Workspace on `develop`" in big["launch_card"]
 
     small = build_recommended_setup(execution_mode="fast", handoff_id="proj-02", quota_info=_q(68.0, 90.0))
-    assert small["launch_card"].splitlines()[0] == "Task Size & Path: Small Fix or Closeout — Staged Locally"
-    assert small["launch_card"].splitlines()[2] == "IDE Setup: Model Gemini 4 Hydrogen · Mode Fast"
+    _assert_emoji_card_shape(small["launch_card"], "proj-02", mode_line="*Small Fix or Closeout · Fast mode*", rec_pool="Gemini IDE Pool", model_line="Gemini 4 Hydrogen · Fast")
     assert small["recommended_setup"]["background_api_run_eligible"] is False
 
     # Gemini weekly <30% AND Partner has higher headroom -> Partner IDE Pool + Claude Sonnet 5.5
     partner = build_recommended_setup("plan", "proj-03", quota_info=_q(22.0, 74.0))
-    p_lines = partner["launch_card"].splitlines()
-    assert len(p_lines) == 4
-    assert "Partner IDE Pool" in p_lines[1] and "Gemini IDE Pool" in p_lines[1] and "<30%" in p_lines[1]
-    assert p_lines[2] == "IDE Setup: Model Claude Sonnet 5.5 · Mode Plan"
+    _assert_emoji_card_shape(partner["launch_card"], "proj-03", mode_line="*Big Build · ~150 steps*", rec_pool="Partner IDE Pool", model_line="Claude Sonnet 5.5 · Plan")
     assert partner["recommended_setup"]["pool"] == "Partner IDE Pool"
     assert partner["recommended_setup"]["model"] == "Claude Sonnet 5.5"
 
@@ -84,7 +90,7 @@ def test_recommended_setup_4_line_card_and_pool_routing() -> None:
     snap_res = build_recommended_setup("fast", "proj-05", quota_info=snap_shape, api_budget_ok=True, launcher_api_capable=True)
     assert snap_res["recommended_setup"]["pool"] == "Partner IDE Pool"
     assert snap_res["recommended_setup"]["model"] == "Claude Sonnet 5.5"
-    assert snap_res["launch_card"].splitlines()[2] == "IDE Setup: Model Claude Sonnet 5.5 · Mode Fast"
+    _assert_emoji_card_shape(snap_res["launch_card"], "proj-05", mode_line="*Small Fix or Closeout · Fast mode*", rec_pool="Partner IDE Pool", model_line="Claude Sonnet 5.5 · Fast")
     assert snap_res["recommended_setup"]["background_api_run_eligible"] is True
     assert "Background API Run" in snap_res["recommended_setup"]["alternative_path"]
 
@@ -170,9 +176,10 @@ def test_handoff_attaches_advisor_and_ticket_helper(
     assert resp["ok"] is True
     assert resp["recommended_setup"]["pool"] == "Partner IDE Pool"
     assert resp["recommended_setup"]["model"] == "Claude Sonnet 5.5"
-    assert len(resp["launch_card"].splitlines()) == 4
+    assert "🧭\u2003" in resp["launch_card"] and "1️⃣\u2003" in resp["launch_card"] and "```text" in resp["launch_card"]
     assert resp["handoff_id"] in resp["launch_card"]
     assert "Start Background API Run" not in resp["suggested_actions"]["followup_xml"]
+    assert "Lock Nexus Server Deadbolt" in resp["suggested_actions"]["followup_xml"]
 
     ticket_advice = format_launch_advice_for_ticket(
         {"handoff_id": "advisor-repo-09", "execution_mode": "fast", "handoff_mode": "release_closeout"},

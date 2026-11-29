@@ -43,15 +43,17 @@ def load_db_conversations(db_file: Path) -> dict[str, dict[str, Any]]:
             conn.row_factory = sqlite3.Row
             cols = {str(r[1]) for r in conn.execute("PRAGMA table_info(conversation_summaries)").fetchall()}
             proj_col = ", project_id" if "project_id" in cols else ""
+            agent_col = ", agent_name" if "agent_name" in cols else ""
+            killed_col = ", killed" if "killed" in cols else ""
             rows = conn.execute(
                 f"SELECT conversation_id, title, step_count, last_modified_time, workspace_uris, "
-                f"status, parent_conversation_id, agent_name{proj_col} FROM conversation_summaries"
+                f"status, parent_conversation_id{agent_col}{proj_col}{killed_col} FROM conversation_summaries"
             ).fetchall()
         finally:
             conn.close()
         for r in rows:
             cid, pid = str(r["conversation_id"]), str(r["parent_conversation_id"] or "")
-            agent_name = str(r["agent_name"] or "").strip()
+            agent_name = str(r["agent_name"] or "").strip() if "agent_name" in cols else ""
             uris = json.loads(r["workspace_uris"] or "[]") if isinstance(r["workspace_uris"], str) and r["workspace_uris"].startswith("[") else []
             title_str = str(r["title"] or cid[:8])
             db_convs[cid] = {
@@ -61,6 +63,7 @@ def load_db_conversations(db_file: Path) -> dict[str, dict[str, Any]]:
                 "status": str(r["status"] or "IDLE"), "is_subagent": bool(pid),
                 "parent_id": pid, "agent_name": agent_name or "subagent",
                 "project_id": str(r["project_id"] or "") if "project_id" in cols else "",
+                "killed": bool(r["killed"]) if "killed" in cols else False,
             }
         for info in db_convs.values():
             p_obj = db_convs.get(info["parent_id"])
@@ -183,7 +186,7 @@ def _fold_slot_metrics(
     s1_cs_src = cdata.get("slot_1h_cost_micros") or {}
     s1_ps_src = cdata.get("slot_1h_planner_splits") or {}
     has_cost_slots = "slot_1h_cost_micros" in cdata
-    est_base_mk = classify_model_key(str(cdata.get("last_conv_model") or main_mk or "argon"))
+    est_base_mk = classify_model_key(str(cdata.get("last_conv_model") or main_mk or "hydrogen"))
 
     exp_days = cdata.get("explicit_day_models") or {}
     s1_mods, s1_mtoks, s1_mc_src = cdata.get("slot_1h_models") or {}, cdata.get("slot_1h_model_tokens") or {}, cdata.get("slot_1h_model_cost_micros") or {}

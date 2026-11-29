@@ -19,6 +19,7 @@ import urllib.request
 
 from agy_nexus import gemini_budget as gb
 from agy_nexus.config import _compact_json
+from agy_nexus.error_telemetry import classify_error_category, record_error_event
 from agy_nexus.praxis_review_bundle import (
     _build_untracked_diffs,
     _collect_git_diff,
@@ -38,6 +39,12 @@ MAX_PROMPT_CHARS = MAX_PROMPT_TOKENS * CHARS_PER_TOKEN
 VERDICT_WIRE_BYTES = 4_000
 REQUEST_TIMEOUT_S = 240
 _SECURITY_PATH_RE = re.compile(r"(auth|secret|token|crypto|passphrase|deadbolt|middleware|security|bridge_security|lane_guard)", re.I)
+_COMPILED_DOCS_RE = re.compile(r"(?:^|/)docs/(?:(?:demo|build|assets)/.*|.*\.(?:html|js|css|map))$", re.I)
+_LOCKFILE_NAMES = frozenset({
+    "uv.lock", "package-lock.json", "yarn.lock", "pnpm-lock.yaml",
+    "cargo.lock", "poetry.lock", "composer.lock", "gemfile.lock",
+})
+_DIFF_SPLIT_RE = re.compile(r"(?m)(?=^diff --git )")
 _VERDICTS = ("APPROVE", "APPROVE_WITH_NOTES", "REQUEST_CHANGES")
 _SYSTEM_PROMPT = (
     "You are an adversarial senior code reviewer. Review the unified diff and touched symbol outlines. "
@@ -48,6 +55,33 @@ _SYSTEM_PROMPT = (
 )
 
 
+def is_excluded_review_path(rel_path: str) -> bool:
+    """True for compiled docs showcase HTML/JS/CSS bundles and package lockfiles."""
+    norm = (rel_path or "").strip().replace("\\", "/").lstrip("./")
+    if not norm:
+        return False
+    base = norm.rsplit("/", 1)[-1].lower()
+    return (base in _LOCKFILE_NAMES) or bool(_COMPILED_DOCS_RE.search(norm)) or norm.startswith("build/gh-pages/")
+
+
+def filter_review_diff(diff_text: str) -> tuple[str, list[str]]:
+    """Strip diff bodies for compiled docs showcase bundles & lockfiles, returning (kept_diff, 1-line summaries)."""
+    if not diff_text.strip():
+        return diff_text, []
+    kept: list[str] = []
+    omitted: list[str] = []
+    for sec in _DIFF_SPLIT_RE.split(diff_text):
+        if not sec.strip():
+            continue
+        parsed, _a, _b, _c = _parse_unified_diff(sec)
+        if parsed and is_excluded_review_path(parsed[0]["path"]):
+            p = parsed[0]
+            omitted.append(f"- {p['path']} (+{p.get('additions', 0)}/-{p.get('deletions', 0)}, compiled/lockfile body omitted)")
+        else:
+            kept.append(sec)
+    return "".join(kept), omitted
+
+
 def select_review_model(paths: list[str], release_closeout: bool = False) -> tuple[str, str]:
     """Default Gemini 4 Hydrogen; escalate to Gemini 4 Carbon on security boundaries or release closeout."""
     if release_closeout or any(_SECURITY_PATH_RE.search(p) for p in paths):
@@ -55,7 +89,7 @@ def select_review_model(paths: list[str], release_closeout: bool = False) -> tup
     return "hydrogen", os.getenv("AGY_CLOUD_REVIEW_MODEL_HYDROGEN", DEFAULT_MODELS["hydrogen"]).strip()
 
 
-def build_review_prompt(diff_text: str, touched: list[dict[str, Any]]) -> tuple[str, bool]:
+def build_review_prompt(diff_text: str, touched: list[dict[str, Any]], omitted_summaries: list[str] | None = None) -> tuple[str, bool]:
     """Compose diff + symbol outlines; truncates to MAX_PROMPT_CHARS and reports whether truncation happened."""
     outline_lines: list[str] = []
     for t in touched:
@@ -64,6 +98,8 @@ def build_review_prompt(diff_text: str, touched: list[dict[str, Any]]) -> tuple[
         )
         outline_lines.append(f"- {t['path']} ({t.get('status')}, +{t.get('additions')}/-{t.get('deletions')}): {syms or 'n/a'}")
     outline_block = "TOUCHED SYMBOLS:\n" + "\n".join(outline_lines[:200]) + "\n\n"
+    if omitted_summaries:
+        outline_block += "OMITTED GENERATED / LOCKFILES:\n" + "\n".join(omitted_summaries[:100]) + "\n\n"
     budget = MAX_PROMPT_CHARS - len(outline_block)
     truncated = len(diff_text) > budget
     body = diff_text[: max(0, budget)]
@@ -139,25 +175,36 @@ def run_cloud_review(workspace: str = "", base_ref: str = "", release_closeout: 
             "ok": False, "status": "UNCONFIGURED", "budget_state": "Not Configured",
             "hint": "GEMINI_API_KEY is not set; use the standard local review (praxis_review_bundle + sentinels).",
         })
+    err_bg = gb._ledger_path().parent
     try:
         ws_root = _resolve_praxis_ws(workspace)
         clean_ref = _validate_base_ref(base_ref)
     except ValueError as exc:
+        record_error_event("api_code_review", "auth_budget_offline", detail=str(exc), bg_dir=err_bg)
         return _compact_json({"ok": False, "status": "BAD_REQUEST", "error": str(exc)[:200]})
     if _run_git(ws_root, ["rev-parse", "--is-inside-work-tree"]).returncode != 0:
+        record_error_event("api_code_review", "auth_budget_offline", detail="NOT_A_GIT_REPO", bg_dir=err_bg)
         return _compact_json({"ok": False, "status": "NOT_A_GIT_REPO"})
     diff_text, diff_err = _collect_git_diff(ws_root, clean_ref)
     if diff_err:
+        record_error_event("api_code_review", "timeout_stream_drop", detail=diff_err, bg_dir=err_bg)
         return _compact_json({"ok": False, "status": "DIFF_ERROR", "error": diff_err})
     if include_untracked and not clean_ref:
         blocks, _w, _inc, _skip = _build_untracked_diffs(ws_root)
         diff_text += "".join(blocks)
     if not diff_text.strip():
         return _compact_json({"ok": True, "status": "NO_CHANGES", "verdict": "APPROVE", "summary": "No diff to review."})
-    parsed, _a, _b, _c = _parse_unified_diff(diff_text)
+    kept_diff, omitted = filter_review_diff(diff_text)
+    if not kept_diff.strip():
+        return _compact_json({
+            "ok": True, "status": "NO_REVIEWABLE_SOURCE_CHANGES", "verdict": "APPROVE",
+            "summary": "Only compiled docs/showcase bundles or lockfiles changed; omitted from diff body.",
+            "omitted_files": len(omitted),
+        })
+    parsed, _a, _b, _c = _parse_unified_diff(kept_diff)
     touched, _warns = _outline_touched_files(ws_root, parsed)
     model_key, model_id = select_review_model([t["path"] for t in touched], release_closeout)
-    prompt, truncated = build_review_prompt(diff_text, touched)
+    prompt, truncated = build_review_prompt(kept_diff, touched, omitted_summaries=omitted)
 
     gate = gb.acquire_start_gate()
     if not gate.get("ok"):
@@ -169,10 +216,12 @@ def run_cloud_review(workspace: str = "", base_ref: str = "", release_closeout: 
     except (urllib.error.URLError, http.client.HTTPException, OSError, ValueError) as exc:
         gb.release_hold(hold_id)
         code = getattr(exc, "code", "")
+        cat = classify_error_category(code, str(exc))
+        record_error_event("api_code_review", cat, model_key=model_key, status_code=code, detail=str(exc), bg_dir=err_bg)
         return _compact_json({"ok": False, "status": "API_ERROR", "error": f"{type(exc).__name__} {code}".strip()})
     micros = gb.settle_spend(hold_id, model_key=model_key, usage=_usage_from_response(resp))
     out: dict[str, Any] = {
         "ok": True, "status": "REVIEWED", "model": model_key, "cost_usd": round(micros / gb.MICROS, 4),
-        "prompt_truncated": truncated, "files": len(touched), **parse_verdict(resp),
+        "prompt_truncated": truncated, "files": len(touched), "omitted_files": len(omitted), **parse_verdict(resp),
     }
     return _shrink_to_wire(out)

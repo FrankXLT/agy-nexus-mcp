@@ -105,12 +105,12 @@ def _collect_rate_rows(model_token_splits: Any, daily_records: Any, default_date
     rows: list[dict[str, Any]] = []
     for src in (model_token_splits, daily_records):
         if isinstance(src, list):
-            rows.extend(r for it in src if isinstance(it, dict) and (r := _extract_token_row(str(it.get("model_key") or it.get("model") or "argon"), it, default_date)))
+            rows.extend(r for it in src if isinstance(it, dict) and (r := _extract_token_row(str(it.get("model_key") or it.get("model") or "hydrogen"), it, default_date)))
         elif isinstance(src, dict):
             for k, v in src.items():
                 if src is daily_records and isinstance(v, dict) and not any(f in v for f in ("model_key", "model", "tokens", "est_tokens", "uncached_input_tokens")):
                     rows.extend(r for mk, mv in v.items() if (r := _extract_token_row(str(mk), mv, str(k)[:10] or default_date)))
-                elif (r := _extract_token_row(str((v.get("model_key") or v.get("model") or "argon") if (src is daily_records and isinstance(v, dict)) else k), {**v, "date_iso": str(k)[:10] or default_date} if (src is daily_records and isinstance(v, dict)) else v, default_date)):
+                elif (r := _extract_token_row(str((v.get("model_key") or v.get("model") or "hydrogen") if (src is daily_records and isinstance(v, dict)) else k), {**v, "date_iso": str(k)[:10] or default_date} if (src is daily_records and isinstance(v, dict)) else v, default_date)):
                     rows.append(r)
     return rows
 
@@ -118,7 +118,7 @@ def _collect_rate_rows(model_token_splits: Any, daily_records: Any, default_date
 def compute_standard_rate_comparison(
     model_token_splits: dict[str, Any] | list[dict[str, Any]] | None = None, *, daily_records: dict[str, Any] | list[dict[str, Any]] | None = None,
     promo_usd: float | None = None, historical_usd: float | None = None, total_tokens: int | None = None,
-    date_iso: str = "", default_model_key: str = "argon", bg_dir: Path | str | None = None,
+    date_iso: str = "", default_model_key: str = "hydrogen", bg_dir: Path | str | None = None,
 ) -> dict[str, Any]:
     """Compare promotional/effective API cost against trailing standard advertised list rates."""
     eff_date, b_dir = (date_iso or datetime.now(timezone.utc).date().isoformat())[:10], (Path(bg_dir).expanduser() if bg_dir else None)

@@ -119,12 +119,18 @@ def safe_run_advisor(
     try:
         from agy_nexus.run_advisor import build_handoff_launch_advice
 
+        cid_tk = str(ticket.get("claimed_by_conversation_id") or ticket.get("target_conversation_id") or "")
         res = build_handoff_launch_advice(
             handoff_id=str(ticket.get("handoff_id") or ""),
             execution_mode=str(ticket.get("execution_mode") or "plan"),
             handoff_mode=str(ticket.get("handoff_mode") or ""),
             quota_info=q_info,
             api_budget_ok=budget_ok,
+            workspace=str(ticket.get("workspace_path") or ""),
+            conv_id=cid_tk,
+            wave_label=str(ticket.get("wave_label") or ""),
+            title=str(ticket.get("title") or ""),
+            create_new_session=not bool(cid_tk),
         )
         if isinstance(res, dict) and isinstance(res.get("recommended_setup"), dict) and isinstance(res.get("launch_card"), str):
             return {"recommended_setup": res["recommended_setup"], "launch_card": res["launch_card"]}

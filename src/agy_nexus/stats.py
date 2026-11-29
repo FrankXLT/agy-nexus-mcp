@@ -13,6 +13,7 @@ from agy_nexus.ascii_default import render_ascii_default, render_ascii_quick
 from agy_nexus.ascii_rich import render_ascii_rich
 from . import __version__
 from .code_health import get_code_health_summary
+from agy_nexus.error_telemetry import attach_error_summary
 from agy_nexus.cost_ledger import compute_hourly_whiskers, load_cost_ledger, merge_and_persist_cost_ledger, read_model_drift_status
 from agy_nexus.model_pricing import (
     build_billing_comparison, build_calibrator_and_sync_billing, compute_step_cost_micros,
@@ -272,7 +273,7 @@ def build_nexus_stats_bundle(
     s_iso, e_iso = start_d.strftime("%Y-%m-%d"), end_d.strftime("%Y-%m-%d")
     quota_info = get_live_quota_and_pool_status(base_data, agy_config_dir, bg_dir=bg_dir)
     main_info = quota_info.get("active_mainchat_model") or {}
-    main_mk, main_switch_date = str(main_info.get("model_key") or "argon"), str(main_info.get("state_updated_date") or "")
+    main_mk, main_switch_date = str(main_info.get("model_key") or "hydrogen"), str(main_info.get("state_updated_date") or "")
 
     full_conv_cache = scan_transcript_stats(brain_dir, bg_dir)
     full_db_convs = load_db_conversations(db_file)
@@ -349,7 +350,7 @@ def build_nexus_stats_bundle(
         sess_s1_cost=sess_s1_cost, start_d=start_d, end_d=end_d, today=today, now_loc=now_loc, anchor=anchor, pk=pk,
         p_label=p_label, s_iso=s_iso, e_iso=e_iso, tf=tf, hm=hm, offset=offset, style=style, bg_dir=bg_dir,
         include_ascii=include_ascii, base_data=base_data, config_dir=agy_config_dir, full_conv_cache=full_conv_cache, ledger=ledger,
-        recent_ctx={"conv_cache": conv_cache, "full_live_cids": full_live_cids, "parent_model_map": parent_model_map, "main_mk": main_mk, "main_switch_date": main_switch_date, "agent_target_map": agent_target_map},
+        recent_ctx={"conv_cache": conv_cache, "full_live_cids": full_live_cids, "parent_model_map": parent_model_map, "main_mk": main_mk, "main_switch_date": main_switch_date, "agent_target_map": agent_target_map, "brain_dir": brain_dir},
     )
 
 
@@ -422,21 +423,19 @@ def _assemble_stats_output(
     if target_pid and fleet_idx is not None:
         pb_match = next((p for p in [*(p_hier.get("top_projects") or []), *(p_hier.get("idle_projects") or [])] if p.get("project_id") == target_pid), None)
         proj_meta = (fleet_idx.get("proj_meta") or {}).get(target_pid) or {"project_id": target_pid, "project_name": (projects_map.get(target_pid) or {}).get("name") or target_pid}
-        bundle["project_sessions_series"] = build_project_sessions_series(
-            pb_match, series_pkg["velocity_series"]["dates"], slot_groups, series_pkg["step_hours"], res_label, sess_s1_steps, sess_s1_toks, sess_s1_cost,
-        )
-        bundle["project_scope"] = build_project_scope_payload(
-            target_pid, proj_meta, fleet_idx, pb_match, tbl["win_steps_sum"], tbl["win_tokens_sum"], tbl["active_days"], win_cost_micros=win_cost_micros,
-        )
+        bundle["project_sessions_series"] = build_project_sessions_series(pb_match, series_pkg["velocity_series"]["dates"], slot_groups, series_pkg["step_hours"], res_label, sess_s1_steps, sess_s1_toks, sess_s1_cost)
+        bundle["project_scope"] = build_project_scope_payload(target_pid, proj_meta, fleet_idx, pb_match, tbl["win_steps_sum"], tbl["win_tokens_sum"], tbl["active_days"], win_cost_micros=win_cost_micros)
     rc = recent_ctx or {}
     enrich_bundle_with_recent_windows(
         bundle, conv_cache=rc.get("conv_cache") or full_conv_cache or {}, db_convs=db_convs,
         ledger=ledger, full_live_cids=rc.get("full_live_cids") or set((full_conv_cache or {}).keys()),
         tree_bundle=tree_bundle, projects_map=projects_map, now_loc=now_loc, tf=tf, offset=offset,
         target_pid=target_pid, parent_model_map=rc.get("parent_model_map") or {},
-        main_mk=str(rc.get("main_mk") or "argon"), main_switch_date=str(rc.get("main_switch_date") or ""),
+        main_mk=str(rc.get("main_mk") or "hydrogen"), main_switch_date=str(rc.get("main_switch_date") or ""),
         agent_target_map=rc.get("agent_target_map") or {}, bg_dir=bg_dir,
     )
+    eff_brain = Path(rc.get("brain_dir") or ((base_data / "brain") if base_data else (Path.home() / ".gemini/antigravity/brain")))
+    attach_error_summary(bundle, brain_dir=eff_brain, db_convs=db_convs, quota_info=quota_info, bg_dir=bg_dir, start_d=start_d, end_d=end_d, now_loc=now_loc, conv_cache=rc.get("conv_cache") or full_conv_cache or {})
     attach_budget_and_advisor_views(bundle, quota_info=quota_info, bg_dir=bg_dir)
     if include_ascii:
         bundle["project_session_tree"] = tree_bundle

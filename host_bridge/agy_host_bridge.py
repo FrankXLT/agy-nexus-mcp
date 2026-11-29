@@ -188,19 +188,24 @@ def handle_agentapi_request(payload: dict) -> dict:
     if action == "list-projects":
         return {"ok": True, "projects": list_antigravity_projects(PROJECTS_DIR)}
 
+    def _log_err(res: dict) -> dict:
+        if not res.get("ok"):
+            _record_launcher_error(action, str(res.get("error") or res.get("stderr") or "launcher action failed"))
+        return res
+
     req_ws = str(payload.get("workspace_path") or "").strip()
     if action in ("ensure-project", "new-conversation") and req_ws:
         norm_ws = normalize_host_workspace_path(req_ws, AGY_WORKSPACE_DIR, AGY_GITLAB_DIR)
         if norm_ws is None or not _is_path_allowed(norm_ws):
-            return {"ok": False, "error": f"Path '{norm_ws or req_ws}' is outside allowed roots."}
+            return _log_err({"ok": False, "error": f"Path '{norm_ws or req_ws}' is outside allowed roots."})
 
     if action == "git-inspect":
-        return _run_git_inspect(payload)
+        return _log_err(_run_git_inspect(payload))
 
     req_pid = sanitize_conv_id(str(payload.get("project_id") or ""))
     env = discover_antigravity_env(project_id=req_pid, data_dir=AGY_DATA_DIR)
     if "ANTIGRAVITY_LS_ADDRESS" not in env:
-        return {"ok": False, "error": "Could not discover running Antigravity Language Server"}
+        return _log_err({"ok": False, "error": "Could not discover running Antigravity Language Server"})
 
     if action == "discover":
         return {
@@ -209,31 +214,50 @@ def handle_agentapi_request(payload: dict) -> dict:
             "projects": list_antigravity_projects(PROJECTS_DIR),
         }
     if action == "ensure-project":
-        return resolve_or_create_project(
+        return _log_err(resolve_or_create_project(
             env, project_id=req_pid, project_name=str(payload.get("project_name") or ""),
             workspace_path=req_ws, create_if_missing=bool(payload.get("create_new_project", True)),
             default_branch=str(payload.get("default_branch") or "main"), projects_dir=PROJECTS_DIR,
             workspace_root=AGY_WORKSPACE_DIR, gitlab_root=AGY_GITLAB_DIR, data_dir=AGY_DATA_DIR,
             app_storage_path=APP_STORAGE_PATH, storage_lock=_STORAGE_LOCK,
-        )
+        ))
     if action == "send-message":
         conv_id = sanitize_conv_id(str(payload.get("conversation_id") or ""))
         prompt = guard_cli_positional(str(payload.get("prompt") or ""))
         title = _clean_cli_title(str(payload.get("title") or ""))
         if not conv_id or not prompt.strip():
-            return {"ok": False, "error": "conversation_id and prompt are required"}
+            return _log_err({"ok": False, "error": "conversation_id and prompt are required"})
         cmd = [AGENTAPI_BIN, "send-message"] + ([f"--title={title}"] if title else []) + [conv_id, prompt]
         proc = subprocess.run(cmd, env=env, capture_output=True, text=True, timeout=25)
-        return {"ok": proc.returncode == 0, "returncode": proc.returncode, "conversation_id": conv_id, "stdout": proc.stdout.strip(), "stderr": proc.stderr.strip()}
+        return _log_err({"ok": proc.returncode == 0, "returncode": proc.returncode, "conversation_id": conv_id, "stdout": proc.stdout.strip(), "stderr": proc.stderr.strip()})
     if action == "new-conversation":
-        return _run_new_conversation(payload, env)
+        return _log_err(_run_new_conversation(payload, env))
     if action == "get-conversation-metadata":
         conv_id = sanitize_conv_id(str(payload.get("conversation_id") or ""))
         if not conv_id:
-            return {"ok": False, "error": "conversation_id is required"}
+            return _log_err({"ok": False, "error": "conversation_id is required"})
         proc = subprocess.run([AGENTAPI_BIN, "get-conversation-metadata", conv_id], env=env, capture_output=True, text=True, timeout=15)
-        return {"ok": proc.returncode == 0, "returncode": proc.returncode, "conversation_id": conv_id, "stdout": proc.stdout.strip(), "stderr": proc.stderr.strip()}
-    return {"ok": False, "error": f"Unknown action: {action}"}
+        return _log_err({"ok": proc.returncode == 0, "returncode": proc.returncode, "conversation_id": conv_id, "stdout": proc.stdout.strip(), "stderr": proc.stderr.strip()})
+    return _log_err({"ok": False, "error": f"Unknown action: {action}"})
+
+
+def _record_launcher_error(action: str, detail: str, status_code: int | str = "") -> None:
+    try:
+        import fcntl as _fcntl
+        import time as _t
+        low = f"{status_code} {detail}".lower()
+        cat = "timeout_stream_drop" if any(k in low for k in ("timeout", "timed out", "eof", "reset", "killed")) else "auth_budget_offline"
+        bg = AGY_DATA_DIR / "sidecar_data" / "ag-bridge-bg"
+        bg.mkdir(parents=True, exist_ok=True)
+        log_f = bg / "error_events.jsonl"
+        ev = json.dumps({"ts": round(_t.time(), 3), "source": "agy_launcher", "category": cat, "model_key": "", "status_code": str(status_code), "detail": f"{action}: {detail}"[:240]}, separators=(",", ":"))
+        with open(bg / "error_events.lock", "a+", encoding="utf-8") as lf:
+            _fcntl.flock(lf.fileno(), _fcntl.LOCK_EX)
+            with open(log_f, "a", encoding="utf-8") as out:
+                out.write(ev + "\n")
+            os.chmod(log_f, 0o600)
+    except Exception:
+        pass
 
 
 class HostBridgeHandler(BaseHTTPRequestHandler):
@@ -265,6 +289,7 @@ class HostBridgeHandler(BaseHTTPRequestHandler):
         client_ip = self.client_address[0] if self.client_address else ""
         status, err_msg, length = validate_agentapi_request(client_ip=client_ip, headers=self.headers, expected_token=get_expected_bridge_token())
         if status != 200:
+            _record_launcher_error("http_post", err_msg, status)
             self._send_json(status, {"ok": False, "error": err_msg})
             return
         if not self.path.startswith("/agentapi"):
@@ -282,6 +307,7 @@ class HostBridgeHandler(BaseHTTPRequestHandler):
         try:
             self._send_json(200, handle_agentapi_request(payload))
         except Exception as e:
+            _record_launcher_error(str(payload.get("action") or "agentapi"), str(e), 500)
             self._send_json(500, {"ok": False, "error": str(e)})
 
 

@@ -374,7 +374,7 @@ def _scan_single_transcript(t_path: Path, mtime: float, fsize: int, main_mk: str
             if raw_m:
                 cur_mk, raw_m_ok = classify_model_key_status(raw_m, "")
             else:
-                cur_mk, raw_m_ok = (active_conv_mk or (main_mk if (main_mk and main_switch_date and day_s >= main_switch_date) else "argon")), True
+                cur_mk, raw_m_ok = (active_conv_mk or (main_mk if (main_mk and main_switch_date and day_s >= main_switch_date) else "hydrogen")), True
             if raw_m_ok or not last_mod_seen:
                 last_mod_seen = cur_mk
             d_steps[day_s], slot_steps[slot_s], s1_steps[s1] = d_steps.get(day_s, 0) + 1, slot_steps.get(slot_s, 0) + 1, s1_steps.get(s1, 0) + 1
@@ -427,7 +427,7 @@ def scan_transcript_stats(brain_dir: Path, bg_dir: Path) -> dict[str, Any]:
         except Exception:
             pass
     main_info = get_active_mainchat_model(brain_dir.parent if brain_dir else None)
-    main_mk, main_switch_date = str(main_info.get("model_key") or "argon"), str(main_info.get("state_updated_date") or "")
+    main_mk, main_switch_date = str(main_info.get("model_key") or "hydrogen"), str(main_info.get("state_updated_date") or "")
     conv_cache, updated = cache.setdefault("conversations", {}), False
     if brain_dir.exists():
         for entry in brain_dir.iterdir():

@@ -237,19 +237,20 @@ def test_v406_all_tools_emit_reply_guidance_and_stay_under_wire_cap(
             "workspace_path": str(repo_dir), "resume_headless": False,
         })
         assert cfg.REPLY_PROMPT_GUIDANCE in staged["assistant_guidance"]
-        assert "Do you understand the risk" in staged["assistant_guidance"]
+        assert "Do you understand the risk" not in staged["assistant_guidance"]
+        assert "verbatim" in staged["assistant_guidance"] and "launch_card" in staged["assistant_guidance"]
         assert staged["handoff_id"] in staged["suggested_actions"]["followup_xml"]
         assert "@Agy Nexus Mcp " in staged["suggested_actions"]["followup_xml"]
-        assert "recommended_setup" in staged and len(staged["launch_card"].splitlines()) == 4
+        assert "recommended_setup" in staged and "1️⃣\u2003" in staged["launch_card"] and "```text" in staged["launch_card"]
 
         _, resumed = _call_mcp(client, secret, 36, "send_handoff_and_resume", {
-            "research_markdown": "# User Goal\nRun headless chip verification.",
+            "research_markdown": "# User Goal\nRun chip verification.",
             "session_identifier": cid_ship, "workspace_path": str(repo_dir), "resume_headless": True,
         })
         assert cfg.REPLY_PROMPT_GUIDANCE in resumed["assistant_guidance"]
         assert resumed["handoff_id"] in resumed["suggested_actions"]["followup_xml"]
         assert cid_ship in resumed["suggested_actions"]["followup_xml"]
-        assert "recommended_setup" in resumed and len(resumed["launch_card"].splitlines()) == 4
+        assert "recommended_setup" in resumed and "1️⃣\u2003" in resumed["launch_card"] and "```text" in resumed["launch_card"]
 
         monkeypatch.setattr(handoff_mod, "_post_bridge", lambda _p: {"ok": False, "error": "offline"})
         _, failed_res = _call_mcp(client, secret, 37, "send_handoff_and_resume", {
@@ -258,7 +259,7 @@ def test_v406_all_tools_emit_reply_guidance_and_stay_under_wire_cap(
         })
         assert failed_res["suggested_actions"]["phase"] == "ready_to_run"
         assert failed_res["handoff_id"] in failed_res["suggested_actions"]["followup_xml"]
-        assert "recommended_setup" in failed_res and len(failed_res["launch_card"].splitlines()) == 4
+        assert "recommended_setup" in failed_res and "1️⃣\u2003" in failed_res["launch_card"] and "```text" in failed_res["launch_card"]
 
 
 def test_v406_version_docs_and_modular_line_budgets() -> None:

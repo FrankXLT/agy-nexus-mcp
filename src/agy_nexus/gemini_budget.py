@@ -171,15 +171,19 @@ def acquire_start_gate() -> dict[str, Any]:
     """Kickoff-only loose gate: lock, require >= $1 headroom in all windows, record a 25-cent hold."""
     if not is_configured():
         return {"ok": False, "status": "UNCONFIGURED"}
+    low: list[str] = []
+    windows: dict[str, Any] = {}
     with _locked_ledger() as (ledger, _p):
         now = time.time()
         windows = _summarize(ledger, now)
         low = [n for n, w in windows.items() if not w["headroom_ok"]]
-        if low:
-            return {"ok": False, "status": "BUDGET_LOW", "low_windows": low, "windows": windows}
-        hold_id = uuid.uuid4().hex[:12]
-        ledger["holds"].append({"id": hold_id, "ts": now, "micros": HOLD_MICROS})
-    return {"ok": True, "status": "CLEARED", "hold_id": hold_id}
+        if not low:
+            hold_id = uuid.uuid4().hex[:12]
+            ledger["holds"].append({"id": hold_id, "ts": now, "micros": HOLD_MICROS})
+            return {"ok": True, "status": "CLEARED", "hold_id": hold_id}
+    from agy_nexus.error_telemetry import record_error_event
+    record_error_event("gemini_api_budget", "auth_budget_offline", detail=f"BUDGET_LOW: {','.join(low)}", status_code="BUDGET_LOW", bg_dir=_ledger_path().parent)
+    return {"ok": False, "status": "BUDGET_LOW", "low_windows": low, "windows": windows}
 
 
 def release_hold(hold_id: str) -> None:
