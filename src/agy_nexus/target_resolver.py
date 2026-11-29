@@ -270,7 +270,7 @@ def resolve_handoff_target(
 def apply_global_scope_isolation(
     *, edit_scope_clean: str, active_ws: str, conv_id: str, create_new_session: bool, create_new_project: bool,
     routing_reason: str, eff_ws: str, eff_pid: str, eff_pname: str, repo_slug: str,
-    session_title: str, activate_skills: str, body_clean: str,
+    session_title: str, activate_skills: str, body_clean: str, persist: bool = True,
 ) -> tuple[str, bool, bool, str, str, str, str, str, str]:
     """Isolate global config edits to antigravity-config repository session."""
     if edit_scope_clean != "global":
@@ -299,7 +299,7 @@ def apply_global_scope_isolation(
     cfg_repo_str = str(get_antigravity_config_repo())
     cfg_pid, cfg_pname = resolve_canonical_project_for_workspace(cfg_repo_str, "antigravity-config")
     if not create_new_session:
-        cfg_conv, cfg_reason = _resolve_target_session_for_handoff("", cfg_repo_str, "antigravity-config", session_title, activate_skills, body_clean)
+        cfg_conv, cfg_reason = _resolve_target_session_for_handoff("", cfg_repo_str, "antigravity-config", session_title, activate_skills, body_clean, persist=persist)
         if cfg_conv and _session_matches_repo_hint(cfg_conv, "antigravity-config"):
             return cfg_conv, False, False, f"scope_isolation_routed_to_existing_config_session ({cfg_reason})", cfg_repo_str, cfg_repo_str, cfg_pid, (cfg_pname or "antigravity-config"), "antigravity-config"
     return "", True, False, "scope_isolation_new_config_session", cfg_repo_str, cfg_repo_str, cfg_pid, (cfg_pname or "antigravity-config"), "antigravity-config"
@@ -309,18 +309,89 @@ _USER_BODY_START = "<!-- BEGIN_USER_HANDOFF_BODY -->"
 _USER_BODY_END = "<!-- END_USER_HANDOFF_BODY -->"
 
 
-def extract_markdown_heading(md_text: str) -> str:
-    """Extract the first top-level Markdown heading for default session_title."""
-    for ln in (md_text or "").splitlines():
-        s = ln.strip()
-        if not s or s.startswith("<!--"):
+_GENERIC_HEADINGS = frozenset({
+    "user goal & why",
+    "user goal",
+    "who & goal",
+    "why it matters",
+    "common terms",
+    "common terms glossary",
+    "what the user sees, taps & expects",
+    "overview",
+    "summary",
+})
+
+
+def _strip_markdown_inline(text: str) -> str:
+    """Remove inline markdown links/images and formatting characters from a single line."""
+    cleaned = re.sub(r"!?\[([^\]]+)\]\([^)]+\)", r"\1", text)
+    cleaned = re.sub(r"\[([^\]]+)\]\[[^\]]*\]", r"\1", cleaned)
+    cleaned = re.sub(r"[`*_~]+", "", cleaned)
+    return re.sub(r"\s+", " ", cleaned).strip()
+
+
+def _is_generic_heading(heading_text: str) -> bool:
+    """Return True if a cleaned heading matches boilerplate template sections."""
+    norm = re.sub(r"^\d+(?:\.\d+)*[.)]\s*", "", heading_text).rstrip(":").strip().lower()
+    return norm in _GENERIC_HEADINGS
+
+
+def _iter_non_code_lines(lines: list[str]):
+    """Yield stripped lines outside HTML comments and fenced code blocks."""
+    in_fence = False
+    in_comment = False
+    for raw_ln in lines:
+        s = raw_ln.strip()
+        if in_comment:
+            if "-->" in s:
+                s = s.split("-->", 1)[1].strip()
+                in_comment = False
+            else:
+                continue
+        if s.startswith("<!--"):
+            if "-->" in s:
+                s = re.sub(r"<!--.*?-->", "", s).strip()
+            else:
+                in_comment = True
+                continue
+        if re.match(r"^(?:```|~~~)", s):
+            in_fence = not in_fence
             continue
+        if not in_fence and s:
+            yield s
+
+
+def _synthesize_prose_title(lines: list[str]) -> str:
+    """Synthesize a <=72-char title from the first non-empty prose sentence."""
+    for s in _iter_non_code_lines(lines):
+        if re.match(r"^#{1,6}(?:\s|$)", s) or re.match(r"^(?:[-*_]\s*){3,}$", s):
+            continue
+        while True:
+            nxt = re.sub(r"^(?:>\s*|[-*]\s+|\[[xX ]\]\s*)", "", s).strip()
+            if nxt == s:
+                break
+            s = nxt
+        prose = _strip_markdown_inline(s)
+        if not prose:
+            continue
+        first_sentence = re.split(r"(?<=[.!?])\s+", prose, maxsplit=1)[0].strip()
+        if len(first_sentence) <= 72:
+            return first_sentence
+        cut = first_sentence[:73].rsplit(" ", 1)[0].rstrip(" ,;:-") if " " in first_sentence[:73] else first_sentence[:72]
+        return cut or first_sentence[:72]
+    return ""
+
+
+def extract_markdown_heading(md_text: str) -> str:
+    """Extract the first meaningful #/## Markdown heading or synthesize a <=72-char prose title."""
+    lines = (md_text or "").splitlines()
+    for s in _iter_non_code_lines(lines):
         m = re.match(r"^#{1,2}\s+(.+)$", s)
         if m:
-            cleaned = re.sub(r"[`*_~]+", "", m.group(1)).strip()
-            if cleaned:
+            cleaned = _strip_markdown_inline(m.group(1))
+            if cleaned and not _is_generic_heading(cleaned):
                 return cleaned[:90]
-    return ""
+    return _synthesize_prose_title(lines)
 
 
 def unwrap_staged_handoff_markdown(staged_text: str) -> str:

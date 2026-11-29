@@ -45,18 +45,18 @@ WEB_DIR = PROJECT_ROOT / "web"
 
 
 def test_v323_version_docs_and_modular_hygiene() -> None:
-    """Verify v4.2.0 across package, docs, PWA shell, and strict <=500L/<=100L function budgets."""
-    assert agy_nexus.__version__ == "4.2.0"
-    assert 'version = "4.2.0"' in (PROJECT_ROOT / "pyproject.toml").read_text(encoding="utf-8")
-    assert "## [4.2.0]" in (PROJECT_ROOT / "CHANGELOG.md").read_text(encoding="utf-8")
+    """Verify v4.3.0 across package, docs, PWA shell, and strict <=500L/<=100L function budgets."""
+    assert agy_nexus.__version__ == "4.3.0"
+    assert 'version = "4.3.0"' in (PROJECT_ROOT / "pyproject.toml").read_text(encoding="utf-8")
+    assert "## [4.3.0]" in (PROJECT_ROOT / "CHANGELOG.md").read_text(encoding="utf-8")
 
     wf_doc = (PROJECT_ROOT / "docs" / "WORKFLOWS.md").read_text(encoding="utf-8")
     assert "Surgical Fast-Path" in wf_doc and "17.5 KB" in wf_doc
 
     sw_js = (WEB_DIR / "sw.js").read_text(encoding="utf-8")
     html = (WEB_DIR / "index.html").read_text(encoding="utf-8")
-    assert 'CACHE_NAME = "agy-nexus-v4.2.0"' in sw_js
-    assert "?v=4.2.0" in html and 'id="v9AppShell"' in html
+    assert 'CACHE_NAME = "agy-nexus-v4.3.0"' in sw_js
+    assert "?v=4.3.0" in html and 'id="v9AppShell"' in html
 
     checked_modules = (
         "handoff_templates.py", "handoff.py", "polyglot_index.py", "telemetry_scanner.py",
@@ -294,8 +294,8 @@ def test_v323_handshake_separation_and_tools_list_budget(
         assert r_init.status_code == 200
         r_tl = client.post(f"/{secret}/mcp", json={"jsonrpc": "2.0", "id": 2, "method": "tools/list"})
         assert r_tl.status_code == 200
-        assert len(r_tl.content) <= 9500, f"tools/list too large: {len(r_tl.content)} bytes"
-        assert len(r_tl.json()["result"]["tools"]) == 11
+        assert len(r_tl.content) <= 12500, f"tools/list too large: {len(r_tl.content)} bytes"
+        assert len(r_tl.json()["result"]["tools"]) == 15
 
         # Reject spoofed userinfo Origin targeting localhost@evil.com
         r_spoof = client.post(
@@ -324,7 +324,7 @@ def test_v323_handshake_separation_and_tools_list_budget(
     assert "Gemini Web / Cloud MCP" in summary["by_product"]
     assert summary["protocol_handshakes"]["calls"] == 4
     assert summary["protocol_handshakes"]["tools_list_kb"] == round(len(r_tl.content) / 1024.0, 2)
-    assert summary["protocol_handshakes"]["tools_list_kb"] <= 9.5
+    assert summary["protocol_handshakes"]["tools_list_kb"] <= 12.5
 
 
 def test_v323_security_classifier_negation_and_resume_staged_mode(

@@ -4,16 +4,21 @@
 AGY-Praxis is the internal workstation doorway pairing with AGY-Nexus (external Gemini doorway):
 1. Incremental SHA-256 Polyglot semantic indexing (`polyglot_map`, `polyglot_search`, `polyglot_outline`).
 2. Repo-prefixed staged handoff pass-off inbox & claiming (`praxis_handoff_inbox`, `praxis_claim_handoff`, `praxis_update_handoff`).
+3. Selective Relay Bridge & one-way `@gemini` upward channel (`praxis_read_relay`, `praxis_mark_relay`, `praxis_post_relay`).
+4. Bounded git diff & Polyglot symbol impact bundle (`praxis_review_bundle`).
 """
 from __future__ import annotations
 
+import json
+import os
+from pathlib import Path
 import sys
+from typing import Any
 
 from fastmcp import FastMCP
 
 import agy_nexus.config as cfg
 from agy_nexus.config import HANDOFF_ANNOTATIONS, READONLY_ANNOTATIONS, _compact_json
-from agy_nexus.handoff import _unwrap_staged_handoff_markdown
 from agy_nexus.handoff_queue import (
     claim_handoff_for_ide,
     get_handoff_ticket,
@@ -25,7 +30,72 @@ from agy_nexus.polyglot_index import (
     polyglot_repo_map,
     polyglot_symbol_search,
 )
+from agy_nexus.praxis_relay import (
+    get_pending_directed_relays,
+    praxis_mark_relay_impl,
+    praxis_post_relay_impl,
+    praxis_read_relay_impl,
+)
+from agy_nexus.praxis_review_bundle import build_praxis_review_bundle
+from agy_nexus.target_resolver import unwrap_staged_handoff_markdown as _unwrap_staged_handoff_markdown
 from agy_nexus.workflow_gate import verify_workflow_doc_updated_for_completion
+
+_SEAM_CHECKPOINT_HINT = (
+    "~320-step clean context seam: checkpoint progress, run scoped tests, and stage the next clean handoff before long-session context degradation."
+)
+_MAX_QUOTA_STATE_BYTES = 512_000
+
+
+def _detect_antigravity_pool_hint() -> str | None:
+    """Return dual-pool hint ONLY when valid non-empty Antigravity quota/pool JSON exists on disk."""
+    candidates: list[Path] = [cfg.AGY_BG_DIR / "live_quota_snapshot.json"]
+    env_q = os.getenv("QUOTA_STATE_FILE", "").strip()
+    if env_q:
+        candidates.append(Path(env_q).expanduser())
+    home = Path.home()
+    candidates.extend([
+        home / ".gemini" / "antigravity" / "cache" / "quota_state.json",
+        home / ".cache" / "antigravity" / "quota_state.json",
+    ])
+    for cand in candidates:
+        try:
+            if not cand.is_file() or cand.is_symlink():
+                continue
+            st = cand.stat()
+            if st.st_size <= 0 or st.st_size > _MAX_QUOTA_STATE_BYTES:
+                continue
+            data = json.loads(cand.read_text(encoding="utf-8"))
+        except Exception:
+            continue
+        if not isinstance(data, dict) or not data:
+            continue
+        pools = data.get("pools")
+        has_pool_data = (
+            (isinstance(pools, dict) and any(isinstance(v, dict) and len(v) > 0 for v in pools.values()))
+            or any(
+                isinstance(data.get(k), (dict, list)) and len(data[k]) > 0
+                for k in ("quota", "quotas", "client_model_configs")
+            )
+            or any(isinstance(data.get(k), dict) and len(data[k]) > 0 for k in ("google", "claude"))
+        )
+        if not has_pool_data:
+            continue
+        pool_names = [str(k) for k in pools.keys()][:4] if isinstance(pools, dict) else []
+        pool_tag = f" ({'/'.join(pool_names)})" if pool_names else ""
+        return (
+            f"Antigravity dual-pool quota detected{pool_tag}: balance Google Gemini and Claude/Partner pools "
+            "and pause or switch pools on 429 cooldowns."
+        )
+    return None
+
+
+def _attach_praxis_hints(res: dict[str, Any]) -> dict[str, Any]:
+    res["seam_checkpoint_hint"] = _SEAM_CHECKPOINT_HINT
+    pool_hint = _detect_antigravity_pool_hint()
+    if pool_hint:
+        res["antigravity_pool_hint"] = pool_hint
+    return res
+
 
 praxis_mcp = FastMCP(
     name="agy-praxis-mcp",
@@ -34,7 +104,10 @@ praxis_mcp = FastMCP(
         "- Codebase Navigation: Call `polyglot_map`, `polyglot_search`, and `polyglot_outline` first to read incremental SHA-256 cached Lstart-Lend symbol spans before viewing full files.\n"
         "- Staged Gemini Handoffs: When the user says 'Run staged handoff', 'Run <repo>-01', or asks what handoffs are queued from Gemini, call `praxis_handoff_inbox(workspace=...)` or `praxis_claim_handoff(handoff_id=..., workspace=..., conversation_id=...)`.\n"
         "  - If `praxis_claim_handoff` returns `AMBIGUOUS_MULTIPLE_STAGED`, present the returned candidates to the user so they can pick which `<repo>-NN` ticket to execute.\n"
-        "  - Once execution finishes, call `praxis_update_handoff(handoff_id=..., status='COMPLETED')`."
+        "  - Once execution finishes, call `praxis_update_handoff(handoff_id=..., status='COMPLETED')`.\n"
+        "- Selective Relay Reads: `praxis_handoff_inbox` and `praxis_claim_handoff` surface compact `pending_directed_relays` hints targeted directly to your workspace. Call `praxis_read_relay(ids=...)` ONLY for explicit relevant IDs (never sweep the full 30-day feed), then update receipts via `praxis_mark_relay(ids=..., status='accepted'|'skipped'|'replied', linked_handoff_id=...)`.\n"
+        "- One-Way `@gemini` Upward Requests: Instead of burning 80+ IDE steps guessing, call `praxis_post_relay(workspace=..., to='@gemini', kind='QUESTION', area=..., summary=..., what_and_why=...)` for: (1) external web/API research, (2) cross-repo questions across 1:1:1 lanes, or (3) quota/seam stop decisions.\n"
+        "- Diff & Impact Review Bundle: Call `praxis_review_bundle(workspace=..., conversation_id=..., base_ref=...)` to write a bounded `review_diff.patch` to scratch/temp and inspect touched Polyglot symbols plus >500L/>650L/>100L modularity flags in <18 KB."
     ),
 )
 
@@ -98,6 +171,7 @@ def praxis_handoff_inbox(
     status_filter: str = "ALL",
     include_superseded: bool = True,
     limit: int = 25,
+    conversation_id: str = "",
 ) -> str:
     """List repo-prefixed Gemini handoffs (`<repo-slug>-NN`) across STAGED/IN_WORK/SUPERSEDED, prioritizing active workspace."""
     res = list_handoff_tickets(
@@ -107,7 +181,11 @@ def praxis_handoff_inbox(
         include_superseded=include_superseded,
         limit=limit,
     )
-    return _compact_json(res)
+    res["pending_directed_relays"] = get_pending_directed_relays(
+        workspace=workspace,
+        conversation_id=conversation_id,
+    )
+    return _compact_json(_attach_praxis_hints(res))
 
 
 @praxis_mcp.tool(annotations=HANDOFF_ANNOTATIONS, output_schema=None)
@@ -130,7 +208,13 @@ def praxis_claim_handoff(
         clean_md = _unwrap_staged_handoff_markdown(str(res.get("markdown") or ""))
         res["clean_specification"] = clean_md
         res["specification_markdown"] = clean_md
-    return _compact_json(res)
+    ticket = res.get("ticket") if isinstance(res.get("ticket"), dict) else {}
+    eff_ws = workspace or (str(ticket.get("workspace_path") or "") if res.get("ok") else "")
+    res["pending_directed_relays"] = get_pending_directed_relays(
+        workspace=eff_ws,
+        conversation_id=conversation_id,
+    )
+    return _compact_json(_attach_praxis_hints(res))
 
 
 @praxis_mcp.tool(annotations=HANDOFF_ANNOTATIONS, output_schema=None)
@@ -157,6 +241,90 @@ def praxis_update_handoff(
     if not updated:
         return _compact_json({"ok": False, "error": f"Could not update handoff '{handoff_id}' to '{status}'."})
     return _compact_json({"ok": True, "ticket": updated})
+
+
+@praxis_mcp.tool(annotations=HANDOFF_ANNOTATIONS, output_schema=None)
+def praxis_read_relay(
+    ids: list[str] | str,
+    workspace: str = "",
+    conversation_id: str = "",
+) -> str:
+    """Read explicit directed relay message IDs (`rly-NNNN`) for this workspace; full-feed scans are forbidden."""
+    return praxis_read_relay_impl(
+        ids=ids,
+        workspace=workspace,
+        conversation_id=conversation_id,
+    )
+
+
+@praxis_mcp.tool(annotations=HANDOFF_ANNOTATIONS, output_schema=None)
+def praxis_mark_relay(
+    ids: list[str] | str,
+    status: str = "accepted",
+    workspace: str = "",
+    conversation_id: str = "",
+    linked_handoff_id: str = "",
+) -> str:
+    """Update this workspace's receipt status ('read'|'accepted'|'skipped'|'replied') on explicit relay IDs."""
+    return praxis_mark_relay_impl(
+        ids=ids,
+        status=status,
+        workspace=workspace,
+        conversation_id=conversation_id,
+        linked_handoff_id=linked_handoff_id,
+    )
+
+
+@praxis_mcp.tool(annotations=HANDOFF_ANNOTATIONS, output_schema=None)
+def praxis_post_relay(
+    workspace: str = "",
+    to: str = "@gemini",
+    kind: str = "QUESTION",
+    area: str = "",
+    summary: str = "",
+    what_and_why: str = "",
+    affects: list[str] | str = "",
+    technical_nugget: str = "",
+    references: list[dict[str, Any]] | str = "",
+    supersedes_id: str | None = None,
+    working_on_now: str | None = None,
+    up_next: str | None = None,
+    conversation_id: str = "",
+) -> str:
+    """Post a one-way `@gemini` upward QUESTION (research/cross-repo/quota stop) or relay note from IDE."""
+    return praxis_post_relay_impl(
+        workspace=workspace,
+        to=to,
+        kind=kind,
+        area=area,
+        summary=summary,
+        what_and_why=what_and_why,
+        affects=affects,
+        technical_nugget=technical_nugget,
+        references=references,
+        supersedes_id=supersedes_id,
+        working_on_now=working_on_now,
+        up_next=up_next,
+        conversation_id=conversation_id,
+    )
+
+
+@praxis_mcp.tool(annotations=READONLY_ANNOTATIONS, output_schema=None)
+def praxis_review_bundle(
+    workspace: str = "",
+    conversation_id: str = "",
+    base_ref: str = "",
+    max_patch_lines: int = 1200,
+    include_untracked: bool = True,
+) -> str:
+    """Write bounded review_diff.patch (0600) to scratch/temp and return <18 KB diff stats, Polyglot symbol impacts & modularity flags."""
+    return build_praxis_review_bundle(
+        workspace=workspace,
+        conversation_id=conversation_id,
+        base_ref=base_ref,
+        max_patch_lines=max_patch_lines,
+        include_untracked=include_untracked,
+    )
 
 
 def main() -> None:

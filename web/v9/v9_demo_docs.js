@@ -131,5 +131,57 @@
     return { ok: true, rel_path: relPath || "session-summary.md", content: md, raw_content: md, size: md.length };
   }
 
-  V9.DemoDocs = { DEMO_THUMBS_TUPLES, getDemoSessionBucket, getDemoDocFile };
+  function matchesRelayScope(msg, scopeClean) {
+    if (!scopeClean || scopeClean === "all") return true;
+    if (!msg || typeof msg !== "object") return false;
+    if (scopeClean === "gemini") {
+      return Boolean(msg.is_gemini_request)
+        || String(msg.scope || "").toLowerCase() === "gemini"
+        || (Array.isArray(msg.target_project_ids) && msg.target_project_ids.some((id) => String(id).toLowerCase() === "gemini"))
+        || (Array.isArray(msg.target_tags) && msg.target_tags.some((t) => String(t).toLowerCase() === "@gemini"));
+    }
+    if (scopeClean === "oaw" || scopeClean === "directed") {
+      return String(msg.scope || "").toLowerCase() === scopeClean;
+    }
+    const bare = scopeClean.replace(/^@/, "");
+    const tag = `@${bare}`;
+    return (msg.target_project_ids || []).some((id) => String(id).toLowerCase() === scopeClean)
+      || (msg.target_tags || []).some((t) => String(t).toLowerCase() === tag)
+      || String(msg.sender_slug || "").toLowerCase() === bare
+      || String(msg.sender_project_id || "").toLowerCase() === scopeClean
+      || String(msg.sender_tag || "").toLowerCase() === tag;
+  }
+
+  function getDemoRelayBundle(opts) {
+    const o = opts && typeof opts === "object" ? opts : {};
+    const raw = window.DEMO_SNAPSHOT && window.DEMO_SNAPSHOT.relay_room;
+    if (!raw || typeof raw !== "object") {
+      return {
+        ok: true,
+        locked: false,
+        demo: true,
+        counts: { active_30d_count: 0, unread_count: 0, directed_count: 0, stale_count: 0, superseded_count: 0, active_projects_count: 0 },
+        project_statuses: [],
+        messages: [],
+      };
+    }
+    const bundle = JSON.parse(JSON.stringify(raw));
+    const scopeClean = String(o.scope || "all").trim().toLowerCase() || "all";
+    const unreadOnly = Boolean(o.unread_only);
+    const includeSuperseded = Boolean(o.include_superseded);
+    const msgs = Array.isArray(bundle.messages) ? bundle.messages : [];
+    bundle.messages = msgs.filter((msg) => {
+      if (!msg || msg.retracted) return false;
+      if (!includeSuperseded && msg.superseded_by) return false;
+      if (!matchesRelayScope(msg, scopeClean)) return false;
+      if (unreadOnly) {
+        const unseen = Number((msg.counts && msg.counts.unseen) || 0);
+        if (unseen <= 0 && msg.my_status !== "unseen") return false;
+      }
+      return true;
+    });
+    return bundle;
+  }
+
+  V9.DemoDocs = { DEMO_THUMBS_TUPLES, getDemoSessionBucket, getDemoDocFile, getDemoRelayBundle };
 })();

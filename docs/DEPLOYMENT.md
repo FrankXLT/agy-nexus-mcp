@@ -7,7 +7,7 @@
 To keep remote access locked down without slowing down your local workstation, `agy-nexus-mcp` uses **two separate doorways**:
 
 1. **Remote HTTPS Doorway (`ag-bridge-mcp`)**: Used by Google Gemini on Web and Mobile over HTTPS (`https://ag-{SUBDOMAIN_HASH}.<your-domain>/{PATH_SECRET}/mcp`). It pairs a private random URL with a **Thirty-Minute Passphrase Lock** (configurable auto-lock timeout).
-2. **Local IDE Doorway (`agy-praxis-mcp` & `--stdio` Mode)**: Used on your own machine or LAN (`http://<host>.lan:8765/praxis/<PRAXIS_MCP_TOKEN>/mcp`, plus legacy `/polyglot/`). It needs no spoken passphrase, blocks any request arriving through a public reverse proxy (`403 Forbidden`), and also runs directly inside local IDEs via the `--stdio` container (`ghcr.io/frankxlt/agy-nexus-mcp:4.2.0 --stdio`) with zero open ports.
+2. **Local IDE Doorway (`agy-praxis-mcp` & `--stdio` Mode)**: Used on your own machine or LAN (`http://<host>.lan:8765/praxis/<PRAXIS_MCP_TOKEN>/mcp`, plus legacy `/polyglot/`). It needs no spoken passphrase, blocks any request arriving through a public reverse proxy (`403 Forbidden`), and also runs directly inside local IDEs via the `--stdio` container (`ghcr.io/frankxlt/agy-nexus-mcp:4.3.0 --stdio`) with zero open ports.
 
 ---
 
@@ -91,7 +91,7 @@ systemctl --user enable --now ag-bridge.service
 ### Option C: Public GHCR OCI Container (`--stdio` Mode for Local IDEs)
 Run directly inside VS Code, Copilot CLI, Claude Code, or MCP Inspector over zero-stdout JSON-RPC without opening an HTTP port or needing `PATH_SECRET`:
 ```bash
-docker run -i --rm ghcr.io/frankxlt/agy-nexus-mcp:4.2.0 --stdio
+docker run -i --rm ghcr.io/frankxlt/agy-nexus-mcp:4.3.0 --stdio
 ```
 To unlock private session and workspace tools in `--stdio` mode, pass a 64-hex `PASS_HASH` (or mount `secrets.env` with `-e AG_BRIDGE_ENV_FILE=/config/secrets.env`):
 ```bash
@@ -99,9 +99,9 @@ docker run -i --rm \
   -e PASS_HASH="<your-64-hex-sha256>" \
   -v "${HOME}/.gemini/antigravity:${HOME}/.gemini/antigravity:rw" \
   -v "${HOME}/agentic_workspace:${HOME}/agentic_workspace:ro" \
-  ghcr.io/frankxlt/agy-nexus-mcp:4.2.0 --stdio
+  ghcr.io/frankxlt/agy-nexus-mcp:4.3.0 --stdio
 ```
-- **First-Push GHCR Visibility Recovery (`Package validation failed`)**: GitHub creates new `ghcr.io/<owner>/<repo>` packages as Private on the first tagged push. If `Publish GHCR OCI & MCP Registry` fails at `./mcp-publisher publish`, open **GitHub Package Settings -> Change visibility -> Public** once, then re-run **Actions -> Publish GHCR OCI & MCP Registry -> Run workflow** (`workflow_dispatch`, `release_tag`: `v4.2.0`).
+- **First-Push GHCR Visibility Recovery (`Package validation failed`)**: GitHub creates new `ghcr.io/<owner>/<repo>` packages as Private on the first tagged push. If `Publish GHCR OCI & MCP Registry` fails at `./mcp-publisher publish`, open **GitHub Package Settings -> Change visibility -> Public** once, then re-run **Actions -> Publish GHCR OCI & MCP Registry -> Run workflow** (`workflow_dispatch`, `release_tag`: `v4.3.0`).
 
 ---
 
@@ -132,20 +132,19 @@ Create an `A` or `CNAME` record for `ag-{SUBDOMAIN_HASH}.<your-domain>` pointing
    if ($request_uri ~* "(\.\.|%2e%2e)") {
        return 404;
    }
-   if ($request_uri !~ "^(/[0-9a-f]{48}/mcp([/?].*)?|/web/media/[0-9]+/[0-9a-f]{32}/[^?]+(\?.*)?|/web/gallery/[0-9]+/[0-9a-f]{32}/[A-Za-z0-9_-]+(\?.*)?|/web/(gallery_page\.(css|js)|v9/v9_layers\.css|v9/vendor/quiet-ui-tokens\.css)(\?.*)?)$") {
+   if ($request_uri !~ "^(/[0-9a-f]{48}/mcp([/?].*)?|/web/media/[0-9]+/[0-9a-f]{32}/[^?]+(\?.*)?|/web/gallery/[0-9]+/[0-9a-f]{32}/[A-Za-z0-9_-]+(\?.*)?|/web/(icon\.svg|gallery_page\.(css|js)|v9/v9_layers\.css|v9/vendor/quiet-ui-tokens\.css)(\?.*)?)$") {
        return 404;
    }
 
    proxy_buffering off;
    proxy_cache off;
    proxy_request_buffering off;
-   proxy_http_version 1.1;
-   proxy_set_header Connection "";
    proxy_read_timeout 3600s;
    proxy_send_timeout 3600s;
    chunked_transfer_encoding on;
    add_header X-Accel-Buffering no always;
    ```
+   > **Do not add `proxy_http_version` or `proxy_set_header Connection` here.** With **Websockets Support** `ON`, Nginx Proxy Manager already writes both lines; repeating them makes Nginx reject the config (`duplicate`) and NPM marks the host **Offline**.
 
 ---
 
@@ -193,6 +192,10 @@ Add it to `~/.gemini/config/mcp_config.json` (and `~/.gemini/antigravity/mcp_con
     ```bash
     google-chrome --app="https://agy-mcp.<your-domain>/web" --class="AGYNexusOverwatch" --window-size=1440,960
     ```
+  - **Point Deep Links at the Dedicated Host**: Set `AG_BRIDGE_OVERWATCH_URL=https://agy-mcp.<your-domain>` (see `.env.example`) so `workspace_url` and session gallery links open the Overwatch app on this host while signed `/web/media/` links stay on the MCP host. If unset, links fall back to the public MCP origin.
+
+### Recommended Safe Default: Staged IDE Kickoff
+Keep headless resume off (`resume_headless=False`, the default) and let `send_handoff_and_resume` **stage** each `<repo-slug>-NN` ticket. Open the project in the Antigravity IDE and run `Run handoff <repo-slug>-NN` (which calls `praxis_claim_handoff`) so a person-visible chat claims the work, rather than waking an unattended headless session. Use headless resume only for short, low-risk follow-ups you are comfortable running unattended.
 
 ### 7-Day Signed `/web/media/` & `/web/gallery/` Links & Screenshot Sharing
 - **7-Day Signed Media & Signed Session Gallery Links**: `/web/media/{exp}/{sig}/{scope}/{filename}` (generating `%3A`-encoded `brain%3A` / `repo%3A` scopes while remaining backward-compatible with unencoded colons), `/web/gallery/{exp}/{sig}/{conv_id}` (read-only **Signed Session Gallery Page** scoped to one session without deadbolt unlock), and `workspace_url` deep links automatically use your verified public `https://` origin, keep `PATH_SECRET` out of URLs, ignore trailing query parameters like `?hl=en-US` and `?theme=`, and reject private `.lan` or container hostnames. Both `ag-{SUBDOMAIN_HASH}.<your-domain>` (using the Section 4 Step 2.3 Nginx Proxy Manager allowlist for `/web/media/`, `/web/gallery/`, and gallery CSS/JS assets while keeping the interactive `/web` SPA and `/web/api/*` off the MCP host) and `agy-mcp.<your-domain>` (`^/(web([/?].*)?)?$`) serve **Signed Session Gallery Links** seamlessly.
@@ -224,7 +227,7 @@ Example output:
 
 ---
 
-## 7. Automated Tests, Price Book Sync & Three-Route Public Project Site (`v4.2.0`)
+## 7. Automated Tests, Price Book Sync & Three-Route Public Project Site (`v4.3.0`)
 
 Run the test suite, built-in self-tests, and sync checks anytime:
 ```bash

@@ -191,7 +191,7 @@ def test_wave2_subagent_adjudication_and_unmapped_model_detection(tmp_path: Path
             {"type": "PLANNER_RESPONSE", "created_at": ts, "content": "auditing diff", "input_tokens": 2000, "output_tokens": 300},
         ]),
         (sub_ok, [
-            {"type": "PLANNER_RESPONSE", "created_at": ts, "model": "MODEL_PLACEHOLDER_M320", "content": "pytest pass", "input_tokens": 800, "output_tokens": 100},
+            {"type": "PLANNER_RESPONSE", "created_at": ts, "model": "MODEL_PLACEHOLDER_M527", "content": "pytest pass", "input_tokens": 800, "output_tokens": 100},
         ]),
     ):
         tpath = brain_dir / cid / ".system_generated" / "logs" / "transcript.jsonl"

@@ -6,30 +6,19 @@
     return JSON.parse(JSON.stringify(obj));
   }
 
+  const SNAP_SPECS = {
+    "month:to_date": { key: "current_month", canPrev: true, canNext: false },
+    "month:rolling": { key: "last_30d", canPrev: false, canNext: false },
+    "quarter:to_date": { key: "qtd", canPrev: false, canNext: false },
+    "quarter:rolling": { key: "last_90d", canPrev: false, canNext: false },
+    "year:to_date": { key: "ytd", canPrev: false, canNext: false },
+    "year:rolling": { key: "last_year", canPrev: false, canNext: false },
+  };
+
   function resolveDemoSnapshotSpec(timeframe, mode, offset) {
-    const tf = timeframe || "month";
-    const hm = mode || "to_date";
-    const off = Number(offset || 0);
-    if (tf === "month" && hm === "to_date") {
-      if (off < 0) return { key: "last_month", canPrev: false, canNext: true };
-      return { key: "current_month", canPrev: true, canNext: false };
-    }
-    if (tf === "month" && hm === "rolling") {
-      return { key: "last_30d", canPrev: false, canNext: false };
-    }
-    if (tf === "quarter" && hm === "to_date") {
-      return { key: "qtd", canPrev: false, canNext: false };
-    }
-    if (tf === "quarter" && hm === "rolling") {
-      return { key: "last_90d", canPrev: false, canNext: false };
-    }
-    if (tf === "year" && hm === "to_date") {
-      return { key: "ytd", canPrev: false, canNext: false };
-    }
-    if (tf === "year" && hm === "rolling") {
-      return { key: "last_year", canPrev: false, canNext: false };
-    }
-    return { key: "current_month", canPrev: false, canNext: false };
+    const tf = timeframe || "month", hm = mode || "to_date";
+    if (tf === "month" && hm === "to_date" && Number(offset || 0) < 0) return { key: "last_month", canPrev: false, canNext: true };
+    return SNAP_SPECS[`${tf}:${hm}`] || { key: "current_month", canPrev: false, canNext: false };
   }
 
   function isPresetAvailable(timeframe, mode) {
@@ -39,6 +28,81 @@
     return Boolean(snap.bundles[spec.key]);
   }
 
+  function buildDemoBurndownPoints(el, rem, prevRem, winSec, resetIso) {
+    const r = Number(Math.max(0, Math.min(100, rem)).toFixed(1)), e = Number(Math.max(0, Math.min(100, el)).toFixed(1));
+    const endMs = resetIso ? Date.parse(resetIso) - ((100 - e) / 100) * winSec * 1000 : Date.now();
+    const isoAt = (pEl) => new Date(endMs - ((e - pEl) / 100) * winSec * 1000).toISOString();
+    if (e <= 0.1 && r >= 99.9) return [{ ts: isoAt(0), elapsed_pct: 0, remaining_pct: 100 }];
+    if (r >= 99.9) return [{ ts: isoAt(e), elapsed_pct: e, remaining_pct: r }];
+    const pv = prevRem != null ? Math.max(r, Math.min(100, Number(prevRem))) : r;
+    const pts = [[0, 100], [e * 0.3, pv + (100 - pv) * 0.68], [e * 0.58, pv + (100 - pv) * 0.32], [e * 0.84, pv], [e, r]];
+    return pts.map(([px, py]) => ({
+      ts: isoAt(Number(px.toFixed(1))), elapsed_pct: Number(px.toFixed(1)),
+      remaining_pct: Number(Math.max(r, Math.min(100, py)).toFixed(1)),
+    }));
+  }
+
+  function enrichDemoQuotaAndBurndown(bundle) {
+    const qp = bundle && bundle.quota_and_pools;
+    if (!qp || !qp.pools) return;
+    const specs = [
+      ["google", "bucket_5h", "5h", 18000, "cobalt", "Gemini 5h", 8.4],
+      ["google", "bucket_weekly", "7d", 604800, "cerulean", "Gemini 7d", 6.8],
+      ["claude", "bucket_5h", "5h", 18000, "vermilion", "Partner 5h", 5.2],
+      ["claude", "bucket_weekly", "7d", 604800, "gold", "Partner 7d", 4.6],
+    ];
+    const bdWin = { "5h": [], "7d": [] };
+    specs.forEach(([pk, bkKey, winKey, defSec, hueKey, label, defDelta]) => {
+      const bkt = qp.pools[pk] && qp.pools[pk][bkKey];
+      if (!bkt) return;
+      const winSec = Number(bkt.window_seconds || defSec);
+      bkt.window_seconds = winSec;
+      if (bkt.has_active_reset && bkt.offset_seconds) {
+        bkt.reset_time = new Date(Date.now() + Number(bkt.offset_seconds) * 1000).toISOString();
+        bkt.elapsed_pct = Number((((winSec - Math.max(0, Math.min(winSec, Number(bkt.offset_seconds)))) / winSec) * 100).toFixed(1));
+      } else if (!bkt.has_active_reset) bkt.elapsed_pct = 0;
+      const rem = bkt.remaining_pct != null ? Number(bkt.remaining_pct) : Number((100 - Number(bkt.used_pct || 0)).toFixed(1));
+      bkt.remaining_pct = Number(Math.max(0, Math.min(100, rem)).toFixed(1));
+      if (bkt.previous_remaining_pct == null) {
+        bkt.previous_remaining_pct = bkt.remaining_pct < 99.9 ? Number(Math.min(100, bkt.remaining_pct + defDelta).toFixed(1)) : bkt.remaining_pct;
+      }
+      const pts = buildDemoBurndownPoints(bkt.elapsed_pct || 0, bkt.remaining_pct, bkt.previous_remaining_pct, winSec, bkt.reset_time);
+      bdWin[winKey].push({
+        id: `${pk}_${winKey}`, label, pool: pk, window: winKey, hue_key: hueKey,
+        reset_time: bkt.reset_time || null, elapsed_pct: Number((bkt.elapsed_pct || 0).toFixed(1)),
+        remaining_pct: bkt.remaining_pct, previous_remaining_pct: bkt.previous_remaining_pct,
+        sample_count: pts.length, points: pts, convergence_target: [100.0, 0.0],
+      });
+    });
+    const exBd = qp.burndown && qp.burndown.windows;
+    if (!(exBd && ((exBd["5h"] && exBd["5h"].length) || (exBd["7d"] && exBd["7d"].length)))) {
+      qp.burndown = {
+        schema_version: 1, windows: bdWin,
+        palette_contract: { google: ["cobalt", "amethyst", "cerulean", "viridian"], claude: ["vermilion", "gold", "crimson"] },
+      };
+    }
+  }
+
+  function ensureDemoCalibratorAlerts(bundle) {
+    const uc = bundle.usage_calibrator && typeof bundle.usage_calibrator === "object"
+      ? bundle.usage_calibrator
+      : (bundle.usage_calibrator = { schema_version: 1, clean_seam_steps: 320 });
+    const existing = Array.isArray(uc.alerts) ? uc.alerts : [];
+    uc.alerts = existing.length ? existing.map((al, i) => {
+      const code = String((al && al.code) || "MODEL_SUNSET").trim();
+      const cycle_key = String((al && (al.cycle_key || al.sunset_date || al.reset_time)) || `demo:${code.toLowerCase()}:${i + 1}`).trim();
+      return Object.assign({}, al, { code, cycle_key });
+    }) : [{
+      code: "MODEL_SUNSET", severity: "WARNING", title: "Model sunset notice for Gemini 3.8 Flash",
+      summary: "Gemini 3.8 Flash sunsets on 2026-11-30 -> Gemini 4 Hydrogen",
+      recommended_action: "Migrate flash-scout and flash-surgeon targets to Gemini 4 Hydrogen before 2026-11-30.",
+      affected_models: ["flash_3_8"], replacements: ["hydrogen"], sunset_date: "2026-11-30", cycle_key: "flash_3_8:2026-11-30",
+    }];
+    uc.alert_count = uc.alerts.length;
+  }
+
+  const cleanDemoPool = (p) => { const s = String(p || "").trim(); return /^partner\b/i.test(s) ? "Partner" : (/^google\b/i.test(s) ? "Google" : s); };
+
   function getDemoStatsBundle(timeframe, mode, offset) {
     const snap = window.DEMO_SNAPSHOT;
     if (!snap || !snap.bundles) return null;
@@ -46,17 +110,11 @@
     const raw = snap.bundles[spec.key] || snap.bundles.current_month || Object.values(snap.bundles)[0];
     if (!raw) return null;
     const bundle = cloneJson(raw);
-    const pools = bundle.quota_and_pools && bundle.quota_and_pools.pools ? Object.values(bundle.quota_and_pools.pools) : [];
-    pools.forEach((p) => ["bucket_5h", "bucket_weekly"].forEach((bk) => {
-      const bkt = p && p[bk];
-      if (!bkt) return;
-      const winSec = Number(bkt.window_seconds || (bk === "bucket_weekly" ? 604800 : 18000));
-      bkt.window_seconds = winSec;
-      if (bkt.has_active_reset && bkt.offset_seconds) {
-        bkt.reset_time = new Date(Date.now() + Number(bkt.offset_seconds) * 1000).toISOString();
-        bkt.elapsed_pct = Number((((winSec - Math.max(0, Math.min(winSec, Number(bkt.offset_seconds)))) / winSec) * 100).toFixed(1));
-      } else if (!bkt.has_active_reset) bkt.elapsed_pct = 0;
-    }));
+    [bundle.model_usage_vs_target, bundle.model_balance].forEach((rows) => {
+      if (Array.isArray(rows)) rows.forEach((m) => { if (m && m.pool != null) m.pool = cleanDemoPool(m.pool); });
+    });
+    enrichDemoQuotaAndBurndown(bundle);
+    ensureDemoCalibratorAlerts(bundle);
     if (!bundle.code_health && snap.code_health) bundle.code_health = cloneJson(snap.code_health);
     return bundle;
   }
@@ -65,7 +123,7 @@
 
   const getDemoWorkspaceTree = () => ((window.DEMO_SNAPSHOT && window.DEMO_SNAPSHOT.workspace_tree)
     ? cloneJson(window.DEMO_SNAPSHOT.workspace_tree)
-    : { ok: true, version: "4.2.0", queue: { staged_count: 0, tickets: [] }, projects: [] });
+    : { ok: true, version: "4.3.0", queue: { staged_count: 0, tickets: [] }, projects: [] });
 
   function getDemoSessionBucket(sessionId) {
     const tree = V9.state.wsTree || getDemoWorkspaceTree();
@@ -114,77 +172,40 @@
 
   function buildScopedProjectSeries(proj, dates) {
     const winStepsOf = (s) => Number(s && s.window_steps != null ? s.window_steps : (proj.is_idle ? 0 : (s && s.step_count) || 0));
-    const list = [...(proj.sessions || [])].sort(
-      (a, b) => winStepsOf(b) - winStepsOf(a) || Number((b && b.step_count) || 0) - Number((a && a.step_count) || 0)
-    );
-    const n = dates.length;
-    const keys = [];
-    const labels = {};
-    const colors = {};
-    const layers = {};
-    const tokenLayers = {};
+    const list = [...(proj.sessions || [])].sort((a, b) => winStepsOf(b) - winStepsOf(a) || Number((b && b.step_count) || 0) - Number((a && a.step_count) || 0));
+    const n = dates.length, keys = [], labels = {}, colors = {}, layers = {}, tokenLayers = {}, roster = [];
     const pTotal = list.reduce((acc, s) => acc + winStepsOf(s), 0) || 1;
-    const pSeriesSteps = Array.isArray(proj.steps_series) ? proj.steps_series : [];
-    const pSeriesToks = Array.isArray(proj.tokens_series) ? proj.tokens_series : [];
-    const roster = [];
-    const overflowSteps = new Array(n).fill(0);
-    const overflowTok = new Array(n).fill(0);
-    let otherCount = 0;
-    let activeIdx = 0;
+    const pSeriesSteps = Array.isArray(proj.steps_series) ? proj.steps_series : [], pSeriesToks = Array.isArray(proj.tokens_series) ? proj.tokens_series : [];
+    const overflowSteps = new Array(n).fill(0), overflowTok = new Array(n).fill(0);
+    let otherCount = 0, activeIdx = 0;
     list.forEach((s, idx) => {
-      const cid = s.conversation_id || `sess-${idx}`;
-      const steps = winStepsOf(s);
-      const isAct = steps > 0;
-      const share = isAct ? Number(((steps / pTotal) * 100).toFixed(1)) : 0;
-      const slot = isAct ? (activeIdx < 11 ? activeIdx : 11) : 11;
+      const cid = s.conversation_id || `sess-${idx}`, steps = winStepsOf(s), isAct = steps > 0;
+      const share = isAct ? Number(((steps / pTotal) * 100).toFixed(1)) : 0, slot = isAct ? (activeIdx < 11 ? activeIdx : 11) : 11;
       const tokens = Number(s.window_tokens != null ? s.window_tokens : (proj.is_idle ? 0 : (s.tokens || 0)));
-      const costUsd = Number(s.window_cost_usd || 0);
-      const status = s.status || (s.is_running ? "RUNNING" : "IDLE");
+      const costUsd = Number(s.window_cost_usd || 0), status = s.status || (s.is_running ? "RUNNING" : "IDLE");
       roster.push(Object.assign({}, s, {
-        short_id: cid.slice(0, 8),
-        share_pct: share,
-        color_slot: slot,
-        window_steps: steps,
-        window_tokens: tokens,
-        window_cost_usd: costUsd,
-        status,
+        short_id: cid.slice(0, 8), share_pct: share, color_slot: slot, window_steps: steps,
+        window_tokens: tokens, window_cost_usd: costUsd, status,
         is_retired: Boolean(s.is_retired) || String(status).toUpperCase() === "RETIRED",
       }));
       if (!isAct) return;
       const weight = steps / pTotal;
-      const ss = Array.isArray(s.steps_series) && s.steps_series.length
-        ? s.steps_series
-        : pSeriesSteps.map((v) => Math.round(Number(v || 0) * weight));
-      const ts = Array.isArray(s.tokens_series) && s.tokens_series.length
-        ? s.tokens_series
-        : pSeriesToks.map((v) => Math.round(Number(v || 0) * weight));
+      const ss = Array.isArray(s.steps_series) && s.steps_series.length ? s.steps_series : pSeriesSteps.map((v) => Math.round(Number(v || 0) * weight));
+      const ts = Array.isArray(s.tokens_series) && s.tokens_series.length ? s.tokens_series : pSeriesToks.map((v) => Math.round(Number(v || 0) * weight));
       if (activeIdx < 11) {
-        keys.push(cid);
-        labels[cid] = s.title || cid.slice(0, 8);
-        colors[cid] = activeIdx;
+        keys.push(cid); labels[cid] = s.title || cid.slice(0, 8); colors[cid] = activeIdx;
         layers[cid] = Array.from({ length: n }, (_, i) => Number(ss[i] || 0));
         tokenLayers[cid] = Array.from({ length: n }, (_, i) => Number(ts[i] || 0));
       } else {
         otherCount += 1;
-        for (let i = 0; i < n; i += 1) {
-          overflowSteps[i] += Number(ss[i] || 0);
-          overflowTok[i] += Number(ts[i] || 0);
-        }
+        for (let i = 0; i < n; i += 1) { overflowSteps[i] += Number(ss[i] || 0); overflowTok[i] += Number(ts[i] || 0); }
       }
       activeIdx += 1;
     });
     const { costLayers } = finalizeScopedSessionLayers(proj, list, dates, keys, labels, colors, layers, tokenLayers, roster, overflowSteps, overflowTok, otherCount);
     return {
-      dates,
-      step_hours: String(dates[0] || "").length > 10 ? 1 : 24,
-      resolution: String(dates[0] || "").length > 10 ? "1h base slots" : "24h daily",
-      keys,
-      layers,
-      token_layers: tokenLayers,
-      cost_layers: costLayers,
-      labels,
-      colors,
-      sessions: roster,
+      dates, step_hours: String(dates[0] || "").length > 10 ? 1 : 24, resolution: String(dates[0] || "").length > 10 ? "1h base slots" : "24h daily",
+      keys, layers, token_layers: tokenLayers, cost_layers: costLayers, labels, colors, sessions: roster,
     };
   }
 
@@ -295,15 +316,9 @@
       fleet_window_steps: opts.fleetSteps,
       share_of_workstation_pct: Number((proj.share_pct != null ? proj.share_pct : opts.shareRatio * 100).toFixed(1)),
       total_sessions: sessions.length,
-      active_sessions_count: Number(
-        proj.active_sessions_count != null
-          ? proj.active_sessions_count
-          : (proj.is_idle ? 0 : sessions.filter((s) => Number((s && s.window_steps) || 0) > 0).length)
-      ),
-      running_count: runCnt,
-      idle_count: Math.max(0, sessions.length - runCnt),
-      window_cost_usd: roundUsd(opts.pCost, 2),
-      avg_cost_per_session: roundUsd(opts.pCost / Math.max(1, sessions.length), 2),
+      active_sessions_count: Number(proj.active_sessions_count != null ? proj.active_sessions_count : (proj.is_idle ? 0 : sessions.filter((s) => Number((s && s.window_steps) || 0) > 0).length)),
+      running_count: runCnt, idle_count: Math.max(0, sessions.length - runCnt),
+      window_cost_usd: roundUsd(opts.pCost, 2), avg_cost_per_session: roundUsd(opts.pCost / Math.max(1, sessions.length), 2),
       avg_tokens_per_session: Math.round(opts.pTok / Math.max(1, sessions.length)),
       staged_count: Number(proj.staged_count || (wsProj && wsProj.staged_count) || 0),
       in_work_handoff_count: Number(proj.in_work_handoff_count || (wsProj && wsProj.in_work_count) || 0),
@@ -311,25 +326,13 @@
       staged_handoffs: proj.staged_handoffs || (wsProj && wsProj.staged_handoffs) || [],
       active_days: opts.activeDays,
       context_budget: {
-        max_session_steps: maxSteps,
-        rollover_seam_steps: 700,
-        budget_pct: Math.min(100, Number(((maxSteps / 700) * 100).toFixed(1))),
-        top_session_id: maxSess.conversation_id || "",
-        top_session_title: maxSess.title || "",
-        running_count: runCnt,
-        idle_count: Math.max(0, sessions.length - runCnt),
+        max_session_steps: maxSteps, rollover_seam_steps: 700, budget_pct: Math.min(100, Number(((maxSteps / 700) * 100).toFixed(1))),
+        top_session_id: maxSess.conversation_id || "", top_session_title: maxSess.title || "", running_count: runCnt, idle_count: Math.max(0, sessions.length - runCnt),
       },
       code_health: {
-        available: true,
-        workspace_path: `/workspace/${proj.project_name}`,
-        target_lines: 500,
-        ceiling_lines: 650,
-        total_modules: ch.total_modules || 24,
-        compliant_500: ch.compliant_500 || 24,
-        warning_501_650: ch.warning_501_650 || 0,
-        violations_over_650: ch.violations_over_650 || 0,
-        total_lines: ch.total_lines || 6400,
-        modules: (ch.modules || []).slice(0, 14),
+        available: true, workspace_path: `/workspace/${proj.project_name}`, target_lines: 500, ceiling_lines: 650,
+        total_modules: ch.total_modules || 24, compliant_500: ch.compliant_500 || 24, warning_501_650: ch.warning_501_650 || 0,
+        violations_over_650: ch.violations_over_650 || 0, total_lines: ch.total_lines || 6400, modules: (ch.modules || []).slice(0, 14),
       },
     };
   }
@@ -347,8 +350,7 @@
     const mCost = matched.reduce((a, s) => a + Number(s.window_cost_usd || 0), 0);
     const mRatio = mSteps > 0 ? mSteps / ovfTotal : 0;
     return {
-      project_id: projectId,
-      project_name: wsProj.project_name || projectId,
+      project_id: projectId, project_name: wsProj.project_name || projectId,
       sessions: matched.length ? matched : (wsProj.sessions || []).map((s) => Object.assign({}, s, { window_steps: 0, window_tokens: 0, window_cost_usd: 0 })),
       color_slot: 10, window_steps: mSteps, window_tokens: mTok, window_cost_usd: roundUsd(mCost, 2),
       active_sessions_count: matched.filter((s) => Number((s && s.window_steps) || 0) > 0).length,
@@ -366,29 +368,50 @@
       const mSess = h.other_projects.sessions.filter((s) => s && s.project_id === projectId);
       if (mSess.length) {
         return {
-          project_id: projectId, project_name: mSess[0].project_name || (wsProj && wsProj.project_name) || projectId,
-          sessions: mSess, color_slot: 10,
-          window_steps: mSess.reduce((a, s) => a + Number(s.window_steps || 0), 0),
-          window_tokens: mSess.reduce((a, s) => a + Number(s.window_tokens || 0), 0),
+          project_id: projectId, project_name: mSess[0].project_name || (wsProj && wsProj.project_name) || projectId, sessions: mSess, color_slot: 10,
+          window_steps: mSess.reduce((a, s) => a + Number(s.window_steps || 0), 0), window_tokens: mSess.reduce((a, s) => a + Number(s.window_tokens || 0), 0),
           window_cost_usd: roundUsd(mSess.reduce((a, s) => a + Number(s.window_cost_usd || 0), 0), 2),
           active_sessions_count: mSess.filter((s) => Number((s && s.window_steps) || 0) > 0).length,
         };
       }
     }
-    const fallbackProj = wsProj || Object.values((snap && snap.bundles) || {}).reduce(
-      (hit, b) => hit || hierarchyProjects((b && b.project_hierarchy) || {}).find((p) => p && p.project_id === projectId && !p.is_rollup),
-      null
-    );
+    const fallbackProj = wsProj || Object.values((snap && snap.bundles) || {}).reduce((hit, b) => hit || hierarchyProjects((b && b.project_hierarchy) || {}).find((p) => p && p.project_id === projectId && !p.is_rollup), null);
     return synthesizeWsFallbackProject(projectId, fallbackProj, h.other_projects) || {
-      project_id: projectId,
-      project_name: (fallbackProj && fallbackProj.project_name) || projectId,
-      sessions: [],
-      color_slot: 10,
-      window_steps: 0,
-      window_tokens: 0,
-      active_sessions_count: 0,
-      is_idle: true,
+      project_id: projectId, project_name: (fallbackProj && fallbackProj.project_name) || projectId,
+      sessions: [], color_slot: 10, window_steps: 0, window_tokens: 0, active_sessions_count: 0, is_idle: true,
     };
+  }
+
+  function scopeCalibratorAndBilling(raw, proj, sessions, pSteps, pTok, pCost, pForeUsd, hm) {
+    const avgCostDay = roundUsd(pCost / Math.max(1, hm.activeDays), 2);
+    const deltaUsd = roundUsd(pForeUsd - pCost, 2);
+    const deltaPct = pCost > 0 ? Number((((pForeUsd - pCost) / pCost) * 100).toFixed(1)) : 0;
+    const tokPerStd = pForeUsd > 0 ? Number((pTok / pForeUsd).toFixed(1)) : 0;
+    if (raw.billing_comparison) {
+      const bc = raw.billing_comparison;
+      raw.billing_comparison = Object.assign({}, bc, {
+        historical_usd: pCost, forecast_usd: pForeUsd, promo_usd: pCost, standard_usd: pForeUsd, avg_usd_per_active_day: avgCostDay,
+        active_days: Math.max(1, hm.activeDays), forecast_delta_usd: deltaUsd, forecast_delta_pct: deltaPct,
+        standard_delta_usd: deltaUsd, standard_delta_pct: deltaPct, tokens_per_standard_dollar: tokPerStd,
+        tiers: (bc.tiers || []).map((t) => { const sw = Number(t.window_cost_usd || t.monthly_usd || 0); return Object.assign({}, t, { net_savings_usd: roundUsd(pCost - sw, 2), value_multiplier: sw > 0 ? roundUsd(pCost / sw, 2) : 0 }); }),
+      });
+    }
+    const uc = raw.usage_calibrator && typeof raw.usage_calibrator === "object" ? raw.usage_calibrator : {};
+    const fa = uc.fleet_session_averages && typeof uc.fleet_session_averages === "object" ? uc.fleet_session_averages : {};
+    const sessCnt = sessions.length, seamSteps = Number(fa.clean_seam_steps || uc.clean_seam_steps || (proj && proj.clean_seam_steps) || 320);
+    const avgSteps = sessCnt > 0 ? Number((pSteps / sessCnt).toFixed(1)) : 0;
+    const prevAlerts = Array.isArray(uc.alerts) ? uc.alerts : [];
+    raw.usage_calibrator = {
+      schema_version: 1, clean_seam_steps: seamSteps,
+      standard_rate_comparison: { promo_usd: pCost, standard_usd: pForeUsd, standard_delta_usd: deltaUsd, standard_delta_pct: deltaPct, tokens_per_standard_dollar: tokPerStd, total_tokens: pTok },
+      fleet_session_averages: {
+        sessions_count: sessCnt, total_steps: pSteps, total_tokens: pTok, avg_steps: avgSteps, avg_tokens: sessCnt > 0 ? Number((pTok / sessCnt).toFixed(1)) : 0,
+        avg_touched_files: sessCnt > 0 ? Number(Number(fa.avg_touched_files || 0).toFixed(1)) : 0, avg_diff_lines: sessCnt > 0 ? Number(Number(fa.avg_diff_lines || 0).toFixed(1)) : 0,
+        clean_seam_steps: seamSteps, clean_seam_pct: Number(((avgSteps / Math.max(1, seamSteps)) * 100).toFixed(1)),
+      },
+      quota_projection: { calibration_status: "UNINITIALIZED", windows: {}, samples_total: 0 }, alerts: prevAlerts, alert_count: prevAlerts.length, relay_notices: { ok: true, emitted_count: 0 },
+    };
+    ensureDemoCalibratorAlerts(raw);
   }
 
   function getScopedDemoStatsBundle(timeframe, mode, offset, projectId) {
@@ -397,26 +420,19 @@
     enrichHierarchy(raw.project_hierarchy);
     if (!projectId) return raw;
     const snap = window.DEMO_SNAPSHOT || null;
-    const wsProj = ((snap && snap.workspace_tree && snap.workspace_tree.projects) || []).find(
-      (p) => p && p.project_id === projectId
-    );
-    const h = raw.project_hierarchy || {};
-    const proj = resolveScopedProject(projectId, snap, h, wsProj);
+    const wsProj = ((snap && snap.workspace_tree && snap.workspace_tree.projects) || []).find((p) => p && p.project_id === projectId);
+    const h = raw.project_hierarchy || {}, proj = resolveScopedProject(projectId, snap, h, wsProj);
     const dates = h.dates || (raw.velocity_series && raw.velocity_series.dates) || [];
     const pStepsArr = Array.isArray(proj.steps_series) && proj.steps_series.length ? proj.steps_series : dates.map(() => 0);
     const pTokArr = Array.isArray(proj.tokens_series) && proj.tokens_series.length ? proj.tokens_series : dates.map(() => 0);
-    const sessions = proj.sessions || [];
-    const fleetSteps = Number((raw.kpis && (raw.kpis.window_steps || raw.kpis.period_steps)) || 1);
+    const sessions = proj.sessions || [], fleetSteps = Number((raw.kpis && (raw.kpis.window_steps || raw.kpis.period_steps)) || 1);
     const pSteps = Number(proj.window_steps != null ? proj.window_steps : pStepsArr.reduce((a, b) => a + b, 0));
     const pTok = Number(proj.window_tokens != null ? proj.window_tokens : pTokArr.reduce((a, b) => a + b, 0));
-    const fleetSeries = (raw.velocity_series && raw.velocity_series.values) || [];
-    const shareRatio = fleetSteps > 0 ? pSteps / fleetSteps : 0;
+    const fleetSeries = (raw.velocity_series && raw.velocity_series.values) || [], shareRatio = fleetSteps > 0 ? pSteps / fleetSteps : 0;
     const pCost = proj.window_cost_usd != null ? Number(proj.window_cost_usd) : roundUsd(Number((raw.kpis && raw.kpis.window_cost_usd) || 0) * shareRatio, 2);
-    const fleetCost = Number((raw.kpis && raw.kpis.window_cost_usd) || 0);
-    const costRatio = fleetCost > 0 ? pCost / fleetCost : shareRatio;
+    const fleetCost = Number((raw.kpis && raw.kpis.window_cost_usd) || 0), costRatio = fleetCost > 0 ? pCost / fleetCost : shareRatio;
     const pForeUsd = roundUsd(Number((raw.kpis && raw.kpis.forecast_cost_usd) || fleetCost) * costRatio, 2);
-    const hm = scopeHeatmapForProject(raw, dates, pStepsArr, pTokArr, sessions.length, pCost, pTok);
-    const costPerTok = pTok > 0 ? pCost / pTok : 0;
+    const hm = scopeHeatmapForProject(raw, dates, pStepsArr, pTokArr, sessions.length, pCost, pTok), costPerTok = pTok > 0 ? pCost / pTok : 0;
     if (raw.velocity_series) {
       const vLen = (raw.velocity_series.dates || []).length;
       raw.velocity_series.values = pStepsArr.slice(0, vLen);
@@ -430,8 +446,7 @@
     }
     if (Array.isArray(raw.model_usage_vs_target)) {
       raw.model_usage_vs_target = raw.model_usage_vs_target.map((m) => Object.assign({}, m, {
-        calls: Math.round((m.calls || 0) * shareRatio),
-        actual_calls: Math.round((m.actual_calls != null ? m.actual_calls : (m.calls || 0)) * shareRatio),
+        calls: Math.round((m.calls || 0) * shareRatio), actual_calls: Math.round((m.actual_calls != null ? m.actual_calls : (m.calls || 0)) * shareRatio),
         tokens: Math.round((m.tokens || 0) * shareRatio), est_tokens: Math.round((m.est_tokens != null ? m.est_tokens : (m.tokens || 0)) * shareRatio),
         est_cost_usd: roundUsd((m.est_cost_usd || 0) * costRatio, 2), forecast_cost_usd: roundUsd((m.forecast_cost_usd || 0) * costRatio, 2),
         last_24h_steps: m.last_24h_steps != null ? Math.round(m.last_24h_steps * shareRatio) : null,
@@ -455,11 +470,8 @@
         raw.subagent_list = raw.subagent_list.map((r) => {
           const newRuns = Math.max(0, Math.round((r.runs || 0) * subRatio));
           return Object.assign({}, r, {
-            runs: newRuns,
-            steps: Math.max(0, Math.round((r.steps || 0) * subRatio)),
-            tokens: Math.max(0, Math.round((r.tokens || 0) * subRatio)),
-            est_cost_usd: roundUsd((r.est_cost_usd || 0) * subRatio, 2),
-            over_120_runs: Math.min(newRuns, Math.max(0, Math.round((r.over_120_runs || 0) * subRatio))),
+            runs: newRuns, steps: Math.max(0, Math.round((r.steps || 0) * subRatio)), tokens: Math.max(0, Math.round((r.tokens || 0) * subRatio)),
+            est_cost_usd: roundUsd((r.est_cost_usd || 0) * subRatio, 2), over_120_runs: Math.min(newRuns, Math.max(0, Math.round((r.over_120_runs || 0) * subRatio))),
             last_24h_steps: r.last_24h_steps != null ? Math.max(0, Math.round(r.last_24h_steps * subRatio)) : null,
             last_24h_tokens: r.last_24h_tokens != null ? Math.max(0, Math.round(r.last_24h_tokens * subRatio)) : null,
             last_24h_cost_usd: r.last_24h_cost_usd != null ? roundUsd(r.last_24h_cost_usd * subRatio, 4) : null,
@@ -475,25 +487,11 @@
       window_tokens: pTok, window_cost_usd: pCost, forecast_cost_usd: pForeUsd, cost_per_day_usd: avgCostDay, active_days: hm.activeDays,
       avg_daily_steps: Number((pSteps / Math.max(1, hm.activeDays)).toFixed(1)), tok_per_day: Math.round(pTok / Math.max(1, hm.activeDays)), peak_day: hm.peakDay,
     });
-    if (raw.billing_comparison) {
-      const bc = raw.billing_comparison;
-      raw.billing_comparison = Object.assign({}, bc, {
-        historical_usd: pCost, forecast_usd: pForeUsd, avg_usd_per_active_day: avgCostDay, active_days: Math.max(1, hm.activeDays),
-        forecast_delta_usd: roundUsd(pForeUsd - pCost, 2), forecast_delta_pct: pCost > 0 ? Number((((pForeUsd - pCost) / pCost) * 100).toFixed(1)) : 0,
-        tiers: (bc.tiers || []).map((t) => { const sw = Number(t.window_cost_usd || t.monthly_usd || 0); return Object.assign({}, t, { net_savings_usd: roundUsd(pCost - sw, 2), value_multiplier: sw > 0 ? roundUsd(pCost / sw, 2) : 0 }); }),
-      });
-    }
+    scopeCalibratorAndBilling(raw, proj, sessions, pSteps, pTok, pCost, pForeUsd, hm);
     raw.hourly_whiskers = null;
     raw.project_scope = buildDemoProjectScope(proj, wsProj, snap, { fleetSteps, pTok, pCost, shareRatio, activeDays: hm.activeDays });
     return raw;
   }
 
-  V9.DemoAdapter = {
-    getDemoStatsBundle: getScopedDemoStatsBundle,
-    getDemoBounds,
-    isPresetAvailable,
-    getDemoWorkspaceTree,
-    getDemoSessionBucket,
-    getDemoDocFile,
-  };
+  V9.DemoAdapter = { getDemoStatsBundle: getScopedDemoStatsBundle, getDemoBounds, isPresetAvailable, getDemoWorkspaceTree, getDemoSessionBucket, getDemoDocFile };
 })();

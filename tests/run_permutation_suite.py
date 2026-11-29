@@ -129,7 +129,7 @@ def main() -> int:
     record("1. Transport", "MCP initialize handshake", code == 200 and "result" in rpc, f"HTTP {code}")
     code, rpc = call_mcp("tools/list", {})
     tools = rpc.get("result", {}).get("tools", [])
-    record("1. Transport", "tools/list exposes 11 tools", code == 200 and len(tools) == 11, f"count={len(tools)}")
+    record("1. Transport", "tools/list exposes 15 tools", code == 200 and len(tools) == 15, f"count={len(tools)}")
     # 2. Deadbolt & Passphrase Permutations
     _, _, r_lock = call_tool("lock_bridge", {})
     record("2. Deadbolt", "lock_bridge() engages deadbolt", r_lock.get("locked") is True, f"locked={r_lock.get('locked')}")

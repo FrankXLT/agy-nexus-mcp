@@ -3,15 +3,18 @@
 from __future__ import annotations
 
 import functools
+import hashlib
 import json
 from pathlib import Path
 import re
+import threading
 import time
 from typing import Any
 import urllib.parse
 
 import anyio
 
+from agy_nexus import __version__
 from agy_nexus.bucket_api import handle_bucket_api_request
 from agy_nexus.config import (
     AGY_BG_DIR,
@@ -21,7 +24,9 @@ from agy_nexus.config import (
     AGY_DB_FILE,
     verify_passphrase,
 )
+from agy_nexus.hygiene import resolve_package_resource_dir
 from agy_nexus.media import verify_and_resolve_media
+from agy_nexus.relay_web_api import handle_relay_api_request
 from agy_nexus.session_gallery import (
     build_session_gallery_payload,
     render_gallery_error_html,
@@ -31,73 +36,180 @@ from agy_nexus.session_gallery import (
 from agy_nexus.stats import build_nexus_stats_bundle
 from agy_nexus.uploads import handle_session_upload_request
 
+_JS = b"application/javascript; charset=utf-8"
+_CSS = b"text/css; charset=utf-8"
+_PNG = b"image/png"
+
 PWA_ASSETS: dict[str, bytes] = {
-    "styles.css": b"text/css; charset=utf-8",
-    "workspace.css": b"text/css; charset=utf-8",
-    "gallery_page.css": b"text/css; charset=utf-8",
-    "palettes.js": b"application/javascript; charset=utf-8",
-    "demo_snapshot.js": b"application/javascript; charset=utf-8",
-    "demo_data.js": b"application/javascript; charset=utf-8",
-    "charts.js": b"application/javascript; charset=utf-8",
-    "hierarchy.js": b"application/javascript; charset=utf-8",
-    "health.js": b"application/javascript; charset=utf-8",
-    "app.js": b"application/javascript; charset=utf-8",
-    "heatmap.js": b"application/javascript; charset=utf-8",
-    "workspace_resizer.js": b"application/javascript; charset=utf-8",
-    "uploads.js": b"application/javascript; charset=utf-8",
-    "explorer.js": b"application/javascript; charset=utf-8",
-    "gallery_select.js": b"application/javascript; charset=utf-8",
-    "gallery_view.js": b"application/javascript; charset=utf-8",
-    "gallery_page.js": b"application/javascript; charset=utf-8",
-    "sheet_builder.js": b"application/javascript; charset=utf-8",
-    "markdown_renderer.js": b"application/javascript; charset=utf-8",
-    "manifest.webmanifest": b"application/manifest+json; charset=utf-8",
-    "sw.js": b"application/javascript; charset=utf-8",
-    "icon.svg": b"image/svg+xml",
-    "icon-192.png": b"image/png",
-    "icon-512.png": b"image/png",
-    "demo_thumb_desktop.png": b"image/png",
-    "demo_thumb_workspace.png": b"image/png",
-    "demo_thumb_foldable.png": b"image/png",
-    "demo_thumb_mobile.png": b"image/png",
-    "demo_thumb_health.png": b"image/png",
+    **{k: _CSS for k in (
+        "styles.css", "workspace.css", "gallery_page.css", "v9/v9_layers.css", "v9/v9_shell.css",
+        "v9/v9_rail.css", "v9/v9_analytics.css", "v9/v9_quota_cards.css", "v9/v9_workspace.css",
+        "v9/v9_tables_and_rail.css", "v9/v9_catalog_banner.css", "v9/v9_relay.css",
+        "v9/vendor/quiet-ui-tokens.css", "v9/vendor/quiet-evidence-bundle.css",
+    )},
+    **{k: _JS for k in (
+        "palettes.js", "demo_snapshot.js", "demo_data.js", "charts.js", "hierarchy.js", "health.js",
+        "app.js", "heatmap.js", "workspace_resizer.js", "uploads.js", "explorer.js", "gallery_select.js",
+        "gallery_view.js", "gallery_page.js", "sheet_builder.js", "markdown_renderer.js", "sw.js",
+        "v9/v9_auth_boot.js", "v9/v9_state.js", "v9/v9_table_sort.js", "v9/v9_spark_bars.js",
+        "v9/v9_demo_docs.js", "v9/v9_demo_adapter.js", "v9/v9_catalog_banner.js", "v9/v9_billing.js",
+        "v9/v9_burndown.js", "v9/v9_charts.js", "v9/v9_heatmap.js", "v9/v9_quota_cards.js",
+        "v9/v9_analytics.js", "v9/v9_project_view.js", "v9/v9_hierarchy.js", "v9/v9_markdown.js",
+        "v9/v9_workspace.js", "v9/v9_gallery.js", "v9/v9_lightbox.js", "v9/v9_relay_helpers.js",
+        "v9/v9_relay.js", "v9/v9_app.js", "v9/vendor/echarts.min.js",
+        "v9/vendor/quiet-evidence-bundle.js", "v9/vendor/echarts-layout-defaults.js",
+        "v9/vendor/echarts-layers.js", "v9/vendor/echarts-schedule-heatmap.js",
+        "v9/vendor/echarts-quiet-adapter.js",
+    )},
+    **{k: _PNG for k in (
+        "icon-192.png", "icon-512.png", "demo_thumb_desktop.png", "demo_thumb_workspace.png",
+        "demo_thumb_foldable.png", "demo_thumb_mobile.png", "demo_thumb_health.png",
+    )},
     "v9/index.html": b"text/html; charset=utf-8",
-    "v9/v9_layers.css": b"text/css; charset=utf-8",
-    "v9/v9_shell.css": b"text/css; charset=utf-8",
-    "v9/v9_rail.css": b"text/css; charset=utf-8",
-    "v9/v9_analytics.css": b"text/css; charset=utf-8",
-    "v9/v9_quota_cards.css": b"text/css; charset=utf-8",
-    "v9/v9_workspace.css": b"text/css; charset=utf-8",
-    "v9/v9_tables_and_rail.css": b"text/css; charset=utf-8",
-    "v9/v9_catalog_banner.css": b"text/css; charset=utf-8",
-    "v9/v9_state.js": b"application/javascript; charset=utf-8",
-    "v9/v9_table_sort.js": b"application/javascript; charset=utf-8",
-    "v9/v9_spark_bars.js": b"application/javascript; charset=utf-8",
-    "v9/v9_demo_docs.js": b"application/javascript; charset=utf-8",
-    "v9/v9_demo_adapter.js": b"application/javascript; charset=utf-8",
-    "v9/v9_catalog_banner.js": b"application/javascript; charset=utf-8",
-    "v9/v9_billing.js": b"application/javascript; charset=utf-8",
-    "v9/v9_charts.js": b"application/javascript; charset=utf-8",
-    "v9/v9_heatmap.js": b"application/javascript; charset=utf-8",
-    "v9/v9_quota_cards.js": b"application/javascript; charset=utf-8",
-    "v9/v9_analytics.js": b"application/javascript; charset=utf-8",
-    "v9/v9_project_view.js": b"application/javascript; charset=utf-8",
-    "v9/v9_hierarchy.js": b"application/javascript; charset=utf-8",
-    "v9/v9_markdown.js": b"application/javascript; charset=utf-8",
-    "v9/v9_workspace.js": b"application/javascript; charset=utf-8",
-    "v9/v9_gallery.js": b"application/javascript; charset=utf-8",
-    "v9/v9_lightbox.js": b"application/javascript; charset=utf-8",
-    "v9/v9_app.js": b"application/javascript; charset=utf-8",
-    "v9/vendor/echarts.min.js": b"application/javascript; charset=utf-8",
+    "manifest.webmanifest": b"application/manifest+json; charset=utf-8",
+    "icon.svg": b"image/svg+xml",
     "v9/vendor/THIRD_PARTY_LICENSES.txt": b"text/plain; charset=utf-8",
-    "v9/vendor/quiet-ui-tokens.css": b"text/css; charset=utf-8",
-    "v9/vendor/quiet-evidence-bundle.css": b"text/css; charset=utf-8",
-    "v9/vendor/quiet-evidence-bundle.js": b"application/javascript; charset=utf-8",
-    "v9/vendor/echarts-layout-defaults.js": b"application/javascript; charset=utf-8",
-    "v9/vendor/echarts-layers.js": b"application/javascript; charset=utf-8",
-    "v9/vendor/echarts-schedule-heatmap.js": b"application/javascript; charset=utf-8",
-    "v9/vendor/echarts-quiet-adapter.js": b"application/javascript; charset=utf-8",
 }
+
+
+_ASSET_HASH_SUFFIXES: frozenset[str] = frozenset({".html", ".js", ".css", ".webmanifest"})
+_AUTH_BODY_MAX_BYTES = 4096
+_WEB_HTML_POST_SUFFIXES = ("/web", "/web/index.html", "/web/v9", "/web/v9/index.html")
+_SAFE_WEB_POST_RE = re.compile(r"(?:/[A-Za-z0-9_-]{1,128})?/web(?:/v9)?(?:/index\.html)?")
+_ASSET_TAG_LOCK = threading.Lock()
+_WEB_ASSET_TAG_CACHE: dict[str, str] = {}
+_STATS_CACHE_TTL: float = 20.0
+_STATS_CACHE_MAX_ENTRIES: int = 16
+_STATS_CACHE_LOCK = threading.Lock()
+_STATS_CACHE: dict[tuple[Any, ...], tuple[float, bytes]] = {}
+_STATS_CACHE_GEN: int = 0
+
+
+def _resolve_path_str(path: Path | str) -> str:
+    try:
+        return str(Path(path).expanduser().resolve())
+    except OSError:
+        return str(path)
+
+
+def _compute_web_asset_tag(web_dir: Path) -> str:
+    """Compute deterministic startup content hash `4.3.0-<sha256[:10]>` across web_dir assets."""
+    digest = hashlib.sha256()
+    try:
+        root = web_dir.resolve()
+        if root.is_dir():
+            rel_files = sorted(
+                ((p.relative_to(root).as_posix(), p) for p in root.rglob("*")
+                 if p.is_file() and not p.is_symlink() and p.suffix.lower() in _ASSET_HASH_SUFFIXES),
+                key=lambda item: item[0],
+            )
+            for rel, path in rel_files:
+                if rel != "sw.js":
+                    digest.update(rel.encode("utf-8") + b"\x00" + path.read_bytes() + b"\x00")
+    except OSError:
+        pass
+    return f"{__version__}-{digest.hexdigest()[:10]}"
+
+
+_DEFAULT_WEB_DIR = resolve_package_resource_dir("web", __file__)
+_DEFAULT_WEB_KEY = _resolve_path_str(_DEFAULT_WEB_DIR)
+_WEB_ASSET_TAG: str = _compute_web_asset_tag(_DEFAULT_WEB_DIR)
+_WEB_ASSET_TAG_CACHE[_DEFAULT_WEB_KEY] = _WEB_ASSET_TAG
+
+
+def _get_web_asset_tag(web_dir: Path) -> str:
+    """Return cached deterministic asset tag for web_dir."""
+    key = _resolve_path_str(web_dir)
+    if key == _DEFAULT_WEB_KEY:
+        return _WEB_ASSET_TAG
+    with _ASSET_TAG_LOCK:
+        if (cached := _WEB_ASSET_TAG_CACHE.get(key)) is not None:
+            return cached
+    tag = _compute_web_asset_tag(web_dir)
+    with _ASSET_TAG_LOCK:
+        return _WEB_ASSET_TAG_CACHE.setdefault(key, tag)
+
+
+def _rewrite_asset_versions(text: str, asset_tag: str) -> str:
+    text = text.replace(f"?v={__version__}", f"?v={asset_tag}")
+    return text.replace("?v=4.3.0", f"?v={asset_tag}") if __version__ != "4.3.0" else text
+
+
+def _render_tagged_html(target_html: Path, asset_tag: str) -> bytes:
+    """Read HTML shell and inject startup asset tag in memory without modifying disk."""
+    if not target_html.is_file():
+        return b"<h1>Dashboard not found</h1>"
+    html_text = _rewrite_asset_versions(target_html.read_text(encoding="utf-8"), asset_tag)
+    meta_tag = f'<meta name="agy-asset-tag" content="{asset_tag}" />'
+    if "</head>" in html_text:
+        html_text = html_text.replace("</head>", f"  {meta_tag}\n</head>", 1)
+    else:
+        html_text = re.sub(r"</head>", f"  {meta_tag}\n</head>", html_text, count=1, flags=re.I)
+    return html_text.encode("utf-8")
+
+
+def _render_tagged_sw(asset_path: Path, asset_tag: str) -> bytes:
+    """Read sw.js and rewrite cache name and ?v= query strings with asset_tag."""
+    sw_text = _rewrite_asset_versions(asset_path.read_text(encoding="utf-8"), asset_tag)
+    sw_text = sw_text.replace(f"agy-nexus-v{__version__}", f"agy-nexus-v{asset_tag}")
+    if __version__ != "4.3.0":
+        sw_text = sw_text.replace("agy-nexus-v4.3.0", f"agy-nexus-v{asset_tag}")
+    return sw_text.encode("utf-8")
+
+
+def clear_web_stats_cache() -> None:
+    """Clear the in-memory /web/api/stats response cache."""
+    global _STATS_CACHE_GEN
+    with _STATS_CACHE_LOCK:
+        _STATS_CACHE.clear()
+        _STATS_CACHE_GEN += 1
+
+
+def _build_stats_cache_key(
+    period_val: str, timeframe_val: str, horizon_val: str, offset_val: int,
+    anchor_val: str, project_id_val: str, include_ascii_val: bool, compact_sessions_val: bool,
+) -> tuple[Any, ...]:
+    snap_file = Path(AGY_BG_DIR) / "live_quota_snapshot.json"
+    cal_file = Path(AGY_DATA_DIR) / "quota_calibrator.json"
+    try:
+        snap_mtime_ns: int | None = snap_file.stat().st_mtime_ns
+    except OSError:
+        snap_mtime_ns = None
+    return (
+        period_val.lower(), timeframe_val.lower(), horizon_val.lower(), offset_val,
+        anchor_val, project_id_val, include_ascii_val, compact_sessions_val,
+        _resolve_path_str(AGY_DATA_DIR), _resolve_path_str(AGY_BRAIN_DIR),
+        _resolve_path_str(AGY_DB_FILE), _resolve_path_str(AGY_CONFIG_DIR),
+        _resolve_path_str(AGY_BG_DIR), _resolve_path_str(snap_file),
+        _resolve_path_str(cal_file), snap_mtime_ns,
+    )
+
+
+def _stats_cache_get(cache_key: tuple[Any, ...]) -> bytes | None:
+    now_mono = time.monotonic()
+    with _STATS_CACHE_LOCK:
+        entry = _STATS_CACHE.get(cache_key)
+        if entry is None:
+            return None
+        if (now_mono - entry[0]) >= _STATS_CACHE_TTL:
+            _STATS_CACHE.pop(cache_key, None)
+            return None
+        _STATS_CACHE.pop(cache_key, None)
+        _STATS_CACHE[cache_key] = entry
+        return entry[1]
+
+
+def _stats_cache_put(cache_key: tuple[Any, ...], payload_b: bytes, expected_gen: int) -> None:
+    now_mono = time.monotonic()
+    with _STATS_CACHE_LOCK:
+        if _STATS_CACHE_GEN != expected_gen:
+            return
+        for k in [k for k, (ts, _) in _STATS_CACHE.items() if (now_mono - ts) >= _STATS_CACHE_TTL]:
+            _STATS_CACHE.pop(k, None)
+        _STATS_CACHE.pop(cache_key, None)
+        while len(_STATS_CACHE) >= _STATS_CACHE_MAX_ENTRIES:
+            _STATS_CACHE.pop(next(iter(_STATS_CACHE)))
+        _STATS_CACHE[cache_key] = (now_mono, payload_b)
 
 
 def _extract_passphrase(headers: list[tuple[bytes, bytes]]) -> str:
@@ -107,16 +219,80 @@ def _extract_passphrase(headers: list[tuple[bytes, bytes]]) -> str:
     return ""
 
 
-async def _send_json_resp(send: Any, status: int, payload: dict[str, Any]) -> None:
-    body_b = json.dumps(payload).encode("utf-8")
-    await send({
-        "type": "http.response.start", "status": status,
-        "headers": [
-            (b"content-type", b"application/json"), (b"content-length", str(len(body_b)).encode("ascii")),
-            (b"cache-control", b"no-store, no-cache, private"), (b"x-content-type-options", b"nosniff"),
-        ],
-    })
-    await send({"type": "http.response.body", "body": body_b})
+async def _send_raw(
+    send: Any, status: int, headers: list[tuple[bytes, bytes]], body_b: bytes = b"", method: str = "GET",
+) -> None:
+    await send({"type": "http.response.start", "status": status, "headers": headers})
+    await send({"type": "http.response.body", "body": b"" if method == "HEAD" else body_b})
+
+
+async def _send_json_bytes(
+    send: Any, status: int, body_b: bytes, extra_headers: list[tuple[bytes, bytes]] | None = None,
+) -> None:
+    hdrs = [
+        (b"content-type", b"application/json"), (b"content-length", str(len(body_b)).encode("ascii")),
+        (b"cache-control", b"no-store, no-cache, private"), (b"x-content-type-options", b"nosniff"),
+        *(extra_headers or ()),
+    ]
+    await _send_raw(send, status, hdrs, body_b)
+
+
+async def _send_json_resp(
+    send: Any, status: int, payload: dict[str, Any], extra_headers: list[tuple[bytes, bytes]] | None = None,
+) -> None:
+    await _send_json_bytes(send, status, json.dumps(payload).encode("utf-8"), extra_headers=extra_headers)
+
+
+async def _read_bounded_body(receive: Any, max_bytes: int = _AUTH_BODY_MAX_BYTES) -> tuple[bytes, bool]:
+    """Read up to max_bytes from ASGI receive; return (body_bytes, exceeded)."""
+    if receive is None:
+        return b"", False
+    chunks: list[bytes] = []
+    total = 0
+    while True:
+        msg = await receive()
+        if not isinstance(msg, dict) or msg.get("type") == "http.disconnect":
+            break
+        if msg.get("type") != "http.request":
+            continue
+        if chunk := (msg.get("body") or b""):
+            total += len(chunk)
+            if total > max_bytes:
+                return b"", True
+            chunks.append(chunk)
+        if not msg.get("more_body", False):
+            break
+    return b"".join(chunks), False
+
+
+async def _handle_auth_verify(
+    headers: list[tuple[bytes, bytes]], method: str, receive: Any, t0: float, send: Any,
+) -> bool:
+    """Handle sub-10ms POST /web/api/auth/verify (and /web/api/unlock) passphrase verification."""
+    no_cache_hdrs = [(b"pragma", b"no-cache")]
+    if method != "POST":
+        await _send_json_resp(send, 405, {"ok": False, "unlocked": False, "error": "Method not allowed."}, [(b"allow", b"POST"), *no_cache_hdrs])
+        return True
+    supplied_pass = _extract_passphrase(headers)
+    if not supplied_pass:
+        raw_body, too_large = await _read_bounded_body(receive, max_bytes=_AUTH_BODY_MAX_BYTES)
+        if too_large:
+            await _send_json_resp(send, 413, {"ok": False, "unlocked": False, "error": "Request body exceeds 4096 byte limit."}, no_cache_hdrs)
+            return True
+        if raw_body.strip():
+            try:
+                doc = json.loads(raw_body.decode("utf-8"))
+            except (UnicodeDecodeError, json.JSONDecodeError):
+                await _send_json_resp(send, 400, {"ok": False, "unlocked": False, "error": "Invalid JSON body."}, no_cache_hdrs)
+                return True
+            if isinstance(doc, dict) and isinstance(doc.get("passphrase"), str):
+                supplied_pass = doc["passphrase"].strip()
+    unlocked = bool(supplied_pass) and verify_passphrase(supplied_pass)
+    status_code = 200 if unlocked else 401
+    payload = {"ok": True, "unlocked": True} if unlocked else {"ok": False, "unlocked": False, "error": "Invalid spoken deadbolt passphrase."}
+    await _send_json_resp(send, status_code, payload, no_cache_hdrs)
+    print(f"[agy-nexus] http=POST rpc=web_auth_verify tool=- status={status_code} ms={int((time.time() - t0) * 1000)}", flush=True)
+    return True
 
 
 async def _handle_catalog_api(headers: list[tuple[bytes, bytes]], req_path: str, method: str, raw_qs: str, send: Any) -> bool:
@@ -131,28 +307,22 @@ async def _handle_catalog_api(headers: list[tuple[bytes, bytes]], req_path: str,
     qs_map = urllib.parse.parse_qs(raw_qs, keep_blank_values=True) if raw_qs else {}
     if action == "status" and method in ("GET", "POST"):
         refresh = (qs_map.get("refresh", ["0"])[0] or "0").strip().lower() in ("1", "true", "yes")
-        st = await anyio.to_thread.run_sync(
-            functools.partial(get_catalog_sync_status, data_dir=AGY_DATA_DIR, bg_dir=AGY_BG_DIR, allow_network=True, refresh=refresh)
-        )
+        st = await anyio.to_thread.run_sync(functools.partial(get_catalog_sync_status, data_dir=AGY_DATA_DIR, bg_dir=AGY_BG_DIR, allow_network=True, refresh=refresh))
         await _send_json_resp(send, 200, {"ok": True, "catalog_sync": st})
         return True
     if action == "accept" and method == "POST":
-        res = await anyio.to_thread.run_sync(
-            functools.partial(accept_catalog_override, data_dir=AGY_DATA_DIR, bg_dir=AGY_BG_DIR, allow_fetch=True, on_change=clear_model_catalog_cache)
-        )
+        res = await anyio.to_thread.run_sync(functools.partial(accept_catalog_override, data_dir=AGY_DATA_DIR, bg_dir=AGY_BG_DIR, allow_fetch=True, on_change=clear_model_catalog_cache))
         if not res.get("ok"):
             await _send_json_resp(send, 400, res)
             return True
-        st = await anyio.to_thread.run_sync(
-            functools.partial(get_catalog_sync_status, data_dir=AGY_DATA_DIR, bg_dir=AGY_BG_DIR, allow_network=False)
-        )
+        clear_web_stats_cache()
+        st = await anyio.to_thread.run_sync(functools.partial(get_catalog_sync_status, data_dir=AGY_DATA_DIR, bg_dir=AGY_BG_DIR, allow_network=False))
         await _send_json_resp(send, 200, {**res, "catalog_sync": st})
         return True
     if action == "reset" and method == "POST":
         res = reset_catalog_override(data_dir=AGY_DATA_DIR, on_change=clear_model_catalog_cache)
-        st = await anyio.to_thread.run_sync(
-            functools.partial(get_catalog_sync_status, data_dir=AGY_DATA_DIR, bg_dir=AGY_BG_DIR, allow_network=False)
-        )
+        clear_web_stats_cache()
+        st = await anyio.to_thread.run_sync(functools.partial(get_catalog_sync_status, data_dir=AGY_DATA_DIR, bg_dir=AGY_BG_DIR, allow_network=False))
         await _send_json_resp(send, 200, {**res, "catalog_sync": st})
         return True
     await _send_json_resp(send, 405, {"ok": False, "error": "Unsupported catalog sync action or method."})
@@ -168,97 +338,80 @@ async def _serve_static_or_media(web_dir: Path, req_path: str, method: str, send
                 status_code, msg_text = 413, "Media file exceeds 45 MB limit."
             else:
                 media_bytes = await anyio.to_thread.run_sync(target_file.read_bytes)
-                await send({
-                    "type": "http.response.start", "status": 200,
-                    "headers": [
-                        (b"content-type", mime_bytes), (b"content-length", str(len(media_bytes)).encode("ascii")),
-                        (b"cache-control", b"private, max-age=604800"), (b"x-content-type-options", b"nosniff"),
-                        (b"content-security-policy", b"default-src 'none'; img-src 'self' data:; style-src 'unsafe-inline'; sandbox"),
-                    ],
-                })
-                await send({"type": "http.response.body", "body": b"" if method == "HEAD" else media_bytes})
+                hdrs = [
+                    (b"content-type", mime_bytes), (b"content-length", str(len(media_bytes)).encode("ascii")),
+                    (b"cache-control", b"private, max-age=604800"), (b"x-content-type-options", b"nosniff"),
+                    (b"content-security-policy", b"default-src 'none'; img-src 'self' data:; style-src 'unsafe-inline'; sandbox"),
+                ]
+                await _send_raw(send, 200, hdrs, media_bytes, method)
                 return True
         err_b = json.dumps({"ok": False, "error": msg_text}).encode("utf-8")
-        await send({
-            "type": "http.response.start", "status": status_code,
-            "headers": [(b"content-type", b"application/json"), (b"content-length", str(len(err_b)).encode("ascii"))],
-        })
-        await send({"type": "http.response.body", "body": b"" if method == "HEAD" else err_b})
+        await _send_raw(send, status_code, [(b"content-type", b"application/json"), (b"content-length", str(len(err_b)).encode("ascii"))], err_b, method)
         return True
 
     asset_name = req_path.rsplit("/web/", 1)[-1]
-    if asset_name in PWA_ASSETS:
-        asset_path = web_dir / asset_name
-        if asset_path.is_file():
-            asset_bytes = asset_path.read_bytes()
-            cc_val = b"no-store, no-cache, must-revalidate" if asset_name == "sw.js" else b"no-cache"
-            resp_hdrs = [
-                (b"content-type", PWA_ASSETS[asset_name]),
-                (b"content-length", str(len(asset_bytes)).encode("ascii")),
-                (b"cache-control", cc_val),
-                (b"x-content-type-options", b"nosniff"),
-            ]
-            if asset_name == "sw.js":
-                resp_hdrs.append((b"service-worker-allowed", b"/"))
-            await send({"type": "http.response.start", "status": 200, "headers": resp_hdrs})
-            await send({"type": "http.response.body", "body": b"" if method == "HEAD" else asset_bytes})
-            return True
+    if asset_name in PWA_ASSETS and (asset_path := web_dir / asset_name).is_file():
+        asset_bytes = _render_tagged_sw(asset_path, _get_web_asset_tag(web_dir)) if asset_name == "sw.js" else asset_path.read_bytes()
+        cc_val = b"no-store, no-cache, must-revalidate" if asset_name == "sw.js" else b"no-cache"
+        resp_hdrs = [
+            (b"content-type", PWA_ASSETS[asset_name]), (b"content-length", str(len(asset_bytes)).encode("ascii")),
+            (b"cache-control", cc_val), (b"x-content-type-options", b"nosniff"),
+        ]
+        if asset_name == "sw.js":
+            resp_hdrs.append((b"service-worker-allowed", b"/"))
+        await _send_raw(send, 200, resp_hdrs, asset_bytes, method)
+        return True
 
     if "/api/" not in req_path:
         nf_b = b'{"ok":false,"error":"Asset not found"}'
-        await send({
-            "type": "http.response.start", "status": 404,
-            "headers": [(b"content-type", b"application/json"), (b"content-length", str(len(nf_b)).encode("ascii")), (b"x-content-type-options", b"nosniff")],
-        })
-        await send({"type": "http.response.body", "body": b"" if method == "HEAD" else nf_b})
+        await _send_raw(send, 404, [(b"content-type", b"application/json"), (b"content-length", str(len(nf_b)).encode("ascii")), (b"x-content-type-options", b"nosniff")], nf_b, method)
         return True
     return False
 
 
+def _qs_val(qs_map: dict[str, list[str]], key: str, default: str = "") -> str:
+    return (qs_map.get(key, [default])[0] or default).strip()
+
+
 async def _handle_web_stats(headers: list[tuple[bytes, bytes]], raw_qs: str, t0: float, send: Any) -> bool:
-    """Authenticate and return /web/api/stats JSON bundle."""
-    supplied_pass = _extract_passphrase(headers)
-
-    qs_map = urllib.parse.parse_qs(raw_qs, keep_blank_values=True) if raw_qs else {}
-    period_val = (qs_map.get("period", ["current_month"])[0] or "current_month").strip()
-    timeframe_val = (qs_map.get("timeframe", [""])[0] or "").strip()
-    horizon_val = (qs_map.get("horizon_mode", [""])[0] or "").strip()
-    try:
-        offset_val = int((qs_map.get("offset", ["0"])[0] or "0").strip())
-    except ValueError:
-        offset_val = 0
-    anchor_val = (qs_map.get("anchor_date", [""])[0] or "").strip()
-    project_id_val = (qs_map.get("project_id", [""])[0] or "").strip()
-    include_ascii_val = (qs_map.get("include_ascii", ["1"])[0] or "1").strip().lower() not in ("0", "false", "no")
-    compact_sessions_val = (qs_map.get("compact_sessions", ["0"])[0] or "0").strip().lower() in ("1", "true", "yes")
-
-    if not verify_passphrase(supplied_pass):
+    """Authenticate and return /web/api/stats JSON bundle with 20s bounded caching."""
+    if not verify_passphrase(_extract_passphrase(headers)):
         await _send_json_resp(send, 401, {"ok": False, "error": "Invalid spoken deadbolt passphrase."})
         print("[agy-nexus] http=GET rpc=web_stats_unauthorized tool=- status=401 bytes=0 ms=1", flush=True)
         return True
 
-    bundle = await anyio.to_thread.run_sync(
-        functools.partial(
-            build_nexus_stats_bundle,
-            data_dir=AGY_DATA_DIR, brain_dir=AGY_BRAIN_DIR, db_file=AGY_DB_FILE,
-            config_dir=AGY_CONFIG_DIR, bg_dir=AGY_BG_DIR, period=period_val,
-            timeframe=timeframe_val, horizon_mode=horizon_val, offset=offset_val,
-            anchor_date=anchor_val, project_id=project_id_val,
-            include_ascii=include_ascii_val, compact_sessions=compact_sessions_val,
+    qs_map = urllib.parse.parse_qs(raw_qs, keep_blank_values=True) if raw_qs else {}
+    period_val, timeframe_val, horizon_val = _qs_val(qs_map, "period", "current_month"), _qs_val(qs_map, "timeframe"), _qs_val(qs_map, "horizon_mode")
+    try:
+        offset_val = int(_qs_val(qs_map, "offset", "0"))
+    except ValueError:
+        offset_val = 0
+    anchor_val, project_id_val = _qs_val(qs_map, "anchor_date"), _qs_val(qs_map, "project_id")
+    include_ascii_val = _qs_val(qs_map, "include_ascii", "1").lower() not in ("0", "false", "no")
+    compact_sessions_val = _qs_val(qs_map, "compact_sessions", "0").lower() in ("1", "true", "yes")
+    bypass_cache = _qs_val(qs_map, "refresh", "0").lower() in ("1", "true", "yes") or _qs_val(qs_map, "nocache", "0").lower() in ("1", "true", "yes")
+
+    cache_key = _build_stats_cache_key(period_val, timeframe_val, horizon_val, offset_val, anchor_val, project_id_val, include_ascii_val, compact_sessions_val)
+    ok_b = None if bypass_cache else _stats_cache_get(cache_key)
+    if ok_b is None:
+        with _STATS_CACHE_LOCK:
+            gen_before = _STATS_CACHE_GEN
+        bundle = await anyio.to_thread.run_sync(
+            functools.partial(
+                build_nexus_stats_bundle,
+                data_dir=AGY_DATA_DIR, brain_dir=AGY_BRAIN_DIR, db_file=AGY_DB_FILE,
+                config_dir=AGY_CONFIG_DIR, bg_dir=AGY_BG_DIR, period=period_val,
+                timeframe=timeframe_val, horizon_mode=horizon_val, offset=offset_val,
+                anchor_date=anchor_val, project_id=project_id_val,
+                include_ascii=include_ascii_val, compact_sessions=compact_sessions_val,
+            )
         )
-    )
-    ok_b = json.dumps({"ok": True, **bundle}).encode("utf-8")
-    await send({
-        "type": "http.response.start", "status": 200,
-        "headers": [
-            (b"content-type", b"application/json"), (b"content-length", str(len(ok_b)).encode("ascii")),
-            (b"cache-control", b"no-store, no-cache, private"), (b"x-content-type-options", b"nosniff"),
-        ],
-    })
-    await send({"type": "http.response.body", "body": ok_b})
-    elapsed_ms = int((time.time() - t0) * 1000)
+        ok_b = json.dumps({"ok": True, **bundle}).encode("utf-8")
+        _stats_cache_put(cache_key, ok_b, gen_before)
+
+    await _send_json_bytes(send, 200, ok_b)
     safe_period = re.sub(r"[^a-z0-9_-]", "", (timeframe_val or period_val).lower())[:24] or "current_month"
-    print(f"[agy-nexus] http=GET rpc=web_stats tool={safe_period} status=200 bytes={len(ok_b)} ms={elapsed_ms}", flush=True)
+    print(f"[agy-nexus] http=GET rpc=web_stats tool={safe_period} status=200 bytes={len(ok_b)} ms={int((time.time() - t0) * 1000)}", flush=True)
     return True
 
 
@@ -270,22 +423,13 @@ async def _handle_gallery_request(req_path: str, method: str, send: Any) -> bool
         body_b = render_session_gallery_html(gallery_data).encode("utf-8")
     else:
         body_b = render_gallery_error_html(status_code, msg_text).encode("utf-8")
-    await send({
-        "type": "http.response.start",
-        "status": status_code,
-        "headers": [
-            (b"content-type", b"text/html; charset=utf-8"),
-            (b"content-length", str(len(body_b)).encode("ascii")),
-            (b"cache-control", b"no-store, no-cache, private"),
-            (b"x-content-type-options", b"nosniff"),
-            (b"referrer-policy", b"no-referrer"),
-            (
-                b"content-security-policy",
-                b"default-src 'self'; img-src 'self' data:; style-src 'self'; script-src 'self'; base-uri 'none'; frame-ancestors 'none'",
-            ),
-        ],
-    })
-    await send({"type": "http.response.body", "body": b"" if method == "HEAD" else body_b})
+    hdrs = [
+        (b"content-type", b"text/html; charset=utf-8"), (b"content-length", str(len(body_b)).encode("ascii")),
+        (b"cache-control", b"no-store, no-cache, private"), (b"x-content-type-options", b"nosniff"),
+        (b"referrer-policy", b"no-referrer"),
+        (b"content-security-policy", b"default-src 'self'; img-src 'self' data:; style-src 'self'; script-src 'self'; base-uri 'none'; frame-ancestors 'none'"),
+    ]
+    await _send_raw(send, status_code, hdrs, body_b, method)
     return True
 
 
@@ -293,58 +437,56 @@ async def handle_web_request(
     scope: dict[str, Any], receive: Any, send: Any, web_dir: Path,
     req_path: str, method: str, headers: list[tuple[bytes, bytes]], raw_qs: str = "",
 ) -> bool:
-    """Handle /web static assets, media endpoints, and Overwatch JSON APIs."""
+    """Handle /web static assets, auth verify, media endpoints, and Overwatch JSON APIs."""
     t0 = time.time()
-    if method in ("GET", "HEAD") and req_path == "":
-        await send({"type": "http.response.start", "status": 302, "headers": [(b"location", b"/web"), (b"content-length", b"0")]})
-        await send({"type": "http.response.body", "body": b""})
+    clean_path = req_path.rstrip("/")
+    if method in ("GET", "HEAD") and clean_path == "":
+        await _send_raw(send, 302, [(b"location", b"/web"), (b"content-length", b"0")])
+        return True
+
+    if method == "POST" and clean_path.endswith(_WEB_HTML_POST_SUFFIXES):
+        await _read_bounded_body(receive, max_bytes=_AUTH_BODY_MAX_BYTES)
+        if not _SAFE_WEB_POST_RE.fullmatch(clean_path):
+            await _send_json_resp(send, 400, {"ok": False, "error": "Invalid web redirect path."})
+            return True
+        hdrs = [(b"location", clean_path.encode("ascii")), (b"content-length", b"0"), (b"cache-control", b"no-store"), (b"x-content-type-options", b"nosniff")]
+        await _send_raw(send, 303, hdrs)
         return True
 
     if method in ("GET", "HEAD"):
         target_html: Path | None = None
-        if req_path.endswith("/web/v9") or req_path.endswith("/web/v9/index.html"):
+        if clean_path.endswith(("/web/v9", "/web/v9/index.html")):
             target_html = web_dir / "v9" / "index.html"
-        elif req_path.endswith("/web") or req_path.endswith("/web/index.html"):
+        elif clean_path.endswith(("/web", "/web/index.html")):
             target_html = web_dir / "index.html"
         if target_html is not None:
-            html_bytes = target_html.read_bytes() if target_html.is_file() else b"<h1>Dashboard not found</h1>"
-            await send({
-                "type": "http.response.start", "status": 200,
-                "headers": [
-                    (b"content-type", b"text/html; charset=utf-8"),
-                    (b"content-length", str(len(html_bytes)).encode("ascii")),
-                    (b"cache-control", b"no-store, no-cache, must-revalidate"),
-                ],
-            })
-            await send({"type": "http.response.body", "body": b"" if method == "HEAD" else html_bytes})
+            html_bytes = _render_tagged_html(target_html, _get_web_asset_tag(web_dir))
+            hdrs = [(b"content-type", b"text/html; charset=utf-8"), (b"content-length", str(len(html_bytes)).encode("ascii")), (b"cache-control", b"no-store, no-cache, must-revalidate")]
+            await _send_raw(send, 200, hdrs, html_bytes, method)
             print(f"[agy-nexus] http={method} rpc=web_ui tool=- status=200 bytes={len(html_bytes)} ms=1", flush=True)
             return True
 
-    if "/web/api/catalog/" in req_path:
-        return await _handle_catalog_api(headers, req_path, method, raw_qs, send)
-
-    if method in ("GET", "HEAD") and ("/web/gallery/" in req_path or req_path.endswith("/web/gallery")):
+    if clean_path.endswith(("/web/api/auth/verify", "/web/api/unlock")):
+        return await _handle_auth_verify(headers, method, receive, t0, send)
+    if "/web/api/catalog/" in clean_path:
+        return await _handle_catalog_api(headers, clean_path, method, raw_qs, send)
+    if method in ("GET", "HEAD") and ("/web/gallery/" in clean_path or clean_path.endswith("/web/gallery")):
         return await _handle_gallery_request(req_path, method, send)
-
-    if method in ("GET", "HEAD") and "/web/" in req_path and not req_path.endswith("/web/api/stats"):
+    if method in ("GET", "HEAD") and clean_path.endswith("/web/api/relay"):
+        return await handle_relay_api_request(headers, raw_qs, t0, send, method=method)
+    if method in ("GET", "HEAD") and "/web/" in req_path and not clean_path.endswith(("/web/api/stats", "/web/api/relay")):
         if await _serve_static_or_media(web_dir, req_path, method, send):
             return True
-
-    if ("/api/workspace/" in req_path or "/api/sessions/" in req_path) and not req_path.endswith("/upload"):
+    if ("/api/workspace/" in req_path or "/api/sessions/" in req_path) and not clean_path.endswith("/upload"):
         await handle_bucket_api_request(scope, receive, send, req_path, method, headers, raw_qs=raw_qs)
         return True
-
-    if method == "POST" and ("/api/sessions/" in req_path and req_path.endswith("/upload")):
-        m_conv = re.search(r"/api/sessions/([^/]+)/upload$", req_path)
-        if m_conv:
+    if method == "POST" and ("/api/sessions/" in req_path and clean_path.endswith("/upload")):
+        if m_conv := re.search(r"/api/sessions/([^/]+)/upload$", clean_path):
             conv_id_req = m_conv.group(1).strip()
             await handle_session_upload_request(scope, receive, send, conv_id_req, headers)
-            elapsed_ms = int((time.time() - t0) * 1000)
             safe_conv = re.sub(r"[^A-Za-z0-9_-]", "", conv_id_req)[:48] or "invalid"
-            print(f"[agy-nexus] http=POST rpc=session_upload conv={safe_conv} ms={elapsed_ms}", flush=True)
+            print(f"[agy-nexus] http=POST rpc=session_upload conv={safe_conv} ms={int((time.time() - t0) * 1000)}", flush=True)
             return True
-
-    if method in ("GET", "POST") and req_path.endswith("/web/api/stats"):
+    if method in ("GET", "POST") and clean_path.endswith("/web/api/stats"):
         return await _handle_web_stats(headers, raw_qs, t0, send)
-
     return False

@@ -21,6 +21,7 @@ from agy_nexus.config import (
     get_antigravity_config_repo,
     get_workspace_pillar_roots,
 )
+from agy_nexus.lane_guard import is_archived_project_record, is_archived_workspace_path
 from agy_nexus.media_discovery import parse_iso_epoch
 from agy_nexus.stats import extract_pending_approval
 from agy_nexus.uploads import validate_conv_id
@@ -66,17 +67,25 @@ def _load_projects_map() -> dict[str, dict[str, Any]]:
     for pfile in sorted(proj_dir.glob("*.json")):
         try:
             data = json.loads(pfile.read_text(encoding="utf-8"))
+            if not isinstance(data, dict):
+                continue
             pid = str(data.get("id") or pfile.stem)
             name = str(data.get("name") or pid)
-            paths: list[str] = []
-            for res in data.get("projectResources", {}).get("resources", []):
+            raw_paths: list[str] = []
+            for res in (data.get("projectResources") or {}).get("resources") or []:
+                if not isinstance(res, dict):
+                    continue
+                git_folder = res.get("gitFolder") or {}
                 uri = (
-                    res.get("gitFolder", {}).get("folderUri")
+                    (git_folder.get("folderUri") if isinstance(git_folder, dict) else "")
                     or res.get("folderUri")
                     or ""
                 )
                 if uri:
-                    paths.append(uri.replace("file://", "").rstrip("/"))
+                    raw_paths.append(str(uri).replace("file://", "").rstrip("/"))
+            if is_archived_project_record(data, raw_paths):
+                continue
+            paths = [p for p in raw_paths if not is_archived_workspace_path(p)]
             proj_map[pid] = {
                 "project_id": pid,
                 "name": name,

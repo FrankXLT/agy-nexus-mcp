@@ -242,6 +242,17 @@ def build_subagent_list_rows(
     return out
 
 
+def _normalize_pool_label(pool: str, pool_key: str) -> str:
+    """Normalize pool display labels (e.g. 'Google 20x'/'Partner 1x') to clean 'Google' or 'Partner'."""
+    p_clean = pool.strip()
+    p_low, pk_low = p_clean.lower(), pool_key.strip().lower()
+    if pk_low == "google" or "google" in p_low:
+        return "Google"
+    if pk_low in ("claude", "partner", "openai") or "partner" in p_low or "claude" in p_low:
+        return "Partner"
+    return p_clean or "Unknown"
+
+
 def build_model_comparison_rows(
     agg: dict[str, Any],
     quota_info: dict[str, Any],
@@ -256,7 +267,7 @@ def build_model_comparison_rows(
     bg_dir: Any,
 ) -> list[dict[str, Any]]:
     """Build 8-model workload comparison rows including token/cost shares and trailing-24h metrics."""
-    targets = quota_info["target_model_allocation"]
+    targets = quota_info.get("target_model_allocation") or {}
     tot_calls = max(1, sum(int(v) for v in agg["model_totals"].values()))
     tot_tokens = max(1, sum(int(v) for v in agg["model_tokens"].values()))
     tot_cost = max(1, sum(int(v) for v in agg["model_cost"].values()))
@@ -277,11 +288,13 @@ def build_model_comparison_rows(
         l24_st = sum_slots_in_set(agg["s1_mod_steps"].get(mk), l24_slots) if has_l24 else None
         l24_tk = sum_slots_in_set(agg["s1_mod_toks"].get(mk), l24_slots) if has_l24 else None
         l24_cm = sum_slots_in_set(agg["s1_mod_cost"].get(mk), l24_slots) if has_l24 else None
+        pool_key = str(tm.get("pool_key") or sp.get("pool_key") or "google")
+        pool_raw = str(tm.get("pool") or sp.get("pool_label") or "Unknown")
         out.append({
             "model_key": mk, "label": str(tm.get("label") or sp.get("label") or mk),
             "short_label": str(sp.get("short_label") or short_labels.get(mk, mk)),
-            "pool": str(tm.get("pool") or sp.get("pool_label") or "Unknown"),
-            "pool_key": str(tm.get("pool_key") or sp.get("pool_key") or "google"),
+            "pool": _normalize_pool_label(pool_raw, pool_key),
+            "pool_key": pool_key,
             "quota_group": str(tm.get("quota_group") or sp.get("quota_group") or "Gemini Models"),
             "rate_label": f"${epoch['input_micros'] / 1_000_000:.2f}/${epoch['output_micros'] / 1_000_000:.2f}",
             "actual_calls": ac, "est_tokens": tk_m, "cost_usd_micros": cm_m,

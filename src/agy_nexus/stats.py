@@ -13,69 +13,32 @@ from agy_nexus.ascii_default import render_ascii_default, render_ascii_quick
 from agy_nexus.ascii_rich import render_ascii_rich
 from . import __version__
 from .code_health import get_code_health_summary
-from agy_nexus.cost_ledger import (
-    compute_hourly_whiskers,
-    load_cost_ledger,
-    merge_and_persist_cost_ledger,
-    read_model_drift_status,
-)
+from agy_nexus.cost_ledger import compute_hourly_whiskers, load_cost_ledger, merge_and_persist_cost_ledger, read_model_drift_status
 from agy_nexus.model_pricing import (
-    build_billing_comparison,
-    compute_step_cost_micros,
-    get_canonical_model_keys,
-    get_model_specs_map,
-    resolve_rate_epoch,
-    split_estimated_tokens,
+    build_billing_comparison, build_calibrator_and_sync_billing, compute_step_cost_micros,
+    get_canonical_model_keys, get_model_specs_map, resolve_rate_epoch, split_estimated_tokens,
 )
 from agy_nexus.project_stats import (
-    build_fleet_project_index,
-    build_project_scope_payload,
-    build_project_sessions_series,
-    compact_project_hierarchy_sessions,
-    filter_project_conversations,
-    resolve_target_project_id,
+    build_fleet_project_index, build_project_scope_payload, build_project_sessions_series,
+    compact_project_hierarchy_sessions, filter_project_conversations, resolve_target_project_id,
 )
 from agy_nexus.catalog_report import build_unmapped_issue_url, finalize_unmapped_models
 from agy_nexus.catalog_sync import get_catalog_sync_status
 from agy_nexus.retirement import is_session_retired
 from agy_nexus.stats_aggregator import (
-    fold_live_conversations,
-    fold_orphaned_and_archived,
-    init_agg_state,
-    load_agent_role_specs,
-    load_agent_target_map,
-    load_db_conversations,
+    fold_live_conversations, fold_orphaned_and_archived, init_agg_state,
+    load_agent_role_specs, load_agent_target_map, load_db_conversations,
 )
-from agy_nexus.stats_metrics import (
-    build_model_comparison_rows,
-    build_subagent_list_rows,
-    compute_pool_window_burn,
-    compute_trailing_24h_slots,
-)
-from agy_nexus.stats_series import (
-    MODEL_SHORT_LABELS,
-    build_series_and_project_hierarchy,
-    load_projects_meta,
-    resolve_root_conversation,
-    resolve_subagent_model,
-)
+from agy_nexus.stats_metrics import build_model_comparison_rows, build_subagent_list_rows, compute_pool_window_burn, compute_trailing_24h_slots
+from agy_nexus.stats_series import MODEL_SHORT_LABELS, build_series_and_project_hierarchy, load_projects_meta, resolve_root_conversation, resolve_subagent_model
+from agy_nexus.ls_quota_probe import read_quota_snapshot
+from agy_nexus.quota_burndown import build_burndown_payload, merge_burndown_observations, propagate_previous_remaining_to_pools, update_snapshot_burndown
 from agy_nexus.telemetry_scanner import (
-    CACHE_VERSION,
-    DISPLAY_TZ,
-    MAX_WIRE_RING,
-    MODEL_TARGET_ALLOCATION,
-    WIRE_TELEMETRY_RING,
-    classify_model_key,
-    detect_product_name,
-    extract_pending_approval,
-    get_live_quota_and_pool_status,
-    get_wire_telemetry_summary,
-    normalize_workspace_name,
-    record_wire_telemetry,
-    scan_transcript_stats,
-    to_1h_slot,
-    to_4h_slot,
+    CACHE_VERSION, DISPLAY_TZ, MAX_WIRE_RING, MODEL_TARGET_ALLOCATION, WIRE_TELEMETRY_RING,
+    classify_model_key, detect_product_name, extract_pending_approval, get_live_quota_and_pool_status,
+    get_wire_telemetry_summary, normalize_workspace_name, record_wire_telemetry, scan_transcript_stats, to_1h_slot, to_4h_slot,
 )
+from agy_nexus.usage_calibrator import load_calibrator_store
 
 __all__ = [
     "CACHE_VERSION", "MAX_WIRE_RING", "MODEL_TARGET_ALLOCATION", "WIRE_TELEMETRY_RING",
@@ -259,6 +222,34 @@ def _attach_pool_burn_and_shares(
         po.update(burn_map.get(pk) or {})
 
 
+def _attach_burndown_and_prev_remaining(
+    quota_info: dict[str, Any], *, base_data: Path | None, bg_dir: Path | None,
+) -> None:
+    """Populate quota_and_pools['burndown'] and previous_remaining_pct without overwriting richer snapshot history."""
+    if not isinstance(quota_info, dict):
+        return
+    snap_doc = read_quota_snapshot(bg_dir) if bg_dir else None
+    lq = quota_info.get("live_quota") if isinstance(quota_info.get("live_quota"), dict) else {}
+    if isinstance(snap_doc, dict) and snap_doc.get("state") != "UNAVAILABLE":
+        if lq.get("source") == "host_snapshot" or not quota_info.get("pools"):
+            base_snap = snap_doc
+        else:
+            stale_keys = ("last_live_epoch", "captured_epoch", "last_live_at", "checked_epoch", "checked_at", "burndown", "client_model_configs")
+            cand = {k: v for k, v in snap_doc.items() if k not in stale_keys}
+            cand["pools"] = quota_info.get("pools") or snap_doc.get("pools")
+            cand["ls_alive"] = lq.get("ls_alive", snap_doc.get("ls_alive", True))
+            if lq.get("captured_at"):
+                cand["captured_at"] = lq["captured_at"]
+                cand["last_live_at"] = lq["captured_at"]
+            base_snap = update_snapshot_burndown(cand, snap_doc)
+    else:
+        base_snap = {**quota_info, "ls_alive": lq.get("ls_alive", True)}
+    cal_doc = load_calibrator_store(base_data)
+    merged_snap = merge_burndown_observations(base_snap, cal_doc)
+    quota_info["burndown"] = build_burndown_payload(merged_snap, cal_doc)
+    propagate_previous_remaining_to_pools(quota_info.setdefault("pools", {}), merged_snap)
+
+
 def build_nexus_stats_bundle(
     brain_dir: Path | None = None, db_file: Path | None = None, agy_config_dir: Path | None = None,
     bg_dir: Path | None = None, period: str = "last_90d", *, style: str = "default",
@@ -355,7 +346,7 @@ def build_nexus_stats_bundle(
         target_pid=target_pid, archived_convs=archived_convs, sess_s1_steps=sess_s1_steps, sess_s1_toks=sess_s1_toks,
         sess_s1_cost=sess_s1_cost, start_d=start_d, end_d=end_d, today=today, now_loc=now_loc, anchor=anchor, pk=pk,
         p_label=p_label, s_iso=s_iso, e_iso=e_iso, tf=tf, hm=hm, offset=offset, style=style, bg_dir=bg_dir,
-        include_ascii=include_ascii, base_data=base_data,
+        include_ascii=include_ascii, base_data=base_data, config_dir=agy_config_dir, full_conv_cache=full_conv_cache, ledger=ledger,
     )
 
 
@@ -367,7 +358,8 @@ def _assemble_stats_output(
     sess_s1_toks: dict[str, dict[str, int]], sess_s1_cost: dict[str, dict[str, int]],
     start_d: date, end_d: date, today: date, now_loc: datetime, anchor: date,
     pk: str, p_label: str, s_iso: str, e_iso: str, tf: str, hm: str, offset: int,
-    style: str, bg_dir: Path, include_ascii: bool, base_data: Path | None = None,
+    style: str, bg_dir: Path, include_ascii: bool, base_data: Path | None = None, config_dir: Path | None = None,
+    full_conv_cache: dict[str, dict[str, Any]] | None = None, ledger: dict[str, Any] | None = None,
 ) -> dict[str, Any]:
     win_cost_micros = max(int(tbl["win_cost_sum"]), sum(int(v) for v in agg["model_cost"].values()))
     win_fore_micros = max(win_cost_micros, sum(int(v) for v in agg["model_fore"].values()))
@@ -379,8 +371,15 @@ def _assemble_stats_output(
     hourly_whiskers = compute_hourly_whiskers(agg["s1_tot_steps"], agg["s1_tot_toks"], agg["s1_tot_cost"], start_d, end_d, today, now_loc.hour)
     billing_cmp = build_billing_comparison(
         win_cost_micros, win_fore_micros, window_days=max(1, (end_d - start_d).days + 1),
-        active_days=tbl["active_days"], active_profile=str(quota_info.get("active_tier_profile") or quota_info.get("active_profile") or "ultra-20x"), drift_status=drift_status,
+        active_days=tbl["active_days"], active_profile=str(quota_info.get("active_tier_profile") or quota_info.get("active_profile") or "ultra-20x"),
+        drift_status=drift_status, model_token_splits=tbl["model_comp"], total_tokens=tbl["win_tokens_sum"], date_iso=e_iso, bg_dir=bg_dir,
     )
+    cal_summary = build_calibrator_and_sync_billing(
+        agg=agg, tbl=tbl, quota_info=quota_info, billing_cmp=billing_cmp,
+        base_data=base_data, config_dir=config_dir, bg_dir=bg_dir, today=today, end_d=end_d, e_iso=e_iso, target_pid=target_pid,
+        full_conv_cache=full_conv_cache, ledger=ledger,
+    )
+    _attach_burndown_and_prev_remaining(quota_info, base_data=base_data, bg_dir=bg_dir)
     win_cost_usd = round(win_cost_micros / 1_000_000.0, 2)
     kpis_obj = {
         "total_conversations": parent_cnt, "total_subagents_spawned": sum(v["runs"] for v in agg["subagent_roles"].values()),
@@ -411,7 +410,7 @@ def _assemble_stats_output(
         "velocity_series": series_pkg["velocity_series"], "model_series": series_pkg["model_series"],
         "workspace_series": series_pkg["workspace_series"], "subagent_series": series_pkg["subagent_series"],
         "project_hierarchy": p_hier, "heatmap_series": heatmap_series, "hourly_whiskers": hourly_whiskers,
-        "billing_comparison": billing_cmp, "model_drift_status": drift_status,
+        "billing_comparison": billing_cmp, "usage_calibrator": cal_summary, "model_drift_status": drift_status,
         "wire_telemetry": get_wire_telemetry_summary(bg_dir, limit=15),
         "routing_telemetry": tree_bundle.get("routing_telemetry", {}), "backup_321": tree_bundle.get("backup_321", {}),
         "code_health": get_code_health_summary(),
@@ -430,7 +429,6 @@ def _assemble_stats_output(
         bundle["ascii_report_default"], bundle["ascii_report_quick"], bundle["ascii_report_rich"] = render_ascii_default(bundle), render_ascii_quick(bundle), render_ascii_rich(bundle)
         bundle["ascii_mobile_dashboard"] = bundle["ascii_mobile_report"] = render_ascii_stats(bundle, style=style)
     return bundle
-
 
 
 get_quota_and_stats_bundle = build_nexus_stats_bundle

@@ -11,20 +11,13 @@ Produces a completely self-contained, zero-backend static bundle in `build/gh-pa
 """
 from __future__ import annotations
 
-import argparse
-import hashlib
-import json
-import re
-import shutil
-import struct
-import sys
+import argparse, hashlib, json, re, shutil, struct, sys, tempfile
 from pathlib import Path
 from typing import Any
 
 REPO_ROOT = Path(__file__).resolve().parent.parent
-SRC_DIR = REPO_ROOT / "src"
-if str(SRC_DIR) not in sys.path:
-    sys.path.insert(0, str(SRC_DIR))
+if str(REPO_ROOT / "src") not in sys.path:
+    sys.path.insert(0, str(REPO_ROOT / "src"))
 
 from agy_nexus import __version__  # noqa: E402
 
@@ -35,28 +28,20 @@ _PACING_SCAN_EXTS = frozenset({".html", ".js", ".css", ".md"})
 _BANNED_PACING_TERMS = ("quota pacing", "quota-pacing", "weekly pacing", "partner_weekly_pacing")
 _ALLOWED_PUBLIC_STRINGS = (
     "https://github.com/FrankXLT/agy-nexus-mcp.git", "https://github.com/FrankXLT/agy-nexus-mcp", "github.com/FrankXLT/agy-nexus-mcp", "raw.githubusercontent.com/FrankXLT/agy-nexus-mcp",
-    "https://FrankXLT.github.io/agy-nexus-mcp", "FrankXLT.github.io/agy-nexus-mcp", "io.github.FrankXLT/agy-nexus-mcp",
-    "ghcr.io/frankxlt/agy-nexus-mcp", "FrankXLT/agy-nexus-mcp", "https://github.com/FrankXLT/quiet-ui-skills",
-    "https://github.com/FrankXLT", "@FrankXLT",
-    "https://projects.oaworkbench.org/quiet-ui-skills/", "https://projects.oaworkbench.org/mcp-adv-netutils/",
-    "https://projects.oaworkbench.org/search-index.json", "https://projects.oaworkbench.org/quiet-ui-skills/search-index.json",
-    "https://projects.oaworkbench.org/mcp-adv-netutils/search-index.json", "https://projects.oaworkbench.org", "projects.oaworkbench.org",
-    "https://oaworkbench.org/search-index.json", "https://oaworkbench.org", "oaworkbench.org",
-    "https://learn.oaworkbench.org/search-index.json", "https://learn.oaworkbench.org", "learn.oaworkbench.org",
-    "https://research.oaworkbench.org/search-index.json", "https://research.oaworkbench.org", "research.oaworkbench.org",
-    "https://www.oaworkbench.org", "www.oaworkbench.org",
+    "https://FrankXLT.github.io/agy-nexus-mcp", "FrankXLT.github.io/agy-nexus-mcp", "io.github.FrankXLT/agy-nexus-mcp", "ghcr.io/frankxlt/agy-nexus-mcp", "FrankXLT/agy-nexus-mcp",
+    "https://github.com/FrankXLT/quiet-ui-skills", "https://github.com/FrankXLT", "@FrankXLT", "https://projects.oaworkbench.org/quiet-ui-skills/",
+    "https://projects.oaworkbench.org/mcp-adv-netutils/", "https://projects.oaworkbench.org/search-index.json", "https://projects.oaworkbench.org/quiet-ui-skills/search-index.json",
+    "https://projects.oaworkbench.org/mcp-adv-netutils/search-index.json", "https://projects.oaworkbench.org", "projects.oaworkbench.org", "https://oaworkbench.org/search-index.json",
+    "https://oaworkbench.org", "oaworkbench.org", "https://learn.oaworkbench.org/search-index.json", "https://learn.oaworkbench.org", "learn.oaworkbench.org",
+    "https://research.oaworkbench.org/search-index.json", "https://research.oaworkbench.org", "research.oaworkbench.org", "https://www.oaworkbench.org", "www.oaworkbench.org",
     "@users.noreply.github.com", "/home/dev/", "/home/dev", "selftest_runner.py", "google-nexus 27.8%",
 )
 _BANNED_HASHES = frozenset({
-    "d3b2fffdf371", "7e4712893a83", "b69a2bdcf5ff", "c79698445329", "c96d8cec0414",
-    "706b7e095944", "5ee3540e48a0", "6f85b417c3da", "03aac20b09f0", "e4618e9965fa",
-    "0bcd728f4324", "1cca6683e2c3", "6ab73f5201aa", "fdab4c070761", "68ed130a8c40",
-    "870cda499a7c", "855b121cc8bb", "2f23e841e448", "81df0b8858d1", "d6ae5d4f33c5",
-    "e25f1cb29a5e", "a6e9ab25d0a2", "5639308b1ddd", "5c61d4f74fd5", "251615180347",
-    "51f3746109d1", "d14f94143998", "d7b198e6b435", "8a802bc9956a", "43a90bfe213e",
-    "13398c7a9455", "8c214ac536b7", "2a6574634363", "b1426473816d", "8ba6d143eee8",
-    "07a07ff2a800", "d98970309b28", "ce29c26322ab", "fa232a37422c", "ac56ac1145af",
-    "29478196cd2c", "2279a2478c30", "ace3ceff4857", "a955b9f5c160",
+    "d3b2fffdf371", "7e4712893a83", "b69a2bdcf5ff", "c79698445329", "c96d8cec0414", "706b7e095944", "5ee3540e48a0", "6f85b417c3da", "03aac20b09f0",
+    "e4618e9965fa", "0bcd728f4324", "1cca6683e2c3", "6ab73f5201aa", "fdab4c070761", "68ed130a8c40", "870cda499a7c", "855b121cc8bb", "2f23e841e448",
+    "81df0b8858d1", "d6ae5d4f33c5", "e25f1cb29a5e", "a6e9ab25d0a2", "5639308b1ddd", "5c61d4f74fd5", "251615180347", "51f3746109d1", "d14f94143998",
+    "d7b198e6b435", "8a802bc9956a", "43a90bfe213e", "13398c7a9455", "8c214ac536b7", "2a6574634363", "b1426473816d", "8ba6d143eee8", "07a07ff2a800",
+    "d98970309b28", "ce29c26322ab", "fa232a37422c", "ac56ac1145af", "29478196cd2c", "2279a2478c30", "ace3ceff4857", "a955b9f5c160",
 })
 
 
@@ -65,23 +50,20 @@ def _h12(raw: str) -> str:
 
 
 def _pick_featured_sessions(ws_tree: dict[str, Any]) -> list[tuple[dict[str, Any], dict[str, Any]]]:
-    picked: list[tuple[dict[str, Any], dict[str, Any]]] = []
-    seen_cids: set[str] = set()
+    picked, seen_cids = [], set()
     preferred = ("AGY Nexus MCP", "Net Topology ANMS", "Stem Curriculum Lab", "Home Telemetry Bus")
-    projs = list(ws_tree.get("projects") or [])
-    ordered = sorted(projs, key=lambda p: (0 if p.get("project_name") in preferred else 1, -float(p.get("last_updated_ts") or 0)))
+    ordered = sorted(list(ws_tree.get("projects") or []), key=lambda p: (0 if p.get("project_name") in preferred else 1, -float(p.get("last_updated_ts") or 0)))
     for proj in ordered:
         sessions = proj.get("sessions") or []
         if not sessions:
             continue
         sess = sessions[0]
         cid = str(sess.get("conversation_id") or "")
-        if not cid or cid in seen_cids:
-            continue
-        seen_cids.add(cid)
-        picked.append((proj, sess))
-        if len(picked) >= 4:
-            break
+        if cid and cid not in seen_cids:
+            seen_cids.add(cid)
+            picked.append((proj, sess))
+            if len(picked) >= 4:
+                break
     return picked
 
 
@@ -91,48 +73,39 @@ def _render_session_markdown_docs(
     pname = str(proj.get("project_name") or "Workspace Project")
     title = str(sess.get("title") or f"{pname} Architecture Session")
     ws_path = str(sess.get("workspace_path") or "/home/dev/agentic_workspace/projects/telemetry-pipeline")
-    repo_slug = Path(ws_path).name or "telemetry-pipeline"
-    steps = int(sess.get("step_count") or 180)
-    mtd_cost = float(kpi_mtd.get("window_cost_usd") or 0.0)
-    d90_steps = int(kpi_90d.get("window_steps") or 0)
-    docs: dict[str, str] = {}
-    docs["task.md"] = (
-        f"# {title}\n\n"
-        f"- **Repository**: `{repo_slug}` (`{ws_path}`)\n"
-        f"- **Session Window**: {steps:,} steps · `{sess.get('relative_age', 'recent')}` · Posture `{sess.get('rollover_posture', 'FRESH')}`\n\n"
-        "## Execution Checklist\n"
-        "- [x] Sync Quiet UI v9.3.0 tokens & zero-CDN ECharts adapters\n"
-        "- [x] Reconcile 8-model effective-dated micro-USD ledger (`CACHE_VERSION = 8`)\n"
-        "- [x] Verify active-day hourly whisker distributions (`Min / Avg / Max + Last 24h`)\n"
-        "- [x] Validate responsive Analytics (`390px / 820px / 1440px`) and Workspace captures\n"
-    )
-    docs["implementation_plan.md"] = (
-        f"# Implementation Plan — {pname}\n\n"
-        "## Architecture Summary\n"
-        f"Cohesive modular rollout for `{repo_slug}` grounded in live 90-day fleet throughput "
-        f"(`{d90_steps:,}` steps fleet-wide, MTD API equivalent `${mtd_cost:,.2f}`).\n\n"
-        "| Module | Budget | Verification |\n"
-        "| :--- | :---: | :--- |\n"
-        "| `v9_analytics.js` | <= 500L | Pool reconciliation & KPI parity |\n"
-        "| `v9_charts.js` | <= 500L | ECharts active-day whisker & slot scaling |\n"
-        "| `v9_workspace.js` | <= 500L | Split doc reader & capture gallery |\n\n"
-        "> [!NOTE]\n"
-        "> All private repository identifiers, endpoints, and session UUIDs in this preview are SHA-256 aliased.\n"
-    )
-    thumb_map = ("demo_thumb_desktop.png", "demo_thumb_workspace.png", "demo_thumb_foldable.png", "demo_thumb_mobile.png")
-    thumb_name = thumb_map[idx % len(thumb_map)]
-    docs["walkthrough.md"] = (
-        f"# Verification Walkthrough — {pname}\n\n"
-        "## Visual & Telemetry Verification\n"
-        f"Rendered and verified clean DOM geometry without horizontal overflow.\n\n"
-        f"![{pname} Studio Capture](./{thumb_name})\n\n"
-        "- **Modular Hygiene**: Every Python and frontend module remains `<= 500` lines.\n"
-        "- **Dual-Pool Tracking**: Separates Google 20x Pool vs Partner 1x Pool quotas.\n"
-    )
+    repo_slug, steps = Path(ws_path).name or "telemetry-pipeline", int(sess.get("step_count") or 180)
+    mtd_cost, d90_steps = float(kpi_mtd.get("window_cost_usd") or 0.0), int(kpi_90d.get("window_steps") or 0)
+    thumb_name = ("demo_thumb_desktop.png", "demo_thumb_workspace.png", "demo_thumb_foldable.png", "demo_thumb_mobile.png")[idx % 4]
+    docs: dict[str, str] = {
+        "task.md": (
+            f"# {title}\n\n- **Repository**: `{repo_slug}` (`{ws_path}`)\n"
+            f"- **Session Window**: {steps:,} steps · `{sess.get('relative_age', 'recent')}` · Posture `{sess.get('rollover_posture', 'FRESH')}`\n\n"
+            "## Execution Checklist\n"
+            "- [x] Sync Quiet UI v9.3.0 tokens & zero-CDN ECharts adapters\n"
+            "- [x] Reconcile 8-model effective-dated micro-USD ledger (`CACHE_VERSION = 8`)\n"
+            "- [x] Verify active-day hourly whisker distributions (`Min / Avg / Max + Last 24h`)\n"
+            "- [x] Validate responsive Analytics (`390px / 820px / 1440px`) and Workspace captures\n"
+        ),
+        "implementation_plan.md": (
+            f"# Implementation Plan — {pname}\n\n## Architecture Summary\n"
+            f"Cohesive modular rollout for `{repo_slug}` grounded in live 90-day fleet throughput "
+            f"(`{d90_steps:,}` steps fleet-wide, MTD API equivalent `${mtd_cost:,.2f}`).\n\n"
+            "| Module | Budget | Verification |\n| :--- | :---: | :--- |\n"
+            "| `v9_analytics.js` | <= 500L | Pool reconciliation & KPI parity |\n"
+            "| `v9_charts.js` | <= 500L | ECharts active-day whisker & slot scaling |\n"
+            "| `v9_workspace.js` | <= 500L | Split doc reader & capture gallery |\n\n"
+            "> [!NOTE]\n> All private repository identifiers, endpoints, and session UUIDs in this preview are SHA-256 aliased.\n"
+        ),
+        "walkthrough.md": (
+            f"# Verification Walkthrough — {pname}\n\n## Visual & Telemetry Verification\n"
+            f"Rendered and verified clean DOM geometry without horizontal overflow.\n\n![{pname} Studio Capture](./{thumb_name})\n\n"
+            "- **Modular Hygiene**: Every Python and frontend module remains `<= 500` lines.\n"
+            "- **Dual-Pool Tracking**: Separates Google 20x Pool vs Partner 1x Pool quotas.\n"
+        ),
+    }
     if idx == 0:
         docs["scratch/gemini_research_handoff.md"] = (
-            f"# Session Handoff — {repo_slug}-40\n\n"
-            "- **Execution Mode**: `plan` (`stage & preview`)\n"
+            f"# Session Handoff — {repo_slug}-40\n\n- **Execution Mode**: `plan` (`stage & preview`)\n"
             "- **Artifact Scope**: Interactive GitHub Pages bundle & static Workspace docs\n"
             "- **Status**: Passed static hygiene, JS syntax check, and 0-leak privacy gate.\n"
         )
@@ -141,41 +114,18 @@ def _render_session_markdown_docs(
 
 def build_demo_sessions(dp: Any, ws_tree: dict[str, Any], bundles: dict[str, Any]) -> dict[str, Any]:
     """Attach 3-4 depersonalized bundled Workspace sessions with rich artifacts and captures."""
-    kpi_mtd = (bundles.get("current_month") or {}).get("kpis") or {}
-    kpi_90d = (bundles.get("last_90d") or {}).get("kpis") or {}
-    thumb_specs = [
-        ("demo_thumb_desktop.png", "desktop_analytics_1440x900.png", "desktop", 1440, 900),
-        ("demo_thumb_workspace.png", "workspace_split_reader.png", "desktop", 1440, 900),
-        ("demo_thumb_foldable.png", "foldable_unfolded_820x1080.png", "foldable", 820, 1080),
-        ("demo_thumb_mobile.png", "mobile_viewport_390x844.png", "mobile", 390, 844),
-    ]
+    kpi_mtd, kpi_90d = ((bundles.get("current_month") or {}).get("kpis") or {}), ((bundles.get("last_90d") or {}).get("kpis") or {})
+    thumb_specs = [("demo_thumb_desktop.png", "desktop_analytics_1440x900.png", "desktop", 1440, 900), ("demo_thumb_workspace.png", "workspace_split_reader.png", "desktop", 1440, 900), ("demo_thumb_foldable.png", "foldable_unfolded_820x1080.png", "foldable", 820, 1080), ("demo_thumb_mobile.png", "mobile_viewport_390x844.png", "mobile", 390, 844)]
     out: dict[str, Any] = {}
     for idx, (proj, sess) in enumerate(_pick_featured_sessions(ws_tree)):
-        cid = str(sess["conversation_id"])
-        ws_path = str(sess.get("workspace_path") or "")
-        repo_slug = Path(ws_path).name or "telemetry-pipeline"
-        raw_docs = _render_session_markdown_docs(proj, sess, idx, kpi_mtd, kpi_90d)
-        clean_docs = {k: dp.scrub_text(v) for k, v in raw_docs.items()}
+        cid, repo_slug = str(sess["conversation_id"]), Path(str(sess.get("workspace_path") or "")).name or "telemetry-pipeline"
+        clean_docs = {k: dp.scrub_text(v) for k, v in _render_session_markdown_docs(proj, sess, idx, kpi_mtd, kpi_90d).items()}
         artifacts = [{"name": k.split("/")[-1], "rel_path": k, "size": len(v), "type": "artifact"} for k, v in clean_docs.items()]
         rotated = thumb_specs[idx % len(thumb_specs) :] + thumb_specs[: idx % len(thumb_specs)]
-        visuals = [
-            {
-                "name": name, "scope": f"demo-{cid}", "rel_path": name, "category": cat,
-                "size": 64000, "width": w, "height": h, "asset_rel": rel,
-            }
-            for rel, name, cat, w, h in rotated
-        ]
-        repo_assets = [{
-            "name": "code-health-watchlist.png", "scope": "repo-demo",
-            "rel_path": "docs/assets/code-health-watchlist.png", "category": "repo_asset",
-            "size": 51200, "width": 960, "height": 600, "asset_rel": "demo_thumb_health.png",
-        }]
-        out[cid] = {
-            "repo_slug": repo_slug, "artifacts": artifacts, "uploads": [],
-            "visual_artifacts": visuals, "repo_visual_assets": repo_assets, "files": clean_docs,
-        }
-        sess["capture_count"] = len(visuals)
-        sess["artifacts"] = artifacts
+        visuals = [{"name": name, "scope": f"demo-{cid}", "rel_path": name, "category": cat, "size": 64000, "width": w, "height": h, "asset_rel": rel} for rel, name, cat, w, h in rotated]
+        repo_assets = [{"name": "code-health-watchlist.png", "scope": "repo-demo", "rel_path": "docs/assets/code-health-watchlist.png", "category": "repo_asset", "size": 51200, "width": 960, "height": 600, "asset_rel": "demo_thumb_health.png"}]
+        out[cid] = {"repo_slug": repo_slug, "artifacts": artifacts, "uploads": [], "visual_artifacts": visuals, "repo_visual_assets": repo_assets, "files": clean_docs}
+        sess["capture_count"], sess["artifacts"] = len(visuals), artifacts
     return out
 
 
@@ -189,55 +139,90 @@ def _sanitized_burn(raw: Any, fb_steps: int, fb_tok: int, fb_usd: float, src: st
     }
 
 
+def _sanitized_prev_rem(raw_bkt: dict[str, Any], rem_pct: float, default_delta: float) -> float:
+    pv = raw_bkt.get("previous_remaining_pct")
+    if pv is not None and not isinstance(pv, bool):
+        try:
+            return round(max(0.0, min(100.0, float(pv))), 1)
+        except (TypeError, ValueError):
+            pass
+    return round(min(100.0, rem_pct + default_delta), 1) if rem_pct < 99.9 else round(rem_pct, 1)
+
+
+def _sanitize_demo_burndown(pools_out: dict[str, Any], raw_bd: Any) -> dict[str, Any]:
+    bd_win = raw_bd.get("windows") if isinstance(raw_bd, dict) and isinstance(raw_bd.get("windows"), dict) else {}
+    bd_ser = raw_bd.get("series") if isinstance(raw_bd, dict) and isinstance(raw_bd.get("series"), dict) else {}
+    windows: dict[str, list[dict[str, Any]]] = {"5h": [], "7d": []}
+    for pk, bk_key, win_k, hue, lbl in (
+        ("google", "bucket_5h", "5h", "cobalt", "Gemini 5h"), ("claude", "bucket_5h", "5h", "vermilion", "Partner 5h"),
+        ("google", "bucket_weekly", "7d", "cerulean", "Gemini 7d"), ("claude", "bucket_weekly", "7d", "gold", "Partner 7d"),
+    ):
+        bkt = pools_out[pk][bk_key]
+        sid, el, rem, prev = f"{pk}_{win_k}", float(bkt["elapsed_pct"]), float(bkt["remaining_pct"]), float(bkt["previous_remaining_pct"])
+        raw_ent = next((e for e in (bd_win.get(win_k) or []) if isinstance(e, dict) and e.get("id") == sid), bd_ser.get(sid))
+        pts: list[dict[str, float]] = []
+        if isinstance(raw_ent, dict) and isinstance(raw_ent.get("points"), list):
+            for pt in raw_ent["points"][-24:]:
+                if isinstance(pt, dict) and pt.get("elapsed_pct") is not None and pt.get("remaining_pct") is not None:
+                    pts.append({"elapsed_pct": round(max(0.0, min(100.0, float(pt["elapsed_pct"]))), 1), "remaining_pct": round(max(0.0, min(100.0, float(pt["remaining_pct"]))), 1)})
+        if not pts:
+            if rem >= 99.9:
+                pts = [{"elapsed_pct": round(el, 1), "remaining_pct": round(rem, 1)}]
+            else:
+                pts = [
+                    {"elapsed_pct": 0.0, "remaining_pct": 100.0},
+                    {"elapsed_pct": round(el * 0.3, 1), "remaining_pct": round(min(100.0, prev + (100.0 - prev) * 0.68), 1)},
+                    {"elapsed_pct": round(el * 0.58, 1), "remaining_pct": round(min(100.0, prev + (100.0 - prev) * 0.32), 1)},
+                    {"elapsed_pct": round(el * 0.84, 1), "remaining_pct": round(prev, 1)},
+                    {"elapsed_pct": round(el, 1), "remaining_pct": round(rem, 1)},
+                ]
+        windows[win_k].append({
+            "id": sid, "label": lbl, "pool": pk, "window": win_k, "hue_key": hue,
+            "elapsed_pct": round(el, 1), "remaining_pct": round(rem, 1), "previous_remaining_pct": round(prev, 1),
+            "sample_count": len(pts), "points": pts, "convergence_target": [100.0, 0.0],
+        })
+    return {"schema_version": 1, "windows": windows, "palette_contract": {"google": ["cobalt", "amethyst", "cerulean", "viridian"], "claude": ["vermilion", "gold", "crimson"]}}
+
+
 def sanitize_demo_quota_and_pools(qp: dict[str, Any] | None, models: list[dict[str, Any]] | None = None) -> dict[str, Any]:
     """Return a clean, zero-PII quota_and_pools object with relative 5h/Weekly demo countdown offsets."""
     from agy_nexus.model_pricing import get_pool_target_split
 
     raw_src = qp if isinstance(qp, dict) else {}
     src = {k: raw_src[k] for k in ("active_tier_profile", "partner_weekly_window") if k in raw_src}
-    tier_prof = str(src.get("active_tier_profile") or "ultra-20x")
-    src["tier_target_split"] = get_pool_target_split(tier_prof)
+    src["tier_target_split"] = get_pool_target_split(str(src.get("active_tier_profile") or "ultra-20x"))
     if isinstance(raw_src.get("active_mainchat_model"), dict):
         am = raw_src["active_mainchat_model"]
         src["active_mainchat_model"] = {k: am[k] for k in ("model_key", "label", "state_updated_date") if k in am}
-    pools = raw_src.get("pools") if isinstance(raw_src.get("pools"), dict) else {}
-    mod_list = list(models or [])
+    pools, mod_list = (raw_src.get("pools") if isinstance(raw_src.get("pools"), dict) else {}), list(models or [])
     g_src = pools.get("google") if isinstance(pools.get("google"), dict) else {}
     p_src = pools.get("claude") if isinstance(pools.get("claude"), dict) else {}
-    g_share = g_src.get("call_share_pct")
-    if g_share is None:
-        g_share = sum(float(m.get("actual_pct") or 0) for m in mod_list if "google" in str(m.get("pool") or "").lower()) if mod_list else 86.4
-    p_share = p_src.get("call_share_pct")
-    if p_share is None:
-        p_share = sum(float(m.get("actual_pct") or 0) for m in mod_list if "partner" in str(m.get("pool") or "").lower()) if mod_list else max(0.0, 100.0 - float(g_share))
+    g_share = g_src.get("call_share_pct") if g_src.get("call_share_pct") is not None else (sum(float(m.get("actual_pct") or 0) for m in mod_list if "google" in str(m.get("pool") or "").lower()) if mod_list else 86.4)
+    p_share = p_src.get("call_share_pct") if p_src.get("call_share_pct") is not None else (sum(float(m.get("actual_pct") or 0) for m in mod_list if "partner" in str(m.get("pool") or "").lower()) if mod_list else max(0.0, 100.0 - float(g_share)))
     g5 = g_src.get("bucket_5h") if isinstance(g_src.get("bucket_5h"), dict) else {}
     g_wk = g_src.get("bucket_weekly") if isinstance(g_src.get("bucket_weekly"), dict) else {}
+    p5 = p_src.get("bucket_5h") if isinstance(p_src.get("bucket_5h"), dict) else {}
     p_wk = p_src.get("bucket_weekly") if isinstance(p_src.get("bucket_weekly"), dict) else {}
-    g5_used = round(float(g5.get("used_pct") if g5.get("used_pct") is not None else 14.2), 1)
-    g_wk_used = round(float(g_wk.get("used_pct") if g_wk.get("used_pct") is not None else 44.7), 1)
-    p_wk_used = round(float(p_wk.get("used_pct") if p_wk.get("used_pct") is not None else 18.5), 1)
-    src["live_quota"] = {
-        "state": "LIVE", "ls_alive": True, "is_fresh": True, "source": "demo_showcase",
-        "tier_id": "g1-ultra-tier", "tier_label": "Google AI Ultra (20x)", "snapshot_age_seconds": 12,
-    }
+    g5_rem = round(100.0 - float(g5.get("used_pct") if g5.get("used_pct") is not None else 14.2), 1)
+    g_wk_rem = round(100.0 - float(g_wk.get("used_pct") if g_wk.get("used_pct") is not None else 44.7), 1)
+    p5_rem = round(100.0 - float(p5.get("used_pct") if p5.get("used_pct") is not None else 0.0), 1)
+    p_wk_rem = round(100.0 - float(p_wk.get("used_pct") if p_wk.get("used_pct") is not None else 18.5), 1)
+    src["live_quota"] = {"state": "LIVE", "ls_alive": True, "is_fresh": True, "source": "demo_showcase", "tier_id": "g1-ultra-tier", "tier_label": "Google AI Ultra (20x)", "snapshot_age_seconds": 12}
     src["pools"] = {
         "google": {
-            "status": "HEALTHY", "cooldown_remaining_seconds": 0, "total_429_count": int(g_src.get("total_429_count") or 0),
-            "call_share_pct": round(float(g_share), 1),
-            "bucket_5h": {"window": "5h", "window_seconds": 18000, "used_pct": g5_used, "remaining_pct": round(100.0 - g5_used, 1), "elapsed_pct": 42.7, "has_active_reset": True, "offset_seconds": 10320, "description": "Gemini Models"},
-            "bucket_weekly": {"window": "weekly", "window_seconds": 604800, "used_pct": g_wk_used, "remaining_pct": round(100.0 - g_wk_used, 1), "elapsed_pct": 41.1, "has_active_reset": True, "offset_seconds": 356400, "description": "Gemini Models"},
-            "burn_5h": _sanitized_burn(g_src.get("burn_5h"), 640, 41_200_000, 14.8, "demo_5h"),
-            "burn_7d": _sanitized_burn(g_src.get("burn_7d"), 14_820, 942_000_000, 318.4, "demo_7d"),
+            "status": "HEALTHY", "cooldown_remaining_seconds": 0, "total_429_count": int(g_src.get("total_429_count") or 0), "call_share_pct": round(float(g_share), 1),
+            "bucket_5h": {"window": "5h", "window_seconds": 18000, "used_pct": round(100.0 - g5_rem, 1), "remaining_pct": g5_rem, "previous_remaining_pct": _sanitized_prev_rem(g5, g5_rem, 8.4), "elapsed_pct": 42.7, "has_active_reset": True, "offset_seconds": 10320, "description": "Gemini Models"},
+            "bucket_weekly": {"window": "weekly", "window_seconds": 604800, "used_pct": round(100.0 - g_wk_rem, 1), "remaining_pct": g_wk_rem, "previous_remaining_pct": _sanitized_prev_rem(g_wk, g_wk_rem, 6.8), "elapsed_pct": 41.1, "has_active_reset": True, "offset_seconds": 356400, "description": "Gemini Models"},
+            "burn_5h": _sanitized_burn(g_src.get("burn_5h"), 640, 41_200_000, 14.8, "demo_5h"), "burn_7d": _sanitized_burn(g_src.get("burn_7d"), 14_820, 942_000_000, 318.4, "demo_7d"),
         },
         "claude": {
-            "status": "HEALTHY", "cooldown_remaining_seconds": 0, "total_429_count": int(p_src.get("total_429_count") or 0),
-            "call_share_pct": round(float(p_share), 1),
-            "bucket_5h": {"window": "5h", "window_seconds": 18000, "used_pct": 0.0, "remaining_pct": 100.0, "elapsed_pct": 0.0, "has_active_reset": False, "description": "Claude and GPT models"},
-            "bucket_weekly": {"window": "weekly", "window_seconds": 604800, "used_pct": p_wk_used, "remaining_pct": round(100.0 - p_wk_used, 1), "elapsed_pct": 41.1, "has_active_reset": True, "offset_seconds": 356400, "description": "Claude and GPT models"},
-            "burn_5h": _sanitized_burn(p_src.get("burn_5h"), 0, 0, 0.0, "demo_5h"),
-            "burn_7d": _sanitized_burn(p_src.get("burn_7d"), 1_840, 118_500_000, 49.2, "demo_7d"),
+            "status": "HEALTHY", "cooldown_remaining_seconds": 0, "total_429_count": int(p_src.get("total_429_count") or 0), "call_share_pct": round(float(p_share), 1),
+            "bucket_5h": {"window": "5h", "window_seconds": 18000, "used_pct": round(100.0 - p5_rem, 1), "remaining_pct": p5_rem, "previous_remaining_pct": _sanitized_prev_rem(p5, p5_rem, 5.2), "elapsed_pct": 0.0, "has_active_reset": p5_rem < 99.9, "description": "Claude and GPT models"},
+            "bucket_weekly": {"window": "weekly", "window_seconds": 604800, "used_pct": round(100.0 - p_wk_rem, 1), "remaining_pct": p_wk_rem, "previous_remaining_pct": _sanitized_prev_rem(p_wk, p_wk_rem, 4.6), "elapsed_pct": 41.1, "has_active_reset": True, "offset_seconds": 356400, "description": "Claude and GPT models"},
+            "burn_5h": _sanitized_burn(p_src.get("burn_5h"), 0, 0, 0.0, "demo_5h"), "burn_7d": _sanitized_burn(p_src.get("burn_7d"), 1_840, 118_500_000, 49.2, "demo_7d"),
         },
     }
+    src["burndown"] = _sanitize_demo_burndown(src["pools"], raw_src.get("burndown"))
     return src
 
 
@@ -272,15 +257,35 @@ def _load_extra_banned_literals() -> set[str]:
     home_user = Path.home().name
     if len(home_user) >= 3 and home_user.lower() not in {"dev", "root", "user", "runner", "ubuntu", "actions", "docker"}:
         banned.add(home_user.lower())
-    sec_p = Path.home() / ".config/ag-bridge-mcp/secrets.env"
-    if sec_p.is_file():
+    if (sec_p := Path.home() / ".config/ag-bridge-mcp/secrets.env").is_file():
         for ln in sec_p.read_text(encoding="utf-8", errors="ignore").splitlines():
-            s = ln.strip()
-            if s and not s.startswith("#") and "=" in s:
-                val = s.split("=", 1)[1].strip().strip("\"'")
-                if len(val) >= 8 and "/" not in val:
+            if (s := ln.strip()) and not s.startswith("#") and "=" in s:
+                if len(val := s.split("=", 1)[1].strip().strip("\"'")) >= 8 and "/" not in val:
                     banned.add(val.lower())
     return banned
+
+
+def _load_live_relay_literals() -> set[str]:
+    rp = Path.home() / ".gemini/antigravity/relay_room.json"
+    if not rp.is_file():
+        return set()
+    try:
+        doc = json.loads(rp.read_text(encoding="utf-8"))
+    except Exception as exc:
+        raise RuntimeError(f"Refusing showcase build: unreadable live relay store {rp}: {exc}") from exc
+    st_raw = doc.get("project_statuses")
+    st_list = list(st_raw.values()) if isinstance(st_raw, dict) else (st_raw if isinstance(st_raw, list) else [])
+    msgs = [m for m in (doc.get("messages") or []) if isinstance(m, dict)]
+    texts = [s.get(k) for s in st_list if isinstance(s, dict) for k in ("working_on_now", "up_next")]
+    texts += [m.get(k) for m in msgs for k in ("summary", "what_and_why", "technical_nugget")]
+    texts += [r.get("note") for m in msgs for r in (m.get("references") or []) if isinstance(r, dict)]
+    skip = {"no active tasks right now", "ready for final verification", "work in progress across modules"}
+    allowed_low = tuple(a.lower() for a in _ALLOWED_PUBLIC_STRINGS)
+    return {
+        ln.strip().lower() for txt in texts for ln in str(txt or "").splitlines()
+        if len(ln.strip()) >= 24 and ln.strip().lower() not in skip
+        and not any(a in ln.strip().lower() and len(ln.strip()) - len(a) < 16 for a in allowed_low)
+    }
 
 
 def _live_brain_uuids() -> set[str]:
@@ -323,6 +328,7 @@ def _inspect_png_privacy(png_path: Path, banned_literals: set[str], rel: str) ->
 
 def _scan_text_file_privacy(
     fp: Path, rel: str, banned_lits: set[str], live_uuids: set[str], lan_pat: re.Pattern[str], ip_pat: re.Pattern[str],
+    relay_lits: set[str] | None = None,
 ) -> list[str]:
     findings: list[str] = []
     txt = fp.read_text(encoding="utf-8", errors="ignore")
@@ -352,6 +358,9 @@ def _scan_text_file_privacy(
     for lit in banned_lits:
         if re.search(rf"(?<![a-z0-9]){re.escape(lit)}(?![a-z0-9])", low):
             findings.append(f"{rel}: matched banned host/secret literal")
+    for lit in relay_lits or ():
+        if lit in low:
+            findings.append(f"{rel}: leaked live relay prose literal")
     for u in live_uuids:
         if u in low:
             findings.append(f"{rel}: un-aliased live UUID `{u[:8]}...`")
@@ -366,8 +375,7 @@ def _scan_text_file_privacy(
 def scan_showcase_privacy(out_dir: Path) -> list[str]:
     """Fail-closed scanner ensuring 0 leaked repos, domains, LAN IPs, UUIDs, secrets, pacing terms, or PNG metadata."""
     findings: list[str] = []
-    banned_lits = _load_extra_banned_literals()
-    live_uuids = _live_brain_uuids()
+    banned_lits, relay_lits, live_uuids = _load_extra_banned_literals(), _load_live_relay_literals(), _live_brain_uuids()
     lan_pat = re.compile(r"\b[a-z0-9-]+\.lan\b", re.IGNORECASE)
     ip_pat = re.compile(r"\b(?:192\.168\.\d+\.\d+|10\.\d+\.\d+\.\d+|172\.(?:1[6-9]|2\d|3[01])\.\d+\.\d+)\b")
     for fp in sorted(out_dir.rglob("*")):
@@ -377,7 +385,7 @@ def scan_showcase_privacy(out_dir: Path) -> list[str]:
         if fp.suffix.lower() == ".png":
             findings.extend(_inspect_png_privacy(fp, banned_lits, rel))
         elif fp.suffix.lower() in _TEXT_EXTS or fp.name == ".nojekyll":
-            findings.extend(_scan_text_file_privacy(fp, rel, banned_lits, live_uuids, lan_pat, ip_pat))
+            findings.extend(_scan_text_file_privacy(fp, rel, banned_lits, live_uuids, lan_pat, ip_pat, relay_lits))
     return findings
 
 
@@ -402,7 +410,7 @@ def _extract_demo_oaw_topbar(site_index_path: Path, version: str) -> str:
 
     bar = re.sub(r'<a\b[^>]*data-oaw-tab="(overview|demo)"[^>]*>', _flip_tab, bar)
     assert bar.count('aria-current="page" data-oaw-tab="demo"') == 1
-    return bar.replace("?v=4.2.0", f"?v={version}")
+    return bar.replace("?v=4.3.0", f"?v={version}")
 
 
 def _rewrite_demo_index_for_static(html_text: str) -> str:
@@ -413,17 +421,18 @@ def _rewrite_demo_index_for_static(html_text: str) -> str:
     css_extra = f'  <link rel="stylesheet" href="../assets/oaw_topbar.css?v={__version__}" />\n  <link rel="stylesheet" href="../assets/oaw_search.css?v={__version__}" />'
     out = re.sub(r'  <link rel="stylesheet" href="\.\./v9/v9_shell\.css\?v=[^"]+" />', lambda m: f"{m.group(0)}\n{css_extra}", out, count=1)
     out = out.replace("</body>", f'  <script defer src="../assets/site_shell.js?v={__version__}"></script>\n  <script src="../assets/oaw_search.js?v={__version__}" defer></script>\n</body>', 1)
-    marker, flag_tag = '<script src="../demo_snapshot.js', '<script>window.AGY_STATIC_SHOWCASE = true;</script>\n  '
-    if marker in out and "AGY_STATIC_SHOWCASE" not in out:
-        out = out.replace(marker, f"{flag_tag}{marker}", 1)
+    if "AGY_STATIC_SHOWCASE" not in out:
+        flag_tag = "<script>window.AGY_STATIC_SHOWCASE = true;</script>\n    "
+        for marker in ('<script src="../v9/v9_auth_boot.js', '<script src="../demo_snapshot.js'):
+            if marker in out:
+                out = out.replace(marker, f"{flag_tag}{marker}", 1)
+                break
     return out
 
 
 def _rewrite_manifest_for_static(raw_manifest: str) -> str:
     data = json.loads(raw_manifest)
-    data["id"] = "./"
-    data["start_url"] = "./"
-    data["scope"] = "./"
+    data["id"], data["start_url"], data["scope"] = "./", "./", "./"
     for ic in data.get("icons") or []:
         if isinstance(ic, dict) and isinstance(ic.get("src"), str):
             ic["src"] = ic["src"].replace("/web/", "./")
@@ -432,14 +441,12 @@ def _rewrite_manifest_for_static(raw_manifest: str) -> str:
 
 def build_showcase(out_dir: Path, *, refresh: bool = False) -> dict[str, Any]:
     """Assemble static Three-Route Public Project Site in `out_dir` and enforce 0-leak privacy gate."""
-    scripts_dir = str(REPO_ROOT / "scripts")
-    if scripts_dir not in sys.path:
-        sys.path.insert(0, scripts_dir)
+    if str(REPO_ROOT / "scripts") not in sys.path:
+        sys.path.insert(0, str(REPO_ROOT / "scripts"))
     if refresh:
         import export_depersonalized_showcase as eds
         eds.main()
-    import site_docs_builder
-    import site_search_index
+    import site_docs_builder, site_search_index
 
     web_dir, v9_dir, demo_out, assets_out = REPO_ROOT / "web", REPO_ROOT / "web" / "v9", out_dir / "demo", out_dir / "assets"
     if out_dir.exists():
@@ -447,52 +454,44 @@ def build_showcase(out_dir: Path, *, refresh: bool = False) -> dict[str, Any]:
     for d in (out_dir, demo_out, assets_out, out_dir / "v9"):
         d.mkdir(parents=True, exist_ok=True)
     (out_dir / ".nojekyll").write_text("", encoding="utf-8")
-
     src_html = web_dir / "index.html" if (web_dir / "index.html").is_file() else v9_dir / "index.html"
     demo_html = _rewrite_demo_index_for_static(src_html.read_text(encoding="utf-8"))
     assert "window.AGY_STATIC_SHOWCASE = true;" in demo_html, "Missing AGY_STATIC_SHOWCASE flag in demo/index.html"
     (demo_out / "index.html").write_text(demo_html, encoding="utf-8")
-    (out_dir / "manifest.webmanifest").write_text(
-        _rewrite_manifest_for_static((web_dir / "manifest.webmanifest").read_text(encoding="utf-8")), encoding="utf-8",
-    )
+    (out_dir / "manifest.webmanifest").write_text(_rewrite_manifest_for_static((web_dir / "manifest.webmanifest").read_text(encoding="utf-8")), encoding="utf-8")
     for asset_name in ("demo_snapshot.js", "gallery_select.js", "sheet_builder.js", "icon.svg", "icon-192.png", "icon-512.png"):
-        src = web_dir / asset_name
-        if src.is_file():
+        if (src := web_dir / asset_name).is_file():
             strip_png_metadata(src, out_dir / asset_name) if src.suffix.lower() == ".png" else shutil.copy2(src, out_dir / asset_name)
-    for png_file in sorted(web_dir.glob("demo_thumb_*.png")):
-        strip_png_metadata(png_file, demo_out / png_file.name)
-    for png_file in sorted((REPO_ROOT / "docs" / "assets").glob("*.png")):
-        strip_png_metadata(png_file, assets_out / png_file.name)
-
-    for pattern in ("v9_*.css", "v9_*.js"):
-        for fp in sorted(v9_dir.glob(pattern)):
-            shutil.copy2(fp, out_dir / "v9" / fp.name)
+    for src_d, pat, dst_d in ((web_dir, "demo_thumb_*.png", demo_out), (REPO_ROOT / "docs" / "assets", "*.png", assets_out)):
+        for png_file in sorted(src_d.glob(pat)):
+            strip_png_metadata(png_file, dst_d / png_file.name)
+    for fp in sorted([*v9_dir.glob("v9_*.css"), *v9_dir.glob("v9_*.js")]):
+        shutil.copy2(fp, out_dir / "v9" / fp.name)
     shutil.copytree(v9_dir / "vendor", out_dir / "v9" / "vendor", dirs_exist_ok=True)
-
     site_meta = site_docs_builder.build_site_pages(REPO_ROOT, out_dir, __version__)
-    docs_data = site_docs_builder.build_docs_data(REPO_ROOT, __version__)
-    site_search_index.write_search_index(REPO_ROOT, out_dir, docs_data, __version__)
-    findings = scan_showcase_privacy(out_dir)
-    if findings:
-        sample = "\n  - ".join(findings[:10])
-        raise RuntimeError(f"Showcase privacy scan failed ({len(findings)} issue(s)):\n  - {sample}")
-    file_count = sum(1 for p in out_dir.rglob("*") if p.is_file())
-    total_bytes = sum(p.stat().st_size for p in out_dir.rglob("*") if p.is_file())
-    return {
-        "ok": True, "version": __version__, "out_dir": str(out_dir),
-        "files": file_count, "bytes": total_bytes, "privacy_findings": 0, **site_meta,
-    }
+    site_search_index.write_search_index(REPO_ROOT, out_dir, site_docs_builder.build_docs_data(REPO_ROOT, __version__), __version__)
+    if findings := scan_showcase_privacy(out_dir):
+        raise RuntimeError(f"Showcase privacy scan failed ({len(findings)} issue(s)):\n  - " + "\n  - ".join(findings[:10]))
+    files = [p for p in out_dir.rglob("*") if p.is_file()]
+    return {"ok": True, "version": __version__, "out_dir": str(out_dir), "files": len(files), "bytes": sum(p.stat().st_size for p in files), "privacy_findings": 0, **site_meta}
 
 
 def main() -> int:
     parser = argparse.ArgumentParser(description="Build depersonalized static GitHub Pages showcase.")
     parser.add_argument("--out", default=str(REPO_ROOT / "build" / "gh-pages"), help="Output directory")
     parser.add_argument("--refresh", action="store_true", help="Re-export web/demo_snapshot.js from live data first")
+    parser.add_argument("--check", action="store_true", help="Build into a temp dir and fail non-zero on any privacy leak")
     args = parser.parse_args()
+    if args.check:
+        with tempfile.TemporaryDirectory() as tmp_dir:
+            res = build_showcase(Path(tmp_dir), refresh=args.refresh)
+        if res.get("privacy_findings", 0) != 0:
+            return 1
+        print(f"[✓] Verified v{res['version']} showcase ({res['files']} files, 0 leaks)")
+        return 0
     res = build_showcase(Path(args.out).resolve(), refresh=args.refresh)
     print(f"[✓] Built v{res['version']} showcase in {res['out_dir']} ({res['files']} files, {res['bytes']} B, 0 leaks)")
     return 0
 
 
-if __name__ == "__main__":
-    sys.exit(main())
+if __name__ == "__main__": sys.exit(main())

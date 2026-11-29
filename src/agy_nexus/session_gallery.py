@@ -16,7 +16,7 @@ import urllib.parse
 from agy_nexus import __version__
 import agy_nexus.config as cfg
 from agy_nexus.config import SESSION_STATE
-from agy_nexus.media import MEDIA_TTL_SECONDS, _resolve_scope_base_dir, discover_visual_buckets, get_public_base_url
+from agy_nexus.media import MEDIA_TTL_SECONDS, _resolve_scope_base_dir, discover_visual_buckets, get_overwatch_base_url
 from agy_nexus.media_discovery import read_image_dimensions_fast
 from agy_nexus.sessions import _load_projects_map, pick_primary_workspace_uri, resolve_canonical_project_for_workspace
 from agy_nexus.uploads import validate_conv_id
@@ -67,7 +67,7 @@ def sign_gallery_url(
     path_part = f"/web/gallery/{exp_val}/{compute_gallery_hmac(exp_val, clean_cid)}/{clean_cid}"
     if relative:
         return path_part
-    base = get_public_base_url()
+    base = get_overwatch_base_url()
     return f"{base}{path_part}" if base else path_part
 
 
@@ -280,6 +280,7 @@ def _render_head_links() -> str:
     """Build shared stylesheet links for gallery and gallery error pages."""
     ver = urllib.parse.quote(str(__version__), safe="")
     return (
+        '<link rel="icon" type="image/svg+xml" href="/web/icon.svg">\n'
         f'<link rel="stylesheet" href="/web/v9/v9_layers.css?v={ver}">\n'
         f'<link rel="stylesheet" href="/web/v9/vendor/quiet-ui-tokens.css?v={ver}">\n'
         f'<link rel="stylesheet" href="/web/gallery_page.css?v={ver}">'

@@ -4,6 +4,45 @@ All notable changes to **AGY-Nexus MCP** (`agy-nexus-mcp`) are documented in thi
 
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [4.3.0] — 2026-11-28
+
+Rolls up pull requests 4 through 6 and Steps 1 through 5B on `develop`.
+
+### Added & Improved
+- **Relay Room & Cross-Project Notes (`src/agy_nexus/{relay_store,relay_schema,relay_web_api,praxis_relay,tools_relay,lane_guard}.py`, `web/v9/{v9_relay,v9_relay_helpers}.js`, `web/v9/v9_relay.css`)**:
+  - Added the Relay tab and `list_relay_headers`, `read_relay_messages`, `mark_relay_status`, `post_relay_message` (remote) plus `praxis_read_relay`, `praxis_mark_relay`, `praxis_post_relay` (IDE), growing the tool inventory to `25` (`15` remote + `10` Praxis). Broadcasts to `@all` or `@oaw` collapse to a single recipient-count line with click-to-inspect read receipts, message bodies keep numbered lists, and project status cards dim after four idle hours.
+- **Praxis Review Bundles & Expanded Outliners (`src/agy_nexus/{praxis_review_bundle,polyglot_extra_outliners}.py`)**:
+  - Added `praxis_review_bundle` (diff plus enclosing symbol spans for shell-free reviewers) and TOML, PowerShell, C/C++, and JS/TS namespace outlining.
+- **Quota & Resets, Convergence Burndown & Notices (`src/agy_nexus/{quota_burndown,usage_calibrator,ls_quota_probe}.py`, `web/v9/{v9_burndown,v9_quota_cards,v9_catalog_banner}.js`)**:
+  - Always shows four symmetric quota bars, plots a Dual-Pool Convergence Burndown with tethered carets, fixes weekly items being misread as 5-hour series, moves alerts into a topbar bell popover with clear model-sunset notices, and adds instant passphrase unlock.
+- **Installable Helper Commands (`src/agy_nexus/cli_entrypoints.py`, `pyproject.toml`)**:
+  - `pip install` now provides `agy-visual-matrix` (headless light/dark capture across `390px`/`860px`/`1440px`) and `agy-check-digest` (runs a test or lint command and prints a `<= 1500`-byte digest) alongside `agy-nexus-mcp`. `scripts/visual_matrix.py` and `scripts/bounded_check.py` remain as thin wrappers.
+- **Partner-Aware Handoff Lifecycle (`src/agy_nexus/{handoff_templates,handoff}.py`)**:
+  - When Google weekly quota enters conservation (`SHIFT_PARTNER`) or the handoff targets `claude-specialist` / `claude-sentinel`, the generated lifecycle lists inherited Partner-pool roles and Flash surgeons instead of Google Pro surgeons.
+- **Phone Relay Layout (`web/v9/{v9_shell,v9_relay}.css`, `web/v9/v9_relay_helpers.js`)**:
+  - Below `640px` the project status cards collapse behind a single summary toggle and the notice bell stays on the first top-bar row.
+- **Docs, README & Proxy Guidance (`README.md`, `docs/*.md`)**:
+  - Restored the full `25`-tool tables, `13`-role roster, repository map, and comparison table in the README, and removed internal jargon.
+  - The Nginx Proxy Manager snippet no longer repeats `proxy_http_version` and `proxy_set_header Connection` (NPM adds them when Websockets Support is `ON`; repeating them marked the host Offline), allows `/web/icon.svg` for gallery tab icons, and recommends a separate `agy-mcp` Overwatch app host plus staged IDE kickoff (headless resume off) as the safe default.
+
+### Efficiency & Quota Impact (user-observed, local usage calibration)
+
+Quota savings come from keeping scouting, mechanical edits, and screenshot checks on Flash-tier helpers and from running one bounded visual-matrix pass instead of repeated screenshot loops in the main chat. The figures below are a **user-observed workstation measurement**, not provider formulas: one isolated UI matrix run dropped from about `$8.95` to about `$0.35` of advertised Standard API value, which is roughly `S = 6.0%` of an AI Pro (`1x`) weekly allowance. That figure is scaled across the published plan multipliers (AI Pro `1x`, Ultra `5x`, Ultra `20x`).
+
+| Plan | Published Multiplier | Weekly Quota Saved per Matrix Run | Across a 10-Run Week |
+| :--- | :---: | :--- | :--- |
+| AI Pro | `1x` | `~6.0%` | `~60%` |
+| Ultra | `5x` | `~1.2%` | `~12%` |
+| Ultra | `20x` | `~0.3%` | `~3.0%` |
+
+Your own savings will vary with run size and plan; the local usage calibrator in `/web` shows your figure.
+
+### Fixed
+- **NPM Offline Host**: Removed the duplicate HTTP version and connection header lines from the documented Advanced snippet.
+
+### Changed
+- Bumped package, MCP Registry (`server.json`, `ghcr.io/frankxlt/agy-nexus-mcp:4.3.0`), and PWA cache metadata to `4.3.0`.
+
 ## [4.2.0] — 2026-11-26
 
 ### Added & Improved

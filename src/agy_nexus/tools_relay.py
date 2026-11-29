@@ -1,0 +1,250 @@
+#!/usr/bin/env python3
+"""agy_nexus.tools_relay — Structured 30-Day Cross-Project Relay Room MCP Tools."""
+from __future__ import annotations
+
+from typing import Any
+
+from agy_nexus.config import (
+    HANDOFF_ANNOTATIONS,
+    LOCKED_RESPONSE,
+    READONLY_ANNOTATIONS,
+    REPLY_PROMPT_GUIDANCE,
+    _compact_json,
+    is_unlocked,
+    mcp,
+)
+from agy_nexus.hygiene import (
+    WIRE_ESCAPED_CAP_BYTES,
+    WIRE_INNER_CAP_BYTES,
+    compact_payload_to_wire_budget,
+    within_wire_budget,
+)
+import agy_nexus.relay_store as relay_store
+
+_MAX_REMAINING_IDS = 40
+
+
+def _fits_wire(payload: dict[str, Any]) -> bool:
+    return within_wire_budget(_compact_json(payload), WIRE_INNER_CAP_BYTES, WIRE_ESCAPED_CAP_BYTES)
+
+
+def _compact_list_to_wire(
+    payload: dict[str, Any],
+    list_key: str,
+    trunc_key: str,
+    count_key: str,
+    *,
+    min_keep: int = 0,
+) -> list[str]:
+    """Pop tail items from payload[list_key] until wire budget fits or min_keep items remain."""
+    items = payload.get(list_key)
+    if not isinstance(items, list) or _fits_wire(payload):
+        return []
+    dropped: list[str] = []
+    while len(items) > min_keep and not _fits_wire(payload):
+        popped = items.pop()
+        if isinstance(popped, dict) and popped.get("id"):
+            dropped.append(str(popped["id"]))
+        payload[trunc_key] = True
+        payload[count_key] = len(dropped)
+        payload["remaining_ids"] = list(reversed(dropped))[:_MAX_REMAINING_IDS]
+    return dropped
+
+
+def _shrink_single_message_fields(payload: dict[str, Any]) -> None:
+    """Compact oversized fields across relay messages and envelope lists."""
+    msgs = payload.get("messages") if isinstance(payload.get("messages"), list) else ([payload["message"]] if isinstance(payload.get("message"), dict) else [])
+    if not msgs or _fits_wire(payload):
+        return
+    suffix = "\n... [compacted for <20KB wire cap]"
+    for _ in range(28):
+        if _fits_wire(payload):
+            return
+        best_msg, best_field, best_len = None, "", 0
+        for msg in msgs:
+            if not isinstance(msg, dict):
+                continue
+            for fk in ("technical_nugget", "what_and_why"):
+                val = msg.get(fk)
+                if isinstance(val, str) and len(val) > max(120, best_len):
+                    best_msg, best_field, best_len = msg, fk, len(val)
+        if best_msg is not None and best_field:
+            cur = str(best_msg[best_field])
+            keep = max(80, len(cur) - max(512, len(cur) // 3))
+            best_msg[best_field] = (cur[:keep].rstrip() + suffix) if keep < len(cur) else cur[:80]
+            best_msg["body_truncated"] = True
+            payload["messages_truncated"] = True
+            continue
+        trimmed = False
+        for msg in msgs:
+            if not isinstance(msg, dict):
+                continue
+            for fk in ("receipt_details", "receipts", "target_names"):
+                if msg.pop(fk, None) is not None:
+                    trimmed = True
+                    break
+            if not trimmed and isinstance(msg.get("references"), list) and msg["references"]:
+                msg["references"].pop()
+                trimmed = True
+            if trimmed:
+                msg["body_truncated"] = True
+                payload["messages_truncated"] = True
+                break
+        if trimmed:
+            continue
+        for list_k in ("missing_ids", "remaining_ids"):
+            if isinstance(payload.get(list_k), list) and len(payload[list_k]) > 5:
+                payload[list_k] = payload[list_k][: max(5, len(payload[list_k]) // 2)]
+                trimmed = True
+                break
+        if not trimmed:
+            break
+
+
+def _safe_relay_call(fn: Any, *args: Any, **kwargs: Any) -> dict[str, Any]:
+    try:
+        return fn(*args, **kwargs)
+    except (OSError, ValueError, TypeError):
+        return {"ok": False, "status": "RELAY_STORE_ERROR", "error": "Relay storage temporarily unavailable."}
+
+
+def _finalize_wire(payload: dict[str, Any]) -> str:
+    return compact_payload_to_wire_budget(
+        payload,
+        serializer=_compact_json,
+        max_raw_bytes=WIRE_INNER_CAP_BYTES,
+        max_escaped_bytes=WIRE_ESCAPED_CAP_BYTES,
+    )
+
+
+@mcp.tool(annotations=READONLY_ANNOTATIONS, output_schema=None)
+def list_relay_headers(
+    caller_project: str,
+    scope: str = "all",
+    unread_only: bool = True,
+    days: int = 30,
+    include_superseded: bool = False,
+    spoken_passphrase: str = "",
+) -> str:
+    """List compact relay headers & project status strip (read-only).
+
+    Supports scope='all'|'oaw'|'directed'|'gemini'|'<project>' (pass unread_only=False for 30-day history).
+    Upward @gemini requests surfaced from Antigravity can be acknowledged via read_relay_messages and
+    mark_relay_status(status='accepted'|'replied').
+    """
+    if not is_unlocked(spoken_passphrase):
+        return LOCKED_RESPONSE
+    res = _safe_relay_call(
+        relay_store.list_relay_headers,
+        caller_project=caller_project,
+        scope=scope,
+        unread_only=unread_only,
+        days=days,
+        include_superseded=include_superseded,
+    )
+    if res.get("ok"):
+        res["assistant_guidance"] = (
+            "Filter via scope='all'|'oaw'|'directed'|'gemini'|'<project>'. Inspect full entries via "
+            "read_relay_messages(ids=...) and acknowledge upward @gemini requests surfaced from Antigravity "
+            "or update receipts via mark_relay_status(ids=..., status='accepted'|'replied'). "
+            f"{REPLY_PROMPT_GUIDANCE}"
+        )
+        _compact_list_to_wire(res, "headers", "headers_truncated", "truncated_headers_count", min_keep=0)
+        if not _fits_wire(res) and isinstance(res.get("project_statuses"), list):
+            statuses = res["project_statuses"]
+            while len(statuses) > 0 and not _fits_wire(res):
+                statuses.pop()
+                res["project_statuses_truncated"] = True
+    return _finalize_wire(res)
+
+
+@mcp.tool(annotations=HANDOFF_ANNOTATIONS, output_schema=None)
+def read_relay_messages(
+    caller_project: str,
+    ids: list[str] | str,
+    spoken_passphrase: str = "",
+) -> str:
+    """Read full relay messages by ID (comma/space list) and mark caller unseen receipts as read."""
+    if not is_unlocked(spoken_passphrase):
+        return LOCKED_RESPONSE
+    res = _safe_relay_call(relay_store.read_relay_messages, caller_project=caller_project, ids=ids, max_bytes=WIRE_ESCAPED_CAP_BYTES - 800)
+    if res.get("ok"):
+        _compact_list_to_wire(res, "messages", "messages_truncated", "truncated_messages_count", min_keep=1)
+        if not _fits_wire(res):
+            _shrink_single_message_fields(res)
+    return _finalize_wire(res)
+
+
+@mcp.tool(annotations=HANDOFF_ANNOTATIONS, output_schema=None)
+def mark_relay_status(
+    caller_project: str,
+    ids: list[str] | str,
+    status: str,
+    linked_handoff_id: str | None = None,
+    spoken_passphrase: str = "",
+) -> str:
+    """Update caller receipt status ('unseen'|'read'|'skipped'|'accepted'|'replied') & optional linked_handoff_id."""
+    if not is_unlocked(spoken_passphrase):
+        return LOCKED_RESPONSE
+    res = _safe_relay_call(
+        relay_store.mark_relay_status,
+        caller_project=caller_project,
+        ids=ids,
+        status=status,
+        linked_handoff_id=linked_handoff_id,
+    )
+    if not _fits_wire(res):
+        for list_k in ("missing_ids", "ignored_ids", "not_recipient_ids", "updated_ids"):
+            if isinstance(res.get(list_k), list) and len(res[list_k]) > 10:
+                res[list_k] = res[list_k][:10]
+    return _finalize_wire(res)
+
+
+@mcp.tool(annotations=HANDOFF_ANNOTATIONS, output_schema=None)
+def post_relay_message(
+    caller_project: str,
+    to: str = "@oaw",
+    kind: str = "FYI",
+    area: str = "",
+    summary: str = "",
+    what_and_why: str = "",
+    affects: list[str] | str = "",
+    technical_nugget: str = "",
+    references: list[dict[str, Any]] | str = "",
+    supersedes_id: str | None = None,
+    retract_id: str | None = None,
+    working_on_now: str | None = None,
+    up_next: str | None = None,
+    session_id: str | None = None,
+    spoken_passphrase: str = "",
+) -> str:
+    """Post a structured relay note (@oaw/@all/@slug), retract an owned note, or update working_on_now/up_next."""
+    if not is_unlocked(spoken_passphrase):
+        return LOCKED_RESPONSE
+    eff_affects: list[str] | str | None = (
+        list(affects) if isinstance(affects, (list, tuple)) else (affects if isinstance(affects, str) and affects.strip() else None)
+    )
+    eff_refs: list[dict[str, Any]] | str | None = (
+        references if isinstance(references, list) else (references if isinstance(references, str) and references.strip() else None)
+    )
+    eff_nugget: str | None = technical_nugget.strip() if isinstance(technical_nugget, str) and technical_nugget.strip() else None
+    res = _safe_relay_call(
+        relay_store.post_relay_message,
+        caller_project=caller_project,
+        kind=kind,
+        area=area,
+        summary=summary,
+        affects=eff_affects,
+        what_and_why=what_and_why,
+        to=to,
+        technical_nugget=eff_nugget,
+        references=eff_refs,
+        working_on_now=working_on_now,
+        up_next=up_next,
+        supersedes_id=supersedes_id,
+        retract_id=retract_id,
+        session_id=session_id,
+    )
+    if res.get("ok") and not _fits_wire(res):
+        _shrink_single_message_fields(res)
+    return _finalize_wire(res)

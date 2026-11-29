@@ -177,10 +177,10 @@ const html10 = QC.renderQuotaResetsCard(makeBundle(
 ));
 assert.ok(html10.includes('class="v9-qr-prog" data-level="ok" value="90.0"'));
 assert.ok(html10.includes(">OK<") && html10.includes("90% left"));
-assert.ok(html10.includes("Standby · 100% left"));
-assert.ok(html10.includes('<span class="v9-p-standby-full">Partner: </span>100% left<span class="v9-qr-standby-word"> · Standby</span> · Wk '));
-assert.ok(html10.includes('<span class="v9-qr-prefix-short">G 5h</span>') && html10.includes('<span class="v9-qr-rst-pfx">resets in </span>'));
-assert.ok(!html10.includes("Partner 5h") && !html10.includes("Partner Wk"));
+assert.ok(html10.includes("100% left · Standby"));
+assert.ok(html10.includes("Partner 5h") && html10.includes("Partner Wk"));
+assert.ok(html10.includes('<span class="v9-qr-prefix-short">G 5h</span>') && html10.includes('<span class="v9-qr-prefix-short">P 5h</span>') && html10.includes('<span class="v9-qr-prefix-short">P Wk</span>'));
+assert.ok(html10.includes('<span class="v9-qr-rst-pfx">resets in </span>') && /class="[^"]*\bv9-kpi-foot\b[^"]*"[^>]*>[\s\S]*7d burn/.test(html10));
 
 // Exact 25% boundary -> OK; 24.9% and 10.0% -> LOW LEFT; 9.9% and COOLDOWN_429 -> NEAR LIMIT
 const html25 = QC.renderQuotaResetsCard(makeBundle(
@@ -416,6 +416,8 @@ const spHtml = ctx.window.AgyV9.SparkBars.renderSubagentWhisker(
 const wm = /class="v9-whisk-bar" style="inset-inline-start:([0-9.]+)%;inline-size:([0-9.]+)%/.exec(spHtml);
 assert.ok(wm, "Expected whisker bar style");
 assert.ok(Number(wm[1]) + Number(wm[2]) <= 100.0001, `Whisker overflowed 100%: ${wm[1]} + ${wm[2]}`);
+const mBarHtml = ctx.window.AgyV9.SparkBars.renderModelCaretBar({ actualPct: 90, targetPct: 90, last24hPct: 88 }, "#2563eb");
+assert.ok(mBarHtml.includes('class="v9-spk v9-spk-inline"'));
 console.log("V410_ROLLUP_CHARTS_OK");
 """
 
@@ -430,8 +432,10 @@ def test_v410_subagent_rollup_charts_sync_and_whiskers_node(tmp_path: Path) -> N
 
     spark_js = (WEB_V9 / "v9_spark_bars.js").read_text(encoding="utf-8")
     assert "function renderWhiskerMarkup" in spark_js and "100 - barLeft" in spark_js
+    assert "v9-spk v9-spk-inline" in spark_js
 
     css_text = (WEB_V9 / "v9_tables_and_rail.css").read_text(encoding="utf-8")
     assert len(css_text.splitlines()) <= 300
     assert ".v9-spk-track" in css_text and "padding-inline: 5px;" in css_text
     assert "@media (max-width: 1099px)" in css_text and "flex-direction: column" in css_text
+    assert ".v9-spk:not(.v9-spk-inline)" in css_text and ".v9-spk-inline" in css_text

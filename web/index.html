@@ -10,16 +10,17 @@
   <link rel="apple-touch-icon" href="/web/icon-192.png" />
   <link rel="manifest" id="v9ManifestLink" href="/web/manifest.webmanifest" />
   <meta name="mobile-web-app-capable" content="yes" />
-  <link rel="stylesheet" href="/web/v9/v9_layers.css?v=4.2.0" />
-  <link rel="stylesheet" href="/web/v9/vendor/quiet-ui-tokens.css?v=4.2.0" />
-  <link rel="stylesheet" href="/web/v9/vendor/quiet-evidence-bundle.css?v=4.2.0" />
-  <link rel="stylesheet" href="/web/v9/v9_shell.css?v=4.2.0" />
-  <link rel="stylesheet" href="/web/v9/v9_rail.css?v=4.2.0" />
-  <link rel="stylesheet" href="/web/v9/v9_analytics.css?v=4.2.0" />
-  <link rel="stylesheet" href="/web/v9/v9_quota_cards.css?v=4.2.0" />
-  <link rel="stylesheet" href="/web/v9/v9_workspace.css?v=4.2.0" />
-  <link rel="stylesheet" href="/web/v9/v9_tables_and_rail.css?v=4.2.0" />
-  <link rel="stylesheet" href="/web/v9/v9_catalog_banner.css?v=4.2.0" />
+  <link rel="stylesheet" href="/web/v9/v9_layers.css?v=4.3.0" />
+  <link rel="stylesheet" href="/web/v9/vendor/quiet-ui-tokens.css?v=4.3.0" />
+  <link rel="stylesheet" href="/web/v9/vendor/quiet-evidence-bundle.css?v=4.3.0" />
+  <link rel="stylesheet" href="/web/v9/v9_shell.css?v=4.3.0" />
+  <link rel="stylesheet" href="/web/v9/v9_rail.css?v=4.3.0" />
+  <link rel="stylesheet" href="/web/v9/v9_analytics.css?v=4.3.0" />
+  <link rel="stylesheet" href="/web/v9/v9_quota_cards.css?v=4.3.0" />
+  <link rel="stylesheet" href="/web/v9/v9_workspace.css?v=4.3.0" />
+  <link rel="stylesheet" href="/web/v9/v9_tables_and_rail.css?v=4.3.0" />
+  <link rel="stylesheet" href="/web/v9/v9_catalog_banner.css?v=4.3.0" />
+  <link rel="stylesheet" href="/web/v9/v9_relay.css?v=4.3.0" />
 </head>
 <body>
   <nav id="v9ShowcaseBar" class="v9-showcase-bar hidden" aria-label="Project site navigation">
@@ -54,6 +55,7 @@
       <div class="va-tab-strip v9-tab-strip" role="tablist" aria-label="Dashboard views">
         <button type="button" role="tab" id="v9TabAnalytics" class="va-tab v9-tab-btn" aria-selected="true" tabindex="0">Analytics</button>
         <button type="button" role="tab" id="v9TabWorkspace" class="va-tab v9-tab-btn" aria-selected="false" tabindex="-1">Workspace <span class="v9-tab-count" id="v9WsCount">0</span></button>
+        <button type="button" role="tab" id="v9TabRelay" class="va-tab v9-tab-btn" aria-selected="false" tabindex="-1">Relay <span class="v9-tab-count" id="v9RelayCount">0</span></button>
       </div>
     </div>
 
@@ -140,6 +142,21 @@
           <span>Upload</span>
         </button>
       </div>
+
+      <span id="v9UpdatingHint" class="v9-warm-pill hidden" role="status" aria-live="polite">Updating...</span>
+      <div id="v9NoticeWrap" class="v9-notice-wrap hidden">
+        <button type="button" id="v9NoticeBtn" class="v9-notice-btn" aria-haspopup="dialog" aria-expanded="false" aria-controls="v9NoticePopover" aria-label="Workspace notices" title="Active notices">
+          <svg width="14" height="14" viewBox="0 0 16 16" fill="none" aria-hidden="true"><path d="M12 6A4 4 0 0 0 4 6C4 9.5 2.2 11.2 2.2 11.2H13.8C13.8 11.2 12 9.5 12 6Z" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"/><path d="M6.7 13.1Q8 14.6 9.3 13.1" stroke="currentColor" stroke-width="1.5" stroke-linecap="round"/></svg>
+          <span id="v9NoticeBadge" class="v9-notice-badge hidden">0</span>
+        </button>
+        <div id="v9NoticePopover" class="v9-notice-popover hidden" role="region" aria-label="Active notices">
+          <div class="v9-notice-pop-hdr">
+            <span class="v9-pop-label">Notices</span>
+            <button type="button" id="v9NoticeDismissAllBtn" class="v9-ghost-btn v9-ghost-btn-sm">Dismiss all</button>
+          </div>
+          <div id="v9CatalogAlertHost" class="v9-catalog-alerts"></div>
+        </div>
+      </div>
     </div>
   </header>
 
@@ -148,24 +165,41 @@
       <div class="va-kicker">Deadbolt Access Gate</div>
       <h1 class="v9-auth-title">Unlock Session Telemetry</h1>
       <p class="v9-auth-desc">Enter your workstation passphrase to query live token metering, quotas, and workspace artifacts, or open offline demo preview.</p>
-      <form id="v9UnlockForm" class="v9-input-row">
+      <form id="v9UnlockForm" class="v9-input-row" method="post" action="/web#analytics" novalidate>
         <input id="v9UserInput" name="username" type="text" autocomplete="username" value="nexus-operator" aria-label="Operator username" readonly class="hidden" aria-hidden="true" tabindex="-1" />
         <input id="v9PassInput" class="v9-input" type="password" placeholder="Passphrase..." aria-label="Workstation passphrase" autocomplete="current-password" />
-        <button type="submit" class="v9-nav-btn v9-btn-primary">Unlock</button>
+        <button type="submit" id="v9UnlockSubmitBtn" class="v9-nav-btn v9-btn-primary">Unlock</button>
       </form>
       <div class="v9-input-row">
         <button type="button" id="v9PreviewDemoBtn" class="v9-nav-btn">Preview Demo Snapshot</button>
       </div>
       <div id="v9AuthStatus" class="v9-auth-status" role="status" aria-live="polite"></div>
+      <div id="v9RelayLockedCard" class="v9-relay-locked-wrap hidden"></div>
     </section>
+    <script src="/web/v9/v9_auth_boot.js?v=4.3.0"></script>
 
     <div id="v9AppShell" class="v9-app-shell hidden">
       <aside id="v9NavRail" class="v9-nav-rail" aria-label="Projects and sessions menu"></aside>
 
       <div class="v9-main-stage" id="v9MainStage">
         <section id="v9AnalyticsView" class="v9-stage hidden" role="tabpanel" aria-labelledby="v9TabAnalytics">
-          <div id="v9CatalogAlertHost" class="v9-catalog-alerts"></div>
           <div id="v9KpiGrid" class="va-kpi-gauge-grid" aria-label="Operational key metrics"></div>
+
+          <article id="v9BurndownCard" class="va-card v9-card v9-bd-card" aria-labelledby="v9BurndownTitle">
+            <div class="v9-bd-head">
+              <h2 id="v9BurndownTitle" class="v9-card-title">Dual-Pool Convergence Burndown</h2>
+              <div class="v9-bd-controls">
+                <span id="v9BurndownSummary" class="v9-bd-summary"></span>
+                <div class="va-tb-group" role="group" aria-label="Burndown window filter">
+                  <button type="button" class="va-tb-btn is-active" data-v9-bdwin="all" aria-pressed="true">All</button>
+                  <button type="button" class="va-tb-btn" data-v9-bdwin="5h" aria-pressed="false">5h</button>
+                  <button type="button" class="va-tb-btn" data-v9-bdwin="7d" aria-pressed="false">7d</button>
+                </div>
+              </div>
+            </div>
+            <div id="v9BurndownLegend" class="v9-bd-legend"></div>
+            <div id="v9BurndownChart" class="v9-bd-chart" role="region" aria-label="Dual-pool convergence burndown plot"></div>
+          </article>
 
           <section class="v9-card" aria-labelledby="v9HeatHeading">
             <div class="v9-card-head">
@@ -311,6 +345,8 @@
             </div>
           </div>
         </section>
+
+        <section id="v9RelayView" class="v9-stage hidden" role="tabpanel" aria-labelledby="v9TabRelay"></section>
       </div>
     </div>
     <div id="v9WsBackdrop" class="v9-ws-backdrop hidden"></div>
@@ -413,30 +449,33 @@
   <div id="v9SortStatus" class="v9-sr-only" role="status" aria-live="polite"></div>
   <div id="v9Toast" class="v9-toast hidden" role="status" aria-live="polite"></div>
 
-  <script src="/web/v9/vendor/echarts.min.js?v=4.2.0"></script>
-  <script src="/web/v9/vendor/quiet-evidence-bundle.js?v=4.2.0"></script>
-  <script src="/web/v9/vendor/echarts-layout-defaults.js?v=4.2.0"></script>
-  <script src="/web/v9/vendor/echarts-quiet-adapter.js?v=4.2.0"></script>
-  <script src="/web/demo_snapshot.js?v=4.2.0"></script>
-  <script src="/web/gallery_select.js?v=4.2.0"></script>
-  <script src="/web/sheet_builder.js?v=4.2.0"></script>
-  <script src="/web/v9/v9_state.js?v=4.2.0"></script>
-  <script src="/web/v9/v9_table_sort.js?v=4.2.0"></script>
-  <script src="/web/v9/v9_spark_bars.js?v=4.2.0"></script>
-  <script src="/web/v9/v9_demo_docs.js?v=4.2.0"></script>
-  <script src="/web/v9/v9_demo_adapter.js?v=4.2.0"></script>
-  <script src="/web/v9/v9_catalog_banner.js?v=4.2.0"></script>
-  <script src="/web/v9/v9_billing.js?v=4.2.0"></script>
-  <script src="/web/v9/v9_charts.js?v=4.2.0"></script>
-  <script src="/web/v9/v9_heatmap.js?v=4.2.0"></script>
-  <script src="/web/v9/v9_project_view.js?v=4.2.0"></script>
-  <script src="/web/v9/v9_quota_cards.js?v=4.2.0"></script>
-  <script src="/web/v9/v9_analytics.js?v=4.2.0"></script>
-  <script src="/web/v9/v9_hierarchy.js?v=4.2.0"></script>
-  <script src="/web/v9/v9_markdown.js?v=4.2.0"></script>
-  <script src="/web/v9/v9_workspace.js?v=4.2.0"></script>
-  <script src="/web/v9/v9_gallery.js?v=4.2.0"></script>
-  <script src="/web/v9/v9_lightbox.js?v=4.2.0"></script>
-  <script src="/web/v9/v9_app.js?v=4.2.0"></script>
+  <script src="/web/v9/vendor/echarts.min.js?v=4.3.0" defer></script>
+  <script src="/web/v9/vendor/quiet-evidence-bundle.js?v=4.3.0" defer></script>
+  <script src="/web/v9/vendor/echarts-layout-defaults.js?v=4.3.0" defer></script>
+  <script src="/web/v9/vendor/echarts-quiet-adapter.js?v=4.3.0" defer></script>
+  <script src="/web/demo_snapshot.js?v=4.3.0" defer></script>
+  <script src="/web/gallery_select.js?v=4.3.0" defer></script>
+  <script src="/web/sheet_builder.js?v=4.3.0" defer></script>
+  <script src="/web/v9/v9_state.js?v=4.3.0" defer></script>
+  <script src="/web/v9/v9_table_sort.js?v=4.3.0" defer></script>
+  <script src="/web/v9/v9_spark_bars.js?v=4.3.0" defer></script>
+  <script src="/web/v9/v9_demo_docs.js?v=4.3.0" defer></script>
+  <script src="/web/v9/v9_demo_adapter.js?v=4.3.0" defer></script>
+  <script src="/web/v9/v9_catalog_banner.js?v=4.3.0" defer></script>
+  <script src="/web/v9/v9_billing.js?v=4.3.0" defer></script>
+  <script src="/web/v9/v9_burndown.js?v=4.3.0" defer></script>
+  <script src="/web/v9/v9_charts.js?v=4.3.0" defer></script>
+  <script src="/web/v9/v9_heatmap.js?v=4.3.0" defer></script>
+  <script src="/web/v9/v9_project_view.js?v=4.3.0" defer></script>
+  <script src="/web/v9/v9_quota_cards.js?v=4.3.0" defer></script>
+  <script src="/web/v9/v9_analytics.js?v=4.3.0" defer></script>
+  <script src="/web/v9/v9_hierarchy.js?v=4.3.0" defer></script>
+  <script src="/web/v9/v9_markdown.js?v=4.3.0" defer></script>
+  <script src="/web/v9/v9_workspace.js?v=4.3.0" defer></script>
+  <script src="/web/v9/v9_gallery.js?v=4.3.0" defer></script>
+  <script src="/web/v9/v9_lightbox.js?v=4.3.0" defer></script>
+  <script src="/web/v9/v9_relay_helpers.js?v=4.3.0" defer></script>
+  <script src="/web/v9/v9_relay.js?v=4.3.0" defer></script>
+  <script src="/web/v9/v9_app.js?v=4.3.0" defer></script>
 </body>
 </html>

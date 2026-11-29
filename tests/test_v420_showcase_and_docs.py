@@ -1,4 +1,4 @@
-"""tests/test_v420_showcase_and_docs.py — AGY-Nexus v4.2.0 Three-Route Site, Docs & Discoverability Suite."""
+"""tests/test_v420_showcase_and_docs.py — AGY-Nexus v4.3.0 Three-Route Site, Docs & Discoverability Suite."""
 from __future__ import annotations
 
 import importlib.util
@@ -72,7 +72,7 @@ def test_v420_three_route_build_and_relative_links(tmp_path: Path) -> None:
     assert 'href="./demo/"' in landing_html and 'href="./docs/"' in landing_html
     assert 'href="./assets/oaw_topbar.css' in landing_html and 'href="./assets/site_shell.css' in landing_html and 'src="./assets/site_shell.js' in landing_html
     assert 'href="../"' in demo_html and 'href="../docs/"' in demo_html
-    assert 'href="../v9/v9_shell.css?v=4.2.0"' in demo_html and 'href="../assets/oaw_topbar.css?v=4.2.0"' in demo_html and 'href="../manifest.webmanifest"' in demo_html
+    assert 'href="../v9/v9_shell.css?v=4.3.0"' in demo_html and 'href="../assets/oaw_topbar.css?v=4.3.0"' in demo_html and 'href="../manifest.webmanifest"' in demo_html
     assert 'href="../"' in docs_html and 'href="../demo/"' in docs_html and 'href="./"' in docs_html
     assert 'src="./docs_data.js' in docs_html and 'src="../assets/docs_app.js' in docs_html
 
@@ -179,12 +179,12 @@ def test_v420_social_preview_metadata_topics_and_dry_run(tmp_path: Path, monkeyp
         assert bgs._inspect_png_privacy(png_path, set(), png_path.name) == []
 
     srv = json.loads((REPO_ROOT / "server.json").read_text(encoding="utf-8"))
-    assert srv["version"] == "4.2.0"
+    assert srv["version"] == "4.3.0"
     assert srv["websiteUrl"] == "https://projects.oaworkbench.org/agy-nexus-mcp/"
     assert len(srv["description"]) <= 100
 
     pyp = tomllib.loads((REPO_ROOT / "pyproject.toml").read_text(encoding="utf-8"))
-    assert pyp["project"]["version"] == "4.2.0"
+    assert pyp["project"]["version"] == "4.3.0"
     assert pyp["project"]["urls"]["Homepage"] == "https://projects.oaworkbench.org/agy-nexus-mcp/"
     assert pyp["project"]["urls"]["Documentation"] == "https://projects.oaworkbench.org/agy-nexus-mcp/docs/"
 
@@ -244,7 +244,7 @@ process.stdout.write(JSON.stringify(ctx.window.AGY_DOCS_DATA));
     proc = subprocess.run(["node", str(probe), str(docs_js_path)], cwd=str(REPO_ROOT), capture_output=True, text=True, check=False)
     assert proc.returncode == 0, proc.stderr
     payload = json.loads(proc.stdout)
-    assert payload["version"] == "4.2.0"
+    assert payload["version"] == "4.3.0"
 
     chapters = payload["chapters"]
     by_id = {ch["id"]: ch for ch in chapters}
@@ -456,7 +456,7 @@ def test_v420_docs_quiet_ui_960px_layout_inline_search_and_cache_bust(tmp_path: 
         "../v9/v9_layers.css", "../v9/vendor/quiet-ui-tokens.css", "../assets/oaw_topbar.css", "../assets/oaw_search.css",
         "../assets/site_shell.css", "../assets/docs.css", "./docs_data.js", "../assets/oaw_search.js", "../assets/site_shell.js", "../assets/docs_app.js",
     )
-    for label, html_txt, v_pat in (("raw", raw_docs_html, r"4\.2\.\d+(?:\.\d+)?"), ("built", built_docs_html, re.escape(bgs.__version__))):
+    for label, html_txt, v_pat in (("raw", raw_docs_html, r"4\.\d+\.\d+(?:\.\d+)?"), ("built", built_docs_html, re.escape(bgs.__version__))):
         for asset in expected_assets:
             assert re.search(rf"{re.escape(asset)}\?v={v_pat}", html_txt), f"Missing cache-busted {asset} in {label} docs.html"
         assert 'id="docsMobileSubbar"' in html_txt and 'id="docsCurrentChapterTitle"' in html_txt

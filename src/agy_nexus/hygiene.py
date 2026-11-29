@@ -323,7 +323,7 @@ def _shrink_aux_fields_step(payload: dict[str, Any]) -> bool:
         if isinstance(payload.get(list_k), list) and len(payload[list_k]) > lim_n:
             payload[list_k] = payload[list_k][:lim_n]
             return True
-    for drop_k in ("top_session_detail", "search_results", "available_projects", "projects", "rules_inventory", "wire_telemetry", "modular_hygiene", "code_health", "quota_and_pools", "model_drift_status", "billing_comparison"):
+    for drop_k in ("top_session_detail", "search_results", "available_projects", "projects", "rules_inventory", "wire_telemetry", "modular_hygiene", "code_health", "quota_and_pools", "model_drift_status", "billing_comparison", "usage_calibrator"):
         if drop_k in payload and payload[drop_k]:
             payload.pop(drop_k, None)
             return True

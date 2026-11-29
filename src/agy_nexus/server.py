@@ -23,6 +23,7 @@ import agy_nexus.tools_media  # noqa: F401
 import agy_nexus.tools_ops  # noqa: F401
 import agy_nexus.tools_polyglot  # noqa: F401
 from agy_nexus.tools_praxis import praxis_mcp
+import agy_nexus.tools_relay  # noqa: F401
 import agy_nexus.tools_session  # noqa: F401
 import agy_nexus.tools_workspace  # noqa: F401
 

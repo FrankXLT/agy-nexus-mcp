@@ -14,17 +14,20 @@ All server implementation code lives in `src/agy_nexus/`. The root `ag_bridge.py
 
 | Module | Lines | Responsibility |
 | :--- | :---: | :--- |
-| `src/agy_nexus/__init__.py` | ~5 | Package metadata and canonical `__version__` (`4.2.0`) |
+| `src/agy_nexus/__init__.py` | ~5 | Package metadata and canonical `__version__` (`4.3.0`) |
 | `src/agy_nexus/config.py` | ~472 | Environment/secrets loading (`secrets.env`), `PRAXIS_MCP_TOKEN` + legacy `POLYGLOT_MCP_TOKEN` derivation, SHA-256 voice passphrase normalization, sliding-TTL Deadbolt gate, `fcntl.flock` atomic `active_contexts` slots + `prune_stale_context_slots()`, Sequential Read-Only Governance instructions, and `FastMCP` initialization |
 | `src/agy_nexus/hygiene.py` | ~426 | `<= 18.5 KB` inner / `<= 19.8 KB` escaped outer `< 20 KB` progressive wire compaction (`within_wire_budget`, `compact_payload_to_wire_budget`), centralized `is_sensitive_filename()` filter, line-range file slicing (`slice_file_content`), diff pagination (`slice_git_diff`), and `<= 500L` (`650L` ceiling) modular auditing |
 | `src/agy_nexus/polyglot_lang_outliners.py` | ~376 | Markup, config, and comment-summary outliners for Markdown, JSON/JSONC, YAML (with scalar redaction), HTML, and CSS/SCSS alongside shared leading-comment extractors |
-| `src/agy_nexus/polyglot_outline.py` | ~290 | Unified multi-language Polyglot semantic outliner (`.py`, `.js/.ts/.tsx`, `.vue`, `.go`, `.rs`, `.sh`, `.sql`, plus re-exported markup/config outliners) with `Lstart-Lend` spans, 1-liner summaries, and `>100L` function warnings |
+| `src/agy_nexus/polyglot_extra_outliners.py` | ~500 | Extended Polyglot outliners for TOML (with secret redaction), PowerShell (`.ps1`/`.psm1`/`.psd1`), C/C++ (`.c`/`.cpp`/`.h`/`.hpp`), and JS/TS namespace-assigned functions (`match_js_ns_symbol`) |
+| `src/agy_nexus/polyglot_outline.py` | ~324 | Unified multi-language Polyglot semantic outliner (`.py`, `.js/.ts/.tsx`, `.vue`, `.go`, `.rs`, `.sh`, `.sql`, `.toml`, `.ps1`, `.c/.cpp/.h/.hpp`, JS namespace functions, plus re-exported markup/config outliners) with `Lstart-Lend` spans, 1-liner summaries, and `>100L` function warnings |
 | `src/agy_nexus/polyglot_index.py` | ~474 | Incremental `(mtime_ns, size)` + `sha256` per-workspace JSON semantic index (`0700`/`0600` permissions) powering byte-bounded `polyglot_map` (`<= 17.5 KB` + `directory_summary`), `polyglot_search`, and `polyglot_outline` |
 | `src/agy_nexus/handoff_queue_store.py` | ~199 | `fcntl.flock` atomic index storage, slugifiers (`slugify_token`, `normalize_repo_slug`, `canonicalize_handoff_id`), ticket decoration, and auto-supersede helpers |
-| `src/agy_nexus/handoff_queue.py` | ~376 | Repo-prefixed incremental handoff queue (`<repo-slug>-01`, `<repo-slug>-02`...) with `STAGED`, `IN_WORK`, `SUPERSEDED`, and `COMPLETED` lifecycle states, automatic completion reconciliation, and IDE disambiguation |
-| `src/agy_nexus/handoff_templates.py` | ~177 | Security-boundary classifiers (`touches_security_boundary`, `should_inject_dual_review`), multi-deliverable/complexity `plan` coercion (`resolve_execution_mode_with_reason`), and Two-Tier Surgical Fast-Path vs. Full 4-Step Dual-Review prompt builders |
+| `src/agy_nexus/handoff_queue.py` | ~462 | Repo-prefixed incremental handoff queue (`<repo-slug>-01`, `<repo-slug>-02`...) with `STAGED`, `IN_WORK`, `SUPERSEDED`, and `COMPLETED` lifecycle states, worktree-aware repo resolution, `WORKSPACE_MISMATCH` claim guard, automatic completion reconciliation, and IDE disambiguation |
+| `src/agy_nexus/handoff_templates.py` | ~202 | Security-boundary classifiers (`touches_security_boundary`, `should_inject_dual_review`), multi-deliverable/complexity `plan` coercion (`resolve_execution_mode_with_reason`), fast-closeout preservation (`release_closeout` in `fast` mode), and Two-Tier Surgical Fast-Path vs. Full 4-Step Dual-Review + `--matrix` `flash-auditor` Step 4 prompt builders |
 | `src/agy_nexus/workflow_baseline.py` | ~213 | Automatic `docs/WORKFLOWS.md` / `README.md` plain-language workflow discovery (`workflow:baseline`), wire formatter, handoff quality evaluator, and prior-intent extraction |
-| `src/agy_nexus/tools_praxis.py` | ~165 | Deadbolt-free local `FastMCP("agy-praxis-mcp")` internal workstation doorway (`polyglot_map`, `polyglot_search`, `polyglot_outline`, `praxis_handoff_inbox`, `praxis_claim_handoff`, `praxis_update_handoff`), `--stdio` entrypoint, and `--self-test` |
+| `src/agy_nexus/praxis_relay.py` | ~247 | IDE-side Selective Relay Bridge helpers (`get_pending_directed_relays`, `praxis_read_relay_impl` explicit IDs only without mutating Gemini's receipt, `praxis_mark_relay_impl`, `praxis_post_relay_impl` for `@gemini` upward requests) |
+| `src/agy_nexus/praxis_review_bundle.py` | ~437 | Bounded diff & Polyglot symbol impact bundle (`praxis_review_bundle`) writing `0600` scratch `review_diff.patch` and returning `< 18 KB` diff stats, enclosing symbol spans, and `>500L`/`>650L`/`>100L` hygiene warnings |
+| `src/agy_nexus/tools_praxis.py` | ~339 | Deadbolt-free local `FastMCP("agy-praxis-mcp")` internal workstation doorway (10 tools: `polyglot_map`, `polyglot_search`, `polyglot_outline`, `praxis_handoff_inbox`, `praxis_claim_handoff`, `praxis_update_handoff`, `praxis_read_relay`, `praxis_mark_relay`, `praxis_post_relay`, `praxis_review_bundle` + `pending_directed_relays`, universal `~320`-step `seam_checkpoint_hint`, and quota-gated `antigravity_pool_hint` when local quota state exists), `--stdio` entrypoint, and `--self-test` |
 | `src/agy_nexus/tools_polyglot.py` | ~18 | Backward-compatible re-export shim aliasing `praxis_mcp` as `polyglot_mcp` for existing CLI and import consumers |
 | `src/agy_nexus/virtual_uris.py` | ~329 | Virtual URI dispatcher for `brain:<subpath>`, `transcript:latest|turn|step`, `workflow:baseline`, `praxis:map|search|handoffs` (`polyglot:map|search`), and policy-safe `telemetry:stats|quota|wire|export_notebook` |
 | `src/agy_nexus/inventory.py` | ~369 | Antigravity IDE config scanner (`agents/`, `skills/`, `plugins/`, `profiles/`), guarded customization file resolver, MCP server discovery, and tightened `dual-review` directive router |
@@ -37,6 +40,9 @@ All server implementation code lives in `src/agy_nexus/`. The root `ag_bridge.py
 | `src/agy_nexus/code_health.py` | ~324 | Cached GitHub `/releases/latest` + `/tags` highest-semver comparator (`installed` vs `remote`), `<= 500L` (`650L` ceiling) modular hygiene scanner, and Polyglot symbol health aggregator |
 | `src/agy_nexus/stats_series.py` | ~278 | `1h` adaptive base slot grids (`24h` daily for Year), stacked model/subagent/project velocity series, and canonical Top-10 project-to-session hierarchy bands |
 | `src/agy_nexus/stats.py` | ~418 | Unified telemetry builder (`build_nexus_stats_bundle`) combining Dual-Pool Quota & Resets, 52-week muted calendar matrix, full-span Year `24h` daily / sub-daily series, and 3-tier ASCII views |
+| `src/agy_nexus/usage_calibrator.py` | ~480 | Terms-clean rate & quota calibrator: public promo vs. standard advertised API comparison, `tokens_per_standard_dollar`, fleet per-session averages (`steps`, `tokens`, `touched_files`, `diff_lines`) vs. `320`-step clean seam, workstation rolling `% left` delta clean-session forecasts, and deduplicated `SHIFT_PARTNER` & `2026-11-30` model-sunset Relay notices |
+| `src/agy_nexus/visual_matrix.py` | ~478 | Cross-OS pure-Python CDP headless visual matrix runner (`390px`/`860px`/`1440px`, light/dark, side-by-side `__paired.png` plates, SHA-256 `.visual_matrix_cache.json`, zero Playwright/Selenium) |
+| `src/agy_nexus/bounded_check.py` | ~489 | Runner-agnostic bounded verification digest (`<= 1500B` across `pytest`, `go test`, `vitest`, `jest`, `cargo test`, `tsc`, linters) with `0600` scratch/temp raw log persistence and zero external dependencies |
 | `src/agy_nexus/workflows.py` | ~303 | Cross-app workflow implementations (`inspect_multi_repo_drift`, `export_notebook_bundle` with `dry_run` preview & SHA-256 deduplication, quarantine handoff staging) |
 | `src/agy_nexus/media_discovery.py` | ~401 | `<2ms` header-only image dimension parser (`read_image_dimensions_fast`), session ownership windowing (`0001-` sentinel rescue, nanosecond-safe `parse_iso_epoch`), symlink-safe depth-bounded walkers, and `git status` media classification |
 | `src/agy_nexus/media.py` | ~451 | 7-day (`604800s`) HMAC-SHA256 `/web/media/` signer, canonical PWA deep-link builder (`workspace_url`), verified public HTTPS origin resolver, bucket visual discovery, and copy-ready link / VM audit hints (`VISUAL_INSPECTION_HINT`) |
@@ -56,7 +62,12 @@ All server implementation code lives in `src/agy_nexus/`. The root `ag_bridge.py
 | `src/agy_nexus/tools_workspace.py` | ~288 | MCP tools: `ask_workspace_readonly`, `inspect_git_diff` (dual raw/escaped <20 KB wire cap) |
 | `src/agy_nexus/tools_media.py` | ~491 | MCP tool: `inspect_visual_artifacts` (Cloud MCP `<2ms` header-only fast path when `include_thumbnails=False`, plus local/crop `840px` 2-up WebP encoding within `< 20 KB` wire budget + 7-day signed links, `gallery_url`, and `verified_urls`) |
 | `src/agy_nexus/tools_ops.py` | ~387 | MCP tools: `get_session_tree` (`<= 17.5 KB` strict inner JSON guard + policy-safe `include_stats=True`), `list_models_and_agents`, `manage_background_run` |
-| `src/agy_nexus/target_resolver.py` | ~354 | Fail-closed workspace/project resolver, 3-pillar path alias normalizer (`projects/<slug>`, `~/projects/<slug>`), and `create_new_project=True` greenfield guardrail |
+| `src/agy_nexus/target_resolver.py` | ~425 | Fail-closed workspace/project resolver, 3-pillar path alias normalizer (`projects/<slug>`, `~/projects/<slug>`), `create_new_project=True` greenfield guardrail, and `extract_markdown_heading` generic-heading skip + `<= 72`-char prose title synthesis |
+| `src/agy_nexus/lane_guard.py` | ~453 | Home Lane Kickoff Guard (`enforce_home_lane_handoff_guard`), `7`-project `CANONICAL_OAW_PROJECTS` registry, dynamic `@oaw` expansion, and `/archive/` / `/archived/` / `/.archive/` workspace exclusion |
+| `src/agy_nexus/relay_schema.py` | ~443 | Relay Room message validation (`[KIND][area] summary <= 70ch`, plain-language `what_and_why`, `technical_nugget <= 25L/1536B`, `references[]`), recipient resolution, and `build_demo_relay_snapshot()` |
+| `src/agy_nexus/relay_store.py` | ~499 | `fcntl.flock` atomic 30-day `relay_room.json` store, per-project receipt isolation, `supersedes_id` & `>72h` directed `Stale` tracking, sender-only `retract_id`, and `working_on_now`/`up_next` status board |
+| `src/agy_nexus/tools_relay.py` | ~213 | MCP tools (`list_relay_headers`, `read_relay_messages`, `mark_relay_status`, `post_relay_message`) behind Deadbolt gate and `< 20 KB` wire compaction |
+| `src/agy_nexus/relay_web_api.py` | ~118 | `/web/api/relay` JSON handler enforcing header passphrase verification and safe aggregate counts-only locked responses |
 | `src/agy_nexus/handoff.py` | ~494 | MCP tool: `send_handoff_and_resume` (proportional `fast`/`plan` lifecycle with multi-feature `plan` coercion, stage modes, repo-prefixed `<slug>-NN` staging, `RESUME_STAGED` repo isolation, `session_continuity` & deferred `retire_after_closeout`) |
 | `src/agy_nexus/middleware.py` | ~486 | `BridgeCompatMiddleware` (Streamable HTTP `405` spec handling, `tools/list` schema compaction, zero-trust LAN-only `/praxis/` + `/polyglot/` guard, `[rpc:<method>]` wire tagging, multiplexed lifespan, `/web` PWA routing, `/health`) |
 | `src/agy_nexus/server.py` | ~499 | Dual-MCP (`Nexus` + `Praxis`) Starlette/Uvicorn builder, `anyio.to_thread.run_sync` sync-tool offload, `--self-test` runner, and `main()` CLI entrypoint |
@@ -88,6 +99,9 @@ All server implementation code lives in `src/agy_nexus/`. The root `ag_bridge.py
 | `web/uploads.js` | ~249 | Modal drag-and-drop batch file uploader & evaluator prompt copier |
 | `web/health.js` | ~195 | Row 6 Code Health, `#versionLabel` / `#versionDot` badge updater (`updateVersionBadge`), Praxis Semantic Index & Modular Hygiene watchlist renderer |
 | `web/palettes.js` | ~174 | Perceptual 10-hue OKLCH project palette & session shade generator |
+| `web/v9/v9_relay.css` | ~271 | Quiet UI Overwatch Relay Room layout, locked summary card, wrap-safe pills, scrollable `<pre>`, and `>= 1024px` 2-column reading split across 4 themes |
+| `web/v9/v9_relay_helpers.js` | ~293 | Modular Relay Room DOM, `@gemini` upward-request matcher, local scope/unread filtering, clipboard copy feedback, and badge/receipt chip builders (`<= 500L`) |
+| `web/v9/v9_relay.js` | ~291 | `/web#relay` controller rendering the project status strip, `@gemini · Needs Gemini` filter pill, inline/sticky message reader, and locked aggregate view |
 | `web/sw.js` | ~74 | Root-scoped network-first static asset Service Worker (`SHELL_ASSETS` & `SHELL_NAMES`, excluding `/web` HTML) |
 
 ### Public Project Site & Static Docs Pipeline (`web/site/`, `scripts/`)
@@ -100,12 +114,19 @@ All server implementation code lives in `src/agy_nexus/`. The root `ag_bridge.py
 | `scripts/site_search_index.py` | `<= 250L` | Builds `search-index.json` across Overview, Demo, and Docs for scoped-first `Ctrl+K` / `/` universal search |
 | `scripts/build_github_showcase.py` | `<= 500L` | Zero-backend GitHub Pages static bundler (`build/gh-pages/`) assembling `./` Overview, `./demo/` Live Studio Demo, `./docs/` Searchable Guide, `1280x640` metadata-stripped social preview, `.nojekyll`, and fail-closed `0`-leak privacy audit |
 
+### Developer Verification & Matrix Runners (`scripts/`)
+
+| File | Lines | Responsibility |
+| :--- | :---: | :--- |
+| `scripts/visual_matrix.py` | ~69 | Thin CLI wrapper for `agy_nexus.visual_matrix` emitting `< 2 KB` JSON summaries across `390px`/`860px`/`1440px` light/dark captures and `__paired.png` plates |
+| `scripts/bounded_check.py` | ~82 | Thin CLI wrapper for `agy_nexus.bounded_check` emitting `<= 1500B` test/lint/typecheck digests and `0600` scratch/temp logs |
+
 ---
 
 ## 2. Praxis-First Navigation & Pragmatic File Size Standard
 
 1. **Praxis-First Navigation (`agy-praxis-mcp`, backward-compatible `/polyglot/` alias)**:
-   - Query `polyglot_map`, `polyglot_search`, and `polyglot_outline` first to obtain incremental SHA-256 cached `Lstart-Lend` spans and 1-liner docstrings before reading full files, and use `praxis_handoff_inbox` / `praxis_claim_handoff` / `praxis_update_handoff` to inspect and claim `<repo-slug>-NN` Gemini handoffs inside the IDE.
+   - Query `polyglot_map`, `polyglot_search`, and `polyglot_outline` first to obtain incremental SHA-256 cached `Lstart-Lend` spans and 1-liner docstrings before reading full files, use `praxis_handoff_inbox` / `praxis_claim_handoff` / `praxis_update_handoff` to inspect and claim `<repo-slug>-NN` Gemini handoffs inside the IDE (guarded against cross-repo/worktree mismatches), and use `praxis_read_relay` / `praxis_mark_relay` / `praxis_post_relay` for Selective Praxis Relay reads and one-way `@gemini` upward requests.
 2. **Pragmatic File Size Budget (`<= 500 Lines`, Hard Split Ceiling `650 Lines`, Functions `<= 100 Lines`)**:
    - Keep cohesive Python modules in `src/agy_nexus/` and frontend files in `web/` **`<= 500 lines`** (warning band `501–650 lines`, hard split ceiling **`650 lines`**) and individual functions/methods **`<= 100 lines`**, avoiding artificial micro-file sprawl.
 3. **Root-Directory Hygiene**:
@@ -134,18 +155,18 @@ The `agents/` directory contains ready-to-use agent definitions (`~/.gemini/conf
 
 | # | Agent File | Model Tier | Thinking | Tools | Role |
 | :---: | :--- | :--- | :---: | :---: | :--- |
-| 1 | [`agents/flash-scout.md`](agents/flash-scout.md) | `flash` *(Gemini 3.8 Flash)* | Low | `Read+Exec` | High-speed directory mapper, symbol indexer, and grep scanner (`<= 120` steps) |
-| 2 | [`agents/argon-architect.md`](agents/argon-architect.md) | `pro` *(Gemini 4 Carbon / Argon)* | High | `Read-Only` | 1M+ context blueprinting, schema design, and task decomposition (`<= 120` steps) |
-| 3 | [`agents/flash-surgeon.md`](agents/flash-surgeon.md) | `flash` *(Gemini 3.8 Flash)* | Medium | `Read-Write` | Mechanical edits, CRUD, tests, docs, version bumps, and splits (`<= 120` steps) |
+| 1 | [`agents/flash-scout.md`](agents/flash-scout.md) | `flash` *(Gemini 4 Hydrogen)* | Low | `Read+Exec` | High-speed directory mapper, symbol indexer, and grep scanner (`<= 120` steps) |
+| 2 | [`agents/argon-architect.md`](agents/argon-architect.md) | `pro` *(Gemini 4 Carbon)* | High | `Read-Only` | 1M+ context blueprinting, schema design, and task decomposition (`<= 120` steps) |
+| 3 | [`agents/flash-surgeon.md`](agents/flash-surgeon.md) | `flash` *(Gemini 4 Hydrogen)* | Medium | `Read-Write` | Mechanical edits, CRUD, tests, docs, version bumps, and splits (`<= 120` steps) |
 | 4 | [`agents/hydrogen-surgeon.md`](agents/hydrogen-surgeon.md) | `flash` *(Gemini 4 Hydrogen)* | Medium | `Read-Write` | Everyday multi-file feature/API wiring & `<= 500L` module splits (`<= 120` steps) |
 | 5 | [`agents/neon-surgeon.md`](agents/neon-surgeon.md) | `pro` *(Gemini 4 Neon)* | Medium | `Read-Write` | Quiet UI CSS geometry, client state, and SVG/ECharts charts (`<= 120` steps) |
-| 6 | [`agents/argon-surgeon.md`](agents/argon-surgeon.md) | `pro` *(Gemini 4 Argon)* | Medium | `Read-Write` | Complex state machines, concurrency, and algorithmic refactors (`<= 120` steps) |
-| 7 | [`agents/flash-auditor.md`](agents/flash-auditor.md) | `flash` *(Gemini 3.8 Flash)* | Low | `Read+Exec` | Bounded-flag/timeout test, build, and compiler/linter verifier (`<= 120` steps) |
-| 8 | [`agents/argon-sentinel.md`](agents/argon-sentinel.md) | `pro` *(Gemini 4 Argon)* | High | `Read-Only` *(shell-free)* | Diff-scoped invariant, race-condition, and resource-leak auditor (`<= 120` steps) |
+| 6 | [`agents/argon-surgeon.md`](agents/argon-surgeon.md) | `pro` *(Gemini 4 Neon)* | Medium | `Read-Write` | Complex state machines, concurrency, and algorithmic refactors (`<= 120` steps) |
+| 7 | [`agents/flash-auditor.md`](agents/flash-auditor.md) | `flash` *(Gemini 4 Hydrogen)* | Low | `Read+Exec` | Bounded-flag/timeout test, build, and compiler/linter verifier (`<= 120` steps) |
+| 8 | [`agents/argon-sentinel.md`](agents/argon-sentinel.md) | `pro` *(Gemini 4 Neon)* | High | `Read-Only` *(shell-free)* | Diff-scoped invariant, race-condition, and resource-leak auditor (`<= 120` steps) |
 | 9 | [`agents/carbon-sentinel.md`](agents/carbon-sentinel.md) | `inherit` *(Gemini 4 Carbon)* | High | `Read-Only` *(shell-free)* | Tab 1 Mode A orthogonal security, auth & contract auditor (`0%` Partner, `<= 120` steps) |
 | 10 | [`agents/claude-specialist.md`](agents/claude-specialist.md) | `inherit` *(Claude Sonnet 5.5)* | Medium | `Read-Write` | Tab 2 Partner-pool Strike-2 escalation specialist (`<= 120` steps) |
 | 11 | [`agents/claude-sentinel.md`](agents/claude-sentinel.md) | `inherit` *(Claude Sonnet 5.5)* | High | `Read-Only` *(shell-free)* | Tab 2 Mode B Partner-pool adversarial security & architecture reviewer (`<= 120` steps) |
-| 12 | [`agents/pool-failover.md`](agents/pool-failover.md) | `flash` *(GPT-OSS 120B)* | Medium | `Read+Exec` | Partner-pool quota arbitrage & failover dispatcher via `quota-router.sh` (`<= 120` steps) |
+| 12 | [`agents/pool-failover.md`](agents/pool-failover.md) | `flash` *(Claude Sonnet 5.5 / Gemini 4 Hydrogen)* | Medium | `Read+Exec` | Partner-pool quota arbitrage & failover dispatcher via `quota-router.sh` (`<= 120` steps) |
 | 13 | [`agents/swarm-orchestrator.md`](agents/swarm-orchestrator.md) | `inherit` *(Gemini 4 Carbon)* | Medium | `Main Agent` | Thin-orchestrator Dual-Tab routing coordinator (`< 250` steps) |
 
 ---

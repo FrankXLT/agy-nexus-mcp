@@ -26,13 +26,14 @@ from agy_nexus.config import (
     _compact_json, get_umbrella_roots, get_workspace_pillar_roots, is_unlocked, mcp, pin_session_context,
 )
 from agy_nexus.media import (
-    ALLOWED_MEDIA_EXTENSIONS, VISUAL_INSPECTION_HINT, discover_visual_artifacts,
-    get_public_base_url, record_verified_public_origin, sign_media_url,
+    ALLOWED_MEDIA_EXTENSIONS, VISUAL_INSPECTION_HINT, build_workspace_deep_link,
+    discover_visual_artifacts, get_overwatch_base_url, get_public_base_url,
+    record_verified_public_origin, sign_media_url,
 )
 from agy_nexus.media_discovery import read_image_dimensions_fast
 from agy_nexus.retirement import build_suggested_actions
 from agy_nexus.routing import _resolve_session_identifier, _session_matches_workspace
-from agy_nexus.session_gallery import COPY_READY_LINK_GUIDANCE, build_tool_gallery_links
+from agy_nexus.session_gallery import COPY_READY_LINK_GUIDANCE, build_tool_gallery_links, sign_gallery_url
 from agy_nexus.telemetry_scanner import detect_product_name
 from agy_nexus.workspace import _resolve_workspace_str
 
@@ -434,18 +435,19 @@ def inspect_visual_artifacts(
 def run_multimodal_media_self_test(test_phrase: str, expected_hash: str) -> None:
     """Self-test public media URL resolution (zero PATH_SECRET leak) and <20 KB WebP ImageContent MCP wire delivery."""
     import agy_nexus.media as media_mod
-    orig_pub, orig_dom, orig_sub, orig_drv = (os.environ.get(k) for k in ("AG_BRIDGE_PUBLIC_URL", "AG_BRIDGE_DOMAIN", "SUBDOMAIN_HASH", "_DERIVED_SECRETS_PUBLIC_URL"))
-    orig_ver = media_mod._VERIFIED_REQUEST_ORIGIN
+    tmp_cid = "00000000-0000-0000-0000-000000000099"
+    env_keys = ("AG_BRIDGE_PUBLIC_URL", "AG_BRIDGE_OVERWATCH_URL", "AG_BRIDGE_DOMAIN", "SUBDOMAIN_HASH", "_DERIVED_SECRETS_PUBLIC_URL")
+    orig_env, orig_ver = {k: os.environ.get(k) for k in env_keys}, media_mod._VERIFIED_REQUEST_ORIGIN
     try:
         media_mod._VERIFIED_REQUEST_ORIGIN = ""
-        os.environ["AG_BRIDGE_PUBLIC_URL"] = "https://ag-test1234.example.net/secret_should_strip/mcp"
-        assert get_public_base_url() == "https://ag-test1234.example.net", f"Expected stripped origin, got {get_public_base_url()}"
-        os.environ["AG_BRIDGE_PUBLIC_URL"] = ""
-        os.environ["SUBDOMAIN_HASH"] = "ab12cd34ef56"
-        os.environ["AG_BRIDGE_DOMAIN"] = "example.net"
+        os.environ.update({"AG_BRIDGE_PUBLIC_URL": "https://ag-test1234.example.net/secret_should_strip/mcp", "AG_BRIDGE_OVERWATCH_URL": "ftp://bad.example.net"})
+        assert get_public_base_url() == "https://ag-test1234.example.net" and get_overwatch_base_url() == "https://ag-test1234.example.net"
+        os.environ["AG_BRIDGE_OVERWATCH_URL"] = "https://user:pw@agy-mcp.example.net/secret_should_strip/mcp?q=1"
+        assert get_overwatch_base_url() == "https://agy-mcp.example.net" and sign_media_url("brain:test", "shot.png").startswith("https://ag-test1234.example.net/web/media/")
+        assert build_workspace_deep_link(tmp_cid, "shot.png").startswith("https://agy-mcp.example.net/web?") and sign_gallery_url(tmp_cid).startswith("https://agy-mcp.example.net/web/gallery/")
+        os.environ.update({"AG_BRIDGE_OVERWATCH_URL": "", "AG_BRIDGE_PUBLIC_URL": "", "SUBDOMAIN_HASH": "ab12cd34ef56", "AG_BRIDGE_DOMAIN": "example.net"})
         assert get_public_base_url() == "https://ag-ab12cd34ef56.example.net"
-        os.environ["AG_BRIDGE_DOMAIN"] = "example.com"
-        os.environ["_DERIVED_SECRETS_PUBLIC_URL"] = "https://ag-derived99.example.net"
+        os.environ.update({"AG_BRIDGE_DOMAIN": "example.com", "_DERIVED_SECRETS_PUBLIC_URL": "https://ag-derived99.example.net"})
         assert get_public_base_url() == "https://ag-derived99.example.net"
         os.environ["_DERIVED_SECRETS_PUBLIC_URL"] = ""
         record_verified_public_origin([(b"host", b"evil.lan")], client_ip="10.0.0.10")
@@ -455,13 +457,9 @@ def run_multimodal_media_self_test(test_phrase: str, expected_hash: str) -> None
         assert not _resolve_workspace_str("/etc").startswith("/etc")
     finally:
         media_mod._VERIFIED_REQUEST_ORIGIN = orig_ver
-        for k, v in zip(("AG_BRIDGE_PUBLIC_URL", "AG_BRIDGE_DOMAIN", "SUBDOMAIN_HASH", "_DERIVED_SECRETS_PUBLIC_URL"), (orig_pub, orig_dom, orig_sub, orig_drv)):
-            if v is None:
-                os.environ.pop(k, None)
-            else:
-                os.environ[k] = v
+        for k, v in orig_env.items():
+            os.environ.pop(k, None) if v is None else os.environ.__setitem__(k, v)
 
-    tmp_cid = "00000000-0000-0000-0000-000000000099"
     tmp_bdir = AGY_BRAIN_DIR / tmp_cid / "scratch" / "uploads_20261111_120000"
     orig_hash = cfg.PASS_HASH
     cfg.PASS_HASH = expected_hash

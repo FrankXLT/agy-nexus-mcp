@@ -10,6 +10,7 @@ import hashlib
 import json
 import os
 from pathlib import Path
+import re
 from typing import Any
 import urllib.request
 
@@ -23,6 +24,8 @@ from agy_nexus.model_pricing import (
     resolve_rate_epoch,
 )
 from agy_nexus.telemetry_scanner import get_live_quota_and_pool_status
+
+_HOME_USER_RE = re.compile(r"/home/(?!dev(?:/|$))[A-Za-z0-9_.-]+")
 
 
 def _box_full(inner_72: str) -> str:
@@ -115,12 +118,62 @@ def _check_agent_roster_and_sync(agy_config_dir: Path) -> list[dict[str, str]]:
     return rows
 
 
+def _sanitize_alert_text(text: Any) -> str:
+    return _HOME_USER_RE.sub("/home/dev", str(text or "")).strip()
+
+
+def _resolve_calibrator_alerts(
+    calibrator_alerts: list[dict[str, Any]] | None,
+    *,
+    quota: dict[str, Any],
+    live_cfgs: list[dict[str, Any]],
+    agy_config_dir: Path | None,
+    effective_config_dir: Path,
+) -> list[dict[str, Any]]:
+    """Resolve explicit calibrator alerts or evaluate them lazily when inputs are valid."""
+    if calibrator_alerts is not None:
+        return [a for a in calibrator_alerts if isinstance(a, dict)]
+    has_valid_cfg = (
+        Path(agy_config_dir).expanduser().is_dir()
+        if agy_config_dir is not None
+        else effective_config_dir.is_dir()
+    )
+    if not (live_cfgs or quota) or not (live_cfgs or has_valid_cfg):
+        return []
+    try:
+        from agy_nexus.usage_calibrator import evaluate_calibrator_alerts
+
+        return evaluate_calibrator_alerts(
+            quota_and_pools=quota,
+            config_dir=effective_config_dir,
+            ls_configs=live_cfgs,
+        )
+    except Exception:
+        return []
+
+
+def _format_calibrator_alert_rows(alerts: list[dict[str, Any]]) -> list[str]:
+    """Format calibrator alerts into exact 76-col boxed ALERT [SEV] rows without leaking paths."""
+    rows: list[str] = []
+    for al in alerts:
+        code = _sanitize_alert_text(al.get("code") or "ALERT")
+        sev = _sanitize_alert_text(al.get("severity") or "WARN").upper()[:4]
+        msg = _sanitize_alert_text(al.get("summary") or al.get("title") or code)
+        body = f"{code}: {msg}" if code and not msg.startswith(code) else msg
+        inner = f"ALERT [{sev}] {body}"
+        if len(inner) > 72:
+            inner = inner[:69].rstrip() + "..."
+        rows.append(_box_full(inner))
+    return rows
+
+
 def render_ascii_models_status(
     *,
     data_dir: Path | None = None,
     agy_config_dir: Path | None = None,
     bg_dir: Path | None = None,
     ls_configs: list[dict[str, Any]] | None = None,
+    calibrator_alerts: list[dict[str, Any]] | None = None,
 ) -> str:
     """Render deadbolt-safe <=76-col monospace 8-model, subagent, pricing, subscription & drift status."""
     d_dir = data_dir or AGY_DATA_DIR
@@ -140,6 +193,13 @@ def render_ascii_models_status(
     ls_rem = _ls_remaining_by_model_key(live_cfgs)
     drift = read_model_drift_status(b_dir)
     roster = _check_agent_roster_and_sync(c_dir)
+    alerts = _resolve_calibrator_alerts(
+        calibrator_alerts,
+        quota=quota,
+        live_cfgs=live_cfgs,
+        agy_config_dir=agy_config_dir,
+        effective_config_dir=c_dir,
+    )
 
     lines = [
         "╔══════════════════════════════════════════════════════════════════════════╗",
@@ -193,6 +253,7 @@ def render_ascii_models_status(
             f"DRIFT 01:45: {str(drift.get('status') or 'NOT_RUN'):<12} Checked: {str(drift.get('checked_at') or 'never')[:16]:<16} Findings: {int(drift.get('drift_count') or 0)}"
         ),
         _box_full(f"Drift Note : {str(drift.get('summary') or 'Drift check not yet run')[:59]}"),
+        *_format_calibrator_alert_rows(alerts),
         "╚══════════════════════════════════════════════════════════════════════════╝",
     ])
     return "\n".join(line[:76] for line in lines)

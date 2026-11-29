@@ -10,12 +10,9 @@ import sys
 from unittest import mock
 
 REPO_ROOT = Path(__file__).resolve().parent.parent
-SRC_DIR = REPO_ROOT / "src"
-SCRIPTS_DIR = REPO_ROOT / "scripts"
-WEB_V9 = REPO_ROOT / "web" / "v9"
+SRC_DIR, SCRIPTS_DIR, WEB_V9 = REPO_ROOT / "src", REPO_ROOT / "scripts", REPO_ROOT / "web" / "v9"
 for p in (str(SRC_DIR), str(SCRIPTS_DIR)):
-    if p not in sys.path:
-        sys.path.insert(0, p)
+    if p not in sys.path: sys.path.insert(0, p)
 
 from agy_nexus import ascii_rich, ls_quota_probe, stats_metrics
 import build_github_showcase
@@ -214,7 +211,7 @@ def test_wave5_pool_window_burn_and_ascii_rich_width() -> None:
         "period": {"label": "91d", "start_date": "2026-08-27", "end_date": "2026-11-25", "total_days": 91},
         "kpis": {"window_steps": 1200, "window_tool_calls": 400, "avg_daily_steps": 60, "active_days": 20, "total_conversations": 5, "total_subagents_spawned": 12, "window_tokens": 5000000, "window_cost_usd": 12.34, "tok_per_day": 250000, "cost_per_day_usd": 0.62},
         "quota_and_pools": quota_info,
-        "code_health": {"version": {"installed": "4.2.0", "remote_latest": "4.2.0", "status": "up_to_date"}, "files_total": 10, "files_compliant": 10, "polyglot_total_symbols": 100},
+        "code_health": {"version": {"installed": "4.3.0", "remote_latest": "4.3.0", "status": "up_to_date"}, "files_total": 10, "files_compliant": 10, "polyglot_total_symbols": 100},
         "wire_telemetry": {"pct_under_20kb": 100.0, "avg_inner_kb": 4.2, "max_inner_kb": 12.1, "total_calls": 10, "total_tokens": 5000, "client_breakdown": []},
         "heatmap_series": [], "sub_daily_series": [], "model_usage_vs_target": [], "top_workspaces": [], "subagent_list": [],
     }
@@ -238,7 +235,7 @@ const fs = require("fs");
 const vm = require("vm");
 
 function noop() {}
-const kpiGrid = { innerHTML: "" };
+const kpiGrid = { innerHTML: "" }, modelTbody = { innerHTML: "", querySelectorAll: () => [] };
 const heatHost = {
   _html: "", clientWidth: 1360, dataset: {},
   set innerHTML(v) { this._html = v; },
@@ -249,7 +246,7 @@ const ctx = {
   window: { innerWidth: 1440, AgyV9: {} },
   document: {
     getElementById: (id) => ({
-      v9HeatHost: heatHost, v9KpiGrid: kpiGrid,
+      v9HeatHost: heatHost, v9KpiGrid: kpiGrid, v9ModelTableBody: modelTbody,
       v9HeatInspect: { innerHTML: "", textContent: "" },
       v9HeatSummary: { textContent: "" },
       v9HeatWeeksBtn: { dataset: {}, classList: { toggle: noop }, addEventListener: noop, textContent: "" },
@@ -261,7 +258,7 @@ ctx.window.AgyV9 = {
   state: { metric: "steps", heatWeeks: 53, heatPinned: false, heatSelectedDate: "", heatPeriodKey: "" },
   escHtml: (s) => String(s == null ? "" : s).replace(/&/g, "&amp;").replace(/"/g, "&quot;").replace(/</g, "&lt;").replace(/>/g, "&gt;"),
   fmtNum: (n) => Math.round(Number(n || 0)).toLocaleString("en-US"),
-  fmtUsd: (n) => `$${Number(n || 0).toFixed(2)}`,
+  fmtUsd: (n) => `$${Number(n || 0).toFixed(2)}`, getSeriesColor: () => "#2563eb",
 };
 vm.runInNewContext(fs.readFileSync("web/v9/v9_spark_bars.js", "utf-8"), ctx);
 vm.runInNewContext(fs.readFileSync("web/v9/v9_quota_cards.js", "utf-8"), ctx);
@@ -352,11 +349,9 @@ const bundleCoolAndWarm = {
   },
   model_usage_vs_target: sampleModels20x,
 };
-const assertNoLegacyPacing = (html) => {
-  assert.ok(!html.includes("Quota Pacing") && !html.includes("ON PACE") && !html.includes(">WARM<") && !html.includes(">HOT<"), "Legacy Quota Pacing text leaked");
-};
+const assertNoLegacyPacing = (html) => { assert.ok(!html.includes("Quota Pacing") && !html.includes("ON PACE") && !html.includes(">WARM<") && !html.includes(">HOT<"), "Legacy Quota Pacing text leaked"); };
 ctx.window.AgyV9.state.metric = "steps";
-AN.renderKpiCards(bundleCoolAndWarm);
+AN.renderAnalytics(bundleCoolAndWarm, noop, {});
 assert.ok(kpiGrid.innerHTML.includes("Pool Split") && kpiGrid.innerHTML.includes("Target 90/10"));
 assert.ok(kpiGrid.innerHTML.includes("90.0%</strong>") && kpiGrid.innerHTML.includes("10.0%</strong>"));
 assert.ok(kpiGrid.innerHTML.includes('class="v9-split-caret" style="inset-inline-start:90.0%"'));
@@ -364,7 +359,12 @@ assert.ok(kpiGrid.innerHTML.includes("Carbon 4") && kpiGrid.innerHTML.includes("
 assert.ok(kpiGrid.innerHTML.includes("Quota &amp; Resets") && kpiGrid.innerHTML.includes(">OK<"));
 assert.ok(kpiGrid.innerHTML.includes("v9-qr-prog") && kpiGrid.innerHTML.includes('data-level="ok"'));
 assert.ok(kpiGrid.innerHTML.includes("Google 5h") && kpiGrid.innerHTML.includes("85% left"));
-assert.ok(kpiGrid.innerHTML.includes('Partner: </span>100% left<span class="v9-qr-standby-word"> · Standby</span>') && !kpiGrid.innerHTML.includes("Partner Wk"));
+assert.ok(kpiGrid.innerHTML.includes("Partner 5h") && kpiGrid.innerHTML.includes("Partner Wk") && kpiGrid.innerHTML.includes("100% left · Standby"));
+assert.ok(kpiGrid.innerHTML.indexOf("100% left", kpiGrid.innerHTML.indexOf("Partner Wk")) > kpiGrid.innerHTML.indexOf("Partner Wk"));
+assert.ok(modelTbody.innerHTML.includes("Partner · 100") && !modelTbody.innerHTML.includes("Partner 1x"));
+const bStandby = JSON.parse(JSON.stringify(bundleCoolAndWarm)); bStandby.quota_and_pools.pools.claude.bucket_weekly.has_active_reset = false;
+AN.renderKpiCards(bStandby);
+assert.strictEqual((kpiGrid.innerHTML.match(/class="v9-qr-rst">100% left · Standby</g) || []).length, 2);
 assertNoLegacyPacing(kpiGrid.innerHTML);
 
 ctx.window.AgyV9.state.metric = "cost";
@@ -444,15 +444,11 @@ def test_wave5_malformed_ls_values_and_demo_sanitizer_budget() -> None:
     assert bad["plan_status"]["available_prompt_credits"] == 0 and bad["plan_status"]["available_flow_credits"] == 0
     assert bad["pools"]["google"]["bucket_5h"]["used_pct"] == 0.0
 
-    sanitized = build_github_showcase.sanitize_demo_quota_and_pools(
-        {
-            "active_tier_profile": "ultra-20x",
-            "secret_host_Leak": "expanse.lan",
-            "active_mainchat_model": {"model_key": "carbon", "label": "Gemini 4 Carbon", "secret": "drop"},
-            "pools": {"google": {"call_share_pct": 88.2, "bucket_5h": {"used_pct": 9.5, "reset_time": "2026-11-25T15:00:00Z"}}},
-        },
-        [],
-    )
+    sanitized = build_github_showcase.sanitize_demo_quota_and_pools({
+        "active_tier_profile": "ultra-20x", "secret_host_Leak": "expanse.lan",
+        "active_mainchat_model": {"model_key": "carbon", "label": "Gemini 4 Carbon", "secret": "drop"},
+        "pools": {"google": {"call_share_pct": 88.2, "bucket_5h": {"used_pct": 9.5, "reset_time": "2026-11-25T15:00:00Z"}}},
+    }, [])
     raw_dump = json.dumps(sanitized)
     assert "secret_host_Leak" not in raw_dump and "expanse.lan" not in raw_dump and "drop" not in raw_dump
     assert "2026-11-25T15:00:00Z" not in raw_dump

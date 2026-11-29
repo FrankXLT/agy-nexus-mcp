@@ -93,7 +93,7 @@ def resolve_execution_mode_with_reason(
         return "plan", False, ""
     if allow_chained_publish and resume_headless and not heavy_feature and not sec_hit:
         return "fast", False, ""
-    if eff_handoff_mode == "release_closeout" and not sec_hit:
+    if eff_handoff_mode == "release_closeout":
         return "fast", False, ""
     if (
         eff_handoff_mode == "bug_or_visual_fix"
@@ -119,12 +119,12 @@ def resolve_effective_execution_mode(
 
 
 def is_surgical_fast_path(eff_exec_mode: str, eff_handoff_mode: str, body_clean: str) -> bool:
-    """Return True when a compact non-security bugfix/closeout qualifies for Main-Chat fast-path execution."""
-    return (
-        eff_exec_mode == "fast"
-        and eff_handoff_mode in ("bug_or_visual_fix", "release_closeout")
-        and not touches_security_boundary(body_clean)
-    )
+    """Return True when a release_closeout or compact non-security bugfix qualifies for Main-Chat fast-path execution."""
+    if eff_exec_mode != "fast":
+        return False
+    if eff_handoff_mode == "release_closeout":
+        return True
+    return eff_handoff_mode == "bug_or_visual_fix" and not touches_security_boundary(body_clean)
 
 
 _CANONICAL_ROLE_ALLOWLIST = (
@@ -141,7 +141,45 @@ _THIN_COORDINATOR_LAW = (
 )
 
 
-def build_execution_lifecycle_footer(eff_exec_mode: str, eff_handoff_mode: str, body_clean: str) -> str:
+_PARTNER_ROLE_NAMES = ("claude-specialist", "claude-sentinel")
+
+
+def is_partner_conservation_active(quota_and_pools: dict | None = None, today_iso: str | None = None) -> bool:
+    """Return True when the live Dual-Pool snapshot triggers the SHIFT_PARTNER conservation alert (fail-open to False)."""
+    if not isinstance(quota_and_pools, dict):
+        return False
+    try:
+        from agy_nexus.usage_calibrator import evaluate_calibrator_alerts
+
+        alerts = evaluate_calibrator_alerts(quota_and_pools, today_iso=today_iso, agent_specs=[])
+    except Exception:  # noqa: BLE001 - quota telemetry must never block handoff generation
+        return False
+    return any(str(a.get("code") or "") == "SHIFT_PARTNER" for a in alerts if isinstance(a, dict))
+
+
+def resolve_partner_mode(target_agent_role: str = "", quota_and_pools: dict | None = None) -> bool:
+    """Partner dispatch applies for explicit claude-specialist/sentinel targets or Google weekly conservation."""
+    role = (target_agent_role or "").strip().lower().strip("`")
+    return role in _PARTNER_ROLE_NAMES or is_partner_conservation_active(quota_and_pools)
+
+
+_PARTNER_DISPATCH_BLOCK = (
+    "2. **Implement (Partner-Conserving Dispatch — Google weekly runway low or Claude specialist requested)**: Do **NOT** spawn Google Pro surgeons "
+    "(`neon-surgeon`, `argon-surgeon`, `argon-architect`). Delegate `1–2` owned files per dispatch (`40–80` target steps, hard `<= 120` cap, `<= 500L`/file, `650L` ceiling, functions `<= 100L`):\n"
+    "   - `claude-specialist` (`model='inherit'`): primary multi-file implementer on a genuinely Claude-led session (Anti-Masquerade: `inherit` resolves to the active tab's model).\n"
+    "   - `flash-surgeon` / `hydrogen-surgeon` (`model='flash'`): mechanical edits, tests, docs, version bumps, everyday wiring (Google Flash pool).\n"
+    "   Update `docs/WORKFLOWS.md` whenever behavior changes.\n"
+    "3. **Audit (`flash-auditor` & Mode B Dual-Review)**: Invoke `flash-auditor` (`model='flash'`, `40–80` steps) for bounded-flag test/lint/self-test (and `visual_matrix` when UI changed). "
+    "Prefer Mode B `/dual-review` pairing `claude-sentinel` (`model='inherit'`) + `argon-sentinel` (`model='pro'`) only on a genuinely Claude-led session (on Gemini-led tabs, pair `argon-sentinel` + `carbon-sentinel`), strictly shell-free read-only scoped to `review_diff.patch` + touched `Lstart-Lend` spans. Never fall back to `\"research\"` / `\"self\"`.\n"
+)
+
+_PARTNER_VISUAL_STEP = (
+    "4. **Visual & Preview Gate**: If any `.html`, `.css`, or frontend `.js` files were modified, delegate `pytest` + `agy-visual-matrix --matrix ...` together in **one bounded `flash-auditor` call** across `390px` / `860px` / `1440px`. "
+    "When `allow_chained_publish=False`, halt at local staging + preview without pushing (restart `ag-bridge-mcp` whenever Python/web files change).\n"
+)
+
+
+def build_execution_lifecycle_footer(eff_exec_mode: str, eff_handoff_mode: str, body_clean: str, partner_mode: bool = False) -> str:
     """Return proportional Tier 1 Surgical Fast-Path or Tier 2 Full 4-Step Dual-Review footer."""
     if is_surgical_fast_path(eff_exec_mode, eff_handoff_mode, body_clean):
         verify_step = (
@@ -158,6 +196,15 @@ def build_execution_lifecycle_footer(eff_exec_mode: str, eff_handoff_mode: str, 
             + verify_step
             + "4. **Local Restart & Preview**: Restart `ag-bridge-mcp` whenever Python/web files change, run 1 concise browser check when `web/` UI changed, and halt at local staging if `allow_chained_publish=False`.\n"
         )
+    if partner_mode:
+        return (
+            "\n---\n\n"
+            "## Mandatory 4-Step Execution Lifecycle & Thin-Coordinator Verification Gate (Partner-Conserving Dispatch)\n\n"
+            f"- {_THIN_COORDINATOR_LAW}\n\n"
+            "1. **Scout (`agy-praxis-mcp` / Serena LSP / `flash-scout`)**: Read attached `SKILL.md` contracts first. Use `agy-praxis-mcp` (`polyglot_map`, `polyglot_search`, `polyglot_outline`) or `serena` LSP directly when `< 3` files; delegate reconnaissance across `3+` unfamiliar modules to `flash-scout` (`model='flash'`, `20–50` steps).\n"
+            + _PARTNER_DISPATCH_BLOCK
+            + _PARTNER_VISUAL_STEP
+        )
     return (
         "\n---\n\n"
         "## Mandatory 4-Step Execution Lifecycle & Thin-Coordinator Verification Gate\n\n"
@@ -167,11 +214,11 @@ def build_execution_lifecycle_footer(eff_exec_mode: str, eff_handoff_mode: str, 
         "   - `flash-surgeon` (`model='flash'`): mechanical edits, tests, docs, version bumps, cohesive splits.\n"
         "   - `hydrogen-surgeon` (`model='flash'`, `targetModel: \"Gemini 4 Hydrogen\"`): default everyday `2–4` file feature and API wiring.\n"
         "   - `neon-surgeon` (`model='pro'`, `targetModel: \"Gemini 4 Neon\"`): Quiet UI CSS geometry, client state, SVG/ECharts charts.\n"
-        "   - `argon-surgeon` (`model='pro'`, `targetModel: \"Gemini 4 Argon\"`): `1–2` complex concurrency, state-machine, or algorithmic files.\n"
+        "   - `argon-surgeon` (`model='pro'`, `targetModel: \"Gemini 4 Neon\"`): `1–2` complex concurrency, state-machine, or algorithmic files.\n"
         "   - `argon-architect` (`model='pro'`): 1M+ context blueprinting & `OWNED_FILES` task splits when needed.\n"
         "   Update `docs/WORKFLOWS.md` whenever behavior changes.\n"
         "3. **Audit (`flash-auditor` & Tab 1 Intra-Google Dual-Review)**: Invoke `flash-auditor` (`model='flash'`, `40–80` steps) for bounded-flag test/lint/self-test verification. Run Tab 1 Intra-Google Dual-Review pairing `argon-sentinel` (`model='pro'`) + `carbon-sentinel` (`model='inherit'`) — strictly shell-free read-only scoped to `review_diff.patch` + touched `Lstart-Lend` spans (`0%` Partner quota; never `\"research\"` or `claude-sentinel` on Gemini tabs!). Escalate Strike-2 blockers via a `<3k` brief to Tab 2 (`claude-specialist` / Mode B `claude-sentinel`).\n"
-        "4. **Visual & Preview Gate**: If any `.html`, `.css`, or frontend `.js` files were modified, run `~/.gemini/config/skills/visual-architecture-system/scripts/verify_visual_contract.py` against the local page and save desktop + mobile screenshots to the session artifact directory. Test actual user click-through flows (logged-out/locked state, unlocked state, and `390px` / `900px` / `1440px` widths on target app's real port) rather than just checking if selectors exist in HTML. When `allow_chained_publish=False`, halt at local staging + preview without pushing or redeploying (restarting the local `ag-bridge-mcp` service/container whenever Python/web files change so fixes take effect in memory immediately).\n"
+        "4. **Visual & Preview Gate**: If any `.html`, `.css`, or frontend `.js` files were modified, Main Chat MUST delegate `pytest` + `~/.gemini/config/skills/visual-architecture-system/scripts/verify_visual_contract.py --matrix ...` together in **one bounded `flash-auditor` (`Difficulty: Low`) call** (leveraging `~/.cache/agy_visual_cache` instead of running multi-step screenshot loops in Main Chat), saving desktop + mobile screenshots to the session artifact directory and testing locked/unlocked flows across `390px` / `860px` / `1440px` on the target app's real port. When `allow_chained_publish=False`, halt at local staging + preview without pushing or redeploying (restarting `ag-bridge-mcp` whenever Python/web files change so fixes take effect in memory immediately).\n"
     )
 
 
@@ -180,6 +227,7 @@ def build_existing_session_lifecycle_text(
     eff_handoff_mode: str,
     body_clean: str,
     gate_directive: str,
+    partner_mode: bool = False,
 ) -> str:
     """Return proportional lifecycle instructions for follow-up wakeup prompts on existing sessions."""
     if is_surgical_fast_path(eff_exec_mode, eff_handoff_mode, body_clean):
@@ -191,12 +239,21 @@ def build_existing_session_lifecycle_text(
             "3. Verify: Run pytest + --self-test directly (or 1 quick flash-auditor pass) — skip argon-sentinel + carbon-sentinel Multi-Agent Dual-Review unless 4+ source modules or security/auth boundaries change.\n"
             f"4. Gate: {gate_directive}"
         )
+    if partner_mode:
+        return (
+            "Follow the Partner-Conserving 4-Step Execution Lifecycle (Thin-Coordinator Hybrid):\n"
+            f"- {_THIN_COORDINATOR_LAW}\n"
+            "1. Scout: Read attached SKILL.md contracts first; use agy-praxis-mcp or serena LSP directly when < 3 files, or delegate 3+ unfamiliar modules to flash-scout (model='flash', 20-50 steps).\n"
+            + _PARTNER_DISPATCH_BLOCK
+            + _PARTNER_VISUAL_STEP
+            + f"Gate: {gate_directive}"
+        )
     return (
         "Follow the Mandatory 4-Step Execution Lifecycle (Thin-Coordinator Hybrid):\n"
         f"- {_THIN_COORDINATOR_LAW}\n"
         "1. Scout: Read attached SKILL.md contracts first; use agy-praxis-mcp (polyglot_map, polyglot_search, polyglot_outline) or serena LSP directly when < 3 files, or delegate 3+ unfamiliar modules to flash-scout (model='flash', 20-50 steps).\n"
-        "2. Implement (Parallel Surgeon Dispatch Matrix — 1-2 owned files/dispatch, 40-80 target steps, hard <= 120 cap, <= 500L/file, 650L ceiling, functions <= 100L): flash-surgeon (model='flash': mechanical/tests/docs/version/splits), hydrogen-surgeon (model='flash', Gemini 4 Hydrogen: default 2-4 file feature/API wiring), neon-surgeon (model='pro', Gemini 4 Neon: Quiet UI CSS/client state/SVG/ECharts), argon-surgeon (model='pro', Gemini 4 Argon: 1-2 complex concurrency/state-machine/algorithm files), argon-architect (model='pro': 1M+ blueprinting & OWNED_FILES splits). Update docs/WORKFLOWS.md whenever behavior changes.\n"
-        "3. Audit: Invoke flash-auditor (model='flash', 40-80 steps) for bounded-flag test/lint/self-test verification, plus Tab 1 Intra-Google Dual-Review pairing argon-sentinel (model='pro') + carbon-sentinel (model='inherit') — strictly shell-free read-only scoped to review_diff.patch + touched Lstart-Lend spans (0% Partner quota; never \"research\" or claude-sentinel on Gemini tabs!). Escalate Strike-2 blockers via a <3k brief to Tab 2 (claude-specialist / Mode B claude-sentinel).\n"
-        f"4. Gate: {gate_directive}"
+        "2. Implement (Parallel Surgeon Dispatch Matrix — 1-2 owned files/dispatch, 40-80 target steps, hard <= 120 cap, <= 500L/file, 650L ceiling, functions <= 100L): flash-surgeon (model='flash': mechanical/tests/docs/version/splits), hydrogen-surgeon (model='flash', Gemini 4 Hydrogen: default 2-4 file feature/API wiring), neon-surgeon (model='pro', Gemini 4 Neon: Quiet UI CSS/client state/SVG/ECharts), argon-surgeon (model='pro', Gemini 4 Neon: 1-2 complex concurrency/state-machine/algorithm files), argon-architect (model='pro': 1M+ blueprinting & OWNED_FILES splits). Update docs/WORKFLOWS.md whenever behavior changes.\n"
+        "3. Audit: Delegate pytest/lint/--self-test + (if .html/.css/.js changed) ~/.gemini/config/skills/visual-architecture-system/scripts/verify_visual_contract.py --matrix ... together in one bounded flash-auditor (model='flash', Difficulty: Low, 40-80 steps) call (leveraging ~/.cache/agy_visual_cache instead of Main Chat screenshot loops, saving desktop + mobile screenshots to the session artifact directory across 390px / 860px / 1440px locked/unlocked flows), plus Tab 1 Intra-Google Dual-Review pairing argon-sentinel (model='pro') + carbon-sentinel (model='inherit') — strictly shell-free read-only scoped to review_diff.patch + touched Lstart-Lend spans (0% Partner quota; never \"research\" or claude-sentinel on Gemini tabs!). Escalate Strike-2 blockers via a <3k brief to Tab 2 (claude-specialist / Mode B claude-sentinel).\n"
+        f"4. Gate: If UI changed, confirm the single bounded flash-auditor --matrix verification passed; restart ag-bridge-mcp whenever Python/web files change; {gate_directive}"
     )
 

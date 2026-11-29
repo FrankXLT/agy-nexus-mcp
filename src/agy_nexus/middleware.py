@@ -26,16 +26,8 @@ from agy_nexus.web_routes import handle_web_request
 from agy_nexus.webhook_proxy import handle_webhook_sync_proxy
 
 _PROXY_HEADER_KEYS: frozenset[bytes] = frozenset({
-    b"x-forwarded-for",
-    b"x-real-ip",
-    b"forwarded",
-    b"cf-connecting-ip",
-    b"x-forwarded-proto",
-    b"x-forwarded-host",
-    b"x-forwarded-port",
-    b"true-client-ip",
-    b"cf-ray",
-    b"via",
+    b"x-forwarded-for", b"x-real-ip", b"forwarded", b"cf-connecting-ip", b"x-forwarded-proto",
+    b"x-forwarded-host", b"x-forwarded-port", b"true-client-ip", b"cf-ray", b"via",
 })
 
 
@@ -130,14 +122,7 @@ async def _multiplex_lifespan(app_a: Any, app_b: Any, scope: dict[str, Any], rec
 class BridgeCompatMiddleware:
     """ASGI wrapper serving /web Overwatch dashboard, dual Nexus + Praxis MCP routing, Streamable HTTP 405 compliance, and sanitized JSON-RPC telemetry."""
 
-    def __init__(
-        self,
-        app: Any,
-        polyglot_app: Any = None,
-        polyglot_token: str = "",
-        praxis_app: Any = None,
-        praxis_token: str = "",
-    ) -> None:
+    def __init__(self, app: Any, polyglot_app: Any = None, polyglot_token: str = "", praxis_app: Any = None, praxis_token: str = "") -> None:
         self.app = app
         self.praxis_app = praxis_app if praxis_app is not None else polyglot_app
         self.polyglot_app = self.praxis_app
@@ -148,14 +133,7 @@ class BridgeCompatMiddleware:
         self.web_dir = resolve_package_resource_dir("web", __file__)
         self.web_html_path = self.web_dir / "index.html"
 
-    async def _route_praxis_doorway(
-        self,
-        scope: dict[str, Any],
-        send: Any,
-        method: str,
-        req_path: str,
-        headers: list[tuple[bytes, bytes]],
-    ) -> tuple[bool, dict[str, Any], Any]:
+    async def _route_praxis_doorway(self, scope: dict[str, Any], send: Any, method: str, req_path: str, headers: list[tuple[bytes, bytes]]) -> tuple[bool, dict[str, Any], Any]:
         """Enforce zero-trust LAN/localhost guard and token routing for /praxis and /polyglot routes."""
         client_ip = str((scope.get("client") or ("", 0))[0] or "")
         has_proxy_hdr, host_val, origin_val = False, "", ""
@@ -177,44 +155,20 @@ class BridgeCompatMiddleware:
         origin_ok = True
         if origin_val:
             parsed_origin = urllib.parse.urlparse(origin_val)
-            origin_ok = (
-                origin_val.lower() != "null"
-                and not parsed_origin.username
-                and not parsed_origin.password
-                and _is_allowed_lan_host(parsed_origin.hostname or "")
-            )
+            origin_ok = origin_val.lower() != "null" and not parsed_origin.username and not parsed_origin.password and _is_allowed_lan_host(parsed_origin.hostname or "")
         if has_proxy_hdr or not _is_allowed_lan_host(host_val) or not origin_ok or not _is_allowed_lan_client_ip(client_ip):
             deny_b = b'{"ok":false,"error":"agy-praxis-mcp is restricted to direct LAN/localhost IDE clients."}'
-            await send({
-                "type": "http.response.start",
-                "status": 403,
-                "headers": [
-                    (b"content-type", b"application/json"),
-                    (b"content-length", str(len(deny_b)).encode("ascii")),
-                    (b"cache-control", b"no-store"),
-                    (b"x-content-type-options", b"nosniff"),
-                ],
-            })
+            await send({"type": "http.response.start", "status": 403, "headers": [(b"content-type", b"application/json"), (b"content-length", str(len(deny_b)).encode("ascii")), (b"cache-control", b"no-store"), (b"x-content-type-options", b"nosniff")]})
             await send({"type": "http.response.body", "body": deny_b})
             print(f"[agy-praxis] http={method} rpc=lan_guard_blocked tool=- status=403 bytes={len(deny_b)} ms=0", flush=True)
             return True, scope, self.app
         parts = req_path.split("/")
         cand_tok = parts[2].encode("utf-8") if len(parts) == 4 else b""
         valid_tokens = [t.encode("utf-8") for t in {self.praxis_token, self.polyglot_token} if len(t) >= 32]
-        token_valid = (
-            self.praxis_app is not None
-            and len(parts) == 4
-            and parts[1] in ("praxis", "polyglot")
-            and parts[3] == "mcp"
-            and any(hmac.compare_digest(cand_tok, vt) for vt in valid_tokens)
-        )
+        token_valid = self.praxis_app is not None and len(parts) == 4 and parts[1] in ("praxis", "polyglot") and parts[3] == "mcp" and any(hmac.compare_digest(cand_tok, vt) for vt in valid_tokens)
         if not token_valid:
             nf_poly = b'{"ok":false,"error":"Not found"}'
-            await send({
-                "type": "http.response.start",
-                "status": 404,
-                "headers": [(b"content-type", b"application/json"), (b"content-length", str(len(nf_poly)).encode("ascii"))],
-            })
+            await send({"type": "http.response.start", "status": 404, "headers": [(b"content-type", b"application/json"), (b"content-length", str(len(nf_poly)).encode("ascii"))]})
             await send({"type": "http.response.body", "body": nf_poly})
             return True, scope, self.app
         new_scope = {**scope, "path": self.praxis_mount_path, "raw_path": self.praxis_mount_path.encode("ascii")}
@@ -225,35 +179,12 @@ class BridgeCompatMiddleware:
         is_mcp_route = req_path == "/mcp" or req_path.endswith("/mcp")
         if is_mcp_route and method != "POST":
             if method == "OPTIONS":
-                await send({
-                    "type": "http.response.start",
-                    "status": 204,
-                    "headers": [
-                        (b"allow", b"POST, OPTIONS"),
-                        (b"cache-control", b"no-store"),
-                        (b"x-accel-buffering", b"no"),
-                        (b"content-length", b"0"),
-                    ],
-                })
+                await send({"type": "http.response.start", "status": 204, "headers": [(b"allow", b"POST, OPTIONS"), (b"cache-control", b"no-store"), (b"x-accel-buffering", b"no"), (b"content-length", b"0")]})
                 await send({"type": "http.response.body", "body": b""})
                 print("[agy-nexus] http=OPTIONS rpc=mcp_preflight tool=- status=204 bytes=0 ms=0", flush=True)
                 return True
-            mna_body = (
-                b""
-                if method == "HEAD"
-                else b'{"jsonrpc":"2.0","error":{"code":-32000,"message":"Method Not Allowed: stateless streamable-http endpoint accepts POST only."},"id":null}'
-            )
-            await send({
-                "type": "http.response.start",
-                "status": 405,
-                "headers": [
-                    (b"allow", b"POST, OPTIONS"),
-                    (b"content-type", b"application/json"),
-                    (b"content-length", str(len(mna_body)).encode("ascii")),
-                    (b"cache-control", b"no-store"),
-                    (b"x-accel-buffering", b"no"),
-                ],
-            })
+            mna_body = b"" if method == "HEAD" else b'{"jsonrpc":"2.0","error":{"code":-32000,"message":"Method Not Allowed: stateless streamable-http endpoint accepts POST only."},"id":null}'
+            await send({"type": "http.response.start", "status": 405, "headers": [(b"allow", b"POST, OPTIONS"), (b"content-type", b"application/json"), (b"content-length", str(len(mna_body)).encode("ascii")), (b"cache-control", b"no-store"), (b"x-accel-buffering", b"no")]})
             await send({"type": "http.response.body", "body": mna_body})
             print(f"[agy-nexus] http={method} rpc=mcp_405 tool=- status=405 bytes={len(mna_body)} ms=0", flush=True)
             return True
@@ -269,16 +200,7 @@ class BridgeCompatMiddleware:
             return True
         if method in ("GET", "DELETE"):
             body = json.dumps({"ok": True, "service": "agy-nexus-mcp", "version": __version__, "transport": "streamable-http", "stateless": True, "web_dashboard": "/web"}).encode("utf-8")
-            await send({
-                "type": "http.response.start",
-                "status": 200,
-                "headers": [
-                    (b"content-type", b"application/json"),
-                    (b"content-length", str(len(body)).encode("ascii")),
-                    (b"x-accel-buffering", b"no"),
-                    (b"cache-control", b"no-cache, no-transform"),
-                ],
-            })
+            await send({"type": "http.response.start", "status": 200, "headers": [(b"content-type", b"application/json"), (b"content-length", str(len(body)).encode("ascii")), (b"x-accel-buffering", b"no"), (b"cache-control", b"no-cache, no-transform")]})
             await send({"type": "http.response.body", "body": body})
             print(f"[agy-nexus] http={method} rpc=probe tool=- status=200 bytes={len(body)} ms=0", flush=True)
             return True
@@ -310,8 +232,35 @@ class BridgeCompatMiddleware:
             "req_bytes": 0, "product": header_product_str, "user_agent": user_agent_str, "reported_tokens": 0,
         }
 
-    @staticmethod
-    def _compact_tools_list_body(raw_body: bytes) -> bytes:
+    @classmethod
+    def _strip_schema_titles(cls, schema: Any) -> bool:
+        """Recursively strip auto-generated string 'title' keys inside JSON Schema nodes."""
+        if isinstance(schema, list):
+            return any([cls._strip_schema_titles(item) for item in schema])
+        if not isinstance(schema, dict):
+            return False
+        changed = False
+        if isinstance(schema.get("title"), str):
+            schema.pop("title", None)
+            changed = True
+        for map_key in ("properties", "$defs", "definitions"):
+            sub_map = schema.get(map_key)
+            if isinstance(sub_map, dict):
+                for sub_schema in sub_map.values():
+                    if cls._strip_schema_titles(sub_schema):
+                        changed = True
+        for sub_key in ("items", "additionalProperties", "not", "if", "then", "else"):
+            sub_val = schema.get(sub_key)
+            if isinstance(sub_val, (dict, list)) and cls._strip_schema_titles(sub_val):
+                changed = True
+        for list_key in ("anyOf", "oneOf", "allOf", "prefixItems"):
+            sub_list = schema.get(list_key)
+            if isinstance(sub_list, list) and cls._strip_schema_titles(sub_list):
+                changed = True
+        return changed
+
+    @classmethod
+    def _compact_tools_list_body(cls, raw_body: bytes) -> bytes:
         """Strip empty FastMCP _meta.fastmcp.tags and auto-generated title fields on tools/list responses."""
         try:
             doc = json.loads(raw_body.decode("utf-8"))
@@ -331,6 +280,9 @@ class BridgeCompatMiddleware:
             name = str(t.get("name") or "")
             if name and t.get("title") == name.replace("_", " ").title():
                 t.pop("title", None)
+                changed = True
+            inp_schema = t.get("inputSchema")
+            if isinstance(inp_schema, dict) and cls._strip_schema_titles(inp_schema):
                 changed = True
         if not changed:
             return raw_body

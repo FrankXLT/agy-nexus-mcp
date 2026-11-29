@@ -3,25 +3,39 @@
 (() => {
   const V9 = (window.AgyV9 = window.AgyV9 || {});
   const CARET_SVG = '<svg width="8" height="5" viewBox="0 0 8 6" aria-hidden="true"><path d="M4 6L0.4 0.5H7.6L4 6Z" fill="currentColor"/></svg>';
+  const TETHER_CARET_FILLED_SVG = '<svg width="8" height="6" viewBox="0 0 8 6" aria-hidden="true"><polygon points="1,1 7,1 4,5" fill="currentColor"/></svg>';
+  const TETHER_CARET_HOLLOW_SVG = '<svg width="8" height="6" viewBox="0 0 8 6" aria-hidden="true"><polygon points="1,1 7,1 4,5" fill="var(--bg-surface, var(--bg-card))" stroke="currentColor" stroke-width="1.3" stroke-linejoin="round"/></svg>';
   const MODEL_SHORT_MAP = {
     carbon: "Carbon 4", neon: "Neon 4", argon: "Argon 4", hydrogen: "Hydrogen 4",
     flash_3_8: "Flash 3.8", claude_opus_5_5: "Opus 5.5", claude_sonnet_5_5: "Sonnet 5.5", gpt_oss_120b: "GPT-OSS 120B",
   };
 
+  const numOrNull = (v) => {
+    if (typeof v === "number") return Number.isFinite(v) ? v : null;
+    if (typeof v === "string" && v.trim() !== "") {
+      const n = Number(v);
+      return Number.isFinite(n) ? n : null;
+    }
+    return null;
+  };
   const clampPct = (v) => Math.max(0, Math.min(100, Number.isFinite(Number(v)) ? Number(v) : 0));
+  const clampCaretPct = (v) => Math.max(2, Math.min(98, clampPct(v)));
   const fmtRemText = (remPct) => {
     const r = clampPct(remPct);
     return r > 0 && r < 10 ? r.toFixed(1).replace(/\.0$/, "") : String(Math.round(r));
   };
+  function resolveWindowKind(bucket, defaultWinSec, shortPrefix, fullPrefix, winType) {
+    const raw = String(winType || (bucket && bucket.window) || shortPrefix || fullPrefix || "").toLowerCase();
+    if (raw.includes("wk") || raw.includes("week") || raw.includes("7d")) return "wk";
+    if (raw.includes("5h")) return "5h";
+    return Number(defaultWinSec) >= 86400 ? "wk" : "5h";
+  }
   function resolveRemainingPct(bucket) {
     if (!bucket || typeof bucket !== "object") return 100;
-    const rawRem = bucket.remaining_pct;
-    const hasFiniteRem = typeof rawRem === "number"
-      ? Number.isFinite(rawRem)
-      : (typeof rawRem === "string" && rawRem.trim() !== "" && Number.isFinite(Number(rawRem)));
-    if (hasFiniteRem) return clampPct(Number(rawRem));
-    const used = Number(bucket.used_pct);
-    return clampPct(100 - (Number.isFinite(used) ? used : 0));
+    const rawRem = numOrNull(bucket.remaining_pct);
+    if (rawRem !== null) return clampPct(rawRem);
+    const used = numOrNull(bucket.used_pct);
+    return clampPct(100 - (used !== null ? used : 0));
   }
   function classifyRemainingLevel(remPct, isCooldown) {
     const rem = Number(remPct);
@@ -171,26 +185,58 @@
       </div>`;
   }
 
-  function renderQuotaWindowRow({ fullPrefix, shortPrefix, fullName, bucket, defaultWinSec, burn, isCooldown }) {
+  function renderTetherTrackHtml(winKind, rem, bucket) {
+    const hasQuotaVal = Boolean(bucket && (numOrNull(bucket.remaining_pct) !== null || numOrNull(bucket.used_pct) !== null));
+    if (!hasQuotaVal) return { html: "", hasDelta: false, prevPct: null };
+    const rawPrev = numOrNull(bucket.previous_remaining_pct);
+    const prevPct = rawPrev !== null ? clampPct(rawPrev) : null;
+    const hasDelta = prevPct !== null && Math.abs(prevPct - rem) >= 0.1;
+    const caretSvg = winKind === "wk" ? TETHER_CARET_HOLLOW_SVG : TETHER_CARET_FILLED_SVG;
+    const currPos = clampCaretPct(rem);
+    let lineHtml = "";
+    let prevHtml = "";
+    if (hasDelta) {
+      const prevPos = clampCaretPct(prevPct);
+      const leftPct = Math.min(prevPos, currPos);
+      const widthPct = Math.abs(currPos - prevPos);
+      lineHtml = `<span class="v9-tether-line" style="inset-inline-start:${leftPct.toFixed(1)}%;width:${widthPct.toFixed(1)}%"></span>`;
+      prevHtml = `<span class="v9-tether-caret" data-caret="prev" style="inset-inline-start:${prevPos.toFixed(1)}%">${caretSvg}</span>`;
+    }
+    const currHtml = `<span class="v9-tether-caret" data-caret="curr" style="inset-inline-start:${currPos.toFixed(1)}%">${caretSvg}</span>`;
+    return { html: `${lineHtml}${prevHtml}${currHtml}`, hasDelta, prevPct };
+  }
+
+  function renderQuotaWindowRow({ fullPrefix, shortPrefix, fullName, bucket, defaultWinSec, burn, isCooldown, winType }) {
     const rem = resolveRemainingPct(bucket);
     const hasReset = Boolean(bucket && bucket.has_active_reset);
     const standby = !hasReset && rem >= 99.95 && !isCooldown;
     const level = classifyRemainingLevel(rem, isCooldown);
     const rst = formatCompactReset(bucket);
+    const winKind = resolveWindowKind(bucket, defaultWinSec, shortPrefix, fullPrefix, winType);
+    const tether = renderTetherTrackHtml(winKind, rem, bucket);
+    const elapsedPct = numOrNull(bucket && bucket.elapsed_pct);
+    const guidePct = elapsedPct !== null ? clampPct(100 - elapsedPct) : null;
+    const showGuide = guidePct !== null && (!standby || elapsedPct > 0);
+    const guideHtml = showGuide
+      ? `<span class="v9-qr-guide" style="inset-inline-start:${guidePct.toFixed(1)}%" aria-hidden="true"></span>` : "";
     const burnTxt = burn && Number(burn.steps || 0) > 0
       ? ` · Burn: ${V9.fmtNum(burn.steps)}s · ${V9.fmtUsd(burn.cost_usd || 0)}` : "";
     const reason = standby
-      ? "Standby · 100% left"
+      ? "100% left · Standby"
       : (hasReset
         ? `Resets in ${rst.short}${rst.clock ? ` (${rst.clock})` : ""}`
         : (isCooldown ? "Cooldown active" : "Active window"));
     const tip = `${fullName}: ${rem.toFixed(1)}% remaining (${(100 - rem).toFixed(1)}% used) · ${reason}${burnTxt}`;
+    const deltaNote = tether.hasDelta ? ` · ${tether.prevPct.toFixed(1)}% -> ${rem.toFixed(1)}%` : "";
+    const wrapTip = showGuide
+      ? `Quota guide: ${guidePct.toFixed(1)}% target remaining (${elapsedPct.toFixed(1)}% elapsed)${deltaNote}`
+      : `Quota guide: ${rem.toFixed(1)}% remaining${deltaNote}`;
     const prefixHtml = `<span class="v9-qr-prefix-full">${V9.escHtml(fullPrefix)}</span><span class="v9-qr-prefix-short">${V9.escHtml(shortPrefix)}</span>`;
     const lblHtml = standby
       ? `<strong>${prefixHtml}</strong>`
       : `<strong>${prefixHtml}</strong> · ${V9.escHtml(fmtRemText(rem))}% left`;
     const rstHtml = standby
-      ? "Standby · 100% left"
+      ? "100% left · Standby"
       : (!hasReset && isCooldown
         ? "Cooldown"
         : (rst.short === "Due"
@@ -204,7 +250,11 @@
           <span class="v9-qr-lbl">${lblHtml}</span>
           <span class="v9-qr-rst">${rstHtml}</span>
         </div>
-        <progress class="v9-qr-prog" data-level="${level}" value="${rem.toFixed(1)}" max="100" aria-label="${V9.escHtml(tip)}"></progress>
+        <div class="v9-qr-prog-wrap" data-window="${winKind}" title="${V9.escHtml(wrapTip)}">
+          <div class="v9-tether-track" data-window="${winKind}" aria-hidden="true">${tether.html}</div>
+          <progress class="v9-qr-prog" data-level="${level}" value="${rem.toFixed(1)}" max="100" aria-label="${V9.escHtml(tip)}"></progress>
+          ${guideHtml}
+        </div>
       </div>`;
   }
 
@@ -237,15 +287,12 @@
     const pw = pPool.bucket_weekly || { remaining_pct: 100, used_pct: 0, has_active_reset: false };
     const p5Rem = resolveRemainingPct(p5);
     const pWkRem = resolveRemainingPct(pw);
-    const showP5 = p5Rem < 99.95 || pPool.status === "COOLDOWN_429";
-    const showPWk = pWkRem < 99.95;
-    const partnerActive = showP5 || showPWk;
     const rows = [
       { fullPrefix: "Google 5h", shortPrefix: "G 5h", fullName: "Google 5h", bucket: g5, defaultWinSec: 18000, burn: gPool.burn_5h, isCooldown: gPool.status === "COOLDOWN_429" },
       { fullPrefix: "Google Wk", shortPrefix: "G Wk", fullName: "Google Weekly", bucket: gw, defaultWinSec: 604800, burn: gPool.burn_7d, isCooldown: false },
+      { fullPrefix: "Partner 5h", shortPrefix: "P 5h", fullName: "Partner 5h", bucket: p5, defaultWinSec: 18000, burn: pPool.burn_5h, isCooldown: pPool.status === "COOLDOWN_429" },
+      { fullPrefix: "Partner Wk", shortPrefix: "P Wk", fullName: "Partner Weekly", bucket: pw, defaultWinSec: 604800, burn: pPool.burn_7d, isCooldown: false },
     ];
-    if (showP5) rows.push({ fullPrefix: "Partner 5h", shortPrefix: "P 5h", fullName: "Partner 5h", bucket: p5, defaultWinSec: 18000, burn: pPool.burn_5h, isCooldown: pPool.status === "COOLDOWN_429" });
-    if (showPWk) rows.push({ fullPrefix: "Partner Wk", shortPrefix: "P Wk", fullName: "Partner Weekly", bucket: pw, defaultWinSec: 604800, burn: pPool.burn_7d, isCooldown: false });
 
     const levels = rows.map((r) => classifyRemainingLevel(resolveRemainingPct(r.bucket), r.isCooldown));
     const isStale = stateCode === "STALE";
@@ -263,14 +310,13 @@
     } else if (levels.includes("low")) {
       pillHtml = "LOW LEFT"; pillState = "warn"; pillCls = "v9-qr-pill"; cardState = "warn";
     }
-    const pWkRst = formatCompactReset(pw);
+    const partnerStandby = p5Rem >= 99.95 && !p5.has_active_reset && pPool.status !== "COOLDOWN_429"
+      && pWkRem >= 99.95 && !pw.has_active_reset;
     const burn7dUsd = V9.fmtUsd(Number(gPool.burn_7d?.cost_usd || 0) + Number(pPool.burn_7d?.cost_usd || 0));
-    const pFootText = partnerActive
-      ? (!showP5 ? `P 5h: 100% left · Standby · 7d burn ${burn7dUsd}` : `7d burn ${burn7dUsd}`)
-      : `<span class="v9-p-standby-full">Partner: </span>${V9.escHtml(fmtRemText(pWkRem))}% left<span class="v9-qr-standby-word"> · Standby</span>${pw.has_active_reset && pWkRst.short !== "Standby" && pWkRst.short !== "Active" ? ` · Wk ${V9.escHtml(pWkRst.short)}` : ""}`;
-    const pFootTip = partnerActive
-      ? "Active quota window burn"
-      : `Partner Pool Standby: 5h ${fmtRemText(p5Rem)}% left · Wk ${fmtRemText(pWkRem)}% left${pw.has_active_reset && pWkRst.short !== "Standby" && pWkRst.short !== "Active" ? ` (Wk resets in ${pWkRst.short}${pWkRst.clock ? ` · ${pWkRst.clock}` : ""})` : ""}`;
+    const pFootText = `7d burn ${burn7dUsd}`;
+    const pFootTip = partnerStandby
+      ? `7d estimated pool burn ${burn7dUsd} · Partner pool Standby`
+      : `7d estimated pool burn ${burn7dUsd}`;
     return `
       <div class="va-kpi-gauge-card" data-state="${cardState}">
         <div class="va-kpi-gauge-head">
@@ -280,9 +326,9 @@
         <div class="v9-qr-list${(isStale || (isOff && !lq.is_fresh)) ? " is-dimmed" : ""}">
           ${rows.map((r) => renderQuotaWindowRow(r)).join("")}
         </div>
-        <div class="va-kpi-gauge-stats v9-kpi-foot" title="${V9.escHtml(pFootTip)}"><span>${pFootText}</span></div>
+        <div class="va-kpi-gauge-stats v9-kpi-foot" title="${V9.escHtml(pFootTip)}"><span>${V9.escHtml(pFootText)}</span></div>
       </div>`;
   }
 
-  V9.QuotaCards = { renderPoolSplitCard, renderQuotaResetsCard, derivePoolSplit, resolveRemainingPct, classifyRemainingLevel, formatCompactReset, computeClockPct };
+  V9.QuotaCards = { renderPoolSplitCard, renderQuotaResetsCard, renderQuotaWindowRow, derivePoolSplit, resolveRemainingPct, classifyRemainingLevel, formatCompactReset, computeClockPct, numOrNull, clampCaretPct, resolveWindowKind };
 })();

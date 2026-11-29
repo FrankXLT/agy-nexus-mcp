@@ -2,6 +2,7 @@
 /* AGY-Nexus /web/v9 — Honest KPI Cards, Pool-Reconciled Model Breakdown, Wire Summary & Health */
 (() => {
   const V9 = window.AgyV9;
+  const fmtPool = (p) => { const s = String(p || "").trim(); return /^partner\b/i.test(s) ? "Partner" : (/^google\b/i.test(s) ? "Google" : s); };
 
   function formatResetCountdown(bucket, kind) {
     if (!bucket || typeof bucket !== "object") return "No LS data";
@@ -155,7 +156,7 @@
         : `<span class="v9-inline-share"><span class="va-inline-bar" role="img" aria-label="${act.toFixed(1)}% share"><span class="va-inline-bar-fill" style="inline-size:${Math.min(100, act)}%;background:${col}"></span><span class="va-inline-bar-pin" style="inset-inline-start:${Math.min(100, tgt)}%"></span></span><span class="v9-inline-pct">${act.toFixed(1)}%</span></span>`;
       return `<tr class="${cls}" data-solo-model="${V9.escHtml(m.model_key)}">
         <td><span class="v9-swatch-dot" style="background:${col}"></span><span class="v9-cell-main">${V9.escHtml(m.label)}</span></td>
-        <td class="v9-col-secondary"><span class="v9-cell-sub">${V9.escHtml(m.pool)} · ${V9.fmtNum(m.actual_calls)}${V9.escHtml(rateHint)}</span></td>
+        <td class="v9-col-secondary"><span class="v9-cell-sub">${V9.escHtml(fmtPool(m.pool))} · ${V9.fmtNum(m.actual_calls)}${V9.escHtml(rateHint)}</span></td>
         <td class="v9-bar-cell">${barHtml}</td>
         <td class="num">${tgt.toFixed(0)}% <span class="${deltaCls}">(${V9.escHtml(deltaStr)})</span></td>
         <td class="num">${V9.fmtNum(tok)}</td>
@@ -404,7 +405,7 @@
     const watch = Array.isArray(mh.watchlist_and_exceptions) ? mh.watchlist_and_exceptions.slice(0, 12) : [];
     bodyEl.innerHTML = `
       <div class="v9-health-strip" style="padding-block:0.5rem">
-        <span>Release: ${V9.escHtml((ch.version && ch.version.status_label) || b.version || "4.2.0")}</span>
+        <span>Release: ${V9.escHtml((ch.version && ch.version.status_label) || b.version || "4.3.0")}</span>
         <span>Praxis Symbols: ${(ch.polyglot_health && ch.polyglot_health.total_symbols) || 0}</span>
         <span>Pinned Slots: ${rt.active_slots || 0} (${rt.pinned_calls || 0} pinned / ${rt.auto_resolved_calls || 0} auto)</span>
         <span>3-2-1 Backup: ${V9.escHtml(bk.status_label || "—")} (${V9.escHtml(bk.age || "—")})</span>

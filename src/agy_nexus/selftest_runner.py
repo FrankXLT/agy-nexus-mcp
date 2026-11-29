@@ -72,7 +72,52 @@ def _test_deadbolt_and_search(test_phrase: str, expected_hash: str) -> list[dict
     return sessions
 
 
-def _test_stats_and_http_routes(test_secret: str) -> Any:
+def _verify_mcp_tools_call_endpoints(
+    tc: TestClient, test_secret: str, praxis_tok: str, test_phrase: str, expected_hash: str,
+) -> None:
+    """Verify tools/call on praxis_review_bundle and unlocked manage_background_run(action='stats')."""
+    pkg_root = resolve_source_repo_root(__file__)
+    tmp_probe = AGY_DATA_DIR / "worktrees" / "_selftest_praxis_review_probe"
+    review_ws = pkg_root if (pkg_root is not None and (pkg_root / ".git").exists()) else _ensure_probe_git_repo(tmp_probe)
+    patch_file: Path | None = None
+    try:
+        r_rb = tc.post(
+            f"/praxis/{praxis_tok}/mcp",
+            json={"jsonrpc": "2.0", "id": 2, "method": "tools/call", "params": {"name": "praxis_review_bundle", "arguments": {"workspace": str(review_ws), "max_patch_lines": 100}}},
+        )
+        assert r_rb.status_code == 200 and len(r_rb.content) < 20_000, f"praxis_review_bundle HTTP/wire fail: {r_rb.status_code} ({len(r_rb.content)}B)"
+        rb_pay = json.loads(r_rb.json()["result"]["content"][0]["text"])
+        assert rb_pay.get("ok") is True and "stats" in rb_pay and "touched_files" in rb_pay, f"Unexpected praxis_review_bundle payload: {rb_pay}"
+        if rb_pay.get("patch_path"):
+            patch_file = Path(str(rb_pay["patch_path"]))
+    finally:
+        if patch_file is not None:
+            patch_file.unlink(missing_ok=True)
+        shutil.rmtree(tmp_probe, ignore_errors=True)
+
+    orig_hash, orig_unlocked = cfg.PASS_HASH, cfg.SESSION_STATE.get("unlocked_at", 0.0)
+    if expected_hash:
+        cfg.PASS_HASH = expected_hash
+    try:
+        r_st = tc.post(
+            f"/{test_secret}/mcp",
+            json={"jsonrpc": "2.0", "id": 3, "method": "tools/call", "params": {"name": "manage_background_run", "arguments": {"action": "stats", "spoken_passphrase": test_phrase}}},
+        )
+        assert r_st.status_code == 200 and len(r_st.content) < 20_000, f"stats tools/call HTTP/wire fail: {r_st.status_code} ({len(r_st.content)}B)"
+        st_pay = json.loads(r_st.json()["result"]["content"][0]["text"])
+        assert st_pay.get("ok") is True and isinstance(st_pay.get("usage_calibrator"), dict), "Missing usage_calibrator on unlocked stats tools/call"
+        assert "standard_rate_comparison" in st_pay["usage_calibrator"] and "quota_projection" in st_pay["usage_calibrator"]
+        if test_phrase and expected_hash:
+            r_auth_bad = tc.post("/web/api/auth/verify", headers={"X-Nexus-Passphrase": "wrong-deadbolt-probe-xyz-999"})
+            assert r_auth_bad.status_code == 401 and r_auth_bad.json().get("unlocked") is False
+            r_auth_ok = tc.post("/web/api/auth/verify", headers={"X-Nexus-Passphrase": test_phrase})
+            assert r_auth_ok.status_code == 200 and r_auth_ok.json().get("unlocked") is True
+    finally:
+        cfg.PASS_HASH = orig_hash
+        cfg.SESSION_STATE["unlocked_at"] = orig_unlocked
+
+
+def _test_stats_and_http_routes(test_secret: str, test_phrase: str = "", expected_hash: str = "") -> Any:
     """Verify 8-model stats bundle, dual-MCP HTTP routes, and web JS syntax."""
     from agy_nexus.model_pricing import classify_model_key, get_canonical_model_keys
     from agy_nexus.server import build_nexus_http_app
@@ -82,6 +127,7 @@ def _test_stats_and_http_routes(test_secret: str) -> Any:
         config_dir=AGY_CONFIG_DIR, bg_dir=AGY_BG_DIR, period="current_month",
     )
     assert "ascii_mobile_report" in stats_bundle and "model_series" in stats_bundle and "project_hierarchy" in stats_bundle
+    assert isinstance(stats_bundle.get("usage_calibrator"), dict)
     expected_8 = {
         "MODEL_PLACEHOLDER_M427": "carbon",
         "MODEL_PLACEHOLDER_M417": "argon",
@@ -108,21 +154,23 @@ def _test_stats_and_http_routes(test_secret: str) -> Any:
         r_praxis = tc.post(f"/praxis/{praxis_tok}/mcp", json={"jsonrpc": "2.0", "id": 1, "method": "tools/list"})
         r_poly = tc.post(f"/polyglot/{poly_tok}/mcp", json={"jsonrpc": "2.0", "id": 1, "method": "tools/list"})
         praxis_tools = [t["name"] for t in r_praxis.json()["result"]["tools"]]
-        assert r_praxis.status_code == 200 and r_poly.status_code == 200 and len(praxis_tools) == 6
-        assert "praxis_claim_handoff" in praxis_tools and "polyglot_map" in praxis_tools
+        assert r_praxis.status_code == 200 and r_poly.status_code == 200 and len(praxis_tools) == 10
+        assert "praxis_claim_handoff" in praxis_tools and "polyglot_map" in praxis_tools and "praxis_review_bundle" in praxis_tools
+        assert "praxis_read_relay" in praxis_tools and "praxis_mark_relay" in praxis_tools and "praxis_post_relay" in praxis_tools
         r_nex = tc.post(f"/{test_secret}/mcp", json={"jsonrpc": "2.0", "id": 1, "method": "tools/list"})
         nex_tools = [t["name"] for t in r_nex.json()["result"]["tools"]]
-        assert r_nex.status_code == 200 and len(nex_tools) == 11 and "polyglot_map" not in nex_tools and len(r_nex.content) < 20_000
+        assert r_nex.status_code == 200 and len(nex_tools) == 15 and "polyglot_map" not in nex_tools and len(r_nex.content) < 20_000
+        _verify_mcp_tools_call_endpoints(tc, test_secret, praxis_tok, test_phrase, expected_hash)
     node_bin = shutil.which("node")
     js_checks = (
         "demo_snapshot.js", "gallery_select.js", "sheet_builder.js", "sw.js",
         "palettes.js", "charts.js", "demo_data.js", "hierarchy.js", "uploads.js", "heatmap.js",
         "workspace_resizer.js", "health.js", "markdown_renderer.js", "gallery_view.js", "explorer.js", "app.js",
-        "v9/v9_state.js", "v9/v9_table_sort.js", "v9/v9_spark_bars.js",
-        "v9/v9_demo_docs.js", "v9/v9_demo_adapter.js", "v9/v9_catalog_banner.js", "v9/v9_billing.js",
+        "v9/v9_state.js", "v9/v9_auth_boot.js", "v9/v9_table_sort.js", "v9/v9_spark_bars.js",
+        "v9/v9_demo_docs.js", "v9/v9_demo_adapter.js", "v9/v9_catalog_banner.js", "v9/v9_billing.js", "v9/v9_burndown.js",
         "v9/v9_charts.js", "v9/v9_heatmap.js", "v9/v9_quota_cards.js", "v9/v9_analytics.js", "v9/v9_project_view.js",
         "v9/v9_hierarchy.js", "v9/v9_markdown.js", "v9/v9_workspace.js", "v9/v9_gallery.js",
-        "v9/v9_lightbox.js", "v9/v9_app.js",
+        "v9/v9_lightbox.js", "v9/v9_relay_helpers.js", "v9/v9_relay.js", "v9/v9_app.js",
     )
     for js_name in js_checks:
         js_path = app.web_dir / js_name
@@ -376,6 +424,39 @@ def _test_uploads_staging_and_host_bridge(app: Any, test_phrase: str, test_secre
     print("  [+] Public Media Origin Resolution & <20 KB Multimodal WebP ImageContent MCP Endpoint: PASS")
 
 
+def _test_relay_room_and_lane_guard() -> None:
+    """Verify isolated Relay Room receipt lifecycle and Home Lane kickoff guard without mutating live files."""
+    from agy_nexus.lane_guard import CANONICAL_OAW_PROJECTS, enforce_home_lane_handoff_guard, resolve_oaw_projects
+    import agy_nexus.relay_store as relay_store
+
+    orig = (cfg.AGY_DATA_DIR, cfg.AGY_CONFIG_DIR, cfg.AGY_PROJECTS_DIR, cfg.AGY_WORKBOOKS_DIR, cfg.AGY_CONFIGURATION_DIR)
+    with tempfile.TemporaryDirectory() as tmp_root:
+        root = Path(tmp_root)
+        cfg_dir, data_dir, proj_root = root / "cfg", root / "data", root / "projects"
+        (cfg_dir / "projects").mkdir(parents=True)
+        data_dir.mkdir(parents=True)
+        cfg.AGY_DATA_DIR, cfg.AGY_CONFIG_DIR, cfg.AGY_PROJECTS_DIR = data_dir, cfg_dir, proj_root
+        cfg.AGY_WORKBOOKS_DIR, cfg.AGY_CONFIGURATION_DIR = root / "workbooks", root / "configuration"
+        try:
+            for pid, meta in CANONICAL_OAW_PROJECTS.items():
+                ws = proj_root / meta["slug"]
+                ws.mkdir(parents=True, exist_ok=True)
+                (cfg_dir / "projects" / f"{pid}.json").write_text(json.dumps({"id": pid, "name": meta["name"], "projectResources": {"resources": [{"gitFolder": {"folderUri": f"file://{ws}"}}]}}), encoding="utf-8")
+            assert len(resolve_oaw_projects(config_dir=cfg_dir)) == 7
+            posted = relay_store.post_relay_message("agy-nexus-mcp", kind="FYI", area="selftest", summary="Isolated relay check", affects=["mcp"], what_and_why="Verify isolated cross-project receipts stay independent.", to="@oaw", config_dir=cfg_dir)
+            assert posted.get("ok") is True and posted["message"]["counts"]["unseen"] == 6
+            rid = posted["message"]["id"]
+            assert relay_store.list_relay_headers("quiet-ui-skills", config_dir=cfg_dir)["headers"][0]["my_status"] == "unseen"
+            assert relay_store.read_relay_messages("quiet-ui-skills", rid, config_dir=cfg_dir)["messages"][0]["my_status"] == "read"
+            assert relay_store.list_relay_headers("oaw-platform", config_dir=cfg_dir)["headers"][0]["my_status"] == "unseen"
+            blk = enforce_home_lane_handoff_guard("agy-nexus-mcp", "a97e4c10-2600-4a91-8b2c-1e75c90a0303", "Quiet UI Skills", "quiet-ui-skills", True, True, config_dir=cfg_dir)
+            assert blk["ok"] is False and blk["status"] == "CROSS_LANE_EXECUTION_BLOCKED"
+            assert enforce_home_lane_handoff_guard("agy-nexus-mcp", "a97e4c10-2600-4a91-8b2c-1e75c90a0301", "AGY Nexus MCP", "agy-nexus-mcp", True, True, config_dir=cfg_dir)["ok"] is True
+        finally:
+            cfg.AGY_DATA_DIR, cfg.AGY_CONFIG_DIR, cfg.AGY_PROJECTS_DIR, cfg.AGY_WORKBOOKS_DIR, cfg.AGY_CONFIGURATION_DIR = orig
+    print("  [+] Structured Relay Room Receipt Isolation & Home Lane Kickoff Guard: PASS")
+
+
 def run_self_test() -> int:
     """Run automated verification in an isolated STATE_FILE sandbox without mutating live session_state.json."""
     orig_state_file, orig_state = cfg.STATE_FILE, copy.deepcopy(cfg.SESSION_STATE)
@@ -387,10 +468,11 @@ def run_self_test() -> int:
             expected_hash = hashlib.sha256(b"examplebridge2026").hexdigest()
             test_secret = "test_path_secret_at_least_32_characters_long_12345"
             sessions = _test_deadbolt_and_search(test_phrase, expected_hash)
-            app = _test_stats_and_http_routes(test_secret)
+            app = _test_stats_and_http_routes(test_secret, test_phrase, expected_hash)
             _test_drift_media_and_isolation(test_phrase, expected_hash, cfg.PASS_HASH)
             _test_skills_polyglot_and_outline(sessions, test_phrase, expected_hash, cfg.PASS_HASH)
             _test_uploads_staging_and_host_bridge(app, test_phrase, test_secret, expected_hash, cfg.PASS_HASH)
+            _test_relay_room_and_lane_guard()
             print(f"[✓] All agy-nexus-mcp v{__version__} self-tests completed successfully!")
             return 0
         finally:

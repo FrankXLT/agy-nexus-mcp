@@ -167,6 +167,8 @@ def init_agg_state() -> dict[str, Any]:
         "s1_ws_steps": {},
         "root_sess_stats": {},
         "active_parent_convs": 0,
+        "win_touched_files": 0,
+        "win_diff_lines": 0,
     }
 
 
@@ -327,6 +329,14 @@ def _fold_day_models_and_cost(
     return win_cost
 
 
+def _ensure_root_sess_stat(agg: dict[str, Any], root_cid: str) -> dict[str, Any]:
+    return agg["root_sess_stats"].setdefault(root_cid, {
+        "win_steps": 0, "win_tokens": 0, "win_cost_micros": 0,
+        "win_touched_files": 0, "win_diff_lines": 0,
+        "sub_runs": 0, "s1_steps": {}, "s1_toks": {}, "s1_cost": {},
+    })
+
+
 def fold_live_conversations(
     agg: dict[str, Any], conv_cache: dict[str, dict[str, Any]], db_convs: dict[str, dict[str, Any]], *,
     s_iso: str, e_iso: str, parent_model_map: dict[str, str], main_mk: str, main_switch_date: str,
@@ -352,25 +362,19 @@ def fold_live_conversations(
             agg["daily_tokens"][ds] = agg["daily_tokens"].get(ds, 0) + tok_c
             if s_iso <= ds <= e_iso:
                 win_toks += tok_c
-        for ds, tcnt in (cdata.get("day_tools") or {}).items():
-            agg["daily_tools"][ds] = agg["daily_tools"].get(ds, 0) + tcnt
+        for ds, tcnt in (cdata.get("day_tools") or {}).items(): agg["daily_tools"][ds] = agg["daily_tools"].get(ds, 0) + tcnt
+        win_tf = sum(int(v or 0) for ds, v in (cdata.get("day_touched_files") or {}).items() if s_iso <= ds <= e_iso)
+        win_dl = sum(int(v or 0) for ds, v in (cdata.get("day_diff_lines") or {}).items() if s_iso <= ds <= e_iso)
 
-        r_stat = agg["root_sess_stats"].setdefault(root_cid, {"win_steps": 0, "win_tokens": 0, "win_cost_micros": 0, "sub_runs": 0, "s1_steps": {}, "s1_toks": {}, "s1_cost": {}})
-        r_stat["win_steps"] += win_steps
-        r_stat["win_tokens"] += win_toks
+        r_stat = _ensure_root_sess_stat(agg, root_cid)
+        r_stat["win_steps"], r_stat["win_tokens"] = r_stat["win_steps"] + win_steps, r_stat["win_tokens"] + win_toks
+        r_stat["win_touched_files"], r_stat["win_diff_lines"] = r_stat["win_touched_files"] + win_tf, r_stat["win_diff_lines"] + win_dl
+        agg["win_touched_files"], agg["win_diff_lines"] = agg["win_touched_files"] + win_tf, agg["win_diff_lines"] + win_dl
         if is_sub and win_steps > 0:
             r_stat["sub_runs"] += 1
 
-        _fold_slot_metrics(
-            agg, cdata, r_stat, s_iso=s_iso, e_iso=e_iso, is_sub=is_sub, agent_role=agent_role,
-            root_cid=root_cid, ws_name=ws_name, parent_model_map=parent_model_map, main_mk=main_mk,
-            main_switch_date=main_switch_date, agent_target_map=agent_target_map, bg_dir=bg_dir,
-        )
-        win_cost = _fold_day_models_and_cost(
-            agg, cdata, s_iso=s_iso, e_iso=e_iso, is_sub=is_sub, agent_role=agent_role,
-            root_cid=root_cid, parent_model_map=parent_model_map, main_mk=main_mk,
-            main_switch_date=main_switch_date, agent_target_map=agent_target_map, bg_dir=bg_dir,
-        )
+        _fold_slot_metrics(agg, cdata, r_stat, s_iso=s_iso, e_iso=e_iso, is_sub=is_sub, agent_role=agent_role, root_cid=root_cid, ws_name=ws_name, parent_model_map=parent_model_map, main_mk=main_mk, main_switch_date=main_switch_date, agent_target_map=agent_target_map, bg_dir=bg_dir)
+        win_cost = _fold_day_models_and_cost(agg, cdata, s_iso=s_iso, e_iso=e_iso, is_sub=is_sub, agent_role=agent_role, root_cid=root_cid, parent_model_map=parent_model_map, main_mk=main_mk, main_switch_date=main_switch_date, agent_target_map=agent_target_map, bg_dir=bg_dir)
         r_stat["win_cost_micros"] += win_cost
         if win_steps > 0:
             we = agg["ws_map"].setdefault(ws_name, {"workspace": ws_name, "sessions": 0, "steps": 0, "tokens": 0, "cost_usd_micros": 0})
@@ -392,11 +396,9 @@ def fold_orphaned_and_archived(
 ) -> int:
     """Fold SQLite-only subagents plus pruned conversations persisted in cost_ledger.json."""
     for cid, meta in db_convs.items():
-        if not (meta.get("is_subagent") and cid not in conv_cache and int(meta.get("step_count") or 0) > 0):
-            continue
+        if not (meta.get("is_subagent") and cid not in conv_cache and int(meta.get("step_count") or 0) > 0): continue
         d_str, s1_str, _ = to_1h_slot(str(meta.get("last_modified") or ""), time.time())
-        if not (len(d_str) == 10 and s_iso <= d_str <= e_iso):
-            continue
+        if not (len(d_str) == 10 and s_iso <= d_str <= e_iso): continue
         role, st_c = str(meta.get("agent_name") or "subagent"), int(meta["step_count"])
         tok_est = st_c * 380
         u_in, c_in, out_t = split_estimated_tokens(tok_est)
@@ -408,7 +410,7 @@ def fold_orphaned_and_archived(
         agg["s1_tot_steps"][s1_str], agg["s1_tot_toks"][s1_str], agg["s1_tot_cost"][s1_str] = agg["s1_tot_steps"].get(s1_str, 0) + st_c, agg["s1_tot_toks"].get(s1_str, 0) + tok_est, agg["s1_tot_cost"].get(s1_str, 0) + cm
         for s_map, key_m, v_add in (("s1_sub_steps", role, st_c), ("s1_sub_toks", role, tok_est), ("s1_sub_cost", role, cm), ("s1_ws_steps", ws_n, st_c), ("s1_mod_steps", smk, st_c), ("s1_mod_toks", smk, tok_est), ("s1_mod_cost", smk, cm)):
             agg[s_map].setdefault(key_m, {})[s1_str] = agg[s_map].get(key_m, {}).get(s1_str, 0) + v_add
-        r_stat = agg["root_sess_stats"].setdefault(root_cid, {"win_steps": 0, "win_tokens": 0, "win_cost_micros": 0, "sub_runs": 0, "s1_steps": {}, "s1_toks": {}, "s1_cost": {}})
+        r_stat = _ensure_root_sess_stat(agg, root_cid)
         r_stat["win_steps"], r_stat["win_tokens"], r_stat["win_cost_micros"], r_stat["sub_runs"] = r_stat["win_steps"] + st_c, r_stat["win_tokens"] + tok_est, r_stat["win_cost_micros"] + cm, r_stat["sub_runs"] + 1
         r_stat["s1_steps"][s1_str], r_stat["s1_toks"][s1_str], r_stat["s1_cost"][s1_str] = r_stat["s1_steps"].get(s1_str, 0) + st_c, r_stat["s1_toks"].get(s1_str, 0) + tok_est, r_stat["s1_cost"].get(s1_str, 0) + cm
         rec = agg["subagent_roles"].setdefault(role, init_subagent_role_record())
@@ -419,24 +421,14 @@ def fold_orphaned_and_archived(
         agg["model_cost"][smk], agg["model_fore"][smk] = agg["model_cost"].get(smk, 0) + cm, agg["model_fore"].get(smk, 0) + fm
         agg["tok_split"][0], agg["tok_split"][1], agg["tok_split"][2] = agg["tok_split"][0] + u_in, agg["tok_split"][1] + c_in, agg["tok_split"][2] + out_t
         agg["role_model_votes"].setdefault(role, {})[smk] = agg["role_model_votes"].get(role, {}).get(smk, 0) + st_c
-        if is_inh:
-            agg["role_inherited"][role] = True
+        if is_inh: agg["role_inherited"][role] = True
 
     arch = collect_archived_ledger_totals(ledger, full_live_cids, s_iso, e_iso, allowed_project_id=target_pid)
-    for k_src, k_dst in (
-        ("model_steps", "model_totals"), ("model_tokens", "model_tokens"),
-        ("model_cost_micros", "model_cost"), ("model_forecast_micros", "model_fore"),
-        ("day_steps", "daily_steps"), ("day_tokens", "daily_tokens"),
-        ("day_cost_micros", "daily_cost"), ("out_of_window_daily_cost", "daily_cost"),
-    ):
-        for mk, mv in arch[k_src].items():
-            agg[k_dst][mk] = agg[k_dst].get(mk, 0) + int(mv)
+    for k_src, k_dst in (("model_steps", "model_totals"), ("model_tokens", "model_tokens"), ("model_cost_micros", "model_cost"), ("model_forecast_micros", "model_fore"), ("day_steps", "daily_steps"), ("day_tokens", "daily_tokens"), ("day_cost_micros", "daily_cost"), ("out_of_window_daily_cost", "daily_cost")):
+        for mk, mv in arch[k_src].items(): agg[k_dst][mk] = agg[k_dst].get(mk, 0) + int(mv)
     for ws_n, aw in (arch.get("ws_map") or {}).items():
         we = agg["ws_map"].setdefault(ws_n, {"workspace": ws_n, "sessions": 0, "steps": 0, "tokens": 0, "cost_usd_micros": 0})
-        we["sessions"] += int(aw.get("sessions") or 0)
-        we["steps"] += int(aw.get("steps") or 0)
-        we["tokens"] += int(aw.get("tokens") or 0)
-        we["cost_usd_micros"] += int(aw.get("cost_usd_micros") or 0)
+        we["sessions"], we["steps"], we["tokens"], we["cost_usd_micros"] = we["sessions"] + int(aw.get("sessions") or 0), we["steps"] + int(aw.get("steps") or 0), we["tokens"] + int(aw.get("tokens") or 0), we["cost_usd_micros"] + int(aw.get("cost_usd_micros") or 0)
     for role_k, asr in (arch.get("subagent_roles") or {}).items():
         sr = agg["subagent_roles"].setdefault(role_k, init_subagent_role_record())
         merge_subagent_role_stats(sr, asr)
