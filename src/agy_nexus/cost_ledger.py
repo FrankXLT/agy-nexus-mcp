@@ -149,7 +149,7 @@ def merge_and_persist_cost_ledger(
     *,
     projects_map: dict[str, dict[str, Any]] | None = None,
     parent_model_map: dict[str, str] | None = None,
-    main_mk: str = "argon",
+    main_mk: str = "carbon",
     main_switch_date: str = "",
     agent_target_map: dict[str, str] | None = None,
 ) -> dict[str, Any]:
@@ -161,6 +161,7 @@ def merge_and_persist_cost_ledger(
         resolve_subagent_model,
     )
 
+    eff_main_mk = str(main_mk or "carbon")
     db_map, pmap = db_convs or {}, projects_map or {}
     pmod, atmap = parent_model_map or {}, agent_target_map or {}
     bg_dir.mkdir(parents=True, exist_ok=True)
@@ -195,7 +196,7 @@ def merge_and_persist_cost_ledger(
                 res_mk = ""
                 if is_sub:
                     last_day = max((cdata.get("day_steps") or {"": 0}).keys(), default="")
-                    res_mk = resolve_subagent_model(role, root_cid, pmod, main_mk, main_switch_date, last_day, atmap)[0]
+                    res_mk = resolve_subagent_model(role, root_cid, pmod, eff_main_mk, main_switch_date, last_day, atmap)[0]
                 entry = build_conv_ledger_entry(
                     cid, cdata,
                     title=str(meta.get("title") or (existing or {}).get("title") or cid[:8]),

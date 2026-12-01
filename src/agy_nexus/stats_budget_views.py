@@ -158,3 +158,58 @@ def attach_budget_and_advisor_views(
     if "pool_split_recent" not in bundle:
         bundle["pool_split_recent"] = _pool_split_from_model_rows(bundle)
     return bundle
+
+
+def record_and_attach_pacer_summary(
+    quota_info: dict[str, Any],
+    base_snap: dict[str, Any],
+    lq: dict[str, Any],
+    bg_dir: Path | None,
+) -> None:
+    """Safely persist live quota snapshot to 35-day history and attach compact pacer_summary."""
+    try:
+        from agy_nexus.quota_history import build_pacer_response, record_quota_history_snapshot
+
+        pools = base_snap.get("pools") if isinstance(base_snap, dict) else None
+        has_buckets = isinstance(pools, dict) and any(
+            isinstance(pools.get(p), dict) and any(k in pools[p] for k in ("bucket_5h", "bucket_weekly", "bucket_7d"))
+            for p in ("google", "claude")
+        )
+        if not has_buckets:
+            return
+        is_alive = lq.get("ls_alive", base_snap.get("ls_alive", True)) is not False
+        snap_in = {**base_snap, "ls_alive": is_alive}
+        if is_alive and bg_dir is not None:
+            record_quota_history_snapshot(snap_in, bg_dir)
+        pacer_doc = build_pacer_response(bg_dir, snapshot=snap_in if is_alive else None)
+        if isinstance(pacer_doc, dict) and isinstance(pacer_doc.get("buckets"), dict):
+            quota_info["pacer_summary"] = {
+                "retention_days": int(pacer_doc.get("retention_days") or 35),
+                "generated_at": pacer_doc.get("generated_at"),
+                "buckets": {
+                    bid: {
+                        "cycle_state": b.get("cycle_state"), "remaining_pct": b.get("remaining_pct"),
+                        "elapsed_pct": b.get("elapsed_pct"), "active_pace_pct_per_day": b.get("active_pace_pct_per_day"),
+                        "early_refill_detected": bool(b.get("early_refill_detected")),
+                        "sample_count": int(b.get("sample_count") or 0), "closed_cycle_count": len(b.get("closed_cycles") or []),
+                    }
+                    for bid, b in pacer_doc["buckets"].items() if isinstance(b, dict)
+                },
+            }
+    except Exception:
+        pass
+
+
+def build_rework_summary(agg: dict[str, Any]) -> dict[str, Any]:
+    """Aggregate window rework counters alongside sessions_with_edits and rework_rate_pct."""
+    raw = agg.get("rework_summary") or agg.get("rework_counters") or {}
+    out: dict[str, Any] = {
+        k: int(raw.get(k) or 0)
+        for k in ("edit_ops", "unique_files_edited", "rework_loops", "read_bytes", "failed_tool_steps", "gross_edited_lines")
+    }
+    out["sessions_with_edits"] = sum(
+        1 for rs in (agg.get("root_sess_stats") or {}).values()
+        if int(((rs.get("rework_counters") or {}).get("edit_ops")) or 0) > 0
+    )
+    out["rework_rate_pct"] = round((out["rework_loops"] / out["edit_ops"]) * 100.0, 1) if out["edit_ops"] > 0 else 0.0
+    return out

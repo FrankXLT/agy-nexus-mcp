@@ -2,7 +2,7 @@
 """agy_nexus.model_pricing — 8-Model Catalog, Effective-Dated Micro-USD Pricing & Billing Math."""
 from __future__ import annotations
 
-from datetime import date
+from datetime import date, datetime, timezone
 import json
 import os
 from pathlib import Path
@@ -18,9 +18,25 @@ from agy_nexus.catalog_sync import (
 import threading
 
 DEFAULT_SPLIT = (0.05, 0.94, 0.01)
+DEC_1_TRANSITION_DATE = "2026-12-01"
+SUNSET_REPLACEMENTS: dict[str, tuple[str, ...]] = {"argon": ("carbon", "neon"), "flash_3_8": ("hydrogen",), "gpt_oss_120b": ("claude_sonnet_5_5",)}
+_VENDOR_BY_POOL = {"google": "Google", "claude": "Anthropic", "gpt_oss": "OpenAI"}
 _CATALOG_CACHE: dict[tuple[str, tuple[int, int], tuple[int, int], tuple[int, int]], dict[str, Any]] = {}
 _CACHE_EPOCH = 0
 _CACHE_LOCK = threading.Lock()
+
+
+def _normalize_iso_date(raw_date: str | date | None) -> str:
+    """Normalize a date or ISO timestamp string to YYYY-MM-DD, or '' if invalid."""
+    if isinstance(raw_date, (datetime, date)):
+        return (raw_date.date() if isinstance(raw_date, datetime) else raw_date).isoformat()
+    s = str(raw_date or "").strip()
+    if not s:
+        return ""
+    try:
+        return date.fromisoformat(s[:10].replace("/", "-")).isoformat()
+    except ValueError:
+        return ""
 
 
 def _safe_file_sig(p: Path) -> tuple[int, int]:
@@ -170,6 +186,74 @@ def classify_model_key(raw_model: str, agent_name: str = "") -> str:
     return classify_model_key_status(raw_model, agent_name)[0]
 
 
+def _today_display_iso() -> str:
+    try:
+        from agy_nexus.telemetry_scanner import DISPLAY_TZ
+        return datetime.now(DISPLAY_TZ).date().isoformat()
+    except Exception:
+        return datetime.now(timezone.utc).date().isoformat()
+
+
+def _resolve_canonical_if_known(raw_key: str) -> str:
+    raw_s = str(raw_key or "").strip()
+    if not raw_s:
+        return ""
+    low = raw_s.lower()
+    if low in SUNSET_REPLACEMENTS or low in get_model_specs_map():
+        return low
+    mk, mapped = classify_model_key_status(raw_s, "")
+    return mk if mapped else ""
+
+
+def is_model_sunset(model_key: str, on_date: str | None = None) -> bool:
+    """Return True on dates >= 2026-12-01 (default today in DISPLAY_TZ) for retired models."""
+    mk = _resolve_canonical_if_known(model_key)
+    if mk not in SUNSET_REPLACEMENTS:
+        return False
+    day_s = _normalize_iso_date(on_date) if on_date is not None else _today_display_iso()
+    if not day_s:
+        day_s = _today_display_iso()
+    return day_s >= DEC_1_TRANSITION_DATE
+
+
+def get_recommended_replacement(model_key: str) -> str:
+    """Return primary post-Nov-30 replacement model key, or '' if active or unknown."""
+    mk = _resolve_canonical_if_known(model_key)
+    reps = SUNSET_REPLACEMENTS.get(mk)
+    return reps[0] if reps else ""
+
+
+def get_model_vendor_and_tier(model_key: str, raw_placeholder: str = "") -> dict[str, Any]:
+    """Return vendor_family, tier_rank/effort, sunset status, sunset_on, and recommended_replacement."""
+    ph_raw = str(raw_placeholder or (model_key if str(model_key or "").strip().upper().startswith("MODEL_") else "")).strip()
+    mk = _resolve_canonical_if_known(model_key)
+    if not mk and ph_raw:
+        mk = _resolve_canonical_if_known(ph_raw)
+    spec = get_model_specs_map().get(mk) or {}
+    vendor = _VENDOR_BY_POOL.get(str(spec.get("pool_key") or ""), "")
+    effort = ""
+    if ph_raw:
+        tier_by_ph = {str(v).upper(): str(t) for t, v in (spec.get("tier_placeholders") or {}).items()}
+        ph_up = ph_raw.upper()
+        effort = tier_by_ph.get(ph_up, "") or (tier_by_ph.get(f"MODEL_PLACEHOLDER_{ph_up}", "") if ph_up.startswith("M") and ph_up[1:].isdigit() else "")
+        if not effort:
+            ph_low = ph_raw.lower()
+            for suf, lbl in (("-xhigh", "XHigh"), ("-high", "High"), ("-medium", "Medium"), ("-low", "Low"), ("-tiered", "Tiered")):
+                if ph_low.endswith(suf) or ph_low.endswith(f"_{suf[1:]}"):
+                    effort = lbl
+                    break
+    retired = mk in SUNSET_REPLACEMENTS
+    return {
+        "model_key": mk,
+        "vendor_family": vendor,
+        "tier_rank": effort,
+        "effort": effort,
+        "sunset": is_model_sunset(mk) if retired else False,
+        "sunset_on": "2026-11-30" if retired else "",
+        "recommended_replacement": get_recommended_replacement(mk),
+    }
+
+
 def _load_price_overrides(bg_dir: Path | None = None) -> dict[str, dict[str, int]]:
     overrides: dict[str, dict[str, int]] = {}
     if bg_dir:
@@ -207,16 +291,17 @@ def resolve_rate_epoch(
         return {"input_micros": 0, "output_micros": 0, "cache_read_micros": 0, "note": ""}
     chosen = dict(epochs[-1] if forecast else epochs[0])
     if not forecast and date_iso:
-        d_day = date_iso[:10]
-        for ep in epochs:
-            ef = str(ep.get("effective_from") or "0000-01-01")
-            et = ep.get("effective_to")
-            if d_day >= ef and (not et or d_day <= str(et)):
-                chosen = dict(ep)
-                break
-        else:
-            if d_day > str(epochs[0].get("effective_to") or "9999-12-31"):
-                chosen = dict(epochs[-1])
+        d_day = _normalize_iso_date(date_iso)
+        if d_day:
+            for ep in epochs:
+                ef = str(ep.get("effective_from") or "0000-01-01")
+                et = ep.get("effective_to")
+                if d_day >= ef and (not et or d_day <= str(et)):
+                    chosen = dict(ep)
+                    break
+            else:
+                if d_day > str(epochs[0].get("effective_to") or "9999-12-31"):
+                    chosen = dict(epochs[-1])
     overrides = _load_price_overrides(bg_dir)
     if model_key in overrides and isinstance(overrides[model_key], dict):
         for k in ("input_micros", "output_micros", "cache_read_micros"):
@@ -398,7 +483,7 @@ def build_calibrator_and_sync_billing(
         data_dir=base_data, config_dir=config_dir, bg_dir=bg_dir, quota_and_pools=quota_info,
         model_usage_vs_target=model_rows, model_token_splits=model_rows, session_rows=session_rows,
         promo_usd=billing_cmp["historical_usd"], total_steps=tbl["win_steps_sum"], total_tokens=tbl["win_tokens_sum"],
-        cumulative_steps=fleet_cum_steps, cumulative_tokens=fleet_cum_tokens, session_count=fleet_sess_count,
+        cumulative_steps=fleet_cum_steps, cumulative_tokens=fleet_cum_tokens, session_count=fleet_sess_count, rework_summary=agg.get("rework_summary"),
         today_iso=today.isoformat(), date_iso=e_iso, record_snapshot=is_live_window, emit_relay_notices=is_live_window,
     )
     rate_cmp = cal_summary.get("standard_rate_comparison") or {}

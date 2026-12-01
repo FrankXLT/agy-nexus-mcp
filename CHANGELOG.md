@@ -6,6 +6,16 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ## [4.4.0] — 2026-11-29
 
+### Unreleased — 4.5.0 Checkpoint 1 (2026-12-01)
+- **Fast Boot Summary, Gzip & Static ETag Caching (`web_boot.py`, `web_routes.py`)**: Added `< 8 KB` / `< 250 ms` non-blocking Boot Summary endpoints (`/web/api/stats/summary`, `/web/api/boot`), HTTP gzip compression for text/JSON `> 512 B`, and SHA-256 `ETag`/`304` + tiered `Cache-Control` for static assets while keeping `/web` HTML and `sw.js` `no-store`.
+- **35-Day Quota History, Early-Refill Boundaries & Pacer/Bins (`quota_history.py`, `quota_burndown.py`, `ls_quota_probe.py`)**: Added `0600` `quota_history_35d.json` persistence, Early-Refill Bucket Boundary detection (`>2%` jump or `>15m` reset shift) with elapsed-hour active-pace masking, Standby/Cold-Start handling, and `/web/api/quota/pacer` + `/web/api/quota/bins` (excluded from public showcase exports).
+- **6-Hour Conditional Release & Contributor Poller (`release_poller.py`, `code_health.py`, `web_boot.py`)**: Added `/web/api/release/metadata` backed by a 6-hour conditional `ETag` (`If-None-Match`) GitHub release notes and top contributors poller with sanitized output, offline `CHANGELOG.md` fallback, and opt-out support (`AGY_DISABLE_RELEASE_CHECK` / `AGY_RELEASE_CHECK_OPT_OUT`).
+- **Four-Hop Stream Drop Forensics & Clean Error Counters (`stream_drops.py`, `error_telemetry.py`)**: Bumped `error_telemetry.py` to `CACHE_VERSION = 2` with 3 false-positive trap fixes (`USER_EXPLICIT`/`USER_INPUT` prompt skip, `DONE` non-error skip, stop/abort + tool failure separation into `canceled_interrupted`), plus Four-Hop stream-drop classification (`ls_or_container_restart`, `idle_stream_cliff_30_120s`, `provider_stream_reset`, `headless_launcher_cap_240s`) and pre-token vs. mid-stream prompt-prefix waste analysis.
+- **Single-Pass Rework Counters & Headless/Post-Nov-30 Attribution (`telemetry_scanner.py`, `stats_aggregator.py`, `stats_recent.py`)**: Bumped `telemetry_scanner.py` to `CACHE_VERSION = 11` with 6 single-pass rework counters (`edit_ops`, `unique_files_edited`, `rework_loops`, `read_bytes`, `failed_tool_steps`, `gross_edited_lines`), headless `job-*.json` & post-Nov-30 `flash`/`pro` Google Pool 5h attribution, and repo-authoritative agent frontmatter precedence.
+- **Dec 1 Carbon Rate Epoch & Sunset Alignment (`cost_ledger.py`, `model_pricing.py`, `usage_calibrator.py`, `data/cost_ledger.json`)**: Activated the Dec 1 Carbon rate-epoch boundary (`$2/$10` per 1M tokens through `2026-11-30`, `$4/$20` starting `2026-12-01`) and Nov 30 sunset alignment (`Argon 4 -> Carbon 4 / Neon 4`, `3.8 Flash -> Hydrogen 4`, `GPT-OSS 120B -> Claude Sonnet 5.5`) while preserving `__version__ = "4.4.0"`.
+
+### Added & Improved (4.4.0)
+
 - **Gemini API Budget & Single-Shot API Code Review (`gemini_budget.py`, `budget_web_api.py`, `cloud_review.py`, `tools_praxis.py`)**: Added `gemini_api_budget.json` (`5h` `$5` / `7d` `$20` / `28d` `$70`, `$0.25` hold, `>= $1` headroom gate, `GET`/`POST /web/api/budget`) and LAN-only `praxis_cloud_review` (`11` Praxis tools / `26` total) sending bounded `<= 120K`-token diff hunks to `Gemini 4 Hydrogen` (or `Carbon 4` on security boundaries).
 - **Run Advisor & `5h`/`7d` Rolling Telemetry (`run_advisor.py`, `launcher_capability.py`, `stats_recent.py`, `handoff.py`, `retirement.py`)**: Attached deterministic `recommended_setup`, 4-line `launch_card` outputs, and `<= 36`-char reply chips across check-ins/handoffs (gating `Start Background API Run` on `>= $1` headroom and launcher `/health`), plus `last_5h`/`last_7d` rollups across models, subagents, and projects.
 - **Pass B Studio UI (`v9_live_quota.{js,css}`, `v9_budget_limits.js`, `v9_caliper_bars.js`, `v9_quota_cards.js`, `v9_spark_bars.js`)**: Consolidated Row 1 into a foldable-safe three-up **Pool Split** strip (`▾ 5h` / `△ 7d`), added the unified `2x3` **Live Quota & Burndown** card with **Run Advisor** and inline **Limits** popovers, and rendered **Caliper share bars** (`▾` `5h` / `△` `7d`) across tables.
@@ -416,35 +426,4 @@ Your own savings will vary with run size and plan; the local usage calibrator in
 
 ---
 
-## [3.0.0] — 2026-11-14
-
-### Added
-- **Overwatch Dashboard & Primary Surface Switcher (`web/index.html`, `web/styles.css`, `web/app.js`)**:
-  - Added primary topbar surface switcher toggling between **`Analytics`** (`#analytics`) and **`Workspace`** (`#workspace` with real-time unclaimed staged ticket badge).
-  - Implemented dynamic center horizon controls (`Month | Quarter | Year` · `To Date | Rolling` · `‹` `[Active Label]` `›` `Today` · `Steps | Tokens`) with date-offset stepper arithmetic and today snap.
-  - Consolidated Color Surface (`Obsidian`, `Dark Paper`, `Warm Paper`, `Pure White`), Compactness (`D1–D4`), PWA App Install, and Lock Bridge into a popover Settings menu (`#settingsPopover`).
-- **52-Week Muted Heatmap & Divisor-of-24 Adaptive Slot Binning (`src/agy_nexus/stats.py`, `src/agy_nexus/stats_series.py`, `web/charts.js`)**:
-  - Full 52-week heatmap invariant emitting 52–53 weeks (Jan 01–Dec 31 for `to_date`, 52 weeks ending on anchor for `rolling`), highlighting `in_window: true`, muting out-of-window activity (`0.26` opacity), and marking future calendar days as hollow cells with tightened 1.5px grid gaps.
-  - Emitted 1h base slots on `/web/api/stats` for Month and Quarter (`24h` for Year). Adaptive binning selects factors of 24h (`3h`/`4h` for Month, `8h`/`12h` for Quarter, `48h`/`72h` for Year) with zero bar gaps below 9px pitch.
-- **Compact Tabular Legends & Handoff Lifecycle Transitions (`web/app.js`, `web/hierarchy.js`, `src/agy_nexus/handoff_queue.py`)**:
-  - Replaced tall cards under Plots 1 & 2 with compact 24px-row borderless tabular legends (`[Swatch + Name] | Tier | Share vs Target micro-bar | Calls | Tokens | Avg | P95 | Peak`) with `+N inactive` collapse and click-to-solo.
-  - Added a 1-line clickable Project Swatch Strip beneath Plot 3 (`[■ google-nexus 27.8%] ...`) to solo project shades.
-  - Renamed filter pills to `Active & Attached`, `All in Period`, and `+ Dormant`.
-  - Added `reconcile_completed_tickets` to auto-transition claimed `IN_WORK` tickets to `COMPLETED` once their session finishes running or rolls over, collapsing completed tickets under `▸ Completed Handoffs (N)`.
-- **Rendered HTML Workspace Explorer & Quiet UI Editorial Reader (`src/agy_nexus/bucket_api.py`, `src/agy_nexus/web_routes.py`, `web/explorer.js`, `web/markdown_renderer.js`)**:
-  - Built Hierarchical Workspace Explorer with human-names-only left tree (`Visual Handoffs Queue` node + `Project Name -> Session Title -> Uploads / Artifacts`) and dual-area right pane.
-  - Added expandable sub-session child branches in left tree for `Uploads (N)` (listing date-stamped batches `📂 YYYY-MM-DD HH:MM · label (N)`) and `Artifacts & Handoffs (M)`.
-  - Implemented cross-project `Visual Handoffs Queue` board with 1-click `Copy Praxis Command` and `View Specification`.
-  - Upgraded upload batch cards with clickable 7-day image thumbnails, 1-click `Copy Evaluation Prompt`, and `Open INDEX.md`.
-  - Implemented Quiet UI Editorial HTML markdown reader with Tufte Booktabs, task check badges, GFM callouts, syntax-highlighted copy blocks, Mermaid diagrams, parsed handoff metadata banner, DOMParser-based XSS sanitization, and 3 view modes.
-  - Extended default media token expiration to 7 days (`604800s`) in `src/agy_nexus/media.py`.
-- **Continuity-Aware Rollover Engine (`src/agy_nexus/session_status.py`, `src/agy_nexus/handoff.py`)**:
-  - Added multi-metric continuity analyzer evaluating session step count, compactions, open task items, uncommitted git changes, and clean seams across 5 postures: `FRESH` (0–319), `SEAM_AWARE` (320–699), `HOLD_FOR_COMPLETION` (700–949), `CLOSEOUT_ONLY` (950–1149), and `HARD_ROLLOVER` (>=1150 or compactions>=7).
-  - Added `session_continuity: "auto" | "continue" | "new"` parameter to `send_handoff_and_resume` and updated legacy `get_session_context_budget()` thresholds to `GREEN (<500 steps)`, `AMBER (500-749 steps)`, and `ROLLOVER_RECOMMENDED (>=750 steps or context exceeded)`.
-- **Modular Architecture Refactoring (`src/agy_nexus/bucket_api.py`, `src/agy_nexus/web_routes.py`, `src/agy_nexus/code_health.py`)**:
-  - Extracted `bucket_api.py` (449L) and `web_routes.py` (229L) from `middleware.py`, keeping `middleware.py` at 407L.
-  - Added repository-wide modular hygiene scanner with `git status --porcelain` integration and a dedicated Watchlist & Exceptions view filter.
-
----
-
-> Older releases (`v1.0.0` – `v2.9.0`) are archived in [`docs/CHANGELOG_ARCHIVE.md`](docs/CHANGELOG_ARCHIVE.md).
+> Older releases (`v1.0.0` – `v3.0.0`) are archived in [`docs/CHANGELOG_ARCHIVE.md`](docs/CHANGELOG_ARCHIVE.md).

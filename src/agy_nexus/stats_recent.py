@@ -12,17 +12,17 @@ from typing import Any
 
 from agy_nexus.model_pricing import (
     classify_model_key,
+    classify_model_key_status,
     compute_step_cost_micros,
     get_model_specs_map,
     split_estimated_tokens,
 )
 from agy_nexus.project_stats import resolve_session_project_identity
+from agy_nexus.stats_aggregator import _resolve_sub_conv_model
 from agy_nexus.stats_metrics import _slot_set_for_epoch_span
 from agy_nexus.stats_series import (
     MODEL_SHORT_LABELS,
     resolve_canonical_project,
-    resolve_root_conversation,
-    resolve_subagent_model,
 )
 from agy_nexus.stats_budget_views import build_pool_split_recent
 from agy_nexus.telemetry_scanner import DISPLAY_TZ, to_1h_slot
@@ -30,6 +30,19 @@ from agy_nexus.telemetry_scanner import DISPLAY_TZ, to_1h_slot
 
 _ROLLING_WINS = ("5h", "prev_5h", "7d", "prev_7d")
 _SUNSET_MODEL_KEYS = frozenset({"argon", "flash_3_8", "gpt_oss_120b"})
+
+
+def _resolve_job_model_key(cdata: dict[str, Any], day_s: str, role: str = "") -> str:
+    """Resolve headless job-*.json model override with post-Nov-30 flash->hydrogen and pro->carbon mapping."""
+    jm = str(cdata.get("job_model") or "").strip().lower()
+    if jm in ("flash", "flash_lite"):
+        return "hydrogen" if day_s >= "2026-12-01" else "flash_3_8"
+    if jm == "pro":
+        return "carbon" if day_s >= "2026-12-01" else "argon"
+    if jm and jm not in ("auto", "default", "inherit", "none", "null"):
+        mk, ok = classify_model_key_status(jm, "")
+        return mk if ok else ""
+    return ""
 
 
 def _compute_rolling_windows(now_loc: datetime, display_tz: Any) -> dict[str, Any]:
@@ -95,14 +108,15 @@ def _fold_conv_buckets(
         md_s = m_map.get(bk) if isinstance(m_map.get(bk), dict) else None
         md_t = mt_map.get(bk) if isinstance(mt_map.get(bk), dict) else None
         md_c = mc_map.get(bk) if isinstance(mc_map.get(bk), dict) else None
+        jm_mk = _resolve_job_model_key(cdata, day_s, role if is_sub else "")
+        ek = {classify_model_key(k) for k, v in (exp_days.get(day_s) or {}).items() if int(v) > 0} if isinstance(exp_days.get(day_s), dict) else set()
 
         if is_sub:
-            smk = resolve_subagent_model(role, root_cid, parent_model_map, main_mk, main_switch_date, bk, agent_target_map)[0]
-            ek = {classify_model_key(k) for k, v in (exp_days.get(day_s) or {}).items() if int(v) > 0} if isinstance(exp_days.get(day_s), dict) else set()
+            smk = _resolve_sub_conv_model(cdata, role, root_cid, parent_model_map, main_mk, main_switch_date, bk, agent_target_map)[0]
             if (md_s or md_t) and (ek or not has_exp):
                 for mk_r in set(md_s or {}) | set(md_t or {}):
                     mk_n = classify_model_key(mk_r)
-                    dst_mk = mk_n if (not has_exp or mk_n in ek) else smk
+                    dst_mk = (mk_n if mk_n in ek else smk) if has_exp else (jm_mk or mk_n)
                     st_v, tk_v = int((md_s or {}).get(mk_r) or 0), int((md_t or {}).get(mk_r) or 0)
                     cm_v = int(md_c[mk_r]) if (md_c is not None and mk_r in md_c and dst_mk == mk_n) else (
                         compute_step_cost_micros(dst_mk, day_s, *split_estimated_tokens(tk_v), bg_dir=bg_dir) if tk_v > 0 else 0
@@ -125,20 +139,22 @@ def _fold_conv_buckets(
             ex_st = int(st_map.get(bk) or 0) if not md_s else 0
             ex_tk = int(tk_map.get(bk) or 0) if not md_t else 0
             for idx, mk_r in enumerate(raw_keys):
-                mk = classify_model_key(mk_r)
+                mk_n = classify_model_key(mk_r)
+                mk = jm_mk if (jm_mk and ((has_exp and mk_n not in ek) or not has_exp)) else mk_n
                 st_v = int((md_s or {}).get(mk_r) or (ex_st if idx == 0 else 0))
                 tk_v = int((md_t or {}).get(mk_r) or (ex_tk if idx == 0 else 0))
-                if md_c is not None and mk_r in md_c:
+                if md_c is not None and mk_r in md_c and mk == mk_n:
                     cm_v = int(md_c[mk_r])
-                elif has_cost and len(raw_keys) == 1 and bk in cs_map:
+                elif has_cost and len(raw_keys) == 1 and bk in cs_map and mk == mk_n:
                     cm_v = int(cs_map[bk])
                 else:
                     cm_v = compute_step_cost_micros(mk, day_s, *split_estimated_tokens(tk_v), bg_dir=bg_dir) if tk_v > 0 else 0
                 _record_sample(acc, wins, mk=mk, pid=pid, is_sub=False, role=role, st=st_v, tk=tk_v, cm=cm_v)
         else:
+            eff_base = jm_mk or base_mk
             st_v, tk_v = int(st_map.get(bk) or 0), int(tk_map.get(bk) or 0)
-            cm_v = int(cs_map[bk]) if (has_cost and bk in cs_map) else (compute_step_cost_micros(base_mk, day_s, *split_estimated_tokens(tk_v), bg_dir=bg_dir) if tk_v > 0 else 0)
-            _record_sample(acc, wins, mk=base_mk, pid=pid, is_sub=False, role=role, st=st_v, tk=tk_v, cm=cm_v)
+            cm_v = int(cs_map[bk]) if (has_cost and bk in cs_map and eff_base == base_mk) else (compute_step_cost_micros(eff_base, day_s, *split_estimated_tokens(tk_v), bg_dir=bg_dir) if tk_v > 0 else 0)
+            _record_sample(acc, wins, mk=eff_base, pid=pid, is_sub=False, role=role, st=st_v, tk=tk_v, cm=cm_v)
 
 
 def _fold_orphaned_and_ledger_recent(
@@ -165,7 +181,7 @@ def _fold_orphaned_and_ledger_recent(
         root_cid, pid, _, _ = resolve_session_project_identity(cid, db_convs, live_sess_map, projects_map)
         if target_pid and pid != target_pid:
             continue
-        smk = resolve_subagent_model(role, root_cid, parent_model_map, main_mk, main_switch_date, d_str, agent_target_map)[0]
+        smk = _resolve_sub_conv_model({}, role, root_cid, parent_model_map, main_mk, main_switch_date, d_str, agent_target_map)[0]
         cm = compute_step_cost_micros(smk, d_str, *split_estimated_tokens(tok_est), bg_dir=bg_dir)
         _record_sample(acc, wins, mk=smk, pid=pid, is_sub=True, role=role, st=st_c, tk=tok_est, cm=cm)
 

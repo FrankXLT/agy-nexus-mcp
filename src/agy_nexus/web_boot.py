@@ -1,0 +1,345 @@
+#!/usr/bin/env python3
+"""agy_nexus.web_boot — Fast Boot Summary (<8 KB / <250 ms), Gzip Compression, Static ETags & Pacer/Release APIs."""
+from __future__ import annotations
+
+from datetime import datetime
+import gzip, hashlib, json, os, time, urllib.parse
+from pathlib import Path
+from typing import Any
+
+import anyio
+
+from agy_nexus import __version__, code_health, release_poller
+from agy_nexus.error_telemetry import CACHE_VERSION as ERROR_CACHE_VERSION, CANCELED_CATEGORY, CATEGORY_KEYS
+from agy_nexus.hygiene import resolve_source_repo_root
+from agy_nexus.ls_quota_probe import read_quota_snapshot
+from agy_nexus.model_pricing import get_model_specs_map
+from agy_nexus.quota_history import build_pacer_response, build_quota_bins_response
+from agy_nexus.telemetry_scanner import DISPLAY_TZ, get_active_mainchat_model
+from agy_nexus.usage_calibrator import MODEL_SUNSET_SCHEDULE
+
+_MAX_BOOT_JSON_BYTES = 8192
+_MAX_CACHE_READ_BYTES = 16 * 1024 * 1024
+_NO_STORE_CC = b"no-store, no-cache, must-revalidate"
+_JSON_PRIVATE_CC = b"no-store, no-cache, private"
+_COMPRESSIBLE_EXACT = frozenset({"application/json", "application/javascript", "application/manifest+json", "image/svg+xml"})
+_TIER_RANKS: dict[str, str] = {
+    "neon": "Flagship", "carbon": "Flagship", "claude_opus_5_5": "Flagship",
+    "hydrogen": "Everyday", "claude_sonnet_5_5": "Everyday",
+    "argon": "Legacy", "flash_3_8": "Legacy", "gpt_oss_120b": "Legacy",
+}
+
+
+def _is_compressible_type(content_type: bytes | str) -> bool:
+    ct_raw = content_type.decode("latin-1", errors="ignore") if isinstance(content_type, bytes) else str(content_type or "")
+    ct = ct_raw.split(";", 1)[0].strip().lower()
+    return ct.startswith("text/") or ct in _COMPRESSIBLE_EXACT
+
+
+def _client_accepts_gzip(req_headers: list[tuple[bytes, bytes]]) -> bool:
+    ae_parts = [hv.decode("latin-1", errors="ignore") for hk, hv in req_headers if hk.lower() == b"accept-encoding"]
+    for item in ",".join(ae_parts).split(","):
+        toks = [p.strip().lower() for p in item.split(";") if p.strip()]
+        if not toks or toks[0] != "gzip":
+            continue
+        q_val = 1.0
+        for param in toks[1:]:
+            if param.startswith("q="):
+                try:
+                    q_val = float(param[2:].strip())
+                except ValueError:
+                    q_val = 0.0
+        return q_val > 0.0
+    return False
+
+
+def maybe_compress_body(
+    body_b: bytes, content_type: bytes | str, req_headers: list[tuple[bytes, bytes]],
+) -> tuple[bytes, list[tuple[bytes, bytes]]]:
+    """Gzip-compress compressible responses >512B when accepted and smaller; always add Vary for compressible types."""
+    if not _is_compressible_type(content_type):
+        return body_b, []
+    extra: list[tuple[bytes, bytes]] = [(b"vary", b"Accept-Encoding")]
+    if len(body_b) > 512 and _client_accepts_gzip(req_headers):
+        gz = gzip.compress(body_b, compresslevel=5)
+        if len(gz) < len(body_b):
+            return gz, [*extra, (b"content-encoding", b"gzip")]
+    return body_b, extra
+
+
+def _if_none_match_matches(req_headers: list[tuple[bytes, bytes]], etag: str) -> bool:
+    for hk, hv in req_headers:
+        if hk.lower() == b"if-none-match":
+            for cand in hv.decode("latin-1", errors="ignore").split(","):
+                tok = cand.strip()
+                if tok in ("*", etag) or tok.removeprefix("W/").strip() == etag:
+                    return True
+    return False
+
+
+def build_static_asset_response(
+    asset_name: str, asset_bytes: bytes, raw_qs: bytes | str,
+    req_headers: list[tuple[bytes, bytes]], asset_tag: str, ctype: bytes,
+) -> tuple[int, list[tuple[bytes, bytes]], bytes]:
+    """Build static PWA response with no-store for sw.js/HTML and strong ETag/304 + Cache-Control for assets."""
+    is_sw = asset_name == "sw.js"
+    if is_sw or asset_name.endswith(".html") or ctype.lower().startswith(b"text/html"):
+        body_out, comp_hdrs = maybe_compress_body(asset_bytes, ctype, req_headers)
+        hdrs = [(b"content-type", ctype), (b"content-length", str(len(body_out)).encode("ascii")), (b"cache-control", _NO_STORE_CC), (b"x-content-type-options", b"nosniff"), *comp_hdrs]
+        if is_sw:
+            hdrs.append((b"service-worker-allowed", b"/"))
+        return 200, hdrs, body_out
+
+    etag = f'"{hashlib.sha256(asset_tag.encode("utf-8") + b":" + asset_bytes).hexdigest()[:16]}"'
+    etag_b = etag.encode("ascii")
+    qs_str = raw_qs.decode("latin-1", errors="ignore") if isinstance(raw_qs, bytes) else str(raw_qs or "")
+    has_v = "v" in urllib.parse.parse_qs(qs_str, keep_blank_values=False)
+    cc_val = b"public, max-age=86400, stale-while-revalidate=604800" if has_v else b"public, max-age=300, must-revalidate"
+    if _if_none_match_matches(req_headers, etag):
+        return 304, [(b"etag", etag_b), (b"cache-control", cc_val), (b"vary", b"Accept-Encoding"), (b"x-content-type-options", b"nosniff")], b""
+
+    body_out, comp_hdrs = maybe_compress_body(asset_bytes, ctype, req_headers)
+    hdrs_200 = [(b"content-type", ctype), (b"content-length", str(len(body_out)).encode("ascii")), (b"cache-control", cc_val), (b"etag", etag_b), (b"x-content-type-options", b"nosniff"), *comp_hdrs]
+    return 200, hdrs_200, body_out
+
+
+def _read_bounded_json(path: Path | None) -> Any:
+    try:
+        if path and path.is_file() and not path.is_symlink() and path.stat().st_size <= _MAX_CACHE_READ_BYTES:
+            return json.loads(path.read_text(encoding="utf-8", errors="replace"))
+    except Exception:
+        pass
+    return None
+
+
+def _is_release_opted_out(bg_dir: Path | None, cached: dict[str, Any]) -> bool:
+    if hasattr(release_poller, "is_release_check_opted_out"):
+        return bool(release_poller.is_release_check_opted_out(bg_dir, cached=cached))
+    eff_bg = Path(bg_dir).expanduser() if bg_dir else None
+    settings_opt = any(release_poller._read_json_dict(eff_bg / n).get("opt_out") is True for n in ("settings.json", "release_settings.json")) if eff_bg else False
+    env_opt = any(os.getenv(k, "").strip().lower() in release_poller._TRUTHY for k in release_poller._OPT_OUT_ENV_VARS)
+    return bool(cached.get("opt_out") is True or settings_opt or env_opt)
+
+
+def _read_local_release_info(bg_dir: Path | None, warm_bundle: dict[str, Any] | None = None) -> dict[str, Any]:
+    """Return compact release info strictly from local cache/CHANGELOG without blocking outbound HTTP."""
+    ch = warm_bundle.get("code_health") if isinstance(warm_bundle, dict) else None
+    gv = (ch.get("version") or ch.get("github_version")) if isinstance(ch, dict) else None
+    if not isinstance(gv, dict) or not gv:
+        cached = release_poller._read_json_dict((Path(bg_dir).expanduser() / release_poller._CACHE_FILENAME) if bg_dir else None)
+        checked_at = cached.get("checked_at")
+        is_fresh = isinstance(checked_at, (int, float)) and 0 <= (time.time() - float(checked_at)) < release_poller.RELEASE_POLL_INTERVAL_SECONDS
+        if is_fresh or _is_release_opted_out(bg_dir, cached):
+            gv = code_health.get_github_version_info(force_refresh=False, bg_dir=bg_dir)
+        else:
+            polled = release_poller._build_from_cached(cached, resolve_source_repo_root(__file__))
+            remote_ver = polled.get("remote_version") or polled.get("latest_tag")
+            upd, behind = code_health._compute_behind_by(__version__, remote_ver)
+            gv = {
+                "installed_version": __version__, "latest_version": str(remote_ver).strip().lstrip("vV") if remote_ver else None,
+                "behind_by": behind, "update_available": upd, "opt_out": bool(polled.get("opt_out", False)),
+                "notes_source": polled.get("notes_source", "changelog_fallback"), "release_notes": polled.get("release_notes", ""), "contributors": polled.get("contributors") or [],
+            }
+    notes_raw = str(gv.get("release_notes") or "").strip()
+    return {
+        "installed_version": str(gv.get("installed_version") or __version__), "latest_version": gv.get("latest_version"),
+        "behind_by": int(gv.get("behind_by") or 0), "update_available": bool(gv.get("update_available", False)),
+        "opt_out": bool(gv.get("opt_out", False)), "notes_source": str(gv.get("notes_source") or "changelog_fallback"),
+        "release_notes": (notes_raw[:237].rstrip() + "...") if len(notes_raw) > 240 else notes_raw,
+        "contributors": [c for c in (gv.get("contributors") or []) if isinstance(c, dict)][:3],
+    }
+
+
+def _build_active_model_meta(data_dir: Path | None, warm_bundle: dict[str, Any] | None = None) -> dict[str, Any]:
+    warm_am = ((warm_bundle or {}).get("quota_and_pools") or {}).get("active_mainchat_model") if isinstance(warm_bundle, dict) else None
+    info = dict(warm_am) if isinstance(warm_am, dict) and warm_am else get_active_mainchat_model(data_dir)
+    mk, specs = str(info.get("model_key") or "hydrogen"), get_model_specs_map()
+    spec, ph_id = specs.get(mk) or {}, str(info.get("id") or "")
+    vendor = "Anthropic" if (mk.startswith("claude_") or "claude" in mk) else ("OpenAI" if (mk.startswith("gpt_") or "gpt" in mk or "openai" in ph_id.lower()) else "Google")
+    effort = next((t for t, ph in (spec.get("tier_placeholders") or {}).items() if str(ph) == ph_id), "")
+    if not effort:
+        tl = str(info.get("tier_label") or "")
+        effort = tl.rsplit("(", 1)[-1].rstrip(")").strip() if "(" in tl and tl.endswith(")") else "Medium"
+    sunset_spec = MODEL_SUNSET_SCHEDULE.get(mk)
+    reps = (sunset_spec or {}).get("replacements") or []
+    return {
+        "model_key": mk, "label": str(info.get("label") or spec.get("label") or mk),
+        "vendor_family": vendor, "tier_rank": _TIER_RANKS.get(mk, "Everyday"), "effort": effort,
+        "sunset": sunset_spec is not None, "sunset_on": sunset_spec.get("sunset_date") if sunset_spec else None,
+        "recommended_replacement": ", ".join(str((specs.get(r) or {}).get("label") or r) for r in reps) if reps else None,
+    }
+
+
+def _extract_quota_summary(quota_src: dict[str, Any]) -> dict[str, Any]:
+    pools = quota_src.get("pools") if isinstance(quota_src.get("pools"), dict) else {}
+    bd_series = ((quota_src.get("burndown") or {}).get("series") or {}) if isinstance(quota_src.get("burndown"), dict) else {}
+
+    def _rem(pool_k: str, b_key: str) -> float | None:
+        b = (pools.get(pool_k) or {}).get(b_key)
+        try:
+            return round(float(b["remaining_pct"]), 1) if isinstance(b, dict) and b.get("remaining_pct") is not None else None
+        except (TypeError, ValueError):
+            return None
+
+    def _standby(pool_k: str) -> bool:
+        s_ent = bd_series.get(f"{pool_k}_5h")
+        if isinstance(s_ent, dict) and isinstance(s_ent.get("standby"), bool):
+            return bool(s_ent["standby"])
+        b5 = (pools.get(pool_k) or {}).get("bucket_5h")
+        if not isinstance(b5, dict) or b5.get("remaining_pct") is None:
+            return False
+        has_reset = b5["has_active_reset"] if isinstance(b5.get("has_active_reset"), bool) else bool(b5.get("reset_time"))
+        try:
+            return float(b5["remaining_pct"]) >= 99.9 and not has_reset
+        except (TypeError, ValueError):
+            return False
+
+    return {
+        "google_5h_rem": _rem("google", "bucket_5h"), "google_7d_rem": _rem("google", "bucket_weekly"),
+        "partner_5h_rem": _rem("claude", "bucket_5h"), "partner_7d_rem": _rem("claude", "bucket_weekly"),
+        "standby_google": _standby("google"), "standby_claude": _standby("claude"),
+    }
+
+
+def _read_fast_kpis_and_errors(bg_dir: Path | None, warm_bundle: dict[str, Any] | None) -> tuple[dict[str, Any], dict[str, int]]:
+    if isinstance(warm_bundle, dict):
+        k, es = warm_bundle.get("kpis") or warm_bundle.get("summary") or {}, warm_bundle.get("error_summary") or {}
+        drop_cnt = next((int(c.get("count") or 0) for c in (es.get("by_category") or []) if isinstance(c, dict) and c.get("key") == "timeout_stream_drop"), 0)
+        return (
+            {"window_steps": int(k.get("window_steps") or 0), "window_tokens": int(k.get("window_tokens") or 0), "window_cost_usd": round(float(k.get("window_cost_usd") or 0.0), 2), "total_conversations": int(k.get("total_conversations") or 0), "active_days": int(k.get("active_days") or 0)},
+            {"total_errors": int(es.get("total_errors") or 0), "timeout_stream_drop": drop_cnt, "canceled_interrupted_total": int((es.get("canceled_interrupted") or {}).get("total") or 0)},
+        )
+
+    now_loc = datetime.now(DISPLAY_TZ)
+    s_iso, e_iso = now_loc.date().replace(day=1).strftime("%Y-%m-%d"), now_loc.date().strftime("%Y-%m-%d")
+    steps = tokens = cost_micros = 0
+    active_days_set, conv_ids = set(), set()
+    stats_cache = _read_bounded_json(Path(bg_dir) / "nexus_stats_cache.json") if bg_dir else None
+    live_convs = stats_cache.get("conversations") if isinstance(stats_cache, dict) and isinstance(stats_cache.get("conversations"), dict) else {}
+    for cid, cd in live_convs.items():
+        if not isinstance(cd, dict):
+            continue
+        conv_ids.add(str(cid))
+        for ds, v in (cd.get("day_steps") or {}).items():
+            if s_iso <= str(ds) <= e_iso and int(v or 0) > 0:
+                steps += int(v); active_days_set.add(str(ds))
+        tokens += sum(int(v or 0) for ds, v in (cd.get("day_tokens") or {}).items() if s_iso <= str(ds) <= e_iso)
+        cost_micros += sum(int(v or 0) for ds, v in (cd.get("day_cost_micros") or {}).items() if s_iso <= str(ds) <= e_iso)
+
+    ledger = _read_bounded_json(Path(bg_dir) / "cost_ledger.json") if bg_dir else None
+    for cid, ent in (ledger.get("conversations") or {}).items() if isinstance(ledger, dict) else ():
+        if cid in live_convs or not isinstance(ent, dict):
+            continue
+        conv_ids.add(str(cid))
+        for ds, dm in (ent.get("by_date_model") or {}).items():
+            for mv in (dm.values() if (s_iso <= str(ds) <= e_iso and isinstance(dm, dict)) else ()):
+                if isinstance(mv, dict):
+                    st_v = int(mv.get("steps") or 0)
+                    if st_v > 0:
+                        steps += st_v; active_days_set.add(str(ds))
+                    tokens += int(mv.get("tokens") or 0); cost_micros += int(mv.get("cost_micros") or 0)
+
+    tot_err = drops = canc = 0
+    err_cache = _read_bounded_json(Path(bg_dir) / "error_scan_cache.json") if bg_dir else None
+    err_convs = err_cache.get("conversations") if isinstance(err_cache, dict) and err_cache.get("cache_version") == ERROR_CACHE_VERSION and isinstance(err_cache.get("conversations"), dict) else {}
+    for rec in err_convs.values():
+        for ev in (rec.get("events") or []) if isinstance(rec, dict) else ():
+            if not isinstance(ev, dict):
+                continue
+            try:
+                day_s = datetime.fromtimestamp(float(ev.get("ts") or 0), tz=DISPLAY_TZ).strftime("%Y-%m-%d")
+            except Exception:
+                continue
+            if s_iso <= day_s <= e_iso:
+                cat = str(ev.get("category") or "")
+                if cat in CATEGORY_KEYS:
+                    tot_err += 1; drops += int(cat == "timeout_stream_drop")
+                elif cat == CANCELED_CATEGORY:
+                    canc += 1
+    return (
+        {"window_steps": steps, "window_tokens": tokens, "window_cost_usd": round(cost_micros / 1_000_000.0, 2), "total_conversations": len(conv_ids), "active_days": len(active_days_set)},
+        {"total_errors": tot_err, "timeout_stream_drop": drops, "canceled_interrupted_total": canc},
+    )
+
+
+def _fmt_tok(n: int) -> str:
+    return next((f"{n / d:.1f}{s}" for d, s in ((1_000_000_000, "B"), (1_000_000, "M"), (1_000, "K")) if n >= d), str(n))
+
+
+def build_boot_summary_payload(
+    data_dir: Path | None = None, bg_dir: Path | None = None, warm_bundle: dict[str, Any] | None = None,
+) -> dict[str, Any]:
+    """Assemble fast (<8 KB / <250 ms, non-blocking) Boot Summary payload for /web/api/boot and /web/api/stats/summary."""
+    from agy_nexus.config import AGY_BG_DIR, AGY_DATA_DIR
+
+    eff_data, eff_bg = (Path(data_dir) if data_dir is not None else AGY_DATA_DIR), (Path(bg_dir) if bg_dir is not None else AGY_BG_DIR)
+    kpis_summary, err_summary = _read_fast_kpis_and_errors(eff_bg, warm_bundle)
+    quota_src = (warm_bundle.get("quota_and_pools") or {}) if isinstance(warm_bundle, dict) else read_quota_snapshot(eff_bg)
+    quota_summary = _extract_quota_summary(quota_src if isinstance(quota_src, dict) else {})
+    active_model, version_info = _build_active_model_meta(eff_data, warm_bundle), _read_local_release_info(eff_bg, warm_bundle)
+
+    g5, p5, g7, p7 = quota_summary["google_5h_rem"], quota_summary["partner_5h_rem"], quota_summary["google_7d_rem"], quota_summary["partner_7d_rem"]
+    rems = [v for v in (g5, p5, g7, p7) if v is not None]
+    q_val = "Standby" if (quota_summary["standby_google"] and quota_summary["standby_claude"]) else (f"G {g5:.0f}% · P {p5:.0f}%" if (g5 is not None and p5 is not None) else "Offline")
+    q_sub = f"7d G {g7:.0f}% · P {p7:.0f}%" if (g7 is not None and p7 is not None) else "Snapshot unavailable"
+    top_tiles = [
+        {"id": "workload", "label": "Workload", "value": f"{kpis_summary['window_steps']:,} steps", "sublabel": f"${kpis_summary['window_cost_usd']:.2f} · {kpis_summary['active_days']}d active", "status": "ok" if kpis_summary["window_steps"] > 0 else "idle"},
+        {"id": "tokens", "label": "Token Volume", "value": _fmt_tok(kpis_summary["window_tokens"]), "sublabel": f"{kpis_summary['total_conversations']} sessions", "status": "ok" if kpis_summary["window_tokens"] > 0 else "idle"},
+        {"id": "quota", "label": "Quota Health", "value": q_val, "sublabel": q_sub, "status": "offline" if not rems else ("warn" if min(rems) <= 25.0 else "ok")},
+        {"id": "errors", "label": "Stream & Errors", "value": f"{err_summary['total_errors']} err", "sublabel": f"{err_summary['timeout_stream_drop']} drops · {err_summary['canceled_interrupted_total']} canceled", "status": "warn" if (err_summary["timeout_stream_drop"] > 0 or err_summary["total_errors"] > 5) else "ok"},
+    ]
+    payload: dict[str, Any] = {
+        "ok": True, "payload_version": 1, "generated_at": datetime.now(DISPLAY_TZ).isoformat(),
+        "top_tiles": top_tiles, "kpis_summary": kpis_summary, "active_model": active_model,
+        "update_available": bool(version_info["update_available"]), "version_info": version_info,
+        "quota_summary": quota_summary, "error_summary": err_summary,
+    }
+    if len(json.dumps(payload, separators=(",", ":")).encode("utf-8")) >= _MAX_BOOT_JSON_BYTES:
+        version_info["release_notes"], version_info["contributors"] = version_info["release_notes"][:80], version_info["contributors"][:1]
+    return payload
+
+
+async def _send_boot_json(send: Any, req_headers: list[tuple[bytes, bytes]], status: int, payload: dict[str, Any], method: str = "GET") -> None:
+    body_out, comp_hdrs = maybe_compress_body(json.dumps(payload).encode("utf-8"), b"application/json", req_headers)
+    hdrs = [(b"content-type", b"application/json"), (b"content-length", str(len(body_out)).encode("ascii")), (b"cache-control", _JSON_PRIVATE_CC), (b"x-content-type-options", b"nosniff"), *comp_hdrs]
+    await send({"type": "http.response.start", "status": status, "headers": hdrs})
+    await send({"type": "http.response.body", "body": b"" if method == "HEAD" else body_out})
+
+
+async def handle_quota_pacer_request(req_headers: list[tuple[bytes, bytes]], bg_dir: Path, send: Any, method: str = "GET") -> bool:
+    """Handle /web/api/quota/pacer returning active pace curves, ideal curve, and closed cycles."""
+    payload = await anyio.to_thread.run_sync(lambda: {"ok": True, **build_pacer_response(bg_dir, snapshot=read_quota_snapshot(bg_dir))})
+    await _send_boot_json(send, req_headers, 200, payload, method=method)
+    return True
+
+
+async def handle_quota_bins_request(req_headers: list[tuple[bytes, bytes]], bg_dir: Path, send: Any, method: str = "GET") -> bool:
+    """Handle /web/api/quota/bins returning 10%-bucketed and time-bucketed min/avg/max remaining curves."""
+    payload = await anyio.to_thread.run_sync(lambda: {"ok": True, **build_quota_bins_response(bg_dir, snapshot=read_quota_snapshot(bg_dir))})
+    await _send_boot_json(send, req_headers, 200, payload, method=method)
+    return True
+
+
+async def handle_release_metadata_request(
+    req_headers: list[tuple[bytes, bytes]], raw_qs: str, bg_dir: Path, send: Any, method: str = "GET", body: bytes = b"",
+) -> bool:
+    """Handle /web/api/release/metadata delegating to 6h conditional ETag GitHub poller."""
+    qs_map = urllib.parse.parse_qs(raw_qs, keep_blank_values=True) if raw_qs else {}
+    truthy, falsy = ("1", "true", "yes"), ("0", "false", "no")
+    force_refresh = (qs_map.get("force_refresh") or qs_map.get("refresh") or ["0"])[0].strip().lower() in truthy
+    ov_raw = (qs_map.get("opt_out") or [""])[0].strip().lower()
+    opt_out: bool | None = True if ov_raw in truthy else (False if ov_raw in falsy else None)
+    if body and body.strip():
+        try:
+            doc = json.loads(body.decode("utf-8"))
+            if isinstance(doc, dict):
+                if "force_refresh" in doc or "refresh" in doc:
+                    force_refresh = bool(doc.get("force_refresh", doc.get("refresh", force_refresh)))
+                if isinstance(doc.get("opt_out"), bool):
+                    opt_out = doc["opt_out"]
+        except (UnicodeDecodeError, json.JSONDecodeError):
+            await _send_boot_json(send, req_headers, 400, {"ok": False, "error": "Invalid JSON body."}, method=method)
+            return True
+    info = await anyio.to_thread.run_sync(lambda: code_health.get_github_version_info(force_refresh=force_refresh, bg_dir=bg_dir, opt_out=opt_out))
+    await _send_boot_json(send, req_headers, 200, info, method=method)
+    return True

@@ -179,9 +179,11 @@ def test_wave2_subagent_adjudication_and_unmapped_model_detection(tmp_path: Path
     bg_dir.mkdir(parents=True)
     (d_dir / "antigravity_state.pbtxt").write_text('last_selected_agent_model: "MODEL_PLACEHOLDER_M427"\n', encoding="utf-8")
 
+    from datetime import datetime
+
     # Root chat + inherited claude-sentinel + aligned flash-auditor + unmapped M610 step
     root_cid, sub_inh, sub_ok = "root-1111", "sub-sentinel", "sub-auditor"
-    ts = "2026-11-24T15:00:00Z"
+    ts = datetime.now(stats.DISPLAY_TZ).replace(microsecond=0).isoformat()
     for cid, lines in (
         (root_cid, [
             {"type": "PLANNER_RESPONSE", "created_at": ts, "model": "MODEL_PLACEHOLDER_M427", "content": "ok", "input_tokens": 1000, "output_tokens": 200},

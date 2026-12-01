@@ -23,6 +23,7 @@ from typing import Any
 import urllib.error
 import urllib.request
 
+from agy_nexus import quota_history
 from agy_nexus.model_pricing import classify_model_key, get_model_specs_map
 from agy_nexus.quota_burndown import propagate_previous_remaining_to_pools, update_snapshot_burndown
 
@@ -182,18 +183,29 @@ def is_untouched_rolling_reset(
     return 0 <= delta <= (window_seconds + 1800)
 
 
+def _sync_pool_standby_flags(pools: Any) -> None:
+    if not isinstance(pools, dict):
+        return
+    for pk in ("google", "claude"):
+        if not isinstance(p_obj := pools.get(pk), dict):
+            continue
+        for bk_key in ("bucket_5h", "bucket_weekly"):
+            if not isinstance(bk := p_obj.get(bk_key), dict):
+                continue
+            rem = _safe_float(bk.get("remaining_pct"), 100.0 - _safe_float(bk.get("used_pct"), 0.0))
+            has_reset = bool(bk["has_active_reset"]) if isinstance(bk.get("has_active_reset"), bool) else bool(bk.get("reset_time") or bk.get("reset_epoch"))
+            bk["has_active_reset"], bk["standby"] = has_reset, bool(rem >= 99.9 and not has_reset)
+
+
 def _normalize_bucket(raw: dict[str, Any], default_window: str, now_epoch: float) -> dict[str, Any]:
     """Normalize one 5h or weekly bucket into sanitized percentage, reset, and active-window metadata."""
-    try:
-        rf = max(0.0, min(1.0, float(raw.get("remainingFraction", 1.0))))
-    except (TypeError, ValueError):
-        rf = 1.0
+    rf = max(0.0, min(1.0, _safe_float(raw.get("remainingFraction"), 1.0)))
     win = str(raw.get("window") or default_window or "5h").strip().lower()
     win_sec = 7 * 86400 if "week" in win else 5 * 3600
     desc = str(raw.get("description") or "").strip()[:180]
     rt_raw = str(raw.get("resetTime") or "").strip() or None
     rt_epoch = parse_utc_epoch(rt_raw) if rt_raw else None
-    if is_untouched_rolling_reset(rf, desc, rt_epoch, now_epoch, win_sec):
+    if raw.get("has_active_reset") is False or is_untouched_rolling_reset(rf, desc, rt_epoch, now_epoch, win_sec):
         rt_raw, rt_epoch = None, None
     has_reset = bool(rt_raw and rt_epoch and rt_epoch > (now_epoch - 60))
     win_start_epoch = round(rt_epoch - win_sec, 3) if (has_reset and rt_epoch and rt_epoch > now_epoch) else None
@@ -201,27 +213,21 @@ def _normalize_bucket(raw: dict[str, Any], default_window: str, now_epoch: float
     if has_reset and rt_epoch is not None:
         rem_sec = max(0.0, min(float(win_sec), rt_epoch - now_epoch))
         elapsed_pct = round(max(0.0, min(100.0, (1.0 - rem_sec / float(win_sec)) * 100.0)), 1)
+    rem_pct = round(rf * 100.0, 1)
     return {
-        "bucket_id": str(raw.get("bucketId") or "")[:32],
-        "window": "weekly" if win_sec > 86400 else "5h",
-        "window_seconds": win_sec,
-        "remaining_fraction": round(rf, 6),
-        "used_pct": round((1.0 - rf) * 100.0, 1),
-        "remaining_pct": round(rf * 100.0, 1),
-        "elapsed_pct": elapsed_pct,
-        "reset_time": rt_raw if has_reset else None,
-        "reset_epoch": round(rt_epoch, 3) if (has_reset and rt_epoch) else None,
-        "window_start_epoch": win_start_epoch,
-        "has_active_reset": has_reset, "previous_remaining_pct": None,
-        "description": desc,
+        "bucket_id": str(raw.get("bucketId") or "")[:32], "window": "weekly" if win_sec > 86400 else "5h",
+        "window_seconds": win_sec, "remaining_fraction": round(rf, 6), "used_pct": round((1.0 - rf) * 100.0, 1),
+        "remaining_pct": rem_pct, "elapsed_pct": elapsed_pct, "reset_time": rt_raw if has_reset else None,
+        "reset_epoch": round(rt_epoch, 3) if (has_reset and rt_epoch) else None, "window_start_epoch": win_start_epoch,
+        "has_active_reset": has_reset, "standby": bool(rem_pct >= 99.9 and not has_reset),
+        "previous_remaining_pct": None, "description": desc,
     }
 
 
 def _extract_sanitized_configs(status_data: dict[str, Any], now_epoch: float) -> list[dict[str, Any]]:
     """Extract only safe model/quota fields from GetUserStatus.cascadeModelConfigData.clientModelConfigs."""
     specs = get_model_specs_map()
-    us = _as_dict(status_data.get("userStatus"))
-    cfgs = _as_dict(us.get("cascadeModelConfigData")).get("clientModelConfigs") or []
+    cfgs = _as_dict(_as_dict(status_data.get("userStatus")).get("cascadeModelConfigData")).get("clientModelConfigs") or []
     out: list[dict[str, Any]] = []
     for c in cfgs if isinstance(cfgs, list) else []:
         if not isinstance(c, dict):
@@ -239,12 +245,14 @@ def _extract_sanitized_configs(status_data: dict[str, Any], now_epoch: float) ->
         is_7d = rt_epoch is not None and (rt_epoch - now_epoch) > 6 * 3600
         win_sec = 7 * 86400 if is_7d else 5 * 3600
         if rt_epoch is None or is_untouched_rolling_reset(rf, "", rt_epoch, now_epoch, win_sec):
-            rt_raw = None
+            rt_raw, rt_epoch = None, None
+        has_reset, rem_pct = bool(rt_raw and rt_epoch and rt_epoch > (now_epoch - 60)), round(rf * 100.0, 1)
         out.append({
             "modelOrAlias": {"model": mid}, "label": lbl, "model_key": mk, "pool_key": pk,
             "window": "7d" if is_7d else "5h", "window_seconds": win_sec,
             "quotaInfo": {"remainingFraction": round(rf, 6), **({"resetTime": rt_raw} if rt_raw else {})},
-            "used_pct": round((1.0 - rf) * 100.0, 1), "remaining_pct": round(rf * 100.0, 1),
+            "used_pct": round((1.0 - rf) * 100.0, 1), "remaining_pct": rem_pct,
+            "has_active_reset": has_reset, "standby": bool(rem_pct >= 99.9 and not has_reset),
         })
     return out
 
@@ -395,7 +403,12 @@ def write_quota_snapshot(bg_dir: Path, live_payload: dict[str, Any] | None, *, n
         has_ts = any(live_payload.get(k) for k in ("last_live_epoch", "captured_epoch", "last_live_at", "captured_at"))
         src = live_payload if has_ts else {**live_payload, "captured_epoch": round(now_ep, 3)}
         enriched = update_snapshot_burndown(src, prev or None)
+        _sync_pool_standby_flags(enriched.get("pools"))
         _atomic_write_json_600(snap_path, enriched)
+        try:
+            quota_history.record_quota_history_snapshot(enriched, bg_dir)
+        except Exception:
+            pass
         return enriched
     now_iso = datetime.fromtimestamp(now_ep, tz=timezone.utc).isoformat()
     offline_payload = update_snapshot_burndown({
@@ -403,6 +416,7 @@ def write_quota_snapshot(bg_dir: Path, live_payload: dict[str, Any] | None, *, n
         "checked_at": now_iso, "checked_epoch": round(now_ep, 3),
         "pools": prev.get("pools") or {}, "client_model_configs": prev.get("client_model_configs") or [],
     }, prev or None)
+    _sync_pool_standby_flags(offline_payload.get("pools"))
     _atomic_write_json_600(snap_path, offline_payload)
     return offline_payload
 
@@ -461,28 +475,21 @@ def enrich_quota_and_pools(
     snap = probe_or_read_quota_snapshot(bg_dir, allow_subprocess=allow_subprocess, write_if_live=write_if_live, now_epoch=now_epoch)
     s_pools = _as_dict(snap.get("pools"))
     for pk in ("google", "claude"):
-        sp = _as_dict(s_pools.get(pk))
-        if not sp:
+        if not (sp := _as_dict(s_pools.get(pk))):
             continue
         dst = pools_out.setdefault(pk, {})
         for bk_key in ("bucket_5h", "bucket_weekly"):
             if isinstance(sp.get(bk_key), dict):
                 dst[bk_key] = dict(sp[bk_key])
+    _sync_pool_standby_flags(pools_out)
     propagate_previous_remaining_to_pools(pools_out, snap)
     ut, ps = _as_dict(snap.get("user_tier")), _as_dict(snap.get("plan_status"))
     return {
-        "state": str(snap.get("state") or "UNAVAILABLE"),
-        "ls_alive": bool(snap.get("ls_alive")),
-        "is_fresh": bool(snap.get("is_fresh")),
-        "source": str(snap.get("source") or "none"),
+        "state": str(snap.get("state") or "UNAVAILABLE"), "ls_alive": bool(snap.get("ls_alive")),
+        "is_fresh": bool(snap.get("is_fresh")), "source": str(snap.get("source") or "none"),
         "captured_at": str(snap.get("last_live_at") or snap.get("captured_at") or ""),
         "snapshot_age_seconds": snap.get("snapshot_age_seconds"),
-        "tier_id": str(ut.get("id") or ""),
-        "tier_label": str(ut.get("description") or ""),
-        "credits": {
-            "ai_credits": _safe_int(ut.get("available_credits")),
-            "prompt_credits": _safe_int(ps.get("available_prompt_credits")),
-            "flow_credits": _safe_int(ps.get("available_flow_credits")),
-        },
+        "tier_id": str(ut.get("id") or ""), "tier_label": str(ut.get("description") or ""),
+        "credits": {"ai_credits": _safe_int(ut.get("available_credits")), "prompt_credits": _safe_int(ps.get("available_prompt_credits")), "flow_credits": _safe_int(ps.get("available_flow_credits"))},
     }
 
