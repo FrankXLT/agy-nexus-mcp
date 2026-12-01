@@ -3,27 +3,52 @@
 <head>
   <meta charset="utf-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover" />
+  <meta name="color-scheme" content="light dark" />
   <meta name="theme-color" content="#FFFFFF" />
+  <meta name="apple-mobile-web-app-capable" content="yes" />
+  <meta name="mobile-web-app-capable" content="yes" />
+  <meta name="apple-mobile-web-app-status-bar-style" content="default" />
+  <meta name="apple-mobile-web-app-title" content="AGY-NEXUS" />
   <title>AGY-NEXUS — Telemetry Overwatch &amp; Session Workspace</title>
   <link rel="icon" type="image/svg+xml" href="/web/icon.svg" />
   <link rel="icon" type="image/png" sizes="192x192" href="/web/icon-192.png" />
-  <link rel="apple-touch-icon" href="/web/icon-192.png" />
+  <link rel="apple-touch-icon" sizes="192x192" href="/web/icon-192.png" />
   <link rel="manifest" id="v9ManifestLink" href="/web/manifest.webmanifest" />
-  <meta name="mobile-web-app-capable" content="yes" />
-  <link rel="stylesheet" href="/web/v9/v9_layers.css?v=4.4.0" />
-  <link rel="stylesheet" href="/web/v9/vendor/quiet-ui-tokens.css?v=4.4.0" />
-  <link rel="stylesheet" href="/web/v9/vendor/quiet-evidence-bundle.css?v=4.4.0" />
-  <link rel="stylesheet" href="/web/v9/v9_shell.css?v=4.4.0" />
-  <link rel="stylesheet" href="/web/v9/v9_rail.css?v=4.4.0" />
-  <link rel="stylesheet" href="/web/v9/v9_analytics.css?v=4.4.0" />
-  <link rel="stylesheet" href="/web/v9/v9_quota_cards.css?v=4.4.0" />
-  <link rel="stylesheet" href="/web/v9/v9_live_quota.css?v=4.4.0" />
-  <link rel="stylesheet" href="/web/v9/v9_workspace.css?v=4.4.0" />
-  <link rel="stylesheet" href="/web/v9/v9_tables_and_rail.css?v=4.4.0" />
-  <link rel="stylesheet" href="/web/v9/v9_catalog_banner.css?v=4.4.0" />
-  <link rel="stylesheet" href="/web/v9/v9_relay.css?v=4.4.0" />
+  <script>
+    (() => {
+      try {
+        const ls = localStorage, doc = document.documentElement;
+        const rawApp = ls.getItem("nexus_v9_appearance"), rawTheme = ls.getItem("nexus_v9_theme");
+        const rawPal = ls.getItem("nexus_v9_palette"), rawDen = ls.getItem("nexus_v9_density");
+        const paper = rawTheme === "paper" || rawTheme === "dark-paper" || (rawApp === "auto" && ls.getItem("nexus_v9_paper") === "1");
+        const darkSys = typeof matchMedia === "function" && matchMedia("(prefers-color-scheme: dark)").matches;
+        let th = ["white", "paper", "dark", "dark-paper"].includes(rawTheme) ? rawTheme : "white";
+        if (rawApp === "auto") th = darkSys ? (paper ? "dark-paper" : "dark") : (paper ? "paper" : "white");
+        else if (rawApp === "dark") th = paper ? "dark-paper" : "dark";
+        else if (rawApp === "light") th = paper ? "paper" : "white";
+        const pal = ["maritime", "fjord", "jade", "telemetry"].includes(rawPal) ? rawPal : "maritime";
+        const den = rawDen === "d3" || rawDen === "d4" ? "d3" : "d2";
+        const tc = { white: "#FFFFFF", paper: "#F6F4EF", "dark-paper": "#161513", dark: "#090D16" };
+        doc.setAttribute("data-theme", th); doc.setAttribute("data-palette", pal); doc.setAttribute("data-density", den);
+        document.querySelector('meta[name="theme-color"]')?.setAttribute("content", tc[th] || "#FFFFFF");
+        document.querySelector('meta[name="color-scheme"]')?.setAttribute("content", th.startsWith("dark") ? "dark" : "light");
+      } catch (_e) {}
+    })();
+  </script>
+  <!-- AGY_BUNDLE_CSS -->
+  <link rel="stylesheet" href="/web/v9/dist/v9_studio_css.ae3a71c8.min.css?v=4.4.0" />
+  <!-- /AGY_BUNDLE_CSS -->
 </head>
 <body>
+  <svg class="v9-icon-sprite" hidden aria-hidden="true" xmlns="http://www.w3.org/2000/svg">
+    <symbol id="fa-chart-line" viewBox="0 0 24 24"><path fill="currentColor" d="M3 4a1 1 0 0 1 1 1v13h16a1 1 0 1 1 0 2H4a2 2 0 0 1-2-2V5a1 1 0 0 1 1-1zm17.7 4.3a1 1 0 0 1 0 1.4l-5.5 5.5a1 1 0 0 1-1.4 0L11 12.4l-3.8 3.8a1 1 0 1 1-1.4-1.4l4.5-4.5a1 1 0 0 1 1.4 0l2.8 2.8 4.8-4.8a1 1 0 0 1 1.4 0z"/></symbol>
+    <symbol id="fa-folder-open" viewBox="0 0 24 24"><path fill="currentColor" d="M3 5a2 2 0 0 1 2-2h4.2a2 2 0 0 1 1.4.6L12 5h7a2 2 0 0 1 2 2v2H7.6a2.5 2.5 0 0 0-2.3 1.5L2 18V5zm3.3 6H21a1 1 0 0 1 .9 1.4l-2.6 6.4A2 2 0 0 1 17.5 20H3.5a1 1 0 0 1-.9-1.4l2.8-6.4A2 2 0 0 1 6.3 11z"/></symbol>
+    <symbol id="fa-inbox" viewBox="0 0 24 24"><path fill="currentColor" d="M5.5 3A2.5 2.5 0 0 0 3.1 4.9L1 13.4V19a2 2 0 0 0 2 2h18a2 2 0 0 0 2-2v-5.6L20.9 4.9A2.5 2.5 0 0 0 18.5 3h-13zm0 2h13a.5.5 0 0 1 .5.4L20.8 13H16l-1.3 2.5a1 1 0 0 1-.9.5h-3.6a1 1 0 0 1-.9-.5L8 13H3.2L5 5.4a.5.5 0 0 1 .5-.4z"/></symbol>
+    <symbol id="fa-bell" viewBox="0 0 24 24"><path fill="currentColor" d="M12 2a1 1 0 0 1 1 1v1.1A6 6 0 0 1 18 10v3.8l1.7 2.6A1 1 0 0 1 18.9 18H5.1a1 1 0 0 1-.8-1.6L6 13.8V10a6 6 0 0 1 5-5.9V3a1 1 0 0 1 1-1zm2.8 17.5a3 3 0 0 1-5.6 0h5.6z"/></symbol>
+    <symbol id="fa-circle-info" viewBox="0 0 24 24"><path fill="currentColor" d="M12 2a10 10 0 1 0 0 20 10 10 0 0 0 0-20zm0 4.8a1.2 1.2 0 1 1 0 2.4 1.2 1.2 0 0 1 0-2.4zm1.5 10.2h-3a1 1 0 1 1 0-2h.5v-3h-.5a1 1 0 1 1 0-2H12a1 1 0 0 1 1 1v4h.5a1 1 0 1 1 0 2z"/></symbol>
+    <symbol id="fa-key" viewBox="0 0 24 24"><path fill="currentColor" d="M15 3a6 6 0 0 0-5.7 7.8L2 18v3a1 1 0 0 0 1 1h3v-2h2v-2h2v-1.7l2.2-2.2A6 6 0 1 0 15 3zm1.5 4.5a1.5 1.5 0 1 1 0 3 1.5 1.5 0 0 1 0-3z"/></symbol>
+    <symbol id="fa-gear" viewBox="0 0 24 24"><path fill="currentColor" d="M10.4 2.2a1 1 0 0 1 1-.7h1.2a1 1 0 0 1 1 .7l.5 1.8a7 7 0 0 1 1.9.8l1.6-.9a1 1 0 0 1 1.2.2l.8.8a1 1 0 0 1 .2 1.2l-.9 1.6a7 7 0 0 1 .8 1.9l1.8.5a1 1 0 0 1 .7 1v1.2a1 1 0 0 1-.7 1l-1.8.5a7 7 0 0 1-.8 1.9l.9 1.6a1 1 0 0 1-.2 1.2l-.8.8a1 1 0 0 1-1.2.2l-1.6-.9a7 7 0 0 1-1.9.8l-.5 1.8a1 1 0 0 1-1 .7h-1.2a1 1 0 0 1-1-.7l-.5-1.8a7 7 0 0 1-1.9-.8l-1.6.9a1 1 0 0 1-1.2-.2l-.8-.8a1 1 0 0 1-.2-1.2l.9-1.6a7 7 0 0 1-.8-1.9l-1.8-.5a1 1 0 0 1-.7-1v-1.2a1 1 0 0 1 .7-1l1.8-.5a7 7 0 0 1 .8-1.9l-.9-1.6a1 1 0 0 1 .2-1.2l.8-.8a1 1 0 0 1 1.2-.2l1.6.9a7 7 0 0 1 1.9-.8l.5-1.8zM12 8.5a3.5 3.5 0 1 0 0 7 3.5 3.5 0 0 0 0-7z"/></symbol>
+  </svg>
   <nav id="v9ShowcaseBar" class="v9-showcase-bar hidden" aria-label="Project site navigation">
     <div class="v9-sc-links">
       <a href="../" class="v9-sc-link v9-sc-home">
@@ -54,14 +79,14 @@
         <span class="v9-brand-text">AGY-NEXUS</span>
       </a>
       <div class="va-tab-strip v9-tab-strip" role="tablist" aria-label="Dashboard views">
-        <button type="button" role="tab" id="v9TabAnalytics" class="va-tab v9-tab-btn" aria-selected="true" tabindex="0">Analytics</button>
-        <button type="button" role="tab" id="v9TabWorkspace" class="va-tab v9-tab-btn" aria-selected="false" tabindex="-1">Workspace <span class="v9-tab-count" id="v9WsCount">0</span></button>
-        <button type="button" role="tab" id="v9TabRelay" class="va-tab v9-tab-btn" aria-selected="false" tabindex="-1">Relay <span class="v9-tab-count" id="v9RelayCount">0</span></button>
+        <button type="button" role="tab" id="v9TabAnalytics" class="va-tab v9-tab-btn" aria-selected="true" tabindex="0"><svg class="v9-ico" aria-hidden="true"><use href="#fa-chart-line" /></svg><span class="v9-tab-text">Analytics</span></button>
+        <button type="button" role="tab" id="v9TabWorkspace" class="va-tab v9-tab-btn" aria-selected="false" tabindex="-1"><svg class="v9-ico" aria-hidden="true"><use href="#fa-folder-open" /></svg><span class="v9-tab-text">Workspace</span> <span class="v9-tab-count" id="v9WsCount">0</span></button>
+        <button type="button" role="tab" id="v9TabRelay" class="va-tab v9-tab-btn" aria-selected="false" tabindex="-1"><svg class="v9-ico" aria-hidden="true"><use href="#fa-inbox" /></svg><span class="v9-tab-text">Relay</span> <span class="v9-tab-count" id="v9RelayCount">0</span></button>
       </div>
     </div>
 
-    <div class="v9-topbar-right hidden" id="v9TopbarRight">
-      <div id="v9TopbarAnalyticsCtrl" class="v9-topbar-mode-grp">
+    <div class="v9-topbar-right" id="v9TopbarRight">
+      <div id="v9TopbarAnalyticsCtrl" class="v9-topbar-mode-grp hidden">
         <span id="v9ActiveProjWrap" class="v9-active-filter hidden">
           <span id="v9ActiveProjDot" class="v9-swatch-dot"></span>
           <span id="v9ActiveProjName" class="v9-active-filter-name"></span>
@@ -86,40 +111,16 @@
             <div id="v9PeriodPopover" class="v9-popover v9-period-popover hidden" role="menu" aria-labelledby="v9PeriodPickerBtn">
               <div class="v9-period-group" role="group" aria-label="Calendar (Current)">
                 <div class="v9-pop-label" aria-hidden="true">Calendar (Current)</div>
-                <button type="button" class="v9-period-opt" role="menuitemradio" aria-checked="true" data-v9-tf="month" data-v9-mode="to_date">
-                  <svg class="v9-period-check" width="12" height="12" viewBox="0 0 16 16" fill="none" aria-hidden="true"><path d="M3.5 8.5L6.5 11.5L12.5 4.5" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/></svg>
-                  <span class="v9-period-opt-title">This Month (MTD)</span>
-                  <span class="v9-period-opt-hint">MTD</span>
-                </button>
-                <button type="button" class="v9-period-opt" role="menuitemradio" aria-checked="false" data-v9-tf="quarter" data-v9-mode="to_date">
-                  <svg class="v9-period-check" width="12" height="12" viewBox="0 0 16 16" fill="none" aria-hidden="true"><path d="M3.5 8.5L6.5 11.5L12.5 4.5" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/></svg>
-                  <span class="v9-period-opt-title">This Quarter (QTD)</span>
-                  <span class="v9-period-opt-hint">QTD</span>
-                </button>
-                <button type="button" class="v9-period-opt" role="menuitemradio" aria-checked="false" data-v9-tf="year" data-v9-mode="to_date">
-                  <svg class="v9-period-check" width="12" height="12" viewBox="0 0 16 16" fill="none" aria-hidden="true"><path d="M3.5 8.5L6.5 11.5L12.5 4.5" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/></svg>
-                  <span class="v9-period-opt-title">This Year (YTD)</span>
-                  <span class="v9-period-opt-hint">YTD</span>
-                </button>
+                <button type="button" class="v9-period-opt" role="menuitemradio" aria-checked="true" data-v9-tf="month" data-v9-mode="to_date"><svg class="v9-period-check" width="12" height="12" viewBox="0 0 16 16" fill="none" aria-hidden="true"><path d="M3.5 8.5L6.5 11.5L12.5 4.5" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/></svg><span class="v9-period-opt-title">This Month (MTD)</span><span class="v9-period-opt-hint">MTD</span></button>
+                <button type="button" class="v9-period-opt" role="menuitemradio" aria-checked="false" data-v9-tf="quarter" data-v9-mode="to_date"><svg class="v9-period-check" width="12" height="12" viewBox="0 0 16 16" fill="none" aria-hidden="true"><path d="M3.5 8.5L6.5 11.5L12.5 4.5" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/></svg><span class="v9-period-opt-title">This Quarter (QTD)</span><span class="v9-period-opt-hint">QTD</span></button>
+                <button type="button" class="v9-period-opt" role="menuitemradio" aria-checked="false" data-v9-tf="year" data-v9-mode="to_date"><svg class="v9-period-check" width="12" height="12" viewBox="0 0 16 16" fill="none" aria-hidden="true"><path d="M3.5 8.5L6.5 11.5L12.5 4.5" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/></svg><span class="v9-period-opt-title">This Year (YTD)</span><span class="v9-period-opt-hint">YTD</span></button>
               </div>
               <hr class="v9-menu-sep" />
               <div class="v9-period-group" role="group" aria-label="Rolling Window">
                 <div class="v9-pop-label" aria-hidden="true">Rolling Window</div>
-                <button type="button" class="v9-period-opt" role="menuitemradio" aria-checked="false" data-v9-tf="month" data-v9-mode="rolling">
-                  <svg class="v9-period-check" width="12" height="12" viewBox="0 0 16 16" fill="none" aria-hidden="true"><path d="M3.5 8.5L6.5 11.5L12.5 4.5" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/></svg>
-                  <span class="v9-period-opt-title">Last 30 Days</span>
-                  <span class="v9-period-opt-hint">30d</span>
-                </button>
-                <button type="button" class="v9-period-opt" role="menuitemradio" aria-checked="false" data-v9-tf="quarter" data-v9-mode="rolling">
-                  <svg class="v9-period-check" width="12" height="12" viewBox="0 0 16 16" fill="none" aria-hidden="true"><path d="M3.5 8.5L6.5 11.5L12.5 4.5" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/></svg>
-                  <span class="v9-period-opt-title">Last 90 Days</span>
-                  <span class="v9-period-opt-hint">90d</span>
-                </button>
-                <button type="button" class="v9-period-opt" role="menuitemradio" aria-checked="false" data-v9-tf="year" data-v9-mode="rolling">
-                  <svg class="v9-period-check" width="12" height="12" viewBox="0 0 16 16" fill="none" aria-hidden="true"><path d="M3.5 8.5L6.5 11.5L12.5 4.5" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/></svg>
-                  <span class="v9-period-opt-title">Last 52 Weeks</span>
-                  <span class="v9-period-opt-hint">52w</span>
-                </button>
+                <button type="button" class="v9-period-opt" role="menuitemradio" aria-checked="false" data-v9-tf="month" data-v9-mode="rolling"><svg class="v9-period-check" width="12" height="12" viewBox="0 0 16 16" fill="none" aria-hidden="true"><path d="M3.5 8.5L6.5 11.5L12.5 4.5" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/></svg><span class="v9-period-opt-title">Last 30 Days</span><span class="v9-period-opt-hint">30d</span></button>
+                <button type="button" class="v9-period-opt" role="menuitemradio" aria-checked="false" data-v9-tf="quarter" data-v9-mode="rolling"><svg class="v9-period-check" width="12" height="12" viewBox="0 0 16 16" fill="none" aria-hidden="true"><path d="M3.5 8.5L6.5 11.5L12.5 4.5" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/></svg><span class="v9-period-opt-title">Last 90 Days</span><span class="v9-period-opt-hint">90d</span></button>
+                <button type="button" class="v9-period-opt" role="menuitemradio" aria-checked="false" data-v9-tf="year" data-v9-mode="rolling"><svg class="v9-period-check" width="12" height="12" viewBox="0 0 16 16" fill="none" aria-hidden="true"><path d="M3.5 8.5L6.5 11.5L12.5 4.5" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/></svg><span class="v9-period-opt-title">Last 52 Weeks</span><span class="v9-period-opt-hint">52w</span></button>
               </div>
             </div>
           </div>
@@ -145,18 +146,30 @@
       </div>
 
       <span id="v9UpdatingHint" class="v9-warm-pill hidden" role="status" aria-live="polite">Updating...</span>
-      <div id="v9NoticeWrap" class="v9-notice-wrap hidden">
-        <button type="button" id="v9NoticeBtn" class="v9-notice-btn" aria-haspopup="dialog" aria-expanded="false" aria-controls="v9NoticePopover" aria-label="Workspace notices" title="Active notices">
-          <svg width="14" height="14" viewBox="0 0 16 16" fill="none" aria-hidden="true"><path d="M12 6A4 4 0 0 0 4 6C4 9.5 2.2 11.2 2.2 11.2H13.8C13.8 11.2 12 9.5 12 6Z" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"/><path d="M6.7 13.1Q8 14.6 9.3 13.1" stroke="currentColor" stroke-width="1.5" stroke-linecap="round"/></svg>
-          <span id="v9NoticeBadge" class="v9-notice-badge hidden">0</span>
-        </button>
-        <div id="v9NoticePopover" class="v9-notice-popover hidden" role="region" aria-label="Active notices">
-          <div class="v9-notice-pop-hdr">
-            <span class="v9-pop-label">Notices</span>
-            <button type="button" id="v9NoticeDismissAllBtn" class="v9-ghost-btn v9-ghost-btn-sm">Dismiss all</button>
+      <div class="v9-topbar-utility">
+        <div id="v9NoticeWrap" class="v9-notice-wrap hidden">
+          <button type="button" id="v9NoticeBtn" class="v9-notice-btn v9-util-btn" aria-haspopup="dialog" aria-expanded="false" aria-controls="v9NoticePopover" aria-label="Workspace notices" title="Active notices">
+            <svg class="v9-ico" aria-hidden="true"><use href="#fa-bell" /></svg>
+            <span id="v9NoticeBadge" class="v9-notice-badge hidden">0</span>
+          </button>
+          <div id="v9NoticePopover" class="v9-notice-popover hidden" role="region" aria-label="Active notices">
+            <div class="v9-notice-pop-hdr">
+              <span class="v9-pop-label">Notices</span>
+              <button type="button" id="v9NoticeDismissAllBtn" class="v9-ghost-btn v9-ghost-btn-sm">Dismiss all</button>
+            </div>
+            <div id="v9CatalogAlertHost" class="v9-catalog-alerts"></div>
           </div>
-          <div id="v9CatalogAlertHost" class="v9-catalog-alerts"></div>
         </div>
+        <button type="button" id="v9AboutBtn" class="v9-ghost-btn v9-util-btn" aria-label="About and help" aria-haspopup="dialog" aria-controls="v9AboutDialog" title="About and help">
+          <svg class="v9-ico" aria-hidden="true"><use href="#fa-circle-info" /></svg>
+          <span id="v9UpdateDot" class="v9-update-dot hidden" aria-hidden="true"></span>
+        </button>
+        <button type="button" id="v9SettingsBtn" class="v9-ghost-btn v9-util-btn" aria-label="Settings" aria-haspopup="dialog" aria-controls="v9SettingsDialog" title="Settings">
+          <svg class="v9-ico" aria-hidden="true"><use href="#fa-gear" /></svg>
+        </button>
+        <button type="button" id="v9LockBtn" class="v9-ghost-btn v9-util-btn hidden" aria-label="Lock workstation" title="Lock workstation">
+          <svg class="v9-ico" aria-hidden="true"><use href="#fa-key" /></svg>
+        </button>
       </div>
     </div>
   </header>
@@ -177,7 +190,9 @@
       <div id="v9AuthStatus" class="v9-auth-status" role="status" aria-live="polite"></div>
       <div id="v9RelayLockedCard" class="v9-relay-locked-wrap hidden"></div>
     </section>
-    <script src="/web/v9/v9_auth_boot.js?v=4.4.0"></script>
+    <!-- AGY_BUNDLE_AUTH -->
+    <script src="/web/v9/dist/v9_auth_boot.a1ba048a.min.js?v=4.4.0"></script>
+    <!-- /AGY_BUNDLE_AUTH -->
 
     <div id="v9AppShell" class="v9-app-shell hidden">
       <aside id="v9NavRail" class="v9-nav-rail" aria-label="Projects and sessions menu"></aside>
@@ -189,100 +204,56 @@
           <article id="v9LiveQuotaCard" class="va-card v9-card v9-lq-card" aria-labelledby="v9LiveQuotaTitle"></article>
 
           <section class="v9-card" aria-labelledby="v9HeatHeading">
-            <div class="v9-card-head">
-              <h2 id="v9HeatHeading" class="v9-card-title">Activity Heatmap</h2>
-              <div class="v9-analytics-bar-grp">
-                <span id="v9HeatSummary" class="v9-card-sub"></span>
-                <button type="button" id="v9HeatWeeksBtn" class="v9-ghost-btn v9-ghost-btn-sm hidden">26w / 53w</button>
-              </div>
-            </div>
+            <div class="v9-card-head"><h2 id="v9HeatHeading" class="v9-card-title">Activity Heatmap</h2><div class="v9-analytics-bar-grp"><span id="v9HeatSummary" class="v9-card-sub"></span><button type="button" id="v9HeatWeeksBtn" class="v9-ghost-btn v9-ghost-btn-sm hidden">26w / 53w</button></div></div>
             <div id="v9HeatHost" class="v9-heat-outer"></div>
           </section>
 
           <div class="v9-daily-stack" id="v9DailyStack" data-plot-align="daily-column" aria-label="Daily workload timelines">
             <article class="va-card v9-card" aria-labelledby="v9ModelPlotTitle">
-              <div class="v9-card-head">
-                <h2 id="v9ModelPlotTitle" class="v9-card-title">Model Workload (Daily)</h2>
-                <span id="v9ModelPlotSub" class="v9-card-sub"></span>
-              </div>
+              <div class="v9-card-head"><h2 id="v9ModelPlotTitle" class="v9-card-title">Model Workload (Daily)</h2><span id="v9ModelPlotSub" class="v9-card-sub"></span></div>
               <div id="v9ModelChart" class="v9-echarts-host v9-echarts-host-daily"></div>
               <div class="va-table-wrap v9-table-scroll" tabindex="0" role="region" aria-label="Model workload summary">
                 <div id="v9ModelTableLegend"></div>
-                <table class="v9-table booktabs" data-v9-table="models">
-                  <thead id="v9ModelTableHead"><tr><th scope="col">Model</th><th scope="col" class="v9-col-secondary">Pool · Calls · Rate</th><th scope="col">Share</th><th scope="col" class="num">Guide<span class="v9-col-secondary"> / Delta</span></th><th scope="col" class="num">Tokens</th><th scope="col" class="num">Est. $</th><th scope="col" class="num">Errors</th></tr></thead>
-                  <tbody id="v9ModelTableBody"></tbody>
-                </table>
+                <table class="v9-table booktabs" data-v9-table="models"><thead id="v9ModelTableHead"><tr><th scope="col">Model</th><th scope="col" class="v9-col-secondary">Pool · Calls · Rate</th><th scope="col">Share</th><th scope="col" class="num">Guide<span class="v9-col-secondary"> / Delta</span></th><th scope="col" class="num">Tokens</th><th scope="col" class="num">Est. $</th><th scope="col" class="num">Errors</th></tr></thead><tbody id="v9ModelTableBody"></tbody></table>
               </div>
             </article>
-
             <article class="va-card v9-card" aria-labelledby="v9SubPlotTitle">
-              <div class="v9-card-head">
-                <h2 id="v9SubPlotTitle" class="v9-card-title">Subagent Workload (Daily)</h2>
-                <span id="v9SubPlotSub" class="v9-card-sub"></span>
-              </div>
+              <div class="v9-card-head"><h2 id="v9SubPlotTitle" class="v9-card-title">Subagent Workload (Daily)</h2><span id="v9SubPlotSub" class="v9-card-sub"></span></div>
               <div id="v9SubagentChart" class="v9-echarts-host v9-echarts-host-daily"></div>
               <div class="va-table-wrap v9-table-scroll" tabindex="0" role="region" aria-label="Subagent role summary">
                 <div id="v9SubagentTableLegend"></div>
-                <table class="v9-table booktabs" data-v9-table="subagents">
-                  <thead id="v9SubagentTableHead"><tr><th scope="col">Role</th><th scope="col" class="v9-col-secondary">Model</th><th scope="col">Share</th><th scope="col" class="num">Runs</th><th scope="col" class="num">Tokens</th><th scope="col" class="num v9-col-secondary">Avg Tok/Run</th><th scope="col" class="num">Est. $</th></tr></thead>
-                  <tbody id="v9SubagentTableBody"></tbody>
-                </table>
+                <table class="v9-table booktabs" data-v9-table="subagents"><thead id="v9SubagentTableHead"><tr><th scope="col">Role</th><th scope="col" class="v9-col-secondary">Model</th><th scope="col">Share</th><th scope="col" class="num">Runs</th><th scope="col" class="num">Tokens</th><th scope="col" class="num v9-col-secondary">Avg Tok/Run</th><th scope="col" class="num">Est. $</th></tr></thead><tbody id="v9SubagentTableBody"></tbody></table>
               </div>
             </article>
-
             <article class="va-card v9-card" aria-labelledby="v9ProjPlotTitle">
-              <div class="v9-card-head">
-                <h2 id="v9ProjPlotTitle" class="v9-card-title">Top Projects (Daily)</h2>
-                <span id="v9ProjPlotSub" class="v9-card-sub"></span>
-              </div>
+              <div class="v9-card-head"><h2 id="v9ProjPlotTitle" class="v9-card-title">Top Projects (Daily)</h2><span id="v9ProjPlotSub" class="v9-card-sub"></span></div>
               <div id="v9ProjectChart" class="v9-echarts-host v9-echarts-host-daily"></div>
               <div id="v9ProjTableWrap" class="va-table-wrap v9-table-scroll" tabindex="0" role="region" aria-label="Projects and sessions breakdown"></div>
               <div id="v9ProjFoot" class="v9-card-sub"></div>
             </article>
-
             <article id="v9ErrorsCard" class="va-card v9-card v9-errors-card hidden" aria-labelledby="v9ErrorsTitle"></article>
           </div>
 
           <div class="v9-secondary-pair" id="v9SecondaryPair" aria-label="Activity by hour of day and subscription billing comparison">
             <article id="v9CadenceCard" class="va-card v9-card" aria-labelledby="v9CadenceTitle">
-              <div class="v9-card-head">
-                <h2 id="v9CadenceTitle" class="v9-card-title">Activity by Hour of Day</h2>
-                <span id="v9CadenceSub" class="v9-card-sub"></span>
-              </div>
+              <div class="v9-card-head"><h2 id="v9CadenceTitle" class="v9-card-title">Activity by Hour of Day</h2><span id="v9CadenceSub" class="v9-card-sub"></span></div>
               <div id="v9CadenceChart" class="v9-echarts-host v9-echarts-host-compact"></div>
               <div id="v9CadenceFoot" class="v9-card-sub">Local workstation clock (00h–23h)</div>
             </article>
-
             <article id="v9BillingCard" class="va-card v9-card" aria-labelledby="v9BillingTitle">
-              <div class="v9-card-head">
-                <h2 id="v9BillingTitle" class="v9-card-title">Subscription Break-Even &amp; Client Billing</h2>
-                <span id="v9BillingSub" class="v9-card-sub"></span>
-              </div>
-              <div id="v9BillingBody"></div>
-              <div id="v9BillingFoot" class="v9-card-sub"></div>
+              <div class="v9-card-head"><h2 id="v9BillingTitle" class="v9-card-title">Subscription Break-Even &amp; Client Billing</h2><span id="v9BillingSub" class="v9-card-sub"></span></div>
+              <div id="v9BillingBody"></div><div id="v9BillingFoot" class="v9-card-sub"></div>
             </article>
           </div>
 
           <article id="v9WireCard" class="va-card v9-card" data-plot-align="wire-solo" aria-labelledby="v9WireTitle">
-            <div class="v9-card-head">
-              <h2 id="v9WireTitle" class="v9-card-title">MCP Wire Footprint vs. 20 KB Ceiling</h2>
-              <span id="v9WireSub" class="v9-card-sub"></span>
-            </div>
+            <div class="v9-card-head"><h2 id="v9WireTitle" class="v9-card-title">MCP Wire Footprint vs. 20 KB Ceiling</h2><span id="v9WireSub" class="v9-card-sub"></span></div>
             <div id="v9WireScatterWrap" class="v9-echarts-host v9-echarts-host-compact"></div>
-            <div id="v9WireFoot" class="v9-wire-foot">
-              <div id="v9WireClientHost" class="v9-wire-summary"></div>
-              <details id="v9WireCallsDrawer">
-                <summary class="v9-meta-inline">Recent MCP Wire Calls</summary>
-                <div id="v9WireCallsHost" class="va-table-wrap v9-table-scroll" tabindex="0" role="region" aria-label="Recent wire calls"></div>
-              </details>
-            </div>
+            <div id="v9WireFoot" class="v9-wire-foot"><div id="v9WireClientHost" class="v9-wire-summary"></div><details id="v9WireCallsDrawer"><summary class="v9-meta-inline">Recent MCP Wire Calls</summary><div id="v9WireCallsHost" class="va-table-wrap v9-table-scroll" tabindex="0" role="region" aria-label="Recent wire calls"></div></details></div>
           </article>
 
           <details class="v9-card v9-audit-drawer" id="v9HealthDrawer">
-            <summary>
-              <span id="v9HealthDrawerTitle">Workstation Code Health, Routing &amp; 3-2-1 Backup</span>
-              <span id="v9HealthSummary" class="v9-card-sub"></span>
-            </summary>
+            <summary><span id="v9HealthDrawerTitle">Workstation Code Health, Routing &amp; 3-2-1 Backup</span><span id="v9HealthSummary" class="v9-card-sub"></span></summary>
             <div id="v9HealthBody"></div>
           </details>
         </section>
@@ -344,10 +315,7 @@
   <dialog id="v9CapturesDialog" class="v9-dialog v9-dialog-wide" closedby="any" aria-labelledby="v9CapturesTitle">
     <div class="v9-dialog-hdr">
       <h2 id="v9CapturesTitle" class="v9-dialog-title">Session Captures</h2>
-      <button type="button" id="v9CapturesCloseBtn" class="v9-nav-btn" aria-label="Close captures">
-        <svg width="12" height="12" viewBox="0 0 16 16" fill="none" aria-hidden="true"><path d="M4 4L12 12M12 4L4 12" stroke="currentColor" stroke-width="1.7" stroke-linecap="round"/></svg>
-        <span>Close</span>
-      </button>
+      <button type="button" id="v9CapturesCloseBtn" class="v9-nav-btn" aria-label="Close captures"><svg width="12" height="12" viewBox="0 0 16 16" fill="none" aria-hidden="true"><path d="M4 4L12 12M12 4L4 12" stroke="currentColor" stroke-width="1.7" stroke-linecap="round"/></svg><span>Close</span></button>
     </div>
     <div id="v9CapturesDialogBody" class="v9-dialog-body v9-cap-dialog-body"></div>
   </dialog>
@@ -361,87 +329,52 @@
           <button type="button" id="v9LbNativeBtn" class="va-tb-btn" aria-pressed="false">1:1</button>
           <button type="button" id="v9LbCompareBtn" class="va-tb-btn" aria-pressed="false">Compare</button>
         </div>
-        <button type="button" id="v9LbPrevBtn" class="v9-nav-btn">
-          <svg width="12" height="12" viewBox="0 0 16 16" fill="none" aria-hidden="true"><path d="M10 3.5L5.5 8L10 12.5" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"/></svg>
-          <span>Prev</span>
-        </button>
-        <button type="button" id="v9LbNextBtn" class="v9-nav-btn">
-          <span>Next</span>
-          <svg width="12" height="12" viewBox="0 0 16 16" fill="none" aria-hidden="true"><path d="M6 3.5L10.5 8L6 12.5" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"/></svg>
-        </button>
+        <button type="button" id="v9LbPrevBtn" class="v9-nav-btn"><svg width="12" height="12" viewBox="0 0 16 16" fill="none" aria-hidden="true"><path d="M10 3.5L5.5 8L10 12.5" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"/></svg><span>Prev</span></button>
+        <button type="button" id="v9LbNextBtn" class="v9-nav-btn"><span>Next</span><svg width="12" height="12" viewBox="0 0 16 16" fill="none" aria-hidden="true"><path d="M6 3.5L10.5 8L6 12.5" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"/></svg></button>
         <button type="button" id="v9LbSelBtn" class="v9-nav-btn">Select</button>
         <button type="button" id="v9LbCopyLinkBtn" class="v9-nav-btn">Copy 7d Link</button>
-        <button type="button" id="v9LbCloseBtn" class="v9-nav-btn" aria-label="Close preview">
-          <svg width="12" height="12" viewBox="0 0 16 16" fill="none" aria-hidden="true"><path d="M4 4L12 12M12 4L4 12" stroke="currentColor" stroke-width="1.7" stroke-linecap="round"/></svg>
-          <span>Close</span>
-        </button>
+        <button type="button" id="v9LbCloseBtn" class="v9-nav-btn" aria-label="Close preview"><svg width="12" height="12" viewBox="0 0 16 16" fill="none" aria-hidden="true"><path d="M4 4L12 12M12 4L4 12" stroke="currentColor" stroke-width="1.7" stroke-linecap="round"/></svg><span>Close</span></button>
       </div>
     </div>
-    <div id="v9LbBody" class="v9-dialog-body">
-      <div id="v9LbMeta" class="va-meta-inline"></div>
-      <div id="v9LbStage" class="v9-lb-stage"></div>
-    </div>
+    <div id="v9LbBody" class="v9-dialog-body"><div id="v9LbMeta" class="va-meta-inline"></div><div id="v9LbStage" class="v9-lb-stage"></div></div>
   </dialog>
 
   <dialog id="sheetExportDialog" class="v9-dialog v9-dialog-wide" closedby="any" aria-labelledby="sheetExportTitle">
     <div class="v9-dialog-hdr">
       <h2 id="sheetExportTitle" class="v9-dialog-title">Contact Sheet Export</h2>
-      <button type="button" id="sheetExportCloseBtn" class="v9-nav-btn" aria-label="Close sheet export">
-        <svg width="12" height="12" viewBox="0 0 16 16" fill="none" aria-hidden="true"><path d="M4 4L12 12M12 4L4 12" stroke="currentColor" stroke-width="1.7" stroke-linecap="round"/></svg>
-        <span>Close</span>
-      </button>
+      <button type="button" id="sheetExportCloseBtn" class="v9-nav-btn" aria-label="Close sheet export"><svg width="12" height="12" viewBox="0 0 16 16" fill="none" aria-hidden="true"><path d="M4 4L12 12M12 4L4 12" stroke="currentColor" stroke-width="1.7" stroke-linecap="round"/></svg><span>Close</span></button>
     </div>
-    <div class="v9-dialog-body">
-      <div id="sheetExportBatchBar" class="v9-analytics-bar-grp v9-sheet-batch"></div>
-      <div id="sheetPreviewGrid" class="v9-sheet-grid"></div>
-    </div>
+    <div class="v9-dialog-body"><div id="sheetExportBatchBar" class="v9-analytics-bar-grp v9-sheet-batch"></div><div id="sheetPreviewGrid" class="v9-sheet-grid"></div></div>
   </dialog>
 
   <dialog id="v9UploadDialog" class="v9-dialog" closedby="any" aria-labelledby="v9UploadTitle">
     <div class="v9-dialog-hdr">
       <h2 id="v9UploadTitle" class="v9-dialog-title">Stage Session Captures</h2>
-      <button type="button" id="v9UploadCloseBtn" class="v9-nav-btn" aria-label="Close upload">
-        <svg width="12" height="12" viewBox="0 0 16 16" fill="none" aria-hidden="true"><path d="M4 4L12 12M12 4L4 12" stroke="currentColor" stroke-width="1.7" stroke-linecap="round"/></svg>
-        <span>Close</span>
-      </button>
+      <button type="button" id="v9UploadCloseBtn" class="v9-nav-btn" aria-label="Close upload"><svg width="12" height="12" viewBox="0 0 16 16" fill="none" aria-hidden="true"><path d="M4 4L12 12M12 4L4 12" stroke="currentColor" stroke-width="1.7" stroke-linecap="round"/></svg><span>Close</span></button>
     </div>
     <div class="v9-dialog-body">
       <div id="v9UploadDrop" class="v9-upload-drop" tabindex="0" role="button">Drop PNG/WebP/MD files here or click to choose</div>
       <input type="file" id="v9UploadInput" class="hidden" aria-label="Choose capture files to upload" multiple accept="image/*,.md,.txt,.json,.log,.csv" />
-      <label class="va-meta-inline">Batch Label (optional)
-        <input type="text" id="v9UploadLabelInput" class="v9-input" placeholder="e.g. mobile_audit_r2" />
-      </label>
+      <label class="va-meta-inline">Batch Label (optional)<input type="text" id="v9UploadLabelInput" class="v9-input" placeholder="e.g. mobile_audit_r2" /></label>
       <div id="v9UploadList" class="va-meta-inline">No files queued.</div>
       <div id="v9UploadResult" class="va-meta-inline"></div>
     </div>
-    <div class="v9-dialog-ftr">
-      <button type="button" id="v9UploadCancelBtn" class="v9-nav-btn">Cancel</button>
-      <button type="button" id="v9UploadSubmitBtn" class="v9-nav-btn v9-btn-primary" disabled>Upload Batch</button>
-    </div>
+    <div class="v9-dialog-ftr"><button type="button" id="v9UploadCancelBtn" class="v9-nav-btn">Cancel</button><button type="button" id="v9UploadSubmitBtn" class="v9-nav-btn v9-btn-primary" disabled>Upload Batch</button></div>
   </dialog>
 
   <dialog id="v9CatalogDiffDialog" class="v9-dialog" closedby="any" aria-labelledby="v9CatalogDiffTitle">
     <div class="v9-dialog-hdr">
       <h2 id="v9CatalogDiffTitle" class="v9-dialog-title">Price Book Diff Preview</h2>
-      <button type="button" id="v9CatalogDiffCloseBtn" class="v9-nav-btn" aria-label="Close diff preview">
-        <svg width="12" height="12" viewBox="0 0 16 16" fill="none" aria-hidden="true"><path d="M4 4L12 12M12 4L4 12" stroke="currentColor" stroke-width="1.7" stroke-linecap="round"/></svg>
-        <span>Close</span>
-      </button>
+      <button type="button" id="v9CatalogDiffCloseBtn" class="v9-nav-btn" aria-label="Close diff preview"><svg width="12" height="12" viewBox="0 0 16 16" fill="none" aria-hidden="true"><path d="M4 4L12 12M12 4L4 12" stroke="currentColor" stroke-width="1.7" stroke-linecap="round"/></svg><span>Close</span></button>
     </div>
     <div id="v9CatalogDiffBody" class="v9-dialog-body"></div>
-    <div class="v9-dialog-ftr">
-      <button type="button" id="v9CatalogDiffCancelBtn" class="v9-nav-btn">Close</button>
-      <button type="button" id="v9CatalogDiffAcceptBtn" class="v9-nav-btn v9-btn-primary">Accept Update</button>
-    </div>
+    <div class="v9-dialog-ftr"><button type="button" id="v9CatalogDiffCancelBtn" class="v9-nav-btn">Close</button><button type="button" id="v9CatalogDiffAcceptBtn" class="v9-nav-btn v9-btn-primary">Accept Update</button></div>
   </dialog>
 
   <dialog id="v9BudgetLimitsDialog" class="v9-dialog v9-budget-dialog" closedby="any" aria-labelledby="v9BudgetLimitsTitle">
     <div class="v9-dialog-hdr">
       <h2 id="v9BudgetLimitsTitle" class="v9-dialog-title">Gemini API Budget Limits</h2>
-      <button type="button" id="v9BudgetLimitsCloseBtn" class="v9-nav-btn" aria-label="Close budget limits">
-        <svg width="12" height="12" viewBox="0 0 16 16" fill="none" aria-hidden="true"><path d="M4 4L12 12M12 4L4 12" stroke="currentColor" stroke-width="1.7" stroke-linecap="round"/></svg>
-        <span>Close</span>
-      </button>
+      <button type="button" id="v9BudgetLimitsCloseBtn" class="v9-nav-btn" aria-label="Close budget limits"><svg width="12" height="12" viewBox="0 0 16 16" fill="none" aria-hidden="true"><path d="M4 4L12 12M12 4L4 12" stroke="currentColor" stroke-width="1.7" stroke-linecap="round"/></svg><span>Close</span></button>
     </div>
     <form id="v9BudgetLimitsForm" class="v9-dialog-body" novalidate>
       <p class="v9-budget-helper">Recommended defaults: $5 per 5 hours, $20 per 7 days, $70 per 4 weeks</p>
@@ -451,49 +384,108 @@
         <label class="v9-budget-field" for="v9Limit28dInput">4-week ($)<input id="v9Limit28dInput" class="v9-input" type="number" min="0" step="1" inputmode="decimal" required /></label>
       </div>
       <div id="v9BudgetLimitsError" class="v9-budget-error hidden" role="alert"></div>
-      <div class="v9-budget-actions">
-        <button type="button" id="v9BudgetLimitsCancelBtn" class="v9-nav-btn">Cancel</button>
-        <button type="submit" id="v9BudgetLimitsSaveBtn" class="v9-nav-btn v9-btn-primary">Save</button>
-      </div>
+      <div class="v9-budget-actions"><button type="button" id="v9BudgetLimitsCancelBtn" class="v9-nav-btn">Cancel</button><button type="submit" id="v9BudgetLimitsSaveBtn" class="v9-nav-btn v9-btn-primary">Save</button></div>
     </form>
+  </dialog>
+
+  <dialog id="v9SettingsDialog" class="v9-dialog v9-settings-dialog" closedby="any" aria-labelledby="v9SettingsTitle">
+    <div class="v9-dialog-hdr">
+      <h2 id="v9SettingsTitle" class="v9-dialog-title">Settings</h2>
+      <button type="button" id="v9SettingsCloseBtn" class="v9-nav-btn" aria-label="Close settings">Close</button>
+    </div>
+    <div class="v9-dialog-body v9-settings-body">
+      <section class="v9-settings-section" aria-label="Appearance">
+        <h3 class="v9-settings-label">Appearance</h3>
+        <div class="v9-app-seg" role="group" aria-label="Theme mode">
+          <button type="button" class="v9-app-btn" data-v9-appearance="light" aria-pressed="true">Light</button>
+          <button type="button" class="v9-app-btn" data-v9-appearance="dark" aria-pressed="false">Dark</button>
+          <button type="button" class="v9-app-btn" data-v9-appearance="auto" aria-pressed="false">Auto</button>
+        </div>
+        <label class="v9-toggle-row" for="v9PaperSurfaceToggle">
+          <span class="v9-toggle-meta"><span class="v9-toggle-title">Paper Surface Tone</span><span class="v9-toggle-sub">Warm archival contrast across light and dark modes</span></span>
+          <input type="checkbox" id="v9PaperSurfaceToggle" class="v9-switch" />
+        </label>
+      </section>
+      <section class="v9-settings-section" aria-label="Color palette">
+        <h3 class="v9-settings-label">Palette</h3>
+        <div class="v9-pal-grid" role="group" aria-label="Studio color palette">
+          <button type="button" class="v9-pal-card" data-v9-palette="maritime" aria-pressed="true"><span class="v9-pal-head"><span class="v9-pal-name">Quiet Maritime</span><span class="v9-pal-tag">Default</span></span><span class="v9-pal-dots" aria-hidden="true"><span class="v9-pal-dot" style="background:#2563EB"></span><span class="v9-pal-dot" style="background:#0284C7"></span><span class="v9-pal-dot" style="background:#0D9488"></span><span class="v9-pal-dots-sep"></span><span class="v9-pal-dot" style="background:#6D28D9"></span><span class="v9-pal-dot" style="background:#8B5CF6"></span></span></button>
+          <button type="button" class="v9-pal-card" data-v9-palette="fjord" aria-pressed="false"><span class="v9-pal-head"><span class="v9-pal-name">Nordic Fjord</span><span class="v9-pal-tag">Low-Glare</span></span><span class="v9-pal-dots" aria-hidden="true"><span class="v9-pal-dot" style="background:#3B6EA5"></span><span class="v9-pal-dot" style="background:#2B8CBE"></span><span class="v9-pal-dot" style="background:#2E8B7E"></span><span class="v9-pal-dots-sep"></span><span class="v9-pal-dot" style="background:#6E4A8E"></span><span class="v9-pal-dot" style="background:#9568A8"></span></span></button>
+          <button type="button" class="v9-pal-card" data-v9-palette="jade" aria-pressed="false"><span class="v9-pal-head"><span class="v9-pal-name">Editorial Jade</span><span class="v9-pal-tag">Journal</span></span><span class="v9-pal-dots" aria-hidden="true"><span class="v9-pal-dot" style="background:#1D4ED8"></span><span class="v9-pal-dot" style="background:#0F766E"></span><span class="v9-pal-dot" style="background:#15803D"></span><span class="v9-pal-dots-sep"></span><span class="v9-pal-dot" style="background:#701A75"></span><span class="v9-pal-dot" style="background:#9333EA"></span></span></button>
+          <button type="button" class="v9-pal-card" data-v9-palette="telemetry" aria-pressed="false"><span class="v9-pal-head"><span class="v9-pal-name">Crisp Telemetry</span><span class="v9-pal-tag">Colorblind-Safe</span></span><span class="v9-pal-dots" aria-hidden="true"><span class="v9-pal-dot" style="background:#0072B2"></span><span class="v9-pal-dot" style="background:#2B8CBE"></span><span class="v9-pal-dot" style="background:#009E73"></span><span class="v9-pal-dots-sep"></span><span class="v9-pal-dot" style="background:#5B4B8A"></span><span class="v9-pal-dot" style="background:#AA4499"></span></span></button>
+        </div>
+      </section>
+      <section class="v9-settings-section" aria-label="Layout density">
+        <h3 class="v9-settings-label">Density</h3>
+        <div class="v9-app-seg v9-app-seg-2col" role="group" aria-label="Density">
+          <button type="button" class="v9-app-btn" data-v9-density="d2" aria-pressed="true">Balanced (d2)</button>
+          <button type="button" class="v9-app-btn" data-v9-density="d3" aria-pressed="false">Compact (d3)</button>
+        </div>
+      </section>
+      <form id="v9SettingsBudgetForm" class="v9-settings-section" novalidate>
+        <h3 class="v9-settings-label">Gemini API Budget Limits</h3>
+        <div class="v9-settings-budget-grid">
+          <label class="v9-settings-budget-field" for="v9SettingsLimit5h">5-hour<span class="v9-usd-wrap"><span class="v9-usd-prefix">$</span><input id="v9SettingsLimit5h" class="v9-input" type="number" min="0" step="0.5" inputmode="decimal" required /></span></label>
+          <label class="v9-settings-budget-field" for="v9SettingsLimit7d">7-day<span class="v9-usd-wrap"><span class="v9-usd-prefix">$</span><input id="v9SettingsLimit7d" class="v9-input" type="number" min="0" step="0.5" inputmode="decimal" required /></span></label>
+          <label class="v9-settings-budget-field" for="v9SettingsLimit28d">4-week<span class="v9-usd-wrap"><span class="v9-usd-prefix">$</span><input id="v9SettingsLimit28d" class="v9-input" type="number" min="0" step="1" inputmode="decimal" required /></span></label>
+        </div>
+        <div id="v9SettingsBudgetErr" class="v9-budget-error hidden" role="alert"></div>
+        <div class="v9-budget-actions"><button type="submit" id="v9SettingsBudgetSaveBtn" class="v9-nav-btn v9-btn-primary">Save Limits</button></div>
+      </form>
+      <section class="v9-settings-section" aria-label="Release checks">
+        <h3 class="v9-settings-label">Updates</h3>
+        <label class="v9-toggle-row" for="v9SettingsUpdateCheck">
+          <span class="v9-toggle-meta"><span class="v9-toggle-title">Check GitHub Releases</span><span id="v9SettingsUpdateStatus" class="v9-toggle-sub">Automatic GitHub release checks are enabled.</span></span>
+          <input type="checkbox" id="v9SettingsUpdateCheck" class="v9-switch" checked />
+        </label>
+      </section>
+    </div>
+    <div class="v9-dialog-ftr"><button type="button" id="v9SettingsDoneBtn" class="v9-nav-btn v9-btn-primary">Done</button></div>
+  </dialog>
+
+  <dialog id="v9AboutDialog" class="v9-dialog v9-about-dialog" closedby="any" aria-labelledby="v9AboutTitle">
+    <div class="v9-dialog-hdr">
+      <h2 id="v9AboutTitle" class="v9-dialog-title">About &amp; Help</h2>
+      <button type="button" id="v9AboutCloseBtn" class="v9-nav-btn" aria-label="Close about dialog">Close</button>
+    </div>
+    <div class="v9-dialog-body v9-about-body">
+      <div class="v9-about-banner">
+        <div class="v9-version-pair">
+          <span class="v9-version-chip">Installed <span id="v9AboutInstalled">4.4.0</span></span>
+          <span class="v9-version-chip">Latest <span id="v9AboutLatest">4.4.0</span></span>
+          <span id="v9AboutBadge" class="v9-update-badge">Up to Date</span>
+        </div>
+        <button type="button" id="v9AboutRefreshBtn" class="v9-nav-btn">Check for Updates</button>
+      </div>
+      <div id="v9AboutStatus" class="v9-settings-hint" role="status" aria-live="polite"></div>
+      <section class="v9-about-section" aria-label="Release notes">
+        <div class="v9-pal-head"><h3 class="v9-settings-label">Release Notes</h3><span id="v9AboutNotesSource" class="v9-card-sub">Local CHANGELOG Fallback</span></div>
+        <div id="v9AboutNotes" class="v9-release-notes"></div>
+      </section>
+      <section class="v9-about-section" aria-label="Container upgrade">
+        <h3 class="v9-settings-label">Upgrade Container</h3>
+        <div class="v9-upgrade-box"><code id="v9AboutUpgradeCmd" class="v9-upgrade-cmd">docker compose pull &amp;&amp; docker compose up -d &amp;&amp; docker restart ag-bridge-mcp</code><button type="button" id="v9AboutCopyCmdBtn" class="v9-nav-btn v9-copy-cmd-btn">Copy</button></div>
+      </section>
+      <section class="v9-about-section" aria-label="Project links and contributors">
+        <div id="v9AboutLinks" class="v9-about-links"></div>
+        <div id="v9AboutContributors" class="v9-contrib-strip"></div>
+      </section>
+      <section class="v9-about-section" aria-label="Visual metric glossary">
+        <h3 class="v9-settings-label">Metric Glossary</h3>
+        <div id="v9MetricGlossary" class="v9-glossary-grid"></div>
+      </section>
+    </div>
+    <div class="v9-dialog-ftr"><button type="button" id="v9AboutDoneBtn" class="v9-nav-btn v9-btn-primary">Done</button></div>
   </dialog>
 
   <div id="v9SortStatus" class="v9-sr-only" role="status" aria-live="polite"></div>
   <div id="v9Toast" class="v9-toast hidden" role="status" aria-live="polite"></div>
 
-  <script src="/web/v9/vendor/echarts.min.js?v=4.4.0" defer></script>
-  <script src="/web/v9/vendor/quiet-evidence-bundle.js?v=4.4.0" defer></script>
-  <script src="/web/v9/vendor/echarts-layout-defaults.js?v=4.4.0" defer></script>
-  <script src="/web/v9/vendor/echarts-quiet-adapter.js?v=4.4.0" defer></script>
+  <!-- AGY_BUNDLE_DEFER -->
+  <script src="/web/v9/dist/v9_vendor.6e33bb74.min.js?v=4.4.0" defer></script>
   <script src="/web/demo_snapshot.js?v=4.4.0" defer></script>
-  <script src="/web/gallery_select.js?v=4.4.0" defer></script>
-  <script src="/web/sheet_builder.js?v=4.4.0" defer></script>
-  <script src="/web/v9/v9_state.js?v=4.4.0" defer></script>
-  <script src="/web/v9/v9_table_sort.js?v=4.4.0" defer></script>
-  <script src="/web/v9/v9_spark_bars.js?v=4.4.0" defer></script>
-  <script src="/web/v9/v9_caliper_bars.js?v=4.4.0" defer></script>
-  <script src="/web/v9/v9_demo_docs.js?v=4.4.0" defer></script>
-  <script src="/web/v9/v9_demo_quota.js?v=4.4.0" defer></script>
-  <script src="/web/v9/v9_demo_recent.js?v=4.4.0" defer></script>
-  <script src="/web/v9/v9_demo_adapter.js?v=4.4.0" defer></script>
-  <script src="/web/v9/v9_catalog_banner.js?v=4.4.0" defer></script>
-  <script src="/web/v9/v9_billing.js?v=4.4.0" defer></script>
-  <script src="/web/v9/v9_burndown.js?v=4.4.0" defer></script>
-  <script src="/web/v9/v9_charts.js?v=4.4.0" defer></script>
-  <script src="/web/v9/v9_heatmap.js?v=4.4.0" defer></script>
-  <script src="/web/v9/v9_project_view.js?v=4.4.0" defer></script>
-  <script src="/web/v9/v9_quota_cards.js?v=4.4.0" defer></script>
-  <script src="/web/v9/v9_budget_limits.js?v=4.4.0" defer></script>
-  <script src="/web/v9/v9_errors_card.js?v=4.4.0" defer></script>
-  <script src="/web/v9/v9_live_quota.js?v=4.4.0" defer></script>
-  <script src="/web/v9/v9_analytics.js?v=4.4.0" defer></script>
-  <script src="/web/v9/v9_hierarchy.js?v=4.4.0" defer></script>
-  <script src="/web/v9/v9_markdown.js?v=4.4.0" defer></script>
-  <script src="/web/v9/v9_workspace.js?v=4.4.0" defer></script>
-  <script src="/web/v9/v9_gallery.js?v=4.4.0" defer></script>
-  <script src="/web/v9/v9_lightbox.js?v=4.4.0" defer></script>
-  <script src="/web/v9/v9_relay_helpers.js?v=4.4.0" defer></script>
-  <script src="/web/v9/v9_relay.js?v=4.4.0" defer></script>
-  <script src="/web/v9/v9_app.js?v=4.4.0" defer></script>
+  <script src="/web/v9/dist/v9_gallery_tools.cc494492.min.js?v=4.4.0" defer></script>
+  <script src="/web/v9/dist/v9_studio_js.393716ab.min.js?v=4.4.0" defer></script>
+  <!-- /AGY_BUNDLE_DEFER -->
 </body>
 </html>

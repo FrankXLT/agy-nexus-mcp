@@ -799,8 +799,8 @@ def test_v403_budgets_pwa_assets_no_pictographs_and_workflows() -> None:
     assert "v9/v9_tables_and_rail.css" in web_routes.PWA_ASSETS
     sw_txt = (WEB_DIR / "sw.js").read_text(encoding="utf-8")
     assert f'CACHE_NAME = "agy-nexus-v{__version__}"' in sw_txt
-    assert f"v9/v9_table_sort.js?v={__version__}" in sw_txt
-    assert f"v9/v9_tables_and_rail.css?v={__version__}" in sw_txt
+    assert re.search(rf"v9/dist/v9_studio_js\.[0-9a-f]{{8}}\.min\.js\?v={re.escape(__version__)}", sw_txt)
+    assert re.search(rf"v9/dist/v9_studio_css\.[0-9a-f]{{8}}\.min\.css\?v={re.escape(__version__)}", sw_txt)
     assert (WEB_DIR / "index.html").read_text(encoding="utf-8") == (V9_DIR / "index.html").read_text(encoding="utf-8")
 
     wf_txt = (REPO_ROOT / "docs" / "WORKFLOWS.md").read_text(encoding="utf-8")

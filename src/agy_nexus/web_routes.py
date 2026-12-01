@@ -26,40 +26,33 @@ from agy_nexus.web_boot import (
 _JS = b"application/javascript; charset=utf-8"
 _CSS = b"text/css; charset=utf-8"
 _PNG = b"image/png"
+_JSON_UTF8 = b"application/json; charset=utf-8"
+_DIST_ASSET_RE = re.compile(r"^v9/dist/(?:bundle_manifest\.json|[A-Za-z0-9_.-]+\.min\.(js|css))$")
 
 PWA_ASSETS: dict[str, bytes] = {
     **{k: _CSS for k in (
-        "styles.css", "workspace.css", "gallery_page.css", "v9/v9_layers.css", "v9/v9_shell.css",
-        "v9/v9_rail.css", "v9/v9_analytics.css", "v9/v9_quota_cards.css", "v9/v9_live_quota.css",
-        "v9/v9_workspace.css", "v9/v9_tables_and_rail.css", "v9/v9_catalog_banner.css", "v9/v9_relay.css",
+        "gallery_page.css", "v9/v9_layers.css", "v9/v9_palettes.css", "v9/v9_shell.css", "v9/v9_rail.css",
+        "v9/v9_analytics.css", "v9/v9_quota_cards.css", "v9/v9_live_quota.css", "v9/v9_workspace.css",
+        "v9/v9_tables_and_rail.css", "v9/v9_catalog_banner.css", "v9/v9_settings.css", "v9/v9_relay.css",
         "v9/vendor/quiet-ui-tokens.css", "v9/vendor/quiet-evidence-bundle.css",
     )},
     **{k: _JS for k in (
-        "palettes.js", "demo_snapshot.js", "demo_data.js", "charts.js", "hierarchy.js", "health.js",
-        "app.js", "heatmap.js", "workspace_resizer.js", "uploads.js", "explorer.js", "gallery_select.js",
-        "gallery_view.js", "gallery_page.js", "sheet_builder.js", "markdown_renderer.js", "sw.js",
-        "v9/v9_auth_boot.js", "v9/v9_state.js", "v9/v9_table_sort.js", "v9/v9_spark_bars.js",
-        "v9/v9_caliper_bars.js", "v9/v9_demo_docs.js", "v9/v9_demo_quota.js", "v9/v9_demo_recent.js",
-        "v9/v9_demo_adapter.js", "v9/v9_catalog_banner.js", "v9/v9_billing.js",
-        "v9/v9_burndown.js", "v9/v9_charts.js", "v9/v9_heatmap.js", "v9/v9_quota_cards.js",
-        "v9/v9_budget_limits.js", "v9/v9_errors_card.js", "v9/v9_live_quota.js",
-        "v9/v9_analytics.js", "v9/v9_project_view.js", "v9/v9_hierarchy.js", "v9/v9_markdown.js",
-        "v9/v9_workspace.js", "v9/v9_gallery.js", "v9/v9_lightbox.js", "v9/v9_relay_helpers.js",
-        "v9/v9_relay.js", "v9/v9_app.js", "v9/vendor/echarts.min.js",
-        "v9/vendor/quiet-evidence-bundle.js", "v9/vendor/echarts-layout-defaults.js",
-        "v9/vendor/echarts-layers.js", "v9/vendor/echarts-schedule-heatmap.js",
-        "v9/vendor/echarts-quiet-adapter.js",
+        "demo_snapshot.js", "gallery_select.js", "gallery_page.js", "sheet_builder.js", "sw.js", "v9/v9_auth_boot.js",
+        "v9/v9_state.js", "v9/v9_table_sort.js", "v9/v9_spark_bars.js", "v9/v9_caliper_bars.js", "v9/v9_demo_docs.js",
+        "v9/v9_demo_quota.js", "v9/v9_demo_recent.js", "v9/v9_demo_adapter.js", "v9/v9_catalog_banner.js",
+        "v9/v9_billing.js", "v9/v9_burndown.js", "v9/v9_charts.js", "v9/v9_heatmap.js", "v9/v9_quota_cards.js",
+        "v9/v9_budget_limits.js", "v9/v9_settings.js", "v9/v9_about_modal.js", "v9/v9_errors_card.js",
+        "v9/v9_live_quota.js", "v9/v9_analytics.js", "v9/v9_project_view.js", "v9/v9_hierarchy.js",
+        "v9/v9_markdown.js", "v9/v9_workspace.js", "v9/v9_gallery.js", "v9/v9_lightbox.js", "v9/v9_relay_helpers.js",
+        "v9/v9_relay.js", "v9/v9_app.js", "v9/vendor/echarts.min.js", "v9/vendor/quiet-evidence-bundle.js",
+        "v9/vendor/echarts-layout-defaults.js", "v9/vendor/echarts-quiet-adapter.js",
     )},
-    **{k: _PNG for k in (
-        "icon-192.png", "icon-512.png", "demo_thumb_desktop.png", "demo_thumb_workspace.png",
-        "demo_thumb_foldable.png", "demo_thumb_mobile.png", "demo_thumb_health.png",
-    )},
+    **{k: _PNG for k in ("icon-192.png", "icon-512.png", "demo_thumb_desktop.png", "demo_thumb_workspace.png", "demo_thumb_foldable.png", "demo_thumb_mobile.png", "demo_thumb_health.png")},
     "v9/index.html": b"text/html; charset=utf-8",
     "manifest.webmanifest": b"application/manifest+json; charset=utf-8",
     "icon.svg": b"image/svg+xml",
     "v9/vendor/THIRD_PARTY_LICENSES.txt": b"text/plain; charset=utf-8",
 }
-
 
 _ASSET_HASH_SUFFIXES: frozenset[str] = frozenset({".html", ".js", ".css", ".webmanifest"})
 _AUTH_BODY_MAX_BYTES = 4096
@@ -74,6 +67,25 @@ _STATS_CACHE: dict[tuple[Any, ...], tuple[float, bytes]] = {}
 _STATS_CACHE_GEN: int = 0
 
 
+def _dist_asset_mime(rel_name: str) -> bytes | None:
+    if not (m := _DIST_ASSET_RE.fullmatch(rel_name)):
+        return None
+    return _JSON_UTF8 if rel_name == "v9/dist/bundle_manifest.json" else (_JS if m.group(1) == "js" else _CSS)
+
+
+def _discover_dist_assets(web_dir: Path) -> dict[str, bytes]:
+    """Discover built v9/dist/*.min.(js|css) bundles and bundle_manifest.json under web_dir."""
+    found: dict[str, bytes] = {}
+    try:
+        if (dist_dir := web_dir / "v9" / "dist").is_dir() and not dist_dir.is_symlink():
+            for entry in sorted(dist_dir.iterdir(), key=lambda p: p.name):
+                if entry.is_file() and not entry.is_symlink() and (mime := _dist_asset_mime(f"v9/dist/{entry.name}")):
+                    found[f"v9/dist/{entry.name}"] = mime
+    except OSError:
+        pass
+    return found
+
+
 def _resolve_path_str(path: Path | str) -> str:
     try:
         return str(Path(path).expanduser().resolve())
@@ -86,16 +98,20 @@ def _compute_web_asset_tag(web_dir: Path) -> str:
     digest = hashlib.sha256()
     try:
         if (root := web_dir.resolve()).is_dir():
-            rel_files = sorted(((p.relative_to(root).as_posix(), p) for p in root.rglob("*") if p.is_file() and not p.is_symlink() and p.suffix.lower() in _ASSET_HASH_SUFFIXES), key=lambda x: x[0])
+            rel_files = sorted(((rel, p) for p in root.rglob("*") if p.is_file() and not p.is_symlink() and ((rel := p.relative_to(root).as_posix()) == "v9/dist/bundle_manifest.json" or p.suffix.lower() in _ASSET_HASH_SUFFIXES)), key=lambda x: x[0])
             for rel, path in rel_files:
                 if rel != "sw.js":
-                    digest.update(rel.encode("utf-8") + b"\x00" + path.read_bytes() + b"\x00")
+                    try:
+                        digest.update(rel.encode("utf-8") + b"\x00" + path.read_bytes() + b"\x00")
+                    except OSError:
+                        continue
     except OSError:
         pass
     return f"{__version__}-{digest.hexdigest()[:10]}"
 
 
 _DEFAULT_WEB_DIR = resolve_package_resource_dir("web", __file__)
+PWA_ASSETS.update(_discover_dist_assets(_DEFAULT_WEB_DIR))
 _DEFAULT_WEB_KEY = _resolve_path_str(_DEFAULT_WEB_DIR)
 _WEB_ASSET_TAG: str = _compute_web_asset_tag(_DEFAULT_WEB_DIR)
 _WEB_ASSET_TAG_CACHE[_DEFAULT_WEB_KEY] = _WEB_ASSET_TAG
@@ -142,20 +158,13 @@ def clear_web_stats_cache() -> None:
         _STATS_CACHE_GEN += 1
 
 
-def _build_stats_cache_key(
-    period_val: str, timeframe_val: str, horizon_val: str, offset_val: int,
-    anchor_val: str, project_id_val: str, include_ascii_val: bool, compact_sessions_val: bool,
-) -> tuple[Any, ...]:
+def _build_stats_cache_key(period_val: str, timeframe_val: str, horizon_val: str, offset_val: int, anchor_val: str, project_id_val: str, include_ascii_val: bool, compact_sessions_val: bool) -> tuple[Any, ...]:
     snap_file, cal_file = Path(AGY_BG_DIR) / "live_quota_snapshot.json", Path(AGY_DATA_DIR) / "quota_calibrator.json"
     try:
         snap_mtime_ns: int | None = snap_file.stat().st_mtime_ns
     except OSError:
         snap_mtime_ns = None
-    return (
-        period_val.lower(), timeframe_val.lower(), horizon_val.lower(), offset_val, anchor_val, project_id_val, include_ascii_val, compact_sessions_val,
-        _resolve_path_str(AGY_DATA_DIR), _resolve_path_str(AGY_BRAIN_DIR), _resolve_path_str(AGY_DB_FILE), _resolve_path_str(AGY_CONFIG_DIR),
-        _resolve_path_str(AGY_BG_DIR), _resolve_path_str(snap_file), _resolve_path_str(cal_file), snap_mtime_ns,
-    )
+    return (period_val.lower(), timeframe_val.lower(), horizon_val.lower(), offset_val, anchor_val, project_id_val, include_ascii_val, compact_sessions_val, _resolve_path_str(AGY_DATA_DIR), _resolve_path_str(AGY_BRAIN_DIR), _resolve_path_str(AGY_DB_FILE), _resolve_path_str(AGY_CONFIG_DIR), _resolve_path_str(AGY_BG_DIR), _resolve_path_str(snap_file), _resolve_path_str(cal_file), snap_mtime_ns)
 
 
 def _stats_cache_get(cache_key: tuple[Any, ...]) -> bytes | None:
@@ -206,33 +215,21 @@ async def _send_raw(send: Any, status: int, headers: list[tuple[bytes, bytes]], 
     await send({"type": "http.response.body", "body": b"" if method == "HEAD" else body_b})
 
 
-async def _send_typed_bytes(
-    send: Any, status: int, ctype: bytes, body_b: bytes, cache_control: bytes,
-    extra_headers: list[tuple[bytes, bytes]] | None = None, req_headers: list[tuple[bytes, bytes]] | None = None, method: str = "GET",
-) -> None:
+async def _send_typed_bytes(send: Any, status: int, ctype: bytes, body_b: bytes, cache_control: bytes, extra_headers: list[tuple[bytes, bytes]] | None = None, req_headers: list[tuple[bytes, bytes]] | None = None, method: str = "GET") -> None:
     body_out, comp_hdrs = maybe_compress_body(body_b, ctype, req_headers or [])
     hdrs = [(b"content-type", ctype), (b"content-length", str(len(body_out)).encode("ascii")), (b"cache-control", cache_control), (b"x-content-type-options", b"nosniff"), *comp_hdrs, *(extra_headers or ())]
     await _send_raw(send, status, hdrs, body_out, method)
 
 
-async def _send_json_bytes(
-    send: Any, status: int, body_b: bytes, extra_headers: list[tuple[bytes, bytes]] | None = None,
-    req_headers: list[tuple[bytes, bytes]] | None = None, method: str = "GET",
-) -> None:
+async def _send_json_bytes(send: Any, status: int, body_b: bytes, extra_headers: list[tuple[bytes, bytes]] | None = None, req_headers: list[tuple[bytes, bytes]] | None = None, method: str = "GET") -> None:
     await _send_typed_bytes(send, status, b"application/json", body_b, b"no-store, no-cache, private", extra_headers=extra_headers, req_headers=req_headers, method=method)
 
 
-async def _send_json_resp(
-    send: Any, status: int, payload: dict[str, Any], extra_headers: list[tuple[bytes, bytes]] | None = None,
-    req_headers: list[tuple[bytes, bytes]] | None = None, method: str = "GET",
-) -> None:
+async def _send_json_resp(send: Any, status: int, payload: dict[str, Any], extra_headers: list[tuple[bytes, bytes]] | None = None, req_headers: list[tuple[bytes, bytes]] | None = None, method: str = "GET") -> None:
     await _send_json_bytes(send, status, json.dumps(payload).encode("utf-8"), extra_headers=extra_headers, req_headers=req_headers, method=method)
 
 
-async def _send_html_bytes(
-    send: Any, status: int, body_b: bytes, extra_headers: list[tuple[bytes, bytes]] | None = None,
-    req_headers: list[tuple[bytes, bytes]] | None = None, method: str = "GET", cache_control: bytes = b"no-store, no-cache, must-revalidate",
-) -> None:
+async def _send_html_bytes(send: Any, status: int, body_b: bytes, extra_headers: list[tuple[bytes, bytes]] | None = None, req_headers: list[tuple[bytes, bytes]] | None = None, method: str = "GET", cache_control: bytes = b"no-store, no-cache, must-revalidate") -> None:
     await _send_typed_bytes(send, status, b"text/html; charset=utf-8", body_b, cache_control, extra_headers=extra_headers, req_headers=req_headers, method=method)
 
 
@@ -333,10 +330,11 @@ async def _serve_static_or_media(
         return True
 
     asset_name = req_path.rsplit("/web/", 1)[-1]
-    if asset_name in PWA_ASSETS and (asset_path := web_dir / asset_name).is_file():
+    asset_mime = PWA_ASSETS.get(asset_name) or _dist_asset_mime(asset_name)
+    if asset_mime is not None and (asset_path := web_dir / asset_name).is_file():
         asset_tag = _get_web_asset_tag(web_dir)
         asset_bytes = _render_tagged_sw(asset_path, asset_tag) if asset_name == "sw.js" else asset_path.read_bytes()
-        st_code, resp_hdrs, resp_body = build_static_asset_response(asset_name, asset_bytes, raw_qs.encode("latin-1", errors="ignore"), req_headers or [], asset_tag, PWA_ASSETS[asset_name])
+        st_code, resp_hdrs, resp_body = build_static_asset_response(asset_name, asset_bytes, raw_qs.encode("latin-1", errors="ignore"), req_headers or [], asset_tag, asset_mime)
         await _send_raw(send, st_code, resp_hdrs, resp_body, method)
         return True
     if "/api/" not in req_path:
@@ -444,10 +442,7 @@ async def _handle_gallery_request(req_path: str, method: str, send: Any, headers
     return True
 
 
-async def handle_web_request(
-    scope: dict[str, Any], receive: Any, send: Any, web_dir: Path,
-    req_path: str, method: str, headers: list[tuple[bytes, bytes]], raw_qs: str = "",
-) -> bool:
+async def handle_web_request(scope: dict[str, Any], receive: Any, send: Any, web_dir: Path, req_path: str, method: str, headers: list[tuple[bytes, bytes]], raw_qs: str = "") -> bool:
     """Handle /web static assets, auth verify, media endpoints, and Overwatch JSON APIs."""
     t0, clean_path = time.time(), req_path.rstrip("/")
     if method in ("GET", "HEAD") and clean_path == "":

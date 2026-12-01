@@ -103,16 +103,19 @@
     return chart;
   }
 
-  function themeSpec() {
+  function readThemeTokens() {
+    const surface = V9.cssVar("--bg-surface", "#FFFFFF");
     return {
-      text: V9.cssVar("--text-primary", "#0F172A"),
-      sub: V9.cssVar("--text-secondary", "#334155"),
-      muted: V9.cssVar("--text-muted", "#475569"),
-      grid: V9.cssVar("--border-hairline", "#E2E8F0"),
-      spine: V9.cssVar("--border-strong", "#CBD5E1"),
-      surface: V9.cssVar("--bg-surface", "#FFFFFF"),
+      text: V9.cssVar("--text-primary", "#0F172A"), sub: V9.cssVar("--text-secondary", "#334155"),
+      muted: V9.cssVar("--text-muted", "#475569"), grid: V9.cssVar("--border-hairline", "#E2E8F0"),
+      spine: V9.cssVar("--border-strong", "#CBD5E1"), surface, barSeam: V9.cssVar("--v9-bar-seam", surface),
       elev: V9.cssVar("--bg-elevated", "#F8FAFC"),
-      danger: V9.cssVar("--status-danger", "#B91C1C"),
+      danger: V9.cssVar("--v9-alert-brick", V9.cssVar("--status-danger", "#B91C1C")),
+      accent: V9.cssVar("--v9-accent-focus", V9.cssVar("--accent-primary", "#2563EB")),
+      heat1: V9.cssVar("--v9-heat-1", "#DBEAFE"), heat2: V9.cssVar("--v9-heat-2", "#93C5FD"),
+      heat3: V9.cssVar("--v9-heat-3", "#2563EB"), heat4: V9.cssVar("--v9-heat-4", "#1E3A8A"),
+      chart1: V9.cssVar("--v9-chart-1", "#2563EB"), chart2: V9.cssVar("--v9-chart-2", "#0D9488"),
+      chart3: V9.cssVar("--v9-chart-3", "#6D28D9"),
     };
   }
 
@@ -169,8 +172,10 @@
     return s;
   }
 
-  function buildStackedSeriesList(keys, layersObj, labelsMap, colorsMap, soloKey) {
+  function buildStackedSeriesList(keys, layersObj, labelsMap, colorsMap, soloKey, tokens) {
     const activeKeys = soloKey ? keys.filter((k) => k === soloKey) : keys;
+    const t = tokens || readThemeTokens();
+    const seamColor = t.barSeam || t.surface || "#FFFFFF";
     return activeKeys.map((k, idx) => ({
       name: labelsMap[k] || k,
       type: "bar",
@@ -178,7 +183,7 @@
       large: true,
       barMaxWidth: 28,
       emphasis: { focus: "series" },
-      itemStyle: { color: colorsMap[k] || V9.getSeriesColor(idx), borderRadius: [1, 1, 0, 0] },
+      itemStyle: { color: colorsMap[k] || V9.getSeriesColor(idx), borderColor: seamColor, borderWidth: 1, borderRadius: [1, 1, 0, 0] },
       data: Array.isArray(layersObj[k]) ? layersObj[k] : [],
     }));
   }
@@ -251,7 +256,7 @@
       mColors[k] = V9.getSeriesColor(idx);
     });
     if (V9.state.soloModel && !mKeys.includes(V9.state.soloModel)) V9.state.soloModel = "";
-    const optModel = makeStackedBarOption(mBinned.dates, buildStackedSeriesList(mKeys, mBinned.layers, mLabels, mColors, V9.state.soloModel), unit, t, fullW);
+    const optModel = makeStackedBarOption(mBinned.dates, buildStackedSeriesList(mKeys, mBinned.layers, mLabels, mColors, V9.state.soloModel, t), unit, t, fullW);
     optModel.yUnit = `model_${unit}`;
 
     const sSeries = b.subagent_series || {};
@@ -263,7 +268,7 @@
     const sColors = {};
     sKeys.forEach((k, idx) => { sColors[k] = V9.getSeriesColor(idx); });
     if (V9.state.soloSubagent && !sKeys.includes(V9.state.soloSubagent)) V9.state.soloSubagent = "";
-    const optSub = makeStackedBarOption(sBinned.dates, buildStackedSeriesList(sKeys, sBinned.layers, {}, sColors, V9.state.soloSubagent), unit, t, fullW);
+    const optSub = makeStackedBarOption(sBinned.dates, buildStackedSeriesList(sKeys, sBinned.layers, {}, sColors, V9.state.soloSubagent, t), unit, t, fullW);
     optSub.yUnit = `subagent_${unit}`;
 
     let optProj;
@@ -287,7 +292,7 @@
         if (Array.isArray(arr)) pRawLayers[p.project_id] = arr;
       });
       const pBinned = binSeriesForDisplay(pHier.dates || mSeries.dates || [], pRawLayers, pKeys);
-      optProj = makeStackedBarOption(pBinned.dates, buildStackedSeriesList(pKeys, pBinned.layers, pLabels, pColors, ""), unit, t, fullW);
+      optProj = makeStackedBarOption(pBinned.dates, buildStackedSeriesList(pKeys, pBinned.layers, pLabels, pColors, "", t), unit, t, fullW);
       optProj.yUnit = `project_${unit}`;
     }
 
@@ -404,7 +409,7 @@
       V9.Burndown?.dispose?.();
       return;
     }
-    const t = themeSpec();
+    const t = readThemeTokens();
     const host1 = document.getElementById("v9ModelChart");
     const cadHost = document.getElementById("v9CadenceChart");
     const fullW = Math.max(280, Math.round((host1 && host1.clientWidth) || (window.innerWidth - 48)));
@@ -476,5 +481,11 @@
     V9.Burndown?.dispose?.();
   }
 
-  V9.Charts = { renderAllCharts, syncChartsOnLayout, disposeAll, scheduleRealign, highlightSeries };
+  if (typeof window.addEventListener === "function") {
+    window.addEventListener("v9-palette-changed", () => {
+      if (V9.state && V9.state.bundle && (!V9.state.surfaceView || V9.state.surfaceView === "analytics")) scheduleRealign();
+    });
+  }
+
+  V9.Charts = { renderAllCharts, syncChartsOnLayout, disposeAll, scheduleRealign, highlightSeries, readThemeTokens };
 })();

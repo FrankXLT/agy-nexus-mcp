@@ -304,30 +304,51 @@ def test_get_session_context_budget_thresholds() -> None:
 
 
 def test_markdown_renderer_js_image_link_and_sanitizer() -> None:
-    """Verify Node.js execution of markdown_renderer.js renders images before links and sanitizes dangerous HTML."""
+    """Verify Node.js execution of v9_markdown.js renders images before links and sanitizes dangerous URLs/HTML."""
     js_test_code = """
-    const MarkdownRenderer = require('./web/markdown_renderer.js');
-    const mdImg = '![Alt Figure](https://example.com/fig.png)';
-    const outImg = MarkdownRenderer.renderMarkdown(mdImg);
-    if (!outImg.includes('<figure class="editorial-figure"><img src="https://example.com/fig.png"') || outImg.includes('!<a')) {
-      console.error('Image rendered as link instead of figure:', outImg);
+    const fs = require('fs');
+    const vm = require('vm');
+    const docEl = { innerHTML: '', querySelectorAll: () => [] };
+    const metaEl = { textContent: '' };
+    const ctx = {
+      window: {
+        location: { hostname: 'localhost', pathname: '/web', search: '', hash: '' },
+        history: { replaceState: () => {} }, innerWidth: 1440, AgyV9: {},
+      },
+      document: {
+        documentElement: { setAttribute: () => {} },
+        getElementById: (id) => (id === 'v9DocContent' ? docEl : (id === 'v9DocMeta' ? metaEl : null)),
+      },
+      localStorage: { getItem: () => null, setItem: () => {}, removeItem: () => {} },
+      sessionStorage: { getItem: () => null, setItem: () => {} },
+      DOMParser: class { parseFromString(html) { return { body: { querySelectorAll: () => [], innerHTML: html } }; } },
+      URLSearchParams,
+    };
+    vm.runInNewContext(fs.readFileSync('web/v9/v9_state.js', 'utf-8'), ctx);
+    vm.runInNewContext(fs.readFileSync('web/v9/v9_markdown.js', 'utf-8'), ctx);
+    const MD = ctx.window.AgyV9.Markdown;
+
+    MD.renderDocument({ rel_path: 'img.md', content: '![Alt Figure](https://example.com/fig.png)' }, {});
+    const outImg = docEl.innerHTML;
+    if (!outImg.includes('<img class="v9-md-img" src="https://example.com/fig.png"') || outImg.includes('!<a')) {
+      console.error('Image rendered as link instead of img:', outImg);
       process.exit(1);
     }
-    const mdLink = '[Click Here](https://example.com/page)';
-    const outLink = MarkdownRenderer.renderMarkdown(mdLink);
+    MD.renderDocument({ rel_path: 'link.md', content: '[Click Here](https://example.com/page)' }, {});
+    const outLink = docEl.innerHTML;
     if (!outLink.includes('<a href="https://example.com/page"') || !outLink.includes('Click Here')) {
       console.error('Link rendering failed:', outLink);
       process.exit(2);
     }
-    const xss = '<img src=x onerror=alert(1)><iframe src="javascript:alert(2)"></iframe>';
-    const outSan = MarkdownRenderer.sanitizeHtml(xss);
-    if (outSan.includes('onerror') || outSan.includes('iframe') || outSan.includes('javascript:')) {
-      console.error('Sanitizer failed to strip XSS:', outSan);
+    const xss = '<img src=x onerror=alert(1)><iframe src="javascript:alert(2)"></iframe>[bad](javascript:alert(3))';
+    MD.renderDocument({ rel_path: 'xss.md', content: xss }, {});
+    const outRendered = docEl.innerHTML;
+    if (outRendered.includes('<img') || outRendered.includes('<iframe') || outRendered.includes('href="javascript:')) {
+      console.error('Rendered Markdown failed to neutralize XSS:', outRendered);
       process.exit(3);
     }
-    const outRendered = MarkdownRenderer.renderMarkdown(xss);
-    if (outRendered.includes('onerror') || outRendered.includes('iframe') || outRendered.includes('javascript:')) {
-      console.error('Rendered Markdown failed to strip XSS:', outRendered);
+    if (MD.sanitizeUrl('javascript:alert(2)', true) !== '' || MD.sanitizeUrl('/../etc/passwd', false) !== '') {
+      console.error('sanitizeUrl failed to reject unsafe URL');
       process.exit(4);
     }
     console.log('OK');
@@ -338,23 +359,43 @@ def test_markdown_renderer_js_image_link_and_sanitizer() -> None:
 
 
 def test_v301_markdown_renderer_article_and_svg_preserved() -> None:
-    """Verify markdown_renderer.js ALLOWED_TAGS preserves article, section, header, and svg tags."""
+    """Verify v9_markdown.js ALLOWED_TAGS preserves editorial semantic blocks, strips unsafe tags, and renders prose."""
     js_test_code = """
-    const MarkdownRenderer = require('./web/markdown_renderer.js');
-    const inputHtml = '<article class="editorial-article"><header><h1>Doc</h1></header><section><p>Text</p><svg viewBox="0 0 100 100"><path d="M10 10 H 90 V 90 H 10 Z" fill="red"/></svg></section></article>';
-    const sanitized = MarkdownRenderer.sanitizeHtml(inputHtml);
-    if (!sanitized.includes('<article class="editorial-article">')) {
-      console.error('Article tag was removed by sanitizer:', sanitized);
-      process.exit(1);
+    const fs = require('fs');
+    const vm = require('vm');
+    const mdSrc = fs.readFileSync('web/v9/v9_markdown.js', 'utf-8');
+    for (const tag of ['H1', 'P', 'A', 'IMG', 'TABLE', 'BLOCKQUOTE', 'ASIDE', 'PRE', 'CODE']) {
+      if (!mdSrc.includes(`"${tag}"`)) {
+        console.error('Missing semantic ALLOWED_TAG:', tag);
+        process.exit(1);
+      }
     }
-    if (!sanitized.includes('<svg') || !sanitized.includes('<path')) {
-      console.error('SVG elements removed by sanitizer:', sanitized);
-      process.exit(2);
+    for (const badTag of ['SCRIPT', 'IFRAME', 'OBJECT', 'EMBED']) {
+      if (mdSrc.includes(`"${badTag}"`)) {
+        console.error('Dangerous tag found in ALLOWED_TAGS:', badTag);
+        process.exit(2);
+      }
     }
-    const md = '# Sample\\n\\nSome paragraph content.\\n';
-    const editorialHtml = MarkdownRenderer.renderMarkdownToEditorialHtml(md);
-    if (!editorialHtml.includes('<article class="editorial-article">') || !editorialHtml.includes('Sample')) {
-      console.error('renderMarkdownToEditorialHtml wiped content:', editorialHtml);
+    const docEl = { innerHTML: '', querySelectorAll: () => [] };
+    const ctx = {
+      window: {
+        location: { hostname: 'localhost', pathname: '/web', search: '', hash: '' },
+        history: { replaceState: () => {} }, innerWidth: 1440, AgyV9: {},
+      },
+      document: {
+        documentElement: { setAttribute: () => {} },
+        getElementById: (id) => (id === 'v9DocContent' ? docEl : null),
+      },
+      localStorage: { getItem: () => null, setItem: () => {}, removeItem: () => {} },
+      sessionStorage: { getItem: () => null, setItem: () => {} },
+      DOMParser: class { parseFromString(html) { return { body: { querySelectorAll: () => [], innerHTML: html } }; } },
+      URLSearchParams,
+    };
+    vm.runInNewContext(fs.readFileSync('web/v9/v9_state.js', 'utf-8'), ctx);
+    vm.runInNewContext(mdSrc, ctx);
+    ctx.window.AgyV9.Markdown.renderDocument({ rel_path: 'sample.md', content: '# Sample\\n\\nSome paragraph content.\\n' }, {});
+    if (!docEl.innerHTML.includes('<h1>Sample</h1>') || !docEl.innerHTML.includes('<p>Some paragraph content.</p>')) {
+      console.error('renderDocument failed:', docEl.innerHTML);
       process.exit(3);
     }
     console.log('OK');

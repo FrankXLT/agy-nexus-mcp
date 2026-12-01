@@ -404,7 +404,9 @@ def test_css_disabled_rule_html_parity_and_popover_nesting() -> None:
     assert 480 < len(v9_html.splitlines()) <= 500
     assert 'id="v9LiveQuotaCard"' in v9_html and "v9BurndownMeta" not in v9_html and "v9-bd-foot" not in v9_html
     bell_m = re.search(r'id="v9NoticeBtn"[\s\S]*?<svg[\s\S]*?</svg>', v9_html)
-    assert bell_m and "M12 6A4 4 0 0 0 4 6" in bell_m.group(0) and "<circle" not in bell_m.group(0)
+    bell_sym = re.search(r'<symbol id="fa-bell"[\s\S]*?</symbol>', v9_html)
+    assert bell_m and 'href="#fa-bell"' in bell_m.group(0) and "<circle" not in bell_m.group(0)
+    assert bell_sym and "<path" in bell_sym.group(0) and "<circle" not in bell_sym.group(0)
 
     class _NestingParser(HTMLParser):
         def __init__(self) -> None:

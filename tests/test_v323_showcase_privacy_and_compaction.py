@@ -76,7 +76,10 @@ def test_v323_showcase_zero_private_strings_and_hash_leak_guard() -> None:
 
     check_files = [
         REPO_ROOT / "README.md",
-        WEB_DIR / "demo_data.js",
+        WEB_DIR / "v9" / "v9_demo_adapter.js",
+        WEB_DIR / "v9" / "v9_demo_docs.js",
+        WEB_DIR / "v9" / "v9_demo_quota.js",
+        WEB_DIR / "v9" / "v9_demo_recent.js",
         WEB_DIR / "demo_snapshot.js",
         SCRIPTS_DIR / "export_depersonalized_showcase.py",
         Path(__file__),
@@ -104,7 +107,7 @@ def test_v323_showcase_zero_private_strings_and_hash_leak_guard() -> None:
 
     live_brain_root = Path.home() / ".gemini" / "antigravity" / "brain"
     real_cids = {d.name.lower() for d in live_brain_root.iterdir() if d.is_dir() and len(d.name) == 36} if live_brain_root.is_dir() else set()
-    for fp in (REPO_ROOT / "README.md", WEB_DIR / "demo_data.js", WEB_DIR / "demo_snapshot.js"):
+    for fp in (REPO_ROOT / "README.md", WEB_DIR / "v9" / "v9_demo_adapter.js", WEB_DIR / "demo_snapshot.js"):
         txt = fp.read_text(encoding="utf-8")
         assert "oss-service-" not in txt, f"Unmapped fallback oss-service-* found in {fp.name}"
         low_txt = txt.lower()
@@ -153,7 +156,7 @@ def test_v323_showcase_asset_parity_readme_and_modular_budgets() -> None:
     """Verify PWA/SW/HTML registration of showcase files, 40-col quick lines, and <=500L/<=100L budgets."""
     for p in (
         REPO_ROOT / "README.md",
-        WEB_DIR / "demo_data.js",
+        WEB_DIR / "v9" / "v9_demo_adapter.js",
         WEB_DIR / "demo_snapshot.js",
         SCRIPTS_DIR / "export_depersonalized_showcase.py",
         Path(__file__),
@@ -263,11 +266,19 @@ def test_v323_markdown_renderer_and_compact_markdown_bounds() -> None:
         comp = _compact_markdown(big_md, max_chars=cap, source_hint="brain:task.md")
         assert len(comp) <= cap, f"_compact_markdown exceeded max_chars={cap} ({len(comp)} chars)"
 
-    js_path = WEB_DIR / "markdown_renderer.js"
+    state_js = WEB_DIR / "v9" / "v9_state.js"
+    md_js = WEB_DIR / "v9" / "v9_markdown.js"
     node_script = (
-        f"const mr = require({json.dumps(str(js_path))}); "
-        f"const out = mr.renderMarkdown('[a](java\\tscript:alert(1)) ![b](\\x01javascript:alert(2)) [c](data:image/svg+xml,<svg/>) [ok](https://example.invalid)'); "
-        f"if (/javascript:|vbscript:|data:image\\/svg\\+xml/i.test(out) || !out.includes('https://example.invalid')) process.exit(2);"
+        f"const fs = require('fs'), vm = require('vm'); "
+        f"const docEl = {{ innerHTML: '', querySelectorAll: () => [] }}; "
+        f"const ctx = {{ window: {{ location: {{ hostname: 'example.github.io', pathname: '/agy-nexus-mcp/', search: '', hash: '' }}, history: {{ replaceState: () => {{}} }}, innerWidth: 1440, AgyV9: {{}} }}, document: {{ documentElement: {{ setAttribute: () => {{}} }}, getElementById: (id) => (id === 'v9DocContent' ? docEl : null) }}, localStorage: {{ getItem: () => null, setItem: () => {{}}, removeItem: () => {{}} }}, sessionStorage: {{ getItem: () => null, setItem: () => {{}} }}, DOMParser: class {{ parseFromString(h) {{ return {{ body: {{ querySelectorAll: () => [], innerHTML: h }} }}; }} }}, URLSearchParams }}; "
+        f"vm.runInNewContext(fs.readFileSync({json.dumps(str(state_js))}, 'utf-8'), ctx); "
+        f"vm.runInNewContext(fs.readFileSync({json.dumps(str(md_js))}, 'utf-8'), ctx); "
+        f"const MD = ctx.window.AgyV9.Markdown; "
+        f"MD.renderDocument({{ rel_path: 'sec.md', content: '[a](java\\tscript:alert(1)) ![b](\\x01javascript:alert(2)) [c](data:image/svg+xml,<svg/>) [ok](https://example.invalid)' }}, {{}}); "
+        f"const out = docEl.innerHTML; "
+        f"if (/javascript:|vbscript:|data:image\\/svg\\+xml/i.test(out) || !out.includes('https://example.invalid')) process.exit(2); "
+        f"if (MD.sanitizeUrl('java\\tscript:alert(1)', true) !== '' || MD.sanitizeUrl('\\x01javascript:alert(2)', false) !== '' || MD.sanitizeUrl('data:image/svg+xml,<svg/>', false) !== '') process.exit(3);"
     )
     res = subprocess.run(["node", "-e", node_script], capture_output=True, text=True, check=False)
-    assert res.returncode == 0, f"MarkdownRenderer URL sanitization failed: {res.stderr}"
+    assert res.returncode == 0, f"v9_markdown URL sanitization failed: {res.stderr}"

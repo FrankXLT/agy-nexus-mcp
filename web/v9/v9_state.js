@@ -1,8 +1,13 @@
 /* SPDX-License-Identifier: Apache-2.0 */
 /* AGY-Nexus /web/v9 — Shared State, Safe Tablist WeakMap, Auth Isolation & Helpers */
 (() => {
-  const DEFAULT_THEME = "white";
-  const DEFAULT_DENSITY = "d2";
+  const DEFAULT_THEME = "white", DEFAULT_DENSITY = "d2", DEFAULT_PALETTE = "maritime", DEFAULT_APPEARANCE = "light";
+  const VALID_PALETTES = new Set(["maritime", "fjord", "jade", "telemetry"]);
+  const VALID_APPEARANCES = new Set(["light", "dark", "auto"]);
+  const DEFAULT_PACER_POOLS = { google: true, partner: true, api: false };
+  const MARITIME_LIGHT_RAMP = ["#2563EB", "#0D9488", "#6D28D9", "#B45309", "#0284C7", "#059669", "#E11D48", "#8B5CF6"];
+  const MARITIME_DARK_RAMP = ["#60A5FA", "#2DD4BF", "#A78BFA", "#FBBF24", "#38BDF8", "#34D399", "#FB7185", "#C4B5FD"];
+  const THEME_COLORS = { white: "#FFFFFF", paper: "#F6F4EF", "dark-paper": "#161513", dark: "#090D16" };
   const rawParams = new URLSearchParams(window.location.search);
   const urlDemo = rawParams.get("demo") === "1";
   const urlPass = rawParams.get("pass") || "";
@@ -12,56 +17,43 @@
     window.history.replaceState(null, "", `${window.location.pathname}${qs ? `?${qs}` : ""}${window.location.hash}`);
   }
   const urlParams = new URLSearchParams(window.location.search);
-
-  function normalizeDensity(d) {
-    return d === "d3" || d === "d4" ? "d3" : DEFAULT_DENSITY;
-  }
-
-  function isStaticShowcase() {
-    return Boolean(window.AGY_STATIC_SHOWCASE) || window.location.hostname.endsWith(".github.io");
-  }
-
+  const normalizeDensity = (d) => (d === "d3" || d === "d4" ? "d3" : DEFAULT_DENSITY);
+  const normalizePalette = (p) => (VALID_PALETTES.has(p) ? p : DEFAULT_PALETTE);
+  const normalizeAppearance = (m) => (VALID_APPEARANCES.has(m) ? m : DEFAULT_APPEARANCE);
+  const isStaticShowcase = () => Boolean(window.AGY_STATIC_SHOWCASE) || window.location.hostname.endsWith(".github.io");
   const staticShowcase = isStaticShowcase();
+
+  function loadPacerPools() {
+    try {
+      const p = JSON.parse(localStorage.getItem("nexus_v9_pacer_pools") || "null");
+      if (!p || typeof p !== "object") return Object.assign({}, DEFAULT_PACER_POOLS);
+      return {
+        google: typeof p.google === "boolean" ? p.google : true,
+        partner: typeof p.partner === "boolean" ? p.partner : true,
+        api: typeof p.api === "boolean" ? p.api : false,
+      };
+    } catch (_e) { return Object.assign({}, DEFAULT_PACER_POOLS); }
+  }
 
   const state = {
     theme: localStorage.getItem("nexus_v9_theme") || DEFAULT_THEME,
+    palette: normalizePalette(localStorage.getItem("nexus_v9_palette")),
+    appearance: normalizeAppearance(localStorage.getItem("nexus_v9_appearance")),
     density: normalizeDensity(localStorage.getItem("nexus_v9_density")),
     surfaceView: window.location.hash === "#workspace" ? "workspace" : (window.location.hash === "#relay" ? "relay" : "analytics"),
-    metric: "steps",
-    timeframe: "month",
-    mode: "to_date",
-    offset: 0,
+    metric: "steps", timeframe: "month", mode: "to_date", offset: 0,
     demoMode: staticShowcase || urlDemo || (!urlPass && localStorage.getItem("nexus_demo_mode") === "1"),
     passphrase: (staticShowcase || urlDemo) ? "" : (urlPass || localStorage.getItem("nexus_passphrase") || sessionStorage.getItem("nexus_passphrase") || ""),
-    bundle: null,
-    soloModel: "",
-    soloSubagent: "",
-    soloProject: (urlParams.get("project") || "").trim(),
-    heatWeeks: window.innerWidth <= 560 ? 26 : 53,
-    heatPinned: false,
-    heatSelectedDate: "",
-    heatPeriodKey: "",
-    wsMode: "split",
-    docMode: "rendered",
-    railOpen: false,
+    bundle: null, releaseMeta: null, updateOptOut: null, pacerPools: loadPacerPools(),
+    soloModel: "", soloSubagent: "", soloProject: (urlParams.get("project") || "").trim(),
+    heatWeeks: window.innerWidth <= 560 ? 26 : 53, heatPinned: false, heatSelectedDate: "", heatPeriodKey: "",
+    wsMode: "split", docMode: "rendered", railOpen: false,
     railPinned: localStorage.getItem("nexus_v9_rail_pinned") === "1",
-    openProjects: new Set(),
-    showAllSessionsForProject: new Set(),
-    projectCapturesLoaded: new Set(),
-    projectCapturesPending: new Set(),
-    projectCaptureCounts: {},
-    wsTree: null,
-    wsTreePending: null,
-    selectedSession: null,
-    bucket: null,
-    currentDocPath: "",
-    comparePair: null,
-    pendingArtifact: "",
-    relayScope: "all",
-    relayUnreadOnly: false,
-    relayHideSuperseded: true,
-    relaySelectedId: "",
-    relayData: null,
+    openProjects: new Set(), showAllSessionsForProject: new Set(),
+    projectCapturesLoaded: new Set(), projectCapturesPending: new Set(), projectCaptureCounts: {},
+    wsTree: null, wsTreePending: null, selectedSession: null, bucket: null,
+    currentDocPath: "", comparePair: null, pendingArtifact: "",
+    relayScope: "all", relayUnreadOnly: false, relayHideSuperseded: true, relaySelectedId: "", relayData: null,
   };
 
   function syncUrlState() {
@@ -140,51 +132,133 @@
 
   function cssVar(name, fallback) {
     try {
-      const val = getComputedStyle(document.documentElement).getPropertyValue(name).trim();
-      return val || fallback;
-    } catch (_e) {
-      return fallback;
-    }
+      if (typeof getComputedStyle === "function" && typeof document !== "undefined" && document.documentElement) {
+        const val = getComputedStyle(document.documentElement).getPropertyValue(name).trim();
+        if (val) return val;
+      }
+    } catch (_e) {}
+    return fallback;
+  }
+
+  function isDarkActive() {
+    const dt = (typeof document !== "undefined" && document?.documentElement?.dataset?.theme) || state.theme || "";
+    return String(dt).startsWith("dark");
+  }
+
+  function getRampColors() {
+    const fb = isDarkActive() ? MARITIME_DARK_RAMP : MARITIME_LIGHT_RAMP;
+    return fb.map((def, i) => cssVar(`--v9-series-${i}`, def));
   }
 
   function getPalette() {
-    return [
-      cssVar("--v9-chart-1", "#1D4ED8"),
-      cssVar("--v9-chart-2", "#0F766E"),
-      cssVar("--v9-chart-3", "#6D28D9"),
-      cssVar("--v9-chart-4", "#B45309"),
-      cssVar("--v9-chart-5", "#475569"),
-      "#0284C7", "#059669", "#9333EA", "#D97706", "#64748B",
-    ];
+    return getRampColors();
   }
 
   function getSeriesColor(index) {
-    const pal = getPalette();
-    return pal[Math.abs(Number(index || 0)) % pal.length];
+    const raw = Number(index || 0);
+    const idx = Number.isFinite(raw) ? Math.abs(Math.trunc(raw)) % 8 : 0;
+    const fb = isDarkActive() ? MARITIME_DARK_RAMP : MARITIME_LIGHT_RAMP;
+    return cssVar(`--v9-series-${idx}`, fb[idx]);
+  }
+
+  function syncPressed(attr, activeVal) {
+    if (typeof document === "undefined" || typeof document.querySelectorAll !== "function") return;
+    document.querySelectorAll(`[${attr}]`).forEach((b) => b.setAttribute("aria-pressed", String(b.getAttribute(attr) === activeVal)));
+  }
+
+  function dispatchEv(name, detail) {
+    if (typeof window.dispatchEvent === "function" && typeof CustomEvent === "function") {
+      window.dispatchEvent(new CustomEvent(name, { detail }));
+    }
+  }
+
+  function setRootAttr(attr, val) {
+    if (typeof document !== "undefined" && typeof document?.documentElement?.setAttribute === "function") {
+      document.documentElement.setAttribute(attr, val);
+    }
   }
 
   function applyTheme(theme) {
     const allowed = new Set(["white", "paper", "dark-paper", "dark"]);
     const next = allowed.has(theme) ? theme : DEFAULT_THEME;
+    const isDark = next.startsWith("dark");
     state.theme = next;
-    document.documentElement.setAttribute("data-theme", next);
-    localStorage.setItem("nexus_v9_theme", next);
-    const metaTheme = document.querySelector('meta[name="theme-color"]');
-    if (metaTheme) metaTheme.setAttribute("content", next.startsWith("dark") ? "#090D16" : "#FFFFFF");
-    document.querySelectorAll("[data-v9-theme]").forEach((btn) => {
-      btn.setAttribute("aria-pressed", String(btn.getAttribute("data-v9-theme") === next));
-    });
-    window.dispatchEvent(new CustomEvent("v9-theme-changed", { detail: { theme: next } }));
+    setRootAttr("data-theme", next);
+    try { localStorage.setItem("nexus_v9_theme", next); } catch (_e) {}
+    if (typeof document !== "undefined" && typeof document.querySelector === "function") {
+      document.querySelector('meta[name="theme-color"]')?.setAttribute("content", THEME_COLORS[next] || (isDark ? "#090D16" : "#FFFFFF"));
+      document.querySelector('meta[name="color-scheme"]')?.setAttribute("content", isDark ? "dark" : "light");
+    }
+    syncPressed("data-v9-theme", next);
+    if (typeof document !== "undefined" && typeof document.querySelectorAll === "function") {
+      const isPaper = next === "paper" || next === "dark-paper";
+      document.querySelectorAll("[data-v9-paper]").forEach((b) => b.setAttribute("aria-pressed", String(isPaper)));
+    }
+    dispatchEv("v9-theme-changed", { theme: next });
+  }
+
+  function applyPalette(pal) {
+    const next = normalizePalette(pal);
+    state.palette = next;
+    setRootAttr("data-palette", next);
+    try { localStorage.setItem("nexus_v9_palette", next); } catch (_e) {}
+    syncPressed("data-v9-palette", next);
+    dispatchEv("v9-palette-changed", { palette: next });
+  }
+
+  let mqlRef = null;
+  let mqlHandler = null;
+  function clearAppearanceMql() {
+    if (mqlRef && mqlHandler) {
+      if (typeof mqlRef.removeEventListener === "function") mqlRef.removeEventListener("change", mqlHandler);
+      else if (typeof mqlRef.removeListener === "function") mqlRef.removeListener(mqlHandler);
+    }
+    mqlRef = null;
+    mqlHandler = null;
+  }
+
+  function applyAppearance(mode, surfaceVariant) {
+    const next = normalizeAppearance(mode);
+    const isPaper = surfaceVariant === undefined
+      ? (state.theme === "paper" || state.theme === "dark-paper")
+      : (surfaceVariant === true || surfaceVariant === "paper" || surfaceVariant === "dark-paper");
+    state.appearance = next;
+    try { localStorage.setItem("nexus_v9_appearance", next); } catch (_e) {}
+    syncPressed("data-v9-appearance", next);
+    clearAppearanceMql();
+    const mql = typeof window.matchMedia === "function" ? window.matchMedia("(prefers-color-scheme: dark)") : null;
+    const isDark = next === "dark" || (next === "auto" && Boolean(mql && mql.matches));
+    if (next === "auto" && mql) {
+      mqlRef = mql;
+      mqlHandler = (ev) => {
+        const paperNow = state.theme === "paper" || state.theme === "dark-paper";
+        applyTheme((ev && ev.matches) ? (paperNow ? "dark-paper" : "dark") : (paperNow ? "paper" : "white"));
+      };
+      if (typeof mql.addEventListener === "function") mql.addEventListener("change", mqlHandler);
+      else if (typeof mql.addListener === "function") mql.addListener(mqlHandler);
+    }
+    applyTheme(isDark ? (isPaper ? "dark-paper" : "dark") : (isPaper ? "paper" : "white"));
+  }
+
+  function setPacerPoolState(poolOrPatch, enabled) {
+    const next = Object.assign({}, state.pacerPools || DEFAULT_PACER_POOLS);
+    if (poolOrPatch && typeof poolOrPatch === "object") {
+      ["google", "partner", "api"].forEach((k) => { if (typeof poolOrPatch[k] === "boolean") next[k] = poolOrPatch[k]; });
+    } else if (poolOrPatch === "google" || poolOrPatch === "partner" || poolOrPatch === "api") {
+      next[poolOrPatch] = Boolean(enabled);
+    }
+    state.pacerPools = next;
+    try { localStorage.setItem("nexus_v9_pacer_pools", JSON.stringify(next)); } catch (_e) {}
+    dispatchEv("v9-pacer-pools-changed", { pacerPools: Object.assign({}, next) });
+    return state.pacerPools;
   }
 
   function applyDensity(density) {
     const next = normalizeDensity(density);
     state.density = next;
-    document.documentElement.setAttribute("data-density", next);
-    localStorage.setItem("nexus_v9_density", next);
-    document.querySelectorAll("[data-v9-density]").forEach((btn) => {
-      btn.setAttribute("aria-pressed", String(btn.getAttribute("data-v9-density") === next));
-    });
+    setRootAttr("data-density", next);
+    try { localStorage.setItem("nexus_v9_density", next); } catch (_e) {}
+    syncPressed("data-v9-density", next);
   }
 
   let toastTimer = null;
@@ -289,31 +363,14 @@
   }
 
   window.AgyV9 = Object.assign(window.AgyV9 || {}, {
-    state,
-    urlParams,
-    isStaticShowcase,
-    syncShowcaseBar,
-    syncUrlState,
-    getBasePath,
-    toAssetUrl,
-    toAbsUrl,
-    escHtml,
-    fmtNum,
-    fmtUsd,
-    fmtBytes,
-    cssVar,
-    getPalette,
-    getSeriesColor,
-    applyTheme,
-    applyDensity,
-    showToast,
-    copyText,
-    apiFetch,
-    registerServiceWorker,
-    bindDialogLightDismiss,
-    initTabsA11y,
+    state, urlParams, isStaticShowcase, syncShowcaseBar, syncUrlState, getBasePath, toAssetUrl, toAbsUrl,
+    escHtml, fmtNum, fmtUsd, fmtBytes, cssVar, getPalette, getRampColors, getSeriesColor,
+    applyTheme, applyPalette, applyAppearance, applyDensity, setPacerPoolState,
+    showToast, copyText, apiFetch, registerServiceWorker, bindDialogLightDismiss, initTabsA11y,
   });
 
+  setRootAttr("data-palette", state.palette);
+  if (state.appearance === "auto" && typeof window.matchMedia === "function") applyAppearance("auto");
   syncShowcaseBar();
   if (typeof document !== "undefined" && document.readyState === "loading" && typeof document.addEventListener === "function") {
     document.addEventListener("DOMContentLoaded", syncShowcaseBar, { once: true });

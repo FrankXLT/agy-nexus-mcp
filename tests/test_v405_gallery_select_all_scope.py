@@ -301,12 +301,12 @@ def test_v405_version_budgets_pwa_and_workflows_contracts() -> None:
 
     sw_txt = (WEB_DIR / "sw.js").read_text(encoding="utf-8")
     assert 'CACHE_NAME = "agy-nexus-v4.4.0"' in sw_txt
-    assert "/web/v9/v9_gallery.js?v=4.4.0" in sw_txt
+    assert re.search(r'"/web/v9/dist/v9_studio_js\.[0-9a-f]{8}\.min\.js\?v=4\.4\.0"', sw_txt)
     assert "v9/v9_gallery.js" in web_routes.PWA_ASSETS
 
     html_txt = (WEB_DIR / "index.html").read_text(encoding="utf-8")
     assert html_txt == (V9_DIR / "index.html").read_text(encoding="utf-8")
-    assert "/web/v9/v9_gallery.js?v=4.4.0" in html_txt
+    assert re.search(r'/web/v9/dist/v9_studio_js\.[0-9a-f]{8}\.min\.js\?v=4\.4\.0', html_txt)
 
     wf_txt = (REPO_ROOT / "docs" / "WORKFLOWS.md").read_text(encoding="utf-8")
     assert "Workflow 6:" in wf_txt and "v4.0.8" in wf_txt

@@ -308,9 +308,9 @@ console.log(JSON.stringify({{ legAll, sumAll, leg5h, leg7d, lqHtml, resetsHtml }
     assert out["legAll"].count("v9-bd-leg-item") == 6 and "Alt Reset" in out["legAll"]
     assert "Carbon dup" not in out["legAll"] and "Misclassified 7d" not in out["legAll"] and "Misclassified 7d" not in out["leg5h"]
     assert "5 series" in out["sumAll"] and "waiting for telemetry" not in out["sumAll"]
-    assert out["lqHtml"].count('<section class="v9-lq-cell') == 6
-    assert out["lqHtml"].count('<span class="v9-lq-stat">100% left · Standby</span>') == 2
-    for lbl in ("Gemini 5-Hour IDE Pool", "Partner 5-Hour IDE Pool", "Gemini 5-Hour API Budget", "Gemini 7-Day IDE Pool", "Partner 7-Day IDE Pool", "Gemini 7-Day API Budget"):
+    assert out["lqHtml"].count('<section class="v9-pacer-panel') == 2
+    assert out["lqHtml"].count("100% left · Standby") == 2
+    for lbl in ("5-Hour Pacer", "7-Day Pacer", "Gemini 5h", "Partner 5h", "Gemini 7d", "Partner 7d", "Gemini API"):
         assert lbl in out["lqHtml"]
     assert "v9-qr-prog" not in out["lqHtml"] and "Paused" not in out["lqHtml"]
     assert out["resetsHtml"].count('class="v9-qr-row"') == 4

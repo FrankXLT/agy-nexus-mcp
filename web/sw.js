@@ -1,54 +1,14 @@
 const CACHE_NAME = "agy-nexus-v4.4.0";
 const SHELL_ASSETS = [
-  "/web/v9/v9_layers.css?v=4.4.0",
-  "/web/v9/vendor/quiet-ui-tokens.css?v=4.4.0",
-  "/web/v9/vendor/quiet-evidence-bundle.css?v=4.4.0",
-  "/web/v9/v9_shell.css?v=4.4.0",
-  "/web/v9/v9_rail.css?v=4.4.0",
-  "/web/v9/v9_analytics.css?v=4.4.0",
-  "/web/v9/v9_quota_cards.css?v=4.4.0",
-  "/web/v9/v9_live_quota.css?v=4.4.0",
-  "/web/v9/v9_workspace.css?v=4.4.0",
-  "/web/v9/v9_tables_and_rail.css?v=4.4.0",
-  "/web/v9/v9_catalog_banner.css?v=4.4.0",
-  "/web/v9/v9_relay.css?v=4.4.0",
-  "/web/v9/vendor/echarts.min.js?v=4.4.0",
-  "/web/v9/vendor/quiet-evidence-bundle.js?v=4.4.0",
-  "/web/v9/vendor/echarts-layout-defaults.js?v=4.4.0",
-  "/web/v9/vendor/echarts-quiet-adapter.js?v=4.4.0",
+  /* AGY_SW_ASSETS_START */
+  "/web/v9/dist/v9_studio_css.ae3a71c8.min.css?v=4.4.0",
+  "/web/v9/dist/v9_auth_boot.a1ba048a.min.js?v=4.4.0",
+  "/web/v9/dist/v9_vendor.6e33bb74.min.js?v=4.4.0",
+  "/web/v9/dist/v9_gallery_tools.cc494492.min.js?v=4.4.0",
+  "/web/v9/dist/v9_studio_js.393716ab.min.js?v=4.4.0",
   "/web/demo_snapshot.js?v=4.4.0",
   "/web/gallery_page.css?v=4.4.0",
   "/web/gallery_page.js?v=4.4.0",
-  "/web/gallery_select.js?v=4.4.0",
-  "/web/sheet_builder.js?v=4.4.0",
-  "/web/v9/v9_state.js?v=4.4.0",
-  "/web/v9/v9_auth_boot.js?v=4.4.0",
-  "/web/v9/v9_table_sort.js?v=4.4.0",
-  "/web/v9/v9_spark_bars.js?v=4.4.0",
-  "/web/v9/v9_caliper_bars.js?v=4.4.0",
-  "/web/v9/v9_demo_docs.js?v=4.4.0",
-  "/web/v9/v9_demo_quota.js?v=4.4.0",
-  "/web/v9/v9_demo_recent.js?v=4.4.0",
-  "/web/v9/v9_demo_adapter.js?v=4.4.0",
-  "/web/v9/v9_catalog_banner.js?v=4.4.0",
-  "/web/v9/v9_billing.js?v=4.4.0",
-  "/web/v9/v9_burndown.js?v=4.4.0",
-  "/web/v9/v9_charts.js?v=4.4.0",
-  "/web/v9/v9_heatmap.js?v=4.4.0",
-  "/web/v9/v9_quota_cards.js?v=4.4.0",
-  "/web/v9/v9_budget_limits.js?v=4.4.0",
-  "/web/v9/v9_errors_card.js?v=4.4.0",
-  "/web/v9/v9_live_quota.js?v=4.4.0",
-  "/web/v9/v9_project_view.js?v=4.4.0",
-  "/web/v9/v9_analytics.js?v=4.4.0",
-  "/web/v9/v9_hierarchy.js?v=4.4.0",
-  "/web/v9/v9_markdown.js?v=4.4.0",
-  "/web/v9/v9_workspace.js?v=4.4.0",
-  "/web/v9/v9_gallery.js?v=4.4.0",
-  "/web/v9/v9_lightbox.js?v=4.4.0",
-  "/web/v9/v9_relay_helpers.js?v=4.4.0",
-  "/web/v9/v9_relay.js?v=4.4.0",
-  "/web/v9/v9_app.js?v=4.4.0",
   "/web/manifest.webmanifest",
   "/web/icon.svg",
   "/web/icon-192.png",
@@ -58,57 +18,18 @@ const SHELL_ASSETS = [
   "/web/demo_thumb_foldable.png",
   "/web/demo_thumb_mobile.png",
   "/web/demo_thumb_health.png",
+  /* AGY_SW_ASSETS_END */
 ];
 const SHELL_NAMES = new Set([
-  "v9/v9_layers.css",
-  "v9/vendor/quiet-ui-tokens.css",
-  "v9/vendor/quiet-evidence-bundle.css",
-  "v9/v9_shell.css",
-  "v9/v9_rail.css",
-  "v9/v9_analytics.css",
-  "v9/v9_quota_cards.css",
-  "v9/v9_live_quota.css",
-  "v9/v9_workspace.css",
-  "v9/v9_tables_and_rail.css",
-  "v9/v9_catalog_banner.css",
-  "v9/v9_relay.css",
-  "v9/vendor/echarts.min.js",
-  "v9/vendor/quiet-evidence-bundle.js",
-  "v9/vendor/echarts-layout-defaults.js",
-  "v9/vendor/echarts-quiet-adapter.js",
+  /* AGY_SW_NAMES_START */
+  "v9/dist/v9_studio_css.ae3a71c8.min.css",
+  "v9/dist/v9_auth_boot.a1ba048a.min.js",
+  "v9/dist/v9_vendor.6e33bb74.min.js",
+  "v9/dist/v9_gallery_tools.cc494492.min.js",
+  "v9/dist/v9_studio_js.393716ab.min.js",
   "demo_snapshot.js",
   "gallery_page.css",
   "gallery_page.js",
-  "gallery_select.js",
-  "sheet_builder.js",
-  "v9/v9_state.js",
-  "v9/v9_auth_boot.js",
-  "v9/v9_table_sort.js",
-  "v9/v9_spark_bars.js",
-  "v9/v9_caliper_bars.js",
-  "v9/v9_demo_docs.js",
-  "v9/v9_demo_quota.js",
-  "v9/v9_demo_recent.js",
-  "v9/v9_demo_adapter.js",
-  "v9/v9_catalog_banner.js",
-  "v9/v9_billing.js",
-  "v9/v9_burndown.js",
-  "v9/v9_charts.js",
-  "v9/v9_heatmap.js",
-  "v9/v9_quota_cards.js",
-  "v9/v9_budget_limits.js",
-  "v9/v9_errors_card.js",
-  "v9/v9_live_quota.js",
-  "v9/v9_project_view.js",
-  "v9/v9_analytics.js",
-  "v9/v9_hierarchy.js",
-  "v9/v9_markdown.js",
-  "v9/v9_workspace.js",
-  "v9/v9_gallery.js",
-  "v9/v9_lightbox.js",
-  "v9/v9_relay_helpers.js",
-  "v9/v9_relay.js",
-  "v9/v9_app.js",
   "manifest.webmanifest",
   "icon.svg",
   "icon-192.png",
@@ -118,7 +39,9 @@ const SHELL_NAMES = new Set([
   "demo_thumb_foldable.png",
   "demo_thumb_mobile.png",
   "demo_thumb_health.png",
+  /* AGY_SW_NAMES_END */
 ]);
+const IMMUTABLE_DIST_RE = /(?:^|\/)v9\/dist\/.+\.[0-9a-f]{8}\.min\.(?:js|css)$/i;
 
 function isCacheableShellAsset(url, req) {
   if (url.origin !== self.location.origin || url.pathname.includes("/web/api/") || req.headers.has("X-Nexus-Passphrase")) return false;
@@ -164,6 +87,18 @@ self.addEventListener("fetch", (event) => {
   const url = new URL(req.url);
   if (!isCacheableShellAsset(url, req)) return;
   const cacheKey = canonicalCacheKey(url);
+  if (IMMUTABLE_DIST_RE.test(url.pathname)) {
+    event.respondWith(
+      caches.match(cacheKey).then((cached) => cached || fetch(req).then((resp) => {
+        if (resp && resp.status === 200) {
+          const copy = resp.clone();
+          caches.open(CACHE_NAME).then((cache) => cache.put(cacheKey, copy)).catch(() => {});
+        }
+        return resp;
+      }))
+    );
+    return;
+  }
   event.respondWith(
     fetch(req)
       .then((resp) => {

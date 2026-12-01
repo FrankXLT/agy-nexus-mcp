@@ -141,7 +141,7 @@ async def test_v450_boot_summary_gzip_and_static_cache(tmp_path: Path, monkeypat
         handled, st, _, raw_body = await _call_asgi(ep, headers=auth_hdrs)
         assert handled and st == 200 and json.loads(gzip.decompress(raw_body).decode("utf-8")).get("ok") is True
 
-    for asset_path in ("/web/styles.css", "/web/v9/v9_app.js"):
+    for asset_path in ("/web/gallery_page.css", "/web/v9/v9_app.js"):
         handled, st, hdrs, _ = await _call_asgi(asset_path, raw_qs="v=4.4.0", headers=[(b"accept-encoding", b"gzip")])
         assert handled and st == 200
         etag = hdrs.get("etag", "")

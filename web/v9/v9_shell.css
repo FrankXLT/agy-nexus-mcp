@@ -55,107 +55,35 @@
     overflow-x: clip;
   }
 
-  /* Sticky Topbar: 1-row 50px >=680px, compact 2-row <=64px <680px */
+  /* Sticky Topbar: 1-row 50px >=680px, compact 2-row <680px */
+  .v9-icon-sprite { display: none; }
+  .v9-ico { inline-size: 15px; block-size: 15px; flex-shrink: 0; display: inline-block; }
   .v9-topbar {
-    position: sticky;
-    inset-block-start: 0;
-    z-index: 40;
-    background-color: var(--bg-surface);
-    border-block-end: 1px solid var(--border-subtle);
-    block-size: 50px;
-    min-block-size: 50px;
-    max-block-size: 52px;
-    padding-inline: var(--density-row-px, 0.75rem);
-    display: flex;
-    flex-wrap: nowrap;
-    align-items: center;
-    justify-content: space-between;
-    gap: 0.45rem;
+    position: sticky; inset-block-start: 0; z-index: 40; background-color: var(--bg-surface);
+    border-block-end: 1px solid var(--border-subtle); block-size: 50px; min-block-size: 50px; max-block-size: 52px;
+    padding-inline: var(--density-row-px, 0.75rem); display: flex; flex-wrap: nowrap;
+    align-items: center; justify-content: space-between; gap: 0.45rem;
   }
-  .v9-topbar-left {
-    display: flex;
-    flex-wrap: nowrap;
-    align-items: center;
-    gap: 0.35rem;
-    min-inline-size: 0;
-    flex: 0 0 auto;
+  .v9-topbar-left { display: flex; flex-wrap: nowrap; align-items: center; gap: 0.35rem; min-inline-size: 0; flex: 0 0 auto; }
+  .v9-topbar-right { display: flex; flex-wrap: nowrap; align-items: center; justify-content: flex-end; gap: 0.35rem; min-inline-size: 0; margin-inline-start: auto; }
+  .v9-topbar-mode-grp { display: inline-flex; flex-wrap: nowrap; align-items: center; gap: 0.35rem; min-inline-size: 0; }
+  .v9-topbar-right-tools { display: inline-flex; flex-wrap: nowrap; align-items: center; gap: 0.35rem; min-inline-size: 0; }
+  .v9-topbar-utility { display: inline-flex; flex-wrap: nowrap; align-items: center; gap: 0.2rem; flex-shrink: 0; }
+  .v9-util-btn { position: relative; min-inline-size: 32px; min-block-size: 32px; padding-inline: 0.42rem; }
+  .v9-update-dot {
+    position: absolute; inset-block-start: 5px; inset-inline-end: 5px; inline-size: 7px; block-size: 7px;
+    border-radius: 999px; background: var(--v9-alert-ochre, #B45309); border: 1.5px solid var(--bg-surface); pointer-events: none;
   }
-  .v9-topbar-right {
-    display: flex;
-    flex-wrap: nowrap;
-    align-items: center;
-    justify-content: flex-end;
-    gap: 0.35rem;
-    min-inline-size: 0;
-    margin-inline-start: auto;
-  }
-  .v9-topbar-mode-grp {
-    display: inline-flex;
-    flex-wrap: nowrap;
-    align-items: center;
-    gap: 0.35rem;
-    min-inline-size: 0;
-  }
-  .v9-topbar-right-tools {
-    display: inline-flex;
-    flex-wrap: nowrap;
-    align-items: center;
-    gap: 0.35rem;
-    min-inline-size: 0;
-  }
-  .v9-menu-btn {
-    position: relative;
-    padding-inline: 0.42rem;
-    min-inline-size: 30px;
-    flex-shrink: 0;
-  }
+  .v9-menu-btn { position: relative; padding-inline: 0.42rem; min-inline-size: 30px; flex-shrink: 0; }
   .v9-brand-link {
-    display: inline-flex;
-    align-items: center;
-    gap: 0.4rem;
-    color: var(--text-primary);
-    text-decoration: none;
-    font-weight: 700;
-    font-size: var(--ts-nav);
-    white-space: nowrap;
-    flex-shrink: 0;
+    display: inline-flex; align-items: center; gap: 0.4rem; color: var(--text-primary); text-decoration: none;
+    font-weight: 700; font-size: var(--ts-nav); white-space: nowrap; flex-shrink: 0;
   }
-  .v9-brand-mark {
-    inline-size: 18px;
-    block-size: 18px;
-    color: var(--accent-primary);
-    flex-shrink: 0;
-  }
-  .v9-meta-inline {
-    font-family: var(--font-mono);
-    font-size: var(--ts-xs);
-    color: var(--text-muted);
-    font-weight: 500;
-    white-space: nowrap;
-  }
-  .v9-tab-strip {
-    display: inline-flex;
-    align-items: stretch;
-    gap: 0.1rem;
-    border-block-end: 0;
-    margin-block-end: 0;
-    flex-shrink: 0;
-  }
-  .v9-tab-btn {
-    padding-inline: 0.58rem;
-    padding-block: 0.35rem;
-    min-block-size: 34px;
-    display: inline-flex;
-    align-items: center;
-    gap: 0.3rem;
-    white-space: nowrap;
-  }
-  .v9-tab-count {
-    font-family: var(--font-mono);
-    font-size: var(--ts-xs);
-    color: var(--text-muted);
-    font-variant-numeric: var(--font-nums);
-  }
+  .v9-brand-mark { inline-size: 18px; block-size: 18px; color: var(--accent-primary); flex-shrink: 0; }
+  .v9-meta-inline { font-family: var(--font-mono); font-size: var(--ts-xs); color: var(--text-muted); font-weight: 500; white-space: nowrap; }
+  .v9-tab-strip { display: inline-flex; align-items: stretch; gap: 0.1rem; border-block-end: 0; margin-block-end: 0; flex-shrink: 0; }
+  .v9-tab-btn { padding-inline: 0.58rem; padding-block: 0.35rem; min-block-size: 34px; display: inline-flex; align-items: center; gap: 0.32rem; white-space: nowrap; }
+  .v9-tab-count { font-family: var(--font-mono); font-size: var(--ts-xs); color: var(--text-muted); font-variant-numeric: var(--font-nums); }
 
   /* Active Project Scope Chip in Sticky Topbar */
   .v9-active-filter {
@@ -443,38 +371,37 @@
   @media (max-width: 679px) {
     html { scroll-padding-top: 108px; }
     .v9-topbar {
-      block-size: auto;
-      min-block-size: 0;
-      max-block-size: none;
-      flex-wrap: wrap;
-      padding: 8px 12px;
-      row-gap: 6px;
-      column-gap: 6px;
+      block-size: auto; min-block-size: 0; max-block-size: none;
+      flex-wrap: wrap; padding: 8px 10px; row-gap: 6px; column-gap: 4px;
     }
-    .v9-topbar-left { inline-size: auto; flex: 1 1 0; min-inline-size: 0; order: 0; justify-content: space-between; gap: 2px; }
-    .v9-topbar-right { inline-size: 100%; flex: 1 0 100%; justify-content: space-between; margin-inline-start: 0; gap: 6px; min-inline-size: 0; }
+    .v9-topbar-left { inline-size: auto; flex: 1 1 auto; min-inline-size: 0; order: 0; justify-content: flex-start; gap: 2px; }
     .v9-topbar-right:not(.hidden) { display: contents; }
+    .v9-topbar-right > .v9-topbar-utility { order: 1; margin-inline-start: auto; flex-shrink: 0; gap: 2px; }
     .v9-topbar-right > .v9-topbar-mode-grp { order: 2; flex: 1 0 100%; }
     .v9-topbar-right > .v9-warm-pill { order: 2; }
-    .v9-topbar-right > .v9-notice-wrap { order: 1; margin-inline-start: auto; }
-    .v9-topbar .v9-notice-btn { min-block-size: 40px; padding-inline: 8px; }
+    .v9-topbar .v9-tab-text, .v9-topbar .v9-brand-text { display: none; }
+    .v9-topbar-left .v9-tab-strip { min-inline-size: 0; flex: 0 1 auto; overflow-x: auto; scrollbar-width: none; gap: 2px; }
+    .v9-topbar-left .v9-ghost-btn,
+    .v9-topbar-left .v9-tab-btn,
+    .v9-topbar-left .v9-brand-link,
+    .v9-topbar .v9-util-btn {
+      position: relative; min-inline-size: 28px; min-block-size: 40px; block-size: 40px;
+      padding-block: 0; padding-inline: 5px; font-size: 12px; gap: 3px; flex-shrink: 0;
+    }
+    .v9-topbar-left .v9-tab-btn::after,
+    .v9-topbar .v9-menu-btn::after,
+    .v9-topbar .v9-util-btn::after { content: ""; position: absolute; inset: -3px -4px; }
+    .v9-topbar .v9-menu-btn { min-inline-size: 32px; padding-inline: 6px; }
+    .v9-topbar .v9-menu-btn svg { inline-size: 18px; block-size: 18px; }
+    .v9-topbar .v9-brand-link { min-inline-size: 24px; padding-inline: 3px; }
     .v9-topbar-mode-grp { inline-size: 100%; flex-wrap: wrap; justify-content: space-between; gap: 6px; min-inline-size: 0; }
     .v9-topbar-right-tools { flex: 1 1 260px; flex-wrap: wrap; justify-content: space-between; gap: 6px; min-inline-size: 0; }
     .v9-topbar .v9-active-filter { max-inline-size: 140px; min-block-size: 36px; block-size: 36px; padding: 0 4px 0 8px; font-size: 11px; }
     .v9-topbar .v9-chip-clear { inline-size: 22px; block-size: 22px; min-block-size: 22px; min-inline-size: 22px; }
-    .v9-topbar-left .v9-ghost-btn,
-    .v9-topbar-left .v9-tab-btn,
-    .v9-topbar-left .v9-brand-link { min-block-size: 40px; block-size: 40px; padding-block: 0; padding-inline: 5px; font-size: 12px; }
-    .v9-topbar-left .v9-tab-strip { min-inline-size: 0; flex: 0 1 auto; overflow-x: auto; scrollbar-width: none; }
-    .v9-topbar-left .v9-tab-btn { padding-inline: 5px; font-size: 12px; gap: 3px; flex-shrink: 0; }
-    .v9-topbar .v9-menu-btn { min-inline-size: 40px; padding-inline: 8px; }
-    .v9-topbar .v9-menu-btn svg { inline-size: 18px; block-size: 18px; }
-    .v9-topbar .v9-brand-link { padding-inline: 4px; font-size: 11px; gap: 3px; }
-    .v9-topbar .v9-brand-text { display: none; }
-    .v9-topbar-right .v9-ghost-btn,
+    .v9-topbar-right .v9-ghost-btn:not(.v9-util-btn),
     .v9-topbar-right .v9-nav-btn,
     .v9-topbar .va-tb-group .va-tb-btn {
-      min-inline-size: 0; min-block-size: 36px; block-size: 36px;
+      min-inline-size: 36px; min-block-size: 36px; block-size: 36px;
       border-block-end: 0; margin-block-end: 0; padding-block: 0; padding-inline: 6px; font-size: 11px;
     }
     .v9-topbar .va-tb-group { padding: 1px; gap: 1px; flex-shrink: 1; min-inline-size: 0; }
@@ -493,7 +420,11 @@
     .v9-topbar .va-tb-group .va-tb-btn { min-inline-size: 0; min-block-size: 36px; block-size: 36px; border-block-end: 0; margin-block-end: 0; padding-inline: 0.48rem; }
     .v9-topbar .va-tb-group .v9-step-btn { min-inline-size: 36px; }
   }
-  @media (min-width: 680px) and (max-width: 839px) {
+  @media (min-width: 680px) and (max-width: 979px) {
     .v9-topbar { block-size: auto; max-block-size: none; flex-wrap: wrap; row-gap: 6px; padding-block: 6px; }
+    .v9-topbar-right:not(.hidden) { display: contents; }
+    .v9-topbar-right > .v9-topbar-utility { order: 1; margin-inline-start: auto; flex-shrink: 0; }
+    .v9-topbar-right > .v9-topbar-mode-grp { order: 2; flex: 1 0 100%; justify-content: flex-end; }
+    .v9-topbar-right > .v9-warm-pill { order: 2; }
   }
 }

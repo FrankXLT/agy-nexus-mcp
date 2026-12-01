@@ -14,7 +14,8 @@ GITHUB_OWNER_REPO = "FrankXLT/agy-nexus-mcp"
 GITHUB_REPO = f"github.com/{GITHUB_OWNER_REPO}"
 _GITHUB_API_BASE = f"https://api.github.com/repos/{GITHUB_OWNER_REPO}"
 _CACHE_FILENAME = "github_release_cache.json"
-_OPT_OUT_ENV_VARS = ("AGY_DISABLE_RELEASE_CHECK", "AGY_RELEASE_CHECK_OPT_OUT")
+_OPT_OUT_ENV_VARS = ("AGY_DISABLE_RELEASE_CHECK", "AGY_RELEASE_CHECK_OPT_OUT", "AGY_DISABLE_GITHUB_RELEASE_CHECK")
+_SPONSORS_URL = "https://github.com/sponsors/FrankXLT"
 _TRUTHY = frozenset({"1", "true", "yes", "on"})
 _LOGIN_RE = re.compile(r"^[A-Za-z0-9._-]{1,64}$")
 _TAG_RE = re.compile(r"^[A-Za-z0-9._-]{1,64}$")
@@ -103,17 +104,19 @@ def extract_changelog_notes(repo_root: Path | None = None, version: str | None =
 
 
 def is_release_check_opted_out(bg_dir: Path | None = None, cached: dict[str, Any] | None = None) -> bool:
-    """Return True if release checks are disabled via env vars, bg_dir settings, or cache."""
+    """Return True if release checks are disabled via env vars, cache toggle, or bg_dir settings."""
     if any(os.getenv(k, "").strip().lower() in _TRUTHY for k in _OPT_OUT_ENV_VARS):
         return True
     eff_bg = Path(bg_dir).expanduser() if bg_dir is not None else None
+    if cached is None and eff_bg is not None:
+        cached = _read_json_dict(eff_bg / _CACHE_FILENAME)
+    if isinstance(cached, dict) and isinstance(cached.get("opt_out"), bool):
+        return bool(cached["opt_out"])
     if eff_bg is not None:
         for name in ("settings.json", "release_settings.json"):
             if _read_json_dict(eff_bg / name).get("opt_out") is True:
                 return True
-        if cached is None:
-            cached = _read_json_dict(eff_bg / _CACHE_FILENAME)
-    return isinstance(cached, dict) and cached.get("opt_out") is True
+    return False
 
 
 def _read_json_dict(path: Path | None) -> dict[str, Any]:
@@ -218,6 +221,7 @@ def _build_from_cached(cached: dict[str, Any], repo_root: Path | None, **ov: Any
         "contributors_etag": _sanitize_etag(ov.get("contributors_etag", cached.get("contributors_etag") or "")),
         "not_modified": bool(ov.get("not_modified", False)), "notes_source": eff_src,
         "opt_out": bool(ov.get("opt_out", False)), "poll_interval_seconds": RELEASE_POLL_INTERVAL_SECONDS,
+        "sponsors_url": _SPONSORS_URL,
     }
 
 
@@ -242,6 +246,11 @@ def _fetch_tags_fallback(cached: dict[str, Any], *, now: float, repo_root: Path 
     )
 
 
+def _save_release_cache(cache_path: Path | None, payload: dict[str, Any], *, keep_opt_out: bool) -> None:
+    """Persist cache atomically, omitting opt_out unless explicitly toggled or already stored."""
+    _write_cache_atomic(cache_path, payload if keep_opt_out else {k: v for k, v in payload.items() if k != "opt_out"})
+
+
 def poll_release_metadata(
     bg_dir: Path | None = None, force_refresh: bool = False,
     opt_out: bool | None = None, repo_root: Path | None = None,
@@ -254,29 +263,32 @@ def poll_release_metadata(
     cfg_opt = is_release_check_opted_out(eff_bg, cached)
     is_opted_out = bool(opt_out is True or env_opt or (opt_out is not False and cfg_opt))
     persist_flag = True if opt_out is True else (False if opt_out is False else bool(cached.get("opt_out") is True))
+    keep_opt_out = (opt_out is not None) or isinstance(cached.get("opt_out"), bool)
     now = time.time()
 
     if is_opted_out:
         out = _build_from_cached(cached, repo_root, tag=None, checked_at=now, ok=True, status="opt_out", source="opt_out", notes="", notes_source="changelog_fallback", release_url="", published_at="", contributors=[], opt_out=persist_flag)
         if opt_out is not None or not (cache_path and cache_path.is_file()):
-            _write_cache_atomic(cache_path, out)
+            _save_release_cache(cache_path, out, keep_opt_out=keep_opt_out)
         out["opt_out"] = True
         return out
 
+    if opt_out is False:
+        cached["opt_out"] = False
     checked_at = cached.get("checked_at")
-    if not force_refresh and isinstance(checked_at, (int, float)) and 0 <= (now - float(checked_at)) < RELEASE_POLL_INTERVAL_SECONDS:
-        if opt_out is False and cached.get("opt_out") is True:
-            cached["opt_out"] = False
-            _write_cache_atomic(cache_path, cached)
-        return _build_from_cached(cached, repo_root)
+    not_opt_out_stub = cached.get("source") != "opt_out" and cached.get("status") != "opt_out"
+    if not force_refresh and not_opt_out_stub and isinstance(checked_at, (int, float)) and 0 <= (now - float(checked_at)) < RELEASE_POLL_INTERVAL_SECONDS:
+        if opt_out is False and (not (cache_path and cache_path.is_file()) or _read_json_dict(cache_path).get("opt_out") is not False):
+            _save_release_cache(cache_path, cached, keep_opt_out=True)
+        return _build_from_cached(cached, repo_root, opt_out=persist_flag)
 
     cached_etag = _sanitize_etag(cached.get("etag"))
     try:
         status, hdrs, data = _http_get_json(f"{_GITHUB_API_BASE}/releases/latest", timeout=2.5, etag=cached_etag)
         new_etag = _sanitize_etag(hdrs.get("etag")) or cached_etag
         if status == 304:
-            out = _build_from_cached(cached, repo_root, checked_at=now, ok=True, status="ok", source="github_release_304", etag=new_etag, not_modified=True)
-            _write_cache_atomic(cache_path, out)
+            out = _build_from_cached(cached, repo_root, checked_at=now, ok=True, status="ok", source="github_release_304", etag=new_etag, not_modified=True, opt_out=persist_flag)
+            _save_release_cache(cache_path, out, keep_opt_out=keep_opt_out)
             return out
         if status == 200 and isinstance(data, dict):
             raw_tag = str(data.get("tag_name") or data.get("name") or "").strip()
@@ -288,22 +300,23 @@ def poll_release_metadata(
                 source="github_release", notes=raw_body,
                 notes_source="github_release" if sanitize_release_text(raw_body) else "changelog_fallback",
                 release_url=str(data.get("html_url") or ""), published_at=str(data.get("published_at") or ""),
-                contributors=contribs, etag=new_etag, contributors_etag=c_etag,
+                contributors=contribs, etag=new_etag, contributors_etag=c_etag, opt_out=persist_flag,
             )
-            _write_cache_atomic(cache_path, out)
+            _save_release_cache(cache_path, out, keep_opt_out=keep_opt_out)
             return out
     except urllib.error.HTTPError as exc:
         if exc.code == 404:
             try:
                 tag_out = _fetch_tags_fallback(cached, now=now, repo_root=repo_root)
                 if tag_out is not None:
-                    _write_cache_atomic(cache_path, tag_out)
+                    tag_out["opt_out"] = persist_flag
+                    _save_release_cache(cache_path, tag_out, keep_opt_out=keep_opt_out)
                     return tag_out
             except Exception:
                 pass
     except Exception:
         pass
 
-    offline = _build_from_cached(cached, repo_root, checked_at=now, ok=False, status="offline", source="changelog_fallback", notes="", notes_source="changelog_fallback", etag=cached_etag)
-    _write_cache_atomic(cache_path, offline)
+    offline = _build_from_cached(cached, repo_root, checked_at=now, ok=False, status="offline", source="changelog_fallback", notes="", notes_source="changelog_fallback", etag=cached_etag, opt_out=persist_flag)
+    _save_release_cache(cache_path, offline, keep_opt_out=keep_opt_out)
     return offline

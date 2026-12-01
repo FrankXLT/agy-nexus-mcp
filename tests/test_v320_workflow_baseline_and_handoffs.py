@@ -12,6 +12,7 @@ from __future__ import annotations
 
 import ast
 import json
+import re
 from pathlib import Path
 import pytest
 
@@ -46,11 +47,11 @@ def test_v320_version_consistency() -> None:
 
     index_html = (WEB_DIR / "index.html").read_text(encoding="utf-8")
     assert "?v=4.4.0" in index_html
-    assert 'href="/web/v9/v9_shell.css?v=4.4.0"' in index_html
+    assert re.search(r'href="/web/v9/dist/v9_studio_css\.[0-9a-f]{8}\.min\.css\?v=4\.4\.0"', index_html)
 
     sw_js = (WEB_DIR / "sw.js").read_text(encoding="utf-8")
     assert 'CACHE_NAME = "agy-nexus-v4.4.0"' in sw_js
-    assert '"/web/v9/v9_shell.css?v=4.4.0"' in sw_js
+    assert re.search(r'"/web/v9/dist/v9_studio_css\.[0-9a-f]{8}\.min\.css\?v=4\.4\.0"', sw_js)
 
 
 def test_discover_project_workflows_on_repo(tmp_path: Path) -> None:

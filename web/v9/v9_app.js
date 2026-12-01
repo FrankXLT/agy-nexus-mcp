@@ -4,6 +4,7 @@
   const V9 = window.AgyV9;
   const st = V9.state;
   let statsSeq = 0;
+  let bootFetched = false;
   let lastMobileHeat = window.innerWidth <= 639;
 
   function syncActiveProjChip(b) {
@@ -43,16 +44,18 @@
 
   function updateVisibility() {
     const unlocked = Boolean(st.passphrase || st.demoMode);
+    const isStatic = Boolean(window.AGY_STATIC_SHOWCASE) || window.location.hostname.endsWith(".github.io");
     const isAnal = unlocked && st.surfaceView === "analytics";
     const isWs = unlocked && st.surfaceView === "workspace";
     const isRelay = unlocked && st.surfaceView === "relay";
     const lockedCard = document.getElementById("v9RelayLockedCard");
     [
       ["v9MenuBtn", !unlocked], ["v9AuthOverlay", unlocked], ["v9AppShell", !unlocked],
-      ["v9TopbarRight", !unlocked], ["v9TopbarAnalyticsCtrl", !isAnal], ["v9TopbarWorkspaceCtrl", !isWs],
+      ["v9LockBtn", !unlocked || isStatic], ["v9TopbarAnalyticsCtrl", !isAnal], ["v9TopbarWorkspaceCtrl", !isWs],
       ["v9AnalyticsView", !isAnal], ["v9WorkspaceView", !isWs], ["v9RelayView", !isRelay],
       ["v9RelayLockedCard", unlocked || !lockedCard?.children?.length],
     ].forEach(([id, hide]) => document.getElementById(id)?.classList.toggle("hidden", hide));
+    if (!unlocked) document.getElementById("v9NoticeWrap")?.classList.add("hidden");
     const sel = st.surfaceView === "workspace" ? "workspace" : (st.surfaceView === "relay" ? "relay" : "analytics");
     [["v9TabAnalytics", sel === "analytics"], ["v9TabWorkspace", sel === "workspace"], ["v9TabRelay", sel === "relay"]].forEach(([id, active]) => {
       const el = document.getElementById(id);
@@ -64,17 +67,19 @@
 
   function lockAndReset(reasonMsg) {
     statsSeq += 1;
+    bootFetched = false;
     setUpdatingHint(false);
     window.V9AuthBoot?.clearWarmStats?.();
     if (typeof window !== "undefined") window.__V9_EARLY_AUTH = null;
     try { localStorage.removeItem("nexus_passphrase"); sessionStorage.removeItem("nexus_passphrase"); localStorage.removeItem("nexus_demo_mode"); } catch (_e) {}
-    st.passphrase = ""; st.demoMode = false; st.bundle = null;
+    st.passphrase = ""; st.demoMode = false; st.bundle = null; st.pacerData = null;
     st.wsTree = null; st.wsTreePending = null; st.selectedSession = null; st.bucket = null;
     st.currentDocPath = ""; st.soloModel = ""; st.soloSubagent = ""; st.soloProject = ""; st.pendingArtifact = "";
     st.heatPinned = false; st.heatSelectedDate = ""; st.heatPeriodKey = "";
-    st.projectCaptureCounts = {}; st.relayData = null; st.relaySelectedId = "";
+    st.projectCaptureCounts = {}; st.relayData = null; st.relaySelectedId = ""; st.releaseInfo = null;
     ["openProjects", "showAllSessionsForProject", "projectCapturesLoaded", "projectCapturesPending"].forEach((k) => { if (st[k] instanceof Set) st[k].clear(); });
-    ["v9LightboxDialog", "sheetExportDialog", "v9UploadDialog", "v9CatalogDiffDialog", "v9BudgetLimitsDialog"].forEach((id) => { const dlg = document.getElementById(id); if (dlg && dlg.open) dlg.close(); });
+    V9.Settings?.closeDialog?.(false); V9.AboutModal?.closeDialog?.(false);
+    ["v9LightboxDialog", "sheetExportDialog", "v9UploadDialog", "v9CatalogDiffDialog", "v9BudgetLimitsDialog", "v9CapturesDialog", "v9SettingsDialog", "v9AboutDialog"].forEach((id) => { const dlg = document.getElementById(id); if (dlg && dlg.open) dlg.close(); });
     V9.CatalogBanner?.reset?.();
     if (V9.Heatmap?.reset) V9.Heatmap.reset();
     V9.Charts?.disposeAll?.(); V9.LiveQuota?.dispose?.(); V9.DemoQuota?.resetLimits?.(); V9.Lightbox?.reset?.(); V9.Gallery?.reset?.();
@@ -220,6 +225,19 @@
     else if (st.surfaceView !== "relay") V9.Relay?.loadRelay?.();
   }
 
+  function prefetchBootAndPacer(seq, force) {
+    if (!st.passphrase || st.demoMode || typeof V9.apiFetch !== "function") return;
+    if (!bootFetched || force) {
+      bootFetched = true;
+      V9.apiFetch("/web/api/boot").then((bootDoc) => {
+        if (!bootDoc || !st.passphrase || st.demoMode) return;
+        if (!st.bundle && seq === statsSeq) V9.Analytics?.renderBootSummary?.(bootDoc);
+        V9.AboutModal?.syncUpdateDot?.(bootDoc);
+      }).catch(() => {});
+    }
+    if (!st.pacerData || force) V9.LiveQuota?.ensurePacerLoaded?.(Boolean(force));
+  }
+
   async function loadStats(opts = {}) {
     const seq = ++statsSeq;
     const authStatus = document.getElementById("v9AuthStatus");
@@ -227,7 +245,7 @@
     if (st.demoMode) {
       setUpdatingHint(false);
       const b = V9.DemoAdapter.getDemoStatsBundle(st.timeframe, st.mode, st.offset, st.soloProject || "");
-      if (b && seq === statsSeq) { updateVisibility(); renderBundle(b); refreshRelayBadge(); return true; }
+      if (b && seq === statsSeq) { updateVisibility(); renderBundle(b); V9.AboutModal?.syncUpdateDot?.(); refreshRelayBadge(); return true; }
       return false;
     }
     const forceRefresh = Boolean(opts && opts.refresh === true);
@@ -241,6 +259,7 @@
     } else {
       setUpdatingHint(Boolean(forceRefresh && st.bundle));
     }
+    prefetchBootAndPacer(seq, forceRefresh);
     try {
       const q = new URLSearchParams({ timeframe: st.timeframe, horizon_mode: st.mode, offset: String(st.offset), include_ascii: "0" });
       if (st.soloProject) q.set("project_id", st.soloProject);
@@ -321,25 +340,22 @@
     document.getElementById("v9TabRelay")?.addEventListener("click", () => switchSurface("relay"));
     document.getElementById("v9BrandLink")?.addEventListener("click", (e) => { e.preventDefault(); clearProjectScope(); });
     document.getElementById("v9ResetProjBtn")?.addEventListener("click", () => clearProjectScope());
+    document.getElementById("v9LockBtn")?.addEventListener("click", () => { lockAndReset(""); document.getElementById("v9PassInput")?.focus?.(); });
     V9.initTabsA11y(document.querySelector('[role="tablist"]'), (tab) => {
       switchSurface(tab.id === "v9TabWorkspace" ? "workspace" : (tab.id === "v9TabRelay" ? "relay" : "analytics"));
     });
     function closePeriodPopover(restoreFocus) {
       const pBtn = document.getElementById("v9PeriodPickerBtn"), pPop = document.getElementById("v9PeriodPopover");
       if (!pPop || pPop.classList.contains("hidden")) return;
-      pPop.classList.add("hidden");
-      pPop.style.removeProperty("inset-inline-start");
-      pPop.style.removeProperty("inset-inline-end");
+      pPop.classList.add("hidden"); pPop.style.removeProperty("inset-inline-start"); pPop.style.removeProperty("inset-inline-end");
       pBtn?.setAttribute("aria-expanded", "false");
       if (restoreFocus) pBtn?.focus();
     }
     function openPeriodPopover(focusItem) {
       const pBtn = document.getElementById("v9PeriodPickerBtn"), pPop = document.getElementById("v9PeriodPopover");
       if (!pPop || !pBtn) return;
-      pPop.style.removeProperty("inset-inline-start");
-      pPop.style.removeProperty("inset-inline-end");
-      pPop.classList.remove("hidden");
-      pBtn.setAttribute("aria-expanded", "true");
+      pPop.style.removeProperty("inset-inline-start"); pPop.style.removeProperty("inset-inline-end");
+      pPop.classList.remove("hidden"); pBtn.setAttribute("aria-expanded", "true");
       const r = pPop.getBoundingClientRect(), parentLeft = pPop.parentElement ? pPop.parentElement.getBoundingClientRect().left : 0;
       if (r.left < 12) { pPop.style.insetInlineEnd = "auto"; pPop.style.insetInlineStart = `${Math.ceil(12 - parentLeft)}px`; }
       const r2 = pPop.getBoundingClientRect();
@@ -371,27 +387,19 @@
       const submitFallback = async (e) => {
         e?.preventDefault?.();
         if (fallbackBusy) return;
-        const passEl = document.getElementById("v9PassInput");
-        const pass = passEl?.value?.trim?.() || "";
+        const passEl = document.getElementById("v9PassInput"), pass = passEl?.value?.trim?.() || "";
         if (!pass) {
-          passEl?.setAttribute?.("aria-invalid", "true");
-          passEl?.focus?.();
+          passEl?.setAttribute?.("aria-invalid", "true"); passEl?.focus?.();
           const sEl = document.getElementById("v9AuthStatus");
           if (sEl) sEl.textContent = "Enter your workstation passphrase to unlock.";
           return;
         }
         fallbackBusy = true;
         if (unlockBtn) { unlockBtn.disabled = true; unlockBtn.setAttribute?.("aria-busy", "true"); unlockBtn.textContent = "Unlocking..."; }
-        st.demoMode = false;
-        try { localStorage.removeItem("nexus_demo_mode"); } catch (_e) {}
+        st.demoMode = false; try { localStorage.removeItem("nexus_demo_mode"); } catch (_e) {}
         st.passphrase = pass;
-        try {
-          const ok = await loadStats();
-          if (ok) initActiveSurface();
-        } finally {
-          fallbackBusy = false;
-          if (unlockBtn) resetUnlockBtn();
-        }
+        try { const ok = await loadStats(); if (ok) initActiveSurface(); }
+        finally { fallbackBusy = false; if (unlockBtn) resetUnlockBtn(); }
       };
       unlockForm?.addEventListener("submit", submitFallback);
       unlockBtn?.addEventListener("click", (e) => { if (!unlockForm || typeof unlockForm.requestSubmit !== "function") submitFallback(e); });
@@ -418,22 +426,19 @@
     });
     pBtn?.addEventListener("keydown", (e) => { if (e.key === "ArrowDown") { e.preventDefault(); V9._periodPopover?.openPeriodPopover(true); } });
     pPop?.addEventListener("keydown", (e) => {
-      const opts = Array.from(pPop.querySelectorAll(".v9-period-opt")).filter((el) => !el.disabled);
+      const opts = Array.from(pPop.querySelectorAll(".v9-period-opt")).filter((el) => !el.disabled), idx = opts.indexOf(document.activeElement);
       if (!opts.length) return;
-      const idx = opts.indexOf(document.activeElement);
       if (e.key === "ArrowDown") { e.preventDefault(); opts[(idx + 1) % opts.length].focus(); }
       else if (e.key === "ArrowUp") { e.preventDefault(); opts[(idx - 1 + opts.length) % opts.length].focus(); }
       else if (e.key === "Home") { e.preventDefault(); opts[0].focus(); }
       else if (e.key === "End") { e.preventDefault(); opts[opts.length - 1].focus(); }
       else if (e.key === "Tab") { V9._periodPopover?.closePeriodPopover(false); }
     });
-    document.querySelectorAll(".v9-period-opt[data-v9-tf]").forEach((opt) => {
-      opt.addEventListener("click", (e) => {
-        if (opt.disabled) return;
-        st.timeframe = opt.getAttribute("data-v9-tf") || "month"; st.mode = opt.getAttribute("data-v9-mode") || "to_date"; st.offset = 0;
-        V9._periodPopover?.closePeriodPopover(e.detail === 0); loadStats();
-      });
-    });
+    document.querySelectorAll(".v9-period-opt[data-v9-tf]").forEach((opt) => opt.addEventListener("click", (e) => {
+      if (opt.disabled) return;
+      st.timeframe = opt.getAttribute("data-v9-tf") || "month"; st.mode = opt.getAttribute("data-v9-mode") || "to_date"; st.offset = 0;
+      V9._periodPopover?.closePeriodPopover(e.detail === 0); loadStats();
+    }));
     document.getElementById("v9PeriodTodayBtn")?.addEventListener("click", () => { st.offset = 0; loadStats(); });
     document.getElementById("v9PrevPeriodBtn")?.addEventListener("click", () => { st.offset -= 1; loadStats(); });
     document.getElementById("v9NextPeriodBtn")?.addEventListener("click", () => { if (st.offset < 0) { st.offset += 1; loadStats(); } });
@@ -470,15 +475,18 @@
     }
   }
 
-  V9.applyTheme(st.theme); V9.applyDensity(st.density); V9.registerServiceWorker?.(); V9.bindDialogLightDismiss();
-  V9.Hierarchy.wireRailEvents(appActions); bindHeaderEvents(); bindAnalyticsAndAuthEvents(); V9.CatalogBanner?.bindEvents?.(); V9.BudgetLimits?.bindEvents?.();
+  if (V9.applyAppearance) V9.applyAppearance(st.appearance, st.theme === "paper" || st.theme === "dark-paper");
+  else V9.applyTheme(st.theme);
+  V9.applyPalette?.(st.palette); V9.applyDensity(st.density); V9.registerServiceWorker?.(); V9.bindDialogLightDismiss();
+  V9.Hierarchy.wireRailEvents(appActions); bindHeaderEvents(); bindAnalyticsAndAuthEvents();
+  V9.CatalogBanner?.bindEvents?.(); V9.BudgetLimits?.bindEvents?.(); V9.Settings?.bindEvents?.(); V9.AboutModal?.bindEvents?.();
   const earlyAuth = typeof window !== "undefined" ? window.__V9_EARLY_AUTH : null;
-  if (earlyAuth && earlyAuth.unlocked && earlyAuth.passphrase) {
-    st.passphrase = earlyAuth.passphrase; st.demoMode = false; localStorage.removeItem("nexus_demo_mode"); V9.syncUrlState?.();
-  }
+  if (earlyAuth?.unlocked && earlyAuth.passphrase) { st.passphrase = earlyAuth.passphrase; st.demoMode = false; localStorage.removeItem("nexus_demo_mode"); V9.syncUrlState?.(); }
   handleDeepLink();
+  const onVisualChange = () => { if (st.bundle && st.surfaceView === "analytics") requestAnimationFrame(() => renderBundle(st.bundle)); };
   window.addEventListener("hashchange", () => switchSurface(window.location.hash === "#workspace" ? "workspace" : (window.location.hash === "#relay" ? "relay" : "analytics")));
-  window.addEventListener("v9-theme-changed", () => { if (st.bundle && st.surfaceView === "analytics") requestAnimationFrame(() => renderBundle(st.bundle)); });
+  window.addEventListener("v9-theme-changed", onVisualChange);
+  window.addEventListener("v9-palette-changed", onVisualChange);
   updateVisibility();
   if (st.passphrase || st.demoMode) loadStats().then((ok) => { if (ok && (st.passphrase || st.demoMode)) initActiveSurface(); });
   else refreshLockedRelay();

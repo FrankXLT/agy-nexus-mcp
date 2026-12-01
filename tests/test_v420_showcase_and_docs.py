@@ -72,7 +72,8 @@ def test_v420_three_route_build_and_relative_links(tmp_path: Path) -> None:
     assert 'href="./demo/"' in landing_html and 'href="./docs/"' in landing_html
     assert 'href="./assets/oaw_topbar.css' in landing_html and 'href="./assets/site_shell.css' in landing_html and 'src="./assets/site_shell.js' in landing_html
     assert 'href="../"' in demo_html and 'href="../docs/"' in demo_html
-    assert 'href="../v9/v9_shell.css?v=4.4.0"' in demo_html and 'href="../assets/oaw_topbar.css?v=4.4.0"' in demo_html and 'href="../manifest.webmanifest"' in demo_html
+    assert re.search(r'href="\.\./v9/dist/v9_studio_css\.[0-9a-f]{8}\.min\.css\?v=4\.4\.0"', demo_html)
+    assert 'href="../assets/oaw_topbar.css?v=4.4.0"' in demo_html and 'href="../manifest.webmanifest"' in demo_html
     assert 'href="../"' in docs_html and 'href="../demo/"' in docs_html and 'href="./"' in docs_html
     assert 'src="./docs_data.js' in docs_html and 'src="../assets/docs_app.js' in docs_html
 

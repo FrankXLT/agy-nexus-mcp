@@ -332,9 +332,9 @@ def test_inspect_visual_artifacts_unresolved_session_fails_closed(tmp_path: Path
     assert parsed["ok"] is False
     assert "not found" in parsed["error"].lower()
 
-    explorer_js = (WEB_DIR / "explorer.js").read_text(encoding="utf-8")
-    assert 'data-copy="${escapeHtmlSafe(cid)}"' in explorer_js
-    app_js = (WEB_DIR / "app.js").read_text(encoding="utf-8")
+    hierarchy_js = (WEB_DIR / "v9" / "v9_hierarchy.js").read_text(encoding="utf-8")
+    assert 'data-rail-sess="${V9.escHtml(cid)}"' in hierarchy_js
+    app_js = (WEB_DIR / "v9" / "v9_app.js").read_text(encoding="utf-8")
     assert "/^[a-zA-Z0-9_-]{1,64}$/.test(" in app_js
 
 
@@ -482,12 +482,12 @@ def test_v322_modular_hygiene_and_line_ceilings() -> None:
         SRC_DIR / "bucket_api.py": 550,
         SRC_DIR / "bucket_zip.py": 500,
         SRC_DIR / "tools_media.py": 500,
-        WEB_DIR / "styles.css": 500,
-        WEB_DIR / "workspace.css": 500,
+        WEB_DIR / "v9" / "v9_shell.css": 500,
+        WEB_DIR / "v9" / "v9_workspace.css": 500,
         WEB_DIR / "gallery_select.js": 260,
-        WEB_DIR / "gallery_view.js": 500,
+        WEB_DIR / "v9" / "v9_gallery.js": 500,
         WEB_DIR / "sheet_builder.js": 500,
-        WEB_DIR / "explorer.js": 480,
+        WEB_DIR / "v9" / "v9_workspace.js": 500,
     }
     for path, limit in budgets.items():
         lines = path.read_text(encoding="utf-8").splitlines()
@@ -498,7 +498,7 @@ def test_v322_modular_hygiene_and_line_ceilings() -> None:
                 if isinstance(node, (ast.FunctionDef, ast.AsyncFunctionDef)):
                     fn_len = node.end_lineno - node.lineno + 1 if hasattr(node, "end_lineno") else 0
                     assert fn_len <= 100, f"{path.name}:{node.name} is {fn_len}L (>100L)"
-        elif path.name in ("explorer.js", "gallery_select.js", "gallery_view.js", "workspace.css"):
+        elif path.name in ("v9_workspace.js", "gallery_select.js", "v9_gallery.js", "v9_workspace.css"):
             assert "btn-toggle-drag-select" not in "\n".join(lines)
 
 
@@ -639,12 +639,13 @@ async def test_v322_zip_limits_and_frontend_hardening(tmp_path: Path, monkeypatc
     await bucket_zip.handle_download_zip(recv_big, snd, conv_id, ws_path="", brain_dir=brain_root)
     assert sent[0]["status"] == 413
 
-    explorer_js = (WEB_DIR / "explorer.js").read_text(encoding="utf-8")
-    assert '<pre class="raw-pre mono">${escapeHtmlSafe(' in explorer_js
-    assert "handleUnauthorized" in explorer_js and "resetSensitiveState" in explorer_js
+    md_js = (WEB_DIR / "v9" / "v9_markdown.js").read_text(encoding="utf-8")
+    assert "`<pre><code>${V9.escHtml(" in md_js
+    ws_js = (WEB_DIR / "v9" / "v9_workspace.js").read_text(encoding="utf-8")
+    assert "handleUnauthorized" in ws_js and "resetSensitiveState" in ws_js
 
     sheet_js = (WEB_DIR / "sheet_builder.js").read_text(encoding="utf-8")
     assert "canvas.width = 0" in sheet_js and "escAttr(s.name)" in sheet_js
 
-    ws_css = (WEB_DIR / "workspace.css").read_text(encoding="utf-8")
-    assert ws_css.index(".workspace-tree-pane.zen {") < ws_css.index(".workspace-tree-pane.slim, .workspace-tree-pane.zen {")
+    rail_css = (WEB_DIR / "v9" / "v9_rail.css").read_text(encoding="utf-8")
+    assert rail_css.index(".v9-nav-rail:not(.is-drawer-open)") < rail_css.index(".v9-nav-rail.is-drawer-open")

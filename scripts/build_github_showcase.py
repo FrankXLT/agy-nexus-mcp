@@ -419,14 +419,15 @@ def _rewrite_demo_index_for_static(html_text: str) -> str:
     out, n = re.subn(r'<nav id="v9ShowcaseBar"[\s\S]*?</nav>', lambda _m: topbar_html, out, count=1)
     assert n == 1, "Failed to replace #v9ShowcaseBar with unified OAW topbar"
     css_extra = f'  <link rel="stylesheet" href="../assets/oaw_topbar.css?v={__version__}" />\n  <link rel="stylesheet" href="../assets/oaw_search.css?v={__version__}" />'
-    out = re.sub(r'  <link rel="stylesheet" href="\.\./v9/v9_shell\.css\?v=[^"]+" />', lambda m: f"{m.group(0)}\n{css_extra}", out, count=1)
+    for css_pat in (r'  <link rel="stylesheet" href="\.\./v9/dist/v9_studio_css(?:\.[^"]+)?\.css(?:\?v=[^"]*)?" />', r'  <link rel="stylesheet" href="\.\./v9/v9_shell\.css(?:\?v=[^"]*)?" />'):
+        out, cn = re.subn(css_pat, lambda m: f"{m.group(0)}\n{css_extra}", out, count=1)
+        if cn: break
     out = out.replace("</body>", f'  <script defer src="../assets/site_shell.js?v={__version__}"></script>\n  <script src="../assets/oaw_search.js?v={__version__}" defer></script>\n</body>', 1)
     if "AGY_STATIC_SHOWCASE" not in out:
         flag_tag = "<script>window.AGY_STATIC_SHOWCASE = true;</script>\n    "
-        for marker in ('<script src="../v9/v9_auth_boot.js', '<script src="../demo_snapshot.js'):
-            if marker in out:
-                out = out.replace(marker, f"{flag_tag}{marker}", 1)
-                break
+        for js_pat in (r'<script src="\.\./v9/dist/v9_auth_boot(?:\.[^"]+)?\.js(?:\?v=[^"]*)?"></script>', r'<script src="\.\./v9/v9_auth_boot\.js(?:\?v=[^"]*)?"></script>', r'<script src="\.\./demo_snapshot\.js(?:\?v=[^"]*)?"></script>'):
+            out, jn = re.subn(js_pat, lambda m: f"{flag_tag}{m.group(0)}", out, count=1)
+            if jn: break
     return out
 
 
@@ -449,10 +450,8 @@ def build_showcase(out_dir: Path, *, refresh: bool = False) -> dict[str, Any]:
     import site_docs_builder, site_search_index
 
     web_dir, v9_dir, demo_out, assets_out = REPO_ROOT / "web", REPO_ROOT / "web" / "v9", out_dir / "demo", out_dir / "assets"
-    if out_dir.exists():
-        shutil.rmtree(out_dir)
-    for d in (out_dir, demo_out, assets_out, out_dir / "v9"):
-        d.mkdir(parents=True, exist_ok=True)
+    if out_dir.exists(): shutil.rmtree(out_dir)
+    for d in (out_dir, demo_out, assets_out, out_dir / "v9"): d.mkdir(parents=True, exist_ok=True)
     (out_dir / ".nojekyll").write_text("", encoding="utf-8")
     src_html = web_dir / "index.html" if (web_dir / "index.html").is_file() else v9_dir / "index.html"
     demo_html = _rewrite_demo_index_for_static(src_html.read_text(encoding="utf-8"))
@@ -463,11 +462,10 @@ def build_showcase(out_dir: Path, *, refresh: bool = False) -> dict[str, Any]:
         if (src := web_dir / asset_name).is_file():
             strip_png_metadata(src, out_dir / asset_name) if src.suffix.lower() == ".png" else shutil.copy2(src, out_dir / asset_name)
     for src_d, pat, dst_d in ((web_dir, "demo_thumb_*.png", demo_out), (REPO_ROOT / "docs" / "assets", "*.png", assets_out)):
-        for png_file in sorted(src_d.glob(pat)):
-            strip_png_metadata(png_file, dst_d / png_file.name)
-    for fp in sorted([*v9_dir.glob("v9_*.css"), *v9_dir.glob("v9_*.js")]):
-        shutil.copy2(fp, out_dir / "v9" / fp.name)
+        for png_file in sorted(src_d.glob(pat)): strip_png_metadata(png_file, dst_d / png_file.name)
+    for fp in sorted([*v9_dir.glob("v9_*.css"), *v9_dir.glob("v9_*.js")]): shutil.copy2(fp, out_dir / "v9" / fp.name)
     shutil.copytree(v9_dir / "vendor", out_dir / "v9" / "vendor", dirs_exist_ok=True)
+    if (v9_dir / "dist").is_dir(): shutil.copytree(v9_dir / "dist", out_dir / "v9" / "dist", dirs_exist_ok=True)
     site_meta = site_docs_builder.build_site_pages(REPO_ROOT, out_dir, __version__)
     site_search_index.write_search_index(REPO_ROOT, out_dir, site_docs_builder.build_docs_data(REPO_ROOT, __version__), __version__)
     if findings := scan_showcase_privacy(out_dir):

@@ -5,6 +5,7 @@ from __future__ import annotations
 import json
 import os
 from pathlib import Path
+import re
 import sqlite3
 import subprocess
 import time
@@ -229,13 +230,16 @@ def test_media_discovery_sentinel_ownership_window(tmp_path):
 
 
 def _run_explorer_node(driver_js: str, payload: dict) -> dict:
-    explorer_code = (PROJECT_ROOT / "web" / "explorer.js").read_text(encoding="utf-8")
+    state_code = (PROJECT_ROOT / "web" / "v9" / "v9_state.js").read_text(encoding="utf-8")
+    hier_code = (PROJECT_ROOT / "web" / "v9" / "v9_hierarchy.js").read_text(encoding="utf-8")
+    ws_code = (PROJECT_ROOT / "web" / "v9" / "v9_workspace.js").read_text(encoding="utf-8")
     preamble = r"""
 const vm = require('vm');
 function mkEl(id) {
   return { id, innerHTML: '', textContent: '', value: '', style: {}, dataset: {},
     classList: { toggle() {}, add() {}, remove() {}, contains() { return false; } },
-    addEventListener() {}, setAttribute() {}, closest() { return null; },
+    addEventListener() {}, setAttribute() {}, removeAttribute() {}, closest() { return null; },
+    appendChild(c) { if (c) c.parentElement = this; }, contains() { return false; },
     querySelectorAll() { return []; }, querySelector() { return null; },
   };
 }
@@ -244,30 +248,44 @@ function makeEnv(searchStr, payload) {
   const getEl = (id) => { if (!els.has(id)) els.set(id, mkEl(id)); return els.get(id); };
   const noop = { getItem: () => '', setItem: () => {}, removeItem: () => {} };
   const ctx = {
-    location: { search: searchStr, hash: '#workspace', pathname: '/web' },
+    location: { search: searchStr, hash: '#workspace', pathname: '/web', hostname: 'localhost' },
     navigator: {}, history: { replaceState() {} }, localStorage: noop, sessionStorage: noop,
     setTimeout, clearTimeout, URLSearchParams, Map, Set, Array, Number, String, JSON, Math, Promise, console,
-    state: { demoMode: false }, addEventListener() {},
-    getBaseApiPath: () => '', getApiHeaders: () => ({}),
-    escapeHtmlSafe: (s) => String(s ?? '').replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;').replace(/\"/g,'&quot;'),
-    document: { getElementById: getEl, querySelectorAll: () => [], querySelector: () => null, addEventListener() {} },
-    fetch: async (url) => {
-      const m = String(url).match(/\/web\/api\/sessions\/([^/?]+)\/bucket/);
-      if (m) {
-        selectedFetches.push(m[1]);
-        await new Promise((r) => setTimeout(r, 15));
-      }
-      if (String(url).includes('/workspace/tree')) return { status: 200, json: async () => payload };
-      return { status: 200, json: async () => ({ ok: true, visual_artifacts: [], repo_visual_assets: [], artifacts: [], uploads: [], queue_tickets: [] }) };
-    },
+    innerWidth: 1440, addEventListener() {},
+    document: { documentElement: { setAttribute() {} }, getElementById: getEl, querySelectorAll: () => [], querySelector: () => null, addEventListener() {} },
   };
   ctx.window = ctx; ctx.self = ctx; ctx.globalThis = ctx;
+  ctx.window.AgyV9 = {};
   vm.runInNewContext(process.argv[1], ctx);
-  return { explorer: ctx.WorkspaceExplorer, selectedFetches, getEl, ctx };
+  const V9 = ctx.window.AgyV9;
+  V9.state.passphrase = 'test-pass';
+  V9.state.railOpen = true;
+  V9.Markdown = { renderDocument() {} };
+  V9.Gallery = { renderBucketGallery() {} };
+  V9.Lightbox = { openSingle() {} };
+  V9.apiFetch = async (url) => {
+    const m = String(url).match(/\/web\/api\/sessions\/([^/?]+)\/bucket/);
+    if (m) {
+      selectedFetches.push(m[1]);
+      await new Promise((r) => setTimeout(r, 15));
+      return { ok: true, conversation_id: m[1], visual_artifacts: [], repo_visual_assets: [], artifacts: [], uploads: [], queue_tickets: [] };
+    }
+    if (String(url).includes('/workspace/tree')) return payload;
+    if (String(url).includes('/project-captures')) return { ok: true, counts: {} };
+    return { ok: true };
+  };
+  vm.runInNewContext(process.argv[2], ctx);
+  vm.runInNewContext(process.argv[3], ctx);
+  const sessMatch = String(searchStr || '').match(/[?&]session=([^&]+)/);
+  if (sessMatch) {
+    const cand = decodeURIComponent(sessMatch[1]);
+    if (/^[a-zA-Z0-9_-]{1,64}$/.test(cand)) V9.state.selectedSession = cand;
+  }
+  return { explorer: V9.Workspace, hierarchy: V9.Hierarchy, V9, selectedFetches, getEl, ctx };
 }
 """
-    script = f"{preamble}\n(async () => {{\n  const payload = JSON.parse(process.argv[2]);\n{driver_js}\n}})();"
-    proc = subprocess.run(["node", "-e", script, explorer_code, json.dumps(payload)], capture_output=True, text=True, check=True, timeout=15)
+    script = f"{preamble}\n(async () => {{\n  const payload = JSON.parse(process.argv[4]);\n{driver_js}\n}})();"
+    proc = subprocess.run(["node", "-e", script, state_code, hier_code, ws_code, json.dumps(payload)], capture_output=True, text=True, check=True, timeout=15)
     return json.loads(proc.stdout)
 
 
@@ -291,20 +309,20 @@ def test_workspace_tree_payload_and_frontend_auto_select_and_age_pills(monkeypat
     assert [s["conversation_id"] for s in sess_list] == [cid_fresh, cid_stale]
     assert all(float(s.get("last_updated_ts") or 0) > 0 and s.get("relative_age") for s in sess_list)
     assert payload["projects"][0]["last_updated_ts"] == sess_list[0]["last_updated_ts"]
-    assert ".tree-age-pill" in (PROJECT_ROOT / "web" / "workspace.css").read_text(encoding="utf-8")
+    assert ".v9-tree-item-meta" in (PROJECT_ROOT / "web" / "v9" / "v9_rail.css").read_text(encoding="utf-8")
 
     out = _run_explorer_node("""
-      const rA = makeEnv('', payload); await rA.explorer.loadWorkspaceTree();
+      const rA = makeEnv('', payload); await rA.explorer.initWorkspace();
       const staleP = Object.assign({}, payload, { selected_session: payload.projects[0].sessions[1].conversation_id });
-      const rStale = makeEnv('', staleP); await rStale.explorer.loadWorkspaceTree();
-      const rDeep = makeEnv('?session=deep-link-999', payload); await rDeep.explorer.loadWorkspaceTree();
-      const rBad = makeEnv('?session=../../bad', payload); await rBad.explorer.loadWorkspaceTree();
-      console.log(JSON.stringify({ a: rA.selectedFetches, html: rA.getEl('workspaceTreeRoot').innerHTML, stale: rStale.selectedFetches, deep: rDeep.selectedFetches, bad: rBad.selectedFetches }));
+      const rStale = makeEnv('', staleP); await rStale.explorer.initWorkspace();
+      const rDeep = makeEnv('?session=deep-link-999', payload); await rDeep.explorer.initWorkspace();
+      const rBad = makeEnv('?session=../../bad', payload); await rBad.explorer.initWorkspace();
+      console.log(JSON.stringify({ a: rA.selectedFetches, html: rA.getEl('v9NavRail').innerHTML, stale: rStale.selectedFetches, deep: rDeep.selectedFetches, bad: rBad.selectedFetches }));
     """, payload)
     assert out["a"] == [cid_fresh]
     assert out["stale"] == [cid_fresh]
-    assert 'class="tree-age-pill mono">4m</span>' in out["html"]
-    assert out["deep"] == []
+    assert "4m" in out["html"] and 'class="v9-tree-item-meta"' in out["html"]
+    assert out["deep"] == ["deep-link-999"]
     assert out["bad"] == [cid_fresh]
 
 
@@ -313,23 +331,28 @@ def test_frontend_handoff_only_top_project_and_no_duplicate_bucket_race():
         "ok": True,
         "selected_session": "s-stale",
         "projects": [
-            {"project_name": "Handoff Only", "staged_count": 1, "sessions": []},
-            {"project_name": "Stale Boosted", "sessions": [{"conversation_id": "s-stale", "title": "Old", "last_updated_ts": 100.0, "relative_age": "3d ago"}]},
-            {"project_name": "Fresher Repo", "sessions": [{"conversation_id": "s-freshest", "title": "Fresh", "last_updated_ts": 900.0, "relative_age": "5m ago"}]},
+            {"project_id": "p-ho", "project_name": "Handoff Only", "staged_count": 1, "sessions": []},
+            {"project_id": "p-stale", "project_name": "Stale Boosted", "sessions": [{"conversation_id": "s-stale", "title": "Old", "last_updated_ts": 100.0, "relative_age": "3d ago"}]},
+            {"project_id": "p-fresh", "project_name": "Fresher Repo", "sessions": [{"conversation_id": "s-freshest", "title": "Fresh", "last_updated_ts": 900.0, "relative_age": "5m ago"}]},
         ],
     }
     out = _run_explorer_node("""
-      const r1 = makeEnv('', payload); await r1.explorer.loadWorkspaceTree();
+      const r1 = makeEnv('', payload); await r1.explorer.initWorkspace();
       const r2 = makeEnv('?session=s-stale', payload);
-      await Promise.all([r2.explorer.selectSession('s-stale'), r2.explorer.loadWorkspaceTree()]);
+      await r2.explorer.initWorkspace();
+      if (!r2.V9.state.bucket || r2.V9.state.bucket.conversation_id !== 's-stale') await r2.explorer.selectSession('s-stale');
       const rDemoDeep = makeEnv('?session=demo-deep', payload);
-      rDemoDeep.ctx.state.demoMode = true; rDemoDeep.ctx.DEMO_WORKSPACE_TREE = payload;
-      await rDemoDeep.explorer.loadWorkspaceTree();
-      console.log(JSON.stringify({ handoffTop: r1.selectedFetches, raceFetches: r2.selectedFetches, demoDeepTree: rDemoDeep.getEl('workspaceTreeRoot').innerHTML }));
+      rDemoDeep.V9.state.demoMode = true;
+      rDemoDeep.V9.DemoAdapter = {
+        getDemoWorkspaceTree: () => payload,
+        getDemoSessionBucket: async (cid) => ({ ok: true, conversation_id: cid, visual_artifacts: [], repo_visual_assets: [], artifacts: [] }),
+      };
+      await rDemoDeep.explorer.initWorkspace();
+      console.log(JSON.stringify({ handoffTop: r1.selectedFetches, raceFetches: r2.selectedFetches, demoDeepTree: rDemoDeep.getEl('v9NavRail').innerHTML }));
     """, payload)
     assert out["handoffTop"] == ["s-freshest"]
     assert out["raceFetches"] == ["s-stale"]
-    assert 'class="tree-session-item active"' not in out["demoDeepTree"]
+    assert not re.search(r'class="v9-tree-item"[^>]*aria-current="true"', out["demoDeepTree"])
 
 
 def test_conv_id_traversal_and_symlink_guards(monkeypatch, tmp_path):

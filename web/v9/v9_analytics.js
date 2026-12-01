@@ -42,40 +42,20 @@
     const grid = document.getElementById("v9KpiGrid");
     if (!grid) return;
     if (b && b.project_scope && V9.ProjectView && V9.ProjectView.renderProjectKpis(b)) return;
-    const k = b.kpis || {};
-    const p = b.period || {};
-    const peak = k.peak_day || {};
+    if (grid.classList) grid.classList.remove("is-two-up");
     const metric = (V9.state && V9.state.metric) || "steps";
-    const qc = V9.QuotaCards;
-    const splitCardHtml = qc && qc.renderPoolSplitCard ? qc.renderPoolSplitCard(b, metric) : "";
+    if (V9.QuotaCards && V9.QuotaCards.renderFourTileSummaryStrip) {
+      V9.QuotaCards.renderFourTileSummaryStrip(b, metric);
+    }
+  }
 
-    if (grid.classList) grid.classList.add("is-two-up");
-    grid.innerHTML = `
-      <div class="va-kpi-gauge-card v9-kpi-workload" data-state="nominal">
-        <div class="va-kpi-gauge-head">
-          <span class="va-kpi-gauge-label">Workload &amp; Cost</span>
-          <span class="va-meta-inline v9-mono-num">${Number(k.active_days || 0)}/${Number(p.total_days || 0)}d</span>
-        </div>
-        <div class="v9-workload-split">
-          <div class="v9-workload-col">
-            <div class="va-kpi-gauge-val">${V9.fmtNum(k.window_steps)} steps</div>
-            <div class="va-kpi-gauge-stats">
-              <span>${V9.fmtNum(k.avg_daily_steps)}/d avg</span>
-              <span>${V9.fmtNum(k.window_tool_calls)} tools</span>
-              <span>Peak ${V9.escHtml(peak.date || "—")}</span>
-            </div>
-          </div>
-          <div class="v9-workload-col">
-            <div class="va-kpi-gauge-val">${V9.fmtNum(k.window_tokens)} tok · ${V9.fmtUsd(k.window_cost_usd || 0)}</div>
-            <div class="va-kpi-gauge-stats">
-              <span>${V9.fmtNum(k.tok_per_day)}/d</span>
-              <span>${V9.fmtUsd(k.cost_per_day_usd || 0)}/d</span>
-              <span>${Number(k.total_conversations || 0)}c · ${Number(k.total_subagents_spawned || 0)}r</span>
-            </div>
-          </div>
-        </div>
-      </div>
-      ${splitCardHtml}`;
+  function renderBootSummary(bootDoc) {
+    if (!bootDoc) return;
+    if (V9.state && (V9.state.selectedProjectId || V9.state.soloProject)) return;
+    const metric = (V9.state && V9.state.metric) || "steps";
+    if (V9.QuotaCards && V9.QuotaCards.renderBootSummary) {
+      V9.QuotaCards.renderBootSummary(bootDoc, metric);
+    }
   }
 
   function sumLayerTokens(modelSeries, modelKey, fallback) {
@@ -490,5 +470,5 @@
     if (trigBtn) trigBtn.title = fmt.fullTitle;
   }
 
-  V9.Analytics = { renderAnalytics, renderKpiCards, formatResetCountdown, formatSnapshotAge };
+  V9.Analytics = { renderAnalytics, renderKpiCards, renderBootSummary, formatResetCountdown, formatSnapshotAge };
 })();

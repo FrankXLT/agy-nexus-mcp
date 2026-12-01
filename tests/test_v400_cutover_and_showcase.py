@@ -5,6 +5,7 @@ import ast
 import importlib.util
 import json
 from pathlib import Path
+import re
 import struct
 import subprocess
 import sys
@@ -69,7 +70,8 @@ def test_v400_live_web_cutover_and_pwa_integrity() -> None:
     v9_html = (V9_DIR / "index.html").read_text(encoding="utf-8")
     assert web_html == v9_html
     assert 'id="v9ManifestLink" href="/web/manifest.webmanifest"' in web_html
-    assert "v9_demo_docs.js?v=4.4.0" in web_html
+    assert re.search(r'/web/v9/dist/v9_studio_css\.[0-9a-f]{8}\.min\.css\?v=4\.4\.0', web_html)
+    assert re.search(r'/web/v9/dist/v9_studio_js\.[0-9a-f]{8}\.min\.js\?v=4\.4\.0', web_html)
 
     vendor_dir = V9_DIR / "vendor"
     assert "v9.3.0" in (vendor_dir / "THIRD_PARTY_LICENSES.txt").read_text(encoding="utf-8")
@@ -187,7 +189,7 @@ def test_v400_build_github_showcase_privacy_gate_and_dry_run(tmp_path: Path, mon
     demo_txt = demo_html_path.read_text(encoding="utf-8")
     assert "window.AGY_STATIC_SHOWCASE = true;" in demo_txt
     assert 'href="/web/' not in demo_txt and 'src="/web/' not in demo_txt
-    assert 'href="../v9/v9_shell.css?v=4.4.0"' in demo_txt
+    assert re.search(r'href="\.\./v9/dist/v9_studio_css\.[0-9a-f]{8}\.min\.css\?v=4\.4\.0"', demo_txt)
     assert 'href="../manifest.webmanifest"' in demo_txt
 
     mf = json.loads((out_dir / "manifest.webmanifest").read_text(encoding="utf-8"))

@@ -21,7 +21,5 @@ Third-Party & Vendored Runtime Licenses — AGY-Nexus /web/v9
    - web/v9/vendor/quiet-evidence-bundle.css
    - web/v9/vendor/quiet-evidence-bundle.js
    - web/v9/vendor/echarts-layout-defaults.js
-   - web/v9/vendor/echarts-layers.js
-   - web/v9/vendor/echarts-schedule-heatmap.js
    - web/v9/vendor/echarts-quiet-adapter.js
    License: Apache License, Version 2.0 / MIT split license (upstream quiet-ui-skills).
