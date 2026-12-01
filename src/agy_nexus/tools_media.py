@@ -345,7 +345,7 @@ def inspect_visual_artifacts(
     include_thumbnails: bool = False,
     spoken_passphrase: str = "",
 ) -> list[TextContent | ImageContent]:
-    """Return 7-day signed /web/media/ links + WebP thumbnails (skipped on cloud adapters that strip binary blocks unless include_thumbnails=True). targets: '#01','1-4',name; region: full|top|middle|bottom|x,y,w,h."""
+    """7-day media links + WebP thumbnails (skipped if adapters strip binary; include_thumbnails=True overrides). targets:#01,1-4,name; region:full|top|middle|bottom|x,y,w,h."""
     if not is_unlocked(spoken_passphrase):
         return [TextContent(type="text", text=LOCKED_RESPONSE)]
     conv_id = _resolve_session_identifier(session_identifier.strip()) if session_identifier.strip() else str(SESSION_STATE.get("selected_session") or "")

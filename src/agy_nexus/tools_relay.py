@@ -126,12 +126,7 @@ def list_relay_headers(
     include_superseded: bool = False,
     spoken_passphrase: str = "",
 ) -> str:
-    """List compact relay headers & project status strip (read-only).
-
-    Supports scope='all'|'oaw'|'directed'|'gemini'|'<project>' (pass unread_only=False for 30-day history).
-    Upward @gemini requests surfaced from Antigravity can be acknowledged via read_relay_messages and
-    mark_relay_status(status='accepted'|'replied').
-    """
+    """List relay headers & project strip (scope='all'|'oaw'|'directed'|'gemini'|'<project>')."""
     if not is_unlocked(spoken_passphrase):
         return LOCKED_RESPONSE
     res = _safe_relay_call(
@@ -164,7 +159,7 @@ def read_relay_messages(
     ids: list[str] | str,
     spoken_passphrase: str = "",
 ) -> str:
-    """Read full relay messages by ID (comma/space list) and mark caller unseen receipts as read."""
+    """Read relay messages by IDs and mark unseen receipts read."""
     if not is_unlocked(spoken_passphrase):
         return LOCKED_RESPONSE
     res = _safe_relay_call(relay_store.read_relay_messages, caller_project=caller_project, ids=ids, max_bytes=WIRE_ESCAPED_CAP_BYTES - 800)
@@ -183,7 +178,7 @@ def mark_relay_status(
     linked_handoff_id: str | None = None,
     spoken_passphrase: str = "",
 ) -> str:
-    """Update caller receipt status ('unseen'|'read'|'skipped'|'accepted'|'replied') & optional linked_handoff_id."""
+    """Set receipt status ('unseen'|'read'|'skipped'|'accepted'|'replied')."""
     if not is_unlocked(spoken_passphrase):
         return LOCKED_RESPONSE
     res = _safe_relay_call(
@@ -218,7 +213,7 @@ def post_relay_message(
     session_id: str | None = None,
     spoken_passphrase: str = "",
 ) -> str:
-    """Post a structured relay note (@oaw/@all/@slug), retract an owned note, or update working_on_now/up_next."""
+    """Post relay note (@oaw/@all/@slug), retract owned note, or update status."""
     if not is_unlocked(spoken_passphrase):
         return LOCKED_RESPONSE
     eff_affects: list[str] | str | None = (

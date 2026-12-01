@@ -118,6 +118,11 @@ def record_wire_telemetry(tool_or_event: str | dict[str, Any], payload_or_bg_dir
     est_tokens = reported_tokens if reported_tokens > 0 else max(1, round((byte_len + req_bytes) / 4.0))
     eff_rpc = rpc_kind or ("tools/call" if tool_name != "-" and not tool_name.startswith("[rpc:") else "")
     entry = {"ts": datetime.now(timezone.utc).isoformat(), "rpc": eff_rpc, "tool": tool_name, "product": detect_product_name(product, user_agent, tool_name, doorway=doorway), "bytes": byte_len, "kb": round(byte_len / 1024.0, 2), "est_tokens": est_tokens, "under_20kb_budget": byte_len <= 20480, "duration_ms": round(dur, 1)}
+    raw_st = tool_or_event.get("status") if isinstance(tool_or_event, dict) else 200
+    if raw_st not in (None, 200, "200"):
+        entry["status"] = raw_st
+    elif eff_rpc.lower() == "tools/list":
+        entry["schema_source"] = str(tool_or_event.get("schema_source") or "live_tools_list") if isinstance(tool_or_event, dict) else "live_tools_list"
     with _WIRE_RING_LOCK:
         WIRE_TELEMETRY_RING.append(entry)
         if len(WIRE_TELEMETRY_RING) > MAX_WIRE_RING:

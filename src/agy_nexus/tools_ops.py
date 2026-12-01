@@ -126,7 +126,7 @@ def get_session_tree(
     active_only: bool = False, project_filter: str = "", limit: int = 25,
     include_stats: bool = False, period: str = "last_90d", style: str = "default", spoken_passphrase: str = "",
 ) -> str:
-    """Return 76-col Project->Chat->Session ID ASCII tree, slots & optional stats (include_stats=True, period, style=default|quick|rich)."""
+    """76-col Project->Chat->Session ASCII tree, slots & optional stats (include_stats, period, style=default|quick|rich)."""
     unlocked_now = is_unlocked(spoken_passphrase)
     if not unlocked_now and not (ALLOW_LOCKED_STATS and include_stats):
         return LOCKED_RESPONSE
@@ -282,7 +282,7 @@ def manage_background_run(
     action: str = "status", job_id: str = "", tail_lines: int = 40, period: str = "last_90d",
     style: str = "default", client_product: str = "", client_tokens_reported: int = 0, spoken_passphrase: str = "",
 ) -> str:
-    """Get Quota/Heatmaps/Wire Stats (action=stats|telemetry|models, period=last_90d|current_month|last_month|last_year, style=default|quick|rich|ascii), tree, or export_notebook."""
+    """Quota/heatmaps/wire stats, tree, or export_notebook (action=stats|telemetry|models, period=last_90d|current_month|last_month|last_year, style=default|quick|rich|ascii)."""
     action_clean = action.strip().lower()
     style_clean = (style or "default").strip().lower()
     is_models_action = action_clean in ("models", "model_status", "models_status")
@@ -442,7 +442,7 @@ def list_models_and_agents(
     include_skills: bool = True, include_rules: bool = True, skill_scope_filter: str = "core",
     inspect_name: str = "", style: str = "json", spoken_passphrase: str = "",
 ) -> str:
-    """List Antigravity agents, skills (skill_scope_filter=core|all|plugin:<name>), rules, scope policy, Quota & Resets & LS status. Pass style='ascii' with include_skills=False, include_rules=False for deadbolt-safe 76-col matrix."""
+    """List agents, skills (core|all|plugin:<name>), rules, quota & LS status; style='ascii' + include_skills=False, include_rules=False for deadbolt-safe matrix."""
     style_clean = (style or "json").strip().lower()
     is_deadbolt_safe_ascii = style_clean == "ascii" and not include_skills and not include_rules and not (inspect_name or "").strip()
     if not is_unlocked(spoken_passphrase) and not is_deadbolt_safe_ascii:

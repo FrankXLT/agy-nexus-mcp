@@ -35,7 +35,7 @@ Explore the zero-backend showcase online at [**projects.oaworkbench.org/agy-nexu
 | **User Guide** | [`docs/GUIDE.md`](docs/GUIDE.md) | Everyday concepts, passphrase lock tips, Studio walkthrough, and sample ASCII telemetry views. |
 | **Workflows (`WF-01..WF-11`)** | [`docs/WORKFLOWS.md`](docs/WORKFLOWS.md) | Canonical Common Terms, multi-agent handoff gates, Relay Room, and API Budget flows. |
 | **Architecture & Setup** | [`docs/HOW_IT_IS_BUILT.md`](docs/HOW_IT_IS_BUILT.md) · [`docs/DEPLOYMENT.md`](docs/DEPLOYMENT.md) | `< 20 KB` wire compaction, Dual-Doorway isolation, Docker Compose, `--stdio`, and reverse proxy rules. |
-| **Changelog (`v4.4.0`)** | [`CHANGELOG.md`](CHANGELOG.md) | Release notes from `v1.0.0` through `v4.4.0`. |
+| **Changelog (`v4.4.0`)** | [`CHANGELOG.md`](CHANGELOG.md) | Release notes from `v1.0.0` through `v4.4.0` (including `v4.8A` Checkpoint 4A previews). |
 
 ---
 
@@ -45,6 +45,7 @@ Explore the zero-backend showcase online at [**projects.oaworkbench.org/agy-nexu
 - **02 · Wave & Session Guardrails:** Numbered `<repo-slug>-NN` Waves, Clean-Seam session rollover hints, stale-worktree warnings, and a four-step **Emoji Launch Card** that matches the real Antigravity composer (`+ New Conversation` · `<Model> Medium` · `Turbo` · `Main Agent` · Environment `Local` or `New Worktree`, then paste `Run handoff <id>`).
 - **03 · Zero-Pool API Code Review:** Single-shot, read-only `praxis_cloud_review` on the **Gemini API Budget** (never the IDE pools), so Antigravity never pauses for tool approval and a Wave closes out with a short verdict instead of local reviewer fan-out.
 - **04 · Relay Room & Live Quota:** A 30-day **Relay Room** for cross-project notes, plus a graph-only 2×3 **Live Quota & Burndown** card (**Gemini** / **Partner** IDE pools and **Gemini API Budget** across `5-Hour` and `7-Day`), gray `prev → now` **Caliper** carets, and a **Model & Connection Errors** panel.
+- **05 · `v4.8A` Checkpoint 4A Guardrails:** Single-symbol AST slicing (`ast_slicer.py`, `symbol:<path>#<sym>`) and `[STALE SYMBOL]` Relay/handoff checks (`body_ast_hash`), Hydrogen-first surgeon routing, git-bounded handoff stamps (`git_bounds.py`) with 3-line `gotchas`, trimmed MCP schemas (`15` Nexus `11,303B` / `11` Praxis `6,049B`) via `wire_schemas.py`, and glob-scoped `.agents/rules/` + `docs/FEATURE_SPEC_TEMPLATE.md`.
 
 ---
 
@@ -131,10 +132,11 @@ agy-nexus-mcp/
 ├── src/agy_nexus/            # Nexus Server (15), Praxis IDE Tools (11), Budget & Run Advisor
 ├── web/                      # /web Studio (Analytics, Workspace, Relay) & 3-route site shell
 ├── host_bridge/              # :8098 Host Companion (Agy Launcher & Language Server bridge)
+├── .agents/rules/            # Glob-scoped rules (python-backend, web-ui, tests)
 ├── agents/                   # 13 synced helper role definitions (<= 120 subagent step budgets)
-├── skills/                   # Bundled agent skills (agy-nexus-stats, dual-review)
+├── skills/                   # Bundled agent skills (agy-nexus-stats, agy-wave-planner, dual-review)
 ├── scripts/                  # Showcase builder, visual-matrix & bounded-check runners
-├── docs/                     # User Guide, Workflows (WF-01..WF-11), Architecture & Deployment
+├── docs/                     # User Guide, Workflows (WF-01..WF-11), Architecture & FEATURE_SPEC_TEMPLATE.md
 ├── tests/                    # Automated unit, wire-budget, and UI regression suites
 ├── Dockerfile · docker-compose.yml · server.json · pyproject.toml
 └── README.md · CHANGELOG.md · AGENTS.md · SECURITY.md · LICENSE
@@ -148,7 +150,7 @@ agy-nexus-mcp/
 | **Quota & Spend** | Untracked | Unified `5h`/`7d` **Live Quota & Burndown** + editable **Gemini API Budget** limits |
 | **Code Review & Launch** | Manual copy and paste | Single-shot **API Code Review** (`praxis_cloud_review`) + 4-line **Run Advisor** cards |
 
-See [`AGENTS.md`](AGENTS.md), [`agents/README.md`](agents/README.md), [`SECURITY.md`](SECURITY.md), and [`ACCESSIBILITY.md`](ACCESSIBILITY.md) for engineering invariants and contributor standards.
+See [`AGENTS.md`](AGENTS.md), [`.agents/rules/`](.agents/rules/), [`docs/FEATURE_SPEC_TEMPLATE.md`](docs/FEATURE_SPEC_TEMPLATE.md), [`agents/README.md`](agents/README.md), [`SECURITY.md`](SECURITY.md), and [`ACCESSIBILITY.md`](ACCESSIBILITY.md) for engineering invariants and contributor standards.
 
 ---
 

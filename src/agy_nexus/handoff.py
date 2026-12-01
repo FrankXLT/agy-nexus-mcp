@@ -413,7 +413,7 @@ def send_handoff_and_resume(
     customization_edit_scope: str = "none", session_continuity: str = "auto", retire_session: bool = False,
     workflow_ids: str = "", workflow_delta: str = "auto", user_terms: str = "", caller_project: str = "", wave_label: str = "", spoken_passphrase: str = "",
 ) -> str:
-    """Stage/wake handoff: bind caller_project (home lane), wave_label, WF-XX, delta, and terms."""
+    """Stage/wake handoff with home-lane, wave, and workflow gates."""
     caller_gave_ws, eff_project_arg = bool((workspace_path or "").strip()), (project_name or repo_hint).strip()
     if not is_unlocked(spoken_passphrase):
         if ALLOW_LOCKED_STAGING and not resume_headless and not create_new_session and not create_new_project:

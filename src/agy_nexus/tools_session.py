@@ -63,7 +63,7 @@ from agy_nexus.workspace import _collect_git_summary, _resolve_and_read_files
 
 @mcp.tool(annotations=READONLY_ANNOTATIONS, output_schema=None)
 def unlock_sessions(spoken_passphrase: str, search_query: str = "", style: str = "default") -> str:
-    """Verify passphrase against deadbolt, unlock sessions, list active chats/projects + stats & optional search."""
+    """Unlock deadbolt; list active chats/projects, stats & optional search."""
     if not verify_passphrase(spoken_passphrase):
         return _compact_json({"ok": False, "locked": True, "error": "Passphrase verification failed. Deadbolt remains locked."})
     now = time.time()
@@ -115,7 +115,7 @@ def unlock_sessions(spoken_passphrase: str, search_query: str = "", style: str =
 
 @mcp.tool(annotations=READONLY_ANNOTATIONS, output_schema=None)
 def lock_bridge() -> str:
-    """Engage security deadbolt and clear active session selections."""
+    """Lock deadbolt and clear active session selections."""
     SESSION_STATE["unlocked_at"] = 0.0
     _clear_selected_session_state()
     _save_session_state()
@@ -125,7 +125,7 @@ def lock_bridge() -> str:
 def list_saved_sessions(
     limit: int = 15, status_filter: str = "ALL", include_subagents: bool = False, spoken_passphrase: str = ""
 ) -> str:
-    """List recent chats (status, project, workspace, steps). Prefer load_session_into_gemini('1'|'latest'|<kw>) for check-ins."""
+    """List recent chats; prefer load_session_into_gemini('1'|'latest'|<kw>) for check-ins."""
     if not is_unlocked(spoken_passphrase):
         return LOCKED_RESPONSE
     sessions = _list_saved_sessions_internal(limit=max(1, min(limit, 30)), status_filter=status_filter, include_subagents=include_subagents)
@@ -161,7 +161,7 @@ def list_saved_sessions(
 
 @mcp.tool(annotations=READONLY_ANNOTATIONS, output_schema=None)
 def load_session_into_gemini(session_identifier: str, spoken_passphrase: str = "", include_files: str = "") -> str:
-    """1-call check-in: execution_status, git_summary, visual_artifacts (7-day /web/media/ links), task/plan/walkthrough, workflows & turns. Page turns via ask_workspace_readonly."""
+    """1-call check-in: status, git, 7-day media links, docs, workflows & turns (page via ask_workspace_readonly)."""
     if not is_unlocked(spoken_passphrase):
         return LOCKED_RESPONSE
     ident = session_identifier.strip()

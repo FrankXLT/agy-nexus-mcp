@@ -91,11 +91,13 @@ def _derive_auto_subpath(raw_sub: str, search_bundle: dict[str, Any]) -> str:
 def ask_workspace_readonly(
     question: str, search_query: str = "", file_subpath: str = "", start_line: int = 0,
     end_line: int = 0, session_identifier: str = "", workspace: str = "", spoken_passphrase: str = "",
+    symbol: str = "",
 ) -> Any:
-    """Read 1..12 CSV files/URIs (file:10-90, outline:file, polyglot:map|search:<q>, workflow:baseline, transcript:latest, brain:*, telemetry:stats, image:#01@top, skill|agent|rule:<name>), git grep & FTS5."""
+    """Read CSV files/URIs (file:10-90, symbol:file#sym / symbol= AST slice, outline:file, polyglot:map|search:<q>, workflow:baseline, transcript:latest, brain:*, telemetry:stats, image:#01@top, skill|agent|rule:<name>), grep/FTS5."""
     if not is_unlocked(spoken_passphrase):
         return LOCKED_RESPONSE
     raw_sub = file_subpath.strip()
+    sym_arg = symbol.strip()
     if re.match(r"^(?:image|visual):", raw_sub, flags=re.IGNORECASE):
         from agy_nexus.tools_media import inspect_visual_artifacts
         spec = re.sub(r"^(?:image|visual):", "", raw_sub, flags=re.IGNORECASE).strip()
@@ -103,17 +105,17 @@ def ask_workspace_readonly(
         return inspect_visual_artifacts(targets=spec, session_identifier=session_identifier, region=reg or "full", workspace=workspace, spoken_passphrase=spoken_passphrase)
     conv_id, ws, extra_uris = _resolve_pinned_context(session_identifier, workspace, tool_name="ask_workspace_readonly")
     effective_query = search_query.strip()
-    if not effective_query and not raw_sub and question.strip():
+    if not effective_query and not raw_sub and not sym_arg and question.strip():
         words = [w for w in re.findall(r"[A-Za-z0-9_-]{4,}", question) if w.lower() not in {"find", "existing", "project", "current", "what", "where", "with", "from", "that", "this", "read", "check", "audit"}]
         effective_query = words[0] if words else ""
     search_bundle = _search_workspaces_and_history(effective_query, primary_ws=ws if ws.is_dir() else None, conv_id=conv_id, workspace_pinned=bool(workspace.strip())) if effective_query else {
-        "configured_mcp_servers": [] if raw_sub else _get_configured_mcp_servers(),
+        "configured_mcp_servers": [] if (raw_sub or sym_arg) else _get_configured_mcp_servers(),
         "available_repositories": [], "pinned_session_matches": [], "polyglot_symbol_matches": [], "code_search_matches": [], "historical_session_matches": [],
     }
     file_result = _resolve_and_read_files(
         _derive_auto_subpath(raw_sub, search_bundle), ws=ws, session_dir=(AGY_BRAIN_DIR / conv_id) if conv_id else None,
         max_chars_per_file=MAX_FILE_CHARS, max_total_chars=MAX_TOTAL_FILE_CHARS,
-        start_line=start_line, end_line=end_line, extra_workspace_uris=extra_uris,
+        start_line=start_line, end_line=end_line, extra_workspace_uris=extra_uris, symbol=symbol,
     )
     auto_ws = str(file_result.get("auto_resolved_workspace") or "") if isinstance(file_result, dict) else ""
     out_ws: dict[str, Any] = {
@@ -133,7 +135,7 @@ def ask_workspace_readonly(
             out_ws[k] = search_bundle[k]
     if auto_ws:
         out_ws["auto_resolved_workspace"] = auto_ws
-    if not raw_sub:
+    if not raw_sub and not sym_arg:
         out_ws["configured_mcp_servers"] = search_bundle["configured_mcp_servers"]
         out_ws["available_repositories"] = search_bundle["available_repositories"]
     return compact_payload_to_wire_budget(out_ws, serializer=_compact_json)
@@ -185,7 +187,7 @@ def inspect_git_diff(
     target_branch: str = "HEAD", include_untracked: bool = True, workspace_override: str = "", file_path: str = "",
     offset_chars: int = 0, start_line: int = 0, end_line: int = 0, session_identifier: str = "", spoken_passphrase: str = "",
 ) -> str:
-    """Inspect repo git status, untracked files & diffs (workspace_override='ALL'|CSV repos for drift, or session_identifier); pages file_path/lines."""
+    """Inspect git status, untracked files & diffs (workspace_override='ALL'|CSV for drift); pages file_path/lines."""
     if not is_unlocked(spoken_passphrase):
         return LOCKED_RESPONSE
     raw_override = workspace_override.strip()

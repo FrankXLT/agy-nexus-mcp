@@ -33,3 +33,10 @@ Render `launch_card` **verbatim** after one short opening sentence, and finish w
 - Step `3️⃣` (**Environment, `Ctrl+.`**): `Local` by default, or `New Worktree` plus the explicit "switch the branch dropdown from `main` to `develop`" reminder.
 - Step `4️⃣` (`Prompt to Submit`) places `Run handoff <handoff_id>` inside a fenced ```` ```text ```` Copy block immediately on the next line.
 - End with all three `<= 36`-char `ready_to_run` chips: **Check In After IDE Run**, the pool-labeled remote launch (**`Remote Launch (Uses Gemini Pool)`** while the launcher only supports Google models, **`Remote Launch (Uses Gemini API)`** once API-capable), and **Lock Nexus Server Deadbolt**.
+
+## 5. Checkpoint 4A Execution, Surgeon Routing & Closeout Rules
+1. **Single-Symbol Praxis Reads First**: Fetch targeted functions, classes, or CSS blocks via `polyglot_outline(..., symbol=...)` or `symbol:<path>#<sym>` (`O(1)` byte slices `< 2 KB`) before reading full files.
+2. **Hydrogen-First Surgeon Routing**: Route HTML, CSS, DOM wiring, API routes, tests, and `2–4` file Python modules by default to `hydrogen-surgeon` (`$1.50/$7.50`); reserve `neon-surgeon` (`$3/$15`) strictly for intricate SVG/ECharts geometry and complex multi-viewport grid math.
+3. **Mid-Wave Single-File `pytest` vs. Single Closeout Sweep**: Run targeted single-file `pytest` checks during mid-wave surgeon dispatches, and run one full regression, `--self-test`, and `visual_matrix` sweep via `flash-auditor` at wave closeout.
+4. **Completion Git Bounds & 3-Line `gotchas` Debrief**: When closing a Wave via `praxis_update_handoff(status="COMPLETED")`, verify the captured Git Bounds (`head_sha_before`, `head_sha_after`, `+authored_added/-authored_deleted`) and include an optional 3-line `gotchas` debrief capturing any non-obvious pitfalls or invariants for follow-up waves.
+

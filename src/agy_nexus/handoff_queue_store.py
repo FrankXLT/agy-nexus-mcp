@@ -12,6 +12,8 @@ import posixpath
 import re
 from typing import Any, Iterator
 
+from agy_nexus.git_bounds import capture_head_sha, compute_authored_git_bounds, normalize_gotchas
+
 VALID_HANDOFF_STATES = ("STAGED", "IN_WORK", "SUPERSEDED", "COMPLETED")
 STATE_DISPLAY_LABELS = {
     "STAGED": "STAGED · UNCLAIMED",
@@ -353,3 +355,118 @@ def _supersede_matching_tickets(
             t.update({"status": "SUPERSEDED", "superseded_by": new_id, "superseded_at": ts_iso, "updated_at": ts_iso})
             superseded_ids.append(str(t.get("handoff_id")))
     return superseded_ids
+
+
+def _ticket_matches_workspace(t: dict[str, Any], ws_clean: str, ws_slug: str) -> bool:
+    """Return True if ticket belongs to ws_clean or its worktree-normalized repo slug."""
+    if not ws_clean:
+        return True
+    t_ws = _strip_ws_uri(str(t.get("workspace_path") or ""))
+    if t_ws == ws_clean:
+        return True
+    t_slug = str(t.get("repo_slug") or "").strip().lower() or (normalize_repo_slug(workspace_path=t_ws) if t_ws else "")
+    return bool(ws_slug and ws_slug != "general" and t_slug == ws_slug)
+
+
+def _ticket_matches_context(t: dict[str, Any], ctx: dict[str, str]) -> bool:
+    """Return True if ticket matches a resolved caller context by workspace, repo_slug, or project_id."""
+    ctx_ws = str(ctx.get("workspace_path") or "").strip()
+    ctx_slug = str(ctx.get("repo_slug") or "").strip().lower()
+    ctx_pid = str(ctx.get("project_id") or "").strip()
+    if ctx_ws and _ticket_matches_workspace(t, ctx_ws, ctx_slug):
+        return True
+    t_ws = _strip_ws_uri(str(t.get("workspace_path") or ""))
+    t_slug = str(t.get("repo_slug") or "").strip().lower() or (normalize_repo_slug(workspace_path=t_ws) if t_ws else "")
+    if ctx_slug and ctx_slug != "general" and t_slug == ctx_slug:
+        return True
+    t_pid = str(t.get("project_id") or "").strip()
+    return bool(ctx_pid and t_pid and not ctx_pid.startswith("ws:") and not t_pid.startswith("ws:") and ctx_pid.lower() == t_pid.lower())
+
+
+def _other_workspaces_summary(staged_all: list[dict[str, Any]]) -> list[dict[str, Any]]:
+    """Return decorated summary entries for up to 10 most recently staged tickets."""
+    return [{"handoff_id": c["handoff_id"], "repo_slug": c["repo_slug"], "title": c["title"], "relative_age": c["relative_age"]} for c in (_decorate_ticket(t) for t in list(reversed(staged_all))[:10])]
+
+
+def _check_workspace_mismatch(chosen: dict[str, Any], cid_norm: str, ws_clean: str, conv_clean: str) -> dict[str, Any] | None:
+    """Return WORKSPACE_MISMATCH payload if any caller repo context targets a different repository."""
+    chosen_pid = str(chosen.get("project_id") or "").strip()
+    chosen_ws = _strip_ws_uri(str(chosen.get("workspace_path") or ""))
+    chosen_slug = slugify_token(str(chosen.get("repo_slug") or ""), "", 36) or (normalize_repo_slug(workspace_path=chosen_ws) if chosen_ws else "")
+    chosen_proj = str(chosen.get("project_name") or chosen_slug)
+    for ctx in resolve_caller_repo_contexts(workspace=ws_clean, conversation_id=conv_clean):
+        ctx_pid = str(ctx.get("project_id") or "").strip()
+        ctx_slug = str(ctx.get("repo_slug") or "").strip().lower()
+        ctx_ws = str(ctx.get("workspace_path") or "").strip()
+        both_pid = bool(ctx_pid and chosen_pid and not ctx_pid.startswith("ws:") and not chosen_pid.startswith("ws:"))
+        mismatch = (ctx_pid.lower() != chosen_pid.lower()) if both_pid else bool(
+            ctx_slug and chosen_slug and ctx_slug != "general" and chosen_slug != "general" and ctx_slug != chosen_slug.lower()
+        )
+        if mismatch:
+            return {
+                "ok": False,
+                "status": "WORKSPACE_MISMATCH",
+                "handoff_id": cid_norm,
+                "expected_repo": chosen_slug,
+                "expected_project": chosen_proj,
+                "caller_repo": ctx_slug,
+                "caller_workspace": ctx_ws,
+                "error": (
+                    f"Ticket {cid_norm} belongs to '{chosen_proj}' ({chosen_slug}), "
+                    f"not current workspace '{ctx_slug or ctx_ws}'. "
+                    f"Switch to '{chosen_slug}' before claiming (or pass force=True)."
+                ),
+            }
+    return None
+
+
+def _resolve_ticket_workspace(item: dict[str, Any], workspace: str = "") -> str:
+    """Resolve normalized workspace path from explicit workspace or ticket metadata."""
+    explicit = _strip_ws_uri(workspace)
+    if explicit:
+        return explicit
+    candidates: list[str] = []
+    for raw in (item.get("claimed_workspace_path"), item.get("workspace_path"), item.get("workspace")):
+        clean = _strip_ws_uri(str(raw or ""))
+        if clean and clean not in candidates:
+            candidates.append(clean)
+    for cand in candidates:
+        try:
+            if Path(cand).is_dir():
+                return cand
+        except OSError:
+            continue
+    return candidates[0] if candidates else ""
+
+
+def _attach_git_bounds_for_claim(item: dict[str, Any], workspace: str = "") -> None:
+    """Capture baseline head_sha_before on first IN_WORK transition without overwriting an existing SHA."""
+    ws_root = _resolve_ticket_workspace(item, workspace)
+    if ws_root:
+        if not str(item.get("workspace_path") or "").strip():
+            item["workspace_path"] = ws_root
+        elif ws_root != _strip_ws_uri(str(item.get("workspace_path") or "")) and not str(item.get("claimed_workspace_path") or "").strip():
+            item["claimed_workspace_path"] = ws_root
+    if not str(item.get("head_sha_before") or "").strip():
+        item["head_sha_before"] = capture_head_sha(ws_root) if ws_root else ""
+
+
+def _attach_git_bounds_for_completion(
+    item: dict[str, Any], workspace: str = "", *, gotchas: str = ""
+) -> None:
+    """Compute authored git bounds and normalized gotchas onto a COMPLETED ticket."""
+    norm_gotchas = normalize_gotchas(gotchas)
+    if norm_gotchas:
+        item["gotchas"] = norm_gotchas
+    ws_root = _resolve_ticket_workspace(item, workspace)
+    bounds = compute_authored_git_bounds(
+        ws_root,
+        head_sha_before=str(item.get("head_sha_before") or ""),
+        head_sha_after="",
+    )
+    item["git_bounds"] = bounds
+    item["head_sha_before"] = str(bounds.get("head_sha_before") or "")
+    item["head_sha_after"] = str(bounds.get("head_sha_after") or "")
+    item["authored_added"] = int(bounds.get("authored_added") or 0)
+    item["authored_deleted"] = int(bounds.get("authored_deleted") or 0)
+

@@ -284,7 +284,11 @@ def _atomic_write_patch_600(target_path: Path, text: str) -> tuple[int, int]:
     return target_path.stat().st_size, len(text.splitlines())
 
 
-def _map_hunks_to_symbols(hunks: list[dict[str, int]], symbol_items: list[dict[str, Any]]) -> list[dict[str, Any]]:
+def _map_hunks_to_symbols(
+    hunks: list[dict[str, int]],
+    symbol_items: list[dict[str, Any]],
+    rel_path: str = "",
+) -> list[dict[str, Any]]:
     matched: list[dict[str, Any]] = []
     seen: set[tuple[str, str, int, int]] = set()
     for hk in hunks:
@@ -296,11 +300,16 @@ def _map_hunks_to_symbols(hunks: list[dict[str, int]], symbol_items: list[dict[s
                 key = (str(sym.get("name") or ""), str(sym.get("kind") or ""), s_st, s_en)
                 if key not in seen:
                     seen.add(key)
-                    matched.append({
+                    item: dict[str, Any] = {
                         "name": key[0], "kind": key[1], "start_line": s_st, "end_line": s_en,
                         "lines": int(sym.get("lines") or max(1, s_en - s_st + 1)),
                         "summary": str(sym.get("summary") or "")[:120],
-                    })
+                    }
+                    if sym.get("body_ast_hash"):
+                        item["body_ast_hash"] = str(sym["body_ast_hash"])
+                    if sym_uri := (sym.get("symbol_uri") or (f"symbol:{rel_path}#{key[0]}" if rel_path and key[0] else "")):
+                        item["symbol_uri"] = str(sym_uri)
+                    matched.append(item)
     matched.sort(key=lambda s: (s["start_line"], s["end_line"]))
     return matched[:12]
 
@@ -336,7 +345,7 @@ def _outline_touched_files(ws_root: Path, parsed_files: list[dict[str, Any]]) ->
             "language": str(outline.get("language") or ""), "total_lines": total_lines,
             "exceeds_500_lines": over_500, "exceeds_650_ceiling": over_650,
             "long_functions": long_funcs[:8],
-            "touched_symbols": _map_hunks_to_symbols(pf["hunks"], outline.get("symbol_items") or []),
+            "touched_symbols": _map_hunks_to_symbols(pf["hunks"], outline.get("symbol_items") or [], rel_path=rel_path),
         })
         if over_650:
             warnings.append(f"HARD_CEILING_650L: {rel_path} ({total_lines}L > {HARD_MAX_FILE_LINES}L)")

@@ -15,17 +15,8 @@ import urllib.request
 
 import agy_nexus.config as cfg
 from agy_nexus.config import (
-    AGY_BRAIN_DIR,
-    AGY_CONFIG_DIR,
-    AGY_DATA_DIR,
-    AGY_GITLAB_DIR,
-    AGY_PROJECTS_DIR,
-    AGY_WORKSPACE_DIR,
-    SESSION_STATE,
-    _save_session_state,
-    get_antigravity_config_repo,
-    get_umbrella_roots,
-    get_workspace_pillar_roots,
+    AGY_BRAIN_DIR, AGY_CONFIG_DIR, AGY_DATA_DIR, AGY_GITLAB_DIR, AGY_PROJECTS_DIR, AGY_WORKSPACE_DIR,
+    SESSION_STATE, _save_session_state, get_antigravity_config_repo, get_umbrella_roots, get_workspace_pillar_roots,
 )
 from agy_nexus.hygiene import (
     MAX_FILE_CHARS, MAX_FILES_PER_CALL, MAX_TOTAL_FILE_CHARS,
@@ -34,7 +25,9 @@ from agy_nexus.hygiene import (
 from agy_nexus.inventory import resolve_customization_file
 from agy_nexus.polyglot_outline import build_file_outline
 from agy_nexus.sessions import _load_projects_map
-from agy_nexus.virtual_uris import resolve_brain_uri_path, resolve_virtual_uri_entry
+from agy_nexus.virtual_uris import (
+    parse_symbol_selector, resolve_brain_uri_path, resolve_virtual_uri_entry, resolve_workspace_symbol_entry,
+)
 
 
 def _default_nexus_repo_dir() -> Path:
@@ -185,11 +178,15 @@ def _resolve_and_read_files(
     start_line: int = 0,
     end_line: int = 0,
     extra_workspace_uris: list[str] | None = None,
+    symbol: str = "",
 ) -> dict[str, Any]:
-    """Read 1..12 comma/semicolon-separated file subpaths or virtual URIs (`transcript:*`, `brain:*`, `telemetry:*`, `polyglot:*`)."""
+    """Read 1..12 comma/semicolon-separated file subpaths, symbol selectors, or virtual URIs."""
     raw_items = [p.strip() for p in re.split(r"[,;\n]+", file_subpath_csv or "") if p.strip()]
+    sym_param = (symbol or "").strip()
     if not raw_items:
-        return {}
+        if not sym_param:
+            return {}
+        raw_items = [""]
     search_roots: list[Path] = []
     if ws.is_dir():
         search_roots.append(ws.resolve())
@@ -228,9 +225,7 @@ def _resolve_and_read_files(
     for raw_sub in items_slice:
         if remaining_total_chars < 350 and files_list:
             files_list.append({
-                "requested": raw_sub,
-                "truncated": True,
-                "skipped": "wire_budget_exhausted",
+                "requested": raw_sub, "truncated": True, "skipped": "wire_budget_exhausted",
                 "content": "[skipped: batched wire budget exhausted by prior files — read separately or pass start_line/end_line]",
             })
             continue
@@ -248,6 +243,14 @@ def _resolve_and_read_files(
             outline_only = True
             cleaned = cleaned[8:].strip()
         cleaned_no_line, in_start, in_end, in_center = parse_inline_line_spec(cleaned)
+        if not outline_only and not re.match(r"^(?:transcript|telemetry|workflow|brain):", cleaned, flags=re.I):
+            sel_input = cleaned_no_line if (sym_param and (in_start or in_end or in_center)) else cleaned
+            sel_path, sel_sym = parse_symbol_selector(sel_input, sym_param)
+            if sel_sym:
+                sym_entry = resolve_workspace_symbol_entry(raw_sub, sel_path, sel_sym, search_roots, allowed, repo_prefix)
+                remaining_total_chars = max(0, remaining_total_chars - len(str(sym_entry.get("content", ""))))
+                files_list.append(sym_entry)
+                continue
 
         virt_entry = resolve_virtual_uri_entry(
             cleaned, ws=search_roots[0], session_dir=session_dir, per_file_cap=per_file_cap,
@@ -448,6 +451,9 @@ def _resolve_and_read_files(
     return out_bundle
 
 
+read_workspace_files = _resolve_and_read_files
+
+
 def _host_git_inspect(
     ws_path: str, target_branch: str = "HEAD", include_untracked: bool = True, summary_only: bool = False, file_path: str = ""
 ) -> dict[str, Any]:
@@ -476,8 +482,7 @@ def _collect_git_summary(ws_path: Path) -> dict[str, Any]:
                 stat_proc = subprocess.run(["git", "-c", "safe.directory=*", "diff", "--stat", "HEAD", "--"], cwd=str(ws_path), capture_output=True, text=True, timeout=4, check=False)
                 untracked_proc = subprocess.run(["git", "-c", "safe.directory=*", "ls-files", "--others", "--exclude-standard"], cwd=str(ws_path), capture_output=True, text=True, timeout=4, check=False)
                 return {
-                    "current_branch": branch_proc.stdout.strip(),
-                    "status_short": status_proc.stdout.strip(),
+                    "current_branch": branch_proc.stdout.strip(), "status_short": status_proc.stdout.strip(),
                     "diff_stat": stat_proc.stdout.strip(),
                     "untracked_files": [ln.strip() for ln in untracked_proc.stdout.splitlines() if ln.strip()][:80],
                 }
@@ -487,9 +492,7 @@ def _collect_git_summary(ws_path: Path) -> dict[str, Any]:
         host_res = _host_git_inspect(ws_str, target_branch="HEAD", include_untracked=True, summary_only=True)
         if host_res:
             return {
-                "current_branch": host_res.get("current_branch", ""),
-                "status_short": host_res.get("status_short", ""),
-                "diff_stat": host_res.get("diff_stat", ""),
+                **{k: host_res.get(k, "") for k in ("current_branch", "status_short", "diff_stat")},
                 "untracked_files": host_res.get("untracked_files", [])[:80],
             }
     return {}
