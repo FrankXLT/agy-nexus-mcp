@@ -8,7 +8,19 @@
   dialog#v9SettingsDialog { inline-size: min(640px, calc(100dvw - 24px)); max-block-size: calc(100dvb - 24px); }
   dialog#v9AboutDialog { inline-size: min(720px, calc(100dvw - 24px)); max-block-size: calc(100dvb - 24px); }
 
-  .v9-settings-body, .v9-about-body { gap: 0.9rem; }
+  .v9-about-body { gap: 0.9rem; }
+  .v9-settings-body,
+  dialog#v9SettingsDialog .v9-settings-body {
+    gap: 0.9rem;
+    padding-block-end: max(3rem, calc(env(safe-area-inset-bottom) + 2.5rem));
+  }
+  .v9-settings-foot,
+  dialog#v9SettingsDialog .v9-dialog-ftr {
+    position: sticky; inset-block-end: 0; z-index: 2; flex-shrink: 0;
+    display: flex; flex-wrap: wrap; justify-content: flex-end; gap: 0.5rem;
+    padding: 0.65rem 1rem max(0.65rem, calc(env(safe-area-inset-bottom) + 0.45rem));
+    border-block-start: 1px solid var(--border-subtle); background: var(--bg-elevated);
+  }
   .v9-settings-section, .v9-about-section { display: flex; flex-direction: column; gap: 0.45rem; min-inline-size: 0; }
   .v9-settings-label {
     margin: 0; font-size: var(--ts-xs); font-weight: 700; text-transform: uppercase;
@@ -20,7 +32,7 @@
   .v9-pal-grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 0.55rem; }
   .v9-pal-card {
     display: flex; flex-direction: column; align-items: flex-start; justify-content: space-between;
-    gap: 0.42rem; min-block-size: 56px; padding: 0.58rem 0.68rem;
+    gap: 0.42rem; inline-size: 100%; min-inline-size: 0; min-block-size: 56px; padding: 0.58rem 0.68rem;
     border: 1px solid var(--border-subtle); border-radius: var(--radius-sm);
     background: var(--bg-elevated); color: var(--text-primary); text-align: start; cursor: pointer;
     transition: border-color 0.14s ease, background-color 0.14s ease, box-shadow 0.14s ease;
@@ -32,10 +44,16 @@
     background: color-mix(in oklab, var(--accent-primary) 10%, var(--bg-surface));
     box-shadow: 0 0 0 2px color-mix(in oklab, var(--accent-primary) 26%, transparent);
   }
-  .v9-pal-head { display: flex; align-items: baseline; justify-content: space-between; gap: 0.35rem; inline-size: 100%; min-inline-size: 0; }
-  .v9-pal-name { font-size: var(--ts-sm); font-weight: 700; color: var(--text-primary); }
-  .v9-pal-tag { font-family: var(--font-mono); font-size: var(--ts-xs); color: var(--text-muted); white-space: nowrap; }
-  .v9-pal-dots { display: inline-flex; align-items: center; gap: 0.28rem; }
+  .v9-pal-head {
+    display: flex; flex-wrap: wrap; align-items: baseline; justify-content: space-between;
+    gap: 0.18rem 0.4rem; inline-size: 100%; min-inline-size: 0;
+  }
+  .v9-pal-name { font-size: var(--ts-sm); font-weight: 700; line-height: 1.25; color: var(--text-primary); min-inline-size: 0; }
+  .v9-pal-tag {
+    font-family: var(--font-mono); font-size: var(--ts-xs); line-height: 1.25;
+    color: var(--text-muted); white-space: nowrap; max-inline-size: 100%;
+  }
+  .v9-pal-dots { display: inline-flex; flex-wrap: wrap; align-items: center; gap: 0.28rem; max-inline-size: 100%; }
   .v9-pal-dot {
     inline-size: 12px; block-size: 12px; border-radius: 999px; flex-shrink: 0;
     border: 1px solid color-mix(in oklab, var(--text-primary) 22%, transparent);
@@ -201,8 +219,11 @@
   .v9-glossary-desc { margin: 0; font-size: var(--ts-xs); color: var(--text-secondary); line-height: 1.4; }
 
   @media (max-width: 639px) {
-    dialog#v9SettingsDialog .v9-dialog-body, dialog#v9AboutDialog .v9-dialog-body { padding: 0.75rem; }
+    dialog#v9AboutDialog .v9-dialog-body { padding: 0.75rem; }
+    dialog#v9SettingsDialog .v9-dialog-body { padding-block-start: 0.75rem; padding-inline: 0.75rem; }
     .v9-pal-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+    .v9-pal-card { padding: 0.54rem 0.58rem; }
+    .v9-pal-tag { white-space: normal; overflow-wrap: break-word; }
     #v9MetricGlossary, .v9-glossary-grid { grid-template-columns: minmax(0, 1fr); }
     .v9-app-btn, .v9-pal-card, .v9-toggle-row, .v9-copy-cmd-btn, #v9AboutCopyCmdBtn, #v9AboutRefreshBtn,
     .v9-about-link, .v9-about-link-btn, a.v9-about-contrib-chip, .v9-settings-budget-field .v9-input,
@@ -210,6 +231,13 @@
     .v9-copy-cmd-btn, #v9AboutCopyCmdBtn, dialog#v9SettingsDialog .v9-nav-btn, dialog#v9AboutDialog .v9-nav-btn { min-inline-size: 44px; }
     .v9-switch-btn, input.v9-switch { inline-size: 48px; block-size: 28px; }
     .v9-switch-btn::after, input.v9-switch::after { inline-size: 22px; block-size: 22px; }
+  }
+
+  @media (max-width: 679px) {
+    .v9-settings-body,
+    dialog#v9SettingsDialog .v9-settings-body {
+      padding-block-end: max(3rem, calc(env(safe-area-inset-bottom) + 2.5rem));
+    }
   }
 
   @media (min-width: 640px) and (max-width: 1099px) {

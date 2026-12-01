@@ -16,6 +16,7 @@ from agy_nexus.model_pricing import (
     classify_model_key, classify_model_key_status, compute_step_cost_micros, get_canonical_model_keys,
     get_placeholder_map, get_pool_target_split, get_target_allocation_map, split_estimated_tokens,
 )
+from agy_nexus.wire_schemas import build_protocol_handshakes, resolve_schema_data_dir
 
 CACHE_VERSION = 11
 _WIRE_RING_LOCK, _CACHE_LOCK = threading.Lock(), threading.Lock()
@@ -131,7 +132,7 @@ def record_wire_telemetry(tool_or_event: str | dict[str, Any], payload_or_bg_dir
     return entry
 
 
-def get_wire_telemetry_summary(bg_dir_or_limit: Any = None, limit: int = 25) -> dict[str, Any]:
+def get_wire_telemetry_summary(bg_dir_or_limit: Any = None, limit: int = 25, *, data_dir: Path | None = None, data_dir_override: Path | None = None) -> dict[str, Any]:
     """Return summary metrics, product breakdown, handshake totals, and recent entries from wire telemetry."""
     lim = int(bg_dir_or_limit) if isinstance(bg_dir_or_limit, int) else int(limit or 25)
     bg_dir = bg_dir_or_limit if isinstance(bg_dir_or_limit, Path) else (Path(os.getenv("AGY_DATA_DIR", str(Path.home() / ".gemini/antigravity"))).expanduser() / "sidecar_data/ag-bridge-bg")
@@ -143,24 +144,19 @@ def get_wire_telemetry_summary(bg_dir_or_limit: Any = None, limit: int = 25) -> 
             records = [json.loads(ln) for ln in ledger_path.read_text(encoding="utf-8", errors="replace").splitlines()[-MAX_WIRE_RING:] if ln.strip().startswith("{")]
         except Exception:
             records = []
-    empty_hs = {"calls": 0, "bytes": 0, "tokens": 0, "tools_list_kb": 0.0}
-    if not records:
-        return {"total_recorded_calls": 0, "avg_kb": 0.0, "max_kb": 0.0, "total_mcp_tokens": 0, "budget_compliance_pct": 100.0, "by_product": {}, "protocol_handshakes": empty_hs, "recent_calls": []}
     tool_recs, hs_recs = [x for x in records if not _is_handshake_record(x)], [x for x in records if _is_handshake_record(x)]
-    recent = [{**r, "product": _effective_record_product(r)} for r in reversed(records[-max(1, min(lim, 100)):])]
     tl_recs = [x for x in hs_recs if str(x.get("rpc") or "").strip().lower() == "tools/list" or str(x.get("tool") or "").strip() == "[rpc:tools/list]"]
-    hs_bytes = sum(int(x.get("bytes", 0)) for x in hs_recs)
-    hs_tokens = sum(int(x.get("est_tokens", 0) or round(int(x.get("bytes", 0)) / 4.0)) for x in hs_recs)
-    protocol_handshakes = {"calls": len(hs_recs), "bytes": hs_bytes, "tokens": hs_tokens, "tools_list_kb": round(float(tl_recs[-1].get("kb", 0.0)), 2) if tl_recs else 0.0}
+    protocol_handshakes = build_protocol_handshakes(hs_recs, tl_recs, resolve_schema_data_dir(bg_dir_or_limit, data_dir_override or data_dir))
+    recent = [{**r, "product": _effective_record_product(r)} for r in reversed(records[-max(1, min(lim, 100)):])]
     if not tool_recs:
-        return {"total_recorded_calls": 0, "avg_kb": 0.0, "max_kb": 0.0, "total_mcp_tokens": 0, "budget_compliance_pct": 100.0, "by_product": {}, "protocol_handshakes": protocol_handshakes, "recent_calls": recent}
+        return {"total_recorded_calls": 0, "avg_kb": 0.0, "max_kb": 0.0, "total_mcp_tokens": 0, "budget_compliance_pct": 100.0, "by_product": {}, "protocol_handshakes": protocol_handshakes, "schema_servers": protocol_handshakes["schema_servers"], "recent_calls": recent}
     kb_vals, compliant = [float(x.get("kb", 0.0)) for x in tool_recs], sum(1 for x in tool_recs if x.get("under_20kb_budget", True))
     tot_tokens = sum(int(x.get("est_tokens", 0) or round(int(x.get("bytes", 0)) / 4.0)) for x in tool_recs)
     by_prod: dict[str, dict[str, int]] = {}
     for x in tool_recs:
         rec = by_prod.setdefault(_effective_record_product(x), {"calls": 0, "tokens": 0, "bytes": 0})
         rec["calls"] += 1; rec["tokens"] += int(x.get("est_tokens", 0) or round(int(x.get("bytes", 0)) / 4.0)); rec["bytes"] += int(x.get("bytes", 0))
-    return {"total_recorded_calls": len(tool_recs), "avg_kb": round(sum(kb_vals) / len(kb_vals), 2), "max_kb": round(max(kb_vals), 2), "total_mcp_tokens": tot_tokens, "budget_compliance_pct": round((compliant / len(tool_recs)) * 100.0, 1), "by_product": by_prod, "protocol_handshakes": protocol_handshakes, "recent_calls": recent}
+    return {"total_recorded_calls": len(tool_recs), "avg_kb": round(sum(kb_vals) / len(kb_vals), 2), "max_kb": round(max(kb_vals), 2), "total_mcp_tokens": tot_tokens, "budget_compliance_pct": round((compliant / len(tool_recs)) * 100.0, 1), "by_product": by_prod, "protocol_handshakes": protocol_handshakes, "schema_servers": protocol_handshakes["schema_servers"], "recent_calls": recent}
 
 
 def extract_pending_approval(transcript_or_brain_dir: Path, conv_id: str = "") -> dict[str, Any] | None:

@@ -261,23 +261,76 @@
     return { val: `~${lead.left} clean sess left`, sub: `${poolLbl} ${winLbl}${rateTxt}` };
   }
 
-  function renderTierRows(tiers, activeProf, baseUsd) {
+  function isCurrentTier(tier, activeProf) {
+    if (tier?.is_current_plan === true || tier?.is_current === true || tier?.current === true) return true;
+    const ap = String(activeProf || "").toLowerCase();
+    const tid = String(tier?.id || "").toLowerCase();
+    if (!ap || !tid) return false;
+    return (ap.includes("20x") && tid.includes("20x"))
+      || (ap.includes("5x") && tid.includes("5x"))
+      || ap === tid;
+  }
+
+  function isInactiveTier(tier, isCur) {
+    if (isCur) return false;
+    if (tier?.is_inactive === true || tier?.inactive === true || tier?.unconfigured === true) return true;
+    if (tier?.is_active === false || tier?.active === false || tier?.enabled === false || tier?.configured === false) return true;
+    const status = String(tier?.status || "").toLowerCase();
+    if (status === "inactive" || status === "unconfigured" || status === "disabled") return true;
+    const cost = finiteNum(tier?.window_cost_usd ?? tier?.monthly_usd ?? tier?.cost_usd ?? tier?.spend_usd ?? tier?.cost, 0);
+    const steps = finiteNum(tier?.steps ?? tier?.calls ?? tier?.actual_calls ?? tier?.sessions ?? tier?.tokens, 0);
+    return cost <= 0 && steps <= 0;
+  }
+
+  function renderTierRow(tier, isCur, baseUsd, inactiveIdx) {
     const fmtExactUsd = (val) => `$${Math.abs(finiteNum(val, 0)).toLocaleString("en-US", { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`;
-    return tiers.map((tier) => {
-      const tid = String(tier?.id || "");
-      const isCur = (activeProf.includes("20x") && tid.includes("20x")) || (activeProf.includes("5x") && tid.includes("5x"));
-      const subWin = finiteNum(tier?.window_cost_usd ?? tier?.monthly_usd, 0);
-      const rawMult = finiteNum(tier?.value_multiplier, 0);
-      const mult = rawMult > 0 ? rawMult : (subWin > 0 ? baseUsd / subWin : 0);
-      const net = tier?.net_savings_usd != null ? finiteNum(tier.net_savings_usd, 0) : (baseUsd - subWin);
-      const netCls = net >= 0 ? "v9-delta-pos" : "v9-delta-neg";
-      return `<tr class="${isCur ? "is-solo" : ""}">
-        <td><span class="v9-cell-main">${esc(tier?.label)}</span><div class="v9-cell-sub">${esc(tier?.notes || "")}</div></td>
-        <td class="num v9-mono-num">${esc(fmtExactUsd(subWin))}</td>
-        <td class="num v9-mono-num"><span class="${netCls}">${net >= 0 ? "+" : "-"}${esc(V9.fmtUsd(Math.abs(net)))}</span></td>
-        <td class="num v9-mono-num"><strong>${esc(mult.toFixed(1))}x</strong></td>
-      </tr>`;
-    }).join("");
+    const subWin = finiteNum(tier?.window_cost_usd ?? tier?.monthly_usd ?? tier?.cost_usd ?? tier?.spend_usd ?? tier?.cost, 0);
+    const rawMult = finiteNum(tier?.value_multiplier, 0);
+    const mult = rawMult > 0 ? rawMult : (subWin > 0 ? baseUsd / subWin : 0);
+    const net = tier?.net_savings_usd != null ? finiteNum(tier.net_savings_usd, 0) : (baseUsd - subWin);
+    const netCls = net >= 0 ? "v9-delta-pos" : "v9-delta-neg";
+    const isInactive = inactiveIdx >= 0;
+    const cls = [isCur ? "is-solo" : "", isInactive ? "v9-billing-inactive-row is-collapsed" : ""].filter(Boolean).join(" ");
+    const attrs = isInactive ? ` id="v9-billing-inactive-${inactiveIdx}" hidden` : "";
+    return `<tr class="${cls}"${attrs}>
+      <td><span class="v9-cell-main">${esc(tier?.label)}</span><div class="v9-cell-sub">${esc(tier?.notes || "")}</div></td>
+      <td class="num v9-mono-num">${esc(fmtExactUsd(subWin))}</td>
+      <td class="num v9-mono-num"><span class="${netCls}">${net >= 0 ? "+" : "-"}${esc(V9.fmtUsd(Math.abs(net)))}</span></td>
+      <td class="num v9-mono-num"><strong>${esc(mult.toFixed(1))}x</strong></td>
+    </tr>`;
+  }
+
+  function renderTierRows(tiers, activeProf, baseUsd) {
+    const active = [];
+    const inactive = [];
+    tiers.forEach((tier) => {
+      const isCur = isCurrentTier(tier, activeProf);
+      if (isInactiveTier(tier, isCur)) inactive.push({ tier, isCur });
+      else active.push({ tier, isCur });
+    });
+    active.sort((a, b) => Number(b.isCur) - Number(a.isCur));
+    const activeHtml = active.map(({ tier, isCur }) => renderTierRow(tier, isCur, baseUsd, -1)).join("");
+    if (!inactive.length) return activeHtml;
+    const ctrlIds = inactive.map((_, i) => `v9-billing-inactive-${i}`).join(" ");
+    const summaryHtml = `<tr class="v9-billing-inactive-summary"><td colspan="4"><button type="button" class="v9-billing-toggle-btn" aria-expanded="false" aria-controls="${esc(ctrlIds)}" data-count="${inactive.length}">\u25B8 Inactive Tiers (${inactive.length})</button></td></tr>`;
+    const inactiveHtml = inactive.map(({ tier, isCur }, i) => renderTierRow(tier, isCur, baseUsd, i)).join("");
+    return `${activeHtml}${summaryHtml}${inactiveHtml}`;
+  }
+
+  function bindBillingToggle(bodyEl) {
+    const btn = bodyEl.querySelector(".v9-billing-toggle-btn");
+    if (!btn) return;
+    const count = Number(btn.dataset.count || 0);
+    btn.addEventListener("click", () => {
+      const open = btn.getAttribute("aria-expanded") !== "true";
+      btn.setAttribute("aria-expanded", open ? "true" : "false");
+      btn.textContent = `${open ? "\u25BE" : "\u25B8"} Inactive Tiers (${count})`;
+      bodyEl.querySelectorAll("tr.v9-billing-inactive-row").forEach((tr) => {
+        tr.hidden = !open;
+        tr.classList.toggle("is-collapsed", !open);
+        tr.classList.toggle("is-expanded", open);
+      });
+    });
   }
 
   function renderBillingCard(b) {
@@ -309,9 +362,7 @@
     const uPct = Math.round((uIn / totSplit) * 100);
     const cPct = Math.round((cIn / totSplit) * 100);
     const oPct = Math.max(0, 100 - uPct - cPct);
-
-    const tiers = Array.isArray(bc.tiers) ? bc.tiers : [];
-    const tierRows = renderTierRows(tiers, String(bc.active_profile || ""), rate.promoUsd);
+    const tierRows = renderTierRows(Array.isArray(bc.tiers) ? bc.tiers : [], String(bc.active_profile || ""), rate.promoUsd);
 
     bodyEl.innerHTML = `
       <div class="v9-billing-kpis">
@@ -352,6 +403,7 @@
           <tbody>${tierRows || `<tr><td colspan="4" class="v9-cell-sub">Tier pricing loaded from catalog</td></tr>`}</tbody>
         </table>
       </div>`;
+    bindBillingToggle(bodyEl);
 
     if (footEl) {
       const fList = Array.isArray(drift.findings) ? drift.findings : [];

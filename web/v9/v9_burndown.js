@@ -24,27 +24,13 @@
   const fmtPct = (v) => clampPct(v).toFixed(1);
   const normPool = (p, id, lbl) => (/claude|partner|anthropic|gpt|openai/i.test(`${p || ""} ${id || ""} ${lbl || ""}`) ? "claude" : "google");
 
-  function numOrNull(v) {
-    if (typeof v === "number") return Number.isFinite(v) ? v : null;
-    if (typeof v === "string" && v.trim() !== "") { const n = Number(v); return Number.isFinite(n) ? n : null; }
-    return null;
-  }
-
+  const numOrNull = (v) => (typeof v === "number" ? (Number.isFinite(v) ? v : null) : (typeof v === "string" && v.trim() !== "" && Number.isFinite(Number(v)) ? Number(v) : null));
   function cssVar(name, fallback) {
     if (V9.cssVar) return V9.cssVar(name, fallback);
-    try {
-      const d = getDoc();
-      const val = d?.documentElement && typeof getComputedStyle === "function" ? getComputedStyle(d.documentElement).getPropertyValue(name).trim() : "";
-      if (val) return val;
-    } catch (_e) {}
+    try { const d = getDoc(), val = d?.documentElement && typeof getComputedStyle === "function" ? getComputedStyle(d.documentElement).getPropertyValue(name).trim() : ""; if (val) return val; } catch (_e) {}
     return fallback;
   }
-
-  function normalizeWindowFilter(win) {
-    const low = String(win || "all").trim().toLowerCase();
-    return low === "5h" ? "5h" : (/^(7d|wk|weekly)$/.test(low) ? "7d" : "all");
-  }
-
+  const normalizeWindowFilter = (win) => { const low = String(win || "all").trim().toLowerCase(); return low === "5h" ? "5h" : (/^(7d|wk|weekly)$/.test(low) ? "7d" : "all"); };
   function detectTheme(doc) {
     const raw = doc?.documentElement?.getAttribute ? String(doc.documentElement.getAttribute("data-theme") || "").trim().toLowerCase() : "";
     if (THEMES[raw]) return raw;
@@ -59,6 +45,7 @@
       text: cssVar("--text-primary", dark ? "#F1F5F9" : "#0F172A"), sub: cssVar("--text-secondary", dark ? "#CBD5E1" : "#334155"),
       muted: cssVar("--text-muted", dark ? "#94A3B8" : "#475569"), spine: cssVar("--border-strong", dark ? "#334155" : "#CBD5E1"),
       grid: cssVar("--v9-bd-grid", cssVar("--border-hairline", dark ? "#1E293B" : "#E2E8F0")),
+      cardBg: cssVar("--bg-card", cssVar("--bg-surface", dark ? "#0F1624" : "#FFFFFF")),
       surface: cssVar("--bg-surface", dark ? "#0F1624" : "#FFFFFF"), elev: cssVar("--bg-elevated", dark ? "#172135" : "#F8FAFC"),
       guide: cssVar("--text-muted", dark ? "#94A3B8" : "#64748B"), poolGemini: cssVar("--v9-pool-gemini", dark ? "#60A5FA" : "#1D4ED8"),
       poolPartner: cssVar("--v9-pool-partner", dark ? "#FB923C" : "#C2410C"), poolApi: cssVar("--v9-pool-api", cssVar("--tint-emerald-fg", dark ? "#34D399" : "#047857")),
@@ -89,7 +76,7 @@
     return 0;
   }
 
-  function sanitizeCurvePairs(rawPts) {
+  function sanitizeCurvePairs(rawPts, opts) {
     if (!Array.isArray(rawPts)) return [];
     const pairs = [];
     rawPts.forEach((pt, idx) => {
@@ -106,7 +93,15 @@
       pairs.push([clampPct(x), clampPct(y), Number.isFinite(tsMs) ? tsMs : idx]);
     });
     pairs.sort((a, b) => (a[0] !== b[0] ? a[0] - b[0] : a[2] - b[2]));
-    return pairs.map(([x, y]) => [x, y]);
+    const pts = pairs.map(([x, y]) => [x, y]);
+    if (opts?.keepOrigin || pts.length < 2) return pts;
+    let leadEnd = 0;
+    while (leadEnd + 1 < pts.length && pts[leadEnd][1] >= 99.95 && pts[leadEnd + 1][1] >= 99.95) leadEnd += 1;
+    const trimmed = leadEnd > 0 && (pts[leadEnd][0] - pts[0][0]) > 5 ? pts.slice(leadEnd) : pts;
+    if (trimmed.length >= 2 && trimmed[0][0] <= 0.5 && trimmed[0][1] >= 99.9 && trimmed[1][0] > 5 && trimmed[1][1] < 99.5) {
+      return trimmed.slice(1);
+    }
+    return trimmed;
   }
 
   function resolvePacerBucket(winKey, poolKey, pacerDoc, bundle) {
@@ -129,7 +124,7 @@
     const standby = ps ? ps.cycle_state === "STANDBY" : (!rawBk?.has_active_reset && rem !== null && rem >= 99.9);
     const curve = standby ? [] : (Array.isArray(bdEntry?.points) && bdEntry.points.length
       ? bdEntry.points
-      : (rem !== null ? (el > 0.5 && rem < 99.9 ? [{ elapsed_pct: 0, remaining_pct: 100 }, { elapsed_pct: el, remaining_pct: rem }] : [{ elapsed_pct: el, remaining_pct: rem }]) : []));
+      : (rem !== null ? (el > 0.5 && el <= 5 && rem < 99.9 ? [{ elapsed_pct: 0, remaining_pct: 100 }, { elapsed_pct: el, remaining_pct: rem }] : [{ elapsed_pct: el, remaining_pct: rem }]) : []));
     const coldStart = ps ? ps.cycle_state === "COLD_START" : (!standby && curve.length < 2);
     return {
       id: bid, label: normPk === "google" ? `Gemini ${normWin}` : `Partner ${normWin}`, pool: normPk, window: normWin,
@@ -141,20 +136,35 @@
     };
   }
 
-  function projectCurveTail(activePts, pace, winHours) {
-    if (!activePts.length) return { projPts: [], expPct: null, exhaustX: null, exhaustHours: null };
+  function observeSlopePerPct(activePts) {
     const [curX, curY] = activePts[activePts.length - 1];
-    let slope = pace !== null && pace >= 0 ? (pace * (winHours / 24)) / 100 : null;
-    if (slope === null) {
-      if (activePts.length >= 2) { const [fX, fY] = activePts[0]; slope = (curX - fX) >= 0.05 ? Math.max(0, (fY - curY) / (curX - fX)) : 0; }
-      else slope = (curX > 0.5 && curY < 99.95) ? (100 - curY) / curX : 0;
+    if (activePts.length >= 2) {
+      const [fX, fY] = activePts[0];
+      return (curX - fX) >= 0.05 ? Math.max(0, (fY - curY) / (curX - fX)) : 0;
+    }
+    return (curX > 0.5 && curY < 99.95) ? (100 - curY) / curX : 0;
+  }
+
+  function projectCurveTail(activePts, pacePctPerDay, winHours, opts) {
+    if (!activePts.length) return { projPts: [], expPct: null, exhaustX: null, exhaustHours: null };
+    const [curX, curY] = activePts[activePts.length - 1], wHrs = Math.max(1, Number(winHours || 5)), pDay = numOrNull(pacePctPerDay);
+    const elapsedHours = (curX / 100) * wHrs, obsSlopePerPct = observeSlopePerPct(activePts);
+    let slope = pDay !== null && pDay >= 0 ? (pDay * (wHrs / 24)) / 100 : obsSlopePerPct;
+    if (wHrs >= 100 && elapsedHours < 6.0) {
+      const dRem = activePts.length >= 2 ? Math.max(0, activePts[0][1] - curY) : Math.max(0, 100 - curY);
+      const dHrs = activePts.length >= 2 ? ((curX - activePts[0][0]) / 100) * wHrs : elapsedHours;
+      const obsHr = dRem / Math.max(dHrs, 6.0);
+      const baseDay = pDay !== null && pDay >= 0 ? (opts?.calibrated ? pDay : Math.min(pDay, 14.3)) : null;
+      const avgHr = baseDay !== null ? (baseDay / 24) : Math.min(obsHr * 0.25, 14.3 / 24);
+      const blendW = Math.max(0, Math.min(1, elapsedHours / 6.0));
+      slope = (blendW * obsHr + (1 - blendW) * avgHr) * (wHrs / 100);
     }
     if (curX >= 99.95) return { projPts: [], expPct: curY, exhaustX: curY <= 0.05 ? curX : null, exhaustHours: curY <= 0.05 ? 0 : null };
     if (slope <= 0.0005) return { projPts: [[curX, curY], [100, curY]], expPct: curY, exhaustX: null, exhaustHours: null };
     const rawEnd = curY - slope * (100 - curX);
     if (rawEnd < 0) {
       const exhaustX = clampPct(Math.min(100, Math.max(curX, curX + curY / slope)));
-      return { projPts: [[curX, curY], [exhaustX, 0]], expPct: 0, exhaustX, exhaustHours: Math.max(0, ((exhaustX - curX) / 100) * winHours) };
+      return { projPts: [[curX, curY], [exhaustX, 0]], expPct: 0, exhaustX, exhaustHours: Math.max(0, ((exhaustX - curX) / 100) * wHrs) };
     }
     const expPct = clampPct(rawEnd);
     return { projPts: [[curX, curY], [100, expPct]], expPct, exhaustX: null, exhaustHours: null };
@@ -190,11 +200,15 @@
     const isCold = Boolean(!isStandby && (bkt.cold_start === true || bkt.cycle_state === "COLD_START" || (activePts.length < 2 && bkt.remaining_pct != null)));
     const curRem = activePts.length ? activePts[activePts.length - 1][1] : numOrNull(bkt.remaining_pct);
     const elPct = activePts.length ? activePts[activePts.length - 1][0] : clampPct(bkt.elapsed_pct ?? 0);
-    const isEmpty = !isStandby && activePts.length === 0 && curRem === null, pace = numOrNull(bkt.active_pace_pct_per_day);
+    const isEmpty = !isStandby && activePts.length === 0 && curRem === null, rawPace = numOrNull(bkt.active_pace_pct_per_day);
+    const closedPaces = Array.isArray(bkt.closed_cycles) ? bkt.closed_cycles.map((c) => numOrNull(c?.active_pace_pct_per_day)).filter((v) => v !== null && v >= 0) : [];
+    const histPace = closedPaces.length ? closedPaces.reduce((a, b) => a + b, 0) / closedPaces.length : null;
+    const early7d = winHours >= 100 && ((elPct / 100) * winHours) < 6.0;
+    const pace = early7d ? (histPace !== null ? histPace : (rawPace !== null && rawPace >= 0 ? Math.min(rawPace, 14.3) : null)) : rawPace;
     let avgPts = [];
     if (!isStandby && pace !== null && pace >= 0) avgPts = [[0, 100], [100, clampPct(100 - pace * (winHours / 24))]];
-    else if (!isStandby && !isEmpty && Array.isArray(bkt.ideal_curve) && bkt.ideal_curve.length >= 2) avgPts = sanitizeCurvePairs(bkt.ideal_curve);
-    const proj = !isStandby && activePts.length ? projectCurveTail(activePts, pace, winHours) : { projPts: [], expPct: isStandby ? 100 : null, exhaustX: null, exhaustHours: null };
+    else if (!isStandby && !isEmpty && Array.isArray(bkt.ideal_curve) && bkt.ideal_curve.length >= 2) avgPts = sanitizeCurvePairs(bkt.ideal_curve, { keepOrigin: true });
+    const proj = !isStandby && activePts.length ? projectCurveTail(activePts, pace, winHours, { calibrated: histPace !== null }) : { projPts: [], expPct: isStandby ? 100 : null, exhaustX: null, exhaustHours: null };
     return {
       poolKey, label, state: isStandby ? "STANDBY" : (isEmpty ? "EMPTY" : (isCold ? "COLD_START" : "ACTIVE")),
       activePts, avgPts, projPts: proj.projPts, curRem: curRem !== null ? clampPct(curRem) : null,
@@ -218,42 +232,30 @@
   }
 
   function computeWindowProjection(winKey, pacerDoc, bundle, metric, poolFilter) {
-    const normWin = normalizeWindowFilter(winKey) === "7d" ? "7d" : "5h";
+    const normWin = normalizeWindowFilter(winKey) === "7d" ? "7d" : "5h", filter = normalizePoolFilter(poolFilter);
     const mKey = metric === "cost" ? "cost" : (metric === "tokens" ? "tokens" : "steps");
     const metricLabel = mKey === "cost" ? "$ Cost" : (mKey === "tokens" ? "Tokens" : "Steps");
-    const filter = normalizePoolFilter(poolFilter);
     const gM = computeIdePacerModel(normWin, "google", pacerDoc, bundle), pM = computeIdePacerModel(normWin, "partner", pacerDoc, bundle), aM = computeApiPacerModel(normWin, bundle);
     const cands = [filter.google ? gM : null, filter.partner ? pM : null].filter((m) => m && m.expPct !== null && m.state !== "STANDBY" && m.state !== "EMPTY");
     if (filter.api && aM.hasData && aM.expPct !== null && !cands.length) cands.push(aM);
-    let expPct = null, exhaustHours = null;
-    if (cands.length) {
-      cands.sort((a, b) => a.expPct - b.expPct);
-      expPct = cands[0].expPct;
-      const ex = cands.filter((m) => m.exhaustHours !== null).sort((a, b) => a.exhaustHours - b.exhaustHours);
-      if (ex.length) exhaustHours = ex[0].exhaustHours;
-    } else if ((filter.google && gM.state === "STANDBY") || (filter.partner && pM.state === "STANDBY")) expPct = 100;
-
-    const pools = bundle?.quota_and_pools?.pools || {}, burnField = normWin === "7d" ? "burn_7d" : "burn_5h";
-    const prop = mKey === "cost" ? "cost_usd" : (mKey === "tokens" ? "tokens" : "steps");
+    cands.sort((a, b) => a.expPct - b.expPct);
+    const ex = cands.filter((m) => m.exhaustHours !== null).sort((a, b) => a.exhaustHours - b.exhaustHours);
+    const expPct = cands.length ? cands[0].expPct : (((filter.google && gM.state === "STANDBY") || (filter.partner && pM.state === "STANDBY")) ? 100 : null);
+    const exhaustHours = ex.length ? ex[0].exhaustHours : null;
+    const pools = bundle?.quota_and_pools?.pools || {}, burnField = normWin === "7d" ? "burn_7d" : "burn_5h", prop = mKey === "cost" ? "cost_usd" : (mKey === "tokens" ? "tokens" : "steps");
     let curVal = 0, projVal = 0;
     [[filter.google, pools.google?.[burnField], gM], [filter.partner, pools.claude?.[burnField], pM]].forEach(([on, burn, mod]) => {
       if (!on || !burn) return;
       const v = Math.max(0, numOrNull(burn[prop]) ?? 0);
-      curVal += v;
-      projVal += v * (mod.elapsedPct >= 5 && mod.elapsedPct < 100 ? 100 / mod.elapsedPct : 1);
+      curVal += v; projVal += v * (mod.elapsedPct >= 5 && mod.elapsedPct < 100 ? 100 / mod.elapsedPct : 1);
     });
     if (filter.api && mKey === "cost" && aM.hasData) {
-      curVal += aM.spentUsd;
-      projVal += aM.elapsedPct >= 5 && aM.elapsedPct < 100 ? aM.spentUsd * (100 / aM.elapsedPct) : aM.spentUsd;
+      curVal += aM.spentUsd; projVal += aM.elapsedPct >= 5 && aM.elapsedPct < 100 ? aM.spentUsd * (100 / aM.elapsedPct) : aM.spentUsd;
     }
     return {
       winKey: normWin, expPct, exhaustHours, exhaustInLabel: formatExhaustDuration(exhaustHours), metric: mKey, metricLabel,
       metricValueFmt: fmtMetricValue(projVal, mKey), currentMetricValue: curVal, projectedMetricValue: projVal,
-      states: {
-        google: gM.state, partner: pM.state, api: aM.state,
-        earlyRefill: Boolean((filter.google && gM.earlyRefill) || (filter.partner && pM.earlyRefill)),
-        hasActiveData: Boolean((filter.google && gM.hasData) || (filter.partner && pM.hasData) || (filter.api && aM.hasData)),
-      },
+      states: { google: gM.state, partner: pM.state, api: aM.state, earlyRefill: Boolean((filter.google && gM.earlyRefill) || (filter.partner && pM.earlyRefill)), hasActiveData: Boolean((filter.google && gM.hasData) || (filter.partner && pM.hasData) || (filter.api && aM.hasData)) },
       pools: { google: gM, partner: pM, api: aM },
     };
   }
@@ -274,20 +276,21 @@
 
   function pushPacerPoolSeries(series, mod, color, t, winKey) {
     const mapPts = (pts, kind) => pts.map(([x, y]) => ({ value: [x, y], meta: { label: mod.label, kind, x, y } }));
-    if (mod.avgPts.length >= 2) series.push({ id: `${mod.poolKey}_${winKey}_avg`, name: `${mod.label} Active Avg`, type: "line", symbol: "none", lineStyle: { color, width: 1.5, type: "dotted", opacity: 0.78 }, z: 1, data: mapPts(mod.avgPts, "Active-Period Avg") });
+    const halo = t.cardBg || t.surface;
+    if (mod.avgPts.length >= 2) series.push({ id: `${mod.poolKey}_${winKey}_avg`, name: `${mod.label} Active Avg`, type: "line", symbol: "none", lineStyle: { color, width: 1.4, type: "dotted", opacity: 0.45 }, z: 1, data: mapPts(mod.avgPts, "Active-Period Avg") });
     if (mod.projPts.length >= 2) {
       series.push({
         id: `${mod.poolKey}_${winKey}_proj`, name: `${mod.label} Expected`, type: "line", showSymbol: mod.exhaustX !== null, symbol: "circle",
-        symbolSize: (_, p) => (p.dataIndex === mod.projPts.length - 1 && mod.exhaustX !== null ? 6 : 0),
-        itemStyle: { color: t.alertOchre, borderColor: t.surface, borderWidth: 1.2 }, lineStyle: { color, width: 1.7, type: "dashed", opacity: 0.85 },
+        symbolSize: (_, p) => (p.dataIndex === mod.projPts.length - 1 && mod.exhaustX !== null ? 5.5 : 0),
+        itemStyle: { color: t.alertOchre, borderColor: halo, borderWidth: 1.2 }, lineStyle: { color, width: 1.7, type: "dashed", opacity: 0.85 },
         z: 2, data: mapPts(mod.projPts, "Expected at Reset"),
       });
     }
     if (mod.activePts.length >= 1) {
       series.push({
-        id: `${mod.poolKey}_${winKey}_actual`, name: `${mod.label} Actual`, type: "line", showSymbol: true, symbol: "circle",
-        symbolSize: mod.activePts.length <= 2 ? 6.5 : 4.5, itemStyle: { color, borderColor: t.surface, borderWidth: 1.2 },
-        lineStyle: { color, width: 2.3, type: "solid" }, emphasis: { focus: "series", scale: 1.3 }, z: 3, data: mapPts(mod.activePts, "Actual"),
+        id: `${mod.poolKey}_${winKey}_actual`, name: `${mod.label} Actual`, type: "line", showSymbol: true, showAllSymbol: true, symbol: "circle",
+        symbolSize: (_, p) => (p.dataIndex === mod.activePts.length - 1 ? 7 : 0), itemStyle: { color, borderColor: halo, borderWidth: 1.5 },
+        lineStyle: { color, width: 2.3, type: "solid" }, smooth: 0.25, smoothMonotone: "x", emphasis: { focus: "series", scale: 1.3 }, z: 3, data: mapPts(mod.activePts, "Actual"),
       });
     }
   }
@@ -312,23 +315,41 @@
     };
   }
 
+  function buildSmoothSvgPath(xy, smooth) {
+    if (!smooth || xy.length < 3) return `M${xy.map(([x, y]) => `${x.toFixed(1)},${y.toFixed(1)}`).join(" L")}`;
+    const n = xy.length, d = [], m = new Array(n).fill(0);
+    for (let i = 0; i < n - 1; i++) { const dx = xy[i + 1][0] - xy[i][0]; d.push(dx > 0.05 ? (xy[i + 1][1] - xy[i][1]) / dx : 0); }
+    m[0] = d[0]; m[n - 1] = d[n - 2];
+    for (let i = 1; i < n - 1; i++) m[i] = d[i - 1] * d[i] > 0 ? (2 * d[i - 1] * d[i]) / (d[i - 1] + d[i]) : 0;
+    let out = `M${xy[0][0].toFixed(1)},${xy[0][1].toFixed(1)}`;
+    for (let i = 0; i < n - 1; i++) {
+      const [x0, y0] = xy[i], [x1, y1] = xy[i + 1], t3 = (x1 - x0) / 3;
+      out += ` C${(x0 + t3).toFixed(1)},${(y0 + t3 * m[i]).toFixed(1)} ${(x1 - t3).toFixed(1)},${(y1 - t3 * m[i + 1]).toFixed(1)} ${x1.toFixed(1)},${y1.toFixed(1)}`;
+    }
+    return out;
+  }
+
   function renderPacerFallbackSvg(host, winKey, opt, tokens) {
     if (!host) return;
     const t = tokens || readThemeTokens(getDoc()), normWin = normalizeWindowFilter(winKey) === "7d" ? "7d" : "5h";
     const w = 480, h = 208, padL = 44, padR = 14, padT = 14, padB = 34, pw = w - padL - padR, ph = h - padT - padB;
-    const px = (x) => (padL + (clampPct(x) / 100) * pw).toFixed(1), py = (y) => (padT + ((100 - clampPct(y)) / 100) * ph).toFixed(1);
+    const pxN = (x) => padL + (clampPct(x) / 100) * pw, pyN = (y) => padT + ((100 - clampPct(y)) / 100) * ph;
+    const px = (x) => pxN(x).toFixed(1), py = (y) => pyN(y).toFixed(1);
     const xTicks = normWin === "7d" ? [0, 25, 50, 75, 100] : [0, 20, 40, 60, 80, 100];
     const xGrid = xTicks.map((tk) => `<line x1="${px(tk)}" y1="${padT}" x2="${px(tk)}" y2="${padT + ph}" stroke="${t.grid}" stroke-dasharray="3 3" /><text x="${px(tk)}" y="${padT + ph + 14}" text-anchor="middle" fill="${t.muted}" font-size="10" font-family="${esc(t.fontMono)}">${normWin === "7d" ? (tk === 0 ? "0d" : (tk === 100 ? "7d" : `${((tk * 7) / 100).toFixed(1)}d`)) : `${Math.round((tk * 5) / 100)}h`}</text>`).join("");
     const yGrid = [0, 25, 50, 75, 100].map((tk) => `<line x1="${padL}" y1="${py(tk)}" x2="${padL + pw}" y2="${py(tk)}" stroke="${t.grid}" stroke-dasharray="3 3" /><text x="${padL - 6}" y="${Number(py(tk)) + 3}" text-anchor="end" fill="${t.muted}" font-size="10" font-family="${esc(t.fontMono)}">${tk}%</text>`).join("");
-    const sHtml = (opt?.series || []).map((sr) => {
+    const ordered = (opt?.series || []).slice().sort((a, b) => (a.z ?? 0) - (b.z ?? 0));
+    const sHtml = ordered.map((sr) => {
       const col = esc(sr.lineStyle?.color || t.poolGemini), lt = sr.lineStyle?.type || "solid", op = sr.lineStyle?.opacity ?? 1;
-      const dash = lt === "dotted" ? ' stroke-dasharray="2 3"' : (lt === "dashed" ? ' stroke-dasharray="6 4"' : "");
+      const dash = lt === "dotted" ? ' stroke-dasharray="2 3"' : (lt === "dashed" || Array.isArray(lt) ? ' stroke-dasharray="5 4"' : "");
       const pts = (sr.data || []).map((d) => (Array.isArray(d) ? d : d?.value)).filter((v) => Array.isArray(v) && v.length >= 2);
-      const poly = pts.length >= 2 ? `<polyline points="${pts.map(([x, y]) => `${px(x)},${py(y)}`).join(" ")}" fill="none" stroke="${col}" stroke-width="${sr.lineStyle?.width || 2}" stroke-opacity="${op}"${dash} stroke-linecap="round" />` : "";
-      const dots = lt === "solid" ? pts.map(([x, y]) => `<circle cx="${px(x)}" cy="${py(y)}" r="${pts.length <= 2 ? 3.5 : 2.5}" fill="${col}" stroke="${t.surface}" stroke-width="1.1" />`).join("") : "";
-      return `${poly}${dots}`;
+      const dAttr = pts.length >= 2 ? buildSmoothSvgPath(pts.map(([x, y]) => [pxN(x), pyN(y)]), lt === "solid") : "";
+      const pathEl = dAttr ? `<path d="${dAttr}" fill="none" stroke="${col}" stroke-width="${sr.lineStyle?.width || 2}" stroke-opacity="${op}"${dash} stroke-linecap="round" stroke-linejoin="round" />` : "";
+      const nowPt = lt === "solid" && pts.length ? pts[pts.length - 1] : null;
+      const dotEl = nowPt ? `<circle cx="${px(nowPt[0])}" cy="${py(nowPt[1])}" r="3.5" fill="${col}" stroke="var(--bg-card, ${esc(t.surface)})" stroke-width="1.5" />` : "";
+      return `${pathEl}${dotEl}`;
     }).join("");
-    const emptyMsg = !(opt?.series?.length) ? `<text x="${padL + pw / 2}" y="${padT + ph / 2}" text-anchor="middle" fill="${t.sunsetMuted}" font-size="11" font-family="${esc(t.fontMono)}">No active cycle samples</text>` : "";
+    const emptyMsg = !ordered.length ? `<text x="${padL + pw / 2}" y="${padT + ph / 2}" text-anchor="middle" fill="${t.sunsetMuted}" font-size="11" font-family="${esc(t.fontMono)}">No active cycle samples</text>` : "";
     host.innerHTML = `<svg class="v9-pacer-svg" viewBox="0 0 ${w} ${h}" role="img" aria-label="${normWin === "7d" ? "7-Day Pacer" : "5-Hour Pacer"} chart">${xGrid}${yGrid}<line x1="${padL}" y1="${padT}" x2="${padL}" y2="${padT + ph}" stroke="${t.spine}" /><line x1="${padL}" y1="${padT + ph}" x2="${padL + pw}" y2="${padT + ph}" stroke="${t.spine}" />${sHtml}${emptyMsg}</svg>`;
   }
 
@@ -452,28 +473,22 @@
     if (!ec?.init) { disposeChartOnly(); renderLegacyFallbackSvg(host, visible, t); return; }
     if (!chartInstance || chartInstance.isDisposed?.()) { disposeChartOnly(); chartInstance = ec.init(host, null, { renderer: "svg" }); }
     lastNarrow = Math.round(host.clientWidth || 640) < 460;
-    chartInstance.setOption({
-      animation: false, backgroundColor: "transparent", legend: { show: false },
-      grid: { left: 48, right: 16, top: 14, bottom: 36, containLabel: false },
-      xAxis: { type: "value", min: 0, max: 100, interval: 25, axisLabel: { color: t.muted, formatter: (v) => `${v}%` }, splitLine: { lineStyle: { color: t.grid, type: "dashed" } } },
-      yAxis: { type: "value", min: 0, max: 100, interval: 25, axisLabel: { color: t.muted, formatter: (v) => `${v}%` }, splitLine: { lineStyle: { color: t.grid, type: "dashed" } } },
-      series: visible.map((sr) => ({ id: sr.id, name: sr.label, type: "line", lineStyle: { color: sr.color, width: 2 }, data: sr.points.map((p) => [p.elapsed_pct, p.remaining_pct]) })),
-    }, true);
+    const ax = { type: "value", min: 0, max: 100, interval: 25, axisLabel: { color: t.muted, formatter: (v) => `${v}%` }, splitLine: { lineStyle: { color: t.grid, type: "dashed" } } };
+    chartInstance.setOption({ animation: false, backgroundColor: "transparent", legend: { show: false }, grid: { left: 48, right: 16, top: 14, bottom: 36, containLabel: false }, xAxis: ax, yAxis: ax, series: visible.map((sr) => ({ id: sr.id, name: sr.label, type: "line", lineStyle: { color: sr.color, width: 2 }, data: sr.points.map((p) => [p.elapsed_pct, p.remaining_pct]) })) }, true);
   }
 
   function setWindowFilter(win) {
     activeWin = normalizeWindowFilter(win);
     if (V9.state) V9.state.burndownWindow = activeWin;
-    const doc = getDoc();
+    const doc = getDoc(), tb = lastBundle || V9.state?.bundle || null;
     if (doc?.getElementById) syncLegacyButtons(doc.getElementById("v9BurndownCard"), doc, activeWin);
-    const tb = lastBundle || V9.state?.bundle || null;
     if (tb) renderBurndown(tb);
   }
 
   const api = {
     renderBurndown, setWindowFilter, dispose, extractBurndownWindows, collectVisibleSeries,
-    readThemeTokens, THEMES, POOL_HUE_ORDER, clampPct, numOrNull,
-    normalizePoolFilter, resolvePacerBucket, buildPacerChartOption, computeWindowProjection, renderPacerFallbackSvg,
+    readThemeTokens, THEMES, POOL_HUE_ORDER, clampPct, numOrNull, normalizePoolFilter,
+    sanitizeCurvePairs, projectCurveTail, resolvePacerBucket, buildPacerChartOption, computeWindowProjection, renderPacerFallbackSvg,
   };
   V9.Burndown = api;
   winRef.V9.Burndown = api;

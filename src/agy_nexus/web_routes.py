@@ -19,7 +19,7 @@ from agy_nexus.session_gallery import build_session_gallery_payload, render_gall
 from agy_nexus.stats import build_nexus_stats_bundle
 from agy_nexus.uploads import handle_session_upload_request
 from agy_nexus.web_boot import (
-    build_boot_summary_payload, build_static_asset_response, handle_quota_bins_request,
+    build_boot_summary_payload, build_error_drops_payload, build_static_asset_response, handle_quota_bins_request,
     handle_quota_pacer_request, handle_release_metadata_request, maybe_compress_body,
 )
 
@@ -33,19 +33,20 @@ PWA_ASSETS: dict[str, bytes] = {
     **{k: _CSS for k in (
         "gallery_page.css", "v9/v9_layers.css", "v9/v9_palettes.css", "v9/v9_shell.css", "v9/v9_rail.css",
         "v9/v9_analytics.css", "v9/v9_quota_cards.css", "v9/v9_live_quota.css", "v9/v9_workspace.css",
-        "v9/v9_tables_and_rail.css", "v9/v9_catalog_banner.css", "v9/v9_settings.css", "v9/v9_relay.css",
-        "v9/vendor/quiet-ui-tokens.css", "v9/vendor/quiet-evidence-bundle.css",
+        "v9/v9_tables_and_rail.css", "v9/v9_tables_singleline.css", "v9/v9_errors_drawer.css", "v9/v9_catalog_banner.css",
+        "v9/v9_settings.css", "v9/v9_relay.css", "v9/vendor/quiet-ui-tokens.css", "v9/vendor/quiet-evidence-bundle.css",
     )},
     **{k: _JS for k in (
         "demo_snapshot.js", "gallery_select.js", "gallery_page.js", "sheet_builder.js", "sw.js", "v9/v9_auth_boot.js",
         "v9/v9_state.js", "v9/v9_table_sort.js", "v9/v9_spark_bars.js", "v9/v9_caliper_bars.js", "v9/v9_demo_docs.js",
         "v9/v9_demo_quota.js", "v9/v9_demo_recent.js", "v9/v9_demo_adapter.js", "v9/v9_catalog_banner.js",
-        "v9/v9_billing.js", "v9/v9_burndown.js", "v9/v9_charts.js", "v9/v9_heatmap.js", "v9/v9_quota_cards.js",
-        "v9/v9_budget_limits.js", "v9/v9_settings.js", "v9/v9_about_modal.js", "v9/v9_errors_card.js",
-        "v9/v9_live_quota.js", "v9/v9_analytics.js", "v9/v9_project_view.js", "v9/v9_hierarchy.js",
-        "v9/v9_markdown.js", "v9/v9_workspace.js", "v9/v9_gallery.js", "v9/v9_lightbox.js", "v9/v9_relay_helpers.js",
-        "v9/v9_relay.js", "v9/v9_app.js", "v9/vendor/echarts.min.js", "v9/vendor/quiet-evidence-bundle.js",
-        "v9/vendor/echarts-layout-defaults.js", "v9/vendor/echarts-quiet-adapter.js",
+        "v9/v9_billing.js", "v9/v9_burndown.js", "v9/v9_quota_caret.js", "v9/v9_charts.js", "v9/v9_heatmap.js",
+        "v9/v9_quota_cards.js", "v9/v9_budget_limits.js", "v9/v9_settings.js", "v9/v9_about_modal.js",
+        "v9/v9_errors_drawer.js", "v9/v9_errors_card.js", "v9/v9_live_quota.js", "v9/v9_workload_tables.js",
+        "v9/v9_analytics.js", "v9/v9_project_view.js", "v9/v9_hierarchy.js", "v9/v9_markdown.js", "v9/v9_workspace.js",
+        "v9/v9_gallery.js", "v9/v9_lightbox.js", "v9/v9_relay_helpers.js", "v9/v9_relay.js", "v9/v9_app.js",
+        "v9/vendor/echarts.min.js", "v9/vendor/quiet-evidence-bundle.js", "v9/vendor/echarts-layout-defaults.js",
+        "v9/vendor/echarts-quiet-adapter.js",
     )},
     **{k: _PNG for k in ("icon-192.png", "icon-512.png", "demo_thumb_desktop.png", "demo_thumb_workspace.png", "demo_thumb_foldable.png", "demo_thumb_mobile.png", "demo_thumb_health.png")},
     "v9/index.html": b"text/html; charset=utf-8",
@@ -406,19 +407,22 @@ async def _handle_web_stats(headers: list[tuple[bytes, bytes]], raw_qs: str, t0:
 async def _handle_boot_and_quota_apis(
     headers: list[tuple[bytes, bytes]], receive: Any, send: Any, clean_path: str, method: str, raw_qs: str, t0: float,
 ) -> bool:
-    """Dispatch Deadbolt-gated /web/api/{boot,stats/summary,quota/pacer,quota/bins,release/metadata} routes."""
-    if not clean_path.endswith(("/web/api/stats/summary", "/web/api/boot", "/web/api/quota/pacer", "/web/api/quota/bins", "/web/api/release/metadata")):
+    """Dispatch Deadbolt-gated /web/api/{boot,stats/summary,quota/pacer,quota/bins,errors/drops,release/metadata} routes."""
+    if not clean_path.endswith(("/web/api/stats/summary", "/web/api/boot", "/web/api/quota/pacer", "/web/api/quota/bins", "/web/api/errors/drops", "/web/api/release/metadata")):
         return False
     if not _authorized_web_request(headers):
-        await _send_json_resp(send, 401, {"ok": False, "error": "Invalid spoken deadbolt passphrase."}, req_headers=headers, method=method)
+        await _send_json_resp(send, 401, {"ok": False, "locked": True, "error": "Invalid spoken deadbolt passphrase."}, req_headers=headers, method=method)
         return True
     if method not in ("GET", "POST", "HEAD"):
         await _send_json_resp(send, 405, {"ok": False, "error": "Method not allowed."}, [(b"allow", b"GET, POST, HEAD")], req_headers=headers, method=method)
         return True
-    if clean_path.endswith(("/web/api/stats/summary", "/web/api/boot")):
-        payload = await anyio.to_thread.run_sync(functools.partial(build_boot_summary_payload, data_dir=AGY_DATA_DIR, bg_dir=AGY_BG_DIR, warm_bundle=_get_warm_stats_bundle()))
-        await _send_json_resp(send, 200, payload, req_headers=headers, method=method)
-        print(f"[agy-nexus] http={method} rpc=web_boot tool=- status=200 ms={int((time.time() - t0) * 1000)}", flush=True)
+    if clean_path.endswith(("/web/api/stats/summary", "/web/api/boot", "/web/api/errors/drops")):
+        is_drops = clean_path.endswith("/web/api/errors/drops")
+        qp = {k: v[0] for k, v in urllib.parse.parse_qs(raw_qs, keep_blank_values=True).items() if v} if (is_drops and raw_qs) else {}
+        fn = functools.partial(build_error_drops_payload, qp, bg_dir=AGY_BG_DIR, brain_dir=AGY_BRAIN_DIR, db_file=AGY_DB_FILE, warm_bundle=_get_warm_stats_bundle()) if is_drops else functools.partial(build_boot_summary_payload, data_dir=AGY_DATA_DIR, bg_dir=AGY_BG_DIR, warm_bundle=_get_warm_stats_bundle())
+        await _send_json_resp(send, 200, await anyio.to_thread.run_sync(fn), req_headers=headers, method=method)
+        if not is_drops:
+            print(f"[agy-nexus] http={method} rpc=web_boot tool=- status=200 ms={int((time.time() - t0) * 1000)}", flush=True)
         return True
     if clean_path.endswith("/web/api/quota/pacer"):
         return await handle_quota_pacer_request(headers, AGY_BG_DIR, send, method=method)

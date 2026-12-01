@@ -12,6 +12,7 @@
     gpt_oss_120b: "GPT-OSS 120",
   };
   const GOOGLE_KEYS = new Set(["carbon", "neon", "argon", "hydrogen", "flash_3_8"]);
+  const DEPRECATED_MODEL_KEYS = new Set(["argon", "flash_3_8", "gpt_oss_120b"]);
   const MODEL_5H_WEIGHT = { carbon: 1.9, hydrogen: 2.2, neon: 1.4, argon: 0.72, flash_3_8: 1.15, claude_sonnet_5_5: 1.35, claude_opus_5_5: 0.9, gpt_oss_120b: 0.0 };
   const MODEL_7D_WEIGHT = { carbon: 1.3, hydrogen: 1.5, neon: 1.25, argon: 0.92, flash_3_8: 1.05, claude_sonnet_5_5: 1.2, claude_opus_5_5: 1.0, gpt_oss_120b: 0.8 };
   const ROLE_MODELS = {
@@ -89,6 +90,8 @@
     if (!Array.isArray(rows) || !rows.length) return;
     const raw = rows.map((m) => {
       const mk = String(m.model_key || m.key || "");
+      if (m.deprecated == null) m.deprecated = DEPRECATED_MODEL_KEYS.has(mk);
+      m.sunset_date = m.deprecated ? (m.sunset_date || "2026-11-30") : null;
       const st = Math.max(0, Number(m.actual_calls != null ? m.actual_calls : (m.calls || 0)));
       const tk = Math.max(0, Number(m.est_tokens != null ? m.est_tokens : (m.tokens || 0)));
       const cm = Math.max(0, Math.round(Number(m.est_cost_usd || 0) * 1e6));
@@ -225,6 +228,8 @@
       const stPct = totSt > 0 ? r1((st / totSt) * 100) : r1(r.actual_pct || 0);
       const tkPct = totTk > 0 ? r1((tk / totTk) * 100) : r1(r.token_share_pct || 0);
       const csPct = totCost > 0 ? r1((usd / totCost) * 100) : r1(r.cost_share_pct || 0);
+      const mk = String(r.model_key || r.key || "");
+      const isDep = r.deprecated != null ? Boolean(r.deprecated) : DEPRECATED_MODEL_KEYS.has(mk);
       const poolStr = String(r.pool || "");
       const pk = r.pool_key || (poolStr.toLowerCase().includes("partner") ? "partner" : "google");
       return {
@@ -233,6 +238,7 @@
         steps: st, actual_calls: st, tokens: tk, est_tokens: tk,
         cost_micros: cm, cost_usd: r4(usd),
         steps_pct: stPct, tokens_pct: tkPct, cost_pct: csPct, share_pct: stPct,
+        deprecated: isDep, sunset_date: isDep ? (r.sunset_date || "2026-11-30") : null,
         last_5h: r.last_5h, last_7d: r.last_7d,
       };
     }).filter((x) => x.steps > 0 || x.tokens > 0 || x.cost_micros > 0 || (x.last_5h && x.last_5h.steps > 0) || (x.last_7d && x.last_7d.steps > 0));

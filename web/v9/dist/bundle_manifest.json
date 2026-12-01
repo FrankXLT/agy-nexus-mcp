@@ -26,12 +26,12 @@
       "web_path": "/web/v9/dist/v9_gallery_tools.cc494492.min.js"
     },
     "v9_studio_css": {
-      "bytes": 207662,
+      "bytes": 233078,
       "ext": "css",
-      "filename": "v9_studio_css.ae3a71c8.min.css",
-      "hash": "ae3a71c8",
-      "rel_path": "v9/dist/v9_studio_css.ae3a71c8.min.css",
-      "sha256": "ae3a71c8483969670dda80adc48ec06151fc39c1df4e2bb3fddb13f1af155549",
+      "filename": "v9_studio_css.130a5da9.min.css",
+      "hash": "130a5da9",
+      "rel_path": "v9/dist/v9_studio_css.130a5da9.min.css",
+      "sha256": "130a5da97ab10e71183db745512536fbd01fa61c976901c4ec1e2f09aad9ae43",
       "sources": [
         "web/v9/v9_layers.css",
         "web/v9/vendor/quiet-ui-tokens.css",
@@ -44,19 +44,21 @@
         "web/v9/v9_live_quota.css",
         "web/v9/v9_workspace.css",
         "web/v9/v9_tables_and_rail.css",
+        "web/v9/v9_tables_singleline.css",
+        "web/v9/v9_errors_drawer.css",
         "web/v9/v9_catalog_banner.css",
         "web/v9/v9_settings.css",
         "web/v9/v9_relay.css"
       ],
-      "web_path": "/web/v9/dist/v9_studio_css.ae3a71c8.min.css"
+      "web_path": "/web/v9/dist/v9_studio_css.130a5da9.min.css"
     },
     "v9_studio_js": {
-      "bytes": 510607,
+      "bytes": 587745,
       "ext": "js",
-      "filename": "v9_studio_js.393716ab.min.js",
-      "hash": "393716ab",
-      "rel_path": "v9/dist/v9_studio_js.393716ab.min.js",
-      "sha256": "393716abdb7cd944f1d1ea0b9fe0c81c7d72824ff77d79074876701386080b10",
+      "filename": "v9_studio_js.1dbd4f62.min.js",
+      "hash": "1dbd4f62",
+      "rel_path": "v9/dist/v9_studio_js.1dbd4f62.min.js",
+      "sha256": "1dbd4f6221137b343606f8948abd6642fd8f97d71f4e4cfdc6474c579c04845b",
       "sources": [
         "web/v9/v9_state.js",
         "web/v9/v9_table_sort.js",
@@ -69,15 +71,18 @@
         "web/v9/v9_catalog_banner.js",
         "web/v9/v9_billing.js",
         "web/v9/v9_burndown.js",
+        "web/v9/v9_quota_caret.js",
         "web/v9/v9_charts.js",
         "web/v9/v9_heatmap.js",
         "web/v9/v9_quota_cards.js",
         "web/v9/v9_budget_limits.js",
         "web/v9/v9_settings.js",
         "web/v9/v9_about_modal.js",
+        "web/v9/v9_errors_drawer.js",
         "web/v9/v9_errors_card.js",
         "web/v9/v9_live_quota.js",
         "web/v9/v9_project_view.js",
+        "web/v9/v9_workload_tables.js",
         "web/v9/v9_analytics.js",
         "web/v9/v9_hierarchy.js",
         "web/v9/v9_markdown.js",
@@ -88,7 +93,7 @@
         "web/v9/v9_relay.js",
         "web/v9/v9_app.js"
       ],
-      "web_path": "/web/v9/dist/v9_studio_js.393716ab.min.js"
+      "web_path": "/web/v9/dist/v9_studio_js.1dbd4f62.min.js"
     },
     "v9_vendor": {
       "bytes": 1160500,

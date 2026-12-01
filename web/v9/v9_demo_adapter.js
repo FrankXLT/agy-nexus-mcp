@@ -32,13 +32,13 @@
     const r = Number(Math.max(0, Math.min(100, rem)).toFixed(1)), e = Number(Math.max(0, Math.min(100, el)).toFixed(1));
     const endMs = resetIso ? Date.parse(resetIso) - ((100 - e) / 100) * winSec * 1000 : Date.now();
     const isoAt = (pEl) => new Date(endMs - ((e - pEl) / 100) * winSec * 1000).toISOString();
-    if (e <= 0.1 && r >= 99.9) return [{ ts: isoAt(0), elapsed_pct: 0, remaining_pct: 100 }];
-    if (r >= 99.9) return [{ ts: isoAt(e), elapsed_pct: e, remaining_pct: r }];
-    const pv = prevRem != null ? Math.max(r, Math.min(100, Number(prevRem))) : r;
-    const pts = [[0, 100], [e * 0.3, pv + (100 - pv) * 0.68], [e * 0.58, pv + (100 - pv) * 0.32], [e * 0.84, pv], [e, r]];
-    return pts.map(([px, py]) => ({
-      ts: isoAt(Number(px.toFixed(1))), elapsed_pct: Number(px.toFixed(1)),
-      remaining_pct: Number(Math.max(r, Math.min(100, py)).toFixed(1)),
+    if (e <= 0.1) return [{ ts: isoAt(0), elapsed_pct: 0, remaining_pct: r >= 99.9 ? 100 : r }];
+    if (r >= 99.9 || (e > 5 && r >= 99.5)) return [{ ts: isoAt(e), elapsed_pct: e, remaining_pct: r }];
+    const rawPv = prevRem != null && Number.isFinite(Number(prevRem)) ? Math.max(r, Math.min(100, Number(prevRem))) : r + (100 - r) * 0.22;
+    const pv = 100 - rawPv < (100 - r) * 0.2 ? r + (100 - r) * 0.25 : rawPv;
+    const x0 = e <= 5 ? 0 : Math.max(0, e * 0.15), y0 = e <= 5 ? 100 : pv + (100 - pv) * 0.85, span = e - x0;
+    return [[x0, y0], [x0 + span * 0.25, pv + (100 - pv) * 0.62], [x0 + span * 0.54, pv + (100 - pv) * 0.3], [x0 + span * 0.82, pv], [e, r]].map(([px, py]) => ({
+      ts: isoAt(Number(px.toFixed(1))), elapsed_pct: Number(px.toFixed(1)), remaining_pct: Number(Math.max(r, Math.min(100, py)).toFixed(1)),
     }));
   }
 

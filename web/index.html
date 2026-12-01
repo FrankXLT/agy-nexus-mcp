@@ -36,7 +36,7 @@
     })();
   </script>
   <!-- AGY_BUNDLE_CSS -->
-  <link rel="stylesheet" href="/web/v9/dist/v9_studio_css.ae3a71c8.min.css?v=4.4.0" />
+  <link rel="stylesheet" href="/web/v9/dist/v9_studio_css.130a5da9.min.css?v=4.4.0" />
   <!-- /AGY_BUNDLE_CSS -->
 </head>
 <body>
@@ -125,6 +125,7 @@
             </div>
           </div>
           <button type="button" id="v9PeriodTodayBtn" class="v9-ghost-btn v9-period-today hidden" title="Return to current window">Today</button>
+          <button type="button" id="v9YtdTrimBtn" class="v9-nav-btn v9-ytd-trim-btn hidden" aria-pressed="true" title="Hide leading empty calendar months in YTD">Trim Empty Months</button>
           <div class="va-tb-group" role="group" aria-label="Primary metric unit">
             <button type="button" class="va-tb-btn" data-v9-metric="steps" aria-pressed="true" aria-label="Steps"><span class="v9-metric-full">Steps</span><span class="v9-metric-short" aria-hidden="true">Step</span></button>
             <button type="button" class="va-tb-btn" data-v9-metric="tokens" aria-pressed="false" aria-label="Tokens"><span class="v9-metric-full">Tokens</span><span class="v9-metric-short" aria-hidden="true">Tok</span></button>
@@ -209,26 +210,32 @@
           </section>
 
           <div class="v9-daily-stack" id="v9DailyStack" data-plot-align="daily-column" aria-label="Daily workload timelines">
-            <article class="va-card v9-card" aria-labelledby="v9ModelPlotTitle">
-              <div class="v9-card-head"><h2 id="v9ModelPlotTitle" class="v9-card-title">Model Workload (Daily)</h2><span id="v9ModelPlotSub" class="v9-card-sub"></span></div>
+            <article id="v9ModelCard" class="va-card v9-card" aria-labelledby="v9ModelPlotTitle">
+              <div class="v9-card-head"><div class="v9-analytics-bar-grp"><h2 id="v9ModelPlotTitle" class="v9-card-title">Model Workload <span id="v9ModelCadenceTag" class="v9-cadence-tag">(Daily)</span></h2>
+                <div class="v9-caret-seg" id="v9ModelCaretToggle" role="group" aria-label="Model quota caret marker">
+                  <button type="button" class="v9-seg-btn active" data-caret-mode="avg" aria-pressed="true">&#9656; Avg Quota</button>
+                  <button type="button" class="v9-seg-btn" data-caret-mode="lowest" aria-pressed="false">&#9656; Lowest Quota</button>
+                  <button type="button" class="v9-seg-btn" data-caret-mode="off" aria-pressed="false">Off</button>
+                </div>
+              </div><span id="v9ModelPlotSub" class="v9-card-sub"></span></div>
               <div id="v9ModelChart" class="v9-echarts-host v9-echarts-host-daily"></div>
+              <div id="v9ModelTableLegend"></div>
               <div class="va-table-wrap v9-table-scroll" tabindex="0" role="region" aria-label="Model workload summary">
-                <div id="v9ModelTableLegend"></div>
                 <table class="v9-table booktabs" data-v9-table="models"><thead id="v9ModelTableHead"><tr><th scope="col">Model</th><th scope="col" class="v9-col-secondary">Pool · Calls · Rate</th><th scope="col">Share</th><th scope="col" class="num">Guide<span class="v9-col-secondary"> / Delta</span></th><th scope="col" class="num">Tokens</th><th scope="col" class="num">Est. $</th><th scope="col" class="num">Errors</th></tr></thead><tbody id="v9ModelTableBody"></tbody></table>
               </div>
             </article>
-            <article class="va-card v9-card" aria-labelledby="v9SubPlotTitle">
-              <div class="v9-card-head"><h2 id="v9SubPlotTitle" class="v9-card-title">Subagent Workload (Daily)</h2><span id="v9SubPlotSub" class="v9-card-sub"></span></div>
+            <article id="v9SubCard" class="va-card v9-card" aria-labelledby="v9SubPlotTitle">
+              <div class="v9-card-head"><h2 id="v9SubPlotTitle" class="v9-card-title">Subagent Workload <span id="v9SubCadenceTag" class="v9-cadence-tag">(Daily)</span></h2><span id="v9SubPlotSub" class="v9-card-sub"></span></div>
               <div id="v9SubagentChart" class="v9-echarts-host v9-echarts-host-daily"></div>
+              <div id="v9SubagentTableLegend"></div>
               <div class="va-table-wrap v9-table-scroll" tabindex="0" role="region" aria-label="Subagent role summary">
-                <div id="v9SubagentTableLegend"></div>
                 <table class="v9-table booktabs" data-v9-table="subagents"><thead id="v9SubagentTableHead"><tr><th scope="col">Role</th><th scope="col" class="v9-col-secondary">Model</th><th scope="col">Share</th><th scope="col" class="num">Runs</th><th scope="col" class="num">Tokens</th><th scope="col" class="num v9-col-secondary">Avg Tok/Run</th><th scope="col" class="num">Est. $</th></tr></thead><tbody id="v9SubagentTableBody"></tbody></table>
               </div>
             </article>
-            <article class="va-card v9-card" aria-labelledby="v9ProjPlotTitle">
-              <div class="v9-card-head"><h2 id="v9ProjPlotTitle" class="v9-card-title">Top Projects (Daily)</h2><span id="v9ProjPlotSub" class="v9-card-sub"></span></div>
+            <article id="v9ProjCard" class="va-card v9-card" aria-labelledby="v9ProjPlotTitle">
+              <div class="v9-card-head"><h2 id="v9ProjPlotTitle" class="v9-card-title"><span id="v9ProjPlotLabel">Top Projects</span> <span id="v9ProjCadenceTag" class="v9-cadence-tag">(Daily)</span></h2><span id="v9ProjPlotSub" class="v9-card-sub"></span></div>
               <div id="v9ProjectChart" class="v9-echarts-host v9-echarts-host-daily"></div>
-              <div id="v9ProjTableWrap" class="va-table-wrap v9-table-scroll" tabindex="0" role="region" aria-label="Projects and sessions breakdown"></div>
+              <div id="v9ProjTableWrap" class="va-table-wrap"></div>
               <div id="v9ProjFoot" class="v9-card-sub"></div>
             </article>
             <article id="v9ErrorsCard" class="va-card v9-card v9-errors-card hidden" aria-labelledby="v9ErrorsTitle"></article>
@@ -412,7 +419,7 @@
           <button type="button" class="v9-pal-card" data-v9-palette="maritime" aria-pressed="true"><span class="v9-pal-head"><span class="v9-pal-name">Quiet Maritime</span><span class="v9-pal-tag">Default</span></span><span class="v9-pal-dots" aria-hidden="true"><span class="v9-pal-dot" style="background:#2563EB"></span><span class="v9-pal-dot" style="background:#0284C7"></span><span class="v9-pal-dot" style="background:#0D9488"></span><span class="v9-pal-dots-sep"></span><span class="v9-pal-dot" style="background:#6D28D9"></span><span class="v9-pal-dot" style="background:#8B5CF6"></span></span></button>
           <button type="button" class="v9-pal-card" data-v9-palette="fjord" aria-pressed="false"><span class="v9-pal-head"><span class="v9-pal-name">Nordic Fjord</span><span class="v9-pal-tag">Low-Glare</span></span><span class="v9-pal-dots" aria-hidden="true"><span class="v9-pal-dot" style="background:#3B6EA5"></span><span class="v9-pal-dot" style="background:#2B8CBE"></span><span class="v9-pal-dot" style="background:#2E8B7E"></span><span class="v9-pal-dots-sep"></span><span class="v9-pal-dot" style="background:#6E4A8E"></span><span class="v9-pal-dot" style="background:#9568A8"></span></span></button>
           <button type="button" class="v9-pal-card" data-v9-palette="jade" aria-pressed="false"><span class="v9-pal-head"><span class="v9-pal-name">Editorial Jade</span><span class="v9-pal-tag">Journal</span></span><span class="v9-pal-dots" aria-hidden="true"><span class="v9-pal-dot" style="background:#1D4ED8"></span><span class="v9-pal-dot" style="background:#0F766E"></span><span class="v9-pal-dot" style="background:#15803D"></span><span class="v9-pal-dots-sep"></span><span class="v9-pal-dot" style="background:#701A75"></span><span class="v9-pal-dot" style="background:#9333EA"></span></span></button>
-          <button type="button" class="v9-pal-card" data-v9-palette="telemetry" aria-pressed="false"><span class="v9-pal-head"><span class="v9-pal-name">Crisp Telemetry</span><span class="v9-pal-tag">Colorblind-Safe</span></span><span class="v9-pal-dots" aria-hidden="true"><span class="v9-pal-dot" style="background:#0072B2"></span><span class="v9-pal-dot" style="background:#2B8CBE"></span><span class="v9-pal-dot" style="background:#009E73"></span><span class="v9-pal-dots-sep"></span><span class="v9-pal-dot" style="background:#5B4B8A"></span><span class="v9-pal-dot" style="background:#AA4499"></span></span></button>
+          <button type="button" class="v9-pal-card" data-v9-palette="telemetry" aria-pressed="false"><span class="v9-pal-head"><span class="v9-pal-name">Crisp Telemetry</span><span class="v9-pal-tag">High-Contrast</span></span><span class="v9-pal-dots" aria-hidden="true"><span class="v9-pal-dot" style="background:#0072B2"></span><span class="v9-pal-dot" style="background:#2B8CBE"></span><span class="v9-pal-dot" style="background:#009E73"></span><span class="v9-pal-dots-sep"></span><span class="v9-pal-dot" style="background:#5B4B8A"></span><span class="v9-pal-dot" style="background:#AA4499"></span></span></button>
         </div>
       </section>
       <section class="v9-settings-section" aria-label="Layout density">
@@ -485,7 +492,7 @@
   <script src="/web/v9/dist/v9_vendor.6e33bb74.min.js?v=4.4.0" defer></script>
   <script src="/web/demo_snapshot.js?v=4.4.0" defer></script>
   <script src="/web/v9/dist/v9_gallery_tools.cc494492.min.js?v=4.4.0" defer></script>
-  <script src="/web/v9/dist/v9_studio_js.393716ab.min.js?v=4.4.0" defer></script>
+  <script src="/web/v9/dist/v9_studio_js.1dbd4f62.min.js?v=4.4.0" defer></script>
   <!-- /AGY_BUNDLE_DEFER -->
 </body>
 </html>

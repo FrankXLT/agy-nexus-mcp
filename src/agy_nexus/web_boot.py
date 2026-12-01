@@ -10,12 +10,14 @@ from typing import Any
 import anyio
 
 from agy_nexus import __version__, code_health, release_poller
-from agy_nexus.error_telemetry import CACHE_VERSION as ERROR_CACHE_VERSION, CANCELED_CATEGORY, CATEGORY_KEYS
+from agy_nexus.error_telemetry import CACHE_VERSION as ERROR_CACHE_VERSION, CANCELED_CATEGORY, CATEGORY_KEYS, build_error_summary
 from agy_nexus.hygiene import resolve_source_repo_root
 from agy_nexus.ls_quota_probe import read_quota_snapshot
 from agy_nexus.model_pricing import get_model_specs_map
 from agy_nexus.quota_history import build_pacer_response, build_quota_bins_response
-from agy_nexus.telemetry_scanner import DISPLAY_TZ, get_active_mainchat_model
+from agy_nexus.stats_aggregator import load_db_conversations
+from agy_nexus.stream_drops import empty_stream_drops_summary
+from agy_nexus.telemetry_scanner import DISPLAY_TZ, get_active_mainchat_model, normalize_workspace_name
 from agy_nexus.usage_calibrator import MODEL_SUNSET_SCHEDULE
 
 _MAX_BOOT_JSON_BYTES = 8192
@@ -441,3 +443,56 @@ async def handle_release_metadata_request(
         clear_web_stats_cache()
     await _send_boot_json(send, req_headers, 200, info, method=method)
     return True
+
+
+def build_error_drops_payload(
+    query_params: dict[str, str] | None = None, *, bg_dir: Path | None = None,
+    brain_dir: Path | None = None, db_file: Path | None = None, warm_bundle: dict[str, Any] | None = None,
+) -> dict[str, Any]:
+    """Assemble four-hop stream_drops forensics and canceled_interrupted payload for /web/api/errors/drops."""
+    from agy_nexus.config import AGY_BG_DIR, AGY_BRAIN_DIR, AGY_DB_FILE
+    from agy_nexus.stats import _resolve_window_bounds
+
+    qp = query_params or {}
+    req_pid, period, timeframe = str(qp.get("project_id") or "").strip(), str(qp.get("period") or "current_month").strip() or "current_month", str(qp.get("timeframe") or "").strip()
+    mode, anchor_date = str(qp.get("horizon_mode") or qp.get("mode") or "").strip(), str(qp.get("anchor_date") or "").strip()
+    try:
+        offset = int(qp.get("offset") or 0)
+    except (TypeError, ValueError):
+        offset = 0
+    now_loc = datetime.now(DISPLAY_TZ)
+    start_d, end_d, p_label, pk, tf, hm, _, eff_offset = _resolve_window_bounds(period, timeframe, mode, offset, anchor_date, now_loc.date())
+    s_iso, e_iso = start_d.strftime("%Y-%m-%d"), end_d.strftime("%Y-%m-%d")
+
+    wb_es, wb_p = (warm_bundle.get("error_summary"), warm_bundle.get("period")) if isinstance(warm_bundle, dict) else (None, None)
+    is_def = pk == "current_month" and eff_offset == 0 and not anchor_date and tf == "month" and hm == "to_date"
+    win_ok = (wb_p.get("start_date") == s_iso and wb_p.get("end_date") == e_iso) if (isinstance(wb_p, dict) and wb_p.get("start_date") and wb_p.get("end_date")) else ((wb_p.get("key") == pk) if isinstance(wb_p, dict) and wb_p.get("key") else is_def)
+    matched_cids: set[str] | None = None
+    if (not req_pid) and isinstance(wb_es, dict) and win_ok:
+        err_sum = wb_es
+    else:
+        eff_bg, eff_brain, eff_db = (Path(bg_dir) if bg_dir is not None else AGY_BG_DIR), (Path(brain_dir) if brain_dir is not None else AGY_BRAIN_DIR), (Path(db_file) if db_file is not None else AGY_DB_FILE)
+        db_convs, tot_calls = load_db_conversations(eff_db), 0
+        if req_pid:
+            req_ws = req_pid[3:] if req_pid.startswith("ws:") else normalize_workspace_name(req_pid)
+            db_convs = {c: m for c, m in db_convs.items() if str(m.get("project_id") or "") == req_pid or (req_ws and normalize_workspace_name(str(m.get("workspace") or "")) == req_ws)}
+            matched_cids, tot_calls = set(db_convs), sum(max(0, int(m.get("step_count") or 0)) for m in db_convs.values())
+        err_sum = build_error_summary(brain_dir=eff_brain, db_convs=db_convs, quota_info=None, bg_dir=eff_bg, start_d=start_d, end_d=end_d, now_loc=now_loc, total_calls=tot_calls)
+
+    raw_sd, sd_base = err_sum.get("stream_drops"), empty_stream_drops_summary()
+    sd = {
+        "total": int(raw_sd.get("total") or 0),
+        "by_hop": raw_sd.get("by_hop") if isinstance(raw_sd.get("by_hop"), dict) else sd_base["by_hop"],
+        "waste_breakdown": raw_sd.get("waste_breakdown") if isinstance(raw_sd.get("waste_breakdown"), dict) else sd_base["waste_breakdown"],
+        "recent_drops": [r for r in (raw_sd.get("recent_drops") or []) if isinstance(r, dict) and (matched_cids is None or str(r.get("conv_id") or "") in matched_cids)][:25],
+    } if isinstance(raw_sd, dict) else sd_base
+    raw_tot, calls = err_sum.get("total_genuine_errors"), max(0, int(err_sum.get("total_calls") or 0))
+    tot_err = int(raw_tot if raw_tot is not None else (err_sum.get("total_errors") or 0))
+    err_rate = round(_safe_float(err_sum["error_rate_pct"]), 2) if err_sum.get("error_rate_pct") is not None else (
+        round(max(0.0, 100.0 - _safe_float(err_sum.get("success_rate_pct"), 100.0)), 2) if calls > 0 else (0.0 if tot_err == 0 else None)
+    )
+    return {
+        "ok": True, "stream_drops": sd, "timeframe": {"key": pk, "label": p_label, "start_date": s_iso, "end_date": e_iso, "timeframe": tf, "horizon_mode": hm, "offset": eff_offset},
+        "canceled_interrupted": err_sum.get("canceled_interrupted") or {"total": 0, "rates": {}},
+        "by_category": err_sum.get("by_category") or {}, "total_genuine_errors": tot_err, "error_rate_pct": err_rate,
+    }

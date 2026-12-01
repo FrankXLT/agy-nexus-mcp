@@ -32,10 +32,13 @@
     .replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;").replace(/"/g, "&quot;").replace(/'/g, "&#39;"));
   const clampPct = (v) => (Number.isFinite(Number(v)) ? Math.round(Math.max(0, Math.min(100, Number(v))) * 100) / 100 : 0);
   const numOrNull = (v) => (typeof v === "number" ? (Number.isFinite(v) ? v : null) : (typeof v === "string" && v.trim() !== "" && Number.isFinite(Number(v)) ? Number(v) : null));
-  const fmtUsd = (v) => (V9.fmtUsd ? V9.fmtUsd(v) : `$${Number(v || 0).toFixed(2)}`);
-  const fmtCompactUsd = (v) => {
+  const fmtBudgetUsd = (v) => {
     const n = Number(v || 0);
-    return !Number.isFinite(n) ? "$0" : (Math.abs(n - Math.round(n)) < 0.005 ? `$${Math.round(n)}` : fmtUsd(n));
+    if (!Number.isFinite(n)) return "$0";
+    const cents = Math.round(n * 100);
+    if (cents === 0) return "$0";
+    const sign = cents < 0 ? "-" : "", abs = Math.abs(cents) / 100;
+    return Math.abs(cents) % 100 === 0 ? `${sign}$${Math.round(abs)}` : `${sign}$${abs.toFixed(2)}`;
   };
   const fmtRem = (r) => (r > 0 && r < 10 ? clampPct(r).toFixed(1).replace(/\.0$/, "") : String(Math.round(clampPct(r))));
 
@@ -70,8 +73,8 @@
     const b = bundle?.gemini_api_budget, configured = Boolean(b && b.configured !== false && b.state !== "Not Configured");
     const w28 = (configured && b?.windows?.["28d"]) || {}, limit28 = w28.limit_usd != null ? w28.limit_usd : 70;
     const left28 = w28.headroom_usd != null ? w28.headroom_usd : (limit28 - Number(w28.spent_usd || 0));
-    const txt = configured ? `4-wk API: ${fmtCompactUsd(left28)} left of ${fmtCompactUsd(limit28)}` : `4-wk API: — of ${fmtCompactUsd(limit28)}`;
-    return `<span class="v9-lq-budget-4w">${esc(txt)}</span><button type="button" id="v9BudgetLimitsBtn" class="v9-nav-btn v9-limits-btn"${configured ? ' aria-haspopup="dialog" aria-controls="v9BudgetLimitsDialog"' : ' disabled aria-disabled="true"'}>Limits</button>`;
+    const txt = configured ? `4w API: ${fmtBudgetUsd(left28)} left of ${fmtBudgetUsd(limit28)}` : "4w API: Not configured";
+    return `<span class="v9-lq-budget-4w">${esc(txt)}</span>`;
   }
 
   function renderAdvisorHeaderHtml(bundle) {
@@ -149,13 +152,18 @@
       <span class="v9-pacer-exp-chip" data-tone="${tone}" title="${esc(`${title} projection synced to ${proj.metricLabel}`)}">${esc(chipTxt)}</span>`;
   }
 
-  function formatResetBadge(mod, status) {
+  function formatPacerResetText(mod) {
+    if (!mod || mod.state === "STANDBY" || !mod.resetTime) return "";
     const QC = V9.QuotaCards;
-    if (mod.state === "STANDBY") return "Standby";
-    if (!mod.resetTime) return mod.state === "COLD_START" ? "Cold Start" : "Active";
     const rst = QC?.formatCompactReset ? QC.formatCompactReset({ has_active_reset: true, reset_time: mod.resetTime, remaining_pct: mod.curRem }) : null;
-    if (!rst) return "Active";
-    return rst.short === "Due" ? "Reset due" : (rst.short && rst.short !== "Active" ? `resets in ${rst.short}` : "Active");
+    if (rst) return (!rst.short || rst.short === "Active" || rst.short === "Standby") ? "" : rst.short;
+    const ms = Date.parse(String(mod.resetTime));
+    if (!Number.isFinite(ms)) return "";
+    const diff = ms - Date.now();
+    if (diff <= 0) return "Due";
+    const totMin = Math.max(1, Math.floor(diff / 60000)), totHr = Math.floor(totMin / 60), remMin = totMin % 60;
+    const days = Math.floor(totHr / 24), remHr = totHr % 24;
+    return days >= 1 ? `${days}d ${remHr}h` : (totHr >= 1 ? `${totHr}h ${remMin}m` : `${totMin}m`);
   }
 
   function renderPanelFooterHtml(winKey, proj, status, filter) {
@@ -164,31 +172,28 @@
     const badges = [], bars = [];
     [["google", "Gemini", f.google, proj.pools.google, status.gPool], ["partner", "Partner", f.partner, proj.pools.partner, status.pPool]].forEach(([pk, shortName, on, mod, poolObj]) => {
       if (!on) return;
-      if (mod.state === "STANDBY") badges.push(`<span class="v9-pacer-badge" data-tone="standby">${shortName} ${winKey}: Standby</span>`);
-      else if (mod.state === "COLD_START") badges.push(`<span class="v9-pacer-badge" data-tone="cold">${shortName} ${winKey}: Cold Start (${mod.sampleCount})</span>`);
-      if (mod.earlyRefill) badges.push(`<span class="v9-pacer-badge" data-tone="refill">${shortName} ${winKey}: Early Refill</span>`);
+      if (mod.earlyRefill === true) badges.push(`<span class="v9-pacer-badge" data-tone="refill">${shortName} ${winKey}: Early Refill</span>`);
       if (winKey === "5h" && poolObj?.status === "COOLDOWN_429") badges.push(`<span class="v9-pacer-badge" data-tone="fault">${shortName} 5h: Cooldown</span>`);
       if (mod.curRem !== null) {
-        const rstTxt = formatResetBadge(mod, status);
-        const valTxt = mod.state === "STANDBY" ? "100% left · Standby" : `${fmtRem(mod.curRem)}% left · ${rstTxt}`;
+        const shortReset = formatPacerResetText(mod);
+        const valTxt = shortReset ? `${fmtRem(mod.curRem)}% · ${shortReset}` : `${fmtRem(mod.curRem)}% left`;
         bars.push(`<div class="v9-pacer-bar-row"><span class="v9-pacer-bar-lbl"><span class="v9-pool-dot ${pk === "google" ? "is-gemini" : "is-partner"}" aria-hidden="true"></span>${esc(mod.label)}</span><span class="v9-pacer-track" aria-hidden="true"><span class="v9-pacer-fill" data-pool="${pk}" style="inline-size:${clampPct(mod.curRem)}%"></span></span><span class="v9-pacer-bar-val">${esc(valTxt)}</span></div>`);
       }
     });
-    if (f.api) {
+    if (f.api && proj.pools.api.state === "ACTIVE") {
       const apiMod = proj.pools.api;
-      if (apiMod.state === "UNCONFIGURED") badges.push(`<span class="v9-pacer-badge" data-tone="empty">Gemini API: Not Configured</span>`);
-      else if (apiMod.state === "ACTIVE") {
-        const valTxt = `${fmtUsd(apiMod.headroomUsd)} left of ${fmtCompactUsd(apiMod.limitUsd)}`;
-        bars.push(`<div class="v9-pacer-bar-row"><span class="v9-pacer-bar-lbl"><span class="v9-pool-dot is-api" aria-hidden="true"></span>Gemini API</span><span class="v9-pacer-track" aria-hidden="true"><span class="v9-pacer-fill" data-pool="api" style="inline-size:${clampPct(apiMod.curRem)}%"></span></span><span class="v9-pacer-bar-val">${esc(valTxt)}</span></div>`);
-      }
+      const valTxt = `${fmtBudgetUsd(apiMod.headroomUsd)} of ${fmtBudgetUsd(apiMod.limitUsd)}`;
+      bars.push(`<div class="v9-pacer-bar-row"><span class="v9-pacer-bar-lbl"><span class="v9-pool-dot is-api" aria-hidden="true"></span>Gemini API</span><span class="v9-pacer-track" aria-hidden="true"><span class="v9-pacer-fill" data-pool="api" style="inline-size:${clampPct(apiMod.curRem)}%"></span></span><span class="v9-pacer-bar-val">${esc(valTxt)}</span></div>`);
     }
-    if (!proj.states.hasActiveData && !badges.length) {
-      const emptyTxt = status.isOff && !status.hasG ? "IDE Offline — waiting for quota sync" : "Empty — awaiting cycle samples";
+    if (!bars.length && !badges.length) {
+      const emptyTxt = (f.api && !f.google && !f.partner && proj.pools.api.state === "UNCONFIGURED")
+        ? "Gemini API key not configured"
+        : (status.isOff && !status.hasG ? "IDE Offline — waiting for quota sync" : "Awaiting cycle samples");
       badges.push(`<span class="v9-pacer-badge" data-tone="empty">${esc(emptyTxt)}</span>`);
     }
-    const badgeHtml = badges.length ? `<div class="v9-pacer-badges">${badges.join("")}</div>` : "";
     const barHtml = bars.length ? `<div class="v9-pacer-bars">${bars.join("")}</div>` : "";
-    return `${badgeHtml}${barHtml}`;
+    const badgeHtml = badges.length ? `<div class="v9-pacer-badges">${badges.join("")}</div>` : "";
+    return `${barHtml}${badgeHtml}`;
   }
 
   function clearSlotWatchers(winKey) {
@@ -331,13 +336,6 @@
     bindOnce(doc.getElementById("v9RunAdvisorCopyBtn"), () => {
       const txt = lastBundle?.run_advisor?.launch_card || "";
       if (txt && V9.copyText) V9.copyText(txt, "Launch card copied");
-    });
-    bindOnce(doc.getElementById("v9BudgetLimitsBtn"), () => {
-      V9.BudgetLimits?.openDialog?.({
-        triggerEl: doc.getElementById("v9BudgetLimitsBtn"),
-        budget: lastBundle?.gemini_api_budget || null,
-        onSaved: () => { if (V9.state?.bundle || lastBundle) render(V9.state?.bundle || lastBundle); },
-      });
     });
     if (card?.querySelectorAll) {
       Array.from(card.querySelectorAll("[data-v9-pool-filter]")).forEach((btn) => {

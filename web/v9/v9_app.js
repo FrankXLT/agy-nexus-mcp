@@ -78,14 +78,15 @@
     st.heatPinned = false; st.heatSelectedDate = ""; st.heatPeriodKey = "";
     st.projectCaptureCounts = {}; st.relayData = null; st.relaySelectedId = ""; st.releaseInfo = null;
     ["openProjects", "showAllSessionsForProject", "projectCapturesLoaded", "projectCapturesPending"].forEach((k) => { if (st[k] instanceof Set) st[k].clear(); });
-    V9.Settings?.closeDialog?.(false); V9.AboutModal?.closeDialog?.(false);
+    V9.Settings?.closeDialog?.(false); V9.AboutModal?.closeDialog?.(false); V9.ErrorsDrawer?.close?.();
+    const dd = document.getElementById("v9DropsDrawer"); if (dd) dd.innerHTML = "";
     ["v9LightboxDialog", "sheetExportDialog", "v9UploadDialog", "v9CatalogDiffDialog", "v9BudgetLimitsDialog", "v9CapturesDialog", "v9SettingsDialog", "v9AboutDialog"].forEach((id) => { const dlg = document.getElementById(id); if (dlg && dlg.open) dlg.close(); });
-    V9.CatalogBanner?.reset?.();
+    V9.CatalogBanner?.reset?.(); V9.Analytics?.resetHydration?.(); V9.QuotaCaret?.clearCache?.(); V9.ErrorsCard?.render?.(null);
     if (V9.Heatmap?.reset) V9.Heatmap.reset();
     V9.Charts?.disposeAll?.(); V9.LiveQuota?.dispose?.(); V9.DemoQuota?.resetLimits?.(); V9.Lightbox?.reset?.(); V9.Gallery?.reset?.();
     if (window.GallerySelect) { window.GallerySelect.clearSelection(); window.GallerySelect.cleanupGestures(); }
     V9.Workspace?.resetSensitiveState?.(); V9.Hierarchy?.reset?.(); V9.Relay?.reset?.();
-    ["v9CatalogAlertHost", "v9CatalogDiffBody", "v9KpiGrid", "v9LiveQuotaCard", "v9HeatHost", "v9ModelTableBody", "v9SubagentTableBody", "v9ProjTableWrap", "v9WireClientHost", "v9WireCallsHost", "v9HealthBody", "v9HeatSummary", "v9ModelPlotSub", "v9SubPlotSub", "v9ProjPlotSub", "v9ProjFoot", "v9CadenceSub", "v9CadenceFoot", "v9BillingBody", "v9BillingSub", "v9BillingFoot", "v9WireSub", "v9HealthSummary", "v9PeriodTriggerLabel"].forEach((id) => {
+    ["v9CatalogAlertHost", "v9CatalogDiffBody", "v9KpiGrid", "v9LiveQuotaCard", "v9HeatHost", "v9ModelTableBody", "v9SubagentTableBody", "v9ProjTableWrap", "v9WireClientHost", "v9WireCallsHost", "v9HealthBody", "v9HeatSummary", "v9ModelPlotSub", "v9SubPlotSub", "v9ProjPlotSub", "v9ProjFoot", "v9CadenceSub", "v9CadenceFoot", "v9BillingBody", "v9BillingSub", "v9BillingFoot", "v9WireSub", "v9HealthSummary", "v9PeriodTriggerLabel", "v9ErrorsCard"].forEach((id) => {
       const el = document.getElementById(id); if (el) el.innerHTML = "";
     });
     const inp = document.getElementById("v9PassInput"); if (inp) { inp.value = ""; inp.removeAttribute?.("aria-invalid"); }
@@ -207,12 +208,13 @@
     if (wsBadge && totalSess != null && !st.wsTree) wsBadge.textContent = String(totalSess);
     V9.Analytics.renderAnalytics(b, () => renderBundle(st.bundle), appActions);
     // Live Quota & Burndown renders via V9.Charts.renderAllCharts -> v9_burndown.js -> V9.LiveQuota.render.
+    const viewB = V9.Analytics?.applyYtdTrim?.(b) || b;
     V9.Heatmap.renderHeatmap(b);
-    V9.Charts.renderAllCharts(b);
+    V9.Charts.renderAllCharts(viewB);
     V9.Hierarchy.renderHierarchy(b, appActions);
     syncActiveProjChip(b);
     syncControlButtons();
-    requestAnimationFrame(() => V9.Charts.syncChartsOnLayout?.(st.bundle));
+    requestAnimationFrame(() => { if (st.bundle) V9.Charts.syncChartsOnLayout?.(V9.Analytics?.applyYtdTrim?.(st.bundle) || st.bundle); });
   }
 
   function initActiveSurface() {
@@ -299,7 +301,7 @@
     const diffDlg = document.getElementById("v9CatalogDiffDialog");
     if (diffDlg && diffDlg.open) diffDlg.close();
     if (next !== "analytics") {
-      V9.LiveQuota?.setAdvisorOpen?.(false, false);
+      V9.LiveQuota?.setAdvisorOpen?.(false, false); V9.ErrorsDrawer?.close?.();
       const limDlg = document.getElementById("v9BudgetLimitsDialog");
       if (limDlg && limDlg.open) limDlg.close();
     }
@@ -317,7 +319,11 @@
     if (next === "workspace" && V9.Workspace) V9.Workspace.initWorkspace();
     else if (next === "relay") V9.Relay?.initRelay?.();
     else if (next === "analytics" && st.bundle) {
-      requestAnimationFrame(() => { V9.Heatmap.renderHeatmap(st.bundle); V9.Charts.renderAllCharts(st.bundle); V9.Charts.syncChartsOnLayout?.(st.bundle); });
+      requestAnimationFrame(() => {
+        if (!st.bundle) return;
+        const viewB = V9.Analytics?.applyYtdTrim?.(st.bundle) || st.bundle;
+        V9.Heatmap.renderHeatmap(st.bundle); V9.Charts.renderAllCharts(viewB); V9.Charts.syncChartsOnLayout?.(viewB);
+      });
     }
   }
 

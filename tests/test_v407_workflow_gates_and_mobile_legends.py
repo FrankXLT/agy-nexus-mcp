@@ -336,7 +336,7 @@ const ctx = {
 ctx.window = ctx;
 ctx.window.AgyV9 = {};
 ctx.window.innerWidth = 390;
-for (const f of ["web/v9/v9_state.js", "web/v9/v9_table_sort.js", "web/v9/v9_spark_bars.js", "web/v9/v9_caliper_bars.js", "web/v9/v9_billing.js", "web/v9/v9_analytics.js", "web/v9/v9_project_view.js"]) {
+for (const f of ["web/v9/v9_state.js", "web/v9/v9_table_sort.js", "web/v9/v9_spark_bars.js", "web/v9/v9_caliper_bars.js", "web/v9/v9_billing.js", "web/v9/v9_workload_tables.js", "web/v9/v9_analytics.js", "web/v9/v9_project_view.js"]) {
   vm.runInNewContext(fs.readFileSync(f, "utf-8"), ctx);
 }
 const V9 = ctx.AgyV9;

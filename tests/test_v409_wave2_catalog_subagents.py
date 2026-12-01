@@ -326,6 +326,7 @@ const ctx = {
 };
 ctx.window.window = ctx.window;
 vm.runInNewContext(fs.readFileSync("web/v9/v9_catalog_banner.js", "utf-8"), ctx);
+vm.runInNewContext(fs.readFileSync("web/v9/v9_workload_tables.js", "utf-8"), ctx);
 vm.runInNewContext(fs.readFileSync("web/v9/v9_analytics.js", "utf-8"), ctx);
 
 const bundle = {

@@ -442,6 +442,7 @@ Object.assign(V9, {
 });
 vm.runInContext(fs.readFileSync("web/v9/v9_table_sort.js", "utf-8"), ctx);
 vm.runInContext(fs.readFileSync("web/v9/v9_project_view.js", "utf-8"), ctx);
+vm.runInContext(fs.readFileSync("web/v9/v9_workload_tables.js", "utf-8"), ctx);
 vm.runInContext(fs.readFileSync("web/v9/v9_analytics.js", "utf-8"), ctx);
 
 // 1. Unit checks for V9.TableSort

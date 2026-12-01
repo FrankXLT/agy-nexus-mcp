@@ -11,10 +11,12 @@ from pathlib import Path
 from typing import Any
 
 from agy_nexus.model_pricing import (
+    SUNSET_REPLACEMENTS,
     classify_model_key,
     classify_model_key_status,
     compute_step_cost_micros,
     get_model_specs_map,
+    is_model_sunset,
     split_estimated_tokens,
 )
 from agy_nexus.project_stats import resolve_session_project_identity
@@ -29,7 +31,7 @@ from agy_nexus.telemetry_scanner import DISPLAY_TZ, to_1h_slot
 
 
 _ROLLING_WINS = ("5h", "prev_5h", "7d", "prev_7d")
-_SUNSET_MODEL_KEYS = frozenset({"argon", "flash_3_8", "gpt_oss_120b"})
+_SUNSET_MODEL_KEYS = frozenset(SUNSET_REPLACEMENTS)
 
 
 def _resolve_job_model_key(cdata: dict[str, Any], day_s: str, role: str = "") -> str:
@@ -274,11 +276,26 @@ def _attach_row_windows(bundle: dict[str, Any], acc: dict[str, Any], specs: dict
     for row in bundle.get("model_usage_vs_target") or []:
         mk = str(row.get("model_key") or "")
         _fill(row, "mod", mk, mod_tot)
+        is_dep = bool(row.get("deprecated")) or (mk in _SUNSET_MODEL_KEYS) or is_model_sunset(mk)
+        if is_dep:
+            row["deprecated"] = True
+            sp = specs.get(mk) or {}
+            row.setdefault("sunset_date", str(sp.get("sunset_date") or sp.get("sunset_on") or "2026-11-30"))
+            row.setdefault("replacement_models", list(SUNSET_REPLACEMENTS.get(mk, ())))
+        else:
+            row.setdefault("deprecated", False)
+            row.setdefault("sunset_date", None)
+            row.setdefault("replacement_models", [])
         has_use = any((
-            int(row.get("actual_calls") or 0), int(row.get("est_tokens") or 0), int(row.get("cost_usd_micros") or 0),
-            *(int((row.get(k) or {}).get("steps") or 0) for k in ("last_5h", "prev_5h", "last_7d", "prev_7d")),
+            int(row.get("actual_calls") or 0) > 0,
+            int(row.get("est_tokens") or 0) > 0,
+            int(row.get("cost_usd_micros") or 0) > 0,
+            *(
+                int((row.get(k) or {}).get("steps") or 0) > 0 or int((row.get(k) or {}).get("tokens") or 0) > 0
+                for k in ("last_5h", "prev_5h", "last_7d", "prev_7d")
+            ),
         ))
-        if mk not in _SUNSET_MODEL_KEYS or has_use:
+        if (not is_dep) or has_use:
             kept_models.append(row)
     bundle["model_usage_vs_target"] = kept_models
 

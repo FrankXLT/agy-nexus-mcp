@@ -423,7 +423,7 @@
     const poolVals = winVals.length >= 4 ? winVals : nonFuture.map((d) => getMetricValue(d, metric)).filter((v) => v > 0);
     const quartiles = computeQuartiles(poolVals);
     const activeCount = nonFuture.filter((d) => d.in_window && Number(d.steps || 0) > 0).length;
-    if (summaryEl) summaryEl.textContent = `${keepCols}w view · ${activeCount} active days in window`;
+    if (summaryEl) summaryEl.textContent = `${keepCols}w view · ${activeCount} active ${activeCount === 1 ? "day" : "days"} in window`;
 
     const winTag = resolveWindowTag(b && b.period);
     const periodKey = resolvePeriodKey(b, raw);

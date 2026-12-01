@@ -7,6 +7,8 @@ from __future__ import annotations
 from datetime import date, datetime, timedelta
 from typing import Any
 
+from agy_nexus.model_pricing import SUNSET_REPLACEMENTS
+
 
 def compute_trailing_24h_slots(
     start_d: date,
@@ -290,6 +292,8 @@ def build_model_comparison_rows(
         l24_cm = sum_slots_in_set(agg["s1_mod_cost"].get(mk), l24_slots) if has_l24 else None
         pool_key = str(tm.get("pool_key") or sp.get("pool_key") or "google")
         pool_raw = str(tm.get("pool") or sp.get("pool_label") or "Unknown")
+        is_dep = mk in SUNSET_REPLACEMENTS
+        sunset_dt = str(sp.get("sunset_date") or sp.get("sunset_on") or ("2026-11-30" if is_dep else "")) or None
         out.append({
             "model_key": mk, "label": str(tm.get("label") or sp.get("label") or mk),
             "short_label": str(sp.get("short_label") or short_labels.get(mk, mk)),
@@ -306,6 +310,9 @@ def build_model_comparison_rows(
             "has_last_24h": has_l24, "last_24h_steps": l24_st, "last_24h_tokens": l24_tk,
             "last_24h_cost_usd": round(l24_cm / 1_000_000.0, 4) if l24_cm is not None else None,
             "status": "ON_TARGET" if abs(dp) <= 12.0 else ("OVER_TARGET" if dp > 12.0 else "UNDER_TARGET"),
+            "deprecated": bool(is_dep),
+            "sunset_date": sunset_dt,
+            "replacement_models": list(SUNSET_REPLACEMENTS.get(mk, ())),
         })
     return out
 

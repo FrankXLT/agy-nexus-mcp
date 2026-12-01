@@ -1,9 +1,10 @@
 /* SPDX-License-Identifier: Apache-2.0 */
 /* AGY-Nexus /web/v9 — Shared State, Safe Tablist WeakMap, Auth Isolation & Helpers */
 (() => {
-  const DEFAULT_THEME = "white", DEFAULT_DENSITY = "d2", DEFAULT_PALETTE = "maritime", DEFAULT_APPEARANCE = "light";
+  const DEFAULT_THEME = "white", DEFAULT_DENSITY = "d2", DEFAULT_PALETTE = "maritime", DEFAULT_APPEARANCE = "light", DEFAULT_MODEL_CARET = "avg";
   const VALID_PALETTES = new Set(["maritime", "fjord", "jade", "telemetry"]);
   const VALID_APPEARANCES = new Set(["light", "dark", "auto"]);
+  const VALID_CARET_MODES = new Set(["avg", "lowest", "off"]);
   const DEFAULT_PACER_POOLS = { google: true, partner: true, api: false };
   const MARITIME_LIGHT_RAMP = ["#2563EB", "#0D9488", "#6D28D9", "#B45309", "#0284C7", "#059669", "#E11D48", "#8B5CF6"];
   const MARITIME_DARK_RAMP = ["#60A5FA", "#2DD4BF", "#A78BFA", "#FBBF24", "#38BDF8", "#34D399", "#FB7185", "#C4B5FD"];
@@ -20,6 +21,7 @@
   const normalizeDensity = (d) => (d === "d3" || d === "d4" ? "d3" : DEFAULT_DENSITY);
   const normalizePalette = (p) => (VALID_PALETTES.has(p) ? p : DEFAULT_PALETTE);
   const normalizeAppearance = (m) => (VALID_APPEARANCES.has(m) ? m : DEFAULT_APPEARANCE);
+  const normalizeCaretMode = (m) => (VALID_CARET_MODES.has(m) ? m : DEFAULT_MODEL_CARET);
   const isStaticShowcase = () => Boolean(window.AGY_STATIC_SHOWCASE) || window.location.hostname.endsWith(".github.io");
   const staticShowcase = isStaticShowcase();
 
@@ -35,6 +37,33 @@
     } catch (_e) { return Object.assign({}, DEFAULT_PACER_POOLS); }
   }
 
+  function loadModelCaretMode() {
+    try { return normalizeCaretMode(localStorage.getItem("nexus_v9_model_caret")); }
+    catch (_e) { return DEFAULT_MODEL_CARET; }
+  }
+
+  function saveModelCaretMode(mode) {
+    const next = normalizeCaretMode(mode);
+    state.modelCaretMode = next;
+    try { localStorage.setItem("nexus_v9_model_caret", next); } catch (_e) {}
+    return next;
+  }
+
+  function loadYtdTrim() {
+    try {
+      const raw = localStorage.getItem("nexus_v9_ytd_trim");
+      if (raw === null || raw === undefined || raw === "") return true;
+      return raw !== "0" && raw !== "false";
+    } catch (_e) { return true; }
+  }
+
+  function saveYtdTrim(enabled) {
+    const next = typeof enabled === "string" ? (enabled !== "0" && enabled !== "false" && enabled !== "") : Boolean(enabled);
+    state.ytdTrimEmpty = next;
+    try { localStorage.setItem("nexus_v9_ytd_trim", next ? "1" : "0"); } catch (_e) {}
+    return next;
+  }
+
   const state = {
     theme: localStorage.getItem("nexus_v9_theme") || DEFAULT_THEME,
     palette: normalizePalette(localStorage.getItem("nexus_v9_palette")),
@@ -45,6 +74,7 @@
     demoMode: staticShowcase || urlDemo || (!urlPass && localStorage.getItem("nexus_demo_mode") === "1"),
     passphrase: (staticShowcase || urlDemo) ? "" : (urlPass || localStorage.getItem("nexus_passphrase") || sessionStorage.getItem("nexus_passphrase") || ""),
     bundle: null, releaseMeta: null, updateOptOut: null, pacerPools: loadPacerPools(),
+    modelCaretMode: loadModelCaretMode(), ytdTrimEmpty: loadYtdTrim(),
     soloModel: "", soloSubagent: "", soloProject: (urlParams.get("project") || "").trim(),
     heatWeeks: window.innerWidth <= 560 ? 26 : 53, heatPinned: false, heatSelectedDate: "", heatPeriodKey: "",
     wsMode: "split", docMode: "rendered", railOpen: false,
@@ -117,10 +147,24 @@
     const n = Number(val || 0);
     if (!Number.isFinite(n)) return "$0.00";
     const abs = Math.abs(n);
-    const sign = n < 0 ? "-" : "";
-    if (abs >= 1000) return `${sign}$${Math.round(abs).toLocaleString()}`;
-    if (abs >= 100) return `${sign}$${abs.toFixed(1)}`;
-    return `${sign}$${abs.toFixed(2)}`;
+    const cents = Math.round(abs * 100);
+    const sign = n < 0 && cents > 0 ? "-" : "";
+    if (abs >= 100) {
+      return cents % 100 === 0
+        ? `${sign}$${(cents / 100).toLocaleString()}`
+        : `${sign}$${(cents / 100).toLocaleString(undefined, { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`;
+    }
+    return `${sign}$${(cents / 100).toFixed(2)}`;
+  }
+
+  function fmtBudgetUsd(val) {
+    const n = Number(val || 0);
+    if (!Number.isFinite(n)) return "$0";
+    const abs = Math.abs(n);
+    const cents = Math.round(abs * 100);
+    const sign = n < 0 && cents > 0 ? "-" : "";
+    if (cents % 100 === 0) return `${sign}$${Math.round(cents / 100)}`;
+    return `${sign}$${(cents / 100).toFixed(2)}`;
   }
 
   function fmtBytes(bytes) {
@@ -364,8 +408,9 @@
 
   window.AgyV9 = Object.assign(window.AgyV9 || {}, {
     state, urlParams, isStaticShowcase, syncShowcaseBar, syncUrlState, getBasePath, toAssetUrl, toAbsUrl,
-    escHtml, fmtNum, fmtUsd, fmtBytes, cssVar, getPalette, getRampColors, getSeriesColor,
+    escHtml, fmtNum, fmtUsd, fmtBudgetUsd, fmtBytes, cssVar, getPalette, getRampColors, getSeriesColor,
     applyTheme, applyPalette, applyAppearance, applyDensity, setPacerPoolState,
+    loadModelCaretMode, saveModelCaretMode, loadYtdTrim, saveYtdTrim,
     showToast, copyText, apiFetch, registerServiceWorker, bindDialogLightDismiss, initTabsA11y,
   });
 

@@ -9,12 +9,12 @@
   .v9-stage .va-kpi-gauge-label { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; min-inline-size: 0; }
   .v9-qr-offline-note { font-family: var(--font-mono); font-size: 11px; color: var(--text-muted); line-height: 1.35; }
   .v9-kpi-foot {
-    flex-wrap: nowrap;
-    white-space: nowrap;
-    overflow: hidden;
-    text-overflow: ellipsis;
+    flex-wrap: wrap;
+    white-space: normal;
+    line-height: 1.3;
+    min-inline-size: 0;
   }
-  .v9-kpi-foot > span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .v9-kpi-foot > span { min-inline-size: 0; white-space: normal; overflow-wrap: break-word; }
 
   /* Four-Tile Summary Strip (CLS=0 across /web/api/boot -> /web/api/stats) */
   .v9-stage .va-kpi-gauge-grid.v9-kpi-four-up { gap: 0.65rem; align-items: stretch; }
@@ -23,6 +23,14 @@
     justify-content: flex-start; min-inline-size: 0; box-sizing: border-box;
   }
   .v9-kpi-card .va-kpi-gauge-head { justify-content: space-between; align-items: center; gap: 0.3rem; flex-wrap: nowrap; min-inline-size: 0; }
+  .v9-kpi-head-pill {
+    display: inline-flex; align-items: center; flex: 0 0 auto; max-inline-size: 100%;
+    padding: 0.06rem 0.38rem; border-radius: var(--radius-pill, 999px);
+    border: 1px solid var(--border-subtle); background: var(--bg-elevated);
+    color: var(--text-secondary); font-family: var(--font-mono);
+    font-variant-numeric: var(--font-nums); font-size: 11px; font-weight: 600;
+    line-height: 1.25; white-space: nowrap;
+  }
   .v9-kpi-card .va-kpi-gauge-val {
     font-size: clamp(1rem, 1.35vw, 1.28rem); line-height: 1.15;
     white-space: nowrap; overflow: hidden; text-overflow: ellipsis; min-inline-size: 0;
@@ -142,10 +150,12 @@
 
   @container (max-width: 215px) {
     .v9-kpi-card { padding: 0.55rem 0.62rem; gap: 0.24rem; }
+    .v9-kpi-card .va-kpi-gauge-head { gap: 0.22rem; }
     .v9-kpi-card .va-kpi-gauge-label { font-size: 11px; }
     .v9-kpi-card .va-kpi-gauge-val { font-size: 0.96rem; }
+    .v9-kpi-head-pill { font-size: 10.5px; padding: 0.04rem 0.3rem; }
     .v9-kpi-mult-badge { font-size: 10.5px; padding: 0.05rem 0.28rem; }
-    .v9-kpi-card .v9-kpi-foot { font-size: 11px; }
+    .v9-kpi-card .v9-kpi-foot { font-size: 11px; white-space: normal; }
     .v9-split-hero { gap: 0.2rem; }
     .v9-split-side { gap: 0.16rem; }
     .v9-split-pct { font-size: 11.5px; }
@@ -162,7 +172,7 @@
     .v9-split-guide { background: CanvasText; }
     .v9-split-target-pin { background: CanvasText; box-shadow: none; }
     .v9-split-caret { color: CanvasText; }
-    .v9-kpi-mult-badge { border: 1px solid CanvasText; }
+    .v9-kpi-mult-badge, .v9-kpi-head-pill { border: 1px solid CanvasText; }
     progress.v9-qr-prog { forced-color-adjust: none; background: Canvas; border: 1px solid CanvasText; }
     progress.v9-qr-prog::-webkit-progress-value { background: Highlight; }
     progress.v9-qr-prog::-moz-progress-bar { background: Highlight; }
@@ -180,6 +190,8 @@
     .va-kpi-gauge-grid.v9-kpi-four-up { grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 0.45rem; }
     .v9-stage .v9-kpi-card, .v9-kpi-card { min-block-size: 96px; padding: 0.52rem 0.6rem; gap: 0.22rem; }
     .v9-stage .v9-kpi-card .va-kpi-gauge-val { font-size: 0.95rem; }
+    .v9-stage .v9-kpi-card .v9-kpi-head-pill { font-size: 10.5px; padding: 0.04rem 0.28rem; }
+    .v9-stage .v9-kpi-foot { white-space: normal; }
   }
   @media (max-width: 479px) {
     .v9-stage .v9-split-pct { font-size: 11.5px; }

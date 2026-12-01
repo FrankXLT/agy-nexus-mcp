@@ -304,6 +304,7 @@ for (const f of [
   "web/v9/v9_spark_bars.js",
   "web/v9/v9_caliper_bars.js",
   "web/v9/v9_project_view.js",
+  "web/v9/v9_workload_tables.js",
   "web/v9/v9_analytics.js",
   "web/v9/v9_demo_adapter.js",
 ]) {

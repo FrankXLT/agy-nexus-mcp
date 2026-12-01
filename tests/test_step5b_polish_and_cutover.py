@@ -309,14 +309,14 @@ console.log(JSON.stringify({{ legAll, sumAll, leg5h, leg7d, lqHtml, resetsHtml }
     assert "Carbon dup" not in out["legAll"] and "Misclassified 7d" not in out["legAll"] and "Misclassified 7d" not in out["leg5h"]
     assert "5 series" in out["sumAll"] and "waiting for telemetry" not in out["sumAll"]
     assert out["lqHtml"].count('<section class="v9-pacer-panel') == 2
-    assert out["lqHtml"].count("100% left · Standby") == 2
-    for lbl in ("5-Hour Pacer", "7-Day Pacer", "Gemini 5h", "Partner 5h", "Gemini 7d", "Partner 7d", "Gemini API"):
+    assert out["lqHtml"].count("100% left") == 2 and "Standby" not in out["lqHtml"] and "Standby" not in out["resetsHtml"]
+    for lbl in ("5-Hour Pacer", "7-Day Pacer", "Google Pool", "Partner Pool", "Gemini API"):
         assert lbl in out["lqHtml"]
     assert "v9-qr-prog" not in out["lqHtml"] and "Paused" not in out["lqHtml"]
     assert out["resetsHtml"].count('class="v9-qr-row"') == 4
     for lbl in ("Google 5h", "Google Wk", "Partner 5h", "Partner Wk"):
         assert lbl in out["resetsHtml"]
-    assert out["resetsHtml"].count('class="v9-qr-rst">100% left · Standby<') == 2
+    assert out["resetsHtml"].count('class="v9-qr-rst">100% left<') == 2
     assert 'data-caret="curr" style="inset-inline-start:2.0%"' in out["resetsHtml"]
     assert 'data-caret="curr" style="inset-inline-start:98.0%"' in out["resetsHtml"]
 
@@ -353,7 +353,7 @@ const ctx = {{ Set, Array, Object, String, Number, Boolean, JSON, Math, Date, Re
 ctx.window = ctx.globalThis = ctx;
 ctx.DEMO_SNAPSHOT = {{ bundles: {{ current_month: {{ period: {{ total_days: 30 }}, kpis: {{}}, model_usage_vs_target: [{{ model_key: "claude_sonnet_5_5", label: "Claude Sonnet 5.5", pool: "Partner 1x", pool_key: "claude", actual_calls: 10, actual_pct: 10, target_pct: 10, est_tokens: 1000, est_cost_usd: 1.0 }}], quota_and_pools: {{ pools: {{ google: {{ bucket_5h: {{ remaining_pct: 90 }} }}, claude: {{ bucket_5h: {{ remaining_pct: 100 }} }} }} }} }} }} }};
 ctx.AgyV9 = {{ state: {{ metric: "steps", demoMode: false, passphrase: "x" }}, escHtml: (s) => String(s ?? "").replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;").replace(/"/g, "&quot;"), fmtNum: (n) => String(n), fmtUsd: (n) => `$${{Number(n || 0).toFixed(2)}}`, getSeriesColor: () => "#2563eb" }};
-["v9_spark_bars.js", "v9_quota_cards.js", "v9_analytics.js", "v9_catalog_banner.js", "v9_demo_adapter.js"].forEach((f) => vm.runInNewContext(fs.readFileSync({json.dumps(str(V9_DIR))} + "/" + f, "utf8"), ctx));
+["v9_spark_bars.js", "v9_quota_cards.js", "v9_workload_tables.js", "v9_analytics.js", "v9_catalog_banner.js", "v9_demo_adapter.js"].forEach((f) => vm.runInNewContext(fs.readFileSync({json.dumps(str(V9_DIR))} + "/" + f, "utf8"), ctx));
 const demoB = ctx.AgyV9.DemoAdapter.getDemoStatsBundle("month", "to_date", 0);
 ctx.AgyV9.Analytics.renderAnalytics(demoB, () => {{}}, {{}});
 const inlineBar = ctx.AgyV9.SparkBars.renderModelCaretBar({{ actualPct: 12.5, targetPct: 10, last24hPct: 15 }}, "#2563eb");

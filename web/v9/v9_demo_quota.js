@@ -105,7 +105,8 @@
       return [{ ts: round3(nowSec), elapsed_hours: round3((e0 / 100) * winHours), elapsed_pct: e0, remaining_pct: rem, used_pct: round2(100 - rem) }];
     }
     const startEl = isSteady ? 0 : round2(Math.min(el * 0.08, 4));
-    const xF = [0, 0.16, 0.35, 0.56, 0.79, 1.0];
+    const f1 = isSteady && el > 5 ? Math.min(0.16, 4 / el) : 0.16;
+    const xF = [0, f1, 0.35, 0.56, 0.79, 1.0];
     const yW = isSteady ? xF : [0, 0.11, 0.31, 0.54, 0.81, 1.0];
     return xF.map((f, i) => {
       const ptEl = clampPct(startEl + (el - startEl) * f);
@@ -181,6 +182,170 @@
     return { ok: true, schema_version: 1, retention_days: 35, generated_at: new Date(nowMs).toISOString(), generated_epoch: round3(nowMs / 1000), windows, buckets };
   }
 
+  const DEMO_ERR_SPEC = [
+    { key: "rate_limit_429", label: "Rate Limit (429)", count: 6, sources: ["ide_quota_gate"], top: [["claude_sonnet_5_5", "Sonnet 5.5", 4], ["carbon", "Carbon 4", 2]], ago: 3 },
+    { key: "provider_overload_5xx", label: "Provider Overload (5xx)", count: 3, sources: ["gemini_api", "ide_transcript"], top: [["hydrogen", "Hydrogen 4", 3]], ago: 20 },
+    { key: "timeout_stream_drop", label: "Timeout or Stream Drop", count: 4, sources: ["ide_session", "launcher"], top: [["hydrogen", "Hydrogen 4", 3], ["neon", "Neon 4", 1]], ago: 7 },
+    { key: "context_token_limit", label: "Context or Token Limit", count: 2, sources: ["ide_transcript"], top: [["carbon", "Carbon 4", 1], ["claude_sonnet_5_5", "Sonnet 5.5", 1]], ago: 52 },
+    { key: "auth_budget_offline", label: "Auth, Budget or Offline Gate", count: 1, sources: ["gemini_api_budget"], top: [["hydrogen", "Hydrogen 4", 1]], ago: 30 },
+  ];
+
+  const DEMO_BIN_SPECS = [
+    {
+      id: "google_5h", label: "Gemini 5h", pool: "google", win: "5h", winH: 5,
+      avg: [97.4, 93.8, 89.2, 85.6, 81.4, 76.9, 71.5, 65.8, 59.4, 53.2],
+      min: [91.0, 84.5, 76.0, 68.4, 61.2, 54.0, 46.8, 39.5, 31.2, 24.0],
+      max: [100.0, 99.2, 97.6, 95.8, 93.4, 90.5, 87.2, 83.6, 79.8, 75.4],
+      cnt: [16, 15, 14, 14, 13, 12, 11, 10, 9, 8],
+    },
+    {
+      id: "google_weekly", label: "Gemini 7d", pool: "google", win: "7d", winH: 168,
+      avg: [96.2, 88.4, 79.1, 69.5, 58.8, 49.2, 40.6, 33.4, 27.1, 21.8],
+      min: [89.5, 76.2, 64.0, 52.8, 41.5, 33.0, 25.4, 18.9, 13.6, 9.4],
+      max: [100.0, 96.4, 91.0, 84.2, 77.5, 69.0, 61.4, 54.2, 46.8, 39.5],
+      cnt: [10, 10, 9, 9, 8, 8, 7, 7, 6, 6],
+    },
+    {
+      id: "claude_5h", label: "Partner 5h", pool: "claude", win: "5h", winH: 5,
+      avg: [99.6, 98.8, 97.5, 96.1, 94.8, 93.4, 92.0, 90.6, 89.2, 87.9],
+      min: [96.0, 92.5, 88.0, 84.5, 81.0, 78.2, 75.0, 72.4, 69.8, 67.5],
+      max: [100.0, 100.0, 100.0, 100.0, 100.0, 99.5, 99.0, 98.5, 98.0, 97.4],
+      cnt: [6, 5, 5, 4, 4, 4, 3, 3, 3, 3],
+    },
+    {
+      id: "claude_weekly", label: "Partner 7d", pool: "claude", win: "7d", winH: 168,
+      avg: [98.4, 94.6, 90.2, 85.8, 81.2, 76.5, 71.9, 67.4, 63.1, 58.9],
+      min: [93.0, 86.4, 79.5, 73.2, 66.8, 60.5, 54.4, 48.8, 43.5, 38.6],
+      max: [100.0, 99.5, 97.8, 95.4, 92.8, 90.0, 87.1, 84.0, 80.8, 77.6],
+      cnt: [8, 8, 7, 7, 6, 6, 5, 5, 4, 4],
+    },
+  ];
+
+  const DEMO_DROP_ROWS = [
+    {
+      id: "demo-drop-01", title: "Pacer chart integration", step: 42, agoH: 7,
+      hop: "provider_stream_reset", hopLabel: "Provider Stream Reset", src: "ide_session",
+      mk: "hydrogen", mLbl: "Hydrogen 4", elapsed: 41.5, pTok: 22800, oTok: 94, pChr: 390,
+      waste: "mid_stream_prefix_waste", wPTok: 22800, wOTok: 94,
+      detail: "Upstream provider stream interrupted unexpectedly mid-response",
+    },
+    {
+      id: "demo-drop-02", title: "Headless runner soak check", step: 18, agoH: 19,
+      hop: "headless_launcher_cap_240s", hopLabel: "Headless Launcher Cap (240s)", src: "launcher",
+      mk: "hydrogen", mLbl: "Hydrogen 4", elapsed: 240.0, pTok: 31500, oTok: 185, pChr: 740,
+      waste: "mid_stream_prefix_waste", wPTok: 31500, wOTok: 185,
+      detail: "Headless launcher hit 240s runtime cap mid-generation",
+    },
+    {
+      id: "demo-drop-03", title: "SVG axis alignment", step: 9, agoH: 43,
+      hop: "idle_stream_cliff_30_120s", hopLabel: "Idle Stream Cliff (30-120s)", src: "ide_session",
+      mk: "hydrogen", mLbl: "Hydrogen 4", elapsed: 64.8, pTok: 24200, oTok: 0, pChr: 0,
+      waste: "zero_waste_pre_token", wPTok: 0, wOTok: 0,
+      detail: "First-byte stream timeout after 64.8s idle prefill wait",
+    },
+    {
+      id: "demo-drop-04", title: "Schema validation sweep", step: 5, agoH: 78,
+      hop: "ls_or_container_restart", hopLabel: "Local Language Server / Container Restart", src: "ide_session",
+      mk: "neon", mLbl: "Neon 4", elapsed: 14.2, pTok: 18400, oTok: 0, pChr: 0,
+      waste: "zero_waste_pre_token", wPTok: 0, wOTok: 0,
+      detail: "Local language server IPC socket closed during workspace reload",
+    },
+  ];
+
+  function buildDemoBinEntry(spec) {
+    const unit = spec.win === "5h" ? "h" : "d", tCount = spec.win === "5h" ? 5 : 7;
+    const round1 = (v) => Math.round(Number(v || 0) * 10) / 10;
+    const bins = spec.avg.map((avgV, i) => {
+      const sPct = i * 10, ePct = (i + 1) * 10;
+      const pLbl = `${sPct}-${ePct}%`;
+      const tLbl = spec.win === "5h" ? `${i * 0.5}h-${(i + 1) * 0.5}h` : `${round1(i * 0.7)}d-${round1((i + 1) * 0.7)}d`;
+      return {
+        bin_index: i, label: pLbl, pct_label: pLbl, time_label: tLbl, start_pct: sPct, end_pct: ePct,
+        start_hours: round2((sPct / 100) * spec.winH), end_hours: round2((ePct / 100) * spec.winH),
+        sample_count: spec.cnt[i], avg_remaining_pct: avgV, min_remaining_pct: spec.min[i], max_remaining_pct: spec.max[i],
+      };
+    });
+    const time_bins = Array.from({ length: tCount }, (_x, i) => {
+      const lo = spec.win === "5h" ? i * 2 : Math.floor((i * 10) / 7);
+      const hi = spec.win === "5h" ? i * 2 + 1 : Math.min(9, Math.floor((((i + 1) * 10) - 0.01) / 7));
+      let sumW = 0, cnt = 0, minV = 100, maxV = 0;
+      for (let k = lo; k <= hi; k += 1) {
+        sumW += spec.avg[k] * spec.cnt[k]; cnt += spec.cnt[k];
+        minV = Math.min(minV, spec.min[k]); maxV = Math.max(maxV, spec.max[k]);
+      }
+      const sPct = round1((i / tCount) * 100), ePct = round1(((i + 1) / tCount) * 100);
+      const pLbl = `${sPct}-${ePct}%`, tLbl = `${i}${unit}-${i + 1}${unit}`;
+      return {
+        bin_index: i, label: tLbl, pct_label: pLbl, time_label: tLbl, start_pct: sPct, end_pct: ePct,
+        start_hours: round2(i * (spec.win === "5h" ? 1 : 24)), end_hours: round2((i + 1) * (spec.win === "5h" ? 1 : 24)),
+        sample_count: cnt, avg_remaining_pct: round2(sumW / Math.max(1, cnt)), min_remaining_pct: round2(minV), max_remaining_pct: round2(maxV),
+      };
+    });
+    return {
+      id: spec.id, label: spec.label, pool: spec.pool, window: spec.win,
+      total_samples: bins.reduce((s, b) => s + b.sample_count, 0), bins, time_bins,
+    };
+  }
+
+  function getQuotaBins() {
+    const nowMs = Math.floor(Date.now() / 60000) * 60000;
+    const windows = { "5h": [], "7d": [] }, pools = { google: {}, claude: {} };
+    DEMO_BIN_SPECS.forEach((spec) => {
+      const entry = buildDemoBinEntry(spec);
+      windows[spec.win].push(entry);
+      pools[spec.pool][spec.win] = entry;
+    });
+    return {
+      ok: true, schema_version: 1, retention_days: 35,
+      generated_at: new Date(nowMs).toISOString(), generated_epoch: round3(nowMs / 1000), windows, pools,
+    };
+  }
+
+  function buildErrorCategoryRows(totalCalls, nowSec) {
+    return DEMO_ERR_SPEC.map((c) => ({
+      key: c.key, label: c.label, count: c.count, pct_of_calls: Math.round((c.count / totalCalls) * 10000) / 100,
+      sources: c.sources, top_models: c.top.map(([mk, lb, ct]) => ({ model_key: mk, label: lb, count: ct })),
+      last_seen_ts: round3(nowSec - c.ago * 3600), last_5h: 0, last_7d: c.count,
+    }));
+  }
+
+  function getDemoDrops(bundle) {
+    const nowMs = Math.floor(Date.now() / 60000) * 60000, nowSec = round3(nowMs / 1000);
+    const endDate = new Date(nowMs).toISOString().slice(0, 10), startDate = `${endDate.slice(0, 8)}01`;
+    const totalCalls = Math.max(1, Number(bundle?.kpis?.window_steps || 1200));
+    const totalErr = DEMO_ERR_SPEC.reduce((s, c) => s + c.count, 0);
+    const byHop = {};
+    DEMO_DROP_ROWS.forEach((r) => { byHop[r.hop] = { key: r.hop, label: r.hopLabel, count: 1, pct: 25.0 }; });
+    const recentDrops = DEMO_DROP_ROWS.map((r) => ({
+      ts: round3(nowSec - r.agoH * 3600), conv_id: r.id, title: r.title, step_index: r.step,
+      hop: r.hop, hop_label: r.hopLabel, source: r.src, model_key: r.mk, model_label: r.mLbl,
+      elapsed_sec: r.elapsed, prompt_tokens: r.pTok, output_tokens: r.oTok, partial_chars: r.pChr,
+      waste_class: r.waste, wasted_prompt_tokens: r.wPTok, wasted_output_tokens: r.wOTok, detail: r.detail,
+    }));
+    const canceled = {
+      total: 5, count_24h: 2, count_7d: 5, stop_or_abort: 3, tool_failures: 2, other: 0,
+      by_source: { ide_transcript: 5 },
+      rates: { pct_of_calls: round2((5 / totalCalls) * 100), stop_or_abort_pct: 60.0, tool_failures_pct: 40.0 },
+      recent: [
+        { ts: round3(nowSec - 5 * 3600), sub_kind: "stop_or_abort", source: "ide_transcript", conv_id: "demo-cancel-01", step_index: 14, model_key: "carbon", detail: "Stopped by user before tool completion" },
+        { ts: round3(nowSec - 16 * 3600), sub_kind: "tool_failure", source: "ide_transcript", conv_id: "demo-cancel-02", step_index: 8, model_key: "hydrogen", detail: "Local tool invocation canceled during reset" },
+      ],
+    };
+    return {
+      ok: true,
+      timeframe: { key: "current_month", label: "Current Month", start_date: startDate, end_date: endDate, timeframe: "month", horizon_mode: "to_date", offset: 0 },
+      stream_drops: {
+        total: recentDrops.length, by_hop: byHop,
+        waste_breakdown: { zero_waste_pre_token: 2, mid_stream_prefix_waste: 2, wasted_prompt_tokens: 54300, wasted_output_tokens: 279 },
+        recent_drops: recentDrops,
+      },
+      canceled_interrupted: canceled,
+      by_category: Array.isArray(bundle?.error_summary?.by_category) ? bundle.error_summary.by_category : buildErrorCategoryRows(totalCalls, nowSec),
+      total_genuine_errors: totalErr,
+      error_rate_pct: round2((totalErr / (totalCalls + totalErr)) * 100),
+    };
+  }
+
   function buildDemoErrors(bundle) {
     const rows = Array.isArray(bundle.model_usage_vs_target) ? bundle.model_usage_vs_target : [];
     rows.forEach((r) => {
@@ -190,40 +355,36 @@
       r.error_rate_pct = ac > 0 ? Math.round((ec / ac) * 10000) / 100 : 0;
     });
     const totalCalls = Math.max(1, Number((bundle.kpis && bundle.kpis.window_steps) || rows.reduce((s, r) => s + Number(r.actual_calls || 0), 0) || 1));
-    const spec = [
-      { key: "rate_limit_429", label: "Rate Limit (429)", count: 6, sources: ["ide_quota_gate"], top: [["claude_sonnet_5_5", "Sonnet 5.5", 4], ["carbon", "Carbon 4", 2]], ago: 3 },
-      { key: "provider_overload_5xx", label: "Provider Overload (5xx)", count: 3, sources: ["gemini_api", "ide_transcript"], top: [["hydrogen", "Hydrogen 4", 3]], ago: 20 },
-      { key: "timeout_stream_drop", label: "Timeout or Stream Drop", count: 4, sources: ["ide_session", "launcher"], top: [["hydrogen", "Hydrogen 4", 3], ["neon", "Neon 4", 1]], ago: 7 },
-      { key: "context_token_limit", label: "Context or Token Limit", count: 2, sources: ["ide_transcript"], top: [["carbon", "Carbon 4", 1], ["claude_sonnet_5_5", "Sonnet 5.5", 1]], ago: 52 },
-      { key: "auth_budget_offline", label: "Auth, Budget or Offline Gate", count: 1, sources: ["gemini_api_budget"], top: [["hydrogen", "Hydrogen 4", 1]], ago: 30 },
-    ];
-    const total = spec.reduce((s, c) => s + c.count, 0), nowSec = Date.now() / 1000, daily = [];
+    const total = DEMO_ERR_SPEC.reduce((s, c) => s + c.count, 0), nowSec = Date.now() / 1000, daily = [];
     for (let i = 29; i >= 0; i -= 1) {
       const row = { date: new Date(Date.now() - i * 86400000).toISOString().slice(0, 10), total: 0 };
-      spec.forEach((c, ci) => { const v = ((i * 7 + ci * 5 + c.count) % 11) < c.count ? 1 + ((i + ci) % 2) : 0; row[c.key] = v; row.total += v; });
+      DEMO_ERR_SPEC.forEach((c, ci) => { const v = ((i * 7 + ci * 5 + c.count) % 11) < c.count ? 1 + ((i + ci) % 2) : 0; row[c.key] = v; row.total += v; });
       daily.push(row);
     }
     bundle.error_summary = {
       demo: true, total_errors: total, total_calls: totalCalls,
       success_rate_pct: Math.round((1 - total / (totalCalls + total)) * 10000) / 100,
-      daily_stacked: daily,
-      by_category: spec.map((c) => ({ key: c.key, label: c.label, count: c.count, pct_of_calls: Math.round((c.count / totalCalls) * 10000) / 100, sources: c.sources, top_models: c.top.map(([mk, lb, ct]) => ({ model_key: mk, label: lb, count: ct })), last_seen_ts: nowSec - c.ago * 3600, last_5h: 0, last_7d: c.count })),
-      by_model: {},
+      daily_stacked: daily, by_category: buildErrorCategoryRows(totalCalls, nowSec), by_model: {},
     };
   }
 
   function decorate(bundle) {
     if (!bundle || typeof bundle !== "object") return bundle;
+    const prevDrops = bundle.error_summary?.stream_drops || null;
+    const prevCanc = bundle.error_summary?.canceled_interrupted || null;
     bundle.gemini_api_budget = buildDemoBudget();
     bundle.run_advisor = buildDemoRunAdvisor(bundle);
     bundle.pool_split_recent = buildDemoPoolSplitRecent();
     buildDemoErrors(bundle);
+    const demoDrops = getDemoDrops(bundle);
+    if (!bundle.error_summary.stream_drops) bundle.error_summary.stream_drops = prevDrops || demoDrops.stream_drops;
+    if (!bundle.error_summary.canceled_interrupted) bundle.error_summary.canceled_interrupted = prevCanc || demoDrops.canceled_interrupted;
     if (V9.state && V9.state.demoMode) V9.state.pacerData = buildDemoPacerPayload(bundle);
     return bundle;
   }
 
   V9.DemoQuota = {
     DEFAULT_LIMITS, getLimits, setLimits, resetLimits, buildDemoBudget,
-    buildDemoRunAdvisor, buildDemoPoolSplitRecent, buildDemoPacerPayload, decorate,
+    buildDemoRunAdvisor, buildDemoPoolSplitRecent, buildDemoPacerPayload, getQuotaBins, getDemoDrops, decorate,
   };
 })();

@@ -2,6 +2,8 @@
 /* AGY-Nexus /web/v9 — Inline Top Projects Table & Dedicated Project Analytics */
 (function () {
   const V9 = (window.AgyV9 = window.AgyV9 || {});
+  const projActionMap = new WeakMap();
+  const projBoundWraps = new WeakSet();
 
   function latestProjectSessionId(proj) {
     const list = (proj && proj.sessions) || [];
@@ -167,8 +169,49 @@
       return existingTbl;
     }
     const extraHost = tableId === "sessions" ? '<div id="v9ProjModelBreakdownHost" class="v9-proj-breakdown-host"></div>' : "";
-    wrap.innerHTML = `<div class="v9-table-legend-host">${legendHtml || ""}</div><table class="v9-table booktabs" data-v9-table="${tableId}"><thead><tr>${headHtml}</tr></thead><tbody id="${tbodyId}">${rowsHtml}</tbody></table>${extraHost}`;
+    wrap.innerHTML = `<div class="v9-table-legend-host">${legendHtml || ""}</div><div class="v9-table-scroll" tabindex="0" role="region" aria-label="Sortable table"><table class="v9-table booktabs" data-v9-table="${tableId}"><thead><tr>${headHtml}</tr></thead><tbody id="${tbodyId}">${rowsHtml}</tbody></table></div>${extraHost}`;
     return wrap.querySelector && wrap.querySelector(`table[data-v9-table="${tableId}"]`);
+  }
+
+  function renderTopProjectRow(entry, metric, isLive, SB) {
+    const { p, origIdx, pid, pct, avgStepsTxt, actSess, totSess, ageLabel } = entry;
+    const color = V9.getSeriesColor(p.color_slot != null ? p.color_slot : origIdx);
+    const latestSid = latestProjectSessionId(p);
+    let barHtml = `<div class="v9-inline-share"><span class="va-inline-bar"><span class="va-inline-bar-fill" style="inline-size:${Math.min(100, pct).toFixed(1)}%;background:${color}"></span></span><span class="v9-inline-pct">${pct.toFixed(1)}%</span></div>`;
+    if (SB && SB.renderCaliperShareBar && SB.resolveCaliperShares) {
+      const cal = SB.resolveCaliperShares(p, metric, isLive);
+      barHtml = SB.renderCaliperShareBar({ sharePct: pct, last5hPct: cal.pct5, last7dPct: cal.pct7, prev5hPct: cal.prev5, prev7dPct: cal.prev7, live5h: cal.live5, live7d: cal.live7, color, extraTip: `${avgStepsTxt}/d avg` });
+    }
+    const summaryLine = SB && SB.renderProjectSummaryLine ? SB.renderProjectSummaryLine(p, actSess, totSess, isLive, avgStepsTxt) : `${actSess}/${totSess} sess · ${avgStepsTxt}/d avg`;
+    const pname = p.project_name || pid;
+    const escPid = V9.escHtml(pid), escName = V9.escHtml(pname);
+    const canWs = Boolean(latestSid || actSess > 0 || totSess > 0);
+    return `<tr class="v9-row-click v9-row-compact" data-proj-row="${escPid}" data-series-name="${escName}">
+        <td><div class="v9-tbl-name-wrap"><span class="v9-swatch-dot" style="background:${color}"></span><span class="v9-cell-main v9-tbl-name-txt" title="${V9.escHtml(`${pname} · ${summaryLine}`)}">${escName}</span></div></td>
+        <td class="num v9-mono-num">${V9.escHtml(ageLabel)}</td>
+        <td class="v9-col-secondary num">${actSess} / ${totSess}</td>
+        <td class="v9-bar-cell v9-col-share-caliper">${barHtml}</td>
+        <td class="num v9-mono-num" title="${V9.escHtml(`${avgStepsTxt}/d avg`)}">${V9.fmtNum(p.window_steps || 0)}</td>
+        <td class="v9-col-secondary num">${V9.fmtNum(p.window_tokens || 0)}</td>
+        <td class="num v9-mono-num">${V9.fmtUsd(p.window_cost_usd || 0)}</td>
+        <td class="v9-col-actions-sticky"><div class="v9-proj-act-grp"><button type="button" class="v9-proj-act-btn" data-proj-scope-id="${escPid}" aria-label="Scope Analytics to ${escName}" title="Filter Analytics to this project"><svg width="13" height="13" aria-hidden="true"><use href="#fa-chart-line"></use></svg></button><button type="button" class="v9-proj-act-btn" data-proj-ws-id="${escPid}" aria-label="Open ${escName} in Workspace" title="Open project in Workspace"${canWs ? "" : " disabled"}><svg width="13" height="13" aria-hidden="true"><use href="#fa-folder-open"></use></svg></button></div></td>
+      </tr>`;
+  }
+
+  /** Update heading text without stripping the cadence badge span inside titleEl. */
+  function setProjHeading(titleEl, baseLabel) {
+    if (!titleEl) return;
+    const lblEl = document.getElementById("v9ProjPlotLabel");
+    if (lblEl && (typeof titleEl.contains === "function" ? titleEl.contains(lblEl) : true)) lblEl.textContent = baseLabel;
+    else titleEl.textContent = `${baseLabel} (Daily)`;
+  }
+
+  /** Recompute YTD-trimmed bundle and sync cadence tags after sorting a project table. */
+  function resortProjTable(fallbackBundle, renderFn, actions) {
+    const raw = (V9.state && V9.state.bundle) || fallbackBundle;
+    const curB = V9.Analytics?.applyYtdTrim ? V9.Analytics.applyYtdTrim(raw) : raw;
+    renderFn(curB, actions);
+    V9.Analytics?.syncCadenceTags?.(curB);
   }
 
   function renderTopProjectsTable(b, actions) {
@@ -183,7 +226,7 @@
     const active = [...(h.top_projects || [])].filter((p) => p && !p.is_rollup);
     const otherCnt = (h.other_projects && !Array.isArray(h.other_projects) ? Number(h.other_projects.projects_count || 0) : 0);
     const idle = Array.isArray(h.idle_projects) ? h.idle_projects : [];
-    if (titleEl) titleEl.textContent = "Top Projects (Daily)";
+    setProjHeading(titleEl, "Top Projects");
     if (subEl) subEl.textContent = `${h.active_projects_count || active.length} active · ${h.idle_projects_count || idle.length} idle`;
     if (!active.length) {
       wrap.innerHTML = `<div class="v9-empty">No project activity recorded in this time window.</div>`;
@@ -211,46 +254,15 @@
         ageLabel: TS ? TS.getAgeLabel(p) : (p.relative_age || "recent"),
       };
     });
-    const sorted = TS
-      ? TS.sortItems(enriched, "projects", {
-          name: { type: "text", get: (e) => e.p.project_name || e.pid },
-          age: (e) => e.ageTs, sessions: (e) => e.actSess,
-          share: (e) => e.pct * 1e6 + e.metricVal,
-          steps: (e) => Number(e.p.window_steps || 0),
-          tokens: (e) => Number(e.p.window_tokens || 0),
-          cost: (e) => Number(e.p.window_cost_usd || 0),
-        })
-      : enriched;
-
-    const displayRows = sorted.slice(0, 14);
-    const rowsHtml = displayRows.map((entry) => {
-      const { p, origIdx, pid, pct, avgStepsTxt, actSess, totSess, ageLabel } = entry;
-      const color = V9.getSeriesColor(p.color_slot != null ? p.color_slot : origIdx);
-      const latestSid = latestProjectSessionId(p);
-      let barHtml = `<div class="v9-inline-share"><span class="va-inline-bar"><span class="va-inline-bar-fill" style="inline-size:${Math.min(100, pct).toFixed(1)}%;background:${color}"></span></span><span class="v9-inline-pct">${pct.toFixed(1)}%</span></div>`;
-      if (SB && SB.renderCaliperShareBar && SB.resolveCaliperShares) {
-        const cal = SB.resolveCaliperShares(p, metric, isLive);
-        barHtml = SB.renderCaliperShareBar({ sharePct: pct, last5hPct: cal.pct5, last7dPct: cal.pct7, prev5hPct: cal.prev5, prev7dPct: cal.prev7, live5h: cal.live5, live7d: cal.live7, color, extraTip: `${avgStepsTxt}/d avg` });
-      }
-      const summaryLine = SB && SB.renderProjectSummaryLine ? SB.renderProjectSummaryLine(p, actSess, totSess, isLive, avgStepsTxt) : `${actSess}/${totSess} sess · ${avgStepsTxt}/d avg`;
-      return `<tr class="v9-row-click v9-row-compact" data-proj-row="${V9.escHtml(pid)}" data-series-name="${V9.escHtml(p.project_name || pid)}">
-        <td>
-          <div class="v9-tbl-name-wrap"><span class="v9-swatch-dot" style="background:${color}"></span><span class="v9-tbl-name-txt" title="${V9.escHtml(p.project_name)}">${V9.escHtml(p.project_name)}</span></div>
-          <div class="v9-cell-sub v9-proj-summary" title="${V9.escHtml(summaryLine)}">${V9.escHtml(summaryLine)}</div>
-        </td>
-        <td class="num v9-mono-num">${V9.escHtml(ageLabel)}</td>
-        <td class="v9-col-secondary num">${actSess} / ${totSess}</td>
-        <td class="v9-bar-cell">${barHtml}</td>
-        <td class="num"><div>${V9.fmtNum(p.window_steps || 0)}</div><div class="v9-cell-sub">${V9.escHtml(avgStepsTxt)}/d avg</div></td>
-        <td class="v9-col-secondary num">${V9.fmtNum(p.window_tokens || 0)}</td>
-        <td class="num v9-mono-num">${V9.fmtUsd(p.window_cost_usd || 0)}</td>
-        <td class="num"><div class="v9-tbl-actions"><button type="button" class="v9-tbl-btn is-primary" data-proj-analytics="${V9.escHtml(pid)}">Analytics</button><button type="button" class="v9-tbl-btn" data-proj-ws="${V9.escHtml(pid)}"${latestSid ? "" : " disabled"}>Workspace</button></div></td>
-      </tr>`;
-    }).join("");
-
+    const sorted = TS ? TS.sortItems(enriched, "projects", {
+      name: { type: "text", get: (e) => e.p.project_name || e.pid }, age: (e) => e.ageTs, sessions: (e) => e.actSess,
+      share: (e) => e.pct * 1e6 + e.metricVal, steps: (e) => Number(e.p.window_steps || 0),
+      tokens: (e) => Number(e.p.window_tokens || 0), cost: (e) => Number(e.p.window_cost_usd || 0),
+    }) : enriched;
+    const rowsHtml = sorted.slice(0, 14).map((entry) => renderTopProjectRow(entry, metric, isLive, SB)).join("");
     const th = TS
-      ? `${TS.thHtml("projects", "name", "Project", { type: "text" })}${TS.thHtml("projects", "age", "Age", { cls: "num" })}${TS.thHtml("projects", "sessions", "Sessions", { cls: "v9-col-secondary num" })}${TS.thHtml("projects", "share", "Share · 5h/7d")}${TS.thHtml("projects", "steps", "Steps", { cls: "num" })}${TS.thHtml("projects", "tokens", "Tokens", { cls: "v9-col-secondary num" })}${TS.thHtml("projects", "cost", "Est. $", { cls: "num" })}<th scope="col" class="num">Actions</th>`
-      : `<th>Project</th><th class="num">Age</th><th class="v9-col-secondary num">Sessions</th><th>Share · 5h/7d</th><th class="num">Steps</th><th class="v9-col-secondary num">Tokens</th><th class="num">Est. $</th><th class="num">Actions</th>`;
+      ? `${TS.thHtml("projects", "name", "Project", { type: "text" })}${TS.thHtml("projects", "age", "Age", { cls: "num" })}${TS.thHtml("projects", "sessions", "Sessions", { cls: "v9-col-secondary num" })}${TS.thHtml("projects", "share", "Share · 5h/7d", { cls: "v9-col-share-caliper" })}${TS.thHtml("projects", "steps", "Steps", { cls: "num" })}${TS.thHtml("projects", "tokens", "Tokens", { cls: "v9-col-secondary num" })}${TS.thHtml("projects", "cost", "Est. $", { cls: "num" })}<th scope="col" class="v9-col-actions-sticky">Actions</th>`
+      : `<th>Project</th><th class="num">Age</th><th class="v9-col-secondary num">Sessions</th><th class="v9-col-share-caliper">Share · 5h/7d</th><th class="num">Steps</th><th class="v9-col-secondary num">Tokens</th><th class="num">Est. $</th><th scope="col" class="v9-col-actions-sticky">Actions</th>`;
     const legendHtml = SB && SB.renderTableLegend ? SB.renderTableLegend("projects", metric) : "";
     const tblEl = mountSortableTable(wrap, "projects", "v9ProjTableBody", th, rowsHtml, legendHtml);
     if (foot) {
@@ -258,39 +270,49 @@
       if (otherCnt > 0) hiddenNotes.push(`${otherCnt} smaller project${otherCnt === 1 ? "" : "s"} rolled up`);
       if (idle.length > 0) hiddenNotes.push(`${idle.length} idle`);
       foot.textContent = hiddenNotes.length
-        ? `${hiddenNotes.join(" · ")} (all accessible via [Menu]); hover any row to highlight stack or open Analytics / Workspace.`
-        : "Hover a row to highlight its stack; click Analytics for project deep-dive or Workspace to jump straight to its latest session.";
+        ? `${hiddenNotes.join(" · ")} (all accessible via [Menu]); hover any row to highlight stack or filter Analytics / open Workspace.`
+        : "Hover a row to highlight its stack; use Actions to filter Analytics or jump straight to its latest session in Workspace.";
     }
     bindTopProjectTableEvents(wrap, actions);
-    if (TS && tblEl) {
-      TS.bindSortHeaders(tblEl, "projects", () => renderTopProjectsTable(V9.state.bundle || b, actions), () => Math.min(14, sorted.length));
-    }
+    if (TS && tblEl) TS.bindSortHeaders(tblEl, "projects", () => resortProjTable(b, renderTopProjectsTable, actions), () => Math.min(14, sorted.length));
   }
 
   function bindTopProjectTableEvents(wrap, actions) {
+    projActionMap.set(wrap, actions || {});
     wrap.querySelectorAll("tr[data-proj-row]").forEach((tr) => {
       const seriesName = tr.getAttribute("data-series-name") || "";
       tr.addEventListener("mouseenter", () => V9.Charts && V9.Charts.highlightSeries("v9ProjectChart", seriesName, true));
       tr.addEventListener("mouseleave", () => V9.Charts && V9.Charts.highlightSeries("v9ProjectChart", seriesName, false));
-      tr.addEventListener("click", (e) => {
-        if (e.target.closest("button")) return;
-        const pid = tr.getAttribute("data-proj-row");
-        if (pid && actions && actions.openProjectAnalytics) actions.openProjectAnalytics(pid);
-      });
     });
-    wrap.querySelectorAll("[data-proj-analytics]").forEach((btn) => {
-      btn.addEventListener("click", (e) => {
-        e.stopPropagation();
-        const pid = btn.getAttribute("data-proj-analytics");
-        if (pid && actions && actions.openProjectAnalytics) actions.openProjectAnalytics(pid);
-      });
-    });
-    wrap.querySelectorAll("[data-proj-ws]").forEach((btn) => {
-      btn.addEventListener("click", (e) => {
-        e.stopPropagation();
-        const pid = btn.getAttribute("data-proj-ws");
-        if (pid && actions && actions.openProjectWorkspace) actions.openProjectWorkspace(pid);
-      });
+    if (projBoundWraps.has(wrap) || !wrap.addEventListener) return;
+    projBoundWraps.add(wrap);
+    wrap.addEventListener("click", (ev) => {
+      const act = projActionMap.get(wrap) || {};
+      const tgt = ev.target;
+      const scopeBtn = tgt && tgt.closest ? tgt.closest("[data-proj-scope-id]") : null;
+      if (scopeBtn && wrap.contains(scopeBtn)) {
+        ev.stopPropagation();
+        const pid = scopeBtn.getAttribute("data-proj-scope-id");
+        const fn = act.openProjectAnalytics || act.onSelectProject;
+        if (pid && fn) fn(pid);
+        return;
+      }
+      const wsBtn = tgt && tgt.closest ? tgt.closest("[data-proj-ws-id]") : null;
+      if (wsBtn && wrap.contains(wsBtn)) {
+        ev.stopPropagation();
+        if (wsBtn.disabled) return;
+        const pid = wsBtn.getAttribute("data-proj-ws-id");
+        const fn = act.openProjectWorkspace || act.onOpenWorkspace;
+        if (pid && fn) fn(pid);
+        return;
+      }
+      if (tgt && tgt.closest && tgt.closest("thead, [data-sort-table], button, a")) return;
+      const row = tgt && tgt.closest ? tgt.closest("tr[data-proj-row]") : null;
+      if (row && wrap.contains(row)) {
+        const pid = row.getAttribute("data-proj-row");
+        const fn = act.openProjectAnalytics || act.onSelectProject;
+        if (pid && fn) fn(pid);
+      }
     });
   }
 
@@ -305,13 +327,10 @@
       ? SB.renderSessionCaretBar(sm, sData.scaleMax, sData.avgActive, metric, color)
       : `<div class="v9-inline-share"><span class="va-inline-bar"><span class="va-inline-bar-fill" style="inline-size:${Math.min(100, pct).toFixed(1)}%;background:${color}"></span></span><span class="v9-inline-pct">${pct.toFixed(1)}%</span></div>`;
     return `<tr class="v9-row-click v9-row-compact" data-sess-row="${V9.escHtml(cid)}" data-series-name="${V9.escHtml(seriesName)}">
-        <td>
-          <div class="v9-tbl-name-wrap"><span class="v9-swatch-dot" style="background:${color}"></span><span class="v9-tbl-name-txt" title="${V9.escHtml(s.title || shortId)}">${V9.escHtml(s.title || shortId)}</span></div>
-          <div class="v9-cell-sub">${V9.escHtml(shortId)} · ${V9.escHtml(s.status || "IDLE")} · ${V9.fmtUsd(costUsd)}</div>
-        </td>
+        <td><div class="v9-tbl-name-wrap"><span class="v9-swatch-dot" style="background:${color}"></span><span class="v9-cell-main v9-tbl-name-txt" title="${V9.escHtml(`${s.title || shortId} · ${shortId} · ${s.status || "IDLE"}`)}">${V9.escHtml(s.title || shortId)}</span></div></td>
         <td class="num v9-mono-num">${V9.escHtml(ageLabel)}</td>
         <td class="v9-col-secondary"><span class="v9-status-tag" data-tone="${tone}">${V9.escHtml(s.status || "IDLE")}</span></td>
-        <td class="v9-bar-cell">${barHtml}</td>
+        <td class="v9-bar-cell v9-col-share-caliper">${barHtml}</td>
         <td class="num">${V9.fmtNum(steps)}</td>
         <td class="v9-col-secondary num">${V9.fmtNum(tokens)}</td>
         <td class="num v9-mono-num">${V9.fmtUsd(costUsd)}</td>
@@ -361,17 +380,17 @@
       const pk = String(r.pool_key || r.pool || "google").toLowerCase().includes("partner") ? "partner" : "google";
       return `<tr class="v9-row-compact">
         <td><div class="v9-tbl-name-wrap"><span class="v9-swatch-dot" style="background:${col}"></span><span class="v9-cell-main">${V9.escHtml(r.label || r.short_label || r.model_key)}</span><span class="v9-model-tag" data-pool="${pk}">${V9.escHtml(pk === "partner" ? "Partner" : "Google")}</span></div></td>
-        <td class="v9-bar-cell">${barHtml}</td>
+        <td class="v9-bar-cell v9-col-share-caliper">${barHtml}</td>
         <td class="num">${V9.fmtNum(e.steps)}</td>
         <td class="num">${V9.fmtNum(e.tokens)}</td>
         <td class="num v9-mono-num">${V9.fmtUsd(e.costUsd)}</td>
       </tr>`;
     }).join("");
     const th = TS
-      ? `${TS.thHtml("model_breakdown", "name", "Model", { type: "text" })}${TS.thHtml("model_breakdown", "share", "Share · 5h/7d")}${TS.thHtml("model_breakdown", "steps", "Steps", { cls: "num" })}${TS.thHtml("model_breakdown", "tokens", "Tokens", { cls: "num" })}${TS.thHtml("model_breakdown", "cost", "$ Cost", { cls: "num" })}`
-      : '<th>Model</th><th>Share · 5h/7d</th><th class="num">Steps</th><th class="num">Tokens</th><th class="num">$ Cost</th>';
+      ? `${TS.thHtml("model_breakdown", "name", "Model", { type: "text" })}${TS.thHtml("model_breakdown", "share", "Share · 5h/7d", { cls: "v9-col-share-caliper" })}${TS.thHtml("model_breakdown", "steps", "Steps", { cls: "num" })}${TS.thHtml("model_breakdown", "tokens", "Tokens", { cls: "num" })}${TS.thHtml("model_breakdown", "cost", "$ Cost", { cls: "num" })}`
+      : '<th>Model</th><th class="v9-col-share-caliper">Share · 5h/7d</th><th class="num">Steps</th><th class="num">Tokens</th><th class="num">$ Cost</th>';
     const lg = SB && SB.renderTableLegend ? SB.renderTableLegend("model_breakdown", metric) : "";
-    host.innerHTML = `<div class="v9-proj-breakdown-hdr"><span class="v9-card-title">Project Model Breakdown</span><span class="v9-card-sub">${sorted.length} model${sorted.length === 1 ? "" : "s"}</span></div>${lg}<table class="v9-table booktabs" data-v9-table="model_breakdown"><thead><tr>${th}</tr></thead><tbody id="v9ProjModelBreakdownBody">${rowsHtml}</tbody></table>`;
+    host.innerHTML = `<div class="v9-proj-breakdown-hdr"><span class="v9-card-title">Project Model Breakdown</span><span class="v9-card-sub">${sorted.length} model${sorted.length === 1 ? "" : "s"}</span></div><div class="v9-table-legend-host">${lg}</div><div class="v9-table-scroll" tabindex="0" role="region" aria-label="Project model breakdown"><table class="v9-table booktabs" data-v9-table="model_breakdown"><thead><tr>${th}</tr></thead><tbody id="v9ProjModelBreakdownBody">${rowsHtml}</tbody></table></div>`;
     const bdTbl = host.querySelector && host.querySelector('table[data-v9-table="model_breakdown"]');
     if (TS && bdTbl) TS.bindSortHeaders(bdTbl, "model_breakdown", () => renderProjectModelBreakdown(host, V9.state.bundle || b, actions), () => sorted.length);
   }
@@ -386,7 +405,7 @@
     const ps = b.project_scope, pss = b.project_sessions_series || {}, proj = findProjectInBundle(b, ps.project_id);
     const sessions = (pss.sessions && pss.sessions.length ? pss.sessions : (proj && proj.sessions) || []);
     const labelMap = pss.labels || {};
-    if (titleEl) titleEl.textContent = "Project Sessions (Daily)";
+    setProjHeading(titleEl, "Project Sessions");
     const actCount = ps.active_sessions_count != null ? ps.active_sessions_count : sessions.length;
     const totCount = ps.total_sessions != null ? ps.total_sessions : sessions.length;
     if (subEl) subEl.textContent = `${actCount} active · ${totCount} total`;
@@ -419,8 +438,8 @@
     const rowsHtml = sorted.map((entry) => renderSessionTableRow(entry, labelMap, SB, sData, metric)).join("");
     const shareColLbl = metric === "steps" ? "Context / Seam" : "Burn / Avg";
     const th = TS
-      ? `${TS.thHtml("sessions", "name", "Session", { type: "text" })}${TS.thHtml("sessions", "age", "Age", { cls: "num" })}${TS.thHtml("sessions", "status", "Status", { cls: "v9-col-secondary" })}${TS.thHtml("sessions", "share", shareColLbl)}${TS.thHtml("sessions", "steps", "Steps", { cls: "num" })}${TS.thHtml("sessions", "tokens", "Tokens", { cls: "v9-col-secondary num" })}${TS.thHtml("sessions", "cost", "Est. $", { cls: "num" })}<th scope="col" class="num">Workspace</th>`
-      : `<th>Session</th><th class="num">Age</th><th class="v9-col-secondary">Status</th><th>${shareColLbl}</th><th class="num">Steps</th><th class="v9-col-secondary num">Tokens</th><th class="num">Est. $</th><th class="num">Workspace</th>`;
+      ? `${TS.thHtml("sessions", "name", "Session", { type: "text" })}${TS.thHtml("sessions", "age", "Age", { cls: "num" })}${TS.thHtml("sessions", "status", "Status", { cls: "v9-col-secondary" })}${TS.thHtml("sessions", "share", shareColLbl, { cls: "v9-col-share-caliper" })}${TS.thHtml("sessions", "steps", "Steps", { cls: "num" })}${TS.thHtml("sessions", "tokens", "Tokens", { cls: "v9-col-secondary num" })}${TS.thHtml("sessions", "cost", "Est. $", { cls: "num" })}<th scope="col" class="num">Workspace</th>`
+      : `<th>Session</th><th class="num">Age</th><th class="v9-col-secondary">Status</th><th class="v9-col-share-caliper">${shareColLbl}</th><th class="num">Steps</th><th class="v9-col-secondary num">Tokens</th><th class="num">Est. $</th><th class="num">Workspace</th>`;
     const legendHtml = SB && SB.renderTableLegend ? SB.renderTableLegend("sessions", metric) : "";
     const tblEl = mountSortableTable(wrap, "sessions", "v9ProjSessionTableBody", th, rowsHtml, legendHtml);
     const shareBtnLbl = tblEl && tblEl.querySelector && tblEl.querySelector('[data-sort-table="sessions"][data-sort-key="share"] .v9-th-lbl');
@@ -429,7 +448,7 @@
     renderProjectModelBreakdown(bdHost, b, actions);
     if (foot) foot.textContent = "Click any session row or Open to inspect its deliverables, Markdown docs, and captures in Workspace.";
     bindSessionTableRows(wrap, actions);
-    if (TS && tblEl) TS.bindSortHeaders(tblEl, "sessions", () => renderProjectSessionsCard(V9.state.bundle || b, actions), () => sorted.length);
+    if (TS && tblEl) TS.bindSortHeaders(tblEl, "sessions", () => resortProjTable(b, renderProjectSessionsCard, actions), () => sorted.length);
   }
 
   function renderProjectHealthDrawer(b) {
@@ -473,13 +492,7 @@
   }
 
   V9.ProjectView = {
-    latestProjectSessionId,
-    findProjectInBundle,
-    renderProjectKpis,
-    buildProjectSessionsChartOption,
-    renderTopProjectsTable,
-    renderProjectSessionsCard,
-    renderProjectHealthDrawer,
-    renderProjectsOrSessionsCard,
+    latestProjectSessionId, findProjectInBundle, renderProjectKpis, buildProjectSessionsChartOption,
+    renderTopProjectsTable, renderProjectSessionsCard, renderProjectHealthDrawer, renderProjectsOrSessionsCard,
   };
 })();

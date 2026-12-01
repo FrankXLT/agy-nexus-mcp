@@ -220,41 +220,43 @@ LQ.render(makeBundle(
 const html10 = liveCard.innerHTML;
 assert.ok(html10.includes('data-state="nominal"') && !html10.includes("v9-qr-prog"), "Cells are graph-only (no progress bars)");
 assert.ok(html10.includes(">OK<"));
-assert.ok(html10.includes("90% left"));
-assert.ok(html10.includes("100% left · Standby"));
-assert.ok(html10.includes("5-Hour Pacer") && html10.includes("7-Day Pacer") && html10.includes("Google Pool") && html10.includes("Partner Pool") && html10.includes("Partner 5h: Standby") && html10.includes("Gemini API"));
+assert.ok(html10.includes("90% ·"));
+assert.ok(html10.includes("100% left") && !html10.includes("Standby"));
+assert.ok(html10.includes("5-Hour Pacer") && html10.includes("7-Day Pacer") && html10.includes("Google Pool") && html10.includes("Partner Pool") && html10.includes("Gemini API"));
 assert.ok(!html10.includes("v9-tether-caret"), "Row 2 must not render tether carets");
 assert.ok(!html10.includes("Idle Ghost Model"), "100% standby ghost model series must never appear");
 assert.ok(html10.includes("Use in IDE: Claude Sonnet 5.5 · Partner"));
-assert.ok(html10.includes("$4.88 left of $5") && html10.includes("4-wk API: $55.20 left of $70") && html10.includes('id="v9BudgetLimitsBtn"'));
+assert.ok(html10.includes("$4.88 of $5") && html10.includes("4w API: $55.20 left of $70") && !html10.includes("v9BudgetLimitsBtn"));
 assert.ok(html10.includes("v9-pacer-svg") && html10.includes("0h") && html10.includes("5h") && html10.includes("0d") && html10.includes("7d"));
 
-// Exact 25% boundary -> OK; 24.9% and 10.0% -> LOW LEFT; 9.9% and COOLDOWN_429 -> NEAR LIMIT
+// Exact 25% boundary on active Partner pool (and <20% on idle secondary Google pool) -> OK; 24.9%/20.0% -> LOW LEFT; 19.9%/9.9% and COOLDOWN_429 -> NEAR LIMIT
 LQ.render(makeBundle(
+  { used_pct: 90.0, remaining_pct: 10.0, has_active_reset: true, reset_time: future5h },
+  { used_pct: 0.0, remaining_pct: 100.0, has_active_reset: false },
   { used_pct: 75.0, remaining_pct: 25.0, has_active_reset: true, reset_time: future5h },
-  { used_pct: 0.0, remaining_pct: 100.0, has_active_reset: false },
-  { used_pct: 0.0, remaining_pct: 100.0, has_active_reset: false },
   { used_pct: 0.0, remaining_pct: 100.0, has_active_reset: false }
 ));
 assert.ok(liveCard.innerHTML.includes(">OK<") && liveCard.innerHTML.includes('data-state="nominal"'));
 
-for (const rem of [24.9, 10.0]) {
+for (const rem of [24.9, 20.0]) {
   LQ.render(makeBundle(
+    { used_pct: 0.0, remaining_pct: 100.0, has_active_reset: false },
+    { used_pct: 0.0, remaining_pct: 100.0, has_active_reset: false },
     { used_pct: 100 - rem, remaining_pct: rem, has_active_reset: true, reset_time: future5h },
-    { used_pct: 0.0, remaining_pct: 100.0, has_active_reset: false },
-    { used_pct: 0.0, remaining_pct: 100.0, has_active_reset: false },
     { used_pct: 0.0, remaining_pct: 100.0, has_active_reset: false }
   ));
   assert.ok(liveCard.innerHTML.includes(">LOW LEFT<") && liveCard.innerHTML.includes('data-state="warn"'));
 }
 
-LQ.render(makeBundle(
-  { used_pct: 90.1, remaining_pct: 9.9, has_active_reset: true, reset_time: future5h },
-  { used_pct: 0.0, remaining_pct: 100.0, has_active_reset: false },
-  { used_pct: 0.0, remaining_pct: 100.0, has_active_reset: false },
-  { used_pct: 0.0, remaining_pct: 100.0, has_active_reset: false }
-));
-assert.ok(liveCard.innerHTML.includes(">NEAR LIMIT<") && liveCard.innerHTML.includes('data-state="fault"'));
+for (const rem of [19.9, 9.9]) {
+  LQ.render(makeBundle(
+    { used_pct: 0.0, remaining_pct: 100.0, has_active_reset: false },
+    { used_pct: 0.0, remaining_pct: 100.0, has_active_reset: false },
+    { used_pct: 100 - rem, remaining_pct: rem, has_active_reset: true, reset_time: future5h },
+    { used_pct: 0.0, remaining_pct: 100.0, has_active_reset: false }
+  ));
+  assert.ok(liveCard.innerHTML.includes(">NEAR LIMIT<") && liveCard.innerHTML.includes('data-state="fault"'));
+}
 assert.ok(liveCard.innerHTML.includes("0% in "), "Fast burn should trigger early 0% run-out alert");
 
 LQ.render(makeBundle(
@@ -270,14 +272,13 @@ assert.ok(liveCard.innerHTML.includes(">NEAR LIMIT<") && liveCard.innerHTML.incl
 const unconfBundle = makeBundle({ used_pct: 10, remaining_pct: 90, has_active_reset: true, reset_time: future5h }, {}, {}, {});
 unconfBundle.gemini_api_budget = { state: "Not Configured", configured: false, windows: {} };
 LQ.render(unconfBundle);
-assert.ok(liveCard.innerHTML.includes("Gemini API: Not Configured"));
-assert.ok(liveCard.innerHTML.includes('id="v9BudgetLimitsBtn" class="v9-nav-btn v9-limits-btn" disabled'));
+assert.ok(liveCard.innerHTML.includes("4w API: Not configured") && !liveCard.innerHTML.includes("v9BudgetLimitsBtn"));
 
 const demoBundle = makeBundle({ used_pct: 10, remaining_pct: 90, has_active_reset: true, reset_time: future5h }, {}, {}, {});
 DQ.setLimits({ "5h": 10, "7d": 30, "28d": 100 });
 DQ.decorate(demoBundle);
 LQ.render(demoBundle);
-assert.ok(liveCard.innerHTML.includes("$9.88 left of $10") && liveCard.innerHTML.includes("4-wk API: $85.20 left of $100"));
+assert.ok(liveCard.innerHTML.includes("$9.88 of $10") && liveCard.innerHTML.includes("4w API: $85.20 left of $100"));
 assert.ok(liveCard.innerHTML.includes("v9-pacer-svg") && liveCard.innerHTML.includes('stroke-dasharray="3 3"'), "Pacer panels plot fallback SVG grid when ECharts is absent");
 console.log("V410_QUOTA_CARDS_OK");
 """
@@ -406,6 +407,7 @@ ctx.window.AgyV9 = {
 vm.runInNewContext(fs.readFileSync("web/v9/v9_table_sort.js", "utf-8"), ctx);
 vm.runInNewContext(fs.readFileSync("web/v9/v9_spark_bars.js", "utf-8"), ctx);
 vm.runInNewContext(fs.readFileSync("web/v9/v9_quota_cards.js", "utf-8"), ctx);
+vm.runInNewContext(fs.readFileSync("web/v9/v9_workload_tables.js", "utf-8"), ctx);
 vm.runInNewContext(fs.readFileSync("web/v9/v9_analytics.js", "utf-8"), ctx);
 vm.runInNewContext(fs.readFileSync("web/v9/v9_charts.js", "utf-8"), ctx);
 

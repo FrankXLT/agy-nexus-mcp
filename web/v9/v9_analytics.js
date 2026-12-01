@@ -1,8 +1,12 @@
 /* SPDX-License-Identifier: Apache-2.0 */
-/* AGY-Nexus /web/v9 — Honest KPI Cards, Pool-Reconciled Model Breakdown, Wire Summary & Health */
+/* AGY-Nexus /web/v9 — Analytics Orchestration, YTD Trim, Cadence Sync, Wire Schemas & Atomic Hydration */
 (() => {
   const V9 = window.AgyV9;
-  const fmtPool = (p) => { const s = String(p || "").trim(); return /^partner\b/i.test(s) ? "Partner" : (/^google\b/i.test(s) ? "Google" : s); };
+  const SHORT_MONTHS = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"];
+  const SERIES_ARRAYS = ["dates", "values", "token_values", "cost_values", "steps_series", "tokens_series", "cost_series"];
+  const SERIES_LAYERS = ["layers", "token_layers", "cost_layers"];
+  const hydrationMeta = new WeakMap();
+  let hydrationState = { bundle: null, io: null, ioCtor: null, nodes: new Set() };
 
   function formatResetCountdown(bucket, kind) {
     if (!bucket || typeof bucket !== "object") return "No LS data";
@@ -14,10 +18,8 @@
     const diffMs = targetMs - Date.now();
     if (diffMs <= 0) return "Reset due";
     const totalMin = Math.max(1, Math.floor(diffMs / 60000));
-    const totalHr = Math.floor(totalMin / 60);
-    const remMin = totalMin % 60;
-    const days = Math.floor(totalHr / 24);
-    const remHr = totalHr % 24;
+    const totalHr = Math.floor(totalMin / 60), remMin = totalMin % 60;
+    const days = Math.floor(totalHr / 24), remHr = totalHr % 24;
     const rel = days >= 1 ? `in ${days}d ${remHr}h` : (totalHr >= 1 ? `in ${totalHr}h ${remMin}m` : `in ${totalMin}m`);
     let clock = "";
     try {
@@ -58,267 +60,167 @@
     }
   }
 
-  function sumLayerTokens(modelSeries, modelKey, fallback) {
-    const tLayers = modelSeries && modelSeries.token_layers;
-    if (tLayers && Array.isArray(tLayers[modelKey]) && tLayers[modelKey].length) {
-      return tLayers[modelKey].reduce((acc, v) => acc + Number(v || 0), 0);
-    }
-    return Number(fallback || 0);
+  function sliceSeriesBlock(src, cutIdx) {
+    if (!src || typeof src !== "object" || cutIdx <= 0) return src;
+    const out = Object.assign({}, src);
+    SERIES_ARRAYS.forEach((k) => { if (Array.isArray(src[k])) out[k] = src[k].slice(cutIdx); });
+    SERIES_LAYERS.forEach((lk) => {
+      if (src[lk] && typeof src[lk] === "object") {
+        const m = {};
+        Object.keys(src[lk]).forEach((sk) => { m[sk] = Array.isArray(src[lk][sk]) ? src[lk][sk].slice(cutIdx) : src[lk][sk]; });
+        out[lk] = m;
+      }
+    });
+    return out;
   }
 
-  function ensureModelTableHead(table) {
-    const thead = table && table.tHead;
-    if (!thead || !V9.TableSort) return;
-    if (!thead.querySelector('[data-sort-table="models"]')) {
-      const TS = V9.TableSort;
-      thead.innerHTML = `<tr>${TS.thHtml("models", "name", "Model", { type: "text" })}${TS.thHtml("models", "calls", "Pool · Calls · Rate", { cls: "v9-col-secondary" })}${TS.thHtml("models", "share", "Share · 5h/7d")}${TS.thHtml("models", "delta", 'Guide<span class="v9-col-secondary"> / Delta</span>', { cls: "num", rawLabel: true })}${TS.thHtml("models", "tokens", "Tokens", { cls: "num" })}${TS.thHtml("models", "cost", "Est. $", { cls: "num" })}${TS.thHtml("models", "errors", "Errors", { cls: "num" })}</tr>`;
-    } else {
-      V9.TableSort.syncTheadSort(thead, "models");
+  function findFirstNonZeroIndex(bundle) {
+    const vel = bundle && bundle.velocity_series, mod = bundle && bundle.model_series;
+    const dates = (vel && Array.isArray(vel.dates) && vel.dates) || (mod && Array.isArray(mod.dates) && mod.dates) || [];
+    if (!dates.length) return { dates, idx: -1 };
+    const layerArrays = [];
+    if (mod) SERIES_LAYERS.forEach((lk) => {
+      if (mod[lk] && typeof mod[lk] === "object") Object.values(mod[lk]).forEach((arr) => { if (Array.isArray(arr)) layerArrays.push(arr); });
+    });
+    for (let i = 0; i < dates.length; i += 1) {
+      const hasVel = vel && (Number((vel.values && vel.values[i]) || 0) > 0 || Number((vel.token_values && vel.token_values[i]) || 0) > 0 || Number((vel.cost_values && vel.cost_values[i]) || 0) > 0);
+      if (hasVel || layerArrays.some((arr) => Number(arr[i] || 0) > 0)) return { dates, idx: i };
     }
+    return { dates, idx: -1 };
   }
 
-  function renderModelTable(b, rerenderFn) {
-    const tbody = document.getElementById("v9ModelTableBody");
-    const subEl = document.getElementById("v9ModelPlotSub");
-    if (!tbody) return;
-    const metric = V9.state.metric || "steps";
-    const isLive = b.live !== false && (!b.period || b.period.live !== false);
-    const rows = Array.isArray(b.model_usage_vs_target) ? b.model_usage_vs_target : [];
-    const pools = (b.quota_and_pools && b.quota_and_pools.pools) || {};
-    const gHealthy = !pools.google || pools.google.status === "HEALTHY";
-    const totalCalls = rows.reduce((s, r) => s + Number(r.actual_calls || 0), 0);
-    const totalUsd = rows.reduce((s, r) => s + Number(r.est_cost_usd || 0), 0);
-    if (subEl) subEl.textContent = `${V9.fmtNum(totalCalls)} calls · ${V9.fmtUsd(totalUsd)}`;
-
-    const table = tbody.closest && tbody.closest("table");
-    ensureModelTableHead(table);
-    const TS = V9.TableSort;
-    const SB = V9.SparkBars;
-    const ml = document.getElementById("v9ModelTableLegend");
-    if (ml && SB && SB.renderTableLegend) ml.innerHTML = SB.renderTableLegend("models", metric);
-    const enriched = SB
-      ? SB.computeModelRows(rows, metric, b.model_series)
-      : rows.map((m, origIdx) => {
-          const act = Number(m.actual_pct || 0), tgt = Number(m.target_pct || 0);
-          const delta = m.delta_pct != null ? Number(m.delta_pct) : Number((act - tgt).toFixed(1));
-          return { m, origIdx, val: Number(m.actual_calls || 0), tok: sumLayerTokens(b.model_series, m.model_key, m.est_tokens), actualPct: act, targetPct: tgt, deltaPct: delta };
+  function applyYtdTrim(bundle) {
+    if (!bundle || typeof bundle !== "object") return bundle;
+    const p = bundle.period || {};
+    const tf = String(p.timeframe || (V9.state && V9.state.timeframe) || "").toLowerCase();
+    const hm = String(p.horizon_mode || (V9.state && V9.state.mode) || "").toLowerCase();
+    const trimEnabled = V9.state ? V9.state.ytdTrimEmpty !== false : true;
+    if (tf !== "year" || hm !== "to_date" || !trimEnabled) return bundle;
+    const { dates, idx } = findFirstNonZeroIndex(bundle);
+    if (idx <= 0 || !dates.length) return bundle;
+    const monthPrefix = String(dates[idx] || "").slice(0, 7);
+    let cutIdx = idx;
+    if (/^\d{4}-\d{2}$/.test(monthPrefix)) {
+      const monthStart = dates.findIndex((d) => String(d || "").startsWith(monthPrefix));
+      if (monthStart >= 0) cutIdx = monthStart;
+    }
+    if (cutIdx <= 0) return bundle;
+    const out = Object.assign({}, bundle);
+    ["velocity_series", "model_series", "subagent_series", "workspace_series", "project_sessions_series"].forEach((key) => {
+      if (bundle[key]) out[key] = sliceSeriesBlock(bundle[key], cutIdx);
+    });
+    if (bundle.project_hierarchy && typeof bundle.project_hierarchy === "object") {
+      const ph = sliceSeriesBlock(bundle.project_hierarchy, cutIdx);
+      if (Array.isArray(ph.top_projects)) {
+        ph.top_projects = ph.top_projects.map((pr) => {
+          const np = sliceSeriesBlock(pr, cutIdx);
+          if (Array.isArray(np.sessions)) np.sessions = np.sessions.map((s) => sliceSeriesBlock(s, cutIdx));
+          return np;
         });
-    const sorted = TS
-      ? TS.sortItems(enriched, "models", {
-          name: { type: "text", get: (e) => e.m.label || e.m.model_key || "" },
-          calls: (e) => Number(e.m.actual_calls || 0),
-          share: (e) => e.actualPct * 1e6 + Number(e.val || e.m.actual_calls || 0),
-          delta: (e) => e.deltaPct,
-          tokens: (e) => e.tok,
-          cost: (e) => Number(e.m.est_cost_usd || 0),
-          errors: (e) => Number(e.m.error_count || 0),
-        })
-      : enriched;
-
-    tbody.innerHTML = sorted.map((entry) => {
-      const m = entry.m, col = V9.getSeriesColor(entry.origIdx);
-      const act = entry.actualPct, tgt = entry.targetPct, delta = entry.deltaPct;
-      const deltaStr = `${delta > 0 ? "+" : ""}${delta.toFixed(1)}%`;
-      const isGoogle = String(m.pool_key || m.pool || "").toLowerCase().includes("google");
-      const warn = (!isGoogle || !gHealthy) && delta > 12.0;
-      const deltaCls = warn ? "v9-delta-warn" : (delta >= 0 ? "v9-delta-pos" : "v9-delta-neg");
-      const rateHint = m.rate_label ? ` · ${m.rate_label}` : "";
-      const solo = V9.state.soloModel === m.model_key;
-      const cls = ["v9-row-click", "va-row-compact", solo ? "is-solo" : (V9.state.soloModel ? "is-dim" : "")].filter(Boolean).join(" ");
-      let barHtml = `<span class="v9-inline-share"><span class="va-inline-bar" role="img" aria-label="${act.toFixed(1)}% share"><span class="va-inline-bar-fill" style="inline-size:${Math.min(100, act)}%;background:${col}"></span><span class="va-inline-bar-pin" style="inset-inline-start:${Math.min(100, tgt)}%"></span></span><span class="v9-inline-pct">${act.toFixed(1)}%</span></span>`;
-      if (SB && SB.renderCaliperShareBar && SB.resolveCaliperShares) {
-        const cal = SB.resolveCaliperShares(m, metric, isLive);
-        barHtml = SB.renderCaliperShareBar({ sharePct: act, targetPct: tgt, last5hPct: cal.pct5, last7dPct: cal.pct7, prev5hPct: cal.prev5, prev7dPct: cal.prev7, live5h: cal.live5, live7d: cal.live7, color: col });
-      } else if (SB && SB.renderModelCaretBar) {
-        barHtml = SB.renderModelCaretBar(entry, col, metric, isLive);
       }
-      return `<tr class="${cls}" data-solo-model="${V9.escHtml(m.model_key)}">
-        <td><span class="v9-swatch-dot" style="background:${col}"></span><span class="v9-cell-main">${V9.escHtml(m.label)}</span></td>
-        <td class="v9-col-secondary"><span class="v9-cell-sub">${V9.escHtml(fmtPool(m.pool))} · ${V9.fmtNum(m.actual_calls)}${V9.escHtml(rateHint)}</span></td>
-        <td class="v9-bar-cell">${barHtml}</td>
-        <td class="num">${tgt.toFixed(0)}% <span class="${deltaCls}">(${V9.escHtml(deltaStr)})</span></td>
-        <td class="num">${V9.fmtNum(entry.tok)}</td>
-        <td class="num v9-mono-num">${V9.fmtUsd(Number(m.est_cost_usd || 0))}</td>
-        <td class="num v9-mono-num v9-err-cell${Number(m.error_count || 0) > 0 ? " has-errors" : ""}">${Number(m.error_count || 0) > 0 ? `${V9.fmtNum(m.error_count)} (${Number(m.error_rate_pct || 0).toFixed(1)}%)` : "0"}</td>
-      </tr>`;
-    }).join("");
-    tbody.querySelectorAll("tr[data-solo-model]").forEach((tr) => {
-      tr.addEventListener("click", () => {
-        const key = tr.getAttribute("data-solo-model") || "";
-        V9.state.soloModel = V9.state.soloModel === key ? "" : key;
-        rerenderFn();
-      });
-    });
-    if (TS && table) {
-      TS.bindSortHeaders(table, "models", () => renderModelTable(V9.state.bundle || b, rerenderFn), () => sorted.length);
+      if (ph.other_projects) {
+        ph.other_projects = Array.isArray(ph.other_projects)
+          ? ph.other_projects.map((pr) => sliceSeriesBlock(pr, cutIdx))
+          : sliceSeriesBlock(ph.other_projects, cutIdx);
+      }
+      out.project_hierarchy = ph;
     }
+    return out;
   }
 
-  function ensureSubagentTableHead(table) {
-    const thead = table && table.tHead;
-    if (!thead || !V9.TableSort) return;
-    if (!thead.querySelector('[data-sort-table="subagents"]')) {
-      const TS = V9.TableSort;
-      thead.innerHTML = `<tr>${TS.thHtml("subagents", "name", "Role", { type: "text" })}${TS.thHtml("subagents", "model", "Model", { type: "text", cls: "v9-col-secondary" })}${TS.thHtml("subagents", "share", "Share · 5h/7d")}${TS.thHtml("subagents", "steps_run", "Steps / Run", { cls: "num" })}${TS.thHtml("subagents", "runs", "Runs", { cls: "num" })}${TS.thHtml("subagents", "tokens", "Tokens", { cls: "num v9-col-secondary" })}${TS.thHtml("subagents", "cost", "Est. $", { cls: "num" })}</tr>`;
-    } else {
-      V9.TableSort.syncTheadSort(thead, "subagents");
-    }
-  }
-
-  const REGISTERED_SUBAGENT_ROLES = new Set([
-    "flash-scout", "argon-architect", "flash-surgeon", "hydrogen-surgeon",
-    "neon-surgeon", "argon-surgeon", "flash-auditor", "argon-sentinel",
-    "carbon-sentinel", "claude-specialist", "claude-sentinel", "pool-failover",
-  ]);
-
-  function isRegisteredRole(item) {
-    if (item && item.is_registered !== undefined) return Boolean(item.is_registered);
-    return REGISTERED_SUBAGENT_ROLES.has(String((item && item.role) || "").trim().toLowerCase());
-  }
-
-  function renderSubagentRow(entry, isLive, metric, SB, extraCls) {
-    const item = entry.item, col = V9.getSeriesColor(entry.origIdx);
-    const solo = V9.state.soloSubagent === item.role;
-    const cls = ["v9-row-click", "va-row-compact", extraCls || "", solo ? "is-solo" : (V9.state.soloSubagent ? "is-dim" : "")].filter(Boolean).join(" ");
-    let barHtml = `<span class="v9-inline-share"><span class="va-inline-bar" role="img" aria-label="${entry.sharePct.toFixed(1)}% share"><span class="va-inline-bar-fill" style="inline-size:${Math.min(100, entry.sharePct)}%;background:${col}"></span></span><span class="v9-inline-pct">${entry.sharePct.toFixed(1)}%</span></span>`;
-    if (SB && SB.renderCaliperShareBar && SB.resolveCaliperShares) {
-      const cal = SB.resolveCaliperShares(item, metric, isLive);
-      barHtml = SB.renderCaliperShareBar({ sharePct: entry.sharePct, last5hPct: cal.pct5, last7dPct: cal.pct7, prev5hPct: cal.prev5, prev7dPct: cal.prev7, live5h: cal.live5, live7d: cal.live7, color: col, extraTip: `${entry.runs} runs · ${entry.avgStepsTxt} avg · ${V9.fmtNum(entry.maxSteps)} max` });
-    }
-    const fbTip = item.adjudication_text || item.dominant_model_label || item.dominant_model_key || "—";
-    const rm = SB && SB.formatPrimaryModel ? SB.formatPrimaryModel(item, isLive) : {
-      html: `<span class="v9-sub-primary" title="${V9.escHtml(fbTip)}">${V9.escHtml(item.dominant_model_label || item.dominant_model_key || "—")}</span>`,
-      text: item.dominant_model_label || item.dominant_model_key || "—",
-      fullTip: fbTip,
-      adjStatus: String(item.adjudication_status || (item.model_diverged ? "diverged" : "aligned")).toLowerCase(),
+  function syncYtdTrimButton(b, rerenderFn, actions) {
+    const btn = document.getElementById("v9YtdTrimBtn");
+    if (!btn) return;
+    const p = (b && b.period) || {};
+    const tf = String(p.timeframe || (V9.state && V9.state.timeframe) || "month").toLowerCase();
+    const hm = String(p.horizon_mode || (V9.state && V9.state.mode) || "to_date").toLowerCase();
+    const isYtd = tf === "year" && hm === "to_date";
+    btn.classList?.toggle?.("hidden", !isYtd);
+    const active = !(V9.state && V9.state.ytdTrimEmpty === false);
+    btn.setAttribute?.("aria-pressed", active ? "true" : "false");
+    if (!btn.dataset) btn.dataset = {};
+    btn._v9YtdClick = () => {
+      const cur = !(V9.state && V9.state.ytdTrimEmpty === false);
+      const next = typeof V9.saveYtdTrim === "function" ? V9.saveYtdTrim(!cur) : !cur;
+      if (V9.state) V9.state.ytdTrimEmpty = next;
+      btn.setAttribute?.("aria-pressed", next ? "true" : "false");
+      const raw = (V9.state && V9.state.bundle) || b;
+      if (typeof rerenderFn === "function") rerenderFn();
+      else if (raw) renderAnalytics(raw, rerenderFn, actions);
     };
-    const adjDesktop = `<span class="v9-adj-pill is-plain" data-adj="${V9.escHtml(rm.adjStatus)}">${rm.html}</span>`;
-    const adjMobile = rm.text && rm.text !== "—" ? `<span class="v9-sub-adj-mobile" data-adj="${V9.escHtml(rm.adjStatus)}">${rm.html}</span>` : "";
-    const over120 = Number(item.over_120_runs || 0);
-    const overFlag = SB && SB.renderOverCapNote ? SB.renderOverCapNote(over120, entry.maxSteps > 120)
-      : (over120 > 0 || entry.maxSteps > 120 ? ` <span class="v9-cap-note" title="Exceeded the 120-step cap">&gt;120 over cap</span>` : "");
-    return `<tr class="${cls}" data-solo-sub="${V9.escHtml(item.role)}">
-      <td><span class="v9-swatch-dot" style="background:${col}"></span><span class="v9-cell-main">${V9.escHtml(item.role)}</span>${adjMobile}</td>
-      <td class="v9-col-secondary">${adjDesktop}</td>
-      <td class="v9-bar-cell">${barHtml}</td>
-      <td class="num v9-mono-num">${V9.escHtml(entry.avgStepsTxt)} · ${V9.fmtNum(entry.maxSteps)}${overFlag}</td>
-      <td class="num">${entry.runs}</td>
-      <td class="num v9-col-secondary">${V9.fmtNum(item.tokens)}</td>
-      <td class="num v9-mono-num">${V9.fmtUsd(item.est_cost_usd || 0)}</td>
-    </tr>`;
-  }
-
-  function buildUnregSummaryRow(unregEntries, isLive, metric, SB, isExpanded, isDim) {
-    let runs = 0, tokens = 0, steps = 0, cost = 0, sharePct = 0, over120Runs = 0, maxSteps = 0, p5Sum = 0, p7Sum = 0;
-    const pk = metric === "cost" ? "cost_pct" : (metric === "tokens" ? "tokens_pct" : "steps_pct");
-    unregEntries.forEach((e) => {
-      const it = e.item || {};
-      runs += Number(e.runs || 0);
-      tokens += Number(it.tokens || 0);
-      steps += Number(it.steps || 0);
-      cost += Number(it.est_cost_usd || 0);
-      sharePct += Number(e.sharePct || 0);
-      over120Runs += Number(it.over_120_runs || 0);
-      maxSteps = Math.max(maxSteps, Number(e.maxSteps || it.max_steps_per_run || 0));
-      if (it.last_5h && it.last_5h.live !== false) p5Sum += Number(it.last_5h[pk] != null ? it.last_5h[pk] : (it.last_5h.share_pct || 0));
-      if (it.last_7d && it.last_7d.live !== false) p7Sum += Number(it.last_7d[pk] != null ? it.last_7d[pk] : (it.last_7d.share_pct || 0));
-    });
-    const avgSteps = runs > 0 ? steps / runs : 0;
-    const avgTxt = avgSteps > 0 && avgSteps < 10 ? avgSteps.toFixed(1) : V9.fmtNum(avgSteps);
-    const barHtml = SB && SB.renderCaliperShareBar
-      ? SB.renderCaliperShareBar({ sharePct, last5hPct: p5Sum, last7dPct: p7Sum, live5h: isLive, live7d: isLive, color: "var(--text-muted)" })
-      : `<span class="v9-inline-share"><span class="va-inline-bar" role="img" aria-label="${sharePct.toFixed(1)}%"><span class="va-inline-bar-fill" style="inline-size:${Math.min(100, sharePct)}%;background:var(--text-muted)"></span></span><span class="v9-inline-pct">${sharePct.toFixed(1)}%</span></span>`;
-    const overFlag = SB && SB.renderOverCapNote ? SB.renderOverCapNote(over120Runs, maxSteps > 120) : "";
-    const roleLbl = `${unregEntries.length} ${unregEntries.length === 1 ? "role" : "roles"}`;
-    const chev = '<svg class="v9-sub-chev" width="10" height="10" viewBox="0 0 10 10" aria-hidden="true"><path d="M3 2l4 3-4 3z" fill="currentColor"/></svg>';
-    return `<tr class="va-row-compact v9-sub-rollup-row${isDim ? " is-dim" : ""}" data-sub-rollup="unregistered">
-      <td><button type="button" class="v9-sub-rollup-btn" aria-expanded="${isExpanded ? "true" : "false"}">${chev}<span>Unregistered / Ad-hoc (${roleLbl})</span></button></td>
-      <td class="v9-col-secondary"><span class="v9-adj-pill">Historical ad-hoc</span></td>
-      <td class="v9-bar-cell">${barHtml}</td>
-      <td class="num v9-mono-num">${V9.escHtml(avgTxt)} · ${V9.fmtNum(maxSteps)}${overFlag}</td>
-      <td class="num">${runs}</td>
-      <td class="num v9-col-secondary">${V9.fmtNum(tokens)}</td>
-      <td class="num v9-mono-num">${V9.fmtUsd(cost)}</td>
-    </tr>`;
-  }
-
-  function renderSubagentTable(b, rerenderFn) {
-    const tbody = document.getElementById("v9SubagentTableBody");
-    const subEl = document.getElementById("v9SubPlotSub");
-    if (!tbody) return;
-    const metric = V9.state.metric || "steps";
-    const isLive = b.live !== false && (!b.period || b.period.live !== false);
-    const list = Array.isArray(b.subagent_list) ? b.subagent_list : [];
-    const totalRuns = list.reduce((s, r) => s + Number(r.runs || 0), 0);
-    const totalSteps = list.reduce((s, r) => s + Number(r.steps || 0), 0);
-    const totalTok = list.reduce((s, r) => s + Number(r.tokens || 0), 0);
-    const totalCost = list.reduce((s, r) => s + Number(r.est_cost_usd || 0), 0);
-    const totDenom = metric === "cost" ? totalCost : (metric === "tokens" ? totalTok : totalSteps);
-
-    const table = tbody.closest && tbody.closest("table");
-    ensureSubagentTableHead(table);
-    const TS = V9.TableSort, SB = V9.SparkBars;
-    const sl = document.getElementById("v9SubagentTableLegend");
-    if (sl && SB && SB.renderTableLegend) sl.innerHTML = SB.renderTableLegend("subagents", metric);
-    const enriched = list.map((item, origIdx) => {
-      const runs = Number(item.runs || 0);
-      const metricVal = metric === "cost" ? Number(item.est_cost_usd || 0) : (metric === "tokens" ? Number(item.tokens || 0) : Number(item.steps || 0));
-      const sharePct = (metric === "steps" && item.share_pct != null) ? Number(item.share_pct) : (totDenom > 0 ? (metricVal / totDenom) * 100 : Number(item.share_pct || 0));
-      const avgSteps = Number(item.avg_steps_per_run != null ? item.avg_steps_per_run : (runs > 0 ? Number(item.steps || 0) / runs : 0));
-      const maxSteps = Number(item.max_steps_per_run || avgSteps || 0);
-      const avgStepsTxt = avgSteps > 0 && avgSteps < 10 ? avgSteps.toFixed(1) : V9.fmtNum(avgSteps);
-      return { item, origIdx, runs, metricVal, sharePct, avgSteps, maxSteps, avgStepsTxt };
-    });
-    const sorted = TS
-      ? TS.sortItems(enriched, "subagents", {
-          name: { type: "text", get: (e) => e.item.role || "" },
-          model: { type: "text", get: (e) => (SB && SB.formatSubagentRecentModels ? SB.formatSubagentRecentModels(e.item, isLive).text : (e.item.dominant_model_label || e.item.dominant_model_key || "")) },
-          share: (e) => e.sharePct * 1e6 + e.metricVal,
-          steps_run: (e) => e.avgSteps * 1e6 + e.maxSteps,
-          runs: (e) => e.runs,
-          tokens: (e) => Number(e.item.tokens || 0),
-          cost: (e) => Number(e.item.est_cost_usd || 0),
-        })
-      : enriched;
-    const regEntries = [], unregEntries = [];
-    sorted.forEach((e) => (isRegisteredRole(e.item) ? regEntries : unregEntries).push(e));
-    if (subEl) {
-      subEl.textContent = unregEntries.length
-        ? `${totalRuns} runs · ${regEntries.length} canonical + ${unregEntries.length} ad-hoc`
-        : `${totalRuns} runs · ${regEntries.length} roles`;
+    if (btn.dataset.v9YtdBound !== "1") {
+      btn.dataset.v9YtdBound = "1";
+      btn.addEventListener?.("click", () => btn._v9YtdClick && btn._v9YtdClick());
     }
-    const isExpanded = Boolean(V9.state.showUnregSubagents);
-    const hasSoloUnreg = Boolean(V9.state.soloSubagent && unregEntries.some((e) => e.item.role === V9.state.soloSubagent));
-    const rowsHtml = regEntries.map((entry) => renderSubagentRow(entry, isLive, metric, SB, ""));
-    if (unregEntries.length > 0) {
-      rowsHtml.push(buildUnregSummaryRow(unregEntries, isLive, metric, SB, isExpanded, Boolean(V9.state.soloSubagent && !hasSoloUnreg)));
-      if (isExpanded) {
-        unregEntries.forEach((entry) => rowsHtml.push(renderSubagentRow(entry, isLive, metric, SB, "v9-sub-unreg-child")));
+  }
+
+  function isWeeklyCadence(b) {
+    const ms = (b && (b.model_series || b.velocity_series || b.subagent_series)) || {};
+    const res = String(ms.resolution || "").toLowerCase();
+    if (res.includes("week") || Number(ms.step_hours || 0) >= 168) return true;
+    const dates = Array.isArray(ms.dates) ? ms.dates : [];
+    if (dates.length) {
+      const daySet = new Set();
+      dates.forEach((d) => daySet.add(String(d || "").slice(0, 10)));
+      return daySet.size > 92;
+    }
+    const p = (b && b.period) || {};
+    const tf = String(p.timeframe || (V9.state && V9.state.timeframe) || "").toLowerCase();
+    const days = Number(p.total_days || p.window_days || 0);
+    return tf === "year" && (days === 0 || days > 92);
+  }
+
+  function syncCadenceTags(viewB) {
+    const tagText = isWeeklyCadence(viewB) ? "(Weekly)" : "(Daily)";
+    ["v9ModelCadenceTag", "v9SubCadenceTag"].forEach((id) => {
+      const el = document.getElementById(id);
+      if (el) el.textContent = tagText;
+    });
+    const projTag = document.getElementById("v9ProjCadenceTag");
+    const projTitle = document.getElementById("v9ProjPlotTitle");
+    if (projTag) {
+      projTag.textContent = tagText;
+    } else if (projTitle) {
+      const base = String(projTitle.textContent || "").replace(/\s*\((?:Daily|Weekly)\)\s*$/i, "").trim()
+        || (viewB && viewB.project_scope ? "Project Sessions" : "Top Projects");
+      if (typeof projTitle.innerHTML === "string" && typeof document.createElement === "function") {
+        projTitle.innerHTML = `<span id="v9ProjPlotLabel">${V9.escHtml(base)}</span> <span id="v9ProjCadenceTag" class="v9-cadence-tag">${V9.escHtml(tagText)}</span>`;
+      }
+      if (!String(projTitle.textContent || "").includes(tagText)) {
+        projTitle.textContent = `${base} ${tagText}`;
       }
     }
-    tbody.innerHTML = rowsHtml.join("");
-    tbody.querySelectorAll("tr[data-solo-sub]").forEach((tr) => {
-      tr.addEventListener("click", () => {
-        const role = tr.getAttribute("data-solo-sub") || "";
-        V9.state.soloSubagent = V9.state.soloSubagent === role ? "" : role;
-        if (typeof rerenderFn === "function") rerenderFn();
-      });
+  }
+
+  function renderWireSchemaHtml(wire) {
+    const hs = (wire && wire.protocol_handshakes) || {};
+    const servers = Array.isArray(hs.schema_servers) ? hs.schema_servers
+      : (Array.isArray(wire && wire.schema_servers) ? wire.schema_servers : []);
+    const totTok = Number(hs.total_schema_tokens || 0);
+    const totKb = Number(hs.total_schema_kb || 0);
+    const totSrv = Number(hs.total_servers || servers.length || 0);
+    const totTools = Number(hs.total_tools || 0);
+    const other = hs.other_servers;
+    if (!servers.length && totTok <= 0 && totKb <= 0) return "";
+    const chips = servers.map((s) => {
+      const name = String((s && s.server) || "mcp");
+      const tools = Number((s && s.tool_count) || 0);
+      const tok = Number((s && s.schema_tokens) || 0);
+      const kb = Number((s && s.schema_kb) || 0);
+      const tip = `${name}: ${tools} tools · ~${V9.fmtNum(tok)} tok · ${kb.toFixed(1)} KB${s && s.measured_runtime ? " (measured)" : ""}`;
+      return `<span class="v9-wire-client-item" title="${V9.escHtml(tip)}"><span>${V9.escHtml(name)} (${V9.fmtNum(tools)}t): ~${V9.fmtNum(tok)} tok · ${kb.toFixed(1)} KB</span></span>`;
     });
-    tbody.querySelectorAll(".v9-sub-rollup-btn").forEach((btn) => {
-      btn.addEventListener("click", () => {
-        const hadFocus = typeof document !== "undefined" && document.activeElement === btn;
-        V9.state.showUnregSubagents = !V9.state.showUnregSubagents;
-        renderSubagentTable(V9.state.bundle || b, rerenderFn);
-        if (hadFocus) tbody.querySelector?.(".v9-sub-rollup-btn")?.focus?.();
-      });
-    });
-    if (TS && table) {
-      TS.bindSortHeaders(table, "subagents", () => renderSubagentTable(V9.state.bundle || b, rerenderFn), () => regEntries.length);
+    if (other && Number(other.count || 0) > 0) {
+      chips.push(`<span class="v9-wire-client-item"><span>+${V9.fmtNum(other.count)} other (${V9.fmtNum(other.tool_count || 0)}t): ~${V9.fmtNum(other.schema_tokens || 0)} tok · ${Number(other.schema_kb || 0).toFixed(1)} KB</span></span>`);
     }
+    return `<div id="v9WireMeta" class="v9-wire-schemas">`
+      + `<div class="va-meta-inline v9-wrap-anywhere">tools/list schemas (${V9.fmtNum(totSrv)} servers · ${V9.fmtNum(totTools)} tools): ~${V9.fmtNum(totTok)} tok · ${totKb.toFixed(1)} KB</div>`
+      + (chips.length ? `<div class="v9-wire-clients">${chips.join("")}</div>` : "")
+      + `</div>`;
   }
 
   function renderWireSection(b) {
-    const wire = b.wire_telemetry || {};
+    const wire = (b && b.wire_telemetry) || {};
     const subEl = document.getElementById("v9WireSub");
     const clientHost = document.getElementById("v9WireClientHost");
     const callsHost = document.getElementById("v9WireCallsHost");
@@ -338,7 +240,8 @@
         </span>`).join("");
       clientHost.innerHTML = `
         <div class="v9-wire-clients">${items || `<span class="va-meta-inline">No client calls recorded yet.</span>`}</div>
-        <div class="va-meta-inline v9-wrap-anywhere">Protocol handshakes (excluded): ${hs.calls || 0} calls · ${V9.fmtBytes(hs.bytes || 0)} · tools/list ${(hs.tools_list_kb || 0).toFixed(1)} KB</div>`;
+        <div class="va-meta-inline v9-wrap-anywhere">Protocol handshakes (excluded): ${hs.calls || 0} calls · ${V9.fmtBytes(hs.bytes || 0)} · tools/list ${(hs.tools_list_kb || 0).toFixed(1)} KB</div>
+        ${renderWireSchemaHtml(wire)}`;
     }
     if (callsHost) {
       const recent = calls.slice(0, 15);
@@ -365,21 +268,16 @@
     if (b && b.project_scope && V9.ProjectView && V9.ProjectView.renderProjectHealthDrawer(b)) return;
     const titleEl = document.getElementById("v9HealthDrawerTitle");
     if (titleEl) titleEl.textContent = "Workstation Code Health, Routing & 3-2-1 Backup";
-    const ch = b.code_health || {};
-    const rt = b.routing_telemetry || {};
-    const bk = b.backup_321 || {};
+    const ch = (b && b.code_health) || {}, rt = (b && b.routing_telemetry) || {}, bk = (b && b.backup_321) || {};
     const mh = ch.modular_hygiene || {};
-    const sumEl = document.getElementById("v9HealthSummary");
-    const bodyEl = document.getElementById("v9HealthBody");
+    const sumEl = document.getElementById("v9HealthSummary"), bodyEl = document.getElementById("v9HealthBody");
     const over650 = Number(mh.violations_over_650 || 0);
-    if (sumEl) {
-      sumEl.textContent = `${mh.compliant_500 || 0}/${mh.total_modules || 0} <=500L · ${over650} >650L · Slots ${rt.active_slots || 0} · Backup ${bk.short_sha || "—"}`;
-    }
+    if (sumEl) sumEl.textContent = `${mh.compliant_500 || 0}/${mh.total_modules || 0} <=500L · ${over650} >650L · Slots ${rt.active_slots || 0} · Backup ${bk.short_sha || "—"}`;
     if (!bodyEl) return;
     const watch = Array.isArray(mh.watchlist_and_exceptions) ? mh.watchlist_and_exceptions.slice(0, 12) : [];
     bodyEl.innerHTML = `
       <div class="v9-health-strip" style="padding-block:0.5rem">
-        <span>Release: ${V9.escHtml((ch.version && ch.version.status_label) || b.version || "4.4.0")}</span>
+        <span>Release: ${V9.escHtml((ch.version && ch.version.status_label) || (b && b.version) || "4.4.0")}</span>
         <span>Praxis Symbols: ${(ch.polyglot_health && ch.polyglot_health.total_symbols) || 0}</span>
         <span>Pinned Slots: ${rt.active_slots || 0} (${rt.pinned_calls || 0} pinned / ${rt.auto_resolved_calls || 0} auto)</span>
         <span>3-2-1 Backup: ${V9.escHtml(bk.status_label || "—")} (${V9.escHtml(bk.age || "—")})</span>
@@ -398,7 +296,125 @@
       </div>`;
   }
 
-  const SHORT_MONTHS = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"];
+  function isAboveOrNearFold(el) {
+    if (!el || typeof el.getBoundingClientRect !== "function") return true;
+    const r = el.getBoundingClientRect();
+    if (!r || (r.top === 0 && r.bottom === 0 && r.height === 0)) return true;
+    const vh = Number((typeof window !== "undefined" && window.innerHeight) || 900);
+    return r.top <= vh + 240;
+  }
+
+  function getBelowFoldObserver() {
+    const IO = typeof IntersectionObserver === "function" ? IntersectionObserver
+      : (typeof window !== "undefined" && typeof window.IntersectionObserver === "function" ? window.IntersectionObserver : null);
+    if (!IO) return null;
+    if (hydrationState.io && hydrationState.ioCtor === IO) return hydrationState.io;
+    hydrationState.ioCtor = IO;
+    hydrationState.io = new IO((entries) => {
+      const curB = hydrationState.bundle;
+      if (!curB || (!V9.state?.passphrase && !V9.state?.demoMode)) return;
+      let needsChartSync = false;
+      (entries || []).forEach((entry) => {
+        if (!entry || (!entry.isIntersecting && !(entry.intersectionRatio > 0))) return;
+        const target = entry.target;
+        hydrationState.io?.unobserve?.(target);
+        const meta = hydrationMeta.get(target);
+        if (!meta) return;
+        meta.markHydrated();
+        if (curB) meta.hydrate(curB);
+        if (meta.hasChart) needsChartSync = true;
+      });
+      if (needsChartSync && curB && V9.Charts && typeof V9.Charts.renderAllCharts === "function") {
+        V9.Charts.renderAllCharts(curB);
+      }
+    }, { rootMargin: "240px" });
+    return hydrationState.io;
+  }
+
+  function resetHydration() {
+    const clr = (n) => { if (!n) return; n.removeAttribute?.("data-v9-below-fold"); if (!n.dataset) n.dataset = {}; n.dataset.v9Hydrated = "0"; };
+    hydrationState.bundle = null;
+    hydrationState.io?.disconnect?.();
+    hydrationState.io = null; hydrationState.ioCtor = null;
+    hydrationState.nodes.forEach(clr); hydrationState.nodes.clear();
+    if (typeof document !== "undefined") document.querySelectorAll?.("[data-v9-below-fold]")?.forEach(clr);
+  }
+
+  function scheduleBelowFoldGroup(spec, viewB, io) {
+    const el = spec.getEl();
+    if (el) hydrationState.nodes.add(el);
+    spec.nodes().forEach((n) => { if (n) hydrationState.nodes.add(n); });
+    const markHydrated = () => {
+      spec.nodes().forEach((n) => {
+        if (!n) return;
+        if (!n.dataset) n.dataset = {};
+        n.dataset.v9Hydrated = "1";
+        n.removeAttribute?.("data-v9-below-fold");
+      });
+    };
+    if (spec.forceSync && spec.forceSync(viewB)) {
+      io?.unobserve?.(el);
+      markHydrated();
+      spec.hydrate(viewB);
+      return;
+    }
+    if (spec.preShow) spec.preShow(el);
+    const cleared = spec.isCleared ? spec.isCleared() : false;
+    if (cleared && el && el.dataset) el.dataset.v9Hydrated = "0";
+    const alreadyHydrated = Boolean(el && el.dataset && el.dataset.v9Hydrated === "1");
+    if (!io || !el || alreadyHydrated || isAboveOrNearFold(el)) {
+      io?.unobserve?.(el);
+      markHydrated();
+      spec.hydrate(viewB);
+      return;
+    }
+    if (!el.dataset) el.dataset = {};
+    el.dataset.v9Hydrated = "0";
+    el.setAttribute?.("data-v9-below-fold", "1");
+    hydrationMeta.set(el, { hydrate: spec.hydrate, markHydrated, hasChart: spec.hasChart });
+    io.observe(el);
+  }
+
+  function hydrateBelowFoldSections(viewB) {
+    hydrationState.bundle = viewB;
+    const io = getBelowFoldObserver();
+    const get = (id) => document.getElementById(id);
+    const secPair = get("v9SecondaryPair"), cadCard = get("v9CadenceCard"), billCard = get("v9BillingCard");
+    const wireCard = get("v9WireCard"), healthCard = get("v9HealthCard") || get("v9HealthDrawer"), errCard = get("v9ErrorsCard");
+    const groups = [
+      {
+        getEl: () => errCard,
+        nodes: () => [errCard],
+        hasChart: true,
+        forceSync: (b) => !b || !b.error_summary || Boolean(b.project_scope),
+        preShow: (el) => el?.classList?.remove?.("hidden"),
+        isCleared: () => Boolean(errCard && errCard.innerHTML === ""),
+        hydrate: (b) => V9.ErrorsCard?.render?.(b),
+      },
+      {
+        getEl: () => secPair || billCard || cadCard,
+        nodes: () => [secPair, cadCard, billCard],
+        hasChart: true,
+        isCleared: () => Boolean(document.getElementById("v9BillingBody")?.innerHTML === ""),
+        hydrate: (b) => V9.Billing?.renderBillingCard?.(b),
+      },
+      {
+        getEl: () => wireCard,
+        nodes: () => [wireCard],
+        hasChart: true,
+        isCleared: () => Boolean(document.getElementById("v9WireClientHost")?.innerHTML === ""),
+        hydrate: (b) => renderWireSection(b),
+      },
+      {
+        getEl: () => healthCard,
+        nodes: () => [healthCard],
+        hasChart: false,
+        isCleared: () => Boolean(document.getElementById("v9HealthBody")?.innerHTML === ""),
+        hydrate: (b) => renderHealthSection(b),
+      },
+    ];
+    groups.forEach((spec) => scheduleBelowFoldGroup(spec, viewB, io));
+  }
 
   function parseIsoParts(iso) {
     const m = /^(\d{4})-(\d{2})-(\d{2})/.exec(String(iso || ""));
@@ -407,11 +423,10 @@
   }
 
   function formatShortSpan(startIso, endIso) {
-    const s = parseIsoParts(startIso);
-    const e = parseIsoParts(endIso);
+    const s = parseIsoParts(startIso), e = parseIsoParts(endIso);
     if (!s || !e) return "";
-    const sm = SHORT_MONTHS[s.m - 1] || "";
-    const em = SHORT_MONTHS[e.m - 1] || "";
+    const sm = SHORT_MONTHS[s.m - 1] || "", em = SHORT_MONTHS[e.m - 1] || "";
+    if (s.y === e.y && s.m === e.m && s.d === e.d) return `${sm} ${s.d}`;
     if (s.y === e.y && s.m === e.m) return `${sm} ${s.d}–${e.d}`;
     return `${sm} ${s.d}–${em} ${e.d}`;
   }
@@ -422,9 +437,7 @@
     const off = p.offset != null ? Number(p.offset) : Number(V9.state.offset || 0);
     const span = formatShortSpan(p.start_date, p.end_date);
     const lbl = String(p.label || "").trim();
-    let longPrefix = lbl || "Window";
-    let shortPrefix = longPrefix;
-
+    let longPrefix = lbl || "Window", shortPrefix = longPrefix;
     if (hm === "rolling") {
       if (tf === "month") { longPrefix = off === 0 ? "Last 30d" : "30d"; shortPrefix = "30d"; }
       else if (tf === "quarter") { longPrefix = off === 0 ? "Last 90d" : "90d"; shortPrefix = "90d"; }
@@ -445,23 +458,28 @@
   }
 
   function renderAnalytics(b, rerenderFn, actions) {
+    const viewB = applyYtdTrim(b);
+    syncYtdTrimButton(b, rerenderFn, actions);
     if (V9.CatalogBanner && V9.CatalogBanner.render) {
-      V9.CatalogBanner.render(b, { onReload: actions && actions.reloadStats });
+      V9.CatalogBanner.render(viewB, { onReload: actions && actions.reloadStats });
     }
-    renderKpiCards(b);
-    if (V9.ErrorsCard && V9.ErrorsCard.render) V9.ErrorsCard.render(b);
-    renderModelTable(b, rerenderFn);
-    renderSubagentTable(b, rerenderFn);
-    if (V9.Billing && V9.Billing.renderBillingCard) V9.Billing.renderBillingCard(b);
+    renderKpiCards(viewB);
+    V9.WorkloadTables?.renderModelSection?.(viewB, rerenderFn);
+    V9.WorkloadTables?.renderSubagentSection?.(viewB, rerenderFn);
     if (V9.ProjectView && V9.ProjectView.renderProjectsOrSessionsCard) {
-      V9.ProjectView.renderProjectsOrSessionsCard(b, actions || {});
+      V9.ProjectView.renderProjectsOrSessionsCard(viewB, actions || {});
     }
-    renderWireSection(b);
-    renderHealthSection(b);
+    syncCadenceTags(viewB);
+    if (V9.QuotaCaret && typeof V9.QuotaCaret.bindCaretToggle === "function") {
+      V9.QuotaCaret.bindCaretToggle(() => {
+        const raw = (V9.state && V9.state.bundle) || b;
+        if (V9.Charts && typeof V9.Charts.renderAllCharts === "function") V9.Charts.renderAllCharts(applyYtdTrim(raw));
+      });
+    }
+    hydrateBelowFoldSections(viewB);
     const heatHdr = document.getElementById("v9HeatHeading");
-    if (heatHdr) heatHdr.textContent = (b && b.project_scope) ? "Project Activity Heatmap" : "Activity Heatmap";
-    const p = b.period || {};
-    const fmt = formatPeriodLabels(p);
+    if (heatHdr) heatHdr.textContent = (viewB && viewB.project_scope) ? "Project Activity Heatmap" : "Activity Heatmap";
+    const fmt = formatPeriodLabels((viewB && viewB.period) || {});
     const trigLabel = document.getElementById("v9PeriodTriggerLabel");
     const trigBtn = document.getElementById("v9PeriodPickerBtn");
     if (trigLabel) {
@@ -470,5 +488,10 @@
     if (trigBtn) trigBtn.title = fmt.fullTitle;
   }
 
-  V9.Analytics = { renderAnalytics, renderKpiCards, renderBootSummary, formatResetCountdown, formatSnapshotAge };
+  V9.Analytics = {
+    renderAnalytics, renderKpiCards, renderBootSummary,
+    formatResetCountdown, formatSnapshotAge, applyYtdTrim,
+    formatShortSpan, formatPeriodLabels, syncCadenceTags,
+    renderWireSection, renderHealthSection, resetHydration,
+  };
 })();

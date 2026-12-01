@@ -213,7 +213,7 @@ def empty_stream_drops_summary() -> dict[str, Any]:
 
 def summarize_stream_drops(
     drop_events: list[dict[str, Any]], *, db_convs: dict[str, dict[str, Any]] | None = None,
-    specs_map: dict[str, dict[str, Any]] | None = None, recent_limit: int = 20,
+    specs_map: dict[str, dict[str, Any]] | None = None, recent_limit: int = 25,
 ) -> dict[str, Any]:
     """Aggregate stream drop events by infrastructure hop, token waste, and recent occurrences."""
     hop_counts: dict[str, int] = {k: 0 for k in HOP_KEYS}
@@ -403,7 +403,7 @@ def _format_error_summary_payload(
         "last_24h": {"total_errors": err_24h, "by_category": cnt_24h},
         "last_7d": {"total_errors": err_7d, "by_category": cnt_7d},
         "daily_stacked": daily_stacked, "by_category": by_category, "by_model": by_model,
-        "canceled_interrupted": canc, "stream_drops": summarize_stream_drops(win_drop_evs, db_convs=db_convs, specs_map=specs),
+        "canceled_interrupted": canc, "stream_drops": summarize_stream_drops(win_drop_evs, db_convs=db_convs, specs_map=specs, recent_limit=25),
     }
 
 

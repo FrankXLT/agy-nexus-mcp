@@ -269,6 +269,7 @@ vm.runInNewContext(fs.readFileSync("web/v9/v9_burndown.js", "utf-8"), ctx);
 vm.runInNewContext(fs.readFileSync("web/v9/v9_budget_limits.js", "utf-8"), ctx);
 vm.runInNewContext(fs.readFileSync("web/v9/v9_live_quota.js", "utf-8"), ctx);
 vm.runInNewContext(fs.readFileSync("web/v9/v9_heatmap.js", "utf-8"), ctx);
+vm.runInNewContext(fs.readFileSync("web/v9/v9_workload_tables.js", "utf-8"), ctx);
 vm.runInNewContext(fs.readFileSync("web/v9/v9_analytics.js", "utf-8"), ctx);
 
 const HM = ctx.window.AgyV9.Heatmap;
@@ -371,19 +372,23 @@ assert.ok(!kpiGrid.innerHTML.includes("Quota &amp; Resets"), "Quota & Resets mus
 assert.ok(kpiGrid.innerHTML.includes("Pool Split") && kpiGrid.innerHTML.includes("Target 90/10"));
 assert.ok(kpiGrid.innerHTML.includes("G 90%</span>") && kpiGrid.innerHTML.includes("P 10%</span>"));
 assert.ok(kpiGrid.innerHTML.includes('class="v9-split-target-pin" style="inset-inline-start:90.0%"'));
-assert.ok(kpiGrid.innerHTML.includes("Carbon 4 · Ultra 20x · 429s: 0"));
+const valueTileHtml = kpiGrid.innerHTML.split('data-tile="value"')[1].split('data-tile="pool_split"')[0];
+const splitTileHtml = kpiGrid.innerHTML.split('data-tile="pool_split"')[1];
+assert.ok(valueTileHtml.includes("Estimated API Value") && valueTileHtml.includes("Ultra 20x"));
+assert.ok(splitTileHtml.includes("7d:") && splitTileHtml.includes("429s: 0") && !splitTileHtml.includes("Ultra 20x"));
 assert.ok(liveQuotaCard.innerHTML.includes("Live Quota &amp; Burndown") && liveQuotaCard.innerHTML.includes(">OK<"));
 assert.ok(!liveQuotaCard.innerHTML.includes("v9-qr-prog") && liveQuotaCard.innerHTML.includes('data-state="nominal"'));
 assert.ok(liveQuotaCard.innerHTML.includes("5-Hour Pacer") && liveQuotaCard.innerHTML.includes("7-Day Pacer"));
-assert.ok(liveQuotaCard.innerHTML.includes("Google Pool") && liveQuotaCard.innerHTML.includes("85% left"));
-assert.ok(liveQuotaCard.innerHTML.includes("Partner 5h: Standby") && liveQuotaCard.innerHTML.includes("100% left · Standby"));
+assert.ok(liveQuotaCard.innerHTML.includes("Google Pool") && liveQuotaCard.innerHTML.includes("85% ·"));
+assert.ok(liveQuotaCard.innerHTML.includes("Partner Pool") && liveQuotaCard.innerHTML.includes("100% left") && !liveQuotaCard.innerHTML.includes("Standby"));
 assert.ok(modelTbody.innerHTML.includes("Partner · 100") && !modelTbody.innerHTML.includes("Partner 1x"));
 const bStandby = JSON.parse(JSON.stringify(bundleCoolAndWarm)); bStandby.quota_and_pools.pools.claude.bucket_weekly.has_active_reset = false;
 bStandby.pool_split_recent.live = false;
 AN.renderKpiCards(bStandby);
 LQ.render(bStandby);
 assert.ok(!kpiGrid.innerHTML.includes("v9-split-recent"), "Live split markers must hide when pool_split_recent.live is false");
-assert.strictEqual((liveQuotaCard.innerHTML.match(/100% left · Standby/g) || []).length, 2);
+assert.strictEqual((liveQuotaCard.innerHTML.match(/100% left/g) || []).length, 2);
+assert.ok(!liveQuotaCard.innerHTML.includes("Standby"), "Standby label must be removed in Checkpoint 3");
 assertNoLegacyPacing(kpiGrid.innerHTML + liveQuotaCard.innerHTML);
 
 ctx.window.AgyV9.state.metric = "cost";
@@ -405,14 +410,21 @@ bundlePartnerActive.quota_and_pools.pools.claude.bucket_weekly.remaining_pct = 8
 AN.renderKpiCards(bundlePartnerActive);
 LQ.render(bundlePartnerActive);
 assert.ok(kpiGrid.innerHTML.includes("Target 75/25") && kpiGrid.innerHTML.includes('inset-inline-start:75.0%'));
-assert.ok(liveQuotaCard.innerHTML.includes(">OK<") && liveQuotaCard.innerHTML.includes("82% left"));
+assert.ok(liveQuotaCard.innerHTML.includes(">OK<") && liveQuotaCard.innerHTML.includes("82% ·"));
 assertNoLegacyPacing(kpiGrid.innerHTML + liveQuotaCard.innerHTML);
 
 const bundleLow = JSON.parse(JSON.stringify(bundleCoolAndWarm));
-bundleLow.quota_and_pools.pools.google.bucket_5h.used_pct = 82.0;
-bundleLow.quota_and_pools.pools.google.bucket_5h.remaining_pct = 18.0;
+bundleLow.quota_and_pools.pools.google.bucket_5h.used_pct = 78.0;
+bundleLow.quota_and_pools.pools.google.bucket_5h.remaining_pct = 22.0;
 LQ.render(bundleLow);
 assert.ok(liveQuotaCard.innerHTML.includes(">LOW LEFT<") && liveQuotaCard.innerHTML.includes('data-state="warn"'));
+assertNoLegacyPacing(liveQuotaCard.innerHTML);
+
+const bundleLow18 = JSON.parse(JSON.stringify(bundleCoolAndWarm));
+bundleLow18.quota_and_pools.pools.google.bucket_5h.used_pct = 82.0;
+bundleLow18.quota_and_pools.pools.google.bucket_5h.remaining_pct = 18.0;
+LQ.render(bundleLow18);
+assert.ok(liveQuotaCard.innerHTML.includes(">NEAR LIMIT<") && liveQuotaCard.innerHTML.includes('data-state="fault"'));
 assertNoLegacyPacing(liveQuotaCard.innerHTML);
 
 const bundleNear = JSON.parse(JSON.stringify(bundleCoolAndWarm));

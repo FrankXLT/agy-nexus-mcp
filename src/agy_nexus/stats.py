@@ -404,7 +404,7 @@ def _assemble_stats_output(
         "workspace_series": series_pkg["workspace_series"], "subagent_series": series_pkg["subagent_series"],
         "project_hierarchy": p_hier, "heatmap_series": heatmap_series, "hourly_whiskers": hourly_whiskers,
         "billing_comparison": billing_cmp, "usage_calibrator": cal_summary, "model_drift_status": drift_status,
-        "wire_telemetry": get_wire_telemetry_summary(bg_dir, limit=15),
+        "wire_telemetry": get_wire_telemetry_summary(bg_dir, limit=15, data_dir=base_data),
         "routing_telemetry": tree_bundle.get("routing_telemetry", {}), "backup_321": tree_bundle.get("backup_321", {}),
         "code_health": get_code_health_summary(bg_dir=bg_dir),
     }

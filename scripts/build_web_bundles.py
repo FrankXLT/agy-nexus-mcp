@@ -24,17 +24,18 @@ BUNDLE_SPECS: tuple[tuple[str, str, tuple[str, ...]], ...] = (
         "web/v9/v9_layers.css", "web/v9/vendor/quiet-ui-tokens.css", "web/v9/vendor/quiet-evidence-bundle.css",
         "web/v9/v9_palettes.css", "web/v9/v9_shell.css", "web/v9/v9_rail.css", "web/v9/v9_analytics.css",
         "web/v9/v9_quota_cards.css", "web/v9/v9_live_quota.css", "web/v9/v9_workspace.css",
-        "web/v9/v9_tables_and_rail.css", "web/v9/v9_catalog_banner.css", "web/v9/v9_settings.css",
-        "web/v9/v9_relay.css",
+        "web/v9/v9_tables_and_rail.css", "web/v9/v9_tables_singleline.css", "web/v9/v9_errors_drawer.css",
+        "web/v9/v9_catalog_banner.css", "web/v9/v9_settings.css", "web/v9/v9_relay.css",
     )),
     ("v9_studio_js", "js", (
         "web/v9/v9_state.js", "web/v9/v9_table_sort.js", "web/v9/v9_spark_bars.js",
         "web/v9/v9_caliper_bars.js", "web/v9/v9_demo_docs.js", "web/v9/v9_demo_quota.js",
         "web/v9/v9_demo_recent.js", "web/v9/v9_demo_adapter.js", "web/v9/v9_catalog_banner.js",
-        "web/v9/v9_billing.js", "web/v9/v9_burndown.js", "web/v9/v9_charts.js", "web/v9/v9_heatmap.js",
-        "web/v9/v9_quota_cards.js", "web/v9/v9_budget_limits.js", "web/v9/v9_settings.js",
-        "web/v9/v9_about_modal.js", "web/v9/v9_errors_card.js", "web/v9/v9_live_quota.js",
-        "web/v9/v9_project_view.js", "web/v9/v9_analytics.js", "web/v9/v9_hierarchy.js",
+        "web/v9/v9_billing.js", "web/v9/v9_burndown.js", "web/v9/v9_quota_caret.js", "web/v9/v9_charts.js",
+        "web/v9/v9_heatmap.js", "web/v9/v9_quota_cards.js", "web/v9/v9_budget_limits.js",
+        "web/v9/v9_settings.js", "web/v9/v9_about_modal.js", "web/v9/v9_errors_drawer.js",
+        "web/v9/v9_errors_card.js", "web/v9/v9_live_quota.js", "web/v9/v9_project_view.js",
+        "web/v9/v9_workload_tables.js", "web/v9/v9_analytics.js", "web/v9/v9_hierarchy.js",
         "web/v9/v9_markdown.js", "web/v9/v9_workspace.js", "web/v9/v9_gallery.js",
         "web/v9/v9_lightbox.js", "web/v9/v9_relay_helpers.js", "web/v9/v9_relay.js", "web/v9/v9_app.js",
     )),
@@ -369,9 +370,12 @@ def check_bundles(built: dict[str, dict[str, Any]], allow_partial: bool) -> int:
             except RuntimeError as exc:
                 errors.append(str(exc))
 
-    for target, rewriter in ((V9_DIR / "index.html", rewrite_html_markers), (WEB_DIR / "index.html", rewrite_html_markers), (WEB_DIR / "sw.js", rewrite_sw_markers)):
+    v9_html, web_html, sw_path = V9_DIR / "index.html", WEB_DIR / "index.html", WEB_DIR / "sw.js"
+    for target, rewriter in ((v9_html, rewrite_html_markers), (web_html, rewrite_html_markers), (sw_path, rewrite_sw_markers)):
         if target.is_file() and rewriter(orig := target.read_text(encoding="utf-8"), built) != orig:
             errors.append(f"Out-of-date bundle markers in {target.relative_to(REPO_ROOT)}")
+    if v9_html.is_file() and web_html.is_file() and v9_html.read_text(encoding="utf-8") != web_html.read_text(encoding="utf-8"):
+        errors.append("web/index.html does not match web/v9/index.html")
 
     if errors:
         for err in errors:
@@ -398,10 +402,19 @@ def write_bundles(built: dict[str, dict[str, Any]], allow_partial: bool) -> int:
         print(f"[build_web_bundles] wrote {info['rel_path']} ({info['bytes']} B, {len(info['sources'])} sources)")
 
     MANIFEST_PATH.write_text(_manifest_payload(built, allow_partial), encoding="utf-8")
-    for target, rewriter in ((V9_DIR / "index.html", rewrite_html_markers), (WEB_DIR / "index.html", rewrite_html_markers), (WEB_DIR / "sw.js", rewrite_sw_markers)):
-        if target.is_file() and (updated := rewriter(orig := target.read_text(encoding="utf-8"), built)) != orig:
-            target.write_text(updated, encoding="utf-8")
-            print(f"[build_web_bundles] updated markers in {target.relative_to(REPO_ROOT)}")
+    v9_html, web_html, sw_path = V9_DIR / "index.html", WEB_DIR / "index.html", WEB_DIR / "sw.js"
+    if v9_html.is_file():
+        orig_v9 = v9_html.read_text(encoding="utf-8")
+        updated_v9 = rewrite_html_markers(orig_v9, built)
+        if updated_v9 != orig_v9:
+            v9_html.write_text(updated_v9, encoding="utf-8")
+            print(f"[build_web_bundles] updated markers in {v9_html.relative_to(REPO_ROOT)}")
+        if not web_html.is_file() or web_html.read_text(encoding="utf-8") != updated_v9:
+            web_html.write_text(updated_v9, encoding="utf-8")
+            print(f"[build_web_bundles] synced {web_html.relative_to(REPO_ROOT)} from {v9_html.relative_to(REPO_ROOT)}")
+    if sw_path.is_file() and (updated_sw := rewrite_sw_markers(orig_sw := sw_path.read_text(encoding="utf-8"), built)) != orig_sw:
+        sw_path.write_text(updated_sw, encoding="utf-8")
+        print(f"[build_web_bundles] updated markers in {sw_path.relative_to(REPO_ROOT)}")
     return 0
 
 
