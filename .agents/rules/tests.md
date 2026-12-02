@@ -14,7 +14,7 @@ description: Test suite hygiene, mid-wave targeted pytest vs closeout full sweep
    - Reserve the full `pytest` regression sweep (plus `ag_bridge.py --self-test` and `python3 -m agy_nexus.tools_praxis --self-test`) for closeout via `flash-auditor`.
 
 3. **MCP Token Gate Parity**
-   - Maintain MCP Token Gate schema ceiling and description-budget checks across both servers: **Nexus (15 tools)** and **Praxis (11 tools)**.
+   - Maintain MCP Token Gate schema ceiling and description-budget checks across both servers: **Nexus (15 tools)** and **Praxis (13 tools)**.
 
 4. **Hermetic Fixture Isolation**
    - Use isolated `tmp_path` and `monkeypatch` fixtures for all filesystem, env, and database tests; never read or mutate live user directories or `~/.gemini/` state.

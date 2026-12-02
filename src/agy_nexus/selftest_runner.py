@@ -126,9 +126,10 @@ def _test_stats_and_http_routes(test_secret: str, test_phrase: str = "", expecte
         r_praxis = tc.post(f"/praxis/{praxis_tok}/mcp", json={"jsonrpc": "2.0", "id": 1, "method": "tools/list"})
         r_poly = tc.post(f"/polyglot/{poly_tok}/mcp", json={"jsonrpc": "2.0", "id": 1, "method": "tools/list"})
         praxis_tools = [t["name"] for t in r_praxis.json()["result"]["tools"]]
-        assert r_praxis.status_code == 200 and r_poly.status_code == 200 and len(praxis_tools) == 11
+        assert r_praxis.status_code == 200 and r_poly.status_code == 200 and len(praxis_tools) == 13
         assert "praxis_claim_handoff" in praxis_tools and "polyglot_map" in praxis_tools and "praxis_review_bundle" in praxis_tools
         assert "praxis_read_relay" in praxis_tools and "praxis_mark_relay" in praxis_tools and "praxis_post_relay" in praxis_tools
+        assert "praxis_visual_audit" in praxis_tools and "praxis_cloud_plan" in praxis_tools
         r_nex = tc.post(f"/{test_secret}/mcp", json={"jsonrpc": "2.0", "id": 1, "method": "tools/list"})
         nex_tools = [t["name"] for t in r_nex.json()["result"]["tools"]]
         assert r_nex.status_code == 200 and len(nex_tools) == 15 and "polyglot_map" not in nex_tools and len(r_nex.content) < 20_000
@@ -140,7 +141,7 @@ def _test_stats_and_http_routes(test_secret: str, test_phrase: str = "", expecte
         "v9/v9_caliper_bars.js", "v9/v9_demo_docs.js", "v9/v9_demo_quota.js", "v9/v9_demo_recent.js",
         "v9/v9_demo_adapter.js", "v9/v9_catalog_banner.js", "v9/v9_billing.js", "v9/v9_burndown.js",
         "v9/v9_charts.js", "v9/v9_heatmap.js", "v9/v9_quota_cards.js", "v9/v9_budget_limits.js",
-        "v9/v9_settings.js", "v9/v9_about_modal.js", "v9/v9_errors_card.js", "v9/v9_live_quota.js",
+        "v9/v9_settings.js", "v9/v9_about_modal.js", "v9/v9_errors_card.js", "v9/v9_efficiency_card.js", "v9/v9_live_quota.js",
         "v9/v9_analytics.js", "v9/v9_project_view.js", "v9/v9_hierarchy.js", "v9/v9_markdown.js",
         "v9/v9_workspace.js", "v9/v9_gallery.js", "v9/v9_lightbox.js", "v9/v9_relay_helpers.js",
         "v9/v9_relay.js", "v9/v9_app.js",

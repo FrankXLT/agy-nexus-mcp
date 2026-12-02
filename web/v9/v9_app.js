@@ -90,7 +90,7 @@
     V9.Charts?.disposeAll?.(); V9.LiveQuota?.dispose?.(); V9.DemoQuota?.resetLimits?.(); V9.Lightbox?.reset?.(); V9.Gallery?.reset?.();
     if (window.GallerySelect) { window.GallerySelect.clearSelection(); window.GallerySelect.cleanupGestures(); }
     V9.Workspace?.resetSensitiveState?.(); V9.Hierarchy?.reset?.(); V9.Relay?.reset?.();
-    ["v9CatalogAlertHost", "v9LiveAlertsHost", "v9CatalogDiffBody", "v9KpiGrid", "v9LiveQuotaCard", "v9HeatHost", "v9ModelTableBody", "v9SubagentTableBody", "v9ProjTableWrap", "v9WireClientHost", "v9WireCallsHost", "v9HealthBody", "v9HeatSummary", "v9ModelPlotSub", "v9SubPlotSub", "v9ProjPlotSub", "v9ProjFoot", "v9CadenceSub", "v9CadenceFoot", "v9BillingBody", "v9BillingSub", "v9BillingFoot", "v9WireSub", "v9HealthSummary", "v9PeriodTriggerLabel", "v9ErrorsCard"].forEach((id) => {
+    ["v9CatalogAlertHost", "v9LiveAlertsHost", "v9CatalogDiffBody", "v9KpiGrid", "v9LiveQuotaCard", "v9HeatHost", "v9ModelTableBody", "v9SubagentTableBody", "v9ProjTableWrap", "v9WireClientHost", "v9WireCallsHost", "v9HealthBody", "v9HeatSummary", "v9ModelPlotSub", "v9SubPlotSub", "v9ProjPlotSub", "v9ProjFoot", "v9CadenceSub", "v9CadenceFoot", "v9BillingBody", "v9BillingSub", "v9BillingFoot", "v9WireSub", "v9HealthSummary", "v9PeriodTriggerLabel", "v9ErrorsCard", "v9EfficiencyCard"].forEach((id) => {
       const el = document.getElementById(id); if (el) el.innerHTML = "";
     });
     const inp = document.getElementById("v9PassInput"); if (inp) { inp.value = ""; inp.removeAttribute?.("aria-invalid"); }

@@ -23,7 +23,7 @@ BUNDLE_SPECS: tuple[tuple[str, str, tuple[str, ...]], ...] = (
     ("v9_studio_css", "css", (
         "web/v9/v9_layers.css", "web/v9/vendor/quiet-ui-tokens.css", "web/v9/vendor/quiet-evidence-bundle.css",
         "web/v9/v9_palettes.css", "web/v9/v9_shell.css", "web/v9/v9_rail.css", "web/v9/v9_analytics.css",
-        "web/v9/v9_quota_cards.css", "web/v9/v9_live_quota.css", "web/v9/v9_workspace.css",
+        "web/v9/v9_quota_cards.css", "web/v9/v9_efficiency_card.css", "web/v9/v9_live_quota.css", "web/v9/v9_workspace.css",
         "web/v9/v9_tables_and_rail.css", "web/v9/v9_tables_singleline.css", "web/v9/v9_errors_drawer.css",
         "web/v9/v9_catalog_banner.css", "web/v9/v9_settings.css", "web/v9/v9_passkeys.css",
         "web/v9/v9_notifications.css", "web/v9/v9_relay.css",
@@ -35,11 +35,12 @@ BUNDLE_SPECS: tuple[tuple[str, str, tuple[str, ...]], ...] = (
         "web/v9/v9_billing.js", "web/v9/v9_burndown.js", "web/v9/v9_quota_caret.js", "web/v9/v9_charts.js",
         "web/v9/v9_heatmap.js", "web/v9/v9_quota_cards.js", "web/v9/v9_budget_limits.js",
         "web/v9/v9_settings.js", "web/v9/v9_about_modal.js", "web/v9/v9_errors_drawer.js",
-        "web/v9/v9_errors_card.js", "web/v9/v9_live_quota.js", "web/v9/v9_project_view.js",
-        "web/v9/v9_workload_tables.js", "web/v9/v9_analytics.js", "web/v9/v9_hierarchy.js",
-        "web/v9/v9_markdown.js", "web/v9/v9_workspace.js", "web/v9/v9_gallery.js",
-        "web/v9/v9_lightbox.js", "web/v9/v9_relay_helpers.js", "web/v9/v9_relay.js",
-        "web/v9/v9_passkeys.js", "web/v9/v9_notifications.js", "web/v9/v9_app.js",
+        "web/v9/v9_errors_card.js", "web/v9/v9_live_quota.js", "web/v9/v9_efficiency_card.js",
+        "web/v9/v9_project_view.js", "web/v9/v9_workload_tables.js", "web/v9/v9_analytics.js",
+        "web/v9/v9_hierarchy.js", "web/v9/v9_markdown.js", "web/v9/v9_workspace.js",
+        "web/v9/v9_gallery.js", "web/v9/v9_lightbox.js", "web/v9/v9_relay_helpers.js",
+        "web/v9/v9_relay.js", "web/v9/v9_passkeys.js", "web/v9/v9_notifications.js",
+        "web/v9/v9_app.js",
     )),
 )
 

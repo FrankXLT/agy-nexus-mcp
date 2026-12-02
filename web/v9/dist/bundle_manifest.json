@@ -26,12 +26,12 @@
       "web_path": "/web/v9/dist/v9_gallery_tools.cc494492.min.js"
     },
     "v9_studio_css": {
-      "bytes": 270252,
+      "bytes": 274701,
       "ext": "css",
-      "filename": "v9_studio_css.b2edc9a8.min.css",
-      "hash": "b2edc9a8",
-      "rel_path": "v9/dist/v9_studio_css.b2edc9a8.min.css",
-      "sha256": "b2edc9a864f3c9169a425aa7497b1bc581e5521df014b5a0e3fbeed8b49dd775",
+      "filename": "v9_studio_css.951b5acc.min.css",
+      "hash": "951b5acc",
+      "rel_path": "v9/dist/v9_studio_css.951b5acc.min.css",
+      "sha256": "951b5accb0f6b0ba390c958e450c26cd84faac2bdcb34eb83743e7fc00293698",
       "sources": [
         "web/v9/v9_layers.css",
         "web/v9/vendor/quiet-ui-tokens.css",
@@ -41,6 +41,7 @@
         "web/v9/v9_rail.css",
         "web/v9/v9_analytics.css",
         "web/v9/v9_quota_cards.css",
+        "web/v9/v9_efficiency_card.css",
         "web/v9/v9_live_quota.css",
         "web/v9/v9_workspace.css",
         "web/v9/v9_tables_and_rail.css",
@@ -52,15 +53,15 @@
         "web/v9/v9_notifications.css",
         "web/v9/v9_relay.css"
       ],
-      "web_path": "/web/v9/dist/v9_studio_css.b2edc9a8.min.css"
+      "web_path": "/web/v9/dist/v9_studio_css.951b5acc.min.css"
     },
     "v9_studio_js": {
-      "bytes": 712036,
+      "bytes": 735672,
       "ext": "js",
-      "filename": "v9_studio_js.2e84fc0b.min.js",
-      "hash": "2e84fc0b",
-      "rel_path": "v9/dist/v9_studio_js.2e84fc0b.min.js",
-      "sha256": "2e84fc0b56d03fd97ad1d592bcaf90f29c66e296ba594f3f1fa63ed7b3584ab6",
+      "filename": "v9_studio_js.258924cc.min.js",
+      "hash": "258924cc",
+      "rel_path": "v9/dist/v9_studio_js.258924cc.min.js",
+      "sha256": "258924cc8a0f35cb95c2255ed6c8ee6e8a042b5ebb3f040ba63183efdf580cc7",
       "sources": [
         "web/v9/v9_state.js",
         "web/v9/v9_table_sort.js",
@@ -83,6 +84,7 @@
         "web/v9/v9_errors_drawer.js",
         "web/v9/v9_errors_card.js",
         "web/v9/v9_live_quota.js",
+        "web/v9/v9_efficiency_card.js",
         "web/v9/v9_project_view.js",
         "web/v9/v9_workload_tables.js",
         "web/v9/v9_analytics.js",
@@ -97,7 +99,7 @@
         "web/v9/v9_notifications.js",
         "web/v9/v9_app.js"
       ],
-      "web_path": "/web/v9/dist/v9_studio_js.2e84fc0b.min.js"
+      "web_path": "/web/v9/dist/v9_studio_js.258924cc.min.js"
     },
     "v9_vendor": {
       "bytes": 1160500,

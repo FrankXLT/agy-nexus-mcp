@@ -36,7 +36,7 @@
     })();
   </script>
   <!-- AGY_BUNDLE_CSS -->
-  <link rel="stylesheet" href="/web/v9/dist/v9_studio_css.b2edc9a8.min.css?v=4.4.0" />
+  <link rel="stylesheet" href="/web/v9/dist/v9_studio_css.951b5acc.min.css?v=4.4.0" />
   <!-- /AGY_BUNDLE_CSS -->
 </head>
 <body>
@@ -204,7 +204,7 @@
             <div class="v9-card-head"><h2 id="v9HeatHeading" class="v9-card-title">Activity Heatmap</h2><div class="v9-analytics-bar-grp"><span id="v9HeatSummary" class="v9-card-sub"></span><button type="button" id="v9HeatWeeksBtn" class="v9-ghost-btn v9-ghost-btn-sm hidden">26w / 53w</button></div></div>
             <div id="v9HeatHost" class="v9-heat-outer"></div>
           </section>
-
+          <article id="v9EfficiencyCard" class="va-card v9-card v9-eff-card" aria-labelledby="v9EfficiencyTitle"></article>
           <div class="v9-daily-stack" id="v9DailyStack" data-plot-align="daily-column" aria-label="Daily workload timelines">
             <article id="v9ModelCard" class="va-card v9-card" aria-labelledby="v9ModelPlotTitle">
               <div class="v9-card-head"><div class="v9-analytics-bar-grp"><h2 id="v9ModelPlotTitle" class="v9-card-title">Model Workload <span id="v9ModelCadenceTag" class="v9-cadence-tag">(Daily)</span></h2>
@@ -225,7 +225,7 @@
               <div id="v9SubagentChart" class="v9-echarts-host v9-echarts-host-daily"></div>
               <div id="v9SubagentTableLegend"></div>
               <div class="va-table-wrap v9-table-scroll" tabindex="0" role="region" aria-label="Subagent role summary">
-                <table class="v9-table booktabs" data-v9-table="subagents"><thead id="v9SubagentTableHead"><tr><th scope="col">Role</th><th scope="col">Share · 5h/7d</th><th scope="col" class="num">Runs</th><th scope="col" class="num">Est $</th><th scope="col" class="num v9-col-secondary">Steps / Run</th><th scope="col" class="v9-col-secondary">Model</th><th scope="col" class="num v9-col-secondary">Tokens</th></tr></thead><tbody id="v9SubagentTableBody"></tbody></table>
+                <table class="v9-table booktabs" data-v9-table="subagents"><thead id="v9SubagentTableHead"><tr><th scope="col">Role</th><th scope="col">Share · 5h/7d</th><th scope="col" class="num">Runs</th><th scope="col" class="num">Est $</th><th scope="col" class="num v9-col-secondary">Steps / Run</th><th scope="col" class="v9-col-secondary">Model</th><th scope="col" class="num v9-col-secondary">Tokens</th><th scope="col" data-col="clean" class="num v9-col-secondary">Mode / Clean</th><th scope="col" data-col="efficiency" class="num v9-col-secondary">Edits / Read</th></tr></thead><tbody id="v9SubagentTableBody"></tbody></table>
               </div>
             </article>
             <article id="v9ProjCard" class="va-card v9-card" aria-labelledby="v9ProjPlotTitle">
@@ -492,7 +492,7 @@
   <script src="/web/v9/dist/v9_vendor.6e33bb74.min.js?v=4.4.0" defer></script>
   <script src="/web/demo_snapshot.js?v=4.4.0" defer></script>
   <script src="/web/v9/dist/v9_gallery_tools.cc494492.min.js?v=4.4.0" defer></script>
-  <script src="/web/v9/dist/v9_studio_js.2e84fc0b.min.js?v=4.4.0" defer></script>
+  <script src="/web/v9/dist/v9_studio_js.258924cc.min.js?v=4.4.0" defer></script>
   <!-- /AGY_BUNDLE_DEFER -->
 </body>
 </html>

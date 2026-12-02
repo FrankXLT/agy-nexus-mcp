@@ -201,16 +201,193 @@ def record_and_attach_pacer_summary(
         pass
 
 
-def build_rework_summary(agg: dict[str, Any]) -> dict[str, Any]:
-    """Aggregate window rework counters alongside sessions_with_edits and rework_rate_pct."""
-    raw = agg.get("rework_summary") or agg.get("rework_counters") or {}
-    out: dict[str, Any] = {
-        k: int(raw.get(k) or 0)
-        for k in ("edit_ops", "unique_files_edited", "rework_loops", "read_bytes", "failed_tool_steps", "gross_edited_lines")
+def compute_efficiency_metrics(
+    rw: dict[str, Any] | None,
+    *,
+    steps: int = 0,
+    tools: int = 0,
+    surviving_lines: int | None = None,
+    has_survival_data: bool | None = None,
+    is_read_only: bool = False,
+) -> dict[str, Any]:
+    """Compute rework, context-read, code-survival, and tool-success efficiency metrics."""
+    _ = is_read_only
+    src = rw if isinstance(rw, dict) else {}
+    edit_ops = max(0, int(src.get("edit_ops") or 0))
+    unique_files_edited = max(0, int(src.get("unique_files_edited") or 0))
+    rework_loops = max(0, int(src.get("rework_loops") or 0))
+    read_bytes = max(0, int(src.get("read_bytes") or 0))
+    failed_tool_steps = max(0, int(src.get("failed_tool_steps") or 0))
+    gross_edited_lines = max(0, int(src.get("gross_edited_lines") or 0))
+
+    if has_survival_data is not None:
+        eff_has_surv = bool(has_survival_data)
+    elif src.get("has_survival_data") is not None:
+        eff_has_surv = bool(src.get("has_survival_data"))
+    else:
+        eff_has_surv = (surviving_lines is not None) or (src.get("surviving_edited_lines") is not None)
+    raw_surv = surviving_lines if surviving_lines is not None else (src.get("surviving_edited_lines") or 0)
+    surv_clamped = max(0, min(gross_edited_lines, int(raw_surv or 0))) if (eff_has_surv and gross_edited_lines > 0) else 0
+
+    eff_steps = max(0, int(steps or 0))
+    eff_tools = max(0, int(tools or 0))
+    rework_rate_pct = round((rework_loops / edit_ops) * 100.0, 1) if edit_ops > 0 else 0.0
+    read_kb_raw = read_bytes / 1024.0
+    tool_denom = max(eff_tools, eff_steps, failed_tool_steps)
+    return {
+        "edit_ops": edit_ops,
+        "unique_files_edited": unique_files_edited,
+        "rework_loops": rework_loops,
+        "read_bytes": read_bytes,
+        "failed_tool_steps": failed_tool_steps,
+        "gross_edited_lines": gross_edited_lines,
+        "surviving_edited_lines": surv_clamped,
+        "rework_rate_pct": rework_rate_pct,
+        "first_pass_clean_pct": round(max(0.0, min(100.0, 100.0 - rework_rate_pct)), 1) if edit_ops > 0 else None,
+        "edits_per_file": round(edit_ops / unique_files_edited, 2) if unique_files_edited > 0 else None,
+        "read_kb": round(read_kb_raw, 1),
+        "read_kb_per_edit": round(read_kb_raw / edit_ops, 1) if edit_ops > 0 else None,
+        "read_kb_per_step": round(read_kb_raw / eff_steps, 2) if eff_steps > 0 else None,
+        "code_survival_pct": round(max(0.0, min(100.0, (surv_clamped / gross_edited_lines) * 100.0)), 1) if (gross_edited_lines > 0 and eff_has_surv) else None,
+        "tool_calls": eff_tools,
+        "total_steps": eff_steps,
+        "tool_success_pct": round(max(0.0, min(100.0, ((tool_denom - failed_tool_steps) / tool_denom) * 100.0)), 1) if tool_denom > 0 else None,
     }
+
+
+def build_rework_summary(
+    agg: dict[str, Any],
+    *,
+    window_steps: int | None = None,
+    window_tools: int | None = None,
+) -> dict[str, Any]:
+    """Aggregate window rework counters alongside sessions_with_edits and efficiency metrics."""
+    raw = agg.get("rework_summary") or agg.get("rework_counters") or {}
+    root_stats = agg.get("root_sess_stats") or {}
+    eff_steps = (
+        int(window_steps) if window_steps is not None
+        else int(agg.get("window_steps") or sum(int((rs.get("win_steps") or 0)) for rs in root_stats.values()) or 0)
+    )
+    eff_tools = int(window_tools) if window_tools is not None else int(agg.get("window_tools") or 0)
+    surv_val = raw.get("surviving_edited_lines") if "surviving_edited_lines" in raw else agg.get("surviving_edited_lines")
+    has_surv = raw.get("has_survival_data") if "has_survival_data" in raw else agg.get("has_survival_data")
+    out = compute_efficiency_metrics(
+        raw,
+        steps=eff_steps,
+        tools=eff_tools,
+        surviving_lines=int(surv_val) if surv_val is not None else None,
+        has_survival_data=bool(has_surv) if has_surv is not None else None,
+    )
     out["sessions_with_edits"] = sum(
-        1 for rs in (agg.get("root_sess_stats") or {}).values()
+        1 for rs in root_stats.values()
         if int(((rs.get("rework_counters") or {}).get("edit_ops")) or 0) > 0
     )
-    out["rework_rate_pct"] = round((out["rework_loops"] / out["edit_ops"]) * 100.0, 1) if out["edit_ops"] > 0 else 0.0
     return out
+
+
+REWORK_COUNTER_KEYS = ("edit_ops", "unique_files_edited", "rework_loops", "read_bytes", "failed_tool_steps", "gross_edited_lines")
+READONLY_SUBAGENT_ROLES = frozenset({
+    "flash-scout", "flash-auditor", "argon-sentinel", "carbon-sentinel",
+    "claude-sentinel", "argon-architect", "pool-failover",
+})
+_PUBLIC_EFF_KEYS = (
+    "edit_ops", "unique_files_edited", "rework_loops", "read_bytes",
+    "failed_tool_steps", "gross_edited_lines", "surviving_edited_lines",
+    "first_pass_clean_pct", "edits_per_file", "read_kb_per_edit",
+    "code_survival_pct", "tool_success_pct",
+)
+
+
+def empty_rework_counters() -> dict[str, int]:
+    """Return a zeroed rework counter dict covering all canonical counter keys."""
+    return {k: 0 for k in REWORK_COUNTER_KEYS}
+
+
+def extract_window_rework(cdata: dict[str, Any], s_iso: str, e_iso: str) -> tuple[Any, int, bool, set[str]]:
+    """Aggregate per-day rework counters, surviving lines, and file hashes within [s_iso, e_iso]."""
+    day_rw = cdata.get("day_rework")
+    if not isinstance(day_rw, dict):
+        return cdata.get("rework_counters"), int(cdata.get("surviving_edited_lines") or 0), ("surviving_edited_lines" in cdata), set()
+    rw, surv, hashes = empty_rework_counters(), 0, set()
+    for ds, entry in day_rw.items():
+        if not (isinstance(entry, dict) and s_iso <= ds <= e_iso):
+            continue
+        for k in ("edit_ops", "rework_loops", "read_bytes", "failed_tool_steps", "gross_edited_lines"):
+            rw[k] += int(entry.get(k) or 0)
+        surv += int(entry.get("surviving_edited_lines") or 0)
+        if "file_hashes" in entry and entry["file_hashes"] is not None:
+            hashes.update(str(h) for h in entry["file_hashes"] if h)
+        else:
+            rw["unique_files_edited"] += int(entry.get("unique_files_edited") or 0)
+    if hashes:
+        rw["unique_files_edited"] = len(hashes)
+    return rw, surv, True, hashes
+
+
+def merge_rework_fields(dst_rw: dict[str, int], dst_hashes: set[str], src_rw: Any, src_hashes: Any) -> None:
+    """Merge rework counters and edited-file hashes into destination accumulators."""
+    has_hashes = bool(src_hashes)
+    if has_hashes and src_hashes is not None:
+        dst_hashes.update(src_hashes)
+    if isinstance(src_rw, dict):
+        for k in REWORK_COUNTER_KEYS:
+            if not (k == "unique_files_edited" and has_hashes):
+                dst_rw[k] = int(dst_rw.get(k) or 0) + int(src_rw.get(k) or 0)
+    if has_hashes:
+        dst_rw["unique_files_edited"] = len(dst_hashes)
+
+
+def merge_rework_into(
+    dst: dict[str, Any],
+    src_rw: Any,
+    *,
+    surv: int | None = None,
+    has_surv: bool = False,
+    file_hashes: set[str] | list[str] | None = None,
+) -> None:
+    """Merge rework counters, surviving lines, and deduped file hashes into a container dict."""
+    box = dst.setdefault("rework_counters", empty_rework_counters())
+    hashes_box = dst.setdefault("_edited_file_hashes", set())
+    merge_rework_fields(box, hashes_box, src_rw, file_hashes)
+    if "rework_summary" in dst and isinstance(dst["rework_summary"], dict):
+        dst["rework_summary"].update(box)
+    if surv is not None:
+        dst["surviving_edited_lines"] = int(dst.get("surviving_edited_lines") or 0) + int(surv or 0)
+    if has_surv:
+        dst["has_survival_data"] = True
+
+
+def extract_efficiency_fields(
+    rw: dict[str, Any] | None,
+    *,
+    steps: int = 0,
+    tools: int = 0,
+    surviving_lines: int | None = None,
+    has_survival_data: bool | None = None,
+    is_read_only: bool = False,
+    include_step_read: bool = False,
+) -> dict[str, Any]:
+    """Return the serialized efficiency metric subset for a project or subagent row."""
+    eff = compute_efficiency_metrics(
+        rw, steps=steps, tools=tools, surviving_lines=surviving_lines,
+        has_survival_data=has_survival_data, is_read_only=is_read_only,
+    )
+    keys = _PUBLIC_EFF_KEYS + (("read_kb_per_step",) if include_step_read else ())
+    return {k: eff[k] for k in keys if k in eff}
+
+
+_WRITE_TOOLS = frozenset({
+    "replace_file_content", "multi_replace_file_content", "write_to_file",
+    "replace_content", "replace_in_files", "replace_symbol_body",
+    "insert_after_symbol", "insert_before_symbol", "edit_file",
+})
+
+
+def is_read_only_agent_frontmatter(stem: str, fm: dict[str, Any]) -> bool:
+    """Return True if an agent template declares no write tools or matches a canonical read-only role."""
+    raw_tools = fm.get("tools")
+    tools_list = (
+        [str(t).strip() for t in raw_tools if str(t).strip()] if isinstance(raw_tools, list)
+        else ([p.strip().strip("[]\"'") for p in raw_tools.split(",") if p.strip().strip("[]\"'")] if isinstance(raw_tools, str) and raw_tools.strip() else [])
+    )
+    return (not any(str(t).strip().lower() in _WRITE_TOOLS for t in tools_list)) if tools_list else (stem in READONLY_SUBAGENT_ROLES)

@@ -76,7 +76,7 @@ This document defines the primary user journeys, workflows, and operational ergo
 - **Topbar Bell Notice Popover**: Zero-height topbar bell Notice trigger (`#v9NoticeBtn`) with live badge count, viewport clamping, `Escape`/outside-click close, per-warning `localStorage` dismissal (`nexus_dismissed_notices_v1`), and `Dismiss All` for Price Book updates, unmapped `M*` codes, and calibrator notices.
 - **Tethered Dual Carets**: `5h` filled downward (`▾`) and `7d` hollow (`△`) delta carets connected by a `1px` tether alongside the pace guide tick (`│`) inside the unified **Live Quota & Burndown** card and across **Caliper share bars**.
 - **Nexus Server**: Read-only MCP and web server that talks to Gemini on phone or browser, tracks pool limits, and executes single-shot API Code Reviews (`15` tools).
-- **Praxis IDE Tools**: Local code-search, handoff-inbox, relay, and review tools inside the Antigravity IDE (`11` tools; `26` MCP tools across both doorways).
+- **Praxis IDE Tools**: Local code-search, handoff-inbox, relay, audit, planning, and review tools inside the Antigravity IDE (`13` tools; `28` MCP tools across both doorways).
 - **Agy Launcher**: Desktop companion service (`agy-host-bridge`) that starts local CLI or IDE runs and pushes to GitHub on the host machine; advertises `background_api_run` in its `/health` `capabilities` once it supports Background API Run.
 - **Gemini IDE Pool**: Google subscription quota (`5h` and `7d` windows) inside the Antigravity IDE.
 - **Partner IDE Pool**: Claude subscription quota (`5h` and `7d` windows) inside the Antigravity IDE.
@@ -108,6 +108,10 @@ This document defines the primary user journeys, workflows, and operational ergo
 - **Mechanized Notifications (`relay_bus`, `VAPID` Web Push, Live SSE, Outbound Webhooks)**: `frame_v=1` event dispatcher connecting 5 toggleable triggers (`Remote Lease Approvals`, `Build Complete or Stalled`, `Relay Directed & Gemini Mentions`, `Quota Low < 20% or Refilled`, `Stream Disconnect Spikes`) to live SSE `#v9NoticeBtn` Bell alerts, zero-Firebase RFC 8291 Web Push (`sw.js`), and SSRF-hardened HMAC-SHA256 webhooks.
 - **Remote Lease Approval (`request_session_access` / `unlock_sessions`)**: Deadbolt-safe workflow allowing mobile/cloud sessions to request a `1:1:1` scoped session lease with a `4-character` match code and `25s` wait while prompting one-tap `Approve 1h`, `Approve 4h`, `Approve 8h`, or `Deny` over SSE and Web Push.
 - **Tier-0 API Code Review Default (`praxis_cloud_review`)**: Closeout Step-3 instruction calling single-shot `praxis_cloud_review` on Gemini API Budget first (supporting dual Carbon + Hydrogen passes on security-sensitive changes) before falling back to IDE `argon-sentinel` + `carbon-sentinel` subagents on `UNCONFIGURED`, `BUDGET_LOW`, or API errors.
+- **Efficiency & Rework Card**: Four-tile Overwatch card (`First-Pass Clean %`, `Edits per File`, `Read KB per Edit`, `Code Survival %` + `Tool Success %`) synced to the active period filter with clean `—` empty states when `edit_ops == 0`.
+- **Role-Aware Subagent Columns**: `Subagent Workload` (`RW` vs `RO`) and `Top Projects` efficiency cells separating read-write surgeons (`First-Pass Clean %`, `Edits / Read`) from read-only roles (`RO` pill, `Read KB per Step`).
+- **Single-Shot Multimodal Visual Audit (`praxis_visual_audit`)**: Stateless Praxis MCP tool (`cloud_visual_audit`) auditing up to 6 local PNG/WebP captures on Gemini 4 Hydrogen (Gemini API Budget, `< 4 KB` verdict).
+- **Single-Shot Cloud Blueprint Planner (`praxis_cloud_plan`)**: Stateless Praxis MCP tool (`cloud_plan`) sending bounded AST outlines + target files (`<= 12`) to high-thinking Gemini 4 Carbon (`< 6 KB` wave plan).
 
 ---
 
@@ -238,6 +242,8 @@ The dashboard must provide comfortable finger touch targets on Pixel Fold (`390p
     - **Collapsed Deprecated-Model Caliper Exclusion**: `computeTableScaleMax` (`v9_caliper_bars.js`, `v9_workload_tables.js`) excludes collapsed `Deprecated Models` summary rows so `QTD SHARE · 0–50%` stays crisp on active models while overflow summary bars clamp visually at `100%` rail width (`|`) with true `%` labels preserved.
 13. **Checkpoint `v4.8B-2` Live Bell SSE Alerts, `#v9LeaseApprovalDialog` & Four-Tab Security Controls (`web/v9/v9_notices.{js,css}`, `web/v9/v9_passkeys.js`, `web/v9/v9_settings.{js,css}`)**:
     - **Live SSE Bell & Remote Lease Approval Modal**: Topbar `#v9NoticeBtn` Bell hosts a live SSE alert feed alongside dismissible warnings, while `#v9LeaseApprovalDialog` renders the `4-character` match code approval modal (`Approve 1h` / `Approve 4h` / `Approve 8h` / `Deny`) cleanly across `390px`, `860px`, and `1440px` viewports, paired inside `Settings -> Security` with humanized WebAuthn transport labels (`This device`, `Cross-device QR`, `Security key`) and editable global `Default Max Lease` & `Default Idle Revisit` defaults.
+14. **Checkpoint `v4-9-0` `Efficiency & Rework` Card & `RW`/`RO` Role-Aware Subagent/Project Columns (`web/v9/v9_efficiency_card.{css,js}`, `web/v9/v9_workload_tables.js`, `web/v9/v9_project_view.js`)**:
+    - Renders the four-tile `Efficiency & Rework` card (`First-Pass Clean %`, `Edits per File`, `Read KB per Edit`, `Code Survival %` + `Tool Success %`, synced to the active period filter with clean `—` empty states when `edit_ops == 0`) alongside `RW`/`RO` role-aware efficiency cells in `Subagent Workload` and `Top Projects` cleanly across `390px`, `860px`, and `1440px` viewports.
 
 ---
 
@@ -275,6 +281,8 @@ Developers need fast visual verification across mobile (`390px`), foldable (`900
    - Accessible directly via the 7-day HMAC-signed `gallery_url` returned by `load_session_into_gemini` and `inspect_visual_artifacts` without unlocking the 30-minute passphrase deadbolt, strictly scoped to that single `conv_id`. Interactive `workspace_url` links and signed `/web/gallery/` links use `AG_BRIDGE_OVERWATCH_URL` (`get_overwatch_base_url()`), while raw `/web/media/` `signed_url` image links remain on `get_public_base_url()`.
    - Renders a clickable verified link pill bar (`verified_urls`) above a responsive Quiet UI light/dark contact sheet across `390px` mobile, `860px` foldable, and `1440px` desktop viewports—complete with natural `WxH` resolution badges and 1:1 / fit lightbox zoom.
    - Expired, tampered, or invalid signatures return a clean `403` error page without unlocking the deadbolt or leaking private paths/tokens, while sessions lacking screenshots or external links render graceful empty states.
+6. **Single-Shot Multimodal Visual Audit (`praxis_visual_audit`)**:
+   - Runs stateless `praxis_visual_audit` (`cloud_visual_audit`) on up to 6 captured local PNG/WebP artifacts on Gemini 4 Hydrogen (Gemini API Budget), returning a compact `< 4 KB` visual verification verdict without spending IDE pool steps.
 
 ---
 
@@ -367,6 +375,8 @@ Serve **Quiet UI Skills v9.3.0** directly as the primary live `/web` dashboard (
     - **Active-Model Caliper Ceiling (`computeTableScaleMax`)**: Excludes collapsed `Deprecated Models` summary rows from `computeTableScaleMax` (`v9_caliper_bars.js`, `v9_workload_tables.js`) so `QTD SHARE · 0–50%` stays crisp on active models while overflow summary bars clamp visually at `100%` rail width (`|`) with true `%` labels preserved.
 12. **Checkpoint `v4.8B-2` Four-Tab Settings Modal & Mechanized Notifications (`web/v9/v9_settings.{js,css}`, `web/v9/v9_notices.{js,css}`, `web/sw.js`)**:
     - **Four-Tab Settings Layout (`Appearance`, `Security`, `Notifications`, `Budget & System`)**: Accessible WAI-ARIA `role="tablist"` (`ArrowLeft`/`ArrowRight`/`Home`/`End`, single-row scroll-snap at `390px`, zero vertical scroll at `860px`/`1440px`, header `Close` + `Escape`/`closedby="any"` dismiss with no bottom `Done` bar, clean labels without `(d2)`/`(d3)`/`(nxl_)`), featuring humanized WebAuthn transports + global lease defaults (`Security`), 5-trigger toggle cards + `VAPID` Web Push (`sw.js`) + SSRF-hardened HMAC-SHA256 webhook cards (`Notifications`), and inline `Saved ✓` budget feedback (`Budget & System`).
+13. **Checkpoint `v4-9-0` Efficiency Card Assets, Hashed Bundle Sync & Demo/Showcase Parity (`web/v9/v9_efficiency_card.{css,js}`, `web/v9/dist/`, `web/sw.js`)**:
+    - Adds `v9_efficiency_card.{css,js}` styling and rendering for the four-tile `Efficiency & Rework` card and `RW`/`RO` role-aware table cells, rebuilds and registers the hashed `v9_studio_{css,js}.*.min.{css,js}` bundles in `web/v9/index.html`, `web/index.html`, and `web/sw.js`, and preserves full `?demo=1` / public showcase parity.
 
 ---
 
@@ -424,6 +434,8 @@ Vendor API rates and new Antigravity `MODEL_PLACEHOLDER_M*` codes evolve weekly.
    - `check_model_drift.py`, `model_drift.py`, and `cost_ledger.read_model_drift_status` exclude sunset models (`argon`, `flash_3_8`, `gpt_oss_120b`) from drift alerts and suppress lagging `$2/$10` public feed rates on `carbon` from `2026-12-01` onward (`Dec 1+`) so expected rate-epoch transitions never trigger false-positive drift warnings.
 7. **Checkpoint `v4.7.3` `Local Calibrator` Live `call_share_pct` & `run_advisor` Precedence (`web/v9/v9_billing.js`, `src/agy_nexus/ascii_default.py`, `src/agy_nexus/ascii_rich.py`)**:
    - Both `resolveActiveCalibratorPool` in `v9_billing.js` and `summarize_calibrator(..., run_advisor=...)` in `ascii_default.py` (fed by `ascii_rich.py` and `ascii_default.py`) resolve the active pool in consistent precedence: explicit active pool override -> live `pools.google.call_share_pct` vs. `pools.claude.call_share_pct` (`>=` wins) -> `run_advisor.recommended_setup.pool` -> single `active_pools` entry -> non-cooldown pool (`COOLDOWN_429` failover) -> `active_mainchat_model` fallback.
+8. **Checkpoint `v4-9-0` Role-Aware Subagent Attribution (`is_read_only` / `role_mode` from `agents/*.md`)**:
+   - Classifies canonical subagents with `is_read_only` / `role_mode` (`RW` vs `RO`) derived from `agents/*.md` so `Subagent Workload` and `Top Projects` separate read-write surgeon rework metrics (`First-Pass Clean %`, `Edits / Read`) from read-only roles (`RO` pill, `Read KB per Step`).
 
 ---
 
@@ -523,6 +535,8 @@ Offload expensive code reviews onto Google AI Studio **Gemini API Budget**, insp
     - **`1:1:1` Scoped Session Leases (`nxl_` Token) & Active-Model Caliper Ceiling**: Atomic `0600` SHA-256-digest-backed `nxl_` tokens (`4h` / `14400s` max lifetime, `1h` / `3600s` sliding revisit window, `8h`/`12h` `lease_hours` overrides on handoffs, and `Lock All Leases` / `lock_bridge` revocation) strictly authorize `load_session_into_gemini`, `ask_workspace_readonly`, `inspect_git_diff`, and `inspect_visual_artifacts` for one `(project_id, session_id)` and reject mismatched/global/Relay/mutating tools with `LEASE_SCOPE_MISMATCH` without extending Deadbolt TTL or opening Deadbolt; meanwhile `computeTableScaleMax` excludes collapsed `Deprecated Models` summary rows so `QTD SHARE · 0–50%` stays crisp while overflow summary bars clamp visually at `100%` rail width (`|`) with true `%` labels preserved.
 13. **Checkpoint `v4.8B-2` Mechanized Notifications, Remote Lease Approval & Tier-0 `praxis_cloud_review` (`web/v9/v9_settings.{js,css}`, `web/v9/v9_notices.{js,css}`, `web/sw.js`)**:
     - **Four-Tab Settings, `relay_bus` Alerts & Step-3 Tier-0 Review**: Four-Tab Settings (`Appearance`, `Security`, `Notifications`, `Budget & System`) pairs inline `Saved ✓` budget controls, global `Default Max Lease` / `Default Idle Revisit` settings, and humanized WebAuthn transports (`This device`, `Cross-device QR`, `Security key`) with 5 toggleable `frame_v=1` `relay_bus` triggers (`Remote Lease Approvals`, `Build Complete or Stalled`, `Relay Directed & Gemini Mentions`, `Quota Low < 20% or Refilled`, `Stream Disconnect Spikes`) routed to live SSE `#v9NoticeBtn` Bell alerts, `VAPID` Web Push (`sw.js`), and SSRF-hardened HMAC-SHA256 webhooks; remote `unlock_sessions` lease requests wait `25s` behind `#v9LeaseApprovalDialog` (`4-character` match code + `Approve 1h`/`4h`/`8h` or `Deny`), and Step-3 closeout runs `praxis_cloud_review` Tier-0 first (dual Carbon + Hydrogen on security diffs) before falling back to `argon-sentinel` + `carbon-sentinel` on `UNCONFIGURED`, `BUDGET_LOW`, API errors, or offline runs.
+14. **Checkpoint `v4-9-0` Rework Window Scoping, Survival Telemetry, Single-Shot Cloud Audit/Plan & Lifecycle Hints**:
+    - Scopes `day_rework` metrics and `surviving_edited_lines` to the active period window, adds stateless `praxis_visual_audit` (`cloud_visual_audit`, up to 6 PNG/WebP captures on Gemini 4 Hydrogen, `< 4 KB` verdict) and `praxis_cloud_plan` (`cloud_plan`, bounded AST outlines + `<= 12` target files on high-thinking Gemini 4 Carbon, `< 6 KB` wave plan), and wires Step 1 / Step 4 optional lifecycle hints in `handoff_templates.py`.
 
 ### Empty & Error States
 - No `GEMINI_API_KEY` (CI, stdio container): `UNCONFIGURED`, budget `Not Configured`, zero spurious error logs.

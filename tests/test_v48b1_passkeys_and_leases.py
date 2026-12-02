@@ -451,14 +451,31 @@ elems.v9ModelTableBody.closest = (s) => (s === "table" ? table : null);
 const ctx = makeBaseCtx({{ document: {{ documentElement: makeNode("html"), getElementById: (id) => elems[id] || null, querySelector: () => null, querySelectorAll: () => [], addEventListener: noop }} }});
 for (const f of {json.dumps([str(WEB_DIR / "demo_snapshot.js"), *(str(V9_DIR / p) for p in ("v9_state.js", "v9_demo_quota.js", "v9_demo_recent.js", "v9_demo_adapter.js", "v9_table_sort.js", "v9_caliper_bars.js", "v9_spark_bars.js", "v9_workload_tables.js"))])}) vm.runInContext(fs.readFileSync(f, "utf8"), ctx);
 ctx.AgyV9.state.demoMode = true;
-const b = ctx.AgyV9.DemoAdapter.getDemoStatsBundle("quarter", "to_date", 0, "");
-b.period = Object.assign({{ timeframe: "quarter", horizon_mode: "to_date", offset: 0, label: "This Quarter (QTD)" }}, b.period || {{}});
-ctx.AgyV9.state.bundle = b; ctx.AgyV9.WorkloadTables.renderModelSection(b);
+const liveB = ctx.AgyV9.DemoAdapter.getDemoStatsBundle("quarter", "to_date", 0, "");
+liveB.period = Object.assign({{ timeframe: "quarter", horizon_mode: "to_date", offset: 0, label: "This Quarter (QTD)" }}, liveB.period || {{}});
+ctx.AgyV9.state.bundle = liveB; ctx.AgyV9.WorkloadTables.renderModelSection(liveB);
+const liveHead = thead.innerHTML, liveHtml = elems.v9ModelTableBody.innerHTML;
+
+const synthB = {{
+  live: true,
+  period: {{ timeframe: "quarter", horizon_mode: "to_date", offset: 0, label: "This Quarter (QTD)" }},
+  model_usage_vs_target: [
+    {{ model_key: "hydrogen", label: "Gemini 4 Hydrogen", pool: "Google", pool_key: "google", actual_calls: 380, actual_pct: 3.8, target_pct: 40, est_cost_usd: 3.8, rate_label: "$1.50/$7.50" }},
+    {{ model_key: "carbon", label: "Gemini 4 Carbon", pool: "Google", pool_key: "google", actual_calls: 350, actual_pct: 3.5, target_pct: 30, est_cost_usd: 14.0, rate_label: "$4/$20" }},
+    {{ model_key: "neon", label: "Gemini 4 Neon", pool: "Google", pool_key: "google", actual_calls: 200, actual_pct: 2.0, target_pct: 20, est_cost_usd: 3.0, rate_label: "$3/$15" }},
+    {{ model_key: "argon", label: "Gemini 4 Argon", pool: "Google", pool_key: "google", actual_calls: 6000, actual_pct: 60.0, target_pct: 0, est_cost_usd: 60.0, is_deprecated: true }},
+    {{ model_key: "flash_3_8", label: "Gemini 3.8 Flash", pool: "Google", pool_key: "google", actual_calls: 2500, actual_pct: 25.0, target_pct: 0, est_cost_usd: 5.0, is_deprecated: true }},
+    {{ model_key: "gpt_oss_120b", label: "GPT-OSS 120B", pool: "Partner", pool_key: "claude", actual_calls: 570, actual_pct: 5.7, target_pct: 0, est_cost_usd: 2.0, is_deprecated: true }},
+  ],
+}};
+ctx.AgyV9.state.showDeprecatedModels = false;
+ctx.AgyV9.state.bundle = synthB; ctx.AgyV9.WorkloadTables.renderModelSection(synthB);
 const collapsedScale = Number(thead.dataset.v9ScaleMax), collapsedHead = thead.innerHTML, collapsedHtml = elems.v9ModelTableBody.innerHTML;
-ctx.AgyV9.state.showDeprecatedModels = true; ctx.AgyV9.WorkloadTables.renderModelSection(b);
-console.log(JSON.stringify({{ collapsedScale, collapsedHead, collapsedHtml, expandedScale: Number(thead.dataset.v9ScaleMax), expandedHead: thead.innerHTML }}));
+ctx.AgyV9.state.showDeprecatedModels = true; ctx.AgyV9.WorkloadTables.renderModelSection(synthB);
+console.log(JSON.stringify({{ liveHead, liveHtml, collapsedScale, collapsedHead, collapsedHtml, expandedScale: Number(thead.dataset.v9ScaleMax), expandedHead: thead.innerHTML }}));
 """
     qtd_out = _run_node_cjs(tmp_path, "v48b1_qtd_scale.cjs", qtd_script)
+    assert "QTD Share" in qtd_out["liveHead"] and 'data-solo-model="hydrogen"' in qtd_out["liveHtml"]
     assert qtd_out["collapsedScale"] == 50 and "QTD Share" in qtd_out["collapsedHead"] and "0–50%" in qtd_out["collapsedHead"]
     assert 'data-solo-model="hydrogen"' in qtd_out["collapsedHtml"] and "inline-size:7.6%" in qtd_out["collapsedHtml"]
     assert "Deprecated Models (3)" in qtd_out["collapsedHtml"] and "inline-size:100.0%" in qtd_out["collapsedHtml"] and ">90.7%<" in qtd_out["collapsedHtml"]

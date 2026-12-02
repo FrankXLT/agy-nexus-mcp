@@ -325,12 +325,14 @@ console.log(JSON.stringify({ sbMod, optSolo, apiMod, keptBf, strippedEr }));
 
 
 def test_v473_polish_fixes_tables_colors_calibrator_billing_kpi(tmp_path: Path) -> None:
-    """Verify polish fixes (1)–(5): Subagent 7-col parity, series colors, Calibrator precedence, active_days/4-tier, 820-960px & tiles."""
+    """Verify polish fixes (1)–(5): Subagent 9-col parity, series colors, Calibrator precedence, active_days/4-tier, 820-960px & tiles."""
     # Static HTML/CSS checks for (1), (2), (4), (5)
     for html_p in (V9_DIR / "index.html", WEB_DIR / "index.html"):
         html = html_p.read_text(encoding="utf-8")
         m = re.search(r'<thead id="v9SubagentTableHead"><tr>(.*?)</tr></thead>', html)
-        assert m and re.findall(r"<th[^>]*>([^<]+)</th>", m.group(1)) == ["Role", "Share · 5h/7d", "Runs", "Est $", "Steps / Run", "Model", "Tokens"]
+        assert m and re.findall(r"<th[^>]*>([^<]+)</th>", m.group(1)) == [
+            "Role", "Share · 5h/7d", "Runs", "Est $", "Steps / Run", "Model", "Tokens", "Mode / Clean", "Edits / Read"
+        ]
 
     pal_css = (V9_DIR / "v9_palettes.css").read_text(encoding="utf-8")
     for line in pal_css.splitlines():
@@ -385,7 +387,9 @@ console.log(JSON.stringify({ colorsBad, subHead: subHead.innerHTML, calShare, ca
 """
     out = _run_node(tmp_path, "v473_polish.cjs", ["v9_state.js", "v9_table_sort.js", "v9_spark_bars.js", "v9_caliper_bars.js", "v9_workload_tables.js", "v9_billing.js", "v9_quota_cards.js"], body)
     assert out["colorsBad"] == []
-    assert re.findall(r'<span class="v9-th-lbl">([^<]+)</span>', out["subHead"]) == ["Role", "Share · 5h/7d", "Runs", "Est $", "Steps / Run", "Model", "Tokens"]
+    assert re.findall(r'<span class="v9-th-lbl">([^<]+)</span>', out["subHead"]) == [
+        "Role", "Share · 5h/7d", "Runs", "Est $", "Steps / Run", "Model", "Tokens", "Mode / Clean", "Edits / Read"
+    ]
     assert "Google weekly" in out["calShare"]["sub"] and "42" in out["calShare"]["val"]
     assert "Google weekly" in out["calAdv"]["sub"] and "42" in out["calAdv"]["val"]
     assert out["billHtml"].count("</tr>") == 5 and all(t in out["billHtml"] for t in ("Google AI Plus", "Google AI Pro", "Google AI Ultra", "Google AI Ultra 20x"))

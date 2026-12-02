@@ -8,6 +8,12 @@ from datetime import date, datetime, timedelta
 from typing import Any
 
 from agy_nexus.model_pricing import SUNSET_REPLACEMENTS, get_model_vendor_and_tier
+from agy_nexus.stats_budget_views import (
+    READONLY_SUBAGENT_ROLES,
+    empty_rework_counters,
+    extract_efficiency_fields,
+    merge_rework_into,
+)
 
 
 def compute_trailing_24h_slots(
@@ -59,6 +65,8 @@ def init_subagent_role_record() -> dict[str, Any]:
         "min_tokens_per_run": 0, "max_tokens_per_run": 0, "last_run_tokens": 0,
         "min_cost_micros_per_run": 0, "max_cost_micros_per_run": 0, "last_run_cost_micros": 0,
         "over_120_runs": 0, "_latest_ts": -1.0,
+        "rework_counters": empty_rework_counters(),
+        "surviving_edited_lines": 0, "has_survival_data": False, "_edited_file_hashes": set(),
     }
 
 
@@ -124,6 +132,13 @@ def merge_subagent_role_stats(dst: dict[str, Any], src: dict[str, Any]) -> None:
         dst["_latest_ts"] = src_ts
         for lk in ("last_run_steps", "last_run_tokens", "last_run_cost_micros"):
             dst[lk] = int(src.get(lk) or 0)
+    merge_rework_into(
+        dst,
+        src.get("rework_counters"),
+        surv=src.get("surviving_edited_lines"),
+        has_surv=bool(src.get("has_survival_data")),
+        file_hashes=src.get("_edited_file_hashes"),
+    )
 
 
 def compute_daily_range_metrics(
@@ -210,6 +225,7 @@ def build_subagent_list_rows(
     out: list[dict[str, Any]] = []
     for rk, rv in sorted(agg["subagent_roles"].items(), key=lambda kv: kv[1]["steps"], reverse=True):
         rv.pop("_latest_ts", None)
+        rv.pop("_edited_file_hashes", None)
         tk, st_s = int(rv.get("tokens", 0)), int(rv.get("steps", 0))
         runs, cm_s = int(rv.get("runs", 0)), int(rv.get("cost_usd_micros", 0))
         votes = agg["role_model_votes"].get(rk) or {}
@@ -218,12 +234,17 @@ def build_subagent_list_rows(
         )[0]
         r_spec = (agent_role_specs or {}).get(rk.lower())
         is_reg = bool(r_spec and r_spec.get("is_subagent", True))
+        is_read_only = bool((r_spec and r_spec.get("is_read_only")) or rk.lower() in READONLY_SUBAGENT_ROLES)
         adj = build_subagent_adjudication(rk, votes, dom_mk, bool(agg["role_inherited"].get(rk)), r_spec, short_labels)
         dom_lbl = short_labels.get(dom_mk, dom_mk) + (" (inherit)" if adj["is_inherited"] else "")
         denom = max(1, runs)
         l24_st = sum_slots_in_set(agg["s1_sub_steps"].get(rk), l24_slots) if has_l24 else None
         l24_tk = sum_slots_in_set(agg["s1_sub_toks"].get(rk), l24_slots) if has_l24 else None
         l24_cm = sum_slots_in_set(agg["s1_sub_cost"].get(rk), l24_slots) if has_l24 else None
+        eff_fields = extract_efficiency_fields(
+            rv.get("rework_counters"), steps=st_s, surviving_lines=rv.get("surviving_edited_lines"),
+            has_survival_data=rv.get("has_survival_data"), is_read_only=is_read_only, include_step_read=True,
+        )
         rv.update({
             "tok_per_day": round(tk / act_d), "tok_per_week": round(tk / act_w),
             "avg_steps_per_run": round(st_s / denom, 1),
@@ -234,9 +255,10 @@ def build_subagent_list_rows(
             "last_run_cost_usd": round(int(rv.get("last_run_cost_micros", 0)) / 1_000_000.0, 4),
             "cost_usd_micros": cm_s, "est_cost_usd": round(cm_s / 1_000_000.0, 2),
             "share_pct": round((st_s / sa_sum) * 100.0, 1),
-            "is_registered": is_reg,
+            "is_registered": is_reg, "is_read_only": is_read_only,
+            "role_mode": "RO" if is_read_only else "RW",
             "dominant_model_key": dom_mk, "dominant_model_label": dom_lbl,
-            **adj,
+            **adj, **eff_fields,
             "has_last_24h": has_l24, "last_24h_steps": l24_st, "last_24h_tokens": l24_tk,
             "last_24h_cost_usd": round(l24_cm / 1_000_000.0, 4) if l24_cm is not None else None,
         })

@@ -159,7 +159,7 @@ Create an `A` or `CNAME` record for `ag-{SUBDOMAIN_HASH}.<your-domain>` pointing
 3. Save and check that the status reads **Connected**.
 
 ### Connect `agy-praxis-mcp` in Your Local IDE (LAN-Only, Deadbolt-Free)
-The local workstation doorway (**`agy-praxis-mcp`**, 11 tools: `polyglot_map`, `polyglot_search`, `polyglot_outline`, `praxis_handoff_inbox`, `praxis_claim_handoff`, `praxis_update_handoff`, `praxis_read_relay`, `praxis_mark_relay`, `praxis_post_relay`, `praxis_review_bundle`, `praxis_cloud_review`) gives your IDE fast code outlines, `<repo-slug>-NN` handoffs, Selective Relay, and **API Code Review**. Requests to `/praxis/*` (and `/polyglot/*`) immediately return `403 Forbidden` if they carry reverse-proxy headers (`X-Forwarded-For`, `CF-Connecting-IP`, etc.), browser `Origin` headers, or public `Host` names.
+The local workstation doorway (**`agy-praxis-mcp`**, 13 tools: `polyglot_map`, `polyglot_search`, `polyglot_outline`, `praxis_handoff_inbox`, `praxis_claim_handoff`, `praxis_update_handoff`, `praxis_read_relay`, `praxis_mark_relay`, `praxis_post_relay`, `praxis_review_bundle`, `praxis_cloud_review`, `praxis_visual_audit`, `praxis_cloud_plan`) gives your IDE fast code outlines, `<repo-slug>-NN` handoffs, Selective Relay, and **API Code Review**. Requests to `/praxis/*` (and `/polyglot/*`) immediately return `403 Forbidden` if they carry reverse-proxy headers (`X-Forwarded-For`, `CF-Connecting-IP`, etc.), browser `Origin` headers, or public `Host` names.
 
 Add it to `~/.gemini/config/mcp_config.json` (and `~/.gemini/antigravity/mcp_config.json` if used):
 ```json

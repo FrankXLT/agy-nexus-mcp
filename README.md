@@ -5,7 +5,7 @@
 [![CI Verification](https://github.com/FrankXLT/agy-nexus-mcp/actions/workflows/ci.yml/badge.svg)](https://github.com/FrankXLT/agy-nexus-mcp/actions/workflows/ci.yml) [![GHCR & MCP Registry](https://img.shields.io/badge/GHCR%20%26%20MCP%20Registry-v4.4.0-blue?logo=docker)](https://github.com/FrankXLT/agy-nexus-mcp/pkgs/container/agy-nexus-mcp) [![License: AGPL-3.0](https://img.shields.io/badge/License-AGPL--3.0-blue.svg)](LICENSE)  
 [![Sponsor: Token Tip Jar](https://img.shields.io/badge/Sponsor-Token%20Tip%20Jar-ea4aaa?logo=githubsponsors)](https://github.com/sponsors/FrankXLT) [![Live Hub: Overview · Demo · Docs](https://img.shields.io/badge/Live%20Hub-Overview%20%C2%B7%20Demo%20%C2%B7%20Docs-2563EB.svg)](https://projects.oaworkbench.org/agy-nexus-mcp/)
 
-**AGY-Nexus MCP** connects **Google Gemini** (on your phone, tablet, or browser) to your local **Antigravity IDE** coding workstation—giving you a passphrase-locked remote control and a zero-CDN usage studio without exposing your terminal to the internet. It pairs a `15`-tool remote **Nexus Server** with `11` local **Praxis IDE Tools**, live **Gemini IDE Pool** / **Partner IDE Pool** / **Gemini API Budget** tracking, single-shot **API Code Review**, and deterministic **Run Advisor** launch cards.
+**AGY-Nexus MCP** connects **Google Gemini** (on your phone, tablet, or browser) to your local **Antigravity IDE** coding workstation—giving you a passphrase-locked remote control and a zero-CDN usage studio without exposing your terminal to the internet. It pairs a `15`-tool remote **Nexus Server** with `13` local **Praxis IDE Tools**, live **Gemini IDE Pool** / **Partner IDE Pool** / **Gemini API Budget** tracking, single-shot **API Code Review**, and deterministic **Run Advisor** launch cards.
 
 ![AGY-Nexus MCP v4.4.0 — Remote Workstation Control, Live Quota & Burndown, and API Code Review](docs/assets/social-preview.png)
 
@@ -41,11 +41,11 @@ Explore the zero-backend showcase online at [**projects.oaworkbench.org/agy-nexu
 
 ## What AGY-Nexus Solves
 
-- **01 · Remote Bridge & Deadbolt (`15` remote tools, passphrase-locked):** Inspect active coding chats, diffs, and 7-day signed `/web/media/` & `/web/gallery/` screenshot galleries from Gemini Web, Mobile, or Tasks, and stage numbered `<repo-slug>-NN` handoffs behind a voice-normalized SHA-256 **Thirty-Minute Passphrase Lock** (`TTL_SECONDS`). The Praxis IDE doorway (`11` LAN-only tools) stays isolated and rejects reverse-proxy headers with `403`.
+- **01 · Remote Bridge & Deadbolt (`15` remote tools, passphrase-locked):** Inspect active coding chats, diffs, and 7-day signed `/web/media/` & `/web/gallery/` screenshot galleries from Gemini Web, Mobile, or Tasks, and stage numbered `<repo-slug>-NN` handoffs behind a voice-normalized SHA-256 **Thirty-Minute Passphrase Lock** (`TTL_SECONDS`). The Praxis IDE doorway (`13` LAN-only tools) stays isolated and rejects reverse-proxy headers with `403`.
 - **02 · Wave & Session Guardrails:** Numbered `<repo-slug>-NN` Waves, Clean-Seam session rollover hints, stale-worktree warnings, and a four-step **Emoji Launch Card** that matches the real Antigravity composer (`+ New Conversation` · `<Model> Medium` · `Turbo` · `Main Agent` · Environment `Local` or `New Worktree`, then paste `Run handoff <id>`).
-- **03 · Zero-Pool API Code Review:** Single-shot, read-only `praxis_cloud_review` on the **Gemini API Budget** (never the IDE pools), so Antigravity never pauses for tool approval and a Wave closes out with a short verdict instead of local reviewer fan-out.
+- **03 · Zero-Pool API Review, Audit & Plan:** Single-shot, read-only `praxis_cloud_review`, `praxis_visual_audit`, and `praxis_cloud_plan` on the **Gemini API Budget** (never the IDE pools), so Antigravity never pauses for tool approval and a Wave plans, visually audits, or closes out with a short verdict instead of local reviewer fan-out.
 - **04 · Relay Room & Live Quota:** A 30-day **Relay Room** for cross-project notes, plus a graph-only 2×3 **Live Quota & Burndown** card (**Gemini** / **Partner** IDE pools and **Gemini API Budget** across `5-Hour` and `7-Day`), gray `prev → now` **Caliper** carets, and a **Model & Connection Errors** panel.
-- **05 · `v4.8A` Checkpoint 4A Guardrails:** Single-symbol AST slicing (`ast_slicer.py`, `symbol:<path>#<sym>`) and `[STALE SYMBOL]` Relay/handoff checks (`body_ast_hash`), Hydrogen-first surgeon routing, git-bounded handoff stamps (`git_bounds.py`) with 3-line `gotchas`, trimmed MCP schemas (`15` Nexus `11,303B` / `11` Praxis `6,049B`) via `wire_schemas.py`, and glob-scoped `.agents/rules/` + `docs/FEATURE_SPEC_TEMPLATE.md`.
+- **05 · `v4.8A` & `v4-9-0` Guardrails & Overwatch:** Single-symbol AST slicing (`ast_slicer.py`, `symbol:<path>#<sym>`) and `[STALE SYMBOL]` Relay/handoff checks (`body_ast_hash`), Hydrogen-first surgeon routing, git-bounded handoff stamps (`git_bounds.py`) with 3-line `gotchas`, trimmed MCP schemas (`15` Nexus `11,194B` / `13` Praxis `6,971B`) via `wire_schemas.py`, `v4-9-0` global **Efficiency & Rework** 4-tile card with role-aware `RW`/`RO` Overwatch columns, and glob-scoped `.agents/rules/` + `docs/FEATURE_SPEC_TEMPLATE.md`.
 
 ---
 
@@ -101,17 +101,17 @@ In the **New Conversation** composer, click **`+ New Conversation`**, confirm th
 
 ---
 
-## Active Models, `26` MCP Tools & Repository Map
+## Active Models, `28` MCP Tools & Repository Map
 
-AGY-Nexus `v4.4.0` tracks the post-November-30 active model lineup across **Gemini IDE Pool**, **Partner IDE Pool**, and **Gemini API Budget**, routing work across **`26` MCP tools** (`15` **Nexus Server** + `11` **Praxis IDE Tools**) and the **`13`-role helper roster** (`agents/`):
+AGY-Nexus `v4.4.0` tracks the post-November-30 active model lineup across **Gemini IDE Pool**, **Partner IDE Pool**, and **Gemini API Budget**, routing work across **`28` MCP tools** (`15` **Nexus Server** + `13` **Praxis IDE Tools**) and the **`13`-role helper roster** (`agents/`):
 
 | Surface / Pool | Active Lineup & Capabilities | Details |
 | :--- | :--- | :--- |
-| **Gemini IDE Pool & API** | **Carbon 4**, **Neon 4**, **Hydrogen 4** | Coordinator & security-boundary **API Code Review** (`Carbon 4`), UI/charts (`Neon 4`), everyday edits & default **API Code Review** (`Hydrogen 4`). |
+| **Gemini IDE Pool & API** | **Carbon 4**, **Neon 4**, **Hydrogen 4** | Coordinator & security-boundary **API Code Review / Plan** (`Carbon 4`), UI/charts (`Neon 4`), everyday edits & default **API Code Review / Visual Audit** (`Hydrogen 4`). |
 | **Partner IDE Pool** | **Claude Opus**, **Claude Sonnet** | Cross-family Strike-2 debugging, high-risk security audits, and pool-conservation handoffs. |
 | **Helper Roster (`agents/`)** | `swarm-orchestrator` (`<250` steps) + `12` subagents (`<=120`) | Routes scouting, tests, and docs to `Hydrogen 4`, UI to `Neon 4`, blueprints/Mode A review to `Carbon 4`, and escalations/failover to `Claude Sonnet` / `Opus`. |
 | **Nexus Server (`15` tools)** | Sessions, diffs, visuals, handoffs, Relay, ops | `unlock_sessions`, `lock_bridge`, `list_saved_sessions`, `load_session_into_gemini`, `get_session_tree`, `ask_workspace_readonly`, `inspect_git_diff`, `inspect_visual_artifacts`, `send_handoff_and_resume`, `manage_background_run`, `list_models_and_agents`, `list_relay_headers`, `read_relay_messages`, `mark_relay_status`, `post_relay_message`. |
-| **Praxis IDE Tools (`11` tools)** | Code spans, handoffs, Relay, review | `polyglot_map`, `polyglot_search`, `polyglot_outline`, `praxis_handoff_inbox`, `praxis_claim_handoff`, `praxis_update_handoff`, `praxis_read_relay`, `praxis_mark_relay`, `praxis_post_relay`, `praxis_review_bundle`, `praxis_cloud_review`. |
+| **Praxis IDE Tools (`13` tools)** | Code spans, handoffs, Relay, review, audit, plan | `polyglot_map`, `polyglot_search`, `polyglot_outline`, `praxis_handoff_inbox`, `praxis_claim_handoff`, `praxis_update_handoff`, `praxis_read_relay`, `praxis_mark_relay`, `praxis_post_relay`, `praxis_review_bundle`, `praxis_cloud_review`, `praxis_visual_audit`, `praxis_cloud_plan`. |
 
 ### Helper Roster (`agents/`) & Studio Controls
 

@@ -18,7 +18,9 @@ from typing import Any
 from fastmcp import FastMCP
 
 import agy_nexus.config as cfg
+from agy_nexus.cloud_plan import run_cloud_plan
 from agy_nexus.cloud_review import run_cloud_review
+from agy_nexus.cloud_visual_audit import run_visual_audit
 from agy_nexus.config import HANDOFF_ANNOTATIONS, READONLY_ANNOTATIONS, _compact_json
 from agy_nexus.handoff_queue import (
     claim_handoff_for_ide,
@@ -113,7 +115,7 @@ praxis_mcp = FastMCP(
         "- Hydrogen-First Routing & Quota Guardrail: Execute pre-scoped Waves in Main Agent or route 2–4 file feature/refactor passes to Hydrogen (`hydrogen-surgeon`, `model: flash`, `1–2` owned files, `<=500L` modules) conserving the Gemini IDE Pool; delegate to `claude-specialist` (`model: inherit`) only on a genuinely Claude-led session.\n"
         "- Staged Handoffs & `gotchas` Debrief: Call `praxis_handoff_inbox(workspace=...)` or `praxis_claim_handoff(handoff_id=..., workspace=..., conversation_id=...)` (returns `AMBIGUOUS_MULTIPLE_STAGED`, `SESSION_SEAM_WARNING`, `STALE_WORKTREE_WARNING`, and `[STALE SYMBOL]` pointer checks). Close with `praxis_update_handoff(handoff_id=..., status='COMPLETED', gotchas=...)` (optional <=3-line debrief) to emit `git_bounds`, `gotchas`, and `🏁 Wave Complete` receipt.\n"
         "- Selective Relay & `@gemini` Channel: `praxis_handoff_inbox` / `praxis_claim_handoff` surface `pending_directed_relays` IDs; call `praxis_read_relay(ids=...)` ONLY for relevant IDs (never full-feed scans) and update via `praxis_mark_relay`. Post upward research/seam questions via `praxis_post_relay(..., to='@gemini', kind='QUESTION', ...)`.\n"
-        "- API Code Review First: Run `praxis_cloud_review` before local sentinel fan-out (zero IDE pool cost; fall back to `praxis_review_bundle` + sentinels only on `UNCONFIGURED` or `BUDGET_LOW`)."
+        "- Gemini API Budget First: Run `praxis_cloud_review`, `praxis_cloud_plan`, and `praxis_visual_audit` before IDE subagent fan-out (zero IDE pool cost; fall back to `praxis_review_bundle` + sentinels on `UNCONFIGURED`/`BUDGET_LOW`)."
     ),
 )
 
@@ -376,6 +378,34 @@ def praxis_cloud_review(
         base_ref=base_ref,
         release_closeout=release_closeout,
         include_untracked=include_untracked,
+    )
+
+
+@praxis_mcp.tool(annotations=READONLY_ANNOTATIONS, output_schema=None)
+def praxis_visual_audit(
+    image_paths: list[str] | str,
+    workspace: str = "",
+    focus: str = "",
+) -> str:
+    """Single-shot Gemini API visual audit (<4KB)."""
+    return run_visual_audit(
+        image_paths=image_paths,
+        workspace=workspace,
+        focus=focus,
+    )
+
+
+@praxis_mcp.tool(annotations=READONLY_ANNOTATIONS, output_schema=None)
+def praxis_cloud_plan(
+    goal: str,
+    workspace: str = "",
+    target_files: list[str] | str = "",
+) -> str:
+    """Single-shot Gemini API wave plan (<6KB)."""
+    return run_cloud_plan(
+        goal=goal,
+        workspace=workspace,
+        target_files=target_files,
     )
 
 

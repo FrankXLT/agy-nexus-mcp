@@ -461,6 +461,7 @@
     syncYtdTrimButton(b, rerenderFn, actions);
     V9.CatalogBanner?.render?.(viewB, { onReload: actions && actions.reloadStats });
     renderKpiCards(viewB);
+    V9.EfficiencyCard?.render?.(viewB);
     V9.WorkloadTables?.renderModelSection?.(viewB, rerenderFn);
     V9.WorkloadTables?.renderSubagentSection?.(viewB, rerenderFn);
     V9.ProjectView?.renderProjectsOrSessionsCard?.(viewB, actions || {});

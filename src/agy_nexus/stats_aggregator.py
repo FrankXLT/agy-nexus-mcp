@@ -15,17 +15,15 @@ from agy_nexus.cost_ledger import collect_archived_ledger_totals
 from agy_nexus.inventory import parse_markdown_frontmatter
 from agy_nexus.media_discovery import parse_iso_epoch
 from agy_nexus.model_pricing import (
-    classify_model_key,
-    classify_model_key_status,
-    compute_step_cost_micros,
-    get_canonical_model_keys,
-    split_estimated_tokens,
+    classify_model_key, classify_model_key_status, compute_step_cost_micros,
+    get_canonical_model_keys, split_estimated_tokens,
+)
+from agy_nexus.stats_budget_views import (
+    READONLY_SUBAGENT_ROLES, empty_rework_counters, extract_window_rework,
+    is_read_only_agent_frontmatter, merge_rework_into,
 )
 from agy_nexus.stats_metrics import (
-    fold_subagent_run_sample,
-    init_subagent_role_record,
-    merge_subagent_role_stats,
-    slot_key_epoch,
+    fold_subagent_run_sample, init_subagent_role_record, merge_subagent_role_stats, slot_key_epoch,
 )
 from agy_nexus.stats_series import resolve_root_conversation, resolve_subagent_model
 from agy_nexus.telemetry_scanner import DISPLAY_TZ, normalize_workspace_name, to_1h_slot
@@ -77,11 +75,9 @@ def load_db_conversations(db_file: Path) -> dict[str, dict[str, Any]]:
         pass
     return db_convs
 
-
 from agy_nexus.hygiene import resolve_package_resource_dir
 
 _SUNSET_MODEL_KEYS = frozenset({"argon", "flash_3_8", "gpt_oss_120b"})
-_REWORK_KEYS = ("edit_ops", "unique_files_edited", "rework_loops", "read_bytes", "failed_tool_steps", "gross_edited_lines")
 
 
 def _is_sunset_override(fm: dict[str, Any], stem: str) -> bool:
@@ -138,13 +134,6 @@ def _resolve_sub_conv_model(
     return smk, is_inh
 
 
-def _add_rework(dst: dict[str, Any], src_rw: Any) -> None:
-    box = dst.setdefault("rework_counters", {k: 0 for k in _REWORK_KEYS})
-    if isinstance(src_rw, dict):
-        for k in _REWORK_KEYS:
-            box[k] = int(box.get(k) or 0) + int(src_rw.get(k) or 0)
-
-
 def load_agent_target_map(agy_config_dir: Path) -> dict[str, str]:
     """Map subagent names from tracked agents/*.md and user AGY_CONFIG_DIR/agents/*.md to model keys."""
     out: dict[str, str] = {}
@@ -170,11 +159,12 @@ def load_agent_role_specs(agy_config_dir: Path) -> dict[str, dict[str, Any]]:
         raw_main, raw_sub = fm.get("mainAgent"), fm.get("subagent")
         is_main = raw_main if isinstance(raw_main, bool) else str(raw_main or "").strip().lower() in ("true", "1", "yes")
         sub_ok = raw_sub if isinstance(raw_sub, bool) else str(raw_sub or "").strip().lower() not in ("false", "0", "no")
+        is_ro = is_read_only_agent_frontmatter(stem, fm)
         out[stem] = out[file_stem] = {
             "yaml_model": raw_m, "is_inherit": raw_m == "inherit", "intended_model_keys": uniq_keys,
             "intended_model_key": (uniq_keys[0] if uniq_keys else ""),
             "intended_model_label": (" / ".join(short_map.get(k, k) for k in uniq_keys) if uniq_keys else ""),
-            "is_main_agent": is_main, "is_subagent": (not is_main) and sub_ok,
+            "is_main_agent": is_main, "is_subagent": (not is_main) and sub_ok, "is_read_only": is_ro,
         }
     return out
 
@@ -182,7 +172,6 @@ def load_agent_role_specs(agy_config_dir: Path) -> dict[str, dict[str, Any]]:
 def init_agg_state() -> dict[str, Any]:
     """Initialize 8-model aggregation accumulators for live, orphaned, archived & unmapped usage."""
     m_keys = get_canonical_model_keys()
-    rw_init = {k: 0 for k in _REWORK_KEYS}
     return {
         "subagent_roles": {}, "role_model_votes": {}, "role_inherited": {}, "unmapped_models": {},
         "model_totals": {mk: 0 for mk in m_keys}, "model_tokens": {mk: 0 for mk in m_keys},
@@ -191,8 +180,9 @@ def init_agg_state() -> dict[str, Any]:
         "s1_tot_steps": {}, "s1_tot_toks": {}, "s1_tot_cost": {}, "ws_map": {},
         "s1_mod_steps": {mk: {} for mk in m_keys}, "s1_mod_toks": {mk: {} for mk in m_keys}, "s1_mod_cost": {mk: {} for mk in m_keys},
         "s1_sub_steps": {}, "s1_sub_toks": {}, "s1_sub_cost": {}, "s1_ws_steps": {}, "root_sess_stats": {},
-        "active_parent_convs": 0, "win_touched_files": 0, "win_diff_lines": 0,
-        "rework_counters": rw_init, "rework_summary": rw_init,
+        "active_parent_convs": 0, "win_touched_files": 0, "win_diff_lines": 0, "window_steps": 0, "window_tools": 0,
+        "rework_counters": empty_rework_counters(), "rework_summary": empty_rework_counters(),
+        "surviving_edited_lines": 0, "has_survival_data": False, "_edited_file_hashes": set(),
     }
 
 
@@ -341,8 +331,9 @@ def _fold_day_models_and_cost(
 
 def _ensure_root_sess_stat(agg: dict[str, Any], root_cid: str) -> dict[str, Any]:
     return agg["root_sess_stats"].setdefault(root_cid, {
-        "win_steps": 0, "win_tokens": 0, "win_cost_micros": 0, "win_touched_files": 0, "win_diff_lines": 0,
-        "sub_runs": 0, "s1_steps": {}, "s1_toks": {}, "s1_cost": {}, "rework_counters": {k: 0 for k in _REWORK_KEYS},
+        "win_steps": 0, "win_tools": 0, "win_tokens": 0, "win_cost_micros": 0, "win_touched_files": 0, "win_diff_lines": 0,
+        "sub_runs": 0, "s1_steps": {}, "s1_toks": {}, "s1_cost": {}, "rework_counters": empty_rework_counters(),
+        "surviving_edited_lines": 0, "has_survival_data": False, "_edited_file_hashes": set(),
     })
 
 
@@ -370,12 +361,14 @@ def fold_live_conversations(
             agg["daily_tokens"][ds] = agg["daily_tokens"].get(ds, 0) + tok_c
             if s_iso <= ds <= e_iso: win_toks += tok_c
         for ds, tcnt in (cdata.get("day_tools") or {}).items(): agg["daily_tools"][ds] = agg["daily_tools"].get(ds, 0) + tcnt
+        win_tools = sum(int(tcnt or 0) for ds, tcnt in (cdata.get("day_tools") or {}).items() if s_iso <= ds <= e_iso)
         win_tf = sum(int(v or 0) for ds, v in (cdata.get("day_touched_files") or {}).items() if s_iso <= ds <= e_iso)
         win_dl = sum(int(v or 0) for ds, v in (cdata.get("day_diff_lines") or {}).items() if s_iso <= ds <= e_iso)
 
         r_stat = _ensure_root_sess_stat(agg, root_cid)
-        r_stat["win_steps"], r_stat["win_tokens"] = r_stat["win_steps"] + win_steps, r_stat["win_tokens"] + win_toks
+        r_stat["win_steps"], r_stat["win_tools"], r_stat["win_tokens"] = r_stat["win_steps"] + win_steps, r_stat["win_tools"] + win_tools, r_stat["win_tokens"] + win_toks
         r_stat["win_touched_files"], r_stat["win_diff_lines"] = r_stat["win_touched_files"] + win_tf, r_stat["win_diff_lines"] + win_dl
+        agg["window_steps"], agg["window_tools"] = agg["window_steps"] + win_steps, agg["window_tools"] + win_tools
         agg["win_touched_files"], agg["win_diff_lines"] = agg["win_touched_files"] + win_tf, agg["win_diff_lines"] + win_dl
         if is_sub and win_steps > 0:
             r_stat["sub_runs"] += 1
@@ -384,8 +377,9 @@ def fold_live_conversations(
         win_cost = _fold_day_models_and_cost(agg, cdata, s_iso=s_iso, e_iso=e_iso, is_sub=is_sub, agent_role=agent_role, root_cid=root_cid, parent_model_map=parent_model_map, main_mk=main_mk, main_switch_date=main_switch_date, agent_target_map=agent_target_map, bg_dir=bg_dir)
         r_stat["win_cost_micros"] += win_cost
         if win_steps > 0:
-            rw_src = cdata.get("rework_counters")
-            _add_rework(agg, rw_src); _add_rework(r_stat, rw_src)
+            rw_src, surv_src, has_surv, f_hashes = extract_window_rework(cdata, s_iso, e_iso)
+            merge_rework_into(agg, rw_src, surv=surv_src, has_surv=has_surv, file_hashes=f_hashes)
+            merge_rework_into(r_stat, rw_src, surv=surv_src, has_surv=has_surv, file_hashes=f_hashes)
             we = agg["ws_map"].setdefault(ws_name, {"workspace": ws_name, "sessions": 0, "steps": 0, "tokens": 0, "cost_usd_micros": 0})
             if not is_sub:
                 we["sessions"] += 1; agg["active_parent_convs"] += 1
@@ -393,7 +387,7 @@ def fold_live_conversations(
                 rec = agg["subagent_roles"].setdefault(agent_role, init_subagent_role_record())
                 run_ts = (float(meta.get("last_updated_ts") or 0.0) or parse_iso_epoch(str(meta.get("last_modified") or "")) or float(cdata.get("mtime") or 0.0) or slot_key_epoch(cdata.get("slot_1h_steps"), DISPLAY_TZ))
                 fold_subagent_run_sample(rec, win_steps, win_toks, win_cost, run_ts=run_ts, over_120=(int(meta.get("step_count") or win_steps) > 120 or win_steps > 120))
-                _add_rework(rec, rw_src)
+                merge_rework_into(rec, rw_src, surv=surv_src, has_surv=has_surv, file_hashes=f_hashes)
             we["steps"], we["tokens"], we["cost_usd_micros"] = we["steps"] + win_steps, we["tokens"] + win_toks, we["cost_usd_micros"] + win_cost
 
 
@@ -424,7 +418,7 @@ def fold_orphaned_and_archived(
         r_stat["s1_steps"][s1_str], r_stat["s1_toks"][s1_str], r_stat["s1_cost"][s1_str] = r_stat["s1_steps"].get(s1_str, 0) + st_c, r_stat["s1_toks"].get(s1_str, 0) + tok_est, r_stat["s1_cost"].get(s1_str, 0) + cm
         rec = agg["subagent_roles"].setdefault(role, init_subagent_role_record())
         fold_subagent_run_sample(rec, st_c, tok_est, cm, run_ts=(float(meta.get("last_updated_ts") or 0.0) or parse_iso_epoch(str(meta.get("last_modified") or ""))), over_120=(st_c > 120))
-        _add_rework(rec, None)
+        merge_rework_into(rec, None)
         we = agg["ws_map"].setdefault(ws_n, {"workspace": ws_n, "sessions": 0, "steps": 0, "tokens": 0, "cost_usd_micros": 0})
         we["steps"], we["tokens"], we["cost_usd_micros"] = we["steps"] + st_c, we["tokens"] + tok_est, we["cost_usd_micros"] + cm
         agg["model_totals"][smk], agg["model_tokens"][smk] = agg["model_totals"].get(smk, 0) + st_c, agg["model_tokens"].get(smk, 0) + tok_est

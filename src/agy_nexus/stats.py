@@ -388,6 +388,9 @@ def _assemble_stats_output(
         "cost_per_day_usd": round(win_cost_usd / act_d, 2), "cost_per_week_usd": round(win_cost_usd / act_w, 2),
         "uncached_input_tokens": int(agg["tok_split"][0]), "cached_input_tokens": int(agg["tok_split"][1]), "output_tokens": int(agg["tok_split"][2]),
     }
+    agg.pop("_edited_file_hashes", None)
+    for rv in (agg.get("subagent_roles") or {}).values():
+        rv.pop("_edited_file_hashes", None)
     res_label = series_pkg["resolution"]
     bundle: dict[str, Any] = {
         "server": "agy-nexus-mcp", "version": __version__, "generated_at": now_loc.isoformat(), "style": (style or "default").strip().lower(),
@@ -397,7 +400,8 @@ def _assemble_stats_output(
             "active_days": tbl["active_days"], "resolution": res_label,
             "timeframe": tf, "horizon_mode": hm, "offset": int(offset), "anchor_date": anchor.strftime("%Y-%m-%d"),
         },
-        "kpis": kpis_obj, "summary": kpis_obj, "rework_summary": build_rework_summary(agg),
+        "kpis": kpis_obj, "summary": kpis_obj,
+        "rework_summary": build_rework_summary(agg, window_steps=tbl["win_steps_sum"], window_tools=tbl["win_tools_sum"]),
         "quota_and_pools": quota_info, "model_usage_vs_target": tbl["model_comp"],
         "subagent_role_breakdown": agg["subagent_roles"], "subagent_list": tbl["subagent_list"],
         "unmapped_models": unmapped_models, "unmapped_issue_url": build_unmapped_issue_url(unmapped_models),

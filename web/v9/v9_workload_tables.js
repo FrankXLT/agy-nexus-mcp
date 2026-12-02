@@ -113,7 +113,7 @@
     if (!thead || !V9.TableSort) return;
     const prevSpan = thead.dataset ? thead.dataset.v9SpanTag : undefined;
     const hasSort = thead.querySelector && thead.querySelector(`[data-sort-table="${tableId}"]`);
-    const missingSubLayout = tableId === "subagents" && thead.querySelector && !thead.querySelector('[data-col="steps_per_run"]');
+    const missingSubLayout = tableId === "subagents" && thead.querySelector && (!thead.querySelector('[data-col="steps_per_run"]') || !thead.querySelector('[data-col="efficiency"]'));
     if (!hasSort || missingSubLayout || (spanTag && prevSpan && prevSpan !== spanTag)) {
       thead.innerHTML = `<tr>${thHtmlStr}</tr>`;
     } else {
@@ -319,6 +319,7 @@
     const { adjDesktop, adjMobile } = buildSubagentModelHtml(item, isLive, SB);
     const over120 = Number(item.over_120_runs || 0), hasCap = over120 > 0 || (item.over_120_runs == null && entry.maxSteps > 120);
     const overFlag = hasCap ? ` <span class="v9-mini-pill" data-tone="cap" title="${esc(over120 > 0 ? `${over120} runs over >120-step cap` : "Run over >120-step cap")}">&gt;cap</span>` : "";
+    const effCells = (V9.EfficiencyCard && V9.EfficiencyCard.renderSubagentEfficiencyCells ? V9.EfficiencyCard.renderSubagentEfficiencyCells(item) : "") || '<td data-col="clean" class="num v9-col-secondary">—</td><td data-col="efficiency" class="num v9-col-secondary">—</td>';
     return `<tr class="${cls}" data-solo-sub="${esc(item.role)}">
       <td data-col="role" class="v9-cell-nowrap"><span class="v9-swatch-dot" style="background:${esc(safeCol(col))}"></span><span class="v9-cell-main v9-cell-nowrap" title="${esc(item.role)}">${esc(item.role)}</span>${adjMobile}</td>
       <td data-col="share" class="v9-bar-cell v9-col-share-caliper v9-cell-nowrap">${barHtml}</td>
@@ -326,7 +327,7 @@
       <td data-col="cost" class="num v9-mono-num v9-cell-nowrap">${fmtUsd(item.est_cost_usd || 0)}</td>
       <td data-col="steps_per_run" class="num v9-col-secondary v9-mono-num v9-cell-nowrap" title="${esc(`${entry.avgStepsTxt} avg · ${fmtNum(entry.maxSteps)} max`)}">${esc(entry.avgStepsTxt)} · ${fmtNum(entry.maxSteps)}${overFlag}</td>
       <td data-col="model" class="v9-col-secondary v9-cell-nowrap">${adjDesktop}</td>
-      <td data-col="tokens" class="num v9-col-secondary v9-cell-nowrap">${fmtNum(item.tokens)}</td>
+      <td data-col="tokens" class="num v9-col-secondary v9-cell-nowrap">${fmtNum(item.tokens)}</td>${effCells}
     </tr>`;
   }
 
@@ -337,10 +338,13 @@
       acc.runs += Number(e.runs || 0); acc.tokens += Number(it.tokens || 0); acc.steps += Number(it.steps || 0);
       acc.cost += Number(it.est_cost_usd || 0); acc.sharePct += Number(e.sharePct || 0);
       acc.over120Runs += Number(it.over_120_runs || 0); acc.maxSteps = Math.max(acc.maxSteps, Number(e.maxSteps || it.max_steps_per_run || 0));
+      acc.edit_ops += Number(it.edit_ops || 0); acc.unique_files_edited += Number(it.unique_files_edited || 0);
+      acc.rework_loops += Number(it.rework_loops || 0); acc.read_bytes += Number(it.read_bytes || 0);
+      acc.gross_edited_lines += Number(it.gross_edited_lines || 0); acc.surviving_edited_lines += Number(it.surviving_edited_lines || 0);
       if (it.last_5h && it.last_5h.live !== false) acc.p5 += Number(it.last_5h[pk] != null ? it.last_5h[pk] : (it.last_5h.share_pct || 0));
       if (it.last_7d && it.last_7d.live !== false) acc.p7 += Number(it.last_7d[pk] != null ? it.last_7d[pk] : (it.last_7d.share_pct || 0));
       return acc;
-    }, { runs: 0, tokens: 0, steps: 0, cost: 0, sharePct: 0, over120Runs: 0, maxSteps: 0, p5: 0, p7: 0 });
+    }, { runs: 0, tokens: 0, steps: 0, cost: 0, sharePct: 0, over120Runs: 0, maxSteps: 0, p5: 0, p7: 0, edit_ops: 0, unique_files_edited: 0, rework_loops: 0, read_bytes: 0, gross_edited_lines: 0, surviving_edited_lines: 0 });
   }
 
   function buildUnregSummaryRow(unregEntries, isLive, metric, SB, isExpanded, isDim, scaleMax, preAgg) {
@@ -351,6 +355,7 @@
       : buildBarHtml({ sharePct: agg.sharePct, color: "var(--text-muted)", scaleMax }, null, SB);
     const overFlag = agg.over120Runs > 0 ? ` <span class="v9-mini-pill" data-tone="cap" title="${esc(`${agg.over120Runs} runs over >120-step cap`)}">&gt;cap</span>` : "";
     const chev = '<svg class="v9-sub-chev" width="10" height="10" viewBox="0 0 10 10" aria-hidden="true"><path d="M3 2l4 3-4 3z" fill="currentColor"/></svg>';
+    const effCells = (V9.EfficiencyCard && V9.EfficiencyCard.renderUnregEfficiencyCells ? V9.EfficiencyCard.renderUnregEfficiencyCells(agg) : "") || '<td data-col="clean" class="num v9-col-secondary">—</td><td data-col="efficiency" class="num v9-col-secondary">—</td>';
     return `<tr class="va-row-compact v9-sub-rollup-row${isDim ? " is-dim" : ""}" data-sub-rollup="unregistered">
       <td data-col="role" class="v9-cell-nowrap"><button type="button" class="v9-sub-rollup-btn" aria-expanded="${isExpanded ? "true" : "false"}">${chev}<span>Unregistered / Ad-hoc (${unregEntries.length} ${unregEntries.length === 1 ? "role" : "roles"})</span></button></td>
       <td data-col="share" class="v9-bar-cell v9-col-share-caliper v9-cell-nowrap">${barHtml}</td>
@@ -358,7 +363,7 @@
       <td data-col="cost" class="num v9-mono-num v9-cell-nowrap">${fmtUsd(agg.cost)}</td>
       <td data-col="steps_per_run" class="num v9-col-secondary v9-mono-num v9-cell-nowrap">${esc(avgTxt)} · ${fmtNum(agg.maxSteps)}${overFlag}</td>
       <td data-col="model" class="v9-col-secondary v9-cell-nowrap"><span class="v9-adj-pill v9-cell-nowrap">Historical ad-hoc</span></td>
-      <td data-col="tokens" class="num v9-col-secondary v9-cell-nowrap">${fmtNum(agg.tokens)}</td>
+      <td data-col="tokens" class="num v9-col-secondary v9-cell-nowrap">${fmtNum(agg.tokens)}</td>${effCells}
     </tr>`;
   }
 
@@ -378,6 +383,7 @@
       const avgSteps = Number.isFinite(rawAvg) ? rawAvg : 0;
       return { item, origIdx, runs, metricVal, sharePct, avgSteps, maxSteps: Number(item.max_steps_per_run || avgSteps || 0), avgStepsTxt: avgSteps > 0 && avgSteps < 10 ? avgSteps.toFixed(1) : fmtNum(avgSteps) };
     });
+    const getEff = (e, k) => { const m = V9.EfficiencyCard?.getSubagentSortMetrics?.(e.item); return m && m[k] != null ? Number(m[k]) : -1; };
     const sorted = TS ? TS.sortItems(enriched, "subagents", {
       name: { type: "text", get: (e) => e.item.role || "" },
       share: (e) => e.sharePct * 1e6 + e.metricVal,
@@ -387,6 +393,8 @@
       steps_run: (e) => e.avgSteps,
       model: { type: "text", get: (e) => (SB && SB.formatSubagentRecentModels ? SB.formatSubagentRecentModels(e.item, isLive).text : (e.item.dominant_model_label || e.item.dominant_model_key || "")) },
       tokens: (e) => Number(e.item.tokens || 0),
+      clean: (e) => getEff(e, "clean"),
+      efficiency: (e) => getEff(e, "efficiency"),
     }) : enriched;
     const regEntries = [], unregEntries = [];
     sorted.forEach((e) => (isRegisteredRole(e.item) ? regEntries : unregEntries).push(e));
@@ -410,6 +418,8 @@
         thCol("subagents", "steps_per_run", "Steps / Run", "steps_per_run", { cls: "num v9-col-secondary" }),
         thCol("subagents", "model", "Model", "model", { type: "text", cls: "v9-col-secondary" }),
         thCol("subagents", "tokens", "Tokens", "tokens", { cls: "num v9-col-secondary" }),
+        thCol("subagents", "clean", "Mode / Clean", "clean", { cls: "num v9-col-secondary" }),
+        thCol("subagents", "efficiency", "Edits / Read", "efficiency", { cls: "num v9-col-secondary" }),
       ].join("");
       ensureWorkloadHead(table, "subagents", headHtml, "", 1, shareLbl, scaleMax);
     } else if (table && table.tHead && table.tHead.querySelector) {
