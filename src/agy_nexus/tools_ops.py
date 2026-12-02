@@ -28,6 +28,7 @@ from agy_nexus.inventory import (
 )
 from agy_nexus.run_advisor import attach_checkin_advice
 from agy_nexus.search import _get_configured_mcp_servers
+from agy_nexus.session_leases import is_lease_token, lease_error_json
 from agy_nexus.session_tree import build_project_session_tree
 from agy_nexus.sessions import _list_saved_sessions_internal, _load_projects_map
 from agy_nexus.stats import (
@@ -41,10 +42,7 @@ _ORIG_AGY_CONFIG_DIR = AGY_CONFIG_DIR
 
 def _compact_usage_calibrator(uc: dict[str, Any]) -> dict[str, Any]:
     """Return wire-tight usage_calibrator summary without heavy projection samples or per-session arrays."""
-    alerts = [
-        {"code": a.get("code"), "severity": a.get("severity"), "summary": a.get("summary"), "replacements": a.get("replacements") or []}
-        for a in (uc.get("alerts") or []) if isinstance(a, dict)
-    ]
+    alerts = [{"code": a.get("code"), "severity": a.get("severity"), "summary": a.get("summary"), "replacements": a.get("replacements") or []} for a in (uc.get("alerts") or []) if isinstance(a, dict)]
     out: dict[str, Any] = {"schema_version": uc.get("schema_version", 1), "clean_seam_steps": uc.get("clean_seam_steps", 320), "alert_count": int(uc.get("alert_count", len(alerts)))}
     if alerts:
         out["alerts"] = alerts
@@ -72,13 +70,7 @@ def _collect_calibrator_alerts(
     )
     if not compact:
         return alerts
-    return [
-        {
-            "code": a.get("code"), "severity": a.get("severity"), "title": a.get("title"),
-            "summary": a.get("summary"), "replacements": a.get("replacements") or [], "cycle_key": a.get("cycle_key"),
-        }
-        for a in alerts if isinstance(a, dict)
-    ]
+    return [{"code": a.get("code"), "severity": a.get("severity"), "title": a.get("title"), "summary": a.get("summary"), "replacements": a.get("replacements") or [], "cycle_key": a.get("cycle_key")} for a in alerts if isinstance(a, dict)]
 
 
 def _compact_quota_for_mcp(qp: Any) -> Any:
@@ -127,6 +119,8 @@ def get_session_tree(
     include_stats: bool = False, period: str = "last_90d", style: str = "default", spoken_passphrase: str = "",
 ) -> str:
     """76-col Project->Chat->Session ASCII tree, slots & optional stats (include_stats, period, style=default|quick|rich)."""
+    if is_lease_token(spoken_passphrase):
+        return lease_error_json("LEASE_SCOPE_MISMATCH", "Scoped session lease tokens are not valid on get_session_tree.")
     unlocked_now = is_unlocked(spoken_passphrase)
     if not unlocked_now and not (ALLOW_LOCKED_STATS and include_stats):
         return LOCKED_RESPONSE
@@ -283,6 +277,8 @@ def manage_background_run(
     style: str = "default", client_product: str = "", client_tokens_reported: int = 0, spoken_passphrase: str = "",
 ) -> str:
     """Quota/heatmaps/wire stats, tree, or export_notebook (action=stats|telemetry|models, period=last_90d|current_month|last_month|last_year, style=default|quick|rich|ascii)."""
+    if is_lease_token(spoken_passphrase):
+        return lease_error_json("LEASE_SCOPE_MISMATCH", "Scoped session lease tokens are not valid on manage_background_run.")
     action_clean = action.strip().lower()
     style_clean = (style or "default").strip().lower()
     is_models_action = action_clean in ("models", "model_status", "models_status")
@@ -443,6 +439,8 @@ def list_models_and_agents(
     inspect_name: str = "", style: str = "json", spoken_passphrase: str = "",
 ) -> str:
     """List agents, skills (core|all|plugin:<name>), rules, quota & LS status; style='ascii' + include_skills=False, include_rules=False for deadbolt-safe matrix."""
+    if is_lease_token(spoken_passphrase):
+        return lease_error_json("LEASE_SCOPE_MISMATCH", "Scoped session lease tokens are not valid on list_models_and_agents.")
     style_clean = (style or "json").strip().lower()
     is_deadbolt_safe_ascii = style_clean == "ascii" and not include_skills and not include_rules and not (inspect_name or "").strip()
     if not is_unlocked(spoken_passphrase) and not is_deadbolt_safe_ascii:

@@ -33,6 +33,9 @@
     let mx = 0;
     (items || []).forEach((r) => {
       if (!r) return;
+      if (r.collapsed === true || r.is_collapsed === true) return;
+      const isDepGroup = Boolean(r.isDeprecatedGroup || r.is_deprecated_group || r.isDeprecatedSummary || r.is_deprecated_summary || r.deprecatedSummary);
+      if (isDepGroup && r.expanded !== true && r.is_expanded !== true && r.collapsed !== false) return;
       [r.sharePct, r.targetPct, r.last5hPct, r.last7dPct, r.prev5hPct, r.prev7dPct].forEach((v) => {
         const n = Number(v);
         if (Number.isFinite(n) && n > mx) mx = n;
@@ -210,7 +213,14 @@
     tbody.querySelectorAll('button[data-deprecated-toggle="1"]').forEach((btn) => btn.addEventListener("click", (ev) => {
       ev?.stopPropagation?.();
       const next = !(V9.state && V9.state.showDeprecatedModels);
-      if (V9.state) V9.state.showDeprecatedModels = next;
+      if (!V9.state) V9.state = {};
+      V9.state.showDeprecatedModels = next;
+      const mounted = typeof document !== "undefined" && typeof document.getElementById === "function" && document.getElementById("v9ModelTableBody") === tbody;
+      if (mounted) {
+        renderModelSection((V9.state && V9.state.bundle) || b, rerenderFn);
+        tbody.querySelector?.('button[data-deprecated-toggle="1"]')?.focus?.();
+        return;
+      }
       const count = Number(btn.getAttribute?.("data-dep-count") || depCount || 0);
       btn.setAttribute?.("aria-expanded", next ? "true" : "false");
       btn.innerHTML = `${next ? "&#9662;" : "&#9656;"} Deprecated Models (${count})`;
@@ -249,11 +259,13 @@
     }) : enriched;
     const activeRows = sorted.filter((e) => !(e.m && (e.m.is_deprecated || e.m.deprecated))), depRows = sorted.filter((e) => Boolean(e.m && (e.m.is_deprecated || e.m.deprecated)));
     const depAgg = depRows.length > 0 ? aggregateDeprecatedModels(depRows, metric) : null;
-    const scalePts = sorted.map((e) => {
+    const isExp = Boolean((V9.state && V9.state.showDeprecatedModels) || (V9.state && V9.state.soloModel && depRows.some((e) => (e.m.model_key || e.m.key) === V9.state.soloModel)));
+    const scaleRows = isExp ? activeRows.concat(depRows) : activeRows;
+    const scalePts = scaleRows.map((e) => {
       const cal = resolveRowShares(e.m || {}, metric, isLive, SB);
       return { sharePct: e.actualPct, targetPct: e.targetPct, last5hPct: cal.pct5, last7dPct: cal.pct7, prev5hPct: cal.prev5, prev7dPct: cal.prev7 };
     });
-    if (depAgg) scalePts.push({ sharePct: depAgg.sharePct, targetPct: depAgg.targetPct, last5hPct: depAgg.p5, last7dPct: depAgg.p7 });
+    if (depAgg) scalePts.push({ sharePct: depAgg.sharePct, targetPct: depAgg.targetPct, last5hPct: depAgg.p5, last7dPct: depAgg.p7, isDeprecatedGroup: true, collapsed: !isExp, expanded: isExp });
     const scaleMax = computeScaleMax(scalePts);
     const shareLbl = `${spanTag} Share · 5h/7d`;
     if (TS) {
@@ -276,7 +288,6 @@
     const ml = document.getElementById("v9ModelTableLegend");
     if (ml) ml.innerHTML = SB && SB.renderTableLegend ? SB.renderTableLegend("models", metric, spanTag) : "";
     const ctx = { metric, isLive, gHealthy, SB, spanTag, scaleMax, depAgg };
-    const isExp = Boolean((V9.state && V9.state.showDeprecatedModels) || (V9.state && V9.state.soloModel && depRows.some((e) => (e.m.model_key || e.m.key) === V9.state.soloModel)));
     const html = activeRows.map((entry) => renderModelRow(entry, ctx, "", ""));
     if (depRows.length > 0) {
       html.push(buildDeprecatedSummaryRow(depRows, ctx, isExp));

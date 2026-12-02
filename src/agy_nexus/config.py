@@ -365,6 +365,8 @@ def verify_passphrase(spoken_passphrase: str, expected_hash: str = "") -> bool:
 
 def is_unlocked(spoken_passphrase: str = "") -> bool:
     """Check if the session deadbolt is currently unlocked (or unlock inline if spoken_passphrase is valid) and refresh TTL."""
+    if (spoken_passphrase or "").strip().startswith("nxl_"):
+        return False
     if not PASS_HASH or not _HEX64_RE.fullmatch(PASS_HASH.strip().lower()):
         return False
     now = time.time()

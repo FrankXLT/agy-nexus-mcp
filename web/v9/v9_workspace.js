@@ -2,6 +2,9 @@
 /* AGY-Nexus /web/v9 — Workspace Pane Controller, Sequence-Guarded Loaders, 1-Tap MD Tabs & Uploads */
 (() => {
   const V9 = window.AgyV9;
+  const isLiveAuth = () => (typeof V9.isLiveAuthenticated === "function"
+    ? V9.isLiveAuthenticated()
+    : Boolean(V9.state && !V9.state.demoMode && (V9.state.sessionUnlocked || V9.state.passphrase)));
   let queuedFiles = [];
   let bucketSeq = 0;
   let docSeq = 0;
@@ -151,7 +154,7 @@
         ? await V9.DemoAdapter.getDemoSessionBucket(cid)
         : await V9.apiFetch(`/web/api/sessions/${encodeURIComponent(cid)}/bucket`);
       if (seq !== bucketSeq || Boolean(V9.state.demoMode) !== expectedDemo) return;
-      if (!expectedDemo && !V9.state.passphrase) return;
+      if (!expectedDemo && !isLiveAuth()) return;
       V9.state.bucket = bucket;
       const titleEl = document.getElementById("v9WsTitle");
       const sidEl = document.getElementById("v9WsShortId");
@@ -224,7 +227,7 @@
   async function initWorkspace(forceRefresh) {
     const seq = ++initSeq;
     const expectedDemo = Boolean(V9.state.demoMode);
-    if (!expectedDemo && !V9.state.passphrase) return;
+    if (!expectedDemo && !isLiveAuth()) return;
     try {
       let tree = V9.state.wsTree;
       if (!tree || forceRefresh) {
@@ -232,7 +235,7 @@
           ? V9.DemoAdapter.getDemoWorkspaceTree()
           : await V9.apiFetch("/web/api/workspace/tree?include_captures=0");
         if (seq !== initSeq || Boolean(V9.state.demoMode) !== expectedDemo) return;
-        if (!expectedDemo && !V9.state.passphrase) return;
+        if (!expectedDemo && !isLiveAuth()) return;
         V9.state.wsTree = tree;
         if (!expectedDemo && V9.state.passphrase) {
           localStorage.setItem("nexus_passphrase", V9.state.passphrase);

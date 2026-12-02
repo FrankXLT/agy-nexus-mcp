@@ -236,6 +236,10 @@
     return bundle || {};
   }
 
+  const isLiveAuthenticated = (st) => (V9.isLiveAuthenticated
+    ? V9.isLiveAuthenticated()
+    : Boolean(st && !st.demoMode && (st.sessionUnlocked || st.passphrase)));
+
   function open(opts = {}) {
     const st = getState(), bundle = opts.bundle || st.bundle || null;
     const dlg = ensureDialog();
@@ -263,7 +267,7 @@
         if (seq !== reqSeq || !dlg.open) return;
         activeAbort = null;
         const curSt = getState();
-        if (!curSt.passphrase && !curSt.demoMode) { close(); return; }
+        if (!isLiveAuthenticated(curSt) && !curSt.demoMode) { close(); return; }
         if (res?.locked) { close(); V9.handleUnauthorized?.("Session locked — unlock to inspect live drops."); return; }
         if (!res || res.error) {
           renderIntoDialog(dlg, resolvePreview(bundle), { loading: false, statusNote: "Cached preview" });
@@ -275,7 +279,7 @@
         if (seq !== reqSeq || !dlg.open || (err && err.name === "AbortError")) return;
         activeAbort = null;
         const curSt = getState();
-        if (!curSt.passphrase && !curSt.demoMode) { close(); return; }
+        if (!isLiveAuthenticated(curSt) && !curSt.demoMode) { close(); return; }
         if (err && (err.status === 401 || err.status === 403)) {
           close(); V9.handleUnauthorized?.("Invalid or locked passphrase."); return;
         }

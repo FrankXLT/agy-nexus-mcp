@@ -69,7 +69,11 @@
     });
   }
 
-  function syncUI() {
+  function syncPasskeysSection() {
+    (root.V9?.Passkeys || V9.Passkeys)?.syncSettingsSection?.();
+  }
+
+  function syncUI(opts) {
     const dlg = getEl("v9SettingsDialog"), st = getState();
     const { appearance, paper } = resolveAppearanceState();
     const docPal = typeof document !== "undefined" ? document.documentElement?.getAttribute?.("data-palette") : "";
@@ -84,6 +88,7 @@
     if (paperToggle) paperToggle.checked = paper;
     prefillBudgetInputs();
     syncUpdateStatusUI();
+    if (!opts || !opts.skipPasskeys) syncPasskeysSection();
   }
 
   function refreshVisualSurfaces(eventName, detail) {
@@ -241,6 +246,10 @@
 
   let wantRestoreFocus = true;
 
+  function resetPasskeyPendingConfirm() {
+    (root.V9?.Passkeys || V9.Passkeys)?.resetPendingConfirm?.();
+  }
+
   function closeDialog(restoreFocus) {
     const dlg = getEl("v9SettingsDialog");
     if (!dlg) return;
@@ -251,6 +260,7 @@
     closingInternally = false;
     setBudgetError("");
     setBudgetBusy(false);
+    resetPasskeyPendingConfirm();
   }
 
   function openDialog(triggerArg) {
@@ -261,7 +271,8 @@
     triggerRef = (triggerArg && typeof triggerArg.focus === "function" ? triggerArg : triggerArg?.triggerEl) || getEl("v9SettingsBtn") || null;
     setBudgetError("");
     setBudgetBusy(false);
-    syncUI();
+    syncUI({ skipPasskeys: true });
+    syncPasskeysSection();
     if (!dlg.open) {
       if (typeof dlg.showModal === "function") dlg.showModal();
       else { dlg.open = true; dlg.setAttribute?.("open", ""); }
@@ -288,6 +299,7 @@
         if (wantRestoreFocus && triggerRef?.focus) triggerRef.focus();
         wantRestoreFocus = true;
         setBudgetError("");
+        resetPasskeyPendingConfirm();
       });
       dlg.addEventListener?.("click", (ev) => {
         if (ev.target !== dlg || typeof dlg.getBoundingClientRect !== "function") return;
@@ -319,7 +331,7 @@
     }));
     bindOnce(getEl("v9SettingsBudgetForm"), "submit", handleBudgetSubmit);
     bindOnce(getEl("v9SettingsUpdateCheck"), "change", (ev) => setReleaseOptOut(!Boolean(ev?.target?.checked)));
-    syncUI();
+    syncUI({ skipPasskeys: true });
   }
 
   V9.Settings = { openDialog, closeDialog, bindEvents, syncUI, setReleaseOptOut };

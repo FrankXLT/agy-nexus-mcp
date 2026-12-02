@@ -14,6 +14,7 @@
   const isHostMeasurable = (host) => Boolean(host && host.clientWidth > 0 && host.clientHeight > 0);
   const trimBundle = (b) => V9.Analytics?.applyYtdTrim?.(b) || b;
   const isDeferredHost = (el) => Boolean(el && typeof el.closest === "function" && el.closest('[data-v9-below-fold="1"]'));
+  const isLiveAuth = (st = V9.state) => V9.isLiveAuthenticated?.() ?? Boolean(st && !st.demoMode && (st.sessionUnlocked || st.passphrase));
 
   function clearWatcher(map, id) {
     const unsub = map.get(id);
@@ -299,7 +300,7 @@
       if (overlay && overlay.rightYAxis && overlay.scatterSeries) {
         optModel.yAxis = [optModel.yAxis, overlay.rightYAxis]; optModel.series.push(overlay.scatterSeries);
         optModel.grid.right = Math.max(Number(optModel.grid?.right || 16), 44);
-      } else if (isLivePeriod && !st.demoMode && !st.quotaBinsCache && st.modelCaretMode !== "off" && st.passphrase) {
+      } else if (isLivePeriod && !st.demoMode && !st.quotaBinsCache && st.modelCaretMode !== "off" && isLiveAuth(st)) {
         QC.fetchQuotaBins?.(false, () => { const cur = st.bundle ? trimBundle(st.bundle) : null; if (cur && isLivePeriodBundle(cur) && (!st.surfaceView || st.surfaceView === "analytics")) renderModelChart(cur); });
       }
     }

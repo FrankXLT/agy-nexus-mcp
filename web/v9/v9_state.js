@@ -73,6 +73,8 @@
     metric: "steps", timeframe: "month", mode: "to_date", offset: 0,
     demoMode: staticShowcase || urlDemo || (!urlPass && localStorage.getItem("nexus_demo_mode") === "1"),
     passphrase: (staticShowcase || urlDemo) ? "" : (urlPass || localStorage.getItem("nexus_passphrase") || sessionStorage.getItem("nexus_passphrase") || ""),
+    sessionUnlocked: false,
+    authMethod: "",
     bundle: null, releaseMeta: null, updateOptOut: null, pacerPools: loadPacerPools(),
     modelCaretMode: loadModelCaretMode(), ytdTrimEmpty: loadYtdTrim(),
     soloModel: "", soloSubagent: "", soloProject: (urlParams.get("project") || "").trim(),
@@ -381,8 +383,19 @@
     }
   }
 
+  function authHeaders(extra) {
+    const out = extra && typeof extra === "object" && !(extra instanceof Headers) && !Array.isArray(extra)
+      ? Object.assign({}, extra)
+      : {};
+    if (state.passphrase && !("X-Nexus-Passphrase" in out) && !("x-nexus-passphrase" in out)) {
+      out["X-Nexus-Passphrase"] = state.passphrase;
+    }
+    return out;
+  }
+
   async function apiFetch(subPath, init) {
     const opts = Object.assign({}, init || {});
+    opts.credentials = opts.credentials || "same-origin";
     const hdrs = new Headers(opts.headers || {});
     if (state.passphrase && !hdrs.has("X-Nexus-Passphrase")) {
       hdrs.set("X-Nexus-Passphrase", state.passphrase);
@@ -461,13 +474,15 @@
     }
   }
 
+  const isLiveAuthenticated = () => Boolean(!state.demoMode && (state.sessionUnlocked || state.passphrase));
+
   window.AgyV9 = Object.assign(window.AgyV9 || {}, {
-    state, urlParams, isStaticShowcase, syncShowcaseBar, syncUrlState, getBasePath, toAssetUrl, toAbsUrl,
+    state, urlParams, isStaticShowcase, isLiveAuthenticated, syncShowcaseBar, syncUrlState, getBasePath, toAssetUrl, toAbsUrl,
     escHtml, fmtNum, fmtUsd, fmtBudgetUsd, fmtBytes, cssVar, getPalette, getRampColors, getSeriesColor,
     getModelColor, getActiveSpanTag, formatActiveDaysText,
     applyTheme, applyPalette, applyAppearance, applyDensity, setPacerPoolState,
     loadModelCaretMode, saveModelCaretMode, loadYtdTrim, saveYtdTrim,
-    showToast, copyText, apiFetch, registerServiceWorker, bindDialogLightDismiss, initTabsA11y,
+    showToast, copyText, authHeaders, apiFetch, registerServiceWorker, bindDialogLightDismiss, initTabsA11y,
   });
 
   setRootAttr("data-palette", state.palette);

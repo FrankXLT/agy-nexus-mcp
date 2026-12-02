@@ -4,6 +4,7 @@
   const winRef = typeof window !== "undefined" ? window : globalThis;
   const gRef = typeof globalThis !== "undefined" ? globalThis : winRef;
   const V9 = (winRef.AgyV9 = winRef.AgyV9 || {});
+  const isLiveAuth = (s = V9.state) => (typeof V9.isLiveAuthenticated === "function" ? V9.isLiveAuthenticated() : Boolean(s && !s.demoMode && (s.sessionUnlocked || s.passphrase)));
   const MODEL_LABEL_MAP = {
     carbon: "Gemini 4 Carbon", gemini_4_carbon: "Gemini 4 Carbon",
     neon: "Gemini 4 Neon", gemini_4_neon: "Gemini 4 Neon",
@@ -255,13 +256,13 @@
   }
 
   function ensurePacerLoaded(force, expectedGenAt) {
-    if (!V9.state?.passphrase || V9.state?.demoMode || typeof V9.apiFetch !== "function") return null;
+    if (!isLiveAuth() || V9.state?.demoMode || typeof V9.apiFetch !== "function") return null;
     const sumGen = String(expectedGenAt || "");
     if (pacerPending && !force) return pacerPending;
     const activeDisposeGen = disposeGen, myReqId = ++pacerReqId;
     lastFetchedGenAt = sumGen || "__pending__";
     const req = V9.apiFetch("/web/api/quota/pacer").then((res) => {
-      if (activeDisposeGen !== disposeGen || myReqId !== pacerReqId || !V9.state?.passphrase || V9.state?.demoMode) return null;
+      if (activeDisposeGen !== disposeGen || myReqId !== pacerReqId || !isLiveAuth() || V9.state?.demoMode) return null;
       if (res && res.ok !== false && (res.buckets || res.windows)) {
         V9.state.pacerData = res;
         lastFetchedGenAt = String(res.generated_at || sumGen || "");

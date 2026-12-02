@@ -13,6 +13,7 @@
   const normMode = (m) => (m === "lowest" || m === "off" ? m : "avg");
   const round2 = (v) => Math.round(Number(v) * 100) / 100;
   const getDoc = () => (typeof document !== "undefined" ? document : (winRef.document || null));
+  const isLiveAuth = (st = V9.state) => V9.isLiveAuthenticated?.() ?? Boolean(st && !st.demoMode && (st.sessionUnlocked || st.passphrase));
 
   function isDarkTheme() {
     const root = getDoc()?.documentElement;
@@ -71,12 +72,12 @@
       if (typeof onFetched === "function") onFetched(V9.state.quotaBinsCache);
       return Promise.resolve(V9.state.quotaBinsCache);
     }
-    if (!V9.state?.passphrase || typeof V9.apiFetch !== "function") return Promise.resolve(null);
+    if (!isLiveAuth(V9.state) || typeof V9.apiFetch !== "function") return Promise.resolve(null);
     if (typeof onFetched === "function") pendingCbs.add(onFetched);
     if (pendingReq && !force) return pendingReq;
     const myEpoch = cacheEpoch, myReq = ++reqSeq;
     const req = Promise.resolve(V9.apiFetch("/web/api/quota/bins")).then((res) => {
-      if (myEpoch !== cacheEpoch || myReq !== reqSeq || !V9.state?.passphrase || V9.state?.demoMode) return null;
+      if (myEpoch !== cacheEpoch || myReq !== reqSeq || !isLiveAuth(V9.state) || V9.state?.demoMode) return null;
       if (!res || res.ok === false || !res.pools) return null;
       V9.state.quotaBinsCache = res;
       const cbs = Array.from(pendingCbs);

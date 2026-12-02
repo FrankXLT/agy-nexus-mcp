@@ -36,7 +36,7 @@
     })();
   </script>
   <!-- AGY_BUNDLE_CSS -->
-  <link rel="stylesheet" href="/web/v9/dist/v9_studio_css.e857dbca.min.css?v=4.4.0" />
+  <link rel="stylesheet" href="/web/v9/dist/v9_studio_css.cd5541de.min.css?v=4.4.0" />
   <!-- /AGY_BUNDLE_CSS -->
 </head>
 <body>
@@ -165,12 +165,8 @@
           <svg class="v9-ico" aria-hidden="true"><use href="#fa-circle-info" /></svg>
           <span id="v9UpdateDot" class="v9-update-dot hidden" aria-hidden="true"></span>
         </button>
-        <button type="button" id="v9SettingsBtn" class="v9-ghost-btn v9-util-btn" aria-label="Settings" aria-haspopup="dialog" aria-controls="v9SettingsDialog" title="Settings">
-          <svg class="v9-ico" aria-hidden="true"><use href="#fa-gear" /></svg>
-        </button>
-        <button type="button" id="v9LockBtn" class="v9-ghost-btn v9-util-btn hidden" aria-label="Lock workstation" title="Lock workstation">
-          <svg class="v9-ico" aria-hidden="true"><use href="#fa-key" /></svg>
-        </button>
+        <button type="button" id="v9SettingsBtn" class="v9-ghost-btn v9-util-btn" aria-label="Settings" aria-haspopup="dialog" aria-controls="v9SettingsDialog" title="Settings"><svg class="v9-ico" aria-hidden="true"><use href="#fa-gear" /></svg></button>
+        <button type="button" id="v9LockBtn" class="v9-ghost-btn v9-util-btn hidden" aria-label="Lock workstation" title="Lock workstation"><svg class="v9-ico" aria-hidden="true"><use href="#fa-key" /></svg></button>
       </div>
     </div>
   </header>
@@ -180,14 +176,13 @@
       <div class="va-kicker">Deadbolt Access Gate</div>
       <h1 class="v9-auth-title">Unlock Session Telemetry</h1>
       <p class="v9-auth-desc">Enter your workstation passphrase to query live token metering, quotas, and workspace artifacts, or open offline demo preview.</p>
+      <div id="v9PasskeyUnlockRow" class="v9-input-row hidden"><button type="button" id="v9PasskeyUnlockBtn" class="v9-nav-btn v9-btn-primary v9-passkey-cta hidden">Sign in with Passkey</button></div>
       <form id="v9UnlockForm" class="v9-input-row" method="post" action="/web#analytics" novalidate>
         <input id="v9UserInput" name="username" type="text" autocomplete="username" value="nexus-operator" aria-label="Operator username" readonly class="hidden" aria-hidden="true" tabindex="-1" />
         <input id="v9PassInput" class="v9-input" type="password" placeholder="Passphrase..." aria-label="Workstation passphrase" autocomplete="current-password" />
         <button type="submit" id="v9UnlockSubmitBtn" class="v9-nav-btn v9-btn-primary">Unlock</button>
       </form>
-      <div class="v9-input-row">
-        <button type="button" id="v9PreviewDemoBtn" class="v9-nav-btn">Preview Demo Snapshot</button>
-      </div>
+      <div class="v9-input-row"><button type="button" id="v9PreviewDemoBtn" class="v9-nav-btn">Preview Demo Snapshot</button></div>
       <div id="v9AuthStatus" class="v9-auth-status" role="status" aria-live="polite"></div>
       <div id="v9RelayLockedCard" class="v9-relay-locked-wrap hidden"></div>
     </section>
@@ -446,6 +441,7 @@
           <input type="checkbox" id="v9SettingsUpdateCheck" class="v9-switch" checked />
         </label>
       </section>
+      <section id="v9SettingsPasskeysMount" class="v9-settings-section hidden" aria-label="Passkeys and active leases"></section>
     </div>
     <div class="v9-dialog-ftr"><button type="button" id="v9SettingsDoneBtn" class="v9-nav-btn v9-btn-primary">Done</button></div>
   </dialog>
@@ -492,7 +488,7 @@
   <script src="/web/v9/dist/v9_vendor.6e33bb74.min.js?v=4.4.0" defer></script>
   <script src="/web/demo_snapshot.js?v=4.4.0" defer></script>
   <script src="/web/v9/dist/v9_gallery_tools.cc494492.min.js?v=4.4.0" defer></script>
-  <script src="/web/v9/dist/v9_studio_js.1206faba.min.js?v=4.4.0" defer></script>
+  <script src="/web/v9/dist/v9_studio_js.ea00b2fa.min.js?v=4.4.0" defer></script>
   <!-- /AGY_BUNDLE_DEFER -->
 </body>
 </html>

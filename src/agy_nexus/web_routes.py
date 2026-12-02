@@ -18,15 +18,10 @@ from agy_nexus.relay_web_api import handle_relay_api_request
 from agy_nexus.session_gallery import build_session_gallery_payload, render_gallery_error_html, render_session_gallery_html, verify_and_resolve_gallery
 from agy_nexus.stats import build_nexus_stats_bundle
 from agy_nexus.uploads import handle_session_upload_request
-from agy_nexus.web_boot import (
-    build_boot_summary_payload, build_error_drops_payload, build_static_asset_response, handle_quota_bins_request,
-    handle_quota_pacer_request, handle_release_metadata_request, maybe_compress_body,
-)
+from agy_nexus.web_auth_routes import authorize_web_request, handle_web_auth_or_lease_request, reject_if_cookie_csrf
+from agy_nexus.web_boot import build_boot_summary_payload, build_error_drops_payload, build_static_asset_response, handle_quota_bins_request, handle_quota_pacer_request, handle_release_metadata_request, maybe_compress_body
 
-_JS = b"application/javascript; charset=utf-8"
-_CSS = b"text/css; charset=utf-8"
-_PNG = b"image/png"
-_JSON_UTF8 = b"application/json; charset=utf-8"
+_JS, _CSS, _PNG, _JSON_UTF8 = b"application/javascript; charset=utf-8", b"text/css; charset=utf-8", b"image/png", b"application/json; charset=utf-8"
 _DIST_ASSET_RE = re.compile(r"^v9/dist/(?:bundle_manifest\.json|[A-Za-z0-9_.-]+\.min\.(js|css))$")
 
 PWA_ASSETS: dict[str, bytes] = {
@@ -34,14 +29,14 @@ PWA_ASSETS: dict[str, bytes] = {
         "gallery_page.css", "v9/v9_layers.css", "v9/v9_palettes.css", "v9/v9_shell.css", "v9/v9_rail.css",
         "v9/v9_analytics.css", "v9/v9_quota_cards.css", "v9/v9_live_quota.css", "v9/v9_workspace.css",
         "v9/v9_tables_and_rail.css", "v9/v9_tables_singleline.css", "v9/v9_errors_drawer.css", "v9/v9_catalog_banner.css",
-        "v9/v9_settings.css", "v9/v9_relay.css", "v9/vendor/quiet-ui-tokens.css", "v9/vendor/quiet-evidence-bundle.css",
+        "v9/v9_settings.css", "v9/v9_passkeys.css", "v9/v9_relay.css", "v9/vendor/quiet-ui-tokens.css", "v9/vendor/quiet-evidence-bundle.css",
     )},
     **{k: _JS for k in (
         "demo_snapshot.js", "gallery_select.js", "gallery_page.js", "sheet_builder.js", "sw.js", "v9/v9_auth_boot.js",
         "v9/v9_state.js", "v9/v9_table_sort.js", "v9/v9_spark_bars.js", "v9/v9_caliper_bars.js", "v9/v9_demo_docs.js",
         "v9/v9_demo_quota.js", "v9/v9_demo_recent.js", "v9/v9_demo_adapter.js", "v9/v9_catalog_banner.js",
         "v9/v9_billing.js", "v9/v9_burndown.js", "v9/v9_quota_caret.js", "v9/v9_charts.js", "v9/v9_heatmap.js",
-        "v9/v9_quota_cards.js", "v9/v9_budget_limits.js", "v9/v9_settings.js", "v9/v9_about_modal.js",
+        "v9/v9_quota_cards.js", "v9/v9_budget_limits.js", "v9/v9_settings.js", "v9/v9_passkeys.js", "v9/v9_about_modal.js",
         "v9/v9_errors_drawer.js", "v9/v9_errors_card.js", "v9/v9_live_quota.js", "v9/v9_workload_tables.js",
         "v9/v9_analytics.js", "v9/v9_project_view.js", "v9/v9_hierarchy.js", "v9/v9_markdown.js", "v9/v9_workspace.js",
         "v9/v9_gallery.js", "v9/v9_lightbox.js", "v9/v9_relay_helpers.js", "v9/v9_relay.js", "v9/v9_app.js",
@@ -49,10 +44,7 @@ PWA_ASSETS: dict[str, bytes] = {
         "v9/vendor/echarts-quiet-adapter.js",
     )},
     **{k: _PNG for k in ("icon-192.png", "icon-512.png", "demo_thumb_desktop.png", "demo_thumb_workspace.png", "demo_thumb_foldable.png", "demo_thumb_mobile.png", "demo_thumb_health.png")},
-    "v9/index.html": b"text/html; charset=utf-8",
-    "manifest.webmanifest": b"application/manifest+json; charset=utf-8",
-    "icon.svg": b"image/svg+xml",
-    "v9/vendor/THIRD_PARTY_LICENSES.txt": b"text/plain; charset=utf-8",
+    "v9/index.html": b"text/html; charset=utf-8", "manifest.webmanifest": b"application/manifest+json; charset=utf-8", "icon.svg": b"image/svg+xml", "v9/vendor/THIRD_PARTY_LICENSES.txt": b"text/plain; charset=utf-8",
 }
 
 _ASSET_HASH_SUFFIXES: frozenset[str] = frozenset({".html", ".js", ".css", ".webmanifest"})
@@ -206,9 +198,15 @@ def _extract_passphrase(headers: list[tuple[bytes, bytes]]) -> str:
 
 
 def _authorized_web_request(headers: list[tuple[bytes, bytes]]) -> bool:
-    """Verify Deadbolt passphrase header against configured passphrase hash."""
-    supplied = _extract_passphrase(headers)
-    return bool(supplied) and verify_passphrase(supplied)
+    """Verify Deadbolt passphrase or nxl_ lease header against configured auth checks."""
+    return authorize_web_request(headers, check_passphrase_fn=verify_passphrase) is not None
+
+
+async def _reject_mutating_cookie_csrf(send: Any, headers: list[tuple[bytes, bytes]], method: str, scope: dict[str, Any] | None) -> bool:
+    """Reject cross-site cookie-authenticated mutations while preserving _authorized_web_request monkeypatches."""
+    if method in ("POST", "PUT", "PATCH", "DELETE") and (auth := authorize_web_request(headers, check_passphrase_fn=verify_passphrase)):
+        return await reject_if_cookie_csrf(send, auth, method, headers, scope)
+    return False
 
 
 async def _send_raw(send: Any, status: int, headers: list[tuple[bytes, bytes]], body_b: bytes = b"", method: str = "GET") -> None:
@@ -275,7 +273,7 @@ async def _handle_auth_verify(headers: list[tuple[bytes, bytes]], method: str, r
                 return True
             if isinstance(doc, dict) and isinstance(doc.get("passphrase"), str):
                 supplied_pass = doc["passphrase"].strip()
-    unlocked = bool(supplied_pass) and verify_passphrase(supplied_pass)
+    unlocked = bool(supplied_pass) and not supplied_pass.startswith("nxl_") and verify_passphrase(supplied_pass)
     status_code = 200 if unlocked else 401
     payload = {"ok": True, "unlocked": True} if unlocked else {"ok": False, "unlocked": False, "error": "Invalid spoken deadbolt passphrase."}
     await _send_json_resp(send, status_code, payload, no_cache, req_headers=headers)
@@ -283,13 +281,15 @@ async def _handle_auth_verify(headers: list[tuple[bytes, bytes]], method: str, r
     return True
 
 
-async def _handle_catalog_api(headers: list[tuple[bytes, bytes]], req_path: str, method: str, raw_qs: str, send: Any) -> bool:
+async def _handle_catalog_api(headers: list[tuple[bytes, bytes]], req_path: str, method: str, raw_qs: str, send: Any, scope: dict[str, Any] | None = None) -> bool:
     """Authenticate and handle /web/api/catalog/{status,accept,reset} Price Book sync endpoints."""
     from agy_nexus.catalog_sync import accept_catalog_override, get_catalog_sync_status, reset_catalog_override
     from agy_nexus.model_pricing import clear_model_catalog_cache
 
     if not _authorized_web_request(headers):
         await _send_json_resp(send, 401, {"ok": False, "error": "Invalid spoken deadbolt passphrase."}, req_headers=headers, method=method)
+        return True
+    if await _reject_mutating_cookie_csrf(send, headers, method, scope):
         return True
     action = req_path.rsplit("/web/api/catalog/", 1)[-1].strip("/")
     qs_map = urllib.parse.parse_qs(raw_qs, keep_blank_values=True) if raw_qs else {}
@@ -311,10 +311,7 @@ async def _handle_catalog_api(headers: list[tuple[bytes, bytes]], req_path: str,
     return True
 
 
-async def _serve_static_or_media(
-    web_dir: Path, req_path: str, method: str, send: Any,
-    req_headers: list[tuple[bytes, bytes]] | None = None, raw_qs: str = "",
-) -> bool:
+async def _serve_static_or_media(web_dir: Path, req_path: str, method: str, send: Any, req_headers: list[tuple[bytes, bytes]] | None = None, raw_qs: str = "") -> bool:
     """Serve signed /web/media/ files, ETag/gzip-aware PWA static assets, or JSON 404 for unknown non-API paths."""
     if "/web/media/" in req_path:
         target_file, mime_bytes, status_code, msg_text = verify_and_resolve_media(req_path)
@@ -368,11 +365,13 @@ def _get_warm_stats_bundle() -> dict[str, Any] | None:
         return None
 
 
-async def _handle_web_stats(headers: list[tuple[bytes, bytes]], raw_qs: str, t0: float, send: Any, method: str = "GET") -> bool:
+async def _handle_web_stats(headers: list[tuple[bytes, bytes]], raw_qs: str, t0: float, send: Any, method: str = "GET", scope: dict[str, Any] | None = None) -> bool:
     """Authenticate and return /web/api/stats JSON bundle with 20s bounded caching and gzip compression."""
     if not _authorized_web_request(headers):
         await _send_json_resp(send, 401, {"ok": False, "error": "Invalid spoken deadbolt passphrase."}, req_headers=headers, method=method)
         print("[agy-nexus] http=GET rpc=web_stats_unauthorized tool=- status=401 bytes=0 ms=1", flush=True)
+        return True
+    if await _reject_mutating_cookie_csrf(send, headers, method, scope):
         return True
     qs_map = urllib.parse.parse_qs(raw_qs, keep_blank_values=True) if raw_qs else {}
     period_val, timeframe_val, horizon_val = _qs_val(qs_map, "period", "current_month"), _qs_val(qs_map, "timeframe"), _qs_val(qs_map, "horizon_mode")
@@ -390,12 +389,7 @@ async def _handle_web_stats(headers: list[tuple[bytes, bytes]], raw_qs: str, t0:
     if ok_b is None:
         with _STATS_CACHE_LOCK:
             gen_before = _STATS_CACHE_GEN
-        bundle = await anyio.to_thread.run_sync(functools.partial(
-            build_nexus_stats_bundle, data_dir=AGY_DATA_DIR, brain_dir=AGY_BRAIN_DIR, db_file=AGY_DB_FILE,
-            config_dir=AGY_CONFIG_DIR, bg_dir=AGY_BG_DIR, period=period_val, timeframe=timeframe_val,
-            horizon_mode=horizon_val, offset=offset_val, anchor_date=anchor_val, project_id=project_id_val,
-            include_ascii=include_ascii_val, compact_sessions=compact_sessions_val,
-        ))
+        bundle = await anyio.to_thread.run_sync(functools.partial(build_nexus_stats_bundle, data_dir=AGY_DATA_DIR, brain_dir=AGY_BRAIN_DIR, db_file=AGY_DB_FILE, config_dir=AGY_CONFIG_DIR, bg_dir=AGY_BG_DIR, period=period_val, timeframe=timeframe_val, horizon_mode=horizon_val, offset=offset_val, anchor_date=anchor_val, project_id=project_id_val, include_ascii=include_ascii_val, compact_sessions=compact_sessions_val))
         ok_b = json.dumps({"ok": True, **bundle}).encode("utf-8")
         _stats_cache_put(cache_key, ok_b, gen_before)
     await _send_json_bytes(send, 200, ok_b, req_headers=headers, method=method)
@@ -404,14 +398,14 @@ async def _handle_web_stats(headers: list[tuple[bytes, bytes]], raw_qs: str, t0:
     return True
 
 
-async def _handle_boot_and_quota_apis(
-    headers: list[tuple[bytes, bytes]], receive: Any, send: Any, clean_path: str, method: str, raw_qs: str, t0: float,
-) -> bool:
+async def _handle_boot_and_quota_apis(headers: list[tuple[bytes, bytes]], receive: Any, send: Any, clean_path: str, method: str, raw_qs: str, t0: float, scope: dict[str, Any] | None = None) -> bool:
     """Dispatch Deadbolt-gated /web/api/{boot,stats/summary,quota/pacer,quota/bins,errors/drops,release/metadata} routes."""
     if not clean_path.endswith(("/web/api/stats/summary", "/web/api/boot", "/web/api/quota/pacer", "/web/api/quota/bins", "/web/api/errors/drops", "/web/api/release/metadata")):
         return False
     if not _authorized_web_request(headers):
         await _send_json_resp(send, 401, {"ok": False, "locked": True, "error": "Invalid spoken deadbolt passphrase."}, req_headers=headers, method=method)
+        return True
+    if await _reject_mutating_cookie_csrf(send, headers, method, scope):
         return True
     if method not in ("GET", "POST", "HEAD"):
         await _send_json_resp(send, 405, {"ok": False, "error": "Method not allowed."}, [(b"allow", b"GET, POST, HEAD")], req_headers=headers, method=method)
@@ -466,20 +460,22 @@ async def handle_web_request(scope: dict[str, Any], receive: Any, send: Any, web
             await _send_html_bytes(send, 200, html_bytes, req_headers=headers, method=method, cache_control=b"no-store, no-cache, must-revalidate")
             print(f"[agy-nexus] http={method} rpc=web_ui tool=- status=200 bytes={len(html_bytes)} ms=1", flush=True)
             return True
+    if await handle_web_auth_or_lease_request(clean_path, scope, headers, method, receive, t0, send, check_passphrase_fn=verify_passphrase):
+        return True
     if clean_path.endswith(("/web/api/auth/verify", "/web/api/unlock")):
         return await _handle_auth_verify(headers, method, receive, t0, send)
     if "/web/api/catalog/" in clean_path:
-        return await _handle_catalog_api(headers, clean_path, method, raw_qs, send)
+        return await _handle_catalog_api(headers, clean_path, method, raw_qs, send, scope=scope)
     if method in ("GET", "HEAD") and ("/web/gallery/" in clean_path or clean_path.endswith("/web/gallery")):
         return await _handle_gallery_request(req_path, method, send, headers=headers)
     if method in ("GET", "HEAD", "POST") and clean_path.endswith("/web/api/budget"):
-        return await handle_budget_api_request(headers, method, receive, send)
+        return await handle_budget_api_request(headers, method, receive, send, scope=scope)
     if method in ("GET", "HEAD") and clean_path.endswith("/web/api/relay"):
         return await handle_relay_api_request(headers, raw_qs, t0, send, method=method)
-    if await _handle_boot_and_quota_apis(headers, receive, send, clean_path, method, raw_qs, t0):
+    if await _handle_boot_and_quota_apis(headers, receive, send, clean_path, method, raw_qs, t0, scope=scope):
         return True
     if method in ("GET", "POST", "HEAD") and clean_path.endswith("/web/api/stats"):
-        return await _handle_web_stats(headers, raw_qs, t0, send, method=method)
+        return await _handle_web_stats(headers, raw_qs, t0, send, method=method, scope=scope)
     if method in ("GET", "HEAD") and "/web/" in req_path and "/web/api/" not in clean_path:
         if await _serve_static_or_media(web_dir, req_path, method, send, req_headers=headers, raw_qs=raw_qs):
             return True

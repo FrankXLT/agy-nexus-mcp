@@ -20,6 +20,7 @@ from agy_nexus.hygiene import (
     within_wire_budget,
 )
 import agy_nexus.relay_store as relay_store
+from agy_nexus.session_leases import is_lease_token, lease_error_json
 
 _MAX_REMAINING_IDS = 40
 
@@ -127,6 +128,8 @@ def list_relay_headers(
     spoken_passphrase: str = "",
 ) -> str:
     """List relay headers & project strip (scope='all'|'oaw'|'directed'|'gemini'|'<project>')."""
+    if is_lease_token(spoken_passphrase):
+        return lease_error_json("LEASE_SCOPE_MISMATCH", "Scoped session lease tokens are not valid on Relay tool list_relay_headers.")
     if not is_unlocked(spoken_passphrase):
         return LOCKED_RESPONSE
     res = _safe_relay_call(
@@ -160,6 +163,8 @@ def read_relay_messages(
     spoken_passphrase: str = "",
 ) -> str:
     """Read relay messages by IDs and mark unseen receipts read."""
+    if is_lease_token(spoken_passphrase):
+        return lease_error_json("LEASE_SCOPE_MISMATCH", "Scoped session lease tokens are not valid on Relay tool read_relay_messages.")
     if not is_unlocked(spoken_passphrase):
         return LOCKED_RESPONSE
     res = _safe_relay_call(relay_store.read_relay_messages, caller_project=caller_project, ids=ids, max_bytes=WIRE_ESCAPED_CAP_BYTES - 800)
@@ -179,6 +184,8 @@ def mark_relay_status(
     spoken_passphrase: str = "",
 ) -> str:
     """Set receipt status ('unseen'|'read'|'skipped'|'accepted'|'replied')."""
+    if is_lease_token(spoken_passphrase):
+        return lease_error_json("LEASE_SCOPE_MISMATCH", "Scoped session lease tokens are not valid on Relay tool mark_relay_status.")
     if not is_unlocked(spoken_passphrase):
         return LOCKED_RESPONSE
     res = _safe_relay_call(
@@ -214,6 +221,8 @@ def post_relay_message(
     spoken_passphrase: str = "",
 ) -> str:
     """Post relay note (@oaw/@all/@slug), retract owned note, or update status."""
+    if is_lease_token(spoken_passphrase):
+        return lease_error_json("LEASE_SCOPE_MISMATCH", "Scoped session lease tokens are not valid on Relay tool post_relay_message.")
     if not is_unlocked(spoken_passphrase):
         return LOCKED_RESPONSE
     eff_affects: list[str] | str | None = (

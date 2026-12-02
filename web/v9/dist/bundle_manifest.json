@@ -26,12 +26,12 @@
       "web_path": "/web/v9/dist/v9_gallery_tools.cc494492.min.js"
     },
     "v9_studio_css": {
-      "bytes": 253071,
+      "bytes": 257497,
       "ext": "css",
-      "filename": "v9_studio_css.e857dbca.min.css",
-      "hash": "e857dbca",
-      "rel_path": "v9/dist/v9_studio_css.e857dbca.min.css",
-      "sha256": "e857dbca340a7ecab66ecdd04c9815e572b5653bc02cfb6d6a07f7bff4a659c1",
+      "filename": "v9_studio_css.cd5541de.min.css",
+      "hash": "cd5541de",
+      "rel_path": "v9/dist/v9_studio_css.cd5541de.min.css",
+      "sha256": "cd5541de580c33723fd8e68e07411115dfb06b77d32a7e4676e7288c9371bc8d",
       "sources": [
         "web/v9/v9_layers.css",
         "web/v9/vendor/quiet-ui-tokens.css",
@@ -48,17 +48,18 @@
         "web/v9/v9_errors_drawer.css",
         "web/v9/v9_catalog_banner.css",
         "web/v9/v9_settings.css",
+        "web/v9/v9_passkeys.css",
         "web/v9/v9_relay.css"
       ],
-      "web_path": "/web/v9/dist/v9_studio_css.e857dbca.min.css"
+      "web_path": "/web/v9/dist/v9_studio_css.cd5541de.min.css"
     },
     "v9_studio_js": {
-      "bytes": 640030,
+      "bytes": 670856,
       "ext": "js",
-      "filename": "v9_studio_js.1206faba.min.js",
-      "hash": "1206faba",
-      "rel_path": "v9/dist/v9_studio_js.1206faba.min.js",
-      "sha256": "1206faba7d99627cfe6559808a6422890a4cd8af9d4293bc9bb4c1074a31cb2a",
+      "filename": "v9_studio_js.ea00b2fa.min.js",
+      "hash": "ea00b2fa",
+      "rel_path": "v9/dist/v9_studio_js.ea00b2fa.min.js",
+      "sha256": "ea00b2fa62c67fe94633f553129aaa800c4e902848d5260589a7d3a7cd072380",
       "sources": [
         "web/v9/v9_state.js",
         "web/v9/v9_table_sort.js",
@@ -91,9 +92,10 @@
         "web/v9/v9_lightbox.js",
         "web/v9/v9_relay_helpers.js",
         "web/v9/v9_relay.js",
+        "web/v9/v9_passkeys.js",
         "web/v9/v9_app.js"
       ],
-      "web_path": "/web/v9/dist/v9_studio_js.1206faba.min.js"
+      "web_path": "/web/v9/dist/v9_studio_js.ea00b2fa.min.js"
     },
     "v9_vendor": {
       "bytes": 1160500,

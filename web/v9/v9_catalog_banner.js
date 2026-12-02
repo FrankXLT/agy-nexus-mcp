@@ -3,6 +3,7 @@
 (() => {
   "use strict";
   const V9 = (window.AgyV9 = window.AgyV9 || {});
+  const isLiveAuth = (s = V9.state) => (typeof V9.isLiveAuthenticated === "function" ? V9.isLiveAuthenticated() : Boolean(s && !s.demoMode && (s.sessionUnlocked || s.passphrase)));
   const rawEsc = (s) => String(s ?? "").replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;").replace(/"/g, "&quot;").replace(/'/g, "&#39;");
   const esc = (s) => (V9.escHtml ? V9.escHtml(s) : rawEsc(s));
   const DISMISS_KEY = "nexus_dismissed_notices_v1";
@@ -73,13 +74,13 @@
     const dlg = getEl("v9CatalogDiffDialog"), body = getEl("v9CatalogDiffBody"), accBtn = getEl("v9CatalogDiffAcceptBtn");
     if (!dlg || !body) return;
     dlg.returnValue = ""; activeSync = sync; body.innerHTML = renderDiffHtml(sync);
-    const canAccept = Boolean(!V9.state.demoMode && V9.state.passphrase && sync && sync.update_available);
+    const canAccept = Boolean(!V9.state?.demoMode && isLiveAuth() && sync && sync.update_available);
     if (accBtn) { accBtn.disabled = !canAccept; accBtn.classList.toggle("hidden", !sync || !sync.update_available); }
     if (!dlg.open && typeof dlg.showModal === "function") dlg.showModal();
   }
 
   async function postCatalogAction(endpoint, busyBtn) {
-    if (!V9.state.passphrase || V9.state.demoMode) return;
+    if (!isLiveAuth() || V9.state?.demoMode) return;
     if (busyBtn) busyBtn.disabled = true;
     try {
       const res = await V9.apiFetch(endpoint, { method: "POST", body: JSON.stringify({}) });
@@ -130,7 +131,7 @@
       detail = String(sync.error || (sync.local_version ? `Local version ${sync.local_version}` : "Check catalog sync"));
     }
 
-    const canMutate = Boolean(!V9.state.demoMode && V9.state.passphrase);
+    const canMutate = Boolean(!V9.state?.demoMode && isLiveAuth());
     const diffBtn = sync.update_available && sync.diff ? `<button type="button" class="v9-nav-btn" id="v9CatPreviewBtn">Preview Diff</button>` : "";
     const accBtn = sync.update_available ? `<button type="button" class="v9-nav-btn v9-btn-primary" id="v9CatAcceptBtn"${canMutate ? "" : " disabled"}>Accept Update</button>` : "";
     const rstBtn = sync.override_active ? `<button type="button" class="v9-nav-btn" id="v9CatResetBtn"${canMutate ? "" : " disabled"}>Reset Override</button>` : "";
@@ -321,8 +322,9 @@
   const refreshUi = () => { if (activeBundle) render(activeBundle); else updateNoticeChrome(activeNoticeKeys.length); };
 
   async function refreshStatusOnce(bundle, rerenderCb) {
-    if (V9.state.demoMode || !V9.state.passphrase) return;
-    const key = `${hashKey(V9.state.passphrase)}:${bundle?.version || ""}`;
+    if (V9.state?.demoMode || !isLiveAuth()) return;
+    const scopeId = V9.state?.passphrase ? hashKey(V9.state.passphrase) : "passkey-session";
+    const key = `${scopeId}:${bundle?.version || ""}`;
     if (lastCheckedKey === key) return;
     lastCheckedKey = key;
     try {

@@ -40,6 +40,12 @@
     (Array.isArray(items) ? items : []).forEach((it) => {
       if (it == null) return;
       if (typeof it !== "object") { push(it); return; }
+      if (it.collapsed === true || it.is_collapsed === true) return;
+      const isDepGroup = Boolean(
+        it.isDeprecatedGroup || it.is_deprecated_group
+        || it.isDeprecatedSummary || it.is_deprecated_summary || it.deprecatedSummary
+      );
+      if (isDepGroup && it.expanded !== true && it.is_expanded !== true && it.collapsed !== false) return;
       const rec = it.recent && typeof it.recent === "object" ? it.recent : null;
       [
         it.sharePct, it.share_pct, it.actual_pct, it.targetPct, it.target_pct,

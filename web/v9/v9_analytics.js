@@ -311,7 +311,7 @@
     hydrationState.ioCtor = IO;
     hydrationState.io = new IO((entries) => {
       const curB = hydrationState.bundle;
-      if (!curB || (!V9.state?.passphrase && !V9.state?.demoMode)) return;
+      if (!curB || (!(V9.isLiveAuthenticated ? V9.isLiveAuthenticated() : Boolean(V9.state && !V9.state.demoMode && (V9.state.sessionUnlocked || V9.state.passphrase))) && !V9.state?.demoMode)) return;
       let needsChartSync = false;
       (entries || []).forEach((entry) => {
         if (!entry || (!entry.isIntersecting && !(entry.intersectionRatio > 0))) return;

@@ -5,6 +5,7 @@
   let activeActions = {};
   let chromeBound = false;
   let capturesSeq = 0;
+  const isLiveAuth = (s = V9.state) => (typeof V9.isLiveAuthenticated === "function" ? V9.isLiveAuthenticated() : Boolean(s && !s.demoMode && (s.sessionUnlocked || s.passphrase)));
 
   function sessionTs(s) {
     if (!s) return 0;
@@ -107,12 +108,12 @@
       });
       return;
     }
-    if (!st.passphrase) return;
+    if (!isLiveAuth(st)) return;
     const seq = capturesSeq;
     st.projectCapturesPending.add(pid);
     try {
       const data = await V9.apiFetch(`/web/api/workspace/project-captures?project_id=${encodeURIComponent(pid)}`);
-      if (seq !== capturesSeq || st.demoMode || !st.passphrase) return;
+      if (seq !== capturesSeq || st.demoMode || !isLiveAuth(st)) return;
       if (data && data.counts) Object.assign(st.projectCaptureCounts, data.counts);
       st.projectCapturesLoaded.add(pid);
     } catch (err) {
@@ -122,7 +123,7 @@
       }
     } finally {
       st.projectCapturesPending.delete(pid);
-      if (seq === capturesSeq && (isDesktopPinned() || st.railOpen) && (st.demoMode || st.passphrase)) {
+      if (seq === capturesSeq && (isDesktopPinned() || st.railOpen) && (st.demoMode || isLiveAuth(st))) {
         renderHierarchy(st.bundle, activeActions);
       }
     }
@@ -174,7 +175,7 @@
       activeActions.ensureWorkspaceTree().then(() => {
         const merged = collectUnifiedProjects(st.bundle, st.wsTree);
         applySmartContext(merged);
-        if ((isDesktopPinned() || st.railOpen) && (st.demoMode || st.passphrase)) {
+        if ((isDesktopPinned() || st.railOpen) && (st.demoMode || isLiveAuth(st))) {
           renderHierarchy(st.bundle, activeActions);
         }
       });
@@ -184,7 +185,7 @@
   function syncRailLayout(opts) {
     const o = opts || {};
     const st = V9.state;
-    const unlocked = Boolean(st.passphrase || st.demoMode);
+    const unlocked = Boolean(isLiveAuth(st) || st.demoMode);
     const shell = document.getElementById("v9AppShell");
     const rail = document.getElementById("v9NavRail");
     const backdrop = document.getElementById("v9WsBackdrop");
@@ -453,7 +454,7 @@
     document.addEventListener("keydown", (e) => {
       if (document.querySelector("dialog[open]")) return;
       if ((e.ctrlKey || e.metaKey) && String(e.key).toLowerCase() === "b") {
-        if (!V9.state.passphrase && !V9.state.demoMode) return;
+        if (!isLiveAuth() && !V9.state?.demoMode) return;
         e.preventDefault();
         if (isDesktopPinned()) applyRailVisibility(false);
         else applyRailVisibility(!V9.state.railOpen);
