@@ -4,19 +4,8 @@ from __future__ import annotations
 
 from contextlib import closing, contextmanager, suppress
 from datetime import datetime, timezone
-import errno
-import fcntl
-import hashlib
-import hmac
-import json
-import os
+import errno, fcntl, hashlib, hmac, json, os, re, secrets, shutil, sqlite3, tempfile, time
 from pathlib import Path
-import re
-import secrets
-import shutil
-import sqlite3
-import tempfile
-import time
 from typing import Any, Iterator
 
 import agy_nexus.config as cfg
@@ -24,7 +13,8 @@ from agy_nexus.handoff_queue_store import _parse_workspace_uris, _read_index_unl
 
 DEFAULT_LEASE_MAX_SECONDS = 14400
 DEFAULT_LEASE_REVISIT_SECONDS = 3600
-ALLOWED_LEASE_HOURS: tuple[int, ...] = (4, 8, 12)
+ALLOWED_LEASE_HOURS: tuple[int, ...] = (1, 2, 4, 8, 12)
+ALLOWED_REVISIT_SECONDS: tuple[int, ...] = (1800, 3600, 7200, 14400)
 LEASES_FILENAME, LEASES_LOCK_FILENAME, MAX_CLOSED_LEASES = "session_leases.json", "session_leases.lock", 200
 
 
@@ -53,15 +43,13 @@ def _ensure_bg_dir(bg_path: Path) -> Path:
     """Ensure `bg_path` exists with strict 0700 permissions (preserving symlinks untouched)."""
     bg_path.mkdir(parents=True, exist_ok=True, mode=0o700)
     if not bg_path.is_symlink():
-        with suppress(OSError):
-            os.chmod(bg_path, 0o700)
+        with suppress(OSError): os.chmod(bg_path, 0o700)
     return bg_path
 
 
 def _write_mode_600(path: Path, text: str) -> None:
     """Atomically write UTF-8 text via mkstemp, fchmod 0600, fsync, and os.replace."""
-    if path.is_symlink():
-        raise LeaseStoreError(f"Refusing to write symlinked store file: {path.name}")
+    if path.is_symlink(): raise LeaseStoreError(f"Refusing to write symlinked store file: {path.name}")
     _ensure_bg_dir(path.parent)
     fd, tmp_name = tempfile.mkstemp(prefix=f".{path.name}.", suffix=".tmp", dir=str(path.parent))
     tmp_path, closed = Path(tmp_name), False
@@ -69,34 +57,48 @@ def _write_mode_600(path: Path, text: str) -> None:
         os.fchmod(fd, 0o600)
         with os.fdopen(fd, "w", encoding="utf-8") as fh:
             closed = True
-            fh.write(text)
-            fh.flush()
-            os.fsync(fh.fileno())
+            fh.write(text); fh.flush(); os.fsync(fh.fileno())
         os.replace(tmp_path, path)
     except BaseException:
         if not closed:
-            with suppress(OSError):
-                os.close(fd)
-        with suppress(OSError):
-            tmp_path.unlink()
+            with suppress(OSError): os.close(fd)
+        with suppress(OSError): tmp_path.unlink()
         raise
+
+
+def _normalize_defaults(raw: Any) -> dict[str, int]:
+    """Normalize persisted global lease defaults to allowed duration/revisit values."""
+    d = raw if isinstance(raw, dict) else {}
+    mh, rs = d.get("max_duration_hours"), d.get("revisit_seconds")
+    return {
+        "max_duration_hours": int(mh) if not isinstance(mh, bool) and isinstance(mh, int) and mh in ALLOWED_LEASE_HOURS else 4,
+        "revisit_seconds": int(rs) if not isinstance(rs, bool) and isinstance(rs, int) and rs in ALLOWED_REVISIT_SECONDS else DEFAULT_LEASE_REVISIT_SECONDS,
+    }
+
+
+def _parse_allowed_int(val: Any, allowed: tuple[int, ...], name: str) -> int:
+    """Validate an integer parameter against an explicit allowlist, rejecting booleans."""
+    if isinstance(val, bool) or not (isinstance(val, int) or (isinstance(val, str) and val.lstrip("-").isdigit())):
+        raise ValueError(f"{name} must be one of {allowed}.")
+    if (num := int(val)) not in allowed:
+        raise ValueError(f"{name} must be one of {allowed}, got {num!r}.")
+    return num
 
 
 def _load_leases_doc(leases_path: Path) -> dict[str, Any]:
     """Load session_leases.json safely without following symlinks."""
-    doc: dict[str, Any] = {"version": 1, "leases": []}
-    if not leases_path.is_file() or leases_path.is_symlink():
-        return doc
+    doc: dict[str, Any] = {"version": 1, "defaults": _normalize_defaults(None), "leases": []}
+    if not leases_path.is_file() or leases_path.is_symlink(): return doc
     try:
         loaded = json.loads(leases_path.read_text(encoding="utf-8", errors="replace"))
         if isinstance(loaded, dict) and isinstance(loaded.get("leases"), list):
+            doc["defaults"] = _normalize_defaults(loaded.get("defaults"))
             doc["leases"] = [dict(x) for x in loaded["leases"] if isinstance(x, dict)]
             return doc
     except Exception:
         with suppress(OSError):
             if leases_path.stat().st_size > 0:
-                ts = int(datetime.now(timezone.utc).timestamp())
-                shutil.copy2(leases_path, leases_path.with_name(f"session_leases.corrupt.{ts}.json"))
+                shutil.copy2(leases_path, leases_path.with_name(f"session_leases.corrupt.{int(datetime.now(timezone.utc).timestamp())}.json"))
     return doc
 
 
@@ -108,26 +110,43 @@ def _locked_leases(bg_dir: Path | str | None = None, *, write: bool = True) -> I
     if leases_path.is_symlink() or lock_path.is_symlink():
         raise LeaseStoreError(f"Refusing to access symlinked store file: {leases_path.name}")
     if not write and not leases_path.is_file():
-        yield {"version": 1, "leases": []}, leases_path, state
+        yield {"version": 1, "defaults": _normalize_defaults(None), "leases": []}, leases_path, state
         return
     _ensure_bg_dir(bg_path)
     try:
         fd = os.open(str(lock_path), os.O_RDWR | os.O_CREAT | getattr(os, "O_NOFOLLOW", 0), 0o600)
     except OSError as exc:
-        if exc.errno == errno.ELOOP:
-            raise LeaseStoreError(f"Refusing to open symlinked lock file: {lock_path.name}") from exc
+        if exc.errno == errno.ELOOP: raise LeaseStoreError(f"Refusing to open symlinked lock file: {lock_path.name}") from exc
         raise
     with os.fdopen(fd, "a+", encoding="utf-8") as lf:
         fcntl.flock(lf.fileno(), fcntl.LOCK_EX if write else fcntl.LOCK_SH)
         try:
-            if leases_path.is_symlink():
-                raise LeaseStoreError(f"Refusing to access symlinked store file: {leases_path.name}")
+            if leases_path.is_symlink(): raise LeaseStoreError(f"Refusing to access symlinked store file: {leases_path.name}")
             doc = _load_leases_doc(leases_path)
             yield doc, leases_path, state
-            if write and state["save"]:
-                _write_mode_600(leases_path, json.dumps(doc, indent=2, ensure_ascii=False) + "\n")
+            if write and state["save"]: _write_mode_600(leases_path, json.dumps(doc, indent=2, ensure_ascii=False) + "\n")
         finally:
             fcntl.flock(lf.fileno(), fcntl.LOCK_UN)
+
+
+def get_lease_defaults(bg_dir: Path | str | None = None) -> dict[str, int]:
+    """Return persisted global lease defaults (`max_duration_hours`, `revisit_seconds`)."""
+    with _locked_leases(bg_dir, write=False) as (doc, _, _):
+        return _normalize_defaults(doc.get("defaults"))
+
+
+def set_lease_defaults(
+    bg_dir: Path | str | None = None, *, max_duration_hours: int | None = None, revisit_seconds: int | None = None,
+) -> dict[str, int]:
+    """Validate and persist global lease defaults (`0600` under `flock`)."""
+    new_h = _parse_allowed_int(max_duration_hours, ALLOWED_LEASE_HOURS, "max_duration_hours") if max_duration_hours is not None else None
+    new_r = _parse_allowed_int(revisit_seconds, ALLOWED_REVISIT_SECONDS, "revisit_seconds") if revisit_seconds is not None else None
+    with _locked_leases(bg_dir, write=True) as (doc, _, state):
+        cur = _normalize_defaults(doc.get("defaults"))
+        cur["max_duration_hours"] = new_h if new_h is not None else cur["max_duration_hours"]
+        cur["revisit_seconds"] = new_r if new_r is not None else cur["revisit_seconds"]
+        doc["defaults"], state["save"] = cur, True
+    return dict(cur)
 
 
 def _is_lease_active(rec: dict[str, Any], now_ts: float) -> bool:
@@ -161,30 +180,30 @@ def _sanitize_lease(rec: dict[str, Any], now_ts: float) -> dict[str, Any]:
     }
 
 
-def issue_session_lease(bg_dir: Path | str | None = None, *, project_id: str, session_id: str, project_name: str = "",
-                        duration_hours: int = 4, revisit_seconds: int = DEFAULT_LEASE_REVISIT_SECONDS, handoff_id: str = "", now: float | None = None) -> dict[str, Any]:
+def issue_session_lease(
+    bg_dir: Path | str | None = None, *, project_id: str, session_id: str, project_name: str = "",
+    duration_hours: int | None = None, revisit_seconds: int | None = None, handoff_id: str = "", now: float | None = None,
+) -> dict[str, Any]:
     """Mint a 1:1:1 `(token : project_id : session_id)` lease, superseding prior active leases for the pair."""
     pid, sid = str(project_id or "").strip(), str(session_id or "").strip()
     if not pid or not sid:
         raise ValueError("Both project_id and session_id must be non-empty.")
-    if isinstance(duration_hours, bool) or not (isinstance(duration_hours, int) or str(duration_hours).lstrip("-").isdigit()):
-        raise ValueError(f"duration_hours must be one of {ALLOWED_LEASE_HOURS}.")
-    if (dur_h := int(duration_hours)) not in ALLOWED_LEASE_HOURS:
-        raise ValueError(f"duration_hours must be one of {ALLOWED_LEASE_HOURS}, got {dur_h!r}.")
-    max_duration_s = dur_h * 3600
-    rev_raw = DEFAULT_LEASE_REVISIT_SECONDS if revisit_seconds is None or isinstance(revisit_seconds, bool) else int(revisit_seconds)
-    revisit_w = max(60, min(max_duration_s, rev_raw))
-    now_ts = float(now) if now is not None else time.time()
-    raw_token = f"nxl_{secrets.token_urlsafe(24)}"
-    lease_id, expires_at = f"lease-{secrets.token_hex(6)}", now_ts + max_duration_s
-    record: dict[str, Any] = {
-        "lease_id": lease_id, "token_digest": hashlib.sha256(raw_token.encode("utf-8")).hexdigest(), "token_prefix": f"{raw_token[:10]}...",
-        "project_id": pid, "project_name": str(project_name or "").strip(), "session_id": sid, "short_session_id": sid[:8],
-        "duration_hours": dur_h, "max_duration_s": max_duration_s, "revisit_window_s": revisit_w, "handoff_id": str(handoff_id or "").strip(),
-        "created_at": now_ts, "last_seen_at": now_ts, "expires_at": expires_at,
-        "revisit_expires_at": min(expires_at, now_ts + revisit_w), "revoked": False, "revoked_at": None, "revoked_reason": "",
-    }
+    dur_h_arg = _parse_allowed_int(duration_hours, ALLOWED_LEASE_HOURS, "duration_hours") if duration_hours is not None else None
+    rev_arg = None if (revisit_seconds is None or isinstance(revisit_seconds, bool)) else int(revisit_seconds)
+    now_ts, raw_token, lease_id = float(now) if now is not None else time.time(), f"nxl_{secrets.token_urlsafe(24)}", f"lease-{secrets.token_hex(6)}"
     with _locked_leases(bg_dir, write=True) as (doc, _, state):
+        defaults = _normalize_defaults(doc.get("defaults"))
+        dur_h = dur_h_arg if dur_h_arg is not None else defaults["max_duration_hours"]
+        max_duration_s = dur_h * 3600
+        revisit_w = max(60, min(max_duration_s, rev_arg if rev_arg is not None else defaults["revisit_seconds"]))
+        expires_at = now_ts + max_duration_s
+        record: dict[str, Any] = {
+            "lease_id": lease_id, "token_digest": hashlib.sha256(raw_token.encode("utf-8")).hexdigest(), "token_prefix": f"{raw_token[:10]}...",
+            "project_id": pid, "project_name": str(project_name or "").strip(), "session_id": sid, "short_session_id": sid[:8],
+            "duration_hours": dur_h, "max_duration_s": max_duration_s, "revisit_window_s": revisit_w, "handoff_id": str(handoff_id or "").strip(),
+            "created_at": now_ts, "last_seen_at": now_ts, "expires_at": expires_at,
+            "revisit_expires_at": min(expires_at, now_ts + revisit_w), "revoked": False, "revoked_at": None, "revoked_reason": "",
+        }
         for ex in doc["leases"]:
             if not ex.get("revoked") and str(ex.get("project_id") or "") == pid and str(ex.get("session_id") or "") == sid:
                 ex.update({"revoked": True, "revoked_at": now_ts, "revoked_reason": "superseded", "superseded_by": lease_id})
@@ -198,23 +217,17 @@ def validate_scoped_lease(bg_dir: Path | str | None, raw_token: str, *, target_p
                           now: float | None = None, touch: bool = True) -> dict[str, Any]:
     """Validate `raw_token` against bound `(project_id, session_id)` and optionally refresh revisit window on match."""
     tok = raw_token.strip() if isinstance(raw_token, str) else ""
-    if not is_lease_token(tok):
-        return {"ok": False, "code": "LEASE_TOKEN_INVALID", "error": "Invalid or missing nxl_ session lease token."}
+    if not is_lease_token(tok): return {"ok": False, "code": "LEASE_TOKEN_INVALID", "error": "Invalid or missing nxl_ session lease token."}
     t_pid, t_sid = str(target_project_id or "").strip(), str(target_session_id or "").strip()
-    if not t_pid or not t_sid:
-        return {"ok": False, "code": "LEASE_SCOPE_MISMATCH", "error": "Both target_project_id and target_session_id are required."}
+    if not t_pid or not t_sid: return {"ok": False, "code": "LEASE_SCOPE_MISMATCH", "error": "Both target_project_id and target_session_id are required."}
     cand_digest, now_ts = hashlib.sha256(tok.encode("utf-8")).hexdigest(), float(now) if now is not None else time.time()
     with _locked_leases(bg_dir, write=touch) as (doc, _, state):
         matched = next((rec for rec in reversed(doc["leases"]) if hmac.compare_digest(str(rec.get("token_digest") or ""), cand_digest)), None)
-        if matched is None:
-            return {"ok": False, "code": "LEASE_NOT_FOUND", "error": "Session lease token not recognized."}
-        if matched.get("revoked"):
-            return {"ok": False, "code": "LEASE_REVOKED", "error": "Session lease has been revoked."}
+        if matched is None: return {"ok": False, "code": "LEASE_NOT_FOUND", "error": "Session lease token not recognized."}
+        if matched.get("revoked"): return {"ok": False, "code": "LEASE_REVOKED", "error": "Session lease has been revoked."}
         expires_at = float(matched.get("expires_at") or 0.0)
-        if not (now_ts < expires_at):
-            return {"ok": False, "code": "LEASE_EXPIRED", "error": "Session lease maximum duration expired."}
-        if not (now_ts < float(matched.get("revisit_expires_at") or 0.0)):
-            return {"ok": False, "code": "LEASE_REVISIT_EXPIRED", "error": "Session lease revisit window expired."}
+        if not (now_ts < expires_at): return {"ok": False, "code": "LEASE_EXPIRED", "error": "Session lease maximum duration expired."}
+        if not (now_ts < float(matched.get("revisit_expires_at") or 0.0)): return {"ok": False, "code": "LEASE_REVISIT_EXPIRED", "error": "Session lease revisit window expired."}
         bound_pid, bound_sid = str(matched.get("project_id") or "").strip(), str(matched.get("session_id") or "").strip()
         if t_pid != bound_pid or t_sid != bound_sid:
             return {"ok": False, "code": "LEASE_SCOPE_MISMATCH", "error": f"Lease bound to project={bound_pid!r} session={bound_sid[:8]!r}, not project={t_pid!r} session={t_sid[:8]!r}."}
@@ -243,6 +256,9 @@ def revoke_lease(bg_dir: Path | str | None, lease_id: str, *, now: float | None 
             if str(rec.get("lease_id") or "") == lid:
                 rec.update({"revoked": True, "revoked_at": now_ts, "revoked_reason": rec.get("revoked_reason") or "revoked"})
                 state["save"] = True
+                with suppress(Exception):
+                    from agy_nexus import lease_requests
+                    lease_requests.clear_waiters(lease_id=lid)
                 return {"ok": True, "revoked": True, "lease_id": lid, "lease": _sanitize_lease(rec, now_ts)}
     return {"ok": False, "code": "LEASE_NOT_FOUND", "lease_id": lid, "error": f"Lease '{lid}' not found."}
 
@@ -257,6 +273,9 @@ def lock_all_leases(bg_dir: Path | str | None = None, *, now: float | None = Non
                 revoked_count += 1
         if revoked_count > 0 or leases_path.is_file():
             state["save"] = True
+    with suppress(Exception):
+        from agy_nexus import lease_requests
+        lease_requests.clear_waiters(clear_all=True)
     return {"ok": True, "revoked_count": revoked_count}
 
 
@@ -264,21 +283,16 @@ def _read_conv_from_tickets(bg_dir: Path, cid: str) -> tuple[str, str, list[str]
     """Read-only lookup of (project_id, workspace, uris, title) from handoff ticket stores."""
     pid, ws, title, uris = "", "", "", []
     for cand in (bg_dir / "handoff_tickets.json", bg_dir / "staged_handoffs" / "index.json"):
-        if not cand.is_file() or cand.is_symlink():
-            continue
-        try:
-            loaded = json.loads(cand.read_text(encoding="utf-8", errors="replace"))
-        except Exception:
-            continue
+        if not cand.is_file() or cand.is_symlink(): continue
+        try: loaded = json.loads(cand.read_text(encoding="utf-8", errors="replace"))
+        except Exception: continue
         tickets = loaded if isinstance(loaded, list) else (loaded.get("tickets") if isinstance(loaded, dict) else [])
         for t in reversed(tickets if isinstance(tickets, list) else []):
-            if not isinstance(t, dict) or cid not in {str(k or "").strip() for k in (t.get("target_conversation_id"), t.get("claimed_by_conversation_id"), t.get("conversation_id"), t.get("session_id"))}:
-                continue
+            if not isinstance(t, dict) or cid not in {str(k or "").strip() for k in (t.get("target_conversation_id"), t.get("claimed_by_conversation_id"), t.get("conversation_id"), t.get("session_id"))}: continue
             pid = pid or str(t.get("project_id") or "").strip()
             ws = ws or _strip_ws_uri(str(t.get("workspace_path") or t.get("workspace") or ""))
             uris.extend(_strip_ws_uri(u) for u in _parse_workspace_uris(t.get("workspace_uris")) if _strip_ws_uri(u))
-            if ws:
-                uris.append(ws)
+            if ws: uris.append(ws)
             title = title or str(t.get("title") or "").strip()
             break
     return pid, ws, uris, title
@@ -418,32 +432,23 @@ def resolve_session_identifier_readonly(ident: str, *, bg_dir: Path | str | None
 def _get_umbrella_roots() -> set[Path]:
     """Return resolved umbrella/container directories forbidden as scoped workspaces."""
     roots: set[Path] = set()
-    with suppress(OSError):
-        roots.update(p.resolve() for p in cfg.get_umbrella_roots())
+    with suppress(OSError): roots.update(p.resolve() for p in cfg.get_umbrella_roots())
     for raw in (cfg.AGY_PROJECTS_DIR, cfg.AGY_WORKSPACE_DIR, cfg.AGY_GITLAB_DIR, cfg.AGY_DATA_DIR, cfg.AGY_BRAIN_DIR):
-        with suppress(OSError):
-            roots.add(Path(raw).expanduser().resolve())
+        with suppress(OSError): roots.add(Path(raw).expanduser().resolve())
     return roots
 
 
 def _safe_resolve(raw_path: str) -> Path | None:
     """Strip `file://` and resolve symlinks for `raw_path`, returning None if empty/invalid."""
-    try:
-        return Path(s).expanduser().resolve() if (s := _strip_ws_uri(raw_path)) else None
-    except OSError:
-        return None
+    try: return Path(s).expanduser().resolve() if (s := _strip_ws_uri(raw_path)) else None
+    except OSError: return None
 
 
 def _ws_matches(ws_hint: str, known_paths: list[str]) -> bool:
     """Return True if symlink-resolved `ws_hint` sits inside a non-umbrella known workspace path."""
     ws_res, umbrella_roots = _safe_resolve(ws_hint), _get_umbrella_roots()
-    if ws_res is None or ws_res in umbrella_roots:
-        return False
-    for kp in known_paths:
-        p_res = _safe_resolve(kp)
-        if p_res is not None and p_res not in umbrella_roots and (ws_res == p_res or ws_res.is_relative_to(p_res)):
-            return True
-    return False
+    if ws_res is None or ws_res in umbrella_roots: return False
+    return any((p := _safe_resolve(kp)) is not None and p not in umbrella_roots and (ws_res == p or ws_res.is_relative_to(p)) for kp in known_paths)
 
 
 def authorize_scoped_session_access(
@@ -453,14 +458,11 @@ def authorize_scoped_session_access(
     from agy_nexus.sessions import _load_projects_map, resolve_canonical_project_for_workspace
 
     tok = raw_token.strip() if isinstance(raw_token, str) else ""
-    if not is_lease_token(tok):
-        return False, lease_error_json("LEASE_TOKEN_INVALID", "Missing or invalid nxl_ session lease token."), None
+    if not is_lease_token(tok): return False, lease_error_json("LEASE_TOKEN_INVALID", "Missing or invalid nxl_ session lease token."), None
     cid = str(conv_id or "").strip()
-    if not cid:
-        return False, lease_error_json("LEASE_SESSION_REQUIRED", "Target conversation/session ID is required."), None
+    if not cid: return False, lease_error_json("LEASE_SESSION_REQUIRED", "Target conversation/session ID is required."), None
     conv_pid, conv_ws, conv_uris = resolve_conv_project_and_workspace(cid, "")
-    if not conv_pid:
-        return False, lease_error_json("LEASE_PROJECT_UNRESOLVED", f"Could not resolve project_id for session {cid[:8]}."), None
+    if not conv_pid: return False, lease_error_json("LEASE_PROJECT_UNRESOLVED", f"Could not resolve project_id for session {cid[:8]}."), None
     umbrella_roots, conv_ws_res = _get_umbrella_roots(), _safe_resolve(conv_ws)
     if conv_ws_res is None or not conv_ws_res.exists() or conv_ws_res in umbrella_roots:
         return False, lease_error_json("LEASE_PROJECT_UNRESOLVED", f"Resolved workspace for session {cid[:8]} is missing or an umbrella root."), None
@@ -475,8 +477,7 @@ def authorize_scoped_session_access(
         if not _ws_matches(str(hint_res), [conv_ws, *conv_uris, *proj_paths]):
             return False, lease_error_json("LEASE_SCOPE_MISMATCH", f"Workspace hint {ws_hint_clean!r} does not match project {conv_pid!r}."), None
     res = validate_scoped_lease(bg_dir, tok, target_project_id=conv_pid, target_session_id=cid, touch=touch)
-    if not res.get("ok"):
-        return False, lease_error_json(str(res.get("code") or "LEASE_DENIED"), str(res.get("error") or "Lease denied.")), None
+    if not res.get("ok"): return False, lease_error_json(str(res.get("code") or "LEASE_DENIED"), str(res.get("error") or "Lease denied.")), None
     return True, None, res.get("lease")
 
 
@@ -485,12 +486,9 @@ def maybe_attach_handoff_lease(
     handoff_id: str, lease_hours: int = 0, bg_dir: Path | str | None = None,
 ) -> dict[str, Any]:
     """Issue a scoped lease when `project_id` and `session_id` are non-empty and attach `out['scoped_lease']`."""
-    pid, sid = str(project_id or "").strip(), str(session_id or "").strip()
-    if pid and sid:
-        issued = issue_session_lease(bg_dir, project_id=pid, session_id=sid, project_name=project_name, duration_hours=lease_hours or 4, handoff_id=handoff_id)
+    if (pid := str(project_id or "").strip()) and (sid := str(session_id or "").strip()):
+        dur = lease_hours if (isinstance(lease_hours, int) and not isinstance(lease_hours, bool) and lease_hours > 0) else None
+        issued = issue_session_lease(bg_dir, project_id=pid, session_id=sid, project_name=project_name, duration_hours=dur, handoff_id=handoff_id)
         lease = issued["lease"]
-        out["scoped_lease"] = {
-            "token": issued["token"], "lease_id": lease["lease_id"], "project_id": lease["project_id"], "session_id": lease["session_id"],
-            "duration_hours": lease["duration_hours"], "revisit_window_s": int(lease.get("revisit_window_s") or DEFAULT_LEASE_REVISIT_SECONDS), "expires_at": lease["expires_at"],
-        }
+        out["scoped_lease"] = {"token": issued["token"], "lease_id": lease["lease_id"], "project_id": lease["project_id"], "session_id": lease["session_id"], "duration_hours": lease["duration_hours"], "revisit_window_s": int(lease.get("revisit_window_s") or DEFAULT_LEASE_REVISIT_SECONDS), "expires_at": lease["expires_at"]}
     return out

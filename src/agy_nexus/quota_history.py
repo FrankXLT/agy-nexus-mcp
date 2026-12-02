@@ -102,12 +102,8 @@ def _locked_history_doc(bg_dir: Path | None, *, write: bool) -> Iterator[tuple[d
 
 
 def detect_bucket_boundary(
-    prev_obs: dict[str, Any] | None,
-    curr_rem: float | None,
-    curr_rt_ep: float | None,
-    prev_has_reset: bool | None = None,
-    curr_has_reset: bool | None = None,
-    now_ts: float | None = None,
+    prev_obs: dict[str, Any] | None, curr_rem: float | None, curr_rt_ep: float | None,
+    prev_has_reset: bool | None = None, curr_has_reset: bool | None = None, now_ts: float | None = None,
 ) -> dict[str, Any]:
     """Detect bucket cycle boundaries: early refill (+2% jump), >15m reset shift, or Standby transition."""
     c_rem, c_rt = _sf(curr_rem), _sf(curr_rt_ep)
@@ -223,13 +219,18 @@ def _close_cycle(cycle: dict[str, Any], win: str, close_ts: float, closed_reason
     }
 
 
-def _apply_bucket_observation(b_doc: dict[str, Any], obs: dict[str, Any], obs_ep: float) -> tuple[bool, bool]:
+def _apply_bucket_observation(b_doc: dict[str, Any], obs: dict[str, Any], obs_ep: float) -> tuple[bool, bool, list[tuple[str, float]]]:
     win = str(b_doc["window"])
     prev_obs = b_doc.get("last_obs") if isinstance(b_doc.get("last_obs"), dict) else None
     prev_ts = _sf(prev_obs.get("ts")) if isinstance(prev_obs, dict) else None
-    if prev_ts is not None and obs_ep < prev_ts - 1e-3: return False, False
+    if prev_ts is not None and obs_ep < prev_ts - 1e-3: return False, False, []
+    prev_rem = _sf(prev_obs.get("remaining_pct") if prev_obs.get("remaining_pct") is not None else prev_obs.get("rem")) if isinstance(prev_obs, dict) else None
     bnd = detect_bucket_boundary(prev_obs, obs["remaining_pct"], obs["reset_epoch"], curr_has_reset=obs["has_active_reset"], now_ts=obs_ep)
-    boundary_hit, early_refill = bool(bnd["boundary"]), bool(bnd["early_refill"])
+    boundary_hit, early_refill, curr_rem = bool(bnd["boundary"]), bool(bnd["early_refill"]), float(obs["remaining_pct"])
+    alerts: list[tuple[str, float]] = []
+    if not obs["standby"]:
+        if prev_rem is not None and prev_rem >= 20.0 and curr_rem < 20.0: alerts.append(("low_20", curr_rem))
+        if early_refill: alerts.append(("early_refill", curr_rem))
 
     if boundary_hit and isinstance(act := b_doc.get("active_cycle"), dict):
         if bnd["closed_reason"] in ("early_refill", "natural_reset") and (closed := _close_cycle(act, win, obs_ep, str(bnd["closed_reason"]), early_refill)):
@@ -238,7 +239,7 @@ def _apply_bucket_observation(b_doc: dict[str, Any], obs: dict[str, Any], obs_ep
 
     if obs["standby"]:
         b_doc["active_cycle"], b_doc["last_obs"] = None, obs
-        return boundary_hit, False
+        return boundary_hit, False, []
 
     act = b_doc.get("active_cycle") if isinstance(b_doc.get("active_cycle"), dict) else None
     if act is None:
@@ -261,7 +262,7 @@ def _apply_bucket_observation(b_doc: dict[str, Any], obs: dict[str, Any], obs_ep
             if len(pts) > MAX_ACTIVE_POINTS: act["points"] = _downsample_points(pts, MAX_ACTIVE_POINTS)
 
     b_doc["last_obs"] = obs
-    return boundary_hit, early_refill
+    return boundary_hit, early_refill, alerts
 
 
 def _prune_bucket_cycles(b_doc: dict[str, Any], cutoff_ts: float) -> None:
@@ -278,13 +279,13 @@ def record_quota_history_snapshot(snapshot: dict[str, Any] | None, bg_dir: Path 
     if not (obs_map := _extract_snapshot_buckets(snapshot, eff_now)):
         return {"ok": True, "schema_version": SCHEMA_VERSION, "retention_days": RETENTION_DAYS, "recorded": False, "persisted": False, "reason": "no_buckets", "boundaries_triggered": 0, "early_refills_detected": 0, "buckets": {}}
 
-    cutoff_ts = eff_now - float(RETENTION_SECONDS)
-    boundaries, early_refills = 0, 0
+    cutoff_ts, boundaries, early_refills, pending_alerts = eff_now - float(RETENTION_SECONDS), 0, 0, []
     with _locked_history_doc(bg_dir, write=(bg_dir is not None)) as (doc, state):
         for bid, obs in obs_map.items():
-            bnd, er = _apply_bucket_observation(doc["buckets"][bid], obs, eff_now)
+            bnd, er, b_alerts = _apply_bucket_observation(doc["buckets"][bid], obs, eff_now)
             _prune_bucket_cycles(doc["buckets"][bid], cutoff_ts)
             boundaries, early_refills = boundaries + int(bnd), early_refills + int(er)
+            pending_alerts.extend((bid, kind, rem_val) for kind, rem_val in b_alerts)
         doc["updated_at"], doc["updated_epoch"], state["save"] = _iso_utc(eff_now), round(eff_now, 3), (bg_dir is not None)
         summary = {
             bid: {
@@ -296,6 +297,16 @@ def record_quota_history_snapshot(snapshot: dict[str, Any] | None, bg_dir: Path 
             }
             for bid, b in doc["buckets"].items()
         }
+    if bg_dir is not None and pending_alerts:
+        try:
+            from agy_nexus import relay_bus
+            for bid, kind, rem_val in pending_alerts:
+                lbl = _BUCKET_MAP[bid][2]
+                title = f"{lbl} Low ({rem_val:.0f}%)" if kind == "low_20" else f"{lbl} Early Refill"
+                body = f"{lbl} dropped below 20% ({rem_val:.1f}% remaining)." if kind == "low_20" else f"{lbl} refilled early ({rem_val:.1f}% remaining)."
+                relay_bus.publish_event("quota_alert", title, body, severity="warn" if kind == "low_20" else "info", url="/web#analytics", data={"bucket": bid, "remaining_pct": rem_val, "alert_kind": kind}, dedupe_key=f"quota_{kind}:{bid}", bg_dir=bg_dir)
+        except Exception:
+            pass
     return {"ok": True, "schema_version": SCHEMA_VERSION, "retention_days": RETENTION_DAYS, "recorded": True, "persisted": bg_dir is not None, "updated_at": _iso_utc(eff_now), "updated_epoch": round(eff_now, 3), "boundaries_triggered": boundaries, "early_refills_detected": early_refills, "buckets": summary}
 
 
@@ -430,11 +441,8 @@ def build_pacer_response(bg_dir: Path | None, snapshot: dict[str, Any] | None = 
     """Build /web/api/quota/pacer payload with active pace, elapsed-masked curves, Standby & Cold Start."""
     doc, eval_ts = _prepare_doc_for_query(bg_dir, snapshot, now_ts)
     win_out: dict[str, list[dict[str, Any]]] = {"5h": [], "7d": []}
-    buckets_out: dict[str, dict[str, Any]] = {}
-    for bid, _, win, _ in _BUCKET_DEFS:
-        entry = _build_pacer_bucket(bid, doc["buckets"][bid], eval_ts, bg_dir=bg_dir)
-        win_out[win].append(entry)
-        buckets_out[bid] = entry
+    buckets_out = {bid: _build_pacer_bucket(bid, doc["buckets"][bid], eval_ts, bg_dir=bg_dir) for bid, *_ in _BUCKET_DEFS}
+    for bid, _, win, _ in _BUCKET_DEFS: win_out[win].append(buckets_out[bid])
     return {"schema_version": SCHEMA_VERSION, "retention_days": RETENTION_DAYS, "generated_at": _iso_utc(eval_ts), "generated_epoch": round(eval_ts, 3), "windows": win_out, "buckets": buckets_out}
 
 
@@ -450,25 +458,14 @@ def _aggregate_bin_samples(samples: list[tuple[float, float, float]], count: int
         s_h, e_h = (round((s_pct / 100.0) * win_h, 2), round((e_pct / 100.0) * win_h, 2)) if is_pct else (round(i * (1.0 if win == "5h" else 24.0), 2), round((i + 1) * (1.0 if win == "5h" else 24.0), 2))
         t_lbl = f"{i * 0.5:g}h-{(i + 1) * 0.5:g}h" if (is_pct and win == "5h") else (f"{i * 0.7:g}d-{(i + 1) * 0.7:g}d" if is_pct else f"{i}{unit}-{i + 1}{unit}")
         p_lbl = f"{s_pct:g}-{e_pct:g}%"
-        out.append({
-            "bin_index": i, "label": p_lbl if is_pct else t_lbl, "pct_label": p_lbl, "time_label": t_lbl,
-            "start_pct": s_pct, "end_pct": e_pct, "start_hours": s_h, "end_hours": e_h, "sample_count": len(vals),
-            "avg_remaining_pct": round(sum(vals) / len(vals), 2) if vals else None, "min_remaining_pct": round(min(vals), 2) if vals else None, "max_remaining_pct": round(max(vals), 2) if vals else None,
-        })
+        out.append({"bin_index": i, "label": p_lbl if is_pct else t_lbl, "pct_label": p_lbl, "time_label": t_lbl, "start_pct": s_pct, "end_pct": e_pct, "start_hours": s_h, "end_hours": e_h, "sample_count": len(vals), "avg_remaining_pct": round(sum(vals) / len(vals), 2) if vals else None, "min_remaining_pct": round(min(vals), 2) if vals else None, "max_remaining_pct": round(max(vals), 2) if vals else None})
     return out
 
 
 def _aggregate_timeline(ts_samples: list[tuple[float, float]], span_sec: int) -> list[dict[str, Any]]:
     grouped: dict[int, list[float]] = {}
-    for ts, rem in ts_samples:
-        grouped.setdefault(int(ts // span_sec) * span_sec, []).append(rem)
-    return [
-        {
-            "start_epoch": b_start, "end_epoch": (b_end := b_start + span_sec), "start_iso": _iso_utc(b_start), "end_iso": _iso_utc(b_end),
-            "avg_remaining_pct": round(sum(vals) / len(vals), 2), "min_remaining_pct": round(min(vals), 2), "max_remaining_pct": round(max(vals), 2), "sample_count": len(vals),
-        }
-        for b_start in sorted(grouped) for vals in (grouped[b_start],)
-    ]
+    for ts, rem in ts_samples: grouped.setdefault(int(ts // span_sec) * span_sec, []).append(rem)
+    return [{"start_epoch": b_start, "end_epoch": (b_end := b_start + span_sec), "start_iso": _iso_utc(b_start), "end_iso": _iso_utc(b_end), "avg_remaining_pct": round(sum(vals) / len(vals), 2), "min_remaining_pct": round(min(vals), 2), "max_remaining_pct": round(max(vals), 2), "sample_count": len(vals)} for b_start in sorted(grouped) for vals in (grouped[b_start],)]
 
 
 def build_quota_bins_response(bg_dir: Path | None, snapshot: dict[str, Any] | None = None, now_ts: float | None = None) -> dict[str, Any]:
@@ -489,11 +486,6 @@ def build_quota_bins_response(bg_dir: Path | None, snapshot: dict[str, Any] | No
                 if ts_ep is None: ts_ep = _parse_utc_epoch(pt.get("ts"))
                 if ts_ep is None and st_ts is not None and eh is not None: ts_ep = st_ts + max(0.0, eh) * 3600.0
                 if ts_ep is not None: ts_samples.append((ts_ep, rem_c))
-        entry = {
-            "id": bid, "label": lbl, "pool": pool, "window": win, "total_samples": len(samples),
-            "bins": _aggregate_bin_samples(samples, 10, 10.0, True, win), "time_bins": _aggregate_bin_samples(samples, 5 if win == "5h" else 7, 1.0, False, win),
-            "hourly_timeline": _aggregate_timeline(ts_samples, 3600), "daily_timeline": _aggregate_timeline(ts_samples, 86400),
-        }
-        win_out[win].append(entry)
-        pools_out[pool][win] = entry
+        entry = {"id": bid, "label": lbl, "pool": pool, "window": win, "total_samples": len(samples), "bins": _aggregate_bin_samples(samples, 10, 10.0, True, win), "time_bins": _aggregate_bin_samples(samples, 5 if win == "5h" else 7, 1.0, False, win), "hourly_timeline": _aggregate_timeline(ts_samples, 3600), "daily_timeline": _aggregate_timeline(ts_samples, 86400)}
+        win_out[win].append(entry); pools_out[pool][win] = entry
     return {"schema_version": SCHEMA_VERSION, "retention_days": RETENTION_DAYS, "generated_at": _iso_utc(eval_ts), "generated_epoch": round(eval_ts, 3), "windows": win_out, "pools": pools_out}

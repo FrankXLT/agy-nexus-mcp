@@ -14,6 +14,7 @@ from agy_nexus.budget_web_api import handle_budget_api_request
 from agy_nexus.config import AGY_BG_DIR, AGY_BRAIN_DIR, AGY_CONFIG_DIR, AGY_DATA_DIR, AGY_DB_FILE, verify_passphrase
 from agy_nexus.hygiene import resolve_package_resource_dir
 from agy_nexus.media import verify_and_resolve_media
+from agy_nexus.notifications_web_api import handle_notifications_or_push_request
 from agy_nexus.relay_web_api import handle_relay_api_request
 from agy_nexus.session_gallery import build_session_gallery_payload, render_gallery_error_html, render_session_gallery_html, verify_and_resolve_gallery
 from agy_nexus.stats import build_nexus_stats_bundle
@@ -29,7 +30,7 @@ PWA_ASSETS: dict[str, bytes] = {
         "gallery_page.css", "v9/v9_layers.css", "v9/v9_palettes.css", "v9/v9_shell.css", "v9/v9_rail.css",
         "v9/v9_analytics.css", "v9/v9_quota_cards.css", "v9/v9_live_quota.css", "v9/v9_workspace.css",
         "v9/v9_tables_and_rail.css", "v9/v9_tables_singleline.css", "v9/v9_errors_drawer.css", "v9/v9_catalog_banner.css",
-        "v9/v9_settings.css", "v9/v9_passkeys.css", "v9/v9_relay.css", "v9/vendor/quiet-ui-tokens.css", "v9/vendor/quiet-evidence-bundle.css",
+        "v9/v9_settings.css", "v9/v9_passkeys.css", "v9/v9_relay.css", "v9/v9_notifications.css", "v9/vendor/quiet-ui-tokens.css", "v9/vendor/quiet-evidence-bundle.css",
     )},
     **{k: _JS for k in (
         "demo_snapshot.js", "gallery_select.js", "gallery_page.js", "sheet_builder.js", "sw.js", "v9/v9_auth_boot.js",
@@ -39,7 +40,7 @@ PWA_ASSETS: dict[str, bytes] = {
         "v9/v9_quota_cards.js", "v9/v9_budget_limits.js", "v9/v9_settings.js", "v9/v9_passkeys.js", "v9/v9_about_modal.js",
         "v9/v9_errors_drawer.js", "v9/v9_errors_card.js", "v9/v9_live_quota.js", "v9/v9_workload_tables.js",
         "v9/v9_analytics.js", "v9/v9_project_view.js", "v9/v9_hierarchy.js", "v9/v9_markdown.js", "v9/v9_workspace.js",
-        "v9/v9_gallery.js", "v9/v9_lightbox.js", "v9/v9_relay_helpers.js", "v9/v9_relay.js", "v9/v9_app.js",
+        "v9/v9_gallery.js", "v9/v9_lightbox.js", "v9/v9_relay_helpers.js", "v9/v9_relay.js", "v9/v9_notifications.js", "v9/v9_app.js",
         "v9/vendor/echarts.min.js", "v9/vendor/quiet-evidence-bundle.js", "v9/vendor/echarts-layout-defaults.js",
         "v9/vendor/echarts-quiet-adapter.js",
     )},
@@ -460,6 +461,8 @@ async def handle_web_request(scope: dict[str, Any], receive: Any, send: Any, web
             await _send_html_bytes(send, 200, html_bytes, req_headers=headers, method=method, cache_control=b"no-store, no-cache, must-revalidate")
             print(f"[agy-nexus] http={method} rpc=web_ui tool=- status=200 bytes={len(html_bytes)} ms=1", flush=True)
             return True
+    if await handle_notifications_or_push_request(clean_path, scope, headers, method, receive, send, raw_qs=raw_qs, check_passphrase_fn=verify_passphrase):
+        return True
     if await handle_web_auth_or_lease_request(clean_path, scope, headers, method, receive, t0, send, check_passphrase_fn=verify_passphrase):
         return True
     if clean_path.endswith(("/web/api/auth/verify", "/web/api/unlock")):

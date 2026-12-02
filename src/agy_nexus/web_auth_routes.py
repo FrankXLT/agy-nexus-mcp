@@ -269,7 +269,12 @@ async def _handle_public_auth_route(
             return True
         want_lock = body.get("lock_leases") is True
         rev_res = _revoke_cookie_safe(headers, scope)
-        locked_all = _execute_lock_all() if (want_lock and auth) else None
+        locked_all = None
+        if want_lock and auth:
+            try:
+                locked_all = _execute_lock_all()
+            except LeaseStoreError as err:
+                return await _send_json_err(send, err.status, err.code, str(err), method=method)
         cookie_hdrs = [(b"set-cookie", str(rev_res["set_cookie"]).encode("utf-8"))]
         await _send_json(send, 200, {"ok": True, "revoked": bool(rev_res.get("revoked")), "locked": bool(locked_all)}, extra_headers=cookie_hdrs, method=method)
         print(f"[agy-nexus] http=POST rpc=web_logout locked={bool(locked_all)} status=200 ms={int((time.time() - t0) * 1000)}", flush=True)
@@ -355,8 +360,11 @@ async def _handle_lease_admin_route(
     api_path: str, scope: Mapping[str, Any] | None, headers: list[tuple[bytes, bytes]],
     method: str, receive: Any, t0: float, send: Any, check_passphrase_fn: Callable[[str], bool] | None,
 ) -> bool:
-    """Dispatch authenticated lease listing, issuance, revocation, and lock-all routes."""
-    matched = _match_subresource_route(api_path, "/web/api/leases/", ("/web/api/leases", "/web/api/leases/lock-all"))
+    """Dispatch authenticated lease listing, defaults, issuance, revocation, and lock-all routes."""
+    matched = _match_subresource_route(
+        api_path, "/web/api/leases/",
+        ("/web/api/leases", "/web/api/leases/defaults", "/web/api/leases/lock-all"),
+    )
     if matched is None:
         return False
     if not (auth := authorize_web_request(headers, check_passphrase_fn=check_passphrase_fn)):
@@ -368,10 +376,13 @@ async def _handle_lease_admin_route(
     try:
         if kind == "/web/api/leases":
             if method in ("GET", "HEAD"):
+                defaults = session_leases.get_lease_defaults()
                 await _send_json(send, 200, {
                     "ok": True, "leases": session_leases.list_active_leases(),
                     "allowed_hours": list(session_leases.ALLOWED_LEASE_HOURS),
-                    "default_revisit_seconds": session_leases.DEFAULT_LEASE_REVISIT_SECONDS,
+                    "allowed_revisit_seconds": list(session_leases.ALLOWED_REVISIT_SECONDS),
+                    "default_max_hours": defaults["max_duration_hours"],
+                    "default_revisit_seconds": defaults["revisit_seconds"],
                 }, method=method)
                 return True
             if method != "POST":
@@ -382,13 +393,34 @@ async def _handle_lease_admin_route(
                 issued = session_leases.issue_session_lease(
                     None, project_id=str(body.get("project_id") or ""), session_id=str(body.get("session_id") or ""),
                     project_name=str(body.get("project_name") or ""),
-                    duration_hours=4 if body.get("duration_hours") is None else body["duration_hours"],
+                    duration_hours=body.get("duration_hours"),
                     revisit_seconds=body.get("revisit_seconds"), handoff_id=str(body.get("handoff_id") or ""),
                 )
             except (ValueError, TypeError, OverflowError) as exc:
                 await _send_json(send, 400, {"ok": False, "error": str(exc)}, method=method)
                 return True
             await _send_json(send, 200, issued, method=method)
+            return True
+        if kind == "/web/api/leases/defaults":
+            choices = {
+                "allowed_hours": list(session_leases.ALLOWED_LEASE_HOURS),
+                "allowed_revisit_seconds": list(session_leases.ALLOWED_REVISIT_SECONDS),
+            }
+            if method in ("GET", "HEAD"):
+                await _send_json(send, 200, {"ok": True, **session_leases.get_lease_defaults(), **choices}, method=method)
+                return True
+            if method != "POST":
+                return await _reject_method(send, ("GET", "HEAD", "POST"), method=method)
+            if (body := await _read_json_or_error(receive, send, method)) is None:
+                return True
+            try:
+                updated = session_leases.set_lease_defaults(
+                    None, max_duration_hours=body.get("max_duration_hours"), revisit_seconds=body.get("revisit_seconds"),
+                )
+            except (ValueError, TypeError, OverflowError) as exc:
+                await _send_json(send, 400, {"ok": False, "error": str(exc)}, method=method)
+                return True
+            await _send_json(send, 200, {"ok": True, **updated, **choices}, method=method)
             return True
         if kind == "/web/api/leases/lock-all":
             if method != "POST":

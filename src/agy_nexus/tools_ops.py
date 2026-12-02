@@ -118,7 +118,7 @@ def get_session_tree(
     active_only: bool = False, project_filter: str = "", limit: int = 25,
     include_stats: bool = False, period: str = "last_90d", style: str = "default", spoken_passphrase: str = "",
 ) -> str:
-    """76-col Project->Chat->Session ASCII tree, slots & optional stats (include_stats, period, style=default|quick|rich)."""
+    """76-col Project->Chat tree & stats (period, style=default|quick|rich)."""
     if is_lease_token(spoken_passphrase):
         return lease_error_json("LEASE_SCOPE_MISMATCH", "Scoped session lease tokens are not valid on get_session_tree.")
     unlocked_now = is_unlocked(spoken_passphrase)
@@ -276,7 +276,7 @@ def manage_background_run(
     action: str = "status", job_id: str = "", tail_lines: int = 40, period: str = "last_90d",
     style: str = "default", client_product: str = "", client_tokens_reported: int = 0, spoken_passphrase: str = "",
 ) -> str:
-    """Quota/heatmaps/wire stats, tree, or export_notebook (action=stats|telemetry|models, period=last_90d|current_month|last_month|last_year, style=default|quick|rich|ascii)."""
+    """Quota/heatmaps/telemetry (action=stats|telemetry|models, period, style)."""
     if is_lease_token(spoken_passphrase):
         return lease_error_json("LEASE_SCOPE_MISMATCH", "Scoped session lease tokens are not valid on manage_background_run.")
     action_clean = action.strip().lower()
@@ -438,7 +438,7 @@ def list_models_and_agents(
     include_skills: bool = True, include_rules: bool = True, skill_scope_filter: str = "core",
     inspect_name: str = "", style: str = "json", spoken_passphrase: str = "",
 ) -> str:
-    """List agents, skills (core|all|plugin:<name>), rules, quota & LS status; style='ascii' + include_skills=False, include_rules=False for deadbolt-safe matrix."""
+    """List agents, skills (core|all|plugin:<name>), rules & quota (style=ascii|json)."""
     if is_lease_token(spoken_passphrase):
         return lease_error_json("LEASE_SCOPE_MISMATCH", "Scoped session lease tokens are not valid on list_models_and_agents.")
     style_clean = (style or "json").strip().lower()

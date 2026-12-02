@@ -11,6 +11,7 @@ Gemini IDE Pool / Partner IDE Pool percentages.
 from __future__ import annotations
 
 import contextlib
+import errno
 import fcntl
 import json
 import os
@@ -47,6 +48,8 @@ def _empty_ledger() -> dict[str, Any]:
 
 
 def _read_unlocked(path: Path) -> dict[str, Any]:
+    if path.is_symlink():
+        return _empty_ledger()
     try:
         data = json.loads(path.read_text(encoding="utf-8"))
     except (OSError, ValueError):
@@ -68,14 +71,23 @@ def _read_unlocked(path: Path) -> dict[str, Any]:
 
 
 def _write_atomic_600(path: Path, data: dict[str, Any]) -> None:
-    path.parent.mkdir(parents=True, exist_ok=True)
+    if path.is_symlink():
+        raise OSError(errno.ELOOP, f"Refusing to write symlinked budget ledger: {path.name}")
+    path.parent.mkdir(parents=True, exist_ok=True, mode=0o700)
     fd, tmp = tempfile.mkstemp(prefix=".budget_", suffix=".tmp", dir=str(path.parent))
+    closed = False
     try:
+        os.fchmod(fd, 0o600)
         with os.fdopen(fd, "w", encoding="utf-8") as fh:
+            closed = True
             json.dump(data, fh, separators=(",", ":"))
-        os.chmod(tmp, 0o600)
+            fh.flush()
+            os.fsync(fh.fileno())
         os.replace(tmp, path)
     finally:
+        if not closed:
+            with contextlib.suppress(OSError):
+                os.close(fd)
         with contextlib.suppress(OSError):
             os.unlink(tmp)
 
@@ -84,13 +96,18 @@ def _write_atomic_600(path: Path, data: dict[str, Any]) -> None:
 def _locked_ledger(path: Path | None = None) -> Iterator[tuple[dict[str, Any], Path]]:
     """Exclusive flock around read-modify-write; caller mutates the dict, which is persisted on exit."""
     p = path or _ledger_path()
-    p.parent.mkdir(parents=True, exist_ok=True)
+    p.parent.mkdir(parents=True, exist_ok=True, mode=0o700)
     lock_path = p.with_suffix(".lock")
-    with open(lock_path, "a+", encoding="utf-8") as lock_fh:
+    if p.is_symlink() or lock_path.is_symlink():
+        raise OSError(errno.ELOOP, f"Refusing to access symlinked budget store file: {p.name}")
+    fd = os.open(str(lock_path), os.O_RDWR | os.O_CREAT | getattr(os, "O_NOFOLLOW", 0), 0o600)
+    with os.fdopen(fd, "a+", encoding="utf-8") as lock_fh:
         with contextlib.suppress(OSError):
             os.chmod(lock_path, 0o600)
         fcntl.flock(lock_fh.fileno(), fcntl.LOCK_EX)
         try:
+            if p.is_symlink():
+                raise OSError(errno.ELOOP, f"Refusing to access symlinked budget store file: {p.name}")
             ledger = _read_unlocked(p)
             now = time.time()
             ledger["entries"] = [e for e in ledger["entries"] if now - float(e.get("ts") or 0) <= MAX_ENTRY_AGE_SECONDS]

@@ -411,7 +411,7 @@ def send_handoff_and_resume(
     """Stage/wake handoff with home-lane, wave, and workflow gates."""
     caller_gave_ws, eff_project_arg = bool((workspace_path or "").strip()), (project_name or repo_hint).strip()
     if is_lease_token(spoken_passphrase): return lease_error_json("LEASE_SCOPE_MISMATCH", "Scoped nxl_ leases cannot authorize send_handoff_and_resume.")
-    if isinstance(lease_hours, bool) or lease_hours not in (0, 4, 8, 12): return lease_error_json("INVALID_LEASE_DURATION", "lease_hours must be 0, 4, 8, or 12.")
+    if isinstance(lease_hours, bool) or lease_hours not in (0, 1, 2, 4, 8, 12): return lease_error_json("INVALID_LEASE_DURATION", "lease_hours must be 0, 1, 2, 4, 8, or 12.")
     if not is_unlocked(spoken_passphrase):
         if ALLOW_LOCKED_STAGING and not resume_headless and not create_new_session and not create_new_project:
             return _compact_json(stage_quarantine_handoff(bg_dir=cfg.AGY_BG_DIR, research_markdown=research_markdown, session_title=session_title, project_name=eff_project_arg, workspace_path=workspace_path))

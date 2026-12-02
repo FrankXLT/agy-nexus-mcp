@@ -83,13 +83,14 @@
     ["openProjects", "showAllSessionsForProject", "projectCapturesLoaded", "projectCapturesPending"].forEach((k) => { if (st[k] instanceof Set) st[k].clear(); });
     V9.Settings?.closeDialog?.(false); V9.AboutModal?.closeDialog?.(false); V9.ErrorsDrawer?.close?.();
     const dd = document.getElementById("v9DropsDrawer"); if (dd) dd.innerHTML = "";
-    ["v9LightboxDialog", "sheetExportDialog", "v9UploadDialog", "v9CatalogDiffDialog", "v9BudgetLimitsDialog", "v9CapturesDialog", "v9SettingsDialog", "v9AboutDialog"].forEach((id) => { const dlg = document.getElementById(id); if (dlg && dlg.open) dlg.close(); });
+    ["v9LightboxDialog", "sheetExportDialog", "v9UploadDialog", "v9CatalogDiffDialog", "v9BudgetLimitsDialog", "v9CapturesDialog", "v9SettingsDialog", "v9AboutDialog", "v9LeaseApprovalDialog"].forEach((id) => { const dlg = document.getElementById(id); if (dlg && dlg.open) dlg.close(); });
+    V9.Notifications?.stopSSE?.(); V9.Notifications?.reset?.();
     V9.CatalogBanner?.reset?.(); V9.Analytics?.resetHydration?.(); V9.QuotaCaret?.clearCache?.(); V9.ErrorsCard?.render?.(null);
     if (V9.Heatmap?.reset) V9.Heatmap.reset();
     V9.Charts?.disposeAll?.(); V9.LiveQuota?.dispose?.(); V9.DemoQuota?.resetLimits?.(); V9.Lightbox?.reset?.(); V9.Gallery?.reset?.();
     if (window.GallerySelect) { window.GallerySelect.clearSelection(); window.GallerySelect.cleanupGestures(); }
     V9.Workspace?.resetSensitiveState?.(); V9.Hierarchy?.reset?.(); V9.Relay?.reset?.();
-    ["v9CatalogAlertHost", "v9CatalogDiffBody", "v9KpiGrid", "v9LiveQuotaCard", "v9HeatHost", "v9ModelTableBody", "v9SubagentTableBody", "v9ProjTableWrap", "v9WireClientHost", "v9WireCallsHost", "v9HealthBody", "v9HeatSummary", "v9ModelPlotSub", "v9SubPlotSub", "v9ProjPlotSub", "v9ProjFoot", "v9CadenceSub", "v9CadenceFoot", "v9BillingBody", "v9BillingSub", "v9BillingFoot", "v9WireSub", "v9HealthSummary", "v9PeriodTriggerLabel", "v9ErrorsCard"].forEach((id) => {
+    ["v9CatalogAlertHost", "v9LiveAlertsHost", "v9CatalogDiffBody", "v9KpiGrid", "v9LiveQuotaCard", "v9HeatHost", "v9ModelTableBody", "v9SubagentTableBody", "v9ProjTableWrap", "v9WireClientHost", "v9WireCallsHost", "v9HealthBody", "v9HeatSummary", "v9ModelPlotSub", "v9SubPlotSub", "v9ProjPlotSub", "v9ProjFoot", "v9CadenceSub", "v9CadenceFoot", "v9BillingBody", "v9BillingSub", "v9BillingFoot", "v9WireSub", "v9HealthSummary", "v9PeriodTriggerLabel", "v9ErrorsCard"].forEach((id) => {
       const el = document.getElementById(id); if (el) el.innerHTML = "";
     });
     const inp = document.getElementById("v9PassInput"); if (inp) { inp.value = ""; inp.removeAttribute?.("aria-invalid"); }
@@ -104,6 +105,7 @@
     try { localStorage.removeItem("nexus_demo_mode"); } catch (_e) {}
     V9.syncUrlState?.();
     updateVisibility();
+    if (isLiveAuth()) { V9.Notifications?.startSSE?.(); V9.Notifications?.handlePendingDeepLink?.(); }
     return loadStats().then((ok) => { if (ok && isLiveAuth()) initActiveSurface(); return ok; });
   }
 
@@ -463,6 +465,8 @@
         V9.Lightbox.openSingle([{ name: artifact.split("/").pop(), signed_url: mUrl }], 0);
       } else { st.pendingArtifact = artifact; }
     }
+    const leaseReq = /^[a-zA-Z0-9_-]{1,64}$/.test(p.get("lease_request") || "") ? p.get("lease_request") : "";
+    if (leaseReq) V9.Notifications?.handleDeepLinkLease?.(leaseReq);
   }
 
   if (V9.applyAppearance) V9.applyAppearance(st.appearance, st.theme === "paper" || st.theme === "dark-paper");
@@ -477,8 +481,10 @@
   window.addEventListener("hashchange", () => switchSurface(window.location.hash === "#workspace" ? "workspace" : (window.location.hash === "#relay" ? "relay" : "analytics")));
   window.addEventListener("v9-theme-changed", onVisualChange); window.addEventListener("v9-palette-changed", onVisualChange);
   updateVisibility();
-  if (isUnlocked()) loadStats().then((ok) => { if (ok && isUnlocked()) initActiveSurface(); });
-  else {
+  if (isUnlocked()) {
+    if (isLiveAuth()) { V9.Notifications?.startSSE?.(); V9.Notifications?.handlePendingDeepLink?.(); }
+    loadStats().then((ok) => { if (ok && isUnlocked()) initActiveSurface(); });
+  } else {
     refreshLockedRelay();
     getPasskeys()?.probeAuthStatus?.((info) => {
       if (info?.authenticated && !st.bundle) {

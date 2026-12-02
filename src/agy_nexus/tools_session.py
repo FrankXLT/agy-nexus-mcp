@@ -1,11 +1,8 @@
 #!/usr/bin/env python3
 """agy_nexus.tools_session — Deadbolt, Session Discovery & Session Context Loader Tools."""
 from __future__ import annotations
-import json
+import json, re, sqlite3, time
 from pathlib import Path
-import re
-import sqlite3
-import time
 from typing import Any
 from agy_nexus.config import (
     AGY_BG_DIR, AGY_BRAIN_DIR, AGY_CONFIG_DIR, AGY_DATA_DIR, AGY_DB_FILE, AGY_GITLAB_DIR, AGY_PROJECTS_DIR,
@@ -17,6 +14,7 @@ from agy_nexus.hygiene import (
     MAX_FILE_CHARS, MAX_TASK_DOC_CHARS, MAX_TOTAL_FILE_CHARS, MAX_TRANSCRIPT_TURNS,
     MODULAR_HYGIENE_STANDARDS, _compact_markdown, compact_payload_to_wire_budget, within_wire_budget,
 )
+from agy_nexus import lease_requests
 from agy_nexus.media import VISUAL_INSPECTION_HINT, discover_visual_artifacts
 from agy_nexus.passkey_auth import revoke_all_web_sessions
 from agy_nexus.retirement import build_suggested_actions, is_session_retired
@@ -33,11 +31,29 @@ from agy_nexus.virtual_uris import resolve_transcript_file
 from agy_nexus.workflow_baseline import discover_project_workflows, format_workflow_baseline_for_wire
 from agy_nexus.workspace import _collect_git_summary, _resolve_and_read_files
 
+
+def request_session_access(
+    caller_project: str = "", session_identifier: str = "", reason: str = "",
+    *, bg_dir: Path | str | None = None, timeout_s: float = 25.0,
+) -> str:
+    """Create or resume a remote 1:1:1 lease request and wait for Overwatch approval."""
+    res = lease_requests.create_and_wait_lease_request(
+        caller_project=caller_project, session_identifier=session_identifier,
+        reason=reason, bg_dir=bg_dir, timeout_s=timeout_s,
+    )
+    return _compact_json(res)
+
+
 @mcp.tool(annotations=READONLY_ANNOTATIONS, output_schema=None)
-def unlock_sessions(spoken_passphrase: str, search_query: str = "", style: str = "default") -> str:
-    """Unlock deadbolt; list active chats/projects, stats & optional search."""
+def unlock_sessions(
+    spoken_passphrase: str = "", search_query: str = "", style: str = "default",
+    request_lease_session: str = "", caller_project: str = "", reason: str = "",
+) -> str:
+    """Unlock deadbolt or request scoped lease; return chats & stats."""
     if is_lease_token(spoken_passphrase):
         return lease_error_json("LEASE_SCOPE_MISMATCH", "Scoped nxl_ session leases cannot unlock the global deadbolt.")
+    if not (spoken_passphrase or "").strip() and (request_lease_session or "").strip():
+        return request_session_access(caller_project=caller_project, session_identifier=request_lease_session, reason=reason)
     if not verify_passphrase(spoken_passphrase):
         return _compact_json({"ok": False, "locked": True, "error": "Passphrase verification failed. Deadbolt remains locked."})
     now = time.time()
@@ -51,15 +67,13 @@ def unlock_sessions(spoken_passphrase: str, search_query: str = "", style: str =
         pin_session_context(
             top_id, title=str(top.get("title") or ""), project_id=str(top.get("project_id") or ""),
             project_name=str(top.get("project_name") or ""), workspace=str(top.get("workspace_path") or ""),
-            workspace_uris=SESSION_STATE["session_workspace_uris_map"].get(top_id, []),
-            mode="MAIN TREE", last_tool="unlock_sessions", set_default=True,
+            workspace_uris=SESSION_STATE["session_workspace_uris_map"].get(top_id, []), mode="MAIN TREE", last_tool="unlock_sessions", set_default=True,
         )
     else:
         _save_session_state()
     projects_map = _load_projects_map()
     stats_bundle = build_nexus_stats_bundle(
-        data_dir=AGY_DATA_DIR, brain_dir=AGY_BRAIN_DIR, db_file=AGY_DB_FILE,
-        config_dir=AGY_CONFIG_DIR, bg_dir=AGY_BG_DIR, period="last_90d", style=style,
+        data_dir=AGY_DATA_DIR, brain_dir=AGY_BRAIN_DIR, db_file=AGY_DB_FILE, config_dir=AGY_CONFIG_DIR, bg_dir=AGY_BG_DIR, period="last_90d", style=style,
     )
     sel_id = SESSION_STATE.get("selected_session", "")
     payload: dict[str, Any] = {
@@ -71,12 +85,9 @@ def unlock_sessions(spoken_passphrase: str, search_query: str = "", style: str =
             "Sequential read-only follow-up calls (e.g. load_session_into_gemini or ask_workspace_readonly) are permitted (one call at a time, up to 4 hops/turn—never in parallel). "
             + REPLY_PROMPT_GUIDANCE
         ),
-        "ttl_seconds": TTL_SECONDS, "selected_session": sel_id,
-        "selected_session_title": SESSION_STATE["session_title_map"].get(sel_id, ""),
-        "ascii_mobile_report": stats_bundle.get("ascii_mobile_report", ""),
-        "quota_and_pools": stats_bundle.get("quota_and_pools", {}),
-        "available_projects": list(projects_map.values()), "active_sessions_count": len(sessions),
-        "sessions": sessions,
+        "ttl_seconds": TTL_SECONDS, "selected_session": sel_id, "selected_session_title": SESSION_STATE["session_title_map"].get(sel_id, ""),
+        "ascii_mobile_report": stats_bundle.get("ascii_mobile_report", ""), "quota_and_pools": stats_bundle.get("quota_and_pools", {}),
+        "available_projects": list(projects_map.values()), "active_sessions_count": len(sessions), "sessions": sessions,
     }
     if search_query.strip():
         payload["search_results"] = _search_workspaces_and_history(search_query.strip())
@@ -91,8 +102,7 @@ def lock_bridge() -> str:
     leases_revoked = int(lock_all_leases().get("revoked_count") or 0)
     web_revoked = int(revoke_all_web_sessions().get("revoked_count") or 0)
     return _compact_json({
-        "ok": True, "locked": True,
-        "revoked_leases_count": leases_revoked, "revoked_web_sessions_count": web_revoked,
+        "ok": True, "locked": True, "revoked_leases_count": leases_revoked, "revoked_web_sessions_count": web_revoked,
         "message": "Security Deadbolt engaged. Bridge locked. All scoped leases and web sessions revoked; passphrase required to re-authenticate.",
     })
 
@@ -100,7 +110,7 @@ def lock_bridge() -> str:
 def list_saved_sessions(
     limit: int = 15, status_filter: str = "ALL", include_subagents: bool = False, spoken_passphrase: str = ""
 ) -> str:
-    """List recent chats; prefer load_session_into_gemini('1'|'latest'|<kw>) for check-ins."""
+    """List recent chats (prefer load_session_into_gemini for check-ins)."""
     if is_lease_token(spoken_passphrase):
         return lease_error_json("LEASE_SCOPE_MISMATCH", "Scoped nxl_ session leases cannot list all saved sessions.")
     if not is_unlocked(spoken_passphrase):
@@ -309,7 +319,7 @@ def _build_loaded_session_payload(
 
 @mcp.tool(annotations=READONLY_ANNOTATIONS, output_schema=None)
 def load_session_into_gemini(session_identifier: str, spoken_passphrase: str = "", include_files: str = "") -> str:
-    """1-call check-in: status, git, 7-day media links, docs, workflows & turns (page via ask_workspace_readonly)."""
+    """1-call check-in: status, git, 7-day media links, docs, workflows & turns."""
     ident = session_identifier.strip()
     scoped_lease: dict[str, Any] | None = None
     if is_lease_token(spoken_passphrase):
@@ -391,10 +401,7 @@ def load_session_into_gemini(session_identifier: str, spoken_passphrase: str = "
         if not ok_t or not lease_t:
             return err_t or lease_error_json("LEASE_DENIED", "Scoped lease authorization failed.")
         scoped_lease = {k: lease_t[k] for k in ("lease_id", "project_id", "session_id", "revisit_expires_at", "expires_at")}
-    return _build_loaded_session_payload(
-        conv_id, conv_title, project_id, project_name, workspace, ws_path,
-        db_status_info, git_summary, docs_bundle, included_files, scoped_lease, has_inc,
-    )
+    return _build_loaded_session_payload(conv_id, conv_title, project_id, project_name, workspace, ws_path, db_status_info, git_summary, docs_bundle, included_files, scoped_lease, has_inc)
 
 
 def _shrink_optional_payload_fields(payload: dict[str, Any]) -> bool:
@@ -435,10 +442,7 @@ def _shrink_optional_payload_fields(payload: dict[str, Any]) -> bool:
         if pw.pop("workflow_titles", None):
             return True
         if isinstance(pw.get("common_terms"), list) and len(pw["common_terms"]) > 4:
-            pw["common_terms"] = [
-                {"term": str(t.get("term") or "")[:36], "meaning": str(t.get("meaning") or "")[:72]}
-                for t in pw["common_terms"][:4] if isinstance(t, dict)
-            ]
+            pw["common_terms"] = [{"term": str(t.get("term") or "")[:36], "meaning": str(t.get("meaning") or "")[:72]} for t in pw["common_terms"][:4] if isinstance(t, dict)]
             return True
         if isinstance(pw.get("workflows"), list) and any(len(str(w.get("summary") or "")) > 60 for w in pw["workflows"] if isinstance(w, dict)):
             for w in pw["workflows"]:
@@ -452,11 +456,8 @@ def _shrink_optional_payload_fields(payload: dict[str, Any]) -> bool:
 
 
 def _compact_loaded_session_payload(
-    payload: dict[str, Any],
-    raw_latest_assistant: str,
-    recent_turns: list[Any],
-    has_inc: bool,
-    raw_docs: tuple[str, str, str] = ("", "", ""),
+    payload: dict[str, Any], raw_latest_assistant: str, recent_turns: list[Any],
+    has_inc: bool, raw_docs: tuple[str, str, str] = ("", "", ""),
 ) -> str:
     """Compact load_session_into_gemini JSON strictly under 17.8 KB (<20 KB wire with SSE framing)."""
     task_raw, plan_raw, walk_raw = raw_docs
@@ -466,7 +467,6 @@ def _compact_loaded_session_payload(
         payload["latest_assistant_response"] = _compact_markdown(raw_latest_assistant, max_chars=avail_cap, source_hint="transcript:latest")
         if len(raw_latest_assistant) > avail_cap:
             payload["transcript_uri_hint"] = "Pass file_subpath='transcript:latest' (with start_line/end_line) to ask_workspace_readonly to page the full untruncated response."
-
     out_str = _compact_json(payload)
     if not within_wire_budget(out_str, max_raw_bytes=17600, max_escaped_bytes=19600):
         for k_trim, raw_src, cap_trim, hint_trim in (
@@ -485,10 +485,7 @@ def _compact_loaded_session_payload(
             if len(str(pw.get("summary") or "")) > 500:
                 pw["summary"] = str(pw["summary"])[:500] + "\n... [compacted]"
             if isinstance(pw.get("common_terms"), list):
-                pw["common_terms"] = [
-                    {"term": str(t.get("term") or "")[:40], "meaning": str(t.get("meaning") or "")[:100]}
-                    for t in pw["common_terms"][:8] if isinstance(t, dict)
-                ]
+                pw["common_terms"] = [{"term": str(t.get("term") or "")[:40], "meaning": str(t.get("meaning") or "")[:100]} for t in pw["common_terms"][:8] if isinstance(t, dict)]
         if isinstance(payload.get("scratch_files"), list):
             payload["scratch_files"] = payload["scratch_files"][:4]
         out_str = _compact_json(payload)

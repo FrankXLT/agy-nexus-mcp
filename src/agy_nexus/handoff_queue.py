@@ -200,6 +200,31 @@ def resolve_staged_ticket_for_resume(
     return None
 
 
+def _emit_build_status(title: str, body: str, *, severity: str = "info", data: dict[str, Any] | None = None, dedupe_key: str = "", bg_dir: Path | None = None) -> None:
+    """Lazily emit a `build_status` event on `relay_bus`, ignoring bus or lock errors."""
+    try:
+        from agy_nexus.relay_bus import publish_event
+        publish_event("build_status", title=title, body=body, severity=severity, url="/web#analytics", data=data, dedupe_key=dedupe_key, bg_dir=bg_dir)
+    except Exception:
+        pass
+
+
+def _emit_handoff_completed(ticket: dict[str, Any], *, bg_dir: Path | None = None) -> None:
+    """Emit a `build_status` info notice for a newly completed handoff ticket."""
+    cid_norm, st_up = str(ticket.get("handoff_id") or ""), str(ticket.get("status") or "COMPLETED").upper()
+    _emit_build_status(
+        title=f"Handoff Complete: {ticket.get('project_name') or ticket.get('repo_slug') or cid_norm}", body=f"{ticket.get('title') or cid_norm} ({cid_norm})",
+        severity="info", dedupe_key=f"handoff:{cid_norm}:{st_up}", bg_dir=bg_dir,
+        data={"handoff_id": cid_norm, "status": st_up, "project_name": ticket.get("project_name", ""), "session_id": ticket.get("claimed_by_conversation_id") or ticket.get("target_conversation_id") or ""},
+    )
+
+
+def notify_build_stalled(handoff_id: str, project_name: str = "", detail: str = "", *, bg_dir: Path | None = None) -> None:
+    """Emit a `build_status` warning notice when a handoff build stalls or fails."""
+    hid = str(handoff_id or "").strip()
+    _emit_build_status(title=f"Build Stalled: {project_name or hid}", body=detail or f"Handoff {hid} stalled", severity="warn", data={"handoff_id": hid, "status": "STALLED", "project_name": project_name}, dedupe_key=f"handoff:{hid}:STALLED", bg_dir=bg_dir)
+
+
 def mark_ticket_status(
     bg_dir: Path,
     handoff_id: str,
@@ -221,13 +246,14 @@ def mark_ticket_status(
     st_up = new_status.strip().upper()
     if st_up not in VALID_HANDOFF_STATES:
         return None
-    ts_iso = datetime.now(timezone.utc).isoformat()
+    ts_iso, updated, prev_status = datetime.now(timezone.utc).isoformat(), None, ""
     with _locked_index(bg_dir) as (_, doc):
         for t in doc["tickets"]:
             if t.get("handoff_id") == cid_norm:
                 cur_st = str(t.get("status") or "STAGED").upper()
                 if not force and st_up == "SUPERSEDED" and cur_st in ("IN_WORK", "COMPLETED"):
                     return None
+                prev_status = cur_st
                 t["status"] = st_up
                 t["updated_at"] = ts_iso
                 if retire_after_closeout is not None:
@@ -253,8 +279,11 @@ def mark_ticket_status(
                     t["claimed_at"] = ""
                 elif conversation_id and not t.get("claimed_by_conversation_id"):
                     t["claimed_by_conversation_id"] = conversation_id
-                return _decorate_ticket(t)
-    return None
+                updated = _decorate_ticket(t)
+                break
+    if updated is not None and st_up == "COMPLETED" and prev_status != "COMPLETED":
+        _emit_handoff_completed(updated, bg_dir=bg_dir)
+    return updated
 
 
 def claim_handoff_for_ide(
@@ -350,6 +379,7 @@ def reconcile_completed_tickets(bg_dir: Path, db_file: Path | None = None, brain
     eff_db = db_file if db_file is not None else cfg.AGY_DB_FILE
     eff_brain = brain_dir if brain_dir is not None else cfg.AGY_BRAIN_DIR
     completed_ids: list[str] = []
+    completed_tickets: list[dict[str, Any]] = []
     ts_iso = datetime.now(timezone.utc).isoformat()
     try:
         import sqlite3
@@ -374,6 +404,7 @@ def reconcile_completed_tickets(bg_dir: Path, db_file: Path | None = None, brain
                             t.update({"status": "COMPLETED", "completed_at": ts_iso, "updated_at": ts_iso})
                             _attach_git_bounds_for_completion(t)
                             completed_ids.append(str(t.get("handoff_id")))
+                            completed_tickets.append(_decorate_ticket(t))
                         continue
                     if st_val != "IN_WORK" or not con:
                         continue
@@ -387,11 +418,14 @@ def reconcile_completed_tickets(bg_dir: Path, db_file: Path | None = None, brain
                             t.update({"status": "COMPLETED", "completed_at": ts_iso, "updated_at": ts_iso})
                             _attach_git_bounds_for_completion(t)
                             completed_ids.append(str(t.get("handoff_id")))
+                            completed_tickets.append(_decorate_ticket(t))
         finally:
             if con:
                 con.close()
     except Exception:
         pass
+    for ticket in completed_tickets:
+        _emit_handoff_completed(ticket, bg_dir=bg_dir)
     return completed_ids
 
 

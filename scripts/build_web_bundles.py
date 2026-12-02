@@ -25,7 +25,8 @@ BUNDLE_SPECS: tuple[tuple[str, str, tuple[str, ...]], ...] = (
         "web/v9/v9_palettes.css", "web/v9/v9_shell.css", "web/v9/v9_rail.css", "web/v9/v9_analytics.css",
         "web/v9/v9_quota_cards.css", "web/v9/v9_live_quota.css", "web/v9/v9_workspace.css",
         "web/v9/v9_tables_and_rail.css", "web/v9/v9_tables_singleline.css", "web/v9/v9_errors_drawer.css",
-        "web/v9/v9_catalog_banner.css", "web/v9/v9_settings.css", "web/v9/v9_passkeys.css", "web/v9/v9_relay.css",
+        "web/v9/v9_catalog_banner.css", "web/v9/v9_settings.css", "web/v9/v9_passkeys.css",
+        "web/v9/v9_notifications.css", "web/v9/v9_relay.css",
     )),
     ("v9_studio_js", "js", (
         "web/v9/v9_state.js", "web/v9/v9_table_sort.js", "web/v9/v9_spark_bars.js",
@@ -38,7 +39,7 @@ BUNDLE_SPECS: tuple[tuple[str, str, tuple[str, ...]], ...] = (
         "web/v9/v9_workload_tables.js", "web/v9/v9_analytics.js", "web/v9/v9_hierarchy.js",
         "web/v9/v9_markdown.js", "web/v9/v9_workspace.js", "web/v9/v9_gallery.js",
         "web/v9/v9_lightbox.js", "web/v9/v9_relay_helpers.js", "web/v9/v9_relay.js",
-        "web/v9/v9_passkeys.js", "web/v9/v9_app.js",
+        "web/v9/v9_passkeys.js", "web/v9/v9_notifications.js", "web/v9/v9_app.js",
     )),
 )
 

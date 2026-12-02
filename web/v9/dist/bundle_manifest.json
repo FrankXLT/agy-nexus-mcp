@@ -26,12 +26,12 @@
       "web_path": "/web/v9/dist/v9_gallery_tools.cc494492.min.js"
     },
     "v9_studio_css": {
-      "bytes": 257497,
+      "bytes": 270252,
       "ext": "css",
-      "filename": "v9_studio_css.cd5541de.min.css",
-      "hash": "cd5541de",
-      "rel_path": "v9/dist/v9_studio_css.cd5541de.min.css",
-      "sha256": "cd5541de580c33723fd8e68e07411115dfb06b77d32a7e4676e7288c9371bc8d",
+      "filename": "v9_studio_css.b2edc9a8.min.css",
+      "hash": "b2edc9a8",
+      "rel_path": "v9/dist/v9_studio_css.b2edc9a8.min.css",
+      "sha256": "b2edc9a864f3c9169a425aa7497b1bc581e5521df014b5a0e3fbeed8b49dd775",
       "sources": [
         "web/v9/v9_layers.css",
         "web/v9/vendor/quiet-ui-tokens.css",
@@ -49,17 +49,18 @@
         "web/v9/v9_catalog_banner.css",
         "web/v9/v9_settings.css",
         "web/v9/v9_passkeys.css",
+        "web/v9/v9_notifications.css",
         "web/v9/v9_relay.css"
       ],
-      "web_path": "/web/v9/dist/v9_studio_css.cd5541de.min.css"
+      "web_path": "/web/v9/dist/v9_studio_css.b2edc9a8.min.css"
     },
     "v9_studio_js": {
-      "bytes": 670856,
+      "bytes": 712036,
       "ext": "js",
-      "filename": "v9_studio_js.ea00b2fa.min.js",
-      "hash": "ea00b2fa",
-      "rel_path": "v9/dist/v9_studio_js.ea00b2fa.min.js",
-      "sha256": "ea00b2fa62c67fe94633f553129aaa800c4e902848d5260589a7d3a7cd072380",
+      "filename": "v9_studio_js.2e84fc0b.min.js",
+      "hash": "2e84fc0b",
+      "rel_path": "v9/dist/v9_studio_js.2e84fc0b.min.js",
+      "sha256": "2e84fc0b56d03fd97ad1d592bcaf90f29c66e296ba594f3f1fa63ed7b3584ab6",
       "sources": [
         "web/v9/v9_state.js",
         "web/v9/v9_table_sort.js",
@@ -93,9 +94,10 @@
         "web/v9/v9_relay_helpers.js",
         "web/v9/v9_relay.js",
         "web/v9/v9_passkeys.js",
+        "web/v9/v9_notifications.js",
         "web/v9/v9_app.js"
       ],
-      "web_path": "/web/v9/dist/v9_studio_js.ea00b2fa.min.js"
+      "web_path": "/web/v9/dist/v9_studio_js.2e84fc0b.min.js"
     },
     "v9_vendor": {
       "bytes": 1160500,

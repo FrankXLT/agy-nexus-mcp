@@ -108,6 +108,32 @@ def record_error_event(
             lines = [ln for ln in log_path.read_text(encoding="utf-8", errors="replace").splitlines() if ln.strip()] if log_path.is_file() else []
             lines.append(json.dumps(ev, separators=(",", ":")))
             _write_mode_600(log_path, "\n".join(lines[-MAX_LOG_EVENTS:]) + "\n")
+        if cat == "timeout_stream_drop":
+            try:
+                win_start, win_end = ev["ts"] - 18000.0, ev["ts"]
+                drop_cnt = 0
+                for ln in lines[-MAX_LOG_EVENTS:]:
+                    try:
+                        rec = json.loads(ln)
+                    except Exception:
+                        continue
+                    if isinstance(rec, dict) and rec.get("category") == "timeout_stream_drop":
+                        if win_start <= _parse_ts_epoch(rec.get("ts"), float("-inf")) <= win_end:
+                            drop_cnt += 1
+                if drop_cnt >= 3:
+                    from agy_nexus import relay_bus
+                    relay_bus.publish_event(
+                        "stream_drop_spike",
+                        title=f"Stream Disconnect Spike ({drop_cnt} in 5h)",
+                        body=f"{ev['source']}: {ev['detail'][:160] or 'Repeated stream drops detected'}",
+                        severity="warn",
+                        url="/web#analytics",
+                        data={"count": drop_cnt, "source": ev["source"], "model_key": ev["model_key"]},
+                        dedupe_key="stream_drop_spike",
+                        bg_dir=eff_bg,
+                    )
+            except Exception:
+                pass
         return ev
     except Exception:
         return {}

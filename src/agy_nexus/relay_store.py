@@ -1,7 +1,5 @@
 #!/usr/bin/env python3
-"""
-agy_nexus.relay_store — Atomic Flock-Protected 30-Day Relay Room Store & Queries.
-"""
+"""agy_nexus.relay_store — Atomic Flock-Protected 30-Day Relay Room Store & Queries."""
 from __future__ import annotations
 
 from contextlib import contextmanager
@@ -466,6 +464,11 @@ def post_relay_message(
         doc.setdefault("messages", []).append(new_msg)
         if status_vals is not None: _apply_status_board_update(doc, caller, status_vals, eff_now, sid)
         state["save"] = True
+    if (recipient_info.get("scope") == "directed" or recipient_info.get("is_gemini_request")) and not recipient_info.get("sender_self_directed"):
+        try:
+            from agy_nexus.relay_bus import publish_event
+            publish_event("relay_mention", title=f"Relay {validated['kind']}: {caller.get('project_name') or caller_pid}", body=f"{validated['summary']} ({recipient_info['to_raw']})", severity="info", url="/web#relay", data={"id": new_id, "kind": validated["kind"], "to": recipient_info["to_raw"], "is_gemini_request": bool(recipient_info.get("is_gemini_request"))}, dedupe_key=f"relay:{new_id}")
+        except Exception: pass
     return {"ok": True, "status": "POSTED", "message": _decorate_message(new_msg, caller_pid, eff_now, include_body=True, project_index=_project_lookup(config_dir), config_dir=config_dir, workspace=workspace)}
 
 

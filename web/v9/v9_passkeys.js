@@ -3,10 +3,14 @@
 (() => {
   const root = typeof window !== "undefined" ? window : globalThis;
   const B64URL_RE = /^[A-Za-z0-9_-]+$/;
+  const TRANSPORT_LABELS = { internal: "This device", hybrid: "Cross-device QR", usb: "Security key", nfc: "NFC key", ble: "Bluetooth" };
+  const DEFAULT_ALLOWED_HOURS = [1, 2, 4, 8, 12], DEFAULT_ALLOWED_REVISIT = [1800, 3600, 7200, 14400];
   const boundEls = typeof WeakSet === "function" ? new WeakSet() : null;
   let lastRpId = "", cachedUserId = "", confirmRevokePasskeyId = "", lastHasPasskeys = false;
-  let lastPasskeys = [];
-  let loginBusy = false, registerBusy = false, lockAllBusy = false, syncSeq = 0;
+  let lastPasskeys = [], loginBusy = false, registerBusy = false, lockAllBusy = false, savingDefaults = false;
+  let syncSeq = 0, leaseSavedTimer = null;
+  let leaseMeta = { allowed_hours: DEFAULT_ALLOWED_HOURS.slice(), allowed_revisit_seconds: DEFAULT_ALLOWED_REVISIT.slice(), default_max_hours: 4, default_revisit_seconds: 3600 };
+  const formatTransportLabel = (t) => TRANSPORT_LABELS[String(t || "").trim().toLowerCase()] || "Passkey";
 
   const getV9 = () => {
     const v9 = root.V9 || root.AgyV9 || {};
@@ -66,13 +70,7 @@
   function serializeCredential(cred) {
     if (!cred) return null;
     if (typeof cred.toJSON === "function") return cred.toJSON();
-    const r = cred.response || {}, out = {
-      id: cred.id || (cred.rawId ? uint8ArrayToBase64url(cred.rawId) : ""),
-      rawId: cred.rawId ? uint8ArrayToBase64url(cred.rawId) : (cred.id || ""),
-      type: cred.type || "public-key",
-      clientExtensionResults: typeof cred.getClientExtensionResults === "function" ? cred.getClientExtensionResults() : (cred.clientExtensionResults || {}),
-      response: {},
-    };
+    const r = cred.response || {}, out = { id: cred.id || (cred.rawId ? uint8ArrayToBase64url(cred.rawId) : ""), rawId: cred.rawId ? uint8ArrayToBase64url(cred.rawId) : (cred.id || ""), type: cred.type || "public-key", clientExtensionResults: typeof cred.getClientExtensionResults === "function" ? cred.getClientExtensionResults() : (cred.clientExtensionResults || {}), response: {} };
     if (cred.authenticatorAttachment) out.authenticatorAttachment = cred.authenticatorAttachment;
     if (r.clientDataJSON) out.response.clientDataJSON = uint8ArrayToBase64url(r.clientDataJSON);
     if (r.attestationObject) {
@@ -99,49 +97,37 @@
     const res = await fetch(`${getApiRoot()}${subPath.startsWith("/") ? subPath : `/${subPath}`}`, opts);
     let data = null;
     try { data = await res.json(); } catch (_e) {}
-    if (!isResOk(res)) {
-      const err = new Error((data && data.error) || `HTTP ${res ? res.status : "error"}`);
-      err.status = res ? res.status : 0; if (data && data.code) err.code = data.code; throw err;
-    }
+    if (!isResOk(res)) { const err = new Error((data && data.error) || `HTTP ${res ? res.status : "error"}`); err.status = res ? res.status : 0; if (data && data.code) err.code = data.code; throw err; }
     return data;
   }
-
   const postJson = (subPath, body) => apiJson(subPath, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(body || {}) });
-
   function el(tag, className, text, attrs) {
     const node = document.createElement(tag);
     if (className) node.className = className;
     if (text !== undefined && text !== null) node.textContent = String(text);
-    if (attrs) Object.entries(attrs).forEach(([k, v]) => (k === "role" || k.startsWith("aria-") ? node.setAttribute(k, v) : (node[k] = v)));
+    if (attrs) Object.entries(attrs).forEach(([k, v]) => (k === "role" || k === "for" || k.startsWith("aria-") ? node.setAttribute(k, v) : (node[k] = v)));
     return node;
   }
-
   function mkBtn(className, text, onClick, attrs) {
     const b = el("button", className, text, Object.assign({ type: "button" }, attrs || {}));
     if (typeof onClick === "function") b.addEventListener("click", onClick);
     return b;
   }
-
   function setBtnBusy(b, busy, busyLabel, idleLabel) {
     if (!b) return;
     b.disabled = Boolean(busy);
-    if (busy) { b.setAttribute?.("aria-busy", "true"); b.textContent = busyLabel; }
-    else { b.removeAttribute?.("aria-busy"); b.textContent = idleLabel; }
+    if (busy) { b.setAttribute?.("aria-busy", "true"); b.textContent = busyLabel; } else { b.removeAttribute?.("aria-busy"); b.textContent = idleLabel; }
   }
-
   function setAuthError(msg) {
     const text = String(msg || "").trim(), errEl = getEl("v9AuthErr"), statusEl = getEl("v9AuthStatus");
-    if (errEl) { errEl.textContent = text; errEl.classList?.toggle?.("hidden", !text); }
-    else if (statusEl) statusEl.textContent = text;
+    if (errEl) { errEl.textContent = text; errEl.classList?.toggle?.("hidden", !text); } else if (statusEl) statusEl.textContent = text;
   }
-
   function setSettingsStatus(msg, isError) {
     const node = getEl("v9PasskeysStatus");
     if (!node) return;
     const text = String(msg || "").trim();
     node.textContent = text; node.classList?.toggle?.("hidden", !text); node.classList?.toggle?.("is-error", Boolean(text && isError));
   }
-
   function bindUnlockBtn(unlockBtn) {
     if (!unlockBtn || unlockBtn.dataset?.v9PkBound === "1" || (boundEls && boundEls.has(unlockBtn))) return;
     if (unlockBtn.dataset) unlockBtn.dataset.v9PkBound = "1";
@@ -306,8 +292,18 @@
     return Array.isArray(res) ? res : (res?.passkeys || []);
   }
 
+  function updateLeaseMeta(res) {
+    if (!res || Array.isArray(res)) return;
+    if (Array.isArray(res.allowed_hours) && res.allowed_hours.length) leaseMeta.allowed_hours = res.allowed_hours.map(Number).filter(Number.isFinite);
+    if (Array.isArray(res.allowed_revisit_seconds) && res.allowed_revisit_seconds.length) leaseMeta.allowed_revisit_seconds = res.allowed_revisit_seconds.map(Number).filter(Number.isFinite);
+    const mh = Number(res.default_max_hours ?? res.max_duration_hours), rs = Number(res.default_revisit_seconds ?? res.revisit_seconds);
+    if (Number.isFinite(mh) && mh > 0) leaseMeta.default_max_hours = mh;
+    if (Number.isFinite(rs) && rs > 0) leaseMeta.default_revisit_seconds = rs;
+  }
+
   async function loadLeases() {
     const res = await apiJson("/web/api/leases", { method: "GET", cache: "no-store" });
+    updateLeaseMeta(res);
     return Array.isArray(res) ? res : (res?.leases || res?.items || []);
   }
 
@@ -328,11 +324,7 @@
       let verifyRes;
       try {
         verifyRes = await postJson("/web/api/auth/passkey/register/verify", { challenge_id: optRes.challenge_id, credential, label });
-        if (verifyRes && verifyRes.ok === false) {
-          const verr = new Error(verifyRes.error || "Registration verify failed.");
-          verr.status = verifyRes.status || 400; verr.code = verifyRes.code || "";
-          throw verr;
-        }
+        if (verifyRes && verifyRes.ok === false) { const verr = new Error(verifyRes.error || "Registration verify failed."); verr.status = verifyRes.status || 400; verr.code = verifyRes.code || ""; throw verr; }
       } catch (verifyErr) {
         if (verifyErr?.status !== 409 && verifyErr?.code !== "DUPLICATE_CREDENTIAL") await signalUnknown(rpId, credId);
         throw verifyErr;
@@ -347,7 +339,6 @@
       setSettingsStatus((err && err.message) || "Passkey registration failed.", true); return { ok: false, error: err?.message || "REGISTER_FAILED" };
     } finally { registerBusy = false; setBtnBusy(regBtn, false, "Registering...", "Register Passkey"); }
   }
-
   async function revokePasskey(id) {
     const V9 = getV9(), cleanId = String(id || "").trim();
     if (!cleanId) return { ok: false };
@@ -359,7 +350,6 @@
       renderPasskeyList(list); return res;
     } catch (err) { setSettingsStatus((err && err.message) || "Failed to revoke passkey.", true); return { ok: false, error: err?.message || "REVOKE_FAILED" }; }
   }
-
   async function revokeLease(leaseId) {
     const V9 = getV9(), cleanId = String(leaseId || "").trim();
     if (!cleanId) return { ok: false };
@@ -370,8 +360,7 @@
   }
 
   function renderPasskeyList(passkeys) {
-    const host = getEl("v9PasskeysList");
-    const list = Array.isArray(passkeys) ? passkeys : [];
+    const host = getEl("v9PasskeysList"), list = Array.isArray(passkeys) ? passkeys : [];
     lastPasskeys = list.slice();
     if (!host) return;
     host.textContent = "";
@@ -380,12 +369,11 @@
       const id = String(pk?.id || ""), row = el("div", "v9-pk-item"), meta = el("div", "v9-pk-meta");
       meta.append(el("div", "v9-pk-title", pk?.label || "Unnamed Passkey"), el("div", "v9-pk-sub", `Added ${formatTimestamp(pk?.created_at)} \u00b7 ${pk?.last_used_at ? `Last used ${formatTimestamp(pk.last_used_at)}` : "Never used"}`));
       const badges = el("div", "v9-pk-badges");
-      (Array.isArray(pk?.transports) && pk.transports.length ? pk.transports : ["passkey"]).forEach((tr) => badges.appendChild(el("span", "v9-pk-badge", String(tr))));
+      (Array.isArray(pk?.transports) && pk.transports.length ? pk.transports : [""]).forEach((tr) => badges.appendChild(el("span", "v9-pk-badge", formatTransportLabel(tr))));
       meta.appendChild(badges);
       const actions = el("div", "v9-pk-actions");
-      if (confirmRevokePasskeyId === id) {
-        actions.append(mkBtn("v9-nav-btn v9-btn-danger-outline", "Confirm Revoke", () => revokePasskey(id)), mkBtn("v9-nav-btn", "Cancel", () => { confirmRevokePasskeyId = ""; renderPasskeyList(list); }));
-      } else actions.appendChild(mkBtn("v9-nav-btn v9-btn-danger-outline", "Revoke", () => { confirmRevokePasskeyId = id; renderPasskeyList(list); }));
+      if (confirmRevokePasskeyId === id) actions.append(mkBtn("v9-nav-btn v9-btn-danger-outline", "Confirm Revoke", () => revokePasskey(id)), mkBtn("v9-nav-btn", "Cancel", () => { confirmRevokePasskeyId = ""; renderPasskeyList(list); }));
+      else actions.appendChild(mkBtn("v9-nav-btn v9-btn-danger-outline", "Revoke", () => { confirmRevokePasskeyId = id; renderPasskeyList(list); }));
       row.append(meta, actions); host.appendChild(row);
     });
   }
@@ -395,18 +383,55 @@
     if (!host) return;
     host.textContent = "";
     const list = (Array.isArray(leases) ? leases : []).filter((l) => !l?.revoked);
-    if (!list.length) { host.appendChild(el("p", "v9-pk-empty", "No active scoped leases.")); return; }
+    if (!list.length) { host.appendChild(el("p", "v9-pk-empty", "No active scoped leases. Grant a time-bounded scoped session token when issuing a cloud or mobile handoff.")); return; }
     list.forEach((lease) => {
       const lid = String(lease?.lease_id || ""), row = el("div", "v9-lease-item"), meta = el("div", "v9-pk-meta");
       const sid = lease?.short_session_id || String(lease?.session_id || "").slice(0, 8);
-      meta.append(
-        el("div", "v9-pk-title", lease?.project_name || lease?.project_id || "Project"),
-        el("div", "v9-pk-sub", `${sid} \u00b7 ${lease?.token_prefix || "nxl_"} \u00b7 ${formatDuration(lease?.remaining_revisit_s)} revisit \u00b7 ${formatDuration(lease?.remaining_max_s)} max`)
-      );
+      const subTxt = [sid, lease?.token_prefix, `${formatDuration(lease?.remaining_revisit_s)} revisit`, `${formatDuration(lease?.remaining_max_s)} max`].filter(Boolean).join(" \u00b7 ");
+      meta.append(el("div", "v9-pk-title", lease?.project_name || lease?.project_id || "Project"), el("div", "v9-pk-sub", subTxt));
       const actions = el("div", "v9-pk-actions");
       actions.append(el("span", "v9-pk-badge", `${lease?.duration_hours || 4}h`), mkBtn("v9-nav-btn v9-btn-danger-outline", "Revoke", () => revokeLease(lid)));
       row.append(meta, actions); host.appendChild(row);
     });
+  }
+
+  function populateLeaseSelect(id, values, fmt, currentVal) {
+    const sel = getEl(id);
+    if (!sel) return;
+    sel.textContent = "";
+    const strVal = String(currentVal);
+    values.forEach((v) => { const opt = el("option", null, fmt(v), { value: String(v) }); if (String(v) === strVal) opt.selected = true; sel.appendChild(opt); });
+    sel.value = values.some((v) => String(v) === strVal) ? strVal : String(values[0] ?? "");
+  }
+
+  function syncLeaseDefaultControls() {
+    populateLeaseSelect("v9LeaseDefaultMaxSelect", leaseMeta.allowed_hours, (h) => `${h}h`, leaseMeta.default_max_hours);
+    populateLeaseSelect("v9LeaseDefaultRevisitSelect", leaseMeta.allowed_revisit_seconds, formatDuration, leaseMeta.default_revisit_seconds);
+  }
+
+  function setLeaseDefaultsStatus(msg, isError) {
+    if (leaseSavedTimer) { clearTimeout(leaseSavedTimer); leaseSavedTimer = null; }
+    const node = getEl("v9LeaseDefaultsStatus");
+    if (!node) return;
+    const text = String(msg || "").trim();
+    node.textContent = text;
+    node.className = isError ? "v9-pk-status is-error" : "v9-inline-saved";
+    node.classList?.toggle?.("hidden", !text);
+    if (text && !isError && typeof setTimeout === "function") leaseSavedTimer = setTimeout(() => { leaseSavedTimer = null; getEl("v9LeaseDefaultsStatus")?.classList?.add?.("hidden"); }, 2800);
+  }
+
+  async function saveLeaseDefaults() {
+    if (savingDefaults) return { ok: false, busy: true };
+    const maxSel = getEl("v9LeaseDefaultMaxSelect"), revSel = getEl("v9LeaseDefaultRevisitSelect");
+    const prevMax = leaseMeta.default_max_hours, prevRev = leaseMeta.default_revisit_seconds;
+    savingDefaults = true; if (maxSel) maxSel.disabled = true; if (revSel) revSel.disabled = true; setLeaseDefaultsStatus("", false);
+    try {
+      const res = await postJson("/web/api/leases/defaults", { max_duration_hours: Number(maxSel?.value || prevMax), revisit_seconds: Number(revSel?.value || prevRev) });
+      updateLeaseMeta(res); syncLeaseDefaultControls(); setLeaseDefaultsStatus("Saved", false); return res;
+    } catch (err) {
+      leaseMeta.default_max_hours = prevMax; leaseMeta.default_revisit_seconds = prevRev; syncLeaseDefaultControls();
+      setLeaseDefaultsStatus((err && err.message) || "Failed to save defaults.", true); return { ok: false, error: err?.message || "SAVE_DEFAULTS_FAILED" };
+    } finally { savingDefaults = false; if (maxSel) maxSel.disabled = false; if (revSel) revSel.disabled = false; }
   }
 
   function ensureSettingsMountShell(mount) {
@@ -415,15 +440,19 @@
     const pkSub = el("div", "v9-pk-subsection"), formRow = el("div", "v9-pk-register-row");
     formRow.append(el("input", "v9-input", null, { type: "text", id: "v9PasskeyLabelInput", maxLength: 80, placeholder: "e.g. Pixel Fold, YubiKey", "aria-label": "Passkey device label" }), mkBtn("v9-nav-btn v9-btn-primary", "Register Passkey", () => registerPasskey(), { id: "v9RegisterPasskeyBtn" }));
     pkSub.append(el("h3", "v9-settings-label", "Passkeys"), formRow, el("div", "v9-pk-status hidden", "", { id: "v9PasskeysStatus", role: "status", "aria-live": "polite" }), el("div", "v9-pk-list", "", { id: "v9PasskeysList" }));
-    const leaseSub = el("div", "v9-pk-subsection"), leaseHdr = el("div", "v9-pk-lease-hdr");
-    leaseHdr.append(el("h3", "v9-settings-label", "Active Scoped Leases (nxl_)"), mkBtn("v9-nav-btn v9-btn-danger-outline", "Lock All Leases", () => lockAllLeases(), { id: "v9LockAllLeasesBtn" }));
-    leaseSub.append(leaseHdr, el("div", "v9-pk-list", "", { id: "v9LeasesList" }));
-    mount.append(pkSub, leaseSub);
+    const leaseSub = el("div", "v9-pk-subsection"), leaseHdr = el("div", "v9-pk-lease-hdr"), defaultsRow = el("div", "v9-lease-defaults-row", null, { id: "v9LeaseDefaultsRow" });
+    const mkSelField = (id, labelTxt) => {
+      const lbl = el("label", "v9-settings-budget-field", labelTxt, { for: id }), sel = el("select", "v9-select", null, { id, "aria-label": labelTxt });
+      sel.addEventListener("change", () => saveLeaseDefaults()); lbl.appendChild(sel); return lbl;
+    };
+    defaultsRow.append(mkSelField("v9LeaseDefaultMaxSelect", "Default Max Lease"), mkSelField("v9LeaseDefaultRevisitSelect", "Default Idle Revisit"), el("span", "v9-inline-saved hidden", "", { id: "v9LeaseDefaultsStatus", role: "status", "aria-live": "polite" }));
+    leaseHdr.append(el("h3", "v9-settings-label", "Session Leases"), mkBtn("v9-nav-btn v9-btn-danger-outline", "Lock All Leases", () => lockAllLeases(), { id: "v9LockAllLeasesBtn" }));
+    leaseSub.append(leaseHdr, defaultsRow, el("div", "v9-pk-list", "", { id: "v9LeasesList" }));
+    mount.append(pkSub, leaseSub); syncLeaseDefaultControls();
   }
 
   function resetPendingConfirm() {
-    const hadConfirm = Boolean(confirmRevokePasskeyId);
-    confirmRevokePasskeyId = "";
+    const hadConfirm = Boolean(confirmRevokePasskeyId); confirmRevokePasskeyId = "";
     const mount = getEl("v9SettingsPasskeysMount"), host = getEl("v9PasskeysList");
     if (hadConfirm && host && (!mount || !mount.classList?.contains?.("hidden"))) renderPasskeyList(lastPasskeys);
   }
@@ -434,39 +463,37 @@
     const unlockedLive = isLive();
     let mount = getEl("v9SettingsPasskeysMount");
     if (!mount && unlockedLive) {
-      const body = document.querySelector("#v9SettingsDialog .v9-settings-body");
-      if (body) { mount = el("section", "v9-settings-section v9-passkeys-section", null, { id: "v9SettingsPasskeysMount", "aria-label": "Passkeys and active leases" }); body.appendChild(mount); }
+      const body = document.querySelector("#v9SettingsPanelSecurity, #v9SettingsDialog .v9-settings-body");
+      if (body) { mount = el("section", "v9-settings-section v9-passkeys-section", null, { id: "v9SettingsPasskeysMount", "aria-label": "Passkeys and session leases" }); body.appendChild(mount); }
     }
     if (!unlockedLive) {
       confirmRevokePasskeyId = ""; lastPasskeys = [];
       const pkHost = getEl("v9PasskeysList"), leaseHost = getEl("v9LeasesList");
       if (pkHost) pkHost.textContent = ""; if (leaseHost) leaseHost.textContent = "";
-      setSettingsStatus("", false); mount?.classList?.add?.("hidden"); return;
+      setSettingsStatus("", false); setLeaseDefaultsStatus("", false);
+      mount?.classList?.add?.("hidden"); getEl("v9SecurityLockedHint")?.classList?.remove?.("hidden"); return;
     }
     if (!mount) return;
-    mount.classList?.remove?.("hidden"); ensureSettingsMountShell(mount);
+    mount.classList?.remove?.("hidden"); getEl("v9SecurityLockedHint")?.classList?.add?.("hidden"); ensureSettingsMountShell(mount);
     const regBtn = getEl("v9RegisterPasskeyBtn");
     if (regBtn) regBtn.disabled = !isWebAuthnAvailable();
     if (seq !== syncSeq || !isLive()) return;
     try {
       const [pks, leases] = await Promise.all([loadPasskeys().catch(() => []), loadLeases().catch(() => [])]);
       if (seq !== syncSeq || !isLive()) return;
-      renderPasskeyList(pks); renderLeaseList(leases);
+      renderPasskeyList(pks); syncLeaseDefaultControls(); renderLeaseList(leases);
     } catch (_err) {}
   }
 
   const api = {
-    isValidBase64Url, base64urlToUint8Array, uint8ArrayToBase64url, isWebAuthnAvailable,
+    isValidBase64Url, base64urlToUint8Array, uint8ArrayToBase64url, isWebAuthnAvailable, formatTransportLabel,
     probeAuthStatus, syncPasskeyButton, loginWithPasskey, logoutSession, lockAllLeases,
-    registerPasskey, revokePasskey, revokeLease, loadPasskeys, loadLeases,
-    syncSettingsSection, resetPendingConfirm,
+    registerPasskey, revokePasskey, revokeLease, loadPasskeys, loadLeases, saveLeaseDefaults,
+    syncSettingsSection, refresh: syncSettingsSection, resetPendingConfirm,
   };
-  const V9 = getV9();
-  V9.Passkeys = api; root.AgyV9.Passkeys = api; root.V9.Passkeys = api;
-
+  const V9 = getV9(); V9.Passkeys = api; root.AgyV9.Passkeys = api; root.V9.Passkeys = api;
   if (typeof document !== "undefined") {
     const bindReady = () => bindUnlockBtn(getEl("v9PasskeyUnlockBtn"));
-    if (document.readyState === "loading") document.addEventListener?.("DOMContentLoaded", bindReady, { once: true });
-    else bindReady();
+    if (document.readyState === "loading") document.addEventListener?.("DOMContentLoaded", bindReady, { once: true }); else bindReady();
   }
 })();

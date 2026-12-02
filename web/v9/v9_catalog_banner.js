@@ -9,7 +9,7 @@
   const DISMISS_KEY = "nexus_dismissed_notices_v1";
   const DISMISS_SVG = '<svg width="11" height="11" viewBox="0 0 12 12" fill="none" aria-hidden="true"><path d="M2.5 2.5L9.5 9.5M9.5 2.5L2.5 9.5" stroke="currentColor" stroke-width="1.6" stroke-linecap="round"/></svg>';
   let activeBundle = null, activeSync = null, activeNoticeKeys = [], lastCheckedKey = "", reloadBundleCb = null, eventsBound = false;
-  let memDismissed = new Set();
+  let memDismissed = new Set(), catalogCount = 0, liveCount = 0;
 
   const getEl = (id) => (typeof document !== "undefined" && typeof document.getElementById === "function" ? document.getElementById(id) : null);
 
@@ -240,13 +240,19 @@
   }
 
   function updateNoticeChrome(count) {
+    if (count !== undefined) catalogCount = Math.max(0, Number(count) || 0);
     const wrap = getEl("v9NoticeWrap"), btn = getEl("v9NoticeBtn"), badge = getEl("v9NoticeBadge"), pop = getEl("v9NoticePopover");
-    const n = Number(count || 0);
+    const n = catalogCount + liveCount;
     if (badge) { badge.textContent = n > 99 ? "99+" : String(n); badge.classList?.toggle?.("hidden", n === 0); }
     if (wrap) wrap.classList?.toggle?.("hidden", n === 0);
     if (n === 0) closePopover(false);
     else if (pop && !pop.classList?.contains?.("hidden")) positionPopover();
     if (btn && pop) btn.setAttribute?.("aria-expanded", pop.classList?.contains?.("hidden") ? "false" : "true");
+  }
+
+  function setLiveCount(n) {
+    liveCount = Math.max(0, Number(n) || 0);
+    updateNoticeChrome();
   }
 
   function dismissNotice(key) {
@@ -256,6 +262,9 @@
 
   function dismissAllNotices() {
     if (activeNoticeKeys.length) { const set = loadDismissedSet(); activeNoticeKeys.forEach((k) => set.add(k)); saveDismissedSet(set); }
+    liveCount = 0;
+    const liveP = V9.Notifications?.dismissAllLive?.();
+    if (liveP && typeof liveP.catch === "function") liveP.catch(() => {});
     closePopover(false); refreshUi();
   }
 
@@ -278,6 +287,7 @@
 
   function reset() {
     activeBundle = null; activeSync = null; activeNoticeKeys = []; lastCheckedKey = ""; reloadBundleCb = null; memDismissed = new Set();
+    catalogCount = 0; liveCount = 0;
     closePopover(false); updateNoticeChrome(0);
     const dlg = getEl("v9CatalogDiffDialog");
     if (dlg && dlg.open) dlg.close();
@@ -336,5 +346,5 @@
     } catch (_err) { /* Fail-open when offline or unreachable */ }
   }
 
-  V9.CatalogBanner = { render, refreshStatusOnce, openDiffModal, renderDiffHtml, renderCalibratorAlertsHtml, openPopover, closePopover, togglePopover, refreshUi, bindEvents, reset };
+  V9.CatalogBanner = { render, refreshStatusOnce, openDiffModal, renderDiffHtml, renderCalibratorAlertsHtml, openPopover, closePopover, togglePopover, setLiveCount, refreshUi, bindEvents, reset };
 })();
