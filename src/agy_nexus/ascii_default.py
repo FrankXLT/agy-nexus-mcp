@@ -37,33 +37,17 @@ def get_model_short_labels() -> tuple[dict[str, str], dict[str, str]]:
 
 def fmt_tok(val: int | float, tilde: bool = True) -> str:
     v, p = float(val or 0), ("~" if tilde else "")
-    if v <= 0:
-        return "0"
-    if v >= 1_000_000_000:
-        return f"{p}{v / 1_000_000_000.0:.1f}B"
-    if v >= 1_000_000:
-        return f"{p}{v / 1_000_000.0:.1f}M"
-    if v >= 100_000:
-        return f"{p}{v / 1_000.0:.0f}k"
-    if v >= 1_000:
-        return f"{p}{v / 1_000.0:.1f}k"
-    return f"{int(v)}"
+    for thr, div, suf, dec in ((1e9, 1e9, "B", 1), (1e6, 1e6, "M", 1), (1e5, 1e3, "k", 0), (1e3, 1e3, "k", 1)):
+        if v >= thr:
+            return f"{p}{v / div:.{dec}f}{suf}"
+    return "0" if v <= 0 else f"{int(v)}"
 
 def fmt_rate(val: int | float) -> str:
     v = float(val or 0)
-    if v <= 0:
-        return "0"
-    if v >= 1_000_000_000:
-        return f"{v / 1_000_000_000.0:.2f}B"
-    if v >= 10_000_000:
-        return f"{v / 1_000_000.0:.1f}M"
-    if v >= 1_000_000:
-        return f"{v / 1_000_000.0:.2f}M"
-    if v >= 10_000:
-        return f"{v / 1_000.0:.0f}k"
-    if v >= 1_000:
-        return f"{v / 1_000.0:.1f}k"
-    return f"{int(v)}"
+    for thr, div, suf, dec in ((1e9, 1e9, "B", 2), (1e7, 1e6, "M", 1), (1e6, 1e6, "M", 2), (1e4, 1e3, "k", 0), (1e3, 1e3, "k", 1)):
+        if v >= thr:
+            return f"{v / div:.{dec}f}{suf}"
+    return "0" if v <= 0 else f"{int(v)}"
 
 def fmt_k(val: int | float) -> str:
     v = float(val or 0)
@@ -187,7 +171,9 @@ def _norm_pool_tok(val: Any) -> str | None:
     return "google" if any(t in s for t in ("google", "gemini", "carbon", "neon", "argon", "hydrogen", "flash")) else None
 
 
-def summarize_calibrator(calibrator: dict[str, Any] | None, quota_and_pools: dict[str, Any] | None = None) -> dict[str, Any] | None:
+def summarize_calibrator(
+    calibrator: dict[str, Any] | None, quota_and_pools: dict[str, Any] | None = None, *, run_advisor: dict[str, Any] | None = None,
+) -> dict[str, Any] | None:
     """Normalize fleet_session_averages, active-pool quota_projection, and active alerts for ASCII renderers."""
     if not isinstance(calibrator, dict) or not calibrator:
         return None
@@ -199,7 +185,20 @@ def summarize_calibrator(calibrator: dict[str, Any] | None, quota_and_pools: dic
     avg_steps, seam_steps = float(fleet.get("avg_steps", 0.0) or 0.0), int(fleet.get("clean_seam_steps", calibrator.get("clean_seam_steps", 320)) or 320)
     avg_files, avg_diff = float(fleet.get("avg_touched_files", 0.0) or 0.0), float(fleet.get("avg_diff_lines", 0.0) or 0.0)
     wins = qp.get("windows") if isinstance(qp.get("windows"), dict) else {}
-    cands = [src.get(k) for src in (quota_and_pools, qp, calibrator) if isinstance(src, dict) for k in ("active_model_pool", "active_pool", "pool_key", "pool", "active_mainchat_model", "active_pools", "activePools")]
+    pools = quota_and_pools.get("pools") if isinstance(quota_and_pools, dict) and isinstance(quota_and_pools.get("pools"), dict) else {}
+    g_share = float((pools.get("google") if isinstance(pools.get("google"), dict) else {}).get("call_share_pct") or 0)
+    p_share = max(float((pools.get(k) if isinstance(pools.get(k), dict) else {}).get("call_share_pct") or 0) for k in ("claude", "partner"))
+    rec_pool = run_advisor["recommended_setup"].get("pool") if isinstance(run_advisor, dict) and isinstance(run_advisor.get("recommended_setup"), dict) else None
+    p_sts = [(k, str(pools[k].get("status") or "").strip().upper()) for k in ("google", "claude", "partner") if isinstance(pools.get(k), dict)]
+    non_cd = [k for k, st in p_sts if st != "COOLDOWN_429"] if any(st == "COOLDOWN_429" for _, st in p_sts) else []
+    cands = [
+        *[src.get(k) for src in (quota_and_pools, qp, calibrator) if isinstance(src, dict) for k in ("active_model_pool", "active_pool", "pool_key", "pool")],
+        *(["google" if g_share >= p_share else "claude"] if (g_share + p_share) > 0 else []),
+        rec_pool, calibrator.get("recommended_pool"),
+        *[src.get(k) for src in (quota_and_pools, qp, calibrator) if isinstance(src, dict) for k in ("active_pools", "activePools")],
+        *non_cd,
+        *[src.get("active_mainchat_model") for src in (quota_and_pools, qp, calibrator) if isinstance(src, dict)],
+    ]
     active_pool = next((p for c in cands if (p := _norm_pool_tok(c)) is not None), "google")
     g_k, p_k = ("google.weekly", "google.7d", "google.5h"), ("partner.weekly", "partner.7d", "claude.weekly", "claude.7d", "partner.5h", "claude.5h")
     pri, sec = (p_k, g_k) if active_pool == "partner" else (g_k, p_k)
@@ -229,7 +228,9 @@ def summarize_calibrator(calibrator: dict[str, Any] | None, quota_and_pools: dic
     }
 
 
-def _build_default_calibrator_lines_72(billing: dict[str, Any], calibrator: dict[str, Any] | None, quota_and_pools: dict[str, Any] | None = None) -> list[str]:
+def _build_default_calibrator_lines_72(
+    billing: dict[str, Any], calibrator: dict[str, Any] | None, quota_and_pools: dict[str, Any] | None = None, run_advisor: dict[str, Any] | None = None,
+) -> list[str]:
     """Build BILLING standard-rate comparison, CALIBRATOR seam/projection, and ALERT lines (<= 72 cols)."""
     lines: list[str] = []
     if billing or (calibrator and calibrator.get("standard_rate_comparison")):
@@ -241,7 +242,7 @@ def _build_default_calibrator_lines_72(billing: dict[str, Any], calibrator: dict
             bill_line = f"BILLING    Promo:{format_usd(p_u)} | Std:{format_usd(s_u)} ({d_pct:+.0f}%){tok_part}"
         lines.append(bill_line[:72])
 
-    cal = summarize_calibrator(calibrator, quota_and_pools)
+    cal = summarize_calibrator(calibrator, quota_and_pools, run_advisor=run_advisor)
     if cal and cal["has_fleet_or_proj"]:
         seam_base = f"CALIBRATOR: Seam {cal['avg_steps_str']}/{cal['seam_steps']}s | {cal['avg_files_str']}f | {cal['avg_diff_str']}L"
         cal_line = f"{seam_base} | {cal['proj_label']}"
@@ -257,9 +258,11 @@ def _build_default_calibrator_lines_72(billing: dict[str, Any], calibrator: dict
     return lines
 
 
-def _format_quick_calibrator_line(calibrator: dict[str, Any] | None, quota_and_pools: dict[str, Any] | None = None) -> str | None:
+def _format_quick_calibrator_line(
+    calibrator: dict[str, Any] | None, quota_and_pools: dict[str, Any] | None = None, run_advisor: dict[str, Any] | None = None,
+) -> str | None:
     """Return 1 compact Cal: or Alert: line <= 40 chars when alerts or calibrated sessions exist."""
-    cal = summarize_calibrator(calibrator, quota_and_pools)
+    cal = summarize_calibrator(calibrator, quota_and_pools, run_advisor=run_advisor)
     if not cal:
         return None
     if cal["alerts"]:
@@ -279,8 +282,8 @@ def _format_quick_calibrator_line(calibrator: dict[str, Any] | None, quota_and_p
 
 
 def _build_default_tables_72(
-    models: list[dict[str, Any]], billing: dict[str, Any], workspaces: list[dict[str, Any]],
-    subagents: list[dict[str, Any]], calibrator: dict[str, Any] | None = None, quota_and_pools: dict[str, Any] | None = None,
+    models: list[dict[str, Any]], billing: dict[str, Any], workspaces: list[dict[str, Any]], subagents: list[dict[str, Any]],
+    calibrator: dict[str, Any] | None = None, quota_and_pools: dict[str, Any] | None = None, run_advisor: dict[str, Any] | None = None,
 ) -> list[str]:
     """Render dynamic 8-model quota/cost table, billing comparison, calibrator, workspaces, and subagents (<= 72 cols)."""
     s11, _ = get_model_short_labels()
@@ -293,7 +296,7 @@ def _build_default_tables_72(
         usd_s, stat = format_usd(float(m.get("est_cost_usd", 0.0) or 0.0)), ("OK  " if abs(dp) <= 12.0 else "WARN")
         lines.append(f"{ml} [{b14}] {ap:>4.1f}% {calls:>7,} {tks:>7} {usd_s:>7} {dp:>+4.0f}% {stat}"[:72])
 
-    lines.extend(_build_default_calibrator_lines_72(billing, calibrator, quota_and_pools))
+    lines.extend(_build_default_calibrator_lines_72(billing, calibrator, quota_and_pools, run_advisor))
 
     sections = [(f"{f'WORKSPACES ({len(workspaces)})':<17}CHATS  STEPS    TOK   TOK/D   TOK/WK   EST.$  SHARE", workspaces, "workspace", "sessions", "c", "root")]
     if subagents:
@@ -420,7 +423,7 @@ def render_ascii_default(bundle: dict[str, Any]) -> str:
     leg = [f"[{s}] {str(w.get('workspace', ''))[:13]} ({float(w.get('share_pct', 0.0)):.0f}%)" for s, w in zip(["█", "▓", "▒"], workspaces[:3])]
     if leg:
         lines.append(("      Stack: " + "  ".join(leg))[:72])
-    lines.extend(_build_default_tables_72(models, billing, workspaces, subagents, calibrator, quota))
+    lines.extend(_build_default_tables_72(models, billing, workspaces, subagents, calibrator, quota, bundle.get("run_advisor")))
     return "\n".join(line[:72] for line in lines)
 
 
@@ -455,7 +458,7 @@ def render_ascii_quick(bundle: dict[str, Any]) -> str:
         f"Burn:{fmt_tok(tot_tok, False):>5} | {format_usd(tot_cost)} | {fmt_rate(tot_tok / act_days)}/d"[:40],
         f"Health: Poly {int(poly_info.get('total_symbols', 0))}s | {m_info.get('compliant_500', m_info.get('compliant_300', 0))}/{m_info.get('total_modules', 0)} <=500L | {v_info.get('status', 'OK')[:6]}"[:40],
     ]
-    if (q_cal := _format_quick_calibrator_line(bundle.get("usage_calibrator"), quota)):
+    if (q_cal := _format_quick_calibrator_line(bundle.get("usage_calibrator"), quota, bundle.get("run_advisor"))):
         lines.append(q_cal[:40])
     lines.extend(["────────────────────────────────────────", "HEATMAP (NOW ──► 13w Ago)  │ PEAK & VOL"])
     weeks_13, cmap1 = build_reversed_weeks(series, num_weeks=13), {0: "·", 1: "░", 2: "▒", 3: "▓", 4: "█"}

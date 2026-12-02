@@ -442,7 +442,7 @@ V9.ErrorsCard.render(lqBundle);
 const errHtml = mkEl("v9ErrorsCard").innerHTML;
 console.log(JSON.stringify({
   lqHtml, kpiHtml, stInactive10, stActive22, stActive19, blend12, blendCal,
-  cadToday: { sub: cadToday.subNote, foot: cadToday.footNote, sNames: cadToday.opt.series.map((s) => s.name), lNames: cadToday.opt.legend.data.map((d) => d.name) },
+  cadToday: { sub: cadToday.subNote, foot: cadToday.footNote, sNames: cadToday.opt.series.map((s) => s.name), lNames: cadToday.opt.legend.data.map((d) => d.name), seriesTypes: cadToday.opt.series.map((s) => s.type) },
   cadMulti: { sub: cadMulti.subNote, sNames: cadMulti.opt.series.map((s) => s.name), lNames: cadMulti.opt.legend.data.map((d) => d.name) },
   billHtml, cadTagHourly, cadTagDaily, cadTagWeekly, wireClient0, drawerHidden0, drawerOpen0, drawerAttr0, drawerHidden1, errHtml,
 }));
@@ -460,7 +460,7 @@ console.log(JSON.stringify({
 
     ct, cm = out["cadToday"], out["cadMulti"]
     assert "1 active day" in ct["sub"] and "1 active days" not in ct["sub"] and "+ Last 24h" not in ct["sub"]
-    assert ct["sNames"] == ["Today Hourly"] and ct["lNames"] == ["Today Hourly"]
+    assert ct["sNames"] == ["Active Avg"] and ct["lNames"] == ["Active Avg"] and ct["seriesTypes"] == ["line"]
     assert "+ Last 24h" in cm["sub"] and cm["sNames"] == ["Min–Max Range", "Active Avg", "Last 24h"]
     assert "Google AI Ultra (20x)" in out["billHtml"] and '<span class="v9-tier-cur-pill">Current</span>' in out["billHtml"]
 

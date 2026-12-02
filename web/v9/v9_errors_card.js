@@ -58,28 +58,54 @@
     return best;
   }
 
+  function formatStripRangeLabels(rows) {
+    if (!rows.length) return { first: "", last: "", isHourly: false };
+    const sRaw = String(rows[0]?.date || ""), eRaw = String(rows[rows.length - 1]?.date || "");
+    const isHourly = sRaw.includes(" ") || eRaw.includes(" ");
+    if (isHourly) {
+      const [sDate, sTime = "00:00"] = sRaw.split(" ");
+      const [eDate, eTime = "23:00"] = eRaw.split(" ");
+      if (sDate === eDate) {
+        if (sTime !== eTime) return { first: sTime, last: eTime, isHourly: true };
+        return { first: `${sDate.slice(5)} ${sTime}`, last: "", isHourly: true };
+      }
+      return { first: `${sDate.slice(5)} ${sTime}`, last: `${eDate.slice(5)} ${eTime}`, isHourly: true };
+    }
+    const sShort = sRaw.slice(5), eShort = eRaw.slice(5);
+    if (rows.length === 1 || sShort === eShort) {
+      return { first: `${sShort} 00:00`, last: `${eShort} 23:59`, isHourly: false };
+    }
+    return { first: sShort, last: eShort, isHourly: false };
+  }
+
   function renderStrip(daily) {
     const rows = Array.isArray(daily) ? daily.slice(-60) : [];
     const max = Math.max(1, ...rows.map((r) => num(r.total)));
-    const w = 640, h = 90, padB = 14, padT = 4;
+    const w = 1280, h = 90, padB = 14, padT = 4;
     const bw = rows.length ? w / rows.length : w;
+    const barW = Math.min(18, Math.max(2, bw * 0.72));
     const ph = h - padB - padT;
     const bars = rows.map((r, i) => {
       let y = h - padB;
-      return CATS.map((c, ci) => {
+      const x = (i * bw + (bw - barW) / 2).toFixed(1);
+      const total = num(r.total) || CATS.reduce((acc, c) => acc + num(r[c.key]), 0);
+      const rects = CATS.map((c, ci) => {
         const v = num(r[c.key]);
         if (v <= 0) return "";
         const bh = (v / max) * ph;
         y -= bh;
-        return `<rect x="${(i * bw + bw * 0.14).toFixed(1)}" y="${y.toFixed(1)}" width="${(bw * 0.72).toFixed(1)}" height="${bh.toFixed(1)}" fill="${COLORS[ci]}"><title>${esc(r.date)} · ${esc(c.label)}: ${v}</title></rect>`;
+        return `<rect x="${x}" y="${y.toFixed(1)}" width="${barW.toFixed(1)}" height="${bh.toFixed(1)}" style="max-inline-size:20px" fill="${COLORS[ci]}"><title>${esc(r.date)} · ${total} errors · ${esc(c.label)}: ${v}</title></rect>`;
       }).join("");
+      if (rects || total <= 0) return rects;
+      const bh = (total / max) * ph;
+      return `<rect x="${x}" y="${(h - padB - bh).toFixed(1)}" width="${barW.toFixed(1)}" height="${bh.toFixed(1)}" style="max-inline-size:20px" fill="${COLORS[0]}"><title>${esc(r.date)} · ${total} errors</title></rect>`;
     }).join("");
-    const first = rows[0] ? esc(String(rows[0].date).slice(5)) : "";
-    const last = rows.length ? esc(String(rows[rows.length - 1].date).slice(5)) : "";
-    return `<svg class="v9-err-strip" viewBox="0 0 ${w} ${h}" preserveAspectRatio="none" role="img" aria-label="Daily errors stacked by category, peak ${max} per day">`
+    const { first, last, isHourly } = formatStripRangeLabels(rows);
+    const aria = `${isHourly ? "Hourly" : "Daily"} errors stacked by category, peak ${max} per ${isHourly ? "bucket" : "day"}`;
+    return `<svg class="v9-err-strip" viewBox="0 0 ${w} ${h}" preserveAspectRatio="none" role="img" aria-label="${esc(aria)}">`
       + `<line x1="0" y1="${h - padB}" x2="${w}" y2="${h - padB}" stroke="var(--border-strong)" />${bars}`
-      + `<text x="0" y="${h - 3}" font-size="9" fill="var(--text-muted)" font-family="var(--font-mono)">${first}</text>`
-      + `<text x="${w}" y="${h - 3}" text-anchor="end" font-size="9" fill="var(--text-muted)" font-family="var(--font-mono)">${last}</text></svg>`;
+      + `<text x="0" y="${h - 3}" font-size="9" fill="var(--text-muted)" font-family="var(--font-mono)">${esc(first)}</text>`
+      + `<text x="${w}" y="${h - 3}" text-anchor="end" font-size="9" fill="var(--text-muted)" font-family="var(--font-mono)">${esc(last)}</text></svg>`;
   }
 
   function renderRows(byCat, dropsTotal) {

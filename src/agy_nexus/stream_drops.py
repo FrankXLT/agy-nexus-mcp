@@ -18,6 +18,8 @@ import re
 import tempfile
 from typing import Any, Callable, Iterator
 
+from agy_nexus.telemetry_scanner import DISPLAY_TZ, to_1h_slot
+
 CANCELED_CATEGORY = "canceled_interrupted"
 STOP_ABORT_RE = re.compile(
     r"(?:user\s+(?:clicked\s+)?stop|stopped\s+by\s+user|send\s+immediately|turn\s+abort(?:ed)?|"
@@ -334,6 +336,8 @@ def aggregate_error_summary(
     """Bucketize collected telemetry events into 5 error categories, canceled_interrupted, and stream_drops."""
     cut_5h, cut_24h, cut_7d = now_ep - 5 * 3600, now_ep - 86400, now_ep - 7 * 86400
     s_iso, e_iso = start_d.strftime("%Y-%m-%d"), end_d.strftime("%Y-%m-%d")
+    span_days = max(1, (end_d - start_d).days + 1)
+    step_h = 1 if span_days == 1 else (2 if span_days == 2 else 24)
     win_cnt, cnt_5h, cnt_24h, cnt_7d = ({k: 0 for k in category_keys} for _ in range(4))
     sources_map: dict[str, set[str]] = {k: set() for k in category_keys}
     cat_models: dict[str, dict[str, int]] = {k: {} for k in category_keys}
@@ -344,7 +348,10 @@ def aggregate_error_summary(
         if ep <= 0:
             continue
         mk, src = str(ev.get("model_key") or ""), str(ev.get("source") or "unknown")
-        day_s = datetime.fromtimestamp(ep, tz=eff_tz).strftime("%Y-%m-%d")
+        day_s, s1, _ = to_1h_slot("", ep)
+        if eff_tz is not None and eff_tz != DISPLAY_TZ:
+            dt_ev = datetime.fromtimestamp(ep, tz=eff_tz)
+            day_s, s1 = dt_ev.strftime("%Y-%m-%d"), f"{dt_ev:%Y-%m-%d}T{dt_ev.hour:02d}"
         if cat == CANCELED_CATEGORY:
             _accumulate_canceled(canc, canc_recent, ev, ep, cut_24h, cut_7d, s_iso, e_iso, day_s, src, mk)
             continue
@@ -367,7 +374,8 @@ def aggregate_error_summary(
             if mk:
                 cat_models[cat][mk] = cat_models[cat].get(mk, 0) + 1
                 by_model.setdefault(mk, {"error_count": 0, "last_5h": 0, "last_7d": 0})["error_count"] += 1
-            daily_map.setdefault(day_s, {k: 0 for k in category_keys})[cat] += 1
+            slot_key = f"{day_s} {(int(s1[11:13]) // step_h) * step_h:02d}:00" if span_days <= 2 else day_s
+            daily_map.setdefault(slot_key, {k: 0 for k in category_keys})[cat] += 1
             if cat == "timeout_stream_drop":
                 win_drop_evs.append(ev)
     canc_recent.sort(key=lambda r: float(r.get("ts") or 0.0), reverse=True)
@@ -395,9 +403,24 @@ def _format_error_summary_payload(
         "top_models": [{"model_key": mk, "label": str((specs.get(mk) or {}).get("short_label") or mk), "count": cnt} for mk, cnt in sorted(cat_models[key].items(), key=lambda kv: (-kv[1], kv[0]))[:4]],
         "last_seen_ts": round(last_seen[key], 1) if key in last_seen else None, "last_5h": cnt_5h[key], "last_7d": cnt_7d[key],
     } for key, label in error_categories]
-    daily_stacked = [{"date": (ds := (start_d + timedelta(days=i)).strftime("%Y-%m-%d")), "total": sum((daily_map.get(ds) or {}).values()), **(daily_map.get(ds) or {k: 0 for k in category_keys})} for i in range(min(366, max(1, (end_d - start_d).days + 1)))]
+    span_days = max(1, (end_d - start_d).days + 1)
+    if span_days <= 2:
+        step_h = 1 if span_days == 1 else 2
+        slot_keys = [
+            f"{(start_d + timedelta(days=d)).strftime('%Y-%m-%d')} {h:02d}:00"
+            for d in range(span_days)
+            for h in range(0, 24, step_h)
+        ]
+        granularity = "hourly"
+    else:
+        slot_keys = [(start_d + timedelta(days=i)).strftime("%Y-%m-%d") for i in range(min(366, span_days))]
+        granularity = "daily"
+    daily_stacked = [
+        {"date": sk, "total": sum((daily_map.get(sk) or {}).values()), **(daily_map.get(sk) or {k: 0 for k in category_keys})}
+        for sk in slot_keys
+    ]
     return {
-        "total_errors": total_errors, "total_calls": int(total_calls), "success_rate_pct": success_rate,
+        "granularity": granularity, "total_errors": total_errors, "total_calls": int(total_calls), "success_rate_pct": success_rate,
         "errors_24h": err_24h, "errors_7d": err_7d, "total_7d": err_7d,
         "last_5h": {"total_errors": sum(cnt_5h.values()), "by_category": cnt_5h},
         "last_24h": {"total_errors": err_24h, "by_category": cnt_24h},
@@ -410,7 +433,7 @@ def _format_error_summary_payload(
 def empty_error_summary_payload(tot_calls: int, error_categories: tuple[tuple[str, str], ...], category_keys: tuple[str, ...]) -> dict[str, Any]:
     """Return an empty fallback `error_summary` dictionary."""
     return {
-        "total_errors": 0, "total_calls": tot_calls, "success_rate_pct": 100.0, "errors_24h": 0, "errors_7d": 0, "total_7d": 0,
+        "granularity": "daily", "total_errors": 0, "total_calls": tot_calls, "success_rate_pct": 100.0, "errors_24h": 0, "errors_7d": 0, "total_7d": 0,
         "last_5h": {"total_errors": 0, "by_category": {k: 0 for k in category_keys}},
         "last_24h": {"total_errors": 0, "by_category": {k: 0 for k in category_keys}},
         "last_7d": {"total_errors": 0, "by_category": {k: 0 for k in category_keys}},

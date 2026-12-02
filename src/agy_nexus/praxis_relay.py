@@ -180,7 +180,7 @@ def get_pending_directed_relays(
     pid = str(proj["project_id"])
     res = _safe_relay_call(
         relay_store.list_relay_headers,
-        caller_project=pid, scope="directed", unread_only=True, days=30, include_superseded=False, config_dir=config_dir,
+        caller_project=pid, scope="directed", unread_only=True, days=30, include_superseded=False, config_dir=config_dir, include_statuses=False,
     )
     if not res.get("ok"):
         return []

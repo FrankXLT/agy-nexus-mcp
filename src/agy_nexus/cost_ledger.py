@@ -298,6 +298,7 @@ def compute_hourly_whiskers(
     end_d: date,
     today_d: date,
     now_hour: int,
+    active_days_count: int | None = None,
 ) -> dict[str, Any]:
     """Compute active-day 00h-23h Min/Avg/Max whiskers plus trailing 24h dot across steps, tokens, and USD."""
     s_iso, e_iso = start_d.strftime("%Y-%m-%d"), end_d.strftime("%Y-%m-%d")
@@ -357,9 +358,16 @@ def compute_hourly_whiskers(
                 })
         return rows
 
+    hourly_days_count = len(active_day_hours)
+    eff_active_days = (
+        max(hourly_days_count, int(active_days_count))
+        if active_days_count is not None and int(active_days_count) > 0
+        else hourly_days_count
+    )
     return {
         "hours": [f"{h:02d}h" for h in range(24)],
-        "active_days_count": len(active_day_hours),
+        "active_days_count": eff_active_days,
+        "hourly_days_count": hourly_days_count,
         "has_last_24h": has_l24,
         "steps": _summarize(0, as_usd=False),
         "tokens": _summarize(1, as_usd=False),

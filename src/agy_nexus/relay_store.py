@@ -5,8 +5,10 @@ agy_nexus.relay_store — Atomic Flock-Protected 30-Day Relay Room Store & Queri
 from __future__ import annotations
 
 from contextlib import contextmanager
+from datetime import datetime, timezone
 import fcntl
 import json
+import os
 from pathlib import Path
 import re
 import shutil
@@ -31,13 +33,15 @@ def _store_paths() -> tuple[Path, Path]:
     return data_dir / "relay_room.json", data_dir / "relay_room.lock"
 
 
-def _empty_doc() -> dict[str, Any]:
-    return {"version": 1, "next_seq": 1, "messages": [], "project_statuses": {}}
-
+def _empty_doc() -> dict[str, Any]: return {"version": 1, "next_seq": 1, "messages": [], "project_statuses": {}}
 
 def _safe_ts(val: Any) -> float:
     try: return float(val or 0.0)
     except (TypeError, ValueError): return 0.0
+
+def _safe_int(val: Any) -> int:
+    try: return int(val or 0)
+    except (TypeError, ValueError): return 0
 
 
 def _format_age(created_ts: float, eff_now: float) -> str:
@@ -171,11 +175,95 @@ def _decorate_message(
     return out
 
 
-def _build_project_statuses_list(doc: dict[str, Any], eff_now: float) -> list[dict[str, Any]]:
+def _norm_tok(val: Any) -> str: return re.sub(r"[^a-z0-9]+", "-", str(val or "").strip().lower()).strip("-")
+
+
+def _parse_iso_ts(raw: Any) -> float:
+    try:
+        dt = datetime.fromisoformat(str(raw or "").strip().replace("Z", "+00:00"))
+        return (dt.replace(tzinfo=timezone.utc) if dt.tzinfo is None else dt).timestamp()
+    except Exception: return 0.0
+
+
+def _load_live_tickets(bg_dir: Path | None) -> list[dict[str, Any]]:
+    """Resolve bg_dir safely and load non-superseded handoff tickets without failing on missing dir."""
+    eff_bg = Path(bg_dir) if bg_dir is not None else None
+    if eff_bg is None:
+        try:
+            import agy_nexus.config as _cfg
+            raw_bg = getattr(_cfg, "AGY_BG_DIR", None) or os.getenv("AGY_BG_DIR", "").strip()
+            eff_bg = Path(raw_bg).expanduser() if raw_bg else (Path(_cfg.AGY_DATA_DIR) / "sidecar_data/ag-bridge-bg" if getattr(_cfg, "AGY_DATA_DIR", None) else None)
+        except Exception: eff_bg = Path(os.getenv("AGY_BG_DIR", "").strip()).expanduser() if os.getenv("AGY_BG_DIR", "").strip() else None
+    if eff_bg is None: return []
+    try:
+        import agy_nexus.handoff_queue as handoff_queue
+        res = handoff_queue.list_handoff_tickets(eff_bg, status_filter="ALL", include_superseded=False, auto_reconcile=False, limit=200)
+        return [t for t in ((res.get("tickets") if isinstance(res, dict) else None) or []) if isinstance(t, dict)]
+    except Exception: return []
+
+
+def _group_tickets_by_project(tickets: list[dict[str, Any]], project_index: dict[str, dict[str, Any]], raw_statuses: dict[str, Any]) -> tuple[dict[str, tuple[tuple[int, float, int], float, dict[str, Any]]], dict[str, list[tuple[float, int, dict[str, Any]]]], dict[str, dict[str, Any]]]:
+    """Group latest primary ticket (IN_WORK > STAGED > COMPLETED) and staged queue per project."""
+    combined = {**{str(k): dict(v) for k, v in raw_statuses.items() if isinstance(v, dict)}, **{str(k): dict(v) for k, v in project_index.items() if isinstance(v, dict)}}
+    alias_map: dict[str, str] = {}
+    for pid, meta in combined.items():
+        for tok in (pid, meta.get("slug"), meta.get("project_name"), *(meta.get("aliases") or ()), *(Path(str(p).rstrip("/")).name for p in (meta.get("workspace_paths") or ()) if p)):
+            low = str(tok or "").strip().lower()
+            for k in (low, _norm_tok(low)):
+                if k: alias_map.setdefault(k, pid)
+    rank_map, primary, staged_by_pid = {"IN_WORK": 0, "STAGED": 1, "COMPLETED": 2}, {}, {}
+    for t in tickets:
+        st = str(t.get("status") or "").strip().upper()
+        if st not in rank_map: continue
+        t_pid, ws_raw = str(t.get("project_id") or "").strip(), str(t.get("workspace_path") or "").strip().rstrip("/")
+        ws_base = Path(ws_raw).name.lower() if ws_raw else ""
+        pid = t_pid if (t_pid and t_pid in combined) else next((alias_map.get(k) or "" for item in (t_pid, t.get("repo_slug"), t.get("slug"), ws_base, t.get("repo_name"), t.get("project_name")) for low in (str(item or "").strip().lower(),) for k in (low, _norm_tok(low)) if alias_map.get(k)), "")
+        pid = pid or t_pid or _norm_tok(t.get("repo_slug") or t.get("slug") or ws_base or t.get("repo_name") or t.get("project_name")) or str(t.get("handoff_id") or "").rsplit("-", 1)[0]
+        if not pid: continue
+        t_ts, seq = _parse_iso_ts(t.get("updated_at") or t.get("claimed_at") or t.get("completed_at") or t.get("created_at")), _safe_int(t.get("sequence"))
+        score = (rank_map[st], -t_ts, -seq)
+        if pid not in primary or score < primary[pid][0]: primary[pid] = (score, t_ts, t)
+        if st == "STAGED": staged_by_pid.setdefault(pid, []).append((-t_ts, -seq, t))
+    for lst in staged_by_pid.values(): lst.sort(key=lambda item: (item[0], item[1]))
+    return primary, staged_by_pid, combined
+
+
+def _ticket_to_status_entry(pid: str, t: dict[str, Any], next_staged: dict[str, Any] | None, meta: dict[str, Any], stored: dict[str, Any], ticket_ts: float, eff_now: float) -> dict[str, Any]:
+    """Build a Relay project_status card dict from a live handoff ticket."""
+    st, hid = str(t.get("status") or "").strip().upper(), str(t.get("handoff_id") or t.get("ticket_id") or "").strip()
+    title_or_wave = str(t.get("title") or t.get("wave_label") or t.get("summary") or hid or "Active handoff").strip()
+    prefix = "In work" if st == "IN_WORK" else ("Staged" if st == "STAGED" else "Idle — completed")
+    working = f"{prefix} ({hid}): {title_or_wave}" if (hid and st != "COMPLETED") else (f"{prefix} {hid}: {title_or_wave}" if hid else f"{prefix}: {title_or_wave}")
+    if next_staged:
+        n_hid, n_txt = str(next_staged.get("handoff_id") or "").strip(), str(next_staged.get("title") or next_staged.get("wave_label") or next_staged.get("summary") or "").strip()
+        up_next = f"Next ({n_hid}): {n_txt}" if (n_hid and n_txt) else (f"Next: {n_hid}" if n_hid else n_txt)
+    elif st in ("IN_WORK", "STAGED"):
+        wave_sum = str(t.get("wave_label") or t.get("summary") or "").strip()
+        up_next = wave_sum if (wave_sum and wave_sum != title_or_wave) else f"{t.get('execution_mode') or 'plan'} · {hid}"
+    else: up_next = "Ready for next staged handoff"
+    ws_raw = str(t.get("workspace_path") or "").strip().rstrip("/")
+    slug = str(meta.get("slug") or stored.get("slug") or t.get("repo_slug") or (Path(ws_raw).name if ws_raw else "") or _norm_tok(t.get("project_name")) or pid)
+    pname = str(meta.get("project_name") or stored.get("project_name") or t.get("project_name") or t.get("repo_name") or slug or pid)
+    updated_at = str(t.get("updated_at") or t.get("claimed_at") or t.get("completed_at") or t.get("created_at") or "") or (_iso_from_ts(ticket_ts) if ticket_ts > 0 else "")
+    session_id = str(t.get("claimed_by_conversation_id") or t.get("target_conversation_id") or stored.get("session_id") or "").strip()
+    return {"project_id": pid, "project_name": pname, "slug": slug, "tag": str(meta.get("tag") or stored.get("tag") or (f"@{slug}" if slug else "")), "is_oaw": bool(meta.get("is_oaw") if meta else stored.get("is_oaw")), "working_on_now": working[:240], "up_next": up_next[:240], "session_id": session_id, "handoff_id": hid, "updated_at": updated_at, "updated_ts": ticket_ts, "age": _format_age(ticket_ts, eff_now) if ticket_ts > 0 else ""}
+
+
+def _build_project_statuses_list(doc: dict[str, Any], eff_now: float, project_index: dict[str, dict[str, Any]] | None = None, config_dir: Path | None = None, bg_dir: Path | None = None, max_items: int = 24) -> list[dict[str, Any]]:
+    """Build Relay project status strip, preferring fresher live handoff tickets over stale manual entries."""
     raw = doc.get("project_statuses") if isinstance(doc.get("project_statuses"), dict) else {}
-    entries = [{**e, "age": _format_age(_safe_ts(e.get("updated_ts")), eff_now) if _safe_ts(e.get("updated_ts")) > 0 else ""} for e in raw.values() if isinstance(e, dict)]
-    entries.sort(key=lambda item: _safe_ts(item.get("updated_ts")), reverse=True)
-    return entries
+    p_index = project_index if project_index is not None else (_project_lookup(config_dir) if config_dir is not None else {})
+    tickets = _load_live_tickets(bg_dir)
+    primary, staged_by_pid, combined = _group_tickets_by_project(tickets, p_index, raw) if tickets else ({}, {}, {})
+    entries_by_pid = {str(pid): {**e, "age": _format_age(_safe_ts(e.get("updated_ts")), eff_now) if _safe_ts(e.get("updated_ts")) > 0 else ""} for pid, e in raw.items() if isinstance(e, dict)}
+    for pid, (_, t_ts, ticket) in primary.items():
+        stored = entries_by_pid.get(pid) or {}
+        if not stored or t_ts > _safe_ts(stored.get("updated_ts")):
+            hid = str(ticket.get("handoff_id") or ticket.get("ticket_id") or "").strip()
+            next_staged = next((s for _, _, s in staged_by_pid.get(pid, []) if str(s.get("handoff_id") or "").strip() != hid), None)
+            entries_by_pid[pid] = _ticket_to_status_entry(pid, ticket, next_staged, combined.get(pid) or {}, stored, t_ts, eff_now)
+    entries = sorted(entries_by_pid.values(), key=lambda item: _safe_ts(item.get("updated_ts")), reverse=True)
+    return entries[:max_items] if max_items > 0 else entries
 
 
 def _matches_scope(msg: dict[str, Any], scope_clean: str, filter_pid: str) -> bool:
@@ -214,13 +302,14 @@ def _filter_and_decorate_messages(
     return items, scope_clean, eff_days
 
 
-def list_relay_headers(caller_project: str, scope: str = "all", unread_only: bool = True, days: int = 30, include_superseded: bool = False, now_ts: float | None = None, config_dir: Path | None = None) -> dict[str, Any]:
+def list_relay_headers(caller_project: str, scope: str = "all", unread_only: bool = True, days: int = 30, include_superseded: bool = False, now_ts: float | None = None, config_dir: Path | None = None, bg_dir: Path | None = None, include_statuses: bool = True) -> dict[str, Any]:
     """Strictly read-only query returning compact relay headers and project status strip."""
     caller, err = _resolve_caller(caller_project, config_dir=config_dir)
     if err or caller is None: return err  # type: ignore[return-value]
-    eff_now, doc = float(now_ts) if now_ts is not None else time.time(), _read_store_readonly()
-    headers, scope_clean, eff_days = _filter_and_decorate_messages(doc, caller_pid=str(caller["project_id"]), scope=scope, unread_only=unread_only, days=days, include_superseded=include_superseded, include_body=False, restrict_to_caller_when_read=True, eff_now=eff_now, config_dir=config_dir, project_index=_project_lookup(config_dir))
-    return {"ok": True, "caller_project": caller, "scope": scope_clean, "unread_only": bool(unread_only), "days": eff_days, "total": len(headers), "headers": headers, "project_statuses": _build_project_statuses_list(doc, eff_now)}
+    eff_now, doc, project_index = float(now_ts) if now_ts is not None else time.time(), _read_store_readonly(), _project_lookup(config_dir)
+    headers, scope_clean, eff_days = _filter_and_decorate_messages(doc, caller_pid=str(caller["project_id"]), scope=scope, unread_only=unread_only, days=days, include_superseded=include_superseded, include_body=False, restrict_to_caller_when_read=True, eff_now=eff_now, config_dir=config_dir, project_index=project_index)
+    statuses = _build_project_statuses_list(doc, eff_now, project_index=project_index, config_dir=config_dir, bg_dir=bg_dir) if include_statuses else []
+    return {"ok": True, "caller_project": caller, "scope": scope_clean, "unread_only": bool(unread_only), "days": eff_days, "total": len(headers), "headers": headers, "project_statuses": statuses}
 
 
 def _fits_wire_budget(payload: dict[str, Any], max_escaped_bytes: int) -> bool:
@@ -395,7 +484,7 @@ def _compute_bundle_counts(doc: dict[str, Any], eff_now: float, caller_pid: str,
     return {"active_30d_count": active_30d, "unread_count": unread_cnt, "directed_count": directed_cnt, "gemini_count": gemini_cnt, "stale_count": stale_cnt, "superseded_count": superseded_cnt, "active_projects_count": len(active_projs) if active_projs else len(doc.get("project_statuses") or {})}
 
 
-def get_relay_web_bundle(unlocked: bool, scope: str = "all", unread_only: bool = False, days: int = 30, include_superseded: bool = False, caller_project: str = "", now_ts: float | None = None, config_dir: Path | None = None, workspace: str = "") -> dict[str, Any]:
+def get_relay_web_bundle(unlocked: bool, scope: str = "all", unread_only: bool = False, days: int = 30, include_superseded: bool = False, caller_project: str = "", now_ts: float | None = None, config_dir: Path | None = None, workspace: str = "", bg_dir: Path | None = None) -> dict[str, Any]:
     """Return locked aggregate counts only, or full unlocked Relay Room bundle."""
     eff_now, caller_pid = float(now_ts) if now_ts is not None else time.time(), ""
     if unlocked and (caller_project or "").strip():
@@ -405,4 +494,4 @@ def get_relay_web_bundle(unlocked: bool, scope: str = "all", unread_only: bool =
     counts = _compute_bundle_counts(doc, eff_now, caller_pid, project_index, config_dir)
     if not unlocked: return {"ok": True, "locked": True, "counts": counts}
     messages, _, _ = _filter_and_decorate_messages(doc, caller_pid=caller_pid, scope=scope, unread_only=unread_only, days=days, include_superseded=include_superseded, include_body=True, restrict_to_caller_when_read=False, eff_now=eff_now, config_dir=config_dir, project_index=project_index, workspace=workspace)
-    return {"ok": True, "locked": False, "counts": counts, "project_statuses": _build_project_statuses_list(doc, eff_now), "messages": messages}
+    return {"ok": True, "locked": False, "counts": counts, "project_statuses": _build_project_statuses_list(doc, eff_now, project_index=project_index, config_dir=config_dir, bg_dir=bg_dir), "messages": messages}

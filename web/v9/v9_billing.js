@@ -59,7 +59,10 @@
   }
 
   function isSingleTodaySpan(b, hw, rows, actDays) {
-    if (actDays !== 1 || !hw || !hw.has_last_24h) return false;
+    const days = actDays != null ? finiteNum(actDays, 0) : finiteNum(b?.kpis?.active_days ?? hw?.active_days_count, 0);
+    if (days <= 1) return true;
+    if (finiteNum(hw?.hourly_days_count, 0) > 1) return false;
+    if (!hw || !hw.has_last_24h) return false;
     const p = (b && b.period) || {};
     if ((p.start_date && p.end_date && String(p.start_date) === String(p.end_date)) || Number(p.total_days || 0) === 1) {
       return true;
@@ -68,9 +71,10 @@
       const actCells = b.heatmap_series.filter((c) => c && c.in_window && !c.future
         && (finiteNum(c.steps, 0) > 0 || finiteNum(c.tokens, 0) > 0 || finiteNum(c.cost_usd, 0) > 0));
       if (actCells.length === 1) return String(actCells[0].date || "") === String(p.end_date);
+      if (actCells.length > 1) return false;
     }
-    const actRows = rows.filter((r) => finiteNum(r?.active_days, 0) > 0 && finiteNum(r?.max, 0) > 0);
-    if (!actRows.length) return true;
+    const actRows = (Array.isArray(rows) ? rows : []).filter((r) => finiteNum(r?.active_days, 0) > 0 && finiteNum(r?.max, 0) > 0);
+    if (!actRows.length || actRows.some((r) => finiteNum(r?.active_days, 0) > 1)) return false;
     return actRows.every((r) => r.last_24h != null && Math.abs(finiteNum(r.last_24h, 0) - finiteNum(r.max, 0)) <= 0.001);
   }
 
@@ -97,17 +101,22 @@
   }
 
   function buildWhiskerSeriesAndLegend(rows, t, todayOnly, showL24) {
-    const stemColor = V9.getSeriesColor(1), avgColor = V9.getSeriesColor(0), l24Color = V9.getSeriesColor(2);
+    const stemColor = V9.getSeriesColor(1);
+    const avgColor = (t && Array.isArray(t.series) && t.series[0]) || V9.getSeriesColor(0);
+    const l24Color = V9.getSeriesColor(2);
+    const avgLineData = rows.map((r) => (
+      Number(r.active_days || 0) > 0 && Number(r.max || 0) > 0 ? finiteNum(r.avg ?? r.max, 0) : null
+    ));
+    const avgSeries = {
+      name: "Active Avg", type: "line", data: avgLineData,
+      symbol: "circle", symbolSize: todayOnly ? 6 : 5, showSymbol: true, showAllSymbol: todayOnly ? true : "auto",
+      connectNulls: false, itemStyle: { color: avgColor }, lineStyle: { color: avgColor, width: 2, type: "dashed" }, z: 3,
+    };
+    const avgLegend = { name: "Active Avg", icon: "path://M1,6.5H6V9.5H1ZM9,6.5H14V9.5H9Z", itemStyle: { color: avgColor, borderWidth: 0 } };
     if (todayOnly) {
-      const dayData = rows.map((r) => (finiteNum(r.active_days, 0) > 0 && finiteNum(r.max, 0) > 0 ? finiteNum(r.max ?? r.avg, 0) : null));
-      return {
-        colors: [stemColor],
-        series: [{ name: "Today Hourly", type: "bar", barMaxWidth: 16, itemStyle: { color: stemColor, borderRadius: [2, 2, 0, 0] }, data: dayData, z: 2 }],
-        legendData: [{ name: "Today Hourly", icon: "roundRect", itemStyle: { color: stemColor, borderWidth: 0 } }],
-      };
+      return { colors: [avgColor], series: [avgSeries], legendData: [avgLegend] };
     }
     const customData = rows.map((r, idx) => [idx, Number(r.min || 0), Number(r.avg || 0), Number(r.max || 0), Number(r.active_days || 0)]);
-    const avgLineData = rows.map((r) => (Number(r.active_days || 0) > 0 && Number(r.max || 0) > 0 ? Number(r.avg || 0) : null));
     const l24Data = rows.map((r) => (showL24 && r.last_24h != null && Number(r.last_24h) > 0 ? Number(r.last_24h) : null));
     const series = [
       {
@@ -128,11 +137,11 @@
         },
         encode: { x: 0, y: [1, 3] }, data: customData, z: 2,
       },
-      { name: "Active Avg", type: "line", data: avgLineData, symbol: "none", connectNulls: false, itemStyle: { color: avgColor }, lineStyle: { color: avgColor, width: 1.4, type: "dashed" }, z: 3 },
+      avgSeries,
     ];
     const legendData = [
       { name: "Min–Max Range", icon: "path://M3,1H11V2.6H8V13.4H11V15H3V13.4H6V2.6H3Z", itemStyle: { color: stemColor, borderWidth: 0 } },
-      { name: "Active Avg", icon: "path://M1,6.5H6V9.5H1ZM9,6.5H14V9.5H9Z", itemStyle: { color: avgColor, borderWidth: 0 } },
+      avgLegend,
     ];
     if (showL24) {
       series.push({ name: "Last 24h", type: "scatter", symbol: "circle", symbolSize: 7, itemStyle: { color: l24Color, borderColor: t.surface, borderWidth: 1.2 }, data: l24Data, z: 4 });
@@ -154,9 +163,10 @@
     const rows = hw[mKey];
     const hasL24Raw = Boolean(hw.has_last_24h);
     const actDays = Math.max(0, Math.round(finiteNum(hw.active_days_count ?? b?.kpis?.active_days ?? b?.period?.active_days, 0)));
-    const todayOnly = isSingleTodaySpan(b, hw, rows, actDays);
+    const todayOnly = actDays <= 1 || isSingleTodaySpan(b, hw, rows, actDays);
     const showL24 = hasL24Raw && !todayOnly;
     const { colors, series, legendData } = buildWhiskerSeriesAndLegend(rows, t, todayOnly, showL24);
+    const metricLbl = metric === "cost" ? "Cost" : (metric === "tokens" ? "Tokens" : "Steps");
 
     const opt = {
       color: colors, animation: false, independentXSpan: true, yUnit: `whiskers_${metric}`, backgroundColor: "transparent",
@@ -169,7 +179,7 @@
           const idx = first ? first.dataIndex : 0;
           const row = rows[idx] || {}, hLbl = hw.hours[idx] || `${String(idx).padStart(2, "0")}h`;
           if (!row.active_days) return `${hLbl} · No active sessions in window`;
-          if (todayOnly) return `${hLbl} (${fmtActiveDays(row.active_days)})<br>Today: ${formatWhiskerVal(row.max ?? row.avg, metric)}`;
+          if (todayOnly) return `${hLbl} (${fmtActiveDays(row.active_days)})<br>${metricLbl}: ${formatWhiskerVal(row.avg ?? row.max, metric)}`;
           const base = `${hLbl} (${fmtActiveDays(row.active_days)})<br>`
             + `Max: ${formatWhiskerVal(row.max, metric)} · Avg: ${formatWhiskerVal(row.avg, metric)} · Min: ${formatWhiskerVal(row.min, metric)}`;
           return showL24 && row.last_24h != null ? `${base}<br>Last 24h: ${formatWhiskerVal(row.last_24h, metric)}` : base;
@@ -192,10 +202,10 @@
     return {
       opt,
       subNote: todayOnly
-        ? `${subPrefix}${daysTxt} · Today hourly`
+        ? `${subPrefix}${daysTxt}`
         : `${subPrefix}${daysTxt} · Min / Avg / Max${showL24 ? " + Last 24h" : ""}`,
       footNote: todayOnly
-        ? `Local clock (00h–23h) · Today's hourly totals (${daysTxt})`
+        ? `Local clock (00h–23h) · Dash: Active Avg (${daysTxt})`
         : `Local clock (00h–23h) · Range: active-day Min–Max · Dash: Avg${showL24 ? " · Dot: Last 24h" : " · Past closed window"}`,
     };
   }
@@ -256,29 +266,32 @@
   }
 
   function resolveActiveCalibratorPool(bundle) {
-    const qp = bundle?.quota_and_pools;
-    if (!qp || typeof qp !== "object") return "";
+    const qp = bundle?.quota_and_pools && typeof bundle.quota_and_pools === "object" ? bundle.quota_and_pools : {};
     const explicit = poolFromToken(qp.active_pool ?? qp.active_model_pool ?? bundle?.active_pool ?? bundle?.active_model_pool);
     if (explicit) return explicit;
+    const pools = qp.pools && typeof qp.pools === "object" ? qp.pools : {};
+    const gShare = Math.max(0, finiteNum(pools?.google?.call_share_pct, 0));
+    const pShare = Math.max(0, finiteNum(pools?.claude?.call_share_pct, 0), finiteNum(pools?.partner?.call_share_pct, 0));
+    if (gShare + pShare > 0) return gShare >= pShare ? "google" : "claude";
+    const ra = bundle?.run_advisor;
+    const rec = poolFromToken(ra?.recommended_setup?.pool ?? ra?.recommended_pool);
+    if (rec) return rec;
+    const rawList = qp.activePools || qp.active_pools || bundle?.activePools || bundle?.active_pools;
+    if (Array.isArray(rawList) && rawList.length >= 1) {
+      for (const tok of rawList) {
+        const hit = poolFromToken(tok);
+        if (hit) return hit;
+      }
+    }
+    const gSt = String(pools?.google?.status || "").trim().toUpperCase();
+    const pSt = String(pools?.claude?.status || pools?.partner?.status || "").trim().toUpperCase();
+    if (gSt === "COOLDOWN_429" && pSt && pSt !== "COOLDOWN_429") return "partner";
+    if (pSt === "COOLDOWN_429" && gSt && gSt !== "COOLDOWN_429") return "google";
     const am = qp.active_mainchat_model;
     const amPool = (am && typeof am === "object")
       ? poolFromToken(am.pool_key || am.pool || am.model_key || am.label || am.short_label)
       : poolFromToken(am);
-    if (amPool) return amPool;
-    const rawList = qp.activePools || qp.active_pools || bundle?.activePools;
-    if (Array.isArray(rawList) && rawList.length === 1) {
-      const only = poolFromToken(rawList[0]);
-      if (only) return only;
-    }
-    const rec = poolFromToken(bundle?.run_advisor?.recommended_setup?.pool);
-    if (rec) return rec;
-    const gSt = String(qp.pools?.google?.status || "").toUpperCase();
-    const pSt = String(qp.pools?.claude?.status || "").toUpperCase();
-    if (gSt === "COOLDOWN_429" && pSt === "HEALTHY") return "partner";
-    const gShare = finiteNum(qp.pools?.google?.call_share_pct, -1);
-    const pShare = finiteNum(qp.pools?.claude?.call_share_pct, -1);
-    if (gShare >= 0 || pShare >= 0) return pShare > gShare ? "partner" : "google";
-    return "";
+    return amPool || "";
   }
 
   function resolveCalibratorSummary(uc, bundle) {
@@ -308,7 +321,7 @@
         sub: anyAwaiting ? "Baseline captured · 0 deltas" : (totalSamples > 0 ? "Calibrating local deltas" : "No quota deltas yet"),
       };
     }
-    const activePool = resolveActiveCalibratorPool(bundle);
+    const activePool = poolFromToken(resolveActiveCalibratorPool(bundle));
     const gOrder = ["google.weekly", "google.7d", "google.5h"];
     const pOrder = ["partner.weekly", "partner.7d", "claude.weekly", "claude.7d", "partner.5h", "claude.5h"];
     const prefOrder = activePool === "google" ? gOrder : (activePool === "partner" ? pOrder : []);
@@ -343,14 +356,9 @@
 
   function isInactiveTier(tier, isCur) {
     if (isCur) return false;
-    if (tier?.is_inactive === true || tier?.inactive === true || tier?.unconfigured === true) return true;
-    if (tier?.is_inactive === false || tier?.is_active === true || tier?.active === true) return false;
-    if (tier?.is_active === false || tier?.active === false || tier?.enabled === false || tier?.configured === false) return true;
+    if (tier?.is_inactive === true) return true;
     const status = String(tier?.status || "").toLowerCase();
-    if (status === "inactive" || status === "unconfigured" || status === "disabled") return true;
-    const cost = finiteNum(tier?.window_cost_usd ?? tier?.monthly_usd ?? tier?.cost_usd ?? tier?.spend_usd ?? tier?.cost, 0);
-    const steps = finiteNum(tier?.steps ?? tier?.calls ?? tier?.actual_calls ?? tier?.sessions ?? tier?.tokens, 0);
-    return cost <= 0 && steps <= 0;
+    return status === "inactive" || status === "disabled";
   }
 
   function renderTierRow(tier, isCur, baseUsd, inactiveIdx) {

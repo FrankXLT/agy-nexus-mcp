@@ -360,7 +360,10 @@ def _assemble_stats_output(
     drift_status = read_model_drift_status(bg_dir)
     unmapped_models = finalize_unmapped_models(agg.get("unmapped_models") or {}, drift_status=drift_status)
     cat_sync = get_catalog_sync_status(data_dir=base_data, bg_dir=bg_dir, allow_network=False)
-    hourly_whiskers = compute_hourly_whiskers(agg["s1_tot_steps"], agg["s1_tot_toks"], agg["s1_tot_cost"], start_d, end_d, today, now_loc.hour)
+    hourly_whiskers = compute_hourly_whiskers(
+        agg["s1_tot_steps"], agg["s1_tot_toks"], agg["s1_tot_cost"],
+        start_d, end_d, today, now_loc.hour, active_days_count=tbl["active_days"],
+    )
     billing_cmp = build_billing_comparison(
         win_cost_micros, win_fore_micros, window_days=max(1, (end_d - start_d).days + 1),
         active_days=tbl["active_days"], active_profile=str(quota_info.get("active_tier_profile") or quota_info.get("active_profile") or "ultra-20x"),

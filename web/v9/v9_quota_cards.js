@@ -186,15 +186,16 @@
   }
 
   function formatPoolSplitFooter(psr, metricKey, activeModel, count429) {
+    let main = activeModel;
     if (psr && psr.live !== false && psr["7d"] && typeof psr["7d"] === "object") {
       const slot = psr["7d"][metricKey] || (psr["7d"].google_pct != null ? psr["7d"] : null);
       const gRaw = slot ? numOrNull(slot.google_pct) : null, pRaw = slot ? numOrNull(slot.partner_pct) : null;
       if (gRaw !== null && pRaw !== null && (gRaw + pRaw) > 0.05) {
         const g7 = Number(((gRaw / (gRaw + pRaw)) * 100).toFixed(1));
-        return `7d: ${fmtRecentPct(g7)}%G / ${fmtRecentPct(Number((100 - g7).toFixed(1)))}%P · 429s: ${count429}`;
+        main = `7d: ${fmtRecentPct(g7)}%G / ${fmtRecentPct(Number((100 - g7).toFixed(1)))}%P`;
       }
     }
-    return `${activeModel} · 429s: ${count429}`;
+    return { main, subtext: `${main} · 429s: ${count429}` };
   }
 
   function computeCachedPct(k) {
@@ -234,6 +235,7 @@
     const pPct = hasSplit ? Number((100 - gPct).toFixed(1)) : null;
     const count429 = Math.max(0, Number(qs.total_429_count ?? es.rate_limit_429 ?? 0));
     const activeModel = shortModelName(doc.active_model);
+    const psFoot = formatPoolSplitFooter(doc.pool_split_recent, "steps", activeModel, count429);
     return {
       isBoot: true, metric: "steps",
       steps: {
@@ -253,7 +255,7 @@
         targetLabel: fmtSplitPair(targetG, 100 - targetG), targetGooglePct: targetG, gPct, pPct, hasSplit,
         activeModel, profile: plan.planLabel, count429, state: count429 > 0 ? "warn" : "nominal",
         mainText: hasSplit ? `G ${fmtRecentPct(gPct)}% · P ${fmtRecentPct(pPct)}%` : "G --% · P --%",
-        subtext: formatPoolSplitFooter(doc.pool_split_recent, "steps", activeModel, count429),
+        footMain: psFoot.main, subtext: psFoot.subtext,
       },
     };
   }
@@ -290,6 +292,7 @@
     const count429 = Math.max(0, pool429 > 0 ? pool429 : err429);
     const activeModel = shortModelName(qp.active_mainchat_model);
     const isCd = gPool.status === "COOLDOWN_429" || pPool.status === "COOLDOWN_429";
+    const psFoot = formatPoolSplitFooter(b.pool_split_recent, mKey, activeModel, count429);
     return {
       isBoot: false, metric: mKey,
       steps: { value: steps, tools, activeDays, subtext: `${V9.fmtNum(tools)} tools · ${activeDays}d active`, state: steps > 0 ? "nominal" : "idle" },
@@ -303,7 +306,7 @@
         targetLabel: sp.targetLabel, targetGooglePct: sp.gTgt, gPct: sp.gPct, pPct: sp.pPct, hasSplit: !sp.isZero,
         activeModel, profile: plan.planLabel, count429, state: (isCd || count429 > 0) ? "warn" : "nominal",
         mainText: !sp.isZero ? `G ${fmtRecentPct(sp.gPct)}% · P ${fmtRecentPct(sp.pPct)}%` : "G --% · P --%",
-        subtext: formatPoolSplitFooter(b.pool_split_recent, mKey, activeModel, count429),
+        footMain: psFoot.main, subtext: psFoot.subtext,
       },
     };
   }
@@ -332,11 +335,17 @@
     const splitMain = ps.hasSplit
       ? `<span class="is-g">G ${V9.escHtml(fmtRecentPct(ps.gPct))}%</span> <span class="v9-kpi-dot">·</span> <span class="is-p">P ${V9.escHtml(fmtRecentPct(ps.pPct))}%</span>`
       : V9.escHtml(ps.mainText);
+    const footIdx = !ps.footMain && typeof ps.subtext === "string" ? ps.subtext.lastIndexOf(" · 429s:") : -1;
+    const psFootMain = ps.footMain || (footIdx >= 0 ? ps.subtext.slice(0, footIdx) : ps.subtext);
+    const psFootTail = ps.footMain ? `· 429s: ${ps.count429 ?? 0}` : (footIdx >= 0 ? ps.subtext.slice(footIdx + 1) : "");
+    const psFootHtml = psFootTail
+      ? `<span class="v9-kpi-foot-main" style="flex:0 1 auto">${V9.escHtml(psFootMain)}</span><span class="v9-kpi-foot-429" style="flex:0 0 auto;padding-inline-start:0.25em">${V9.escHtml(psFootTail)}</span>`
+      : `<span>${V9.escHtml(psFootMain)}</span>`;
     grid.innerHTML = [
       `<div class="va-kpi-gauge-card v9-kpi-card" data-tile="steps" data-state="${V9.escHtml(s.state)}" data-active-metric="${m === "steps"}"><div class="va-kpi-gauge-head"><span class="va-kpi-gauge-label">Steps and Tools</span></div><div class="va-kpi-gauge-val">${V9.fmtNum(s.value)} steps</div><div class="va-kpi-gauge-stats v9-kpi-foot"><span>${V9.escHtml(s.subtext)}</span></div></div>`,
       `<div class="va-kpi-gauge-card v9-kpi-card" data-tile="tokens" data-state="${V9.escHtml(t.state)}" data-active-metric="${m === "tokens"}"><div class="va-kpi-gauge-head"><span class="va-kpi-gauge-label">Tokens and Cache</span></div><div class="va-kpi-gauge-val">${V9.escHtml(fmtTok(t.value))}</div><div class="va-kpi-gauge-stats v9-kpi-foot"><span>${V9.escHtml(t.subtext)}</span></div></div>`,
-      `<div class="va-kpi-gauge-card v9-kpi-card" data-tile="value" data-state="${V9.escHtml(v.state)}" data-active-metric="${m === "cost"}"><div class="va-kpi-gauge-head"><span class="va-kpi-gauge-label">Estimated API Value</span><span class="va-meta-inline v9-mono-num v9-kpi-head-pill" data-mult-ok="${v.mult >= 1 ? "true" : "false"}" title="${V9.escHtml(valueTip)}">${V9.escHtml(valuePill)}</span></div><div class="va-kpi-gauge-val">${V9.fmtUsd(v.usd)}</div><div class="va-kpi-gauge-stats v9-kpi-foot"><span>${V9.escHtml(v.subtext)}</span></div></div>`,
-      `<div class="va-kpi-gauge-card v9-kpi-card" data-tile="pool_split" data-state="${V9.escHtml(ps.state)}" title="${V9.escHtml(`${ps.mainText} · Target ${ps.targetLabel} · ${ps.subtext}`)}"><div class="va-kpi-gauge-head"><span class="va-kpi-gauge-label">Pool Split</span><span class="va-meta-inline v9-mono-num v9-kpi-head-pill">Target ${V9.escHtml(ps.targetLabel)}</span></div><div class="va-kpi-gauge-val v9-kpi-split-val">${splitMain}</div>${renderSplitBarHtml(ps)}<div class="va-kpi-gauge-stats v9-kpi-foot"><span>${V9.escHtml(ps.subtext)}</span></div></div>`,
+      `<div class="va-kpi-gauge-card v9-kpi-card" data-tile="value" data-state="${V9.escHtml(v.state)}" data-active-metric="${m === "cost"}"><div class="va-kpi-gauge-head"><span class="va-kpi-gauge-label"><span class="v9-kpi-lbl-full">Estimated API Value</span><span class="v9-kpi-lbl-short" aria-hidden="true">Est. API Value</span></span><span class="va-meta-inline v9-mono-num v9-kpi-head-pill" data-mult-ok="${v.mult >= 1 ? "true" : "false"}" title="${V9.escHtml(valueTip)}">${V9.escHtml(valuePill)}</span></div><div class="va-kpi-gauge-val">${V9.fmtUsd(v.usd)}</div><div class="va-kpi-gauge-stats v9-kpi-foot"><span>${V9.escHtml(v.subtext)}</span></div></div>`,
+      `<div class="va-kpi-gauge-card v9-kpi-card" data-tile="pool_split" data-state="${V9.escHtml(ps.state)}" title="${V9.escHtml(`${ps.mainText} · Target ${ps.targetLabel} · ${ps.subtext}`)}"><div class="va-kpi-gauge-head"><span class="va-kpi-gauge-label">Pool Split</span><span class="va-meta-inline v9-mono-num v9-kpi-head-pill"><span class="v9-kpi-target-word">Target </span>${V9.escHtml(ps.targetLabel)}</span></div><div class="va-kpi-gauge-val v9-kpi-split-val">${splitMain}</div>${renderSplitBarHtml(ps)}<div class="va-kpi-gauge-stats v9-kpi-foot">${psFootHtml}</div></div>`,
     ].join("");
   }
 

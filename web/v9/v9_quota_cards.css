@@ -24,6 +24,8 @@
   }
   .v9-kpi-card .va-kpi-gauge-head { justify-content: space-between; align-items: center; gap: 0.3rem; flex-wrap: nowrap; min-inline-size: 0; }
   .v9-kpi-card .va-kpi-gauge-label { flex: 1 1 auto; min-inline-size: 0; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .v9-kpi-lbl-full { display: inline; }
+  .v9-kpi-lbl-short { display: none; }
   .v9-kpi-card .v9-kpi-foot {
     display: flex; flex-wrap: nowrap; align-items: baseline; white-space: nowrap;
     overflow: hidden; text-overflow: ellipsis; line-height: 1.3; min-inline-size: 0;
@@ -33,7 +35,7 @@
     overflow: hidden; text-overflow: ellipsis; overflow-wrap: normal;
   }
   .v9-kpi-head-pill {
-    display: inline-flex; align-items: center; flex: 0 0 auto; max-inline-size: 100%;
+    display: inline-flex; align-items: center; gap: 0.24em; flex: 0 0 auto; max-inline-size: 100%;
     overflow: hidden; text-overflow: ellipsis;
     padding: 0.06rem 0.38rem; border-radius: var(--radius-pill, 999px);
     border: 1px solid var(--border-subtle); background: var(--bg-elevated);
@@ -163,14 +165,24 @@
   progress.v9-qr-prog[data-level="near"] { --v9-prog-fill: var(--v9-quota-near); }
   progress.v9-qr-prog[data-level="standby"] { --v9-prog-fill: transparent; }
 
+  @container (max-width: 265px) {
+    .v9-kpi-card { padding: 0.55rem 0.65rem; }
+    .v9-kpi-card .va-kpi-gauge-head { gap: 0.25rem; }
+    .v9-kpi-head-pill { font-size: 10px; padding: 0.04rem 0.24rem; flex-shrink: 0; }
+    .v9-kpi-card .v9-kpi-foot { font-size: 10px; letter-spacing: -0.02em; white-space: nowrap; text-overflow: ellipsis; }
+  }
+  @container (max-width: 255px) {
+    .v9-kpi-lbl-full { display: none; }
+    .v9-kpi-lbl-short { display: inline; }
+  }
   @container (max-width: 215px) {
-    .v9-kpi-card { padding: 0.55rem 0.62rem; gap: 0.24rem; }
+    .v9-kpi-card { padding: 0.52rem 0.5rem; gap: 0.24rem; }
     .v9-kpi-card .va-kpi-gauge-head { gap: 0.22rem; }
     .v9-kpi-card .va-kpi-gauge-label { font-size: 11px; }
     .v9-kpi-card .va-kpi-gauge-val { font-size: 0.96rem; }
-    .v9-kpi-head-pill { font-size: 10.5px; padding: 0.04rem 0.3rem; }
+    .v9-kpi-head-pill { font-size: 10px; padding: 0.04rem 0.24rem; flex-shrink: 0; }
     .v9-kpi-mult-badge { font-size: 10.5px; padding: 0.05rem 0.28rem; }
-    .v9-kpi-card .v9-kpi-foot { font-size: 11px; white-space: nowrap; }
+    .v9-kpi-card .v9-kpi-foot { font-size: 9.5px; letter-spacing: -0.03em; white-space: nowrap; text-overflow: ellipsis; }
     .v9-split-hero { gap: 0.2rem; }
     .v9-split-side { gap: 0.16rem; }
     .v9-split-pct { font-size: 11.5px; }
@@ -200,13 +212,19 @@
   @media (min-width: 720px) and (max-width: 1023px) {
     .v9-stage .va-kpi-gauge-grid.v9-kpi-four-up { gap: 0.5rem; }
   }
+  @media (max-width: 960px) {
+    .v9-stage .va-kpi-gauge-grid .v9-kpi-card, .v9-kpi-card { padding: 0.52rem 0.5rem; }
+    .v9-stage .v9-kpi-card .va-kpi-gauge-head { gap: 0.25rem; }
+    .v9-stage .v9-kpi-card .v9-kpi-head-pill { font-size: 10px; padding: 0.04rem 0.24rem; flex-shrink: 0; }
+    .v9-stage .v9-kpi-card .v9-kpi-foot { font-size: 9.5px; letter-spacing: -0.03em; white-space: nowrap; text-overflow: ellipsis; }
+  }
   @media (max-width: 719px) {
     .v9-stage .va-kpi-gauge-grid.v9-kpi-four-up,
     .va-kpi-gauge-grid.v9-kpi-four-up { grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 0.45rem; }
-    .v9-stage .v9-kpi-card, .v9-kpi-card { min-block-size: 96px; padding: 0.52rem 0.6rem; gap: 0.22rem; }
+    .v9-stage .va-kpi-gauge-grid .v9-kpi-card, .v9-kpi-card { min-block-size: 96px; padding: 0.52rem 0.5rem; gap: 0.22rem; }
     .v9-stage .v9-kpi-card .va-kpi-gauge-val { font-size: 0.95rem; }
-    .v9-stage .v9-kpi-card .v9-kpi-head-pill { font-size: 10.5px; padding: 0.04rem 0.28rem; }
-    .v9-stage .v9-kpi-card .v9-kpi-foot { white-space: nowrap; }
+    .v9-stage .v9-kpi-card .v9-kpi-head-pill { font-size: 10px; padding: 0.04rem 0.24rem; flex-shrink: 0; }
+    .v9-stage .v9-kpi-card .v9-kpi-foot { font-size: 9.5px; letter-spacing: -0.03em; white-space: nowrap; text-overflow: ellipsis; }
   }
   @media (max-width: 479px) {
     .v9-stage .v9-split-pct { font-size: 11.5px; }

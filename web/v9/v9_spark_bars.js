@@ -155,18 +155,32 @@
   }
 
   function renderModelCaretBar(mm, color, metric, bundleLive, opts) {
-    const optObj = (opts && typeof opts === "object") || typeof opts === "string" ? opts : (bundleLive && typeof bundleLive === "object" ? bundleLive : undefined);
+    const metricIsOpts = Boolean(metric && typeof metric === "object" && bundleLive === undefined && opts === undefined);
+    const optObj = (opts && typeof opts === "object") || typeof opts === "string"
+      ? opts
+      : (bundleLive && typeof bundleLive === "object" ? bundleLive : (metricIsOpts ? metric : undefined));
+    const metricKey = metricIsOpts ? undefined : metric;
     const liveFlag = bundleLive && typeof bundleLive === "object" ? bundleLive.live : bundleLive;
     const spanTag = resolveSpanTag(optObj), m = (mm && mm.m) || mm || {}, CB = V9.CaliperBars || V9.SparkBars;
+    const actPct = fin(mm.actualPct ?? m.actual_pct, 0), tgtPct = fin(mm.targetPct ?? m.target_pct, 0);
     if ((m.last_5h || m.last_7d) && CB && CB.renderCaliperShareBar && CB.resolveCaliperShares) {
-      const cal = CB.resolveCaliperShares(m, metric || (V9.state && V9.state.metric) || "steps", liveFlag);
-      return CB.renderCaliperShareBar({ sharePct: mm.actualPct, targetPct: mm.targetPct, last5hPct: cal.pct5, last7dPct: cal.pct7, prev5hPct: cal.prev5, prev7dPct: cal.prev7, live5h: cal.live5, live7d: cal.live7, color, spanTag });
+      const cal = CB.resolveCaliperShares(m, metricKey || (V9.state && V9.state.metric) || "steps", liveFlag);
+      return CB.renderCaliperShareBar({ sharePct: actPct, targetPct: tgtPct, last5hPct: cal.pct5, last7dPct: cal.pct7, prev5hPct: cal.prev5, prev7dPct: cal.prev7, live5h: cal.live5, live7d: cal.live7, color, spanTag, scaleMax: optObj?.scaleMax });
     }
-    const actPct = fin(mm.actualPct, 0), tgtPct = fin(mm.targetPct, 0), actP = clampPct(actPct), tgtP = clampPct(tgtPct);
+    const rawScale = Number(optObj?.scaleMax);
+    const sMax = [50, 75, 100].includes(rawScale)
+      ? rawScale
+      : (Number.isFinite(rawScale) && rawScale > 0 && rawScale < 100 ? (rawScale <= 50 ? 50 : rawScale <= 75 ? 75 : 100) : 100);
+    const toScalePos = (pct) => Math.max(0, Math.min(100, (clampPct(fin(pct, 0)) / sMax) * 100));
+    const toScaleCaretPos = (pct) => Math.max(1.5, Math.min(98.5, toScalePos(pct)));
+    const actP = toScalePos(actPct), tgtP = toScalePos(tgtPct);
     const l24Str = mm.last24hPct != null ? `${fin(mm.last24hPct, 0).toFixed(1)}%` : "N/A";
     const tip = `${spanTag} share: ${actPct.toFixed(1)}% · Last 24h: ${l24Str} · Guide: ${tgtPct.toFixed(0)}%`;
-    const caret = (mm.last24hPct != null && fin(mm.last24hPct, 0) > 0) ? `<span class="v9-caliper-5h" style="inset-inline-start:${clampPct(mm.last24hPct).toFixed(1)}%" role="img" aria-label="24h share ${fin(mm.last24hPct, 0).toFixed(1)}%">${CALIPER_5H_SVG}</span>` : "";
-    return `<div class="v9-spk v9-spk-inline" data-caliper="1" title="${esc(tip)}"><span class="v9-spk-track" role="img" aria-label="${esc(tip)}"><span class="v9-spk-rail"><span class="v9-caret-fill" style="inline-size:${actP.toFixed(1)}%;background:${esc(safeCol(color))}"></span><span class="v9-whisk-avg" style="inset-inline-start:${tgtP.toFixed(1)}%"></span>${caret}</span></span><span class="v9-spk-val">${actPct.toFixed(1)}%</span></div>`;
+    const caret = (mm.last24hPct != null && fin(mm.last24hPct, 0) > 0) ? `<span class="v9-caliper-5h" style="inset-inline-start:${toScaleCaretPos(mm.last24hPct).toFixed(1)}%" role="img" aria-label="24h share ${fin(mm.last24hPct, 0).toFixed(1)}%">${CALIPER_5H_SVG}</span>` : "";
+    const railCls = sMax < 100 ? "v9-spk-rail is-scaled" : "v9-spk-rail";
+    const railAttrs = sMax < 100 ? ` data-scale-max="${sMax}"` : "";
+    const scaleTicks = sMax < 100 ? '<span class="v9-caliper-midtick" aria-hidden="true"></span><span class="v9-caliper-endcap" aria-hidden="true"></span>' : "";
+    return `<div class="v9-spk v9-spk-inline" data-caliper="1" title="${esc(tip)}"><span class="v9-spk-track" role="img" aria-label="${esc(tip)}"><span class="${railCls}"${railAttrs}><span class="v9-caret-fill" style="inline-size:${actP.toFixed(1)}%;background:${esc(safeCol(color))}"></span>${scaleTicks}<span class="v9-whisk-avg" style="inset-inline-start:${tgtP.toFixed(1)}%"></span>${caret}</span></span><span class="v9-spk-val">${actPct.toFixed(1)}%</span></div>`;
   }
 
   function renderSessionCaretBar(sm, scaleMax, avgActive, metric, color) {

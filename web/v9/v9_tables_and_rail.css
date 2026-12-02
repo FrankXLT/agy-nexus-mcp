@@ -22,6 +22,10 @@
   th[aria-sort="ascending"] .v9-sort-ind, th[aria-sort="descending"] .v9-sort-ind { color: var(--accent-primary); }
   th[aria-sort="ascending"] .v9-sort-up, th[aria-sort="descending"] .v9-sort-dn { opacity: 1; }
   th[aria-sort="ascending"] .v9-sort-dn, th[aria-sort="descending"] .v9-sort-up { opacity: 0.14; }
+  .v9-table th .v9-th-scale {
+    font-size: 10px; font-weight: 500; color: var(--text-muted); font-family: var(--font-mono);
+    margin-inline-start: 0.25rem; white-space: nowrap;
+  }
 
   /* Rail Pin Toggle Button (Visible >= 1100px Desktop Only) */
   .v9-rail-hdr-actions { display: inline-flex; align-items: center; gap: 0.2rem; flex-shrink: 0; }
@@ -44,12 +48,27 @@
   .v9-spk { display: inline-flex; align-items: center; gap: 0.25rem; inline-size: 100%; min-inline-size: 164px; }
   .v9-spk-track {
     position: relative; flex: 1 1 80px; min-inline-size: 66px; block-size: 16px;
-    padding-inline: 5px; box-sizing: border-box; display: inline-flex; align-items: center;
+    padding-inline: 5px; box-sizing: border-box; display: inline-flex; align-items: center; overflow: visible;
   }
   .v9-spk[data-caliper="1"] .v9-spk-track { block-size: 18px; }
   .v9-spk-rail {
     position: relative; inline-size: 100%; block-size: 6px; border-radius: var(--radius-pill);
     background: var(--bg-elevated); border: 1px solid var(--border-subtle); overflow: visible;
+  }
+  .v9-spk-rail.is-scaled {
+    position: relative; overflow: visible;
+    border-start-end-radius: 1px; border-end-end-radius: 1px;
+  }
+  .v9-caliper-midtick {
+    position: absolute; inset-inline-start: 50%; inset-block-start: -2px;
+    block-size: calc(100% + 4px); inline-size: 1px;
+    background: var(--border-strong); opacity: 0.55; pointer-events: none; z-index: 1;
+  }
+  .v9-caliper-endcap {
+    position: absolute; inset-inline-end: 0; inset-block-start: -3px;
+    inline-size: 3px; block-size: calc(100% + 6px);
+    border-inline-end: 1.5px solid var(--text-muted); border-block: 1px solid var(--text-muted);
+    opacity: 0.85; pointer-events: none; z-index: 2;
   }
   .v9-whisk-tether {
     position: absolute; inset-block-start: 1px; inset-inline-start: 0; block-size: 2px;
@@ -187,6 +206,8 @@
     .v9-caliper-5h, .v9-lg-sw.is-cal5h { color: CanvasText; }
     .v9-caliper-7d, .v9-lg-sw.is-cal7d { color: CanvasText; }
     .v9-caliper-7d svg path, .v9-lg-sw.is-cal7d svg path { fill: Canvas; stroke: CanvasText; }
+    .v9-caliper-midtick { background: CanvasText; }
+    .v9-caliper-endcap { border-color: CanvasText; }
     .v9-pool-split-pill, .v9-model-tag { border: 1px solid CanvasText; }
   }
 }

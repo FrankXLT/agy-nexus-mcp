@@ -23,8 +23,8 @@
     --v9-quota-ok: var(--v9-g-1); --v9-quota-low: var(--v9-alert-ochre); --v9-quota-near: var(--v9-alert-brick);
     --v9-heat-1: #DBEAFE; --v9-heat-2: #93C5FD; --v9-heat-3: #2563EB; --v9-heat-4: #1E3A8A;
     --v9-series-0: var(--v9-g-1); --v9-series-1: var(--v9-g-3); --v9-series-2: var(--v9-p-1);
-    --v9-series-3: #B45309; --v9-series-4: var(--v9-g-2); --v9-series-5: #059669;
-    --v9-series-6: #E11D48; --v9-series-7: var(--v9-p-2);
+    --v9-series-3: #4F46E5; --v9-series-4: var(--v9-g-2); --v9-series-5: #059669;
+    --v9-series-6: #0891B2; --v9-series-7: var(--v9-p-2);
   }
 
   /* 1. Quiet Maritime (Default) — Dark */
@@ -46,8 +46,8 @@
     --v9-quota-ok: var(--v9-g-1); --v9-quota-low: var(--v9-alert-ochre); --v9-quota-near: var(--v9-alert-brick);
     --v9-heat-1: #172554; --v9-heat-2: #1E40AF; --v9-heat-3: #2563EB; --v9-heat-4: #60A5FA;
     --v9-series-0: var(--v9-g-1); --v9-series-1: var(--v9-g-3); --v9-series-2: var(--v9-p-1);
-    --v9-series-3: #FBBF24; --v9-series-4: var(--v9-g-2); --v9-series-5: #34D399;
-    --v9-series-6: #FB7185; --v9-series-7: var(--v9-p-2);
+    --v9-series-3: #818CF8; --v9-series-4: var(--v9-g-2); --v9-series-5: #34D399;
+    --v9-series-6: #22D3EE; --v9-series-7: var(--v9-p-2);
   }
 
   /* 2. Nordic Fjord (Low-Glare) — Light */
@@ -66,8 +66,8 @@
     --v9-quota-ok: var(--v9-g-1); --v9-quota-low: var(--v9-alert-ochre); --v9-quota-near: var(--v9-alert-brick);
     --v9-heat-1: #DCE8F4; --v9-heat-2: #93B8DC; --v9-heat-3: #3B6EA5; --v9-heat-4: #1F446E;
     --v9-series-0: var(--v9-g-1); --v9-series-1: var(--v9-g-3); --v9-series-2: var(--v9-p-1);
-    --v9-series-3: #B45309; --v9-series-4: var(--v9-g-2); --v9-series-5: #1F7A5A;
-    --v9-series-6: #BE3455; --v9-series-7: var(--v9-p-2);
+    --v9-series-3: #4F46E5; --v9-series-4: var(--v9-g-2); --v9-series-5: #1F7A5A;
+    --v9-series-6: #0891B2; --v9-series-7: var(--v9-p-2);
   }
 
   /* 2. Nordic Fjord (Low-Glare) — Dark */
@@ -85,8 +85,8 @@
     --v9-quota-ok: var(--v9-g-1); --v9-quota-low: var(--v9-alert-ochre); --v9-quota-near: var(--v9-alert-brick);
     --v9-heat-1: #1B2E45; --v9-heat-2: #29507A; --v9-heat-3: #467BB2; --v9-heat-4: #6CA0D6;
     --v9-series-0: var(--v9-g-1); --v9-series-1: var(--v9-g-3); --v9-series-2: var(--v9-p-1);
-    --v9-series-3: #FBBF24; --v9-series-4: var(--v9-g-2); --v9-series-5: #4ADE80;
-    --v9-series-6: #FB7185; --v9-series-7: var(--v9-p-2);
+    --v9-series-3: #818CF8; --v9-series-4: var(--v9-g-2); --v9-series-5: #4ADE80;
+    --v9-series-6: #22D3EE; --v9-series-7: var(--v9-p-2);
   }
 
   /* 3. Editorial Jade (Warm Journal) — Light */
@@ -105,8 +105,8 @@
     --v9-quota-ok: var(--v9-g-1); --v9-quota-low: var(--v9-alert-ochre); --v9-quota-near: var(--v9-alert-brick);
     --v9-heat-1: #D1FAE5; --v9-heat-2: #6EE7B7; --v9-heat-3: #0F766E; --v9-heat-4: #064E3B;
     --v9-series-0: var(--v9-g-1); --v9-series-1: var(--v9-g-3); --v9-series-2: var(--v9-p-1);
-    --v9-series-3: #B45309; --v9-series-4: var(--v9-g-2); --v9-series-5: #0284C7;
-    --v9-series-6: #BE123C; --v9-series-7: var(--v9-p-2);
+    --v9-series-3: #4F46E5; --v9-series-4: var(--v9-g-2); --v9-series-5: #0284C7;
+    --v9-series-6: #0891B2; --v9-series-7: var(--v9-p-2);
   }
 
   /* 3. Editorial Jade (Warm Journal) — Dark */
@@ -124,8 +124,8 @@
     --v9-quota-ok: var(--v9-g-1); --v9-quota-low: var(--v9-alert-ochre); --v9-quota-near: var(--v9-alert-brick);
     --v9-heat-1: #0D332B; --v9-heat-2: #0F5E4E; --v9-heat-3: #10B981; --v9-heat-4: #4ADE80;
     --v9-series-0: var(--v9-g-1); --v9-series-1: var(--v9-g-3); --v9-series-2: var(--v9-p-1);
-    --v9-series-3: #FBBF24; --v9-series-4: var(--v9-g-2); --v9-series-5: #38BDF8;
-    --v9-series-6: #FB7185; --v9-series-7: var(--v9-p-2);
+    --v9-series-3: #818CF8; --v9-series-4: var(--v9-g-2); --v9-series-5: #38BDF8;
+    --v9-series-6: #22D3EE; --v9-series-7: var(--v9-p-2);
   }
 
   /* 4. Crisp Telemetry (Colorblind-Safe) — Light */
@@ -144,8 +144,8 @@
     --v9-quota-ok: var(--v9-g-1); --v9-quota-low: var(--v9-alert-ochre); --v9-quota-near: var(--v9-alert-brick);
     --v9-heat-1: #D4ECF9; --v9-heat-2: #6EC0E8; --v9-heat-3: #0072B2; --v9-heat-4: #004473;
     --v9-series-0: var(--v9-g-1); --v9-series-1: var(--v9-g-3); --v9-series-2: var(--v9-p-1);
-    --v9-series-3: #B45309; --v9-series-4: var(--v9-g-2); --v9-series-5: #117733;
-    --v9-series-6: #CC3366; --v9-series-7: var(--v9-p-2);
+    --v9-series-3: #4F46E5; --v9-series-4: var(--v9-g-2); --v9-series-5: #117733;
+    --v9-series-6: #0F766E; --v9-series-7: var(--v9-p-2);
   }
 
   /* 4. Crisp Telemetry (Colorblind-Safe) — Dark */
@@ -163,8 +163,8 @@
     --v9-quota-ok: var(--v9-g-1); --v9-quota-low: var(--v9-alert-ochre); --v9-quota-near: var(--v9-alert-brick);
     --v9-heat-1: #0F2F4A; --v9-heat-2: #165585; --v9-heat-3: #2885C2; --v9-heat-4: #56B4E9;
     --v9-series-0: var(--v9-g-1); --v9-series-1: var(--v9-g-3); --v9-series-2: var(--v9-p-1);
-    --v9-series-3: #FBBF24; --v9-series-4: var(--v9-g-2); --v9-series-5: #4ADE80;
-    --v9-series-6: #FB7185; --v9-series-7: var(--v9-p-2);
+    --v9-series-3: #818CF8; --v9-series-4: var(--v9-g-2); --v9-series-5: #4ADE80;
+    --v9-series-6: #5EEAD4; --v9-series-7: var(--v9-p-2);
   }
 }
 

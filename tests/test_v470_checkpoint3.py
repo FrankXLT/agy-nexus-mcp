@@ -175,7 +175,8 @@ const opt5 = V9.Burndown.buildPacerChartOption("5h", null, bundle, {{ metric: "s
 opt5.series = [{{ id: "g_5h_actual", lineStyle: {{ color: "#1D4ED8", width: 2, type: "solid" }}, z: 3, data: [[10, 95], [30, 88], [55, 75]] }}, {{ id: "g_5h_proj", lineStyle: {{ color: "#1D4ED8", width: 1.7, type: "dashed" }}, z: 2, data: [[55, 75], [100, 50]] }}];
 V9.Burndown.renderPacerFallbackSvg(svgHost, "5h", opt5);
 const trimmedFlat = V9.Burndown.sanitizeCurvePairs([[0, 100], [10, 100], [20, 100], [30, 92]]);
-const trimmedJump = V9.Burndown.sanitizeCurvePairs([[0, 100], [12, 95]]);
+const keptAnchor = V9.Burndown.sanitizeCurvePairs([[0, 100], [12, 95]]);
+const trimmedJump = V9.Burndown.sanitizeCurvePairs([[0, 100], [12, 95]], {{ earlyRefill: true }});
 const projLowAvg = V9.Burndown.projectCurveTail([[1.0, 98], [2.0, 95]], 2, 168);
 const projHighAvg = V9.Burndown.projectCurveTail([[1.0, 98], [2.0, 95]], 12, 168);
 console.log(JSON.stringify({{
@@ -184,7 +185,7 @@ console.log(JSON.stringify({{
   usd: [V9.fmtUsd(150), V9.fmtUsd(150.4), V9.fmtUsd(1234.5), V9.fmtUsd(4.2)],
   bud: [V9.fmtBudgetUsd(4), V9.fmtBudgetUsd(4.29)],
   kpiHtml, statusInactiveLow, statusActiveNear, lqHtml, svg: svgHost.innerHTML,
-  trimmedFlat, trimmedJump, projLowExp: projLowAvg.expPct, projHighExp: projHighAvg.expPct,
+  trimmedFlat, keptAnchor, trimmedJump, projLowExp: projLowAvg.expPct, projHighExp: projHighAvg.expPct,
 }}));
 """
     out = _run_node(tmp_path, "v470_kpi_pacers.cjs", script)
@@ -200,7 +201,7 @@ console.log(JSON.stringify({{
     for banned in ("Standby", "Paused", "Cold Start", "v9BudgetLimitsBtn"):
         assert banned not in lq
     assert "C" in out["svg"] and out["svg"].count("<circle") == 1
-    assert out["trimmedFlat"] == [[20, 100], [30, 92]] and out["trimmedJump"] == [[12, 95]]
+    assert out["trimmedFlat"] == [[20, 100], [30, 92]] and out["keptAnchor"] == [[0, 100], [12, 95]] and out["trimmedJump"] == [[12, 95]]
     assert 0 < out["projHighExp"] < out["projLowExp"] < 95
 
 
@@ -328,7 +329,7 @@ def test_v470_css_html_pwa_parity_and_budgets() -> None:
     lq_css = (V9_DIR / "v9_live_quota.css").read_text(encoding="utf-8")
     assert "grid-template-columns: 5.5rem minmax(0, 1fr) 7.5rem" in lq_css
     tbl_css = (V9_DIR / "v9_tables_singleline.css").read_text(encoding="utf-8")
-    for frag in ("height: 40px", "190px", "width: 72px", "border-collapse: separate"):
+    for frag in ("height: 40px", "190px", "inline-size: 64px", "border-collapse: separate"):
         assert frag in tbl_css
     ed_css = (V9_DIR / "v9_errors_drawer.css").read_text(encoding="utf-8")
     ed_js = (V9_DIR / "v9_errors_drawer.js").read_text(encoding="utf-8")

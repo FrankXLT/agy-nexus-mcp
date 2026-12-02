@@ -30,42 +30,88 @@
     return { live5, live7, pct5, pct7, prev5, prev7 };
   }
 
+  function computeTableScaleMax(items) {
+    let maxVal = 0;
+    const push = (v) => {
+      if (v == null || v === "" || typeof v === "boolean") return;
+      const n = typeof v === "number" ? v : Number(v);
+      if (Number.isFinite(n) && n >= 0 && n > maxVal) maxVal = n;
+    };
+    (Array.isArray(items) ? items : []).forEach((it) => {
+      if (it == null) return;
+      if (typeof it !== "object") { push(it); return; }
+      const rec = it.recent && typeof it.recent === "object" ? it.recent : null;
+      [
+        it.sharePct, it.share_pct, it.actual_pct, it.targetPct, it.target_pct,
+        it.last5hPct, it.last_5h_pct, rec?.last_5h?.pct, it.last_5h?.pct, it.last_5h?.share_pct,
+        it.last7dPct, it.last_7d_pct, rec?.last_7d?.pct, it.last_7d?.pct, it.last_7d?.share_pct,
+        it.prev5hPct, it.prev_5h_pct, rec?.prev_5h?.pct, it.prev_5h?.pct, it.prev_5h?.share_pct,
+        it.prev7dPct, it.prev_7d_pct, rec?.prev_7d?.pct, it.prev_7d?.pct, it.prev_7d?.share_pct,
+      ].forEach(push);
+    });
+    return maxVal <= 50 ? 50 : (maxVal <= 75 ? 75 : 100);
+  }
+
+  function formatShareHeaderHtml(baseLabel, scaleMax) {
+    const lbl = `<span class="v9-th-lbl">${esc(baseLabel)}</span>`;
+    const s = Number(scaleMax);
+    if (Number.isFinite(s) && s > 0 && s < 100) {
+      return `${lbl} <span class="v9-th-scale">(0\u2013${Math.round(s)}%)</span>`;
+    }
+    return lbl;
+  }
+
   // Muted gray previous caret joined to the current caret by a gray dashed tether (skipped for 0% -> 0% idle pairs).
-  function renderPrevTether(kind, prevPct, curPct, enabled) {
+  function renderPrevTether(kind, prevPct, curPct, enabled, scaleFn) {
     const p = fin(prevPct, 0), c = fin(curPct, 0);
     if (!enabled || (p <= 0 && c <= 0) || Math.abs(p - c) < 0.05) return "";
-    const lo = clampPct(Math.min(p, c)), hi = clampPct(Math.max(p, c));
+    const mapPos = typeof scaleFn === "function" ? scaleFn : clampPct;
+    const sp = mapPos(p), sc = mapPos(c);
+    const lo = Math.min(sp, sc), hi = Math.max(sp, sc);
     const svg = kind === "5h" ? CALIPER_5H_SVG : CALIPER_7D_SVG;
     const lbl = `${kind} share was ${p.toFixed(1)}%, now ${c.toFixed(1)}%`;
     return `<span class="v9-caliper-tether is-${kind}" style="inset-inline-start:${lo.toFixed(1)}%;inline-size:${(hi - lo).toFixed(1)}%" aria-hidden="true"></span>`
-      + `<span class="v9-caliper-prev is-${kind}" style="inset-inline-start:${clampPct(p).toFixed(1)}%" role="img" aria-label="${esc(lbl)}" title="${esc(lbl)}">${svg}</span>`;
+      + `<span class="v9-caliper-prev is-${kind}" style="inset-inline-start:${sp.toFixed(1)}%" role="img" aria-label="${esc(lbl)}" title="${esc(lbl)}">${svg}</span>`;
   }
 
   function renderCaliperShareBar(opts = {}) {
     const { sharePct, targetPct, last5hPct, last7dPct, prev5hPct, prev7dPct, live5h, live7d, color, guideLabel, extraTip } = opts || {};
     const rawSpan = opts?.spanTag != null ? String(opts.spanTag).trim() : "";
     const spanTag = rawSpan || String(V9.getActiveSpanTag?.(opts?.bundle || V9.state) || "").trim() || "Span";
-    const actPct = fin(sharePct, 0);
-    const actP = clampPct(actPct);
-    const hasTgt = targetPct != null && Number.isFinite(Number(targetPct));
+    const rawScale = Number(opts?.scaleMax);
+    const sMax = [50, 75, 100].includes(rawScale)
+      ? rawScale
+      : (Number.isFinite(rawScale) && rawScale > 0 && rawScale < 100 ? (rawScale <= 50 ? 50 : rawScale <= 75 ? 75 : 100) : 100);
+    const toScalePos = (pct) => Math.max(0, Math.min(100, (clampPct(fin(pct, 0)) / sMax) * 100));
+    const toScaleCaretPos = (pct) => Math.max(1.5, Math.min(98.5, toScalePos(pct)));
+    const share = fin(sharePct, 0);
+    const fillPos = toScalePos(share);
+    const hasTgt = targetPct != null && targetPct !== "" && Number.isFinite(Number(targetPct));
     const tgtPct = hasTgt ? fin(targetPct, 0) : 0;
-    const tgtPin = hasTgt ? `<span class="v9-whisk-avg" style="inset-inline-start:${clampPct(tgtPct).toFixed(1)}%"></span>` : "";
-    const p5 = fin(last5hPct, 0), p7 = fin(last7dPct, 0);
+    const tgtPin = hasTgt ? `<span class="v9-whisk-avg v9-spk-pin" style="inset-inline-start:${toScalePos(tgtPct).toFixed(1)}%"></span>` : "";
+    const optNum = (v) => (v != null && v !== "" && typeof v !== "boolean" && Number.isFinite(Number(v)) ? Number(v) : null);
+    const l5 = optNum(last5hPct), l7 = optNum(last7dPct), p5Prev = optNum(prev5hPct), p7Prev = optNum(prev7dPct);
+    const p5 = l5 ?? 0, p7 = l7 ?? 0;
     const show5 = live5h !== false && p5 > 0;
     const show7 = live7d !== false && p7 > 0;
     const lbl5 = `5h share ${p5.toFixed(1)}%`;
     const lbl7 = `7d share ${p7.toFixed(1)}%`;
-    const cal5 = show5 ? `<span class="v9-caliper-5h" style="inset-inline-start:${clampPct(p5).toFixed(1)}%" role="img" aria-label="${esc(lbl5)}" title="${esc(lbl5)}">${CALIPER_5H_SVG}</span>` : "";
-    const cal7 = show7 ? `<span class="v9-caliper-7d" style="inset-inline-start:${clampPct(p7).toFixed(1)}%" role="img" aria-label="${esc(lbl7)}" title="${esc(lbl7)}">${CALIPER_7D_SVG}</span>` : "";
-    const parts = [`${spanTag}: ${actPct.toFixed(1)}%`];
+    const cal5 = show5 ? `<span class="v9-caliper-5h" style="inset-inline-start:${toScaleCaretPos(p5).toFixed(1)}%" role="img" aria-label="${esc(lbl5)}" title="${esc(lbl5)}">${CALIPER_5H_SVG}</span>` : "";
+    const cal7 = show7 ? `<span class="v9-caliper-7d" style="inset-inline-start:${toScaleCaretPos(p7).toFixed(1)}%" role="img" aria-label="${esc(lbl7)}" title="${esc(lbl7)}">${CALIPER_7D_SVG}</span>` : "";
+    const parts = [`${spanTag}: ${share.toFixed(1)}%`];
     if (live5h !== false) parts.push(`5h: ${p5.toFixed(1)}%`);
     if (live7d !== false) parts.push(`7d: ${p7.toFixed(1)}%`);
     if (hasTgt) parts.push(`${guideLabel || "Guide"}: ${tgtPct.toFixed(0)}%`);
     if (extraTip) parts.push(extraTip);
     const tip = parts.join(" · ");
-    const prevT5 = renderPrevTether("5h", prev5hPct, p5, prev5hPct != null && live5h !== false);
-    const prevT7 = renderPrevTether("7d", prev7dPct, p7, prev7dPct != null && live7d !== false);
-    return `<div class="v9-spk v9-spk-inline" data-caliper="1" title="${esc(tip)}"><span class="v9-spk-track" role="img" aria-label="${esc(tip)}"><span class="v9-spk-rail"><span class="v9-caret-fill" style="inline-size:${actP.toFixed(1)}%;background:${esc(safeCol(color))}"></span>${tgtPin}${prevT5}${prevT7}${cal5}${cal7}</span></span><span class="v9-spk-val">${actPct.toFixed(1)}%</span></div>`;
+    const showPrev5h = live5h !== false && l5 !== null && p5Prev !== null && !(share < 12 && Math.abs(l5 - p5Prev) < 2);
+    const showPrev7d = live7d !== false && l7 !== null && p7Prev !== null && !(share < 12 && Math.abs(l7 - p7Prev) < 2);
+    const prevT5 = renderPrevTether("5h", p5Prev, p5, showPrev5h, toScaleCaretPos);
+    const prevT7 = renderPrevTether("7d", p7Prev, p7, showPrev7d, toScaleCaretPos);
+    const railCls = sMax < 100 ? "v9-spk-rail is-scaled" : "v9-spk-rail";
+    const railAttrs = sMax < 100 ? ` data-scale-max="${sMax}"` : "";
+    const scaleTicks = sMax < 100 ? '<span class="v9-caliper-midtick" aria-hidden="true"></span><span class="v9-caliper-endcap" aria-hidden="true"></span>' : "";
+    return `<div class="v9-spk v9-spk-inline" data-caliper="1" title="${esc(tip)}"><span class="v9-spk-track" role="img" aria-label="${esc(tip)}"><span class="${railCls}"${railAttrs}><span class="v9-caret-fill v9-spk-fill" style="inline-size:${fillPos.toFixed(1)}%;background:${esc(safeCol(color))}"></span>${scaleTicks}${tgtPin}${prevT5}${prevT7}${cal5}${cal7}</span></span><span class="v9-spk-val">${share.toFixed(1)}%</span></div>`;
   }
 
   function formatSubagentRecentModels(item, bundleLive) {
@@ -152,7 +198,12 @@
     return `${base} · ${split}${topLbl ? ` · Top: ${topLbl}` : ""}`;
   }
 
-  const exports = { resolveCaliperShares, renderCaliperShareBar, formatSubagentRecentModels, formatPrimaryModel, renderOverCapNote, renderProjectPoolSplitHtml, renderProjectSummaryLine };
+  const exports = {
+    computeTableScaleMax, formatShareHeaderHtml, resolveCaliperShares, renderCaliperShareBar,
+    formatSubagentRecentModels, formatPrimaryModel, renderOverCapNote, renderProjectPoolSplitHtml, renderProjectSummaryLine,
+  };
   V9.CaliperBars = exports;
   V9.SparkBars = Object.assign(V9.SparkBars || {}, exports);
+  V9.computeTableScaleMax = computeTableScaleMax;
+  V9.formatShareHeaderHtml = formatShareHeaderHtml;
 })();

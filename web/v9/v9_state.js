@@ -6,8 +6,8 @@
   const VALID_APPEARANCES = new Set(["light", "dark", "auto"]);
   const VALID_CARET_MODES = new Set(["avg", "lowest", "off"]);
   const DEFAULT_PACER_POOLS = { google: true, partner: true, api: false };
-  const MARITIME_LIGHT_RAMP = ["#2563EB", "#0D9488", "#6D28D9", "#B45309", "#0284C7", "#059669", "#E11D48", "#8B5CF6"];
-  const MARITIME_DARK_RAMP = ["#60A5FA", "#2DD4BF", "#A78BFA", "#FBBF24", "#38BDF8", "#34D399", "#FB7185", "#C4B5FD"];
+  const MARITIME_LIGHT_RAMP = ["#2563EB", "#0D9488", "#6D28D9", "#4F46E5", "#0284C7", "#059669", "#0891B2", "#8B5CF6"];
+  const MARITIME_DARK_RAMP = ["#60A5FA", "#2DD4BF", "#A78BFA", "#818CF8", "#38BDF8", "#34D399", "#22D3EE", "#C4B5FD"];
   const THEME_COLORS = { white: "#FFFFFF", paper: "#F6F4EF", "dark-paper": "#161513", dark: "#090D16" };
   const rawParams = new URLSearchParams(window.location.search);
   const urlDemo = rawParams.get("demo") === "1";

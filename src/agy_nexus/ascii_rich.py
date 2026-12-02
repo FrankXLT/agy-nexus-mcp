@@ -54,7 +54,10 @@ def _fmt_wk_3c(steps: int) -> str:
     return f"{steps:>3}"
 
 
-def _build_rich_calibrator_rows(billing: dict[str, Any], calibrator: dict[str, Any] | None) -> list[str]:
+def _build_rich_calibrator_rows(
+    billing: dict[str, Any], calibrator: dict[str, Any] | None,
+    quota_and_pools: dict[str, Any] | None = None, run_advisor: dict[str, Any] | None = None,
+) -> list[str]:
     """Build 76-col boxed rows for StdRate comparison, clean-seam fleet averages, projection, and alerts."""
     rows: list[str] = []
     if billing or (calibrator and calibrator.get("standard_rate_comparison")):
@@ -66,7 +69,7 @@ def _build_rich_calibrator_rows(billing: dict[str, Any], calibrator: dict[str, A
             std_row = f"StdRate CMP: Promo {format_usd(p_u)} vs Std {format_usd(s_u)} ({d_pct:+.0f}%){tok_part}"
         rows.append(_box_full(std_row))
 
-    cal = summarize_calibrator(calibrator)
+    cal = summarize_calibrator(calibrator, quota_and_pools, run_advisor=run_advisor)
     if cal and cal["has_fleet_or_proj"]:
         seam_base = f"CALIBRATOR : Seam {cal['avg_steps_str']}/{cal['seam_steps']}s · {cal['avg_files_str']}f · {cal['avg_diff_str']}L"
         seam_row = f"{seam_base} | {cal['proj_label']}"
@@ -88,6 +91,8 @@ def _build_rich_model_and_tables(
     workspaces: list[dict[str, Any]],
     subagents: list[dict[str, Any]],
     calibrator: dict[str, Any] | None = None,
+    quota_and_pools: dict[str, Any] | None = None,
+    run_advisor: dict[str, Any] | None = None,
 ) -> list[str]:
     """Build 76-col boxed 8-model quota+cost rows, standard-rate/calibrator rows, workspaces, and subagents."""
     s11, _ = get_model_short_labels()
@@ -105,7 +110,7 @@ def _build_rich_model_and_tables(
         stat = "OK  " if abs(dp) <= 12.0 else "WRN "
         lines.append(_box_full(f"{ml} [{b14}] {ap:>4.1f}% {int(m.get('actual_calls', 0)):>7,} {tks:>7} {usd_s:>7} {dp:>+4.0f}% {stat}"))
 
-    lines.extend(_build_rich_calibrator_rows(billing, calibrator))
+    lines.extend(_build_rich_calibrator_rows(billing, calibrator, quota_and_pools, run_advisor))
 
     lines.extend([
         "╠══════════════════════════════════════════════════════════════════════════╣",
@@ -382,5 +387,5 @@ def render_ascii_rich(bundle: dict[str, Any]) -> str:
         "╠════════════════════════════════════╩═════════════════════════════════════╣",
     ]
     lines.extend(_build_rich_activity_section(bundle, series, kpis, act_days, tot_steps, tot_subs, workspaces))
-    lines.extend(_build_rich_model_and_tables(models, billing, workspaces, subagents, calibrator))
+    lines.extend(_build_rich_model_and_tables(models, billing, workspaces, subagents, calibrator, quota, bundle.get("run_advisor")))
     return "\n".join(lines)

@@ -139,13 +139,17 @@
   /* 1-Column Daily Stack & >=1100px 2-Up Secondary Pair */
   .v9-daily-stack { display: flex; flex-direction: column; gap: var(--density-grid-gap, 0.75rem); min-inline-size: 0; }
   .v9-secondary-pair { display: grid; grid-template-columns: minmax(0, 1fr); gap: var(--density-grid-gap, 0.75rem); min-inline-size: 0; }
+  .v9-secondary-pair > .va-card { display: flex; flex-direction: column; block-size: auto; min-block-size: 0; max-block-size: none; overflow: visible; }
   @media (min-width: 1100px) {
     .v9-secondary-pair { grid-template-columns: repeat(2, minmax(0, 1fr)); align-items: start; }
-    .v9-secondary-pair > .va-card { display: flex; flex-direction: column; block-size: auto; min-block-size: 0; max-block-size: none; overflow: visible; }
   }
   #v9BillingCard, #v9BillingBody { block-size: auto; min-block-size: 0; max-block-size: none; overflow: visible; }
-  .v9-stage .va-table-wrap, #v9BillingCard .va-table-wrap, #v9WireCard .va-table-wrap {
+  .v9-stage .va-table-wrap, #v9WireCard .va-table-wrap {
     block-size: auto; min-block-size: 0; max-block-size: none; overflow-x: auto; overflow-y: visible;
+  }
+  #v9BillingCard .v9-table-scroll, #v9BillingCard .va-table-wrap {
+    overflow-x: auto; overflow-y: visible; padding-block-end: 0.25rem;
+    block-size: auto; min-block-size: 0; max-block-size: none;
   }
   .v9-echarts-host { inline-size: 100%; block-size: 210px; min-inline-size: 0; position: relative; }
   .v9-echarts-host-daily { block-size: 224px; }
@@ -339,7 +343,8 @@
   .v9-billing-val { font-size: var(--ts-md); font-weight: 700; color: var(--text-primary); line-height: 1.25; margin-block: 0.1rem; }
   .v9-billing-sub { font-family: var(--font-mono); font-size: 11px; color: var(--text-secondary); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
   .v9-billing-span { color: var(--text-secondary); margin-inline-end: 0.35rem; white-space: nowrap; }
-  .v9-billing-table td:first-child { min-inline-size: 10.5rem; }
+  .v9-billing-table th, .v9-billing-table td { padding: 0.22rem 0.34rem; }
+  .v9-billing-table td:first-child { min-inline-size: 9.25rem; }
   .v9-tier-cur-pill {
     display: inline-flex; align-items: center; padding: 0.06rem 0.38rem; border-radius: var(--radius-pill);
     font-size: 11px; font-weight: 700; text-transform: uppercase; letter-spacing: 0.03em; line-height: 1.15;

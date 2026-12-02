@@ -471,23 +471,28 @@
     .v9-topbar .v9-topbar-utility { gap: 0.1rem; }
     .v9-topbar .v9-util-btn, .v9-topbar .v9-topbar-right .v9-notice-btn { min-inline-size: 30px; padding-inline: 0.28rem; }
   }
-  @media (min-width: 820px) and (max-width: 919px) {
-    .v9-topbar { padding-inline: 0.35rem; gap: 0.16rem; }
-    .v9-topbar-left { gap: 0.12rem; }
-    .v9-topbar .v9-brand-link { gap: 0.18rem; font-size: var(--ts-xs); }
-    .v9-topbar .v9-brand-mark { inline-size: 15px; block-size: 15px; }
-    .v9-topbar .v9-tab-strip { gap: 0.06rem; }
-    .v9-topbar .v9-tab-btn { padding-inline: 0.24rem; gap: 0.15rem; }
+  @media (min-width: 820px) and (max-width: 960px) {
+    .v9-topbar { padding-inline: 0.3rem; gap: 0.14rem; }
+    .v9-topbar-left { gap: 0.1rem; }
+    .v9-topbar .v9-menu-btn { min-inline-size: 26px; padding-inline: 0.2rem; }
+    .v9-topbar .v9-brand-link { gap: 0.16rem; font-size: var(--ts-xs); }
+    .v9-topbar .v9-brand-mark { inline-size: 14px; block-size: 14px; }
+    .v9-topbar .v9-tab-strip { gap: 0.04rem; }
+    .v9-topbar .v9-tab-btn { padding-inline: 0.2rem; gap: 0.12rem; font-size: 11px; }
     .v9-topbar .v9-ico { inline-size: 13px; block-size: 13px; }
-    .v9-topbar-right, .v9-topbar-mode-grp, .v9-topbar-right-tools { gap: 0.16rem; }
-    .v9-topbar .v9-active-filter { max-inline-size: 72px; padding-inline: 0.28rem 0.14rem; }
-    .v9-topbar .v9-period-trigger { padding-inline: 0.24rem; gap: 0.12rem; }
-    .v9-topbar .v9-period-trigger-txt { max-inline-size: 86px; }
-    .v9-topbar .va-tb-group .va-tb-btn { padding-inline: 0.24rem; }
-    .v9-topbar .va-tb-group .v9-step-btn { min-inline-size: 22px; padding-inline: 0.12rem; }
-    .v9-topbar .v9-metric-full { display: none; }
-    .v9-topbar .v9-metric-short { display: inline; }
-    .v9-topbar .v9-nav-btn, .v9-topbar .v9-ytd-trim-btn, .v9-topbar .v9-period-today { padding-inline: 0.3rem; max-inline-size: 92px; }
-    .v9-topbar .v9-util-btn, .v9-topbar .v9-topbar-right .v9-notice-btn { min-inline-size: 28px; padding-inline: 0.22rem; }
+    .v9-topbar-right, .v9-topbar-mode-grp, .v9-topbar-right-tools { gap: 0.14rem; }
+    .v9-topbar .v9-active-filter { max-inline-size: 68px; padding-inline: 0.24rem 0.12rem; }
+    .v9-topbar .v9-period-trigger { padding-inline: 0.22rem; gap: 0.1rem; }
+    .v9-topbar .v9-period-trigger-txt { max-inline-size: 96px; }
+    .v9-topbar .va-tb-group .va-tb-btn { padding-inline: 0.22rem; font-size: 11px; }
+    .v9-topbar .va-tb-group .v9-step-btn { min-inline-size: 20px; padding-inline: 0.1rem; }
+    .v9-topbar .v9-nav-btn, .v9-topbar .v9-ytd-trim-btn, .v9-topbar .v9-period-today { padding-inline: 0.28rem; max-inline-size: 86px; }
+    .v9-topbar .v9-util-btn, .v9-topbar .v9-topbar-right .v9-notice-btn { min-inline-size: 26px; padding-inline: 0.18rem; }
   }
+  @media (min-width: 521px) and (max-width: 960px) {
+    .v9-topbar [data-v9-metric="steps"] .v9-metric-full, .v9-topbar [data-v9-metric="tokens"] .v9-metric-full { display: inline; }
+    .v9-topbar [data-v9-metric="steps"] .v9-metric-short, .v9-topbar [data-v9-metric="tokens"] .v9-metric-short, .v9-topbar [data-v9-metric="cost"] .v9-metric-full { display: none; }
+    .v9-topbar [data-v9-metric="cost"] .v9-metric-short { display: inline; }
+  }
+  @media (max-width: 520px) { .v9-topbar .v9-metric-full { display: none; } .v9-topbar .v9-metric-short { display: inline; } }
 }
