@@ -177,11 +177,13 @@
   }
 
   function buildStackedSeriesList(keys, layersObj, labelsMap, colorsMap, soloKey, tokens) {
-    const activeKeys = soloKey ? keys.filter((k) => k === soloKey) : keys, t = tokens || readThemeTokens(), seamColor = t.barSeam || t.surface || "#FFFFFF";
+    const activeKeys = soloKey ? keys.filter((k) => k === soloKey) : keys, _t = tokens || readThemeTokens();
     const fbCol = (i) => (typeof V9.getSeriesColor === "function" ? V9.getSeriesColor(i) : "#2563EB");
+    const binCount = activeKeys.reduce((mx, k) => Math.max(mx, Array.isArray(layersObj?.[k]) ? layersObj[k].length : 0), 0);
+    const borderRadius = binCount > 31 ? 0 : [1, 1, 0, 0];
     return activeKeys.map((k, idx) => ({
       name: labelsMap[k] || k, type: "bar", stack: "total", large: true, barMaxWidth: 28, emphasis: { focus: "series" },
-      itemStyle: { color: colorsMap[k] || fbCol(idx), borderColor: seamColor, borderWidth: 1, borderRadius: [1, 1, 0, 0] },
+      itemStyle: { color: colorsMap[k] || fbCol(idx), borderWidth: 0, borderRadius },
       data: Array.isArray(layersObj[k]) ? layersObj[k] : [],
     }));
   }

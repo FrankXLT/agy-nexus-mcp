@@ -373,8 +373,8 @@ console.log(JSON.stringify({
     assert c["argon"] == c["flash"] == c["gpt"] == c["depObj"] == "VAR_SUNSET"
     assert "VAR_S3_BAD" not in c.values() and "VAR_S6_BAD" not in c.values()
     assert "VAR_S3_BAD" not in out["chartCols"] and "VAR_S6_BAD" not in out["chartCols"]
-    assert out["ovLight"] == {"bw": 2, "bc": "#FAFAFA", "ebw": 2, "ebc": "#FAFAFA"}
-    assert out["ovDark"] == {"bw": 2, "bc": "#0F1624", "ebw": 2, "ebc": "#0F1624"}
+    assert out["ovLight"] == {"bw": 1, "bc": "#FAFAFA", "ebw": 1, "ebc": "#FAFAFA"}
+    assert out["ovDark"] == {"bw": 1, "bc": "#0F1624", "ebw": 1, "ebc": "#0F1624"}
 
     headers = re.findall(r'<span class="v9-th-lbl">(.*?)</span>', out["theadHtml"])
     assert headers == ["Model", "QTD Share · 5h/7d", "Calls", "Est $", "Errors", "Tokens", "Guide / Delta", "Pool", "Rate"]

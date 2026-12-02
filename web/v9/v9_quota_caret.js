@@ -3,7 +3,7 @@
 (() => {
   const winRef = typeof window !== "undefined" ? window : globalThis;
   const V9 = (winRef.AgyV9 = winRef.AgyV9 || {});
-  const CARET_PATH = "path://M1 1 L11 6 L1 11 Z";
+  const CARET_PATH = "path://M0 0 L7 0 L3.5 6 Z";
   const PARTNER_RE = /claude|partner|sonnet|opus|gpt|anthropic|openai/i;
   const GOOGLE_RE = /google|gemini|carbon|neon|hydrogen|argon|flash/i;
 
@@ -269,12 +269,14 @@
         axisLabel: { formatter: "{value}%", fontSize: 10, color: axisColor, fontFamily: axisFont, margin: 8 },
       },
       scatterSeries: {
-        id: "v9ModelQuotaCaret", name: modeLabel, type: "scatter", yAxisIndex: 1,
-        symbol: CARET_PATH, symbolSize: 12, z: 10,
-        itemStyle: { color: accentColor, borderColor: cardBg, borderWidth: 2, borderJoin: "round", opacity: 1 },
+        id: "v9ModelQuotaCaret", name: modeLabel, type: "line", yAxisIndex: 1,
+        connectNulls: true, showSymbol: true, showAllSymbol: true, symbol: CARET_PATH, symbolSize: 7, z: 10,
+        lineStyle: { color: accentColor, width: 1, type: "dashed", opacity: 0.35 },
+        itemStyle: { color: accentColor, borderColor: cardBg, borderWidth: 1, borderJoin: "round", opacity: 1 },
         emphasis: {
-          scale: 1.15,
-          itemStyle: { color: accentColor, borderColor: cardBg, borderWidth: 2, borderJoin: "round", opacity: 1 },
+          scale: 1.2, focus: "series",
+          lineStyle: { color: accentColor, width: 1.2, type: "dashed", opacity: 0.5 },
+          itemStyle: { color: accentColor, borderColor: cardBg, borderWidth: 1, borderJoin: "round", opacity: 1 },
         },
         tooltip: {
           valueFormatter: (v) => {

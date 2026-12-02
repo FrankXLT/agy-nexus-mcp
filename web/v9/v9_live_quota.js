@@ -12,13 +12,6 @@
     flash_3_8: "Gemini 3.8 Flash", claude_opus_5_5: "Claude Opus 5.5",
     claude_sonnet_5_5: "Claude Sonnet 5.5", gpt_oss_120b: "GPT-OSS 120B",
   };
-  const POOL_PILLS = [
-    { key: "all", label: "All", dot: "" },
-    { key: "google", label: "Google Pool", dot: "is-gemini" },
-    { key: "partner", label: "Partner Pool", dot: "is-partner" },
-    { key: "api", label: "Gemini API", dot: "is-api" },
-  ];
-
   let outsideBound = false, globalBound = false, advisorOpen = false, lastBundle = null;
   let poolFilter = "all", pacerPending = null, lastFetchedGenAt = "", disposeGen = 0, pacerReqId = 0;
   const boundCtrl = typeof WeakSet === "function" ? new WeakSet() : null;
@@ -63,10 +56,8 @@
   }
 
   function fuelGaugeIcon(state) {
-    if (state !== "warn" && state !== "fault") return "";
-    const col = state === "fault" ? "var(--v9-quota-near)" : "var(--v9-quota-low)";
-    const label = state === "fault" ? "Quota critically low" : "Quota running low";
-    return `<svg class="v9-lq-gauge" width="14" height="14" viewBox="0 0 16 16" role="img" aria-label="${label}" fill="none" stroke="${col}" stroke-width="1.6" stroke-linecap="round"><path d="M2 12a6 6 0 1 1 12 0"/><path d="M8 12l3-4"/></svg>`;
+    if (state !== "warn") return "";
+    return `<svg class="v9-lq-gauge" width="14" height="14" viewBox="0 0 16 16" role="img" aria-label="Quota running low" fill="none" stroke="var(--v9-quota-low)" stroke-width="1.6" stroke-linecap="round"><path d="M2 12a6 6 0 1 1 12 0"/><path d="M8 12l3-4"/></svg>`;
   }
 
   function renderBudgetHeaderHtml(bundle) {
@@ -109,7 +100,7 @@
     return k === "google" || k === "partner" || k === "api" ? k : "all";
   }
 
-  function isPillActive(pf, key) {
+  function isPoolActive(pf, key) {
     if (pf && typeof pf === "object") return key === "all" ? Boolean(pf.google && pf.partner && pf.api) : Boolean(pf[key]);
     return pf === key;
   }
@@ -123,21 +114,12 @@
 
   function renderToolbarHtml(metric) {
     const metricLabel = metric === "cost" ? "$ Cost" : (metric === "tokens" ? "Tokens" : "Steps");
-    const isAll = isPillActive(poolFilter, "all");
-    const pills = POOL_PILLS.map((p) => {
-      const active = isPillActive(poolFilter, p.key);
-      const muted = !isAll && !active && p.key !== "all";
-      const cls = `v9-pool-pill${active ? " is-active" : ""}${muted ? " is-muted" : ""}`;
-      const dot = p.dot ? `<span class="v9-pool-dot ${p.dot}" aria-hidden="true"></span>` : "";
-      return `<button type="button" class="${cls}" data-v9-pool-filter="${p.key}" aria-pressed="${active ? "true" : "false"}">${dot}<span>${esc(p.label)}</span></button>`;
-    }).join("");
-    return `<div class="v9-pool-filter-group" role="group" aria-label="Pool curve filter">${pills}</div>
-      <div class="v9-pacer-legend" aria-label="Pacer curve key">
+    return `<div class="v9-pacer-legend" aria-label="Pacer curve key">
         <span class="v9-pacer-leg-item"><span class="v9-line-key is-solid" aria-hidden="true"></span><span>Actual</span></span>
         <span class="v9-pacer-leg-item"><span class="v9-line-key is-dotted" aria-hidden="true"></span><span>Active Avg</span></span>
         <span class="v9-pacer-leg-item"><span class="v9-line-key is-dashed" aria-hidden="true"></span><span>Expected</span></span>
-        <span id="v9PacerMetricPill" class="v9-pacer-metric-pill" title="Synced with top metric toggle">${esc(metricLabel)}</span>
-      </div>`;
+      </div>
+      <span id="v9PacerMetricPill" class="v9-pacer-metric-pill" title="Synced with top metric toggle">${esc(metricLabel)}</span>`;
   }
 
   function renderPanelHeadHtml(winKey, proj) {
@@ -166,20 +148,27 @@
     return days >= 1 ? `${days}d ${remHr}h` : (totHr >= 1 ? `${totHr}h ${remMin}m` : `${totMin}m`);
   }
 
+  function renderFooterRowHtml(pk, dotCls, label, pct, valTxt, isAll, isOn) {
+    const active = !isAll && isOn, muted = !isAll && !isOn;
+    const cls = `v9-pacer-bar-row${active ? " is-active" : ""}${muted ? " is-muted" : ""}`;
+    const tip = active ? `Show all pools (currently soloing ${label})` : `Solo ${label} across both Pacers`;
+    return `<div class="${cls}" role="button" tabindex="0" data-v9-pool-filter="${pk}" aria-pressed="${active ? "true" : "false"}" title="${esc(tip)}"><span class="v9-pacer-bar-lbl"><span class="v9-pool-dot ${dotCls}" aria-hidden="true"></span>${esc(label)}</span><span class="v9-pacer-track" aria-hidden="true"><span class="v9-pacer-fill" data-pool="${pk}" style="inline-size:${clampPct(pct)}%"></span></span><span class="v9-pacer-bar-val">${esc(valTxt)}</span></div>`;
+  }
+
   function renderPanelFooterHtml(winKey, proj, status, filter) {
     const BD = V9.Burndown;
     const f = BD?.normalizePoolFilter ? BD.normalizePoolFilter(filter) : { google: true, partner: true, api: true };
-    const bars = [];
-    [["google", f.google, proj.pools.google], ["partner", f.partner, proj.pools.partner]].forEach(([pk, on, mod]) => {
-      if (!on || mod.curRem === null) return;
+    const isAll = Boolean(f.google && f.partner && f.api), bars = [];
+    [["google", "is-gemini", proj.pools.google], ["partner", "is-partner", proj.pools.partner]].forEach(([pk, dotCls, mod]) => {
+      if (mod.curRem === null) return;
       const shortReset = formatPacerResetText(mod);
       const valTxt = shortReset ? `${fmtRem(mod.curRem)}% · ${shortReset}` : `${fmtRem(mod.curRem)}%`;
-      bars.push(`<div class="v9-pacer-bar-row"><span class="v9-pacer-bar-lbl"><span class="v9-pool-dot ${pk === "google" ? "is-gemini" : "is-partner"}" aria-hidden="true"></span>${esc(mod.label)}</span><span class="v9-pacer-track" aria-hidden="true"><span class="v9-pacer-fill" data-pool="${pk}" style="inline-size:${clampPct(mod.curRem)}%"></span></span><span class="v9-pacer-bar-val">${esc(valTxt)}</span></div>`);
+      bars.push(renderFooterRowHtml(pk, dotCls, mod.label, mod.curRem, valTxt, isAll, Boolean(f[pk])));
     });
-    if (f.api && proj.pools.api.state === "ACTIVE") {
+    if (proj.pools.api.state === "ACTIVE") {
       const apiMod = proj.pools.api;
       const valTxt = `${fmtBudgetUsd(apiMod.headroomUsd)} of ${fmtBudgetUsd(apiMod.limitUsd)}`;
-      bars.push(`<div class="v9-pacer-bar-row"><span class="v9-pacer-bar-lbl"><span class="v9-pool-dot is-api" aria-hidden="true"></span>Gemini API</span><span class="v9-pacer-track" aria-hidden="true"><span class="v9-pacer-fill" data-pool="api" style="inline-size:${clampPct(apiMod.curRem)}%"></span></span><span class="v9-pacer-bar-val">${esc(valTxt)}</span></div>`);
+      bars.push(renderFooterRowHtml("api", "is-api", "Gemini API", apiMod.curRem, valTxt, isAll, Boolean(f.api)));
     }
     if (!bars.length) {
       const emptyTxt = (f.api && !f.google && !f.partner && proj.pools.api.state === "UNCONFIGURED")
@@ -320,10 +309,22 @@
     const doc = getDoc();
     if (!doc) return;
     const bindOnce = (el, fn) => {
-      if (!el || typeof el.addEventListener !== "function") return;
-      if (boundCtrl?.has(el)) return;
+      if (!el || typeof el.addEventListener !== "function" || boundCtrl?.has(el)) return;
       boundCtrl?.add(el);
       el.addEventListener("click", fn);
+    };
+    const bindPoolCtrl = (el) => {
+      if (!el || typeof el.addEventListener !== "function" || boundCtrl?.has(el)) return;
+      boundCtrl?.add(el);
+      const activate = () => setPoolFilter(el.getAttribute?.("data-v9-pool-filter") || "all", true);
+      el.addEventListener("click", activate);
+      el.addEventListener("keydown", (e) => {
+        if (e.key === "Enter") { e.preventDefault?.(); activate(); }
+        else if (e.key === " ") { e.preventDefault?.(); }
+      });
+      el.addEventListener("keyup", (e) => {
+        if (e.key === " ") { e.preventDefault?.(); activate(); }
+      });
     };
     bindOnce(doc.getElementById("v9RunAdvisorBtn"), (e) => { e.stopPropagation?.(); setAdvisorOpen(!advisorOpen, false); });
     bindOnce(doc.getElementById("v9RunAdvisorCloseBtn"), () => setAdvisorOpen(false, true));
@@ -331,11 +332,7 @@
       const txt = lastBundle?.run_advisor?.launch_card || "";
       if (txt && V9.copyText) V9.copyText(txt, "Launch card copied");
     });
-    if (card?.querySelectorAll) {
-      Array.from(card.querySelectorAll("[data-v9-pool-filter]")).forEach((btn) => {
-        bindOnce(btn, () => setPoolFilter(btn.getAttribute?.("data-v9-pool-filter") || "all", true));
-      });
-    }
+    if (card?.querySelectorAll) Array.from(card.querySelectorAll("[data-v9-pool-filter]")).forEach(bindPoolCtrl);
     if (!outsideBound && typeof doc.addEventListener === "function") {
       outsideBound = true;
       doc.addEventListener("click", (e) => {
@@ -348,28 +345,35 @@
     }
   }
 
+  function renderHeadLeftHtml(status) {
+    const showStatus = Boolean(status.pillHtml && status.pillHtml !== "NEAR LIMIT" && status.pillState !== "fault");
+    const statusSpan = showStatus
+      ? `<span id="v9LiveQuotaStatus" class="v9-lq-status" data-state="${esc(status.pillState)}"${status.pillAria ? ` aria-label="${esc(status.pillAria)}"` : ""}>${status.pillHtml}</span>`
+      : `<span id="v9LiveQuotaStatus" class="v9-lq-status hidden" data-state="nominal"></span>`;
+    return `${fuelGaugeIcon(status.pillState)}<h2 id="v9LiveQuotaTitle" class="v9-card-title">Live Quota &amp; Burndown</h2>${statusSpan}`;
+  }
+
   function syncExistingDom(doc, bundle, status, metric, proj5, proj7, opt5, opt7, tokens) {
-    const stEl = doc.getElementById("v9LiveQuotaStatus");
-    if (stEl) {
-      stEl.setAttribute("data-state", status.pillState);
-      if (status.pillAria) stEl.setAttribute("aria-label", status.pillAria);
-      else stEl.removeAttribute("aria-label");
-      stEl.innerHTML = status.pillHtml;
+    const actEl = doc.activeElement;
+    const focusPool = actEl?.getAttribute?.("data-v9-pool-filter") || "";
+    const focusWin = focusPool ? (actEl?.closest?.("[data-pacer-win]")?.getAttribute?.("data-pacer-win") || "") : "";
+    const leftEl = doc.getElementById("v9LiveQuotaHeadLeft");
+    if (leftEl) leftEl.innerHTML = renderHeadLeftHtml(status);
+    else {
+      const stEl = doc.getElementById("v9LiveQuotaStatus");
+      const showStatus = Boolean(status.pillHtml && status.pillHtml !== "NEAR LIMIT" && status.pillState !== "fault");
+      if (stEl) {
+        stEl.classList?.toggle?.("hidden", !showStatus);
+        stEl.setAttribute("data-state", showStatus ? status.pillState : "nominal");
+        if (showStatus && status.pillAria) stEl.setAttribute("aria-label", status.pillAria);
+        else stEl.removeAttribute("aria-label");
+        stEl.innerHTML = showStatus ? status.pillHtml : "";
+      }
     }
     const rightEl = doc.getElementById("v9LiveQuotaHeadRight");
     if (rightEl && !advisorOpen) rightEl.innerHTML = `${renderAdvisorHeaderHtml(bundle)}${renderBudgetHeaderHtml(bundle)}`;
-    const tbEl = doc.getElementById("v9PacerToolbar");
-    if (tbEl) {
-      const isAll = isPillActive(poolFilter, "all");
-      Array.from(tbEl.querySelectorAll?.("[data-v9-pool-filter]") || []).forEach((btn) => {
-        const k = btn.getAttribute("data-v9-pool-filter"), active = isPillActive(poolFilter, k), muted = !isAll && !active && k !== "all";
-        btn.setAttribute("aria-pressed", active ? "true" : "false");
-        btn.classList?.toggle?.("is-active", active);
-        btn.classList?.toggle?.("is-muted", muted);
-      });
-      const mPill = doc.getElementById("v9PacerMetricPill");
-      if (mPill) mPill.textContent = proj5.metricLabel;
-    }
+    const mPill = doc.getElementById("v9PacerMetricPill");
+    if (mPill) mPill.textContent = proj5.metricLabel;
     [["5h", proj5, opt5], ["7d", proj7, opt7]].forEach(([wk, pr, opt]) => {
       const cap = wk === "7d" ? "7d" : "5h";
       const hEl = doc.getElementById(`v9PacerHead${cap}`), sEl = doc.getElementById(`v9PacerStatus${cap}`), host = doc.getElementById(`v9PacerHost${cap}`);
@@ -378,6 +382,7 @@
       host?.closest?.(".v9-pacer-panel")?.classList?.toggle?.("is-dimmed", Boolean(status.isDimmed));
       mountPacerChart(wk, host, opt, tokens);
     });
+    return focusPool ? { focusWin, focusPool } : null;
   }
 
   function render(bundle) {
@@ -407,15 +412,19 @@
 
     const canPatch = Boolean(host5El && host7El && doc.getElementById("v9PacerHead5h") && doc.getElementById("v9PacerHead7d") && (!card.contains || (card.contains(host5El) && card.contains(host7El))));
     if (canPatch) {
-      syncExistingDom(doc, bundle, status, metric, proj5, proj7, opt5, opt7, tokens);
+      const refoc = syncExistingDom(doc, bundle, status, metric, proj5, proj7, opt5, opt7, tokens);
       bindCardEvents(card, bundle);
+      if (refoc?.focusPool && card.querySelector) {
+        const sel = refoc.focusWin ? `[data-pacer-win="${refoc.focusWin}"] [data-v9-pool-filter="${refoc.focusPool}"]` : `[data-v9-pool-filter="${refoc.focusPool}"]`;
+        card.querySelector(sel)?.focus?.();
+      }
       return;
     }
 
     disposeSlotChart("5h"); disposeSlotChart("7d");
     const dimCls = status.isDimmed ? " is-dimmed" : "";
     card.innerHTML = `<div class="v9-lq-head" id="v9LiveQuotaHead">
-        <div class="v9-lq-head-left">${fuelGaugeIcon(status.pillState)}<h2 id="v9LiveQuotaTitle" class="v9-card-title">Live Quota &amp; Burndown</h2><span id="v9LiveQuotaStatus" class="v9-lq-status" data-state="${esc(status.pillState)}"${status.pillAria ? ` aria-label="${esc(status.pillAria)}"` : ""}>${status.pillHtml}</span></div>
+        <div class="v9-lq-head-left" id="v9LiveQuotaHeadLeft">${renderHeadLeftHtml(status)}</div>
         <div class="v9-lq-head-right" id="v9LiveQuotaHeadRight">${renderAdvisorHeaderHtml(bundle)}${renderBudgetHeaderHtml(bundle)}</div>
       </div>
       <div class="v9-pacer-toolbar" id="v9PacerToolbar">${renderToolbarHtml(metric)}</div>
@@ -459,6 +468,6 @@
 
   V9.LiveQuota = {
     render, dispose, ensurePacerLoaded, setAdvisorOpen, setPoolFilter, getPoolFilter: () => poolFilter,
-    selectCellSeries, computeVelocityProjection, formatRunAdvisorModel, getLastBundle: () => lastBundle,
+    isPoolActive, selectCellSeries, computeVelocityProjection, formatRunAdvisorModel, getLastBundle: () => lastBundle,
   };
 })();

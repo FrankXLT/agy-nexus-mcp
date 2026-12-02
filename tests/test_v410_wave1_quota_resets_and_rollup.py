@@ -255,11 +255,11 @@ for (const rem of [19.9, 9.9]) {
     { used_pct: 100 - rem, remaining_pct: rem, has_active_reset: true, reset_time: future5h },
     { used_pct: 0.0, remaining_pct: 100.0, has_active_reset: false }
   ));
-  assert.ok(liveCard.innerHTML.includes(">NEAR LIMIT<") && liveCard.innerHTML.includes('data-state="fault"'));
+  assert.ok(!liveCard.innerHTML.includes("NEAR LIMIT") && !liveCard.innerHTML.includes('data-state="fault"') && liveCard.getAttribute("data-state") === "warn" && liveCard.innerHTML.includes("#B91C1C"));
 }
 assert.ok(liveCard.innerHTML.includes("0% in "), "Fast burn should trigger early 0% run-out alert");
 
-// COOLDOWN_429 with >=20% remaining stays OK/nominal; NEAR LIMIT triggers strictly when curRem < 20% on active pool
+// COOLDOWN_429 with >=20% remaining stays OK/nominal; <20% triggers red tail without header NEAR LIMIT clutter
 LQ.render(makeBundle(
   { used_pct: 40.0, remaining_pct: 60.0, has_active_reset: true, reset_time: future5h },
   { used_pct: 0.0, remaining_pct: 100.0, has_active_reset: false },
@@ -278,7 +278,7 @@ const cdLowBundle = makeBundle(
 );
 cdLowBundle.run_advisor.recommended_setup.pool = "Google";
 LQ.render(cdLowBundle);
-assert.ok(liveCard.innerHTML.includes(">NEAR LIMIT<") && liveCard.innerHTML.includes('data-state="fault"'));
+assert.ok(!liveCard.innerHTML.includes("NEAR LIMIT") && liveCard.getAttribute("data-state") === "warn" && liveCard.innerHTML.includes("#B91C1C"));
 
 // Not Configured budget disables Limits calmly, and DemoQuota updates limits locally
 const unconfBundle = makeBundle({ used_pct: 10, remaining_pct: 90, has_active_reset: true, reset_time: future5h }, {}, {}, {});

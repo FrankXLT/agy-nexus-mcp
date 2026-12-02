@@ -310,8 +310,9 @@ console.log(JSON.stringify({{ legAll, sumAll, leg5h, leg7d, lqHtml, resetsHtml }
     assert "5 series" in out["sumAll"] and "waiting for telemetry" not in out["sumAll"]
     assert out["lqHtml"].count('<section class="v9-pacer-panel') == 2
     assert out["lqHtml"].count('class="v9-pacer-bar-val">100%<') == 2 and "Standby" not in out["lqHtml"] and "Standby" not in out["resetsHtml"]
-    for lbl in ("5-Hour Pacer", "7-Day Pacer", "Google Pool", "Partner Pool", "Gemini API"):
+    for lbl in ("5-Hour Pacer", "7-Day Pacer", "Google Pool", "Partner Pool"):
         assert lbl in out["lqHtml"]
+    assert "Gemini API" not in out["lqHtml"] and "v9-pool-filter-group" not in out["lqHtml"]
     assert "v9-qr-prog" not in out["lqHtml"] and "Paused" not in out["lqHtml"]
     assert out["resetsHtml"].count('class="v9-qr-row"') == 4
     for lbl in ("Google 5h", "Google Wk", "Partner 5h", "Partner Wk"):

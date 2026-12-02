@@ -50,6 +50,7 @@
       guide: cssVar("--text-muted", dark ? "#94A3B8" : "#64748B"), poolGemini: cssVar("--v9-pool-gemini", dark ? "#60A5FA" : "#1D4ED8"),
       poolPartner: cssVar("--v9-pool-partner", dark ? "#FB923C" : "#C2410C"), poolApi: cssVar("--v9-pool-api", cssVar("--tint-emerald-fg", dark ? "#34D399" : "#047857")),
       sunsetMuted: cssVar("--v9-sunset-muted", cssVar("--text-muted", dark ? "#94A3B8" : "#64748B")), alertOchre: cssVar("--v9-alert-ochre", cssVar("--v9-quota-low", dark ? "#FBBF24" : "#B45309")),
+      danger: cssVar("--status-danger", cssVar("--v9-alert-brick", dark ? "#F87171" : "#B91C1C")),
     };
   }
   function normalizePoolFilter(pf) {
@@ -274,25 +275,40 @@
     };
   }
 
+  function splitProjPointsAt20(projPts) {
+    if (!Array.isArray(projPts) || projPts.length < 2) return { abovePts: [], belowPts: [] };
+    if (projPts[0][1] <= 20) return { abovePts: [], belowPts: projPts.slice() };
+    const abovePts = [projPts[0]], belowPts = [];
+    for (let i = 1; i < projPts.length; i++) {
+      const [x0, y0] = projPts[i - 1], [x1, y1] = projPts[i];
+      if (!belowPts.length && y0 > 20 && y1 < 20) {
+        const x20 = clampPct(x0 + ((y0 - 20) / (y0 - y1)) * (x1 - x0));
+        abovePts.push([x20, 20]); belowPts.push([x20, 20], [x1, y1]);
+      } else if (!belowPts.length && y0 === 20 && y1 < 20) belowPts.push([x0, y0], [x1, y1]);
+      else if (belowPts.length) belowPts.push([x1, y1]);
+      else abovePts.push([x1, y1]);
+    }
+    return { abovePts: abovePts.length >= 2 ? abovePts : [], belowPts: belowPts.length >= 2 ? belowPts : [] };
+  }
+
   function pushPacerPoolSeries(series, mod, color, t, winKey) {
     const mapPts = (pts, kind) => pts.map(([x, y]) => ({ value: [x, y], meta: { label: mod.label, kind, x, y } }));
-    const halo = t.cardBg || t.surface;
+    const halo = t.cardBg || t.surface, danger = t.danger || (t.dark ? "#F87171" : "#B91C1C");
     if (mod.avgPts.length >= 2) series.push({ id: `${mod.poolKey}_${winKey}_avg`, name: `${mod.label} Active Avg`, type: "line", symbol: "none", lineStyle: { color, width: 1.4, type: "dotted", opacity: 0.45 }, z: 1, data: mapPts(mod.avgPts, "Active-Period Avg") });
     if (mod.projPts.length >= 2) {
-      series.push({
-        id: `${mod.poolKey}_${winKey}_proj`, name: `${mod.label} Expected`, type: "line", showSymbol: mod.exhaustX !== null, symbol: "circle",
-        symbolSize: (_, p) => (p.dataIndex === mod.projPts.length - 1 && mod.exhaustX !== null ? 5.5 : 0),
-        itemStyle: { color: t.alertOchre, borderColor: halo, borderWidth: 1.2 }, lineStyle: { color, width: 1.7, type: "dashed", opacity: 0.85 },
-        z: 2, data: mapPts(mod.projPts, "Expected at Reset"),
+      const { abovePts, belowPts } = splitProjPointsAt20(mod.projPts);
+      if (abovePts.length >= 2) series.push({ id: `${mod.poolKey}_${winKey}_proj`, name: `${mod.label} Expected`, type: "line", showSymbol: false, symbol: "none", lineStyle: { color, width: 1.7, type: "dashed", opacity: 0.85 }, z: 2, data: mapPts(abovePts, "Expected at Reset") });
+      if (belowPts.length >= 2) series.push({
+        id: `${mod.poolKey}_${winKey}_proj_danger`, name: `${mod.label} Expected`, type: "line", showSymbol: mod.exhaustX !== null, symbol: "circle",
+        symbolSize: (_, p) => (p.dataIndex === belowPts.length - 1 && mod.exhaustX !== null ? 5.5 : 0),
+        itemStyle: { color: danger, borderColor: halo, borderWidth: 1.2 }, lineStyle: { color: danger, width: 1.7, type: "dashed", opacity: 0.92 }, z: 2, data: mapPts(belowPts, "Expected at Reset"),
       });
     }
-    if (mod.activePts.length >= 1) {
-      series.push({
-        id: `${mod.poolKey}_${winKey}_actual`, name: `${mod.label} Actual`, type: "line", showSymbol: true, showAllSymbol: true, symbol: "circle",
-        symbolSize: (_, p) => (p.dataIndex === mod.activePts.length - 1 ? 7 : 0), itemStyle: { color, borderColor: halo, borderWidth: 1.5 },
-        lineStyle: { color, width: 2.3, type: "solid" }, smooth: 0.25, smoothMonotone: "x", emphasis: { focus: "series", scale: 1.3 }, z: 3, data: mapPts(mod.activePts, "Actual"),
-      });
-    }
+    if (mod.activePts.length >= 1) series.push({
+      id: `${mod.poolKey}_${winKey}_actual`, name: `${mod.label} Actual`, type: "line", showSymbol: true, showAllSymbol: true, symbol: "circle",
+      symbolSize: (_, p) => (p.dataIndex === mod.activePts.length - 1 ? 7 : 0), itemStyle: { color, borderColor: halo, borderWidth: 1.5 },
+      lineStyle: { color, width: 2.3, type: "solid" }, smooth: 0.25, smoothMonotone: "x", emphasis: { focus: "series", scale: 1.3 }, z: 3, data: mapPts(mod.activePts, "Actual"),
+    });
   }
 
   function buildPacerChartOption(winKey, pacerDoc, bundle, stateOpts) {
@@ -345,8 +361,9 @@
       const pts = (sr.data || []).map((d) => (Array.isArray(d) ? d : d?.value)).filter((v) => Array.isArray(v) && v.length >= 2);
       const dAttr = pts.length >= 2 ? buildSmoothSvgPath(pts.map(([x, y]) => [pxN(x), pyN(y)]), lt === "solid") : "";
       const pathEl = dAttr ? `<path d="${dAttr}" fill="none" stroke="${col}" stroke-width="${sr.lineStyle?.width || 2}" stroke-opacity="${op}"${dash} stroke-linecap="round" stroke-linejoin="round" />` : "";
-      const nowPt = lt === "solid" && pts.length ? pts[pts.length - 1] : null;
-      const dotEl = nowPt ? `<circle cx="${px(nowPt[0])}" cy="${py(nowPt[1])}" r="3.5" fill="${col}" stroke="var(--bg-card, ${esc(t.surface)})" stroke-width="1.5" />` : "";
+      const dotPt = (lt === "solid" || sr.showSymbol) && pts.length ? pts[pts.length - 1] : null;
+      const dotCol = esc(sr.itemStyle?.color || col), dotR = lt === "solid" ? "3.5" : "2.8", dotBw = lt === "solid" ? "1.5" : "1.2";
+      const dotEl = dotPt ? `<circle cx="${px(dotPt[0])}" cy="${py(dotPt[1])}" r="${dotR}" fill="${dotCol}" stroke="var(--bg-card, ${esc(t.surface)})" stroke-width="${dotBw}" />` : "";
       return `${pathEl}${dotEl}`;
     }).join("");
     const emptyMsg = !ordered.length ? `<text x="${padL + pw / 2}" y="${padT + ph / 2}" text-anchor="middle" fill="${t.sunsetMuted}" font-size="11" font-family="${esc(t.fontMono)}">No active cycle samples</text>` : "";
@@ -392,7 +409,6 @@
     });
     return out;
   }
-
   function collectVisibleSeries(windows, winFilter, themeName) {
     const pal = THEMES[themeName] || THEMES.white;
     const raw = (winFilter === "5h" ? windows["5h"] : (winFilter === "7d" ? windows["7d"] : windows["5h"].concat(windows["7d"]))).slice();
@@ -414,7 +430,6 @@
       return Object.assign({}, sr, { hue_key: hue, color: pal[sr.pool]?.[hue] || pal.google.cobalt });
     });
   }
-
   function renderLegacyLegendMeta(doc, visible) {
     const legEl = doc.getElementById("v9BurndownLegend"), sumEl = doc.getElementById("v9BurndownSummary") || doc.getElementById("v9BurndownMeta");
     if (legEl) legEl.innerHTML = visible.length ? visible.map((sr) => {
@@ -429,7 +444,6 @@
       sumEl.innerHTML = esc(`${visible.length} series · ${mx} ${mx === 1 ? "sample" : "samples"} · ${pr.label} ${df >= 0 ? "+" : ""}${df.toFixed(1)}% vs guide`);
     }
   }
-
   function renderLegacyFallbackSvg(host, visible, t) {
     const w = 640, h = 216, padL = 50, padR = 16, padT = 14, padB = 36, pw = w - padL - padR, ph = h - padT - padB;
     const px = (el) => (padL + (clampPct(el) / 100) * pw).toFixed(1), py = (rem) => (padT + ((100 - clampPct(rem)) / 100) * ph).toFixed(1);
@@ -441,22 +455,13 @@
     }).join("");
     host.innerHTML = `<svg viewBox="0 0 ${w} ${h}" role="img" aria-label="Dual-pool quota convergence burndown chart">${grid}<line x1="${px(0)}" y1="${py(100)}" x2="${px(100)}" y2="${py(0)}" stroke="${t.guide}" stroke-dasharray="4 4" />${curves}</svg>`;
   }
-
   function clearResizeWatchers() { if (typeof resizeCleanup === "function") resizeCleanup(); if (typeof pendingCleanup === "function") pendingCleanup(); resizeCleanup = pendingCleanup = null; }
   function disposeChartOnly() { clearResizeWatchers(); if (chartInstance && !chartInstance.isDisposed?.()) chartInstance.dispose?.(); chartInstance = lastNarrow = null; }
   function dispose() { disposeChartOnly(); lastBundle = null; activeWin = "all"; if (V9.state) V9.state.burndownWindow = "all"; V9.LiveQuota?.dispose?.(); }
-
   function syncLegacyButtons(card, doc, win) {
     const btns = card?.querySelectorAll ? Array.from(card.querySelectorAll("[data-v9-bdwin]")) : (doc?.querySelectorAll ? Array.from(doc.querySelectorAll("[data-v9-bdwin]")) : []);
-    btns.forEach((b) => {
-      if (!b) return;
-      if (!boundButtons.has(b) && b.addEventListener) { boundButtons.add(b); b.addEventListener("click", () => setWindowFilter(b.getAttribute?.("data-v9-bdwin") || "all")); }
-      const on = normalizeWindowFilter(b.getAttribute?.("data-v9-bdwin") || "all") === win;
-      b.setAttribute?.("aria-pressed", on ? "true" : "false");
-      b.classList?.toggle?.("is-active", on);
-    });
+    btns.forEach((b) => { if (!b) return; if (!boundButtons.has(b) && b.addEventListener) { boundButtons.add(b); b.addEventListener("click", () => setWindowFilter(b.getAttribute?.("data-v9-bdwin") || "all")); } const on = normalizeWindowFilter(b.getAttribute?.("data-v9-bdwin") || "all") === win; b.setAttribute?.("aria-pressed", on ? "true" : "false"); b.classList?.toggle?.("is-active", on); });
   }
-
   function renderBurndown(bundle) {
     const doc = getDoc(), lqCard = doc?.getElementById?.("v9LiveQuotaCard");
     if (lqCard && V9.LiveQuota?.render) { lastBundle = bundle || null; V9.LiveQuota.render(bundle); return; }
@@ -476,7 +481,6 @@
     const ax = { type: "value", min: 0, max: 100, interval: 25, axisLabel: { color: t.muted, formatter: (v) => `${v}%` }, splitLine: { lineStyle: { color: t.grid, type: "dashed" } } };
     chartInstance.setOption({ animation: false, backgroundColor: "transparent", legend: { show: false }, grid: { left: 48, right: 16, top: 14, bottom: 36, containLabel: false }, xAxis: ax, yAxis: ax, series: visible.map((sr) => ({ id: sr.id, name: sr.label, type: "line", lineStyle: { color: sr.color, width: 2 }, data: sr.points.map((p) => [p.elapsed_pct, p.remaining_pct]) })) }, true);
   }
-
   function setWindowFilter(win) {
     activeWin = normalizeWindowFilter(win);
     if (V9.state) V9.state.burndownWindow = activeWin;
@@ -484,9 +488,8 @@
     if (doc?.getElementById) syncLegacyButtons(doc.getElementById("v9BurndownCard"), doc, activeWin);
     if (tb) renderBurndown(tb);
   }
-
   const api = {
-    renderBurndown, setWindowFilter, dispose, extractBurndownWindows, collectVisibleSeries,
+    renderBurndown, setWindowFilter, dispose, extractBurndownWindows, collectVisibleSeries, splitProjPointsAt20,
     readThemeTokens, THEMES, POOL_HUE_ORDER, clampPct, numOrNull, normalizePoolFilter,
     sanitizeCurvePairs, projectCurveTail, resolvePacerBucket, buildPacerChartOption, computeWindowProjection, renderPacerFallbackSvg,
   };

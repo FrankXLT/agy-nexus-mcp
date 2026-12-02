@@ -132,7 +132,7 @@ def test_v460_four_palettes_charts_seam_and_state_vm(tmp_path: Path) -> None:
         assert f'[data-theme="dark"][data-palette="{pal}"]' in pal_css
     assert pal_css.count("--v9-bar-seam:") >= 8
     charts_js = (V9_DIR / "v9_charts.js").read_text(encoding="utf-8")
-    assert "--v9-bar-seam" in charts_js and "borderWidth: 1" in charts_js
+    assert "--v9-bar-seam" in charts_js and "borderWidth: 0" in charts_js
 
     script = f"""
 const fs = require("fs"), vm = require("vm");
@@ -325,6 +325,7 @@ const projSteps = V9.Burndown.computeWindowProjection("5h", pacer, bundle, "step
 const projTokens = V9.Burndown.computeWindowProjection("7d", pacer, bundle, "tokens", "all");
 const projCost = V9.Burndown.computeWindowProjection("7d", pacer, bundle, "cost", "google");
 const opt5 = V9.Burndown.buildPacerChartOption("5h", pacer, bundle, {{ metric: "steps", poolFilter: "all" }});
+const opt7All = V9.Burndown.buildPacerChartOption("7d", pacer, bundle, {{ metric: "cost", poolFilter: "all" }});
 const optSolo = V9.Burndown.buildPacerChartOption("7d", pacer, bundle, {{ metric: "cost", poolFilter: "google" }});
 V9.LiveQuota.render(bundle);
 V9.LiveQuota.setPoolFilter("google", true);
@@ -337,7 +338,8 @@ console.log(JSON.stringify({{
   bundleCards: (bundleHtml.match(/class="va-kpi-gauge-card v9-kpi-card"/g) || []).length,
   stepsFmt: projSteps.metricValueFmt, tokensFmt: projTokens.metricValueFmt, costFmt: projCost.metricValueFmt,
   g5State: projSteps.pools.google.state, p5State: projSteps.pools.partner.state, p7Early: projTokens.pools.partner.earlyRefill,
-  opt5Series: opt5.series.length, optSoloSeries: optSolo.series.length,
+  opt7AllSeries: opt7All.series.length, optSoloSeries: optSolo.series.length,
+  soloGoogleOnly: optSolo.series.every((s) => String(s.id || "").startsWith("google_")),
   soloHtml, unmutedHtml,
 }}));
 """
@@ -349,11 +351,13 @@ console.log(JSON.stringify({{
         assert lbl in out["bootHtml"] and lbl in out["bundleHtml"]
     assert "steps" in out["stepsFmt"] and "tok" in out["tokensFmt"] and out["costFmt"].startswith(("$", "~$"))
     assert out["g5State"] == "COLD_START" and out["p5State"] == "STANDBY" and out["p7Early"] is True
-    assert out["opt5Series"] > out["optSoloSeries"]
+    assert out["opt7AllSeries"] > out["optSoloSeries"] and out["soloGoogleOnly"] is True
     assert "520 tools" in out["bootHtml"] and "75% cached" in out["bootHtml"] and "G 100%" in out["bootHtml"]
     assert 'data-v9-pool-filter="google" aria-pressed="true"' in out["soloHtml"]
-    assert 'data-v9-pool-filter="partner" aria-pressed="false"' in out["soloHtml"]
-    assert 'data-v9-pool-filter="all" aria-pressed="true"' in out["unmutedHtml"]
+    assert 'is-muted" role="button" tabindex="0" data-v9-pool-filter="partner" aria-pressed="false"' in out["soloHtml"]
+    assert "is-muted" not in out["unmutedHtml"]
+    assert 'data-v9-pool-filter="all"' not in out["unmutedHtml"]
+    assert 'data-v9-pool-filter="google" aria-pressed="false"' in out["unmutedHtml"]
 
 
 def test_v460_sentinel_regression_fixes(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:

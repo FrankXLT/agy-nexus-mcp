@@ -424,14 +424,14 @@ const bundleLow18 = JSON.parse(JSON.stringify(bundleCoolAndWarm));
 bundleLow18.quota_and_pools.pools.google.bucket_5h.used_pct = 82.0;
 bundleLow18.quota_and_pools.pools.google.bucket_5h.remaining_pct = 18.0;
 LQ.render(bundleLow18);
-assert.ok(liveQuotaCard.innerHTML.includes(">NEAR LIMIT<") && liveQuotaCard.innerHTML.includes('data-state="fault"'));
+assert.ok(!liveQuotaCard.innerHTML.includes("NEAR LIMIT") && liveQuotaCard.attrs["data-state"] === "warn" && liveQuotaCard.innerHTML.includes("#B91C1C"));
 assertNoLegacyPacing(liveQuotaCard.innerHTML);
 
 const bundleNear = JSON.parse(JSON.stringify(bundleCoolAndWarm));
 bundleNear.quota_and_pools.pools.google.bucket_5h.used_pct = 94.0;
 bundleNear.quota_and_pools.pools.google.bucket_5h.remaining_pct = 6.0;
 LQ.render(bundleNear);
-assert.ok(liveQuotaCard.innerHTML.includes(">NEAR LIMIT<") && liveQuotaCard.innerHTML.includes('data-state="fault"'));
+assert.ok(!liveQuotaCard.innerHTML.includes("NEAR LIMIT") && liveQuotaCard.attrs["data-state"] === "warn" && liveQuotaCard.innerHTML.includes("#B91C1C"));
 assertNoLegacyPacing(liveQuotaCard.innerHTML);
 
 const bundleCachedOff = JSON.parse(JSON.stringify(bundleCoolAndWarm));
