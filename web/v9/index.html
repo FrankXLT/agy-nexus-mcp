@@ -36,7 +36,7 @@
     })();
   </script>
   <!-- AGY_BUNDLE_CSS -->
-  <link rel="stylesheet" href="/web/v9/dist/v9_studio_css.951b5acc.min.css?v=4.4.0" />
+  <link rel="stylesheet" href="/web/v9/dist/v9_studio_css.df859949.min.css?v=4.9.0" />
   <!-- /AGY_BUNDLE_CSS -->
 </head>
 <body>
@@ -47,6 +47,7 @@
     <symbol id="fa-bell" viewBox="0 0 24 24"><path fill="currentColor" d="M12 2a1 1 0 0 1 1 1v1.1A6 6 0 0 1 18 10v3.8l1.7 2.6A1 1 0 0 1 18.9 18H5.1a1 1 0 0 1-.8-1.6L6 13.8V10a6 6 0 0 1 5-5.9V3a1 1 0 0 1 1-1zm2.8 17.5a3 3 0 0 1-5.6 0h5.6z"/></symbol>
     <symbol id="fa-circle-info" viewBox="0 0 24 24"><path fill="currentColor" d="M12 2a10 10 0 1 0 0 20 10 10 0 0 0 0-20zm0 4.8a1.2 1.2 0 1 1 0 2.4 1.2 1.2 0 0 1 0-2.4zm1.5 10.2h-3a1 1 0 1 1 0-2h.5v-3h-.5a1 1 0 1 1 0-2H12a1 1 0 0 1 1 1v4h.5a1 1 0 1 1 0 2z"/></symbol>
     <symbol id="fa-key" viewBox="0 0 24 24"><path fill="currentColor" d="M15 3a6 6 0 0 0-5.7 7.8L2 18v3a1 1 0 0 0 1 1h3v-2h2v-2h2v-1.7l2.2-2.2A6 6 0 1 0 15 3zm1.5 4.5a1.5 1.5 0 1 1 0 3 1.5 1.5 0 0 1 0-3z"/></symbol>
+    <symbol id="fa-lock" viewBox="0 0 24 24"><path fill="currentColor" fill-rule="evenodd" d="M7 10V7a5 5 0 0 1 10 0v3h1a2 2 0 0 1 2 2v8a2 2 0 0 1-2 2H6a2 2 0 0 1-2-2v-8a2 2 0 0 1 2-2h1zm2 0h6V7a3 3 0 0 0-6 0v3zm3 4a1.5 1.5 0 1 0 0 3 1.5 1.5 0 0 0 0-3z"/></symbol>
     <symbol id="fa-gear" viewBox="0 0 24 24"><path fill="currentColor" d="M10.4 2.2a1 1 0 0 1 1-.7h1.2a1 1 0 0 1 1 .7l.5 1.8a7 7 0 0 1 1.9.8l1.6-.9a1 1 0 0 1 1.2.2l.8.8a1 1 0 0 1 .2 1.2l-.9 1.6a7 7 0 0 1 .8 1.9l1.8.5a1 1 0 0 1 .7 1v1.2a1 1 0 0 1-.7 1l-1.8.5a7 7 0 0 1-.8 1.9l.9 1.6a1 1 0 0 1-.2 1.2l-.8.8a1 1 0 0 1-1.2.2l-1.6-.9a7 7 0 0 1-1.9.8l-.5 1.8a1 1 0 0 1-1 .7h-1.2a1 1 0 0 1-1-.7l-.5-1.8a7 7 0 0 1-1.9-.8l-1.6.9a1 1 0 0 1-1.2-.2l-.8-.8a1 1 0 0 1-.2-1.2l.9-1.6a7 7 0 0 1-.8-1.9l-1.8-.5a1 1 0 0 1-.7-1v-1.2a1 1 0 0 1 .7-1l1.8-.5a7 7 0 0 1 .8-1.9l-.9-1.6a1 1 0 0 1 .2-1.2l.8-.8a1 1 0 0 1 1.2-.2l1.6.9a7 7 0 0 1 1.9-.8l.5-1.8zM12 8.5a3.5 3.5 0 1 0 0 7 3.5 3.5 0 0 0 0-7z"/></symbol>
   </svg>
   <nav id="v9ShowcaseBar" class="v9-showcase-bar hidden" aria-label="Project site navigation">
@@ -154,12 +155,10 @@
             <span id="v9NoticeBadge" class="v9-notice-badge hidden">0</span>
           </button>
           <div id="v9NoticePopover" class="v9-notice-popover hidden" role="region" aria-label="Active notices">
-            <div class="v9-notice-pop-hdr">
-              <span class="v9-pop-label">Notices</span>
-              <button type="button" id="v9NoticeDismissAllBtn" class="v9-ghost-btn v9-ghost-btn-sm">Dismiss all</button>
-            </div>
+            <div class="v9-notice-pop-hdr"><span class="v9-pop-label">Notices</span><button type="button" id="v9NoticeDismissAllBtn" class="v9-ghost-btn v9-ghost-btn-sm">Dismiss all</button></div>
             <div id="v9LiveAlertsHost" class="v9-live-alerts" role="list" aria-label="Live event notifications"></div>
             <div id="v9CatalogAlertHost" class="v9-catalog-alerts"></div>
+            <div id="v9NoticeEmpty" class="v9-notice-empty hidden"><p class="v9-notice-empty-txt">No unread alerts</p><button type="button" id="v9NoticeSettingsBtn" class="v9-nav-btn">Notification Settings</button></div>
           </div>
         </div>
         <button type="button" id="v9AboutBtn" class="v9-ghost-btn v9-util-btn" aria-label="About and help" aria-haspopup="dialog" aria-controls="v9AboutDialog" title="About and help">
@@ -167,7 +166,7 @@
           <span id="v9UpdateDot" class="v9-update-dot hidden" aria-hidden="true"></span>
         </button>
         <button type="button" id="v9SettingsBtn" class="v9-ghost-btn v9-util-btn" aria-label="Settings" aria-haspopup="dialog" aria-controls="v9SettingsDialog" title="Settings"><svg class="v9-ico" aria-hidden="true"><use href="#fa-gear" /></svg></button>
-        <button type="button" id="v9LockBtn" class="v9-ghost-btn v9-util-btn hidden" aria-label="Lock workstation" title="Lock workstation"><svg class="v9-ico" aria-hidden="true"><use href="#fa-key" /></svg></button>
+        <button type="button" id="v9LockBtn" class="v9-ghost-btn v9-util-btn hidden" aria-label="Lock workstation" title="Lock workstation"><svg class="v9-ico" aria-hidden="true"><use href="#fa-lock" /></svg></button>
       </div>
     </div>
   </header>
@@ -188,7 +187,7 @@
       <div id="v9RelayLockedCard" class="v9-relay-locked-wrap hidden"></div>
     </section>
     <!-- AGY_BUNDLE_AUTH -->
-    <script src="/web/v9/dist/v9_auth_boot.a1ba048a.min.js?v=4.4.0"></script>
+    <script src="/web/v9/dist/v9_auth_boot.a1ba048a.min.js?v=4.9.0"></script>
     <!-- /AGY_BUNDLE_AUTH -->
 
     <div id="v9AppShell" class="v9-app-shell hidden">
@@ -199,12 +198,12 @@
           <div id="v9KpiGrid" class="va-kpi-gauge-grid" aria-label="Operational key metrics"></div>
 
           <article id="v9LiveQuotaCard" class="va-card v9-card v9-lq-card" aria-labelledby="v9LiveQuotaTitle"></article>
+          <article id="v9EfficiencyCard" class="va-card v9-card v9-eff-card" aria-labelledby="v9EfficiencyTitle"></article>
 
           <section class="v9-card" aria-labelledby="v9HeatHeading">
             <div class="v9-card-head"><h2 id="v9HeatHeading" class="v9-card-title">Activity Heatmap</h2><div class="v9-analytics-bar-grp"><span id="v9HeatSummary" class="v9-card-sub"></span><button type="button" id="v9HeatWeeksBtn" class="v9-ghost-btn v9-ghost-btn-sm hidden">26w / 53w</button></div></div>
             <div id="v9HeatHost" class="v9-heat-outer"></div>
           </section>
-          <article id="v9EfficiencyCard" class="va-card v9-card v9-eff-card" aria-labelledby="v9EfficiencyTitle"></article>
           <div class="v9-daily-stack" id="v9DailyStack" data-plot-align="daily-column" aria-label="Daily workload timelines">
             <article id="v9ModelCard" class="va-card v9-card" aria-labelledby="v9ModelPlotTitle">
               <div class="v9-card-head"><div class="v9-analytics-bar-grp"><h2 id="v9ModelPlotTitle" class="v9-card-title">Model Workload <span id="v9ModelCadenceTag" class="v9-cadence-tag">(Daily)</span></h2>
@@ -458,8 +457,8 @@
     <div class="v9-dialog-body v9-about-body">
       <div class="v9-about-banner">
         <div class="v9-version-pair">
-          <span class="v9-version-chip">Installed <span id="v9AboutInstalled">4.4.0</span></span>
-          <span class="v9-version-chip">Latest <span id="v9AboutLatest">4.4.0</span></span>
+          <span class="v9-version-chip">Installed <span id="v9AboutInstalled">4.9.0</span></span>
+          <span class="v9-version-chip">Latest <span id="v9AboutLatest">4.9.0</span></span>
           <span id="v9AboutBadge" class="v9-update-badge">Up to Date</span>
         </div>
         <button type="button" id="v9AboutRefreshBtn" class="v9-nav-btn">Check for Updates</button>
@@ -482,17 +481,16 @@
         <div id="v9MetricGlossary" class="v9-glossary-grid"></div>
       </section>
     </div>
-    <div class="v9-dialog-ftr"><button type="button" id="v9AboutDoneBtn" class="v9-nav-btn v9-btn-primary">Done</button></div>
   </dialog>
 
   <div id="v9SortStatus" class="v9-sr-only" role="status" aria-live="polite"></div>
   <div id="v9Toast" class="v9-toast hidden" role="status" aria-live="polite"></div>
 
   <!-- AGY_BUNDLE_DEFER -->
-  <script src="/web/v9/dist/v9_vendor.6e33bb74.min.js?v=4.4.0" defer></script>
-  <script src="/web/demo_snapshot.js?v=4.4.0" defer></script>
-  <script src="/web/v9/dist/v9_gallery_tools.cc494492.min.js?v=4.4.0" defer></script>
-  <script src="/web/v9/dist/v9_studio_js.258924cc.min.js?v=4.4.0" defer></script>
+  <script src="/web/v9/dist/v9_vendor.6e33bb74.min.js?v=4.9.0" defer></script>
+  <script src="/web/demo_snapshot.js?v=4.9.0" defer></script>
+  <script src="/web/v9/dist/v9_gallery_tools.cc494492.min.js?v=4.9.0" defer></script>
+  <script src="/web/v9/dist/v9_studio_js.111e6b52.min.js?v=4.9.0" defer></script>
   <!-- /AGY_BUNDLE_DEFER -->
 </body>
 </html>

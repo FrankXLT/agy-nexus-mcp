@@ -472,9 +472,9 @@
     };
     const isNear = inspectPools.some((pk) => hasPoolBucketBelow(pk, 20));
     const isLow = !isNear && inspectPools.some((pk) => hasPoolBucketBelow(pk, 25));
-    const isStale = stateCode === "STALE", isOff = stateCode === "IDE_OFFLINE" || lq.ls_alive === false;
-    let pillHtml = "OK", pillAria = "", pillState = "nominal", pillCls = "v9-qr-pill is-ok", cardState = "nominal";
-    if (!hasG || (isOff && !lq.is_fresh)) {
+    const isDemo = Boolean(V9.state && V9.state.demoMode), isStale = !isDemo && stateCode === "STALE", isOff = !isDemo && (stateCode === "IDE_OFFLINE" || lq.ls_alive === false);
+    let pillHtml = isDemo ? "DEMO" : "OK", pillAria = isDemo ? "Demo snapshot preview" : "", pillState = isDemo ? "demo" : "nominal", pillCls = isDemo ? "v9-qr-pill is-demo" : "v9-qr-pill is-ok", cardState = "nominal";
+    if (!isDemo && (!hasG || (isOff && !lq.is_fresh))) {
       pillAria = ageShort ? `IDE OFFLINE · ${ageShort}` : "IDE OFFLINE";
       pillHtml = ageShort ? `<span class="v9-off-pfx">IDE </span>OFFLINE · ${V9.escHtml(ageShort)}` : `<span class="v9-off-pfx">IDE </span>OFFLINE`;
       pillState = "muted"; pillCls = "v9-qr-pill";

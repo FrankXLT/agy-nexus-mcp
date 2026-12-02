@@ -34,7 +34,7 @@
 | Bundle *(if `web/v9/*.js` touched)* | `python3 scripts/build_web_bundles.py` | Rebuild `web/v9/dist/` |
 | Visual *(if `web/` touched)* | `verify_visual_contract.py --matrix` | `390px`, `860px`, `1440px` light/dark |
 | Closeout (`flash-auditor`) | `uv run --with pytest --with pytest-asyncio pytest` | Full suite + MCP Token Gate |
-| Self-Tests | `python3 ag_bridge.py --self-test` & `python3 -m agy_nexus.tools_praxis --self-test` | Both Nexus (15) & Praxis (11) |
+| Self-Tests | `python3 ag_bridge.py --self-test` & `python3 -m agy_nexus.tools_praxis --self-test` | Both Nexus (15) & Praxis (13) |
 
 ## 6. Git Bounds & Known Gotchas
 - **Git Bounds:** Target branch `<branch>`, commit scope `<checkpoint>`, zero unrelated unstaged churn, `0` leaked secrets/LAN IPs/user paths.

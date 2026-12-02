@@ -160,7 +160,7 @@
   }
 
   const getDemoBounds = (timeframe, mode, offset) => resolveDemoSnapshotSpec(timeframe, mode, offset);
-  const getDemoWorkspaceTree = () => (window.DEMO_SNAPSHOT?.workspace_tree ? cloneJson(window.DEMO_SNAPSHOT.workspace_tree) : { ok: true, version: "4.4.0", queue: { staged_count: 0, tickets: [] }, projects: [] });
+  const getDemoWorkspaceTree = () => (window.DEMO_SNAPSHOT?.workspace_tree ? cloneJson(window.DEMO_SNAPSHOT.workspace_tree) : { ok: true, version: "4.9.0", queue: { staged_count: 0, tickets: [] }, projects: [] });
   const getDemoSessionBucket = (sessionId) => (V9.DemoDocs ? V9.DemoDocs.getDemoSessionBucket(sessionId, V9.state.wsTree || getDemoWorkspaceTree()) : Promise.resolve({ ok: true, conversation_id: sessionId || "demo-session", artifacts: [], uploads: [], visual_artifacts: [], repo_visual_assets: [] }));
   const getDemoDocFile = (relPath, bucket) => (V9.DemoDocs ? V9.DemoDocs.getDemoDocFile(relPath, bucket) : Promise.resolve({ ok: true, rel_path: relPath || "session-summary.md", content: "", raw_content: "", size: 0 }));
 

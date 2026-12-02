@@ -445,7 +445,7 @@ def read_quota_snapshot(
 
 
 def probe_or_read_quota_snapshot(
-    bg_dir: Path | None, *, allow_subprocess: bool = True, write_if_live: bool = False,
+    bg_dir: Path | None, *, allow_subprocess: bool = True, write_if_live: bool = True,
     max_stale_seconds: int = DEFAULT_MAX_STALE_SECONDS, now_epoch: float | None = None,
 ) -> dict[str, Any]:
     """Try live loopback LS probe first (host), falling back transparently to host snapshot (Docker/CLI)."""
@@ -466,7 +466,7 @@ def probe_or_read_quota_snapshot(
 
 def enrich_quota_and_pools(
     pools_out: dict[str, dict[str, Any]], *, bg_dir: Path | None = None,
-    allow_subprocess: bool = True, write_if_live: bool = False, now_epoch: float | None = None,
+    allow_subprocess: bool = True, write_if_live: bool = True, now_epoch: float | None = None,
 ) -> dict[str, Any]:
     """Attach live or snapshot 5h/weekly quota buckets and freshness metadata into pools_out; return live_quota dict."""
     snap = probe_or_read_quota_snapshot(bg_dir, allow_subprocess=allow_subprocess, write_if_live=write_if_live, now_epoch=now_epoch)

@@ -31,13 +31,13 @@
       const inner = val.installed_version || val.installed || val.current || val.version || val.latest_version || val.latest_tag || val.remote;
       if (typeof inner === "string" && inner.trim()) return inner.trim();
     }
-    return fallback || "4.4.0";
+    return fallback || "4.9.0";
   }
 
   function buildFallbackRelease() {
     const st = getState(), ch = st.bundle && st.bundle.code_health ? st.bundle.code_health : null;
     const rawVer = ch && (ch.version || ch.github_version || ch.server_version);
-    const ver = unwrapVersion(rawVer, "4.4.0").replace(/^v/i, "");
+    const ver = unwrapVersion(rawVer, "4.9.0").replace(/^v/i, "");
     const rawLatest = (rawVer && typeof rawVer === "object" && (rawVer.latest_tag || rawVer.latest_version || rawVer.remote)) || ver;
     const latestStr = String(rawLatest).trim();
     return {
@@ -155,7 +155,7 @@
   }
 
   function renderVersionSummary(meta) {
-    const installed = unwrapVersion(meta && meta.installed_version, "4.4.0").replace(/^v/i, "");
+    const installed = unwrapVersion(meta && meta.installed_version, "4.9.0").replace(/^v/i, "");
     const rawLatest = (meta && (meta.latest_tag || meta.latest_version)) ? unwrapVersion(meta.latest_tag || meta.latest_version, installed) : installed;
     const latest = /^v/i.test(rawLatest) ? rawLatest : `v${rawLatest}`;
     const instEl = getEl("v9AboutInstalled") || getEl("v9AboutInstalledVersion");
@@ -342,7 +342,7 @@
     bindOnce(openBtn, "click", () => openDialog(openBtn));
     const dlg = getEl("v9AboutDialog");
     if (!dlg) return;
-    [getEl("v9AboutCloseBtn"), getEl("v9AboutDoneBtn"), ...qsa(dlg, "[data-v9-close-about], [data-close-dialog]")].forEach((b) => bindOnce(b, "click", () => closeDialog(true)));
+    [getEl("v9AboutCloseBtn"), ...qsa(dlg, "[data-v9-close-about], [data-close-dialog]")].forEach((b) => bindOnce(b, "click", () => closeDialog(true)));
     bindOnce(getEl("v9AboutRefreshBtn"), "click", handleRefresh);
     bindOnce(getEl("v9AboutCopyCmdBtn"), "click", handleCopyCmd);
     if (boundEls.has(dlg)) return;

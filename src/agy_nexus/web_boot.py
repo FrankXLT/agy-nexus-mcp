@@ -12,7 +12,7 @@ import anyio
 from agy_nexus import __version__, code_health, release_poller
 from agy_nexus.error_telemetry import CACHE_VERSION as ERROR_CACHE_VERSION, CANCELED_CATEGORY, CATEGORY_KEYS, build_error_summary
 from agy_nexus.hygiene import resolve_source_repo_root
-from agy_nexus.ls_quota_probe import read_quota_snapshot
+from agy_nexus.ls_quota_probe import probe_or_read_quota_snapshot
 from agy_nexus.model_pricing import get_model_specs_map
 from agy_nexus.quota_history import build_pacer_response, build_quota_bins_response
 from agy_nexus.stats_aggregator import load_db_conversations
@@ -301,7 +301,7 @@ def _read_disk_error_counts(bg_dir: Path | None, s_iso: str, e_iso: str) -> dict
 
 
 def _read_fast_kpis_and_errors(bg_dir: Path | None, warm_bundle: dict[str, Any] | None, quota_src: dict[str, Any] | None = None) -> tuple[dict[str, Any], dict[str, int]]:
-    q_eff = quota_src if isinstance(quota_src, dict) else ((warm_bundle.get("quota_and_pools") or {}) if isinstance(warm_bundle, dict) else (read_quota_snapshot(Path(bg_dir)) if bg_dir else {}))
+    q_eff = quota_src if isinstance(quota_src, dict) else ((warm_bundle.get("quota_and_pools") or {}) if isinstance(warm_bundle, dict) else (probe_or_read_quota_snapshot(Path(bg_dir), write_if_live=True) if bg_dir else {}))
     q_dict = q_eff if isinstance(q_eff, dict) else {}
     if isinstance(warm_bundle, dict):
         k, es = warm_bundle.get("kpis") or warm_bundle.get("summary") or {}, warm_bundle.get("error_summary") or {}
@@ -367,7 +367,7 @@ def build_boot_summary_payload(
     from agy_nexus.config import AGY_BG_DIR, AGY_DATA_DIR
 
     eff_data, eff_bg = (Path(data_dir) if data_dir is not None else AGY_DATA_DIR), (Path(bg_dir) if bg_dir is not None else AGY_BG_DIR)
-    quota_src = (warm_bundle.get("quota_and_pools") or {}) if isinstance(warm_bundle, dict) else read_quota_snapshot(eff_bg)
+    quota_src = (warm_bundle.get("quota_and_pools") or {}) if isinstance(warm_bundle, dict) else probe_or_read_quota_snapshot(eff_bg, write_if_live=True)
     kpis_summary, err_summary = _read_fast_kpis_and_errors(eff_bg, warm_bundle, quota_src=quota_src if isinstance(quota_src, dict) else {})
     quota_summary = _extract_quota_summary(quota_src if isinstance(quota_src, dict) else {})
     active_model, version_info = _build_active_model_meta(eff_data, warm_bundle), _read_local_release_info(eff_bg, warm_bundle)
@@ -404,14 +404,14 @@ async def _send_boot_json(send: Any, req_headers: list[tuple[bytes, bytes]], sta
 
 async def handle_quota_pacer_request(req_headers: list[tuple[bytes, bytes]], bg_dir: Path, send: Any, method: str = "GET") -> bool:
     """Handle /web/api/quota/pacer returning active pace curves, ideal curve, and closed cycles."""
-    payload = await anyio.to_thread.run_sync(lambda: {"ok": True, **build_pacer_response(bg_dir, snapshot=read_quota_snapshot(bg_dir))})
+    payload = await anyio.to_thread.run_sync(lambda: {"ok": True, **build_pacer_response(bg_dir, snapshot=probe_or_read_quota_snapshot(bg_dir, write_if_live=True))})
     await _send_boot_json(send, req_headers, 200, payload, method=method)
     return True
 
 
 async def handle_quota_bins_request(req_headers: list[tuple[bytes, bytes]], bg_dir: Path, send: Any, method: str = "GET") -> bool:
     """Handle /web/api/quota/bins returning 10%-bucketed and time-bucketed min/avg/max remaining curves."""
-    payload = await anyio.to_thread.run_sync(lambda: {"ok": True, **build_quota_bins_response(bg_dir, snapshot=read_quota_snapshot(bg_dir))})
+    payload = await anyio.to_thread.run_sync(lambda: {"ok": True, **build_quota_bins_response(bg_dir, snapshot=probe_or_read_quota_snapshot(bg_dir, write_if_live=True))})
     await _send_boot_json(send, req_headers, 200, payload, method=method)
     return True
 

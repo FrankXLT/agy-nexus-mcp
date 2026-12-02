@@ -152,19 +152,10 @@
     return `<div class="v9-cat-banner" data-tone="warn" data-notice-key="${esc(noticeKey)}" role="status" aria-live="polite"><div class="v9-cat-banner-msg"><span class="v9-cat-tag">Unmapped Code</span><span class="v9-cat-title">${esc(msg)}</span><span class="v9-cat-detail">Fallback pricing applied until mapped in Price Book.</span></div><div class="v9-cat-actions">${linkHtml}${dismissBtnHtml(noticeKey)}</div></div>`;
   }
 
-  const MODEL_NAMES = {
-    claude_sonnet_5_5: "Claude Sonnet 5.5", claude_opus_5_5: "Claude Opus 5.5",
-    gemini_4_hydrogen: "Gemini 4 Hydrogen", hydrogen: "Gemini 4 Hydrogen",
-    gemini_4_carbon: "Gemini 4 Carbon", carbon: "Gemini 4 Carbon",
-    gemini_4_neon: "Gemini 4 Neon", neon: "Gemini 4 Neon",
-    gemini_4_argon: "Gemini 4 Argon", argon: "Gemini 4 Argon",
-    flash_3_8: "Gemini 3.8 Flash", gpt_oss_120b: "GPT-OSS 120B",
-  };
+  const MODEL_NAMES = { claude_sonnet_5_5: "Claude Sonnet 5.5", claude_opus_5_5: "Claude Opus 5.5", gemini_4_hydrogen: "Gemini 4 Hydrogen", hydrogen: "Gemini 4 Hydrogen", gemini_4_carbon: "Gemini 4 Carbon", carbon: "Gemini 4 Carbon", gemini_4_neon: "Gemini 4 Neon", neon: "Gemini 4 Neon", gemini_4_argon: "Gemini 4 Argon", argon: "Gemini 4 Argon", flash_3_8: "Gemini 3.8 Flash", gpt_oss_120b: "GPT-OSS 120B" };
   const MODEL_SNAKE_RE = /(^|[^\w-])(claude_(?:sonnet|opus)_5_5|gemini_4_(?:hydrogen|carbon|neon|argon)|flash_3_8|gpt_oss_120b)(?![\w-])/gi;
   const MODEL_BARE_RE = /(^|[^\w-])(hydrogen|carbon|neon|argon)(?![\w-])/g;
-  const humanizeModelKeys = (s) => String(s || "")
-    .replace(MODEL_SNAKE_RE, (_, p, k) => `${p}${MODEL_NAMES[k.toLowerCase()] || k}`)
-    .replace(MODEL_BARE_RE, (_, p, k) => `${p}${MODEL_NAMES[k] || k}`);
+  const humanizeModelKeys = (s) => String(s || "").replace(MODEL_SNAKE_RE, (_, p, k) => `${p}${MODEL_NAMES[k.toLowerCase()] || k}`).replace(MODEL_BARE_RE, (_, p, k) => `${p}${MODEL_NAMES[k] || k}`);
 
   function formatCalibratorAlertTag(al) {
     const code = String(al?.code || "").trim().toUpperCase();
@@ -215,28 +206,28 @@
     }
   }
 
+  const isAppUnlocked = () => Boolean(V9.state && (V9.state.passphrase || V9.state.sessionUnlocked || V9.state.demoMode));
+
   function openPopover() {
     const pop = getEl("v9NoticePopover");
     if (!pop) return;
-    pop.classList?.remove?.("hidden");
-    getEl("v9NoticeBtn")?.setAttribute?.("aria-expanded", "true");
-    positionPopover();
+    updateNoticeChrome(); pop.classList?.remove?.("hidden"); getEl("v9NoticeBtn")?.setAttribute?.("aria-expanded", "true"); positionPopover();
   }
 
   function closePopover(restoreFocus) {
     const pop = getEl("v9NoticePopover"), btn = getEl("v9NoticeBtn");
     const wasOpen = Boolean(pop && !pop.classList?.contains?.("hidden"));
-    if (wasOpen) {
-      pop.classList?.add?.("hidden");
-      pop.style?.removeProperty?.("inset-inline-start"); pop.style?.removeProperty?.("inset-inline-end");
-    }
+    if (wasOpen) { pop.classList?.add?.("hidden"); pop.style?.removeProperty?.("inset-inline-start"); pop.style?.removeProperty?.("inset-inline-end"); }
     btn?.setAttribute?.("aria-expanded", "false");
     if (wasOpen && restoreFocus && typeof btn?.focus === "function") btn.focus();
   }
 
-  function togglePopover() {
-    const pop = getEl("v9NoticePopover");
-    if (pop) { if (pop.classList?.contains?.("hidden")) openPopover(); else closePopover(false); }
+  function togglePopover() { const pop = getEl("v9NoticePopover"); if (pop) { if (pop.classList?.contains?.("hidden")) openPopover(); else closePopover(false); } }
+
+  function openNotificationSettings() {
+    closePopover(false);
+    const trigger = getEl("v9NoticeBtn") || null, fn = V9.Settings?.activateSettingsTab || V9.activateSettingsTab;
+    if (typeof fn === "function") fn("notifications", trigger); else V9.Settings?.openDialog?.("notifications", trigger);
   }
 
   function updateNoticeChrome(count) {
@@ -244,38 +235,30 @@
     const wrap = getEl("v9NoticeWrap"), btn = getEl("v9NoticeBtn"), badge = getEl("v9NoticeBadge"), pop = getEl("v9NoticePopover");
     const n = catalogCount + liveCount;
     if (badge) { badge.textContent = n > 99 ? "99+" : String(n); badge.classList?.toggle?.("hidden", n === 0); }
-    if (wrap) wrap.classList?.toggle?.("hidden", n === 0);
-    if (n === 0) closePopover(false);
-    else if (pop && !pop.classList?.contains?.("hidden")) positionPopover();
+    if (wrap) wrap.classList?.toggle?.("hidden", !isAppUnlocked());
+    getEl("v9NoticeDismissAllBtn")?.classList?.toggle?.("hidden", n === 0);
+    getEl("v9NoticeEmpty")?.classList?.toggle?.("hidden", n > 0);
+    if (btn) btn.setAttribute?.("aria-label", n > 0 ? `Workspace notices (${n} unread)` : "Workspace notices");
+    if (pop && !pop.classList?.contains?.("hidden")) positionPopover();
     if (btn && pop) btn.setAttribute?.("aria-expanded", pop.classList?.contains?.("hidden") ? "false" : "true");
   }
 
-  function setLiveCount(n) {
-    liveCount = Math.max(0, Number(n) || 0);
-    updateNoticeChrome();
-  }
-
-  function dismissNotice(key) {
-    if (!key) return;
-    const set = loadDismissedSet(); set.add(String(key)); saveDismissedSet(set); refreshUi();
-  }
+  function setLiveCount(n) { liveCount = Math.max(0, Number(n) || 0); updateNoticeChrome(); }
+  function dismissNotice(key) { if (!key) return; const set = loadDismissedSet(); set.add(String(key)); saveDismissedSet(set); refreshUi(); }
 
   function dismissAllNotices() {
     if (activeNoticeKeys.length) { const set = loadDismissedSet(); activeNoticeKeys.forEach((k) => set.add(k)); saveDismissedSet(set); }
-    liveCount = 0;
-    const liveP = V9.Notifications?.dismissAllLive?.();
+    liveCount = 0; const liveP = V9.Notifications?.dismissAllLive?.();
     if (liveP && typeof liveP.catch === "function") liveP.catch(() => {});
     closePopover(false); refreshUi();
   }
 
   function bindEvents() {
-    [["v9NoticeBtn", togglePopover], ["v9NoticeDismissAllBtn", dismissAllNotices]].forEach(([id, fn]) => {
+    [["v9NoticeBtn", togglePopover], ["v9NoticeDismissAllBtn", dismissAllNotices], ["v9NoticeSettingsBtn", openNotificationSettings]].forEach(([id, fn]) => {
       const el = getEl(id);
-      if (el && el.dataset?.v9Bound !== "1") {
-        if (el.dataset) el.dataset.v9Bound = "1";
-        el.addEventListener?.("click", (e) => { e?.stopPropagation?.(); fn(); });
-      }
+      if (el && el.dataset?.v9Bound !== "1") { if (el.dataset) el.dataset.v9Bound = "1"; el.addEventListener?.("click", (e) => { e?.stopPropagation?.(); fn(); }); }
     });
+    updateNoticeChrome();
     if (eventsBound) return;
     eventsBound = true;
     if (typeof document !== "undefined" && typeof document.addEventListener === "function") {
@@ -286,18 +269,12 @@
   }
 
   function reset() {
-    activeBundle = null; activeSync = null; activeNoticeKeys = []; lastCheckedKey = ""; reloadBundleCb = null; memDismissed = new Set();
-    catalogCount = 0; liveCount = 0;
-    closePopover(false); updateNoticeChrome(0);
-    const dlg = getEl("v9CatalogDiffDialog");
-    if (dlg && dlg.open) dlg.close();
+    activeBundle = null; activeSync = null; activeNoticeKeys = []; lastCheckedKey = ""; reloadBundleCb = null; memDismissed = new Set(); catalogCount = 0; liveCount = 0;
+    closePopover(false); updateNoticeChrome(0); const dlg = getEl("v9CatalogDiffDialog"); if (dlg && dlg.open) dlg.close();
   }
 
   function buildPreviewBundle(bundle) {
-    const sync = Object.assign({
-      _preview: true, effective_revision: 2, upstream_revision: 3, bundled_revision: 2, update_available: true, override_active: false,
-      diff: { revision_from: 2, revision_to: 3, updated_at: "2026-12-01", rate_changes: [{ model_key: "carbon", label: "Gemini 4 Carbon", effective_from: "2026-12-01", old_in: 2e6, old_out: 10e6, new_in: 4e6, new_out: 20e6 }], api_changes: [], new_models: [], ide_lock_violations: [], summary_lines: ["$ Gemini 4 Carbon: $2.00/$10.00 -> $4.00/$20.00 per 1M"] },
-    }, (bundle && bundle.catalog_sync) || {});
+    const sync = Object.assign({ _preview: true, effective_revision: 2, upstream_revision: 3, bundled_revision: 2, update_available: true, override_active: false, diff: { revision_from: 2, revision_to: 3, updated_at: "2026-12-01", rate_changes: [{ model_key: "carbon", label: "Gemini 4 Carbon", effective_from: "2026-12-01", old_in: 2e6, old_out: 10e6, new_in: 4e6, new_out: 20e6 }], api_changes: [], new_models: [], ide_lock_violations: [], summary_lines: ["$ Gemini 4 Carbon: $2.00/$10.00 -> $4.00/$20.00 per 1M"] } }, (bundle && bundle.catalog_sync) || {});
     sync._preview = true; sync.update_available = true; sync.upstream_revision = Math.max(3, Number(sync.effective_revision || 2) + 1);
     const unmapped = (bundle && Array.isArray(bundle.unmapped_models) && bundle.unmapped_models.length) ? bundle.unmapped_models : [{ id: "MODEL_PLACEHOLDER_M610", steps: 4, tokens: 1200 }];
     return Object.assign({}, bundle || {}, { catalog_sync: sync, unmapped_models: unmapped, unmapped_issue_url: (bundle && bundle.unmapped_issue_url) || "https://github.com/FrankXLT/agy-nexus-mcp/issues/new?title=Unmapped%20M610" });

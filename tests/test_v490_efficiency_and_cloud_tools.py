@@ -436,3 +436,50 @@ def test_v490_wire_schemas_handoff_templates_and_static_ui_hygiene() -> None:
     assert not _EMOJI_RE.search(eff_js)
     assert 'id="v9TabRelay"' in index_html and ">Relay<" in index_html
     assert 'id="v9EfficiencyCard"' in index_html
+
+
+def test_v490_part_a_live_quota_and_ui_consistency(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    """Verify live quota persistence defaults, web_boot live probing, demoMode DEMO badge, and v4.9.0 UI layout."""
+    import asyncio, subprocess
+    from agy_nexus import ls_quota_probe, web_boot
+
+    bg = tmp_path / "bg"
+    bg.mkdir()
+    now_iso, fut_iso = "2026-12-02T16:00:00Z", "2026-12-02T20:00:00Z"
+    stale = {"schema_version": 1, "ls_alive": True, "captured_at": "2026-12-01T00:00:00Z", "captured_epoch": 1700000000, "pools": {"google": {"bucket_5h": {"remaining_pct": 62.0, "reset_time": fut_iso}, "bucket_weekly": {"remaining_pct": 62.0, "reset_time": fut_iso}}, "claude": {"bucket_5h": {"remaining_pct": 100.0}, "bucket_weekly": {"remaining_pct": 100.0}}}}
+    (bg / "live_quota_snapshot.json").write_text(json.dumps(stale), encoding="utf-8")
+    live = {"schema_version": 1, "ls_alive": True, "captured_at": now_iso, "last_live_at": now_iso, "captured_epoch": 1796227200, "last_live_epoch": 1796227200, "pools": {"google": {"bucket_5h": {"remaining_pct": 78.0, "reset_time": fut_iso}, "bucket_weekly": {"remaining_pct": 78.0, "reset_time": fut_iso}}, "claude": {"bucket_5h": {"remaining_pct": 100.0}, "bucket_weekly": {"remaining_pct": 100.0}}}}
+    monkeypatch.setattr(ls_quota_probe, "probe_local_language_server", lambda **_kw: json.loads(json.dumps(live)))
+    boot_doc = web_boot.build_boot_summary_payload(data_dir=tmp_path, bg_dir=bg)
+    assert boot_doc["quota_summary"]["google_5h_rem"] == 78.0
+    assert json.loads((bg / "live_quota_snapshot.json").read_text(encoding="utf-8"))["pools"]["google"]["bucket_5h"]["remaining_pct"] == 78.0
+
+    sent: list[dict[str, Any]] = []
+    async def _send(msg: dict[str, Any]) -> None:
+        sent.append(msg)
+
+    (bg / "live_quota_snapshot.json").write_text(json.dumps(stale), encoding="utf-8")
+    assert asyncio.run(web_boot.handle_quota_pacer_request([], bg, _send)) is True
+    assert json.loads((bg / "live_quota_snapshot.json").read_text(encoding="utf-8"))["pools"]["google"]["bucket_5h"]["remaining_pct"] == 78.0
+    (bg / "live_quota_snapshot.json").write_text(json.dumps(stale), encoding="utf-8")
+    assert asyncio.run(web_boot.handle_quota_bins_request([], bg, _send)) is True
+    assert json.loads((bg / "live_quota_snapshot.json").read_text(encoding="utf-8"))["pools"]["google"]["bucket_5h"]["remaining_pct"] == 78.0
+    pacer_json, bins_json = json.loads(sent[1]["body"].decode("utf-8")), json.loads(sent[3]["body"].decode("utf-8"))
+    assert pacer_json["ok"] is True and bins_json["ok"] is True
+    (bg / "live_quota_snapshot.json").write_text(json.dumps(stale), encoding="utf-8")
+    monkeypatch.setattr(cfg, "AGY_BG_DIR", bg)
+    assert telemetry_scanner.get_live_quota_and_pool_status(tmp_path, bg_dir=bg)["live_quota"]["state"] == "LIVE"
+    assert json.loads((bg / "live_quota_snapshot.json").read_text(encoding="utf-8"))["pools"]["google"]["bucket_5h"]["remaining_pct"] == 78.0
+
+    html = (V9_DIR / "index.html").read_text(encoding="utf-8")
+    assert html == (REPO_ROOT / "web" / "index.html").read_text(encoding="utf-8")
+    assert '<symbol id="fa-lock"' in html and '<symbol id="fa-key"' in html
+    assert 'id="v9LockBtn"' in html and 'href="#fa-lock"' in html.split('id="v9LockBtn"', 1)[1].split("</button>", 1)[0]
+    assert "v9AboutDoneBtn" not in html and "v9AboutDoneBtn" not in (V9_DIR / "v9_about_modal.js").read_text(encoding="utf-8")
+    assert 'id="v9NoticeEmpty"' in html and 'id="v9NoticeSettingsBtn"' in html
+    assert html.index('id="v9LiveQuotaCard"') < html.index('id="v9EfficiencyCard"') < html.index('id="v9HeatHeading"')
+
+    vm_js = f"""const fs=require('fs'),vm=require('vm');const ctx={{console,Math,Date,Number,String,Object,Array,JSON,AgyV9:{{state:{{demoMode:true,theme:'white',palette:'maritime'}},Utils:{{}},I18n:{{t:k=>k}},CatalogBanner:{{}},escHtml:s=>String(s)}},document:{{getElementById:()=>null,createElement:()=>({{className:'',style:{{}},dataset:{{}},setAttribute:()=>{{}},appendChild:()=>{{}},addEventListener:()=>{{}}}}),querySelectorAll:()=>[]}}}};ctx.window=ctx;ctx.V9=ctx.AgyV9;vm.createContext(ctx);vm.runInContext(fs.readFileSync({json.dumps(str(V9_DIR / 'v9_quota_cards.js'))},'utf8'),ctx);const st=ctx.AgyV9.QuotaCards.computeOverallQuotaStatus({{quota_and_pools:{{pools:{{google:{{bucket_5h:{{remaining_pct:40}},bucket_weekly:{{remaining_pct:40}}}},claude:{{bucket_5h:{{remaining_pct:100}},bucket_weekly:{{remaining_pct:100}}}}}},live_quota:{{state:'STALE',snapshot_age_seconds:60000,is_fresh:false}}}}}});console.log(JSON.stringify(st));"""
+    res = json.loads(subprocess.check_output(["node", "-e", vm_js], text=True).strip())
+    assert res["pillHtml"] == "DEMO" and res["pillState"] == "demo" and res["isStale"] is False
+

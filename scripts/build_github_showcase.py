@@ -410,7 +410,7 @@ def _extract_demo_oaw_topbar(site_index_path: Path, version: str) -> str:
 
     bar = re.sub(r'<a\b[^>]*data-oaw-tab="(overview|demo)"[^>]*>', _flip_tab, bar)
     assert bar.count('aria-current="page" data-oaw-tab="demo"') == 1
-    return bar.replace("?v=4.4.0", f"?v={version}")
+    return re.sub(r"\?v=4\.\d+\.\d+", f"?v={version}", bar)
 
 
 def _rewrite_demo_index_for_static(html_text: str) -> str:

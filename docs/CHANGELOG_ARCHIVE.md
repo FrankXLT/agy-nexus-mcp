@@ -1,6 +1,6 @@
 # Changelog Archive (`v1.0.0` – `v3.0.0`)
 
-Historical release notes prior to `v3.0.1` (including the `v3.0.0` Overwatch & Workspace release). See [`CHANGELOG.md`](../CHANGELOG.md) for `v3.0.1` through `v4.4.0+`.
+Historical release notes prior to `v3.0.1` (including the `v3.0.0` Overwatch & Workspace release). See [`CHANGELOG.md`](../CHANGELOG.md) for `v3.0.1` through `v4.9.0+`.
 
 ---
 

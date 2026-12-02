@@ -405,8 +405,11 @@
     if (V9.state?.pacerPoolFilter) poolFilter = normalizeSelectedPool(V9.state.pacerPoolFilter);
     const BD = V9.Burndown || {}, QC = V9.QuotaCards || {};
     const metric = V9.state?.metric || "steps";
-    const status = QC.computeOverallQuotaStatus ? QC.computeOverallQuotaStatus(bundle)
+    let status = QC.computeOverallQuotaStatus ? QC.computeOverallQuotaStatus(bundle)
       : { gPool: {}, pPool: {}, isDimmed: false, isOff: false, hasG: false, pillHtml: "OK", pillAria: "", pillState: "nominal", cardState: "nominal" };
+    if (V9.state?.demoMode) {
+      status = Object.assign({}, status, { isStale: false, isOff: false, isDimmed: false, pillHtml: "DEMO", pillAria: "Demo snapshot preview", pillState: "demo", cardState: "nominal" });
+    }
     const pacerDoc = resolvePacerDoc(bundle);
     const tokens = BD.readThemeTokens ? BD.readThemeTokens(doc) : null;
     const proj5 = BD.computeWindowProjection ? BD.computeWindowProjection("5h", pacerDoc, bundle, metric, poolFilter) : { expPct: null, exhaustInLabel: "", metricLabel: "Steps", metricValueFmt: "0 steps", states: {}, pools: { google: {}, partner: {}, api: {} } };

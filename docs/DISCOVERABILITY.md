@@ -1,6 +1,6 @@
-# AGY-Nexus MCP Discoverability & Release Metadata (`v4.4.0`)
+# AGY-Nexus MCP Discoverability & Release Metadata (`v4.9.0`)
 
-This reference holds the ready-to-apply metadata for the **`v4.4.0`** release across GitHub Repository Settings, the Official MCP Registry (`server.json`), Python packaging (`pyproject.toml`), and the static project site.
+This reference holds the ready-to-apply metadata for the **`v4.9.0`** release across GitHub Repository Settings, the Official MCP Registry (`server.json`), Python packaging (`pyproject.toml`), and the static project site.
 
 ---
 
@@ -51,15 +51,15 @@ mcp model-context-protocol mcp-server gemini antigravity-ide claude-code ai-codi
 | Static Interactive Demo | `./demo/` | Relative portfolio switcher route (`https://projects.oaworkbench.org/agy-nexus-mcp/demo/`) |
 | Documentation Hub | `./docs/` | Relative portfolio switcher route (`https://projects.oaworkbench.org/agy-nexus-mcp/docs/`) |
 
-### Manifest Alignment Checklist (`v4.4.0`)
+### Manifest Alignment Checklist (`v4.9.0`)
 
-| File | Field | Target `v4.4.0` Value | Verified State |
+| File | Field | Target `v4.9.0` Value | Verified State |
 | :--- | :--- | :--- | :--- |
-| `pyproject.toml` | `project.description` | `Two-doorway MCP server to steer your IDE from Gemini, track quota % left, and route helper models.` | Aligned (`version = "4.4.0"`) |
-| `pyproject.toml` | `[project.urls].Homepage` | `https://projects.oaworkbench.org/agy-nexus-mcp/` | Aligned for `v4.4.0` |
-| `pyproject.toml` | `[project.urls].Documentation` | `https://projects.oaworkbench.org/agy-nexus-mcp/docs/` | Aligned for `v4.4.0` |
-| `server.json` | `websiteUrl` | `https://projects.oaworkbench.org/agy-nexus-mcp/` | Aligned for `v4.4.0` |
-| `server.json` | `version` & OCI tag | `4.4.0` / `ghcr.io/frankxlt/agy-nexus-mcp:4.4.0` | Aligned (`<= 100` char description) |
+| `pyproject.toml` | `project.description` | `Two-doorway MCP server to steer your IDE from Gemini, track quota % left, and route helper models.` | Aligned (`version = "4.9.0"`) |
+| `pyproject.toml` | `[project.urls].Homepage` | `https://projects.oaworkbench.org/agy-nexus-mcp/` | Aligned for `v4.9.0` |
+| `pyproject.toml` | `[project.urls].Documentation` | `https://projects.oaworkbench.org/agy-nexus-mcp/docs/` | Aligned for `v4.9.0` |
+| `server.json` | `websiteUrl` | `https://projects.oaworkbench.org/agy-nexus-mcp/` | Aligned for `v4.9.0` |
+| `server.json` | `version` & OCI tag | `4.9.0` / `ghcr.io/frankxlt/agy-nexus-mcp:4.9.0` | Aligned (`<= 100` char description) |
 
 ---
 

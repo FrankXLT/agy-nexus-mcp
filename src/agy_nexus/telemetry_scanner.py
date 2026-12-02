@@ -181,7 +181,7 @@ def get_live_quota_and_pool_status(data_or_config_dir: Path, config_dir: Path | 
         pools_out[pk] = {"status": "COOLDOWN_429" if rem > 0 else "HEALTHY", "cooldown_remaining_seconds": rem, "total_429_count": int(pi.get("count_429", 0) or 0), "last_reason": str(pi.get("last_reason", ""))}
     env_bg = os.getenv("AGY_BG_DIR", "").strip()
     resolved_bg = bg_dir or (Path(env_bg).expanduser() if env_bg else ((data_dir / "sidecar_data/ag-bridge-bg") if data_dir else None))
-    try: live_quota = enrich_quota_and_pools(pools_out, bg_dir=resolved_bg)
+    try: live_quota = enrich_quota_and_pools(pools_out, bg_dir=resolved_bg, write_if_live=bool(resolved_bg))
     except Exception: live_quota = {"state": "UNAVAILABLE", "ls_alive": False, "is_fresh": False, "source": "error"}
     day_idx = datetime.now(timezone.utc).weekday() + 1
     return {

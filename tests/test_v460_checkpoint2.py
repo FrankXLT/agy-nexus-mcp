@@ -71,7 +71,7 @@ def test_v460_bundles_purged_files_and_asgi_immutable_cache() -> None:
         for b in manifest["bundles"].values():
             rel_path, web_path = b["rel_path"], b["web_path"]
             assert rel_path in web_routes.PWA_ASSETS
-            handled, st, hdrs, body = await _call_asgi(web_path, raw_qs="v=4.4.0", headers=[(b"accept-encoding", b"gzip")])
+            handled, st, hdrs, body = await _call_asgi(web_path, raw_qs="v=4.9.0", headers=[(b"accept-encoding", b"gzip")])
             assert handled and st == 200
             assert hdrs.get("cache-control") == "public, max-age=31536000, immutable"
             etag = hdrs.get("etag", "")
@@ -406,7 +406,7 @@ const ctx = {{
 ctx.window = ctx.globalThis = ctx;
 ["v9_state.js", "v9_about_modal.js", "v9_live_quota.js"].forEach((f) => vm.runInNewContext(fs.readFileSync({json.dumps(str(V9_DIR))} + "/" + f, "utf8"), ctx));
 const V9 = ctx.AgyV9;
-V9.state.bundle = {{ code_health: {{ version: {{ installed: "4.4.0", remote: "v4.4.0" }} }} }};
+V9.state.bundle = {{ code_health: {{ version: {{ installed: "4.9.0", remote: "v4.9.0" }} }} }};
 V9.AboutModal.render();
 const instTxt = mkEl("v9AboutInstalled").textContent, latestTxt = mkEl("v9AboutLatest").textContent;
 const docsHref = (mkEl("v9AboutLinks").children.find((a) => a.textContent === "Docs") || {{}}).href;
@@ -419,7 +419,7 @@ resolveFetch({{ ok: true, generated_at: "g1", buckets: {{ google_5h: {{}} }} }})
 Promise.all([p1, p2]).then(() => console.log(JSON.stringify({{ instTxt, latestTxt, docsHref, samePromise: p1 === p2, fetchCount, pacerAfterDispose: V9.state.pacerData }})));
 """
     out = _run_node_script(tmp_path, "v460_sentinel_regression.cjs", js)
-    assert out["instTxt"] == "4.4.0" and out["latestTxt"] == "v4.4.0"
+    assert out["instTxt"] == "4.9.0" and out["latestTxt"] == "v4.9.0"
     assert "[object Object]" not in out["instTxt"] and "[object Object]" not in out["latestTxt"]
     assert out["docsHref"] == "../docs/"
     assert out["samePromise"] is True and out["fetchCount"] == 1 and out["pacerAfterDispose"] is None

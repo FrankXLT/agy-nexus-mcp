@@ -7,7 +7,7 @@
 To keep remote access locked down without slowing down your local workstation, `agy-nexus-mcp` uses **two separate doorways**:
 
 1. **Remote HTTPS Doorway (`ag-bridge-mcp`)**: Used by Google Gemini on Web and Mobile over HTTPS (`https://ag-{SUBDOMAIN_HASH}.<your-domain>/{PATH_SECRET}/mcp`). It pairs a private random URL with a **Thirty-Minute Passphrase Lock** (configurable auto-lock timeout).
-2. **Local IDE Doorway (`agy-praxis-mcp` & `--stdio` Mode)**: Used on your own machine or LAN (`http://<host>.lan:8765/praxis/<PRAXIS_MCP_TOKEN>/mcp`, plus legacy `/polyglot/`). It needs no spoken passphrase, blocks any request arriving through a public reverse proxy (`403 Forbidden`), and also runs directly inside local IDEs via the `--stdio` container (`ghcr.io/frankxlt/agy-nexus-mcp:4.4.0 --stdio`) with zero open ports.
+2. **Local IDE Doorway (`agy-praxis-mcp` & `--stdio` Mode)**: Used on your own machine or LAN (`http://<host>.lan:8765/praxis/<PRAXIS_MCP_TOKEN>/mcp`, plus legacy `/polyglot/`). It needs no spoken passphrase, blocks any request arriving through a public reverse proxy (`403 Forbidden`), and also runs directly inside local IDEs via the `--stdio` container (`ghcr.io/frankxlt/agy-nexus-mcp:4.9.0 --stdio`) with zero open ports.
 
 ---
 
@@ -26,7 +26,9 @@ Enter a passphrase when prompted (punctuation and capitalization are ignored so 
 - `PASS_HASH`: SHA-256 hash of your normalized passphrase
 - `HOST_BRIDGE_TOKEN`: 64-character secret used by `agy-host-bridge` `/agentapi` calls
 - `PRAXIS_MCP_TOKEN` *(optional override; defaults to `HMAC-SHA256(PATH_SECRET, "agy-praxis-mcp-v1")[:48]`, alongside legacy `POLYGLOT_MCP_TOKEN`)*
+- `GEMINI_API_KEY` *(optional; enables zero-IDE-pool `praxis_cloud_review`, `praxis_visual_audit`, and `praxis_cloud_plan` billed to your Google AI Studio budget)*
 - `TTL_SECONDS`: Inactivity auto-lock timer (`7200` default = 2 hours; set `TTL_SECONDS=1800` for a **Thirty-Minute Passphrase Lock**, with a `300`-second / 5-minute minimum via `MIN_TTL_SECONDS`)
+- `AGY_TRUSTED_PROXIES` *(optional comma-separated proxy IPs trusted for Passkey WebAuthn / cookie header validation)*
 - `BIND_HOST`: `0.0.0.0` (MCP server port `8765`)
 - `HOST_BRIDGE_BIND_HOST`: `127.0.0.1` (host companion port `8098`; set to `172.17.0.1` on Linux if running `ag-bridge-mcp` inside Docker bridge networking)
 
@@ -91,7 +93,7 @@ systemctl --user enable --now ag-bridge.service
 ### Option C: Public GHCR OCI Container (`--stdio` Mode for Local IDEs)
 Run directly inside VS Code, Copilot CLI, Claude Code, or MCP Inspector over zero-stdout JSON-RPC without opening an HTTP port or needing `PATH_SECRET`:
 ```bash
-docker run -i --rm ghcr.io/frankxlt/agy-nexus-mcp:4.4.0 --stdio
+docker run -i --rm ghcr.io/frankxlt/agy-nexus-mcp:4.9.0 --stdio
 ```
 To unlock private session and workspace tools in `--stdio` mode, pass a 64-hex `PASS_HASH` (or mount `secrets.env` with `-e AG_BRIDGE_ENV_FILE=/config/secrets.env`):
 ```bash
@@ -99,9 +101,9 @@ docker run -i --rm \
   -e PASS_HASH="<your-64-hex-sha256>" \
   -v "${HOME}/.gemini/antigravity:${HOME}/.gemini/antigravity:rw" \
   -v "${HOME}/agentic_workspace:${HOME}/agentic_workspace:ro" \
-  ghcr.io/frankxlt/agy-nexus-mcp:4.4.0 --stdio
+  ghcr.io/frankxlt/agy-nexus-mcp:4.9.0 --stdio
 ```
-- **First-Push GHCR Visibility Recovery (`Package validation failed`)**: GitHub creates new `ghcr.io/<owner>/<repo>` packages as Private on the first tagged push. If `Publish GHCR OCI & MCP Registry` fails at `./mcp-publisher publish`, open **GitHub Package Settings -> Change visibility -> Public** once, then re-run **Actions -> Publish GHCR OCI & MCP Registry -> Run workflow** (`workflow_dispatch`, `release_tag`: `v4.4.0`).
+- **First-Push GHCR Visibility Recovery (`Package validation failed`)**: GitHub creates new `ghcr.io/<owner>/<repo>` packages as Private on the first tagged push. If `Publish GHCR OCI & MCP Registry` fails at `./mcp-publisher publish`, open **GitHub Package Settings -> Change visibility -> Public** once, then re-run **Actions -> Publish GHCR OCI & MCP Registry -> Run workflow** (`workflow_dispatch`, `release_tag`: `v4.9.0`).
 
 ---
 
@@ -242,7 +244,7 @@ Example output:
 
 ---
 
-## 7. Automated Tests, Price Book Sync & Three-Route Public Project Site (`v4.4.0`)
+## 7. Automated Tests, Price Book Sync & Three-Route Public Project Site (`v4.9.0`)
 
 Run the test suite, built-in self-tests, and sync checks anytime:
 ```bash

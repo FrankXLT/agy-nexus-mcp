@@ -195,6 +195,8 @@
     display: flex; align-items: center; justify-content: space-between; gap: 0.5rem;
     padding-block-end: 0.35rem; border-block-end: 1px solid var(--border-hairline);
   }
+  .v9-notice-empty { display: flex; flex-direction: column; align-items: flex-start; gap: 0.45rem; padding: 0.35rem 0.15rem; }
+  .v9-notice-empty-txt { margin: 0; font-size: var(--ts-xs); color: var(--text-secondary); }
   .v9-notice-dismiss {
     display: inline-flex; align-items: center; justify-content: center;
     inline-size: 24px; block-size: 24px; padding: 0; flex-shrink: 0;

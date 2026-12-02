@@ -55,12 +55,12 @@
     const isAnal = unlocked && st.surfaceView === "analytics", isWs = unlocked && st.surfaceView === "workspace", isRelay = unlocked && st.surfaceView === "relay";
     const lockedCard = document.getElementById("v9RelayLockedCard");
     [
-      ["v9MenuBtn", !unlocked], ["v9AuthOverlay", unlocked], ["v9AppShell", !unlocked],
+      ["v9MenuBtn", !unlocked], ["v9AuthOverlay", unlocked], ["v9AppShell", !unlocked], ["v9NoticeWrap", !unlocked],
       ["v9LockBtn", !unlocked || isStatic], ["v9TopbarAnalyticsCtrl", !isAnal], ["v9TopbarWorkspaceCtrl", !isWs],
       ["v9AnalyticsView", !isAnal], ["v9WorkspaceView", !isWs], ["v9RelayView", !isRelay],
       ["v9RelayLockedCard", unlocked || !lockedCard?.children?.length],
     ].forEach(([id, hide]) => document.getElementById(id)?.classList.toggle("hidden", hide));
-    if (!unlocked) document.getElementById("v9NoticeWrap")?.classList.add("hidden");
+    if (unlocked) V9.CatalogBanner?.refreshUi?.();
     const sel = st.surfaceView === "workspace" ? "workspace" : (st.surfaceView === "relay" ? "relay" : "analytics");
     [["v9TabAnalytics", sel === "analytics"], ["v9TabWorkspace", sel === "workspace"], ["v9TabRelay", sel === "relay"]].forEach(([id, active]) => {
       const el = document.getElementById(id);

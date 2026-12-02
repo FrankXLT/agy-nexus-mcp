@@ -88,7 +88,7 @@ def _resolve_path_str(path: Path | str) -> str:
 
 
 def _compute_web_asset_tag(web_dir: Path) -> str:
-    """Compute deterministic startup content hash `4.4.0-<sha256[:10]>` across web_dir assets."""
+    """Compute deterministic startup content hash `4.9.0-<sha256[:10]>` across web_dir assets."""
     digest = hashlib.sha256()
     try:
         if (root := web_dir.resolve()).is_dir():
@@ -125,7 +125,7 @@ def _get_web_asset_tag(web_dir: Path) -> str:
 
 def _rewrite_asset_versions(text: str, asset_tag: str) -> str:
     text = text.replace(f"?v={__version__}", f"?v={asset_tag}")
-    return text.replace("?v=4.4.0", f"?v={asset_tag}") if __version__ != "4.4.0" else text
+    return text.replace("?v=4.9.0", f"?v={asset_tag}") if __version__ != "4.9.0" else text
 
 
 def _render_tagged_html(target_html: Path, asset_tag: str) -> bytes:
@@ -141,7 +141,7 @@ def _render_tagged_html(target_html: Path, asset_tag: str) -> bytes:
 def _render_tagged_sw(asset_path: Path, asset_tag: str) -> bytes:
     """Read sw.js and rewrite cache name and ?v= query strings with asset_tag."""
     sw_text = _rewrite_asset_versions(asset_path.read_text(encoding="utf-8"), asset_tag).replace(f"agy-nexus-v{__version__}", f"agy-nexus-v{asset_tag}")
-    return (sw_text.replace("agy-nexus-v4.4.0", f"agy-nexus-v{asset_tag}") if __version__ != "4.4.0" else sw_text).encode("utf-8")
+    return (sw_text.replace("agy-nexus-v4.9.0", f"agy-nexus-v{asset_tag}") if __version__ != "4.9.0" else sw_text).encode("utf-8")
 
 
 def clear_web_stats_cache() -> None:

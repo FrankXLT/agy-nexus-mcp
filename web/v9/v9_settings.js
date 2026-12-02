@@ -420,5 +420,13 @@
     syncUI({ skipPasskeys: true });
   }
 
-  V9.Settings = { openDialog, closeDialog, bindEvents, syncUI, setReleaseOptOut, setActiveTab };
+  function activateSettingsTab(tab, trigger) {
+    const dlg = getEl("v9SettingsDialog");
+    if (dlg && dlg.open) return setActiveTab(tab, { focus: true });
+    openDialog(tab, trigger);
+    return tab;
+  }
+
+  V9.activateSettingsTab = activateSettingsTab;
+  V9.Settings = { openDialog, closeDialog, bindEvents, syncUI, setReleaseOptOut, setActiveTab, activateSettingsTab };
 })();

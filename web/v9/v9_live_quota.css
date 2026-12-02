@@ -13,6 +13,7 @@
   .v9-lq-status { font-family: var(--font-mono); font-size: 11px; font-weight: 600; letter-spacing: 0.02em; color: var(--text-muted); white-space: nowrap; }
   .v9-lq-status[data-state="warn"] { color: var(--v9-alert-ochre, var(--v9-quota-low)); }
   .v9-lq-status[data-state="fault"] { color: var(--v9-quota-near); }
+  .v9-lq-status[data-state="demo"] { padding: 0.08rem 0.42rem; border: 1px solid var(--border-subtle); border-radius: var(--radius-xs, 2px); background: var(--bg-elevated); color: var(--text-secondary); }
   .v9-lq-head-right .v9-lq-budget-4w { font-family: var(--font-mono); font-variant-numeric: var(--font-nums); font-size: var(--ts-xs); color: var(--text-secondary); white-space: nowrap; }
 
   /* Run Advisor Interactive Pill & Launch Card Popover */

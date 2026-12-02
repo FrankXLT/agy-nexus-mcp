@@ -179,7 +179,7 @@ def test_dynamic_asset_tag_without_disk_mutation() -> None:
     sw_path, v9_html_path = WEB_DIR / "sw.js", V9_DIR / "index.html"
     sw_before, html_before = sw_path.read_bytes(), v9_html_path.read_bytes()
     expected_tag = web_routes._WEB_ASSET_TAG
-    assert expected_tag.startswith("4.4.0-") and len(expected_tag) == len("4.4.0-") + 10
+    assert expected_tag.startswith("4.9.0-") and len(expected_tag) == len("4.9.0-") + 10
 
     for html_route in ("/web", "/web/v9"):
         handled, st, hdrs, body = _run_web_req(html_route)
@@ -192,7 +192,7 @@ def test_dynamic_asset_tag_without_disk_mutation() -> None:
     assert handled_sw and st_sw == 200 and "no-store" in hdrs_sw.get("cache-control", "")
     assert f'CACHE_NAME = "agy-nexus-v{expected_tag}"' in sw_served and f"?v={expected_tag}" in sw_served
     assert sw_path.read_bytes() == sw_before and v9_html_path.read_bytes() == html_before
-    assert 'CACHE_NAME = "agy-nexus-v4.4.0"' in sw_before.decode("utf-8") and 'name="agy-asset-tag"' not in html_before.decode("utf-8")
+    assert 'CACHE_NAME = "agy-nexus-v4.9.0"' in sw_before.decode("utf-8") and 'name="agy-asset-tag"' not in html_before.decode("utf-8")
 
 
 # --- 4. quota_burndown Logic & Calibrator Merge ---
@@ -280,7 +280,7 @@ vm.runInNewContext(code, ctx);
   const ok = await p;
   const k = ctx.V9AuthBoot.buildStatsKey({{ timeframe: "month", horizon_mode: "to_date", offset: 0, project_id: "p1" }});
   ss.setItem("unrelated_key", "keep");
-  const wrote = ctx.V9AuthBoot.writeWarmStats(k, {{ version: "4.4.0", kpis: {{ steps: 42 }} }});
+  const wrote = ctx.V9AuthBoot.writeWarmStats(k, {{ version: "4.9.0", kpis: {{ steps: 42 }} }});
   const readSteps = ctx.V9AuthBoot.readWarmStats(k).kpis.steps;
   const cleared = ctx.V9AuthBoot.clearWarmStats();
   console.log(JSON.stringify({{ preventedEmpty, emptyInvalid, emptyMsg, prevBeforeFetch, ok,
@@ -296,18 +296,19 @@ vm.runInNewContext(code, ctx);
 
 
 def test_node_vm_catalog_banner_popover_dismiss_and_cycle_resurface(tmp_path: Path) -> None:
-    """Verify v9_catalog_banner.js badge count, per-notice dismiss, cycle-key resurfacing, Dismiss All, and hidden wrap."""
+    """Verify v9_catalog_banner.js badge count, per-notice dismiss, cycle resurfacing, always-visible unlocked Bell, and empty state."""
     script = f"""
 const code = fs.readFileSync({json.dumps(str(V9_DIR / "v9_catalog_banner.js"))}, "utf8");
 const els = {{ v9NoticeWrap: makeEl("v9NoticeWrap", {{ initCls: ["hidden"] }}), v9NoticeBtn: makeEl("v9NoticeBtn"),
   v9NoticeBadge: makeEl("v9NoticeBadge", {{ initCls: ["hidden"] }}), v9NoticePopover: makeEl("v9NoticePopover", {{ initCls: ["hidden"] }}),
-  v9NoticeDismissAllBtn: makeEl("v9NoticeDismissAllBtn"), v9CatalogAlertHost: makeEl("v9CatalogAlertHost"), v9CatalogDiffDialog: makeEl("v9CatalogDiffDialog") }};
-const ls = makeStorage();
+  v9NoticeDismissAllBtn: makeEl("v9NoticeDismissAllBtn"), v9NoticeEmpty: makeEl("v9NoticeEmpty", {{ initCls: ["hidden"] }}),
+  v9NoticeSettingsBtn: makeEl("v9NoticeSettingsBtn"), v9CatalogAlertHost: makeEl("v9CatalogAlertHost"), v9CatalogDiffDialog: makeEl("v9CatalogDiffDialog") }};
+const ls = makeStorage(), tabCalls = [];
 const ctx = {{ Set, Array, Object, String, Number, Boolean, JSON, Math, URLSearchParams, localStorage: ls,
   document: {{ getElementById: (id) => els[id] || null, addEventListener() {{}}, querySelector: () => null }},
   location: {{ search: "" }}, innerWidth: 1280, innerHeight: 800, addEventListener() {{}} }};
 ctx.window = ctx.globalThis = ctx;
-ctx.AgyV9 = {{ state: {{ demoMode: false, passphrase: "x" }} }};
+ctx.AgyV9 = {{ state: {{ demoMode: false, passphrase: "x" }}, Settings: {{ activateSettingsTab: (tab) => tabCalls.push(tab) }} }};
 vm.runInNewContext(code, ctx);
 const mk = (cyc) => ({{
   catalog_sync: {{ update_available: true, status: "update", effective_revision: 2, upstream_revision: 3, diff: {{ summary_lines: ["d"] }} }},
@@ -321,15 +322,29 @@ const badge1 = els.v9NoticeBadge.textContent, stored1 = JSON.parse(ls.getItem("n
 ctx.AgyV9.CatalogBanner.render(mk("cycle-2"));
 const badge2 = els.v9NoticeBadge.textContent, hasC2 = els.v9CatalogAlertHost.innerHTML.includes("SHIFT_PARTNER:cycle-2");
 els.v9NoticeDismissAllBtn.fire("click", {{ stopPropagation() {{}} }});
+const badgeAll = els.v9NoticeBadge.textContent, badgeHiddenAll = els.v9NoticeBadge.classList.contains("hidden");
+const wrapHiddenAll = els.v9NoticeWrap.classList.contains("hidden"), emptyHiddenAll = els.v9NoticeEmpty.classList.contains("hidden");
+const dismissBtnHiddenAll = els.v9NoticeDismissAllBtn.classList.contains("hidden");
+els.v9NoticeBtn.fire("click", {{ stopPropagation() {{}} }});
+const popOpenWhenZero = !els.v9NoticePopover.classList.contains("hidden");
+els.v9NoticeSettingsBtn.fire("click", {{ stopPropagation() {{}} }});
+const popClosedAfterSettings = els.v9NoticePopover.classList.contains("hidden");
+ctx.AgyV9.state.passphrase = "";
+ctx.AgyV9.CatalogBanner.refreshUi();
+const wrapHiddenLocked = els.v9NoticeWrap.classList.contains("hidden");
 console.log(JSON.stringify({{ initBadge, initHidden, badge1, stored1, badge2, hasC2,
-  badgeAll: els.v9NoticeBadge.textContent, wrapHiddenAll: els.v9NoticeWrap.classList.contains("hidden"),
-  hostEmpty: els.v9CatalogAlertHost.innerHTML === "", storedAll: JSON.parse(ls.getItem("nexus_dismissed_notices_v1")) }}));
+  badgeAll, badgeHiddenAll, wrapHiddenAll, emptyHiddenAll, dismissBtnHiddenAll, popOpenWhenZero,
+  popClosedAfterSettings, tabCalls, wrapHiddenLocked, hostEmpty: els.v9CatalogAlertHost.innerHTML === "",
+  storedAll: JSON.parse(ls.getItem("nexus_dismissed_notices_v1")) }}));
 """
     out = _run_node_cjs(tmp_path, "test_catalog_banner.cjs", script)
     assert out["initBadge"] == "3" and out["initHidden"] is False
     assert out["badge1"] == "2" and "SHIFT_PARTNER:cycle-1" in out["stored1"]
     assert out["badge2"] == "3" and out["hasC2"] is True
-    assert out["badgeAll"] == "0" and out["wrapHiddenAll"] is True and out["hostEmpty"] is True and len(out["storedAll"]) == 4
+    assert out["badgeAll"] == "0" and out["badgeHiddenAll"] is True and out["wrapHiddenAll"] is False
+    assert out["emptyHiddenAll"] is False and out["dismissBtnHiddenAll"] is True and out["popOpenWhenZero"] is True
+    assert out["popClosedAfterSettings"] is True and out["tabCalls"] == ["notifications"]
+    assert out["wrapHiddenLocked"] is True and out["hostEmpty"] is True and len(out["storedAll"]) == 4
 
 
 def test_node_vm_quota_cards_and_burndown_rendering(tmp_path: Path) -> None:
