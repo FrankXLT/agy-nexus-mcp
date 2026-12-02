@@ -88,7 +88,7 @@ def _read_package_version(src_root: Path) -> str:
         m = re.search(r'^version\s*=\s*"([^"]+)"', pyproject.read_text(encoding="utf-8"), re.M)
         if m:
             return m.group(1).strip()
-    return "4.4.0"
+    return "4.9.0"
 
 
 def _extract_changelog_section(src_root: Path, version: str) -> str:
@@ -261,7 +261,7 @@ def main() -> int:
     tag_name = f"v{pkg_version}"
     homepage = args.homepage.strip()
     topics = [t.strip() for t in args.topics.split(",") if t.strip()]
-    rel_title = args.release_title.strip() or f"{tag_name} — Relay Room, 4-Series Burndown, 4-Bar Quota & Overwatch App Origin"
+    rel_title = args.release_title.strip() or f"{tag_name} — Live-Quota & UI Polish, Efficiency & Rework, 4-Tab Settings, Passkeys & Praxis Cloud Tools"
     showcase_dir = src_root / "build" / "gh-pages"
     pages_res = build_showcase(showcase_dir, refresh=False) if not args.no_pages else {"files": 0, "bytes": 0, "privacy_findings": 0}
     if args.dry_run:

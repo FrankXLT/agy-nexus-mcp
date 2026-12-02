@@ -49,6 +49,7 @@ from agy_nexus.sessions import (
     resolve_canonical_project_for_workspace,
 )
 from agy_nexus.uploads import validate_conv_id
+from agy_nexus.web_auth_routes import authorize_web_request, reject_if_cookie_csrf
 
 
 def _resolve_session_workspace_info(conv_id: str) -> tuple[str, str, str]:
@@ -361,14 +362,11 @@ async def handle_bucket_api_request(
     raw_qs: str = "",
 ) -> None:
     """ASGI handler for /web/api/workspace/tree, /web/api/sessions/{id}/bucket, and file access."""
-    supplied_pass = ""
-    for hk, hv in headers:
-        if hk.lower() == b"x-nexus-passphrase":
-            supplied_pass = hv.decode("utf-8", errors="ignore").strip()
-            break
-
-    if not verify_passphrase(supplied_pass):
+    auth = authorize_web_request(headers, check_passphrase_fn=verify_passphrase)
+    if auth is None:
         await _send_json(send, 401, {"ok": False, "error": "Invalid spoken deadbolt passphrase."}, [(b"cache-control", b"no-store")])
+        return
+    if method in ("POST", "PUT", "PATCH", "DELETE") and await reject_if_cookie_csrf(send, auth, method, headers, scope):
         return
 
     if req_path.endswith("/web/api/workspace/tree") or req_path.endswith("/api/workspace/tree"):

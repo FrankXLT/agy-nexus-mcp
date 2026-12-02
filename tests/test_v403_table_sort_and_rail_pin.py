@@ -442,6 +442,7 @@ Object.assign(V9, {
 });
 vm.runInContext(fs.readFileSync("web/v9/v9_table_sort.js", "utf-8"), ctx);
 vm.runInContext(fs.readFileSync("web/v9/v9_project_view.js", "utf-8"), ctx);
+vm.runInContext(fs.readFileSync("web/v9/v9_workload_tables.js", "utf-8"), ctx);
 vm.runInContext(fs.readFileSync("web/v9/v9_analytics.js", "utf-8"), ctx);
 
 // 1. Unit checks for V9.TableSort
@@ -525,10 +526,17 @@ const analyticsBundle = {
 };
 V9.state.bundle = analyticsBundle;
 V9.Analytics.renderAnalytics(analyticsBundle, () => {}, {});
-assert.ok(els.v9ModelTableBody.innerHTML.indexOf("Gemini 4 Carbon") < els.v9ModelTableBody.innerHTML.indexOf("Gemini 4 Argon"));
+const carbonColor = V9.getModelColor("carbon", "google", false);
+const argonColor = V9.getModelColor("argon", "google", true);
+assert.notStrictEqual(carbonColor, argonColor);
+const preModelRows = els.v9ModelTableBody.innerHTML.split("<tr ").filter((r) => r.includes("data-solo-model="));
+assert.ok(preModelRows[0].includes("Gemini 4 Carbon") && preModelRows[0].includes(`style="background:${carbonColor}"`), "Pre-sort Carbon preserves deterministic active Google color");
+assert.ok(preModelRows[1].includes("Gemini 4 Argon") && preModelRows[1].includes(`style="background:${argonColor}"`), "Pre-sort Argon preserves deterministic sunset color");
 modelTable.dispatchClickOnHeader("cost");
 assert.ok(els.v9ModelTableBody.innerHTML.indexOf("Gemini 4 Argon") < els.v9ModelTableBody.innerHTML.indexOf("Gemini 4 Carbon"));
-assert.ok(els.v9ModelTableBody.innerHTML.includes(`style="background:${V9.getSeriesColor(1)}"`), "Argon preserves origIdx 1 color");
+const postModelRows = els.v9ModelTableBody.innerHTML.split("<tr ").filter((r) => r.includes("data-solo-model="));
+assert.ok(postModelRows[0].includes("Gemini 4 Argon") && postModelRows[0].includes(`style="background:${argonColor}"`), "Sorted Argon preserves deterministic sunset color");
+assert.ok(postModelRows[1].includes("Gemini 4 Carbon") && postModelRows[1].includes(`style="background:${carbonColor}"`), "Sorted Carbon preserves deterministic active Google color");
 
 assert.ok(els.v9SubagentTableBody.innerHTML.indexOf("flash-scout") < els.v9SubagentTableBody.innerHTML.indexOf("argon-sentinel"));
 subTable.dispatchClickOnHeader("tokens");
@@ -799,8 +807,8 @@ def test_v403_budgets_pwa_assets_no_pictographs_and_workflows() -> None:
     assert "v9/v9_tables_and_rail.css" in web_routes.PWA_ASSETS
     sw_txt = (WEB_DIR / "sw.js").read_text(encoding="utf-8")
     assert f'CACHE_NAME = "agy-nexus-v{__version__}"' in sw_txt
-    assert f"v9/v9_table_sort.js?v={__version__}" in sw_txt
-    assert f"v9/v9_tables_and_rail.css?v={__version__}" in sw_txt
+    assert re.search(rf"v9/dist/v9_studio_js\.[0-9a-f]{{8}}\.min\.js\?v={re.escape(__version__)}", sw_txt)
+    assert re.search(rf"v9/dist/v9_studio_css\.[0-9a-f]{{8}}\.min\.css\?v={re.escape(__version__)}", sw_txt)
     assert (WEB_DIR / "index.html").read_text(encoding="utf-8") == (V9_DIR / "index.html").read_text(encoding="utf-8")
 
     wf_txt = (REPO_ROOT / "docs" / "WORKFLOWS.md").read_text(encoding="utf-8")

@@ -1,10 +1,19 @@
 /* SPDX-License-Identifier: Apache-2.0 */
 /* AGY-Nexus /web/v9 — App Bootstrap, Sticky Topbar Controller, Lazy Loading & Deep Links */
 (() => {
-  const V9 = window.AgyV9;
+  const V9 = (window.AgyV9 = window.AgyV9 || window.V9 || {});
+  if (!window.V9) window.V9 = V9;
   const st = V9.state;
-  let statsSeq = 0;
-  let lastMobileHeat = window.innerWidth <= 639;
+  V9.isLiveAuthenticated = V9.isLiveAuthenticated || (() => Boolean(!st.demoMode && (st.sessionUnlocked || st.passphrase)));
+  if (window.V9 && window.V9 !== V9) window.V9.isLiveAuthenticated = V9.isLiveAuthenticated;
+  const isLiveAuth = () => V9.isLiveAuthenticated();
+  const isUnlocked = () => Boolean(st.passphrase || st.sessionUnlocked || st.demoMode);
+  const getPasskeys = () => V9.Passkeys || window.V9?.Passkeys;
+  const storePassphrase = () => {
+    if (!st.passphrase) return;
+    try { localStorage.setItem("nexus_passphrase", st.passphrase); sessionStorage.setItem("nexus_passphrase", st.passphrase); } catch (_e) {}
+  };
+  let statsSeq = 0, bootFetched = false, lastMobileHeat = window.innerWidth <= 639;
 
   function syncActiveProjChip(b) {
     const wrap = document.getElementById("v9ActiveProjWrap");
@@ -23,15 +32,14 @@
     const p = V9.Relay?.loadLockedCounts?.();
     if (p && typeof p.then === "function") p.then((d) => {
       const card = document.getElementById("v9RelayLockedCard");
-      if (card) card.classList.toggle("hidden", Boolean(st.passphrase || st.demoMode) || !d || d.locked !== true || !card.children.length);
+      if (card) card.classList.toggle("hidden", isUnlocked() || !d || d.locked !== true || !card.children.length);
     });
   }
 
   function setUpdatingHint(active) {
     const el = document.getElementById("v9UpdatingHint");
     if (!el) return;
-    el.classList.toggle("hidden", !active);
-    el.setAttribute("aria-busy", String(Boolean(active)));
+    el.classList.toggle("hidden", !active); el.setAttribute("aria-busy", String(Boolean(active)));
     if (active && !el.textContent.trim()) el.textContent = "Updating...";
   }
 
@@ -42,17 +50,17 @@
   }
 
   function updateVisibility() {
-    const unlocked = Boolean(st.passphrase || st.demoMode);
-    const isAnal = unlocked && st.surfaceView === "analytics";
-    const isWs = unlocked && st.surfaceView === "workspace";
-    const isRelay = unlocked && st.surfaceView === "relay";
+    const unlocked = isUnlocked();
+    const isStatic = Boolean(window.AGY_STATIC_SHOWCASE) || window.location.hostname.endsWith(".github.io");
+    const isAnal = unlocked && st.surfaceView === "analytics", isWs = unlocked && st.surfaceView === "workspace", isRelay = unlocked && st.surfaceView === "relay";
     const lockedCard = document.getElementById("v9RelayLockedCard");
     [
-      ["v9MenuBtn", !unlocked], ["v9AuthOverlay", unlocked], ["v9AppShell", !unlocked],
-      ["v9TopbarRight", !unlocked], ["v9TopbarAnalyticsCtrl", !isAnal], ["v9TopbarWorkspaceCtrl", !isWs],
+      ["v9MenuBtn", !unlocked], ["v9AuthOverlay", unlocked], ["v9AppShell", !unlocked], ["v9NoticeWrap", !unlocked],
+      ["v9LockBtn", !unlocked || isStatic], ["v9TopbarAnalyticsCtrl", !isAnal], ["v9TopbarWorkspaceCtrl", !isWs],
       ["v9AnalyticsView", !isAnal], ["v9WorkspaceView", !isWs], ["v9RelayView", !isRelay],
       ["v9RelayLockedCard", unlocked || !lockedCard?.children?.length],
     ].forEach(([id, hide]) => document.getElementById(id)?.classList.toggle("hidden", hide));
+    if (unlocked) V9.CatalogBanner?.refreshUi?.();
     const sel = st.surfaceView === "workspace" ? "workspace" : (st.surfaceView === "relay" ? "relay" : "analytics");
     [["v9TabAnalytics", sel === "analytics"], ["v9TabWorkspace", sel === "workspace"], ["v9TabRelay", sel === "relay"]].forEach(([id, active]) => {
       const el = document.getElementById(id);
@@ -63,49 +71,57 @@
   }
 
   function lockAndReset(reasonMsg) {
-    statsSeq += 1;
-    setUpdatingHint(false);
+    statsSeq += 1; bootFetched = false; setUpdatingHint(false);
     window.V9AuthBoot?.clearWarmStats?.();
     if (typeof window !== "undefined") window.__V9_EARLY_AUTH = null;
     try { localStorage.removeItem("nexus_passphrase"); sessionStorage.removeItem("nexus_passphrase"); localStorage.removeItem("nexus_demo_mode"); } catch (_e) {}
-    st.passphrase = ""; st.demoMode = false; st.bundle = null;
+    st.passphrase = ""; st.sessionUnlocked = false; st.authMethod = ""; st.demoMode = false; st.bundle = null; st.pacerData = null;
     st.wsTree = null; st.wsTreePending = null; st.selectedSession = null; st.bucket = null;
     st.currentDocPath = ""; st.soloModel = ""; st.soloSubagent = ""; st.soloProject = ""; st.pendingArtifact = "";
     st.heatPinned = false; st.heatSelectedDate = ""; st.heatPeriodKey = "";
-    st.projectCaptureCounts = {}; st.relayData = null; st.relaySelectedId = "";
+    st.projectCaptureCounts = {}; st.relayData = null; st.relaySelectedId = ""; st.releaseInfo = null;
     ["openProjects", "showAllSessionsForProject", "projectCapturesLoaded", "projectCapturesPending"].forEach((k) => { if (st[k] instanceof Set) st[k].clear(); });
-    ["v9LightboxDialog", "sheetExportDialog", "v9UploadDialog", "v9CatalogDiffDialog", "v9BudgetLimitsDialog"].forEach((id) => { const dlg = document.getElementById(id); if (dlg && dlg.open) dlg.close(); });
-    V9.CatalogBanner?.reset?.();
+    V9.Settings?.closeDialog?.(false); V9.AboutModal?.closeDialog?.(false); V9.ErrorsDrawer?.close?.();
+    const dd = document.getElementById("v9DropsDrawer"); if (dd) dd.innerHTML = "";
+    ["v9LightboxDialog", "sheetExportDialog", "v9UploadDialog", "v9CatalogDiffDialog", "v9BudgetLimitsDialog", "v9CapturesDialog", "v9SettingsDialog", "v9AboutDialog", "v9LeaseApprovalDialog"].forEach((id) => { const dlg = document.getElementById(id); if (dlg && dlg.open) dlg.close(); });
+    V9.Notifications?.stopSSE?.(); V9.Notifications?.reset?.();
+    V9.CatalogBanner?.reset?.(); V9.Analytics?.resetHydration?.(); V9.QuotaCaret?.clearCache?.(); V9.ErrorsCard?.render?.(null);
     if (V9.Heatmap?.reset) V9.Heatmap.reset();
     V9.Charts?.disposeAll?.(); V9.LiveQuota?.dispose?.(); V9.DemoQuota?.resetLimits?.(); V9.Lightbox?.reset?.(); V9.Gallery?.reset?.();
     if (window.GallerySelect) { window.GallerySelect.clearSelection(); window.GallerySelect.cleanupGestures(); }
     V9.Workspace?.resetSensitiveState?.(); V9.Hierarchy?.reset?.(); V9.Relay?.reset?.();
-    ["v9CatalogAlertHost", "v9CatalogDiffBody", "v9KpiGrid", "v9LiveQuotaCard", "v9HeatHost", "v9ModelTableBody", "v9SubagentTableBody", "v9ProjTableWrap", "v9WireClientHost", "v9WireCallsHost", "v9HealthBody", "v9HeatSummary", "v9ModelPlotSub", "v9SubPlotSub", "v9ProjPlotSub", "v9ProjFoot", "v9CadenceSub", "v9CadenceFoot", "v9BillingBody", "v9BillingSub", "v9BillingFoot", "v9WireSub", "v9HealthSummary", "v9PeriodTriggerLabel"].forEach((id) => {
+    ["v9CatalogAlertHost", "v9LiveAlertsHost", "v9CatalogDiffBody", "v9KpiGrid", "v9LiveQuotaCard", "v9HeatHost", "v9ModelTableBody", "v9SubagentTableBody", "v9ProjTableWrap", "v9WireClientHost", "v9WireCallsHost", "v9HealthBody", "v9HeatSummary", "v9ModelPlotSub", "v9SubPlotSub", "v9ProjPlotSub", "v9ProjFoot", "v9CadenceSub", "v9CadenceFoot", "v9BillingBody", "v9BillingSub", "v9BillingFoot", "v9WireSub", "v9HealthSummary", "v9PeriodTriggerLabel", "v9ErrorsCard", "v9EfficiencyCard"].forEach((id) => {
       const el = document.getElementById(id); if (el) el.innerHTML = "";
     });
     const inp = document.getElementById("v9PassInput"); if (inp) { inp.value = ""; inp.removeAttribute?.("aria-invalid"); }
     resetUnlockBtn();
     const statusEl = document.getElementById("v9AuthStatus"); if (statusEl) statusEl.textContent = reasonMsg || "";
-    syncActiveProjChip(null);
+    syncActiveProjChip(null); V9.syncUrlState?.(); updateVisibility(); refreshLockedRelay();
+    getPasskeys()?.syncPasskeyButton?.();
+  }
+
+  function hydrateUnlocked() {
+    st.demoMode = false;
+    try { localStorage.removeItem("nexus_demo_mode"); } catch (_e) {}
     V9.syncUrlState?.();
     updateVisibility();
-    refreshLockedRelay();
+    if (isLiveAuth()) { V9.Notifications?.startSSE?.(); V9.Notifications?.handlePendingDeepLink?.(); }
+    return loadStats().then((ok) => { if (ok && isLiveAuth()) initActiveSurface(); return ok; });
   }
 
   async function onEarlyUnlock(pass) {
     const clean = typeof pass === "string" ? pass.trim() : "";
     if (!clean) return false;
-    st.demoMode = false; st.passphrase = clean;
-    try { localStorage.removeItem("nexus_demo_mode"); } catch (_e) {}
-    V9.syncUrlState?.();
-    const ok = await loadStats();
-    if (ok && st.passphrase) initActiveSurface();
-    return ok;
+    st.passphrase = clean;
+    return hydrateUnlocked();
   }
 
   V9.handleUnauthorized = lockAndReset;
   V9.onEarlyUnlock = onEarlyUnlock;
   V9.openProjectAnalytics = openProjectAnalytics;
+  V9.lockDashboard = (reasonMsg) => { lockAndReset(reasonMsg || ""); document.getElementById("v9PassInput")?.focus?.(); };
+  V9.hydrateUnlocked = hydrateUnlocked;
+  if (window.V9 && window.V9 !== V9) { window.V9.lockDashboard = V9.lockDashboard; window.V9.hydrateUnlocked = hydrateUnlocked; }
 
   async function ensureWorkspaceTree(force) {
     if (st.demoMode && V9.DemoAdapter) {
@@ -114,11 +130,10 @@
     }
     if (!force && st.wsTree) return st.wsTree;
     if (!force && st.wsTreePending) return st.wsTreePending;
-    if (!st.passphrase) return null;
+    if (!isLiveAuth()) return null;
     st.wsTreePending = V9.apiFetch("/web/api/workspace/tree?include_captures=0").then((t) => {
-      if (!st.passphrase || st.demoMode) return null;
-      st.wsTree = t;
-      try { localStorage.setItem("nexus_passphrase", st.passphrase); sessionStorage.setItem("nexus_passphrase", st.passphrase); } catch (_e) {}
+      if (!isLiveAuth() || st.demoMode) return null;
+      st.wsTree = t; storePassphrase();
       V9.Workspace?.updateSessionCountBadges(t);
       return t;
     }).catch((err) => {
@@ -156,10 +171,7 @@
     switchSurface("workspace");
   }
 
-  function clearProjectScope() {
-    if (!st.soloProject && st.surfaceView === "analytics") return;
-    openProjectAnalytics("");
-  }
+  function clearProjectScope() { if (st.soloProject || st.surfaceView !== "analytics") openProjectAnalytics(""); }
 
   const appActions = { openProjectAnalytics, openProjectWorkspace, openSessionWorkspace, clearProjectScope, ensureWorkspaceTree, reloadStats: loadStats };
 
@@ -173,25 +185,17 @@
     document.querySelectorAll(".v9-period-opt[data-v9-tf]").forEach((btn) => {
       const tf = btn.getAttribute("data-v9-tf") || "month", hm = btn.getAttribute("data-v9-mode") || "to_date";
       const avail = isDemoPresetAvailable(tf, hm);
-      btn.disabled = !avail;
-      btn.setAttribute("aria-disabled", String(!avail));
-      if (!avail) btn.title = "Unlock live workstation for this window";
-      else btn.removeAttribute("title");
+      btn.disabled = !avail; btn.setAttribute("aria-disabled", String(!avail));
+      if (!avail) btn.title = "Unlock live workstation for this window"; else btn.removeAttribute("title");
       const active = avail && st.offset === 0 && tf === st.timeframe && hm === st.mode;
-      btn.setAttribute("aria-checked", String(active));
-      btn.classList.toggle("is-active", active);
+      btn.setAttribute("aria-checked", String(active)); btn.classList.toggle("is-active", active);
     });
     document.querySelectorAll("[data-v9-metric]").forEach((b) => b.setAttribute("aria-pressed", String(b.getAttribute("data-v9-metric") === st.metric)));
     document.getElementById("v9PeriodTodayBtn")?.classList.toggle("hidden", st.offset === 0);
     const prevBtn = document.getElementById("v9PrevPeriodBtn"), nextBtn = document.getElementById("v9NextPeriodBtn");
-    if (st.demoMode && V9.DemoAdapter) {
-      const bounds = V9.DemoAdapter.getDemoBounds(st.timeframe, st.mode, st.offset);
-      if (prevBtn) prevBtn.disabled = !bounds.canPrev;
-      if (nextBtn) nextBtn.disabled = !bounds.canNext;
-    } else {
-      if (prevBtn) prevBtn.disabled = false;
-      if (nextBtn) nextBtn.disabled = st.offset >= 0;
-    }
+    const bounds = st.demoMode && V9.DemoAdapter ? V9.DemoAdapter.getDemoBounds(st.timeframe, st.mode, st.offset) : null;
+    if (prevBtn) prevBtn.disabled = bounds ? !bounds.canPrev : false;
+    if (nextBtn) nextBtn.disabled = bounds ? !bounds.canNext : st.offset >= 0;
   }
 
   function renderBundle(b) {
@@ -202,12 +206,10 @@
     if (wsBadge && totalSess != null && !st.wsTree) wsBadge.textContent = String(totalSess);
     V9.Analytics.renderAnalytics(b, () => renderBundle(st.bundle), appActions);
     // Live Quota & Burndown renders via V9.Charts.renderAllCharts -> v9_burndown.js -> V9.LiveQuota.render.
-    V9.Heatmap.renderHeatmap(b);
-    V9.Charts.renderAllCharts(b);
-    V9.Hierarchy.renderHierarchy(b, appActions);
-    syncActiveProjChip(b);
-    syncControlButtons();
-    requestAnimationFrame(() => V9.Charts.syncChartsOnLayout?.(st.bundle));
+    const viewB = V9.Analytics?.applyYtdTrim?.(b) || b;
+    V9.Heatmap.renderHeatmap(b); V9.Charts.renderAllCharts(viewB); V9.Hierarchy.renderHierarchy(b, appActions);
+    syncActiveProjChip(b); syncControlButtons();
+    requestAnimationFrame(() => { if (st.bundle) V9.Charts.syncChartsOnLayout?.(V9.Analytics?.applyYtdTrim?.(st.bundle) || st.bundle); });
   }
 
   function initActiveSurface() {
@@ -220,6 +222,19 @@
     else if (st.surfaceView !== "relay") V9.Relay?.loadRelay?.();
   }
 
+  function prefetchBootAndPacer(seq, force) {
+    if (!isLiveAuth() || st.demoMode || typeof V9.apiFetch !== "function") return;
+    if (!bootFetched || force) {
+      bootFetched = true;
+      V9.apiFetch("/web/api/boot").then((bootDoc) => {
+        if (!bootDoc || !isLiveAuth() || st.demoMode) return;
+        if (!st.bundle && seq === statsSeq) V9.Analytics?.renderBootSummary?.(bootDoc);
+        V9.AboutModal?.syncUpdateDot?.(bootDoc);
+      }).catch(() => {});
+    }
+    if (!st.pacerData || force) V9.LiveQuota?.ensurePacerLoaded?.(Boolean(force));
+  }
+
   async function loadStats(opts = {}) {
     const seq = ++statsSeq;
     const authStatus = document.getElementById("v9AuthStatus");
@@ -227,20 +242,19 @@
     if (st.demoMode) {
       setUpdatingHint(false);
       const b = V9.DemoAdapter.getDemoStatsBundle(st.timeframe, st.mode, st.offset, st.soloProject || "");
-      if (b && seq === statsSeq) { updateVisibility(); renderBundle(b); refreshRelayBadge(); return true; }
+      if (b && seq === statsSeq) { updateVisibility(); renderBundle(b); V9.AboutModal?.syncUpdateDot?.(); refreshRelayBadge(); return true; }
       return false;
     }
     const forceRefresh = Boolean(opts && opts.refresh === true);
     const cacheKey = boot?.buildStatsKey?.({ timeframe: st.timeframe, horizon_mode: st.mode, offset: st.offset, project_id: st.soloProject || "" }) || "";
-    const cached = st.passphrase && !forceRefresh && cacheKey ? boot?.readWarmStats?.(cacheKey) : null;
+    const cached = isLiveAuth() && !forceRefresh && cacheKey ? boot?.readWarmStats?.(cacheKey) : null;
     if (cached) {
       if (authStatus) authStatus.textContent = "";
-      updateVisibility();
-      renderBundle(cached);
-      setUpdatingHint(true);
+      updateVisibility(); renderBundle(cached); setUpdatingHint(true);
     } else {
       setUpdatingHint(Boolean(forceRefresh && st.bundle));
     }
+    prefetchBootAndPacer(seq, forceRefresh);
     try {
       const q = new URLSearchParams({ timeframe: st.timeframe, horizon_mode: st.mode, offset: String(st.offset), include_ascii: "0" });
       if (st.soloProject) q.set("project_id", st.soloProject);
@@ -249,25 +263,20 @@
       const b = await V9.apiFetch(`/web/api/stats?${q.toString()}`);
       if (seq !== statsSeq) return false;
       if (authStatus) authStatus.textContent = "";
-      try { localStorage.setItem("nexus_passphrase", st.passphrase); sessionStorage.setItem("nexus_passphrase", st.passphrase); } catch (_e) {}
-      if (b && cacheKey && st.passphrase) boot?.writeWarmStats?.(cacheKey, b);
-      setUpdatingHint(false);
-      resetUnlockBtn();
-      updateVisibility();
-      renderBundle(b);
+      storePassphrase();
+      if (b && cacheKey && isLiveAuth()) boot?.writeWarmStats?.(cacheKey, b);
+      setUpdatingHint(false); resetUnlockBtn(); updateVisibility(); renderBundle(b);
       if (V9.CatalogBanner?.refreshStatusOnce) V9.CatalogBanner.refreshStatusOnce(b, () => loadStats());
       refreshRelayBadge();
       return true;
     } catch (err) {
       if (seq !== statsSeq) return false;
-      setUpdatingHint(false);
-      resetUnlockBtn();
+      setUpdatingHint(false); resetUnlockBtn();
       if (err.status === 401 || err.status === 403) lockAndReset("Invalid or locked passphrase. Try again or preview Demo.");
       else {
-        if (!st.bundle) st.passphrase = "";
+        if (!st.bundle) { st.passphrase = ""; st.sessionUnlocked = false; st.authMethod = ""; }
         if (authStatus) authStatus.textContent = `Stats unavailable: ${err.message}`;
-        V9.showToast?.(`Stats unavailable: ${err.message}`);
-        updateVisibility();
+        V9.showToast?.(`Stats unavailable: ${err.message}`); updateVisibility();
       }
       return false;
     }
@@ -280,39 +289,39 @@
     const diffDlg = document.getElementById("v9CatalogDiffDialog");
     if (diffDlg && diffDlg.open) diffDlg.close();
     if (next !== "analytics") {
-      V9.LiveQuota?.setAdvisorOpen?.(false, false);
+      V9.LiveQuota?.setAdvisorOpen?.(false, false); V9.ErrorsDrawer?.close?.();
       const limDlg = document.getElementById("v9BudgetLimitsDialog");
       if (limDlg && limDlg.open) limDlg.close();
     }
     if (next !== "workspace") {
       ["v9CapturesDialog", "v9LightboxDialog", "v9UploadDialog", "sheetExportDialog"].forEach((id) => { const d = document.getElementById(id); if (d && d.open) d.close(); });
     }
-    V9.syncUrlState?.();
-    updateVisibility();
+    V9.syncUrlState?.(); updateVisibility();
     if (changed) {
       window.scrollTo(0, 0);
       const tabId = next === "workspace" ? "v9TabWorkspace" : (next === "relay" ? "v9TabRelay" : "v9TabAnalytics");
       document.getElementById(tabId)?.scrollIntoView?.({ block: "nearest", inline: "nearest", container: "nearest" });
     }
-    if (!st.passphrase && !st.demoMode) { refreshLockedRelay(); return; }
+    if (!isUnlocked()) { refreshLockedRelay(); return; }
     if (next === "workspace" && V9.Workspace) V9.Workspace.initWorkspace();
     else if (next === "relay") V9.Relay?.initRelay?.();
     else if (next === "analytics" && st.bundle) {
-      requestAnimationFrame(() => { V9.Heatmap.renderHeatmap(st.bundle); V9.Charts.renderAllCharts(st.bundle); V9.Charts.syncChartsOnLayout?.(st.bundle); });
+      requestAnimationFrame(() => {
+        if (!st.bundle) return;
+        const viewB = V9.Analytics?.applyYtdTrim?.(st.bundle) || st.bundle;
+        V9.Heatmap.renderHeatmap(st.bundle); V9.Charts.renderAllCharts(viewB); V9.Charts.syncChartsOnLayout?.(viewB);
+      });
     }
   }
 
   function closeNoticePopover(restoreFocus) {
     const pop = document.getElementById("v9NoticePopover");
     if (!pop || pop.classList.contains("hidden")) return;
-    if (V9.CatalogBanner?.closePopover) {
-      V9.CatalogBanner.closePopover(restoreFocus);
-    } else {
-      pop.classList.add("hidden");
-      const btn = document.getElementById("v9NoticeBtn");
-      btn?.setAttribute?.("aria-expanded", "false");
-      if (restoreFocus) btn?.focus?.();
-    }
+    if (V9.CatalogBanner?.closePopover) { V9.CatalogBanner.closePopover(restoreFocus); return; }
+    pop.classList.add("hidden");
+    const btn = document.getElementById("v9NoticeBtn");
+    btn?.setAttribute?.("aria-expanded", "false");
+    if (restoreFocus) btn?.focus?.();
   }
 
   function bindHeaderEvents() {
@@ -321,25 +330,27 @@
     document.getElementById("v9TabRelay")?.addEventListener("click", () => switchSurface("relay"));
     document.getElementById("v9BrandLink")?.addEventListener("click", (e) => { e.preventDefault(); clearProjectScope(); });
     document.getElementById("v9ResetProjBtn")?.addEventListener("click", () => clearProjectScope());
+    document.getElementById("v9LockBtn")?.addEventListener("click", async () => {
+      const wasLive = isLiveAuth() && !st.demoMode;
+      if (wasLive && getPasskeys()?.logoutSession) await getPasskeys().logoutSession(true);
+      else { lockAndReset(""); getPasskeys()?.probeAuthStatus?.(); }
+      document.getElementById("v9PassInput")?.focus?.();
+    });
     V9.initTabsA11y(document.querySelector('[role="tablist"]'), (tab) => {
       switchSurface(tab.id === "v9TabWorkspace" ? "workspace" : (tab.id === "v9TabRelay" ? "relay" : "analytics"));
     });
     function closePeriodPopover(restoreFocus) {
       const pBtn = document.getElementById("v9PeriodPickerBtn"), pPop = document.getElementById("v9PeriodPopover");
       if (!pPop || pPop.classList.contains("hidden")) return;
-      pPop.classList.add("hidden");
-      pPop.style.removeProperty("inset-inline-start");
-      pPop.style.removeProperty("inset-inline-end");
+      pPop.classList.add("hidden"); pPop.style.removeProperty("inset-inline-start"); pPop.style.removeProperty("inset-inline-end");
       pBtn?.setAttribute("aria-expanded", "false");
       if (restoreFocus) pBtn?.focus();
     }
     function openPeriodPopover(focusItem) {
       const pBtn = document.getElementById("v9PeriodPickerBtn"), pPop = document.getElementById("v9PeriodPopover");
       if (!pPop || !pBtn) return;
-      pPop.style.removeProperty("inset-inline-start");
-      pPop.style.removeProperty("inset-inline-end");
-      pPop.classList.remove("hidden");
-      pBtn.setAttribute("aria-expanded", "true");
+      pPop.style.removeProperty("inset-inline-start"); pPop.style.removeProperty("inset-inline-end");
+      pPop.classList.remove("hidden"); pBtn.setAttribute("aria-expanded", "true");
       const r = pPop.getBoundingClientRect(), parentLeft = pPop.parentElement ? pPop.parentElement.getBoundingClientRect().left : 0;
       if (r.left < 12) { pPop.style.insetInlineEnd = "auto"; pPop.style.insetInlineStart = `${Math.ceil(12 - parentLeft)}px`; }
       const r2 = pPop.getBoundingClientRect();
@@ -371,27 +382,17 @@
       const submitFallback = async (e) => {
         e?.preventDefault?.();
         if (fallbackBusy) return;
-        const passEl = document.getElementById("v9PassInput");
-        const pass = passEl?.value?.trim?.() || "";
+        const passEl = document.getElementById("v9PassInput"), pass = passEl?.value?.trim?.() || "";
         if (!pass) {
-          passEl?.setAttribute?.("aria-invalid", "true");
-          passEl?.focus?.();
+          passEl?.setAttribute?.("aria-invalid", "true"); passEl?.focus?.();
           const sEl = document.getElementById("v9AuthStatus");
           if (sEl) sEl.textContent = "Enter your workstation passphrase to unlock.";
           return;
         }
         fallbackBusy = true;
         if (unlockBtn) { unlockBtn.disabled = true; unlockBtn.setAttribute?.("aria-busy", "true"); unlockBtn.textContent = "Unlocking..."; }
-        st.demoMode = false;
-        try { localStorage.removeItem("nexus_demo_mode"); } catch (_e) {}
         st.passphrase = pass;
-        try {
-          const ok = await loadStats();
-          if (ok) initActiveSurface();
-        } finally {
-          fallbackBusy = false;
-          if (unlockBtn) resetUnlockBtn();
-        }
+        try { await hydrateUnlocked(); } finally { fallbackBusy = false; if (unlockBtn) resetUnlockBtn(); }
       };
       unlockForm?.addEventListener("submit", submitFallback);
       unlockBtn?.addEventListener("click", (e) => { if (!unlockForm || typeof unlockForm.requestSubmit !== "function") submitFallback(e); });
@@ -399,11 +400,10 @@
     document.getElementById("v9PreviewDemoBtn")?.addEventListener("click", () => {
       try { localStorage.removeItem("nexus_passphrase"); sessionStorage.removeItem("nexus_passphrase"); } catch (_e) {}
       if (typeof window !== "undefined") window.__V9_EARLY_AUTH = null;
-      setUpdatingHint(false); st.passphrase = ""; st.demoMode = true; st.offset = 0;
+      setUpdatingHint(false); st.passphrase = ""; st.sessionUnlocked = false; st.authMethod = ""; st.demoMode = true; st.offset = 0;
       if (!isDemoPresetAvailable(st.timeframe, st.mode)) { st.timeframe = "month"; st.mode = "to_date"; }
       try { localStorage.setItem("nexus_demo_mode", "1"); } catch (_e) {}
-      V9.syncUrlState?.();
-      loadStats().then((ok) => { if (ok) initActiveSurface(); });
+      V9.syncUrlState?.(); loadStats().then((ok) => { if (ok) initActiveSurface(); });
     });
     document.getElementById("v9RefreshStatsBtn")?.addEventListener("click", () => loadStats({ refresh: true }));
   }
@@ -418,22 +418,19 @@
     });
     pBtn?.addEventListener("keydown", (e) => { if (e.key === "ArrowDown") { e.preventDefault(); V9._periodPopover?.openPeriodPopover(true); } });
     pPop?.addEventListener("keydown", (e) => {
-      const opts = Array.from(pPop.querySelectorAll(".v9-period-opt")).filter((el) => !el.disabled);
+      const opts = Array.from(pPop.querySelectorAll(".v9-period-opt")).filter((el) => !el.disabled), idx = opts.indexOf(document.activeElement);
       if (!opts.length) return;
-      const idx = opts.indexOf(document.activeElement);
       if (e.key === "ArrowDown") { e.preventDefault(); opts[(idx + 1) % opts.length].focus(); }
       else if (e.key === "ArrowUp") { e.preventDefault(); opts[(idx - 1 + opts.length) % opts.length].focus(); }
       else if (e.key === "Home") { e.preventDefault(); opts[0].focus(); }
       else if (e.key === "End") { e.preventDefault(); opts[opts.length - 1].focus(); }
-      else if (e.key === "Tab") { V9._periodPopover?.closePeriodPopover(false); }
+      else if (e.key === "Tab") V9._periodPopover?.closePeriodPopover(false);
     });
-    document.querySelectorAll(".v9-period-opt[data-v9-tf]").forEach((opt) => {
-      opt.addEventListener("click", (e) => {
-        if (opt.disabled) return;
-        st.timeframe = opt.getAttribute("data-v9-tf") || "month"; st.mode = opt.getAttribute("data-v9-mode") || "to_date"; st.offset = 0;
-        V9._periodPopover?.closePeriodPopover(e.detail === 0); loadStats();
-      });
-    });
+    document.querySelectorAll(".v9-period-opt[data-v9-tf]").forEach((opt) => opt.addEventListener("click", (e) => {
+      if (opt.disabled) return;
+      st.timeframe = opt.getAttribute("data-v9-tf") || "month"; st.mode = opt.getAttribute("data-v9-mode") || "to_date"; st.offset = 0;
+      V9._periodPopover?.closePeriodPopover(e.detail === 0); loadStats();
+    }));
     document.getElementById("v9PeriodTodayBtn")?.addEventListener("click", () => { st.offset = 0; loadStats(); });
     document.getElementById("v9PrevPeriodBtn")?.addEventListener("click", () => { st.offset -= 1; loadStats(); });
     document.getElementById("v9NextPeriodBtn")?.addEventListener("click", () => { if (st.offset < 0) { st.offset += 1; loadStats(); } });
@@ -447,7 +444,7 @@
       if (nowDesktop !== lastDesktopRail) { lastDesktopRail = nowDesktop; V9.Hierarchy?.syncRailLayout?.(); }
       else { clearTimeout(resizeRailTimer); resizeRailTimer = setTimeout(() => V9.Hierarchy?.syncRailLayout?.(), 80); }
       if (st.bundle && st.surfaceView === "analytics") V9.Charts.scheduleRealign();
-      if ((st.passphrase || st.demoMode) && V9.Workspace?.syncResponsiveMode) V9.Workspace.syncResponsiveMode();
+      if (isUnlocked() && V9.Workspace?.syncResponsiveMode) V9.Workspace.syncResponsiveMode();
     });
   }
 
@@ -462,24 +459,38 @@
     else if (view === "relay" || window.location.hash === "#relay") st.surfaceView = "relay";
     if (sess) st.selectedSession = sess;
     if (artifact) {
-      if (!st.passphrase && !st.demoMode && t && sig && scopeParam && V9.Lightbox) {
+      if (!isUnlocked() && t && sig && scopeParam && V9.Lightbox) {
         const encArt = artifact.split("/").map(encodeURIComponent).join("/");
         const mUrl = `${V9.getBasePath()}/web/media/${encodeURIComponent(t)}/${encodeURIComponent(sig)}/${encodeURIComponent(scopeParam).replace(/%3A/gi, ":")}/${encArt}`;
         V9.Lightbox.openSingle([{ name: artifact.split("/").pop(), signed_url: mUrl }], 0);
       } else { st.pendingArtifact = artifact; }
     }
+    const leaseReq = /^[a-zA-Z0-9_-]{1,64}$/.test(p.get("lease_request") || "") ? p.get("lease_request") : "";
+    if (leaseReq) V9.Notifications?.handleDeepLinkLease?.(leaseReq);
   }
 
-  V9.applyTheme(st.theme); V9.applyDensity(st.density); V9.registerServiceWorker?.(); V9.bindDialogLightDismiss();
-  V9.Hierarchy.wireRailEvents(appActions); bindHeaderEvents(); bindAnalyticsAndAuthEvents(); V9.CatalogBanner?.bindEvents?.(); V9.BudgetLimits?.bindEvents?.();
+  if (V9.applyAppearance) V9.applyAppearance(st.appearance, st.theme === "paper" || st.theme === "dark-paper");
+  else V9.applyTheme(st.theme);
+  V9.applyPalette?.(st.palette); V9.applyDensity(st.density); V9.registerServiceWorker?.(); V9.bindDialogLightDismiss();
+  V9.Hierarchy.wireRailEvents(appActions); bindHeaderEvents(); bindAnalyticsAndAuthEvents();
+  V9.CatalogBanner?.bindEvents?.(); V9.BudgetLimits?.bindEvents?.(); V9.Settings?.bindEvents?.(); V9.AboutModal?.bindEvents?.();
   const earlyAuth = typeof window !== "undefined" ? window.__V9_EARLY_AUTH : null;
-  if (earlyAuth && earlyAuth.unlocked && earlyAuth.passphrase) {
-    st.passphrase = earlyAuth.passphrase; st.demoMode = false; localStorage.removeItem("nexus_demo_mode"); V9.syncUrlState?.();
-  }
+  if (earlyAuth?.unlocked && earlyAuth.passphrase) { st.passphrase = earlyAuth.passphrase; st.demoMode = false; localStorage.removeItem("nexus_demo_mode"); V9.syncUrlState?.(); }
   handleDeepLink();
+  const onVisualChange = () => { if (st.bundle && st.surfaceView === "analytics") requestAnimationFrame(() => renderBundle(st.bundle)); };
   window.addEventListener("hashchange", () => switchSurface(window.location.hash === "#workspace" ? "workspace" : (window.location.hash === "#relay" ? "relay" : "analytics")));
-  window.addEventListener("v9-theme-changed", () => { if (st.bundle && st.surfaceView === "analytics") requestAnimationFrame(() => renderBundle(st.bundle)); });
+  window.addEventListener("v9-theme-changed", onVisualChange); window.addEventListener("v9-palette-changed", onVisualChange);
   updateVisibility();
-  if (st.passphrase || st.demoMode) loadStats().then((ok) => { if (ok && (st.passphrase || st.demoMode)) initActiveSurface(); });
-  else refreshLockedRelay();
+  if (isUnlocked()) {
+    if (isLiveAuth()) { V9.Notifications?.startSSE?.(); V9.Notifications?.handlePendingDeepLink?.(); }
+    loadStats().then((ok) => { if (ok && isUnlocked()) initActiveSurface(); });
+  } else {
+    refreshLockedRelay();
+    getPasskeys()?.probeAuthStatus?.((info) => {
+      if (info?.authenticated && !st.bundle) {
+        st.sessionUnlocked = true; st.authMethod = info.auth_method || "passkey_session";
+        hydrateUnlocked();
+      }
+    });
+  }
 })();

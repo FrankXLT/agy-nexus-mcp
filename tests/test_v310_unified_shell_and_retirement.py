@@ -56,11 +56,11 @@ WEB_DIR = PROJECT_ROOT / "web"
 
 
 def test_v310_version_bump() -> None:
-    """Verify package version is bumped to 4.4.0 across pyproject.toml and package."""
-    assert agy_nexus.__version__ == "4.4.0"
+    """Verify package version is bumped to 4.9.0 across pyproject.toml and package."""
+    assert agy_nexus.__version__ == "4.9.0"
 
     pyproject_text = (PROJECT_ROOT / "pyproject.toml").read_text(encoding="utf-8")
-    assert 'version = "4.4.0"' in pyproject_text
+    assert 'version = "4.9.0"' in pyproject_text
 
     manifest_data = json.loads((WEB_DIR / "manifest.webmanifest").read_text(encoding="utf-8"))
     assert manifest_data.get("handle_links") == "preferred"
@@ -79,9 +79,10 @@ def test_modular_hygiene_and_line_ceilings() -> None:
         SRC_DIR / "config.py": 500,
         SRC_DIR / "stats.py": 500,
         WEB_DIR / "gallery_select.js": 260,
-        WEB_DIR / "explorer.js": 480,
-        WEB_DIR / "markdown_renderer.js": 500,
-        WEB_DIR / "styles.css": 650,
+        WEB_DIR / "v9" / "v9_workspace.js": 500,
+        WEB_DIR / "v9" / "v9_markdown.js": 500,
+        WEB_DIR / "v9" / "v9_shell.css": 500,
+        WEB_DIR / "v9" / "v9_workspace.css": 500,
     }
 
     for path, max_lines in files_to_check.items():
@@ -311,13 +312,12 @@ def test_pwa_assets_and_shell_names_integrity() -> None:
 
     shell_names_match = re.search(r"const SHELL_NAMES = new Set\(\[\s*([\s\S]*?)\s*\]\);", sw_text)
     assert shell_names_match, "SHELL_NAMES not found in sw.js"
-    raw_entries = [s.strip().strip('"\'') for s in shell_names_match.group(1).split(",") if s.strip()]
-    shell_names = {s for s in raw_entries if s}
+    shell_names = set(re.findall(r'"([^"]+)"', shell_names_match.group(1)))
 
     script_srcs = re.findall(r'<script\s+[^>]*src="/web/([^"?]+)', html_text)
     link_hrefs = re.findall(r'<link\s+[^>]*href="/web/([^"?]+)', html_text)
     referenced_assets = set(script_srcs + link_hrefs)
-    assert len(referenced_assets) >= 10, f"Expected >= 10 assets, found {len(referenced_assets)}"
+    assert len(referenced_assets) >= 8, f"Expected >= 8 assets, found {len(referenced_assets)}"
 
     for asset in referenced_assets:
         assert asset in PWA_ASSETS, f"Asset '{asset}' referenced in index.html is missing from PWA_ASSETS"

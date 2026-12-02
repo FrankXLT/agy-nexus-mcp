@@ -1,4 +1,4 @@
-# Welcome to AGY-Nexus MCP (`v4.4.0`)
+# Welcome to AGY-Nexus MCP (`v4.9.0`)
 
 If you are seeing **AGY-Nexus MCP** for the first time, think of it as a quiet control room that connects your mobile or browser Gemini chat directly to your local coding workstation—without opening your workspace to the public internet or burning top-tier model credits on routine tasks.
 
@@ -9,58 +9,58 @@ This guide explains what AGY-Nexus MCP does in everyday language and translates 
 ## Everyday Payoffs
 
 1. **Steer your local Antigravity coding workstation from Gemini on a phone or web browser (`Nexus Server`, `15` tools)**  
-   Read files, inspect git diffs, review screenshots, and send a structured handoff back to your desktop IDE while away from your desk—protected behind a secret URL and a spoken or typed passphrase.
+   Read files, inspect git diffs, review screenshots, and send a structured handoff back to your desktop IDE while away from your desk—protected behind a secret URL, spoken/typed passphrase, one-tap **Passkeys**, and **`1:1:1` Scoped Session Leases**.
 
 2. **Watch `Gemini IDE Pool`, `Partner IDE Pool`, and `Gemini API Budget` in one unified `Live Quota & Burndown` card**  
-   Instead of guessing how much headroom remains, open `/web` (or ask Gemini directly) to see the three-up **Pool Split** (`▾ 5h` / `△ 7d` G/P splits), the 2-row × 3-column **Live Quota & Burndown** panel with `100%` down to `0%` bars, reset countdowns, and editable **Limits** (`$5` / `$20` / `$70` defaults), alongside estimated API value compared to `Plus`, `Pro`, `Ultra 5x`, and `Ultra 20x` plans.
+   Instead of guessing how much headroom remains, open `/web` (or ask Gemini directly) to see Row 1 (`Pool Split`), real-time `Live Quota & Burndown` `5-Hour` / `7-Day` pacers (auto-updating live Language Server snapshots on every visit, showing `100% Standby` on expired windows and a calm `DEMO` badge on offline demo previews), and **Four-Tab Settings** (`Appearance`, `Security`, `Notifications`, `Budget & System`).
 
-3. **Offload diff checks onto `API Code Review` and keep routine edits on `Hydrogen 4` / `Neon 4`**  
-   Use single-shot **API Code Review** (`praxis_cloud_review`) on your **Gemini API Budget** at zero IDE pool cost, rely on deterministic 4-line **Run Advisor** launch cards on every check-in, and verify with **Model Routing Checks** that scouting, docs, and routine wiring stayed on nimble helper tiers.
+3. **Offload diff, visual & planning checks onto Gemini API tools and keep routine edits on `Hydrogen 4` / `Neon 4`**  
+   Use single-shot **API Code Review** (`praxis_cloud_review`), **Visual Audit** (`praxis_visual_audit`), and **Cloud Wave Planner** (`praxis_cloud_plan`) on your **Gemini API Budget** at zero IDE pool cost, rely on deterministic 4-line **Run Advisor** launch cards on every check-in, and inspect **Efficiency & Rework** (placed right below Live Quota and above the Activity Heatmap) alongside `RW`/`RO` role metrics.
 
 ---
 
 ## Builder Shorthand, Translated
 
-### 1. Two-Doorway Setup (`26` MCP Tools)
+### 1. Two-Doorway Setup (`28` MCP Tools)
 
 AGY-Nexus MCP separates **remote access** from **local IDE indexing** using two distinct doorways so each environment gets only the access it needs:
 
 - **Nexus Server (`ag-bridge-mcp`, `15` remote tools)**:  
-  Built for Google Gemini (Mobile and Web) and remote MCP clients. Over HTTP, it listens on `BIND_HOST=0.0.0.0` port `8765` behind a random 12-character subdomain and 48-character path (`https://ag-{SUBDOMAIN_HASH}.<your-domain>/{PATH_SECRET}/mcp`). Every private read or handoff tool stays locked until you verify your passphrase.
-  - **Container `--stdio` option**: For local MCP clients (VS Code, Copilot CLI, Claude Code, or MCP Inspector), launch `ghcr.io/frankxlt/agy-nexus-mcp:4.4.0 --stdio` over standard input/output with zero `stdout` banners and no `PATH_SECRET` needed. Without `PASS_HASH`, safe catalog tools such as `list_models_and_agents` work right away while private workspace tools stay fail-closed.
-- **Praxis IDE Tools (`agy-praxis-mcp`, `11` local IDE tools)**:  
-  Built for your Antigravity IDE and local subagents running on the same machine (`polyglot_map`, `polyglot_search`, `polyglot_outline`, `<repo-slug>-NN` handoffs, Selective Relay reads, `praxis_review_bundle`, and `praxis_cloud_review`). It connects locally at `/praxis/{PRAXIS_MCP_TOKEN}/mcp` (with backward-compatible `/polyglot/{POLYGLOT_MCP_TOKEN}/mcp` support) or via `--stdio` (`python3 -m agy_nexus.tools_praxis --stdio`). `PRAXIS_MCP_TOKEN` is derived deterministically from `PATH_SECRET` and strictly rejects reverse-proxy headers, browser `Origin` headers, public `Host` names, and non-private client IPs.
+  Built for Google Gemini (Mobile and Web) and remote MCP clients. Over HTTP, it listens on `BIND_HOST=0.0.0.0` port `8765` behind a random 12-character subdomain and 48-character path (`https://ag-{SUBDOMAIN_HASH}.<your-domain>/{PATH_SECRET}/mcp`). Every private read or handoff tool stays locked until you verify your passphrase or approve a `1:1:1` `nxl_` session lease.
+  - **Container `--stdio` option**: For local MCP clients (VS Code, Copilot CLI, Claude Code, or MCP Inspector), launch `ghcr.io/frankxlt/agy-nexus-mcp:4.9.0 --stdio` over standard input/output with zero `stdout` banners and no `PATH_SECRET` needed. Without `PASS_HASH`, safe catalog tools such as `list_models_and_agents` work right away while private workspace tools stay fail-closed.
+- **Praxis IDE Tools (`agy-praxis-mcp`, `13` local IDE tools)**:  
+  Built for your Antigravity IDE and local subagents running on the same machine (`polyglot_map`, `polyglot_search`, `polyglot_outline`, `<repo-slug>-NN` handoffs, Selective Relay reads, `praxis_review_bundle`, `praxis_cloud_review`, `praxis_visual_audit`, and `praxis_cloud_plan`). It connects locally at `/praxis/{PRAXIS_MCP_TOKEN}/mcp` (with backward-compatible `/polyglot/{POLYGLOT_MCP_TOKEN}/mcp` support) or via `--stdio` (`python3 -m agy_nexus.tools_praxis --stdio`). `PRAXIS_MCP_TOKEN` is derived deterministically from `PATH_SECRET` and strictly rejects reverse-proxy headers, browser `Origin` headers, public `Host` names, and non-private client IPs.
 - **Agy Launcher (`agy-host-bridge.service`)**:  
   Runs strictly on `127.0.0.1:8098` (authenticated by `HOST_BRIDGE_TOKEN` in `X-Bridge-Token`) whenever the MCP server wakes an Antigravity chat session, registers a new project, inspects host worktree state, or checks `background_api_run` capability.
 
-### 2. Thirty-Minute Passphrase Lock
+### 2. Thirty-Minute Passphrase Lock, Passkeys & `1:1:1` Session Leases
 
-Even if someone guessed your random URL, the external doorway stays shut behind an inactivity deadbolt:
+Even if someone guessed your random URL, the external doorway stays shut behind multiple independent locks:
 
 - **Configurable lock timer (`TTL_SECONDS`)**: Set `TTL_SECONDS=1800` in `~/.config/ag-bridge-mcp/secrets.env` (`0600` permissions) for a **30-minute inactivity lock**. The default generated by `scripts/init_secrets.py` is `7200` seconds (2 hours), and the enforced minimum floor is `300` seconds (5 minutes).
-- **Spoken or typed SHA-256 verification**: Your passphrase is never stored in plain text—only its `PASS_HASH` (64-character SHA-256 digest). Input normalization strips punctuation and ignores letter case, so speaking your phrase into Gemini on a phone unlocks the bridge just as reliably as typing it.
-- **Explicit lock**: You can also lock the bridge on demand at any time with `lock_bridge`.
+- **Spoken/typed SHA-256 verification & WebAuthn Passkeys**: Input normalization strips punctuation and ignores letter case so phone voice dictation unlocks the bridge reliably, while `/web` also supports one-tap **Sign in with Passkey** (`Settings -> Security`) backed by `HttpOnly SameSite=Strict` cookies.
+- **Remote Lease Approval & `Lock All Leases`**: When a remote `unlock_sessions` check-in requests a scoped `nxl_` lease (`1:1:1` bound to one project & session), `/web` surfaces `#v9LeaseApprovalDialog` with a `4-character` match code (`25s` timeout, `Approve 1h`/`4h`/`8h` or `Deny`). You can revoke any active lease, flip **Lock All Leases**, or call `lock_bridge` anytime.
 
-### 3. Live Quota & Burndown, `Gemini API Budget` & Caliper Share Bars
+### 3. Live Quota & Burndown, Efficiency & Rework, Notifications & Calipers
 
 The `/web` Analytics studio turns raw session logs and live Language Server quota snapshots into calm, readable gauges:
 
-- **Three-Up Row 1 (`Pool Split`)**: Separates routing strategy from reset timers across a foldable-safe 3-up row (**Steps**, **Tokens & Est. $**, and **Pool Split**), showing single-line Gemini vs. Partner `%`, `▾ 5h` and `△ 7d` G/P splits, and the plan target guide (`90/10` on `Ultra 20x`, `75/25` on `Ultra 5x`).
-- **Unified `Live Quota & Burndown` Card (`2` rows × `3` columns)**: Pairs `5h` and `7d` rows across **Gemini IDE Pool**, **Partner IDE Pool**, and **Gemini API Budget**, displaying `% remaining` (`100%` down to `0%`) and `$ remaining` bars, `OK` / `LOW LEFT` / `NEAR LIMIT` / `STALE` / `IDE OFFLINE` / `Not Configured` pills, reset countdowns, tethered `5h`/`7d` burndown trajectories, the **Run Advisor** pill, and an inline **Limits** popover wired to `GET`/`POST /web/api/budget`.
-- **Gemini API Budget (`5h` / `7d` / `28d` Limits)**: Keeps Google AI Studio API spend isolated from your IDE subscription pools with editable rolling caps (defaults `$5` / `$20` / `$70`) and a loose `$1` minimum-headroom start gate (`$0.25` in-flight hold settled at Price Book rates). Without `GEMINI_API_KEY`, the budget cleanly reads `Not Configured`.
-- **API Code Review (`praxis_cloud_review`)**: Sends one bounded diff + symbol-span prompt (`<= 120K` tokens) to `Hydrogen 4` (or `Carbon 4` on security-boundary paths / release closeouts) on the **Gemini API Budget** at zero IDE pool cost and returns a `< 4 KB` verdict (`REVIEWED`, `UNCONFIGURED`, `BUDGET_LOW`, `API_ERROR`, or `NO_CHANGES`).
-- **Caliper Share Bars (`▾` `5h` above, `△` `7d` below)**: **Model Workload**, **Subagent Workload**, and **Top Projects** share unified caliper markers (`▾` trailing `5h` above, `△` trailing `7d` below) regardless of the selected date preset, plus a per-model breakdown when inspecting a single project.
+- **Four-Tile Summary & `Pool Split`**: Separates routing strategy from reset timers across Row 1 (**Steps**, **Tokens & Est. $**, and **Pool Split**), showing single-line Gemini vs. Partner `%`, `▾ 5h` and `△ 7d` G/P splits, and the plan target guide (`90/10` on `Ultra 20x`, `75/25` on `Ultra 5x`).
+- **Unified `Live Quota & Burndown` Card (`5-Hour` & `7-Day` Pacers)**: Probes and persists live Language Server snapshots (`write_if_live=True`) so Overwatch and MCP Launch Cards match in real time (`LIVE`, `100% Standby` on expired cycles, or `DEMO` in offline demo preview), splits dashed `Expected` curves red below `20%`, and turns footer pool bars into keyboard-soloable controls. Inline limits live cleanly inside **Settings -> Budget & System**.
+- **`Efficiency & Rework` & Role-Aware `RW`/`RO` Columns**: Directly below Live Quota and above the Activity Heatmap, the 4-tile **Efficiency & Rework** card tracks `First-Pass Clean %`, `Edits per File`, `Read KB per Edit`, and `Code Survival %` (`Tool Success %`), while **Subagent Workload** and **Top Projects** surface `RW` (read-write surgeon) and `RO` (read-only scout/sentinel) metrics alongside unified **Caliper share bars** (`▾` `5h`, `△` `7d`, `MTD SHARE · 0–50%`).
+- **Always-Visible Topbar Bell & Four-Tab Settings**: Whenever unlocked, the topbar Bell (`#v9NoticeBtn`) stays reachable (hiding the `0` badge cleanly and offering a **Notification Settings** shortcut to `Settings -> Notifications`), surfacing live SSE alerts, RFC 8291 VAPID Web Push, HMAC webhooks, Price Book diffs, and unmapped `M*` alerts. **Settings** uses a 4-tab layout (`Appearance`, `Security`, `Notifications`, `Budget & System`), and **About & Help** closes cleanly via its header `Close` button or `Escape`.
+- **Gemini API Budget & Single-Shot Praxis Cloud Tools (`praxis_cloud_review`, `praxis_visual_audit`, `praxis_cloud_plan`)**: Track rolling `5h`/`7d`/`28d` API caps (`$5` / `$20` / `$70` defaults) and offload code reviews, visual screenshot audits (`1–6` PNG/WebP), and `<= 12`-file wave planning onto `Hydrogen 4` / `Carbon 4` at zero IDE pool cost.
 
 ### 4. Run Advisor Launch Cards & Model Routing Check
 
 Running every small edit through a flagship model drains scarce pool quota fast. **Run Advisor** and **Model Routing Checks** keep each task matched to the right tier:
 
-- **Run Advisor (`launch_card`)**: Every check-in, session tree, and handoff attaches a deterministic `recommended_setup` and 4-line `launch_card` (Task Size & Path, Recommended Pool & Why, IDE Setup, and Prompt to Paste in IDE) plus `<= 36`-char 1-tap reply chips—also surfaced via the **Run Advisor** pill in **Live Quota & Burndown**. `Start Background API Run` appears only for compact tasks when **Gemini API Budget** headroom is `>= $1` and **Agy Launcher** advertises `background_api_run`.
+- **Run Advisor (`launch_card`)**: Every check-in, session tree, and handoff attaches a deterministic `recommended_setup` and 4-step **Emoji Launch Card** (`1️⃣` Session, `2️⃣` Model & Mode, `3️⃣` Worktree & Branch, `4️⃣` Prompt to Submit) plus `<= 36`-char 1-tap reply chips—also surfaced via `Use in IDE` in **Live Quota & Burndown**. `Start Background API Run` appears only for compact tasks when **Gemini API Budget** headroom is `>= $1` and **Agy Launcher** advertises `background_api_run`.
 - **Live pool check (`quota-router.sh`)**: Run `quota-router.sh status` or `quota-router.sh route <role> json` to inspect active pool cooldowns, main-chat affinity, and `% left` before dispatching work.
 - **Active Post-Nov-30 Helper Tiers**:
-  - **Hydrogen 4** (`flash-scout`, `flash-surgeon`, `hydrogen-surgeon`, `flash-auditor`) — fast multi-file scans, mechanical edits, docs/tests, everyday wiring, bounded checks, and default **API Code Review**.
+  - **Hydrogen 4** (`flash-scout`, `flash-surgeon`, `hydrogen-surgeon`, `flash-auditor`) — fast multi-file scans, mechanical edits, docs/tests, everyday wiring, bounded checks, default **API Code Review**, and **Visual Audit**.
   - **Neon 4** (`neon-surgeon`, `argon-surgeon`, `argon-sentinel`) — CSS layout geometry, client state, charts, complex state machines, and diff-scoped bug/leak audits.
-  - **Carbon 4** (`swarm-orchestrator`, `argon-architect`, `carbon-sentinel`) — `< 250`-step orchestration, 1M-context blueprints, Tab 1 Mode A review at `0%` Partner cost, and security **API Code Review**.
+  - **Carbon 4** (`swarm-orchestrator`, `argon-architect`, `carbon-sentinel`) — `< 250`-step orchestration, 1M-context blueprints, Tab 1 Mode A review at `0%` Partner cost, **Cloud Wave Planner**, and security **API Code Review**.
   - **Claude Opus / Sonnet** (`claude-specialist`, `claude-sentinel`, `pool-failover`) — Strike-2 debugging escalations, cross-family security audits, and Partner-pool failover when Google weekly quota runs low.
 - **Intended vs. actual receipts**: Telemetry tracks both each role's intended `targetModel` and the actual model executed—flagging cases like `Intended: Sonnet 5.5 · Ran: 84% Carbon 4 (inherited)` and alerting you with a 1-click GitHub issue link if a new `MODEL_PLACEHOLDER_M*` code appears unmapped.
 
@@ -75,10 +75,10 @@ Running every small edit through a flagship model drains scarce pool quota fast.
 
 | Scenario | Doorway / Mode | Auth & Lock | Notes |
 | :--- | :--- | :--- | :--- |
-| Steering IDE from Gemini Web/Mobile | **Nexus Server** (`/{PATH_SECRET}/mcp`) | `PATH_SECRET` + `PASS_HASH` (`TTL_SECONDS`) | Port `8765`, pairs with `127.0.0.1:8098` **Agy Launcher** |
-| IDE subagents, outlines & API Code Review | **Praxis IDE Tools** (`/praxis/{PRAXIS_MCP_TOKEN}/mcp`) | Local token + private-IP/no-proxy check | `polyglot_*`, handoffs, Relay, `praxis_cloud_review` |
-| Zero-secret local client / Docker CLI | `ghcr.io/frankxlt/agy-nexus-mcp:4.4.0 --stdio` | Optional `PASS_HASH` for private tools | Zero `stdout` noise; safe catalog tools work immediately |
-| Checking usage, budget limits & artifacts | `/web` Studio (or `./demo/` static preview) | Local `/web` or signed 7-day `/web/media/` links | Analytics (`Live Quota & Burndown`) + 2-Pane Workspace + Lightbox |
+| Steering IDE from Gemini Web/Mobile | **Nexus Server** (`/{PATH_SECRET}/mcp`) | `PATH_SECRET` + `PASS_HASH` / `nxl_` lease | Port `8765`, pairs with `127.0.0.1:8098` **Agy Launcher** |
+| IDE subagents, outlines, visual QA & API planning | **Praxis IDE Tools** (`/praxis/{PRAXIS_MCP_TOKEN}/mcp`) | Local token + private-IP/no-proxy check | `polyglot_*`, handoffs, Relay, `praxis_cloud_review`, `praxis_visual_audit`, `praxis_cloud_plan` |
+| Zero-secret local client / Docker CLI | `ghcr.io/frankxlt/agy-nexus-mcp:4.9.0 --stdio` | Optional `PASS_HASH` for private tools | Zero `stdout` noise; safe catalog tools work immediately |
+| Checking usage, budget limits, alerts & artifacts | `/web` Studio (or `./demo/` static preview) | Passphrase / Passkey + signed 7-day media | Analytics (`Live Quota`, `Efficiency`, `Heatmap`) + Workspace + `Relay` |
 
 ---
 
@@ -99,13 +99,13 @@ Running every small edit through a flagship model drains scarce pool quota fast.
 ---
 
 <details>
-<summary>Sample Terminal &amp; ASCII Telemetry Views (<code>v4.4.0</code>)</summary>
+<summary>Sample Terminal &amp; ASCII Telemetry Views (<code>v4.9.0</code>)</summary>
 
 ### 1. Copy-Ready 76-Column Session Hierarchy (`get_session_tree`)
 
 ```text
 ╔══════════════════════════════════════════════════════════════════════════╗
-║ AGY-NEXUS v4.4.0 // PROJECT -> CHAT -> SESSION ID HIERARCHY (COPY-READY) ║
+║ AGY-NEXUS v4.9.0 // PROJECT -> CHAT -> SESSION ID HIERARCHY (COPY-READY) ║
 ╠══════════════════════════════════════════════════════════════════════════╣
 ║ SLOTS: 3 | STAGED: 0 | IN-WORK: 3 | PINNED: 24 | TTL: 119.5m             ║
 ║ 3-2-1 BACKUP: a83e7f8 (SYNCED ✓ · 23763.1 KB · 2h ago)                   ║
@@ -135,7 +135,7 @@ Running every small edit through a flagship model drains scarce pool quota fast.
 
 ```text
 ════════════════════════════════════════╤═══════════════════════════════
-AGY-NEXUS v4.4.0 // 91d (Nov 29 ◄── Aug ┆ Up to Date (v4.4.0)           
+AGY-NEXUS v4.9.0 // 91d (Dec 2 ◄── Sep  ┆ Up to Date (v4.9.0)           
 ════════════════════════════════════════╪═══════════════════════════════
 GOOGLE 20x :  90.4% [████████┼█] HEALTHY┆ 0x 429s | Ultra-20x (T:>=90%) 
 PARTNER 1x :   9.6% [░┼░░░░░░░░] OK     ┆ 88.0% Wk Left | Lim <=14.3%/d 
@@ -156,7 +156,7 @@ Sonnet 5.5  [█░░░░░░░░░░░░░]  8.2%   8,232   1.4B   
 
 ```text
 ════════════════════════════════════════
-AGY-NEXUS v4.4.0 // 91d (Nov 29 ◄── Aug 
+AGY-NEXUS v4.9.0 // 91d (Dec 2 ◄── Sep  
 ════════════════════════════════════════
 G-20x:  90% [████████┼█] OK | 0x 429s
 P-1x :  10% [░┼░░░░░░░░] OK | 88% WkLft
@@ -204,4 +204,4 @@ The New Conversation composer separates **which Git branch you commit to** from 
 - **Deep technical internals**: [`docs/HOW_IT_IS_BUILT.md`](HOW_IT_IS_BUILT.md) — module architecture, wire-budget compaction, security boundaries, and telemetry scanning.
 - **Step-by-step installation & systemd/Docker setup**: [`docs/DEPLOYMENT.md`](DEPLOYMENT.md) — `init_secrets.py`, `agy-host-bridge.service`, reverse proxy headers, and troubleshooting.
 - **Real end-to-end journeys**: [`docs/WORKFLOWS.md`](WORKFLOWS.md) — mobile handoffs (`WF-01..WF-11`), Workspace Explorer, Live Quota & Burndown, and API Code Review.
-- **Release metadata & discovery tags**: [`docs/DISCOVERABILITY.md`](DISCOVERABILITY.md) — `v4.4.0` summary, 14 GitHub search topics, registry URLs, and social preview asset checklist.
+- **Release metadata & discovery tags**: [`docs/DISCOVERABILITY.md`](DISCOVERABILITY.md) — `v4.9.0` summary, 14 GitHub search topics, registry URLs, and social preview asset checklist.

@@ -130,8 +130,8 @@
     return indexed.map((entry) => entry.item);
   }
 
-  function thHtml(tableId, colKey, label, opts) {
-    const o = opts || {};
+  function thHtml(tableId, colKey, label, opts, extraHtml) {
+    const o = opts && typeof opts === "object" ? opts : {};
     const cur = getSort(tableId);
     const isActive = cur.key === colKey;
     const ariaSort = isActive ? (cur.dir === "asc" ? "ascending" : "descending") : "";
@@ -139,7 +139,12 @@
     const clsAttr = o.cls ? ` class="${V9.escHtml(o.cls)}"` : "";
     const ariaAttr = ariaSort ? ` aria-sort="${ariaSort}"` : "";
     const labelHtml = o.rawLabel ? label : V9.escHtml(label);
-    return `<th scope="col"${clsAttr}${ariaAttr}><button type="button" class="v9-th-sort" data-sort-table="${V9.escHtml(tableId)}" data-sort-key="${V9.escHtml(colKey)}" data-default-dir="${V9.escHtml(defDir)}"><span class="v9-th-lbl">${labelHtml}</span><svg class="v9-sort-ind" width="10" height="10" viewBox="0 0 12 12" fill="none" aria-hidden="true"><path class="v9-sort-up" d="M3 4.8L6 2L9 4.8" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"/><path class="v9-sort-dn" d="M3 7.2L6 10L9 7.2" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"/></svg></button></th>`;
+    const rawExtra = typeof o.extraHtml === "string"
+      ? o.extraHtml
+      : (typeof o.scaleHtml === "string" ? o.scaleHtml : (typeof extraHtml === "string" ? extraHtml : ""));
+    const scaleHtml = !rawExtra && o.scale ? `<span class="v9-th-scale">${V9.escHtml(o.scale)}</span>` : "";
+    const innerExtra = rawExtra || scaleHtml;
+    return `<th scope="col"${clsAttr}${ariaAttr}><button type="button" class="v9-th-sort" data-sort-table="${V9.escHtml(tableId)}" data-sort-key="${V9.escHtml(colKey)}" data-default-dir="${V9.escHtml(defDir)}"><span class="v9-th-lbl">${labelHtml}</span>${innerExtra}<svg class="v9-sort-ind" width="10" height="10" viewBox="0 0 12 12" fill="none" aria-hidden="true"><path class="v9-sort-up" d="M3 4.8L6 2L9 4.8" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"/><path class="v9-sort-dn" d="M3 7.2L6 10L9 7.2" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"/></svg></button></th>`;
   }
 
   function syncTheadSort(thead, tableId) {
@@ -171,7 +176,12 @@
     root.addEventListener("click", (ev) => {
       const reg = sortHandlers.get(root);
       if (!reg) return;
-      const btn = ev.target && ev.target.closest ? ev.target.closest(`button[data-sort-table="${reg.tableId}"]`) : null;
+      let btn = ev.target && ev.target.closest ? ev.target.closest(`button[data-sort-table="${reg.tableId}"]`) : null;
+      if (!btn && ev.target && ev.target.closest) {
+        const scaleEl = ev.target.closest(".v9-th-scale");
+        const th = scaleEl && scaleEl.closest ? scaleEl.closest("th") : null;
+        if (th && root.contains(th)) btn = th.querySelector(`button[data-sort-table="${reg.tableId}"]`);
+      }
       if (!btn || !root.contains(btn)) return;
       ev.stopPropagation();
       const key = btn.getAttribute("data-sort-key") || "";

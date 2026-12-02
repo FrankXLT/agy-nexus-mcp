@@ -7,21 +7,33 @@
   /* Sortable Table Header Buttons & CSS-Driven SVG Indicators */
   .v9-table th:has(> .v9-th-sort) { padding: 0; }
   .v9-th-sort {
-    display: inline-flex; align-items: center; gap: 0.24rem; inline-size: 100%; min-block-size: 28px;
+    display: inline-flex; align-items: center; gap: 0.24rem; inline-size: 100%; max-inline-size: 100%; min-inline-size: 0; min-block-size: 28px;
     padding: 0.28rem 0.45rem; border: 0; border-radius: var(--radius-xs); background: transparent;
     color: inherit; font: inherit; text-transform: inherit; letter-spacing: inherit; white-space: nowrap;
-    cursor: pointer; text-align: start;
+    overflow: hidden; text-overflow: ellipsis; box-sizing: border-box; cursor: pointer; text-align: start;
   }
+  .v9-th-sort .v9-th-lbl { min-inline-size: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
   .v9-table th.num .v9-th-sort { justify-content: flex-end; text-align: end; }
   .v9-th-sort:hover { background: var(--bg-surface); color: var(--text-primary); }
   .v9-th-sort:focus-visible { outline: 2px solid var(--accent-primary); outline-offset: -2px; color: var(--text-primary); }
-  .v9-sort-ind { flex-shrink: 0; color: var(--text-muted); }
+  .v9-th-sort > svg, .v9-sort-ind { flex-shrink: 0; }
+  .v9-sort-ind { color: var(--text-muted); }
   .v9-sort-ind .v9-sort-up, .v9-sort-ind .v9-sort-dn { opacity: 0.22; transition: opacity 0.12s ease; }
   .v9-th-sort:hover .v9-sort-up, .v9-th-sort:hover .v9-sort-dn { opacity: 0.55; }
   th[aria-sort] .v9-th-sort { color: var(--text-primary); }
   th[aria-sort="ascending"] .v9-sort-ind, th[aria-sort="descending"] .v9-sort-ind { color: var(--accent-primary); }
   th[aria-sort="ascending"] .v9-sort-up, th[aria-sort="descending"] .v9-sort-dn { opacity: 1; }
   th[aria-sort="ascending"] .v9-sort-dn, th[aria-sort="descending"] .v9-sort-up { opacity: 0.14; }
+  .v9-table th .v9-th-scale {
+    flex: 0 1 auto; min-inline-size: 0; overflow: hidden; text-overflow: ellipsis;
+    font-size: 11px; font-weight: 500; color: var(--text-muted); font-family: var(--font-mono);
+    margin-inline-start: 0.14rem; white-space: nowrap;
+  }
+  th.v9-col-share-caliper .v9-th-sort,
+  th:has(> [data-sort-key="share"]) .v9-th-sort,
+  th[data-col="share"] .v9-th-sort {
+    padding-inline-end: 1rem;
+  }
 
   /* Rail Pin Toggle Button (Visible >= 1100px Desktop Only) */
   .v9-rail-hdr-actions { display: inline-flex; align-items: center; gap: 0.2rem; flex-shrink: 0; }
@@ -41,15 +53,30 @@
   }
 
   /* Caliper Share Bars, Hybrid Range Whiskers & Seam Caret Bars */
-  .v9-spk { display: inline-flex; align-items: center; gap: 0.55rem; inline-size: 100%; min-inline-size: 164px; }
+  .v9-spk { display: inline-flex; align-items: center; gap: 0.25rem; inline-size: 100%; min-inline-size: 164px; }
   .v9-spk-track {
     position: relative; flex: 1 1 80px; min-inline-size: 66px; block-size: 16px;
-    padding-inline: 5px; box-sizing: border-box; display: inline-flex; align-items: center;
+    padding-inline: 5px; box-sizing: border-box; display: inline-flex; align-items: center; overflow: visible;
   }
   .v9-spk[data-caliper="1"] .v9-spk-track { block-size: 18px; }
   .v9-spk-rail {
     position: relative; inline-size: 100%; block-size: 6px; border-radius: var(--radius-pill);
     background: var(--bg-elevated); border: 1px solid var(--border-subtle); overflow: visible;
+  }
+  .v9-spk-rail.is-scaled {
+    position: relative; overflow: visible;
+    border-start-end-radius: 1px; border-end-end-radius: 1px;
+  }
+  .v9-caliper-midtick {
+    position: absolute; inset-inline-start: 50%; inset-block-start: -2px;
+    block-size: calc(100% + 4px); inline-size: 1px;
+    background: var(--border-strong); opacity: 0.55; pointer-events: none; z-index: 1;
+  }
+  .v9-caliper-endcap {
+    position: absolute; inset-inline-end: 0; inset-block-start: -3px;
+    inline-size: 3px; block-size: calc(100% + 6px);
+    border-inline-end: 1.5px solid var(--text-muted); border-block: 1px solid var(--text-muted);
+    opacity: 0.85; pointer-events: none; z-index: 2;
   }
   .v9-whisk-tether {
     position: absolute; inset-block-start: 1px; inset-inline-start: 0; block-size: 2px;
@@ -95,9 +122,9 @@
   .v9-caliper-tether.is-5h { inset-block-start: -3px; }
   .v9-caliper-tether.is-7d { inset-block-end: -3px; }
   .v9-spk-val {
-    display: inline-flex; align-items: center; justify-content: flex-end; flex: 0 0 auto; gap: 0.22rem;
+    display: inline-flex; align-items: center; justify-content: flex-start; flex: 0 0 auto; gap: 0.22rem;
     font-family: var(--font-mono); font-size: var(--ts-xs); color: var(--text-secondary);
-    white-space: nowrap; min-inline-size: 3.5rem;
+    white-space: nowrap; inline-size: auto; min-inline-size: 2.5rem; text-align: end; padding-inline-start: 0.15rem;
   }
   .v9-cap-flag {
     display: inline-block; padding: 0 3px; border-radius: var(--radius-xs);
@@ -187,6 +214,8 @@
     .v9-caliper-5h, .v9-lg-sw.is-cal5h { color: CanvasText; }
     .v9-caliper-7d, .v9-lg-sw.is-cal7d { color: CanvasText; }
     .v9-caliper-7d svg path, .v9-lg-sw.is-cal7d svg path { fill: Canvas; stroke: CanvasText; }
+    .v9-caliper-midtick { background: CanvasText; }
+    .v9-caliper-endcap { border-color: CanvasText; }
     .v9-pool-split-pill, .v9-model-tag { border: 1px solid CanvasText; }
   }
 }
@@ -203,15 +232,16 @@
   @media (max-width: 1099px) {
     .v9-stage .v9-spk:not(.v9-spk-inline) { flex-direction: column; align-items: stretch; gap: 3px; min-inline-size: 84px; }
     .v9-stage .v9-spk:not(.v9-spk-inline) .v9-spk-track { flex: none; inline-size: 100%; min-inline-size: 72px; block-size: 13px; padding-inline: 4px; box-sizing: border-box; }
-    .v9-stage .v9-spk:not(.v9-spk-inline) .v9-spk-val { min-inline-size: 0; justify-content: flex-start; flex-wrap: wrap; font-size: 11px; }
-    .v9-stage .v9-spk.v9-spk-inline { flex-direction: row; align-items: center; min-inline-size: 104px; gap: 0.35rem; }
+    .v9-stage .v9-spk:not(.v9-spk-inline) .v9-spk-val { min-inline-size: 0; justify-content: flex-start; flex-wrap: wrap; padding-inline-start: 0; font-size: 11px; }
+    .v9-stage .v9-spk.v9-spk-inline { flex-direction: row; align-items: center; min-inline-size: 104px; gap: 0.25rem; }
     .v9-stage .v9-spk.v9-spk-inline .v9-spk-track { flex: 1 1 52px; min-inline-size: 46px; block-size: 16px; padding-inline: 4px; box-sizing: border-box; }
-    .v9-stage .v9-spk.v9-spk-inline .v9-spk-val { min-inline-size: 2.6rem; justify-content: flex-end; font-size: 11px; }
+    .v9-stage .v9-spk.v9-spk-inline .v9-spk-val { inline-size: auto; min-inline-size: 2.5rem; justify-content: flex-start; padding-inline-start: 0.15rem; font-size: 11px; }
   }
 
   @media (max-width: 639px) {
     .v9-stage .v9-table th:has(> .v9-th-sort) { padding: 0; }
     .v9-stage .v9-th-sort { min-inline-size: 0; padding: 0.24rem 0.22rem; font-size: 11px; gap: 0.12rem; }
+    .v9-stage .v9-table th:is(.v9-col-share-caliper, :has(> [data-sort-key="share"]), [data-col="share"]) .v9-th-sort { padding-inline-end: 1rem; }
     .v9-stage .v9-bar-cell { min-inline-size: 74px; }
     .v9-stage .v9-sub-unreg-child td:first-child { padding-inline-start: 0.9rem; }
     .v9-stage .v9-sub-rollup-btn { min-block-size: 26px; white-space: normal; line-height: 1.25; }

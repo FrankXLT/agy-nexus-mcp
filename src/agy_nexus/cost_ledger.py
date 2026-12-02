@@ -11,6 +11,11 @@ import threading
 from pathlib import Path
 from typing import Any
 
+from agy_nexus.model_drift import (
+    filter_drift_findings as filter_drift_findings,
+    is_lagging_carbon_public_rate as is_lagging_carbon_public_rate,
+    normalize_drift_status,
+)
 from agy_nexus.model_pricing import (
     classify_model_key,
     compute_step_cost_micros,
@@ -66,7 +71,7 @@ def read_model_drift_status(bg_dir: Path) -> dict[str, Any]:
         try:
             data = json.loads(dpath.read_text(encoding="utf-8"))
             if isinstance(data, dict):
-                return data
+                return normalize_drift_status(data, bg_dir=bg_dir)
         except Exception:
             pass
     return {
@@ -149,7 +154,7 @@ def merge_and_persist_cost_ledger(
     *,
     projects_map: dict[str, dict[str, Any]] | None = None,
     parent_model_map: dict[str, str] | None = None,
-    main_mk: str = "argon",
+    main_mk: str = "carbon",
     main_switch_date: str = "",
     agent_target_map: dict[str, str] | None = None,
 ) -> dict[str, Any]:
@@ -161,6 +166,7 @@ def merge_and_persist_cost_ledger(
         resolve_subagent_model,
     )
 
+    eff_main_mk = str(main_mk or "carbon")
     db_map, pmap = db_convs or {}, projects_map or {}
     pmod, atmap = parent_model_map or {}, agent_target_map or {}
     bg_dir.mkdir(parents=True, exist_ok=True)
@@ -195,7 +201,7 @@ def merge_and_persist_cost_ledger(
                 res_mk = ""
                 if is_sub:
                     last_day = max((cdata.get("day_steps") or {"": 0}).keys(), default="")
-                    res_mk = resolve_subagent_model(role, root_cid, pmod, main_mk, main_switch_date, last_day, atmap)[0]
+                    res_mk = resolve_subagent_model(role, root_cid, pmod, eff_main_mk, main_switch_date, last_day, atmap)[0]
                 entry = build_conv_ledger_entry(
                     cid, cdata,
                     title=str(meta.get("title") or (existing or {}).get("title") or cid[:8]),
@@ -292,6 +298,7 @@ def compute_hourly_whiskers(
     end_d: date,
     today_d: date,
     now_hour: int,
+    active_days_count: int | None = None,
 ) -> dict[str, Any]:
     """Compute active-day 00h-23h Min/Avg/Max whiskers plus trailing 24h dot across steps, tokens, and USD."""
     s_iso, e_iso = start_d.strftime("%Y-%m-%d"), end_d.strftime("%Y-%m-%d")
@@ -351,9 +358,16 @@ def compute_hourly_whiskers(
                 })
         return rows
 
+    hourly_days_count = len(active_day_hours)
+    eff_active_days = (
+        max(hourly_days_count, int(active_days_count))
+        if active_days_count is not None and int(active_days_count) > 0
+        else hourly_days_count
+    )
     return {
         "hours": [f"{h:02d}h" for h in range(24)],
-        "active_days_count": len(active_day_hours),
+        "active_days_count": eff_active_days,
+        "hourly_days_count": hourly_days_count,
         "has_last_24h": has_l24,
         "steps": _summarize(0, as_usd=False),
         "tokens": _summarize(1, as_usd=False),

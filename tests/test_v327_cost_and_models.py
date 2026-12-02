@@ -121,7 +121,10 @@ def test_cost_ledger_preserves_pruned_brain_history_and_stats_rollup(tmp_path: P
         workspace="/home/dev/agentic_workspace/projects/demo-proj",
         bg_dir=bg_dir,
     )
-    assert built_entry["by_date_model"][today_iso]["carbon"]["cost_usd_micros"] == 2_000_000
+    expected_carbon = model_pricing.compute_step_cost_micros("carbon", today_iso, 1_000_000, 0, 0, bg_dir=bg_dir)
+    assert built_entry["by_date_model"][today_iso]["carbon"]["cost_usd_micros"] == expected_carbon
+    assert model_pricing.compute_step_cost_micros("carbon", "2026-11-30", 1_000_000, 0, 0, bg_dir=bg_dir) == 2_000_000
+    assert model_pricing.compute_step_cost_micros("carbon", "2026-12-01", 1_000_000, 0, 0, bg_dir=bg_dir) == 4_000_000
     ledger = cost_ledger.merge_and_persist_cost_ledger(
         bg_dir,
         {old_cid: old_raw_cdata},

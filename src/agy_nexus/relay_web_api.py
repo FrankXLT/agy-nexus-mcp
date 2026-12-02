@@ -13,20 +13,7 @@ import anyio
 
 from agy_nexus.config import verify_passphrase
 from agy_nexus.relay_store import get_relay_web_bundle
-
-
-def _extract_any_passphrase(headers: list[tuple[bytes, bytes]]) -> str:
-    """Extract passphrase from X-Nexus-Passphrase or X-Passphrase HTTP headers."""
-    fallback = ""
-    for hk, hv in headers:
-        low = hk.lower()
-        if low == b"x-nexus-passphrase":
-            val = hv.decode("utf-8", errors="ignore").strip()
-            if val:
-                return val
-        elif low == b"x-passphrase" and not fallback:
-            fallback = hv.decode("utf-8", errors="ignore").strip()
-    return fallback
+from agy_nexus.web_auth_routes import authorize_web_request
 
 
 def _parse_bool_flag(qs_map: dict[str, list[str]], key: str) -> bool:
@@ -79,10 +66,9 @@ async def handle_relay_api_request(
     send: Any,
     method: str = "GET",
 ) -> bool:
-    """Serve GET/HEAD /web/api/relay with strict header passphrase verification."""
+    """Serve GET/HEAD /web/api/relay with web session, Bearer, or passphrase verification."""
     params = _parse_relay_query(raw_qs)
-    supplied_pass = _extract_any_passphrase(headers)
-    unlocked = bool(supplied_pass) and verify_passphrase(supplied_pass)
+    unlocked = authorize_web_request(headers, check_passphrase_fn=verify_passphrase) is not None
 
     try:
         bundle = await anyio.to_thread.run_sync(

@@ -176,7 +176,9 @@ def test_wave1_error_telemetry_prev_windows_sunset_and_cloud_filter(tmp_path: Pa
         json.dumps({"step_index": 0, "source": "USER_EXPLICIT", "type": "USER_INPUT", "status": "DONE", "created_at": ts_2h, "content": "Go"}),
         json.dumps({"step_index": 1, "source": "MODEL", "type": "PLANNER_RESPONSE", "status": "DONE", "model": "claude-sonnet-5-5-medium", "created_at": ts_2h, "content": "working"}),
         json.dumps({"step_index": 2, "source": "SYSTEM", "type": "ERROR", "status": "ERROR", "model": "gemini-4-carbon", "created_at": ts_2h, "content": "HTTP 503 service unavailable"}),
-        json.dumps({"step_index": 3, "source": "SYSTEM", "type": "SYSTEM", "status": "DONE", "model": "gemini-4-hydrogen", "created_at": ts_9d, "content": "maximum context length exceeded"}),
+        json.dumps({"step_index": 3, "source": "SYSTEM", "type": "ERROR_MESSAGE", "status": "DONE", "model": "gemini-4-hydrogen", "created_at": ts_9d, "content": "maximum context length exceeded"}),
+        json.dumps({"step_index": 4, "source": "SYSTEM", "type": "ERROR_MESSAGE", "status": "DONE", "model": "gemini-4-carbon", "created_at": ts_2h, "content": "The stream was interrupted by upstream"}),
+        json.dumps({"step_index": 5, "source": "MODEL", "type": "PLANNER_RESPONSE", "status": "DONE", "model": "gemini-4-carbon", "created_at": ts_2h, "content": "Discussed context length handling without error"}),
     )) + "\n", encoding="utf-8")
     (brain_dir / c_prev5 / ".system_generated" / "logs" / "transcript.jsonl").write_text("\n".join((
         json.dumps({"step_index": 0, "source": "MODEL", "type": "PLANNER_RESPONSE", "status": "DONE", "model": "gemini-4-neon-medium", "created_at": ts_7h, "content": "prev5"}),
@@ -185,7 +187,7 @@ def test_wave1_error_telemetry_prev_windows_sunset_and_cloud_filter(tmp_path: Pa
 
     con = sqlite3.connect(str(db_file))
     con.execute("CREATE TABLE conversation_summaries (conversation_id TEXT PRIMARY KEY, title TEXT, preview TEXT, project_id TEXT, status TEXT, step_count INTEGER, last_modified_time TEXT, not_fully_idle INTEGER, killed INTEGER, workspace_uris TEXT, parent_conversation_id TEXT)")
-    con.execute("INSERT INTO conversation_summaries VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)", (c_err, "ErrRun", "", "ws:p1", "CASCADE_RUN_STATUS_IDLE", 3, ts_2h, 0, 0, json.dumps(["file:///home/dev/projects/p1"]), ""))
+    con.execute("INSERT INTO conversation_summaries VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)", (c_err, "ErrRun", "", "ws:p1", "CASCADE_RUN_STATUS_IDLE", 6, ts_2h, 0, 0, json.dumps(["file:///home/dev/projects/p1"]), ""))
     con.execute("INSERT INTO conversation_summaries VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)", (c_kill, "KillRun", "", "ws:p1", "CASCADE_RUN_STATUS_IDLE", 1, ts_2h, 0, 1, json.dumps(["file:///home/dev/projects/p1"]), ""))
     con.execute("INSERT INTO conversation_summaries VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)", (c_prev5, "PrevRun", "", "ws:p1", "CASCADE_RUN_STATUS_IDLE", 2, ts_7h, 0, 0, json.dumps(["file:///home/dev/projects/p1"]), ""))
     con.commit()
@@ -219,11 +221,13 @@ def test_wave1_error_telemetry_prev_windows_sunset_and_cloud_filter(tmp_path: Pa
     assert cats["rate_limit_429"]["count"] >= 1
     assert cats["provider_overload_5xx"]["count"] >= 1
     assert cats["timeout_stream_drop"]["count"] >= 1
-    assert cats["context_token_limit"]["count"] >= 1
+    assert cats["context_token_limit"]["count"] == 1
     assert cats["auth_budget_offline"]["count"] >= 2
     assert "api_code_review" in cats["rate_limit_429"]["sources"]
     assert {"gemini_api_budget", "agy_launcher"} <= set(cats["auth_budget_offline"]["sources"])
-    assert "ide_session" in cats["timeout_stream_drop"]["sources"]
+    assert "ide_transcript" in cats["timeout_stream_drop"]["sources"]
+    assert "ide_session" not in cats["timeout_stream_drop"]["sources"]
+    assert es["canceled_interrupted"]["stop_or_abort"] >= 1
     assert cats["rate_limit_429"]["last_seen_ts"] is not None
 
     m_rows = {r["model_key"]: r for r in bundle["model_usage_vs_target"]}

@@ -14,7 +14,7 @@ import anyio
 
 from agy_nexus import gemini_budget as gb
 from agy_nexus.config import verify_passphrase
-from agy_nexus.relay_web_api import _extract_any_passphrase
+from agy_nexus.web_auth_routes import authorize_web_request, reject_if_cookie_csrf
 
 _MAX_BODY = 4096
 _HEADERS = [
@@ -44,13 +44,21 @@ async def _read_body(receive: Any) -> tuple[bytes, bool]:
     return buf, False
 
 
-async def handle_budget_api_request(headers: list[tuple[bytes, bytes]], method: str, receive: Any, send: Any) -> bool:
-    """Serve GET/HEAD/POST /web/api/budget with strict header passphrase verification."""
-    supplied = _extract_any_passphrase(headers)
-    if not (supplied and verify_passphrase(supplied)):
+async def handle_budget_api_request(
+    headers: list[tuple[bytes, bytes]],
+    method: str,
+    receive: Any,
+    send: Any,
+    scope: dict[str, Any] | None = None,
+) -> bool:
+    """Serve GET/HEAD/POST /web/api/budget with web session, Bearer, or passphrase verification."""
+    auth = authorize_web_request(headers, check_passphrase_fn=verify_passphrase)
+    if auth is None:
         await _respond(send, 200 if method != "POST" else 401, {"ok": method != "POST", "locked": True}, method)
         return True
     if method == "POST":
+        if await reject_if_cookie_csrf(send, auth, method, headers, scope):
+            return True
         raw, too_big = await _read_body(receive)
         try:
             if too_big:

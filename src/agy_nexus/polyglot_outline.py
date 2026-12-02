@@ -15,6 +15,7 @@ import re
 import subprocess
 from typing import Any
 
+from agy_nexus.ast_slicer import enrich_symbols_with_byte_hashes
 from agy_nexus.hygiene import is_sensitive_filename
 from agy_nexus.polyglot_extra_outliners import (
     _c_file_top_summary,
@@ -244,16 +245,22 @@ def build_polyglot_outline(
     ws_root: Path | None = None,
     max_chars: int = 3800,
     include_callers: bool = False,
+    raw_bytes: bytes | None = None,
 ) -> dict[str, Any]:
     if full_text is None:
-        full_text = file_path.read_text(encoding="utf-8", errors="replace") if file_path.is_file() else ""
-    lines = full_text.splitlines()
+        if raw_bytes is None:
+            raw_bytes = file_path.read_bytes() if file_path.is_file() else b""
+        full_text = raw_bytes.decode("utf-8", errors="replace")
+    elif raw_bytes is None:
+        raw_bytes = full_text.encode("utf-8", errors="replace")
+    lines = [b.rstrip(b"\r\n").decode("utf-8", errors="replace") for b in raw_bytes.splitlines(keepends=True)]
     total_lines = len(lines)
     ext = file_path.suffix.lower()
     lang = EXT_LANG.get(ext, ext.lstrip(".") or "text")
     summary, imports, symbols, symbol_items, syntax_error = _dispatch_outline(
         ext, lang, lines, full_text, file_path.name
     )
+    enrich_symbols_with_byte_hashes(symbol_items, raw_bytes, lang=lang, source_text=full_text)
 
     long_functions = [
         {

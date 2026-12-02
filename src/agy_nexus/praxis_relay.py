@@ -73,7 +73,9 @@ def _shrink_relay_payload_to_wire(payload: dict[str, Any]) -> None:
                     trimmed = True
                     break
             if not trimmed and isinstance(msg.get("references"), list) and msg["references"]:
-                msg["references"].pop()
+                refs = msg["references"]
+                drop_idx = next((i for i in range(len(refs) - 1, -1, -1) if not (isinstance(refs[i], dict) and refs[i].get("symbol_stale"))), len(refs) - 1)
+                refs.pop(drop_idx)
                 trimmed = True
             if trimmed:
                 msg["body_truncated"] = True
@@ -83,9 +85,38 @@ def _shrink_relay_payload_to_wire(payload: dict[str, Any]) -> None:
             break
 
 
+def _attach_stale_reference_indicators(payload: dict[str, Any]) -> None:
+    """Attach compact [STALE SYMBOL] digest lines when any message reference is stale."""
+    targets = payload.get("messages") if isinstance(payload.get("messages"), list) else ([payload["message"]] if isinstance(payload.get("message"), dict) else [])
+    warnings: list[str] = []
+    for msg in targets:
+        if not isinstance(msg, dict) or not isinstance(msg.get("references"), list):
+            continue
+        msg_warns: list[str] = []
+        for ref in msg["references"]:
+            if not isinstance(ref, dict):
+                continue
+            status = str(ref.get("symbol_status") or "").strip()
+            if ref.get("symbol_stale") or status in ("STALE SYMBOL", "SYMBOL_MISSING"):
+                label = str(ref.get("stale_label") or "[STALE SYMBOL]").strip() or "[STALE SYMBOL]"
+                span = str(ref.get("path_span") or ref.get("path") or "").strip()
+                file_part = span.split("#", 1)[0].strip() if span else ""
+                sym = str(ref.get("symbol") or "").strip()
+                target_str = f"{file_part}#{sym}" if (file_part and sym) else (span or sym or "reference")
+                line = f"{label} {target_str} ({status or 'STALE SYMBOL'})"
+                msg_warns.append(line)
+                warnings.append(f"{msg['id']}: {line}" if msg.get("id") else line)
+        if msg_warns:
+            msg["stale_symbol_warnings"] = msg_warns
+    if warnings:
+        payload["stale_symbol_warnings"] = warnings
+
+
 def _finalize_praxis_wire(payload: dict[str, Any]) -> str:
-    if payload.get("ok") and not _fits_praxis_wire(payload):
-        _shrink_relay_payload_to_wire(payload)
+    if payload.get("ok"):
+        _attach_stale_reference_indicators(payload)
+        if not _fits_praxis_wire(payload):
+            _shrink_relay_payload_to_wire(payload)
     return compact_payload_to_wire_budget(
         payload,
         serializer=_compact_json,
@@ -149,7 +180,7 @@ def get_pending_directed_relays(
     pid = str(proj["project_id"])
     res = _safe_relay_call(
         relay_store.list_relay_headers,
-        caller_project=pid, scope="directed", unread_only=True, days=30, include_superseded=False, config_dir=config_dir,
+        caller_project=pid, scope="directed", unread_only=True, days=30, include_superseded=False, config_dir=config_dir, include_statuses=False,
     )
     if not res.get("ok"):
         return []
@@ -181,7 +212,7 @@ def praxis_read_relay_impl(
         return _compact_json(err or _UNRESOLVED_WORKSPACE_ERR)
     res = _safe_relay_call(
         relay_store.read_relay_messages,
-        caller_project=str(proj["project_id"]), ids=ids, config_dir=config_dir, max_bytes=17_200, allow_gemini_receipt=False,
+        caller_project=str(proj["project_id"]), ids=ids, config_dir=config_dir, max_bytes=17_200, allow_gemini_receipt=False, workspace=workspace,
     )
     return _finalize_praxis_wire(res)
 
@@ -243,6 +274,6 @@ def praxis_post_relay_impl(
         caller_project=str(proj["project_id"]), kind=kind, area=area, summary=summary,
         affects=eff_affects, what_and_why=what_and_why, to=to, technical_nugget=eff_nugget,
         references=eff_refs, working_on_now=working_on_now, up_next=up_next,
-        supersedes_id=supersedes_id, session_id=((conversation_id or "").strip() or None), config_dir=config_dir,
+        supersedes_id=supersedes_id, session_id=((conversation_id or "").strip() or None), config_dir=config_dir, workspace=workspace,
     )
     return _finalize_praxis_wire(res)

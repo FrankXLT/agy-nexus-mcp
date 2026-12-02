@@ -15,23 +15,14 @@ from . import __version__
 from .code_health import get_code_health_summary
 from agy_nexus.error_telemetry import attach_error_summary
 from agy_nexus.cost_ledger import compute_hourly_whiskers, load_cost_ledger, merge_and_persist_cost_ledger, read_model_drift_status
-from agy_nexus.model_pricing import (
-    build_billing_comparison, build_calibrator_and_sync_billing, compute_step_cost_micros,
-    get_canonical_model_keys, get_model_specs_map, resolve_rate_epoch, split_estimated_tokens,
-)
-from agy_nexus.project_stats import (
-    build_fleet_project_index, build_project_scope_payload, build_project_sessions_series,
-    compact_project_hierarchy_sessions, filter_project_conversations, resolve_target_project_id,
-)
+from agy_nexus.model_pricing import build_billing_comparison, build_calibrator_and_sync_billing, compute_step_cost_micros, get_canonical_model_keys, get_model_specs_map, resolve_rate_epoch, split_estimated_tokens
+from agy_nexus.project_stats import build_fleet_project_index, build_project_scope_payload, build_project_sessions_series, compact_project_hierarchy_sessions, filter_project_conversations, resolve_target_project_id
 from agy_nexus.catalog_report import build_unmapped_issue_url, finalize_unmapped_models
 from agy_nexus.catalog_sync import get_catalog_sync_status
 from agy_nexus.retirement import is_session_retired
-from agy_nexus.stats_aggregator import (
-    fold_live_conversations, fold_orphaned_and_archived, init_agg_state,
-    load_agent_role_specs, load_agent_target_map, load_db_conversations,
-)
+from agy_nexus.stats_aggregator import fold_live_conversations, fold_orphaned_and_archived, init_agg_state, load_agent_role_specs, load_agent_target_map, load_db_conversations
 from agy_nexus.stats_metrics import build_model_comparison_rows, build_subagent_list_rows, compute_pool_window_burn, compute_trailing_24h_slots
-from agy_nexus.stats_budget_views import attach_budget_and_advisor_views
+from agy_nexus.stats_budget_views import attach_budget_and_advisor_views, build_rework_summary, record_and_attach_pacer_summary
 from agy_nexus.stats_recent import enrich_bundle_with_recent_windows
 from agy_nexus.stats_series import MODEL_SHORT_LABELS, build_series_and_project_hierarchy, load_projects_meta, resolve_root_conversation, resolve_subagent_model
 from agy_nexus.ls_quota_probe import read_quota_snapshot
@@ -50,11 +41,6 @@ __all__ = [
     "record_wire_telemetry", "render_ascii_default", "render_ascii_quick",
     "render_ascii_rich", "render_ascii_stats", "to_4h_slot",
 ]
-
-
-def _pick_primary_workspace(uris: list[str], title: str, project_id: str = "") -> str:
-    from agy_nexus.sessions import pick_primary_workspace_uri
-    return pick_primary_workspace_uri(uris, title, project_id=project_id)
 
 
 def render_ascii_stats(bundle: dict[str, Any], style: str = "default") -> str:
@@ -247,6 +233,7 @@ def _attach_burndown_and_prev_remaining(
             base_snap = update_snapshot_burndown(cand, snap_doc)
     else:
         base_snap = {**quota_info, "ls_alive": lq.get("ls_alive", True)}
+    record_and_attach_pacer_summary(quota_info, base_snap, lq, bg_dir)
     cal_doc = load_calibrator_store(base_data)
     merged_snap = merge_burndown_observations(base_snap, cal_doc)
     quota_info["burndown"] = build_burndown_payload(merged_snap, cal_doc)
@@ -275,7 +262,7 @@ def build_nexus_stats_bundle(
     main_info = quota_info.get("active_mainchat_model") or {}
     main_mk, main_switch_date = str(main_info.get("model_key") or "hydrogen"), str(main_info.get("state_updated_date") or "")
 
-    full_conv_cache = scan_transcript_stats(brain_dir, bg_dir)
+    full_conv_cache = scan_transcript_stats(brain_dir, bg_dir=bg_dir)
     full_db_convs = load_db_conversations(db_file)
     projects_map = load_projects_meta(agy_config_dir)
     agent_target_map = load_agent_target_map(agy_config_dir)
@@ -373,7 +360,10 @@ def _assemble_stats_output(
     drift_status = read_model_drift_status(bg_dir)
     unmapped_models = finalize_unmapped_models(agg.get("unmapped_models") or {}, drift_status=drift_status)
     cat_sync = get_catalog_sync_status(data_dir=base_data, bg_dir=bg_dir, allow_network=False)
-    hourly_whiskers = compute_hourly_whiskers(agg["s1_tot_steps"], agg["s1_tot_toks"], agg["s1_tot_cost"], start_d, end_d, today, now_loc.hour)
+    hourly_whiskers = compute_hourly_whiskers(
+        agg["s1_tot_steps"], agg["s1_tot_toks"], agg["s1_tot_cost"],
+        start_d, end_d, today, now_loc.hour, active_days_count=tbl["active_days"],
+    )
     billing_cmp = build_billing_comparison(
         win_cost_micros, win_fore_micros, window_days=max(1, (end_d - start_d).days + 1),
         active_days=tbl["active_days"], active_profile=str(quota_info.get("active_tier_profile") or quota_info.get("active_profile") or "ultra-20x"),
@@ -398,6 +388,9 @@ def _assemble_stats_output(
         "cost_per_day_usd": round(win_cost_usd / act_d, 2), "cost_per_week_usd": round(win_cost_usd / act_w, 2),
         "uncached_input_tokens": int(agg["tok_split"][0]), "cached_input_tokens": int(agg["tok_split"][1]), "output_tokens": int(agg["tok_split"][2]),
     }
+    agg.pop("_edited_file_hashes", None)
+    for rv in (agg.get("subagent_roles") or {}).values():
+        rv.pop("_edited_file_hashes", None)
     res_label = series_pkg["resolution"]
     bundle: dict[str, Any] = {
         "server": "agy-nexus-mcp", "version": __version__, "generated_at": now_loc.isoformat(), "style": (style or "default").strip().lower(),
@@ -407,7 +400,9 @@ def _assemble_stats_output(
             "active_days": tbl["active_days"], "resolution": res_label,
             "timeframe": tf, "horizon_mode": hm, "offset": int(offset), "anchor_date": anchor.strftime("%Y-%m-%d"),
         },
-        "kpis": kpis_obj, "summary": kpis_obj, "quota_and_pools": quota_info, "model_usage_vs_target": tbl["model_comp"],
+        "kpis": kpis_obj, "summary": kpis_obj,
+        "rework_summary": build_rework_summary(agg, window_steps=tbl["win_steps_sum"], window_tools=tbl["win_tools_sum"]),
+        "quota_and_pools": quota_info, "model_usage_vs_target": tbl["model_comp"],
         "subagent_role_breakdown": agg["subagent_roles"], "subagent_list": tbl["subagent_list"],
         "unmapped_models": unmapped_models, "unmapped_issue_url": build_unmapped_issue_url(unmapped_models),
         "catalog_sync": cat_sync,
@@ -416,9 +411,9 @@ def _assemble_stats_output(
         "workspace_series": series_pkg["workspace_series"], "subagent_series": series_pkg["subagent_series"],
         "project_hierarchy": p_hier, "heatmap_series": heatmap_series, "hourly_whiskers": hourly_whiskers,
         "billing_comparison": billing_cmp, "usage_calibrator": cal_summary, "model_drift_status": drift_status,
-        "wire_telemetry": get_wire_telemetry_summary(bg_dir, limit=15),
+        "wire_telemetry": get_wire_telemetry_summary(bg_dir, limit=15, data_dir=base_data),
         "routing_telemetry": tree_bundle.get("routing_telemetry", {}), "backup_321": tree_bundle.get("backup_321", {}),
-        "code_health": get_code_health_summary(),
+        "code_health": get_code_health_summary(bg_dir=bg_dir),
     }
     if target_pid and fleet_idx is not None:
         pb_match = next((p for p in [*(p_hier.get("top_projects") or []), *(p_hier.get("idle_projects") or [])] if p.get("project_id") == target_pid), None)

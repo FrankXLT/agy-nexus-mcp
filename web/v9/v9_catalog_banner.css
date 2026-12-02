@@ -195,6 +195,8 @@
     display: flex; align-items: center; justify-content: space-between; gap: 0.5rem;
     padding-block-end: 0.35rem; border-block-end: 1px solid var(--border-hairline);
   }
+  .v9-notice-empty { display: flex; flex-direction: column; align-items: flex-start; gap: 0.45rem; padding: 0.35rem 0.15rem; }
+  .v9-notice-empty-txt { margin: 0; font-size: var(--ts-xs); color: var(--text-secondary); }
   .v9-notice-dismiss {
     display: inline-flex; align-items: center; justify-content: center;
     inline-size: 24px; block-size: 24px; padding: 0; flex-shrink: 0;
@@ -210,12 +212,14 @@
     box-sizing: border-box; block-size: 36px; min-block-size: 36px; max-block-size: 36px;
     border-radius: var(--radius-sm);
   }
-  .v9-topbar .v9-topbar-right .va-tb-group { align-items: center; padding: 2px; }
+  .v9-topbar .v9-topbar-right .va-tb-group { align-items: center; padding: 2px; gap: 2px; }
   .v9-topbar .v9-topbar-right .va-tb-group .va-tb-btn {
-    box-sizing: border-box; block-size: 30px; min-block-size: 30px; max-block-size: 30px;
-    padding-block: 0; border-radius: max(2px, calc(var(--radius-sm) - 2px));
+    display: inline-flex; align-items: center; justify-content: center; box-sizing: border-box;
+    block-size: 30px; min-block-size: 30px; max-block-size: 30px; line-height: 1; padding-block: 0;
+    border-radius: max(2px, calc(var(--radius-sm) - 2px));
   }
   .v9-topbar .v9-topbar-right .v9-notice-btn { justify-content: center; padding-block: 0; min-inline-size: 36px; }
+  .v9-topbar .v9-period-trigger .v9-caret-down { flex-shrink: 0; }
 
   @media (max-width: 639px) {
     .v9-stage .v9-sub-adj-mobile { display: block; }

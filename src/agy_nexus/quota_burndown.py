@@ -148,14 +148,15 @@ def _extract_snapshot_observations(snapshot: dict[str, Any], obs_ep: float) -> t
             prior_buckets[(pool, win)] = bk
             if (rem := _extract_rem_pct(bk)) is None: continue
             rt_raw, rt_ep = _extract_reset(bk)
+            has_act = bool(bk.get("has_active_reset")) if isinstance(bk.get("has_active_reset"), bool) else (rt_ep is not None)
             sid, sig = f"{pool}_{win}", _sig_for(rem, rt_ep)
             obs[sid] = {
                 "id": sid, "label": _POOL_LABELS[(pool, win)], "pool": pool, "window": win, "window_seconds": WINDOW_SECONDS[win],
-                "reset_time": rt_raw, "reset_epoch": rt_ep, "elapsed_pct": _compute_elapsed_pct(win, rt_ep, obs_ep, bk.get("elapsed_pct")),
+                "reset_time": rt_raw, "reset_epoch": rt_ep, "has_active_reset": has_act, "elapsed_pct": _compute_elapsed_pct(win, rt_ep, obs_ep, bk.get("elapsed_pct")),
                 "remaining_pct": rem, "signature": sig, "is_pool": True, "matches_pool": False,
             }
 
-    grouped: dict[tuple[str, str, tuple[float, int | str]], list[tuple[str, str, float, str | None, float | None, float]]] = {}
+    grouped: dict[tuple[str, str, tuple[float, int | str]], list[tuple[str, str, float, str | None, float | None, bool, float]]] = {}
     for cfg in _extract_config_items(snapshot):
         if (rem := _extract_rem_pct(cfg)) is None: continue
         moa = cfg.get("modelOrAlias") if isinstance(cfg.get("modelOrAlias"), dict) else {}
@@ -163,18 +164,19 @@ def _extract_snapshot_observations(snapshot: dict[str, Any], obs_ep: float) -> t
         raw_mk = str(cfg.get("model_key") or cfg.get("key") or cfg.get("bucket_id") or cfg.get("id") or lbl or moa.get("model") or "").strip()
         if not raw_mk: continue
         pool, (rt_raw, rt_ep) = _norm_pool(cfg.get("pool_key") or cfg.get("pool"), lbl, raw_mk), _extract_reset(cfg)
+        has_act = bool(cfg.get("has_active_reset")) if isinstance(cfg.get("has_active_reset"), bool) else (rt_ep is not None)
         win, sig = _classify_cfg_window(cfg, rt_ep, obs_ep), _sig_for(rem, rt_ep)
-        grouped.setdefault((pool, win, sig), []).append((_slugify(raw_mk), lbl or raw_mk, rem, rt_raw, rt_ep, _compute_elapsed_pct(win, rt_ep, obs_ep, cfg.get("elapsed_pct"))))
+        grouped.setdefault((pool, win, sig), []).append((_slugify(raw_mk), lbl or raw_mk, rem, rt_raw, rt_ep, has_act, _compute_elapsed_pct(win, rt_ep, obs_ep, cfg.get("elapsed_pct"))))
 
     for (pool, win, sig), members in grouped.items():
         uniq = {slug: lbl for slug, lbl, *_ in sorted(members, key=lambda m: m[0])}
         slugs = list(uniq.keys())
         sid = f"{pool}_{win}_{'+'.join(slugs[:2])}{f'+{len(slugs) - 2}' if len(slugs) > 2 else ''}"
-        _, _, rem, rt_raw, rt_ep, el = members[0]
+        _, _, rem, rt_raw, rt_ep, has_act, el = members[0]
         obs[sid] = {
             "id": sid, "label": uniq[slugs[0]] if len(slugs) == 1 else f"{uniq[slugs[0]]} (+{len(slugs) - 1})",
             "pool": pool, "window": win, "window_seconds": WINDOW_SECONDS[win], "reset_time": rt_raw, "reset_epoch": rt_ep,
-            "elapsed_pct": el, "remaining_pct": rem, "signature": sig,
+            "has_active_reset": has_act, "elapsed_pct": el, "remaining_pct": rem, "signature": sig,
             "is_pool": False, "matches_pool": _matches_parent_pool(rem, rt_ep, obs.get(f"{pool}_{win}")),
         }
     return obs, prior_buckets
@@ -197,8 +199,10 @@ def _update_series_ring(
     prior_rt_ep = _parse_utc_epoch(pe.get("reset_time")) if pe else (_extract_reset(pb)[1] if pb else None)
 
     curr_rem, curr_el, curr_rt_ep = obs["remaining_pct"], obs["elapsed_pct"], obs["reset_epoch"]
-    rt_shifted = prior_rt_ep is not None and curr_rt_ep is not None and abs(curr_rt_ep - prior_rt_ep) > 120.0
-    rem_jumped = prior_latest is not None and (curr_rem - prior_latest) >= 10.0
+    has_act = bool(obs.get("has_active_reset")) if isinstance(obs.get("has_active_reset"), bool) else (curr_rt_ep is not None)
+    standby = bool(curr_rem >= 99.9 and not has_act)
+    rt_shifted = prior_rt_ep is not None and curr_rt_ep is not None and abs(curr_rt_ep - prior_rt_ep) > 900.0
+    rem_jumped = prior_latest is not None and (curr_rem - prior_latest) > 2.0
     back_standby = prior_rt_ep is not None and curr_rt_ep is None and prior_latest is not None and prior_latest < 99.5 and curr_rem >= 99.9
     new_pt = {"ts": obs_iso, "elapsed_pct": curr_el, "remaining_pct": curr_rem}
 
@@ -225,6 +229,8 @@ def _update_series_ring(
         "window_seconds": WINDOW_SECONDS.get(obs["window"], 18000), "hue_key": str(pe.get("hue_key") or ""),
         "reset_time": obs["reset_time"], "elapsed_pct": curr_el, "remaining_pct": curr_rem,
         "previous_remaining_pct": prev_rem, "_anchor_rem": anchor_rem, "_anchor_ep": round(anchor_ep, 3),
+        "early_refill": bool(rem_jumped and not back_standby), "standby": standby,
+        "cycle_state": "STANDBY" if standby else ("COLD_START" if len(points) < 2 else "ACTIVE"),
         "sample_count": len(points), "points": points,
     }
 
@@ -428,10 +434,12 @@ def merge_burndown_observations(snapshot: dict[str, Any] | None, calibrator_data
                 ent = series_map[sid] = {
                     "id": sid, "label": _POOL_LABELS[(pool, win)], "pool": pool, "window": win, "window_seconds": WINDOW_SECONDS[win],
                     "hue_key": PALETTE_CONTRACT[pool][0], "reset_time": inferred_rt, "elapsed_pct": last_p["elapsed_pct"],
-                    "remaining_pct": last_p["remaining_pct"], "previous_remaining_pct": None, "sample_count": 0, "points": [],
+                    "remaining_pct": last_p["remaining_pct"], "previous_remaining_pct": None, "early_refill": False, "sample_count": 0, "points": [],
                 }
             merged = _merge_sorted_points(_clean_points(ent.get("points")), clean_cal)
             ent["points"], ent["sample_count"] = merged, len(merged)
+            ent["standby"] = bool((_sf(ent.get("remaining_pct"), 100.0) or 0.0) >= 99.9 and not ent.get("reset_time")) if "standby" not in ent else bool(ent["standby"])
+            ent["cycle_state"] = "STANDBY" if ent["standby"] else ("COLD_START" if len(merged) < 2 else "ACTIVE")
             if ent.get("previous_remaining_pct") is None and (curr_rem := _sf(ent.get("remaining_pct"))) is not None and len(merged) >= 2:
                 for pt in reversed(merged[:-1]):
                     if abs(curr_rem - pt["remaining_pct"]) >= 0.1:
@@ -445,17 +453,19 @@ def merge_burndown_observations(snapshot: dict[str, Any] | None, calibrator_data
 def build_burndown_payload(snapshot: dict[str, Any] | None, calibrator_data: dict[str, Any] | None = None) -> dict[str, Any]:
     """Build window-grouped burndown chart payload with Gemini Cool (<=4) and Partner Warm (<=3) palettes."""
     merged = merge_burndown_observations(snapshot, calibrator_data)
-    raw_series = ((merged.get("burndown") or {}).get("series") or {})
+    raw_series = (merged.get("burndown") or {}).get("series") or {}
     entries = [copy.deepcopy(v) for v in raw_series.values() if isinstance(v, dict) and v.get("pool") in ("google", "claude") and v.get("window") in ("5h", "7d")]
     windows: dict[str, list[dict[str, Any]]] = {"5h": [], "7d": []}
     for item in sorted(_assign_window_hues(entries), key=lambda x: (0 if x["pool"] == "google" else 1, 0 if x["id"] == f"{x['pool']}_{x['window']}" else 1, x["id"])):
-        pts, prev_raw = _clean_points(item.get("points")), _sf(item.get("previous_remaining_pct"))
+        pts, prev_raw, rem_v = _clean_points(item.get("points")), _sf(item.get("previous_remaining_pct")), _clamp_pct(_sf(item.get("remaining_pct"), 100.0) or 0.0)
+        standby = bool(item["standby"]) if isinstance(item.get("standby"), bool) else (rem_v >= 99.9 and not item.get("reset_time"))
         windows[item["window"]].append({
-            "id": str(item["id"]), "label": str(item.get("label") or item["id"]),
-            "pool": str(item["pool"]), "window": str(item["window"]), "window_seconds": WINDOW_SECONDS.get(str(item["window"]), 18000),
-            "hue_key": str(item.get("hue_key") or PALETTE_CONTRACT[item["pool"]][0]), "reset_time": item.get("reset_time") or None,
-            "elapsed_pct": _clamp_pct(_sf(item.get("elapsed_pct"), 0.0) or 0.0), "remaining_pct": _clamp_pct(_sf(item.get("remaining_pct"), 100.0) or 0.0),
+            "id": str(item["id"]), "label": str(item.get("label") or item["id"]), "pool": str(item["pool"]), "window": str(item["window"]),
+            "window_seconds": WINDOW_SECONDS.get(str(item["window"]), 18000), "hue_key": str(item.get("hue_key") or PALETTE_CONTRACT[item["pool"]][0]),
+            "reset_time": item.get("reset_time") or None, "elapsed_pct": _clamp_pct(_sf(item.get("elapsed_pct"), 0.0) or 0.0), "remaining_pct": rem_v,
             "previous_remaining_pct": round(prev_raw, 2) if prev_raw is not None else None,
+            "early_refill": bool(item.get("early_refill", False)), "standby": standby,
+            "cycle_state": "STANDBY" if standby else ("COLD_START" if len(pts) < 2 else "ACTIVE"),
             "sample_count": len(pts), "points": pts, "convergence_target": [100.0, 0.0],
         })
     return {"windows": windows, "palette_contract": {"google": list(PALETTE_CONTRACT["google"]), "claude": list(PALETTE_CONTRACT["claude"])}}
@@ -463,22 +473,18 @@ def build_burndown_payload(snapshot: dict[str, Any] | None, calibrator_data: dic
 
 def propagate_previous_remaining_to_pools(pools_out: dict[str, Any], snapshot: dict[str, Any] | None) -> None:
     """Propagate previous_remaining_pct onto google/claude 5h/weekly buckets and normalized pool items."""
-    if not isinstance(pools_out, dict):
-        return
-    snap = snapshot if isinstance(snapshot, dict) else {}
-    bd_series = ((snap.get("burndown") or {}).get("series") or {}) if isinstance(snap.get("burndown"), dict) else {}
-    prev_map: dict[tuple[str, str], float | None] = {}
-    for item in bd_series.values() if isinstance(bd_series, dict) else []:
-        if isinstance(item, dict) and item.get("id") == f"{item.get('pool')}_{item.get('window')}":
-            pr = _sf(item.get("previous_remaining_pct"))
-            prev_map[(str(item["pool"]), str(item["window"]))] = round(pr, 2) if pr is not None else None
-
+    if not isinstance(pools_out, dict): return
+    bd_series = ((snapshot.get("burndown") or {}).get("series") or {}) if isinstance(snapshot, dict) and isinstance(snapshot.get("burndown"), dict) else {}
+    prev_map: dict[tuple[str, str], float | None] = {
+        (str(it["pool"]), str(it["window"])): (round(pr, 2) if (pr := _sf(it.get("previous_remaining_pct"))) is not None else None)
+        for it in (bd_series.values() if isinstance(bd_series, dict) else [])
+        if isinstance(it, dict) and it.get("id") == f"{it.get('pool')}_{it.get('window')}"
+    }
     for pk in ("google", "claude"):
-        if not isinstance(dst := pools_out.get(pk), dict):
-            continue
+        if not isinstance(dst := pools_out.get(pk), dict): continue
         for bk_key, win_k in (("bucket_5h", "5h"), ("bucket_weekly", "7d")):
             if isinstance(bk := dst.get(bk_key), dict):
-                if bk.get("previous_remaining_pct") is None and (pk, win_k) in prev_map:
+                if not bk.get("standby") and bk.get("previous_remaining_pct") is None and (pk, win_k) in prev_map:
                     bk["previous_remaining_pct"] = prev_map[(pk, win_k)]
                 elif "previous_remaining_pct" not in bk:
                     bk["previous_remaining_pct"] = None

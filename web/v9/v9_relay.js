@@ -3,6 +3,7 @@
 (() => {
   "use strict";
   const V9 = (window.AgyV9 = window.AgyV9 || {});
+  const isLiveAuth = (s = V9.state) => (typeof V9.isLiveAuthenticated === "function" ? V9.isLiveAuthenticated() : Boolean(s && !s.demoMode && (s.sessionUnlocked || s.passphrase)));
   const H = () => V9.RelayHelpers || {};
   const el = (...args) => H().el(...args);
   const clearNode = (node) => (H().clearNode ? H().clearNode(node) : (node && (node.textContent = "")));
@@ -219,7 +220,7 @@
     const lockedHost = document.getElementById("v9RelayLockedCard");
     if (lockedHost) renderLockedCard(c, lockedHost);
     const viewEl = document.getElementById("v9RelayView");
-    if (viewEl && (forceView || !(V9.state && (V9.state.passphrase || V9.state.demoMode)))) renderLockedCard(c, viewEl);
+    if (viewEl && (forceView || !(V9.state && (isLiveAuth() || V9.state.demoMode)))) renderLockedCard(c, viewEl);
   }
 
   async function loadLockedCounts() {
@@ -242,7 +243,7 @@
       if (raw && raw.counts) updateCountBadge(raw.counts);
       return raw;
     }
-    if (!V9.state || !V9.state.passphrase) return loadLockedCounts();
+    if (!V9.state || !isLiveAuth()) return loadLockedCounts();
     try {
       const data = await V9.apiFetch("/web/api/relay?unread_only=0&days=30");
       if (data && data.locked === true) {
@@ -279,7 +280,7 @@
     }
     if (!data || data.locked === true) {
       relayState.bundle = null;
-      if (data && data.locked === true && V9.state && V9.state.passphrase && !V9.state.demoMode && typeof V9.handleUnauthorized === "function") {
+      if (data && data.locked === true && V9.state && isLiveAuth() && !V9.state.demoMode && typeof V9.handleUnauthorized === "function") {
         syncLockedContainers(data.counts, false); V9.handleUnauthorized("Session locked — enter passphrase to view Relay Room."); return data;
       }
       syncLockedContainers(data && data.counts, true); return data;

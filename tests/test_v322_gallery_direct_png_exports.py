@@ -177,9 +177,10 @@ global.fetch = async (url) => {{
 const origSetTimeout = global.setTimeout;
 global.setTimeout = (fn, ms) => origSetTimeout(fn, Math.min(ms, 2));
 
+const fs = require("fs");
+const vm = require("vm");
 const GS = require({json.dumps(str(WEB_DIR / "gallery_select.js"))});
 const SB = require({json.dumps(str(WEB_DIR / "sheet_builder.js"))});
-const GV = require({json.dumps(str(WEB_DIR / "gallery_view.js"))});
 
 (async () => {{
   GS.clearSelection();
@@ -205,9 +206,35 @@ const GV = require({json.dumps(str(WEB_DIR / "gallery_view.js"))});
   await GS.downloadSequentialPngs((m) => statuses.push(m), () => {{ unauthCalls += 1; }});
   assert.strictEqual(unauthCalls, 1);
 
-  const toolbarHtml = GV.renderToolbarHtml(3);
-  assert.ok(toolbarHtml.includes('id="bulkShareBtn"') && toolbarHtml.includes('id="bulkSheetsDownloadBtn"'));
-  assert.ok(toolbarHtml.includes('id="bulkDownloadPngsBtn"') && toolbarHtml.includes('id="bulkDownloadZipBtn"'));
+  const mkEl = () => ({{ innerHTML: "", textContent: "", dataset: {{}}, classList: {{ toggle() {{}}, add() {{}}, remove() {{}} }}, addEventListener() {{}}, querySelectorAll: () => [], querySelector: () => null }});
+  const domEls = new Map([["v9GalToolbar", mkEl()], ["v9GalGrid", mkEl()], ["v9RepoAssetsGrid", mkEl()], ["v9GalStatus", mkEl()]]);
+  const v9Ctx = {{
+    window: {{
+      location: {{ hostname: "localhost", pathname: "/web", search: "", hash: "" }},
+      history: {{ replaceState: () => {{}} }}, innerWidth: 1440, AgyV9: {{}},
+      GallerySelect: GS, SheetBuilder: SB,
+    }},
+    document: {{
+      documentElement: {{ setAttribute: () => {{}} }},
+      getElementById: (id) => domEls.get(id) || null,
+      querySelectorAll: () => [],
+      addEventListener: () => {{}},
+    }},
+    localStorage: {{ getItem: () => null, setItem: () => {{}}, removeItem: () => {{}} }},
+    sessionStorage: {{ getItem: () => null, setItem: () => {{}} }},
+    URLSearchParams,
+  }};
+  v9Ctx.window.window = v9Ctx.window;
+  vm.runInNewContext(fs.readFileSync({json.dumps(str(WEB_DIR / "v9" / "v9_state.js"))}, "utf-8"), v9Ctx);
+  vm.runInNewContext(fs.readFileSync({json.dumps(str(WEB_DIR / "v9" / "v9_gallery.js"))}, "utf-8"), v9Ctx);
+  v9Ctx.window.AgyV9.Gallery.renderBucketGallery({{
+    repo_slug: "demo",
+    visual_artifacts: [{{ name: "a.png", rel_path: "a.png", scope: "brain:s1", signed_url: "/web/media/1/sig/brain:s1/a.png" }}],
+    repo_visual_assets: [],
+  }});
+  const toolbarHtml = domEls.get("v9GalToolbar").innerHTML;
+  assert.ok(toolbarHtml.includes('id="v9GalShareBtn"') && toolbarHtml.includes('id="v9GalSheetsBtn"'));
+  assert.ok(toolbarHtml.includes('id="v9GalPngsBtn"') && toolbarHtml.includes('id="v9GalZipBtn"'));
   assert.ok(!toolbarHtml.includes("Raw ZIP"));
   process.stdout.write(JSON.stringify({{ ok: true, count }}));
 }})().catch((err) => {{ console.error(err); process.exit(1); }});
@@ -217,20 +244,30 @@ const GV = require({json.dumps(str(WEB_DIR / "gallery_view.js"))});
 
 
 def test_sw_cache_bust_and_workflows_docs() -> None:
-    """Verify SW cache version bump, ?v=4.4.0 parity, clean gallery labels, and updated docs."""
+    """Verify SW cache version bump, ?v=4.9.0 parity across dist bundles, clean gallery labels, and updated docs."""
     sw_text = (WEB_DIR / "sw.js").read_text(encoding="utf-8")
     html_text = (WEB_DIR / "index.html").read_text(encoding="utf-8")
-    gv_text = (WEB_DIR / "gallery_view.js").read_text(encoding="utf-8")
+    gv_text = (WEB_DIR / "v9" / "v9_gallery.js").read_text(encoding="utf-8")
     wf_text = (PROJECT_ROOT / "docs" / "WORKFLOWS.md").read_text(encoding="utf-8")
+    manifest = json.loads((WEB_DIR / "v9" / "dist" / "bundle_manifest.json").read_text(encoding="utf-8"))
 
-    assert 'CACHE_NAME = "agy-nexus-v4.4.0"' in sw_text
-    for asset in ("gallery_select.js?v=4.4.0", "sheet_builder.js?v=4.4.0", "v9/v9_gallery.js?v=4.4.0", "v9/v9_workspace.js?v=4.4.0", "v9/v9_workspace.css?v=4.4.0", "demo_snapshot.js?v=4.4.0"):
-        assert asset in sw_text
-        assert asset in html_text
+    assert 'CACHE_NAME = "agy-nexus-v4.9.0"' in sw_text
+    bundles = manifest.get("bundles") or {}
+    for bname in ("v9_gallery_tools", "v9_studio_js", "v9_studio_css"):
+        rel = f"{bundles[bname]['rel_path']}?v=4.9.0"
+        assert rel in sw_text
+        assert rel in html_text
+    assert "demo_snapshot.js?v=4.9.0" in sw_text
+    assert "demo_snapshot.js?v=4.9.0" in html_text
+    assert "web/gallery_select.js" in bundles["v9_gallery_tools"]["sources"]
+    assert "web/sheet_builder.js" in bundles["v9_gallery_tools"]["sources"]
+    assert "web/v9/v9_gallery.js" in bundles["v9_studio_js"]["sources"]
+    assert "web/v9/v9_workspace.js" in bundles["v9_studio_js"]["sources"]
+    assert "web/v9/v9_workspace.css" in bundles["v9_studio_css"]["sources"]
 
     assert "Raw ZIP" not in gv_text
-    assert "bulkDownloadPngsBtn" in gv_text
-    assert "⬇ PNGs" in gv_text and "⬇ ZIP" in gv_text
+    assert "v9GalPngsBtn" in gv_text and "v9GalZipBtn" in gv_text
+    assert "PNGs" in gv_text and "Download ZIP" in gv_text
     assert "⬇ PNGs (N)" in wf_text and "⬇ ZIP (N)" in wf_text
 
     lines = Path(__file__).read_text(encoding="utf-8").splitlines()

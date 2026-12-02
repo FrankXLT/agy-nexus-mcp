@@ -9,20 +9,11 @@ listeners for `RetrieveUserQuotaSummary` (5h + Weekly pool buckets) and `GetUser
 from __future__ import annotations
 
 from datetime import datetime, timezone
-import fcntl
-import json
-import math
-import os
+import fcntl, json, math, os, re, ssl, subprocess, tempfile, time, urllib.error, urllib.request
 from pathlib import Path
-import re
-import ssl
-import subprocess
-import tempfile
-import time
 from typing import Any
-import urllib.error
-import urllib.request
 
+from agy_nexus import quota_history
 from agy_nexus.model_pricing import classify_model_key, get_model_specs_map
 from agy_nexus.quota_burndown import propagate_previous_remaining_to_pools, update_snapshot_burndown
 
@@ -36,16 +27,13 @@ _EMPTY_SSL_CTX.verify_mode = ssl.CERT_NONE
 
 
 class _NoRedirect(urllib.request.HTTPRedirectHandler):
-    def redirect_request(self, req: Any, fp: Any, code: int, msg: str, headers: Any, newurl: str) -> None:
-        return None
+    def redirect_request(self, req: Any, fp: Any, code: int, msg: str, headers: Any, newurl: str) -> None: return None
 
 
-def _reject_nonfinite(tok: str) -> Any:
-    raise ValueError(f"Non-finite JSON token: {tok}")
+def _reject_nonfinite(tok: str) -> Any: raise ValueError(f"Non-finite JSON token: {tok}")
 
 
-def _as_dict(val: Any) -> dict[str, Any]:
-    return val if isinstance(val, dict) else {}
+def _as_dict(val: Any) -> dict[str, Any]: return val if isinstance(val, dict) else {}
 
 
 def _safe_float(val: Any, default: float = 0.0) -> float:
@@ -84,10 +72,7 @@ def parse_utc_epoch(iso_str: str | None) -> float | None:
 
 def _discover_ls_listeners() -> tuple[str, list[int]]:
     """Discover local Antigravity Language Server CSRF token and 127.0.0.1 listening ports."""
-    ps_out = subprocess.run(
-        ["ps", "-u", str(os.getuid()), "-o", "args"],
-        capture_output=True, text=True, timeout=1.5, check=False,
-    ).stdout
+    ps_out = subprocess.run(["ps", "-u", str(os.getuid()), "-o", "args"], capture_output=True, text=True, timeout=1.5, check=False).stdout
     csrf, ext_port = "", None
     for line in ps_out.splitlines():
         if "language_server" in line and "--csrf_token" in line:
@@ -156,22 +141,14 @@ def _post_loopback_rpc(scheme: str, port: int, method: str, csrf: str, timeout: 
     if method == "GetUserStatus" and not _is_connect_ls_port(scheme, port, timeout):
         return None
     url = f"{scheme}://127.0.0.1:{int(port)}/exa.language_server_pb.LanguageServerService/{method}"
-    req = urllib.request.Request(
-        url, data=b"{}",
-        headers={"Content-Type": "application/json", "Connect-Protocol-Version": "1", "X-Codeium-Csrf-Token": csrf},
-        method="POST",
-    )
+    req = urllib.request.Request(url, data=b"{}", headers={"Content-Type": "application/json", "Connect-Protocol-Version": "1", "X-Codeium-Csrf-Token": csrf}, method="POST")
     with _build_loopback_opener(scheme).open(req, timeout=timeout) as resp:
         data = json.loads(resp.read(MAX_SNAPSHOT_BYTES * 4).decode("utf-8", errors="replace"), parse_constant=_reject_nonfinite)
         return data if isinstance(data, dict) else None
 
 
 def is_untouched_rolling_reset(
-    rem_fraction: float,
-    description: str,
-    reset_epoch: float | None,
-    now_epoch: float,
-    window_seconds: int,
+    rem_fraction: float, description: str, reset_epoch: float | None, now_epoch: float, window_seconds: int,
 ) -> bool:
     """Return True when a 100%-remaining bucket carries only a synthetic rolling `now + window` timer."""
     if rem_fraction < 0.9999 or description.strip():
@@ -182,46 +159,71 @@ def is_untouched_rolling_reset(
     return 0 <= delta <= (window_seconds + 1800)
 
 
+def _apply_expired_bucket_rollover(bucket: dict[str, Any], now_epoch: float) -> dict[str, Any]:
+    """Roll an expired quota bucket (past reset_epoch/reset_time) cleanly to 100% Standby without mutating input."""
+    if not isinstance(bucket, dict):
+        return bucket
+    rt_ep = _safe_float(bucket.get("reset_epoch"), float("nan"))
+    if not math.isfinite(rt_ep):
+        qi = bucket.get("quotaInfo") if isinstance(bucket.get("quotaInfo"), dict) else {}
+        rt_str = bucket.get("reset_time") or bucket.get("resetTime") or qi.get("resetTime")
+        if rt_str:
+            parsed = parse_utc_epoch(rt_str)
+            if parsed is not None: rt_ep = parsed
+    if math.isfinite(rt_ep) and rt_ep <= (now_epoch - 60.0):
+        rolled = {**bucket, "used_pct": 0.0, "remaining_pct": 100.0, "remaining_fraction": 1.0, "elapsed_pct": 0.0, "reset_time": None, "reset_epoch": None, "window_start_epoch": None, "has_active_reset": False, "standby": True, "previous_remaining_pct": None}
+        if isinstance(bucket.get("quotaInfo"), dict): rolled["quotaInfo"] = {"remainingFraction": 1.0}
+        return rolled
+    return bucket
+
+
+def _sync_pool_standby_flags(pools: Any) -> None:
+    if not isinstance(pools, dict):
+        return
+    for pk in ("google", "claude"):
+        if not isinstance(p_obj := pools.get(pk), dict):
+            continue
+        for bk_key in ("bucket_5h", "bucket_weekly"):
+            if not isinstance(bk := p_obj.get(bk_key), dict):
+                continue
+            rem = _safe_float(bk.get("remaining_pct"), 100.0 - _safe_float(bk.get("used_pct"), 0.0))
+            has_reset = bool(bk["has_active_reset"]) if isinstance(bk.get("has_active_reset"), bool) else bool(bk.get("reset_time") or bk.get("reset_epoch"))
+            bk["has_active_reset"], bk["standby"] = has_reset, bool(rem >= 99.9 and not has_reset)
+
+
 def _normalize_bucket(raw: dict[str, Any], default_window: str, now_epoch: float) -> dict[str, Any]:
     """Normalize one 5h or weekly bucket into sanitized percentage, reset, and active-window metadata."""
-    try:
-        rf = max(0.0, min(1.0, float(raw.get("remainingFraction", 1.0))))
-    except (TypeError, ValueError):
-        rf = 1.0
+    rf = max(0.0, min(1.0, _safe_float(raw.get("remainingFraction"), 1.0)))
     win = str(raw.get("window") or default_window or "5h").strip().lower()
     win_sec = 7 * 86400 if "week" in win else 5 * 3600
     desc = str(raw.get("description") or "").strip()[:180]
     rt_raw = str(raw.get("resetTime") or "").strip() or None
     rt_epoch = parse_utc_epoch(rt_raw) if rt_raw else None
-    if is_untouched_rolling_reset(rf, desc, rt_epoch, now_epoch, win_sec):
+    expired = rt_epoch is not None and rt_epoch <= (now_epoch - 60.0)
+    if expired or raw.get("has_active_reset") is False or is_untouched_rolling_reset(rf, desc, rt_epoch, now_epoch, win_sec):
         rt_raw, rt_epoch = None, None
-    has_reset = bool(rt_raw and rt_epoch and rt_epoch > (now_epoch - 60))
-    win_start_epoch = round(rt_epoch - win_sec, 3) if (has_reset and rt_epoch and rt_epoch > now_epoch) else None
+    if expired: rf = 1.0
+    has_reset = bool(rt_raw and rt_epoch and rt_epoch > (now_epoch - 60.0))
+    win_start_epoch = round(rt_epoch - win_sec, 3) if has_reset else None
     elapsed_pct = 0.0
     if has_reset and rt_epoch is not None:
         rem_sec = max(0.0, min(float(win_sec), rt_epoch - now_epoch))
         elapsed_pct = round(max(0.0, min(100.0, (1.0 - rem_sec / float(win_sec)) * 100.0)), 1)
+    rem_pct = round(rf * 100.0, 1)
     return {
-        "bucket_id": str(raw.get("bucketId") or "")[:32],
-        "window": "weekly" if win_sec > 86400 else "5h",
-        "window_seconds": win_sec,
-        "remaining_fraction": round(rf, 6),
-        "used_pct": round((1.0 - rf) * 100.0, 1),
-        "remaining_pct": round(rf * 100.0, 1),
-        "elapsed_pct": elapsed_pct,
-        "reset_time": rt_raw if has_reset else None,
-        "reset_epoch": round(rt_epoch, 3) if (has_reset and rt_epoch) else None,
-        "window_start_epoch": win_start_epoch,
-        "has_active_reset": has_reset, "previous_remaining_pct": None,
-        "description": desc,
+        "bucket_id": str(raw.get("bucketId") or "")[:32], "window": "weekly" if win_sec > 86400 else "5h",
+        "window_seconds": win_sec, "remaining_fraction": round(rf, 6), "used_pct": round((1.0 - rf) * 100.0, 1),
+        "remaining_pct": rem_pct, "elapsed_pct": elapsed_pct, "reset_time": rt_raw if has_reset else None,
+        "reset_epoch": round(rt_epoch, 3) if (has_reset and rt_epoch) else None, "window_start_epoch": win_start_epoch,
+        "has_active_reset": has_reset, "standby": bool(rem_pct >= 99.9 and not has_reset),
+        "previous_remaining_pct": None, "description": desc,
     }
 
 
 def _extract_sanitized_configs(status_data: dict[str, Any], now_epoch: float) -> list[dict[str, Any]]:
     """Extract only safe model/quota fields from GetUserStatus.cascadeModelConfigData.clientModelConfigs."""
     specs = get_model_specs_map()
-    us = _as_dict(status_data.get("userStatus"))
-    cfgs = _as_dict(us.get("cascadeModelConfigData")).get("clientModelConfigs") or []
+    cfgs = _as_dict(_as_dict(status_data.get("userStatus")).get("cascadeModelConfigData")).get("clientModelConfigs") or []
     out: list[dict[str, Any]] = []
     for c in cfgs if isinstance(cfgs, list) else []:
         if not isinstance(c, dict):
@@ -236,15 +238,19 @@ def _extract_sanitized_configs(status_data: dict[str, Any], now_epoch: float) ->
         rf = max(0.0, min(1.0, _safe_float(qinfo.get("remainingFraction"), 1.0)))
         rt_raw = str(qinfo.get("resetTime") or "").strip() or None
         rt_epoch = parse_utc_epoch(rt_raw) if rt_raw else None
+        if rt_epoch is not None and rt_epoch <= (now_epoch - 60.0):
+            rf, rt_raw, rt_epoch = 1.0, None, None
         is_7d = rt_epoch is not None and (rt_epoch - now_epoch) > 6 * 3600
         win_sec = 7 * 86400 if is_7d else 5 * 3600
         if rt_epoch is None or is_untouched_rolling_reset(rf, "", rt_epoch, now_epoch, win_sec):
-            rt_raw = None
+            rt_raw, rt_epoch = None, None
+        has_reset, rem_pct = bool(rt_raw and rt_epoch and rt_epoch > (now_epoch - 60.0)), round(rf * 100.0, 1)
         out.append({
             "modelOrAlias": {"model": mid}, "label": lbl, "model_key": mk, "pool_key": pk,
             "window": "7d" if is_7d else "5h", "window_seconds": win_sec,
             "quotaInfo": {"remainingFraction": round(rf, 6), **({"resetTime": rt_raw} if rt_raw else {})},
-            "used_pct": round((1.0 - rf) * 100.0, 1), "remaining_pct": round(rf * 100.0, 1),
+            "used_pct": round((1.0 - rf) * 100.0, 1), "remaining_pct": rem_pct,
+            "has_active_reset": has_reset, "standby": bool(rem_pct >= 99.9 and not has_reset),
         })
     return out
 
@@ -276,25 +282,19 @@ def _build_pools_from_summary(summary_data: dict[str, Any] | None, cfgs: list[di
             lowest = min(pool_cfgs, key=lambda c: _safe_float(_as_dict(c.get("quotaInfo")).get("remainingFraction"), 1.0))
             qi = _as_dict(lowest.get("quotaInfo"))
             pools[pk]["bucket_5h"] = _normalize_bucket(
-                {"bucketId": f"{pk}-5h", "window": "5h", "remainingFraction": qi.get("remainingFraction", 1.0), "resetTime": qi.get("resetTime")},
-                "5h", now_epoch,
+                {"bucketId": f"{pk}-5h", "window": "5h", "remainingFraction": qi.get("remainingFraction", 1.0), "resetTime": qi.get("resetTime")}, "5h", now_epoch,
             )
     return pools
 
 
 def sanitize_ls_responses(
-    status_data: dict[str, Any] | None,
-    summary_data: dict[str, Any] | None,
-    *,
-    transport: str = "",
-    now_epoch: float | None = None,
+    status_data: dict[str, Any] | None, summary_data: dict[str, Any] | None, *, transport: str = "", now_epoch: float | None = None,
 ) -> dict[str, Any]:
     """Convert raw LS GetUserStatus + RetrieveUserQuotaSummary payloads into a sanitized zero-PII snapshot."""
     now_ep = float(now_epoch if now_epoch is not None else time.time())
     st_dict = _as_dict(status_data)
     us = _as_dict(st_dict.get("userStatus"))
-    ut = _as_dict(us.get("userTier"))
-    ps = _as_dict(us.get("planStatus"))
+    ut, ps = _as_dict(us.get("userTier")), _as_dict(us.get("planStatus"))
     pi = _as_dict(ps.get("planInfo"))
     creds = ut.get("availableCredits") if isinstance(ut.get("availableCredits"), list) else []
     ai_credits = sum(_safe_int(c.get("creditAmount")) for c in creds if isinstance(c, dict))
@@ -302,24 +302,12 @@ def sanitize_ls_responses(
     pools = _build_pools_from_summary(summary_data, cfgs, now_ep)
     now_iso = datetime.fromtimestamp(now_ep, tz=timezone.utc).isoformat()
     return {
-        "schema_version": 1,
-        "captured_at": now_iso,
-        "captured_epoch": round(now_ep, 3),
-        "last_live_at": now_iso,
-        "last_live_epoch": round(now_ep, 3),
-        "checked_at": now_iso,
-        "checked_epoch": round(now_ep, 3),
-        "source": "antigravity_ls",
-        "transport": transport[:48],
-        "ls_alive": True,
+        "schema_version": 1, "captured_at": now_iso, "captured_epoch": round(now_ep, 3),
+        "last_live_at": now_iso, "last_live_epoch": round(now_ep, 3), "checked_at": now_iso, "checked_epoch": round(now_ep, 3),
+        "source": "antigravity_ls", "transport": transport[:48], "ls_alive": True,
         "user_tier": {"id": str(ut.get("id") or "")[:40], "description": str(ut.get("description") or "")[:48], "available_credits": ai_credits},
-        "plan_status": {
-            "plan_name": str(pi.get("planName") or "")[:32],
-            "available_prompt_credits": _safe_int(ps.get("availablePromptCredits")),
-            "available_flow_credits": _safe_int(ps.get("availableFlowCredits")),
-        },
-        "pools": pools,
-        "client_model_configs": cfgs,
+        "plan_status": {"plan_name": str(pi.get("planName") or "")[:32], "available_prompt_credits": _safe_int(ps.get("availablePromptCredits")), "available_flow_credits": _safe_int(ps.get("availableFlowCredits"))},
+        "pools": pools, "client_model_configs": cfgs,
     }
 
 
@@ -395,7 +383,12 @@ def write_quota_snapshot(bg_dir: Path, live_payload: dict[str, Any] | None, *, n
         has_ts = any(live_payload.get(k) for k in ("last_live_epoch", "captured_epoch", "last_live_at", "captured_at"))
         src = live_payload if has_ts else {**live_payload, "captured_epoch": round(now_ep, 3)}
         enriched = update_snapshot_burndown(src, prev or None)
+        _sync_pool_standby_flags(enriched.get("pools"))
         _atomic_write_json_600(snap_path, enriched)
+        try:
+            quota_history.record_quota_history_snapshot(enriched, bg_dir)
+        except Exception:
+            pass
         return enriched
     now_iso = datetime.fromtimestamp(now_ep, tz=timezone.utc).isoformat()
     offline_payload = update_snapshot_burndown({
@@ -403,6 +396,7 @@ def write_quota_snapshot(bg_dir: Path, live_payload: dict[str, Any] | None, *, n
         "checked_at": now_iso, "checked_epoch": round(now_ep, 3),
         "pools": prev.get("pools") or {}, "client_model_configs": prev.get("client_model_configs") or [],
     }, prev or None)
+    _sync_pool_standby_flags(offline_payload.get("pools"))
     _atomic_write_json_600(snap_path, offline_payload)
     return offline_payload
 
@@ -430,11 +424,28 @@ def read_quota_snapshot(
     ls_alive = bool(data.get("ls_alive"))
     is_fresh = bool(ls_alive and age_sec is not None and age_sec <= max_stale_seconds)
     state = "LIVE" if is_fresh else ("IDE_OFFLINE" if not ls_alive else "STALE")
-    return {**data, "state": state, "is_fresh": is_fresh, "source": "host_snapshot", "snapshot_age_seconds": age_sec}
+    out = {**data, "state": state, "is_fresh": is_fresh, "source": "host_snapshot", "snapshot_age_seconds": age_sec}
+    if isinstance(data.get("pools"), dict):
+        pools = {
+            pk: ({**pv, **{bk: _apply_expired_bucket_rollover(pv[bk], now_ep) for bk in ("bucket_5h", "bucket_weekly") if isinstance(pv.get(bk), dict)}}
+                 if pk in ("google", "claude") and isinstance(pv, dict) else (dict(pv) if isinstance(pv, dict) else pv))
+            for pk, pv in data["pools"].items()
+        }
+        _sync_pool_standby_flags(pools)
+        out["pools"] = pools
+    if isinstance(data.get("client_model_configs"), list):
+        out["client_model_configs"] = [_apply_expired_bucket_rollover(c, now_ep) if isinstance(c, dict) else c for c in data["client_model_configs"]]
+    if isinstance(bd := data.get("burndown"), dict) and isinstance(bd.get("series"), dict):
+        out["burndown"] = {**bd, "series": {
+            sid: ({**ent, "reset_time": None, "elapsed_pct": 0.0, "remaining_pct": 100.0, "previous_remaining_pct": None, "early_refill": False, "standby": True, "cycle_state": "STANDBY", "sample_count": 0, "points": []}
+                  if isinstance(ent, dict) and (rt := parse_utc_epoch(ent.get("reset_time"))) is not None and rt <= (now_ep - 60.0) else ent)
+            for sid, ent in bd["series"].items()
+        }}
+    return out
 
 
 def probe_or_read_quota_snapshot(
-    bg_dir: Path | None, *, allow_subprocess: bool = True, write_if_live: bool = False,
+    bg_dir: Path | None, *, allow_subprocess: bool = True, write_if_live: bool = True,
     max_stale_seconds: int = DEFAULT_MAX_STALE_SECONDS, now_epoch: float | None = None,
 ) -> dict[str, Any]:
     """Try live loopback LS probe first (host), falling back transparently to host snapshot (Docker/CLI)."""
@@ -455,34 +466,27 @@ def probe_or_read_quota_snapshot(
 
 def enrich_quota_and_pools(
     pools_out: dict[str, dict[str, Any]], *, bg_dir: Path | None = None,
-    allow_subprocess: bool = True, write_if_live: bool = False, now_epoch: float | None = None,
+    allow_subprocess: bool = True, write_if_live: bool = True, now_epoch: float | None = None,
 ) -> dict[str, Any]:
     """Attach live or snapshot 5h/weekly quota buckets and freshness metadata into pools_out; return live_quota dict."""
     snap = probe_or_read_quota_snapshot(bg_dir, allow_subprocess=allow_subprocess, write_if_live=write_if_live, now_epoch=now_epoch)
     s_pools = _as_dict(snap.get("pools"))
     for pk in ("google", "claude"):
-        sp = _as_dict(s_pools.get(pk))
-        if not sp:
+        if not (sp := _as_dict(s_pools.get(pk))):
             continue
         dst = pools_out.setdefault(pk, {})
         for bk_key in ("bucket_5h", "bucket_weekly"):
             if isinstance(sp.get(bk_key), dict):
                 dst[bk_key] = dict(sp[bk_key])
+    _sync_pool_standby_flags(pools_out)
     propagate_previous_remaining_to_pools(pools_out, snap)
     ut, ps = _as_dict(snap.get("user_tier")), _as_dict(snap.get("plan_status"))
     return {
-        "state": str(snap.get("state") or "UNAVAILABLE"),
-        "ls_alive": bool(snap.get("ls_alive")),
-        "is_fresh": bool(snap.get("is_fresh")),
-        "source": str(snap.get("source") or "none"),
+        "state": str(snap.get("state") or "UNAVAILABLE"), "ls_alive": bool(snap.get("ls_alive")),
+        "is_fresh": bool(snap.get("is_fresh")), "source": str(snap.get("source") or "none"),
         "captured_at": str(snap.get("last_live_at") or snap.get("captured_at") or ""),
         "snapshot_age_seconds": snap.get("snapshot_age_seconds"),
-        "tier_id": str(ut.get("id") or ""),
-        "tier_label": str(ut.get("description") or ""),
-        "credits": {
-            "ai_credits": _safe_int(ut.get("available_credits")),
-            "prompt_credits": _safe_int(ps.get("available_prompt_credits")),
-            "flow_credits": _safe_int(ps.get("available_flow_credits")),
-        },
+        "tier_id": str(ut.get("id") or ""), "tier_label": str(ut.get("description") or ""),
+        "credits": {"ai_credits": _safe_int(ut.get("available_credits")), "prompt_credits": _safe_int(ps.get("available_prompt_credits")), "flow_credits": _safe_int(ps.get("available_flow_credits"))},
     }
 

@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 """
-scripts/export_depersonalized_showcase.py — Export Live Telemetry to Public v4.4.0 Showcases.
+scripts/export_depersonalized_showcase.py — Export Live Telemetry to Public v4.9.0 Showcases.
 
 Reads live workstation bundles (current_month, last_month, qtd, ytd, last_30d, last_90d, last_year),
 Workspace Explorer tree, bundled demo docs, and Code Health, applies deterministic 1-to-1 SHA-256-keyed
@@ -309,14 +309,13 @@ def depersonalize_stats_bundle(raw_bundle: dict[str, Any], dp: ShowcaseDepersona
         if isinstance(obj, list):
             return [scrub_obj(x) for x in obj]
         return {(dp.scrub_text(k) if isinstance(k, str) else k): scrub_obj(v) for k, v in obj.items()} if isinstance(obj, dict) else obj
-
     ch = b.get("code_health") or {}
     if isinstance(ch.get("version"), dict):
         ch["version"] = {"installed": __version__, "remote": f"v{__version__}", "status": "up_to_date", "status_label": f"Up to Date (v{__version__})", "status_dot": "#10b981", "repo": "github.com/FrankXLT/agy-nexus-mcp"}
     for sub_k in ("polyglot_health", "local_lsp", "ast_integrity"):
         if sub_k in ch:
             ch[sub_k] = scrub_obj(ch[sub_k])
-    for sk in ("wire_telemetry", "model_drift_status", "subagent_list", "subagent_role_breakdown", "subagent_series"):
+    for sk in ("wire_telemetry", "model_drift_status", "subagent_list", "subagent_role_breakdown", "subagent_series", "rework_summary"):
         if sk in b:
             b[sk] = scrub_obj(b[sk])
     b["unmapped_models"], b["unmapped_issue_url"] = [], ""
@@ -422,7 +421,7 @@ def _sanitize_demo_calibrator(raw_cal: Any, billing: Any, kpis: Any) -> dict[str
 
 def _trim_bundle_for_snapshot(b: dict[str, Any], ascii_tree_str: str) -> dict[str, Any]:
     from build_github_showcase import sanitize_demo_quota_and_pools
-    out = {k: b.get(k) for k in ("period", "kpis", "quota_and_pools", "model_usage_vs_target", "subagent_role_breakdown", "subagent_list", "all_workspaces", "top_workspaces", "velocity_series", "model_series", "subagent_series", "project_hierarchy", "heatmap_series", "wire_telemetry", "hourly_whiskers", "billing_comparison", "usage_calibrator", "model_drift_status")}
+    out = {k: b.get(k) for k in ("period", "kpis", "quota_and_pools", "model_usage_vs_target", "subagent_role_breakdown", "subagent_list", "all_workspaces", "top_workspaces", "velocity_series", "model_series", "subagent_series", "project_hierarchy", "heatmap_series", "wire_telemetry", "hourly_whiskers", "billing_comparison", "usage_calibrator", "model_drift_status", "rework_summary")}
     out["quota_and_pools"] = sanitize_demo_quota_and_pools(out.get("quota_and_pools"), out.get("model_usage_vs_target"))
     out["usage_calibrator"] = _sanitize_demo_calibrator(out.get("usage_calibrator"), out.get("billing_comparison"), out.get("kpis"))
     out.update({"server": b.get("server", "agy-nexus-mcp"), "version": __version__, "routing_telemetry": {"active_slots": 3, "pinned_calls": 24, "auto_resolved_calls": 11}, "project_session_tree": {"ascii_tree": ascii_tree_str}})
@@ -453,12 +452,12 @@ def _to_compact_js(val: Any, date_vars: dict[tuple[str, ...], str]) -> str:
     return json.dumps(val, separators=(",", ":"), ensure_ascii=False)
 
 
-def _update_readme_blocks(tree_ascii: str, def_ascii: str, qck_ascii: str, rich_ascii: str) -> None:
+def _update_readme_blocks(tree_ascii: str, def_ascii: str, qck_ascii: str, rich_ascii: str) -> bool:
     readme_p = REPO_ROOT / "README.md"
     txt, blocks = readme_p.read_text(encoding="utf-8"), [tree_ascii, def_ascii, qck_ascii, rich_ascii]
     all_m = list(re.compile(r"```text\n([\s\S]*?)```").finditer(txt))
     matches = sc if len(sc := [m for m in all_m if "═══" in m.group(0)]) >= 4 else all_m
-    assert len(matches) >= 4, f"Expected at least 4 ```text blocks in README.md, found {len(matches)}"
+    if len(matches) < 4: return False
     parts, pos = [], 0
     for idx in range(4):
         m = matches[idx]
@@ -466,6 +465,7 @@ def _update_readme_blocks(tree_ascii: str, def_ascii: str, qck_ascii: str, rich_
         pos = m.end()
     parts.append(txt[pos:])
     readme_p.write_text("".join(parts), encoding="utf-8")
+    return True
 
 
 def main() -> None:
@@ -493,8 +493,8 @@ def main() -> None:
     ]
     snap_path = REPO_ROOT / "web" / "demo_snapshot.js"
     snap_path.write_text("\n".join(snap_lines), encoding="utf-8")
-    _update_readme_blocks(tree_ascii, def_ascii, qck_ascii, rich_ascii)
-    print(f"Wrote {snap_path.name} ({len(snap_lines)}L, {snap_path.stat().st_size} B) and updated README.md (4 ASCII blocks).")
+    readme_note = "and updated README.md (4 ASCII blocks)" if _update_readme_blocks(tree_ascii, def_ascii, qck_ascii, rich_ascii) else "(README.md has <4 ASCII blocks; skipped)"
+    print(f"Wrote {snap_path.name} ({len(snap_lines)}L, {snap_path.stat().st_size} B) {readme_note}.")
 
 
 if __name__ == "__main__": main()

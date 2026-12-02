@@ -24,6 +24,12 @@ Every incoming request to AGY-Nexus MCP is protected by five independent securit
   - Compares against `PASS_HASH` in constant time (`hmac.compare_digest`) so speech-to-text punctuation differences on mobile never cause false rejections, and the plaintext passphrase is never stored on disk.
 - **Sliding Inactivity TTL (`TTL_SECONDS`)**:
   - Automatically re-locks the bridge after `TTL_SECONDS` (default `7200s`, minimum `300s`), or immediately when `lock_bridge()` is invoked.
+- **WebAuthn Passkeys, Cookie Sessions & CSRF Guard (`passkey_store.py`, `passkey_auth.py`, `web_auth_routes.py`)**:
+  - `/web` supports hardware/biometric Passkey registration and **Sign in with Passkey** login (`webauthn`), issuing HMAC-signed `HttpOnly`, `SameSite=Strict` session cookies validated across `/web/api/*` (including Relay web routes) via `authorize_web_request`.
+  - Reverse-proxy headers are evaluated strictly against `AGY_TRUSTED_PROXIES`, pairing cookie mutations with explicit CSRF origin/header verification and a `0600` credential store (`passkeys.json`).
+- **`1:1:1` Scoped Session Leases (`nxl_` Token, Remote 4-Char Approval & `Lock All Leases`)**:
+  - Remote `unlock_sessions` requests wait up to `25s` behind `#v9LeaseApprovalDialog` with a `4-character` match code (`Approve 1h`/`4h`/`8h` or `Deny`).
+  - Issued `nxl_` lease tokens are stored as atomic `0600` SHA-256 digests (`4h` default max lifetime / `1h` idle revisit window, editable in `Settings -> Security`, `8h`/`12h` handoff overrides), authorize ONLY read-only tools for one bound `(project_id, session_id)` tuple (`LEASE_SCOPE_MISMATCH` on cross-project, Relay, or mutating calls) without extending Deadbolt TTL, and are cleared immediately by **Lock All Leases** or `lock_bridge()`.
 
 ### Layer 4 — Zero-Trust Host Companion Bridge (`host_bridge/agy_host_bridge.py`)
 - **Loopback-Only Default Binding (`127.0.0.1:8098`)**:
@@ -41,18 +47,20 @@ Every incoming request to AGY-Nexus MCP is protected by five independent securit
 - **Anti-Proxy, Anti-CSRF & Anti-DNS-Rebinding Enforcement (`403 Forbidden`)**:
   - Immediately rejects any request carrying reverse-proxy/tunnel headers (`X-Forwarded-For`, `X-Real-IP`, `Forwarded`, `CF-Connecting-IP`, `X-Forwarded-Proto`, `X-Forwarded-Host`), any browser `Origin` header, any non-local `Host` header (only loopback IPs, `localhost`, `.lan` / `.local`, or private RFC1918 literals are accepted), or any non-private socket peer IP.
 - **Sensitive-File Exclusion & `0700`/`0600` Index Permissions**:
-  - Incremental SHA-256 index files (`~/.local/share/ag-bridge-mcp/polyglot_index/`) and staged handoff queues are written atomically with `0700` directory and `0600` file permissions, excluding sensitive filenames (`secrets.env`, `.env.*`, `mcp_config.json`, private keys/tokens) and redacting inline YAML scalar values.
+  - Incremental SHA-256 index files (`~/.local/share/ag-bridge-mcp/polyglot_index/`), live quota snapshots (`live_quota_snapshot.json` / `quota_history_35d.json`), and staged handoff queues are written atomically with `0700` directory and `0600` file permissions, excluding sensitive filenames (`secrets.env`, `.env.*`, `mcp_config.json`, private keys/tokens) and redacting inline YAML scalar values.
 
 ---
 
-## 2. File, Bucket, Media & Workspace Sandboxing
+## 2. File, Bucket, Media, Outbound HTTPS & Workspace Sandboxing
 
 - **Read-Only Default for Research Tools**:
-  - `list_saved_sessions`, `load_session_into_gemini`, `ask_workspace_readonly`, `inspect_git_diff`, `get_session_tree`, `polyglot_map`, `polyglot_search`, `polyglot_outline`, and `praxis_handoff_inbox` open SQLite databases in `?mode=ro` read-only URI mode (closed deterministically via `try/finally`) and never mutate source files.
+  - `list_saved_sessions`, `load_session_into_gemini`, `ask_workspace_readonly`, `inspect_git_diff`, `get_session_tree`, `polyglot_map`, `polyglot_search`, `polyglot_outline`, `praxis_handoff_inbox`, `praxis_cloud_review`, `praxis_visual_audit`, and `praxis_cloud_plan` open SQLite databases in `?mode=ro` read-only URI mode (closed deterministically via `try/finally`) and never mutate source files.
 - **Strict Path Traversal, Bucket `.zip` & Host `git-inspect` Sandboxing**:
-  - Every file path resolved by `src/agy_nexus/search.py`, `src/agy_nexus/workspace.py`, `src/agy_nexus/bucket_api.py` (including `POST /web/api/sessions/{conv_id}/download-zip` and session file readers), `src/agy_nexus/uploads.py`, and `src/agy_nexus/polyglot_index.py` is canonicalized via `Path.resolve()` and checked with `.is_relative_to(allowed_root)` before access, explicitly blocking umbrella parent directories (`$HOME`, `/`, `~/gitlab`, `~/github`) and rejecting `../` or absolute-path escapes with `403 Forbidden`.
+  - Every file path resolved by `src/agy_nexus/search.py`, `src/agy_nexus/workspace.py`, `src/agy_nexus/bucket_api.py` (including `POST /web/api/sessions/{conv_id}/download-zip` and session file readers), `src/agy_nexus/uploads.py`, `src/agy_nexus/polyglot_index.py`, and `cloud_visual_audit.py` is canonicalized via `Path.resolve()` and checked with `.is_relative_to(allowed_root)` before access, explicitly blocking umbrella parent directories (`$HOME`, `/`, `~/gitlab`, `~/github`) and rejecting `../` or absolute-path escapes with `403 Forbidden`.
   - Fail-closed target resolution (`src/agy_nexus/target_resolver.py`) prevents cross-project handoff contamination and blocks accidental creation of unregistered workspace directories unless `create_new_project=True` is explicitly passed.
   - Host `git-inspect` (`host_bridge/bridge_security.py`) restricts inspection strictly to configured workspace pillars and `AGY_DATA_DIR/worktrees` and strips leading dashes on git refs to prevent option injection (`CWE-88`).
+- **DNS-Pinned Outbound HTTPS, Web Push & Signed Webhooks (`cloud_http.py`, `notifications_push.py`)**:
+  - Outbound Gemini API calls (`cloud_http.py`), RFC 8291 VAPID Web Push endpoints (`_PinnedPushAdapter`), and HMAC-SHA256 webhooks pin resolved public IPs prior to connect (`SO_PEER`/SNI verified) and reject non-HTTPS URLs, redirects, loopback/RFC1918/link-local addresses (`SSRF`), and credentials in URLs.
 - **7-Day Ephemeral HMAC-SHA256 Media & Deep-Link Signing (`src/agy_nexus/media.py`)**:
   - `/web/media/{exp}/{hmac}/{scope}/{rel_path}` URLs and PWA `workspace_url` deep links are signed with `PATH_SECRET` (7-day `604800s` TTL), reject 12-hex Docker container hostnames and private `.lan` leaks on public links, and strip `PATH_SECRET` from public origins.
 
@@ -60,8 +68,8 @@ Every incoming request to AGY-Nexus MCP is protected by five independent securit
 
 ## 3. Secret Storage Requirements
 
-- Runtime secrets (`SUBDOMAIN_HASH`, `PATH_SECRET`, `PASS_HASH`, `HOST_BRIDGE_TOKEN`, and optional `PRAXIS_MCP_TOKEN` / `POLYGLOT_MCP_TOKEN`) **must** live outside the Git repository in `~/.config/ag-bridge-mcp/secrets.env` with `0600` (`-rw-------`) file permissions.
-- Never commit `secrets.env` or passphrases to version control.
+- Runtime secrets (`SUBDOMAIN_HASH`, `PATH_SECRET`, `PASS_HASH`, `HOST_BRIDGE_TOKEN`, and optional `PRAXIS_MCP_TOKEN`, `POLYGLOT_MCP_TOKEN`, `GEMINI_API_KEY`) **must** live outside the Git repository in `~/.config/ag-bridge-mcp/secrets.env` with `0600` (`-rw-------`) file permissions.
+- Never commit `secrets.env`, VAPID private keys, passphrases, or session cookies to version control.
 
 ---
 

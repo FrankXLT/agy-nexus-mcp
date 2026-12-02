@@ -1,6 +1,7 @@
 #!/usr/bin/env python3
 """agy_nexus.tools_ops — Background Job Monitor, Telemetry Stats & 4-Layer Inventory Tools."""
 from __future__ import annotations
+import copy
 from datetime import datetime, timezone
 import json
 from pathlib import Path
@@ -27,6 +28,7 @@ from agy_nexus.inventory import (
 )
 from agy_nexus.run_advisor import attach_checkin_advice
 from agy_nexus.search import _get_configured_mcp_servers
+from agy_nexus.session_leases import is_lease_token, lease_error_json
 from agy_nexus.session_tree import build_project_session_tree
 from agy_nexus.sessions import _list_saved_sessions_internal, _load_projects_map
 from agy_nexus.stats import (
@@ -39,21 +41,19 @@ _ORIG_AGY_CONFIG_DIR = AGY_CONFIG_DIR
 
 
 def _compact_usage_calibrator(uc: dict[str, Any]) -> dict[str, Any]:
-    """Return wire-tight usage_calibrator summary without heavy projection samples."""
-    alerts = [
-        {"code": a.get("code"), "severity": a.get("severity"), "summary": a.get("summary"), "replacements": a.get("replacements") or []}
-        for a in (uc.get("alerts") or []) if isinstance(a, dict)
-    ]
-    out: dict[str, Any] = {
-        "schema_version": uc.get("schema_version", 1),
-        "clean_seam_steps": uc.get("clean_seam_steps", 320),
-        "alert_count": int(uc.get("alert_count", len(alerts))),
-    }
+    """Return wire-tight usage_calibrator summary without heavy projection samples or per-session arrays."""
+    alerts = [{"code": a.get("code"), "severity": a.get("severity"), "summary": a.get("summary"), "replacements": a.get("replacements") or []} for a in (uc.get("alerts") or []) if isinstance(a, dict)]
+    out: dict[str, Any] = {"schema_version": uc.get("schema_version", 1), "clean_seam_steps": uc.get("clean_seam_steps", 320), "alert_count": int(uc.get("alert_count", len(alerts)))}
     if alerts:
         out["alerts"] = alerts
     for k in ("standard_rate_comparison", "fleet_session_averages", "quota_projection"):
-        if isinstance(uc.get(k), dict):
-            out[k] = uc[k]
+        if isinstance(val := uc.get(k), dict):
+            copied = copy.deepcopy(val)
+            if k == "quota_projection" and isinstance(copied.get("windows"), dict):
+                copied["windows"] = {wk: ({f_k: f_v for f_k, f_v in wv.items() if f_k != "closed_cycles"} if isinstance(wv, dict) else wv) for wk, wv in copied["windows"].items()}
+            elif k == "fleet_session_averages":
+                copied = {fk: fv for fk, fv in copied.items() if not isinstance(fv, list) and fk not in ("per_session_rework", "rework_sessions", "session_rework", "session_rows", "sessions")}
+            out[k] = copied
     return out
 
 
@@ -70,17 +70,11 @@ def _collect_calibrator_alerts(
     )
     if not compact:
         return alerts
-    return [
-        {
-            "code": a.get("code"), "severity": a.get("severity"), "title": a.get("title"),
-            "summary": a.get("summary"), "replacements": a.get("replacements") or [], "cycle_key": a.get("cycle_key"),
-        }
-        for a in alerts if isinstance(a, dict)
-    ]
+    return [{"code": a.get("code"), "severity": a.get("severity"), "title": a.get("title"), "summary": a.get("summary"), "replacements": a.get("replacements") or [], "cycle_key": a.get("cycle_key")} for a in alerts if isinstance(a, dict)]
 
 
 def _compact_quota_for_mcp(qp: Any) -> Any:
-    return {k: v for k, v in qp.items() if k != "burndown"} if isinstance(qp, dict) and "burndown" in qp else qp
+    return {k: v for k, v in qp.items() if k not in ("burndown", "pacer_summary")} if isinstance(qp, dict) else qp
 
 
 def _compact_session_tree_payload(out_payload: dict[str, Any], max_bytes: int = 17500) -> str:
@@ -124,7 +118,9 @@ def get_session_tree(
     active_only: bool = False, project_filter: str = "", limit: int = 25,
     include_stats: bool = False, period: str = "last_90d", style: str = "default", spoken_passphrase: str = "",
 ) -> str:
-    """Return 76-col Project->Chat->Session ID ASCII tree, slots & optional stats (include_stats=True, period, style=default|quick|rich)."""
+    """76-col Project->Chat tree & stats (period, style=default|quick|rich)."""
+    if is_lease_token(spoken_passphrase):
+        return lease_error_json("LEASE_SCOPE_MISMATCH", "Scoped session lease tokens are not valid on get_session_tree.")
     unlocked_now = is_unlocked(spoken_passphrase)
     if not unlocked_now and not (ALLOW_LOCKED_STATS and include_stats):
         return LOCKED_RESPONSE
@@ -280,7 +276,9 @@ def manage_background_run(
     action: str = "status", job_id: str = "", tail_lines: int = 40, period: str = "last_90d",
     style: str = "default", client_product: str = "", client_tokens_reported: int = 0, spoken_passphrase: str = "",
 ) -> str:
-    """Get Quota/Heatmaps/Wire Stats (action=stats|telemetry|models, period=last_90d|current_month|last_month|last_year, style=default|quick|rich|ascii), tree, or export_notebook."""
+    """Quota/heatmaps/telemetry (action=stats|telemetry|models, period, style)."""
+    if is_lease_token(spoken_passphrase):
+        return lease_error_json("LEASE_SCOPE_MISMATCH", "Scoped session lease tokens are not valid on manage_background_run.")
     action_clean = action.strip().lower()
     style_clean = (style or "default").strip().lower()
     is_models_action = action_clean in ("models", "model_status", "models_status")
@@ -312,7 +310,7 @@ def manage_background_run(
             "project_hierarchy", "ascii_mobile_dashboard", "ascii_report_default", "ascii_report_quick",
             "ascii_report_rich", "summary", "project_session_tree", "hourly_whiskers", "all_workspaces",
             "subagent_role_breakdown", "subagent_list", "wire_telemetry", "code_health", "routing_telemetry", "backup_321",
-            "gemini_api_budget", "run_advisor", "pool_split_recent", "error_summary",
+            "gemini_api_budget", "run_advisor", "pool_split_recent", "error_summary", "rework_summary",
         }
         compact_bundle = {k: v for k, v in bundle.items() if k not in drop_keys}
         if "quota_and_pools" in compact_bundle:
@@ -440,7 +438,9 @@ def list_models_and_agents(
     include_skills: bool = True, include_rules: bool = True, skill_scope_filter: str = "core",
     inspect_name: str = "", style: str = "json", spoken_passphrase: str = "",
 ) -> str:
-    """List Antigravity agents, skills (skill_scope_filter=core|all|plugin:<name>), rules, scope policy, Quota & Resets & LS status. Pass style='ascii' with include_skills=False, include_rules=False for deadbolt-safe 76-col matrix."""
+    """List agents, skills (core|all|plugin:<name>), rules & quota (style=ascii|json)."""
+    if is_lease_token(spoken_passphrase):
+        return lease_error_json("LEASE_SCOPE_MISMATCH", "Scoped session lease tokens are not valid on list_models_and_agents.")
     style_clean = (style or "json").strip().lower()
     is_deadbolt_safe_ascii = style_clean == "ascii" and not include_skills and not include_rules and not (inspect_name or "").strip()
     if not is_unlocked(spoken_passphrase) and not is_deadbolt_safe_ascii:

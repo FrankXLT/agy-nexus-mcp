@@ -75,8 +75,8 @@ def test_classic_cross_link_navbar_invariance_and_workbench_dom() -> None:
 
     assert live_html == v9_html
     assert 'id="navV9Link"' not in live_html
-    assert 'CACHE_NAME = "agy-nexus-v4.4.0"' in sw_js
-    assert '"v9/v9_app.js"' in sw_js
+    assert 'CACHE_NAME = "agy-nexus-v4.9.0"' in sw_js
+    assert re.search(r'"v9/dist/v9_studio_js\.[0-9a-f]{8}\.min\.js"', sw_js)
 
     topbar_match = re.search(r"<header\b[^>]*class=\"v9-topbar\"[^>]*>([\s\S]*?)</header>", v9_html)
     assert topbar_match is not None
@@ -86,7 +86,8 @@ def test_classic_cross_link_navbar_invariance_and_workbench_dom() -> None:
     assert 'id="v9DocTabs"' in v9_html and 'id="v9DocSelect"' not in v9_html
     assert 'id="v9ProjectStrip"' not in v9_html and 'id="v9ResetProjBtn"' in v9_html
     assert 'id="v9HierarchyHost"' not in v9_html
-    assert 'id="v9ProjTableWrap"' in v9_html and "v9_project_view.js" in v9_html
+    manifest_txt = (V9_DIR / "dist" / "bundle_manifest.json").read_text(encoding="utf-8")
+    assert 'id="v9ProjTableWrap"' in v9_html and "v9_project_view.js" in manifest_txt
     assert 'id="v9WsProjBtn"' in v9_html and 'id="v9WsShortId"' in v9_html
 
     for removed in ("v9AnalyticsRailBtn", "v9SidebarToggleBtn", "v9RailResizer", "v9SettingsWrap"):
@@ -120,7 +121,7 @@ def test_classic_cross_link_navbar_invariance_and_workbench_dom() -> None:
     v9_rail_css = (V9_DIR / "v9_rail.css").read_text(encoding="utf-8")
     v9_an_css = (V9_DIR / "v9_analytics.css").read_text(encoding="utf-8")
 
-    for removed_ctl in ("v9ClassicLink", "v9AuthClassicLink", "v9VersionMeta", "v9LockBtn"):
+    for removed_ctl in ("v9ClassicLink", "v9AuthClassicLink", "v9VersionMeta"):
         for src in (v9_html, v9_hier_js, v9_an_js, v9_app_js):
             assert removed_ctl not in src, f"{removed_ctl} must stay removed from /web/v9"
 
@@ -131,7 +132,7 @@ def test_classic_cross_link_navbar_invariance_and_workbench_dom() -> None:
     assert "min-width: 760px" in v9_ws_css and "min-width: 1280px" in v9_ws_css
     assert '[data-v9-wsmode="split"]' in v9_ws_css and ".v9-gal-desktop-cols" in v9_ws_css
     assert 'id="v9CapturesDialog"' in v9_html and 'id="v9OpenCapturesBtn"' in v9_html
-    assert 'id="v9BillingCard"' in v9_html and "v9_billing.js" in v9_html
+    assert 'id="v9BillingCard"' in v9_html and "v9_billing.js" in manifest_txt
     assert "overflow: visible;" in v9_ws_css and "#v9GalStatus:empty" in v9_ws_css
     assert "max-width: 679px" in v9_shell_css and ".v9-brand-mark" in v9_shell_css
     assert "grid: { left: 52," in v9_charts_js and "top: 32" in v9_charts_js and "nameGap: 12" in v9_charts_js
@@ -166,7 +167,7 @@ def test_web_v9_offline_privacy_emoji_ban_and_modularity() -> None:
         if not f.is_file():
             continue
         rel = f.relative_to(V9_DIR).as_posix()
-        if rel.startswith("vendor/"):
+        if rel.startswith(("vendor/", "dist/")):
             continue
         text = f.read_text(encoding="utf-8")
         lines = text.splitlines()
@@ -188,7 +189,7 @@ def test_web_v9_offline_privacy_emoji_ban_and_modularity() -> None:
     assert "diurnal" not in workflows_doc.lower(), "Remove 'diurnal' from docs/WORKFLOWS.md"
     assert (V9_DIR / "vendor" / "echarts.min.js").stat().st_size > 500_000
     assert "Apache License" in (V9_DIR / "vendor" / "THIRD_PARTY_LICENSES.txt").read_text(encoding="utf-8")
-    assert len((WEB_DIR / "app.js").read_text(encoding="utf-8").splitlines()) <= 500
+    assert len((V9_DIR / "v9_app.js").read_text(encoding="utf-8").splitlines()) <= 500
 
 
 def test_round5_project_stats_and_lazy_captures_optimizations(tmp_path) -> None:

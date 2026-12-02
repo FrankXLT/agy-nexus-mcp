@@ -434,8 +434,8 @@ def _build_changelog_chapter(repo_root: Path, used_ids: set[str]) -> dict[str, A
     ]
     return _make_chapter(
         "changelog", "Changelog & Quiet UI Field Report", "Release & History",
-        "Full release history (v1.0.0 through v4.4.0) alongside the Quiet UI v9.3.0 visual grammar and production parity report.",
-        ["changelog", "v4.4.0", "quiet ui", "field report", "archive", "release notes"],
+        "Full release history (v1.0.0 through v4.9.0) alongside the Quiet UI v9.3.0 visual grammar and production parity report.",
+        ["changelog", "v4.9.0", "quiet ui", "field report", "archive", "release notes"],
         "\n<hr />\n".join(parts),
     )
 
@@ -454,14 +454,14 @@ def build_docs_data(repo_root: Path, version: str) -> dict[str, Any]:
         "docsResetSearchBtn", "docsHeroMeta", "docsPager",
     }
     specs: list[Any] = [
-        ("overview", "Project Overview", "Getting Started", "README.md", ["overview", "stdio", "mcp", "bridge", "agplv3"], "Three everyday payoffs, container quickstart, 17 MCP tools, and live Studio preview."),
+        ("overview", "Project Overview", "Getting Started", "README.md", ["overview", "stdio", "mcp", "bridge", "agplv3"], "Three everyday payoffs, container quickstart, 28 MCP tools, and live Studio preview."),
         ("quickstart", "Quickstart & Plain-Language Guide", "Getting Started", "docs/GUIDE.md", ["quickstart", "guide", "PASS_HASH", "TTL_SECONDS", "routing"], "Plain-language introduction, doorway selection table, and first-time verification checks."),
         _build_common_terms_chapter,
         _build_architecture_chapter,
         ("how-it-is-built", "How It Is Built", "How It Works", "docs/HOW_IT_IS_BUILT.md", ["internals", "wire budget", "polyglot", "sqlite", "hmac", "praxis"], "Modular <=500L layout, BridgeCompatMiddleware, <20 KB compaction, and 13-agent routing."),
         ("deployment", "Setup & Deployment", "Operations & Reference", "docs/DEPLOYMENT.md", ["docker", "systemd", "nginx", "cloudflare", "172.17.0.1", "init_secrets"], "Secrets setup, host companion service, Docker/systemd, reverse proxy headers, and GHCR --stdio."),
         ("pricing", "Price Book & Rate History", "Operations & Reference", "docs/PRICING_HISTORY.md", ["pricing", "tiers", "ultra", "pro", "plus", "rate epochs"], "Official subscription tiers and effective-dated API rate epochs from the two-file Price Book."),
-        ("workflows", "Workflows & Operational Baseline", "Operations & Reference", "docs/WORKFLOWS.md", ["workflows", "WF-01", "handoff", "catalog", "ci", "oidc"], "End-to-end user journeys WF-01 through WF-09 from mobile voice check-ins to release closeout."),
+        ("workflows", "Workflows & Operational Baseline", "Operations & Reference", "docs/WORKFLOWS.md", ["workflows", "WF-01", "handoff", "catalog", "ci", "oidc"], "End-to-end user journeys WF-01 through WF-11 from mobile voice check-ins to release closeout."),
         ("discoverability", "Discoverability & Release Metadata", "Release & History", "docs/DISCOVERABILITY.md", ["topics", "registry", "server.json", "social preview", "metadata"], "Repository summary, 14 GitHub search topics, registry URLs, and manifest alignment checklist."),
         lambda ids: _build_changelog_chapter(repo_root, ids),
     ]

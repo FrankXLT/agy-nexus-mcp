@@ -8,6 +8,7 @@ from __future__ import annotations
 
 import argparse
 from datetime import datetime, timezone
+import inspect
 import json
 import os
 from pathlib import Path
@@ -24,7 +25,9 @@ SRC_DIR = REPO_ROOT / "src"
 if str(SRC_DIR) not in sys.path:
     sys.path.insert(0, str(SRC_DIR))
 
+from agy_nexus.cost_ledger import is_lagging_carbon_public_rate  # noqa: E402
 from agy_nexus.ls_quota_probe import probe_or_read_quota_snapshot  # noqa: E402
+from agy_nexus.model_drift import is_sunset_identifier as is_sunset_identifier  # noqa: E402
 from agy_nexus.model_pricing import (  # noqa: E402
     classify_model_key,
     get_placeholder_map,
@@ -77,7 +80,11 @@ def _http_get_json(url: str, timeout: float = 4.0, headers: dict[str, str] | Non
         return False, None, str(exc)[:140]
 
 
-def _check_local_language_server(cat: dict[str, Any], bg_dir: Path | None = None) -> tuple[dict[str, Any], list[dict[str, str]]]:
+def _check_local_language_server(
+    cat: dict[str, Any],
+    bg_dir: Path | None = None,
+    today_iso: str | None = None,
+) -> tuple[dict[str, Any], list[dict[str, str]]]:
     ph_map = get_placeholder_map()
     findings: list[dict[str, str]] = []
     try:
@@ -93,6 +100,8 @@ def _check_local_language_server(cat: dict[str, Any], bg_dir: Path | None = None
             lbl = str(c.get("label") or "").strip()
             if not mid:
                 continue
+            if is_sunset_identifier(mid, today_iso):
+                continue
             seen_ids.add(mid)
             if mid.upper() not in ph_map and mid not in known_mids:
                 findings.append({"source": "antigravity_ls", "type": "UNKNOWN_MODEL_ID", "model": mid, "detail": f"Unmapped live LS model '{lbl}' ({mid})"})
@@ -101,7 +110,7 @@ def _check_local_language_server(cat: dict[str, Any], bg_dir: Path | None = None
         return {"status": "ERROR", "detail": str(exc)[:120]}, findings
 
 
-def _check_gemini_api(cat: dict[str, Any]) -> tuple[dict[str, Any], list[dict[str, str]]]:
+def _check_gemini_api(cat: dict[str, Any], today_iso: str | None = None) -> tuple[dict[str, Any], list[dict[str, str]]]:
     key = os.getenv("GEMINI_API_KEY", "").strip()
     if not key:
         return {"status": "SKIPPED_NO_API_KEY"}, []
@@ -118,6 +127,8 @@ def _check_gemini_api(cat: dict[str, Any]) -> tuple[dict[str, Any], list[dict[st
     for row in data.get("models") or []:
         name = str(row.get("name") or "").replace("models/", "").strip()
         if name.startswith("gemini-4") or name.startswith("gemini-3.8"):
+            if is_sunset_identifier(name, today_iso):
+                continue
             matched += 1
             if name.lower() not in known:
                 findings.append({"source": "gemini_api", "type": "NEW_API_MODEL", "model": name, "detail": f"Upstream Gemini model '{name}' absent from catalog"})
@@ -135,7 +146,12 @@ _PUBLIC_FEED_MODEL_TOKENS: tuple[str, ...] = (
 )
 
 
-def _check_public_rate_feeds(cat: dict[str, Any], today_iso: str) -> tuple[dict[str, Any], list[dict[str, str]]]:
+def _check_public_rate_feeds(
+    cat: dict[str, Any],
+    today_iso: str,
+    *,
+    bg_dir: Path | None = None,
+) -> tuple[dict[str, Any], list[dict[str, str]]]:
     sources: dict[str, Any] = {}
     findings: list[dict[str, str]] = []
     ok_md, md_data, md_err = _http_get_json("https://models.dev/api.json", timeout=4.0)
@@ -143,6 +159,7 @@ def _check_public_rate_feeds(cat: dict[str, Any], today_iso: str) -> tuple[dict[
         sources["models_dev"] = {"status": "UNREACHABLE", "detail": md_err}
     else:
         checked = 0
+        lagging_md = 0
         for prov_key in ("google", "anthropic", "openai"):
             prov_models = ((md_data.get(prov_key) or {}).get("models") or {})
             for mid, info in prov_models.items():
@@ -151,15 +168,20 @@ def _check_public_rate_feeds(cat: dict[str, Any], today_iso: str) -> tuple[dict[
                 low = str(mid).lower()
                 if not any(tok in low for tok in _PUBLIC_FEED_MODEL_TOKENS):
                     continue
-                checked += 1
+                if is_sunset_identifier(str(mid), today_iso):
+                    continue
                 mk = classify_model_key(mid)
-                ep = resolve_rate_epoch(mk, today_iso)
+                checked += 1
+                ep = resolve_rate_epoch(mk, today_iso, bg_dir=bg_dir)
                 cost = info.get("cost") or {}
                 if isinstance(cost, dict) and cost.get("input") is not None and cost.get("output") is not None:
                     try:
                         pub_in = round(float(cost["input"]) * 1_000_000)
                         pub_out = round(float(cost["output"]) * 1_000_000)
                     except (TypeError, ValueError):
+                        continue
+                    if is_lagging_carbon_public_rate(mk, ep, pub_in, pub_out):
+                        lagging_md += 1
                         continue
                     if abs(pub_in - int(ep["input_micros"])) > 10_000 or abs(pub_out - int(ep["output_micros"])) > 50_000:
                         findings.append({
@@ -168,7 +190,7 @@ def _check_public_rate_feeds(cat: dict[str, Any], today_iso: str) -> tuple[dict[
                             "model": f"{mk} ({mid})",
                             "detail": f"Catalog ${ep['input_micros']/1e6:.2f}/${ep['output_micros']/1e6:.2f} vs models.dev ${pub_in/1e6:.2f}/${pub_out/1e6:.2f}",
                         })
-        sources["models_dev"] = {"status": "OK", "matched_models": checked}
+        sources["models_dev"] = {"status": "OK", "matched_models": checked, "lagging_public_rates": lagging_md}
 
     ok_ll, ll_data, ll_err = _http_get_json(
         "https://raw.githubusercontent.com/BerriAI/litellm/main/model_prices_and_context_window.json",
@@ -177,9 +199,28 @@ def _check_public_rate_feeds(cat: dict[str, Any], today_iso: str) -> tuple[dict[
     if not ok_ll or not isinstance(ll_data, dict):
         sources["litellm"] = {"status": "UNREACHABLE", "detail": ll_err}
     else:
-        ll_cnt = sum(1 for k in ll_data if any(t in str(k).lower() for t in _PUBLIC_FEED_MODEL_TOKENS))
+        ll_cnt = 0
+        for k in ll_data:
+            if not any(t in str(k).lower() for t in _PUBLIC_FEED_MODEL_TOKENS):
+                continue
+            if is_sunset_identifier(str(k), today_iso):
+                continue
+            ll_cnt += 1
         sources["litellm"] = {"status": "OK", "matched_models": ll_cnt}
     return sources, findings
+
+
+def _call_with_supported_kwargs(fn: Any, *args: Any, **kwargs: Any) -> Any:
+    """Invoke fn forwarding only keyword arguments accepted by its signature."""
+    params = inspect.signature(fn).parameters
+    if any(p.kind == inspect.Parameter.VAR_KEYWORD for p in params.values()):
+        return fn(*args, **kwargs)
+    supported = {
+        k: v
+        for k, v in kwargs.items()
+        if k in params and params[k].kind in (inspect.Parameter.POSITIONAL_OR_KEYWORD, inspect.Parameter.KEYWORD_ONLY)
+    }
+    return fn(*args, **supported)
 
 
 def run_drift_check(bg_dir: Path | None = None, *, strict: bool = False) -> dict[str, Any]:
@@ -189,9 +230,9 @@ def run_drift_check(bg_dir: Path | None = None, *, strict: bool = False) -> dict
     today_iso = now_dt.strftime("%Y-%m-%d")
     target_bg = bg_dir or AGY_BG_DIR
 
-    ls_src, ls_find = _check_local_language_server(cat)
-    gem_src, gem_find = _check_gemini_api(cat)
-    feed_srcs, feed_find = _check_public_rate_feeds(cat, today_iso)
+    ls_src, ls_find = _call_with_supported_kwargs(_check_local_language_server, cat, bg_dir=target_bg, today_iso=today_iso)
+    gem_src, gem_find = _call_with_supported_kwargs(_check_gemini_api, cat, today_iso=today_iso)
+    feed_srcs, feed_find = _call_with_supported_kwargs(_check_public_rate_feeds, cat, today_iso, bg_dir=target_bg)
     findings = [*ls_find, *gem_find, *feed_find]
     sources = {"antigravity_ls": ls_src, "gemini_api": gem_src, **feed_srcs}
     ok_sources = sum(1 for s in sources.values() if isinstance(s, dict) and s.get("status") == "OK")

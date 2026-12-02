@@ -7,6 +7,14 @@ from __future__ import annotations
 from datetime import date, datetime, timedelta
 from typing import Any
 
+from agy_nexus.model_pricing import SUNSET_REPLACEMENTS, get_model_vendor_and_tier
+from agy_nexus.stats_budget_views import (
+    READONLY_SUBAGENT_ROLES,
+    empty_rework_counters,
+    extract_efficiency_fields,
+    merge_rework_into,
+)
+
 
 def compute_trailing_24h_slots(
     start_d: date,
@@ -57,6 +65,8 @@ def init_subagent_role_record() -> dict[str, Any]:
         "min_tokens_per_run": 0, "max_tokens_per_run": 0, "last_run_tokens": 0,
         "min_cost_micros_per_run": 0, "max_cost_micros_per_run": 0, "last_run_cost_micros": 0,
         "over_120_runs": 0, "_latest_ts": -1.0,
+        "rework_counters": empty_rework_counters(),
+        "surviving_edited_lines": 0, "has_survival_data": False, "_edited_file_hashes": set(),
     }
 
 
@@ -122,6 +132,13 @@ def merge_subagent_role_stats(dst: dict[str, Any], src: dict[str, Any]) -> None:
         dst["_latest_ts"] = src_ts
         for lk in ("last_run_steps", "last_run_tokens", "last_run_cost_micros"):
             dst[lk] = int(src.get(lk) or 0)
+    merge_rework_into(
+        dst,
+        src.get("rework_counters"),
+        surv=src.get("surviving_edited_lines"),
+        has_surv=bool(src.get("has_survival_data")),
+        file_hashes=src.get("_edited_file_hashes"),
+    )
 
 
 def compute_daily_range_metrics(
@@ -208,6 +225,7 @@ def build_subagent_list_rows(
     out: list[dict[str, Any]] = []
     for rk, rv in sorted(agg["subagent_roles"].items(), key=lambda kv: kv[1]["steps"], reverse=True):
         rv.pop("_latest_ts", None)
+        rv.pop("_edited_file_hashes", None)
         tk, st_s = int(rv.get("tokens", 0)), int(rv.get("steps", 0))
         runs, cm_s = int(rv.get("runs", 0)), int(rv.get("cost_usd_micros", 0))
         votes = agg["role_model_votes"].get(rk) or {}
@@ -216,12 +234,17 @@ def build_subagent_list_rows(
         )[0]
         r_spec = (agent_role_specs or {}).get(rk.lower())
         is_reg = bool(r_spec and r_spec.get("is_subagent", True))
+        is_read_only = bool((r_spec and r_spec.get("is_read_only")) or rk.lower() in READONLY_SUBAGENT_ROLES)
         adj = build_subagent_adjudication(rk, votes, dom_mk, bool(agg["role_inherited"].get(rk)), r_spec, short_labels)
         dom_lbl = short_labels.get(dom_mk, dom_mk) + (" (inherit)" if adj["is_inherited"] else "")
         denom = max(1, runs)
         l24_st = sum_slots_in_set(agg["s1_sub_steps"].get(rk), l24_slots) if has_l24 else None
         l24_tk = sum_slots_in_set(agg["s1_sub_toks"].get(rk), l24_slots) if has_l24 else None
         l24_cm = sum_slots_in_set(agg["s1_sub_cost"].get(rk), l24_slots) if has_l24 else None
+        eff_fields = extract_efficiency_fields(
+            rv.get("rework_counters"), steps=st_s, surviving_lines=rv.get("surviving_edited_lines"),
+            has_survival_data=rv.get("has_survival_data"), is_read_only=is_read_only, include_step_read=True,
+        )
         rv.update({
             "tok_per_day": round(tk / act_d), "tok_per_week": round(tk / act_w),
             "avg_steps_per_run": round(st_s / denom, 1),
@@ -232,9 +255,10 @@ def build_subagent_list_rows(
             "last_run_cost_usd": round(int(rv.get("last_run_cost_micros", 0)) / 1_000_000.0, 4),
             "cost_usd_micros": cm_s, "est_cost_usd": round(cm_s / 1_000_000.0, 2),
             "share_pct": round((st_s / sa_sum) * 100.0, 1),
-            "is_registered": is_reg,
+            "is_registered": is_reg, "is_read_only": is_read_only,
+            "role_mode": "RO" if is_read_only else "RW",
             "dominant_model_key": dom_mk, "dominant_model_label": dom_lbl,
-            **adj,
+            **adj, **eff_fields,
             "has_last_24h": has_l24, "last_24h_steps": l24_st, "last_24h_tokens": l24_tk,
             "last_24h_cost_usd": round(l24_cm / 1_000_000.0, 4) if l24_cm is not None else None,
         })
@@ -251,6 +275,14 @@ def _normalize_pool_label(pool: str, pool_key: str) -> str:
     if pk_low in ("claude", "partner", "openai") or "partner" in p_low or "claude" in p_low:
         return "Partner"
     return p_clean or "Unknown"
+
+
+def _resolve_vendor_family(mk: str, sp: dict[str, Any], pool_key: str) -> str:
+    """Resolve model vendor family to `'google'` or `'partner'`."""
+    vt = get_model_vendor_and_tier(mk)
+    raw_vt = vt[0] if isinstance(vt, (tuple, list)) and vt else (vt.get("vendor_family") if isinstance(vt, dict) else "")
+    raw_vf = str(raw_vt or sp.get("vendor_family") or pool_key or "google").strip().lower()
+    return "google" if "google" in raw_vf else "partner"
 
 
 def build_model_comparison_rows(
@@ -290,11 +322,14 @@ def build_model_comparison_rows(
         l24_cm = sum_slots_in_set(agg["s1_mod_cost"].get(mk), l24_slots) if has_l24 else None
         pool_key = str(tm.get("pool_key") or sp.get("pool_key") or "google")
         pool_raw = str(tm.get("pool") or sp.get("pool_label") or "Unknown")
+        is_dep = mk in SUNSET_REPLACEMENTS
+        sunset_dt = str(sp.get("sunset_date") or sp.get("sunset_on") or ("2026-11-30" if is_dep else "")) or None
         out.append({
             "model_key": mk, "label": str(tm.get("label") or sp.get("label") or mk),
             "short_label": str(sp.get("short_label") or short_labels.get(mk, mk)),
             "pool": _normalize_pool_label(pool_raw, pool_key),
             "pool_key": pool_key,
+            "vendor_family": _resolve_vendor_family(mk, sp, pool_key),
             "quota_group": str(tm.get("quota_group") or sp.get("quota_group") or "Gemini Models"),
             "rate_label": f"${epoch['input_micros'] / 1_000_000:.2f}/${epoch['output_micros'] / 1_000_000:.2f}",
             "actual_calls": ac, "est_tokens": tk_m, "cost_usd_micros": cm_m,
@@ -306,6 +341,9 @@ def build_model_comparison_rows(
             "has_last_24h": has_l24, "last_24h_steps": l24_st, "last_24h_tokens": l24_tk,
             "last_24h_cost_usd": round(l24_cm / 1_000_000.0, 4) if l24_cm is not None else None,
             "status": "ON_TARGET" if abs(dp) <= 12.0 else ("OVER_TARGET" if dp > 12.0 else "UNDER_TARGET"),
+            "deprecated": bool(is_dep),
+            "sunset_date": sunset_dt,
+            "replacement_models": list(SUNSET_REPLACEMENTS.get(mk, ())),
         })
     return out
 

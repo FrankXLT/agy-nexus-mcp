@@ -336,7 +336,7 @@ const ctx = {
 ctx.window = ctx;
 ctx.window.AgyV9 = {};
 ctx.window.innerWidth = 390;
-for (const f of ["web/v9/v9_state.js", "web/v9/v9_table_sort.js", "web/v9/v9_spark_bars.js", "web/v9/v9_caliper_bars.js", "web/v9/v9_billing.js", "web/v9/v9_analytics.js", "web/v9/v9_project_view.js"]) {
+for (const f of ["web/v9/v9_state.js", "web/v9/v9_table_sort.js", "web/v9/v9_spark_bars.js", "web/v9/v9_caliper_bars.js", "web/v9/v9_billing.js", "web/v9/v9_workload_tables.js", "web/v9/v9_analytics.js", "web/v9/v9_project_view.js"]) {
   vm.runInNewContext(fs.readFileSync(f, "utf-8"), ctx);
 }
 const V9 = ctx.AgyV9;
@@ -372,7 +372,7 @@ const bundle = {
 for (const metric of ["steps", "tokens", "cost"]) {
   V9.state.metric = metric;
   V9.Analytics.renderAnalytics(bundle, {}, () => {});
-  assert.ok(byId.get("v9ModelTableLegend").innerHTML.includes("Window share") && byId.get("v9ModelTableLegend").innerHTML.includes("Tap row to solo"));
+  assert.ok(byId.get("v9ModelTableLegend").innerHTML.includes("MTD share") && byId.get("v9ModelTableLegend").innerHTML.includes("Tap row to solo"));
   assert.ok(byId.get("v9SubagentTableLegend").innerHTML.includes("Min–Max / run") && byId.get("v9SubagentTableLegend").innerHTML.includes("&gt;120"));
   assert.ok(byId.get("v9SubagentTableBody").innerHTML.includes("avg") && byId.get("v9SubagentTableBody").innerHTML.includes("max"));
   assert.ok(byId.get("v9ProjTableWrap").innerHTML.includes("5h share") && byId.get("v9ProjTableWrap").innerHTML.includes("G/P split prefers 5h"));

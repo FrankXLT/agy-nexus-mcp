@@ -15,13 +15,19 @@ from typing import Any
 from agy_nexus.handoff_queue_store import (
     STATE_DISPLAY_LABELS,
     VALID_HANDOFF_STATES,
+    _attach_git_bounds_for_claim,
+    _attach_git_bounds_for_completion,
+    _check_workspace_mismatch,
     _decorate_ticket,
     _locked_index,
+    _other_workspaces_summary,
     _prune_old_tickets,
     _queue_dir,
     _read_index_unlocked,
     _strip_ws_uri,
     _supersede_matching_tickets,
+    _ticket_matches_context,
+    _ticket_matches_workspace,
     _write_mode_600,
     canonicalize_handoff_id,
     normalize_repo_slug,
@@ -104,6 +110,7 @@ def record_handoff_ticket(
                             ex["workflows_doc_mtime"], ex["workflows_doc_sha256"] = fp_mtime, fp_sha
                     if eff_status == "IN_WORK":
                         ex.update({"status": "IN_WORK", "claimed_at": ts_iso, "claimed_by_conversation_id": claimed_by_conversation_id or target_conversation_id, "job_id": job_id})
+                        _attach_git_bounds_for_claim(ex, workspace_path)
                     return _decorate_ticket(ex)
 
         next_num = int(counters.get(clean_slug) or 0) + 1
@@ -130,6 +137,8 @@ def record_handoff_ticket(
             "job_id": job_id, "superseded_ids": superseded_ids, "superseded_by": "",
             "created_at": ts_iso, "updated_at": ts_iso, "claimed_at": ts_iso if eff_status == "IN_WORK" else "",
         }
+        if eff_status == "IN_WORK":
+            _attach_git_bounds_for_claim(entry, workspace_path)
         tickets.append(entry)
         doc["tickets"] = _prune_old_tickets(q_dir, tickets)
         return _decorate_ticket(entry)
@@ -191,6 +200,31 @@ def resolve_staged_ticket_for_resume(
     return None
 
 
+def _emit_build_status(title: str, body: str, *, severity: str = "info", data: dict[str, Any] | None = None, dedupe_key: str = "", bg_dir: Path | None = None) -> None:
+    """Lazily emit a `build_status` event on `relay_bus`, ignoring bus or lock errors."""
+    try:
+        from agy_nexus.relay_bus import publish_event
+        publish_event("build_status", title=title, body=body, severity=severity, url="/web#analytics", data=data, dedupe_key=dedupe_key, bg_dir=bg_dir)
+    except Exception:
+        pass
+
+
+def _emit_handoff_completed(ticket: dict[str, Any], *, bg_dir: Path | None = None) -> None:
+    """Emit a `build_status` info notice for a newly completed handoff ticket."""
+    cid_norm, st_up = str(ticket.get("handoff_id") or ""), str(ticket.get("status") or "COMPLETED").upper()
+    _emit_build_status(
+        title=f"Handoff Complete: {ticket.get('project_name') or ticket.get('repo_slug') or cid_norm}", body=f"{ticket.get('title') or cid_norm} ({cid_norm})",
+        severity="info", dedupe_key=f"handoff:{cid_norm}:{st_up}", bg_dir=bg_dir,
+        data={"handoff_id": cid_norm, "status": st_up, "project_name": ticket.get("project_name", ""), "session_id": ticket.get("claimed_by_conversation_id") or ticket.get("target_conversation_id") or ""},
+    )
+
+
+def notify_build_stalled(handoff_id: str, project_name: str = "", detail: str = "", *, bg_dir: Path | None = None) -> None:
+    """Emit a `build_status` warning notice when a handoff build stalls or fails."""
+    hid = str(handoff_id or "").strip()
+    _emit_build_status(title=f"Build Stalled: {project_name or hid}", body=detail or f"Handoff {hid} stalled", severity="warn", data={"handoff_id": hid, "status": "STALLED", "project_name": project_name}, dedupe_key=f"handoff:{hid}:STALLED", bg_dir=bg_dir)
+
+
 def mark_ticket_status(
     bg_dir: Path,
     handoff_id: str,
@@ -200,6 +234,8 @@ def mark_ticket_status(
     job_id: str = "",
     claim_method: str = "",
     notes: str = "",
+    gotchas: str = "",
+    workspace: str = "",
     retire_after_closeout: bool | None = None,
     force: bool = False,
 ) -> dict[str, Any] | None:
@@ -210,13 +246,14 @@ def mark_ticket_status(
     st_up = new_status.strip().upper()
     if st_up not in VALID_HANDOFF_STATES:
         return None
-    ts_iso = datetime.now(timezone.utc).isoformat()
+    ts_iso, updated, prev_status = datetime.now(timezone.utc).isoformat(), None, ""
     with _locked_index(bg_dir) as (_, doc):
         for t in doc["tickets"]:
             if t.get("handoff_id") == cid_norm:
                 cur_st = str(t.get("status") or "STAGED").upper()
                 if not force and st_up == "SUPERSEDED" and cur_st in ("IN_WORK", "COMPLETED"):
                     return None
+                prev_status = cur_st
                 t["status"] = st_up
                 t["updated_at"] = ts_iso
                 if retire_after_closeout is not None:
@@ -231,76 +268,22 @@ def mark_ticket_status(
                         t["job_id"] = job_id
                     if claim_method:
                         t["claim_method"] = claim_method
+                    _attach_git_bounds_for_claim(t, workspace)
+                elif st_up == "COMPLETED":
+                    t["completed_at"] = ts_iso
+                    if conversation_id and not t.get("claimed_by_conversation_id"):
+                        t["claimed_by_conversation_id"] = conversation_id
+                    _attach_git_bounds_for_completion(t, workspace, gotchas=gotchas)
                 elif st_up == "STAGED":
                     t["claimed_by_conversation_id"] = ""
                     t["claimed_at"] = ""
                 elif conversation_id and not t.get("claimed_by_conversation_id"):
                     t["claimed_by_conversation_id"] = conversation_id
-                return _decorate_ticket(t)
-    return None
-
-
-def _ticket_matches_workspace(t: dict[str, Any], ws_clean: str, ws_slug: str) -> bool:
-    """Return True if ticket belongs to ws_clean or its worktree-normalized repo slug."""
-    if not ws_clean:
-        return True
-    t_ws = _strip_ws_uri(str(t.get("workspace_path") or ""))
-    if t_ws == ws_clean:
-        return True
-    t_slug = str(t.get("repo_slug") or "").strip().lower() or (normalize_repo_slug(workspace_path=t_ws) if t_ws else "")
-    return bool(ws_slug and ws_slug != "general" and t_slug == ws_slug)
-
-
-def _ticket_matches_context(t: dict[str, Any], ctx: dict[str, str]) -> bool:
-    """Return True if ticket matches a resolved caller context by workspace, repo_slug, or project_id."""
-    ctx_ws = str(ctx.get("workspace_path") or "").strip()
-    ctx_slug = str(ctx.get("repo_slug") or "").strip().lower()
-    ctx_pid = str(ctx.get("project_id") or "").strip()
-    if ctx_ws and _ticket_matches_workspace(t, ctx_ws, ctx_slug):
-        return True
-    t_ws = _strip_ws_uri(str(t.get("workspace_path") or ""))
-    t_slug = str(t.get("repo_slug") or "").strip().lower() or (normalize_repo_slug(workspace_path=t_ws) if t_ws else "")
-    if ctx_slug and ctx_slug != "general" and t_slug == ctx_slug:
-        return True
-    t_pid = str(t.get("project_id") or "").strip()
-    return bool(ctx_pid and t_pid and not ctx_pid.startswith("ws:") and not t_pid.startswith("ws:") and ctx_pid.lower() == t_pid.lower())
-
-
-def _other_workspaces_summary(staged_all: list[dict[str, Any]]) -> list[dict[str, Any]]:
-    """Return decorated summary entries for up to 10 most recently staged tickets."""
-    return [{"handoff_id": c["handoff_id"], "repo_slug": c["repo_slug"], "title": c["title"], "relative_age": c["relative_age"]} for c in (_decorate_ticket(t) for t in list(reversed(staged_all))[:10])]
-
-
-def _check_workspace_mismatch(chosen: dict[str, Any], cid_norm: str, ws_clean: str, conv_clean: str) -> dict[str, Any] | None:
-    """Return WORKSPACE_MISMATCH payload if any caller repo context targets a different repository."""
-    chosen_pid = str(chosen.get("project_id") or "").strip()
-    chosen_ws = _strip_ws_uri(str(chosen.get("workspace_path") or ""))
-    chosen_slug = slugify_token(str(chosen.get("repo_slug") or ""), "", 36) or (normalize_repo_slug(workspace_path=chosen_ws) if chosen_ws else "")
-    chosen_proj = str(chosen.get("project_name") or chosen_slug)
-    for ctx in resolve_caller_repo_contexts(workspace=ws_clean, conversation_id=conv_clean):
-        ctx_pid = str(ctx.get("project_id") or "").strip()
-        ctx_slug = str(ctx.get("repo_slug") or "").strip().lower()
-        ctx_ws = str(ctx.get("workspace_path") or "").strip()
-        both_pid = bool(ctx_pid and chosen_pid and not ctx_pid.startswith("ws:") and not chosen_pid.startswith("ws:"))
-        mismatch = (ctx_pid.lower() != chosen_pid.lower()) if both_pid else bool(
-            ctx_slug and chosen_slug and ctx_slug != "general" and chosen_slug != "general" and ctx_slug != chosen_slug.lower()
-        )
-        if mismatch:
-            return {
-                "ok": False,
-                "status": "WORKSPACE_MISMATCH",
-                "handoff_id": cid_norm,
-                "expected_repo": chosen_slug,
-                "expected_project": chosen_proj,
-                "caller_repo": ctx_slug,
-                "caller_workspace": ctx_ws,
-                "error": (
-                    f"Ticket {cid_norm} belongs to '{chosen_proj}' ({chosen_slug}), "
-                    f"not current workspace '{ctx_slug or ctx_ws}'. "
-                    f"Switch to '{chosen_slug}' before claiming (or pass force=True)."
-                ),
-            }
-    return None
+                updated = _decorate_ticket(t)
+                break
+    if updated is not None and st_up == "COMPLETED" and prev_status != "COMPLETED":
+        _emit_handoff_completed(updated, bg_dir=bg_dir)
+    return updated
 
 
 def claim_handoff_for_ide(
@@ -316,6 +299,7 @@ def claim_handoff_for_ide(
     with _locked_index(bg_dir) as (_, doc):
         tickets: list[dict[str, Any]] = doc["tickets"]
         chosen: dict[str, Any] | None = None
+        claim_ws = ws_clean
         if cid_norm:
             chosen = next((t for t in reversed(tickets) if t.get("handoff_id") == cid_norm), None)
             if not chosen:
@@ -347,6 +331,8 @@ def claim_handoff_for_ide(
                         "other_workspaces_staged": _other_workspaces_summary(staged_all),
                         "error": "Cannot auto-pick a staged handoff without handoff_id or a resolved workspace. Pass workspace=... or handoff_id=....",
                     }
+                if not claim_ws and caller_ctxs:
+                    claim_ws = next((str(c.get("workspace_path") or "") for c in caller_ctxs if c.get("workspace_path")), "")
                 matched = [t for t in staged_all if any(_ticket_matches_context(t, c) for c in caller_ctxs)] if caller_ctxs else staged_all
             if len(matched) > 1:
                 cands = [_decorate_ticket(t) for t in reversed(matched)]
@@ -374,6 +360,7 @@ def claim_handoff_for_ide(
         chosen.update({"status": "IN_WORK", "claimed_at": ts_iso, "updated_at": ts_iso, "claim_method": "praxis_ide"})
         if conv_clean:
             chosen["claimed_by_conversation_id"] = conv_clean
+        _attach_git_bounds_for_claim(chosen, claim_ws)
         content = fp.read_text(encoding="utf-8", errors="replace")
         copied_to = ""
         if conv_clean and re.match(r"^[0-9a-fA-F-]{8,64}$", conv_clean):
@@ -392,6 +379,7 @@ def reconcile_completed_tickets(bg_dir: Path, db_file: Path | None = None, brain
     eff_db = db_file if db_file is not None else cfg.AGY_DB_FILE
     eff_brain = brain_dir if brain_dir is not None else cfg.AGY_BRAIN_DIR
     completed_ids: list[str] = []
+    completed_tickets: list[dict[str, Any]] = []
     ts_iso = datetime.now(timezone.utc).isoformat()
     try:
         import sqlite3
@@ -414,7 +402,9 @@ def reconcile_completed_tickets(bg_dir: Path, db_file: Path | None = None, brain
                     if (eff_brain / cid / "RETIRED.json").is_file():
                         if verify_workflow_doc_updated_for_completion(t).get("ok"):
                             t.update({"status": "COMPLETED", "completed_at": ts_iso, "updated_at": ts_iso})
+                            _attach_git_bounds_for_completion(t)
                             completed_ids.append(str(t.get("handoff_id")))
+                            completed_tickets.append(_decorate_ticket(t))
                         continue
                     if st_val != "IN_WORK" or not con:
                         continue
@@ -426,12 +416,16 @@ def reconcile_completed_tickets(bg_dir: Path, db_file: Path | None = None, brain
                         has_newer = bool(newer_hid and newer_hid != str(t.get("handoff_id")))
                         if (not is_running or has_newer) and verify_workflow_doc_updated_for_completion(t).get("ok"):
                             t.update({"status": "COMPLETED", "completed_at": ts_iso, "updated_at": ts_iso})
+                            _attach_git_bounds_for_completion(t)
                             completed_ids.append(str(t.get("handoff_id")))
+                            completed_tickets.append(_decorate_ticket(t))
         finally:
             if con:
                 con.close()
     except Exception:
         pass
+    for ticket in completed_tickets:
+        _emit_handoff_completed(ticket, bg_dir=bg_dir)
     return completed_ids
 
 

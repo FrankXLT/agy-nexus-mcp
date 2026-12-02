@@ -1,6 +1,6 @@
 [project]
 name = "agy-nexus-mcp"
-version = "4.4.0"
+version = "4.9.0"
 description = "Two-doorway MCP server to steer your IDE from Gemini, track quota % left, and route helper models."
 readme = "README.md"
 license = { file = "LICENSE" }
@@ -19,6 +19,10 @@ dependencies = [
     "psutil>=5.9.0",
     "python-multipart>=0.0.12",
     "Pillow>=10.4.0",
+    "webauthn>=2.5.0",
+    "pywebpush>=2.0.0",
+    "py-vapid>=1.9.0",
+    "requests>=2.32.2",
 ]
 
 [project.urls]

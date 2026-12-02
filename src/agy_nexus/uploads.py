@@ -18,6 +18,7 @@ from starlette.responses import JSONResponse
 import agy_nexus.config as cfg
 from agy_nexus.config import AGY_BRAIN_DIR, verify_passphrase
 from agy_nexus.media import ALLOWED_MEDIA_EXTENSIONS, sign_media_url
+from agy_nexus.web_auth_routes import authorize_web_request, reject_if_cookie_csrf
 
 MAX_BATCH_FILES = 100
 MAX_BATCH_BYTES = 200 * 1024 * 1024  # 200 MB
@@ -195,21 +196,19 @@ def list_scratch_upload_batches(conv_id: str, brain_dir: Path = AGY_BRAIN_DIR) -
 
 async def handle_session_upload_request(scope: dict[str, Any], receive: Any, send: Any, conv_id: str, headers: list[tuple[bytes, bytes]]) -> None:
     """Handle POST [/web]/api/sessions/{conv_id}/upload ASGI request supporting multipart/form-data and JSON bodies."""
-    supplied_pass = ""
-    for hk, hv in headers:
-        if hk.lower() == b"x-nexus-passphrase":
-            supplied_pass = hv.decode("utf-8", errors="ignore").strip()
+    query_pass = ""
+    raw_qs = (scope.get("query_string") or b"").decode("latin-1")
+    for kv in raw_qs.split("&"):
+        if kv.startswith("passphrase="):
+            query_pass = urllib.parse.unquote(kv.split("=", 1)[1]).strip()
             break
-    if not supplied_pass:
-        raw_qs = (scope.get("query_string") or b"").decode("latin-1")
-        for kv in raw_qs.split("&"):
-            if kv.startswith("passphrase="):
-                supplied_pass = urllib.parse.unquote(kv.split("=", 1)[1]).strip()
-                break
 
-    if not verify_passphrase(supplied_pass):
+    auth = authorize_web_request(headers, check_passphrase_fn=verify_passphrase, extra_passphrase=query_pass)
+    if auth is None:
         resp = JSONResponse({"ok": False, "status": "UNAUTHORIZED", "error": "Invalid deadbolt passphrase."}, status_code=401)
         await resp(scope, receive, send)
+        return
+    if await reject_if_cookie_csrf(send, auth, "POST", headers, scope):
         return
 
     if not validate_conv_id(conv_id):

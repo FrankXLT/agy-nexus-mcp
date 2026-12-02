@@ -2,78 +2,51 @@
 """agy_nexus.web_routes — Static PWA Assets, Ephemeral Media & Telemetry Web Endpoints."""
 from __future__ import annotations
 
-import functools
-import hashlib
-import json
+import functools, hashlib, json, re, threading, time, urllib.parse
 from pathlib import Path
-import re
-import threading
-import time
 from typing import Any
-import urllib.parse
 
 import anyio
 
 from agy_nexus import __version__
 from agy_nexus.bucket_api import handle_bucket_api_request
-from agy_nexus.config import (
-    AGY_BG_DIR,
-    AGY_BRAIN_DIR,
-    AGY_CONFIG_DIR,
-    AGY_DATA_DIR,
-    AGY_DB_FILE,
-    verify_passphrase,
-)
+from agy_nexus.budget_web_api import handle_budget_api_request
+from agy_nexus.config import AGY_BG_DIR, AGY_BRAIN_DIR, AGY_CONFIG_DIR, AGY_DATA_DIR, AGY_DB_FILE, verify_passphrase
 from agy_nexus.hygiene import resolve_package_resource_dir
 from agy_nexus.media import verify_and_resolve_media
-from agy_nexus.budget_web_api import handle_budget_api_request
+from agy_nexus.notifications_web_api import handle_notifications_or_push_request
 from agy_nexus.relay_web_api import handle_relay_api_request
-from agy_nexus.session_gallery import (
-    build_session_gallery_payload,
-    render_gallery_error_html,
-    render_session_gallery_html,
-    verify_and_resolve_gallery,
-)
+from agy_nexus.session_gallery import build_session_gallery_payload, render_gallery_error_html, render_session_gallery_html, verify_and_resolve_gallery
 from agy_nexus.stats import build_nexus_stats_bundle
 from agy_nexus.uploads import handle_session_upload_request
+from agy_nexus.web_auth_routes import authorize_web_request, handle_web_auth_or_lease_request, reject_if_cookie_csrf
+from agy_nexus.web_boot import build_boot_summary_payload, build_error_drops_payload, build_static_asset_response, handle_quota_bins_request, handle_quota_pacer_request, handle_release_metadata_request, maybe_compress_body
 
-_JS = b"application/javascript; charset=utf-8"
-_CSS = b"text/css; charset=utf-8"
-_PNG = b"image/png"
+_JS, _CSS, _PNG, _JSON_UTF8 = b"application/javascript; charset=utf-8", b"text/css; charset=utf-8", b"image/png", b"application/json; charset=utf-8"
+_DIST_ASSET_RE = re.compile(r"^v9/dist/(?:bundle_manifest\.json|[A-Za-z0-9_.-]+\.min\.(js|css))$")
 
 PWA_ASSETS: dict[str, bytes] = {
     **{k: _CSS for k in (
-        "styles.css", "workspace.css", "gallery_page.css", "v9/v9_layers.css", "v9/v9_shell.css",
-        "v9/v9_rail.css", "v9/v9_analytics.css", "v9/v9_quota_cards.css", "v9/v9_live_quota.css",
-        "v9/v9_workspace.css", "v9/v9_tables_and_rail.css", "v9/v9_catalog_banner.css", "v9/v9_relay.css",
-        "v9/vendor/quiet-ui-tokens.css", "v9/vendor/quiet-evidence-bundle.css",
+        "gallery_page.css", "v9/v9_layers.css", "v9/v9_palettes.css", "v9/v9_shell.css", "v9/v9_rail.css",
+        "v9/v9_analytics.css", "v9/v9_quota_cards.css", "v9/v9_efficiency_card.css", "v9/v9_live_quota.css", "v9/v9_workspace.css",
+        "v9/v9_tables_and_rail.css", "v9/v9_tables_singleline.css", "v9/v9_errors_drawer.css", "v9/v9_catalog_banner.css",
+        "v9/v9_settings.css", "v9/v9_passkeys.css", "v9/v9_relay.css", "v9/v9_notifications.css", "v9/vendor/quiet-ui-tokens.css", "v9/vendor/quiet-evidence-bundle.css",
     )},
     **{k: _JS for k in (
-        "palettes.js", "demo_snapshot.js", "demo_data.js", "charts.js", "hierarchy.js", "health.js",
-        "app.js", "heatmap.js", "workspace_resizer.js", "uploads.js", "explorer.js", "gallery_select.js",
-        "gallery_view.js", "gallery_page.js", "sheet_builder.js", "markdown_renderer.js", "sw.js",
-        "v9/v9_auth_boot.js", "v9/v9_state.js", "v9/v9_table_sort.js", "v9/v9_spark_bars.js",
-        "v9/v9_caliper_bars.js", "v9/v9_demo_docs.js", "v9/v9_demo_quota.js", "v9/v9_demo_recent.js",
-        "v9/v9_demo_adapter.js", "v9/v9_catalog_banner.js", "v9/v9_billing.js",
-        "v9/v9_burndown.js", "v9/v9_charts.js", "v9/v9_heatmap.js", "v9/v9_quota_cards.js",
-        "v9/v9_budget_limits.js", "v9/v9_errors_card.js", "v9/v9_live_quota.js",
-        "v9/v9_analytics.js", "v9/v9_project_view.js", "v9/v9_hierarchy.js", "v9/v9_markdown.js",
-        "v9/v9_workspace.js", "v9/v9_gallery.js", "v9/v9_lightbox.js", "v9/v9_relay_helpers.js",
-        "v9/v9_relay.js", "v9/v9_app.js", "v9/vendor/echarts.min.js",
-        "v9/vendor/quiet-evidence-bundle.js", "v9/vendor/echarts-layout-defaults.js",
-        "v9/vendor/echarts-layers.js", "v9/vendor/echarts-schedule-heatmap.js",
+        "demo_snapshot.js", "gallery_select.js", "gallery_page.js", "sheet_builder.js", "sw.js", "v9/v9_auth_boot.js",
+        "v9/v9_state.js", "v9/v9_table_sort.js", "v9/v9_spark_bars.js", "v9/v9_caliper_bars.js", "v9/v9_demo_docs.js",
+        "v9/v9_demo_quota.js", "v9/v9_demo_recent.js", "v9/v9_demo_adapter.js", "v9/v9_catalog_banner.js",
+        "v9/v9_billing.js", "v9/v9_burndown.js", "v9/v9_quota_caret.js", "v9/v9_charts.js", "v9/v9_heatmap.js",
+        "v9/v9_quota_cards.js", "v9/v9_budget_limits.js", "v9/v9_settings.js", "v9/v9_passkeys.js", "v9/v9_about_modal.js",
+        "v9/v9_errors_drawer.js", "v9/v9_errors_card.js", "v9/v9_live_quota.js", "v9/v9_efficiency_card.js", "v9/v9_workload_tables.js",
+        "v9/v9_analytics.js", "v9/v9_project_view.js", "v9/v9_hierarchy.js", "v9/v9_markdown.js", "v9/v9_workspace.js",
+        "v9/v9_gallery.js", "v9/v9_lightbox.js", "v9/v9_relay_helpers.js", "v9/v9_relay.js", "v9/v9_notifications.js", "v9/v9_app.js",
+        "v9/vendor/echarts.min.js", "v9/vendor/quiet-evidence-bundle.js", "v9/vendor/echarts-layout-defaults.js",
         "v9/vendor/echarts-quiet-adapter.js",
     )},
-    **{k: _PNG for k in (
-        "icon-192.png", "icon-512.png", "demo_thumb_desktop.png", "demo_thumb_workspace.png",
-        "demo_thumb_foldable.png", "demo_thumb_mobile.png", "demo_thumb_health.png",
-    )},
-    "v9/index.html": b"text/html; charset=utf-8",
-    "manifest.webmanifest": b"application/manifest+json; charset=utf-8",
-    "icon.svg": b"image/svg+xml",
-    "v9/vendor/THIRD_PARTY_LICENSES.txt": b"text/plain; charset=utf-8",
+    **{k: _PNG for k in ("icon-192.png", "icon-512.png", "demo_thumb_desktop.png", "demo_thumb_workspace.png", "demo_thumb_foldable.png", "demo_thumb_mobile.png", "demo_thumb_health.png")},
+    "v9/index.html": b"text/html; charset=utf-8", "manifest.webmanifest": b"application/manifest+json; charset=utf-8", "icon.svg": b"image/svg+xml", "v9/vendor/THIRD_PARTY_LICENSES.txt": b"text/plain; charset=utf-8",
 }
-
 
 _ASSET_HASH_SUFFIXES: frozenset[str] = frozenset({".html", ".js", ".css", ".webmanifest"})
 _AUTH_BODY_MAX_BYTES = 4096
@@ -88,6 +61,25 @@ _STATS_CACHE: dict[tuple[Any, ...], tuple[float, bytes]] = {}
 _STATS_CACHE_GEN: int = 0
 
 
+def _dist_asset_mime(rel_name: str) -> bytes | None:
+    if not (m := _DIST_ASSET_RE.fullmatch(rel_name)):
+        return None
+    return _JSON_UTF8 if rel_name == "v9/dist/bundle_manifest.json" else (_JS if m.group(1) == "js" else _CSS)
+
+
+def _discover_dist_assets(web_dir: Path) -> dict[str, bytes]:
+    """Discover built v9/dist/*.min.(js|css) bundles and bundle_manifest.json under web_dir."""
+    found: dict[str, bytes] = {}
+    try:
+        if (dist_dir := web_dir / "v9" / "dist").is_dir() and not dist_dir.is_symlink():
+            for entry in sorted(dist_dir.iterdir(), key=lambda p: p.name):
+                if entry.is_file() and not entry.is_symlink() and (mime := _dist_asset_mime(f"v9/dist/{entry.name}")):
+                    found[f"v9/dist/{entry.name}"] = mime
+    except OSError:
+        pass
+    return found
+
+
 def _resolve_path_str(path: Path | str) -> str:
     try:
         return str(Path(path).expanduser().resolve())
@@ -96,25 +88,24 @@ def _resolve_path_str(path: Path | str) -> str:
 
 
 def _compute_web_asset_tag(web_dir: Path) -> str:
-    """Compute deterministic startup content hash `4.4.0-<sha256[:10]>` across web_dir assets."""
+    """Compute deterministic startup content hash `4.9.0-<sha256[:10]>` across web_dir assets."""
     digest = hashlib.sha256()
     try:
-        root = web_dir.resolve()
-        if root.is_dir():
-            rel_files = sorted(
-                ((p.relative_to(root).as_posix(), p) for p in root.rglob("*")
-                 if p.is_file() and not p.is_symlink() and p.suffix.lower() in _ASSET_HASH_SUFFIXES),
-                key=lambda item: item[0],
-            )
+        if (root := web_dir.resolve()).is_dir():
+            rel_files = sorted(((rel, p) for p in root.rglob("*") if p.is_file() and not p.is_symlink() and ((rel := p.relative_to(root).as_posix()) == "v9/dist/bundle_manifest.json" or p.suffix.lower() in _ASSET_HASH_SUFFIXES)), key=lambda x: x[0])
             for rel, path in rel_files:
                 if rel != "sw.js":
-                    digest.update(rel.encode("utf-8") + b"\x00" + path.read_bytes() + b"\x00")
+                    try:
+                        digest.update(rel.encode("utf-8") + b"\x00" + path.read_bytes() + b"\x00")
+                    except OSError:
+                        continue
     except OSError:
         pass
     return f"{__version__}-{digest.hexdigest()[:10]}"
 
 
 _DEFAULT_WEB_DIR = resolve_package_resource_dir("web", __file__)
+PWA_ASSETS.update(_discover_dist_assets(_DEFAULT_WEB_DIR))
 _DEFAULT_WEB_KEY = _resolve_path_str(_DEFAULT_WEB_DIR)
 _WEB_ASSET_TAG: str = _compute_web_asset_tag(_DEFAULT_WEB_DIR)
 _WEB_ASSET_TAG_CACHE[_DEFAULT_WEB_KEY] = _WEB_ASSET_TAG
@@ -122,8 +113,7 @@ _WEB_ASSET_TAG_CACHE[_DEFAULT_WEB_KEY] = _WEB_ASSET_TAG
 
 def _get_web_asset_tag(web_dir: Path) -> str:
     """Return cached deterministic asset tag for web_dir."""
-    key = _resolve_path_str(web_dir)
-    if key == _DEFAULT_WEB_KEY:
+    if (key := _resolve_path_str(web_dir)) == _DEFAULT_WEB_KEY:
         return _WEB_ASSET_TAG
     with _ASSET_TAG_LOCK:
         if (cached := _WEB_ASSET_TAG_CACHE.get(key)) is not None:
@@ -135,7 +125,7 @@ def _get_web_asset_tag(web_dir: Path) -> str:
 
 def _rewrite_asset_versions(text: str, asset_tag: str) -> str:
     text = text.replace(f"?v={__version__}", f"?v={asset_tag}")
-    return text.replace("?v=4.4.0", f"?v={asset_tag}") if __version__ != "4.4.0" else text
+    return text.replace("?v=4.9.0", f"?v={asset_tag}") if __version__ != "4.9.0" else text
 
 
 def _render_tagged_html(target_html: Path, asset_tag: str) -> bytes:
@@ -144,20 +134,14 @@ def _render_tagged_html(target_html: Path, asset_tag: str) -> bytes:
         return b"<h1>Dashboard not found</h1>"
     html_text = _rewrite_asset_versions(target_html.read_text(encoding="utf-8"), asset_tag)
     meta_tag = f'<meta name="agy-asset-tag" content="{asset_tag}" />'
-    if "</head>" in html_text:
-        html_text = html_text.replace("</head>", f"  {meta_tag}\n</head>", 1)
-    else:
-        html_text = re.sub(r"</head>", f"  {meta_tag}\n</head>", html_text, count=1, flags=re.I)
+    html_text = html_text.replace("</head>", f"  {meta_tag}\n</head>", 1) if "</head>" in html_text else re.sub(r"</head>", f"  {meta_tag}\n</head>", html_text, count=1, flags=re.I)
     return html_text.encode("utf-8")
 
 
 def _render_tagged_sw(asset_path: Path, asset_tag: str) -> bytes:
     """Read sw.js and rewrite cache name and ?v= query strings with asset_tag."""
-    sw_text = _rewrite_asset_versions(asset_path.read_text(encoding="utf-8"), asset_tag)
-    sw_text = sw_text.replace(f"agy-nexus-v{__version__}", f"agy-nexus-v{asset_tag}")
-    if __version__ != "4.4.0":
-        sw_text = sw_text.replace("agy-nexus-v4.4.0", f"agy-nexus-v{asset_tag}")
-    return sw_text.encode("utf-8")
+    sw_text = _rewrite_asset_versions(asset_path.read_text(encoding="utf-8"), asset_tag).replace(f"agy-nexus-v{__version__}", f"agy-nexus-v{asset_tag}")
+    return (sw_text.replace("agy-nexus-v4.9.0", f"agy-nexus-v{asset_tag}") if __version__ != "4.9.0" else sw_text).encode("utf-8")
 
 
 def clear_web_stats_cache() -> None:
@@ -168,31 +152,19 @@ def clear_web_stats_cache() -> None:
         _STATS_CACHE_GEN += 1
 
 
-def _build_stats_cache_key(
-    period_val: str, timeframe_val: str, horizon_val: str, offset_val: int,
-    anchor_val: str, project_id_val: str, include_ascii_val: bool, compact_sessions_val: bool,
-) -> tuple[Any, ...]:
-    snap_file = Path(AGY_BG_DIR) / "live_quota_snapshot.json"
-    cal_file = Path(AGY_DATA_DIR) / "quota_calibrator.json"
+def _build_stats_cache_key(period_val: str, timeframe_val: str, horizon_val: str, offset_val: int, anchor_val: str, project_id_val: str, include_ascii_val: bool, compact_sessions_val: bool) -> tuple[Any, ...]:
+    snap_file, cal_file = Path(AGY_BG_DIR) / "live_quota_snapshot.json", Path(AGY_DATA_DIR) / "quota_calibrator.json"
     try:
         snap_mtime_ns: int | None = snap_file.stat().st_mtime_ns
     except OSError:
         snap_mtime_ns = None
-    return (
-        period_val.lower(), timeframe_val.lower(), horizon_val.lower(), offset_val,
-        anchor_val, project_id_val, include_ascii_val, compact_sessions_val,
-        _resolve_path_str(AGY_DATA_DIR), _resolve_path_str(AGY_BRAIN_DIR),
-        _resolve_path_str(AGY_DB_FILE), _resolve_path_str(AGY_CONFIG_DIR),
-        _resolve_path_str(AGY_BG_DIR), _resolve_path_str(snap_file),
-        _resolve_path_str(cal_file), snap_mtime_ns,
-    )
+    return (period_val.lower(), timeframe_val.lower(), horizon_val.lower(), offset_val, anchor_val, project_id_val, include_ascii_val, compact_sessions_val, _resolve_path_str(AGY_DATA_DIR), _resolve_path_str(AGY_BRAIN_DIR), _resolve_path_str(AGY_DB_FILE), _resolve_path_str(AGY_CONFIG_DIR), _resolve_path_str(AGY_BG_DIR), _resolve_path_str(snap_file), _resolve_path_str(cal_file), snap_mtime_ns)
 
 
 def _stats_cache_get(cache_key: tuple[Any, ...]) -> bytes | None:
     now_mono = time.monotonic()
     with _STATS_CACHE_LOCK:
-        entry = _STATS_CACHE.get(cache_key)
-        if entry is None:
+        if (entry := _STATS_CACHE.get(cache_key)) is None:
             return None
         if (now_mono - entry[0]) >= _STATS_CACHE_TTL:
             _STATS_CACHE.pop(cache_key, None)
@@ -216,42 +188,56 @@ def _stats_cache_put(cache_key: tuple[Any, ...], payload_b: bytes, expected_gen:
 
 
 def _extract_passphrase(headers: list[tuple[bytes, bytes]]) -> str:
+    fallback = ""
     for hk, hv in headers:
-        if hk.lower() == b"x-nexus-passphrase":
-            return hv.decode("utf-8", errors="ignore").strip()
-    return ""
+        low = hk.lower()
+        if low == b"x-nexus-passphrase" and (val := hv.decode("utf-8", errors="ignore").strip()):
+            return val
+        if low == b"x-passphrase" and not fallback:
+            fallback = hv.decode("utf-8", errors="ignore").strip()
+    return fallback
 
 
-async def _send_raw(
-    send: Any, status: int, headers: list[tuple[bytes, bytes]], body_b: bytes = b"", method: str = "GET",
-) -> None:
+def _authorized_web_request(headers: list[tuple[bytes, bytes]]) -> bool:
+    """Verify Deadbolt passphrase or nxl_ lease header against configured auth checks."""
+    return authorize_web_request(headers, check_passphrase_fn=verify_passphrase) is not None
+
+
+async def _reject_mutating_cookie_csrf(send: Any, headers: list[tuple[bytes, bytes]], method: str, scope: dict[str, Any] | None) -> bool:
+    """Reject cross-site cookie-authenticated mutations while preserving _authorized_web_request monkeypatches."""
+    if method in ("POST", "PUT", "PATCH", "DELETE") and (auth := authorize_web_request(headers, check_passphrase_fn=verify_passphrase)):
+        return await reject_if_cookie_csrf(send, auth, method, headers, scope)
+    return False
+
+
+async def _send_raw(send: Any, status: int, headers: list[tuple[bytes, bytes]], body_b: bytes = b"", method: str = "GET") -> None:
     await send({"type": "http.response.start", "status": status, "headers": headers})
     await send({"type": "http.response.body", "body": b"" if method == "HEAD" else body_b})
 
 
-async def _send_json_bytes(
-    send: Any, status: int, body_b: bytes, extra_headers: list[tuple[bytes, bytes]] | None = None,
-) -> None:
-    hdrs = [
-        (b"content-type", b"application/json"), (b"content-length", str(len(body_b)).encode("ascii")),
-        (b"cache-control", b"no-store, no-cache, private"), (b"x-content-type-options", b"nosniff"),
-        *(extra_headers or ()),
-    ]
-    await _send_raw(send, status, hdrs, body_b)
+async def _send_typed_bytes(send: Any, status: int, ctype: bytes, body_b: bytes, cache_control: bytes, extra_headers: list[tuple[bytes, bytes]] | None = None, req_headers: list[tuple[bytes, bytes]] | None = None, method: str = "GET") -> None:
+    body_out, comp_hdrs = maybe_compress_body(body_b, ctype, req_headers or [])
+    hdrs = [(b"content-type", ctype), (b"content-length", str(len(body_out)).encode("ascii")), (b"cache-control", cache_control), (b"x-content-type-options", b"nosniff"), *comp_hdrs, *(extra_headers or ())]
+    await _send_raw(send, status, hdrs, body_out, method)
 
 
-async def _send_json_resp(
-    send: Any, status: int, payload: dict[str, Any], extra_headers: list[tuple[bytes, bytes]] | None = None,
-) -> None:
-    await _send_json_bytes(send, status, json.dumps(payload).encode("utf-8"), extra_headers=extra_headers)
+async def _send_json_bytes(send: Any, status: int, body_b: bytes, extra_headers: list[tuple[bytes, bytes]] | None = None, req_headers: list[tuple[bytes, bytes]] | None = None, method: str = "GET") -> None:
+    await _send_typed_bytes(send, status, b"application/json", body_b, b"no-store, no-cache, private", extra_headers=extra_headers, req_headers=req_headers, method=method)
+
+
+async def _send_json_resp(send: Any, status: int, payload: dict[str, Any], extra_headers: list[tuple[bytes, bytes]] | None = None, req_headers: list[tuple[bytes, bytes]] | None = None, method: str = "GET") -> None:
+    await _send_json_bytes(send, status, json.dumps(payload).encode("utf-8"), extra_headers=extra_headers, req_headers=req_headers, method=method)
+
+
+async def _send_html_bytes(send: Any, status: int, body_b: bytes, extra_headers: list[tuple[bytes, bytes]] | None = None, req_headers: list[tuple[bytes, bytes]] | None = None, method: str = "GET", cache_control: bytes = b"no-store, no-cache, must-revalidate") -> None:
+    await _send_typed_bytes(send, status, b"text/html; charset=utf-8", body_b, cache_control, extra_headers=extra_headers, req_headers=req_headers, method=method)
 
 
 async def _read_bounded_body(receive: Any, max_bytes: int = _AUTH_BODY_MAX_BYTES) -> tuple[bytes, bool]:
     """Read up to max_bytes from ASGI receive; return (body_bytes, exceeded)."""
     if receive is None:
         return b"", False
-    chunks: list[bytes] = []
-    total = 0
+    chunks, total = [], 0
     while True:
         msg = await receive()
         if not isinstance(msg, dict) or msg.get("type") == "http.disconnect":
@@ -268,72 +254,66 @@ async def _read_bounded_body(receive: Any, max_bytes: int = _AUTH_BODY_MAX_BYTES
     return b"".join(chunks), False
 
 
-async def _handle_auth_verify(
-    headers: list[tuple[bytes, bytes]], method: str, receive: Any, t0: float, send: Any,
-) -> bool:
+async def _handle_auth_verify(headers: list[tuple[bytes, bytes]], method: str, receive: Any, t0: float, send: Any) -> bool:
     """Handle sub-10ms POST /web/api/auth/verify (and /web/api/unlock) passphrase verification."""
-    no_cache_hdrs = [(b"pragma", b"no-cache")]
+    no_cache = [(b"pragma", b"no-cache")]
     if method != "POST":
-        await _send_json_resp(send, 405, {"ok": False, "unlocked": False, "error": "Method not allowed."}, [(b"allow", b"POST"), *no_cache_hdrs])
+        await _send_json_resp(send, 405, {"ok": False, "unlocked": False, "error": "Method not allowed."}, [(b"allow", b"POST"), *no_cache], req_headers=headers)
         return True
     supplied_pass = _extract_passphrase(headers)
     if not supplied_pass:
         raw_body, too_large = await _read_bounded_body(receive, max_bytes=_AUTH_BODY_MAX_BYTES)
         if too_large:
-            await _send_json_resp(send, 413, {"ok": False, "unlocked": False, "error": "Request body exceeds 4096 byte limit."}, no_cache_hdrs)
+            await _send_json_resp(send, 413, {"ok": False, "unlocked": False, "error": "Request body exceeds 4096 byte limit."}, no_cache, req_headers=headers)
             return True
         if raw_body.strip():
             try:
                 doc = json.loads(raw_body.decode("utf-8"))
             except (UnicodeDecodeError, json.JSONDecodeError):
-                await _send_json_resp(send, 400, {"ok": False, "unlocked": False, "error": "Invalid JSON body."}, no_cache_hdrs)
+                await _send_json_resp(send, 400, {"ok": False, "unlocked": False, "error": "Invalid JSON body."}, no_cache, req_headers=headers)
                 return True
             if isinstance(doc, dict) and isinstance(doc.get("passphrase"), str):
                 supplied_pass = doc["passphrase"].strip()
-    unlocked = bool(supplied_pass) and verify_passphrase(supplied_pass)
+    unlocked = bool(supplied_pass) and not supplied_pass.startswith("nxl_") and verify_passphrase(supplied_pass)
     status_code = 200 if unlocked else 401
     payload = {"ok": True, "unlocked": True} if unlocked else {"ok": False, "unlocked": False, "error": "Invalid spoken deadbolt passphrase."}
-    await _send_json_resp(send, status_code, payload, no_cache_hdrs)
+    await _send_json_resp(send, status_code, payload, no_cache, req_headers=headers)
     print(f"[agy-nexus] http=POST rpc=web_auth_verify tool=- status={status_code} ms={int((time.time() - t0) * 1000)}", flush=True)
     return True
 
 
-async def _handle_catalog_api(headers: list[tuple[bytes, bytes]], req_path: str, method: str, raw_qs: str, send: Any) -> bool:
+async def _handle_catalog_api(headers: list[tuple[bytes, bytes]], req_path: str, method: str, raw_qs: str, send: Any, scope: dict[str, Any] | None = None) -> bool:
     """Authenticate and handle /web/api/catalog/{status,accept,reset} Price Book sync endpoints."""
     from agy_nexus.catalog_sync import accept_catalog_override, get_catalog_sync_status, reset_catalog_override
     from agy_nexus.model_pricing import clear_model_catalog_cache
 
-    if not verify_passphrase(_extract_passphrase(headers)):
-        await _send_json_resp(send, 401, {"ok": False, "error": "Invalid spoken deadbolt passphrase."})
+    if not _authorized_web_request(headers):
+        await _send_json_resp(send, 401, {"ok": False, "error": "Invalid spoken deadbolt passphrase."}, req_headers=headers, method=method)
+        return True
+    if await _reject_mutating_cookie_csrf(send, headers, method, scope):
         return True
     action = req_path.rsplit("/web/api/catalog/", 1)[-1].strip("/")
     qs_map = urllib.parse.parse_qs(raw_qs, keep_blank_values=True) if raw_qs else {}
     if action == "status" and method in ("GET", "POST"):
         refresh = (qs_map.get("refresh", ["0"])[0] or "0").strip().lower() in ("1", "true", "yes")
         st = await anyio.to_thread.run_sync(functools.partial(get_catalog_sync_status, data_dir=AGY_DATA_DIR, bg_dir=AGY_BG_DIR, allow_network=True, refresh=refresh))
-        await _send_json_resp(send, 200, {"ok": True, "catalog_sync": st})
+        await _send_json_resp(send, 200, {"ok": True, "catalog_sync": st}, req_headers=headers, method=method)
         return True
-    if action == "accept" and method == "POST":
-        res = await anyio.to_thread.run_sync(functools.partial(accept_catalog_override, data_dir=AGY_DATA_DIR, bg_dir=AGY_BG_DIR, allow_fetch=True, on_change=clear_model_catalog_cache))
+    if action in ("accept", "reset") and method == "POST":
+        res = (await anyio.to_thread.run_sync(functools.partial(accept_catalog_override, data_dir=AGY_DATA_DIR, bg_dir=AGY_BG_DIR, allow_fetch=True, on_change=clear_model_catalog_cache))) if action == "accept" else reset_catalog_override(data_dir=AGY_DATA_DIR, on_change=clear_model_catalog_cache)
         if not res.get("ok"):
-            await _send_json_resp(send, 400, res)
+            await _send_json_resp(send, 400, res, req_headers=headers, method=method)
             return True
         clear_web_stats_cache()
         st = await anyio.to_thread.run_sync(functools.partial(get_catalog_sync_status, data_dir=AGY_DATA_DIR, bg_dir=AGY_BG_DIR, allow_network=False))
-        await _send_json_resp(send, 200, {**res, "catalog_sync": st})
+        await _send_json_resp(send, 200, {**res, "catalog_sync": st}, req_headers=headers, method=method)
         return True
-    if action == "reset" and method == "POST":
-        res = reset_catalog_override(data_dir=AGY_DATA_DIR, on_change=clear_model_catalog_cache)
-        clear_web_stats_cache()
-        st = await anyio.to_thread.run_sync(functools.partial(get_catalog_sync_status, data_dir=AGY_DATA_DIR, bg_dir=AGY_BG_DIR, allow_network=False))
-        await _send_json_resp(send, 200, {**res, "catalog_sync": st})
-        return True
-    await _send_json_resp(send, 405, {"ok": False, "error": "Unsupported catalog sync action or method."})
+    await _send_json_resp(send, 405, {"ok": False, "error": "Unsupported catalog sync action or method."}, req_headers=headers, method=method)
     return True
 
 
-async def _serve_static_or_media(web_dir: Path, req_path: str, method: str, send: Any) -> bool:
-    """Serve signed /web/media/ files, PWA static assets, or JSON 404 for unknown non-API paths."""
+async def _serve_static_or_media(web_dir: Path, req_path: str, method: str, send: Any, req_headers: list[tuple[bytes, bytes]] | None = None, raw_qs: str = "") -> bool:
+    """Serve signed /web/media/ files, ETag/gzip-aware PWA static assets, or JSON 404 for unknown non-API paths."""
     if "/web/media/" in req_path:
         target_file, mime_bytes, status_code, msg_text = verify_and_resolve_media(req_path)
         if status_code == 200 and target_file is not None:
@@ -341,11 +321,7 @@ async def _serve_static_or_media(web_dir: Path, req_path: str, method: str, send
                 status_code, msg_text = 413, "Media file exceeds 45 MB limit."
             else:
                 media_bytes = await anyio.to_thread.run_sync(target_file.read_bytes)
-                hdrs = [
-                    (b"content-type", mime_bytes), (b"content-length", str(len(media_bytes)).encode("ascii")),
-                    (b"cache-control", b"private, max-age=604800"), (b"x-content-type-options", b"nosniff"),
-                    (b"content-security-policy", b"default-src 'none'; img-src 'self' data:; style-src 'unsafe-inline'; sandbox"),
-                ]
+                hdrs = [(b"content-type", mime_bytes), (b"content-length", str(len(media_bytes)).encode("ascii")), (b"cache-control", b"private, max-age=604800"), (b"x-content-type-options", b"nosniff"), (b"content-security-policy", b"default-src 'none'; img-src 'self' data:; style-src 'unsafe-inline'; sandbox")]
                 await _send_raw(send, 200, hdrs, media_bytes, method)
                 return True
         err_b = json.dumps({"ok": False, "error": msg_text}).encode("utf-8")
@@ -353,18 +329,13 @@ async def _serve_static_or_media(web_dir: Path, req_path: str, method: str, send
         return True
 
     asset_name = req_path.rsplit("/web/", 1)[-1]
-    if asset_name in PWA_ASSETS and (asset_path := web_dir / asset_name).is_file():
-        asset_bytes = _render_tagged_sw(asset_path, _get_web_asset_tag(web_dir)) if asset_name == "sw.js" else asset_path.read_bytes()
-        cc_val = b"no-store, no-cache, must-revalidate" if asset_name == "sw.js" else b"no-cache"
-        resp_hdrs = [
-            (b"content-type", PWA_ASSETS[asset_name]), (b"content-length", str(len(asset_bytes)).encode("ascii")),
-            (b"cache-control", cc_val), (b"x-content-type-options", b"nosniff"),
-        ]
-        if asset_name == "sw.js":
-            resp_hdrs.append((b"service-worker-allowed", b"/"))
-        await _send_raw(send, 200, resp_hdrs, asset_bytes, method)
+    asset_mime = PWA_ASSETS.get(asset_name) or _dist_asset_mime(asset_name)
+    if asset_mime is not None and (asset_path := web_dir / asset_name).is_file():
+        asset_tag = _get_web_asset_tag(web_dir)
+        asset_bytes = _render_tagged_sw(asset_path, asset_tag) if asset_name == "sw.js" else asset_path.read_bytes()
+        st_code, resp_hdrs, resp_body = build_static_asset_response(asset_name, asset_bytes, raw_qs.encode("latin-1", errors="ignore"), req_headers or [], asset_tag, asset_mime)
+        await _send_raw(send, st_code, resp_hdrs, resp_body, method)
         return True
-
     if "/api/" not in req_path:
         nf_b = b'{"ok":false,"error":"Asset not found"}'
         await _send_raw(send, 404, [(b"content-type", b"application/json"), (b"content-length", str(len(nf_b)).encode("ascii")), (b"x-content-type-options", b"nosniff")], nf_b, method)
@@ -376,13 +347,33 @@ def _qs_val(qs_map: dict[str, list[str]], key: str, default: str = "") -> str:
     return (qs_map.get(key, [default])[0] or default).strip()
 
 
-async def _handle_web_stats(headers: list[tuple[bytes, bytes]], raw_qs: str, t0: float, send: Any) -> bool:
-    """Authenticate and return /web/api/stats JSON bundle with 20s bounded caching."""
-    if not verify_passphrase(_extract_passphrase(headers)):
-        await _send_json_resp(send, 401, {"ok": False, "error": "Invalid spoken deadbolt passphrase."})
+def _get_warm_stats_bundle() -> dict[str, Any] | None:
+    """Return decoded warm stats bundle from _STATS_CACHE for current_month and active snapshot mtime."""
+    base_k = _build_stats_cache_key("current_month", "", "", 0, "", "", True, False)
+    if (cached_b := _stats_cache_get(base_k)) is None:
+        now_mono = time.monotonic()
+        with _STATS_CACHE_LOCK:
+            cached_b = next((
+                pb for k, (ts, pb) in reversed(list(_STATS_CACHE.items()))
+                if (now_mono - ts) < _STATS_CACHE_TTL and len(k) > 15
+                and k[0] == "current_month" and k[1] in ("", "month") and k[3] == 0 and k[4] == "" and k[5] == ""
+                and k[8] == base_k[8] and k[12] == base_k[12] and k[15] == base_k[15]
+            ), None)
+    try:
+        obj = json.loads(cached_b.decode("utf-8")) if cached_b is not None else None
+        return obj if isinstance(obj, dict) else None
+    except Exception:
+        return None
+
+
+async def _handle_web_stats(headers: list[tuple[bytes, bytes]], raw_qs: str, t0: float, send: Any, method: str = "GET", scope: dict[str, Any] | None = None) -> bool:
+    """Authenticate and return /web/api/stats JSON bundle with 20s bounded caching and gzip compression."""
+    if not _authorized_web_request(headers):
+        await _send_json_resp(send, 401, {"ok": False, "error": "Invalid spoken deadbolt passphrase."}, req_headers=headers, method=method)
         print("[agy-nexus] http=GET rpc=web_stats_unauthorized tool=- status=401 bytes=0 ms=1", flush=True)
         return True
-
+    if await _reject_mutating_cookie_csrf(send, headers, method, scope):
+        return True
     qs_map = urllib.parse.parse_qs(raw_qs, keep_blank_values=True) if raw_qs else {}
     period_val, timeframe_val, horizon_val = _qs_val(qs_map, "period", "current_month"), _qs_val(qs_map, "timeframe"), _qs_val(qs_map, "horizon_mode")
     try:
@@ -399,88 +390,97 @@ async def _handle_web_stats(headers: list[tuple[bytes, bytes]], raw_qs: str, t0:
     if ok_b is None:
         with _STATS_CACHE_LOCK:
             gen_before = _STATS_CACHE_GEN
-        bundle = await anyio.to_thread.run_sync(
-            functools.partial(
-                build_nexus_stats_bundle,
-                data_dir=AGY_DATA_DIR, brain_dir=AGY_BRAIN_DIR, db_file=AGY_DB_FILE,
-                config_dir=AGY_CONFIG_DIR, bg_dir=AGY_BG_DIR, period=period_val,
-                timeframe=timeframe_val, horizon_mode=horizon_val, offset=offset_val,
-                anchor_date=anchor_val, project_id=project_id_val,
-                include_ascii=include_ascii_val, compact_sessions=compact_sessions_val,
-            )
-        )
+        bundle = await anyio.to_thread.run_sync(functools.partial(build_nexus_stats_bundle, data_dir=AGY_DATA_DIR, brain_dir=AGY_BRAIN_DIR, db_file=AGY_DB_FILE, config_dir=AGY_CONFIG_DIR, bg_dir=AGY_BG_DIR, period=period_val, timeframe=timeframe_val, horizon_mode=horizon_val, offset=offset_val, anchor_date=anchor_val, project_id=project_id_val, include_ascii=include_ascii_val, compact_sessions=compact_sessions_val))
         ok_b = json.dumps({"ok": True, **bundle}).encode("utf-8")
         _stats_cache_put(cache_key, ok_b, gen_before)
-
-    await _send_json_bytes(send, 200, ok_b)
+    await _send_json_bytes(send, 200, ok_b, req_headers=headers, method=method)
     safe_period = re.sub(r"[^a-z0-9_-]", "", (timeframe_val or period_val).lower())[:24] or "current_month"
-    print(f"[agy-nexus] http=GET rpc=web_stats tool={safe_period} status=200 bytes={len(ok_b)} ms={int((time.time() - t0) * 1000)}", flush=True)
+    print(f"[agy-nexus] http={method} rpc=web_stats tool={safe_period} status=200 bytes={len(ok_b)} ms={int((time.time() - t0) * 1000)}", flush=True)
     return True
 
 
-async def _handle_gallery_request(req_path: str, method: str, send: Any) -> bool:
+async def _handle_boot_and_quota_apis(headers: list[tuple[bytes, bytes]], receive: Any, send: Any, clean_path: str, method: str, raw_qs: str, t0: float, scope: dict[str, Any] | None = None) -> bool:
+    """Dispatch Deadbolt-gated /web/api/{boot,stats/summary,quota/pacer,quota/bins,errors/drops,release/metadata} routes."""
+    if not clean_path.endswith(("/web/api/stats/summary", "/web/api/boot", "/web/api/quota/pacer", "/web/api/quota/bins", "/web/api/errors/drops", "/web/api/release/metadata")):
+        return False
+    if not _authorized_web_request(headers):
+        await _send_json_resp(send, 401, {"ok": False, "locked": True, "error": "Invalid spoken deadbolt passphrase."}, req_headers=headers, method=method)
+        return True
+    if await _reject_mutating_cookie_csrf(send, headers, method, scope):
+        return True
+    if method not in ("GET", "POST", "HEAD"):
+        await _send_json_resp(send, 405, {"ok": False, "error": "Method not allowed."}, [(b"allow", b"GET, POST, HEAD")], req_headers=headers, method=method)
+        return True
+    if clean_path.endswith(("/web/api/stats/summary", "/web/api/boot", "/web/api/errors/drops")):
+        is_drops = clean_path.endswith("/web/api/errors/drops")
+        qp = {k: v[0] for k, v in urllib.parse.parse_qs(raw_qs, keep_blank_values=True).items() if v} if (is_drops and raw_qs) else {}
+        fn = functools.partial(build_error_drops_payload, qp, bg_dir=AGY_BG_DIR, brain_dir=AGY_BRAIN_DIR, db_file=AGY_DB_FILE, warm_bundle=_get_warm_stats_bundle()) if is_drops else functools.partial(build_boot_summary_payload, data_dir=AGY_DATA_DIR, bg_dir=AGY_BG_DIR, warm_bundle=_get_warm_stats_bundle())
+        await _send_json_resp(send, 200, await anyio.to_thread.run_sync(fn), req_headers=headers, method=method)
+        if not is_drops:
+            print(f"[agy-nexus] http={method} rpc=web_boot tool=- status=200 ms={int((time.time() - t0) * 1000)}", flush=True)
+        return True
+    if clean_path.endswith("/web/api/quota/pacer"):
+        return await handle_quota_pacer_request(headers, AGY_BG_DIR, send, method=method)
+    if clean_path.endswith("/web/api/quota/bins"):
+        return await handle_quota_bins_request(headers, AGY_BG_DIR, send, method=method)
+    raw_body = b""
+    if method == "POST":
+        raw_body, too_large = await _read_bounded_body(receive, max_bytes=_AUTH_BODY_MAX_BYTES)
+        if too_large:
+            await _send_json_resp(send, 413, {"ok": False, "error": "Request body exceeds 4096 byte limit."}, req_headers=headers, method=method)
+            return True
+    return await handle_release_metadata_request(headers, raw_qs, AGY_BG_DIR, send, method=method, body=raw_body)
+
+
+async def _handle_gallery_request(req_path: str, method: str, send: Any, headers: list[tuple[bytes, bytes]] | None = None) -> bool:
     """Serve HMAC-signed SSR session gallery HTML without requiring passphrase unlock."""
     conv_id, status_code, msg_text = verify_and_resolve_gallery(req_path)
-    if status_code == 200:
-        gallery_data = await anyio.to_thread.run_sync(build_session_gallery_payload, conv_id)
-        body_b = render_session_gallery_html(gallery_data).encode("utf-8")
-    else:
-        body_b = render_gallery_error_html(status_code, msg_text).encode("utf-8")
-    hdrs = [
-        (b"content-type", b"text/html; charset=utf-8"), (b"content-length", str(len(body_b)).encode("ascii")),
-        (b"cache-control", b"no-store, no-cache, private"), (b"x-content-type-options", b"nosniff"),
-        (b"referrer-policy", b"no-referrer"),
-        (b"content-security-policy", b"default-src 'self'; img-src 'self' data:; style-src 'self'; script-src 'self'; base-uri 'none'; frame-ancestors 'none'"),
-    ]
-    await _send_raw(send, status_code, hdrs, body_b, method)
+    body_b = (render_session_gallery_html(await anyio.to_thread.run_sync(build_session_gallery_payload, conv_id)) if status_code == 200 else render_gallery_error_html(status_code, msg_text)).encode("utf-8")
+    extra = [(b"referrer-policy", b"no-referrer"), (b"content-security-policy", b"default-src 'self'; img-src 'self' data:; style-src 'self'; script-src 'self'; base-uri 'none'; frame-ancestors 'none'")]
+    await _send_html_bytes(send, status_code, body_b, extra_headers=extra, req_headers=headers, method=method, cache_control=b"no-store, no-cache, private")
     return True
 
 
-async def handle_web_request(
-    scope: dict[str, Any], receive: Any, send: Any, web_dir: Path,
-    req_path: str, method: str, headers: list[tuple[bytes, bytes]], raw_qs: str = "",
-) -> bool:
+async def handle_web_request(scope: dict[str, Any], receive: Any, send: Any, web_dir: Path, req_path: str, method: str, headers: list[tuple[bytes, bytes]], raw_qs: str = "") -> bool:
     """Handle /web static assets, auth verify, media endpoints, and Overwatch JSON APIs."""
-    t0 = time.time()
-    clean_path = req_path.rstrip("/")
+    t0, clean_path = time.time(), req_path.rstrip("/")
     if method in ("GET", "HEAD") and clean_path == "":
         await _send_raw(send, 302, [(b"location", b"/web"), (b"content-length", b"0")])
         return True
-
     if method == "POST" and clean_path.endswith(_WEB_HTML_POST_SUFFIXES):
         await _read_bounded_body(receive, max_bytes=_AUTH_BODY_MAX_BYTES)
         if not _SAFE_WEB_POST_RE.fullmatch(clean_path):
-            await _send_json_resp(send, 400, {"ok": False, "error": "Invalid web redirect path."})
+            await _send_json_resp(send, 400, {"ok": False, "error": "Invalid web redirect path."}, req_headers=headers)
             return True
-        hdrs = [(b"location", clean_path.encode("ascii")), (b"content-length", b"0"), (b"cache-control", b"no-store"), (b"x-content-type-options", b"nosniff")]
-        await _send_raw(send, 303, hdrs)
+        await _send_raw(send, 303, [(b"location", clean_path.encode("ascii")), (b"content-length", b"0"), (b"cache-control", b"no-store"), (b"x-content-type-options", b"nosniff")])
         return True
-
     if method in ("GET", "HEAD"):
-        target_html: Path | None = None
-        if clean_path.endswith(("/web/v9", "/web/v9/index.html")):
-            target_html = web_dir / "v9" / "index.html"
-        elif clean_path.endswith(("/web", "/web/index.html")):
-            target_html = web_dir / "index.html"
+        target_html = (web_dir / "v9" / "index.html") if clean_path.endswith(("/web/v9", "/web/v9/index.html")) else ((web_dir / "index.html") if clean_path.endswith(("/web", "/web/index.html")) else None)
         if target_html is not None:
             html_bytes = _render_tagged_html(target_html, _get_web_asset_tag(web_dir))
-            hdrs = [(b"content-type", b"text/html; charset=utf-8"), (b"content-length", str(len(html_bytes)).encode("ascii")), (b"cache-control", b"no-store, no-cache, must-revalidate")]
-            await _send_raw(send, 200, hdrs, html_bytes, method)
+            await _send_html_bytes(send, 200, html_bytes, req_headers=headers, method=method, cache_control=b"no-store, no-cache, must-revalidate")
             print(f"[agy-nexus] http={method} rpc=web_ui tool=- status=200 bytes={len(html_bytes)} ms=1", flush=True)
             return True
-
+    if await handle_notifications_or_push_request(clean_path, scope, headers, method, receive, send, raw_qs=raw_qs, check_passphrase_fn=verify_passphrase):
+        return True
+    if await handle_web_auth_or_lease_request(clean_path, scope, headers, method, receive, t0, send, check_passphrase_fn=verify_passphrase):
+        return True
     if clean_path.endswith(("/web/api/auth/verify", "/web/api/unlock")):
         return await _handle_auth_verify(headers, method, receive, t0, send)
     if "/web/api/catalog/" in clean_path:
-        return await _handle_catalog_api(headers, clean_path, method, raw_qs, send)
+        return await _handle_catalog_api(headers, clean_path, method, raw_qs, send, scope=scope)
     if method in ("GET", "HEAD") and ("/web/gallery/" in clean_path or clean_path.endswith("/web/gallery")):
-        return await _handle_gallery_request(req_path, method, send)
+        return await _handle_gallery_request(req_path, method, send, headers=headers)
     if method in ("GET", "HEAD", "POST") and clean_path.endswith("/web/api/budget"):
-        return await handle_budget_api_request(headers, method, receive, send)
+        return await handle_budget_api_request(headers, method, receive, send, scope=scope)
     if method in ("GET", "HEAD") and clean_path.endswith("/web/api/relay"):
         return await handle_relay_api_request(headers, raw_qs, t0, send, method=method)
-    if method in ("GET", "HEAD") and "/web/" in req_path and not clean_path.endswith(("/web/api/stats", "/web/api/relay", "/web/api/budget")):
-        if await _serve_static_or_media(web_dir, req_path, method, send):
+    if await _handle_boot_and_quota_apis(headers, receive, send, clean_path, method, raw_qs, t0, scope=scope):
+        return True
+    if method in ("GET", "POST", "HEAD") and clean_path.endswith("/web/api/stats"):
+        return await _handle_web_stats(headers, raw_qs, t0, send, method=method, scope=scope)
+    if method in ("GET", "HEAD") and "/web/" in req_path and "/web/api/" not in clean_path:
+        if await _serve_static_or_media(web_dir, req_path, method, send, req_headers=headers, raw_qs=raw_qs):
             return True
     if ("/api/workspace/" in req_path or "/api/sessions/" in req_path) and not clean_path.endswith("/upload"):
         await handle_bucket_api_request(scope, receive, send, req_path, method, headers, raw_qs=raw_qs)
@@ -492,6 +492,5 @@ async def handle_web_request(
             safe_conv = re.sub(r"[^A-Za-z0-9_-]", "", conv_id_req)[:48] or "invalid"
             print(f"[agy-nexus] http=POST rpc=session_upload conv={safe_conv} ms={int((time.time() - t0) * 1000)}", flush=True)
             return True
-    if method in ("GET", "POST") and clean_path.endswith("/web/api/stats"):
-        return await _handle_web_stats(headers, raw_qs, t0, send)
     return False
+

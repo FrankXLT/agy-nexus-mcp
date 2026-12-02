@@ -9,6 +9,7 @@ request, and returns a compact structured verdict under 4 KB. Without GEMINI_API
 """
 from __future__ import annotations
 
+import concurrent.futures
 import http.client
 import json
 import os
@@ -37,15 +38,18 @@ MAX_PROMPT_TOKENS = 120_000
 CHARS_PER_TOKEN = 4
 MAX_PROMPT_CHARS = MAX_PROMPT_TOKENS * CHARS_PER_TOKEN
 VERDICT_WIRE_BYTES = 4_000
-REQUEST_TIMEOUT_S = 240
+REQUEST_TIMEOUT_S = 140
 _SECURITY_PATH_RE = re.compile(r"(auth|secret|token|crypto|passphrase|deadbolt|middleware|security|bridge_security|lane_guard)", re.I)
 _COMPILED_DOCS_RE = re.compile(r"(?:^|/)docs/(?:(?:demo|build|assets)/.*|.*\.(?:html|js|css|map))$", re.I)
+_COMPILED_DIST_RE = re.compile(r"(?:(?:^|/)web/v9/dist/.*|(?:^|/)dist/.*\.min\.(?:js|css)(?:\.map)?$|.*\.min\.(?:js|css)(?:\.map)?$)", re.I)
 _LOCKFILE_NAMES = frozenset({
     "uv.lock", "package-lock.json", "yarn.lock", "pnpm-lock.yaml",
     "cargo.lock", "poetry.lock", "composer.lock", "gemfile.lock",
 })
 _DIFF_SPLIT_RE = re.compile(r"(?m)(?=^diff --git )")
 _VERDICTS = ("APPROVE", "APPROVE_WITH_NOTES", "REQUEST_CHANGES")
+_VERDICT_RANK = {v: i for i, v in enumerate(_VERDICTS)}
+_SEVERITY_RANK = {"high": 3, "medium": 2, "low": 1}
 _SYSTEM_PROMPT = (
     "You are an adversarial senior code reviewer. Review the unified diff and touched symbol outlines. "
     "Report only real defects: correctness, race conditions, resource leaks, security, contract breaks, and "
@@ -56,12 +60,18 @@ _SYSTEM_PROMPT = (
 
 
 def is_excluded_review_path(rel_path: str) -> bool:
-    """True for compiled docs showcase HTML/JS/CSS bundles and package lockfiles."""
+    """True for compiled docs/web dist HTML/JS/CSS bundles, synced web/index.html, and lockfiles."""
     norm = (rel_path or "").strip().replace("\\", "/").lstrip("./")
     if not norm:
         return False
     base = norm.rsplit("/", 1)[-1].lower()
-    return (base in _LOCKFILE_NAMES) or bool(_COMPILED_DOCS_RE.search(norm)) or norm.startswith("build/gh-pages/")
+    return (
+        (base in _LOCKFILE_NAMES)
+        or norm == "web/index.html"
+        or norm.startswith("build/gh-pages/")
+        or bool(_COMPILED_DOCS_RE.search(norm))
+        or bool(_COMPILED_DIST_RE.search(norm))
+    )
 
 
 def filter_review_diff(diff_text: str) -> tuple[str, list[str]]:
@@ -82,11 +92,15 @@ def filter_review_diff(diff_text: str) -> tuple[str, list[str]]:
     return "".join(kept), omitted
 
 
+def _resolve_model_id(model_key: str) -> str:
+    env_var = "AGY_CLOUD_REVIEW_MODEL_CARBON" if model_key == "carbon" else "AGY_CLOUD_REVIEW_MODEL_HYDROGEN"
+    return os.getenv(env_var, DEFAULT_MODELS[model_key]).strip()
+
+
 def select_review_model(paths: list[str], release_closeout: bool = False) -> tuple[str, str]:
     """Default Gemini 4 Hydrogen; escalate to Gemini 4 Carbon on security boundaries or release closeout."""
-    if release_closeout or any(_SECURITY_PATH_RE.search(p) for p in paths):
-        return "carbon", os.getenv("AGY_CLOUD_REVIEW_MODEL_CARBON", DEFAULT_MODELS["carbon"]).strip()
-    return "hydrogen", os.getenv("AGY_CLOUD_REVIEW_MODEL_HYDROGEN", DEFAULT_MODELS["hydrogen"]).strip()
+    key = "carbon" if (release_closeout or any(_SECURITY_PATH_RE.search(p) for p in paths)) else "hydrogen"
+    return key, _resolve_model_id(key)
 
 
 def build_review_prompt(diff_text: str, touched: list[dict[str, Any]], omitted_summaries: list[str] | None = None) -> tuple[str, bool]:
@@ -167,9 +181,74 @@ def _shrink_to_wire(out: dict[str, Any]) -> str:
     return wire
 
 
+def _merge_verdicts(primary: dict[str, Any], secondary: dict[str, Any]) -> dict[str, Any]:
+    """Merge Carbon (primary) + Hydrogen (secondary) verdicts: stricter verdict, deduped highest-severity findings."""
+    verdict = max(
+        (str(primary.get("verdict") or "APPROVE_WITH_NOTES"), str(secondary.get("verdict") or "APPROVE_WITH_NOTES")),
+        key=lambda v: _VERDICT_RANK.get(v, 1),
+    )
+    p_sum = str(primary.get("summary") or "").strip()
+    s_sum = str(secondary.get("summary") or "").strip()
+    if p_sum == s_sum:
+        summary = p_sum[:300]
+    elif p_sum and s_sum:
+        summary = f"Carbon: {p_sum} | Hydrogen: {s_sum}"[:300]
+    else:
+        summary = (p_sum or s_sum)[:300]
+
+    dedup: dict[tuple[str, str, str], dict[str, str]] = {}
+    for f in [*(primary.get("findings") or []), *(secondary.get("findings") or [])]:
+        if not isinstance(f, dict):
+            continue
+        sev = str(f.get("severity") or "").strip().lower()
+        key = (
+            str(f.get("file") or "").strip().lower(),
+            str(f.get("lines") or "").strip().lower(),
+            re.sub(r"\s+", " ", str(f.get("issue") or "").strip().lower()),
+        )
+        cur = dedup.get(key)
+        if cur is None or _SEVERITY_RANK.get(sev, 0) > _SEVERITY_RANK.get(str(cur.get("severity") or "").strip().lower(), 0):
+            dedup[key] = dict(f)
+    findings = sorted(
+        dedup.values(),
+        key=lambda f: _SEVERITY_RANK.get(str(f.get("severity") or "").strip().lower(), 0),
+        reverse=True,
+    )
+    return {"verdict": verdict, "summary": summary, "findings": findings}
+
+
+def _run_model_pass(model_key: str, model_id: str, prompt: str, err_bg: Any) -> tuple[bool, dict[str, Any]]:
+    """Run one gated generateContent pass, releasing the hold cleanly on any failure."""
+    gate = gb.acquire_start_gate()
+    if not gate.get("ok"):
+        return False, {
+            "ok": False, "status": gate.get("status"), "low_windows": gate.get("low_windows", []),
+            "hint": "Gemini API Budget headroom below $1; use the standard local review.",
+        }
+    hold_id, settled = str(gate["hold_id"]), False
+    try:
+        resp = _post_generate(model_id, prompt)
+        if not isinstance(resp, dict):
+            raise ValueError("Invalid non-object generateContent response.")
+        micros = gb.settle_spend(hold_id, model_key=model_key, usage=_usage_from_response(resp))
+        settled = True
+        return True, {"micros": micros, "verdict": parse_verdict(resp)}
+    except Exception as exc:
+        code = getattr(exc, "code", "")
+        cat = classify_error_category(code, str(exc))
+        record_error_event("api_code_review", cat, model_key=model_key, status_code=code, detail=str(exc), bg_dir=err_bg)
+        return False, {"ok": False, "status": "API_ERROR", "error": f"{type(exc).__name__} {code}".strip()}
+    finally:
+        if not settled:
+            try:
+                gb.release_hold(hold_id)
+            except Exception:
+                pass
+
+
 def run_cloud_review(workspace: str = "", base_ref: str = "", release_closeout: bool = False,
                      include_untracked: bool = True) -> str:
-    """Execute API Code Review: gate -> single request -> settle spend -> compact verdict (<4 KB)."""
+    """Execute API Code Review (single pass or dual Carbon+Hydrogen on security paths) -> compact verdict (<4 KB)."""
     if not gb.is_configured():
         return _compact_json({
             "ok": False, "status": "UNCONFIGURED", "budget_state": "Not Configured",
@@ -203,25 +282,44 @@ def run_cloud_review(workspace: str = "", base_ref: str = "", release_closeout: 
         })
     parsed, _a, _b, _c = _parse_unified_diff(kept_diff)
     touched, _warns = _outline_touched_files(ws_root, parsed)
-    model_key, model_id = select_review_model([t["path"] for t in touched], release_closeout)
+    paths = [t["path"] for t in touched]
+    security_touched = any(_SECURITY_PATH_RE.search(p) for p in paths)
     prompt, truncated = build_review_prompt(kept_diff, touched, omitted_summaries=omitted)
-
-    gate = gb.acquire_start_gate()
-    if not gate.get("ok"):
-        return _compact_json({"ok": False, "status": gate.get("status"), "low_windows": gate.get("low_windows", []),
-                              "hint": "Gemini API Budget headroom below $1; use the standard local review."})
-    hold_id = str(gate["hold_id"])
-    try:
-        resp = _post_generate(model_id, prompt)
-    except (urllib.error.URLError, http.client.HTTPException, OSError, ValueError) as exc:
-        gb.release_hold(hold_id)
-        code = getattr(exc, "code", "")
-        cat = classify_error_category(code, str(exc))
-        record_error_event("api_code_review", cat, model_key=model_key, status_code=code, detail=str(exc), bg_dir=err_bg)
-        return _compact_json({"ok": False, "status": "API_ERROR", "error": f"{type(exc).__name__} {code}".strip()})
-    micros = gb.settle_spend(hold_id, model_key=model_key, usage=_usage_from_response(resp))
-    out: dict[str, Any] = {
-        "ok": True, "status": "REVIEWED", "model": model_key, "cost_usd": round(micros / gb.MICROS, 4),
-        "prompt_truncated": truncated, "files": len(touched), "omitted_files": len(omitted), **parse_verdict(resp),
+    base_out: dict[str, Any] = {
+        "ok": True, "status": "REVIEWED", "prompt_truncated": truncated,
+        "files": len(touched), "omitted_files": len(omitted),
     }
-    return _shrink_to_wire(out)
+
+    if not security_touched:
+        model_key, model_id = select_review_model(paths, release_closeout)
+        ok, res = _run_model_pass(model_key, model_id, prompt, err_bg)
+        if not ok:
+            return _compact_json(res)
+        return _shrink_to_wire({
+            **base_out, "model": model_key, "review_mode": "single_cloud_api",
+            "models_used": [model_key], "cost_usd": round(res["micros"] / gb.MICROS, 4), **res["verdict"],
+        })
+
+    with concurrent.futures.ThreadPoolExecutor(max_workers=2) as pool:
+        fut_c = pool.submit(_run_model_pass, "carbon", _resolve_model_id("carbon"), prompt, err_bg)
+        fut_h = pool.submit(_run_model_pass, "hydrogen", _resolve_model_id("hydrogen"), prompt, err_bg)
+        ok_c, res_c = fut_c.result()
+        ok_h, res_h = fut_h.result()
+    if ok_c and ok_h:
+        merged = _merge_verdicts(res_c["verdict"], res_h["verdict"])
+        total_cost = round((res_c["micros"] + res_h["micros"]) / gb.MICROS, 4)
+        return _shrink_to_wire({
+            **base_out, "model": "carbon", "review_mode": "dual_cloud_api",
+            "models_used": ["carbon", "hydrogen"], "cost_usd": total_cost, **merged,
+        })
+    if ok_c:
+        return _shrink_to_wire({
+            **base_out, "model": "carbon", "review_mode": "single_cloud_api_partial",
+            "models_used": ["carbon"], "cost_usd": round(res_c["micros"] / gb.MICROS, 4), **res_c["verdict"],
+        })
+    if ok_h:
+        return _shrink_to_wire({
+            **base_out, "model": "hydrogen", "review_mode": "single_cloud_api_partial",
+            "models_used": ["hydrogen"], "cost_usd": round(res_h["micros"] / gb.MICROS, 4), **res_h["verdict"],
+        })
+    return _compact_json(res_c)

@@ -5,22 +5,9 @@ agy_nexus.self_test — Automated Non-Destructive Self-Test Suite.
 
 from __future__ import annotations
 
-import asyncio
-import copy
-import hashlib
-import http.server
-import json
+import asyncio, copy, hashlib, http.server, json, re, shutil, subprocess, sys, tempfile, threading, time, urllib.error, urllib.request
 from pathlib import Path
-import re
-import shutil
-import subprocess
-import sys
-import tempfile
-import threading
-import time
 from typing import Any
-import urllib.error
-import urllib.request
 
 from starlette.testclient import TestClient
 
@@ -81,10 +68,7 @@ def _verify_mcp_tools_call_endpoints(
     review_ws = pkg_root if (pkg_root is not None and (pkg_root / ".git").exists()) else _ensure_probe_git_repo(tmp_probe)
     patch_file: Path | None = None
     try:
-        r_rb = tc.post(
-            f"/praxis/{praxis_tok}/mcp",
-            json={"jsonrpc": "2.0", "id": 2, "method": "tools/call", "params": {"name": "praxis_review_bundle", "arguments": {"workspace": str(review_ws), "max_patch_lines": 100}}},
-        )
+        r_rb = tc.post(f"/praxis/{praxis_tok}/mcp", json={"jsonrpc": "2.0", "id": 2, "method": "tools/call", "params": {"name": "praxis_review_bundle", "arguments": {"workspace": str(review_ws), "max_patch_lines": 100}}})
         assert r_rb.status_code == 200 and len(r_rb.content) < 20_000, f"praxis_review_bundle HTTP/wire fail: {r_rb.status_code} ({len(r_rb.content)}B)"
         rb_pay = json.loads(r_rb.json()["result"]["content"][0]["text"])
         assert rb_pay.get("ok") is True and "stats" in rb_pay and "touched_files" in rb_pay, f"Unexpected praxis_review_bundle payload: {rb_pay}"
@@ -99,10 +83,7 @@ def _verify_mcp_tools_call_endpoints(
     if expected_hash:
         cfg.PASS_HASH = expected_hash
     try:
-        r_st = tc.post(
-            f"/{test_secret}/mcp",
-            json={"jsonrpc": "2.0", "id": 3, "method": "tools/call", "params": {"name": "manage_background_run", "arguments": {"action": "stats", "spoken_passphrase": test_phrase}}},
-        )
+        r_st = tc.post(f"/{test_secret}/mcp", json={"jsonrpc": "2.0", "id": 3, "method": "tools/call", "params": {"name": "manage_background_run", "arguments": {"action": "stats", "spoken_passphrase": test_phrase}}})
         assert r_st.status_code == 200 and len(r_st.content) < 20_000, f"stats tools/call HTTP/wire fail: {r_st.status_code} ({len(r_st.content)}B)"
         st_pay = json.loads(r_st.json()["result"]["content"][0]["text"])
         assert st_pay.get("ok") is True and isinstance(st_pay.get("usage_calibrator"), dict), "Missing usage_calibrator on unlocked stats tools/call"
@@ -122,21 +103,12 @@ def _test_stats_and_http_routes(test_secret: str, test_phrase: str = "", expecte
     from agy_nexus.model_pricing import classify_model_key, get_canonical_model_keys
     from agy_nexus.server import build_nexus_http_app
 
-    stats_bundle = build_nexus_stats_bundle(
-        data_dir=AGY_DATA_DIR, brain_dir=AGY_BRAIN_DIR, db_file=AGY_DB_FILE,
-        config_dir=AGY_CONFIG_DIR, bg_dir=AGY_BG_DIR, period="current_month",
-    )
+    stats_bundle = build_nexus_stats_bundle(data_dir=AGY_DATA_DIR, brain_dir=AGY_BRAIN_DIR, db_file=AGY_DB_FILE, config_dir=AGY_CONFIG_DIR, bg_dir=AGY_BG_DIR, period="current_month")
     assert "ascii_mobile_report" in stats_bundle and "model_series" in stats_bundle and "project_hierarchy" in stats_bundle
     assert isinstance(stats_bundle.get("usage_calibrator"), dict)
     expected_8 = {
-        "MODEL_PLACEHOLDER_M427": "carbon",
-        "MODEL_PLACEHOLDER_M417": "argon",
-        "MODEL_PLACEHOLDER_M532": "neon",
-        "MODEL_PLACEHOLDER_M525": "hydrogen",
-        "MODEL_PLACEHOLDER_M318": "flash_3_8",
-        "MODEL_PLACEHOLDER_M400": "claude_opus_5_5",
-        "MODEL_PLACEHOLDER_M403": "claude_sonnet_5_5",
-        "MODEL_OPENAI_GPT_OSS_120B_MEDIUM": "gpt_oss_120b",
+        "MODEL_PLACEHOLDER_M427": "carbon", "MODEL_PLACEHOLDER_M417": "argon", "MODEL_PLACEHOLDER_M532": "neon", "MODEL_PLACEHOLDER_M525": "hydrogen",
+        "MODEL_PLACEHOLDER_M318": "flash_3_8", "MODEL_PLACEHOLDER_M400": "claude_opus_5_5", "MODEL_PLACEHOLDER_M403": "claude_sonnet_5_5", "MODEL_OPENAI_GPT_OSS_120B_MEDIUM": "gpt_oss_120b",
     }
     assert len(get_canonical_model_keys()) == 8
     for raw_id, exp_mk in expected_8.items():
@@ -154,23 +126,25 @@ def _test_stats_and_http_routes(test_secret: str, test_phrase: str = "", expecte
         r_praxis = tc.post(f"/praxis/{praxis_tok}/mcp", json={"jsonrpc": "2.0", "id": 1, "method": "tools/list"})
         r_poly = tc.post(f"/polyglot/{poly_tok}/mcp", json={"jsonrpc": "2.0", "id": 1, "method": "tools/list"})
         praxis_tools = [t["name"] for t in r_praxis.json()["result"]["tools"]]
-        assert r_praxis.status_code == 200 and r_poly.status_code == 200 and len(praxis_tools) == 11
+        assert r_praxis.status_code == 200 and r_poly.status_code == 200 and len(praxis_tools) == 13
         assert "praxis_claim_handoff" in praxis_tools and "polyglot_map" in praxis_tools and "praxis_review_bundle" in praxis_tools
         assert "praxis_read_relay" in praxis_tools and "praxis_mark_relay" in praxis_tools and "praxis_post_relay" in praxis_tools
+        assert "praxis_visual_audit" in praxis_tools and "praxis_cloud_plan" in praxis_tools
         r_nex = tc.post(f"/{test_secret}/mcp", json={"jsonrpc": "2.0", "id": 1, "method": "tools/list"})
         nex_tools = [t["name"] for t in r_nex.json()["result"]["tools"]]
         assert r_nex.status_code == 200 and len(nex_tools) == 15 and "polyglot_map" not in nex_tools and len(r_nex.content) < 20_000
         _verify_mcp_tools_call_endpoints(tc, test_secret, praxis_tok, test_phrase, expected_hash)
     node_bin = shutil.which("node")
     js_checks = (
-        "demo_snapshot.js", "gallery_select.js", "sheet_builder.js", "sw.js",
-        "palettes.js", "charts.js", "demo_data.js", "hierarchy.js", "uploads.js", "heatmap.js",
-        "workspace_resizer.js", "health.js", "markdown_renderer.js", "gallery_view.js", "explorer.js", "app.js",
+        "demo_snapshot.js", "gallery_select.js", "gallery_page.js", "sheet_builder.js", "sw.js",
         "v9/v9_state.js", "v9/v9_auth_boot.js", "v9/v9_table_sort.js", "v9/v9_spark_bars.js",
-        "v9/v9_demo_docs.js", "v9/v9_demo_adapter.js", "v9/v9_catalog_banner.js", "v9/v9_billing.js", "v9/v9_burndown.js",
-        "v9/v9_charts.js", "v9/v9_heatmap.js", "v9/v9_quota_cards.js", "v9/v9_analytics.js", "v9/v9_project_view.js",
-        "v9/v9_hierarchy.js", "v9/v9_markdown.js", "v9/v9_workspace.js", "v9/v9_gallery.js",
-        "v9/v9_lightbox.js", "v9/v9_relay_helpers.js", "v9/v9_relay.js", "v9/v9_app.js",
+        "v9/v9_caliper_bars.js", "v9/v9_demo_docs.js", "v9/v9_demo_quota.js", "v9/v9_demo_recent.js",
+        "v9/v9_demo_adapter.js", "v9/v9_catalog_banner.js", "v9/v9_billing.js", "v9/v9_burndown.js",
+        "v9/v9_charts.js", "v9/v9_heatmap.js", "v9/v9_quota_cards.js", "v9/v9_budget_limits.js",
+        "v9/v9_settings.js", "v9/v9_about_modal.js", "v9/v9_errors_card.js", "v9/v9_efficiency_card.js", "v9/v9_live_quota.js",
+        "v9/v9_analytics.js", "v9/v9_project_view.js", "v9/v9_hierarchy.js", "v9/v9_markdown.js",
+        "v9/v9_workspace.js", "v9/v9_gallery.js", "v9/v9_lightbox.js", "v9/v9_relay_helpers.js",
+        "v9/v9_relay.js", "v9/v9_app.js",
     )
     for js_name in js_checks:
         js_path = app.web_dir / js_name
@@ -181,6 +155,9 @@ def _test_stats_and_http_routes(test_secret: str, test_phrase: str = "", expecte
         if node_bin:
             proc = subprocess.run([node_bin, "--check", str(js_path)], capture_output=True, text=True, timeout=10, check=False)
             assert proc.returncode == 0, f"JS syntax error in web/{js_name}: {proc.stderr}"
+    dist_dir = app.web_dir / "v9" / "dist"
+    assert (dist_dir / "bundle_manifest.json").is_file(), "Missing web/v9/dist/bundle_manifest.json"
+    assert list(dist_dir.glob("*.min.js")) and list(dist_dir.glob("*.min.css")), "Missing built .min.js/.min.css bundles in web/v9/dist/"
     print("  [+] FastMCP stateless HTTP 405 spec compliance, agy-praxis-mcp (+ /polyglot/) mount, /web & JS syntax check: PASS")
     return app
 
@@ -188,11 +165,7 @@ def _test_stats_and_http_routes(test_secret: str, test_phrase: str = "", expecte
 def _ensure_probe_git_repo(probe_dir: Path) -> Path:
     shutil.rmtree(probe_dir, ignore_errors=True)
     probe_dir.mkdir(parents=True, exist_ok=True)
-    for cmd in (
-        ["git", "init", "-q"],
-        ["git", "config", "user.email", "selftest@example.com"],
-        ["git", "config", "user.name", "SelfTest"],
-    ):
+    for cmd in (["git", "init", "-q"], ["git", "config", "user.email", "selftest@example.com"], ["git", "config", "user.name", "SelfTest"]):
         subprocess.run(cmd, cwd=str(probe_dir), check=True)
     (probe_dir / "README.md").write_text("# probe\n", encoding="utf-8")
     subprocess.run(["git", "add", "README.md"], cwd=str(probe_dir), check=True)
@@ -284,12 +257,7 @@ def _test_skills_polyglot_and_outline(sessions: list[dict[str, Any]], test_phras
             assert loaded_obj.get("ok") is True and "context_budget" in loaded_obj.get("execution_status", {})
             top_cid = str(sessions[0].get("conversation_id") or "")
             assert "## Prior Session Baton" in extract_prior_session_baton(top_cid, AGY_BRAIN_DIR, ws_path=str(pkg_root))
-        poly_targets = [
-            ("src/agy_nexus/handoff.py", "python", str(pkg_root)),
-            ("README.md", "markdown", str(pkg_root)),
-            ("docker-compose.yml", "yaml", str(pkg_root)),
-            ("web/app.js", "javascript", str(pkg_root)),
-        ]
+        poly_targets = [("src/agy_nexus/handoff.py", "python", str(pkg_root)), ("README.md", "markdown", str(pkg_root)), ("docker-compose.yml", "yaml", str(pkg_root)), ("web/v9/v9_app.js", "javascript", str(pkg_root))]
         ag_cfg = get_antigravity_config_repo()
         if (ag_cfg / "mcp_config.template.json").is_file():
             poly_targets.append(("mcp_config.template.json", "json", str(ag_cfg)))
@@ -311,15 +279,9 @@ def _run_host_bridge_checks(dummy_dir: Path, dummy_cid: str, test_phrase: str, t
     if repo_root is not None and str(repo_root) not in sys.path:
         sys.path.insert(0, str(repo_root))
     import host_bridge.agy_host_bridge as hb_mod
-    from host_bridge.bridge_security import (
-        DEFAULT_BIND_HOST, derive_bridge_token, guard_cli_positional, is_client_ip_allowed,
-        resolve_allowed_git_roots, sanitize_conv_id, sanitize_git_ref,
-    )
+    from host_bridge.bridge_security import DEFAULT_BIND_HOST, derive_bridge_token, guard_cli_positional, is_client_ip_allowed, resolve_allowed_git_roots, sanitize_conv_id, sanitize_git_ref
 
-    staged_obj = json.loads(send_handoff_and_resume(
-        research_markdown="# Self Test Staging\nStaged markdown body.",
-        session_identifier=dummy_cid, spoken_passphrase=test_phrase, resume_headless=False,
-    ))
+    staged_obj = json.loads(send_handoff_and_resume(research_markdown="# Self Test Staging\nStaged markdown body.", session_identifier=dummy_cid, spoken_passphrase=test_phrase, resume_headless=False))
     staged_file = dummy_dir / "scratch" / "gemini_research_handoff.md"
     assert staged_obj.get("ok") is True and staged_obj.get("status") == "STAGED_ONLY" and str(staged_obj.get("handoff_id", "")).endswith("-01")
     assert staged_file.is_file() and "Staged markdown body." in staged_file.read_text(encoding="utf-8")
@@ -357,10 +319,7 @@ def _run_host_bridge_checks(dummy_dir: Path, dummy_cid: str, test_phrase: str, t
 
         captured: list[dict] = []
         hb_mod.MOCK_ACTION_HANDLER = lambda p: (captured.append(p) or {"ok": True, "returncode": 0, "conversation_id": p.get("conversation_id", dummy_cid)})
-        res_ov = json.loads(send_handoff_and_resume(
-            research_markdown="RESUME_STAGED", session_identifier=dummy_cid, spoken_passphrase=test_phrase,
-            resume_headless=True, allow_chained_publish=True, force_interrupt=True,
-        ))
+        res_ov = json.loads(send_handoff_and_resume(research_markdown="RESUME_STAGED", session_identifier=dummy_cid, spoken_passphrase=test_phrase, resume_headless=True, allow_chained_publish=True, force_interrupt=True))
         assert res_ov.get("ok") is True and res_ov.get("write_mode") == "read_staged" and res_ov.get("execution_mode") == "fast"
         assert captured and "<!-- Handshake Gemini Research Handoff -->" not in captured[0].get("prompt", "")
     finally:
@@ -379,16 +338,13 @@ def _test_uploads_staging_and_host_bridge(app: Any, test_phrase: str, test_secre
 
     with tempfile.TemporaryDirectory() as synth_str:
         sb = Path(synth_str)
-        for sid, row in (
-            ("synth-clean", {"type": "USER_INPUT", "source": "USER_EXPLICIT", "content": "Context window exceeded?"}),
-            ("synth-exceeded", {"type": "PLANNER_RESPONSE", "status": "ERROR", "error": "Context window exceeded"}),
-        ):
+        for sid, row in (("synth-clean", {"type": "USER_INPUT", "source": "USER_EXPLICIT", "content": "Context window exceeded?"}), ("synth-exceeded", {"type": "PLANNER_RESPONSE", "status": "ERROR", "error": "Context window exceeded"})):
             lp = sb / sid / ".system_generated" / "logs" / "transcript.jsonl"
             lp.parent.mkdir(parents=True, exist_ok=True)
             lp.write_text(json.dumps(row) + "\n", encoding="utf-8")
         assert check_context_exceeded("synth-clean", brain_dir=sb) is False and check_context_exceeded("synth-exceeded", brain_dir=sb) is True
     assert validate_conv_id("../../etc") is False and validate_conv_id("11111111-1111-4111-8111-111111111111") is True
-    assert sanitize_filename("../bad/name.txt") == "name.txt" and "/web/api/sessions/" in (app.web_dir / "uploads.js").read_text(encoding="utf-8")
+    assert sanitize_filename("../bad/name.txt") == "name.txt" and "/web/api/sessions/" in (app.web_dir / "v9" / "v9_workspace.js").read_text(encoding="utf-8")
 
     dummy_cid = "00000000-0000-0000-0000-000000000000"
     dummy_dir = AGY_BRAIN_DIR / dummy_cid

@@ -1,0 +1,201 @@
+/* SPDX-License-Identifier: Apache-2.0 */
+/* AGY-Nexus /web/v9 — Notifications Settings Tab, Bell Live Alerts & Lease Approval Modal */
+
+@layer views {
+  /* Tab 3: Notifications Preferences Grid (1-col <640px, compact 2-col >=640px) */
+  .v9-notif-grid { display: grid; grid-template-columns: minmax(0, 1fr); gap: 12px; align-items: start; min-inline-size: 0; }
+  .v9-notif-col { display: flex; flex-direction: column; gap: 12px; min-inline-size: 0; }
+
+  .v9-notif-card {
+    display: flex; flex-direction: column; gap: 0.48rem; padding: 0.62rem 0.72rem;
+    border: 1px solid var(--border-subtle); border-radius: var(--radius-sm);
+    background: var(--bg-elevated); min-inline-size: 0;
+  }
+  .v9-notif-card-hdr {
+    display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between;
+    gap: 0.35rem 0.5rem; min-inline-size: 0;
+  }
+  .v9-notif-card-title {
+    margin: 0; font-size: var(--ts-xs); font-weight: 700; text-transform: uppercase;
+    letter-spacing: 0.05em; color: var(--text-muted);
+  }
+  .v9-notif-pill {
+    display: inline-flex; align-items: center; gap: 0.25rem; padding: 0.12rem 0.48rem;
+    border: 1px solid var(--border-subtle); border-radius: var(--radius-pill, 999px);
+    background: var(--bg-surface); color: var(--text-secondary);
+    font-family: var(--font-mono); font-variant-numeric: var(--font-nums);
+    font-size: var(--ts-xs); font-weight: 600; line-height: 1.25; white-space: nowrap;
+  }
+  .v9-notif-pill.is-ok, .v9-notif-pill[data-tone="ok"],
+  .v9-notif-pill[data-state="enabled"], .v9-notif-pill[data-state="active"] {
+    border-color: color-mix(in oklab, var(--status-ok) 40%, transparent);
+    background: var(--status-ok-bg); color: var(--status-ok);
+  }
+  .v9-notif-pill.is-warn, .v9-notif-pill[data-tone="warn"], .v9-notif-pill[data-state="pending"] {
+    border-color: color-mix(in oklab, var(--status-warn) 40%, transparent);
+    background: var(--status-warn-bg); color: var(--status-warn);
+  }
+  .v9-notif-pill.is-error, .v9-notif-pill[data-tone="err"],
+  .v9-notif-pill[data-tone="error"], .v9-notif-pill[data-state="blocked"] {
+    border-color: color-mix(in oklab, var(--status-danger) 42%, transparent);
+    background: var(--status-err-bg); color: var(--status-danger);
+  }
+
+  .v9-notif-triggers { display: flex; flex-direction: column; gap: 0.32rem; min-inline-size: 0; }
+  .v9-toggle-row.v9-notif-trig-row,
+  .v9-notif-form .v9-toggle-row {
+    min-block-size: 38px; padding: 0.36rem 0.56rem; gap: 0.5rem;
+    border-radius: var(--radius-inner); background: var(--bg-surface);
+  }
+  .v9-toggle-row.v9-notif-trig-row .v9-toggle-title { font-size: var(--ts-sm); }
+
+  .v9-notif-form { display: flex; flex-direction: column; gap: 0.42rem; min-inline-size: 0; }
+  .v9-notif-field {
+    display: flex; flex-direction: column; gap: 0.2rem; min-inline-size: 0;
+    font-size: var(--ts-xs); font-weight: 600; color: var(--text-secondary);
+  }
+  .v9-notif-field .v9-input {
+    flex: 0 0 auto; inline-size: 100%; min-block-size: 36px;
+    padding: 0.3rem 0.56rem; font-size: var(--ts-xs); background: var(--bg-surface);
+  }
+  .v9-notif-btn-row { display: flex; flex-wrap: wrap; align-items: center; gap: 0.38rem; min-inline-size: 0; }
+  .v9-notif-btn-row .v9-nav-btn,
+  .v9-notif-btn-row button { min-block-size: 36px; padding: 0.22rem 0.68rem; }
+
+  .v9-notif-feedback {
+    margin: 0; padding: 0.36rem 0.56rem; border: 1px solid var(--border-subtle);
+    border-radius: var(--radius-inner); background: var(--bg-surface); color: var(--text-secondary);
+    font-size: var(--ts-xs); line-height: 1.4; overflow-wrap: anywhere;
+  }
+  .v9-notif-feedback:empty { display: none; }
+  .v9-notif-feedback.is-ok, .v9-notif-feedback[data-tone="ok"] {
+    border-color: color-mix(in oklab, var(--status-ok) 40%, transparent);
+    background: var(--status-ok-bg); color: var(--status-ok);
+  }
+  .v9-notif-feedback.is-error, .v9-notif-feedback[data-tone="err"], .v9-notif-feedback[data-tone="error"] {
+    border-color: color-mix(in oklab, var(--status-danger) 42%, transparent);
+    background: var(--status-err-bg); color: var(--status-danger);
+  }
+
+  /* Live Bell Popover Alerts (#v9LiveAlertsHost) */
+  .v9-live-alerts, #v9LiveAlertsHost { display: flex; flex-direction: column; gap: 0.4rem; min-inline-size: 0; }
+  .v9-live-alerts:empty, #v9LiveAlertsHost:empty { display: none; }
+  .v9-live-alert {
+    display: flex; flex-direction: column; gap: 0.32rem; padding: 0.5rem 0.62rem;
+    border: 1px solid var(--border-subtle); border-inline-start: 3px solid var(--accent-primary);
+    border-radius: var(--radius-sm); background: var(--bg-elevated); min-inline-size: 0;
+  }
+  .v9-live-alert[data-severity="warn"], .v9-live-alert.is-warn {
+    border-inline-start-color: var(--status-warn, var(--v9-alert-ochre));
+    background: color-mix(in oklab, var(--status-warn-bg) 55%, var(--bg-elevated));
+  }
+  .v9-live-alert[data-severity="critical"], .v9-live-alert.is-critical {
+    border-inline-start-color: var(--status-danger, var(--v9-alert-brick));
+    background: color-mix(in oklab, var(--status-err-bg) 60%, var(--bg-elevated));
+  }
+  .v9-live-alert-hdr { display: flex; align-items: baseline; justify-content: space-between; gap: 0.4rem; min-inline-size: 0; }
+  .v9-live-alert-title {
+    margin: 0; font-size: var(--ts-xs); font-weight: 700; color: var(--text-primary);
+    line-height: 1.35; min-inline-size: 0; overflow-wrap: anywhere;
+  }
+  .v9-live-alert-meta, .v9-live-alert-time {
+    font-family: var(--font-mono); font-variant-numeric: var(--font-nums);
+    font-size: 11px; color: var(--text-muted); line-height: 1.3; white-space: nowrap; flex-shrink: 0;
+  }
+  .v9-live-alert-body { margin: 0; font-size: var(--ts-xs); color: var(--text-secondary); line-height: 1.38; overflow-wrap: anywhere; }
+  .v9-live-alert-actions { display: flex; flex-wrap: wrap; align-items: center; justify-content: flex-end; gap: 0.35rem; }
+  .v9-live-alert-open, .v9-live-alert-dismiss {
+    display: inline-flex; align-items: center; justify-content: center;
+    min-block-size: 28px; padding: 0.16rem 0.54rem; border-radius: var(--radius-xs);
+    font-family: var(--font-sans); font-size: var(--ts-xs); font-weight: 600; cursor: pointer; white-space: nowrap;
+  }
+  .v9-live-alert-open { border: 1px solid var(--accent-primary); background: var(--bg-surface); color: var(--accent-primary); }
+  .v9-live-alert-open:hover { background: color-mix(in oklab, var(--accent-primary) 12%, var(--bg-surface)); }
+  .v9-live-alert-dismiss { border: 1px solid var(--border-subtle); background: var(--bg-surface); color: var(--text-secondary); }
+  .v9-live-alert-dismiss:hover { border-color: var(--border-strong); color: var(--text-primary); }
+  .v9-live-alert-open:focus-visible, .v9-live-alert-dismiss:focus-visible {
+    outline: 2px solid var(--v9-accent-focus, var(--accent-primary)); outline-offset: 2px;
+  }
+
+  /* Remote Lease Approval Modal (#v9LeaseApprovalDialog) */
+  dialog.v9-dialog.v9-approval-dialog,
+  dialog#v9LeaseApprovalDialog { inline-size: min(92vw, 440px); max-block-size: min(92dvh, 640px); }
+  .v9-approval-body { gap: 0.65rem; }
+  .v9-approval-code-box {
+    display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 0.25rem;
+    padding: 0.7rem 0.85rem; border: 1px solid var(--border-strong);
+    border-radius: var(--radius-sm); background: var(--bg-elevated); text-align: center;
+  }
+  .v9-approval-code-label {
+    font-size: var(--ts-xs); font-weight: 700; text-transform: uppercase;
+    letter-spacing: 0.05em; color: var(--text-muted);
+  }
+  .v9-approval-code {
+    display: inline-flex; align-items: center; justify-content: center; padding: 0.22rem 0.85rem;
+    border: 1px solid color-mix(in oklab, var(--accent-primary) 45%, var(--border-strong));
+    border-radius: var(--radius-inner); background: var(--bg-surface); color: var(--text-primary);
+    font-family: var(--font-mono); font-variant-numeric: var(--font-nums);
+    font-size: clamp(1.35rem, 1.15rem + 0.6vw, 1.65rem); font-weight: 800;
+    letter-spacing: 0.28em; text-indent: 0.28em; line-height: 1.25; user-select: all;
+  }
+  .v9-approval-meta {
+    display: flex; flex-direction: column; gap: 0.36rem; margin: 0; padding: 0.58rem 0.72rem;
+    border: 1px solid var(--border-subtle); border-radius: var(--radius-sm);
+    background: var(--bg-elevated); font-size: var(--ts-xs); min-inline-size: 0;
+  }
+  .v9-approval-row, .v9-approval-meta-row {
+    display: flex; align-items: baseline; justify-content: space-between; gap: 0.65rem; min-inline-size: 0;
+  }
+  .v9-approval-lbl, .v9-approval-meta dt { margin: 0; font-weight: 700; color: var(--text-muted); white-space: nowrap; flex-shrink: 0; }
+  .v9-approval-val, .v9-approval-meta dd {
+    margin: 0; font-family: var(--font-mono); font-variant-numeric: var(--font-nums);
+    color: var(--text-primary); min-inline-size: 0; overflow-wrap: anywhere; text-align: end;
+  }
+  .v9-approval-actions { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 0.45rem; }
+  .v9-approval-actions .v9-nav-btn,
+  .v9-approval-actions button { min-block-size: 44px; inline-size: 100%; padding: 0.32rem 0.42rem; justify-content: center; text-align: center; }
+  .v9-approval-actions .v9-btn-primary:hover:not(:disabled) { color: #FFFFFF; }
+  [data-theme="dark"] .v9-approval-actions .v9-btn-primary:hover:not(:disabled),
+  [data-theme="dark-paper"] .v9-approval-actions .v9-btn-primary:hover:not(:disabled) { color: #090D16; }
+  .v9-btn-danger, .v9-approval-deny {
+    border-color: color-mix(in oklab, var(--status-danger, var(--v9-alert-brick)) 48%, var(--border-strong));
+    background: var(--bg-surface); color: var(--status-danger, var(--v9-alert-brick));
+  }
+  .v9-btn-danger:hover:not(:disabled), .v9-approval-deny:hover:not(:disabled) {
+    border-color: var(--status-danger, var(--v9-alert-brick));
+    background: var(--status-err-bg, var(--bg-elevated)); color: var(--status-danger, var(--v9-alert-brick));
+  }
+  .v9-btn-danger:focus-visible, .v9-approval-deny:focus-visible {
+    outline: 2px solid var(--status-danger, var(--v9-alert-brick)); outline-offset: 2px;
+  }
+
+  @media (min-width: 640px) {
+    .v9-notif-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 12px; }
+    .v9-notif-grid:has(> .v9-notif-card:nth-child(3)) > .v9-notif-card:first-child { grid-row: span 2; }
+    .v9-notif-card-wide { grid-column: 1 / -1; }
+  }
+
+  @media (max-width: 639px) {
+    .v9-toggle-row.v9-notif-trig-row,
+    .v9-notif-form .v9-toggle-row { min-block-size: 44px; padding: 0.48rem 0.64rem; }
+    .v9-notif-field .v9-input { min-block-size: 44px; font-size: var(--ts-sm); }
+    .v9-notif-btn-row .v9-nav-btn,
+    .v9-notif-btn-row button { min-block-size: 44px; min-inline-size: 44px; flex: 1 1 auto; }
+    .v9-live-alert-open, .v9-live-alert-dismiss { min-block-size: 40px; min-inline-size: 40px; padding: 0.24rem 0.65rem; }
+  }
+
+  @media (max-width: 480px) {
+    .v9-approval-actions { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  }
+
+  @media (prefers-reduced-motion: reduce) {
+    .v9-notif-grid *, .v9-live-alerts *, dialog#v9LeaseApprovalDialog * { transition: none; }
+  }
+
+  @media (forced-colors: active) {
+    .v9-notif-card, .v9-notif-pill, .v9-notif-feedback, .v9-live-alert,
+    .v9-live-alert-open, .v9-live-alert-dismiss, .v9-approval-code-box,
+    .v9-approval-code, .v9-approval-meta { border: 1px solid CanvasText; }
+    .v9-approval-deny { border-color: ButtonText; color: ButtonText; }
+  }
+}

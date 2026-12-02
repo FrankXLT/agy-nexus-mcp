@@ -11,6 +11,7 @@ Gemini IDE Pool / Partner IDE Pool percentages.
 from __future__ import annotations
 
 import contextlib
+import errno
 import fcntl
 import json
 import os
@@ -47,6 +48,8 @@ def _empty_ledger() -> dict[str, Any]:
 
 
 def _read_unlocked(path: Path) -> dict[str, Any]:
+    if path.is_symlink():
+        return _empty_ledger()
     try:
         data = json.loads(path.read_text(encoding="utf-8"))
     except (OSError, ValueError):
@@ -68,14 +71,23 @@ def _read_unlocked(path: Path) -> dict[str, Any]:
 
 
 def _write_atomic_600(path: Path, data: dict[str, Any]) -> None:
-    path.parent.mkdir(parents=True, exist_ok=True)
+    if path.is_symlink():
+        raise OSError(errno.ELOOP, f"Refusing to write symlinked budget ledger: {path.name}")
+    path.parent.mkdir(parents=True, exist_ok=True, mode=0o700)
     fd, tmp = tempfile.mkstemp(prefix=".budget_", suffix=".tmp", dir=str(path.parent))
+    closed = False
     try:
+        os.fchmod(fd, 0o600)
         with os.fdopen(fd, "w", encoding="utf-8") as fh:
+            closed = True
             json.dump(data, fh, separators=(",", ":"))
-        os.chmod(tmp, 0o600)
+            fh.flush()
+            os.fsync(fh.fileno())
         os.replace(tmp, path)
     finally:
+        if not closed:
+            with contextlib.suppress(OSError):
+                os.close(fd)
         with contextlib.suppress(OSError):
             os.unlink(tmp)
 
@@ -84,13 +96,18 @@ def _write_atomic_600(path: Path, data: dict[str, Any]) -> None:
 def _locked_ledger(path: Path | None = None) -> Iterator[tuple[dict[str, Any], Path]]:
     """Exclusive flock around read-modify-write; caller mutates the dict, which is persisted on exit."""
     p = path or _ledger_path()
-    p.parent.mkdir(parents=True, exist_ok=True)
+    p.parent.mkdir(parents=True, exist_ok=True, mode=0o700)
     lock_path = p.with_suffix(".lock")
-    with open(lock_path, "a+", encoding="utf-8") as lock_fh:
+    if p.is_symlink() or lock_path.is_symlink():
+        raise OSError(errno.ELOOP, f"Refusing to access symlinked budget store file: {p.name}")
+    fd = os.open(str(lock_path), os.O_RDWR | os.O_CREAT | getattr(os, "O_NOFOLLOW", 0), 0o600)
+    with os.fdopen(fd, "a+", encoding="utf-8") as lock_fh:
         with contextlib.suppress(OSError):
             os.chmod(lock_path, 0o600)
         fcntl.flock(lock_fh.fileno(), fcntl.LOCK_EX)
         try:
+            if p.is_symlink():
+                raise OSError(errno.ELOOP, f"Refusing to access symlinked budget store file: {p.name}")
             ledger = _read_unlocked(p)
             now = time.time()
             ledger["entries"] = [e for e in ledger["entries"] if now - float(e.get("ts") or 0) <= MAX_ENTRY_AGE_SECONDS]
@@ -111,22 +128,35 @@ def _window_spend(ledger: dict[str, Any], now: float, *, exclude_hold: str = "")
 
 
 def _spend_series(ledger: dict[str, Any], now: float, secs: int, lim_micros: int) -> list[dict[str, float]]:
-    """Return [{elapsed_pct, remaining_usd}] across the rolling window (0 = window start, 100 = now)."""
-    start = now - secs
+    """Return monotonic [{elapsed_pct, remaining_usd}] burndown across [now - secs, now]."""
+    win_secs = max(1, secs)
+    start = now - win_secs
     entries = sorted(
-        ((float(e.get("ts") or 0), int(e.get("micros") or 0)) for e in ledger["entries"]),
+        (
+            (ts_ep, max(0, int(e.get("micros") or 0)))
+            for e in (ledger.get("entries") or [])
+            if start <= (ts_ep := float(e.get("ts") or 0)) <= now
+        ),
         key=lambda t: t[0],
     )
+    holds = sum(max(0, int(h.get("micros") or 0)) for h in (ledger.get("holds") or []))
+    pts: list[dict[str, float]] = [{"elapsed_pct": 0.0, "remaining_usd": round(max(0, lim_micros) / MICROS, 4)}]
 
-    def remaining_at(t: float) -> float:
-        used = sum(m for ts, m in entries if t - secs < ts <= t)
-        return round(max(0, lim_micros - used) / MICROS, 4)
+    def push(pct: float, rem_usd: float) -> None:
+        clamped = min(pts[-1]["remaining_usd"], rem_usd)
+        if pts[-1]["elapsed_pct"] == pct:
+            pts[-1]["remaining_usd"] = clamped
+        else:
+            pts.append({"elapsed_pct": pct, "remaining_usd": clamped})
 
-    stamps = [start] + [ts for ts, _m in entries if start < ts < now] + [now]
-    return [
-        {"elapsed_pct": round(max(0.0, min(100.0, (t - start) / secs * 100)), 2), "remaining_usd": remaining_at(t)}
-        for t in stamps
-    ]
+    cum_micros = 0
+    for ep, m in entries:
+        cum_micros += m
+        pct = round(max(0.0, min(100.0, ((ep - start) / win_secs) * 100.0)), 2)
+        push(pct, round(max(0, lim_micros - cum_micros) / MICROS, 4))
+
+    push(100.0, round(max(0, lim_micros - (cum_micros + holds)) / MICROS, 4))
+    return pts
 
 
 def _summarize(ledger: dict[str, Any], now: float) -> dict[str, Any]:

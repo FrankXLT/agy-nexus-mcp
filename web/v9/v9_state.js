@@ -1,8 +1,14 @@
 /* SPDX-License-Identifier: Apache-2.0 */
 /* AGY-Nexus /web/v9 — Shared State, Safe Tablist WeakMap, Auth Isolation & Helpers */
 (() => {
-  const DEFAULT_THEME = "white";
-  const DEFAULT_DENSITY = "d2";
+  const DEFAULT_THEME = "white", DEFAULT_DENSITY = "d2", DEFAULT_PALETTE = "maritime", DEFAULT_APPEARANCE = "light", DEFAULT_MODEL_CARET = "avg";
+  const VALID_PALETTES = new Set(["maritime", "fjord", "jade", "telemetry"]);
+  const VALID_APPEARANCES = new Set(["light", "dark", "auto"]);
+  const VALID_CARET_MODES = new Set(["avg", "lowest", "off"]);
+  const DEFAULT_PACER_POOLS = { google: true, partner: true, api: false };
+  const MARITIME_LIGHT_RAMP = ["#2563EB", "#0D9488", "#6D28D9", "#4F46E5", "#0284C7", "#059669", "#0891B2", "#8B5CF6"];
+  const MARITIME_DARK_RAMP = ["#60A5FA", "#2DD4BF", "#A78BFA", "#818CF8", "#38BDF8", "#34D399", "#22D3EE", "#C4B5FD"];
+  const THEME_COLORS = { white: "#FFFFFF", paper: "#F6F4EF", "dark-paper": "#161513", dark: "#090D16" };
   const rawParams = new URLSearchParams(window.location.search);
   const urlDemo = rawParams.get("demo") === "1";
   const urlPass = rawParams.get("pass") || "";
@@ -12,56 +18,74 @@
     window.history.replaceState(null, "", `${window.location.pathname}${qs ? `?${qs}` : ""}${window.location.hash}`);
   }
   const urlParams = new URLSearchParams(window.location.search);
-
-  function normalizeDensity(d) {
-    return d === "d3" || d === "d4" ? "d3" : DEFAULT_DENSITY;
-  }
-
-  function isStaticShowcase() {
-    return Boolean(window.AGY_STATIC_SHOWCASE) || window.location.hostname.endsWith(".github.io");
-  }
-
+  const normalizeDensity = (d) => (d === "d3" || d === "d4" ? "d3" : DEFAULT_DENSITY);
+  const normalizePalette = (p) => (VALID_PALETTES.has(p) ? p : DEFAULT_PALETTE);
+  const normalizeAppearance = (m) => (VALID_APPEARANCES.has(m) ? m : DEFAULT_APPEARANCE);
+  const normalizeCaretMode = (m) => (VALID_CARET_MODES.has(m) ? m : DEFAULT_MODEL_CARET);
+  const isStaticShowcase = () => Boolean(window.AGY_STATIC_SHOWCASE) || window.location.hostname.endsWith(".github.io");
   const staticShowcase = isStaticShowcase();
+
+  function loadPacerPools() {
+    try {
+      const p = JSON.parse(localStorage.getItem("nexus_v9_pacer_pools") || "null");
+      if (!p || typeof p !== "object") return Object.assign({}, DEFAULT_PACER_POOLS);
+      return {
+        google: typeof p.google === "boolean" ? p.google : true,
+        partner: typeof p.partner === "boolean" ? p.partner : true,
+        api: typeof p.api === "boolean" ? p.api : false,
+      };
+    } catch (_e) { return Object.assign({}, DEFAULT_PACER_POOLS); }
+  }
+
+  function loadModelCaretMode() {
+    try { return normalizeCaretMode(localStorage.getItem("nexus_v9_model_caret")); }
+    catch (_e) { return DEFAULT_MODEL_CARET; }
+  }
+
+  function saveModelCaretMode(mode) {
+    const next = normalizeCaretMode(mode);
+    state.modelCaretMode = next;
+    try { localStorage.setItem("nexus_v9_model_caret", next); } catch (_e) {}
+    return next;
+  }
+
+  function loadYtdTrim() {
+    try {
+      const raw = localStorage.getItem("nexus_v9_ytd_trim");
+      if (raw === null || raw === undefined || raw === "") return true;
+      return raw !== "0" && raw !== "false";
+    } catch (_e) { return true; }
+  }
+
+  function saveYtdTrim(enabled) {
+    const next = typeof enabled === "string" ? (enabled !== "0" && enabled !== "false" && enabled !== "") : Boolean(enabled);
+    state.ytdTrimEmpty = next;
+    try { localStorage.setItem("nexus_v9_ytd_trim", next ? "1" : "0"); } catch (_e) {}
+    return next;
+  }
 
   const state = {
     theme: localStorage.getItem("nexus_v9_theme") || DEFAULT_THEME,
+    palette: normalizePalette(localStorage.getItem("nexus_v9_palette")),
+    appearance: normalizeAppearance(localStorage.getItem("nexus_v9_appearance")),
     density: normalizeDensity(localStorage.getItem("nexus_v9_density")),
     surfaceView: window.location.hash === "#workspace" ? "workspace" : (window.location.hash === "#relay" ? "relay" : "analytics"),
-    metric: "steps",
-    timeframe: "month",
-    mode: "to_date",
-    offset: 0,
+    metric: "steps", timeframe: "month", mode: "to_date", offset: 0,
     demoMode: staticShowcase || urlDemo || (!urlPass && localStorage.getItem("nexus_demo_mode") === "1"),
     passphrase: (staticShowcase || urlDemo) ? "" : (urlPass || localStorage.getItem("nexus_passphrase") || sessionStorage.getItem("nexus_passphrase") || ""),
-    bundle: null,
-    soloModel: "",
-    soloSubagent: "",
-    soloProject: (urlParams.get("project") || "").trim(),
-    heatWeeks: window.innerWidth <= 560 ? 26 : 53,
-    heatPinned: false,
-    heatSelectedDate: "",
-    heatPeriodKey: "",
-    wsMode: "split",
-    docMode: "rendered",
-    railOpen: false,
+    sessionUnlocked: false,
+    authMethod: "",
+    bundle: null, releaseMeta: null, updateOptOut: null, pacerPools: loadPacerPools(),
+    modelCaretMode: loadModelCaretMode(), ytdTrimEmpty: loadYtdTrim(),
+    soloModel: "", soloSubagent: "", soloProject: (urlParams.get("project") || "").trim(),
+    heatWeeks: window.innerWidth <= 560 ? 26 : 53, heatPinned: false, heatSelectedDate: "", heatPeriodKey: "",
+    wsMode: "split", docMode: "rendered", railOpen: false,
     railPinned: localStorage.getItem("nexus_v9_rail_pinned") === "1",
-    openProjects: new Set(),
-    showAllSessionsForProject: new Set(),
-    projectCapturesLoaded: new Set(),
-    projectCapturesPending: new Set(),
-    projectCaptureCounts: {},
-    wsTree: null,
-    wsTreePending: null,
-    selectedSession: null,
-    bucket: null,
-    currentDocPath: "",
-    comparePair: null,
-    pendingArtifact: "",
-    relayScope: "all",
-    relayUnreadOnly: false,
-    relayHideSuperseded: true,
-    relaySelectedId: "",
-    relayData: null,
+    openProjects: new Set(), showAllSessionsForProject: new Set(),
+    projectCapturesLoaded: new Set(), projectCapturesPending: new Set(), projectCaptureCounts: {},
+    wsTree: null, wsTreePending: null, selectedSession: null, bucket: null,
+    currentDocPath: "", comparePair: null, pendingArtifact: "",
+    relayScope: "all", relayUnreadOnly: false, relayHideSuperseded: true, relaySelectedId: "", relayData: null,
   };
 
   function syncUrlState() {
@@ -125,10 +149,24 @@
     const n = Number(val || 0);
     if (!Number.isFinite(n)) return "$0.00";
     const abs = Math.abs(n);
-    const sign = n < 0 ? "-" : "";
-    if (abs >= 1000) return `${sign}$${Math.round(abs).toLocaleString()}`;
-    if (abs >= 100) return `${sign}$${abs.toFixed(1)}`;
-    return `${sign}$${abs.toFixed(2)}`;
+    const cents = Math.round(abs * 100);
+    const sign = n < 0 && cents > 0 ? "-" : "";
+    if (abs >= 100) {
+      return cents % 100 === 0
+        ? `${sign}$${(cents / 100).toLocaleString()}`
+        : `${sign}$${(cents / 100).toLocaleString(undefined, { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`;
+    }
+    return `${sign}$${(cents / 100).toFixed(2)}`;
+  }
+
+  function fmtBudgetUsd(val) {
+    const n = Number(val || 0);
+    if (!Number.isFinite(n)) return "$0";
+    const abs = Math.abs(n);
+    const cents = Math.round(abs * 100);
+    const sign = n < 0 && cents > 0 ? "-" : "";
+    if (cents % 100 === 0) return `${sign}$${Math.round(cents / 100)}`;
+    return `${sign}$${(cents / 100).toFixed(2)}`;
   }
 
   function fmtBytes(bytes) {
@@ -140,51 +178,188 @@
 
   function cssVar(name, fallback) {
     try {
-      const val = getComputedStyle(document.documentElement).getPropertyValue(name).trim();
-      return val || fallback;
-    } catch (_e) {
-      return fallback;
-    }
+      if (typeof getComputedStyle === "function" && typeof document !== "undefined" && document.documentElement) {
+        const val = getComputedStyle(document.documentElement).getPropertyValue(name).trim();
+        if (val) return val;
+      }
+    } catch (_e) {}
+    return fallback;
+  }
+
+  function isDarkActive() {
+    const dt = (typeof document !== "undefined" && document?.documentElement?.dataset?.theme) || state.theme || "";
+    return String(dt).startsWith("dark");
+  }
+
+  function getRampColors() {
+    const fb = isDarkActive() ? MARITIME_DARK_RAMP : MARITIME_LIGHT_RAMP;
+    return fb.map((def, i) => cssVar(`--v9-series-${i}`, def));
   }
 
   function getPalette() {
-    return [
-      cssVar("--v9-chart-1", "#1D4ED8"),
-      cssVar("--v9-chart-2", "#0F766E"),
-      cssVar("--v9-chart-3", "#6D28D9"),
-      cssVar("--v9-chart-4", "#B45309"),
-      cssVar("--v9-chart-5", "#475569"),
-      "#0284C7", "#059669", "#9333EA", "#D97706", "#64748B",
-    ];
+    return getRampColors();
   }
 
   function getSeriesColor(index) {
-    const pal = getPalette();
-    return pal[Math.abs(Number(index || 0)) % pal.length];
+    const raw = Number(index || 0);
+    const idx = Number.isFinite(raw) ? Math.abs(Math.trunc(raw)) % 8 : 0;
+    const fb = isDarkActive() ? MARITIME_DARK_RAMP : MARITIME_LIGHT_RAMP;
+    return cssVar(`--v9-series-${idx}`, fb[idx]);
+  }
+
+  const SUNSET_RE = /(argon|flash_3_8|3_8_flash|gpt_oss|gemini_3_pro|gemini_3_flash|deprecated)/;
+  const MODEL_COLOR_RULES = [
+    [/(^|_)carbon($|_)/, "--v9-g-1", "#3B82F6"],
+    [/(^|_)neon($|_)/, "--v9-g-2", "#38BDF8"],
+    [/(^|_)hydrogen($|_)/, "--v9-g-3", "#0D9488"],
+    [/(^|_)(claude_opus_5_5|opus)($|_)/, "--v9-p-1", "#8B5CF6"],
+    [/(^|_)(claude_sonnet_5_5|sonnet)($|_)/, "--v9-p-2", "#A855F7"],
+  ];
+  const SPAN_TOKEN_MAP = { wtd: "WTD", mtd: "MTD", qtd: "QTD", ytd: "YTD", "7d": "7d", "last 7d": "7d", "30d": "30d", "last 30d": "30d", "90d": "90d", "last 90d": "90d", "1d": "Today", today: "Today" };
+  const DAYS_SPAN_MAP = { 1: "Today", 7: "7d", 30: "30d", 90: "90d" };
+  const ROLLING_TF_MAP = { week: "7d", month: "30d", quarter: "90d", year: "52w" };
+  const TO_DATE_TF_MAP = { week: "WTD", month: "MTD", quarter: "QTD", year: "YTD" };
+
+  function getModelColor(modelOrKey, vendorFamily, isDeprecated) {
+    const obj = modelOrKey && typeof modelOrKey === "object" ? modelOrKey : null;
+    const keyRaw = obj ? [obj.model_key, obj.key, obj.id, obj.label, obj.short_label].filter(Boolean).join(" ") : String(modelOrKey || "");
+    const keyNorm = keyRaw.toLowerCase().replace(/[\s.-]+/g, "_");
+    const vendorStr = String(vendorFamily ?? obj?.vendor_family ?? obj?.pool_key ?? obj?.pool ?? "").toLowerCase();
+    const deprecated = Boolean(isDeprecated ?? obj?.is_deprecated ?? obj?.is_sunset ?? obj?.deprecated ?? obj?.is_retired);
+    if (deprecated || SUNSET_RE.test(keyNorm)) return cssVar("--v9-sunset-muted", "#64748B");
+    const hit = MODEL_COLOR_RULES.find(([re]) => re.test(keyNorm));
+    if (hit) return cssVar(hit[1], hit[2]);
+    if (/(partner|claude|anthropic)/.test(vendorStr) || /(claude|opus|sonnet|haiku|anthropic|partner)/.test(keyNorm)) return cssVar("--v9-p-1", "#8B5CF6");
+    if (/(google|gemini)/.test(vendorStr) || /(gemini|google|flash|pro|ultra)/.test(keyNorm)) return cssVar("--v9-g-1", "#3B82F6");
+    return cssVar("--v9-sunset-muted", "#64748B");
+  }
+
+  function getActiveSpanTag(bundleOrPeriod) {
+    if (typeof bundleOrPeriod === "string") {
+      const s = bundleOrPeriod.trim().toLowerCase();
+      if (SPAN_TOKEN_MAP[s]) return SPAN_TOKEN_MAP[s];
+      if (s === "custom") return "Custom";
+      return s === "window" ? "Span" : (bundleOrPeriod.trim() || "Span");
+    }
+    const p = (bundleOrPeriod && typeof bundleOrPeriod === "object" ? bundleOrPeriod.period || bundleOrPeriod : null) || state;
+    const rawPreset = String(p.preset || p.kind || "").trim().toLowerCase();
+    const rawLabel = String(p.label || "").trim(), lblLow = rawLabel.toLowerCase(), token = rawPreset || lblLow;
+    if (SPAN_TOKEN_MAP[token]) return SPAN_TOKEN_MAP[token];
+    if (rawPreset === "custom" || lblLow === "custom") return String(p.short_label || rawLabel || "Custom").trim() || "Custom";
+    const tf = String(p.timeframe || "").trim().toLowerCase();
+    const hm = String(p.horizon_mode || p.mode || "").trim().toLowerCase();
+    const daysTag = DAYS_SPAN_MAP[Number(p.days)];
+    if ((hm === "rolling" || (!tf && hm !== "to_date")) && daysTag) return daysTag;
+    if (hm === "rolling" && ROLLING_TF_MAP[tf]) return ROLLING_TF_MAP[tf];
+    if (tf && Number(p.offset || 0) !== 0) return String(p.short_label || rawLabel || "Span").trim() || "Span";
+    if (TO_DATE_TF_MAP[tf]) return TO_DATE_TF_MAP[tf];
+    const fb = String(p.short_label || rawLabel || "").trim();
+    return fb && fb.toLowerCase() !== "window" ? fb : "Span";
+  }
+
+  function formatActiveDaysText(count) {
+    const raw = Number(count || 0), n = Number.isFinite(raw) ? Math.max(0, Math.round(raw)) : 0;
+    return `${n} active ${n === 1 ? "day" : "days"}`;
+  }
+
+  function syncPressed(attr, activeVal) {
+    if (typeof document === "undefined" || typeof document.querySelectorAll !== "function") return;
+    document.querySelectorAll(`[${attr}]`).forEach((b) => b.setAttribute("aria-pressed", String(b.getAttribute(attr) === activeVal)));
+  }
+
+  function dispatchEv(name, detail) {
+    if (typeof window.dispatchEvent === "function" && typeof CustomEvent === "function") {
+      window.dispatchEvent(new CustomEvent(name, { detail }));
+    }
+  }
+
+  function setRootAttr(attr, val) {
+    if (typeof document !== "undefined" && typeof document?.documentElement?.setAttribute === "function") {
+      document.documentElement.setAttribute(attr, val);
+    }
   }
 
   function applyTheme(theme) {
     const allowed = new Set(["white", "paper", "dark-paper", "dark"]);
     const next = allowed.has(theme) ? theme : DEFAULT_THEME;
+    const isDark = next.startsWith("dark");
     state.theme = next;
-    document.documentElement.setAttribute("data-theme", next);
-    localStorage.setItem("nexus_v9_theme", next);
-    const metaTheme = document.querySelector('meta[name="theme-color"]');
-    if (metaTheme) metaTheme.setAttribute("content", next.startsWith("dark") ? "#090D16" : "#FFFFFF");
-    document.querySelectorAll("[data-v9-theme]").forEach((btn) => {
-      btn.setAttribute("aria-pressed", String(btn.getAttribute("data-v9-theme") === next));
-    });
-    window.dispatchEvent(new CustomEvent("v9-theme-changed", { detail: { theme: next } }));
+    setRootAttr("data-theme", next);
+    try { localStorage.setItem("nexus_v9_theme", next); } catch (_e) {}
+    if (typeof document !== "undefined" && typeof document.querySelector === "function") {
+      document.querySelector('meta[name="theme-color"]')?.setAttribute("content", THEME_COLORS[next] || (isDark ? "#090D16" : "#FFFFFF"));
+      document.querySelector('meta[name="color-scheme"]')?.setAttribute("content", isDark ? "dark" : "light");
+    }
+    syncPressed("data-v9-theme", next);
+    if (typeof document !== "undefined" && typeof document.querySelectorAll === "function") {
+      const isPaper = next === "paper" || next === "dark-paper";
+      document.querySelectorAll("[data-v9-paper]").forEach((b) => b.setAttribute("aria-pressed", String(isPaper)));
+    }
+    dispatchEv("v9-theme-changed", { theme: next });
+  }
+
+  function applyPalette(pal) {
+    const next = normalizePalette(pal);
+    state.palette = next;
+    setRootAttr("data-palette", next);
+    try { localStorage.setItem("nexus_v9_palette", next); } catch (_e) {}
+    syncPressed("data-v9-palette", next);
+    dispatchEv("v9-palette-changed", { palette: next });
+  }
+
+  let mqlRef = null;
+  let mqlHandler = null;
+  function clearAppearanceMql() {
+    if (mqlRef && mqlHandler) {
+      if (typeof mqlRef.removeEventListener === "function") mqlRef.removeEventListener("change", mqlHandler);
+      else if (typeof mqlRef.removeListener === "function") mqlRef.removeListener(mqlHandler);
+    }
+    mqlRef = null;
+    mqlHandler = null;
+  }
+
+  function applyAppearance(mode, surfaceVariant) {
+    const next = normalizeAppearance(mode);
+    const isPaper = surfaceVariant === undefined
+      ? (state.theme === "paper" || state.theme === "dark-paper")
+      : (surfaceVariant === true || surfaceVariant === "paper" || surfaceVariant === "dark-paper");
+    state.appearance = next;
+    try { localStorage.setItem("nexus_v9_appearance", next); } catch (_e) {}
+    syncPressed("data-v9-appearance", next);
+    clearAppearanceMql();
+    const mql = typeof window.matchMedia === "function" ? window.matchMedia("(prefers-color-scheme: dark)") : null;
+    const isDark = next === "dark" || (next === "auto" && Boolean(mql && mql.matches));
+    if (next === "auto" && mql) {
+      mqlRef = mql;
+      mqlHandler = (ev) => {
+        const paperNow = state.theme === "paper" || state.theme === "dark-paper";
+        applyTheme((ev && ev.matches) ? (paperNow ? "dark-paper" : "dark") : (paperNow ? "paper" : "white"));
+      };
+      if (typeof mql.addEventListener === "function") mql.addEventListener("change", mqlHandler);
+      else if (typeof mql.addListener === "function") mql.addListener(mqlHandler);
+    }
+    applyTheme(isDark ? (isPaper ? "dark-paper" : "dark") : (isPaper ? "paper" : "white"));
+  }
+
+  function setPacerPoolState(poolOrPatch, enabled) {
+    const next = Object.assign({}, state.pacerPools || DEFAULT_PACER_POOLS);
+    if (poolOrPatch && typeof poolOrPatch === "object") {
+      ["google", "partner", "api"].forEach((k) => { if (typeof poolOrPatch[k] === "boolean") next[k] = poolOrPatch[k]; });
+    } else if (poolOrPatch === "google" || poolOrPatch === "partner" || poolOrPatch === "api") {
+      next[poolOrPatch] = Boolean(enabled);
+    }
+    state.pacerPools = next;
+    try { localStorage.setItem("nexus_v9_pacer_pools", JSON.stringify(next)); } catch (_e) {}
+    dispatchEv("v9-pacer-pools-changed", { pacerPools: Object.assign({}, next) });
+    return state.pacerPools;
   }
 
   function applyDensity(density) {
     const next = normalizeDensity(density);
     state.density = next;
-    document.documentElement.setAttribute("data-density", next);
-    localStorage.setItem("nexus_v9_density", next);
-    document.querySelectorAll("[data-v9-density]").forEach((btn) => {
-      btn.setAttribute("aria-pressed", String(btn.getAttribute("data-v9-density") === next));
-    });
+    setRootAttr("data-density", next);
+    try { localStorage.setItem("nexus_v9_density", next); } catch (_e) {}
+    syncPressed("data-v9-density", next);
   }
 
   let toastTimer = null;
@@ -208,8 +383,19 @@
     }
   }
 
+  function authHeaders(extra) {
+    const out = extra && typeof extra === "object" && !(extra instanceof Headers) && !Array.isArray(extra)
+      ? Object.assign({}, extra)
+      : {};
+    if (state.passphrase && !("X-Nexus-Passphrase" in out) && !("x-nexus-passphrase" in out)) {
+      out["X-Nexus-Passphrase"] = state.passphrase;
+    }
+    return out;
+  }
+
   async function apiFetch(subPath, init) {
     const opts = Object.assign({}, init || {});
+    opts.credentials = opts.credentials || "same-origin";
     const hdrs = new Headers(opts.headers || {});
     if (state.passphrase && !hdrs.has("X-Nexus-Passphrase")) {
       hdrs.set("X-Nexus-Passphrase", state.passphrase);
@@ -269,7 +455,7 @@
   function registerServiceWorker() {
     if (isStaticShowcase() || !("serviceWorker" in navigator)) return;
     navigator.serviceWorker.register(`${getBasePath()}/web/sw.js`, { scope: `${getBasePath() || ""}/` }).catch(() => {});
-    const assetTag = document.querySelector('meta[name="agy-asset-tag"]')?.getAttribute("content") || "4.4.0";
+    const assetTag = document.querySelector('meta[name="agy-asset-tag"]')?.getAttribute("content") || "4.9.0";
     let swReloading = false;
     navigator.serviceWorker.addEventListener("controllerchange", () => {
       if (swReloading || sessionStorage.getItem("nexus_sw_reloaded") === assetTag) return;
@@ -288,32 +474,19 @@
     }
   }
 
+  const isLiveAuthenticated = () => Boolean(!state.demoMode && (state.sessionUnlocked || state.passphrase));
+
   window.AgyV9 = Object.assign(window.AgyV9 || {}, {
-    state,
-    urlParams,
-    isStaticShowcase,
-    syncShowcaseBar,
-    syncUrlState,
-    getBasePath,
-    toAssetUrl,
-    toAbsUrl,
-    escHtml,
-    fmtNum,
-    fmtUsd,
-    fmtBytes,
-    cssVar,
-    getPalette,
-    getSeriesColor,
-    applyTheme,
-    applyDensity,
-    showToast,
-    copyText,
-    apiFetch,
-    registerServiceWorker,
-    bindDialogLightDismiss,
-    initTabsA11y,
+    state, urlParams, isStaticShowcase, isLiveAuthenticated, syncShowcaseBar, syncUrlState, getBasePath, toAssetUrl, toAbsUrl,
+    escHtml, fmtNum, fmtUsd, fmtBudgetUsd, fmtBytes, cssVar, getPalette, getRampColors, getSeriesColor,
+    getModelColor, getActiveSpanTag, formatActiveDaysText,
+    applyTheme, applyPalette, applyAppearance, applyDensity, setPacerPoolState,
+    loadModelCaretMode, saveModelCaretMode, loadYtdTrim, saveYtdTrim,
+    showToast, copyText, authHeaders, apiFetch, registerServiceWorker, bindDialogLightDismiss, initTabsA11y,
   });
 
+  setRootAttr("data-palette", state.palette);
+  if (state.appearance === "auto" && typeof window.matchMedia === "function") applyAppearance("auto");
   syncShowcaseBar();
   if (typeof document !== "undefined" && document.readyState === "loading" && typeof document.addEventListener === "function") {
     document.addEventListener("DOMContentLoaded", syncShowcaseBar, { once: true });

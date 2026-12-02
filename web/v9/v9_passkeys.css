@@ -1,0 +1,95 @@
+/* SPDX-License-Identifier: Apache-2.0 */
+/* AGY-Nexus /web/v9 — WebAuthn Passkeys Gate, Settings & Scoped Leases UI */
+
+@layer views {
+  .v9-passkey-gate-row, #v9PasskeyUnlockRow { display: flex; flex-wrap: wrap; align-items: center; gap: 0.5rem; }
+  .v9-passkey-unlock-btn, .v9-passkey-cta { min-block-size: 36px; padding: 0.35rem 0.85rem; font-size: var(--ts-sm); }
+  .v9-passkey-note { font-size: var(--ts-xs); color: var(--text-muted); line-height: 1.4; }
+  .v9-auth-err {
+    font-family: var(--font-mono); font-size: var(--ts-xs);
+    color: var(--status-danger, var(--v9-alert-brick, var(--status-warn))); line-height: 1.4; overflow-wrap: anywhere;
+  }
+
+  .v9-passkeys-section, #v9SettingsPasskeysMount {
+    gap: 0.85rem; padding-block-start: 0.45rem; border-block-start: 1px solid var(--border-subtle);
+  }
+  .v9-pk-subsection { display: flex; flex-direction: column; gap: 0.5rem; min-inline-size: 0; }
+  .v9-pk-lease-hdr {
+    display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 0.5rem;
+  }
+  .v9-pk-register-row { display: flex; flex-wrap: wrap; align-items: center; gap: 0.5rem; }
+  .v9-pk-register-row .v9-input {
+    flex: 1 1 200px; min-inline-size: 0; min-block-size: 36px; font-family: var(--font-sans);
+  }
+  .v9-pk-register-row .v9-nav-btn { min-block-size: 36px; padding: 0.25rem 0.8rem; }
+
+  .v9-pk-status {
+    padding: 0.42rem 0.62rem; border: 1px solid var(--border-subtle); border-radius: var(--radius-sm);
+    background: var(--bg-elevated); color: var(--text-secondary);
+    font-size: var(--ts-xs); line-height: 1.4; overflow-wrap: anywhere;
+  }
+  .v9-pk-status.is-error {
+    border-color: color-mix(in oklab, var(--status-danger, var(--v9-alert-brick)) 42%, transparent);
+    background: var(--status-err-bg, var(--bg-elevated));
+    color: var(--status-danger, var(--v9-alert-brick));
+  }
+
+  .v9-pk-list { display: flex; flex-direction: column; gap: 0.45rem; min-inline-size: 0; }
+  .v9-pk-empty {
+    margin: 0; padding: 0.6rem 0.72rem; border: 1px dashed var(--border-subtle);
+    border-radius: var(--radius-sm); background: var(--bg-elevated); color: var(--text-muted); font-size: var(--ts-xs);
+  }
+  .v9-pk-item, .v9-lease-item {
+    display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between;
+    gap: 0.5rem 0.75rem; padding: 0.56rem 0.72rem; border: 1px solid var(--border-subtle);
+    border-radius: var(--radius-sm); background: var(--bg-elevated); min-inline-size: 0;
+  }
+  .v9-pk-meta { display: flex; flex-direction: column; gap: 0.18rem; min-inline-size: 0; flex: 1 1 200px; }
+  .v9-pk-title { font-size: var(--ts-sm); font-weight: 600; color: var(--text-primary); overflow-wrap: anywhere; }
+  .v9-pk-sub {
+    font-family: var(--font-mono); font-variant-numeric: var(--font-nums);
+    font-size: var(--ts-xs); color: var(--text-muted); line-height: 1.35; overflow-wrap: anywhere;
+  }
+  .v9-pk-badges { display: inline-flex; flex-wrap: wrap; align-items: center; gap: 0.28rem; margin-block-start: 0.1rem; }
+  .v9-pk-badge {
+    display: inline-flex; align-items: center; padding: 0.1rem 0.44rem;
+    border: 1px solid var(--border-subtle); border-radius: var(--radius-pill, 999px);
+    background: var(--bg-surface); color: var(--text-secondary);
+    font-family: var(--font-mono); font-variant-numeric: var(--font-nums);
+    font-size: var(--ts-xs); font-weight: 600; line-height: 1.25; white-space: nowrap;
+  }
+  .v9-pk-actions {
+    display: inline-flex; flex-wrap: wrap; align-items: center; justify-content: flex-end; gap: 0.35rem; flex-shrink: 0;
+  }
+  .v9-pk-actions .v9-nav-btn, .v9-pk-lease-hdr .v9-nav-btn { min-block-size: 32px; padding: 0.2rem 0.62rem; }
+
+  .v9-btn-danger-outline {
+    border-color: color-mix(in oklab, var(--status-danger, var(--v9-alert-brick)) 48%, var(--border-strong));
+    background: var(--bg-surface); color: var(--status-danger, var(--v9-alert-brick));
+  }
+  .v9-btn-danger-outline:hover:not(:disabled) {
+    border-color: var(--status-danger, var(--v9-alert-brick));
+    background: var(--status-err-bg, var(--bg-elevated));
+    color: var(--status-danger, var(--v9-alert-brick));
+  }
+  .v9-btn-danger-outline:focus-visible, .v9-passkey-unlock-btn:focus-visible, .v9-passkey-cta:focus-visible {
+    outline: 2px solid var(--v9-accent-focus, var(--accent-primary)); outline-offset: 2px;
+  }
+
+  @media (max-width: 639px) {
+    .v9-passkey-unlock-btn, .v9-passkey-cta, .v9-pk-register-row .v9-input, .v9-pk-register-row .v9-nav-btn,
+    .v9-pk-actions .v9-nav-btn, .v9-pk-lease-hdr .v9-nav-btn { min-block-size: 44px; min-inline-size: 44px; }
+    .v9-pk-register-row .v9-nav-btn { inline-size: 100%; }
+    .v9-pk-actions { inline-size: 100%; justify-content: flex-start; }
+  }
+
+  @media (prefers-reduced-motion: reduce) {
+    .v9-passkeys-section *, #v9SettingsPasskeysMount *, .v9-passkey-unlock-btn, .v9-passkey-cta { transition: none; }
+  }
+
+  @media (forced-colors: active) {
+    .v9-pk-item, .v9-lease-item, .v9-pk-empty, .v9-pk-status, .v9-pk-badge { border: 1px solid CanvasText; }
+    .v9-btn-danger-outline { border-color: ButtonText; color: ButtonText; }
+    .v9-passkey-unlock-btn, .v9-passkey-cta { border: 1px solid ButtonText; }
+  }
+}

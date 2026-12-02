@@ -9,7 +9,7 @@ import json
 from pathlib import Path
 import re
 import shutil
-import threading
+import subprocess
 import time
 from typing import Any
 import urllib.request
@@ -21,10 +21,13 @@ from .hygiene import (
 )
 from .polyglot_index import refresh_polyglot_index
 from .polyglot_outline import build_polyglot_outline
+from .release_poller import (
+    GITHUB_REPO as _POLLER_GITHUB_REPO,
+    RELEASE_POLL_INTERVAL_SECONDS,
+    poll_release_metadata,
+)
 
-GITHUB_REPO = "github.com/FrankXLT/agy-nexus-mcp"
-_REFRESH_LOCK = threading.Lock()
-_REFRESH_IN_PROGRESS = False
+GITHUB_REPO = _POLLER_GITHUB_REPO
 
 _CACHE_SUMMARY: dict[str, Any] | None = None
 _CACHE_SUMMARY_TIME: float = 0.0
@@ -101,50 +104,59 @@ def _fetch_remote_version() -> str | None:
     return None
 
 
-def _cache_payload(tag: str | None) -> dict[str, Any]:
-    payload = {
-        "repo": GITHUB_REPO, "remote_version": tag, "latest_tag": tag,
-        "checked_at": time.time(), "status": "ok" if tag else "offline",
+def _compute_behind_by(installed: str, remote: str | None) -> tuple[bool, int]:
+    """Compare semver tuples and return (update_available, behind_by)."""
+    i_tup, r_tup = _parse_semver(installed), _parse_semver(remote)
+    if not r_tup or i_tup >= r_tup:
+        return False, 0
+    pad_len = max(len(i_tup), len(r_tup))
+    pi = i_tup + (0,) * (pad_len - len(i_tup))
+    pr = r_tup + (0,) * (pad_len - len(r_tup))
+    for iv, rv in zip(pi, pr):
+        if rv != iv:
+            return True, max(1, rv - iv)
+    return True, 1
+
+
+def get_github_version_info(
+    force_refresh: bool = False,
+    bg_dir: Path | None = None,
+    opt_out: bool | None = None,
+) -> dict[str, Any]:
+    """Retrieve latest GitHub release/contributor info with 6h conditional ETag caching and opt-out."""
+    eff_bg = bg_dir if bg_dir is not None else AGY_BG_DIR
+    repo_root = resolve_source_repo_root(__file__)
+    polled = poll_release_metadata(
+        bg_dir=eff_bg,
+        force_refresh=force_refresh,
+        opt_out=opt_out,
+        repo_root=repo_root,
+    )
+    remote_ver = polled.get("remote_version") or polled.get("latest_tag")
+    update_available, behind_by = _compute_behind_by(__version__, remote_ver)
+    latest_clean = str(remote_ver).strip().lstrip("vV") if remote_ver else None
+    return {
+        "ok": bool(polled.get("ok")),
+        "repo": polled.get("repo", GITHUB_REPO),
+        "installed_version": __version__,
+        "latest_version": latest_clean,
+        "remote_version": remote_ver,
+        "latest_tag": polled.get("latest_tag"),
+        "update_available": update_available,
+        "behind_by": behind_by,
+        "source": polled.get("source", ""),
+        "status": polled.get("status", "offline"),
+        "checked_at": polled.get("checked_at", time.time()),
+        "release_notes": polled.get("release_notes", ""),
+        "release_url": polled.get("release_url", ""),
+        "published_at": polled.get("published_at", ""),
+        "contributors": polled.get("contributors") or [],
+        "etag": polled.get("etag", ""),
+        "not_modified": bool(polled.get("not_modified", False)),
+        "notes_source": polled.get("notes_source", "changelog_fallback"),
+        "opt_out": bool(polled.get("opt_out", False)),
+        "poll_interval_seconds": int(polled.get("poll_interval_seconds", RELEASE_POLL_INTERVAL_SECONDS)),
     }
-    cache_path = AGY_BG_DIR / "github_release_cache.json"
-    try:
-        cache_path.parent.mkdir(parents=True, exist_ok=True)
-        cache_path.write_text(json.dumps(payload, indent=2), encoding="utf-8")
-    except Exception:
-        pass
-    return payload
-
-
-def _background_refresh() -> None:
-    global _REFRESH_IN_PROGRESS
-    with _REFRESH_LOCK:
-        if _REFRESH_IN_PROGRESS:
-            return
-        _REFRESH_IN_PROGRESS = True
-    try:
-        _cache_payload(_fetch_remote_version())
-    finally:
-        with _REFRESH_LOCK:
-            _REFRESH_IN_PROGRESS = False
-
-
-def get_github_version_info(force_refresh: bool = False) -> dict[str, Any]:
-    """Retrieve latest GitHub release/tag info with 1h file caching and non-blocking refresh."""
-    cache_path = AGY_BG_DIR / "github_release_cache.json"
-    if cache_path.is_file():
-        try:
-            cached = json.loads(cache_path.read_text(encoding="utf-8"))
-            age = time.time() - cached.get("checked_at", 0)
-            if age < 3600 and not force_refresh:
-                return cached
-            threading.Thread(target=_background_refresh, daemon=True).start()
-            return cached
-        except Exception:
-            pass
-    return _cache_payload(_fetch_remote_version())
-
-
-import subprocess
 
 
 def _get_git_dirty_files(repo_root: Path) -> set[str]:
@@ -315,18 +327,38 @@ def get_local_lsp_summary() -> dict[str, Any]:
     }
 
 
-def get_code_health_summary(force_refresh: bool = False) -> dict[str, Any]:
+def get_code_health_summary(
+    force_refresh: bool = False,
+    bg_dir: Path | None = None,
+    opt_out: bool | None = None,
+) -> dict[str, Any]:
     """Aggregate package health status with 60s in-memory caching."""
     global _CACHE_SUMMARY, _CACHE_SUMMARY_TIME
     now = time.time()
-    if not force_refresh and _CACHE_SUMMARY is not None and (now - _CACHE_SUMMARY_TIME) < _CACHE_TTL:
+    use_default_cache = bg_dir is None and opt_out is None
+    if not force_refresh and use_default_cache and _CACHE_SUMMARY is not None and (now - _CACHE_SUMMARY_TIME) < _CACHE_TTL:
         return _CACHE_SUMMARY
 
-    gh_info = get_github_version_info(force_refresh=force_refresh)
+    gh_info = get_github_version_info(force_refresh=force_refresh, bg_dir=bg_dir, opt_out=opt_out)
     remote_ver = gh_info.get("remote_version") or gh_info.get("latest_tag")
     version_comp = compare_versions(__version__, remote_ver)
-    version_comp["repo"] = gh_info.get("repo", GITHUB_REPO)
-    version_comp["checked_at"] = gh_info.get("checked_at", now)
+    version_comp.update({
+        "repo": gh_info.get("repo", GITHUB_REPO),
+        "checked_at": gh_info.get("checked_at", now),
+        "installed_version": gh_info.get("installed_version", __version__),
+        "latest_version": gh_info.get("latest_version"),
+        "update_available": bool(gh_info.get("update_available", False)),
+        "behind_by": int(gh_info.get("behind_by", 0)),
+        "source": gh_info.get("source", ""),
+        "release_notes": gh_info.get("release_notes", ""),
+        "release_url": gh_info.get("release_url", ""),
+        "published_at": gh_info.get("published_at", ""),
+        "contributors": gh_info.get("contributors") or [],
+        "not_modified": bool(gh_info.get("not_modified", False)),
+        "notes_source": gh_info.get("notes_source", "changelog_fallback"),
+        "opt_out": bool(gh_info.get("opt_out", False)),
+        "poll_interval_seconds": int(gh_info.get("poll_interval_seconds", RELEASE_POLL_INTERVAL_SECONDS)),
+    })
 
     mod_hyg = get_modular_hygiene_summary()
     poly_health = get_polyglot_health_summary()
@@ -338,6 +370,16 @@ def get_code_health_summary(force_refresh: bool = False) -> dict[str, Any]:
         "local_lsp": get_local_lsp_summary(),
         "timestamp": now,
     }
-    _CACHE_SUMMARY = summary
-    _CACHE_SUMMARY_TIME = now
+    if use_default_cache:
+        _CACHE_SUMMARY = summary
+        _CACHE_SUMMARY_TIME = now
     return summary
+
+
+def build_code_health_summary(
+    force_refresh: bool = False,
+    bg_dir: Path | None = None,
+    opt_out: bool | None = None,
+) -> dict[str, Any]:
+    """Alias for get_code_health_summary supporting explicit bg_dir and opt_out parameters."""
+    return get_code_health_summary(force_refresh=force_refresh, bg_dir=bg_dir, opt_out=opt_out)

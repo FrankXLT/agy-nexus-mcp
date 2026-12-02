@@ -7,13 +7,23 @@ Prior-Session Retirement, and Wave Complete Receipts (`WF-01`, `WF-02`, `WF-11`)
 from __future__ import annotations
 
 from pathlib import Path
+import re
 import sqlite3
 import subprocess
 from typing import Any
 
+from agy_nexus.ast_slicer import parse_symbol_selector, verify_symbol_reference
 import agy_nexus.config as cfg
+from agy_nexus.git_bounds import normalize_gotchas
 from agy_nexus.retirement import is_session_retired, record_session_retirement
 from agy_nexus.session_status import check_uncommitted_work, count_open_task_items
+
+_LINE_SPAN_RE = re.compile(r"^L\d+(?:-L?\d+)?$")
+_TEXT_PTR_RE = re.compile(
+    r"(?:(?:polyglot|praxis):symbol:|symbol:)?([A-Za-z0-9_./\\-]+\.[A-Za-z0-9_]+)#([A-Za-z_][A-Za-z0-9_.]*)"
+    r"(?:\s*(?:@|#|:|[\(\[])\s*(?:(?:body_ast_hash|ast_hash|symbol_hash|hash)\s*[:=]\s*)?|\s+(?:body_ast_hash|ast_hash|symbol_hash|hash)\s*[:=]\s*)"
+    r"([0-9a-fA-F]{8,64})(?=[^0-9a-fA-F]|$)"
+)
 
 
 def _lookup_step_count(conv_id: str, db_file: Path | None = None) -> int:
@@ -137,14 +147,38 @@ def build_claim_warnings(workspace: str, conversation_id: str, brain_dir: Path |
     return out
 
 
+def _extract_git_bounds(ticket: dict[str, Any]) -> dict[str, Any]:
+    """Extract git_bounds dict or synthesize from top-level SHA/diff fields on ticket."""
+    raw_gb = ticket.get("git_bounds")
+    if isinstance(raw_gb, dict) and raw_gb:
+        return dict(raw_gb)
+    keys = ("head_sha_before", "head_sha_after", "authored_added", "authored_deleted")
+    if any(k in ticket and ticket.get(k) not in (None, "") for k in keys):
+        return {
+            "head_sha_before": str(ticket.get("head_sha_before") or ""),
+            "head_sha_after": str(ticket.get("head_sha_after") or ""),
+            "authored_added": int(ticket.get("authored_added") or 0),
+            "authored_deleted": int(ticket.get("authored_deleted") or 0),
+        }
+    return {}
+
+
 def build_wave_complete_receipt(
-    handoff_id: str,
-    ticket: dict[str, Any],
+    ticket: dict[str, Any] | str,
+    gotchas: str | dict[str, Any] = "",
     *,
+    handoff_id: str = "",
     conversation_id: str = "",
 ) -> dict[str, Any]:
-    """Format concise `🏁 Wave Complete` receipt with live pools, Gemini API Budget, and Next Up guidance."""
-    eff_cid = (conversation_id or str(ticket.get("claimed_by_conversation_id") or ticket.get("target_conversation_id") or "")).strip()
+    """Format concise `🏁 Wave Complete` receipt with pools, API budget, git bounds, gotchas, and Next Up."""
+    if isinstance(ticket, dict):
+        eff_ticket, eff_gotchas_raw = ticket, (gotchas if isinstance(gotchas, str) else "")
+        eff_hid = (handoff_id or str(eff_ticket.get("handoff_id") or "")).strip()
+    else:
+        eff_ticket = gotchas if isinstance(gotchas, dict) else {}
+        eff_hid = (str(ticket or "") or handoff_id or str(eff_ticket.get("handoff_id") or "")).strip()
+        eff_gotchas_raw = ""
+    eff_cid = (conversation_id or str(eff_ticket.get("claimed_by_conversation_id") or eff_ticket.get("target_conversation_id") or "")).strip()
     steps = _lookup_step_count(eff_cid)
     g_pct: float | None = None
     p_pct: float | None = None
@@ -166,8 +200,10 @@ def build_wave_complete_receipt(
     except Exception:
         pass
 
-    wave_lbl = str(ticket.get("wave_label") or "").strip()
-    hid_lbl = f"{handoff_id} ({wave_lbl})" if wave_lbl else handoff_id
+    final_gotchas = normalize_gotchas(eff_gotchas_raw.strip() or str(eff_ticket.get("gotchas") or ""))
+    git_bounds = _extract_git_bounds(eff_ticket)
+    wave_lbl = str(eff_ticket.get("wave_label") or "").strip()
+    hid_lbl = f"{eff_hid} ({wave_lbl})" if (eff_hid and wave_lbl) else (eff_hid or wave_lbl)
     g_txt = f"{g_pct:.0f}% weekly" if g_pct is not None else "n/a"
     p_txt = f"{p_pct:.0f}% weekly" if p_pct is not None else "n/a"
     next_up = (
@@ -175,17 +211,72 @@ def build_wave_complete_receipt(
         if steps >= 220
         else f"Stay in current IDE chat (Environment: Local, {steps} steps) or check Nexus Server for next Wave."
     )
-    summary = (
-        f"🏁 Wave Complete — {hid_lbl} · {steps} steps\n"
-        f"- Gemini IDE Pool: {g_txt} · Partner IDE Pool: {p_txt} · Gemini API Budget: {api_str}\n"
-        f"👉 Next Up: {next_up}"
-    )
+    lines = [
+        f"🏁 Wave Complete — {hid_lbl} · {steps} steps" if hid_lbl else f"🏁 Wave Complete · {steps} steps",
+        f"- Gemini IDE Pool: {g_txt} · Partner IDE Pool: {p_txt} · Gemini API Budget: {api_str}",
+    ]
+    sha_b = str(git_bounds.get("head_sha_before") or "").strip()
+    sha_a = str(git_bounds.get("head_sha_after") or "").strip()
+    added, deleted = int(git_bounds.get("authored_added") or 0), int(git_bounds.get("authored_deleted") or 0)
+    if sha_b or sha_a or added or deleted:
+        sha_span = f" ({sha_b[:7]}..{sha_a[:7]})" if (sha_b and sha_a) else (f" ({(sha_b or sha_a)[:7]})" if (sha_b or sha_a) else "")
+        lines.append(f"- Git bounds: +{added}/-{deleted}{sha_span}")
+    if final_gotchas:
+        g_lines = final_gotchas.splitlines()
+        lines.append(f"- Gotchas: {g_lines[0]}" if len(g_lines) == 1 else "- Gotchas:\n" + "\n".join(f"  - {ln}" for ln in g_lines))
+    lines.append(f"👉 Next Up: {next_up}")
     return {
-        "summary": summary,
-        "steps": steps,
-        "wave_label": wave_lbl,
-        "gemini_ide_pool_weekly_pct": g_pct,
-        "partner_ide_pool_weekly_pct": p_pct,
-        "gemini_api_budget": api_str,
-        "next_up": next_up,
+        "summary": "\n".join(lines), "steps": steps, "wave_label": wave_lbl,
+        "gemini_ide_pool_weekly_pct": g_pct, "partner_ide_pool_weekly_pct": p_pct,
+        "gemini_api_budget": api_str, "next_up": next_up,
+        "git_bounds": git_bounds, "gotchas": final_gotchas,
     }
+
+
+def _collect_symbol_pointers(ticket: dict[str, Any]) -> list[tuple[str, str, str]]:
+    """Collect deduplicated (path, symbol, expected_hash) tuples from ticket references, notes, and target_files."""
+    ptrs: list[tuple[str, str, str]] = []
+    seen: set[tuple[str, str, str]] = set()
+
+    def _add(path: str, sym: str, h: str) -> None:
+        p = re.sub(r"^(?:\./)+", "", path.split("#", 1)[0].strip()).lstrip("/")
+        s, hx = sym.strip(), h.strip().lower()
+        if p and s and not _LINE_SPAN_RE.match(s) and (p, s, hx) not in seen:
+            seen.add((p, s, hx))
+            ptrs.append((p, s, hx))
+
+    for key, require_hash in (("references", False), ("notes", True), ("target_files", True)):
+        raw_val = ticket.get(key)
+        items = raw_val if isinstance(raw_val, list) else ([raw_val] if (require_hash and isinstance(raw_val, str)) else [])
+        for entry in items:
+            if isinstance(entry, dict):
+                hx = str(entry.get("body_ast_hash") or entry.get("ast_hash") or entry.get("symbol_hash") or entry.get("expected_hash") or entry.get("hash") or "").strip()
+                if require_hash and not hx:
+                    continue
+                raw_p = str(entry.get("path_span") or entry.get("file") or entry.get("path") or entry.get("file_path") or entry.get("subpath") or entry.get("span") or "").strip()
+                raw_s = str(entry.get("symbol") or entry.get("symbol_name") or entry.get("name") or "").strip()
+                p, s = parse_symbol_selector(raw_p, raw_s) if raw_p else (parse_symbol_selector(raw_s, "") if raw_s else ("", ""))
+                _add(p, s, hx)
+            elif isinstance(entry, str):
+                for m in _TEXT_PTR_RE.finditer(entry):
+                    _add(m.group(1), m.group(2), m.group(3))
+    return ptrs
+
+
+def validate_handoff_symbol_pointers(ticket: dict[str, Any], workspace_path: str = "") -> list[dict[str, Any]]:
+    """Verify handoff symbol pointers against workspace_path and return compact staleness records."""
+    ptrs = _collect_symbol_pointers(ticket) if isinstance(ticket, dict) else []
+    if not ptrs:
+        return []
+    raw_ws = (workspace_path or str(ticket.get("claimed_workspace_path") or ticket.get("workspace_path") or ticket.get("workspace") or "")).strip()
+    if raw_ws.startswith("file://"):
+        raw_ws = raw_ws[7:]
+    ws_dir = Path(raw_ws) if raw_ws else None
+    ws_ok = bool(ws_dir and ws_dir.is_dir())
+    out: list[dict[str, Any]] = []
+    for rel_path, sym, exp_hash in ptrs:
+        res = verify_symbol_reference(ws_dir, rel_path, sym, exp_hash) if (ws_ok and ws_dir is not None) else {}
+        status = str(res.get("status") or "UNVERIFIED")
+        is_stale = bool(res.get("stale")) or status in ("STALE SYMBOL", "SYMBOL_MISSING")
+        out.append({"path": rel_path, "symbol": sym, "status": status, "stale": is_stale, "stale_label": "[STALE SYMBOL]" if is_stale else ""})
+    return out

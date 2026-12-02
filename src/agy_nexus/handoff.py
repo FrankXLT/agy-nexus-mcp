@@ -1,7 +1,5 @@
 #!/usr/bin/env python3
-"""
-agy_nexus.handoff — Research Handoff Synthesis, Repo-Slugged Queueing & Headless Wakeup Tool.
-"""
+"""agy_nexus.handoff — Research Handoff Synthesis, Repo-Slugged Queueing & Headless Wakeup Tool."""
 from __future__ import annotations
 
 from datetime import datetime, timezone
@@ -23,6 +21,7 @@ from agy_nexus.praxis_guards import maybe_retire_prior_clean_session
 from agy_nexus.routing import _resolve_session_identifier, _resolve_target_session_for_handoff, _session_matches_repo_hint
 from agy_nexus.retirement import build_suggested_actions, get_closeout_directives, is_closeout_intent, is_session_retired, record_session_retirement
 from agy_nexus.run_advisor import attach_recommended_setup
+from agy_nexus.session_leases import is_lease_token, lease_error_json, maybe_attach_handoff_lease
 from agy_nexus.session_status import _get_selected_session_quick_status, check_context_exceeded, check_inflight_handoff_mutex, evaluate_rollover_posture, extract_prior_session_baton
 from agy_nexus.target_resolver import _USER_BODY_END, _USER_BODY_START, apply_global_scope_isolation, extract_markdown_heading as _extract_markdown_heading, infer_workspace_and_project as _infer_workspace_and_project, post_host_bridge as _post_bridge, resolve_handoff_target, unwrap_staged_handoff_markdown as _unwrap_staged_handoff_markdown
 from agy_nexus.telemetry_scanner import get_active_mainchat_model, get_live_quota_and_pool_status
@@ -30,12 +29,7 @@ from agy_nexus.workflow_baseline import evaluate_handoff_quality  # noqa: F401
 from agy_nexus.workflow_gate import validate_handoff_workflow_gates
 from agy_nexus.workflows import stage_quarantine_handoff
 
-MODE_MAPPING = {
-    "feature_update": "feature_update", "new_project": "new_project",
-    "bug_or_visual_fix": "bug_or_visual_fix", "release_closeout": "release_closeout",
-    "intent": "feature_update", "visual_critique": "bug_or_visual_fix",
-    "surgical_audit": "bug_or_visual_fix", "closeout": "release_closeout",
-}
+MODE_MAPPING = {"feature_update": "feature_update", "new_project": "new_project", "bug_or_visual_fix": "bug_or_visual_fix", "release_closeout": "release_closeout", "intent": "feature_update", "visual_critique": "bug_or_visual_fix", "surgical_audit": "bug_or_visual_fix", "closeout": "release_closeout"}
 
 
 def _compose_handoff_document(
@@ -175,6 +169,8 @@ def _run_headless_new_session(ctx: dict[str, Any]) -> str:
     for k_opt, v_opt in (("wave_label", ctx.get("wave_label")), ("retired_prior_session", ctx.get("retired_prior_session")), ("retire_skipped_reason", ctx.get("retire_skipped_reason")), ("retire_after_closeout", defer_retire), ("coerced_from_fast", bool(ctx.get("coerced_from_fast"))), ("execution_mode_advisory", ctx["execution_mode_advisory"]), ("size_warning", ctx["size_warning"]), ("handoff_advisory", ctx.get("handoff_advisory"))):
         if v_opt:
             out[k_opt] = v_opt
+    if pinned_pid and new_conv_id:
+        maybe_attach_handoff_lease(out, project_id=pinned_pid, project_name=pinned_pname, session_id=new_conv_id, handoff_id=hid, lease_hours=int(ctx.get("lease_hours") or 0))
     return json.dumps(out, indent=2)
 
 
@@ -281,6 +277,8 @@ def _run_headless_existing_session(ctx: dict[str, Any]) -> str:
     for k_opt, v_opt in (("wave_label", ctx.get("wave_label")), ("retire_after_closeout", defer_retire), ("coerced_from_fast", bool(ctx.get("coerced_from_fast"))), ("execution_mode_advisory", ctx["execution_mode_advisory"]), ("concurrent_writer_warning", warn_multi), ("size_warning", ctx["size_warning"]), ("handoff_advisory", ctx.get("handoff_advisory"))):
         if v_opt:
             out[k_opt] = v_opt
+    if eff_pid and conv_id:
+        maybe_attach_handoff_lease(out, project_id=eff_pid, project_name=eff_pname, session_id=conv_id, handoff_id=hid, lease_hours=int(ctx.get("lease_hours") or 0))
     return json.dumps(out, indent=2)
 
 
@@ -317,6 +315,8 @@ def _stage_or_run_existing_session(conv_id: str, routing_reason: str, base_ctx: 
         if base_ctx.get("cross_lane_staged"):
             out_local["cross_lane_staged"] = True
             out_local["caller_project"] = base_ctx.get("caller_project", "")
+        if eff_pid and conv_id:
+            maybe_attach_handoff_lease(out_local, project_id=eff_pid, project_name=eff_pname, session_id=conv_id, handoff_id=hid, lease_hours=int(base_ctx.get("lease_hours") or 0))
         return json.dumps(out_local, indent=2)
     return _run_headless_existing_session({**base_ctx, "conv_id": conv_id, "conv_title": conv_title, "eff_ws": eff_conv_ws, "handoff_file": handoff_file, "write_mode": write_mode, "other_writers": other_writers, "sess_mode": sess_mode, "routing_reason": routing_reason, "ticket": ticket})
 
@@ -389,12 +389,7 @@ def _hydrate_resume_staged(
 
 
 def _snapshot_session_state() -> tuple[str, str, list[str], str]:
-    return (
-        str(SESSION_STATE.get("selected_session") or ""),
-        str(SESSION_STATE.get("selected_workspace") or ""),
-        list(SESSION_STATE.get("selected_workspace_uris") or []),
-        str(SESSION_STATE.get("selected_project") or ""),
-    )
+    return (str(SESSION_STATE.get("selected_session") or ""), str(SESSION_STATE.get("selected_workspace") or ""), list(SESSION_STATE.get("selected_workspace_uris") or []), str(SESSION_STATE.get("selected_project") or ""))
 
 
 def _abort_handoff(snap: tuple[str, str, list[str], str], payload: dict[str, Any]) -> str:
@@ -411,10 +406,12 @@ def send_handoff_and_resume(
     workspace_path: str = "", handoff_id: str = "", supersede_handoff_id: str = "", append_to_existing: bool = False,
     enforce_modular_hygiene: bool = True, activate_skills: str = "", target_agent_role: str = "",
     customization_edit_scope: str = "none", session_continuity: str = "auto", retire_session: bool = False,
-    workflow_ids: str = "", workflow_delta: str = "auto", user_terms: str = "", caller_project: str = "", wave_label: str = "", spoken_passphrase: str = "",
+    workflow_ids: str = "", workflow_delta: str = "auto", user_terms: str = "", caller_project: str = "", wave_label: str = "", spoken_passphrase: str = "", lease_hours: int = 0,
 ) -> str:
-    """Stage/wake handoff: bind caller_project (home lane), wave_label, WF-XX, delta, and terms."""
+    """Stage/wake handoff with home-lane, wave, and workflow gates."""
     caller_gave_ws, eff_project_arg = bool((workspace_path or "").strip()), (project_name or repo_hint).strip()
+    if is_lease_token(spoken_passphrase): return lease_error_json("LEASE_SCOPE_MISMATCH", "Scoped nxl_ leases cannot authorize send_handoff_and_resume.")
+    if isinstance(lease_hours, bool) or lease_hours not in (0, 1, 2, 4, 8, 12): return lease_error_json("INVALID_LEASE_DURATION", "lease_hours must be 0, 1, 2, 4, 8, or 12.")
     if not is_unlocked(spoken_passphrase):
         if ALLOW_LOCKED_STAGING and not resume_headless and not create_new_session and not create_new_project:
             return _compact_json(stage_quarantine_handoff(bg_dir=cfg.AGY_BG_DIR, research_markdown=research_markdown, session_title=session_title, project_name=eff_project_arg, workspace_path=workspace_path))
@@ -489,7 +486,7 @@ def send_handoff_and_resume(
     ret_prior_cid, ret_skip_note = maybe_retire_prior_clean_session(rollover_ref_cid, active_ws, cfg.AGY_BRAIN_DIR, retire_session=retire_session, create_new_session=create_new_session, defer_retire=retire_after_closeout)
     title_clean, wave_clean = (session_title.strip() or _extract_markdown_heading(body_clean) or "Gemini Research Handoff"), str(wave_label or "").strip()[:80]
     doc = _compose_handoff_document(ts_now=ts_now, eff_exec_mode=eff_exec_mode, eff_handoff_mode=eff_handoff_mode, allow_chained_publish=allow_chained_publish, model=model, effort=effort, apply_hygiene=apply_hygiene, body_clean=body_clean, baton_block=baton_block, activate_skills=activate_skills, target_agent_role=target_agent_role, edit_scope_clean=edit_scope_clean, active_ws=active_ws, retire_session=eff_retire_in_place, is_closeout=is_close, conv_id=conv_id, retire_after_closeout=retire_after_closeout, workflow_block=wf_gate["workflow_block"])
-    base_ctx = {"title_clean": title_clean, "wave_label": wave_clean, "retired_prior_session": ret_prior_cid, "retire_skipped_reason": ret_skip_note, "body_clean": body_clean, "eff_ws": eff_ws, "eff_pid": eff_pid, "eff_pname": eff_pname, "repo_slug": repo_slug, "target_exists": tgt["target_exists"], "create_new_project": create_new_project, "default_branch": eff_branch, "doc": doc, "ts_now": ts_now, "model": model, "effort": effort, "eff_exec_mode": eff_exec_mode, "eff_handoff_mode": eff_handoff_mode, "workflow_ids": wf_gate["workflow_ids"], "workflow_delta": wf_gate["eff_delta"], "allow_chained_publish": allow_chained_publish, "apply_hygiene": apply_hygiene, "use_worktree": use_worktree, "baton_block": baton_block, "resumed_ticket_id": resumed_ticket_id, "auto_rollover_from": auto_rollover_from, "supersede_handoff_id": supersede_handoff_id, "append_to_existing": append_to_existing, "is_resume_staged": is_resume_staged, "execution_mode_advisory": execution_mode_advisory, "size_warning": size_warning, "handoff_advisory": handoff_advisory, "retire_session": eff_retire_in_place, "retire_after_closeout": retire_after_closeout, "coerced_from_fast": coerced_from_fast, "cross_lane_staged": bool(guard.get("cross_lane")), "caller_project": str(guard.get("caller_project") or caller_project)}
+    base_ctx = {"title_clean": title_clean, "wave_label": wave_clean, "retired_prior_session": ret_prior_cid, "retire_skipped_reason": ret_skip_note, "body_clean": body_clean, "eff_ws": eff_ws, "eff_pid": eff_pid, "eff_pname": eff_pname, "repo_slug": repo_slug, "target_exists": tgt["target_exists"], "create_new_project": create_new_project, "default_branch": eff_branch, "doc": doc, "ts_now": ts_now, "model": model, "effort": effort, "eff_exec_mode": eff_exec_mode, "eff_handoff_mode": eff_handoff_mode, "workflow_ids": wf_gate["workflow_ids"], "workflow_delta": wf_gate["eff_delta"], "allow_chained_publish": allow_chained_publish, "apply_hygiene": apply_hygiene, "use_worktree": use_worktree, "baton_block": baton_block, "resumed_ticket_id": resumed_ticket_id, "auto_rollover_from": auto_rollover_from, "supersede_handoff_id": supersede_handoff_id, "append_to_existing": append_to_existing, "is_resume_staged": is_resume_staged, "execution_mode_advisory": execution_mode_advisory, "size_warning": size_warning, "handoff_advisory": handoff_advisory, "retire_session": eff_retire_in_place, "retire_after_closeout": retire_after_closeout, "coerced_from_fast": coerced_from_fast, "cross_lane_staged": bool(guard.get("cross_lane")), "caller_project": str(guard.get("caller_project") or caller_project), "lease_hours": lease_hours}
     if not conv_id:
         return _run_headless_new_session(base_ctx) if resume_headless else _stage_new_chat_handoff(base_ctx)
     return _stage_or_run_existing_session(conv_id, routing_reason, base_ctx, force_interrupt, resume_headless, active_ws)

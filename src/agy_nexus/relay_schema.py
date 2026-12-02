@@ -28,11 +28,15 @@ MAX_NUGGET_LINES = 25
 MAX_NUGGET_BYTES = 1536
 MAX_REFERENCES = 16
 MAX_STATUS_BOARD_CHARS = 240
+MAX_SYMBOL_CHARS = 160
 
 _AREA_RE = re.compile(r"^[a-z0-9][a-z0-9-]{0,31}$")
 _PROSE_EXT_RE = re.compile(r"(?<![0-9])\.[A-Za-z][A-Za-z0-9]{0,15}\b|\.[0-9]*[A-Za-z][A-Za-z0-9]{0,15}\b")
 _REPO_COMMIT_RE = re.compile(r"^[A-Za-z0-9_.-]+@[0-9a-fA-F]{7,40}$")
-_PATH_SPAN_RE = re.compile(r"^[^#\s]+#L\d+(?:-L?\d+)?$")
+_PATH_SPAN_RE = re.compile(r"^[^#\s]+#L([1-9]\d*)(?:-L?([1-9]\d*))?$")
+_PLAIN_PATH_RE = re.compile(r"^[^#\s]+$")
+_LINE_SPAN_FRAG_RE = re.compile(r"^L\d+(?:-L?\d+)?$")
+_AST_HASH_RE = re.compile(r"^[0-9a-fA-F]{8,64}$")
 _SESSION_ID_RE = re.compile(r"^[A-Za-z0-9][A-Za-z0-9_.-]{2,79}$")
 
 
@@ -43,63 +47,48 @@ def schema_error(field: str, error: str) -> dict[str, Any]:
 
 def validate_session_id(session_id: Any) -> tuple[str, dict[str, Any] | None]:
     """Validate optional session_id provenance token against _SESSION_ID_RE."""
-    if session_id is None or session_id == "":
-        return "", None
-    if not isinstance(session_id, str):
-        return "", schema_error("session_id", "session_id must be a string")
+    if session_id is None or session_id == "": return "", None
+    if not isinstance(session_id, str): return "", schema_error("session_id", "session_id must be a string")
     clean = session_id.strip()
-    if not clean:
-        return "", None
-    if not _SESSION_ID_RE.match(clean):
-        return "", schema_error("session_id", "session_id contains invalid characters or length")
+    if not clean: return "", None
+    if not _SESSION_ID_RE.match(clean): return "", schema_error("session_id", "session_id contains invalid characters or length")
     return clean, None
 
 
 def validate_kind(kind: Any) -> tuple[str | None, dict[str, Any] | None]:
     """Validate and uppercase-normalize message kind against VALID_KINDS."""
-    if not isinstance(kind, str):
-        return None, schema_error("kind", f"kind must be one of {VALID_KINDS}")
+    if not isinstance(kind, str): return None, schema_error("kind", f"kind must be one of {VALID_KINDS}")
     clean = kind.strip().upper()
-    if clean not in VALID_KINDS:
-        return None, schema_error("kind", f"kind must be one of {VALID_KINDS}, got {kind!r}")
+    if clean not in VALID_KINDS: return None, schema_error("kind", f"kind must be one of {VALID_KINDS}, got {kind!r}")
     return clean, None
 
 
 def validate_area(area: Any) -> tuple[str | None, dict[str, Any] | None]:
     """Normalize and validate lowercase hyphenated area identifier (1-32 chars)."""
-    if not isinstance(area, str):
-        return None, schema_error("area", "area must be a non-empty string")
+    if not isinstance(area, str): return None, schema_error("area", "area must be a non-empty string")
     norm = re.sub(r"[ _]+", "-", area.strip().lower()).strip("-")
-    if not _AREA_RE.match(norm):
-        return None, schema_error("area", "area must match ^[a-z0-9][a-z0-9-]{0,31}$")
+    if not _AREA_RE.match(norm): return None, schema_error("area", "area must match ^[a-z0-9][a-z0-9-]{0,31}$")
     return norm, None
 
 
 def validate_summary(summary: Any) -> tuple[str | None, dict[str, Any] | None]:
     """Normalize whitespace and enforce 1..70 char header summary length."""
-    if not isinstance(summary, str):
-        return None, schema_error("summary", "summary must be a non-empty string")
+    if not isinstance(summary, str): return None, schema_error("summary", "summary must be a non-empty string")
     clean = re.sub(r"\s+", " ", summary).strip()
-    if not clean or len(clean) > MAX_SUMMARY_CHARS:
-        return None, schema_error("summary", f"summary must be 1..{MAX_SUMMARY_CHARS} characters (got {len(clean)})")
+    if not clean or len(clean) > MAX_SUMMARY_CHARS: return None, schema_error("summary", f"summary must be 1..{MAX_SUMMARY_CHARS} characters (got {len(clean)})")
     return clean, None
 
 
 def validate_affects(affects: Any) -> tuple[list[str] | None, dict[str, Any] | None]:
     """Parse list, JSON list string, or CSV string of affected subsystem tags."""
-    if affects is None or affects == [] or affects == "":
-        return [], None
+    if affects is None or affects == [] or affects == "": return [], None
     if isinstance(affects, str):
         raw = affects.strip()
-        if not raw:
-            return [], None
+        if not raw: return [], None
         if raw.startswith("["):
-            try:
-                parsed = json.loads(raw)
-            except Exception as exc:
-                return None, schema_error("affects", f"Invalid JSON list in affects: {exc}")
-            if not isinstance(parsed, list):
-                return None, schema_error("affects", "affects JSON value must be a list")
+            try: parsed = json.loads(raw)
+            except Exception as exc: return None, schema_error("affects", f"Invalid JSON list in affects: {exc}")
+            if not isinstance(parsed, list): return None, schema_error("affects", "affects JSON value must be a list")
             items = parsed
         else:
             items = [part.strip() for part in raw.split(",") if part.strip()]
@@ -110,109 +99,135 @@ def validate_affects(affects: Any) -> tuple[list[str] | None, dict[str, Any] | N
 
     tokens: list[str] = []
     for item in items:
-        if not isinstance(item, str):
-            return None, schema_error("affects", "Each affects item must be a string")
+        if not isinstance(item, str): return None, schema_error("affects", "Each affects item must be a string")
         tok = item.strip().lower()
-        if not tok:
-            continue
-        if tok not in VALID_AFFECTS:
-            return None, schema_error("affects", f"Invalid affects token {tok!r}; allowed: {VALID_AFFECTS}")
-        if tok not in tokens:
-            tokens.append(tok)
+        if not tok: continue
+        if tok not in VALID_AFFECTS: return None, schema_error("affects", f"Invalid affects token {tok!r}; allowed: {VALID_AFFECTS}")
+        if tok not in tokens: tokens.append(tok)
     return tokens, None
 
 
 def validate_what_and_why(what_and_why: Any) -> tuple[str | None, dict[str, Any] | None]:
     """Validate required everyday-language prose without paths, .ext tokens, or fenced code."""
-    if not isinstance(what_and_why, str):
-        return None, schema_error("what_and_why", "what_and_why must be a non-empty string")
+    if not isinstance(what_and_why, str): return None, schema_error("what_and_why", "what_and_why must be a non-empty string")
     clean = what_and_why.strip()
-    if not clean:
-        return None, schema_error("what_and_why", "what_and_why is required and cannot be empty")
-    if len(clean) > MAX_PROSE_CHARS:
-        return None, schema_error("what_and_why", f"what_and_why exceeds {MAX_PROSE_CHARS} characters ({len(clean)})")
-    if "```" in clean or "~~~" in clean:
-        return None, schema_error("what_and_why", "what_and_why must not contain fenced code blocks")
-    if "/" in clean or "\\" in clean:
-        return None, schema_error("what_and_why", "what_and_why must use everyday prose without path or URL slashes")
+    if not clean: return None, schema_error("what_and_why", "what_and_why is required and cannot be empty")
+    if len(clean) > MAX_PROSE_CHARS: return None, schema_error("what_and_why", f"what_and_why exceeds {MAX_PROSE_CHARS} characters ({len(clean)})")
+    if "```" in clean or "~~~" in clean: return None, schema_error("what_and_why", "what_and_why must not contain fenced code blocks")
+    if "/" in clean or "\\" in clean: return None, schema_error("what_and_why", "what_and_why must use everyday prose without path or URL slashes")
     ext_hit = _PROSE_EXT_RE.search(clean)
-    if ext_hit:
-        return None, schema_error("what_and_why", f"what_and_why must not contain file/code token {ext_hit.group(0)!r}")
+    if ext_hit: return None, schema_error("what_and_why", f"what_and_why must not contain file/code token {ext_hit.group(0)!r}")
     return clean, None
 
 
 def validate_technical_nugget(technical_nugget: Any) -> tuple[str | None, dict[str, Any] | None]:
     """Validate optional compact technical snippet (<= 25 lines and <= 1536 UTF-8 bytes)."""
-    if technical_nugget is None:
-        return "", None
-    if not isinstance(technical_nugget, str):
-        return None, schema_error("technical_nugget", "technical_nugget must be a string")
+    if technical_nugget is None: return "", None
+    if not isinstance(technical_nugget, str): return None, schema_error("technical_nugget", "technical_nugget must be a string")
     clean = technical_nugget.strip()
-    if not clean:
-        return "", None
+    if not clean: return "", None
     line_count = len(clean.splitlines())
-    if line_count > MAX_NUGGET_LINES:
-        return None, schema_error("technical_nugget", f"technical_nugget exceeds {MAX_NUGGET_LINES} lines ({line_count})")
+    if line_count > MAX_NUGGET_LINES: return None, schema_error("technical_nugget", f"technical_nugget exceeds {MAX_NUGGET_LINES} lines ({line_count})")
     byte_count = len(clean.encode("utf-8"))
-    if byte_count > MAX_NUGGET_BYTES:
-        return None, schema_error("technical_nugget", f"technical_nugget exceeds {MAX_NUGGET_BYTES} UTF-8 bytes ({byte_count})")
+    if byte_count > MAX_NUGGET_BYTES: return None, schema_error("technical_nugget", f"technical_nugget exceeds {MAX_NUGGET_BYTES} UTF-8 bytes ({byte_count})")
     return clean, None
+
+
+def _is_clean_single_line(val: Any) -> bool:
+    """Return True if val is a string free of control characters and fenced code."""
+    return isinstance(val, str) and "```" not in val and "~~~" not in val and not any(ord(c) < 32 or ord(c) == 127 for c in val)
+
+
+def _is_safe_rel_ref_path(path_str: str) -> bool:
+    """Return True if path_str is a safe workspace-relative reference path."""
+    return bool(_PLAIN_PATH_RE.match(path_str)) and not path_str.startswith(("/", "\\")) and "\\" not in path_str and "://" not in path_str and ".." not in Path(path_str).parts
+
+
+def _resolve_ref_span_and_symbol(idx: int, item: dict[str, Any]) -> tuple[str | None, str, dict[str, Any] | None]:
+    """Validate path_span and optional symbol (including path#sym shorthand when path_span is omitted)."""
+    raw_sym, sym_clean = item.get("symbol"), ""
+    if raw_sym not in (None, ""):
+        if not _is_clean_single_line(raw_sym): return None, "", schema_error("references", f"references[{idx}].symbol must be a single-line string without control chars or fenced code")
+        sym_clean = raw_sym.strip()
+        if not sym_clean or len(sym_clean) > MAX_SYMBOL_CHARS: return None, "", schema_error("references", f"references[{idx}].symbol must be 1..{MAX_SYMBOL_CHARS} chars")
+
+    raw_span = next((item[k] for k in ("path_span", "path", "span") if item.get(k) not in (None, "")), None)
+    if raw_span is not None:
+        if not _is_clean_single_line(raw_span): return None, "", schema_error("references", f"references[{idx}].path_span must be a single-line string")
+        span_clean = raw_span.strip()
+        if sym_clean and (_LINE_SPAN_FRAG_RE.match(sym_clean) or sym_clean.startswith("#") or sym_clean.lower().startswith(("polyglot:symbol:", "praxis:symbol:", "symbol:"))):
+            return None, "", schema_error("references", f"references[{idx}].symbol must be a clean symbol name when path_span is provided")
+        m_span = _PATH_SPAN_RE.match(span_clean)
+        if m_span:
+            if not _is_safe_rel_ref_path(span_clean.split("#", 1)[0]): return None, "", schema_error("references", f"references[{idx}].path_span must use a safe workspace-relative path")
+            if m_span.group(2) is not None and int(m_span.group(2)) < int(m_span.group(1)): return None, "", schema_error("references", f"references[{idx}].path_span end line must be >= start line")
+            return span_clean, sym_clean, None
+        if sym_clean and _is_safe_rel_ref_path(span_clean): return span_clean, sym_clean, None
+        return None, "", schema_error("references", f"references[{idx}].path_span must match <path>#L<start>[-L?<end>]")
+
+    if not sym_clean: return None, "", schema_error("references", f"references[{idx}].path_span must match <path>#L<start>[-L?<end>]")
+    probe = sym_clean
+    for pfx in ("polyglot:symbol:", "praxis:symbol:", "symbol:"):
+        if probe.lower().startswith(pfx):
+            probe = probe[len(pfx):].strip()
+            break
+    sep = "#" if "#" in probe else ("::" if "::" in probe else "")
+    if not sep: return None, "", schema_error("references", f"references[{idx}] requires path_span or <path>#<symbol>")
+    p_part, s_part = (part.strip() for part in probe.split(sep, 1))
+    if not _is_safe_rel_ref_path(p_part) or not s_part or len(s_part) > MAX_SYMBOL_CHARS or _LINE_SPAN_FRAG_RE.match(s_part):
+        return None, "", schema_error("references", f"references[{idx}].symbol must match <path>#<symbol> or <path>::<symbol>")
+    return p_part, s_part, None
 
 
 def _normalize_reference_item(idx: int, item: Any) -> tuple[dict[str, str] | None, dict[str, Any] | None]:
     """Normalize and validate one reference dictionary entry."""
-    if not isinstance(item, dict):
-        return None, schema_error("references", f"references[{idx}] must be an object")
+    if not isinstance(item, dict): return None, schema_error("references", f"references[{idx}] must be an object")
     raw_commit = item.get("repo_commit") or item.get("commit") or item.get("repo_sha")
-    raw_span = item.get("path_span") or item.get("path") or item.get("span")
     if not isinstance(raw_commit, str) or not _REPO_COMMIT_RE.match(raw_commit.strip()):
         return None, schema_error("references", f"references[{idx}].repo_commit must match <repo>@<7-40 hex sha>")
-    if not isinstance(raw_span, str) or not _PATH_SPAN_RE.match(raw_span.strip()):
-        return None, schema_error("references", f"references[{idx}].path_span must match <path>#L<start>[-L?<end>]")
-    normalized: dict[str, str] = {"repo_commit": raw_commit.strip(), "path_span": raw_span.strip()}
+    norm_span, norm_sym, span_err = _resolve_ref_span_and_symbol(idx, item)
+    if span_err or norm_span is None: return None, span_err
+
+    normalized: dict[str, str] = {"repo_commit": raw_commit.strip(), "path_span": norm_span}
+    if norm_sym: normalized["symbol"] = norm_sym
+    raw_hash = next((item[k] for k in ("body_ast_hash", "ast_hash", "symbol_hash") if item.get(k) not in (None, "")), None)
+    if raw_hash is not None:
+        if not isinstance(raw_hash, str) or not _AST_HASH_RE.match(raw_hash.strip()):
+            return None, schema_error("references", f"references[{idx}].body_ast_hash must be 8..64 hex chars")
+        normalized["body_ast_hash"] = raw_hash.strip().lower()
     if item.get("session_id") not in (None, ""):
         sid = item["session_id"]
-        if not isinstance(sid, str) or not _SESSION_ID_RE.match(sid.strip()):
-            return None, schema_error("references", f"references[{idx}].session_id is invalid")
+        if not isinstance(sid, str) or not _SESSION_ID_RE.match(sid.strip()): return None, schema_error("references", f"references[{idx}].session_id is invalid")
         normalized["session_id"] = sid.strip()
     if item.get("note") not in (None, ""):
         note_raw = item["note"]
         if not isinstance(note_raw, str) or "```" in note_raw or "~~~" in note_raw:
             return None, schema_error("references", f"references[{idx}].note must be plain text without fenced code")
         note_clean = re.sub(r"\s+", " ", note_raw).strip()
-        if len(note_clean) > MAX_STATUS_BOARD_CHARS:
-            return None, schema_error("references", f"references[{idx}].note exceeds {MAX_STATUS_BOARD_CHARS} chars")
-        if note_clean:
-            normalized["note"] = note_clean
+        if len(note_clean) > MAX_STATUS_BOARD_CHARS: return None, schema_error("references", f"references[{idx}].note exceeds {MAX_STATUS_BOARD_CHARS} chars")
+        if note_clean: normalized["note"] = note_clean
     return normalized, None
 
 
 def validate_references(references: Any) -> tuple[list[dict[str, str]] | None, dict[str, Any] | None]:
     """Validate optional list of code/commit references (accepting JSON string or list[dict])."""
-    if references is None or references == "" or references == []:
-        return [], None
+    if references is None or references == "" or references == []: return [], None
     if isinstance(references, str):
         raw = references.strip()
-        if not raw:
-            return [], None
-        try:
-            parsed = json.loads(raw)
-        except Exception as exc:
-            return None, schema_error("references", f"Invalid JSON in references: {exc}")
-        if not isinstance(parsed, list):
-            return None, schema_error("references", "references JSON value must be a list of objects")
+        if not raw: return [], None
+        try: parsed = json.loads(raw)
+        except Exception as exc: return None, schema_error("references", f"Invalid JSON in references: {exc}")
+        if not isinstance(parsed, list): return None, schema_error("references", "references JSON value must be a list of objects")
         items = parsed
     elif isinstance(references, list):
         items = references
     else:
         return None, schema_error("references", "references must be a list of objects or JSON string")
-    if len(items) > MAX_REFERENCES:
-        return None, schema_error("references", f"references exceeds max {MAX_REFERENCES} entries ({len(items)})")
+    if len(items) > MAX_REFERENCES: return None, schema_error("references", f"references exceeds max {MAX_REFERENCES} entries ({len(items)})")
     out: list[dict[str, str]] = []
     for idx, item in enumerate(items):
         norm, err = _normalize_reference_item(idx, item)
-        if err is not None or norm is None:
-            return None, err
+        if err is not None or norm is None: return None, err
         out.append(norm)
     return out, None
 
@@ -239,46 +254,24 @@ def validate_status_board_fields(
 
 def validate_relay_message_fields(
     *,
-    kind: Any,
-    area: Any,
-    summary: Any,
-    affects: Any,
-    what_and_why: Any,
-    technical_nugget: Any = None,
-    references: Any = None,
+    kind: Any, area: Any, summary: Any, affects: Any, what_and_why: Any,
+    technical_nugget: Any = None, references: Any = None,
 ) -> tuple[dict[str, Any] | None, dict[str, Any] | None]:
     """Validate all structured relay message content fields and synthesize canonical header."""
-    v_kind, err = validate_kind(kind)
-    if err or v_kind is None:
-        return None, err
-    v_area, err = validate_area(area)
-    if err or v_area is None:
-        return None, err
-    v_summary, err = validate_summary(summary)
-    if err or v_summary is None:
-        return None, err
-    v_affects, err = validate_affects(affects)
-    if err or v_affects is None:
-        return None, err
-    v_prose, err = validate_what_and_why(what_and_why)
-    if err or v_prose is None:
-        return None, err
-    v_nugget, err = validate_technical_nugget(technical_nugget)
-    if err or v_nugget is None:
-        return None, err
-    v_refs, err = validate_references(references)
-    if err or v_refs is None:
-        return None, err
-    return {
-        "kind": v_kind,
-        "area": v_area,
-        "summary": v_summary,
-        "header": f"[{v_kind}][{v_area}] {v_summary}",
-        "affects": v_affects,
-        "what_and_why": v_prose,
-        "technical_nugget": v_nugget,
-        "references": v_refs,
-    }, None
+    out: dict[str, Any] = {}
+    for key, fn, raw in (
+        ("kind", validate_kind, kind), ("area", validate_area, area),
+        ("summary", validate_summary, summary), ("affects", validate_affects, affects),
+        ("what_and_why", validate_what_and_why, what_and_why),
+        ("technical_nugget", validate_technical_nugget, technical_nugget),
+        ("references", validate_references, references),
+    ):
+        val, err = fn(raw)
+        if err or val is None:
+            return None, err
+        out[key] = val
+    out["header"] = f"[{out['kind']}][{out['area']}] {out['summary']}"
+    return out, None
 
 
 def is_gemini_target(msg: dict[str, Any]) -> bool:
