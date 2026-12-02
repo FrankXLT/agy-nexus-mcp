@@ -127,9 +127,14 @@
     const chipPrefix = winKey === "7d" ? "Exp @ +7d" : "Exp @ +5h";
     const tone = proj.exhaustInLabel || (proj.expPct !== null && proj.expPct < 10) ? "fault"
       : (proj.expPct !== null && proj.expPct < 25 ? "warn" : "nominal");
+    const allIdle = ["google", "partner", "api"].every((k) => {
+      const st = proj.states[k];
+      return st === "STANDBY" || st === "UNCONFIGURED" || st === "EMPTY" || (k === "api" && (proj.pools.api?.curRem ?? 100) >= 99.95);
+    });
+    const isStandby = !proj.exhaustInLabel && proj.expPct !== null && proj.expPct >= 99.95 && proj.currentMetricValue === 0 && allIdle;
     const valPart = proj.exhaustInLabel ? proj.exhaustInLabel
       : (proj.expPct !== null ? `${Math.round(proj.expPct)}%` : (proj.states.hasActiveData ? "--" : "Empty"));
-    const chipTxt = `${chipPrefix}: ${valPart} · ${proj.metricValueFmt}`;
+    const chipTxt = isStandby ? `${chipPrefix}: 100% · Standby` : `${chipPrefix}: ${valPart} · ${proj.metricValueFmt}`;
     return `<h3 class="v9-pacer-title">${esc(title)}</h3>
       <span class="v9-pacer-exp-chip" data-tone="${tone}" title="${esc(`${title} projection synced to ${proj.metricLabel}`)}">${esc(chipTxt)}</span>`;
   }
@@ -138,11 +143,11 @@
     if (!mod || mod.state === "STANDBY" || !mod.resetTime) return "";
     const QC = V9.QuotaCards;
     const rst = QC?.formatCompactReset ? QC.formatCompactReset({ has_active_reset: true, reset_time: mod.resetTime, remaining_pct: mod.curRem }) : null;
-    if (rst) return (!rst.short || rst.short === "Active" || rst.short === "Standby") ? "" : rst.short;
+    if (rst) return (!rst.short || rst.short === "Active" || rst.short === "Standby" || rst.short === "Due" || rst.short === "100%") ? "" : rst.short;
     const ms = Date.parse(String(mod.resetTime));
     if (!Number.isFinite(ms)) return "";
     const diff = ms - Date.now();
-    if (diff <= 0) return "Due";
+    if (diff <= 0) return diff > -60000 ? "soon" : "";
     const totMin = Math.max(1, Math.floor(diff / 60000)), totHr = Math.floor(totMin / 60), remMin = totMin % 60;
     const days = Math.floor(totHr / 24), remHr = totHr % 24;
     return days >= 1 ? `${days}d ${remHr}h` : (totHr >= 1 ? `${totHr}h ${remMin}m` : `${totMin}m`);

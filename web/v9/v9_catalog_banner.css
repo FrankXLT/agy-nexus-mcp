@@ -210,12 +210,14 @@
     box-sizing: border-box; block-size: 36px; min-block-size: 36px; max-block-size: 36px;
     border-radius: var(--radius-sm);
   }
-  .v9-topbar .v9-topbar-right .va-tb-group { align-items: center; padding: 2px; }
+  .v9-topbar .v9-topbar-right .va-tb-group { align-items: center; padding: 2px; gap: 2px; }
   .v9-topbar .v9-topbar-right .va-tb-group .va-tb-btn {
-    box-sizing: border-box; block-size: 30px; min-block-size: 30px; max-block-size: 30px;
-    padding-block: 0; border-radius: max(2px, calc(var(--radius-sm) - 2px));
+    display: inline-flex; align-items: center; justify-content: center; box-sizing: border-box;
+    block-size: 30px; min-block-size: 30px; max-block-size: 30px; line-height: 1; padding-block: 0;
+    border-radius: max(2px, calc(var(--radius-sm) - 2px));
   }
   .v9-topbar .v9-topbar-right .v9-notice-btn { justify-content: center; padding-block: 0; min-inline-size: 36px; }
+  .v9-topbar .v9-period-trigger .v9-caret-down { flex-shrink: 0; }
 
   @media (max-width: 639px) {
     .v9-stage .v9-sub-adj-mobile { display: block; }

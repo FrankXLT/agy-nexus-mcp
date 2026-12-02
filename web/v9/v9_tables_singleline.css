@@ -64,13 +64,17 @@
     max-inline-size: 13rem;
   }
 
-  /* Fixed 190px Caliper Share Column & Semantic Aligned Column Min-Widths */
+  /* Fixed 200px (widened from 190px) Caliper Share Column & Semantic Aligned Column Min-Widths */
   th.v9-col-share-caliper,
   td.v9-col-share-caliper,
-  .v9-table[data-v9-table="models"] :is(th, td)[data-col="share"],
-  .v9-table:is([data-v9-table="models"], [data-v9-table="subagents"], [data-v9-table="sessions"]) th:has(> [data-sort-key="share"]),
-  .v9-table:is([data-v9-table="models"], [data-v9-table="subagents"], [data-v9-table="sessions"]) td.v9-bar-cell {
-    width: 190px; min-width: 190px; max-width: 190px;
+  .v9-table:is([data-v9-table="models"], [data-v9-table="subagents"], [data-v9-table="projects"], [data-v9-table="sessions"]) :is(th, td)[data-col="share"],
+  .v9-table:is([data-v9-table="models"], [data-v9-table="subagents"], [data-v9-table="projects"], [data-v9-table="sessions"]) th:has(> [data-sort-key="share"]),
+  .v9-table:is([data-v9-table="models"], [data-v9-table="subagents"], [data-v9-table="projects"], [data-v9-table="sessions"]) td.v9-bar-cell {
+    width: 200px; min-width: 200px; max-width: 200px;
+  }
+  .v9-table:is([data-v9-table="models"], [data-v9-table="subagents"], [data-v9-table="projects"], [data-v9-table="sessions"]) th:is(.v9-col-share-caliper, :has(> [data-sort-key="share"]), [data-col="share"]):not(:has(> .v9-th-sort)),
+  .v9-table:is([data-v9-table="models"], [data-v9-table="subagents"], [data-v9-table="projects"], [data-v9-table="sessions"]) th:is(.v9-col-share-caliper, :has(> [data-sort-key="share"]), [data-col="share"]) .v9-th-sort {
+    padding-inline-end: 1rem;
   }
   :is(td.v9-col-share-caliper, td.v9-bar-cell, td[data-col="share"]) .v9-spk {
     min-inline-size: 0; inline-size: 100%; gap: 0.25rem;
@@ -215,8 +219,12 @@
     .v9-stage .v9-table[data-v9-table="projects"] .v9-tbl-name-txt {
       max-inline-size: 7.5rem;
     }
-    .v9-stage .v9-table:is([data-v9-table="models"], [data-v9-table="subagents"], [data-v9-table="projects"]) :is(th.v9-col-share-caliper, td.v9-col-share-caliper, th:has(> [data-sort-key="share"]), td.v9-bar-cell, [data-col="share"]) {
-      width: 142px; min-width: 142px; max-width: 142px;
+    .v9-stage .v9-table:is([data-v9-table="models"], [data-v9-table="subagents"], [data-v9-table="projects"], [data-v9-table="sessions"]) :is(th.v9-col-share-caliper, td.v9-col-share-caliper, th:has(> [data-sort-key="share"]), td.v9-bar-cell, [data-col="share"]) {
+      width: 200px; min-width: 200px; max-width: 200px;
+    }
+    .v9-stage .v9-table:is([data-v9-table="models"], [data-v9-table="subagents"], [data-v9-table="projects"], [data-v9-table="sessions"]) th:is(.v9-col-share-caliper, :has(> [data-sort-key="share"]), [data-col="share"]):not(:has(> .v9-th-sort)),
+    .v9-stage .v9-table:is([data-v9-table="models"], [data-v9-table="subagents"], [data-v9-table="projects"], [data-v9-table="sessions"]) th:is(.v9-col-share-caliper, :has(> [data-sort-key="share"]), [data-col="share"]) .v9-th-sort {
+      padding-inline-end: 1rem;
     }
     .v9-stage .v9-table:is([data-v9-table="models"], [data-v9-table="subagents"], [data-v9-table="projects"]) :is(th, td).num:where(:not(.v9-col-actions-sticky)) {
       min-width: 3.7rem;
@@ -277,10 +285,12 @@
     .v9-stage .v9-table:is([data-v9-table="projects"], [data-v9-table="sessions"]) .v9-tbl-name-txt {
       max-inline-size: 9.2rem;
     }
-    .v9-stage .v9-table:not([data-v9-table="models"]) :is(th, td).v9-col-share-caliper,
-    .v9-stage .v9-table:is([data-v9-table="subagents"], [data-v9-table="sessions"]) th:has(> [data-sort-key="share"]),
-    .v9-stage .v9-table:is([data-v9-table="subagents"], [data-v9-table="sessions"]) td.v9-bar-cell {
-      width: 190px; min-width: 190px; max-width: 190px;
+    .v9-stage .v9-table:is([data-v9-table="models"], [data-v9-table="subagents"], [data-v9-table="projects"], [data-v9-table="sessions"]) :is(th.v9-col-share-caliper, td.v9-col-share-caliper, th:has(> [data-sort-key="share"]), td.v9-bar-cell, [data-col="share"]) {
+      width: 180px; min-width: 180px; max-width: 180px;
+    }
+    .v9-stage .v9-table:is([data-v9-table="models"], [data-v9-table="subagents"], [data-v9-table="projects"], [data-v9-table="sessions"]) th:is(.v9-col-share-caliper, :has(> [data-sort-key="share"]), [data-col="share"]):not(:has(> .v9-th-sort)),
+    .v9-stage .v9-table:is([data-v9-table="models"], [data-v9-table="subagents"], [data-v9-table="projects"], [data-v9-table="sessions"]) th:is(.v9-col-share-caliper, :has(> [data-sort-key="share"]), [data-col="share"]) .v9-th-sort {
+      padding-inline-end: 1rem;
     }
     .v9-stage .v9-table:is([data-v9-table="models"], [data-v9-table="subagents"], [data-v9-table="projects"], [data-v9-table="sessions"]) :is(th, td).num:where(:not(.v9-col-actions-sticky)) {
       min-width: 4.5rem;

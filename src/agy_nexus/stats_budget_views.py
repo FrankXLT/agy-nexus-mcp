@@ -178,10 +178,11 @@ def record_and_attach_pacer_summary(
         if not has_buckets:
             return
         is_alive = lq.get("ls_alive", base_snap.get("ls_alive", True)) is not False
+        is_fresh = bool(lq.get("is_fresh", base_snap.get("is_fresh", True)))
         snap_in = {**base_snap, "ls_alive": is_alive}
-        if is_alive and bg_dir is not None:
+        if is_alive and is_fresh and bg_dir is not None:
             record_quota_history_snapshot(snap_in, bg_dir)
-        pacer_doc = build_pacer_response(bg_dir, snapshot=snap_in if is_alive else None)
+        pacer_doc = build_pacer_response(bg_dir, snapshot=snap_in if (is_alive and is_fresh) else None)
         if isinstance(pacer_doc, dict) and isinstance(pacer_doc.get("buckets"), dict):
             quota_info["pacer_summary"] = {
                 "retention_days": int(pacer_doc.get("retention_days") or 35),

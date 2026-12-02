@@ -128,36 +128,71 @@
     return (hit && PARTNER_RE.test(`${hit.pool_key || ""} ${hit.pool || ""}`)) ? "claude" : "google";
   }
 
+  const pad2 = (n) => String(n).padStart(2, "0");
+
+  function formatLocalDayKey(ms) {
+    if (!Number.isFinite(ms)) return "";
+    const d = new Date(ms);
+    return `${String(d.getFullYear()).padStart(4, "0")}-${pad2(d.getMonth() + 1)}-${pad2(d.getDate())}`;
+  }
+
+  function formatLocalHourKey(ms) {
+    if (!Number.isFinite(ms)) return "";
+    const d = new Date(ms);
+    return `${String(d.getFullYear()).padStart(4, "0")}-${pad2(d.getMonth() + 1)}-${pad2(d.getDate())} ${pad2(d.getHours())}`;
+  }
+
   function parseStampMs(raw) {
     if (typeof raw === "number") return Number.isFinite(raw) ? (raw < 1e12 ? raw * 1000 : raw) : NaN;
     const s = typeof raw === "string" ? raw.trim() : "";
     if (!s) return NaN;
     if (/^\d+(?:\.\d+)?$/.test(s)) { const n = Number(s); return n < 1e12 ? n * 1000 : n; }
-    const m = /^(\d{4})-(\d{2})-(\d{2})(?:[T\s](\d{2})(?::(\d{2}))?)?$/.exec(s);
-    return m ? Date.UTC(+m[1], +m[2] - 1, +m[3], +(m[4] || 0), +(m[5] || 0)) : Date.parse(s);
+    const dm = /^(\d{4})-(\d{2})-(\d{2})$/.exec(s);
+    if (dm) return new Date(+dm[1], +dm[2] - 1, +dm[3], 0, 0, 0).getTime();
+    const dtm = /^(\d{4})-(\d{2})-(\d{2})[T\s](\d{2})(?::(\d{2})(?::(\d{2}))?)?$/.exec(s);
+    if (dtm) return new Date(+dtm[1], +dtm[2] - 1, +dtm[3], +dtm[4], +(dtm[5] || 0), +(dtm[6] || 0)).getTime();
+    return Date.parse(s);
   }
 
   function buildSlotMetas(dates, opts) {
     const rawTimes = dates.map((d) => {
-      const s = String(d || "").trim(), hm = /^(\d{4})-(\d{2})-(\d{2})[T\s](\d{2})(?::(\d{2}))?/.exec(s);
-      if (hm) return { isSub: true, day: `${hm[1]}-${hm[2]}-${hm[3]}`, hour: `${hm[1]}-${hm[2]}-${hm[3]} ${hm[4]}`, startMs: Date.UTC(+hm[1], +hm[2] - 1, +hm[3], +hm[4], +(hm[5] || 0)) };
-      const dm = /^(\d{4})-(\d{2})-(\d{2})$/.exec(s);
-      return dm ? { isSub: false, day: s, hour: "", startMs: Date.UTC(+dm[1], +dm[2] - 1, +dm[3]) }
-        : { isSub: s.includes(":"), day: s.slice(0, 10), hour: s.slice(0, 13).replace("T", " "), startMs: parseStampMs(s) };
+      const s = String(d || "").trim();
+      if (/^(\d{4})-(\d{2})-(\d{2})$/.test(s)) return { isSub: false, day: s, hour: "", startMs: parseStampMs(s) };
+      const startMs = parseStampMs(s);
+      const isSub = /^(\d{4})-(\d{2})-(\d{2})[T\s](\d{2})(?::(\d{2})(?::(\d{2}))?)?$/.test(s) || s.includes(":") || /^\d{4}-\d{2}-\d{2}[T\s]\d{2}/.test(s);
+      if (isSub) {
+        return {
+          isSub: true,
+          day: Number.isFinite(startMs) ? formatLocalDayKey(startMs) : s.slice(0, 10),
+          hour: Number.isFinite(startMs) ? formatLocalHourKey(startMs) : s.slice(0, 13).replace("T", " "),
+          startMs,
+        };
+      }
+      return { isSub: false, day: Number.isFinite(startMs) ? formatLocalDayKey(startMs) : s.slice(0, 10), hour: "", startMs };
     });
     const diffs = [];
     for (let i = 1; i < rawTimes.length; i += 1) { const dt = rawTimes[i].startMs - rawTimes[i - 1].startMs; if (Number.isFinite(dt) && dt > 0) diffs.push(dt); }
     diffs.sort((a, b) => a - b);
     const hasSub = rawTimes.some((r) => r.isSub);
-    const gapMs = diffs.length ? diffs[Math.floor(diffs.length / 2)] : (opts?.stepHours != null && Number(opts.stepHours) <= 12 ? Number(opts.stepHours) * 3600000 : 86400000);
+    const fbGap = opts?.stepHours != null && Number(opts.stepHours) <= 12 ? Number(opts.stepHours) * 3600000 : (hasSub ? 3600000 : 86400000);
+    const gapMs = diffs.length ? diffs[Math.floor(diffs.length / 2)] : fbGap;
     const isWeekly = !hasSub && gapMs >= 5 * 86400000;
     const spanMs = isWeekly ? 7 * 86400000 : (hasSub && gapMs <= 12 * 3600000 ? gapMs : 86400000);
-    return { isWeekly, spanMs, slots: rawTimes.map((r) => ({ ...r, isWeekly, endMs: Number.isFinite(r.startMs) ? r.startMs + spanMs : NaN })) };
+    return {
+      isWeekly, spanMs,
+      slots: rawTimes.map((r, i) => {
+        const nxt = i + 1 < rawTimes.length ? rawTimes[i + 1].startMs : NaN;
+        const endMs = Number.isFinite(r.startMs)
+          ? (Number.isFinite(nxt) && nxt > r.startMs && (nxt - r.startMs) <= 1.5 * spanMs ? nxt : r.startMs + spanMs)
+          : NaN;
+        return { ...r, isWeekly, endMs };
+      }),
+    };
   }
 
   const hasExplicitStamp = (tb) => Boolean(tb && typeof tb === "object" && (
     tb.start_iso != null || tb.end_iso != null || tb.bucket != null || tb.date != null
-    || tb.ts != null || tb.start_ts != null || tb.start_epoch != null || tb.end_epoch != null
+    || tb.ts != null || tb.epoch != null || tb.start_ts != null || tb.start_epoch != null || tb.end_epoch != null
   ));
 
   function extractBinVal(tb, mode) {
@@ -168,19 +203,29 @@
   }
 
   function doesBinMatchSlot(tb, slot) {
-    const sMs = parseStampMs(tb.start_epoch ?? tb.start_ts ?? tb.start_iso ?? tb.ts ?? tb.bucket ?? tb.date);
+    if (!tb || typeof tb !== "object" || !slot) return false;
+    const sMs = parseStampMs(tb.start_epoch ?? tb.epoch ?? tb.start_ts ?? tb.ts ?? tb.start_iso ?? tb.bucket ?? tb.date);
     const eMs = parseStampMs(tb.end_epoch ?? tb.end_ts ?? tb.end_iso);
-    if (!(Number.isFinite(sMs) && Number.isFinite(eMs) && eMs > sMs && (eMs - sMs) > slot.endMs - slot.startMs)) {
-      for (const cand of [tb.bucket, tb.date, tb.start_iso, typeof tb.ts === "string" ? tb.ts : ""]) {
-        const cs = String(cand || "").trim();
-        if (!cs) continue;
-        if (slot.isSub && cs.slice(0, 13).replace("T", " ") === slot.hour) return true;
-        if (!slot.isSub && !slot.isWeekly && cs.slice(0, 10) === slot.day) return true;
+    const binSpan = (Number.isFinite(sMs) && Number.isFinite(eMs) && eMs > sMs) ? (eMs - sMs) : 0;
+    const slotSpan = (Number.isFinite(slot.startMs) && Number.isFinite(slot.endMs) && slot.endMs > slot.startMs) ? (slot.endMs - slot.startMs) : NaN;
+    if (Number.isFinite(sMs)) {
+      if (Number.isFinite(slot.startMs) && Number.isFinite(slot.endMs)) {
+        const overlap = binSpan > 0 ? (sMs < slot.endMs && eMs > slot.startMs) : (sMs >= slot.startMs && sMs < slot.endMs);
+        if (overlap) return true;
       }
+      if (!Number.isFinite(slotSpan) || binSpan <= slotSpan) {
+        if (slot.isSub && slot.hour && formatLocalHourKey(sMs) === slot.hour) return true;
+        if (!slot.isSub && !slot.isWeekly && slot.day && formatLocalDayKey(sMs) === slot.day) return true;
+      }
+      return false;
     }
-    return (Number.isFinite(sMs) && Number.isFinite(slot.startMs) && Number.isFinite(slot.endMs))
-      ? ((Number.isFinite(eMs) && eMs > sMs) ? (sMs < slot.endMs && eMs > slot.startMs) : (sMs >= slot.startMs && sMs < slot.endMs))
-      : false;
+    for (const cand of [tb.bucket, tb.date, tb.start_iso, typeof tb.ts === "string" ? tb.ts : ""]) {
+      const cs = String(cand || "").trim();
+      if (!cs || /(?:Z|[+-]\d{2}:?\d{2})$/i.test(cs)) continue;
+      if (slot.isSub && cs.slice(0, 13).replace("T", " ") === slot.hour) return true;
+      if (!slot.isSub && !slot.isWeekly && cs.slice(0, 10) === slot.day) return true;
+    }
+    return false;
   }
 
   function aggValues(items, mode) {
@@ -224,28 +269,60 @@
     return out;
   }
 
-  function resolvePoolTimeBins(binsPayload, pool, winKey) {
-    const direct = binsPayload?.pools?.[pool]?.[winKey]?.time_bins;
-    if (Array.isArray(direct)) return direct;
-    const hit = Array.isArray(binsPayload?.windows?.[winKey]) ? binsPayload.windows[winKey].find((w) => w?.pool === pool && Array.isArray(w.time_bins)) : null;
-    return hit ? hit.time_bins : null;
+  function resolvePoolTimeBins(binsPayload, pool, winKey, isSub) {
+    const pk = binsPayload?.pools?.[pool] ? pool : (pool === "partner" && binsPayload?.pools?.claude ? "claude" : pool);
+    const pick = (e) => {
+      if (!e || typeof e !== "object") return null;
+      if (Array.isArray(e.hourly_timeline) && e.hourly_timeline.length) return e.hourly_timeline;
+      if (!isSub && Array.isArray(e.daily_timeline) && e.daily_timeline.length) return e.daily_timeline;
+      return Array.isArray(e.time_bins) ? e.time_bins : null;
+    };
+    const direct = pick(binsPayload?.pools?.[pk]?.[winKey]);
+    if (direct && direct.length) return direct;
+    const winArr = Array.isArray(binsPayload?.windows?.[winKey]) ? binsPayload.windows[winKey] : null;
+    const hit = winArr ? winArr.find((w) => (w?.pool === pool || w?.pool === pk) && pick(w)?.length) : null;
+    if (hit) return pick(hit);
+    return direct || (winArr ? pick(winArr.find((w) => w?.pool === pool || w?.pool === pk)) : null);
+  }
+
+  const readPoolWeight = (wObj, p) => {
+    if (!wObj || typeof wObj !== "object") return 0;
+    const raw = (p === "claude" || p === "partner") ? (wObj.claude ?? wObj.partner ?? 0) : (wObj[p] ?? 0);
+    const n = Number(raw);
+    return Number.isFinite(n) && n > 0 ? n : 0;
+  };
+
+  function blendSlotValues(avail, mode, wSlot, wPeriod) {
+    if (!avail.length) return null;
+    if (mode === "lowest") return round2(Math.min(...avail.map((x) => x.val)));
+    if (avail.length === 1) return round2(avail[0].val);
+    for (const wObj of [wSlot, wPeriod]) {
+      if (!wObj || typeof wObj !== "object") continue;
+      let sum = 0, wTot = 0;
+      avail.forEach((x) => { const w = readPoolWeight(wObj, x.pool); if (w > 0) { sum += x.val * w; wTot += w; } });
+      if (wTot > 0) return round2(sum / wTot);
+    }
+    return round2(avail.reduce((a, b) => a + b.val, 0) / avail.length);
   }
 
   function alignCaretSeries(dates, binsPayload, opts) {
     const mode = normMode(opts?.mode !== undefined ? opts.mode : V9.state?.modelCaretMode);
     if (mode === "off" || !Array.isArray(dates) || !dates.length || !binsPayload || typeof binsPayload !== "object") return null;
-    const isSub = (opts?.stepHours != null && Number(opts.stepHours) <= 12) || dates.some((d) => String(d || "").includes(":") || /^\d{4}-\d{2}-\d{2}T\d{2}/.test(String(d || "")));
+    const slotInfo = buildSlotMetas(dates, opts);
+    const isSub = (opts?.stepHours != null && Number(opts.stepHours) <= 12) || slotInfo.slots.some((s) => s.isSub);
     const winKey = opts?.windowKey === "5h" || opts?.windowKey === "7d" ? opts.windowKey : (isSub ? "5h" : "7d");
     const target = resolveTargetPool(opts?.soloModel !== undefined ? opts.soloModel : (V9.state?.soloModel || ""), opts);
-    const slotInfo = buildSlotMetas(dates, opts);
-    const poolSeries = (Array.isArray(target) ? target : [target]).map((p) => {
-      const tb = resolvePoolTimeBins(binsPayload, p, winKey);
-      return Array.isArray(tb) && tb.length ? alignPoolToSlots(tb, slotInfo, p, winKey, mode, opts) : null;
+    const poolEntries = (Array.isArray(target) ? target : [target]).map((p) => {
+      const tb = resolvePoolTimeBins(binsPayload, p, winKey, isSub);
+      const vals = Array.isArray(tb) && tb.length ? alignPoolToSlots(tb, slotInfo, p, winKey, mode, opts) : null;
+      return vals ? { pool: p, vals } : null;
     }).filter(Boolean);
-    if (!poolSeries.length) return null;
+    if (!poolEntries.length) return null;
+    const suppressZero = Boolean((isSub || opts?.omitZeroSlots) && Array.isArray(opts?.slotTotals));
     return dates.map((_d, i) => {
-      const vals = poolSeries.map((arr) => arr[i]).filter((v) => v !== null && Number.isFinite(v));
-      return vals.length ? round2(mode === "lowest" ? Math.min(...vals) : vals.reduce((a, b) => a + b, 0) / vals.length) : null;
+      if (suppressZero && Number(opts.slotTotals[i] || 0) <= 0) return null;
+      const avail = poolEntries.map((pe) => ({ pool: pe.pool, val: pe.vals[i] })).filter((x) => x.val !== null && Number.isFinite(x.val));
+      return blendSlotValues(avail, mode, opts?.slotPoolWeights?.[i], opts?.poolWeights);
     });
   }
 
@@ -290,5 +367,8 @@
     };
   }
 
-  V9.QuotaCaret = { fetchQuotaBins, setBinsForTest, clearCache, bindCaretToggle, resolveTargetPool, alignCaretSeries, buildChartOverlay, readCardBg };
+  V9.QuotaCaret = {
+    fetchQuotaBins, setBinsForTest, clearCache, bindCaretToggle, resolveTargetPool, alignCaretSeries, buildChartOverlay,
+    readCardBg, parseStampMs, buildSlotMetas, doesBinMatchSlot, resolvePoolTimeBins, formatLocalDayKey, formatLocalHourKey,
+  };
 })();

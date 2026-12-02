@@ -377,7 +377,8 @@ console.log(JSON.stringify({
     assert out["ovDark"] == {"bw": 1, "bc": "#0F1624", "ebw": 1, "ebc": "#0F1624"}
 
     headers = re.findall(r'<span class="v9-th-lbl">(.*?)</span>', out["theadHtml"])
-    assert headers == ["Model", "QTD Share · 5h/7d", "Calls", "Est $", "Errors", "Tokens", "Guide / Delta", "Pool", "Rate"]
+    assert headers == ["Model", "QTD Share", "Calls", "Est $", "Errors", "Tokens", "Guide / Delta", "Pool", "Rate"]
+    assert "· 0–50%" in out["theadHtml"]
     dep_row = re.search(r'<tr[^>]*data-deprecated-summary="1"[^>]*>(.*?)</tr>', out["tbodyHtml"], re.S)
     assert dep_row is not None and "colspan" not in dep_row.group(1)
     assert len(re.findall(r"<td\b", dep_row.group(1))) == 9

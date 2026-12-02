@@ -143,8 +143,8 @@ console.log(JSON.stringify({
         body,
     )
     assert out["scales"] == [50, 50, 75, 75, 100, 100]
-    assert out["hdr50"] == '<span class="v9-th-lbl">MTD Share · 5h/7d</span> <span class="v9-th-scale">(0–50%)</span>'
-    assert out["hdr75"] == '<span class="v9-th-lbl">Share · 5h/7d</span> <span class="v9-th-scale">(0–75%)</span>'
+    assert out["hdr50"] == '<span class="v9-th-lbl">MTD Share</span> <span class="v9-th-scale">· 0–50%</span>'
+    assert out["hdr75"] == '<span class="v9-th-lbl">Share</span> <span class="v9-th-scale">· 0–75%</span>'
     assert out["hdr100"] == '<span class="v9-th-lbl">Share · 5h/7d</span>'
 
     scaled = out["barScaled"]
@@ -156,10 +156,10 @@ console.log(JSON.stringify({
     assert "v9-caliper-prev" in out["barSmallJump"] and "v9-caliper-tether" in out["barSmallJump"]
     assert "v9-caliper-prev" in out["barLargeQuiet"] and "v9-caliper-tether" in out["barLargeQuiet"]
 
-    assert "(0–50%)" in out["mHead"] and 'data-scale-max="50"' in out["mBody"] and 'data-scale-max="75"' not in out["mBody"]
-    assert "(0–75%)" in out["sHead"] and 'data-scale-max="75"' in out["sBody"] and 'data-scale-max="50"' not in out["sBody"]
-    assert "(0–50%)" in out["pHtml"] and 'data-scale-max="50"' in out["pHtml"] and 'data-col="cost"' in out["pHtml"]
-    assert "(0–75%)" in out["bdHtml"] and 'data-scale-max="75"' in out["bdHtml"]
+    assert "· 0–50%" in out["mHead"] and 'data-scale-max="50"' in out["mBody"] and 'data-scale-max="75"' not in out["mBody"]
+    assert "· 0–75%" in out["sHead"] and 'data-scale-max="75"' in out["sBody"] and 'data-scale-max="50"' not in out["sBody"]
+    assert "· 0–50%" in out["pHtml"] and 'data-scale-max="50"' in out["pHtml"] and 'data-col="cost"' in out["pHtml"]
+    assert "· 0–75%" in out["bdHtml"] and 'data-scale-max="75"' in out["bdHtml"]
 
 
 def test_v473_mtd_error_summary_granularity() -> None:

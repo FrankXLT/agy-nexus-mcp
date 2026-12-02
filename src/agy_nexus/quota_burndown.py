@@ -484,7 +484,7 @@ def propagate_previous_remaining_to_pools(pools_out: dict[str, Any], snapshot: d
         if not isinstance(dst := pools_out.get(pk), dict): continue
         for bk_key, win_k in (("bucket_5h", "5h"), ("bucket_weekly", "7d")):
             if isinstance(bk := dst.get(bk_key), dict):
-                if bk.get("previous_remaining_pct") is None and (pk, win_k) in prev_map:
+                if not bk.get("standby") and bk.get("previous_remaining_pct") is None and (pk, win_k) in prev_map:
                     bk["previous_remaining_pct"] = prev_map[(pk, win_k)]
                 elif "previous_remaining_pct" not in bk:
                     bk["previous_remaining_pct"] = None

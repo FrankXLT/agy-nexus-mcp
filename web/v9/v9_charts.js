@@ -13,9 +13,7 @@
   const isDarkTheme = () => String((typeof document !== "undefined" && (document?.documentElement?.dataset?.theme || document?.documentElement?.getAttribute?.("data-theme"))) || V9.state?.theme || "").startsWith("dark");
   const isHostMeasurable = (host) => Boolean(host && host.clientWidth > 0 && host.clientHeight > 0);
   const trimBundle = (b) => V9.Analytics?.applyYtdTrim?.(b) || b;
-  function isDeferredHost(el) {
-    return Boolean(el && typeof el.closest === "function" && el.closest('[data-v9-below-fold="1"]'));
-  }
+  const isDeferredHost = (el) => Boolean(el && typeof el.closest === "function" && el.closest('[data-v9-below-fold="1"]'));
 
   function clearWatcher(map, id) {
     const unsub = map.get(id);
@@ -137,34 +135,15 @@
     if (!dates.length) return { dates: [], layers: layersObj || {}, binNote: "" };
     const daySet = new Set();
     let hasHours = false;
-    dates.forEach((d) => {
-      const s = String(d || "");
-      if (/\s\d{2}:00$/.test(s)) hasHours = true;
-      daySet.add(s.slice(0, 10));
-    });
-    if (daySet.size <= 3 && hasHours) {
-      return { dates, layers: layersObj || {}, binNote: "1h" };
-    }
-    const useWeeks = daySet.size > 92;
-    const bucketIdx = new Map();
-    const outDates = [];
-    const outLayers = {};
+    dates.forEach((d) => { const s = String(d || ""); if (/\s\d{2}:00$/.test(s)) hasHours = true; daySet.add(s.slice(0, 10)); });
+    if (daySet.size <= 3 && hasHours) return { dates, layers: layersObj || {}, binNote: "1h" };
+    const useWeeks = daySet.size > 92, bucketIdx = new Map(), outDates = [], outLayers = {};
     (keys || []).forEach((k) => { outLayers[k] = []; });
-
     dates.forEach((d, idx) => {
-      const dayIso = String(d || "").slice(0, 10);
-      const bKey = useWeeks ? isoWeekMonday(dayIso) : dayIso;
+      const dayIso = String(d || "").slice(0, 10), bKey = useWeeks ? isoWeekMonday(dayIso) : dayIso;
       let bi = bucketIdx.get(bKey);
-      if (bi === undefined) {
-        bi = outDates.length;
-        bucketIdx.set(bKey, bi);
-        outDates.push(bKey);
-        (keys || []).forEach((k) => outLayers[k].push(0));
-      }
-      (keys || []).forEach((k) => {
-        const arr = layersObj && layersObj[k];
-        if (Array.isArray(arr)) outLayers[k][bi] += Number(arr[idx] || 0);
-      });
+      if (bi === undefined) { bi = outDates.length; bucketIdx.set(bKey, bi); outDates.push(bKey); (keys || []).forEach((k) => outLayers[k].push(0)); }
+      (keys || []).forEach((k) => { const arr = layersObj && layersObj[k]; if (Array.isArray(arr)) outLayers[k][bi] += Number(arr[idx] || 0); });
     });
     return { dates: outDates, layers: outLayers, binNote: useWeeks ? "weekly" : "daily" };
   }
@@ -214,11 +193,18 @@
   }
 
   const isLivePeriodBundle = (b) => b?.live !== false && (!b?.period || (b.period.live !== false && Number(b.period.offset || 0) >= 0));
-  const hasBinStamp = (tb) => Boolean(tb && typeof tb === "object" && (tb.start_iso ?? tb.end_iso ?? tb.bucket ?? tb.date ?? tb.ts ?? tb.start_ts ?? tb.start_epoch ?? tb.end_epoch) != null);
+  const hasBinStamp = (tb) => Boolean(tb && typeof tb === "object" && (tb.start_iso ?? tb.end_iso ?? tb.bucket ?? tb.date ?? tb.ts ?? tb.epoch ?? tb.start_ts ?? tb.start_epoch ?? tb.end_epoch) != null);
   function extractExplicitBins(payload) {
     if (!payload || typeof payload !== "object") return null;
     let found = false;
-    const mapEntry = (e) => { if (!e || !Array.isArray(e.time_bins)) return e; const k = e.time_bins.filter(hasBinStamp); if (k.length) found = true; return { ...e, time_bins: k }; };
+    const mapEntry = (e) => {
+      if (!e || typeof e !== "object") return e;
+      const next = { ...e };
+      ["time_bins", "hourly_timeline", "daily_timeline"].forEach((f) => {
+        if (Array.isArray(e[f])) { const k = e[f].filter(hasBinStamp); if (k.length) found = true; next[f] = k; }
+      });
+      return next;
+    };
     const out = { ...payload };
     if (payload.pools && typeof payload.pools === "object") out.pools = Object.fromEntries(Object.entries(payload.pools).filter(([, w]) => w && typeof w === "object").map(([pk, w]) => [pk, Object.fromEntries(Object.entries(w).map(([wk, e]) => [wk, mapEntry(e)]))]));
     if (payload.windows && typeof payload.windows === "object") out.windows = Object.fromEntries(Object.entries(payload.windows).map(([wk, l]) => [wk, Array.isArray(l) ? l.map(mapEntry) : l]));
@@ -263,18 +249,40 @@
     return pick("--v9-sunset-muted", "#64748B", "#94A3B8");
   }
 
+  const PARTNER_POOL_RE = /claude|partner|sonnet|opus|haiku|gpt|anthropic|openai/i;
+  const isPartnerPool = (mk, meta) => {
+    const ps = String(meta?.pool_key || meta?.pool || meta?.vendor_family || "");
+    return ps ? /claude|partner|anthropic|openai/i.test(ps) : PARTNER_POOL_RE.test(String(mk || ""));
+  };
+
+  function buildCaretWeights(datesLen, mKeys, layers, mPools, modelRows, soloKey, useCost, useTok) {
+    const totalKeys = soloKey ? [soloKey] : mKeys, slotTotals = [], slotPoolWeights = [], poolWeights = { google: 0, claude: 0 };
+    for (let i = 0; i < datesLen; i += 1) {
+      let tot = 0;
+      const sw = { google: 0, claude: 0 };
+      totalKeys.forEach((k) => { tot += Math.max(0, Number(layers?.[k]?.[i] || 0)); });
+      mKeys.forEach((k) => { const v = Number(layers?.[k]?.[i] || 0); if (v > 0) sw[mPools[k] || "google"] += v; });
+      slotTotals.push(tot); slotPoolWeights.push(sw);
+    }
+    modelRows.forEach((r) => {
+      if (!r) return;
+      const v = Number(useCost ? (r.est_cost_usd ?? r.cost_usd ?? r.window_cost_usd ?? r.cost_share_pct ?? 0) : (useTok ? (r.est_tokens ?? r.tokens ?? r.window_tokens ?? r.token_share_pct ?? 0) : (r.actual_calls ?? r.steps ?? r.window_steps ?? r.actual_pct ?? 0)));
+      if (v > 0) poolWeights[isPartnerPool(r.model_key || r.key, r) ? "claude" : "google"] += v;
+    });
+    return { slotTotals, slotPoolWeights, poolWeights };
+  }
+
   function buildModelChartOption(b, metric, t, fullW, unit) {
     const st = (V9.state = V9.state || {}), useCost = metric === "cost", useTok = metric === "tokens", isLivePeriod = isLivePeriodBundle(b);
     const mSeries = b.model_series || {}, mKeys = mSeries.keys || [];
     const mRawLayers = useCost ? (mSeries.cost_layers || mSeries.token_layers || mSeries.layers || {}) : (useTok ? (mSeries.token_layers || mSeries.layers || {}) : (mSeries.layers || {}));
     const mBinned = binSeriesForDisplay(mSeries.dates || [], mRawLayers, mKeys);
     const modelRows = [b.model_usage_vs_target, b.model_balance, b.model_breakdown, b.project_scope?.model_breakdown].find((a) => Array.isArray(a) && a.length) || [];
-    const mLabels = {}, mColors = {}, lblToKey = {};
+    const mLabels = {}, mColors = {}, lblToKey = {}, mPools = {};
     mKeys.forEach((k) => {
       const meta = modelRows.find((m) => m && (m.model_key === k || m.key === k));
-      mLabels[k] = meta ? (meta.label || meta.short_label || k) : k;
-      mColors[k] = resolveModelSeriesColor(k, meta);
-      lblToKey[mLabels[k]] = k;
+      mLabels[k] = meta ? (meta.label || meta.short_label || k) : k; mColors[k] = resolveModelSeriesColor(k, meta);
+      lblToKey[mLabels[k]] = k; mPools[k] = isPartnerPool(k, meta) ? "claude" : "google";
     });
     modelLabelToKey = lblToKey;
     if (st.soloModel && !mKeys.includes(st.soloModel)) st.soloModel = "";
@@ -286,10 +294,10 @@
     if (QC) {
       QC.bindCaretToggle?.(() => { if (st.bundle) renderModelChart(trimBundle(st.bundle)); });
       const explicitBins = isLivePeriod ? null : extractExplicitBins(st.quotaBinsCache);
-      const overlay = (isLivePeriod || explicitBins) ? QC.buildChartOverlay?.(mBinned.dates, t, { soloModel: effectiveSolo, bundle: b, stepHours: mBinned.binNote === "1h" ? 1 : 24, isLivePeriod, ...(explicitBins ? { binsPayload: explicitBins } : {}) }) : null;
+      const cw = buildCaretWeights(mBinned.dates.length, mKeys, mBinned.layers, mPools, modelRows, effectiveSolo, useCost, useTok);
+      const overlay = (isLivePeriod || explicitBins) ? QC.buildChartOverlay?.(mBinned.dates, t, { soloModel: effectiveSolo, bundle: b, stepHours: mBinned.binNote === "1h" ? 1 : 24, isLivePeriod, ...cw, ...(explicitBins ? { binsPayload: explicitBins } : {}) }) : null;
       if (overlay && overlay.rightYAxis && overlay.scatterSeries) {
-        optModel.yAxis = [optModel.yAxis, overlay.rightYAxis];
-        optModel.series.push(overlay.scatterSeries);
+        optModel.yAxis = [optModel.yAxis, overlay.rightYAxis]; optModel.series.push(overlay.scatterSeries);
         optModel.grid.right = Math.max(Number(optModel.grid?.right || 16), 44);
       } else if (isLivePeriod && !st.demoMode && !st.quotaBinsCache && st.modelCaretMode !== "off" && st.passphrase) {
         QC.fetchQuotaBins?.(false, () => { const cur = st.bundle ? trimBundle(st.bundle) : null; if (cur && isLivePeriodBundle(cur) && (!st.surfaceView || st.surfaceView === "analytics")) renderModelChart(cur); });
@@ -423,10 +431,7 @@
     return { t, fullW, optModel };
   }
 
-  function renderModelChart(b) {
-    if (!b) return null;
-    return mountPrimaryOptions(b, readThemeTokens(), 0).optModel;
-  }
+  const renderModelChart = (b) => (b ? mountPrimaryOptions(b, readThemeTokens(), 0).optModel : null);
 
   function renderWireChart(b, tokens, cardW) {
     if (!b || isDeferredHost(document.getElementById("v9WireScatterWrap"))) return null;
@@ -473,20 +478,14 @@
   function disposeAll() {
     clearTimeout(alignTimer);
     if (layoutSyncRaf) { cancelAnimationFrame(layoutSyncRaf); layoutSyncRaf = 0; }
-    legendSoloModel = "";
-    modelLabelToKey = {};
-    V9.QuotaCaret?.clearCache?.();
+    legendSoloModel = ""; modelLabelToKey = {}; V9.QuotaCaret?.clearCache?.();
     [pendingMap, resizeMap].forEach((m) => { m.forEach((fn) => { if (typeof fn === "function") fn(); }); m.clear(); });
     chartMap.forEach((c) => { if (c && !c.isDisposed()) c.dispose(); });
     chartMap.clear();
     V9.Burndown?.dispose?.();
   }
 
-  if (typeof window.addEventListener === "function") {
-    window.addEventListener("v9-palette-changed", () => {
-      if (V9.state?.bundle && (!V9.state.surfaceView || V9.state.surfaceView === "analytics")) scheduleRealign();
-    });
-  }
+  window.addEventListener?.("v9-palette-changed", () => { if (V9.state?.bundle && (!V9.state.surfaceView || V9.state.surfaceView === "analytics")) scheduleRealign(); });
 
-  V9.Charts = { renderAllCharts, renderModelChart, renderWireChart, syncChartsOnLayout, disposeAll, scheduleRealign, highlightSeries, readThemeTokens };
+  V9.Charts = { renderAllCharts, renderModelChart, renderWireChart, syncChartsOnLayout, disposeAll, scheduleRealign, highlightSeries, readThemeTokens, extractExplicitBins };
 })();

@@ -195,11 +195,9 @@ def _compute_active_pace_pct_per_day(points: list[dict[str, Any]]) -> float | No
 def _mask_curve(points: list[dict[str, Any]], max_hours: float, max_pct: float) -> list[dict[str, Any]]:
     out: list[dict[str, Any]] = []
     for pt in points:
-        if not isinstance(pt, dict):
-            continue
+        if not isinstance(pt, dict): continue
         eh, ep, rem = _sf(pt.get("elapsed_hours")), _sf(pt.get("elapsed_pct")), _sf(pt.get("remaining_pct"))
-        if None in (eh, ep, rem) or eh > max_hours + 1e-6 or ep > max_pct + 1e-6:
-            continue
+        if None in (eh, ep, rem) or eh > max_hours + 1e-6 or ep > max_pct + 1e-6: continue
         ts_val = _sf(pt.get("ts"))
         out.append({**({"ts": _iso_utc(ts_val)} if ts_val is not None else {}), "elapsed_hours": round(max(0.0, eh), 3), "elapsed_pct": _clamp_pct(ep), "remaining_pct": _clamp_pct(rem), "used_pct": _clamp_pct(100.0 - rem)})
     out.sort(key=lambda x: (x["elapsed_hours"], x["elapsed_pct"]))
@@ -208,8 +206,7 @@ def _mask_curve(points: list[dict[str, Any]], max_hours: float, max_pct: float) 
 
 def _close_cycle(cycle: dict[str, Any], win: str, close_ts: float, closed_reason: str, early_refill: bool) -> dict[str, Any] | None:
     raw_pts = [p for p in (cycle.get("points") or []) if isinstance(p, dict)]
-    if not raw_pts:
-        return None
+    if not raw_pts: return None
     started_ts = _sf(cycle.get("started_ts"), close_ts) or close_ts
     win_h = _window_hours(win)
     closed_el_h = round(min(win_h, max(0.0, (close_ts - started_ts) / 3600.0)), 3)
@@ -230,8 +227,7 @@ def _apply_bucket_observation(b_doc: dict[str, Any], obs: dict[str, Any], obs_ep
     win = str(b_doc["window"])
     prev_obs = b_doc.get("last_obs") if isinstance(b_doc.get("last_obs"), dict) else None
     prev_ts = _sf(prev_obs.get("ts")) if isinstance(prev_obs, dict) else None
-    if prev_ts is not None and obs_ep < prev_ts - 1e-3:
-        return False, False
+    if prev_ts is not None and obs_ep < prev_ts - 1e-3: return False, False
     bnd = detect_bucket_boundary(prev_obs, obs["remaining_pct"], obs["reset_epoch"], curr_has_reset=obs["has_active_reset"], now_ts=obs_ep)
     boundary_hit, early_refill = bool(bnd["boundary"]), bool(bnd["early_refill"])
 
@@ -241,17 +237,16 @@ def _apply_bucket_observation(b_doc: dict[str, Any], obs: dict[str, Any], obs_ep
         b_doc["active_cycle"] = None
 
     if obs["standby"]:
-        b_doc["active_cycle"] = None
-        b_doc["last_obs"] = obs
+        b_doc["active_cycle"], b_doc["last_obs"] = None, obs
         return boundary_hit, False
 
     act = b_doc.get("active_cycle") if isinstance(b_doc.get("active_cycle"), dict) else None
     if act is None:
         act = {"cycle_id": f"{b_doc['id']}_{int(obs_ep)}", "started_ts": _cycle_started_ts(obs_ep, obs["reset_epoch"], win), "reset_epoch": obs["reset_epoch"], "reset_time": obs["reset_time"], "opened_by_early_refill": early_refill, "points": []}
         b_doc["active_cycle"] = act
-    elif obs["reset_epoch"] is not None and act.get("reset_epoch") is None:
+    elif obs["reset_epoch"] is not None:
+        if act.get("reset_epoch") is None: act["started_ts"] = _cycle_started_ts(obs_ep, obs["reset_epoch"], win)
         act["reset_epoch"], act["reset_time"] = obs["reset_epoch"], obs["reset_time"]
-        act["started_ts"] = _cycle_started_ts(obs_ep, obs["reset_epoch"], win)
 
     pts = act.setdefault("points", [])
     pt = _make_cycle_point(win, _sf(act.get("started_ts"), obs_ep) or obs_ep, obs_ep, obs["remaining_pct"], obs["reset_epoch"], obs["elapsed_pct"])
@@ -263,18 +258,14 @@ def _apply_bucket_observation(b_doc: dict[str, Any], obs: dict[str, Any], obs_ep
         same_obs = abs(obs_ep - last_ts) < 1e-3 and abs(obs["remaining_pct"] - last_rem) < 1e-6
         if not same_obs and ((len(pts) < 2 and obs_ep > last_ts) or abs(obs["remaining_pct"] - last_rem) >= 0.05 or abs(pt["elapsed_pct"] - last_el) >= 0.5 or (obs_ep - last_ts) >= 300.0):
             pts.append(pt)
-            if len(pts) > MAX_ACTIVE_POINTS:
-                act["points"] = _downsample_points(pts, MAX_ACTIVE_POINTS)
+            if len(pts) > MAX_ACTIVE_POINTS: act["points"] = _downsample_points(pts, MAX_ACTIVE_POINTS)
 
     b_doc["last_obs"] = obs
     return boundary_hit, early_refill
 
 
 def _prune_bucket_cycles(b_doc: dict[str, Any], cutoff_ts: float) -> None:
-    b_doc["closed_cycles"] = [
-        c for c in (b_doc.get("closed_cycles") or [])
-        if isinstance(c, dict) and (_sf(c.get("close_ts") if c.get("close_ts") is not None else c.get("started_ts"), -1.0) or -1.0) >= cutoff_ts
-    ][-MAX_CLOSED_CYCLES:]
+    b_doc["closed_cycles"] = [c for c in (b_doc.get("closed_cycles") or []) if isinstance(c, dict) and (_sf(c.get("close_ts") if c.get("close_ts") is not None else c.get("started_ts"), -1.0) or -1.0) >= cutoff_ts][-MAX_CLOSED_CYCLES:]
 
 
 def record_quota_history_snapshot(snapshot: dict[str, Any] | None, bg_dir: Path | None, now_ts: float | None = None) -> dict[str, Any]:
@@ -325,29 +316,25 @@ def _ideal_curve(win: str) -> list[dict[str, Any]]:
 
 def _prepare_doc_for_query(bg_dir: Path | None, snapshot: dict[str, Any] | None, now_ts: float | None) -> tuple[dict[str, Any], float]:
     doc = load_quota_history(bg_dir, max_days=RETENTION_DAYS, now_ts=now_ts)
+    wall_ts = float(now_ts) if _sf(now_ts) is not None else time.time()
     if isinstance(snapshot, dict) and snapshot and snapshot.get("ls_alive") is not False:
         eff_now = float(now_ts) if _sf(now_ts) is not None else _resolve_obs_epoch(snapshot)
         for bid, obs in _extract_snapshot_buckets(snapshot, eff_now).items():
             _apply_bucket_observation(doc["buckets"][bid], obs, eff_now)
             _prune_bucket_cycles(doc["buckets"][bid], eff_now - float(RETENTION_SECONDS))
-        return doc, eff_now
-    return doc, (float(now_ts) if _sf(now_ts) is not None else (_sf(doc.get("updated_epoch")) or time.time()))
+        return doc, max(eff_now, wall_ts) if _sf(now_ts) is None else eff_now
+    return doc, wall_ts
 
 
 def _load_telemetry_pool_hourly_steps(bg_dir: Path | None, pool: str) -> dict[float, int]:
     """Load hourly pool step counts from nexus_stats_cache.json keyed by hour-midpoint UTC epoch."""
-    if bg_dir is None or not (cp := Path(bg_dir).expanduser() / "nexus_stats_cache.json").is_file() or cp.is_symlink():
-        return {}
-    try:
-        raw = json.loads(cp.read_text(encoding="utf-8"), parse_constant=_reject_nonfinite)
-    except Exception:
-        return {}
-    if not isinstance(convs := raw.get("conversations") if isinstance(raw, dict) else None, dict):
-        return {}
+    if bg_dir is None or not (cp := Path(bg_dir).expanduser() / "nexus_stats_cache.json").is_file() or cp.is_symlink(): return {}
+    try: raw = json.loads(cp.read_text(encoding="utf-8"), parse_constant=_reject_nonfinite)
+    except Exception: return {}
+    if not isinstance(convs := raw.get("conversations") if isinstance(raw, dict) else None, dict): return {}
     specs, want_google, slot_totals = get_model_specs_map(), str(pool).lower() == "google", {}
     for conv in convs.values():
-        if not isinstance(s1m := conv.get("slot_1h_models") if isinstance(conv, dict) else None, dict):
-            continue
+        if not isinstance(s1m := conv.get("slot_1h_models") if isinstance(conv, dict) else None, dict): continue
         for slot_key, models in s1m.items():
             if isinstance(slot_key, str) and isinstance(models, dict):
                 for mk, cnt in models.items():
@@ -359,23 +346,18 @@ def _load_telemetry_pool_hourly_steps(bg_dir: Path | None, pool: str) -> dict[fl
         try:
             ep = datetime.strptime(slot_key, "%Y-%m-%dT%H").replace(tzinfo=tz).timestamp() + 1800.0
             out[ep] = out.get(ep, 0) + total
-        except Exception:
-            continue
+        except Exception: continue
     return out
 
 
 def _backfill_cycle_points(pts: list[dict[str, Any]], started_ts: float | None, win_secs: float, pool: str, bg_dir: Path | None, early_refill: bool) -> tuple[list[dict[str, Any]], bool]:
     """Prepend [0.0, 100.0] cycle-start anchor and telemetry-weighted points when earliest > 2% elapsed."""
-    if not pts or early_refill or started_ts is None or started_ts <= 0 or win_secs <= 0 or pts[0].get("is_backfilled"):
-        return pts, False
+    if not pts or early_refill or started_ts is None or started_ts <= 0 or win_secs <= 0 or pts[0].get("is_backfilled"): return pts, False
     earliest_el, earliest_rem = _sf(pts[0].get("elapsed_pct")), _sf(pts[0].get("remaining_pct"))
-    if earliest_el is None or earliest_rem is None or earliest_el <= 2.0:
-        return pts, False
+    if earliest_el is None or earliest_rem is None or earliest_el <= 2.0: return pts, False
     earliest_ts = _parse_utc_epoch(pts[0].get("epoch") if pts[0].get("epoch") is not None else pts[0].get("ts"))
-    if earliest_ts is None:
-        earliest_ts = started_ts + (earliest_el / 100.0) * win_secs
-    if earliest_ts <= started_ts:
-        return pts, False
+    if earliest_ts is None: earliest_ts = started_ts + (earliest_el / 100.0) * win_secs
+    if earliest_ts <= started_ts: return pts, False
     def _bf_pt(ep: float, el_p: float, rem_p: float) -> dict[str, Any]:
         r = _clamp_pct(rem_p)
         return {"ts": _iso_utc(ep), "epoch": round(ep, 3), "elapsed_hours": round(max(0.0, (ep - started_ts) / 3600.0), 3), "elapsed_pct": _clamp_pct(el_p), "remaining_pct": r, "used_pct": _clamp_pct(100.0 - r), "is_backfilled": True}
@@ -406,17 +388,22 @@ def _build_pacer_bucket(bid: str, b_doc: dict[str, Any], eval_ts: float, bg_dir:
         }
         for c in (b_doc.get("closed_cycles") or []) if isinstance(c, dict)
     ]
-    if last_obs and last_obs.get("standby"):
+    def _standby_bucket(rem_pct: float) -> dict[str, Any]:
         return {
             "id": bid, "label": lbl, "pool": pool, "window": win, "window_seconds": WINDOW_SECONDS[win], "window_hours": round(win_h, 2),
             "cycle_state": "STANDBY", "standby": True, "cold_start": False, "early_refill_detected": False, "backfilled": False,
-            "sample_count": 0, "reset_time": None, "elapsed_hours": 0.0, "elapsed_pct": 0.0, "remaining_pct": _clamp_pct(_sf(last_obs.get("remaining_pct"), 100.0) or 100.0),
+            "sample_count": 0, "reset_time": None, "elapsed_hours": 0.0, "elapsed_pct": 0.0, "remaining_pct": rem_pct,
             "active_pace_pct_per_day": None, "active_curve": [], "ideal_curve": _ideal_curve(win), "closed_cycles": closed_out,
         }
+    if last_obs and last_obs.get("standby"):
+        return _standby_bucket(_clamp_pct(_sf(last_obs.get("remaining_pct"), 100.0) or 100.0))
 
     raw_pts = [p for p in ((act or {}).get("points") or []) if isinstance(p, dict)]
-    rt_ep = _sf((act or {}).get("reset_epoch")) or (_sf(last_obs.get("reset_epoch")) if last_obs else None)
-    rt_raw = ((act or {}).get("reset_time") or (last_obs.get("reset_time") if last_obs else None)) or (_iso_utc(rt_ep) if rt_ep is not None else None)
+    last_obs_ts = _sf(last_obs.get("ts")) if last_obs else None
+    rt_ep = (_sf(last_obs.get("reset_epoch")) if last_obs else None) or _sf((act or {}).get("reset_epoch"))
+    rt_raw = ((last_obs.get("reset_time") if last_obs else None) or (act or {}).get("reset_time")) or (_iso_utc(rt_ep) if rt_ep is not None else None)
+    if rt_ep is None and rt_raw: rt_ep = _parse_utc_epoch(rt_raw)
+    if rt_ep is not None and eval_ts >= (rt_ep + 60.0) and (last_obs_ts is None or last_obs_ts < rt_ep): return _standby_bucket(100.0)
     started_ts = _sf((act or {}).get("started_ts"))
     if started_ts is not None:
         el_h = round(min(win_h, max(0.0, (eval_ts - started_ts) / 3600.0)), 3)
@@ -425,8 +412,7 @@ def _build_pacer_bucket(bid: str, b_doc: dict[str, Any], eval_ts: float, bg_dir:
         el_h, el_pct = 0.0, 0.0
     masked_act = _mask_curve(raw_pts, el_h, el_pct)
     raw_for_pace = [p for p in raw_pts if (_sf(p.get("elapsed_hours"), 99999.0) or 0.0) <= el_h + 1e-6 and (_sf(p.get("elapsed_pct"), 999.0) or 0.0) <= el_pct + 1e-6]
-    cold_start = len(masked_act) < 2
-    early_refill = bool((act or {}).get("opened_by_early_refill", False))
+    cold_start, early_refill = len(masked_act) < 2, bool((act or {}).get("opened_by_early_refill", False))
     masked_act, did_backfill = _backfill_cycle_points(masked_act, started_ts, float(WINDOW_SECONDS[win]), pool, bg_dir, early_refill)
     rem_val = _sf(last_obs.get("remaining_pct")) if last_obs else (_sf(masked_act[-1].get("remaining_pct")) if masked_act else None)
     return {
@@ -461,18 +447,28 @@ def _aggregate_bin_samples(samples: list[tuple[float, float, float]], count: int
     out: list[dict[str, Any]] = []
     for i, vals in enumerate(grouped):
         s_pct, e_pct = (i * 10, (i + 1) * 10) if is_pct else (round((i * width / (5.0 if win == "5h" else 7.0)) * 100.0, 1), round(((i + 1) * width / (5.0 if win == "5h" else 7.0)) * 100.0, 1))
-        s_h = round((s_pct / 100.0) * win_h, 2) if is_pct else round(i * (1.0 if win == "5h" else 24.0), 2)
-        e_h = round((e_pct / 100.0) * win_h, 2) if is_pct else round((i + 1) * (1.0 if win == "5h" else 24.0), 2)
+        s_h, e_h = (round((s_pct / 100.0) * win_h, 2), round((e_pct / 100.0) * win_h, 2)) if is_pct else (round(i * (1.0 if win == "5h" else 24.0), 2), round((i + 1) * (1.0 if win == "5h" else 24.0), 2))
         t_lbl = f"{i * 0.5:g}h-{(i + 1) * 0.5:g}h" if (is_pct and win == "5h") else (f"{i * 0.7:g}d-{(i + 1) * 0.7:g}d" if is_pct else f"{i}{unit}-{i + 1}{unit}")
         p_lbl = f"{s_pct:g}-{e_pct:g}%"
         out.append({
             "bin_index": i, "label": p_lbl if is_pct else t_lbl, "pct_label": p_lbl, "time_label": t_lbl,
             "start_pct": s_pct, "end_pct": e_pct, "start_hours": s_h, "end_hours": e_h, "sample_count": len(vals),
-            "avg_remaining_pct": round(sum(vals) / len(vals), 2) if vals else None,
-            "min_remaining_pct": round(min(vals), 2) if vals else None,
-            "max_remaining_pct": round(max(vals), 2) if vals else None,
+            "avg_remaining_pct": round(sum(vals) / len(vals), 2) if vals else None, "min_remaining_pct": round(min(vals), 2) if vals else None, "max_remaining_pct": round(max(vals), 2) if vals else None,
         })
     return out
+
+
+def _aggregate_timeline(ts_samples: list[tuple[float, float]], span_sec: int) -> list[dict[str, Any]]:
+    grouped: dict[int, list[float]] = {}
+    for ts, rem in ts_samples:
+        grouped.setdefault(int(ts // span_sec) * span_sec, []).append(rem)
+    return [
+        {
+            "start_epoch": b_start, "end_epoch": (b_end := b_start + span_sec), "start_iso": _iso_utc(b_start), "end_iso": _iso_utc(b_end),
+            "avg_remaining_pct": round(sum(vals) / len(vals), 2), "min_remaining_pct": round(min(vals), 2), "max_remaining_pct": round(max(vals), 2), "sample_count": len(vals),
+        }
+        for b_start in sorted(grouped) for vals in (grouped[b_start],)
+    ]
 
 
 def build_quota_bins_response(bg_dir: Path | None, snapshot: dict[str, Any] | None = None, now_ts: float | None = None) -> dict[str, Any]:
@@ -481,13 +477,23 @@ def build_quota_bins_response(bg_dir: Path | None, snapshot: dict[str, Any] | No
     win_out: dict[str, list[dict[str, Any]]] = {"5h": [], "7d": []}
     pools_out: dict[str, dict[str, Any]] = {"google": {}, "claude": {}}
     for bid, pool, win, lbl in _BUCKET_DEFS:
-        b_doc, samples = doc["buckets"][bid], []
+        b_doc, samples, ts_samples = doc["buckets"][bid], [], []
         for cyc in [*(b_doc.get("closed_cycles") or []), b_doc.get("active_cycle")]:
-            if isinstance(cyc, dict):
-                for pt in cyc.get("points") or []:
-                    if isinstance(pt, dict) and None not in (ep := _sf(pt.get("elapsed_pct")), eh := _sf(pt.get("elapsed_hours")), rem := _sf(pt.get("remaining_pct"))):
-                        samples.append((_clamp_pct(ep), max(0.0, eh), _clamp_pct(rem)))
-        entry = {"id": bid, "label": lbl, "pool": pool, "window": win, "total_samples": len(samples), "bins": _aggregate_bin_samples(samples, 10, 10.0, True, win), "time_bins": _aggregate_bin_samples(samples, 5 if win == "5h" else 7, 1.0, False, win)}
+            if not isinstance(cyc, dict): continue
+            st_ts = _sf(cyc.get("started_ts"))
+            for pt in cyc.get("points") or []:
+                if not isinstance(pt, dict) or (rem := _sf(pt.get("remaining_pct"))) is None: continue
+                ep, eh, rem_c = _sf(pt.get("elapsed_pct")), _sf(pt.get("elapsed_hours")), _clamp_pct(rem)
+                if ep is not None and eh is not None: samples.append((_clamp_pct(ep), max(0.0, eh), rem_c))
+                ts_ep = _sf(pt.get("epoch"))
+                if ts_ep is None: ts_ep = _parse_utc_epoch(pt.get("ts"))
+                if ts_ep is None and st_ts is not None and eh is not None: ts_ep = st_ts + max(0.0, eh) * 3600.0
+                if ts_ep is not None: ts_samples.append((ts_ep, rem_c))
+        entry = {
+            "id": bid, "label": lbl, "pool": pool, "window": win, "total_samples": len(samples),
+            "bins": _aggregate_bin_samples(samples, 10, 10.0, True, win), "time_bins": _aggregate_bin_samples(samples, 5 if win == "5h" else 7, 1.0, False, win),
+            "hourly_timeline": _aggregate_timeline(ts_samples, 3600), "daily_timeline": _aggregate_timeline(ts_samples, 86400),
+        }
         win_out[win].append(entry)
         pools_out[pool][win] = entry
     return {"schema_version": SCHEMA_VERSION, "retention_days": RETENTION_DAYS, "generated_at": _iso_utc(eval_ts), "generated_epoch": round(eval_ts, 3), "windows": win_out, "pools": pools_out}

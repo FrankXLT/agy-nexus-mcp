@@ -111,8 +111,10 @@
     const normWin = normalizeWindowFilter(winKey) === "7d" ? "7d" : "5h", normPk = poolKey === "partner" || poolKey === "claude" ? "claude" : "google";
     const bid = `${normPk}_${normWin === "7d" ? "weekly" : "5h"}`, qp = bundle?.quota_and_pools || {};
     const rawBk = qp.pools?.[normPk]?.[normWin === "7d" ? "bucket_weekly" : "bucket_5h"] || null;
+    const isPastGrace = (rst) => { const ms = rst != null && rst !== "" ? Date.parse(String(rst)) : NaN; return Number.isFinite(ms) && (ms + 60000) <= Date.now(); };
+    const rollExpired = (b) => (!b || b.standby === true || b.cycle_state === "STANDBY" || !isPastGrace(b.reset_time ?? b.resetTime)) ? b : { id: b.id || bid, label: b.label || (normPk === "google" ? `Gemini ${normWin}` : `Partner ${normWin}`), pool: b.pool || normPk, window: b.window || normWin, cycle_state: "STANDBY", standby: true, cold_start: false, early_refill_detected: false, sample_count: 0, reset_time: null, elapsed_pct: 0, remaining_pct: 100, active_pace_pct_per_day: null, active_curve: [], ideal_curve: b.ideal_curve || [{ elapsed_pct: 0, remaining_pct: 100 }, { elapsed_pct: 100, remaining_pct: 0 }] };
     const fromDoc = pacerDoc?.buckets?.[bid] || (Array.isArray(pacerDoc?.windows?.[normWin]) ? pacerDoc.windows[normWin].find((b) => b && (b.id === bid || normPool(b.pool, b.id, b.label) === normPk)) : null);
-    if (fromDoc && typeof fromDoc === "object") return fromDoc.reset_time == null && rawBk?.reset_time ? Object.assign({ reset_time: rawBk.reset_time }, fromDoc) : fromDoc;
+    if (fromDoc && typeof fromDoc === "object") return rollExpired(fromDoc.reset_time == null && rawBk?.reset_time && !isPastGrace(rawBk.reset_time) ? Object.assign({ reset_time: rawBk.reset_time }, fromDoc) : fromDoc);
     const ps = qp.pacer_summary?.buckets?.[bid] || null, bdWin = qp.burndown?.windows?.[normWin];
     const bdEntry = Array.isArray(bdWin) ? bdWin.find((e) => e && (e.id === `${normPk}_${normWin}` || normPool(e.pool, e.id, e.label) === normPk)) : null;
     if (!ps && !rawBk && !bdEntry) return null;
@@ -122,14 +124,14 @@
     const standby = ps ? ps.cycle_state === "STANDBY" : (!rawBk?.has_active_reset && rem !== null && rem >= 99.9);
     const curve = standby ? [] : (Array.isArray(bdEntry?.points) && bdEntry.points.length ? bdEntry.points : (rem !== null ? (el > 0.5 && el <= 5 && rem < 99.9 ? [{ elapsed_pct: 0, remaining_pct: 100 }, { elapsed_pct: el, remaining_pct: rem }] : [{ elapsed_pct: el, remaining_pct: rem }]) : []));
     const coldStart = ps ? ps.cycle_state === "COLD_START" : (!standby && curve.length < 2);
-    return {
+    return rollExpired({
       id: bid, label: normPk === "google" ? `Gemini ${normWin}` : `Partner ${normWin}`, pool: normPk, window: normWin,
       cycle_state: standby ? "STANDBY" : (coldStart ? "COLD_START" : (curve.length ? "ACTIVE" : "EMPTY")),
       standby, cold_start: coldStart, early_refill_detected: Boolean(ps?.early_refill_detected || rawBk?.early_refill_detected),
-      sample_count: ps?.sample_count ?? curve.length, reset_time: rawBk?.reset_time || bdEntry?.reset_time || null,
+      sample_count: ps?.sample_count ?? curve.length, reset_time: rawBk?.reset_time || ps?.reset_time || bdEntry?.reset_time || null,
       elapsed_pct: clampPct(el), remaining_pct: rem, active_pace_pct_per_day: numOrNull(ps?.active_pace_pct_per_day),
       active_curve: curve, ideal_curve: [{ elapsed_pct: 0, remaining_pct: 100 }, { elapsed_pct: 100, remaining_pct: 0 }],
-    };
+    });
   }
   function observeSlopePerPct(activePts) {
     const [curX, curY] = activePts[activePts.length - 1];
@@ -188,10 +190,12 @@
     const earlyRefill = Boolean(bkt.early_refill_detected), activePts = sanitizeCurvePairs(bkt.active_curve, { earlyRefill, backfilled: Boolean(bkt.backfilled) });
     const rawRem = activePts.length ? activePts[activePts.length - 1][1] : numOrNull(bkt.remaining_pct);
     const isStandby = Boolean(bkt.standby === true || bkt.cycle_state === "STANDBY" || (rawRem !== null && rawRem >= 99.95 && bkt.cycle_state === "STANDBY"));
-    if (isStandby) {
+    const rstRaw = bkt.reset_time ?? bkt.resetTime, rstMs = rstRaw != null && rstRaw !== "" ? Date.parse(String(rstRaw)) : NaN;
+    const isExpired = !isStandby && Number.isFinite(rstMs) && (rstMs + 60000) <= Date.now();
+    if (isStandby || isExpired) {
       return {
         poolKey, label, state: "STANDBY", isStandby: true, standbyLabel: "Standby · 100%", activePts: [[0, 100], [100, 100]], avgPts: [], projPts: [],
-        curRem: 100, actPct: 100, expPct: 100, exhaustX: null, exhaustHours: null, earlyRefill: false, hasData: true, elapsedPct: 0, resetTime: null, sampleCount: bkt.sample_count ?? 0,
+        curRem: 100, actPct: 100, expPct: 100, exhaustX: null, exhaustHours: null, earlyRefill: false, hasData: true, elapsedPct: 0, resetTime: null, sampleCount: isExpired ? 0 : (bkt.sample_count ?? 0),
       };
     }
     const isCold = Boolean(bkt.cold_start === true || bkt.cycle_state === "COLD_START" || (activePts.length < 2 && bkt.remaining_pct != null));
@@ -285,8 +289,8 @@
     return { abovePts: abovePts.length >= 2 ? abovePts : [], belowPts: belowPts.length >= 2 ? belowPts : [] };
   }
 
-  function pushPacerPoolSeries(series, mod, color, t, winKey) {
-    const isSb = Boolean(mod.isStandby || mod.state === "STANDBY");
+  function pushPacerPoolSeries(series, mod, color, t, winKey, flatRank) {
+    const isSb = Boolean(mod.isStandby || mod.state === "STANDBY"), rank = Number.isInteger(flatRank) ? flatRank : -1;
     const mapPts = (pts, kind) => pts.map(([x, y]) => ({ value: [x, y], meta: { label: mod.label, kind, isStandby: isSb && kind === "Standby · 100%", x, y } }));
     const halo = t.cardBg || t.surface, danger = t.danger || (t.dark ? "#F87171" : "#B91C1C");
     if (mod.avgPts.length >= 2) series.push({ id: `${mod.poolKey}_${winKey}_avg`, name: `${mod.label} Active Avg`, type: "line", symbol: "none", lineStyle: { color, width: 1.4, type: "dotted", opacity: 0.45 }, z: 1, data: mapPts(mod.avgPts, "Active-Period Avg") });
@@ -299,12 +303,19 @@
         itemStyle: { color: danger, borderColor: halo, borderWidth: 1.2 }, lineStyle: { color: danger, width: 1.7, type: "dashed", opacity: 0.92 }, z: 2, data: mapPts(belowPts, "Expected at Reset"),
       });
     }
-    if (mod.activePts.length >= 1) series.push({
-      id: `${mod.poolKey}_${winKey}_actual`, name: isSb ? `${mod.label} · Standby · 100%` : `${mod.label} Actual`, type: "line", showSymbol: true, showAllSymbol: true, symbol: "circle",
-      symbolSize: (_, p) => (p.dataIndex === mod.activePts.length - 1 ? (isSb ? 5.5 : 7) : 0), itemStyle: { color, borderColor: halo, borderWidth: 1.5, opacity: isSb ? 0.75 : 1 },
-      lineStyle: { color, width: isSb ? 1.8 : 2.3, type: "solid", opacity: isSb ? 0.65 : 1 }, smooth: isSb ? false : 0.25, smoothMonotone: "x",
-      emphasis: { focus: "series", scale: 1.3 }, z: isSb ? 2 : 3, data: mapPts(mod.activePts, isSb ? "Standby · 100%" : "Actual"),
-    });
+    if (mod.activePts.length >= 1) {
+      const ls = rank === 0 ? { color, width: 2.2, type: "solid", opacity: 0.72 }
+        : (rank === 1 ? { color, width: 2.2, type: [7, 5], opacity: 0.95 }
+          : (rank >= 2 ? { color, width: 2.2, type: [4, 4], dashOffset: 3, opacity: 0.95 }
+            : { color, width: isSb ? 1.8 : 2.3, type: "solid", opacity: isSb ? 0.65 : 1 }));
+      const zVal = rank === 0 ? 2 : (rank === 1 ? 4 : (rank >= 2 ? 5 : (isSb ? 2 : 3)));
+      series.push({
+        id: `${mod.poolKey}_${winKey}_actual`, name: isSb ? `${mod.label} · Standby · 100%` : `${mod.label} Actual`, type: "line", showSymbol: true, showAllSymbol: true, symbol: "circle",
+        symbolSize: (_, p) => (p.dataIndex === mod.activePts.length - 1 ? (isSb ? 5.5 : 7) : 0), itemStyle: { color, borderColor: halo, borderWidth: 1.5, opacity: rank === 0 ? 0.72 : (rank >= 1 ? 0.95 : (isSb ? 0.75 : 1)) },
+        lineStyle: ls, smooth: isSb || rank >= 0 ? false : 0.25, smoothMonotone: "x",
+        emphasis: { focus: "series", scale: 1.3 }, z: zVal, data: mapPts(mod.activePts, isSb ? "Standby · 100%" : "Actual"),
+      });
+    }
   }
 
   function buildPacerChartOption(winKey, pacerDoc, bundle, stateOpts) {
@@ -312,9 +323,9 @@
     const normWin = normalizeWindowFilter(winKey) === "7d" ? "7d" : "5h", t = readThemeTokens(opts.themeDoc || getDoc());
     const narrow = Number(opts.widthPx || 440) < 380, filter = normalizePoolFilter(opts.poolFilter);
     const proj = computeWindowProjection(normWin, pacerDoc, bundle, opts.metric || V9.state?.metric || "steps", filter), series = [];
-    if (filter.google) pushPacerPoolSeries(series, proj.pools.google, t.poolGemini, t, normWin);
-    if (filter.partner) pushPacerPoolSeries(series, proj.pools.partner, t.poolPartner, t, normWin);
-    if (filter.api) pushPacerPoolSeries(series, proj.pools.api, t.poolApi, t, normWin);
+    const visible = [filter.google ? [proj.pools.google, t.poolGemini] : null, filter.partner ? [proj.pools.partner, t.poolPartner] : null, filter.api ? [proj.pools.api, t.poolApi] : null].filter(Boolean);
+    const flat100 = visible.map(([m]) => m).filter((m) => Boolean(m && m.activePts?.length >= 2 && m.activePts.every(([, y]) => y >= 99.95) && (m.isStandby || m.poolKey === "api")));
+    visible.forEach(([m, col]) => pushPacerPoolSeries(series, m, col, t, normWin, flat100.length >= 2 ? flat100.indexOf(m) : -1));
     return {
       animation: false, backgroundColor: "transparent", legend: { show: false },
       tooltip: {
@@ -358,7 +369,9 @@
     const ordered = (opt?.series || []).slice().sort((a, b) => (a.z ?? 0) - (b.z ?? 0));
     const sHtml = ordered.map((sr) => {
       const col = esc(sr.lineStyle?.color || t.poolGemini), lt = sr.lineStyle?.type || "solid", op = sr.lineStyle?.opacity ?? 1;
-      const dash = lt === "dotted" ? ' stroke-dasharray="2 3"' : (lt === "dashed" || Array.isArray(lt) ? ' stroke-dasharray="5 4"' : "");
+      const dashArr = lt === "dotted" ? "2 3" : (Array.isArray(lt) ? lt.join(" ") : (lt === "dashed" ? "5 4" : ""));
+      const dashOff = numOrNull(sr.lineStyle?.dashOffset);
+      const dash = `${dashArr ? ` stroke-dasharray="${esc(dashArr)}"` : ""}${dashOff !== null ? ` stroke-dashoffset="${dashOff}"` : ""}`;
       const pts = (sr.data || []).map((d) => (Array.isArray(d) ? d : d?.value)).filter((v) => Array.isArray(v) && v.length >= 2);
       const dAttr = pts.length >= 2 ? buildSmoothSvgPath(pts.map(([x, y]) => [pxN(x), pyN(y)]), lt === "solid") : "";
       const pathEl = dAttr ? `<path d="${dAttr}" fill="none" stroke="${col}" stroke-width="${sr.lineStyle?.width || 2}" stroke-opacity="${op}"${dash} stroke-linecap="round" stroke-linejoin="round" />` : "";

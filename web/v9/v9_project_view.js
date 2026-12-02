@@ -24,24 +24,27 @@
   };
 
   function shareBtnInnerHtml(baseLabel, scaleMax) {
+    const strip5h7d = (lbl) => String(lbl || "").replace(/\s*(?:\u00b7|\u2022|\|)?\s*5h\s*\/\s*7d\s*$/i, "").trim() || String(lbl || "");
     const fmtHdr = V9.formatShareHeaderHtml || ((lbl, sm) => {
-      const s = Number(sm);
-      const scale = Number.isFinite(s) && s > 0 && s < 100 ? ` <span class="v9-th-scale">(0\u2013${Math.round(s)}%)</span>` : "";
-      return `<span class="v9-th-lbl">${esc(lbl)}</span>${scale}`;
+      const s = Number(sm), zoomed = Number.isFinite(s) && s > 0 && s < 100;
+      const compact = zoomed ? strip5h7d(lbl) : lbl;
+      const scale = zoomed ? ` <span class="v9-th-scale">\u00b7 0\u2013${Math.round(s)}%</span>` : "";
+      return `<span class="v9-th-lbl">${esc(compact)}</span>${scale}`;
     });
     const raw = String(fmtHdr(baseLabel, scaleMax) || "");
     if (raw.includes("v9-th-lbl")) return raw;
-    const escLbl = V9.escHtml(baseLabel);
-    if (raw.startsWith(baseLabel)) return `<span class="v9-th-lbl">${escLbl}</span>${raw.slice(baseLabel.length)}`;
-    if (raw.startsWith(escLbl)) return `<span class="v9-th-lbl">${escLbl}</span>${raw.slice(escLbl.length)}`;
-    return `<span class="v9-th-lbl">${escLbl}</span>`;
+    const compact = strip5h7d(baseLabel);
+    for (const [c, lbl] of [[baseLabel, baseLabel], [esc(baseLabel), baseLabel], [compact, compact], [esc(compact), compact]]) {
+      if (c && raw.startsWith(c)) return `<span class="v9-th-lbl">${esc(lbl)}</span>${raw.slice(c.length)}`;
+    }
+    return `<span class="v9-th-lbl">${esc(raw && !raw.includes("<") ? raw : baseLabel)}</span>`;
   }
 
   function shareThHtml(TS, tableId, baseLabel, scaleMax) {
     const inner = shareBtnInnerHtml(baseLabel, scaleMax);
     if (!TS) return `<th class="v9-col-share-caliper">${inner}</th>`;
     return TS.thHtml(tableId, "share", baseLabel, { cls: "v9-col-share-caliper" })
-      .replace(/<span class="v9-th-lbl">[\s\S]*?<\/span>/, inner);
+      .replace(/<span class="v9-th-lbl">[\s\S]*?<\/span>/, () => inner);
   }
 
   function resolveRowShares(row, metric, isLive, SB) {

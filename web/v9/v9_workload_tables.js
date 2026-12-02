@@ -43,9 +43,13 @@
 
   function shareBtnInnerHtml(baseLabel, scaleMax) {
     const fmtHdr = V9.formatShareHeaderHtml || ((lbl, sm) => {
+      const rawLabel = String(lbl == null ? "" : lbl);
       const s = Number(sm);
-      const scale = Number.isFinite(s) && s > 0 && s < 100 ? ` <span class="v9-th-scale">(0\u2013${Math.round(s)}%)</span>` : "";
-      return `<span class="v9-th-lbl">${esc(lbl)}</span>${scale}`;
+      if (Number.isFinite(s) && s > 0 && s < 100) {
+        const compactLabel = rawLabel.replace(/\s*(?:\u00b7|\u2022|\|)?\s*5h\s*\/\s*7d\s*$/i, "").trim() || rawLabel;
+        return `<span class="v9-th-lbl">${esc(compactLabel)}</span> <span class="v9-th-scale">\u00b7 0\u2013${Math.round(s)}%</span>`;
+      }
+      return `<span class="v9-th-lbl">${esc(rawLabel)}</span>`;
     });
     const raw = String(fmtHdr(baseLabel, scaleMax) || "");
     if (raw.includes("v9-th-lbl")) return raw;

@@ -39,12 +39,15 @@
     if (raw.includes("5h")) return "5h";
     return Number(defaultWinSec) >= 86400 ? "wk" : "5h";
   }
-  function resolveRemainingPct(bucket) {
-    const actual = resolveActualRemainingPct(bucket);
-    return actual !== null ? actual : 100;
+  function isExpiredResetBucket(bucket, nowMs) {
+    if (!bucket || typeof bucket !== "object" || !bucket.has_active_reset) return false;
+    const rtMs = bucket.reset_time ? Date.parse(String(bucket.reset_time)) : (numOrNull(bucket.reset_epoch) !== null ? Number(bucket.reset_epoch) * 1000 : NaN);
+    return Number.isFinite(rtMs) && (rtMs + 60000) <= (nowMs ?? Date.now());
   }
+  function resolveRemainingPct(bucket) { const actual = resolveActualRemainingPct(bucket); return actual !== null ? actual : 100; }
   function resolveActualRemainingPct(bucket) {
     if (!bucket || typeof bucket !== "object") return null;
+    if (isExpiredResetBucket(bucket)) return 100;
     const rawRem = numOrNull(bucket.remaining_pct);
     if (rawRem !== null) return clampPct(rawRem);
     const used = numOrNull(bucket.used_pct);
@@ -69,13 +72,11 @@
   }
 
   function formatCompactReset(bucket) {
-    if (!bucket || typeof bucket !== "object" || !bucket.has_active_reset || !bucket.reset_time) {
-      return { short: resolveRemainingPct(bucket) < 99.95 ? "Active" : "100%", clock: "" };
-    }
-    const ms = Date.parse(String(bucket.reset_time));
+    const expired = isExpiredResetBucket(bucket);
+    if (!bucket || typeof bucket !== "object" || !bucket.has_active_reset || !bucket.reset_time || expired) return { short: expired || resolveRemainingPct(bucket) >= 99.95 ? "100%" : "Active", clock: "" };
+    const ms = Date.parse(String(bucket.reset_time)), diff = Number.isFinite(ms) ? ms - Date.now() : NaN;
     if (!Number.isFinite(ms)) return { short: "Active", clock: "" };
-    const diff = ms - Date.now();
-    if (diff <= 0) return { short: "Due", clock: "" };
+    if (diff <= 0) return { short: diff > -60000 ? "soon" : "100%", clock: "" };
     const totMin = Math.max(1, Math.floor(diff / 60000)), totHr = Math.floor(totMin / 60), remMin = totMin % 60;
     const days = Math.floor(totHr / 24), remHr = totHr % 24;
     const short = days >= 1 ? `${days}d ${remHr}h` : (totHr >= 1 ? `${totHr}h ${remMin}m` : `${totMin}m`);
@@ -88,7 +89,7 @@
   }
 
   function computeClockPct(bucket, defaultWinSec) {
-    if (!bucket || typeof bucket !== "object" || !bucket.has_active_reset) return 0;
+    if (!bucket || typeof bucket !== "object" || !bucket.has_active_reset || isExpiredResetBucket(bucket)) return 0;
     const winSec = Math.max(1, Number(bucket.window_seconds || defaultWinSec));
     const rtMs = bucket.reset_time ? Date.parse(String(bucket.reset_time)) : NaN;
     if (Number.isFinite(rtMs)) {
@@ -394,11 +395,11 @@
   }
 
   function renderQuotaWindowRow({ fullPrefix, shortPrefix, fullName, bucket, defaultWinSec, burn, isCooldown, winType, omitTether }) {
-    const rem = resolveRemainingPct(bucket), hasReset = Boolean(bucket && bucket.has_active_reset);
-    const standby = !hasReset && rem >= 99.95 && !isCooldown, level = classifyRemainingLevel(rem, isCooldown);
+    const exp = isExpiredResetBucket(bucket), rem = exp ? 100 : resolveRemainingPct(bucket), hasReset = !exp && Boolean(bucket && bucket.has_active_reset);
+    const standby = (exp || (!hasReset && rem >= 99.95)) && !isCooldown, level = classifyRemainingLevel(rem, isCooldown);
     const rst = formatCompactReset(bucket), winKind = resolveWindowKind(bucket, defaultWinSec, shortPrefix, fullPrefix, winType);
-    const tether = omitTether ? { html: "", hasDelta: false, prevPct: null } : renderTetherTrackHtml(winKind, rem, bucket);
-    const elapsedPct = numOrNull(bucket && bucket.elapsed_pct), guidePct = elapsedPct !== null ? clampPct(100 - elapsedPct) : null;
+    const tether = omitTether ? { html: "", hasDelta: false, prevPct: null } : renderTetherTrackHtml(winKind, rem, (exp || standby) ? { ...bucket, previous_remaining_pct: null } : bucket);
+    const elapsedPct = exp ? 0 : numOrNull(bucket && bucket.elapsed_pct), guidePct = elapsedPct !== null ? clampPct(100 - elapsedPct) : null;
     const showGuide = !omitTether && guidePct !== null && (!standby || elapsedPct > 0);
     const guideHtml = showGuide ? `<span class="v9-qr-guide" style="inset-inline-start:${guidePct.toFixed(1)}%" aria-hidden="true"></span>` : "";
     const burnTxt = burn && Number(burn.steps || 0) > 0 ? ` · Burn: ${V9.fmtNum(burn.steps)}s · ${V9.fmtUsd(burn.cost_usd || 0)}` : "";
@@ -408,7 +409,7 @@
     const wrapTip = showGuide ? `Quota guide: ${guidePct.toFixed(1)}% target remaining (${elapsedPct.toFixed(1)}% elapsed)${deltaNote}` : `Quota guide: ${rem.toFixed(1)}% remaining${deltaNote}`;
     const prefixHtml = `<span class="v9-qr-prefix-full">${V9.escHtml(fullPrefix)}</span><span class="v9-qr-prefix-short">${V9.escHtml(shortPrefix)}</span>`;
     const lblHtml = standby ? `<strong>${prefixHtml}</strong>` : `<strong>${prefixHtml}</strong> · ${V9.escHtml(fmtRemText(rem))}% left`;
-    const rstHtml = standby ? "100%" : (!hasReset && isCooldown ? "Cooldown" : (rst.short === "Due" ? "Due" : (hasReset && rst.short !== "Active" && rst.short !== "100%" ? `<span class="v9-qr-rst-pfx">resets in </span>${V9.escHtml(rst.short)}` : "Active")));
+    const rstHtml = standby ? "100%" : (!hasReset && isCooldown ? "Cooldown" : (hasReset && rst.short !== "Active" && rst.short !== "100%" ? `<span class="v9-qr-rst-pfx">resets in </span>${V9.escHtml(rst.short)}` : "Active"));
     const wrapCls = omitTether ? "v9-qr-prog-wrap is-clean" : "v9-qr-prog-wrap";
     const tetherHtml = omitTether ? "" : `<div class="v9-tether-track" data-window="${winKind}" aria-hidden="true">${tether.html}</div>`;
     return `<div class="v9-qr-row" title="${V9.escHtml(tip)}"><div class="v9-qr-lbl-row"><span class="v9-qr-lbl">${lblHtml}</span><span class="v9-qr-rst">${rstHtml}</span></div><div class="${wrapCls}" data-window="${winKind}" title="${V9.escHtml(wrapTip)}">${tetherHtml}<progress class="v9-qr-prog" data-level="${level}" value="${rem.toFixed(1)}" max="100" aria-label="${V9.escHtml(tip)}"></progress>${guideHtml}</div></div>`;
@@ -493,6 +494,6 @@
     renderFourTileStrip, buildModelFromBoot, buildModelFromBundle, renderBootSummary, renderFourTileSummaryStrip,
     renderPoolSplitCard, renderQuotaResetsCard, renderQuotaWindowRow, renderRecentPoolSplit,
     computeOverallQuotaStatus, resolveActivePools, isActivePool, derivePoolSplit, resolveRemainingPct, resolveActualRemainingPct, classifyRemainingLevel,
-    formatCompactReset, computeClockPct, numOrNull, clampCaretPct, resolveWindowKind, fmtRemText, shortModelName,
+    formatCompactReset, computeClockPct, isExpiredResetBucket, numOrNull, clampCaretPct, resolveWindowKind, fmtRemText, shortModelName,
   };
 })();

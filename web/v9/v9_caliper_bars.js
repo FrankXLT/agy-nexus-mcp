@@ -53,12 +53,13 @@
   }
 
   function formatShareHeaderHtml(baseLabel, scaleMax) {
-    const lbl = `<span class="v9-th-lbl">${esc(baseLabel)}</span>`;
+    const rawLabel = String(baseLabel == null ? "" : baseLabel);
     const s = Number(scaleMax);
     if (Number.isFinite(s) && s > 0 && s < 100) {
-      return `${lbl} <span class="v9-th-scale">(0\u2013${Math.round(s)}%)</span>`;
+      const compactLabel = rawLabel.replace(/\s*(?:\u00b7|\u2022|\|)?\s*5h\s*\/\s*7d\s*$/i, "").trim() || rawLabel;
+      return `<span class="v9-th-lbl">${esc(compactLabel)}</span> <span class="v9-th-scale">\u00b7 0\u2013${Math.round(s)}%</span>`;
     }
-    return lbl;
+    return `<span class="v9-th-lbl">${esc(rawLabel)}</span>`;
   }
 
   // Muted gray previous caret joined to the current caret by a gray dashed tether (skipped for 0% -> 0% idle pairs).

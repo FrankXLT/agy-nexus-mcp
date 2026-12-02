@@ -172,35 +172,25 @@
 
   /* Segmented Toolbar Controls */
   .va-tb-group {
-    display: inline-flex;
-    flex-wrap: nowrap;
-    align-items: center;
-    gap: 2px;
-    padding: 2px;
-    border: 1px solid var(--border-subtle);
-    border-radius: var(--radius-sm);
-    background: var(--bg-elevated);
-    flex: 0 0 auto;
-    max-inline-size: none;
-    overflow: visible;
+    box-sizing: border-box;
+    display: inline-flex; flex-wrap: nowrap; align-items: center; gap: 2px; padding: 2px;
+    border: 1px solid var(--border-subtle); border-radius: var(--radius-sm);
+    background: var(--bg-elevated); flex: 0 0 auto; max-inline-size: none; overflow: visible;
   }
   .va-tb-group .va-tb-btn {
-    min-block-size: 25px;
-    padding: 0.14rem 0.52rem;
-    border: 0;
+    box-sizing: border-box;
+    display: inline-flex; align-items: center; justify-content: center; line-height: 1;
+    min-block-size: 25px; padding: 0.14rem 0.52rem; border: 0;
     border-radius: max(2px, calc(var(--radius-sm) - 2px));
-    background: transparent;
-    color: var(--text-secondary);
-    box-shadow: none;
+    background: transparent; color: var(--text-secondary); box-shadow: none;
   }
   .va-tb-group .va-tb-btn[aria-pressed="true"],
   .va-tb-group .va-tb-btn[data-active="true"] {
-    background: var(--bg-surface);
-    color: var(--text-primary);
-    font-weight: 600;
+    background: var(--bg-surface); color: var(--text-primary); font-weight: 600;
     box-shadow: 0 1px 2px rgba(15, 23, 42, 0.08);
   }
   .va-tb-group .va-tb-btn:disabled { opacity: 0.42; cursor: not-allowed; }
+  .v9-topbar .v9-caret-down { flex-shrink: 0; }
 
   /* Model Workload Segmented Control & YTD Trim Pill */
   .v9-caret-seg {
@@ -413,17 +403,21 @@
     .v9-topbar .v9-active-filter { max-inline-size: 140px; min-block-size: 36px; block-size: 36px; padding: 0 4px 0 8px; font-size: 11px; }
     .v9-topbar .v9-chip-clear { inline-size: 22px; block-size: 22px; min-block-size: 22px; min-inline-size: 22px; }
     .v9-topbar-right .v9-ghost-btn:not(.v9-util-btn),
-    .v9-topbar-right .v9-nav-btn,
-    .v9-topbar .va-tb-group .va-tb-btn {
-      min-inline-size: 36px; min-block-size: 36px; block-size: 36px;
+    .v9-topbar-right .v9-nav-btn {
+      min-block-size: 36px; block-size: 36px; min-inline-size: 36px;
       border-block-end: 0; margin-block-end: 0; padding-block: 0; padding-inline: 6px; font-size: 11px;
     }
-    .v9-topbar .va-tb-group { padding: 1px; gap: 1px; flex-shrink: 1; min-inline-size: 0; }
+    .v9-topbar .va-tb-group { box-sizing: border-box; block-size: 36px; min-block-size: 36px; max-block-size: 36px; padding: 2px; gap: 2px; flex-shrink: 1; min-inline-size: 0; align-items: center; }
+    .v9-topbar .va-tb-group .va-tb-btn {
+      position: relative; box-sizing: border-box; min-inline-size: 30px; min-block-size: 30px; block-size: 30px; max-block-size: 30px;
+      border-inline-end: 0; border-block-end: 0; margin-block-end: 0; padding-block: 0; padding-inline: 6px; font-size: 11px;
+    }
+    .v9-topbar .va-tb-group .va-tb-btn::after { content: ""; position: absolute; inset: -3px -1px; }
     .v9-topbar .va-tb-group .v9-step-btn { padding-inline: 5px; min-inline-size: 36px; flex-shrink: 0; }
     .v9-topbar .va-tb-group .va-tb-btn[data-v9-metric] { min-inline-size: 28px; }
     .v9-topbar .v9-period-wrap { min-inline-size: 0; flex: 1 1 auto; }
-    .v9-topbar .v9-period-trigger { padding-inline: 5px; gap: 3px; min-inline-size: 0; }
-    .v9-period-trigger-txt { max-inline-size: 98px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+    .v9-topbar .va-tb-group .v9-period-trigger { padding-inline: 6px; gap: 6px; min-inline-size: 0; }
+    .v9-period-trigger-txt { max-inline-size: 136px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
     .v9-seg-btn, .v9-ytd-trim-btn { min-block-size: 32px; padding: 0.18rem 0.45rem; }
   }
   @media (min-width: 680px) and (max-width: 1099px) {
@@ -432,7 +426,9 @@
     .v9-topbar .v9-nav-btn,
     .v9-topbar .v9-tab-btn { min-block-size: 36px; block-size: 36px; }
     .v9-topbar .v9-menu-btn { min-inline-size: 36px; }
-    .v9-topbar .va-tb-group .va-tb-btn { min-inline-size: 0; min-block-size: 36px; block-size: 36px; border-block-end: 0; margin-block-end: 0; padding-inline: 0.48rem; }
+    .v9-topbar .va-tb-group { box-sizing: border-box; block-size: 36px; min-block-size: 36px; max-block-size: 36px; padding: 2px; gap: 2px; align-items: center; }
+    .v9-topbar .va-tb-group .va-tb-btn { position: relative; box-sizing: border-box; min-inline-size: 0; min-block-size: 30px; block-size: 30px; max-block-size: 30px; border-inline-end: 0; border-block-end: 0; margin-block-end: 0; padding-block: 0; padding-inline: 0.48rem; }
+    .v9-topbar .va-tb-group .va-tb-btn::after { content: ""; position: absolute; inset: -3px -1px; }
     .v9-topbar .va-tb-group .v9-step-btn { min-inline-size: 36px; }
   }
   @media (min-width: 680px) and (max-width: 819px) {
@@ -463,9 +459,9 @@
     .v9-topbar .v9-active-filter { max-inline-size: 88px; }
     .v9-topbar .v9-p-long { display: none; }
     .v9-topbar .v9-p-short { display: inline; }
-    .v9-topbar .v9-period-trigger { padding-inline: 0.32rem; gap: 0.18rem; }
-    .v9-topbar .v9-period-trigger-txt { max-inline-size: 100px; }
     .v9-topbar .va-tb-group .va-tb-btn { padding-inline: 0.32rem; font-size: var(--ts-xs); }
+    .v9-topbar .va-tb-group .v9-period-trigger { padding-inline: 0.45rem; gap: 0.35rem; }
+    .v9-topbar .v9-period-trigger-txt { max-inline-size: 150px; }
     .v9-topbar .va-tb-group .v9-step-btn { min-inline-size: 24px; padding-inline: 0.18rem; }
     .v9-topbar .v9-nav-btn, .v9-topbar .v9-ytd-trim-btn { padding-inline: 0.38rem; font-size: var(--ts-xs); min-width: 0; overflow: hidden; text-overflow: ellipsis; }
     .v9-topbar .v9-topbar-utility { gap: 0.1rem; }
@@ -482,9 +478,9 @@
     .v9-topbar .v9-ico { inline-size: 13px; block-size: 13px; }
     .v9-topbar-right, .v9-topbar-mode-grp, .v9-topbar-right-tools { gap: 0.14rem; }
     .v9-topbar .v9-active-filter { max-inline-size: 68px; padding-inline: 0.24rem 0.12rem; }
-    .v9-topbar .v9-period-trigger { padding-inline: 0.22rem; gap: 0.1rem; }
-    .v9-topbar .v9-period-trigger-txt { max-inline-size: 96px; }
     .v9-topbar .va-tb-group .va-tb-btn { padding-inline: 0.22rem; font-size: 11px; }
+    .v9-topbar .va-tb-group .v9-period-trigger { padding-inline: 0.38rem; gap: 0.32rem; }
+    .v9-topbar .v9-period-trigger-txt { max-inline-size: 138px; }
     .v9-topbar .va-tb-group .v9-step-btn { min-inline-size: 20px; padding-inline: 0.1rem; }
     .v9-topbar .v9-nav-btn, .v9-topbar .v9-ytd-trim-btn, .v9-topbar .v9-period-today { padding-inline: 0.28rem; max-inline-size: 86px; }
     .v9-topbar .v9-util-btn, .v9-topbar .v9-topbar-right .v9-notice-btn { min-inline-size: 26px; padding-inline: 0.18rem; }
@@ -495,4 +491,8 @@
     .v9-topbar [data-v9-metric="cost"] .v9-metric-short { display: inline; }
   }
   @media (max-width: 520px) { .v9-topbar .v9-metric-full { display: none; } .v9-topbar .v9-metric-short { display: inline; } }
+  @media (pointer: coarse) and (min-width: 1100px) {
+    .v9-topbar .v9-topbar-right .va-tb-group .va-tb-btn { position: relative; min-block-size: 30px; block-size: 30px; max-block-size: 30px; padding-block: 0; }
+    .v9-topbar .v9-topbar-right .va-tb-group .va-tb-btn::after { content: ""; position: absolute; inset: -3px -1px; }
+  }
 }
