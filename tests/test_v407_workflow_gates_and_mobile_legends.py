@@ -372,7 +372,7 @@ const bundle = {
 for (const metric of ["steps", "tokens", "cost"]) {
   V9.state.metric = metric;
   V9.Analytics.renderAnalytics(bundle, {}, () => {});
-  assert.ok(byId.get("v9ModelTableLegend").innerHTML.includes("Window share") && byId.get("v9ModelTableLegend").innerHTML.includes("Tap row to solo"));
+  assert.ok(byId.get("v9ModelTableLegend").innerHTML.includes("MTD share") && byId.get("v9ModelTableLegend").innerHTML.includes("Tap row to solo"));
   assert.ok(byId.get("v9SubagentTableLegend").innerHTML.includes("Min–Max / run") && byId.get("v9SubagentTableLegend").innerHTML.includes("&gt;120"));
   assert.ok(byId.get("v9SubagentTableBody").innerHTML.includes("avg") && byId.get("v9SubagentTableBody").innerHTML.includes("max"));
   assert.ok(byId.get("v9ProjTableWrap").innerHTML.includes("5h share") && byId.get("v9ProjTableWrap").innerHTML.includes("G/P split prefers 5h"));

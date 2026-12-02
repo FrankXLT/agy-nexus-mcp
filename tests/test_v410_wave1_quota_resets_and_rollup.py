@@ -221,7 +221,7 @@ const html10 = liveCard.innerHTML;
 assert.ok(html10.includes('data-state="nominal"') && !html10.includes("v9-qr-prog"), "Cells are graph-only (no progress bars)");
 assert.ok(html10.includes(">OK<"));
 assert.ok(html10.includes("90% ·"));
-assert.ok(html10.includes("100% left") && !html10.includes("Standby"));
+assert.ok(html10.includes(">100%<") && !html10.includes("100% left") && !html10.includes("Standby"));
 assert.ok(html10.includes("5-Hour Pacer") && html10.includes("7-Day Pacer") && html10.includes("Google Pool") && html10.includes("Partner Pool") && html10.includes("Gemini API"));
 assert.ok(!html10.includes("v9-tether-caret"), "Row 2 must not render tether carets");
 assert.ok(!html10.includes("Idle Ghost Model"), "100% standby ghost model series must never appear");
@@ -259,6 +259,7 @@ for (const rem of [19.9, 9.9]) {
 }
 assert.ok(liveCard.innerHTML.includes("0% in "), "Fast burn should trigger early 0% run-out alert");
 
+// COOLDOWN_429 with >=20% remaining stays OK/nominal; NEAR LIMIT triggers strictly when curRem < 20% on active pool
 LQ.render(makeBundle(
   { used_pct: 40.0, remaining_pct: 60.0, has_active_reset: true, reset_time: future5h },
   { used_pct: 0.0, remaining_pct: 100.0, has_active_reset: false },
@@ -266,6 +267,17 @@ LQ.render(makeBundle(
   { used_pct: 0.0, remaining_pct: 100.0, has_active_reset: false },
   "COOLDOWN_429"
 ));
+assert.ok(!liveCard.innerHTML.includes(">NEAR LIMIT<") && liveCard.innerHTML.includes(">OK<") && liveCard.innerHTML.includes('data-state="nominal"'));
+
+const cdLowBundle = makeBundle(
+  { used_pct: 85.0, remaining_pct: 15.0, has_active_reset: true, reset_time: future5h },
+  { used_pct: 0.0, remaining_pct: 100.0, has_active_reset: false },
+  { used_pct: 0.0, remaining_pct: 100.0, has_active_reset: false },
+  { used_pct: 0.0, remaining_pct: 100.0, has_active_reset: false },
+  "COOLDOWN_429"
+);
+cdLowBundle.run_advisor.recommended_setup.pool = "Google";
+LQ.render(cdLowBundle);
 assert.ok(liveCard.innerHTML.includes(">NEAR LIMIT<") && liveCard.innerHTML.includes('data-state="fault"'));
 
 // Not Configured budget disables Limits calmly, and DemoQuota updates limits locally

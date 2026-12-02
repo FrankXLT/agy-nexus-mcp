@@ -56,7 +56,13 @@ _TO_RE = re.compile(
     r"|chunked\s+(?:encoding\s+)?(?:error|reset)|tls\s+(?:drop|reset|handshake\s+failed|eof))",
     re.I,
 )
-_AUTH_RE = re.compile(r"(?:\b401\b|\b403\b|budget[_\s-]*low|unauthori[sz]ed|permission\s+denied|api\s*key|offline|discover\s+running|outside\s+allowed)", re.I)
+_AUTH_RE = re.compile(
+    r"(?:\b401\b|\b403\b|\bforbidden\b"
+    r"|budget[_\s-]*(?:low|exhausted|exceeded|limit|gate|blocked|guard|cap|depleted|headroom|reached|unavailable|denied)"
+    r"|\b(?:insufficient|out\s+of|over|zero|no)[_\s-]+budget\b"
+    r"|unauthori[sz]ed|permission\s+denied|api\s*key|offline|discover\s+running|outside\s+allowed)",
+    re.I,
+)
 _LAUNCHER_DROP_RE = re.compile(r"(?:240|cap|timeout|timed?\s*out|eof|reset|rst_stream|goaway|interrupted|127\.0\.0\.1|econnrefused|language[_\s-]*server)", re.I)
 
 
@@ -66,15 +72,17 @@ def classify_error_category(status_or_code: Any = "", detail: str = "") -> str:
     text = f"{code_s} {detail or ''}".strip()
     if code_s == "429" or _429_RE.search(text):
         return "rate_limit_429"
+    if code_s in ("401", "403"):
+        return "auth_budget_offline"
     if _CTX_RE.search(text):
         return "context_token_limit"
     if code_s in ("500", "502", "503", "504", "529") or _5XX_RE.search(text):
         return "provider_overload_5xx"
-    if code_s in ("401", "403") or _AUTH_RE.search(text):
+    if _AUTH_RE.search(text):
         return "auth_budget_offline"
     if not _LOCAL_NON_STREAM_RE.search(text) and (code_s == "499" or _TO_RE.search(text)):
         return "timeout_stream_drop"
-    return "auth_budget_offline" if "budget" in text.lower() else CANCELED_CATEGORY
+    return CANCELED_CATEGORY
 
 
 def record_error_event(

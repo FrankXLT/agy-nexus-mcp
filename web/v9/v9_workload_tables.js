@@ -6,7 +6,12 @@
   const esc = (s) => (V9.escHtml ? V9.escHtml(s) : String(s == null ? "" : s).replace(/[&<>"']/g, (c) => ESC_MAP[c]));
   const fmtNum = (n) => (V9.fmtNum ? V9.fmtNum(n) : String(Math.round(Number(n || 0))));
   const fmtUsd = (n) => (V9.fmtUsd ? V9.fmtUsd(n) : `$${Number(n || 0).toFixed(2)}`);
-  const colAt = (i) => (V9.getSeriesColor ? V9.getSeriesColor(i) : "#2563EB");
+  const colAt = (i, m) => {
+    const isDep = m ? (m.is_deprecated ?? m.is_sunset ?? m.deprecated ?? m.is_retired) : false;
+    if (m && typeof V9.getModelColor === "function") return V9.getModelColor(m, m.vendor_family || m.pool_key || m.pool, isDep);
+    if (isDep) return V9.cssVar ? V9.cssVar("--v9-sunset-muted", "#64748B") : "#64748B";
+    return V9.getSeriesColor ? V9.getSeriesColor(i) : "#2563EB";
+  };
   const fmtPool = (p) => { const s = String(p || "").trim(); return /^partner\b/i.test(s) ? "Partner" : (/^google\b/i.test(s) ? "Google" : s); };
   const REGISTERED_ROLES = new Set([
     "flash-scout", "argon-architect", "flash-surgeon", "hydrogen-surgeon", "neon-surgeon",
@@ -22,47 +27,60 @@
   function buildBarHtml(opts, entry, SB) {
     if (SB && SB.renderCaliperShareBar && SB.resolveCaliperShares && opts.row) {
       const c = SB.resolveCaliperShares(opts.row, opts.metric, opts.isLive);
-      return SB.renderCaliperShareBar({ sharePct: opts.sharePct, targetPct: opts.targetPct, last5hPct: c.pct5, last7dPct: c.pct7, prev5hPct: c.prev5, prev7dPct: c.prev7, live5h: c.live5, live7d: c.live7, color: opts.color, extraTip: opts.extraTip });
+      return SB.renderCaliperShareBar({ sharePct: opts.sharePct, targetPct: opts.targetPct, last5hPct: c.pct5, last7dPct: c.pct7, prev5hPct: c.prev5, prev7dPct: c.prev7, live5h: c.live5, live7d: c.live7, color: opts.color, extraTip: opts.extraTip, spanTag: opts.spanTag });
     }
-    if (opts.isModel && entry && SB && SB.renderModelCaretBar) return SB.renderModelCaretBar(entry, opts.color, opts.metric, opts.isLive);
+    if (opts.isModel && entry && SB && SB.renderModelCaretBar) return SB.renderModelCaretBar(entry, opts.color, opts.metric, opts.isLive, opts.spanTag);
     const pct = Number(opts.sharePct || 0);
     const pin = opts.targetPct != null ? `<span class="va-inline-bar-pin" style="inset-inline-start:${Math.min(100, Number(opts.targetPct || 0))}%"></span>` : "";
     return `<span class="v9-inline-share"><span class="va-inline-bar" role="img" aria-label="${pct.toFixed(1)}% share"><span class="va-inline-bar-fill" style="inline-size:${Math.min(100, pct)}%;background:${opts.color}"></span>${pin}</span><span class="v9-inline-pct">${pct.toFixed(1)}%</span></span>`;
   }
 
-  function ensureWorkloadHead(table, tableId, thHtmlStr) {
+  function thCol(tableId, colKey, label, colAttr, opts) {
+    return V9.TableSort.thHtml(tableId, colKey, label, opts).replace("<th ", `<th data-col="${esc(colAttr)}" `);
+  }
+
+  function ensureWorkloadHead(table, tableId, thHtmlStr, spanTag, shareIdx = 2) {
     const thead = table && table.tHead;
     if (!thead || !V9.TableSort) return;
-    if (!thead.querySelector || !thead.querySelector(`[data-sort-table="${tableId}"]`)) thead.innerHTML = `<tr>${thHtmlStr}</tr>`;
-    else {
+    const prevSpan = thead.dataset ? thead.dataset.v9SpanTag : undefined;
+    if (!thead.querySelector || !thead.querySelector(`[data-sort-table="${tableId}"]`) || (spanTag && prevSpan && prevSpan !== spanTag)) {
+      thead.innerHTML = `<tr>${thHtmlStr}</tr>`;
+    } else {
       V9.TableSort.syncTheadSort(thead, tableId);
-      const shareTh = thead.querySelector('th:has([data-sort-key="share"])') || thead.rows?.[0]?.cells?.[2];
+      const shareBtn = thead.querySelector(`[data-sort-table="${tableId}"][data-sort-key="share"]`);
+      const lblEl = shareBtn && shareBtn.querySelector ? shareBtn.querySelector(".v9-th-lbl") : null;
+      if (spanTag && lblEl) lblEl.textContent = `${spanTag} Share · 5h/7d`;
+      const shareTh = (shareBtn && shareBtn.closest && shareBtn.closest("th")) || thead.rows?.[0]?.cells?.[shareIdx];
       shareTh?.classList?.add?.("v9-col-share-caliper");
     }
+    if (spanTag && thead.dataset) thead.dataset.v9SpanTag = spanTag;
   }
 
   function renderModelRow(entry, ctx, extraCls, hiddenAttr) {
-    const m = entry.m || {}, mk = m.model_key || m.key || "", col = colAt(entry.origIdx);
+    const m = entry.m || {}, mk = m.model_key || m.key || "", isDep = Boolean(m.is_deprecated || m.deprecated), col = colAt(entry.origIdx, m);
     const act = entry.actualPct, tgt = entry.targetPct, delta = entry.deltaPct;
     const deltaStr = `${delta > 0 ? "+" : ""}${delta.toFixed(1)}%`;
     const isGoogle = String(m.pool_key || m.pool || "").toLowerCase().includes("google");
     const deltaCls = (!isGoogle || !ctx.gHealthy) && delta > 12.0 ? "v9-delta-warn" : (delta >= 0 ? "v9-delta-pos" : "v9-delta-neg");
-    const poolTxt = `${fmtPool(m.pool)} · ${fmtNum(m.actual_calls)}${m.rate_label ? ` · ${m.rate_label}` : ""}`;
+    const poolRaw = String(m.pool || m.pool_key || "").trim(), poolTxt = fmtPool(poolRaw) || "—";
+    const rateTxt = String(m.rate_label || "").trim() || "—";
     const solo = Boolean(V9.state && V9.state.soloModel === mk);
     const cls = ["v9-row-click", "va-row-compact", extraCls || "", solo ? "is-solo" : (V9.state && V9.state.soloModel ? "is-dim" : "")].filter(Boolean).join(" ");
     const reps = Array.isArray(m.replacement_models) && m.replacement_models.length ? ` -> ${m.replacement_models.join(", ")}` : "";
-    const modelTip = `${m.label || mk}${m.deprecated ? ` (Sunset ${m.sunset_date || "deprecated"}${reps})` : ""}`;
-    const barHtml = buildBarHtml({ row: m, sharePct: act, targetPct: tgt, metric: ctx.metric, isLive: ctx.isLive, color: col, isModel: true }, entry, ctx.SB);
+    const modelTip = `${m.label || mk}${isDep ? ` (Sunset ${m.sunset_date || "deprecated"}${reps})` : ""}`;
+    const barHtml = buildBarHtml({ row: m, sharePct: act, targetPct: tgt, metric: ctx.metric, isLive: ctx.isLive, color: col, isModel: true, spanTag: ctx.spanTag }, entry, ctx.SB);
     const errCnt = Number(m.error_count != null ? m.error_count : (m.errors || 0)), errRate = Number(m.error_rate_pct || 0);
     const errTxt = errCnt > 0 ? `${fmtNum(errCnt)} (${errRate.toFixed(1)}%)` : "0";
     return `<tr class="${cls}" data-solo-model="${esc(mk)}"${hiddenAttr || ""}>
-      <td class="v9-cell-nowrap"><span class="v9-swatch-dot" style="background:${col}"></span><span class="v9-cell-main v9-cell-nowrap" title="${esc(modelTip)}">${esc(m.label || mk)}</span></td>
-      <td class="v9-col-secondary v9-cell-nowrap"><span class="v9-cell-sub v9-cell-nowrap" title="${esc(poolTxt)}">${esc(poolTxt)}</span></td>
-      <td class="v9-bar-cell v9-col-share-caliper v9-cell-nowrap">${barHtml}</td>
-      <td class="num v9-cell-nowrap" title="${esc(`Target ${tgt.toFixed(0)}% · Delta ${deltaStr}`)}">${tgt.toFixed(0)}% <span class="${deltaCls}">(${esc(deltaStr)})</span></td>
-      <td class="num v9-cell-nowrap">${fmtNum(entry.tok)}</td>
-      <td class="num v9-mono-num v9-cell-nowrap">${fmtUsd(Number(m.est_cost_usd || 0))}</td>
-      <td class="num v9-mono-num v9-cell-nowrap v9-err-cell${errCnt > 0 ? " has-errors" : ""}" title="${esc(errCnt > 0 ? `${fmtNum(errCnt)} errors (${errRate.toFixed(1)}%)` : "0 errors")}">${errTxt}</td>
+      <td data-col="model" class="v9-cell-nowrap"><span class="v9-swatch-dot" style="background:${col}"></span><span class="v9-cell-main v9-cell-nowrap" title="${esc(modelTip)}">${esc(m.label || mk)}</span></td>
+      <td data-col="share" class="v9-bar-cell v9-col-share-caliper v9-cell-nowrap">${barHtml}</td>
+      <td data-col="calls" class="num v9-mono-num v9-cell-nowrap">${fmtNum(m.actual_calls)}</td>
+      <td data-col="cost" class="num v9-mono-num v9-cell-nowrap">${fmtUsd(Number(m.est_cost_usd || 0))}</td>
+      <td data-col="errors" class="num v9-mono-num v9-cell-nowrap v9-err-cell${errCnt > 0 ? " has-errors" : ""}" title="${esc(errCnt > 0 ? `${fmtNum(errCnt)} errors (${errRate.toFixed(1)}%)` : "0 errors")}">${errTxt}</td>
+      <td data-col="tokens" class="num v9-cell-nowrap">${fmtNum(entry.tok)}</td>
+      <td data-col="delta" class="num v9-col-secondary v9-cell-nowrap" title="${esc(`Target ${tgt.toFixed(0)}% · Delta ${deltaStr}`)}">${tgt.toFixed(0)}% <span class="${deltaCls}">(${esc(deltaStr)})</span></td>
+      <td data-col="pool" class="v9-col-secondary v9-cell-nowrap"><span class="v9-cell-sub v9-cell-nowrap" title="${esc(poolTxt)}">${esc(poolTxt)}</span></td>
+      <td data-col="rate" class="v9-col-secondary v9-mono-num v9-cell-nowrap"><span class="v9-cell-sub v9-cell-nowrap" title="${esc(rateTxt)}">${esc(rateTxt)}</span></td>
     </tr>`;
   }
 
@@ -82,21 +100,24 @@
   function buildDeprecatedSummaryRow(depRows, ctx, isExp) {
     const agg = aggregateDeprecatedModels(depRows, ctx.metric);
     const delta = Number((agg.sharePct - agg.targetPct).toFixed(1)), deltaStr = `${delta > 0 ? "+" : ""}${delta.toFixed(1)}%`;
+    const depColor = colAt(0, { is_deprecated: true, deprecated: true, vendor_family: "retired" });
     const barHtml = ctx.SB && ctx.SB.renderCaliperShareBar
-      ? ctx.SB.renderCaliperShareBar({ sharePct: agg.sharePct, targetPct: agg.targetPct, last5hPct: agg.p5, last7dPct: agg.p7, live5h: ctx.isLive, live7d: ctx.isLive, color: "var(--text-muted)" })
-      : buildBarHtml({ sharePct: agg.sharePct, targetPct: agg.targetPct, color: "var(--text-muted)" }, null, ctx.SB);
+      ? ctx.SB.renderCaliperShareBar({ sharePct: agg.sharePct, targetPct: agg.targetPct, last5hPct: agg.p5, last7dPct: agg.p7, live5h: ctx.isLive, live7d: ctx.isLive, color: depColor, spanTag: ctx.spanTag })
+      : buildBarHtml({ sharePct: agg.sharePct, targetPct: agg.targetPct, color: depColor, spanTag: ctx.spanTag }, null, ctx.SB);
     const ctrlIds = depRows.map((_, i) => `v9-dep-model-row-${i}`).join(" ");
     const errRate = agg.calls > 0 ? (agg.errors / agg.calls) * 100 : 0;
     const errTxt = agg.errors > 0 ? (agg.calls > 0 ? `${fmtNum(agg.errors)} (${errRate.toFixed(1)}%)` : fmtNum(agg.errors)) : "0";
     const namesTip = depRows.map((e) => (e.m && (e.m.label || e.m.model_key)) || "").filter(Boolean).join(", ");
     return `<tr class="va-row-compact v9-deprecated-summary-row" data-deprecated-summary="1">
-      <td class="v9-cell-nowrap"><button type="button" class="v9-deprecated-toggle-btn" aria-expanded="${isExp ? "true" : "false"}" aria-controls="${esc(ctrlIds)}" data-deprecated-toggle="1" data-dep-count="${depRows.length}" title="${esc(namesTip)}">${isExp ? "&#9662;" : "&#9656;"} Deprecated Models (${depRows.length})</button></td>
-      <td class="v9-col-secondary v9-cell-nowrap"><span class="v9-cell-sub v9-cell-nowrap">${fmtNum(agg.calls)} calls</span></td>
-      <td class="v9-bar-cell v9-col-share-caliper v9-cell-nowrap">${barHtml}</td>
-      <td class="num v9-cell-nowrap">${agg.targetPct.toFixed(0)}% <span class="${delta >= 0 ? "v9-delta-pos" : "v9-delta-neg"}">(${esc(deltaStr)})</span></td>
-      <td class="num v9-cell-nowrap">${fmtNum(agg.tokens)}</td>
-      <td class="num v9-mono-num v9-cell-nowrap">${fmtUsd(agg.cost)}</td>
-      <td class="num v9-mono-num v9-cell-nowrap v9-err-cell${agg.errors > 0 ? " has-errors" : ""}">${errTxt}</td>
+      <td data-col="model" class="v9-cell-nowrap"><button type="button" class="v9-deprecated-toggle-btn" aria-expanded="${isExp ? "true" : "false"}" aria-controls="${esc(ctrlIds)}" data-deprecated-toggle="1" data-dep-count="${depRows.length}" title="${esc(namesTip)}">${isExp ? "&#9662;" : "&#9656;"} Deprecated Models (${depRows.length})</button></td>
+      <td data-col="share" class="v9-bar-cell v9-col-share-caliper v9-cell-nowrap">${barHtml}</td>
+      <td data-col="calls" class="num v9-mono-num v9-cell-nowrap">${fmtNum(agg.calls)}</td>
+      <td data-col="cost" class="num v9-mono-num v9-cell-nowrap">${fmtUsd(agg.cost)}</td>
+      <td data-col="errors" class="num v9-mono-num v9-cell-nowrap v9-err-cell${agg.errors > 0 ? " has-errors" : ""}">${errTxt}</td>
+      <td data-col="tokens" class="num v9-cell-nowrap">${fmtNum(agg.tokens)}</td>
+      <td data-col="delta" class="num v9-col-secondary v9-cell-nowrap">${agg.targetPct.toFixed(0)}% <span class="${delta >= 0 ? "v9-delta-pos" : "v9-delta-neg"}">(${esc(deltaStr)})</span></td>
+      <td data-col="pool" class="v9-col-secondary v9-cell-nowrap"><span class="v9-cell-sub v9-cell-nowrap">—</span></td>
+      <td data-col="rate" class="v9-col-secondary v9-mono-num v9-cell-nowrap"><span class="v9-cell-sub v9-cell-nowrap">—</span></td>
     </tr>`;
   }
 
@@ -131,24 +152,47 @@
     const tbody = document.getElementById("v9ModelTableBody"), subEl = document.getElementById("v9ModelPlotSub");
     if (!tbody || !b) return;
     const metric = (V9.state && V9.state.metric) || "steps", isLive = b.live !== false && (!b.period || b.period.live !== false);
+    const spanTag = (typeof V9.getActiveSpanTag === "function" ? V9.getActiveSpanTag(b) : "") || "MTD";
     const rows = Array.isArray(b.model_usage_vs_target) ? b.model_usage_vs_target : (Array.isArray(b.model_balance) ? b.model_balance : []);
     const pools = (b.quota_and_pools && b.quota_and_pools.pools) || {}, gHealthy = !pools.google || pools.google.status === "HEALTHY";
     if (subEl) subEl.textContent = `${fmtNum(rows.reduce((s, r) => s + Number(r.actual_calls || 0), 0))} calls · ${fmtUsd(rows.reduce((s, r) => s + Number(r.est_cost_usd || 0), 0))}`;
     const table = tbody.closest && tbody.closest("table"), TS = V9.TableSort, SB = V9.SparkBars;
-    if (TS) ensureWorkloadHead(table, "models", `${TS.thHtml("models", "name", "Model", { type: "text" })}${TS.thHtml("models", "calls", "Pool · Calls · Rate", { cls: "v9-col-secondary" })}${TS.thHtml("models", "share", "Share · 5h/7d", { cls: "v9-col-share-caliper" })}${TS.thHtml("models", "delta", 'Guide<span class="v9-col-secondary"> / Delta</span>', { cls: "num", rawLabel: true })}${TS.thHtml("models", "tokens", "Tokens", { cls: "num" })}${TS.thHtml("models", "cost", "Est. $", { cls: "num" })}${TS.thHtml("models", "errors", "Errors", { cls: "num" })}`);
+    if (TS) {
+      const headHtml = [
+        thCol("models", "name", "Model", "model", { type: "text" }),
+        thCol("models", "share", `${spanTag} Share · 5h/7d`, "share", { cls: "v9-col-share-caliper" }),
+        thCol("models", "calls", "Calls", "calls", { cls: "num" }),
+        thCol("models", "cost", "Est $", "cost", { cls: "num" }),
+        thCol("models", "errors", "Errors", "errors", { cls: "num" }),
+        thCol("models", "tokens", "Tokens", "tokens", { cls: "num" }),
+        thCol("models", "delta", "Guide / Delta", "delta", { cls: "num v9-col-secondary" }),
+        thCol("models", "pool", "Pool", "pool", { cls: "v9-col-secondary", type: "text" }),
+        thCol("models", "rate", "Rate", "rate", { cls: "v9-col-secondary", type: "text" }),
+      ].join("");
+      ensureWorkloadHead(table, "models", headHtml, spanTag, 1);
+    } else if (table && table.tHead && table.tHead.querySelector) {
+      const sh = table.tHead.querySelector('[data-col="share"]');
+      if (sh) sh.textContent = `${spanTag} Share · 5h/7d`;
+    }
     const ml = document.getElementById("v9ModelTableLegend");
-    if (ml) ml.innerHTML = SB && SB.renderTableLegend ? SB.renderTableLegend("models", metric) : "";
+    if (ml) ml.innerHTML = SB && SB.renderTableLegend ? SB.renderTableLegend("models", metric, spanTag) : "";
     const enriched = SB ? SB.computeModelRows(rows, metric, b.model_series) : rows.map((m, origIdx) => {
       const act = Number(m.actual_pct || 0), tgt = Number(m.target_pct || 0);
       return { m, origIdx, val: Number(m.actual_calls || 0), tok: sumLayerTokens(b.model_series, m.model_key || m.key, m.est_tokens), actualPct: act, targetPct: tgt, deltaPct: m.delta_pct != null ? Number(m.delta_pct) : Number((act - tgt).toFixed(1)) };
     });
     const sorted = TS ? TS.sortItems(enriched, "models", {
-      name: { type: "text", get: (e) => e.m.label || e.m.model_key || "" }, calls: (e) => Number(e.m.actual_calls || 0),
-      share: (e) => e.actualPct * 1e6 + Number(e.val || e.m.actual_calls || 0), delta: (e) => e.deltaPct,
-      tokens: (e) => e.tok, cost: (e) => Number(e.m.est_cost_usd || 0), errors: (e) => Number(e.m.error_count != null ? e.m.error_count : (e.m.errors || 0)),
+      name: { type: "text", get: (e) => e.m.label || e.m.model_key || "" },
+      share: (e) => e.actualPct * 1e6 + Number(e.val || e.m.actual_calls || 0),
+      calls: (e) => Number(e.m.actual_calls || 0),
+      cost: (e) => Number(e.m.est_cost_usd || 0),
+      errors: (e) => Number(e.m.error_count != null ? e.m.error_count : (e.m.errors || 0)),
+      tokens: (e) => e.tok,
+      delta: (e) => e.deltaPct,
+      pool: { type: "text", get: (e) => fmtPool((e.m && (e.m.pool || e.m.pool_key)) || "") },
+      rate: { type: "text", get: (e) => String((e.m && e.m.rate_label) || "") },
     }) : enriched;
-    const activeRows = sorted.filter((e) => !(e.m && e.m.deprecated)), depRows = sorted.filter((e) => Boolean(e.m && e.m.deprecated));
-    const ctx = { metric, isLive, gHealthy, SB };
+    const activeRows = sorted.filter((e) => !(e.m && (e.m.is_deprecated || e.m.deprecated))), depRows = sorted.filter((e) => Boolean(e.m && (e.m.is_deprecated || e.m.deprecated)));
+    const ctx = { metric, isLive, gHealthy, SB, spanTag };
     const isExp = Boolean((V9.state && V9.state.showDeprecatedModels) || (V9.state && V9.state.soloModel && depRows.some((e) => (e.m.model_key || e.m.key) === V9.state.soloModel)));
     const html = activeRows.map((entry) => renderModelRow(entry, ctx, "", ""));
     if (depRows.length > 0) {

@@ -11,6 +11,11 @@ import threading
 from pathlib import Path
 from typing import Any
 
+from agy_nexus.model_drift import (
+    filter_drift_findings as filter_drift_findings,
+    is_lagging_carbon_public_rate as is_lagging_carbon_public_rate,
+    normalize_drift_status,
+)
 from agy_nexus.model_pricing import (
     classify_model_key,
     compute_step_cost_micros,
@@ -66,7 +71,7 @@ def read_model_drift_status(bg_dir: Path) -> dict[str, Any]:
         try:
             data = json.loads(dpath.read_text(encoding="utf-8"))
             if isinstance(data, dict):
-                return data
+                return normalize_drift_status(data, bg_dir=bg_dir)
         except Exception:
             pass
     return {

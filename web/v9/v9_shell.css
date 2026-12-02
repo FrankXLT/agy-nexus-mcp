@@ -1,5 +1,5 @@
 /* SPDX-License-Identifier: Apache-2.0 */
-/* AGY-Nexus /web/v9 — Shell, 4 Themes, Sticky Topbar (1-Row >=920px / 2-Row <920px) & Controls */
+/* AGY-Nexus /web/v9 — Shell, 4 Themes, Sticky Topbar (1-Row >=820px / 2-Row <820px) & Controls */
 
 @layer views {
   :root, [data-theme="white"] {
@@ -55,7 +55,7 @@
     overflow-x: clip;
   }
 
-  /* Sticky Topbar: 1-row >=920px, 2-row 680-919px, compact 2-row <680px */
+  /* Sticky Topbar: 1-row >=820px, 2-row 680-819px, compact 2-row <680px */
   .v9-icon-sprite { display: none; }
   .v9-ico { inline-size: 15px; block-size: 15px; flex-shrink: 0; display: inline-block; }
   .v9-topbar {
@@ -87,41 +87,17 @@
 
   /* Active Project Scope Chip in Sticky Topbar */
   .v9-active-filter {
-    display: inline-flex;
-    align-items: center;
-    gap: 0.28rem;
-    padding: 0.1rem 0.2rem 0.1rem 0.42rem;
-    border: 1px solid var(--accent-primary);
-    border-radius: var(--radius-sm);
-    background: var(--bg-elevated);
-    color: var(--text-primary);
-    font-size: var(--ts-xs);
-    font-weight: 600;
-    max-inline-size: 175px;
-    min-inline-size: 0;
-    min-block-size: 26px;
+    display: inline-flex; align-items: center; gap: 0.28rem; padding: 0.1rem 0.2rem 0.1rem 0.42rem;
+    border: 1px solid var(--accent-primary); border-radius: var(--radius-sm); background: var(--bg-elevated);
+    color: var(--text-primary); font-size: var(--ts-xs); font-weight: 600;
+    max-inline-size: 175px; min-inline-size: 0; min-block-size: 26px;
   }
   .v9-active-filter .v9-swatch-dot { margin-inline-end: 0; }
-  .v9-active-filter-name {
-    overflow: hidden;
-    text-overflow: ellipsis;
-    white-space: nowrap;
-    min-inline-size: 0;
-  }
+  .v9-active-filter-name { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; min-inline-size: 0; }
   .v9-chip-clear {
-    display: inline-flex;
-    align-items: center;
-    justify-content: center;
-    inline-size: 20px;
-    block-size: 20px;
-    min-block-size: 20px;
-    padding: 0;
-    border-radius: var(--radius-xs);
-    background: var(--bg-surface);
-    border: 1px solid var(--border-strong);
-    color: var(--text-primary);
-    cursor: pointer;
-    flex-shrink: 0;
+    display: inline-flex; align-items: center; justify-content: center; inline-size: 20px; block-size: 20px; min-block-size: 20px;
+    padding: 0; border-radius: var(--radius-xs); background: var(--bg-surface); border: 1px solid var(--border-strong);
+    color: var(--text-primary); cursor: pointer; flex-shrink: 0;
   }
   .v9-chip-clear:hover { border-color: var(--accent-primary); color: var(--accent-primary); }
 
@@ -459,14 +435,14 @@
     .v9-topbar .va-tb-group .va-tb-btn { min-inline-size: 0; min-block-size: 36px; block-size: 36px; border-block-end: 0; margin-block-end: 0; padding-inline: 0.48rem; }
     .v9-topbar .va-tb-group .v9-step-btn { min-inline-size: 36px; }
   }
-  @media (min-width: 680px) and (max-width: 919px) {
+  @media (min-width: 680px) and (max-width: 819px) {
     .v9-topbar { block-size: auto; max-block-size: none; flex-wrap: wrap; row-gap: 6px; padding-block: 6px; }
     .v9-topbar-right:not(.hidden) { display: contents; }
     .v9-topbar-right > .v9-topbar-utility { order: 1; margin-inline-start: auto; flex-shrink: 0; }
     .v9-topbar-right > .v9-topbar-mode-grp { order: 2; flex: 1 0 100%; justify-content: flex-end; flex-wrap: wrap; }
     .v9-topbar-right > .v9-warm-pill { order: 2; }
   }
-  @media (min-width: 920px) {
+  @media (min-width: 820px) {
     .v9-topbar { flex-wrap: nowrap; }
     .v9-topbar-left { flex: 0 1 auto; min-width: 0; min-inline-size: 0; }
     .v9-topbar-right:not(.hidden) { display: flex; flex-wrap: nowrap; flex: 1 1 auto; min-width: 0; min-inline-size: 0; }
@@ -475,7 +451,7 @@
     .v9-period-trigger-txt { min-width: 0; min-inline-size: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
     .v9-topbar-utility { flex: 0 0 auto; flex-shrink: 0; }
   }
-  @media (min-width: 920px) and (max-width: 1120px) {
+  @media (min-width: 820px) and (max-width: 1120px) {
     .v9-topbar { padding-inline: 0.4rem; gap: 0.22rem; }
     .v9-topbar-left { gap: 0.18rem; }
     .v9-topbar .v9-menu-btn { min-inline-size: 28px; padding-inline: 0.25rem; }
@@ -494,5 +470,24 @@
     .v9-topbar .v9-nav-btn, .v9-topbar .v9-ytd-trim-btn { padding-inline: 0.38rem; font-size: var(--ts-xs); min-width: 0; overflow: hidden; text-overflow: ellipsis; }
     .v9-topbar .v9-topbar-utility { gap: 0.1rem; }
     .v9-topbar .v9-util-btn, .v9-topbar .v9-topbar-right .v9-notice-btn { min-inline-size: 30px; padding-inline: 0.28rem; }
+  }
+  @media (min-width: 820px) and (max-width: 919px) {
+    .v9-topbar { padding-inline: 0.35rem; gap: 0.16rem; }
+    .v9-topbar-left { gap: 0.12rem; }
+    .v9-topbar .v9-brand-link { gap: 0.18rem; font-size: var(--ts-xs); }
+    .v9-topbar .v9-brand-mark { inline-size: 15px; block-size: 15px; }
+    .v9-topbar .v9-tab-strip { gap: 0.06rem; }
+    .v9-topbar .v9-tab-btn { padding-inline: 0.24rem; gap: 0.15rem; }
+    .v9-topbar .v9-ico { inline-size: 13px; block-size: 13px; }
+    .v9-topbar-right, .v9-topbar-mode-grp, .v9-topbar-right-tools { gap: 0.16rem; }
+    .v9-topbar .v9-active-filter { max-inline-size: 72px; padding-inline: 0.28rem 0.14rem; }
+    .v9-topbar .v9-period-trigger { padding-inline: 0.24rem; gap: 0.12rem; }
+    .v9-topbar .v9-period-trigger-txt { max-inline-size: 86px; }
+    .v9-topbar .va-tb-group .va-tb-btn { padding-inline: 0.24rem; }
+    .v9-topbar .va-tb-group .v9-step-btn { min-inline-size: 22px; padding-inline: 0.12rem; }
+    .v9-topbar .v9-metric-full { display: none; }
+    .v9-topbar .v9-metric-short { display: inline; }
+    .v9-topbar .v9-nav-btn, .v9-topbar .v9-ytd-trim-btn, .v9-topbar .v9-period-today { padding-inline: 0.3rem; max-inline-size: 92px; }
+    .v9-topbar .v9-util-btn, .v9-topbar .v9-topbar-right .v9-notice-btn { min-inline-size: 28px; padding-inline: 0.22rem; }
   }
 }

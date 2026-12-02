@@ -150,13 +150,13 @@
     const [curX, curY] = activePts[activePts.length - 1], wHrs = Math.max(1, Number(winHours || 5)), pDay = numOrNull(pacePctPerDay);
     const elapsedHours = (curX / 100) * wHrs, obsSlopePerPct = observeSlopePerPct(activePts);
     let slope = pDay !== null && pDay >= 0 ? (pDay * (wHrs / 24)) / 100 : obsSlopePerPct;
-    if (wHrs >= 100 && elapsedHours < 6.0) {
+    if (wHrs >= 100 && elapsedHours < 36.0) {
       const dRem = activePts.length >= 2 ? Math.max(0, activePts[0][1] - curY) : Math.max(0, 100 - curY);
       const dHrs = activePts.length >= 2 ? ((curX - activePts[0][0]) / 100) * wHrs : elapsedHours;
-      const obsHr = dRem / Math.max(dHrs, 6.0);
+      const obsHr = dRem / Math.max(dHrs, 36.0);
       const baseDay = pDay !== null && pDay >= 0 ? (opts?.calibrated ? pDay : Math.min(pDay, 14.3)) : null;
       const avgHr = baseDay !== null ? (baseDay / 24) : Math.min(obsHr * 0.25, 14.3 / 24);
-      const blendW = Math.max(0, Math.min(1, elapsedHours / 6.0));
+      const blendW = Math.max(0, Math.min(1, elapsedHours / 36.0));
       slope = (blendW * obsHr + (1 - blendW) * avgHr) * (wHrs / 100);
     }
     if (curX >= 99.95) return { projPts: [], expPct: curY, exhaustX: curY <= 0.05 ? curX : null, exhaustHours: curY <= 0.05 ? 0 : null };
@@ -203,7 +203,7 @@
     const isEmpty = !isStandby && activePts.length === 0 && curRem === null, rawPace = numOrNull(bkt.active_pace_pct_per_day);
     const closedPaces = Array.isArray(bkt.closed_cycles) ? bkt.closed_cycles.map((c) => numOrNull(c?.active_pace_pct_per_day)).filter((v) => v !== null && v >= 0) : [];
     const histPace = closedPaces.length ? closedPaces.reduce((a, b) => a + b, 0) / closedPaces.length : null;
-    const early7d = winHours >= 100 && ((elPct / 100) * winHours) < 6.0;
+    const early7d = winHours >= 100 && ((elPct / 100) * winHours) < 36.0;
     const pace = early7d ? (histPace !== null ? histPace : (rawPace !== null && rawPace >= 0 ? Math.min(rawPace, 14.3) : null)) : rawPace;
     let avgPts = [];
     if (!isStandby && pace !== null && pace >= 0) avgPts = [[0, 100], [100, clampPct(100 - pace * (winHours / 24))]];

@@ -3,7 +3,7 @@
 (() => {
   const winRef = typeof window !== "undefined" ? window : globalThis;
   const V9 = (winRef.AgyV9 = winRef.AgyV9 || {});
-  const CARET_PATH = "path://M2 1 L11 6 L2 11 Z";
+  const CARET_PATH = "path://M1 1 L11 6 L1 11 Z";
   const PARTNER_RE = /claude|partner|sonnet|opus|gpt|anthropic|openai/i;
   const GOOGLE_RE = /google|gemini|carbon|neon|hydrogen|argon|flash/i;
 
@@ -13,6 +13,33 @@
   const normMode = (m) => (m === "lowest" || m === "off" ? m : "avg");
   const round2 = (v) => Math.round(Number(v) * 100) / 100;
   const getDoc = () => (typeof document !== "undefined" ? document : (winRef.document || null));
+
+  function isDarkTheme() {
+    const root = getDoc()?.documentElement;
+    const dt = root?.dataset?.theme || root?.getAttribute?.("data-theme") || V9.state?.theme || "";
+    return String(dt).startsWith("dark");
+  }
+
+  function readCssProp(name) {
+    const root = getDoc()?.documentElement;
+    try {
+      if (typeof getComputedStyle === "function" && root) {
+        const val = getComputedStyle(root).getPropertyValue(name).trim();
+        if (val) return val;
+      }
+    } catch (_e) {}
+    return typeof V9.cssVar === "function" ? String(V9.cssVar(name, "") || "").trim() : "";
+  }
+
+  function readCardBg(themeTokens) {
+    const t = themeTokens || {};
+    const cssBg = readCssProp("--bg-surface") || readCssProp("--v9-surface");
+    if (cssBg) return cssBg;
+    const dark = isDarkTheme();
+    const tok = String(t.surface || t.cardBg || t.barSeam || "").trim();
+    if (tok && !(dark && /^#fff(?:fff)?$/i.test(tok))) return tok;
+    return dark ? "#0f172a" : "#ffffff";
+  }
 
   function setBinsForTest(data) {
     testBins = data && typeof data === "object" ? data : null;
@@ -231,10 +258,10 @@
     const single = Array.isArray(target) ? (target.length === 1 ? target[0] : "") : target;
     const poolLabel = single === "claude" ? "Partner" : (single === "google" ? "Google" : "Active Pools");
     const modeLabel = mode === "lowest" ? "Lowest Quota" : "Avg Quota", t = themeTokens || {};
-    const cardBg = t.surface || t.cardBg || t.barSeam || V9.cssVar?.("--bg-surface", "#FFFFFF") || "#FFFFFF";
-    const axisColor = t.muted || t.sub || V9.cssVar?.("--text-muted", "#475569") || "#475569";
-    const accentColor = t.accent || t.chart1 || V9.cssVar?.("--v9-accent-focus", "#2563EB") || "#2563EB";
-    const axisFont = V9.cssVar?.("--font-mono", "monospace") || "monospace";
+    const cardBg = readCardBg(t), dark = isDarkTheme();
+    const axisColor = t.muted || t.sub || readCssProp("--text-muted") || (dark ? "#94a3b8" : "#475569");
+    const accentColor = t.accent || t.chart1 || readCssProp("--v9-accent-focus") || readCssProp("--accent-primary") || (dark ? "#60a5fa" : "#2563eb");
+    const axisFont = readCssProp("--font-mono") || "monospace";
     return {
       rightYAxis: {
         type: "value", min: 0, max: 100, interval: 25, position: "right", name: "",
@@ -243,7 +270,12 @@
       },
       scatterSeries: {
         id: "v9ModelQuotaCaret", name: modeLabel, type: "scatter", yAxisIndex: 1,
-        symbol: CARET_PATH, symbolSize: 11, z: 10, itemStyle: { color: accentColor, borderColor: cardBg, borderWidth: 2 },
+        symbol: CARET_PATH, symbolSize: 12, z: 10,
+        itemStyle: { color: accentColor, borderColor: cardBg, borderWidth: 2, borderJoin: "round", opacity: 1 },
+        emphasis: {
+          scale: 1.15,
+          itemStyle: { color: accentColor, borderColor: cardBg, borderWidth: 2, borderJoin: "round", opacity: 1 },
+        },
         tooltip: {
           valueFormatter: (v) => {
             const raw = Array.isArray(v) ? v[1] : v;
@@ -256,5 +288,5 @@
     };
   }
 
-  V9.QuotaCaret = { fetchQuotaBins, setBinsForTest, clearCache, bindCaretToggle, resolveTargetPool, alignCaretSeries, buildChartOverlay };
+  V9.QuotaCaret = { fetchQuotaBins, setBinsForTest, clearCache, bindCaretToggle, resolveTargetPool, alignCaretSeries, buildChartOverlay, readCardBg };
 })();

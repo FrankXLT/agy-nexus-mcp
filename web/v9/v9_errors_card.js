@@ -90,7 +90,7 @@
       const cnt = num(r.count);
       const top = (r.top_models || [])[0];
       const catCell = c.key === "timeout_stream_drop" && (cnt > 0 || dropsTotal > 0)
-        ? `<button type="button" class="v9-err-row-btn" data-v9-open-drops="1">${esc(c.label)}</button>`
+        ? `<button type="button" class="v9-err-row-btn" data-v9-open-drops="1" aria-haspopup="dialog" aria-controls="v9DropsDrawer"><span class="v9-err-chev" aria-hidden="true">▸</span><span>${esc(c.label)}</span></button>`
         : `<span class="v9-cell-main">${esc(c.label)}</span>`;
       return `<tr>
         <td><span class="v9-swatch-dot" style="background:${COLORS[i]}"></span>${catCell}</td>

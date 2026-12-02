@@ -374,20 +374,20 @@ assert.ok(kpiGrid.innerHTML.includes("G 90%</span>") && kpiGrid.innerHTML.includ
 assert.ok(kpiGrid.innerHTML.includes('class="v9-split-target-pin" style="inset-inline-start:90.0%"'));
 const valueTileHtml = kpiGrid.innerHTML.split('data-tile="value"')[1].split('data-tile="pool_split"')[0];
 const splitTileHtml = kpiGrid.innerHTML.split('data-tile="pool_split"')[1];
-assert.ok(valueTileHtml.includes("Estimated API Value") && valueTileHtml.includes("Ultra 20x"));
-assert.ok(splitTileHtml.includes("7d:") && splitTileHtml.includes("429s: 0") && !splitTileHtml.includes("Ultra 20x"));
+assert.ok(valueTileHtml.includes("Estimated API Value") && (valueTileHtml.includes("2x Ultra") || valueTileHtml.includes("Ultra")));
+assert.ok(splitTileHtml.includes("7d:") && splitTileHtml.includes("429s: 0") && !splitTileHtml.includes("Ultra"));
 assert.ok(liveQuotaCard.innerHTML.includes("Live Quota &amp; Burndown") && liveQuotaCard.innerHTML.includes(">OK<"));
 assert.ok(!liveQuotaCard.innerHTML.includes("v9-qr-prog") && liveQuotaCard.innerHTML.includes('data-state="nominal"'));
 assert.ok(liveQuotaCard.innerHTML.includes("5-Hour Pacer") && liveQuotaCard.innerHTML.includes("7-Day Pacer"));
 assert.ok(liveQuotaCard.innerHTML.includes("Google Pool") && liveQuotaCard.innerHTML.includes("85% ·"));
-assert.ok(liveQuotaCard.innerHTML.includes("Partner Pool") && liveQuotaCard.innerHTML.includes("100% left") && !liveQuotaCard.innerHTML.includes("Standby"));
-assert.ok(modelTbody.innerHTML.includes("Partner · 100") && !modelTbody.innerHTML.includes("Partner 1x"));
+assert.ok(liveQuotaCard.innerHTML.includes("Partner Pool") && liveQuotaCard.innerHTML.includes(">100%<") && !liveQuotaCard.innerHTML.includes("Standby"));
+assert.ok(/data-col="calls"[^>]*>100</.test(modelTbody.innerHTML) && /data-col="pool"[^>]*>(?:<[^>]+>)*Partner</.test(modelTbody.innerHTML) && !modelTbody.innerHTML.includes("Partner 1x"));
 const bStandby = JSON.parse(JSON.stringify(bundleCoolAndWarm)); bStandby.quota_and_pools.pools.claude.bucket_weekly.has_active_reset = false;
 bStandby.pool_split_recent.live = false;
 AN.renderKpiCards(bStandby);
 LQ.render(bStandby);
 assert.ok(!kpiGrid.innerHTML.includes("v9-split-recent"), "Live split markers must hide when pool_split_recent.live is false");
-assert.strictEqual((liveQuotaCard.innerHTML.match(/100% left/g) || []).length, 2);
+assert.strictEqual((liveQuotaCard.innerHTML.match(/class="v9-pacer-bar-val">100%</g) || []).length, 2);
 assert.ok(!liveQuotaCard.innerHTML.includes("Standby"), "Standby label must be removed in Checkpoint 3");
 assertNoLegacyPacing(kpiGrid.innerHTML + liveQuotaCard.innerHTML);
 

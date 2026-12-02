@@ -169,31 +169,25 @@
   function renderPanelFooterHtml(winKey, proj, status, filter) {
     const BD = V9.Burndown;
     const f = BD?.normalizePoolFilter ? BD.normalizePoolFilter(filter) : { google: true, partner: true, api: true };
-    const badges = [], bars = [];
-    [["google", "Gemini", f.google, proj.pools.google, status.gPool], ["partner", "Partner", f.partner, proj.pools.partner, status.pPool]].forEach(([pk, shortName, on, mod, poolObj]) => {
-      if (!on) return;
-      if (mod.earlyRefill === true) badges.push(`<span class="v9-pacer-badge" data-tone="refill">${shortName} ${winKey}: Early Refill</span>`);
-      if (winKey === "5h" && poolObj?.status === "COOLDOWN_429") badges.push(`<span class="v9-pacer-badge" data-tone="fault">${shortName} 5h: Cooldown</span>`);
-      if (mod.curRem !== null) {
-        const shortReset = formatPacerResetText(mod);
-        const valTxt = shortReset ? `${fmtRem(mod.curRem)}% · ${shortReset}` : `${fmtRem(mod.curRem)}% left`;
-        bars.push(`<div class="v9-pacer-bar-row"><span class="v9-pacer-bar-lbl"><span class="v9-pool-dot ${pk === "google" ? "is-gemini" : "is-partner"}" aria-hidden="true"></span>${esc(mod.label)}</span><span class="v9-pacer-track" aria-hidden="true"><span class="v9-pacer-fill" data-pool="${pk}" style="inline-size:${clampPct(mod.curRem)}%"></span></span><span class="v9-pacer-bar-val">${esc(valTxt)}</span></div>`);
-      }
+    const bars = [];
+    [["google", f.google, proj.pools.google], ["partner", f.partner, proj.pools.partner]].forEach(([pk, on, mod]) => {
+      if (!on || mod.curRem === null) return;
+      const shortReset = formatPacerResetText(mod);
+      const valTxt = shortReset ? `${fmtRem(mod.curRem)}% · ${shortReset}` : `${fmtRem(mod.curRem)}%`;
+      bars.push(`<div class="v9-pacer-bar-row"><span class="v9-pacer-bar-lbl"><span class="v9-pool-dot ${pk === "google" ? "is-gemini" : "is-partner"}" aria-hidden="true"></span>${esc(mod.label)}</span><span class="v9-pacer-track" aria-hidden="true"><span class="v9-pacer-fill" data-pool="${pk}" style="inline-size:${clampPct(mod.curRem)}%"></span></span><span class="v9-pacer-bar-val">${esc(valTxt)}</span></div>`);
     });
     if (f.api && proj.pools.api.state === "ACTIVE") {
       const apiMod = proj.pools.api;
       const valTxt = `${fmtBudgetUsd(apiMod.headroomUsd)} of ${fmtBudgetUsd(apiMod.limitUsd)}`;
       bars.push(`<div class="v9-pacer-bar-row"><span class="v9-pacer-bar-lbl"><span class="v9-pool-dot is-api" aria-hidden="true"></span>Gemini API</span><span class="v9-pacer-track" aria-hidden="true"><span class="v9-pacer-fill" data-pool="api" style="inline-size:${clampPct(apiMod.curRem)}%"></span></span><span class="v9-pacer-bar-val">${esc(valTxt)}</span></div>`);
     }
-    if (!bars.length && !badges.length) {
+    if (!bars.length) {
       const emptyTxt = (f.api && !f.google && !f.partner && proj.pools.api.state === "UNCONFIGURED")
         ? "Gemini API key not configured"
         : (status.isOff && !status.hasG ? "IDE Offline — waiting for quota sync" : "Awaiting cycle samples");
-      badges.push(`<span class="v9-pacer-badge" data-tone="empty">${esc(emptyTxt)}</span>`);
+      return `<div class="v9-pacer-badges"><span class="v9-pacer-badge" data-tone="empty">${esc(emptyTxt)}</span></div>`;
     }
-    const barHtml = bars.length ? `<div class="v9-pacer-bars">${bars.join("")}</div>` : "";
-    const badgeHtml = badges.length ? `<div class="v9-pacer-badges">${badges.join("")}</div>` : "";
-    return `${barHtml}${badgeHtml}`;
+    return `<div class="v9-pacer-bars">${bars.join("")}</div>`;
   }
 
   function clearSlotWatchers(winKey) {

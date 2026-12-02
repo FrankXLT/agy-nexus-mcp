@@ -309,14 +309,14 @@ console.log(JSON.stringify({{ legAll, sumAll, leg5h, leg7d, lqHtml, resetsHtml }
     assert "Carbon dup" not in out["legAll"] and "Misclassified 7d" not in out["legAll"] and "Misclassified 7d" not in out["leg5h"]
     assert "5 series" in out["sumAll"] and "waiting for telemetry" not in out["sumAll"]
     assert out["lqHtml"].count('<section class="v9-pacer-panel') == 2
-    assert out["lqHtml"].count("100% left") == 2 and "Standby" not in out["lqHtml"] and "Standby" not in out["resetsHtml"]
+    assert out["lqHtml"].count('class="v9-pacer-bar-val">100%<') == 2 and "Standby" not in out["lqHtml"] and "Standby" not in out["resetsHtml"]
     for lbl in ("5-Hour Pacer", "7-Day Pacer", "Google Pool", "Partner Pool", "Gemini API"):
         assert lbl in out["lqHtml"]
     assert "v9-qr-prog" not in out["lqHtml"] and "Paused" not in out["lqHtml"]
     assert out["resetsHtml"].count('class="v9-qr-row"') == 4
     for lbl in ("Google 5h", "Google Wk", "Partner 5h", "Partner Wk"):
         assert lbl in out["resetsHtml"]
-    assert out["resetsHtml"].count('class="v9-qr-rst">100% left<') == 2
+    assert out["resetsHtml"].count('class="v9-qr-rst">100%<') == 2
     assert 'data-caret="curr" style="inset-inline-start:2.0%"' in out["resetsHtml"]
     assert 'data-caret="curr" style="inset-inline-start:98.0%"' in out["resetsHtml"]
 
@@ -364,7 +364,9 @@ ctx.AgyV9.CatalogBanner.render({{ usage_calibrator: {{ alerts: [
 console.log(JSON.stringify({{ demoPool: demoB.model_usage_vs_target[0].pool, tbodyHtml: tbody.innerHTML, inlineBar, alertsHtml: alertHost.innerHTML }}));
 """
     out = _run_node(tmp_path, "step5b_labels_notices.cjs", script)
-    assert out["demoPool"] == "Partner" and "Partner · 10" in out["tbodyHtml"] and "Partner 1x" not in out["tbodyHtml"]
+    assert out["demoPool"] == "Partner" and "Partner 1x" not in out["tbodyHtml"]
+    assert re.search(r'<td[^>]*data-col="calls"[^>]*>10<', out["tbodyHtml"])
+    assert re.search(r'<td[^>]*data-col="pool"[^>]*>.*?>Partner<', out["tbodyHtml"])
     assert "v9-spk-inline" in out["inlineBar"] and "v9-spk-inline" in out["tbodyHtml"]
     assert "HIGH · CONSERVE" in out["alertsHtml"] and "MODEL SUNSET" in out["alertsHtml"] and ">!" not in out["alertsHtml"]
     assert "Claude Sonnet 5.5" in out["alertsHtml"] and "Gemini 4 Hydrogen" in out["alertsHtml"]

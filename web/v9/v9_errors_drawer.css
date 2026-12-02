@@ -151,11 +151,26 @@
   }
   .v9-err-chip { display: inline-flex; flex-wrap: wrap; align-items: center; gap: 0.32rem; }
   .v9-err-canceled-chip { color: var(--text-muted); font-size: var(--ts-xs); }
-  .v9-err-row-btn {
-    border: 0; padding: 0; background: transparent; color: var(--accent-primary);
-    font: inherit; font-weight: 600; text-align: start; text-decoration: underline; text-underline-offset: 2px; cursor: pointer;
+  .v9-err-row-btn,
+  .v9-err-row-btn:link,
+  .v9-err-row-btn:visited {
+    display: inline-flex; align-items: center; vertical-align: middle; min-inline-size: 0;
+    border: 0; padding: 0; border-radius: 4px; background: transparent; color: var(--text-primary);
+    font: inherit; font-weight: 600; text-align: start; text-decoration: none; cursor: pointer;
   }
-  .v9-err-row-btn:focus-visible { outline: 2px solid var(--v9-accent-focus, var(--accent-primary)); outline-offset: 2px; border-radius: 2px; }
+  .v9-err-row-btn:hover,
+  .v9-err-row-btn:focus,
+  .v9-err-row-btn:focus-visible,
+  .v9-err-row-btn:active { text-decoration: none; }
+  .v9-err-row-btn:hover { color: var(--accent-primary); }
+  .v9-err-row-btn:focus-visible { outline: 2px solid var(--accent-primary); outline-offset: 2px; border-radius: 4px; }
+  .v9-err-chev {
+    display: inline-flex; align-items: center; justify-content: center; flex-shrink: 0;
+    font-size: 0.78em; line-height: 1; color: var(--text-muted); margin-inline-end: 0.28rem;
+    transition: transform 140ms ease;
+  }
+  .v9-err-row-btn:hover .v9-err-chev { color: var(--accent-primary); }
+  .v9-err-row-btn[aria-expanded="true"] .v9-err-chev { transform: rotate(90deg); color: var(--accent-primary); }
 
   @media (min-width: 520px) {
     .v9-drops-kpis { grid-template-columns: repeat(4, minmax(0, 1fr)); }
@@ -165,7 +180,7 @@
     #v9DropsDrawerCloseBtn, .v9-drops-close { min-inline-size: 44px; min-block-size: 44px; }
   }
   @media (prefers-reduced-motion: reduce) {
-    dialog.v9-drops-drawer { transition: none; }
+    dialog.v9-drops-drawer, .v9-err-chev { transition: none; }
   }
   @media (forced-colors: active) {
     dialog.v9-drops-drawer, .v9-drops-kpi, .v9-drops-waste-strip, .v9-drops-list-wrap, .v9-drops-canceled, .v9-err-drops-bar {

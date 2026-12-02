@@ -41,7 +41,7 @@
   }
 
   /* Caliper Share Bars, Hybrid Range Whiskers & Seam Caret Bars */
-  .v9-spk { display: inline-flex; align-items: center; gap: 0.55rem; inline-size: 100%; min-inline-size: 164px; }
+  .v9-spk { display: inline-flex; align-items: center; gap: 0.25rem; inline-size: 100%; min-inline-size: 164px; }
   .v9-spk-track {
     position: relative; flex: 1 1 80px; min-inline-size: 66px; block-size: 16px;
     padding-inline: 5px; box-sizing: border-box; display: inline-flex; align-items: center;
@@ -95,9 +95,9 @@
   .v9-caliper-tether.is-5h { inset-block-start: -3px; }
   .v9-caliper-tether.is-7d { inset-block-end: -3px; }
   .v9-spk-val {
-    display: inline-flex; align-items: center; justify-content: flex-end; flex: 0 0 auto; gap: 0.22rem;
+    display: inline-flex; align-items: center; justify-content: flex-start; flex: 0 0 auto; gap: 0.22rem;
     font-family: var(--font-mono); font-size: var(--ts-xs); color: var(--text-secondary);
-    white-space: nowrap; min-inline-size: 3.5rem;
+    white-space: nowrap; inline-size: auto; min-inline-size: 2.5rem; text-align: end; padding-inline-start: 0.15rem;
   }
   .v9-cap-flag {
     display: inline-block; padding: 0 3px; border-radius: var(--radius-xs);
@@ -203,10 +203,10 @@
   @media (max-width: 1099px) {
     .v9-stage .v9-spk:not(.v9-spk-inline) { flex-direction: column; align-items: stretch; gap: 3px; min-inline-size: 84px; }
     .v9-stage .v9-spk:not(.v9-spk-inline) .v9-spk-track { flex: none; inline-size: 100%; min-inline-size: 72px; block-size: 13px; padding-inline: 4px; box-sizing: border-box; }
-    .v9-stage .v9-spk:not(.v9-spk-inline) .v9-spk-val { min-inline-size: 0; justify-content: flex-start; flex-wrap: wrap; font-size: 11px; }
-    .v9-stage .v9-spk.v9-spk-inline { flex-direction: row; align-items: center; min-inline-size: 104px; gap: 0.35rem; }
+    .v9-stage .v9-spk:not(.v9-spk-inline) .v9-spk-val { min-inline-size: 0; justify-content: flex-start; flex-wrap: wrap; padding-inline-start: 0; font-size: 11px; }
+    .v9-stage .v9-spk.v9-spk-inline { flex-direction: row; align-items: center; min-inline-size: 104px; gap: 0.25rem; }
     .v9-stage .v9-spk.v9-spk-inline .v9-spk-track { flex: 1 1 52px; min-inline-size: 46px; block-size: 16px; padding-inline: 4px; box-sizing: border-box; }
-    .v9-stage .v9-spk.v9-spk-inline .v9-spk-val { min-inline-size: 2.6rem; justify-content: flex-end; font-size: 11px; }
+    .v9-stage .v9-spk.v9-spk-inline .v9-spk-val { inline-size: auto; min-inline-size: 2.5rem; justify-content: flex-start; padding-inline-start: 0.15rem; font-size: 11px; }
   }
 
   @media (max-width: 639px) {

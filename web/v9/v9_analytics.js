@@ -154,76 +154,99 @@
     }
   }
 
-  function isWeeklyCadence(b) {
+  function resolveCadenceTag(b) {
     const ms = (b && (b.model_series || b.velocity_series || b.subagent_series)) || {};
-    const res = String(ms.resolution || "").toLowerCase();
-    if (res.includes("week") || Number(ms.step_hours || 0) >= 168) return true;
+    const p = (b && b.period) || {};
+    const msRes = String(ms.resolution || "").toLowerCase(), pRes = String(p.resolution || "").toLowerCase();
     const dates = Array.isArray(ms.dates) ? ms.dates : [];
     if (dates.length) {
       const daySet = new Set();
-      dates.forEach((d) => daySet.add(String(d || "").slice(0, 10)));
-      return daySet.size > 92;
+      let hasHours = false;
+      dates.forEach((d) => {
+        const s = String(d || "").trim();
+        if (/(?:T|\s)\d{2}(?::\d{2})?$/.test(s)) hasHours = true;
+        daySet.add(s.slice(0, 10));
+      });
+      if (daySet.size > 92 || msRes.includes("week") || pRes.includes("week") || Number(ms.step_hours || 0) >= 168) return "(Weekly)";
+      if (daySet.size <= 3 && (hasHours || msRes === "1h" || msRes === "hourly" || pRes === "1h" || pRes === "hourly")) return "(Hourly)";
+      return "(Daily)";
     }
-    const p = (b && b.period) || {};
+    if (msRes.includes("week") || pRes.includes("week") || Number(ms.step_hours || 0) >= 168) return "(Weekly)";
+    if (msRes === "1h" || msRes.includes("hour") || pRes === "1h" || pRes.includes("hour") || Number(ms.step_hours || 0) === 1) return "(Hourly)";
     const tf = String(p.timeframe || (V9.state && V9.state.timeframe) || "").toLowerCase();
     const days = Number(p.total_days || p.window_days || 0);
-    return tf === "year" && (days === 0 || days > 92);
+    return tf === "year" && (days === 0 || days > 92) ? "(Weekly)" : "(Daily)";
   }
 
   function syncCadenceTags(viewB) {
-    const tagText = isWeeklyCadence(viewB) ? "(Weekly)" : "(Daily)";
+    const tagText = resolveCadenceTag(viewB);
     ["v9ModelCadenceTag", "v9SubCadenceTag"].forEach((id) => {
       const el = document.getElementById(id);
       if (el) el.textContent = tagText;
     });
-    const projTag = document.getElementById("v9ProjCadenceTag");
-    const projTitle = document.getElementById("v9ProjPlotTitle");
+    const projTag = document.getElementById("v9ProjCadenceTag"), projTitle = document.getElementById("v9ProjPlotTitle");
     if (projTag) {
       projTag.textContent = tagText;
     } else if (projTitle) {
-      const base = String(projTitle.textContent || "").replace(/\s*\((?:Daily|Weekly)\)\s*$/i, "").trim()
+      const base = String(projTitle.textContent || "").replace(/\s*\((?:Hourly|Daily|Weekly)\)\s*$/i, "").trim()
         || (viewB && viewB.project_scope ? "Project Sessions" : "Top Projects");
       if (typeof projTitle.innerHTML === "string" && typeof document.createElement === "function") {
         projTitle.innerHTML = `<span id="v9ProjPlotLabel">${V9.escHtml(base)}</span> <span id="v9ProjCadenceTag" class="v9-cadence-tag">${V9.escHtml(tagText)}</span>`;
       }
-      if (!String(projTitle.textContent || "").includes(tagText)) {
-        projTitle.textContent = `${base} ${tagText}`;
-      }
+      if (!String(projTitle.textContent || "").includes(tagText)) projTitle.textContent = `${base} ${tagText}`;
     }
   }
 
-  function renderWireSchemaHtml(wire) {
+  function formatWireServerStatus(s) {
+    if (s && s.scope) return String(s.scope);
+    if (s && s.disabled_in_config) return "Disabled (observed)";
+    if (s && (s.measured_runtime || s.schema_source === "live_tools_list")) return "Enabled · Live";
+    return "Enabled · Cached";
+  }
+
+  function renderWireSchemaHtml(wire, bundle) {
     const hs = (wire && wire.protocol_handshakes) || {};
     const servers = Array.isArray(hs.schema_servers) ? hs.schema_servers
       : (Array.isArray(wire && wire.schema_servers) ? wire.schema_servers : []);
-    const totTok = Number(hs.total_schema_tokens || 0);
-    const totKb = Number(hs.total_schema_kb || 0);
+    const totTok = Number(hs.total_schema_tokens || 0), totKb = Number(hs.total_schema_kb || 0);
     const totSrv = Number(hs.total_servers || servers.length || 0);
-    const totTools = Number(hs.total_tools || 0);
+    const totTools = Number(hs.total_tools || servers.reduce((acc, s) => acc + Number((s && s.tool_count) || 0), 0) || 0);
     const other = hs.other_servers;
     if (!servers.length && totTok <= 0 && totKb <= 0) return "";
-    const chips = servers.map((s) => {
-      const name = String((s && s.server) || "mcp");
-      const tools = Number((s && s.tool_count) || 0);
-      const tok = Number((s && s.schema_tokens) || 0);
-      const kb = Number((s && s.schema_kb) || 0);
-      const tip = `${name}: ${tools} tools · ~${V9.fmtNum(tok)} tok · ${kb.toFixed(1)} KB${s && s.measured_runtime ? " (measured)" : ""}`;
-      return `<span class="v9-wire-client-item" title="${V9.escHtml(tip)}"><span>${V9.escHtml(name)} (${V9.fmtNum(tools)}t): ~${V9.fmtNum(tok)} tok · ${kb.toFixed(1)} KB</span></span>`;
-    });
-    if (other && Number(other.count || 0) > 0) {
-      chips.push(`<span class="v9-wire-client-item"><span>+${V9.fmtNum(other.count)} other (${V9.fmtNum(other.tool_count || 0)}t): ~${V9.fmtNum(other.schema_tokens || 0)} tok · ${Number(other.schema_kb || 0).toFixed(1)} KB</span></span>`);
-    }
-    return `<div id="v9WireMeta" class="v9-wire-schemas">`
-      + `<div class="va-meta-inline v9-wrap-anywhere">tools/list schemas (${V9.fmtNum(totSrv)} servers · ${V9.fmtNum(totTools)} tools): ~${V9.fmtNum(totTok)} tok · ${totKb.toFixed(1)} KB</div>`
-      + (chips.length ? `<div class="v9-wire-clients">${chips.join("")}</div>` : "")
+
+    const am = bundle?.quota_and_pools?.active_mainchat_model;
+    const amStr = typeof am === "object" ? `${am?.pool || ""} ${am?.model_key || ""} ${am?.label || ""}` : String(am || "");
+    const ctxTok = Number(hs.context_window || (/(claude|opus|sonnet|haiku|partner)/i.test(amStr) ? 200000 : 1048576));
+    const ctxLbl = ctxTok >= 1000000 ? "1M ctx" : `${Math.round(ctxTok / 1000)}k ctx`;
+    const ovhPct = hs.turn_overhead_pct != null ? Number(hs.turn_overhead_pct) : (ctxTok > 0 ? (totTok / ctxTok) * 100 : 0);
+    const ovhStr = ovhPct > 0 && ovhPct < 0.1 ? "<0.1%" : `${ovhPct.toFixed(1)}%`;
+
+    const summaryBar = `<div class="v9-wire-summary-bar">`
+      + `<span><strong>${V9.fmtNum(totSrv)}</strong> enabled server${totSrv === 1 ? "" : "s"}</span>`
+      + `<span><strong>${V9.fmtNum(totTools)}</strong> tools</span>`
+      + `<span><strong>~${V9.fmtNum(totTok)}</strong> tokens (${totKb.toFixed(1)} KB)</span>`
+      + `<span><strong>${V9.escHtml(ovhStr)}</strong> turn overhead (${V9.escHtml(ctxLbl)})</span>`
       + `</div>`;
+    const rows = servers.map((s) => `<tr><td>${V9.escHtml((s && s.server) || "mcp")}</td>`
+      + `<td class="num">${V9.fmtNum((s && s.tool_count) || 0)}</td>`
+      + `<td class="num">~${V9.fmtNum((s && s.schema_tokens) || 0)} (${Number((s && s.schema_kb) || 0).toFixed(1)} KB)</td>`
+      + `<td>${V9.escHtml(formatWireServerStatus(s))}</td></tr>`);
+    if (other && Number(other.count || 0) > 0) {
+      rows.push(`<tr><td>+${V9.fmtNum(other.count)} other</td><td class="num">${V9.fmtNum(other.tool_count || 0)}</td>`
+        + `<td class="num">~${V9.fmtNum(other.schema_tokens || 0)} (${Number(other.schema_kb || 0).toFixed(1)} KB)</td><td>Enabled rollup</td></tr>`);
+    }
+    const detailsHtml = rows.length
+      ? `<details class="v9-wire-details"><summary class="v9-wire-summary-toggle">Enabled MCP Servers (${V9.fmtNum(totSrv)}) · ~${V9.fmtNum(totTok)} tokens</summary>`
+        + `<div class="va-table-wrap"><table class="va-data-table v9-wire-table"><thead><tr><th scope="col">Server</th><th scope="col" class="num">Tools</th><th scope="col" class="num">Est. Tokens</th><th scope="col">Scope / Status</th></tr></thead>`
+        + `<tbody>${rows.join("")}</tbody></table></div></details>`
+      : "";
+    return `<div id="v9WireMeta" class="v9-wire-schemas">${summaryBar}${detailsHtml}</div>`;
   }
 
   function renderWireSection(b) {
     const wire = (b && b.wire_telemetry) || {};
-    const subEl = document.getElementById("v9WireSub");
-    const clientHost = document.getElementById("v9WireClientHost");
-    const callsHost = document.getElementById("v9WireCallsHost");
+    const subEl = document.getElementById("v9WireSub"), clientHost = document.getElementById("v9WireClientHost");
+    const callsHost = document.getElementById("v9WireCallsHost"), callsDrawer = document.getElementById("v9WireCallsDrawer");
     const calls = Array.isArray(wire.recent_calls) ? wire.recent_calls : [];
     const totalCalls = Number(wire.total_recorded_calls || calls.length || 0);
     if (subEl) {
@@ -231,36 +254,22 @@
       subEl.textContent = `${totalCalls} calls · avg ${(wire.avg_kb || 0).toFixed(2)} KB · max ${(wire.max_kb || 0).toFixed(2)} KB · ${wire.budget_compliance_pct != null ? `${wire.budget_compliance_pct}%` : "100%"} <= 20 KB${warmup}`;
     }
     if (clientHost) {
-      const entries = Object.entries(wire.by_product || {});
-      const hs = wire.protocol_handshakes || {};
-      const items = entries.map(([name, info], idx) => `
-        <span class="v9-wire-client-item">
-          <span class="v9-swatch-dot" style="background:${V9.getSeriesColor(idx)}"></span>
-          <span>${V9.escHtml(name)}: ${V9.fmtNum(info.calls || 0)} (${V9.fmtNum(info.tokens || 0)} tok)</span>
-        </span>`).join("");
-      clientHost.innerHTML = `
-        <div class="v9-wire-clients">${items || `<span class="va-meta-inline">No client calls recorded yet.</span>`}</div>
-        <div class="va-meta-inline v9-wrap-anywhere">Protocol handshakes (excluded): ${hs.calls || 0} calls · ${V9.fmtBytes(hs.bytes || 0)} · tools/list ${(hs.tools_list_kb || 0).toFixed(1)} KB</div>
-        ${renderWireSchemaHtml(wire)}`;
+      const entries = Object.entries(wire.by_product || {}), hs = wire.protocol_handshakes || {};
+      const items = entries.map(([name, info], idx) => `<span class="v9-wire-client-item"><span class="v9-swatch-dot" style="background:${V9.getSeriesColor(idx)}"></span><span>${V9.escHtml(name)}: ${V9.fmtNum(info.calls || 0)} (${V9.fmtNum(info.tokens || 0)} tok)</span></span>`).join("");
+      clientHost.innerHTML = `<div class="v9-wire-clients">${items || `<span class="va-meta-inline">No client calls recorded yet.</span>`}</div>`
+        + `<div class="va-meta-inline v9-wrap-anywhere">Protocol handshakes (excluded): ${hs.calls || 0} calls · ${V9.fmtBytes(hs.bytes || 0)} · tools/list ${(hs.tools_list_kb || 0).toFixed(1)} KB</div>`
+        + `${renderWireSchemaHtml(wire, b)}`;
+    }
+    if (callsDrawer) {
+      callsDrawer.hidden = !calls.length;
+      if (!calls.length) { callsDrawer.open = false; callsDrawer.setAttribute?.("hidden", ""); }
+      else callsDrawer.removeAttribute?.("hidden");
     }
     if (callsHost) {
       const recent = calls.slice(0, 15);
       callsHost.innerHTML = recent.length
-        ? `<table class="v9-table booktabs">
-            <thead><tr><th>Call &amp; Client</th><th class="num">Size / ms</th><th>Budget</th></tr></thead>
-            <tbody>${recent.map((c) => `<tr>
-              <td>
-                <div class="v9-cell-main v9-wrap-anywhere">${V9.escHtml(c.tool || c.rpc)}</div>
-                <div class="v9-cell-sub v9-wrap-anywhere">${V9.escHtml(String(c.ts || "").slice(11, 19))} · ${V9.escHtml(c.product || "—")}</div>
-              </td>
-              <td class="num">
-                <div>${Number(c.kb || 0).toFixed(2)} KB</div>
-                <div class="v9-cell-sub">${Math.round(Number(c.duration_ms || 0))} ms</div>
-              </td>
-              <td><span class="va-pill" data-variant="status" data-state="${c.under_20kb_budget === false ? "fault" : "nominal"}">${c.under_20kb_budget === false ? "OVER 20KB" : "OK"}</span></td>
-            </tr>`).join("")}</tbody>
-          </table>`
-        : `<div class="v9-empty">No wire tool calls captured in window.</div>`;
+        ? `<table class="v9-table booktabs"><thead><tr><th>Call &amp; Client</th><th class="num">Size / ms</th><th>Budget</th></tr></thead><tbody>${recent.map((c) => `<tr><td><div class="v9-cell-main v9-wrap-anywhere">${V9.escHtml(c.tool || c.rpc)}</div><div class="v9-cell-sub v9-wrap-anywhere">${V9.escHtml(String(c.ts || "").slice(11, 19))} · ${V9.escHtml(c.product || "—")}</div></td><td class="num"><div>${Number(c.kb || 0).toFixed(2)} KB</div><div class="v9-cell-sub">${Math.round(Number(c.duration_ms || 0))} ms</div></td><td><span class="va-pill" data-variant="status" data-state="${c.under_20kb_budget === false ? "fault" : "nominal"}">${c.under_20kb_budget === false ? "OVER 20KB" : "OK"}</span></td></tr>`).join("")}</tbody></table>`
+        : "";
     }
   }
 
@@ -275,25 +284,15 @@
     if (sumEl) sumEl.textContent = `${mh.compliant_500 || 0}/${mh.total_modules || 0} <=500L · ${over650} >650L · Slots ${rt.active_slots || 0} · Backup ${bk.short_sha || "—"}`;
     if (!bodyEl) return;
     const watch = Array.isArray(mh.watchlist_and_exceptions) ? mh.watchlist_and_exceptions.slice(0, 12) : [];
-    bodyEl.innerHTML = `
-      <div class="v9-health-strip" style="padding-block:0.5rem">
-        <span>Release: ${V9.escHtml((ch.version && ch.version.status_label) || (b && b.version) || "4.4.0")}</span>
-        <span>Praxis Symbols: ${(ch.polyglot_health && ch.polyglot_health.total_symbols) || 0}</span>
-        <span>Pinned Slots: ${rt.active_slots || 0} (${rt.pinned_calls || 0} pinned / ${rt.auto_resolved_calls || 0} auto)</span>
-        <span>3-2-1 Backup: ${V9.escHtml(bk.status_label || "—")} (${V9.escHtml(bk.age || "—")})</span>
-      </div>
-      <div class="va-table-wrap v9-table-scroll" tabindex="0" role="region" aria-label="Module size watchlist">
-        <table class="v9-table booktabs">
-          <thead><tr><th>Module</th><th class="num">Lines</th><th class="num">Symbols</th><th class="num">&gt;100L Fns</th><th>Status</th></tr></thead>
-          <tbody>${watch.map((m) => `<tr>
-            <td>${V9.escHtml(m.name)}</td>
-            <td class="num">${m.lines || 0}</td>
-            <td class="num">${m.symbols || 0}</td>
-            <td class="num">${m.long_functions || 0}</td>
-            <td><span class="va-pill" data-variant="status" data-state="${m.lines > 650 ? "fault" : (m.lines > 500 ? "warn" : "nominal")}">${V9.escHtml(m.status || "ok")}</span></td>
-          </tr>`).join("")}</tbody>
-        </table>
-      </div>`;
+    bodyEl.innerHTML = `<div class="v9-health-strip" style="padding-block:0.5rem">`
+      + `<span>Release: ${V9.escHtml((ch.version && ch.version.status_label) || (b && b.version) || "4.4.0")}</span>`
+      + `<span>Praxis Symbols: ${(ch.polyglot_health && ch.polyglot_health.total_symbols) || 0}</span>`
+      + `<span>Pinned Slots: ${rt.active_slots || 0} (${rt.pinned_calls || 0} pinned / ${rt.auto_resolved_calls || 0} auto)</span>`
+      + `<span>3-2-1 Backup: ${V9.escHtml(bk.status_label || "—")} (${V9.escHtml(bk.age || "—")})</span></div>`
+      + `<div class="va-table-wrap v9-table-scroll" tabindex="0" role="region" aria-label="Module size watchlist"><table class="v9-table booktabs">`
+      + `<thead><tr><th>Module</th><th class="num">Lines</th><th class="num">Symbols</th><th class="num">&gt;100L Fns</th><th>Status</th></tr></thead>`
+      + `<tbody>${watch.map((m) => `<tr><td>${V9.escHtml(m.name)}</td><td class="num">${m.lines || 0}</td><td class="num">${m.symbols || 0}</td><td class="num">${m.long_functions || 0}</td>`
+      + `<td><span class="va-pill" data-variant="status" data-state="${m.lines > 650 ? "fault" : (m.lines > 500 ? "warn" : "nominal")}">${V9.escHtml(m.status || "ok")}</span></td></tr>`).join("")}</tbody></table></div>`;
   }
 
   function isAboveOrNearFold(el) {
@@ -377,49 +376,38 @@
 
   function hydrateBelowFoldSections(viewB) {
     hydrationState.bundle = viewB;
-    const io = getBelowFoldObserver();
-    const get = (id) => document.getElementById(id);
+    const io = getBelowFoldObserver(), get = (id) => document.getElementById(id);
     const secPair = get("v9SecondaryPair"), cadCard = get("v9CadenceCard"), billCard = get("v9BillingCard");
     const wireCard = get("v9WireCard"), healthCard = get("v9HealthCard") || get("v9HealthDrawer"), errCard = get("v9ErrorsCard");
-    const groups = [
+    [
       {
-        getEl: () => errCard,
-        nodes: () => [errCard],
-        hasChart: true,
+        getEl: () => errCard, nodes: () => [errCard], hasChart: true,
         forceSync: (b) => !b || !b.error_summary || Boolean(b.project_scope),
         preShow: (el) => el?.classList?.remove?.("hidden"),
         isCleared: () => Boolean(errCard && errCard.innerHTML === ""),
         hydrate: (b) => V9.ErrorsCard?.render?.(b),
       },
       {
-        getEl: () => secPair || billCard || cadCard,
-        nodes: () => [secPair, cadCard, billCard],
-        hasChart: true,
-        isCleared: () => Boolean(document.getElementById("v9BillingBody")?.innerHTML === ""),
+        getEl: () => secPair || billCard || cadCard, nodes: () => [secPair, cadCard, billCard], hasChart: true,
+        isCleared: () => Boolean(get("v9BillingBody")?.innerHTML === ""),
         hydrate: (b) => V9.Billing?.renderBillingCard?.(b),
       },
       {
-        getEl: () => wireCard,
-        nodes: () => [wireCard],
-        hasChart: true,
-        isCleared: () => Boolean(document.getElementById("v9WireClientHost")?.innerHTML === ""),
+        getEl: () => wireCard, nodes: () => [wireCard], hasChart: true,
+        isCleared: () => Boolean(get("v9WireClientHost")?.innerHTML === ""),
         hydrate: (b) => renderWireSection(b),
       },
       {
-        getEl: () => healthCard,
-        nodes: () => [healthCard],
-        hasChart: false,
-        isCleared: () => Boolean(document.getElementById("v9HealthBody")?.innerHTML === ""),
+        getEl: () => healthCard, nodes: () => [healthCard], hasChart: false,
+        isCleared: () => Boolean(get("v9HealthBody")?.innerHTML === ""),
         hydrate: (b) => renderHealthSection(b),
       },
-    ];
-    groups.forEach((spec) => scheduleBelowFoldGroup(spec, viewB, io));
+    ].forEach((spec) => scheduleBelowFoldGroup(spec, viewB, io));
   }
 
   function parseIsoParts(iso) {
     const m = /^(\d{4})-(\d{2})-(\d{2})/.exec(String(iso || ""));
-    if (!m) return null;
-    return { y: Number(m[1]), m: Number(m[2]), d: Number(m[3]) };
+    return m ? { y: Number(m[1]), m: Number(m[2]), d: Number(m[3]) } : null;
   }
 
   function formatShortSpan(startIso, endIso) {
@@ -427,61 +415,65 @@
     if (!s || !e) return "";
     const sm = SHORT_MONTHS[s.m - 1] || "", em = SHORT_MONTHS[e.m - 1] || "";
     if (s.y === e.y && s.m === e.m && s.d === e.d) return `${sm} ${s.d}`;
-    if (s.y === e.y && s.m === e.m) return `${sm} ${s.d}–${e.d}`;
-    return `${sm} ${s.d}–${em} ${e.d}`;
+    return s.y === e.y && s.m === e.m ? `${sm} ${s.d}–${e.d}` : `${sm} ${s.d}–${em} ${e.d}`;
   }
 
-  function formatPeriodLabels(p) {
-    const tf = p.timeframe || V9.state.timeframe || "month";
-    const hm = p.horizon_mode || V9.state.mode || "to_date";
-    const off = p.offset != null ? Number(p.offset) : Number(V9.state.offset || 0);
-    const span = formatShortSpan(p.start_date, p.end_date);
-    const lbl = String(p.label || "").trim();
+  function formatPeriodLabels(p, bundle) {
+    const period = p || {};
+    const tf = period.timeframe || V9.state.timeframe || "month";
+    const hm = period.horizon_mode || V9.state.mode || "to_date";
+    const off = period.offset != null ? Number(period.offset) : Number(V9.state.offset || 0);
+    const span = formatShortSpan(period.start_date, period.end_date);
+    const lbl = String(period.label || "").trim();
+    const spanTag = typeof V9.getActiveSpanTag === "function" ? V9.getActiveSpanTag({ period }) : "";
     let longPrefix = lbl || "Window", shortPrefix = longPrefix;
     if (hm === "rolling") {
-      if (tf === "month") { longPrefix = off === 0 ? "Last 30d" : "30d"; shortPrefix = "30d"; }
-      else if (tf === "quarter") { longPrefix = off === 0 ? "Last 90d" : "90d"; shortPrefix = "90d"; }
-      else { longPrefix = off === 0 ? "Last 52w" : "52w"; shortPrefix = "52w"; }
+      if (tf === "week") { longPrefix = off === 0 ? "Last 7d" : "7d"; shortPrefix = spanTag && spanTag !== "Span" ? spanTag : "7d"; }
+      else if (tf === "month") { longPrefix = off === 0 ? "Last 30d" : "30d"; shortPrefix = spanTag && spanTag !== "Span" ? spanTag : "30d"; }
+      else if (tf === "quarter") { longPrefix = off === 0 ? "Last 90d" : "90d"; shortPrefix = spanTag && spanTag !== "Span" ? spanTag : "90d"; }
+      else { longPrefix = off === 0 ? "Last 52w" : "52w"; shortPrefix = spanTag && spanTag !== "Span" ? spanTag : "52w"; }
+    } else if (tf === "week") {
+      shortPrefix = off === 0 ? (spanTag && spanTag !== "Span" ? spanTag : "WTD") : (lbl.split(" ")[0] || "Wk");
     } else if (tf === "month") {
-      shortPrefix = off === 0 ? "MTD" : (lbl.split(" ")[0] || "Mon");
+      shortPrefix = off === 0 ? (spanTag && spanTag !== "Span" ? spanTag : "MTD") : (lbl.split(" ")[0] || "Mon");
     } else if (tf === "quarter") {
-      shortPrefix = off === 0 ? "QTD" : (lbl.split(" ").pop() || "Qtr");
+      shortPrefix = off === 0 ? (spanTag && spanTag !== "Span" ? spanTag : "QTD") : (lbl.split(" ").pop() || "Qtr");
     } else if (tf === "year") {
       longPrefix = off === 0 ? `${lbl || "Year"} YTD` : (lbl || "Year");
-      shortPrefix = off === 0 ? "YTD" : (lbl || "Year");
+      shortPrefix = off === 0 ? (spanTag && spanTag !== "Span" ? spanTag : "YTD") : (lbl || "Year");
+    } else if (spanTag && spanTag !== "Span") {
+      shortPrefix = spanTag;
     }
+    const rawDays = period.active_days ?? bundle?.kpis?.active_days;
+    const daysNum = rawDays != null && Number.isFinite(Number(rawDays)) ? Math.max(0, Math.round(Number(rawDays))) : null;
+    const daysTxt = daysNum != null
+      ? (typeof V9.formatActiveDaysText === "function" ? V9.formatActiveDaysText(daysNum) : `${daysNum} active ${daysNum === 1 ? "day" : "days"}`)
+      : "";
     return {
       longText: span ? `${longPrefix} · ${span}` : longPrefix,
       shortText: span ? `${shortPrefix} · ${span}` : shortPrefix,
-      fullTitle: `${lbl || longPrefix}${p.start_date ? ` (${p.start_date} .. ${p.end_date || ""})` : ""}`,
+      fullTitle: `${lbl || longPrefix}${period.start_date ? ` (${period.start_date} .. ${period.end_date || ""})` : ""}${daysTxt ? ` · ${daysTxt}` : ""}`,
     };
   }
 
   function renderAnalytics(b, rerenderFn, actions) {
     const viewB = applyYtdTrim(b);
     syncYtdTrimButton(b, rerenderFn, actions);
-    if (V9.CatalogBanner && V9.CatalogBanner.render) {
-      V9.CatalogBanner.render(viewB, { onReload: actions && actions.reloadStats });
-    }
+    V9.CatalogBanner?.render?.(viewB, { onReload: actions && actions.reloadStats });
     renderKpiCards(viewB);
     V9.WorkloadTables?.renderModelSection?.(viewB, rerenderFn);
     V9.WorkloadTables?.renderSubagentSection?.(viewB, rerenderFn);
-    if (V9.ProjectView && V9.ProjectView.renderProjectsOrSessionsCard) {
-      V9.ProjectView.renderProjectsOrSessionsCard(viewB, actions || {});
-    }
+    V9.ProjectView?.renderProjectsOrSessionsCard?.(viewB, actions || {});
     syncCadenceTags(viewB);
-    if (V9.QuotaCaret && typeof V9.QuotaCaret.bindCaretToggle === "function") {
-      V9.QuotaCaret.bindCaretToggle(() => {
-        const raw = (V9.state && V9.state.bundle) || b;
-        if (V9.Charts && typeof V9.Charts.renderAllCharts === "function") V9.Charts.renderAllCharts(applyYtdTrim(raw));
-      });
-    }
+    V9.QuotaCaret?.bindCaretToggle?.(() => {
+      const raw = (V9.state && V9.state.bundle) || b;
+      V9.Charts?.renderAllCharts?.(applyYtdTrim(raw));
+    });
     hydrateBelowFoldSections(viewB);
     const heatHdr = document.getElementById("v9HeatHeading");
     if (heatHdr) heatHdr.textContent = (viewB && viewB.project_scope) ? "Project Activity Heatmap" : "Activity Heatmap";
-    const fmt = formatPeriodLabels((viewB && viewB.period) || {});
-    const trigLabel = document.getElementById("v9PeriodTriggerLabel");
-    const trigBtn = document.getElementById("v9PeriodPickerBtn");
+    const fmt = formatPeriodLabels((viewB && viewB.period) || {}, viewB);
+    const trigLabel = document.getElementById("v9PeriodTriggerLabel"), trigBtn = document.getElementById("v9PeriodPickerBtn");
     if (trigLabel) {
       trigLabel.innerHTML = `<span class="v9-p-long">${V9.escHtml(fmt.longText)}</span><span class="v9-p-short" aria-hidden="true">${V9.escHtml(fmt.shortText)}</span>`;
     }
@@ -491,7 +483,7 @@
   V9.Analytics = {
     renderAnalytics, renderKpiCards, renderBootSummary,
     formatResetCountdown, formatSnapshotAge, applyYtdTrim,
-    formatShortSpan, formatPeriodLabels, syncCadenceTags,
+    formatShortSpan, formatPeriodLabels, resolveCadenceTag, syncCadenceTags,
     renderWireSection, renderHealthSection, resetHydration,
   };
 })();

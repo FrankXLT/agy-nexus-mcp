@@ -54,26 +54,42 @@
     max-inline-size: 13rem;
   }
 
-  /* Fixed 190px Caliper Share Column & Aligned Column Min-Widths */
+  /* Fixed 190px Caliper Share Column & Semantic Aligned Column Min-Widths */
   th.v9-col-share-caliper,
   td.v9-col-share-caliper,
+  .v9-table[data-v9-table="models"] :is(th, td)[data-col="share"],
   .v9-table:is([data-v9-table="models"], [data-v9-table="subagents"], [data-v9-table="sessions"]) th:has(> [data-sort-key="share"]),
   .v9-table:is([data-v9-table="models"], [data-v9-table="subagents"], [data-v9-table="sessions"]) td.v9-bar-cell {
     width: 190px; min-width: 190px; max-width: 190px;
   }
-  :is(td.v9-col-share-caliper, td.v9-bar-cell) .v9-spk {
-    min-inline-size: 0; inline-size: 100%; gap: 0.45rem;
+  :is(td.v9-col-share-caliper, td.v9-bar-cell, td[data-col="share"]) .v9-spk {
+    min-inline-size: 0; inline-size: 100%; gap: 0.25rem;
   }
-  .v9-table:is([data-v9-table="models"], [data-v9-table="subagents"], [data-v9-table="projects"], [data-v9-table="sessions"]) :is(th, td).num:not(.v9-col-actions-sticky) {
-    min-width: 4.75rem; text-align: end;
+  :is(td.v9-col-share-caliper, td.v9-bar-cell, td[data-col="share"]) .v9-spk-val {
+    inline-size: auto; min-inline-size: 2.5rem; justify-content: flex-start; padding-inline-start: 0.15rem;
   }
-  .v9-table:is([data-v9-table="models"], [data-v9-table="subagents"]) :is(th, td).v9-col-secondary:not(.num) {
+  .v9-table:is([data-v9-table="models"], [data-v9-table="subagents"], [data-v9-table="projects"], [data-v9-table="sessions"]) :is(th, td).num:where(:not(.v9-col-actions-sticky)) {
+    min-width: 4.5rem; text-align: end;
+  }
+  .v9-table[data-v9-table="subagents"] :is(th, td).v9-col-secondary:not(.num),
+  .v9-table[data-v9-table="models"] th:has(> [data-sort-key="calls"]).v9-col-secondary {
     min-width: 8.75rem;
   }
-  .v9-table[data-v9-table="models"] :is(th, td):nth-child(4) { min-width: 7.25rem; }
-  .v9-table[data-v9-table="models"] :is(th, td):nth-child(7) { min-width: 5.5rem; }
-  .v9-table[data-v9-table="sessions"] :is(th, td):nth-child(3),
-  .v9-table[data-v9-table="sessions"] :is(th, td):last-child { min-width: 5.5rem; }
+  .v9-table[data-v9-table="models"] :is(th:has(> [data-sort-key="errors"]), td.v9-err-cell, [data-col="errors"]) {
+    min-width: 5rem;
+  }
+  .v9-table[data-v9-table="models"] :is(th:has(> [data-sort-key="delta"]), th:has(> [data-sort-key="guide"]), [data-col="delta"], [data-col="guide"]) {
+    min-width: 6.6rem;
+  }
+  .v9-table[data-v9-table="models"] :is(th:has(> [data-sort-key="pool"]), [data-col="pool"]) {
+    min-width: 4.5rem;
+  }
+  .v9-table[data-v9-table="models"] :is(th:has(> [data-sort-key="rate"]), [data-col="rate"]) {
+    min-width: 4.8rem;
+  }
+  .v9-table[data-v9-table="sessions"] :is(th:has(> [data-sort-key="status"]), td.v9-col-secondary:not(.num), th:last-child, td:last-child) {
+    min-width: 5.5rem;
+  }
 
   /* Top Projects Sticky 72px Right Actions Column */
   .v9-col-actions-sticky {
@@ -109,7 +125,7 @@
   /* Compact >cap & inh Badges + Collapsible Deprecated Row + Atomic Below-Fold Reservation */
   .v9-mini-pill {
     display: inline-flex; align-items: center; vertical-align: middle;
-    font-size: 10px; line-height: 1; padding: 2px 5px; border-radius: 999px; font-weight: 600;
+    font-size: 11px; line-height: 1; padding: 2px 5px; border-radius: 999px; font-weight: 600;
     white-space: nowrap; border: 1px solid var(--border-subtle);
     background: var(--bg-elevated, var(--bg-card)); color: var(--text-secondary);
   }
@@ -143,13 +159,52 @@
 @layer utilities {
   @media (max-width: 1099px) {
     .v9-stage .v9-table:is([data-v9-table="models"], [data-v9-table="subagents"], [data-v9-table="projects"], [data-v9-table="sessions"]) .v9-spk:not(.v9-spk-inline) {
-      flex-direction: row; align-items: center; gap: 0.4rem; min-inline-size: 0;
+      flex-direction: row; align-items: center; gap: 0.25rem; min-inline-size: 0;
     }
     .v9-stage .v9-table:is([data-v9-table="models"], [data-v9-table="subagents"], [data-v9-table="projects"], [data-v9-table="sessions"]) .v9-spk:not(.v9-spk-inline) .v9-spk-track {
       flex: 1 1 64px; inline-size: auto; min-inline-size: 54px; block-size: 16px;
     }
     .v9-stage .v9-table:is([data-v9-table="models"], [data-v9-table="subagents"], [data-v9-table="projects"], [data-v9-table="sessions"]) .v9-spk:not(.v9-spk-inline) .v9-spk-val {
-      min-inline-size: 2.9rem; justify-content: flex-end; flex-wrap: nowrap;
+      inline-size: auto; min-inline-size: 2.5rem; justify-content: flex-start; flex-wrap: nowrap; padding-inline-start: 0.15rem;
+    }
+    .v9-stage .v9-table[data-v9-table="models"] :is(th, td) {
+      padding-inline: 0.28rem;
+    }
+    .v9-stage .v9-table[data-v9-table="models"] th:has(> .v9-th-sort) {
+      padding: 0;
+    }
+    .v9-stage .v9-table[data-v9-table="models"] .v9-th-sort {
+      padding-inline: 0.28rem; gap: 0.12rem;
+    }
+    .v9-stage .v9-table[data-v9-table="models"] :is(th, td):first-child {
+      min-width: 7.75rem;
+    }
+    .v9-stage .v9-table[data-v9-table="models"] td:first-child .v9-cell-main {
+      max-width: 6.5rem;
+    }
+    .v9-stage .v9-table[data-v9-table="models"] :is(th.v9-col-share-caliper, td.v9-col-share-caliper, th:has(> [data-sort-key="share"]), td.v9-bar-cell, [data-col="share"]) {
+      width: 142px; min-width: 142px; max-width: 142px;
+    }
+    .v9-stage .v9-table[data-v9-table="models"] :is(th, td).num {
+      min-width: 3.7rem;
+    }
+    .v9-stage .v9-table[data-v9-table="models"] :is(th:has(> [data-sort-key="errors"]), td.v9-err-cell, [data-col="errors"], th:has(> [data-sort-key="tokens"]), [data-col="tokens"]) {
+      min-width: 4.1rem;
+    }
+    .v9-stage .v9-table[data-v9-table="models"] :is(th:has(> [data-sort-key="delta"]), th:has(> [data-sort-key="guide"]), [data-col="delta"], [data-col="guide"]) {
+      min-width: 6.2rem;
+    }
+    .v9-stage .v9-table[data-v9-table="models"] :is(th:has(> [data-sort-key="pool"]), [data-col="pool"]) {
+      min-width: 4.5rem;
+    }
+    .v9-stage .v9-table[data-v9-table="models"] :is(th:has(> [data-sort-key="rate"]), [data-col="rate"]) {
+      min-width: 4.8rem;
+    }
+  }
+
+  @media (max-width: 720px) {
+    .v9-stage .v9-table[data-v9-table="models"] .v9-col-secondary {
+      display: none;
     }
   }
 
@@ -173,12 +228,12 @@
     .v9-stage .v9-table:is([data-v9-table="projects"], [data-v9-table="sessions"]) .v9-tbl-name-txt {
       max-inline-size: 9.2rem;
     }
-    .v9-stage .v9-table :is(th, td).v9-col-share-caliper,
-    .v9-stage .v9-table:is([data-v9-table="models"], [data-v9-table="subagents"], [data-v9-table="sessions"]) th:has(> [data-sort-key="share"]),
-    .v9-stage .v9-table:is([data-v9-table="models"], [data-v9-table="subagents"], [data-v9-table="sessions"]) td.v9-bar-cell {
+    .v9-stage .v9-table:not([data-v9-table="models"]) :is(th, td).v9-col-share-caliper,
+    .v9-stage .v9-table:is([data-v9-table="subagents"], [data-v9-table="sessions"]) th:has(> [data-sort-key="share"]),
+    .v9-stage .v9-table:is([data-v9-table="subagents"], [data-v9-table="sessions"]) td.v9-bar-cell {
       width: 190px; min-width: 190px; max-width: 190px;
     }
-    .v9-stage .v9-table:is([data-v9-table="models"], [data-v9-table="subagents"], [data-v9-table="projects"], [data-v9-table="sessions"]) :is(th, td).num:not(.v9-col-actions-sticky) {
+    .v9-stage .v9-table:is([data-v9-table="models"], [data-v9-table="subagents"], [data-v9-table="projects"], [data-v9-table="sessions"]) :is(th, td).num:where(:not(.v9-col-actions-sticky)) {
       min-width: 4.5rem;
     }
     .v9-stage .v9-table :is(th, td).v9-col-actions-sticky {

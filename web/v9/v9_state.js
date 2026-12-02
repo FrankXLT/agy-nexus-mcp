@@ -205,6 +205,61 @@
     return cssVar(`--v9-series-${idx}`, fb[idx]);
   }
 
+  const SUNSET_RE = /(argon|flash_3_8|3_8_flash|gpt_oss|gemini_3_pro|gemini_3_flash|deprecated)/;
+  const MODEL_COLOR_RULES = [
+    [/(^|_)carbon($|_)/, "--v9-g-1", "#3B82F6"],
+    [/(^|_)neon($|_)/, "--v9-g-2", "#38BDF8"],
+    [/(^|_)hydrogen($|_)/, "--v9-g-3", "#0D9488"],
+    [/(^|_)(claude_opus_5_5|opus)($|_)/, "--v9-p-1", "#8B5CF6"],
+    [/(^|_)(claude_sonnet_5_5|sonnet)($|_)/, "--v9-p-2", "#A855F7"],
+  ];
+  const SPAN_TOKEN_MAP = { wtd: "WTD", mtd: "MTD", qtd: "QTD", ytd: "YTD", "7d": "7d", "last 7d": "7d", "30d": "30d", "last 30d": "30d", "90d": "90d", "last 90d": "90d", "1d": "Today", today: "Today" };
+  const DAYS_SPAN_MAP = { 1: "Today", 7: "7d", 30: "30d", 90: "90d" };
+  const ROLLING_TF_MAP = { week: "7d", month: "30d", quarter: "90d", year: "52w" };
+  const TO_DATE_TF_MAP = { week: "WTD", month: "MTD", quarter: "QTD", year: "YTD" };
+
+  function getModelColor(modelOrKey, vendorFamily, isDeprecated) {
+    const obj = modelOrKey && typeof modelOrKey === "object" ? modelOrKey : null;
+    const keyRaw = obj ? [obj.model_key, obj.key, obj.id, obj.label, obj.short_label].filter(Boolean).join(" ") : String(modelOrKey || "");
+    const keyNorm = keyRaw.toLowerCase().replace(/[\s.-]+/g, "_");
+    const vendorStr = String(vendorFamily ?? obj?.vendor_family ?? obj?.pool_key ?? obj?.pool ?? "").toLowerCase();
+    const deprecated = Boolean(isDeprecated ?? obj?.is_deprecated ?? obj?.is_sunset ?? obj?.deprecated ?? obj?.is_retired);
+    if (deprecated || SUNSET_RE.test(keyNorm)) return cssVar("--v9-sunset-muted", "#64748B");
+    const hit = MODEL_COLOR_RULES.find(([re]) => re.test(keyNorm));
+    if (hit) return cssVar(hit[1], hit[2]);
+    if (/(partner|claude|anthropic)/.test(vendorStr) || /(claude|opus|sonnet|haiku|anthropic|partner)/.test(keyNorm)) return cssVar("--v9-p-1", "#8B5CF6");
+    if (/(google|gemini)/.test(vendorStr) || /(gemini|google|flash|pro|ultra)/.test(keyNorm)) return cssVar("--v9-g-1", "#3B82F6");
+    return cssVar("--v9-sunset-muted", "#64748B");
+  }
+
+  function getActiveSpanTag(bundleOrPeriod) {
+    if (typeof bundleOrPeriod === "string") {
+      const s = bundleOrPeriod.trim().toLowerCase();
+      if (SPAN_TOKEN_MAP[s]) return SPAN_TOKEN_MAP[s];
+      if (s === "custom") return "Custom";
+      return s === "window" ? "Span" : (bundleOrPeriod.trim() || "Span");
+    }
+    const p = (bundleOrPeriod && typeof bundleOrPeriod === "object" ? bundleOrPeriod.period || bundleOrPeriod : null) || state;
+    const rawPreset = String(p.preset || p.kind || "").trim().toLowerCase();
+    const rawLabel = String(p.label || "").trim(), lblLow = rawLabel.toLowerCase(), token = rawPreset || lblLow;
+    if (SPAN_TOKEN_MAP[token]) return SPAN_TOKEN_MAP[token];
+    if (rawPreset === "custom" || lblLow === "custom") return String(p.short_label || rawLabel || "Custom").trim() || "Custom";
+    const tf = String(p.timeframe || "").trim().toLowerCase();
+    const hm = String(p.horizon_mode || p.mode || "").trim().toLowerCase();
+    const daysTag = DAYS_SPAN_MAP[Number(p.days)];
+    if ((hm === "rolling" || (!tf && hm !== "to_date")) && daysTag) return daysTag;
+    if (hm === "rolling" && ROLLING_TF_MAP[tf]) return ROLLING_TF_MAP[tf];
+    if (tf && Number(p.offset || 0) !== 0) return String(p.short_label || rawLabel || "Span").trim() || "Span";
+    if (TO_DATE_TF_MAP[tf]) return TO_DATE_TF_MAP[tf];
+    const fb = String(p.short_label || rawLabel || "").trim();
+    return fb && fb.toLowerCase() !== "window" ? fb : "Span";
+  }
+
+  function formatActiveDaysText(count) {
+    const raw = Number(count || 0), n = Number.isFinite(raw) ? Math.max(0, Math.round(raw)) : 0;
+    return `${n} active ${n === 1 ? "day" : "days"}`;
+  }
+
   function syncPressed(attr, activeVal) {
     if (typeof document === "undefined" || typeof document.querySelectorAll !== "function") return;
     document.querySelectorAll(`[${attr}]`).forEach((b) => b.setAttribute("aria-pressed", String(b.getAttribute(attr) === activeVal)));
@@ -409,6 +464,7 @@
   window.AgyV9 = Object.assign(window.AgyV9 || {}, {
     state, urlParams, isStaticShowcase, syncShowcaseBar, syncUrlState, getBasePath, toAssetUrl, toAbsUrl,
     escHtml, fmtNum, fmtUsd, fmtBudgetUsd, fmtBytes, cssVar, getPalette, getRampColors, getSeriesColor,
+    getModelColor, getActiveSpanTag, formatActiveDaysText,
     applyTheme, applyPalette, applyAppearance, applyDensity, setPacerPoolState,
     loadModelCaretMode, saveModelCaretMode, loadYtdTrim, saveYtdTrim,
     showToast, copyText, apiFetch, registerServiceWorker, bindDialogLightDismiss, initTabsA11y,

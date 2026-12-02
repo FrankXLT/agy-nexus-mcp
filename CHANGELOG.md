@@ -6,6 +6,12 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ## [4.4.0] — 2026-11-29
 
+### Checkpoint 3.1 (v4.7.1 Polish) — UI, Span-Legend, Color Binding & Drift Filtering (`2026-12-01`)
+- **Visual Precision, Topbar Breakpoint & Pacer Blending (`v9_shell.css`, `v9_quota_cards.js`, `v9_live_quota.js`, `v9_burndown.js`, `v9_billing.js`)**: Lowered the single-row topbar breakpoint to `>= 820px`; compacted KPI Tile 3 into a single multiplier-plan header pill (`2x Ultra`), unwrapped the Tile 4 `Pool Split` footer, and gated `NEAR LIMIT` at `< 20%` on active pools; removed below-card pacer status boxes, showed `"100%"` standby labels, and applied `36h` early-cycle `7-Day Pacer` slope blending; kept Billing tiers unclipped (`Google AI Plus` visible with `Current` tier pill) and aligned `Local Calibrator` selection to the active pool.
+- **Span-Synchronized Legends, Deterministic Color Binding & 9-Column Tables (`v9_workload_tables.js`, `v9_quota_caret.js`, `v9_charts.js`, `v9_analytics.js`)**: Bound deterministic vendor/model family colors in `Model Workload` (`carbon`/`neon`/`hydrogen` Google Blue/Sky/Sea-Teal, `opus`/`sonnet` Partner Iris/Amethyst, retired muted slate), added a `2px` card-bg halo around `▸` Quota Carets, ordered 9 primary-first columns (`Model`, `<Span> Share · 5h/7d`, `Calls`, `Est $`, `Errors`, `Tokens`, `Guide / Delta`, `Pool`, `Rate`) with flush percentage alignment, synchronized legends to the active span with dynamic `(Hourly)`/`(Daily)`/`(Weekly)` cadence titles, enforced singular `1 active day` grammar, and omitted `+ Last 24h` and `Min–Max Range` on single-day-today spans.
+- **Enabled-Only MCP Wire Footprint & Error Classification (`wire_schemas.py`, `v9_charts.js`, `error_telemetry.py`, `v9_errors_card.js`)**: Scoped MCP Wire schema discovery strictly to `mcp_config.json` plus enabled plugins in `config.json`, rendered an enabled-only Wire summary bar and collapsible single-line server table (hiding `Recent MCP Wire Calls` at `0` rows), enforced strict `auth_budget_offline` error classification without bare `"budget"` substring false positives, and styled `.v9-err-row-btn` `▸` category buttons without hyperlink underlines.
+- **Sunset & Rate-Epoch Drift Filtering (`scripts/check_model_drift.py`, `model_drift.py`, `cost_ledger.py`)**: Excluded retired sunset models (`argon`, `flash_3_8`, `gpt_oss_120b`) from drift alerts and suppressed Dec 1+ lagging `$2/$10` public feed rates on `carbon` in `read_model_drift_status`.
+
 ### Checkpoint 4A (v4.8A-dev Preview) — Single-Symbol AST Slicer, Hydrogen-First Routing, Git Bounds Stamp & Schema Token Gate
 - **Single-Symbol AST Slicer & `[STALE SYMBOL]` Verification (`ast_slicer.py`, `polyglot_outline.py`, `tools_workspace.py`, `relay_symbol_check.py`, `v9_relay_helpers.js`)**: Added `ast_slicer.py` to extract targeted symbol spans via `polyglot_outline(..., symbol=...)`, `ask_workspace_readonly(..., symbol=...)`, and `symbol:<path>#<sym>` URIs without loading full files, alongside AST body hashing (`body_ast_hash`) and `relay_symbol_check.py` / `v9_relay_helpers.js` `[STALE SYMBOL]` verification for Relay and handoff references.
 - **Hydrogen-First Surgeon Routing & Wave Verification (`handoff_templates.py`, `agents/*.md`, `skills/agy-wave-planner/SKILL.md`)**: Standardized handoff templates, canonical agent specs, and `agy-wave-planner` on Hydrogen-first routing (`hydrogen-surgeon`) for everyday coding, reserving `neon-surgeon` for intricate SVG/ECharts and complex multi-viewport grids, and pairing mid-wave targeted single-file `pytest` runs with a single closeout full sweep via `flash-auditor`.
@@ -415,30 +421,10 @@ Your own savings will vary with run size and plan; the local usage calibrator in
 ## [3.0.1] — 2026-11-14
 
 ### Added
-- **Strict 2-Pane Finder Workspace Layout (`web/index.html`, `web/styles.css`, `web/explorer.js`)**:
-  - Eliminated redundant 4-layer navigation by removing `#workspaceControls` from topbar and removing duplicate `.artifacts-dual-layout` / `.artifacts-sidebar` middle column.
-  - Replaced with a single Left Tree (`288px`) and Full-Width Right Stage (`minmax(0, 1fr)`).
-  - Added mobile `☰ Tree` drawer toggle button at `<= 820px` with backdrop dismissing.
-  - Left Tree displays `◈ Handoffs Queue` showing active (`STAGED` + `IN_WORK`) count, collapsible `▸ + N older sessions` per project, and child branches (`Uploads` and `Artifacts`) only under the selected session.
-  - 4 full-width Right Stage modes: `overview`, `batch`, `doc`, and `queue`.
-  - Added compact inline upload strip (`padding: 10px 12px`) with drag/drop, file browse, Ctrl+V paste, and batch labeling.
-  - Added native `<dialog id="lightboxModal">` with zoom preview and 1-click absolute 7-day link copying.
+- **Strict 2-Pane Finder Workspace Layout (`web/index.html`, `web/styles.css`, `web/explorer.js`)**: Eliminated redundant 4-layer navigation and duplicate dual sidebars with a single Left Tree (`288px`) + Full-Width Right Stage (`minmax(0, 1fr)`), mobile `☰ Tree` drawer at `<= 820px`, `◈ Handoffs Queue` (`STAGED` + `IN_WORK` counts, collapsible `▸ + N older sessions`), 4 stage modes (`overview`, `batch`, `doc`, `queue`), compact upload strip (drag/drop, browse, Ctrl+V, batch label), and native `<dialog id="lightboxModal">` with zoom + 1-click 7-day links.
 
 ### Fixed
-- **Markdown Sanitizer Wiping Entire Content (`web/markdown_renderer.js`)**:
-  - Added `"article"`, `"section"`, `"header"`, `"svg"`, `"path"`, `"rect"`, `"circle"`, `"line"`, `"polyline"`, `"polygon"`, `"g"`, `"defs"`, `"marker"`, `"text"` to `ALLOWED_TAGS` and DOMPurify config.
-  - Added SVG attributes (`viewbox`, `d`, `fill`, `stroke`, etc.) to `ALLOWED_ATTRS`.
-- **Media Signer Broken URLs Across Container Restarts (`src/agy_nexus/media.py`, `src/agy_nexus/bucket_api.py`, `src/agy_nexus/uploads.py`)**:
-  - Supported relative URL signing (`/web/media/...`) for session bucket and upload responses.
-  - Client-side link copier now safely prepends `window.location.origin` for domain-invariant sharing.
-- **52-Week Heatmap Overflowing Horizontal Scrollbar (`web/styles.css`, `web/app.js`)**:
-  - Replaced fixed column widths with fluid `grid-template-columns: repeat(var(--week-cols, 53), minmax(0, 1fr))` with `aspect-ratio: 1/1` and trailing month label.
-- **Foldable Topbar Multi-Row Wrapping (`web/styles.css`, `web/app.js`)**:
-  - Hid `.brand-sub` on viewports `<= 1100px`, tightened topbar padding, disabled forward stepper at `offset <= 0`, and hid "Today" button when `offset === 0`.
-- **Average Bin Metric Calculation in Hourly Plots (`web/app.js`)**:
-  - Corrected `avgBin` formula in Model and Subagent plots to divide tokens by active bins when `metric === "tokens"` and calls/steps when `metric === "calls"`.
-- **Handoff Ticket ID Symmetrical Decoration (`src/agy_nexus/handoff_queue.py`)**:
-  - Symmetrically populated both `ticket_id` and `handoff_id` with real `<repo-slug>-NN` slugs.
+- **Markdown Sanitizer, Media Signer, Heatmap & Topbar Fixes (`web/markdown_renderer.js`, `src/agy_nexus/media.py`, `src/agy_nexus/bucket_api.py`, `web/styles.css`, `web/app.js`, `src/agy_nexus/handoff_queue.py`)**: Added SVG/article/section tags & attributes to DOMPurify allowlist; signed relative `/web/media/...` URLs with origin-invariant copying; replaced fixed heatmap column widths with fluid `aspect-ratio: 1/1` grids; hid `.brand-sub <= 1100px` and disabled forward steppers at `offset <= 0`; fixed hourly `avgBin` calculation; symmetrically populated `ticket_id`/`handoff_id` `<repo-slug>-NN` slugs.
 
 ---
 

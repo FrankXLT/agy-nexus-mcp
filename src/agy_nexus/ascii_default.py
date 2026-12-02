@@ -162,11 +162,7 @@ def _trunc_line(text: str, limit: int) -> str:
 
 
 def resolve_std_rate_fields(
-    billing: dict[str, Any] | None,
-    calibrator: dict[str, Any] | None = None,
-    *,
-    fallback_promo: float = 0.0,
-    fallback_std: float = 0.0,
+    billing: dict[str, Any] | None, calibrator: dict[str, Any] | None = None, *, fallback_promo: float = 0.0, fallback_std: float = 0.0,
 ) -> tuple[float, float, float, float, float]:
     """Return (promo_usd, standard_usd, standard_delta_pct, tokens_per_standard_dollar, mult_20x)."""
     bill, std_cmp = billing or {}, (calibrator or {}).get("standard_rate_comparison") or {}
@@ -179,29 +175,61 @@ def resolve_std_rate_fields(
     return float(p_raw or 0.0), float(s_raw or 0.0), float(d_raw or 0.0), float(t_raw or 0.0), float(u20.get("value_multiplier", 0.0) or 0.0)
 
 
-def summarize_calibrator(calibrator: dict[str, Any] | None) -> dict[str, Any] | None:
-    """Normalize fleet_session_averages, quota_projection, and active alerts for ASCII renderers."""
+def _norm_pool_tok(val: Any) -> str | None:
+    """Map pool/model token, metadata dict, or list to 'google', 'partner', or None."""
+    if isinstance(val, dict):
+        return next((p for k in ("pool_key", "pool", "model_key", "vendor_family", "label", "short_label", "id") if (p := _norm_pool_tok(val.get(k))) is not None), None)
+    if isinstance(val, (list, tuple)):
+        return next((p for x in val if (p := _norm_pool_tok(x)) is not None), None)
+    s = str(val or "").strip().lower()
+    if any(t in s for t in ("partner", "claude", "opus", "sonnet", "anthropic", "gpt", "openai", "120b")):
+        return "partner"
+    return "google" if any(t in s for t in ("google", "gemini", "carbon", "neon", "argon", "hydrogen", "flash")) else None
+
+
+def summarize_calibrator(calibrator: dict[str, Any] | None, quota_and_pools: dict[str, Any] | None = None) -> dict[str, Any] | None:
+    """Normalize fleet_session_averages, active-pool quota_projection, and active alerts for ASCII renderers."""
     if not isinstance(calibrator, dict) or not calibrator:
         return None
-    fleet, qp = calibrator.get("fleet_session_averages") or {}, calibrator.get("quota_projection") or {}
+    fleet = calibrator.get("fleet_session_averages") if isinstance(calibrator.get("fleet_session_averages"), dict) else {}
+    qp = calibrator.get("quota_projection") if isinstance(calibrator.get("quota_projection"), dict) else {}
     alerts = [a for a in (calibrator.get("alerts") or []) if isinstance(a, dict) and str(a.get("code") or "").strip() in ("SHIFT_PARTNER", "MODEL_SUNSET")]
     if not fleet and not qp and not alerts:
         return None
-    avg_steps = float(fleet.get("avg_steps", 0.0) or 0.0)
-    seam_steps = int(fleet.get("clean_seam_steps", calibrator.get("clean_seam_steps", 320)) or 320)
+    avg_steps, seam_steps = float(fleet.get("avg_steps", 0.0) or 0.0), int(fleet.get("clean_seam_steps", calibrator.get("clean_seam_steps", 320)) or 320)
     avg_files, avg_diff = float(fleet.get("avg_touched_files", 0.0) or 0.0), float(fleet.get("avg_diff_lines", 0.0) or 0.0)
-    wins = qp.get("windows") or {}
-    g_vals = [int(w["projected_clean_sessions_left"]) for wk in ("google.5h", "google.weekly") if isinstance((w := wins.get(wk)), dict) and w.get("calibration_status") == "CALIBRATED" and w.get("projected_clean_sessions_left") is not None]
-    all_vals = [int(w["projected_clean_sessions_left"]) for w in wins.values() if isinstance(w, dict) and w.get("calibration_status") == "CALIBRATED" and w.get("projected_clean_sessions_left") is not None]
-    proj_left = min(g_vals) if g_vals else (min(all_vals) if all_vals else None)
+    wins = qp.get("windows") if isinstance(qp.get("windows"), dict) else {}
+    cands = [src.get(k) for src in (quota_and_pools, qp, calibrator) if isinstance(src, dict) for k in ("active_model_pool", "active_pool", "pool_key", "pool", "active_mainchat_model", "active_pools", "activePools")]
+    active_pool = next((p for c in cands if (p := _norm_pool_tok(c)) is not None), "google")
+    g_k, p_k = ("google.weekly", "google.7d", "google.5h"), ("partner.weekly", "partner.7d", "claude.weekly", "claude.7d", "partner.5h", "claude.5h")
+    pri, sec = (p_k, g_k) if active_pool == "partner" else (g_k, p_k)
+    ext = sorted((k for k in wins if k not in pri and k not in sec), key=lambda k: (0 if _norm_pool_tok(k) == active_pool else 1, 0 if ("weekly" in str(k).lower() or "7d" in str(k).lower()) else 1))
+    win_key = proj_left = pool_key = win_label = None
+    short_tag = ""
+    for wk in (*pri, *sec, *ext):
+        w = wins.get(wk)
+        raw_v = w.get("projected_clean_sessions_left") if isinstance(w, dict) else None
+        if isinstance(w, dict) and w.get("calibration_status") == "CALIBRATED" and raw_v is not None and not isinstance(raw_v, bool):
+            try:
+                num = float(raw_v)
+            except (TypeError, ValueError):
+                continue
+            if math.isfinite(num):
+                win_key, proj_left = str(wk), max(0, int(num))
+                pool_key = _norm_pool_tok(w.get("pool") or str(wk).split(".", 1)[0]) or active_pool
+                raw_w = str(w.get("window") or (str(wk).split(".", 1)[1] if "." in str(wk) else wk)).strip().lower()
+                w_disp, p_disp = ("weekly" if raw_w in ("weekly", "7d") else ("5h" if raw_w == "5h" else raw_w)), ("Partner" if pool_key == "partner" else "Google")
+                win_label, short_tag = f"{p_disp} {w_disp}".strip(), f"{p_disp[0]}-{'wk' if w_disp == 'weekly' else w_disp}"
+                break
     return {
         "has_fleet_or_proj": bool(fleet or qp), "avg_steps": avg_steps, "seam_steps": seam_steps, "avg_files": avg_files, "avg_diff": avg_diff,
         "avg_steps_str": _fmt_num(avg_steps), "avg_files_str": _fmt_num(avg_files), "avg_diff_str": _fmt_num(avg_diff),
-        "proj_left": proj_left, "proj_label": f"~{proj_left} clean sess left" if proj_left is not None else "awaiting delta", "alerts": alerts,
+        "active_pool": active_pool, "pool_key": pool_key, "window_key": win_key, "window_label": win_label, "short_tag": short_tag,
+        "proj_left": proj_left, "proj_label": f"~{proj_left} sess ({win_label})" if proj_left is not None else "awaiting delta", "alerts": alerts,
     }
 
 
-def _build_default_calibrator_lines_72(billing: dict[str, Any], calibrator: dict[str, Any] | None) -> list[str]:
+def _build_default_calibrator_lines_72(billing: dict[str, Any], calibrator: dict[str, Any] | None, quota_and_pools: dict[str, Any] | None = None) -> list[str]:
     """Build BILLING standard-rate comparison, CALIBRATOR seam/projection, and ALERT lines (<= 72 cols)."""
     lines: list[str] = []
     if billing or (calibrator and calibrator.get("standard_rate_comparison")):
@@ -213,12 +241,13 @@ def _build_default_calibrator_lines_72(billing: dict[str, Any], calibrator: dict
             bill_line = f"BILLING    Promo:{format_usd(p_u)} | Std:{format_usd(s_u)} ({d_pct:+.0f}%){tok_part}"
         lines.append(bill_line[:72])
 
-    cal = summarize_calibrator(calibrator)
+    cal = summarize_calibrator(calibrator, quota_and_pools)
     if cal and cal["has_fleet_or_proj"]:
         seam_base = f"CALIBRATOR: Seam {cal['avg_steps_str']}/{cal['seam_steps']}s | {cal['avg_files_str']}f | {cal['avg_diff_str']}L"
         cal_line = f"{seam_base} | {cal['proj_label']}"
         if len(cal_line) > 72 and cal["proj_left"] is not None:
-            cal_line = f"{seam_base} | ~{cal['proj_left']} clean sess"
+            tag_s = f" {cal['short_tag']}" if cal.get("short_tag") else ""
+            cal_line = f"{seam_base} | ~{cal['proj_left']}{tag_s} sess"
         lines.append(cal_line[:72])
 
     for al in (cal or {}).get("alerts", []):
@@ -228,9 +257,9 @@ def _build_default_calibrator_lines_72(billing: dict[str, Any], calibrator: dict
     return lines
 
 
-def _format_quick_calibrator_line(calibrator: dict[str, Any] | None) -> str | None:
+def _format_quick_calibrator_line(calibrator: dict[str, Any] | None, quota_and_pools: dict[str, Any] | None = None) -> str | None:
     """Return 1 compact Cal: or Alert: line <= 40 chars when alerts or calibrated sessions exist."""
-    cal = summarize_calibrator(calibrator)
+    cal = summarize_calibrator(calibrator, quota_and_pools)
     if not cal:
         return None
     if cal["alerts"]:
@@ -239,58 +268,42 @@ def _format_quick_calibrator_line(calibrator: dict[str, Any] | None) -> str | No
         if cal["proj_left"] is not None:
             mods = ",".join(str(m) for m in (al.get("affected_models") or [])[:1])
             tag = "" if code == "SHIFT_PARTNER" else (f" {mods}" if mods else "")
-            return f"Alert:{code}{tag} | ~{cal['proj_left']}s lft"[:40]
+            tag_s = f" {cal['short_tag']}" if cal.get("short_tag") else ""
+            return f"Alert:{code}{tag} | ~{cal['proj_left']}s{tag_s}"[:40]
         msg = str(al.get("summary") or al.get("title") or "").strip()
         return _trunc_line(f"Alert:{code} {msg}".strip(), 40)
     if cal["proj_left"] is not None:
-        return f"Cal:~{cal['proj_left']} sess | {cal['avg_steps_str']}/{cal['seam_steps']}s | {cal['avg_files_str']}f"[:40]
+        tag_s = f" {cal['short_tag']}" if cal.get("short_tag") else " sess"
+        return f"Cal:~{cal['proj_left']}{tag_s} | {cal['avg_steps_str']}/{cal['seam_steps']}s | {cal['avg_files_str']}f"[:40]
     return None
 
 
 def _build_default_tables_72(
-    models: list[dict[str, Any]],
-    billing: dict[str, Any],
-    workspaces: list[dict[str, Any]],
-    subagents: list[dict[str, Any]],
-    calibrator: dict[str, Any] | None = None,
+    models: list[dict[str, Any]], billing: dict[str, Any], workspaces: list[dict[str, Any]],
+    subagents: list[dict[str, Any]], calibrator: dict[str, Any] | None = None, quota_and_pools: dict[str, Any] | None = None,
 ) -> list[str]:
     """Render dynamic 8-model quota/cost table, billing comparison, calibrator, workspaces, and subagents (<= 72 cols)."""
     s11, _ = get_model_short_labels()
-    lines = [
-        "────────────────────────────────────────────────────────────────────────",
-        "MODEL       [QUOTA ┼ TARGET] SHARE    CALLS     TOK    EST.$  DLT  STAT",
-    ]
+    lines = ["────────────────────────────────────────────────────────────────────────", "MODEL       [QUOTA ┼ TARGET] SHARE    CALLS     TOK    EST.$  DLT  STAT"]
     for m in models:
         mk = str(m.get("model_key", ""))
         ml = s11.get(mk, str(m.get("short_label") or m.get("label") or mk)[:11].ljust(11))
         ap, tp, dp = float(m.get("actual_pct", 0.0)), float(m.get("target_pct", 0.0)), float(m.get("delta_pct", 0.0))
-        b14 = build_quota_bar_with_pin(ap, tp, width=14)
-        calls = int(m.get("actual_calls", 0))
-        tks = fmt_tok(int(m.get("est_tokens", 0)), False)
-        usd_s = format_usd(float(m.get("est_cost_usd", 0.0) or 0.0))
-        stat = "OK  " if abs(dp) <= 12.0 else "WARN"
+        b14, calls, tks = build_quota_bar_with_pin(ap, tp, width=14), int(m.get("actual_calls", 0)), fmt_tok(int(m.get("est_tokens", 0)), False)
+        usd_s, stat = format_usd(float(m.get("est_cost_usd", 0.0) or 0.0)), ("OK  " if abs(dp) <= 12.0 else "WARN")
         lines.append(f"{ml} [{b14}] {ap:>4.1f}% {calls:>7,} {tks:>7} {usd_s:>7} {dp:>+4.0f}% {stat}"[:72])
 
-    lines.extend(_build_default_calibrator_lines_72(billing, calibrator))
+    lines.extend(_build_default_calibrator_lines_72(billing, calibrator, quota_and_pools))
 
-    lines.extend(["────────────────────────────────────────────────────────────────────────", f"{f'WORKSPACES ({len(workspaces)})':<17}CHATS  STEPS    TOK   TOK/D   TOK/WK   EST.$  SHARE"[:72]])
-    for idx, w in enumerate(workspaces, start=1):
-        wn = f"{idx}. {str(w.get('workspace', 'root'))}"[:16].ljust(16)
-        usd_w = format_usd(float(w.get("est_cost_usd", 0.0) or 0.0))
-        lines.append(
-            f"{wn} {int(w.get('sessions', 0)):>3}c {int(w.get('steps', 0)):>6,} {fmt_tok(w.get('tokens', 0), False):>7} "
-            f"{fmt_rate(w.get('tok_per_day', 0)):>6} {fmt_rate(w.get('tok_per_week', 0)):>7} {usd_w:>7} {float(w.get('share_pct', 0.0)):>5.1f}%"[:72]
-        )
-
+    sections = [(f"{f'WORKSPACES ({len(workspaces)})':<17}CHATS  STEPS    TOK   TOK/D   TOK/WK   EST.$  SHARE", workspaces, "workspace", "sessions", "c", "root")]
     if subagents:
-        lines.extend(["────────────────────────────────────────────────────────────────────────", f"{f'SUBAGENTS ({len(subagents)})':<17} RUNS  STEPS    TOK   TOK/D   TOK/WK   EST.$  SHARE"[:72]])
-        for idx, sa in enumerate(subagents, start=1):
-            sn = f"{idx}. {str(sa.get('role', 'subagent'))}"[:16].ljust(16)
-            usd_s = format_usd(float(sa.get("est_cost_usd", 0.0) or 0.0))
-            lines.append(
-                f"{sn} {int(sa.get('runs', 0)):>3}r {int(sa.get('steps', 0)):>6,} {fmt_tok(sa.get('tokens', 0), False):>7} "
-                f"{fmt_rate(sa.get('tok_per_day', 0)):>6} {fmt_rate(sa.get('tok_per_week', 0)):>7} {usd_s:>7} {float(sa.get('share_pct', 0.0)):>5.1f}%"[:72]
-            )
+        sections.append((f"{f'SUBAGENTS ({len(subagents)})':<17} RUNS  STEPS    TOK   TOK/D   TOK/WK   EST.$  SHARE", subagents, "role", "runs", "r", "subagent"))
+    for hdr, rows, k_name, k_cnt, unit, d_lbl in sections:
+        lines.extend(["────────────────────────────────────────────────────────────────────────", hdr[:72]])
+        for idx, r in enumerate(rows, start=1):
+            nm = f"{idx}. {str(r.get(k_name, d_lbl))}"[:16].ljust(16)
+            usd_r = format_usd(float(r.get("est_cost_usd", 0.0) or 0.0))
+            lines.append(f"{nm} {int(r.get(k_cnt, 0)):>3}{unit} {int(r.get('steps', 0)):>6,} {fmt_tok(r.get('tokens', 0), False):>7} {fmt_rate(r.get('tok_per_day', 0)):>6} {fmt_rate(r.get('tok_per_week', 0)):>7} {usd_r:>7} {float(r.get('share_pct', 0.0)):>5.1f}%"[:72])
     lines.append("════════════════════════════════════════════════════════════════════════")
     return lines
 
@@ -398,10 +411,8 @@ def render_ascii_default(bundle: dict[str, Any]) -> str:
     old_lbl = fmt_short_date(c_dates[-1]).upper() if c_dates else "OLDER"
     lines.extend([
         f"8H SUB-DAILY PACE (NOW ──► {old_lbl})   [Avg: {fmt_k(avg_8h)}/8h | Peak: {fmt_k(pk_8h)} | ░▒▓█]"[:72],
-        f"{fmt_k(pk_8h):>4} ╷{c_rows[0]}",
-        f"{fmt_k(pk_8h * 0.52):>4} ┤{c_rows[1]}",
-        f"{fmt_k(avg_8h):>4} ┼{c_rows[2]}",
-        f"   0 ╵{c_rows[3]}",
+        f"{fmt_k(pk_8h):>4} ╷{c_rows[0]}", f"{fmt_k(pk_8h * 0.52):>4} ┤{c_rows[1]}",
+        f"{fmt_k(avg_8h):>4} ┼{c_rows[2]}", f"   0 ╵{c_rows[3]}",
         "     └─▲────────────▲────────────▲────────────▲────────────▲──────────▲─",
     ])
     tl = [fmt_short_date(c_dates[min(len(c_dates) - 1, idx)]) for idx in (0, 13, 26, 39, 52, 64)]
@@ -409,7 +420,7 @@ def render_ascii_default(bundle: dict[str, Any]) -> str:
     leg = [f"[{s}] {str(w.get('workspace', ''))[:13]} ({float(w.get('share_pct', 0.0)):.0f}%)" for s, w in zip(["█", "▓", "▒"], workspaces[:3])]
     if leg:
         lines.append(("      Stack: " + "  ".join(leg))[:72])
-    lines.extend(_build_default_tables_72(models, billing, workspaces, subagents, calibrator))
+    lines.extend(_build_default_tables_72(models, billing, workspaces, subagents, calibrator, quota))
     return "\n".join(line[:72] for line in lines)
 
 
@@ -444,21 +455,15 @@ def render_ascii_quick(bundle: dict[str, Any]) -> str:
         f"Burn:{fmt_tok(tot_tok, False):>5} | {format_usd(tot_cost)} | {fmt_rate(tot_tok / act_days)}/d"[:40],
         f"Health: Poly {int(poly_info.get('total_symbols', 0))}s | {m_info.get('compliant_500', m_info.get('compliant_300', 0))}/{m_info.get('total_modules', 0)} <=500L | {v_info.get('status', 'OK')[:6]}"[:40],
     ]
-    if (q_cal := _format_quick_calibrator_line(bundle.get("usage_calibrator"))):
+    if (q_cal := _format_quick_calibrator_line(bundle.get("usage_calibrator"), quota)):
         lines.append(q_cal[:40])
-    lines.extend([
-        "────────────────────────────────────────",
-        "HEATMAP (NOW ──► 13w Ago)  │ PEAK & VOL",
-    ])
+    lines.extend(["────────────────────────────────────────", "HEATMAP (NOW ──► 13w Ago)  │ PEAK & VOL"])
     weeks_13, cmap1 = build_reversed_weeks(series, num_weeks=13), {0: "·", 1: "░", 2: "▒", 3: "▓", 4: "█"}
     pk = kpis.get("peak_day") or {"date": "", "steps": 0}
     callouts = [
-        f"Pk: {str(pk.get('date') or '')[-5:].replace('-', '/')}",
-        f"{int(pk.get('steps') or 0):,} stp",
-        f"Avg:{tot_steps // act_days:,}/d",
-        f"Cost: {format_usd(tot_cost)}",
-        f"Subs : {int(kpis.get('total_subagents_spawned', 0))}r",
-        f"Tok/d:{fmt_rate(tot_tok / act_days)}",
+        f"Pk: {str(pk.get('date') or '')[-5:].replace('-', '/')}", f"{int(pk.get('steps') or 0):,} stp",
+        f"Avg:{tot_steps // act_days:,}/d", f"Cost: {format_usd(tot_cost)}",
+        f"Subs : {int(kpis.get('total_subagents_spawned', 0))}r", f"Tok/d:{fmt_rate(tot_tok / act_days)}",
         f"Tok/w:{fmt_rate(tot_tok / max(1.0, act_days / 7.0))}",
     ]
     for wd_idx, d_lbl in enumerate(["Mo", "Tu", "We", "Th", "Fr", "Sa", "Su"]):
@@ -467,14 +472,10 @@ def render_ascii_quick(bundle: dict[str, Any]) -> str:
 
     c_rows, _, pk_8h, avg_8h = build_reversed_8h_stack_canvas(bundle, width=32, height=4)
     lines.extend([
-        "────────────────────────────────────────",
-        f"8H PACE & STACK (NOW──►OLD) Pk:{fmt_k(pk_8h)}"[:40],
-        f"{fmt_k(pk_8h):>4}╷{c_rows[0]}"[:40],
-        f"{fmt_k(pk_8h * 0.5):>4}┤{c_rows[1]}"[:40],
-        f"{fmt_k(avg_8h):>4}┼{c_rows[2]}"[:40],
-        f"   0╵{c_rows[3]}"[:40],
-        "────────────────────────────────────────",
-        "MODEL   [PIN]    PCT   TOK  EST.$   DLT",
+        "────────────────────────────────────────", f"8H PACE & STACK (NOW──►OLD) Pk:{fmt_k(pk_8h)}"[:40],
+        f"{fmt_k(pk_8h):>4}╷{c_rows[0]}"[:40], f"{fmt_k(pk_8h * 0.5):>4}┤{c_rows[1]}"[:40],
+        f"{fmt_k(avg_8h):>4}┼{c_rows[2]}"[:40], f"   0╵{c_rows[3]}"[:40],
+        "────────────────────────────────────────", "MODEL   [PIN]    PCT   TOK  EST.$   DLT",
     ])
     for m in models:
         mk = str(m.get("model_key", ""))

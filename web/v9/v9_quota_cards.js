@@ -40,11 +40,15 @@
     return Number(defaultWinSec) >= 86400 ? "wk" : "5h";
   }
   function resolveRemainingPct(bucket) {
-    if (!bucket || typeof bucket !== "object") return 100;
+    const actual = resolveActualRemainingPct(bucket);
+    return actual !== null ? actual : 100;
+  }
+  function resolveActualRemainingPct(bucket) {
+    if (!bucket || typeof bucket !== "object") return null;
     const rawRem = numOrNull(bucket.remaining_pct);
     if (rawRem !== null) return clampPct(rawRem);
     const used = numOrNull(bucket.used_pct);
-    return clampPct(100 - (used !== null ? used : 0));
+    return used !== null ? clampPct(100 - used) : null;
   }
   function classifyRemainingLevel(remPct, isCooldown) {
     const rem = Number(remPct);
@@ -66,7 +70,7 @@
 
   function formatCompactReset(bucket) {
     if (!bucket || typeof bucket !== "object" || !bucket.has_active_reset || !bucket.reset_time) {
-      return { short: resolveRemainingPct(bucket) < 99.95 ? "Active" : "100% left", clock: "" };
+      return { short: resolveRemainingPct(bucket) < 99.95 ? "Active" : "100%", clock: "" };
     }
     const ms = Date.parse(String(bucket.reset_time));
     if (!Number.isFinite(ms)) return { short: "Active", clock: "" };
@@ -165,13 +169,29 @@
     return { planLabel, monthlyUsd, windowSubUsd, matchedTier };
   }
 
+  function formatShortPlanName(planLabel) {
+    const s = String(planLabel || "").trim();
+    if (!s || /\bultra\b/i.test(s)) return "Ultra";
+    if (/\bpro\b/i.test(s)) return "Pro";
+    if (/\bplus\b/i.test(s)) return "Plus";
+    return s.replace(/\s*\([^)]*\)\s*/g, " ").replace(/\s+\d+x\b/i, "").trim() || s;
+  }
+
+  function formatValueHeaderPill(v) {
+    const shortPlan = formatShortPlanName(v && v.planLabel);
+    let mult = numOrNull(v && v.mult);
+    if (mult === null && v && typeof v.badgeText === "string") mult = numOrNull(v.badgeText.replace(/x$/i, "").trim());
+    const r = (mult !== null && mult > 0) ? Number(mult.toFixed(1)) : 0;
+    return r > 0 ? `${Number.isInteger(r) ? String(r) : r.toFixed(1)}x ${shortPlan}` : shortPlan;
+  }
+
   function formatPoolSplitFooter(psr, metricKey, activeModel, count429) {
     if (psr && psr.live !== false && psr["7d"] && typeof psr["7d"] === "object") {
       const slot = psr["7d"][metricKey] || (psr["7d"].google_pct != null ? psr["7d"] : null);
       const gRaw = slot ? numOrNull(slot.google_pct) : null, pRaw = slot ? numOrNull(slot.partner_pct) : null;
       if (gRaw !== null && pRaw !== null && (gRaw + pRaw) > 0.05) {
         const g7 = Number(((gRaw / (gRaw + pRaw)) * 100).toFixed(1));
-        return `7d: ${fmtRecentPct(g7)}% G · ${fmtRecentPct(Number((100 - g7).toFixed(1)))}% P · 429s: ${count429}`;
+        return `7d: ${fmtRecentPct(g7)}%G / ${fmtRecentPct(Number((100 - g7).toFixed(1)))}%P · 429s: ${count429}`;
       }
     }
     return `${activeModel} · 429s: ${count429}`;
@@ -226,7 +246,8 @@
       },
       value: {
         usd, mult, planLabel: plan.planLabel, monthlyUsd: plan.monthlyUsd, state: usd > 0 ? "nominal" : "idle",
-        badgeText: `${mult.toFixed(1)}x`, subtext: `${fmtMonthlyUsd(plan.monthlyUsd)}/mo plan vs API`,
+        badgeText: `${mult.toFixed(1)}x`, headPillText: formatValueHeaderPill({ planLabel: plan.planLabel, mult }),
+        subtext: `${fmtMonthlyUsd(plan.monthlyUsd)}/mo plan vs API`,
       },
       poolSplit: {
         targetLabel: fmtSplitPair(targetG, 100 - targetG), targetGooglePct: targetG, gPct, pPct, hasSplit,
@@ -273,7 +294,11 @@
       isBoot: false, metric: mKey,
       steps: { value: steps, tools, activeDays, subtext: `${V9.fmtNum(tools)} tools · ${activeDays}d active`, state: steps > 0 ? "nominal" : "idle" },
       tokens: { value: tokens, cachedPct, sessions, subtext: `${cachedPct}% cached · ${sessions} sessions`, state: tokens > 0 ? "nominal" : "idle" },
-      value: { usd, mult, planLabel: plan.planLabel, monthlyUsd: plan.monthlyUsd, badgeText: `${mult.toFixed(1)}x`, subtext: `${fmtMonthlyUsd(plan.monthlyUsd)}/mo plan vs API`, state: usd > 0 ? "nominal" : "idle" },
+      value: {
+        usd, mult, planLabel: plan.planLabel, monthlyUsd: plan.monthlyUsd, badgeText: `${mult.toFixed(1)}x`,
+        headPillText: formatValueHeaderPill({ planLabel: plan.planLabel, mult }),
+        subtext: `${fmtMonthlyUsd(plan.monthlyUsd)}/mo plan vs API`, state: usd > 0 ? "nominal" : "idle",
+      },
       poolSplit: {
         targetLabel: sp.targetLabel, targetGooglePct: sp.gTgt, gPct: sp.gPct, pPct: sp.pPct, hasSplit: !sp.isZero,
         activeModel, profile: plan.planLabel, count429, state: (isCd || count429 > 0) ? "warn" : "nominal",
@@ -302,13 +327,15 @@
     if (!grid || !summaryModel) return;
     if (grid.classList) { grid.classList.remove("is-two-up"); grid.classList.add("v9-kpi-four-up"); }
     const s = summaryModel.steps, t = summaryModel.tokens, v = summaryModel.value, ps = summaryModel.poolSplit, m = summaryModel.metric;
+    const valuePill = (v && v.headPillText) || formatValueHeaderPill(v);
+    const valueTip = `${(v && v.planLabel) || "Ultra"}${v && v.mult > 0 ? ` · ${v.badgeText || `${v.mult.toFixed(1)}x`} API value` : ""}`;
     const splitMain = ps.hasSplit
       ? `<span class="is-g">G ${V9.escHtml(fmtRecentPct(ps.gPct))}%</span> <span class="v9-kpi-dot">·</span> <span class="is-p">P ${V9.escHtml(fmtRecentPct(ps.pPct))}%</span>`
       : V9.escHtml(ps.mainText);
     grid.innerHTML = [
       `<div class="va-kpi-gauge-card v9-kpi-card" data-tile="steps" data-state="${V9.escHtml(s.state)}" data-active-metric="${m === "steps"}"><div class="va-kpi-gauge-head"><span class="va-kpi-gauge-label">Steps and Tools</span></div><div class="va-kpi-gauge-val">${V9.fmtNum(s.value)} steps</div><div class="va-kpi-gauge-stats v9-kpi-foot"><span>${V9.escHtml(s.subtext)}</span></div></div>`,
       `<div class="va-kpi-gauge-card v9-kpi-card" data-tile="tokens" data-state="${V9.escHtml(t.state)}" data-active-metric="${m === "tokens"}"><div class="va-kpi-gauge-head"><span class="va-kpi-gauge-label">Tokens and Cache</span></div><div class="va-kpi-gauge-val">${V9.escHtml(fmtTok(t.value))}</div><div class="va-kpi-gauge-stats v9-kpi-foot"><span>${V9.escHtml(t.subtext)}</span></div></div>`,
-      `<div class="va-kpi-gauge-card v9-kpi-card" data-tile="value" data-state="${V9.escHtml(v.state)}" data-active-metric="${m === "cost"}"><div class="va-kpi-gauge-head"><span class="va-kpi-gauge-label">Estimated API Value</span><span class="va-meta-inline v9-mono-num v9-kpi-head-pill">${V9.escHtml(v.planLabel)}</span></div><div class="v9-kpi-val-row"><div class="va-kpi-gauge-val">${V9.fmtUsd(v.usd)}</div><span class="v9-kpi-mult-badge" data-mult-ok="${v.mult >= 1 ? "true" : "false"}">${V9.escHtml(v.badgeText)}</span></div><div class="va-kpi-gauge-stats v9-kpi-foot"><span>${V9.escHtml(v.subtext)}</span></div></div>`,
+      `<div class="va-kpi-gauge-card v9-kpi-card" data-tile="value" data-state="${V9.escHtml(v.state)}" data-active-metric="${m === "cost"}"><div class="va-kpi-gauge-head"><span class="va-kpi-gauge-label">Estimated API Value</span><span class="va-meta-inline v9-mono-num v9-kpi-head-pill" data-mult-ok="${v.mult >= 1 ? "true" : "false"}" title="${V9.escHtml(valueTip)}">${V9.escHtml(valuePill)}</span></div><div class="va-kpi-gauge-val">${V9.fmtUsd(v.usd)}</div><div class="va-kpi-gauge-stats v9-kpi-foot"><span>${V9.escHtml(v.subtext)}</span></div></div>`,
       `<div class="va-kpi-gauge-card v9-kpi-card" data-tile="pool_split" data-state="${V9.escHtml(ps.state)}" title="${V9.escHtml(`${ps.mainText} · Target ${ps.targetLabel} · ${ps.subtext}`)}"><div class="va-kpi-gauge-head"><span class="va-kpi-gauge-label">Pool Split</span><span class="va-meta-inline v9-mono-num v9-kpi-head-pill">Target ${V9.escHtml(ps.targetLabel)}</span></div><div class="va-kpi-gauge-val v9-kpi-split-val">${splitMain}</div>${renderSplitBarHtml(ps)}<div class="va-kpi-gauge-stats v9-kpi-foot"><span>${V9.escHtml(ps.subtext)}</span></div></div>`,
     ].join("");
   }
@@ -366,19 +393,23 @@
     const showGuide = !omitTether && guidePct !== null && (!standby || elapsedPct > 0);
     const guideHtml = showGuide ? `<span class="v9-qr-guide" style="inset-inline-start:${guidePct.toFixed(1)}%" aria-hidden="true"></span>` : "";
     const burnTxt = burn && Number(burn.steps || 0) > 0 ? ` · Burn: ${V9.fmtNum(burn.steps)}s · ${V9.fmtUsd(burn.cost_usd || 0)}` : "";
-    const reason = standby ? "100% left" : (hasReset ? `Resets in ${rst.short}${rst.clock ? ` (${rst.clock})` : ""}` : (isCooldown ? "Cooldown active" : "Active window"));
+    const reason = standby ? "100%" : (hasReset ? `Resets in ${rst.short}${rst.clock ? ` (${rst.clock})` : ""}` : (isCooldown ? "Cooldown active" : "Active window"));
     const tip = `${fullName}: ${rem.toFixed(1)}% remaining (${(100 - rem).toFixed(1)}% used) · ${reason}${burnTxt}`;
     const deltaNote = tether.hasDelta ? ` · ${tether.prevPct.toFixed(1)}% -> ${rem.toFixed(1)}%` : "";
     const wrapTip = showGuide ? `Quota guide: ${guidePct.toFixed(1)}% target remaining (${elapsedPct.toFixed(1)}% elapsed)${deltaNote}` : `Quota guide: ${rem.toFixed(1)}% remaining${deltaNote}`;
     const prefixHtml = `<span class="v9-qr-prefix-full">${V9.escHtml(fullPrefix)}</span><span class="v9-qr-prefix-short">${V9.escHtml(shortPrefix)}</span>`;
     const lblHtml = standby ? `<strong>${prefixHtml}</strong>` : `<strong>${prefixHtml}</strong> · ${V9.escHtml(fmtRemText(rem))}% left`;
-    const rstHtml = standby ? "100% left" : (!hasReset && isCooldown ? "Cooldown" : (rst.short === "Due" ? "Due" : (hasReset && rst.short !== "Active" && rst.short !== "100% left" ? `<span class="v9-qr-rst-pfx">resets in </span>${V9.escHtml(rst.short)}` : "Active")));
+    const rstHtml = standby ? "100%" : (!hasReset && isCooldown ? "Cooldown" : (rst.short === "Due" ? "Due" : (hasReset && rst.short !== "Active" && rst.short !== "100%" ? `<span class="v9-qr-rst-pfx">resets in </span>${V9.escHtml(rst.short)}` : "Active")));
     const wrapCls = omitTether ? "v9-qr-prog-wrap is-clean" : "v9-qr-prog-wrap";
     const tetherHtml = omitTether ? "" : `<div class="v9-tether-track" data-window="${winKind}" aria-hidden="true">${tether.html}</div>`;
     return `<div class="v9-qr-row" title="${V9.escHtml(tip)}"><div class="v9-qr-lbl-row"><span class="v9-qr-lbl">${lblHtml}</span><span class="v9-qr-rst">${rstHtml}</span></div><div class="${wrapCls}" data-window="${winKind}" title="${V9.escHtml(wrapTip)}">${tetherHtml}<progress class="v9-qr-prog" data-level="${level}" value="${rem.toFixed(1)}" max="100" aria-label="${V9.escHtml(tip)}"></progress>${guideHtml}</div></div>`;
   }
 
   function resolvePoolKeyFromToken(raw) {
+    if (raw && typeof raw === "object") {
+      if (raw.active === false || raw.is_active === false) return null;
+      return resolvePoolKeyFromToken(raw.pool_key || raw.pool || raw.id || raw.key || raw.name || raw.model_key || raw.label || raw.short_label);
+    }
     const s = String(raw || "").toLowerCase();
     if (!s) return null;
     if (s.includes("claude") || s.includes("partner") || s.includes("opus") || s.includes("sonnet") || s.includes("gpt") || s.includes("anthropic")) return "claude";
@@ -387,19 +418,28 @@
   }
 
   function resolveActivePools(bundle) {
-    const qp = (bundle && bundle.quota_and_pools) || {}, set = new Set();
-    const rawList = Array.isArray(qp.activePools || qp.active_pools || (bundle && bundle.activePools))
-      ? (qp.activePools || qp.active_pools || bundle.activePools) : [];
-    rawList.forEach((p) => { const k = resolvePoolKeyFromToken(p); if (k) set.add(k); });
-    const am = qp.active_mainchat_model;
-    const amKey = (am && typeof am === "object")
-      ? (resolvePoolKeyFromToken(am.pool_key) || resolvePoolKeyFromToken(am.pool) || resolvePoolKeyFromToken(am.model_key) || resolvePoolKeyFromToken(am.label || am.short_label))
-      : resolvePoolKeyFromToken(am);
-    if (amKey) set.add(amKey);
-    const recKey = resolvePoolKeyFromToken(bundle?.run_advisor?.recommended_setup?.pool);
-    if (recKey) set.add(recKey);
+    const b = bundle && typeof bundle === "object" ? bundle : {};
+    const qp = b.quota_and_pools || {}, pools = qp.pools || {}, lq = qp.live_quota || {};
+    const ra = b.run_advisor && typeof b.run_advisor === "object" ? b.run_advisor : {};
+    const set = new Set();
+    const addToken = (raw) => { const k = resolvePoolKeyFromToken(raw); if (k) set.add(k); };
+    const rawList = qp.activePools ?? qp.active_pools ?? b.activePools ?? b.active_pools;
+    if (Array.isArray(rawList)) rawList.forEach(addToken);
+    else if (rawList && typeof rawList === "object") Object.entries(rawList).forEach(([k, on]) => { if (on) addToken(k); });
+    else if (typeof rawList === "string") addToken(rawList);
+    [qp.active_pool, qp.recommended_pool, b.active_pool, b.recommended_pool, lq.active_pool, lq.recommended_pool,
+      ra.active_pool, ra.recommended_pool, ra.recommended_setup && ra.recommended_setup.pool, qp.active_mainchat_model].forEach(addToken);
+    [["google", pools.google], ["claude", pools.claude]].forEach(([pk, po]) => {
+      if (po && typeof po === "object" && (po.active === true || po.is_active === true || po.recommended === true || po.is_recommended === true)) set.add(pk);
+    });
     const activePools = Array.from(set);
-    return { activePools, inspectPools: activePools.length ? activePools : ["google", "claude"] };
+    const isInactive = (pk) => Boolean(pools[pk] && typeof pools[pk] === "object" && (pools[pk].active === false || pools[pk].is_active === false));
+    return { activePools, inspectPools: activePools.length ? activePools : ["google", "claude"].filter((pk) => !isInactive(pk)) };
+  }
+
+  function isActivePool(bundle, poolKey) {
+    const pk = resolvePoolKeyFromToken(poolKey);
+    return pk ? resolveActivePools(bundle).inspectPools.includes(pk) : false;
   }
 
   function computeOverallQuotaStatus(bundle) {
@@ -412,12 +452,16 @@
     const g5 = gPool.bucket_5h || { remaining_pct: 100, used_pct: 0, has_active_reset: false }, gw = gPool.bucket_weekly || { remaining_pct: 100, used_pct: 0, has_active_reset: false };
     const p5 = pPool.bucket_5h || { remaining_pct: 100, used_pct: 0, has_active_reset: false }, pw = pPool.bucket_weekly || { remaining_pct: 100, used_pct: 0, has_active_reset: false };
     const { activePools, inspectPools } = resolveActivePools(bundle);
-    const poolMap = { google: [gPool, g5, gw], claude: [pPool, p5, pw] };
-    const levels = inspectPools.flatMap((pk) => {
-      const [po, b5, bw] = poolMap[pk];
-      return [classifyRemainingLevel(resolveRemainingPct(b5), po.status === "COOLDOWN_429"), classifyRemainingLevel(resolveRemainingPct(bw), false)];
-    });
-    const hasCooldown = gPool.status === "COOLDOWN_429" || pPool.status === "COOLDOWN_429";
+    const poolMap = { google: gPool, claude: pPool };
+    const hasPoolBucketBelow = (pk, threshold) => {
+      const po = poolMap[pk];
+      return Boolean(po && typeof po === "object" && [po.bucket_5h, po.bucket_weekly].some((b) => {
+        const curRem = resolveActualRemainingPct(b);
+        return curRem !== null && curRem < threshold;
+      }));
+    };
+    const isNear = inspectPools.some((pk) => hasPoolBucketBelow(pk, 20));
+    const isLow = !isNear && inspectPools.some((pk) => hasPoolBucketBelow(pk, 25));
     const isStale = stateCode === "STALE", isOff = stateCode === "IDE_OFFLINE" || lq.ls_alive === false;
     let pillHtml = "OK", pillAria = "", pillState = "nominal", pillCls = "v9-qr-pill is-ok", cardState = "nominal";
     if (!hasG || (isOff && !lq.is_fresh)) {
@@ -426,9 +470,9 @@
       pillState = "muted"; pillCls = "v9-qr-pill";
     } else if (isStale) {
       pillHtml = ageShort ? `STALE · ${V9.escHtml(ageShort)}` : "STALE"; pillState = "warn"; pillCls = "v9-qr-pill"; cardState = "warn";
-    } else if (levels.includes("near") || hasCooldown) {
+    } else if (isNear) {
       pillHtml = "NEAR LIMIT"; pillState = "fault"; pillCls = "v9-qr-pill"; cardState = "warn";
-    } else if (levels.includes("low")) {
+    } else if (isLow) {
       pillHtml = "LOW LEFT"; pillState = "warn"; pillCls = "v9-qr-pill"; cardState = "warn";
     }
     return { hasG, gPool, pPool, g5, gw, p5, pw, lq, activePools, isStale, isOff, isDimmed: Boolean(hasG && (isStale || (isOff && !lq.is_fresh))), pillHtml, pillAria, pillState, pillCls, cardState };
@@ -439,7 +483,7 @@
   V9.QuotaCards = {
     renderFourTileStrip, buildModelFromBoot, buildModelFromBundle, renderBootSummary, renderFourTileSummaryStrip,
     renderPoolSplitCard, renderQuotaResetsCard, renderQuotaWindowRow, renderRecentPoolSplit,
-    computeOverallQuotaStatus, derivePoolSplit, resolveRemainingPct, classifyRemainingLevel,
+    computeOverallQuotaStatus, resolveActivePools, isActivePool, derivePoolSplit, resolveRemainingPct, resolveActualRemainingPct, classifyRemainingLevel,
     formatCompactReset, computeClockPct, numOrNull, clampCaretPct, resolveWindowKind, fmtRemText, shortModelName,
   };
 })();

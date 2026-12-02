@@ -7,7 +7,7 @@ from __future__ import annotations
 from datetime import date, datetime, timedelta
 from typing import Any
 
-from agy_nexus.model_pricing import SUNSET_REPLACEMENTS
+from agy_nexus.model_pricing import SUNSET_REPLACEMENTS, get_model_vendor_and_tier
 
 
 def compute_trailing_24h_slots(
@@ -255,6 +255,14 @@ def _normalize_pool_label(pool: str, pool_key: str) -> str:
     return p_clean or "Unknown"
 
 
+def _resolve_vendor_family(mk: str, sp: dict[str, Any], pool_key: str) -> str:
+    """Resolve model vendor family to `'google'` or `'partner'`."""
+    vt = get_model_vendor_and_tier(mk)
+    raw_vt = vt[0] if isinstance(vt, (tuple, list)) and vt else (vt.get("vendor_family") if isinstance(vt, dict) else "")
+    raw_vf = str(raw_vt or sp.get("vendor_family") or pool_key or "google").strip().lower()
+    return "google" if "google" in raw_vf else "partner"
+
+
 def build_model_comparison_rows(
     agg: dict[str, Any],
     quota_info: dict[str, Any],
@@ -299,6 +307,7 @@ def build_model_comparison_rows(
             "short_label": str(sp.get("short_label") or short_labels.get(mk, mk)),
             "pool": _normalize_pool_label(pool_raw, pool_key),
             "pool_key": pool_key,
+            "vendor_family": _resolve_vendor_family(mk, sp, pool_key),
             "quota_group": str(tm.get("quota_group") or sp.get("quota_group") or "Gemini Models"),
             "rate_label": f"${epoch['input_micros'] / 1_000_000:.2f}/${epoch['output_micros'] / 1_000_000:.2f}",
             "actual_calls": ac, "est_tokens": tk_m, "cost_usd_micros": cm_m,

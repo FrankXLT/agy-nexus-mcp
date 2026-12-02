@@ -526,10 +526,17 @@ const analyticsBundle = {
 };
 V9.state.bundle = analyticsBundle;
 V9.Analytics.renderAnalytics(analyticsBundle, () => {}, {});
-assert.ok(els.v9ModelTableBody.innerHTML.indexOf("Gemini 4 Carbon") < els.v9ModelTableBody.innerHTML.indexOf("Gemini 4 Argon"));
+const carbonColor = V9.getModelColor("carbon", "google", false);
+const argonColor = V9.getModelColor("argon", "google", true);
+assert.notStrictEqual(carbonColor, argonColor);
+const preModelRows = els.v9ModelTableBody.innerHTML.split("<tr ").filter((r) => r.includes("data-solo-model="));
+assert.ok(preModelRows[0].includes("Gemini 4 Carbon") && preModelRows[0].includes(`style="background:${carbonColor}"`), "Pre-sort Carbon preserves deterministic active Google color");
+assert.ok(preModelRows[1].includes("Gemini 4 Argon") && preModelRows[1].includes(`style="background:${argonColor}"`), "Pre-sort Argon preserves deterministic sunset color");
 modelTable.dispatchClickOnHeader("cost");
 assert.ok(els.v9ModelTableBody.innerHTML.indexOf("Gemini 4 Argon") < els.v9ModelTableBody.innerHTML.indexOf("Gemini 4 Carbon"));
-assert.ok(els.v9ModelTableBody.innerHTML.includes(`style="background:${V9.getSeriesColor(1)}"`), "Argon preserves origIdx 1 color");
+const postModelRows = els.v9ModelTableBody.innerHTML.split("<tr ").filter((r) => r.includes("data-solo-model="));
+assert.ok(postModelRows[0].includes("Gemini 4 Argon") && postModelRows[0].includes(`style="background:${argonColor}"`), "Sorted Argon preserves deterministic sunset color");
+assert.ok(postModelRows[1].includes("Gemini 4 Carbon") && postModelRows[1].includes(`style="background:${carbonColor}"`), "Sorted Carbon preserves deterministic active Google color");
 
 assert.ok(els.v9SubagentTableBody.innerHTML.indexOf("flash-scout") < els.v9SubagentTableBody.innerHTML.indexOf("argon-sentinel"));
 subTable.dispatchClickOnHeader("tokens");

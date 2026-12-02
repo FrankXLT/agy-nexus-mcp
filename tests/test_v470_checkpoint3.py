@@ -191,12 +191,12 @@ console.log(JSON.stringify({{
     assert out["shortSpan"] == "Dec 1"
     assert "1 active day in window" in out["heat1"] and "2 active days in window" in out["heat2"]
     assert out["usd"] == ["$150", "$150.40", "$1,234.50", "$4.20"] and out["bud"] == ["$4", "$4.29"]
-    assert "Estimated API Value" in out["kpiHtml"] and "Ultra 20x" in out["kpiHtml"]
+    assert "Estimated API Value" in out["kpiHtml"] and "2.1x Ultra" in out["kpiHtml"]
     pool_tile = out["kpiHtml"].split('data-tile="pool_split"')[1]
-    assert "7d:" in pool_tile and "Ultra 20x" not in pool_tile
+    assert "7d:" in pool_tile and "Ultra" not in pool_tile
     assert out["statusInactiveLow"] == "LOW LEFT" and out["statusActiveNear"] == "NEAR LIMIT"
     lq = out["lqHtml"]
-    assert "v9-pacer-bar-row" in lq and "100% left" in lq and "77% · " in lq and "4w API:" in lq
+    assert "v9-pacer-bar-row" in lq and ">100%<" in lq and "77% · " in lq and "4w API:" in lq and "100% left" not in lq
     for banned in ("Standby", "Paused", "Cold Start", "v9BudgetLimitsBtn"):
         assert banned not in lq
     assert "C" in out["svg"] and out["svg"].count("<circle") == 1
@@ -320,7 +320,7 @@ def test_v470_node_vm_caret_ytd_trim_singleline_tables_and_drawer(tmp_path: Path
 def test_v470_css_html_pwa_parity_and_budgets() -> None:
     """Verify Checkpoint 3 CSS rules, Crisp Telemetry tag, <=500L/<=100L budgets, zero !important/emojis, and PWA_ASSETS."""
     shell_css = (V9_DIR / "v9_shell.css").read_text(encoding="utf-8")
-    assert "@media (min-width: 920px)" in shell_css and "max-width: 919px" in shell_css
+    assert "@media (min-width: 820px)" in shell_css and "max-width: 819px" in shell_css
     v9_html = (V9_DIR / "index.html").read_text(encoding="utf-8")
     assert "Crisp Telemetry" in v9_html and "High-Contrast" in v9_html
     settings_css = (V9_DIR / "v9_settings.css").read_text(encoding="utf-8")

@@ -1,7 +1,7 @@
 /* SPDX-License-Identifier: Apache-2.0 */
 /* AGY-Nexus /web/v9 — 1-Col Daily ECharts Spine Stack, >=1100px Secondary Pair & Full-Width Wire */
 (() => {
-  const V9 = window.AgyV9;
+  const V9 = (window.AgyV9 = window.AgyV9 || {});
   const chartMap = new Map();
   const resizeMap = new Map();
   const pendingMap = new Map();
@@ -9,10 +9,9 @@
   const OPTIONAL_CHART_IDS = ["v9CadenceChart", "v9WireScatterWrap"];
   const boundModelCharts = typeof WeakSet === "function" ? new WeakSet() : null;
   let layoutSyncRaf = 0, syncingLayout = false, legendSoloModel = "", modelLabelToKey = {};
-
-  function isHostMeasurable(host) {
-    return Boolean(host && host.clientWidth > 0 && host.clientHeight > 0);
-  }
+  const readCss = (k, fb) => (typeof V9.cssVar === "function" ? V9.cssVar(k, fb) : fb);
+  const isDarkTheme = () => String((typeof document !== "undefined" && (document?.documentElement?.dataset?.theme || document?.documentElement?.getAttribute?.("data-theme"))) || V9.state?.theme || "").startsWith("dark");
+  const isHostMeasurable = (host) => Boolean(host && host.clientWidth > 0 && host.clientHeight > 0);
   const trimBundle = (b) => V9.Analytics?.applyYtdTrim?.(b) || b;
   function isDeferredHost(el) {
     return Boolean(el && typeof el.closest === "function" && el.closest('[data-v9-below-fold="1"]'));
@@ -108,18 +107,19 @@
   }
 
   function readThemeTokens() {
-    const surface = V9.cssVar("--bg-surface", "#FFFFFF");
+    const dark = isDarkTheme();
+    const surface = readCss("--bg-surface", readCss("--v9-surface", dark ? "#0F172A" : "#FFFFFF"));
     return {
-      text: V9.cssVar("--text-primary", "#0F172A"), sub: V9.cssVar("--text-secondary", "#334155"),
-      muted: V9.cssVar("--text-muted", "#475569"), grid: V9.cssVar("--border-hairline", "#E2E8F0"),
-      spine: V9.cssVar("--border-strong", "#CBD5E1"), surface, barSeam: V9.cssVar("--v9-bar-seam", surface),
-      elev: V9.cssVar("--bg-elevated", "#F8FAFC"),
-      danger: V9.cssVar("--v9-alert-brick", V9.cssVar("--status-danger", "#B91C1C")),
-      accent: V9.cssVar("--v9-accent-focus", V9.cssVar("--accent-primary", "#2563EB")),
-      heat1: V9.cssVar("--v9-heat-1", "#DBEAFE"), heat2: V9.cssVar("--v9-heat-2", "#93C5FD"),
-      heat3: V9.cssVar("--v9-heat-3", "#2563EB"), heat4: V9.cssVar("--v9-heat-4", "#1E3A8A"),
-      chart1: V9.cssVar("--v9-chart-1", "#2563EB"), chart2: V9.cssVar("--v9-chart-2", "#0D9488"),
-      chart3: V9.cssVar("--v9-chart-3", "#6D28D9"),
+      text: readCss("--text-primary", dark ? "#F1F5F9" : "#0F172A"), sub: readCss("--text-secondary", dark ? "#CBD5E1" : "#334155"),
+      muted: readCss("--text-muted", dark ? "#94A3B8" : "#475569"), grid: readCss("--border-hairline", dark ? "#1E293B" : "#E2E8F0"),
+      spine: readCss("--border-strong", dark ? "#334155" : "#CBD5E1"), surface, barSeam: readCss("--v9-bar-seam", surface),
+      elev: readCss("--bg-elevated", dark ? "#1E293B" : "#F8FAFC"),
+      danger: readCss("--v9-alert-brick", readCss("--status-danger", dark ? "#F87171" : "#B91C1C")),
+      accent: readCss("--v9-accent-focus", readCss("--accent-primary", dark ? "#60A5FA" : "#2563EB")),
+      heat1: readCss("--v9-heat-1", "#DBEAFE"), heat2: readCss("--v9-heat-2", "#93C5FD"),
+      heat3: readCss("--v9-heat-3", "#2563EB"), heat4: readCss("--v9-heat-4", "#1E3A8A"),
+      chart1: readCss("--v9-chart-1", dark ? "#60A5FA" : "#2563EB"), chart2: readCss("--v9-chart-2", dark ? "#2DD4BF" : "#0D9488"),
+      chart3: readCss("--v9-chart-3", dark ? "#A78BFA" : "#6D28D9"),
     };
   }
 
@@ -177,64 +177,34 @@
   }
 
   function buildStackedSeriesList(keys, layersObj, labelsMap, colorsMap, soloKey, tokens) {
-    const activeKeys = soloKey ? keys.filter((k) => k === soloKey) : keys;
-    const t = tokens || readThemeTokens();
-    const seamColor = t.barSeam || t.surface || "#FFFFFF";
+    const activeKeys = soloKey ? keys.filter((k) => k === soloKey) : keys, t = tokens || readThemeTokens(), seamColor = t.barSeam || t.surface || "#FFFFFF";
+    const fbCol = (i) => (typeof V9.getSeriesColor === "function" ? V9.getSeriesColor(i) : "#2563EB");
     return activeKeys.map((k, idx) => ({
-      name: labelsMap[k] || k,
-      type: "bar",
-      stack: "total",
-      large: true,
-      barMaxWidth: 28,
-      emphasis: { focus: "series" },
-      itemStyle: { color: colorsMap[k] || V9.getSeriesColor(idx), borderColor: seamColor, borderWidth: 1, borderRadius: [1, 1, 0, 0] },
+      name: labelsMap[k] || k, type: "bar", stack: "total", large: true, barMaxWidth: 28, emphasis: { focus: "series" },
+      itemStyle: { color: colorsMap[k] || fbCol(idx), borderColor: seamColor, borderWidth: 1, borderRadius: [1, 1, 0, 0] },
       data: Array.isArray(layersObj[k]) ? layersObj[k] : [],
     }));
   }
 
   function makeStackedBarOption(dates, seriesList, unitLabel, t, widthPx) {
-    const formatted = dates.map(formatShortDateLabel);
-    const axisFont = V9.cssVar("--font-mono", "monospace");
-    const isCost = unitLabel === "USD";
-    const fmtVal = (v) => (isCost ? V9.fmtUsd(v) : V9.fmtNum(v));
+    const formatted = dates.map(formatShortDateLabel), axisFont = readCss("--font-mono", "monospace"), isCost = unitLabel === "USD";
+    const fmtVal = (v) => (isCost ? (V9.fmtUsd ? V9.fmtUsd(v) : `$${Number(v || 0).toFixed(2)}`) : (V9.fmtNum ? V9.fmtNum(v) : String(Math.round(Number(v || 0)))));
     return {
-      animation: false,
-      backgroundColor: "transparent",
+      animation: false, backgroundColor: "transparent",
       tooltip: {
-        trigger: "axis",
-        renderMode: "richText",
-        axisPointer: { type: "shadow" },
-        confine: true,
-        backgroundColor: t.elev,
-        borderColor: t.spine,
-        borderWidth: 1,
-        valueFormatter: fmtVal,
+        trigger: "axis", renderMode: "richText", axisPointer: { type: "shadow" }, confine: true,
+        backgroundColor: t.elev, borderColor: t.spine, borderWidth: 1, valueFormatter: fmtVal,
         textStyle: { color: t.text, fontSize: 12, fontFamily: axisFont },
       },
       legend: { show: false },
       grid: { left: 52, right: 16, top: 32, bottom: 28, containLabel: false },
       xAxis: {
-        type: "category",
-        data: formatted,
-        axisLine: { lineStyle: { color: t.spine } },
-        axisTick: { show: false },
-        axisLabel: {
-          color: t.muted,
-          fontSize: 11,
-          fontFamily: axisFont,
-          hideOverlap: true,
-          interval: widthPx < 440 ? Math.max(1, Math.floor(formatted.length / 4)) : "auto",
-        },
+        type: "category", data: formatted, axisLine: { lineStyle: { color: t.spine } }, axisTick: { show: false },
+        axisLabel: { color: t.muted, fontSize: 11, fontFamily: axisFont, hideOverlap: true, interval: widthPx < 440 ? Math.max(1, Math.floor(formatted.length / 4)) : "auto" },
       },
       yAxis: {
-        type: "value",
-        name: unitLabel,
-        nameLocation: "end",
-        nameGap: 12,
-        nameTextStyle: { color: t.muted, fontSize: 11, fontFamily: axisFont },
-        splitNumber: 4,
-        axisLine: { show: false },
-        axisLabel: { color: t.muted, fontSize: 11, fontFamily: axisFont, margin: 8, formatter: fmtVal },
+        type: "value", name: unitLabel, nameLocation: "end", nameGap: 12, nameTextStyle: { color: t.muted, fontSize: 11, fontFamily: axisFont },
+        splitNumber: 4, axisLine: { show: false }, axisLabel: { color: t.muted, fontSize: 11, fontFamily: axisFont, margin: 8, formatter: fmtVal },
         splitLine: { lineStyle: { color: t.grid, type: "dashed" } },
       },
       series: seriesList,
@@ -257,73 +227,93 @@
     if (!chart || typeof chart.on !== "function" || (boundModelCharts && boundModelCharts.has(chart))) return;
     if (boundModelCharts) boundModelCharts.add(chart);
     chart.on("legendselectchanged", (ev) => {
-      const sel = (ev && ev.selected) || {}, allLbls = Object.keys(modelLabelToKey);
-      const active = allLbls.filter((lbl) => sel[lbl] === true);
+      const sel = (ev && ev.selected) || {}, allLbls = Object.keys(modelLabelToKey), active = allLbls.filter((lbl) => sel[lbl] === true);
       const next = active.length === 1 && allLbls.length > 1 ? modelLabelToKey[active[0]] : "";
       if (next !== legendSoloModel) {
         legendSoloModel = next;
-        const cur = V9.state.bundle ? trimBundle(V9.state.bundle) : null;
+        const cur = V9.state?.bundle ? trimBundle(V9.state.bundle) : null;
         if (cur && (isLivePeriodBundle(cur) || extractExplicitBins(V9.state?.quotaBinsCache))) renderModelChart(cur);
       }
     });
   }
 
+  const MODEL_COLOR_FALLBACKS = [
+    [/(^|_)carbon($|_)/, "--v9-g-1", "#2563EB", "#60A5FA"],
+    [/(^|_)neon($|_)/, "--v9-g-2", "#0284C7", "#38BDF8"],
+    [/(^|_)hydrogen($|_)/, "--v9-g-3", "#0D9488", "#2DD4BF"],
+    [/(^|_)(claude_opus_5_5|opus)($|_)/, "--v9-p-1", "#6D28D9", "#A78BFA"],
+    [/(^|_)(claude_sonnet_5_5|sonnet)($|_)/, "--v9-p-2", "#8B5CF6", "#C4B5FD"],
+  ];
+
+  function resolveModelSeriesColor(modelKey, meta) {
+    const keyStr = String(modelKey || meta?.model_key || meta?.key || "");
+    const vendor = String(meta?.vendor_family ?? meta?.pool_key ?? meta?.pool ?? "");
+    const isDep = Boolean(meta?.is_deprecated ?? meta?.is_sunset ?? meta?.deprecated ?? meta?.is_retired);
+    if (typeof V9.getModelColor === "function") return V9.getModelColor(keyStr, vendor, isDep);
+    const keyNorm = keyStr.toLowerCase().replace(/[\s.-]+/g, "_"), dark = isDarkTheme();
+    const pick = (cssName, lightFb, darkFb) => readCss(cssName, dark ? darkFb : lightFb);
+    if (isDep || /(argon|flash_3_8|3_8_flash|gpt_oss|gemini_3_pro|gemini_3_flash|deprecated|retired)/.test(keyNorm)) return pick("--v9-sunset-muted", "#64748B", "#94A3B8");
+    const hit = MODEL_COLOR_FALLBACKS.find(([re]) => re.test(keyNorm));
+    if (hit) return pick(hit[1], hit[2], hit[3]);
+    const vendorLow = vendor.toLowerCase();
+    if (/(partner|claude|anthropic)/.test(vendorLow) || /(claude|opus|sonnet|haiku|anthropic|partner)/.test(keyNorm)) return pick("--v9-p-1", "#6D28D9", "#A78BFA");
+    if (/(google|gemini)/.test(vendorLow) || /(gemini|google|flash|pro|ultra)/.test(keyNorm)) return pick("--v9-g-1", "#2563EB", "#60A5FA");
+    return pick("--v9-sunset-muted", "#64748B", "#94A3B8");
+  }
+
   function buildModelChartOption(b, metric, t, fullW, unit) {
-    const useCost = metric === "cost", useTok = metric === "tokens", isLivePeriod = isLivePeriodBundle(b);
+    const st = (V9.state = V9.state || {}), useCost = metric === "cost", useTok = metric === "tokens", isLivePeriod = isLivePeriodBundle(b);
     const mSeries = b.model_series || {}, mKeys = mSeries.keys || [];
     const mRawLayers = useCost ? (mSeries.cost_layers || mSeries.token_layers || mSeries.layers || {}) : (useTok ? (mSeries.token_layers || mSeries.layers || {}) : (mSeries.layers || {}));
     const mBinned = binSeriesForDisplay(mSeries.dates || [], mRawLayers, mKeys);
+    const modelRows = [b.model_usage_vs_target, b.model_balance, b.model_breakdown, b.project_scope?.model_breakdown].find((a) => Array.isArray(a) && a.length) || [];
     const mLabels = {}, mColors = {}, lblToKey = {};
-    mKeys.forEach((k, idx) => {
-      const meta = (b.model_usage_vs_target || []).find((m) => m.model_key === k);
-      mLabels[k] = meta ? meta.label : k;
-      mColors[k] = V9.getSeriesColor(idx);
+    mKeys.forEach((k) => {
+      const meta = modelRows.find((m) => m && (m.model_key === k || m.key === k));
+      mLabels[k] = meta ? (meta.label || meta.short_label || k) : k;
+      mColors[k] = resolveModelSeriesColor(k, meta);
       lblToKey[mLabels[k]] = k;
     });
     modelLabelToKey = lblToKey;
-    if (V9.state.soloModel && !mKeys.includes(V9.state.soloModel)) V9.state.soloModel = "";
+    if (st.soloModel && !mKeys.includes(st.soloModel)) st.soloModel = "";
     if (legendSoloModel && !mKeys.includes(legendSoloModel)) legendSoloModel = "";
-    const effectiveSolo = V9.state.soloModel || legendSoloModel;
-    const optModel = makeStackedBarOption(mBinned.dates, buildStackedSeriesList(mKeys, mBinned.layers, mLabels, mColors, V9.state.soloModel, t), unit, t, fullW);
+    const effectiveSolo = st.soloModel || legendSoloModel;
+    const optModel = makeStackedBarOption(mBinned.dates, buildStackedSeriesList(mKeys, mBinned.layers, mLabels, mColors, st.soloModel, t), unit, t, fullW);
     optModel.yUnit = `model_${unit}`;
     const QC = V9.QuotaCaret;
     if (QC) {
-      QC.bindCaretToggle?.(() => { if (V9.state.bundle) renderModelChart(trimBundle(V9.state.bundle)); });
-      const explicitBins = isLivePeriod ? null : extractExplicitBins(V9.state?.quotaBinsCache);
+      QC.bindCaretToggle?.(() => { if (st.bundle) renderModelChart(trimBundle(st.bundle)); });
+      const explicitBins = isLivePeriod ? null : extractExplicitBins(st.quotaBinsCache);
       const overlay = (isLivePeriod || explicitBins) ? QC.buildChartOverlay?.(mBinned.dates, t, { soloModel: effectiveSolo, bundle: b, stepHours: mBinned.binNote === "1h" ? 1 : 24, isLivePeriod, ...(explicitBins ? { binsPayload: explicitBins } : {}) }) : null;
       if (overlay && overlay.rightYAxis && overlay.scatterSeries) {
         optModel.yAxis = [optModel.yAxis, overlay.rightYAxis];
         optModel.series.push(overlay.scatterSeries);
         optModel.grid.right = Math.max(Number(optModel.grid?.right || 16), 44);
-      } else if (isLivePeriod && !V9.state.demoMode && !V9.state.quotaBinsCache && V9.state.modelCaretMode !== "off" && V9.state.passphrase) {
-        QC.fetchQuotaBins?.(false, () => { const cur = V9.state.bundle ? trimBundle(V9.state.bundle) : null; if (cur && isLivePeriodBundle(cur) && (!V9.state.surfaceView || V9.state.surfaceView === "analytics")) renderModelChart(cur); });
+      } else if (isLivePeriod && !st.demoMode && !st.quotaBinsCache && st.modelCaretMode !== "off" && st.passphrase) {
+        QC.fetchQuotaBins?.(false, () => { const cur = st.bundle ? trimBundle(st.bundle) : null; if (cur && isLivePeriodBundle(cur) && (!st.surfaceView || st.surfaceView === "analytics")) renderModelChart(cur); });
       }
     }
     return optModel;
   }
 
   function buildPrimaryDailyOptions(b, metric, t, fullW) {
-    const useCost = metric === "cost", useTok = metric === "tokens", unit = useCost ? "USD" : (useTok ? "tokens" : "steps");
-    const mDates = (b.model_series && b.model_series.dates) || [];
-    const optModel = buildModelChartOption(b, metric, t, fullW, unit);
-    const sSeries = b.subagent_series || {}, sKeys = sSeries.keys || [];
-    const sRawLayers = useCost
-      ? (sSeries.cost_layers || sSeries.token_layers || sSeries.layers || {})
-      : (useTok ? (sSeries.token_layers || sSeries.layers || {}) : (sSeries.layers || {}));
-    const sBinned = binSeriesForDisplay(sSeries.dates || mDates, sRawLayers, sKeys), sColors = {};
-    sKeys.forEach((k, idx) => { sColors[k] = V9.getSeriesColor(idx); });
-    if (V9.state.soloSubagent && !sKeys.includes(V9.state.soloSubagent)) V9.state.soloSubagent = "";
-    const optSub = makeStackedBarOption(sBinned.dates, buildStackedSeriesList(sKeys, sBinned.layers, {}, sColors, V9.state.soloSubagent, t), unit, t, fullW);
+    const st = (V9.state = V9.state || {}), useCost = metric === "cost", useTok = metric === "tokens", unit = useCost ? "USD" : (useTok ? "tokens" : "steps");
+    const mDates = (b.model_series && b.model_series.dates) || [], optModel = buildModelChartOption(b, metric, t, fullW, unit);
+    const sSeries = b.subagent_series || {}, sKeys = sSeries.keys || [], sColors = {};
+    const sRawLayers = useCost ? (sSeries.cost_layers || sSeries.token_layers || sSeries.layers || {}) : (useTok ? (sSeries.token_layers || sSeries.layers || {}) : (sSeries.layers || {}));
+    const sBinned = binSeriesForDisplay(sSeries.dates || mDates, sRawLayers, sKeys);
+    sKeys.forEach((k, idx) => { sColors[k] = typeof V9.getSeriesColor === "function" ? V9.getSeriesColor(idx) : "#2563EB"; });
+    if (st.soloSubagent && !sKeys.includes(st.soloSubagent)) st.soloSubagent = "";
+    const optSub = makeStackedBarOption(sBinned.dates, buildStackedSeriesList(sKeys, sBinned.layers, {}, sColors, st.soloSubagent, t), unit, t, fullW);
     optSub.yUnit = `subagent_${unit}`;
     let optProj;
     if (b.project_scope && b.project_sessions_series && V9.ProjectView?.buildProjectSessionsChartOption) {
       optProj = V9.ProjectView.buildProjectSessionsChartOption(b, metric, t, fullW, { makeStackedBarOption, binSeriesForDisplay, buildStackedSeriesList });
     } else {
-      const pHier = b.project_hierarchy || {}, projs = pHier.top_projects || [], pKeys = projs.map((p) => p.project_id);
-      const pLabels = {}, pColors = {}, pRawLayers = {};
+      const pHier = b.project_hierarchy || {}, projs = pHier.top_projects || [], pKeys = projs.map((p) => p.project_id), pLabels = {}, pColors = {}, pRawLayers = {};
       projs.forEach((p, idx) => {
         pLabels[p.project_id] = p.project_name;
-        pColors[p.project_id] = V9.getSeriesColor(p.color_slot != null ? p.color_slot : idx);
+        pColors[p.project_id] = typeof V9.getSeriesColor === "function" ? V9.getSeriesColor(p.color_slot != null ? p.color_slot : idx) : "#2563EB";
         const arr = useCost ? (p.cost_series || p.tokens_series) : (useTok ? p.tokens_series : p.steps_series);
         if (Array.isArray(arr)) pRawLayers[p.project_id] = arr;
       });
@@ -337,10 +327,12 @@
   function buildWireScatterOption(b, t, cardW) {
     const calls = (b.wire_telemetry && Array.isArray(b.wire_telemetry.recent_calls)) ? b.wire_telemetry.recent_calls : [];
     if (calls.length === 0) return { warmupCount: 0, opt: null };
-    const narrow = Number(cardW || 600) < 480, axisFont = V9.cssVar("--font-mono", "monospace");
+    const narrow = Number(cardW || 600) < 480, axisFont = readCss("--font-mono", "monospace");
+    const esc = (s) => (typeof V9.escHtml === "function" ? V9.escHtml(s) : String(s ?? ""));
+    const baseCol = typeof V9.getSeriesColor === "function" ? V9.getSeriesColor(0) : "#2563EB";
     const pts = calls.map((c) => ({
       value: [Number(c.duration_ms || 0), Number(c.kb || 0)], tool: c.tool || c.rpc || "rpc", product: c.product || "",
-      itemStyle: { color: c.under_20kb_budget === false ? t.danger : V9.getSeriesColor(0) },
+      itemStyle: { color: c.under_20kb_budget === false ? t.danger : baseCol },
     }));
     const maxKb = pts.reduce((m, p) => Math.max(m, Number(p.value[1] || 0)), 0), showCap = maxKb >= 14;
     const wireSeries = { type: "scatter", symbolSize: 9, data: pts };
@@ -360,7 +352,7 @@
       animation: false, independentXSpan: true, yUnit: "wire_kb", backgroundColor: "transparent",
       tooltip: {
         trigger: "item", confine: true, backgroundColor: t.elev, borderColor: t.spine, textStyle: { color: t.text, fontSize: 12 },
-        formatter: (p) => `${V9.escHtml(p.data.tool)}<br>${p.data.value[1].toFixed(2)} KB · ${Math.round(p.data.value[0])} ms`,
+        formatter: (p) => `${esc(p.data.tool)}<br>${p.data.value[1].toFixed(2)} KB · ${Math.round(p.data.value[0])} ms`,
       },
       grid: { left: narrow ? 48 : 54, right: narrow ? 22 : 20, top: 32, bottom: 44, containLabel: false },
       xAxis: {
@@ -383,7 +375,7 @@
   function scheduleRealign() {
     clearTimeout(alignTimer);
     alignTimer = setTimeout(() => {
-      if (!V9.state.bundle) return;
+      if (!V9.state?.bundle) return;
       if (V9.state.surfaceView && V9.state.surfaceView !== "analytics") return;
       renderAllCharts(trimBundle(V9.state.bundle));
     }, 60);
@@ -398,7 +390,8 @@
   function disposeOrRenderHost(hostId, opt, emptyMsg) {
     const host = document.getElementById(hostId);
     if (!host) return;
-    if (!opt) { disposeChartEntry(hostId); clearWatcher(pendingMap, hostId); host.innerHTML = `<div class="v9-warmup-box">${V9.escHtml(emptyMsg)}</div>`; return; }
+    const esc = (s) => (typeof V9.escHtml === "function" ? V9.escHtml(s) : String(s ?? ""));
+    if (!opt) { disposeChartEntry(hostId); clearWatcher(pendingMap, hostId); host.innerHTML = `<div class="v9-warmup-box">${esc(emptyMsg)}</div>`; return; }
     if (host.querySelector(".v9-warmup-box")) host.innerHTML = "";
     const ch = getOrInitChart(hostId);
     if (ch) { if (isHostMeasurable(host)) ensureChartSize(host, ch); ch.setOption(opt, true); }
@@ -413,7 +406,7 @@
   function mountPrimaryOptions(b, tokens, widthPx) {
     const t = tokens || readThemeTokens(), host1 = document.getElementById("v9ModelChart");
     const fullW = widthPx || Math.max(280, Math.round((host1 && host1.clientWidth) || (window.innerWidth - 48)));
-    const [optModel, optSub, optProj] = buildPrimaryDailyOptions(b, V9.state.metric, t, fullW);
+    const [optModel, optSub, optProj] = buildPrimaryDailyOptions(b, V9.state?.metric || "steps", t, fullW);
     if (window.QuietEChartsDefaults?.alignSharedAxes) {
       window.QuietEChartsDefaults.alignSharedAxes([optModel, optSub, optProj], { containerWidth: window.innerWidth });
     }
@@ -449,7 +442,7 @@
     syncSecondaryAlignmentDom(isTwoUp);
     if (!isDeferredHost(cadHost)) {
       const cadW = Math.max(260, Math.round((cadHost && cadHost.clientWidth) || (isTwoUp ? fullW / 2 : fullW)));
-      const cadPkg = V9.Billing ? V9.Billing.buildCadenceWhiskerOption(b, V9.state.metric, t, cadW) : { opt: null, subNote: "", footNote: "" };
+      const cadPkg = V9.Billing ? V9.Billing.buildCadenceWhiskerOption(b, V9.state?.metric || "steps", t, cadW) : { opt: null, subNote: "", footNote: "" };
       disposeOrRenderHost("v9CadenceChart", cadPkg.opt, "Hourly activity breakdown unavailable");
       const cadSub = document.getElementById("v9CadenceSub"), cadFoot = document.getElementById("v9CadenceFoot");
       if (cadSub) cadSub.textContent = cadPkg.subNote;
@@ -469,7 +462,7 @@
   }
 
   function syncChartsOnLayout(b) {
-    if (!b || (V9.state.surfaceView && V9.state.surfaceView !== "analytics") || syncingLayout) return;
+    if (!b || (V9.state?.surfaceView && V9.state.surfaceView !== "analytics") || syncingLayout) return;
     if (layoutSyncRaf) { cancelAnimationFrame(layoutSyncRaf); layoutSyncRaf = 0; }
     if (!PRIMARY_CHART_IDS.some((id) => hostNeedsSync(id, false)) && !OPTIONAL_CHART_IDS.some((id) => hostNeedsSync(id, true))) return;
     try { syncingLayout = true; renderAllCharts(b); } finally { syncingLayout = false; }

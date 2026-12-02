@@ -41,7 +41,10 @@
       + `<span class="v9-caliper-prev is-${kind}" style="inset-inline-start:${clampPct(p).toFixed(1)}%" role="img" aria-label="${esc(lbl)}" title="${esc(lbl)}">${svg}</span>`;
   }
 
-  function renderCaliperShareBar({ sharePct, targetPct, last5hPct, last7dPct, prev5hPct, prev7dPct, live5h, live7d, color, guideLabel, extraTip }) {
+  function renderCaliperShareBar(opts = {}) {
+    const { sharePct, targetPct, last5hPct, last7dPct, prev5hPct, prev7dPct, live5h, live7d, color, guideLabel, extraTip } = opts || {};
+    const rawSpan = opts?.spanTag != null ? String(opts.spanTag).trim() : "";
+    const spanTag = rawSpan || String(V9.getActiveSpanTag?.(opts?.bundle || V9.state) || "").trim() || "Span";
     const actPct = fin(sharePct, 0);
     const actP = clampPct(actPct);
     const hasTgt = targetPct != null && Number.isFinite(Number(targetPct));
@@ -54,7 +57,7 @@
     const lbl7 = `7d share ${p7.toFixed(1)}%`;
     const cal5 = show5 ? `<span class="v9-caliper-5h" style="inset-inline-start:${clampPct(p5).toFixed(1)}%" role="img" aria-label="${esc(lbl5)}" title="${esc(lbl5)}">${CALIPER_5H_SVG}</span>` : "";
     const cal7 = show7 ? `<span class="v9-caliper-7d" style="inset-inline-start:${clampPct(p7).toFixed(1)}%" role="img" aria-label="${esc(lbl7)}" title="${esc(lbl7)}">${CALIPER_7D_SVG}</span>` : "";
-    const parts = [`Window: ${actPct.toFixed(1)}%`];
+    const parts = [`${spanTag}: ${actPct.toFixed(1)}%`];
     if (live5h !== false) parts.push(`5h: ${p5.toFixed(1)}%`);
     if (live7d !== false) parts.push(`7d: ${p7.toFixed(1)}%`);
     if (hasTgt) parts.push(`${guideLabel || "Guide"}: ${tgtPct.toFixed(0)}%`);

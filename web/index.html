@@ -36,7 +36,7 @@
     })();
   </script>
   <!-- AGY_BUNDLE_CSS -->
-  <link rel="stylesheet" href="/web/v9/dist/v9_studio_css.130a5da9.min.css?v=4.4.0" />
+  <link rel="stylesheet" href="/web/v9/dist/v9_studio_css.7980ae70.min.css?v=4.4.0" />
   <!-- /AGY_BUNDLE_CSS -->
 </head>
 <body>
@@ -221,7 +221,7 @@
               <div id="v9ModelChart" class="v9-echarts-host v9-echarts-host-daily"></div>
               <div id="v9ModelTableLegend"></div>
               <div class="va-table-wrap v9-table-scroll" tabindex="0" role="region" aria-label="Model workload summary">
-                <table class="v9-table booktabs" data-v9-table="models"><thead id="v9ModelTableHead"><tr><th scope="col">Model</th><th scope="col" class="v9-col-secondary">Pool · Calls · Rate</th><th scope="col">Share</th><th scope="col" class="num">Guide<span class="v9-col-secondary"> / Delta</span></th><th scope="col" class="num">Tokens</th><th scope="col" class="num">Est. $</th><th scope="col" class="num">Errors</th></tr></thead><tbody id="v9ModelTableBody"></tbody></table>
+                <table class="v9-table booktabs" data-v9-table="models"><thead id="v9ModelTableHead"><tr><th scope="col" data-col="model">Model</th><th scope="col" data-col="share" class="v9-col-share-caliper">MTD Share · 5h/7d</th><th scope="col" data-col="calls" class="num">Calls</th><th scope="col" data-col="cost" class="num">Est $</th><th scope="col" data-col="errors" class="num">Errors</th><th scope="col" data-col="tokens" class="num">Tokens</th><th scope="col" data-col="delta" class="num v9-col-secondary">Guide / Delta</th><th scope="col" data-col="pool" class="v9-col-secondary">Pool</th><th scope="col" data-col="rate" class="v9-col-secondary">Rate</th></tr></thead><tbody id="v9ModelTableBody"></tbody></table>
               </div>
             </article>
             <article id="v9SubCard" class="va-card v9-card" aria-labelledby="v9SubPlotTitle">
@@ -256,7 +256,7 @@
           <article id="v9WireCard" class="va-card v9-card" data-plot-align="wire-solo" aria-labelledby="v9WireTitle">
             <div class="v9-card-head"><h2 id="v9WireTitle" class="v9-card-title">MCP Wire Footprint vs. 20 KB Ceiling</h2><span id="v9WireSub" class="v9-card-sub"></span></div>
             <div id="v9WireScatterWrap" class="v9-echarts-host v9-echarts-host-compact"></div>
-            <div id="v9WireFoot" class="v9-wire-foot"><div id="v9WireClientHost" class="v9-wire-summary"></div><details id="v9WireCallsDrawer"><summary class="v9-meta-inline">Recent MCP Wire Calls</summary><div id="v9WireCallsHost" class="va-table-wrap v9-table-scroll" tabindex="0" role="region" aria-label="Recent wire calls"></div></details></div>
+            <div id="v9WireFoot" class="v9-wire-foot"><div id="v9WireClientHost" class="v9-wire-summary"></div><details id="v9WireCallsDrawer" hidden><summary class="v9-meta-inline">Recent MCP Wire Calls</summary><div id="v9WireCallsHost" class="va-table-wrap v9-table-scroll" tabindex="0" role="region" aria-label="Recent wire calls"></div></details></div>
           </article>
 
           <details class="v9-card v9-audit-drawer" id="v9HealthDrawer">
@@ -492,7 +492,7 @@
   <script src="/web/v9/dist/v9_vendor.6e33bb74.min.js?v=4.4.0" defer></script>
   <script src="/web/demo_snapshot.js?v=4.4.0" defer></script>
   <script src="/web/v9/dist/v9_gallery_tools.cc494492.min.js?v=4.4.0" defer></script>
-  <script src="/web/v9/dist/v9_studio_js.82515e6a.min.js?v=4.4.0" defer></script>
+  <script src="/web/v9/dist/v9_studio_js.efca6e8e.min.js?v=4.4.0" defer></script>
   <!-- /AGY_BUNDLE_DEFER -->
 </body>
 </html>
