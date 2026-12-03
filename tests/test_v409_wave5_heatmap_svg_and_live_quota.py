@@ -117,7 +117,8 @@ def test_wave5_snapshot_persistence_0600_stale_and_offline_preservation(tmp_path
     assert offline_read["pools"]["google"]["bucket_5h"]["used_pct"] == 12.5
 
     pools_out = {"google": {"status": "HEALTHY"}, "claude": {"status": "HEALTHY"}}
-    lq = ls_quota_probe.enrich_quota_and_pools(pools_out, bg_dir=bg_dir, allow_subprocess=False, now_epoch=now_ep + 1320)
+    with mock.patch.object(ls_quota_probe, "_probe_host_bridge_quota", return_value=None):
+        lq = ls_quota_probe.enrich_quota_and_pools(pools_out, bg_dir=bg_dir, allow_subprocess=False, now_epoch=now_ep + 1320)
     assert lq["state"] == "IDE_OFFLINE" and lq["credits"]["ai_credits"] == 2500
     assert pools_out["google"]["bucket_5h"]["used_pct"] == 12.5
 

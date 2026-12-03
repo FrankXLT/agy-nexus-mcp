@@ -1,4 +1,4 @@
-# Security Architecture & Policy (`v4.9.1`)
+# Security Architecture & Policy (`v4.9.2`)
 
 **AGY-Nexus MCP** (`agy-nexus-mcp`) bridges remote AI clients (Gemini Mobile, Gemini Web, Gemini Tasks) and local IDE workspaces over an authenticated, fail-closed control plane. Security invariants apply at the network boundary, HTTP response frame, session lease layer, host companion socket, and filesystem.
 

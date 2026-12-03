@@ -30,8 +30,10 @@ _PUBLIC_COPY_DOCS = (
     "README.md", "docs/GUIDE.md", "docs/HOW_IT_IS_BUILT.md", "docs/DEPLOYMENT.md",
     "docs/WORKFLOWS.md", "SECURITY.md", "ACCESSIBILITY.md", "web/site/index.html", "web/site/docs.html",
 )
-_BANNED_META_COPY_RE = re.compile(r"\bplain[-\s]+(?:language|english)\b", re.IGNORECASE)
+_ACTIVE_SUNSET_DOCS = frozenset({"README.md", "docs/GUIDE.md", "docs/HOW_IT_IS_BUILT.md", "docs/DEPLOYMENT.md", "docs/DISCOVERABILITY.md", "SECURITY.md", "ACCESSIBILITY.md"})
+_BANNED_META_COPY_RE = re.compile(r"\b(?:plain[-\s]+(?:language|english)|book[-\s]+style\s+documentation|fresh\s+studio\s+captures?)\b", re.IGNORECASE)
 _BANNED_CHATBUS_RE = re.compile(r"\bantigravity(?:[-_]chat(?:[-_ ](?:mcp|bus))?|[-_ ]chat[-_ ](?:mcp|bus))\b", re.IGNORECASE)
+_BANNED_SUNSET_MODEL_RE = re.compile(r"\b(?:flash\s*3[.-]8|3[.-]8\s*flash|gpt[-\s]*oss(?:\s*120b)?|gemini\s+4\s+argon|argon\s+4|argon\s*/\s*carbon)\b|(?<!-)\bargon\b(?!-(?:architect|surgeon|sentinel))", re.IGNORECASE)
 _ALLOWED_PUBLIC_STRINGS = (
     "https://github.com/FrankXLT/agy-nexus-mcp.git", "https://github.com/FrankXLT/agy-nexus-mcp", "github.com/FrankXLT/agy-nexus-mcp", "raw.githubusercontent.com/FrankXLT/agy-nexus-mcp",
     "https://FrankXLT.github.io/agy-nexus-mcp", "FrankXLT.github.io/agy-nexus-mcp", "io.github.FrankXLT/agy-nexus-mcp", "ghcr.io/frankxlt/agy-nexus-mcp", "FrankXLT/agy-nexus-mcp",
@@ -368,29 +370,27 @@ def scan_showcase_privacy(out_dir: Path) -> list[str]:
     return findings
 
 
-def _find_copy_hygiene_hits(text: str, rel: str) -> list[str]:
-    hits: list[str] = []
-    for label, pat in (("disallowed meta-copy", _BANNED_META_COPY_RE), ("out-of-scope chat-bus ref", _BANNED_CHATBUS_RE)):
-        for m in pat.finditer(text):
-            hits.append(f"{rel}: {label} `{m.group(0)}`")
-            if len(hits) >= 5: return hits
-    return hits
+def _find_copy_hygiene_hits(text: str, rel: str, *, check_sunset: bool = False) -> list[str]:
+    pats = [("disallowed meta-copy", _BANNED_META_COPY_RE), ("out-of-scope chat-bus ref", _BANNED_CHATBUS_RE)] + ([("sunset model ref", _BANNED_SUNSET_MODEL_RE)] if check_sunset else [])
+    return [f"{rel}: {lbl} `{m.group(0)}`" for lbl, pat in pats for m in pat.finditer(text)][:5]
 
 
 def check_public_copy_hygiene(out_dir: Path, repo_root: Path = REPO_ROOT) -> list[str]:
-    """Fail-closed check ensuring generated HTML/JSON and public docs omit meta-labels and sibling chat-bus refs."""
+    """Fail-closed check ensuring generated HTML/JSON, docs_data.js, and public docs omit banned copy/models."""
     findings: list[str] = []
     for fp in sorted(p for p in out_dir.rglob("*") if p.is_file() and p.suffix.lower() in {".html", ".json"}):
         rel, txt = fp.relative_to(out_dir).as_posix(), fp.read_text(encoding="utf-8", errors="ignore")
         if fp.name == "search-index.json":
-            try:
-                items = [it for it in (json.loads(txt).get("items") or []) if not str(it.get("summary") or "").startswith("Changelog & Quiet UI Field Report:")]
-                findings.extend(_find_copy_hygiene_hits(json.dumps(items, ensure_ascii=False), rel))
-                continue
+            try: txt = json.dumps([it for it in (json.loads(txt).get("items") or []) if not str(it.get("summary") or "").startswith("Changelog & Quiet UI Field Report:")], ensure_ascii=False)
             except Exception: pass
-        findings.extend(_find_copy_hygiene_hits(txt, rel))
-    for rel_doc in _PUBLIC_COPY_DOCS:
-        if (dp := repo_root / rel_doc).is_file(): findings.extend(_find_copy_hygiene_hits(dp.read_text(encoding="utf-8", errors="ignore"), rel_doc))
+        findings.extend(_find_copy_hygiene_hits(txt, rel, check_sunset=fp.suffix.lower() == ".html"))
+    if (djs := out_dir / "docs" / "docs_data.js").is_file() and (m := re.search(r"window\.AGY_DOCS_DATA\s*=\s*(\{[\s\S]*\})\s*;?\s*$", djs.read_text(encoding="utf-8", errors="ignore"))):
+        try:
+            for ch in (json.loads(m.group(1)).get("chapters") or []):
+                if ch.get("id") not in {"doc-changelog", "doc-pricing", "doc-workflows"}: findings.extend(_find_copy_hygiene_hits(json.dumps(ch, ensure_ascii=False), f"docs/docs_data.js#{ch.get('id')}", check_sunset=True))
+        except Exception: pass
+    for rel_doc in sorted({*_PUBLIC_COPY_DOCS, *_ACTIVE_SUNSET_DOCS, *(p.relative_to(repo_root).as_posix() for p in (repo_root / "web" / "site").glob("*.html"))}):
+        if (dp := repo_root / rel_doc).is_file(): findings.extend(_find_copy_hygiene_hits(dp.read_text(encoding="utf-8", errors="ignore"), rel_doc, check_sunset=rel_doc in _ACTIVE_SUNSET_DOCS or rel_doc.startswith("web/site/")))
     return findings
 
 

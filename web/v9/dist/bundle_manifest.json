@@ -3,14 +3,14 @@
     "v9_auth_boot": {
       "bytes": 10138,
       "ext": "js",
-      "filename": "v9_auth_boot.38f00b59.min.js",
-      "hash": "38f00b59",
-      "rel_path": "v9/dist/v9_auth_boot.38f00b59.min.js",
-      "sha256": "38f00b595029f28f9b045ca9095b994896050f0529e928e69c1abb3e25e6abac",
+      "filename": "v9_auth_boot.10ff65dc.min.js",
+      "hash": "10ff65dc",
+      "rel_path": "v9/dist/v9_auth_boot.10ff65dc.min.js",
+      "sha256": "10ff65dca44e127a8af2010ab0330db57ecc233909a65a1e78813d3e422d2acf",
       "sources": [
         "web/v9/v9_auth_boot.js"
       ],
-      "web_path": "/web/v9/dist/v9_auth_boot.38f00b59.min.js"
+      "web_path": "/web/v9/dist/v9_auth_boot.10ff65dc.min.js"
     },
     "v9_gallery_tools": {
       "bytes": 29398,
@@ -118,5 +118,5 @@
     }
   },
   "partial": false,
-  "version": "4.9.1"
+  "version": "4.9.2"
 }
