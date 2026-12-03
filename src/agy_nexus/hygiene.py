@@ -47,9 +47,33 @@ When standing up or modifying this project, enforce the following rules automati
 """
 
 
-_SAFE_ENV_TEMPLATES: frozenset[str] = frozenset({
-    ".env.example", ".env.sample", ".env.template", ".env.dist",
+_SAFE_ENV_TEMPLATES: frozenset[str] = frozenset({".env.example", ".env.sample", ".env.template", ".env.dist"})
+_SENSITIVE_FILENAMES: frozenset[str] = frozenset({
+    ".env", "credentials.json", "session_state.json", "antigravity_state.pbtxt",
+    "session_leases.json", "session_leases.lock", "lease_requests.json", "lease_requests.lock",
+    "passkeys.json", "passkeys.lock", "web_sessions.json", "web_sessions.lock",
+    "push_subscriptions.json", "webhook_config.json",
 })
+NXL_TOKEN_RE = re.compile(r"\bnxl_[A-Za-z0-9_-]{16,}")
+REDACTED_LEASE_TOKEN = "[REDACTED_LEASE_TOKEN]"
+
+
+def scrub_nxl_text(text: str) -> str:
+    """Replace `nxl_` lease token occurrences in `text` with `[REDACTED_LEASE_TOKEN]`."""
+    return NXL_TOKEN_RE.sub(REDACTED_LEASE_TOKEN, text if isinstance(text, str) else str(text))
+
+
+def scrub_nxl_tokens(value: Any) -> Any:
+    """Recursively scrub `nxl_` lease tokens across strings, lists, tuples, and dicts."""
+    if isinstance(value, str):
+        return scrub_nxl_text(value)
+    if isinstance(value, list):
+        return [scrub_nxl_tokens(item) for item in value]
+    if isinstance(value, tuple):
+        return tuple(scrub_nxl_tokens(item) for item in value)
+    if isinstance(value, dict):
+        return {(scrub_nxl_text(k) if isinstance(k, str) else k): scrub_nxl_tokens(v) for k, v in value.items()}
+    return value
 
 
 def is_sensitive_filename(filename: str) -> bool:
@@ -59,7 +83,7 @@ def is_sensitive_filename(filename: str) -> bool:
         return False
     return (
         low.startswith(("config.json", "mcp_config.json", "secrets.env", ".env."))
-        or low in (".env", "credentials.json", "session_state.json", "antigravity_state.pbtxt")
+        or low in _SENSITIVE_FILENAMES
         or low.endswith((".env", ".pem", ".key", "secrets.env.bak"))
     )
 
@@ -278,11 +302,7 @@ WIRE_INNER_CAP_BYTES = int(os.getenv("WIRE_INNER_CAP_BYTES", "18500"))
 WIRE_ESCAPED_CAP_BYTES = int(os.getenv("WIRE_ESCAPED_CAP_BYTES", "19800"))
 
 
-def within_wire_budget(
-    raw_text: str,
-    max_raw_bytes: int = WIRE_INNER_CAP_BYTES,
-    max_escaped_bytes: int = WIRE_ESCAPED_CAP_BYTES,
-) -> bool:
+def within_wire_budget(raw_text: str, max_raw_bytes: int = WIRE_INNER_CAP_BYTES, max_escaped_bytes: int = WIRE_ESCAPED_CAP_BYTES) -> bool:
     """Return True when raw_text stays under both inner UTF-8 and JSON-RPC escaped outer wire caps."""
     if len(raw_text.encode("utf-8")) > max_raw_bytes:
         return False
@@ -335,22 +355,14 @@ def _shrink_aux_fields_step(payload: dict[str, Any]) -> bool:
 
 
 def _shrink_file_details_step(file_details: dict[str, Any], excess_bytes: int) -> bool:
-    files_arr = (
-        file_details.get("files")
-        if isinstance(file_details.get("files"), list)
-        else ([file_details] if any(k in file_details for k in ("content", "polyglot_outline", "existing_files_in_parent")) else [])
-    )
+    files_arr = file_details.get("files") if isinstance(file_details.get("files"), list) else ([file_details] if any(k in file_details for k in ("content", "polyglot_outline", "existing_files_in_parent")) else [])
     if not files_arr:
         return False
     for f_item in files_arr:
         if isinstance(f_item, dict) and f_item.pop("existing_files_in_parent", None):
             return True
     suffix = "\n... [compacted for <20KB wire cap — use start_line/end_line]"
-    longest = max(
-        (f for f in files_arr if isinstance(f, dict) and isinstance(f.get("content"), str) and not str(f.get("content")).startswith("[omitted for <20KB")),
-        key=lambda f: len(str(f.get("content", ""))),
-        default=None,
-    )
+    longest = max((f for f in files_arr if isinstance(f, dict) and isinstance(f.get("content"), str) and not str(f.get("content")).startswith("[omitted for <20KB")), key=lambda f: len(str(f.get("content", ""))), default=None)
     if longest is not None and len(str(longest.get("content", ""))) > 120:
         cur_c = str(longest["content"])
         cut = max(excess_bytes, 900, len(cur_c) // 3)
@@ -376,12 +388,7 @@ def _shrink_file_details_step(file_details: dict[str, Any], excess_bytes: int) -
     return False
 
 
-def compact_payload_to_wire_budget(
-    payload: dict[str, Any],
-    serializer: Any = None,
-    max_raw_bytes: int = WIRE_INNER_CAP_BYTES,
-    max_escaped_bytes: int = WIRE_ESCAPED_CAP_BYTES,
-) -> str:
+def compact_payload_to_wire_budget(payload: dict[str, Any], serializer: Any = None, max_raw_bytes: int = WIRE_INNER_CAP_BYTES, max_escaped_bytes: int = WIRE_ESCAPED_CAP_BYTES) -> str:
     """Progressively trim secondary search lists, drift repos, diffs, and batched slices until payload fits <20KB wire limits."""
     ser = serializer or (lambda obj: json.dumps(obj, separators=(",", ":"), ensure_ascii=False))
     out_str = ser(payload)

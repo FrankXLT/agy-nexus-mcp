@@ -23,6 +23,7 @@ from urllib.parse import urlsplit
 import urllib.request
 
 import agy_nexus.config as cfg
+from agy_nexus.hygiene import scrub_nxl_text, scrub_nxl_tokens
 
 CONFIG_FILENAME, CONFIG_LOCK_FILENAME = "webhook_config.json", "webhook_config.lock"
 _ALWAYS_BLOCKED_HOSTS = frozenset({"metadata.google.internal", "metadata.goog", "169.254.169.254"})
@@ -298,7 +299,7 @@ def save_webhook_config(
     if clean_url:
         ok, reason, _ = validate_webhook_target(clean_url, allow_lan=bool(allow_lan), resolve_dns=resolve_dns)
         if not ok:
-            raise ValueError(reason)
+            raise ValueError(scrub_nxl_text(reason))
     elif enabled is True:
         raise ValueError("Cannot enable webhook without a valid URL")
     with _locked_config(bg_dir, write=True) as (doc, _, state):
@@ -334,14 +335,16 @@ def send_webhook_event(
         return {"ok": False, "skipped": True, "reason": "webhook_disabled"}
     ok, reason, resolved_ips = validate_webhook_target(url, allow_lan=allow_lan, resolve_dns=True)
     if not ok:
-        return {"ok": False, "blocked": True, "error": reason}
+        return {"ok": False, "blocked": True, "error": scrub_nxl_text(reason)}
     target_host = (urlsplit(url).hostname or "").rstrip(".").lower()
     http_handler, https_handler = _make_pinned_handlers(target_host, resolved_ips)
-    body_bytes = json.dumps(payload, separators=(",", ":"), ensure_ascii=False).encode("utf-8")
+    clean_payload = scrub_nxl_tokens(payload)
+    body_bytes = json.dumps(clean_payload, separators=(",", ":"), ensure_ascii=False).encode("utf-8")
+    event_name = clean_payload.get("event") if isinstance(clean_payload, dict) else "nexus.event"
     headers = {
         "Content-Type": "application/json",
         "User-Agent": "agy-nexus-mcp",
-        "X-Nexus-Event": str(payload.get("event") or "nexus.event"),
+        "X-Nexus-Event": scrub_nxl_text(str(event_name or "nexus.event")),
     }
     if secret_hmac:
         headers["X-Nexus-Signature-256"] = sign_webhook_body(body_bytes, secret_hmac)
@@ -356,11 +359,11 @@ def send_webhook_event(
             with opener.open(req, timeout=req_timeout) as resp:
                 return {"ok": True, "status": int(getattr(resp, "status", None) or resp.getcode() or 200), "attempts": attempt + 1}
         except urllib.error.HTTPError as exc:
-            last_status, last_error = int(exc.code), str(exc)
+            last_status, last_error = int(exc.code), scrub_nxl_text(str(exc))
             if last_status < 500:
                 return {"ok": False, "status": last_status, "attempts": attempt + 1, "error": last_error}
         except (urllib.error.URLError, OSError) as exc:
-            last_status, last_error = None, str(exc)
+            last_status, last_error = None, scrub_nxl_text(str(exc))
         if attempt < retries:
             time.sleep(_BACKOFF_SCHEDULE[min(attempt, len(_BACKOFF_SCHEDULE) - 1)])
     return {"ok": False, "status": last_status, "attempts": retries + 1, "error": last_error}

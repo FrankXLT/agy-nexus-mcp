@@ -204,22 +204,31 @@ def test_hourly_whiskers_and_billing_comparison() -> None:
 
 
 def test_deadbolt_safe_models_ascii_vs_locked_boundaries(tmp_path: Path, monkeypatch) -> None:
-    """style=ascii without skills/rules bypasses Deadbolt; include_skills/rules/json remain blocked."""
+    """v4.9.3 Lease-Only MCP: public ascii models bypasses lease; json/skills/rules & manage_background_run require lease."""
+    from agy_nexus import session_leases
+
     monkeypatch.setattr(cfg, "PASS_HASH", cfg.normalize_phrase("canary passphrase round 7"))
+    monkeypatch.setattr(cfg, "AGY_BG_DIR", tmp_path)
+    monkeypatch.setattr(tools_ops, "AGY_BG_DIR", tmp_path)
     cfg.SESSION_STATE["unlocked_at"] = 0.0
     monkeypatch.setattr(cfg, "ALLOW_LOCKED_STATS", False)
 
-    locked_json = tools_ops.list_models_and_agents(style="json", include_skills=False, include_rules=False)
-    assert "LOCKED" in locked_json or "passphrase" in locked_json.lower()
-
-    locked_skills = tools_ops.list_models_and_agents(style="ascii", include_skills=True, include_rules=False)
-    assert "LOCKED" in locked_skills or "passphrase" in locked_skills.lower()
-
-    locked_rules = tools_ops.list_models_and_agents(style="ascii", include_skills=False, include_rules=True)
-    assert "LOCKED" in locked_rules or "passphrase" in locked_rules.lower()
+    for gated_call in (
+        tools_ops.list_models_and_agents(style="json", include_skills=False, include_rules=False),
+        tools_ops.list_models_and_agents(style="ascii", include_skills=True, include_rules=False),
+        tools_ops.list_models_and_agents(style="ascii", include_skills=False, include_rules=True),
+        tools_ops.list_models_and_agents(style="json", include_skills=False, include_rules=False, spoken_passphrase="canary passphrase round 7"),
+        tools_ops.manage_background_run(action="models", style="ascii"),
+    ):
+        denied = json.loads(gated_call)
+        assert denied["ok"] is False and denied["locked"] is True
+        assert denied["status"] == "LEASE_REQUIRED" and "lease_token" in json.dumps(denied)
 
     models_out = json.loads(tools_ops.list_models_and_agents(style="ascii", include_skills=False, include_rules=False))
-    bg_out = json.loads(tools_ops.manage_background_run(action="models", style="ascii"))
+    lease = session_leases.issue_session_lease(
+        tmp_path, project_id="proj-v327", project_name="V327 Models", session_id="11111111-1111-4111-8111-111111111111",
+    )
+    bg_out = json.loads(tools_ops.manage_background_run(action="models", style="ascii", lease_token=lease["token"]))
     assert models_out["ok"] is True and bg_out["ok"] is True
     assert models_out["style"] == "ascii" and bg_out["style"] == "ascii"
     rep_a = models_out["ascii_models_report"]

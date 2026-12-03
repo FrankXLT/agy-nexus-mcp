@@ -13,8 +13,12 @@ from typing import Any
 import anyio
 
 from agy_nexus import gemini_budget as gb
-from agy_nexus.config import verify_passphrase
-from agy_nexus.web_auth_routes import authorize_web_request, reject_if_cookie_csrf
+from agy_nexus.recovery_auth import verify_recovery_password
+from agy_nexus.web_auth_routes import (
+    authorize_web_request,
+    reject_if_cookie_csrf,
+    reject_unapproved_password_header,
+)
 
 _MAX_BODY = 4096
 _HEADERS = [
@@ -52,7 +56,9 @@ async def handle_budget_api_request(
     scope: dict[str, Any] | None = None,
 ) -> bool:
     """Serve GET/HEAD/POST /web/api/budget with web session, Bearer, or passphrase verification."""
-    auth = authorize_web_request(headers, check_passphrase_fn=verify_passphrase)
+    if await reject_unapproved_password_header(send, headers, scope, method=method):
+        return True
+    auth = authorize_web_request(headers, check_passphrase_fn=verify_recovery_password, scope=scope)
     if auth is None:
         await _respond(send, 200 if method != "POST" else 401, {"ok": method != "POST", "locked": True}, method)
         return True

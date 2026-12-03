@@ -30,7 +30,6 @@ from agy_nexus.config import (  # noqa: E402, F401
     PATH_SECRET,
     SESSION_STATE,
     TTL_SECONDS,
-    is_unlocked,
     mcp,
     normalize_phrase,
     verify_passphrase,

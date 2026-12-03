@@ -4,6 +4,19 @@ All notable changes to **AGY-Nexus MCP** (`agy-nexus-mcp`) are documented in thi
 
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [4.9.3] — 2026-12-03
+
+### 100% Lease-Only MCP Gate, Per-Chat Isolation & Approved-IP Recovery Password (4.9.3)
+- **100% Lease-Only MCP Gate & Per-Chat Isolation (`src/agy_nexus/lease_policy.py`, `src/agy_nexus/{session_leases,lease_requests,tools_session,tools_workspace,tools_ops,tools_relay,handoff,hygiene}.py`, `web/v9/{v9_lease_ui,v9_passkeys,v9_notifications}.js`)**:
+  - Retired the legacy global MCP Deadbolt (`PASS_HASH` / `is_unlocked` / `try_inline_unlock`) from MCP tools so every private Nexus MCP call fails closed (`LEASE_REQUIRED`) without an active per-chat `nxl_` `lease_token`.
+  - Added per-chat `chat_label` metadata, explicit `read_only` vs `read_handoff` scope enforcement (`send_handoff_and_resume` requires `read_handoff` matching `caller_project` and never auto-mints leases), home-project scoping across `get_session_tree`, `list_saved_sessions`, `ask_workspace_readonly` (blocking `polyglot:search` and cross-repo/cross-session paths with `LEASE_SCOPE_MISMATCH`), and Relay tools, SHA-256 `token_digest` persistence (`0600` `session_leases.json`), and outbound `nxl_` token scrubbing (`scrub_nxl_tokens` / `scrub_nxl_text`).
+  - Added `v9_lease_ui.js` for concurrent per-chat `Active Leases` cards and configurable global lease timers in `Settings -> Security` (`Default Max Lease`: `1h` / `4h` / `8h` / `12h`; `Default Idle Revisit`: `15m` / `30m` / `1h` / `2h`).
+- **Approved-IP-Only Recovery Password & Passkey-Only External DOM (`src/agy_nexus/recovery_auth.py`, `src/agy_nexus/{web_routes,web_auth_routes,passkey_store}.py`, `web/v9/{v9_auth_boot,v9_passkeys}.js`)**:
+  - Gated Studio password login strictly behind `AGY_RECOVERY_PASSWORD` / `AGY_RECOVERY_PASSWORD_HASH`, `AGY_RECOVERY_ALLOWED_IPS`, and `AGY_TRUSTED_PROXIES`, returning `403 RECOVERY_IP_NOT_ALLOWED` on unapproved client IPs.
+  - Omitted password login DOM controls server-side (`_omit_password_login_html` in `apply_html_boot_gate`) on non-approved IPs so external browsers receive a Passkey-only DOM with `Vary: Accept-Encoding, Cookie` and `Cache-Control: no-store`, issued browser-only `HttpOnly` `SameSite=Strict` cookies (`clearLegacyPassphrase` clears legacy browser storage), and kept web cookies and `nxl_` MCP leases strictly separated.
+- **Documentation, Workflows, Packaging & Verification (`README.md`, `SECURITY.md`, `docs/WORKFLOWS.md`, `pyproject.toml`, `server.json`, `web/sw.js`, `tests/`)**:
+  - Updated `README.md`, `SECURITY.md`, `CHANGELOG.md`, and `docs/WORKFLOWS.md` (`WF-01`, `WF-02`, `WF-03`, `WF-06`, `WF-09`, `WF-10`) to `v4.9.3` (including OCI `:4.9.3`, `APP_VERSION = "4.9.3"`, `CACHE_NAME = "agy-nexus-v4.9.3"`, and `nexus_stats_cache_v4.9.3:*`) alongside regression tests and `--self-test` verification.
+
 ## [4.9.2] — 2026-12-03
 
 ### Human-First Book Prose, Site Docs/SVG Modernization & Thumbnail Scroll Polish (4.9.2)
@@ -428,14 +441,4 @@ Your own savings will vary with run size and plan; the local usage calibrator in
 
 ---
 
-## [3.0.1] — 2026-11-14
-
-### Added
-- **Strict 2-Pane Finder Workspace Layout (`web/index.html`, `web/styles.css`, `web/explorer.js`)**: Eliminated redundant 4-layer navigation and duplicate dual sidebars with a single Left Tree (`288px`) + Full-Width Right Stage (`minmax(0, 1fr)`), mobile `☰ Tree` drawer at `<= 820px`, `◈ Handoffs Queue` (`STAGED` + `IN_WORK` counts, collapsible `▸ + N older sessions`), 4 stage modes (`overview`, `batch`, `doc`, `queue`), compact upload strip (drag/drop, browse, Ctrl+V, batch label), and native `<dialog id="lightboxModal">` with zoom + 1-click 7-day links.
-
-### Fixed
-- **Markdown Sanitizer, Media Signer, Heatmap & Topbar Fixes (`web/markdown_renderer.js`, `src/agy_nexus/media.py`, `src/agy_nexus/bucket_api.py`, `web/styles.css`, `web/app.js`, `src/agy_nexus/handoff_queue.py`)**: Added SVG/article/section tags & attributes to DOMPurify allowlist; signed relative `/web/media/...` URLs with origin-invariant copying; replaced fixed heatmap column widths with fluid `aspect-ratio: 1/1` grids; hid `.brand-sub <= 1100px` and disabled forward steppers at `offset <= 0`; fixed hourly `avgBin` calculation; symmetrically populated `ticket_id`/`handoff_id` `<repo-slug>-NN` slugs.
-
----
-
-> Older releases (`v1.0.0` – `v3.0.0`) are archived in [`docs/CHANGELOG_ARCHIVE.md`](docs/CHANGELOG_ARCHIVE.md).
+> Older releases (`v1.0.0` – `v3.0.1`) are archived in [`docs/CHANGELOG_ARCHIVE.md`](docs/CHANGELOG_ARCHIVE.md).

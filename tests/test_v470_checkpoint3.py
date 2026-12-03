@@ -29,7 +29,7 @@ async def _call_asgi(path: str, *, method: str = "GET", raw_qs: str = "", header
     async def _send(msg: dict[str, Any]) -> None:
         sent.append(msg)
 
-    handled = await web_routes.handle_web_request({"type": "http", "method": method, "path": path, "headers": headers or []}, _receive, _send, WEB_DIR, path, method, headers or [], raw_qs=raw_qs)
+    handled = await web_routes.handle_web_request({"type": "http", "method": method, "path": path, "headers": headers or [], "client": ("127.0.0.1", 50000)}, _receive, _send, WEB_DIR, path, method, headers or [], raw_qs=raw_qs)
     start = next((m for m in sent if m.get("type") == "http.response.start"), {})
     hdrs = {k.decode("latin-1").lower(): v.decode("latin-1") for k, v in start.get("headers", [])}
     out_body = b"".join(m.get("body", b"") for m in sent if m.get("type") == "http.response.body")
@@ -96,7 +96,11 @@ def test_v470_backend_wire_schemas_deprecated_and_drops_api(tmp_path: Path, monk
 
     monkeypatch.setattr(cfg, "AGY_BG_DIR", tmp_path)
     monkeypatch.setattr(web_routes, "AGY_BG_DIR", tmp_path)
-    monkeypatch.setattr(web_routes, "_authorized_web_request", lambda h: dict(h).get(b"x-nexus-passphrase") == b"ok")
+    monkeypatch.delenv("AGY_RECOVERY_PASSWORD_HASH", raising=False)
+    monkeypatch.setenv("AGY_RECOVERY_PASSWORD", "ok")
+    monkeypatch.setenv("AGY_RECOVERY_ALLOWED_IPS", "127.0.0.1")
+    monkeypatch.setenv("AGY_TRUSTED_PROXIES", "")
+    monkeypatch.setattr(web_routes, "_authorized_web_request", lambda h, **_kw: dict(h).get(b"x-nexus-passphrase") == b"ok")
     warm_drops = [{"ts": 1700000000 + i, "conv_id": f"c{i}", "hop": "provider_stream_reset"} for i in range(30)]
     warm = json.dumps({"period": {"key": "current_month"}, "error_summary": {
         "total_errors": 30, "total_calls": 100,

@@ -14,7 +14,7 @@ import time
 import pytest
 
 import agy_nexus
-from agy_nexus import config as cfg, server as srv_mod
+from agy_nexus import config as cfg, recovery_auth, server as srv_mod
 from agy_nexus.hygiene import resolve_package_resource_dir, resolve_package_root, resolve_source_repo_root
 from agy_nexus.polyglot_outline import outline_python
 from agy_nexus.workflows import export_notebook_bundle
@@ -55,12 +55,12 @@ def test_v408_server_json_manifest_and_github_oidc_workflow() -> None:
     assert manifest["name"] == "io.github.FrankXLT/agy-nexus-mcp"
     assert manifest["title"] == "AGY-Nexus MCP"
     assert 1 <= len(manifest["description"]) <= 100
-    assert manifest["version"] == agy_nexus.__version__ == "4.9.2"
+    assert manifest["version"] == agy_nexus.__version__ == "4.9.3"
     assert manifest["repository"] == {"url": "https://github.com/FrankXLT/agy-nexus-mcp", "source": "github"}
 
     pkg = manifest["packages"][0]
     assert pkg["registryType"] == "oci"
-    assert pkg["identifier"] == "ghcr.io/frankxlt/agy-nexus-mcp:4.9.2"
+    assert pkg["identifier"] == "ghcr.io/frankxlt/agy-nexus-mcp:4.9.3"
     assert pkg["transport"] == {"type": "stdio"}
     assert pkg["packageArguments"] == [{
         "type": "positional",
@@ -68,8 +68,13 @@ def test_v408_server_json_manifest_and_github_oidc_workflow() -> None:
         "isRequired": True,
         "description": "Run AGY-Nexus MCP over standard input/output without HTTP or PATH_SECRET.",
     }]
-    pass_var = next(v for v in pkg["environmentVariables"] if v["name"] == "PASS_HASH")
-    assert pass_var["isRequired"] is False and pass_var["isSecret"] is True
+    env_vars = {v["name"]: v for v in pkg["environmentVariables"]}
+    assert "AGY_RECOVERY_PASSWORD" in env_vars
+    assert env_vars["AGY_RECOVERY_PASSWORD"]["isRequired"] is False and env_vars["AGY_RECOVERY_PASSWORD"]["isSecret"] is True
+    assert "AGY_RECOVERY_ALLOWED_IPS" in env_vars
+    assert env_vars["AGY_RECOVERY_ALLOWED_IPS"]["isRequired"] is False and env_vars["AGY_RECOVERY_ALLOWED_IPS"]["isSecret"] is False
+    assert "AGY_TRUSTED_PROXIES" in env_vars
+    assert env_vars["AGY_TRUSTED_PROXIES"]["isRequired"] is False and env_vars["AGY_TRUSTED_PROXIES"]["isSecret"] is False
 
     wf = (REPO_ROOT / ".github" / "workflows" / "publish-mcp.yml").read_text(encoding="utf-8")
     for token in (
@@ -83,14 +88,14 @@ def test_v408_server_json_manifest_and_github_oidc_workflow() -> None:
 
 
 def test_v408_readme_pyproject_workflows_agent_parity_and_budgets() -> None:
-    """Verify README mcp-name & v4.9.2 headings, pyproject URLs, WF-07, 13/13 agent sync, and <=500L/<=100L budgets."""
+    """Verify README mcp-name & v4.9.3 headings, pyproject URLs, WF-07, 13/13 agent sync, and <=500L/<=100L budgets."""
     readme = (REPO_ROOT / "README.md").read_text(encoding="utf-8")
     assert "<!-- mcp-name: io.github.FrankXLT/agy-nexus-mcp -->" in readme
-    assert "ghcr.io/frankxlt/agy-nexus-mcp:4.9.2" in readme and "--stdio" in readme
+    assert "ghcr.io/frankxlt/agy-nexus-mcp:4.9.3" in readme and "--stdio" in readme
     assert not re.search(r"^#{1,6}.*\bv4\.0\.6\b", readme, re.M), "Stale v4.0.6 heading left in README.md"
 
     pyproj = (REPO_ROOT / "pyproject.toml").read_text(encoding="utf-8")
-    assert 'version = "4.9.2"' in pyproj and "[project.urls]" in pyproj
+    assert 'version = "4.9.3"' in pyproj and "[project.urls]" in pyproj
     assert 'Repository = "https://github.com/FrankXLT/agy-nexus-mcp"' in pyproj
 
     dep_doc = (REPO_ROOT / "docs" / "DEPLOYMENT.md").read_text(encoding="utf-8")
@@ -131,24 +136,39 @@ def test_v408_readme_pyproject_workflows_agent_parity_and_budgets() -> None:
 def test_v408_fail_closed_pass_hash_and_wheel_resource_resolution(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    """Verify PASS_HASH rejects invalid hashes, --stdio flags parse strictly, and wheels stay isolated."""
+    """Verify recovery_auth, PASS_HASH validation, --stdio flag parsing, LOCKED_RESPONSE, and wheel isolation."""
     monkeypatch.setattr(cfg, "PASS_HASH", "")
+    monkeypatch.delenv("AGY_RECOVERY_PASSWORD", raising=False)
+    monkeypatch.delenv("AGY_RECOVERY_PASSWORD_HASH", raising=False)
+    monkeypatch.delenv("AGY_RECOVERY_ALLOWED_IPS", raising=False)
     assert cfg.verify_passphrase("open sesame") is False
-    assert cfg.is_unlocked("open sesame") is False and cfg.is_unlocked("") is False
+    assert recovery_auth.verify_recovery_password("open sesame") is False
+    assert recovery_auth.is_password_login_allowed({}, scope={"client": ("127.0.0.1", 50000)}) is False
     assert srv_mod._has_valid_pass_hash("") is False
     assert srv_mod._is_stdio_flag_enabled(["--stdio"]) is True
     assert srv_mod._is_stdio_flag_enabled(["--stdio=false"]) is False
 
     for bad_hash in ("short", "z" * 64, "ab12" * 15 + "xyza"):
         monkeypatch.setattr(cfg, "PASS_HASH", bad_hash)
+        monkeypatch.setenv("AGY_RECOVERY_PASSWORD_HASH", bad_hash)
         assert srv_mod._has_valid_pass_hash(bad_hash) is False
         assert cfg.verify_passphrase("open sesame", expected_hash=bad_hash) is False
-        assert cfg.is_unlocked("open sesame") is False
+        assert recovery_auth.verify_recovery_password("open sesame") is False
 
     valid_hash = cfg.normalize_phrase("open sesame")
     assert srv_mod._has_valid_pass_hash(valid_hash) is True
     assert cfg.verify_passphrase("open sesame", expected_hash=valid_hash) is True
-    assert "PASS_HASH" in cfg.LOCKED_RESPONSE and "AG_BRIDGE_ENV_FILE" in cfg.LOCKED_RESPONSE
+    monkeypatch.delenv("AGY_RECOVERY_PASSWORD_HASH", raising=False)
+    monkeypatch.setenv("AGY_RECOVERY_PASSWORD", "open sesame")
+    monkeypatch.setenv("AGY_RECOVERY_ALLOWED_IPS", "127.0.0.1")
+    assert recovery_auth.verify_recovery_password("open sesame") is True
+    assert recovery_auth.verify_recovery_password("nxl_fake_token") is False
+    assert recovery_auth.is_password_login_allowed({}, scope={"client": ("127.0.0.1", 50000)}) is True
+    assert recovery_auth.is_password_login_allowed({}, scope={"client": ("203.0.113.10", 50000)}) is False
+
+    locked_doc = json.loads(cfg.LOCKED_RESPONSE)
+    assert locked_doc["locked"] is True and locked_doc["status"] == "LEASE_REQUIRED"
+    assert "nxl_" in cfg.LOCKED_RESPONSE and "LEASE_REQUIRED" in cfg.LOCKED_RESPONSE
 
     empty_nb = export_notebook_bundle(tmp_path / "missing_brain", tmp_path / "missing.db", tmp_path / "out", {})
     assert empty_nb["total_exported"] == 0
@@ -236,7 +256,7 @@ def test_v408_stdio_subprocess_zero_stdout_noise_and_deadbolt(tmp_path: Path) ->
             proc.wait(timeout=5)
 
     assert rc == 0, stderr_out
-    assert "--stdio" in stderr_out
+    assert "transport=stdio" in stderr_out
     assert set(parsed.keys()) >= {1, 2, 3, 4}
     assert parsed[1]["result"]["serverInfo"]["name"] == "agy-nexus-mcp"
     tools = parsed[2]["result"]["tools"]
@@ -247,4 +267,6 @@ def test_v408_stdio_subprocess_zero_stdout_noise_and_deadbolt(tmp_path: Path) ->
     assert "SUBAGENT ROSTER (13)" in models_text and "Gemini 4 Carbon" in models_text
 
     locked_text = "\n".join(part.get("text", "") for part in parsed[4]["result"]["content"])
-    assert '"locked": true' in locked_text and "Security Deadbolt Active" in locked_text
+    locked_doc = json.loads(locked_text)
+    assert locked_doc["locked"] is True and locked_doc["status"] == "LEASE_REQUIRED"
+    assert "nxl_" in locked_text

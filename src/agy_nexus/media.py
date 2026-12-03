@@ -27,6 +27,7 @@ from agy_nexus.media_discovery import (
     resolve_session_ownership_window as _resolve_session_ownership_window,
     walk_media_tree as _walk_media_tree,
 )
+from agy_nexus.recovery_auth import derive_media_hmac_key
 
 ALLOWED_MEDIA_EXTENSIONS: dict[str, bytes] = {
     ".png": b"image/png",
@@ -141,7 +142,7 @@ def get_overwatch_base_url() -> str:
 
 def compute_media_hmac(exp_ts: int, scope: str, rel_path: str, pass_hash: str | None = None) -> str:
     """Compute 32-char hex HMAC-SHA256 signature for a 7-day signed media link."""
-    secret_hex = (pass_hash if pass_hash is not None else cfg.PASS_HASH) or "default-unconfigured-hash"
+    secret_hex = derive_media_hmac_key(pass_hash) or "default-unconfigured-hash"
     clean_rel = rel_path.lstrip("/")
     msg = f"{int(exp_ts)}:{scope}:{clean_rel}".encode("utf-8")
     return hmac.new(secret_hex.encode("utf-8"), msg, hashlib.sha256).hexdigest()[:32]
@@ -249,7 +250,7 @@ def verify_and_resolve_media(req_path: str) -> tuple[Path | None, bytes, int, st
     rel_path = urllib.parse.unquote(raw_rel).lstrip("/")
     if not rel_path or ".." in Path(rel_path).parts:
         return None, b"application/json", 403, "Path traversal rejected."
-    if not cfg.PASS_HASH:
+    if not derive_media_hmac_key():
         return None, b"application/json", 403, "Media signing is not configured."
 
     expected_sig = compute_media_hmac(exp_ts, scope, rel_path).lower()

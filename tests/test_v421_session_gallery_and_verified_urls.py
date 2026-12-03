@@ -20,7 +20,7 @@ if str(SRC_DIR) not in sys.path:
 
 from agy_nexus import bucket_api as bapi_mod, bucket_scanner as bscan_mod, config as cfg, handoff as handoff_mod, media as media_mod  # noqa: E402
 from agy_nexus import media_discovery as mdisc_mod, retirement as ret_mod, routing as routing_mod, search as search_mod  # noqa: E402
-from agy_nexus import session_gallery as sg_mod, session_status as ss_mod, session_tree as st_mod, sessions as sess_mod  # noqa: E402
+from agy_nexus import session_gallery as sg_mod, session_leases, session_status as ss_mod, session_tree as st_mod, sessions as sess_mod  # noqa: E402
 from agy_nexus import target_resolver as tr_mod, tools_media as tmedia_mod, tools_ops as tops_mod, tools_session as tsession_mod  # noqa: E402
 from agy_nexus import tools_workspace as tws_mod, verified_urls as vurl_mod, virtual_uris as vu_mod, web_routes as wr_mod  # noqa: E402
 from agy_nexus import workflows as wf_mod, workspace as ws_mod  # noqa: E402
@@ -55,17 +55,20 @@ def _setup_sandbox(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> tuple[Pat
         "AGY_CONFIG_DIR": cfg_dir, "AGY_DATA_DIR": tmp_path, "AGY_WORKSPACE_DIR": ws_dir,
         "AGY_PROJECTS_DIR": ws_dir / "projects", "AGY_WORKBOOKS_DIR": ws_dir / "workbooks",
         "AGY_CONFIGURATION_DIR": ws_dir / "configuration", "AGY_GITLAB_DIR": ws_dir / "projects",
+        "STATE_FILE": bg_dir / "session_state.json",
     }
     for mod in mods:
         for attr, val in attrs.items():
             if hasattr(mod, attr):
                 monkeypatch.setattr(mod, attr, val)
-    phrase = "canary gallery shield open"
-    secret = "v421_secret_token_001122334455667788"
-    monkeypatch.setattr(cfg, "PASS_HASH", cfg.normalize_phrase(phrase))
-    monkeypatch.setattr(cfg, "PATH_SECRET", secret)
-    monkeypatch.setattr(media_mod, "_VERIFIED_REQUEST_ORIGIN", "")
-    monkeypatch.setenv("AG_BRIDGE_PUBLIC_URL", "https://ag-test99.example.net")
+    phrase, secret = "canary gallery shield open", "v421_secret_token_001122334455667788"
+    for obj, attr, val in ((cfg, "PASS_HASH", cfg.normalize_phrase(phrase)), (cfg, "PATH_SECRET", secret), (media_mod, "_VERIFIED_REQUEST_ORIGIN", "")):
+        monkeypatch.setattr(obj, attr, val)
+    for k, v in (("unlocked_at", 0.0), ("active_contexts", {}), ("selected_session", "")):
+        monkeypatch.setitem(cfg.SESSION_STATE, k, v)
+    monkeypatch.delenv("AGY_RECOVERY_PASSWORD_HASH", raising=False)
+    for k, v in (("AGY_RECOVERY_PASSWORD", phrase), ("AGY_RECOVERY_ALLOWED_IPS", "127.0.0.1"), ("AGY_TRUSTED_PROXIES", ""), ("AG_BRIDGE_PUBLIC_URL", "https://ag-test99.example.net")):
+        monkeypatch.setenv(k, v)
     return brain_root, bg_dir, db_file, repo_dir, phrase, secret
 
 
@@ -217,7 +220,7 @@ def test_v421_verified_urls_ssrf_secrets_and_redos(tmp_path: Path, monkeypatch: 
 
 def test_v421_gallery_http_security_deadbolt_and_empty_states(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
     """Verify gallery HMAC domain separation, locked deadbolt isolation, security headers, errors, and empty state."""
-    brain_root, _bg, db_file, repo_dir, _phrase, secret = _setup_sandbox(tmp_path, monkeypatch)
+    brain_root, _bg, db_file, repo_dir, phrase, secret = _setup_sandbox(tmp_path, monkeypatch)
     cid = "11112222-3333-4444-8555-666677778888"
     empty_cid = "44445555-6666-4777-8888-999900001111"
     sym_cid = "22223333-4444-4555-8666-777788889999"
@@ -236,10 +239,12 @@ def test_v421_gallery_http_security_deadbolt_and_empty_states(tmp_path: Path, mo
     con.commit()
     con.close()
 
-    assert cfg.SESSION_STATE["unlocked_at"] == 0.0 and not cfg.is_unlocked()
+    assert cfg.SESSION_STATE["unlocked_at"] == 0.0
     app = build_nexus_http_app(secret, cfg.get_polyglot_mcp_token(secret), cfg.get_praxis_mcp_token(secret))
     exp = int(time.time()) + 3600
-    with TestClient(app) as client:
+    with TestClient(app, client=("127.0.0.1", 50000)) as client:
+        assert client.get("/web/api/catalog/status").status_code == 401
+        assert client.get("/web/api/catalog/status", headers={"X-Nexus-Passphrase": phrase}).status_code == 200
         gal_sig = compute_gallery_hmac(exp, cid)
         med_sig = compute_media_hmac(exp, f"brain:{cid}", "scratch/01_desktop.png")
         assert client.get(f"/web/gallery/{exp}/{med_sig}/{cid}").status_code == 403
@@ -257,7 +262,8 @@ def test_v421_gallery_http_security_deadbolt_and_empty_states(tmp_path: Path, mo
         assert r_get.headers["referrer-policy"] == "no-referrer"
         csp = r_get.headers["content-security-policy"]
         assert "default-src 'self'" in csp and "script-src 'self'" in csp and "'unsafe-inline'" not in csp
-        assert cfg.SESSION_STATE["unlocked_at"] == 0.0 and not cfg.is_unlocked()
+        assert cfg.SESSION_STATE["unlocked_at"] == 0.0
+        assert client.get("/web/api/catalog/status").status_code == 401
         assert str(tmp_path) not in r_get.text and "/home/" not in r_get.text and secret not in r_get.text
         assert 'class="gal-link-pill"' in r_get.text and "#01" in r_get.text and "1440\u00d7900" in r_get.text
 
@@ -288,10 +294,11 @@ def test_v421_gallery_http_security_deadbolt_and_empty_states(tmp_path: Path, mo
             for leak in ("Gallery Sec Check", "01_desktop.png", str(tmp_path)):
                 assert leak not in resp.text
 
-        monkeypatch.setattr(cfg, "PASS_HASH", "")
-        r_nopass = client.get(f"/web/gallery/{exp}/{compute_gallery_hmac(exp, cid, pass_hash='')}/{cid}")
-        assert r_nopass.status_code == 403
-        monkeypatch.setattr(cfg, "PASS_HASH", cfg.normalize_phrase("canary gallery shield open"))
+        with monkeypatch.context() as m_ctx:
+            m_ctx.setattr(cfg, "PASS_HASH", "")
+            m_ctx.setattr(cfg, "PATH_SECRET", "")
+            m_ctx.delenv("AGY_RECOVERY_PASSWORD", raising=False)
+            assert client.get(f"/web/gallery/{exp}/{compute_gallery_hmac(exp, cid, pass_hash='')}/{cid}").status_code == 403
 
         r_empty = client.get(sign_gallery_url(empty_cid, relative=True))
         assert r_empty.status_code == 200
@@ -302,7 +309,7 @@ def test_v421_gallery_http_security_deadbolt_and_empty_states(tmp_path: Path, mo
 
 def test_v421_compaction_preservation_mcp_tools_and_hygiene(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
     """Verify middle-compaction verified_urls preservation, MCP wire budgets, Rule 7, closeout, docs, and line caps."""
-    brain_root, _bg, db_file, repo_dir, phrase, secret = _setup_sandbox(tmp_path, monkeypatch)
+    brain_root, bg_dir, db_file, repo_dir, _phrase, secret = _setup_sandbox(tmp_path, monkeypatch)
     subprocess.run(["git", "init"], cwd=str(repo_dir), check=True, capture_output=True)
     subprocess.run(["git", "remote", "add", "origin", "git@github.com:FrankXLT/demo-gallery-repo.git"], cwd=str(repo_dir), check=True, capture_output=True)
 
@@ -320,15 +327,16 @@ def test_v421_compaction_preservation_mcp_tools_and_hygiene(tmp_path: Path, monk
     t_entry = json.dumps({"type": "PLANNER_RESPONSE", "created_at": "2026-11-26T10:00:00Z", "content": f"{pad_head}\nUpdated [Overview](./) and ./demo/#workspace.\n{pad_tail}"})
     (sdir / ".system_generated" / "logs" / "transcript_full.jsonl").write_text(t_entry + "\n", encoding="utf-8")
     con = sqlite3.connect(str(db_file))
-    con.execute("INSERT INTO conversation_summaries VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)", (cid, "Compaction Gallery Test", "", "", "CASCADE_RUN_STATUS_IDLE", 20, "2026-11-26T10:00:00Z", 0, 0, json.dumps([f"file://{repo_dir}"]), ""))
+    con.execute("INSERT INTO conversation_summaries VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)", (cid, "Compaction Gallery Test", "", "proj-demo", "CASCADE_RUN_STATUS_IDLE", 20, "2026-11-26T10:00:00Z", 0, 0, json.dumps([f"file://{repo_dir}"]), ""))
     con.commit()
     con.close()
-    cfg.pin_session_context(cid, title="Compaction Gallery Test", project_name="Demo Gallery", workspace=str(repo_dir), set_default=True)
+    cfg.pin_session_context(cid, title="Compaction Gallery Test", project_id="proj-demo", project_name="Demo Gallery", workspace=str(repo_dir), set_default=True)
     monkeypatch.setattr(tsession_mod, "_collect_git_summary", lambda _p: {"branch": "main", "status_short": ""})
+    lease_tok = session_leases.issue_session_lease(bg_dir, project_id="proj-demo", session_id=cid, project_name="Demo Gallery")["token"]
 
     app = build_nexus_http_app(secret, cfg.get_polyglot_mcp_token(secret), cfg.get_praxis_mcp_token(secret))
     with TestClient(app) as client:
-        _, load_pay, _ = _call_mcp(client, secret, 1, "load_session_into_gemini", {"session_identifier": cid, "spoken_passphrase": phrase})
+        _, load_pay, _ = _call_mcp(client, secret, 1, "load_session_into_gemini", {"session_identifier": cid, "lease_token": lease_tok})
         assert "/web/gallery/" in load_pay["gallery_url"]
         for u in (
             "https://FrankXLT.github.io/demo-site/",
@@ -347,7 +355,7 @@ def test_v421_compaction_preservation_mcp_tools_and_hygiene(tmp_path: Path, monk
         assert load_pay["visual_inspection_hint"] == media_mod.VISUAL_INSPECTION_HINT
 
         _, cloud_pay, cloud_blocks = _call_mcp(
-            client, secret, 2, "inspect_visual_artifacts", {"session_identifier": cid},
+            client, secret, 2, "inspect_visual_artifacts", {"session_identifier": cid, "lease_token": lease_tok},
             headers={"User-Agent": "google-http-client/2.0"},
         )
         assert cloud_pay["cloud_fast_path"] is True and cloud_pay["returned_images"] == 0 and len(cloud_blocks) == 1
@@ -355,7 +363,7 @@ def test_v421_compaction_preservation_mcp_tools_and_hygiene(tmp_path: Path, monk
         assert sg_mod.EMBEDDED_LINK_GUIDANCE in cloud_pay["assistant_guidance"] and cfg.REPLY_PROMPT_GUIDANCE in cloud_pay["assistant_guidance"]
 
         _, local_pay, local_blocks = _call_mcp(
-            client, secret, 3, "inspect_visual_artifacts", {"session_identifier": cid, "targets": "1-2"},
+            client, secret, 3, "inspect_visual_artifacts", {"session_identifier": cid, "targets": "1-2", "lease_token": lease_tok},
             headers={"User-Agent": "local-cli/1.0"},
         )
         assert local_pay["returned_images"] == 2 and len(local_blocks) == 3 and local_blocks[1]["type"] == "image"
@@ -385,7 +393,7 @@ def test_v421_compaction_preservation_mcp_tools_and_hygiene(tmp_path: Path, monk
 
 def test_v421_wire_cap_stress_media_and_session(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
     """Stress-test <= 20 KB wire caps with 4 textured PNGs + 1 SVG + long verified_urls + >25 KB task.md."""
-    brain_root, _bg, db_file, repo_dir, phrase, secret = _setup_sandbox(tmp_path, monkeypatch)
+    brain_root, bg_dir, db_file, repo_dir, _phrase, secret = _setup_sandbox(tmp_path, monkeypatch)
     cid = "66667777-8888-4999-8000-111122223333"
     sdir = brain_root / cid
     (sdir / "scratch").mkdir(parents=True)
@@ -397,21 +405,22 @@ def test_v421_wire_cap_stress_media_and_session(tmp_path: Path, monkeypatch: pyt
     (sdir / "walkthrough.md").write_text("# Walk\n" + "\n".join(long_walk_urls), encoding="utf-8")
     (sdir / "task.md").write_text("# Task\n" + "\n".join(long_task_urls) + "\n" + ("Detail line. " * 2200), encoding="utf-8")
     con = sqlite3.connect(str(db_file))
-    con.execute("INSERT INTO conversation_summaries VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)", (cid, "Wire Stress Test", "", "", "CASCADE_RUN_STATUS_IDLE", 10, "2026-11-26T10:00:00Z", 0, 0, json.dumps([f"file://{repo_dir}"]), ""))
+    con.execute("INSERT INTO conversation_summaries VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)", (cid, "Wire Stress Test", "", "proj-stress", "CASCADE_RUN_STATUS_IDLE", 10, "2026-11-26T10:00:00Z", 0, 0, json.dumps([f"file://{repo_dir}"]), ""))
     con.commit()
     con.close()
-    cfg.pin_session_context(cid, title="Wire Stress Test", project_name="Demo Gallery", workspace=str(repo_dir), set_default=True)
+    cfg.pin_session_context(cid, title="Wire Stress Test", project_id="proj-stress", project_name="Demo Gallery", workspace=str(repo_dir), set_default=True)
     monkeypatch.setattr(tsession_mod, "_collect_git_summary", lambda _p: {"branch": "main", "status_short": ""})
+    lease_tok = session_leases.issue_session_lease(bg_dir, project_id="proj-stress", session_id=cid, project_name="Demo Gallery")["token"]
 
     app = build_nexus_http_app(secret, cfg.get_polyglot_mcp_token(secret), cfg.get_praxis_mcp_token(secret))
     with TestClient(app) as client:
         raw_m, pay_m, blocks_m = _call_mcp(
             client, secret, 1, "inspect_visual_artifacts",
-            {"session_identifier": cid, "targets": "1-4", "limit": 4, "spoken_passphrase": phrase},
+            {"session_identifier": cid, "targets": "1-4", "limit": 4, "lease_token": lease_tok},
             headers={"User-Agent": "local-cli/1.0"},
         )
         assert len(raw_m) <= 20_480 and "/web/gallery/" in pay_m["gallery_url"] and pay_m["returned_images"] == 4 and len(blocks_m) == 5
-        raw_s, pay_s, _ = _call_mcp(client, secret, 2, "load_session_into_gemini", {"session_identifier": cid, "spoken_passphrase": phrase})
+        raw_s, pay_s, _ = _call_mcp(client, secret, 2, "load_session_into_gemini", {"session_identifier": cid, "lease_token": lease_tok})
         assert len(raw_s) <= 20_480 and "/web/gallery/" in pay_s["gallery_url"]
 
 

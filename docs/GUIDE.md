@@ -1,4 +1,4 @@
-# AGY-Nexus MCP User Guide (v4.9.2)
+# AGY-Nexus MCP User Guide (v4.9.3)
 
 ## Chapter 1 — Checking In & Steering Work Away from Your Desk
 
@@ -7,15 +7,15 @@ Stepping away from your workstation no longer means flying blind or exposing an 
 Here is how a typical remote check-in unfolds from start to finish:
 
 1. **Check session progress from Gemini on your phone**  
-   Open Gemini Mobile or Web and query your remote **Nexus Server** (`15` bounded tools). You can inspect the live session tree, see which workspaces are actively running versus pinned or idle, and read recent git diffs without touching the host OS shell. When unlocking via passphrase on mobile, voice-normalized matching strips punctuation and ignores letter case so spoken dictation unlocks reliably.
+   Open Gemini Mobile or Web and query your remote **Nexus Server** (`15` bounded tools). You can inspect the live session tree, see which workspaces are actively running versus pinned or idle, and read recent git diffs without touching the host OS shell. Under **100% Lease-Only MCP**, global passphrases are retired: each Gemini conversation requests its own per-chat `nxl_` lease scoped strictly to its home project (`polyglot:search`, Relay, and session tree views never leak outside that project).
 2. **Read the 4-step Launch Card**  
    Every check-in, session tree, and staged handoff returns a deterministic **4-step Launch Card** tuned to your live pool headroom and local git state:
    - `1️⃣` **Session** — Which Antigravity chat slot (or `+ New Conversation`) to open.
    - `2️⃣` **Model & Mode** — The exact composer settings (`<Model> Medium` · `Turbo` · `Main Agent`) so a pre-scoped wave runs without extra subagent fan-out.
    - `3️⃣` **Worktree & Branch** — Whether to stay in `Local` or open a `New Worktree` switched to `develop` when another chat is editing the same repository.
    - `4️⃣` **Prompt to Submit** — The copy-ready prompt (such as `Run handoff <id>`) alongside short (`<= 36`-char) reply chips for one-tap follow-ups. For compact tasks, when your **Gemini API Budget** has at least `$1` of headroom and the local **Agy Launcher** advertises background API support, you can also trigger a background API run directly.
-3. **Approve a `1:1:1` Scoped Session Lease with its 4-character match code**  
-   When a remote `unlock_sessions` call requests workspace access, AGY-Nexus issues a `1:1:1` scoped lease bound strictly to **one project, one session, and one duration**. On your Studio browser tab, an approval prompt displays a **4-character match code** with a `25s` window to choose `Approve 1h`, `Approve 4h`, `Approve 8h`, or `Deny`. Once approved, Gemini can read only that scoped session—and you can revoke any active lease or click **Lock All Leases** (`lock_bridge`) at any time.
+3. **Approve a `1:1:1` Per-Chat `nxl_` Lease with its 4-character match code**  
+   When a remote `unlock_sessions(request_lease_session=..., caller_project=..., chat_label=..., scope=...)` call requests access, AGY-Nexus waits up to `25s` behind a Studio prompt displaying a **4-character match code**, the chat's `chat_label`, and the requested scope (`read_only` for inspection, or `read_handoff` when dispatching `send_handoff_and_resume`). Approve with configurable **1h / 4h / 8h / 12h** max durations and **15m / 30m / 1h / 2h** idle revisit windows (or **Deny**). Handoffs never auto-mint leases, `nxl_` tokens are scrubbed automatically from tool outputs and persisted handoffs, `lock_bridge` revokes only the active chat's lease, and **Lock All Leases** in Studio revokes everything immediately.
 4. **Receive completion notices via the topbar Bell or Web Push**  
    Instead of polling in a loop, rely on push notifications. The always-visible unlocked topbar **Bell** collects wave completions, clean-seam warnings, and relay mentions, while live browser alerts, encrypted RFC 8291 Web Push notifications, and optional HMAC-SHA256 webhooks notify your phone or desktop the moment a wave finishes or hits a check.
 5. **Review 7-day signed screenshot galleries**  
@@ -51,21 +51,21 @@ Open `/web` (or `/web?demo=1` for a safe offline preview) to monitor live quota,
 - **Relay** — Keeps a 30-day message bus for `@all`, `@gemini`, role, and project mentions. Unread messages highlight the topbar **Bell**, alongside Price Book diffs and automated alerts if an unmapped model identifier appears.
 - **Four-Tab Settings** — Groups Studio controls into:
   - `Appearance`: Switch between `4` Quiet UI palettes.
-  - `Security`: Register or sign in with one-tap **WebAuthn Passkeys**, inspect or revoke `1:1:1` leases, and lock the bridge.
+  - `Security`: Register or sign in with one-tap **WebAuthn Passkeys** (`HttpOnly; SameSite=Strict` cookies), configure **1h/4h/8h/12h** max durations and **15m/30m/1h/2h** idle revisit defaults, inspect or revoke `1:1:1` `nxl_` leases, and click **Lock All Leases**. (From unapproved external IPs, `/web` renders a **Passkey-only DOM**; optional `AGY_RECOVERY_PASSWORD` login is permitted strictly from `AGY_RECOVERY_ALLOWED_IPS`.)
   - `Notifications`: Configure the topbar **Bell**, live browser alerts, Web Push subscriptions, and HMAC-SHA256 webhooks.
   - `Budget & System`: Adjust rolling API budget caps and inspect host bridge diagnostics. (**About & Help** closes via its header `Close` button or `Escape`.)
 
 ### Studio Views (`docs/assets/`)
 
-![AGY-Nexus v4.9.2 Analytics View — Pool Split, Live Quota & Burndown, Efficiency & Rework, Caliper Share Bars & Activity Heatmap](assets/dashboard-desktop.png)
+![AGY-Nexus v4.9.3 Analytics View — Pool Split, Live Quota & Burndown, Efficiency & Rework, Caliper Share Bars & Activity Heatmap](assets/dashboard-desktop.png)
 
-![AGY-Nexus v4.9.2 2-Pane Workspace Explorer — Recency Project Rail, Editorial Reader & Capture Gallery](assets/workspace-desktop.png)
+![AGY-Nexus v4.9.3 2-Pane Workspace Explorer — Recency Project Rail, Editorial Reader & Capture Gallery](assets/workspace-desktop.png)
 
 <details>
 <summary><strong>Mobile Studio Views (<code>390px</code> Analytics &amp; 2-Pane Workspace)</strong></summary>
 
-![AGY-Nexus v4.9.2 Mobile Analytics View](assets/dashboard-mobile.png)
-![AGY-Nexus v4.9.2 Mobile Workspace View](assets/workspace-mobile.png)
+![AGY-Nexus v4.9.3 Mobile Analytics View](assets/dashboard-mobile.png)
+![AGY-Nexus v4.9.3 Mobile Workspace View](assets/workspace-mobile.png)
 
 </details>
 
@@ -101,7 +101,7 @@ Long conversations accumulate stale diffs and superseded tool output, which lowe
    ```bash
    python3 scripts/init_secrets.py --domain <your-domain>
    ```
-   Set `TTL_SECONDS=1800` inside `secrets.env` for a 30-minute inactivity lock (minimum floor `300`, default `7200`).
+   Leave the optional recovery password blank for a strict **Passkey-only** external UI, or pass `--recovery-allowed-ips` (alongside `--trusted-proxies` behind a reverse proxy) so `AGY_RECOVERY_PASSWORD_HASH` works only from allowlisted IPs (`403 RECOVERY_IP_NOT_ALLOWED` elsewhere).
 2. **Verify both MCP doorways before connecting Gemini**:
    ```bash
    python3 ag_bridge.py --self-test
@@ -109,20 +109,20 @@ Long conversations accumulate stale diffs and superseded tool output, which lowe
    ```
 3. **Run local `--stdio` or inspect pool routing with `quota-router.sh`**:
    ```bash
-   docker run -i --rm ghcr.io/frankxlt/agy-nexus-mcp:4.9.2 --stdio
+   docker run -i --rm ghcr.io/frankxlt/agy-nexus-mcp:4.9.3 --stdio
    ~/.local/bin/quota-router.sh status
    ~/.local/bin/quota-router.sh route hydrogen-surgeon json
    ```
    `quota-router.sh status` summarizes active pool cooldowns and remaining weekly headroom, while `route <role> json` returns the recommended target model for that role in machine-readable JSON before you dispatch a wave.
 
 <details>
-<summary>Sample Terminal &amp; ASCII Telemetry Views (<code>v4.9.2</code>)</summary>
+<summary>Sample Terminal &amp; ASCII Telemetry Views (<code>v4.9.3</code>)</summary>
 
 #### 1. Copy-Ready 76-Column Session Hierarchy (`get_session_tree`)
 
 ```text
 ╔══════════════════════════════════════════════════════════════════════════╗
-║ AGY-NEXUS v4.9.2 // PROJECT -> CHAT -> SESSION ID HIERARCHY (COPY-READY) ║
+║ AGY-NEXUS v4.9.3 // PROJECT -> CHAT -> SESSION ID HIERARCHY (COPY-READY) ║
 ╠══════════════════════════════════════════════════════════════════════════╣
 ║ SLOTS: 3 | STAGED: 0 | IN-WORK: 3 | PINNED: 24 | TTL: 119.5m             ║
 ║ 3-2-1 BACKUP: a83e7f8 (SYNCED ✓ · 23763.1 KB · 2h ago)                   ║
@@ -152,7 +152,7 @@ Long conversations accumulate stale diffs and superseded tool output, which lowe
 
 ```text
 ════════════════════════════════════════╤═══════════════════════════════
-AGY-NEXUS v4.9.2 // 91d (Dec 2 ◄── Sep  ┆ Up to Date (v4.9.2)           
+AGY-NEXUS v4.9.3 // 91d (Dec 2 ◄── Sep  ┆ Up to Date (v4.9.3)           
 ════════════════════════════════════════╪═══════════════════════════════
 GOOGLE 20x :  90.4% [████████┼█] HEALTHY┆ 0x 429s | Ultra-20x (T:>=90%) 
 PARTNER 1x :   9.6% [░┼░░░░░░░░] OK     ┆ 88.0% Wk Left | Lim <=14.3%/d 
@@ -173,7 +173,7 @@ Sonnet 5.5  [█░░░░░░░░░░░░░]  8.2%   8,232   1.4B   
 
 ```text
 ════════════════════════════════════════
-AGY-NEXUS v4.9.2 // 91d (Dec 2 ◄── Sep  
+AGY-NEXUS v4.9.3 // 91d (Dec 2 ◄── Sep  
 ════════════════════════════════════════
 G-20x:  90% [████████┼█] OK | 0x 429s
 P-1x :  10% [░┼░░░░░░░░] OK | 88% WkLft
@@ -190,17 +190,19 @@ Health: Poly 4371s | 110/110 <=500L | up
 
 | Scenario | Doorway / Mode | Auth & Lock | Notes |
 | :--- | :--- | :--- | :--- |
-| Steering IDE from Gemini Web/Mobile | **Nexus Server** (`/{PATH_SECRET}/mcp`) | `PATH_SECRET` + `PASS_HASH` / `nxl_` lease | Port `8765`; pairs with `127.0.0.1:8098` **Agy Launcher**. |
+| Steering IDE from Gemini Web/Mobile | **Nexus Server** (`/{PATH_SECRET}/mcp`) | `PATH_SECRET` + per-chat `nxl_` `1:1:1` lease (`read_only` / `read_handoff`) | Port `8765`; pairs with `127.0.0.1:8098` **Agy Launcher**; never auto-mints leases on handoffs. |
 | IDE subagents, outlines, visual QA & API planning | **Praxis IDE Tools** (`/praxis/{PRAXIS_MCP_TOKEN}/mcp`) | Local token + private-IP/no-proxy check (`403` on public headers) | `polyglot_*`, handoffs, **Relay**, `praxis_cloud_review`, `praxis_visual_audit`, `praxis_cloud_plan`. |
-| Local MCP client / Docker CLI | `ghcr.io/frankxlt/agy-nexus-mcp:4.9.2 --stdio` | Optional `PASS_HASH` for private tools | Zero `stdout` noise; safe catalog tools work immediately. |
-| Telemetry, budgets, workspace & alerts | `/web` Studio (or `/web?demo=1` / `./demo/`) | Passphrase / Passkey cookie + signed 7-day media | **Analytics**, **2-Pane Workspace**, **Relay**, **Four-Tab Settings**. |
+| Local MCP client / Docker CLI | `ghcr.io/frankxlt/agy-nexus-mcp:4.9.3 --stdio` | `nxl_` per-chat lease for private tools | Zero `stdout` noise; safe catalog tools work immediately. |
+| Telemetry, budgets, workspace & alerts | `/web` Studio (or `/web?demo=1` / `./demo/`) | WebAuthn Passkeys (`HttpOnly; SameSite=Strict` cookie; Passkey-only external DOM; optional IP-gated recovery) + signed 7-day media | **Analytics**, **2-Pane Workspace**, **Relay**, **Four-Tab Settings**. |
 
 | Variable | Default / Format | Purpose |
 | :--- | :--- | :--- |
 | `PATH_SECRET` | 48-char random hex | Secret URL path segment for the external **Nexus Server** and HMAC derivation root. |
 | `PRAXIS_MCP_TOKEN` | HMAC-SHA256 derived from `PATH_SECRET` | Local token for `/praxis/{PRAXIS_MCP_TOKEN}/mcp` (`POLYGLOT_MCP_TOKEN` fallback supported). |
-| `PASS_HASH` | SHA-256 hex digest | Normalized passphrase digest verifying `unlock_sessions` and `/web/api/auth/verify`. |
-| `TTL_SECONDS` | `7200` (floor `300`; `1800` for 30-min lock) | Inactivity timeout before remote unlock tokens expire. |
+| `AGY_RECOVERY_PASSWORD` / `AGY_RECOVERY_PASSWORD_HASH` | Optional UTF-8 password or 64-hex SHA-256 | Emergency Studio recovery password, accepted strictly from `AGY_RECOVERY_ALLOWED_IPS` (`403 RECOVERY_IP_NOT_ALLOWED` elsewhere). |
+| `AGY_RECOVERY_ALLOWED_IPS` | Comma-separated CIDRs/IPs (default empty) | Allowlist gating Studio recovery password UI & verify routes; empty keeps external `/web` Passkey-only. |
+| `AGY_TRUSTED_PROXIES` | Comma-separated proxy CIDRs/IPs | Trusted reverse-proxy peers for `CF-Connecting-IP` / `X-Forwarded-For` client IP resolution and Passkey origin checks. |
+| `TTL_SECONDS` | `7200` (floor `300`) | Studio Passkey/recovery cookie session lifetime in seconds (leases use configurable `1h/4h/8h/12h` max and `15m/30m/1h/2h` revisit defaults). |
 | `HOST_BRIDGE_TOKEN` | Explicit `>= 32`-char secret or HMAC-derived | Constant-time `X-Bridge-Token` credential guarding `127.0.0.1:8098/agentapi`. |
 | `AGY_HOST_BRIDGE_URL` | `http://127.0.0.1:8098/agentapi` | Loopback URL used by the MCP server to reach **Agy Launcher** and the quota poller. |
 | `AGY_QUOTA_POLL_SECONDS` | `60` (clamped `15–3600`) | Interval in seconds between automatic Language Server quota probes. |

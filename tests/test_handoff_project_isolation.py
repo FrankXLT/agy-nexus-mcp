@@ -2,6 +2,7 @@
 """Regression suite for handoff project isolation, 3-pillar normalization, fail-closed greenfield guardrails, and JSON conversationId extraction."""
 from __future__ import annotations
 
+import copy
 import hashlib
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 import json
@@ -22,6 +23,7 @@ for p_add in (SRC_DIR, PKG_ROOT):
 import agy_nexus.config as cfg
 import agy_nexus.handoff as handoff_mod
 from agy_nexus.handoff import send_handoff_and_resume
+import agy_nexus.session_leases as session_leases
 from host_bridge.project_manager import (
     extract_agentapi_conversation_id,
     normalize_host_workspace_path,
@@ -137,9 +139,7 @@ def test_greenfield_fail_closed_and_explicit_create_new_project() -> None:
         "AGY_PRESENCE_DIR": cfg.AGY_PRESENCE_DIR,
         "STATE_FILE": cfg.STATE_FILE,
         "post_bridge": handoff_mod._post_bridge,
-        "sel_sess": cfg.SESSION_STATE.get("selected_session", ""),
-        "sel_ws": cfg.SESSION_STATE.get("selected_workspace", ""),
-        "sel_proj": cfg.SESSION_STATE.get("selected_project", ""),
+        "session_state": copy.deepcopy(cfg.SESSION_STATE),
     }
     cfg.PASS_HASH = hashlib.sha256(b"isolationguard2026").hexdigest()
 
@@ -167,6 +167,23 @@ def test_greenfield_fail_closed_and_explicit_create_new_project() -> None:
         spawned_cid = "33333333-4444-4555-8666-777777777777"
         created_pid = "77777777-8888-4999-aaaa-bbbbbbbbbbbb"
 
+        nexus_tok = session_leases.issue_session_lease(
+            env["bg_dir"], project_id=env["nexus_pid"], project_name="AGY Nexus MCP",
+            session_id=env["prior_nexus_cid"], scope="read_handoff",
+        )["token"]
+        civic_tok = session_leases.issue_session_lease(
+            env["bg_dir"], project_id=created_pid, project_name="Civic Atlas",
+            session_id=spawned_cid, scope="read_handoff",
+        )["token"]
+        gf_tok = session_leases.issue_session_lease(
+            env["bg_dir"], project_id=created_pid, project_name="Greenfield Studio",
+            session_id="gf-seed-session", scope="read_handoff",
+        )["token"]
+        cfg_tok = session_leases.issue_session_lease(
+            env["bg_dir"], project_id=env["cfg_pid"], project_name="antigravity-config",
+            session_id="cfg-seed-session", scope="read_handoff",
+        )["token"]
+
         def _fake_bridge(payload: dict[str, Any]) -> dict[str, Any]:
             captured_bridge_calls.append(payload)
             return {
@@ -185,6 +202,18 @@ def test_greenfield_fail_closed_and_explicit_create_new_project() -> None:
                 "# [Civic Atlas] Init & Sprint 0\n\n"
                 "Initialize repository on branch `develop` using `modern-web-guidance` and `agy-polyglot-mcp`."
             )
+            # 0. Legacy passphrase without nxl_ lease_token fails closed with LEASE_REQUIRED
+            legacy_blocked = json.loads(
+                send_handoff_and_resume(
+                    research_markdown=spec_md,
+                    workspace_path=str(env["fake_home"] / "projects" / "civic-atlas"),
+                    create_new_project=False,
+                    spoken_passphrase=phrase,
+                )
+            )
+            assert legacy_blocked["ok"] is False and legacy_blocked["status"] == "LEASE_REQUIRED"
+            assert len(captured_bridge_calls) == 0
+
             # 1. Fail-closed when create_new_project=False (never falls back to agy-nexus-mcp!)
             blocked = json.loads(
                 send_handoff_and_resume(
@@ -193,7 +222,7 @@ def test_greenfield_fail_closed_and_explicit_create_new_project() -> None:
                     activate_skills="agy-nexus-stats, modern-web-guidance, dual-review",
                     resume_headless=True,
                     create_new_project=False,
-                    spoken_passphrase=phrase,
+                    lease_token=nexus_tok,
                 )
             )
             assert blocked["ok"] is False and blocked["status"] == "PROJECT_NOT_FOUND"
@@ -209,7 +238,7 @@ def test_greenfield_fail_closed_and_explicit_create_new_project() -> None:
                         research_markdown="# Substring Service\nInit.",
                         workspace_path=sub_ws,
                         create_new_project=False,
-                        spoken_passphrase=phrase,
+                        lease_token=nexus_tok,
                     )
                 )
                 assert sub_blk["ok"] is False and sub_blk["status"] == "PROJECT_NOT_FOUND", f"Fuzzy match leaked on {sub_ws}: {sub_blk}"
@@ -224,7 +253,7 @@ def test_greenfield_fail_closed_and_explicit_create_new_project() -> None:
                         research_markdown=spec_md,
                         workspace_path=bad_ws,
                         create_new_project=True,
-                        spoken_passphrase=phrase,
+                        lease_token=nexus_tok,
                     )
                 )
                 assert bad_res["ok"] is False and bad_res["status"] == "OUTSIDE_ALLOWED_ROOTS", f"Expected OUTSIDE_ALLOWED_ROOTS for {bad_ws}: {bad_res}"
@@ -237,7 +266,7 @@ def test_greenfield_fail_closed_and_explicit_create_new_project() -> None:
                     activate_skills="agy-nexus-stats, modern-web-guidance, dual-review",
                     resume_headless=True,
                     create_new_project=True,
-                    spoken_passphrase=phrase,
+                    lease_token=civic_tok,
                 )
             )
             assert res_ok["ok"] is True and res_ok["status"] == "RESUMED"
@@ -259,7 +288,7 @@ def test_greenfield_fail_closed_and_explicit_create_new_project() -> None:
                     workspace_path="projects/greenfield-studio",
                     create_new_project=True,
                     resume_headless=False,
-                    spoken_passphrase=phrase,
+                    lease_token=gf_tok,
                 )
             )
             assert staged_gf["ok"] is True and staged_gf["handoff_id"] == "greenfield-studio-01"
@@ -270,7 +299,7 @@ def test_greenfield_fail_closed_and_explicit_create_new_project() -> None:
                     create_new_project=True,
                     append_to_existing=True,
                     resume_headless=False,
-                    spoken_passphrase=phrase,
+                    lease_token=gf_tok,
                 )
             )
             assert appended_gf["ok"] is True and appended_gf["handoff_id"] == "greenfield-studio-01"
@@ -280,7 +309,7 @@ def test_greenfield_fail_closed_and_explicit_create_new_project() -> None:
                     research_markdown="RESUME_STAGED",
                     handoff_id="greenfield-studio-01",
                     resume_headless=True,
-                    spoken_passphrase=phrase,
+                    lease_token=gf_tok,
                 )
             )
             assert resumed_gf["ok"] is True and resumed_gf["status"] == "RESUMED"
@@ -294,16 +323,26 @@ def test_greenfield_fail_closed_and_explicit_create_new_project() -> None:
                     research_markdown="# Global Skill Edit",
                     workspace_path="/etc/evil",
                     customization_edit_scope="global",
-                    spoken_passphrase=phrase,
+                    lease_token=cfg_tok,
                 )
             )
             assert bad_glob["ok"] is False and bad_glob["status"] == "OUTSIDE_ALLOWED_ROOTS"
-            glob_staged = json.loads(
+            glob_cross = json.loads(
                 send_handoff_and_resume(
                     research_markdown="# Global Skill Edit\nUpdate global skill.",
                     customization_edit_scope="global",
                     resume_headless=False,
-                    spoken_passphrase=phrase,
+                    lease_token=nexus_tok,
+                )
+            )
+            assert glob_cross["ok"] is False and glob_cross["status"] == "LEASE_SCOPE_MISMATCH"
+            glob_staged = json.loads(
+                send_handoff_and_resume(
+                    research_markdown="# Global Skill Edit\nUpdate global skill.",
+                    repo_hint="antigravity-config",
+                    customization_edit_scope="global",
+                    resume_headless=False,
+                    lease_token=cfg_tok,
                 )
             )
             assert glob_staged["ok"] is True and glob_staged["repo_slug"] == "antigravity-config"
@@ -316,7 +355,7 @@ def test_greenfield_fail_closed_and_explicit_create_new_project() -> None:
                     research_markdown="# Follow-up\nPlease create configuration/settings.json inside the module.",
                     session_identifier=env["prior_nexus_cid"],
                     resume_headless=False,
-                    spoken_passphrase=phrase,
+                    lease_token=nexus_tok,
                 )
             )
             assert existing_ok["ok"] is True and existing_ok["conversation_id"] == env["prior_nexus_cid"]
@@ -334,12 +373,8 @@ def test_greenfield_fail_closed_and_explicit_create_new_project() -> None:
             cfg.AGY_PRESENCE_DIR = saved["AGY_PRESENCE_DIR"]
             cfg.STATE_FILE = saved["STATE_FILE"]
             handoff_mod._post_bridge = saved["post_bridge"]
-            cfg.SESSION_STATE["selected_session"] = saved["sel_sess"]
-            cfg.SESSION_STATE["selected_workspace"] = saved["sel_ws"]
-            cfg.SESSION_STATE["selected_project"] = saved["sel_proj"]
-            cfg.SESSION_STATE["session_workspace_map"].pop(env["prior_nexus_cid"], None)
-            cfg.SESSION_STATE["session_project_map"].pop(env["prior_nexus_cid"], None)
-            cfg.SESSION_STATE["session_title_map"].pop(env["prior_nexus_cid"], None)
+            cfg.SESSION_STATE.clear()
+            cfg.SESSION_STATE.update(saved["session_state"])
 
 
 def test_agentapi_conversation_id_parser_and_host_project_manager() -> None:

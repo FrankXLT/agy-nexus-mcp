@@ -88,6 +88,7 @@ jobs:
           assert set(parsed.keys()) >= {1, 2, 3, 4}, (parsed, stderr)
           assert "result" in parsed[1] and len(parsed[2]["result"]["tools"]) == 15
           assert "SUBAGENT ROSTER (13)" in parsed[3]["result"]["content"][0]["text"]
-          assert '"locked": true' in parsed[4]["result"]["content"][0]["text"]
+          locked_doc = json.loads(parsed[4]["result"]["content"][0]["text"])
+          assert locked_doc.get("locked") is True and locked_doc.get("status") == "LEASE_REQUIRED"
           print("Docker ci-smoke stdio test OK")
           PY

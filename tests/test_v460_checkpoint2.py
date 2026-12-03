@@ -40,7 +40,7 @@ async def _call_asgi(path: str, *, method: str = "GET", raw_qs: str = "", header
     async def _send(msg: dict[str, Any]) -> None:
         sent.append(msg)
 
-    handled = await web_routes.handle_web_request({"type": "http", "method": method, "path": path, "headers": headers or []}, _receive, _send, WEB_DIR, path, method, headers or [], raw_qs=raw_qs)
+    handled = await web_routes.handle_web_request({"type": "http", "method": method, "path": path, "headers": headers or [], "client": ("127.0.0.1", 50000)}, _receive, _send, WEB_DIR, path, method, headers or [], raw_qs=raw_qs)
     start = next((m for m in sent if m.get("type") == "http.response.start"), {})
     hdrs = {k.decode("latin-1").lower(): v.decode("latin-1") for k, v in start.get("headers", [])}
     out_body = b"".join(m.get("body", b"") for m in sent if m.get("type") == "http.response.body")
@@ -378,14 +378,14 @@ def test_v460_sentinel_regression_fixes(tmp_path: Path, monkeypatch: pytest.Monk
     monkeypatch.setattr(cfg, "AGY_BG_DIR", bg)
     monkeypatch.setattr(web_routes, "AGY_BG_DIR", bg)
     web_routes._stats_cache_put(("k",), b"{}", web_routes._STATS_CACHE_GEN)
-    monkeypatch.setattr(web_boot, "_authorized_web_request", lambda _h: True, raising=False)
+    monkeypatch.setattr(web_boot, "_authorized_web_request", lambda _h, **_kw: True, raising=False)
 
     async def _run() -> None:
-        _, status, _, _ = await _call_asgi("/web/api/release/metadata", headers=[(b"x-nexus-passphrase", b"ok")], method="POST", body=json.dumps({"opt_out": True}).encode("utf-8"))
+        _, status, _, _ = await _call_asgi("/web/api/release/metadata", method="POST", body=json.dumps({"opt_out": True}).encode("utf-8"))
         assert status == 200
         assert len(web_routes._STATS_CACHE) == 0
 
-    monkeypatch.setattr(web_routes, "_authorized_web_request", lambda _h: True)
+    monkeypatch.setattr(web_routes, "_authorized_web_request", lambda _h, **_kw: True)
     asyncio.run(_run())
     js = f"""
 const fs = require("fs"), vm = require("vm");

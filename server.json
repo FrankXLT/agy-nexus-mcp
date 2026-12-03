@@ -8,11 +8,11 @@
     "source": "github"
   },
   "websiteUrl": "https://projects.oaworkbench.org/agy-nexus-mcp/",
-  "version": "4.9.2",
+  "version": "4.9.3",
   "packages": [
     {
       "registryType": "oci",
-      "identifier": "ghcr.io/frankxlt/agy-nexus-mcp:4.9.2",
+      "identifier": "ghcr.io/frankxlt/agy-nexus-mcp:4.9.3",
       "transport": {
         "type": "stdio"
       },
@@ -26,11 +26,25 @@
       ],
       "environmentVariables": [
         {
-          "name": "PASS_HASH",
-          "description": "Optional 64-hex SHA-256 deadbolt passphrase hash to unlock private workspace and session tools.",
+          "name": "AGY_RECOVERY_PASSWORD",
+          "description": "Optional Studio IP-gated recovery password (or set 64-hex SHA-256 AGY_RECOVERY_PASSWORD_HASH). Zero plaintext secrets are required in --stdio mode; external HTTP defaults to Passkey-only unless the client IP matches AGY_RECOVERY_ALLOWED_IPS.",
           "isRequired": false,
           "format": "string",
           "isSecret": true
+        },
+        {
+          "name": "AGY_RECOVERY_ALLOWED_IPS",
+          "description": "Optional comma-separated client IPs or CIDRs permitted to use Studio recovery password login. Empty/unset enforces Passkey-only external default and rejects password attempts with 403.",
+          "isRequired": false,
+          "format": "string",
+          "isSecret": false
+        },
+        {
+          "name": "AGY_TRUSTED_PROXIES",
+          "description": "Optional comma-separated reverse-proxy IPs or CIDRs trusted to supply X-Forwarded-For or CF-Connecting-IP headers when resolving client IP for Studio recovery gating.",
+          "isRequired": false,
+          "format": "string",
+          "isSecret": false
         }
       ]
     }

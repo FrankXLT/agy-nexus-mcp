@@ -1,6 +1,16 @@
-# Changelog Archive (`v1.0.0` – `v3.0.0`)
+# Changelog Archive (`v1.0.0` – `v3.0.1`)
 
-Historical release notes prior to `v3.0.1` (including the `v3.0.0` Overwatch & Workspace release). See [`CHANGELOG.md`](../CHANGELOG.md) for `v3.0.1` through `v4.9.0+`.
+Historical release notes prior to `v3.1.0` (including `v3.0.1` and the `v3.0.0` Overwatch & Workspace release). See [`CHANGELOG.md`](../CHANGELOG.md) for `v3.1.0` through `v4.9.3+`.
+
+---
+
+## [3.0.1] — 2026-11-14
+
+### Added
+- **Strict 2-Pane Finder Workspace Layout (`web/index.html`, `web/styles.css`, `web/explorer.js`)**: Eliminated redundant 4-layer navigation and duplicate dual sidebars with a single Left Tree (`288px`) + Full-Width Right Stage (`minmax(0, 1fr)`), mobile `☰ Tree` drawer at `<= 820px`, `◈ Handoffs Queue` (`STAGED` + `IN_WORK` counts, collapsible `▸ + N older sessions`), 4 stage modes (`overview`, `batch`, `doc`, `queue`), compact upload strip (drag/drop, browse, Ctrl+V, batch label), and native `<dialog id="lightboxModal">` with zoom + 1-click 7-day links.
+
+### Fixed
+- **Markdown Sanitizer, Media Signer, Heatmap & Topbar Fixes (`web/markdown_renderer.js`, `src/agy_nexus/media.py`, `src/agy_nexus/bucket_api.py`, `web/styles.css`, `web/app.js`, `src/agy_nexus/handoff_queue.py`)**: Added SVG/article/section tags & attributes to DOMPurify allowlist; signed relative `/web/media/...` URLs with origin-invariant copying; replaced fixed heatmap column widths with fluid `aspect-ratio: 1/1` grids; hid `.brand-sub <= 1100px` and disabled forward steppers at `offset <= 0`; fixed hourly `avgBin` calculation; symmetrically populated `ticket_id`/`handoff_id` `<repo-slug>-NN` slugs.
 
 ---
 

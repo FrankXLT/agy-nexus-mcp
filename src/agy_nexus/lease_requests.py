@@ -3,12 +3,13 @@
 from __future__ import annotations
 
 from contextlib import contextmanager, suppress
-import errno, fcntl, json, os, secrets, shutil, threading, time
+import errno, fcntl, json, os, re, secrets, shutil, threading, time
 from pathlib import Path
 from typing import Any, Iterator
 
 import agy_nexus.config as cfg
 import agy_nexus.session_leases as session_leases
+from agy_nexus.hygiene import scrub_nxl_text, scrub_nxl_tokens
 from agy_nexus.session_leases import LeaseStoreError, _ensure_bg_dir, _resolve_bg_dir, _write_mode_600
 
 REQUESTS_FILENAME = "lease_requests.json"
@@ -99,39 +100,59 @@ def clear_waiters(*, lease_id: str = "", clear_all: bool = False) -> int:
         return len(dead)
 
 
+def _sanitize_chat_label(chat_label: str, caller: str, conv_id: str) -> str:
+    """Normalize chat_label (max 80 chars trimmed), falling back to caller_project[:32] or session_id[:8]."""
+    cleaned = scrub_nxl_text(re.sub(r"[\r\n\t]+", " ", str(chat_label or "")).strip())[:80].strip()
+    clean_caller = scrub_nxl_text(caller) if caller else ""
+    return cleaned or (clean_caller[:32].strip() if clean_caller else "") or conv_id[:8]
+
+
 def _sanitize_request(rec: dict[str, Any], now_ts: float) -> dict[str, Any]:
     """Return non-secret lease request summary (never contains plaintext token)."""
     exp, status = float(rec.get("expires_at") or 0.0), str(rec.get("status") or "PENDING")
     if status == "PENDING" and now_ts >= exp:
         status = "EXPIRED"
-    return {
+    return scrub_nxl_tokens({
         "request_id": str(rec.get("request_id") or ""), "match_code": str(rec.get("match_code") or ""), "status": status,
         "caller_project": str(rec.get("caller_project") or ""), "project_id": str(rec.get("project_id") or ""),
         "project_name": str(rec.get("project_name") or ""), "session_id": str(rec.get("session_id") or ""),
         "short_session_id": str(rec.get("short_session_id") or ""), "session_title": str(rec.get("session_title") or ""),
+        "chat_label": str(rec.get("chat_label") or ""), "scope": str(rec.get("scope") or "read_only"),
+        "revisit_seconds": rec.get("revisit_seconds"),
         "reason": str(rec.get("reason") or ""), "created_at": float(rec.get("created_at") or 0.0), "expires_at": exp,
         "remaining_s": max(0, int(round(exp - now_ts))) if status == "PENDING" else 0,
         "resolved_at": rec.get("resolved_at"), "lease_id": str(rec.get("lease_id") or ""),
-    }
+    })
 
 
 def _publish_lease_request_event(
     *, request_id: str, match_code: str, caller_project: str, pid: str,
     project_name: str, conv_id: str, session_title: str, reason: str, expires_at: float, eff_bg: Path,
+    chat_label: str = "", scope: str = "read_only",
 ) -> None:
     """Lazily emit a `lease_approval` relay_bus event (best-effort)."""
     with suppress(Exception):
         from agy_nexus import relay_bus
+        clean_caller = scrub_nxl_text(str(caller_project or "").strip())
+        clean_project = scrub_nxl_text(str(project_name or "").strip())
+        clean_title = scrub_nxl_text(str(session_title or "").strip())
+        clean_reason = scrub_nxl_text(str(reason or "").strip())
+        lbl = _sanitize_chat_label(chat_label, clean_caller, conv_id)
+        sc = scrub_nxl_text(str(scope or "read_only").strip().lower() or "read_only")
+        title_str = scrub_nxl_text(f"Lease Approval: {clean_project or pid}")
+        body_str = scrub_nxl_text(f"{clean_caller} [{lbl}] requests {sc} on {clean_title or conv_id[:8]} ({match_code})")
+        data = scrub_nxl_tokens({
+            "request_id": request_id, "match_code": match_code, "caller_project": clean_caller[:80],
+            "project_id": pid, "project_name": (clean_project or pid)[:80], "session_id": conv_id,
+            "short_session_id": conv_id[:8], "session_title": (clean_title or conv_id[:8])[:120],
+            "chat_label": lbl[:80], "scope": sc,
+            "reason": clean_reason[:200], "expires_at": expires_at,
+        })
         relay_bus.publish_event(
-            "lease_approval", title=f"Lease Approval: {project_name or pid}",
-            body=f"{caller_project} requests {session_title or conv_id[:8]} ({match_code})",
-            severity="action", url=f"/web?lease_request={request_id}#analytics",
-            data={
-                "request_id": request_id, "match_code": match_code, "caller_project": caller_project[:80],
-                "project_id": pid, "project_name": (project_name or pid)[:80], "session_id": conv_id,
-                "short_session_id": conv_id[:8], "session_title": (session_title or conv_id[:8])[:120],
-                "reason": (reason or "")[:200], "expires_at": expires_at,
-            },
+            "lease_approval", title=title_str,
+            body=body_str,
+            severity="action", url=scrub_nxl_text(f"/web?lease_request={request_id}#analytics"),
+            data=data,
             dedupe_key=request_id, cooldown_s=0, bg_dir=eff_bg,
         )
 
@@ -140,11 +161,12 @@ def _publish_lease_resolved_sse(request_id: str, status: str, match_code: str) -
     """Lazily broadcast SSE control notification for resolved lease request (best-effort)."""
     with suppress(Exception):
         from agy_nexus import relay_bus
-        relay_bus.publish_sse_control("lease_request_resolved", {"request_id": request_id, "status": status, "match_code": match_code})
+        payload = scrub_nxl_tokens({"request_id": request_id, "status": status, "match_code": match_code})
+        relay_bus.publish_sse_control("lease_request_resolved", payload)
 
 
 def _err(status: str, error: str, **extra: Any) -> dict[str, Any]:
-    return {"ok": False, "locked": True, "status": status, "error": error, **extra}
+    return {"ok": False, "locked": True, "status": status, "error": scrub_nxl_text(error), **scrub_nxl_tokens(extra)}
 
 
 def _wake_waiter(
@@ -157,9 +179,9 @@ def _wake_waiter(
         )
         slot["status"] = status
         if token:
-            slot["token"], slot["lease"] = token, lease
+            slot["token"], slot["lease"] = token, scrub_nxl_tokens(lease) if isinstance(lease, dict) else lease
         if error:
-            slot["error"] = error
+            slot["error"] = scrub_nxl_text(error)
         slot["event"].set()
 
 
@@ -230,6 +252,7 @@ def _resume_lease_request(request_id: str, *, eff_bg: Path, timeout_s: float) ->
 def create_and_wait_lease_request(
     caller_project: str = "", session_identifier: str = "", reason: str = "",
     *, bg_dir: Path | str | None = None, timeout_s: float = DEFAULT_WAIT_SECONDS,
+    chat_label: str = "", scope: str = "read_only",
 ) -> dict[str, Any]:
     """Create (or resume `lreq_*`) remote 1:1:1 lease approval request and wait up to `timeout_s`."""
     from agy_nexus.sessions import _load_projects_map
@@ -237,7 +260,10 @@ def create_and_wait_lease_request(
     ident, eff_bg = str(session_identifier or "").strip(), _resolve_bg_dir(bg_dir)
     if ident.startswith("lreq_"):
         return _resume_lease_request(ident, eff_bg=eff_bg, timeout_s=timeout_s)
-    caller = str(caller_project or "").strip()
+    eff_scope = scope.strip().lower() if isinstance(scope, str) else ""
+    if eff_scope not in session_leases.ALLOWED_LEASE_SCOPES:
+        return _err("INVALID_LEASE_SCOPE", f"scope must be one of {session_leases.ALLOWED_LEASE_SCOPES}, got {scope!r}.")
+    caller = scrub_nxl_text(str(caller_project or "").strip())
     if not caller:
         return _err("CALLER_PROJECT_REQUIRED", "caller_project is required when requesting a remote lease.")
     if not ident or ident.upper() in ("ALL", "*", "ALL_SESSIONS"):
@@ -251,8 +277,10 @@ def create_and_wait_lease_request(
         return _err("LEASE_PROJECT_UNRESOLVED", f"Could not resolve valid project/workspace for session {conv_id[:8]}.")
     _, _, db_title = session_leases._read_conv_from_db(Path(cfg.AGY_DB_FILE).expanduser(), conv_id)
     _, _, _, t_title = session_leases._read_conv_from_tickets(eff_bg, conv_id)
-    project_name = str(_load_projects_map().get(pid, {}).get("name") or pid).strip()
-    session_title = (db_title or t_title or "").strip()
+    project_name = scrub_nxl_text(str(_load_projects_map().get(pid, {}).get("name") or pid).strip())
+    session_title = scrub_nxl_text((db_title or t_title or "").strip())
+    clean_chat_label = _sanitize_chat_label(chat_label, caller, conv_id)
+    clean_reason = scrub_nxl_text(str(reason or "").strip())
     now_ts = time.time()
     with _locked_requests(eff_bg, write=True) as (doc, _, state):
         doc["requests"], changed = _prune_requests(doc["requests"], now_ts)
@@ -271,23 +299,27 @@ def create_and_wait_lease_request(
                 {"event": ev, "token": "", "lease": None, "status": "PENDING", "error": "", "expires_at": expires_at},
             )
             ev = slot["event"]
-        doc["requests"].append({
+        req_record = scrub_nxl_tokens({
             "request_id": request_id, "match_code": match_code, "status": "PENDING", "caller_project": caller[:80],
             "project_id": pid, "project_name": (project_name or pid)[:80], "session_id": conv_id,
             "short_session_id": conv_id[:8], "session_title": (session_title or conv_id[:8])[:120],
-            "reason": str(reason or "").strip()[:200], "created_at": now_ts, "expires_at": expires_at, "resolved_at": None, "lease_id": "",
+            "chat_label": clean_chat_label, "scope": eff_scope, "revisit_seconds": None,
+            "reason": clean_reason[:200], "created_at": now_ts, "expires_at": expires_at, "resolved_at": None, "lease_id": "",
         })
+        doc["requests"].append(req_record)
         state["save"] = True
     _publish_lease_request_event(
         request_id=request_id, match_code=match_code, caller_project=caller, pid=pid,
-        project_name=project_name, conv_id=conv_id, session_title=session_title, reason=reason, expires_at=expires_at, eff_bg=eff_bg,
+        project_name=project_name, conv_id=conv_id, session_title=session_title, reason=clean_reason, expires_at=expires_at,
+        eff_bg=eff_bg, chat_label=clean_chat_label, scope=eff_scope,
     )
     ev.wait(timeout=max(0.01, float(timeout_s)))
     return _collect_wait_outcome(request_id, match_code, expires_at, eff_bg)
 
 
 def respond_lease_request(
-    request_id: str, action: str, *, duration_hours: int | None = None, bg_dir: Path | str | None = None,
+    request_id: str, action: str, *, duration_hours: int | None = None,
+    scope: str | None = None, revisit_seconds: int | None = None, bg_dir: Path | str | None = None,
 ) -> dict[str, Any]:
     """Approve or deny a pending remote lease request, issuing a scoped lease in-memory only on approval."""
     rid, act = str(request_id or "").strip(), str(action or "").strip().lower()
@@ -295,29 +327,45 @@ def respond_lease_request(
         raise ValueError("action must be 'approve' or 'deny'.")
     if act == "approve" and duration_hours is not None:
         session_leases._parse_allowed_int(duration_hours, session_leases.ALLOWED_LEASE_HOURS, "duration_hours")
+    eff_revisit = (
+        session_leases._parse_allowed_int(revisit_seconds, session_leases.ALLOWED_REVISIT_SECONDS, "revisit_seconds")
+        if revisit_seconds is not None else None
+    )
+    if scope and str(scope).strip().lower() not in session_leases.ALLOWED_LEASE_SCOPES:
+        raise ValueError(scrub_nxl_text(f"scope must be one of {session_leases.ALLOWED_LEASE_SCOPES}, got {scope!r}."))
     eff_bg, now_ts = _resolve_bg_dir(bg_dir), time.time()
     with _locked_requests(eff_bg, write=True) as (doc, _, state):
         rec = next((r for r in doc["requests"] if r.get("request_id") == rid), None)
         if rec is None:
-            return {"ok": False, "code": "REQUEST_NOT_FOUND", "error": f"Lease request '{rid}' not found."}
+            return {"ok": False, "code": "REQUEST_NOT_FOUND", "error": scrub_nxl_text(f"Lease request '{rid}' not found.")}
         if rec.get("status") != "PENDING":
-            return {"ok": False, "code": "REQUEST_ALREADY_RESOLVED", "error": f"Lease request '{rid}' is already {rec.get('status')}."}
+            return {"ok": False, "code": "REQUEST_ALREADY_RESOLVED", "error": scrub_nxl_text(f"Lease request '{rid}' is already {rec.get('status')}.")}
+        for field in ("caller_project", "project_name", "session_title", "chat_label", "reason"):
+            if isinstance(rec.get(field), str):
+                rec[field] = scrub_nxl_text(rec[field])
         exp = float(rec.get("expires_at") or 0.0)
         if now_ts >= exp:
             rec["status"], rec["resolved_at"], state["save"] = "EXPIRED", now_ts, True
             _wake_waiter(rid, status="EXPIRED", expires_at=exp)
-            return {"ok": False, "code": "REQUEST_EXPIRED", "error": f"Lease request '{rid}' has expired."}
+            return {"ok": False, "code": "REQUEST_EXPIRED", "error": scrub_nxl_text(f"Lease request '{rid}' has expired.")}
+        eff_scope = str(scope or rec.get("scope") or "read_only").strip().lower()
+        if eff_scope not in session_leases.ALLOWED_LEASE_SCOPES:
+            raise ValueError(scrub_nxl_text(f"scope must be one of {session_leases.ALLOWED_LEASE_SCOPES}, got {eff_scope!r}."))
         if act == "approve":
             issued = session_leases.issue_session_lease(
                 eff_bg, project_id=rec["project_id"], session_id=rec["session_id"],
                 project_name=rec["project_name"], duration_hours=duration_hours,
+                revisit_seconds=eff_revisit, scope=eff_scope, chat_label=str(rec.get("chat_label") or ""),
             )
             new_status = "APPROVED"
-            rec["status"], rec["resolved_at"], rec["lease_id"], state["save"] = new_status, now_ts, issued["lease"]["lease_id"], True
+            rec["status"], rec["resolved_at"], rec["lease_id"] = new_status, now_ts, issued["lease"]["lease_id"]
+            rec["scope"], rec["revisit_seconds"], state["save"] = eff_scope, issued["lease"].get("revisit_window_s"), True
             _wake_waiter(rid, status=new_status, expires_at=exp, token=issued["token"], lease=issued["lease"])
         else:
             new_status = "DENIED"
-            rec["status"], rec["resolved_at"], state["save"] = new_status, now_ts, True
+            rec["status"], rec["resolved_at"], rec["scope"], state["save"] = new_status, now_ts, eff_scope, True
+            if eff_revisit is not None:
+                rec["revisit_seconds"] = eff_revisit
             _wake_waiter(rid, status=new_status, expires_at=exp, error="Remote lease request denied by operator.")
         sanitized = _sanitize_request(rec, now_ts)
     _publish_lease_resolved_sse(rid, new_status, sanitized["match_code"])

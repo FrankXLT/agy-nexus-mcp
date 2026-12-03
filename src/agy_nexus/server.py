@@ -15,7 +15,7 @@ import uvicorn
 
 from agy_nexus import __version__
 from agy_nexus.config import (
-    BIND_HOST, BIND_PORT, PASS_HASH, PATH_SECRET, get_polyglot_mcp_token, get_praxis_mcp_token, mcp,
+    BIND_HOST, BIND_PORT, PATH_SECRET, get_polyglot_mcp_token, get_praxis_mcp_token, mcp,
 )
 import agy_nexus.handoff  # noqa: F401
 from agy_nexus.middleware import BridgeCompatMiddleware
@@ -119,30 +119,31 @@ def main() -> None:
         sys.exit(run_self_test())
 
     if _is_stdio_flag_enabled(sys.argv[1:]):
-        if not _has_valid_pass_hash(PASS_HASH):
-            print(
-                f"[*] agy-nexus-mcp v{__version__} starting in --stdio mode without valid 64-hex PASS_HASH; "
-                "deadbolt-safe tools are active and private session tools remain locked.",
-                file=sys.stderr,
-                flush=True,
-            )
-        else:
-            print(f"[*] Starting agy-nexus-mcp v{__version__} (transport=stdio)", file=sys.stderr, flush=True)
+        print(
+            f"[*] Starting agy-nexus-mcp v{__version__} (transport=stdio; v4.9.3 Lease-Only MCP: "
+            "nxl_ per-chat leases + Studio Passkeys / IP-gated AGY_RECOVERY_PASSWORD)",
+            file=sys.stderr,
+            flush=True,
+        )
         _run_stdio_transport()
         return
 
     if len(PATH_SECRET) < 32:
         sys.exit("FATAL: PATH_SECRET must be at least 32 hex characters. Ensure secrets.env exists with mode 600.")
-    if not _has_valid_pass_hash(PASS_HASH):
-        sys.exit("FATAL: PASS_HASH must be a 64-character SHA-256 hex string. Run init_secrets.py to configure.")
 
     praxis_tok = get_praxis_mcp_token(PATH_SECRET)
     poly_tok = get_polyglot_mcp_token(PATH_SECRET)
-    print(f"[*] Starting agy-nexus-mcp v{__version__} on {BIND_HOST}:{BIND_PORT} (stateless_http=True, json_response=True)", flush=True)
+    print(
+        f"[*] Starting agy-nexus-mcp v{__version__} on {BIND_HOST}:{BIND_PORT} (stateless_http=True, json_response=True; "
+        "v4.9.3 Lease-Only MCP: nxl_ per-chat leases + Studio Passkeys / IP-gated AGY_RECOVERY_PASSWORD)",
+        file=sys.stderr,
+        flush=True,
+    )
     print(
         f"[*] Nexus MCP: /{PATH_SECRET[:6]}...{PATH_SECRET[-4:]}/mcp | "
         f"Praxis MCP (LAN-only): /praxis/{praxis_tok[:6]}...{praxis_tok[-4:]}/mcp (+ /polyglot/ compat) | "
         f"Web Overwatch: /{PATH_SECRET[:6]}...{PATH_SECRET[-4:]}/web",
+        file=sys.stderr,
         flush=True,
     )
     app = build_nexus_http_app(PATH_SECRET, polyglot_token=poly_tok, praxis_token=praxis_tok)

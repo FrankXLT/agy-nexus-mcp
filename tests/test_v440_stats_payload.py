@@ -14,7 +14,7 @@ if str(SRC_DIR) not in sys.path:
     sys.path.insert(0, str(SRC_DIR))
 
 from agy_nexus import config as cfg  # noqa: E402
-from agy_nexus import gemini_budget, run_advisor, stats, stats_budget_views, tools_ops  # noqa: E402
+from agy_nexus import gemini_budget, run_advisor, session_leases, stats, stats_budget_views, tools_ops  # noqa: E402
 from agy_nexus.telemetry_scanner import DISPLAY_TZ  # noqa: E402
 
 
@@ -182,20 +182,26 @@ def test_v440_budget_and_advisor_never_raise(tmp_path: Path, monkeypatch) -> Non
 
 def test_v440_mcp_stats_drops_web_views_and_keeps_session_tree_fields(tmp_path: Path, monkeypatch) -> None:
     env = _build_env(tmp_path, monkeypatch)
-    monkeypatch.setattr(tools_ops, "is_unlocked", lambda *a, **k: True)
     monkeypatch.setattr(tools_ops, "AGY_DATA_DIR", env["data_dir"])
     monkeypatch.setattr(tools_ops, "AGY_BRAIN_DIR", env["brain_dir"])
     monkeypatch.setattr(tools_ops, "AGY_DB_FILE", env["db_file"])
     monkeypatch.setattr(tools_ops, "AGY_CONFIG_DIR", env["cfg_dir"])
     monkeypatch.setattr(tools_ops, "AGY_BG_DIR", env["bg_dir"])
     monkeypatch.setattr(tools_ops, "build_project_session_tree", lambda **_: {"ok": True, "ascii_tree": "Demo App", "projects": []})
+    tok = session_leases.issue_session_lease(
+        env["bg_dir"],
+        project_id="ws:demo",
+        project_name="Demo App",
+        session_id="aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa",
+        scope="read_only",
+    )["token"]
 
-    wire_stats = json.loads(tools_ops.manage_background_run(action="stats", period="current_month"))
+    wire_stats = json.loads(tools_ops.manage_background_run(action="stats", period="current_month", lease_token=tok))
     assert wire_stats["ok"] is True
     for dropped in ("gemini_api_budget", "run_advisor", "pool_split_recent"):
         assert dropped not in wire_stats
 
-    tree_stats = json.loads(tools_ops.get_session_tree(include_stats=True, period="current_month"))
+    tree_stats = json.loads(tools_ops.get_session_tree(include_stats=True, period="current_month", lease_token=tok))
     assert tree_stats["ok"] is True
     assert "ascii_mobile_report" in tree_stats
     assert "quota_and_pools" in tree_stats

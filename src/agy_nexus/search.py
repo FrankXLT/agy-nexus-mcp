@@ -194,11 +194,14 @@ def _search_workspaces_and_history(
     t_start = time.monotonic()
     deadline = t_start + SEARCH_WALL_CLOCK_BUDGET_S
 
-    repo_names: set[str] = set()
-    for host_dir in get_workspace_pillar_roots():
-        if host_dir.is_dir():
-            repo_names.update(d.name for d in host_dir.iterdir() if d.is_dir() and not d.name.startswith("."))
-    available_repos = sorted(repo_names)
+    if workspace_pinned:
+        available_repos = [primary_ws.name] if (primary_ws and primary_ws.is_dir()) else []
+    else:
+        repo_names: set[str] = set()
+        for host_dir in get_workspace_pillar_roots():
+            if host_dir.is_dir():
+                repo_names.update(d.name for d in host_dir.iterdir() if d.is_dir() and not d.name.startswith("."))
+        available_repos = sorted(repo_names)
     configured_mcps = _get_configured_mcp_servers()
     grep_matches: list[str] = []
     fts_matches: list[dict[str, Any]] = []
@@ -216,9 +219,17 @@ def _search_workspaces_and_history(
         umbrella_roots = get_umbrella_roots()
         if primary_ws and primary_ws.is_dir() and primary_ws.resolve() not in umbrella_roots:
             try:
-                poly_res = polyglot_symbol_search(q, workspace=str(primary_ws), limit=8)
+                poly_res = (
+                    polyglot_symbol_search(q, workspace=str(primary_ws), limit=8, strict_explicit=True)
+                    if workspace_pinned
+                    else polyglot_symbol_search(q, workspace=str(primary_ws), limit=8)
+                )
                 polyglot_matches = poly_res.get("matches") or []
-            except Exception:
+                if workspace_pinned:
+                    poly_ws = str(poly_res.get("workspace") or "").strip() if isinstance(poly_res, dict) else ""
+                    if not poly_ws or Path(poly_ws).resolve() != primary_ws.resolve():
+                        polyglot_matches = []
+            except (PermissionError, Exception):
                 polyglot_matches = []
 
         repo_targets: list[Path] = []

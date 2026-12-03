@@ -75,7 +75,7 @@ def _is_safe_workspace(cand: Path) -> bool:
     return any(res == r or res.is_relative_to(r) for r in _allowed_workspace_roots())
 
 
-def resolve_polyglot_workspace(workspace: str = "") -> Path:
+def resolve_polyglot_workspace(workspace: str = "", *, strict_explicit: bool = False) -> Path:
     """Resolve an explicit path, repo short-name, or active session workspace safely."""
     raw = re.sub(r"^file://", "", (workspace or "").strip()).rstrip("/")
     candidates: list[Path] = []
@@ -92,6 +92,11 @@ def resolve_polyglot_workspace(workspace: str = "") -> Path:
                 subs = [d for d in sorted((wt_root / slug).iterdir()) if d.is_dir()]
                 if subs:
                     candidates.append(subs[-1])
+    if strict_explicit and (workspace or "").strip():
+        for cand in candidates:
+            if _is_safe_workspace(cand):
+                return cand.resolve()
+        raise PermissionError(f"Workspace outside allowed boundaries: {workspace}")
     if sel_ws := str(SESSION_STATE.get("selected_workspace") or "").strip():
         candidates.append(Path(sel_ws))
     src_repo = resolve_source_repo_root(__file__)
@@ -240,9 +245,9 @@ def _json_utf8_len(payload: dict[str, Any]) -> int:
     return len(json.dumps(payload, separators=(",", ": "), ensure_ascii=False).encode("utf-8"))
 
 
-def polyglot_repo_map(workspace: str = "", path_prefix: str = "", limit: int = 120, force_refresh: bool = False, max_bytes: int = 17500) -> dict[str, Any]:
+def polyglot_repo_map(workspace: str = "", path_prefix: str = "", limit: int = 120, force_refresh: bool = False, max_bytes: int = 17500, strict_explicit: bool = False) -> dict[str, Any]:
     """Return a byte-bounded semantic repository map backed by the incremental SHA-256 index."""
-    ws_root = resolve_polyglot_workspace(workspace)
+    ws_root = resolve_polyglot_workspace(workspace, strict_explicit=strict_explicit)
     ref = refresh_polyglot_index(ws_root, force=force_refresh)
     files_map: dict[str, dict[str, Any]] = ref["index"].get("files", {})
     pfx = path_prefix.strip().lstrip("./")
@@ -308,9 +313,9 @@ def polyglot_repo_map(workspace: str = "", path_prefix: str = "", limit: int = 1
     return out
 
 
-def polyglot_symbol_search(query: str, workspace: str = "", kind: str = "", limit: int = 25, force_refresh: bool = False) -> dict[str, Any]:
+def polyglot_symbol_search(query: str, workspace: str = "", kind: str = "", limit: int = 25, force_refresh: bool = False, strict_explicit: bool = False) -> dict[str, Any]:
     """Search symbols, signatures, and 1-liner semantic docstrings across the workspace index."""
-    ws_root = resolve_polyglot_workspace(workspace)
+    ws_root = resolve_polyglot_workspace(workspace, strict_explicit=strict_explicit)
     ref = refresh_polyglot_index(ws_root, force=force_refresh)
     q_raw = (query or "").strip()
     q_low = q_raw.lower()
@@ -408,9 +413,9 @@ def _symbol_not_found(ws_root: Path, rel: str, sym: str, symbols: list[dict[str,
     return {"ok": False, "error_code": "SYMBOL_NOT_FOUND", "error": msg, "workspace": str(ws_root), "file": rel, "symbol": sym, "available_symbols": suggest_symbol_names(symbols, sym)}
 
 
-def polyglot_symbol(file_or_symbol: str, symbol: str = "", workspace: str = "") -> dict[str, Any]:
+def polyglot_symbol(file_or_symbol: str, symbol: str = "", workspace: str = "", strict_explicit: bool = False) -> dict[str, Any]:
     """O(1) byte-seek slice of a single symbol by file+symbol selector or workspace symbol search."""
-    ws_root = resolve_polyglot_workspace(workspace).resolve()
+    ws_root = resolve_polyglot_workspace(workspace, strict_explicit=strict_explicit).resolve()
     raw_clean = re.sub(r"^(?:outline:|file://)", "", (file_or_symbol or "").strip()).strip()
     clean_arg, sym_name = parse_symbol_selector(raw_clean, symbol)
     if not clean_arg and not sym_name:
@@ -439,7 +444,7 @@ def polyglot_symbol(file_or_symbol: str, symbol: str = "", workspace: str = "") 
         return sliced
 
     bare_sym = sym_name or clean_arg
-    search_res = polyglot_symbol_search(bare_sym, workspace=str(ws_root), limit=5)
+    search_res = polyglot_symbol_search(bare_sym, workspace=str(ws_root), limit=5, strict_explicit=strict_explicit)
     matches = search_res.get("matches") or []
     if not matches:
         return {"ok": False, "error_code": "SYMBOL_NOT_FOUND", "error": f"No symbol matching '{bare_sym}' found in workspace.", "workspace": str(ws_root), "file": "", "symbol": bare_sym, "available_symbols": []}
@@ -469,15 +474,15 @@ def polyglot_symbol(file_or_symbol: str, symbol: str = "", workspace: str = "") 
     return sliced
 
 
-def polyglot_file_outline(file_subpath: str, workspace: str = "", include_callers: bool = False, symbol: str = "") -> dict[str, Any]:
+def polyglot_file_outline(file_subpath: str, workspace: str = "", include_callers: bool = False, symbol: str = "", strict_explicit: bool = False) -> dict[str, Any]:
     """Return a rich Polyglot semantic outline (with Lstart-Lend spans & 1-liners) or O(1) symbol slice."""
     raw_clean = re.sub(r"^(?:outline:|file://)", "", (file_subpath or "").strip()).strip()
     clean_path, sym_name = parse_symbol_selector(raw_clean, symbol)
     if sym_name:
-        return polyglot_symbol(clean_path, sym_name, workspace=workspace)
+        return polyglot_symbol(clean_path, sym_name, workspace=workspace, strict_explicit=strict_explicit)
     if not clean_path:
         return {"ok": False, "error": "file_subpath is required."}
-    ws_root = resolve_polyglot_workspace(workspace).resolve()
+    ws_root = resolve_polyglot_workspace(workspace, strict_explicit=strict_explicit).resolve()
     cand, err = _resolve_target_file(ws_root, clean_path)
     if err is not None:
         return err

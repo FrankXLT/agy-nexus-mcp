@@ -18,14 +18,12 @@ if str(SRC_DIR) not in sys.path:
 
 from agy_nexus import (
     ast_slicer, config as cfg, git_bounds, handoff_queue, handoff_queue_store, handoff_templates,
-    lane_guard, polyglot_index, polyglot_outline, praxis_guards, praxis_relay,
-    relay_schema, relay_store, relay_symbol_check, routing as routing_mod,
+    lane_guard, lease_policy, polyglot_index, polyglot_outline, praxis_guards, praxis_relay,
+    relay_schema, relay_store, relay_symbol_check, routing as routing_mod, session_leases,
     sessions as sess_mod, target_resolver, tools_praxis, tools_relay,
     tools_workspace, virtual_uris, wire_schemas, workflow_gate, workspace as ws_mod,
 )
 from agy_nexus.lane_guard import CANONICAL_OAW_PROJECTS
-
-_PHRASE = "canary checkpoint4a vault"
 
 
 def _setup_isolated_env(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> dict[str, Path]:
@@ -50,7 +48,7 @@ def _setup_isolated_env(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> dict
         "STATE_FILE": tmp_path / "session_state.json",
     }
     mods = (
-        cfg, lane_guard, relay_store, relay_schema, relay_symbol_check, tools_relay,
+        cfg, lane_guard, lease_policy, session_leases, relay_store, relay_schema, relay_symbol_check, tools_relay,
         handoff_queue, handoff_queue_store, praxis_relay, praxis_guards, tools_praxis,
         target_resolver, sess_mod, routing_mod, workflow_gate, polyglot_index,
         virtual_uris, ws_mod, tools_workspace, wire_schemas,
@@ -66,7 +64,16 @@ def _setup_isolated_env(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> dict
             json.dumps({"id": pid, "name": meta["name"], "projectResources": {"resources": [{"gitFolder": {"folderUri": f"file://{p_ws}"}}]}}),
             encoding="utf-8",
         )
-    monkeypatch.setattr(cfg, "PASS_HASH", cfg.normalize_phrase(_PHRASE))
+    monkeypatch.setattr(
+        cfg,
+        "SESSION_STATE",
+        {
+            "unlocked_at": 0.0, "selected_session": "", "selected_workspace": "", "selected_workspace_uris": [],
+            "selected_project": "", "selected_project_name": "", "active_contexts": {}, "pinned_calls": 0,
+            "session_workspace_map": {}, "session_workspace_uris_map": {}, "session_project_map": {},
+            "session_project_name_map": {}, "session_title_map": {}, "session_index_map": {},
+        },
+    )
     polyglot_index._MEM_INDEX_CACHE.clear()
     return {"data": data_dir, "brain": brain_dir, "bg": bg_dir, "projects": proj_dir, "cfg": cfg_dir, "db": db_file}
 
@@ -144,6 +151,23 @@ def test_pillar1_polyglot_symbol_and_ask_workspace_selectors(tmp_path: Path, mon
     env = _setup_isolated_env(tmp_path, monkeypatch)
     ws = env["projects"] / "demo-repo"
     ws.mkdir(parents=True)
+    demo_pid, demo_cid = "demo-repo-0000-0000-0000-000000000001", "22222222-2222-4222-8222-222222222222"
+    (env["cfg"] / "projects" / f"{demo_pid}.json").write_text(
+        json.dumps({"id": demo_pid, "name": "Demo Repo", "projectResources": {"resources": [{"gitFolder": {"folderUri": f"file://{ws}"}}]}}),
+        encoding="utf-8",
+    )
+    (env["brain"] / demo_cid).mkdir(parents=True, exist_ok=True)
+    with sqlite3.connect(str(env["db"])) as con:
+        con.execute(
+            "INSERT INTO conversation_summaries VALUES (?, 'Demo Session', ?, 'IDLE', 1, '2026-12-03T12:00:00Z', 0, 0, ?)",
+            (demo_cid, demo_pid, json.dumps([f"file://{ws}"])),
+        )
+        con.commit()
+    demo_tok = session_leases.issue_session_lease(
+        env["bg"], project_id=demo_pid, session_id=demo_cid, project_name="Demo Repo",
+    )["token"]
+    assert demo_tok.startswith("nxl_")
+
     (tmp_path / "outside.py").write_text("def secret():\n    return 'nope'\n", encoding="utf-8")
     (ws / ".env").write_text("API_KEY=secret_value\n", encoding="utf-8")
     (ws / "mod.py").write_text(
@@ -165,18 +189,18 @@ def test_pillar1_polyglot_symbol_and_ask_workspace_selectors(tmp_path: Path, mon
     assert "target_fn" in missing["available_symbols"]
 
     for selector, sym_kw in (("mod.py", "target_fn"), ("symbol:mod.py#target_fn", ""), ("mod.py#target_fn", ""), ("mod.py::target_fn", "")):
-        doc = json.loads(tools_workspace.ask_workspace_readonly("inspect", file_subpath=selector, symbol=sym_kw, workspace=str(ws), spoken_passphrase=_PHRASE))
+        doc = json.loads(tools_workspace.ask_workspace_readonly("inspect", file_subpath=selector, symbol=sym_kw, workspace=str(ws), lease_token=demo_tok))
         entry = doc["file_details"]
         assert entry["ok"] is True and entry["mode"] == "polyglot_symbol"
         assert len(json.dumps(entry).encode("utf-8")) < 2048 and "return a * 3" in entry["content"]
 
-    span_doc = json.loads(tools_workspace.ask_workspace_readonly("lines", file_subpath="mod.py#L10-L14", workspace=str(ws), spoken_passphrase=_PHRASE))
+    span_doc = json.loads(tools_workspace.ask_workspace_readonly("lines", file_subpath="mod.py#L10-L14", workspace=str(ws), lease_token=demo_tok))
     span_entry = span_doc["file_details"]
     assert span_entry.get("mode") != "polyglot_symbol" and "class Box:" in span_entry.get("content", "")
 
     for bad_sel in ("../outside.py#secret", "symbol:../outside.py#secret", ".env#API_KEY", "symbol:.env#API_KEY"):
-        bad_doc = json.loads(tools_workspace.ask_workspace_readonly("blocked", file_subpath=bad_sel, workspace=str(ws), spoken_passphrase=_PHRASE))
-        bad_entry = bad_doc["file_details"]
+        bad_doc = json.loads(tools_workspace.ask_workspace_readonly("blocked", file_subpath=bad_sel, workspace=str(ws), lease_token=demo_tok))
+        bad_entry = bad_doc.get("file_details") if "file_details" in bad_doc else bad_doc
         assert bad_entry.get("ok") is False or "Access denied" in str(bad_entry.get("error", ""))
 
 
@@ -184,13 +208,24 @@ def test_pillar1_relay_symbol_hash_and_stale_detection(tmp_path: Path, monkeypat
     """Verify post_relay_message auto-hashes symbols, tracks [STALE SYMBOL], and rejects bare path_span."""
     env = _setup_isolated_env(tmp_path, monkeypatch)
     sender_slug, receiver_slug = "agy-nexus-mcp", "quiet-ui-skills"
+    by_slug = {str(meta["slug"]): (pid, str(meta["name"])) for pid, meta in CANONICAL_OAW_PROJECTS.items()}
+    sender_pid, sender_name = by_slug[sender_slug]
+    receiver_pid, receiver_name = by_slug[receiver_slug]
+    sender_tok = session_leases.issue_session_lease(
+        env["bg"], project_id=sender_pid, session_id="33333333-3333-4333-8333-333333333333", project_name=sender_name,
+    )["token"]
+    receiver_tok = session_leases.issue_session_lease(
+        env["bg"], project_id=receiver_pid, session_id="44444444-4444-4444-8444-444444444444", project_name=receiver_name,
+    )["token"]
+    assert sender_tok.startswith("nxl_") and receiver_tok.startswith("nxl_")
+
     mod_file = env["projects"] / sender_slug / "mod.py"
     mod_file.write_text("def sibling_fn():\n    return 1\n\ndef target_fn(x):\n    return x + 10\n", encoding="utf-8")
 
     bad_res = json.loads(tools_relay.post_relay_message(
         caller_project=sender_slug, to=f"@{receiver_slug}", kind="FYI", area="ast-slice",
         summary="Missing line span without symbol", what_and_why="Plain prose explaining the change cleanly.",
-        references=[{"repo_commit": f"{sender_slug}@1234567", "path_span": "mod.py"}], spoken_passphrase=_PHRASE,
+        references=[{"repo_commit": f"{sender_slug}@1234567", "path_span": "mod.py"}], lease_token=sender_tok,
     ))
     assert bad_res["ok"] is False and bad_res["status"] == "RELAY_SCHEMA_INVALID"
 
@@ -198,7 +233,7 @@ def test_pillar1_relay_symbol_hash_and_stale_detection(tmp_path: Path, monkeypat
         caller_project=sender_slug, to=f"@{receiver_slug}", kind="FYI", area="ast-slice",
         summary="Symbol reference auto-hash check", what_and_why="Plain prose explaining the symbol change.",
         references=[{"repo_commit": f"{sender_slug}@1234567", "path_span": "mod.py", "symbol": "target_fn"}],
-        spoken_passphrase=_PHRASE,
+        lease_token=sender_tok,
     ))
     assert posted["ok"] is True
     msg_id = posted["message"]["id"]
@@ -206,11 +241,11 @@ def test_pillar1_relay_symbol_hash_and_stale_detection(tmp_path: Path, monkeypat
     assert ref_posted["body_ast_hash"] and ref_posted["path_span"].startswith("mod.py#L")
 
     mod_file.write_text("def sibling_fn():\n    return 99\n\n# comment\n\ndef target_fn(x):\n    return x + 10\n", encoding="utf-8")
-    fresh_read = json.loads(tools_relay.read_relay_messages(caller_project=receiver_slug, ids=[msg_id], spoken_passphrase=_PHRASE))
+    fresh_read = json.loads(tools_relay.read_relay_messages(caller_project=receiver_slug, ids=[msg_id], lease_token=receiver_tok))
     assert fresh_read["messages"][0]["references"][0]["symbol_stale"] is False
 
     mod_file.write_text("def sibling_fn():\n    return 99\n\ndef target_fn(x):\n    return x + 999\n", encoding="utf-8")
-    stale_nexus = json.loads(tools_relay.read_relay_messages(caller_project=receiver_slug, ids=[msg_id], spoken_passphrase=_PHRASE))
+    stale_nexus = json.loads(tools_relay.read_relay_messages(caller_project=receiver_slug, ids=[msg_id], lease_token=receiver_tok))
     stale_ref = stale_nexus["messages"][0]["references"][0]
     assert stale_ref["symbol_stale"] is True and stale_ref["stale_label"] == "[STALE SYMBOL]"
 

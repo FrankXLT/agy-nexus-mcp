@@ -21,7 +21,7 @@ SANS_BOLD = "/usr/share/fonts/google-noto/NotoSans-Bold.ttf"
 MONO_BOLD = "/usr/share/fonts/google-noto/NotoSansMono-Bold.ttf"
 
 PILLARS = (
-    ("01", "Remote Bridge & Deadbolt", "Passkeys, 1:1:1 leases, Gemini IDE control"),
+    ("01", "Remote Bridge & Leases", "Per-chat nxl_ leases, Passkeys, IDE steering"),
     ("02", "Wave & Session Guardrails", "Numbered handoffs, clean seams, Efficiency"),
     ("03", "Zero-Pool API Audit & Plan", "Read-only review, visual QA & plan on API"),
     ("04", "Relay Room & Live Quota", "30-day relay plus 5-hour and 7-day pacers"),
@@ -74,7 +74,7 @@ def draw_left(draw: ImageDraw.ImageDraw) -> None:
         draw.ellipse((68, y + 14, 76, y + 22), fill=PILLAR_COLORS[i % 4])
         draw.text((86, y + 6), label, font=pill_font, fill=TEXT)
         y += 46
-    draw.text((56, H - 54), "v4.9.2 · AGPL-3.0 · projects.oaworkbench.org/agy-nexus-mcp", font=font(SANS, 16), fill=MUTED)
+    draw.text((56, H - 54), "v4.9.3 · AGPL-3.0 · projects.oaworkbench.org/agy-nexus-mcp", font=font(SANS, 16), fill=MUTED)
 
 
 def draw_bento(draw: ImageDraw.ImageDraw) -> None:

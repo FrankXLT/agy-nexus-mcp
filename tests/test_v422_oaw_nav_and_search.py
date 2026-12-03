@@ -61,7 +61,7 @@ def test_v422_search_index_coverage_and_privacy_gate(tmp_path: Path, monkeypatch
         for _lvl, sub_id, _raw_title in sub_heading_re.findall(ch.get("html") or ""):
             sub_entry = by_id.get(f"docs-{sub_id}")
             assert sub_entry and sub_entry["section"] == "Docs" and sub_entry["path"] == f"./docs/#{sub_id}"
-    assert "docs-two-doorway-isolation-passphrase-deadbolt" in by_id
+    assert "docs-two-doorway-isolation-lease-only-mcp" in by_id
     assert "docs-dual-pool-quota-model-routing-check" in by_id
 
     fake_home = tmp_path / "devon"

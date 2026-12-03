@@ -1,7 +1,7 @@
 ---
 trigger: glob
 globs: "src/**/*.py, host_bridge/**/*.py, scripts/**/*.py"
-description: Python backend & host bridge modular size, Deadbolt/LAN isolation, 0600 atomic state, wire budget, and single-symbol AST read rules.
+description: Python backend & host bridge modular size, Lease-Only/LAN isolation, 0600 atomic state, wire budget, and single-symbol AST read rules.
 ---
 
 # Python Backend & Host Bridge Rules
@@ -13,8 +13,9 @@ description: Python backend & host bridge modular size, Deadbolt/LAN isolation, 
 2. **Single-Symbol AST Reads First**
    - Before reading full source files, use `ast_slicer` or `polyglot_outline(..., symbol=...)` (alongside `polyglot_map` / `polyglot_search`) to inspect targeted `Lstart-Lend` spans and signatures.
 
-3. **Deadbolt & Zero-Trust LAN Isolation**
-   - Every `agy-nexus-mcp` tool that reads or mutates session/workspace state must check `is_unlocked()` / `try_inline_unlock(spoken_passphrase)` and fail closed with `LOCKED_RESPONSE`.
+3. **Lease-Only MCP Gate, `nxl_` Scrubbing & Zero-Trust LAN/IP Isolation**
+   - Every private `agy-nexus-mcp` tool that reads or mutates session/workspace state must enforce `lease_policy.require_mcp_lease(...)` with an explicit per-chat `nxl_` `lease_token` (rejecting passphrases with `LEASE_REQUIRED`, never auto-minting leases in `send_handoff_and_resume`), and scrub serialized responses/state with `hygiene.scrub_nxl_tokens`.
+   - Studio recovery password authentication must gate on `recovery_auth.is_password_login_allowed` (`AGY_RECOVERY_PASSWORD*` + `AGY_RECOVERY_ALLOWED_IPS`, returning `403 RECOVERY_IP_NOT_ALLOWED` off-allowlist so external logins stay Passkey-only).
    - The local `/praxis/{PRAXIS_MCP_TOKEN}/mcp` (and legacy `/polyglot/`) doorway must verify tokens in constant time (`hmac.compare_digest`) and reject (`403`) reverse-proxy headers, browser `Origin` headers, public `Host` domains, or non-private client IPs.
 
 4. **`0600` Atomic State & Path-Traversal Guards**

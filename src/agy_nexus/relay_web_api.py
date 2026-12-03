@@ -11,9 +11,12 @@ import urllib.parse
 
 import anyio
 
-from agy_nexus.config import verify_passphrase
+from agy_nexus.recovery_auth import verify_recovery_password
 from agy_nexus.relay_store import get_relay_web_bundle
-from agy_nexus.web_auth_routes import authorize_web_request
+from agy_nexus.web_auth_routes import (
+    authorize_web_request,
+    reject_unapproved_password_header,
+)
 
 
 def _parse_bool_flag(qs_map: dict[str, list[str]], key: str) -> bool:
@@ -65,10 +68,13 @@ async def handle_relay_api_request(
     t0: float,
     send: Any,
     method: str = "GET",
+    scope: dict[str, Any] | None = None,
 ) -> bool:
     """Serve GET/HEAD /web/api/relay with web session, Bearer, or passphrase verification."""
+    if await reject_unapproved_password_header(send, headers, scope, method=method):
+        return True
     params = _parse_relay_query(raw_qs)
-    unlocked = authorize_web_request(headers, check_passphrase_fn=verify_passphrase) is not None
+    unlocked = authorize_web_request(headers, check_passphrase_fn=verify_recovery_password, scope=scope) is not None
 
     try:
         bundle = await anyio.to_thread.run_sync(

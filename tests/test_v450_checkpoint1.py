@@ -56,6 +56,10 @@ def _setup_isolated_web_env(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> 
         for attr, val in (("AGY_DATA_DIR", data_dir), ("AGY_BRAIN_DIR", brain_dir), ("AGY_BG_DIR", bg_dir), ("AGY_CONFIG_DIR", cfg_dir), ("AGY_DB_FILE", db_file)):
             monkeypatch.setattr(mod, attr, val)
     monkeypatch.setattr(cfg, "PASS_HASH", pass_hash)
+    monkeypatch.delenv("AGY_RECOVERY_PASSWORD_HASH", raising=False)
+    monkeypatch.setenv("AGY_RECOVERY_PASSWORD", raw_pass)
+    monkeypatch.setenv("AGY_RECOVERY_ALLOWED_IPS", "127.0.0.1")
+    monkeypatch.setenv("AGY_TRUSTED_PROXIES", "")
     monkeypatch.setattr(code_health, "AGY_BG_DIR", bg_dir)
     web_routes.clear_web_stats_cache()
     return {"data_dir": data_dir, "brain_dir": brain_dir, "bg_dir": bg_dir, "cfg_dir": cfg_dir, "pass": raw_pass}
@@ -64,9 +68,12 @@ def _setup_isolated_web_env(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> 
 async def _call_asgi(
     path: str, *, method: str = "GET", headers: list[tuple[bytes, bytes]] | None = None,
     body: bytes = b"", raw_qs: str = "", web_dir: Path | None = None,
+    client: tuple[str, int] | None = ("127.0.0.1", 50000),
 ) -> tuple[bool, int, dict[str, str], bytes]:
     """Invoke web_routes.handle_web_request via an in-memory ASGI scope."""
-    scope = {"type": "http", "method": method, "path": path, "headers": headers or []}
+    scope: dict[str, Any] = {"type": "http", "method": method, "path": path, "headers": headers or []}
+    if client is not None:
+        scope["client"] = client
     sent, sent_req = [], False
 
     async def receive() -> dict[str, Any]:
@@ -120,6 +127,8 @@ async def test_v450_boot_summary_gzip_and_static_cache(tmp_path: Path, monkeypat
         assert handled and st in (401, 403), f"{ep} should fail closed, got {st}"
 
     auth_hdrs = [(b"x-nexus-passphrase", env["pass"].encode("utf-8")), (b"accept-encoding", b"gzip")]
+    handled_unapp, st_unapp, _, raw_unapp = await _call_asgi("/web/api/stats/summary", headers=auth_hdrs, client=("198.51.100.42", 50000))
+    assert handled_unapp and st_unapp == 403 and json.loads(raw_unapp.decode("utf-8")).get("code") == "RECOVERY_IP_NOT_ALLOWED"
     for ep in ("/web/api/stats/summary", "/web/api/boot"):
         t0 = time.monotonic()
         handled, st, hdrs, raw_body = await _call_asgi(ep, headers=auth_hdrs)
@@ -142,13 +151,13 @@ async def test_v450_boot_summary_gzip_and_static_cache(tmp_path: Path, monkeypat
         assert handled and st == 200 and json.loads(gzip.decompress(raw_body).decode("utf-8")).get("ok") is True
 
     for asset_path in ("/web/gallery_page.css", "/web/v9/v9_app.js"):
-        handled, st, hdrs, _ = await _call_asgi(asset_path, raw_qs="v=4.9.2", headers=[(b"accept-encoding", b"gzip")])
+        handled, st, hdrs, _ = await _call_asgi(asset_path, raw_qs="v=4.9.3", headers=[(b"accept-encoding", b"gzip")])
         assert handled and st == 200
         etag = hdrs.get("etag", "")
         assert etag.startswith('"') and etag.endswith('"') and not etag.startswith("W/")
         assert hdrs.get("cache-control", "").startswith("public, max-age=86400")
         assert hdrs.get("content-encoding") == "gzip" and "accept-encoding" in hdrs.get("vary", "").lower()
-        _, st304, _, body304 = await _call_asgi(asset_path, raw_qs="v=4.9.2", headers=[(b"if-none-match", etag.encode("ascii"))])
+        _, st304, _, body304 = await _call_asgi(asset_path, raw_qs="v=4.9.3", headers=[(b"if-none-match", etag.encode("ascii"))])
         assert st304 == 304 and body304 == b""
 
     for html_ep in ("/web", "/web/v9"):

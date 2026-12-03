@@ -18,6 +18,7 @@ import agy_nexus.config as cfg
 from agy_nexus.config import SESSION_STATE
 from agy_nexus.media import MEDIA_TTL_SECONDS, _resolve_scope_base_dir, discover_visual_buckets, get_overwatch_base_url
 from agy_nexus.media_discovery import read_image_dimensions_fast
+from agy_nexus.recovery_auth import derive_media_hmac_key
 from agy_nexus.sessions import _load_projects_map, pick_primary_workspace_uri, resolve_canonical_project_for_workspace
 from agy_nexus.uploads import validate_conv_id
 from agy_nexus.verified_urls import describe_verified_url, extract_verified_urls_for_session
@@ -50,7 +51,7 @@ def _safe_json_for_script(payload: dict[str, Any]) -> str:
 
 def compute_gallery_hmac(exp_ts: int, conv_id: str, pass_hash: str | None = None) -> str:
     """Compute domain-separated 32-char lowercase hex HMAC-SHA256 for /web/gallery/ links."""
-    secret_hex = (pass_hash if pass_hash is not None else cfg.PASS_HASH) or "default-unconfigured-hash"
+    secret_hex = derive_media_hmac_key(pass_hash) or "default-unconfigured-hash"
     clean_cid = (conv_id or "").strip()
     msg = f"gallery-v1:{int(exp_ts)}:{clean_cid}".encode("utf-8")
     return hmac.new(secret_hex.encode("utf-8"), msg, hashlib.sha256).hexdigest()[:32].lower()
@@ -90,7 +91,7 @@ def verify_and_resolve_gallery(req_path: str) -> tuple[str, int, str]:
         return "", 403, "Invalid or expired gallery link."
 
     conv_id = urllib.parse.unquote(raw_cid).strip()
-    if not validate_conv_id(conv_id) or not cfg.PASS_HASH or not supplied_sig:
+    if not validate_conv_id(conv_id) or not derive_media_hmac_key() or not supplied_sig:
         return "", 403, "Invalid or expired gallery link."
 
     expected_sig = compute_gallery_hmac(exp_ts, conv_id)

@@ -2,12 +2,15 @@
 """Regression tests for agy-praxis-mcp doorway & repo-prefixed incremental handoff queue (v2.8.0)."""
 from __future__ import annotations
 
+from contextlib import contextmanager
+import copy
 import hashlib
 import json
 from pathlib import Path
 import shutil
 import sys
 import tempfile
+from typing import Any, Iterator
 
 PKG_ROOT = Path(__file__).resolve().parents[1]
 SRC_DIR = PKG_ROOT / "src"
@@ -18,6 +21,7 @@ import agy_nexus.config as cfg
 import agy_nexus.handoff as handoff_mod
 from agy_nexus.handoff import send_handoff_and_resume
 from agy_nexus.routing import _resolve_session_identifier
+import agy_nexus.session_leases as session_leases
 from agy_nexus.session_tree import build_project_session_tree
 from agy_nexus.stats_series import build_series_and_project_hierarchy
 from agy_nexus.tools_praxis import (
@@ -29,28 +33,109 @@ from agy_nexus.tools_praxis import (
 from agy_nexus.workspace import _resolve_and_read_files
 
 
+@contextmanager
+def _isolated_queue_env(tmp_root: Path) -> Iterator[Path]:
+    """Snapshot and isolate all agy_nexus path globals, PASS_HASH, _post_bridge, and SESSION_STATE."""
+    data_dir = tmp_root / "data"
+    bg_dir = tmp_root / "bg"
+    brain_dir = data_dir / "brain"
+    presence_dir = data_dir / "presence"
+    cfg_dir = tmp_root / "config"
+    ws_dir = tmp_root / "ws"
+    proj_dir = ws_dir / "projects"
+    wb_dir = ws_dir / "workbooks"
+    cfg_ws_dir = ws_dir / "configuration"
+    for d in (bg_dir, brain_dir, presence_dir, cfg_dir / "projects", proj_dir, wb_dir, cfg_ws_dir):
+        d.mkdir(parents=True, exist_ok=True)
+
+    attrs: dict[str, Path] = {
+        "AGY_DATA_DIR": data_dir,
+        "AGY_BRAIN_DIR": brain_dir,
+        "AGY_BG_DIR": bg_dir,
+        "AGY_DB_FILE": data_dir / "conversation_summaries.db",
+        "AGY_PRESENCE_DIR": presence_dir,
+        "AGY_CONFIG_DIR": cfg_dir,
+        "AGY_WORKSPACE_DIR": ws_dir,
+        "AGY_PROJECTS_DIR": proj_dir,
+        "AGY_WORKBOOKS_DIR": wb_dir,
+        "AGY_CONFIGURATION_DIR": cfg_ws_dir,
+        "AGY_GITLAB_DIR": proj_dir,
+        "STATE_FILE": bg_dir / "session_state.json",
+    }
+    saved_mods: list[tuple[Any, str, Any]] = []
+    for mod_name, mod in list(sys.modules.items()):
+        if mod_name.startswith("agy_nexus.") and mod is not None:
+            for k, v in attrs.items():
+                if hasattr(mod, k):
+                    saved_mods.append((mod, k, getattr(mod, k)))
+                    setattr(mod, k, v)
+
+    orig_hash = cfg.PASS_HASH
+    orig_post = handoff_mod._post_bridge
+    orig_state = copy.deepcopy(cfg.SESSION_STATE)
+    cfg.PASS_HASH = ""
+    cfg.SESSION_STATE.clear()
+    cfg.SESSION_STATE.update({
+        "unlocked_at": 0.0,
+        "selected_session": "",
+        "selected_workspace": "",
+        "selected_workspace_uris": [],
+        "selected_project": "",
+        "active_contexts": {},
+        "pinned_calls": 0,
+        "auto_resolved_calls": 0,
+        "session_index_map": {},
+        "session_workspace_map": {},
+        "session_workspace_uris_map": {},
+        "session_project_map": {},
+        "session_title_map": {},
+    })
+    try:
+        yield tmp_root
+    finally:
+        shutil.rmtree(brain_dir, ignore_errors=True)
+        for mod, k, old_v in reversed(saved_mods):
+            setattr(mod, k, old_v)
+        handoff_mod._post_bridge = orig_post
+        cfg.PASS_HASH = orig_hash
+        cfg.SESSION_STATE.clear()
+        cfg.SESSION_STATE.update(orig_state)
+
+
 def test_repo_prefixed_incremental_queue_and_supersede() -> None:
     assert praxis_mcp.name == "agy-praxis-mcp"
     phrase = "Praxis Queue 2026!"
-    orig_hash = cfg.PASS_HASH
-    orig_bg = cfg.AGY_BG_DIR
-    orig_brain = cfg.AGY_BRAIN_DIR
-    cfg.PASS_HASH = hashlib.sha256(b"praxisqueue2026").hexdigest()
 
     with tempfile.TemporaryDirectory() as tmp_root_str:
-        tmp_root = Path(tmp_root_str)
-        cfg.AGY_BG_DIR = tmp_root / "bg"
-        cfg.AGY_BRAIN_DIR = tmp_root / "brain"
-        cfg.AGY_BG_DIR.mkdir(parents=True, exist_ok=True)
-        cfg.AGY_BRAIN_DIR.mkdir(parents=True, exist_ok=True)
-        try:
+        with _isolated_queue_env(Path(tmp_root_str)):
+            cfg.PASS_HASH = hashlib.sha256(b"praxisqueue2026").hexdigest()
+            # 0. Legacy passphrase without nxl_ lease_token must fail closed with LEASE_REQUIRED
+            legacy_blk = json.loads(
+                send_handoff_and_resume(
+                    research_markdown="# 4-Surface Perceptual Heatmap\n\nLegacy passphrase rejected.",
+                    repo_hint="quiet-ui-skills",
+                    resume_headless=False,
+                    spoken_passphrase=phrase,
+                )
+            )
+            assert legacy_blk["ok"] is False and legacy_blk["status"] == "LEASE_REQUIRED"
+
+            lease_quiet = session_leases.issue_session_lease(
+                cfg.AGY_BG_DIR, project_id="quiet-ui-skills", project_name="quiet-ui-skills",
+                session_id="quiet-seed-01", scope="read_handoff",
+            )["token"]
+            lease_oaw = session_leases.issue_session_lease(
+                cfg.AGY_BG_DIR, project_id="oaw-core", project_name="oaw-core",
+                session_id="oaw-seed-01", scope="read_handoff",
+            )["token"]
+
             # 1. Stage two distinct topics for quiet-ui-skills (no session ID -> brand-new chats!)
             r1 = json.loads(
                 send_handoff_and_resume(
                     research_markdown="# 4-Surface Perceptual Heatmap\n\nImplement OKLCH multi-hue sequential ramp.",
                     repo_hint="quiet-ui-skills",
                     resume_headless=False,
-                    spoken_passphrase=phrase,
+                    lease_token=lease_quiet,
                 )
             )
             assert r1["ok"] is True
@@ -62,7 +147,7 @@ def test_repo_prefixed_incremental_queue_and_supersede() -> None:
                     research_markdown="# Hierarchical Tree Handoff Rows\n\nAdd staged/in-work rows under project cards.",
                     repo_hint="quiet-ui-skills",
                     resume_headless=False,
-                    spoken_passphrase=phrase,
+                    lease_token=lease_quiet,
                 )
             )
             assert r2["ok"] is True
@@ -80,7 +165,7 @@ def test_repo_prefixed_incremental_queue_and_supersede() -> None:
                     research_markdown="# OAW Core State Machine\n\nRefactor worker queue.",
                     repo_hint="oaw-core",
                     resume_headless=False,
-                    spoken_passphrase=phrase,
+                    lease_token=lease_oaw,
                 )
             )
             assert r_other["handoff_id"] == "oaw-core-01"
@@ -91,7 +176,7 @@ def test_repo_prefixed_incremental_queue_and_supersede() -> None:
                     research_markdown="# 4-Surface Perceptual Heatmap\n\nUpdated spec with Dark Paper gold peak.",
                     repo_hint="quiet-ui-skills",
                     resume_headless=False,
-                    spoken_passphrase=phrase,
+                    lease_token=lease_quiet,
                 )
             )
             assert r3["handoff_id"] == "quiet-ui-skills-03"
@@ -108,43 +193,45 @@ def test_repo_prefixed_incremental_queue_and_supersede() -> None:
             # Claiming a SUPERSEDED ticket without force=True must fail cleanly
             sup_claim = json.loads(praxis_claim_handoff(handoff_id="quiet-ui-skills-01", workspace="/home/dev/workspaces/quiet-ui-skills"))
             assert sup_claim["ok"] is False and sup_claim["status"] == "SUPERSEDED"
-        finally:
-            cfg.PASS_HASH = orig_hash
-            cfg.AGY_BG_DIR = orig_bg
-            cfg.AGY_BRAIN_DIR = orig_brain
 
 
 def test_ide_disambiguation_claim_and_cross_repo_resume_isolation() -> None:
-    phrase = "Praxis Claim 2026!"
-    orig_hash = cfg.PASS_HASH
-    orig_bg = cfg.AGY_BG_DIR
-    orig_brain = cfg.AGY_BRAIN_DIR
-    orig_post = handoff_mod._post_bridge
-    cfg.PASS_HASH = hashlib.sha256(b"praxisclaim2026").hexdigest()
-
     with tempfile.TemporaryDirectory() as tmp_root_str:
         tmp_root = Path(tmp_root_str)
-        cfg.AGY_BG_DIR = tmp_root / "bg"
-        cfg.AGY_BRAIN_DIR = tmp_root / "brain"
-        cfg.AGY_BG_DIR.mkdir(parents=True, exist_ok=True)
-        cfg.AGY_BRAIN_DIR.mkdir(parents=True, exist_ok=True)
-        other_cid = "88888888-1111-2222-3333-444444444444"
-        (cfg.AGY_BRAIN_DIR / other_cid).mkdir(parents=True, exist_ok=True)
-        cfg.SESSION_STATE["session_workspace_map"][other_cid] = "/home/dev/workspaces/unrelated-service"
-        cfg.SESSION_STATE["session_title_map"][other_cid] = "Unrelated Service Audit"
-        try:
-            send_handoff_and_resume(
-                research_markdown="# Spec Alpha\n\nAlpha acceptance criteria.",
-                repo_hint="quiet-ui-skills",
-                resume_headless=False,
-                spoken_passphrase=phrase,
+        with _isolated_queue_env(tmp_root):
+            cfg.PASS_HASH = hashlib.sha256(b"praxisclaim2026").hexdigest()
+            other_cid = "88888888-1111-2222-3333-444444444444"
+            (cfg.AGY_BRAIN_DIR / other_cid).mkdir(parents=True, exist_ok=True)
+            cfg.SESSION_STATE["session_workspace_map"][other_cid] = "/home/dev/workspaces/unrelated-service"
+            cfg.SESSION_STATE["session_title_map"][other_cid] = "Unrelated Service Audit"
+
+            lease_quiet = session_leases.issue_session_lease(
+                cfg.AGY_BG_DIR, project_id="quiet-ui-skills", project_name="quiet-ui-skills",
+                session_id="quiet-seed-01", scope="read_handoff",
+            )["token"]
+            lease_other = session_leases.issue_session_lease(
+                cfg.AGY_BG_DIR, project_id="unrelated-service", project_name="unrelated-service",
+                session_id=other_cid, scope="read_handoff",
+            )["token"]
+
+            s1 = json.loads(
+                send_handoff_and_resume(
+                    research_markdown="# Spec Alpha\n\nAlpha acceptance criteria.",
+                    repo_hint="quiet-ui-skills",
+                    resume_headless=False,
+                    lease_token=lease_quiet,
+                )
             )
-            send_handoff_and_resume(
-                research_markdown="# Spec Beta\n\nBeta acceptance criteria.",
-                repo_hint="quiet-ui-skills",
-                resume_headless=False,
-                spoken_passphrase=phrase,
+            assert s1["ok"] is True
+            s2 = json.loads(
+                send_handoff_and_resume(
+                    research_markdown="# Spec Beta\n\nBeta acceptance criteria.",
+                    repo_hint="quiet-ui-skills",
+                    resume_headless=False,
+                    lease_token=lease_quiet,
+                )
             )
+            assert s2["ok"] is True
 
             # 1. Cross-repo RESUME_STAGED isolation (both implicit and explicit handoff_id)
             cross_res = json.loads(
@@ -152,7 +239,7 @@ def test_ide_disambiguation_claim_and_cross_repo_resume_isolation() -> None:
                     research_markdown="RESUME_STAGED",
                     session_identifier=other_cid,
                     resume_headless=False,
-                    spoken_passphrase=phrase,
+                    lease_token=lease_other,
                 )
             )
             assert cross_res["ok"] is False and cross_res["status"] == "NO_STAGED_HANDOFF_FOR_REPO"
@@ -162,10 +249,10 @@ def test_ide_disambiguation_claim_and_cross_repo_resume_isolation() -> None:
                     research_markdown="RESUME_STAGED:quiet-ui-skills-01",
                     session_identifier=other_cid,
                     resume_headless=False,
-                    spoken_passphrase=phrase,
+                    lease_token=lease_other,
                 )
             )
-            assert cross_explicit["ok"] is False and cross_explicit["status"] == "NO_STAGED_HANDOFF_FOR_REPO"
+            assert cross_explicit["ok"] is False and cross_explicit["status"] == "LEASE_SCOPE_MISMATCH"
 
             # 2. Ambiguous claim when 2 unclaimed tickets exist for the same workspace and no handoff_id is given
             ambig = json.loads(praxis_claim_handoff(workspace="/home/dev/workspaces/quiet-ui-skills"))
@@ -222,36 +309,25 @@ def test_ide_disambiguation_claim_and_cross_repo_resume_isolation() -> None:
             quiet_ws_dir.mkdir(parents=True, exist_ok=True)
             v_res = _resolve_and_read_files("praxis:handoffs", ws=quiet_ws_dir, session_dir=None)
             assert "error" not in v_res and "quiet-ui-skills-02" in v_res.get("content", "")
-        finally:
-            cfg.SESSION_STATE["session_workspace_map"].pop(other_cid, None)
-            cfg.SESSION_STATE["session_title_map"].pop(other_cid, None)
-            shutil.rmtree(cfg.AGY_BRAIN_DIR, ignore_errors=True)
-            handoff_mod._post_bridge = orig_post
-            cfg.PASS_HASH = orig_hash
-            cfg.AGY_BG_DIR = orig_bg
-            cfg.AGY_BRAIN_DIR = orig_brain
 
 
 def test_dashboard_hierarchy_tree_includes_zero_session_staged_handoffs() -> None:
-    phrase = "Hierarchy Tree 2026!"
-    orig_hash = cfg.PASS_HASH
-    orig_bg = cfg.AGY_BG_DIR
-    orig_brain = cfg.AGY_BRAIN_DIR
-    cfg.PASS_HASH = hashlib.sha256(b"hierarchytree2026").hexdigest()
-
     with tempfile.TemporaryDirectory() as tmp_root_str:
-        tmp_root = Path(tmp_root_str)
-        cfg.AGY_BG_DIR = tmp_root / "bg"
-        cfg.AGY_BRAIN_DIR = tmp_root / "brain"
-        cfg.AGY_BG_DIR.mkdir(parents=True, exist_ok=True)
-        cfg.AGY_BRAIN_DIR.mkdir(parents=True, exist_ok=True)
-        try:
-            send_handoff_and_resume(
-                research_markdown="# Brand New Repo Spec\n\nZero prior IDE sessions exist yet.",
-                repo_hint="brand-new-widget-repo",
-                resume_headless=False,
-                spoken_passphrase=phrase,
+        with _isolated_queue_env(Path(tmp_root_str)):
+            cfg.PASS_HASH = hashlib.sha256(b"hierarchytree2026").hexdigest()
+            lease_widget = session_leases.issue_session_lease(
+                cfg.AGY_BG_DIR, project_id="brand-new-widget-repo", project_name="brand-new-widget-repo",
+                session_id="widget-seed-01", scope="read_handoff",
+            )["token"]
+            staged = json.loads(
+                send_handoff_and_resume(
+                    research_markdown="# Brand New Repo Spec\n\nZero prior IDE sessions exist yet.",
+                    repo_hint="brand-new-widget-repo",
+                    resume_headless=False,
+                    lease_token=lease_widget,
+                )
             )
+            assert staged["ok"] is True
             tree = build_project_session_tree(limit=20)
             proj_names = {p["project_name"]: p for p in tree["projects"]}
             assert "brand-new-widget-repo" in proj_names
@@ -284,20 +360,10 @@ def test_dashboard_hierarchy_tree_includes_zero_session_staged_handoffs() -> Non
             by_name = {p["project_name"]: p for p in all_h_projs}
             assert "brand-new-widget-repo" in by_name
             assert by_name["brand-new-widget-repo"]["staged_count"] == 1
-        finally:
-            cfg.PASS_HASH = orig_hash
-            cfg.AGY_BG_DIR = orig_bg
-            cfg.AGY_BRAIN_DIR = orig_brain
 
 
 if __name__ == "__main__":
-    _orig_state = cfg.STATE_FILE
-    with tempfile.TemporaryDirectory() as _tmp_state:
-        cfg.STATE_FILE = Path(_tmp_state) / "session_state.json"
-        try:
-            test_repo_prefixed_incremental_queue_and_supersede()
-            test_ide_disambiguation_claim_and_cross_repo_resume_isolation()
-            test_dashboard_hierarchy_tree_includes_zero_session_staged_handoffs()
-        finally:
-            cfg.STATE_FILE = _orig_state
+    test_repo_prefixed_incremental_queue_and_supersede()
+    test_ide_disambiguation_claim_and_cross_repo_resume_isolation()
+    test_dashboard_hierarchy_tree_includes_zero_session_staged_handoffs()
     print("[✓] All agy-praxis-mcp & repo-prefixed handoff queue tests PASSED!")

@@ -335,12 +335,12 @@ def _render_token_svg(
 
 def _build_architecture_svgs() -> tuple[str, str]:
     doorway_svg = _render_token_svg(
-        "Two-Doorway Setup, Passkeys & Scoped Leases", "--accent-primary", "arch",
+        "Two-Doorway Setup, Lease-Only MCP & Passkeys", "--accent-primary", "arch",
         [
             (22, 54, 210, 96, "--bg-elevated", "--border-strong", ["Gemini Web & Mobile", "/{PATH_SECRET}/mcp", "Remote HTTPS Doorway", "ag-bridge-mcp (:8765)"]),
             (22, 172, 210, 96, "--bg-elevated", "--border-strong", ["Antigravity IDE & CLI", "/praxis/{TOKEN}/mcp", "Local LAN / --stdio Mode", "403 Proxy & Origin Guard"]),
-            (296, 54, 268, 96, "--bg-surface", "--accent-primary", ["Passphrase, Passkeys & Leases", "PASS_HASH + WebAuthn Passkeys", "TTL_SECONDS=1800 (min 300s)", "1:1:1 nxl_ Scoped Leases"]),
-            (296, 172, 268, 96, "--bg-surface", "--status-ok", ["Local Code Index & Handoffs", "polyglot_map / outline / search", "<repo-slug>-NN Queue", "No Passphrase on LAN"]),
+            (296, 54, 268, 96, "--bg-surface", "--accent-primary", ["Lease-Only MCP & Passkeys", "nxl_ 1:1:1 Leases (4-Char Code)", "1h/4h/8h/12h · 15m–2h Revisit", "Passkeys + IP-Gated Recovery"]),
+            (296, 172, 268, 96, "--bg-surface", "--status-ok", ["Local Code Index & Handoffs", "polyglot_map / outline / search", "<repo-slug>-NN Queue", "LAN-Only · Zero Lease Needed"]),
             (628, 54, 230, 214, "--bg-elevated", "--border-strong", ["Workstation & Host Companion", "127.0.0.1:8098", "60s probe_quota + agentapi", "< 20 KB wire cap", "7-Day /web/media/ & /web"]),
         ],
         [(232, 102, 294, 102, "p"), (232, 220, 294, 220, "ok"), (564, 102, 626, 102, "p"), (564, 220, 626, 220, "ok")],
@@ -373,8 +373,8 @@ def _build_common_terms_chapter(used_ids: set[str]) -> dict[str, Any]:
         "| Term | Technical Equivalent | What It Means in Practice |",
         "| :--- | :--- | :--- |",
         "| **Two-Doorway Setup** | `ag-bridge-mcp` + `agy-praxis-mcp` | Separates the remote HTTPS doorway (`/{PATH_SECRET}/mcp` for phone/web Gemini) from the local LAN-only IDE doorway (`/praxis/{PRAXIS_MCP_TOKEN}/mcp` and `--stdio`), blocking proxy headers with `403`. |",
-        "| **Passphrase Lock & Passkeys** | `TTL_SECONDS=1800` + `PASS_HASH` + WebAuthn | Protects private files, git diffs, and transcripts with a SHA-256 voice-normalized passphrase or WebAuthn passkeys (`300s` floor, `1800s` default) that re-lock automatically on idle. |",
-        "| **Scoped Session Leases** | `1:1:1` `nxl_` token leases | Issues short-lived `1:1:1` `nxl_` leases bound to one project and chat, approved via a 4-character match code in Studio and revocable individually or via **Lock All Leases**. |",
+        "| **Passkeys & IP-Gated Recovery** | WebAuthn + `AGY_RECOVERY_ALLOWED_IPS` | Secures `/web` with one-tap WebAuthn Passkeys (`HttpOnly; SameSite=Strict` cookies, `Vary: Accept-Encoding, Cookie`), omitting password forms externally while allowing `AGY_RECOVERY_PASSWORD` only from allowlisted IPs (`403 RECOVERY_IP_NOT_ALLOWED` otherwise). |",
+        "| **100% Lease-Only MCP** | `nxl_` `1:1:1` leases (`read_only` / `read_handoff`) | Replaces global passphrases with per-chat `nxl_` leases (`chat_label`, 4-character approval, `1h/4h/8h/12h` max, `15m/30m/1h/2h` idle revisit), scoping `polyglot:search`, Relay, and session trees to the home project while scrubbing `nxl_` tokens from outputs. |",
         "| **Live Quota & Burndown** | `5h` & `7d` `% Left` + Gemini API Budget | Tracks remaining `5h` and `7d` pool capacity (`100%` -> `0%`) with `OK`, `LOW`, and `Standby` states, `resets in ...` countdowns, and `$5/$20/$70` Gemini API Budget tiers. |",
         "| **Host Quota Poller** | `127.0.0.1:8098` `agentapi` `probe_quota` | Polls live Gemini and Partner pool headroom (`remaining_pct`, reset countdowns, and active tier) every `60s` via the Host Companion `probe_quota` and `agentapi` bridge. |",
         "| **Caliper Share Bars & Carets** | `▾` `5h` filled & `△` `7d` hollow carets | Caliper bars mark pool share across models and projects with downward filled `▾` carets for `5h` share and upward hollow `△` carets for `7d` share. |",
@@ -386,13 +386,13 @@ def _build_common_terms_chapter(used_ids: set[str]) -> dict[str, Any]:
         "| **Portfolio Header Switcher** | `46px` `.oaw-topbar` across all 3 routes | Sticky top bar with `OAW Projects`, two-stage `Antigravity Nexus` dropdown, `Overview`/`Demo`/`Docs` underline tabs, 9-dot pillar switcher, and `@FrankXLT` 4-theme menu. |",
         "| **Search Topics** | Live `#docsSearchInput` & 14 registry tags | Instant client-side keyword filtering across every doc chapter on `./docs/` plus 14 curated GitHub and MCP Registry discovery topics. |", "",
         "> [!TIP]",
-        "> Jump straight to [Architecture](#doc-architecture) for visual diagrams of both doorways and quota pools, or [Deployment](#doc-deployment) to configure `TTL_SECONDS=1800`.",
+        "> Jump straight to [Architecture](#doc-architecture) for visual diagrams of both doorways and quota pools, or [Deployment](#doc-deployment) to configure `AGY_RECOVERY_ALLOWED_IPS` and Passkeys.",
     ])
     body_html = markdown_to_html(md, source_rel="docs/GUIDE.md", used_ids=used_ids, skip_top_h1=False)
     return _make_chapter(
         "common-terms", "Common Terms", "Core Concepts",
-        "Everyday definitions for Two-Doorway Setup, Passphrase Lock & Passkeys, Scoped Session Leases, Live Quota & Burndown, Host Quota Poller, Caliper Share Bars & Carets, Range Whiskers, Waves & Launch Cards, Clean-Seam Rollover, Pool Split & Gemini API Budget, Relay Room, Portfolio Header Switcher, and Search Topics.",
-        ["Two-Doorway Setup", "Passphrase Lock & Passkeys", "Scoped Session Leases", "Live Quota & Burndown", "Host Quota Poller", "Caliper Share Bars & Carets", "Range Whiskers", "Waves & Launch Cards", "Clean-Seam Rollover", "Pool Split & Gemini API Budget", "Relay Room", "Portfolio Header Switcher", "Search Topics", "PASS_HASH"],
+        "Everyday definitions for Two-Doorway Setup, Passkeys & IP-Gated Recovery, 100% Lease-Only MCP, Live Quota & Burndown, Host Quota Poller, Caliper Share Bars & Carets, Range Whiskers, Waves & Launch Cards, Clean-Seam Rollover, Pool Split & Gemini API Budget, Relay Room, Portfolio Header Switcher, and Search Topics.",
+        ["Two-Doorway Setup", "Passkeys & IP-Gated Recovery", "100% Lease-Only MCP", "nxl_ leases", "AGY_RECOVERY_ALLOWED_IPS", "Live Quota & Burndown", "Host Quota Poller", "Caliper Share Bars & Carets", "Range Whiskers", "Waves & Launch Cards", "Clean-Seam Rollover", "Pool Split & Gemini API Budget", "Relay Room", "Portfolio Header Switcher", "Search Topics"],
         body_html,
     )
 
@@ -401,8 +401,8 @@ def _build_architecture_chapter(used_ids: set[str]) -> dict[str, Any]:
     doorway_svg, routing_svg = _build_architecture_svgs()
     intro_md = (
         "AGY-Nexus MCP splits remote control from local IDE indexing so neither surface carries unnecessary risk or token overhead.\n\n"
-        "## Two-Doorway Isolation & Passphrase Deadbolt\n"
-        "- **External Doorway (`ag-bridge-mcp`)**: Accepts stateless Streamable HTTP calls on `/{PATH_SECRET}/mcp` behind a 12-character subdomain hash and enforces `PASS_HASH`, WebAuthn Passkeys, and `1:1:1` `nxl_` scoped session leases before private reads or handoffs execute.\n"
+        "## Two-Doorway Isolation & Lease-Only MCP\n"
+        "- **External Doorway (`ag-bridge-mcp`)**: Accepts stateless Streamable HTTP calls on `/{PATH_SECRET}/mcp` behind a 12-character subdomain hash and enforces **100% Lease-Only MCP** (`nxl_` per-chat `1:1:1` leases with `read_only` or `read_handoff` scope, `chat_label`, `1h/4h/8h/12h` max duration, and `15m/30m/1h/2h` idle revisit windows). `/web` uses WebAuthn Passkeys (`HttpOnly; SameSite=Strict` cookies, `Vary: Accept-Encoding, Cookie`) and restricts `AGY_RECOVERY_PASSWORD` to `AGY_RECOVERY_ALLOWED_IPS` (`403 RECOVERY_IP_NOT_ALLOWED` elsewhere).\n"
         "- **Internal IDE Doorway (`agy-praxis-mcp`)**: Serves `polyglot_map`, `polyglot_search`, `polyglot_outline`, and `<repo-slug>-NN` handoff queues locally on `/praxis/{PRAXIS_MCP_TOKEN}/mcp` or `--stdio`, rejecting reverse-proxy headers and browser origins with `403`.\n"
         "- **Host Companion (`127.0.0.1:8098`)**: Bridges Antigravity Language Server discovery, `60s` `probe_quota` polling, `CreateProject` RPC, and `agentapi` wakeups behind `X-Bridge-Token`."
     )
@@ -414,14 +414,14 @@ def _build_architecture_chapter(used_ids: set[str]) -> dict[str, Any]:
     )
     full_html = "\n".join([
         markdown_to_html(intro_md, source_rel="docs/HOW_IT_IS_BUILT.md", used_ids=used_ids, skip_top_h1=False),
-        f'<figure class="doc-diagram-frame">{doorway_svg}<figcaption>Two-Doorway Setup, Passkeys &amp; Scoped Leases</figcaption></figure>',
+        f'<figure class="doc-diagram-frame">{doorway_svg}<figcaption>Two-Doorway Setup, Lease-Only MCP &amp; Passkeys</figcaption></figure>',
         markdown_to_html(routing_md, source_rel="docs/HOW_IT_IS_BUILT.md", used_ids=used_ids, skip_top_h1=False),
         f'<figure class="doc-diagram-frame">{routing_svg}<figcaption>Dual-Pool Quota &amp; Model Routing Check</figcaption></figure>',
     ])
     return _make_chapter(
         "architecture", "Architecture & Data Flow", "How It Works",
-        "Visual tour of the Two-Doorway Setup, Passkeys & Scoped Leases, Live Quota & Burndown gauges, and Model Routing Check.",
-        ["architecture", "two-doorway", "praxis", "passphrase", "passkeys", "leases", "routing", "quota", "dual-pool", "svg"],
+        "Visual tour of the Two-Doorway Setup, Lease-Only MCP & Passkeys, Live Quota & Burndown gauges, and Model Routing Check.",
+        ["architecture", "two-doorway", "praxis", "lease-only", "nxl_", "passkeys", "recovery-ip", "routing", "quota", "dual-pool", "svg"],
         full_html,
     )
 
@@ -439,8 +439,8 @@ def _build_changelog_chapter(repo_root: Path, used_ids: set[str]) -> dict[str, A
     ]
     return _make_chapter(
         "changelog", "Changelog & Quiet UI Field Report", "Release & History",
-        "Full release history (v1.0.0 through v4.9.2) alongside the Quiet UI v9.3.0 visual grammar and production parity report.",
-        ["changelog", "v4.9.2", "quiet ui", "field report", "archive", "release notes"],
+        "Full release history (v1.0.0 through v4.9.3) alongside the Quiet UI v9.3.0 visual grammar and production parity report.",
+        ["changelog", "v4.9.3", "quiet ui", "field report", "archive", "release notes"],
         "\n<hr />\n".join(parts),
     )
 
@@ -460,11 +460,11 @@ def build_docs_data(repo_root: Path, version: str) -> dict[str, Any]:
     }
     specs: list[Any] = [
         ("overview", "Project Overview", "Getting Started", "README.md", ["overview", "stdio", "mcp", "bridge", "agplv3"], "Three everyday payoffs, container quickstart, 28 MCP tools, and live Studio preview."),
-        ("quickstart", "Quickstart & Reference Guide", "Getting Started", "docs/GUIDE.md", ["quickstart", "guide", "PASS_HASH", "TTL_SECONDS", "routing"], "Everyday quickstart introduction, doorway selection table, and first-time verification checks."),
+        ("quickstart", "Quickstart & Reference Guide", "Getting Started", "docs/GUIDE.md", ["quickstart", "guide", "nxl_ lease", "passkeys", "AGY_RECOVERY_ALLOWED_IPS", "routing"], "Everyday quickstart introduction, doorway selection table, and first-time verification checks."),
         _build_common_terms_chapter,
         _build_architecture_chapter,
         ("how-it-is-built", "How It Is Built", "How It Works", "docs/HOW_IT_IS_BUILT.md", ["internals", "wire budget", "polyglot", "sqlite", "hmac", "praxis"], "Modular <=500L layout, BridgeCompatMiddleware, <20 KB compaction, and 13-agent routing."),
-        ("deployment", "Setup & Deployment", "Operations & Reference", "docs/DEPLOYMENT.md", ["docker", "systemd", "nginx", "cloudflare", "172.17.0.1", "init_secrets"], "Secrets setup, host companion service, Docker/systemd, reverse proxy headers, and GHCR --stdio."),
+        ("deployment", "Setup & Deployment", "Operations & Reference", "docs/DEPLOYMENT.md", ["docker", "systemd", "nginx", "cloudflare", "172.17.0.1", "init_secrets", "AGY_RECOVERY_ALLOWED_IPS", "AGY_TRUSTED_PROXIES"], "Secrets setup, IP-gated recovery, host companion service, Docker/systemd, reverse proxy headers, and GHCR --stdio."),
         ("pricing", "Price Book & Rate History", "Operations & Reference", "docs/PRICING_HISTORY.md", ["pricing", "tiers", "ultra", "pro", "plus", "rate epochs"], "Official subscription tiers and effective-dated API rate epochs from the two-file Price Book."),
         ("workflows", "Workflows & Operational Baseline", "Operations & Reference", "docs/WORKFLOWS.md", ["workflows", "WF-01", "handoff", "catalog", "ci", "oidc"], "End-to-end user journeys WF-01 through WF-11 from mobile voice check-ins to release closeout."),
         ("discoverability", "Discoverability & Release Metadata", "Release & History", "docs/DISCOVERABILITY.md", ["topics", "registry", "server.json", "social preview", "metadata"], "Repository summary, 14 GitHub search topics, registry URLs, and manifest alignment checklist."),

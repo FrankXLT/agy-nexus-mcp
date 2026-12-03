@@ -7,7 +7,7 @@ Repository-wide invariants, security boundaries, and multi-agent routing rules f
 | Path | Role |
 | :--- | :--- |
 | `ag_bridge.py` | 75-line backward-compatible root entrypoint shim re-exporting `src/agy_nexus/` |
-| `src/agy_nexus/` | Modular FastMCP server (`Nexus` + local `Praxis`), Deadbolt, Polyglot index, telemetry, Relay, and web routes |
+| `src/agy_nexus/` | Modular FastMCP server (`Nexus` + local `Praxis`), Lease-Only MCP Gate, Polyglot index, telemetry, Relay, and web routes |
 | `host_bridge/` | Authenticated `:8098` Host Companion (`agy_host_bridge`, `project_manager`, `bridge_security`) |
 | `web/` | Quiet UI 4-theme Analytics & 2-Pane Workspace PWA, `/web/gallery/`, Relay (`web/v9/`), `sw.js`, and `web/site/` |
 | `docs/` | Architecture, deployment, workflows, pricing history, and `docs/FEATURE_SPEC_TEMPLATE.md` |
@@ -25,8 +25,9 @@ Repository-wide invariants, security boundaries, and multi-agent routing rules f
 ## 3. Security & Container Safety Invariants
 
 - **Zero Hardcoded Secrets & Paths**: Never commit `PATH_SECRET`, `PRAXIS_MCP_TOKEN`, `POLYGLOT_MCP_TOKEN`, `PASS_HASH`, `HOST_BRIDGE_TOKEN`, `SUBDOMAIN_HASH`, API tokens, personal hostnames, private LAN IPs, real domains, or local username paths. Load runtime secrets strictly from `AG_BRIDGE_ENV_FILE` (`~/.config/ag-bridge-mcp/secrets.env`, `0600`).
-- **Deadbolt Auth**: Every `agy-nexus-mcp` tool reading or mutating session/workspace state must check `if not is_unlocked() and not try_inline_unlock(spoken_passphrase): return LOCKED_RESPONSE`.
+- **Lease-Only MCP Gate**: All 14 private `agy-nexus-mcp` tools require an explicit per-chat `nxl_` `lease_token` (`lease_policy.require_mcp_lease`); passwords are rejected with `LEASE_REQUIRED`, `send_handoff_and_resume` never auto-mints leases, and strict 1-chat-to-1-lease isolation plus `hygiene.scrub_nxl_tokens` prevent cross-chat token leakage.
 - **LAN-Only `/praxis/` Guard**: `/praxis/{PRAXIS_MCP_TOKEN}/mcp` (and legacy `/polyglot/{POLYGLOT_MCP_TOKEN}/mcp`) must enforce constant-time `hmac.compare_digest` and immediately return `403` on reverse-proxy headers, browser `Origin` headers, public `Host` domains, or non-private client IPs.
+- **Approved-IP Recovery Password**: Studio password login is restricted to `AGY_RECOVERY_PASSWORD*` (`AGY_RECOVERY_PASSWORD` / `AGY_RECOVERY_PASSWORD_HASH`) + `AGY_RECOVERY_ALLOWED_IPS` (`recovery_auth.is_password_login_allowed`); non-allowlisted / external clients are Passkey-only (`403 RECOVERY_IP_NOT_ALLOWED`).
 - **Path Traversal & `0600` State Hygiene**: Canonicalize all workspace, archive, upload, and index paths via `Path.resolve()`, `.is_relative_to(...)`, and `is_sensitive_filename()`. Guard mutable JSON stores with `fcntl.flock` and write sensitive state/scratch/quota/index files with `0600` (`0700` directories).
 - **Container & Portainer GitOps Safety**: Never spawn ephemeral/helper containers (`docker run`, `POST /containers/create`) or run in-container `docker exec` builds/restarts. Deploy exclusively via committed code + container restart or `StackGitRedeploy` (`init: true`, explicit `mem_limit`, and zero `runc exec` healthchecks on Synology Kernel 4.4).
 
@@ -51,7 +52,7 @@ Subagents obey a `<= 120`-step ceiling (`1–2` `OWNED_FILES` per parallel surge
 
 Read the applicable glob-scoped rule file before modifying files in its scope:
 
-- [`.agents/rules/python-backend.md`](.agents/rules/python-backend.md) — `src/agy_nexus/` & `host_bridge/` backend invariants, Deadbolt, wire budgets, and Praxis/Polyglot conventions
+- [`.agents/rules/python-backend.md`](.agents/rules/python-backend.md) — `src/agy_nexus/` & `host_bridge/` backend invariants, Lease-Only MCP Gate, wire budgets, and Praxis/Polyglot conventions
 - [`.agents/rules/web-ui.md`](.agents/rules/web-ui.md) — `web/` Quiet UI 4-theme parity, PWA/`sw.js` cache discipline, and visual verification rules
 - [`.agents/rules/tests.md`](.agents/rules/tests.md) — `tests/` conventions, bounded checks, and fixture hygiene
 - [`docs/FEATURE_SPEC_TEMPLATE.md`](docs/FEATURE_SPEC_TEMPLATE.md) — Standard specification template for new features and multi-wave plans

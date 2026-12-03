@@ -26,6 +26,7 @@ from agy_nexus import (
     relay_schema,
     relay_store,
     routing as routing_mod,
+    session_leases,
     sessions as sess_mod,
     target_resolver,
     tools_praxis,
@@ -97,6 +98,8 @@ def _setup_isolated_env(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> dict
 
     phrase = "canary praxis relay vault"
     monkeypatch.setattr(cfg, "PASS_HASH", cfg.normalize_phrase(phrase))
+    for env_k in ("AGY_RECOVERY_ALLOWED_IPS", "AGY_RECOVERY_PASSWORD", "AGY_RECOVERY_PASSWORD_HASH", "AGY_TRUSTED_PROXIES"):
+        monkeypatch.delenv(env_k, raising=False)
     for k, v in {
         "unlocked_at": 1e12, "selected_session": "", "selected_workspace": "",
         "selected_workspace_uris": [], "selected_project": "", "active_contexts": {},
@@ -110,6 +113,29 @@ def _setup_isolated_env(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> dict
         "proj_dir": proj_dir, "cfg_repo": cfg_repo, "cfg_pid": cfg_pid,
         "cfg_dir": cfg_dir, "db_file": db_file, "phrase": phrase,
     }
+
+
+def _mint_lease(
+    env: dict[str, Any],
+    project_ref: str,
+    *,
+    scope: str = "read_only",
+    session_id: str = "aaaa1111-2222-3333-4444-555566667777",
+) -> str:
+    """Issue a per-chat nxl_ lease bound to the matching canonical project or @gemini channel."""
+    if project_ref == "gemini":
+        pid, pname = "gemini", "gemini"
+    else:
+        meta = next(
+            (m for m in CANONICAL_OAW_PROJECTS.values()
+             if project_ref in (m["project_id"], m["slug"], m["name"]) or project_ref in m.get("aliases", ())),
+            None,
+        )
+        assert meta is not None, f"Unknown project_ref {project_ref!r}"
+        pid, pname = str(meta["project_id"]), str(meta["name"])
+    return session_leases.issue_session_lease(
+        env["bg_dir"], project_id=pid, project_name=pname, session_id=session_id, scope=scope,
+    )["token"]
 
 
 def _make_worktree(base: Path, repo_slug: str, branch: str) -> Path:
@@ -179,18 +205,19 @@ def test_praxis_selective_relay_receipt_isolation_and_gemini_channel(tmp_path: P
     assert sender_read["messages"][0]["receipts"]["gemini"]["status"] == "unseen"
     assert sender_read["messages"][0]["gemini_status"] == "unseen"
 
-    gem_hdrs = json.loads(tools_relay.list_relay_headers(caller_project="agy-nexus-mcp", unread_only=True, spoken_passphrase=env["phrase"]))
+    agy_tok = _mint_lease(env, "agy-nexus-mcp")
+    gem_hdrs = json.loads(tools_relay.list_relay_headers(caller_project="agy-nexus-mcp", unread_only=True, lease_token=agy_tok))
     assert gem_hdrs["ok"] is True
     assert any(h["id"] == gem_id and h["is_gemini_request"] is True and h["gemini_status"] == "unseen" for h in gem_hdrs["headers"])
 
-    gem_read = json.loads(tools_relay.read_relay_messages(caller_project="agy-nexus-mcp", ids=gem_id, spoken_passphrase=env["phrase"]))
+    gem_read = json.loads(tools_relay.read_relay_messages(caller_project="agy-nexus-mcp", ids=gem_id, lease_token=agy_tok))
     assert gem_read["ok"] is True and gem_read["messages"][0]["receipts"]["gemini"]["status"] == "read"
 
     gem_replied = json.loads(tools_relay.mark_relay_status(
-        caller_project="agy-nexus-mcp", ids=gem_id, status="replied", spoken_passphrase=env["phrase"],
+        caller_project="agy-nexus-mcp", ids=gem_id, status="replied", lease_token=agy_tok,
     ))
     assert gem_replied["ok"] is True and gem_replied["receipt_status"] == "replied" and gem_id in gem_replied["updated_ids"]
-    gem_after = json.loads(tools_relay.list_relay_headers(caller_project="agy-nexus-mcp", unread_only=True, spoken_passphrase=env["phrase"]))
+    gem_after = json.loads(tools_relay.list_relay_headers(caller_project="agy-nexus-mcp", unread_only=True, lease_token=agy_tok))
     assert all(h["id"] != gem_id for h in gem_after["headers"])
 
     # pending_directed_relays on inbox & claim returns ONLY unseen directed notes for that workspace
@@ -424,33 +451,42 @@ def test_cross_lane_gemini_checkin_and_mixed_isolation(tmp_path: Path, monkeypat
     assert pure1["ok"] is True and pure2["ok"] is True and mixed["ok"] is True
     pure1_id, pure2_id, mixed_id = pure1["message"]["id"], pure2["message"]["id"], mixed["message"]["id"]
 
+    quiet_tok = _mint_lease(env, "quiet-ui-skills")
+    gem_tok = _mint_lease(env, "gemini")
+    learn_tok = _mint_lease(env, "oaw-learn")
+
     hdrs = json.loads(tools_relay.list_relay_headers(
-        caller_project="quiet-ui-skills", scope="@gemini", unread_only=True, spoken_passphrase=env["phrase"],
+        caller_project="quiet-ui-skills", scope="@gemini", unread_only=True, lease_token=quiet_tok,
     ))
     assert hdrs["ok"] is True
     assert {pure1_id, pure2_id, mixed_id}.issubset({h["id"] for h in hdrs["headers"]})
 
+    mismatch = json.loads(tools_relay.list_relay_headers(
+        caller_project="oaw-learn", scope="@gemini", unread_only=True, lease_token=quiet_tok,
+    ))
+    assert mismatch["ok"] is False and mismatch["status"] == "LEASE_SCOPE_MISMATCH"
+
     non_sender_read = json.loads(tools_relay.read_relay_messages(
-        caller_project="quiet-ui-skills", ids=pure1_id, spoken_passphrase=env["phrase"],
+        caller_project="quiet-ui-skills", ids=pure1_id, lease_token=quiet_tok,
     ))
     assert non_sender_read["ok"] is True
     assert non_sender_read["messages"][0]["receipts"]["gemini"]["status"] == "read"
     non_sender_ack = json.loads(tools_relay.mark_relay_status(
-        caller_project="quiet-ui-skills", ids=pure1_id, status="accepted", spoken_passphrase=env["phrase"],
+        caller_project="quiet-ui-skills", ids=pure1_id, status="accepted", lease_token=quiet_tok,
     ))
     assert non_sender_ack["ok"] is True and non_sender_ack["receipt_status"] == "accepted" and pure1_id in non_sender_ack["updated_ids"]
 
     gem_read = json.loads(tools_relay.read_relay_messages(
-        caller_project="gemini", ids=pure2_id, spoken_passphrase=env["phrase"],
+        caller_project="gemini", ids=pure2_id, lease_token=gem_tok,
     ))
     assert gem_read["ok"] is True and gem_read["messages"][0]["receipts"]["gemini"]["status"] == "read"
     gem_ack = json.loads(tools_relay.mark_relay_status(
-        caller_project="gemini", ids=pure2_id, status="replied", spoken_passphrase=env["phrase"],
+        caller_project="gemini", ids=pure2_id, status="replied", lease_token=gem_tok,
     ))
     assert gem_ack["ok"] is True and gem_ack["receipt_status"] == "replied" and pure2_id in gem_ack["updated_ids"]
 
     learn_read = json.loads(tools_relay.read_relay_messages(
-        caller_project="oaw-learn", ids=mixed_id, spoken_passphrase=env["phrase"],
+        caller_project="oaw-learn", ids=mixed_id, lease_token=learn_tok,
     ))
     assert learn_read["ok"] is True
     assert learn_read["messages"][0]["receipts"][learn_pid]["status"] == "read"

@@ -57,17 +57,25 @@ function makeEl(id, extra = {}) {
 """
 
 
-def _make_disposable_passphrase(monkeypatch: pytest.MonkeyPatch, raw_pass: str = "disposable test key alpha") -> str:
-    digest = hashlib.sha256(re.sub(r"[^a-z0-9]", "", raw_pass.lower()).encode("utf-8")).hexdigest()
-    monkeypatch.setattr(cfg, "PASS_HASH", digest)
+def _make_disposable_passphrase(
+    monkeypatch: pytest.MonkeyPatch,
+    raw_pass: str = "disposable test key alpha",
+    allowed_ips: str = "127.0.0.1",
+) -> str:
+    digest = hashlib.sha256(raw_pass.encode("utf-8")).hexdigest()
+    monkeypatch.setenv("AGY_RECOVERY_PASSWORD_HASH", digest)
+    monkeypatch.delenv("AGY_RECOVERY_PASSWORD", raising=False)
+    monkeypatch.setenv("AGY_RECOVERY_ALLOWED_IPS", allowed_ips)
+    monkeypatch.setenv("AGY_TRUSTED_PROXIES", "")
     return raw_pass
 
 
 def _run_web_req(
     path: str, *, method: str = "GET", headers: list[tuple[bytes, bytes]] | None = None,
     body: bytes = b"", raw_qs: str = "", web_dir: Path = WEB_DIR,
+    client: tuple[str, int] = ("127.0.0.1", 50000),
 ) -> tuple[bool, int, dict[str, str], bytes]:
-    scope = {"type": "http", "method": method, "path": path, "headers": headers or []}
+    scope = {"type": "http", "method": method, "path": path, "headers": headers or [], "client": client}
     sent_chunks: list[dict[str, Any]] = []
     body_sent = False
 
@@ -105,21 +113,28 @@ def _run_node_cjs(tmp_path: Path, filename: str, script_body: str) -> dict[str, 
 # --- 1. Auth Verify, Unlock & POST 303 Redirects ---
 
 
-def test_auth_verify_unlock_and_post_redirects(monkeypatch: pytest.MonkeyPatch) -> None:
-    """Verify /web/api/auth/verify, /web/api/unlock bounds/headers, and POST /web 303 redirects."""
+def test_auth_verify_unlock_and_post_redirects(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    """Verify /web/api/auth/verify, /web/api/unlock IP-gated recovery, bounds/headers, and POST /web 303 redirects."""
+    monkeypatch.setattr(cfg, "AGY_BG_DIR", tmp_path)
     good_pass = _make_disposable_passphrase(monkeypatch, "cobalt nebula verify nine")
     wrong_pass = "wrong passphrase sentinel"
+    unapproved_ip = ("203.0.113.9", 50000)
 
     for endpoint in ("/web/api/auth/verify", "/web/api/unlock"):
         handled, st, hdrs, body = _run_web_req(endpoint, method="POST", headers=[(b"x-nexus-passphrase", good_pass.encode("utf-8"))])
-        assert handled and st == 200 and "no-store" in hdrs.get("cache-control", "")
-        assert json.loads(body) == {"ok": True, "unlocked": True} and good_pass.encode("utf-8") not in body
+        assert handled and st == 200 and "no-store" in hdrs.get("cache-control", "") and "set-cookie" in hdrs
+        ok_data = json.loads(body)
+        assert ok_data["ok"] is True and ok_data["unlocked"] is True and ok_data["authenticated"] is True
+        assert ok_data["auth_method"] == "recovery_password" and "session_expires_at" in ok_data
+        assert good_pass.encode("utf-8") not in body
 
-        _, st_body, hdrs_body, body_ok = _run_web_req(endpoint, method="POST", body=json.dumps({"passphrase": good_pass}).encode("utf-8"))
-        assert st_body == 200 and "no-store" in hdrs_body.get("cache-control", "")
-        assert json.loads(body_ok) == {"ok": True, "unlocked": True} and good_pass.encode("utf-8") not in body_ok
+        for body_key in ("password", "passphrase"):
+            _, st_body, hdrs_body, body_ok = _run_web_req(endpoint, method="POST", body=json.dumps({body_key: good_pass}).encode("utf-8"))
+            assert st_body == 200 and "no-store" in hdrs_body.get("cache-control", "") and "set-cookie" in hdrs_body
+            body_data = json.loads(body_ok)
+            assert body_data["ok"] is True and body_data["unlocked"] is True and good_pass.encode("utf-8") not in body_ok
 
-        _, st_bad, hdrs_bad, body_bad = _run_web_req(endpoint, method="POST", body=json.dumps({"passphrase": wrong_pass}).encode("utf-8"))
+        _, st_bad, hdrs_bad, body_bad = _run_web_req(endpoint, method="POST", body=json.dumps({"password": wrong_pass}).encode("utf-8"))
         assert st_bad == 401 and "no-store" in hdrs_bad.get("cache-control", "")
         assert json.loads(body_bad)["unlocked"] is False and wrong_pass.encode("utf-8") not in body_bad
 
@@ -128,6 +143,19 @@ def test_auth_verify_unlock_and_post_redirects(monkeypatch: pytest.MonkeyPatch) 
 
         _, st_big, hdrs_big, _ = _run_web_req(endpoint, method="POST", body=b'{"passphrase":"' + (b"a" * 4100) + b'"}')
         assert st_big == 413 and "no-store" in hdrs_big.get("cache-control", "")
+
+        _, st_ip, hdrs_ip, body_ip = _run_web_req(
+            endpoint, method="POST", body=json.dumps({"password": good_pass}).encode("utf-8"), client=unapproved_ip,
+        )
+        assert st_ip == 403 and "no-store" in hdrs_ip.get("cache-control", "")
+        ip_data = json.loads(body_ip)
+        assert ip_data["ok"] is False and ip_data["unlocked"] is False and ip_data["code"] == "RECOVERY_IP_NOT_ALLOWED"
+
+    _, st_stats_ip, hdrs_stats_ip, body_stats_ip = _run_web_req(
+        "/web/api/stats", headers=[(b"x-nexus-passphrase", good_pass.encode("utf-8"))], client=unapproved_ip,
+    )
+    assert st_stats_ip == 403 and "no-store" in hdrs_stats_ip.get("cache-control", "")
+    assert json.loads(body_stats_ip)["code"] == "RECOVERY_IP_NOT_ALLOWED"
 
     for html_post in ("/web", "/web/index.html", "/web/v9", "/web/v9/index.html"):
         handled, st, hdrs, body = _run_web_req(html_post, method="POST", body=b"pass=ignore")
@@ -179,7 +207,7 @@ def test_dynamic_asset_tag_without_disk_mutation() -> None:
     sw_path, v9_html_path = WEB_DIR / "sw.js", V9_DIR / "index.html"
     sw_before, html_before = sw_path.read_bytes(), v9_html_path.read_bytes()
     expected_tag = web_routes._WEB_ASSET_TAG
-    assert expected_tag.startswith("4.9.2-") and len(expected_tag) == len("4.9.2-") + 10
+    assert expected_tag.startswith("4.9.3-") and len(expected_tag) == len("4.9.3-") + 10
 
     for html_route in ("/web", "/web/v9"):
         handled, st, hdrs, body = _run_web_req(html_route)
@@ -192,7 +220,7 @@ def test_dynamic_asset_tag_without_disk_mutation() -> None:
     assert handled_sw and st_sw == 200 and "no-store" in hdrs_sw.get("cache-control", "")
     assert f'CACHE_NAME = "agy-nexus-v{expected_tag}"' in sw_served and f"?v={expected_tag}" in sw_served
     assert sw_path.read_bytes() == sw_before and v9_html_path.read_bytes() == html_before
-    assert 'CACHE_NAME = "agy-nexus-v4.9.2"' in sw_before.decode("utf-8") and 'name="agy-asset-tag"' not in html_before.decode("utf-8")
+    assert 'CACHE_NAME = "agy-nexus-v4.9.3"' in sw_before.decode("utf-8") and 'name="agy-asset-tag"' not in html_before.decode("utf-8")
 
 
 # --- 4. quota_burndown Logic & Calibrator Merge ---
@@ -252,46 +280,80 @@ def test_quota_burndown_ring_cycles_palettes_and_calibrator() -> None:
 
 
 def test_node_vm_v9_auth_boot(tmp_path: Path) -> None:
-    """Verify v9_auth_boot.js synchronous preventDefault, aria-invalid, storage before stats, and warm cache purge."""
+    """Verify v9_auth_boot.js v4.9.3 contract: legacy purge, password_allowed gate, JSON verify, 403 IP deny, and warm cache."""
     assert "window.V9AuthBoot?.clearWarmStats?.()" in (V9_DIR / "v9_app.js").read_text(encoding="utf-8")
     script = f"""
 const code = fs.readFileSync({json.dumps(str(V9_DIR / "v9_auth_boot.js"))}, "utf8");
-const els = {{ v9UnlockForm: makeEl("v9UnlockForm", {{ requestSubmit() {{}} }}), v9PassInput: makeEl("v9PassInput"),
-  v9UnlockSubmitBtn: makeEl("v9UnlockSubmitBtn"), v9AuthStatus: makeEl("v9AuthStatus") }};
+const els = {{
+  v9UnlockForm: makeEl("v9UnlockForm", {{ requestSubmit() {{}} }}),
+  v9PasswordUnlockRow: makeEl("v9PasswordUnlockRow"),
+  v9RecoveryUnavailableNote: makeEl("v9RecoveryUnavailableNote", {{ initCls: ["hidden"] }}),
+  v9PassInput: makeEl("v9PassInput"),
+  v9UnlockBtn: makeEl("v9UnlockBtn"),
+  v9AuthStatus: makeEl("v9AuthStatus"),
+}};
 const ls = makeStorage(), ss = makeStorage(), fetchCalls = [], earlyState = {{}};
+ls.setItem("nexus_passphrase", "legacy-secret");
+ss.setItem("nexus_passphrase", "legacy-secret");
 let resolveFetch;
 const ctx = {{ URLSearchParams, WeakSet, Object, Array, Number, String, Boolean, JSON, Math, Date, Error, encodeURIComponent,
   localStorage: ls, sessionStorage: ss, document: {{ getElementById: (id) => els[id] || null }},
   location: {{ pathname: "/web/v9" }},
+  __AGY_BOOT_AUTH: {{ unlocked: false, password_allowed: false, has_passkeys: false }},
   fetch(url, opts) {{ fetchCalls.push({{ url, opts }}); return new Promise((r) => {{ resolveFetch = r; }}); }},
 }};
 ctx.window = ctx.globalThis = ctx;
-ctx.AgyV9 = {{ onEarlyUnlock(p) {{ earlyState.p = p; earlyState.ls = ls.getItem("nexus_passphrase"); earlyState.ss = ss.getItem("nexus_passphrase"); }} }};
+ctx.AgyV9 = {{ onEarlyUnlock(data) {{ earlyState.data = data; earlyState.ls = ls.getItem("nexus_passphrase"); earlyState.ss = ss.getItem("nexus_passphrase"); earlyState.earlyAuth = ctx.__V9_EARLY_AUTH; }} }};
 vm.runInNewContext(code, ctx);
 (async () => {{
+  const legacyClearedOnInit = ls.getItem("nexus_passphrase") === null && ss.getItem("nexus_passphrase") === null;
+  els.v9PassInput.value = "blocked-when-disallowed";
+  const blockedOk = await ctx.V9AuthBoot.handleUnlockSubmit({{ preventDefault() {{}} }});
+  const blockedFetchCount = fetchCalls.length, blockedMsg = els.v9AuthStatus.textContent;
+  ctx.__AGY_BOOT_AUTH.password_allowed = true;
+  els.v9PassInput.value = "";
   let preventedEmpty = false;
   await ctx.V9AuthBoot.handleUnlockSubmit({{ preventDefault() {{ preventedEmpty = true; }} }});
   const emptyInvalid = els.v9PassInput.getAttribute("aria-invalid"), emptyMsg = els.v9AuthStatus.textContent;
   els.v9PassInput.value = "test-phrase-v9";
+  const p403 = ctx.V9AuthBoot.handleUnlockSubmit({{ preventDefault() {{}} }});
+  resolveFetch({{ ok: false, status: 403, json: async () => ({{ ok: false, unlocked: false, code: "RECOVERY_IP_NOT_ALLOWED", error: "IP denied" }}) }});
+  const deniedOk = await p403, deniedMsg = els.v9AuthStatus.textContent, deniedInvalid = els.v9PassInput.getAttribute("aria-invalid");
   let syncPrev = false;
   const p = ctx.V9AuthBoot.handleUnlockSubmit({{ preventDefault() {{ syncPrev = true; }} }});
   const prevBeforeFetch = syncPrev;
-  resolveFetch({{ ok: true, status: 200, json: async () => ({{ ok: true, unlocked: true }}) }});
+  resolveFetch({{ ok: true, status: 200, json: async () => ({{ ok: true, unlocked: true, authenticated: true, auth_method: "recovery_password" }}) }});
   const ok = await p;
   const k = ctx.V9AuthBoot.buildStatsKey({{ timeframe: "month", horizon_mode: "to_date", offset: 0, project_id: "p1" }});
   ss.setItem("unrelated_key", "keep");
-  const wrote = ctx.V9AuthBoot.writeWarmStats(k, {{ version: "4.9.0", kpis: {{ steps: 42 }} }});
+  const wrote = ctx.V9AuthBoot.writeWarmStats(k, {{ version: "4.9.3", kpis: {{ steps: 42 }} }});
   const readSteps = ctx.V9AuthBoot.readWarmStats(k).kpis.steps;
   const cleared = ctx.V9AuthBoot.clearWarmStats();
-  console.log(JSON.stringify({{ preventedEmpty, emptyInvalid, emptyMsg, prevBeforeFetch, ok,
-    url: fetchCalls[0].url, hdr: fetchCalls[0].opts.headers["X-Nexus-Passphrase"],
-    earlyState, wrote, readSteps, cleared, after: ctx.V9AuthBoot.readWarmStats(k), kept: ss.getItem("unrelated_key") }}));
+  console.log(JSON.stringify({{
+    appVersion: ctx.V9AuthBoot.APP_VERSION, cachePrefix: ctx.V9AuthBoot.CACHE_PREFIX,
+    legacyClearedOnInit, blockedOk, blockedFetchCount, blockedMsg,
+    preventedEmpty, emptyInvalid, emptyMsg, deniedOk, deniedMsg, deniedInvalid,
+    prevBeforeFetch, ok, inputAfter: els.v9PassInput.value,
+    req: fetchCalls[1], earlyState, wrote, readSteps, cleared,
+    after: ctx.V9AuthBoot.readWarmStats(k), kept: ss.getItem("unrelated_key"),
+  }}));
 }})();
 """
     out = _run_node_cjs(tmp_path, "test_auth_boot.cjs", script)
+    assert out["appVersion"] == "4.9.3" and out["cachePrefix"] == "nexus_stats_cache_v4.9.3:"
+    assert out["legacyClearedOnInit"] is True
+    assert out["blockedOk"] is False and out["blockedFetchCount"] == 0 and "disabled for this client IP" in out["blockedMsg"]
     assert out["preventedEmpty"] and out["emptyInvalid"] == "true" and out["emptyMsg"]
-    assert out["prevBeforeFetch"] and out["ok"] and out["url"] == "/web/api/auth/verify" and out["hdr"] == "test-phrase-v9"
-    assert out["earlyState"] == {"p": "test-phrase-v9", "ls": "test-phrase-v9", "ss": "test-phrase-v9"}
+    assert out["deniedOk"] is False and out["deniedMsg"] == "IP denied" and out["deniedInvalid"] == "true"
+    assert out["prevBeforeFetch"] and out["ok"] and out["inputAfter"] == ""
+    assert out["req"]["url"] == "/web/api/auth/verify" and out["req"]["opts"]["credentials"] == "same-origin"
+    assert out["req"]["opts"]["headers"] == {"Content-Type": "application/json"}
+    assert json.loads(out["req"]["opts"]["body"]) == {"password": "test-phrase-v9"}
+    assert out["earlyState"] == {
+        "data": {"ok": True, "unlocked": True, "authenticated": True, "auth_method": "recovery_password"},
+        "ls": None, "ss": None,
+        "earlyAuth": {"unlocked": True, "sessionUnlocked": True, "authMethod": "recovery_password"},
+    }
     assert out["wrote"] and out["readSteps"] == 42 and out["cleared"] == 1 and out["after"] is None and out["kept"] == "keep"
 
 

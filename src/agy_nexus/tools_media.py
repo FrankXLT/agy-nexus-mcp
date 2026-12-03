@@ -21,10 +21,12 @@ except ImportError:
 
 import agy_nexus.config as cfg
 from agy_nexus.config import (
-    AGY_BRAIN_DIR, AGY_DATA_DIR, AGY_GITLAB_DIR, AGY_PROJECTS_DIR, AGY_WORKSPACE_DIR,
-    LOCKED_RESPONSE, READONLY_ANNOTATIONS, REPLY_PROMPT_GUIDANCE, SESSION_STATE,
-    _compact_json, get_umbrella_roots, get_workspace_pillar_roots, is_unlocked, mcp, pin_session_context,
+    AGY_BRAIN_DIR, AGY_DATA_DIR, READONLY_ANNOTATIONS, REPLY_PROMPT_GUIDANCE,
+    _compact_json, get_umbrella_roots, get_workspace_pillar_roots, mcp,
 )
+from agy_nexus.hygiene import scrub_nxl_tokens
+import agy_nexus.lease_policy as lease_policy
+from agy_nexus.lease_policy import lease_error_payload, require_mcp_lease
 from agy_nexus.media import (
     ALLOWED_MEDIA_EXTENSIONS, VISUAL_INSPECTION_HINT, build_workspace_deep_link,
     discover_visual_artifacts, get_overwatch_base_url, get_public_base_url,
@@ -32,11 +34,9 @@ from agy_nexus.media import (
 )
 from agy_nexus.media_discovery import read_image_dimensions_fast
 from agy_nexus.retirement import build_suggested_actions
-from agy_nexus.routing import _resolve_session_identifier, _session_matches_workspace
 from agy_nexus.session_gallery import COPY_READY_LINK_GUIDANCE, build_tool_gallery_links, sign_gallery_url
 from agy_nexus.session_leases import (
-    authorize_scoped_session_access, is_lease_token, lease_error_json, resolve_conv_project_and_workspace,
-    resolve_session_identifier_readonly,
+    issue_session_lease, resolve_conv_project_and_workspace, resolve_session_identifier_readonly,
 )
 from agy_nexus.telemetry_scanner import detect_product_name
 from agy_nexus.workspace import _resolve_workspace_str
@@ -246,37 +246,6 @@ def _select_targets(catalog: list[dict[str, Any]], targets: str, conv_id: str, w
     return picked
 
 
-def _resolve_conv_workspace(conv_id: str) -> str:
-    """Resolve workspace path for conv_id from SESSION_STATE or SQLite without borrowing another session's workspace."""
-    if not conv_id:
-        return ""
-    slot = (SESSION_STATE.get("active_contexts") or {}).get(conv_id) or {}
-    ws = str(slot.get("workspace") or SESSION_STATE.get("session_workspace_map", {}).get(conv_id) or "").strip()
-    if ws:
-        return re.sub(r"^file://", "", ws).rstrip("/")
-    if cfg.AGY_DB_FILE.is_file():
-        try:
-            from contextlib import closing
-            import sqlite3
-            with closing(sqlite3.connect(f"file:{cfg.AGY_DB_FILE}?mode=ro", uri=True, timeout=3)) as con:
-                row = con.execute(
-                    "SELECT title, project_id, workspace_uris FROM conversation_summaries WHERE conversation_id = ? LIMIT 1",
-                    (conv_id,),
-                ).fetchone()
-            if row and row[2]:
-                uris = json.loads(row[2])
-                if isinstance(uris, list) and uris:
-                    from agy_nexus.sessions import pick_primary_workspace_uri
-                    clean = [re.sub(r"^file://", "", str(u)).rstrip("/") for u in uris if u]
-                    picked = pick_primary_workspace_uri(clean, str(row[0] or ""), str(row[1] or ""))
-                    if picked:
-                        SESSION_STATE.setdefault("session_workspace_map", {})[conv_id] = picked
-                        return picked
-        except Exception:
-            pass
-    return ""
-
-
 def _is_cloud_mcp_caller() -> tuple[bool, str]:
     """Return (is_cloud_mcp, product_label) for the active HTTP MCP request context."""
     ctx = cfg._MCP_REQUEST_CTX.get()
@@ -318,55 +287,53 @@ def _build_visual_item(
         return {**base_meta, "error": str(exc)}, None
 
 
-def _resolve_visual_context(session_identifier: str, workspace: str, spoken_passphrase: str) -> tuple[str | None, str, Path, bool]:
-    """Authorize Deadbolt or scoped nxl_ lease and resolve (err_json, conv_id, ws_path, ws_ok)."""
+def _resolve_visual_context(
+    session_identifier: str, workspace: str, lease_token: str = "", spoken_passphrase: str = "",
+) -> tuple[str | None, str, Path, bool]:
+    """Enforce 100% lease-only authorization and resolve (err_json, conv_id, ws_path, ws_ok)."""
     allowed_ws_roots = (*get_workspace_pillar_roots(), (AGY_DATA_DIR / "worktrees").resolve())
     raw_sid, raw_ws = session_identifier.strip(), workspace.strip()
-    if is_lease_token(spoken_passphrase):
-        if not raw_sid or raw_sid.upper() in ("ALL", "*", "ALL_SESSIONS") or "," in raw_sid or ";" in raw_sid:
-            return lease_error_json("LEASE_SCOPE_MISMATCH", "Scoped lease requires an explicit single session_identifier (not empty or ALL)."), "", Path(""), False
-        if raw_ws.upper() in ("ALL", "*", "ALL_REPOS") or "," in raw_ws or ";" in raw_ws:
-            return lease_error_json("LEASE_SCOPE_MISMATCH", "Scoped lease forbids multi-workspace visual queries."), "", Path(""), False
-        conv_id = resolve_session_identifier_readonly(raw_sid)
+    ok_pre, err_pre, lease = require_mcp_lease(lease_token=lease_token, spoken_passphrase=spoken_passphrase, touch=False)
+    if not ok_pre or not lease:
+        return err_pre or lease_error_payload("LEASE_DENIED", "Lease denied."), "", Path(""), False
+    if raw_ws.upper() in ("ALL", "*", "ALL_REPOS") or "," in raw_ws or ";" in raw_ws:
+        return lease_error_payload("LEASE_SCOPE_MISMATCH", "Scoped lease forbids multi-workspace visual queries."), "", Path(""), False
+    ws_hint = _resolve_workspace_str(raw_ws) if raw_ws else ""
+    if raw_ws and not ws_hint:
+        return lease_error_payload("LEASE_SCOPE_MISMATCH", f"Workspace hint {raw_ws!r} is invalid or an umbrella root."), "", Path(""), False
+    if not raw_sid:
+        conv_id = str(lease.get("session_id") or "").strip()
         if not conv_id:
-            return lease_error_json("LEASE_SCOPE_MISMATCH", f"Could not resolve session_identifier {raw_sid!r} for scoped lease."), "", Path(""), False
-        ws_hint = _resolve_workspace_str(raw_ws) if raw_ws else ""
-        if raw_ws and not ws_hint:
-            return lease_error_json("LEASE_SCOPE_MISMATCH", f"Workspace hint {raw_ws!r} is invalid or an umbrella root."), "", Path(""), False
-        ok_lease, err_json, _lease = authorize_scoped_session_access(spoken_passphrase, conv_id=conv_id, workspace_hint=ws_hint, touch=False)
-        if not ok_lease:
-            return err_json or lease_error_json("LEASE_DENIED", "Lease denied."), "", Path(""), False
-        ws_cand = Path(ws_hint or resolve_conv_project_and_workspace(conv_id, ws_hint)[1] or "/nonexistent-scoped-ws")
-        ws_ok = ws_cand.is_dir() and _is_strict_child(ws_cand, allowed_ws_roots)
-        return None, conv_id, (ws_cand if ws_ok else Path("/nonexistent-scoped-ws")), ws_ok
-    if not is_unlocked(spoken_passphrase):
-        return LOCKED_RESPONSE, "", Path(""), False
-    conv_id = _resolve_session_identifier(raw_sid) if raw_sid else str(SESSION_STATE.get("selected_session") or "")
-    default_ws = AGY_PROJECTS_DIR if AGY_PROJECTS_DIR.is_dir() else AGY_GITLAB_DIR
-    if raw_ws:
-        ws_str = _resolve_workspace_str(raw_ws)
-    elif raw_sid:
-        if not conv_id:
-            return _compact_json({"ok": False, "error": f"Session not found for session_identifier '{raw_sid}'."}), "", Path(""), False
-        ws_str = _resolve_conv_workspace(conv_id) or str(default_ws)
+            return lease_error_payload("LEASE_SCOPE_MISMATCH", "Scoped lease has no bound session_id."), "", Path(""), False
+        ok_ws, err_ws, _ = require_mcp_lease(
+            lease_token=lease_token, spoken_passphrase=spoken_passphrase, conv_id=conv_id, workspace_hint=ws_hint, touch=False,
+        )
+        if not ok_ws:
+            return err_ws or lease_error_payload("LEASE_DENIED", "Lease denied."), "", Path(""), False
     else:
-        ws_str = _resolve_conv_workspace(conv_id) or str(SESSION_STATE.get("selected_workspace") or default_ws)
-    ws_path = Path(ws_str) if ws_str else default_ws
-    ws_ok = ws_path.is_dir() and _is_strict_child(ws_path, allowed_ws_roots)
-    if raw_ws and not raw_sid and conv_id and not _session_matches_workspace(conv_id, ws_path):
-        conv_id = ""
-    if conv_id:
-        pin_session_context(conv_id, workspace=str(ws_path.resolve()) if ws_ok else "", mode="PINNED (VISION)", last_tool="inspect_visual_artifacts", set_default=False)
-    return None, conv_id, ws_path, ws_ok
+        if raw_sid.upper() in ("ALL", "*", "ALL_SESSIONS") or "," in raw_sid or ";" in raw_sid:
+            return lease_error_payload("LEASE_SCOPE_MISMATCH", "Scoped lease requires an explicit single session_identifier (not empty or ALL)."), "", Path(""), False
+        ok_sid, conv_id, err_sid = lease_policy.resolve_lease_session_target(lease, raw_sid)
+        if not ok_sid or not conv_id:
+            return err_sid or lease_error_payload("LEASE_SCOPE_MISMATCH", f"Could not resolve session_identifier {raw_sid!r} for scoped lease."), "", Path(""), False
+        ok_lease, err_json, _ = require_mcp_lease(
+            lease_token=lease_token, spoken_passphrase=spoken_passphrase, conv_id=conv_id, workspace_hint=ws_hint, touch=False,
+        )
+        if not ok_lease:
+            return err_json or lease_error_payload("LEASE_DENIED", "Lease denied."), "", Path(""), False
+    ws_cand = Path(ws_hint or resolve_conv_project_and_workspace(conv_id, ws_hint)[1] or "/nonexistent-scoped-ws")
+    ws_ok = ws_cand.is_dir() and _is_strict_child(ws_cand, allowed_ws_roots)
+    return None, conv_id, (ws_cand if ws_ok else Path("/nonexistent-scoped-ws")), ws_ok
 
 
 @mcp.tool(annotations=READONLY_ANNOTATIONS, output_schema=None)
 def inspect_visual_artifacts(
     targets: str = "", session_identifier: str = "", batch_folder: str = "", region: str = "full",
-    offset: int = 0, limit: int = 2, workspace: str = "", include_thumbnails: bool = False, spoken_passphrase: str = "",
+    offset: int = 0, limit: int = 2, workspace: str = "", include_thumbnails: bool = False,
+    lease_token: str = "", spoken_passphrase: str = "",
 ) -> list[TextContent | ImageContent]:
-    """7-day media links + WebP thumbnails (skipped if adapters strip binary; include_thumbnails=True overrides). targets:#01,1-4,name; region:full|top|middle|bottom|x,y,w,h."""
-    err_json, conv_id, ws_path, ws_ok = _resolve_visual_context(session_identifier, workspace, spoken_passphrase)
+    """7-day media links & thumbs (skipped if adapters strip binary)."""
+    err_json, conv_id, ws_path, ws_ok = _resolve_visual_context(session_identifier, workspace, lease_token, spoken_passphrase)
     if err_json is not None:
         return [TextContent(type="text", text=err_json)]
     eff_limit = max(1, min(int(limit or (1 if targets.strip() and "," not in targets and "-" not in targets else 2)), 4))
@@ -375,16 +342,16 @@ def inspect_visual_artifacts(
     gallery_links = build_tool_gallery_links(conv_id, str(ws_path) if ws_ok else "", max_urls=10)
     guidance = f"{COPY_READY_LINK_GUIDANCE} {REPLY_PROMPT_GUIDANCE}"
     if not selected:
-        return [TextContent(type="text", text=_compact_json({
+        miss_payload = scrub_nxl_tokens({
             "ok": False, "conversation_id": conv_id, "total_available": len(catalog),
             "gallery_url": gallery_links["gallery_url"], "verified_urls": gallery_links["verified_urls"],
             "assistant_guidance": guidance, "error": f"No matching visual artifacts found for targets='{targets}'.",
             "available_preview": [{"seq": c["seq"], "name": c["name"], "rel_path": c["rel_path"]} for c in catalog[:10]],
-        }))]
-    if is_lease_token(spoken_passphrase):
-        ok_t, err_t, _ = authorize_scoped_session_access(spoken_passphrase, conv_id=conv_id, touch=True)
-        if not ok_t:
-            return [TextContent(type="text", text=err_t or lease_error_json("LEASE_DENIED", "Lease denied."))]
+        })
+        return [TextContent(type="text", text=_compact_json(miss_payload))]
+    ok_t, err_t, _ = require_mcp_lease(lease_token=lease_token, spoken_passphrase=spoken_passphrase, conv_id=conv_id, touch=True)
+    if not ok_t:
+        return [TextContent(type="text", text=err_t or lease_error_payload("LEASE_DENIED", "Lease denied."))]
     is_cloud_caller, client_product = _is_cloud_mcp_caller()
     reg_norm = (region or "full").strip().lower() or "full"
     skip_webp = bool(is_cloud_caller and (not include_thumbnails) and reg_norm == "full")
@@ -425,10 +392,11 @@ def inspect_visual_artifacts(
     elif not image_blocks:
         for k in ("zoom_tip", "zoom_warning"):
             summary_payload.pop(k, None)
+    summary_payload = scrub_nxl_tokens(summary_payload)
     def _wire_bytes() -> int:
         return len(json.dumps([{"type": "text", "text": _compact_json(summary_payload)}, *[{"type": "image", "data": blk.data, "mimeType": "image/webp"} for blk in image_blocks]], separators=(",", ":"), ensure_ascii=False).encode("utf-8"))
     if _wire_bytes() > 19_500:
-        for m in items_meta:
+        for m in summary_payload.get("items") or []:
             if isinstance(m, dict):
                 m.pop("svg_excerpt", None)
         for cap in (3, 0):
@@ -438,8 +406,9 @@ def inspect_visual_artifacts(
     return [TextContent(type="text", text=_compact_json(summary_payload)), *image_blocks]
 
 
-def run_multimodal_media_self_test(test_phrase: str, expected_hash: str) -> None:
+def run_multimodal_media_self_test(test_phrase: str = "", expected_hash: str = "") -> None:
     """Self-test public media URL resolution (zero PATH_SECRET leak) and <20 KB WebP ImageContent MCP wire delivery."""
+    import tempfile
     import agy_nexus.media as media_mod
     tmp_cid = "00000000-0000-0000-0000-000000000099"
     env_keys = ("AG_BRIDGE_PUBLIC_URL", "AG_BRIDGE_OVERWATCH_URL", "AG_BRIDGE_DOMAIN", "SUBDOMAIN_HASH", "_DERIVED_SECRETS_PUBLIC_URL")
@@ -467,32 +436,43 @@ def run_multimodal_media_self_test(test_phrase: str, expected_hash: str) -> None
             os.environ.pop(k, None) if v is None else os.environ.__setitem__(k, v)
 
     tmp_bdir = AGY_BRAIN_DIR / tmp_cid / "scratch" / "uploads_20261111_120000"
-    orig_hash = cfg.PASS_HASH
-    cfg.PASS_HASH = expected_hash
-    try:
-        tmp_bdir.mkdir(parents=True, exist_ok=True)
-        for idx in (1, 2):
-            im = PilImage.new("RGBA", (1080, 2400), (14, 18, 26, 255))
-            dr = ImageDraw.Draw(im)
-            for y in range(0, 2400, 48):
-                dr.rectangle([24, y + 8, 1056, y + 38], fill=(30 + (y % 90), 90 + (idx * 30), 160, 255))
-            buf = io.BytesIO()
-            im.save(buf, format="PNG")
-            (tmp_bdir / f"{idx:02d}_mobile_shot.png").write_bytes(buf.getvalue())
+    tmp_ws = AGY_DATA_DIR / "worktrees" / "_selftest_media_ws"
+    orig_bg = cfg.AGY_BG_DIR
+    contexts = cfg.SESSION_STATE.setdefault("active_contexts", {})
+    had_slot, orig_slot = tmp_cid in contexts, contexts.get(tmp_cid)
+    with tempfile.TemporaryDirectory() as tmp_bg_dir:
+        cfg.AGY_BG_DIR = Path(tmp_bg_dir)
+        try:
+            tmp_bdir.mkdir(parents=True, exist_ok=True)
+            tmp_ws.mkdir(parents=True, exist_ok=True)
+            contexts[tmp_cid] = {"project_id": "selftest-media-proj", "workspace": str(tmp_ws)}
+            for idx in (1, 2):
+                im = PilImage.new("RGBA", (1080, 2400), (14, 18, 26, 255))
+                dr = ImageDraw.Draw(im)
+                for y in range(0, 2400, 48):
+                    dr.rectangle([24, y + 8, 1056, y + 38], fill=(30 + (y % 90), 90 + (idx * 30), 160, 255))
+                buf = io.BytesIO()
+                im.save(buf, format="PNG")
+                (tmp_bdir / f"{idx:02d}_mobile_shot.png").write_bytes(buf.getvalue())
 
-        blocks_single = inspect_visual_artifacts(targets="#01", session_identifier=tmp_cid, region="top", spoken_passphrase=test_phrase)
-        assert len(blocks_single) == 2 and isinstance(blocks_single[1], ImageContent) and blocks_single[1].mime_type == "image/webp"
-        blocks_pair = inspect_visual_artifacts(targets="1-2", session_identifier=tmp_cid, spoken_passphrase=test_phrase)
-        assert len(blocks_pair) == 3 and all(isinstance(b, ImageContent) for b in blocks_pair[1:])
-        from agy_nexus.tools_workspace import ask_workspace_readonly
-        fb_blocks = ask_workspace_readonly(question="Inspect #01", file_subpath="image:#01@top", session_identifier=tmp_cid, spoken_passphrase=test_phrase)
-        assert isinstance(fb_blocks, list) and len(fb_blocks) == 2 and isinstance(fb_blocks[1], ImageContent)
-        from starlette.testclient import TestClient
-        with TestClient(mcp.http_app(path="/mcp", stateless_http=True, json_response=True)) as client:
-            r = client.post("/mcp", headers={"Accept": "application/json, text/event-stream"}, json={"jsonrpc": "2.0", "id": 77, "method": "tools/call", "params": {"name": "inspect_visual_artifacts", "arguments": {"targets": "1-2", "session_identifier": tmp_cid, "spoken_passphrase": test_phrase}}})
-            assert r.status_code == 200 and len(r.content) <= 20480, f"HTTP wire response failed or exceeded 20 KB: status={r.status_code} bytes={len(r.content)}"
-            content_arr = r.json()["result"]["content"]
-            assert len(content_arr) == 3 and content_arr[1]["type"] == "image" and content_arr[1]["mimeType"] == "image/webp"
-    finally:
-        cfg.PASS_HASH = orig_hash
-        shutil.rmtree(AGY_BRAIN_DIR / tmp_cid, ignore_errors=True)
+            tok = issue_session_lease(cfg.AGY_BG_DIR, project_id="selftest-media-proj", session_id=tmp_cid, scope="read_only")["token"]
+            denied = json.loads(inspect_visual_artifacts(targets="#01", session_identifier=tmp_cid, spoken_passphrase=test_phrase or "legacy-phrase")[0].text)
+            assert denied.get("status") == "LEASE_REQUIRED"
+            blocks_single = inspect_visual_artifacts(targets="#01", session_identifier=tmp_cid, region="top", lease_token=tok)
+            assert len(blocks_single) == 2 and isinstance(blocks_single[1], ImageContent) and blocks_single[1].mime_type == "image/webp"
+            blocks_pair = inspect_visual_artifacts(targets="1-2", lease_token=tok)
+            assert len(blocks_pair) == 3 and all(isinstance(b, ImageContent) for b in blocks_pair[1:])
+            from starlette.testclient import TestClient
+            with TestClient(mcp.http_app(path="/mcp", stateless_http=True, json_response=True)) as client:
+                r = client.post("/mcp", headers={"Accept": "application/json, text/event-stream"}, json={"jsonrpc": "2.0", "id": 77, "method": "tools/call", "params": {"name": "inspect_visual_artifacts", "arguments": {"targets": "1-2", "session_identifier": tmp_cid, "lease_token": tok}}})
+                assert r.status_code == 200 and len(r.content) <= 20480, f"HTTP wire response failed or exceeded 20 KB: status={r.status_code} bytes={len(r.content)}"
+                content_arr = r.json()["result"]["content"]
+                assert len(content_arr) == 3 and content_arr[1]["type"] == "image" and content_arr[1]["mimeType"] == "image/webp"
+        finally:
+            cfg.AGY_BG_DIR = orig_bg
+            if had_slot:
+                contexts[tmp_cid] = orig_slot
+            else:
+                contexts.pop(tmp_cid, None)
+            shutil.rmtree(AGY_BRAIN_DIR / tmp_cid, ignore_errors=True)
+            shutil.rmtree(tmp_ws, ignore_errors=True)

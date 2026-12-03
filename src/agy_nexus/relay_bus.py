@@ -18,6 +18,7 @@ import time
 from typing import Any, Callable, Iterator
 
 import agy_nexus.config as cfg
+from agy_nexus.hygiene import scrub_nxl_tokens
 
 FRAME_VERSION = 1
 MAX_NOTICES = 100
@@ -283,7 +284,8 @@ def _fanout_sse(frame: dict[str, Any]) -> None:
 def publish_sse_control(event_type: str, payload: dict[str, Any] | None = None) -> None:
     """Emit an ephemeral `frame_v=1` control frame to SSE subscribers without persistence."""
     extra = dict(payload) if isinstance(payload, dict) else {}
-    _fanout_sse({**extra, "frame_v": FRAME_VERSION, "event": str(event_type), "control": True})
+    frame = scrub_nxl_tokens({**extra, "frame_v": FRAME_VERSION, "event": str(event_type), "control": True})
+    _fanout_sse(frame)
 
 
 def _deliver_external(notice: dict[str, Any], eff_bg: Path) -> None:
@@ -338,7 +340,7 @@ def publish_event(
     now_ts = float(now) if now is not None else time.time()
     eff_bg = _resolve_bg_dir(bg_dir)
     eff_cooldown = max(0, int(DEFAULT_COOLDOWNS.get(event, 0) if cooldown_s is None else cooldown_s))
-    eff_dedupe = str(dedupe_key or "")[:120]
+    eff_dedupe = scrub_nxl_tokens(str(dedupe_key or ""))[:120]
 
     with _locked_store(eff_bg, NOTICES_FILENAME, NOTICES_LOCK_FILENAME, _default_notices_doc, _normalize_notices_doc, write=True) as (doc, _, state):
         dedupe_ts = doc["dedupe_ts"]
@@ -359,14 +361,15 @@ def publish_event(
             "ts": round(now_ts, 3),
             "iso": iso,
             "event": event,
-            "severity": str(severity or "info")[:32],
-            "title": str(title or "")[:160],
-            "body": str(body or "")[:400],
-            "url": str(url if url is not None else "/web")[:240],
+            "severity": scrub_nxl_tokens(str(severity or "info"))[:32],
+            "title": scrub_nxl_tokens(str(title or ""))[:160],
+            "body": scrub_nxl_tokens(str(body or ""))[:400],
+            "url": scrub_nxl_tokens(str(url if url is not None else "/web"))[:240],
             "data": dict(data) if isinstance(data, dict) else {},
             "dismissed": False,
             "dedupe_key": eff_dedupe,
         }
+        notice = scrub_nxl_tokens(notice)
         doc["notices"].append(notice)
         if len(doc["notices"]) > MAX_NOTICES:
             doc["notices"] = doc["notices"][-MAX_NOTICES:]

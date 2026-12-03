@@ -8,19 +8,20 @@ from typing import Any
 
 import anyio
 
-from agy_nexus import __version__
+from agy_nexus import __version__, passkey_auth
 from agy_nexus.bucket_api import handle_bucket_api_request
 from agy_nexus.budget_web_api import handle_budget_api_request
-from agy_nexus.config import AGY_BG_DIR, AGY_BRAIN_DIR, AGY_CONFIG_DIR, AGY_DATA_DIR, AGY_DB_FILE, verify_passphrase
+from agy_nexus.config import AGY_BG_DIR, AGY_BRAIN_DIR, AGY_CONFIG_DIR, AGY_DATA_DIR, AGY_DB_FILE
 from agy_nexus.hygiene import resolve_package_resource_dir
 from agy_nexus.media import verify_and_resolve_media
 from agy_nexus.notifications_web_api import handle_notifications_or_push_request
-from agy_nexus.passkey_store import apply_html_boot_gate, has_registered_passkeys, merge_vary_headers, verify_web_session_cookie
+from agy_nexus.passkey_store import apply_html_boot_gate, merge_vary_headers, verify_web_session_cookie
+from agy_nexus.recovery_auth import is_password_login_allowed, verify_recovery_password
 from agy_nexus.relay_web_api import handle_relay_api_request
 from agy_nexus.session_gallery import build_session_gallery_payload, render_gallery_error_html, render_session_gallery_html, verify_and_resolve_gallery
 from agy_nexus.stats import build_nexus_stats_bundle
 from agy_nexus.uploads import handle_session_upload_request
-from agy_nexus.web_auth_routes import authorize_web_request, handle_web_auth_or_lease_request, reject_if_cookie_csrf
+from agy_nexus.web_auth_routes import authorize_web_request, handle_recovery_auth_verify, handle_web_auth_or_lease_request, reject_if_cookie_csrf, reject_unapproved_password_header
 from agy_nexus.web_boot import build_boot_summary_payload, build_error_drops_payload, build_static_asset_response, handle_quota_bins_request, handle_quota_pacer_request, handle_release_metadata_request, maybe_compress_body
 
 _JS, _CSS, _PNG, _JSON_UTF8 = b"application/javascript; charset=utf-8", b"text/css; charset=utf-8", b"image/png", b"application/json; charset=utf-8"
@@ -38,7 +39,7 @@ PWA_ASSETS: dict[str, bytes] = {
         "v9/v9_state.js", "v9/v9_table_sort.js", "v9/v9_spark_bars.js", "v9/v9_caliper_bars.js", "v9/v9_demo_docs.js",
         "v9/v9_demo_quota.js", "v9/v9_demo_recent.js", "v9/v9_demo_adapter.js", "v9/v9_catalog_banner.js",
         "v9/v9_billing.js", "v9/v9_burndown.js", "v9/v9_quota_caret.js", "v9/v9_charts.js", "v9/v9_heatmap.js",
-        "v9/v9_quota_cards.js", "v9/v9_budget_limits.js", "v9/v9_settings.js", "v9/v9_passkeys.js", "v9/v9_about_modal.js",
+        "v9/v9_quota_cards.js", "v9/v9_budget_limits.js", "v9/v9_settings.js", "v9/v9_lease_ui.js", "v9/v9_passkeys.js", "v9/v9_about_modal.js",
         "v9/v9_errors_drawer.js", "v9/v9_errors_card.js", "v9/v9_live_quota.js", "v9/v9_efficiency_card.js", "v9/v9_workload_tables.js",
         "v9/v9_analytics.js", "v9/v9_project_view.js", "v9/v9_hierarchy.js", "v9/v9_markdown.js", "v9/v9_workspace.js",
         "v9/v9_gallery.js", "v9/v9_lightbox.js", "v9/v9_relay_helpers.js", "v9/v9_relay.js", "v9/v9_notifications.js", "v9/v9_app.js",
@@ -180,25 +181,27 @@ def _stats_cache_put(cache_key: tuple[Any, ...], payload_b: bytes, expected_gen:
             _STATS_CACHE.pop(next(iter(_STATS_CACHE)))
         _STATS_CACHE[cache_key] = (now_mono, payload_b)
 
-def _extract_passphrase(headers: list[tuple[bytes, bytes]]) -> str:
-    fallback = ""
-    for hk, hv in headers:
-        low = hk.lower()
-        if low == b"x-nexus-passphrase" and (val := hv.decode("utf-8", errors="ignore").strip()):
-            return val
-        if low == b"x-passphrase" and not fallback:
-            fallback = hv.decode("utf-8", errors="ignore").strip()
-    return fallback
+_AUTH_REQUIRED_MSG = "Authentication required. Sign in with Passkey or approved-IP recovery password."
 
-def _authorized_web_request(headers: list[tuple[bytes, bytes]]) -> bool:
-    """Verify Deadbolt passphrase or nxl_ lease header against configured auth checks."""
-    return authorize_web_request(headers, check_passphrase_fn=verify_passphrase) is not None
 
-def _resolve_html_boot_auth(headers: Any, bg_dir: Path | str | None = None) -> dict[str, bool]:
-    """Resolve fast first-frame boot auth state from cookie, Bearer/passphrase, and registered passkeys."""
+def _extract_query_pass(raw_qs: str) -> str:
+    """Extract optional passphrase or password query parameter from raw query string."""
+    if not raw_qs:
+        return ""
+    qs_map = urllib.parse.parse_qs(raw_qs, keep_blank_values=True)
+    return next((val for k in ("passphrase", "password") if (vals := qs_map.get(k)) and (val := (vals[0] or "").strip())), "")
+
+
+def _authorized_web_request(headers: list[tuple[bytes, bytes]], scope: dict[str, Any] | None = None) -> bool:
+    """Verify Bearer PATH_SECRET, approved-IP recovery password, or passkey session cookie."""
+    return authorize_web_request(headers, check_passphrase_fn=verify_recovery_password, scope=scope) is not None
+
+
+def _resolve_html_boot_auth(headers: Any, bg_dir: Path | str | None = None, *, scope: dict[str, Any] | None = None) -> dict[str, Any]:
+    """Resolve fast first-frame boot auth state from cookie, Bearer/recovery password, and registered passkeys."""
     eff_bg = Path(bg_dir) if bg_dir is not None else Path(AGY_BG_DIR)
     try:
-        auth = authorize_web_request(headers, check_passphrase_fn=verify_passphrase, bg_dir=eff_bg)
+        auth = authorize_web_request(headers, check_passphrase_fn=verify_recovery_password, bg_dir=eff_bg, scope=scope)
     except Exception:
         auth = None
     unlocked = auth is not None
@@ -207,12 +210,25 @@ def _resolve_html_boot_auth(headers: Any, bg_dir: Path | str | None = None) -> d
         cookie_valid = method == "passkey_session" or (unlocked and verify_web_session_cookie(bg_dir=eff_bg, headers=headers) is not None)
     except Exception:
         cookie_valid = False
-    has_pk = has_registered_passkeys(eff_bg)
-    return {"unlocked": unlocked, "session_unlocked": unlocked, "has_passkeys": has_pk, "passkey_enabled": has_pk, "cookie_valid": cookie_valid}
+    try:
+        summary = passkey_auth.get_passkey_summary(eff_bg)
+    except Exception:
+        summary = {}
+    has_pk = bool(summary.get("has_passkeys"))
+    return {
+        "unlocked": unlocked,
+        "session_unlocked": unlocked,
+        "has_passkeys": has_pk,
+        "passkey_enabled": has_pk,
+        "passkey_count": int(summary.get("registered_count") or 0),
+        "password_allowed": is_password_login_allowed(headers, scope=scope),
+        "cookie_valid": cookie_valid,
+    }
+
 
 async def _reject_mutating_cookie_csrf(send: Any, headers: list[tuple[bytes, bytes]], method: str, scope: dict[str, Any] | None) -> bool:
     """Reject cross-site cookie-authenticated mutations while preserving _authorized_web_request monkeypatches."""
-    if method in ("POST", "PUT", "PATCH", "DELETE") and (auth := authorize_web_request(headers, check_passphrase_fn=verify_passphrase)):
+    if method in ("POST", "PUT", "PATCH", "DELETE") and (auth := authorize_web_request(headers, check_passphrase_fn=verify_recovery_password, scope=scope)):
         return await reject_if_cookie_csrf(send, auth, method, headers, scope)
     return False
 
@@ -256,32 +272,9 @@ async def _read_bounded_body(receive: Any, max_bytes: int = _AUTH_BODY_MAX_BYTES
     return b"".join(chunks), False
 
 
-async def _handle_auth_verify(headers: list[tuple[bytes, bytes]], method: str, receive: Any, t0: float, send: Any) -> bool:
-    """Handle sub-10ms POST /web/api/auth/verify (and /web/api/unlock) passphrase verification."""
-    no_cache = [(b"pragma", b"no-cache")]
-    if method != "POST":
-        await _send_json_resp(send, 405, {"ok": False, "unlocked": False, "error": "Method not allowed."}, [(b"allow", b"POST"), *no_cache], req_headers=headers)
-        return True
-    supplied_pass = _extract_passphrase(headers)
-    if not supplied_pass:
-        raw_body, too_large = await _read_bounded_body(receive, max_bytes=_AUTH_BODY_MAX_BYTES)
-        if too_large:
-            await _send_json_resp(send, 413, {"ok": False, "unlocked": False, "error": "Request body exceeds 4096 byte limit."}, no_cache, req_headers=headers)
-            return True
-        if raw_body.strip():
-            try:
-                doc = json.loads(raw_body.decode("utf-8"))
-            except (UnicodeDecodeError, json.JSONDecodeError):
-                await _send_json_resp(send, 400, {"ok": False, "unlocked": False, "error": "Invalid JSON body."}, no_cache, req_headers=headers)
-                return True
-            if isinstance(doc, dict) and isinstance(doc.get("passphrase"), str):
-                supplied_pass = doc["passphrase"].strip()
-    unlocked = bool(supplied_pass) and not supplied_pass.startswith("nxl_") and verify_passphrase(supplied_pass)
-    status_code = 200 if unlocked else 401
-    payload = {"ok": True, "unlocked": True} if unlocked else {"ok": False, "unlocked": False, "error": "Invalid spoken deadbolt passphrase."}
-    await _send_json_resp(send, status_code, payload, no_cache, req_headers=headers)
-    print(f"[agy-nexus] http=POST rpc=web_auth_verify tool=- status={status_code} ms={int((time.time() - t0) * 1000)}", flush=True)
-    return True
+async def _handle_auth_verify(headers: list[tuple[bytes, bytes]], method: str, receive: Any, t0: float, send: Any, scope: dict[str, Any] | None = None) -> bool:
+    """Delegate POST /web/api/auth/verify (and /web/api/unlock) to shared recovery auth handler."""
+    return await handle_recovery_auth_verify(headers, method, receive, t0, send, scope=scope)
 
 
 async def _handle_catalog_api(headers: list[tuple[bytes, bytes]], req_path: str, method: str, raw_qs: str, send: Any, scope: dict[str, Any] | None = None) -> bool:
@@ -289,8 +282,8 @@ async def _handle_catalog_api(headers: list[tuple[bytes, bytes]], req_path: str,
     from agy_nexus.catalog_sync import accept_catalog_override, get_catalog_sync_status, reset_catalog_override
     from agy_nexus.model_pricing import clear_model_catalog_cache
 
-    if not _authorized_web_request(headers):
-        await _send_json_resp(send, 401, {"ok": False, "error": "Invalid spoken deadbolt passphrase."}, req_headers=headers, method=method)
+    if not _authorized_web_request(headers, scope=scope):
+        await _send_json_resp(send, 401, {"ok": False, "error": _AUTH_REQUIRED_MSG}, req_headers=headers, method=method)
         return True
     if await _reject_mutating_cookie_csrf(send, headers, method, scope):
         return True
@@ -370,8 +363,8 @@ def _get_warm_stats_bundle() -> dict[str, Any] | None:
 
 async def _handle_web_stats(headers: list[tuple[bytes, bytes]], raw_qs: str, t0: float, send: Any, method: str = "GET", scope: dict[str, Any] | None = None) -> bool:
     """Authenticate and return /web/api/stats JSON bundle with 20s bounded caching and gzip compression."""
-    if not _authorized_web_request(headers):
-        await _send_json_resp(send, 401, {"ok": False, "error": "Invalid spoken deadbolt passphrase."}, req_headers=headers, method=method)
+    if not _authorized_web_request(headers, scope=scope):
+        await _send_json_resp(send, 401, {"ok": False, "error": _AUTH_REQUIRED_MSG}, req_headers=headers, method=method)
         print("[agy-nexus] http=GET rpc=web_stats_unauthorized tool=- status=401 bytes=0 ms=1", flush=True)
         return True
     if await _reject_mutating_cookie_csrf(send, headers, method, scope):
@@ -402,11 +395,11 @@ async def _handle_web_stats(headers: list[tuple[bytes, bytes]], raw_qs: str, t0:
 
 
 async def _handle_boot_and_quota_apis(headers: list[tuple[bytes, bytes]], receive: Any, send: Any, clean_path: str, method: str, raw_qs: str, t0: float, scope: dict[str, Any] | None = None) -> bool:
-    """Dispatch Deadbolt-gated /web/api/{boot,stats/summary,quota/pacer,quota/bins,errors/drops,release/metadata} routes."""
+    """Dispatch auth-gated /web/api/{boot,stats/summary,quota/pacer,quota/bins,errors/drops,release/metadata} routes."""
     if not clean_path.endswith(("/web/api/stats/summary", "/web/api/boot", "/web/api/quota/pacer", "/web/api/quota/bins", "/web/api/errors/drops", "/web/api/release/metadata")):
         return False
-    if not _authorized_web_request(headers):
-        await _send_json_resp(send, 401, {"ok": False, "locked": True, "error": "Invalid spoken deadbolt passphrase."}, req_headers=headers, method=method)
+    if not _authorized_web_request(headers, scope=scope):
+        await _send_json_resp(send, 401, {"ok": False, "locked": True, "error": _AUTH_REQUIRED_MSG}, req_headers=headers, method=method)
         return True
     if await _reject_mutating_cookie_csrf(send, headers, method, scope):
         return True
@@ -435,7 +428,7 @@ async def _handle_boot_and_quota_apis(headers: list[tuple[bytes, bytes]], receiv
 
 
 async def _handle_gallery_request(req_path: str, method: str, send: Any, headers: list[tuple[bytes, bytes]] | None = None) -> bool:
-    """Serve HMAC-signed SSR session gallery HTML without requiring passphrase unlock."""
+    """Serve HMAC-signed SSR session gallery HTML without requiring recovery password unlock."""
     conv_id, status_code, msg_text = verify_and_resolve_gallery(req_path)
     body_b = (render_session_gallery_html(await anyio.to_thread.run_sync(build_session_gallery_payload, conv_id)) if status_code == 200 else render_gallery_error_html(status_code, msg_text)).encode("utf-8")
     extra = [(b"referrer-policy", b"no-referrer"), (b"content-security-policy", b"default-src 'self'; img-src 'self' data:; style-src 'self'; script-src 'self'; base-uri 'none'; frame-ancestors 'none'")]
@@ -459,17 +452,20 @@ async def handle_web_request(scope: dict[str, Any], receive: Any, send: Any, web
     if method in ("GET", "HEAD"):
         target_html = (web_dir / "v9" / "index.html") if clean_path.endswith(("/web/v9", "/web/v9/index.html")) else ((web_dir / "index.html") if clean_path.endswith(("/web", "/web/index.html")) else None)
         if target_html is not None:
-            boot_auth = _resolve_html_boot_auth(headers, Path(AGY_BG_DIR))
+            boot_auth = _resolve_html_boot_auth(headers, Path(AGY_BG_DIR), scope=scope)
             html_bytes = _render_tagged_html(target_html, _get_web_asset_tag(web_dir), boot_auth=boot_auth)
-            await _send_html_bytes(send, 200, html_bytes, extra_headers=[(b"vary", b"Cookie")], req_headers=headers, method=method, cache_control=b"no-store, no-cache, must-revalidate")
+            await _send_html_bytes(send, 200, html_bytes, extra_headers=[(b"vary", b"Accept-Encoding, Cookie")], req_headers=headers, method=method, cache_control=b"no-store, no-cache, must-revalidate")
             print(f"[agy-nexus] http={method} rpc=web_ui tool=- status=200 bytes={len(html_bytes)} ms=1", flush=True)
             return True
-    if await handle_notifications_or_push_request(clean_path, scope, headers, method, receive, send, raw_qs=raw_qs, check_passphrase_fn=verify_passphrase):
+    if ("/web/api/" in clean_path or "/api/" in clean_path) and not clean_path.endswith(("/web/api/auth/verify", "/web/api/unlock")):
+        if await reject_unapproved_password_header(send, headers, scope, extra_passphrase=_extract_query_pass(raw_qs), method=method):
+            return True
+    if await handle_notifications_or_push_request(clean_path, scope, headers, method, receive, send, raw_qs=raw_qs, check_passphrase_fn=verify_recovery_password):
         return True
-    if await handle_web_auth_or_lease_request(clean_path, scope, headers, method, receive, t0, send, check_passphrase_fn=verify_passphrase):
+    if await handle_web_auth_or_lease_request(clean_path, scope, headers, method, receive, t0, send, check_passphrase_fn=verify_recovery_password):
         return True
     if clean_path.endswith(("/web/api/auth/verify", "/web/api/unlock")):
-        return await _handle_auth_verify(headers, method, receive, t0, send)
+        return await _handle_auth_verify(headers, method, receive, t0, send, scope=scope)
     if "/web/api/catalog/" in clean_path:
         return await _handle_catalog_api(headers, clean_path, method, raw_qs, send, scope=scope)
     if method in ("GET", "HEAD") and ("/web/gallery/" in clean_path or clean_path.endswith("/web/gallery")):
@@ -477,7 +473,7 @@ async def handle_web_request(scope: dict[str, Any], receive: Any, send: Any, web
     if method in ("GET", "HEAD", "POST") and clean_path.endswith("/web/api/budget"):
         return await handle_budget_api_request(headers, method, receive, send, scope=scope)
     if method in ("GET", "HEAD") and clean_path.endswith("/web/api/relay"):
-        return await handle_relay_api_request(headers, raw_qs, t0, send, method=method)
+        return await handle_relay_api_request(headers, raw_qs, t0, send, method=method, scope=scope)
     if await _handle_boot_and_quota_apis(headers, receive, send, clean_path, method, raw_qs, t0, scope=scope):
         return True
     if method in ("GET", "POST", "HEAD") and clean_path.endswith("/web/api/stats"):

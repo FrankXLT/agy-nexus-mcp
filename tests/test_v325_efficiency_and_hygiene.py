@@ -34,6 +34,7 @@ from agy_nexus import (
     retirement as ret_mod,
     routing as routing_mod,
     search as search_mod,
+    session_leases,
     session_status as ss_mod,
     session_tree as st_mod,
     sessions as sess_mod,
@@ -98,11 +99,16 @@ def test_v325_cloud_visual_fastpath_and_header_dimensions(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     """Verify <2ms header dimension parsing, bounded JPEG guard, and Cloud MCP metadata-only visual fast path."""
-    brain_root, _bg, proj_dir, phrase, secret = _setup_isolated_env(tmp_path, monkeypatch)
+    brain_root, bg_dir, proj_dir, _phrase, secret = _setup_isolated_env(tmp_path, monkeypatch)
     cid = "11112222-3333-4444-5555-666677778888"
     bdir = brain_root / cid / "scratch" / "uploads_20261120_100000"
     bdir.mkdir(parents=True)
-    (proj_dir / "demo-vis").mkdir(parents=True)
+    demo_ws = proj_dir / "demo-vis"
+    demo_ws.mkdir(parents=True)
+    cfg.pin_session_context(cid, project_id="demo-vis", project_name="demo-vis", workspace=str(demo_ws), set_default=True)
+    tok = session_leases.issue_session_lease(
+        bg_dir, project_id="demo-vis", session_id=cid, project_name="demo-vis", scope="read_handoff",
+    )["token"]
 
     specs = [("01_shot.png", "PNG", (2560, 1440)), ("02_shot.webp", "WEBP", (1280, 720)), ("03_shot.gif", "GIF", (800, 600)), ("04_shot.jpg", "JPEG", (1904, 971))]
     for idx, (fname, fmt, sz) in enumerate(specs, 1):
@@ -123,7 +129,7 @@ def test_v325_cloud_visual_fastpath_and_header_dimensions(
         r_cloud = client.post(
             f"/{secret}/mcp",
             headers={"User-Agent": "Google-HTTP-Client/1.1"},
-            json={"jsonrpc": "2.0", "id": 1, "method": "tools/call", "params": {"name": "inspect_visual_artifacts", "arguments": {"targets": "#01", "session_identifier": cid, "spoken_passphrase": phrase}}},
+            json={"jsonrpc": "2.0", "id": 1, "method": "tools/call", "params": {"name": "inspect_visual_artifacts", "arguments": {"targets": "#01", "session_identifier": cid, "lease_token": tok}}},
         )
         assert r_cloud.status_code == 200 and len(r_cloud.content) < 4096
         c_blocks = r_cloud.json()["result"]["content"]
@@ -135,7 +141,7 @@ def test_v325_cloud_visual_fastpath_and_header_dimensions(
         r_opt = client.post(
             f"/{secret}/mcp",
             headers={"User-Agent": "Google-HTTP-Client/1.1"},
-            json={"jsonrpc": "2.0", "id": 2, "method": "tools/call", "params": {"name": "inspect_visual_artifacts", "arguments": {"targets": "#01", "session_identifier": cid, "include_thumbnails": True, "spoken_passphrase": phrase}}},
+            json={"jsonrpc": "2.0", "id": 2, "method": "tools/call", "params": {"name": "inspect_visual_artifacts", "arguments": {"targets": "#01", "session_identifier": cid, "include_thumbnails": True, "lease_token": tok}}},
         )
         opt_blocks = r_opt.json()["result"]["content"]
         assert json.loads(opt_blocks[0]["text"])["returned_images"] >= 1
@@ -144,7 +150,7 @@ def test_v325_cloud_visual_fastpath_and_header_dimensions(
         r_loc = client.post(
             f"/{secret}/mcp",
             headers={"User-Agent": "testclient"},
-            json={"jsonrpc": "2.0", "id": 3, "method": "tools/call", "params": {"name": "inspect_visual_artifacts", "arguments": {"targets": "#04", "session_identifier": cid, "spoken_passphrase": phrase}}},
+            json={"jsonrpc": "2.0", "id": 3, "method": "tools/call", "params": {"name": "inspect_visual_artifacts", "arguments": {"targets": "#04", "session_identifier": cid, "lease_token": tok}}},
         )
         loc_blocks = r_loc.json()["result"]["content"]
         assert json.loads(loc_blocks[0]["text"])["returned_images"] >= 1
@@ -154,8 +160,8 @@ def test_v325_cloud_visual_fastpath_and_header_dimensions(
 def test_v325_outer_wire_caps_and_tools_list(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    """Verify <=18.5KB inner / <=20KB HTTP wire caps (including 'repositories' drift & single include_files) and compact tools/list."""
-    brain_root, _bg, proj_dir, phrase, secret = _setup_isolated_env(tmp_path, monkeypatch)
+    """Verify <=18.5KB inner / <=20KB HTTP wire caps (including single-repo diff & single include_files), fail-closed ALL diff, and compact tools/list."""
+    brain_root, bg_dir, proj_dir, _phrase, secret = _setup_isolated_env(tmp_path, monkeypatch)
     cid = "22223333-4444-5555-6666-777788889999"
     sess_dir = brain_root / cid
     (sess_dir / ".system_generated" / "logs").mkdir(parents=True)
@@ -179,13 +185,17 @@ def test_v325_outer_wire_caps_and_tools_list(
     for i in range(6):
         (sess_dir / f"cap_{i:02d}.png").write_bytes(b"\x89PNG\r\n\x1a\n" + (b"\x00" * 32))
 
-    drift_repos = [
-        {"repo": f"r-{i}", "branch": "main", "status_short": ("M f.py\n" * 40), "diff_stat": (" f.py | 120 +\n" * 20), "untracked_files": [f"u_{j}.py" for j in range(15)]}
-        for i in range(25)
-    ]
-    monkeypatch.setattr(tw_mod, "inspect_multi_repo_drift", lambda **_kw: {"ok": True, "repositories": drift_repos, "repos_scanned": 25})
+    assert not hasattr(tw_mod, "inspect_multi_repo_drift")
+    monkeypatch.setattr(wf_mod, "get_workspace_pillar_roots", lambda: [proj_dir])
+    drift_res = wf_mod.inspect_multi_repo_drift(gitlab_dir=proj_dir, data_dir=tmp_path / "data")
+    assert drift_res["ok"] is True and drift_res["scanned_repositories_count"] == 0
     monkeypatch.setattr(tw_mod, "_host_git_inspect", lambda *_a, **_kw: {"branch": "main", "status_short": "M big.py\n" * 60, "diff_stat": " big.py | 900 +\n" * 20, "diff": ('+ "escaped_quote"\n' * 1200), "untracked_files": [f"tmp_{i}.txt" for i in range(90)]})
     monkeypatch.setattr(ts_mod, "_collect_git_summary", lambda _wp: {"branch": "main", "status_short": 'M "q.py"\n' * 80, "diff_stat": " q.py | 99 +\n" * 40, "untracked_files": [f"u_{i}.py" for i in range(60)]})
+
+    cfg.pin_session_context(cid, project_id="wire-cap-repo", project_name="wire-cap-repo", workspace=str(repo_dir), set_default=True)
+    tok = session_leases.issue_session_lease(
+        bg_dir, project_id="wire-cap-repo", session_id=cid, project_name="wire-cap-repo", scope="read_handoff",
+    )["token"]
 
     app = build_nexus_http_app(secret, cfg.get_polyglot_mcp_token(secret), cfg.get_praxis_mcp_token(secret))
     with TestClient(app) as client:
@@ -200,27 +210,30 @@ def test_v325_outer_wire_caps_and_tools_list(
         assert "strip binary" in vis_t["description"].lower() and "7-day" in vis_t["description"].lower()
 
         calls = [
-            ("ask_workspace_readonly", {"question": "Read 8 files", "file_subpath": ",".join(fnames), "workspace": str(repo_dir), "spoken_passphrase": phrase}),
-            ("inspect_git_diff", {"workspace_override": "ALL", "spoken_passphrase": phrase}),
-            ("inspect_git_diff", {"workspace_override": str(repo_dir), "spoken_passphrase": phrase}),
-            ("load_session_into_gemini", {"session_identifier": cid, "include_files": "mod_0.py", "spoken_passphrase": phrase}),
-            ("manage_background_run", {"action": "tail", "tail_lines": 50, "spoken_passphrase": phrase}),
-            ("list_models_and_agents", {"skill_scope_filter": "all", "spoken_passphrase": phrase}),
+            ("ask_workspace_readonly", {"question": "Read 8 files", "file_subpath": ",".join(fnames), "workspace": str(repo_dir), "session_identifier": cid, "lease_token": tok}),
+            ("inspect_git_diff", {"workspace_override": "ALL", "session_identifier": cid, "lease_token": tok}),
+            ("inspect_git_diff", {"workspace_override": str(repo_dir), "session_identifier": cid, "lease_token": tok}),
+            ("load_session_into_gemini", {"session_identifier": cid, "include_files": "mod_0.py", "lease_token": tok}),
+            ("manage_background_run", {"action": "tail", "tail_lines": 50, "lease_token": tok}),
+            ("list_models_and_agents", {"skill_scope_filter": "all", "lease_token": tok}),
         ]
-        cfg.pin_session_context(cid, workspace=str(repo_dir), set_default=True)
         for idx, (tname, targs) in enumerate(calls, 11):
             resp = client.post(f"/{secret}/mcp", json={"jsonrpc": "2.0", "id": idx, "method": "tools/call", "params": {"name": tname, "arguments": targs}})
             assert resp.status_code == 200 and len(resp.content) <= 20480, f"{tname} HTTP={len(resp.content)}"
             inner_txt = resp.json()["result"]["content"][0]["text"]
             assert len(inner_txt.encode("utf-8")) <= 18500, f"{tname} raw={len(inner_txt.encode('utf-8'))}"
             assert len(json.dumps(inner_txt, ensure_ascii=False).encode("utf-8")) <= 20480
+            if tname == "inspect_git_diff" and targs.get("workspace_override") == "ALL":
+                assert json.loads(inner_txt)["status"] == "LEASE_SCOPE_MISMATCH"
+            elif tname == "inspect_git_diff":
+                assert json.loads(inner_txt)["ok"] is True
 
 
 def test_v325_plan_coercion_and_deferred_closeout_retirement(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     """Verify multi-feature/new_project plan coercion, deferred closeout retirement, mutex safety, and RESUME_STAGED continuity."""
-    brain_root, bg_dir, proj_dir, phrase, _sec = _setup_isolated_env(tmp_path, monkeypatch)
+    brain_root, bg_dir, proj_dir, _phrase, _sec = _setup_isolated_env(tmp_path, monkeypatch)
     ws_repo = proj_dir / "coercion-repo"
     ws_repo.mkdir(parents=True)
 
@@ -231,25 +244,31 @@ def test_v325_plan_coercion_and_deferred_closeout_retirement(
     assert resolve_execution_mode_with_reason("auto", "feature_update", "Compact tweak", True, True)[:2] == ("fast", False)
     assert resolve_execution_mode_with_reason("auto", "bug_or_visual_fix", "Fix auth bypass in upload", True, True)[:2] == ("plan", False)
 
-    res_np = json.loads(handoff_mod.send_handoff_and_resume(research_markdown="# User Goal\nScaffold service", handoff_mode="new_project", execution_mode="fast", workspace_path=str(ws_repo), resume_headless=False, spoken_passphrase=phrase))
+    tok_stage = session_leases.issue_session_lease(
+        bg_dir, project_id="coercion-repo", session_id="00000000-0000-4000-8000-000000000010", project_name="coercion-repo", scope="read_handoff",
+    )["token"]
+    res_np = json.loads(handoff_mod.send_handoff_and_resume(research_markdown="# User Goal\nScaffold service", handoff_mode="new_project", execution_mode="fast", workspace_path=str(ws_repo), resume_headless=False, lease_token=tok_stage))
     assert res_np["execution_mode"] == "plan" and res_np["coerced_from_fast"] is True
 
-    res_feat = json.loads(handoff_mod.send_handoff_and_resume(research_markdown=deliv_4, handoff_mode="feature_update", execution_mode="fast", workspace_path=str(ws_repo), resume_headless=False, spoken_passphrase=phrase))
+    res_feat = json.loads(handoff_mod.send_handoff_and_resume(research_markdown=deliv_4, handoff_mode="feature_update", execution_mode="fast", workspace_path=str(ws_repo), resume_headless=False, lease_token=tok_stage))
     assert res_feat["execution_mode"] == "plan" and res_feat["coerced_from_fast"] is True
     assert "Mandatory 4-Step Execution Lifecycle" in Path(res_feat["handoff_file"]).read_text(encoding="utf-8")
 
     # Headless wakeup failure preserves retire_after_closeout=True and retry RESUME_STAGED preserves it
     cid_h = "33334444-5555-6666-7777-888899990000"
     (brain_root / cid_h).mkdir(parents=True)
-    cfg.pin_session_context(cid_h, workspace=str(ws_repo), set_default=True)
+    cfg.pin_session_context(cid_h, project_id="coercion-repo", project_name="coercion-repo", workspace=str(ws_repo), set_default=True)
+    tok_h = session_leases.issue_session_lease(
+        bg_dir, project_id="coercion-repo", session_id=cid_h, project_name="coercion-repo", scope="read_handoff",
+    )["token"]
     monkeypatch.setattr(handoff_mod, "_post_bridge", lambda _p: {"ok": False, "error": "bridge offline"})
-    res_fail = json.loads(handoff_mod.send_handoff_and_resume(research_markdown="# User Goal\nCloseout & release", handoff_mode="release_closeout", session_identifier=cid_h, workspace_path=str(ws_repo), resume_headless=True, retire_session=True, allow_chained_publish=True, spoken_passphrase=phrase))
+    res_fail = json.loads(handoff_mod.send_handoff_and_resume(research_markdown="# User Goal\nCloseout & release", handoff_mode="release_closeout", session_identifier=cid_h, workspace_path=str(ws_repo), resume_headless=True, retire_session=True, allow_chained_publish=True, lease_token=tok_h))
     assert res_fail["retire_after_closeout"] is True and res_fail["ticket_status"] == "STAGED"
     assert not is_session_retired(cid_h, brain_root)
 
     sent_prompts: list[dict[str, Any]] = []
     monkeypatch.setattr(handoff_mod, "_post_bridge", lambda payload: (sent_prompts.append(payload), {"ok": True, "conversation_id": cid_h})[1])
-    res_close = json.loads(handoff_mod.send_handoff_and_resume(research_markdown="RESUME_STAGED", handoff_id=res_fail["handoff_id"], session_identifier=cid_h, workspace_path=str(ws_repo), resume_headless=True, allow_chained_publish=True, force_interrupt=True, spoken_passphrase=phrase))
+    res_close = json.loads(handoff_mod.send_handoff_and_resume(research_markdown="RESUME_STAGED", handoff_id=res_fail["handoff_id"], session_identifier=cid_h, workspace_path=str(ws_repo), resume_headless=True, allow_chained_publish=True, force_interrupt=True, lease_token=tok_h))
     assert res_close["retire_after_closeout"] is True and not is_session_retired(cid_h, brain_root)
     idx_doc = json.loads((bg_dir / "staged_handoffs" / "index.json").read_text(encoding="utf-8"))
     t_match = next(t for t in idx_doc["tickets"] if t["handoff_id"] == res_close["handoff_id"])
@@ -260,7 +279,10 @@ def test_v325_plan_coercion_and_deferred_closeout_retirement(
     # Non-headless retire_session=True writes RETIRED.json immediately and keeps new STAGED ticket STAGED
     cid_imm = "44445555-6666-7777-8888-999900001111"
     (brain_root / cid_imm).mkdir(parents=True)
-    res_imm = json.loads(handoff_mod.send_handoff_and_resume(research_markdown="# User Goal\nRetire now", handoff_mode="release_closeout", session_identifier=cid_imm, workspace_path=str(ws_repo), resume_headless=False, retire_session=True, spoken_passphrase=phrase))
+    tok_imm = session_leases.issue_session_lease(
+        bg_dir, project_id="coercion-repo", session_id=cid_imm, project_name="coercion-repo", scope="read_handoff",
+    )["token"]
+    res_imm = json.loads(handoff_mod.send_handoff_and_resume(research_markdown="# User Goal\nRetire now", handoff_mode="release_closeout", session_identifier=cid_imm, workspace_path=str(ws_repo), resume_headless=False, retire_session=True, lease_token=tok_imm))
     assert is_session_retired(cid_imm, brain_root) is True
     idx_doc2 = json.loads((bg_dir / "staged_handoffs" / "index.json").read_text(encoding="utf-8"))
     imm_tk = next(t for t in idx_doc2["tickets"] if t["handoff_id"] == res_imm["handoff_id"])
@@ -297,10 +319,10 @@ def test_v325_100pct_500l_compliance_and_compat_exports() -> None:
     _s, fmt_y, _sym = polyglot_outline.outline_yaml(["secrets:", "  - name: ghp_realTokenShouldRedact999", "  - name: public_label"])
     assert "ghp_realTokenShouldRedact999" not in "\n".join(fmt_y) and "[REDACTED]" in "\n".join(fmt_y)
 
-    assert agy_nexus.__version__ == "4.9.2"
-    assert 'version = "4.9.2"' in (REPO_ROOT / "pyproject.toml").read_text(encoding="utf-8")
-    assert "?v=4.9.2" in (REPO_ROOT / "web" / "index.html").read_text(encoding="utf-8")
-    assert 'CACHE_NAME = "agy-nexus-v4.9.2"' in (REPO_ROOT / "web" / "sw.js").read_text(encoding="utf-8")
+    assert agy_nexus.__version__ == "4.9.3"
+    assert 'version = "4.9.3"' in (REPO_ROOT / "pyproject.toml").read_text(encoding="utf-8")
+    assert "?v=4.9.3" in (REPO_ROOT / "web" / "index.html").read_text(encoding="utf-8")
+    assert 'CACHE_NAME = "agy-nexus-v4.9.3"' in (REPO_ROOT / "web" / "sw.js").read_text(encoding="utf-8")
 
     for fn in ("outline_markdown", "outline_json", "outline_yaml", "_outline_html_css", "_clean_one_liner"):
         assert callable(getattr(polyglot_outline, fn))

@@ -1,16 +1,16 @@
-# How It Is Built — Deep Technical Architecture (`AGY-Nexus MCP v4.9.2`)
+# How It Is Built — Deep Technical Architecture (`AGY-Nexus MCP v4.9.3`)
 
 `agy-nexus-mcp` separates remote Model Context Protocol orchestration from local workstation execution inside a single modular runtime, paired with an authenticated host companion and a zero-CDN Studio frontend. Each layer operates within explicit boundaries: bounded module sizes (`<= 500` target lines), strict `< 20 KB` wire budgets on MCP responses, constant-time cryptographic verification, and fail-closed privacy guarantees.
 
-For high-level visual diagrams of these boundaries, see [Two-Doorway Isolation & Passphrase Deadbolt](#two-doorway-isolation-passphrase-deadbolt) and [Dual-Pool Quota & Model Routing Check](#dual-pool-quota-model-routing-check) in the Architecture overview.
+For high-level visual diagrams of these boundaries, see [Two-Doorway Isolation & Lease-Only MCP](#two-doorway-isolation-lease-only-mcp) and [Dual-Pool Quota & Model Routing Check](#dual-pool-quota-model-routing-check) in the Architecture overview.
 
 ---
 
 ## 1. System Architecture Blueprint
 
-The runtime isolates untrusted external HTTP transport, passphrase/passkey/lease enforcement, local IDE indexing, and host Language Server polling across distinct privilege boundaries styled with Quiet UI CSS tokens (`--bg-canvas`, `--bg-card`, `--bg-elevated`, `--border-hairline`, `--accent-focal`):
+The runtime isolates untrusted external HTTP transport, 100% lease-only MCP enforcement, Passkey and IP-gated recovery Studio auth, local IDE indexing, and host Language Server polling across distinct privilege boundaries styled with Quiet UI CSS tokens (`--bg-canvas`, `--bg-card`, `--bg-elevated`, `--border-hairline`, `--accent-focal`):
 
-<svg viewBox="0 0 920 384" width="100%" role="img" aria-label="AGY-Nexus MCP v4.9.2 Dual-Doorway Architecture Diagram" xmlns="http://www.w3.org/2000/svg">
+<svg viewBox="0 0 920 384" width="100%" role="img" aria-label="AGY-Nexus MCP v4.9.3 Dual-Doorway Architecture Diagram" xmlns="http://www.w3.org/2000/svg">
   <defs>
     <marker id="agyArrow" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="6" markerHeight="6" orient="auto-start-reverse">
       <path d="M 1 1 L 9 5 L 1 9 z" fill="var(--accent-focal, #2563eb)" />
@@ -22,7 +22,7 @@ The runtime isolates untrusted external HTTP transport, passphrase/passkey/lease
 
   <rect x="2" y="2" width="916" height="380" rx="10" fill="var(--bg-canvas, #f8fafc)" stroke="var(--border-hairline, #e2e8f0)" stroke-width="1.5" />
   <rect x="2" y="2" width="916" height="4" rx="2" fill="var(--accent-focal, #2563eb)" />
-  <text x="24" y="34" font-family="-apple-system, BlinkMacSystemFont, Inter, Segoe UI, sans-serif" font-size="13" font-weight="700" letter-spacing="0.04em" fill="var(--text-primary, #0f172a)">AGY-NEXUS MCP v4.9.2 — DUAL-DOORWAY, WIRE-BUDGET &amp; ROUTING ARCHITECTURE</text>
+  <text x="24" y="34" font-family="-apple-system, BlinkMacSystemFont, Inter, Segoe UI, sans-serif" font-size="13" font-weight="700" letter-spacing="0.04em" fill="var(--text-primary, #0f172a)">AGY-NEXUS MCP v4.9.3 — DUAL-DOORWAY, WIRE-BUDGET &amp; ROUTING ARCHITECTURE</text>
   <text x="896" y="34" text-anchor="end" font-family="JetBrains Mono, ui-monospace, monospace" font-size="11" fill="var(--text-secondary, #475569)">&lt;= 500L Modules · &lt; 20 KB Wire Cap</text>
 
   <!-- Column 1: Clients -->
@@ -31,18 +31,18 @@ The runtime isolates untrusted external HTTP transport, passphrase/passkey/lease
   <text x="38" y="80" font-family="-apple-system, BlinkMacSystemFont, Inter, sans-serif" font-size="12" font-weight="700" fill="var(--text-primary, #0f172a)">Cloud &amp; Mobile MCP</text>
   <text x="38" y="99" font-family="JetBrains Mono, ui-monospace, monospace" font-size="10.5" fill="var(--text-secondary, #475569)">/{PATH_SECRET}/mcp</text>
   <text x="38" y="117" font-family="-apple-system, BlinkMacSystemFont, Inter, sans-serif" font-size="10.5" fill="var(--text-secondary, #475569)">Stateless Streamable HTTP</text>
-  <text x="38" y="133" font-family="-apple-system, BlinkMacSystemFont, Inter, sans-serif" font-size="10.5" fill="var(--text-secondary, #475569)">Deadbolt + 1:1:1 nxl_ Leases</text>
+  <text x="38" y="133" font-family="-apple-system, BlinkMacSystemFont, Inter, sans-serif" font-size="10.5" fill="var(--text-secondary, #475569)">100% Lease-Only nxl_ (1:1:1)</text>
 
   <rect x="22" y="158" width="184" height="86" rx="8" fill="var(--bg-card, #ffffff)" stroke="var(--border-strong, #cbd5e1)" />
   <text x="36" y="182" font-family="-apple-system, BlinkMacSystemFont, Inter, sans-serif" font-size="12" font-weight="700" fill="var(--text-primary, #0f172a)">OCI --stdio Clients</text>
   <text x="36" y="201" font-family="JetBrains Mono, ui-monospace, monospace" font-size="10.5" fill="var(--text-secondary, #475569)">--stdio (0 stdout noise)</text>
   <text x="36" y="219" font-family="-apple-system, BlinkMacSystemFont, Inter, sans-serif" font-size="10.5" fill="var(--text-secondary, #475569)">VS Code / CLI / Claude</text>
-  <text x="36" y="235" font-family="-apple-system, BlinkMacSystemFont, Inter, sans-serif" font-size="10.5" fill="var(--text-secondary, #475569)">Fail-Closed PASS_HASH</text>
+  <text x="36" y="235" font-family="-apple-system, BlinkMacSystemFont, Inter, sans-serif" font-size="10.5" fill="var(--text-secondary, #475569)">Per-Chat nxl_ Lease Gate</text>
 
   <rect x="22" y="260" width="184" height="98" rx="8" fill="var(--bg-card, #ffffff)" stroke="var(--border-strong, #cbd5e1)" />
   <text x="36" y="284" font-family="-apple-system, BlinkMacSystemFont, Inter, sans-serif" font-size="12" font-weight="700" fill="var(--text-primary, #0f172a)">Quiet UI Studio PWA</text>
   <text x="36" y="303" font-family="JetBrains Mono, ui-monospace, monospace" font-size="10.5" fill="var(--text-secondary, #475569)">/web + Cookie Gate + Push</text>
-  <text x="36" y="321" font-family="-apple-system, BlinkMacSystemFont, Inter, sans-serif" font-size="10.5" fill="var(--text-secondary, #475569)">nexus_stats_cache_v4.9.2</text>
+  <text x="36" y="321" font-family="-apple-system, BlinkMacSystemFont, Inter, sans-serif" font-size="10.5" fill="var(--text-secondary, #475569)">nexus_stats_cache_v4.9.3</text>
   <text x="36" y="338" font-family="JetBrains Mono, ui-monospace, monospace" font-size="10.5" fill="var(--text-secondary, #475569)">./ · ./demo/ · ./docs/</text>
 
   <!-- Column 2: Core Middleware & Engine -->
@@ -50,9 +50,9 @@ The runtime isolates untrusted external HTTP transport, passphrase/passkey/lease
   <text x="264" y="79" font-family="-apple-system, BlinkMacSystemFont, Inter, sans-serif" font-size="12" font-weight="700" fill="var(--text-primary, #0f172a)">BridgeCompatMiddleware (:8765)</text>
 
   <rect x="262" y="92" width="202" height="74" rx="6" fill="var(--bg-card, #ffffff)" stroke="var(--border-hairline, #e2e8f0)" />
-  <text x="274" y="112" font-family="-apple-system, BlinkMacSystemFont, Inter, sans-serif" font-size="11.5" font-weight="700" fill="var(--text-primary, #0f172a)">Deadbolt, Passkeys &amp; Leases</text>
-  <text x="274" y="130" font-family="JetBrains Mono, ui-monospace, monospace" font-size="10" fill="var(--text-secondary, #475569)">SHA-256 + WebAuthn + nxl_ (0600)</text>
-  <text x="274" y="147" font-family="JetBrains Mono, ui-monospace, monospace" font-size="10" fill="var(--text-secondary, #475569)">Cookie Gate (&lt;1ms) + Vary: Cookie</text>
+  <text x="274" y="112" font-family="-apple-system, BlinkMacSystemFont, Inter, sans-serif" font-size="11.5" font-weight="700" fill="var(--text-primary, #0f172a)">Lease-Only, Passkeys &amp; IP</text>
+  <text x="274" y="130" font-family="JetBrains Mono, ui-monospace, monospace" font-size="10" fill="var(--text-secondary, #475569)">nxl_ (0600) + WebAuthn + IP Gate</text>
+  <text x="274" y="147" font-family="JetBrains Mono, ui-monospace, monospace" font-size="10" fill="var(--text-secondary, #475569)">Vary: Accept-Encoding, Cookie</text>
 
   <rect x="262" y="178" width="202" height="78" rx="6" fill="var(--bg-card, #ffffff)" stroke="var(--border-hairline, #e2e8f0)" />
   <text x="274" y="198" font-family="-apple-system, BlinkMacSystemFont, Inter, sans-serif" font-size="11.5" font-weight="700" fill="var(--text-primary, #0f172a)">Wire-Budget Compaction</text>
@@ -121,10 +121,10 @@ The runtime binds two distinct TCP ports (`BIND_PORT=8765` for the ASGI server, 
 
 | Component | Default Port & Bind | Route / Transport | Auth & Isolation Boundary |
 | :--- | :--- | :--- | :--- |
-| **Nexus Server (`ag-bridge-mcp`)** | `0.0.0.0:8765` (`BIND_PORT`) | `/{PATH_SECRET}/mcp` (Stateless Streamable HTTP) | `PATH_SECRET` (`>= 32` hex) + SHA-256 `PASS_HASH` + `1:1:1` `nxl_` leases |
+| **Nexus Server (`ag-bridge-mcp`)** | `0.0.0.0:8765` (`BIND_PORT`) | `/{PATH_SECRET}/mcp` (Stateless Streamable HTTP) | `PATH_SECRET` (`>= 32` hex) + **100% Lease-Only MCP** (`nxl_` `1:1:1` per-chat leases, `read_only` / `read_handoff`, home-project scoping) |
 | **Praxis IDE Tools (`agy-praxis-mcp`)** | `0.0.0.0:8765` (`BIND_PORT`) | `/praxis/{PRAXIS_MCP_TOKEN}/mcp` (or `/polyglot/...`) | `403` on proxy headers (`X-Forwarded-*`, `CF-Connecting-IP`), browser `Origin`, or public `Host`/`IP` |
-| **Quiet UI Studio (`/web`)** | `0.0.0.0:8765` (`BIND_PORT`) | `/web`, `/web/api/*`, `/web/media/*`, `/web/gallery/*` | First-Frame Cookie Gate (`__Host`/`HttpOnly` Passkey cookie), CSRF origin check, 7-day HMAC links |
-| **OCI `--stdio` Container** | None (0 open ports) | JSON-RPC over `stdin`/`stdout` | Diagnostics pinned to `stderr`; private tools stay fail-closed without valid `PASS_HASH` |
+| **Quiet UI Studio (`/web`)** | `0.0.0.0:8765` (`BIND_PORT`) | `/web`, `/web/api/*`, `/web/media/*`, `/web/gallery/*` | First-Frame Cookie Gate (`HttpOnly; SameSite=Strict` Passkey cookie, `Vary: Accept-Encoding, Cookie`), Passkey-only external DOM (`AGY_RECOVERY_ALLOWED_IPS` + `403 RECOVERY_IP_NOT_ALLOWED`), CSRF origin check, 7-day HMAC links |
+| **OCI `--stdio` Container** | None (0 open ports) | JSON-RPC over `stdin`/`stdout` | Diagnostics pinned to `stderr`; private tools require an active per-chat `nxl_` lease (`LEASE_REQUIRED`) |
 | **Host Companion (`agy-host-bridge`)** | `127.0.0.1:8098` (`HOST_BRIDGE_BIND_PORT`) | `POST /agentapi`, `GET /health` | Constant-time `X-Bridge-Token` + `HOST_BRIDGE_ALLOWED_CIDRS` (`127.0.0.0/8`, `::1/128`, Docker bridge) |
 
 ---
@@ -136,17 +136,17 @@ Production code is partitioned into cohesive domain modules rather than a monoli
 | Layer | Location | Line Budget | Key Responsibilities |
 | :--- | :--- | :---: | :--- |
 | **Root Shim** | `ag_bridge.py` | `75` lines | `sys.path` injection + public symbol re-exports (`mcp`, `praxis_mcp`, `BridgeCompatMiddleware`, `main`) |
-| **Backend Core** | `src/agy_nexus/*.py` | `<= 500` lines/file | Auth, Passkeys/leases, wire compaction, Polyglot index, telemetry, Push, Cloud API tools |
+| **Backend Core** | `src/agy_nexus/*.py` | `<= 500` lines/file | `nxl_` lease policy, Passkeys & IP-gated recovery, wire compaction, Polyglot index, telemetry, Push, Cloud API tools |
 | **Host Companion** | `host_bridge/*.py` | `<= 405` lines/file | `:8098` Language Server discovery, `60s` quota poller, `CreateProject` RPC, `/agentapi`, CIDR guard |
 | **Quiet UI Studio** | `web/` & `web/v9/` | `<= 500` lines/file | Layered CSS tokens (`@layer`), ECharts pacers, Efficiency card, 4-tab Settings, Workspace, Relay |
 
 - **Hard Size & Complexity Ceilings**: `src/agy_nexus/hygiene.py` defines `TARGET_FILE_LINES = 500` and `HARD_MAX_FILE_LINES = 650` alongside a `<= 100`-line function ceiling checked across `src/agy_nexus/*.py`, `host_bridge/*.py`, `web/`, and `web/v9/` by the test suite.
-- **`75`-Line Root Shim (`ag_bridge.py`)**: Preserves compatibility with Docker Compose, `systemd` units, CLI scripts, and test imports by prepending `src/` to `sys.path`, re-exporting core symbols (`SESSION_STATE`, `is_unlocked`, `mcp`, `praxis_mcp`), and delegating `__main__` to `agy_nexus.server.main()`.
+- **`75`-Line Root Shim (`ag_bridge.py`)**: Preserves compatibility with Docker Compose, `systemd` units, CLI scripts, and test imports by prepending `src/` to `sys.path`, re-exporting core symbols (`SESSION_STATE`, `mcp`, `praxis_mcp`, `BridgeCompatMiddleware`), and delegating `__main__` to `agy_nexus.server.main()`.
 - **Non-Blocking Async Thread Offload (`src/agy_nexus/server.py`)**: `_offload_sync_mcp_tools()` inspects FastMCP `_tool_manager._tools` and `_local_provider._components` at startup and wraps synchronous tool callables in `anyio.to_thread.run_sync(functools.partial(...))`, ensuring SQLite reads, git diffs, and Pillow WebP encoding never block Uvicorn's ASGI event loop. `build_nexus_http_app()` mounts both `mcp` and `praxis_mcp` under `BridgeCompatMiddleware`, whose `_multiplex_lifespan()` coordinates both ASGI lifespans in lockstep.
 
 ---
 
-## 3. Two-Doorway Protocol Routing, Passkeys, Cookie Gate & `--stdio`
+## 3. Two-Doorway Protocol Routing, Lease-Only MCP, Passkeys & `--stdio`
 
 A single ASGI process serves both the remote **Nexus Server** doorway and the workstation-local **Praxis IDE Tools** doorway, while also supporting container-native `--stdio` execution.
 
@@ -154,16 +154,16 @@ A single ASGI process serves both the remote **Nexus Server** doorway and the wo
 
 1. **Capability Path & Stateless HTTP**: Mounted at `/{PATH_SECRET}/mcp` (`PATH_SECRET >= 32` hex characters) with `stateless_http=True`, `json_response=True`, and `host_origin_protection=False` behind reverse proxies. `BridgeCompatMiddleware._handle_non_post_http()` returns `204 No Content` (`Allow: POST, OPTIONS`) on `OPTIONS` preflights and strict Streamable HTTP `405 Method Not Allowed` JSON-RPC errors on `GET`/`HEAD`/`DELETE` calls to `/mcp`.
 2. **Header Normalization & `tools/list` Compaction**: `_prepare_post_scope_and_summary()` injects `Accept: application/json, text/event-stream` if missing, while `_compact_tools_list_body()` strips empty `_meta.fastmcp.tags` and redundant auto-generated `title` fields from `tools/list` responses (`<= 12 KB` budget).
-3. **SHA-256 Passphrase Gate, WebAuthn Passkeys & `1:1:1` Scoped Leases**: `normalize_phrase()` strips non-alphanumeric characters before SHA-256 verification via `hmac.compare_digest()` (`PASS_HASH`). `/web` adds **WebAuthn Passkeys** (`passkey_store.py`, `passkey_auth.py`, `web_auth_routes.py`) issuing HMAC-signed `HttpOnly`, `SameSite=Strict` cookies (`AGY_TRUSTED_PROXIES` + CSRF origin check). Remote `unlock_sessions` waits up to `25s` behind `#v9LeaseApprovalDialog` (`4-char` match code) to mint an atomic `0600` SHA-256-backed `nxl_` lease strictly bound to one `(project_id, session_id)` tuple (`4h` max / `1h` idle revisit defaults, `LEASE_SCOPE_MISMATCH` cross-scope/Relay isolation, `Lock All Leases` kill-switch).
-4. **Configurable Sliding-TTL Lock**: `TTL_SECONDS` defaults to `7200` seconds (`MIN_TTL_SECONDS = 300`; set `1800` for a 30-minute lock). Valid `is_unlocked()` calls refresh `unlocked_at` atomically via `fcntl.flock` + `os.replace()` (`0600`), while `lock_bridge` revokes passphrase unlock state and active `nxl_` leases immediately.
+3. **100% Lease-Only MCP, WebAuthn Passkeys & Strict Approved-IP-Only Recovery**: Every private MCP call enforces `require_mcp_lease()` (`lease_policy.py`, `session_leases.py`); global passphrases are retired (`LEASE_REQUIRED`). Remote `unlock_sessions(request_lease_session=..., caller_project=..., chat_label=..., scope=...)` waits up to `25s` behind `#v9LeaseApprovalDialog` (`4-char` match code) to mint an atomic `0600` SHA-256-backed `nxl_` lease strictly bound to one `(project_id, session_id)` tuple with `read_only` or `read_handoff` scope and configurable `1h/4h/8h/12h` max duration and `15m/30m/1h/2h` idle revisit windows. `send_handoff_and_resume` requires `read_handoff` and never auto-mints leases, `scrub_nxl_tokens()` scrubs `nxl_` tokens from outputs and persisted handoffs, and home-project filtering scopes `polyglot:search`, Relay, and session trees to the leased project (`LEASE_SCOPE_MISMATCH` on cross-scope access). For `/web`, **WebAuthn Passkeys** (`passkey_store.py`, `passkey_auth.py`, `web_auth_routes.py`) issue HMAC-signed `HttpOnly; SameSite=Strict` cookies (`AGY_TRUSTED_PROXIES` + CSRF origin check), while `recovery_auth.py` restricts `AGY_RECOVERY_PASSWORD` / `AGY_RECOVERY_PASSWORD_HASH` strictly to `AGY_RECOVERY_ALLOWED_IPS` (`403 RECOVERY_IP_NOT_ALLOWED` elsewhere).
+4. **Sliding Revisit Window, Studio TTL & Per-Chat Revocation**: Each `nxl_` lease enforces both its max lifetime (`1h/4h/8h/12h`) and sliding idle revisit window (`15m/30m/1h/2h`, refreshed atomically on `touch=True` via `fcntl.flock` + `os.replace()` at `0600`). `lock_bridge` revokes only the active chat's `nxl_` lease without disrupting concurrent chats, while **Lock All Leases** in Studio revokes all leases and web sessions immediately. `TTL_SECONDS` (`7200` default, `MIN_TTL_SECONDS = 300`) governs Studio Passkey/recovery cookie lifetime.
 
-### First-Frame Cookie Gate & Versioned Session Cache (`v4.9.2`)
+### First-Frame Cookie Gate, Passkey-Only External DOM & Versioned Session Cache (`v4.9.3`)
 
 To prevent an unauthenticated unlock modal from flashing over an already authenticated Passkey session—and to eliminate stale browser asset or telemetry caches across upgrades—HTML rendering and client boot operate as a coordinated pair:
 
-- **First-Frame Cookie Gate (`src/agy_nexus/web_routes.py` + `src/agy_nexus/passkey_store.py`)**: On every `GET` or `HEAD` for `/web` or `/web/v9`, `_resolve_html_boot_auth()` calls `authorize_web_request()`, `verify_web_session_cookie()`, and `has_registered_passkeys()` in `< 1ms` per request. `apply_html_boot_gate()` injects `window.__AGY_BOOT_AUTH` (`unlocked`, `session_unlocked`, `has_passkeys`, `passkey_enabled`, `cookie_valid`) directly into the HTML `<head>`, pre-hides `#v9AuthOverlay` (`class="hidden" aria-hidden="true"`), and reveals `#v9AppShell` (or `#v9PasskeyUnlockRow` when passkeys exist) before the browser paints the first frame.
-- **Strict Non-Cacheable Document Headers**: `web_routes.py` pairs `_send_html_bytes()` with `merge_vary_headers()` so every rendered `/web` shell response carries `Cache-Control: no-store, no-cache, must-revalidate` and `Vary: Cookie` (preventing shared proxy or browser caches from serving an unlocked shell to an unauthenticated request).
-- **Versioned Session Cache & Service Worker Bypass (`web/v9/v9_auth_boot.js`, `web/sw.js`)**: Client telemetry warm-paint caching uses `CACHE_PREFIX = "nexus_stats_cache_v4.9.2:"` (`CACHE_TTL_MS = 60000`, 60-second expiry). On boot, `purgeStaleStatsCaches()` deletes any legacy `nexus_stats_cache_*` keys, and `readWarmStats()` checks `isReloadNavigation()` so explicit browser reloads fetch fresh server telemetry. Simultaneously, `web/sw.js` (`CACHE_NAME = "agy-nexus-v4.9.2"`) enforces `isNetworkOnlyRequest()` across `NETWORK_ONLY_HTML_PATHS`, `mode === "navigate"`, `Accept: text/html`, and `/web/api/` so HTML documents and live API payloads always bypass the Service Worker cache.
+- **First-Frame Cookie Gate & Passkey-Only External DOM (`src/agy_nexus/web_routes.py` + `src/agy_nexus/passkey_store.py`)**: On every `GET` or `HEAD` for `/web` or `/web/v9`, `_resolve_html_boot_auth()` calls `authorize_web_request()`, `verify_web_session_cookie()`, `has_registered_passkeys()`, and `is_password_login_allowed()` in `< 1ms` per request. `apply_html_boot_gate()` injects `window.__AGY_BOOT_AUTH` (`unlocked`, `session_unlocked`, `has_passkeys`, `passkey_enabled`, `cookie_valid`, `password_allowed`) directly into the HTML `<head>`, pre-hides `#v9AuthOverlay` (`class="hidden" aria-hidden="true"`), and—when the client IP is outside `AGY_RECOVERY_ALLOWED_IPS`—strips the recovery password markup (`AGY_RECOVERY_PASSWORD_START..END`) via `_omit_password_login_html()` so external browsers receive a strictly **Passkey-only DOM**.
+- **Strict Non-Cacheable Document Headers**: `web_routes.py` pairs `_send_html_bytes()` with `merge_vary_headers()` so every rendered `/web` shell response carries `Cache-Control: no-store, no-cache, must-revalidate` and `Vary: Accept-Encoding, Cookie` (preventing shared proxy or browser caches from serving an unlocked shell or IP-gated recovery form across clients).
+- **Versioned Session Cache & Service Worker Bypass (`web/v9/v9_auth_boot.js`, `web/sw.js`)**: Client telemetry warm-paint caching uses `CACHE_PREFIX = "nexus_stats_cache_v4.9.3:"` (`CACHE_TTL_MS = 60000`, 60-second expiry). On boot, `purgeStaleStatsCaches()` deletes any legacy `nexus_stats_cache_*` keys, and `readWarmStats()` checks `isReloadNavigation()` so explicit browser reloads fetch fresh server telemetry. Simultaneously, `web/sw.js` (`CACHE_NAME = "agy-nexus-v4.9.3"`) enforces `isNetworkOnlyRequest()` across `NETWORK_ONLY_HTML_PATHS`, `mode === "navigate"`, `Accept: text/html`, and `/web/api/` so HTML documents and live API payloads always bypass the Service Worker cache.
 
 ### Internal Workstation Doorway (`agy-praxis-mcp`) & `--stdio` Mode
 
@@ -188,9 +188,9 @@ Cloud MCP adapters enforce a strict `20 KB` ceiling on JSON-RPC responses—coun
 
 ## 5. Host Companion (`:8098`), Host Quota Poller, Notifications & Static Showcase
 
-### Host Companion (`:8098`) & 60s Host Quota Poller (`v4.9.2`)
+### Host Companion (`:8098`) & 60s Host Quota Poller (`v4.9.3`)
 
-When `ag-bridge-mcp` runs inside a Docker container, it cannot reach host loopback Language Server ports directly. `v4.9.2` closes this gap with a continuous host-side poller and an authenticated RPC fallback:
+When `ag-bridge-mcp` runs inside a Docker container, it cannot reach host loopback Language Server ports directly. `v4.9.3` pairs this container runtime with a continuous host-side poller and an authenticated RPC fallback:
 
 1. **Background `agy-quota-poller` Thread (`host_bridge/agy_host_bridge.py`)**: On startup, `main()` invokes `start_quota_poller_thread()`, spawning an idempotent daemon thread (`agy-quota-poller`) that runs `run_quota_probe_once()` immediately and repeats every `AGY_QUOTA_POLL_SECONDS` (`60` seconds default, clamped `15–3600` seconds). Each live probe writes `0600` `live_quota_snapshot.json` and updates `quota_history_35d.json` inside `AGY_BG_DIR`.
 2. **Authenticated `probe_quota` `/agentapi` RPC**: `POST /agentapi` with `{"action": "probe_quota"}` (or `"probe-quota"`) passes constant-time `X-Bridge-Token` and peer CIDR validation (`host_bridge/bridge_security.py`), executes `run_quota_probe_once()`, and returns the current live or cached snapshot with `Cache-Control: no-store`.

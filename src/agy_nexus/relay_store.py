@@ -15,21 +15,21 @@ from typing import Any, Iterator
 
 import agy_nexus.config as cfg
 from agy_nexus.handoff_queue_store import _write_mode_600
+from agy_nexus.hygiene import scrub_nxl_text, scrub_nxl_tokens
 import agy_nexus.lane_guard as lane_guard
 from agy_nexus.relay_schema import (
-    GEMINI_META, GEMINI_RECIPIENT_ID, STALE_DIRECTED_SECONDS, VALID_RECEIPT_STATUSES, _iso_from_ts, is_gemini_target,
-    resolve_relay_recipients, schema_error, validate_relay_message_fields, validate_session_id, validate_status_board_fields,
+    GEMINI_META, GEMINI_RECIPIENT_ID, STALE_DIRECTED_SECONDS, VALID_RECEIPT_STATUSES, _iso_from_ts,
+    is_gemini_target, resolve_relay_recipients, schema_error, validate_relay_message_fields,
+    validate_session_id, validate_status_board_fields,
 )
 from agy_nexus.relay_symbol_check import enrich_post_references, evaluate_references
 
 RETENTION_DAYS = 30
 RETENTION_SECONDS = RETENTION_DAYS * 86400
 
-
 def _store_paths() -> tuple[Path, Path]:
     data_dir = Path(cfg.AGY_DATA_DIR)
     return data_dir / "relay_room.json", data_dir / "relay_room.lock"
-
 
 def _empty_doc() -> dict[str, Any]: return {"version": 1, "next_seq": 1, "messages": [], "project_statuses": {}}
 
@@ -41,11 +41,9 @@ def _safe_int(val: Any) -> int:
     try: return int(val or 0)
     except (TypeError, ValueError): return 0
 
-
 def _format_age(created_ts: float, eff_now: float) -> str:
     sec = max(0, int(eff_now - created_ts))
     return f"{sec}s ago" if sec < 60 else (f"{sec // 60}m ago" if sec < 3600 else (f"{sec // 3600}h ago" if sec < 86400 else f"{sec // 86400}d ago"))
-
 
 def _load_doc_from_disk(store_path: Path, *, backup_corrupt: bool = False) -> dict[str, Any]:
     """Parse relay_room.json safely, backing up corrupt files when writing."""
@@ -66,7 +64,6 @@ def _load_doc_from_disk(store_path: Path, *, backup_corrupt: bool = False) -> di
             except OSError: pass
     return doc
 
-
 def _read_store_readonly() -> dict[str, Any]:
     """Read relay_room.json under shared flock without creating or mutating files."""
     store_path, lock_path = _store_paths()
@@ -77,10 +74,8 @@ def _read_store_readonly() -> dict[str, Any]:
         try: return _load_doc_from_disk(store_path, backup_corrupt=False)
         finally: fcntl.flock(lf.fileno(), fcntl.LOCK_UN)
 
-
 def _prune_expired_messages(doc: dict[str, Any], eff_now: float) -> None:
     doc["messages"] = [m for m in (doc.get("messages") or []) if isinstance(m, dict) and (eff_now - _safe_ts(m.get("created_ts"))) <= RETENTION_SECONDS]
-
 
 @contextmanager
 def _locked_store(eff_now: float) -> Iterator[tuple[dict[str, Any], dict[str, bool]]]:
@@ -98,7 +93,6 @@ def _locked_store(eff_now: float) -> Iterator[tuple[dict[str, Any], dict[str, bo
                 _write_mode_600(store_path, json.dumps(doc, indent=2, ensure_ascii=False) + "\n")
         finally: fcntl.flock(lf.fileno(), fcntl.LOCK_UN)
 
-
 def _resolve_caller(caller_project: str, *, config_dir: Path | None, allow_gemini_caller: bool = False) -> tuple[dict[str, Any] | None, dict[str, Any] | None]:
     if allow_gemini_caller and (caller_project or "").strip().lower() in (GEMINI_RECIPIENT_ID, f"@{GEMINI_RECIPIENT_ID}"):
         return dict(GEMINI_META), None
@@ -107,13 +101,11 @@ def _resolve_caller(caller_project: str, *, config_dir: Path | None, allow_gemin
         return None, {"ok": False, "status": "RELAY_PROJECT_UNRESOLVED", "error": f"Unknown or archived caller_project: {caller_project!r}"}
     return proj, None
 
-
 def _parse_ids(ids: list[str] | tuple[str, ...] | str) -> list[str]:
     if isinstance(ids, str): raw = [p.strip() for p in re.split(r"[\s,]+", ids) if p.strip()]
     elif isinstance(ids, (list, tuple)): raw = [p.strip() for p in ids if isinstance(p, str) and p.strip()]
     else: return []
     return list(dict.fromkeys(item.lower() for item in raw))
-
 
 def _project_lookup(config_dir: Path | None) -> dict[str, dict[str, Any]]:
     try: return {str(p["project_id"]): p for p in lane_guard.list_active_projects(config_dir=config_dir, require_existing_dir=False) if p.get("project_id")}
@@ -303,18 +295,17 @@ def _filter_and_decorate_messages(
 def list_relay_headers(caller_project: str, scope: str = "all", unread_only: bool = True, days: int = 30, include_superseded: bool = False, now_ts: float | None = None, config_dir: Path | None = None, bg_dir: Path | None = None, include_statuses: bool = True) -> dict[str, Any]:
     """Strictly read-only query returning compact relay headers and project status strip."""
     caller, err = _resolve_caller(caller_project, config_dir=config_dir)
-    if err or caller is None: return err  # type: ignore[return-value]
+    if err or caller is None: return scrub_nxl_tokens(err)  # type: ignore[return-value]
     eff_now, doc, project_index = float(now_ts) if now_ts is not None else time.time(), _read_store_readonly(), _project_lookup(config_dir)
     headers, scope_clean, eff_days = _filter_and_decorate_messages(doc, caller_pid=str(caller["project_id"]), scope=scope, unread_only=unread_only, days=days, include_superseded=include_superseded, include_body=False, restrict_to_caller_when_read=True, eff_now=eff_now, config_dir=config_dir, project_index=project_index)
     statuses = _build_project_statuses_list(doc, eff_now, project_index=project_index, config_dir=config_dir, bg_dir=bg_dir) if include_statuses else []
-    return {"ok": True, "caller_project": caller, "scope": scope_clean, "unread_only": bool(unread_only), "days": eff_days, "total": len(headers), "headers": headers, "project_statuses": statuses}
+    return scrub_nxl_tokens({"ok": True, "caller_project": caller, "scope": scope_clean, "unread_only": bool(unread_only), "days": eff_days, "total": len(headers), "headers": headers, "project_statuses": statuses})
 
 
 def _fits_wire_budget(payload: dict[str, Any], max_escaped_bytes: int) -> bool:
     if max_escaped_bytes <= 0: return True
     inner = json.dumps(payload, separators=(",", ": "), ensure_ascii=False)
     return len(inner.encode("utf-8")) <= 17_800 and len(json.dumps(inner).encode("utf-8")) <= max_escaped_bytes
-
 
 def _can_touch_gemini_receipt(msg: dict[str, Any], targets: list[str], caller_pid: str, allow_gemini_receipt: bool) -> bool:
     """Return True when caller may update the upward @gemini receipt without touching foreign targets."""
@@ -324,11 +315,11 @@ def _can_touch_gemini_receipt(msg: dict[str, Any], targets: list[str], caller_pi
 def read_relay_messages(caller_project: str, ids: list[str] | str, now_ts: float | None = None, config_dir: Path | None = None, max_bytes: int = 0, allow_gemini_receipt: bool = True, workspace: str = "") -> dict[str, Any]:
     """Read full relay messages by ID, transitioning only kept caller unseen->read receipts."""
     caller, err = _resolve_caller(caller_project, config_dir=config_dir, allow_gemini_caller=allow_gemini_receipt)
-    if err or caller is None: return err  # type: ignore[return-value]
+    if err or caller is None: return scrub_nxl_tokens(err)  # type: ignore[return-value]
     caller_pid, eff_now = str(caller["project_id"]), float(now_ts) if now_ts is not None else time.time()
     iso_now, req_ids = _iso_from_ts(eff_now), _parse_ids(ids)
     store_path, _ = _store_paths()
-    if not req_ids or not store_path.is_file(): return {"ok": True, "caller_project": caller, "messages": [], "missing_ids": req_ids}
+    if not req_ids or not store_path.is_file(): return scrub_nxl_tokens({"ok": True, "caller_project": caller, "messages": [], "missing_ids": req_ids})
     project_index, found, missing, remaining, repo_cache, verify_cache = _project_lookup(config_dir), [], [], [], {}, {}
     with _locked_store(eff_now) as (doc, state):
         by_id = {str(m.get("id") or "").lower(): m for m in (doc.get("messages") or [])}
@@ -351,15 +342,15 @@ def read_relay_messages(caller_project: str, ids: list[str] | str, now_ts: float
             found.append(dec)
     out: dict[str, Any] = {"ok": True, "caller_project": caller, "messages": found, "missing_ids": missing}
     if remaining: out.update({"messages_truncated": True, "truncated_messages_count": len(remaining), "remaining_ids": remaining[:25]})
-    return out
+    return scrub_nxl_tokens(out)
 
 
 def mark_relay_status(caller_project: str, ids: list[str] | str, status: str, linked_handoff_id: str | None = None, now_ts: float | None = None, config_dir: Path | None = None, allow_gemini_receipt: bool = True) -> dict[str, Any]:
     """Update caller's own receipt status on targeted messages without touching foreign receipts."""
     clean_status = str(status or "").strip().lower()
-    if clean_status not in VALID_RECEIPT_STATUSES: return schema_error("status", f"status must be one of {VALID_RECEIPT_STATUSES}, got {status!r}")
+    if clean_status not in VALID_RECEIPT_STATUSES: return scrub_nxl_tokens(schema_error("status", f"status must be one of {VALID_RECEIPT_STATUSES}, got {status!r}"))
     caller, err = _resolve_caller(caller_project, config_dir=config_dir, allow_gemini_caller=allow_gemini_receipt)
-    if err or caller is None: return err  # type: ignore[return-value]
+    if err or caller is None: return scrub_nxl_tokens(err)  # type: ignore[return-value]
     caller_pid, eff_now = str(caller["project_id"]), float(now_ts) if now_ts is not None else time.time()
     iso_now, req_ids = _iso_from_ts(eff_now), _parse_ids(ids)
     updated_ids, ignored_ids, not_recipient_ids, missing_ids = [], [], [], []
@@ -380,15 +371,14 @@ def mark_relay_status(caller_project: str, ids: list[str] | str, status: str, li
                 if clean_status in ("read", "accepted", "replied") and not rec.get("read_at"): rec["read_at"] = iso_now
                 if linked_handoff_id is not None: rec["linked_handoff_id"] = str(linked_handoff_id).strip()
                 msg["receipts"][target_slot] = rec; updated_ids.append(mid); state["save"] = True
-    return {"ok": True, "status": "UPDATED", "receipt_status": clean_status, "caller_project": caller, "updated_ids": updated_ids, "ignored_ids": ignored_ids, "not_recipient_ids": not_recipient_ids, "missing_ids": missing_ids}
+    return scrub_nxl_tokens({"ok": True, "status": "UPDATED", "receipt_status": clean_status, "caller_project": caller, "updated_ids": updated_ids, "ignored_ids": ignored_ids, "not_recipient_ids": not_recipient_ids, "missing_ids": missing_ids})
 
 
 def _apply_status_board_update(doc: dict[str, Any], caller: dict[str, Any], status_vals: dict[str, str | None], eff_now: float, session_id: str | None = None) -> dict[str, Any]:
     pid, sid = str(caller["project_id"]), str(session_id or "").strip()
     statuses = doc.setdefault("project_statuses", {}); prev = dict(statuses.get(pid) or {})
     entry = {"project_id": pid, "project_name": str(caller.get("project_name") or pid), "slug": str(caller.get("slug") or ""), "tag": str(caller.get("tag") or ""), "is_oaw": bool(caller.get("is_oaw")), "working_on_now": status_vals["working_on_now"] if status_vals["working_on_now"] is not None else str(prev.get("working_on_now") or ""), "up_next": status_vals["up_next"] if status_vals["up_next"] is not None else str(prev.get("up_next") or ""), "session_id": sid or str(prev.get("session_id") or ""), "updated_at": _iso_from_ts(eff_now), "updated_ts": eff_now}
-    statuses[pid] = entry; return entry
-
+    statuses[pid] = scrub_nxl_tokens(entry); return statuses[pid]
 
 def _handle_retract(doc: dict[str, Any], state: dict[str, bool], caller: dict[str, Any], retract_id: str, eff_now: float, config_dir: Path | None) -> dict[str, Any]:
     rid, caller_pid = retract_id.strip().lower(), str(caller["project_id"])
@@ -397,7 +387,6 @@ def _handle_retract(doc: dict[str, Any], state: dict[str, bool], caller: dict[st
     if str(target.get("sender_project_id") or "") != caller_pid: return {"ok": False, "status": "RELAY_RETRACT_FORBIDDEN", "error": f"Project {caller.get('project_name') or caller_pid} cannot retract {rid} owned by {target.get('sender_project_name') or target.get('sender_project_id')}."}
     target.update({"retracted": True, "retracted_at": _iso_from_ts(eff_now), "retracted_ts": eff_now}); state["save"] = True
     return {"ok": True, "status": "RETRACTED", "retracted_id": rid, "message": _decorate_message(target, caller_pid, eff_now, include_body=True, project_index=_project_lookup(config_dir), config_dir=config_dir)}
-
 
 def _validate_supersede_target(doc: dict[str, Any], sup_id: str, caller_pid: str, recipient_info: dict[str, Any]) -> tuple[dict[str, Any] | None, dict[str, Any] | None]:
     target = next((m for m in (doc.get("messages") or []) if str(m.get("id") or "").lower() == sup_id), None)
@@ -410,7 +399,6 @@ def _validate_supersede_target(doc: dict[str, Any], sup_id: str, caller_pid: str
         old_t, new_t = set(str(p) for p in (target.get("target_project_ids") or [])), set(str(p) for p in (recipient_info.get("target_project_ids") or []))
         if old_t and not (old_t & new_t): return None, {"ok": False, "status": "RELAY_SUPERSEDE_INVALID", "field": "supersedes_id", "error": "Superseding directed message shares no recipients with target."}
     return target, None
-
 
 def _allocate_next_id(doc: dict[str, Any]) -> str:
     max_seq = max([int(m.group(1)) for msg in (doc.get("messages") or []) if (m := re.match(r"^rly-(\d+)$", str(msg.get("id") or "").strip().lower()))] or [0])
@@ -427,40 +415,43 @@ def post_relay_message(
 ) -> dict[str, Any]:
     """Post a validated relay message, retract an owned note, or update project status board."""
     caller, err = _resolve_caller(caller_project, config_dir=config_dir)
-    if err or caller is None: return err  # type: ignore[return-value]
+    if err or caller is None: return scrub_nxl_tokens(err)  # type: ignore[return-value]
     sid, sid_err = validate_session_id(session_id)
-    if sid_err: return sid_err
+    if sid_err: return scrub_nxl_tokens(sid_err)
     caller_pid, eff_now = str(caller["project_id"]), float(now_ts) if now_ts is not None else time.time()
     iso_now = _iso_from_ts(eff_now)
     if retract_id and str(retract_id).strip():
-        with _locked_store(eff_now) as (doc, state): return _handle_retract(doc, state, caller, str(retract_id), eff_now, config_dir)
+        with _locked_store(eff_now) as (doc, state): return scrub_nxl_tokens(_handle_retract(doc, state, caller, str(retract_id), eff_now, config_dir))
+    area, summary, what_and_why = (scrub_nxl_text(v) if isinstance(v, str) else v for v in (area, summary, what_and_why))
+    technical_nugget, working_on_now, up_next = (scrub_nxl_text(v) if isinstance(v, str) else v for v in (technical_nugget, working_on_now, up_next))
+    affects = scrub_nxl_tokens(affects)
 
     status_vals: dict[str, str | None] | None = None
     if working_on_now is not None or up_next is not None:
         status_vals, st_err = validate_status_board_fields(working_on_now, up_next)
-        if st_err: return st_err
+        if st_err: return scrub_nxl_tokens(st_err)
         if not (summary or "").strip() and not (what_and_why or "").strip() and not (area or "").strip():
             with _locked_store(eff_now) as (doc, state):
                 entry = _apply_status_board_update(doc, caller, status_vals or {}, eff_now, sid); state["save"] = True
-            return {"ok": True, "status": "STATUS_UPDATED", "project_status": entry}
+            return scrub_nxl_tokens({"ok": True, "status": "STATUS_UPDATED", "project_status": entry})
 
     validated, val_err = validate_relay_message_fields(kind=kind, area=area, summary=summary, affects=affects, what_and_why=what_and_why, technical_nugget=technical_nugget, references=references)
-    if val_err or validated is None: return val_err  # type: ignore[return-value]
+    if val_err or validated is None: return scrub_nxl_tokens(val_err)  # type: ignore[return-value]
     if validated.get("references"): enrich_post_references(validated["references"], config_dir=config_dir, workspace=workspace)
     recipient_info, rec_err = resolve_relay_recipients(to, caller_pid, config_dir=config_dir)
-    if rec_err or recipient_info is None: return rec_err  # type: ignore[return-value]
+    if rec_err or recipient_info is None: return scrub_nxl_tokens(rec_err)  # type: ignore[return-value]
 
     sup_id = str(supersedes_id or "").strip().lower()
     with _locked_store(eff_now) as (doc, state):
         _prune_expired_messages(doc, eff_now); sup_target = None
         if sup_id:
             sup_target, sup_err = _validate_supersede_target(doc, sup_id, caller_pid, recipient_info)
-            if sup_err: return sup_err
+            if sup_err: return scrub_nxl_tokens(sup_err)
         new_id = _allocate_next_id(doc)
         if sup_target is not None: sup_target.update({"superseded_by": new_id, "superseded_at": iso_now, "superseded_ts": eff_now})
         init_st = "read" if recipient_info["sender_self_directed"] else "unseen"
         receipts = {pid: {"status": init_st, "updated_at": iso_now, "updated_ts": eff_now, **({"read_at": iso_now} if init_st == "read" else {})} for pid in recipient_info["target_project_ids"]}
-        new_msg = {"id": new_id, **validated, "scope": recipient_info["scope"], "to_raw": recipient_info["to_raw"], "sender_project_id": caller_pid, "sender_project_name": str(caller.get("project_name") or caller_pid), "sender_slug": str(caller.get("slug") or ""), "sender_tag": str(caller.get("tag") or ""), "sender_session_id": sid, "target_project_ids": list(recipient_info["target_project_ids"]), "target_tags": list(recipient_info["target_tags"]), "target_names": dict(recipient_info["target_names"]), "sender_self_directed": bool(recipient_info["sender_self_directed"]), "is_gemini_request": bool(recipient_info.get("is_gemini_request")), "created_at": iso_now, "created_ts": eff_now, "receipts": receipts, "retracted": False, "retracted_at": "", "supersedes_id": sup_id, "superseded_by": "", "superseded_at": ""}
+        new_msg = {"id": new_id, **scrub_nxl_tokens(validated), "scope": recipient_info["scope"], "to_raw": recipient_info["to_raw"], "sender_project_id": caller_pid, "sender_project_name": str(caller.get("project_name") or caller_pid), "sender_slug": str(caller.get("slug") or ""), "sender_tag": str(caller.get("tag") or ""), "sender_session_id": sid, "target_project_ids": list(recipient_info["target_project_ids"]), "target_tags": list(recipient_info["target_tags"]), "target_names": dict(recipient_info["target_names"]), "sender_self_directed": bool(recipient_info["sender_self_directed"]), "is_gemini_request": bool(recipient_info.get("is_gemini_request")), "created_at": iso_now, "created_ts": eff_now, "receipts": receipts, "retracted": False, "retracted_at": "", "supersedes_id": sup_id, "superseded_by": "", "superseded_at": ""}
         doc.setdefault("messages", []).append(new_msg)
         if status_vals is not None: _apply_status_board_update(doc, caller, status_vals, eff_now, sid)
         state["save"] = True
@@ -469,7 +460,7 @@ def post_relay_message(
             from agy_nexus.relay_bus import publish_event
             publish_event("relay_mention", title=f"Relay {validated['kind']}: {caller.get('project_name') or caller_pid}", body=f"{validated['summary']} ({recipient_info['to_raw']})", severity="info", url="/web#relay", data={"id": new_id, "kind": validated["kind"], "to": recipient_info["to_raw"], "is_gemini_request": bool(recipient_info.get("is_gemini_request"))}, dedupe_key=f"relay:{new_id}")
         except Exception: pass
-    return {"ok": True, "status": "POSTED", "message": _decorate_message(new_msg, caller_pid, eff_now, include_body=True, project_index=_project_lookup(config_dir), config_dir=config_dir, workspace=workspace)}
+    return scrub_nxl_tokens({"ok": True, "status": "POSTED", "message": _decorate_message(new_msg, caller_pid, eff_now, include_body=True, project_index=_project_lookup(config_dir), config_dir=config_dir, workspace=workspace)})
 
 
 def _compute_bundle_counts(doc: dict[str, Any], eff_now: float, caller_pid: str, project_index: dict[str, dict[str, Any]], config_dir: Path | None) -> dict[str, int]:
@@ -495,6 +486,6 @@ def get_relay_web_bundle(unlocked: bool, scope: str = "all", unread_only: bool =
         if resolved and not resolved.get("archived") and not resolved.get("is_archived"): caller_pid = str(resolved["project_id"])
     doc, project_index = _read_store_readonly(), _project_lookup(config_dir)
     counts = _compute_bundle_counts(doc, eff_now, caller_pid, project_index, config_dir)
-    if not unlocked: return {"ok": True, "locked": True, "counts": counts}
+    if not unlocked: return scrub_nxl_tokens({"ok": True, "locked": True, "counts": counts})
     messages, _, _ = _filter_and_decorate_messages(doc, caller_pid=caller_pid, scope=scope, unread_only=unread_only, days=days, include_superseded=include_superseded, include_body=True, restrict_to_caller_when_read=False, eff_now=eff_now, config_dir=config_dir, project_index=project_index, workspace=workspace)
-    return {"ok": True, "locked": False, "counts": counts, "project_statuses": _build_project_statuses_list(doc, eff_now, project_index=project_index, config_dir=config_dir, bg_dir=bg_dir), "messages": messages}
+    return scrub_nxl_tokens({"ok": True, "locked": False, "counts": counts, "project_statuses": _build_project_statuses_list(doc, eff_now, project_index=project_index, config_dir=config_dir, bg_dir=bg_dir), "messages": messages})

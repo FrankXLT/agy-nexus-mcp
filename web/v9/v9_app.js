@@ -10,10 +10,8 @@
   const isUnlocked = () => Boolean(st.passphrase || st.sessionUnlocked || st.demoMode);
   const getPasskeys = () => V9.Passkeys || window.V9?.Passkeys;
   const getAuthBoot = () => V9.AuthBoot || window.V9?.AuthBoot || (typeof window !== "undefined" ? window.V9AuthBoot : null);
-  const storePassphrase = () => {
-    if (!st.passphrase) return;
-    try { localStorage.setItem("nexus_passphrase", st.passphrase); sessionStorage.setItem("nexus_passphrase", st.passphrase); } catch (_e) {}
-  };
+  const clearLegacyPassphrase = () => { try { localStorage.removeItem("nexus_passphrase"); sessionStorage.removeItem("nexus_passphrase"); } catch (_e) {} };
+  const storePassphrase = clearLegacyPassphrase;
   let statsSeq = 0, bootFetched = false, lastMobileHeat = window.innerWidth <= 639;
 
   function syncActiveProjChip(b) {
@@ -43,11 +41,12 @@
     if (active && !el.textContent.trim()) el.textContent = "Updating...";
   }
 
-  function resetUnlockBtn() {
-    const btn = document.getElementById("v9UnlockSubmitBtn") || document.querySelector('#v9UnlockForm button[type="submit"]');
-    if (!btn) return;
-    btn.disabled = false; btn.removeAttribute?.("aria-busy"); btn.textContent = "Unlock";
+  function getUnlockButtons(form) {
+    const btns = ["v9UnlockBtn", "v9UnlockSubmitBtn"].map((id) => document.getElementById(id)).filter(Boolean);
+    const fb = !btns.length ? (form || document.getElementById("v9UnlockForm"))?.querySelector?.('button[type="submit"]') : null;
+    return btns.length ? btns : (fb ? [fb] : []);
   }
+  const resetUnlockBtn = () => getUnlockButtons().forEach((b) => { b.disabled = false; b.removeAttribute?.("aria-busy"); b.textContent = "Unlock"; });
 
   function updateVisibility() {
     const unlocked = isUnlocked();
@@ -73,7 +72,7 @@
     statsSeq += 1; bootFetched = false; setUpdatingHint(false);
     window.V9AuthBoot?.clearWarmStats?.();
     if (typeof window !== "undefined") window.__V9_EARLY_AUTH = null;
-    try { localStorage.removeItem("nexus_passphrase"); sessionStorage.removeItem("nexus_passphrase"); localStorage.removeItem("nexus_demo_mode"); } catch (_e) {}
+    clearLegacyPassphrase(); try { localStorage.removeItem("nexus_demo_mode"); } catch (_e) {}
     st.passphrase = ""; st.sessionUnlocked = false; st.authMethod = ""; st.demoMode = false; st.bundle = null; st.pacerData = null;
     if (st.authBoot && typeof st.authBoot === "object") st.authBoot = Object.assign({}, st.authBoot, { unlocked: false, session_unlocked: false, cookie_valid: false });
     st.wsTree = null; st.wsTreePending = null; st.selectedSession = null; st.bucket = null;
@@ -90,9 +89,7 @@
     V9.Charts?.disposeAll?.(); V9.LiveQuota?.dispose?.(); V9.DemoQuota?.resetLimits?.(); V9.Lightbox?.reset?.(); V9.Gallery?.reset?.();
     if (window.GallerySelect) { window.GallerySelect.clearSelection(); window.GallerySelect.cleanupGestures(); }
     V9.Workspace?.resetSensitiveState?.(); V9.Hierarchy?.reset?.(); V9.Relay?.reset?.();
-    ["v9CatalogAlertHost", "v9LiveAlertsHost", "v9CatalogDiffBody", "v9KpiGrid", "v9LiveQuotaCard", "v9HeatHost", "v9ModelTableBody", "v9SubagentTableBody", "v9ProjTableWrap", "v9WireClientHost", "v9WireCallsHost", "v9HealthBody", "v9HeatSummary", "v9ModelPlotSub", "v9SubPlotSub", "v9ProjPlotSub", "v9ProjFoot", "v9CadenceSub", "v9CadenceFoot", "v9BillingBody", "v9BillingSub", "v9BillingFoot", "v9WireSub", "v9HealthSummary", "v9PeriodTriggerLabel", "v9ErrorsCard", "v9EfficiencyCard"].forEach((id) => {
-      const el = document.getElementById(id); if (el) el.innerHTML = "";
-    });
+    ["v9CatalogAlertHost", "v9LiveAlertsHost", "v9CatalogDiffBody", "v9KpiGrid", "v9LiveQuotaCard", "v9HeatHost", "v9ModelTableBody", "v9SubagentTableBody", "v9ProjTableWrap", "v9WireClientHost", "v9WireCallsHost", "v9HealthBody", "v9HeatSummary", "v9ModelPlotSub", "v9SubPlotSub", "v9ProjPlotSub", "v9ProjFoot", "v9CadenceSub", "v9CadenceFoot", "v9BillingBody", "v9BillingSub", "v9BillingFoot", "v9WireSub", "v9HealthSummary", "v9PeriodTriggerLabel", "v9ErrorsCard", "v9EfficiencyCard"].forEach((id) => { const el = document.getElementById(id); if (el) el.innerHTML = ""; });
     const inp = document.getElementById("v9PassInput"); if (inp) { inp.value = ""; inp.removeAttribute?.("aria-invalid"); }
     resetUnlockBtn();
     const statusEl = document.getElementById("v9AuthStatus"); if (statusEl) statusEl.textContent = reasonMsg || "";
@@ -109,17 +106,24 @@
     return loadStats(statsOpts).then((ok) => { if (ok && isLiveAuth()) initActiveSurface(); return ok; });
   }
 
-  async function onEarlyUnlock(pass) {
-    const clean = typeof pass === "string" ? pass.trim() : "";
-    if (!clean) return false;
-    st.passphrase = clean;
+  function focusAuthTarget() {
+    const pass = document.getElementById("v9PassInput");
+    if (pass && !pass.classList?.contains("hidden") && !pass.hidden) { pass.focus?.(); return; }
+    const pk = document.getElementById("v9PasskeyUnlockBtn");
+    if (pk && !pk.classList?.contains("hidden") && !pk.hidden && pk.style?.display !== "none" && !pk.disabled) { pk.focus?.(); return; }
+    document.getElementById("v9PreviewDemoBtn")?.focus?.();
+  }
+
+  async function onEarlyUnlock(arg) {
+    const isObj = Boolean(arg && typeof arg === "object"), isStr = typeof arg === "string" && Boolean(arg.trim());
+    if ((!isObj && !isStr) || (isObj && arg.ok === false)) return false;
+    clearLegacyPassphrase();
+    st.sessionUnlocked = true; st.authMethod = (isObj && arg.auth_method) || "recovery_password"; st.passphrase = "";
     return hydrateUnlocked();
   }
 
-  V9.handleUnauthorized = lockAndReset;
-  V9.onEarlyUnlock = onEarlyUnlock;
-  V9.openProjectAnalytics = openProjectAnalytics;
-  V9.lockDashboard = (reasonMsg) => { lockAndReset(reasonMsg || ""); document.getElementById("v9PassInput")?.focus?.(); };
+  V9.handleUnauthorized = lockAndReset; V9.onEarlyUnlock = onEarlyUnlock; V9.openProjectAnalytics = openProjectAnalytics;
+  V9.lockDashboard = (reasonMsg) => { lockAndReset(reasonMsg || ""); focusAuthTarget(); };
   V9.hydrateUnlocked = hydrateUnlocked;
   if (window.V9 && window.V9 !== V9) { window.V9.lockDashboard = V9.lockDashboard; window.V9.hydrateUnlocked = hydrateUnlocked; }
 
@@ -137,7 +141,7 @@
       V9.Workspace?.updateSessionCountBadges(t);
       return t;
     }).catch((err) => {
-      if (err && (err.status === 401 || err.status === 403)) lockAndReset("Session locked — enter passphrase to continue.");
+      if (err && (err.status === 401 || err.status === 403)) lockAndReset("Session locked — sign in to continue.");
       return null;
     }).finally(() => { st.wsTreePending = null; });
     return st.wsTreePending;
@@ -212,12 +216,8 @@
     requestAnimationFrame(() => { if (st.bundle) V9.Charts.syncChartsOnLayout?.(V9.Analytics?.applyYtdTrim?.(st.bundle) || st.bundle); });
   }
 
-  function initActiveSurface() {
-    if (st.surfaceView === "workspace") V9.Workspace?.initWorkspace?.(); else if (st.surfaceView === "relay") V9.Relay?.initRelay?.();
-  }
-  function refreshRelayBadge() {
-    if (V9.Relay?.refreshCountBadge) V9.Relay.refreshCountBadge(); else if (st.surfaceView !== "relay") V9.Relay?.loadRelay?.();
-  }
+  const initActiveSurface = () => { if (st.surfaceView === "workspace") V9.Workspace?.initWorkspace?.(); else if (st.surfaceView === "relay") V9.Relay?.initRelay?.(); };
+  const refreshRelayBadge = () => { if (V9.Relay?.refreshCountBadge) V9.Relay.refreshCountBadge(); else if (st.surfaceView !== "relay") V9.Relay?.loadRelay?.(); };
 
   function prefetchBootAndPacer(seq, force) {
     if (!isLiveAuth() || st.demoMode || typeof V9.apiFetch !== "function") return;
@@ -328,11 +328,9 @@
       const wasLive = isLiveAuth() && !st.demoMode;
       if (wasLive && getPasskeys()?.logoutSession) await getPasskeys().logoutSession(true);
       else { lockAndReset(""); getPasskeys()?.probeAuthStatus?.(); }
-      document.getElementById("v9PassInput")?.focus?.();
+      focusAuthTarget();
     });
-    V9.initTabsA11y(document.querySelector('[role="tablist"]'), (tab) => {
-      switchSurface(tab.id === "v9TabWorkspace" ? "workspace" : (tab.id === "v9TabRelay" ? "relay" : "analytics"));
-    });
+    V9.initTabsA11y(document.querySelector('[role="tablist"]'), (tab) => switchSurface(tab.id === "v9TabWorkspace" ? "workspace" : (tab.id === "v9TabRelay" ? "relay" : "analytics")));
     function closePeriodPopover(restoreFocus) {
       const pBtn = document.getElementById("v9PeriodPickerBtn"), pPop = document.getElementById("v9PeriodPopover");
       if (!pPop || pPop.classList.contains("hidden")) return;
@@ -365,8 +363,7 @@
   }
 
   function bindAuthEvents() {
-    const unlockForm = document.getElementById("v9UnlockForm");
-    const unlockBtn = document.getElementById("v9UnlockSubmitBtn") || unlockForm?.querySelector?.('button[type="submit"]');
+    const unlockForm = document.getElementById("v9UnlockForm"), unlockBtns = getUnlockButtons(unlockForm);
     let fallbackBusy = false;
     if (window.V9AuthBoot?.bindUnlockForm) window.V9AuthBoot.bindUnlockForm(unlockForm);
     else {
@@ -375,19 +372,19 @@
         const passEl = document.getElementById("v9PassInput"), pass = passEl?.value?.trim?.() || "";
         if (!pass) {
           passEl?.setAttribute?.("aria-invalid", "true"); passEl?.focus?.();
-          const sEl = document.getElementById("v9AuthStatus"); if (sEl) sEl.textContent = "Enter your workstation passphrase to unlock.";
+          const sEl = document.getElementById("v9AuthStatus"); if (sEl) sEl.textContent = "Enter your recovery password to sign in.";
           return;
         }
         fallbackBusy = true;
-        if (unlockBtn) { unlockBtn.disabled = true; unlockBtn.setAttribute?.("aria-busy", "true"); unlockBtn.textContent = "Unlocking..."; }
+        unlockBtns.forEach((b) => { b.disabled = true; b.setAttribute?.("aria-busy", "true"); b.textContent = "Unlocking..."; });
         st.passphrase = pass;
-        try { await hydrateUnlocked(); } finally { fallbackBusy = false; if (unlockBtn) resetUnlockBtn(); }
+        try { await hydrateUnlocked(); } finally { fallbackBusy = false; resetUnlockBtn(); }
       };
       unlockForm?.addEventListener("submit", submitFallback);
-      unlockBtn?.addEventListener("click", (e) => { if (!unlockForm || typeof unlockForm.requestSubmit !== "function") submitFallback(e); });
+      unlockBtns.forEach((b) => b.addEventListener("click", (e) => { if (!unlockForm || typeof unlockForm.requestSubmit !== "function") submitFallback(e); }));
     }
     document.getElementById("v9PreviewDemoBtn")?.addEventListener("click", () => {
-      try { localStorage.removeItem("nexus_passphrase"); sessionStorage.removeItem("nexus_passphrase"); } catch (_e) {}
+      clearLegacyPassphrase();
       if (typeof window !== "undefined") window.__V9_EARLY_AUTH = null;
       setUpdatingHint(false); st.passphrase = ""; st.sessionUnlocked = false; st.authMethod = ""; st.demoMode = true; st.offset = 0;
       if (!isDemoPresetAvailable(st.timeframe, st.mode)) { st.timeframe = "month"; st.mode = "to_date"; }
@@ -462,7 +459,7 @@
     const pk = getPasskeys();
     if (typeof pk?.probeAuthStatus !== "function") return;
     Promise.resolve(pk.probeAuthStatus((info) => { if (info?.authenticated) { st.sessionUnlocked = true; st.authMethod = info.auth_method || st.authMethod || "passkey_session"; } })).then((info) => {
-      if (st.sessionUnlocked && info && !info.error && !info.demo && !st.demoMode && !st.passphrase && (info.unlocked === false || (info.ok === true && info.authenticated === false))) lockAndReset("Session locked — sign in with Passkey or passphrase.");
+      if (st.sessionUnlocked && info && !info.error && !info.demo && !st.demoMode && !st.passphrase && (info.unlocked === false || (info.ok === true && info.authenticated === false))) lockAndReset("Session locked — sign in to continue.");
     }).catch(() => {});
   }
 

@@ -1,4 +1,4 @@
-# Security Architecture & Policy (`v4.9.2`)
+# Security Architecture & Policy (`v4.9.3`)
 
 **AGY-Nexus MCP** (`agy-nexus-mcp`) bridges remote AI clients (Gemini Mobile, Gemini Web, Gemini Tasks) and local IDE workspaces over an authenticated, fail-closed control plane. Security invariants apply at the network boundary, HTTP response frame, session lease layer, host companion socket, and filesystem.
 
@@ -10,9 +10,9 @@ AGY-Nexus exposes two physically separated MCP doorways alongside the authentica
 
 | Surface | Route / Socket | Trust Boundary | Primary Authentication |
 | :--- | :--- | :--- | :--- |
-| **Public Bridge Doorway** | `/{PATH_SECRET}/mcp` | Unlisted subdomain + Cloudflare Tunnel | `SUBDOMAIN_HASH`, 192-bit `PATH_SECRET`, `PASS_HASH` Deadbolt, or `nxl_` `1:1:1` lease |
+| **Public Bridge Doorway** | `/{PATH_SECRET}/mcp` | Unlisted subdomain + Cloudflare Tunnel | `SUBDOMAIN_HASH`, 192-bit `PATH_SECRET`, 100% **Lease-Only MCP Gate** (`nxl_` per-chat lease) |
 | **LAN Index Doorway** | `/praxis/{PRAXIS_MCP_TOKEN}/mcp` *(legacy `/polyglot/{POLYGLOT_MCP_TOKEN}/mcp`)* | Private RFC1918 / loopback LAN only (`403` on proxy headers, `Origin`, or public `Host`) | 192-bit domain-separated `PRAXIS_MCP_TOKEN` (`hmac.compare_digest`), fail-closed `503` |
-| **Overwatch Studio Web** | `/web`, `/web/api/*` | Authenticated browser session | First-frame cookie gate (`verify_web_session_cookie`), WebAuthn Passkey or `X-Nexus-Passphrase` |
+| **Overwatch Studio Web** | `/web`, `/web/api/*` | Authenticated browser session | First-frame cookie gate (`verify_web_session_cookie`), WebAuthn Passkey (`HttpOnly` `SameSite=Strict`), or Approved-IP-Only Recovery Password |
 | **Host Companion Bridge** | `127.0.0.1:8098` (`/agentapi`) | Loopback + local Docker bridge CIDRs | `HOST_BRIDGE_ALLOWED_CIDRS`, `X-Bridge-Token` (`HMAC-SHA256`), `Origin` rejection |
 
 ---
@@ -27,20 +27,21 @@ AGY-Nexus exposes two physically separated MCP doorways alongside the authentica
 - Generated with `secrets.token_hex(24)` (`48` hex characters / `192` bits of entropy).
 - Requests outside `/{PATH_SECRET}/mcp` (or authenticated `/web` routes) are rejected before entering the MCP router.
 
-### Layer 3 — Voice-Normalized Deadbolt, First-Frame Cookie Gate & `nxl_` Leases
-- **Fail-Locked Startup & Sliding TTL (`PASS_HASH`, `TTL_SECONDS`)**:
-  - The bridge boots `LOCKED`. Session, workspace, bucket, and telemetry tools refuse private data until unlocked via `unlock_sessions(spoken_passphrase=...)`, inline `spoken_passphrase`, or `/web` authentication.
-  - `normalize_phrase` lowercases input and strips whitespace/punctuation (`re.sub(r"[^a-z0-9]", "", phrase.lower())`) prior to `hashlib.sha256` and constant-time `hmac.compare_digest` verification against `PASS_HASH`. Plaintext passphrases are never persisted.
-  - Sessions automatically re-lock after `TTL_SECONDS` (default `7200s`, minimum `300s`) or immediately via `lock_bridge()`.
+### Layer 3 — Lease-Only MCP Gate, First-Frame Cookie Gate & Approved-IP Recovery
+- **100% Lease-Only MCP Gate (`lease_policy.py`, `session_leases.py`, `lease_requests.py`)**:
+  - Legacy global MCP Deadbolt passphrases (`PASS_HASH`, `is_unlocked`, `try_inline_unlock`) are retired from MCP tools. Every private Nexus MCP tool (`unlock_sessions`, `lock_bridge`, `list_saved_sessions`, `load_session_into_gemini`, `get_session_tree`, `ask_workspace_readonly`, `inspect_git_diff`, `inspect_visual_artifacts`, `send_handoff_and_resume`, `manage_background_run`, and Relay tools) fails closed with `LEASE_REQUIRED` until presented with an active per-chat `nxl_` `lease_token`.
+  - Remote conversations request scoped access via `unlock_sessions(request_lease_session=..., caller_project=..., chat_label=..., scope=..., reason=...)`, pausing up to `25s` behind `#v9LeaseApprovalDialog` with a `4-character` verification code, `chat_label`, and explicit scope selector (`Read-Only` `read_only` vs `Read + Handoff` `read_handoff`).
+  - Approved `nxl_` tokens are persisted atomically in `0600` `session_leases.json` solely as SHA-256 `token_digest` digests (`hmac.compare_digest` lookup, never plaintext), and outbound MCP payloads/errors run through `scrub_nxl_tokens` (`[REDACTED_LEASE_TOKEN]`).
+  - Each `nxl_` lease binds `(project_id, session_id)` and `chat_label` with configurable **Max Lease Duration** (`1h`, `4h` default, `8h`, `12h`) and **Idle Revisit Window** (`15m`, `30m`, `1h` default, `2h`) in `Settings -> Security`, rejects cross-project, cross-session, `polyglot:search`, or unpermitted handoff calls with `LEASE_SCOPE_MISMATCH` (`read_only` cannot invoke `send_handoff_and_resume`, whereas `read_handoff` is required for handoffs), and **never auto-mints leases on handoffs**. `lock_bridge()` revokes only the caller chat's `nxl_` lease without disrupting concurrent chats, while **Lock All Leases** revokes all active leases and web sessions immediately.
 - **First-Frame Cookie Gate & WebAuthn Passkeys (`passkey_store.py`, `passkey_auth.py`, `web_routes.py`)**:
-  - `/web` supports FIDO2/WebAuthn Passkey registration and **Sign in with Passkey** authentication (`passkeys.json` stored at `0600`), issuing HMAC-signed `HttpOnly`, `SameSite=Strict` cookies (`Secure` on HTTPS) tracked in `web_sessions.json` with a `revoked_before` kill-switch.
-  - On initial HTML delivery, `web_routes.py` evaluates `verify_web_session_cookie` and `has_registered_passkeys` and runs `apply_html_boot_gate` before emitting bytes. Responses carry deduplicated `Vary: Cookie` (via `merge_vary_headers`) and `Cache-Control: no-store, no-cache, must-revalidate` (or `no-store, no-cache, private` on API/auth responses) so shared caches never retain authenticated HTML.
-  - The injected `window.__AGY_BOOT_AUTH` bootstrap object contains **zero secrets**—only five booleans (`unlocked`, `session_unlocked`, `has_passkeys`, `passkey_enabled`, `cookie_valid`).
-  - Reverse-proxy headers are honored strictly against `AGY_TRUSTED_PROXIES`, paired with explicit origin/header checks on state-mutating `/web/api/*` and Relay routes via `authorize_web_request`.
-- **`nxl_` `1:1:1` Scoped Session Leases**:
-  - Remote `unlock_sessions` requests pause up to `25s` behind `#v9LeaseApprovalDialog` with a `4-character` verification code (`Approve 1h` / `4h` / `8h` or `Deny`).
-  - Approved `nxl_` tokens are stored atomically as `0600` SHA-256 digests (`4h` default max lifetime / `1h` idle revisit window, configurable in `Settings -> Security`, with `8h`/`12h` handoff overrides).
-  - Each `nxl_` lease authorizes **read-only tools for one bound `(project_id, session_id)` tuple** (`LEASE_SCOPE_MISMATCH` on cross-project, Relay, or mutating calls), does not extend the global Deadbolt TTL, and is revoked immediately by **Lock All Leases** or `lock_bridge()`.
+  - `/web` supports FIDO2/WebAuthn Passkey registration and **Sign in with Passkey** authentication (`passkeys.json` stored at `0600`), issuing HMAC-signed `HttpOnly`, `SameSite=Strict` browser-only cookies (`Secure` on HTTPS) tracked in `web_sessions.json` with a `revoked_before` kill-switch. Browser `localStorage`/`sessionStorage` never persists passphrases.
+  - On initial HTML delivery, `web_routes.py` resolves `verify_web_session_cookie`, `has_registered_passkeys`, and `is_password_login_allowed` (`_resolve_html_boot_auth`) and runs `apply_html_boot_gate` before emitting bytes. HTML responses carry `Vary: Accept-Encoding, Cookie` (via `merge_vary_headers`) and `Cache-Control: no-store, no-cache, must-revalidate` (and `no-store, no-cache, private` on API/auth responses) so shared caches never retain authenticated or IP-scoped markup.
+  - The injected `window.__AGY_BOOT_AUTH` bootstrap object contains **zero secrets**—only booleans and counts (`unlocked`, `session_unlocked`, `has_passkeys`, `passkey_enabled`, `passkey_count`, `password_allowed`, `cookie_valid`).
+  - Reverse-proxy headers are honored strictly against `AGY_TRUSTED_PROXIES`, paired with explicit `Sec-Fetch-Site` / `Origin` checks on state-mutating `/web/api/*` and Relay routes via `authorize_web_request` and `reject_if_cookie_csrf`.
+- **Approved-IP-Only Recovery Password & Passkey-Only External DOM (`recovery_auth.py`, `web_auth_routes.py`)**:
+  - Browser recovery login is gated by `AGY_RECOVERY_PASSWORD` or 64-hex SHA-256 `AGY_RECOVERY_PASSWORD_HASH` paired with non-empty `AGY_RECOVERY_ALLOWED_IPS` and `AGY_TRUSTED_PROXIES` (which limits `CF-Connecting-IP` and `X-Forwarded-For` resolution strictly to trusted proxy peers).
+  - On non-approved or external IPs (or whenever `AGY_RECOVERY_ALLOWED_IPS` is empty/unset), `apply_html_boot_gate` omits password login controls from the server-rendered HTML (`_omit_password_login_html`) so external clients receive a **Passkey-only DOM**, and password attempts against `/web/api/auth/verify`, `/web/api/unlock`, or passphrase headers fail closed with `403 RECOVERY_IP_NOT_ALLOWED`.
+  - From an approved client IP, recovery password verification issues a browser-only `HttpOnly`, `SameSite=Strict` session cookie (rejecting `nxl_` tokens as passwords and never granting MCP tool access).
 
 ### Layer 4 — Host Companion Bridge (`host_bridge/agy_host_bridge.py`, `:8098`)
 - **Loopback Binding & CIDR Allowlist (`host_bridge/bridge_security.py`)**:
@@ -69,7 +70,7 @@ AGY-Nexus exposes two physically separated MCP doorways alongside the authentica
 | **Path & `.zip` Traversal Guard** | `search.py`, `workspace.py`, `bucket_api.py`, `uploads.py`, `polyglot_index.py`, `target_resolver.py` | `Path.resolve()` + `.is_relative_to(allowed_root)`; blocks `$HOME`, `/`, umbrella roots, and `../` escapes (`403`) |
 | **DNS-Pinned HTTPS & Web Push** | `cloud_http.py`, `notifications_push.py` (`_PinnedPushAdapter`) | Pins resolved public IPs pre-connect; blocks non-HTTPS URLs, redirects, loopback/RFC1918/link-local SSRF, and URL credentials |
 | **Ephemeral Media & Deep Links** | `src/agy_nexus/media.py` | `PATH_SECRET` HMAC-SHA256 signatures (`7`-day `604800s` TTL); strips `PATH_SECRET` and rejects `.lan` / 12-hex container hosts on public links |
-| **Secrets & State File Modes** | `secrets.env`, `passkeys.json`, `web_sessions.json`, `polyglot_index/`, `live_quota_snapshot.json`, `quota_history_35d.json`, `nxl_` lease store | Stored outside Git in `~/.config/ag-bridge-mcp/secrets.env` and `AGY_BG_DIR` / `~/.local/share/ag-bridge-mcp/` with `0700` directories, atomic `0600` files, `fcntl.flock`, sensitive-filename exclusions, and inline YAML scalar redaction |
+| **Secrets & State File Modes** | `secrets.env`, `passkeys.json`, `web_sessions.json`, `session_leases.json` (`token_digest`), `lease_requests.json`, `polyglot_index/`, `live_quota_snapshot.json`, `quota_history_35d.json` | Stored outside Git in `~/.config/ag-bridge-mcp/secrets.env` and `AGY_BG_DIR` / `~/.local/share/ag-bridge-mcp/` with `0700` directories, atomic `0600` files, `fcntl.flock`, `nxl_` scrubbing, sensitive-filename exclusions, and inline YAML scalar redaction |
 
 ---
 

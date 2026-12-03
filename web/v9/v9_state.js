@@ -64,6 +64,8 @@
     return next;
   }
 
+  try { localStorage.removeItem("nexus_passphrase"); } catch (_e) {}
+  try { sessionStorage.removeItem("nexus_passphrase"); } catch (_e) {}
   const rawBoot = (global && global.window && global.window.__AGY_BOOT_AUTH) || (global && global.__AGY_BOOT_AUTH);
   const bootAuth = rawBoot && typeof rawBoot === "object" ? rawBoot : {};
   const state = {
@@ -74,9 +76,9 @@
     surfaceView: window.location.hash === "#workspace" ? "workspace" : (window.location.hash === "#relay" ? "relay" : "analytics"),
     metric: "steps", timeframe: "month", mode: "to_date", offset: 0,
     demoMode: staticShowcase || urlDemo || (!urlPass && localStorage.getItem("nexus_demo_mode") === "1"),
-    passphrase: (staticShowcase || urlDemo) ? "" : (urlPass || localStorage.getItem("nexus_passphrase") || sessionStorage.getItem("nexus_passphrase") || ""),
+    passphrase: "",
     authBoot: bootAuth,
-    sessionUnlocked: Boolean(bootAuth.unlocked || bootAuth.session_unlocked),
+    sessionUnlocked: Boolean(bootAuth.unlocked || bootAuth.session_unlocked || global?.window?.__V9_EARLY_AUTH?.unlocked),
     hasPasskeys: Boolean(bootAuth.has_passkeys),
     authMethod: "",
     bundle: null, releaseMeta: null, updateOptOut: null, pacerPools: loadPacerPools(),
@@ -200,9 +202,7 @@
     return fb.map((def, i) => cssVar(`--v9-series-${i}`, def));
   }
 
-  function getPalette() {
-    return getRampColors();
-  }
+  const getPalette = () => getRampColors();
 
   function getSeriesColor(index) {
     const raw = Number(index || 0);
@@ -459,7 +459,7 @@
   function registerServiceWorker() {
     if (isStaticShowcase() || !("serviceWorker" in navigator)) return;
     navigator.serviceWorker.register(`${getBasePath()}/web/sw.js`, { scope: `${getBasePath() || ""}/` }).catch(() => {});
-    const assetTag = document.querySelector('meta[name="agy-asset-tag"]')?.getAttribute("content") || "4.9.0";
+    const assetTag = document.querySelector('meta[name="agy-asset-tag"]')?.getAttribute("content") || "4.9.3";
     let swReloading = false;
     navigator.serviceWorker.addEventListener("controllerchange", () => {
       if (swReloading || sessionStorage.getItem("nexus_sw_reloaded") === assetTag) return;

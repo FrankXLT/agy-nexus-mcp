@@ -10,8 +10,11 @@ import anyio
 
 from agy_nexus import lease_requests, relay_bus, web_push, webhook_notifier
 from agy_nexus.lease_requests import LeaseStoreError
+from agy_nexus.recovery_auth import verify_recovery_password
 from agy_nexus.relay_bus import RelayBusError
-from agy_nexus.web_auth_routes import _normalize_headers, authorize_web_request, reject_if_cookie_csrf
+from agy_nexus.web_auth_routes import (
+    _normalize_headers, authorize_web_request, reject_if_cookie_csrf, reject_unapproved_password_header,
+)
 from agy_nexus.web_push import WebPushStoreError
 from agy_nexus.webhook_notifier import WebhookStoreError
 
@@ -291,8 +294,14 @@ async def _handle_lease_requests_routes(api_path: str, method: str, receive: Any
         if (body := await _read_post_json(receive, send, method)) is None:
             return True
         req_id, action, dur = urllib.parse.unquote(raw_req_id), str(body.get("action") or ""), body.get("duration_hours")
+        req_scope, revisit_s = body.get("scope"), body.get("revisit_seconds")
         try:
-            res = await anyio.to_thread.run_sync(functools.partial(lease_requests.respond_lease_request, req_id, action, duration_hours=dur))
+            res = await anyio.to_thread.run_sync(
+                functools.partial(
+                    lease_requests.respond_lease_request, req_id, action,
+                    duration_hours=dur, scope=req_scope, revisit_seconds=revisit_s,
+                )
+            )
         except ValueError as exc:
             await _send_json(send, 400, {"ok": False, "error": str(exc)}, method=method)
             return True
@@ -326,7 +335,9 @@ async def handle_notifications_or_push_request(
                 return await _reject_method(send, ("GET", "HEAD"), method=meth)
             await _send_json(send, 200, {"ok": True, "public_key": await anyio.to_thread.run_sync(web_push.get_vapid_public_key)}, method=meth)
             return True
-        if not (auth := authorize_web_request(headers, check_passphrase_fn=check_passphrase_fn)):
+        if await reject_unapproved_password_header(send, headers, scope, method=meth):
+            return True
+        if not (auth := authorize_web_request(headers, check_passphrase_fn=check_passphrase_fn or verify_recovery_password, scope=scope)):
             await _send_json(send, 401, {"ok": False, "error": "Unauthorized"}, method=meth)
             return True
         if await reject_if_cookie_csrf(send, auth, meth, headers, scope):

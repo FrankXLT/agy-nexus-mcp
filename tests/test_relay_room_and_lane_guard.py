@@ -25,12 +25,14 @@ from agy_nexus import (
     handoff as handoff_mod,
     handoff_queue,
     lane_guard,
+    passkey_auth,
     relay_schema,
     relay_store,
     relay_web_api,
     retirement as ret_mod,
     routing as routing_mod,
     search as search_mod,
+    session_leases,
     sessions as sess_mod,
     target_resolver as tr_mod,
     tools_relay as trl_mod,
@@ -81,10 +83,32 @@ def _setup_relay_env(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> dict[st
         )
     phrase = "canary relay vault open"
     monkeypatch.setattr(cfg, "PASS_HASH", cfg.normalize_phrase(phrase))
+    for env_k in ("AGY_RECOVERY_ALLOWED_IPS", "AGY_RECOVERY_PASSWORD", "AGY_RECOVERY_PASSWORD_HASH", "AGY_TRUSTED_PROXIES"):
+        monkeypatch.delenv(env_k, raising=False)
     monkeypatch.setitem(cfg.SESSION_STATE, "unlocked_at", 1e12)
     monkeypatch.setitem(cfg.SESSION_STATE, "selected_session", None)
     monkeypatch.setitem(cfg.SESSION_STATE, "selected_workspace", None)
     return {"data_dir": data_dir, "brain_dir": brain_dir, "bg_dir": bg_dir, "proj_dir": proj_dir, "cfg_dir": cfg_dir, "db_file": db_file, "phrase": phrase, "secret": "relay_test_secret_token_more_than_32_chars"}
+
+
+def _mint_lease(
+    env: dict[str, Any],
+    project_ref: str,
+    *,
+    scope: str = "read_only",
+    session_id: str = "11112222-3333-4444-5555-666677778888",
+) -> str:
+    """Issue a per-chat nxl_ lease bound to the matching canonical project."""
+    meta = next(
+        (m for m in CANONICAL_OAW_PROJECTS.values()
+         if project_ref in (m["project_id"], m["slug"], m["name"]) or project_ref in m.get("aliases", ())),
+        None,
+    )
+    assert meta is not None, f"Unknown project_ref {project_ref!r}"
+    return session_leases.issue_session_lease(
+        env["bg_dir"], project_id=str(meta["project_id"]), project_name=str(meta["name"]),
+        session_id=session_id, scope=scope,
+    )["token"]
 
 
 def _seed_session_and_repo(env: dict[str, Any], cid: str = "11112222-3333-4444-5555-666677778888") -> Path:
@@ -141,10 +165,11 @@ def test_relay_receipt_isolation_and_readonly_safety(tmp_path: Path, monkeypatch
     bad_mut = relay_store.mark_relay_status("agy-nexus-mcp", rid, "accepted", config_dir=cfg_dir)
     assert bad_mut["updated_ids"] == [] and rid in bad_mut["not_recipient_ids"] and rid in bad_mut["ignored_ids"]
 
+    agy_tok = _mint_lease(env, "agy-nexus-mcp")
     snap_before_ro = store_file.read_bytes()
-    tw_mod.ask_workspace_readonly("Read sample", file_subpath="sample.py", workspace=str(repo), spoken_passphrase=env["phrase"])
-    tw_mod.inspect_git_diff(workspace_override=str(repo), spoken_passphrase=env["phrase"])
-    ts_mod.load_session_into_gemini("11112222-3333-4444-5555-666677778888", spoken_passphrase=env["phrase"])
+    assert json.loads(tw_mod.ask_workspace_readonly("Read sample", file_subpath="sample.py", workspace=str(repo), lease_token=agy_tok))["ok"] is True
+    assert json.loads(tw_mod.inspect_git_diff(workspace_override=str(repo), lease_token=agy_tok))["ok"] is True
+    assert json.loads(ts_mod.load_session_into_gemini("11112222-3333-4444-5555-666677778888", lease_token=agy_tok))["ok"] is True
     assert store_file.read_bytes() == snap_before_ro
 
 
@@ -198,11 +223,12 @@ def test_relay_dual_wire_cap_with_65_active_messages(tmp_path: Path, monkeypatch
         assert res["ok"] is True
         ids.append(res["message"]["id"])
 
+    quiet_tok = _mint_lease(env, "quiet-ui-skills")
     app = build_nexus_http_app(env["secret"], cfg.get_polyglot_mcp_token(env["secret"]), cfg.get_praxis_mcp_token(env["secret"]))
     with TestClient(app) as client:
         for req_id, tool_name, args in (
-            (1, "list_relay_headers", {"caller_project": "quiet-ui-skills", "unread_only": True, "spoken_passphrase": env["phrase"]}),
-            (2, "read_relay_messages", {"caller_project": "quiet-ui-skills", "ids": ids, "spoken_passphrase": env["phrase"]}),
+            (1, "list_relay_headers", {"caller_project": "quiet-ui-skills", "unread_only": True, "lease_token": quiet_tok}),
+            (2, "read_relay_messages", {"caller_project": "quiet-ui-skills", "ids": ids, "lease_token": quiet_tok}),
         ):
             resp = client.post(f"/{env['secret']}/mcp", json={"jsonrpc": "2.0", "id": req_id, "method": "tools/call", "params": {"name": tool_name, "arguments": args}})
             assert resp.status_code == 200 and len(resp.content) <= 20_480
@@ -269,6 +295,7 @@ def test_dynamic_oaw_and_archived_folder_exclusion(tmp_path: Path, monkeypatch: 
 def test_home_lane_kickoff_guard_on_send_handoff_and_resume(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
     """Verify cross-lane headless block, cross-lane staging allow_chained_publish coercion, and same-lane allow."""
     env = _setup_relay_env(tmp_path, monkeypatch)
+    rh_tok = _mint_lease(env, "agy-nexus-mcp", scope="read_handoff")
     cfg.SESSION_STATE["selected_session"] = "sentinel-session-id"
     bridge_calls: list[dict[str, Any]] = []
     monkeypatch.setattr(handoff_mod, "_post_bridge", lambda p: (bridge_calls.append(p), {"ok": True, "conversation_id": "new-cid-1"})[1])
@@ -276,7 +303,7 @@ def test_home_lane_kickoff_guard_on_send_handoff_and_resume(tmp_path: Path, monk
     blocked = json.loads(handoff_mod.send_handoff_and_resume(
         research_markdown="# User Goal\nCross-lane headless test",
         caller_project="agy-nexus-mcp", project_name="quiet-ui-skills",
-        resume_headless=True, allow_chained_publish=True, spoken_passphrase=env["phrase"],
+        resume_headless=True, allow_chained_publish=True, lease_token=rh_tok,
     ))
     assert blocked["ok"] is False and blocked["status"] == "CROSS_LANE_EXECUTION_BLOCKED"
     assert "AGY Nexus MCP" in blocked["error"] and "Quiet UI Skills" in blocked["error"]
@@ -285,16 +312,21 @@ def test_home_lane_kickoff_guard_on_send_handoff_and_resume(tmp_path: Path, monk
     staged = json.loads(handoff_mod.send_handoff_and_resume(
         research_markdown="# User Goal\nCross-lane stage only",
         caller_project="agy-nexus-mcp", project_name="quiet-ui-skills",
-        resume_headless=False, allow_chained_publish=True, spoken_passphrase=env["phrase"],
+        resume_headless=False, allow_chained_publish=True, lease_token=rh_tok,
     ))
-    assert staged["ok"] is True and staged["status"] == "STAGED_ONLY" and staged["ticket_status"] == "STAGED" and staged["allow_chained_publish"] is False
+    assert staged["ok"] is False and staged["status"] == "LEASE_SCOPE_MISMATCH"
     assert bridge_calls == []
+    guard_stage = lane_guard.enforce_home_lane_handoff_guard(
+        "agy-nexus-mcp", "a97e4c10-2600-4a91-8b2c-1e75c90a0303",
+        "Quiet UI Skills", "quiet-ui-skills", False, True, config_dir=env["cfg_dir"],
+    )
+    assert guard_stage["ok"] is True and guard_stage["cross_lane"] is True and guard_stage["allow_chained_publish"] is False
 
     same = json.loads(handoff_mod.send_handoff_and_resume(
         research_markdown="# User Goal\nSame-lane headless run",
         caller_project="agy-nexus-mcp", project_name="agy-nexus-mcp",
         workspace_path=str(env["proj_dir"] / "agy-nexus-mcp"),
-        resume_headless=True, allow_chained_publish=True, spoken_passphrase=env["phrase"],
+        resume_headless=True, allow_chained_publish=True, lease_token=rh_tok,
     ))
     assert same["ok"] is True and len(bridge_calls) == 1
 
@@ -312,8 +344,18 @@ def test_deadbolt_web_api_relay_and_showcase_redaction(tmp_path: Path, monkeypat
         config_dir=env["cfg_dir"],
     )
 
+    monkeypatch.setenv("AGY_RECOVERY_PASSWORD", env["phrase"])
+    monkeypatch.setenv("AGY_RECOVERY_ALLOWED_IPS", "127.0.0.1")
     app = build_nexus_http_app(env["secret"], cfg.get_polyglot_mcp_token(env["secret"]), cfg.get_praxis_mcp_token(env["secret"]))
-    with TestClient(app) as client:
+    with TestClient(app, client=("203.0.113.10", 50000)) as unapproved_client:
+        assert unapproved_client.get("/web/api/relay", headers={"X-Nexus-Passphrase": env["phrase"]}).status_code == 403
+        r_unapproved_locked = unapproved_client.get("/web/api/relay")
+        assert r_unapproved_locked.status_code == 200 and r_unapproved_locked.json()["locked"] is True
+        web_sess = passkey_auth.issue_web_session(env["bg_dir"])
+        r_cookie = unapproved_client.get("/web/api/relay", headers={"cookie": f"{passkey_auth.SESSION_COOKIE_NAME}={web_sess['cookie_value']}"})
+        assert r_cookie.status_code == 200 and r_cookie.json()["locked"] is False
+
+    with TestClient(app, client=("127.0.0.1", 50000)) as client:
         for hdrs in ({}, {"X-Nexus-Passphrase": "wrong passphrase"}):
             r_locked = client.get("/web/api/relay", headers=hdrs)
             assert r_locked.status_code == 200
@@ -390,8 +432,8 @@ def test_dual_review_security_and_invariant_regressions(tmp_path: Path, monkeypa
         assert p["ok"] is True
         ids.append(p["message"]["id"])
 
-    cfg.PASS_HASH = cfg.normalize_phrase(env["phrase"])
-    raw_read = tools_relay.read_relay_messages(caller_project="quiet-ui-skills", ids=ids, spoken_passphrase=env["phrase"])
+    quiet_tok = _mint_lease(env, "quiet-ui-skills")
+    raw_read = tools_relay.read_relay_messages(caller_project="quiet-ui-skills", ids=ids, lease_token=quiet_tok)
     read_res = json.loads(raw_read)
     assert read_res["ok"] is True and read_res.get("messages_truncated") is True and read_res.get("remaining_ids")
     hdr_unread = {h["id"] for h in relay_store.list_relay_headers(caller_project="quiet-ui-skills", unread_only=True, config_dir=cfg_dir)["headers"]}
@@ -416,23 +458,28 @@ def test_dual_review_security_and_invariant_regressions(tmp_path: Path, monkeypa
         r_probe = client.get("/web/api/relay?caller_project=quiet-ui-skills").json()
         assert r_plain == r_probe and r_probe["locked"] is True
 
+    rh_tok = _mint_lease(env, "agy-nexus-mcp", scope="read_handoff")
     bridge_calls: list[dict[str, Any]] = []
     monkeypatch.setattr(handoff_mod, "_post_bridge", lambda p: (bridge_calls.append(p), {"ok": True})[1])
     cfg.SESSION_STATE["selected_session"] = "sentinel-keep"
     blk_global = json.loads(handoff_mod.send_handoff_and_resume(
         research_markdown="# Global Edit Attempt\nRoute global customization.",
         caller_project="agy-nexus-mcp", project_name="agy-nexus-mcp",
-        customization_edit_scope="global", resume_headless=True, spoken_passphrase=env["phrase"],
+        customization_edit_scope="global", resume_headless=True, lease_token=rh_tok,
     ))
-    assert blk_global["ok"] is False and blk_global["status"] == "CROSS_LANE_EXECUTION_BLOCKED"
+    assert blk_global["ok"] is False and blk_global["status"] == "LEASE_SCOPE_MISMATCH"
     assert cfg.SESSION_STATE["selected_session"] == "sentinel-keep" and bridge_calls == []
+    guard_global = lane_guard.enforce_home_lane_handoff_guard(
+        "agy-nexus-mcp", "", "Antigravity Config", "antigravity-config", True, True, config_dir=cfg_dir,
+    )
+    assert guard_global["ok"] is False and guard_global["status"] == "CROSS_LANE_EXECUTION_BLOCKED"
 
     arch_ws = proj_dir / "archive" / "agy-nexus-mcp"
     arch_ws.mkdir(parents=True)
     blk_arch = json.loads(handoff_mod.send_handoff_and_resume(
         research_markdown="# Archived Target Attempt\nCheck archived lane block.",
         caller_project="agy-nexus-mcp", workspace_path=str(arch_ws), project_name="agy-nexus-mcp",
-        resume_headless=True, spoken_passphrase=env["phrase"],
+        resume_headless=True, lease_token=rh_tok,
     ))
     assert blk_arch["ok"] is False and blk_arch["status"] == "CROSS_LANE_EXECUTION_BLOCKED" and bridge_calls == []
 

@@ -36,7 +36,7 @@
     })();
   </script>
   <!-- AGY_BUNDLE_CSS -->
-  <link rel="stylesheet" href="/web/v9/dist/v9_studio_css.39469b15.min.css?v=4.9.2" />
+  <link rel="stylesheet" href="/web/v9/dist/v9_studio_css.abbd21ec.min.css?v=4.9.3" />
   <!-- /AGY_BUNDLE_CSS -->
 </head>
 <body>
@@ -172,22 +172,21 @@
   </header>
 
   <main>
-    <section id="v9AuthOverlay" class="v9-auth-wrap" aria-label="Deadbolt authentication">
-      <div class="va-kicker">Deadbolt Access Gate</div>
-      <h1 class="v9-auth-title">Unlock Session Telemetry</h1>
-      <p class="v9-auth-desc">Enter your workstation passphrase to query live token metering, quotas, and workspace artifacts, or open offline demo preview.</p>
+    <section id="v9AuthOverlay" class="v9-auth-wrap" aria-label="Studio authentication">
+      <div class="va-kicker">Studio Access Gate</div>
+      <h1 class="v9-auth-title">Sign in to Studio</h1>
+      <p id="v9AuthDesc" class="v9-auth-desc"><!-- AGY_AUTH_DESC_START -->Sign in with a Passkey or recovery password to query live token metering, quotas, and workspace artifacts, or open offline demo preview.<!-- AGY_AUTH_DESC_END --></p>
       <div id="v9PasskeyUnlockRow" class="v9-input-row hidden"><button type="button" id="v9PasskeyUnlockBtn" class="v9-nav-btn v9-btn-primary v9-passkey-cta hidden">Sign in with Passkey</button></div>
-      <form id="v9UnlockForm" class="v9-input-row" method="post" action="/web#analytics" novalidate>
-        <input id="v9UserInput" name="username" type="text" autocomplete="username" value="nexus-operator" aria-label="Operator username" readonly class="hidden" aria-hidden="true" tabindex="-1" />
-        <input id="v9PassInput" class="v9-input" type="password" placeholder="Passphrase..." aria-label="Workstation passphrase" autocomplete="current-password" />
-        <button type="submit" id="v9UnlockSubmitBtn" class="v9-nav-btn v9-btn-primary">Unlock</button>
-      </form>
+      <p id="v9RecoveryUnavailableNote" class="v9-auth-note hidden" role="status">No passkeys are enrolled yet. Connect from an address in AGY_RECOVERY_ALLOWED_IPS to sign in with your recovery password and enroll your first Passkey.</p>
+      <!-- AGY_RECOVERY_PASSWORD_START -->
+      <div id="v9PasswordUnlockRow" class="v9-password-unlock-row"><form id="v9UnlockForm" class="v9-input-row" method="post" action="/web#analytics" novalidate><input id="v9UserInput" name="username" type="text" autocomplete="username webauthn" value="nexus-operator" aria-label="Operator username" readonly class="hidden" aria-hidden="true" tabindex="-1" /><input id="v9PassInput" class="v9-input" type="password" placeholder="Recovery &amp; setup password..." aria-label="Recovery and setup password" autocomplete="current-password" /><button type="submit" id="v9UnlockBtn" class="v9-nav-btn">Sign in with Password</button></form></div>
+      <!-- AGY_RECOVERY_PASSWORD_END -->
       <div class="v9-input-row"><button type="button" id="v9PreviewDemoBtn" class="v9-nav-btn">Preview Demo Snapshot</button></div>
       <div id="v9AuthStatus" class="v9-auth-status" role="status" aria-live="polite"></div>
       <div id="v9RelayLockedCard" class="v9-relay-locked-wrap hidden"></div>
     </section>
     <!-- AGY_BUNDLE_AUTH -->
-    <script src="/web/v9/dist/v9_auth_boot.10ff65dc.min.js?v=4.9.2"></script>
+    <script src="/web/v9/dist/v9_auth_boot.8f918565.min.js?v=4.9.3"></script>
     <!-- /AGY_BUNDLE_AUTH -->
 
     <div id="v9AppShell" class="v9-app-shell hidden">
@@ -443,7 +442,8 @@
     <div class="v9-dialog-hdr"><h2 id="v9ApprovalTitle" class="v9-dialog-title">Remote Lease Request</h2><button type="button" id="v9ApprovalCloseBtn" class="v9-nav-btn" aria-label="Dismiss approval dialog">Close</button></div>
     <div class="v9-dialog-body v9-approval-body">
       <div class="v9-approval-code-box"><span class="v9-approval-code-label">Verification Code</span><code id="v9ApprovalMatchCode" class="v9-approval-code">----</code></div>
-      <div class="v9-approval-meta"><div class="v9-approval-row"><span class="v9-approval-lbl">Project</span><span id="v9ApprovalProject" class="v9-approval-val">—</span></div><div class="v9-approval-row"><span class="v9-approval-lbl">Session</span><span id="v9ApprovalSession" class="v9-approval-val">—</span></div><div class="v9-approval-row"><span class="v9-approval-lbl">Reason</span><span id="v9ApprovalReason" class="v9-approval-val">—</span></div><div class="v9-approval-row"><span class="v9-approval-lbl">Expires</span><span id="v9ApprovalExpiry" class="v9-approval-val">—</span></div></div>
+      <div class="v9-approval-meta"><div class="v9-approval-row"><span class="v9-approval-lbl">Project</span><span id="v9ApprovalProject" class="v9-approval-val">—</span></div><div class="v9-approval-row"><span class="v9-approval-lbl">Session</span><span id="v9ApprovalSession" class="v9-approval-val">—</span></div><div class="v9-approval-row"><span class="v9-approval-lbl">Chat</span><span id="v9ApprovalChatLabel" class="v9-approval-val">—</span></div><div class="v9-approval-row"><span class="v9-approval-lbl">Reason</span><span id="v9ApprovalReason" class="v9-approval-val">—</span></div><div class="v9-approval-row"><span class="v9-approval-lbl">Expires</span><span id="v9ApprovalExpiry" class="v9-approval-val">—</span></div></div>
+      <label class="v9-approval-scope-row" for="v9ApprovalScopeSelect"><span class="v9-approval-lbl">Scope</span><select id="v9ApprovalScopeSelect" class="v9-select" aria-label="Lease access scope"><option value="read_only">Read-Only (Workspace &amp; Relay)</option><option value="read_handoff">Read + Handoff</option></select></label>
       <div id="v9ApprovalStatus" class="v9-budget-error hidden" role="alert"></div>
       <div class="v9-approval-actions"><button type="button" class="v9-nav-btn" data-v9-lease-action="approve" data-v9-lease-hours="1">Approve 1h</button><button type="button" class="v9-nav-btn v9-btn-primary" data-v9-lease-action="approve" data-v9-lease-hours="4">Approve 4h</button><button type="button" class="v9-nav-btn" data-v9-lease-action="approve" data-v9-lease-hours="8">Approve 8h</button><button type="button" id="v9ApprovalDenyBtn" class="v9-nav-btn v9-btn-danger" data-v9-lease-action="deny">Deny</button></div>
     </div>
@@ -457,8 +457,8 @@
     <div class="v9-dialog-body v9-about-body">
       <div class="v9-about-banner">
         <div class="v9-version-pair">
-          <span class="v9-version-chip">Installed <span id="v9AboutInstalled">4.9.2</span></span>
-          <span class="v9-version-chip">Latest <span id="v9AboutLatest">4.9.2</span></span>
+          <span class="v9-version-chip">Installed <span id="v9AboutInstalled">4.9.3</span></span>
+          <span class="v9-version-chip">Latest <span id="v9AboutLatest">4.9.3</span></span>
           <span id="v9AboutBadge" class="v9-update-badge">Up to Date</span>
         </div>
         <button type="button" id="v9AboutRefreshBtn" class="v9-nav-btn">Check for Updates</button>
@@ -487,10 +487,10 @@
   <div id="v9Toast" class="v9-toast hidden" role="status" aria-live="polite"></div>
 
   <!-- AGY_BUNDLE_DEFER -->
-  <script src="/web/v9/dist/v9_vendor.6e33bb74.min.js?v=4.9.2" defer></script>
-  <script src="/web/demo_snapshot.js?v=4.9.2" defer></script>
-  <script src="/web/v9/dist/v9_gallery_tools.cc494492.min.js?v=4.9.2" defer></script>
-  <script src="/web/v9/dist/v9_studio_js.84a55df6.min.js?v=4.9.2" defer></script>
+  <script src="/web/v9/dist/v9_vendor.6e33bb74.min.js?v=4.9.3" defer></script>
+  <script src="/web/demo_snapshot.js?v=4.9.3" defer></script>
+  <script src="/web/v9/dist/v9_gallery_tools.cc494492.min.js?v=4.9.3" defer></script>
+  <script src="/web/v9/dist/v9_studio_js.eb68ece8.min.js?v=4.9.3" defer></script>
   <!-- /AGY_BUNDLE_DEFER -->
 </body>
 </html>

@@ -10,6 +10,7 @@ from typing import Any, Iterator, Mapping
 from webauthn.helpers import bytes_to_base64url
 
 import agy_nexus.config as cfg
+import agy_nexus.recovery_auth as recovery_auth
 
 RP_NAME, USER_NAME, USER_DISPLAY_NAME = "AGY-Nexus Overwatch", "nexus-operator", "Nexus Operator"
 CHALLENGE_TTL_SECONDS, MAX_PENDING_CHALLENGES, MAX_ACTIVE_SESSIONS = 60.0, 64, 64
@@ -17,7 +18,7 @@ DEFAULT_SESSION_TTL_SECONDS = int(os.getenv("AGY_WEBAUTHN_SESSION_TTL", "43200")
 SESSION_COOKIE_NAME = "agy_overwatch_session"
 
 _HOST_PORT_RE = re.compile(r"^([a-zA-Z0-9.-]{1,253})(?::(\d{1,5}))?$")
-_HOSTNAME_RE = re.compile(r"^[a-zA-Z0-9.-]{1,253}$")
+_HOSTNAME_RE = re.compile(r"^([a-zA-Z0-9.-]{1,253})$")
 _TOKEN_PART_RE = re.compile(r"^[A-Za-z0-9_-]{8,128}$")
 
 
@@ -38,10 +39,8 @@ def _default_sessions_doc() -> dict[str, Any]:
 def _resolve_bg_dir(bg_dir: Path | str | None = None) -> Path:
     root = (Path(bg_dir) if bg_dir is not None else Path(cfg.AGY_BG_DIR)).expanduser()
     root.mkdir(parents=True, exist_ok=True)
-    try:
+    with suppress(OSError):
         os.chmod(root, 0o700)
-    except OSError:
-        pass
     return root
 
 def _write_mode_600(path: Path, text: str) -> None:
@@ -153,26 +152,16 @@ def _sanitize_origin(raw: str, *, allow_path_strip: bool = False) -> tuple[str, 
     default_p = (scheme == "http" and hp[1] == 80) or (scheme == "https" and hp[1] == 443)
     return f"{scheme}://{hp[0] if (hp[1] is None or default_p) else f'{hp[0]}:{hp[1]}'}", hp[0], hp[1]
 
-def _parse_trusted_proxies() -> list[ipaddress.IPv4Network | ipaddress.IPv6Network]:
-    nets: list[ipaddress.IPv4Network | ipaddress.IPv6Network] = []
-    for entry in os.getenv("AGY_TRUSTED_PROXIES", "").split(","):
-        if item := entry.strip():
-            with suppress(ValueError):
-                nets.append(ipaddress.ip_network(item, strict=False))
-    return nets
-
 def _is_trusted_proxy(scope: Mapping[str, Any] | None) -> bool:
     if scope is None:
         return True
-    client = scope.get("client")
+    client = scope.get("client") if isinstance(scope, Mapping) else None
     if not client:
         return False
     try:
         cip = str(client[0] or "").strip()
-        if not cip:
-            return False
-        addr = ipaddress.ip_address(cip)
-        return addr.is_loopback or any(addr in net for net in _parse_trusted_proxies())
+        addr = (recovery_auth.normalize_ip(cip) or ipaddress.ip_address(cip)) if cip else None
+        return bool(addr and (addr.is_loopback or any(addr.version == net.version and addr in net for net in recovery_auth.parse_trusted_proxies())))
     except (ValueError, IndexError, TypeError):
         return False
 
@@ -286,10 +275,8 @@ def _resolve_hmac_key(doc: dict[str, Any]) -> bytes:
     fb = str(doc.get("hmac_key") or "").strip()
     raw_fallback: bytes | None = None
     if len(fb) >= 64:
-        try:
+        with suppress(TypeError, ValueError):
             raw_fallback = bytes.fromhex(fb)
-        except (TypeError, ValueError):
-            raw_fallback = None
     if raw_fallback is None or len(raw_fallback) < 32:
         fb = secrets.token_hex(32)
         doc["hmac_key"] = fb
@@ -328,10 +315,25 @@ def _split_bg_and_headers(arg1: Any, arg2: Any) -> tuple[Path | str | None, Any]
         return None, arg1
     return (arg2, arg1) if (isinstance(arg1, (dict, list, tuple)) and (isinstance(arg2, (Path, str)) or arg2 is None)) else (arg1, arg2)
 
+def _resolve_session_is_https(headers: Any, scope: Mapping[str, Any] | None, *, is_https: bool | None, auth_method: str = "passkey", fallback_on_error: bool = False) -> bool:
+    if is_https is not None or (headers is None and scope is None):
+        return bool(is_https) if is_https is not None else False
+    if auth_method == "recovery_password":
+        rec = recovery_auth.resolve_recovery_origin_and_https(headers, scope=scope)
+        if not rec.get("ok"):
+            raise PasskeyAuthError(str(rec.get("error") or "Invalid Host header."), status=int(rec.get("status") or 400), code=str(rec.get("code") or "INVALID_HOST"))
+        return bool(rec["is_https"])
+    try:
+        return bool(resolve_rp_and_origins(headers, scope=scope)["is_https"])
+    except PasskeyAuthError:
+        if fallback_on_error:
+            return bool(recovery_auth.resolve_recovery_origin_and_https(headers, scope=scope)["is_https"])
+        raise
+
 def issue_web_session(bg_dir: Path | str | None = None, *, headers: Any = None, scope: Mapping[str, Any] | None = None, is_https: bool | None = None, credential_id: str = "", ttl_seconds: int = DEFAULT_SESSION_TTL_SECONDS) -> dict[str, Any]:
     """Issue a signed HttpOnly SameSite=Strict session cookie and persist the active session ID."""
-    root = _resolve_bg_dir(bg_dir)
-    eff_https = bool(is_https) if is_https is not None else (bool(resolve_rp_and_origins(headers, scope=scope)["is_https"]) if (headers is not None or scope is not None) else False)
+    root, auth_method = _resolve_bg_dir(bg_dir), ("recovery_password" if str(credential_id or "") == "recovery_password" else "passkey")
+    eff_https = _resolve_session_is_https(headers, scope, is_https=is_https, auth_method=auth_method)
     ttl_int, sid = max(60, int(ttl_seconds)), secrets.token_urlsafe(24).rstrip("=")
     with _locked_json_doc(root / "web_sessions.json", _default_sessions_doc) as doc:
         key, rb, now = _resolve_hmac_key(doc), float(doc.get("revoked_before") or 0.0), time.time()
@@ -339,10 +341,10 @@ def issue_web_session(bg_dir: Path | str | None = None, *, headers: Any = None, 
         iat_us = int(round(now * 1_000_000))
         iat_ts, exp_ts = iat_us / 1_000_000.0, (iat_us / 1_000_000.0) + ttl_int
         exp_us = int(round(exp_ts * 1_000_000))
-        _prune_ttl_map(doc, "sessions", iat_ts, MAX_ACTIVE_SESSIONS, rb)[sid] = {"created_at": iat_ts, "expires_at": exp_ts, "credential_id": str(credential_id or "")}
+        _prune_ttl_map(doc, "sessions", iat_ts, MAX_ACTIVE_SESSIONS, rb)[sid] = {"created_at": iat_ts, "expires_at": exp_ts, "credential_id": str(credential_id or ""), "auth_method": auth_method}
     payload = f"v1.{sid}.{iat_us}.{exp_us}"
     token = f"{payload}.{bytes_to_base64url(hmac.new(key, payload.encode('ascii'), hashlib.sha256).digest()).rstrip('=')}"
-    return {"ok": True, "session_id": sid, "cookie_name": SESSION_COOKIE_NAME, "cookie_value": token, "set_cookie": _format_session_cookie(token, max_age=ttl_int, is_https=eff_https), "is_https": eff_https, "issued_at": iat_ts, "expires_at": exp_ts, "max_age": ttl_int}
+    return {"ok": True, "session_id": sid, "cookie_name": SESSION_COOKIE_NAME, "cookie_value": token, "set_cookie": _format_session_cookie(token, max_age=ttl_int, is_https=eff_https), "is_https": eff_https, "auth_method": auth_method, "issued_at": iat_ts, "expires_at": exp_ts, "max_age": ttl_int}
 
 def verify_web_session_cookie(bg_dir: Any = None, headers: Any = None) -> dict[str, Any] | None:
     """Verify signed session cookie against web_sessions.json, TTL, and revoked_before kill-switch."""
@@ -362,12 +364,15 @@ def verify_web_session_cookie(bg_dir: Any = None, headers: Any = None) -> dict[s
     sess = (doc.get("sessions") or {}).get(sid)
     if not isinstance(sess, Mapping) or float(sess.get("expires_at") or 0.0) <= now:
         return None
-    return {"ok": True, "valid": True, "session_id": sid, "credential_id": str(sess.get("credential_id") or ""), "issued_at": iat_ts, "expires_at": exp_ts}
+    cred_id = str(sess.get("credential_id") or "")
+    auth_method = str(sess.get("auth_method") or ("recovery_password" if cred_id == "recovery_password" else "passkey"))
+    return {"ok": True, "valid": True, "session_id": sid, "credential_id": cred_id, "auth_method": auth_method, "issued_at": iat_ts, "expires_at": exp_ts}
 
 def revoke_web_session_from_headers(bg_dir: Any = None, headers: Any = None, *, is_https: bool | None = None, scope: Mapping[str, Any] | None = None) -> dict[str, Any]:
     """Revoke the session cookie present in request headers and return a clearing Set-Cookie header."""
     eff_bg, eff_hdrs = _split_bg_and_headers(bg_dir, headers)
-    eff_https = bool(is_https) if is_https is not None else (bool(resolve_rp_and_origins(eff_hdrs, scope=scope)["is_https"]) if (isinstance(eff_hdrs, (dict, list, tuple)) or scope is not None) else False)
+    hdr_arg = eff_hdrs if isinstance(eff_hdrs, (Mapping, list, tuple)) else None
+    eff_https = _resolve_session_is_https(hdr_arg, scope, is_https=is_https, fallback_on_error=True)
     clear_cookie = _format_session_cookie("", max_age=0, is_https=eff_https)
     if not (token := _extract_session_cookie(eff_hdrs)):
         return {"ok": True, "revoked": False, "session_id": "", "set_cookie": clear_cookie}
@@ -398,24 +403,20 @@ def revoke_web_sessions_for_credential(bg_dir: Path | str | None, credential_id:
         to_remove = [sid for sid, meta in sessions.items() if isinstance(meta, Mapping) and str(meta.get("credential_id") or "") == target]
         for sid in to_remove:
             sessions.pop(sid, None)
-        revoked_count = len(to_remove)
-    return {"ok": True, "revoked_count": revoked_count}
-
+    return {"ok": True, "revoked_count": len(to_remove)}
 
 _CLASS_ATTR_RE = re.compile(r"""(?<=[\s"'/])(class\s*=\s*)(["'])(.*?)\2""", re.I | re.S)
 _ARIA_HIDDEN_RE = re.compile(r"""\s*(?<![A-Za-z0-9_-])aria-hidden\s*=\s*(["']).*?\1""", re.I | re.S)
 
 def has_registered_passkeys(bg_dir: Path | str | None = None) -> bool:
     """Return True if at least one passkey credential is registered, or False on missing/corrupt store."""
-    try:
+    with suppress(Exception):
         return bool(get_passkey_summary(bg_dir).get("has_passkeys"))
-    except Exception:
-        return False
+    return False
 
-def _patch_html_elem_tag(html_text: str, elem_id: str, *, hide: bool, set_aria_hidden: bool = False) -> str:
-    """Update `hidden` class (and optional `aria-hidden="true"`) on the HTML element matching elem_id."""
+def _patch_html_elem_tag(html_text: str, elem_id: str, *, hide: bool, set_aria_hidden: bool = False, disable: bool = False) -> str:
+    """Update `hidden` class (and optional `aria-hidden="true"`, `disabled`, `tabindex="-1"`) on elem_id."""
     tag_re = re.compile(rf"<[A-Za-z][A-Za-z0-9:-]*\b(?:[^<>\"']|\"[^\"]*\"|'[^']*')*(?<=[\s\"'/])id\s*=\s*([\"']){re.escape(elem_id)}\1(?:[^<>\"']|\"[^\"]*\"|'[^']*')*/?>", re.I)
-
     def _edit_tag(match: re.Match[str]) -> str:
         tag = match.group(0)
         if _CLASS_ATTR_RE.search(tag):
@@ -424,7 +425,6 @@ def _patch_html_elem_tag(html_text: str, elem_id: str, *, hide: bool, set_aria_h
                 if hide and "hidden" not in tokens:
                     tokens.append("hidden")
                 return f"{cm.group(1)}{cm.group(2)}{' '.join(tokens)}{cm.group(2)}"
-
             tag = _CLASS_ATTR_RE.sub(_update_cls, tag, count=1)
         elif hide:
             tag = re.sub(r"\s*/?>$", lambda end: f' class="hidden"{end.group(0)}', tag, count=1)
@@ -432,9 +432,23 @@ def _patch_html_elem_tag(html_text: str, elem_id: str, *, hide: bool, set_aria_h
             tag = _ARIA_HIDDEN_RE.sub(' aria-hidden="true"', tag, count=1) if _ARIA_HIDDEN_RE.search(tag) else re.sub(r"\s*/?>$", lambda end: f' aria-hidden="true"{end.group(0)}', tag, count=1)
         elif not hide:
             tag = _ARIA_HIDDEN_RE.sub("", tag, count=1)
+        if disable:
+            if not re.search(r"(?<![A-Za-z0-9_-])disabled(?=[\s=/>])", tag, re.I):
+                tag = re.sub(r"\s*/?>$", lambda end: f" disabled{end.group(0)}", tag, count=1)
+            tag = re.sub(r"\s*(?<![A-Za-z0-9_-])tabindex\s*=\s*(?:\"[^\"]*\"|'[^']*'|[^\s/>]+)", ' tabindex="-1"', tag, count=1, flags=re.I) if re.search(r"(?<![A-Za-z0-9_-])tabindex\s*=", tag, re.I) else re.sub(r"\s*/?>$", lambda end: f' tabindex="-1"{end.group(0)}', tag, count=1)
         return tag
-
     return tag_re.sub(_edit_tag, html_text, count=1)
+
+def _omit_password_login_html(html_text: str) -> str:
+    """Strip recovery password UI/controls and rewrite auth description to Passkey-only wording."""
+    desc = "Sign in with a Passkey to query live token metering, quotas, and workspace artifacts, or open offline demo preview."
+    html_text = re.sub(r"<!--\s*AGY_RECOVERY_PASSWORD_START\s*-->.*?<!--\s*AGY_RECOVERY_PASSWORD_END\s*-->", "<!-- recovery password unavailable for client IP -->", html_text, flags=re.S)
+    html_text = re.sub(r'(<p\b(?:[^<>"\']|"[^"]*"|\'[^\']*\')*(?<=[\s"\'/])class\s*=\s*(["\'])[^"\']*\bv9-auth-desc\b[^"\']*\2(?:[^<>"\']|"[^"]*"|\'[^\']*\')*>).*?(</p>)', lambda m: f"{m.group(1)}{desc}{m.group(3)}", html_text, flags=re.I | re.S)
+    html_text = re.sub(r"(<!--\s*AGY_AUTH_DESC_START\s*-->)((?:(?!<p\b).)*?)(<!--\s*AGY_AUTH_DESC_END\s*-->)", lambda m: f"{m.group(1)}{desc}{m.group(3)}", html_text, flags=re.I | re.S)
+    html_text = re.sub(r"<input\b(?:[^<>\"']|\"[^\"]*\"|'[^']*')*(?<=[\s\"'/])id\s*=\s*([\"'])v9PassInput\1(?:[^<>\"']|\"[^\"]*\"|'[^']*')*/?>", "", html_text, flags=re.I)
+    for elem_id in ("v9PasswordUnlockRow", "v9UnlockBtn", "v9UnlockSubmitBtn"):
+        html_text = _patch_html_elem_tag(html_text, elem_id, hide=True, set_aria_hidden=True, disable=True)
+    return html_text
 
 def apply_html_boot_gate(html_text: str, asset_tag: str, boot_auth: Mapping[str, Any] | None = None) -> str:
     """Inject asset tag meta and optional first-frame auth boot state and visibility classes into HTML."""
@@ -442,28 +456,30 @@ def apply_html_boot_gate(html_text: str, asset_tag: str, boot_auth: Mapping[str,
     if boot_auth is None:
         head_inject = f"  {meta_tag}\n</head>"
     else:
-        unlocked, has_pk = bool(boot_auth.get("unlocked")), bool(boot_auth.get("has_passkeys"))
+        unlocked, has_pk, pwd_allowed = bool(boot_auth.get("unlocked")), bool(boot_auth.get("has_passkeys")), bool(boot_auth.get("password_allowed", False))
         safe_boot = {
-            "unlocked": unlocked,
-            "session_unlocked": bool(boot_auth["session_unlocked"]) if "session_unlocked" in boot_auth else unlocked,
-            "has_passkeys": has_pk,
-            "passkey_enabled": bool(boot_auth["passkey_enabled"]) if "passkey_enabled" in boot_auth else has_pk,
-            "cookie_valid": bool(boot_auth.get("cookie_valid")),
+            "unlocked": unlocked, "session_unlocked": bool(boot_auth["session_unlocked"]) if "session_unlocked" in boot_auth else unlocked,
+            "has_passkeys": has_pk, "passkey_enabled": bool(boot_auth["passkey_enabled"]) if "passkey_enabled" in boot_auth else has_pk,
+            "cookie_valid": bool(boot_auth.get("cookie_valid")), "password_allowed": pwd_allowed,
+            "passkey_count": int(boot_auth["passkey_count"]) if boot_auth.get("passkey_count") is not None else (1 if has_pk else 0),
         }
         if unlocked:
             html_text = _patch_html_elem_tag(_patch_html_elem_tag(html_text, "v9AuthOverlay", hide=True, set_aria_hidden=True), "v9AppShell", hide=False)
         elif has_pk:
             html_text = _patch_html_elem_tag(_patch_html_elem_tag(html_text, "v9PasskeyUnlockRow", hide=False), "v9PasskeyUnlockBtn", hide=False)
+        if not pwd_allowed:
+            html_text = _omit_password_login_html(html_text)
+            if not unlocked and not has_pk:
+                html_text = _patch_html_elem_tag(html_text, "v9RecoveryUnavailableNote", hide=False)
+        elif not unlocked:
+            html_text = _patch_html_elem_tag(html_text, "v9PasswordUnlockRow", hide=False)
         boot_json = json.dumps(safe_boot, separators=(",", ":")).replace("</", "<\\/")
         head_inject = f"  {meta_tag}\n  <script>window.__AGY_BOOT_AUTH={boot_json};</script>\n</head>"
     return html_text.replace("</head>", head_inject, 1) if "</head>" in html_text else re.sub(r"</head>", lambda _: head_inject, html_text, count=1, flags=re.I)
 
 def merge_vary_headers(hdrs: list[tuple[bytes, bytes]]) -> list[tuple[bytes, bytes]]:
     """Merge multiple Vary response headers into one deduplicated comma-separated header."""
-    vary_tokens: list[str] = []
-    seen: set[str] = set()
-    out: list[tuple[bytes, bytes]] = []
-    first_vary_idx: int | None = None
+    seen, vary_tokens, out, first_vary_idx = set(), [], [], None
     for k, v in hdrs:
         if k.lower() != b"vary":
             out.append((k, v))
@@ -471,8 +487,8 @@ def merge_vary_headers(hdrs: list[tuple[bytes, bytes]]) -> list[tuple[bytes, byt
         if first_vary_idx is None:
             first_vary_idx = len(out)
             out.append((b"vary", b""))
-        for tok in v.decode("latin-1", errors="ignore").split(","):
-            if (clean := tok.strip()) and (low := clean.lower()) not in seen:
+        for clean in (tok.strip() for tok in v.decode("latin-1", errors="ignore").split(",")):
+            if clean and (low := clean.lower()) not in seen:
                 seen.add(low)
                 vary_tokens.append(clean)
     if first_vary_idx is not None:

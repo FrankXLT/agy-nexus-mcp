@@ -15,7 +15,7 @@ SRC_DIR = REPO_ROOT / "src"
 if str(SRC_DIR) not in sys.path:
     sys.path.insert(0, str(SRC_DIR))
 
-from agy_nexus import config as cfg, handoff as handoff_mod, routing as routing_mod
+from agy_nexus import config as cfg, handoff as handoff_mod, routing as routing_mod, session_leases
 from agy_nexus.retirement import build_suggested_actions
 from agy_nexus.run_advisor import (
     COMMON_TERMS,
@@ -156,8 +156,13 @@ def test_handoff_attaches_advisor_and_ticket_helper(
             if hasattr(mod, attr):
                 monkeypatch.setattr(mod, attr, val)
 
-    phrase = "advisor canary unlock"
-    monkeypatch.setattr(cfg, "PASS_HASH", cfg.normalize_phrase(phrase))
+    lease_tok = session_leases.issue_session_lease(
+        bg_dir,
+        project_id="advisor-repo",
+        project_name="advisor-repo",
+        session_id="11111111-1111-4111-8111-111111111111",
+        scope="read_handoff",
+    )["token"]
     # Write a fresh live_quota_snapshot triggering Partner IDE Pool
     (bg_dir / "live_quota_snapshot.json").write_text(
         json.dumps({
@@ -175,7 +180,7 @@ def test_handoff_attaches_advisor_and_ticket_helper(
         research_markdown="# User Goal\nAdd run advisor.\n\n# Workflow & Why It Matters\nGuide IDE launch.",
         workspace_path=str(repo_dir),
         resume_headless=False,
-        spoken_passphrase=phrase,
+        lease_token=lease_tok,
     ))
     assert resp["ok"] is True
     assert resp["recommended_setup"]["pool"] == "Partner IDE Pool"

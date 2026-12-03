@@ -16,9 +16,14 @@ from starlette.requests import Request
 from starlette.responses import JSONResponse
 
 import agy_nexus.config as cfg
-from agy_nexus.config import AGY_BRAIN_DIR, verify_passphrase
+from agy_nexus.config import AGY_BRAIN_DIR
 from agy_nexus.media import ALLOWED_MEDIA_EXTENSIONS, sign_media_url
-from agy_nexus.web_auth_routes import authorize_web_request, reject_if_cookie_csrf
+from agy_nexus.recovery_auth import verify_recovery_password
+from agy_nexus.web_auth_routes import (
+    authorize_web_request,
+    reject_if_cookie_csrf,
+    reject_unapproved_password_header,
+)
 
 MAX_BATCH_FILES = 100
 MAX_BATCH_BYTES = 200 * 1024 * 1024  # 200 MB
@@ -203,9 +208,23 @@ async def handle_session_upload_request(scope: dict[str, Any], receive: Any, sen
             query_pass = urllib.parse.unquote(kv.split("=", 1)[1]).strip()
             break
 
-    auth = authorize_web_request(headers, check_passphrase_fn=verify_passphrase, extra_passphrase=query_pass)
+    if await reject_unapproved_password_header(send, headers, scope, extra_passphrase=query_pass, method="POST"):
+        return
+    auth = authorize_web_request(
+        headers,
+        check_passphrase_fn=verify_recovery_password,
+        extra_passphrase=query_pass,
+        scope=scope,
+    )
     if auth is None:
-        resp = JSONResponse({"ok": False, "status": "UNAUTHORIZED", "error": "Invalid deadbolt passphrase."}, status_code=401)
+        resp = JSONResponse(
+            {
+                "ok": False,
+                "status": "UNAUTHORIZED",
+                "error": "Authentication required. Sign in with Passkey or approved-IP recovery password.",
+            },
+            status_code=401,
+        )
         await resp(scope, receive, send)
         return
     if await reject_if_cookie_csrf(send, auth, "POST", headers, scope):
