@@ -143,20 +143,32 @@ def test_budget_web_api_locked_and_unlocked(bg, monkeypatch):
     async def send(m):
         sent.append(m)
 
-    async def run(method, headers, body=b""):
+    async def run(method, headers, body=b"", client=("127.0.0.1", 50000)):
         sent.clear()
+        scope = {"type": "http", "method": method, "headers": headers, "client": client}
 
         async def receive():
             return {"type": "http.request", "body": body, "more_body": False}
 
-        await bwa.handle_budget_api_request(headers, method, receive, send)
+        await bwa.handle_budget_api_request(headers, method, receive, send, scope=scope)
         return sent[0]["status"], json.loads(sent[1]["body"] or b"{}")
 
-    monkeypatch.setattr(bwa, "verify_passphrase", lambda p: p == "good")
+    monkeypatch.delenv("AGY_TRUSTED_PROXIES", raising=False)
+    monkeypatch.delenv("AGY_RECOVERY_PASSWORD_HASH", raising=False)
+    monkeypatch.setenv("AGY_RECOVERY_PASSWORD", "good")
+    monkeypatch.setenv("AGY_RECOVERY_ALLOWED_IPS", "127.0.0.1")
+
     ok_h = [(b"x-nexus-passphrase", b"good")]
     st, body = asyncio.run(run("GET", []))
     assert st == 200 and body == {"ok": True, "locked": True}
     assert asyncio.run(run("POST", [], b"{}"))[0] == 401
+    assert asyncio.run(run("POST", [(b"x-nexus-passphrase", b"wrong")], b"{}"))[0] == 401
+
+    st, body = asyncio.run(run("GET", ok_h, client=("203.0.113.10", 50000)))
+    assert st == 403 and body["ok"] is False and body["code"] == "RECOVERY_IP_NOT_ALLOWED"
+    st, body = asyncio.run(run("POST", ok_h, json.dumps({"limits_usd": {"7d": 30}}).encode(), client=("203.0.113.10", 50000)))
+    assert st == 403 and body["ok"] is False and body["code"] == "RECOVERY_IP_NOT_ALLOWED"
+
     st, body = asyncio.run(run("GET", ok_h))
     assert st == 200 and body["locked"] is False and body["windows"]["7d"]["limit_usd"] == 20.0
     st, body = asyncio.run(run("POST", ok_h, json.dumps({"limits_usd": {"7d": 30}}).encode()))

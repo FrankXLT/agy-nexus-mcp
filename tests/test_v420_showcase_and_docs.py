@@ -72,8 +72,8 @@ def test_v420_three_route_build_and_relative_links(tmp_path: Path) -> None:
     assert 'href="./demo/"' in landing_html and 'href="./docs/"' in landing_html
     assert 'href="./assets/oaw_topbar.css' in landing_html and 'href="./assets/site_shell.css' in landing_html and 'src="./assets/site_shell.js' in landing_html
     assert 'href="../"' in demo_html and 'href="../docs/"' in demo_html
-    assert re.search(r'href="\.\./v9/dist/v9_studio_css\.[0-9a-f]{8}\.min\.css\?v=4\.9\.2"', demo_html)
-    assert 'href="../assets/oaw_topbar.css?v=4.9.2"' in demo_html and 'href="../manifest.webmanifest"' in demo_html
+    assert re.search(r'href="\.\./v9/dist/v9_studio_css\.[0-9a-f]{8}\.min\.css\?v=4\.9\.3"', demo_html)
+    assert 'href="../assets/oaw_topbar.css?v=4.9.3"' in demo_html and 'href="../manifest.webmanifest"' in demo_html
     assert 'href="../"' in docs_html and 'href="../demo/"' in docs_html and 'href="./"' in docs_html
     assert 'src="./docs_data.js' in docs_html and 'src="../assets/docs_app.js' in docs_html
 
@@ -180,12 +180,12 @@ def test_v420_social_preview_metadata_topics_and_dry_run(tmp_path: Path, monkeyp
         assert bgs._inspect_png_privacy(png_path, set(), png_path.name) == []
 
     srv = json.loads((REPO_ROOT / "server.json").read_text(encoding="utf-8"))
-    assert srv["version"] == "4.9.2"
+    assert srv["version"] == "4.9.3"
     assert srv["websiteUrl"] == "https://projects.oaworkbench.org/agy-nexus-mcp/"
     assert len(srv["description"]) <= 100
 
     pyp = tomllib.loads((REPO_ROOT / "pyproject.toml").read_text(encoding="utf-8"))
-    assert pyp["project"]["version"] == "4.9.2"
+    assert pyp["project"]["version"] == "4.9.3"
     assert pyp["project"]["urls"]["Homepage"] == "https://projects.oaworkbench.org/agy-nexus-mcp/"
     assert pyp["project"]["urls"]["Documentation"] == "https://projects.oaworkbench.org/agy-nexus-mcp/docs/"
 
@@ -245,7 +245,7 @@ process.stdout.write(JSON.stringify(ctx.window.AGY_DOCS_DATA));
     proc = subprocess.run(["node", str(probe), str(docs_js_path)], cwd=str(REPO_ROOT), capture_output=True, text=True, check=False)
     assert proc.returncode == 0, proc.stderr
     payload = json.loads(proc.stdout)
-    assert payload["version"] == "4.9.2"
+    assert payload["version"] == "4.9.3"
 
     chapters = payload["chapters"]
     by_id = {ch["id"]: ch for ch in chapters}
@@ -483,7 +483,7 @@ def test_v420_docs_quiet_ui_960px_layout_inline_search_and_cache_bust(tmp_path: 
     docs_data_raw = (out_dir / "docs" / "docs_data.js").read_text(encoding="utf-8")
     docs_data = json.loads(docs_data_raw.split("window.AGY_DOCS_DATA = ", 1)[1].rstrip(";\n"))
     arch_html = next(ch["html"] for ch in docs_data["chapters"] if ch["id"] == "doc-architecture")
-    assert '<h2 id="two-doorway-isolation-passphrase-deadbolt">' in arch_html and '<h2 id="dual-pool-quota-model-routing-check">' in arch_html
+    assert '<h2 id="two-doorway-isolation-lease-only-mcp">' in arch_html and '<h2 id="dual-pool-quota-model-routing-check">' in arch_html
 
     wf09 = (REPO_ROOT / "docs" / "WORKFLOWS.md").read_text(encoding="utf-8").split("## Workflow 9: WF-09", 1)[1]
     for marker in ("960px", "860px", "Open Left Documentation Rail", "Inline Reading-Column Search Bar", "Slim Mobile Docs Chapter Sub-Bar"):

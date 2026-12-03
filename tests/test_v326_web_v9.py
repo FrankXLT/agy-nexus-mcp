@@ -75,7 +75,7 @@ def test_classic_cross_link_navbar_invariance_and_workbench_dom() -> None:
 
     assert live_html == v9_html
     assert 'id="navV9Link"' not in live_html
-    assert 'CACHE_NAME = "agy-nexus-v4.9.2"' in sw_js
+    assert 'CACHE_NAME = "agy-nexus-v4.9.3"' in sw_js
     assert re.search(r'"v9/dist/v9_studio_js\.[0-9a-f]{8}\.min\.js"', sw_js)
 
     topbar_match = re.search(r"<header\b[^>]*class=\"v9-topbar\"[^>]*>([\s\S]*?)</header>", v9_html)
@@ -231,22 +231,30 @@ def test_round5_project_stats_and_lazy_captures_optimizations(tmp_path) -> None:
 
 
 def test_round5_http_routes(monkeypatch) -> None:
-    """Verify live ASGI HTTP handlers for Round 5 routes, locked 401 gate, and query params."""
+    """Verify live ASGI HTTP handlers for Round 5 routes, locked 401/403 recovery IP gate, and query params."""
     from starlette.testclient import TestClient
     from agy_nexus import config as cfg
     from agy_nexus.server import build_nexus_http_app
 
     phrase = "canary round5 http check"
-    monkeypatch.setattr(cfg, "PASS_HASH", cfg.normalize_phrase(phrase))
+    monkeypatch.setenv("AGY_RECOVERY_PASSWORD", phrase)
+    monkeypatch.delenv("AGY_RECOVERY_PASSWORD_HASH", raising=False)
+    monkeypatch.setenv("AGY_RECOVERY_ALLOWED_IPS", "127.0.0.1")
+    monkeypatch.setenv("AGY_TRUSTED_PROXIES", "")
     secret = "r5_test_secret_token_32_characters"
     app = build_nexus_http_app(secret, cfg.get_polyglot_mcp_token(secret), cfg.get_praxis_mcp_token(secret))
-    with TestClient(app) as client:
+    hdrs = {"X-Nexus-Passphrase": phrase}
+
+    with TestClient(app, client=("203.0.113.9", 50000)) as unapproved_client:
+        unapp_res = unapproved_client.get("/web/api/stats?timeframe=month&horizon_mode=to_date&offset=0", headers=hdrs)
+        assert unapp_res.status_code == 403 and unapp_res.json().get("code") == "RECOVERY_IP_NOT_ALLOWED"
+
+    with TestClient(app, client=("127.0.0.1", 50000)) as client:
         assert client.get("/web/v9").status_code == 200
         js_res = client.get("/web/v9/v9_project_view.js?v=3.2.6")
         assert js_res.status_code == 200 and "renderTopProjectsTable" in js_res.text
 
         assert client.get("/web/api/stats").status_code == 401
-        hdrs = {"X-Nexus-Passphrase": phrase}
 
         st_res = client.get("/web/api/stats?timeframe=month&horizon_mode=to_date&offset=0&include_ascii=0&compact_sessions=1", headers=hdrs)
         assert st_res.status_code == 200

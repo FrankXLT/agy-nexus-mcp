@@ -133,7 +133,7 @@
         el("span", { class: "v9-relay-badge", "data-tone": "warn" }, "Locked"),
       ]),
       el("dl", "v9-relay-locked-grid", null, stats),
-      el("p", "v9-relay-locked-prompt", "Unlock the deadbolt with your workstation passphrase to view project status lines and relay notes."),
+      el("p", "v9-relay-locked-prompt", "Sign in to Studio to view project status lines and relay notes."),
     ]);
   }
 

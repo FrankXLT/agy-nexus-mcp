@@ -31,7 +31,6 @@ from agy_nexus.config import (
     AGY_BRAIN_DIR,
     AGY_DB_FILE,
     SESSION_STATE,
-    verify_passphrase,
 )
 from agy_nexus.handoff_queue import list_handoff_tickets
 from agy_nexus.hygiene import is_sensitive_filename
@@ -41,6 +40,7 @@ from agy_nexus.media import (
     discover_visual_buckets,
     sign_media_url,
 )
+from agy_nexus.recovery_auth import verify_recovery_password
 from agy_nexus.session_status import check_uncommitted_work, evaluate_rollover_posture
 from agy_nexus.session_tree import build_project_session_tree
 from agy_nexus.sessions import (
@@ -49,7 +49,11 @@ from agy_nexus.sessions import (
     resolve_canonical_project_for_workspace,
 )
 from agy_nexus.uploads import validate_conv_id
-from agy_nexus.web_auth_routes import authorize_web_request, reject_if_cookie_csrf
+from agy_nexus.web_auth_routes import (
+    authorize_web_request,
+    reject_if_cookie_csrf,
+    reject_unapproved_password_header,
+)
 
 
 def _resolve_session_workspace_info(conv_id: str) -> tuple[str, str, str]:
@@ -362,9 +366,23 @@ async def handle_bucket_api_request(
     raw_qs: str = "",
 ) -> None:
     """ASGI handler for /web/api/workspace/tree, /web/api/sessions/{id}/bucket, and file access."""
-    auth = authorize_web_request(headers, check_passphrase_fn=verify_passphrase)
+    qs_auth = urllib.parse.parse_qs(raw_qs, keep_blank_values=True)
+    extra_pass = (qs_auth.get("passphrase", [""])[0] or "").strip()
+    if await reject_unapproved_password_header(send, headers, scope, extra_passphrase=extra_pass, method=method):
+        return
+    auth = authorize_web_request(
+        headers,
+        check_passphrase_fn=verify_recovery_password,
+        extra_passphrase=extra_pass,
+        scope=scope,
+    )
     if auth is None:
-        await _send_json(send, 401, {"ok": False, "error": "Invalid spoken deadbolt passphrase."}, [(b"cache-control", b"no-store")])
+        await _send_json(
+            send,
+            401,
+            {"ok": False, "error": "Authentication required. Sign in with Passkey or approved-IP recovery password."},
+            [(b"cache-control", b"no-store")],
+        )
         return
     if method in ("POST", "PUT", "PATCH", "DELETE") and await reject_if_cookie_csrf(send, auth, method, headers, scope):
         return

@@ -21,7 +21,6 @@ import sqlite3
 import subprocess
 import time
 from typing import Any
-from unittest.mock import patch
 import zipfile
 
 import pytest
@@ -30,6 +29,7 @@ import agy_nexus
 import agy_nexus.bucket_api as bucket_api
 import agy_nexus.config as cfg
 import agy_nexus.media as media_mod
+import agy_nexus.session_leases as session_leases
 from agy_nexus.bucket_api import (
     build_session_zip,
     get_session_bucket_payload,
@@ -65,8 +65,8 @@ def _make_test_db(db_path: Path, conv_id: str, ws_uri: str, title: str = "Quiet 
 
 
 def test_v322_seven_day_media_docstrings_and_version() -> None:
-    """Verify media-link docstrings advertise 7-day links (zero 30-min media claims) and version is 4.9.2."""
-    assert agy_nexus.__version__ == "4.9.2"
+    """Verify media-link docstrings advertise 7-day links (zero 30-min media claims) and version is 4.9.3."""
+    assert agy_nexus.__version__ == "4.9.3"
     for target in (load_session_into_gemini, inspect_visual_artifacts, sign_media_url, media_mod):
         doc = (target.__doc__ or "").lower()
         assert "7-day" in doc, f"Missing 7-day description on {target}"
@@ -74,7 +74,7 @@ def test_v322_seven_day_media_docstrings_and_version() -> None:
 
     workflows_doc = (PROJECT_ROOT / "docs" / "WORKFLOWS.md").read_text(encoding="utf-8")
     assert "7-day" in workflows_doc
-    assert "30-minute sliding-TTL deadbolt" in workflows_doc
+    assert "Lease-Only MCP Gate" in workflows_doc
 
 
 def test_discover_visual_artifacts_brain_depth_git_and_folders(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
@@ -248,6 +248,10 @@ async def test_build_session_zip_repo_files_dedup_and_traversal(tmp_path: Path, 
         assert bad_st == 403, f"Expected 403 for {bad}, got {bad_st}"
 
     # 3. End-to-end ASGI POST /web/api/sessions/{cid}/download-zip
+    monkeypatch.setenv("AGY_RECOVERY_PASSWORD", "ok")
+    monkeypatch.setenv("AGY_RECOVERY_PASSWORD_HASH", "")
+    monkeypatch.setenv("AGY_RECOVERY_ALLOWED_IPS", "127.0.0.1")
+    monkeypatch.setenv("AGY_TRUSTED_PROXIES", "")
     sent: list[dict[str, Any]] = []
     req_body = json.dumps({"files": ["repo:quiet-ui-skills/screenshots_gate4/02_v02.png"]}).encode("utf-8")
 
@@ -257,15 +261,14 @@ async def test_build_session_zip_repo_files_dedup_and_traversal(tmp_path: Path, 
     async def snd(ev: dict[str, Any]) -> None:
         sent.append(ev)
 
-    with patch("agy_nexus.bucket_api.verify_passphrase", return_value=True):
-        await handle_bucket_api_request(
-            scope={"type": "http", "method": "POST", "path": f"/web/api/sessions/{conv_id}/download-zip"},
-            receive=recv,
-            send=snd,
-            req_path=f"/web/api/sessions/{conv_id}/download-zip",
-            method="POST",
-            headers=[(b"x-nexus-passphrase", b"ok")],
-        )
+    await handle_bucket_api_request(
+        scope={"type": "http", "method": "POST", "path": f"/web/api/sessions/{conv_id}/download-zip", "client": ("127.0.0.1", 50000)},
+        receive=recv,
+        send=snd,
+        req_path=f"/web/api/sessions/{conv_id}/download-zip",
+        method="POST",
+        headers=[(b"x-nexus-passphrase", b"ok")],
+    )
     assert sent[0]["status"] == 200
     with zipfile.ZipFile(io.BytesIO(sent[1]["body"]), "r") as zf:
         assert zf.namelist() == ["02_v02.png"]
@@ -305,15 +308,14 @@ async def test_build_session_zip_repo_files_dedup_and_traversal(tmp_path: Path, 
         async def bad_snd(ev: dict[str, Any]) -> None:
             bad_sent.append(ev)
 
-        with patch("agy_nexus.bucket_api.verify_passphrase", return_value=True):
-            await handle_bucket_api_request(
-                scope={"type": "http", "method": "POST", "path": f"/web/api/sessions/{conv_id}/download-zip"},
-                receive=bad_recv,
-                send=bad_snd,
-                req_path=f"/web/api/sessions/{conv_id}/download-zip",
-                method="POST",
-                headers=[(b"x-nexus-passphrase", b"ok")],
-            )
+        await handle_bucket_api_request(
+            scope={"type": "http", "method": "POST", "path": f"/web/api/sessions/{conv_id}/download-zip", "client": ("127.0.0.1", 50000)},
+            receive=bad_recv,
+            send=bad_snd,
+            req_path=f"/web/api/sessions/{conv_id}/download-zip",
+            method="POST",
+            headers=[(b"x-nexus-passphrase", b"ok")],
+        )
         assert bad_sent[0]["status"] == 400
 
 
@@ -322,15 +324,21 @@ def test_inspect_visual_artifacts_unresolved_session_fails_closed(tmp_path: Path
     other_repo = tmp_path / "projects" / "other-repo"
     (other_repo / "screenshots").mkdir(parents=True)
     (other_repo / "screenshots" / "other.png").write_bytes(b"\x89PNG\r\n\x1a\n")
+    bg_dir = tmp_path / "bg"
+    bg_dir.mkdir(parents=True)
 
-    monkeypatch.setattr("agy_nexus.tools_media.is_unlocked", lambda p="": True)
-    monkeypatch.setattr("agy_nexus.tools_media._resolve_session_identifier", lambda ident: "")
+    monkeypatch.setattr(cfg, "AGY_BG_DIR", bg_dir)
+    monkeypatch.setattr("agy_nexus.tools_media.resolve_session_identifier_readonly", lambda ident: "")
     monkeypatch.setitem(cfg.SESSION_STATE, "selected_workspace", str(other_repo))
+    lease_tok = session_leases.issue_session_lease(
+        bg_dir, project_id="proj-other", session_id="bound-session-xyz", scope="read_only"
+    )["token"]
 
-    res = inspect_visual_artifacts(session_identifier="nonexistent-session-xyz")
+    res = inspect_visual_artifacts(session_identifier="nonexistent-session-xyz", lease_token=lease_tok)
     parsed = json.loads(res[0].text)
     assert parsed["ok"] is False
-    assert "not found" in parsed["error"].lower()
+    assert parsed.get("status") == "LEASE_SCOPE_MISMATCH"
+    assert "could not resolve" in parsed["error"].lower()
 
     hierarchy_js = (WEB_DIR / "v9" / "v9_hierarchy.js").read_text(encoding="utf-8")
     assert 'data-rail-sess="${V9.escHtml(cid)}"' in hierarchy_js
@@ -524,16 +532,28 @@ def test_v322_dual_review_p1_security_and_window_fixes(tmp_path: Path, monkeypat
     monkeypatch.setattr(cfg, "AGY_BRAIN_DIR", brain_root)
     monkeypatch.setattr(cfg, "AGY_DATA_DIR", data_dir)
     monkeypatch.setattr(cfg, "PASS_HASH", "test-pass-hash")
+    monkeypatch.setattr(cfg, "PATH_SECRET", "test-path-secret")
+    monkeypatch.setenv("AGY_RECOVERY_PASSWORD", "")
+    monkeypatch.setenv("AGY_RECOVERY_PASSWORD_HASH", "")
     monkeypatch.setattr(bucket_api, "AGY_BRAIN_DIR", brain_root)
     monkeypatch.setattr(bucket_api, "AGY_BG_DIR", bg_dir)
     monkeypatch.setattr(uploads_mod, "AGY_BRAIN_DIR", brain_root)
 
-    # 1. Empty PASS_HASH fails closed with 403
-    signed_rel = sign_media_url(f"brain:{conv_id}", "ok.png", relative=True)
+    # 1a. Clearing ONLY PASS_HASH falls back to PATH_SECRET (invalidates old sig, signs/verifies new sig)
+    signed_pass = sign_media_url(f"brain:{conv_id}", "ok.png", relative=True)
     monkeypatch.setattr(cfg, "PASS_HASH", "")
-    resolved, _, status, msg = media_mod.verify_and_resolve_media(signed_rel)
+    resolved_old, _, status_old, msg_old = media_mod.verify_and_resolve_media(signed_pass)
+    assert resolved_old is None and status_old == 403 and "invalid media hmac signature" in msg_old.lower()
+    signed_fallback = sign_media_url(f"brain:{conv_id}", "ok.png", relative=True)
+    resolved_fb, _, status_fb, _ = media_mod.verify_and_resolve_media(signed_fallback)
+    assert resolved_fb is not None and status_fb == 200
+
+    # 1b. Clearing ALL signing secrets fails closed with 403
+    monkeypatch.setattr(cfg, "PATH_SECRET", "")
+    resolved, _, status, msg = media_mod.verify_and_resolve_media(signed_fallback)
     assert resolved is None and status == 403 and "configured" in msg.lower()
     monkeypatch.setattr(cfg, "PASS_HASH", "test-pass-hash")
+    monkeypatch.setattr(cfg, "PATH_SECRET", "test-path-secret")
 
     # 2. staged_handoffs/ isolation, symlink rejection, and 10 MB read limit
     ok_handoff = bg_dir / "staged_handoffs" / "demo-01.md"

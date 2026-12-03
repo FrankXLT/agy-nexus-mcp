@@ -83,15 +83,19 @@ def _setup_env(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> dict[str, Any
                 monkeypatch.setattr(mod, k, v)
     monkeypatch.setattr(cfg, "PASS_HASH", cfg.normalize_phrase(_PHRASE))
     monkeypatch.setattr(cfg, "PATH_SECRET", "v48b2-path-secret")
+    monkeypatch.setenv("AGY_RECOVERY_PASSWORD", _PHRASE)
+    monkeypatch.delenv("AGY_RECOVERY_PASSWORD_HASH", raising=False)
+    monkeypatch.setenv("AGY_RECOVERY_ALLOWED_IPS", "127.0.0.1")
+    monkeypatch.setenv("AGY_TRUSTED_PROXIES", "")
     monkeypatch.setattr(cfg, "SESSION_STATE", {"unlocked_at": 0.0, "selected_session": "", "selected_workspace": "", "selected_workspace_uris": [], "selected_project": "", "selected_project_name": "", "active_contexts": {}, "pinned_calls": 0, "session_workspace_map": {}, "session_workspace_uris_map": {}, "session_project_map": {}, "session_project_name_map": {}, "session_title_map": {}})
     relay_bus._SUBSCRIBERS.clear(); lease_requests._WAITERS.clear(); web_routes._STATS_CACHE.clear()
     return {"bg": bg_dir, "cfg": cfg_dir, "ws_a": ws_a, "conv_a": conv_a, "pid_a": _PID_A, "pid_b": _PID_B}
 
 
-def _run_web_req(path: str, *, method: str = "GET", headers: list[tuple[bytes, bytes]] | None = None, body: bytes = b"", raw_qs: str = "") -> tuple[bool, int, dict[str, str], bytes]:
+def _run_web_req(path: str, *, method: str = "GET", headers: list[tuple[bytes, bytes]] | None = None, body: bytes = b"", raw_qs: str = "", client: tuple[str, int] = ("127.0.0.1", 50000)) -> tuple[bool, int, dict[str, str], bytes]:
     """Execute one ASGI HTTP request through web_routes.handle_web_request."""
     hdrs, sent, body_sent = headers or [], [], False
-    scope = {"type": "http", "method": method, "path": path, "scheme": "http", "client": ("127.0.0.1", 55555), "headers": hdrs, "query_string": raw_qs.encode("latin-1")}
+    scope = {"type": "http", "method": method, "path": path, "scheme": "http", "client": client, "headers": hdrs, "query_string": raw_qs.encode("latin-1")}
     async def receive() -> dict[str, Any]:
         nonlocal body_sent
         if body_sent: return {"type": "http.disconnect"}
@@ -175,9 +179,9 @@ dlg.appendChild(tablist);
 byId.v9SettingsPanelSecurity.append(makeNode("section", "v9SettingsPasskeysMount", { class: "hidden" }), makeNode("div", "v9SecurityLockedHint"));
 byId.v9SettingsPanelNotifications.appendChild(makeNode("section", "v9SettingsNotificationsMount"));
 ["v9SettingsLimit5h", "v9SettingsLimit7d", "v9SettingsLimit28d", "v9SettingsBudgetSaveBtn", "v9SettingsBudgetSaved", "v9SettingsBudgetErr", "v9SettingsBtn", "v9SettingsCloseBtn", "v9SettingsUpdateCheck", "v9SettingsUpdateStatus"].forEach((id) => makeNode("div", id));
-const appDlg = makeNode("dialog", "v9LeaseApprovalDialog"), approveBtn = makeNode("button", "app4", { "data-v9-lease-action": "approve", "data-v9-lease-hours": "4" });
-["v9ApprovalMatchCode", "v9ApprovalProject", "v9ApprovalSession", "v9ApprovalReason", "v9ApprovalExpiry", "v9ApprovalStatus", "v9ApprovalCloseBtn"].forEach((id) => appDlg.appendChild(makeNode("span", id)));
-appDlg.appendChild(approveBtn);
+const appDlg = makeNode("dialog", "v9LeaseApprovalDialog"), approveBtn = makeNode("button", "app4", { "data-v9-lease-action": "approve", "data-v9-lease-hours": "4" }), scopeSel = makeNode("select", "v9ApprovalScopeSelect", { value: "read_handoff" });
+["v9ApprovalMatchCode", "v9ApprovalProject", "v9ApprovalSession", "v9ApprovalChatLabel", "v9ApprovalReason", "v9ApprovalExpiry", "v9ApprovalStatus", "v9ApprovalCloseBtn"].forEach((id) => appDlg.appendChild(makeNode("span", id)));
+appDlg.append(scopeSel, approveBtn);
 const fetchCalls = [], store = {};
 const ctx = vm.createContext({
   console, setTimeout, clearTimeout, setInterval, clearInterval, URLSearchParams, TextDecoder, CustomEvent: class { constructor(t, o) { this.type = t; this.detail = o?.detail; } },
@@ -217,9 +221,12 @@ for (const f of __JS_FILES__) vm.runInContext(fs.readFileSync(f, "utf8"), ctx);
   byId.v9LeaseDefaultMaxSelect.value = "8"; byId.v9LeaseDefaultRevisitSelect.value = "7200";
   await V9.Passkeys.saveLeaseDefaults(); V9.Notifications.startSSE(); await new Promise((r) => setTimeout(r, 30));
   const triggers = byId.v9SettingsNotificationsMount.querySelectorAll("[data-v9-trigger]").map((n) => n.getAttribute("data-v9-trigger"));
-  const modalState = { open: appDlg.open, code: byId.v9ApprovalMatchCode.textContent };
+  const modalState = { open: appDlg.open, code: byId.v9ApprovalMatchCode.textContent, scope: scopeSel.value };
+  approveBtn.dispatchEvent({ type: "click" }); await new Promise((r) => setTimeout(r, 20));
+  V9.Notifications.openApprovalModal({ request_id: "lreq_rh", match_code: "R9H2", caller_project: "praxis", project_name: "Nexus", session_title: "Alpha", reason: "Handoff", remaining_s: 120, scope: "read_handoff" }, true);
+  const handoffModalScope = scopeSel.value;
   approveBtn.dispatchEvent({ type: "click" }); await new Promise((r) => setTimeout(r, 20)); V9.Notifications.stopSSE();
-  console.log(JSON.stringify({ transports: ["internal", "hybrid", "usb", "other"].map((t) => V9.Passkeys.formatTransportLabel(t)), r1, r2, endRes, homeSel, leftWrapSel, hooks, headingText, triggers, modalState, sseHdr: fetchCalls.find((c) => c.url.includes("/web/api/notifications/events"))?.headers?.["X-Nexus-Passphrase"] || "", defaultsPost: fetchCalls.find((c) => c.url.includes("/web/api/leases/defaults") && c.method === "POST")?.body || null, respondPost: fetchCalls.find((c) => c.url.includes("/web/api/leases/requests/lreq_abc/respond"))?.body || null }));
+  console.log(JSON.stringify({ transports: ["internal", "hybrid", "usb", "other"].map((t) => V9.Passkeys.formatTransportLabel(t)), r1, r2, endRes, homeSel, leftWrapSel, hooks, headingText, triggers, modalState, handoffModalScope, sseHdr: fetchCalls.find((c) => c.url.includes("/web/api/notifications/events"))?.headers?.["X-Nexus-Passphrase"] || "", defaultsPost: fetchCalls.find((c) => c.url.includes("/web/api/leases/defaults") && c.method === "POST")?.body || null, respondPost: fetchCalls.find((c) => c.url.includes("/web/api/leases/requests/lreq_abc/respond"))?.body || null, respondPostHandoff: fetchCalls.find((c) => c.url.includes("/web/api/leases/requests/lreq_rh/respond"))?.body || null }));
 })();
 """
 
@@ -237,10 +244,12 @@ def test_v48b2_settings_tabs_passkeys_notifications_js(tmp_path: Path) -> None:
     assert res["hooks"]["pk"] >= 1 and res["hooks"]["notif"] >= 1
     assert "(nxl_)" not in res["headingText"] and "(NXL_)" not in res["headingText"]
     assert res["triggers"] == ["lease_approval", "build_status", "relay_mention", "quota_alert", "stream_drop_spike"]
-    assert res["modalState"] == {"open": True, "code": "W7K9"}
+    assert res["modalState"] == {"open": True, "code": "W7K9", "scope": "read_only"}
+    assert res["handoffModalScope"] == "read_handoff"
     assert res["sseHdr"] == "secret-phrase"
     assert res["defaultsPost"] == {"max_duration_hours": 8, "revisit_seconds": 7200}
-    assert res["respondPost"] == {"action": "approve", "duration_hours": 4}
+    assert res["respondPost"] == {"action": "approve", "duration_hours": 4, "scope": "read_only"}
+    assert res["respondPostHandoff"] == {"action": "approve", "duration_hours": 4, "scope": "read_handoff"}
 
 
 # --- 3. Service Worker (`web/sw.js` Node VM) ---
@@ -402,6 +411,8 @@ def test_v48b2_notifications_and_lease_http_routes(tmp_path: Path, monkeypatch: 
 
     _, st_pub, _, body_pub = _run_web_req("/web/api/push/vapid-key")
     assert st_pub == 200 and json.loads(body_pub)["public_key"] and _run_web_req("/web/api/notifications/config")[1] == 401
+    _, st_unapproved, _, body_unapproved = _run_web_req("/web/api/notifications/config", headers=auth_hdrs, client=("198.51.100.77", 50000))
+    assert st_unapproved == 403 and json.loads(body_unapproved)["code"] == "RECOVERY_IP_NOT_ALLOWED"
 
     _, st_post, _, body_post = _run_web_req(
         "/web/api/notifications/config", method="POST", headers=auth_hdrs,

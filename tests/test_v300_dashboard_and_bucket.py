@@ -50,8 +50,8 @@ from agy_nexus.stats_series import build_base_slot_grid
 
 
 def test_v301_version_bump() -> None:
-    """Verify package version is bumped to 4.9.2."""
-    assert agy_nexus.__version__ == "4.9.2"
+    """Verify package version is bumped to 4.9.3."""
+    assert agy_nexus.__version__ == "4.9.3"
 
 
 def test_media_ttl_is_7_days() -> None:
@@ -225,8 +225,8 @@ def test_bucket_api_workspace_tree_and_session_bucket() -> None:
 
 
 @pytest.mark.asyncio
-async def test_handle_bucket_api_request_asgi() -> None:
-    """Verify handle_bucket_api_request handles tree and auth checks."""
+async def test_handle_bucket_api_request_asgi(monkeypatch: pytest.MonkeyPatch) -> None:
+    """Verify handle_bucket_api_request enforces missing-auth 401, unapproved-IP 403, and approved-IP 200."""
     sent_events: list[dict[str, Any]] = []
 
     async def dummy_send(event: dict[str, Any]) -> None:
@@ -235,36 +235,80 @@ async def test_handle_bucket_api_request_asgi() -> None:
     async def dummy_receive() -> dict[str, Any]:
         return {"type": "http.request"}
 
-    # Unauthorized request (empty headers)
-    with patch("agy_nexus.bucket_api.verify_passphrase", return_value=False):
-        await handle_bucket_api_request(
-            scope={"type": "http", "method": "GET", "path": "/web/api/workspace/tree"},
-            receive=dummy_receive,
-            send=dummy_send,
-            req_path="/web/api/workspace/tree",
-            method="GET",
-            headers=[],
-        )
-        assert len(sent_events) >= 2
-        assert sent_events[0]["status"] == 401
+    monkeypatch.setenv("AGY_RECOVERY_PASSWORD", "valid-pass")
+    monkeypatch.delenv("AGY_RECOVERY_PASSWORD_HASH", raising=False)
+    monkeypatch.setenv("AGY_RECOVERY_ALLOWED_IPS", "127.0.0.1")
 
-    # Authorized request for tree
+    approved_scope = {
+        "type": "http",
+        "method": "GET",
+        "path": "/web/api/workspace/tree",
+        "client": ("127.0.0.1", 50000),
+    }
+    unapproved_scope = {
+        "type": "http",
+        "method": "GET",
+        "path": "/web/api/workspace/tree",
+        "client": ("203.0.113.10", 50000),
+    }
+
+    # 1. Missing auth (empty headers) -> 401
+    await handle_bucket_api_request(
+        scope=approved_scope,
+        receive=dummy_receive,
+        send=dummy_send,
+        req_path="/web/api/workspace/tree",
+        method="GET",
+        headers=[],
+    )
+    assert len(sent_events) >= 2
+    assert sent_events[0]["status"] == 401
+
+    # 2. Password header from unapproved IP -> 403
     sent_events.clear()
-    with patch("agy_nexus.bucket_api.verify_passphrase", return_value=True):
-        await handle_bucket_api_request(
-            scope={"type": "http", "method": "GET", "path": "/web/api/workspace/tree"},
-            receive=dummy_receive,
-            send=dummy_send,
-            req_path="/web/api/workspace/tree",
-            method="GET",
-            headers=[(b"x-nexus-passphrase", b"valid-pass")],
-        )
-        assert len(sent_events) >= 2
-        assert sent_events[0]["status"] == 200
-        body = json.loads(sent_events[1]["body"].decode("utf-8"))
-        assert body["ok"] is True
-        assert "queue" in body
-        assert "projects" in body
+    await handle_bucket_api_request(
+        scope=unapproved_scope,
+        receive=dummy_receive,
+        send=dummy_send,
+        req_path="/web/api/workspace/tree",
+        method="GET",
+        headers=[(b"x-nexus-passphrase", b"valid-pass")],
+    )
+    assert len(sent_events) >= 2
+    assert sent_events[0]["status"] == 403
+    err_body = json.loads(sent_events[1]["body"].decode("utf-8"))
+    assert err_body["ok"] is False
+    assert err_body["code"] == "RECOVERY_IP_NOT_ALLOWED"
+
+    # 3. Wrong password from approved IP -> 401
+    sent_events.clear()
+    await handle_bucket_api_request(
+        scope=approved_scope,
+        receive=dummy_receive,
+        send=dummy_send,
+        req_path="/web/api/workspace/tree",
+        method="GET",
+        headers=[(b"x-nexus-passphrase", b"wrong-pass")],
+    )
+    assert len(sent_events) >= 2
+    assert sent_events[0]["status"] == 401
+
+    # 4. Authorized request for tree from approved IP -> 200
+    sent_events.clear()
+    await handle_bucket_api_request(
+        scope=approved_scope,
+        receive=dummy_receive,
+        send=dummy_send,
+        req_path="/web/api/workspace/tree",
+        method="GET",
+        headers=[(b"x-nexus-passphrase", b"valid-pass")],
+    )
+    assert len(sent_events) >= 2
+    assert sent_events[0]["status"] == 200
+    body = json.loads(sent_events[1]["body"].decode("utf-8"))
+    assert body["ok"] is True
+    assert "queue" in body
+    assert "projects" in body
 
 
 def test_modular_hygiene_summary() -> None:

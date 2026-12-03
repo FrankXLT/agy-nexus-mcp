@@ -17,7 +17,11 @@ import sqlite3
 import subprocess
 from typing import Any
 
+from agy_nexus import session_leases
 from agy_nexus.config import get_workspace_pillar_roots
+from agy_nexus.hygiene import scrub_nxl_text
+from agy_nexus.lease_policy import canonical_project_matches
+
 
 def _slugify(value: str, fallback: str = "session", max_len: int = 36) -> str:
     """Convert arbitrary title or project string into a filesystem-safe lowercase slug."""
@@ -26,35 +30,70 @@ def _slugify(value: str, fallback: str = "session", max_len: int = 36) -> str:
         return fallback
     return cleaned[:max_len].rstrip("-") or fallback
 
+
+def _pid_matches_target(cand_pid: str, target_pid: str, target_pname: str = "") -> bool:
+    """Return True if non-empty `cand_pid` matches `target_pid` directly or canonically."""
+    if not cand_pid or not target_pid:
+        return False
+    return bool(
+        cand_pid == target_pid
+        or canonical_project_matches(cand_pid, target_pid, target_pname)
+        or canonical_project_matches(target_pid, cand_pid)
+    )
+
+
 def _load_notebook_session_meta(
     db_file: Path, projects_map: dict[str, dict[str, Any]], limit: int,
+    project_id: str = "",
 ) -> dict[str, dict[str, Any]]:
     meta_by_id: dict[str, dict[str, Any]] = {}
     if not db_file.is_file():
         return meta_by_id
+    target_pid = (project_id or "").strip()
+    target_pname = str(projects_map.get(target_pid, {}).get("name") or "") if target_pid else ""
     try:
         with closing(sqlite3.connect(f"file:{db_file}?mode=ro", uri=True)) as con:
-            rows = con.execute(
-                "SELECT conversation_id, title, step_count, last_modified_time, workspace_uris, project_id "
-                "FROM conversation_summaries WHERE parent_conversation_id IS NULL OR parent_conversation_id = '' "
-                "ORDER BY last_modified_time DESC LIMIT ?",
-                (max(limit * 3, 60),),
-            ).fetchall()
+            if target_pid and target_pid in projects_map:
+                rows = con.execute(
+                    "SELECT conversation_id, title, step_count, last_modified_time, workspace_uris, project_id "
+                    "FROM conversation_summaries "
+                    "WHERE (parent_conversation_id IS NULL OR parent_conversation_id = '') "
+                    "AND (project_id = ? OR project_id IS NULL OR project_id = '') "
+                    "ORDER BY last_modified_time DESC LIMIT ?",
+                    (target_pid, max(limit * 4, 120)),
+                ).fetchall()
+            else:
+                rows = con.execute(
+                    "SELECT conversation_id, title, step_count, last_modified_time, workspace_uris, project_id "
+                    "FROM conversation_summaries WHERE parent_conversation_id IS NULL OR parent_conversation_id = '' "
+                    "ORDER BY last_modified_time DESC LIMIT ?",
+                    (max(limit * 6, 200) if target_pid else max(limit * 3, 60),),
+                ).fetchall()
         for row in rows:
-            cid, pid = str(row[0] or ""), str(row[5] or "")
-            pname = projects_map.get(pid, {}).get("name", pid or "workspace")
-            ws_name = pname
+            cid, pid = str(row[0] or "").strip(), str(row[5] or "").strip()
+            if not cid:
+                continue
+            first_u = ""
             try:
                 uris = json.loads(str(row[4] or "[]"))
                 if uris and isinstance(uris, list):
                     first_u = re.sub(r"^file://", "", str(uris[0])).rstrip("/")
-                    if first_u:
-                        ws_name = Path(first_u).name
             except Exception:
                 pass
+            if not pid and first_u:
+                for map_pid, map_info in projects_map.items():
+                    ws_list = [re.sub(r"^file://", "", str(p)).rstrip("/") for p in (map_info.get("workspace_paths") or []) if p]
+                    if any(first_u == wp or first_u.startswith(wp.rstrip("/") + "/") for wp in ws_list):
+                        pid = map_pid
+                        break
+            if target_pid and pid and not _pid_matches_target(pid, target_pid, target_pname):
+                continue
+            pname = projects_map.get(pid, {}).get("name", pid or "workspace")
+            ws_name = Path(first_u).name if first_u else pname
             meta_by_id[cid] = {
                 "title": str(row[1] or cid), "step_count": int(row[2] or 0),
-                "last_modified": str(row[3] or ""), "project_name": pname, "workspace_name": ws_name,
+                "last_modified": str(row[3] or ""), "project_id": pid,
+                "project_name": pname, "workspace_name": ws_name,
             }
     except Exception:
         pass
@@ -68,7 +107,7 @@ def _sync_notebook_markdown_file(
     walk_path, plan_path = sdir / "walkthrough.md", sdir / "implementation_plan.md"
     walk_text = walk_path.read_text(encoding="utf-8", errors="replace").strip() if walk_path.is_file() and walk_path.stat().st_size > 40 else ""
     plan_text = plan_path.read_text(encoding="utf-8", errors="replace").strip() if plan_path.is_file() and plan_path.stat().st_size > 40 else ""
-    title = str(meta.get("title") or cid)
+    title = scrub_nxl_text(str(meta.get("title") or cid))
     ws_name = str(meta.get("workspace_name") or meta.get("project_name") or "workspace")
     last_mod = str(meta.get("last_modified") or "")
     date_prefix = last_mod[:10] if len(last_mod) >= 10 and last_mod[4:5] == "-" else datetime.fromtimestamp(sdir.stat().st_mtime, tz=timezone.utc).strftime("%Y-%m-%d")
@@ -82,7 +121,7 @@ def _sync_notebook_markdown_file(
         sections.extend(["## Walkthrough & Verification Summary", "", walk_text, ""])
     if plan_text:
         sections.extend(["## Implementation Plan & Architecture", "", plan_text, ""])
-    compiled_md = "\n".join(sections).rstrip() + "\n"
+    compiled_md = scrub_nxl_text("\n".join(sections).rstrip() + "\n")
     new_digest = hashlib.sha256(compiled_md.encode("utf-8")).hexdigest()
     state_label = "created"
     if target_path.is_file():
@@ -106,13 +145,15 @@ def _sync_notebook_markdown_file(
 
 def export_notebook_bundle(
     brain_dir: Path, db_file: Path, bg_dir: Path, projects_map: dict[str, dict[str, Any]],
-    limit: int = 25, dry_run: bool = False,
+    limit: int = 25, dry_run: bool = False, project_id: str = "",
 ) -> dict[str, Any]:
     """Export completed session implementation_plan.md and walkthrough.md artifacts with SHA-256 deduplication."""
     export_root = Path(os.getenv("AGY_NOTEBOOK_EXPORT_DIR", str(bg_dir / "notebook_exports"))).expanduser()
     if not dry_run:
         export_root.mkdir(parents=True, exist_ok=True)
-    meta_by_id = _load_notebook_session_meta(db_file, projects_map, limit)
+    target_pid = (project_id or "").strip()
+    target_pname = str(projects_map.get(target_pid, {}).get("name") or "") if target_pid else ""
+    meta_by_id = _load_notebook_session_meta(db_file, projects_map, limit, project_id=target_pid)
     counts = {"created": 0, "updated": 0, "unchanged": 0}
     exported_files: list[dict[str, Any]] = []
     if not brain_dir.is_dir():
@@ -124,6 +165,13 @@ def export_notebook_bundle(
     for sdir in candidate_dirs:
         if len(exported_files) >= limit:
             break
+        if target_pid:
+            s_meta = meta_by_id.get(sdir.name)
+            db_pid = str(s_meta.get("project_id") or "").strip() if isinstance(s_meta, dict) else ""
+            conv_pid, _, _ = session_leases.resolve_conv_project_and_workspace(sdir.name, "")
+            eff_pid = conv_pid or db_pid
+            if not _pid_matches_target(eff_pid, target_pid, target_pname):
+                continue
         has_walk = (sdir / "walkthrough.md").is_file() and (sdir / "walkthrough.md").stat().st_size > 40
         has_plan = (sdir / "implementation_plan.md").is_file() and (sdir / "implementation_plan.md").stat().st_size > 40
         if not has_walk and not has_plan:

@@ -10,12 +10,12 @@
   };
   const QUICKSTARTS = {
     stdio: {
-      cmd: "docker run -i --rm ghcr.io/frankxlt/agy-nexus-mcp:4.9.2 --stdio",
+      cmd: "docker run -i --rm ghcr.io/frankxlt/agy-nexus-mcp:4.9.3 --stdio",
       caption: "Runs the Two-Doorway Setup locally in terminal mode — safe catalog tools work immediately without secrets.",
     },
     http: {
       cmd: "git clone https://github.com/FrankXLT/agy-nexus-mcp.git && cd agy-nexus-mcp && python3 ag_bridge.py",
-      caption: "Launches the full local coding bridge, live Analytics & Workspace studio, and Thirty-Minute Passphrase Lock.",
+      caption: "Launches the full local coding bridge, live Analytics & Workspace studio, Passkey / IP-gated recovery auth, and 100% Lease-Only MCP.",
     },
   };
   const DARK_MQL = typeof window.matchMedia === "function" ? window.matchMedia("(prefers-color-scheme: dark)") : null;

@@ -1,0 +1,361 @@
+#!/usr/bin/env python3
+"""agy_nexus.lease_policy — v4.9.3 Lease-Only MCP Policy, Token Scrubbing & Project Filtering."""
+from __future__ import annotations
+
+from collections.abc import Mapping
+import json
+import re
+from pathlib import Path
+from typing import Any
+
+import agy_nexus.session_leases as session_leases
+from agy_nexus import sessions as _sessions
+from agy_nexus.handoff_queue_store import _parse_workspace_uris, _strip_ws_uri
+
+NXL_TOKEN_RE = re.compile(r"\bnxl_[A-Za-z0-9_-]{16,}")
+REDACTED_LEASE_TOKEN = "[REDACTED_LEASE_TOKEN]"
+DEFAULT_LEASE_REQUIRED_MSG = "An active per-chat nxl_ session lease token is required."
+LEASE_REQUIRED_GUIDANCE = (
+    "STOP IMMEDIATELY AND REPLY TO THE USER OR REQUEST A PER-CHAT LEASE: "
+    "Legacy global Deadbolt passphrases are retired. Call unlock_sessions("
+    "request_lease_session=<session_id>, caller_project=<project>, chat_label=<chat_label>) "
+    "to request a 4-character Studio approval, or supply an active nxl_ lease_token for this "
+    "conversation ONLY. NEVER save or reuse nxl_ tokens across different chats."
+)
+
+
+def scrub_nxl_text(text: str) -> str:
+    """Replace any `nxl_` lease token occurrences in `text` with `[REDACTED_LEASE_TOKEN]`."""
+    raw = text if isinstance(text, str) else str(text)
+    return NXL_TOKEN_RE.sub(REDACTED_LEASE_TOKEN, raw)
+
+
+def scrub_nxl_tokens(value: Any) -> Any:
+    """Recursively scrub `nxl_` lease tokens across strings, lists, tuples, and dicts."""
+    if isinstance(value, str):
+        return scrub_nxl_text(value)
+    if isinstance(value, list):
+        return [scrub_nxl_tokens(item) for item in value]
+    if isinstance(value, tuple):
+        return tuple(scrub_nxl_tokens(item) for item in value)
+    if isinstance(value, dict):
+        return {
+            (scrub_nxl_text(k) if isinstance(k, str) else k): scrub_nxl_tokens(v)
+            for k, v in value.items()
+        }
+    return value
+
+
+def lease_error_payload(code: str, message: str, **extra: Any) -> str:
+    """Return compact JSON error payload for lease denial, scrubbing any embedded `nxl_` tokens."""
+    payload: dict[str, Any] = {
+        "ok": False,
+        "locked": True,
+        "status": str(code or "LEASE_DENIED"),
+        "error": scrub_nxl_text(str(message or "")),
+    }
+    for key, val in extra.items():
+        payload[key] = scrub_nxl_tokens(val)
+    return json.dumps(payload, separators=(",", ":"), ensure_ascii=False)
+
+
+def lease_required_json(message: str = "") -> str:
+    """Return `LEASE_REQUIRED` JSON payload with explicit per-chat lease guidance."""
+    msg = str(message or "").strip() or DEFAULT_LEASE_REQUIRED_MSG
+    return lease_error_payload("LEASE_REQUIRED", msg, assistant_guidance=LEASE_REQUIRED_GUIDANCE)
+
+
+def _slugify_project(value: str) -> str:
+    """Normalize a project identifier, name, or folder slug to lowercase alphanumeric chars."""
+    return re.sub(r"[^a-z0-9]+", "", str(value or "").lower())
+
+
+def canonical_project_matches(caller_project: str, bound_pid: str, bound_pname: str = "") -> bool:
+    """Return True if `caller_project` matches `bound_pid`, `bound_pname`, or its configured project paths."""
+    cp = str(caller_project or "").strip()
+    bpid = str(bound_pid or "").strip()
+    bpname = str(bound_pname or "").strip()
+    if not cp or not bpid:
+        return False
+    cp_clean = _strip_ws_uri(cp).replace("\\", "/")
+    if not cp_clean or ".." in Path(cp_clean).parts:
+        return False
+    if cp == bpid or (bpname and cp.lower() == bpname.lower()):
+        return True
+    cp_slug = _slugify_project(cp)
+    if cp_slug and (cp_slug == _slugify_project(bpid) or (bpname and cp_slug == _slugify_project(bpname))):
+        return True
+    proj_map = _sessions._load_projects_map()
+    if cp in proj_map and cp != bpid:
+        return False
+    bound_info = proj_map.get(bpid)
+    if not isinstance(bound_info, dict):
+        return False
+    map_name = str(bound_info.get("name") or "").strip()
+    if map_name and (cp.lower() == map_name.lower() or (cp_slug and cp_slug == _slugify_project(map_name))):
+        return True
+    is_path_input = "/" in cp_clean or "\\" in cp or cp.startswith(("file://", "~"))
+    cp_res = session_leases._safe_resolve(cp_clean) if is_path_input else None
+    for raw_wp in bound_info.get("workspace_paths") or []:
+        wp_clean = _strip_ws_uri(str(raw_wp or "")).replace("\\", "/")
+        if not wp_clean or ".." in Path(wp_clean).parts:
+            continue
+        wp_base = Path(wp_clean).name
+        if not is_path_input and wp_base and (cp.lower() == wp_base.lower() or (cp_slug and cp_slug == _slugify_project(wp_base))):
+            return True
+        wp_res = session_leases._safe_resolve(wp_clean)
+        if cp_res is not None and wp_res is not None and (cp_res == wp_res or cp_res.is_relative_to(wp_res)):
+            return True
+    return False
+
+
+def require_mcp_lease(
+    lease_token: str = "",
+    spoken_passphrase: str = "",
+    *,
+    bg_dir: Path | str | None = None,
+    conv_id: str = "",
+    workspace_hint: str = "",
+    caller_project: str = "",
+    required_scope: str = "",
+    touch: bool = True,
+) -> tuple[bool, str | None, dict[str, Any] | None]:
+    """Enforce 100% lease-only MCP authorization for session-scoped or project-scoped calls."""
+    lt = lease_token.strip() if isinstance(lease_token, str) else ""
+    sp = spoken_passphrase.strip() if isinstance(spoken_passphrase, str) else ""
+    if lt:
+        tok = lt
+    elif sp.startswith("nxl_"):
+        tok = sp
+    elif sp:
+        return False, lease_required_json("Legacy Deadbolt passphrases are retired; supply an active nxl_ lease_token."), None
+    else:
+        return False, lease_required_json(), None
+
+    if not session_leases.is_lease_token(tok):
+        return False, lease_required_json("Invalid lease_token format; expected an nxl_ session lease token."), None
+
+    cid = str(conv_id or "").strip()
+    if cid:
+        ok, err_json, lease = session_leases.authorize_scoped_session_access(
+            tok, conv_id=cid, workspace_hint=workspace_hint, bg_dir=bg_dir, required_scope=required_scope, touch=touch,
+        )
+        if not ok:
+            return False, err_json, None
+    else:
+        res = session_leases.validate_lease_token_only(
+            bg_dir, tok, required_scope=required_scope, touch=touch,
+        )
+        if not res.get("ok"):
+            return (
+                False,
+                lease_error_payload(str(res.get("code") or "LEASE_DENIED"), str(res.get("error") or "Lease denied.")),
+                None,
+            )
+        lease = res.get("lease")
+
+    cp = str(caller_project or "").strip()
+    if cp and isinstance(lease, dict):
+        bound_pid = str(lease.get("project_id") or "")
+        bound_pname = str(lease.get("project_name") or "")
+        if not canonical_project_matches(cp, bound_pid, bound_pname):
+            return (
+                False,
+                lease_error_payload(
+                    "LEASE_SCOPE_MISMATCH",
+                    f"caller_project {cp!r} does not match lease project {bound_pname or bound_pid!r}.",
+                ),
+                None,
+            )
+    return True, None, lease
+
+
+def _path_matches_project(raw_paths: list[str], project_id: str, proj_ws_paths: list[str]) -> bool:
+    """Return True if any non-empty workspace candidate resolves to `project_id` or `proj_ws_paths`."""
+    for raw in raw_paths:
+        clean = _strip_ws_uri(str(raw or ""))
+        if not clean:
+            continue
+        if proj_ws_paths and session_leases._ws_matches(clean, proj_ws_paths):
+            return True
+        resolved_pid, _ = _sessions.resolve_canonical_project_for_workspace(clean, "")
+        if resolved_pid == project_id:
+            return True
+    return False
+
+
+def _filter_items_to_project(
+    items: list[dict[str, Any]],
+    project_id: str,
+    bound_ws_paths: tuple[str, ...] = (),
+) -> list[dict[str, Any]]:
+    """Filter session or ticket dicts strictly to `project_id` (fail-closed on mismatch or empty project_id)."""
+    pid = str(project_id or "").strip()
+    if not pid or not isinstance(items, list):
+        return []
+    map_ws = [str(p) for p in (_sessions._load_projects_map().get(pid, {}).get("workspace_paths") or []) if p]
+    proj_ws = list(dict.fromkeys([*(str(p) for p in bound_ws_paths if p), *map_ws]))
+    out: list[dict[str, Any]] = []
+    for item in items:
+        if not isinstance(item, dict):
+            continue
+        item_pid = str(item.get("project_id") or "").strip()
+        if item_pid:
+            if item_pid == pid:
+                out.append(item)
+            continue
+        ws_cands = [
+            str(item.get("workspace_path") or item.get("workspace") or ""),
+            *_parse_workspace_uris(item.get("workspace_uris")),
+        ]
+        if _path_matches_project(ws_cands, pid, proj_ws):
+            out.append(item)
+    return out
+
+
+def filter_sessions_to_project(sessions: list[dict[str, Any]], project_id: str) -> list[dict[str, Any]]:
+    """Filter session summary dicts strictly to `project_id` (fail-closed on mismatch or empty project_id)."""
+    return _filter_items_to_project(sessions, project_id)
+
+
+def filter_tickets_to_project(
+    tickets: list[dict[str, Any]],
+    project_id: str,
+    bound_ws_paths: tuple[str, ...] = (),
+) -> list[dict[str, Any]]:
+    """Filter handoff ticket dicts strictly to `project_id` (fail-closed on mismatch or empty project_id)."""
+    return _filter_items_to_project(tickets, project_id, bound_ws_paths)
+
+
+def scope_tree_bundle(tree_bundle: dict[str, Any], lease_pid: str) -> dict[str, Any]:
+    """Filter session-tree projects, sessions, staged handoffs, routing slots, and ASCII tree strictly to `lease_pid`."""
+    scoped_cids: set[str] = set()
+    scoped_projs: list[dict[str, Any]] = []
+    if isinstance(tree_bundle.get("projects"), list):
+        for pg in tree_bundle["projects"]:
+            if isinstance(pg, dict) and str(pg.get("project_id") or "") == lease_pid:
+                if isinstance(pg.get("sessions"), list):
+                    pg["sessions"] = filter_sessions_to_project(pg["sessions"], lease_pid)
+                    pg["running_count"] = sum(
+                        1 for s in pg["sessions"]
+                        if isinstance(s, dict) and (
+                            bool(s.get("is_running"))
+                            or str(s.get("status") or "") in ("RUNNING", "STALLED_WAITING_APPROVAL")
+                        )
+                    )
+                    pg["pinned_count"] = sum(
+                        1 for s in pg["sessions"] if isinstance(s, dict) and bool(s.get("is_pinned"))
+                    )
+                if isinstance(pg.get("staged_handoffs"), list):
+                    pg["staged_handoffs"] = filter_tickets_to_project(pg["staged_handoffs"], lease_pid)
+                    statuses = [
+                        str(h.get("status") or "STAGED").upper()
+                        for h in pg["staged_handoffs"] if isinstance(h, dict)
+                    ]
+                    pg["staged_count"] = sum(1 for st in statuses if st == "STAGED")
+                    pg["in_work_handoff_count"] = sum(1 for st in statuses if st == "IN_WORK")
+                    pg["completed_count"] = sum(1 for st in statuses if st == "COMPLETED")
+                    pg["superseded_count"] = sum(1 for st in statuses if st == "SUPERSEDED")
+                for s in (pg.get("sessions") or []):
+                    if isinstance(s, dict) and s.get("conversation_id"):
+                        scoped_cids.add(str(s["conversation_id"]))
+                pg["project_index"] = len(scoped_projs) + 1
+                scoped_projs.append(pg)
+        tree_bundle["projects"] = scoped_projs
+        tree_bundle["projects_count"] = len(scoped_projs)
+        tree_bundle["sessions_count"] = sum(len(p.get("sessions") or []) for p in scoped_projs)
+        tree_bundle["staged_handoffs_count"] = sum(int(p.get("staged_count") or 0) for p in scoped_projs)
+        tree_bundle["in_work_handoffs_count"] = sum(int(p.get("in_work_handoff_count") or 0) for p in scoped_projs)
+        tree_bundle["completed_handoffs_count"] = sum(int(p.get("completed_count") or 0) for p in scoped_projs)
+    rt = tree_bundle.get("routing_telemetry")
+    if isinstance(rt, dict) and isinstance(rt.get("slots"), list):
+        rt["slots"] = [s for s in rt["slots"] if isinstance(s, dict) and str(s.get("project_id") or "") == lease_pid]
+        rt["active_slots"] = len(rt["slots"])
+        if rt.get("selected_session") and rt["selected_session"] not in scoped_cids:
+            rt["selected_session"] = ""
+            rt["selected_workspace"] = ""
+    if "ascii_tree" in tree_bundle:
+        from agy_nexus.session_tree import render_ascii_session_tree
+
+        tree_bundle["ascii_tree"] = render_ascii_session_tree(
+            scoped_projs if isinstance(tree_bundle.get("projects"), list) else [],
+            tree_bundle.get("routing_telemetry") or {},
+            tree_bundle.get("backup_321") or {},
+        )
+    return tree_bundle
+
+
+def resolve_job_for_lease(
+    raw_jid: str, lease: dict[str, Any], bg_dir: Path,
+) -> tuple[str | None, str, Path | None, dict[str, Any], str]:
+    """Resolve and authorize a job_id or session identifier against `lease`'s project_id and session_ids."""
+    lease_pid = str(lease.get("project_id") or "").strip()
+    lease_sid = str(lease.get("session_id") or "").strip()
+    allowed_sids = {lease_sid, *(str(s).strip() for s in (lease.get("session_ids") or []) if str(s).strip())} - {""}
+    conv_id, job_file, job_data = lease_sid, None, {}
+    safe_job_id = re.sub(r"[^a-zA-Z0-9_-]", "", raw_jid.strip())
+    if safe_job_id and safe_job_id.lower() != "latest":
+        cand_file = bg_dir / f"{safe_job_id}.json"
+        if cand_file.is_file():
+            try:
+                job_data = json.loads(cand_file.read_text(encoding="utf-8"))
+            except Exception:
+                job_data = {}
+            j_cid = str(job_data.get("conversation_id") or "").strip()
+            j_pid = str(job_data.get("project_id") or "").strip()
+            if (j_pid and j_pid != lease_pid) or (j_cid and j_cid not in allowed_sids):
+                return lease_error_payload("LEASE_SCOPE_MISMATCH", f"Job {safe_job_id!r} is outside this chat's scoped lease."), "", None, {}, ""
+            if not j_cid and not j_pid and not canonical_project_matches(str(job_data.get("workspace") or ""), lease_pid):
+                return lease_error_payload("LEASE_SCOPE_MISMATCH", f"Job {safe_job_id!r} cannot be verified for this chat's lease."), "", None, {}, ""
+            job_file, conv_id = cand_file, (j_cid or conv_id)
+        else:
+            resolved_cid = session_leases.resolve_session_identifier_readonly(raw_jid.strip(), bg_dir=bg_dir)
+            if resolved_cid:
+                if resolved_cid not in allowed_sids:
+                    return lease_error_payload("LEASE_SCOPE_MISMATCH", f"Session {raw_jid!r} is outside this chat's scoped lease."), "", None, {}, ""
+                conv_id = resolved_cid
+            elif safe_job_id not in allowed_sids:
+                return lease_error_payload("LEASE_SCOPE_MISMATCH", f"Job or session {raw_jid!r} is not in this chat's scoped lease."), "", None, {}, ""
+    if not job_file and bg_dir.is_dir():
+        try:
+            for jf in sorted(bg_dir.glob("job-*.json"), key=lambda p: p.stat().st_mtime, reverse=True):
+                jdata = json.loads(jf.read_text(encoding="utf-8"))
+                j_cid = str(jdata.get("conversation_id") or "").strip()
+                j_pid = str(jdata.get("project_id") or "").strip()
+                if j_cid == conv_id and (not j_pid or j_pid == lease_pid):
+                    job_file, job_data, safe_job_id = jf, jdata, str(jdata.get("job_id") or jf.stem)
+                    break
+        except Exception:
+            pass
+    return None, conv_id, job_file, job_data, safe_job_id
+
+
+def resolve_lease_session_target(
+    lease: Mapping[str, Any],
+    raw_ident: str,
+    *,
+    bg_dir: Path | str | None = None,
+) -> tuple[bool, str, str]:
+    """Resolve `raw_ident` strictly to a single session_id within `lease` (fail-closed)."""
+    ident = str(raw_ident or "").strip()
+    if ident.upper() in ("ALL", "*", "ALL_SESSIONS"):
+        return False, "", lease_error_payload(
+            "LEASE_SCOPE_MISMATCH",
+            "Scoped nxl_ lease requires a single session_identifier.",
+        )
+    if ident.lower() in ("", "latest", "current", "active", "recent", "top", "last", "1"):
+        sids = [str(s).strip() for s in (lease.get("session_ids") or []) if str(s).strip()]
+        last_lease_sid = sids[-1] if sids else str(lease.get("session_id") or "").strip()
+        if not last_lease_sid:
+            return False, "", lease_error_payload(
+                "LEASE_SCOPE_MISMATCH",
+                "Scoped nxl_ lease has no bound session_id.",
+            )
+        return True, last_lease_sid, ""
+    conv_id = session_leases.resolve_session_identifier_readonly(ident, bg_dir=bg_dir)
+    if not conv_id:
+        return False, "", lease_error_payload(
+            "LEASE_SCOPE_MISMATCH",
+            f"Could not resolve session_identifier {ident!r} for scoped lease.",
+        )
+    return True, conv_id, ""

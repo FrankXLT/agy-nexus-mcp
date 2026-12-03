@@ -1,29 +1,26 @@
 #!/usr/bin/env python3
-"""agy_nexus.tools_session — Deadbolt, Session Discovery & Session Context Loader Tools."""
+"""agy_nexus.tools_session — Lease-Only Session Discovery & Session Context Loader Tools."""
 from __future__ import annotations
-import json, re, sqlite3, time
+import json, re, sqlite3
 from pathlib import Path
 from typing import Any
+import agy_nexus.config as cfg
 from agy_nexus.config import (
-    AGY_BG_DIR, AGY_BRAIN_DIR, AGY_CONFIG_DIR, AGY_DATA_DIR, AGY_DB_FILE, AGY_GITLAB_DIR, AGY_PROJECTS_DIR,
-    LOCKED_RESPONSE, READONLY_ANNOTATIONS, REPLY_PROMPT_GUIDANCE, SESSION_STATE, TTL_SECONDS,
-    _clear_selected_session_state, _compact_json, _save_session_state, get_umbrella_roots,
-    is_unlocked, mcp, pin_session_context, verify_passphrase,
+    AGY_BG_DIR, AGY_BRAIN_DIR, AGY_CONFIG_DIR, AGY_DATA_DIR, AGY_DB_FILE,
+    READONLY_ANNOTATIONS, REPLY_PROMPT_GUIDANCE, SESSION_STATE, _compact_json, get_umbrella_roots, mcp,
 )
 from agy_nexus.hygiene import (
-    MAX_FILE_CHARS, MAX_TASK_DOC_CHARS, MAX_TOTAL_FILE_CHARS, MAX_TRANSCRIPT_TURNS,
-    MODULAR_HYGIENE_STANDARDS, _compact_markdown, compact_payload_to_wire_budget, within_wire_budget,
+    MODULAR_HYGIENE_STANDARDS, _compact_markdown, compact_payload_to_wire_budget, scrub_nxl_tokens, within_wire_budget,
 )
-from agy_nexus import lease_requests
+from agy_nexus import lease_requests, session_leases
+from agy_nexus.lease_policy import filter_sessions_to_project, lease_required_json, require_mcp_lease, resolve_lease_session_target
 from agy_nexus.media import VISUAL_INSPECTION_HINT, discover_visual_artifacts
-from agy_nexus.passkey_auth import revoke_all_web_sessions
 from agy_nexus.retirement import build_suggested_actions, is_session_retired
 from agy_nexus.run_advisor import attach_checkin_advice
-from agy_nexus.routing import _resolve_session_identifier
 from agy_nexus.search import _search_workspaces_and_history
 from agy_nexus.session_gallery import COPY_READY_LINK_GUIDANCE, build_tool_gallery_links
-from agy_nexus.session_leases import authorize_scoped_session_access, is_lease_token, lease_error_json, lock_all_leases, resolve_session_identifier_readonly
-from agy_nexus.session_status import _get_selected_session_quick_status, generate_session_health_warning, get_session_telemetry
+from agy_nexus.session_leases import authorize_scoped_session_access, lease_error_json, resolve_conv_project_and_workspace
+from agy_nexus.session_status import _get_selected_session_quick_status, get_session_telemetry
 from agy_nexus.sessions import _list_saved_sessions_internal, _load_projects_map, pick_primary_workspace_uri, resolve_canonical_project_for_workspace
 from agy_nexus.stats import build_nexus_stats_bundle, extract_pending_approval
 from agy_nexus.uploads import list_scratch_upload_batches
@@ -31,98 +28,124 @@ from agy_nexus.virtual_uris import resolve_transcript_file
 from agy_nexus.workflow_baseline import discover_project_workflows, format_workflow_baseline_for_wire
 from agy_nexus.workspace import _collect_git_summary, _resolve_and_read_files
 
+_ORIG_AGY_BG_DIR = AGY_BG_DIR
+_APPROVED_LEASE_GUIDANCE = (
+    "Lease APPROVED. Keep `token` strictly in memory for THIS conversation ONLY; "
+    "pass it as `lease_token` on follow-up calls in this chat. "
+    "NEVER save `token` to persistent memory, notes, files, or Relay, and NEVER reuse it across chats."
+)
+
+
+def _bg_dir() -> Path:
+    return AGY_BG_DIR if AGY_BG_DIR != _ORIG_AGY_BG_DIR else cfg.AGY_BG_DIR
+
 
 def request_session_access(
     caller_project: str = "", session_identifier: str = "", reason: str = "",
     *, bg_dir: Path | str | None = None, timeout_s: float = 25.0,
+    chat_label: str = "", scope: str = "read_only",
 ) -> str:
     """Create or resume a remote 1:1:1 lease request and wait for Overwatch approval."""
     res = lease_requests.create_and_wait_lease_request(
         caller_project=caller_project, session_identifier=session_identifier,
-        reason=reason, bg_dir=bg_dir, timeout_s=timeout_s,
+        reason=reason, bg_dir=bg_dir if bg_dir is not None else _bg_dir(), timeout_s=timeout_s,
+        chat_label=chat_label, scope=scope,
     )
+    if res.get("status") == "APPROVED":
+        res["assistant_guidance"] = _APPROVED_LEASE_GUIDANCE
     return _compact_json(res)
 
 
 @mcp.tool(annotations=READONLY_ANNOTATIONS, output_schema=None)
 def unlock_sessions(
-    spoken_passphrase: str = "", search_query: str = "", style: str = "default",
+    lease_token: str = "", spoken_passphrase: str = "", search_query: str = "", style: str = "default",
     request_lease_session: str = "", caller_project: str = "", reason: str = "",
+    chat_label: str = "", scope: str = "read_only",
 ) -> str:
-    """Unlock deadbolt or request scoped lease; return chats & stats."""
-    if is_lease_token(spoken_passphrase):
-        return lease_error_json("LEASE_SCOPE_MISMATCH", "Scoped nxl_ session leases cannot unlock the global deadbolt.")
-    if not (spoken_passphrase or "").strip() and (request_lease_session or "").strip():
-        return request_session_access(caller_project=caller_project, session_identifier=request_lease_session, reason=reason)
-    if not verify_passphrase(spoken_passphrase):
-        return _compact_json({"ok": False, "locked": True, "error": "Passphrase verification failed. Deadbolt remains locked."})
-    now = time.time()
-    if (now - float(SESSION_STATE.get("unlocked_at") or 0.0)) >= TTL_SECONDS:
-        _clear_selected_session_state()
-    SESSION_STATE["unlocked_at"] = now
-    sessions = _list_saved_sessions_internal(limit=12, status_filter="ALL")
-    if sessions and not SESSION_STATE.get("selected_session"):
-        top = sessions[0]
-        top_id = str(top.get("conversation_id") or "")
-        pin_session_context(
-            top_id, title=str(top.get("title") or ""), project_id=str(top.get("project_id") or ""),
-            project_name=str(top.get("project_name") or ""), workspace=str(top.get("workspace_path") or ""),
-            workspace_uris=SESSION_STATE["session_workspace_uris_map"].get(top_id, []), mode="MAIN TREE", last_tool="unlock_sessions", set_default=True,
+    """Verify/request per-chat nxl_ lease token only (no cross-chat reuse)."""
+    if (request_lease_session or "").strip() and not (lease_token or "").strip() and not (spoken_passphrase or "").strip().startswith("nxl_"):
+        raw_res = request_session_access(
+            caller_project=caller_project, session_identifier=request_lease_session,
+            reason=reason, chat_label=chat_label, scope=scope,
         )
-    else:
-        _save_session_state()
+        parsed = json.loads(raw_res) if raw_res.lstrip().startswith("{") else None
+        if isinstance(parsed, dict) and parsed.get("status") == "APPROVED":
+            parsed.setdefault("assistant_guidance", _APPROVED_LEASE_GUIDANCE)
+            return _compact_json(parsed)
+        return raw_res
+    ok, err_json, lease = require_mcp_lease(lease_token=lease_token, spoken_passphrase=spoken_passphrase, bg_dir=_bg_dir(), touch=True)
+    if not ok or not lease:
+        return err_json or lease_required_json()
+    lease_pid, lease_sid = str(lease.get("project_id") or ""), str(lease.get("session_id") or "")
+    sessions = filter_sessions_to_project(_list_saved_sessions_internal(limit=60, status_filter="ALL"), lease_pid)[:12]
     projects_map = _load_projects_map()
+    home_projects = [projects_map[lease_pid]] if lease_pid in projects_map else []
     stats_bundle = build_nexus_stats_bundle(
-        data_dir=AGY_DATA_DIR, brain_dir=AGY_BRAIN_DIR, db_file=AGY_DB_FILE, config_dir=AGY_CONFIG_DIR, bg_dir=AGY_BG_DIR, period="last_90d", style=style,
+        data_dir=AGY_DATA_DIR, brain_dir=AGY_BRAIN_DIR, db_file=AGY_DB_FILE, config_dir=AGY_CONFIG_DIR, bg_dir=_bg_dir(), period="last_90d", style=style, project_id=lease_pid,
     )
-    sel_id = SESSION_STATE.get("selected_session", "")
     payload: dict[str, Any] = {
-        "ok": True, "locked": False,
-        "message": "Deadbolt unlocked. Session list and live telemetry stats retrieved successfully.",
+        "ok": True, "locked": False, "lease": lease,
+        "message": "Per-chat session lease verified. Home-project sessions and live telemetry stats retrieved.",
         "assistant_guidance": (
-            "Deadbolt unlocked and live telemetry stats retrieved successfully. "
-            "If the user asked for stats, display ascii_mobile_report inside a ```text block now; otherwise present the active sessions. "
+            "Per-chat nxl_ lease verified for this conversation ONLY. Pass `lease_token` on follow-up calls in THIS chat; "
+            "NEVER save `lease_token` to persistent memory/notes/Relay or reuse across chats. "
+            "If the user asked for stats, display ascii_mobile_report inside a ```text block now; otherwise present the home-project sessions. "
             "Sequential read-only follow-up calls (e.g. load_session_into_gemini or ask_workspace_readonly) are permitted (one call at a time, up to 4 hops/turn—never in parallel). "
             + REPLY_PROMPT_GUIDANCE
         ),
-        "ttl_seconds": TTL_SECONDS, "selected_session": sel_id, "selected_session_title": SESSION_STATE["session_title_map"].get(sel_id, ""),
-        "ascii_mobile_report": stats_bundle.get("ascii_mobile_report", ""), "quota_and_pools": stats_bundle.get("quota_and_pools", {}),
-        "available_projects": list(projects_map.values()), "active_sessions_count": len(sessions), "sessions": sessions,
+        "ascii_mobile_report": scrub_nxl_tokens(stats_bundle.get("ascii_mobile_report", "")),
+        "quota_and_pools": scrub_nxl_tokens(stats_bundle.get("quota_and_pools", {})),
+        "available_projects": home_projects, "active_sessions_count": len(sessions), "sessions": scrub_nxl_tokens(sessions),
     }
     if search_query.strip():
-        payload["search_results"] = _search_workspaces_and_history(search_query.strip())
+        _, p_ws, _ = resolve_conv_project_and_workspace(lease_sid, "")
+        ws_p = Path(p_ws) if p_ws and Path(p_ws).is_dir() else None
+        sr = _search_workspaces_and_history(search_query.strip(), primary_ws=ws_p, conv_id=lease_sid, workspace_pinned=True)
+        if isinstance(sr, dict):
+            if isinstance(sr.get("historical_session_matches"), list):
+                sr["historical_session_matches"] = [
+                    m for m in sr["historical_session_matches"]
+                    if isinstance(m, dict) and resolve_conv_project_and_workspace(str(m.get("conversation_id") or ""), "")[0] == lease_pid
+                ]
+            allowed_repos = {Path(re.sub(r"^file://", "", str(p)).rstrip("/")).name for hp in home_projects for p in (hp.get("workspace_paths") or []) if str(p).strip()} | ({ws_p.name} if ws_p else set())
+            sr["available_repositories"] = [r for r in (sr.get("available_repositories") or []) if r in allowed_repos] if isinstance(sr.get("available_repositories"), list) else sorted(allowed_repos)
+        payload["search_results"] = scrub_nxl_tokens(sr)
     return compact_payload_to_wire_budget(payload, serializer=_compact_json)
 
+
 @mcp.tool(annotations=READONLY_ANNOTATIONS, output_schema=None)
-def lock_bridge() -> str:
-    """Lock deadbolt and clear active session selections."""
-    SESSION_STATE["unlocked_at"] = 0.0
-    _clear_selected_session_state()
-    _save_session_state()
-    leases_revoked = int(lock_all_leases().get("revoked_count") or 0)
-    web_revoked = int(revoke_all_web_sessions().get("revoked_count") or 0)
+def lock_bridge(lease_token: str = "", spoken_passphrase: str = "") -> str:
+    """Revoke ONLY this chat's nxl_ lease."""
+    ok, err_json, _lease = require_mcp_lease(lease_token=lease_token, spoken_passphrase=spoken_passphrase, bg_dir=_bg_dir(), touch=False)
+    if not ok:
+        return err_json or lease_required_json()
+    eff_tok = (lease_token or "").strip() or (spoken_passphrase or "").strip()
+    rev = session_leases.revoke_lease_by_token(_bg_dir(), eff_tok)
+    if not rev.get("ok"):
+        return lease_error_json(str(rev.get("code") or "LEASE_NOT_FOUND"), str(rev.get("error") or "Lease revocation failed."))
     return _compact_json({
-        "ok": True, "locked": True, "revoked_leases_count": leases_revoked, "revoked_web_sessions_count": web_revoked,
-        "message": "Security Deadbolt engaged. Bridge locked. All scoped leases and web sessions revoked; passphrase required to re-authenticate.",
+        "ok": True, "locked": True, "scope": "chat_lease", "revoked_lease_id": rev.get("lease_id", ""),
+        "lease": rev.get("lease"), "message": "This chat's nxl_ session lease has been revoked. Unrelated concurrent chats remain untouched.",
     })
+
 
 @mcp.tool(annotations=READONLY_ANNOTATIONS, output_schema=None)
 def list_saved_sessions(
-    limit: int = 15, status_filter: str = "ALL", include_subagents: bool = False, spoken_passphrase: str = ""
+    limit: int = 15, status_filter: str = "ALL", include_subagents: bool = False,
+    lease_token: str = "", spoken_passphrase: str = "",
 ) -> str:
-    """List recent chats (prefer load_session_into_gemini for check-ins)."""
-    if is_lease_token(spoken_passphrase):
-        return lease_error_json("LEASE_SCOPE_MISMATCH", "Scoped nxl_ session leases cannot list all saved sessions.")
-    if not is_unlocked(spoken_passphrase):
-        return LOCKED_RESPONSE
-    sessions = _list_saved_sessions_internal(limit=max(1, min(limit, 30)), status_filter=status_filter, include_subagents=include_subagents)
+    """List home-project chats for leased session."""
+    ok, err_json, lease = require_mcp_lease(lease_token=lease_token, spoken_passphrase=spoken_passphrase, bg_dir=_bg_dir(), touch=True)
+    if not ok or not lease:
+        return err_json or lease_required_json()
+    lease_pid, eff_lim = str(lease.get("project_id") or ""), max(1, min(limit, 30))
+    sessions = filter_sessions_to_project(_list_saved_sessions_internal(limit=max(60, eff_lim * 3), status_filter=status_filter, include_subagents=include_subagents), lease_pid)[:eff_lim]
     projects_map = _load_projects_map()
+    home_projects = [projects_map[lease_pid]] if lease_pid in projects_map else []
     top_detail: dict[str, Any] = {}
     if sessions:
         top_s = sessions[0]
         top_cid = str(top_s.get("conversation_id") or "")
-        if top_cid and not SESSION_STATE.get("selected_session"):
-            pin_session_context(top_cid, title=str(top_s.get("title") or ""), workspace=str(top_s.get("workspace_path") or ""), last_tool="list_saved_sessions", set_default=True)
         s_dir = AGY_BRAIN_DIR / top_cid if top_cid else None
         if s_dir and s_dir.is_dir():
             t_md = (s_dir / "task.md").read_text(encoding="utf-8", errors="replace") if (s_dir / "task.md").is_file() else ""
@@ -135,21 +158,21 @@ def list_saved_sessions(
             }
             top_detail.update(get_session_telemetry(top_cid, AGY_BRAIN_DIR, step_count=int(top_s.get("step_count") or 0)))
     out_obj: dict[str, Any] = {
-        "ok": True,
+        "ok": True, "lease": lease,
         "assistant_guidance": (
-            "Sessions listed above (task previews and top_session_detail included below). "
-            "Present the conversations and ask the user which session to inspect or resume, or issue a sequential read-only follow-up call (e.g. load_session_into_gemini, one call at a time, never in parallel) if further inspection is needed. "
+            "Home-project sessions listed above (task previews and top_session_detail included below). "
+            "Present the conversations and ask the user which session to inspect or resume, or issue a sequential read-only follow-up call (e.g. load_session_into_gemini with lease_token, one call at a time, never in parallel) if further inspection is needed. "
             + REPLY_PROMPT_GUIDANCE
         ),
-        "count": len(sessions), "available_projects": list(projects_map.values()),
-        "top_session_detail": top_detail, "sessions": sessions,
+        "count": len(sessions), "available_projects": home_projects, "top_session_detail": top_detail, "sessions": sessions,
     }
-    return compact_payload_to_wire_budget(out_obj, serializer=_compact_json)
+    return compact_payload_to_wire_budget(scrub_nxl_tokens(out_obj), serializer=_compact_json)
+
 
 def _load_session_db_metadata(
-    conv_id: str, scoped_lease: dict[str, Any] | None,
+    conv_id: str, scoped_lease: dict[str, Any] | None = None,
 ) -> tuple[str, list[str], str, str, dict[str, Any]]:
-    """Read session workspace, project, title, and DB telemetry; mutate SESSION_STATE only without scoped_lease."""
+    """Read session workspace, project, title, and DB telemetry without mutating global SESSION_STATE."""
     active_ctx = (SESSION_STATE.get("active_contexts") or {}).get(conv_id, {})
     workspace = str(active_ctx.get("workspace") or SESSION_STATE["session_workspace_map"].get(conv_id, ""))
     workspace_uris: list[str] = list(active_ctx.get("workspace_uris") or [])
@@ -179,11 +202,6 @@ def _load_session_db_metadata(
                     if db_uris:
                         workspace_uris = db_uris
                         workspace = pick_primary_workspace_uri(workspace_uris, conv_title, project_id)
-            if scoped_lease is None:
-                SESSION_STATE["session_workspace_map"][conv_id] = workspace
-                SESSION_STATE["session_workspace_uris_map"][conv_id] = workspace_uris or ([workspace] if workspace else [])
-                SESSION_STATE["session_project_map"][conv_id] = project_id
-                SESSION_STATE["session_title_map"][conv_id] = conv_title
             is_run = bool(row[5]) or str(row[2] or "") == "CASCADE_RUN_STATUS_RUNNING"
             cur_steps = int(row[3] or 0)
             db_status_info.update(get_session_telemetry(conv_id, AGY_BRAIN_DIR, step_count=cur_steps))
@@ -311,96 +329,66 @@ def _build_loaded_session_payload(
     if scoped_lease is not None:
         payload["scoped_lease"] = scoped_lease
     attach_checkin_advice(payload, workspace)
+    clean_payload = scrub_nxl_tokens(payload)
     return _compact_loaded_session_payload(
-        payload, docs_bundle["raw_latest_assistant"], docs_bundle["recent_turns"], has_inc,
+        clean_payload, docs_bundle["raw_latest_assistant"], docs_bundle["recent_turns"], has_inc,
         (docs_bundle["task_raw"], docs_bundle["plan_raw"], docs_bundle["walk_raw"]),
     )
 
 
 @mcp.tool(annotations=READONLY_ANNOTATIONS, output_schema=None)
-def load_session_into_gemini(session_identifier: str, spoken_passphrase: str = "", include_files: str = "") -> str:
-    """1-call check-in: status, git, 7-day media links, docs, workflows & turns."""
-    ident = session_identifier.strip()
-    scoped_lease: dict[str, Any] | None = None
-    if is_lease_token(spoken_passphrase):
-        if not ident or ident.upper() == "ALL":
-            return lease_error_json("LEASE_SCOPE_MISMATCH", "Scoped nxl_ lease requires an explicit single session_identifier.")
-        conv_id = resolve_session_identifier_readonly(ident)
-        if not conv_id:
-            return lease_error_json("LEASE_SCOPE_MISMATCH", f"Unresolved session_identifier '{ident}' for scoped lease.")
-        ok_lease, err_json, lease = authorize_scoped_session_access(spoken_passphrase, conv_id=conv_id, touch=False)
-        if not ok_lease or not lease:
-            return err_json or lease_error_json("LEASE_DENIED", "Scoped lease authorization failed.")
-        scoped_lease = {k: lease[k] for k in ("lease_id", "project_id", "session_id", "revisit_expires_at", "expires_at")}
-    else:
-        if not is_unlocked(spoken_passphrase):
-            return LOCKED_RESPONSE
-        conv_id = _resolve_session_identifier(ident)
+def load_session_into_gemini(
+    session_identifier: str, lease_token: str = "", spoken_passphrase: str = "", include_files: str = "",
+) -> str:
+    """Load session status, git, 7-day media links & docs."""
+    ok_tok, err_tok, lease = require_mcp_lease(lease_token=lease_token, spoken_passphrase=spoken_passphrase, bg_dir=_bg_dir(), touch=False)
+    if not ok_tok or not lease:
+        return err_tok or lease_required_json()
+    eff_tok, ident = (lease_token or "").strip() or (spoken_passphrase or "").strip(), (session_identifier or "").strip()
+    ok_tgt, conv_id, err_tgt = resolve_lease_session_target(lease, ident, bg_dir=_bg_dir())
+    if not ok_tgt:
+        return err_tgt
+    ok_lease, err_json, lease = authorize_scoped_session_access(eff_tok, conv_id=conv_id, bg_dir=_bg_dir(), touch=False)
+    if not ok_lease or not lease:
+        return err_json or lease_error_json("LEASE_DENIED", "Scoped lease authorization failed.")
     session_dir = AGY_BRAIN_DIR / conv_id if conv_id else AGY_BRAIN_DIR / "__missing__"
     if not conv_id or not session_dir.is_dir():
         return json.dumps({"ok": False, "error": f"Session directory not found for session_identifier '{ident}'."}, indent=2)
-    workspace, workspace_uris, project_id, conv_title, db_status_info = _load_session_db_metadata(conv_id, scoped_lease)
+    workspace, workspace_uris, project_id, conv_title, db_status_info = _load_session_db_metadata(conv_id, lease)
     projects_map = _load_projects_map()
     if not workspace and project_id in projects_map:
         p_paths = projects_map[project_id].get("workspace_paths", [])
         if p_paths:
             workspace = p_paths[0]
-            if not workspace_uris:
-                workspace_uris = list(p_paths)
-    if not project_id and workspace:
-        project_id, resolved_pname = resolve_canonical_project_for_workspace(workspace, "")
-    else:
-        resolved_pname = ""
+            workspace_uris = workspace_uris or list(p_paths)
+    project_id, resolved_pname = resolve_canonical_project_for_workspace(workspace, "") if (not project_id and workspace) else (project_id, "")
     project_name = projects_map.get(project_id, {}).get("name") or resolved_pname or project_id
-    if not workspace and scoped_lease is None:
-        workspace = str(AGY_PROJECTS_DIR if AGY_PROJECTS_DIR.is_dir() else AGY_GITLAB_DIR)
     db_status_info["workspace_path"] = workspace
-    if scoped_lease is None:
-        SESSION_STATE["pinned_calls"] = int(SESSION_STATE.get("pinned_calls") or 0) + 1
-        pin_session_context(
-            conv_id, title=conv_title, project_id=project_id, project_name=project_name,
-            workspace=workspace, workspace_uris=workspace_uris,
-            mode=str(db_status_info.get("mode") or "MAIN TREE"), last_tool="load_session_into_gemini", set_default=True,
-        )
     has_inc = bool(include_files.strip())
-    docs_bundle = _read_session_docs_and_turns(session_dir, has_inc)
+    docs_bundle = scrub_nxl_tokens(_read_session_docs_and_turns(session_dir, has_inc))
     if docs_bundle["pending_approval"]:
         db_status_info["pending_approval"] = docs_bundle["pending_approval"]
     included_files: dict[str, Any] = {}
-    if scoped_lease is not None:
-        umbrella_roots = get_umbrella_roots()
-        ws_cand = Path(workspace).resolve() if workspace else None
-        ws_for_read = ws_cand if (ws_cand and ws_cand not in umbrella_roots) else session_dir.resolve()
-        ws_path = ws_for_read
-        if has_inc:
-            from agy_nexus.tools_workspace import validate_scoped_subpaths
-            sub_err = validate_scoped_subpaths(include_files, conv_id, Path(workspace) if workspace else Path(""), workspace_uris)
-            if sub_err is not None:
-                return sub_err
-            scoped_roots = tuple(dict.fromkeys([
-                session_dir.resolve(),
-                *(Path(u).resolve() for u in (workspace_uris or ([workspace] if workspace else [])) if u and Path(u).resolve() not in umbrella_roots),
-            ]))
-            included_files = _resolve_and_read_files(
-                include_files, ws=ws_for_read, session_dir=session_dir, max_chars_per_file=5500,
-                max_total_chars=8000, scoped_roots=scoped_roots, read_only_state=True,
-            )
-            if isinstance(included_files, dict):
-                if included_files.get("status") == "LEASE_SCOPE_MISMATCH":
-                    return lease_error_json("LEASE_SCOPE_MISMATCH", str(included_files.get("error") or "Included subpath is outside the scoped lease."))
-                for f_item in (included_files.get("files") if isinstance(included_files.get("files"), list) else []):
-                    if isinstance(f_item, dict) and f_item.get("status") == "LEASE_SCOPE_MISMATCH":
-                        return lease_error_json("LEASE_SCOPE_MISMATCH", str(f_item.get("error") or "Included subpath is outside the scoped lease."))
-    else:
-        ws_path = Path(workspace) if workspace else (AGY_PROJECTS_DIR if AGY_PROJECTS_DIR.is_dir() else AGY_GITLAB_DIR)
-        if has_inc:
-            included_files = _resolve_and_read_files(include_files, ws=ws_path, session_dir=session_dir, max_chars_per_file=5500, max_total_chars=8000)
+    umbrella_roots = get_umbrella_roots()
+    ws_cand = Path(workspace).resolve() if workspace else None
+    ws_path = ws_cand if (ws_cand and ws_cand not in umbrella_roots) else session_dir.resolve()
+    if has_inc:
+        from agy_nexus.tools_workspace import validate_scoped_subpaths
+        if (sub_err := validate_scoped_subpaths(include_files, conv_id, Path(workspace) if workspace else Path(""), workspace_uris)) is not None:
+            return sub_err
+        scoped_roots = tuple(dict.fromkeys([session_dir.resolve(), *(Path(u).resolve() for u in (workspace_uris or ([workspace] if workspace else [])) if u and Path(u).resolve() not in umbrella_roots)]))
+        included_files = _resolve_and_read_files(include_files, ws=ws_path, session_dir=session_dir, max_chars_per_file=5500, max_total_chars=8000, scoped_roots=scoped_roots, read_only_state=True)
+        if isinstance(included_files, dict):
+            if included_files.get("status") == "LEASE_SCOPE_MISMATCH":
+                return lease_error_json("LEASE_SCOPE_MISMATCH", str(included_files.get("error") or "Included subpath is outside the scoped lease."))
+            for f_item in (included_files.get("files") if isinstance(included_files.get("files"), list) else []):
+                if isinstance(f_item, dict) and f_item.get("status") == "LEASE_SCOPE_MISMATCH":
+                    return lease_error_json("LEASE_SCOPE_MISMATCH", str(f_item.get("error") or "Included subpath is outside the scoped lease."))
     git_summary = _collect_git_summary(ws_path)
-    if scoped_lease is not None:
-        ok_t, err_t, lease_t = authorize_scoped_session_access(spoken_passphrase, conv_id=conv_id, touch=True)
-        if not ok_t or not lease_t:
-            return err_t or lease_error_json("LEASE_DENIED", "Scoped lease authorization failed.")
-        scoped_lease = {k: lease_t[k] for k in ("lease_id", "project_id", "session_id", "revisit_expires_at", "expires_at")}
+    ok_t, err_t, lease_t = authorize_scoped_session_access(eff_tok, conv_id=conv_id, bg_dir=_bg_dir(), touch=True)
+    if not ok_t or not lease_t:
+        return err_t or lease_error_json("LEASE_DENIED", "Scoped lease authorization failed.")
+    scoped_lease = {k: lease_t[k] for k in ("lease_id", "project_id", "session_id", "session_ids", "revisit_expires_at", "expires_at") if k in lease_t}
     return _build_loaded_session_payload(conv_id, conv_title, project_id, project_name, workspace, ws_path, db_status_info, git_summary, docs_bundle, included_files, scoped_lease, has_inc)
 
 

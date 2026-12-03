@@ -6,21 +6,21 @@ from typing import Any
 
 from agy_nexus.config import (
     HANDOFF_ANNOTATIONS,
-    LOCKED_RESPONSE,
     READONLY_ANNOTATIONS,
     REPLY_PROMPT_GUIDANCE,
     _compact_json,
-    is_unlocked,
     mcp,
 )
 from agy_nexus.hygiene import (
     WIRE_ESCAPED_CAP_BYTES,
     WIRE_INNER_CAP_BYTES,
     compact_payload_to_wire_budget,
+    scrub_nxl_tokens,
     within_wire_budget,
 )
+from agy_nexus.lease_policy import require_mcp_lease
 import agy_nexus.relay_store as relay_store
-from agy_nexus.session_leases import is_lease_token, lease_error_json
+from agy_nexus.session_leases import lease_error_json
 
 _MAX_REMAINING_IDS = 40
 
@@ -109,9 +109,23 @@ def _safe_relay_call(fn: Any, *args: Any, **kwargs: Any) -> dict[str, Any]:
         return {"ok": False, "status": "RELAY_STORE_ERROR", "error": "Relay storage temporarily unavailable."}
 
 
+def _authorize_relay_call(caller_project: str, lease_token: str, spoken_passphrase: str) -> str | None:
+    """Enforce active nxl_ lease and non-empty matching caller_project (fail closed)."""
+    ok_lease, err_json, _ = require_mcp_lease(
+        lease_token=lease_token,
+        spoken_passphrase=spoken_passphrase,
+        caller_project=caller_project,
+    )
+    if not ok_lease and err_json:
+        return err_json
+    if not str(caller_project or "").strip():
+        return lease_error_json("LEASE_SCOPE_MISMATCH", "caller_project matching the active lease project is required.")
+    return None
+
+
 def _finalize_wire(payload: dict[str, Any]) -> str:
     return compact_payload_to_wire_budget(
-        payload,
+        scrub_nxl_tokens(payload),
         serializer=_compact_json,
         max_raw_bytes=WIRE_INNER_CAP_BYTES,
         max_escaped_bytes=WIRE_ESCAPED_CAP_BYTES,
@@ -125,13 +139,12 @@ def list_relay_headers(
     unread_only: bool = True,
     days: int = 30,
     include_superseded: bool = False,
+    lease_token: str = "",
     spoken_passphrase: str = "",
 ) -> str:
-    """List relay headers & project strip (scope='all'|'oaw'|'directed'|'gemini'|'<project>')."""
-    if is_lease_token(spoken_passphrase):
-        return lease_error_json("LEASE_SCOPE_MISMATCH", "Scoped session lease tokens are not valid on Relay tool list_relay_headers.")
-    if not is_unlocked(spoken_passphrase):
-        return LOCKED_RESPONSE
+    """List scoped relay headers and project strip."""
+    if auth_err := _authorize_relay_call(caller_project, lease_token, spoken_passphrase):
+        return auth_err
     res = _safe_relay_call(
         relay_store.list_relay_headers,
         caller_project=caller_project,
@@ -160,13 +173,12 @@ def list_relay_headers(
 def read_relay_messages(
     caller_project: str,
     ids: list[str] | str,
+    lease_token: str = "",
     spoken_passphrase: str = "",
 ) -> str:
-    """Read relay messages by IDs and mark unseen receipts read."""
-    if is_lease_token(spoken_passphrase):
-        return lease_error_json("LEASE_SCOPE_MISMATCH", "Scoped session lease tokens are not valid on Relay tool read_relay_messages.")
-    if not is_unlocked(spoken_passphrase):
-        return LOCKED_RESPONSE
+    """Read relay messages and mark unseen read."""
+    if auth_err := _authorize_relay_call(caller_project, lease_token, spoken_passphrase):
+        return auth_err
     res = _safe_relay_call(relay_store.read_relay_messages, caller_project=caller_project, ids=ids, max_bytes=WIRE_ESCAPED_CAP_BYTES - 800)
     if res.get("ok"):
         _compact_list_to_wire(res, "messages", "messages_truncated", "truncated_messages_count", min_keep=1)
@@ -181,13 +193,12 @@ def mark_relay_status(
     ids: list[str] | str,
     status: str,
     linked_handoff_id: str | None = None,
+    lease_token: str = "",
     spoken_passphrase: str = "",
 ) -> str:
-    """Set receipt status ('unseen'|'read'|'skipped'|'accepted'|'replied')."""
-    if is_lease_token(spoken_passphrase):
-        return lease_error_json("LEASE_SCOPE_MISMATCH", "Scoped session lease tokens are not valid on Relay tool mark_relay_status.")
-    if not is_unlocked(spoken_passphrase):
-        return LOCKED_RESPONSE
+    """Update relay message receipt status."""
+    if auth_err := _authorize_relay_call(caller_project, lease_token, spoken_passphrase):
+        return auth_err
     res = _safe_relay_call(
         relay_store.mark_relay_status,
         caller_project=caller_project,
@@ -218,13 +229,12 @@ def post_relay_message(
     working_on_now: str | None = None,
     up_next: str | None = None,
     session_id: str | None = None,
+    lease_token: str = "",
     spoken_passphrase: str = "",
 ) -> str:
-    """Post relay note (@oaw/@all/@slug), retract owned note, or update status."""
-    if is_lease_token(spoken_passphrase):
-        return lease_error_json("LEASE_SCOPE_MISMATCH", "Scoped session lease tokens are not valid on Relay tool post_relay_message.")
-    if not is_unlocked(spoken_passphrase):
-        return LOCKED_RESPONSE
+    """Post, supersede, or retract a relay note."""
+    if auth_err := _authorize_relay_call(caller_project, lease_token, spoken_passphrase):
+        return auth_err
     eff_affects: list[str] | str | None = (
         list(affects) if isinstance(affects, (list, tuple)) else (affects if isinstance(affects, str) and affects.strip() else None)
     )

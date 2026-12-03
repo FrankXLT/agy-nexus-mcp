@@ -26,6 +26,7 @@ from agy_nexus import (
     retirement as ret_mod,
     routing as routing_mod,
     search as search_mod,
+    session_leases,
     session_status as ss_mod,
     session_tree as st_mod,
     sessions as sess_mod,
@@ -168,7 +169,12 @@ def test_v406_all_tools_emit_reply_guidance_and_stay_under_wire_cap(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     """Verify every MCP tool embeds REPLY_PROMPT_GUIDANCE and lifecycle suggested_actions under <20 KB."""
-    brain_root, _bg, db_file, repo_dir, phrase, secret = _setup_sandbox(tmp_path, monkeypatch)
+    brain_root, bg_dir, db_file, repo_dir, phrase, secret = _setup_sandbox(tmp_path, monkeypatch)
+    pid = "demo-repo"
+    (tmp_path / "cfg" / "projects" / f"{pid}.json").write_text(
+        json.dumps({"id": pid, "name": "Demo Repo", "projectResources": {"resources": [{"folderUri": f"file://{repo_dir}"}]}}),
+        encoding="utf-8",
+    )
     cid_ship = "aaaa1111-2222-4333-8444-555566667777"
     cid_ret = "bbbb1111-2222-4333-8444-555566667777"
     cid_run = "cccc1111-2222-4333-8444-555566667777"
@@ -176,12 +182,12 @@ def test_v406_all_tools_emit_reply_guidance_and_stay_under_wire_cap(
         sdir = brain_root / cid
         (sdir / "scratch").mkdir(parents=True)
         (sdir / "task.md").write_text("# Task\n- [x] Verify chips\n", encoding="utf-8")
-        cfg.pin_session_context(cid, title=f"Session {cid[:4]}", project_name="Demo Repo", workspace=str(repo_dir), set_default=True)
+        cfg.pin_session_context(cid, title=f"Session {cid[:4]}", project_id=pid, project_name="Demo Repo", workspace=str(repo_dir), set_default=True)
     record_session_retirement(cid_ret, brain_dir=brain_root, final_commit_sha="deadbeef")
     con = sqlite3.connect(str(db_file))
     con.execute(
         "INSERT INTO conversation_summaries VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
-        (cid_run, "Running Chip Build", "", "", "CASCADE_RUN_STATUS_RUNNING", 42, "2026-11-23T18:00:00Z", 1, 0, json.dumps([f"file://{repo_dir}"]), ""),
+        (cid_run, "Running Chip Build", "", pid, "CASCADE_RUN_STATUS_RUNNING", 42, "2026-11-23T18:00:00Z", 1, 0, json.dumps([f"file://{repo_dir}"]), ""),
     )
     con.commit()
     con.close()
@@ -196,30 +202,43 @@ def test_v406_all_tools_emit_reply_guidance_and_stay_under_wire_cap(
     monkeypatch.setattr(tws_mod, "_host_git_inspect", lambda *a, **kw: {"workspace": str(repo_dir), "branch": "main", "status_short": "", "diff_stat": "", "diff": "", "untracked_files": []})
     monkeypatch.setattr(handoff_mod, "_post_bridge", lambda _p: {"ok": True, "conversation_id": cid_ship})
 
+    toks = {
+        cid: session_leases.issue_session_lease(
+            bg_dir, project_id=pid, session_id=cid, project_name="Demo Repo", scope="read_handoff",
+        )["token"]
+        for cid in (cid_ship, cid_ret, cid_run)
+    }
+    tok = toks[cid_ship]
+
     app = build_nexus_http_app(secret, cfg.get_polyglot_mcp_token(secret), cfg.get_praxis_mcp_token(secret))
     with TestClient(app) as client:
+        _, legacy_pay = _call_mcp(client, secret, 1, "unlock_sessions", {"spoken_passphrase": phrase})
+        assert legacy_pay["ok"] is False and legacy_pay["status"] == "LEASE_REQUIRED"
+
         for req_i, (tname, targs) in enumerate((
-            ("unlock_sessions", {"spoken_passphrase": phrase}),
-            ("list_saved_sessions", {"spoken_passphrase": phrase}),
-            ("ask_workspace_readonly", {"question": "Read app.py", "file_subpath": "app.py", "workspace": str(repo_dir)}),
-            ("inspect_git_diff", {"workspace_override": str(repo_dir)}),
-            ("inspect_git_diff", {"workspace_override": "ALL"}),
-            ("inspect_visual_artifacts", {"targets": "#01", "session_identifier": cid_ship}),
-            ("get_session_tree", {"include_stats": False}),
-            ("get_session_tree", {"include_stats": True}),
-            ("list_models_and_agents", {"include_skills": False, "include_rules": False, "style": "json"}),
-            ("list_models_and_agents", {"include_skills": False, "include_rules": False, "style": "ascii"}),
-            ("manage_background_run", {"action": "tree"}),
-            ("manage_background_run", {"action": "stats"}),
-            ("manage_background_run", {"action": "telemetry"}),
-            ("manage_background_run", {"action": "models", "style": "ascii"}),
-            ("manage_background_run", {"action": "status"}),
-            ("manage_background_run", {"action": "tail"}),
-        ), 1):
+            ("unlock_sessions", {"lease_token": tok}),
+            ("list_saved_sessions", {"lease_token": tok}),
+            ("ask_workspace_readonly", {"question": "Read app.py", "file_subpath": "app.py", "workspace": str(repo_dir), "lease_token": tok}),
+            ("inspect_git_diff", {"workspace_override": str(repo_dir), "lease_token": tok}),
+            ("inspect_visual_artifacts", {"targets": "#01", "session_identifier": cid_ship, "lease_token": tok}),
+            ("get_session_tree", {"include_stats": False, "lease_token": tok}),
+            ("get_session_tree", {"include_stats": True, "lease_token": tok}),
+            ("list_models_and_agents", {"include_skills": False, "include_rules": False, "style": "json", "lease_token": tok}),
+            ("list_models_and_agents", {"include_skills": False, "include_rules": False, "style": "ascii", "lease_token": tok}),
+            ("manage_background_run", {"action": "tree", "lease_token": tok}),
+            ("manage_background_run", {"action": "stats", "lease_token": tok}),
+            ("manage_background_run", {"action": "telemetry", "lease_token": tok}),
+            ("manage_background_run", {"action": "models", "style": "ascii", "lease_token": tok}),
+            ("manage_background_run", {"action": "status", "lease_token": tok}),
+            ("manage_background_run", {"action": "tail", "lease_token": tok}),
+        ), 2):
             _, pay = _call_mcp(client, secret, req_i, tname, targs)
             assert cfg.REPLY_PROMPT_GUIDANCE in pay["assistant_guidance"], f"{tname} missing REPLY_PROMPT_GUIDANCE"
 
-        _, stop_pay = _call_mcp(client, secret, 30, "manage_background_run", {"action": "stop"})
+        _, all_git_pay = _call_mcp(client, secret, 29, "inspect_git_diff", {"workspace_override": "ALL", "lease_token": tok})
+        assert all_git_pay["ok"] is False and all_git_pay["status"] == "LEASE_SCOPE_MISMATCH"
+
+        _, stop_pay = _call_mcp(client, secret, 30, "manage_background_run", {"action": "stop", "lease_token": tok})
         assert "STOP AND REPLY TO USER NOW" in stop_pay["assistant_guidance"]
 
         for req_i, (cid_t, exp_phase, exp_tag) in enumerate((
@@ -227,14 +246,14 @@ def test_v406_all_tools_emit_reply_guidance_and_stay_under_wire_cap(
             (cid_ship, "ready_to_ship", "ElicitationsGroup"),
             (cid_ret, "retired", "ElicitationsGroup"),
         ), 31):
-            _, loaded = _call_mcp(client, secret, req_i, "load_session_into_gemini", {"session_identifier": cid_t})
+            _, loaded = _call_mcp(client, secret, req_i, "load_session_into_gemini", {"session_identifier": cid_t, "lease_token": toks[cid_t]})
             assert cfg.REPLY_PROMPT_GUIDANCE in loaded["assistant_guidance"]
             assert loaded["suggested_actions"]["phase"] == exp_phase
             assert ET.fromstring(loaded["suggested_actions"]["followup_xml"]).tag == exp_tag
 
         _, staged = _call_mcp(client, secret, 35, "send_handoff_and_resume", {
             "research_markdown": "# User Goal\nVerify 1-tap chips.\n\n# Workflow & Why It Matters\nKeep chips clickable.",
-            "workspace_path": str(repo_dir), "resume_headless": False,
+            "workspace_path": str(repo_dir), "resume_headless": False, "lease_token": tok,
         })
         assert cfg.REPLY_PROMPT_GUIDANCE in staged["assistant_guidance"]
         assert "Do you understand the risk" not in staged["assistant_guidance"]
@@ -245,7 +264,7 @@ def test_v406_all_tools_emit_reply_guidance_and_stay_under_wire_cap(
 
         _, resumed = _call_mcp(client, secret, 36, "send_handoff_and_resume", {
             "research_markdown": "# User Goal\nRun chip verification.",
-            "session_identifier": cid_ship, "workspace_path": str(repo_dir), "resume_headless": True,
+            "session_identifier": cid_ship, "workspace_path": str(repo_dir), "resume_headless": True, "lease_token": tok,
         })
         assert cfg.REPLY_PROMPT_GUIDANCE in resumed["assistant_guidance"]
         assert resumed["handoff_id"] in resumed["suggested_actions"]["followup_xml"]
@@ -255,7 +274,7 @@ def test_v406_all_tools_emit_reply_guidance_and_stay_under_wire_cap(
         monkeypatch.setattr(handoff_mod, "_post_bridge", lambda _p: {"ok": False, "error": "offline"})
         _, failed_res = _call_mcp(client, secret, 37, "send_handoff_and_resume", {
             "research_markdown": "# User Goal\nVerify offline fallback chip.",
-            "session_identifier": cid_ship, "workspace_path": str(repo_dir), "resume_headless": True, "force_interrupt": True,
+            "session_identifier": cid_ship, "workspace_path": str(repo_dir), "resume_headless": True, "force_interrupt": True, "lease_token": tok,
         })
         assert failed_res["suggested_actions"]["phase"] == "ready_to_run"
         assert failed_res["handoff_id"] in failed_res["suggested_actions"]["followup_xml"]
@@ -263,16 +282,16 @@ def test_v406_all_tools_emit_reply_guidance_and_stay_under_wire_cap(
 
 
 def test_v406_version_docs_and_modular_line_budgets() -> None:
-    """Verify 4.9.2 version parity, preserved WORKFLOWS 1-6, and strict <=500L / <=220L budgets."""
-    assert agy_nexus.__version__ == "4.9.2"
-    assert 'version = "4.9.2"' in (REPO_ROOT / "pyproject.toml").read_text(encoding="utf-8")
-    assert "## [4.9.2]" in (REPO_ROOT / "CHANGELOG.md").read_text(encoding="utf-8").splitlines()[6]
+    """Verify 4.9.3 version parity, preserved WORKFLOWS 1-6, and strict <=500L / <=220L budgets."""
+    assert agy_nexus.__version__ == "4.9.3"
+    assert 'version = "4.9.3"' in (REPO_ROOT / "pyproject.toml").read_text(encoding="utf-8")
+    assert "## [4.9.3]" in (REPO_ROOT / "CHANGELOG.md").read_text(encoding="utf-8").splitlines()[6]
     wf_txt = (REPO_ROOT / "docs" / "WORKFLOWS.md").read_text(encoding="utf-8")
     for n in range(1, 7):
         assert f"## Workflow {n}:" in wf_txt
     assert "v4.1.0" in wf_txt and "@Agy Nexus Mcp" in wf_txt and "<FollowUp" in wf_txt
     assert (REPO_ROOT / "web" / "index.html").read_text(encoding="utf-8") == (REPO_ROOT / "web" / "v9" / "index.html").read_text(encoding="utf-8")
-    assert 'CACHE_NAME = "agy-nexus-v4.9.2"' in (REPO_ROOT / "web" / "sw.js").read_text(encoding="utf-8")
+    assert 'CACHE_NAME = "agy-nexus-v4.9.3"' in (REPO_ROOT / "web" / "sw.js").read_text(encoding="utf-8")
 
     budgets = {
         "retirement.py": 220, "handoff.py": 500, "run_advisor.py": 500, "tools_media.py": 500,

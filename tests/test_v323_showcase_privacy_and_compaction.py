@@ -20,6 +20,7 @@ from starlette.testclient import TestClient
 import agy_nexus.config as cfg
 import agy_nexus.media as media_mod
 import agy_nexus.media_discovery as mdisc_mod
+import agy_nexus.session_leases as session_leases
 import agy_nexus.sessions as sess_mod
 import agy_nexus.tools_session as ts_mod
 import agy_nexus.workspace as ws_mod
@@ -173,7 +174,7 @@ def test_v323_showcase_asset_parity_readme_and_modular_budgets() -> None:
 
     sw_js = (WEB_DIR / "sw.js").read_text(encoding="utf-8")
     index_html = (WEB_DIR / "index.html").read_text(encoding="utf-8")
-    assert 'CACHE_NAME = "agy-nexus-v4.9.2"' in sw_js
+    assert 'CACHE_NAME = "agy-nexus-v4.9.3"' in sw_js
     assert "demo_snapshot.js" in PWA_ASSETS and "demo_snapshot.js" in sw_js and "/web/demo_snapshot.js" in index_html
     for thumb in DEMO_THUMBS:
         assert thumb in PWA_ASSETS and thumb in sw_js, f"Missing showcase thumb {thumb} from PWA/SW"
@@ -189,7 +190,7 @@ def test_v323_showcase_asset_parity_readme_and_modular_budgets() -> None:
     tree_block, default_block, quick_block = blocks[0], blocks[1], blocks[2]
     for q_ln in quick_block.splitlines():
         assert len(q_ln) <= 40, f"Quick ASCII line exceeded 40 chars ({len(q_ln)}): {q_ln}"
-    assert "v4.9.2" in tree_block and "v4.9.2" in default_block and "v4.9.2" in quick_block
+    assert "v4.9.3" in tree_block and "v4.9.3" in default_block and "v4.9.3" in quick_block
     assert "v3.1.0" not in tree_block + default_block + quick_block
     snap_chk = subprocess.run(["node", "--check", str(WEB_DIR / "demo_snapshot.js")], capture_output=True, text=True, check=False)
     assert snap_chk.returncode == 0, snap_chk.stderr
@@ -223,7 +224,21 @@ def test_v323_load_session_into_gemini_wire_under_20kb_with_6_media_links(
         )
     t_line = json.dumps({"step_index": 1, "type": "PLANNER_RESPONSE", "content": "Detailed reply. " * 220})
     (sess_dir / ".system_generated" / "logs" / "transcript_full.jsonl").write_text(t_line + "\n", encoding="utf-8")
-    sqlite3.connect(str(db_file)).close()
+    con = sqlite3.connect(str(db_file))
+    try:
+        con.execute(
+            "CREATE TABLE conversation_summaries ("
+            "conversation_id TEXT PRIMARY KEY, title TEXT, preview TEXT, step_count INTEGER, "
+            "last_modified_time TEXT, workspace_uris TEXT, status TEXT, not_fully_idle INTEGER, "
+            "killed INTEGER, parent_conversation_id TEXT, project_id TEXT)"
+        )
+        con.execute(
+            "INSERT INTO conversation_summaries VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
+            (cid, "Demo Showcase", "Demo Showcase", 12, "2026-12-03T12:00:00+00:00", json.dumps([f"file://{repo_dir}"]), "CASCADE_RUN_STATUS_IDLE", 0, 0, "", "proj-demo-showcase"),
+        )
+        con.commit()
+    finally:
+        con.close()
 
     for mod in (cfg, ts_mod, media_mod, mdisc_mod, sess_mod, ws_mod):
         for attr, val in (
@@ -232,28 +247,28 @@ def test_v323_load_session_into_gemini_wire_under_20kb_with_6_media_links(
         ):
             if hasattr(mod, attr):
                 monkeypatch.setattr(mod, attr, val)
+    for k in ("active_contexts", "session_workspace_map", "session_project_map", "session_title_map"):
+        monkeypatch.setitem(cfg.SESSION_STATE, k, {})
     monkeypatch.setattr(ts_mod, "_collect_git_summary", lambda wp: {"branch": "main", "untracked_files": [f"tmp/f_{i}.txt" for i in range(40)]})
     for mod in (cfg, media_mod):
         if hasattr(mod, "PUBLIC_BASE_URL"):
             monkeypatch.setattr(mod, "PUBLIC_BASE_URL", "https://nexus-gateway.example.invalid/mcp-showcase")
-    phrase = "canary test vault open"
-    monkeypatch.setattr(cfg, "PASS_HASH", cfg.normalize_phrase(phrase))
     secret = "v323_showcase_wire_test_secret_token_32"
+    monkeypatch.setattr(cfg, "PATH_SECRET", secret)
+    lease_tok = session_leases.issue_session_lease(
+        bg_dir, project_id="proj-demo-showcase", session_id=cid, project_name="demo-showcase", scope="read_only"
+    )["token"]
     app = build_nexus_http_app(secret, cfg.get_polyglot_mcp_token(secret), cfg.get_praxis_mcp_token(secret))
 
     with TestClient(app) as client:
-        r_unl = client.post(
-            f"/{secret}/mcp",
-            json={"jsonrpc": "2.0", "id": 1, "method": "tools/call", "params": {"name": "unlock_sessions", "arguments": {"spoken_passphrase": phrase}}},
-        )
-        assert r_unl.status_code == 200
         r_load = client.post(
             f"/{secret}/mcp",
-            json={"jsonrpc": "2.0", "id": 2, "method": "tools/call", "params": {"name": "load_session_into_gemini", "arguments": {"session_identifier": cid, "include_files": "sample_big.py"}}},
+            json={"jsonrpc": "2.0", "id": 2, "method": "tools/call", "params": {"name": "load_session_into_gemini", "arguments": {"session_identifier": cid, "include_files": "sample_big.py", "lease_token": lease_tok}}},
         )
         assert r_load.status_code == 200
         assert len(r_load.content) < 20_480, f"HTTP wire response exceeded 20 KB: {len(r_load.content)} bytes"
         payload = json.loads(r_load.json()["result"]["content"][0]["text"])
+        assert payload.get("ok") is True
         assert len(payload.get("visual_artifacts") or []) in (4, 6)
         assert all("/web/media/" in str(v.get("signed_url") or "") for v in payload["visual_artifacts"])
         assert all(len(str(v.get("signed_url") or "")) >= 120 for v in payload["visual_artifacts"])

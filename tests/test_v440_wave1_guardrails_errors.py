@@ -27,6 +27,7 @@ from agy_nexus import (  # noqa: E402
     model_pricing as mp,
     retirement as ret_mod,
     routing as routing_mod,
+    session_leases,
     session_tree as stree,
     stats as stats_mod,
     tools_praxis as tp,
@@ -110,8 +111,13 @@ def test_wave1_retire_on_create_new_and_praxis_guards_and_receipt(tmp_path: Path
             if hasattr(mod, attr):
                 monkeypatch.setattr(mod, attr, val)
 
-    phrase = "wave1 unlock"
-    monkeypatch.setattr(cfg, "PASS_HASH", cfg.normalize_phrase(phrase))
+    tok = session_leases.issue_session_lease(
+        bg_dir,
+        project_id="demo-wave",
+        project_name="demo-wave",
+        session_id=prior_cid,
+        scope="read_handoff",
+    )["token"]
     monkeypatch.setattr("agy_nexus.telemetry_scanner.get_live_quota_and_pool_status", lambda *a, **k: {"pools": {"google": {"bucket_weekly": {"remaining_pct": 85.0}}, "claude": {"bucket_weekly": {"remaining_pct": 70.0}}}})
 
     res = json.loads(handoff_mod.send_handoff_and_resume(
@@ -124,7 +130,7 @@ def test_wave1_retire_on_create_new_and_praxis_guards_and_receipt(tmp_path: Path
         workflow_ids="WF-01",
         workflow_delta="update_existing",
         user_terms="Run Advisor, Wave",
-        spoken_passphrase=phrase,
+        lease_token=tok,
     ))
     assert res["ok"] is True and res["wave_label"] == "Wave 2 of 2"
     assert res["retired_prior_session"] == prior_cid and not res.get("retire_after_closeout")

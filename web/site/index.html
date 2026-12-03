@@ -21,11 +21,11 @@
   <link rel="preconnect" href="https://fonts.googleapis.com" />
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
   <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&amp;family=JetBrains+Mono:ital,wght@0,400;0,500;0,600;0,700;1,400&amp;family=Newsreader:ital,opsz,wght@0,6..72,400;0,6..72,500;0,6..72,600;0,6..72,700;1,6..72,400&amp;display=swap" rel="stylesheet" referrerpolicy="no-referrer" />
-  <link rel="stylesheet" href="./v9/v9_layers.css?v=4.9.2" />
-  <link rel="stylesheet" href="./v9/vendor/quiet-ui-tokens.css?v=4.9.2" />
-  <link rel="stylesheet" href="./assets/oaw_topbar.css?v=4.9.2" />
-  <link rel="stylesheet" href="./assets/oaw_search.css?v=4.9.2" />
-  <link rel="stylesheet" href="./assets/site_shell.css?v=4.9.2" />
+  <link rel="stylesheet" href="./v9/v9_layers.css?v=4.9.3" />
+  <link rel="stylesheet" href="./v9/vendor/quiet-ui-tokens.css?v=4.9.3" />
+  <link rel="stylesheet" href="./assets/oaw_topbar.css?v=4.9.3" />
+  <link rel="stylesheet" href="./assets/oaw_search.css?v=4.9.3" />
+  <link rel="stylesheet" href="./assets/site_shell.css?v=4.9.3" />
 </head>
 <body>
   <a class="oaw-skip-link" href="#mainContent">Skip to content</a>
@@ -280,7 +280,7 @@
                 <svg width="16" height="16" viewBox="0 0 16 16" fill="none"><path d="M3 5l3 3-3 3M8 11h5" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" /></svg>
               </div>
               <h2 class="how-step-title">3 &mdash; Steer From Anywhere</h2>
-              <p class="how-step-desc">Unlock with Passkeys or a passphrase backed by a verified browser session cookie to open the <code>2-Pane Workspace</code>, <code>Relay</code>, and diffs with zero unlock-modal flash.</p>
+              <p class="how-step-desc">Sign in with WebAuthn Passkeys (or an approved-IP recovery password) backed by a verified browser cookie, and authorize per-chat <code>nxl_</code> leases via 4-character approval.</p>
             </div>
           </div>
 
@@ -293,7 +293,7 @@
               </div>
             </div>
             <div class="copy-box">
-              <pre tabindex="0"><code id="quickstart-cmd">docker run -i --rm ghcr.io/frankxlt/agy-nexus-mcp:4.9.2 --stdio</code></pre>
+              <pre tabindex="0"><code id="quickstart-cmd">docker run -i --rm ghcr.io/frankxlt/agy-nexus-mcp:4.9.3 --stdio</code></pre>
               <button type="button" class="copy-btn" command="--copy" commandfor="quickstart-cmd" aria-label="Copy container quickstart command">
                 <svg class="icon-copy" width="15" height="15" viewBox="0 0 16 16" fill="none" aria-hidden="true"><path d="M6.5 5H12a1.5 1.5 0 0 1 1.5 1.5v6A1.5 1.5 0 0 1 12 14H6.5A1.5 1.5 0 0 1 5 12.5v-6A1.5 1.5 0 0 1 6.5 5Z" stroke="currentColor" stroke-width="1.4" /><path d="M3 11V3.5A1.5 1.5 0 0 1 4.5 2H11" stroke="currentColor" stroke-width="1.4" stroke-linecap="round" /></svg>
                 <svg class="icon-check" width="15" height="15" viewBox="0 0 16 16" fill="none" aria-hidden="true"><path d="M3.5 8.5l3 3 6-7" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" /></svg>
@@ -315,15 +315,15 @@
 
       <section id="capabilities" class="site-section" aria-labelledby="payoffsTitle">
         <div class="section-header">
-          <span class="section-kicker">v4.9.2 Capabilities</span>
+          <span class="section-kicker">v4.9.3 Capabilities</span>
           <h2 id="payoffsTitle" class="section-title">Workstation control, live quota telemetry, and 28 MCP tools</h2>
           <p class="section-lead">Coordinate 15 remote Nexus and 13 local Praxis MCP tools across 13 subagent roles with live host quota polling, scoped Passkey sessions, and a responsive Studio.</p>
         </div>
         <div class="payoffs-grid">
           <article class="payoff-card">
             <div class="step-icon-tile" aria-hidden="true"><svg width="16" height="16" viewBox="0 0 16 16" fill="none"><rect x="3.5" y="7" width="9" height="6.5" rx="1.5" stroke="currentColor" stroke-width="1.5" /><path d="M5.5 7V5a2.5 2.5 0 0 1 5 0v2" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" /></svg></div>
-            <h3 class="card-title">Passkeys &amp; Zero-Flash Auth</h3>
-            <p class="card-body">Review diffs, logs, and captures from Gemini behind a <span class="bridge-term">Thirty-Minute Passphrase Lock</span>, one-tap Passkeys, scoped <code>nxl_</code> leases, and a verified browser session cookie with zero unlock-modal flash.</p>
+            <h3 class="card-title">Passkeys &amp; Lease-Only MCP</h3>
+            <p class="card-body">Review diffs, logs, and captures behind <span class="bridge-term">100% Lease-Only MCP</span> (4-character approved <code>nxl_</code> per-chat leases with configurable max duration &amp; idle timers), WebAuthn Passkeys, and an approved-IP recovery password.</p>
           </article>
           <article class="payoff-card">
             <div class="step-icon-tile" aria-hidden="true"><svg width="16" height="16" viewBox="0 0 16 16" fill="none"><circle cx="8" cy="8" r="5.5" stroke="currentColor" stroke-width="1.5" /><path d="M8 4.5v3.5l2.5 1.5" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" /></svg></div>
@@ -409,9 +409,9 @@
             <p class="card-body">Remote HTTPS traffic enters through <code>/{PATH_SECRET}/mcp</code> with <code>15</code> Nexus tools, while <code>13</code> Praxis tools serve local code indexing over LAN or <code>--stdio</code> with <code>403</code> proxy and origin guards.</p>
           </div>
           <div class="bridge-card">
-            <span class="bridge-term">Thirty-Minute Passphrase Lock</span>
-            <h3 class="card-title">Passkeys, Zero-Flash Auth &amp; private locks</h3>
-            <p class="card-body">Private lookups stay fail-closed behind <code>PASS_HASH</code> (<code>TTL_SECONDS=1800</code> default floor), one-tap WebAuthn Passkeys, scoped <code>nxl_</code> leases, and a verified browser session cookie with zero unlock-modal flash.</p>
+            <span class="bridge-term">100% Lease-Only MCP</span>
+            <h3 class="card-title">Passkeys, IP-gated recovery &amp; per-chat leases</h3>
+            <p class="card-body">Private MCP lookups require 4-character approved <code>nxl_</code> per-chat leases (<code>1h/4h/8h/12h</code> max, <code>15m/30m/1h/2h</code> idle revisit), while Studio uses WebAuthn Passkeys and restricts <code>AGY_RECOVERY_PASSWORD</code> strictly to <code>AGY_RECOVERY_ALLOWED_IPS</code>.</p>
           </div>
           <div class="bridge-card">
             <span class="bridge-term">Live Quota &amp; Burndown</span>
@@ -472,7 +472,7 @@
     </div>
   </footer>
 
-  <script src="./assets/oaw_search.js?v=4.9.2" defer></script>
-  <script src="./assets/site_shell.js?v=4.9.2" defer></script>
+  <script src="./assets/oaw_search.js?v=4.9.3" defer></script>
+  <script src="./assets/site_shell.js?v=4.9.3" defer></script>
 </body>
 </html>

@@ -21,6 +21,7 @@ from starlette.testclient import TestClient
 import agy_nexus
 import agy_nexus.config as cfg
 import agy_nexus.polyglot_index as pidx
+import agy_nexus.session_leases as session_leases
 from agy_nexus.handoff import send_handoff_and_resume
 from agy_nexus.handoff_templates import (
     resolve_effective_execution_mode,
@@ -45,18 +46,18 @@ WEB_DIR = PROJECT_ROOT / "web"
 
 
 def test_v323_version_docs_and_modular_hygiene() -> None:
-    """Verify v4.9.2 across package, docs, PWA shell, and strict <=500L/<=100L function budgets."""
-    assert agy_nexus.__version__ == "4.9.2"
-    assert 'version = "4.9.2"' in (PROJECT_ROOT / "pyproject.toml").read_text(encoding="utf-8")
-    assert "## [4.9.2]" in (PROJECT_ROOT / "CHANGELOG.md").read_text(encoding="utf-8")
+    """Verify v4.9.3 across package, docs, PWA shell, and strict <=500L/<=100L function budgets."""
+    assert agy_nexus.__version__ == "4.9.3"
+    assert 'version = "4.9.3"' in (PROJECT_ROOT / "pyproject.toml").read_text(encoding="utf-8")
+    assert "## [4.9.3]" in (PROJECT_ROOT / "CHANGELOG.md").read_text(encoding="utf-8")
 
     wf_doc = (PROJECT_ROOT / "docs" / "WORKFLOWS.md").read_text(encoding="utf-8")
     assert "Surgical Fast-Path" in wf_doc and "17.5 KB" in wf_doc
 
     sw_js = (WEB_DIR / "sw.js").read_text(encoding="utf-8")
     html = (WEB_DIR / "index.html").read_text(encoding="utf-8")
-    assert 'CACHE_NAME = "agy-nexus-v4.9.2"' in sw_js
-    assert "?v=4.9.2" in html and 'id="v9AppShell"' in html
+    assert 'CACHE_NAME = "agy-nexus-v4.9.3"' in sw_js
+    assert "?v=4.9.3" in html and 'id="v9AppShell"' in html
 
     checked_modules = (
         "handoff_templates.py", "handoff.py", "polyglot_index.py", "telemetry_scanner.py",
@@ -164,14 +165,21 @@ def test_v323_surgical_fastpath_vs_full_dual_review(
     monkeypatch.setattr(cfg, "AGY_WORKSPACE_DIR", tmp_path)
     monkeypatch.setattr(cfg, "AGY_PROJECTS_DIR", tmp_path / "projects")
     monkeypatch.setattr(cfg, "AGY_GITLAB_DIR", tmp_path / "projects")
-    monkeypatch.setattr("agy_nexus.handoff.is_unlocked", lambda p="": True)
     monkeypatch.setattr("agy_nexus.workspace.get_workspace_pillar_roots", lambda: [tmp_path / "projects"])
+    tok = session_leases.issue_session_lease(
+        bg_dir,
+        project_id="demo-ui",
+        session_id="00000000-0000-4000-8000-000000000001",
+        project_name="demo-ui",
+        scope="read_handoff",
+    )["token"]
 
     fast_res = json.loads(send_handoff_and_resume(
         research_markdown="# User Goal\nFix mobile card margin in web/styles.css.",
         handoff_mode="bug_or_visual_fix",
         workspace_path=str(ws_repo),
         resume_headless=False,
+        lease_token=tok,
     ))
     assert fast_res["execution_mode"] == "fast"
     fast_md = Path(fast_res["handoff_file"]).read_text(encoding="utf-8")
@@ -184,6 +192,7 @@ def test_v323_surgical_fastpath_vs_full_dual_review(
         execution_mode="fast",
         workspace_path=str(ws_repo),
         resume_headless=False,
+        lease_token=tok,
     ))
     sec_md = Path(sec_res["handoff_file"]).read_text(encoding="utf-8")
     assert "Mandatory 4-Step Execution Lifecycle" in sec_md
@@ -233,17 +242,29 @@ def test_v323_state_isolation_slot_pruning_and_tree_cap(
             "workspace_uris": [str(real_ws)] * 4, "last_used_at": time.time() - idx,
         }
     monkeypatch.setattr(cfg, "AGY_BRAIN_DIR", brain_dir)
+    monkeypatch.setattr(cfg, "AGY_BG_DIR", bg_dir)
     monkeypatch.setattr(cfg, "AGY_DB_FILE", db_file)
     rt = get_routing_telemetry()
     assert len(rt["slots"]) == 8
     assert all("workspace_uris" not in s for s in rt["slots"])
 
     huge_tree = "\n".join(f"  ├─ [#{i}] Long session title entry {'x' * 70}" for i in range(250))
-    monkeypatch.setattr("agy_nexus.tools_ops.is_unlocked", lambda p="": True)
+    tok = session_leases.issue_session_lease(
+        bg_dir,
+        project_id="demo-proj",
+        session_id=real_cid,
+        project_name="demo-proj",
+        scope="read_handoff",
+    )["token"]
+    demo_sessions = [
+        {"index": str(i + 1), "conversation_id": real_cid, "title": f"Session {i} {'x' * 70}", "project_id": "demo-proj", "workspace_path": str(real_ws), "step_count": 10}
+        for i in range(120)
+    ]
     monkeypatch.setattr(
         "agy_nexus.tools_ops.build_project_session_tree",
         lambda **kw: {
-            "projects_count": 10, "sessions_count": 250, "projects": [{"id": i, "blob": "y" * 600} for i in range(10)],
+            "projects_count": 1, "sessions_count": 120,
+            "projects": [{"project_id": "demo-proj", "project_name": "demo-proj", "workspaces": [str(real_ws)], "staged_handoffs": [], "sessions": demo_sessions}],
             "routing_telemetry": rt, "backup_321": {"ok": True}, "ascii_tree": huge_tree,
         },
     )
@@ -256,7 +277,7 @@ def test_v323_state_isolation_slot_pruning_and_tree_cap(
             "quota_and_pools": {"recent_quota_events": list(range(10))},
         },
     )
-    out_raw = get_session_tree(include_stats=True)
+    out_raw = get_session_tree(include_stats=True, lease_token=tok)
     assert len(out_raw.encode("utf-8")) <= 17500
     parsed_tree = json.loads(out_raw)
     assert "projects" not in parsed_tree
@@ -346,14 +367,21 @@ def test_v323_security_classifier_negation_and_resume_staged_mode(
     monkeypatch.setattr(cfg, "AGY_WORKSPACE_DIR", tmp_path)
     monkeypatch.setattr(cfg, "AGY_PROJECTS_DIR", tmp_path / "projects")
     monkeypatch.setattr(cfg, "AGY_GITLAB_DIR", tmp_path / "projects")
-    monkeypatch.setattr("agy_nexus.handoff.is_unlocked", lambda p="": True)
     monkeypatch.setattr("agy_nexus.workspace.get_workspace_pillar_roots", lambda: [tmp_path / "projects"])
+    tok = session_leases.issue_session_lease(
+        bg_dir,
+        project_id="demo-ui",
+        session_id="00000000-0000-4000-8000-000000000002",
+        project_name="demo-ui",
+        scope="read_handoff",
+    )["token"]
 
     staged = json.loads(send_handoff_and_resume(
         research_markdown="# User Goal\nFix button alignment in web/app.js.",
         handoff_mode="bug_or_visual_fix",
         workspace_path=str(ws_repo),
         resume_headless=False,
+        lease_token=tok,
     ))
     assert staged["execution_mode"] == "fast"
     captured_bridge: list[dict[str, object]] = []
@@ -362,6 +390,7 @@ def test_v323_security_classifier_negation_and_resume_staged_mode(
         research_markdown="RESUME_STAGED",
         handoff_id=staged["handoff_id"],
         resume_headless=True,
+        lease_token=tok,
     ))
     assert resumed["execution_mode"] == "fast"
     assert captured_bridge and "Surgical Fast-Path Lifecycle" in str(captured_bridge[0].get("prompt", ""))

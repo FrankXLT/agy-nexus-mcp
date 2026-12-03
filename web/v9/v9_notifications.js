@@ -114,6 +114,7 @@
       request_id: rid, match_code: String(d.match_code || "----"), status: "PENDING",
       caller_project: String(d.caller_project || ""), project_id: String(d.project_id || ""), project_name: String(d.project_name || ""),
       session_id: String(d.session_id || ""), short_session_id: String(d.short_session_id || ""), session_title: String(d.session_title || ""),
+      chat_label: String(d.chat_label || ""), scope: String(d.scope || "read_only"),
       reason: String(d.reason || ""), expires_at: Number(d.expires_at || 0),
       remaining_s: Math.max(0, Math.round(Number(d.expires_at || 0) - Date.now() / 1000)),
     };
@@ -188,7 +189,11 @@
     dlg.querySelectorAll?.("[data-v9-lease-action]")?.forEach((btn) => btn.addEventListener("click", () => respondToActiveLease(btn.getAttribute("data-v9-lease-action"), Number(btn.getAttribute("data-v9-lease-hours") || 4))));
   }
 
-  const setModalButtonsDisabled = (disabled) => getEl("v9LeaseApprovalDialog")?.querySelectorAll?.("[data-v9-lease-action]")?.forEach((b) => { b.disabled = Boolean(disabled); });
+  const setModalButtonsDisabled = (disabled) => {
+    const off = Boolean(disabled);
+    getEl("v9LeaseApprovalDialog")?.querySelectorAll?.("[data-v9-lease-action]")?.forEach((b) => { b.disabled = off; });
+    const scopeEl = getEl("v9ApprovalScopeSelect"); if (scopeEl) scopeEl.disabled = off;
+  };
 
   function openApprovalModal(req, forceOpen = false) {
     if (!req || !req.request_id || !isLiveUnlocked()) return;
@@ -199,11 +204,13 @@
     bindApprovalModalEvents(); activeModalReqId = rid;
     const remSec = Number.isFinite(Number(req.remaining_s)) && Number(req.remaining_s) > 0 ? Number(req.remaining_s) : Math.max(0, Math.round(Number(req.expires_at || 0) - Date.now() / 1000));
     modalExpiryAtMs = Date.now() + remSec * 1000;
-    const codeEl = getEl("v9ApprovalMatchCode"), projEl = getEl("v9ApprovalProject"), sessEl = getEl("v9ApprovalSession"), reasonEl = getEl("v9ApprovalReason"), statusEl = getEl("v9ApprovalStatus");
+    const codeEl = getEl("v9ApprovalMatchCode"), projEl = getEl("v9ApprovalProject"), sessEl = getEl("v9ApprovalSession"), reasonEl = getEl("v9ApprovalReason"), statusEl = getEl("v9ApprovalStatus"), chatEl = getEl("v9ApprovalChatLabel"), scopeEl = getEl("v9ApprovalScopeSelect");
     if (codeEl) codeEl.textContent = String(req.match_code || "----");
     const tp = String(req.project_name || req.project_id || "").trim(), cp = String(req.caller_project || "").trim();
     if (projEl) projEl.textContent = cp && tp && cp !== tp ? `${cp} -> ${tp}` : (tp || cp || "Unknown");
     if (sessEl) sessEl.textContent = String(req.session_title || req.short_session_id || req.session_id || "Unknown");
+    if (chatEl) chatEl.textContent = String(req.chat_label || req.caller_project || req.short_session_id || "Chat");
+    if (scopeEl) scopeEl.value = String(req.scope || "read_only") === "read_handoff" ? "read_handoff" : "read_only";
     if (reasonEl) reasonEl.textContent = String(req.reason || "No reason provided");
     if (statusEl) { statusEl.textContent = ""; statusEl.classList?.add?.("hidden"); }
     setModalButtonsDisabled(false); updateModalCountdown();
@@ -222,14 +229,16 @@
   async function respondToActiveLease(action, durationHours) {
     const V9 = getV9(), rid = activeModalReqId;
     if (!rid || modalBusy || !isLiveUnlocked()) return;
+    const scope = String(getEl("v9ApprovalScopeSelect")?.value || "read_only");
     modalBusy = true; setModalButtonsDisabled(true);
     const statusEl = getEl("v9ApprovalStatus"); if (statusEl) { statusEl.textContent = ""; statusEl.classList?.add?.("hidden"); }
     try {
-      const body = action === "approve" ? { action: "approve", duration_hours: Number(durationHours || 4) } : { action: "deny" };
+      const body = action === "approve" ? { action: "approve", duration_hours: Number(durationHours || 4), scope } : { action: "deny" };
       const res = await postJson(`/web/api/leases/requests/${encodeURIComponent(rid)}/respond`, body);
       removeResolvedRequest(rid); closeApprovalModal(false);
       (V9.Passkeys?.refresh || V9.Passkeys?.syncSettingsSection)?.();
-      V9.showToast?.(action === "approve" ? `Approved ${body.duration_hours}h scoped lease` : "Denied remote lease request");
+      const scopeLabel = scope === "read_handoff" ? "Read + Handoff" : "Read-Only";
+      V9.showToast?.(action === "approve" ? `Approved ${body.duration_hours}h ${scopeLabel} lease` : "Denied remote lease request");
       return res;
     } catch (err) {
       const msg = (err && err.message) || "Failed to respond to lease request.";

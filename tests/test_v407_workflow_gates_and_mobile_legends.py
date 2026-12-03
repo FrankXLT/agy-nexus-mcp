@@ -29,6 +29,7 @@ from agy_nexus import (
     retirement as ret_mod,
     routing as routing_mod,
     search as search_mod,
+    session_leases,
     session_status as ss_mod,
     session_tree as st_mod,
     sessions as sess_mod,
@@ -114,22 +115,31 @@ def test_v407_workflows_doc_glossary_structure_and_wire_readin(tmp_path: Path, m
         assert f"WF-{n:02d}" in wire
 
     # Live read-in tools expose READY vs MISSING_BASELINE accurately
-    brain_root, _bg, proj_dir, _db, phrase, secret = _setup_sandbox(tmp_path, monkeypatch)
+    brain_root, bg_dir, proj_dir, _db, phrase, secret = _setup_sandbox(tmp_path, monkeypatch)
     brown_repo = proj_dir / "brownfield-app"
     brown_repo.mkdir(parents=True)
     (brown_repo / "README.md").write_text("# Brownfield App\n## Workflows\n### Deploy Flow\nRun deploy.\n", encoding="utf-8")
+    (tmp_path / "cfg" / "projects" / "brownfield-app.json").write_text(
+        json.dumps({"id": "brownfield-app", "name": "Brownfield App", "projectResources": {"resources": [{"folderUri": f"file://{brown_repo}"}]}}),
+        encoding="utf-8",
+    )
     cid_b = "12121212-3434-4567-89ab-0123456789cd"
     (brain_root / cid_b / "scratch").mkdir(parents=True)
-    cfg.pin_session_context(cid_b, title="Brownfield Inspect", project_name="Brownfield App", workspace=str(brown_repo), set_default=True)
+    cfg.pin_session_context(cid_b, title="Brownfield Inspect", project_id="brownfield-app", project_name="Brownfield App", workspace=str(brown_repo), set_default=True)
     monkeypatch.setattr(tsession_mod, "_collect_git_summary", lambda _p: {"branch": "main", "status_short": ""})
+    tok_b = session_leases.issue_session_lease(
+        bg_dir, project_id="brownfield-app", session_id=cid_b, project_name="Brownfield App", scope="read_handoff",
+    )["token"]
 
     app = build_nexus_http_app(secret, cfg.get_polyglot_mcp_token(secret), cfg.get_praxis_mcp_token(secret))
     with TestClient(app) as client:
-        _mcp_call(client, secret, 1, "unlock_sessions", {"spoken_passphrase": phrase})
-        loaded = _mcp_call(client, secret, 2, "load_session_into_gemini", {"session_identifier": cid_b})
+        denied = _mcp_call(client, secret, 1, "unlock_sessions", {"spoken_passphrase": phrase})
+        assert denied["ok"] is False and denied["status"] == "LEASE_REQUIRED"
+        _mcp_call(client, secret, 2, "unlock_sessions", {"lease_token": tok_b})
+        loaded = _mcp_call(client, secret, 3, "load_session_into_gemini", {"session_identifier": cid_b, "lease_token": tok_b})
         assert loaded["project_workflows"]["workflow_status"] == "MISSING_BASELINE"
-        baseline_resp = _mcp_call(client, secret, 3, "ask_workspace_readonly", {
-            "question": "Check workflow baseline", "file_subpath": "workflow:baseline", "workspace": str(brown_repo),
+        baseline_resp = _mcp_call(client, secret, 4, "ask_workspace_readonly", {
+            "question": "Check workflow baseline", "file_subpath": "workflow:baseline", "workspace": str(brown_repo), "lease_token": tok_b,
         })
         txt = json.dumps(baseline_resp)
         assert "MISSING_BASELINE" in txt
@@ -137,7 +147,7 @@ def test_v407_workflows_doc_glossary_structure_and_wire_readin(tmp_path: Path, m
         # Now copy real docs/WORKFLOWS.md into brown_repo and confirm READY index returns all WF-01..WF-11
         (brown_repo / "docs").mkdir()
         shutil.copy2(REPO_ROOT / "docs" / "WORKFLOWS.md", brown_repo / "docs" / "WORKFLOWS.md")
-        loaded_ready = _mcp_call(client, secret, 4, "load_session_into_gemini", {"session_identifier": cid_b})
+        loaded_ready = _mcp_call(client, secret, 5, "load_session_into_gemini", {"session_identifier": cid_b, "lease_token": tok_b})
         assert loaded_ready["project_workflows"]["workflow_status"] == "READY"
         assert len(loaded_ready["project_workflows"]["workflows"]) == 11
         assert len(loaded_ready["project_workflows"]["common_terms"]) >= 4
@@ -165,16 +175,26 @@ def test_v407_four_workflow_gates_non_bypass_and_praxis_completion(
         "project_id": p.get("project_id") or "mock-pid", "project_name": p.get("project_name", "Mock"),
     })
 
+    tok_gf = session_leases.issue_session_lease(
+        bg_dir, project_id="fresh-gf", project_name="Fresh GF", session_id="11111111-2222-4333-8444-555566667777", scope="read_handoff",
+    )["token"]
+    tok_brown = session_leases.issue_session_lease(
+        bg_dir, project_id="brown-missing", project_name="brown-missing", session_id="22222222-2222-4333-8444-555566667777", scope="read_handoff",
+    )["token"]
+    tok_ready = session_leases.issue_session_lease(
+        bg_dir, project_id="ready-app", project_name="ready-app", session_id="33333333-2222-4333-8444-555566667777", scope="read_handoff",
+    )["token"]
+
     app = build_nexus_http_app(secret, cfg.get_polyglot_mcp_token(secret), cfg.get_praxis_mcp_token(secret))
     with TestClient(app) as client:
-        _mcp_call(client, secret, 10, "unlock_sessions", {"spoken_passphrase": phrase})
+        _mcp_call(client, secret, 10, "unlock_sessions", {"lease_token": tok_gf})
 
         # Gate 1: Greenfield new_project rejected cleanly until Who & Goal + Common Terms + >=2 WF-XX flows exist
         gf_path = str(proj_dir / "fresh-gf")
         g1_block = _mcp_call(client, secret, 11, "send_handoff_and_resume", {
             "research_markdown": "Build a quick todo tracker app.",
             "handoff_mode": "new_project", "create_new_project": True,
-            "workspace_path": "projects/fresh-gf", "project_name": "Fresh GF", "resume_headless": False,
+            "workspace_path": "projects/fresh-gf", "project_name": "Fresh GF", "resume_headless": False, "lease_token": tok_gf,
         })
         assert g1_block["ok"] is False and g1_block["status"] == "NEEDS_WORKFLOW_SPEC"
         assert not Path(gf_path).exists()
@@ -189,14 +209,14 @@ def test_v407_four_workflow_gates_non_bypass_and_praxis_completion(
                 "## WF-02 — Daily Review\nUser expects completed items archived on tap.\n"
             ),
             "handoff_mode": "new_project", "create_new_project": True,
-            "workspace_path": "projects/fresh-gf", "project_name": "Fresh GF", "resume_headless": False,
+            "workspace_path": "projects/fresh-gf", "project_name": "Fresh GF", "resume_headless": False, "lease_token": tok_gf,
         })
         assert g1_ok["ok"] is True and g1_ok["workflow_delta"] == "bootstrap"
 
         # Gate 2: Brownfield repo missing docs/WORKFLOWS.md rejects until workflow_delta='bootstrap'
         g2_block = _mcp_call(client, secret, 13, "send_handoff_and_resume", {
             "research_markdown": "# User Goal\nThe user wants faster search.\n\n## Workflow\nUser taps search bar and sees instant hits.",
-            "handoff_mode": "feature_update", "workspace_path": str(brown_repo), "resume_headless": False,
+            "handoff_mode": "feature_update", "workspace_path": str(brown_repo), "resume_headless": False, "lease_token": tok_brown,
         })
         assert g2_block["ok"] is False and g2_block["status"] == "WORKFLOW_BOOTSTRAP_REQUIRED"
 
@@ -207,7 +227,7 @@ def test_v407_four_workflow_gates_non_bypass_and_praxis_completion(
                 "## WF-01 — Search Flow\nUser taps Search and sees Result Card results."
             ),
             "handoff_mode": "feature_update", "workflow_delta": "bootstrap", "workflow_ids": "WF-01",
-            "user_terms": "Result Card = match row", "workspace_path": str(brown_repo), "resume_headless": False,
+            "user_terms": "Result Card = match row", "workspace_path": str(brown_repo), "resume_headless": False, "lease_token": tok_brown,
         })
         assert g2_boot["ok"] is True and g2_boot["workflow_delta"] == "bootstrap"
         boot_hid = g2_boot["handoff_id"]
@@ -217,7 +237,7 @@ def test_v407_four_workflow_gates_non_bypass_and_praxis_completion(
             "research_markdown": "Modify src/routes.py lines 40-55 and styles.css line 10.",
             "handoff_mode": "feature_update", "allow_chained_publish": True,
             "workflow_ids": "WF-03", "workflow_delta": "unchanged",
-            "workspace_path": str(ready_repo), "resume_headless": False,
+            "workspace_path": str(ready_repo), "resume_headless": False, "lease_token": tok_ready,
         })
         assert g3_dump["ok"] is False and g3_dump["status"] == "HANDOFF_REJECTED_PLAIN_LANGUAGE"
 
@@ -225,7 +245,7 @@ def test_v407_four_workflow_gates_non_bypass_and_praxis_completion(
         g3_bad_id = _mcp_call(client, secret, 16, "send_handoff_and_resume", {
             "research_markdown": "# User Goal\nThe user wants crisp chart buttons.\n\n## Workflow\nUser taps chart legend and sees toggle.",
             "handoff_mode": "bug_or_visual_fix", "allow_chained_publish": True,
-            "workflow_ids": "WF-99", "workspace_path": str(ready_repo), "resume_headless": False,
+            "workflow_ids": "WF-99", "workspace_path": str(ready_repo), "resume_headless": False, "lease_token": tok_ready,
         })
         assert g3_bad_id["ok"] is False and g3_bad_id["status"] == "HANDOFF_REJECTED_PLAIN_LANGUAGE"
 
@@ -237,7 +257,7 @@ def test_v407_four_workflow_gates_non_bypass_and_praxis_completion(
             ),
             "handoff_mode": "bug_or_visual_fix", "allow_chained_publish": True,
             "workflow_ids": "WF-03", "user_terms": "Topbar Row = sticky nav strip",
-            "workspace_path": str(ready_repo), "resume_headless": False,
+            "workspace_path": str(ready_repo), "resume_headless": False, "lease_token": tok_ready,
         })
         assert g4_ok["ok"] is True
         assert g4_ok["workflow_delta"] == "update_existing"
@@ -251,7 +271,7 @@ def test_v407_four_workflow_gates_non_bypass_and_praxis_completion(
         rc_ok = _mcp_call(client, secret, 18, "send_handoff_and_resume", {
             "research_markdown": "Commit, tag, push v4.0.7.",
             "handoff_mode": "release_closeout", "allow_chained_publish": True,
-            "workspace_path": str(ready_repo), "resume_headless": False,
+            "workspace_path": str(ready_repo), "resume_headless": False, "lease_token": tok_ready,
         })
         assert rc_ok["ok"] is True
 
@@ -454,13 +474,23 @@ def test_v407_opt_in_gemini_vm_visual_audit_and_sentinel_hardening(tmp_path: Pat
 
     # inspect_visual_artifacts response includes suggested_actions + visual_inspection_hint
     brain_dir = tmp_path / "brain"
+    bg_dir = tmp_path / "bg"
+    vis_ws = tmp_path / "vis_ws"
+    bg_dir.mkdir(parents=True, exist_ok=True)
+    vis_ws.mkdir(parents=True, exist_ok=True)
     up_dir = brain_dir / cid / "scratch" / "uploads_20261123_120000"
     up_dir.mkdir(parents=True)
     PilImage.new("RGB", (64, 64), (30, 80, 140)).save(up_dir / "shot.png", format="PNG")
+    monkeypatch.setattr(cfg, "AGY_BG_DIR", bg_dir)
     monkeypatch.setattr(cfg, "AGY_BRAIN_DIR", brain_dir)
+    monkeypatch.setattr(cfg, "AGY_DB_FILE", tmp_path / "state.vscdb")
+    monkeypatch.setattr(cfg, "AGY_CONFIG_DIR", tmp_path / "cfg")
     monkeypatch.setattr(tmedia_mod, "AGY_BRAIN_DIR", brain_dir)
-    monkeypatch.setattr(tmedia_mod, "is_unlocked", lambda p="": True)
-    blocks = tmedia_mod.inspect_visual_artifacts(targets="#01", session_identifier=cid, include_thumbnails=False)
+    monkeypatch.setitem(cfg.SESSION_STATE.setdefault("active_contexts", {}), cid, {"project_id": "vis-audit-proj", "workspace": str(vis_ws)})
+    vis_tok = session_leases.issue_session_lease(
+        bg_dir, project_id="vis-audit-proj", session_id=cid, project_name="Vis Audit", scope="read_handoff",
+    )["token"]
+    blocks = tmedia_mod.inspect_visual_artifacts(targets="#01", session_identifier=cid, include_thumbnails=False, lease_token=vis_tok)
     vis_json = json.loads(blocks[0].text)
     assert vis_json["ok"] is True
     assert "Google-Agent" in vis_json["visual_inspection_hint"]

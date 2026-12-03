@@ -20,10 +20,9 @@ from pathlib import Path
 import hmac
 
 
-def normalize_phrase(phrase: str) -> str:
-    """Strip punctuation, spaces, and casing, then return SHA-256 hex digest."""
-    clean = re.sub(r"[^a-z0-9]", "", (phrase or "").lower())
-    return hashlib.sha256(clean.encode("utf-8")).hexdigest()
+def hash_recovery_password(password: str) -> str:
+    """Return exact UTF-8 SHA-256 hex digest for the Studio Recovery & Setup Password."""
+    return hashlib.sha256(password.encode("utf-8")).hexdigest()
 
 
 def _derive_praxis_token(path_secret: str) -> str:
@@ -49,35 +48,57 @@ def _read_saved_secrets(env_path: Path) -> dict[str, str]:
 
 def main() -> None:
     parser = argparse.ArgumentParser(description="Initialize or rotate ag-bridge-mcp secrets and configuration.")
-    parser.add_argument("--passphrase", help="Spoken voice passphrase for deadbolt authentication (prompts if omitted)")
+    parser.add_argument(
+        "--recovery-password",
+        default="",
+        help="Optional Studio Recovery & Setup Password (hashed as UTF-8 SHA-256 into AGY_RECOVERY_PASSWORD_HASH; omit for Passkey-only UI)",
+    )
+    parser.add_argument(
+        "--recovery-allowed-ips",
+        default="",
+        help="Comma-separated CIDRs/IPs allowed to use recovery password login (default: empty = fail-closed Passkey-only UI)",
+    )
+    parser.add_argument(
+        "--trusted-proxies",
+        default="",
+        help="Comma-separated trusted reverse-proxy CIDRs/IPs for X-Forwarded-For resolution (default: empty)",
+    )
     parser.add_argument(
         "--env-file",
         default=str(Path.home() / ".config/ag-bridge-mcp/secrets.env"),
         help="Target secrets file path (default: ~/.config/ag-bridge-mcp/secrets.env)",
     )
     parser.add_argument("--domain", default=os.getenv("AG_BRIDGE_DOMAIN", "example.com"), help="Base domain (default: example.com)")
-    parser.add_argument("--ttl", type=int, default=7200, help="Deadbolt session inactivity timeout in seconds (default: 7200)")
+    parser.add_argument("--ttl", type=int, default=7200, help="Per-chat lease / Studio session TTL in seconds (default: 7200)")
     parser.add_argument("--max-file-chars", type=int, default=15000, help="Max characters returned per file slice (default: 15000)")
     parser.add_argument("--max-diff-chars", type=int, default=15000, help="Max characters returned per git diff page (default: 15000)")
     parser.add_argument("--enforce-modular", default="true", help="Enforce <=500 line modular architecture standard (default: true)")
-    parser.add_argument("--keep-existing-urls", action="store_true", help="Retain existing SUBDOMAIN_HASH and PATH_SECRET when rotating passphrase")
+    parser.add_argument("--keep-existing-urls", action="store_true", help="Retain existing SUBDOMAIN_HASH, PATH_SECRET, and HOST_BRIDGE_TOKEN when rotating config")
     parser.add_argument("--quiet", action="store_true", help="Do not print generated secret tokens to stdout (only print masked confirmation)")
     args = parser.parse_args()
 
     env_path = Path(args.env_file).expanduser().resolve()
-    passphrase = args.passphrase
-    if not passphrase:
-        if sys.stdin.isatty():
-            passphrase = getpass.getpass("Enter spoken voice passphrase for Antigravity deadbolt: ")
-            if passphrase != getpass.getpass("Confirm voice passphrase: "):
-                sys.exit("Error: Passphrases did not match.")
-        else:
-            sys.exit("Error: --passphrase required when stdin is not an interactive terminal.")
+    recovery_password = args.recovery_password or ""
+    recovery_allowed_ips = re.sub(r"[\r\n]", "", args.recovery_allowed_ips or "").strip()
+    trusted_proxies = re.sub(r"[\r\n]", "", args.trusted_proxies or "").strip()
 
-    passphrase = passphrase.strip()
-    if not passphrase:
-        sys.exit("Error: Passphrase cannot be empty.")
-    pass_hash = normalize_phrase(passphrase)
+    if not recovery_password and sys.stdin.isatty():
+        recovery_password = getpass.getpass(
+            "Enter optional Studio Recovery & Setup Password (leave blank for Passkey-only UI): "
+        )
+        if recovery_password:
+            if recovery_password != getpass.getpass("Confirm Studio Recovery & Setup Password: "):
+                sys.exit("Error: Recovery passwords did not match.")
+            if not recovery_allowed_ips:
+                recovery_allowed_ips = re.sub(
+                    r"[\r\n]",
+                    "",
+                    input("Enter allowed IP/CIDR allowlist for recovery password (leave blank for fail-closed Passkey-only) []: "),
+                ).strip()
+
+    if recovery_password.startswith("nxl_"):
+        sys.exit("Error: Recovery password cannot start with 'nxl_'.")
+    recovery_hash = hash_recovery_password(recovery_password) if recovery_password else ""
 
     saved = _read_saved_secrets(env_path) if args.keep_existing_urls else {}
     subdomain_hash = saved.get("SUBDOMAIN_HASH") or secrets.token_hex(6)
@@ -100,16 +121,20 @@ def main() -> None:
 
     ts = datetime.now(timezone.utc).isoformat()
     content = (
-        f"# ag-bridge-mcp runtime configuration & secrets\n"
+        f"# ag-bridge-mcp runtime configuration & secrets (v4.9.3)\n"
         f"# Generated: {ts}\n"
         f"# Gemini Connected Apps URL: {full_url}\n\n"
-        f"# --- Perimeter & Deadbolt Security ---\n"
+        f"# --- Perimeter, Lease-Only MCP & Studio Recovery Security ---\n"
         f"SUBDOMAIN_HASH={subdomain_hash}\n"
         f"AG_BRIDGE_DOMAIN={eff_domain}\n"
         f"AG_BRIDGE_PUBLIC_URL={public_url}\n"
         f"PATH_SECRET={path_secret}\n"
-        f"PASS_HASH={pass_hash}\n"
         f"HOST_BRIDGE_TOKEN={host_bridge_token}\n"
+        f"# Studio Recovery & Setup Password (optional, approved-IP gated; external IPs fail-closed to Passkey-only UI)\n"
+        f"# Tip: Instead of AGY_RECOVERY_PASSWORD_HASH, you may set plaintext AGY_RECOVERY_PASSWORD= for quick bootstrap.\n"
+        f"AGY_RECOVERY_PASSWORD_HASH={recovery_hash}\n"
+        f"AGY_RECOVERY_ALLOWED_IPS={recovery_allowed_ips}\n"
+        f"AGY_TRUSTED_PROXIES={trusted_proxies}\n"
         f"TTL_SECONDS={args.ttl}\n"
         f"BIND_HOST=0.0.0.0\n"
         f"BIND_PORT=8765\n"
@@ -134,21 +159,29 @@ def main() -> None:
 
     if args.quiet:
         print(f"[+] Secrets file initialized at {env_path} (mode 0600)")
-        print(f"[+] Subdomain prefix: ag-{subdomain_hash[:4]}...{subdomain_hash[-4:]}.{args.domain}")
+        print(f"[+] Subdomain prefix: ag-{subdomain_hash[:4]}...{subdomain_hash[-4:]}.{eff_domain}")
         print(f"[+] Capability path: /{path_secret[:6]}...{path_secret[-4:]}/mcp")
         print(f"[+] Praxis IDE path: /praxis/{praxis_tok[:6]}...{praxis_tok[-4:]}/mcp")
-        print(f"[+] Deadbolt SHA-256: {pass_hash[:8]}...{pass_hash[-6:]}")
+        if recovery_hash:
+            print(f"[+] Recovery SHA-256: {recovery_hash[:8]}...{recovery_hash[-6:]}")
+        else:
+            print("[+] Recovery Password: disabled (Passkey-only UI)")
         return
+
+    recovery_status = f"{recovery_hash[:12]}...{recovery_hash[-8:]}" if recovery_hash else "disabled (Passkey-only UI)"
+    allowed_ips_status = recovery_allowed_ips or "none (external IPs fail-closed to Passkey-only)"
 
     print("\n" + "=" * 70)
     print(" agy-nexus-mcp & agy-praxis-mcp Secrets Initialized ")
     print("=" * 70)
     print(f"[+] Secrets File:    {env_path} (mode: 600)")
-    print(f"[+] Subdomain:       ag-{subdomain_hash}.{args.domain}")
+    print(f"[+] Subdomain:       ag-{subdomain_hash}.{eff_domain}")
     print(f"[+] Nexus Cloud URL: {full_url}")
     print(f"[+] Praxis LAN URL:  {praxis_url}")
-    print(f"[+] Deadbolt Hash:   {pass_hash[:12]}...{pass_hash[-8:]}")
-    print(f"[+] Deadbolt TTL:    {args.ttl}s")
+    print(f"[+] Recovery Hash:   {recovery_status}")
+    print(f"[+] Recovery IPs:    {allowed_ips_status}")
+    print(f"[+] Trusted Proxies: {trusted_proxies or 'none'}")
+    print(f"[+] Session TTL:     {args.ttl}s")
     print(f"[+] File Slice Cap:  {args.max_file_chars} chars (line-range pagination enabled)")
     print(f"[+] Diff Page Cap:   {args.max_diff_chars} chars (offset & per-file pagination enabled)")
     print(f"[+] Modular Hygiene: {args.enforce_modular} (<= 500 lines/file target, ceiling 650L)")

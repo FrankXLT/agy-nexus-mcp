@@ -151,6 +151,19 @@
     margin: 0; font-family: var(--font-mono); font-variant-numeric: var(--font-nums);
     color: var(--text-primary); min-inline-size: 0; overflow-wrap: anywhere; text-align: end;
   }
+  /* Passkey-first Gate Note & IP-gated Password Row */
+  .v9-auth-note {
+    margin: 0; padding: 0.45rem 0.65rem; border: 1px solid var(--border-hairline);
+    border-radius: var(--radius-sm); background: var(--bg-elevated);
+    font-size: var(--ts-xs); color: var(--text-secondary); line-height: 1.45; overflow-wrap: anywhere;
+  }
+  .v9-password-unlock-row { display: block; inline-size: 100%; min-inline-size: 0; }
+  .v9-approval-scope-row {
+    display: flex; align-items: center; justify-content: space-between; gap: 0.65rem;
+    padding: 0.42rem 0.62rem; border: 1px solid var(--border-subtle);
+    border-radius: var(--radius-sm); background: var(--bg-elevated); min-inline-size: 0;
+  }
+  .v9-approval-scope-row .v9-select { min-inline-size: 0; max-inline-size: 65%; min-block-size: 36px; }
   .v9-approval-actions { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 0.45rem; }
   .v9-approval-actions .v9-nav-btn,
   .v9-approval-actions button { min-block-size: 44px; inline-size: 100%; padding: 0.32rem 0.42rem; justify-content: center; text-align: center; }
@@ -182,6 +195,7 @@
     .v9-notif-btn-row .v9-nav-btn,
     .v9-notif-btn-row button { min-block-size: 44px; min-inline-size: 44px; flex: 1 1 auto; }
     .v9-live-alert-open, .v9-live-alert-dismiss { min-block-size: 40px; min-inline-size: 40px; padding: 0.24rem 0.65rem; }
+    .v9-approval-scope-row .v9-select { min-block-size: 44px; }
   }
 
   @media (max-width: 480px) {
@@ -195,7 +209,7 @@
   @media (forced-colors: active) {
     .v9-notif-card, .v9-notif-pill, .v9-notif-feedback, .v9-live-alert,
     .v9-live-alert-open, .v9-live-alert-dismiss, .v9-approval-code-box,
-    .v9-approval-code, .v9-approval-meta { border: 1px solid CanvasText; }
+    .v9-approval-code, .v9-approval-meta, .v9-auth-note, .v9-approval-scope-row { border: 1px solid CanvasText; }
     .v9-approval-deny { border-color: ButtonText; color: ButtonText; }
   }
 }

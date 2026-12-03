@@ -26,6 +26,13 @@ services:
       - AG_BRIDGE_PUBLIC_URL=${AG_BRIDGE_PUBLIC_URL:-}
       - AG_BRIDGE_OVERWATCH_URL=${AG_BRIDGE_OVERWATCH_URL:-}
       - AG_BRIDGE_DOMAIN=${AG_BRIDGE_DOMAIN:-}
+      # Studio IP-gated recovery password (external HTTP defaults to Passkey-only; prefer setting secrets in /config/secrets.env):
+      - AGY_RECOVERY_PASSWORD=${AGY_RECOVERY_PASSWORD:-}
+      - AGY_RECOVERY_PASSWORD_HASH=${AGY_RECOVERY_PASSWORD_HASH:-}
+      # Empty/unset enforces Passkey-only external gate and rejects password attempts with 403 (example: 127.0.0.1):
+      - AGY_RECOVERY_ALLOWED_IPS=${AGY_RECOVERY_ALLOWED_IPS:-}
+      # Comma-separated reverse-proxy IPs/CIDRs trusted for X-Forwarded-For / CF-Connecting-IP verification (example: 127.0.0.1):
+      - AGY_TRUSTED_PROXIES=${AGY_TRUSTED_PROXIES:-}
       - BIND_HOST=0.0.0.0
       - BIND_PORT=8765
       - TTL_SECONDS=${TTL_SECONDS:-7200}

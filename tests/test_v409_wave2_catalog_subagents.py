@@ -22,7 +22,7 @@ V9_DIR = WEB_DIR / "v9"
 if str(SRC_DIR) not in sys.path:
     sys.path.insert(0, str(SRC_DIR))
 
-from agy_nexus import catalog_report, catalog_sync, config as cfg, model_pricing, polyglot_outline, stats, tools_ops, web_routes
+from agy_nexus import catalog_report, catalog_sync, config as cfg, model_pricing, polyglot_outline, session_leases, stats, tools_ops, web_routes
 from agy_nexus.server import build_nexus_http_app
 
 
@@ -123,13 +123,15 @@ def test_wave2_two_file_price_book_override_accept_reset_and_auto_retire(tmp_pat
 
 
 def test_wave2_web_catalog_api_auth_gates(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
-    """Verify /web/api/catalog/{status,accept,reset} fail closed (401) without passphrase and persist when unlocked."""
+    """Verify /web/api/catalog/{status,accept,reset} fail closed (401/403) and persist when unlocked via Studio recovery IP."""
     phrase = "canary wave2 pricebook unlock"
     secret = "test_wave2_catalog_secret_0011223344556677"
     d_dir, bg_dir = tmp_path / "data", tmp_path / "bg"
     d_dir.mkdir()
     bg_dir.mkdir()
-    monkeypatch.setattr(cfg, "PASS_HASH", cfg.normalize_phrase(phrase))
+    monkeypatch.setenv("AGY_RECOVERY_PASSWORD", phrase)
+    monkeypatch.delenv("AGY_RECOVERY_PASSWORD_HASH", raising=False)
+    monkeypatch.setenv("AGY_RECOVERY_ALLOWED_IPS", "127.0.0.1")
     monkeypatch.setattr(web_routes, "AGY_DATA_DIR", d_dir)
     monkeypatch.setattr(web_routes, "AGY_BG_DIR", bg_dir)
     cat, led = catalog_sync.load_bundled_catalog_pair()
@@ -149,12 +151,18 @@ def test_wave2_web_catalog_api_auth_gates(tmp_path: Path, monkeypatch: pytest.Mo
     )
 
     app = build_nexus_http_app(secret, polyglot_token=cfg.get_polyglot_mcp_token(secret), praxis_token=cfg.get_praxis_mcp_token(secret))
-    with TestClient(app) as tc:
+    hdr = {"X-Nexus-Passphrase": phrase}
+    with TestClient(app, client=("203.0.113.10", 50000)) as tc_ext:
+        assert tc_ext.get("/web/api/catalog/status").status_code == 401
+        assert tc_ext.get("/web/api/catalog/status", headers=hdr).status_code == 403
+        assert tc_ext.post("/web/api/catalog/accept", headers=hdr).status_code == 403
+        assert tc_ext.post("/web/api/catalog/reset", headers=hdr).status_code == 403
+
+    with TestClient(app, client=("127.0.0.1", 50000)) as tc:
         assert tc.get("/web/api/catalog/status").status_code == 401
         assert tc.post("/web/api/catalog/accept").status_code == 401
         assert tc.post("/web/api/catalog/reset").status_code == 401
 
-        hdr = {"X-Nexus-Passphrase": phrase}
         r_st = tc.get("/web/api/catalog/status", headers=hdr)
         assert r_st.status_code == 200 and r_st.json()["catalog_sync"]["update_available"] is True
 
@@ -231,16 +239,22 @@ def test_wave2_subagent_adjudication_and_unmapped_model_detection(tmp_path: Path
     assert "https://github.com/FrankXLT/agy-nexus-mcp/issues/new?" in bundle["unmapped_issue_url"]
     assert "M610" in bundle["unmapped_issue_url"]
 
-    # Check list_models_and_agents exposure within <20 KB wire limit
-    phrase = "canary models audit"
-    monkeypatch.setattr(cfg, "PASS_HASH", cfg.normalize_phrase(phrase))
+    # Check list_models_and_agents exposure within <20 KB wire limit (requires active nxl_ lease)
     monkeypatch.setattr(tools_ops, "AGY_DATA_DIR", d_dir)
     monkeypatch.setattr(tools_ops, "AGY_BRAIN_DIR", brain_dir)
     monkeypatch.setattr(tools_ops, "AGY_DB_FILE", db_file)
     monkeypatch.setattr(tools_ops, "AGY_BG_DIR", bg_dir)
     monkeypatch.setattr(tools_ops, "AGY_CONFIG_DIR", cfg_dir)
-    monkeypatch.setattr(cfg, "SESSION_STATE", {**cfg.SESSION_STATE, "selected_workspace": str(REPO_ROOT), "unlocked_at": time.time()})
-    raw = tools_ops.list_models_and_agents(include_skills=False, include_rules=False, style="json", spoken_passphrase=phrase)
+    monkeypatch.setattr(cfg, "SESSION_STATE", {**cfg.SESSION_STATE, "selected_workspace": str(REPO_ROOT)})
+
+    locked_raw = tools_ops.list_models_and_agents(include_skills=False, include_rules=False, style="json", spoken_passphrase="legacy-phrase")
+    locked_doc = json.loads(locked_raw)
+    assert locked_doc["locked"] is True and locked_doc["status"] == "LEASE_REQUIRED"
+
+    lease_tok = session_leases.issue_session_lease(
+        bg_dir, project_id="ws:demo-app", session_id=root_cid, project_name="demo-app",
+    )["token"]
+    raw = tools_ops.list_models_and_agents(include_skills=False, include_rules=False, style="json", lease_token=lease_tok)
     assert len(raw.encode("utf-8")) < 20_000
     parsed = json.loads(raw)
     assert parsed["unmapped_models"][0]["id"] == "MODEL_PLACEHOLDER_M610"

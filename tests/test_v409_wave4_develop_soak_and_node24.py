@@ -100,11 +100,17 @@ def test_wave4_branch_allowlist_and_cache_invalidation(tmp_path: Path, monkeypat
 
     phrase = "canary wave4 branch status"
     secret = "test_wave4_catalog_secret_0011223344556677"
-    monkeypatch.setattr(cfg, "PASS_HASH", cfg.normalize_phrase(phrase))
+    monkeypatch.delenv("AGY_RECOVERY_PASSWORD_HASH", raising=False)
+    monkeypatch.setenv("AGY_RECOVERY_PASSWORD", phrase)
+    monkeypatch.setenv("AGY_RECOVERY_ALLOWED_IPS", "127.0.0.1")
+    monkeypatch.setenv("AGY_TRUSTED_PROXIES", "")
     monkeypatch.setattr(web_routes, "AGY_DATA_DIR", d_dir)
     monkeypatch.setattr(web_routes, "AGY_BG_DIR", bg_dir)
     app = build_nexus_http_app(secret, polyglot_token=cfg.get_polyglot_mcp_token(secret), praxis_token=cfg.get_praxis_mcp_token(secret))
-    with TestClient(app) as tc:
+    with TestClient(app, client=("203.0.113.9", 50000)) as tc_unapproved:
+        assert tc_unapproved.get("/web/api/catalog/status", headers={"X-Nexus-Passphrase": phrase}).status_code == 403
+    with TestClient(app, client=("127.0.0.1", 50000)) as tc:
+        assert tc.get("/web/api/catalog/status").status_code == 401
         resp = tc.get("/web/api/catalog/status", headers={"X-Nexus-Passphrase": phrase})
         assert resp.status_code == 200
         assert resp.json()["catalog_sync"]["upstream_branch"] == "develop"

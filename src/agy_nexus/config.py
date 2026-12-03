@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 """
-agy_nexus.config — Environment, Paths, Deadbolt Authentication & FastMCP Instance.
+agy_nexus.config — Environment, Paths, Session Contexts & FastMCP Instance.
 """
 
 from __future__ import annotations
@@ -20,7 +20,7 @@ from typing import Any
 
 from fastmcp import FastMCP
 
-from agy_nexus.hygiene import TTL_SECONDS
+from agy_nexus.hygiene import TTL_SECONDS  # noqa: F401
 
 def _load_env_file() -> None:
     """Load KEY=VALUE pairs into os.environ (populating empty placeholders) and derive public origin."""
@@ -139,7 +139,7 @@ _STATE_LOCK = threading.RLock()
 
 
 def _clear_selected_session_state() -> None:
-    """Clear selected session/workspace pointers when deadbolt expires or resets."""
+    """Clear selected session/workspace pointers when session state resets."""
     with _STATE_LOCK:
         SESSION_STATE["selected_session"] = ""
         SESSION_STATE["selected_workspace"] = ""
@@ -254,18 +254,13 @@ def _load_session_state() -> None:
                     fcntl.flock(lf.fileno(), fcntl.LOCK_UN)
             if isinstance(data, dict):
                 with _STATE_LOCK:
-                    unlocked_at = float(data.get("unlocked_at") or 0.0)
-                    SESSION_STATE["unlocked_at"] = unlocked_at
+                    SESSION_STATE["unlocked_at"] = 0.0
                     SESSION_STATE["pinned_calls"] = int(data.get("pinned_calls") or 0)
                     SESSION_STATE["auto_resolved_calls"] = int(data.get("auto_resolved_calls") or 0)
-                    if (time.time() - unlocked_at) < TTL_SECONDS:
-                        for key in ("selected_session", "selected_workspace", "selected_workspace_uris", "selected_project", "active_contexts"):
-                            if key in data and data[key] is not None:
-                                SESSION_STATE[key] = data[key]
-                        need_save = prune_stale_context_slots() > 0
-                    else:
-                        _clear_selected_session_state()
-                        need_save = False
+                    for key in ("selected_session", "selected_workspace", "selected_workspace_uris", "selected_project", "active_contexts"):
+                        if key in data and data[key] is not None:
+                            SESSION_STATE[key] = data[key]
+                    need_save = prune_stale_context_slots() > 0
                 if need_save:
                     _save_session_state(prune=False)
     except Exception:
@@ -341,7 +336,7 @@ _HEX64_RE = re.compile(r"^[0-9a-f]{64}$")
 
 
 def verify_passphrase(spoken_passphrase: str, expected_hash: str = "") -> bool:
-    """Constant-time verification of normalized passphrase (and spoken prefix wrappers) against expected SHA-256 hash."""
+    """Legacy non-MCP SHA-256 phrase helper (never usable to unlock MCP tools or web sessions)."""
     target_hash = (expected_hash or PASS_HASH).strip().lower()
     if not target_hash or not spoken_passphrase or not _HEX64_RE.fullmatch(target_hash):
         return False
@@ -363,27 +358,6 @@ def verify_passphrase(spoken_passphrase: str, expected_hash: str = "") -> bool:
                     return True
     return False
 
-def is_unlocked(spoken_passphrase: str = "") -> bool:
-    """Check if the session deadbolt is currently unlocked (or unlock inline if spoken_passphrase is valid) and refresh TTL."""
-    if (spoken_passphrase or "").strip().startswith("nxl_"):
-        return False
-    if not PASS_HASH or not _HEX64_RE.fullmatch(PASS_HASH.strip().lower()):
-        return False
-    now = time.time()
-    phrase_valid = bool(spoken_passphrase and verify_passphrase(spoken_passphrase))
-    with _STATE_LOCK:
-        was_expired = (now - float(SESSION_STATE.get("unlocked_at") or 0.0)) >= TTL_SECONDS
-        if was_expired and SESSION_STATE.get("selected_session"):
-            _clear_selected_session_state()
-        if phrase_valid or not was_expired:
-            SESSION_STATE["unlocked_at"] = now
-            unlocked_ok = True
-        else:
-            unlocked_ok = False
-    if unlocked_ok:
-        _save_session_state()
-        return True
-    return False
 
 REPLY_PROMPT_GUIDANCE = (
     "END-OF-TURN 1-TAP REPLY CHIPS: When presenting your final answer to the user, ALWAYS end your message with "
@@ -396,16 +370,20 @@ REPLY_PROMPT_GUIDANCE = (
 LOCKED_RESPONSE = json.dumps({
     "ok": False,
     "locked": True,
+    "status": "LEASE_REQUIRED",
     "assistant_guidance": (
         "STOP IMMEDIATELY AND REPLY TO THE USER NOW: Do NOT call any more MCP tools in this turn "
         "(Google Gemini's UI confirmation card hangs on back-to-back tool calls). "
-        "Ask the user for their spoken passphrase first, then call the tool via @Agy Nexus Mcp in the NEXT turn "
+        "Passwords are never accepted on MCP. Ask the user to approve a per-chat lease via "
+        "unlock_sessions(request_lease_session=<session_id>, caller_project=<project>, chat_label=<label>) "
+        "or provide this conversation's active nxl_ lease_token via @Agy Nexus Mcp in the NEXT turn. "
+        "NEVER save or reuse nxl_ tokens across different chats "
         "(and always prefix any <FollowUp> / <ElicitationsGroup> chip query with '@Agy Nexus Mcp ')."
     ),
     "message": (
-        "Security Deadbolt Active. Voice/spoken passphrase verification required "
-        "(configure a 64-hex PASS_HASH or AG_BRIDGE_ENV_FILE when running in --stdio mode). "
-        "Please ask the user for their spoken passphrase and call the tool in the next turn."
+        "Per-Chat Lease Required (LEASE_REQUIRED). Every private MCP tool requires an active nxl_ lease_token "
+        "scoped to this conversation. Request approval via unlock_sessions(request_lease_session=..., "
+        "caller_project=..., chat_label=...) or supply this chat's active nxl_ lease_token in the next turn."
     ),
 }, indent=2)
 
@@ -434,14 +412,14 @@ mcp = FastMCP(
         "1. PLAIN-LANGUAGE STAGE HANDOFFS & VERBATIM LAUNCH CARD (`send_handoff_and_resume`): Pass `workflow_ids` ('WF-01,WF-03'), `workflow_delta` ('unchanged'|'update_existing'|'add_new'|'bootstrap'), `user_terms`, and optional `wave_label` (e.g. 'Wave 1 of 2'). Explain what the user sees, taps, and expects. Keep opening confirmation short, render `launch_card` **verbatim** (preserving `U+2003` em-spaces, indented sub-bullets, and the fenced Copy box), show any Wave roadmap with Session IDs, and end with `suggested_actions.followup_xml`. Ask 2-3 quick questions before `new_project` (`Who & Goal`, `Common Terms`, >=2 `WF-XX` flows across 390px/900px/1440px + empty/error states) or `MISSING_BASELINE` (`workflow_delta='bootstrap'`). Modes: 'feature_update', 'new_project', 'bug_or_visual_fix', 'release_closeout'. Keep `execution_mode='auto'`. Handoff lifecycle: `STAGED->IN_WORK->COMPLETED`/`SUPERSEDED` (`git_bounds`, <=3-line `gotchas` debrief), scoping code waves Hydrogen-first (`hydrogen-surgeon`, `model: flash`, `<=500L` modules, `1-2` owned files).\n"
         "2. SEQUENTIAL READ-ONLY GOVERNANCE (1 CALL AT A TIME, UP TO 4 HOPS/TURN):\n"
         "- NEVER emit parallel simultaneous MCP calls in the same step (causes UI confirmation hangs).\n"
-        "- You MAY issue up to 4 sequential read-only calls (`get_session_tree`, `load_session_into_gemini`, `ask_workspace_readonly`, `inspect_git_diff`, `inspect_visual_artifacts`, `list_saved_sessions`, `list_models_and_agents`) per turn (`call -> wait -> next`), with one sequential fallback on error.\n"
-        "- HARD STOP ON MUTATIONS & DEADBOLT: `send_handoff_and_resume` and `LOCKED_RESPONSE` end the turn—reply immediately. Pass `spoken_passphrase` inline on any Deadbolt-gated call to unlock + execute in one call (refreshing the 30m TTL) instead of a separate `unlock_sessions` hop.\n"
+        "- You MAY issue up to 4 sequential read-only calls (`get_session_tree`, `load_session_into_gemini`, `ask_workspace_readonly`, `inspect_git_diff`, `inspect_visual_artifacts`, `list_saved_sessions`, `list_models_and_agents`) per turn (`call -> wait -> next`), with 1 sequential fallback on error.\n"
+        "- 100% LEASE-ONLY MCP & HARD STOP: Every private tool requires an active per-chat `lease_token` (`nxl_...`); passwords are never accepted (`LEASE_REQUIRED`). `send_handoff_and_resume` requires a `read_handoff` lease matching `caller_project`, never auto-mints leases, and both it and `LOCKED_RESPONSE` (`LEASE_REQUIRED`) end the turn—reply immediately.\n"
         "3. 1-CALL SUPER-CALLS & AST SYMBOL SLICING: Call `load_session_into_gemini(session_identifier='1'|'latest'|<keyword>, include_files=...)` directly for check-ins. Prefer single-symbol AST slice reads via `ask_workspace_readonly(..., symbol=...)` or `symbol:<path>#<sym>` before full-file reads; batch up to 12 files/URIs in `ask_workspace_readonly(file_subpath='a.py,outline:b.py,symbol:c.py#fn,workflow:baseline,transcript:latest')`.\n"
         "4. ROUTING & CONTINUITY: Pass `session_identifier` (or `project_name` + `workspace_path` with `create_new_session=True`), `retire_session=True` on clean completed sessions, and `session_continuity='auto'|'continuation'|'closeout'|'new_topic'`.\n"
         "5. END-OF-TURN 1-TAP REPLY CHIPS (`@Agy Nexus Mcp` REQUIRED): ALWAYS end EVERY reply with <FollowUp label=\"...\" query=\"@Agy Nexus Mcp ...\" /> or <ElicitationsGroup ...> preserving `suggested_actions.followup_xml` when returned.\n"
-        "6. OPT-IN GEMINI VM VISUAL AUDIT: Share clickable `signed_url` screenshot & showcase HTML links (7-day `/web/media/` TTL; avoid duplicate `inspect_visual_artifacts` calls when URLs are already in hand) at zero extra token cost. Gemini's VM CAN fetch them (`curl -A 'Mozilla/5.0 (compatible; Google-Agent; +https://developers.google.com/crawling/docs/crawlers-fetchers/google-agent)'` + `view_file`), but NEVER auto-fetch images unprompted—ALWAYS prompt first with `<Elicitation label=\"Have Gemini audit screenshots in VM (uses extra tokens)\" ... />`.\n"
+        "6. OPT-IN GEMINI VM VISUAL AUDIT: Share clickable `signed_url` screenshot & showcase HTML links (7-day `/web/media/` TTL; skip duplicate `inspect_visual_artifacts` calls when URLs exist) at 0 extra token cost. Gemini's VM CAN fetch them (`curl -A 'Mozilla/5.0 (compatible; Google-Agent; +https://developers.google.com/crawling/docs/crawlers-fetchers/google-agent)'` + `view_file`), but NEVER auto-fetch images unprompted—ALWAYS prompt first with `<Elicitation label=\"Have Gemini audit screenshots in VM (uses extra tokens)\" ... />`.\n"
         "7. EMBEDDED PLAIN-LABEL WEB LINKS: Present `gallery_url`, `workspace_url`, and `verified_urls` as tappable Markdown links with plain English labels (`[Open Session Gallery](<gallery_url>)`, `[Open in Antigravity Web](<workspace_url>)`); NEVER put raw domains/URLs in `[...]` or fenced code blocks.\n"
-        "8. HOME LANE & 30-DAY RELAY ROOM (`WF-10`): Always pass `caller_project` on `send_handoff_and_resume`, `list_relay_headers`, `read_relay_messages`, `mark_relay_status`, and `post_relay_message`."
+        "8. PER-CHAT LEASE ISOLATION & 30-DAY RELAY (`WF-10`): Request approval via `unlock_sessions(request_lease_session=..., caller_project=..., chat_label=...)`; pass `lease_token` (`nxl_...`) strictly in this chat; **NEVER save `nxl_` tokens to memory/notes/files/Relay and NEVER reuse tokens across chats**. Pass `caller_project` on `send_handoff_and_resume`, `list_relay_headers`, `read_relay_messages`, `mark_relay_status`, and `post_relay_message`."
     ),
 )
 

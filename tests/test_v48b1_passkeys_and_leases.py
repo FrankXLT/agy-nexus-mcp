@@ -276,13 +276,26 @@ def test_v48b1_web_auth_routes_cookies_and_killswitch(tmp_path: Path, monkeypatc
     )
     assert st_vh == 200 and "HttpOnly" in hdrs_vh["set-cookie"] and "SameSite=Strict" in hdrs_vh["set-cookie"] and "Secure" in hdrs_vh["set-cookie"]
 
-    # Legacy passphrase verify/unlock + Bearer PATH_SECRET + Bearer passphrase
+    # Approved-IP-only recovery password verify/unlock + Bearer PATH_SECRET
     for ep in ("/web/api/auth/verify", "/web/api/unlock"):
-        _, sc_v, _, bd_v = _run_web_req(ep, method="POST", headers=[(b"x-nexus-passphrase", _PHRASE.encode("utf-8"))])
-        assert sc_v == 200 and json.loads(bd_v) == {"ok": True, "unlocked": True}
-    for tok in (_SECRET, _PHRASE):
-        _, sc_b, _, _ = _run_web_req("/web/api/leases", headers=[(b"authorization", f"Bearer {tok}".encode("utf-8"))])
-        assert sc_b == 200
+        _, sc_unapp, _, bd_unapp = _run_web_req(ep, method="POST", headers=[(b"x-nexus-passphrase", _PHRASE.encode("utf-8"))], client=("127.0.0.1", 50000))
+        assert sc_unapp == 403 and json.loads(bd_unapp)["code"] == "RECOVERY_IP_NOT_ALLOWED"
+    _, sc_unapp_l, _, bd_unapp_l = _run_web_req("/web/api/leases", headers=[(b"x-nexus-passphrase", _PHRASE.encode("utf-8"))], client=("127.0.0.1", 50000))
+    assert sc_unapp_l == 403 and json.loads(bd_unapp_l)["code"] == "RECOVERY_IP_NOT_ALLOWED"
+
+    monkeypatch.setenv("AGY_RECOVERY_PASSWORD", _PHRASE)
+    monkeypatch.setenv("AGY_RECOVERY_ALLOWED_IPS", "127.0.0.1")
+    monkeypatch.setenv("AGY_TRUSTED_PROXIES", "")
+    for ep in ("/web/api/auth/verify", "/web/api/unlock"):
+        _, sc_bad_ip, _, bd_bad_ip = _run_web_req(ep, method="POST", headers=[(b"x-nexus-passphrase", _PHRASE.encode("utf-8"))], client=("198.51.100.10", 50000))
+        assert sc_bad_ip == 403 and json.loads(bd_bad_ip)["code"] == "RECOVERY_IP_NOT_ALLOWED"
+        _, sc_v, _, bd_v = _run_web_req(ep, method="POST", headers=[(b"x-nexus-passphrase", _PHRASE.encode("utf-8"))], client=("127.0.0.1", 50000))
+        bd_json = json.loads(bd_v)
+        assert sc_v == 200 and bd_json["ok"] is True and bd_json["unlocked"] is True and bd_json["authenticated"] is True and bd_json["auth_method"] == "recovery_password"
+    _, sc_rec_l, _, _ = _run_web_req("/web/api/leases", headers=[(b"x-nexus-passphrase", _PHRASE.encode("utf-8"))], client=("127.0.0.1", 50000))
+    assert sc_rec_l == 200
+    assert _run_web_req("/web/api/leases", headers=[(b"authorization", f"Bearer {_SECRET}".encode("utf-8"))], client=("127.0.0.1", 50000))[1] == 200
+    assert _run_web_req("/web/api/leases", headers=[(b"authorization", f"Bearer {_PHRASE}".encode("utf-8"))], client=("127.0.0.1", 50000))[1] == 401
 
     # Lease CRUD + nxl_ rejection even with cookie
     _, sc_bad, _, _ = _run_web_req("/web/api/leases", method="POST", headers=cookie_hdr, body=json.dumps({"project_id": env["pid_a"], "session_id": conv_a, "duration_hours": 6}).encode("utf-8"))
@@ -290,8 +303,10 @@ def test_v48b1_web_auth_routes_cookies_and_killswitch(tmp_path: Path, monkeypatc
     issued = [json.loads(_run_web_req("/web/api/leases", method="POST", headers=cookie_hdr, body=json.dumps({"project_id": env["pid_a"], "session_id": conv_a, "duration_hours": h}).encode("utf-8"))[3]) for h in (4, 8, 12)]
     nxl_tok, lid = issued[-1]["token"], issued[-1]["lease"]["lease_id"]
     for p in ("/web/api/leases", "/web/api/stats", "/web/api/workspace/tree"):
-        assert _run_web_req(p, headers=[(b"x-nexus-passphrase", nxl_tok.encode("utf-8")), *cookie_hdr])[1] == 401
-    assert _run_web_req("/web/api/leases", headers=[(b"authorization", f"Bearer {nxl_tok}".encode("utf-8")), *cookie_hdr])[1] == 401
+        assert _run_web_req(p, headers=[(b"x-nexus-passphrase", nxl_tok.encode("utf-8")), *cookie_hdr], client=("127.0.0.1", 50000))[1] == 401
+    assert _run_web_req("/web/api/leases", headers=[(b"authorization", f"Bearer {nxl_tok}".encode("utf-8")), *cookie_hdr], client=("127.0.0.1", 50000))[1] == 401
+    for env_k in ("AGY_RECOVERY_PASSWORD", "AGY_RECOVERY_ALLOWED_IPS", "AGY_TRUSTED_PROXIES"):
+        monkeypatch.delenv(env_k, raising=False)
     _, sc_del, _, bd_del = _run_web_req(f"/web/api/leases/{lid}", method="DELETE", headers=cookie_hdr)
     assert sc_del == 200 and json.loads(bd_del)["revoked"] is True
 
@@ -319,7 +334,11 @@ def test_v48b1_scoped_leases_and_mcp_confinement(tmp_path: Path, monkeypatch: py
 
     l2 = session_leases.issue_session_lease(bg, project_id=pid_a, session_id=conv_a, duration_hours=8, now=t0 + 10)
     assert l2["lease"]["expires_at"] == pytest.approx(t0 + 10 + 8 * 3600.0)
-    assert session_leases.validate_scoped_lease(bg, l1["token"], target_project_id=pid_a, target_session_id=conv_a, now=t0 + 20)["code"] == "LEASE_REVOKED"
+    assert session_leases.validate_scoped_lease(bg, l1["token"], target_project_id=pid_a, target_session_id=conv_a, now=t0 + 20)["ok"] is True
+    assert session_leases.validate_scoped_lease(bg, l2["token"], target_project_id=pid_a, target_session_id=conv_a, now=t0 + 20)["ok"] is True
+    assert session_leases.revoke_lease(bg, l1["lease"]["lease_id"], now=t0 + 22)["revoked"] is True
+    assert session_leases.validate_scoped_lease(bg, l1["token"], target_project_id=pid_a, target_session_id=conv_a, now=t0 + 25)["code"] == "LEASE_REVOKED"
+    assert session_leases.validate_scoped_lease(bg, l2["token"], target_project_id=pid_a, target_session_id=conv_a, now=t0 + 25)["ok"] is True
     l3 = session_leases.issue_session_lease(bg, project_id=pid_a, session_id=conv_a, duration_hours=12, now=t0 + 30)
     assert l3["lease"]["expires_at"] == pytest.approx(t0 + 30 + 12 * 3600.0)
     # Sliding 1h revisit extends and caps at expires_at
@@ -334,20 +353,32 @@ def test_v48b1_scoped_leases_and_mcp_confinement(tmp_path: Path, monkeypatch: py
     l4 = session_leases.issue_session_lease(bg, project_id=pid_a, session_id=conv_a, duration_hours=4, now=t0 + 50000.0)
     assert session_leases.validate_scoped_lease(bg, l4["token"], target_project_id=pid_a, target_session_id=conv_a, now=t0 + 53601.0)["code"] == "LEASE_REVISIT_EXPIRED"
 
-    # send_handoff_and_resume attaches scoped_lease(lease_hours=8) and rejects lease_hours=6
+    # Legacy passphrase rejected + zero auto-minting + explicit read_handoff lease required
+    assert json.loads(tools_session.list_saved_sessions(spoken_passphrase=_PHRASE))["status"] == "LEASE_REQUIRED"
+    assert json.loads(handoff.send_handoff_and_resume(
+        research_markdown="Legacy phrase rejected", session_identifier=conv_a,
+        workspace_path=str(env["ws_a"]), resume_headless=False, spoken_passphrase=_PHRASE,
+    ))["status"] == "LEASE_REQUIRED"
+
+    ro_lease = session_leases.issue_session_lease(bg, project_id=pid_a, session_id=conv_a, duration_hours=4, scope="read_only")
+    assert json.loads(handoff.send_handoff_and_resume(
+        research_markdown="Read-only lease denied", session_identifier=conv_a,
+        workspace_path=str(env["ws_a"]), resume_headless=False, lease_token=ro_lease["token"],
+    ))["status"] == "LEASE_SCOPE_DENIED"
+
+    rh_lease = session_leases.issue_session_lease(bg, project_id=pid_a, session_id=conv_a, duration_hours=8, scope="read_handoff")
+    tok_a, lid_a = rh_lease["token"], rh_lease["lease"]["lease_id"]
     bad_ho = json.loads(handoff.send_handoff_and_resume(
         research_markdown="Verify bad lease hours", session_identifier=conv_a,
-        workspace_path=str(env["ws_a"]), resume_headless=False, spoken_passphrase=_PHRASE, lease_hours=6,
+        workspace_path=str(env["ws_a"]), resume_headless=False, lease_token=tok_a, lease_hours=6,
     ))
     assert bad_ho["status"] == "INVALID_LEASE_DURATION"
 
     good_ho = json.loads(handoff.send_handoff_and_resume(
         research_markdown="Stage lease handoff", session_identifier=conv_a,
-        workspace_path=str(env["ws_a"]), resume_headless=False, spoken_passphrase=_PHRASE, lease_hours=8,
+        workspace_path=str(env["ws_a"]), resume_headless=False, lease_token=tok_a, lease_hours=8,
     ))
-    assert good_ho["ok"] is True and good_ho["scoped_lease"]["duration_hours"] == 8
-    tok_a = good_ho["scoped_lease"]["token"]
-    assert cfg.is_unlocked(tok_a) is False
+    assert good_ho["ok"] is True and "scoped_lease" not in good_ho
 
     cfg.SESSION_STATE["unlocked_at"] = 0.0
     cfg.SESSION_STATE["selected_session"] = conv_b
@@ -357,34 +388,44 @@ def test_v48b1_scoped_leases_and_mcp_confinement(tmp_path: Path, monkeypatch: py
     assert "README.md" in (json.loads(tools_workspace.inspect_git_diff(session_identifier=conv_a, workspace_override=str(env["ws_a"]), spoken_passphrase=tok_a)).get("status_short") or "")
     assert json.loads(tools_media.inspect_visual_artifacts(targets="#01", session_identifier=conv_a, workspace=str(env["ws_a"]), spoken_passphrase=tok_a)[0].text)["ok"] is True
 
-    before = session_leases.list_active_leases(bg)[0]
-    mismatches = [
-        tools_session.load_session_into_gemini(conv_b, spoken_passphrase=tok_a),
-        tools_session.load_session_into_gemini("ALL", spoken_passphrase=tok_a),
-        tools_workspace.ask_workspace_readonly("x", session_identifier=conv_b, spoken_passphrase=tok_a),
-        tools_workspace.ask_workspace_readonly("x", session_identifier=conv_a, workspace=str(env["ws_b"]), spoken_passphrase=tok_a),
-        tools_workspace.inspect_git_diff(session_identifier=conv_a, workspace_override="ALL", spoken_passphrase=tok_a),
-        tools_media.inspect_visual_artifacts(targets="#01", session_identifier=conv_b, spoken_passphrase=tok_a)[0].text,
-        tools_session.list_saved_sessions(spoken_passphrase=tok_a),
-        tools_session.unlock_sessions(spoken_passphrase=tok_a),
-        tools_ops.get_session_tree(spoken_passphrase=tok_a),
-        tools_ops.manage_background_run(action="stats", spoken_passphrase=tok_a),
-        tools_ops.list_models_and_agents(spoken_passphrase=tok_a),
-        handoff.send_handoff_and_resume(research_markdown="x", spoken_passphrase=tok_a),
-        tools_relay.list_relay_headers(caller_project="agy-nexus-mcp", spoken_passphrase=tok_a),
-        tools_relay.read_relay_messages(caller_project="agy-nexus-mcp", ids=["r1"], spoken_passphrase=tok_a),
-        tools_relay.post_relay_message(caller_project="agy-nexus-mcp", summary="hi", spoken_passphrase=tok_a),
-        tools_relay.mark_relay_status(caller_project="agy-nexus-mcp", ids=["r1"], status="read", spoken_passphrase=tok_a),
+    before = next(l for l in session_leases.list_active_leases(bg) if l["lease_id"] == lid_a)
+    session_mismatches = [
+        tools_session.load_session_into_gemini(conv_b, lease_token=tok_a),
+        tools_session.load_session_into_gemini("ALL", lease_token=tok_a),
+        tools_workspace.ask_workspace_readonly("x", session_identifier=conv_b, lease_token=tok_a),
+        tools_workspace.ask_workspace_readonly("x", session_identifier=conv_a, workspace=str(env["ws_b"]), lease_token=tok_a),
+        tools_workspace.inspect_git_diff(session_identifier=conv_a, workspace_override="ALL", lease_token=tok_a),
+        tools_media.inspect_visual_artifacts(targets="#01", session_identifier=conv_b, lease_token=tok_a)[0].text,
     ]
-    for raw in mismatches:
+    for raw in session_mismatches:
         assert json.loads(raw)["status"] == "LEASE_SCOPE_MISMATCH"
-    after = session_leases.list_active_leases(bg)[0]
+    after = next(l for l in session_leases.list_active_leases(bg) if l["lease_id"] == lid_a)
     assert after["last_seen_at"] == before["last_seen_at"] and after["revisit_expires_at"] == before["revisit_expires_at"]
 
+    cross_project_mismatches = [
+        tools_ops.get_session_tree(project_filter=env["pid_b"], lease_token=tok_a),
+        tools_ops.manage_background_run(action="sessions", job_id=env["pid_b"], lease_token=tok_a),
+        handoff.send_handoff_and_resume(research_markdown="x", project_name="OAW Platform", workspace_path=str(env["ws_b"]), lease_token=tok_a),
+        tools_relay.list_relay_headers(caller_project="oaw-platform", lease_token=tok_a),
+        tools_relay.read_relay_messages(caller_project="oaw-platform", ids=["r1"], lease_token=tok_a),
+        tools_relay.post_relay_message(caller_project="oaw-platform", summary="hi", lease_token=tok_a),
+        tools_relay.mark_relay_status(caller_project="oaw-platform", ids=["r1"], status="read", lease_token=tok_a),
+    ]
+    for raw in cross_project_mismatches:
+        assert json.loads(raw)["status"] == "LEASE_SCOPE_MISMATCH"
+
+    home_sessions = json.loads(tools_session.list_saved_sessions(lease_token=tok_a))
+    assert home_sessions["ok"] is True and pid_a in json.dumps(home_sessions["available_projects"]) and env["pid_b"] not in json.dumps(home_sessions["available_projects"])
+    assert conv_b not in {s.get("conversation_id") for s in home_sessions["sessions"]}
+    assert json.loads(tools_relay.list_relay_headers(caller_project="agy-nexus-mcp", lease_token=tok_a))["ok"] is True
+
+    assert json.loads(tools_session.lock_bridge())["status"] == "LEASE_REQUIRED"
     passkey_store.issue_web_session(bg, headers=[(b"host", b"127.0.0.1:47200")])
-    lb = json.loads(tools_session.lock_bridge())
-    assert lb["ok"] is True and lb["revoked_leases_count"] >= 1 and lb["revoked_web_sessions_count"] >= 1
-    assert session_leases.list_active_leases(bg) == []
+    lb = json.loads(tools_session.lock_bridge(lease_token=tok_a))
+    assert lb["ok"] is True and lb["locked"] is True and lb["scope"] == "chat_lease" and lb["revoked_lease_id"] == lid_a
+    assert session_leases.validate_scoped_lease(bg, tok_a, target_project_id=pid_a, target_session_id=conv_a)["code"] == "LEASE_REVOKED"
+    assert session_leases.validate_scoped_lease(bg, ro_lease["token"], target_project_id=pid_a, target_session_id=conv_a)["ok"] is True
+    assert session_leases.lock_all_leases(bg)["ok"] is True and session_leases.list_active_leases(bg) == []
     budget_res = wire_schemas.check_mcp_schema_token_budgets()
     assert budget_res["ok"] is True, f"Schema budget violation: {budget_res['violations']}"
 
@@ -524,7 +565,7 @@ Object.assign(ctx.AgyV9, {{
   DemoAdapter: {{ getDemoStatsBundle: () => ({{ kpis: {{}}, period: {{}} }}), isPresetAvailable: () => true, getDemoBounds: () => ({{ canPrev: false, canNext: false }}) }},
   showToast: noop,
 }});
-for (const f of {json.dumps([str(V9_DIR / p) for p in ("v9_passkeys.js", "v9_settings.js", "v9_app.js")])}) vm.runInContext(fs.readFileSync(f, "utf8"), ctx);
+for (const f of {json.dumps([str(V9_DIR / p) for p in ("v9_lease_ui.js", "v9_passkeys.js", "v9_settings.js", "v9_app.js")])}) vm.runInContext(fs.readFileSync(f, "utf8"), ctx);
 (async () => {{
   await ctx.AgyV9.Passkeys.probeAuthStatus();
   const btnVisibleAfterProbe = !byId.v9PasskeyUnlockBtn.classList.contains("hidden");
@@ -587,7 +628,7 @@ def test_v48b1_scoped_lease_confinement_and_zero_state_mutation(tmp_path: Path, 
     snap = lambda: (cfg.SESSION_STATE["selected_session"], cfg.SESSION_STATE["selected_workspace"], cfg.SESSION_STATE["auto_resolved_calls"], dict(cfg.SESSION_STATE["session_index_map"]))
     before_state, before_lease = snap(), session_leases.list_active_leases(bg)[0]
 
-    bad_subs = ("../../secret.txt", "escape_link", f"brain:{conv_b}/task.md", "telemetry:stats", "skill:foo", "agent:bar", "rule:baz", "global:x", "polyglot:handoffs:all", "praxis:map", f"[{ws_b.name}] README.md")
+    bad_subs = ("../../secret.txt", "escape_link", f"brain:{conv_b}/task.md", "telemetry:stats", "skill:foo", "agent:bar", "rule:baz", "global:x", "polyglot:handoffs:all", f"[{ws_b.name}] README.md")
     for sub in bad_subs:
         assert json.loads(tools_workspace.ask_workspace_readonly("q", file_subpath=sub, session_identifier=conv_a, workspace=str(ws_a), spoken_passphrase=tok_a))["status"] == "LEASE_SCOPE_MISMATCH"
     assert json.loads(tools_workspace.ask_workspace_readonly("q", file_subpath="README.md", session_identifier=conv_a, workspace=str(umbrella_dir), spoken_passphrase=tok_a))["status"] == "LEASE_SCOPE_MISMATCH"
@@ -606,12 +647,15 @@ def test_v48b1_scoped_lease_confinement_and_zero_state_mutation(tmp_path: Path, 
 
     assert json.loads(tools_session.load_session_into_gemini(conv_a[:8], spoken_passphrase=tok_a))["conversation_id"] == conv_a
     assert json.loads(tools_workspace.ask_workspace_readonly("check readme", file_subpath="README.md", session_identifier=conv_a[:8], workspace=str(ws_a), spoken_passphrase=tok_a))["ok"] is True
+    praxis_map_res = json.loads(tools_workspace.ask_workspace_readonly("map home", file_subpath="praxis:map", session_identifier=conv_a, workspace=str(ws_a), lease_token=tok_a))
+    assert praxis_map_res["ok"] is True and praxis_map_res["file_details"]["mode"] == "virtual_praxis"
+    assert json.loads(tools_workspace.ask_workspace_readonly("map poly", file_subpath="polyglot:map", session_identifier=conv_a, workspace=str(ws_a), lease_token=tok_a))["ok"] is True
     assert json.loads(tools_media.inspect_visual_artifacts(targets="#01", session_identifier=conv_a[:8], workspace=str(ws_a), spoken_passphrase=tok_a)[0].text)["ok"] is True
     assert snap() == before_state and cfg.SESSION_STATE["unlocked_at"] == 0.0
 
 
 _HARDENING_JS_FILES = [
-    str(V9_DIR / p) for p in ("v9_state.js", "v9_passkeys.js", "v9_settings.js", "v9_workspace.js", "v9_relay.js", "v9_analytics.js", "v9_app.js")
+    str(V9_DIR / p) for p in ("v9_state.js", "v9_lease_ui.js", "v9_passkeys.js", "v9_settings.js", "v9_workspace.js", "v9_relay.js", "v9_analytics.js", "v9_app.js")
 ]
 
 _HARDENING_JS_BODY = _VM_NODE_HELPER + f"""

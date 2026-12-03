@@ -13,6 +13,8 @@ import tempfile
 import pytest
 
 import agy_nexus
+import agy_nexus.config as cfg
+from agy_nexus import session_leases
 from agy_nexus.config import (
     LOCKED_RESPONSE,
     SESSION_STATE,
@@ -21,6 +23,7 @@ from agy_nexus.config import (
 )
 from agy_nexus.hygiene import slice_file_content, slice_git_diff
 from agy_nexus.routing import _session_matches_workspace
+from agy_nexus.sessions import resolve_canonical_project_for_workspace
 from agy_nexus.tools_media import inspect_visual_artifacts
 from agy_nexus.tools_ops import get_session_tree, list_models_and_agents, manage_background_run
 from agy_nexus.tools_session import load_session_into_gemini
@@ -28,17 +31,18 @@ from agy_nexus.tools_workspace import _resolve_pinned_context, inspect_git_diff
 
 
 def test_v290_version_bump() -> None:
-    """Verify version is bumped to 4.9.2."""
-    assert agy_nexus.__version__ == "4.9.2"
+    """Verify version is bumped to 4.9.3."""
+    assert agy_nexus.__version__ == "4.9.3"
 
 
 def test_fastmcp_instructions_sequential_governance() -> None:
-    """Verify server instructions reflect sequential read-only governance and prohibit parallel calls."""
+    """Verify server instructions reflect sequential read-only governance and 100% lease-only policy."""
     instructions = mcp.instructions
     assert "SEQUENTIAL READ-ONLY GOVERNANCE (1 CALL AT A TIME, UP TO 4 HOPS/TURN)" in instructions
     assert "NEVER emit parallel simultaneous MCP calls in the same step" in instructions
     assert "You MAY issue up to 4 sequential read-only calls" in instructions
-    assert "HARD STOP ON MUTATIONS & DEADBOLT" in instructions
+    assert "100% LEASE-ONLY MCP & HARD STOP" in instructions
+    assert "passwords are never accepted (`LEASE_REQUIRED`)" in instructions
     # Legacy blanket ban string must not be present
     assert "STRICT ONE-TOOL-CALL-PER-TURN RULE: Do NOT chain a second MCP tool after a successful response" not in instructions
 
@@ -140,8 +144,15 @@ def test_cross_repo_slot_isolation_in_resolve_pinned_context(monkeypatch: pytest
         assert SESSION_STATE["session_workspace_map"][conv_a] == str(repo_a)
 
 
-def test_cross_repo_slot_isolation_in_inspect_visual_artifacts(monkeypatch: pytest.MonkeyPatch) -> None:
+def test_cross_repo_slot_isolation_in_inspect_visual_artifacts(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
     """Verify inspect_visual_artifacts does not mutate conv_a slot when workspace=repo_b is passed."""
+    bg_dir = tmp_path / "bg"
+    bg_dir.mkdir(parents=True, exist_ok=True)
+    monkeypatch.setattr(cfg, "AGY_BG_DIR", bg_dir)
+    monkeypatch.setattr(cfg, "STATE_FILE", tmp_path / "session_state.json")
+
     with tempfile.TemporaryDirectory() as tmpdir:
         repo_a = Path(tmpdir) / "repo_a"
         repo_b = Path(tmpdir) / "repo_b"
@@ -150,25 +161,42 @@ def test_cross_repo_slot_isolation_in_inspect_visual_artifacts(monkeypatch: pyte
 
         monkeypatch.setattr("agy_nexus.tools_media._resolve_workspace_str", lambda w: str(repo_b) if "repo_b" in w or w == str(repo_b) else str(repo_a))
         monkeypatch.setattr("agy_nexus.tools_media._is_strict_child", lambda p, roots: True)
-        monkeypatch.setattr("agy_nexus.tools_media.is_unlocked", lambda phrase="": True)
 
         conv_a = "conv-vision-test-a"
         pin_session_context(
             conv_a,
             title="Vision Task A",
+            project_id="proj-vision-a",
+            project_name="Vision Task A",
             workspace=str(repo_a),
             workspace_uris=[str(repo_a)],
             set_default=True,
         )
+        tok_a = session_leases.issue_session_lease(
+            bg_dir,
+            project_id="proj-vision-a",
+            project_name="Vision Task A",
+            session_id=conv_a,
+            scope="read_handoff",
+        )["token"]
 
-        # Calling inspect_visual_artifacts for repo_b without session_identifier
-        results = inspect_visual_artifacts(
+        denied = inspect_visual_artifacts(
             targets="sample.png",
             session_identifier="",
             workspace=str(repo_b),
             spoken_passphrase="",
         )
+        assert isinstance(denied, list) and json.loads(denied[0].text)["status"] == "LEASE_REQUIRED"
+
+        # Calling inspect_visual_artifacts for repo_b without session_identifier using conv_a's lease
+        results = inspect_visual_artifacts(
+            targets="sample.png",
+            session_identifier="",
+            workspace=str(repo_b),
+            lease_token=tok_a,
+        )
         assert isinstance(results, list)
+        assert json.loads(results[0].text)["status"] == "LEASE_SCOPE_MISMATCH"
 
         # Ensure conv_a's workspace slot is STILL repo_a, NOT repo_b
         assert SESSION_STATE["active_contexts"][conv_a]["workspace"] == str(repo_a)
@@ -228,50 +256,84 @@ def test_real_workspace_cross_repo_slot_isolation() -> None:
     assert SESSION_STATE["session_workspace_map"][conv_sib] == str(ws_sibling)
 
 
-def test_readonly_tools_guidance_strings(monkeypatch: pytest.MonkeyPatch) -> None:
+def test_readonly_tools_guidance_strings(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> None:
     """Verify read-only tools guidance strings permit sequential calls and have no STOP AND REPLY."""
-    monkeypatch.setattr("agy_nexus.tools_ops.is_unlocked", lambda phrase="": True)
+    bg_dir = tmp_path / "bg"
+    bg_dir.mkdir(parents=True, exist_ok=True)
+    monkeypatch.setattr(cfg, "AGY_BG_DIR", bg_dir)
+    tok = session_leases.issue_session_lease(
+        bg_dir,
+        project_id="proj-ops-guidance",
+        project_name="Ops Guidance",
+        session_id="11111111-2222-4333-8444-555555555555",
+        scope="read_handoff",
+    )["token"]
+
     # 1. get_session_tree
-    tree_out = get_session_tree(include_stats=False)
+    tree_out = get_session_tree(include_stats=False, lease_token=tok)
     tree_data = json.loads(tree_out)
     assert "STOP AND REPLY TO USER NOW: Do NOT chain a second MCP tool" not in tree_data["assistant_guidance"]
     assert "Sequential read-only follow-up calls" in tree_data["assistant_guidance"]
 
     # 2. list_models_and_agents
-    models_out = list_models_and_agents(include_skills=False, include_rules=False)
+    models_out = list_models_and_agents(include_skills=False, include_rules=False, lease_token=tok)
     models_data = json.loads(models_out)
     assert "STOP AND REPLY TO USER NOW: Do NOT chain a second MCP tool" not in models_data["assistant_guidance"]
     assert "sequential read-only follow-up call" in models_data["assistant_guidance"]
 
     # 3. manage_background_run actions
-    bg_tree_out = manage_background_run(action="tree")
+    bg_tree_out = manage_background_run(action="tree", lease_token=tok)
     bg_tree_data = json.loads(bg_tree_out)
     assert "STOP AND REPLY TO USER NOW" not in bg_tree_data["assistant_guidance"]
     assert "Sequential read-only follow-up calls are permitted" in bg_tree_data["assistant_guidance"]
 
-    bg_stats_out = manage_background_run(action="stats")
+    bg_stats_out = manage_background_run(action="stats", lease_token=tok)
     bg_stats_data = json.loads(bg_stats_out)
     assert "STOP AND REPLY TO USER NOW" not in bg_stats_data["assistant_guidance"]
     assert "Sequential read-only follow-up calls are permitted" in bg_stats_data["assistant_guidance"]
 
-    bg_telem_out = manage_background_run(action="telemetry")
+    bg_telem_out = manage_background_run(action="telemetry", lease_token=tok)
     bg_telem_data = json.loads(bg_telem_out)
     assert "STOP AND REPLY TO USER NOW" not in bg_telem_data["assistant_guidance"]
     assert "Sequential read-only follow-up calls are permitted" in bg_telem_data["assistant_guidance"]
 
 
-def test_inspect_git_diff_selected_session_status_conv_id(monkeypatch: pytest.MonkeyPatch) -> None:
+def test_inspect_git_diff_selected_session_status_conv_id(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
     """Verify inspect_git_diff returns selected_session_status keyed to resolved conv_id."""
-    monkeypatch.setattr("agy_nexus.tools_workspace.is_unlocked", lambda phrase="": True)
-    conv_id = "test-diff-conv-id"
+    bg_dir = tmp_path / "bg"
+    brain_dir = tmp_path / "brain"
+    conv_id = "44444444-5555-4666-8777-888888888888"
+    bg_dir.mkdir(parents=True, exist_ok=True)
+    (brain_dir / conv_id).mkdir(parents=True, exist_ok=True)
+    monkeypatch.setattr(cfg, "AGY_BG_DIR", bg_dir)
+    monkeypatch.setattr(cfg, "AGY_BRAIN_DIR", brain_dir)
+    monkeypatch.setattr("agy_nexus.tools_workspace.AGY_BRAIN_DIR", brain_dir)
+    monkeypatch.setattr(cfg, "STATE_FILE", tmp_path / "session_state.json")
+
+    ws_str = str(Path.cwd().resolve())
+    pid, pname = resolve_canonical_project_for_workspace(ws_str, "")
+    pid = pid or "proj-diff-test"
+    pname = pname or "agy-nexus-mcp"
     pin_session_context(
         conv_id,
         title="Diff Session",
-        workspace=str(Path.cwd()),
-        workspace_uris=[str(Path.cwd())],
+        project_id=pid,
+        project_name=pname,
+        workspace=ws_str,
+        workspace_uris=[ws_str],
         set_default=True,
     )
-    res = inspect_git_diff(session_identifier=conv_id)
+    tok = session_leases.issue_session_lease(
+        bg_dir,
+        project_id=pid,
+        project_name=pname,
+        session_id=conv_id,
+        scope="read_handoff",
+    )["token"]
+
+    res = inspect_git_diff(session_identifier=conv_id, lease_token=tok)
     data = json.loads(res)
     assert data.get("ok") is True
     assert data["selected_session_status"].get("conversation_id") == conv_id
@@ -281,26 +343,50 @@ def test_load_session_into_gemini_execution_status_workspace_sync(
     monkeypatch: pytest.MonkeyPatch, tmp_path: Path
 ) -> None:
     """Verify load_session_into_gemini synchronizes execution_status['workspace_path']."""
-    monkeypatch.setattr("agy_nexus.tools_session.is_unlocked", lambda phrase="": True)
+    bg_dir = tmp_path / "bg"
     brain_dir = tmp_path / "brain"
-    brain_dir.mkdir()
-    conv_id = "test-load-sync-conv"
+    bg_dir.mkdir(parents=True, exist_ok=True)
+    brain_dir.mkdir(parents=True, exist_ok=True)
+    conv_id = "55555555-6666-4777-8888-999999999999"
     sess_dir = brain_dir / conv_id
     sess_dir.mkdir()
     (sess_dir / "task.md").write_text("# Task\n- [ ] do test\n", encoding="utf-8")
     monkeypatch.setattr("agy_nexus.tools_session.AGY_BRAIN_DIR", brain_dir)
-    monkeypatch.setattr("agy_nexus.config.AGY_BRAIN_DIR", brain_dir)
-    monkeypatch.setattr("agy_nexus.tools_session._resolve_session_identifier", lambda ident: conv_id)
-    target_ws = str(Path.cwd().resolve())
-    monkeypatch.setattr(
-        "agy_nexus.tools_session.SESSION_STATE",
-        {
-            **SESSION_STATE,
-            "session_workspace_map": {conv_id: target_ws},
-        },
-    )
+    monkeypatch.setattr(cfg, "AGY_BRAIN_DIR", brain_dir)
+    monkeypatch.setattr(cfg, "AGY_BG_DIR", bg_dir)
+    monkeypatch.setattr(cfg, "STATE_FILE", tmp_path / "session_state.json")
 
-    res = load_session_into_gemini(session_identifier=conv_id)
+    target_ws = str(Path.cwd().resolve())
+    pid, pname = resolve_canonical_project_for_workspace(target_ws, "")
+    pid = pid or "proj-load-sync"
+    pname = pname or "agy-nexus-mcp"
+    patched_state = {
+        **SESSION_STATE,
+        "active_contexts": {
+            **(SESSION_STATE.get("active_contexts") or {}),
+            conv_id: {
+                "project_id": pid,
+                "project_name": pname,
+                "workspace": target_ws,
+                "workspace_uris": [target_ws],
+            },
+        },
+        "session_project_map": {**(SESSION_STATE.get("session_project_map") or {}), conv_id: pid},
+        "session_workspace_map": {**(SESSION_STATE.get("session_workspace_map") or {}), conv_id: target_ws},
+        "session_workspace_uris_map": {**(SESSION_STATE.get("session_workspace_uris_map") or {}), conv_id: [target_ws]},
+    }
+    monkeypatch.setattr("agy_nexus.tools_session.SESSION_STATE", patched_state)
+    monkeypatch.setattr(cfg, "SESSION_STATE", patched_state)
+
+    tok = session_leases.issue_session_lease(
+        bg_dir,
+        project_id=pid,
+        project_name=pname,
+        session_id=conv_id,
+        scope="read_handoff",
+    )["token"]
+
+    res = load_session_into_gemini(session_identifier=conv_id, lease_token=tok)
     data = json.loads(res)
     assert data.get("ok") is True
     assert data.get("workspace_path") == target_ws

@@ -11,7 +11,7 @@ WEB_DIR = REPO_ROOT / "web"
 V9_DIR = WEB_DIR / "v9"
 DIST_DIR = V9_DIR / "dist"
 MANIFEST_PATH = DIST_DIR / "bundle_manifest.json"
-APP_VERSION = "4.9.2"
+APP_VERSION = "4.9.3"
 
 BUNDLE_SPECS: tuple[tuple[str, str, tuple[str, ...]], ...] = (
     ("v9_auth_boot", "js", ("web/v9/v9_auth_boot.js",)),
@@ -39,7 +39,7 @@ BUNDLE_SPECS: tuple[tuple[str, str, tuple[str, ...]], ...] = (
         "web/v9/v9_project_view.js", "web/v9/v9_workload_tables.js", "web/v9/v9_analytics.js",
         "web/v9/v9_hierarchy.js", "web/v9/v9_markdown.js", "web/v9/v9_workspace.js",
         "web/v9/v9_gallery.js", "web/v9/v9_lightbox.js", "web/v9/v9_relay_helpers.js",
-        "web/v9/v9_relay.js", "web/v9/v9_passkeys.js", "web/v9/v9_notifications.js",
+        "web/v9/v9_relay.js", "web/v9/v9_lease_ui.js", "web/v9/v9_passkeys.js", "web/v9/v9_notifications.js",
         "web/v9/v9_app.js",
     )),
 )

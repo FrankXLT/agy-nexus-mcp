@@ -22,5 +22,6 @@ description: Test suite hygiene, mid-wave targeted pytest vs closeout full sweep
 5. **Depersonalized Fixtures**
    - Keep fixtures free of real secrets, tokens, email addresses, private LAN IPs/hostnames, or user-specific `/home/...` paths.
 
-6. **Assertion Integrity**
-   - Never relax, skip, or weaken existing assertions across regression tests (`test_v261`, `test_v290`, `test_v323`, `test_v325`, `test_v406`, `test_v407`, `test_v408`, `test_v410`, `test_v470`).
+6. **Zero-Skip, Mock Purity & Strict Security Assertion Integrity**
+   - Never relax, skip, or weaken existing security assertions across regression tests (`test_v261`, `test_v290`, `test_v323`, `test_v325`, `test_v406`, `test_v407`, `test_v408`, `test_v410`, `test_v470`), and keep mocks strictly scoped without bypassing auth contracts.
+   - Retired global Deadbolt passphrase tests must verify `nxl_` per-chat lease contracts (1-chat-to-1-lease isolation, zero auto-minted leases, `nxl_` scrubbing), `LEASE_REQUIRED` rejections, and `403 RECOVERY_IP_NOT_ALLOWED` enforcement for non-allowlisted recovery password attempts.
