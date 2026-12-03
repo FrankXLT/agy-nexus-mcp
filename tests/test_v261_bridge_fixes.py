@@ -2,6 +2,7 @@
 """Comprehensive regression suite for agy-nexus-mcp v2.8.0 & agy-praxis-mcp."""
 from __future__ import annotations
 
+from contextlib import contextmanager
 import hashlib
 import json
 from pathlib import Path
@@ -10,6 +11,7 @@ import sqlite3
 import sys
 import tempfile
 import time
+from typing import Any, Iterator
 
 from PIL import Image as PILImage
 from starlette.testclient import TestClient
@@ -275,6 +277,77 @@ def test_2a_2b_3a_3b_4_virtual_uris_slices_and_sessions() -> None:
             shutil.rmtree(sdir, ignore_errors=True)
 
 
+@contextmanager
+def _isolated_handoff_env(
+    cid: str,
+    proj_id: str,
+    proj_name: str,
+    phrase_hash: str,
+) -> Iterator[tuple[str, str, str]]:
+    """Sandbox AGY_BG_DIR, STATE_FILE, AGY_CONFIG_DIR project registry, and SESSION_STATE for handoff tests."""
+    orig_hash = cfg.PASS_HASH
+    orig_bg = cfg.AGY_BG_DIR
+    orig_state_file = cfg.STATE_FILE
+    orig_cfg_dir = cfg.AGY_CONFIG_DIR
+    contexts = cfg.SESSION_STATE.setdefault("active_contexts", {})
+    proj_map = cfg.SESSION_STATE.setdefault("session_project_map", {})
+    ws_map = cfg.SESSION_STATE.setdefault("session_workspace_map", {})
+    uris_map = cfg.SESSION_STATE.setdefault("session_workspace_uris_map", {})
+    saved: list[tuple[dict[str, Any], bool, Any]] = [
+        (contexts, cid in contexts, contexts.get(cid)),
+        (proj_map, cid in proj_map, proj_map.get(cid)),
+        (ws_map, cid in ws_map, ws_map.get(cid)),
+        (uris_map, cid in uris_map, uris_map.get(cid)),
+    ]
+    cfg.PASS_HASH = phrase_hash
+    with tempfile.TemporaryDirectory() as tmp_root_str:
+        tmp_root = Path(tmp_root_str)
+        cfg.AGY_BG_DIR = tmp_root / "bg"
+        cfg.AGY_BG_DIR.mkdir(parents=True, exist_ok=True)
+        cfg.STATE_FILE = tmp_root / "session_state.json"
+        cfg_dir = tmp_root / "config"
+        (cfg_dir / "projects").mkdir(parents=True, exist_ok=True)
+        (cfg_dir / "projects" / f"{proj_id}.json").write_text(
+            json.dumps({
+                "id": proj_id,
+                "name": proj_name,
+                "projectResources": {"resources": [{"gitFolder": {"folderUri": f"file://{PKG_ROOT}"}}]},
+            }),
+            encoding="utf-8",
+        )
+        cfg.AGY_CONFIG_DIR = cfg_dir
+        try:
+            home_pid, home_pname = resolve_canonical_project_for_workspace(str(PKG_ROOT), "")
+            assert home_pid == proj_id and home_pname == proj_name
+            contexts[cid] = {
+                "project_id": home_pid,
+                "project_name": home_pname,
+                "workspace": str(PKG_ROOT),
+                "workspace_uris": [str(PKG_ROOT)],
+            }
+            proj_map[cid] = home_pid
+            ws_map[cid] = str(PKG_ROOT)
+            uris_map[cid] = [str(PKG_ROOT)]
+            lease_tok = session_leases.issue_session_lease(
+                cfg.AGY_BG_DIR,
+                project_id=home_pid,
+                project_name=home_pname,
+                session_id=cid,
+                scope="read_handoff",
+            )["token"]
+            yield home_pid, home_pname, lease_tok
+        finally:
+            cfg.AGY_BG_DIR = orig_bg
+            cfg.STATE_FILE = orig_state_file
+            cfg.AGY_CONFIG_DIR = orig_cfg_dir
+            cfg.PASS_HASH = orig_hash
+            for store, had_val, prev_val in saved:
+                if had_val:
+                    store[cid] = prev_val
+                else:
+                    store.pop(cid, None)
+
+
 def test_5a_5b_handoff_modes_unwrap_and_nexus_routing() -> None:
     # 5b: 'Google Nexus' must NEVER hijack multi-URI workspace to antigravity-config
     uris = ["/home/dev/gitlab/google-nexus-retro", "/home/dev/gitlab/antigravity-config"]
@@ -296,46 +369,15 @@ def test_5a_5b_handoff_modes_unwrap_and_nexus_routing() -> None:
     # 5a: _unwrap_staged_handoff_markdown removes wrapper blocks cleanly
     phrase = "Handoff Test 2026!"
     expected_hash = hashlib.sha256(b"handofftest2026").hexdigest()
-    orig_hash = cfg.PASS_HASH
-    orig_bg = cfg.AGY_BG_DIR
-    orig_state_file = cfg.STATE_FILE
     dummy_cid = "22222222-3333-4444-5555-666666666666"
     sdir = cfg.AGY_BRAIN_DIR / dummy_cid
     sdir.mkdir(parents=True, exist_ok=True)
-    contexts = cfg.SESSION_STATE.setdefault("active_contexts", {})
-    proj_map = cfg.SESSION_STATE.setdefault("session_project_map", {})
-    ws_map = cfg.SESSION_STATE.setdefault("session_workspace_map", {})
-    uris_map = cfg.SESSION_STATE.setdefault("session_workspace_uris_map", {})
-    had_ctx, orig_ctx = dummy_cid in contexts, contexts.get(dummy_cid)
-    had_pid, orig_pid = dummy_cid in proj_map, proj_map.get(dummy_cid)
-    had_ws, orig_ws = dummy_cid in ws_map, ws_map.get(dummy_cid)
-    had_uris, orig_uris = dummy_cid in uris_map, uris_map.get(dummy_cid)
-    cfg.PASS_HASH = expected_hash
-    with tempfile.TemporaryDirectory() as tmp_bg_str:
-        cfg.AGY_BG_DIR = Path(tmp_bg_str)
-        cfg.STATE_FILE = Path(tmp_bg_str) / "session_state.json"
-        try:
-            home_pid, home_pname = resolve_canonical_project_for_workspace(str(PKG_ROOT), "")
-            home_pid = home_pid or "unit-test-handoff-proj"
-            home_pname = home_pname or "agy-nexus-mcp"
-            contexts[dummy_cid] = {
-                "project_id": home_pid,
-                "project_name": home_pname,
-                "workspace": str(PKG_ROOT),
-                "workspace_uris": [str(PKG_ROOT)],
-            }
-            proj_map[dummy_cid] = home_pid
-            ws_map[dummy_cid] = str(PKG_ROOT)
-            uris_map[dummy_cid] = [str(PKG_ROOT)]
-
-            lease_tok = session_leases.issue_session_lease(
-                cfg.AGY_BG_DIR,
-                project_id=home_pid,
-                project_name=home_pname,
-                session_id=dummy_cid,
-                scope="read_handoff",
-            )["token"]
-
+    try:
+        with _isolated_handoff_env(dummy_cid, "unit-test-handoff-proj", "agy-nexus-mcp", expected_hash) as (
+            _home_pid,
+            home_pname,
+            lease_tok,
+        ):
             body_3800 = "# Autonomous Release Spec\n\n" + ("Detailed acceptance criterion line.\n" * 95)
             assert len(body_3800) < 4500
             for bad_args in ({}, {"spoken_passphrase": phrase}):
@@ -369,27 +411,8 @@ def test_5a_5b_handoff_modes_unwrap_and_nexus_routing() -> None:
             unwrapped = _unwrap_staged_handoff_markdown(raw_staged_disk)
             assert unwrapped == body_3800.strip()
             assert "Mandatory 4-Step Execution Lifecycle" not in unwrapped
-        finally:
-            cfg.AGY_BG_DIR = orig_bg
-            cfg.STATE_FILE = orig_state_file
-            cfg.PASS_HASH = orig_hash
-            if had_ctx:
-                contexts[dummy_cid] = orig_ctx
-            else:
-                contexts.pop(dummy_cid, None)
-            if had_pid:
-                proj_map[dummy_cid] = orig_pid
-            else:
-                proj_map.pop(dummy_cid, None)
-            if had_ws:
-                ws_map[dummy_cid] = orig_ws
-            else:
-                ws_map.pop(dummy_cid, None)
-            if had_uris:
-                uris_map[dummy_cid] = orig_uris
-            else:
-                uris_map.pop(dummy_cid, None)
-            shutil.rmtree(sdir, ignore_errors=True)
+    finally:
+        shutil.rmtree(sdir, ignore_errors=True)
 
 
 def test_6_streamable_http_405_and_polyglot_zero_trust_lan_guard() -> None:
@@ -503,47 +526,17 @@ def test_7_dual_review_security_and_invariants() -> None:
         json.dumps({"step_index": 0, "type": "SYSTEM", "content": ""}) + "\n", encoding="utf-8"
     )
     phrase = "Invariant Test 2026!"
-    orig_hash = cfg.PASS_HASH
-    orig_bg = cfg.AGY_BG_DIR
-    orig_state_file = cfg.STATE_FILE
+    expected_hash = hashlib.sha256(b"invarianttest2026").hexdigest()
     orig_post = handoff_mod._post_bridge
-    contexts = cfg.SESSION_STATE.setdefault("active_contexts", {})
-    proj_map = cfg.SESSION_STATE.setdefault("session_project_map", {})
-    ws_map = cfg.SESSION_STATE.setdefault("session_workspace_map", {})
-    uris_map = cfg.SESSION_STATE.setdefault("session_workspace_uris_map", {})
-    had_ctx, orig_ctx = empty_cid in contexts, contexts.get(empty_cid)
-    had_pid, orig_pid = empty_cid in proj_map, proj_map.get(empty_cid)
-    had_ws, orig_ws = empty_cid in ws_map, ws_map.get(empty_cid)
-    had_uris, orig_uris = empty_cid in uris_map, uris_map.get(empty_cid)
-    cfg.PASS_HASH = hashlib.sha256(b"invarianttest2026").hexdigest()
-    with tempfile.TemporaryDirectory() as tmp_bg_str:
-        cfg.AGY_BG_DIR = Path(tmp_bg_str)
-        cfg.STATE_FILE = Path(tmp_bg_str) / "session_state.json"
-        try:
-            res_t = _resolve_and_read_files("transcript:latest", ws=PKG_ROOT, session_dir=sdir)
-            assert res_t.get("error") and "No conversational turns" in res_t["error"]
+    try:
+        res_t = _resolve_and_read_files("transcript:latest", ws=PKG_ROOT, session_dir=sdir)
+        assert res_t.get("error") and "No conversational turns" in res_t["error"]
 
-            home_pid, home_pname = resolve_canonical_project_for_workspace(str(PKG_ROOT), "")
-            home_pid = home_pid or "unit-test-invariant-proj"
-            home_pname = home_pname or "agy-nexus-mcp"
-            contexts[empty_cid] = {
-                "project_id": home_pid,
-                "project_name": home_pname,
-                "workspace": str(PKG_ROOT),
-                "workspace_uris": [str(PKG_ROOT)],
-            }
-            proj_map[empty_cid] = home_pid
-            ws_map[empty_cid] = str(PKG_ROOT)
-            uris_map[empty_cid] = [str(PKG_ROOT)]
-
-            lease_tok = session_leases.issue_session_lease(
-                cfg.AGY_BG_DIR,
-                project_id=home_pid,
-                project_name=home_pname,
-                session_id=empty_cid,
-                scope="read_handoff",
-            )["token"]
-
+        with _isolated_handoff_env(empty_cid, "unit-test-invariant-proj", "agy-nexus-mcp", expected_hash) as (
+            _home_pid,
+            home_pname,
+            lease_tok,
+        ):
             for bad_args in ({}, {"spoken_passphrase": phrase}):
                 denied = json.loads(
                     send_handoff_and_resume(
@@ -571,28 +564,9 @@ def test_7_dual_review_security_and_invariants() -> None:
             assert failed_res["ok"] is False
             assert failed_res["status"] == "FAILED"
             assert failed_res["resumed"] is False
-        finally:
-            cfg.AGY_BG_DIR = orig_bg
-            cfg.STATE_FILE = orig_state_file
-            handoff_mod._post_bridge = orig_post
-            cfg.PASS_HASH = orig_hash
-            if had_ctx:
-                contexts[empty_cid] = orig_ctx
-            else:
-                contexts.pop(empty_cid, None)
-            if had_pid:
-                proj_map[empty_cid] = orig_pid
-            else:
-                proj_map.pop(empty_cid, None)
-            if had_ws:
-                ws_map[empty_cid] = orig_ws
-            else:
-                ws_map.pop(empty_cid, None)
-            if had_uris:
-                uris_map[empty_cid] = orig_uris
-            else:
-                uris_map.pop(empty_cid, None)
-            shutil.rmtree(sdir, ignore_errors=True)
+    finally:
+        handoff_mod._post_bridge = orig_post
+        shutil.rmtree(sdir, ignore_errors=True)
 
 
 if __name__ == "__main__":
