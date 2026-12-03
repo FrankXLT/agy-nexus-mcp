@@ -12,26 +12,19 @@
   let leaseMeta = { allowed_hours: DEFAULT_ALLOWED_HOURS.slice(), allowed_revisit_seconds: DEFAULT_ALLOWED_REVISIT.slice(), default_max_hours: 4, default_revisit_seconds: 3600 };
   const formatTransportLabel = (t) => TRANSPORT_LABELS[String(t || "").trim().toLowerCase()] || "Passkey";
 
-  const getV9 = () => {
-    const v9 = root.V9 || root.AgyV9 || {};
-    if (!root.AgyV9) root.AgyV9 = v9;
-    if (!root.V9) root.V9 = v9;
-    return v9;
-  };
+  const getV9 = () => { const v9 = root.V9 || root.AgyV9 || {}; if (!root.AgyV9) root.AgyV9 = v9; if (!root.V9) root.V9 = v9; return v9; };
   const getState = () => { const V9 = getV9(); return (V9.state = V9.state || {}); };
   const getEl = (id) => (typeof document !== "undefined" && typeof document.getElementById === "function" ? document.getElementById(id) : null);
   const isResOk = (res) => Boolean(res && (res.ok === true || (res.ok === undefined && (res.status == null || (res.status >= 200 && res.status < 300)))));
   const isValidBase64Url = (s) => typeof s === "string" && s.length > 0 && s.length % 4 !== 1 && B64URL_RE.test(s);
   const isCancelErr = (err) => Boolean(err && (err.name === "NotAllowedError" || err.name === "AbortError"));
   const cleanIdStr = (cred) => String((cred && (cred.id || cred.rawId)) || "").replace(/=+$/, "");
-
   function getApiRoot() {
     const V9 = getV9(), st = getState();
     if (typeof st.apiRoot === "string" && st.apiRoot.trim()) return st.apiRoot.trim().replace(/\/+$/, "");
     if (typeof V9.getBasePath === "function") return String(V9.getBasePath() || "").replace(/\/+$/, "");
     return (typeof root.location?.pathname === "string" ? root.location.pathname : "").replace(/\/web(?:\/v9)?(?:\/index\.html)?\/?$/, "");
   }
-
   function base64urlToUint8Array(input) {
     if (input instanceof Uint8Array) return input;
     if (input instanceof ArrayBuffer) return new Uint8Array(input);
@@ -42,7 +35,6 @@
     for (let i = 0; i < bin.length; i += 1) out[i] = bin.charCodeAt(i);
     return out;
   }
-
   function uint8ArrayToBase64url(buf) {
     if (typeof buf === "string") return buf.replace(/=+$/, "");
     const bytes = buf instanceof Uint8Array ? buf : new Uint8Array(buf || 0);
@@ -50,23 +42,15 @@
     for (let i = 0; i < bytes.length; i += 1) bin += String.fromCharCode(bytes[i]);
     return btoa(bin).replace(/\+/g, "-").replace(/\//g, "_").replace(/=+$/, "");
   }
-
-  function isWebAuthnAvailable() {
-    return Boolean(typeof root.PublicKeyCredential !== "undefined" && typeof navigator !== "undefined"
-      && navigator.credentials && typeof navigator.credentials.get === "function" && typeof navigator.credentials.create === "function");
-  }
-
+  const isWebAuthnAvailable = () => Boolean(typeof root.PublicKeyCredential !== "undefined" && typeof navigator !== "undefined" && navigator.credentials && typeof navigator.credentials.get === "function" && typeof navigator.credentials.create === "function");
   function parseWebAuthnOptions(raw, jsonMethod, listKey) {
     const opts = Object.assign({}, raw || {});
-    if (typeof root.PublicKeyCredential?.[jsonMethod] === "function") {
-      try { return root.PublicKeyCredential[jsonMethod](opts); } catch (_e) {}
-    }
+    if (typeof root.PublicKeyCredential?.[jsonMethod] === "function") { try { return root.PublicKeyCredential[jsonMethod](opts); } catch (_e) {} }
     if (opts.challenge) opts.challenge = base64urlToUint8Array(opts.challenge);
     if (opts.user?.id) opts.user = Object.assign({}, opts.user, { id: base64urlToUint8Array(opts.user.id) });
     if (Array.isArray(opts[listKey])) opts[listKey] = opts[listKey].map((c) => Object.assign({}, c, { id: base64urlToUint8Array(c.id) }));
     return opts;
   }
-
   function serializeCredential(cred) {
     if (!cred) return null;
     if (typeof cred.toJSON === "function") return cred.toJSON();
@@ -84,7 +68,6 @@
     }
     return out;
   }
-
   async function apiJson(subPath, init) {
     const V9 = getV9(), st = getState(), opts = Object.assign({ credentials: "same-origin" }, init || {});
     if (typeof V9.apiFetch === "function" && !st.apiRoot) return V9.apiFetch(subPath, opts);
@@ -153,8 +136,25 @@
     return { btn: unlockBtn, note, row: getEl("v9PasskeyUnlockRow") };
   }
 
+  function getBootAuth() {
+    const st = getState();
+    if (st.authBoot && typeof st.authBoot === "object") return st.authBoot;
+    return root.__AGY_BOOT_AUTH && typeof root.__AGY_BOOT_AUTH === "object" ? root.__AGY_BOOT_AUTH : null;
+  }
+  function updateBootAuth(patch) {
+    const next = Object.assign({}, getBootAuth() || {}, patch || {});
+    getState().authBoot = next;
+    if (root.__AGY_BOOT_AUTH && typeof root.__AGY_BOOT_AUTH === "object") Object.assign(root.__AGY_BOOT_AUTH, next);
+    return next;
+  }
+  function clearWarmStatsCache() {
+    const V9 = getV9();
+    V9.AuthBoot?.clearWarmStats?.();
+    if (root.V9AuthBoot && root.V9AuthBoot !== V9.AuthBoot) root.V9AuthBoot.clearWarmStats?.();
+  }
   function syncPasskeyButton(hasPasskeysArg) {
     if (typeof hasPasskeysArg === "boolean") lastHasPasskeys = hasPasskeysArg;
+    else if (!lastHasPasskeys && (getBootAuth()?.has_passkeys || getBootAuth()?.passkey_enabled)) lastHasPasskeys = true;
     const V9 = getV9(), isStatic = typeof V9.isStaticShowcase === "function" && V9.isStaticShowcase();
     const { btn: unlockBtn, note, row } = ensurePasskeyOverlayControls(), webauthnOk = isWebAuthnAvailable();
     const showBtn = Boolean(!isStatic && lastHasPasskeys && webauthnOk), showNote = Boolean(!isStatic && lastHasPasskeys && !webauthnOk);
@@ -163,51 +163,63 @@
     if (note) { note.textContent = showNote ? "Passkeys registered; WebAuthn unavailable in this browser." : ""; note.classList?.toggle?.("hidden", !showNote); }
     return showBtn;
   }
-
+  function syncFromBootAuth() {
+    const st = getState(), rawBoot = root.__AGY_BOOT_AUTH;
+    if (rawBoot && typeof rawBoot === "object" && !st.authBoot) st.authBoot = Object.assign({}, rawBoot);
+    const boot = getBootAuth(), hasPk = Boolean(boot && (boot.has_passkeys || boot.passkey_enabled));
+    if (hasPk) syncPasskeyButton(true); else bindUnlockBtn(getEl("v9PasskeyUnlockBtn"));
+    return boot;
+  }
   async function signalUnknown(rpId, credentialId) {
     if (!rpId || !isValidBase64Url(credentialId) || typeof root.PublicKeyCredential?.signalUnknownCredential !== "function") return;
     try { await root.PublicKeyCredential.signalUnknownCredential({ rpId, credentialId }); }
     catch (err) { console.warn("PublicKeyCredential.signalUnknownCredential failed:", err); }
   }
-
   async function signalAcceptedList(rpId, userId, passkeys) {
     if (!rpId || !isValidBase64Url(userId) || typeof root.PublicKeyCredential?.signalAllAcceptedCredentials !== "function") return;
     const allAcceptedCredentialIds = (Array.isArray(passkeys) ? passkeys : []).map((p) => String((p && p.id) || "").replace(/=+$/, "")).filter(isValidBase64Url);
     try { await root.PublicKeyCredential.signalAllAcceptedCredentials({ rpId, userId, allAcceptedCredentialIds }); }
     catch (err) { console.warn("PublicKeyCredential.signalAllAcceptedCredentials failed:", err); }
   }
-
   async function triggerUnlockedHydration(data, opts) {
     const V9 = getV9(), cb = typeof opts === "function" ? opts : opts?.onAuthenticated;
     getEl("v9AuthOverlay")?.classList?.add?.("hidden");
     getEl("v9AppShell")?.classList?.remove?.("hidden");
     if (typeof cb === "function") return cb(data);
+    const hydrateOpts = opts && typeof opts === "object" && opts.refresh ? { refresh: true } : undefined;
     const hydrate = V9.hydrateUnlocked || root.V9?.hydrateUnlocked || root.AgyV9?.hydrateUnlocked;
-    if (typeof hydrate === "function") return hydrate(data);
+    if (typeof hydrate === "function") return hydrateOpts ? hydrate(data, hydrateOpts) : hydrate(data);
     const reload = V9.reloadAll || root.V9?.reloadAll || root.AgyV9?.reloadAll;
-    if (typeof reload === "function") return reload(data);
+    if (typeof reload === "function") return hydrateOpts ? reload(data, hydrateOpts) : reload(data);
     return data;
   }
-
   async function probeAuthStatus(opts) {
     const V9 = getV9(), st = getState();
     const isDemo = () => Boolean(st.demoMode || (typeof V9.isStaticShowcase === "function" && V9.isStaticShowcase()));
     if (isDemo()) { syncPasskeyButton(false); return { authenticated: false, demo: true }; }
     try {
       const res = await fetch(`${getApiRoot()}/web/api/auth/status`, { method: "GET", credentials: "same-origin", cache: "no-store" });
-      const data = isResOk(res) ? await res.json().catch(() => ({})) : {};
+      if (!isResOk(res)) { syncPasskeyButton(Boolean(getBootAuth()?.has_passkeys)); return { authenticated: false, error: true, status: res?.status || 0 }; }
+      const data = await res.json().catch(() => ({}));
       if (isDemo()) { syncPasskeyButton(false); return { authenticated: false, demo: true }; }
       if (data.rp_id) lastRpId = String(data.rp_id);
       if (data.user_id && isValidBase64Url(String(data.user_id))) cachedUserId = String(data.user_id);
-      syncPasskeyButton(Boolean(data.has_passkeys || data.passkeys_registered || Number(data.registered_count || 0) > 0));
-      if (data.authenticated === true) {
-        st.sessionUnlocked = true; st.authMethod = data.auth_method || "passkey_session"; st.demoMode = false;
-        await triggerUnlockedHydration(data, opts);
+      const unlocked = Boolean(data.authenticated === true || data.unlocked === true);
+      const hasPasskeys = Boolean(data.has_passkeys || data.passkeys_registered || Number(data.registered_count || 0) > 0);
+      const prevBoot = getBootAuth() || {};
+      updateBootAuth({
+        unlocked, has_passkeys: hasPasskeys, passkey_enabled: Boolean(data.passkey_enabled ?? hasPasskeys),
+        session_unlocked: Boolean(data.session_unlocked ?? (unlocked && (data.auth_method === "passkey_session" || prevBoot.session_unlocked))),
+        cookie_valid: Boolean(data.cookie_valid ?? (unlocked && data.auth_method === "passkey_session")),
+      });
+      syncPasskeyButton(hasPasskeys);
+      if (unlocked) {
+        st.sessionUnlocked = true; st.authMethod = data.auth_method || st.authMethod || "passkey_session"; st.demoMode = false;
+        await triggerUnlockedHydration(data.authenticated === true ? data : Object.assign({}, data, { authenticated: true }), opts);
       }
       return data;
-    } catch (_err) { syncPasskeyButton(false); return { authenticated: false, error: true }; }
+    } catch (_err) { syncPasskeyButton(Boolean(getBootAuth()?.has_passkeys)); return { authenticated: false, error: true }; }
   }
-
   async function loginWithPasskey(opts) {
     if (loginBusy) return { ok: false, busy: true };
     const st = getState(), unlockBtn = getEl("v9PasskeyUnlockBtn");
@@ -227,9 +239,13 @@
       if (!credential || !credId) { setAuthError("No passkey credential returned."); return { ok: false, error: "EMPTY_CREDENTIAL" }; }
       const verified = await postJson("/web/api/auth/passkey/login/verify", { challenge_id: optRes.challenge_id, credential });
       if (verified && verified.ok === false) { const verr = new Error(verified.error || "Passkey verification failed."); verr.status = verified.status || 401; verr.code = verified.code || ""; throw verr; }
-      st.sessionUnlocked = true; st.authMethod = verified.auth_method || "passkey_session"; st.demoMode = false;
+      st.sessionUnlocked = true; st.authMethod = verified.auth_method || "passkey_session"; st.demoMode = false; st.bundle = null;
+      updateBootAuth({ unlocked: true, session_unlocked: true, has_passkeys: true, passkey_enabled: true, cookie_valid: true });
       try { localStorage.removeItem("nexus_demo_mode"); } catch (_e) {}
-      setAuthError(""); await triggerUnlockedHydration(verified, opts); return verified;
+      clearWarmStatsCache(); setAuthError("");
+      const hydrateArg = typeof opts === "function" ? { onAuthenticated: opts, refresh: true } : Object.assign({ refresh: true }, opts || {});
+      await triggerUnlockedHydration(verified, hydrateArg);
+      return verified;
     } catch (err) {
       if (err && (err.status === 404 || err.code === "CREDENTIAL_NOT_FOUND")) {
         await signalUnknown(rpId, credId);
@@ -238,10 +254,10 @@
       return { ok: false, status: err?.status || 0, error: err?.message || "LOGIN_FAILED" };
     } finally { loginBusy = false; setBtnBusy(unlockBtn, false, "Signing in...", "Sign in with Passkey"); }
   }
-
   function resetToLockedUI(reasonMsg) {
     const V9 = getV9(), st = getState();
     st.sessionUnlocked = false; st.authMethod = ""; confirmRevokePasskeyId = ""; lastPasskeys = [];
+    if (getBootAuth()) updateBootAuth({ unlocked: false, session_unlocked: false, cookie_valid: false });
     V9.Settings?.closeDialog?.(false);
     if (typeof V9.lockDashboard === "function") V9.lockDashboard(reasonMsg);
     else if (typeof V9.handleUnauthorized === "function") V9.handleUnauthorized(reasonMsg || "");
@@ -255,7 +271,6 @@
     resetToLockedUI(""); await probeAuthStatus();
     return { ok: true, lock_leases: Boolean(lockLeases) };
   }
-
   async function lockAllLeases() {
     if (lockAllBusy) return { ok: false, busy: true };
     const V9 = getV9(), lockBtn = getEl("v9LockAllLeasesBtn");
@@ -269,7 +284,6 @@
       setSettingsStatus(msg, true); V9.showToast?.(msg); return { ok: false, error: err?.message || "LOCK_ALL_FAILED" };
     } finally { lockAllBusy = false; setBtnBusy(lockBtn, false, "Locking...", "Lock All Leases"); }
   }
-
   function formatDuration(seconds) {
     const s = Math.max(0, Math.round(Number(seconds || 0)));
     if (s < 60) return `${s}s`;
@@ -278,20 +292,17 @@
     const hrs = Math.floor(mins / 60), rem = mins % 60;
     return rem ? `${hrs}h ${rem}m` : `${hrs}h`;
   }
-
   function formatTimestamp(val) {
     if (!val) return "Never";
     const d = typeof val === "number" ? new Date(val * 1000) : new Date(val);
     return Number.isNaN(d.getTime()) ? String(val) : d.toLocaleString(undefined, { month: "short", day: "numeric", hour: "2-digit", minute: "2-digit" });
   }
-
   async function loadPasskeys() {
     const res = await apiJson("/web/api/auth/passkeys", { method: "GET", cache: "no-store" });
     if (res?.rp_id) lastRpId = String(res.rp_id);
     if (res?.user_id && isValidBase64Url(String(res.user_id))) cachedUserId = String(res.user_id);
     return Array.isArray(res) ? res : (res?.passkeys || []);
   }
-
   function updateLeaseMeta(res) {
     if (!res || Array.isArray(res)) return;
     if (Array.isArray(res.allowed_hours) && res.allowed_hours.length) leaseMeta.allowed_hours = res.allowed_hours.map(Number).filter(Number.isFinite);
@@ -300,7 +311,6 @@
     if (Number.isFinite(mh) && mh > 0) leaseMeta.default_max_hours = mh;
     if (Number.isFinite(rs) && rs > 0) leaseMeta.default_revisit_seconds = rs;
   }
-
   async function loadLeases() {
     const res = await apiJson("/web/api/leases", { method: "GET", cache: "no-store" });
     updateLeaseMeta(res);
@@ -394,7 +404,6 @@
       row.append(meta, actions); host.appendChild(row);
     });
   }
-
   function populateLeaseSelect(id, values, fmt, currentVal) {
     const sel = getEl(id);
     if (!sel) return;
@@ -403,23 +412,18 @@
     values.forEach((v) => { const opt = el("option", null, fmt(v), { value: String(v) }); if (String(v) === strVal) opt.selected = true; sel.appendChild(opt); });
     sel.value = values.some((v) => String(v) === strVal) ? strVal : String(values[0] ?? "");
   }
-
   function syncLeaseDefaultControls() {
     populateLeaseSelect("v9LeaseDefaultMaxSelect", leaseMeta.allowed_hours, (h) => `${h}h`, leaseMeta.default_max_hours);
     populateLeaseSelect("v9LeaseDefaultRevisitSelect", leaseMeta.allowed_revisit_seconds, formatDuration, leaseMeta.default_revisit_seconds);
   }
-
   function setLeaseDefaultsStatus(msg, isError) {
     if (leaseSavedTimer) { clearTimeout(leaseSavedTimer); leaseSavedTimer = null; }
     const node = getEl("v9LeaseDefaultsStatus");
     if (!node) return;
     const text = String(msg || "").trim();
-    node.textContent = text;
-    node.className = isError ? "v9-pk-status is-error" : "v9-inline-saved";
-    node.classList?.toggle?.("hidden", !text);
+    node.textContent = text; node.className = isError ? "v9-pk-status is-error" : "v9-inline-saved"; node.classList?.toggle?.("hidden", !text);
     if (text && !isError && typeof setTimeout === "function") leaseSavedTimer = setTimeout(() => { leaseSavedTimer = null; getEl("v9LeaseDefaultsStatus")?.classList?.add?.("hidden"); }, 2800);
   }
-
   async function saveLeaseDefaults() {
     if (savingDefaults) return { ok: false, busy: true };
     const maxSel = getEl("v9LeaseDefaultMaxSelect"), revSel = getEl("v9LeaseDefaultRevisitSelect");
@@ -433,7 +437,6 @@
       setLeaseDefaultsStatus((err && err.message) || "Failed to save defaults.", true); return { ok: false, error: err?.message || "SAVE_DEFAULTS_FAILED" };
     } finally { savingDefaults = false; if (maxSel) maxSel.disabled = false; if (revSel) revSel.disabled = false; }
   }
-
   function ensureSettingsMountShell(mount) {
     if (mount.dataset.v9PkBuilt === "1") return;
     mount.dataset.v9PkBuilt = "1"; mount.textContent = "";
@@ -450,13 +453,11 @@
     leaseSub.append(leaseHdr, defaultsRow, el("div", "v9-pk-list", "", { id: "v9LeasesList" }));
     mount.append(pkSub, leaseSub); syncLeaseDefaultControls();
   }
-
   function resetPendingConfirm() {
     const hadConfirm = Boolean(confirmRevokePasskeyId); confirmRevokePasskeyId = "";
     const mount = getEl("v9SettingsPasskeysMount"), host = getEl("v9PasskeysList");
     if (hadConfirm && host && (!mount || !mount.classList?.contains?.("hidden"))) renderPasskeyList(lastPasskeys);
   }
-
   async function syncSettingsSection() {
     const seq = ++syncSeq, V9 = getV9(), st = getState();
     const isLive = () => Boolean(V9.isLiveAuthenticated?.() ?? (!st.demoMode && (st.sessionUnlocked || st.passphrase)));
@@ -484,16 +485,13 @@
       renderPasskeyList(pks); syncLeaseDefaultControls(); renderLeaseList(leases);
     } catch (_err) {}
   }
-
   const api = {
     isValidBase64Url, base64urlToUint8Array, uint8ArrayToBase64url, isWebAuthnAvailable, formatTransportLabel,
-    probeAuthStatus, syncPasskeyButton, loginWithPasskey, logoutSession, lockAllLeases,
+    probeAuthStatus, syncPasskeyButton, syncFromBootAuth, loginWithPasskey, logoutSession, lockAllLeases,
     registerPasskey, revokePasskey, revokeLease, loadPasskeys, loadLeases, saveLeaseDefaults,
     syncSettingsSection, refresh: syncSettingsSection, resetPendingConfirm,
   };
   const V9 = getV9(); V9.Passkeys = api; root.AgyV9.Passkeys = api; root.V9.Passkeys = api;
-  if (typeof document !== "undefined") {
-    const bindReady = () => bindUnlockBtn(getEl("v9PasskeyUnlockBtn"));
-    if (document.readyState === "loading") document.addEventListener?.("DOMContentLoaded", bindReady, { once: true }); else bindReady();
-  }
+  syncFromBootAuth();
+  if (typeof document !== "undefined" && document.readyState === "loading") document.addEventListener?.("DOMContentLoaded", syncFromBootAuth, { once: true });
 })();

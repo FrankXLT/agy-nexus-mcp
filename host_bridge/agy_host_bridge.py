@@ -10,7 +10,9 @@ import os
 from pathlib import Path
 import re
 import subprocess
+import sys
 import threading
+import time
 
 try:
     from host_bridge.bridge_security import (
@@ -68,6 +70,8 @@ APP_STORAGE_PATH = Path(os.getenv("AGY_APP_STORAGE", str(Path.home() / ".config/
 BRIDGE_TOKEN_OVERRIDE: str = ""
 MOCK_ACTION_HANDLER = None
 _STORAGE_LOCK = threading.Lock()
+_QUOTA_POLLER_LOCK = threading.Lock()
+_QUOTA_POLLER_STARTED = False
 _UUID_PROMPT_RE = re.compile(r"[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}")
 
 
@@ -178,6 +182,75 @@ def _run_new_conversation(payload: dict, env: dict[str, str]) -> dict:
     }
 
 
+def _resolve_bg_dir() -> Path:
+    """Resolve background sidecar directory for live quota snapshot persistence."""
+    raw_bg = os.getenv("AGY_BG_DIR", "").strip()
+    if raw_bg:
+        return Path(raw_bg).expanduser()
+    raw_data = os.getenv("AGY_DATA_DIR", "").strip()
+    base_dir = Path(raw_data).expanduser() if raw_data else (AGY_DATA_DIR or (Path.home() / ".gemini" / "antigravity"))
+    return base_dir / "sidecar_data" / "ag-bridge-bg"
+
+
+def _ensure_src_on_path():
+    """Ensure REPO_ROOT/src is importable and return Language Server quota probe helpers."""
+    src_dir = str(Path(__file__).resolve().parents[1] / "src")
+    if src_dir not in sys.path:
+        sys.path.insert(0, src_dir)
+    from agy_nexus.ls_quota_probe import (
+        probe_local_language_server,
+        read_quota_snapshot,
+        write_quota_snapshot,
+    )
+    return probe_local_language_server, read_quota_snapshot, write_quota_snapshot
+
+
+def run_quota_probe_once() -> dict:
+    """Probe local Language Server quota once, persist live or offline state, and return normalized status."""
+    try:
+        probe_ls, read_snap, write_snap = _ensure_src_on_path()
+        bg_dir = _resolve_bg_dir()
+        live = probe_ls()
+        if live and live.get("ls_alive"):
+            res = write_snap(bg_dir, live)
+            return {"ok": True, "ls_alive": True, "snapshot": res}
+        snap_file = bg_dir / "live_quota_snapshot.json"
+        res = write_snap(bg_dir, None) if snap_file.is_file() else read_snap(bg_dir)
+        return {"ok": True, "ls_alive": False, "snapshot": res}
+    except Exception as exc:
+        return {"ok": False, "error": str(exc)}
+
+
+def start_quota_poller_thread(interval_seconds: int | None = None) -> bool:
+    """Start an idempotent background daemon thread polling LS quota on startup and every interval."""
+    global _QUOTA_POLLER_STARTED
+    with _QUOTA_POLLER_LOCK:
+        if _QUOTA_POLLER_STARTED:
+            return False
+        if interval_seconds is None:
+            raw_iv = os.getenv("AGY_QUOTA_POLL_SECONDS", "60").strip() or "60"
+            try:
+                iv = int(raw_iv)
+            except ValueError:
+                iv = 60
+        else:
+            iv = int(interval_seconds)
+        iv = max(15, min(3600, iv))
+
+        def _poll_loop() -> None:
+            while True:
+                try:
+                    run_quota_probe_once()
+                except Exception:
+                    pass
+                time.sleep(iv)
+
+        poller = threading.Thread(target=_poll_loop, name="agy-quota-poller", daemon=True)
+        poller.start()
+        _QUOTA_POLLER_STARTED = True
+        return True
+
+
 def handle_agentapi_request(payload: dict) -> dict:
     """Handle authenticated /agentapi requests from ag-bridge-mcp."""
     if callable(MOCK_ACTION_HANDLER):
@@ -201,6 +274,8 @@ def handle_agentapi_request(payload: dict) -> dict:
 
     if action == "git-inspect":
         return _log_err(_run_git_inspect(payload))
+    if action in ("probe_quota", "probe-quota"):
+        return _log_err(run_quota_probe_once())
 
     req_pid = sanitize_conv_id(str(payload.get("project_id") or ""))
     env = discover_antigravity_env(project_id=req_pid, data_dir=AGY_DATA_DIR)
@@ -317,6 +392,7 @@ def main() -> None:
         raise SystemExit("FATAL: HOST_BRIDGE_TOKEN or PATH_SECRET (>=32 chars) must be configured in secrets.env before starting agy_host_bridge.")
     server = ThreadingHTTPServer((BIND_HOST, BIND_PORT), HostBridgeHandler)
     print(f"[*] Antigravity Host Bridge listening on http://{BIND_HOST}:{BIND_PORT} (Zero-Trust token + CIDR guard active)")
+    start_quota_poller_thread()
     server.serve_forever()
 
 

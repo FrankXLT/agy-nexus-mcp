@@ -72,8 +72,8 @@ def test_v420_three_route_build_and_relative_links(tmp_path: Path) -> None:
     assert 'href="./demo/"' in landing_html and 'href="./docs/"' in landing_html
     assert 'href="./assets/oaw_topbar.css' in landing_html and 'href="./assets/site_shell.css' in landing_html and 'src="./assets/site_shell.js' in landing_html
     assert 'href="../"' in demo_html and 'href="../docs/"' in demo_html
-    assert re.search(r'href="\.\./v9/dist/v9_studio_css\.[0-9a-f]{8}\.min\.css\?v=4\.9\.0"', demo_html)
-    assert 'href="../assets/oaw_topbar.css?v=4.9.0"' in demo_html and 'href="../manifest.webmanifest"' in demo_html
+    assert re.search(r'href="\.\./v9/dist/v9_studio_css\.[0-9a-f]{8}\.min\.css\?v=4\.9\.1"', demo_html)
+    assert 'href="../assets/oaw_topbar.css?v=4.9.1"' in demo_html and 'href="../manifest.webmanifest"' in demo_html
     assert 'href="../"' in docs_html and 'href="../demo/"' in docs_html and 'href="./"' in docs_html
     assert 'src="./docs_data.js' in docs_html and 'src="../assets/docs_app.js' in docs_html
 
@@ -180,12 +180,12 @@ def test_v420_social_preview_metadata_topics_and_dry_run(tmp_path: Path, monkeyp
         assert bgs._inspect_png_privacy(png_path, set(), png_path.name) == []
 
     srv = json.loads((REPO_ROOT / "server.json").read_text(encoding="utf-8"))
-    assert srv["version"] == "4.9.0"
+    assert srv["version"] == "4.9.1"
     assert srv["websiteUrl"] == "https://projects.oaworkbench.org/agy-nexus-mcp/"
     assert len(srv["description"]) <= 100
 
     pyp = tomllib.loads((REPO_ROOT / "pyproject.toml").read_text(encoding="utf-8"))
-    assert pyp["project"]["version"] == "4.9.0"
+    assert pyp["project"]["version"] == "4.9.1"
     assert pyp["project"]["urls"]["Homepage"] == "https://projects.oaworkbench.org/agy-nexus-mcp/"
     assert pyp["project"]["urls"]["Documentation"] == "https://projects.oaworkbench.org/agy-nexus-mcp/docs/"
 
@@ -245,7 +245,7 @@ process.stdout.write(JSON.stringify(ctx.window.AGY_DOCS_DATA));
     proc = subprocess.run(["node", str(probe), str(docs_js_path)], cwd=str(REPO_ROOT), capture_output=True, text=True, check=False)
     assert proc.returncode == 0, proc.stderr
     payload = json.loads(proc.stdout)
-    assert payload["version"] == "4.9.0"
+    assert payload["version"] == "4.9.1"
 
     chapters = payload["chapters"]
     by_id = {ch["id"]: ch for ch in chapters}

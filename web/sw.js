@@ -1,14 +1,14 @@
-const CACHE_NAME = "agy-nexus-v4.9.0";
+const CACHE_NAME = "agy-nexus-v4.9.1";
 const SHELL_ASSETS = [
   /* AGY_SW_ASSETS_START */
-  "/web/v9/dist/v9_studio_css.df859949.min.css?v=4.9.0",
-  "/web/v9/dist/v9_auth_boot.a1ba048a.min.js?v=4.9.0",
-  "/web/v9/dist/v9_vendor.6e33bb74.min.js?v=4.9.0",
-  "/web/v9/dist/v9_gallery_tools.cc494492.min.js?v=4.9.0",
-  "/web/v9/dist/v9_studio_js.111e6b52.min.js?v=4.9.0",
-  "/web/demo_snapshot.js?v=4.9.0",
-  "/web/gallery_page.css?v=4.9.0",
-  "/web/gallery_page.js?v=4.9.0",
+  "/web/v9/dist/v9_studio_css.39469b15.min.css?v=4.9.1",
+  "/web/v9/dist/v9_auth_boot.38f00b59.min.js?v=4.9.1",
+  "/web/v9/dist/v9_vendor.6e33bb74.min.js?v=4.9.1",
+  "/web/v9/dist/v9_gallery_tools.cc494492.min.js?v=4.9.1",
+  "/web/v9/dist/v9_studio_js.84a55df6.min.js?v=4.9.1",
+  "/web/demo_snapshot.js?v=4.9.1",
+  "/web/gallery_page.css?v=4.9.1",
+  "/web/gallery_page.js?v=4.9.1",
   "/web/manifest.webmanifest",
   "/web/icon.svg",
   "/web/icon-192.png",
@@ -22,11 +22,11 @@ const SHELL_ASSETS = [
 ];
 const SHELL_NAMES = new Set([
   /* AGY_SW_NAMES_START */
-  "v9/dist/v9_studio_css.df859949.min.css",
-  "v9/dist/v9_auth_boot.a1ba048a.min.js",
+  "v9/dist/v9_studio_css.39469b15.min.css",
+  "v9/dist/v9_auth_boot.38f00b59.min.js",
   "v9/dist/v9_vendor.6e33bb74.min.js",
   "v9/dist/v9_gallery_tools.cc494492.min.js",
-  "v9/dist/v9_studio_js.111e6b52.min.js",
+  "v9/dist/v9_studio_js.84a55df6.min.js",
   "demo_snapshot.js",
   "gallery_page.css",
   "gallery_page.js",
@@ -42,9 +42,26 @@ const SHELL_NAMES = new Set([
   /* AGY_SW_NAMES_END */
 ]);
 const IMMUTABLE_DIST_RE = /(?:^|\/)v9\/dist\/.+\.[0-9a-f]{8}\.min\.(?:js|css)$/i;
+const NETWORK_ONLY_HTML_PATHS = new Set(["/web", "/web/", "/web/index.html", "/web/v9", "/web/v9/", "/web/v9/index.html"]);
+
+function getAcceptHeader(req) {
+  if (!req || !req.headers || typeof req.headers.get !== "function") return "";
+  return String(req.headers.get("accept") || req.headers.get("Accept") || "").toLowerCase();
+}
+
+function isNetworkOnlyRequest(req, url) {
+  if (!req || (req.method && req.method !== "GET")) return true;
+  if (req.mode === "navigate" || req.destination === "document") return true;
+  if (getAcceptHeader(req).includes("text/html")) return true;
+  if (!url) return true;
+  const pn = url.pathname || "";
+  if (pn.includes("/web/api/") || NETWORK_ONLY_HTML_PATHS.has(pn)) return true;
+  const webIdx = pn.indexOf("/web");
+  return webIdx !== -1 && NETWORK_ONLY_HTML_PATHS.has(pn.slice(webIdx));
+}
 
 function isCacheableShellAsset(url, req) {
-  if (url.origin !== self.location.origin || url.pathname.includes("/web/api/") || req.headers.has("X-Nexus-Passphrase")) return false;
+  if (isNetworkOnlyRequest(req, url) || url.origin !== self.location.origin || req.headers?.has?.("X-Nexus-Passphrase")) return false;
   const webIdx = url.pathname.indexOf("/web/");
   if (webIdx === -1) return false;
   return SHELL_NAMES.has(url.pathname.slice(webIdx + 5));
@@ -83,9 +100,15 @@ self.addEventListener("activate", (event) => {
 
 self.addEventListener("fetch", (event) => {
   const req = event.request;
-  if (req.method !== "GET") return;
-  const url = new URL(req.url);
-  if (!isCacheableShellAsset(url, req)) return;
+  if (!req || req.method !== "GET" || req.mode === "navigate" || req.destination === "document") return;
+  if (getAcceptHeader(req).includes("text/html")) return;
+  let url;
+  try {
+    url = new URL(req.url);
+  } catch (_e) {
+    return;
+  }
+  if (isNetworkOnlyRequest(req, url) || !isCacheableShellAsset(url, req)) return;
   const cacheKey = canonicalCacheKey(url);
   if (IMMUTABLE_DIST_RE.test(url.pathname)) {
     event.respondWith(
