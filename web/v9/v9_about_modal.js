@@ -6,7 +6,7 @@
   const UPGRADE_CMD = "docker compose pull && docker compose up -d && docker restart ag-bridge-mcp";
   const DEMO_OPT_OUT_KEY = "nexus_v9_demo_opt_out";
   const boundEls = new WeakSet();
-  let triggerRef = null, refreshing = false, closingInternally = false, copyTimer = null;
+  let triggerRef = null, refreshing = false, closingInternally = false, copyTimer = null, metaSeq = 0, bgRefreshPromise = null;
 
   const getEl = (id) => (typeof document !== "undefined" && typeof document.getElementById === "function" ? document.getElementById(id) : null);
   const qsa = (node, sel) => (node && typeof node.querySelectorAll === "function" ? Array.from(node.querySelectorAll(sel)) : []);
@@ -56,6 +56,13 @@
     return ("installed_version" in input || "latest_tag" in input || "latest_version" in input || "update_available" in input || "opt_out" in input) ? input : null;
   }
 
+  function isBootSummaryPayload(input) {
+    return Boolean(
+      input && typeof input === "object" && input.version_info &&
+      ("top_tiles" in input || "payload_version" in input || "kpis_summary" in input)
+    );
+  }
+
   function resolveReleaseInfo() {
     const st = getState();
     const merged = Object.assign({}, buildFallbackRelease(), st.releaseInfo || (st.bundle && st.bundle.version_info) || {});
@@ -63,9 +70,11 @@
     return merged;
   }
 
-  function applyReleaseState(meta) {
+  function applyReleaseState(meta, fromBootSummary) {
     if (!meta || typeof meta !== "object") return null;
     const st = getState(), next = Object.assign({}, buildFallbackRelease(), st.releaseInfo || {}, meta);
+    next._fromBootSummary = fromBootSummary !== undefined ? Boolean(fromBootSummary) : Boolean(meta._fromBootSummary);
+    next.notes_truncated = Boolean(meta.notes_truncated);
     if (st.demoMode) next.opt_out = readStore(DEMO_OPT_OUT_KEY) === "1" ? true : Boolean(meta.opt_out);
     st.releaseInfo = next;
     const dot = getEl("v9UpdateDot"), showDot = Boolean(next.update_available === true && !next.opt_out);
@@ -79,27 +88,83 @@
 
   async function syncUpdateDot(releaseMeta) {
     const direct = extractReleaseMeta(releaseMeta);
-    if (direct) return applyReleaseState(direct);
+    if (direct) return applyReleaseState(direct, isBootSummaryPayload(releaseMeta) || Boolean(direct._fromBootSummary));
     const st = getState();
-    const localMeta = extractReleaseMeta(st.bundle && st.bundle.version_info) || extractReleaseMeta(st.releaseInfo);
-    if (localMeta) return applyReleaseState(localMeta);
-    if (st.demoMode || typeof V9.apiFetch !== "function") return applyReleaseState(buildFallbackRelease());
+    const bundleMeta = extractReleaseMeta(st.bundle && st.bundle.version_info);
+    if (bundleMeta) return applyReleaseState(bundleMeta, Boolean(bundleMeta._fromBootSummary));
+    const cachedMeta = extractReleaseMeta(st.releaseInfo);
+    if (cachedMeta) return applyReleaseState(cachedMeta, Boolean(cachedMeta._fromBootSummary));
+    if (st.demoMode || typeof V9.apiFetch !== "function") return applyReleaseState(buildFallbackRelease(), false);
     try {
       const res = await V9.apiFetch("/web/api/release/metadata");
-      if (res && !res.error && !res.locked) return applyReleaseState(res);
+      if (res && !res.error && !res.locked) return applyReleaseState(res, false);
     } catch (_) {}
-    return applyReleaseState(buildFallbackRelease());
+    return applyReleaseState(buildFallbackRelease(), false);
   }
 
-  function appendInlineMarkdown(parent, line) {
-    const tokenRe = /(`[^`]+`|\*\*[^*]+\*\*|\[[^\]]+\]\([^)\s]+\))/g;
+  function sanitizeInlineMarkdown(raw) {
+    const src = String(raw || "");
+    if (!src) return "";
+    const dropTick = new Set();
+    let openTick = -1;
+    for (let i = 0; i < src.length; i += 1) {
+      if (src[i] !== "`") continue;
+      if (openTick === -1) openTick = i;
+      else if (i === openTick + 1) { dropTick.add(openTick); dropTick.add(i); openTick = -1; }
+      else openTick = -1;
+    }
+    if (openTick !== -1) dropTick.add(openTick);
+    let step1 = "";
+    for (let i = 0; i < src.length; i += 1) { if (!dropTick.has(i)) step1 += src[i]; }
+
+    const segs = step1.split(/(`[^`]+`)/g);
+    for (let idx = 0; idx < segs.length; idx += 1) {
+      if (segs[idx].startsWith("`")) continue;
+      segs[idx] = segs[idx].replace(/\[([^\]]*)\]\([^)]*$/, "$1");
+      if (idx === segs.length - 1) segs[idx] = segs[idx].replace(/\[([^\[\]]*)$/, "$1");
+    }
+    const step2 = segs.join("");
+
+    const out = [], boldMarks = [];
+    let inCode = false;
+    for (let i = 0; i < step2.length; i += 1) {
+      const ch = step2[i];
+      if (ch === "`") { inCode = !inCode; out.push(ch); continue; }
+      if (!inCode && ch === "*" && step2[i + 1] === "*") {
+        const prev = boldMarks[boldMarks.length - 1];
+        if (prev && prev.idx === out.length - 2 && boldMarks.length % 2 === 1) {
+          out.length -= 2; boldMarks.pop();
+        } else {
+          boldMarks.push({ idx: out.length }); out.push("*", "*");
+        }
+        i += 1; continue;
+      }
+      out.push(ch);
+    }
+    if (boldMarks.length % 2 === 1) out.splice(boldMarks[boldMarks.length - 1].idx, 2);
+    return out.join("");
+  }
+
+  function appendInlineMarkdown(parent, line, allowBold = true) {
+    const clean = allowBold ? sanitizeInlineMarkdown(line) : String(line || "");
+    const tokenRe = allowBold
+      ? /(`[^`]+`|\*\*(?:[^*`]|`[^`]+`|\*(?!\*))+\*\*|\[[^\]]+\]\([^)\s]+\))/g
+      : /(`[^`]+`|\[[^\]]+\]\([^)\s]+\))/g;
     let last = 0, m;
-    while ((m = tokenRe.exec(line)) !== null) {
-      if (m.index > last) parent.appendChild(document.createTextNode(line.slice(last, m.index)));
+    while ((m = tokenRe.exec(clean)) !== null) {
+      if (m.index > last) parent.appendChild(document.createTextNode(clean.slice(last, m.index)));
       const tok = m[0];
       if (tok.startsWith("`")) parent.appendChild(makeEl("code", "v9-about-code", tok.slice(1, -1)));
-      else if (tok.startsWith("**")) parent.appendChild(makeEl("strong", "", tok.slice(2, -2)));
-      else if (tok.startsWith("[")) {
+      else if (allowBold && tok.startsWith("**")) {
+        const inner = tok.slice(2, -2);
+        if (inner.includes("`") || inner.includes("](")) {
+          const strong = makeEl("strong", "");
+          appendInlineMarkdown(strong, inner, false);
+          parent.appendChild(strong);
+        } else {
+          parent.appendChild(makeEl("strong", "", inner));
+        }
+      } else if (tok.startsWith("[")) {
         const splitIdx = tok.indexOf("]("), label = tok.slice(1, splitIdx), url = safeHttpsUrl(tok.slice(splitIdx + 2, -1));
         if (url) {
           const a = makeEl("a", "v9-about-md-link", label);
@@ -109,7 +174,38 @@
       }
       last = tokenRe.lastIndex;
     }
-    if (last < line.length) parent.appendChild(document.createTextNode(line.slice(last)));
+    if (last < clean.length) parent.appendChild(document.createTextNode(clean.slice(last)));
+  }
+
+  function appendCodeFence(container, fenceLines) {
+    if (!fenceLines.length) return;
+    const pre = makeEl("pre", "v9-about-pre");
+    if (pre.style) Object.assign(pre.style, { margin: "0.25rem 0 0.45rem", padding: "0.45rem 0.6rem", overflowX: "auto", borderRadius: "4px", border: "1px solid var(--border-hairline)", background: "var(--bg-elevated)" });
+    const code = makeEl("code", "v9-about-pre-code", fenceLines.join("\n"));
+    if (code.style) { code.style.fontFamily = "var(--font-mono)"; code.style.fontSize = "var(--ts-xs)"; }
+    pre.appendChild(code); container.appendChild(pre);
+  }
+
+  function appendListItem(container, listStack, tag, indent, text) {
+    while (listStack.length > 1 && indent < listStack[listStack.length - 1].indent) listStack.pop();
+    const top = listStack[listStack.length - 1];
+    if (top && indent <= top.indent && top.tag !== tag) listStack.pop();
+    const active = listStack[listStack.length - 1];
+    if (!active) {
+      const rootList = makeEl(tag, tag === "ol" ? "v9-about-md-list v9-about-md-ol" : "v9-about-md-list");
+      if (tag === "ol" && rootList.style) rootList.style.listStyleType = "decimal";
+      container.appendChild(rootList); listStack.push({ tag, indent, listEl: rootList, lastLi: null });
+    } else if (indent > active.indent) {
+      const subCls = tag === "ol" ? "v9-about-md-list v9-about-md-ol v9-about-md-sublist" : "v9-about-md-list v9-about-md-sublist";
+      const subList = makeEl(tag, subCls);
+      if (subList.style) { Object.assign(subList.style, { margin: "0.2rem 0 0.1rem", paddingInlineStart: "1.1rem" }); if (tag === "ol") subList.style.listStyleType = "decimal"; }
+      (active.lastLi || active.listEl).appendChild(subList); listStack.push({ tag, indent, listEl: subList, lastLi: null });
+    }
+    const frame = listStack[listStack.length - 1];
+    const li = makeEl("li", "v9-about-md-li");
+    appendInlineMarkdown(li, text);
+    frame.listEl.appendChild(li);
+    frame.lastLi = li;
   }
 
   function renderMarkdownNotes(meta) {
@@ -124,21 +220,32 @@
 
     const rawNotes = String(meta.release_notes || meta.notes || meta.body || meta.changelog || "").trim();
     if (!rawNotes) { container.appendChild(makeEl("p", "v9-about-md-p", "Release notes are unavailable offline. Inspect CHANGELOG.md in the repository for details.")); return; }
-    let ul = null;
-    rawNotes.split(/\r?\n/).slice(0, 240).forEach((rawLine) => {
+    const listStack = [];
+    let inFence = false, fenceLines = [];
+    rawNotes.split(/\r?\n/).forEach((rawLine) => {
       const line = rawLine.trim();
-      if (!line) { ul = null; return; }
-      const heading = line.match(/^#{1,4}\s+(.+)$/);
-      if (heading) { ul = null; const h = makeEl("h4", "v9-about-md-h"); appendInlineMarkdown(h, heading[1]); container.appendChild(h); return; }
-      const bullet = line.match(/^[-*+]\s+(.+)$/);
-      if (bullet) {
-        if (!ul) { ul = makeEl("ul", "v9-about-md-list"); container.appendChild(ul); }
-        const li = makeEl("li", "v9-about-md-li"); appendInlineMarkdown(li, bullet[1]); ul.appendChild(li);
+      if (inFence) {
+        if (line.startsWith("```")) { appendCodeFence(container, fenceLines); inFence = false; fenceLines = []; }
+        else fenceLines.push(rawLine);
         return;
       }
-      ul = null;
+      if (line.startsWith("```")) {
+        listStack.length = 0;
+        if (line.length > 6 && line.endsWith("```")) { appendCodeFence(container, [line.slice(3, -3).trim()]); return; }
+        inFence = true; fenceLines = [];
+        return;
+      }
+      if (!line) { listStack.length = 0; return; }
+      const heading = line.match(/^#{1,6}\s+(.+)$/);
+      if (heading) { listStack.length = 0; const h = makeEl("h4", "v9-about-md-h"); appendInlineMarkdown(h, heading[1]); container.appendChild(h); return; }
+      const bullet = rawLine.match(/^(\s*)[-*+]\s+(.+)$/);
+      if (bullet) { appendListItem(container, listStack, "ul", bullet[1].replace(/\t/g, "  ").length, bullet[2]); return; }
+      const numItem = rawLine.match(/^(\s*)\d+\.\s+(.+)$/);
+      if (numItem) { appendListItem(container, listStack, "ol", numItem[1].replace(/\t/g, "  ").length, numItem[2]); return; }
+      listStack.length = 0;
       const p = makeEl("p", "v9-about-md-p"); appendInlineMarkdown(p, line); container.appendChild(p);
     });
+    if (inFence) appendCodeFence(container, fenceLines);
   }
 
   function applyBadgeStyle(badgeEl, meta) {
@@ -270,23 +377,40 @@
 
   function setStatusMsg(msg) { const el = getEl("v9AboutStatus") || getEl("v9AboutRefreshStatus"); if (el) el.textContent = String(msg || ""); }
 
-  async function handleRefresh() {
-    if (refreshing) return;
-    if (getState().demoMode) { setStatusMsg("Demo mode: showing local release snapshot."); render(resolveReleaseInfo()); V9.showToast?.("Demo mode: showing local release snapshot"); return; }
-    if (typeof V9.apiFetch !== "function") return;
-    const btn = getEl("v9AboutRefreshBtn");
-    refreshing = true;
-    if (btn) { btn.disabled = true; btn.setAttribute?.("aria-busy", "true"); btn.textContent = "Checking..."; }
-    try {
-      const res = await V9.apiFetch("/web/api/release/metadata", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ force_refresh: true }) });
-      if (res && (res.locked || res.error)) { setStatusMsg(res.locked ? "Session locked — unlock to check GitHub for updates." : String(res.error)); return; }
-      const next = applyReleaseState(res || buildFallbackRelease());
-      render(next);
-      setStatusMsg(next && next.update_available && !next.opt_out ? "New release available on GitHub." : "Checked GitHub Releases.");
-      V9.showToast?.("Release metadata refreshed");
-    } catch (err) { setStatusMsg((err && err.message) || "Unable to refresh release metadata."); }
-    finally { refreshing = false; if (btn) { btn.disabled = false; btn.setAttribute?.("aria-busy", "false"); btn.textContent = "Check for Updates"; } }
+  async function refreshReleaseMetadata(forceRefresh = false) {
+    const st = getState(), isForce = Boolean(forceRefresh);
+    if (st.demoMode) {
+      if (isForce) { setStatusMsg("Demo mode: showing local release snapshot."); render(resolveReleaseInfo()); V9.showToast?.("Demo mode: showing local release snapshot"); }
+      return null;
+    }
+    if (typeof V9.apiFetch !== "function") return null;
+    if (isForce ? refreshing : (refreshing || bgRefreshPromise)) return isForce ? null : bgRefreshPromise;
+    const seq = ++metaSeq, btn = isForce ? getEl("v9AboutRefreshBtn") : null;
+    if (isForce) { refreshing = true; if (btn) { btn.disabled = true; btn.setAttribute?.("aria-busy", "true"); btn.textContent = "Checking..."; } }
+    const run = (async () => {
+      try {
+        const res = isForce
+          ? await V9.apiFetch("/web/api/release/metadata", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ force_refresh: true }) })
+          : await V9.apiFetch("/web/api/release/metadata");
+        if (!isForce && seq !== metaSeq) return null;
+        if (res && (res.locked || res.error)) { if (isForce) setStatusMsg(res.locked ? "Session locked — unlock to check GitHub for updates." : String(res.error)); return null; }
+        if (!res || typeof res !== "object") { if (!isForce) return null; const fb = applyReleaseState(buildFallbackRelease(), false); render(fb); setStatusMsg("Checked GitHub Releases."); V9.showToast?.("Release metadata refreshed"); return fb; }
+        const next = applyReleaseState(res, false);
+        if (isForce) { render(next); setStatusMsg(next && next.update_available && !next.opt_out ? "New release available on GitHub." : "Checked GitHub Releases."); V9.showToast?.("Release metadata refreshed"); }
+        return next;
+      } catch (err) {
+        if (isForce) setStatusMsg((err && err.message) || "Unable to refresh release metadata.");
+        return null;
+      } finally {
+        if (isForce) { refreshing = false; if (btn) { btn.disabled = false; btn.setAttribute?.("aria-busy", "false"); btn.textContent = "Check for Updates"; } }
+        else bgRefreshPromise = null;
+      }
+    })();
+    if (!isForce) bgRefreshPromise = run;
+    return run;
   }
+
+  function handleRefresh() { return refreshReleaseMetadata(true); }
 
   async function handleCopyCmd() {
     const btn = getEl("v9AboutCopyCmdBtn");
@@ -329,6 +453,10 @@
     render(resolveReleaseInfo());
     if (!dlg.open) { if (typeof dlg.showModal === "function") dlg.showModal(); else { dlg.open = true; dlg.setAttribute?.("open", ""); } }
     qsa(dlg, 'button:not([disabled]), a[href], [tabindex]:not([tabindex="-1"])')[0]?.focus?.();
+    const st = getState();
+    if (!st.demoMode && (!st.releaseInfo || !st.releaseInfo.release_notes || st.releaseInfo.notes_truncated || st.releaseInfo._fromBootSummary)) {
+      refreshReleaseMetadata(false);
+    }
   }
 
   function bindOnce(el, evt, handler) {
@@ -365,5 +493,5 @@
     });
   }
 
-  V9.AboutModal = { openDialog, closeDialog, bindEvents, syncUpdateDot, render };
+  V9.AboutModal = { openDialog, closeDialog, bindEvents, syncUpdateDot, render, refreshReleaseMetadata };
 })();

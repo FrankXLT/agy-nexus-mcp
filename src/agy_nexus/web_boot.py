@@ -26,11 +26,7 @@ _NO_STORE_CC = b"no-store, no-cache, must-revalidate"
 _JSON_PRIVATE_CC = b"no-store, no-cache, private"
 _IMMUTABLE_DIST_RE = re.compile(r"^(?:web/)?v9/dist/.+\.[0-9a-f]{8}\.min\.(?:js|css)$")
 _COMPRESSIBLE_EXACT = frozenset({"application/json", "application/javascript", "application/manifest+json", "image/svg+xml"})
-_TIER_RANKS: dict[str, str] = {
-    "neon": "Flagship", "carbon": "Flagship", "claude_opus_5_5": "Flagship",
-    "hydrogen": "Everyday", "claude_sonnet_5_5": "Everyday",
-    "argon": "Legacy", "flash_3_8": "Legacy", "gpt_oss_120b": "Legacy",
-}
+_TIER_RANKS: dict[str, str] = {"neon": "Flagship", "carbon": "Flagship", "claude_opus_5_5": "Flagship", "hydrogen": "Everyday", "claude_sonnet_5_5": "Everyday", "argon": "Legacy", "flash_3_8": "Legacy", "gpt_oss_120b": "Legacy"}
 
 
 def _is_compressible_type(content_type: bytes | str) -> bool:
@@ -60,24 +56,17 @@ def maybe_compress_body(
     body_b: bytes, content_type: bytes | str, req_headers: list[tuple[bytes, bytes]],
 ) -> tuple[bytes, list[tuple[bytes, bytes]]]:
     """Gzip-compress compressible responses >512B when accepted and smaller; always add Vary for compressible types."""
-    if not _is_compressible_type(content_type):
-        return body_b, []
+    if not _is_compressible_type(content_type): return body_b, []
     extra: list[tuple[bytes, bytes]] = [(b"vary", b"Accept-Encoding")]
     if len(body_b) > 512 and _client_accepts_gzip(req_headers):
         gz = gzip.compress(body_b, compresslevel=5)
-        if len(gz) < len(body_b):
-            return gz, [*extra, (b"content-encoding", b"gzip")]
+        if len(gz) < len(body_b): return gz, [*extra, (b"content-encoding", b"gzip")]
     return body_b, extra
 
 
 def _if_none_match_matches(req_headers: list[tuple[bytes, bytes]], etag: str) -> bool:
-    for hk, hv in req_headers:
-        if hk.lower() == b"if-none-match":
-            for cand in hv.decode("latin-1", errors="ignore").split(","):
-                tok = cand.strip()
-                if tok in ("*", etag) or tok.removeprefix("W/").strip() == etag:
-                    return True
-    return False
+    vals = (c.strip() for hk, hv in req_headers if hk.lower() == b"if-none-match" for c in hv.decode("latin-1", errors="ignore").split(","))
+    return any(t in ("*", etag) or t.removeprefix("W/").strip() == etag for t in vals)
 
 
 def build_static_asset_response(
@@ -90,22 +79,16 @@ def build_static_asset_response(
     if is_sw or rel_path.endswith(".html") or ctype.lower().startswith(b"text/html"):
         body_out, comp_hdrs = maybe_compress_body(asset_bytes, ctype, req_headers)
         hdrs = [(b"content-type", ctype), (b"content-length", str(len(body_out)).encode("ascii")), (b"cache-control", _NO_STORE_CC), (b"x-content-type-options", b"nosniff"), *comp_hdrs]
-        if is_sw:
-            hdrs.append((b"service-worker-allowed", b"/"))
+        if is_sw: hdrs.append((b"service-worker-allowed", b"/"))
         return 200, hdrs, body_out
-
     etag = f'"{hashlib.sha256(asset_tag.encode("utf-8") + b":" + asset_bytes).hexdigest()[:16]}"'
     etag_b = etag.encode("ascii")
     qs_str = raw_qs.decode("latin-1", errors="ignore") if isinstance(raw_qs, bytes) else str(raw_qs or "")
-    if _IMMUTABLE_DIST_RE.match(rel_path):
-        cc_val = b"public, max-age=31536000, immutable"
-    elif "v" in urllib.parse.parse_qs(qs_str, keep_blank_values=False):
-        cc_val = b"public, max-age=86400, stale-while-revalidate=604800"
-    else:
-        cc_val = b"public, max-age=300, must-revalidate"
+    if _IMMUTABLE_DIST_RE.match(rel_path): cc_val = b"public, max-age=31536000, immutable"
+    elif "v" in urllib.parse.parse_qs(qs_str, keep_blank_values=False): cc_val = b"public, max-age=86400, stale-while-revalidate=604800"
+    else: cc_val = b"public, max-age=300, must-revalidate"
     if _if_none_match_matches(req_headers, etag):
         return 304, [(b"etag", etag_b), (b"cache-control", cc_val), (b"vary", b"Accept-Encoding"), (b"x-content-type-options", b"nosniff")], b""
-
     body_out, comp_hdrs = maybe_compress_body(asset_bytes, ctype, req_headers)
     hdrs_200 = [(b"content-type", ctype), (b"content-length", str(len(body_out)).encode("ascii")), (b"cache-control", cc_val), (b"etag", etag_b), (b"x-content-type-options", b"nosniff"), *comp_hdrs]
     return 200, hdrs_200, body_out
@@ -115,20 +98,17 @@ def _read_bounded_json(path: Path | None) -> Any:
     try:
         if path and path.is_file() and not path.is_symlink() and path.stat().st_size <= _MAX_CACHE_READ_BYTES:
             return json.loads(path.read_text(encoding="utf-8", errors="replace"))
-    except Exception:
-        pass
+    except Exception: pass
     return None
 
 
 def _resolve_opt_out_flag(bg_dir: Path | None, cached: dict[str, Any] | None = None) -> bool:
     """Read github_release_cache.json first; honor explicit boolean opt_out toggle over static settings.json."""
     eff_bg = Path(bg_dir).expanduser() if bg_dir else None
-    if cached is None and eff_bg:
-        cached = release_poller._read_json_dict(eff_bg / release_poller._CACHE_FILENAME)
+    if cached is None and eff_bg: cached = release_poller._read_json_dict(eff_bg / release_poller._CACHE_FILENAME)
     env_keys = tuple(dict.fromkeys((*getattr(release_poller, "_OPT_OUT_ENV_VARS", ()), "AGY_DISABLE_GITHUB_RELEASE_CHECK")))
     env_opt = any(os.getenv(k, "").strip().lower() in release_poller._TRUTHY for k in env_keys)
-    if isinstance(cached, dict) and isinstance(cached.get("opt_out"), bool):
-        return bool(cached["opt_out"] or env_opt)
+    if isinstance(cached, dict) and isinstance(cached.get("opt_out"), bool): return bool(cached["opt_out"] or env_opt)
     settings_opt = any(release_poller._read_json_dict(eff_bg / n).get("opt_out") is True for n in ("settings.json", "release_settings.json")) if eff_bg else False
     return bool(settings_opt or env_opt)
 
@@ -136,13 +116,35 @@ def _resolve_opt_out_flag(bg_dir: Path | None, cached: dict[str, Any] | None = N
 _is_release_opted_out = _resolve_opt_out_flag
 
 
+def _trim_markdown_lines(raw_text: str, max_chars: int) -> tuple[str, bool]:
+    """Trim markdown on full line boundaries without leaving unclosed fences or inline tokens."""
+    text = str(raw_text or "").replace("\r\n", "\n").replace("\r", "\n").strip()
+    if max_chars <= 0: return "", bool(text)
+    if len(text) <= max_chars: return text, False
+    kept, total = [], 0
+    for ln in text.splitlines():
+        add_len = len(ln) + (1 if kept else 0)
+        if total + add_len > max_chars: break
+        kept.append(ln); total += add_len
+    while kept:
+        in_f, prose_lns = False, []
+        for ln in kept:
+            s = ln.lstrip()
+            if s.startswith("```") and not (len(s.rstrip()) > 3 and s.rstrip().endswith("```")): in_f = not in_f
+            elif not in_f: prose_lns.append(ln)
+        prose = "\n".join(prose_lns)
+        if not in_f and prose.count("`") % 2 == 0 and prose.count("**") % 2 == 0 and prose.count("[") <= prose.count("]") and not re.search(r"\[[^\]]*\]\([^)]*$", prose):
+            break
+        kept.pop()
+    return "\n".join(kept).strip(), True
+
+
 def _read_local_release_info(bg_dir: Path | None, warm_bundle: dict[str, Any] | None = None) -> dict[str, Any]:
     """Return compact release info strictly from local cache/CHANGELOG without blocking outbound HTTP."""
     eff_opt_out = _resolve_opt_out_flag(bg_dir)
     ch = warm_bundle.get("code_health") if isinstance(warm_bundle, dict) else None
     gv = (ch.get("version") or ch.get("github_version")) if isinstance(ch, dict) else None
-    if isinstance(gv, dict) and gv and bool(gv.get("opt_out", False)) != eff_opt_out:
-        gv = None
+    if isinstance(gv, dict) and gv and bool(gv.get("opt_out", False)) != eff_opt_out: gv = None
     if not isinstance(gv, dict) or not gv:
         cached = release_poller._read_json_dict((Path(bg_dir).expanduser() / release_poller._CACHE_FILENAME) if bg_dir else None)
         checked_at = cached.get("checked_at")
@@ -163,7 +165,7 @@ def _read_local_release_info(bg_dir: Path | None, warm_bundle: dict[str, Any] | 
         "installed_version": str(gv.get("installed_version") or __version__), "latest_version": gv.get("latest_version"),
         "behind_by": int(gv.get("behind_by") or 0), "update_available": bool(gv.get("update_available", False)),
         "opt_out": bool(gv.get("opt_out", False)), "notes_source": str(gv.get("notes_source") or "changelog_fallback"),
-        "release_notes": (notes_raw[:237].rstrip() + "...") if len(notes_raw) > 240 else notes_raw,
+        "release_notes": notes_raw, "notes_truncated": False,
         "contributors": [c for c in (gv.get("contributors") or []) if isinstance(c, dict)][:3],
     }
 
@@ -389,8 +391,10 @@ def build_boot_summary_payload(
         "quota_summary": quota_summary, "error_summary": err_summary,
     }
     if len(json.dumps(payload, separators=(",", ":")).encode("utf-8")) >= _MAX_BOOT_JSON_BYTES:
-        version_info["release_notes"], version_info["contributors"] = version_info["release_notes"][:80], version_info["contributors"][:1]
+        trimmed_notes, was_trimmed = _trim_markdown_lines(str(version_info.get("release_notes") or ""), 480)
+        version_info["release_notes"], version_info["notes_truncated"], version_info["contributors"] = trimmed_notes, was_trimmed, (version_info.get("contributors") or [])[:1]
     if len(json.dumps(payload, separators=(",", ":")).encode("utf-8")) >= _MAX_BOOT_JSON_BYTES:
+        version_info["notes_truncated"] = bool(version_info.get("release_notes")) or bool(version_info.get("notes_truncated"))
         version_info["release_notes"], version_info["contributors"] = "", []
     return payload
 
@@ -429,18 +433,14 @@ async def handle_release_metadata_request(
         try:
             doc = json.loads(body.decode("utf-8"))
             if isinstance(doc, dict):
-                if "force_refresh" in doc or "refresh" in doc:
-                    force_refresh = bool(doc.get("force_refresh", doc.get("refresh", force_refresh)))
-                if isinstance(doc.get("opt_out"), bool):
-                    opt_out = doc["opt_out"]
+                if "force_refresh" in doc or "refresh" in doc: force_refresh = bool(doc.get("force_refresh", doc.get("refresh", force_refresh)))
+                if isinstance(doc.get("opt_out"), bool): opt_out = doc["opt_out"]
         except (UnicodeDecodeError, json.JSONDecodeError):
             await _send_boot_json(send, req_headers, 400, {"ok": False, "error": "Invalid JSON body."}, method=method)
             return True
     info = await anyio.to_thread.run_sync(lambda: code_health.get_github_version_info(force_refresh=force_refresh, bg_dir=bg_dir, opt_out=opt_out))
     if opt_out is not None:
-        from agy_nexus.web_routes import clear_web_stats_cache
-
-        clear_web_stats_cache()
+        from agy_nexus.web_routes import clear_web_stats_cache; clear_web_stats_cache()
     await _send_boot_json(send, req_headers, 200, info, method=method)
     return True
 
@@ -456,10 +456,8 @@ def build_error_drops_payload(
     qp = query_params or {}
     req_pid, period, timeframe = str(qp.get("project_id") or "").strip(), str(qp.get("period") or "current_month").strip() or "current_month", str(qp.get("timeframe") or "").strip()
     mode, anchor_date = str(qp.get("horizon_mode") or qp.get("mode") or "").strip(), str(qp.get("anchor_date") or "").strip()
-    try:
-        offset = int(qp.get("offset") or 0)
-    except (TypeError, ValueError):
-        offset = 0
+    try: offset = int(qp.get("offset") or 0)
+    except (TypeError, ValueError): offset = 0
     now_loc = datetime.now(DISPLAY_TZ)
     start_d, end_d, p_label, pk, tf, hm, _, eff_offset = _resolve_window_bounds(period, timeframe, mode, offset, anchor_date, now_loc.date())
     s_iso, e_iso = start_d.strftime("%Y-%m-%d"), end_d.strftime("%Y-%m-%d")

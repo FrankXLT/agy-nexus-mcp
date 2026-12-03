@@ -2,7 +2,7 @@
 """
 scripts/site_docs_builder.py — Pure-Stdlib Markdown Compiler & Public Docs Site Builder.
 
-Compiles repository Markdown documentation, curated plain-language guides, and Quiet UI
+Compiles repository Markdown documentation, curated core concept guides, and Quiet UI
 CSS-token SVG architecture diagrams into `build/gh-pages/` for the Three-Route Public
 Project Site (`./`, `./demo/`, `./docs/`).
 """
@@ -369,8 +369,8 @@ def _make_chapter(slug: str, title: str, group: str, summary: str, keywords: lis
 
 def _build_common_terms_chapter(used_ids: set[str]) -> dict[str, Any]:
     md = "\n".join([
-        "Every concept in AGY-Nexus MCP has a plain-language meaning alongside its configuration key or UI element.", "",
-        "| Plain-Language Term | Technical Equivalent | What It Means in Practice |",
+        "Every concept in AGY-Nexus MCP has an everyday meaning alongside its configuration key or UI element.", "",
+        "| Term | Technical Equivalent | What It Means in Practice |",
         "| :--- | :--- | :--- |",
         "| **Two-Doorway Setup** | `ag-bridge-mcp` + `agy-praxis-mcp` | Separates the remote HTTPS doorway (`/{PATH_SECRET}/mcp` for phone/web Gemini) from the local LAN-only IDE doorway (`/praxis/{PRAXIS_MCP_TOKEN}/mcp` and `--stdio`), blocking proxy headers with `403`. |",
         "| **Thirty-Minute Passphrase Lock** | `TTL_SECONDS=1800` + `PASS_HASH` | Protects private files, git diffs, and transcripts with a SHA-256 voice-normalized passphrase (`300s` minimum floor, `7200s` default) that re-locks automatically on idle. |",
@@ -379,15 +379,18 @@ def _build_common_terms_chapter(used_ids: set[str]) -> dict[str, Any]:
         "| **Portfolio Header Switcher** | `46px` `.oaw-topbar` across all 3 routes | Sticky top bar with `OAW Projects`, two-stage `Antigravity Nexus` dropdown, `Overview`/`Demo`/`Docs` underline tabs, 9-dot pillar switcher, and `@FrankXLT` 4-theme menu. |",
         "| **Search Topics** | Live `#docsSearchInput` & 14 registry tags | Instant client-side keyword filtering across every doc chapter on `./docs/` plus 14 curated GitHub and MCP Registry discovery topics. |",
         "| **Carets (`▾`)** | Trailing `24h` / `700`-step bar markers | Downward triangle markers above table bars indicating trailing `24h` share/burn (on Model Workload and Token/$ Project Sessions) or the `700`-step rollover seam (on Steps). |",
-        "| **Range Whiskers** | `Min–Max` span + `│` Avg + `●` Last 24h | Horizontal table ranges and vertical hourly I-beam whiskers showing active-day `Min–Max` spread, average tick, and trailing `24h` dot. |", "",
+        "| **Range Whiskers** | `Min–Max` span + `│` Avg + `●` Last 24h | Horizontal table ranges and vertical hourly I-beam whiskers showing active-day `Min–Max` spread, average tick, and trailing `24h` dot. |",
+        "| **Host Quota Poller** | `127.0.0.1:8098/quota` + `ls_quota_probe.py` | Polls live Gemini and Partner pool headroom (`remaining_pct`, reset countdowns, and active tier) from the local Language Server with cached fallback. |",
+        "| **First-Frame Cookie Gate** | `/web/unlock` HTTP-only session cookie | Keeps the Studio HTML shell public while gating private workspace endpoints and thumbnails behind a verified local session cookie on the first frame. |",
+        "| **Versioned Session Cache** | `CACHE_VERSION` + ETag JSON ledger | Version-stamps aggregated telemetry snapshots so schema upgrades invalidate stale totals cleanly and serve `< 8 KB` / `< 250 ms` `304` responses. |", "",
         "> [!TIP]",
         "> Jump straight to [Architecture](#doc-architecture) for visual diagrams of both doorways and quota pools, or [Deployment](#doc-deployment) to configure `TTL_SECONDS=1800`.",
     ])
     body_html = markdown_to_html(md, source_rel="docs/GUIDE.md", used_ids=used_ids, skip_top_h1=False)
     return _make_chapter(
-        "common-terms", "Common Terms Translated", "Plain-Language Concepts",
-        "Everyday translations for Two-Doorway Setup, Thirty-Minute Passphrase Lock, Quota & Resets Percentage Left, Model Routing Check, Carets, and Range Whiskers.",
-        ["Two-Doorway Setup", "Thirty-Minute Passphrase Lock", "Quota & Resets", "Model Routing Check", "Portfolio Header Switcher", "Search Topics", "Carets", "Range Whiskers", "PASS_HASH"],
+        "common-terms", "Common Terms Translated", "Core Concepts",
+        "Everyday definitions for Two-Doorway Setup, Thirty-Minute Passphrase Lock, Quota & Resets Percentage Left, Model Routing Check, Host Quota Poller, First-Frame Cookie Gate, and Versioned Session Cache.",
+        ["Two-Doorway Setup", "Thirty-Minute Passphrase Lock", "Quota & Resets", "Model Routing Check", "Portfolio Header Switcher", "Search Topics", "Carets", "Range Whiskers", "Host Quota Poller", "First-Frame Cookie Gate", "Versioned Session Cache", "PASS_HASH"],
         body_html,
     )
 
@@ -434,8 +437,8 @@ def _build_changelog_chapter(repo_root: Path, used_ids: set[str]) -> dict[str, A
     ]
     return _make_chapter(
         "changelog", "Changelog & Quiet UI Field Report", "Release & History",
-        "Full release history (v1.0.0 through v4.9.0) alongside the Quiet UI v9.3.0 visual grammar and production parity report.",
-        ["changelog", "v4.9.0", "quiet ui", "field report", "archive", "release notes"],
+        "Full release history (v1.0.0 through v4.9.1) alongside the Quiet UI v9.3.0 visual grammar and production parity report.",
+        ["changelog", "v4.9.1", "quiet ui", "field report", "archive", "release notes"],
         "\n<hr />\n".join(parts),
     )
 
@@ -455,7 +458,7 @@ def build_docs_data(repo_root: Path, version: str) -> dict[str, Any]:
     }
     specs: list[Any] = [
         ("overview", "Project Overview", "Getting Started", "README.md", ["overview", "stdio", "mcp", "bridge", "agplv3"], "Three everyday payoffs, container quickstart, 28 MCP tools, and live Studio preview."),
-        ("quickstart", "Quickstart & Plain-Language Guide", "Getting Started", "docs/GUIDE.md", ["quickstart", "guide", "PASS_HASH", "TTL_SECONDS", "routing"], "Plain-language introduction, doorway selection table, and first-time verification checks."),
+        ("quickstart", "Quickstart & Reference Guide", "Getting Started", "docs/GUIDE.md", ["quickstart", "guide", "PASS_HASH", "TTL_SECONDS", "routing"], "Everyday quickstart introduction, doorway selection table, and first-time verification checks."),
         _build_common_terms_chapter,
         _build_architecture_chapter,
         ("how-it-is-built", "How It Is Built", "How It Works", "docs/HOW_IT_IS_BUILT.md", ["internals", "wire budget", "polyglot", "sqlite", "hmac", "praxis"], "Modular <=500L layout, BridgeCompatMiddleware, <20 KB compaction, and 13-agent routing."),

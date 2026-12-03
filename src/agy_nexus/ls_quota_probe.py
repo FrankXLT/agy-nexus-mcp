@@ -37,37 +37,27 @@ def _as_dict(val: Any) -> dict[str, Any]: return val if isinstance(val, dict) el
 
 
 def _safe_float(val: Any, default: float = 0.0) -> float:
-    if isinstance(val, bool) or val is None:
-        return default
+    if isinstance(val, bool) or val is None: return default
     try:
         num = float(val)
         return num if math.isfinite(num) else default
-    except (TypeError, ValueError, OverflowError):
-        return default
+    except (TypeError, ValueError, OverflowError): return default
 
 
 def _safe_int(val: Any, default: int = 0) -> int:
     num = _safe_float(val, float("nan"))
-    if not math.isfinite(num):
-        return default
-    try:
-        return int(num)
-    except (TypeError, ValueError, OverflowError):
-        return default
+    if not math.isfinite(num): return default
+    try: return int(num)
+    except (TypeError, ValueError, OverflowError): return default
 
 
 def parse_utc_epoch(iso_str: str | None) -> float | None:
     """Parse an ISO-8601 UTC timestamp string safely to Unix epoch seconds."""
-    raw = str(iso_str or "").strip()
-    if not raw:
-        return None
+    if not (raw := str(iso_str or "").strip()): return None
     try:
         dt = datetime.fromisoformat(raw.replace("Z", "+00:00"))
-        if dt.tzinfo is None:
-            dt = dt.replace(tzinfo=timezone.utc)
-        return dt.timestamp()
-    except Exception:
-        return None
+        return (dt.replace(tzinfo=timezone.utc) if dt.tzinfo is None else dt).timestamp()
+    except Exception: return None
 
 
 def _discover_ls_listeners() -> tuple[str, list[int]]:
@@ -151,25 +141,18 @@ def is_untouched_rolling_reset(
     rem_fraction: float, description: str, reset_epoch: float | None, now_epoch: float, window_seconds: int,
 ) -> bool:
     """Return True when a 100%-remaining bucket carries only a synthetic rolling `now + window` timer."""
-    if rem_fraction < 0.9999 or description.strip():
-        return False
-    if reset_epoch is None:
-        return True
-    delta = reset_epoch - now_epoch
-    return 0 <= delta <= (window_seconds + 1800)
+    if rem_fraction < 0.9999 or description.strip(): return False
+    return True if reset_epoch is None else (0 <= (reset_epoch - now_epoch) <= (window_seconds + 1800))
 
 
 def _apply_expired_bucket_rollover(bucket: dict[str, Any], now_epoch: float) -> dict[str, Any]:
     """Roll an expired quota bucket (past reset_epoch/reset_time) cleanly to 100% Standby without mutating input."""
-    if not isinstance(bucket, dict):
-        return bucket
+    if not isinstance(bucket, dict): return bucket
     rt_ep = _safe_float(bucket.get("reset_epoch"), float("nan"))
     if not math.isfinite(rt_ep):
         qi = bucket.get("quotaInfo") if isinstance(bucket.get("quotaInfo"), dict) else {}
-        rt_str = bucket.get("reset_time") or bucket.get("resetTime") or qi.get("resetTime")
-        if rt_str:
-            parsed = parse_utc_epoch(rt_str)
-            if parsed is not None: rt_ep = parsed
+        if rt_str := (bucket.get("reset_time") or bucket.get("resetTime") or qi.get("resetTime")):
+            if (parsed := parse_utc_epoch(rt_str)) is not None: rt_ep = parsed
     if math.isfinite(rt_ep) and rt_ep <= (now_epoch - 60.0):
         rolled = {**bucket, "used_pct": 0.0, "remaining_pct": 100.0, "remaining_fraction": 1.0, "elapsed_pct": 0.0, "reset_time": None, "reset_epoch": None, "window_start_epoch": None, "has_active_reset": False, "standby": True, "previous_remaining_pct": None}
         if isinstance(bucket.get("quotaInfo"), dict): rolled["quotaInfo"] = {"remainingFraction": 1.0}
@@ -178,14 +161,11 @@ def _apply_expired_bucket_rollover(bucket: dict[str, Any], now_epoch: float) -> 
 
 
 def _sync_pool_standby_flags(pools: Any) -> None:
-    if not isinstance(pools, dict):
-        return
+    if not isinstance(pools, dict): return
     for pk in ("google", "claude"):
-        if not isinstance(p_obj := pools.get(pk), dict):
-            continue
+        if not isinstance(p_obj := pools.get(pk), dict): continue
         for bk_key in ("bucket_5h", "bucket_weekly"):
-            if not isinstance(bk := p_obj.get(bk_key), dict):
-                continue
+            if not isinstance(bk := p_obj.get(bk_key), dict): continue
             rem = _safe_float(bk.get("remaining_pct"), 100.0 - _safe_float(bk.get("used_pct"), 0.0))
             has_reset = bool(bk["has_active_reset"]) if isinstance(bk.get("has_active_reset"), bool) else bool(bk.get("reset_time") or bk.get("reset_epoch"))
             bk["has_active_reset"], bk["standby"] = has_reset, bool(rem >= 99.9 and not has_reset)
@@ -343,8 +323,7 @@ def probe_local_language_server(timeout: float = _LOOPBACK_TIMEOUT_SEC, *, now_e
 
 def _atomic_write_json_600(path: Path, payload: dict[str, Any]) -> None:
     path.parent.mkdir(parents=True, exist_ok=True)
-    lock_path = path.parent / f".{path.name}.lock"
-    with open(lock_path, "a+", encoding="utf-8") as lf:
+    with open(path.parent / f".{path.name}.lock", "a+", encoding="utf-8") as lf:
         fcntl.flock(lf.fileno(), fcntl.LOCK_EX)
         fd, tmp_name = tempfile.mkstemp(prefix=f".{path.name}.", dir=str(path.parent))
         try:
@@ -357,10 +336,8 @@ def _atomic_write_json_600(path: Path, payload: dict[str, Any]) -> None:
         except Exception:
             for fn in ((lambda: os.close(fd)) if fd >= 0 else None, lambda: os.unlink(tmp_name)):
                 if fn:
-                    try:
-                        fn()
-                    except OSError:
-                        pass
+                    try: fn()
+                    except OSError: pass
             raise
         finally:
             fcntl.flock(lf.fileno(), fcntl.LOCK_UN)
@@ -369,26 +346,21 @@ def _atomic_write_json_600(path: Path, payload: dict[str, Any]) -> None:
 def write_quota_snapshot(bg_dir: Path, live_payload: dict[str, Any] | None, *, now_epoch: float | None = None) -> dict[str, Any]:
     """Persist live LS snapshot atomically (0600); when LS is offline, preserve prior buckets and mark ls_alive=False."""
     now_ep = float(now_epoch if now_epoch is not None else time.time())
-    snap_path = bg_dir / SNAPSHOT_FILENAME
-    prev: dict[str, Any] = {}
+    snap_path, prev = bg_dir / SNAPSHOT_FILENAME, {}
     if snap_path.is_file() and not snap_path.is_symlink():
         try:
             if snap_path.stat().st_size <= MAX_SNAPSHOT_BYTES:
                 loaded = json.loads(snap_path.read_text(encoding="utf-8"), parse_constant=_reject_nonfinite)
-                if isinstance(loaded, dict) and loaded.get("schema_version") == 1:
-                    prev = loaded
-        except Exception:
-            prev = {}
+                if isinstance(loaded, dict) and loaded.get("schema_version") == 1: prev = loaded
+        except Exception: prev = {}
     if live_payload and live_payload.get("ls_alive"):
         has_ts = any(live_payload.get(k) for k in ("last_live_epoch", "captured_epoch", "last_live_at", "captured_at"))
         src = live_payload if has_ts else {**live_payload, "captured_epoch": round(now_ep, 3)}
         enriched = update_snapshot_burndown(src, prev or None)
         _sync_pool_standby_flags(enriched.get("pools"))
         _atomic_write_json_600(snap_path, enriched)
-        try:
-            quota_history.record_quota_history_snapshot(enriched, bg_dir)
-        except Exception:
-            pass
+        try: quota_history.record_quota_history_snapshot(enriched, bg_dir)
+        except Exception: pass
         return enriched
     now_iso = datetime.fromtimestamp(now_ep, tz=timezone.utc).isoformat()
     offline_payload = update_snapshot_burndown({
@@ -401,30 +373,9 @@ def write_quota_snapshot(bg_dir: Path, live_payload: dict[str, Any] | None, *, n
     return offline_payload
 
 
-def read_quota_snapshot(
-    bg_dir: Path | None, *, max_stale_seconds: int = DEFAULT_MAX_STALE_SECONDS, now_epoch: float | None = None,
-) -> dict[str, Any]:
-    """Read and validate `${AGY_BG_DIR}/live_quota_snapshot.json`, returning freshness and state metadata."""
-    now_ep = float(now_epoch if now_epoch is not None else time.time())
-    empty = {"state": "UNAVAILABLE", "ls_alive": False, "is_fresh": False, "source": "none", "snapshot_age_seconds": None, "pools": {}, "client_model_configs": []}
-    if not bg_dir:
-        return empty
-    snap_path = bg_dir / SNAPSHOT_FILENAME
-    try:
-        if not snap_path.is_file() or snap_path.is_symlink() or snap_path.stat().st_size > MAX_SNAPSHOT_BYTES:
-            return empty
-        data = json.loads(snap_path.read_text(encoding="utf-8"), parse_constant=_reject_nonfinite)
-    except Exception:
-        return empty
-    if not isinstance(data, dict) or data.get("schema_version") != 1:
-        return empty
-    ref_raw = data.get("last_live_epoch") if data.get("last_live_epoch") is not None else data.get("captured_epoch")
-    ref_ep = _safe_float(ref_raw, float("nan"))
-    age_sec = max(0, int(round(now_ep - ref_ep))) if math.isfinite(ref_ep) else None
-    ls_alive = bool(data.get("ls_alive"))
-    is_fresh = bool(ls_alive and age_sec is not None and age_sec <= max_stale_seconds)
-    state = "LIVE" if is_fresh else ("IDE_OFFLINE" if not ls_alive else "STALE")
-    out = {**data, "state": state, "is_fresh": is_fresh, "source": "host_snapshot", "snapshot_age_seconds": age_sec}
+def _rollover_snapshot_buckets(data: dict[str, Any], now_ep: float) -> dict[str, Any]:
+    """Return a shallow copy of snapshot with expired pool/config buckets rolled over to 100% Standby."""
+    out = dict(data)
     if isinstance(data.get("pools"), dict):
         pools = {
             pk: ({**pv, **{bk: _apply_expired_bucket_rollover(pv[bk], now_ep) for bk in ("bucket_5h", "bucket_weekly") if isinstance(pv.get(bk), dict)}}
@@ -435,6 +386,29 @@ def read_quota_snapshot(
         out["pools"] = pools
     if isinstance(data.get("client_model_configs"), list):
         out["client_model_configs"] = [_apply_expired_bucket_rollover(c, now_ep) if isinstance(c, dict) else c for c in data["client_model_configs"]]
+    return out
+
+
+def read_quota_snapshot(
+    bg_dir: Path | None, *, max_stale_seconds: int = DEFAULT_MAX_STALE_SECONDS, now_epoch: float | None = None,
+) -> dict[str, Any]:
+    """Read and validate `${AGY_BG_DIR}/live_quota_snapshot.json`, returning freshness and state metadata."""
+    now_ep = float(now_epoch if now_epoch is not None else time.time())
+    empty = {"state": "UNAVAILABLE", "ls_alive": False, "is_fresh": False, "source": "none", "snapshot_age_seconds": None, "pools": {}, "client_model_configs": []}
+    if not bg_dir: return empty
+    snap_path = bg_dir / SNAPSHOT_FILENAME
+    try:
+        if not snap_path.is_file() or snap_path.is_symlink() or snap_path.stat().st_size > MAX_SNAPSHOT_BYTES: return empty
+        data = json.loads(snap_path.read_text(encoding="utf-8"), parse_constant=_reject_nonfinite)
+    except Exception: return empty
+    if not isinstance(data, dict) or data.get("schema_version") != 1: return empty
+    ref_raw = data.get("last_live_epoch") if data.get("last_live_epoch") is not None else data.get("captured_epoch")
+    ref_ep = _safe_float(ref_raw, float("nan"))
+    age_sec = max(0, int(round(now_ep - ref_ep))) if math.isfinite(ref_ep) else None
+    ls_alive = bool(data.get("ls_alive"))
+    is_fresh = bool(ls_alive and age_sec is not None and age_sec <= max_stale_seconds)
+    out = _rollover_snapshot_buckets(data, now_ep)
+    out.update({"state": "LIVE" if is_fresh else ("IDE_OFFLINE" if not ls_alive else "STALE"), "is_fresh": is_fresh, "source": "host_snapshot", "snapshot_age_seconds": age_sec})
     if isinstance(bd := data.get("burndown"), dict) and isinstance(bd.get("series"), dict):
         out["burndown"] = {**bd, "series": {
             sid: ({**ent, "reset_time": None, "elapsed_pct": 0.0, "remaining_pct": 100.0, "previous_remaining_pct": None, "early_refill": False, "standby": True, "cycle_state": "STANDBY", "sample_count": 0, "points": []}
@@ -444,24 +418,57 @@ def read_quota_snapshot(
     return out
 
 
-def probe_or_read_quota_snapshot(
-    bg_dir: Path | None, *, allow_subprocess: bool = True, write_if_live: bool = True,
+def _finalize_live_snapshot(
+    live: dict[str, Any], bg_dir: Path | None, *, source: str, write_if_live: bool,
     max_stale_seconds: int = DEFAULT_MAX_STALE_SECONDS, now_epoch: float | None = None,
 ) -> dict[str, Any]:
-    """Try live loopback LS probe first (host), falling back transparently to host snapshot (Docker/CLI)."""
-    if allow_subprocess:
-        live = probe_local_language_server(now_epoch=now_epoch)
-        if live and live.get("ls_alive"):
-            if write_if_live and bg_dir:
-                try:
-                    live = write_quota_snapshot(bg_dir, live, now_epoch=now_epoch)
-                except Exception:
-                    live = update_snapshot_burndown(live, None)
-            else:
-                prior = read_quota_snapshot(bg_dir, max_stale_seconds=max_stale_seconds, now_epoch=now_epoch) if bg_dir else None
-                live = update_snapshot_burndown(live, prior if (prior and prior.get("state") != "UNAVAILABLE") else None)
-            return {**live, "state": "LIVE", "is_fresh": True, "source": "ls_direct", "snapshot_age_seconds": 0}
-    return read_quota_snapshot(bg_dir, max_stale_seconds=max_stale_seconds, now_epoch=now_epoch)
+    """Persist (if write_if_live) or burndown-enrich a live snapshot and attach normalized freshness metadata."""
+    if write_if_live and bg_dir:
+        try: live = write_quota_snapshot(bg_dir, live, now_epoch=now_epoch)
+        except Exception: live = update_snapshot_burndown(live, None)
+    else:
+        prior = read_quota_snapshot(bg_dir, max_stale_seconds=max_stale_seconds, now_epoch=now_epoch) if bg_dir else None
+        live = update_snapshot_burndown(live, prior if (prior and prior.get("state") != "UNAVAILABLE") else None)
+    return {**live, "state": "LIVE", "is_fresh": True, "source": source, "snapshot_age_seconds": 0}
+
+
+def _probe_host_bridge_quota(
+    bg_dir: Path | None, write_if_live: bool = True, now_epoch: float | None = None, max_stale_seconds: int = DEFAULT_MAX_STALE_SECONDS,
+) -> dict[str, Any] | None:
+    """Query host-bridge :8098 probe_quota when local LS is unreachable and disk snapshot is missing, offline, or >60s old."""
+    try: from agy_nexus import config as cfg
+    except ImportError: return None
+    if not cfg.get_host_bridge_token(): return None
+    try:
+        bridge_url = str(getattr(cfg, "AGY_HOST_BRIDGE_URL", "") or "").strip()
+        if not bridge_url.lower().startswith(("http://", "https://")): return None
+        req = urllib.request.Request(bridge_url, data=json.dumps({"action": "probe_quota"}).encode("utf-8"), headers=cfg.get_host_bridge_headers(), method="POST")
+        with urllib.request.build_opener(urllib.request.ProxyHandler({}), _NoRedirect()).open(req, timeout=2.0) as resp:
+            data = json.loads(resp.read(MAX_SNAPSHOT_BYTES * 4).decode("utf-8", errors="replace"), parse_constant=_reject_nonfinite)
+    except Exception: return None
+    if not isinstance(data, dict) or not data.get("ok") or data.get("ls_alive") is False or not isinstance(snap := data.get("snapshot"), dict) or not snap.get("ls_alive"):
+        return None
+    if snap.get("is_fresh") is False or snap.get("state") not in (None, "LIVE"): return None
+    now_ep = float(now_epoch if now_epoch is not None else time.time())
+    ref_ep = _safe_float(snap.get("last_live_epoch") if snap.get("last_live_epoch") is not None else snap.get("captured_epoch"), float("nan"))
+    if math.isfinite(ref_ep) and (now_ep - ref_ep) > max_stale_seconds: return None
+    clean_snap = {k: v for k, v in snap.items() if k not in ("state", "is_fresh", "snapshot_age_seconds")}
+    norm = _rollover_snapshot_buckets({"schema_version": 1, **clean_snap}, now_ep)
+    return _finalize_live_snapshot(norm, bg_dir, source="host_bridge", write_if_live=write_if_live, max_stale_seconds=max_stale_seconds, now_epoch=now_epoch)
+
+
+def probe_or_read_quota_snapshot(
+    bg_dir: Path | None, *, allow_subprocess: bool = True, write_if_live: bool = True,
+    max_stale_seconds: int = DEFAULT_MAX_STALE_SECONDS, now_epoch: float | None = None, allow_host_bridge: bool = True,
+) -> dict[str, Any]:
+    """Try live loopback LS probe first (host), falling back transparently to host snapshot or :8098 host-bridge probe_quota."""
+    if allow_subprocess and (live := probe_local_language_server(now_epoch=now_epoch)) and live.get("ls_alive"):
+        return _finalize_live_snapshot(live, bg_dir, source="ls_direct", write_if_live=write_if_live, max_stale_seconds=max_stale_seconds, now_epoch=now_epoch)
+    snap = read_quota_snapshot(bg_dir, max_stale_seconds=max_stale_seconds, now_epoch=now_epoch)
+    if allow_host_bridge and (not snap.get("is_fresh") or snap.get("state") != "LIVE" or _safe_int(snap.get("snapshot_age_seconds"), 999_999) > 60):
+        if bridged := _probe_host_bridge_quota(bg_dir, write_if_live=write_if_live, now_epoch=now_epoch, max_stale_seconds=max_stale_seconds):
+            return bridged
+    return snap
 
 
 def enrich_quota_and_pools(
@@ -472,12 +479,10 @@ def enrich_quota_and_pools(
     snap = probe_or_read_quota_snapshot(bg_dir, allow_subprocess=allow_subprocess, write_if_live=write_if_live, now_epoch=now_epoch)
     s_pools = _as_dict(snap.get("pools"))
     for pk in ("google", "claude"):
-        if not (sp := _as_dict(s_pools.get(pk))):
-            continue
+        if not (sp := _as_dict(s_pools.get(pk))): continue
         dst = pools_out.setdefault(pk, {})
         for bk_key in ("bucket_5h", "bucket_weekly"):
-            if isinstance(sp.get(bk_key), dict):
-                dst[bk_key] = dict(sp[bk_key])
+            if isinstance(sp.get(bk_key), dict): dst[bk_key] = dict(sp[bk_key])
     _sync_pool_standby_flags(pools_out)
     propagate_previous_remaining_to_pools(pools_out, snap)
     ut, ps = _as_dict(snap.get("user_tier")), _as_dict(snap.get("plan_status"))

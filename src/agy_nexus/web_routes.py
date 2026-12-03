@@ -15,6 +15,7 @@ from agy_nexus.config import AGY_BG_DIR, AGY_BRAIN_DIR, AGY_CONFIG_DIR, AGY_DATA
 from agy_nexus.hygiene import resolve_package_resource_dir
 from agy_nexus.media import verify_and_resolve_media
 from agy_nexus.notifications_web_api import handle_notifications_or_push_request
+from agy_nexus.passkey_store import apply_html_boot_gate, has_registered_passkeys, merge_vary_headers, verify_web_session_cookie
 from agy_nexus.relay_web_api import handle_relay_api_request
 from agy_nexus.session_gallery import build_session_gallery_payload, render_gallery_error_html, render_session_gallery_html, verify_and_resolve_gallery
 from agy_nexus.stats import build_nexus_stats_bundle
@@ -128,21 +129,17 @@ def _rewrite_asset_versions(text: str, asset_tag: str) -> str:
     return text.replace("?v=4.9.0", f"?v={asset_tag}") if __version__ != "4.9.0" else text
 
 
-def _render_tagged_html(target_html: Path, asset_tag: str) -> bytes:
-    """Read HTML shell and inject startup asset tag in memory without modifying disk."""
+def _render_tagged_html(target_html: Path, asset_tag: str, *, boot_auth: dict[str, Any] | None = None) -> bytes:
+    """Read HTML shell and inject startup asset tag and optional boot auth gate without modifying disk."""
     if not target_html.is_file():
         return b"<h1>Dashboard not found</h1>"
     html_text = _rewrite_asset_versions(target_html.read_text(encoding="utf-8"), asset_tag)
-    meta_tag = f'<meta name="agy-asset-tag" content="{asset_tag}" />'
-    html_text = html_text.replace("</head>", f"  {meta_tag}\n</head>", 1) if "</head>" in html_text else re.sub(r"</head>", f"  {meta_tag}\n</head>", html_text, count=1, flags=re.I)
-    return html_text.encode("utf-8")
-
+    return apply_html_boot_gate(html_text, asset_tag, boot_auth).encode("utf-8")
 
 def _render_tagged_sw(asset_path: Path, asset_tag: str) -> bytes:
     """Read sw.js and rewrite cache name and ?v= query strings with asset_tag."""
     sw_text = _rewrite_asset_versions(asset_path.read_text(encoding="utf-8"), asset_tag).replace(f"agy-nexus-v{__version__}", f"agy-nexus-v{asset_tag}")
     return (sw_text.replace("agy-nexus-v4.9.0", f"agy-nexus-v{asset_tag}") if __version__ != "4.9.0" else sw_text).encode("utf-8")
-
 
 def clear_web_stats_cache() -> None:
     """Clear the in-memory /web/api/stats response cache."""
@@ -151,7 +148,6 @@ def clear_web_stats_cache() -> None:
         _STATS_CACHE.clear()
         _STATS_CACHE_GEN += 1
 
-
 def _build_stats_cache_key(period_val: str, timeframe_val: str, horizon_val: str, offset_val: int, anchor_val: str, project_id_val: str, include_ascii_val: bool, compact_sessions_val: bool) -> tuple[Any, ...]:
     snap_file, cal_file = Path(AGY_BG_DIR) / "live_quota_snapshot.json", Path(AGY_DATA_DIR) / "quota_calibrator.json"
     try:
@@ -159,7 +155,6 @@ def _build_stats_cache_key(period_val: str, timeframe_val: str, horizon_val: str
     except OSError:
         snap_mtime_ns = None
     return (period_val.lower(), timeframe_val.lower(), horizon_val.lower(), offset_val, anchor_val, project_id_val, include_ascii_val, compact_sessions_val, _resolve_path_str(AGY_DATA_DIR), _resolve_path_str(AGY_BRAIN_DIR), _resolve_path_str(AGY_DB_FILE), _resolve_path_str(AGY_CONFIG_DIR), _resolve_path_str(AGY_BG_DIR), _resolve_path_str(snap_file), _resolve_path_str(cal_file), snap_mtime_ns)
-
 
 def _stats_cache_get(cache_key: tuple[Any, ...]) -> bytes | None:
     now_mono = time.monotonic()
@@ -173,7 +168,6 @@ def _stats_cache_get(cache_key: tuple[Any, ...]) -> bytes | None:
         _STATS_CACHE[cache_key] = entry
         return entry[1]
 
-
 def _stats_cache_put(cache_key: tuple[Any, ...], payload_b: bytes, expected_gen: int) -> None:
     now_mono = time.monotonic()
     with _STATS_CACHE_LOCK:
@@ -186,7 +180,6 @@ def _stats_cache_put(cache_key: tuple[Any, ...], payload_b: bytes, expected_gen:
             _STATS_CACHE.pop(next(iter(_STATS_CACHE)))
         _STATS_CACHE[cache_key] = (now_mono, payload_b)
 
-
 def _extract_passphrase(headers: list[tuple[bytes, bytes]]) -> str:
     fallback = ""
     for hk, hv in headers:
@@ -197,11 +190,25 @@ def _extract_passphrase(headers: list[tuple[bytes, bytes]]) -> str:
             fallback = hv.decode("utf-8", errors="ignore").strip()
     return fallback
 
-
 def _authorized_web_request(headers: list[tuple[bytes, bytes]]) -> bool:
     """Verify Deadbolt passphrase or nxl_ lease header against configured auth checks."""
     return authorize_web_request(headers, check_passphrase_fn=verify_passphrase) is not None
 
+def _resolve_html_boot_auth(headers: Any, bg_dir: Path | str | None = None) -> dict[str, bool]:
+    """Resolve fast first-frame boot auth state from cookie, Bearer/passphrase, and registered passkeys."""
+    eff_bg = Path(bg_dir) if bg_dir is not None else Path(AGY_BG_DIR)
+    try:
+        auth = authorize_web_request(headers, check_passphrase_fn=verify_passphrase, bg_dir=eff_bg)
+    except Exception:
+        auth = None
+    unlocked = auth is not None
+    method = str(auth.get("method") or "") if isinstance(auth, dict) else ""
+    try:
+        cookie_valid = method == "passkey_session" or (unlocked and verify_web_session_cookie(bg_dir=eff_bg, headers=headers) is not None)
+    except Exception:
+        cookie_valid = False
+    has_pk = has_registered_passkeys(eff_bg)
+    return {"unlocked": unlocked, "session_unlocked": unlocked, "has_passkeys": has_pk, "passkey_enabled": has_pk, "cookie_valid": cookie_valid}
 
 async def _reject_mutating_cookie_csrf(send: Any, headers: list[tuple[bytes, bytes]], method: str, scope: dict[str, Any] | None) -> bool:
     """Reject cross-site cookie-authenticated mutations while preserving _authorized_web_request monkeypatches."""
@@ -209,25 +216,20 @@ async def _reject_mutating_cookie_csrf(send: Any, headers: list[tuple[bytes, byt
         return await reject_if_cookie_csrf(send, auth, method, headers, scope)
     return False
 
-
 async def _send_raw(send: Any, status: int, headers: list[tuple[bytes, bytes]], body_b: bytes = b"", method: str = "GET") -> None:
     await send({"type": "http.response.start", "status": status, "headers": headers})
     await send({"type": "http.response.body", "body": b"" if method == "HEAD" else body_b})
 
-
 async def _send_typed_bytes(send: Any, status: int, ctype: bytes, body_b: bytes, cache_control: bytes, extra_headers: list[tuple[bytes, bytes]] | None = None, req_headers: list[tuple[bytes, bytes]] | None = None, method: str = "GET") -> None:
     body_out, comp_hdrs = maybe_compress_body(body_b, ctype, req_headers or [])
-    hdrs = [(b"content-type", ctype), (b"content-length", str(len(body_out)).encode("ascii")), (b"cache-control", cache_control), (b"x-content-type-options", b"nosniff"), *comp_hdrs, *(extra_headers or ())]
+    hdrs = merge_vary_headers([(b"content-type", ctype), (b"content-length", str(len(body_out)).encode("ascii")), (b"cache-control", cache_control), (b"x-content-type-options", b"nosniff"), *comp_hdrs, *(extra_headers or ())])
     await _send_raw(send, status, hdrs, body_out, method)
-
 
 async def _send_json_bytes(send: Any, status: int, body_b: bytes, extra_headers: list[tuple[bytes, bytes]] | None = None, req_headers: list[tuple[bytes, bytes]] | None = None, method: str = "GET") -> None:
     await _send_typed_bytes(send, status, b"application/json", body_b, b"no-store, no-cache, private", extra_headers=extra_headers, req_headers=req_headers, method=method)
 
-
 async def _send_json_resp(send: Any, status: int, payload: dict[str, Any], extra_headers: list[tuple[bytes, bytes]] | None = None, req_headers: list[tuple[bytes, bytes]] | None = None, method: str = "GET") -> None:
     await _send_json_bytes(send, status, json.dumps(payload).encode("utf-8"), extra_headers=extra_headers, req_headers=req_headers, method=method)
-
 
 async def _send_html_bytes(send: Any, status: int, body_b: bytes, extra_headers: list[tuple[bytes, bytes]] | None = None, req_headers: list[tuple[bytes, bytes]] | None = None, method: str = "GET", cache_control: bytes = b"no-store, no-cache, must-revalidate") -> None:
     await _send_typed_bytes(send, status, b"text/html; charset=utf-8", body_b, cache_control, extra_headers=extra_headers, req_headers=req_headers, method=method)
@@ -457,8 +459,9 @@ async def handle_web_request(scope: dict[str, Any], receive: Any, send: Any, web
     if method in ("GET", "HEAD"):
         target_html = (web_dir / "v9" / "index.html") if clean_path.endswith(("/web/v9", "/web/v9/index.html")) else ((web_dir / "index.html") if clean_path.endswith(("/web", "/web/index.html")) else None)
         if target_html is not None:
-            html_bytes = _render_tagged_html(target_html, _get_web_asset_tag(web_dir))
-            await _send_html_bytes(send, 200, html_bytes, req_headers=headers, method=method, cache_control=b"no-store, no-cache, must-revalidate")
+            boot_auth = _resolve_html_boot_auth(headers, Path(AGY_BG_DIR))
+            html_bytes = _render_tagged_html(target_html, _get_web_asset_tag(web_dir), boot_auth=boot_auth)
+            await _send_html_bytes(send, 200, html_bytes, extra_headers=[(b"vary", b"Cookie")], req_headers=headers, method=method, cache_control=b"no-store, no-cache, must-revalidate")
             print(f"[agy-nexus] http={method} rpc=web_ui tool=- status=200 bytes={len(html_bytes)} ms=1", flush=True)
             return True
     if await handle_notifications_or_push_request(clean_path, scope, headers, method, receive, send, raw_qs=raw_qs, check_passphrase_fn=verify_passphrase):
@@ -493,4 +496,3 @@ async def handle_web_request(scope: dict[str, Any], receive: Any, send: Any, web
             print(f"[agy-nexus] http=POST rpc=session_upload conv={safe_conv} ms={int((time.time() - t0) * 1000)}", flush=True)
             return True
     return False
-

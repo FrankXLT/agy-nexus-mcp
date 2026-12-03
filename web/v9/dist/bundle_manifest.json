@@ -1,16 +1,16 @@
 {
   "bundles": {
     "v9_auth_boot": {
-      "bytes": 8497,
+      "bytes": 10138,
       "ext": "js",
-      "filename": "v9_auth_boot.a1ba048a.min.js",
-      "hash": "a1ba048a",
-      "rel_path": "v9/dist/v9_auth_boot.a1ba048a.min.js",
-      "sha256": "a1ba048a51df00ae63587dfb531addc0b0e1050df35915db699dc73b1324c523",
+      "filename": "v9_auth_boot.38f00b59.min.js",
+      "hash": "38f00b59",
+      "rel_path": "v9/dist/v9_auth_boot.38f00b59.min.js",
+      "sha256": "38f00b595029f28f9b045ca9095b994896050f0529e928e69c1abb3e25e6abac",
       "sources": [
         "web/v9/v9_auth_boot.js"
       ],
-      "web_path": "/web/v9/dist/v9_auth_boot.a1ba048a.min.js"
+      "web_path": "/web/v9/dist/v9_auth_boot.38f00b59.min.js"
     },
     "v9_gallery_tools": {
       "bytes": 29398,
@@ -26,12 +26,12 @@
       "web_path": "/web/v9/dist/v9_gallery_tools.cc494492.min.js"
     },
     "v9_studio_css": {
-      "bytes": 275084,
+      "bytes": 276104,
       "ext": "css",
-      "filename": "v9_studio_css.df859949.min.css",
-      "hash": "df859949",
-      "rel_path": "v9/dist/v9_studio_css.df859949.min.css",
-      "sha256": "df859949c67a5b3914a0f8b7f83025ab89fe2b05f6b1a7df32677755ad38ea09",
+      "filename": "v9_studio_css.39469b15.min.css",
+      "hash": "39469b15",
+      "rel_path": "v9/dist/v9_studio_css.39469b15.min.css",
+      "sha256": "39469b15ccb20ba377e340750316af7e5a6ce6974287e37ec1955ead37258d10",
       "sources": [
         "web/v9/v9_layers.css",
         "web/v9/vendor/quiet-ui-tokens.css",
@@ -53,15 +53,15 @@
         "web/v9/v9_notifications.css",
         "web/v9/v9_relay.css"
       ],
-      "web_path": "/web/v9/dist/v9_studio_css.df859949.min.css"
+      "web_path": "/web/v9/dist/v9_studio_css.39469b15.min.css"
     },
     "v9_studio_js": {
-      "bytes": 737007,
+      "bytes": 747921,
       "ext": "js",
-      "filename": "v9_studio_js.111e6b52.min.js",
-      "hash": "111e6b52",
-      "rel_path": "v9/dist/v9_studio_js.111e6b52.min.js",
-      "sha256": "111e6b520b2945632812ff3fda5921a3dc474f71a35fcccd3eb7f9e3a9fb3b48",
+      "filename": "v9_studio_js.84a55df6.min.js",
+      "hash": "84a55df6",
+      "rel_path": "v9/dist/v9_studio_js.84a55df6.min.js",
+      "sha256": "84a55df6a7a0c781e9175582f119fca60806b0bd6e61c1373beca4651a372598",
       "sources": [
         "web/v9/v9_state.js",
         "web/v9/v9_table_sort.js",
@@ -99,7 +99,7 @@
         "web/v9/v9_notifications.js",
         "web/v9/v9_app.js"
       ],
-      "web_path": "/web/v9/dist/v9_studio_js.111e6b52.min.js"
+      "web_path": "/web/v9/dist/v9_studio_js.84a55df6.min.js"
     },
     "v9_vendor": {
       "bytes": 1160500,
@@ -118,5 +118,5 @@
     }
   },
   "partial": false,
-  "version": "4.9.0"
+  "version": "4.9.1"
 }

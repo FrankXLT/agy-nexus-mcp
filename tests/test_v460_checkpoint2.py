@@ -71,7 +71,7 @@ def test_v460_bundles_purged_files_and_asgi_immutable_cache() -> None:
         for b in manifest["bundles"].values():
             rel_path, web_path = b["rel_path"], b["web_path"]
             assert rel_path in web_routes.PWA_ASSETS
-            handled, st, hdrs, body = await _call_asgi(web_path, raw_qs="v=4.9.0", headers=[(b"accept-encoding", b"gzip")])
+            handled, st, hdrs, body = await _call_asgi(web_path, raw_qs="v=4.9.1", headers=[(b"accept-encoding", b"gzip")])
             assert handled and st == 200
             assert hdrs.get("cache-control") == "public, max-age=31536000, immutable"
             etag = hdrs.get("etag", "")

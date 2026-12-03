@@ -1,6 +1,6 @@
 /* SPDX-License-Identifier: Apache-2.0 */
 /* AGY-Nexus /web/v9 — Shared State, Safe Tablist WeakMap, Auth Isolation & Helpers */
-(() => {
+((global) => {
   const DEFAULT_THEME = "white", DEFAULT_DENSITY = "d2", DEFAULT_PALETTE = "maritime", DEFAULT_APPEARANCE = "light", DEFAULT_MODEL_CARET = "avg";
   const VALID_PALETTES = new Set(["maritime", "fjord", "jade", "telemetry"]);
   const VALID_APPEARANCES = new Set(["light", "dark", "auto"]);
@@ -64,6 +64,8 @@
     return next;
   }
 
+  const rawBoot = (global && global.window && global.window.__AGY_BOOT_AUTH) || (global && global.__AGY_BOOT_AUTH);
+  const bootAuth = rawBoot && typeof rawBoot === "object" ? rawBoot : {};
   const state = {
     theme: localStorage.getItem("nexus_v9_theme") || DEFAULT_THEME,
     palette: normalizePalette(localStorage.getItem("nexus_v9_palette")),
@@ -73,7 +75,9 @@
     metric: "steps", timeframe: "month", mode: "to_date", offset: 0,
     demoMode: staticShowcase || urlDemo || (!urlPass && localStorage.getItem("nexus_demo_mode") === "1"),
     passphrase: (staticShowcase || urlDemo) ? "" : (urlPass || localStorage.getItem("nexus_passphrase") || sessionStorage.getItem("nexus_passphrase") || ""),
-    sessionUnlocked: false,
+    authBoot: bootAuth,
+    sessionUnlocked: Boolean(bootAuth.unlocked || bootAuth.session_unlocked),
+    hasPasskeys: Boolean(bootAuth.has_passkeys),
     authMethod: "",
     bundle: null, releaseMeta: null, updateOptOut: null, pacerPools: loadPacerPools(),
     modelCaretMode: loadModelCaretMode(), ytdTrimEmpty: loadYtdTrim(),
@@ -491,4 +495,4 @@
   if (typeof document !== "undefined" && document.readyState === "loading" && typeof document.addEventListener === "function") {
     document.addEventListener("DOMContentLoaded", syncShowcaseBar, { once: true });
   }
-})();
+})(typeof globalThis !== "undefined" ? globalThis : (typeof window !== "undefined" ? window : {}));

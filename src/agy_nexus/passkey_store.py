@@ -400,3 +400,81 @@ def revoke_web_sessions_for_credential(bg_dir: Path | str | None, credential_id:
             sessions.pop(sid, None)
         revoked_count = len(to_remove)
     return {"ok": True, "revoked_count": revoked_count}
+
+
+_CLASS_ATTR_RE = re.compile(r"""(?<=[\s"'/])(class\s*=\s*)(["'])(.*?)\2""", re.I | re.S)
+_ARIA_HIDDEN_RE = re.compile(r"""\s*(?<![A-Za-z0-9_-])aria-hidden\s*=\s*(["']).*?\1""", re.I | re.S)
+
+def has_registered_passkeys(bg_dir: Path | str | None = None) -> bool:
+    """Return True if at least one passkey credential is registered, or False on missing/corrupt store."""
+    try:
+        return bool(get_passkey_summary(bg_dir).get("has_passkeys"))
+    except Exception:
+        return False
+
+def _patch_html_elem_tag(html_text: str, elem_id: str, *, hide: bool, set_aria_hidden: bool = False) -> str:
+    """Update `hidden` class (and optional `aria-hidden="true"`) on the HTML element matching elem_id."""
+    tag_re = re.compile(rf"<[A-Za-z][A-Za-z0-9:-]*\b(?:[^<>\"']|\"[^\"]*\"|'[^']*')*(?<=[\s\"'/])id\s*=\s*([\"']){re.escape(elem_id)}\1(?:[^<>\"']|\"[^\"]*\"|'[^']*')*/?>", re.I)
+
+    def _edit_tag(match: re.Match[str]) -> str:
+        tag = match.group(0)
+        if _CLASS_ATTR_RE.search(tag):
+            def _update_cls(cm: re.Match[str]) -> str:
+                tokens = [t for t in cm.group(3).split() if t and (hide or t != "hidden")]
+                if hide and "hidden" not in tokens:
+                    tokens.append("hidden")
+                return f"{cm.group(1)}{cm.group(2)}{' '.join(tokens)}{cm.group(2)}"
+
+            tag = _CLASS_ATTR_RE.sub(_update_cls, tag, count=1)
+        elif hide:
+            tag = re.sub(r"\s*/?>$", lambda end: f' class="hidden"{end.group(0)}', tag, count=1)
+        if set_aria_hidden and hide:
+            tag = _ARIA_HIDDEN_RE.sub(' aria-hidden="true"', tag, count=1) if _ARIA_HIDDEN_RE.search(tag) else re.sub(r"\s*/?>$", lambda end: f' aria-hidden="true"{end.group(0)}', tag, count=1)
+        elif not hide:
+            tag = _ARIA_HIDDEN_RE.sub("", tag, count=1)
+        return tag
+
+    return tag_re.sub(_edit_tag, html_text, count=1)
+
+def apply_html_boot_gate(html_text: str, asset_tag: str, boot_auth: Mapping[str, Any] | None = None) -> str:
+    """Inject asset tag meta and optional first-frame auth boot state and visibility classes into HTML."""
+    meta_tag = f'<meta name="agy-asset-tag" content="{asset_tag}" />'
+    if boot_auth is None:
+        head_inject = f"  {meta_tag}\n</head>"
+    else:
+        unlocked, has_pk = bool(boot_auth.get("unlocked")), bool(boot_auth.get("has_passkeys"))
+        safe_boot = {
+            "unlocked": unlocked,
+            "session_unlocked": bool(boot_auth["session_unlocked"]) if "session_unlocked" in boot_auth else unlocked,
+            "has_passkeys": has_pk,
+            "passkey_enabled": bool(boot_auth["passkey_enabled"]) if "passkey_enabled" in boot_auth else has_pk,
+            "cookie_valid": bool(boot_auth.get("cookie_valid")),
+        }
+        if unlocked:
+            html_text = _patch_html_elem_tag(_patch_html_elem_tag(html_text, "v9AuthOverlay", hide=True, set_aria_hidden=True), "v9AppShell", hide=False)
+        elif has_pk:
+            html_text = _patch_html_elem_tag(_patch_html_elem_tag(html_text, "v9PasskeyUnlockRow", hide=False), "v9PasskeyUnlockBtn", hide=False)
+        boot_json = json.dumps(safe_boot, separators=(",", ":")).replace("</", "<\\/")
+        head_inject = f"  {meta_tag}\n  <script>window.__AGY_BOOT_AUTH={boot_json};</script>\n</head>"
+    return html_text.replace("</head>", head_inject, 1) if "</head>" in html_text else re.sub(r"</head>", lambda _: head_inject, html_text, count=1, flags=re.I)
+
+def merge_vary_headers(hdrs: list[tuple[bytes, bytes]]) -> list[tuple[bytes, bytes]]:
+    """Merge multiple Vary response headers into one deduplicated comma-separated header."""
+    vary_tokens: list[str] = []
+    seen: set[str] = set()
+    out: list[tuple[bytes, bytes]] = []
+    first_vary_idx: int | None = None
+    for k, v in hdrs:
+        if k.lower() != b"vary":
+            out.append((k, v))
+            continue
+        if first_vary_idx is None:
+            first_vary_idx = len(out)
+            out.append((b"vary", b""))
+        for tok in v.decode("latin-1", errors="ignore").split(","):
+            if (clean := tok.strip()) and (low := clean.lower()) not in seen:
+                seen.add(low)
+                vary_tokens.append(clean)
+    if first_vary_idx is not None:
+        out[first_vary_idx] = (b"vary", ", ".join(vary_tokens).encode("latin-1"))
+    return out

@@ -26,6 +26,12 @@ _PNG_META_CHUNKS = frozenset({b"tEXt", b"zTXt", b"iTXt", b"eXIf", b"tIME"})
 _TEXT_EXTS = frozenset({".html", ".js", ".css", ".json", ".webmanifest", ".md", ".svg"})
 _PACING_SCAN_EXTS = frozenset({".html", ".js", ".css", ".md"})
 _BANNED_PACING_TERMS = ("quota pacing", "quota-pacing", "weekly pacing", "partner_weekly_pacing")
+_PUBLIC_COPY_DOCS = (
+    "README.md", "docs/GUIDE.md", "docs/HOW_IT_IS_BUILT.md", "docs/DEPLOYMENT.md",
+    "docs/WORKFLOWS.md", "SECURITY.md", "ACCESSIBILITY.md", "web/site/index.html", "web/site/docs.html",
+)
+_BANNED_META_COPY_RE = re.compile(r"\bplain[-\s]+(?:language|english)\b", re.IGNORECASE)
+_BANNED_CHATBUS_RE = re.compile(r"\bantigravity(?:[-_]chat(?:[-_ ](?:mcp|bus))?|[-_ ]chat[-_ ](?:mcp|bus))\b", re.IGNORECASE)
 _ALLOWED_PUBLIC_STRINGS = (
     "https://github.com/FrankXLT/agy-nexus-mcp.git", "https://github.com/FrankXLT/agy-nexus-mcp", "github.com/FrankXLT/agy-nexus-mcp", "raw.githubusercontent.com/FrankXLT/agy-nexus-mcp",
     "https://FrankXLT.github.io/agy-nexus-mcp", "FrankXLT.github.io/agy-nexus-mcp", "io.github.FrankXLT/agy-nexus-mcp", "ghcr.io/frankxlt/agy-nexus-mcp", "FrankXLT/agy-nexus-mcp",
@@ -37,11 +43,10 @@ _ALLOWED_PUBLIC_STRINGS = (
     "@users.noreply.github.com", "/home/dev/", "/home/dev", "selftest_runner.py", "google-nexus 27.8%", "github.com/sponsors/FrankXLT", "raw.githubusercontent.com/FrankXLT/.github", "FrankXLT Supporters Hall of Fame",
 )
 _BANNED_HASHES = frozenset({
-    "d3b2fffdf371", "7e4712893a83", "b69a2bdcf5ff", "c79698445329", "c96d8cec0414", "706b7e095944", "5ee3540e48a0", "6f85b417c3da", "03aac20b09f0",
-    "e4618e9965fa", "0bcd728f4324", "1cca6683e2c3", "6ab73f5201aa", "fdab4c070761", "68ed130a8c40", "870cda499a7c", "855b121cc8bb", "2f23e841e448",
-    "81df0b8858d1", "d6ae5d4f33c5", "e25f1cb29a5e", "a6e9ab25d0a2", "5639308b1ddd", "5c61d4f74fd5", "251615180347", "51f3746109d1", "d14f94143998",
-    "d7b198e6b435", "8a802bc9956a", "43a90bfe213e", "13398c7a9455", "8c214ac536b7", "2a6574634363", "b1426473816d", "8ba6d143eee8", "07a07ff2a800",
-    "d98970309b28", "ce29c26322ab", "fa232a37422c", "ac56ac1145af", "29478196cd2c", "2279a2478c30", "ace3ceff4857", "a955b9f5c160",
+    "d3b2fffdf371", "7e4712893a83", "b69a2bdcf5ff", "c79698445329", "c96d8cec0414", "706b7e095944", "5ee3540e48a0", "6f85b417c3da", "03aac20b09f0", "e4618e9965fa", "0bcd728f4324",
+    "1cca6683e2c3", "6ab73f5201aa", "fdab4c070761", "68ed130a8c40", "870cda499a7c", "855b121cc8bb", "2f23e841e448", "81df0b8858d1", "d6ae5d4f33c5", "e25f1cb29a5e", "a6e9ab25d0a2",
+    "5639308b1ddd", "5c61d4f74fd5", "251615180347", "51f3746109d1", "d14f94143998", "d7b198e6b435", "8a802bc9956a", "43a90bfe213e", "13398c7a9455", "8c214ac536b7", "2a6574634363",
+    "b1426473816d", "8ba6d143eee8", "07a07ff2a800", "d98970309b28", "ce29c26322ab", "fa232a37422c", "ac56ac1145af", "29478196cd2c", "2279a2478c30", "ace3ceff4857", "a955b9f5c160",
 })
 
 
@@ -131,21 +136,14 @@ def build_demo_sessions(dp: Any, ws_tree: dict[str, Any], bundles: dict[str, Any
 
 def _sanitized_burn(raw: Any, fb_steps: int, fb_tok: int, fb_usd: float, src: str) -> dict[str, Any]:
     r = raw if isinstance(raw, dict) else {}
-    return {
-        "steps": int(r.get("steps") if r.get("steps") is not None else fb_steps),
-        "tokens": int(r.get("tokens") if r.get("tokens") is not None else fb_tok),
-        "cost_usd": round(float(r.get("cost_usd") if r.get("cost_usd") is not None else fb_usd), 2),
-        "window_source": src,
-    }
+    return {"steps": int(r.get("steps") if r.get("steps") is not None else fb_steps), "tokens": int(r.get("tokens") if r.get("tokens") is not None else fb_tok), "cost_usd": round(float(r.get("cost_usd") if r.get("cost_usd") is not None else fb_usd), 2), "window_source": src}
 
 
 def _sanitized_prev_rem(raw_bkt: dict[str, Any], rem_pct: float, default_delta: float) -> float:
     pv = raw_bkt.get("previous_remaining_pct")
     if pv is not None and not isinstance(pv, bool):
-        try:
-            return round(max(0.0, min(100.0, float(pv))), 1)
-        except (TypeError, ValueError):
-            pass
+        try: return round(max(0.0, min(100.0, float(pv))), 1)
+        except (TypeError, ValueError): pass
     return round(min(100.0, rem_pct + default_delta), 1) if rem_pct < 99.9 else round(rem_pct, 1)
 
 
@@ -231,17 +229,13 @@ def strip_png_metadata(src_path: Path, dst_path: Path) -> None:
     data = src_path.read_bytes()
     if not data.startswith(_PNG_SIG):
         raise ValueError(f"Invalid PNG signature in {src_path}")
-    chunks: list[bytes] = [_PNG_SIG]
-    pos = len(_PNG_SIG)
-    saw_iend = False
+    chunks, pos, saw_iend = [_PNG_SIG], len(_PNG_SIG), False
     while pos + 12 <= len(data):
-        length = struct.unpack(">I", data[pos : pos + 4])[0]
-        ctype = data[pos + 4 : pos + 8]
+        length, ctype = struct.unpack(">I", data[pos : pos + 4])[0], data[pos + 4 : pos + 8]
         if length > len(data) - pos - 12:
             raise ValueError(f"Truncated/oversized PNG chunk in {src_path}")
         end = pos + 12 + length
-        if ctype not in _PNG_META_CHUNKS:
-            chunks.append(data[pos:end])
+        if ctype not in _PNG_META_CHUNKS: chunks.append(data[pos:end])
         pos = end
         if ctype == b"IEND":
             saw_iend = True
@@ -255,13 +249,11 @@ def strip_png_metadata(src_path: Path, dst_path: Path) -> None:
 def _load_extra_banned_literals() -> set[str]:
     banned: set[str] = set()
     home_user = Path.home().name
-    if len(home_user) >= 3 and home_user.lower() not in {"dev", "root", "user", "runner", "ubuntu", "actions", "docker"}:
-        banned.add(home_user.lower())
+    if len(home_user) >= 3 and home_user.lower() not in {"dev", "root", "user", "runner", "ubuntu", "actions", "docker"}: banned.add(home_user.lower())
     if (sec_p := Path.home() / ".config/ag-bridge-mcp/secrets.env").is_file():
         for ln in sec_p.read_text(encoding="utf-8", errors="ignore").splitlines():
-            if (s := ln.strip()) and not s.startswith("#") and "=" in s:
-                if len(val := s.split("=", 1)[1].strip().strip("\"'")) >= 8 and "/" not in val:
-                    banned.add(val.lower())
+            if (s := ln.strip()) and not s.startswith("#") and "=" in s and len(val := s.split("=", 1)[1].strip().strip("\"'")) >= 8 and "/" not in val:
+                banned.add(val.lower())
     return banned
 
 
@@ -290,39 +282,29 @@ def _load_live_relay_literals() -> set[str]:
 
 def _live_brain_uuids() -> set[str]:
     brain_dir = Path.home() / ".gemini/antigravity/brain"
-    if not brain_dir.is_dir():
-        return set()
     uuid_pat = re.compile(r"^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$", re.IGNORECASE)
-    return {p.name.lower() for p in brain_dir.iterdir() if p.is_dir() and uuid_pat.match(p.name)}
+    return {p.name.lower() for p in brain_dir.iterdir() if p.is_dir() and uuid_pat.match(p.name)} if brain_dir.is_dir() else set()
 
 
 def _inspect_png_privacy(png_path: Path, banned_literals: set[str], rel: str) -> list[str]:
-    findings: list[str] = []
-    raw = png_path.read_bytes()
+    findings, raw = [], png_path.read_bytes()
     if not raw.startswith(_PNG_SIG):
         return [f"{rel}: invalid PNG header"]
-    pos = len(_PNG_SIG)
-    saw_iend = False
+    pos, saw_iend = len(_PNG_SIG), False
     while pos + 12 <= len(raw):
-        length = struct.unpack(">I", raw[pos : pos + 4])[0]
-        ctype = raw[pos + 4 : pos + 8]
+        length, ctype = struct.unpack(">I", raw[pos : pos + 4])[0], raw[pos + 4 : pos + 8]
         if length > len(raw) - pos - 12:
             findings.append(f"{rel}: truncated or oversized PNG chunk")
             break
-        if ctype in _PNG_META_CHUNKS:
-            findings.append(f"{rel}: disallowed PNG metadata chunk {ctype.decode('ascii', 'replace')}")
+        if ctype in _PNG_META_CHUNKS: findings.append(f"{rel}: disallowed PNG metadata chunk {ctype.decode('ascii', 'replace')}")
         pos += 12 + length
         if ctype == b"IEND":
             saw_iend = True
             break
-    if not saw_iend:
-        findings.append(f"{rel}: missing PNG IEND terminator")
-    elif pos != len(raw):
-        findings.append(f"{rel}: trailing bytes after PNG IEND ({len(raw) - pos} B)")
+    if not saw_iend: findings.append(f"{rel}: missing PNG IEND terminator")
+    elif pos != len(raw): findings.append(f"{rel}: trailing bytes after PNG IEND ({len(raw) - pos} B)")
     low_bytes = raw.lower()
-    for lit in banned_literals:
-        if lit.encode("utf-8") in low_bytes:
-            findings.append(f"{rel}: raw secret/username byte match")
+    findings.extend(f"{rel}: raw secret/username byte match" for lit in banned_literals if lit.encode("utf-8") in low_bytes)
     return findings
 
 
@@ -378,14 +360,37 @@ def scan_showcase_privacy(out_dir: Path) -> list[str]:
     banned_lits, relay_lits, live_uuids = _load_extra_banned_literals(), _load_live_relay_literals(), _live_brain_uuids()
     lan_pat = re.compile(r"\b[a-z0-9-]+\.lan\b", re.IGNORECASE)
     ip_pat = re.compile(r"\b(?:192\.168\.\d+\.\d+|10\.\d+\.\d+\.\d+|172\.(?:1[6-9]|2\d|3[01])\.\d+\.\d+)\b")
-    for fp in sorted(out_dir.rglob("*")):
-        if not fp.is_file():
-            continue
+    for fp in sorted(p for p in out_dir.rglob("*") if p.is_file()):
         rel = fp.relative_to(out_dir).as_posix()
-        if fp.suffix.lower() == ".png":
-            findings.extend(_inspect_png_privacy(fp, banned_lits, rel))
+        if fp.suffix.lower() == ".png": findings.extend(_inspect_png_privacy(fp, banned_lits, rel))
         elif fp.suffix.lower() in _TEXT_EXTS or fp.name == ".nojekyll":
             findings.extend(_scan_text_file_privacy(fp, rel, banned_lits, live_uuids, lan_pat, ip_pat, relay_lits))
+    return findings
+
+
+def _find_copy_hygiene_hits(text: str, rel: str) -> list[str]:
+    hits: list[str] = []
+    for label, pat in (("disallowed meta-copy", _BANNED_META_COPY_RE), ("out-of-scope chat-bus ref", _BANNED_CHATBUS_RE)):
+        for m in pat.finditer(text):
+            hits.append(f"{rel}: {label} `{m.group(0)}`")
+            if len(hits) >= 5: return hits
+    return hits
+
+
+def check_public_copy_hygiene(out_dir: Path, repo_root: Path = REPO_ROOT) -> list[str]:
+    """Fail-closed check ensuring generated HTML/JSON and public docs omit meta-labels and sibling chat-bus refs."""
+    findings: list[str] = []
+    for fp in sorted(p for p in out_dir.rglob("*") if p.is_file() and p.suffix.lower() in {".html", ".json"}):
+        rel, txt = fp.relative_to(out_dir).as_posix(), fp.read_text(encoding="utf-8", errors="ignore")
+        if fp.name == "search-index.json":
+            try:
+                items = [it for it in (json.loads(txt).get("items") or []) if not str(it.get("summary") or "").startswith("Changelog & Quiet UI Field Report:")]
+                findings.extend(_find_copy_hygiene_hits(json.dumps(items, ensure_ascii=False), rel))
+                continue
+            except Exception: pass
+        findings.extend(_find_copy_hygiene_hits(txt, rel))
+    for rel_doc in _PUBLIC_COPY_DOCS:
+        if (dp := repo_root / rel_doc).is_file(): findings.extend(_find_copy_hygiene_hits(dp.read_text(encoding="utf-8", errors="ignore"), rel_doc))
     return findings
 
 
@@ -435,20 +440,17 @@ def _rewrite_manifest_for_static(raw_manifest: str) -> str:
     data = json.loads(raw_manifest)
     data["id"], data["start_url"], data["scope"] = "./", "./", "./"
     for ic in data.get("icons") or []:
-        if isinstance(ic, dict) and isinstance(ic.get("src"), str):
-            ic["src"] = ic["src"].replace("/web/", "./")
+        if isinstance(ic, dict) and isinstance(ic.get("src"), str): ic["src"] = ic["src"].replace("/web/", "./")
     return json.dumps(data, indent=2) + "\n"
 
 
 def build_showcase(out_dir: Path, *, refresh: bool = False) -> dict[str, Any]:
-    """Assemble static Three-Route Public Project Site in `out_dir` and enforce 0-leak privacy gate."""
-    if str(REPO_ROOT / "scripts") not in sys.path:
-        sys.path.insert(0, str(REPO_ROOT / "scripts"))
+    """Assemble static Three-Route Public Project Site in `out_dir` and enforce 0-leak privacy + copy gates."""
+    if str(REPO_ROOT / "scripts") not in sys.path: sys.path.insert(0, str(REPO_ROOT / "scripts"))
     if refresh:
         import export_depersonalized_showcase as eds
         eds.main()
     import site_docs_builder, site_search_index
-
     web_dir, v9_dir, demo_out, assets_out = REPO_ROOT / "web", REPO_ROOT / "web" / "v9", out_dir / "demo", out_dir / "assets"
     if out_dir.exists(): shutil.rmtree(out_dir)
     for d in (out_dir, demo_out, assets_out, out_dir / "v9"): d.mkdir(parents=True, exist_ok=True)
@@ -470,21 +472,21 @@ def build_showcase(out_dir: Path, *, refresh: bool = False) -> dict[str, Any]:
     site_search_index.write_search_index(REPO_ROOT, out_dir, site_docs_builder.build_docs_data(REPO_ROOT, __version__), __version__)
     if findings := scan_showcase_privacy(out_dir):
         raise RuntimeError(f"Showcase privacy scan failed ({len(findings)} issue(s)):\n  - " + "\n  - ".join(findings[:10]))
+    if copy_findings := check_public_copy_hygiene(out_dir, REPO_ROOT):
+        raise RuntimeError(f"Showcase public-copy hygiene failed ({len(copy_findings)} issue(s)):\n  - " + "\n  - ".join(copy_findings[:10]))
     files = [p for p in out_dir.rglob("*") if p.is_file()]
-    return {"ok": True, "version": __version__, "out_dir": str(out_dir), "files": len(files), "bytes": sum(p.stat().st_size for p in files), "privacy_findings": 0, **site_meta}
+    return {"ok": True, "version": __version__, "out_dir": str(out_dir), "files": len(files), "bytes": sum(p.stat().st_size for p in files), "privacy_findings": 0, "copy_findings": 0, **site_meta}
 
 
 def main() -> int:
     parser = argparse.ArgumentParser(description="Build depersonalized static GitHub Pages showcase.")
     parser.add_argument("--out", default=str(REPO_ROOT / "build" / "gh-pages"), help="Output directory")
     parser.add_argument("--refresh", action="store_true", help="Re-export web/demo_snapshot.js from live data first")
-    parser.add_argument("--check", action="store_true", help="Build into a temp dir and fail non-zero on any privacy leak")
+    parser.add_argument("--check", action="store_true", help="Build into a temp dir and fail non-zero on any leak or copy issue")
     args = parser.parse_args()
     if args.check:
-        with tempfile.TemporaryDirectory() as tmp_dir:
-            res = build_showcase(Path(tmp_dir), refresh=args.refresh)
-        if res.get("privacy_findings", 0) != 0:
-            return 1
+        with tempfile.TemporaryDirectory() as tmp_dir: res = build_showcase(Path(tmp_dir), refresh=args.refresh)
+        if res.get("privacy_findings", 0) != 0 or res.get("copy_findings", 0) != 0: return 1
         print(f"[✓] Verified v{res['version']} showcase ({res['files']} files, 0 leaks)")
         return 0
     res = build_showcase(Path(args.out).resolve(), refresh=args.refresh)

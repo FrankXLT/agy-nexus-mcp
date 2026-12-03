@@ -142,13 +142,13 @@ async def test_v450_boot_summary_gzip_and_static_cache(tmp_path: Path, monkeypat
         assert handled and st == 200 and json.loads(gzip.decompress(raw_body).decode("utf-8")).get("ok") is True
 
     for asset_path in ("/web/gallery_page.css", "/web/v9/v9_app.js"):
-        handled, st, hdrs, _ = await _call_asgi(asset_path, raw_qs="v=4.9.0", headers=[(b"accept-encoding", b"gzip")])
+        handled, st, hdrs, _ = await _call_asgi(asset_path, raw_qs="v=4.9.1", headers=[(b"accept-encoding", b"gzip")])
         assert handled and st == 200
         etag = hdrs.get("etag", "")
         assert etag.startswith('"') and etag.endswith('"') and not etag.startswith("W/")
         assert hdrs.get("cache-control", "").startswith("public, max-age=86400")
         assert hdrs.get("content-encoding") == "gzip" and "accept-encoding" in hdrs.get("vary", "").lower()
-        _, st304, _, body304 = await _call_asgi(asset_path, raw_qs="v=4.9.0", headers=[(b"if-none-match", etag.encode("ascii"))])
+        _, st304, _, body304 = await _call_asgi(asset_path, raw_qs="v=4.9.1", headers=[(b"if-none-match", etag.encode("ascii"))])
         assert st304 == 304 and body304 == b""
 
     for html_ep in ("/web", "/web/v9"):

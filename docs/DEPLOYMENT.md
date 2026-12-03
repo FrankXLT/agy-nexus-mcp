@@ -1,56 +1,69 @@
-# `agy-nexus-mcp` Setup & Deployment Guide
+# `agy-nexus-mcp` Setup & Deployment Guide (`v4.9.1`)
 
-`agy-nexus-mcp` connects Google Gemini (Web and Mobile) to your local Antigravity sessions and gives you a live `/web` dashboard to track activity, inspect code changes, and browse session captures.
+Deploying `agy-nexus-mcp` places a controlled, two-doorway Model Context Protocol runtime in front of your Antigravity IDE workstation. Remote clients—such as Google Gemini on Web and Mobile—connect through an authenticated HTTPS tunnel, while local IDE tooling communicates over a private workstation endpoint or zero-port `--stdio` container. A lightweight host companion (`agy-host-bridge.service`) handles Language Server discovery, continuous `60s` quota polling, and chat wakeups without exposing the host filesystem to the internet.
 
-### Two-Doorway Setup (Remote HTTPS vs. Local IDE)
+### Two-Doorway Topology & Port Map
 
-To keep remote access locked down without slowing down your local workstation, `agy-nexus-mcp` uses **two separate doorways**:
+Each deployment component binds strictly to the network boundary required for its role (`BIND_PORT=8765` for the ASGI server, overriding FastMCP's upstream `8000` default, and `HOST_BRIDGE_BIND_PORT=8098` for the host companion):
 
-1. **Remote HTTPS Doorway (`ag-bridge-mcp`)**: Used by Google Gemini on Web and Mobile over HTTPS (`https://ag-{SUBDOMAIN_HASH}.<your-domain>/{PATH_SECRET}/mcp`). It pairs a private random URL with a **Thirty-Minute Passphrase Lock** (configurable auto-lock timeout).
-2. **Local IDE Doorway (`agy-praxis-mcp` & `--stdio` Mode)**: Used on your own machine or LAN (`http://<host>.lan:8765/praxis/<PRAXIS_MCP_TOKEN>/mcp`, plus legacy `/polyglot/`). It needs no spoken passphrase, blocks any request arriving through a public reverse proxy (`403 Forbidden`), and also runs directly inside local IDEs via the `--stdio` container (`ghcr.io/frankxlt/agy-nexus-mcp:4.9.0 --stdio`) with zero open ports.
+| Doorway / Component | Bind & Port | Transport / Route | Access Control |
+| :--- | :--- | :--- | :--- |
+| **Remote HTTPS Doorway (`ag-bridge-mcp`)** | `0.0.0.0:8765` | `/{PATH_SECRET}/mcp` (Stateless Streamable HTTP) | `PATH_SECRET` (`48` hex chars), SHA-256 `PASS_HASH`, `1:1:1` `nxl_` leases |
+| **Local IDE Doorway (`agy-praxis-mcp`)** | `0.0.0.0:8765` | `/praxis/{PRAXIS_MCP_TOKEN}/mcp` (+ `/polyglot/` compat) | Rejects proxy headers (`403`), browser `Origin`, and non-private IPs |
+| **Studio PWA (`/web`)** | `0.0.0.0:8765` | `/web`, `/web/api/*`, `/web/media/*`, `/web/gallery/*` | Passphrase, WebAuthn Passkeys (First-Frame Cookie Gate), 7-day HMAC links |
+| **OCI `--stdio` Mode** | `None` (0 ports) | `ghcr.io/frankxlt/agy-nexus-mcp:4.9.1 --stdio` | Zero `stdout` noise; private tools fail-closed without valid `PASS_HASH` |
+| **Host Companion (`agy-host-bridge`)** | `127.0.0.1:8098` | `POST /agentapi`, `GET /health` | `X-Bridge-Token` + `HOST_BRIDGE_ALLOWED_CIDRS` (`127.0.0.0/8`, `::1/128`, Docker bridge) |
 
 ---
 
-## 1. Set Up Your Passphrase, Secret URL & Lock Timer
+## 1. Configure Secrets, Lock Timer & Environment Variables
 
-All secrets stay outside the Git repository in `~/.config/ag-bridge-mcp/secrets.env` (`0600` file permissions).
+All credentials live outside the Git checkout in `~/.config/ag-bridge-mcp/secrets.env` with `0600` file permissions. Generate them with the setup helper:
 
-Run the interactive setup helper:
 ```bash
 python3 scripts/init_secrets.py --domain <your-domain>
 ```
-Enter a passphrase when prompted (punctuation and capitalization are ignored so voice dictation works smoothly; only its SHA-256 hash is saved). The script writes `~/.config/ag-bridge-mcp/secrets.env` with:
-- `SUBDOMAIN_HASH`: 12-character random subdomain (`ag-{SUBDOMAIN_HASH}`)
-- `AG_BRIDGE_DOMAIN` & `AG_BRIDGE_PUBLIC_URL`: Public `https://` origin (`https://ag-{SUBDOMAIN_HASH}.<your-domain>`, without `PATH_SECRET`) used for 7-day signed `/web/media/` and dashboard links
-- `PATH_SECRET`: 48-character random URL path (`192 bits`)
-- `PASS_HASH`: SHA-256 hash of your normalized passphrase
-- `HOST_BRIDGE_TOKEN`: 64-character secret used by `agy-host-bridge` `/agentapi` calls
-- `PRAXIS_MCP_TOKEN` *(optional override; defaults to `HMAC-SHA256(PATH_SECRET, "agy-praxis-mcp-v1")[:48]`, alongside legacy `POLYGLOT_MCP_TOKEN`)*
-- `GEMINI_API_KEY` *(optional; enables zero-IDE-pool `praxis_cloud_review`, `praxis_visual_audit`, and `praxis_cloud_plan` billed to your Google AI Studio budget)*
-- `TTL_SECONDS`: Inactivity auto-lock timer (`7200` default = 2 hours; set `TTL_SECONDS=1800` for a **Thirty-Minute Passphrase Lock**, with a `300`-second / 5-minute minimum via `MIN_TTL_SECONDS`)
-- `AGY_TRUSTED_PROXIES` *(optional comma-separated proxy IPs trusted for Passkey WebAuthn / cookie header validation)*
-- `BIND_HOST`: `0.0.0.0` (MCP server port `8765`)
-- `HOST_BRIDGE_BIND_HOST`: `127.0.0.1` (host companion port `8098`; set to `172.17.0.1` on Linux if running `ag-bridge-mcp` inside Docker bridge networking)
 
-To change your passphrase later while keeping your existing URL and tokens:
+When prompted, enter a passphrase (punctuation and capitalization are normalized so voice dictation works reliably; only the SHA-256 digest is written). To rotate your passphrase later while preserving existing URLs and tokens:
+
 ```bash
 python3 scripts/init_secrets.py --keep-existing-urls
 ```
 
+### Runtime Environment Reference
+
+| Variable | Default / Format | Purpose |
+| :--- | :--- | :--- |
+| `SUBDOMAIN_HASH` | 12 hex chars | Random subdomain prefix (`ag-{SUBDOMAIN_HASH}.<your-domain>`) |
+| `AG_BRIDGE_DOMAIN` / `AG_BRIDGE_PUBLIC_URL` | `https://ag-{SUBDOMAIN_HASH}.<your-domain>` | Public origin (without `PATH_SECRET`) for 7-day signed `/web/media/` and gallery links |
+| `AG_BRIDGE_OVERWATCH_URL` | *(optional; falls back to `AG_BRIDGE_PUBLIC_URL`)* | Dedicated HTTPS host for `/web` app install and `workspace_url` deep links |
+| `PATH_SECRET` | 48 hex chars (`192` bits) | Capability URL path segment for `/{PATH_SECRET}/mcp` |
+| `PASS_HASH` | 64-char SHA-256 hex digest | Normalized passphrase hash for MCP unlock and `/web` authentication |
+| `HOST_BRIDGE_TOKEN` | 64 hex chars | Shared secret for `X-Bridge-Token` on `:8098` `/agentapi` calls |
+| `PRAXIS_MCP_TOKEN` | `HMAC-SHA256(PATH_SECRET, "agy-praxis-mcp-v1")[:48]` | Local IDE doorway token (alongside legacy `POLYGLOT_MCP_TOKEN`) |
+| `GEMINI_API_KEY` | *(optional)* | Enables `praxis_cloud_review`, `praxis_visual_audit`, and `praxis_cloud_plan` on Google AI Studio budget |
+| `TTL_SECONDS` | `7200` (`MIN_TTL_SECONDS=300`) | Inactivity auto-lock timeout (`1800` for a 30-minute passphrase lock) |
+| `AGY_TRUSTED_PROXIES` | *(optional comma-separated IPs)* | Trusted reverse-proxy IPs for WebAuthn Passkey origin and cookie header validation |
+| `BIND_HOST` / `BIND_PORT` | `0.0.0.0` / `8765` | Listen address and port for `ag-bridge-mcp` |
+| `HOST_BRIDGE_BIND_HOST` / `HOST_BRIDGE_BIND_PORT` | `127.0.0.1` / `8098` | Host companion bind address (`172.17.0.1` on Linux when `ag-bridge-mcp` uses Docker bridge networking) |
+| `AGY_QUOTA_POLL_SECONDS` | `60` (clamped `15–3600`) | Interval for the background `agy-quota-poller` thread inside `agy_host_bridge.py` |
+
 ---
 
-## 2. Start the Host Companion Service (`agy-host-bridge.service`)
+## 2. Start & Verify the Host Companion Service (`agy-host-bridge.service`)
 
-`agy-nexus-mcp` reads your chats and repositories directly, and calls a small companion service on `127.0.0.1:8098` whenever it needs to wake an Antigravity chat (`agentapi send-message` / `new-conversation`), register a new project (`CreateProject`), or check host worktree git state. Every `POST /agentapi` request checks `X-Bridge-Token` from `~/.config/ag-bridge-mcp/secrets.env`.
+`agy-nexus-mcp` reads transcripts and repositories directly, and delegates Language Server discovery, `60s` quota polling (`agy-quota-poller`), chat wakeups (`agentapi send-message` / `new-conversation`), project registration (`CreateProject`), and host worktree inspection to `host_bridge/agy_host_bridge.py` on `:8098`. Every `POST /agentapi` call validates `X-Bridge-Token` and peer CIDR before execution.
 
-Install and start the user service:
+Install and start the user unit:
+
 ```bash
 cp systemd/agy-host-bridge.service ~/.config/systemd/user/
 systemctl --user daemon-reload
 systemctl --user enable --now agy-host-bridge.service
 ```
 
-Check health and authenticated discovery (requests without a valid token return `401`):
+Verify service health, Language Server discovery, and authenticated `probe_quota` sync (requests missing a valid token return `401`):
+
 ```bash
 curl -s http://127.0.0.1:8098/health
 
@@ -59,8 +72,15 @@ curl -s -X POST http://127.0.0.1:8098/agentapi \
   -H "Content-Type: application/json" \
   -H "X-Bridge-Token: ${BRIDGE_TOK}" \
   -d '{"action": "discover"}'
+
+curl -s -X POST http://127.0.0.1:8098/agentapi \
+  -H "Content-Type: application/json" \
+  -H "X-Bridge-Token: ${BRIDGE_TOK}" \
+  -d '{"action": "probe_quota"}'
 ```
-Expected response:
+
+Expected `discover` output:
+
 ```json
 {
   "ok": true,
@@ -69,12 +89,32 @@ Expected response:
 }
 ```
 
+When upgrading or rotating `secrets.env`, restart `agy-host-bridge.service` alongside `ag-bridge.service` (or container recreate) so both processes share identical tokens and keep `live_quota_snapshot.json` synchronized:
+
+```bash
+systemctl --user restart agy-host-bridge.service ag-bridge.service
+# Or, when running ag-bridge-mcp in Docker Compose alongside host systemd:
+systemctl --user restart agy-host-bridge.service && docker compose up -d --force-recreate ag-bridge-mcp
+```
+
 ---
 
 ## 3. Start the `agy-nexus-mcp` Server
 
+### Deployment Units Overview
+
+| Unit / Mode | File | Scope | Notes |
+| :--- | :--- | :--- | :--- |
+| **Docker Compose (`ag-bridge-mcp`)** | `docker-compose.yml` | Containerized `:8765` runtime | Uses `host.docker.internal:8098/agentapi` to reach the host quota poller |
+| **MCP Server User Service** | `systemd/ag-bridge.service` | Native Python `:8765` runtime | Sandboxed (`PrivateTmp=true`, `ProtectHome=read-only`, explicit `ReadWritePaths`) |
+| **Host Companion User Service** | `systemd/agy-host-bridge.service` | Host `:8098` daemon | Runs `host_bridge/agy_host_bridge.py` + `60s` `agy-quota-poller` thread |
+| **Nightly Drift Check Timer** | `systemd/agy-model-drift-check.{service,timer}` | Daily `01:45` local check | Runs `scripts/check_model_drift.py --check-only` against `sidecar_data` |
+| **GHCR OCI `--stdio`** | `ghcr.io/frankxlt/agy-nexus-mcp:4.9.1` | Local IDE / CLI subprocess | Zero open ports; diagnostics go strictly to `stderr` |
+
 ### Option A: Docker Compose / Portainer (Recommended)
-Deploy `docker-compose.yml` with these volume mounts and port mapping:
+
+Deploy `docker-compose.yml` with the following volume mounts and port mapping:
+
 - `~/.config/ag-bridge-mcp` $\rightarrow$ `/config:ro`
 - `~/.gemini/antigravity` $\rightarrow$ `/home/<user>/.gemini/antigravity:rw`
 - `~/agentic_workspace` $\rightarrow$ `/home/<user>/agentic_workspace:ro` (`projects/`, `devops/`, `ideation/`, plus optional legacy `~/gitlab:ro`)
@@ -82,6 +122,7 @@ Deploy `docker-compose.yml` with these volume mounts and port mapping:
 - Port: `8765:8765`
 
 ### Option B: Direct Systemd User Service
+
 ```bash
 python3 -m venv ~/.local/share/ag-bridge-mcp/venv
 ~/.local/share/ag-bridge-mcp/venv/bin/pip install -r requirements.txt
@@ -90,29 +131,49 @@ systemctl --user daemon-reload
 systemctl --user enable --now ag-bridge.service
 ```
 
-### Option C: Public GHCR OCI Container (`--stdio` Mode for Local IDEs)
-Run directly inside VS Code, Copilot CLI, Claude Code, or MCP Inspector over zero-stdout JSON-RPC without opening an HTTP port or needing `PATH_SECRET`:
+*(Optional)* Enable the daily read-only model drift check timer:
+
 ```bash
-docker run -i --rm ghcr.io/frankxlt/agy-nexus-mcp:4.9.0 --stdio
+cp systemd/agy-model-drift-check.service systemd/agy-model-drift-check.timer ~/.config/systemd/user/
+systemctl --user daemon-reload
+systemctl --user enable --now agy-model-drift-check.timer
 ```
+
+### Option C: Public GHCR OCI Container (`--stdio` Mode for Local IDEs)
+
+Run directly inside VS Code, Copilot CLI, Claude Code, or MCP Inspector over zero-stdout JSON-RPC without opening an HTTP port or configuring `PATH_SECRET`:
+
+```bash
+docker run -i --rm ghcr.io/frankxlt/agy-nexus-mcp:4.9.1 --stdio
+```
+
 To unlock private session and workspace tools in `--stdio` mode, pass a 64-hex `PASS_HASH` (or mount `secrets.env` with `-e AG_BRIDGE_ENV_FILE=/config/secrets.env`):
+
 ```bash
 docker run -i --rm \
   -e PASS_HASH="<your-64-hex-sha256>" \
   -v "${HOME}/.gemini/antigravity:${HOME}/.gemini/antigravity:rw" \
   -v "${HOME}/agentic_workspace:${HOME}/agentic_workspace:ro" \
-  ghcr.io/frankxlt/agy-nexus-mcp:4.9.0 --stdio
+  ghcr.io/frankxlt/agy-nexus-mcp:4.9.1 --stdio
 ```
-- **First-Push GHCR Visibility Recovery (`Package validation failed`)**: GitHub creates new `ghcr.io/<owner>/<repo>` packages as Private on the first tagged push. If `Publish GHCR OCI & MCP Registry` fails at `./mcp-publisher publish`, open **GitHub Package Settings -> Change visibility -> Public** once, then re-run **Actions -> Publish GHCR OCI & MCP Registry -> Run workflow** (`workflow_dispatch`, `release_tag`: `v4.9.0`).
+
+#### First-Push GHCR Visibility Recovery (`Package validation failed`)
+
+GitHub creates new `ghcr.io/<owner>/<repo>` container packages as Private on the first tagged push. If the `Publish GHCR OCI & MCP Registry` workflow fails at `./mcp-publisher publish`:
+
+1. Open **GitHub Package Settings -> Change visibility -> Public** once for the container package.
+2. Re-run **Actions -> Publish GHCR OCI & MCP Registry -> Run workflow** using `workflow_dispatch` with `release_tag` set to `v4.9.1`.
 
 ---
 
 ## 4. Reverse Proxy Setup (Nginx Proxy Manager & Cloudflare)
 
 ### Step 1: DNS Record
+
 Create an `A` or `CNAME` record for `ag-{SUBDOMAIN_HASH}.<your-domain>` pointing to your reverse proxy or Cloudflare Tunnel.
 
 ### Step 2: Nginx Proxy Manager (NPM)
+
 1. Create a **Proxy Host**:
    - **Domain Names**: `ag-{SUBDOMAIN_HASH}.<your-domain>`
    - **Scheme**: `http`
@@ -126,7 +187,7 @@ Create an `A` or `CNAME` record for `ag-{SUBDOMAIN_HASH}.<your-domain>` pointing
    - **Force SSL**: `ON`
    - **HTTP/2 Support**: `ON`
 3. **Advanced Tab (Allows `/mcp`, 7-Day Signed `/web/media/` & `/web/gallery/` Links & Disables Buffering)**:
-   Paste these Nginx rules so streamed MCP responses arrive right away, both `/web/media/` and `/web/gallery/` links (plus the gallery's stylesheet/script assets and Gemini `?hl=en-US` & `?theme=` query strings) pass through cleanly, and the interactive `/web` SPA and `/web/api/*` routes stay off the public MCP subdomain:
+   Paste these Nginx rules so streamed MCP responses flush immediately, signed `/web/media/` and `/web/gallery/` links (alongside gallery assets and Gemini `?hl=en-US` & `?theme=` query strings) pass through cleanly, and the interactive `/web` SPA and `/web/api/*` routes stay off the public MCP subdomain:
    ```nginx
    if ($request_method !~ ^(GET|HEAD|POST|DELETE|OPTIONS)$) {
        return 405;
@@ -146,24 +207,27 @@ Create an `A` or `CNAME` record for `ag-{SUBDOMAIN_HASH}.<your-domain>` pointing
    chunked_transfer_encoding on;
    add_header X-Accel-Buffering no always;
    ```
-   > **Do not add `proxy_http_version` or `proxy_set_header Connection` here.** With **Websockets Support** `ON`, Nginx Proxy Manager already writes both lines; repeating them makes Nginx reject the config (`duplicate`) and NPM marks the host **Offline**.
+   > **Do not add `proxy_http_version` or `proxy_set_header Connection` here.** With **Websockets Support** `ON`, Nginx Proxy Manager already writes both directives; repeating them causes Nginx to reject the config (`duplicate`) and NPM marks the host **Offline**.
 
 ---
 
 ## 5. Connect Google Gemini, Local `agy-praxis-mcp` & the `/web` App
 
 ### Connect in Google Gemini
+
 1. Open Google Gemini (`gemini.google.com`) $\rightarrow$ **Settings** $\rightarrow$ **Connected Apps** $\rightarrow$ **Add Custom MCP Server**.
 2. Enter:
    - **Server Name**: `agy-nexus-mcp`
    - **Server URL**: `https://ag-{SUBDOMAIN_HASH}.<your-domain>/{PATH_SECRET}/mcp`
    - **Transport**: `Streamable HTTP / SSE`
-3. Save and check that the status reads **Connected**.
+3. Save and confirm that the status displays **Connected**.
 
 ### Connect `agy-praxis-mcp` in Your Local IDE (LAN-Only, Deadbolt-Free)
-The local workstation doorway (**`agy-praxis-mcp`**, 13 tools: `polyglot_map`, `polyglot_search`, `polyglot_outline`, `praxis_handoff_inbox`, `praxis_claim_handoff`, `praxis_update_handoff`, `praxis_read_relay`, `praxis_mark_relay`, `praxis_post_relay`, `praxis_review_bundle`, `praxis_cloud_review`, `praxis_visual_audit`, `praxis_cloud_plan`) gives your IDE fast code outlines, `<repo-slug>-NN` handoffs, Selective Relay, and **API Code Review**. Requests to `/praxis/*` (and `/polyglot/*`) immediately return `403 Forbidden` if they carry reverse-proxy headers (`X-Forwarded-For`, `CF-Connecting-IP`, etc.), browser `Origin` headers, or public `Host` names.
+
+The local workstation doorway (**`agy-praxis-mcp`**, 13 tools: `polyglot_map`, `polyglot_search`, `polyglot_outline`, `praxis_handoff_inbox`, `praxis_claim_handoff`, `praxis_update_handoff`, `praxis_read_relay`, `praxis_mark_relay`, `praxis_post_relay`, `praxis_review_bundle`, `praxis_cloud_review`, `praxis_visual_audit`, `praxis_cloud_plan`) gives your IDE fast symbol outlines, `<repo-slug>-NN` handoffs, Selective Relay, and API review/planning. Requests to `/praxis/*` (and `/polyglot/*`) return `403 Forbidden` immediately if they carry reverse-proxy headers (`X-Forwarded-For`, `CF-Connecting-IP`, etc.), browser `Origin` headers, or public `Host` names.
 
 Add it to `~/.gemini/config/mcp_config.json` (and `~/.gemini/antigravity/mcp_config.json` if used):
+
 ```json
 {
   "mcpServers": {
@@ -173,9 +237,11 @@ Add it to `~/.gemini/config/mcp_config.json` (and `~/.gemini/antigravity/mcp_con
   }
 }
 ```
-*(You can copy the exact `serverUrl` printed by `init_secrets.py`, or run `python3 -m agy_nexus.tools_praxis --stdio` locally over stdio.)*
+
+*(Copy the exact `serverUrl` printed by `init_secrets.py`, or run `python3 -m agy_nexus.tools_praxis --stdio` locally over stdio.)*
 
 ### Open the `/web` Dashboard & Install as an App (PWA)
+
 - **Local Network (HTTP)**: `http://<host>.lan:8765/web` (append `?demo=1` for sample data, or `#workspace` for the 2-Pane Workspace Explorer)
 - **Secret Path (HTTPS)**: `https://ag-{SUBDOMAIN_HASH}.<your-domain>/{PATH_SECRET}/web`
 - **Dedicated Dashboard Hostname (HTTPS — Recommended for App Install & Deep Links)**:
@@ -194,13 +260,18 @@ Add it to `~/.gemini/config/mcp_config.json` (and `~/.gemini/antigravity/mcp_con
     ```bash
     google-chrome --app="https://agy-mcp.<your-domain>/web" --class="AGYNexusOverwatch" --window-size=1440,960
     ```
-  - **Point Deep Links at the Dedicated Host**: Set `AG_BRIDGE_OVERWATCH_URL=https://agy-mcp.<your-domain>` (see `.env.example`) so `workspace_url` and session gallery links open the Overwatch app on this host while signed `/web/media/` links stay on the MCP host. If unset, links fall back to the public MCP origin.
+  - **Point Deep Links at the Dedicated Host**: Set `AG_BRIDGE_OVERWATCH_URL=https://agy-mcp.<your-domain>` (see `.env.example`) so `workspace_url` and session gallery links open the Overwatch app on this host while signed `/web/media/` links remain on the MCP host. If unset, links fall back to the public MCP origin.
+
+> [!NOTE]
+> The `/web` HTML shell is served with `Cache-Control: no-store, no-cache, must-revalidate` and `Vary: Cookie` (First-Frame Cookie Gate) and bypasses the `agy-nexus-v4.9.1` Service Worker cache so Passkey sessions render without an unlock-modal flash and never leak unlocked state across cookies.
 
 ### Recommended Safe Default: Staged IDE Kickoff
-Keep headless resume off (`resume_headless=False`, the default) and let `send_handoff_and_resume` **stage** each `<repo-slug>-NN` ticket. Open the project in the Antigravity IDE and run `Run handoff <repo-slug>-NN` (which calls `praxis_claim_handoff`) so a person-visible chat claims the work, rather than waking an unattended headless session. Use headless resume only for short, low-risk follow-ups you are comfortable running unattended.
+
+Keep headless resume disabled (`resume_headless=False`, the default) and let `send_handoff_and_resume` **stage** each `<repo-slug>-NN` ticket. Open the project in Antigravity IDE and run `Run handoff <repo-slug>-NN` (which invokes `praxis_claim_handoff`) so a visible chat claims the work rather than waking an unattended headless session. Reserve headless resume for brief, low-risk follow-ups.
 
 ### 7-Day Signed `/web/media/` & `/web/gallery/` Links & Screenshot Sharing
-- **7-Day Signed Media & Signed Session Gallery Links**: `/web/media/{exp}/{sig}/{scope}/{filename}` (generating `%3A`-encoded `brain%3A` / `repo%3A` scopes while remaining backward-compatible with unencoded colons), `/web/gallery/{exp}/{sig}/{conv_id}` (read-only **Signed Session Gallery Page** scoped to one session without deadbolt unlock), and `workspace_url` deep links automatically use your verified public `https://` origin, keep `PATH_SECRET` out of URLs, ignore trailing query parameters like `?hl=en-US` and `?theme=`, and reject private `.lan` or container hostnames. Both `ag-{SUBDOMAIN_HASH}.<your-domain>` (using the Section 4 Step 2.3 Nginx Proxy Manager allowlist for `/web/media/`, `/web/gallery/`, and gallery CSS/JS assets while keeping the interactive `/web` SPA and `/web/api/*` off the MCP host) and `agy-mcp.<your-domain>` (`^/(web([/?].*)?)?$`) serve **Signed Session Gallery Links** seamlessly.
+
+- **7-Day Signed Media & Session Gallery Links**: `/web/media/{exp}/{sig}/{scope}/{filename}` (generating `%3A`-encoded `brain%3A` / `repo%3A` scopes while accepting unencoded colons), `/web/gallery/{exp}/{sig}/{conv_id}` (read-only **Signed Session Gallery Page** scoped to one session without deadbolt unlock), and `workspace_url` deep links resolve against your verified public `https://` origin, keep `PATH_SECRET` out of URLs, ignore trailing query parameters like `?hl=en-US` and `?theme=`, and reject private `.lan` or container hostnames. Both `ag-{SUBDOMAIN_HASH}.<your-domain>` and `agy-mcp.<your-domain>` serve **Signed Session Gallery Links** seamlessly.
 - **Multi-Select Gallery**: In `/web#workspace`, select captures with checkboxes, `Shift+Click`, or drag-select to share via **Web Share API v2**, copy a **`<canvas>` Contact Sheet**, or download a **`.zip` archive** (`POST /web/api/sessions/{conv_id}/download-zip`).
 - **In-Chat Visual Inspection**: `inspect_visual_artifacts(session_identifier="...", artifact_filter="...", max_images=2)` sends compact WebP previews (`max_edge=840px`) within the `< 20 KB` wire limit alongside 7-day HTTPS media links, `gallery_url`, and `verified_urls`.
 
@@ -208,45 +279,50 @@ Keep headless resume off (`resume_headless=False`, the default) and let `send_ha
 
 ## 5b. Hands-Off Antigravity IDE Setup
 
-Configure Antigravity IDE once so staged Waves run unattended. Under **Settings → General** set:
+Configure Antigravity IDE once so staged Waves run unattended. Under **Settings → General**, set:
 
 | Setting | Value | Reason |
 | :--- | :--- | :--- |
 | **Queued Messages** | `Queue` | Follow-ups wait for the current step instead of interrupting a running tool. |
-| **Permission Preset** | `Turbo` | Whitelisted build, test, and git commands run hands-off. Clear per-project overrides (for example `Auto (Preview)`) under **Settings → Projects** — and any project-override note under **Settings → General** — because they silently override global Turbo and trigger constant prompts. |
-| **Plan Review Policy** | `Always Proceed` | Pre-scoped Waves never wait for manual plan sign-off. Type the slash command `plan` in the composer when you want an interactive plan in an un-scoped ad-hoc chat. |
+| **Permission Preset** | `Turbo` | Whitelisted build, test, and git commands run hands-off. Clear per-project overrides (for example `Auto (Preview)`) under **Settings → Projects** — and any project-override note under **Settings → General** — because they override global Turbo and trigger prompts. |
+| **Plan Review Policy** | `Always Proceed` | Pre-scoped Waves never wait for manual plan sign-off. Type the slash command `plan` in the composer when you want an interactive plan in an ad-hoc chat. |
 | **Browser Javascript Execution Policy** | `Request Review` | Custom browser-script automation stays gated while code, test, and terminal Waves run uninterrupted. |
 
-`praxis_cloud_review` (**API Code Review**) is annotated read-only (`readOnlyHint=true`), so the IDE never blocks it with an MCP tool-permission prompt. In the composer, use **`+ New Conversation`**, **`<Model> Medium` · `Turbo` · `Main Agent`**, Environment (`Ctrl+.`) **`Local`** (or **`New Worktree`** with the branch dropdown switched from `main` to `develop`), then paste `Run handoff <id>`.
+`praxis_cloud_review` (**API Code Review**) is annotated read-only (`readOnlyHint=true`), so the IDE never blocks it with an MCP permission prompt. In the composer, use **`+ New Conversation`**, **`<Model> Medium` · `Turbo` · `Main Agent`**, Environment (`Ctrl+.`) **`Local`** (or **`New Worktree`** with the branch dropdown switched from `main` to `develop`), then paste `Run handoff <id>`.
 
 ---
 
 ## 6. Viewing Request Logs & Troubleshooting
 
-Every request prints a single clean log line with zero secrets or passphrases:
+Every request emits one structured log line with zero secrets or passphrases:
+
 ```bash
 # Docker / Portainer:
 docker logs -f --tail 50 ag-bridge-mcp
 
-# Systemd user service:
-journalctl --user -u ag-bridge.service -f
+# Systemd user services:
+journalctl --user -u ag-bridge.service -u agy-host-bridge.service -f
 ```
+
 Example output:
+
 ```text
-[*] Starting ag-bridge-mcp on 0.0.0.0:8765 (stateless_http=True, json_response=True)
+[*] Starting agy-nexus-mcp v4.9.1 on 0.0.0.0:8765 (stateless_http=True, json_response=True)
 [agy-nexus] http=POST rpc=tools/list tool=- status=200 bytes=9420 ms=1
 [agy-nexus] http=POST rpc=tools/call tool=unlock_sessions status=200 bytes=11420 ms=34
 [agy-nexus] http=POST rpc=tools/call tool=load_session_into_gemini status=200 bytes=19374 ms=48
 [agy-nexus] http=POST rpc=tools/call tool=get_session_tree status=200 bytes=14210 ms=19
 [agy-nexus] http=GET rpc=web_stats tool=last_90d status=200 bytes=18412 ms=6
 ```
-`rpc=` and `tool=` name the call, `bytes=` confirms responses stay under `20 KB` so Gemini Mobile and Web stay responsive, and `ms=` shows execution time.
+
+`rpc=` and `tool=` name the operation, `bytes=` confirms responses remain under `20 KB` for mobile and web adapters, and `ms=` reports execution latency.
 
 ---
 
-## 7. Automated Tests, Price Book Sync & Three-Route Public Project Site (`v4.9.0`)
+## 7. Automated Tests, Price Book Sync & Three-Route Public Project Site (`v4.9.1`)
 
 Run the test suite, built-in self-tests, and sync checks anytime:
+
 ```bash
 uv run --with pytest --with pytest-asyncio pytest
 python3 ag_bridge.py --self-test
@@ -260,15 +336,19 @@ uv run python3 tests/run_permutation_suite.py
 ```
 
 ### Shared Price Book Sync (`catalog_override.json` & `bot/catalog-sync`)
+
 - **Opt-In Updates (`/web` & `${AGY_DATA_DIR}/catalog_override.json`)**: Live `/web` checks `raw.githubusercontent.com/FrankXLT/agy-nexus-mcp/main/src/agy_nexus/data/` at most once every 24h (continuing smoothly if offline). Saving an update writes to `${AGY_DATA_DIR}/catalog_override.json` (`chmod 600`) without touching your checkout.
 - **Weekly Automated PRs (`.github/workflows/catalog-sync.yml`)**: Updates changed `public_api` / `cost_ledger.json` rates (`antigravity_ide` stays locked), refreshes `docs/PRICING_HISTORY.md`, runs `pytest`, and updates one `bot/catalog-sync` PR targeting `main`. Enable **Allow GitHub Actions to create and approve pull requests** and protect `main` with PR approval + the **`verify`** status check.
 
 ### Build the Three-Route Public Project Site (`build/gh-pages/`)
+
 Build the privacy-checked static site for GitHub Pages (`./` landing overview, `./demo/` interactive sample dashboard & workspace, and `./docs/` documentation hub):
+
 ```bash
 python3 scripts/build_github_showcase.py            # Generates ./, ./demo/, and ./docs/ under build/gh-pages/
 python3 scripts/build_github_showcase.py --refresh  # Refresh bundled sample data and PNGs first
 python3 scripts/publish_to_github.py --dry-run
 python3 scripts/publish_to_github.py                # Pushes main + gh-pages + configures GitHub Pages + Release
 ```
+
 Every build strips PNG metadata, hashes private identifiers via SHA-256, and verifies zero leaks with `scan_showcase_privacy()`.

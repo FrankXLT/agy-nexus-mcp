@@ -4,12 +4,11 @@ from __future__ import annotations
 
 from contextlib import contextmanager
 import copy, fcntl, json, os, tempfile, time
-from datetime import datetime
+from datetime import datetime, timezone
 from pathlib import Path
 from typing import Any, Iterator
 
 from agy_nexus.model_pricing import get_model_specs_map
-from agy_nexus import telemetry_scanner as _telemetry_scanner
 from agy_nexus.quota_burndown import (
     WINDOW_SECONDS, _clamp_pct, _compute_elapsed_pct, _extract_rem_pct, _extract_reset,
     _iso_utc, _parse_utc_epoch, _resolve_obs_epoch, _resolve_pool_container, _sf,
@@ -352,7 +351,12 @@ def _load_telemetry_pool_hourly_steps(bg_dir: Path | None, pool: str) -> dict[fl
                     if not isinstance(cnt, bool) and isinstance(cnt, (int, float)) and int(cnt) > 0:
                         if (spec := specs.get(str(mk))) is not None and (str(spec.get("pool_key") or "").lower() == "google") == want_google:
                             slot_totals[slot_key] = slot_totals.get(slot_key, 0) + int(cnt)
-    tz, out = _telemetry_scanner.DISPLAY_TZ, {}
+    try:
+        from agy_nexus import telemetry_scanner as _telemetry_scanner
+        tz = _telemetry_scanner.DISPLAY_TZ
+    except ImportError:
+        tz = datetime.now().astimezone().tzinfo or timezone.utc
+    out: dict[float, int] = {}
     for slot_key, total in slot_totals.items():
         try:
             ep = datetime.strptime(slot_key, "%Y-%m-%dT%H").replace(tzinfo=tz).timestamp() + 1800.0

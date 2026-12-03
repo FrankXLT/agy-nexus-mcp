@@ -4,6 +4,14 @@ All notable changes to **AGY-Nexus MCP** (`agy-nexus-mcp`) are documented in thi
 
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [4.9.1] — 2026-12-02
+
+### Host Quota Poller, First-Frame Cookie Gate, Cache Lifecycle & Book-Style Docs (4.9.1)
+- **60s Host Quota Poller & `probe_quota` Action (`host_bridge/agy_host_bridge.py`, `src/agy_nexus/{ls_quota_probe,quota_history}.py`)**: Added an idempotent background daemon thread (`start_quota_poller_thread`, `AGY_QUOTA_POLL_SECONDS`, clamped `15–3600s`) and authenticated `/agentapi` `probe_quota` / `probe-quota` action (`run_quota_probe_once`) so containerized `ag-bridge-mcp` receives fresh `live_quota_snapshot.json` telemetry across standby and expired bucket rollovers.
+- **First-Frame Passkey Cookie Gate & `v4.9.1` Cache Lifecycle (`src/agy_nexus/{web_routes,passkey_store,web_boot}.py`, `web/v9/{v9_state,v9_auth_boot,v9_app,v9_passkeys}.js`, `web/sw.js`)**: Injected server-resolved `window.__AGY_BOOT_AUTH` into `/web` HTML with `Vary: Cookie` (`_resolve_html_boot_auth`, `merge_vary_headers`) so Passkey cookie sessions render immediately without `#v9AuthOverlay` flash; keyed warm `sessionStorage` caches to `nexus_stats_cache_v4.9.1:*` (`60s` TTL, stale prefix purge, reload bypass) and synced `CACHE_NAME = "agy-nexus-v4.9.1"`.
+- **Foldable `860px` YTD Button Fix, Full Release Notes & Nested Markdown About Modal (`web/v9/v9_shell.css`, `web/v9/v9_about_modal.js`)**: Fixed `.v9-ytd-trim-btn` clipping on `860px` foldable and mobile topbars (`flex-shrink: 0; white-space: nowrap; overflow: visible`), enabled full release-note rendering and nested inline Markdown (`sanitizeInlineMarkdown`, nested `**bold**`/code/links, code fences, nested lists) in `#v9AboutDialog`.
+- **Book-Style Documentation & Fresh Studio Captures (`README.md`, `ACCESSIBILITY.md`, `SECURITY.md`, `docs/`, `scripts/{export_depersonalized_showcase,render_social_preview}.py`)**: Updated primary guides and workflows cleanly in direct book-style prose without self-referential meta-labels, and refreshed `./demo/` captures and `v4.9.1` social preview artwork.
+
 ## [4.9.0] — 2026-12-02
 
 ### Live-Quota Persistence, UI Consistency, Efficiency & Cloud Tools (4.9.0)
@@ -83,8 +91,8 @@ Your own savings will vary with run size and plan; the local usage calibrator in
 ### Added & Improved
 - **Three-Route Public Project Site & Static Demo Navigation (`web/site/`, `scripts/{build_github_showcase.py,site_docs_builder.py}`, `web/v9/{v9_state.js,v9_shell.css}`)**:
   - Built the three-route public project site (`./`, `./demo/`, `./docs/`) featuring the **Open Agentic Workbench Portfolio Header Switcher** across sibling projects and added the `#v9ShowcaseBar` return-navigation bar on the static demo route.
-- **Plain-Language Docs & `README.md` Overhaul (`README.md`, `docs/GUIDE.md`, `docs/HOW_IT_IS_BUILT.md`)**:
-  - Rewrote primary project documentation in plain language covering **Two-Doorway Setup**, **Thirty-Minute Passphrase Lock**, **Quota & Resets Percentage Left**, and **Model Routing Check**, backed by focused user (`docs/GUIDE.md`) and architecture (`docs/HOW_IT_IS_BUILT.md`) guides.
+- **Accessible Docs & `README.md` Overhaul (`README.md`, `docs/GUIDE.md`, `docs/HOW_IT_IS_BUILT.md`)**:
+  - Rewrote primary project documentation in clear, direct prose covering **Two-Doorway Setup**, **Thirty-Minute Passphrase Lock**, **Quota & Resets Percentage Left**, and **Model Routing Check**, backed by focused user (`docs/GUIDE.md`) and architecture (`docs/HOW_IT_IS_BUILT.md`) guides.
 - **Discoverability, Social Card & `4.2.0` Release Parity (`docs/assets/social-preview.png`, `pyproject.toml`, `server.json`, `.github/workflows/publish-mcp.yml`, `src/agy_nexus/__init__.py`, `web/sw.js`)**:
   - Added a `1280x640` Quiet UI social preview card alongside 14 curated discoverability topics and synced `4.2.0` package, MCP Registry (`server.json`), OCI/GHCR (`:4.2.0`), and PWA/SW (`agy-nexus-v4.2.0`) metadata parity.
 

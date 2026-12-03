@@ -9,6 +9,7 @@
   const isLiveAuth = () => V9.isLiveAuthenticated();
   const isUnlocked = () => Boolean(st.passphrase || st.sessionUnlocked || st.demoMode);
   const getPasskeys = () => V9.Passkeys || window.V9?.Passkeys;
+  const getAuthBoot = () => V9.AuthBoot || window.V9?.AuthBoot || (typeof window !== "undefined" ? window.V9AuthBoot : null);
   const storePassphrase = () => {
     if (!st.passphrase) return;
     try { localStorage.setItem("nexus_passphrase", st.passphrase); sessionStorage.setItem("nexus_passphrase", st.passphrase); } catch (_e) {}
@@ -29,8 +30,7 @@
   }
 
   function refreshLockedRelay() {
-    const p = V9.Relay?.loadLockedCounts?.();
-    if (p && typeof p.then === "function") p.then((d) => {
+    V9.Relay?.loadLockedCounts?.()?.then?.((d) => {
       const card = document.getElementById("v9RelayLockedCard");
       if (card) card.classList.toggle("hidden", isUnlocked() || !d || d.locked !== true || !card.children.length);
     });
@@ -53,7 +53,8 @@
     const unlocked = isUnlocked();
     const isStatic = Boolean(window.AGY_STATIC_SHOWCASE) || window.location.hostname.endsWith(".github.io");
     const isAnal = unlocked && st.surfaceView === "analytics", isWs = unlocked && st.surfaceView === "workspace", isRelay = unlocked && st.surfaceView === "relay";
-    const lockedCard = document.getElementById("v9RelayLockedCard");
+    const lockedCard = document.getElementById("v9RelayLockedCard"), authOverlay = document.getElementById("v9AuthOverlay");
+    if (authOverlay) { if (unlocked) authOverlay.setAttribute?.("aria-hidden", "true"); else authOverlay.removeAttribute?.("aria-hidden"); }
     [
       ["v9MenuBtn", !unlocked], ["v9AuthOverlay", unlocked], ["v9AppShell", !unlocked], ["v9NoticeWrap", !unlocked],
       ["v9LockBtn", !unlocked || isStatic], ["v9TopbarAnalyticsCtrl", !isAnal], ["v9TopbarWorkspaceCtrl", !isWs],
@@ -63,9 +64,7 @@
     if (unlocked) V9.CatalogBanner?.refreshUi?.();
     const sel = st.surfaceView === "workspace" ? "workspace" : (st.surfaceView === "relay" ? "relay" : "analytics");
     [["v9TabAnalytics", sel === "analytics"], ["v9TabWorkspace", sel === "workspace"], ["v9TabRelay", sel === "relay"]].forEach(([id, active]) => {
-      const el = document.getElementById(id);
-      el?.setAttribute("aria-selected", String(active));
-      el?.setAttribute("tabindex", active ? "0" : "-1");
+      const el = document.getElementById(id); el?.setAttribute("aria-selected", String(active)); el?.setAttribute("tabindex", active ? "0" : "-1");
     });
     V9.Hierarchy?.syncRailLayout?.();
   }
@@ -76,6 +75,7 @@
     if (typeof window !== "undefined") window.__V9_EARLY_AUTH = null;
     try { localStorage.removeItem("nexus_passphrase"); sessionStorage.removeItem("nexus_passphrase"); localStorage.removeItem("nexus_demo_mode"); } catch (_e) {}
     st.passphrase = ""; st.sessionUnlocked = false; st.authMethod = ""; st.demoMode = false; st.bundle = null; st.pacerData = null;
+    if (st.authBoot && typeof st.authBoot === "object") st.authBoot = Object.assign({}, st.authBoot, { unlocked: false, session_unlocked: false, cookie_valid: false });
     st.wsTree = null; st.wsTreePending = null; st.selectedSession = null; st.bucket = null;
     st.currentDocPath = ""; st.soloModel = ""; st.soloSubagent = ""; st.soloProject = ""; st.pendingArtifact = "";
     st.heatPinned = false; st.heatSelectedDate = ""; st.heatPeriodKey = "";
@@ -100,13 +100,13 @@
     getPasskeys()?.syncPasskeyButton?.();
   }
 
-  function hydrateUnlocked() {
+  function hydrateUnlocked(arg1, arg2) {
     st.demoMode = false;
     try { localStorage.removeItem("nexus_demo_mode"); } catch (_e) {}
-    V9.syncUrlState?.();
-    updateVisibility();
+    V9.syncUrlState?.(); updateVisibility();
     if (isLiveAuth()) { V9.Notifications?.startSSE?.(); V9.Notifications?.handlePendingDeepLink?.(); }
-    return loadStats().then((ok) => { if (ok && isLiveAuth()) initActiveSurface(); return ok; });
+    const statsOpts = (arg2 && typeof arg2 === "object") ? arg2 : (arg1 && typeof arg1 === "object" && ("refresh" in arg1 || "forceFresh" in arg1) ? arg1 : {});
+    return loadStats(statsOpts).then((ok) => { if (ok && isLiveAuth()) initActiveSurface(); return ok; });
   }
 
   async function onEarlyUnlock(pass) {
@@ -213,13 +213,10 @@
   }
 
   function initActiveSurface() {
-    if (st.surfaceView === "workspace") V9.Workspace?.initWorkspace?.();
-    else if (st.surfaceView === "relay") V9.Relay?.initRelay?.();
+    if (st.surfaceView === "workspace") V9.Workspace?.initWorkspace?.(); else if (st.surfaceView === "relay") V9.Relay?.initRelay?.();
   }
-
   function refreshRelayBadge() {
-    if (V9.Relay?.refreshCountBadge) V9.Relay.refreshCountBadge();
-    else if (st.surfaceView !== "relay") V9.Relay?.loadRelay?.();
+    if (V9.Relay?.refreshCountBadge) V9.Relay.refreshCountBadge(); else if (st.surfaceView !== "relay") V9.Relay?.loadRelay?.();
   }
 
   function prefetchBootAndPacer(seq, force) {
@@ -228,8 +225,12 @@
       bootFetched = true;
       V9.apiFetch("/web/api/boot").then((bootDoc) => {
         if (!bootDoc || !isLiveAuth() || st.demoMode) return;
-        if (!st.bundle && seq === statsSeq) V9.Analytics?.renderBootSummary?.(bootDoc);
-        V9.AboutModal?.syncUpdateDot?.(bootDoc);
+        const fromBoot = !st.bundle && seq === statsSeq;
+        if (fromBoot) V9.Analytics?.renderBootSummary?.(bootDoc);
+        const dotRes = V9.AboutModal?.syncUpdateDot?.(bootDoc);
+        const markBoot = () => { if (fromBoot && !st.bundle && seq === statsSeq && (st.releaseInfo || bootDoc.version_info || V9.Analytics?.renderBootSummary)) st.releaseInfo = { ...(st.releaseInfo || bootDoc.version_info || {}), _fromBootSummary: true }; };
+        markBoot();
+        if (dotRes && typeof dotRes.then === "function") dotRes.then(markBoot).catch(() => {});
       }).catch(() => {});
     }
     if (!st.pacerData || force) V9.LiveQuota?.ensurePacerLoaded?.(Boolean(force));
@@ -238,14 +239,14 @@
   async function loadStats(opts = {}) {
     const seq = ++statsSeq;
     const authStatus = document.getElementById("v9AuthStatus");
-    const boot = window.V9AuthBoot;
+    const boot = getAuthBoot();
     if (st.demoMode) {
       setUpdatingHint(false);
       const b = V9.DemoAdapter.getDemoStatsBundle(st.timeframe, st.mode, st.offset, st.soloProject || "");
       if (b && seq === statsSeq) { updateVisibility(); renderBundle(b); V9.AboutModal?.syncUpdateDot?.(); refreshRelayBadge(); return true; }
       return false;
     }
-    const forceRefresh = Boolean(opts && opts.refresh === true);
+    const forceRefresh = Boolean(opts && (opts.refresh === true || opts.forceFresh));
     const cacheKey = boot?.buildStatsKey?.({ timeframe: st.timeframe, horizon_mode: st.mode, offset: st.offset, project_id: st.soloProject || "" }) || "";
     const cached = isLiveAuth() && !forceRefresh && cacheKey ? boot?.readWarmStats?.(cacheKey) : null;
     if (cached) {
@@ -274,7 +275,7 @@
       setUpdatingHint(false); resetUnlockBtn();
       if (err.status === 401 || err.status === 403) lockAndReset("Invalid or locked passphrase. Try again or preview Demo.");
       else {
-        if (!st.bundle) { st.passphrase = ""; st.sessionUnlocked = false; st.authMethod = ""; }
+        if (!st.bundle && !st.sessionUnlocked) { st.passphrase = ""; st.authMethod = ""; }
         if (authStatus) authStatus.textContent = `Stats unavailable: ${err.message}`;
         V9.showToast?.(`Stats unavailable: ${err.message}`); updateVisibility();
       }
@@ -286,21 +287,16 @@
     const next = target === "workspace" ? "workspace" : (target === "relay" ? "relay" : "analytics");
     const changed = st.surfaceView !== next;
     st.surfaceView = next;
-    const diffDlg = document.getElementById("v9CatalogDiffDialog");
-    if (diffDlg && diffDlg.open) diffDlg.close();
+    const diffDlg = document.getElementById("v9CatalogDiffDialog"); if (diffDlg && diffDlg.open) diffDlg.close();
     if (next !== "analytics") {
       V9.LiveQuota?.setAdvisorOpen?.(false, false); V9.ErrorsDrawer?.close?.();
-      const limDlg = document.getElementById("v9BudgetLimitsDialog");
-      if (limDlg && limDlg.open) limDlg.close();
+      const limDlg = document.getElementById("v9BudgetLimitsDialog"); if (limDlg && limDlg.open) limDlg.close();
     }
-    if (next !== "workspace") {
-      ["v9CapturesDialog", "v9LightboxDialog", "v9UploadDialog", "sheetExportDialog"].forEach((id) => { const d = document.getElementById(id); if (d && d.open) d.close(); });
-    }
+    if (next !== "workspace") ["v9CapturesDialog", "v9LightboxDialog", "v9UploadDialog", "sheetExportDialog"].forEach((id) => { const d = document.getElementById(id); if (d && d.open) d.close(); });
     V9.syncUrlState?.(); updateVisibility();
     if (changed) {
       window.scrollTo(0, 0);
-      const tabId = next === "workspace" ? "v9TabWorkspace" : (next === "relay" ? "v9TabRelay" : "v9TabAnalytics");
-      document.getElementById(tabId)?.scrollIntoView?.({ block: "nearest", inline: "nearest", container: "nearest" });
+      document.getElementById(next === "workspace" ? "v9TabWorkspace" : (next === "relay" ? "v9TabRelay" : "v9TabAnalytics"))?.scrollIntoView?.({ block: "nearest", inline: "nearest", container: "nearest" });
     }
     if (!isUnlocked()) { refreshLockedRelay(); return; }
     if (next === "workspace" && V9.Workspace) V9.Workspace.initWorkspace();
@@ -319,9 +315,7 @@
     if (!pop || pop.classList.contains("hidden")) return;
     if (V9.CatalogBanner?.closePopover) { V9.CatalogBanner.closePopover(restoreFocus); return; }
     pop.classList.add("hidden");
-    const btn = document.getElementById("v9NoticeBtn");
-    btn?.setAttribute?.("aria-expanded", "false");
-    if (restoreFocus) btn?.focus?.();
+    const btn = document.getElementById("v9NoticeBtn"); btn?.setAttribute?.("aria-expanded", "false"); if (restoreFocus) btn?.focus?.();
   }
 
   function bindHeaderEvents() {
@@ -343,8 +337,7 @@
       const pBtn = document.getElementById("v9PeriodPickerBtn"), pPop = document.getElementById("v9PeriodPopover");
       if (!pPop || pPop.classList.contains("hidden")) return;
       pPop.classList.add("hidden"); pPop.style.removeProperty("inset-inline-start"); pPop.style.removeProperty("inset-inline-end");
-      pBtn?.setAttribute("aria-expanded", "false");
-      if (restoreFocus) pBtn?.focus();
+      pBtn?.setAttribute("aria-expanded", "false"); if (restoreFocus) pBtn?.focus();
     }
     function openPeriodPopover(focusItem) {
       const pBtn = document.getElementById("v9PeriodPickerBtn"), pPop = document.getElementById("v9PeriodPopover");
@@ -366,8 +359,7 @@
       if (nWrap && typeof nWrap.contains === "function" && !nWrap.contains(e.target)) closeNoticePopover(false);
     });
     document.addEventListener("keydown", (e) => {
-      if (document.querySelector("dialog[open]")) return;
-      if (e.key === "Escape") { closePeriodPopover(true); closeNoticePopover(true); }
+      if (!document.querySelector("dialog[open]") && e.key === "Escape") { closePeriodPopover(true); closeNoticePopover(true); }
     });
     V9._periodPopover = { openPeriodPopover, closePeriodPopover };
   }
@@ -376,17 +368,14 @@
     const unlockForm = document.getElementById("v9UnlockForm");
     const unlockBtn = document.getElementById("v9UnlockSubmitBtn") || unlockForm?.querySelector?.('button[type="submit"]');
     let fallbackBusy = false;
-    if (window.V9AuthBoot?.bindUnlockForm) {
-      window.V9AuthBoot.bindUnlockForm(unlockForm);
-    } else {
+    if (window.V9AuthBoot?.bindUnlockForm) window.V9AuthBoot.bindUnlockForm(unlockForm);
+    else {
       const submitFallback = async (e) => {
-        e?.preventDefault?.();
-        if (fallbackBusy) return;
+        e?.preventDefault?.(); if (fallbackBusy) return;
         const passEl = document.getElementById("v9PassInput"), pass = passEl?.value?.trim?.() || "";
         if (!pass) {
           passEl?.setAttribute?.("aria-invalid", "true"); passEl?.focus?.();
-          const sEl = document.getElementById("v9AuthStatus");
-          if (sEl) sEl.textContent = "Enter your workstation passphrase to unlock.";
+          const sEl = document.getElementById("v9AuthStatus"); if (sEl) sEl.textContent = "Enter your workstation passphrase to unlock.";
           return;
         }
         fallbackBusy = true;
@@ -469,11 +458,20 @@
     if (leaseReq) V9.Notifications?.handleDeepLinkLease?.(leaseReq);
   }
 
-  if (V9.applyAppearance) V9.applyAppearance(st.appearance, st.theme === "paper" || st.theme === "dark-paper");
-  else V9.applyTheme(st.theme);
+  function reconcileBootAuth() {
+    const pk = getPasskeys();
+    if (typeof pk?.probeAuthStatus !== "function") return;
+    Promise.resolve(pk.probeAuthStatus((info) => { if (info?.authenticated) { st.sessionUnlocked = true; st.authMethod = info.auth_method || st.authMethod || "passkey_session"; } })).then((info) => {
+      if (st.sessionUnlocked && info && !info.error && !info.demo && !st.demoMode && !st.passphrase && (info.unlocked === false || (info.ok === true && info.authenticated === false))) lockAndReset("Session locked — sign in with Passkey or passphrase.");
+    }).catch(() => {});
+  }
+
+  if (V9.applyAppearance) V9.applyAppearance(st.appearance, st.theme === "paper" || st.theme === "dark-paper"); else V9.applyTheme(st.theme);
   V9.applyPalette?.(st.palette); V9.applyDensity(st.density); V9.registerServiceWorker?.(); V9.bindDialogLightDismiss();
   V9.Hierarchy.wireRailEvents(appActions); bindHeaderEvents(); bindAnalyticsAndAuthEvents();
   V9.CatalogBanner?.bindEvents?.(); V9.BudgetLimits?.bindEvents?.(); V9.Settings?.bindEvents?.(); V9.AboutModal?.bindEvents?.();
+  if (!V9.AuthBoot && typeof window !== "undefined" && window.V9AuthBoot) { V9.AuthBoot = window.V9AuthBoot; if (window.V9 && !window.V9.AuthBoot) window.V9.AuthBoot = V9.AuthBoot; }
+  V9.AuthBoot?.purgeStaleStatsCaches?.();
   const earlyAuth = typeof window !== "undefined" ? window.__V9_EARLY_AUTH : null;
   if (earlyAuth?.unlocked && earlyAuth.passphrase) { st.passphrase = earlyAuth.passphrase; st.demoMode = false; localStorage.removeItem("nexus_demo_mode"); V9.syncUrlState?.(); }
   handleDeepLink();
@@ -482,15 +480,15 @@
   window.addEventListener("v9-theme-changed", onVisualChange); window.addEventListener("v9-palette-changed", onVisualChange);
   updateVisibility();
   if (isUnlocked()) {
-    if (isLiveAuth()) { V9.Notifications?.startSSE?.(); V9.Notifications?.handlePendingDeepLink?.(); }
-    loadStats().then((ok) => { if (ok && isUnlocked()) initActiveSurface(); });
+    if (isLiveAuth()) {
+      hydrateUnlocked({ forceFresh: Boolean(V9.AuthBoot?.isReloadNavigation?.()) });
+      if (st.sessionUnlocked && (st.authBoot?.unlocked || st.authBoot?.session_unlocked || !st.passphrase)) reconcileBootAuth();
+    } else loadStats().then((ok) => { if (ok && isUnlocked()) initActiveSurface(); });
   } else {
+    if (!st.sessionUnlocked && !st.demoMode) getPasskeys()?.syncPasskeyButton?.(Boolean(st.hasPasskeys || st.authBoot?.has_passkeys));
     refreshLockedRelay();
     getPasskeys()?.probeAuthStatus?.((info) => {
-      if (info?.authenticated && !st.bundle) {
-        st.sessionUnlocked = true; st.authMethod = info.auth_method || "passkey_session";
-        hydrateUnlocked();
-      }
+      if ((info?.authenticated || info?.unlocked) && !st.bundle) { st.sessionUnlocked = true; st.authMethod = info.auth_method || "passkey_session"; hydrateUnlocked({ forceFresh: Boolean(V9.AuthBoot?.isReloadNavigation?.()) }); }
     });
   }
 })();
