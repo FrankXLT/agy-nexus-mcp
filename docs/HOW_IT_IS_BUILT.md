@@ -1,4 +1,4 @@
-# How It Is Built — Deep Technical Architecture (`AGY-Nexus MCP v4.9.1`)
+# How It Is Built — Deep Technical Architecture (`AGY-Nexus MCP v4.9.2`)
 
 `agy-nexus-mcp` separates remote Model Context Protocol orchestration from local workstation execution inside a single modular runtime, paired with an authenticated host companion and a zero-CDN Studio frontend. Each layer operates within explicit boundaries: bounded module sizes (`<= 500` target lines), strict `< 20 KB` wire budgets on MCP responses, constant-time cryptographic verification, and fail-closed privacy guarantees.
 
@@ -10,7 +10,7 @@ For high-level visual diagrams of these boundaries, see [Two-Doorway Isolation &
 
 The runtime isolates untrusted external HTTP transport, passphrase/passkey/lease enforcement, local IDE indexing, and host Language Server polling across distinct privilege boundaries styled with Quiet UI CSS tokens (`--bg-canvas`, `--bg-card`, `--bg-elevated`, `--border-hairline`, `--accent-focal`):
 
-<svg viewBox="0 0 920 384" width="100%" role="img" aria-label="AGY-Nexus MCP v4.9.1 Dual-Doorway Architecture Diagram" xmlns="http://www.w3.org/2000/svg">
+<svg viewBox="0 0 920 384" width="100%" role="img" aria-label="AGY-Nexus MCP v4.9.2 Dual-Doorway Architecture Diagram" xmlns="http://www.w3.org/2000/svg">
   <defs>
     <marker id="agyArrow" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="6" markerHeight="6" orient="auto-start-reverse">
       <path d="M 1 1 L 9 5 L 1 9 z" fill="var(--accent-focal, #2563eb)" />
@@ -22,7 +22,7 @@ The runtime isolates untrusted external HTTP transport, passphrase/passkey/lease
 
   <rect x="2" y="2" width="916" height="380" rx="10" fill="var(--bg-canvas, #f8fafc)" stroke="var(--border-hairline, #e2e8f0)" stroke-width="1.5" />
   <rect x="2" y="2" width="916" height="4" rx="2" fill="var(--accent-focal, #2563eb)" />
-  <text x="24" y="34" font-family="-apple-system, BlinkMacSystemFont, Inter, Segoe UI, sans-serif" font-size="13" font-weight="700" letter-spacing="0.04em" fill="var(--text-primary, #0f172a)">AGY-NEXUS MCP v4.9.1 — DUAL-DOORWAY, WIRE-BUDGET &amp; ROUTING ARCHITECTURE</text>
+  <text x="24" y="34" font-family="-apple-system, BlinkMacSystemFont, Inter, Segoe UI, sans-serif" font-size="13" font-weight="700" letter-spacing="0.04em" fill="var(--text-primary, #0f172a)">AGY-NEXUS MCP v4.9.2 — DUAL-DOORWAY, WIRE-BUDGET &amp; ROUTING ARCHITECTURE</text>
   <text x="896" y="34" text-anchor="end" font-family="JetBrains Mono, ui-monospace, monospace" font-size="11" fill="var(--text-secondary, #475569)">&lt;= 500L Modules · &lt; 20 KB Wire Cap</text>
 
   <!-- Column 1: Clients -->
@@ -42,7 +42,7 @@ The runtime isolates untrusted external HTTP transport, passphrase/passkey/lease
   <rect x="22" y="260" width="184" height="98" rx="8" fill="var(--bg-card, #ffffff)" stroke="var(--border-strong, #cbd5e1)" />
   <text x="36" y="284" font-family="-apple-system, BlinkMacSystemFont, Inter, sans-serif" font-size="12" font-weight="700" fill="var(--text-primary, #0f172a)">Quiet UI Studio PWA</text>
   <text x="36" y="303" font-family="JetBrains Mono, ui-monospace, monospace" font-size="10.5" fill="var(--text-secondary, #475569)">/web + Cookie Gate + Push</text>
-  <text x="36" y="321" font-family="-apple-system, BlinkMacSystemFont, Inter, sans-serif" font-size="10.5" fill="var(--text-secondary, #475569)">nexus_stats_cache_v4.9.1</text>
+  <text x="36" y="321" font-family="-apple-system, BlinkMacSystemFont, Inter, sans-serif" font-size="10.5" fill="var(--text-secondary, #475569)">nexus_stats_cache_v4.9.2</text>
   <text x="36" y="338" font-family="JetBrains Mono, ui-monospace, monospace" font-size="10.5" fill="var(--text-secondary, #475569)">./ · ./demo/ · ./docs/</text>
 
   <!-- Column 2: Core Middleware & Engine -->
@@ -157,13 +157,13 @@ A single ASGI process serves both the remote **Nexus Server** doorway and the wo
 3. **SHA-256 Passphrase Gate, WebAuthn Passkeys & `1:1:1` Scoped Leases**: `normalize_phrase()` strips non-alphanumeric characters before SHA-256 verification via `hmac.compare_digest()` (`PASS_HASH`). `/web` adds **WebAuthn Passkeys** (`passkey_store.py`, `passkey_auth.py`, `web_auth_routes.py`) issuing HMAC-signed `HttpOnly`, `SameSite=Strict` cookies (`AGY_TRUSTED_PROXIES` + CSRF origin check). Remote `unlock_sessions` waits up to `25s` behind `#v9LeaseApprovalDialog` (`4-char` match code) to mint an atomic `0600` SHA-256-backed `nxl_` lease strictly bound to one `(project_id, session_id)` tuple (`4h` max / `1h` idle revisit defaults, `LEASE_SCOPE_MISMATCH` cross-scope/Relay isolation, `Lock All Leases` kill-switch).
 4. **Configurable Sliding-TTL Lock**: `TTL_SECONDS` defaults to `7200` seconds (`MIN_TTL_SECONDS = 300`; set `1800` for a 30-minute lock). Valid `is_unlocked()` calls refresh `unlocked_at` atomically via `fcntl.flock` + `os.replace()` (`0600`), while `lock_bridge` revokes passphrase unlock state and active `nxl_` leases immediately.
 
-### First-Frame Cookie Gate & Versioned Session Cache (`v4.9.1`)
+### First-Frame Cookie Gate & Versioned Session Cache (`v4.9.2`)
 
 To prevent an unauthenticated unlock modal from flashing over an already authenticated Passkey session—and to eliminate stale browser asset or telemetry caches across upgrades—HTML rendering and client boot operate as a coordinated pair:
 
 - **First-Frame Cookie Gate (`src/agy_nexus/web_routes.py` + `src/agy_nexus/passkey_store.py`)**: On every `GET` or `HEAD` for `/web` or `/web/v9`, `_resolve_html_boot_auth()` calls `authorize_web_request()`, `verify_web_session_cookie()`, and `has_registered_passkeys()` in `< 1ms` per request. `apply_html_boot_gate()` injects `window.__AGY_BOOT_AUTH` (`unlocked`, `session_unlocked`, `has_passkeys`, `passkey_enabled`, `cookie_valid`) directly into the HTML `<head>`, pre-hides `#v9AuthOverlay` (`class="hidden" aria-hidden="true"`), and reveals `#v9AppShell` (or `#v9PasskeyUnlockRow` when passkeys exist) before the browser paints the first frame.
 - **Strict Non-Cacheable Document Headers**: `web_routes.py` pairs `_send_html_bytes()` with `merge_vary_headers()` so every rendered `/web` shell response carries `Cache-Control: no-store, no-cache, must-revalidate` and `Vary: Cookie` (preventing shared proxy or browser caches from serving an unlocked shell to an unauthenticated request).
-- **Versioned Session Cache & Service Worker Bypass (`web/v9/v9_auth_boot.js`, `web/sw.js`)**: Client telemetry warm-paint caching uses `CACHE_PREFIX = "nexus_stats_cache_v4.9.1:"` (`CACHE_TTL_MS = 60000`, 60-second expiry). On boot, `purgeStaleStatsCaches()` deletes any legacy `nexus_stats_cache_*` keys, and `readWarmStats()` checks `isReloadNavigation()` so explicit browser reloads fetch fresh server telemetry. Simultaneously, `web/sw.js` (`CACHE_NAME = "agy-nexus-v4.9.1"`) enforces `isNetworkOnlyRequest()` across `NETWORK_ONLY_HTML_PATHS`, `mode === "navigate"`, `Accept: text/html`, and `/web/api/` so HTML documents and live API payloads always bypass the Service Worker cache.
+- **Versioned Session Cache & Service Worker Bypass (`web/v9/v9_auth_boot.js`, `web/sw.js`)**: Client telemetry warm-paint caching uses `CACHE_PREFIX = "nexus_stats_cache_v4.9.2:"` (`CACHE_TTL_MS = 60000`, 60-second expiry). On boot, `purgeStaleStatsCaches()` deletes any legacy `nexus_stats_cache_*` keys, and `readWarmStats()` checks `isReloadNavigation()` so explicit browser reloads fetch fresh server telemetry. Simultaneously, `web/sw.js` (`CACHE_NAME = "agy-nexus-v4.9.2"`) enforces `isNetworkOnlyRequest()` across `NETWORK_ONLY_HTML_PATHS`, `mode === "navigate"`, `Accept: text/html`, and `/web/api/` so HTML documents and live API payloads always bypass the Service Worker cache.
 
 ### Internal Workstation Doorway (`agy-praxis-mcp`) & `--stdio` Mode
 
@@ -188,9 +188,9 @@ Cloud MCP adapters enforce a strict `20 KB` ceiling on JSON-RPC responses—coun
 
 ## 5. Host Companion (`:8098`), Host Quota Poller, Notifications & Static Showcase
 
-### Host Companion (`:8098`) & 60s Host Quota Poller (`v4.9.1`)
+### Host Companion (`:8098`) & 60s Host Quota Poller (`v4.9.2`)
 
-When `ag-bridge-mcp` runs inside a Docker container, it cannot reach host loopback Language Server ports directly. `v4.9.1` closes this gap with a continuous host-side poller and an authenticated RPC fallback:
+When `ag-bridge-mcp` runs inside a Docker container, it cannot reach host loopback Language Server ports directly. `v4.9.2` closes this gap with a continuous host-side poller and an authenticated RPC fallback:
 
 1. **Background `agy-quota-poller` Thread (`host_bridge/agy_host_bridge.py`)**: On startup, `main()` invokes `start_quota_poller_thread()`, spawning an idempotent daemon thread (`agy-quota-poller`) that runs `run_quota_probe_once()` immediately and repeats every `AGY_QUOTA_POLL_SECONDS` (`60` seconds default, clamped `15–3600` seconds). Each live probe writes `0600` `live_quota_snapshot.json` and updates `quota_history_35d.json` inside `AGY_BG_DIR`.
 2. **Authenticated `probe_quota` `/agentapi` RPC**: `POST /agentapi` with `{"action": "probe_quota"}` (or `"probe-quota"`) passes constant-time `X-Bridge-Token` and peer CIDR validation (`host_bridge/bridge_security.py`), executes `run_quota_probe_once()`, and returns the current live or cached snapshot with `Cache-Control: no-store`.

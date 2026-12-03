@@ -1,4 +1,4 @@
-# `agy-nexus-mcp` Setup & Deployment Guide (`v4.9.1`)
+# `agy-nexus-mcp` Setup & Deployment Guide (`v4.9.2`)
 
 Deploying `agy-nexus-mcp` places a controlled, two-doorway Model Context Protocol runtime in front of your Antigravity IDE workstation. Remote clients—such as Google Gemini on Web and Mobile—connect through an authenticated HTTPS tunnel, while local IDE tooling communicates over a private workstation endpoint or zero-port `--stdio` container. A lightweight host companion (`agy-host-bridge.service`) handles Language Server discovery, continuous `60s` quota polling, and chat wakeups without exposing the host filesystem to the internet.
 
@@ -11,7 +11,7 @@ Each deployment component binds strictly to the network boundary required for it
 | **Remote HTTPS Doorway (`ag-bridge-mcp`)** | `0.0.0.0:8765` | `/{PATH_SECRET}/mcp` (Stateless Streamable HTTP) | `PATH_SECRET` (`48` hex chars), SHA-256 `PASS_HASH`, `1:1:1` `nxl_` leases |
 | **Local IDE Doorway (`agy-praxis-mcp`)** | `0.0.0.0:8765` | `/praxis/{PRAXIS_MCP_TOKEN}/mcp` (+ `/polyglot/` compat) | Rejects proxy headers (`403`), browser `Origin`, and non-private IPs |
 | **Studio PWA (`/web`)** | `0.0.0.0:8765` | `/web`, `/web/api/*`, `/web/media/*`, `/web/gallery/*` | Passphrase, WebAuthn Passkeys (First-Frame Cookie Gate), 7-day HMAC links |
-| **OCI `--stdio` Mode** | `None` (0 ports) | `ghcr.io/frankxlt/agy-nexus-mcp:4.9.1 --stdio` | Zero `stdout` noise; private tools fail-closed without valid `PASS_HASH` |
+| **OCI `--stdio` Mode** | `None` (0 ports) | `ghcr.io/frankxlt/agy-nexus-mcp:4.9.2 --stdio` | Zero `stdout` noise; private tools fail-closed without valid `PASS_HASH` |
 | **Host Companion (`agy-host-bridge`)** | `127.0.0.1:8098` | `POST /agentapi`, `GET /health` | `X-Bridge-Token` + `HOST_BRIDGE_ALLOWED_CIDRS` (`127.0.0.0/8`, `::1/128`, Docker bridge) |
 
 ---
@@ -109,7 +109,7 @@ systemctl --user restart agy-host-bridge.service && docker compose up -d --force
 | **MCP Server User Service** | `systemd/ag-bridge.service` | Native Python `:8765` runtime | Sandboxed (`PrivateTmp=true`, `ProtectHome=read-only`, explicit `ReadWritePaths`) |
 | **Host Companion User Service** | `systemd/agy-host-bridge.service` | Host `:8098` daemon | Runs `host_bridge/agy_host_bridge.py` + `60s` `agy-quota-poller` thread |
 | **Nightly Drift Check Timer** | `systemd/agy-model-drift-check.{service,timer}` | Daily `01:45` local check | Runs `scripts/check_model_drift.py --check-only` against `sidecar_data` |
-| **GHCR OCI `--stdio`** | `ghcr.io/frankxlt/agy-nexus-mcp:4.9.1` | Local IDE / CLI subprocess | Zero open ports; diagnostics go strictly to `stderr` |
+| **GHCR OCI `--stdio`** | `ghcr.io/frankxlt/agy-nexus-mcp:4.9.2` | Local IDE / CLI subprocess | Zero open ports; diagnostics go strictly to `stderr` |
 
 ### Option A: Docker Compose / Portainer (Recommended)
 
@@ -144,7 +144,7 @@ systemctl --user enable --now agy-model-drift-check.timer
 Run directly inside VS Code, Copilot CLI, Claude Code, or MCP Inspector over zero-stdout JSON-RPC without opening an HTTP port or configuring `PATH_SECRET`:
 
 ```bash
-docker run -i --rm ghcr.io/frankxlt/agy-nexus-mcp:4.9.1 --stdio
+docker run -i --rm ghcr.io/frankxlt/agy-nexus-mcp:4.9.2 --stdio
 ```
 
 To unlock private session and workspace tools in `--stdio` mode, pass a 64-hex `PASS_HASH` (or mount `secrets.env` with `-e AG_BRIDGE_ENV_FILE=/config/secrets.env`):
@@ -154,7 +154,7 @@ docker run -i --rm \
   -e PASS_HASH="<your-64-hex-sha256>" \
   -v "${HOME}/.gemini/antigravity:${HOME}/.gemini/antigravity:rw" \
   -v "${HOME}/agentic_workspace:${HOME}/agentic_workspace:ro" \
-  ghcr.io/frankxlt/agy-nexus-mcp:4.9.1 --stdio
+  ghcr.io/frankxlt/agy-nexus-mcp:4.9.2 --stdio
 ```
 
 #### First-Push GHCR Visibility Recovery (`Package validation failed`)
@@ -162,7 +162,7 @@ docker run -i --rm \
 GitHub creates new `ghcr.io/<owner>/<repo>` container packages as Private on the first tagged push. If the `Publish GHCR OCI & MCP Registry` workflow fails at `./mcp-publisher publish`:
 
 1. Open **GitHub Package Settings -> Change visibility -> Public** once for the container package.
-2. Re-run **Actions -> Publish GHCR OCI & MCP Registry -> Run workflow** using `workflow_dispatch` with `release_tag` set to `v4.9.1`.
+2. Re-run **Actions -> Publish GHCR OCI & MCP Registry -> Run workflow** using `workflow_dispatch` with `release_tag` set to `v4.9.2`.
 
 ---
 
@@ -263,7 +263,7 @@ Add it to `~/.gemini/config/mcp_config.json` (and `~/.gemini/antigravity/mcp_con
   - **Point Deep Links at the Dedicated Host**: Set `AG_BRIDGE_OVERWATCH_URL=https://agy-mcp.<your-domain>` (see `.env.example`) so `workspace_url` and session gallery links open the Overwatch app on this host while signed `/web/media/` links remain on the MCP host. If unset, links fall back to the public MCP origin.
 
 > [!NOTE]
-> The `/web` HTML shell is served with `Cache-Control: no-store, no-cache, must-revalidate` and `Vary: Cookie` (First-Frame Cookie Gate) and bypasses the `agy-nexus-v4.9.1` Service Worker cache so Passkey sessions render without an unlock-modal flash and never leak unlocked state across cookies.
+> The `/web` HTML shell is served with `Cache-Control: no-store, no-cache, must-revalidate` and `Vary: Cookie` (First-Frame Cookie Gate) and bypasses the `agy-nexus-v4.9.2` Service Worker cache so Passkey sessions render without an unlock-modal flash and never leak unlocked state across cookies.
 
 ### Recommended Safe Default: Staged IDE Kickoff
 
@@ -307,7 +307,7 @@ journalctl --user -u ag-bridge.service -u agy-host-bridge.service -f
 Example output:
 
 ```text
-[*] Starting agy-nexus-mcp v4.9.1 on 0.0.0.0:8765 (stateless_http=True, json_response=True)
+[*] Starting agy-nexus-mcp v4.9.2 on 0.0.0.0:8765 (stateless_http=True, json_response=True)
 [agy-nexus] http=POST rpc=tools/list tool=- status=200 bytes=9420 ms=1
 [agy-nexus] http=POST rpc=tools/call tool=unlock_sessions status=200 bytes=11420 ms=34
 [agy-nexus] http=POST rpc=tools/call tool=load_session_into_gemini status=200 bytes=19374 ms=48
@@ -319,7 +319,7 @@ Example output:
 
 ---
 
-## 7. Automated Tests, Price Book Sync & Three-Route Public Project Site (`v4.9.1`)
+## 7. Automated Tests, Price Book Sync & Three-Route Public Project Site (`v4.9.2`)
 
 Run the test suite, built-in self-tests, and sync checks anytime:
 

@@ -28,8 +28,8 @@ from agy_nexus import __version__, config as cfg, ls_quota_probe, passkey_store,
 from agy_nexus.server import build_nexus_http_app  # noqa: E402
 
 
-def _load_showcase_module() -> Any:
-    spec = importlib.util.spec_from_file_location("build_github_showcase_v491", REPO_ROOT / "scripts" / "build_github_showcase.py")
+def _load_script_module(name: str, rel_path: str) -> Any:
+    spec = importlib.util.spec_from_file_location(name, REPO_ROOT / rel_path)
     assert spec and spec.loader
     mod = importlib.util.module_from_spec(spec)
     spec.loader.exec_module(mod)
@@ -223,7 +223,7 @@ def test_v491_first_frame_cookie_gate_and_vary_header(tmp_path: Path, monkeypatc
 
 
 def test_v491_versioned_cache_and_sw_isolation(tmp_path: Path) -> None:
-    """Verify v4.9.1 sessionStorage cache lifecycle, reload bypass, stale prefix purge, and sw.js network-only rules."""
+    """Verify v4.9.2 sessionStorage cache lifecycle, reload bypass, stale prefix purge, and sw.js network-only rules."""
     auth_boot_path = str(REPO_ROOT / "web" / "v9" / "v9_auth_boot.js")
     sw_path = str(REPO_ROOT / "web" / "sw.js")
     node_script = f"""
@@ -303,13 +303,13 @@ console.log(JSON.stringify({{
 }}));
 """
     out = _run_node_vm(node_script)
-    assert out["prefix"] == "nexus_stats_cache_v4.9.1:"
+    assert out["prefix"] == "nexus_stats_cache_v4.9.2:"
     assert out["staleV1After"] is False and out["staleV490After"] is False and out["unrelatedKept"] is True
     assert out["warmSteps"] == 42
     assert out["reloadBypass"] is None and out["reloadAllowedSteps"] == 42
     assert out["expiredRead"] is None and out["deletedOnExpire"] is True
     sw = out["swChecks"]
-    assert sw["cacheName"] == "agy-nexus-v4.9.1"
+    assert sw["cacheName"] == "agy-nexus-v4.9.2"
     assert all(sw[k] is True for k in ("webRoot", "webSlash", "webIdx", "webV9", "apiStats", "navMode", "docDest", "htmlAccept"))
     assert sw["staticAsset"] is False
 
@@ -344,11 +344,11 @@ const ctx = {{
     state: {{
       demoMode: false,
       releaseInfo: {{
-        installed_version: "4.9.1", latest_version: "4.9.1", _fromBootSummary: true,
+        installed_version: "4.9.2", latest_version: "4.9.2", _fromBootSummary: true,
         release_notes: "- Level 1\\n  - Level 2 with `ok` and **bold `code`**\\n    - Level 3\\n- Dangling `tick **bold [a](b",
       }},
     }},
-    apiFetch: async (url) => {{ apiCalls.push(url); return {{ installed_version: "4.9.1", latest_version: "4.9.1", release_notes: "- Fresh full notes", _fromBootSummary: false }}; }},
+    apiFetch: async (url) => {{ apiCalls.push(url); return {{ installed_version: "4.9.2", latest_version: "4.9.2", release_notes: "- Fresh full notes", _fromBootSummary: false }}; }},
   }},
 }};
 ctx.window = ctx; ctx.globalThis = ctx;
@@ -373,15 +373,15 @@ vm.runInContext(fs.readFileSync({json.dumps(about_js)}, "utf8"), ctx);
 
 def test_v491_release_notes_line_trim_and_about_modal(tmp_path: Path) -> None:
     """Verify full release_notes retention, line-safe markdown trimming, and About modal nested list/sanitization/refresh."""
-    long_notes = "## Release 4.9.1\n" + ("- Detailed telemetry note covering quota pacer & cookie gate. " * 6) + "FINAL_TOKEN_491"
+    long_notes = "## Release 4.9.2\n" + ("- Detailed telemetry note covering quota pacer & cookie gate. " * 6) + "FINAL_TOKEN_492"
     assert len(long_notes) > 240
     info = web_boot._read_local_release_info(tmp_path, warm_bundle={"code_health": {"version": {
-        "installed_version": "4.9.1", "latest_version": "4.9.1", "behind_by": 0,
+        "installed_version": "4.9.2", "latest_version": "4.9.2", "behind_by": 0,
         "update_available": False, "opt_out": False, "notes_source": "github_release",
         "release_notes": long_notes, "contributors": [],
     }}})
     assert info["notes_truncated"] is False
-    assert info["release_notes"].endswith("FINAL_TOKEN_491")
+    assert info["release_notes"].endswith("FINAL_TOKEN_492")
 
     tricky_md = (
         "## Highlights\n"
@@ -399,7 +399,7 @@ def test_v491_release_notes_line_trim_and_about_modal(tmp_path: Path) -> None:
     big_md = "\n".join(f"- Line {i} with `tok{i}` and **bold{i}**" for i in range(400))
     payload = web_boot.build_boot_summary_payload(
         data_dir=tmp_path, bg_dir=tmp_path,
-        warm_bundle={"code_health": {"version": {"installed_version": "4.9.1", "latest_version": "4.9.1", "release_notes": big_md, "contributors": []}}},
+        warm_bundle={"code_health": {"version": {"installed_version": "4.9.2", "latest_version": "4.9.2", "release_notes": big_md, "contributors": []}}},
     )
     assert len(json.dumps(payload, separators=(",", ":")).encode("utf-8")) < web_boot._MAX_BOOT_JSON_BYTES
     assert payload["version_info"]["notes_truncated"] is True
@@ -429,29 +429,59 @@ def test_v491_foldable_ytd_trim_css_no_clip() -> None:
 
 
 def test_v491_book_style_docs_version_parity_and_copy_hygiene(tmp_path: Path) -> None:
-    """Verify 4.9.1 version parity across package/web artifacts and clean public copy hygiene across docs."""
-    assert __version__ == "4.9.1"
-    pyproject_txt = (REPO_ROOT / "pyproject.toml").read_text(encoding="utf-8")
-    assert 'version = "4.9.1"' in pyproject_txt
+    """Verify 4.9.2 version parity across package/web artifacts and clean public copy hygiene across docs."""
+    assert __version__ == "4.9.2"
+    assert 'version = "4.9.2"' in (REPO_ROOT / "pyproject.toml").read_text(encoding="utf-8")
 
     srv_json = json.loads((REPO_ROOT / "server.json").read_text(encoding="utf-8"))
-    assert srv_json["version"] == "4.9.1"
-    assert srv_json["packages"][0]["identifier"].endswith(":4.9.1")
-
-    changelog_lines = (REPO_ROOT / "CHANGELOG.md").read_text(encoding="utf-8").splitlines()
-    assert changelog_lines[6].startswith("## [4.9.1]")
-
-    assert 'CACHE_NAME = "agy-nexus-v4.9.1"' in (REPO_ROOT / "web" / "sw.js").read_text(encoding="utf-8")
+    assert srv_json["version"] == "4.9.2" and srv_json["packages"][0]["identifier"].endswith(":4.9.2")
+    assert (REPO_ROOT / "CHANGELOG.md").read_text(encoding="utf-8").splitlines()[6].startswith("## [4.9.2]")
+    assert 'CACHE_NAME = "agy-nexus-v4.9.2"' in (REPO_ROOT / "web" / "sw.js").read_text(encoding="utf-8")
     for html_rel in ("web/index.html", "web/v9/index.html"):
         html_txt = (REPO_ROOT / html_rel).read_text(encoding="utf-8")
-        assert "?v=4.9.1" in html_txt
-        assert '<span id="v9AboutInstalled">4.9.1</span>' in html_txt
-        assert '<span id="v9AboutLatest">4.9.1</span>' in html_txt
-
+        assert "?v=4.9.2" in html_txt
+        assert '<span id="v9AboutInstalled">4.9.2</span>' in html_txt and '<span id="v9AboutLatest">4.9.2</span>' in html_txt
     demo_txt = (REPO_ROOT / "web" / "demo_snapshot.js").read_text(encoding="utf-8")
-    assert 'version: "4.9.1"' in demo_txt and '"installed":"4.9.1"' in demo_txt
+    assert 'version: "4.9.2"' in demo_txt and '"installed":"4.9.2"' in demo_txt
 
-    showcase_mod = _load_showcase_module()
+    showcase_mod = _load_script_module("build_github_showcase_v492", "scripts/build_github_showcase.py")
+    docs_mod = _load_script_module("site_docs_builder_v492", "scripts/site_docs_builder.py")
     for rel_doc in showcase_mod._PUBLIC_COPY_DOCS:
         assert (REPO_ROOT / rel_doc).is_file(), f"Missing public copy doc: {rel_doc}"
     assert showcase_mod.check_public_copy_hygiene(tmp_path, REPO_ROOT) == []
+
+    syn_out, syn_repo = tmp_path / "syn_out", tmp_path / "syn_repo"
+    syn_out.mkdir()
+    (syn_repo / "web" / "site").mkdir(parents=True)
+    for bad in ("Book-Style Documentation", "Fresh Studio Captures", "Flash 3-8", "Flash 3.8", "GPT-OSS 120B", "antigravity-chat-mcp"):
+        (syn_out / "index.html").write_text(f"<p>{bad}</p>", encoding="utf-8")
+        assert showcase_mod.check_public_copy_hygiene(syn_out, syn_repo), f"Expected rejection for {bad}"
+    (syn_out / "index.html").write_text("<p>Clean studio summary</p>", encoding="utf-8")
+    (syn_repo / "README.md").write_text("Uses Book-Style Documentation, Flash 3.8, GPT-OSS 120B, and antigravity-chat-bus.\n", encoding="utf-8")
+    assert len(showcase_mod.check_public_copy_hygiene(syn_out, syn_repo)) >= 4
+
+    docs_data = docs_mod.build_docs_data(REPO_ROOT, "4.9.2")
+    chapters_by_id = {ch["id"]: ch for ch in docs_data["chapters"]}
+    assert chapters_by_id["doc-common-terms"]["title"] == "Common Terms"
+    assert "Common Terms Translated" not in json.dumps(docs_data, ensure_ascii=False)
+    combined_blob = ""
+    for cid in ("doc-common-terms", "doc-architecture"):
+        blob = json.dumps(chapters_by_id[cid], ensure_ascii=False)
+        combined_blob += blob
+        for bad in ("quota_and_resets", "127.0.0.1:8098/quota", "Flash 3.8", "GPT-OSS 120B"):
+            assert bad not in blob, f"Unexpected {bad!r} in {cid}"
+        assert not re.search(r"(?<!-)\bargon\b(?!-(?:architect|surgeon|sentinel))", blob, re.IGNORECASE)
+        for req in ("probe_quota", "Carbon 4", "Neon 4", "Hydrogen 4", "Claude Opus"):
+            assert req in blob, f"Missing {req!r} in {cid}"
+    assert "Claude Sonnet" in combined_blob
+
+    readme_txt = (REPO_ROOT / "README.md").read_text(encoding="utf-8")
+    assert "## Common Terms" in readme_txt
+    readme_opening = readme_txt.split("## Common Terms", 1)[0]
+    for tok in ("PATH_SECRET", "PASS_HASH", "TTL_SECONDS", "AGY_QUOTA_POLL_SECONDS", "window.", "nexus_stats_cache"):
+        assert tok not in readme_opening
+    assert not re.search(r"#v9[A-Za-z0-9_-]*", readme_opening)
+
+    guide_txt = (REPO_ROOT / "docs" / "GUIDE.md").read_text(encoding="utf-8")
+    assert "## Chapter 4" in guide_txt
+    assert not re.search(r"#v9[A-Za-z0-9_-]*", guide_txt.split("## Chapter 4", 1)[0])

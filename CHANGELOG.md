@@ -4,6 +4,13 @@ All notable changes to **AGY-Nexus MCP** (`agy-nexus-mcp`) are documented in thi
 
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [4.9.2] — 2026-12-03
+
+### Human-First Book Prose, Site Docs/SVG Modernization & Thumbnail Scroll Polish (4.9.2)
+- **Human-First Book Prose Overhaul (`README.md`, `docs/GUIDE.md`, `docs/WORKFLOWS.md`)**: Rewrote primary onboarding guides in clear, direct book prose without self-referential meta-labels and aligned active agent engine references (`Carbon 4`, `Hydrogen 4`, `Neon 4`, and Claude escalation specialists).
+- **Site Docs/SVG Modernization & Copy-Hygiene Guardrails (`scripts/site_docs_builder.py`, `web/site/`, `tests/`)**: Modernized compiled `./docs/` SVG architecture diagrams and `Common Terms` chapter coverage, and expanded public copy-hygiene checks across documentation and showcase outputs.
+- **Demo Thumbnail Scroll Clearance & `4.9.2` Release Parity (`scripts/export_depersonalized_showcase.py`, `web/site/demo/demo_thumb_health.png`, `web/v9/v9_auth_boot.js`, `web/sw.js`)**: Recaptured `demo_thumb_health.png` with `68px` topbar clearance and updated `4.9.2` version/cache parity (`nexus_stats_cache_v4.9.2:*`, `CACHE_NAME = "agy-nexus-v4.9.2"`).
+
 ## [4.9.1] — 2026-12-02
 
 ### Host Quota Poller, First-Frame Cookie Gate, Cache Lifecycle & Book-Style Docs (4.9.1)

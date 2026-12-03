@@ -88,7 +88,7 @@ def _read_package_version(src_root: Path) -> str:
         m = re.search(r'^version\s*=\s*"([^"]+)"', pyproject.read_text(encoding="utf-8"), re.M)
         if m:
             return m.group(1).strip()
-    return "4.9.1"
+    return "4.9.2"
 
 
 def _extract_changelog_section(src_root: Path, version: str) -> str:

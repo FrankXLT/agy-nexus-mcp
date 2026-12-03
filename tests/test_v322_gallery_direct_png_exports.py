@@ -244,21 +244,21 @@ const SB = require({json.dumps(str(WEB_DIR / "sheet_builder.js"))});
 
 
 def test_sw_cache_bust_and_workflows_docs() -> None:
-    """Verify SW cache version bump, ?v=4.9.1 parity across dist bundles, clean gallery labels, and updated docs."""
+    """Verify SW cache version bump, ?v=4.9.2 parity across dist bundles, clean gallery labels, and updated docs."""
     sw_text = (WEB_DIR / "sw.js").read_text(encoding="utf-8")
     html_text = (WEB_DIR / "index.html").read_text(encoding="utf-8")
     gv_text = (WEB_DIR / "v9" / "v9_gallery.js").read_text(encoding="utf-8")
     wf_text = (PROJECT_ROOT / "docs" / "WORKFLOWS.md").read_text(encoding="utf-8")
     manifest = json.loads((WEB_DIR / "v9" / "dist" / "bundle_manifest.json").read_text(encoding="utf-8"))
 
-    assert 'CACHE_NAME = "agy-nexus-v4.9.1"' in sw_text
+    assert 'CACHE_NAME = "agy-nexus-v4.9.2"' in sw_text
     bundles = manifest.get("bundles") or {}
     for bname in ("v9_gallery_tools", "v9_studio_js", "v9_studio_css"):
-        rel = f"{bundles[bname]['rel_path']}?v=4.9.1"
+        rel = f"{bundles[bname]['rel_path']}?v=4.9.2"
         assert rel in sw_text
         assert rel in html_text
-    assert "demo_snapshot.js?v=4.9.1" in sw_text
-    assert "demo_snapshot.js?v=4.9.1" in html_text
+    assert "demo_snapshot.js?v=4.9.2" in sw_text
+    assert "demo_snapshot.js?v=4.9.2" in html_text
     assert "web/gallery_select.js" in bundles["v9_gallery_tools"]["sources"]
     assert "web/sheet_builder.js" in bundles["v9_gallery_tools"]["sources"]
     assert "web/v9/v9_gallery.js" in bundles["v9_studio_js"]["sources"]
