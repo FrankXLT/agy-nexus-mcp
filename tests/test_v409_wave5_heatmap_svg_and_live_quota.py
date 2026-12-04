@@ -266,6 +266,7 @@ ctx.window.AgyV9 = {
 };
 vm.runInNewContext(fs.readFileSync("web/v9/v9_spark_bars.js", "utf-8"), ctx);
 vm.runInNewContext(fs.readFileSync("web/v9/v9_quota_cards.js", "utf-8"), ctx);
+vm.runInNewContext(fs.readFileSync("web/v9/v9_pacer_math.js", "utf-8"), ctx);
 vm.runInNewContext(fs.readFileSync("web/v9/v9_burndown.js", "utf-8"), ctx);
 vm.runInNewContext(fs.readFileSync("web/v9/v9_budget_limits.js", "utf-8"), ctx);
 vm.runInNewContext(fs.readFileSync("web/v9/v9_live_quota.js", "utf-8"), ctx);

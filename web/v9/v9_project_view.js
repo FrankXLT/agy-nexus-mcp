@@ -218,10 +218,9 @@
     if (b) V9.Analytics?.syncCadenceTags?.(b);
   }
 
-  /** Recompute YTD-trimmed bundle and sync cadence tags after sorting a project table. */
+  /** Re-render sorted project table with active bundle and sync cadence tags. */
   function resortProjTable(fallbackBundle, renderFn, actions) {
-    const raw = (V9.state && V9.state.bundle) || fallbackBundle;
-    const curB = V9.Analytics?.applyYtdTrim ? V9.Analytics.applyYtdTrim(raw) : raw;
+    const curB = (V9.state && V9.state.bundle) || fallbackBundle;
     renderFn(curB, actions);
     V9.Analytics?.syncCadenceTags?.(curB);
   }

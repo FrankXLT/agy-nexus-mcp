@@ -122,7 +122,7 @@ def test_v440_stats_payload_shapes_unconfigured_and_staged_advisor(tmp_path: Pat
     budget = b["gemini_api_budget"]
     assert budget["state"] == "Not Configured"
     assert budget["configured"] is False
-    assert set(budget["windows"]) == {"5h", "7d", "28d"}
+    assert set(budget["windows"]) == {"5h", "7d"}
     for win in budget["windows"].values():
         assert {"limit_usd", "spent_usd", "headroom_usd", "headroom_ok"} <= set(win)
 

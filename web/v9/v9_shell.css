@@ -151,7 +151,7 @@
   .va-tb-group .va-tb-btn:disabled { opacity: 0.42; cursor: not-allowed; }
   .v9-topbar .v9-caret-down { flex-shrink: 0; }
 
-  /* Model Workload Segmented Control & YTD Trim Pill */
+  /* Model Workload Segmented Control */
   .v9-caret-seg {
     display: inline-flex; flex-wrap: nowrap; align-items: center; gap: 2px; padding: 2px;
     border: 1px solid var(--border-subtle); border-radius: var(--radius-sm);
@@ -172,22 +172,6 @@
     color: var(--accent-primary); box-shadow: 0 1px 2px rgba(15, 23, 42, 0.08);
   }
   .v9-seg-btn:disabled { opacity: 0.44; cursor: not-allowed; }
-  .v9-ytd-trim-btn {
-    display: inline-flex; align-items: center; justify-content: center; gap: 0.28rem;
-    min-block-size: 28px; padding: 0.14rem 0.54rem;
-    border: 1px solid var(--border-subtle); border-radius: var(--radius-pill, 999px);
-    background: var(--bg-elevated); color: var(--text-secondary);
-    font-family: var(--font-sans); font-size: var(--ts-xs); font-weight: 600; line-height: 1.25;
-    flex-shrink: 0; white-space: nowrap; cursor: pointer;
-    transition: background-color 0.14s ease, color 0.14s ease, border-color 0.14s ease;
-  }
-  .v9-ytd-trim-btn:hover:not(:disabled) { border-color: var(--accent-primary); color: var(--text-primary); background: var(--bg-surface); }
-  .v9-ytd-trim-btn:focus-visible { outline: 2px solid var(--accent-primary); outline-offset: 2px; }
-  .v9-ytd-trim-btn[aria-pressed="true"] {
-    background: color-mix(in oklab, var(--accent-primary) 12%, var(--bg-surface));
-    border-color: var(--accent-primary); color: var(--accent-primary);
-  }
-  .v9-ytd-trim-btn:disabled { opacity: 0.44; cursor: not-allowed; }
 
   /* Opaque Popover Menu & Choice Buttons */
   .v9-popover {
@@ -319,7 +303,7 @@
     .v9-topbar .v9-period-wrap { min-inline-size: 0; flex: 1 1 auto; }
     .v9-topbar .va-tb-group .v9-period-trigger { padding-inline: 6px; gap: 6px; min-inline-size: 0; }
     .v9-period-trigger-txt { max-inline-size: 136px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-    .v9-seg-btn, .v9-ytd-trim-btn { min-block-size: 32px; padding: 0.18rem 0.45rem; }
+    .v9-seg-btn { min-block-size: 32px; padding: 0.18rem 0.45rem; }
   }
   @media (min-width: 680px) and (max-width: 1099px) {
     .v9-topbar { block-size: 56px; min-block-size: 56px; max-block-size: 58px; }
@@ -367,7 +351,6 @@
     .v9-topbar .v9-period-trigger-txt { max-inline-size: 150px; }
     .v9-topbar .va-tb-group .v9-step-btn { min-inline-size: 24px; padding-inline: 0.18rem; }
     .v9-topbar .v9-nav-btn { padding-inline: 0.38rem; font-size: var(--ts-xs); min-width: 0; overflow: hidden; text-overflow: ellipsis; }
-    .v9-topbar .v9-ytd-trim-btn { padding-inline: 0.48rem; flex-shrink: 0; white-space: nowrap; max-inline-size: none; min-width: auto; overflow: visible; text-overflow: clip; font-size: var(--ts-xs); }
     .v9-topbar .v9-topbar-utility { gap: 0.1rem; }
     .v9-topbar .v9-util-btn, .v9-topbar .v9-topbar-right .v9-notice-btn { min-inline-size: 30px; padding-inline: 0.28rem; }
   }
@@ -393,7 +376,6 @@
     .v9-topbar .v9-period-trigger-txt { max-inline-size: 138px; }
     .v9-topbar .va-tb-group .v9-step-btn { min-inline-size: 20px; padding-inline: 0.1rem; }
     .v9-topbar .v9-nav-btn, .v9-topbar .v9-period-today { padding-inline: 0.26rem; max-inline-size: 86px; }
-    .v9-topbar .v9-ytd-trim-btn { padding-inline: 0.3rem; flex-shrink: 0; white-space: nowrap; max-inline-size: none; min-width: auto; overflow: visible; text-overflow: clip; font-size: 11px; }
     .v9-topbar .v9-topbar-utility { gap: 0.1rem; }
     .v9-topbar .v9-util-btn, .v9-topbar .v9-topbar-right .v9-notice-btn { min-inline-size: 26px; padding-inline: 0.18rem; }
   }

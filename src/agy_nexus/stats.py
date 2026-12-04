@@ -79,7 +79,7 @@ def _resolve_window_bounds(
         tf, hm = "quarter", "rolling"
     hm = hm if hm in ("to_date", "rolling") else "to_date"
     tf = tf if tf in ("month", "quarter", "year") else "quarter"
-
+    offset = max(-120, min(120, int(offset)))
     if hm == "to_date":
         if tf == "month":
             m_idx = anchor.year * 12 + (anchor.month - 1) + int(offset)
@@ -213,6 +213,8 @@ def _attach_pool_burn_and_shares(
 
 def _attach_burndown_and_prev_remaining(
     quota_info: dict[str, Any], *, base_data: Path | None, bg_dir: Path | None,
+    period: str = "current_month", timeframe: str = "", horizon_mode: str = "",
+    offset: int = 0, anchor_date: str = "", start_d: date | None = None, end_d: date | None = None,
 ) -> None:
     """Populate quota_and_pools['burndown'] and previous_remaining_pct without overwriting richer snapshot history."""
     if not isinstance(quota_info, dict):
@@ -233,7 +235,10 @@ def _attach_burndown_and_prev_remaining(
             base_snap = update_snapshot_burndown(cand, snap_doc)
     else:
         base_snap = {**quota_info, "ls_alive": lq.get("ls_alive", True)}
-    record_and_attach_pacer_summary(quota_info, base_snap, lq, bg_dir)
+    record_and_attach_pacer_summary(
+        quota_info, base_snap, lq, bg_dir, period=period, timeframe=timeframe,
+        horizon_mode=horizon_mode, offset=offset, anchor_date=anchor_date, start_d=start_d, end_d=end_d,
+    )
     cal_doc = load_calibrator_store(base_data)
     merged_snap = merge_burndown_observations(base_snap, cal_doc)
     quota_info["burndown"] = build_burndown_payload(merged_snap, cal_doc)
@@ -374,7 +379,9 @@ def _assemble_stats_output(
         base_data=base_data, config_dir=config_dir, bg_dir=bg_dir, today=today, end_d=end_d, e_iso=e_iso, target_pid=target_pid,
         full_conv_cache=full_conv_cache, ledger=ledger,
     )
-    _attach_burndown_and_prev_remaining(quota_info, base_data=base_data, bg_dir=bg_dir)
+    _attach_burndown_and_prev_remaining(
+        quota_info, base_data=base_data, bg_dir=bg_dir, period=pk, timeframe=tf, horizon_mode=hm, offset=offset, anchor_date=anchor.isoformat(), start_d=start_d, end_d=end_d,
+    )
     win_cost_usd = round(win_cost_micros / 1_000_000.0, 2)
     kpis_obj = {
         "total_conversations": parent_cnt, "total_subagents_spawned": sum(v["runs"] for v in agg["subagent_roles"].values()),

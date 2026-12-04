@@ -12,7 +12,7 @@
   const getAuthBoot = () => V9.AuthBoot || window.V9?.AuthBoot || (typeof window !== "undefined" ? window.V9AuthBoot : null);
   const clearLegacyPassphrase = () => { try { localStorage.removeItem("nexus_passphrase"); sessionStorage.removeItem("nexus_passphrase"); } catch (_e) {} };
   const storePassphrase = clearLegacyPassphrase;
-  let statsSeq = 0, bootFetched = false, lastMobileHeat = window.innerWidth <= 639;
+  let statsSeq = 0, bootFetched = false, lastPacerPeriodSig = "", lastMobileHeat = window.innerWidth <= 639;
 
   function syncActiveProjChip(b) {
     const wrap = document.getElementById("v9ActiveProjWrap");
@@ -69,7 +69,7 @@
   }
 
   function lockAndReset(reasonMsg) {
-    statsSeq += 1; bootFetched = false; setUpdatingHint(false);
+    statsSeq += 1; bootFetched = false; lastPacerPeriodSig = ""; setUpdatingHint(false);
     window.V9AuthBoot?.clearWarmStats?.();
     if (typeof window !== "undefined") window.__V9_EARLY_AUTH = null;
     clearLegacyPassphrase(); try { localStorage.removeItem("nexus_demo_mode"); } catch (_e) {}
@@ -210,10 +210,9 @@
     if (wsBadge && totalSess != null && !st.wsTree) wsBadge.textContent = String(totalSess);
     V9.Analytics.renderAnalytics(b, () => renderBundle(st.bundle), appActions);
     // Live Quota & Burndown renders via V9.Charts.renderAllCharts -> v9_burndown.js -> V9.LiveQuota.render.
-    const viewB = V9.Analytics?.applyYtdTrim?.(b) || b;
-    V9.Heatmap.renderHeatmap(b); V9.Charts.renderAllCharts(viewB); V9.Hierarchy.renderHierarchy(b, appActions);
+    V9.Heatmap.renderHeatmap(b); V9.Charts.renderAllCharts(b); V9.Hierarchy.renderHierarchy(b, appActions);
     syncActiveProjChip(b); syncControlButtons();
-    requestAnimationFrame(() => { if (st.bundle) V9.Charts.syncChartsOnLayout?.(V9.Analytics?.applyYtdTrim?.(st.bundle) || st.bundle); });
+    requestAnimationFrame(() => { if (st.bundle) V9.Charts.syncChartsOnLayout?.(st.bundle); });
   }
 
   const initActiveSurface = () => { if (st.surfaceView === "workspace") V9.Workspace?.initWorkspace?.(); else if (st.surfaceView === "relay") V9.Relay?.initRelay?.(); };
@@ -233,7 +232,12 @@
         if (dotRes && typeof dotRes.then === "function") dotRes.then(markBoot).catch(() => {});
       }).catch(() => {});
     }
-    if (!st.pacerData || force) V9.LiveQuota?.ensurePacerLoaded?.(Boolean(force));
+    const periodSig = [st.timeframe, st.mode, st.offset, st.anchorDate || ""].join("|");
+    const periodChanged = periodSig !== lastPacerPeriodSig;
+    if ((!st.pacerData || force || periodChanged) && typeof V9.LiveQuota?.ensurePacerLoaded === "function") {
+      lastPacerPeriodSig = periodSig;
+      V9.LiveQuota.ensurePacerLoaded(Boolean(force || periodChanged));
+    }
   }
 
   async function loadStats(opts = {}) {
@@ -241,13 +245,13 @@
     const authStatus = document.getElementById("v9AuthStatus");
     const boot = getAuthBoot();
     if (st.demoMode) {
-      setUpdatingHint(false);
+      st.pacerData = null; lastPacerPeriodSig = ""; setUpdatingHint(false);
       const b = V9.DemoAdapter.getDemoStatsBundle(st.timeframe, st.mode, st.offset, st.soloProject || "");
       if (b && seq === statsSeq) { updateVisibility(); renderBundle(b); V9.AboutModal?.syncUpdateDot?.(); refreshRelayBadge(); return true; }
       return false;
     }
     const forceRefresh = Boolean(opts && (opts.refresh === true || opts.forceFresh));
-    const cacheKey = boot?.buildStatsKey?.({ timeframe: st.timeframe, horizon_mode: st.mode, offset: st.offset, project_id: st.soloProject || "" }) || "";
+    const cacheKey = boot?.buildStatsKey?.({ timeframe: st.timeframe, horizon_mode: st.mode, offset: st.offset, project_id: st.soloProject || "", anchor_date: st.anchorDate || "" }) || "";
     const cached = isLiveAuth() && !forceRefresh && cacheKey ? boot?.readWarmStats?.(cacheKey) : null;
     if (cached) {
       if (authStatus) authStatus.textContent = "";
@@ -260,6 +264,7 @@
       const q = new URLSearchParams({ timeframe: st.timeframe, horizon_mode: st.mode, offset: String(st.offset), include_ascii: "0" });
       if (st.soloProject) q.set("project_id", st.soloProject);
       else q.set("compact_sessions", "1");
+      if (st.anchorDate) q.set("anchor_date", st.anchorDate);
       if (forceRefresh) q.set("refresh", "1");
       const b = await V9.apiFetch(`/web/api/stats?${q.toString()}`);
       if (seq !== statsSeq) return false;
@@ -304,8 +309,7 @@
     else if (next === "analytics" && st.bundle) {
       requestAnimationFrame(() => {
         if (!st.bundle) return;
-        const viewB = V9.Analytics?.applyYtdTrim?.(st.bundle) || st.bundle;
-        V9.Heatmap.renderHeatmap(st.bundle); V9.Charts.renderAllCharts(viewB); V9.Charts.syncChartsOnLayout?.(viewB);
+        V9.Heatmap.renderHeatmap(st.bundle); V9.Charts.renderAllCharts(st.bundle); V9.Charts.syncChartsOnLayout?.(st.bundle);
       });
     }
   }
@@ -386,7 +390,7 @@
     document.getElementById("v9PreviewDemoBtn")?.addEventListener("click", () => {
       clearLegacyPassphrase();
       if (typeof window !== "undefined") window.__V9_EARLY_AUTH = null;
-      setUpdatingHint(false); st.passphrase = ""; st.sessionUnlocked = false; st.authMethod = ""; st.demoMode = true; st.offset = 0;
+      setUpdatingHint(false); st.passphrase = ""; st.sessionUnlocked = false; st.authMethod = ""; st.demoMode = true; st.offset = 0; st.pacerData = null; lastPacerPeriodSig = "";
       if (!isDemoPresetAvailable(st.timeframe, st.mode)) { st.timeframe = "month"; st.mode = "to_date"; }
       try { localStorage.setItem("nexus_demo_mode", "1"); } catch (_e) {}
       V9.syncUrlState?.(); loadStats().then((ok) => { if (ok) initActiveSurface(); });

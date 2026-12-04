@@ -77,7 +77,7 @@ const pacer = {
   },
 };
 const bundle = {
-  gemini_api_budget: { configured: true, state: "OK", windows: { "5h": { limit_usd: 5, spent_usd: 1, elapsed_pct: 20 }, "7d": { limit_usd: 20, spent_usd: 4, elapsed_pct: 20 }, "28d": { limit_usd: 70, spent_usd: 15, headroom_usd: 55 } } },
+  gemini_api_budget: { configured: true, state: "OK", windows: { "5h": { limit_usd: 5, spent_usd: 1, elapsed_pct: 20 }, "7d": { limit_usd: 20, spent_usd: 4, elapsed_pct: 20 } } },
   quota_and_pools: {
     live_quota: { state: "LIVE", ls_alive: true, is_fresh: true },
     pools: {
@@ -91,7 +91,7 @@ const svgHost = { innerHTML: "" };
 V9.Burndown.renderPacerFallbackSvg(svgHost, "5h", opt);
 console.log(JSON.stringify({ sAbove, sCross, sBelow, sVert, sTouch, series: opt.series, svg: svgHost.innerHTML }));
 """
-    out = _run_node(tmp_path, "v472_tail_split.cjs", ["v9_state.js", "v9_quota_cards.js", "v9_burndown.js"], body)
+    out = _run_node(tmp_path, "v472_tail_split.cjs", ["v9_state.js", "v9_quota_cards.js", "v9_pacer_math.js", "v9_burndown.js"], body)
     assert out["sAbove"] == {"abovePts": [[20, 80], [100, 35]], "belowPts": []}
     assert out["sCross"] == {"abovePts": [[20, 60], [60, 20]], "belowPts": [[60, 20], [80, 0]]}
     assert out["sBelow"] == {"abovePts": [], "belowPts": [[20, 9.8], [50, 0]]}
@@ -149,7 +149,7 @@ card.querySelector = (sel) => {
   return m ? footerRows[`${m[1]}:${m[2]}`] || null : null;
 };
 const bundle = {
-  gemini_api_budget: { configured: true, state: "OK", windows: { "5h": { limit_usd: 5, spent_usd: 1, elapsed_pct: 20 }, "7d": { limit_usd: 20, spent_usd: 4, elapsed_pct: 20 }, "28d": { limit_usd: 70, spent_usd: 15, headroom_usd: 55 } } },
+  gemini_api_budget: { configured: true, state: "OK", windows: { "5h": { limit_usd: 5, spent_usd: 1, elapsed_pct: 20 }, "7d": { limit_usd: 20, spent_usd: 4, elapsed_pct: 20 } } },
   quota_and_pools: {
     active_tier_profile: "ultra-20x",
     active_mainchat_model: { model_key: "claude_sonnet_5_5", pool_key: "claude", label: "Claude Sonnet 5.5" },
@@ -192,7 +192,7 @@ console.log(JSON.stringify({
   filterAfterSpace, footer5AfterSpace, filterRestored, footer5Restored,
 }));
 """
-    out = _run_node(tmp_path, "v472_footer_solo.cjs", ["v9_state.js", "v9_quota_cards.js", "v9_burndown.js", "v9_live_quota.js"], body)
+    out = _run_node(tmp_path, "v472_footer_solo.cjs", ["v9_state.js", "v9_quota_cards.js", "v9_pacer_math.js", "v9_burndown.js", "v9_live_quota.js"], body)
     assert "NEAR LIMIT" not in out["initialHtml"] and "v9-lq-gauge" not in out["initialHtml"]
     assert "v9-pool-filter-group" not in out["initialHtml"] and "v9-pool-pill" not in out["initialHtml"]
     assert "Actual" in out["initialHtml"] and "Active Avg" in out["initialHtml"] and "Expected" in out["initialHtml"]
@@ -271,7 +271,7 @@ def test_v472_html_css_bundles_and_workflows_parity() -> None:
     assert ".v9-pacer-bar-row:focus-visible" in lq_css
     assert "min-block-size: 24px" in lq_css
 
-    for name in ("v9_burndown.js", "v9_live_quota.js", "v9_live_quota.css", "v9_quota_caret.js", "v9_charts.js"):
+    for name in ("v9_pacer_math.js", "v9_burndown.js", "v9_live_quota.js", "v9_live_quota.css", "v9_quota_caret.js", "v9_charts.js"):
         assert len((V9_DIR / name).read_text(encoding="utf-8").splitlines()) <= 500, f"{name} exceeds 500L"
 
     chk = subprocess.run([sys.executable, str(REPO_ROOT / "scripts" / "build_web_bundles.py"), "--check"], cwd=str(REPO_ROOT), capture_output=True, text=True, check=False)

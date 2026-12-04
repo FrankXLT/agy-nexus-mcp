@@ -49,21 +49,6 @@
     return next;
   }
 
-  function loadYtdTrim() {
-    try {
-      const raw = localStorage.getItem("nexus_v9_ytd_trim");
-      if (raw === null || raw === undefined || raw === "") return true;
-      return raw !== "0" && raw !== "false";
-    } catch (_e) { return true; }
-  }
-
-  function saveYtdTrim(enabled) {
-    const next = typeof enabled === "string" ? (enabled !== "0" && enabled !== "false" && enabled !== "") : Boolean(enabled);
-    state.ytdTrimEmpty = next;
-    try { localStorage.setItem("nexus_v9_ytd_trim", next ? "1" : "0"); } catch (_e) {}
-    return next;
-  }
-
   try { localStorage.removeItem("nexus_passphrase"); } catch (_e) {}
   try { sessionStorage.removeItem("nexus_passphrase"); } catch (_e) {}
   const rawBoot = (global && global.window && global.window.__AGY_BOOT_AUTH) || (global && global.__AGY_BOOT_AUTH);
@@ -75,6 +60,7 @@
     density: normalizeDensity(localStorage.getItem("nexus_v9_density")),
     surfaceView: window.location.hash === "#workspace" ? "workspace" : (window.location.hash === "#relay" ? "relay" : "analytics"),
     metric: "steps", timeframe: "month", mode: "to_date", offset: 0,
+    anchorDate: (urlParams.get("anchor_date") || "").trim(),
     demoMode: staticShowcase || urlDemo || (!urlPass && localStorage.getItem("nexus_demo_mode") === "1"),
     passphrase: "",
     authBoot: bootAuth,
@@ -82,7 +68,7 @@
     hasPasskeys: Boolean(bootAuth.has_passkeys),
     authMethod: "",
     bundle: null, releaseMeta: null, updateOptOut: null, pacerPools: loadPacerPools(),
-    modelCaretMode: loadModelCaretMode(), ytdTrimEmpty: loadYtdTrim(),
+    modelCaretMode: loadModelCaretMode(),
     soloModel: "", soloSubagent: "", soloProject: (urlParams.get("project") || "").trim(),
     heatWeeks: window.innerWidth <= 560 ? 26 : 53, heatPinned: false, heatSelectedDate: "", heatPeriodKey: "",
     wsMode: "split", docMode: "rendered", railOpen: false,
@@ -101,6 +87,8 @@
     else params.delete("demo");
     if (state.soloProject) params.set("project", state.soloProject);
     else params.delete("project");
+    if (state.anchorDate) params.set("anchor_date", state.anchorDate);
+    else params.delete("anchor_date");
     if (state.surfaceView === "workspace" && state.selectedSession) params.set("session", state.selectedSession);
     else if (state.surfaceView !== "workspace") params.delete("session");
     const qs = params.toString();
@@ -459,7 +447,7 @@
   function registerServiceWorker() {
     if (isStaticShowcase() || !("serviceWorker" in navigator)) return;
     navigator.serviceWorker.register(`${getBasePath()}/web/sw.js`, { scope: `${getBasePath() || ""}/` }).catch(() => {});
-    const assetTag = document.querySelector('meta[name="agy-asset-tag"]')?.getAttribute("content") || "4.9.3";
+    const assetTag = document.querySelector('meta[name="agy-asset-tag"]')?.getAttribute("content") || "4.9.4";
     let swReloading = false;
     navigator.serviceWorker.addEventListener("controllerchange", () => {
       if (swReloading || sessionStorage.getItem("nexus_sw_reloaded") === assetTag) return;
@@ -485,7 +473,7 @@
     escHtml, fmtNum, fmtUsd, fmtBudgetUsd, fmtBytes, cssVar, getPalette, getRampColors, getSeriesColor,
     getModelColor, getActiveSpanTag, formatActiveDaysText,
     applyTheme, applyPalette, applyAppearance, applyDensity, setPacerPoolState,
-    loadModelCaretMode, saveModelCaretMode, loadYtdTrim, saveYtdTrim,
+    loadModelCaretMode, saveModelCaretMode,
     showToast, copyText, authHeaders, apiFetch, registerServiceWorker, bindDialogLightDismiss, initTabsA11y,
   });
 

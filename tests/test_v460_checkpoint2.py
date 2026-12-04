@@ -184,7 +184,7 @@ function mkEl(tag, id) {{
     showModal() {{ this.open = true; }}, close() {{ this.open = false; }},
   }};
 }}
-const ids = ["v9SettingsBtn","v9SettingsDialog","v9SettingsCloseBtn","v9SettingsDoneBtn","v9PaperSurfaceToggle","v9SettingsLimit5h","v9SettingsLimit7d","v9SettingsLimit28d","v9SettingsBudgetErr","v9SettingsBudgetSaveBtn","v9SettingsBudgetForm","v9SettingsUpdateCheck","v9SettingsUpdateStatus","v9AboutBtn","v9AboutDialog","v9AboutCloseBtn","v9AboutDoneBtn","v9AboutRefreshBtn","v9AboutCopyCmdBtn","v9AboutInstalled","v9AboutLatest","v9AboutBadge","v9AboutNotes","v9AboutNotesSource","v9AboutUpgradeCmd","v9AboutLinks","v9AboutContributors","v9MetricGlossary","v9UpdateDot","v9AboutStatus"];
+const ids = ["v9SettingsBtn","v9SettingsDialog","v9SettingsCloseBtn","v9SettingsDoneBtn","v9PaperSurfaceToggle","v9SettingsLimit5h","v9SettingsLimit7d","v9SettingsBudgetErr","v9SettingsBudgetSaveBtn","v9SettingsBudgetForm","v9SettingsUpdateCheck","v9SettingsUpdateStatus","v9AboutBtn","v9AboutDialog","v9AboutCloseBtn","v9AboutDoneBtn","v9AboutRefreshBtn","v9AboutCopyCmdBtn","v9AboutInstalled","v9AboutLatest","v9AboutBadge","v9AboutNotes","v9AboutNotesSource","v9AboutUpgradeCmd","v9AboutLinks","v9AboutContributors","v9MetricGlossary","v9UpdateDot","v9AboutStatus"];
 const els = Object.fromEntries(ids.map((id) => [id, mkEl(id.endsWith("Dialog") ? "dialog" : "div", id)]));
 const store = {{}};
 const storage = {{ getItem: (k) => (k in store ? store[k] : null), setItem: (k, v) => {{ store[k] = String(v); }} }};
@@ -280,7 +280,7 @@ const ctx = {{
   }},
 }};
 ctx.window = ctx.globalThis = ctx;
-["v9_state.js", "v9_spark_bars.js", "v9_quota_cards.js", "v9_project_view.js", "v9_analytics.js", "v9_burndown.js", "v9_demo_quota.js", "v9_live_quota.js"].forEach((f) => vm.runInNewContext(fs.readFileSync({json.dumps(str(V9_DIR))} + "/" + f, "utf8"), ctx));
+["v9_state.js", "v9_spark_bars.js", "v9_quota_cards.js", "v9_project_view.js", "v9_analytics.js", "v9_pacer_math.js", "v9_burndown.js", "v9_demo_quota.js", "v9_live_quota.js"].forEach((f) => vm.runInNewContext(fs.readFileSync({json.dumps(str(V9_DIR))} + "/" + f, "utf8"), ctx));
 const V9 = ctx.AgyV9;
 const bootDoc = {json.dumps(boot)};
 // 1. Project scope preservation on boot summary + scoped renderKpiCards

@@ -263,6 +263,7 @@ const ctx = {{ Set, Array, Object, String, Number, Boolean, JSON, Math, Date, We
 ctx.window = ctx.globalThis = ctx;
 ctx.AgyV9 = ctx.V9 = {{ state: {{ burndownWindow: "all", theme: "white" }}, escHtml: (s) => String(s ?? "").replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;").replace(/"/g, "&quot;"), fmtNum: (n) => String(n), fmtUsd: (n) => `$${{Number(n || 0).toFixed(2)}}` }};
 vm.runInNewContext(fs.readFileSync({json.dumps(str(V9_DIR / "v9_quota_cards.js"))}, "utf8"), ctx);
+vm.runInNewContext(fs.readFileSync({json.dumps(str(V9_DIR / "v9_pacer_math.js"))}, "utf8"), ctx);
 vm.runInNewContext(fs.readFileSync({json.dumps(str(V9_DIR / "v9_burndown.js"))}, "utf8"), ctx);
 vm.runInNewContext(fs.readFileSync({json.dumps(str(V9_DIR / "v9_live_quota.js"))}, "utf8"), ctx);
 

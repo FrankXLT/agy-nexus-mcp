@@ -11,7 +11,7 @@ WEB_DIR = REPO_ROOT / "web"
 V9_DIR = WEB_DIR / "v9"
 DIST_DIR = V9_DIR / "dist"
 MANIFEST_PATH = DIST_DIR / "bundle_manifest.json"
-APP_VERSION = "4.9.3"
+APP_VERSION = "4.9.4"
 
 BUNDLE_SPECS: tuple[tuple[str, str, tuple[str, ...]], ...] = (
     ("v9_auth_boot", "js", ("web/v9/v9_auth_boot.js",)),
@@ -32,7 +32,7 @@ BUNDLE_SPECS: tuple[tuple[str, str, tuple[str, ...]], ...] = (
         "web/v9/v9_state.js", "web/v9/v9_table_sort.js", "web/v9/v9_spark_bars.js",
         "web/v9/v9_caliper_bars.js", "web/v9/v9_demo_docs.js", "web/v9/v9_demo_quota.js",
         "web/v9/v9_demo_recent.js", "web/v9/v9_demo_adapter.js", "web/v9/v9_catalog_banner.js",
-        "web/v9/v9_billing.js", "web/v9/v9_burndown.js", "web/v9/v9_quota_caret.js", "web/v9/v9_charts.js",
+        "web/v9/v9_billing.js", "web/v9/v9_pacer_math.js", "web/v9/v9_burndown.js", "web/v9/v9_quota_caret.js", "web/v9/v9_charts.js",
         "web/v9/v9_heatmap.js", "web/v9/v9_quota_cards.js", "web/v9/v9_budget_limits.js",
         "web/v9/v9_settings.js", "web/v9/v9_about_modal.js", "web/v9/v9_errors_drawer.js",
         "web/v9/v9_errors_card.js", "web/v9/v9_live_quota.js", "web/v9/v9_efficiency_card.js",

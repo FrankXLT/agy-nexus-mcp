@@ -178,7 +178,7 @@ const tabs = [["v9SettingsTabAppearance", "appearance", "v9SettingsPanelAppearan
 dlg.appendChild(tablist);
 byId.v9SettingsPanelSecurity.append(makeNode("section", "v9SettingsPasskeysMount", { class: "hidden" }), makeNode("div", "v9SecurityLockedHint"));
 byId.v9SettingsPanelNotifications.appendChild(makeNode("section", "v9SettingsNotificationsMount"));
-["v9SettingsLimit5h", "v9SettingsLimit7d", "v9SettingsLimit28d", "v9SettingsBudgetSaveBtn", "v9SettingsBudgetSaved", "v9SettingsBudgetErr", "v9SettingsBtn", "v9SettingsCloseBtn", "v9SettingsUpdateCheck", "v9SettingsUpdateStatus"].forEach((id) => makeNode("div", id));
+["v9SettingsLimit5h", "v9SettingsLimit7d", "v9SettingsBudgetSaveBtn", "v9SettingsBudgetSaved", "v9SettingsBudgetErr", "v9SettingsBtn", "v9SettingsCloseBtn", "v9SettingsUpdateCheck", "v9SettingsUpdateStatus"].forEach((id) => makeNode("div", id));
 const appDlg = makeNode("dialog", "v9LeaseApprovalDialog"), approveBtn = makeNode("button", "app4", { "data-v9-lease-action": "approve", "data-v9-lease-hours": "4" }), scopeSel = makeNode("select", "v9ApprovalScopeSelect", { value: "read_handoff" });
 ["v9ApprovalMatchCode", "v9ApprovalProject", "v9ApprovalSession", "v9ApprovalChatLabel", "v9ApprovalReason", "v9ApprovalExpiry", "v9ApprovalStatus", "v9ApprovalCloseBtn"].forEach((id) => appDlg.appendChild(makeNode("span", id)));
 appDlg.append(scopeSel, approveBtn);
@@ -201,7 +201,7 @@ const ctx = vm.createContext({
 ctx.window = ctx; ctx.globalThis = ctx;
 for (const f of __JS_FILES__) vm.runInContext(fs.readFileSync(f, "utf8"), ctx);
 (async () => {
-  const V9 = ctx.V9; V9.state = { sessionUnlocked: true, passphrase: "secret-phrase", bundle: { gemini_api_budget: { windows: { "5h": { limit_usd: 9 }, "7d": { limit_usd: 25 }, "28d": { limit_usd: 80 } } } } };
+  const V9 = ctx.V9; V9.state = { sessionUnlocked: true, passphrase: "secret-phrase", bundle: { gemini_api_budget: { windows: { "5h": { limit_usd: 9 }, "7d": { limit_usd: 25 } } } } };
   V9.authHeaders = (ex) => Object.assign({}, ex || {}, V9.state.passphrase ? { "X-Nexus-Passphrase": V9.state.passphrase } : {});
   const hooks = { pk: 0, notif: 0 }, origPk = V9.Passkeys.refresh;
   V9.Passkeys.refresh = (...a) => { hooks.pk++; return origPk(...a); }; V9.Notifications.refreshConfig = () => { hooks.notif++; return V9.Notifications.syncSettingsSection(); };
@@ -211,7 +211,7 @@ for (const f of __JS_FILES__) vm.runInContext(fs.readFileSync(f, "utf8"), ctx);
   tablist.dispatchEvent({ type: "keydown", key: "ArrowRight", target: tabs[1], preventDefault: () => {} });
   const r2 = { notifSel: tabs[2].getAttribute("aria-selected"), notifHidden: byId.v9SettingsPanelNotifications.hidden };
   tablist.dispatchEvent({ type: "keydown", key: "End", target: tabs[2], preventDefault: () => {} });
-  const endRes = { budSel: tabs[3].getAttribute("aria-selected"), bud5h: byId.v9SettingsLimit5h.value };
+  const endRes = { budSel: tabs[3].getAttribute("aria-selected"), bud5h: byId.v9SettingsLimit5h.value, bud7d: byId.v9SettingsLimit7d.value, has28d: "v9SettingsLimit28d" in byId };
   tablist.dispatchEvent({ type: "keydown", key: "Home", target: tabs[3], preventDefault: () => {} });
   const homeSel = tabs[0].getAttribute("aria-selected");
   tablist.dispatchEvent({ type: "keydown", key: "ArrowLeft", target: tabs[0], preventDefault: () => {} });
@@ -239,7 +239,7 @@ def test_v48b2_settings_tabs_passkeys_notifications_js(tmp_path: Path) -> None:
     assert res["transports"] == ["This device", "Cross-device QR", "Security key", "Passkey"]
     assert res["r1"] == {"secSel": "true", "secIdx": "0", "appHidden": True, "secHidden": False}
     assert res["r2"] == {"notifSel": "true", "notifHidden": False}
-    assert res["endRes"] == {"budSel": "true", "bud5h": "9"}
+    assert res["endRes"] == {"budSel": "true", "bud5h": "9", "bud7d": "25", "has28d": False}
     assert res["homeSel"] == "true" and res["leftWrapSel"] == "true"
     assert res["hooks"]["pk"] >= 1 and res["hooks"]["notif"] >= 1
     assert "(nxl_)" not in res["headingText"] and "(NXL_)" not in res["headingText"]

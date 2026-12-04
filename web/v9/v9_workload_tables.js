@@ -204,11 +204,10 @@
       const key = tr.getAttribute("data-solo-model") || "";
       if (V9.state) V9.state.soloModel = V9.state.soloModel === key ? "" : key;
       const cur = (V9.state && V9.state.bundle) || b;
-      const chartBundle = V9.Analytics && V9.Analytics.applyYtdTrim ? V9.Analytics.applyYtdTrim(cur) : cur;
       if (typeof rerenderFn === "function") rerenderFn();
       else renderModelSection(cur, rerenderFn);
-      V9.QuotaCaret?.bindCaretToggle?.(() => V9.Charts?.renderAllCharts?.(V9.Analytics?.applyYtdTrim ? V9.Analytics.applyYtdTrim((V9.state && V9.state.bundle) || cur) : ((V9.state && V9.state.bundle) || cur)));
-      V9.Charts?.renderAllCharts?.(chartBundle);
+      V9.QuotaCaret?.bindCaretToggle?.(() => V9.Charts?.renderAllCharts?.((V9.state && V9.state.bundle) || cur));
+      V9.Charts?.renderAllCharts?.(cur);
     }));
     tbody.querySelectorAll('button[data-deprecated-toggle="1"]').forEach((btn) => btn.addEventListener("click", (ev) => {
       ev?.stopPropagation?.();

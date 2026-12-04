@@ -252,7 +252,7 @@ def test_v473_pacer_backfill_and_api_monotonic(tmp_path: Path) -> None:
                 },
             },
         }
-        (bg_dir / "quota_history_35d.json").write_text(json.dumps(doc), encoding="utf-8")
+        (bg_dir / quota_history.QUOTA_HISTORY_FILENAME).write_text(json.dumps(doc), encoding="utf-8")
 
     # 1. With telemetry slot_1h_models steps between started_ts and earliest_ts
     _seed_hist(early_refill=False)
@@ -275,6 +275,12 @@ def test_v473_pacer_backfill_and_api_monotonic(tmp_path: Path) -> None:
     p_early = quota_history.build_pacer_response(bg_dir, now_ts=eval_ep)["buckets"]["google_5h"]
     assert p_early["backfilled"] is False and p_early["early_refill_detected"] is True
     assert p_early["active_curve"][0]["elapsed_pct"] == 40.0
+
+    # 3b. Verify QUOTA_HISTORY_FILENAME & quota_history_35d.json fallback migration
+    assert quota_history.QUOTA_HISTORY_FILENAME == "quota_history_400d.json"
+    (legacy_dir := tmp_path / "bg_legacy").mkdir()
+    (legacy_dir / "quota_history_35d.json").write_text((bg_dir / quota_history.QUOTA_HISTORY_FILENAME).read_text(encoding="utf-8"), encoding="utf-8")
+    assert quota_history.build_pacer_response(legacy_dir, now_ts=eval_ep)["buckets"]["google_5h"]["active_curve"][0]["elapsed_pct"] == 40.0
 
     # 4. gemini_budget._spend_series monotonically downward as older spend ages out
     now = 1_800_000_000.0
@@ -312,7 +318,7 @@ const keptBf = BD.sanitizeCurvePairs([{ elapsed_pct: 0, remaining_pct: 100, is_b
 const strippedEr = BD.sanitizeCurvePairs([[0, 100], [40, 60]], { earlyRefill: true });
 console.log(JSON.stringify({ sbMod, optSolo, apiMod, keptBf, strippedEr }));
 """
-    out = _run_node(tmp_path, "v473_burndown.cjs", ["v9_state.js", "v9_burndown.js"], body)
+    out = _run_node(tmp_path, "v473_burndown.cjs", ["v9_state.js", "v9_pacer_math.js", "v9_burndown.js"], body)
     sb = out["sbMod"]
     assert sb["state"] == "STANDBY" and sb["hasData"] is True and sb["activePts"] == [[0, 100], [100, 100]]
     assert any(s["id"] == "partner_5h_actual" and s["data"][1]["value"] == [100, 100] for s in out["optSolo"]["series"])

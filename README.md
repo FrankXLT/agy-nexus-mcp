@@ -1,8 +1,8 @@
-# AGY-Nexus MCP (v4.9.3)
+# AGY-Nexus MCP (v4.9.4)
 
 <!-- mcp-name: io.github.FrankXLT/agy-nexus-mcp -->
 
-[![CI Verification](https://github.com/FrankXLT/agy-nexus-mcp/actions/workflows/ci.yml/badge.svg)](https://github.com/FrankXLT/agy-nexus-mcp/actions/workflows/ci.yml) [![GHCR & MCP Registry](https://img.shields.io/badge/GHCR%20%26%20MCP%20Registry-v4.9.3-blue?logo=docker)](https://github.com/FrankXLT/agy-nexus-mcp/pkgs/container/agy-nexus-mcp) [![License: AGPL-3.0](https://img.shields.io/badge/License-AGPL--3.0-blue.svg)](LICENSE)  
+[![CI Verification](https://github.com/FrankXLT/agy-nexus-mcp/actions/workflows/ci.yml/badge.svg)](https://github.com/FrankXLT/agy-nexus-mcp/actions/workflows/ci.yml) [![GHCR & MCP Registry](https://img.shields.io/badge/GHCR%20%26%20MCP%20Registry-v4.9.4-blue?logo=docker)](https://github.com/FrankXLT/agy-nexus-mcp/pkgs/container/agy-nexus-mcp) [![License: AGPL-3.0](https://img.shields.io/badge/License-AGPL--3.0-blue.svg)](LICENSE)  
 [![Sponsor: Token Tip Jar](https://img.shields.io/badge/Sponsor-Token%20Tip%20Jar-ea4aaa?logo=githubsponsors)](https://github.com/sponsors/FrankXLT) [![Live Hub: Overview · Demo · Docs](https://img.shields.io/badge/Live%20Hub-Overview%20%C2%B7%20Demo%20%C2%B7%20Docs-2563EB.svg)](https://projects.oaworkbench.org/agy-nexus-mcp/)
 
 ---
@@ -24,17 +24,17 @@ Letting a single frontier model write code and tests unchecked inside an overgro
 3. **Offload Independent Reviews onto Gemini API Budget** — Single-shot diff reviews, visual audits, and wave plans run against metered **Gemini API Budget** instead of consuming scarce interactive IDE pool slots, catching regressions before another multi-minute loop begins.
 4. **Keep Parallel Project Chats in Clean `1:1:1` Lanes** — Each remote lease binds one client chat (`chat_label`), one target repository, and one active conversation in a dedicated `1:1:1` lane, pairing bounded **Waves** and fresh-session rollover hints with calm routing onto fast everyday models.
 
-![AGY-Nexus MCP v4.9.3 — Remote Workstation Control, Live Quota & Burndown, and API Code Review](docs/assets/social-preview.png)
+![AGY-Nexus MCP v4.9.4 — Remote Workstation Control, Live Quota & Burndown, and API Code Review](docs/assets/social-preview.png)
 
-![AGY-Nexus v4.9.3 Analytics View — Pool Split, Live Quota & Burndown, Efficiency & Rework, Caliper Share Bars & Activity Heatmap](docs/assets/dashboard-desktop.png)
+![AGY-Nexus v4.9.4 Analytics View — Pool Split, Live Quota & Burndown, Efficiency & Rework, Caliper Share Bars & Activity Heatmap](docs/assets/dashboard-desktop.png)
 
-![AGY-Nexus v4.9.3 2-Pane Workspace Explorer — Recency Project Rail, Editorial Reader & Capture Gallery](docs/assets/workspace-desktop.png)
+![AGY-Nexus v4.9.4 2-Pane Workspace Explorer — Recency Project Rail, Editorial Reader & Capture Gallery](docs/assets/workspace-desktop.png)
 
 <details>
 <summary><strong>Mobile Studio Views (<code>390px</code> Analytics &amp; 2-Pane Workspace)</strong></summary>
 
-![AGY-Nexus v4.9.3 Mobile Analytics View](docs/assets/dashboard-mobile.png)
-![AGY-Nexus v4.9.3 Mobile Workspace View](docs/assets/workspace-mobile.png)
+![AGY-Nexus v4.9.4 Mobile Analytics View](docs/assets/dashboard-mobile.png)
+![AGY-Nexus v4.9.4 Mobile Workspace View](docs/assets/workspace-mobile.png)
 
 </details>
 
@@ -51,7 +51,7 @@ Across its MCP payloads, Studio views, and guides, the project uses eight core c
 | **Scoped Session Leases** | Mandatory per-chat capability tokens (`nxl_`, SHA-256 `token_digest` storage) approved via a 4-character Studio code with `chat_label`, `read_only` or `read_handoff` scope, configurable `1h–12h` max / `15m–2h` idle revisit timers, and a `Lock All Leases` kill-switch. |
 | **Waves & Launch Cards** | Numbered `<repo-slug>-NN` work packages paired with a deterministic 4-step **Emoji Launch Card** matching the Antigravity composer so unattended runs start cleanly. |
 | **Clean-Seam Rollover** | Context-hygiene guardrails (`220`/`300` step thresholds) that nudge long sessions to hand off cleanly into a fresh conversation before drift or rework sets in. |
-| **Pool Split & Gemini API Budget** | Tracks the balance between interactive **Gemini IDE Pool** / **Partner IDE Pool** usage (`Target 90/10`) and standalone **Gemini API Budget** reserved for single-shot reviews and visual audits. |
+| **Pool Split & Gemini API Budget** | Tracks the balance between interactive **Gemini IDE Pool** / **Partner IDE Pool** usage (`Target 90/10`) and two-window (`5h`/`7d`) **Gemini API Budget** synced to **Gemini IDE Pool** reset clocks for single-shot reviews and visual audits. |
 | **Caliper Share Bars** | Compact Studio breakdown bars showing read/write (`RW`/`RO`) role distribution and `▾ 5h` / `△ 7d` window trends across active models and helper roles. |
 | **Relay Room** | A persistent 30-day workspace message bus for `@all`, `@gemini`, role, and project mentions with live topbar **Bell** alerts, SSE updates, Web Push, and signed webhooks. |
 
@@ -69,16 +69,16 @@ Explore the static showcase at [**projects.oaworkbench.org/agy-nexus-mcp/**](htt
 | **User Guide** | [`docs/GUIDE.md`](docs/GUIDE.md) | Core concepts, Passkey and lease mechanics, Studio walkthrough, and ASCII telemetry samples. |
 | **Workflows (`WF-01..WF-11`)** | [`docs/WORKFLOWS.md`](docs/WORKFLOWS.md) | Canonical Common Terms, multi-agent handoff gates, **Relay**, and **Gemini API Budget** flows. |
 | **Architecture & Setup** | [`docs/HOW_IT_IS_BUILT.md`](docs/HOW_IT_IS_BUILT.md) · [`docs/DEPLOYMENT.md`](docs/DEPLOYMENT.md) | `< 20 KB` wire compaction, **Two-Doorway Setup** isolation, Docker Compose, `--stdio`, and reverse proxy rules. |
-| **Changelog (`v4.9.3`)** | [`CHANGELOG.md`](CHANGELOG.md) | Release history and milestone notes through `v4.9.3`. |
+| **Changelog (`v4.9.4`)** | [`CHANGELOG.md`](CHANGELOG.md) | Release history and milestone notes through `v4.9.4`. |
 
 ---
 
-## Core Engineering Capabilities (`v4.9.3`)
+## Core Engineering Capabilities (`v4.9.4`)
 
 - **01 · Lease-Only Remote Bridge, Passkeys & Approved-IP Recovery (`15` remote tools):** Inspect active coding chats, git diffs, and 7-day signed `/web/media/` and `/web/gallery/` screenshot galleries from Gemini Web, Mobile, or Tasks behind a 100% **Lease-Only MCP Gate** (retiring legacy global `PASS_HASH`, `is_unlocked`, and `try_inline_unlock` from MCP). Each remote chat obtains its own `nxl_` `lease_token` via 4-character Studio approval (`chat_label`, `read_only` vs `read_handoff` scope, configurable `Max Lease Duration` `1h/4h/8h/12h` and `Idle Revisit Window` `15m/30m/1h/2h`, zero auto-minted leases on handoffs, SHA-256 `token_digest` storage, and outbound `nxl_` scrubbing). Studio (`/web`) pairs one-tap **WebAuthn Passkeys** (`HttpOnly SameSite=Strict` cookies) with an **Approved-IP-Only Recovery Password** (`AGY_RECOVERY_ALLOWED_IPS` + `AGY_TRUSTED_PROXIES`), omitting password controls server-side from non-approved HTML (`Vary: Accept-Encoding, Cookie`, `Cache-Control: no-store`) and rejecting unapproved password attempts with `403 RECOVERY_IP_NOT_ALLOWED`, alongside LAN-only `403` isolation on the `13`-tool Praxis doorway.
 - **02 · Wave & Session Guardrails:** Numbered `<repo-slug>-NN` Waves, **Clean-Seam Rollover** hints, stale-worktree warnings (`STALE_WORKTREE_WARNING`), Git-bounded handoffs (`gotchas`), single-symbol AST slicing (`symbol:<path>#<sym>` and `[STALE SYMBOL]`), and a deterministic four-step **Emoji Launch Card** matching the Antigravity composer (`+ New Conversation` · `<Model> Medium` · `Turbo` · `Main Agent` · Environment `Local` or `New Worktree`, followed by `Run handoff <id>`).
 - **03 · Zero-Pool API Review, Visual Audit & Wave Planning:** Single-shot, read-only `praxis_cloud_review`, `praxis_visual_audit`, and `praxis_cloud_plan` execute against **Gemini API Budget** rather than IDE pools, letting closeout checks run Tier-0 review and visual verification with compact verdicts instead of local multi-agent fan-out.
-- **04 · Studio Analytics, 2-Pane Workspace, Relay & Four-Tab Settings:** Inside `/web`, **Analytics** pairs **Steps, Tokens & Est. Value** with **Pool Split** (`Target 90/10`), followed by the `5-Hour` / `7-Day` **Live Quota & Burndown** indicators fed by the `60s` **Host Quota Poller** (`LIVE`, `100% Standby` on expired cycles, `DEMO` preview pills, red `< 20%` low-headroom alerts, and soloable footer pool bars). Directly beneath sits the 4-tile **Efficiency & Rework** card above the **Activity Heatmap**, **Caliper share bars** (`RW`/`RO` role metrics and `▾ 5h`/`△ 7d` carets), and **Model & Connection Errors** with its **Disconnect Detail Drawer**. **2-Pane Workspace** pairs a recency project rail with an editorial reader and capture gallery, **Relay** maintains a 30-day message bus (`@all`, `@gemini`, role/project mentions, always-visible unlocked topbar **Bell**, SSE alerts, RFC 8291 VAPID Web Push, HMAC-SHA256 webhooks), and **Four-Tab Settings** (`Appearance`, `Security`, `Notifications`, `Budget & System`) manages themes, passkeys, per-chat `Active Leases` cards, configurable lease timers, alerts, and budget caps with `< 8 KB` / `< 250 ms` Boot + ETag caching.
+- **04 · Studio Analytics, 2-Pane Workspace, Relay & Four-Tab Settings:** Inside `/web`, **Analytics** pairs **Steps, Tokens & Est. Value** with **Pool Split** (`Target 90/10`), followed by the `5-Hour` / `7-Day` **Live Quota & Burndown** chart fed by the `60s` **Host Quota Poller** and a 400-day pacer history with telemetry-calibrated baselines, continuous trend-weighted expected curves, exhaustion-capped `+5h`/`+7d` projections, two-window (`5h`/`7d`) **Gemini API Budget** synced to **Gemini IDE Pool** reset clocks, `LIVE` / `100% Standby` / `DEMO` status pills, red `< 20%` low-headroom alerts, and compact clickable legend rows. Directly beneath sits the 4-tile **Efficiency & Rework** card above the **Activity Heatmap**, **Caliper share bars** (`RW`/`RO` role metrics and `▾ 5h`/`△ 7d` carets), and **Model & Connection Errors** with its **Disconnect Detail Drawer**. **2-Pane Workspace** pairs a recency project rail with an editorial reader and capture gallery, **Relay** maintains a 30-day message bus (`@all`, `@gemini`, role/project mentions, always-visible unlocked topbar **Bell**, SSE alerts, RFC 8291 VAPID Web Push, HMAC-SHA256 webhooks), and **Four-Tab Settings** (`Appearance`, `Security`, `Notifications`, `Budget & System`) manages themes, passkeys, per-chat `Active Leases` cards, configurable lease timers, alerts, and two-window budget caps with `< 8 KB` / `< 250 ms` Boot + ETag caching.
 
 ---
 
@@ -130,7 +130,7 @@ Run the public OCI container over zero-stdout `--stdio` (for VS Code, Claude Cod
 
 ```bash
 # 1. Run public OCI container over --stdio (private MCP tools require a per-chat nxl_ lease_token)
-docker run -i --rm ghcr.io/frankxlt/agy-nexus-mcp:4.9.3 --stdio
+docker run -i --rm ghcr.io/frankxlt/agy-nexus-mcp:4.9.4 --stdio
 
 # 2. Or start the local Two-Doorway server + /web Studio via Docker Compose
 docker compose up -d
@@ -147,7 +147,7 @@ python3 ag_bridge.py
 
 | Client / Mode | Connection Configuration |
 | :--- | :--- |
-| **Local IDEs & MCP Registry (`--stdio`)** | Configure `io.github.FrankXLT/agy-nexus-mcp` using `docker run -i --rm ghcr.io/frankxlt/agy-nexus-mcp:4.9.3 --stdio`. |
+| **Local IDEs & MCP Registry (`--stdio`)** | Configure `io.github.FrankXLT/agy-nexus-mcp` using `docker run -i --rm ghcr.io/frankxlt/agy-nexus-mcp:4.9.4 --stdio`. |
 | **Gemini Web, Mobile & Tasks** | Connect `https://<your-domain>/{PATH_SECRET}/mcp` and approve a per-chat `nxl_` lease (`read_only` or `read_handoff`) from Studio. |
 | **Antigravity IDE (`agy-praxis-mcp`)** | Point `~/.gemini/config/mcp_config.json` to `http://<host>.lan:8765/praxis/<PRAXIS_MCP_TOKEN>/mcp` (or `python3 -m agy_nexus.tools_praxis --stdio`). |
 | **Studio Web App (`/web`)** | Open `https://<your-domain>/web` (or `/web?demo=1` for offline sample telemetry). |
@@ -157,7 +157,7 @@ python3 ag_bridge.py
   "mcpServers": {
     "agy-nexus-mcp": {
       "command": "docker",
-      "args": ["run", "-i", "--rm", "ghcr.io/frankxlt/agy-nexus-mcp:4.9.3", "--stdio"]
+      "args": ["run", "-i", "--rm", "ghcr.io/frankxlt/agy-nexus-mcp:4.9.4", "--stdio"]
     }
   }
 }
@@ -182,7 +182,7 @@ In the **New Conversation** composer, click **`+ New Conversation`**, confirm th
 
 ## Active Models, `28` MCP Tools & `13` Synced Subagent Roles
 
-AGY-Nexus `v4.9.3` tracks the active model lineup across **Gemini IDE Pool**, **Partner IDE Pool**, and **Gemini API Budget**, orchestrating **`28` MCP tools** (`15` **Nexus Server** + `13` **Praxis IDE Tools**) alongside **`13` synced subagent roles** under `agents/`:
+AGY-Nexus `v4.9.4` tracks the active model lineup across **Gemini IDE Pool**, **Partner IDE Pool**, and **Gemini API Budget**, orchestrating **`28` MCP tools** (`15` **Nexus Server** + `13` **Praxis IDE Tools**) alongside **`13` synced subagent roles** under `agents/`:
 
 | Tier / Pool | Active Lineup & Scope | Details |
 | :--- | :--- | :--- |
@@ -203,10 +203,10 @@ AGY-Nexus `v4.9.3` tracks the active model lineup across **Gemini IDE Pool**, **
 
 ### Comparison With a Typical Single-Session MCP Server
 
-| Capability | Typical Single-Session MCP | `agy-nexus-mcp` (`v4.9.3`) |
+| Capability | Typical Single-Session MCP | `agy-nexus-mcp` (`v4.9.4`) |
 | :--- | :--- | :--- |
 | **Doorways & Auth** | One shared endpoint | **Two-Doorway Setup**: 100% **Lease-Only MCP Gate** (`nxl_` per-chat `read_only` / `read_handoff` leases) on **Nexus Server** (`15` tools) + WebAuthn Passkey & IP-gated recovery Studio (`/web`) + LAN-only **Praxis IDE Tools** (`13` tools). |
-| **Quota, Spend & Efficiency** | Untracked | `60s` **Host Quota Poller**, unified `5h`/`7d` **Live Quota & Burndown**, **Pool Split**, editable **Gemini API Budget** caps, **Efficiency & Rework**, and **Relay** / push alerts. |
+| **Quota, Spend & Efficiency** | Untracked | `60s` **Host Quota Poller**, 400-day pacer history & unified `5h`/`7d` **Live Quota & Burndown**, compact clickable legend rows, **Pool Split**, two-window (`5h`/`7d`) **Gemini API Budget** caps synced to Google Pool reset clocks, **Efficiency & Rework**, and **Relay** / push alerts. |
 | **Review, Audit & Planning** | Manual copy and paste | Single-shot `praxis_cloud_review`, `praxis_visual_audit`, `praxis_cloud_plan` + 4-step **Run Advisor** launch cards and **Clean-Seam Rollover**. |
 
 See [`AGENTS.md`](AGENTS.md), [`.agents/rules/`](.agents/rules/), [`docs/FEATURE_SPEC_TEMPLATE.md`](docs/FEATURE_SPEC_TEMPLATE.md), [`agents/README.md`](agents/README.md), [`SECURITY.md`](SECURITY.md), and [`ACCESSIBILITY.md`](ACCESSIBILITY.md) for engineering invariants and contributor standards.

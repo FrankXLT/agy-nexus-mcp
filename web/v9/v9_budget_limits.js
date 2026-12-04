@@ -2,7 +2,7 @@
 /* AGY-Nexus /web/v9 — Gemini API Budget Limits Dialog & Save Controller */
 (() => {
   const V9 = (window.AgyV9 = window.AgyV9 || {});
-  const DEFAULTS = { "5h": 5, "7d": 20, "28d": 70 };
+  const DEFAULTS = { "5h": 5, "7d": 20 };
   let triggerRef = null;
   let onSavedCb = null;
   let bound = false;
@@ -37,7 +37,6 @@
     const map = [
       ["v9Limit5hInput", readWindowLimit(budget, "5h")],
       ["v9Limit7dInput", readWindowLimit(budget, "7d")],
-      ["v9Limit28dInput", readWindowLimit(budget, "28d")],
     ];
     map.forEach(([id, val]) => {
       const inp = getEl(id);
@@ -95,6 +94,20 @@
     return { value: Math.round(val * 100) / 100 };
   }
 
+  function invalidateStatsAndPacerCaches() {
+    if (V9.state) V9.state.pacerData = null;
+    window?.V9AuthBoot?.clearWarmStats?.();
+    V9.AuthBoot?.clearWarmStats?.();
+  }
+
+  function dispatchBudgetChanged(budget) {
+    try {
+      if (typeof window !== "undefined" && typeof window.dispatchEvent === "function" && typeof CustomEvent === "function") {
+        window.dispatchEvent(new CustomEvent("v9-budget-changed", { detail: { budget } }));
+      }
+    } catch (_e) {}
+  }
+
   async function handleSave(e) {
     if (e && typeof e.preventDefault === "function") e.preventDefault();
     if (saving) return;
@@ -102,10 +115,8 @@
     if (p5.error) { setError(p5.error); getEl("v9Limit5hInput")?.focus?.(); return; }
     const p7 = parseInputValue("v9Limit7dInput", "7-day");
     if (p7.error) { setError(p7.error); getEl("v9Limit7dInput")?.focus?.(); return; }
-    const p28 = parseInputValue("v9Limit28dInput", "4-week");
-    if (p28.error) { setError(p28.error); getEl("v9Limit28dInput")?.focus?.(); return; }
 
-    const limits_usd = { "5h": p5.value, "7d": p7.value, "28d": p28.value };
+    const limits_usd = { "5h": p5.value, "7d": p7.value };
     setError("");
 
     if (V9.state && V9.state.demoMode) {
@@ -113,9 +124,11 @@
         ? V9.DemoQuota.setLimits(limits_usd)
         : null;
       if (updated && V9.state.bundle) V9.state.bundle.gemini_api_budget = updated;
+      invalidateStatsAndPacerCaches();
       closeDialog(true);
       if (typeof onSavedCb === "function") onSavedCb(updated);
       else if (V9.LiveQuota?.render && V9.state.bundle) V9.LiveQuota.render(V9.state.bundle);
+      dispatchBudgetChanged(updated);
       V9.showToast?.("Updated demo budget limits");
       return;
     }
@@ -141,11 +154,13 @@
       if (nextBudget && V9.state && V9.state.bundle) {
         V9.state.bundle.gemini_api_budget = nextBudget;
       }
+      invalidateStatsAndPacerCaches();
       const dlgEl = getEl("v9BudgetLimitsDialog");
       const stillOpen = Boolean(dlgEl && (dlgEl.open || (typeof dlgEl.matches === "function" && dlgEl.matches(":popover-open"))));
       if (stillOpen) closeDialog(true);
       if (typeof onSavedCb === "function") onSavedCb(nextBudget);
       else if (V9.LiveQuota?.render && V9.state?.bundle) V9.LiveQuota.render(V9.state.bundle);
+      dispatchBudgetChanged(nextBudget);
       if (stillOpen) V9.showToast?.("Saved Gemini API budget limits");
     } catch (err) {
       setBusy(false);
@@ -155,7 +170,7 @@
 
   async function fetchBudgetStatus() {
     if (V9.state && V9.state.demoMode) {
-      return V9.DemoQuota?.buildDemoBudget?.() || null;
+      return V9.DemoQuota?.buildDemoBudget?.(V9.state.bundle) || null;
     }
     return V9.apiFetch("/web/api/budget");
   }
