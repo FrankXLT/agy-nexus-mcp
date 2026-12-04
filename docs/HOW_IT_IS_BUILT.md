@@ -1,4 +1,4 @@
-# How It Is Built — Deep Technical Architecture (`AGY-Nexus MCP v4.9.4`)
+# How It Is Built — Deep Technical Architecture (`AGY-Nexus MCP v4.9.5`)
 
 `agy-nexus-mcp` separates remote Model Context Protocol orchestration from local workstation execution inside a single modular runtime, paired with an authenticated host companion and a zero-CDN Studio frontend. Each layer operates within explicit boundaries: bounded module sizes (`<= 500` target lines), strict `< 20 KB` wire budgets on MCP responses, constant-time cryptographic verification, and fail-closed privacy guarantees.
 
@@ -10,7 +10,7 @@ For high-level visual diagrams of these boundaries, see [Two-Doorway Isolation &
 
 The runtime isolates untrusted external HTTP transport, 100% lease-only MCP enforcement, Passkey and IP-gated recovery Studio auth, local IDE indexing, and host Language Server polling across distinct privilege boundaries styled with Quiet UI CSS tokens (`--bg-canvas`, `--bg-card`, `--bg-elevated`, `--border-hairline`, `--accent-focal`):
 
-<svg viewBox="0 0 920 384" width="100%" role="img" aria-label="AGY-Nexus MCP v4.9.4 Dual-Doorway Architecture Diagram" xmlns="http://www.w3.org/2000/svg">
+<svg viewBox="0 0 920 384" width="100%" role="img" aria-label="AGY-Nexus MCP v4.9.5 Dual-Doorway Architecture Diagram" xmlns="http://www.w3.org/2000/svg">
   <defs>
     <marker id="agyArrow" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="6" markerHeight="6" orient="auto-start-reverse">
       <path d="M 1 1 L 9 5 L 1 9 z" fill="var(--accent-focal, #2563eb)" />
@@ -22,7 +22,7 @@ The runtime isolates untrusted external HTTP transport, 100% lease-only MCP enfo
 
   <rect x="2" y="2" width="916" height="380" rx="10" fill="var(--bg-canvas, #f8fafc)" stroke="var(--border-hairline, #e2e8f0)" stroke-width="1.5" />
   <rect x="2" y="2" width="916" height="4" rx="2" fill="var(--accent-focal, #2563eb)" />
-  <text x="24" y="34" font-family="-apple-system, BlinkMacSystemFont, Inter, Segoe UI, sans-serif" font-size="13" font-weight="700" letter-spacing="0.04em" fill="var(--text-primary, #0f172a)">AGY-NEXUS MCP v4.9.4 — DUAL-DOORWAY, WIRE-BUDGET &amp; ROUTING ARCHITECTURE</text>
+  <text x="24" y="34" font-family="-apple-system, BlinkMacSystemFont, Inter, Segoe UI, sans-serif" font-size="13" font-weight="700" letter-spacing="0.04em" fill="var(--text-primary, #0f172a)">AGY-NEXUS MCP v4.9.5 — DUAL-DOORWAY, WIRE-BUDGET &amp; ROUTING ARCHITECTURE</text>
   <text x="896" y="34" text-anchor="end" font-family="JetBrains Mono, ui-monospace, monospace" font-size="11" fill="var(--text-secondary, #475569)">&lt;= 500L Modules · &lt; 20 KB Wire Cap</text>
 
   <!-- Column 1: Clients -->
@@ -42,7 +42,7 @@ The runtime isolates untrusted external HTTP transport, 100% lease-only MCP enfo
   <rect x="22" y="260" width="184" height="98" rx="8" fill="var(--bg-card, #ffffff)" stroke="var(--border-strong, #cbd5e1)" />
   <text x="36" y="284" font-family="-apple-system, BlinkMacSystemFont, Inter, sans-serif" font-size="12" font-weight="700" fill="var(--text-primary, #0f172a)">Quiet UI Studio PWA</text>
   <text x="36" y="303" font-family="JetBrains Mono, ui-monospace, monospace" font-size="10.5" fill="var(--text-secondary, #475569)">/web + Cookie Gate + Push</text>
-  <text x="36" y="321" font-family="-apple-system, BlinkMacSystemFont, Inter, sans-serif" font-size="10.5" fill="var(--text-secondary, #475569)">nexus_stats_cache_v4.9.4</text>
+  <text x="36" y="321" font-family="-apple-system, BlinkMacSystemFont, Inter, sans-serif" font-size="10.5" fill="var(--text-secondary, #475569)">nexus_stats_cache_v4.9.5</text>
   <text x="36" y="338" font-family="JetBrains Mono, ui-monospace, monospace" font-size="10.5" fill="var(--text-secondary, #475569)">./ · ./demo/ · ./docs/</text>
 
   <!-- Column 2: Core Middleware & Engine -->
@@ -157,13 +157,13 @@ A single ASGI process serves both the remote **Nexus Server** doorway and the wo
 3. **100% Lease-Only MCP, WebAuthn Passkeys & Strict Approved-IP-Only Recovery**: Every private MCP call enforces `require_mcp_lease()` (`lease_policy.py`, `session_leases.py`); global passphrases are retired (`LEASE_REQUIRED`). Remote `unlock_sessions(request_lease_session=..., caller_project=..., chat_label=..., scope=...)` waits up to `25s` behind `#v9LeaseApprovalDialog` (`4-char` match code) to mint an atomic `0600` SHA-256-backed `nxl_` lease strictly bound to one `(project_id, session_id)` tuple with `read_only` or `read_handoff` scope and configurable `1h/4h/8h/12h` max duration and `15m/30m/1h/2h` idle revisit windows. `send_handoff_and_resume` requires `read_handoff` and never auto-mints leases, `scrub_nxl_tokens()` scrubs `nxl_` tokens from outputs and persisted handoffs, and home-project filtering scopes `polyglot:search`, Relay, and session trees to the leased project (`LEASE_SCOPE_MISMATCH` on cross-scope access). For `/web`, **WebAuthn Passkeys** (`passkey_store.py`, `passkey_auth.py`, `web_auth_routes.py`) issue HMAC-signed `HttpOnly; SameSite=Strict` cookies (`AGY_TRUSTED_PROXIES` + CSRF origin check), while `recovery_auth.py` restricts `AGY_RECOVERY_PASSWORD` / `AGY_RECOVERY_PASSWORD_HASH` strictly to `AGY_RECOVERY_ALLOWED_IPS` (`403 RECOVERY_IP_NOT_ALLOWED` elsewhere).
 4. **Sliding Revisit Window, Studio TTL & Per-Chat Revocation**: Each `nxl_` lease enforces both its max lifetime (`1h/4h/8h/12h`) and sliding idle revisit window (`15m/30m/1h/2h`, refreshed atomically on `touch=True` via `fcntl.flock` + `os.replace()` at `0600`). `lock_bridge` revokes only the active chat's `nxl_` lease without disrupting concurrent chats, while **Lock All Leases** in Studio revokes all leases and web sessions immediately. `TTL_SECONDS` (`7200` default, `MIN_TTL_SECONDS = 300`) governs Studio Passkey/recovery cookie lifetime.
 
-### First-Frame Cookie Gate, Passkey-Only External DOM & Versioned Session Cache (`v4.9.4`)
+### First-Frame Cookie Gate, Passkey-Only External DOM & Versioned Session Cache (`v4.9.5`)
 
 To prevent an unauthenticated unlock modal from flashing over an already authenticated Passkey session—and to eliminate stale browser asset or telemetry caches across upgrades—HTML rendering and client boot operate as a coordinated pair:
 
 - **First-Frame Cookie Gate & Passkey-Only External DOM (`src/agy_nexus/web_routes.py` + `src/agy_nexus/passkey_store.py`)**: On every `GET` or `HEAD` for `/web` or `/web/v9`, `_resolve_html_boot_auth()` calls `authorize_web_request()`, `verify_web_session_cookie()`, `has_registered_passkeys()`, and `is_password_login_allowed()` in `< 1ms` per request. `apply_html_boot_gate()` injects `window.__AGY_BOOT_AUTH` (`unlocked`, `session_unlocked`, `has_passkeys`, `passkey_enabled`, `cookie_valid`, `password_allowed`) directly into the HTML `<head>`, pre-hides `#v9AuthOverlay` (`class="hidden" aria-hidden="true"`), and—when the client IP is outside `AGY_RECOVERY_ALLOWED_IPS`—strips the recovery password markup (`AGY_RECOVERY_PASSWORD_START..END`) via `_omit_password_login_html()` so external browsers receive a strictly **Passkey-only DOM**.
 - **Strict Non-Cacheable Document Headers**: `web_routes.py` pairs `_send_html_bytes()` with `merge_vary_headers()` so every rendered `/web` shell response carries `Cache-Control: no-store, no-cache, must-revalidate` and `Vary: Accept-Encoding, Cookie` (preventing shared proxy or browser caches from serving an unlocked shell or IP-gated recovery form across clients).
-- **Versioned Session Cache & Service Worker Bypass (`web/v9/v9_auth_boot.js`, `web/sw.js`)**: Client telemetry warm-paint caching uses `CACHE_PREFIX = "nexus_stats_cache_v4.9.4:"` (`CACHE_TTL_MS = 60000`, 60-second expiry). On boot, `purgeStaleStatsCaches()` deletes any legacy `nexus_stats_cache_*` keys, and `readWarmStats()` checks `isReloadNavigation()` so explicit browser reloads fetch fresh server telemetry. Simultaneously, `web/sw.js` (`CACHE_NAME = "agy-nexus-v4.9.4"`) enforces `isNetworkOnlyRequest()` across `NETWORK_ONLY_HTML_PATHS`, `mode === "navigate"`, `Accept: text/html`, and `/web/api/` so HTML documents and live API payloads always bypass the Service Worker cache.
+- **Versioned Session Cache & Service Worker Bypass (`web/v9/v9_auth_boot.js`, `web/sw.js`)**: Client telemetry warm-paint caching uses `CACHE_PREFIX = "nexus_stats_cache_v4.9.5:"` (`CACHE_TTL_MS = 60000`, 60-second expiry). On boot, `purgeStaleStatsCaches()` deletes any legacy `nexus_stats_cache_*` keys, and `readWarmStats()` checks `isReloadNavigation()` so explicit browser reloads fetch fresh server telemetry. Simultaneously, `web/sw.js` (`CACHE_NAME = "agy-nexus-v4.9.5"`) enforces `isNetworkOnlyRequest()` across `NETWORK_ONLY_HTML_PATHS`, `mode === "navigate"`, `Accept: text/html`, and `/web/api/` so HTML documents and live API payloads always bypass the Service Worker cache.
 
 ### Internal Workstation Doorway (`agy-praxis-mcp`) & `--stdio` Mode
 
@@ -188,9 +188,9 @@ Cloud MCP adapters enforce a strict `20 KB` ceiling on JSON-RPC responses—coun
 
 ## 5. Host Companion (`:8098`), Host Quota Poller, Notifications & Static Showcase
 
-### Host Companion (`:8098`) & 60s Host Quota Poller (`v4.9.4`)
+### Host Companion (`:8098`) & 60s Host Quota Poller (`v4.9.5`)
 
-When `ag-bridge-mcp` runs inside a Docker container, it cannot reach host loopback Language Server ports directly. `v4.9.4` pairs this container runtime with a continuous host-side poller and an authenticated RPC fallback:
+When `ag-bridge-mcp` runs inside a Docker container, it cannot reach host loopback Language Server ports directly. `v4.9.5` pairs this container runtime with a continuous host-side poller and an authenticated RPC fallback:
 
 1. **Background `agy-quota-poller` Thread (`host_bridge/agy_host_bridge.py`)**: On startup, `main()` invokes `start_quota_poller_thread()`, spawning an idempotent daemon thread (`agy-quota-poller`) that runs `run_quota_probe_once()` immediately and repeats every `AGY_QUOTA_POLL_SECONDS` (`60` seconds default, clamped `15–3600` seconds). Each live probe writes `0600` `live_quota_snapshot.json` and updates `quota_history_400d.json` inside `AGY_BG_DIR` (automatically migrating any legacy quota history file on first load, while `src/agy_nexus/quota_pacer_period.py` bridges pre-history telemetry across `MTD`/`QTD`/`YTD`/`Rolling` windows).
 2. **Authenticated `probe_quota` `/agentapi` RPC**: `POST /agentapi` with `{"action": "probe_quota"}` (or `"probe-quota"`) passes constant-time `X-Bridge-Token` and peer CIDR validation (`host_bridge/bridge_security.py`), executes `run_quota_probe_once()`, and returns the current live or cached snapshot with `Cache-Control: no-store`.

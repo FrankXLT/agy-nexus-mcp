@@ -223,7 +223,7 @@ def test_v491_first_frame_cookie_gate_and_vary_header(tmp_path: Path, monkeypatc
 
 
 def test_v491_versioned_cache_and_sw_isolation(tmp_path: Path) -> None:
-    """Verify v4.9.4 sessionStorage cache lifecycle, reload bypass, stale prefix purge, and sw.js network-only rules."""
+    """Verify v4.9.5 sessionStorage cache lifecycle, reload bypass, stale prefix purge, and sw.js network-only rules."""
     auth_boot_path = str(REPO_ROOT / "web" / "v9" / "v9_auth_boot.js")
     sw_path = str(REPO_ROOT / "web" / "sw.js")
     node_script = f"""
@@ -303,13 +303,13 @@ console.log(JSON.stringify({{
 }}));
 """
     out = _run_node_vm(node_script)
-    assert out["prefix"] == "nexus_stats_cache_v4.9.4:"
+    assert out["prefix"] == "nexus_stats_cache_v4.9.5:"
     assert out["staleV1After"] is False and out["staleV490After"] is False and out["unrelatedKept"] is True
     assert out["warmSteps"] == 42
     assert out["reloadBypass"] is None and out["reloadAllowedSteps"] == 42
     assert out["expiredRead"] is None and out["deletedOnExpire"] is True
     sw = out["swChecks"]
-    assert sw["cacheName"] == "agy-nexus-v4.9.4"
+    assert sw["cacheName"] == "agy-nexus-v4.9.5"
     assert all(sw[k] is True for k in ("webRoot", "webSlash", "webIdx", "webV9", "apiStats", "navMode", "docDest", "htmlAccept"))
     assert sw["staticAsset"] is False
 
@@ -435,20 +435,20 @@ def test_v494_no_ytd_trim_and_foldable_topbar_clean() -> None:
 
 
 def test_v491_book_style_docs_version_parity_and_copy_hygiene(tmp_path: Path) -> None:
-    """Verify 4.9.4 version parity across package/web artifacts and clean public copy hygiene across docs."""
-    assert __version__ == "4.9.4"
-    assert 'version = "4.9.4"' in (REPO_ROOT / "pyproject.toml").read_text(encoding="utf-8")
+    """Verify 4.9.5 version parity across package/web artifacts and clean public copy hygiene across docs."""
+    assert __version__ == "4.9.5"
+    assert 'version = "4.9.5"' in (REPO_ROOT / "pyproject.toml").read_text(encoding="utf-8")
 
     srv_json = json.loads((REPO_ROOT / "server.json").read_text(encoding="utf-8"))
-    assert srv_json["version"] == "4.9.4" and srv_json["packages"][0]["identifier"].endswith(":4.9.4")
-    assert (REPO_ROOT / "CHANGELOG.md").read_text(encoding="utf-8").splitlines()[6].startswith("## [4.9.4]")
-    assert 'CACHE_NAME = "agy-nexus-v4.9.4"' in (REPO_ROOT / "web" / "sw.js").read_text(encoding="utf-8")
+    assert srv_json["version"] == "4.9.5" and srv_json["packages"][0]["identifier"].endswith(":4.9.5")
+    assert (REPO_ROOT / "CHANGELOG.md").read_text(encoding="utf-8").splitlines()[6].startswith("## [4.9.5]")
+    assert 'CACHE_NAME = "agy-nexus-v4.9.5"' in (REPO_ROOT / "web" / "sw.js").read_text(encoding="utf-8")
     for html_rel in ("web/index.html", "web/v9/index.html"):
         html_txt = (REPO_ROOT / html_rel).read_text(encoding="utf-8")
-        assert "?v=4.9.4" in html_txt
-        assert '<span id="v9AboutInstalled">4.9.4</span>' in html_txt and '<span id="v9AboutLatest">4.9.4</span>' in html_txt
+        assert "?v=4.9.5" in html_txt
+        assert '<span id="v9AboutInstalled">4.9.5</span>' in html_txt and '<span id="v9AboutLatest">4.9.5</span>' in html_txt
     demo_txt = (REPO_ROOT / "web" / "demo_snapshot.js").read_text(encoding="utf-8")
-    assert 'version: "4.9.4"' in demo_txt and '"installed":"4.9.4"' in demo_txt
+    assert 'version: "4.9.5"' in demo_txt and '"installed":"4.9.5"' in demo_txt
 
     showcase_mod = _load_script_module("build_github_showcase_v494", "scripts/build_github_showcase.py")
     docs_mod = _load_script_module("site_docs_builder_v494", "scripts/site_docs_builder.py")
@@ -466,7 +466,7 @@ def test_v491_book_style_docs_version_parity_and_copy_hygiene(tmp_path: Path) ->
     (syn_repo / "README.md").write_text("Uses Book-Style Documentation, Flash 3.8, GPT-OSS 120B, and antigravity-chat-bus.\n", encoding="utf-8")
     assert len(showcase_mod.check_public_copy_hygiene(syn_out, syn_repo)) >= 4
 
-    docs_data = docs_mod.build_docs_data(REPO_ROOT, "4.9.4")
+    docs_data = docs_mod.build_docs_data(REPO_ROOT, "4.9.5")
     chapters_by_id = {ch["id"]: ch for ch in docs_data["chapters"]}
     assert chapters_by_id["doc-common-terms"]["title"] == "Common Terms"
     assert "Common Terms Translated" not in json.dumps(docs_data, ensure_ascii=False)

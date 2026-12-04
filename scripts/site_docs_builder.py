@@ -298,7 +298,12 @@ def markdown_to_html(
             while i < len(lines) and not _is_block_start(lines, i):
                 p_lines.append(lines[i].strip())
                 i += 1
-            out.append(f"<p>{_render_inline(chr(10).join(p_lines), source_rel)}</p>")
+            inline_html = _render_inline(chr(10).join(p_lines), source_rel)
+            if re.fullmatch(r"(?:\s*<a\b[^>]*><img\b[^>]*></a>(?:\s|<br\s*/?>)*)+", inline_html):
+                clean_badges = re.sub(r"<br\s*/?>", "", inline_html).strip()
+                out.append(f'<div class="docs-badge-strip">{clean_badges}</div>')
+            else:
+                out.append(f"<p>{inline_html}</p>")
     return "\n".join(out)
 
 
@@ -439,8 +444,8 @@ def _build_changelog_chapter(repo_root: Path, used_ids: set[str]) -> dict[str, A
     ]
     return _make_chapter(
         "changelog", "Changelog & Quiet UI Field Report", "Release & History",
-        "Full release history (v1.0.0 through v4.9.4) alongside the Quiet UI v9.3.0 visual grammar and production parity report.",
-        ["changelog", "v4.9.4", "quiet ui", "field report", "archive", "release notes"],
+        "Full release history (v1.0.0 through v4.9.5) alongside the Quiet UI v9.3.0 visual grammar and production parity report.",
+        ["changelog", "v4.9.5", "quiet ui", "field report", "archive", "release notes"],
         "\n<hr />\n".join(parts),
     )
 
@@ -453,7 +458,7 @@ def build_docs_data(repo_root: Path, version: str) -> dict[str, Any]:
         "oawTopbar", "btnContextSwitcher", "oawContextPopover", "btnViewSwitcher", "oawViewMenu",
         "btnGlobalSearch", "oawSearchDialog", "btnPillarSwitcher", "oawPillarPopover", "btnUserMenu",
         "oawUserPopover", "mainContent", "docsMobileSubbar", "docsCurrentChapterTitle",
-        "docsTocNav", "docsTocList", "docsArticleHost",
+        "docsSectionCrumb", "docsCurrentSectionTitle", "docsTocNav", "docsTocList", "docsArticleHost",
         "docsTocDialog", "docsTocDialogTitle", "docsTocModalNav", "docsTocModalList", "docsTocToggle",
         "docsSearchInput", "docsSearchClearBtn", "docsSearchStatus", "docsEmptyState", "docsEmptyQuery",
         "docsResetSearchBtn", "docsHeroMeta", "docsPager",

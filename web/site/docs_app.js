@@ -1,12 +1,7 @@
 /* SPDX-License-Identifier: Apache-2.0 */
 /* AGY-Nexus Public Docs — Shared Outline Rail, Mobile Sheet, Search & Copy Controls */
 (() => {
-  const QUICK_JUMPS = [
-    ["quickstart", "Quickstart"],
-    ["common-terms", "Common Terms"],
-    ["architecture", "Architecture"],
-    ["how-it-is-built", "How It Is Built"],
-  ];
+  const QUICK_JUMPS = [["quickstart", "Quickstart"], ["common-terms", "Common Terms"], ["architecture", "Architecture"], ["how-it-is-built", "How It Is Built"]];
   const RAIL_QUICK_JUMPS = [
     ...QUICK_JUMPS.map(([slug, label]) => ({ label, href: `#doc-${slug}`, jumpId: `doc-${slug}`, slug })),
     { label: "Live Studio Demo", href: "../demo/", jumpId: "", slug: "" },
@@ -71,10 +66,7 @@
       if (!box) { box = mk("div", "copy-box"); pre.parentNode.insertBefore(box, pre); box.appendChild(pre); }
       if (box.querySelector(".copy-btn")) continue;
       const btn = mk("button", "copy-btn", null, { type: "button", command: "--copy", commandfor: pre.id, "aria-label": "Copy code block" });
-      btn.append(
-        makeSvgIcon("icon-copy", [["path", { d: "M11 9h9a2 2 0 0 1 2 2v9a2 2 0 0 1-2 2h-9a2 2 0 0 1-2-2v-9a2 2 0 0 1 2-2Z" }], ["path", { d: "M5 15H4a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2h9a2 2 0 0 1 2 2v1" }]]),
-        makeSvgIcon("icon-check", [["polyline", { points: "20 6 9 17 4 12" }]]),
-      );
+      btn.append(makeSvgIcon("icon-copy", [["path", { d: "M11 9h9a2 2 0 0 1 2 2v9a2 2 0 0 1-2 2h-9a2 2 0 0 1-2-2v-9a2 2 0 0 1 2-2Z" }], ["path", { d: "M5 15H4a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2h9a2 2 0 0 1 2 2v1" }]]), makeSvgIcon("icon-check", [["polyline", { points: "20 6 9 17 4 12" }]]));
       const ctrl = mk("div", "copy-control");
       ctrl.append(btn, mk("span", "copy-tip", "", { role: "status" }));
       box.appendChild(ctrl);
@@ -103,11 +95,7 @@
     void button.offsetWidth;
     button.setAttribute(ok ? "data-copied" : "data-failed", "true");
     requestAnimationFrame(() => { if (tip) tip.textContent = msg; });
-    copyTimers.set(button, setTimeout(() => {
-      button.removeAttribute("data-copied");
-      button.removeAttribute("data-failed");
-      if (tip) tip.textContent = "";
-    }, 2000));
+    copyTimers.set(button, setTimeout(() => { button.removeAttribute("data-copied"); button.removeAttribute("data-failed"); if (tip) tip.textContent = ""; }, 2000));
   }
 
   async function runLocalCopy(button, targetEl) {
@@ -115,13 +103,8 @@
     const target = targetEl || byId(button.getAttribute("commandfor") || "");
     const text = String(target ? (target.matches("input, textarea") ? target.value : (target.innerText || target.textContent || "")) : "").trim();
     if (!text) { reportLocalCopy(button, false); return; }
-    try {
-      if (!navigator.clipboard?.writeText) throw new Error("Clipboard unavailable");
-      await navigator.clipboard.writeText(text);
-      reportLocalCopy(button, true);
-    } catch (_err) {
-      reportLocalCopy(button, false);
-    }
+    try { if (!navigator.clipboard?.writeText) throw new Error("Clipboard unavailable"); await navigator.clipboard.writeText(text); reportLocalCopy(button, true); }
+    catch (_err) { reportLocalCopy(button, false); }
   }
 
   function ensureCopyFallback() {
@@ -148,15 +131,14 @@
     emptyState.appendChild(row);
   }
 
-  function extractSubsections(prose) {
-    let headings = Array.from(prose.querySelectorAll("h2[id]"));
-    if (!headings.length) {
-      const h3s = Array.from(prose.querySelectorAll("h3[id]"));
-      if (h3s.length <= 6) headings = h3s;
-    }
-    return headings
-      .map((h) => ({ id: String(h.id || "").trim(), title: String(h.textContent || "").trim() }))
-      .filter((item) => item.id && item.title);
+  const readHeadings = (root, sel) => Array.from(root.querySelectorAll(sel))
+    .map((h) => ({ id: String(h.id || "").trim(), title: String(h.textContent || "").trim(), el: h }))
+    .filter((x) => x.id && x.title);
+
+  function extractSubsections(prose, h2Headings) {
+    if (h2Headings.length) return h2Headings;
+    const h3s = readHeadings(prose, "h3[id]");
+    return h3s.length <= 6 ? h3s : [];
   }
 
   function buildChapters(data, articleHost) {
@@ -191,9 +173,10 @@
       fragHost.appendChild(section);
 
       const plain = String(ch.plainText || prose.textContent || "");
+      const h2Headings = readHeadings(prose, "h2[id]");
       records.push({
         slug, anchorId, title, num: ch.num != null ? String(ch.num).trim() : "", group,
-        subsections: extractSubsections(prose), sectionEl: section,
+        h2Headings, subsections: extractSubsections(prose, h2Headings), sectionEl: section,
         haystack: `${title} ${group} ${summary} ${kw} ${plain} ${slug}`.toLowerCase(),
       });
     }
@@ -245,17 +228,63 @@
     return slugMatch ? { rec: slugMatch, el: slugMatch.sectionEl, targetId: slugMatch.anchorId } : null;
   }
 
+  function resolveSectionHeading(rec, targetId) {
+    const headings = rec?.h2Headings;
+    if (!rec || !targetId || targetId === rec.anchorId || !headings?.length) return null;
+    const direct = headings.find((h) => h.id === targetId);
+    if (direct) return direct;
+    const targetEl = byId(targetId);
+    if (!targetEl || (typeof rec.sectionEl?.contains === "function" && !rec.sectionEl.contains(targetEl))) return null;
+    if (typeof headings[0].el?.compareDocumentPosition === "function") {
+      for (let i = headings.length - 1; i >= 0; i -= 1) if (headings[i].el.compareDocumentPosition(targetEl) & 4) return headings[i];
+      return null;
+    }
+    let cur = null;
+    for (const n of Array.from(rec.sectionEl?.querySelectorAll?.("[id]") || [])) {
+      if (n === targetEl || n.id === targetId) return cur;
+      const hit = headings.find((h) => h.el === n || h.id === n.id);
+      if (hit) cur = hit;
+    }
+    return null;
+  }
+
+  function syncHeaderBreadcrumb(dom, activeRec, sub) {
+    const curEl = dom.currentChapterTitle || byId("docsCurrentChapterTitle");
+    const crumbEl = dom.sectionCrumbEl || byId("docsSectionCrumb");
+    const secEl = dom.currentSectionTitle || byId("docsCurrentSectionTitle");
+    const clearEl = (el, txt = "") => { if (el) { el.textContent = txt; el.removeAttribute("href"); el.removeAttribute("aria-current"); } };
+    if (!activeRec) { clearEl(curEl, "No matching guides"); if (crumbEl) crumbEl.hidden = true; clearEl(secEl); return; }
+    if (curEl) {
+      curEl.textContent = activeRec.num ? `${activeRec.num}. ${activeRec.title}` : activeRec.title;
+      curEl.setAttribute("href", `#${activeRec.anchorId}`);
+      if (sub) curEl.removeAttribute("aria-current"); else curEl.setAttribute("aria-current", "page");
+    }
+    if (crumbEl) crumbEl.hidden = !sub;
+    if (sub && secEl) { secEl.textContent = sub.title; secEl.setAttribute("href", `#${sub.id}`); secEl.setAttribute("aria-current", "location"); }
+    else clearEl(secEl);
+  }
+
+  function findScrollActiveTarget(visible) {
+    if (!visible.length || typeof visible[0].sectionEl?.getBoundingClientRect !== "function") return null;
+    const tb = byId("oawTopbar")?.getBoundingClientRect?.(), sb = byId("docsMobileSubbar")?.getBoundingClientRect?.();
+    const threshold = Math.max(88, Math.round(Math.max(tb?.bottom || 0, sb?.bottom || 0) + 24));
+    const lastAbove = (items, getEl, limit, init = null) => items.reduce((acc, it) => {
+      const el = getEl(it);
+      return typeof el?.getBoundingClientRect === "function" && el.getBoundingClientRect().top <= limit ? it : acc;
+    }, init);
+    const rec = lastAbove(visible, (r) => r.sectionEl, threshold + 28, visible[0]);
+    return { rec, h2: lastAbove(rec.h2Headings || [], (h) => h.el, threshold + 8, null) };
+  }
+
   function createStateController(dom, records) {
-    const state = { visible: records.slice(), activeSlug: records[0]?.slug || "", activeTargetId: records[0]?.anchorId || "", scrollLockUntil: 0 };
+    const state = { visible: records.slice(), activeSlug: records[0]?.slug || "", activeTargetId: records[0]?.anchorId || "", activeSectionId: "", activeSectionTitle: "", scrollLockUntil: 0 };
     const total = records.length;
 
-    function syncActiveUi(slug, targetId = "") {
-      const curTitleEl = dom.currentChapterTitle || byId("docsCurrentChapterTitle");
+    function syncActiveUi(slug, targetId = "", activeSub = undefined) {
       if (!state.visible.length) {
-        state.activeSlug = "";
-        state.activeTargetId = "";
+        Object.assign(state, { activeSlug: "", activeTargetId: "", activeSectionId: "", activeSectionTitle: "" });
         for (const link of dom.outlineLinks) link.removeAttribute("aria-current");
-        if (curTitleEl) curTitleEl.textContent = "No matching guides";
+        syncHeaderBreadcrumb(dom, null, null);
         dom.pagerEl.hidden = true;
         return;
       }
@@ -263,21 +292,31 @@
       const activeRec = state.visible[idx];
       state.activeSlug = activeRec.slug;
       state.activeTargetId = targetId || activeRec.anchorId;
+      const sub = activeSub === undefined ? resolveSectionHeading(activeRec, state.activeTargetId) : activeSub;
+      state.activeSectionId = sub ? sub.id : "";
+      state.activeSectionTitle = sub ? sub.title : "";
       for (const link of dom.outlineLinks) {
         if (link.dataset.railRole !== "quick" && link.dataset.docJump === state.activeTargetId && !activeRec.sectionEl.hidden) link.setAttribute("aria-current", "location");
         else link.removeAttribute("aria-current");
       }
-      if (curTitleEl) curTitleEl.textContent = activeRec.num ? `${activeRec.num}. ${activeRec.title}` : activeRec.title;
+      syncHeaderBreadcrumb(dom, activeRec, sub);
       dom.pagerEl.hidden = false;
-      dom.pagerEl.replaceChildren(
-        makePagerLink("prev", "Previous chapter", idx > 0 ? state.visible[idx - 1] : null),
-        makePagerLink("next", "Next chapter", idx < state.visible.length - 1 ? state.visible[idx + 1] : null),
-      );
+      dom.pagerEl.replaceChildren(makePagerLink("prev", "Previous chapter", idx > 0 ? state.visible[idx - 1] : null), makePagerLink("next", "Next chapter", idx < state.visible.length - 1 ? state.visible[idx + 1] : null));
+    }
+
+    function syncFromScroll() {
+      if (Date.now() < state.scrollLockUntil || !state.visible.length) return false;
+      const hit = findScrollActiveTarget(state.visible);
+      if (!hit) return false;
+      const nextTargetId = hit.h2 ? hit.h2.id : hit.rec.anchorId, nextSectionId = hit.h2 ? hit.h2.id : "";
+      const missingCurrent = dom.outlineLinks.length > 0 && !dom.outlineLinks.some((a) => a.getAttribute("aria-current") === "location");
+      if (hit.rec.slug === state.activeSlug && nextSectionId === state.activeSectionId && nextTargetId === state.activeTargetId && !missingCurrent) return false;
+      syncActiveUi(hit.rec.slug, nextTargetId, hit.h2);
+      return true;
     }
 
     function applyFilter(rawValue) {
-      const raw = String(rawValue || "");
-      const trimmed = raw.trim();
+      const raw = String(rawValue || ""), trimmed = raw.trim();
       const terms = trimmed ? trimmed.toLowerCase().split(/\s+/) : [];
       if (dom.clearBtn) dom.clearBtn.hidden = false;
       state.visible = [];
@@ -306,31 +345,24 @@
       if (!hit) return false;
       if (hit.rec.sectionEl.hidden) { if (dom.searchInput) dom.searchInput.value = ""; applyFilter(""); }
       state.scrollLockUntil = Date.now() + 550;
-      syncActiveUi(hit.rec.slug, hit.targetId);
+      syncActiveUi(hit.rec.slug, hit.targetId, hit.targetId === hit.rec.anchorId ? null : undefined);
       if (updateHash && location.hash !== `#${hit.targetId}`) history.replaceState(null, "", `#${hit.targetId}`);
       dom.closeTocDialog?.();
-      hit.el.scrollIntoView?.({ behavior: reducedMotionMql?.matches ? "auto" : "smooth", block: "start" });
-      if (moveFocus && typeof hit.el.focus === "function") {
-        if (!hit.el.hasAttribute("tabindex")) hit.el.setAttribute("tabindex", "-1");
-        hit.el.focus({ preventScroll: true });
-      }
+      hit.el.scrollIntoView?.({ behavior: (!updateHash && !moveFocus) || reducedMotionMql?.matches ? "auto" : "smooth", block: "start" });
+      if (moveFocus && typeof hit.el.focus === "function") { if (!hit.el.hasAttribute("tabindex")) hit.el.setAttribute("tabindex", "-1"); hit.el.focus({ preventScroll: true }); }
       return true;
     }
 
     const jumpToSlug = (rawSlug, updateHash = true, moveFocus = true) => {
       const clean = String(rawSlug || "").replace(/^#/, "").trim();
       if (!clean) return false;
-      const target = !String(rawSlug || "").startsWith("#") && !clean.startsWith("doc-") && records.some((r) => r.slug === clean)
-        ? `#doc-${clean}` : `#${clean}`;
+      const target = !String(rawSlug || "").startsWith("#") && !clean.startsWith("doc-") && records.some((r) => r.slug === clean) ? `#doc-${clean}` : `#${clean}`;
       return jumpToTarget(target, updateHash, moveFocus);
     };
 
-    function resetSearch(focusInput = false) {
-      if (dom.searchInput) { dom.searchInput.value = ""; if (focusInput) dom.searchInput.focus(); }
-      applyFilter("");
-    }
+    const resetSearch = (focusInput = false) => { if (dom.searchInput) { dom.searchInput.value = ""; if (focusInput) dom.searchInput.focus(); } applyFilter(""); };
 
-    return { state, syncActiveUi, applyFilter, jumpToSlug, jumpToTarget, resetSearch };
+    return { state, syncActiveUi, syncFromScroll, applyFilter, jumpToSlug, jumpToTarget, resetSearch };
   }
 
   function bindDialogSheet(dom) {
@@ -340,15 +372,10 @@
       if (tocToggle && tocNav) {
         tocNav.dataset.collapsible = "true";
         syncExpanded(false);
-        tocToggle.addEventListener("click", () => {
-          const open = !tocNav.classList.contains("is-open");
-          tocNav.classList.toggle("is-open", open);
-          syncExpanded(open);
-        });
+        tocToggle.addEventListener("click", () => { const open = !tocNav.classList.contains("is-open"); tocNav.classList.toggle("is-open", open); syncExpanded(open); });
       }
       return () => { if (tocToggle && tocNav && !desktopMql?.matches) { tocNav.classList.remove("is-open"); syncExpanded(false); } };
     }
-
     const isOpen = () => Boolean(tocDialog.open || tocDialog.hasAttribute("open"));
     const openDialog = () => {
       if (isOpen()) return;
@@ -363,21 +390,14 @@
       }
       syncExpanded(false);
     };
-
     syncExpanded(isOpen());
     if (tocToggle) tocToggle.addEventListener("click", () => (isOpen() ? closeDialog() : openDialog()));
     tocDialog.addEventListener("open", () => syncExpanded(true));
     tocDialog.addEventListener("close", () => { if ("returnValue" in tocDialog) tocDialog.returnValue = ""; syncExpanded(false); });
     tocDialog.addEventListener("toggle", (ev) => syncExpanded(ev.newState ? ev.newState === "open" : isOpen()));
-    tocDialog.addEventListener("click", (ev) => {
-      const origin = ev.target instanceof Element ? ev.target : ev.target?.parentElement;
-      if (origin?.closest("[data-close-dialog], a[href]")) closeDialog();
-    });
+    tocDialog.addEventListener("click", (ev) => { const o = ev.target instanceof Element ? ev.target : ev.target?.parentElement; if (o?.closest("[data-close-dialog], a[href]")) closeDialog(); });
     if (typeof HTMLDialogElement === "undefined" || !("closedBy" in HTMLDialogElement.prototype)) {
-      const outside = (ev) => {
-        const r = tocDialog.getBoundingClientRect();
-        return ev.clientX < r.left || ev.clientX > r.right || ev.clientY < r.top || ev.clientY > r.bottom;
-      };
+      const outside = (ev) => { const r = tocDialog.getBoundingClientRect(); return ev.clientX < r.left || ev.clientX > r.right || ev.clientY < r.top || ev.clientY > r.bottom; };
       let pressedOut = false;
       tocDialog.addEventListener("pointerdown", (ev) => { pressedOut = outside(ev); });
       tocDialog.addEventListener("pointerup", (ev) => { if (pressedOut && outside(ev)) closeDialog(); pressedOut = false; });
@@ -395,24 +415,16 @@
     ensureEmptyJumpActions(dom.emptyState, ctrl.resetSearch);
     if (dom.searchInput) {
       dom.searchInput.addEventListener("input", () => ctrl.applyFilter(dom.searchInput.value));
-      dom.searchInput.addEventListener("keydown", (ev) => {
-        if (ev.key === "Escape" && dom.searchInput.value) { ev.preventDefault(); ctrl.resetSearch(true); }
-      });
+      dom.searchInput.addEventListener("keydown", (ev) => { if (ev.key === "Escape" && dom.searchInput.value) { ev.preventDefault(); ctrl.resetSearch(true); } });
     }
     if (dom.clearBtn) dom.clearBtn.addEventListener("click", () => ctrl.resetSearch(true));
     function handleKey(ev) {
       if (ev.key === "Escape") {
-        if (dom.tocDialog?.open || dom.tocDialog?.hasAttribute?.("open") || dom.tocNav?.classList.contains("is-open")) {
-          ev.preventDefault();
-          dom.closeTocDialog?.();
-          dom.tocToggle?.focus?.();
-        }
+        if (dom.tocDialog?.open || dom.tocDialog?.hasAttribute?.("open") || dom.tocNav?.classList.contains("is-open")) { ev.preventDefault(); dom.closeTocDialog?.(); dom.tocToggle?.focus?.(); }
         return;
       }
-      if (ev.key !== "/" || window.AgyOawSearch) return;
-      if (!dom.searchInput || ev.defaultPrevented || ev.ctrlKey || ev.metaKey || ev.altKey || ev.shiftKey || ev.isComposing) return;
-      if (document.querySelector("dialog[open]")) return;
-      if (isEditableElement(document.activeElement) || (ev.target instanceof Element && isEditableElement(ev.target))) return;
+      if (ev.key !== "/" || window.AgyOawSearch || !dom.searchInput || ev.defaultPrevented || ev.ctrlKey || ev.metaKey || ev.altKey || ev.shiftKey || ev.isComposing) return;
+      if (document.querySelector("dialog[open]") || isEditableElement(document.activeElement) || (ev.target instanceof Element && isEditableElement(ev.target))) return;
       ev.preventDefault();
       dom.searchInput.focus();
     }
@@ -427,17 +439,15 @@
       const rawTarget = jumpEl.getAttribute("data-doc-jump") || jumpEl.getAttribute("data-docs-jump") || jumpEl.getAttribute("href") || "";
       if (resolveTarget(records, rawTarget)) { ev.preventDefault(); ctrl.jumpToTarget(rawTarget, true); }
     });
-    if ("IntersectionObserver" in window && records.length) {
-      const intersecting = new Set();
-      const observer = new IntersectionObserver((entries) => {
-        for (const entry of entries) (entry.isIntersecting ? intersecting.add(entry.target) : intersecting.delete(entry.target));
-        if (Date.now() < ctrl.state.scrollLockUntil || !ctrl.state.visible.length || !intersecting.size) return;
-        const hit = ctrl.state.visible.find((r) => intersecting.has(r.sectionEl));
-        if (!hit) return;
-        const hasCurrent = dom.outlineLinks.some((a) => a.getAttribute("aria-current") === "location");
-        if (hit.slug !== ctrl.state.activeSlug || !hasCurrent) ctrl.syncActiveUi(hit.slug, hit.anchorId);
-      }, { rootMargin: "-18% 0px -62% 0px", threshold: [0, 0.1] });
-      for (const rec of records) observer.observe(rec.sectionEl);
+    if (records.length) {
+      let scrollRaf = 0;
+      const onScrollOrResize = () => {
+        if (scrollRaf) return;
+        const raf = typeof window.requestAnimationFrame === "function" ? window.requestAnimationFrame : (fn) => setTimeout(fn, 16);
+        scrollRaf = raf(() => { scrollRaf = 0; ctrl.syncFromScroll(); });
+      };
+      window.addEventListener("scroll", onScrollOrResize, { passive: true });
+      window.addEventListener("resize", onScrollOrResize, { passive: true });
     }
     window.addEventListener("hashchange", () => { if (location.hash.length > 1 && resolveTarget(records, location.hash)) ctrl.jumpToTarget(location.hash, false); });
     window.addEventListener("v9-theme-changed", (ev) => { if (ev.detail?.theme) document.documentElement.dataset.docsTheme = ev.detail.theme; });
@@ -448,9 +458,7 @@
     const tocList = byId("docsTocList"), articleHost = byId("docsArticleHost");
     if (!tocList || !articleHost) return;
     const modalList = byId("docsTocModalList"), data = window.AGY_DOCS_DATA || { chapters: [] }, heroMeta = byId("docsHeroMeta");
-    if (heroMeta && (data.version || data.generatedAt)) {
-      heroMeta.textContent = [data.version ? `v${data.version}` : "", data.generatedAt ? `Updated ${data.generatedAt}` : ""].filter(Boolean).join(" · ");
-    }
+    if (heroMeta && (data.version || data.generatedAt)) heroMeta.textContent = [data.version ? `v${data.version}` : "", data.generatedAt ? `Updated ${data.generatedAt}` : ""].filter(Boolean).join(" · ");
     if (byId("docsVersion") && data.version) byId("docsVersion").textContent = String(data.version);
     if (byId("docsGeneratedAt") && data.generatedAt) byId("docsGeneratedAt").textContent = String(data.generatedAt);
 
@@ -461,7 +469,8 @@
       searchInput: byId("docsSearchInput"), clearBtn: byId("docsSearchClearBtn"), statusEl: byId("docsSearchStatus"),
       emptyState: byId("docsEmptyState"), emptyQuery: byId("docsEmptyQuery"), tocNav: byId("docsTocNav") || tocList.closest("nav"),
       tocToggle: byId("docsTocToggle") || byId("docsTocToggleBtn"), tocDialog: byId("docsTocDialog"),
-      currentChapterTitle: byId("docsCurrentChapterTitle"), pagerEl, outlineLinks,
+      currentChapterTitle: byId("docsCurrentChapterTitle"), sectionCrumbEl: byId("docsSectionCrumb"),
+      currentSectionTitle: byId("docsCurrentSectionTitle"), pagerEl, outlineLinks,
     };
     if (dom.clearBtn) dom.clearBtn.hidden = false;
     dom.closeTocDialog = bindDialogSheet(dom);
@@ -470,8 +479,8 @@
     ctrl.applyFilter(dom.searchInput ? dom.searchInput.value : "");
     if (location.hash.length > 1 && resolveTarget(records, location.hash)) ctrl.jumpToTarget(location.hash, false, false);
     window.AgyDocsApp = {
-      applyFilter: ctrl.applyFilter, jumpToSlug: ctrl.jumpToSlug,
-      getState: () => ({ activeSlug: ctrl.state.activeSlug, activeTargetId: ctrl.state.activeTargetId, total: records.length, visible: ctrl.state.visible.length }),
+      applyFilter: ctrl.applyFilter, jumpToSlug: ctrl.jumpToSlug, syncFromScroll: ctrl.syncFromScroll,
+      getState: () => ({ activeSlug: ctrl.state.activeSlug, activeTargetId: ctrl.state.activeTargetId, activeSectionId: ctrl.state.activeSectionId, activeSectionTitle: ctrl.state.activeSectionTitle, total: records.length, visible: ctrl.state.visible.length }),
     };
   }
 

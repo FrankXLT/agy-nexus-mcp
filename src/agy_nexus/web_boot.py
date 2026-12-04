@@ -12,7 +12,7 @@ import anyio
 from agy_nexus import __version__, code_health, release_poller
 from agy_nexus.error_telemetry import CACHE_VERSION as ERROR_CACHE_VERSION, CANCELED_CATEGORY, CATEGORY_KEYS, build_error_summary
 from agy_nexus.hygiene import resolve_source_repo_root
-from agy_nexus.ls_quota_probe import probe_or_read_quota_snapshot
+from agy_nexus.ls_quota_probe import probe_or_read_quota_snapshot, read_quota_snapshot
 from agy_nexus.model_pricing import get_model_specs_map
 from agy_nexus.quota_history import build_pacer_response, build_quota_bins_response
 from agy_nexus.stats_aggregator import load_db_conversations
@@ -367,9 +367,8 @@ def build_boot_summary_payload(
 ) -> dict[str, Any]:
     """Assemble fast (<8 KB / <250 ms, non-blocking) Boot Summary payload for /web/api/boot and /web/api/stats/summary."""
     from agy_nexus.config import AGY_BG_DIR, AGY_DATA_DIR
-
     eff_data, eff_bg = (Path(data_dir) if data_dir is not None else AGY_DATA_DIR), (Path(bg_dir) if bg_dir is not None else AGY_BG_DIR)
-    quota_src = (warm_bundle.get("quota_and_pools") or {}) if isinstance(warm_bundle, dict) else probe_or_read_quota_snapshot(eff_bg, write_if_live=True)
+    quota_src = (warm_bundle.get("quota_and_pools") or {}) if isinstance(warm_bundle, dict) else (snap_q if ((snap_q := read_quota_snapshot(eff_bg)).get("is_fresh") and snap_q.get("state") == "LIVE" and snap_q.get("snapshot_age_seconds") is not None and int(snap_q["snapshot_age_seconds"]) <= 60) else probe_or_read_quota_snapshot(eff_bg, write_if_live=True))
     kpis_summary, err_summary = _read_fast_kpis_and_errors(eff_bg, warm_bundle, quota_src=quota_src if isinstance(quota_src, dict) else {})
     quota_summary = _extract_quota_summary(quota_src if isinstance(quota_src, dict) else {})
     active_model, version_info = _build_active_model_meta(eff_data, warm_bundle), _read_local_release_info(eff_bg, warm_bundle)

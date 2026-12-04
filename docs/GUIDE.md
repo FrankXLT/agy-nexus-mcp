@@ -1,4 +1,4 @@
-# AGY-Nexus MCP User Guide (v4.9.4)
+# AGY-Nexus MCP User Guide (v4.9.5)
 
 ## Chapter 1 — Checking In & Steering Work Away from Your Desk
 
@@ -57,15 +57,15 @@ Open `/web` (or `/web?demo=1` for a safe offline preview) to monitor live quota,
 
 ### Studio Views (`docs/assets/`)
 
-![AGY-Nexus v4.9.4 Analytics View — Pool Split, Live Quota & Burndown, Efficiency & Rework, Caliper Share Bars & Activity Heatmap](assets/dashboard-desktop.png)
+![AGY-Nexus v4.9.5 Analytics View — Pool Split, Live Quota & Burndown, Efficiency & Rework, Caliper Share Bars & Activity Heatmap](assets/dashboard-desktop.png)
 
-![AGY-Nexus v4.9.4 2-Pane Workspace Explorer — Recency Project Rail, Editorial Reader & Capture Gallery](assets/workspace-desktop.png)
+![AGY-Nexus v4.9.5 2-Pane Workspace Explorer — Recency Project Rail, Editorial Reader & Capture Gallery](assets/workspace-desktop.png)
 
 <details>
 <summary><strong>Mobile Studio Views (<code>390px</code> Analytics &amp; 2-Pane Workspace)</strong></summary>
 
-![AGY-Nexus v4.9.4 Mobile Analytics View](assets/dashboard-mobile.png)
-![AGY-Nexus v4.9.4 Mobile Workspace View](assets/workspace-mobile.png)
+![AGY-Nexus v4.9.5 Mobile Analytics View](assets/dashboard-mobile.png)
+![AGY-Nexus v4.9.5 Mobile Workspace View](assets/workspace-mobile.png)
 
 </details>
 
@@ -109,20 +109,20 @@ Long conversations accumulate stale diffs and superseded tool output, which lowe
    ```
 3. **Run local `--stdio` or inspect pool routing with `quota-router.sh`**:
    ```bash
-   docker run -i --rm ghcr.io/frankxlt/agy-nexus-mcp:4.9.4 --stdio
+   docker run -i --rm ghcr.io/frankxlt/agy-nexus-mcp:4.9.5 --stdio
    ~/.local/bin/quota-router.sh status
    ~/.local/bin/quota-router.sh route hydrogen-surgeon json
    ```
    `quota-router.sh status` summarizes active pool cooldowns and remaining weekly headroom, while `route <role> json` returns the recommended target model for that role in machine-readable JSON before you dispatch a wave.
 
 <details>
-<summary>Sample Terminal &amp; ASCII Telemetry Views (<code>v4.9.4</code>)</summary>
+<summary>Sample Terminal &amp; ASCII Telemetry Views (<code>v4.9.5</code>)</summary>
 
 #### 1. Copy-Ready 76-Column Session Hierarchy (`get_session_tree`)
 
 ```text
 ╔══════════════════════════════════════════════════════════════════════════╗
-║ AGY-NEXUS v4.9.4 // PROJECT -> CHAT -> SESSION ID HIERARCHY (COPY-READY) ║
+║ AGY-NEXUS v4.9.5 // PROJECT -> CHAT -> SESSION ID HIERARCHY (COPY-READY) ║
 ╠══════════════════════════════════════════════════════════════════════════╣
 ║ SLOTS: 3 | STAGED: 0 | IN-WORK: 3 | PINNED: 24 | TTL: 119.5m             ║
 ║ 3-2-1 BACKUP: a83e7f8 (SYNCED ✓ · 23763.1 KB · 2h ago)                   ║
@@ -152,7 +152,7 @@ Long conversations accumulate stale diffs and superseded tool output, which lowe
 
 ```text
 ════════════════════════════════════════╤═══════════════════════════════
-AGY-NEXUS v4.9.4 // 91d (Dec 2 ◄── Sep  ┆ Up to Date (v4.9.4)           
+AGY-NEXUS v4.9.5 // 91d (Dec 2 ◄── Sep  ┆ Up to Date (v4.9.5)           
 ════════════════════════════════════════╪═══════════════════════════════
 GOOGLE 20x :  90.4% [████████┼█] HEALTHY┆ 0x 429s | Ultra-20x (T:>=90%) 
 PARTNER 1x :   9.6% [░┼░░░░░░░░] OK     ┆ 88.0% Wk Left | Lim <=14.3%/d 
@@ -173,7 +173,7 @@ Sonnet 5.5  [█░░░░░░░░░░░░░]  8.2%   8,232   1.4B   
 
 ```text
 ════════════════════════════════════════
-AGY-NEXUS v4.9.4 // 91d (Dec 2 ◄── Sep  
+AGY-NEXUS v4.9.5 // 91d (Dec 2 ◄── Sep  
 ════════════════════════════════════════
 G-20x:  90% [████████┼█] OK | 0x 429s
 P-1x :  10% [░┼░░░░░░░░] OK | 88% WkLft
@@ -192,7 +192,7 @@ Health: Poly 4371s | 110/110 <=500L | up
 | :--- | :--- | :--- | :--- |
 | Steering IDE from Gemini Web/Mobile | **Nexus Server** (`/{PATH_SECRET}/mcp`) | `PATH_SECRET` + per-chat `nxl_` `1:1:1` lease (`read_only` / `read_handoff`) | Port `8765`; pairs with `127.0.0.1:8098` **Agy Launcher**; never auto-mints leases on handoffs. |
 | IDE subagents, outlines, visual QA & API planning | **Praxis IDE Tools** (`/praxis/{PRAXIS_MCP_TOKEN}/mcp`) | Local token + private-IP/no-proxy check (`403` on public headers) | `polyglot_*`, handoffs, **Relay**, `praxis_cloud_review`, `praxis_visual_audit`, `praxis_cloud_plan`. |
-| Local MCP client / Docker CLI | `ghcr.io/frankxlt/agy-nexus-mcp:4.9.4 --stdio` | `nxl_` per-chat lease for private tools | Zero `stdout` noise; safe catalog tools work immediately. |
+| Local MCP client / Docker CLI | `ghcr.io/frankxlt/agy-nexus-mcp:4.9.5 --stdio` | `nxl_` per-chat lease for private tools | Zero `stdout` noise; safe catalog tools work immediately. |
 | Telemetry, budgets, workspace & alerts | `/web` Studio (or `/web?demo=1` / `./demo/`) | WebAuthn Passkeys (`HttpOnly; SameSite=Strict` cookie; Passkey-only external DOM; optional IP-gated recovery) + signed 7-day media | **Analytics**, **2-Pane Workspace**, **Relay**, **Four-Tab Settings**. |
 
 | Variable | Default / Format | Purpose |
