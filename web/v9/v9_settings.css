@@ -157,8 +157,8 @@
     outline: 2px solid var(--v9-accent-focus, var(--accent-primary)); outline-offset: 2px;
   }
 
-  /* Inline 3-Column Quota Budget USD Inputs & Saved Pill */
-  .v9-settings-budget-grid { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 0.55rem; }
+  /* Inline 2-Column Quota Budget USD Inputs & Saved Pill */
+  .v9-settings-budget-grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 0.55rem; }
   .v9-settings-budget-field {
     display: flex; flex-direction: column; gap: 0.25rem; min-inline-size: 0;
     font-size: var(--ts-xs); font-weight: 600; color: var(--text-secondary);

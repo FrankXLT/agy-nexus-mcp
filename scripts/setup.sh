@@ -141,7 +141,7 @@ TS_UTC="$(date -u +"%Y-%m-%dT%H:%M:%SZ")"
 (
   umask 077
   cat > "${ENV_FILE}" << EOF
-# ag-bridge-mcp runtime configuration & secrets (v4.9.3)
+# ag-bridge-mcp runtime configuration & secrets (v4.9.4)
 # Generated: ${TS_UTC}
 # Gemini Connected Apps URL: ${FULL_URL}
 

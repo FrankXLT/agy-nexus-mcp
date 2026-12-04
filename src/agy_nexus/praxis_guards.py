@@ -194,8 +194,8 @@ def build_wave_complete_receipt(
         from agy_nexus.stats_budget_views import safe_gemini_api_budget
         bs = safe_gemini_api_budget()
         if bs.get("configured") and isinstance(bs.get("windows"), dict):
-            w7 = bs["windows"].get("7d") or bs["windows"].get("28d") or {}
-            rem = w7.get("remaining_usd")
+            w7 = bs["windows"].get("7d") or {}
+            rem = w7.get("headroom_usd") if w7.get("headroom_usd") is not None else w7.get("remaining_usd")
             api_str = f"${float(rem):.2f} remaining" if isinstance(rem, (int, float)) else str(bs.get("state") or "Configured")
     except Exception:
         pass

@@ -1,4 +1,4 @@
-# AGY-Nexus MCP User Guide (v4.9.3)
+# AGY-Nexus MCP User Guide (v4.9.4)
 
 ## Chapter 1 — Checking In & Steering Work Away from Your Desk
 
@@ -33,7 +33,7 @@ Open `/web` (or `/web?demo=1` for a safe offline preview) to monitor live quota,
   At the top of **Analytics**, **Steps** and **Tokens & Est. $** summarize cumulative volume, while `Pool Split` isolates your routing balance from reset timers. It shows single-line **Gemini vs. Partner** percentages alongside `5h` (`▾ 5h`) and `7d` (`△ 7d`) splits and your plan target (`90/10` on `Ultra 20x`, `75/25` on `Ultra 5x`).  
   *What to do when it shifts:* If your recent split drifts noticeably away from target, steer the next couple of tasks to the under-used pool so neither weekly allowance stalls early.
 - **`Live Quota & Burndown` (`5-Hour` & `7-Day` Pacers)**  
-  Fed every `60s` by the host quota poller, these pacers stay synchronized with remote Launch Cards and show `LIVE` for active Language Server readings, `100% Standby` when a cycle is full or idle, or `DEMO` in preview mode. Expected-pace markers turn red below `20%`, and footer pool bars can be soloed from the keyboard or used to launch `Use in IDE` cards.  
+  Fed every `60s` by the host quota poller, these period-aware `5h` and `7d` pacers stay synchronized across **MTD / QTD / YTD / Rolling** timeframes and with remote Launch Cards—bridging up to 400 days of quota history alongside `LIVE` Language Server readings, `100% Standby` when a cycle is full or idle, or `DEMO` in preview mode. Both **Gemini API Budget** windows (`5h` and `7d`) synchronize directly to the **Gemini IDE Pool** reset clocks so rolling API headroom resets in lockstep with your IDE cycles. Expected-pace markers turn red below `20%`, and compact, bar-free clickable legend rows let you solo or toggle pools from the keyboard or launch `Use in IDE` cards.  
   *What to do when it shifts:* When a `5-Hour` or `7-Day` pacer turns red below `20%`, pause non-urgent IDE waves, shift closeout reviews onto the **Gemini API Budget**, or fail over eligible work to the healthier pool.
 - **`Efficiency & Rework` (4-Tile Card)**  
   Sitting directly beneath `Live Quota & Burndown` and above the **Activity Heatmap**, this 4-tile card tracks `First-Pass Clean %`, `Edits per File`, `Read KB per Edit`, and `Code Survival %` (`Tool Success %`).  
@@ -53,19 +53,19 @@ Open `/web` (or `/web?demo=1` for a safe offline preview) to monitor live quota,
   - `Appearance`: Switch between `4` Quiet UI palettes.
   - `Security`: Register or sign in with one-tap **WebAuthn Passkeys** (`HttpOnly; SameSite=Strict` cookies), configure **1h/4h/8h/12h** max durations and **15m/30m/1h/2h** idle revisit defaults, inspect or revoke `1:1:1` `nxl_` leases, and click **Lock All Leases**. (From unapproved external IPs, `/web` renders a **Passkey-only DOM**; optional `AGY_RECOVERY_PASSWORD` login is permitted strictly from `AGY_RECOVERY_ALLOWED_IPS`.)
   - `Notifications`: Configure the topbar **Bell**, live browser alerts, Web Push subscriptions, and HMAC-SHA256 webhooks.
-  - `Budget & System`: Adjust rolling API budget caps and inspect host bridge diagnostics. (**About & Help** closes via its header `Close` button or `Escape`.)
+  - `Budget & System`: Adjust `5h`/`7d` API budget caps (synced to Google Pool reset clocks) and inspect host bridge diagnostics. (**About & Help** closes via its header `Close` button or `Escape`.)
 
 ### Studio Views (`docs/assets/`)
 
-![AGY-Nexus v4.9.3 Analytics View — Pool Split, Live Quota & Burndown, Efficiency & Rework, Caliper Share Bars & Activity Heatmap](assets/dashboard-desktop.png)
+![AGY-Nexus v4.9.4 Analytics View — Pool Split, Live Quota & Burndown, Efficiency & Rework, Caliper Share Bars & Activity Heatmap](assets/dashboard-desktop.png)
 
-![AGY-Nexus v4.9.3 2-Pane Workspace Explorer — Recency Project Rail, Editorial Reader & Capture Gallery](assets/workspace-desktop.png)
+![AGY-Nexus v4.9.4 2-Pane Workspace Explorer — Recency Project Rail, Editorial Reader & Capture Gallery](assets/workspace-desktop.png)
 
 <details>
 <summary><strong>Mobile Studio Views (<code>390px</code> Analytics &amp; 2-Pane Workspace)</strong></summary>
 
-![AGY-Nexus v4.9.3 Mobile Analytics View](assets/dashboard-mobile.png)
-![AGY-Nexus v4.9.3 Mobile Workspace View](assets/workspace-mobile.png)
+![AGY-Nexus v4.9.4 Mobile Analytics View](assets/dashboard-mobile.png)
+![AGY-Nexus v4.9.4 Mobile Workspace View](assets/workspace-mobile.png)
 
 </details>
 
@@ -77,7 +77,7 @@ Sustainable throughput comes from treating your three capacity pools as compleme
 
 - **Gemini IDE Pool (`Carbon 4`, `Neon 4`, `Hydrogen 4`)** — Your primary interactive lane inside Antigravity for architecture, complex UI/state work, and everyday multi-file implementation.
 - **Partner IDE Pool (`Claude Opus / Sonnet`)** — Your secondary lane for strike-2 debugging escalations, cross-family security audits, and failover relief when weekly Gemini headroom tightens.
-- **Gemini API Budget (`$5` `5h` / `$20` `7d` / `$70` `28d` defaults)** — Your zero-IDE-cost lane for single-shot, read-only `praxis_cloud_review`, `praxis_visual_audit` (`1–6` PNG/WebP captures), and `praxis_cloud_plan` (`<= 12` files).
+- **Gemini API Budget (`$5` `5h` / `$20` `7d` defaults, synced to Google Pool reset clocks)** — Your zero-IDE-cost lane for single-shot, read-only `praxis_cloud_review`, `praxis_visual_audit` (`1–6` PNG/WebP captures), and `praxis_cloud_plan` (`<= 12` files).
 
 ### Why Duty Separation Prevents Echo Chambers
 
@@ -109,20 +109,20 @@ Long conversations accumulate stale diffs and superseded tool output, which lowe
    ```
 3. **Run local `--stdio` or inspect pool routing with `quota-router.sh`**:
    ```bash
-   docker run -i --rm ghcr.io/frankxlt/agy-nexus-mcp:4.9.3 --stdio
+   docker run -i --rm ghcr.io/frankxlt/agy-nexus-mcp:4.9.4 --stdio
    ~/.local/bin/quota-router.sh status
    ~/.local/bin/quota-router.sh route hydrogen-surgeon json
    ```
    `quota-router.sh status` summarizes active pool cooldowns and remaining weekly headroom, while `route <role> json` returns the recommended target model for that role in machine-readable JSON before you dispatch a wave.
 
 <details>
-<summary>Sample Terminal &amp; ASCII Telemetry Views (<code>v4.9.3</code>)</summary>
+<summary>Sample Terminal &amp; ASCII Telemetry Views (<code>v4.9.4</code>)</summary>
 
 #### 1. Copy-Ready 76-Column Session Hierarchy (`get_session_tree`)
 
 ```text
 ╔══════════════════════════════════════════════════════════════════════════╗
-║ AGY-NEXUS v4.9.3 // PROJECT -> CHAT -> SESSION ID HIERARCHY (COPY-READY) ║
+║ AGY-NEXUS v4.9.4 // PROJECT -> CHAT -> SESSION ID HIERARCHY (COPY-READY) ║
 ╠══════════════════════════════════════════════════════════════════════════╣
 ║ SLOTS: 3 | STAGED: 0 | IN-WORK: 3 | PINNED: 24 | TTL: 119.5m             ║
 ║ 3-2-1 BACKUP: a83e7f8 (SYNCED ✓ · 23763.1 KB · 2h ago)                   ║
@@ -152,11 +152,11 @@ Long conversations accumulate stale diffs and superseded tool output, which lowe
 
 ```text
 ════════════════════════════════════════╤═══════════════════════════════
-AGY-NEXUS v4.9.3 // 91d (Dec 2 ◄── Sep  ┆ Up to Date (v4.9.3)           
+AGY-NEXUS v4.9.4 // 91d (Dec 2 ◄── Sep  ┆ Up to Date (v4.9.4)           
 ════════════════════════════════════════╪═══════════════════════════════
 GOOGLE 20x :  90.4% [████████┼█] HEALTHY┆ 0x 429s | Ultra-20x (T:>=90%) 
 PARTNER 1x :   9.6% [░┼░░░░░░░░] OK     ┆ 88.0% Wk Left | Lim <=14.3%/d 
-API BUDGET :  $0.42/$5 (5h) · $1.10/$20 ┆ $1.10/$70 (28d) | Ready >=$1  
+API BUDGET :  $0.42/$5(5h) $1.10/$20(7d)┆ Ready >=$1 · Synced Reset     
 STEPS/TOOLS: 396,327s | 222,779t | 301c ┆ 6,953 s/act-d | 4,355 s/cal-d 
 TOKEN BURN : ~20.6B | $5,402.87         ┆ 361.1M/d | $94.79/d (1783r)   
 MCP WIRE   : 95% <20KB (avg 10.1/189.7KB┆ 151 req (423k tok) | Web+Praxi
@@ -173,7 +173,7 @@ Sonnet 5.5  [█░░░░░░░░░░░░░]  8.2%   8,232   1.4B   
 
 ```text
 ════════════════════════════════════════
-AGY-NEXUS v4.9.3 // 91d (Dec 2 ◄── Sep  
+AGY-NEXUS v4.9.4 // 91d (Dec 2 ◄── Sep  
 ════════════════════════════════════════
 G-20x:  90% [████████┼█] OK | 0x 429s
 P-1x :  10% [░┼░░░░░░░░] OK | 88% WkLft
@@ -192,7 +192,7 @@ Health: Poly 4371s | 110/110 <=500L | up
 | :--- | :--- | :--- | :--- |
 | Steering IDE from Gemini Web/Mobile | **Nexus Server** (`/{PATH_SECRET}/mcp`) | `PATH_SECRET` + per-chat `nxl_` `1:1:1` lease (`read_only` / `read_handoff`) | Port `8765`; pairs with `127.0.0.1:8098` **Agy Launcher**; never auto-mints leases on handoffs. |
 | IDE subagents, outlines, visual QA & API planning | **Praxis IDE Tools** (`/praxis/{PRAXIS_MCP_TOKEN}/mcp`) | Local token + private-IP/no-proxy check (`403` on public headers) | `polyglot_*`, handoffs, **Relay**, `praxis_cloud_review`, `praxis_visual_audit`, `praxis_cloud_plan`. |
-| Local MCP client / Docker CLI | `ghcr.io/frankxlt/agy-nexus-mcp:4.9.3 --stdio` | `nxl_` per-chat lease for private tools | Zero `stdout` noise; safe catalog tools work immediately. |
+| Local MCP client / Docker CLI | `ghcr.io/frankxlt/agy-nexus-mcp:4.9.4 --stdio` | `nxl_` per-chat lease for private tools | Zero `stdout` noise; safe catalog tools work immediately. |
 | Telemetry, budgets, workspace & alerts | `/web` Studio (or `/web?demo=1` / `./demo/`) | WebAuthn Passkeys (`HttpOnly; SameSite=Strict` cookie; Passkey-only external DOM; optional IP-gated recovery) + signed 7-day media | **Analytics**, **2-Pane Workspace**, **Relay**, **Four-Tab Settings**. |
 
 | Variable | Default / Format | Purpose |

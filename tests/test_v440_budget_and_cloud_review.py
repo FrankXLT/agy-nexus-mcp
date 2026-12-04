@@ -28,7 +28,8 @@ def test_defaults_and_not_configured(bg, monkeypatch):
     monkeypatch.delenv("GEMINI_API_KEY")
     st = gb.get_budget_status()
     assert st["state"] == "Not Configured" and st["configured"] is False
-    assert [st["windows"][k]["limit_usd"] for k in ("5h", "7d", "28d")] == [5.0, 20.0, 70.0]
+    assert [st["windows"][k]["limit_usd"] for k in ("5h", "7d")] == [5.0, 20.0]
+    assert "28d" not in st["windows"]
     assert gb.api_budget_ok() is False
     assert json.loads(cr.run_cloud_review())["status"] == "UNCONFIGURED"
 
@@ -51,7 +52,7 @@ def test_settle_spend_uses_price_book_and_isolated_file(bg):
         "prompt_tokens": 100_000, "cached_tokens": 20_000, "output_tokens": 2_000, "thinking_tokens": 3_000})
     assert micros > 0
     st = gb.get_budget_status()
-    assert st["windows"]["28d"]["spent_usd"] == pytest.approx(micros / 1e6, abs=0.01)
+    assert st["windows"]["7d"]["spent_usd"] == pytest.approx(micros / 1e6, abs=0.01)
     p = bg / gb.LEDGER_NAME
     assert stat.S_IMODE(p.stat().st_mode) == 0o600
     assert json.loads(p.read_text())["holds"] == []
@@ -66,10 +67,17 @@ def test_old_entries_fall_out_of_window(bg):
     assert w["5h"]["spent_usd"] == 1.0 and w["7d"]["spent_usd"] == 4.0
 
 
-@pytest.mark.parametrize("bad", [{"1h": 1}, {"5h": -1}, {"5h": "abc"}, {"5h": True}, {"5h": 1e9}, {}])
+@pytest.mark.parametrize("bad", [{"1h": 1}, {"5h": -1}, {"5h": "abc"}, {"5h": True}, {"5h": 1e9}, {}, {"28d": 70.0}])
 def test_set_limits_rejects_invalid(bg, bad):
     with pytest.raises(ValueError):
         gb.set_limits(bad)
+
+
+def test_set_limits_ignores_legacy_28d(bg):
+    gb.set_limits({"5h": 5.0, "7d": 20.0, "28d": 70.0})
+    st = gb.get_budget_status()
+    assert set(st["windows"]) == {"5h", "7d"}
+    assert [st["windows"][k]["limit_usd"] for k in ("5h", "7d")] == [5.0, 20.0]
 
 
 def test_model_escalation_and_prompt_cap():

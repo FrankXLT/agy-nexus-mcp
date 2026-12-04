@@ -406,9 +406,12 @@ async def _send_boot_json(send: Any, req_headers: list[tuple[bytes, bytes]], sta
     await send({"type": "http.response.body", "body": b"" if method == "HEAD" else body_out})
 
 
-async def handle_quota_pacer_request(req_headers: list[tuple[bytes, bytes]], bg_dir: Path, send: Any, method: str = "GET") -> bool:
+async def handle_quota_pacer_request(req_headers: list[tuple[bytes, bytes]], bg_dir: Path, send: Any, method: str = "GET", raw_qs: str = "") -> bool:
     """Handle /web/api/quota/pacer returning active pace curves, ideal curve, and closed cycles."""
-    payload = await anyio.to_thread.run_sync(lambda: {"ok": True, **build_pacer_response(bg_dir, snapshot=probe_or_read_quota_snapshot(bg_dir, write_if_live=True))})
+    qs = {k: v[0].strip() for k, v in urllib.parse.parse_qs(raw_qs, keep_blank_values=True).items() if v} if raw_qs else {}
+    period, timeframe, mode, anchor_date = qs.get("period") or "current_month", qs.get("timeframe") or "", qs.get("horizon_mode") or qs.get("mode") or "", qs.get("anchor_date") or ""
+    offset = max(-120, min(120, int(m.group(0)))) if (m := re.fullmatch(r"[+-]?[0-9]+", qs.get("offset") or "")) else 0
+    payload = await anyio.to_thread.run_sync(lambda: {"ok": True, **build_pacer_response(bg_dir, snapshot=probe_or_read_quota_snapshot(bg_dir, write_if_live=True), period=period, timeframe=timeframe, horizon_mode=mode, offset=offset, anchor_date=anchor_date)})
     await _send_boot_json(send, req_headers, 200, payload, method=method)
     return True
 

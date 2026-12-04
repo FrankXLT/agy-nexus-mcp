@@ -20,17 +20,22 @@
   const getDoc = () => (typeof document !== "undefined" ? document : (winRef.document || gRef.document || null));
   const esc = (s) => (V9.escHtml ? V9.escHtml(s) : String(s ?? "")
     .replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;").replace(/"/g, "&quot;").replace(/'/g, "&#39;"));
-  const clampPct = (v) => (Number.isFinite(Number(v)) ? Math.round(Math.max(0, Math.min(100, Number(v))) * 100) / 100 : 0);
+  const getPM = () => winRef.AgyV9?.PacerMath || winRef.V9?.PacerMath || V9.PacerMath || null;
+  const pmCall = (fnName, fallback) => (...args) => {
+    const pm = getPM();
+    if (pm && typeof pm[fnName] === "function") return pm[fnName](...args);
+    return typeof fallback === "function" ? fallback(...args) : undefined;
+  };
+  const clampPct = pmCall("clampPct", (v) => (Number.isFinite(Number(v)) ? Math.round(Math.max(0, Math.min(100, Number(v))) * 100) / 100 : 0));
   const fmtPct = (v) => clampPct(v).toFixed(1);
-  const normPool = (p, id, lbl) => (/claude|partner|anthropic|gpt|openai/i.test(`${p || ""} ${id || ""} ${lbl || ""}`) ? "claude" : "google");
-
-  const numOrNull = (v) => (typeof v === "number" ? (Number.isFinite(v) ? v : null) : (typeof v === "string" && v.trim() !== "" && Number.isFinite(Number(v)) ? Number(v) : null));
+  const normPool = pmCall("normPool", (p, id, lbl) => (/claude|partner|anthropic|gpt|openai/i.test(`${p || ""} ${id || ""} ${lbl || ""}`) ? "claude" : "google"));
+  const numOrNull = pmCall("numOrNull", (v) => (typeof v === "number" ? (Number.isFinite(v) ? v : null) : (typeof v === "string" && v.trim() !== "" && Number.isFinite(Number(v)) ? Number(v) : null)));
   function cssVar(name, fallback) {
     if (V9.cssVar) return V9.cssVar(name, fallback);
     try { const d = getDoc(), val = d?.documentElement && typeof getComputedStyle === "function" ? getComputedStyle(d.documentElement).getPropertyValue(name).trim() : ""; if (val) return val; } catch (_e) {}
     return fallback;
   }
-  const normalizeWindowFilter = (win) => { const low = String(win || "all").trim().toLowerCase(); return low === "5h" ? "5h" : (/^(7d|wk|weekly)$/.test(low) ? "7d" : "all"); };
+  const normalizeWindowFilter = pmCall("normalizeWindowFilter", (win) => { const low = String(win || "all").trim().toLowerCase(); return low === "5h" ? "5h" : (/^(7d|wk|weekly)$/.test(low) ? "7d" : "all"); });
   function detectTheme(doc) {
     const raw = doc?.documentElement?.getAttribute ? String(doc.documentElement.getAttribute("data-theme") || "").trim().toLowerCase() : "";
     if (THEMES[raw]) return raw;
@@ -53,211 +58,44 @@
       danger: cssVar("--status-danger", cssVar("--v9-alert-brick", dark ? "#F87171" : "#B91C1C")),
     };
   }
-  function normalizePoolFilter(pf) {
+  const normalizePoolFilter = pmCall("normalizePoolFilter", (pf) => {
     if (!pf || pf === "all") return { google: true, partner: true, api: true };
     if (typeof pf === "string") {
       const k = pf.trim().toLowerCase();
       return k === "google" ? { google: true, partner: false, api: false } : (k === "partner" || k === "claude" ? { google: false, partner: true, api: false } : (k === "api" ? { google: false, partner: false, api: true } : { google: true, partner: true, api: true }));
     }
-    if (Array.isArray(pf) || pf instanceof Set) {
-      const items = Array.from(pf).map((x) => String(x || "").toLowerCase());
-      return items.includes("all") ? { google: true, partner: true, api: true } : { google: items.includes("google"), partner: items.includes("partner") || items.includes("claude"), api: items.includes("api") };
-    }
     return typeof pf === "object" ? { google: Boolean(pf.google), partner: Boolean(pf.partner ?? pf.claude), api: Boolean(pf.api) } : { google: true, partner: true, api: true };
-  }
-
-  function resolveBucketElapsedPct(bk, defaultWinSec) {
-    if (!bk || typeof bk !== "object") return 0;
-    const el = numOrNull(bk.elapsed_pct);
-    if (el !== null) return clampPct(el);
-    if (bk.has_active_reset && bk.reset_time) {
-      const rtMs = Date.parse(String(bk.reset_time)), winSec = Math.max(1, Number(bk.window_seconds || defaultWinSec));
-      if (Number.isFinite(rtMs)) return clampPct(((winSec - Math.max(0, Math.min(winSec, (rtMs - Date.now()) / 1000))) / winSec) * 100);
-    }
-    return 0;
-  }
-
-  function sanitizeCurvePairs(rawPts, meta) {
-    if (!Array.isArray(rawPts)) return [];
-    const pairs = [];
-    rawPts.forEach((pt, idx) => {
-      if (Array.isArray(pt) && pt.length >= 2) {
-        const x = numOrNull(pt[0]), y = numOrNull(pt[1]);
-        if (x !== null && y !== null) pairs.push([clampPct(x), clampPct(y), idx, false]);
-        return;
-      }
-      if (!pt || typeof pt !== "object") return;
-      const x = numOrNull(pt.elapsed_pct);
-      const y = numOrNull(pt.remaining_pct !== undefined ? pt.remaining_pct : (pt.used_pct != null ? 100 - pt.used_pct : null));
-      if (x === null || y === null) return;
-      const tsMs = pt.ts ? Date.parse(String(pt.ts)) : NaN;
-      pairs.push([clampPct(x), clampPct(y), Number.isFinite(tsMs) ? tsMs : idx, Boolean(pt.is_backfilled)]);
-    });
-    pairs.sort((a, b) => (a[0] !== b[0] ? a[0] - b[0] : a[2] - b[2]));
-    const pts = pairs.map(([x, y]) => [x, y]);
-    if (meta?.keepOrigin || pts.length < 2) return pts;
-    const anyBf = Boolean(meta?.backfilled) || pairs.some((p) => p[3]);
-    let leadEnd = 0;
-    while (!anyBf && leadEnd + 1 < pts.length && pts[leadEnd][1] >= 99.95 && pts[leadEnd + 1][1] >= 99.95) leadEnd += 1;
-    const trimmed = leadEnd > 0 && (pts[leadEnd][0] - pts[0][0]) > 5 ? pts.slice(leadEnd) : pts;
-    const isEarly = meta?.earlyRefill === true || meta?.early_refill_detected === true;
-    if (isEarly && trimmed.length >= 2 && trimmed[0][0] <= 0.5 && trimmed[0][1] >= 99.9 && trimmed[1][0] > 5 && trimmed[1][1] < 99.5) {
-      return trimmed.slice(1);
-    }
-    return trimmed;
-  }
-
-  function resolvePacerBucket(winKey, poolKey, pacerDoc, bundle) {
-    const normWin = normalizeWindowFilter(winKey) === "7d" ? "7d" : "5h", normPk = poolKey === "partner" || poolKey === "claude" ? "claude" : "google";
-    const bid = `${normPk}_${normWin === "7d" ? "weekly" : "5h"}`, qp = bundle?.quota_and_pools || {};
-    const rawBk = qp.pools?.[normPk]?.[normWin === "7d" ? "bucket_weekly" : "bucket_5h"] || null;
-    const isPastGrace = (rst) => { const ms = rst != null && rst !== "" ? Date.parse(String(rst)) : NaN; return Number.isFinite(ms) && (ms + 60000) <= Date.now(); };
-    const rollExpired = (b) => (!b || b.standby === true || b.cycle_state === "STANDBY" || !isPastGrace(b.reset_time ?? b.resetTime)) ? b : { id: b.id || bid, label: b.label || (normPk === "google" ? `Gemini ${normWin}` : `Partner ${normWin}`), pool: b.pool || normPk, window: b.window || normWin, cycle_state: "STANDBY", standby: true, cold_start: false, early_refill_detected: false, sample_count: 0, reset_time: null, elapsed_pct: 0, remaining_pct: 100, active_pace_pct_per_day: null, active_curve: [], ideal_curve: b.ideal_curve || [{ elapsed_pct: 0, remaining_pct: 100 }, { elapsed_pct: 100, remaining_pct: 0 }] };
-    const fromDoc = pacerDoc?.buckets?.[bid] || (Array.isArray(pacerDoc?.windows?.[normWin]) ? pacerDoc.windows[normWin].find((b) => b && (b.id === bid || normPool(b.pool, b.id, b.label) === normPk)) : null);
-    if (fromDoc && typeof fromDoc === "object") return rollExpired(fromDoc.reset_time == null && rawBk?.reset_time && !isPastGrace(rawBk.reset_time) ? Object.assign({ reset_time: rawBk.reset_time }, fromDoc) : fromDoc);
-    const ps = qp.pacer_summary?.buckets?.[bid] || null, bdWin = qp.burndown?.windows?.[normWin];
-    const bdEntry = Array.isArray(bdWin) ? bdWin.find((e) => e && (e.id === `${normPk}_${normWin}` || normPool(e.pool, e.id, e.label) === normPk)) : null;
-    if (!ps && !rawBk && !bdEntry) return null;
-    const rawRem = numOrNull(ps?.remaining_pct ?? rawBk?.remaining_pct ?? bdEntry?.remaining_pct);
-    const rem = rawRem !== null ? clampPct(rawRem) : (numOrNull(rawBk?.used_pct) !== null ? clampPct(100 - numOrNull(rawBk.used_pct)) : null);
-    const el = numOrNull(ps?.elapsed_pct) ?? (rawBk ? resolveBucketElapsedPct(rawBk, normWin === "7d" ? 604800 : 18000) : numOrNull(bdEntry?.elapsed_pct) ?? 0);
-    const standby = ps ? ps.cycle_state === "STANDBY" : (!rawBk?.has_active_reset && rem !== null && rem >= 99.9);
-    const curve = standby ? [] : (Array.isArray(bdEntry?.points) && bdEntry.points.length ? bdEntry.points : (rem !== null ? (el > 0.5 && el <= 5 && rem < 99.9 ? [{ elapsed_pct: 0, remaining_pct: 100 }, { elapsed_pct: el, remaining_pct: rem }] : [{ elapsed_pct: el, remaining_pct: rem }]) : []));
-    const coldStart = ps ? ps.cycle_state === "COLD_START" : (!standby && curve.length < 2);
-    return rollExpired({
-      id: bid, label: normPk === "google" ? `Gemini ${normWin}` : `Partner ${normWin}`, pool: normPk, window: normWin,
-      cycle_state: standby ? "STANDBY" : (coldStart ? "COLD_START" : (curve.length ? "ACTIVE" : "EMPTY")),
-      standby, cold_start: coldStart, early_refill_detected: Boolean(ps?.early_refill_detected || rawBk?.early_refill_detected),
-      sample_count: ps?.sample_count ?? curve.length, reset_time: rawBk?.reset_time || ps?.reset_time || bdEntry?.reset_time || null,
-      elapsed_pct: clampPct(el), remaining_pct: rem, active_pace_pct_per_day: numOrNull(ps?.active_pace_pct_per_day),
-      active_curve: curve, ideal_curve: [{ elapsed_pct: 0, remaining_pct: 100 }, { elapsed_pct: 100, remaining_pct: 0 }],
-    });
-  }
-  function observeSlopePerPct(activePts) {
-    const [curX, curY] = activePts[activePts.length - 1];
-    if (activePts.length >= 2) { const [fX, fY] = activePts[0]; return (curX - fX) >= 0.05 ? Math.max(0, (fY - curY) / (curX - fX)) : 0; }
-    return (curX > 0.5 && curY < 99.95) ? (100 - curY) / curX : 0;
-  }
-  function projectCurveTail(activePts, pacePctPerDay, winHours, opts) {
-    if (!activePts.length) return { projPts: [], expPct: null, exhaustX: null, exhaustHours: null };
-    const [curX, curY] = activePts[activePts.length - 1], wHrs = Math.max(1, Number(winHours || 5)), pDay = numOrNull(pacePctPerDay);
-    const elapsedHours = (curX / 100) * wHrs, obsSlopePerPct = observeSlopePerPct(activePts);
-    let slope = pDay !== null && pDay >= 0 ? (pDay * (wHrs / 24)) / 100 : obsSlopePerPct;
-    if (wHrs >= 100 && elapsedHours < 36.0) {
-      const dRem = activePts.length >= 2 ? Math.max(0, activePts[0][1] - curY) : Math.max(0, 100 - curY), dHrs = activePts.length >= 2 ? ((curX - activePts[0][0]) / 100) * wHrs : elapsedHours;
-      const obsHr = dRem / Math.max(dHrs, 36.0), baseDay = pDay !== null && pDay >= 0 ? (opts?.calibrated ? pDay : Math.min(pDay, 14.3)) : null;
-      const avgHr = baseDay !== null ? (baseDay / 24) : Math.min(obsHr * 0.25, 14.3 / 24), blendW = Math.max(0, Math.min(1, elapsedHours / 36.0));
-      slope = (blendW * obsHr + (1 - blendW) * avgHr) * (wHrs / 100);
-    }
-    if (curX >= 99.95) return { projPts: [], expPct: curY, exhaustX: curY <= 0.05 ? curX : null, exhaustHours: curY <= 0.05 ? 0 : null };
-    if (slope <= 0.0005) return { projPts: [[curX, curY], [100, curY]], expPct: curY, exhaustX: null, exhaustHours: null };
-    const rawEnd = curY - slope * (100 - curX);
-    if (rawEnd < 0) { const exhaustX = clampPct(Math.min(100, Math.max(curX, curX + curY / slope))); return { projPts: [[curX, curY], [exhaustX, 0]], expPct: 0, exhaustX, exhaustHours: Math.max(0, ((exhaustX - curX) / 100) * wHrs) }; }
-    const expPct = clampPct(rawEnd);
-    return { projPts: [[curX, curY], [100, expPct]], expPct, exhaustX: null, exhaustHours: null };
-  }
-  function computeApiPacerModel(winKey, bundle) {
-    const b = bundle?.gemini_api_budget, configured = Boolean(b && b.configured !== false && b.state !== "Not Configured");
-    const wb = configured ? b?.windows?.[winKey] : null, limitUsd = numOrNull(wb?.limit_usd);
-    if (!configured || !wb || limitUsd === null || limitUsd <= 0) {
-      return { poolKey: "api", label: "Gemini API", state: configured ? "EMPTY" : "UNCONFIGURED", activePts: [], avgPts: [], projPts: [], curRem: null, actPct: null, expPct: null, exhaustX: null, exhaustHours: null, earlyRefill: false, hasData: false, elapsedPct: 0, limitUsd: limitUsd || 0, spentUsd: 0, headroomUsd: 0 };
-    }
-    const spentUsd = Math.max(0, numOrNull(wb.spent_usd) ?? Math.max(0, limitUsd - (numOrNull(wb.headroom_usd) ?? limitUsd)));
-    const curRem = clampPct(Math.max(0, 100 * (1 - spentUsd / limitUsd))), elPct = numOrNull(wb.elapsed_pct) !== null ? clampPct(wb.elapsed_pct) : 100, rawPts = [];
-    (Array.isArray(wb.series) ? wb.series : []).forEach((pt) => {
-      if (Array.isArray(pt) && pt.length >= 2) { const x = numOrNull(pt[0]), y = numOrNull(pt[1]); if (x !== null && y !== null && clampPct(x) <= elPct + 0.05) rawPts.push([clampPct(x), clampPct(y)]); }
-      else if (pt && typeof pt === "object") { const x = numOrNull(pt.elapsed_pct), yP = numOrNull(pt.remaining_pct), yU = numOrNull(pt.remaining_usd), y = yP !== null ? clampPct(yP) : (yU !== null ? clampPct((yU / limitUsd) * 100) : null); if (x !== null && y !== null && clampPct(x) <= elPct + 0.05) rawPts.push([clampPct(x), y]); }
-    });
-    rawPts.sort((a, b) => a[0] - b[0]);
-    const pts = [];
-    rawPts.forEach(([x, y]) => { if (pts.length && Math.abs(pts[pts.length - 1][0] - x) <= 0.01) pts[pts.length - 1][1] = Math.min(pts[pts.length - 1][1], y); else pts.push([x, y]); });
-    if (!pts.length || pts[0][0] > 0.05 || pts[0][1] < 99.9) pts.unshift([0, 100]);
-    let prevY = 100;
-    const activePts = pts.map(([x, y]) => { prevY = Math.min(prevY, y); return [x, prevY]; });
-    const last = activePts[activePts.length - 1], endY = Math.min(prevY, curRem);
-    if (elPct > last[0] + 0.05 || (activePts.length === 1 && endY < last[1] - 0.05)) activePts.push([elPct, endY]);
-    else if (elPct >= last[0] - 0.05 && activePts.length > 1) activePts[activePts.length - 1] = [elPct, endY];
-    const finalRem = activePts[activePts.length - 1][1];
-    const proj = elPct < 99.95 && elPct > 0.5 && finalRem < 100 ? projectCurveTail(activePts, null, winKey === "7d" ? 168 : 5) : { projPts: [], expPct: finalRem, exhaustX: finalRem <= 0.05 ? elPct : null, exhaustHours: null };
-    return {
-      poolKey: "api", label: "Gemini API", state: "ACTIVE", activePts, avgPts: [], projPts: proj.projPts, curRem, actPct: curRem, expPct: proj.expPct,
-      exhaustX: proj.exhaustX, exhaustHours: proj.exhaustHours, earlyRefill: false, hasData: true, elapsedPct: elPct, limitUsd, spentUsd, headroomUsd: Math.max(0, limitUsd - spentUsd),
-    };
-  }
-  function computeIdePacerModel(winKey, poolKey, pacerDoc, bundle) {
-    const label = poolKey === "google" ? "Google Pool" : "Partner Pool", winHours = winKey === "7d" ? 168 : 5, bkt = resolvePacerBucket(winKey, poolKey, pacerDoc, bundle);
-    if (!bkt) return { poolKey, label, state: "EMPTY", isStandby: false, activePts: [], avgPts: [], projPts: [], curRem: null, actPct: null, expPct: null, exhaustX: null, exhaustHours: null, earlyRefill: false, hasData: false, elapsedPct: 0, resetTime: null, sampleCount: 0 };
-    const earlyRefill = Boolean(bkt.early_refill_detected), activePts = sanitizeCurvePairs(bkt.active_curve, { earlyRefill, backfilled: Boolean(bkt.backfilled) });
-    const rawRem = activePts.length ? activePts[activePts.length - 1][1] : numOrNull(bkt.remaining_pct);
-    const isStandby = Boolean(bkt.standby === true || bkt.cycle_state === "STANDBY" || (rawRem !== null && rawRem >= 99.95 && bkt.cycle_state === "STANDBY"));
-    const rstRaw = bkt.reset_time ?? bkt.resetTime, rstMs = rstRaw != null && rstRaw !== "" ? Date.parse(String(rstRaw)) : NaN;
-    const isExpired = !isStandby && Number.isFinite(rstMs) && (rstMs + 60000) <= Date.now();
-    if (isStandby || isExpired) {
-      return {
-        poolKey, label, state: "STANDBY", isStandby: true, standbyLabel: "Standby · 100%", activePts: [[0, 100], [100, 100]], avgPts: [], projPts: [],
-        curRem: 100, actPct: 100, expPct: 100, exhaustX: null, exhaustHours: null, earlyRefill: false, hasData: true, elapsedPct: 0, resetTime: null, sampleCount: isExpired ? 0 : (bkt.sample_count ?? 0),
-      };
-    }
-    const isCold = Boolean(bkt.cold_start === true || bkt.cycle_state === "COLD_START" || (activePts.length < 2 && bkt.remaining_pct != null));
-    const elPct = activePts.length ? activePts[activePts.length - 1][0] : clampPct(bkt.elapsed_pct ?? 0);
-    const isEmpty = activePts.length === 0 && rawRem === null, rawPace = numOrNull(bkt.active_pace_pct_per_day);
-    const closedPaces = Array.isArray(bkt.closed_cycles) ? bkt.closed_cycles.map((c) => numOrNull(c?.active_pace_pct_per_day)).filter((v) => v !== null && v >= 0) : [];
-    const histPace = closedPaces.length ? closedPaces.reduce((a, b) => a + b, 0) / closedPaces.length : null, early7d = winHours >= 100 && ((elPct / 100) * winHours) < 36.0;
-    const pace = early7d ? (histPace !== null ? histPace : (rawPace !== null && rawPace >= 0 ? Math.min(rawPace, 14.3) : null)) : rawPace;
-    let avgPts = [];
-    if (pace !== null && pace >= 0) avgPts = [[0, 100], [100, clampPct(100 - pace * (winHours / 24))]];
-    else if (!isEmpty && Array.isArray(bkt.ideal_curve) && bkt.ideal_curve.length >= 2) avgPts = sanitizeCurvePairs(bkt.ideal_curve, { keepOrigin: true });
-    const proj = activePts.length ? projectCurveTail(activePts, pace, winHours, { calibrated: histPace !== null }) : { projPts: [], expPct: null, exhaustX: null, exhaustHours: null };
-    const curRem = rawRem !== null ? clampPct(rawRem) : null;
-    return {
-      poolKey, label, state: isEmpty ? "EMPTY" : (isCold ? "COLD_START" : "ACTIVE"), isStandby: false, activePts, avgPts, projPts: proj.projPts,
-      curRem, actPct: curRem, expPct: proj.expPct, exhaustX: proj.exhaustX, exhaustHours: proj.exhaustHours, earlyRefill, hasData: activePts.length > 0 || avgPts.length > 0,
-      elapsedPct: elPct, resetTime: bkt.reset_time || null, sampleCount: bkt.sample_count ?? activePts.length,
-    };
-  }
-
-  function formatExhaustDuration(hours) {
-    if (hours === null || !Number.isFinite(hours)) return "";
-    if (hours <= 0.02) return "0% now";
-    const totMin = Math.max(1, Math.round(hours * 60)), hr = Math.floor(totMin / 60), min = totMin % 60, days = Math.floor(hr / 24);
-    return days >= 1 ? `0% in ${days}d ${hr % 24}h` : (hr >= 1 ? `0% in ${hr}h ${min}m` : `0% in ${totMin}m`);
-  }
-
-  function fmtMetricValue(val, metric) {
-    const n = Number.isFinite(Number(val)) ? Math.max(0, Number(val)) : 0, pfx = n > 0 ? "~" : "";
-    if (metric === "cost") return `${pfx}${V9.fmtUsd ? V9.fmtUsd(n) : `$${n.toFixed(2)}`}`;
-    const numStr = V9.fmtNum ? V9.fmtNum(Math.round(n)) : Math.round(n).toLocaleString("en-US");
-    return `${pfx}${numStr} ${metric === "tokens" ? "tok" : "steps"}`;
-  }
-
-  function computeWindowProjection(winKey, pacerDoc, bundle, metric, poolFilter) {
-    const normWin = normalizeWindowFilter(winKey) === "7d" ? "7d" : "5h", filter = normalizePoolFilter(poolFilter);
+  });
+  const resolveBucketElapsedPct = pmCall("resolveBucketElapsedPct", () => 0);
+  const sanitizeCurvePairs = pmCall("sanitizeCurvePairs", () => []);
+  const resolvePacerBucket = pmCall("resolvePacerBucket", () => null);
+  const projectCurveTail = pmCall("projectCurveTail", () => ({ projPts: [], expPct: null, exhaustX: null, exhaustHours: null }));
+  const buildAvgCurvePts = pmCall("buildAvgCurvePts", () => []);
+  const computeApiPacerModel = pmCall("computeApiPacerModel", () => ({
+    poolKey: "api", label: "Gemini API", state: "UNCONFIGURED", activePts: [], avgPts: [], projPts: [],
+    curRem: null, actPct: null, expPct: null, exhaustX: null, exhaustHours: null, earlyRefill: false, hasData: false,
+    elapsedPct: 0, limitUsd: 0, spentUsd: 0, headroomUsd: 0, resetTime: null, clockMode: "rolling_fallback",
+  }));
+  const computeIdePacerModel = pmCall("computeIdePacerModel", (_w, poolKey) => ({
+    poolKey, label: poolKey === "google" ? "Google Pool" : "Partner Pool", state: "EMPTY", isStandby: false,
+    activePts: [], avgPts: [], projPts: [], curRem: null, actPct: null, expPct: null, exhaustX: null, exhaustHours: null,
+    earlyRefill: false, hasData: false, elapsedPct: 0, resetTime: null, sampleCount: 0,
+  }));
+  const formatExhaustDuration = pmCall("formatExhaustDuration", () => "");
+  const fmtMetricValue = pmCall("fmtMetricValue", (_v, m) => (m === "cost" ? "$0.00" : (m === "tokens" ? "0 tok" : "0 steps")));
+  const computeWindowProjection = pmCall("computeWindowProjection", (winKey, _p, _b, metric) => {
+    const normWin = normalizeWindowFilter(winKey) === "7d" ? "7d" : "5h";
     const mKey = metric === "cost" ? "cost" : (metric === "tokens" ? "tokens" : "steps");
-    const metricLabel = mKey === "cost" ? "$ Cost" : (mKey === "tokens" ? "Tokens" : "Steps");
-    const gM = computeIdePacerModel(normWin, "google", pacerDoc, bundle), pM = computeIdePacerModel(normWin, "partner", pacerDoc, bundle), aM = computeApiPacerModel(normWin, bundle);
-    const cands = [filter.google ? gM : null, filter.partner ? pM : null].filter((m) => m && m.expPct !== null && m.state !== "STANDBY" && m.state !== "EMPTY");
-    if (filter.api && aM.hasData && aM.expPct !== null && !cands.length) cands.push(aM);
-    cands.sort((a, b) => a.expPct - b.expPct);
-    const ex = cands.filter((m) => m.exhaustHours !== null).sort((a, b) => a.exhaustHours - b.exhaustHours);
-    const expPct = cands.length ? cands[0].expPct : (((filter.google && gM.state === "STANDBY") || (filter.partner && pM.state === "STANDBY")) ? 100 : null);
-    const exhaustHours = ex.length ? ex[0].exhaustHours : null;
-    const pools = bundle?.quota_and_pools?.pools || {}, burnField = normWin === "7d" ? "burn_7d" : "burn_5h", prop = mKey === "cost" ? "cost_usd" : (mKey === "tokens" ? "tokens" : "steps");
-    let curVal = 0, projVal = 0;
-    [[filter.google, pools.google?.[burnField], gM], [filter.partner, pools.claude?.[burnField], pM]].forEach(([on, burn, mod]) => {
-      if (!on || !burn) return;
-      const v = Math.max(0, numOrNull(burn[prop]) ?? 0);
-      curVal += v; projVal += v * (mod.elapsedPct >= 5 && mod.elapsedPct < 100 ? 100 / mod.elapsedPct : 1);
-    });
-    if (filter.api && mKey === "cost" && aM.hasData) {
-      curVal += aM.spentUsd; projVal += aM.elapsedPct >= 5 && aM.elapsedPct < 100 ? aM.spentUsd * (100 / aM.elapsedPct) : aM.spentUsd;
-    }
     return {
-      winKey: normWin, expPct, exhaustHours, exhaustInLabel: formatExhaustDuration(exhaustHours), metric: mKey, metricLabel,
-      metricValueFmt: fmtMetricValue(projVal, mKey), currentMetricValue: curVal, projectedMetricValue: projVal,
-      states: { google: gM.state, partner: pM.state, api: aM.state, earlyRefill: Boolean((filter.google && gM.earlyRefill) || (filter.partner && pM.earlyRefill)), hasActiveData: Boolean((filter.google && gM.hasData) || (filter.partner && pM.hasData) || (filter.api && aM.hasData)) },
-      pools: { google: gM, partner: pM, api: aM },
+      winKey: normWin, expPct: null, exhaustHours: null, exhaustInLabel: "", metric: mKey,
+      metricLabel: mKey === "cost" ? "$ Cost" : (mKey === "tokens" ? "Tokens" : "Steps"),
+      metricValueFmt: mKey === "cost" ? "$0.00" : (mKey === "tokens" ? "0 tok" : "0 steps"),
+      currentMetricValue: 0, projectedMetricValue: 0,
+      states: { google: "EMPTY", partner: "EMPTY", api: "UNCONFIGURED", earlyRefill: false, hasActiveData: false },
+      pools: { google: {}, partner: {}, api: {} },
     };
-  }
+  });
+  const splitProjPointsAt20 = pmCall("splitProjPointsAt20", () => ({ abovePts: [], belowPts: [] }));
 
   function buildPacerAxis(isX, winKey, t, narrow) {
     const name = isX ? (winKey === "7d" ? "Elapsed (0d .. 7d)" : "Elapsed (0h .. 5h)") : "Remaining %";
@@ -273,28 +111,13 @@
     };
   }
 
-  function splitProjPointsAt20(projPts) {
-    if (!Array.isArray(projPts) || projPts.length < 2) return { abovePts: [], belowPts: [] };
-    if (projPts[0][1] <= 20) return { abovePts: [], belowPts: projPts.slice() };
-    const abovePts = [projPts[0]], belowPts = [];
-    for (let i = 1; i < projPts.length; i++) {
-      const [x0, y0] = projPts[i - 1], [x1, y1] = projPts[i];
-      if (!belowPts.length && y0 > 20 && y1 < 20) {
-        const x20 = clampPct(x0 + ((y0 - 20) / (y0 - y1)) * (x1 - x0));
-        abovePts.push([x20, 20]); belowPts.push([x20, 20], [x1, y1]);
-      } else if (!belowPts.length && y0 === 20 && y1 < 20) belowPts.push([x0, y0], [x1, y1]);
-      else if (belowPts.length) belowPts.push([x1, y1]);
-      else abovePts.push([x1, y1]);
-    }
-    return { abovePts: abovePts.length >= 2 ? abovePts : [], belowPts: belowPts.length >= 2 ? belowPts : [] };
-  }
-
   function pushPacerPoolSeries(series, mod, color, t, winKey, flatRank) {
+    if (!mod) return;
     const isSb = Boolean(mod.isStandby || mod.state === "STANDBY"), rank = Number.isInteger(flatRank) ? flatRank : -1;
     const mapPts = (pts, kind) => pts.map(([x, y]) => ({ value: [x, y], meta: { label: mod.label, kind, isStandby: isSb && kind === "Standby · 100%", x, y } }));
     const halo = t.cardBg || t.surface, danger = t.danger || (t.dark ? "#F87171" : "#B91C1C");
-    if (mod.avgPts.length >= 2) series.push({ id: `${mod.poolKey}_${winKey}_avg`, name: `${mod.label} Active Avg`, type: "line", symbol: "none", lineStyle: { color, width: 1.4, type: "dotted", opacity: 0.45 }, z: 1, data: mapPts(mod.avgPts, "Active-Period Avg") });
-    if (mod.projPts.length >= 2) {
+    if (Array.isArray(mod.avgPts) && mod.avgPts.length >= 2) series.push({ id: `${mod.poolKey}_${winKey}_avg`, name: `${mod.label} Active Avg`, type: "line", symbol: "none", lineStyle: { color, width: 1.4, type: "dotted", opacity: 0.45 }, z: 1, data: mapPts(mod.avgPts, "Active-Period Avg") });
+    if (Array.isArray(mod.projPts) && mod.projPts.length >= 2) {
       const { abovePts, belowPts } = splitProjPointsAt20(mod.projPts);
       if (abovePts.length >= 2) series.push({ id: `${mod.poolKey}_${winKey}_proj`, name: `${mod.label} Expected`, type: "line", showSymbol: false, symbol: "none", lineStyle: { color, width: 1.7, type: "dashed", opacity: 0.85 }, z: 2, data: mapPts(abovePts, "Expected at Reset") });
       if (belowPts.length >= 2) series.push({
@@ -303,7 +126,7 @@
         itemStyle: { color: danger, borderColor: halo, borderWidth: 1.2 }, lineStyle: { color: danger, width: 1.7, type: "dashed", opacity: 0.92 }, z: 2, data: mapPts(belowPts, "Expected at Reset"),
       });
     }
-    if (mod.activePts.length >= 1) {
+    if (Array.isArray(mod.activePts) && mod.activePts.length >= 1) {
       const ls = rank === 0 ? { color, width: 2.2, type: "solid", opacity: 0.72 }
         : (rank === 1 ? { color, width: 2.2, type: [7, 5], opacity: 0.95 }
           : (rank >= 2 ? { color, width: 2.2, type: [4, 4], dashOffset: 3, opacity: 0.95 }
@@ -489,8 +312,10 @@
   const api = {
     renderBurndown, setWindowFilter, dispose, extractBurndownWindows, collectVisibleSeries, splitProjPointsAt20,
     readThemeTokens, THEMES, POOL_HUE_ORDER, clampPct, numOrNull, normalizePoolFilter, computeApiPacerModel, computeIdePacerModel,
-    sanitizeCurvePairs, projectCurveTail, resolvePacerBucket, buildPacerChartOption, computeWindowProjection, renderPacerFallbackSvg,
+    sanitizeCurvePairs, projectCurveTail, buildAvgCurvePts, resolvePacerBucket, formatExhaustDuration, fmtMetricValue,
+    buildPacerChartOption, computeWindowProjection, renderPacerFallbackSvg,
   };
   V9.Burndown = api;
+  winRef.AgyV9.Burndown = api;
   winRef.V9.Burndown = api;
 })();

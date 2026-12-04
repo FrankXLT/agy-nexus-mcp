@@ -349,7 +349,7 @@ def _build_architecture_svgs() -> tuple[str, str]:
     routing_svg = _render_token_svg(
         "Dual-Pool Quota & Model Routing Check", "--status-ok", "dp",
         [
-            (22, 54, 232, 202, "--bg-elevated", "--border-strong", ["Live Quota & Burndown", "5h & 7d % Left", "OK | LOW | Standby", "resets in ...", "API Budget: $5/$20/$70"]),
+            (22, 54, 232, 202, "--bg-elevated", "--border-strong", ["Live Quota & Burndown", "5h & 7d % Left", "OK | LOW | Standby", "resets in ...", "API Budget: $5/$20"]),
             (312, 54, 244, 92, "--bg-surface", "--accent-primary", ["Gemini IDE Pool (20x)", "Carbon 4 / Neon 4 / Hydrogen 4", "0% Partner Usage", "Scouts, Surgeons & Mode A"]),
             (312, 164, 244, 92, "--bg-surface", "--border-strong", ["Partner IDE Pool (1x)", "Claude Opus 5.5 / Sonnet 5.5", "Conserved Weekly Capacity", "Strike-2 & Mode B Review"]),
             (614, 54, 244, 202, "--bg-elevated", "--status-ok", ["Gemini API Budget & 13 Roles", "Cloud Review / Audit / Plan", "quota-router.sh status|route", "Intended targetModel vs Actual", "12 Subagents (<= 120s)"]),
@@ -375,7 +375,7 @@ def _build_common_terms_chapter(used_ids: set[str]) -> dict[str, Any]:
         "| **Two-Doorway Setup** | `ag-bridge-mcp` + `agy-praxis-mcp` | Separates the remote HTTPS doorway (`/{PATH_SECRET}/mcp` for phone/web Gemini) from the local LAN-only IDE doorway (`/praxis/{PRAXIS_MCP_TOKEN}/mcp` and `--stdio`), blocking proxy headers with `403`. |",
         "| **Passkeys & IP-Gated Recovery** | WebAuthn + `AGY_RECOVERY_ALLOWED_IPS` | Secures `/web` with one-tap WebAuthn Passkeys (`HttpOnly; SameSite=Strict` cookies, `Vary: Accept-Encoding, Cookie`), omitting password forms externally while allowing `AGY_RECOVERY_PASSWORD` only from allowlisted IPs (`403 RECOVERY_IP_NOT_ALLOWED` otherwise). |",
         "| **100% Lease-Only MCP** | `nxl_` `1:1:1` leases (`read_only` / `read_handoff`) | Replaces global passphrases with per-chat `nxl_` leases (`chat_label`, 4-character approval, `1h/4h/8h/12h` max, `15m/30m/1h/2h` idle revisit), scoping `polyglot:search`, Relay, and session trees to the home project while scrubbing `nxl_` tokens from outputs. |",
-        "| **Live Quota & Burndown** | `5h` & `7d` `% Left` + Gemini API Budget | Tracks remaining `5h` and `7d` pool capacity (`100%` -> `0%`) with `OK`, `LOW`, and `Standby` states, `resets in ...` countdowns, and `$5/$20/$70` Gemini API Budget tiers. |",
+        "| **Live Quota & Burndown** | `5h` & `7d` `% Left` + Gemini API Budget | Tracks remaining `5h` and `7d` pool capacity (`100%` -> `0%`) with `OK`, `LOW`, and `Standby` states, `resets in ...` countdowns, and `$5/$20` (`5h` & `7d`) Two-Window Gemini API Budget tiers synced to Google Pool reset clocks. |",
         "| **Host Quota Poller** | `127.0.0.1:8098` `agentapi` `probe_quota` | Polls live Gemini and Partner pool headroom (`remaining_pct`, reset countdowns, and active tier) every `60s` via the Host Companion `probe_quota` and `agentapi` bridge. |",
         "| **Caliper Share Bars & Carets** | `▾` `5h` filled & `△` `7d` hollow carets | Caliper bars mark pool share across models and projects with downward filled `▾` carets for `5h` share and upward hollow `△` carets for `7d` share. |",
         "| **Range Whiskers** | `Min–Max` span + `│` Avg + `●` Latest dot | Horizontal table ranges and vertical hourly I-beam whiskers showing active-day `Min–Max` spread, `│` average tick, and `●` Latest dot. |",
@@ -439,8 +439,8 @@ def _build_changelog_chapter(repo_root: Path, used_ids: set[str]) -> dict[str, A
     ]
     return _make_chapter(
         "changelog", "Changelog & Quiet UI Field Report", "Release & History",
-        "Full release history (v1.0.0 through v4.9.3) alongside the Quiet UI v9.3.0 visual grammar and production parity report.",
-        ["changelog", "v4.9.3", "quiet ui", "field report", "archive", "release notes"],
+        "Full release history (v1.0.0 through v4.9.4) alongside the Quiet UI v9.3.0 visual grammar and production parity report.",
+        ["changelog", "v4.9.4", "quiet ui", "field report", "archive", "release notes"],
         "\n<hr />\n".join(parts),
     )
 

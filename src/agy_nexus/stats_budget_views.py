@@ -73,13 +73,17 @@ def _pool_split_from_model_rows(bundle: dict[str, Any]) -> dict[str, Any]:
     return build_pool_split_recent(mod_acc, specs, is_live=bool(bundle.get("live", True)))
 
 
-def safe_gemini_api_budget() -> dict[str, Any]:
+def safe_gemini_api_budget(
+    *,
+    quota_info: dict[str, Any] | None = None,
+    bg_dir: Path | None = None,
+) -> dict[str, Any]:
     """Return Gemini API Budget status without ever raising."""
     fallback = {"state": "Not Configured", "configured": False, "windows": {}}
     try:
         from agy_nexus.gemini_budget import get_budget_status
 
-        res = get_budget_status()
+        res = get_budget_status(quota_info=quota_info, bg_dir=bg_dir)
         if isinstance(res, dict) and "state" in res and "configured" in res and isinstance(res.get("windows"), dict):
             return res
     except Exception:
@@ -152,7 +156,7 @@ def attach_budget_and_advisor_views(
     bg_dir: Path | None = None,
 ) -> dict[str, Any]:
     """Attach gemini_api_budget, run_advisor, and pool_split_recent onto a stats bundle."""
-    budget = safe_gemini_api_budget()
+    budget = safe_gemini_api_budget(quota_info=quota_info, bg_dir=bg_dir)
     bundle["gemini_api_budget"] = budget
     bundle["run_advisor"] = safe_run_advisor(quota_info, bg_dir=bg_dir, api_budget=budget)
     if "pool_split_recent" not in bundle:
@@ -165,8 +169,16 @@ def record_and_attach_pacer_summary(
     base_snap: dict[str, Any],
     lq: dict[str, Any],
     bg_dir: Path | None,
+    *,
+    period: str = "current_month",
+    timeframe: str = "",
+    horizon_mode: str = "",
+    offset: int = 0,
+    anchor_date: str = "",
+    start_d: Any = None,
+    end_d: Any = None,
 ) -> None:
-    """Safely persist live quota snapshot to 35-day history and attach compact pacer_summary."""
+    """Safely persist live quota snapshot to 400-day history and attach compact pacer_summary."""
     try:
         from agy_nexus.quota_history import build_pacer_response, record_quota_history_snapshot
 
@@ -182,21 +194,43 @@ def record_and_attach_pacer_summary(
         snap_in = {**base_snap, "ls_alive": is_alive}
         if is_alive and is_fresh and bg_dir is not None:
             record_quota_history_snapshot(snap_in, bg_dir)
-        pacer_doc = build_pacer_response(bg_dir, snapshot=snap_in if (is_alive and is_fresh) else None)
+        pacer_doc = build_pacer_response(
+            bg_dir,
+            snapshot=snap_in if (is_alive and is_fresh) else None,
+            period=period,
+            timeframe=timeframe,
+            horizon_mode=horizon_mode,
+            offset=offset,
+            anchor_date=anchor_date,
+            start_d=start_d,
+            end_d=end_d,
+        )
         if isinstance(pacer_doc, dict) and isinstance(pacer_doc.get("buckets"), dict):
-            quota_info["pacer_summary"] = {
-                "retention_days": int(pacer_doc.get("retention_days") or 35),
+            summary: dict[str, Any] = {
+                "retention_days": int(pacer_doc.get("retention_days") or 400),
                 "generated_at": pacer_doc.get("generated_at"),
                 "buckets": {
                     bid: {
-                        "cycle_state": b.get("cycle_state"), "remaining_pct": b.get("remaining_pct"),
-                        "elapsed_pct": b.get("elapsed_pct"), "active_pace_pct_per_day": b.get("active_pace_pct_per_day"),
+                        "cycle_state": b.get("cycle_state"),
+                        "remaining_pct": b.get("remaining_pct"),
+                        "elapsed_pct": b.get("elapsed_pct"),
+                        "active_pace_pct_per_day": b.get("active_pace_pct_per_day"),
+                        "trailing_pace_pct_per_day": b.get("trailing_pace_pct_per_day"),
+                        "period_avg_pace_pct_per_day": b.get("period_avg_pace_pct_per_day"),
+                        "active_cycle_count": int(b.get("active_cycle_count") or 0),
+                        "bridged_cycles_count": int(b.get("bridged_cycles_count") or 0),
                         "early_refill_detected": bool(b.get("early_refill_detected")),
-                        "sample_count": int(b.get("sample_count") or 0), "closed_cycle_count": len(b.get("closed_cycles") or []),
+                        "sample_count": int(b.get("sample_count") or 0),
+                        "closed_cycle_count": len(b.get("closed_cycles") or []),
                     }
                     for bid, b in pacer_doc["buckets"].items() if isinstance(b, dict)
                 },
             }
+            if pacer_doc.get("period") is not None:
+                summary["period"] = pacer_doc["period"]
+            if pacer_doc.get("api") is not None:
+                summary["api"] = pacer_doc["api"]
+            quota_info["pacer_summary"] = summary
     except Exception:
         pass
 

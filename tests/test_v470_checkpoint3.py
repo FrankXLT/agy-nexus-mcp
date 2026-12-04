@@ -145,7 +145,7 @@ const ctx = {{
   document: {{ documentElement: {{ dataset: {{}}, setAttribute() {{}}, getAttribute: () => "white" }}, readyState: "complete", getElementById: mkEl, querySelector: () => null, querySelectorAll: () => [], addEventListener() {{}} }},
 }};
 ctx.window = ctx.globalThis = ctx;
-["v9_state.js", "v9_spark_bars.js", "v9_caliper_bars.js", "v9_quota_cards.js", "v9_project_view.js", "v9_analytics.js", "v9_heatmap.js", "v9_burndown.js", "v9_demo_quota.js", "v9_live_quota.js"].forEach((f) => vm.runInNewContext(fs.readFileSync({json.dumps(str(V9_DIR))} + "/" + f, "utf8"), ctx));
+["v9_state.js", "v9_spark_bars.js", "v9_caliper_bars.js", "v9_quota_cards.js", "v9_project_view.js", "v9_analytics.js", "v9_heatmap.js", "v9_pacer_math.js", "v9_burndown.js", "v9_demo_quota.js", "v9_live_quota.js"].forEach((f) => vm.runInNewContext(fs.readFileSync({json.dumps(str(V9_DIR))} + "/" + f, "utf8"), ctx));
 const V9 = ctx.AgyV9;
 const mkHeat = (nAct) => Array.from({{ length: 7 }}, (_, i) => ({{ date: `2026-12-0${{i+1}}`, steps: i < nAct ? 10 : 0, tokens: 0, cost_usd: 0, in_window: true, future: false }}));
 V9.Heatmap.renderHeatmap({{ period: {{ timeframe: "month" }}, heatmap_series: mkHeat(1) }});
@@ -157,7 +157,7 @@ const bundle = {{
   kpis: {{ window_steps: 200, window_tool_calls: 600, window_tokens: 1000000, cached_input_tokens: 750000, uncached_input_tokens: 250000, window_cost_usd: 420, total_conversations: 6, active_days: 8 }},
   model_usage_vs_target: [{{ model_key: "carbon", label: "Gemini 4 Carbon", pool: "Google", pool_key: "google", actual_calls: 180, actual_pct: 90, target_pct: 90, est_tokens: 900000, est_cost_usd: 380 }}, {{ model_key: "claude_sonnet_5_5", label: "Claude Sonnet 5.5", pool: "Partner", pool_key: "claude", actual_calls: 20, actual_pct: 10, target_pct: 10, est_tokens: 100000, est_cost_usd: 40 }}],
   pool_split_recent: {{ live: true, "7d": {{ steps: {{ google_pct: 89.2, partner_pct: 10.8 }} }} }},
-  gemini_api_budget: {{ configured: true, state: "OK", windows: {{ "5h": {{ limit_usd: 5, spent_usd: 1 }}, "7d": {{ limit_usd: 20, spent_usd: 4 }}, "28d": {{ limit_usd: 70, spent_usd: 15, headroom_usd: 55 }} }} }},
+  gemini_api_budget: {{ configured: true, state: "OK", windows: {{ "5h": {{ limit_usd: 5, spent_usd: 1 }}, "7d": {{ limit_usd: 20, spent_usd: 4 }} }} }},
   quota_and_pools: {{
     active_tier_profile: "ultra-20x", active_mainchat_model: {{ model_key: "carbon", pool_key: "google", label: "Gemini 4 Carbon" }},
     live_quota: {{ state: "LIVE", ls_alive: true, is_fresh: true, snapshot_age_seconds: 10 }},
@@ -181,8 +181,8 @@ V9.Burndown.renderPacerFallbackSvg(svgHost, "5h", opt5);
 const trimmedFlat = V9.Burndown.sanitizeCurvePairs([[0, 100], [10, 100], [20, 100], [30, 92]]);
 const keptAnchor = V9.Burndown.sanitizeCurvePairs([[0, 100], [12, 95]]);
 const trimmedJump = V9.Burndown.sanitizeCurvePairs([[0, 100], [12, 95]], {{ earlyRefill: true }});
-const projLowAvg = V9.Burndown.projectCurveTail([[1.0, 98], [2.0, 95]], 2, 168);
-const projHighAvg = V9.Burndown.projectCurveTail([[1.0, 98], [2.0, 95]], 12, 168);
+const projLowAvg = V9.Burndown.projectCurveTail([[1.0, 95.5], [2.0, 95.0]], 2, 168);
+const projHighAvg = V9.Burndown.projectCurveTail([[1.0, 95.5], [2.0, 95.0]], 12, 168);
 console.log(JSON.stringify({{
   shortSpan: V9.Analytics.formatShortSpan("2026-12-01", "2026-12-01"),
   heat1, heat2,
@@ -201,7 +201,7 @@ console.log(JSON.stringify({{
     assert "7d:" in pool_tile and "Ultra" not in pool_tile
     assert out["statusInactiveLow"] == "LOW LEFT" and out["statusActiveNear"] == "NEAR LIMIT"
     lq = out["lqHtml"]
-    assert "v9-pacer-bar-row" in lq and ">100%<" in lq and "77% · " in lq and "4w API:" in lq and "100% left" not in lq
+    assert "v9-pacer-bar-row" in lq and ">100%<" in lq and "77% · " in lq and "4w API:" not in lq and "v9-pacer-track" not in lq and "100% left" not in lq
     for banned in ("Standby", "Paused", "Cold Start", "v9BudgetLimitsBtn"):
         assert banned not in lq
     assert "C" in out["svg"] and out["svg"].count("<circle") == 1
@@ -264,10 +264,10 @@ const b = {{
     canceled_interrupted: {{ total: 2, stop_or_abort: 2, tool_failures: 0, recent: [] }} }},
 }};
 V9.state.bundle = b;
-const trimmed = V9.Analytics.applyYtdTrim(b), rawDatesLen = b.velocity_series.dates.length, trimmedDatesLen = trimmed.velocity_series.dates.length;
-const mOptAll = V9.Charts.renderModelChart(trimmed);
+const hasApplyYtdTrim = "applyYtdTrim" in V9.Analytics;
+const mOptAll = V9.Charts.renderModelChart(b);
 V9.state.soloModel = "claude_sonnet_5_5";
-const mOptPartner = V9.Charts.renderModelChart(trimmed);
+const mOptPartner = V9.Charts.renderModelChart(b);
 V9.state.soloModel = "";
 const wireSmall = V9.Charts.renderWireChart(b), wireBig = V9.Charts.renderWireChart({{ wire_telemetry: {{ recent_calls: [{{ tool: "big", kb: 16.0, duration_ms: 20, under_20kb_budget: true }}] }} }});
 ["v9SecondaryPair", "v9BillingCard", "v9WireCard", "v9ErrorsCard", "v9HealthDrawer"].forEach((id) => mkEl(id));
@@ -275,8 +275,7 @@ V9.Analytics.renderAnalytics(b);
 const deferredAttrBefore = elems.v9WireCard.getAttribute("data-v9-below-fold"), wireClientBefore = elems.v9WireClientHost.innerHTML;
 ioCb([{{ isIntersecting: true, target: elems.v9WireCard }}, {{ isIntersecting: true, target: elems.v9SecondaryPair }}, {{ isIntersecting: true, target: elems.v9ErrorsCard }}, {{ isIntersecting: true, target: elems.v9HealthDrawer }}]);
 const deferredAttrAfter = elems.v9WireCard.getAttribute("data-v9-below-fold"), wireClientAfter = elems.v9WireClientHost.innerHTML;
-mkEl("v9YtdTrimBtn")._v9YtdClick();
-const ytdAfterClick = V9.state.ytdTrimEmpty, cadenceDaily = elems.v9ModelCadenceTag.textContent;
+const hasYtdTrimBtn = Boolean(elems.v9YtdTrimBtn && elems.v9YtdTrimBtn._v9YtdClick), cadenceDaily = elems.v9ModelCadenceTag.textContent;
 V9.Analytics.syncCadenceTags({{ model_series: {{ resolution: "weekly", dates: [] }} }});
 const cadenceWeekly = elems.v9ModelCadenceTag.textContent;
 const modHtml = elems.v9ModelTableBody.innerHTML, subHtml = elems.v9SubagentTableBody.innerHTML, projHtml = elems.v9ProjTableWrap.innerHTML, billHtml = elems.v9BillingBody.innerHTML, errCardHtml = elems.v9ErrorsCard.innerHTML;
@@ -289,7 +288,7 @@ console.log(JSON.stringify({{
   scatterAll: mOptAll.series[mOptAll.series.length - 1]?.data, scatterPartner: mOptPartner.series[mOptPartner.series.length - 1]?.data,
   wireSmallMax: wireSmall.opt.yAxis.max, wireSmallCap: Boolean(wireSmall.opt.series[0].markLine),
   wireBigMax: wireBig.opt.yAxis.max, wireBigCap: Boolean(wireBig.opt.series[0].markLine),
-  rawDatesLen, trimmedDatesLen, ytdAfterClick, cadenceDaily, cadenceWeekly,
+  hasApplyYtdTrim, hasYtdTrimBtn, cadenceDaily, cadenceWeekly,
   deferredAttrBefore, deferredAttrAfter, wireClientBefore, wireClientAfter, modHtml, subHtml, projHtml, billHtml, errCardHtml,
   dlgTag: dlg.tagName, dlgClosedBy: dlg.getAttribute("closedby"), dlgRole: dlg.getAttribute("role"), dlgAriaModal: dlg.getAttribute("aria-modal"),
   dlgOpenBeforeEsc: dlgOpen, dlgOpenAfterEsc: dlg.open, focusRestored: ctx.document.activeElement === trig, dlgHtml,
@@ -298,14 +297,14 @@ console.log(JSON.stringify({{
 
 
 def test_v470_node_vm_caret_ytd_trim_singleline_tables_and_drawer(tmp_path: Path) -> None:
-    """Verify QuotaCaret, YTD trim, cadence tags, wire schemas/IO, single-line tables, Billing toggle, and ErrorsDrawer."""
+    """Verify QuotaCaret, retired YTD trim absence, cadence tags, wire schemas/IO, single-line tables, Billing toggle, and ErrorsDrawer."""
     out = _run_node(tmp_path, "v470_caret_tables_drawer.cjs", _build_caret_tables_drawer_script())
     assert out["caretSaved"] == "lowest" and out["storeCaret"] == "lowest" and out["hasDemoBins"] is True
     assert out["rightYMax"] == 100 and out["scatterSym"].startswith("path://")
     assert out["scatterAll"] != out["scatterPartner"]
     assert out["wireSmallMax"] is None and out["wireSmallCap"] is False
     assert out["wireBigMax"] >= 22 and out["wireBigCap"] is True
-    assert out["rawDatesLen"] == 3 and out["trimmedDatesLen"] == 2 and out["ytdAfterClick"] is False
+    assert out["hasApplyYtdTrim"] is False and out["hasYtdTrimBtn"] is False
     assert out["cadenceDaily"] == "(Daily)" and out["cadenceWeekly"] == "(Weekly)"
     assert out["deferredAttrBefore"] == "1" and out["deferredAttrAfter"] is None
     assert out["wireClientBefore"] == "" and "agy-nexus-mcp" in out["wireClientAfter"]
@@ -331,7 +330,10 @@ def test_v470_css_html_pwa_parity_and_budgets() -> None:
     settings_css = (V9_DIR / "v9_settings.css").read_text(encoding="utf-8")
     assert "padding-block-end: max(3rem" in settings_css and "padding-inline: 0.75rem" in settings_css
     lq_css = (V9_DIR / "v9_live_quota.css").read_text(encoding="utf-8")
-    assert "grid-template-columns: 5.5rem minmax(0, 1fr) 7.5rem" in lq_css
+    assert "grid-template-columns: minmax(0, auto) minmax(0, 1fr)" in lq_css
+    all_v9_css = "\n".join(p.read_text(encoding="utf-8") for p in V9_DIR.glob("*.css"))
+    assert ".v9-pacer-track" not in all_v9_css and ".v9-ytd-trim-btn" not in all_v9_css
+    assert ".v9-pacer-track" not in v9_html and ".v9-ytd-trim-btn" not in v9_html
     tbl_css = (V9_DIR / "v9_tables_singleline.css").read_text(encoding="utf-8")
     for frag in ("height: 40px", "190px", "inline-size: 64px", "border-collapse: separate"):
         assert frag in tbl_css

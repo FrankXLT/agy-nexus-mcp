@@ -2,8 +2,8 @@
 /* AGY-Nexus /web/v9 — Synthetic Demo Data for Live Quota, API Budget, Pacer & Pool Split */
 (() => {
   const V9 = (window.AgyV9 = window.AgyV9 || {});
-  const DEFAULT_LIMITS = { "5h": 5, "7d": 20, "28d": 70 };
-  const DEMO_SPENT = { "5h": 0.12, "7d": 3.45, "28d": 14.8 };
+  const DEFAULT_LIMITS = { "5h": 5, "7d": 20 };
+  const DEMO_SPENT = { "5h": 0.12, "7d": 3.45 };
   const DEMO_EVENTS = {
     "5h": [[22, 0.04], [47, 0.05], [81, 0.03]],
     "7d": [[9, 0.55], [21, 0.4], [34, 0.9], [52, 0.35], [68, 0.75], [88, 0.5]],
@@ -23,42 +23,75 @@
   function getLimits() { return Object.assign({}, activeLimits); }
 
   function setLimits(next) {
-    if (!next || typeof next !== "object") return buildDemoBudget();
+    if (!next || typeof next !== "object") return buildDemoBudget(V9.state?.bundle);
     activeLimits = {
       "5h": normalizeLimit(next["5h"], activeLimits["5h"]),
       "7d": normalizeLimit(next["7d"], activeLimits["7d"]),
-      "28d": normalizeLimit(next["28d"], activeLimits["28d"]),
     };
-    return buildDemoBudget();
+    return buildDemoBudget(V9.state?.bundle);
   }
 
   function resetLimits() {
     activeLimits = Object.assign({}, DEFAULT_LIMITS);
-    return buildDemoBudget();
+    return buildDemoBudget(V9.state?.bundle);
   }
 
-  function buildDemoSeries(wk, limit) {
-    const pts = [{ elapsed_pct: 0, remaining_usd: limit }];
+  function resolveGoogleClock(rawBkt, winSec, nowMs) {
+    if (!rawBkt || typeof rawBkt !== "object") {
+      return { clock_mode: "rolling_fallback", elapsed_pct: 100, reset_time: null };
+    }
+    const rawRem = rawBkt.remaining_pct != null ? Number(rawBkt.remaining_pct) : (rawBkt.used_pct != null ? 100 - Number(rawBkt.used_pct) : 100);
+    const rem = clampPct(rawRem);
+    const hasReset = Boolean(rawBkt.has_active_reset || rawBkt.reset_time || rem < 99.9);
+    const isStandby = Boolean(rawBkt.standby) || String(rawBkt.cycle_state || "").toUpperCase() === "STANDBY" || (!hasReset && rem >= 99.9);
+    if (isStandby || rawBkt.elapsed_pct == null || !Number.isFinite(Number(rawBkt.elapsed_pct))) {
+      return { clock_mode: "rolling_fallback", elapsed_pct: 100, reset_time: null };
+    }
+    const el = clampPct(rawBkt.elapsed_pct);
+    const resetTime = rawBkt.reset_time || new Date(nowMs + ((100 - el) / 100) * winSec * 1000).toISOString();
+    return { clock_mode: "synced_google", elapsed_pct: el, reset_time: resetTime };
+  }
+
+  function buildDemoSeries(wk, limit, targetEl) {
+    const endEl = targetEl != null && Number.isFinite(Number(targetEl)) ? clampPct(targetEl) : 100;
+    const lim = round2(limit);
+    const pts = [{ elapsed_pct: 0, remaining_usd: lim }];
     let used = 0;
+    let prevEl = 0;
     (DEMO_EVENTS[wk] || []).forEach(([el, usd]) => {
       used += usd;
-      pts.push({ elapsed_pct: el, remaining_usd: Math.max(0, round2(limit - used)) });
+      const scaledEl = round2((el / 100) * endEl);
+      if (scaledEl > prevEl && scaledEl < endEl) {
+        pts.push({ elapsed_pct: scaledEl, remaining_usd: Math.max(0, round2(lim - used)) });
+        prevEl = scaledEl;
+      }
     });
-    pts.push({ elapsed_pct: 100, remaining_usd: Math.max(0, round2(limit - used)) });
+    const finalRem = Math.max(0, round2(lim - used));
+    if (endEl <= 0) pts[0].remaining_usd = finalRem;
+    else pts.push({ elapsed_pct: endEl, remaining_usd: finalRem });
     return pts;
   }
 
-  function buildDemoBudget() {
+  function buildDemoBudget(bundle) {
+    const b = bundle && typeof bundle === "object" ? bundle : (V9.state?.bundle || null);
+    const gPool = b?.quota_and_pools?.pools?.google || {};
+    const poolBuckets = { "5h": gPool.bucket_5h, "7d": gPool.bucket_weekly };
+    const winSecs = { "5h": 18000, "7d": 604800 };
+    const nowMs = Math.floor(Date.now() / 60000) * 60000;
     const windows = {};
     let allOk = true;
-    ["5h", "7d", "28d"].forEach((wk) => {
+    ["5h", "7d"].forEach((wk) => {
       const limit = normalizeLimit(activeLimits[wk], DEFAULT_LIMITS[wk]);
       const spent = DEMO_SPENT[wk];
       const headroom = Math.max(0, round2(limit - spent));
       const headroomOk = limit <= 0 ? spent <= 0 : headroom > limit * 0.15;
       if (!headroomOk) allOk = false;
-      windows[wk] = { limit_usd: limit, spent_usd: spent, headroom_usd: headroom, headroom_ok: headroomOk };
-      if (wk !== "28d") windows[wk].series = buildDemoSeries(wk, limit);
+      const clk = resolveGoogleClock(poolBuckets[wk], winSecs[wk], nowMs);
+      windows[wk] = {
+        limit_usd: limit, spent_usd: spent, headroom_usd: headroom, headroom_ok: headroomOk,
+        elapsed_pct: clk.elapsed_pct, reset_time: clk.reset_time, clock_mode: clk.clock_mode,
+        series: buildDemoSeries(wk, limit, clk.elapsed_pct),
+      };
     });
     return { state: allOk ? "OK" : "LOW HEADROOM", configured: true, windows };
   }
@@ -121,65 +154,138 @@
     });
   }
 
-  function buildDemoPacerBucket(spec, rawBkt, nowMs) {
+  const PERIOD_PROFILES = {
+    month: { mult: 1.0, c5h: 3, c7d: 2, api5h: 14.2, api7d: 12.8 },
+    quarter: { mult: 0.88, c5h: 5, c7d: 4, api5h: 11.4, api7d: 10.6 },
+    year: { mult: 0.76, c5h: 7, c7d: 6, api5h: 9.1, api7d: 8.4 },
+    rolling: { mult: 1.14, c5h: 4, c7d: 3, api5h: 16.5, api7d: 14.9 },
+  };
+
+  function resolveDemoPeriod(bundle) {
+    const p = bundle?.period || {};
+    const timeframe = String(p.timeframe || V9.state?.timeframe || "month").trim().toLowerCase();
+    const horizonMode = String(p.horizon_mode || p.mode || V9.state?.mode || "to_date").trim().toLowerCase();
+    const offset = Number(p.offset ?? V9.state?.offset ?? 0) || 0;
+    const spanKey = (horizonMode === "rolling" || timeframe === "rolling") ? "rolling" : (PERIOD_PROFILES[timeframe] ? timeframe : "month");
+    const prof = PERIOD_PROFILES[spanKey];
+    const rollSub = spanKey === "rolling" && timeframe === "year" ? 0.94 : (spanKey === "rolling" && timeframe === "month" ? 1.05 : 1.0);
+    const offMult = offset === 0 ? 1.0 : Math.max(0.75, Math.min(1.25, 1 + offset * 0.08));
+    return { timeframe, horizonMode, offset, spanKey, prof, mult: round3(prof.mult * rollSub * offMult) };
+  }
+
+  function computeDemoTrailingPace(curve, trailHours) {
+    if (!Array.isArray(curve) || curve.length < 2) return null;
+    const first = curve[0], last = curve[curve.length - 1];
+    if (last.elapsed_hours - first.elapsed_hours <= 0) return null;
+    const targetH = Math.max(first.elapsed_hours, last.elapsed_hours - trailHours);
+    let remAtTarget = first.remaining_pct;
+    for (let i = 1; i < curve.length; i += 1) {
+      const prev = curve[i - 1], cur = curve[i];
+      if (cur.elapsed_hours >= targetH) {
+        const span = cur.elapsed_hours - prev.elapsed_hours;
+        remAtTarget = prev.remaining_pct + (cur.remaining_pct - prev.remaining_pct) * (span > 0 ? (targetH - prev.elapsed_hours) / span : 0);
+        break;
+      }
+    }
+    const dtDays = (last.elapsed_hours - targetH) / 24;
+    return dtDays > 0 ? round2(Math.max(0, remAtTarget - last.remaining_pct) / dtDays) : null;
+  }
+
+  function buildDemoClosedCycles(spec, count, mult) {
     const winH = spec.winSec / 3600;
+    const basePace = spec.win === "5h" ? (spec.pool === "google" ? 72.0 : 28.5) : (spec.pool === "google" ? 11.8 : 6.4);
+    return Array.from({ length: count }, (_x, i) => {
+      const early = (i % 2 === 0 && spec.pool === "claude") || (i === 1 && spec.win === "7d");
+      const closedPct = early ? round2(58 + ((i * 11) % 24)) : 100.0;
+      const closedH = round3((closedPct / 100) * winH);
+      const cycPace = round2(basePace * mult * (0.88 + ((i * 7) % 5) * 0.06));
+      const usedPct = clampPct((cycPace * closedH) / 24);
+      return {
+        cycle_id: `demo-${spec.id}-${i + 1}`, closed_reason: early ? "early_refill" : "window_roll", early_refill: early,
+        closed_elapsed_hours: closedH, closed_elapsed_pct: closedPct, sample_count: 4, active_pace_pct_per_day: cycPace,
+        active_curve: [
+          { elapsed_hours: 0, elapsed_pct: 0, remaining_pct: 100 },
+          { elapsed_hours: round3(closedH * 0.45), elapsed_pct: round2(closedPct * 0.45), remaining_pct: round2(100 - usedPct * 0.42) },
+          { elapsed_hours: closedH, elapsed_pct: closedPct, remaining_pct: clampPct(100 - usedPct) },
+        ],
+      };
+    });
+  }
+
+  function buildDemoPacerBucket(spec, rawBkt, nowMs, periodInfo) {
+    const winH = spec.winSec / 3600, trailH = spec.win === "5h" ? 1.0 : 24.0;
     const rawRem = rawBkt?.remaining_pct != null ? Number(rawBkt.remaining_pct) : (rawBkt?.used_pct != null ? 100 - Number(rawBkt.used_pct) : spec.defRem);
     const rem = clampPct(rawRem);
     const hasReset = rawBkt ? Boolean(rawBkt.has_active_reset || rem < 99.9) : spec.defReset;
-    const standby = !hasReset && rem >= 99.9;
-    const ideal = makeIdealCurve(winH);
-    const closed = spec.closed || [];
+    const standby = !hasReset && rem >= 99.9, ideal = makeIdealCurve(winH);
+    const closed = buildDemoClosedCycles(spec, spec.win === "5h" ? periodInfo.prof.c5h : periodInfo.prof.c7d, periodInfo.mult);
+    const closedPaces = closed.map((c) => Number(c.active_pace_pct_per_day)).filter((v) => Number.isFinite(v));
+    const periodAvg = closedPaces.length ? round2(closedPaces.reduce((s, v) => s + v, 0) / closedPaces.length) : null;
     if (standby) {
       return {
         id: spec.id, label: spec.label, pool: spec.pool, window: spec.win, window_seconds: spec.winSec, window_hours: round2(winH),
         cycle_state: "STANDBY", standby: true, cold_start: false, early_refill_detected: false, sample_count: 0,
         reset_time: null, elapsed_hours: 0, elapsed_pct: 0, remaining_pct: 100, active_pace_pct_per_day: null,
+        trailing_pace_pct_per_day: null, trailing_window_hours: trailH, period_avg_pace_pct_per_day: periodAvg,
         active_curve: [], ideal_curve: ideal, closed_cycles: closed,
       };
     }
     const el = clampPct(rawBkt?.elapsed_pct != null ? rawBkt.elapsed_pct : spec.defEl);
     const resetTime = rawBkt?.reset_time || new Date(nowMs + ((100 - el) / 100) * spec.winSec * 1000).toISOString();
-    const curve = rem >= 99.9
-      ? buildDemoCurve(el, rem, winH, nowMs / 1000, true).slice(-1)
-      : buildDemoCurve(el, rem, winH, nowMs / 1000, spec.steady);
+    const curve = rem >= 99.9 ? buildDemoCurve(el, rem, winH, nowMs / 1000, true).slice(-1) : buildDemoCurve(el, rem, winH, nowMs / 1000, spec.steady);
     const coldStart = Boolean(rawBkt?.cold_start) || curve.length < 2;
     const first = curve[0], last = curve[curve.length - 1];
     const dtDays = curve.length >= 2 ? (last.elapsed_hours - first.elapsed_hours) / 24 : 0;
     const pace = !coldStart && dtDays > 0 ? round2(Math.max(0, first.remaining_pct - last.remaining_pct) / dtDays) : null;
+    const trailPace = !coldStart ? computeDemoTrailingPace(curve, trailH) : null;
     return {
       id: spec.id, label: spec.label, pool: spec.pool, window: spec.win, window_seconds: spec.winSec, window_hours: round2(winH),
       cycle_state: coldStart ? "COLD_START" : "ACTIVE", standby: false, cold_start: coldStart,
-      early_refill_detected: Boolean(rawBkt?.early_refill_detected),
-      sample_count: curve.length, reset_time: resetTime, elapsed_hours: round3((el / 100) * winH), elapsed_pct: el,
-      remaining_pct: rem, active_pace_pct_per_day: pace, active_curve: curve, ideal_curve: ideal, closed_cycles: closed,
+      early_refill_detected: Boolean(rawBkt?.early_refill_detected), sample_count: curve.length, reset_time: resetTime,
+      elapsed_hours: round3((el / 100) * winH), elapsed_pct: el, remaining_pct: rem, active_pace_pct_per_day: pace,
+      trailing_pace_pct_per_day: trailPace, trailing_window_hours: trailH,
+      period_avg_pace_pct_per_day: periodAvg != null ? periodAvg : pace, active_curve: curve, ideal_curve: ideal, closed_cycles: closed,
     };
   }
 
+  function buildDemoApiPacer(bundle, periodInfo) {
+    const budget = bundle?.gemini_api_budget || buildDemoBudget(bundle), api = {};
+    ["5h", "7d"].forEach((wk) => {
+      const bw = budget?.windows?.[wk] || {}, winH = wk === "5h" ? 5 : 168, trailH = wk === "5h" ? 1.0 : 24.0;
+      const limitUsd = (bw && bw.limit_usd != null && Number.isFinite(Number(bw.limit_usd))) ? Number(bw.limit_usd) : DEFAULT_LIMITS[wk], spentUsd = Number(bw.spent_usd ?? DEMO_SPENT[wk]);
+      const remPct = limitUsd > 0 ? clampPct(((limitUsd - spentUsd) / limitUsd) * 100) : 100;
+      const elPct = bw.elapsed_pct != null ? clampPct(bw.elapsed_pct) : 100, elHours = round3((elPct / 100) * winH);
+      const activePace = elHours > 0 ? round2(((100 - remPct) / elHours) * 24) : null;
+      const trailPace = activePace != null ? round2(activePace * (wk === "5h" ? 1.18 : 0.91)) : null;
+      const baseApi = wk === "5h" ? periodInfo.prof.api5h : periodInfo.prof.api7d;
+      const limitScale = DEFAULT_LIMITS[wk] / Math.max(0.5, limitUsd);
+      api[wk] = {
+        window: wk, window_hours: winH, limit_usd: limitUsd, spent_usd: spentUsd, remaining_pct: remPct,
+        elapsed_pct: elPct, elapsed_hours: elHours, reset_time: bw.reset_time || null,
+        clock_mode: bw.clock_mode || "rolling_fallback", active_pace_pct_per_day: activePace,
+        trailing_pace_pct_per_day: trailPace, trailing_window_hours: trailH,
+        period_avg_pace_pct_per_day: round2(baseApi * (periodInfo.mult / periodInfo.prof.mult) * limitScale),
+      };
+    });
+    return api;
+  }
+
   function buildDemoPacerPayload(bundle) {
-    const pools = bundle?.quota_and_pools?.pools || {};
-    const nowMs = Math.floor(Date.now() / 60000) * 60000;
-    const pwClosed = [{
-      cycle_id: "demo-pw-early-1", closed_reason: "early_refill", early_refill: true,
-      closed_elapsed_hours: 102.4, closed_elapsed_pct: 61.0, sample_count: 4, active_pace_pct_per_day: 6.4,
-      active_curve: [
-        { elapsed_hours: 0, elapsed_pct: 0, remaining_pct: 100 },
-        { elapsed_hours: 48, elapsed_pct: 28.6, remaining_pct: 91.5 },
-        { elapsed_hours: 102.4, elapsed_pct: 61.0, remaining_pct: 83.7 },
-      ],
-    }];
+    const pools = bundle?.quota_and_pools?.pools || {}, nowMs = Math.floor(Date.now() / 60000) * 60000;
+    const periodInfo = resolveDemoPeriod(bundle);
     const specs = [
       [{ id: "google_5h", label: "Gemini 5h", pool: "google", win: "5h", winSec: 18000, defEl: 42.7, defRem: 85.8, defReset: true, steady: false }, pools.google?.bucket_5h],
       [{ id: "claude_5h", label: "Partner 5h", pool: "claude", win: "5h", winSec: 18000, defEl: 0, defRem: 100, defReset: false, steady: true }, pools.claude?.bucket_5h],
       [{ id: "google_weekly", label: "Gemini 7d", pool: "google", win: "7d", winSec: 604800, defEl: 41.1, defRem: 55.3, defReset: true, steady: true }, pools.google?.bucket_weekly],
-      [{ id: "claude_weekly", label: "Partner 7d", pool: "claude", win: "7d", winSec: 604800, defEl: 41.1, defRem: 81.5, defReset: true, steady: true, closed: pwClosed }, pools.claude?.bucket_weekly],
+      [{ id: "claude_weekly", label: "Partner 7d", pool: "claude", win: "7d", winSec: 604800, defEl: 41.1, defRem: 81.5, defReset: true, steady: true }, pools.claude?.bucket_weekly],
     ];
     const windows = { "5h": [], "7d": [] }, buckets = {};
-    specs.forEach(([spec, rawBkt]) => {
-      const entry = buildDemoPacerBucket(spec, rawBkt, nowMs);
-      windows[spec.win].push(entry);
-      buckets[spec.id] = entry;
-    });
-    return { ok: true, schema_version: 1, retention_days: 35, generated_at: new Date(nowMs).toISOString(), generated_epoch: round3(nowMs / 1000), windows, buckets };
+    specs.forEach(([spec, rawBkt]) => { const entry = buildDemoPacerBucket(spec, rawBkt, nowMs, periodInfo); windows[spec.win].push(entry); buckets[spec.id] = entry; });
+    return {
+      ok: true, schema_version: 1, retention_days: 400, generated_at: new Date(nowMs).toISOString(), generated_epoch: round3(nowMs / 1000),
+      period: { timeframe: periodInfo.timeframe, horizon_mode: periodInfo.horizonMode, offset: periodInfo.offset },
+      windows, buckets, api: buildDemoApiPacer(bundle, periodInfo),
+    };
   }
 
   const DEMO_ERR_SPEC = [
@@ -296,7 +402,7 @@
       pools[spec.pool][spec.win] = entry;
     });
     return {
-      ok: true, schema_version: 1, retention_days: 35,
+      ok: true, schema_version: 1, retention_days: 400,
       generated_at: new Date(nowMs).toISOString(), generated_epoch: round3(nowMs / 1000), windows, pools,
     };
   }
@@ -372,7 +478,7 @@
     if (!bundle || typeof bundle !== "object") return bundle;
     const prevDrops = bundle.error_summary?.stream_drops || null;
     const prevCanc = bundle.error_summary?.canceled_interrupted || null;
-    bundle.gemini_api_budget = buildDemoBudget();
+    bundle.gemini_api_budget = buildDemoBudget(bundle);
     bundle.run_advisor = buildDemoRunAdvisor(bundle);
     bundle.pool_split_recent = buildDemoPoolSplitRecent();
     buildDemoErrors(bundle);

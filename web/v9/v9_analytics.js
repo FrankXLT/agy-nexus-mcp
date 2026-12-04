@@ -1,10 +1,8 @@
 /* SPDX-License-Identifier: Apache-2.0 */
-/* AGY-Nexus /web/v9 — Analytics Orchestration, YTD Trim, Cadence Sync, Wire Schemas & Atomic Hydration */
+/* AGY-Nexus /web/v9 — Analytics Orchestration, Cadence Sync, Wire Schemas & Atomic Hydration */
 (() => {
   const V9 = window.AgyV9;
   const SHORT_MONTHS = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"];
-  const SERIES_ARRAYS = ["dates", "values", "token_values", "cost_values", "steps_series", "tokens_series", "cost_series"];
-  const SERIES_LAYERS = ["layers", "token_layers", "cost_layers"];
   const hydrationMeta = new WeakMap();
   let hydrationState = { bundle: null, io: null, ioCtor: null, nodes: new Set() };
 
@@ -57,100 +55,6 @@
     const metric = (V9.state && V9.state.metric) || "steps";
     if (V9.QuotaCards && V9.QuotaCards.renderBootSummary) {
       V9.QuotaCards.renderBootSummary(bootDoc, metric);
-    }
-  }
-
-  function sliceSeriesBlock(src, cutIdx) {
-    if (!src || typeof src !== "object" || cutIdx <= 0) return src;
-    const out = Object.assign({}, src);
-    SERIES_ARRAYS.forEach((k) => { if (Array.isArray(src[k])) out[k] = src[k].slice(cutIdx); });
-    SERIES_LAYERS.forEach((lk) => {
-      if (src[lk] && typeof src[lk] === "object") {
-        const m = {};
-        Object.keys(src[lk]).forEach((sk) => { m[sk] = Array.isArray(src[lk][sk]) ? src[lk][sk].slice(cutIdx) : src[lk][sk]; });
-        out[lk] = m;
-      }
-    });
-    return out;
-  }
-
-  function findFirstNonZeroIndex(bundle) {
-    const vel = bundle && bundle.velocity_series, mod = bundle && bundle.model_series;
-    const dates = (vel && Array.isArray(vel.dates) && vel.dates) || (mod && Array.isArray(mod.dates) && mod.dates) || [];
-    if (!dates.length) return { dates, idx: -1 };
-    const layerArrays = [];
-    if (mod) SERIES_LAYERS.forEach((lk) => {
-      if (mod[lk] && typeof mod[lk] === "object") Object.values(mod[lk]).forEach((arr) => { if (Array.isArray(arr)) layerArrays.push(arr); });
-    });
-    for (let i = 0; i < dates.length; i += 1) {
-      const hasVel = vel && (Number((vel.values && vel.values[i]) || 0) > 0 || Number((vel.token_values && vel.token_values[i]) || 0) > 0 || Number((vel.cost_values && vel.cost_values[i]) || 0) > 0);
-      if (hasVel || layerArrays.some((arr) => Number(arr[i] || 0) > 0)) return { dates, idx: i };
-    }
-    return { dates, idx: -1 };
-  }
-
-  function applyYtdTrim(bundle) {
-    if (!bundle || typeof bundle !== "object") return bundle;
-    const p = bundle.period || {};
-    const tf = String(p.timeframe || (V9.state && V9.state.timeframe) || "").toLowerCase();
-    const hm = String(p.horizon_mode || (V9.state && V9.state.mode) || "").toLowerCase();
-    const trimEnabled = V9.state ? V9.state.ytdTrimEmpty !== false : true;
-    if (tf !== "year" || hm !== "to_date" || !trimEnabled) return bundle;
-    const { dates, idx } = findFirstNonZeroIndex(bundle);
-    if (idx <= 0 || !dates.length) return bundle;
-    const monthPrefix = String(dates[idx] || "").slice(0, 7);
-    let cutIdx = idx;
-    if (/^\d{4}-\d{2}$/.test(monthPrefix)) {
-      const monthStart = dates.findIndex((d) => String(d || "").startsWith(monthPrefix));
-      if (monthStart >= 0) cutIdx = monthStart;
-    }
-    if (cutIdx <= 0) return bundle;
-    const out = Object.assign({}, bundle);
-    ["velocity_series", "model_series", "subagent_series", "workspace_series", "project_sessions_series"].forEach((key) => {
-      if (bundle[key]) out[key] = sliceSeriesBlock(bundle[key], cutIdx);
-    });
-    if (bundle.project_hierarchy && typeof bundle.project_hierarchy === "object") {
-      const ph = sliceSeriesBlock(bundle.project_hierarchy, cutIdx);
-      if (Array.isArray(ph.top_projects)) {
-        ph.top_projects = ph.top_projects.map((pr) => {
-          const np = sliceSeriesBlock(pr, cutIdx);
-          if (Array.isArray(np.sessions)) np.sessions = np.sessions.map((s) => sliceSeriesBlock(s, cutIdx));
-          return np;
-        });
-      }
-      if (ph.other_projects) {
-        ph.other_projects = Array.isArray(ph.other_projects)
-          ? ph.other_projects.map((pr) => sliceSeriesBlock(pr, cutIdx))
-          : sliceSeriesBlock(ph.other_projects, cutIdx);
-      }
-      out.project_hierarchy = ph;
-    }
-    return out;
-  }
-
-  function syncYtdTrimButton(b, rerenderFn, actions) {
-    const btn = document.getElementById("v9YtdTrimBtn");
-    if (!btn) return;
-    const p = (b && b.period) || {};
-    const tf = String(p.timeframe || (V9.state && V9.state.timeframe) || "month").toLowerCase();
-    const hm = String(p.horizon_mode || (V9.state && V9.state.mode) || "to_date").toLowerCase();
-    const isYtd = tf === "year" && hm === "to_date";
-    btn.classList?.toggle?.("hidden", !isYtd);
-    const active = !(V9.state && V9.state.ytdTrimEmpty === false);
-    btn.setAttribute?.("aria-pressed", active ? "true" : "false");
-    if (!btn.dataset) btn.dataset = {};
-    btn._v9YtdClick = () => {
-      const cur = !(V9.state && V9.state.ytdTrimEmpty === false);
-      const next = typeof V9.saveYtdTrim === "function" ? V9.saveYtdTrim(!cur) : !cur;
-      if (V9.state) V9.state.ytdTrimEmpty = next;
-      btn.setAttribute?.("aria-pressed", next ? "true" : "false");
-      const raw = (V9.state && V9.state.bundle) || b;
-      if (typeof rerenderFn === "function") rerenderFn();
-      else if (raw) renderAnalytics(raw, rerenderFn, actions);
-    };
-    if (btn.dataset.v9YtdBound !== "1") {
-      btn.dataset.v9YtdBound = "1";
-      btn.addEventListener?.("click", () => btn._v9YtdClick && btn._v9YtdClick());
     }
   }
 
@@ -457,23 +361,18 @@
   }
 
   function renderAnalytics(b, rerenderFn, actions) {
-    const viewB = applyYtdTrim(b);
-    syncYtdTrimButton(b, rerenderFn, actions);
-    V9.CatalogBanner?.render?.(viewB, { onReload: actions && actions.reloadStats });
-    renderKpiCards(viewB);
-    V9.EfficiencyCard?.render?.(viewB);
-    V9.WorkloadTables?.renderModelSection?.(viewB, rerenderFn);
-    V9.WorkloadTables?.renderSubagentSection?.(viewB, rerenderFn);
-    V9.ProjectView?.renderProjectsOrSessionsCard?.(viewB, actions || {});
-    syncCadenceTags(viewB);
-    V9.QuotaCaret?.bindCaretToggle?.(() => {
-      const raw = (V9.state && V9.state.bundle) || b;
-      V9.Charts?.renderAllCharts?.(applyYtdTrim(raw));
-    });
-    hydrateBelowFoldSections(viewB);
+    V9.CatalogBanner?.render?.(b, { onReload: actions && actions.reloadStats });
+    renderKpiCards(b);
+    V9.EfficiencyCard?.render?.(b);
+    V9.WorkloadTables?.renderModelSection?.(b, rerenderFn);
+    V9.WorkloadTables?.renderSubagentSection?.(b, rerenderFn);
+    V9.ProjectView?.renderProjectsOrSessionsCard?.(b, actions || {});
+    syncCadenceTags(b);
+    V9.QuotaCaret?.bindCaretToggle?.(() => V9.Charts?.renderAllCharts?.((V9.state && V9.state.bundle) || b));
+    hydrateBelowFoldSections(b);
     const heatHdr = document.getElementById("v9HeatHeading");
-    if (heatHdr) heatHdr.textContent = (viewB && viewB.project_scope) ? "Project Activity Heatmap" : "Activity Heatmap";
-    const fmt = formatPeriodLabels((viewB && viewB.period) || {}, viewB);
+    if (heatHdr) heatHdr.textContent = (b && b.project_scope) ? "Project Activity Heatmap" : "Activity Heatmap";
+    const fmt = formatPeriodLabels((b && b.period) || {}, b);
     const trigLabel = document.getElementById("v9PeriodTriggerLabel"), trigBtn = document.getElementById("v9PeriodPickerBtn");
     if (trigLabel) {
       trigLabel.innerHTML = `<span class="v9-p-long">${V9.escHtml(fmt.longText)}</span><span class="v9-p-short" aria-hidden="true">${V9.escHtml(fmt.shortText)}</span>`;
@@ -483,7 +382,7 @@
 
   V9.Analytics = {
     renderAnalytics, renderKpiCards, renderBootSummary,
-    formatResetCountdown, formatSnapshotAge, applyYtdTrim,
+    formatResetCountdown, formatSnapshotAge,
     formatShortSpan, formatPeriodLabels, resolveCadenceTag, syncCadenceTags,
     renderWireSection, renderHealthSection, resetHydration,
   };

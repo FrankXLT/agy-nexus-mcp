@@ -1,22 +1,24 @@
 #!/usr/bin/env python3
-"""agy_nexus.quota_history — Persistent 35-Day Quota History, Boundary Detection, Pacer & Bins."""
+"""agy_nexus.quota_history — Persistent 400-Day Quota History, Boundary Detection, Pacer & Bins."""
 from __future__ import annotations
 
 from contextlib import contextmanager
 import copy, fcntl, json, os, tempfile, time
-from datetime import datetime, timezone
 from pathlib import Path
 from typing import Any, Iterator
 
-from agy_nexus.model_pricing import get_model_specs_map
 from agy_nexus.quota_burndown import (
     WINDOW_SECONDS, _clamp_pct, _compute_elapsed_pct, _extract_rem_pct, _extract_reset,
     _iso_utc, _parse_utc_epoch, _resolve_obs_epoch, _resolve_pool_container, _sf,
 )
+from agy_nexus.quota_pacer_period import (
+    apply_period_pacer_fields, build_api_pacer_summary, compute_trailing_pace,
+    load_pool_hourly_steps, resolve_pacer_bounds,
+)
 
-QUOTA_HISTORY_FILENAME, RETENTION_DAYS = "quota_history_35d.json", 35
+QUOTA_HISTORY_FILENAME, LEGACY_QUOTA_HISTORY_FILENAME, RETENTION_DAYS = "quota_history_400d.json", "quota_history_35d.json", 400
 RETENTION_SECONDS, SCHEMA_VERSION = RETENTION_DAYS * 86400, 1
-MAX_HISTORY_BYTES, MAX_ACTIVE_POINTS, MAX_CLOSED_CYCLES, MAX_CLOSED_CYCLE_POINTS = 8 * 1024 * 1024, 288, 256, 96
+MAX_HISTORY_BYTES, MAX_ACTIVE_POINTS, MAX_CLOSED_CYCLES, MAX_CLOSED_CYCLE_POINTS = 16 * 1024 * 1024, 288, 2048, 48
 _BUCKET_DEFS: tuple[tuple[str, str, str, str], ...] = (
     ("google_5h", "google", "5h", "Gemini 5h"), ("google_weekly", "google", "7d", "Gemini 7d"),
     ("claude_5h", "claude", "5h", "Partner 5h"), ("claude_weekly", "claude", "7d", "Partner 7d"),
@@ -72,30 +74,41 @@ def _atomic_write_json_600(path: Path, payload: dict[str, Any]) -> None:
         raise
 
 
+def _history_path(bg_dir: Path | str | None) -> Path | None:
+    return None if bg_dir is None else (Path(bg_dir).expanduser() / QUOTA_HISTORY_FILENAME)
+
+
+def _read_unlocked(base_dir: Path) -> dict[str, Any]:
+    hist_path, legacy_path = _history_path(base_dir), base_dir / LEGACY_QUOTA_HISTORY_FILENAME
+    src = hist_path if (hist_path and hist_path.is_file() and not hist_path.is_symlink()) else (
+        legacy_path if (hist_path and not hist_path.exists() and not hist_path.is_symlink() and legacy_path.is_file() and not legacy_path.is_symlink()) else None
+    )
+    if src is not None:
+        try:
+            if src.stat().st_size <= MAX_HISTORY_BYTES:
+                return _normalize_loaded_doc(json.loads(src.read_text(encoding="utf-8"), parse_constant=_reject_nonfinite))
+        except Exception:
+            pass
+    return _empty_history_doc()
+
+
 @contextmanager
 def _locked_history_doc(bg_dir: Path | None, *, write: bool) -> Iterator[tuple[dict[str, Any], dict[str, bool]]]:
     state = {"save": False}
     if bg_dir is None:
-        yield _empty_history_doc(), state
-        return
+        yield _empty_history_doc(), state; return
     base_dir = Path(bg_dir).expanduser()
-    hist_path = base_dir / QUOTA_HISTORY_FILENAME
-    if not write and (not hist_path.is_file() or hist_path.is_symlink()):
-        yield _empty_history_doc(), state
-        return
+    hist_path, legacy_path = _history_path(base_dir), base_dir / LEGACY_QUOTA_HISTORY_FILENAME
+    has_src = bool(hist_path and ((hist_path.is_file() and not hist_path.is_symlink()) or (not hist_path.exists() and not hist_path.is_symlink() and legacy_path.is_file() and not legacy_path.is_symlink())))
+    if (not write and not has_src) or hist_path is None or hist_path.is_symlink():
+        yield _empty_history_doc(), state; return
     base_dir.mkdir(parents=True, exist_ok=True)
     with (base_dir / f".{QUOTA_HISTORY_FILENAME}.lock").open("a+", encoding="utf-8") as lf:
         fcntl.flock(lf.fileno(), fcntl.LOCK_EX if write else fcntl.LOCK_SH)
         try:
-            doc = _empty_history_doc()
-            if hist_path.is_file() and not hist_path.is_symlink() and hist_path.stat().st_size <= MAX_HISTORY_BYTES:
-                try:
-                    doc = _normalize_loaded_doc(json.loads(hist_path.read_text(encoding="utf-8"), parse_constant=_reject_nonfinite))
-                except Exception:
-                    doc = _empty_history_doc()
+            doc = _read_unlocked(base_dir)
             yield doc, state
-            if write and state["save"]:
-                _atomic_write_json_600(hist_path, doc)
+            if write and state["save"] and not hist_path.is_symlink(): _atomic_write_json_600(hist_path, doc)
         finally:
             fcntl.flock(lf.fileno(), fcntl.LOCK_UN)
 
@@ -178,13 +191,19 @@ def _make_cycle_point(win: str, started_ts: float, obs_ep: float, rem: float, rt
     return {"ts": round(obs_ep, 3), "elapsed_hours": el_h, "elapsed_pct": _clamp_pct(el_pct), "remaining_pct": _clamp_pct(rem), "used_pct": _clamp_pct(100.0 - rem)}
 
 
+def _point_abs_epoch(pt: dict[str, Any]) -> float | None:
+    return ep if (ep := _parse_utc_epoch(pt.get("epoch"))) is not None else _parse_utc_epoch(pt.get("ts"))
+
+
 def _compute_active_pace_pct_per_day(points: list[dict[str, Any]]) -> float | None:
     if len(points) < 2: return None
     p0, p1 = points[0], points[-1]
-    t0, t1, r0, r1 = _sf(p0.get("ts")), _sf(p1.get("ts")), _sf(p0.get("remaining_pct")), _sf(p1.get("remaining_pct"))
-    if None in (t0, t1, r0, r1) or t1 <= t0 or (dt_days := (t1 - t0) / 86400.0) <= 0.0:
-        return None
-    return round(max(0.0, r0 - r1) / dt_days, 2)
+    r0, r1 = _sf(p0.get("remaining_pct")), _sf(p1.get("remaining_pct"))
+    if r0 is None or r1 is None: return None
+    t0, t1 = _point_abs_epoch(p0), _point_abs_epoch(p1)
+    eh0, eh1 = _sf(p0.get("elapsed_hours")), _sf(p1.get("elapsed_hours"))
+    dt_sec = (t1 - t0) if (t0 is not None and t1 is not None) else ((eh1 - eh0) * 3600.0 if (eh0 is not None and eh1 is not None) else 0.0)
+    return None if dt_sec <= 0.0 else round(max(0.0, r0 - r1) / (dt_sec / 86400.0), 2)
 
 
 def _mask_curve(points: list[dict[str, Any]], max_hours: float, max_pct: float) -> list[dict[str, Any]]:
@@ -193,7 +212,7 @@ def _mask_curve(points: list[dict[str, Any]], max_hours: float, max_pct: float) 
         if not isinstance(pt, dict): continue
         eh, ep, rem = _sf(pt.get("elapsed_hours")), _sf(pt.get("elapsed_pct")), _sf(pt.get("remaining_pct"))
         if None in (eh, ep, rem) or eh > max_hours + 1e-6 or ep > max_pct + 1e-6: continue
-        ts_val = _sf(pt.get("ts"))
+        ts_val = _point_abs_epoch(pt)
         out.append({**({"ts": _iso_utc(ts_val)} if ts_val is not None else {}), "elapsed_hours": round(max(0.0, eh), 3), "elapsed_pct": _clamp_pct(ep), "remaining_pct": _clamp_pct(rem), "used_pct": _clamp_pct(100.0 - rem)})
     out.sort(key=lambda x: (x["elapsed_hours"], x["elapsed_pct"]))
     return out
@@ -209,7 +228,9 @@ def _close_cycle(cycle: dict[str, Any], win: str, close_ts: float, closed_reason
     closed_el_pct = _compute_elapsed_pct(win, rt_ep, close_ts) if rt_ep is not None else round(min(100.0, (closed_el_h / win_h) * 100.0), 2)
     masked = _mask_curve(raw_pts, closed_el_h, closed_el_pct)
     kept_raw = [p for p in raw_pts if (_sf(p.get("elapsed_hours"), 99999.0) or 0.0) <= closed_el_h + 1e-6 and (_sf(p.get("elapsed_pct"), 999.0) or 0.0) <= closed_el_pct + 1e-6]
-    slope_pts = [p for p in kept_raw if (_sf(p.get("ts"), close_ts + 1.0) or 0.0) <= close_ts]
+    slope_pts = [p for p in kept_raw if ((ep := _point_abs_epoch(p)) is None or ep <= close_ts)]
+    if not early_refill and not cycle.get("opened_by_early_refill") and slope_pts and (_sf(slope_pts[0].get("elapsed_pct"), 0.0) or 0.0) > 2.0:
+        slope_pts = [{"ts": round(started_ts, 3), "elapsed_hours": 0.0, "elapsed_pct": 0.0, "remaining_pct": 100.0}] + slope_pts
     return {
         "cycle_id": str(cycle.get("cycle_id") or f"{win}_{int(started_ts)}"), "started_ts": round(started_ts, 3), "started_at": _iso_utc(started_ts),
         "close_ts": round(close_ts, 3), "closed_at": _iso_utc(close_ts), "closed_reason": closed_reason, "early_refill": bool(early_refill),
@@ -269,7 +290,7 @@ def _prune_bucket_cycles(b_doc: dict[str, Any], cutoff_ts: float) -> None:
 
 
 def record_quota_history_snapshot(snapshot: dict[str, Any] | None, bg_dir: Path | None, now_ts: float | None = None) -> dict[str, Any]:
-    """Persist a live quota snapshot into 35-day quota history (mode 0600, atomic replace)."""
+    """Persist a live quota snapshot into 400-day quota history (mode 0600, atomic replace)."""
     if not isinstance(snapshot, dict) or not snapshot or snapshot.get("ls_alive") is False:
         reason = "ls_offline" if isinstance(snapshot, dict) and snapshot.get("ls_alive") is False else "empty_snapshot"
         return {"ok": True, "schema_version": SCHEMA_VERSION, "retention_days": RETENTION_DAYS, "recorded": False, "persisted": False, "reason": reason, "boundaries_triggered": 0, "early_refills_detected": 0, "buckets": {}}
@@ -310,7 +331,7 @@ def record_quota_history_snapshot(snapshot: dict[str, Any] | None, bg_dir: Path 
 
 
 def load_quota_history(bg_dir: Path | None, max_days: int = RETENTION_DAYS, now_ts: float | None = None) -> dict[str, Any]:
-    """Load persisted 35-day quota history filtered to the requested retention window."""
+    """Load persisted 400-day quota history filtered to the requested retention window."""
     eff_days = max(1, min(RETENTION_DAYS, int(max_days)))
     cutoff_ts = (float(now_ts) if _sf(now_ts) is not None else time.time()) - float(eff_days * 86400)
     with _locked_history_doc(bg_dir, write=False) as (doc, _):
@@ -338,31 +359,7 @@ def _prepare_doc_for_query(bg_dir: Path | None, snapshot: dict[str, Any] | None,
 
 def _load_telemetry_pool_hourly_steps(bg_dir: Path | None, pool: str) -> dict[float, int]:
     """Load hourly pool step counts from nexus_stats_cache.json keyed by hour-midpoint UTC epoch."""
-    if bg_dir is None or not (cp := Path(bg_dir).expanduser() / "nexus_stats_cache.json").is_file() or cp.is_symlink(): return {}
-    try: raw = json.loads(cp.read_text(encoding="utf-8"), parse_constant=_reject_nonfinite)
-    except Exception: return {}
-    if not isinstance(convs := raw.get("conversations") if isinstance(raw, dict) else None, dict): return {}
-    specs, want_google, slot_totals = get_model_specs_map(), str(pool).lower() == "google", {}
-    for conv in convs.values():
-        if not isinstance(s1m := conv.get("slot_1h_models") if isinstance(conv, dict) else None, dict): continue
-        for slot_key, models in s1m.items():
-            if isinstance(slot_key, str) and isinstance(models, dict):
-                for mk, cnt in models.items():
-                    if not isinstance(cnt, bool) and isinstance(cnt, (int, float)) and int(cnt) > 0:
-                        if (spec := specs.get(str(mk))) is not None and (str(spec.get("pool_key") or "").lower() == "google") == want_google:
-                            slot_totals[slot_key] = slot_totals.get(slot_key, 0) + int(cnt)
-    try:
-        from agy_nexus import telemetry_scanner as _telemetry_scanner
-        tz = _telemetry_scanner.DISPLAY_TZ
-    except ImportError:
-        tz = datetime.now().astimezone().tzinfo or timezone.utc
-    out: dict[float, int] = {}
-    for slot_key, total in slot_totals.items():
-        try:
-            ep = datetime.strptime(slot_key, "%Y-%m-%dT%H").replace(tzinfo=tz).timestamp() + 1800.0
-            out[ep] = out.get(ep, 0) + total
-        except Exception: continue
-    return out
+    return load_pool_hourly_steps(bg_dir, pool)
 
 
 def _backfill_cycle_points(pts: list[dict[str, Any]], started_ts: float | None, win_secs: float, pool: str, bg_dir: Path | None, early_refill: bool) -> tuple[list[dict[str, Any]], bool]:
@@ -389,12 +386,13 @@ def _backfill_cycle_points(pts: list[dict[str, Any]], started_ts: float | None, 
 
 def _build_pacer_bucket(bid: str, b_doc: dict[str, Any], eval_ts: float, bg_dir: Path | None = None) -> dict[str, Any]:
     pool, win, lbl = _BUCKET_MAP[bid]
-    win_h = _window_hours(win)
+    win_h, trail_h = _window_hours(win), (1.0 if win == "5h" else 24.0)
     last_obs = b_doc.get("last_obs") if isinstance(b_doc.get("last_obs"), dict) else None
     act = b_doc.get("active_cycle") if isinstance(b_doc.get("active_cycle"), dict) else None
     closed_out = [
         {
-            "cycle_id": str(c.get("cycle_id") or ""), "started_at": c.get("started_at"), "closed_at": c.get("closed_at"),
+            "cycle_id": str(c.get("cycle_id") or ""), "started_at": c.get("started_at") or (_iso_utc(st_ep) if (st_ep := _sf(c.get("started_ts"))) is not None else None),
+            "closed_at": c.get("closed_at") or (_iso_utc(cl_ep) if (cl_ep := _sf(c.get("close_ts"))) is not None else None),
             "closed_reason": c.get("closed_reason") or "natural_reset", "early_refill": bool(c.get("early_refill", False)),
             "closed_elapsed_hours": (ceh := round(_sf(c.get("closed_elapsed_hours"), 0.0) or 0.0, 3)),
             "closed_elapsed_pct": (cep := _clamp_pct(_sf(c.get("closed_elapsed_pct"), 0.0) or 0.0)),
@@ -408,7 +406,8 @@ def _build_pacer_bucket(bid: str, b_doc: dict[str, Any], eval_ts: float, bg_dir:
             "id": bid, "label": lbl, "pool": pool, "window": win, "window_seconds": WINDOW_SECONDS[win], "window_hours": round(win_h, 2),
             "cycle_state": "STANDBY", "standby": True, "cold_start": False, "early_refill_detected": False, "backfilled": False,
             "sample_count": 0, "reset_time": None, "elapsed_hours": 0.0, "elapsed_pct": 0.0, "remaining_pct": rem_pct,
-            "active_pace_pct_per_day": None, "active_curve": [], "ideal_curve": _ideal_curve(win), "closed_cycles": closed_out,
+            "active_pace_pct_per_day": None, "trailing_pace_pct_per_day": None, "trailing_window_hours": trail_h,
+            "active_curve": [], "ideal_curve": _ideal_curve(win), "closed_cycles": closed_out,
         }
     if last_obs and last_obs.get("standby"):
         return _standby_bucket(_clamp_pct(_sf(last_obs.get("remaining_pct"), 100.0) or 100.0))
@@ -425,10 +424,9 @@ def _build_pacer_bucket(bid: str, b_doc: dict[str, Any], eval_ts: float, bg_dir:
         el_pct = _compute_elapsed_pct(win, rt_ep, eval_ts) if rt_ep is not None else round(min(100.0, (el_h / win_h) * 100.0), 2)
     else:
         el_h, el_pct = 0.0, 0.0
-    masked_act = _mask_curve(raw_pts, el_h, el_pct)
-    raw_for_pace = [p for p in raw_pts if (_sf(p.get("elapsed_hours"), 99999.0) or 0.0) <= el_h + 1e-6 and (_sf(p.get("elapsed_pct"), 999.0) or 0.0) <= el_pct + 1e-6]
-    cold_start, early_refill = len(masked_act) < 2, bool((act or {}).get("opened_by_early_refill", False))
-    masked_act, did_backfill = _backfill_cycle_points(masked_act, started_ts, float(WINDOW_SECONDS[win]), pool, bg_dir, early_refill)
+    early_refill = bool((act or {}).get("opened_by_early_refill", False))
+    masked_act, did_backfill = _backfill_cycle_points(_mask_curve(raw_pts, el_h, el_pct), started_ts, float(WINDOW_SECONDS[win]), pool, bg_dir, early_refill)
+    cold_start = len(masked_act) < 2
     rem_val = _sf(last_obs.get("remaining_pct")) if last_obs else (_sf(masked_act[-1].get("remaining_pct")) if masked_act else None)
     return {
         "id": bid, "label": lbl, "pool": pool, "window": win, "window_seconds": WINDOW_SECONDS[win], "window_hours": round(win_h, 2),
@@ -436,26 +434,33 @@ def _build_pacer_bucket(bid: str, b_doc: dict[str, Any], eval_ts: float, bg_dir:
         "early_refill_detected": early_refill, "backfilled": bool(did_backfill),
         "sample_count": len(masked_act), "reset_time": rt_raw, "elapsed_hours": el_h, "elapsed_pct": _clamp_pct(el_pct),
         "remaining_pct": _clamp_pct(rem_val) if rem_val is not None else None,
-        "active_pace_pct_per_day": None if cold_start else _compute_active_pace_pct_per_day(raw_for_pace),
-        "active_curve": masked_act, "ideal_curve": _ideal_curve(win), "closed_cycles": closed_out,
+        "active_pace_pct_per_day": None if cold_start else _compute_active_pace_pct_per_day(masked_act),
+        "trailing_pace_pct_per_day": None if cold_start else compute_trailing_pace(masked_act, eval_ts, started_ts, win),
+        "trailing_window_hours": trail_h, "active_curve": masked_act, "ideal_curve": _ideal_curve(win), "closed_cycles": closed_out,
     }
 
 
-def build_pacer_response(bg_dir: Path | None, snapshot: dict[str, Any] | None = None, now_ts: float | None = None) -> dict[str, Any]:
-    """Build /web/api/quota/pacer payload with active pace, elapsed-masked curves, Standby & Cold Start."""
+def build_pacer_response(
+    bg_dir: Path | None, snapshot: dict[str, Any] | None = None, now_ts: float | None = None, *,
+    period: str = "current_month", timeframe: str = "", horizon_mode: str = "", offset: int = 0,
+    anchor_date: str = "", start_d: Any = None, end_d: Any = None,
+) -> dict[str, Any]:
+    """Build /web/api/quota/pacer payload with period bounds, trailing pace, 400d bridging & API summary."""
     doc, eval_ts = _prepare_doc_for_query(bg_dir, snapshot, now_ts)
     win_out: dict[str, list[dict[str, Any]]] = {"5h": [], "7d": []}
     buckets_out = {bid: _build_pacer_bucket(bid, doc["buckets"][bid], eval_ts, bg_dir=bg_dir) for bid, *_ in _BUCKET_DEFS}
     for bid, _, win, _ in _BUCKET_DEFS: win_out[win].append(buckets_out[bid])
-    return {"schema_version": SCHEMA_VERSION, "retention_days": RETENTION_DAYS, "generated_at": _iso_utc(eval_ts), "generated_epoch": round(eval_ts, 3), "windows": win_out, "buckets": buckets_out}
+    bounds = resolve_pacer_bounds(eval_ts, period=period, timeframe=timeframe, horizon_mode=horizon_mode, offset=offset, anchor_date=anchor_date, start_d=start_d, end_d=end_d)
+    apply_period_pacer_fields(buckets_out, doc["buckets"], bounds, eval_ts, bg_dir=bg_dir)
+    api_summary = build_api_pacer_summary(bg_dir, snapshot, eval_ts, bounds, buckets_out)
+    return {"schema_version": SCHEMA_VERSION, "retention_days": RETENTION_DAYS, "generated_at": _iso_utc(eval_ts), "generated_epoch": round(eval_ts, 3), "period": bounds, "windows": win_out, "buckets": buckets_out, "api": api_summary}
 
 
 def _aggregate_bin_samples(samples: list[tuple[float, float, float]], count: int, width: float, is_pct: bool, win: str) -> list[dict[str, Any]]:
     grouped: list[list[float]] = [[] for _ in range(count)]
     win_h, unit = _window_hours(win), ("h" if win == "5h" else "d")
     for el_pct, el_h, rem in samples:
-        coord = el_pct if is_pct else (el_h if win == "5h" else el_h / 24.0)
-        grouped[min(count - 1, max(0, int(coord // width)))].append(rem)
+        grouped[min(count - 1, max(0, int((el_pct if is_pct else (el_h if win == "5h" else el_h / 24.0)) // width)))].append(rem)
     out: list[dict[str, Any]] = []
     for i, vals in enumerate(grouped):
         s_pct, e_pct = (i * 10, (i + 1) * 10) if is_pct else (round((i * width / (5.0 if win == "5h" else 7.0)) * 100.0, 1), round(((i + 1) * width / (5.0 if win == "5h" else 7.0)) * 100.0, 1))
@@ -475,8 +480,7 @@ def _aggregate_timeline(ts_samples: list[tuple[float, float]], span_sec: int) ->
 def build_quota_bins_response(bg_dir: Path | None, snapshot: dict[str, Any] | None = None, now_ts: float | None = None) -> dict[str, Any]:
     """Build /web/api/quota/bins payload computing avg/min/max remaining % per progress & time bin."""
     doc, eval_ts = _prepare_doc_for_query(bg_dir, snapshot, now_ts)
-    win_out: dict[str, list[dict[str, Any]]] = {"5h": [], "7d": []}
-    pools_out: dict[str, dict[str, Any]] = {"google": {}, "claude": {}}
+    win_out, pools_out = {"5h": [], "7d": []}, {"google": {}, "claude": {}}
     for bid, pool, win, lbl in _BUCKET_DEFS:
         b_doc, samples, ts_samples = doc["buckets"][bid], [], []
         for cyc in [*(b_doc.get("closed_cycles") or []), b_doc.get("active_cycle")]:
@@ -486,8 +490,7 @@ def build_quota_bins_response(bg_dir: Path | None, snapshot: dict[str, Any] | No
                 if not isinstance(pt, dict) or (rem := _sf(pt.get("remaining_pct"))) is None: continue
                 ep, eh, rem_c = _sf(pt.get("elapsed_pct")), _sf(pt.get("elapsed_hours")), _clamp_pct(rem)
                 if ep is not None and eh is not None: samples.append((_clamp_pct(ep), max(0.0, eh), rem_c))
-                ts_ep = _sf(pt.get("epoch"))
-                if ts_ep is None: ts_ep = _parse_utc_epoch(pt.get("ts"))
+                ts_ep = _point_abs_epoch(pt)
                 if ts_ep is None and st_ts is not None and eh is not None: ts_ep = st_ts + max(0.0, eh) * 3600.0
                 if ts_ep is not None: ts_samples.append((ts_ep, rem_c))
         entry = {"id": bid, "label": lbl, "pool": pool, "window": win, "total_samples": len(samples), "bins": _aggregate_bin_samples(samples, 10, 10.0, True, win), "time_bins": _aggregate_bin_samples(samples, 5 if win == "5h" else 7, 1.0, False, win), "hourly_timeline": _aggregate_timeline(ts_samples, 3600), "daily_timeline": _aggregate_timeline(ts_samples, 86400)}

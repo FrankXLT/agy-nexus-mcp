@@ -12,7 +12,6 @@
   const readCss = (k, fb) => (typeof V9.cssVar === "function" ? V9.cssVar(k, fb) : fb);
   const isDarkTheme = () => String((typeof document !== "undefined" && (document?.documentElement?.dataset?.theme || document?.documentElement?.getAttribute?.("data-theme"))) || V9.state?.theme || "").startsWith("dark");
   const isHostMeasurable = (host) => Boolean(host && host.clientWidth > 0 && host.clientHeight > 0);
-  const trimBundle = (b) => V9.Analytics?.applyYtdTrim?.(b) || b;
   const isDeferredHost = (el) => Boolean(el && typeof el.closest === "function" && el.closest('[data-v9-below-fold="1"]'));
   const isLiveAuth = (st = V9.state) => V9.isLiveAuthenticated?.() ?? Boolean(st && !st.demoMode && (st.sessionUnlocked || st.passphrase));
 
@@ -47,7 +46,7 @@
     if (layoutSyncRaf) return;
     layoutSyncRaf = requestAnimationFrame(() => {
       layoutSyncRaf = 0;
-      if (V9.state.bundle) syncChartsOnLayout(trimBundle(V9.state.bundle));
+      if (V9.state.bundle) syncChartsOnLayout(V9.state.bundle);
     });
   }
 
@@ -220,7 +219,7 @@
       const next = active.length === 1 && allLbls.length > 1 ? modelLabelToKey[active[0]] : "";
       if (next !== legendSoloModel) {
         legendSoloModel = next;
-        const cur = V9.state?.bundle ? trimBundle(V9.state.bundle) : null;
+        const cur = V9.state?.bundle || null;
         if (cur && (isLivePeriodBundle(cur) || extractExplicitBins(V9.state?.quotaBinsCache))) renderModelChart(cur);
       }
     });
@@ -293,7 +292,7 @@
     optModel.yUnit = `model_${unit}`;
     const QC = V9.QuotaCaret;
     if (QC) {
-      QC.bindCaretToggle?.(() => { if (st.bundle) renderModelChart(trimBundle(st.bundle)); });
+      QC.bindCaretToggle?.(() => { if (st.bundle) renderModelChart(st.bundle); });
       const explicitBins = isLivePeriod ? null : extractExplicitBins(st.quotaBinsCache);
       const cw = buildCaretWeights(mBinned.dates.length, mKeys, mBinned.layers, mPools, modelRows, effectiveSolo, useCost, useTok);
       const overlay = (isLivePeriod || explicitBins) ? QC.buildChartOverlay?.(mBinned.dates, t, { soloModel: effectiveSolo, bundle: b, stepHours: mBinned.binNote === "1h" ? 1 : 24, isLivePeriod, ...cw, ...(explicitBins ? { binsPayload: explicitBins } : {}) }) : null;
@@ -301,7 +300,7 @@
         optModel.yAxis = [optModel.yAxis, overlay.rightYAxis]; optModel.series.push(overlay.scatterSeries);
         optModel.grid.right = Math.max(Number(optModel.grid?.right || 16), 44);
       } else if (isLivePeriod && !st.demoMode && !st.quotaBinsCache && st.modelCaretMode !== "off" && isLiveAuth(st)) {
-        QC.fetchQuotaBins?.(false, () => { const cur = st.bundle ? trimBundle(st.bundle) : null; if (cur && isLivePeriodBundle(cur) && (!st.surfaceView || st.surfaceView === "analytics")) renderModelChart(cur); });
+        QC.fetchQuotaBins?.(false, () => { const cur = st.bundle || null; if (cur && isLivePeriodBundle(cur) && (!st.surfaceView || st.surfaceView === "analytics")) renderModelChart(cur); });
       }
     }
     return optModel;
@@ -388,7 +387,7 @@
     alignTimer = setTimeout(() => {
       if (!V9.state?.bundle) return;
       if (V9.state.surfaceView && V9.state.surfaceView !== "analytics") return;
-      renderAllCharts(trimBundle(V9.state.bundle));
+      renderAllCharts(V9.state.bundle);
     }, 60);
   }
 

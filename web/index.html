@@ -36,7 +36,7 @@
     })();
   </script>
   <!-- AGY_BUNDLE_CSS -->
-  <link rel="stylesheet" href="/web/v9/dist/v9_studio_css.abbd21ec.min.css?v=4.9.3" />
+  <link rel="stylesheet" href="/web/v9/dist/v9_studio_css.21bdf9d4.min.css?v=4.9.4" />
   <!-- /AGY_BUNDLE_CSS -->
 </head>
 <body>
@@ -126,7 +126,6 @@
             </div>
           </div>
           <button type="button" id="v9PeriodTodayBtn" class="v9-ghost-btn v9-period-today hidden" title="Return to current window">Today</button>
-          <button type="button" id="v9YtdTrimBtn" class="v9-nav-btn v9-ytd-trim-btn hidden" aria-pressed="true" title="Hide leading empty calendar months in YTD">Trim Empty Months</button>
           <div class="va-tb-group" role="group" aria-label="Primary metric unit">
             <button type="button" class="va-tb-btn" data-v9-metric="steps" aria-pressed="true" aria-label="Steps"><span class="v9-metric-full">Steps</span><span class="v9-metric-short" aria-hidden="true">Step</span></button>
             <button type="button" class="va-tb-btn" data-v9-metric="tokens" aria-pressed="false" aria-label="Tokens"><span class="v9-metric-full">Tokens</span><span class="v9-metric-short" aria-hidden="true">Tok</span></button>
@@ -186,7 +185,7 @@
       <div id="v9RelayLockedCard" class="v9-relay-locked-wrap hidden"></div>
     </section>
     <!-- AGY_BUNDLE_AUTH -->
-    <script src="/web/v9/dist/v9_auth_boot.8f918565.min.js?v=4.9.3"></script>
+    <script src="/web/v9/dist/v9_auth_boot.2c6ff084.min.js?v=4.9.4"></script>
     <!-- /AGY_BUNDLE_AUTH -->
 
     <div id="v9AppShell" class="v9-app-shell hidden">
@@ -378,11 +377,10 @@
       <button type="button" id="v9BudgetLimitsCloseBtn" class="v9-nav-btn" aria-label="Close budget limits"><svg width="12" height="12" viewBox="0 0 16 16" fill="none" aria-hidden="true"><path d="M4 4L12 12M12 4L4 12" stroke="currentColor" stroke-width="1.7" stroke-linecap="round"/></svg><span>Close</span></button>
     </div>
     <form id="v9BudgetLimitsForm" class="v9-dialog-body" novalidate>
-      <p class="v9-budget-helper">Recommended defaults: $5 per 5 hours, $20 per 7 days, $70 per 4 weeks</p>
+      <p class="v9-budget-helper">Recommended defaults: $5 per 5 hours, $20 per 7 days</p>
       <div class="v9-budget-fields">
         <label class="v9-budget-field" for="v9Limit5hInput">5-hour ($)<input id="v9Limit5hInput" class="v9-input" type="number" min="0" step="0.5" inputmode="decimal" required /></label>
         <label class="v9-budget-field" for="v9Limit7dInput">7-day ($)<input id="v9Limit7dInput" class="v9-input" type="number" min="0" step="0.5" inputmode="decimal" required /></label>
-        <label class="v9-budget-field" for="v9Limit28dInput">4-week ($)<input id="v9Limit28dInput" class="v9-input" type="number" min="0" step="1" inputmode="decimal" required /></label>
       </div>
       <div id="v9BudgetLimitsError" class="v9-budget-error hidden" role="alert"></div>
       <div class="v9-budget-actions"><button type="button" id="v9BudgetLimitsCancelBtn" class="v9-nav-btn">Cancel</button><button type="submit" id="v9BudgetLimitsSaveBtn" class="v9-nav-btn v9-btn-primary">Save</button></div>
@@ -426,7 +424,7 @@
       <div id="v9SettingsPanelBudget" class="v9-settings-panel" role="tabpanel" aria-labelledby="v9SettingsTabBudget" tabindex="0" hidden>
         <form id="v9SettingsBudgetForm" class="v9-settings-section" novalidate>
           <h3 class="v9-settings-label">Gemini API Budget Limits</h3>
-          <div class="v9-settings-budget-grid"><label class="v9-settings-budget-field" for="v9SettingsLimit5h">5-hour<span class="v9-usd-wrap"><span class="v9-usd-prefix">$</span><input id="v9SettingsLimit5h" class="v9-input" type="number" min="0" step="0.5" inputmode="decimal" required /></span></label><label class="v9-settings-budget-field" for="v9SettingsLimit7d">7-day<span class="v9-usd-wrap"><span class="v9-usd-prefix">$</span><input id="v9SettingsLimit7d" class="v9-input" type="number" min="0" step="0.5" inputmode="decimal" required /></span></label><label class="v9-settings-budget-field" for="v9SettingsLimit28d">4-week<span class="v9-usd-wrap"><span class="v9-usd-prefix">$</span><input id="v9SettingsLimit28d" class="v9-input" type="number" min="0" step="1" inputmode="decimal" required /></span></label></div>
+          <div class="v9-settings-budget-grid"><label class="v9-settings-budget-field" for="v9SettingsLimit5h">5-hour<span class="v9-usd-wrap"><span class="v9-usd-prefix">$</span><input id="v9SettingsLimit5h" class="v9-input" type="number" min="0" step="0.5" inputmode="decimal" required /></span></label><label class="v9-settings-budget-field" for="v9SettingsLimit7d">7-day<span class="v9-usd-wrap"><span class="v9-usd-prefix">$</span><input id="v9SettingsLimit7d" class="v9-input" type="number" min="0" step="0.5" inputmode="decimal" required /></span></label></div>
           <div id="v9SettingsBudgetErr" class="v9-budget-error hidden" role="alert"></div>
           <div class="v9-budget-actions"><button type="submit" id="v9SettingsBudgetSaveBtn" class="v9-nav-btn v9-btn-primary">Save Limits</button><span id="v9SettingsBudgetSaved" class="v9-inline-saved hidden" role="status" aria-live="polite">Saved &#x2713;</span></div>
         </form>
@@ -457,8 +455,8 @@
     <div class="v9-dialog-body v9-about-body">
       <div class="v9-about-banner">
         <div class="v9-version-pair">
-          <span class="v9-version-chip">Installed <span id="v9AboutInstalled">4.9.3</span></span>
-          <span class="v9-version-chip">Latest <span id="v9AboutLatest">4.9.3</span></span>
+          <span class="v9-version-chip">Installed <span id="v9AboutInstalled">4.9.4</span></span>
+          <span class="v9-version-chip">Latest <span id="v9AboutLatest">4.9.4</span></span>
           <span id="v9AboutBadge" class="v9-update-badge">Up to Date</span>
         </div>
         <button type="button" id="v9AboutRefreshBtn" class="v9-nav-btn">Check for Updates</button>
@@ -487,10 +485,10 @@
   <div id="v9Toast" class="v9-toast hidden" role="status" aria-live="polite"></div>
 
   <!-- AGY_BUNDLE_DEFER -->
-  <script src="/web/v9/dist/v9_vendor.6e33bb74.min.js?v=4.9.3" defer></script>
-  <script src="/web/demo_snapshot.js?v=4.9.3" defer></script>
-  <script src="/web/v9/dist/v9_gallery_tools.cc494492.min.js?v=4.9.3" defer></script>
-  <script src="/web/v9/dist/v9_studio_js.eb68ece8.min.js?v=4.9.3" defer></script>
+  <script src="/web/v9/dist/v9_vendor.6e33bb74.min.js?v=4.9.4" defer></script>
+  <script src="/web/demo_snapshot.js?v=4.9.4" defer></script>
+  <script src="/web/v9/dist/v9_gallery_tools.cc494492.min.js?v=4.9.4" defer></script>
+  <script src="/web/v9/dist/v9_studio_js.c4f2d680.min.js?v=4.9.4" defer></script>
   <!-- /AGY_BUNDLE_DEFER -->
 </body>
 </html>

@@ -38,7 +38,7 @@ PWA_ASSETS: dict[str, bytes] = {
         "demo_snapshot.js", "gallery_select.js", "gallery_page.js", "sheet_builder.js", "sw.js", "v9/v9_auth_boot.js",
         "v9/v9_state.js", "v9/v9_table_sort.js", "v9/v9_spark_bars.js", "v9/v9_caliper_bars.js", "v9/v9_demo_docs.js",
         "v9/v9_demo_quota.js", "v9/v9_demo_recent.js", "v9/v9_demo_adapter.js", "v9/v9_catalog_banner.js",
-        "v9/v9_billing.js", "v9/v9_burndown.js", "v9/v9_quota_caret.js", "v9/v9_charts.js", "v9/v9_heatmap.js",
+        "v9/v9_billing.js", "v9/v9_pacer_math.js", "v9/v9_burndown.js", "v9/v9_quota_caret.js", "v9/v9_charts.js", "v9/v9_heatmap.js",
         "v9/v9_quota_cards.js", "v9/v9_budget_limits.js", "v9/v9_settings.js", "v9/v9_lease_ui.js", "v9/v9_passkeys.js", "v9/v9_about_modal.js",
         "v9/v9_errors_drawer.js", "v9/v9_errors_card.js", "v9/v9_live_quota.js", "v9/v9_efficiency_card.js", "v9/v9_workload_tables.js",
         "v9/v9_analytics.js", "v9/v9_project_view.js", "v9/v9_hierarchy.js", "v9/v9_markdown.js", "v9/v9_workspace.js",
@@ -415,7 +415,7 @@ async def _handle_boot_and_quota_apis(headers: list[tuple[bytes, bytes]], receiv
             print(f"[agy-nexus] http={method} rpc=web_boot tool=- status=200 ms={int((time.time() - t0) * 1000)}", flush=True)
         return True
     if clean_path.endswith("/web/api/quota/pacer"):
-        return await handle_quota_pacer_request(headers, AGY_BG_DIR, send, method=method)
+        return await handle_quota_pacer_request(headers, AGY_BG_DIR, send, method=method, raw_qs=raw_qs)
     if clean_path.endswith("/web/api/quota/bins"):
         return await handle_quota_bins_request(headers, AGY_BG_DIR, send, method=method)
     raw_body = b""

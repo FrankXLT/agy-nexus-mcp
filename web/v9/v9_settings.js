@@ -19,7 +19,7 @@
   const dispatchEvt = (name, detail) => { if (typeof root.dispatchEvent === "function" && typeof CustomEvent === "function") root.dispatchEvent(new CustomEvent(name, { detail })); };
 
   function readWindowLimit(budget, winKey) {
-    const defaults = (V9.BudgetLimits && V9.BudgetLimits.DEFAULTS) || { "5h": 5, "7d": 20, "28d": 70 };
+    const defaults = (V9.BudgetLimits && V9.BudgetLimits.DEFAULTS) || { "5h": 5, "7d": 20 };
     const n = Number(budget && budget.windows && budget.windows[winKey] && budget.windows[winKey].limit_usd);
     return Number.isFinite(n) && n >= 0 ? n : defaults[winKey];
   }
@@ -57,7 +57,7 @@
     const st = getState();
     let budget = st.bundle && st.bundle.gemini_api_budget ? st.bundle.gemini_api_budget : null;
     if (!budget && st.demoMode && typeof V9.DemoQuota?.buildDemoBudget === "function") budget = V9.DemoQuota.buildDemoBudget();
-    [["v9SettingsLimit5h", "5h"], ["v9SettingsLimit7d", "7d"], ["v9SettingsLimit28d", "28d"]].forEach(([id, key]) => {
+    [["v9SettingsLimit5h", "5h"], ["v9SettingsLimit7d", "7d"]].forEach(([id, key]) => {
       const inp = getEl(id); if (inp) inp.value = String(readWindowLimit(budget, key));
     });
   }
@@ -225,12 +225,18 @@
     return { value: Math.round(val * 100) / 100 };
   }
 
+  function invalidateStatsAndPacerCaches(st) {
+    if (st) st.pacerData = null;
+    root.V9AuthBoot?.clearWarmStats?.();
+    V9.AuthBoot?.clearWarmStats?.();
+  }
+
   async function handleBudgetSubmit(ev) {
     if (ev && typeof ev.preventDefault === "function") ev.preventDefault();
     if (savingBudget) return;
     clearBudgetSaved();
     const limits_usd = {};
-    for (const [id, label, key] of [["v9SettingsLimit5h", "5-hour", "5h"], ["v9SettingsLimit7d", "7-day", "7d"], ["v9SettingsLimit28d", "4-week", "28d"]]) {
+    for (const [id, label, key] of [["v9SettingsLimit5h", "5-hour", "5h"], ["v9SettingsLimit7d", "7-day", "7d"]]) {
       const parsed = parseLimitInput(id, label);
       if (parsed.error) { setBudgetError(parsed.error); getEl(id)?.focus?.(); return; }
       limits_usd[key] = parsed.value;
@@ -240,6 +246,7 @@
     if (st.demoMode) {
       const updated = typeof V9.DemoQuota?.setLimits === "function" ? V9.DemoQuota.setLimits(limits_usd) : null;
       if (updated && st.bundle) st.bundle.gemini_api_budget = updated;
+      invalidateStatsAndPacerCaches(st);
       prefillBudgetInputs();
       if (typeof V9.LiveQuota?.render === "function" && st.bundle) V9.LiveQuota.render(st.bundle);
       dispatchEvt("v9-budget-changed", { budget: updated });
@@ -256,6 +263,7 @@
       }
       const nextBudget = res && res.windows ? res : null;
       if (nextBudget && st.bundle) st.bundle.gemini_api_budget = nextBudget;
+      invalidateStatsAndPacerCaches(st);
       prefillBudgetInputs();
       if (typeof V9.LiveQuota?.render === "function" && st.bundle) V9.LiveQuota.render(st.bundle);
       dispatchEvt("v9-budget-changed", { budget: nextBudget });
@@ -414,7 +422,7 @@
       const d = btn.getAttribute("data-v9-density") === "d3" ? "d3" : "d2";
       commitAttrChoice(V9.applyDensity, "density", "nexus_v9_density", "data-density", d, "v9-density-changed");
     }));
-    ["v9SettingsLimit5h", "v9SettingsLimit7d", "v9SettingsLimit28d"].forEach((id) => bindOnce(getEl(id), "input", () => { setBudgetError(""); clearBudgetSaved(); }));
+    ["v9SettingsLimit5h", "v9SettingsLimit7d"].forEach((id) => bindOnce(getEl(id), "input", () => { setBudgetError(""); clearBudgetSaved(); }));
     bindOnce(getEl("v9SettingsBudgetForm"), "submit", handleBudgetSubmit);
     bindOnce(getEl("v9SettingsUpdateCheck"), "change", (ev) => setReleaseOptOut(!Boolean(ev?.target?.checked)));
     syncUI({ skipPasskeys: true });

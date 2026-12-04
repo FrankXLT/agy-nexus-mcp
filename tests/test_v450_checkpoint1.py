@@ -317,7 +317,7 @@ def test_v450_pool_split_headless_dec1_pricing_and_agent_precedence(tmp_path: Pa
 
 
 def test_v450_quota_history_35d_early_refill_pacer_bins_and_showcase_exclusion(tmp_path: Path) -> None:
-    """Verify 0600 35d persistence/pruning, early-refill boundary & masking, standby/cold-start, pacer/bins, and showcase exclusion."""
+    """Verify 0600 400d persistence/pruning, early-refill boundary & masking, standby/cold-start, pacer/bins, and showcase exclusion."""
     import build_github_showcase  # noqa: E402
 
     bg_dir = tmp_path / "bg"
@@ -336,6 +336,7 @@ def test_v450_quota_history_35d_early_refill_pacer_bins_and_showcase_exclusion(t
     quota_history.record_quota_history_snapshot(_snap(t0 + 1800.0, 92.0, rt0), bg_dir, now_ts=t0 + 1800.0)
     quota_history.record_quota_history_snapshot(_snap(t0 + 5400.0, 74.0, rt0), bg_dir, now_ts=t0 + 5400.0)
     hist_path = bg_dir / quota_history.QUOTA_HISTORY_FILENAME
+    assert hist_path.name == "quota_history_400d.json"
     assert hist_path.is_file() and (hist_path.stat().st_mode & 0o777) == 0o600
 
     jitter = quota_history.detect_bucket_boundary({"remaining_pct": 74.0, "reset_epoch": rt0, "has_active_reset": True}, 75.5, rt0 + 600.0, now_ts=t0 + 6000.0)
@@ -345,21 +346,50 @@ def test_v450_quota_history_35d_early_refill_pacer_bins_and_showcase_exclusion(t
 
     res_er = quota_history.record_quota_history_snapshot(_snap(t0 + 9000.0, 95.0, rt0 + 950.0), bg_dir, now_ts=t0 + 9000.0)
     assert res_er["boundaries_triggered"] >= 1 and res_er["early_refills_detected"] >= 1
+    pacer_er = quota_history.build_pacer_response(bg_dir, now_ts=t0 + 9000.0)
+    g5_er = pacer_er["buckets"]["google_5h"]
+    assert g5_er["cycle_state"] == "COLD_START" and g5_er["early_refill_detected"] is True
+    assert g5_er["backfilled"] is False and g5_er["active_pace_pct_per_day"] is None
 
     doc = json.loads(hist_path.read_text(encoding="utf-8"))
-    doc["buckets"]["google_5h"]["closed_cycles"].insert(0, {"cycle_id": "ancient-36d", "started_ts": t0 - 36 * 86400.0, "close_ts": t0 - 36 * 86400.0, "closed_reason": "natural_reset", "early_refill": False, "closed_elapsed_hours": 5.0, "closed_elapsed_pct": 100.0, "points": []})
+    t_401d, t_36d = t0 - 401 * 86400.0, t0 - 36 * 86400.0
+    doc["buckets"]["google_5h"]["closed_cycles"].insert(0, {
+        "cycle_id": "ancient-401d", "started_ts": t_401d, "close_ts": t_401d + 18000.0,
+        "started_at": quota_history._iso_utc(t_401d), "closed_at": quota_history._iso_utc(t_401d + 18000.0),
+        "closed_reason": "natural_reset", "early_refill": False, "closed_elapsed_hours": 5.0, "closed_elapsed_pct": 100.0,
+        "active_pace_pct_per_day": 50.0,
+        "points": [{"elapsed_hours": 0.0, "elapsed_pct": 0.0, "remaining_pct": 100.0}, {"elapsed_hours": 5.0, "elapsed_pct": 100.0, "remaining_pct": 90.0}],
+    })
+    doc["buckets"]["google_5h"]["closed_cycles"].insert(1, {
+        "cycle_id": "qtr-36d", "started_ts": t_36d, "close_ts": t_36d + 18000.0,
+        "started_at": quota_history._iso_utc(t_36d), "closed_at": quota_history._iso_utc(t_36d + 18000.0),
+        "closed_reason": "natural_reset", "early_refill": False, "closed_elapsed_hours": 5.0, "closed_elapsed_pct": 100.0,
+        "active_pace_pct_per_day": 120.0,
+        "points": [{"elapsed_hours": 0.0, "elapsed_pct": 0.0, "remaining_pct": 100.0}, {"elapsed_hours": 5.0, "elapsed_pct": 100.0, "remaining_pct": 75.0}],
+    })
     hist_path.write_text(json.dumps(doc), encoding="utf-8")
     quota_history.record_quota_history_snapshot(_snap(t0 + 9300.0, 90.0, rt0 + 950.0), bg_dir, now_ts=t0 + 9300.0)
+    persisted_ids = [c["cycle_id"] for c in json.loads(hist_path.read_text(encoding="utf-8"))["buckets"]["google_5h"]["closed_cycles"]]
+    assert "ancient-401d" not in persisted_ids and "qtr-36d" in persisted_ids
 
     pacer = quota_history.build_pacer_response(bg_dir, now_ts=t0 + 9300.0)
     g5_p = pacer["buckets"]["google_5h"]
     assert len(g5_p["closed_cycles"]) == 1
+    assert all(c["cycle_id"] not in ("ancient-401d", "qtr-36d") for c in g5_p["closed_cycles"])
     closed_c = g5_p["closed_cycles"][0]
     assert closed_c["early_refill"] is True and closed_c["closed_elapsed_hours"] == 2.5
     assert all(pt["elapsed_hours"] <= closed_c["closed_elapsed_hours"] + 1e-6 for pt in closed_c["active_curve"])
     assert closed_c["active_pace_pct_per_day"] is not None and closed_c["active_pace_pct_per_day"] > 100.0
     assert pacer["buckets"]["claude_5h"]["cycle_state"] == "STANDBY" and pacer["buckets"]["claude_5h"]["active_pace_pct_per_day"] is None
-    assert pacer["buckets"]["google_weekly"]["cycle_state"] == "COLD_START" and pacer["buckets"]["google_weekly"]["active_pace_pct_per_day"] is None
+    gw_p = pacer["buckets"]["google_weekly"]
+    assert gw_p["cycle_state"] == "ACTIVE" and gw_p["backfilled"] is True
+    assert gw_p["active_pace_pct_per_day"] is not None and gw_p["active_pace_pct_per_day"] > 0
+
+    pacer_qtr = quota_history.build_pacer_response(bg_dir, now_ts=t0 + 9300.0, timeframe="quarter", horizon_mode="to_date")
+    qtr_g5 = pacer_qtr["buckets"]["google_5h"]
+    qtr_ids = [c["cycle_id"] for c in qtr_g5["closed_cycles"]]
+    assert "qtr-36d" in qtr_ids and "ancient-401d" not in qtr_ids
+    assert qtr_g5["period_avg_pace_pct_per_day"] is not None and qtr_g5["period_avg_pace_pct_per_day"] != g5_p["period_avg_pace_pct_per_day"]
 
     g5_bins = quota_history.build_quota_bins_response(bg_dir, now_ts=t0 + 9300.0)["pools"]["google"]["5h"]["bins"]
     populated = [b for b in g5_bins if b["sample_count"] > 0]
@@ -370,9 +400,11 @@ def test_v450_quota_history_35d_early_refill_pacer_bins_and_showcase_exclusion(t
         "pools": {"google": {"bucket_5h": {"used_pct": 12.0}}, "claude": {"bucket_5h": {"used_pct": 0.0}}},
         "pacer_summary": pacer,
         "quota_history_35d": {"buckets": {"google_5h": {"closed_cycles": [{"cycle_id": "secret"}]}}},
+        "quota_history_400d": {"buckets": {"google_5h": {"closed_cycles": [{"cycle_id": "secret400"}]}}},
     })
-    assert "pacer_summary" not in demo_q and "quota_history_35d" not in demo_q
-    assert "pacer_summary" not in json.dumps(demo_q) and "quota_history_35d" not in json.dumps(demo_q)
+    assert "pacer_summary" not in demo_q and "quota_history_35d" not in demo_q and "quota_history_400d" not in demo_q
+    demo_json = json.dumps(demo_q)
+    assert "pacer_summary" not in demo_json and "quota_history_35d" not in demo_json and "quota_history_400d" not in demo_json
 
 
 def test_v450_release_poller_etag_fallback_optout_and_ast_budgets(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:

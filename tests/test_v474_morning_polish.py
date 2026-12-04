@@ -406,7 +406,7 @@ console.log(JSON.stringify({
   svgHtml: svgHost.innerHTML,
 }));
 """
-    out = _run_node(tmp_path, "v474_roll.cjs", ["v9_state.js", "v9_quota_cards.js", "v9_burndown.js", "v9_live_quota.js"], body)
+    out = _run_node(tmp_path, "v474_roll.cjs", ["v9_state.js", "v9_quota_cards.js", "v9_pacer_math.js", "v9_burndown.js", "v9_live_quota.js"], body)
     assert out["remExp"] == 100 and out["rstExp"]["short"] == "100%" and "Due" not in out["rowExp"] and "100%" in out["rowExp"]
     assert 'data-caret="prev"' not in out["rowExp"] and out["skewRem"] == 12
     assert out["stExp"]["pillHtml"] != "NEAR LIMIT" and out["stExp"]["pillState"] != "fault"
@@ -453,12 +453,14 @@ def test_v474_topbar_flush_alignment_line_budgets_and_bundles() -> None:
 
     touched = [
         REPO_ROOT / "src/agy_nexus/quota_history.py",
+        REPO_ROOT / "src/agy_nexus/quota_pacer_period.py",
         REPO_ROOT / "src/agy_nexus/ls_quota_probe.py",
         V9_DIR / "v9_caliper_bars.js",
         V9_DIR / "v9_workload_tables.js",
         V9_DIR / "v9_project_view.js",
         V9_DIR / "v9_quota_caret.js",
         V9_DIR / "v9_charts.js",
+        V9_DIR / "v9_pacer_math.js",
         V9_DIR / "v9_burndown.js",
         V9_DIR / "v9_quota_cards.js",
         V9_DIR / "v9_live_quota.js",

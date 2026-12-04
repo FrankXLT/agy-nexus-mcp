@@ -121,7 +121,7 @@ def main() -> None:
 
     ts = datetime.now(timezone.utc).isoformat()
     content = (
-        f"# ag-bridge-mcp runtime configuration & secrets (v4.9.3)\n"
+        f"# ag-bridge-mcp runtime configuration & secrets (v4.9.4)\n"
         f"# Generated: {ts}\n"
         f"# Gemini Connected Apps URL: {full_url}\n\n"
         f"# --- Perimeter, Lease-Only MCP & Studio Recovery Security ---\n"

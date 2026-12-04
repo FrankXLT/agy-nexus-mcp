@@ -160,6 +160,7 @@ ctx.window.AgyV9 = {
   fmtUsd: (n) => `$${Number(n || 0).toFixed(2)}`,
 };
 vm.runInNewContext(fs.readFileSync("web/v9/v9_quota_cards.js", "utf-8"), ctx);
+vm.runInNewContext(fs.readFileSync("web/v9/v9_pacer_math.js", "utf-8"), ctx);
 vm.runInNewContext(fs.readFileSync("web/v9/v9_burndown.js", "utf-8"), ctx);
 vm.runInNewContext(fs.readFileSync("web/v9/v9_budget_limits.js", "utf-8"), ctx);
 vm.runInNewContext(fs.readFileSync("web/v9/v9_live_quota.js", "utf-8"), ctx);
@@ -196,7 +197,6 @@ function makeBundle(g5, gw, p5, pw, gStatus = "HEALTHY", pStatus = "HEALTHY") {
       windows: {
         "5h": { limit_usd: 5, spent_usd: 0.12, headroom_usd: 4.88, headroom_ok: true },
         "7d": { limit_usd: 20, spent_usd: 3.45, headroom_usd: 16.55, headroom_ok: true },
-        "28d": { limit_usd: 70, spent_usd: 14.8, headroom_usd: 55.2, headroom_ok: true },
       },
     },
     run_advisor: {
@@ -226,7 +226,7 @@ assert.ok(html10.includes("5-Hour Pacer") && html10.includes("7-Day Pacer") && h
 assert.ok(!html10.includes("v9-tether-caret"), "Row 2 must not render tether carets");
 assert.ok(!html10.includes("Idle Ghost Model"), "100% standby ghost model series must never appear");
 assert.ok(html10.includes("Use in IDE: Claude Sonnet 5.5 · Partner"));
-assert.ok(html10.includes("$4.88 of $5") && html10.includes("4w API: $55.20 left of $70") && !html10.includes("v9BudgetLimitsBtn"));
+assert.ok(html10.includes("$4.88 of $5") && !html10.includes("4w API:") && !html10.includes("v9BudgetLimitsBtn"));
 assert.ok(html10.includes("v9-pacer-svg") && html10.includes("0h") && html10.includes("5h") && html10.includes("0d") && html10.includes("7d"));
 
 // Exact 25% boundary on active Partner pool (and <20% on idle secondary Google pool) -> OK; 24.9%/20.0% -> LOW LEFT; 19.9%/9.9% and COOLDOWN_429 -> NEAR LIMIT
@@ -280,17 +280,18 @@ cdLowBundle.run_advisor.recommended_setup.pool = "Google";
 LQ.render(cdLowBundle);
 assert.ok(!liveCard.innerHTML.includes("NEAR LIMIT") && liveCard.getAttribute("data-state") === "warn" && liveCard.innerHTML.includes("#B91C1C"));
 
-// Not Configured budget disables Limits calmly, and DemoQuota updates limits locally
+// Not Configured budget omits API row cleanly, and DemoQuota updates 5h/7d limits locally while ignoring retired 28d
 const unconfBundle = makeBundle({ used_pct: 10, remaining_pct: 90, has_active_reset: true, reset_time: future5h }, {}, {}, {});
 unconfBundle.gemini_api_budget = { state: "Not Configured", configured: false, windows: {} };
 LQ.render(unconfBundle);
-assert.ok(liveCard.innerHTML.includes("4w API: Not configured") && !liveCard.innerHTML.includes("v9BudgetLimitsBtn"));
+assert.ok(!liveCard.innerHTML.includes("4w API:") && !liveCard.innerHTML.includes("v9BudgetLimitsBtn"));
 
 const demoBundle = makeBundle({ used_pct: 10, remaining_pct: 90, has_active_reset: true, reset_time: future5h }, {}, {}, {});
 DQ.setLimits({ "5h": 10, "7d": 30, "28d": 100 });
+assert.strictEqual(DQ.getLimits()["28d"], undefined);
 DQ.decorate(demoBundle);
 LQ.render(demoBundle);
-assert.ok(liveCard.innerHTML.includes("$9.88 of $10") && liveCard.innerHTML.includes("4w API: $85.20 left of $100"));
+assert.ok(liveCard.innerHTML.includes("$9.88 of $10") && !liveCard.innerHTML.includes("4w API:") && !liveCard.innerHTML.includes("v9BudgetLimitsBtn"));
 assert.ok(liveCard.innerHTML.includes("v9-pacer-svg") && liveCard.innerHTML.includes('stroke-dasharray="3 3"'), "Pacer panels plot fallback SVG grid when ECharts is absent");
 console.log("V410_QUOTA_CARDS_OK");
 """

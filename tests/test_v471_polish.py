@@ -418,7 +418,7 @@ lqBundle.quota_and_pools.pools.google.bucket_5h.remaining_pct = 19.5;
 const stActive19 = V9.QuotaCards.computeOverallQuotaStatus(lqBundle).pillHtml;
 
 const blend12 = V9.Burndown.projectCurveTail([[0, 100], [(12 / 168) * 100, 92]], null, 168);
-const blendCal = V9.Burndown.projectCurveTail([[0, 100], [(12 / 168) * 100, 90]], 40, 168, { calibrated: false });
+const blendGentle = V9.Burndown.projectCurveTail([[0, 100], [(12 / 168) * 100, 96]], 14, 168, { calibrated: false });
 
 const cadToday = V9.Billing.buildCadenceWhiskerOption(lqBundle, "steps", { text: "#000", sub: "#333", muted: "#666", spine: "#ccc", grid: "#eee", surface: "#fff", elev: "#f8f8f8" }, 600);
 const multiBundle = Object.assign({}, lqBundle, {
@@ -442,18 +442,18 @@ const drawerHidden1 = wireDrawer.hidden;
 V9.ErrorsCard.render(lqBundle);
 const errHtml = mkEl("v9ErrorsCard").innerHTML;
 console.log(JSON.stringify({
-  lqHtml, kpiHtml, stInactive10, stActive22, stActive19, blend12, blendCal,
+  lqHtml, kpiHtml, stInactive10, stActive22, stActive19, blend12, blendGentle,
   cadToday: { sub: cadToday.subNote, foot: cadToday.footNote, sNames: cadToday.opt.series.map((s) => s.name), lNames: cadToday.opt.legend.data.map((d) => d.name), seriesTypes: cadToday.opt.series.map((s) => s.type) },
   cadMulti: { sub: cadMulti.subNote, sNames: cadMulti.opt.series.map((s) => s.name), lNames: cadMulti.opt.legend.data.map((d) => d.name) },
   billHtml, cadTagHourly, cadTagDaily, cadTagWeekly, wireClient0, drawerHidden0, drawerOpen0, drawerAttr0, drawerHidden1, errHtml,
 }));
 """
-    files = ["v9_state.js", "v9_quota_cards.js", "v9_burndown.js", "v9_live_quota.js", "v9_billing.js", "v9_analytics.js", "v9_errors_card.js"]
+    files = ["v9_state.js", "v9_quota_cards.js", "v9_pacer_math.js", "v9_burndown.js", "v9_live_quota.js", "v9_billing.js", "v9_analytics.js", "v9_errors_card.js"]
     out = _run_node_v9(tmp_path, "v471_polish_ui.cjs", files, body)
 
     assert "v9-pacer-bars" in out["lqHtml"] and "v9-pacer-badge" not in out["lqHtml"] and ">100%<" in out["lqHtml"]
-    assert 70.0 < out["blend12"]["expPct"] < 80.0 and out["blend12"]["exhaustX"] is None
-    assert out["blendCal"]["expPct"] > 0.0 and out["blendCal"]["exhaustX"] is None
+    assert out["blend12"]["expPct"] == 0.0 and 80.0 < out["blend12"]["exhaustX"] < 95.0
+    assert 20.0 < out["blendGentle"]["expPct"] < 45.0 and out["blendGentle"]["exhaustX"] is None
     assert "2x Ultra" in out["kpiHtml"]
     pool_tile = out["kpiHtml"].split('data-tile="pool_split"')[1]
     assert "7d: 89.2%G / 10.8%P" in pool_tile and "\n" not in pool_tile.split("v9-kpi-foot")[1]

@@ -4,6 +4,19 @@ All notable changes to **AGY-Nexus MCP** (`agy-nexus-mcp`) are documented in thi
 
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [4.9.4] — 2026-12-03
+
+### Period-Aware Pacer Math, 400-Day Quota History & Two-Window Gemini API Sync (4.9.4)
+- **Period-Aware Pacer Math & 400-Day Quota History (`quota_pacer_period.py`, `quota_history_400d.json`, `v9_pacer_math.js`)**:
+  - Added 400-day rolling quota history persistence (`quota_history_400d.json`) paired with pre-history telemetry calibration bridging via `quota_pacer_period.py` so long-horizon `Active Avg` and burndown baselines remain continuous across older logs.
+  - Updated `Active Avg` slope rendering to compute true non-zero x-intercepts and replaced the legacy `36h` cliff in `v9_pacer_math.js` with continuous `70/30` trend-weighted `Expected` curves and exhaustion-capped `Exp @ +5h` / `Exp @ +7d` projections.
+- **Two-Window (`5h`/`7d`) Gemini API Budget Sync**:
+  - Synchronized **Gemini API Budget** windows (`5h` and `7d`) directly to the **Gemini IDE Pool** reset clocks across Studio settings, budget persistence, and burndown summaries.
+  - Retired legacy `28d` / `4w` / `$70` budget window fields while gracefully ignoring stale `28d` configuration payloads.
+- **Compact Pacer Legend Rows & Heatmap Cleanup**:
+  - Replaced inline bar clutter in the pacer footer with compact, bar-free clickable legend rows (`Solo` / toggle pool visibility cleanly).
+  - Removed the deprecated `#v9YtdTrimBtn` (`Trim Empty Months`) control and its `ytdTrimEmpty` state/styles from the analytics top bar.
+
 ## [4.9.3] — 2026-12-03
 
 ### 100% Lease-Only MCP Gate, Per-Chat Isolation & Approved-IP Recovery Password (4.9.3)
@@ -402,43 +415,6 @@ Your own savings will vary with run size and plan; the local usage calibrator in
   - `record_session_retirement` and `reconcile_completed_tickets` now auto-transition claimed `IN_WORK` and `STAGED` tickets to `COMPLETED` whenever a session's `RETIRED.json` manifest is written.
   - Sanitized skill path directives in `inventory.py` to prevent instructing agents to `view_file` on `(unresolved: ...)` skill placeholders.
 
-## [3.1.0] — 2026-11-15
-
-### Added
-- **Unified 42px Studio Topbar, Shared D1–D4 Scaling & Collapsible Workspace Sidebar (`web/index.html`, `web/styles.css`, `web/app.js`, `web/explorer.js`)**:
-  - Invariant 42px single-row studio topbar (`AGY-NEXUS v3.1.0`) with compact sidebar toggle button `◧` visible ONLY when Workspace is active and hidden on Analytics.
-  - Non-wrapping center cluster (`Month | Quarter | Year` · `Current | Rolling` · `‹ [Span] ›` · `Steps | Tokens`) on viewports >= 780px; renamed `To Date` / `TD` to `Current` across all surfaces.
-  - Shared `[data-density="D1|D2|D3|D4"]` token scaling across Analytics and Workspace; removed `min-height` on stage (`height: auto`).
-  - 34px Unified Stage Header Bar (`[← Bucket] project / filename.md (size) [HTML|Raw|Print|Zen|Copy]`) and 34px compact inline upload dropzone strip.
-  - Collapsible Workspace Sidebar (240px Left Tree <-> 38px Slim Rail with initial pills & handoff jump <-> 0px Zen Mode); mobile slide-over drawer with `box-shadow: none` when closed.
-- **Single-Hue `#2563eb` Blue Heatmap Ramp & Mobile KPI Scaling (`web/styles.css`, `web/app.js`)**:
-  - Unified 5-level single-hue `#2563eb` blue ramp across all 4 themes (`Pure White`, `Warm Paper`, `Dark Paper`, `Obsidian`).
-  - Locked 7-row Mon–Sun alignment between `.heatmap-days` and `.heatmap-grid`.
-  - Added mobile `26w | 53w` toggle button defaulting to `26w` on small viewports (< 560px).
-  - 2×2 mobile KPI grid layout on `< 780px`.
-- **Multi-Select Gallery, Bulk .zip Endpoint, Web Share API v2 & Contact Sheet (`web/gallery_select.js`, `src/agy_nexus/bucket_api.py`)**:
-  - Extracted `web/gallery_select.js` (257L <= 260L) with multi-selection state, Shift+Click range, Select/Deselect All, and drag marquee.
-  - Sticky bulk action bar: Web Share API v2 (`shareToGemini`), `<canvas>` Contact Sheet clipboard copy, bulk `.zip` download, and individual PNG downloads.
-  - Added `POST /web/api/sessions/{conv_id}/download-zip` in `bucket_api.py` with path traversal validation and in-memory streaming.
-- **Canonical PWA Deep Links & Verified Request Origin Resolution (`src/agy_nexus/media.py`, `web/manifest.webmanifest`, `web/app.js`)**:
-  - Fixed origin resolution: reject 12-hex container hostnames, prioritize `_VERIFIED_REQUEST_ORIGIN`, tolerate query parameters like `?hl=en-US`.
-  - Added `workspace_url` to visual artifacts and updated PWA manifest with `handle_links: "preferred"` and `launch_handler`.
-  - Deep link handler in PWA supporting authenticated direct jump and unauthenticated in-app media viewer fallback with unlock button.
-- **In-Place Terminal Session Closeout & Deterministic 5-Phase Suggested Actions (`src/agy_nexus/retirement.py`, `src/agy_nexus/handoff.py`, `src/agy_nexus/session_status.py`, `src/agy_nexus/config.py`)**:
-  - Extracted `src/agy_nexus/retirement.py` (177L <= 220L) providing terminal session retirement (`RETIRED.json`), prior-session baton extraction, cleanup directives (`git worktree prune`), and closeout step-cap exemption (`session_continuity="closeout"`).
-  - Added `retire_session: bool = False` to `send_handoff_and_resume` (85L <= 95L).
-  - Job-first 1-tap `Yes` `suggested_actions` transitions (`ready_to_run`, `in_flight`, `ready_to_ship`) integrated into FastMCP instructions and `/web#workspace` `RETIRED` posture badge.
-
-### Fixed
-- **PWA Asset Registry, Responsive Topbar, Foldable KPI Grid & Hierarchy Polish (`src/agy_nexus/web_routes.py`, `web/styles.css`, `web/app.js`, `web/explorer.js`, `web/hierarchy.js`)**:
-  - Added `"gallery_select.js"` and HTTP `HEAD` support to `PWA_ASSETS` in `web_routes.py` plus an automated `index.html` $\leftrightarrow$ `PWA_ASSETS` / `sw.js` `SHELL_NAMES` parity test (`test_pwa_assets_and_shell_names_integrity`).
-  - Prevented vertical button wrapping in `.topbar`, hid navigation controls while `#authOverlay` is locked, enforced a single-row primary mobile topbar (`<= 780px`), and preserved 4-across KPI cards on unfolded foldables (`>= 781px`).
-  - Wired `26w | 53w` heatmap buttons to re-render immediately, sliced `26w` at clean Monday boundaries without clipping `Mon–Sun` labels, replaced raw 36-char UUIDs in Hierarchy rows with compact 8-char click-to-copy pills, and synchronized `#navWorkspaceBadge` with active staged/in-work tickets.
-- **Markdown & Breadcrumb Bug Fixes (`web/markdown_renderer.js`, `src/agy_nexus/bucket_api.py`)**:
-  - Fixed `__MK_TOKEN_N__` token leak in markdown links wrapping inline code via multi-pass token restoration.
-  - Stripped HTML metadata comments (`<!--[\s\S]*?-->`) in Editorial HTML view mode.
-  - Real project and repository breadcrumb resolution across Explorer and stage header bar.
-
 ---
 
-> Older releases (`v1.0.0` – `v3.0.1`) are archived in [`docs/CHANGELOG_ARCHIVE.md`](docs/CHANGELOG_ARCHIVE.md).
+> Older releases (`v1.0.0` – `v3.1.0`) are archived in [`docs/CHANGELOG_ARCHIVE.md`](docs/CHANGELOG_ARCHIVE.md).

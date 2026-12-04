@@ -223,7 +223,7 @@ def test_v491_first_frame_cookie_gate_and_vary_header(tmp_path: Path, monkeypatc
 
 
 def test_v491_versioned_cache_and_sw_isolation(tmp_path: Path) -> None:
-    """Verify v4.9.3 sessionStorage cache lifecycle, reload bypass, stale prefix purge, and sw.js network-only rules."""
+    """Verify v4.9.4 sessionStorage cache lifecycle, reload bypass, stale prefix purge, and sw.js network-only rules."""
     auth_boot_path = str(REPO_ROOT / "web" / "v9" / "v9_auth_boot.js")
     sw_path = str(REPO_ROOT / "web" / "sw.js")
     node_script = f"""
@@ -303,13 +303,13 @@ console.log(JSON.stringify({{
 }}));
 """
     out = _run_node_vm(node_script)
-    assert out["prefix"] == "nexus_stats_cache_v4.9.3:"
+    assert out["prefix"] == "nexus_stats_cache_v4.9.4:"
     assert out["staleV1After"] is False and out["staleV490After"] is False and out["unrelatedKept"] is True
     assert out["warmSteps"] == 42
     assert out["reloadBypass"] is None and out["reloadAllowedSteps"] == 42
     assert out["expiredRead"] is None and out["deletedOnExpire"] is True
     sw = out["swChecks"]
-    assert sw["cacheName"] == "agy-nexus-v4.9.3"
+    assert sw["cacheName"] == "agy-nexus-v4.9.4"
     assert all(sw[k] is True for k in ("webRoot", "webSlash", "webIdx", "webV9", "apiStats", "navMode", "docDest", "htmlAccept"))
     assert sw["staticAsset"] is False
 
@@ -411,41 +411,47 @@ def test_v491_release_notes_line_trim_and_about_modal(tmp_path: Path) -> None:
     assert res["apiCalls"] == ["/web/api/release/metadata"] and res["fromBootAfterRefresh"] is False
 
 
-def test_v491_foldable_ytd_trim_css_no_clip() -> None:
-    """Verify .v9-ytd-trim-btn never clips at 860px foldable breakpoint and enforces flex-shrink: 0; white-space: nowrap."""
+def test_v494_no_ytd_trim_and_foldable_topbar_clean() -> None:
+    """Verify .v9-ytd-trim-btn and v9YtdTrimBtn are removed and foldable topbar period controls stay unclipped."""
     css_text = (REPO_ROOT / "web" / "v9" / "v9_shell.css").read_text(encoding="utf-8")
-    base_match = re.search(r"\.v9-ytd-trim-btn\s*\{([^}]*)\}", css_text)
-    assert base_match, "Missing base .v9-ytd-trim-btn rule"
-    assert "flex-shrink: 0" in base_match.group(1) and "white-space: nowrap" in base_match.group(1)
+    html_text = (REPO_ROOT / "web" / "v9" / "index.html").read_text(encoding="utf-8")
+    assert ".v9-ytd-trim-btn" not in css_text
+    assert ".v9-ytd-trim-btn" not in html_text and "v9YtdTrimBtn" not in html_text
+
+    min820_match = re.search(r"@media\s*\(min-width:\s*820px\)\s*\{([\s\S]*?)\n\s*\}", css_text)
+    assert min820_match, "Missing @media (min-width: 820px) block"
+    assert "overflow: visible" in min820_match.group(1)
+    assert ".v9-topbar .va-tb-group .va-tb-btn:not(.v9-period-trigger) { flex-shrink: 0; }" in min820_match.group(1)
 
     fold_match = re.search(r"@media\s*\(min-width:\s*820px\)\s*and\s*\(max-width:\s*960px\)\s*\{([\s\S]*?)\n\s*\}", css_text)
     assert fold_match, "Missing @media (min-width: 820px) and (max-width: 960px) block"
     fold_block = fold_match.group(1)
-    ytd_rules = [m.group(0) for m in re.finditer(r"[^\n}]*\.v9-ytd-trim-btn[^\n{]*\{[^}]*\}", fold_block)]
-    assert ytd_rules, "Missing .v9-ytd-trim-btn rule in foldable media query"
-    for rule in ytd_rules:
-        assert "max-inline-size: 86px" not in rule
-        assert "flex-shrink: 0" in rule and "white-space: nowrap" in rule
+    assert ".v9-ytd-trim-btn" not in fold_block
+    for sel in (r"\.v9-period-trigger", r"\.v9-step-btn", r"\.va-tb-btn"):
+        rules = [m.group(0) for m in re.finditer(rf"[^\n}}]*{sel}[^\n{{]*\{{[^}}]*\}}", fold_block)]
+        assert rules, f"Missing {sel} rule in foldable media query"
+        for rule in rules:
+            assert "overflow: hidden" not in rule and "clip-path" not in rule
 
 
 def test_v491_book_style_docs_version_parity_and_copy_hygiene(tmp_path: Path) -> None:
-    """Verify 4.9.3 version parity across package/web artifacts and clean public copy hygiene across docs."""
-    assert __version__ == "4.9.3"
-    assert 'version = "4.9.3"' in (REPO_ROOT / "pyproject.toml").read_text(encoding="utf-8")
+    """Verify 4.9.4 version parity across package/web artifacts and clean public copy hygiene across docs."""
+    assert __version__ == "4.9.4"
+    assert 'version = "4.9.4"' in (REPO_ROOT / "pyproject.toml").read_text(encoding="utf-8")
 
     srv_json = json.loads((REPO_ROOT / "server.json").read_text(encoding="utf-8"))
-    assert srv_json["version"] == "4.9.3" and srv_json["packages"][0]["identifier"].endswith(":4.9.3")
-    assert (REPO_ROOT / "CHANGELOG.md").read_text(encoding="utf-8").splitlines()[6].startswith("## [4.9.3]")
-    assert 'CACHE_NAME = "agy-nexus-v4.9.3"' in (REPO_ROOT / "web" / "sw.js").read_text(encoding="utf-8")
+    assert srv_json["version"] == "4.9.4" and srv_json["packages"][0]["identifier"].endswith(":4.9.4")
+    assert (REPO_ROOT / "CHANGELOG.md").read_text(encoding="utf-8").splitlines()[6].startswith("## [4.9.4]")
+    assert 'CACHE_NAME = "agy-nexus-v4.9.4"' in (REPO_ROOT / "web" / "sw.js").read_text(encoding="utf-8")
     for html_rel in ("web/index.html", "web/v9/index.html"):
         html_txt = (REPO_ROOT / html_rel).read_text(encoding="utf-8")
-        assert "?v=4.9.3" in html_txt
-        assert '<span id="v9AboutInstalled">4.9.3</span>' in html_txt and '<span id="v9AboutLatest">4.9.3</span>' in html_txt
+        assert "?v=4.9.4" in html_txt
+        assert '<span id="v9AboutInstalled">4.9.4</span>' in html_txt and '<span id="v9AboutLatest">4.9.4</span>' in html_txt
     demo_txt = (REPO_ROOT / "web" / "demo_snapshot.js").read_text(encoding="utf-8")
-    assert 'version: "4.9.3"' in demo_txt and '"installed":"4.9.3"' in demo_txt
+    assert 'version: "4.9.4"' in demo_txt and '"installed":"4.9.4"' in demo_txt
 
-    showcase_mod = _load_script_module("build_github_showcase_v493", "scripts/build_github_showcase.py")
-    docs_mod = _load_script_module("site_docs_builder_v493", "scripts/site_docs_builder.py")
+    showcase_mod = _load_script_module("build_github_showcase_v494", "scripts/build_github_showcase.py")
+    docs_mod = _load_script_module("site_docs_builder_v494", "scripts/site_docs_builder.py")
     for rel_doc in showcase_mod._PUBLIC_COPY_DOCS:
         assert (REPO_ROOT / rel_doc).is_file(), f"Missing public copy doc: {rel_doc}"
     assert showcase_mod.check_public_copy_hygiene(tmp_path, REPO_ROOT) == []
@@ -460,7 +466,7 @@ def test_v491_book_style_docs_version_parity_and_copy_hygiene(tmp_path: Path) ->
     (syn_repo / "README.md").write_text("Uses Book-Style Documentation, Flash 3.8, GPT-OSS 120B, and antigravity-chat-bus.\n", encoding="utf-8")
     assert len(showcase_mod.check_public_copy_hygiene(syn_out, syn_repo)) >= 4
 
-    docs_data = docs_mod.build_docs_data(REPO_ROOT, "4.9.3")
+    docs_data = docs_mod.build_docs_data(REPO_ROOT, "4.9.4")
     chapters_by_id = {ch["id"]: ch for ch in docs_data["chapters"]}
     assert chapters_by_id["doc-common-terms"]["title"] == "Common Terms"
     assert "Common Terms Translated" not in json.dumps(docs_data, ensure_ascii=False)
