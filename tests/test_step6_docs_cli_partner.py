@@ -15,13 +15,13 @@ REPO_ROOT = Path(__file__).resolve().parents[1]
 
 def test_step6_version_and_console_scripts() -> None:
     meta = tomllib.loads((REPO_ROOT / "pyproject.toml").read_text(encoding="utf-8"))
-    assert meta["project"]["version"] == agy_nexus.__version__ == "4.9.4"
+    assert meta["project"]["version"] == agy_nexus.__version__ == "4.9.5"
     scripts = meta["project"]["scripts"]
     assert scripts["agy-visual-matrix"] == "agy_nexus.cli_entrypoints:visual_matrix_main"
     assert scripts["agy-check-digest"] == "agy_nexus.cli_entrypoints:check_digest_main"
     assert scripts["agy-nexus-mcp"] == "agy_nexus.server:main"
     srv = (REPO_ROOT / "server.json").read_text(encoding="utf-8")
-    assert '"version": "4.9.4"' in srv and "agy-nexus-mcp:4.9.4" in srv
+    assert '"version": "4.9.5"' in srv and "agy-nexus-mcp:4.9.5" in srv
 
 
 def test_step6_cli_parsers_and_wrappers() -> None:

@@ -403,7 +403,6 @@ def _extract_demo_oaw_topbar(site_index_path: Path, version: str) -> str:
     bar = bar[:-len("</header>")] + "</div>"
     for old, new in (('href="./demo/"', 'href="__OAW_DEMO__"'), ('href="./docs/"', 'href="../docs/"'), ('href="./"', 'href="../"'), ('href="__OAW_DEMO__"', 'href="./"'), ('data-search-index="./search-index.json"', 'data-search-index="../search-index.json"')):
         bar = bar.replace(old, new)
-    bar = re.sub(r'(<button\b[^>]*\bid="btnViewSwitcher"[^>]*>[\s\S]*?<span\s+class="oaw-pill-label">)Overview(</span>)', r"\1Demo\2", bar, count=1)
 
     def _flip_tab(tm: re.Match[str]) -> str:
         tag_html, tab = tm.group(0), tm.group(1)
@@ -411,10 +410,10 @@ def _extract_demo_oaw_topbar(site_index_path: Path, version: str) -> str:
         if tab == "overview":
             return re.sub(r'class="([^"]+)"', lambda cm: 'class="' + " ".join(c for c in cm.group(1).split() if c != "is-active") + '"', tag_html)
         tag_html = re.sub(r'class="([^"]+)"', lambda cm: cm.group(0) if "is-active" in cm.group(1).split() else f'class="{cm.group(1)} is-active"', tag_html)
-        return tag_html.replace('data-oaw-tab="demo"', 'aria-current="page" data-oaw-tab="demo"') if "oaw-context-tab" in tag_html else tag_html
+        return tag_html.replace('data-oaw-tab="demo"', 'aria-current="page" data-oaw-tab="demo"') if ("oaw-context-tab" in tag_html or "oaw-pop-tab" in tag_html) else tag_html
 
     bar = re.sub(r'<a\b[^>]*data-oaw-tab="(overview|demo)"[^>]*>', _flip_tab, bar)
-    assert bar.count('aria-current="page" data-oaw-tab="demo"') == 1
+    assert bar.count('aria-current="page" data-oaw-tab="demo"') == 2
     return re.sub(r"\?v=4\.\d+\.\d+", f"?v={version}", bar)
 
 

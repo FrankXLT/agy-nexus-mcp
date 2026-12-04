@@ -72,8 +72,8 @@ def test_v420_three_route_build_and_relative_links(tmp_path: Path) -> None:
     assert 'href="./demo/"' in landing_html and 'href="./docs/"' in landing_html
     assert 'href="./assets/oaw_topbar.css' in landing_html and 'href="./assets/site_shell.css' in landing_html and 'src="./assets/site_shell.js' in landing_html
     assert 'href="../"' in demo_html and 'href="../docs/"' in demo_html
-    assert re.search(r'href="\.\./v9/dist/v9_studio_css\.[0-9a-f]{8}\.min\.css\?v=4\.9\.4"', demo_html)
-    assert 'href="../assets/oaw_topbar.css?v=4.9.4"' in demo_html and 'href="../manifest.webmanifest"' in demo_html
+    assert re.search(r'href="\.\./v9/dist/v9_studio_css\.[0-9a-f]{8}\.min\.css\?v=4\.9\.5"', demo_html)
+    assert 'href="../assets/oaw_topbar.css?v=4.9.5"' in demo_html and 'href="../manifest.webmanifest"' in demo_html
     assert 'href="../"' in docs_html and 'href="../demo/"' in docs_html and 'href="./"' in docs_html
     assert 'src="./docs_data.js' in docs_html and 'src="../assets/docs_app.js' in docs_html
 
@@ -180,12 +180,12 @@ def test_v420_social_preview_metadata_topics_and_dry_run(tmp_path: Path, monkeyp
         assert bgs._inspect_png_privacy(png_path, set(), png_path.name) == []
 
     srv = json.loads((REPO_ROOT / "server.json").read_text(encoding="utf-8"))
-    assert srv["version"] == "4.9.4"
+    assert srv["version"] == "4.9.5"
     assert srv["websiteUrl"] == "https://projects.oaworkbench.org/agy-nexus-mcp/"
     assert len(srv["description"]) <= 100
 
     pyp = tomllib.loads((REPO_ROOT / "pyproject.toml").read_text(encoding="utf-8"))
-    assert pyp["project"]["version"] == "4.9.4"
+    assert pyp["project"]["version"] == "4.9.5"
     assert pyp["project"]["urls"]["Homepage"] == "https://projects.oaworkbench.org/agy-nexus-mcp/"
     assert pyp["project"]["urls"]["Documentation"] == "https://projects.oaworkbench.org/agy-nexus-mcp/docs/"
 
@@ -245,7 +245,7 @@ process.stdout.write(JSON.stringify(ctx.window.AGY_DOCS_DATA));
     proc = subprocess.run(["node", str(probe), str(docs_js_path)], cwd=str(REPO_ROOT), capture_output=True, text=True, check=False)
     assert proc.returncode == 0, proc.stderr
     payload = json.loads(proc.stdout)
-    assert payload["version"] == "4.9.4"
+    assert payload["version"] == "4.9.5"
 
     chapters = payload["chapters"]
     by_id = {ch["id"]: ch for ch in chapters}
@@ -284,20 +284,24 @@ def test_v420_oaw_switcher_themes_and_empty_state_targets(tmp_path: Path) -> Non
         txt = html_path.read_text(encoding="utf-8")
         for url in OAW_URLS:
             assert url in txt, f"Missing OAW URL {url} in {html_path}"
-        assert "oaw-pop-stage1-back" not in txt
+        assert "btnViewSwitcher" not in txt and "oawViewMenu" not in txt and "oaw-crumb-sep" not in txt
+        for cls_marker in ("oaw-pop-stage1-back", "oaw-pop-mobile-tabs", "oaw-pop-tab-grid", '<nav class="oaw-context-tabs"'):
+            assert cls_marker in txt, f"Missing {cls_marker} in {html_path}"
         res_m = re.search(r'<a\b[^>]*href="https://research\.oaworkbench\.org/"[\s\S]*?</a>', txt)
         assert res_m and "Preview" in res_m.group(0), f"Missing clickable Research Preview link in {html_path}"
         ctx_m = re.search(r'<div id="oawContextPopover"[\s\S]*?</ul>', txt)
         assert ctx_m, f"Missing #oawContextPopover in {html_path}"
-        ctx_items = re.findall(r"<li\b[\s\S]*?</li>", ctx_m.group(0))
-        assert ctx_items and "All Projects" in ctx_items[0], f"Row 1 must be All Projects in {html_path}"
+        pre_ul, ul_block = ctx_m.group(0).split("<ul", 1)
+        back_m = re.search(r'<a\b[^>]*class="[^"]*oaw-pop-stage1-back[^"]*"[\s\S]*?</a>', pre_ul)
+        assert back_m and "All Projects" in back_m.group(0), f"Missing All Projects in .oaw-pop-stage1-back in {html_path}"
+        ctx_items = re.findall(r"<li\b[\s\S]*?</li>", ul_block)
         assert "oaw-pop-check" in next((li for li in ctx_items if "Antigravity Nexus" in li), "")
-        for eid in ("btnViewSwitcher", "oawViewMenu", "btnGlobalSearch"):
+        for eid in ("btnContextSwitcher", "btnGlobalSearch"):
             assert f'id="{eid}"' in txt, f"Missing #{eid} in {html_path}"
 
     demo_html = (out_dir / "demo" / "index.html").read_text(encoding="utf-8")
     assert 'class="v9-showcase-bar oaw-topbar"' in demo_html
-    assert demo_html.count('aria-current="page" data-oaw-tab="demo"') == 1
+    assert demo_html.count('aria-current="page" data-oaw-tab="demo"') == 2
     for route_path, active_tab in ((out_dir / "index.html", "overview"), (out_dir / "demo" / "index.html", "demo"), (out_dir / "docs" / "index.html", "docs")):
         rt_txt = route_path.read_text(encoding="utf-8")
         assert 'class="oaw-wordmark"' in rt_txt and "OAW Projects" in rt_txt
@@ -311,7 +315,13 @@ def test_v420_oaw_switcher_themes_and_empty_state_targets(tmp_path: Path) -> Non
     overview_html = (SITE_DIR / "index.html").read_text(encoding="utf-8")
     assert '<span class="bridge-term">Two-Doorway Setup</span>' in overview_html
     assert '<span class="bridge-term">ag-bridge-mcp</span>' not in overview_html
-    assert "Steer Your Coding Workstation from Gemini &amp; Track Quota % Left" in overview_html
+    assert '<h1 id="heroTitle" class="portal-hero-title">Antigravity Nexus</h1>' in overview_html
+    kicker_m = re.search(r'<p class="portal-hero-kicker">[\s\S]*?</p>', overview_html)
+    assert kicker_m and "v4.9.5" in kicker_m.group(0)
+    cta_m = re.search(r'<div class="hero-cta-row">[\s\S]*?</div>', overview_html)
+    assert cta_m
+    for label in ("Explore Live Demo", "Read 10-Chapter Docs", "GitHub"):
+        assert label in cta_m.group(0), f"Missing hero CTA button {label}"
     assert not re.search(r"<hr\b", overview_html, re.IGNORECASE), "Overview landing page must have zero <hr> dividers"
     for fpath in sorted(SITE_DIR.glob("*")):
         if fpath.is_file():
@@ -423,7 +433,11 @@ const root = new Element("BODY"), byIdMap = new Map(), docEv = new Map(), mqlEv 
 add("UL", "docsTocList", add("NAV", "docsTocNav")); add("INPUT", "docsSearchInput"); add("BUTTON", "docsSearchClearBtn"); add("SPAN", "docsSearchStatus");
 const empty = add("SECTION", "docsEmptyState", root, { class: "hidden" }); empty.hidden = true; add("SPAN", "docsEmptyQuery", empty); add("BUTTON", "docsResetSearchBtn", empty, { "data-docs-reset": "1" });
 add("DIV", "docsHeroMeta"); add("ARTICLE", "docsArticleHost"); add("NAV", "docsPager");
-const subbar = add("DIV", "docsMobileSubbar"), toggleBtn = add("BUTTON", "docsTocToggle", subbar), curChap = add("SPAN", "docsCurrentChapterTitle", subbar);
+const subbar = add("DIV", "docsMobileSubbar"), toggleBtn = add("BUTTON", "docsTocToggle", subbar);
+const ol = add("OL", "docsBreadcrumbList", add("NAV", "docsBreadcrumbNav", subbar));
+const chapLi = add("LI", "docsChapterCrumb", ol), curChap = add("A", "docsCurrentChapterTitle", chapLi);
+const secCrumb = add("LI", "docsSectionCrumb", ol, { hidden: "" }); secCrumb.hidden = true;
+const curSec = add("A", "docsCurrentSectionTitle", secCrumb);
 const dialog = add("DIALOG", "docsTocDialog", root, { class: "va-modal-sheet", closedby: "any" });
 dialog.showModal = () => { dialog.open = true; dialog.setAttribute("open", ""); dialog.dispatchEvent({ type: "open" }); }; dialog.close = () => { dialog.open = false; dialog.removeAttribute("open"); dialog.dispatchEvent({ type: "close" }); }; add("UL", "docsTocModalList", dialog);
 const loc = { hash: "", search: "", pathname: "/docs/", href: "https://example.test/docs/" }, hist = { replaceState: (_s, _t, u) => { loc.hash = u; } };
@@ -435,8 +449,8 @@ const tocTxt = byIdMap.get("docsTocList").children.map((li) => li.textContent).j
 ctx.window.AgyDocsApp.applyFilter("PASS_HASH"); assert(ctx.window.AgyDocsApp.getState().visible > 0);
 ctx.window.AgyDocsApp.applyFilter("zzzz_unmatched_query_999"); assert.strictEqual(ctx.window.AgyDocsApp.getState().visible, 0); assert.strictEqual(empty.hidden, false); assert.strictEqual(curChap.textContent, "No matching guides");
 fireClick(byIdMap.get("docsResetSearchBtn")); assert.strictEqual(ctx.window.AgyDocsApp.getState().visible, ctx.window.AgyDocsApp.getState().total); assert.strictEqual(empty.hidden, true);
-const clSub = byIdMap.get("docsTocList").querySelector('[data-doc-jump="changelog"]'); assert(clSub); fireClick(clSub); assert.strictEqual(ctx.window.AgyDocsApp.getState().activeTargetId, "changelog"); assert.strictEqual(doc.activeElement.id, "changelog"); assert(curChap.textContent.includes("Changelog"));
-ctx.window.AgyDocsApp.jumpToSlug("changelog"); assert.strictEqual(ctx.window.AgyDocsApp.getState().activeTargetId, "doc-changelog"); assert.strictEqual(doc.activeElement.id, "doc-changelog");
+const clSub = byIdMap.get("docsTocList").querySelector('[data-doc-jump="changelog"]'); assert(clSub); fireClick(clSub); assert.strictEqual(ctx.window.AgyDocsApp.getState().activeTargetId, "changelog"); assert.strictEqual(doc.activeElement.id, "changelog"); assert(curChap.textContent.includes("Changelog")); assert.strictEqual(secCrumb.hidden, false); assert(curSec.textContent.length > 0); assert.strictEqual(curSec.getAttribute("aria-current"), "location");
+ctx.window.AgyDocsApp.jumpToSlug("changelog"); assert.strictEqual(ctx.window.AgyDocsApp.getState().activeTargetId, "doc-changelog"); assert.strictEqual(doc.activeElement.id, "doc-changelog"); assert.strictEqual(secCrumb.hidden, true); assert.strictEqual(curChap.getAttribute("aria-current"), "page");
 toggleBtn.focus(); toggleBtn.dispatchEvent({ type: "click" }); assert.strictEqual(dialog.open, true); assert.strictEqual(toggleBtn.getAttribute("aria-expanded"), "true");
 const modalLink = byIdMap.get("docsTocModalList").querySelector('a[data-doc-jump="doc-architecture"]'); assert(modalLink); fireClick(modalLink); assert.strictEqual(dialog.open, false); assert.strictEqual(doc.activeElement.id, "doc-architecture"); assert(curChap.textContent.includes("Architecture"));
 toggleBtn.dispatchEvent({ type: "click" }); assert.strictEqual(dialog.open, true); mqlEv.forEach((fn) => fn({ matches: true })); assert.strictEqual(dialog.open, false); assert.strictEqual(toggleBtn.getAttribute("aria-expanded"), "false"); console.log("DOCS_APP_VM_OK");
@@ -461,6 +475,7 @@ def test_v420_docs_quiet_ui_960px_layout_inline_search_and_cache_bust(tmp_path: 
         for asset in expected_assets:
             assert re.search(rf"{re.escape(asset)}\?v={v_pat}", html_txt), f"Missing cache-busted {asset} in {label} docs.html"
         assert 'id="docsMobileSubbar"' in html_txt and 'id="docsCurrentChapterTitle"' in html_txt
+        assert 'id="docsSectionCrumb"' in html_txt and 'id="docsCurrentSectionTitle"' in html_txt
         assert 'id="docsTocToggle"' in html_txt and 'aria-controls="docsTocDialog"' in html_txt
         assert '<dialog id="docsTocDialog" class="va-modal-sheet" closedby="any"' in html_txt
         dialog_open = html_txt.split('<dialog id="docsTocDialog"', 1)[1].split(">", 1)[0]
@@ -471,17 +486,23 @@ def test_v420_docs_quiet_ui_960px_layout_inline_search_and_cache_bust(tmp_path: 
     assert len(docs_css.splitlines()) <= 500 and "!important" not in docs_css
     assert "@media (min-width: 960px)" in docs_css and "@media (min-width: 760px)" not in docs_css
     assert "clamp(220px, 24vw, 260px) minmax(0, 1fr)" in docs_css and "border-inline-end:" in docs_css
-    assert ".docs-rail { display: none;" in docs_css and ".docs-mobile-subbar { display: none; }" in docs_css
+    assert ".docs-rail { display: none;" in docs_css
+    mq_960 = docs_css.split("@media (min-width: 960px)", 1)[1].split("/* Rail &", 1)[0]
+    assert "#docsTocToggle, .docs-toc-toggle, .docs-subbar-btn, .docs-subbar-sep { display: none; }" in mq_960
+    assert "inset-block-start: 100px" in docs_css and "scroll-margin-block-start: 100px" in docs_css
+    assert ".docs-badge-strip" in docs_css
     assert ".docs-mobile-subbar {" in docs_css and "block-size: 38px;" in docs_css
     assert "#docsTocList" not in docs_css and "html:has(" not in docs_css and "dialog.va-modal-sheet:modal { overscroll-behavior: contain; }" in docs_css
 
     docs_app_js = (SITE_DIR / "docs_app.js").read_text(encoding="utf-8")
     assert len(docs_app_js.splitlines()) <= 500
-    for marker in ("QUICK JUMPS", "GUIDES", "docs-rail-sub", "docsTocModalList", 'ev.key !== "/"', "dom.clearBtn.hidden = false", "(min-width: 960px)", "docsCurrentChapterTitle"):
+    for marker in ("QUICK JUMPS", "GUIDES", "docs-rail-sub", "docsTocModalList", 'ev.key !== "/"', "dom.clearBtn.hidden = false", "(min-width: 960px)", "docsCurrentChapterTitle", "resolveSectionHeading", "syncFromScroll"):
         assert marker in docs_app_js
 
     docs_data_raw = (out_dir / "docs" / "docs_data.js").read_text(encoding="utf-8")
     docs_data = json.loads(docs_data_raw.split("window.AGY_DOCS_DATA = ", 1)[1].rstrip(";\n"))
+    overview_ch_html = next(ch["html"] for ch in docs_data["chapters"] if ch["id"] == "doc-overview")
+    assert "docs-badge-strip" in overview_ch_html
     arch_html = next(ch["html"] for ch in docs_data["chapters"] if ch["id"] == "doc-architecture")
     assert '<h2 id="two-doorway-isolation-lease-only-mcp">' in arch_html and '<h2 id="dual-pool-quota-model-routing-check">' in arch_html
 

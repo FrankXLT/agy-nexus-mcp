@@ -10,7 +10,7 @@
   };
   const QUICKSTARTS = {
     stdio: {
-      cmd: "docker run -i --rm ghcr.io/frankxlt/agy-nexus-mcp:4.9.4 --stdio",
+      cmd: "docker run -i --rm ghcr.io/frankxlt/agy-nexus-mcp:4.9.5 --stdio",
       caption: "Runs the Two-Doorway Setup locally in terminal mode — safe catalog tools work immediately without secrets.",
     },
     http: {
@@ -139,48 +139,16 @@
     });
   }
 
-  function isPopoverActive(entry) {
-    return !entry.responsiveMq || !entry.responsiveMq.matches;
-  }
-
   function isPopoverOpen(entry, native) {
-    if (!isPopoverActive(entry)) return false;
     if (native) {
       try { return entry.el.hasAttribute("popover") && entry.el.matches(":popover-open"); } catch (_e) { return false; }
     }
     return entry.el.classList.contains("is-open");
   }
 
-  function syncResponsiveViewMenu(entry, native) {
-    const { el: viewMenu, trigger: btnViewSwitcher, responsiveMq } = entry;
-    if (!responsiveMq) return;
-    if (responsiveMq.matches) {
-      if (native) {
-        try { if (viewMenu.matches(":popover-open")) viewMenu.hidePopover(); } catch (_e) {}
-      } else {
-        viewMenu.classList.remove("is-open");
-      }
-      viewMenu.removeAttribute("popover");
-      clearPopoverPosition(viewMenu);
-      btnViewSwitcher.setAttribute("aria-expanded", "false");
-      return;
-    }
-    if (viewMenu.getAttribute("popover") !== "auto") viewMenu.setAttribute("popover", "auto");
-    if (native && !btnViewSwitcher.hasAttribute("popovertarget")) {
-      btnViewSwitcher.setAttribute("popovertarget", entry.popId);
-    }
-  }
-
   function bindPopoverEntry(entry, native, closeAll) {
-    if (entry.responsiveMq) {
-      syncResponsiveViewMenu(entry, native);
-      const onMqChange = () => syncResponsiveViewMenu(entry, native);
-      if (typeof entry.responsiveMq.addEventListener === "function") entry.responsiveMq.addEventListener("change", onMqChange);
-      else if (typeof entry.responsiveMq.addListener === "function") entry.responsiveMq.addListener(onMqChange);
-    }
     if (!native) {
       entry.trigger.addEventListener("click", () => {
-        if (!isPopoverActive(entry)) return;
         const opening = !isPopoverOpen(entry, native);
         closeAll(opening ? entry.el : null);
         entry.el.classList.toggle("is-open", opening);
@@ -190,7 +158,6 @@
       });
     }
     entry.el.addEventListener("toggle", (ev) => {
-      if (!isPopoverActive(entry)) return;
       const open = ev.newState === "open";
       entry.trigger.setAttribute("aria-expanded", String(open));
       if (open) requestAnimationFrame(() => clampPopover(entry.el, entry.trigger, entry.alignRight));
@@ -203,10 +170,8 @@
   }
 
   function initTopbarPopovers() {
-    const viewMq = typeof window.matchMedia === "function" ? window.matchMedia("(min-width: 900px)") : null;
     const entries = [
       { popId: "oawContextPopover", triggerId: "btnContextSwitcher", alignRight: false },
-      { popId: "oawViewMenu", triggerId: "btnViewSwitcher", alignRight: false, responsiveMq: viewMq },
       { popId: "oawPillarPopover", triggerId: "btnPillarSwitcher", alignRight: true },
       { popId: "oawUserPopover", triggerId: "btnUserMenu", alignRight: true },
     ]
@@ -222,7 +187,7 @@
     const closeAll = (exceptEl = null) => {
       entries.forEach((entry) => {
         const { el, trigger } = entry;
-        if (el === exceptEl || !isPopoverActive(entry)) return;
+        if (el === exceptEl) return;
         if (native) {
           try { if (el.hasAttribute("popover") && el.matches(":popover-open")) el.hidePopover(); } catch (_e) {}
           return;
@@ -246,14 +211,13 @@
     if (!native) {
       document.addEventListener("click", (ev) => {
         const path = typeof ev.composedPath === "function" ? ev.composedPath() : [ev.target];
-        if (!entries.some((entry) => isPopoverActive(entry) && (path.includes(entry.el) || path.includes(entry.trigger)))) {
+        if (!entries.some((entry) => path.includes(entry.el) || path.includes(entry.trigger))) {
           closeAll(null);
         }
       });
     }
     window.addEventListener("resize", () => {
       entries.forEach((entry) => {
-        if (entry.responsiveMq) syncResponsiveViewMenu(entry, native);
         if (isPopoverOpen(entry, native)) clampPopover(entry.el, entry.trigger, entry.alignRight);
       });
     });
@@ -264,11 +228,11 @@
     if (!cmdEl) return;
     const capEl = document.getElementById("quickstartCaption");
     const boxEl = document.getElementById("quickstartBox");
-    const setMode = (mode, scrollIntoView = false) => {
-      const cfg = Object.hasOwn(QUICKSTARTS, mode) ? QUICKSTARTS[mode] : QUICKSTARTS.stdio;
+    const setMode = (mode, src, scrollIntoView = false) => {
       const key = Object.hasOwn(QUICKSTARTS, mode) ? mode : "stdio";
-      cmdEl.textContent = cfg.cmd;
-      if (capEl) capEl.textContent = cfg.caption;
+      const cfg = QUICKSTARTS[key];
+      cmdEl.textContent = src?.dataset?.quickstartCmd || cfg.cmd;
+      if (capEl) capEl.textContent = src?.dataset?.quickstartCaption || cfg.caption;
       document.querySelectorAll("[data-quickstart-mode]").forEach((btn) => {
         const active = btn.getAttribute("data-quickstart-mode") === key;
         btn.setAttribute("aria-pressed", String(active));
@@ -278,7 +242,7 @@
     };
     document.querySelectorAll("[data-quickstart-mode]").forEach((btn) => {
       btn.addEventListener("click", () => {
-        setMode(btn.getAttribute("data-quickstart-mode"), btn.classList.contains("hero-cmd-pill"));
+        setMode(btn.getAttribute("data-quickstart-mode"), btn, btn.classList.contains("hero-cmd-pill"));
       });
     });
   }

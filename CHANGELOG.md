@@ -4,6 +4,18 @@ All notable changes to **AGY-Nexus MCP** (`agy-nexus-mcp`) are documented in thi
 
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [4.9.5] — 2026-12-04
+
+### Public Site Topbar & Hero Parity, Horizontal Badges & Level-2 Docs Breadcrumbs (4.9.5)
+- **Public Site Topbar & Hero Parity (`web/site/index.html`, `web/site/docs.html`, `web/site/oaw_topbar.css`, `web/site/site_shell.js`, `scripts/build_github_showcase.py`)**:
+  - Replaced the collapsed route dropdown pill and leading `/` separator with the Antigravity Nexus icon switcher, `All Projects` back link, and inline `Overview` / `Demo` / `Docs` underline tabs (`>= 680px`) folding into a `Pages` 3-tab grid inside `#oawContextPopover` (`<= 679px`).
+  - Updated the `v4.9.5` Overview hero with `--stdio` / `--http` pills and the 3-button CTA row (`Explore Live Demo`, `Read 10-Chapter Docs`, `GitHub`).
+- **Horizontal Documentation Status Badges (`README.md`, `scripts/site_docs_builder.py`, `web/site/docs.css`)**:
+  - Wrapped the 5 Project Overview badges (`CI Verification`, `GHCR & MCP Registry`, `License: AGPL-3.0`, `Sponsor: Token Tip Jar`, `Live Hub: Overview · Demo · Docs`) in `.docs-badge-strip` (`flex-wrap: wrap`, `gap: 8px`, `align-items: center`) without vertical block stacking.
+- **Sticky Level-2 (`h2`) Scroll-Spy Breadcrumbs (`web/site/docs.html`, `web/site/docs.css`, `web/site/docs_app.js`)**:
+  - Kept the `38px` sticky `#docsMobileSubbar` visible across `390px`, `860px`, and `1440px` (hiding only the `Chapters` drawer button at `>= 960px`).
+  - Added a semantic Level-1 Chapter + Level-2 `h2` breadcrumb trail with sticky-offset scroll spy, single-line ellipsis truncation at `390px`, and tap-to-chapter-top scrolling.
+
 ## [4.9.4] — 2026-12-03
 
 ### Period-Aware Pacer Math, 400-Day Quota History & Two-Window Gemini API Sync (4.9.4)

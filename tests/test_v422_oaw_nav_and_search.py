@@ -100,18 +100,21 @@ def test_v422_nav_and_search_css_js_hygiene() -> None:
     assert "!important" not in topbar_css
     assert "@layer shell" in topbar_css
     assert "@layer tokens, reset, base, layout, components;" not in topbar_css
-    assert "@media (max-width: 899px)" in topbar_css and "@media (min-width: 900px)" in topbar_css
-    assert "#btnViewSwitcher { display: none; }" in topbar_css
+    assert "btnViewSwitcher" not in topbar_css
+    assert ".oaw-context-tabs" in topbar_css and ".oaw-context-tab" in topbar_css
+    assert "@media (max-width: 679px)" in topbar_css and ".oaw-pop-mobile-tabs { display: flex; }" in topbar_css
     assert "@media (min-width: 960px)" in topbar_css
-    assert ".oaw-search-kbd { display: none; }" in topbar_css
-    assert ".oaw-search-trigger { inline-size: auto;" in topbar_css
+    assert ".oaw-search-kbd { display: none; }" in topbar_css and ".oaw-search-kbd { display: inline-flex; }" in topbar_css
+    assert ".oaw-search-trigger {" in topbar_css
 
     docs_css = (SITE_DIR / "docs.css").read_text(encoding="utf-8")
     assert len(docs_css.splitlines()) <= 500
     assert "!important" not in docs_css
     assert ".docs-mobile-subbar {" in docs_css and "block-size: 38px;" in docs_css
     assert "@media (min-width: 960px)" in docs_css
-    assert ".docs-rail {" in docs_css and ".docs-mobile-subbar { display: none; }" in docs_css
+    assert ".docs-rail {" in docs_css
+    assert ".docs-mobile-subbar { display: none; }" not in docs_css
+    assert "#docsTocToggle, .docs-toc-toggle, .docs-subbar-btn, .docs-subbar-sep { display: none; }" in docs_css
 
     search_css = (SITE_DIR / "oaw_search.css").read_text(encoding="utf-8")
     assert len(search_css.splitlines()) <= 400
