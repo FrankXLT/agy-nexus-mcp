@@ -15,13 +15,13 @@ REPO_ROOT = Path(__file__).resolve().parents[1]
 
 def test_step6_version_and_console_scripts() -> None:
     meta = tomllib.loads((REPO_ROOT / "pyproject.toml").read_text(encoding="utf-8"))
-    assert meta["project"]["version"] == agy_nexus.__version__ == "4.9.5"
+    assert meta["project"]["version"] == agy_nexus.__version__ == "4.9.6"
     scripts = meta["project"]["scripts"]
     assert scripts["agy-visual-matrix"] == "agy_nexus.cli_entrypoints:visual_matrix_main"
     assert scripts["agy-check-digest"] == "agy_nexus.cli_entrypoints:check_digest_main"
     assert scripts["agy-nexus-mcp"] == "agy_nexus.server:main"
     srv = (REPO_ROOT / "server.json").read_text(encoding="utf-8")
-    assert '"version": "4.9.5"' in srv and "agy-nexus-mcp:4.9.5" in srv
+    assert '"version": "4.9.6"' in srv and "agy-nexus-mcp:4.9.6" in srv
 
 
 def test_step6_cli_parsers_and_wrappers() -> None:
@@ -62,6 +62,26 @@ def test_step6_deployment_npm_snippet_and_relay_board() -> None:
     code_lines = [ln for ln in snippet.splitlines() if ln.strip().startswith(("proxy_http_version", "proxy_set_header Connection"))]
     assert code_lines == []
     assert "icon\\.svg" in snippet and "AG_BRIDGE_OVERWATCH_URL" in dep and "Staged IDE Kickoff" in dep
+
+    readme = (REPO_ROOT / "README.md").read_text(encoding="utf-8")
+    assert "## Four-Layer Documentation Map" in readme
+    for chapter_ref in (
+        "docs/CONCEPTS.md", "docs/QUICKSTART.md", "docs/EVERYDAY_WORKFLOWS.md", "docs/STUDIO_TOUR.md",
+        "docs/ARCHITECTURE.md", "docs/DEPLOYMENT.md", "docs/REFERENCE.md", "CHANGELOG.md",
+    ):
+        assert chapter_ref in readme and (REPO_ROOT / chapter_ref).is_file()
+    assert "## 28 MCP Tools" not in readme and "## 13 Subagent Roles" not in readme
+
+    ref_doc = (REPO_ROOT / "docs" / "REFERENCE.md").read_text(encoding="utf-8")
+    for tok in ("v4.9.6", "## 28 MCP Tools", "## 13 Subagent Roles", "## Environment Variables & Paths", "## Terminal Telemetry Reference", "AGY-NEXUS v4.9.6"):
+        assert tok in ref_doc
+    for rel_doc, marker in (
+        ("docs/CONCEPTS.md", "v4.9.6"),
+        ("docs/QUICKSTART.md", "v4.9.6"),
+        ("docs/ARCHITECTURE.md", "v4.9.6"),
+        ("CHANGELOG.md", "## [4.9.6]"),
+    ):
+        assert marker in (REPO_ROOT / rel_doc).read_text(encoding="utf-8")
 
     from agy_nexus.cli_entrypoints import visual_matrix_main  # noqa: E402
     assert visual_matrix_main(["--spec", "{}", "--prefix", ".."]) == 2

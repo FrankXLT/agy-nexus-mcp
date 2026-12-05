@@ -4,6 +4,14 @@ All notable changes to **AGY-Nexus MCP** (`agy-nexus-mcp`) are documented in thi
 
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [4.9.6] — 2026-12-04
+
+### Four-Layer Docs, Entry Door Polish & Accordion TOC (4.9.6)
+- **Four-Layer 8-Chapter Docs**: Replaced synthetic Python architecture chapters and internal notes in public docs with 8 real Markdown files across *Why & First Run*, *Workflows*, *Architecture*, and *Reference*.
+- **Entry Door & Studio Demo Polish**: Slimmed `README.md` with a clickable documentation map and changed the Overview landing button to `Read the Docs`.
+- **Grouped Active-Chapter Accordion TOC & Single-Chapter Reader**: Removed flat `Quick Jumps`, grouped desktop left rail and mobile `Chapters` modal by layer, expanded active-chapter H2s dynamically with sticky breadcrumb scroll-spy and live search filtering, and added Single-Chapter mode with `Previous`/`Next` chapter navigation cards plus interactive 28-tool category filter chips in Chapter `07`.
+- **Package & Showcase Parity**: Synchronized manifests, scripts, PWA service worker, and workflow baselines to `v4.9.6`.
+
 ## [4.9.5] — 2026-12-04
 
 ### Public Site Topbar & Hero Parity, Horizontal Badges & Level-2 Docs Breadcrumbs (4.9.5)

@@ -52,17 +52,30 @@ def test_v422_search_index_coverage_and_privacy_gate(tmp_path: Path, monkeypatch
 
     docs_raw = (out_dir / "docs" / "docs_data.js").read_text(encoding="utf-8")
     docs_data = json.loads(docs_raw.split("window.AGY_DOCS_DATA = ", 1)[1].rstrip(";\n"))
+    assert docs_data["groups"] == ["Why & First Run", "Workflows", "Architecture", "Reference"]
     chapters = docs_data["chapters"]
-    assert len(chapters) == 10
+    assert [ch["id"] for ch in chapters] == [
+        "doc-concepts", "doc-quickstart", "doc-everyday-workflows", "doc-studio-tour",
+        "doc-architecture", "doc-deployment", "doc-reference", "doc-changelog",
+    ]
     sub_heading_re = re.compile(r'<h([2-4])\s+id="([^"]+)">([\s\S]*?)</h\1>')
     for ch in chapters:
         ch_entry = by_id.get(f"docs-{ch['id']}")
         assert ch_entry and ch_entry["section"] == "Docs" and ch_entry["path"] == f"./docs/#{ch['id']}"
-        for _lvl, sub_id, _raw_title in sub_heading_re.findall(ch.get("html") or ""):
+        for lvl, sub_id, _raw_title in sub_heading_re.findall(ch.get("html") or ""):
+            if ch["id"] == "doc-changelog" and lvl != "2":
+                continue
             sub_entry = by_id.get(f"docs-{sub_id}")
             assert sub_entry and sub_entry["section"] == "Docs" and sub_entry["path"] == f"./docs/#{sub_id}"
     assert "docs-two-doorway-isolation-lease-only-mcp" in by_id
     assert "docs-dual-pool-quota-model-routing-check" in by_id
+
+    ref_html = next(ch["html"] for ch in chapters if ch["id"] == "doc-reference")
+    tool_names = re.findall(r'data-tool-name="([^"]+)"', ref_html)
+    assert len(tool_names) == 28 and len(set(tool_names)) == 28
+    tools_idx_blob = json.dumps([by_id["docs-28-mcp-tools"], by_id["docs-doc-reference"]], ensure_ascii=False).lower()
+    missing_tools = [t for t in tool_names if t.lower() not in tools_idx_blob]
+    assert not missing_tools, f"MCP tools missing from search-index.json: {missing_tools}"
 
     fake_home = tmp_path / "devon"
     sec_dir = fake_home / ".config" / "ag-bridge-mcp"
@@ -241,6 +254,11 @@ def _write_oaw_search_vm_probe(probe_path: Path) -> None:
     input.value = expected.title; input.dispatchEvent({ type: "input" });
     assert(resultsEl.textContent.includes(expected.title), `Dropped distinct item sharing ${expected.path}: ${expected.title}`);
   }
+  for (const toolName of ["unlock_sessions", "praxis_review_bundle", "send_handoff_and_resume", "praxis_cloud_review", "polyglot_outline"]) {
+    input.value = toolName; input.dispatchEvent({ type: "input" });
+    const hits = resultsEl.querySelectorAll("a.oaw-search-item").map((a) => a.getAttribute("href") || "");
+    assert(hits.some((h) => h.includes("/docs/#28-mcp-tools") || h.includes("/docs/#doc-reference")), `Tool not searchable in modal: ${toolName}`);
+  }
   input.value = ""; input.dispatchEvent({ type: "input" });
 
   dialog.close("stale-return");
@@ -285,7 +303,7 @@ def _write_oaw_search_vm_probe(probe_path: Path) -> None:
 
 
 def test_v422_oaw_search_modal_node_vm(tmp_path: Path) -> None:
-    """Verify web/site/oaw_search.js lazy fetch, Ctrl+K / /, All OAW graceful errors, ArrowDown, and returnValue reset."""
+    """Verify web/site/oaw_search.js lazy fetch, Ctrl+K / /, 28-tool search, ArrowDown, and returnValue reset."""
     bgs = _load_script_mod("build_github_showcase")
     out_dir = tmp_path / "gh-pages"
     bgs.build_showcase(out_dir, refresh=False)
@@ -301,3 +319,128 @@ def test_v422_oaw_search_modal_node_vm(tmp_path: Path) -> None:
     )
     assert proc.returncode == 0, f"{proc.stdout}\n{proc.stderr}"
     assert "OAW_SEARCH_VM_OK" in proc.stdout
+
+
+_DOCS_READER_PROBE_JS = r"""
+const assert = require("assert"), fs = require("fs"), vm = require("vm");
+const VOID = new Set(["area","base","br","col","embed","hr","img","input","link","meta","param","source","track","wbr","path","circle","rect","line","polyline","polygon"]);
+const dec = (s) => String(s || "").replace(/&amp;/g, "&").replace(/&lt;/g, "<").replace(/&gt;/g, ">").replace(/&quot;/g, '"').replace(/&#39;/g, "'");
+function matchOne(el, sel) {
+  for (const part of sel.split(",").map((s) => s.trim()).filter(Boolean)) {
+    let rem = part, ok = true, m;
+    const tm = rem.match(/^([a-zA-Z0-9*]+)/);
+    if (tm) { if (tm[1] !== "*" && el.tagName !== tm[1].toUpperCase()) ok = false; rem = rem.slice(tm[0].length); }
+    while (ok && rem) {
+      if (rem[0] === "." && (m = rem.match(/^\.([\w-]+)/))) { ok = el.classList.contains(m[1]); rem = rem.slice(m[0].length); }
+      else if (rem[0] === "#" && (m = rem.match(/^#([\w-]+)/))) { ok = el.id === m[1]; rem = rem.slice(m[0].length); }
+      else if (rem[0] === "[" && (m = rem.match(/^\[([^=\]^]+)(?:(\^?=)["']([^"']*)["'])?\]/))) {
+        const v = el.getAttribute(m[1]);
+        ok = m[2] === "=" ? v === m[3] : m[2] === "^=" ? (typeof v === "string" && v.startsWith(m[3])) : v !== null;
+        rem = rem.slice(m[0].length);
+      } else { ok = false; break; }
+    }
+    if (ok) return true;
+  }
+  return false;
+}
+class Element {
+  constructor(tag) {
+    this.tagName = String(tag || "DIV").toUpperCase(); this.children = []; this.parentNode = null;
+    this._attrs = new Map(); this.dataset = {}; this._text = ""; this.value = ""; this.hidden = false; this.open = false; this._ev = new Map();
+    this.classList = {
+      add: (...cs) => { const s = new Set(this.className.split(/\s+/).filter(Boolean)); cs.forEach((c) => s.add(c)); this.className = [...s].join(" "); },
+      remove: (...cs) => { const s = new Set(this.className.split(/\s+/).filter(Boolean)); cs.forEach((c) => s.delete(c)); this.className = [...s].join(" "); },
+      toggle: (c, f) => { const on = f === undefined ? !this.classList.contains(c) : Boolean(f); on ? this.classList.add(c) : this.classList.remove(c); return on; },
+      contains: (c) => this.className.split(/\s+/).filter(Boolean).includes(c),
+    };
+  }
+  get id() { return this._attrs.get("id") || ""; } set id(v) { this.setAttribute("id", v); }
+  get className() { return this._attrs.get("class") || ""; } set className(v) { this.setAttribute("class", v); }
+  get firstElementChild() { return this.children[0] || null; }
+  get nextElementSibling() { const k = this.parentNode?.children; const i = k ? k.indexOf(this) : -1; return i >= 0 ? (k[i + 1] || null) : null; }
+  get parentElement() { return this.parentNode && this.parentNode.tagName !== "#FRAG" ? this.parentNode : null; }
+  get attributes() { return [...this._attrs.entries()].map(([name, value]) => ({ name, value })); }
+  get textContent() { return this.children.length ? this.children.map((c) => c.textContent).join("") : this._text; } set textContent(v) { this.children = []; this._text = String(v ?? ""); }
+  setAttribute(k, v) { const key = String(k); this._attrs.set(key, String(v)); if (key === "hidden") this.hidden = true; } getAttribute(k) { return this._attrs.has(String(k)) ? this._attrs.get(String(k)) : null; }
+  hasAttribute(k) { return this._attrs.has(String(k)); } removeAttribute(k) { this._attrs.delete(String(k)); if (k === "hidden") this.hidden = false; }
+  appendChild(n) { if (!n) return n; if (n.tagName === "#FRAG") { n.children.slice().forEach((c) => this.appendChild(c)); return n; } n.parentNode = this; this.children.push(n); return n; }
+  append(...ns) { ns.forEach((n) => this.appendChild(typeof n === "string" ? Object.assign(new Element("#TEXT"), { _text: n }) : n)); } replaceChildren(...ns) { this.children = []; this.append(...ns); }
+  insertBefore(n, r) { const i = this.children.indexOf(r); if (i < 0) return this.appendChild(n); n.parentNode = this; this.children.splice(i, 0, n); return n; }
+  insertAdjacentElement(p, n) { if (p === "afterend" && this.parentNode) { const i = this.parentNode.children.indexOf(this); n.parentNode = this.parentNode; this.parentNode.children.splice(i + 1, 0, n); } return n; }
+  remove() { if (this.parentNode) this.parentNode.children = this.parentNode.children.filter((c) => c !== this); }
+  closest(s) { for (let c = this; c && c.tagName !== "#FRAG"; c = c.parentNode) if (matchOne(c, s)) return c; return null; }
+  querySelectorAll(s) { const out = []; const w = (n) => { for (const c of n.children) if (c.tagName !== "#TEXT") { if (matchOne(c, s)) out.push(c); w(c); } }; w(this); return out; }
+  querySelector(s) { return this.querySelectorAll(s)[0] || null; } addEventListener(t, fn) { if (!this._ev.has(t)) this._ev.set(t, []); this._ev.get(t).push(fn); }
+  dispatchEvent(ev) { const e = Object.assign({ defaultPrevented: false, preventDefault() { this.defaultPrevented = true; } }, ev); if (!e.target) e.target = this; (this._ev.get(e.type) || []).forEach((fn) => fn(e)); return e; }
+  focus() { doc.activeElement = this; } scrollIntoView() {}
+}
+function parseHtmlInto(frag, html) {
+  const st = [frag], re = /<(\/?)([a-zA-Z0-9:-]+)([^>]*)>|([^<]+)/g;
+  for (let m; (m = re.exec(String(html || ""))); ) {
+    if (m[4] !== undefined) { st[st.length - 1].append(dec(m[4])); continue; }
+    const tag = m[2].toLowerCase();
+    if (m[1]) { while (st.length > 1 && st[st.length - 1].tagName !== tag.toUpperCase()) st.pop(); if (st.length > 1) st.pop(); continue; }
+    const el = new Element(tag);
+    for (const am of m[3].matchAll(/([a-zA-Z0-9:-]+)(?:="([^"]*)")?/g)) el.setAttribute(am[1], dec(am[2] ?? ""));
+    st[st.length - 1].appendChild(el);
+    if (!VOID.has(tag) && !m[3].trim().endsWith("/")) st.push(el);
+  }
+}
+const root = new Element("BODY"), byIdMap = new Map(), docEv = new Map(), add = (t, id, p = root, a = {}) => { const el = new Element(t); el.id = id; Object.entries(a).forEach(([k, v]) => el.setAttribute(k, v)); p.appendChild(el); byIdMap.set(id, el); return el; };
+const tocList = add("UL", "docsTocList", add("NAV", "docsTocNav")), host = add("ARTICLE", "docsArticleHost"), pager = add("NAV", "docsPager");
+add("INPUT", "docsSearchInput"); add("BUTTON", "docsSearchClearBtn"); add("SPAN", "docsSearchStatus");
+const empty = add("SECTION", "docsEmptyState", root, { hidden: "" }); add("SPAN", "docsEmptyQuery", empty); add("BUTTON", "docsResetSearchBtn", empty, { "data-docs-reset": "1" });
+const subbar = add("DIV", "docsMobileSubbar"); add("BUTTON", "docsTocToggle", subbar);
+const ol = add("OL", "docsBreadcrumbList", add("NAV", "docsBreadcrumbNav", subbar));
+const curChap = add("A", "docsCurrentChapterTitle", add("LI", "docsChapterCrumb", ol)), secCrumb = add("LI", "docsSectionCrumb", ol, { hidden: "" }), curSec = add("A", "docsCurrentSectionTitle", secCrumb);
+const dialog = add("DIALOG", "docsTocDialog", root, { class: "docs-toc-dialog", closedby: "any" }); add("UL", "docsTocModalList", dialog);
+const loc = { hash: "", search: "", pathname: "/docs/", href: "https://example.test/docs/" }, hist = { replaceState: (_s, _t, u) => { loc.hash = u; } };
+const doc = { readyState: "complete", documentElement: { dataset: {} }, body: root, activeElement: null, getElementById: (id) => byIdMap.get(id) || root.querySelector(`#${id}`), createElement: (t) => { const el = new Element(t); if (t.toLowerCase() === "template") { el.content = new Element("#FRAG"); Object.defineProperty(el, "innerHTML", { set(v) { el.content.children = []; parseHtmlInto(el.content, v); } }); } return el; }, createElementNS: (_ns, t) => new Element(t), createDocumentFragment: () => new Element("#FRAG"), querySelector: (s) => root.querySelector(s), querySelectorAll: (s) => root.querySelectorAll(s), addEventListener: (t, fn) => { if (!docEv.has(t)) docEv.set(t, []); docEv.get(t).push(fn); } };
+const ctx = { window: { location: loc, history: hist, matchMedia: () => ({ matches: false, addEventListener: () => {} }), addEventListener: () => {} }, location: loc, history: hist, document: doc, Element, requestAnimationFrame: (fn) => fn(), setTimeout: () => 1, clearTimeout: () => {} };
+ctx.window.document = doc; vm.runInNewContext(fs.readFileSync(process.argv[2], "utf-8"), ctx); vm.runInNewContext(fs.readFileSync(process.argv[3], "utf-8"), ctx);
+const fireClick = (el) => { const ev = { type: "click", target: el, defaultPrevented: false, preventDefault() { this.defaultPrevented = true; } }; for (let n = el; n; n = n.parentNode) n.dispatchEvent?.(ev); (docEv.get("click") || []).forEach((fn) => fn(ev)); };
+const chIds = ["doc-concepts","doc-quickstart","doc-everyday-workflows","doc-studio-tour","doc-architecture","doc-deployment","doc-reference","doc-changelog"];
+assert.strictEqual(tocList.querySelectorAll(".docs-toc-item").length, 8);
+assert.strictEqual(host.children.length, 1); assert.strictEqual(host.firstElementChild.id, "doc-concepts");
+assert.strictEqual(tocList.querySelector('[data-subs-for="doc-concepts"]').hidden, false);
+for (const cid of chIds.slice(1)) assert.strictEqual(tocList.querySelector(`[data-subs-for="${cid}"]`).hidden, true);
+fireClick(pager.querySelector('[data-dir="next"]'));
+assert.strictEqual(host.children.length, 1); assert.strictEqual(host.firstElementChild.id, "doc-quickstart");
+assert.strictEqual(tocList.querySelector('[data-subs-for="doc-concepts"]').hidden, true);
+assert.strictEqual(tocList.querySelector('[data-subs-for="doc-quickstart"]').hidden, false);
+fireClick(pager.querySelector('[data-dir="prev"]')); assert.strictEqual(host.firstElementChild.id, "doc-concepts");
+for (const [alias, expected] of [["#doc-common-terms","doc-concepts"],["#doc-overview","doc-concepts"],["#doc-how-it-is-built","doc-architecture"],["#doc-pricing","doc-reference"]]) {
+  assert(ctx.window.AgyDocsApp.navigateHash(alias, false, true)); assert.strictEqual(host.firstElementChild.id, expected);
+}
+const cards = host.querySelectorAll(".doc-tool-card"), status = host.querySelector("#docsToolFilterStatus");
+assert.strictEqual(cards.length, 28);
+for (const [grp, cnt] of [["Session & Access",4],["Workspace & Media",4],["Handoffs & Relay",11],["Telemetry & Cloud",6],["Praxis Code Index",3],["all",28]]) {
+  const chip = host.querySelector(`[data-tool-filter="${grp}"]`); assert(chip); fireClick(chip);
+  assert.strictEqual(chip.getAttribute("aria-pressed"), "true");
+  assert.strictEqual(cards.filter((c) => !c.hidden).length, cnt);
+  assert(status.textContent.includes(`Showing ${cnt} of 28 tools`));
+}
+assert(ctx.window.AgyDocsApp.navigateHash("#doc-changelog", false, true));
+assert.strictEqual(pager.querySelector('[data-dir="next"]').getAttribute("aria-disabled"), "true");
+assert(curChap.textContent.includes("08 · Changelog")); console.log("DOCS_READER_VM_OK");
+"""
+
+
+def test_v422_docs_reader_accordion_pager_and_tool_filter_node_vm(tmp_path: Path) -> None:
+    """Verify Accordion TOC collapse/expand, Single-Chapter mode, Prev/Next pager, aliases, and Ch 07 5-category filter chips."""
+    bgs = _load_script_mod("build_github_showcase")
+    out_dir = tmp_path / "gh-pages"
+    bgs.build_showcase(out_dir, refresh=False)
+
+    probe_path = tmp_path / "docs_reader_vm_probe.cjs"
+    probe_path.write_text(_DOCS_READER_PROBE_JS, encoding="utf-8")
+    proc = subprocess.run(
+        ["node", str(probe_path), str(out_dir / "docs" / "docs_data.js"), str(SITE_DIR / "docs_app.js")],
+        cwd=str(REPO_ROOT),
+        capture_output=True,
+        text=True,
+        check=False,
+    )
+    assert proc.returncode == 0, f"{proc.stdout}\n{proc.stderr}"
+    assert "DOCS_READER_VM_OK" in proc.stdout
+
