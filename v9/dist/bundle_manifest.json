@@ -1,0 +1,124 @@
+{
+  "bundles": {
+    "v9_auth_boot": {
+      "bytes": 11360,
+      "ext": "js",
+      "filename": "v9_auth_boot.b5eabf88.min.js",
+      "hash": "b5eabf88",
+      "rel_path": "v9/dist/v9_auth_boot.b5eabf88.min.js",
+      "sha256": "b5eabf887c70b20b2a5048d61c49cce33fedd7e42d774d3ccdb651497c9c7403",
+      "sources": [
+        "web/v9/v9_auth_boot.js"
+      ],
+      "web_path": "/web/v9/dist/v9_auth_boot.b5eabf88.min.js"
+    },
+    "v9_gallery_tools": {
+      "bytes": 29398,
+      "ext": "js",
+      "filename": "v9_gallery_tools.cc494492.min.js",
+      "hash": "cc494492",
+      "rel_path": "v9/dist/v9_gallery_tools.cc494492.min.js",
+      "sha256": "cc4944927338d6d3f33d33c06b6545ac97d4117fe86db65e14e3b6c1ff09d203",
+      "sources": [
+        "web/gallery_select.js",
+        "web/sheet_builder.js"
+      ],
+      "web_path": "/web/v9/dist/v9_gallery_tools.cc494492.min.js"
+    },
+    "v9_studio_css": {
+      "bytes": 274837,
+      "ext": "css",
+      "filename": "v9_studio_css.21bdf9d4.min.css",
+      "hash": "21bdf9d4",
+      "rel_path": "v9/dist/v9_studio_css.21bdf9d4.min.css",
+      "sha256": "21bdf9d4579ba50a901780be47a238a46a2dbcab507c08a8846a288910d0bcaf",
+      "sources": [
+        "web/v9/v9_layers.css",
+        "web/v9/vendor/quiet-ui-tokens.css",
+        "web/v9/vendor/quiet-evidence-bundle.css",
+        "web/v9/v9_palettes.css",
+        "web/v9/v9_shell.css",
+        "web/v9/v9_rail.css",
+        "web/v9/v9_analytics.css",
+        "web/v9/v9_quota_cards.css",
+        "web/v9/v9_efficiency_card.css",
+        "web/v9/v9_live_quota.css",
+        "web/v9/v9_workspace.css",
+        "web/v9/v9_tables_and_rail.css",
+        "web/v9/v9_tables_singleline.css",
+        "web/v9/v9_errors_drawer.css",
+        "web/v9/v9_catalog_banner.css",
+        "web/v9/v9_settings.css",
+        "web/v9/v9_passkeys.css",
+        "web/v9/v9_notifications.css",
+        "web/v9/v9_relay.css"
+      ],
+      "web_path": "/web/v9/dist/v9_studio_css.21bdf9d4.min.css"
+    },
+    "v9_studio_js": {
+      "bytes": 772534,
+      "ext": "js",
+      "filename": "v9_studio_js.dbd411f4.min.js",
+      "hash": "dbd411f4",
+      "rel_path": "v9/dist/v9_studio_js.dbd411f4.min.js",
+      "sha256": "dbd411f4e207125f725a68471307c2fadc03c297f4f682a6a6da5d3052eb5fce",
+      "sources": [
+        "web/v9/v9_state.js",
+        "web/v9/v9_table_sort.js",
+        "web/v9/v9_spark_bars.js",
+        "web/v9/v9_caliper_bars.js",
+        "web/v9/v9_demo_docs.js",
+        "web/v9/v9_demo_quota.js",
+        "web/v9/v9_demo_recent.js",
+        "web/v9/v9_demo_adapter.js",
+        "web/v9/v9_catalog_banner.js",
+        "web/v9/v9_billing.js",
+        "web/v9/v9_pacer_math.js",
+        "web/v9/v9_burndown.js",
+        "web/v9/v9_quota_caret.js",
+        "web/v9/v9_charts.js",
+        "web/v9/v9_heatmap.js",
+        "web/v9/v9_quota_cards.js",
+        "web/v9/v9_budget_limits.js",
+        "web/v9/v9_settings.js",
+        "web/v9/v9_about_modal.js",
+        "web/v9/v9_errors_drawer.js",
+        "web/v9/v9_errors_card.js",
+        "web/v9/v9_live_quota.js",
+        "web/v9/v9_efficiency_card.js",
+        "web/v9/v9_project_view.js",
+        "web/v9/v9_workload_tables.js",
+        "web/v9/v9_analytics.js",
+        "web/v9/v9_hierarchy.js",
+        "web/v9/v9_markdown.js",
+        "web/v9/v9_workspace.js",
+        "web/v9/v9_gallery.js",
+        "web/v9/v9_lightbox.js",
+        "web/v9/v9_relay_helpers.js",
+        "web/v9/v9_relay.js",
+        "web/v9/v9_lease_ui.js",
+        "web/v9/v9_passkeys.js",
+        "web/v9/v9_notifications.js",
+        "web/v9/v9_app.js"
+      ],
+      "web_path": "/web/v9/dist/v9_studio_js.dbd411f4.min.js"
+    },
+    "v9_vendor": {
+      "bytes": 1160500,
+      "ext": "js",
+      "filename": "v9_vendor.6e33bb74.min.js",
+      "hash": "6e33bb74",
+      "rel_path": "v9/dist/v9_vendor.6e33bb74.min.js",
+      "sha256": "6e33bb740235af5002faaeddc3c2b6b42723f004b3358d32845d2c9fc68a7764",
+      "sources": [
+        "web/v9/vendor/echarts.min.js",
+        "web/v9/vendor/quiet-evidence-bundle.js",
+        "web/v9/vendor/echarts-layout-defaults.js",
+        "web/v9/vendor/echarts-quiet-adapter.js"
+      ],
+      "web_path": "/web/v9/dist/v9_vendor.6e33bb74.min.js"
+    }
+  },
+  "partial": false,
+  "version": "4.9.7"
+}
