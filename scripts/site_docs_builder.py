@@ -2,9 +2,10 @@
 """
 scripts/site_docs_builder.py — Pure-Stdlib Markdown Compiler & Public Docs Site Builder.
 
-Compiles repository Markdown documentation, curated core concept guides, and Quiet UI
-CSS-token SVG architecture diagrams into `build/gh-pages/` for the Three-Route Public
-Project Site (`./`, `./demo/`, `./docs/`).
+Compiles the Four-Layer 8-Chapter documentation (`CONCEPTS.md`, `QUICKSTART.md`,
+`EVERYDAY_WORKFLOWS.md`, `STUDIO_TOUR.md`, `ARCHITECTURE.md`, `DEPLOYMENT.md`,
+`REFERENCE.md`, and `CHANGELOG.md` + `CHANGELOG_ARCHIVE.md`) into `build/gh-pages/`
+for the Three-Route Public Project Site (`./`, `./demo/`, `./docs/`).
 """
 from __future__ import annotations
 
@@ -18,11 +19,28 @@ import shutil
 from typing import Any
 
 GITHUB_BLOB_BASE = "https://github.com/FrankXLT/agy-nexus-mcp/blob/main/"
+GROUPS: tuple[str, ...] = ("Why & First Run", "Workflows", "Architecture", "Reference")
+_ALIASES: dict[str, str] = {
+    "doc-overview": "doc-concepts",
+    "doc-common-terms": "doc-concepts",
+    "doc-guide": "doc-quickstart",
+    "doc-workflows": "doc-everyday-workflows",
+    "doc-how-it-is-built": "doc-architecture",
+    "doc-pricing": "doc-reference",
+}
 _DOC_SLUG_MAP: dict[str, str] = {
-    "README.md": "overview", "GUIDE.md": "quickstart", "HOW_IT_IS_BUILT.md": "how-it-is-built",
-    "DEPLOYMENT.md": "deployment", "PRICING_HISTORY.md": "pricing", "WORKFLOWS.md": "workflows",
-    "DISCOVERABILITY.md": "discoverability", "QUIET_UI_V9_FIELD_REPORT.md": "changelog",
-    "CHANGELOG.md": "changelog", "CHANGELOG_ARCHIVE.md": "changelog",
+    "CONCEPTS.md": "concepts",
+    "QUICKSTART.md": "quickstart",
+    "EVERYDAY_WORKFLOWS.md": "everyday-workflows",
+    "STUDIO_TOUR.md": "studio-tour",
+    "ARCHITECTURE.md": "architecture",
+    "DEPLOYMENT.md": "deployment",
+    "REFERENCE.md": "reference",
+    "CHANGELOG.md": "changelog",
+    "CHANGELOG_ARCHIVE.md": "changelog",
+    "GUIDE.md": "quickstart",
+    "HOW_IT_IS_BUILT.md": "architecture",
+    "WORKFLOWS.md": "everyday-workflows",
 }
 _CALLOUT_TONES: dict[str, tuple[str, str]] = {
     "NOTE": ("note", "Note"), "TIP": ("tip", "Tip"), "IMPORTANT": ("important", "Important"),
@@ -34,6 +52,49 @@ _UL_RE = re.compile(r"^(\s*)[-*+]\s+(.*)$")
 _OL_RE = re.compile(r"^(\s*)\d+\.\s+(.*)$")
 _TASK_RE = re.compile(r"^\[([ xX])\]\s+(.*)$")
 _CALLOUT_RE = re.compile(r"^\[!(NOTE|TIP|IMPORTANT|WARNING|CAUTION)\]\s*(.*)$", re.I)
+
+_CHAPTER_SPECS: tuple[tuple[str, int, str, str, str, str, str | tuple[str, ...], list[str], str], ...] = (
+    (
+        "doc-concepts", 1, GROUPS[0], "Use Cases & Core Concepts", "01 · Use Cases & Core Concepts", "01 · Why & First Run",
+        "docs/CONCEPTS.md", ["concepts", "use-cases", "two-doorway", "nxl_", "passkeys", "common-terms", "relay", "pool-split"],
+        "Everyday use cases, two-doorway isolation, 1:1:1 nxl_ leases, 5h/7d quota headroom, and common terms.",
+    ),
+    (
+        "doc-quickstart", 2, GROUPS[0], "Quickstart & IDE Setup", "02 · Quickstart & IDE Setup", "01 · Why & First Run",
+        "docs/QUICKSTART.md", ["quickstart", "install", "stdio", "ide", "gemini", "lease", "worktrees"],
+        "Five-minute terminal quickstart, Overwatch Studio & Host Companion startup, IDE settings, and parallel worktrees.",
+    ),
+    (
+        "doc-everyday-workflows", 3, GROUPS[1], "Everyday Workflows", "03 · Everyday Workflows", "02 · Workflows",
+        "docs/EVERYDAY_WORKFLOWS.md", ["workflows", "lease", "launch-card", "handoff", "relay", "gallery", "lock"],
+        "Approving per-chat leases, mobile check-ins, 4-step Launch Cards, selective Relay notes, and screenshot galleries.",
+    ),
+    (
+        "doc-studio-tour", 4, GROUPS[1], "Reading Overwatch Studio", "04 · Reading Overwatch Studio", "02 · Workflows",
+        "docs/STUDIO_TOUR.md", ["studio", "overwatch", "pacer", "caliper", "whiskers", "heatmap", "workspace", "themes"],
+        "Top bar controls, 5h/7d quota pacers, caliper share bars, range whiskers, workload tables, and Workspace gallery.",
+    ),
+    (
+        "doc-architecture", 5, GROUPS[2], "System Architecture & Security", "05 · System Architecture & Security", "03 · Architecture",
+        "docs/ARCHITECTURE.md", ["architecture", "security", "two-doorway", "praxis", "passkeys", "wire-budget", "polyglot", "sqlite"],
+        "End-to-end topology, Two-Doorway isolation, Dual-Pool quota routing, BridgeCompatMiddleware, and Polyglot indexing.",
+    ),
+    (
+        "doc-deployment", 6, GROUPS[3], "Deployment & Reverse Proxy", "06 · Deployment & Reverse Proxy", "04 · Reference",
+        "docs/DEPLOYMENT.md", ["deployment", "docker", "systemd", "nginx", "cloudflare", "init_secrets", "AGY_RECOVERY_ALLOWED_IPS", "AGY_TRUSTED_PROXIES"],
+        "Secrets initialization, IP-gated recovery, host companion service, Docker/systemd, reverse proxies, and troubleshooting.",
+    ),
+    (
+        "doc-reference", 7, GROUPS[3], "Tools, Roles & Price Book", "07 · Tools, Roles & Price Book", "04 · Reference",
+        "docs/REFERENCE.md", ["reference", "28-tools", "subagents", "env", "ports", "pricing", "price-book", "telemetry"],
+        "Filterable 28 MCP tool catalog, 13 subagent roles, environment variables, ports, and active Price Book.",
+    ),
+    (
+        "doc-changelog", 8, GROUPS[3], "Changelog", "08 · Changelog", "04 · Reference",
+        ("CHANGELOG.md", "docs/CHANGELOG_ARCHIVE.md"), ["changelog", "releases", "archive", "history"],
+        "Full release history across CHANGELOG.md and docs/CHANGELOG_ARCHIVE.md.",
+    ),
+)
 
 
 def _slugify(text: str, used_ids: set[str]) -> str:
@@ -69,7 +130,7 @@ def _rewrite_doc_url(raw_url: str, source_rel: str, *, is_image: bool) -> tuple[
         return f"{GITHUB_BLOB_BASE}{norm}", True
     fname = posixpath.basename(norm)
     if fname in _DOC_SLUG_MAP and norm in {fname, f"docs/{fname}"}:
-        return f"#doc-{_DOC_SLUG_MAP[fname]}", False
+        return (f"#{frag}" if frag else f"#doc-{_DOC_SLUG_MAP[fname]}"), False
     if norm in {"", "."} and sep:
         return f"#{frag}", False
     target = f"{GITHUB_BLOB_BASE}{norm.lstrip('/')}" + (f"#{frag}" if frag else "")
@@ -97,14 +158,12 @@ def _render_inline(text: str, source_rel: str) -> str:
 
     def _stash_img(m: re.Match[str]) -> str:
         raw_alt = html.unescape(re.sub(r"\x00CODE\d+\x00", "", m.group(1)))
-        raw_src = html.unescape(m.group(2))
-        src, _ = _rewrite_doc_url(raw_src, source_rel, is_image=True)
+        src, _ = _rewrite_doc_url(html.unescape(m.group(2)), source_rel, is_image=True)
         link_slots.append(f'<img src="{html.escape(src, quote=True)}" alt="{html.escape(raw_alt, quote=True)}" loading="lazy" decoding="async" />')
         return f"\x00LINK{len(link_slots) - 1}\x00"
 
     def _stash_link(m: re.Match[str]) -> str:
-        raw_href = html.unescape(m.group(2))
-        href, is_ext = _rewrite_doc_url(raw_href, source_rel, is_image=False)
+        href, is_ext = _rewrite_doc_url(html.unescape(m.group(2)), source_rel, is_image=False)
         rel_attr = ' rel="noopener noreferrer"' if is_ext else ""
         link_slots.append(f'<a href="{html.escape(href, quote=True)}"{rel_attr}>{_apply_emphasis(m.group(1))}</a>')
         return f"\x00LINK{len(link_slots) - 1}\x00"
@@ -161,12 +220,41 @@ def _parse_svg_block(lines: list[str], idx: int) -> tuple[str, int]:
     return f'<figure class="doc-diagram-frame">{svg_raw}{cap}</figure>', i
 
 
-def _parse_table(lines: list[str], idx: int, src: str) -> tuple[str, int]:
+def _render_tool_grid(rows: list[list[str]], src: str) -> str:
+    """Transform the 28 MCP Tools table into filterable `.doc-tool-card` grid markup."""
+    cards: list[str] = []
+    for row in rows:
+        padded = row + [""] * max(0, 5 - len(row))
+        tool_name = padded[0].strip().strip("`")
+        doorway, category, access, desc_md = (c.strip() for c in padded[1:5])
+        cards.append(
+            f'<article class="doc-tool-card" data-tool-group="{html.escape(category, quote=True)}" '
+            f'data-tool-doorway="{html.escape(doorway, quote=True)}" '
+            f'data-tool-access="{html.escape(access, quote=True)}" '
+            f'data-tool-name="{html.escape(tool_name, quote=True)}">'
+            f'<h3><code>{html.escape(tool_name, quote=False)}</code></h3>'
+            f'<div class="doc-tool-badges">'
+            f'<span class="doc-tool-badge" data-badge="doorway">{html.escape(doorway, quote=False)}</span>'
+            f'<span class="doc-tool-badge" data-badge="access">{html.escape(access, quote=False)}</span>'
+            f'<span class="doc-tool-badge" data-badge="category">{html.escape(category, quote=False)}</span>'
+            f'</div>'
+            f'<p class="doc-tool-desc">{_render_inline(desc_md, src)}</p></article>'
+        )
+    return (
+        '<div id="docsToolFilterBar" class="doc-tool-filter-bar"></div>\n'
+        '<div id="docsToolFilterStatus" class="doc-tool-filter-status" role="status" aria-live="polite"></div>\n'
+        f'<div id="docsToolGrid" class="doc-tool-grid">{"".join(cards)}</div>'
+    )
+
+
+def _parse_table(lines: list[str], idx: int, src: str, *, transform_tool_table: bool = False) -> tuple[str, int]:
     headers = _split_pipe_row(lines[idx])
     i, rows = idx + 2, []
     while i < len(lines) and "|" in lines[i] and lines[i].strip():
         rows.append(_split_pipe_row(lines[i]))
         i += 1
+    if transform_tool_table and [h.strip().lower() for h in headers] == ["tool", "doorway", "category", "access", "description"]:
+        return _render_tool_grid(rows, src), i
     ths = "".join(f"<th>{_render_inline(h, src)}</th>" for h in headers)
     body = []
     for row in rows:
@@ -250,7 +338,7 @@ def _is_block_start(lines: list[str], i: int) -> bool:
 
 
 def markdown_to_html(
-    md_text: str, *, source_rel: str, used_ids: set[str], skip_top_h1: bool = True, heading_shift: int = 0,
+    md_text: str, *, source_rel: str, used_ids: set[str], skip_top_h1: bool = True, heading_shift: int = 0, transform_tool_table: bool = False,
 ) -> str:
     """Compile GitHub-flavored Markdown + inline SVG blocks into Quiet UI docs HTML."""
     lines = re.sub(r"<!--[\s\S]*?-->", "", md_text.replace("\r\n", "\n")).splitlines()
@@ -284,7 +372,7 @@ def markdown_to_html(
             out.append(f'<h{shifted} id="{_slugify(hm.group(2), used_ids)}">{_render_inline(hm.group(2), source_rel)}</h{shifted}>')
             i += 1
         elif i + 1 < len(lines) and "|" in raw and _is_table_sep(lines[i + 1]):
-            blk, i = _parse_table(lines, i, source_rel)
+            blk, i = _parse_table(lines, i, source_rel, transform_tool_table=transform_tool_table)
             out.append(blk)
         elif raw.lstrip().startswith(">"):
             blk, i = _parse_blockquote(lines, i, source_rel)
@@ -300,8 +388,7 @@ def markdown_to_html(
                 i += 1
             inline_html = _render_inline(chr(10).join(p_lines), source_rel)
             if re.fullmatch(r"(?:\s*<a\b[^>]*><img\b[^>]*></a>(?:\s|<br\s*/?>)*)+", inline_html):
-                clean_badges = re.sub(r"<br\s*/?>", "", inline_html).strip()
-                out.append(f'<div class="docs-badge-strip">{clean_badges}</div>')
+                out.append(f'<div class="docs-badge-strip">{re.sub(r"<br\s*/?>", "", inline_html).strip()}</div>')
             else:
                 out.append(f"<p>{inline_html}</p>")
     return "\n".join(out)
@@ -312,149 +399,44 @@ def _html_to_plain_text(html_str: str) -> str:
     return re.sub(r"\s+", " ", html.unescape(re.sub(r"<[^>]+>", " ", no_svg))).strip()
 
 
-def _render_token_svg(
-    title: str, accent_var: str, pfx: str, boxes: list[tuple[int, int, int, int, str, str, list[str]]],
-    arrows: list[tuple[int, int, int, int, str]], height: int,
-) -> str:
-    parts = [
-        f'<svg viewBox="0 0 880 {height}" width="100%" role="img" aria-label="{html.escape(title, quote=True)}" xmlns="http://www.w3.org/2000/svg">',
-        f'<defs><marker id="{pfx}-p" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="6" markerHeight="6" orient="auto-start-reverse"><path d="M 1 1 L 9 5 L 1 9 z" fill="var(--accent-primary)" /></marker>'
-        f'<marker id="{pfx}-ok" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="6" markerHeight="6" orient="auto-start-reverse"><path d="M 1 1 L 9 5 L 1 9 z" fill="var(--status-ok)" /></marker></defs>',
-        f'<rect x="2" y="2" width="876" height="{height - 4}" rx="10" fill="var(--bg-surface)" stroke="var(--border-subtle)" stroke-width="1.5" />',
-        f'<rect x="2" y="2" width="876" height="4" rx="2" fill="var({accent_var})" />',
-        f'<text x="22" y="32" font-family="sans-serif" font-size="13" font-weight="700" fill="var(--text-primary)">{html.escape(title, quote=False)}</text>',
+def _extract_subsections(body_html: str) -> list[dict[str, str]]:
+    return [
+        {"id": m.group(1), "title": html.unescape(re.sub(r"<[^>]+>", "", m.group(2))).strip()}
+        for m in re.finditer(r'<h2\s+id="([^"]+)">([\s\S]*?)</h2>', body_html)
     ]
-    for x, y, w, h, fill_v, stroke_v, lines_txt in boxes:
-        sw = ' stroke-width="1.5"' if stroke_v in {"--accent-primary", "--status-ok"} else ""
-        parts.append(f'<rect x="{x}" y="{y}" width="{w}" height="{h}" rx="8" fill="var({fill_v})" stroke="var({stroke_v})"{sw} />')
-        parts.append(f'<text x="{x + 16}" y="{y + 24}" font-family="sans-serif" font-size="12" font-weight="700" fill="var(--text-primary)">{html.escape(lines_txt[0], quote=False)}</text>')
-        for idx, sub in enumerate(lines_txt[1:]):
-            fam = "monospace" if idx < 2 else "sans-serif"
-            parts.append(f'<text x="{x + 16}" y="{y + 44 + idx * 19}" font-family="{fam}" font-size="10.5" fill="var(--text-secondary)">{html.escape(sub, quote=False)}</text>')
-    for x1, y1, x2, y2, kind in arrows:
-        col = "--accent-primary" if kind == "p" else "--status-ok"
-        parts.append(f'<line x1="{x1}" y1="{y1}" x2="{x2}" y2="{y2}" stroke="var({col})" stroke-width="1.8" marker-end="url(#{pfx}-{kind})" />')
-    parts.append("</svg>")
-    return "".join(parts)
 
 
-def _build_architecture_svgs() -> tuple[str, str]:
-    doorway_svg = _render_token_svg(
-        "Two-Doorway Setup, Lease-Only MCP & Passkeys", "--accent-primary", "arch",
-        [
-            (22, 54, 210, 96, "--bg-elevated", "--border-strong", ["Gemini Web & Mobile", "/{PATH_SECRET}/mcp", "Remote HTTPS Doorway", "ag-bridge-mcp (:8765)"]),
-            (22, 172, 210, 96, "--bg-elevated", "--border-strong", ["Antigravity IDE & CLI", "/praxis/{TOKEN}/mcp", "Local LAN / --stdio Mode", "403 Proxy & Origin Guard"]),
-            (296, 54, 268, 96, "--bg-surface", "--accent-primary", ["Lease-Only MCP & Passkeys", "nxl_ 1:1:1 Leases (4-Char Code)", "1h/4h/8h/12h · 15m–2h Revisit", "Passkeys + IP-Gated Recovery"]),
-            (296, 172, 268, 96, "--bg-surface", "--status-ok", ["Local Code Index & Handoffs", "polyglot_map / outline / search", "<repo-slug>-NN Queue", "LAN-Only · Zero Lease Needed"]),
-            (628, 54, 230, 214, "--bg-elevated", "--border-strong", ["Workstation & Host Companion", "127.0.0.1:8098", "60s probe_quota + agentapi", "< 20 KB wire cap", "7-Day /web/media/ & /web"]),
-        ],
-        [(232, 102, 294, 102, "p"), (232, 220, 294, 220, "ok"), (564, 102, 626, 102, "p"), (564, 220, 626, 220, "ok")],
-        296,
-    )
-    routing_svg = _render_token_svg(
-        "Dual-Pool Quota & Model Routing Check", "--status-ok", "dp",
-        [
-            (22, 54, 232, 202, "--bg-elevated", "--border-strong", ["Live Quota & Burndown", "5h & 7d % Left", "OK | LOW | Standby", "resets in ...", "API Budget: $5/$20"]),
-            (312, 54, 244, 92, "--bg-surface", "--accent-primary", ["Gemini IDE Pool (20x)", "Carbon 4 / Neon 4 / Hydrogen 4", "0% Partner Usage", "Scouts, Surgeons & Mode A"]),
-            (312, 164, 244, 92, "--bg-surface", "--border-strong", ["Partner IDE Pool (1x)", "Claude Opus 5.5 / Sonnet 5.5", "Conserved Weekly Capacity", "Strike-2 & Mode B Review"]),
-            (614, 54, 244, 202, "--bg-elevated", "--status-ok", ["Gemini API Budget & 13 Roles", "Cloud Review / Audit / Plan", "quota-router.sh status|route", "Intended targetModel vs Actual", "12 Subagents (<= 120s)"]),
-        ],
-        [(254, 100, 310, 100, "p"), (254, 210, 310, 210, "ok"), (556, 100, 612, 120, "p"), (556, 210, 612, 190, "ok")],
-        286,
-    )
-    return doorway_svg, routing_svg
-
-
-def _make_chapter(slug: str, title: str, group: str, summary: str, keywords: list[str], body_html: str) -> dict[str, Any]:
+def _compile_chapter(
+    repo_root: Path, spec: tuple[str, int, str, str, str, str, str | tuple[str, ...], list[str], str], used_ids: set[str],
+) -> dict[str, Any]:
+    cid, num, group, short_title, title, kicker, source, keywords, summary = spec
+    if isinstance(source, tuple):
+        parts = [markdown_to_html((repo_root / source[0]).read_text(encoding="utf-8"), source_rel=source[0], used_ids=used_ids, skip_top_h1=True)]
+        parts.extend(
+            markdown_to_html((repo_root / rel).read_text(encoding="utf-8"), source_rel=rel, used_ids=used_ids, skip_top_h1=False, heading_shift=1)
+            for rel in source[1:]
+        )
+        body_html, source_val = "\n<hr />\n".join(parts), list(source)
+    else:
+        body_html = markdown_to_html(
+            (repo_root / source).read_text(encoding="utf-8"),
+            source_rel=source, used_ids=used_ids, skip_top_h1=True, transform_tool_table=(cid == "doc-reference"),
+        )
+        source_val = source
     return {
-        "slug": slug, "id": f"doc-{slug}", "title": title, "group": group,
-        "summary": summary, "keywords": keywords, "html": body_html, "plainText": _html_to_plain_text(body_html),
+        "id": cid, "slug": cid.removeprefix("doc-"), "num": num, "group": group,
+        "shortTitle": short_title, "title": title, "kicker": kicker, "source": source_val,
+        "summary": summary, "keywords": keywords, "subsections": _extract_subsections(body_html),
+        "searchText": _html_to_plain_text(body_html), "html": body_html,
     }
 
 
-def _build_common_terms_chapter(used_ids: set[str]) -> dict[str, Any]:
-    md = "\n".join([
-        "Every concept in AGY-Nexus MCP has an everyday meaning alongside its configuration key or UI element.", "",
-        "| Term | Technical Equivalent | What It Means in Practice |",
-        "| :--- | :--- | :--- |",
-        "| **Two-Doorway Setup** | `ag-bridge-mcp` + `agy-praxis-mcp` | Separates the remote HTTPS doorway (`/{PATH_SECRET}/mcp` for phone/web Gemini) from the local LAN-only IDE doorway (`/praxis/{PRAXIS_MCP_TOKEN}/mcp` and `--stdio`), blocking proxy headers with `403`. |",
-        "| **Passkeys & IP-Gated Recovery** | WebAuthn + `AGY_RECOVERY_ALLOWED_IPS` | Secures `/web` with one-tap WebAuthn Passkeys (`HttpOnly; SameSite=Strict` cookies, `Vary: Accept-Encoding, Cookie`), omitting password forms externally while allowing `AGY_RECOVERY_PASSWORD` only from allowlisted IPs (`403 RECOVERY_IP_NOT_ALLOWED` otherwise). |",
-        "| **100% Lease-Only MCP** | `nxl_` `1:1:1` leases (`read_only` / `read_handoff`) | Replaces global passphrases with per-chat `nxl_` leases (`chat_label`, 4-character approval, `1h/4h/8h/12h` max, `15m/30m/1h/2h` idle revisit), scoping `polyglot:search`, Relay, and session trees to the home project while scrubbing `nxl_` tokens from outputs. |",
-        "| **Live Quota & Burndown** | `5h` & `7d` `% Left` + Gemini API Budget | Tracks remaining `5h` and `7d` pool capacity (`100%` -> `0%`) with `OK`, `LOW`, and `Standby` states, `resets in ...` countdowns, and `$5/$20` (`5h` & `7d`) Two-Window Gemini API Budget tiers synced to Google Pool reset clocks. |",
-        "| **Host Quota Poller** | `127.0.0.1:8098` `agentapi` `probe_quota` | Polls live Gemini and Partner pool headroom (`remaining_pct`, reset countdowns, and active tier) every `60s` via the Host Companion `probe_quota` and `agentapi` bridge. |",
-        "| **Caliper Share Bars & Carets** | `▾` `5h` filled & `△` `7d` hollow carets | Caliper bars mark pool share across models and projects with downward filled `▾` carets for `5h` share and upward hollow `△` carets for `7d` share. |",
-        "| **Range Whiskers** | `Min–Max` span + `│` Avg + `●` Latest dot | Horizontal table ranges and vertical hourly I-beam whiskers showing active-day `Min–Max` spread, `│` average tick, and `●` Latest dot. |",
-        "| **Waves & Launch Cards** | `<repo-slug>-NN` Waves & Launch Card | Numbered `<repo-slug>-NN` implementation passes paired with a deterministic 4-step composer Launch Card showing live pool headroom and recommended model settings. |",
-        "| **Clean-Seam Rollover** | `220` / `300` clean-step seam | Context hygiene check that flags clean rollover seams (`220` and `300` steps) so new Waves begin in fresh IDE chats before long transcripts compound errors. |",
-        "| **Pool Split & Gemini API Budget** | `20x` Gemini IDE + `1x` Partner + API Budget | Keeps routine scouts, surgeons, and Mode A on the `20x` Gemini IDE Pool (`Carbon 4`, `Neon 4`, `Hydrogen 4`), conserves `1x` Partner (`Claude Opus 5.5` / `Sonnet 5.5`), and routes single-shot `praxis_cloud_review`/`audit`/`plan` calls to the Gemini API Budget. |",
-        "| **Relay Room** | Cross-project `< 20 KB` coordination bus | Structured 30-day relay queue for `@gemini` escalations and cross-repo handoffs with per-project read receipts and home-lane kickoff isolation. |",
-        "| **Portfolio Header Switcher** | `46px` `.oaw-topbar` across all 3 routes | Sticky top bar with `OAW Projects`, two-stage `Antigravity Nexus` dropdown, `Overview`/`Demo`/`Docs` underline tabs, 9-dot pillar switcher, and `@FrankXLT` 4-theme menu. |",
-        "| **Search Topics** | Live `#docsSearchInput` & 14 registry tags | Instant client-side keyword filtering across every doc chapter on `./docs/` plus 14 curated GitHub and MCP Registry discovery topics. |", "",
-        "> [!TIP]",
-        "> Jump straight to [Architecture](#doc-architecture) for visual diagrams of both doorways and quota pools, or [Deployment](#doc-deployment) to configure `AGY_RECOVERY_ALLOWED_IPS` and Passkeys.",
-    ])
-    body_html = markdown_to_html(md, source_rel="docs/GUIDE.md", used_ids=used_ids, skip_top_h1=False)
-    return _make_chapter(
-        "common-terms", "Common Terms", "Core Concepts",
-        "Everyday definitions for Two-Doorway Setup, Passkeys & IP-Gated Recovery, 100% Lease-Only MCP, Live Quota & Burndown, Host Quota Poller, Caliper Share Bars & Carets, Range Whiskers, Waves & Launch Cards, Clean-Seam Rollover, Pool Split & Gemini API Budget, Relay Room, Portfolio Header Switcher, and Search Topics.",
-        ["Two-Doorway Setup", "Passkeys & IP-Gated Recovery", "100% Lease-Only MCP", "nxl_ leases", "AGY_RECOVERY_ALLOWED_IPS", "Live Quota & Burndown", "Host Quota Poller", "Caliper Share Bars & Carets", "Range Whiskers", "Waves & Launch Cards", "Clean-Seam Rollover", "Pool Split & Gemini API Budget", "Relay Room", "Portfolio Header Switcher", "Search Topics"],
-        body_html,
-    )
-
-
-def _build_architecture_chapter(used_ids: set[str]) -> dict[str, Any]:
-    doorway_svg, routing_svg = _build_architecture_svgs()
-    intro_md = (
-        "AGY-Nexus MCP splits remote control from local IDE indexing so neither surface carries unnecessary risk or token overhead.\n\n"
-        "## Two-Doorway Isolation & Lease-Only MCP\n"
-        "- **External Doorway (`ag-bridge-mcp`)**: Accepts stateless Streamable HTTP calls on `/{PATH_SECRET}/mcp` behind a 12-character subdomain hash and enforces **100% Lease-Only MCP** (`nxl_` per-chat `1:1:1` leases with `read_only` or `read_handoff` scope, `chat_label`, `1h/4h/8h/12h` max duration, and `15m/30m/1h/2h` idle revisit windows). `/web` uses WebAuthn Passkeys (`HttpOnly; SameSite=Strict` cookies, `Vary: Accept-Encoding, Cookie`) and restricts `AGY_RECOVERY_PASSWORD` to `AGY_RECOVERY_ALLOWED_IPS` (`403 RECOVERY_IP_NOT_ALLOWED` elsewhere).\n"
-        "- **Internal IDE Doorway (`agy-praxis-mcp`)**: Serves `polyglot_map`, `polyglot_search`, `polyglot_outline`, and `<repo-slug>-NN` handoff queues locally on `/praxis/{PRAXIS_MCP_TOKEN}/mcp` or `--stdio`, rejecting reverse-proxy headers and browser origins with `403`.\n"
-        "- **Host Companion (`127.0.0.1:8098`)**: Bridges Antigravity Language Server discovery, `60s` `probe_quota` polling, `CreateProject` RPC, and `agentapi` wakeups behind `X-Bridge-Token`."
-    )
-    routing_md = (
-        "## Dual-Pool Quota & Model Routing Check\n"
-        "- **Gemini 20x IDE Pool, Partner 1x Pool & Gemini API Budget**: Keeps high-volume reconnaissance, documentation, and mechanical edits on `Carbon 4`, `Neon 4`, and `Hydrogen 4` (`0%` Partner usage), conserves `Claude Opus 5.5` and `Claude Sonnet 5.5` for Strike-2 escalations and Mode B security review, and routes single-shot `praxis_cloud_review`, `praxis_visual_audit`, and `praxis_cloud_plan` calls through the `Gemini API Budget`.\n"
-        "- **Live Quota & Burndown Gauges**: Tracks `5h` and `7d` `% Left` (`100%` down to `0%`) with `OK` / `LOW` / `Standby` states alongside reset countdowns and effective-dated two-file Price Book rates (`model_catalog.json` + `cost_ledger.json`).\n"
-        "- **Next**: Dive into [How It Is Built](#doc-how-it-is-built) for module line budgets, `< 20 KB` wire compaction, and SQLite isolation internals."
-    )
-    full_html = "\n".join([
-        markdown_to_html(intro_md, source_rel="docs/HOW_IT_IS_BUILT.md", used_ids=used_ids, skip_top_h1=False),
-        f'<figure class="doc-diagram-frame">{doorway_svg}<figcaption>Two-Doorway Setup, Lease-Only MCP &amp; Passkeys</figcaption></figure>',
-        markdown_to_html(routing_md, source_rel="docs/HOW_IT_IS_BUILT.md", used_ids=used_ids, skip_top_h1=False),
-        f'<figure class="doc-diagram-frame">{routing_svg}<figcaption>Dual-Pool Quota &amp; Model Routing Check</figcaption></figure>',
-    ])
-    return _make_chapter(
-        "architecture", "Architecture & Data Flow", "How It Works",
-        "Visual tour of the Two-Doorway Setup, Lease-Only MCP & Passkeys, Live Quota & Burndown gauges, and Model Routing Check.",
-        ["architecture", "two-doorway", "praxis", "lease-only", "nxl_", "passkeys", "recovery-ip", "routing", "quota", "dual-pool", "svg"],
-        full_html,
-    )
-
-
-def _compile_file_chapter(repo_root: Path, spec: tuple[str, str, str, str, list[str], str], used_ids: set[str]) -> dict[str, Any]:
-    slug, title, group, rel_path, keywords, summary = spec
-    body_html = markdown_to_html((repo_root / rel_path).read_text(encoding="utf-8"), source_rel=rel_path, used_ids=used_ids, skip_top_h1=True)
-    return _make_chapter(slug, title, group, summary, keywords, body_html)
-
-
-def _build_changelog_chapter(repo_root: Path, used_ids: set[str]) -> dict[str, Any]:
-    parts = [
-        markdown_to_html((repo_root / rel).read_text(encoding="utf-8"), source_rel=rel, used_ids=used_ids, skip_top_h1=False, heading_shift=1)
-        for rel in ("CHANGELOG.md", "docs/QUIET_UI_V9_FIELD_REPORT.md", "docs/CHANGELOG_ARCHIVE.md")
-    ]
-    return _make_chapter(
-        "changelog", "Changelog & Quiet UI Field Report", "Release & History",
-        "Full release history (v1.0.0 through v4.9.5) alongside the Quiet UI v9.3.0 visual grammar and production parity report.",
-        ["changelog", "v4.9.5", "quiet ui", "field report", "archive", "release notes"],
-        "\n<hr />\n".join(parts),
-    )
-
-
 def build_docs_data(repo_root: Path, version: str) -> dict[str, Any]:
-    """Compile all 10 curated documentation chapters into the `AGY_DOCS_DATA` payload."""
+    """Compile the Four-Layer 8-Chapter documentation payload into `AGY_DOCS_DATA`."""
     used_ids: set[str] = {
-        "doc-overview", "doc-quickstart", "doc-common-terms", "doc-architecture", "doc-how-it-is-built",
-        "doc-deployment", "doc-pricing", "doc-workflows", "doc-discoverability", "doc-changelog",
+        "doc-concepts", "doc-quickstart", "doc-everyday-workflows", "doc-studio-tour",
+        "doc-architecture", "doc-deployment", "doc-reference", "doc-changelog",
+        "docsToolFilterBar", "docsToolFilterStatus", "docsToolGrid",
         "oawTopbar", "btnContextSwitcher", "oawContextPopover", "btnViewSwitcher", "oawViewMenu",
         "btnGlobalSearch", "oawSearchDialog", "btnPillarSwitcher", "oawPillarPopover", "btnUserMenu",
         "oawUserPopover", "mainContent", "docsMobileSubbar", "docsCurrentChapterTitle",
@@ -463,20 +445,14 @@ def build_docs_data(repo_root: Path, version: str) -> dict[str, Any]:
         "docsSearchInput", "docsSearchClearBtn", "docsSearchStatus", "docsEmptyState", "docsEmptyQuery",
         "docsResetSearchBtn", "docsHeroMeta", "docsPager",
     }
-    specs: list[Any] = [
-        ("overview", "Project Overview", "Getting Started", "README.md", ["overview", "stdio", "mcp", "bridge", "agplv3"], "Three everyday payoffs, container quickstart, 28 MCP tools, and live Studio preview."),
-        ("quickstart", "Quickstart & Reference Guide", "Getting Started", "docs/GUIDE.md", ["quickstart", "guide", "nxl_ lease", "passkeys", "AGY_RECOVERY_ALLOWED_IPS", "routing"], "Everyday quickstart introduction, doorway selection table, and first-time verification checks."),
-        _build_common_terms_chapter,
-        _build_architecture_chapter,
-        ("how-it-is-built", "How It Is Built", "How It Works", "docs/HOW_IT_IS_BUILT.md", ["internals", "wire budget", "polyglot", "sqlite", "hmac", "praxis"], "Modular <=500L layout, BridgeCompatMiddleware, <20 KB compaction, and 13-agent routing."),
-        ("deployment", "Setup & Deployment", "Operations & Reference", "docs/DEPLOYMENT.md", ["docker", "systemd", "nginx", "cloudflare", "172.17.0.1", "init_secrets", "AGY_RECOVERY_ALLOWED_IPS", "AGY_TRUSTED_PROXIES"], "Secrets setup, IP-gated recovery, host companion service, Docker/systemd, reverse proxy headers, and GHCR --stdio."),
-        ("pricing", "Price Book & Rate History", "Operations & Reference", "docs/PRICING_HISTORY.md", ["pricing", "tiers", "ultra", "pro", "plus", "rate epochs"], "Official subscription tiers and effective-dated API rate epochs from the two-file Price Book."),
-        ("workflows", "Workflows & Operational Baseline", "Operations & Reference", "docs/WORKFLOWS.md", ["workflows", "WF-01", "handoff", "catalog", "ci", "oidc"], "End-to-end user journeys WF-01 through WF-11 from mobile voice check-ins to release closeout."),
-        ("discoverability", "Discoverability & Release Metadata", "Release & History", "docs/DISCOVERABILITY.md", ["topics", "registry", "server.json", "social preview", "metadata"], "Repository summary, 14 GitHub search topics, registry URLs, and manifest alignment checklist."),
-        lambda ids: _build_changelog_chapter(repo_root, ids),
-    ]
-    chapters = [entry(used_ids) if callable(entry) else _compile_file_chapter(repo_root, entry, used_ids) for entry in specs]
-    return {"version": version, "generatedAt": datetime.now(timezone.utc).strftime("%Y-%m-%d"), "chapters": chapters}
+    chapters = [_compile_chapter(repo_root, spec, used_ids) for spec in _CHAPTER_SPECS]
+    return {
+        "version": version,
+        "generatedAt": datetime.now(timezone.utc).strftime("%Y-%m-%d"),
+        "groups": list(GROUPS),
+        "aliases": dict(_ALIASES),
+        "chapters": chapters,
+    }
 
 
 def build_site_pages(repo_root: Path, out_dir: Path, version: str) -> dict[str, Any]:
@@ -492,7 +468,12 @@ def build_site_pages(repo_root: Path, out_dir: Path, version: str) -> dict[str, 
         shutil.copy2(site_dir / asset_name, assets_out / asset_name)
 
     data = build_docs_data(repo_root, version)
+    for ch in data["chapters"]:
+        for svg in re.findall(r"<svg\b[\s\S]*?</svg>", ch["html"]):
+            if re.search(r"#[0-9a-fA-F]{3,8}\b", svg):
+                raise ValueError(f"Disallowed #hex color inside SVG in {ch['id']}")
     json_payload = json.dumps(data, ensure_ascii=False).replace("</", "<\\/")
     docs_js = f"/* AGY-Nexus Public Docs Data v{version} */\nwindow.AGY_DOCS_DATA = {json_payload};\n"
     (docs_out / "docs_data.js").write_text(docs_js, encoding="utf-8")
-    return {"chapters": len(data["chapters"]), "docs_data_bytes": len(docs_js.encode("utf-8"))}
+    tool_cards = sum(ch["html"].count('class="doc-tool-card"') for ch in data["chapters"])
+    return {"chapters": len(data["chapters"]), "tool_cards": tool_cards, "docs_data_bytes": len(docs_js.encode("utf-8"))}

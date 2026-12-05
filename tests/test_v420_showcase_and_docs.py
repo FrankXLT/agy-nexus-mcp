@@ -1,4 +1,4 @@
-"""tests/test_v420_showcase_and_docs.py — AGY-Nexus v4.4.0 Three-Route Site, Docs & Discoverability Suite."""
+"""tests/test_v420_showcase_and_docs.py — AGY-Nexus v4.9.6 Three-Route Site, Docs & Discoverability Suite."""
 from __future__ import annotations
 
 import importlib.util
@@ -23,7 +23,28 @@ OAW_URLS = (
     "https://research.oaworkbench.org/",
 )
 QUIET_THEMES = ("white", "paper", "dark-paper", "dark")
-REQUIRED_DOC_IDS = ("doc-quickstart", "doc-common-terms", "doc-architecture", "doc-how-it-is-built")
+DOCS_GROUPS_4 = ["Why & First Run", "Workflows", "Architecture", "Reference"]
+CHAPTER_SPECS_8 = (
+    ("doc-concepts", "docs/CONCEPTS.md"),
+    ("doc-quickstart", "docs/QUICKSTART.md"),
+    ("doc-everyday-workflows", "docs/EVERYDAY_WORKFLOWS.md"),
+    ("doc-studio-tour", "docs/STUDIO_TOUR.md"),
+    ("doc-architecture", "docs/ARCHITECTURE.md"),
+    ("doc-deployment", "docs/DEPLOYMENT.md"),
+    ("doc-reference", "docs/REFERENCE.md"),
+    ("doc-changelog", ["CHANGELOG.md", "docs/CHANGELOG_ARCHIVE.md"]),
+)
+EMPTY_STATE_JUMP_IDS = ("doc-concepts", "doc-quickstart", "doc-everyday-workflows", "doc-architecture", "doc-reference")
+LAYER13_DOCS = ("docs/CONCEPTS.md", "docs/QUICKSTART.md", "docs/EVERYDAY_WORKFLOWS.md", "docs/STUDIO_TOUR.md")
+LAYER13_CHAPTER_IDS = ("doc-concepts", "doc-quickstart", "doc-everyday-workflows", "doc-studio-tour")
+EXCLUDED_PUBLIC_DOCS = ("docs/WORKFLOWS.md", "docs/DISCOVERABILITY.md", "docs/QUIET_UI_V9_FIELD_REPORT.md")
+TOOL_CATEGORY_COUNTS = {
+    "Session & Access": 4,
+    "Workspace & Media": 4,
+    "Handoffs & Relay": 11,
+    "Telemetry & Cloud": 6,
+    "Praxis Code Index": 3,
+}
 BANNED_PACING_TERMS = (
     "quota pacing", "quota-pacing", "weekly pacing", "partner_weekly_pacing", "ON PACE", ">WARM<", ">HOT<",
 )
@@ -57,10 +78,13 @@ def _iter_non_vendor_files(root: Path, *, exclude_vendor: bool = True):
 def test_v420_three_route_build_and_relative_links(tmp_path: Path) -> None:
     """Verify build_showcase emits ./, ./demo/, ./docs/ with 0 privacy findings and subpath-safe links."""
     bgs = _load_script_mod("build_github_showcase")
+    assert bgs.__version__ == "4.9.6"
     out_dir = tmp_path / "gh-pages"
     res = bgs.build_showcase(out_dir, refresh=False)
-    assert res["ok"] is True and res["privacy_findings"] == 0 and res["chapters"] == 10
+    assert res["ok"] is True and res["privacy_findings"] == 0 and res.get("copy_findings", 0) == 0
+    assert res["chapters"] == 8 and res.get("tool_cards") == 28
     assert bgs.scan_showcase_privacy(out_dir) == []
+    assert bgs.check_public_copy_hygiene(out_dir, REPO_ROOT) == []
 
     landing_html = (out_dir / "index.html").read_text(encoding="utf-8")
     demo_html = (out_dir / "demo" / "index.html").read_text(encoding="utf-8")
@@ -70,12 +94,12 @@ def test_v420_three_route_build_and_relative_links(tmp_path: Path) -> None:
         assert (out_dir / "assets" / asset_name).is_file()
 
     assert 'href="./demo/"' in landing_html and 'href="./docs/"' in landing_html
-    assert 'href="./assets/oaw_topbar.css' in landing_html and 'href="./assets/site_shell.css' in landing_html and 'src="./assets/site_shell.js' in landing_html
+    assert 'href="./assets/oaw_topbar.css?v=4.9.6"' in landing_html and 'href="./assets/site_shell.css?v=4.9.6"' in landing_html and 'src="./assets/site_shell.js?v=4.9.6"' in landing_html
     assert 'href="../"' in demo_html and 'href="../docs/"' in demo_html
-    assert re.search(r'href="\.\./v9/dist/v9_studio_css\.[0-9a-f]{8}\.min\.css\?v=4\.9\.5"', demo_html)
-    assert 'href="../assets/oaw_topbar.css?v=4.9.5"' in demo_html and 'href="../manifest.webmanifest"' in demo_html
+    assert re.search(r'href="\.\./v9/dist/v9_studio_css\.[0-9a-f]{8}\.min\.css\?v=4\.9\.6"', demo_html)
+    assert 'href="../assets/oaw_topbar.css?v=4.9.6"' in demo_html and 'href="../manifest.webmanifest"' in demo_html
     assert 'href="../"' in docs_html and 'href="../demo/"' in docs_html and 'href="./"' in docs_html
-    assert 'src="./docs_data.js' in docs_html and 'src="../assets/docs_app.js' in docs_html
+    assert 'src="./docs_data.js?v=4.9.6"' in docs_html and 'src="../assets/docs_app.js?v=4.9.6"' in docs_html
 
     for route_name, html_text in (("index.html", landing_html), ("demo/index.html", demo_html), ("docs/index.html", docs_html)):
         bad_roots = re.findall(r'(?:href|src|content)="/(?:web|demo|docs|assets)/', html_text)
@@ -180,17 +204,18 @@ def test_v420_social_preview_metadata_topics_and_dry_run(tmp_path: Path, monkeyp
         assert bgs._inspect_png_privacy(png_path, set(), png_path.name) == []
 
     srv = json.loads((REPO_ROOT / "server.json").read_text(encoding="utf-8"))
-    assert srv["version"] == "4.9.5"
+    assert srv["version"] == "4.9.6"
     assert srv["websiteUrl"] == "https://projects.oaworkbench.org/agy-nexus-mcp/"
     assert len(srv["description"]) <= 100
 
     pyp = tomllib.loads((REPO_ROOT / "pyproject.toml").read_text(encoding="utf-8"))
-    assert pyp["project"]["version"] == "4.9.5"
+    assert pyp["project"]["version"] == "4.9.6"
     assert pyp["project"]["urls"]["Homepage"] == "https://projects.oaworkbench.org/agy-nexus-mcp/"
     assert pyp["project"]["urls"]["Documentation"] == "https://projects.oaworkbench.org/agy-nexus-mcp/docs/"
 
-    disc_txt = (REPO_ROOT / "docs" / "DISCOVERABILITY.md").read_text(encoding="utf-8")
-    topics = re.findall(r"^\d+\.\s+`([a-z0-9-]+)`\s*$", disc_txt, flags=re.MULTILINE)
+    disc_path = REPO_ROOT / "docs" / "DISCOVERABILITY.md"
+    assert disc_path.is_file(), "docs/DISCOVERABILITY.md must remain in repository"
+    topics = re.findall(r"^\d+\.\s+`([a-z0-9-]+)`\s*$", disc_path.read_text(encoding="utf-8"), flags=re.MULTILINE)
     assert len(topics) == 14 and len(set(topics)) == 14
 
     monkeypatch.setattr(ptg, "_load_token_from_env_files", lambda: "")
@@ -225,41 +250,41 @@ def test_v420_zero_quota_pacing_terms(tmp_path: Path) -> None:
 
 
 def test_v420_docs_data_anchors_links_and_token_svgs(tmp_path: Path) -> None:
-    """Verify docs_data.js parses in Node VM, exposes required anchors, has no broken .md links, and uses token SVGs."""
+    """Verify 4-layer 8-chapter docs_data.js, Layer 1-3 cleanliness, 28-tool grid, excluded docs, and token SVGs."""
     bgs = _load_script_mod("build_github_showcase")
     out_dir = tmp_path / "gh-pages"
     bgs.build_showcase(out_dir, refresh=False)
 
-    docs_js_path = out_dir / "docs" / "docs_data.js"
     probe = tmp_path / "docs_data_probe.cjs"
     probe.write_text(
-        """
-const fs = require("fs");
-const vm = require("vm");
-const ctx = { window: {} };
-vm.runInNewContext(fs.readFileSync(process.argv[2], "utf-8"), ctx);
-process.stdout.write(JSON.stringify(ctx.window.AGY_DOCS_DATA));
-""",
+        'const fs=require("fs"),vm=require("vm"),c={window:{}};'
+        'vm.runInNewContext(fs.readFileSync(process.argv[2],"utf-8"),c);'
+        'process.stdout.write(JSON.stringify(c.window.AGY_DOCS_DATA));',
         encoding="utf-8",
     )
-    proc = subprocess.run(["node", str(probe), str(docs_js_path)], cwd=str(REPO_ROOT), capture_output=True, text=True, check=False)
+    proc = subprocess.run(["node", str(probe), str(out_dir / "docs" / "docs_data.js")], cwd=str(REPO_ROOT), capture_output=True, text=True, check=False)
     assert proc.returncode == 0, proc.stderr
     payload = json.loads(proc.stdout)
-    assert payload["version"] == "4.9.5"
+    assert payload["version"] == "4.9.6"
+    assert payload["groups"] == DOCS_GROUPS_4
+    for alias_k, alias_v in (("doc-overview", "doc-concepts"), ("doc-common-terms", "doc-concepts"), ("doc-how-it-is-built", "doc-architecture"), ("doc-pricing", "doc-reference")):
+        assert payload["aliases"].get(alias_k) == alias_v
 
     chapters = payload["chapters"]
+    assert [(ch["id"], ch["source"]) for ch in chapters] == list(CHAPTER_SPECS_8)
     by_id = {ch["id"]: ch for ch in chapters}
-    for req_id in REQUIRED_DOC_IDS:
-        assert req_id in by_id, f"Missing required chapter anchor #{req_id}"
+    compiled_sources = {s for ch in chapters for s in (ch["source"] if isinstance(ch["source"], list) else [ch["source"]])}
+    for excl in EXCLUDED_PUBLIC_DOCS:
+        assert excl not in compiled_sources, f"Internal doc leaked into public reader: {excl}"
+    assert (REPO_ROOT / "docs" / "DISCOVERABILITY.md").is_file()
 
     for ch in chapters:
-        html_str = ch["html"]
-        for href in re.findall(r'href="([^"]+)"', html_str):
-            if href.startswith(("http://", "https://", "mailto:", "#")):
-                continue
-            assert not re.search(r"\.md(?:$|[?#])", href, flags=re.IGNORECASE), f"Unrewritten relative .md link in {ch['id']}: {href}"
+        for href in re.findall(r'href="([^"]+)"', ch["html"]):
+            if not href.startswith(("http://", "https://", "mailto:", "#")):
+                assert not re.search(r"\.md(?:$|[?#])", href, flags=re.IGNORECASE), f"Unrewritten .md link in {ch['id']}: {href}"
 
     arch_html = by_id["doc-architecture"]["html"]
+    assert '<h2 id="two-doorway-isolation-lease-only-mcp">' in arch_html and '<h2 id="dual-pool-quota-model-routing-check">' in arch_html
     svgs = re.findall(r"<svg[\s\S]*?</svg>", arch_html)
     assert len(svgs) == 2
     for svg in svgs:
@@ -268,9 +293,32 @@ process.stdout.write(JSON.stringify(ctx.window.AGY_DOCS_DATA));
         for attr_val in re.findall(r'(?:fill|stroke)="([^"]+)"', svg):
             assert attr_val == "none" or attr_val.startswith(("var(--", "url(#")), f"Non-token SVG paint: {attr_val}"
 
+    ref_html = by_id["doc-reference"]["html"]
+    for req_id in ("docsToolFilterBar", "docsToolFilterStatus", "docsToolGrid"):
+        assert f'id="{req_id}"' in ref_html
+    card_groups = [g.replace("&amp;", "&") for g in re.findall(r'class="doc-tool-card"[^>]*data-tool-group="([^"]+)"', ref_html)]
+    assert len(card_groups) == 28
+    assert {g: card_groups.count(g) for g in TOOL_CATEGORY_COUNTS} == TOOL_CATEGORY_COUNTS
+
+    leak_pats = (
+        ("CSS selector", re.compile(r"(?<![A-Za-z0-9_-])\.(?:v9|va)-[A-Za-z0-9_-]+")),
+        ("SHA-256 hex digest", re.compile(r"\b[0-9a-f]{64}\b", re.IGNORECASE)),
+        ("wire byte limit", re.compile(r"(?:18\.5|19\.8)\s*KB", re.IGNORECASE)),
+        ("QA viewport/harness leak", re.compile(r"\b(?:verify_visual_contract|1904x971)\b", re.IGNORECASE)),
+    )
+    for rel_doc in LAYER13_DOCS:
+        txt = (REPO_ROOT / rel_doc).read_text(encoding="utf-8")
+        for lbl, pat in leak_pats:
+            assert not pat.search(txt), f"Layer 1-3 {lbl} leak in {rel_doc}"
+    for cid in LAYER13_CHAPTER_IDS:
+        txt = by_id[cid]["searchText"] + " " + by_id[cid]["html"]
+        for lbl, pat in leak_pats:
+            assert not pat.search(txt), f"Layer 1-3 {lbl} leak in compiled #{cid}"
+    assert bgs._find_copy_hygiene_hits(".v9-foo 18.5 KB verify_visual_contract 1904x971 " + "a" * 64, "docs/CONCEPTS.md", check_layer13=True)
+
 
 def test_v420_oaw_switcher_themes_and_empty_state_targets(tmp_path: Path) -> None:
-    """Verify OAW portfolio links, all 4 Quiet UI themes in #siteThemeSelect, and #docsEmptyState jump targets."""
+    """Verify OAW portfolio links, all 4 Quiet UI themes, Overview v4.9.6 hero CTA, and #docsEmptyState jump targets."""
     bgs = _load_script_mod("build_github_showcase")
     out_dir = tmp_path / "gh-pages"
     bgs.build_showcase(out_dir, refresh=False)
@@ -317,19 +365,22 @@ def test_v420_oaw_switcher_themes_and_empty_state_targets(tmp_path: Path) -> Non
     assert '<span class="bridge-term">ag-bridge-mcp</span>' not in overview_html
     assert '<h1 id="heroTitle" class="portal-hero-title">Antigravity Nexus</h1>' in overview_html
     kicker_m = re.search(r'<p class="portal-hero-kicker">[\s\S]*?</p>', overview_html)
-    assert kicker_m and "v4.9.5" in kicker_m.group(0)
+    assert kicker_m and "v4.9.6" in kicker_m.group(0)
     cta_m = re.search(r'<div class="hero-cta-row">[\s\S]*?</div>', overview_html)
     assert cta_m
-    for label in ("Explore Live Demo", "Read 10-Chapter Docs", "GitHub"):
+    for label in ("Explore Live Demo", "Read the Docs", "GitHub"):
         assert label in cta_m.group(0), f"Missing hero CTA button {label}"
+    assert re.search(r'<a\b[^>]*href="\./docs/"[^>]*>Read the Docs</a>', cta_m.group(0))
     assert not re.search(r"<hr\b", overview_html, re.IGNORECASE), "Overview landing page must have zero <hr> dividers"
     for fpath in sorted(SITE_DIR.glob("*")):
         if fpath.is_file():
             assert len(fpath.read_text(encoding="utf-8").splitlines()) <= 500, f"{fpath.name} exceeds 500 lines"
 
     sdb = _load_script_mod("site_docs_builder")
-    rendered_q = sdb._render_inline("[Query](https://projects.oaworkbench.org/?a=1&b=2)", "docs/GUIDE.md")
+    rendered_q = sdb._render_inline("[Query](https://projects.oaworkbench.org/?a=1&b=2)", "docs/QUICKSTART.md")
     assert "a=1&amp;b=2" in rendered_q and "&amp;amp;" not in rendered_q
+    badge_md = "[![A](https://example.test/a.svg)](https://example.test/a) [![B](https://example.test/b.svg)](https://example.test/b)"
+    assert 'class="docs-badge-strip"' in sdb.markdown_to_html(badge_md, source_rel="README.md", used_ids=set())
 
     bad_dir = tmp_path / "bad_privacy"
     bad_dir.mkdir()
@@ -342,7 +393,7 @@ def test_v420_oaw_switcher_themes_and_empty_state_targets(tmp_path: Path) -> Non
     assert empty_match, "Missing #docsEmptyState in web/site/docs.html"
     empty_block = empty_match.group(0)
     assert 'data-docs-reset="1"' in empty_block
-    for req_id in REQUIRED_DOC_IDS:
+    for req_id in EMPTY_STATE_JUMP_IDS:
         assert f'href="#{req_id}"' in empty_block, f"Missing #{req_id} jump target in #docsEmptyState"
 
     docs_app_js = (SITE_DIR / "docs_app.js").read_text(encoding="utf-8")
@@ -358,12 +409,13 @@ def test_v420_oaw_switcher_themes_and_empty_state_targets(tmp_path: Path) -> Non
 
 
 def _write_docs_app_vm_probe(probe_path: Path) -> None:
-    """Write a compact Node VM DOM harness exercising web/site/docs_app.js against docs_data.js."""
+    """Write a compact Node VM DOM harness exercising web/site/docs_app.js against 8-chapter docs_data.js."""
     probe_path.write_text(
         """
 const assert = require("assert"), fs = require("fs"), vm = require("vm");
 const VOID = new Set(["area","base","br","col","embed","hr","img","input","link","meta","param","source","track","wbr","path","circle","rect","line","polyline","polygon"]);
 const toCamel = (s) => s.replace(/^data-/, "").replace(/-([a-z])/g, (_, c) => c.toUpperCase());
+const decodeEnt = (s) => String(s || "").replace(/&amp;/g, "&").replace(/&lt;/g, "<").replace(/&gt;/g, ">").replace(/&quot;/g, '"').replace(/&#39;/g, "'");
 function matchOne(el, sel) {
   for (const part of sel.split(",").map((s) => s.trim()).filter(Boolean)) {
     let rem = part, ok = true, m;
@@ -372,7 +424,7 @@ function matchOne(el, sel) {
     while (ok && rem) {
       if (rem[0] === "." && (m = rem.match(/^\\.([\\w-]+)/))) { ok = el.classList.contains(m[1]); rem = rem.slice(m[0].length); }
       else if (rem[0] === "#" && (m = rem.match(/^#([\\w-]+)/))) { ok = el.id === m[1]; rem = rem.slice(m[0].length); }
-      else if (rem[0] === "[" && (m = rem.match(/^\\[([^=\\]^]+)(?:(\\^?=)"([^"]*)")?\\]/))) {
+      else if (rem[0] === "[" && (m = rem.match(/^\\[([^=\\]^]+)(?:(\\^?=)["']([^"']*)["'])?\\]/))) {
         const v = el.getAttribute(m[1]);
         ok = m[2] === "=" ? v === m[3] : m[2] === "^=" ? (typeof v === "string" && v.startsWith(m[3])) : v !== null;
         rem = rem.slice(m[0].length);
@@ -401,9 +453,9 @@ class Element {
   get attributes() { return [...this._attrs.entries()].map(([name, value]) => ({ name, value })); }
   get textContent() { return this.children.length ? this.children.map((c) => c.textContent).join("") : this._text; }
   set textContent(v) { this.children = []; this._text = String(v ?? ""); }
-  setAttribute(k, v) { const key = String(k), val = String(v); this._attrs.set(key, val); if (key.startsWith("data-")) this.dataset[toCamel(key)] = val; }
+  setAttribute(k, v) { const key = String(k), val = String(v); this._attrs.set(key, val); if (key === "hidden") this.hidden = true; if (key.startsWith("data-")) this.dataset[toCamel(key)] = val; }
   getAttribute(k) { return this._attrs.has(String(k)) ? this._attrs.get(String(k)) : null; }
-  hasAttribute(k) { return this._attrs.has(String(k)); } removeAttribute(k) { this._attrs.delete(String(k)); }
+  hasAttribute(k) { return this._attrs.has(String(k)); } removeAttribute(k) { this._attrs.delete(String(k)); if (k === "hidden") this.hidden = false; }
   appendChild(n) { if (!n) return n; if (n.tagName === "#FRAG") { n.children.slice().forEach((c) => this.appendChild(c)); return n; } n.parentNode = this; this.children.push(n); return n; }
   append(...ns) { ns.forEach((n) => this.appendChild(typeof n === "string" ? Object.assign(new Element("#TEXT"), { _text: n }) : n)); }
   replaceChildren(...ns) { this.children = []; this.append(...ns); }
@@ -420,11 +472,11 @@ class Element {
 function parseHtmlInto(frag, html) {
   const st = [frag], re = /<(\\/?)([a-zA-Z0-9:-]+)([^>]*)>|([^<]+)/g;
   for (let m; (m = re.exec(String(html || ""))); ) {
-    if (m[4] !== undefined) { st[st.length - 1].append(m[4]); continue; }
+    if (m[4] !== undefined) { st[st.length - 1].append(decodeEnt(m[4])); continue; }
     const tag = m[2].toLowerCase();
     if (m[1]) { while (st.length > 1 && st[st.length - 1].tagName !== tag.toUpperCase()) st.pop(); if (st.length > 1) st.pop(); continue; }
     const el = new Element(tag);
-    for (const am of m[3].matchAll(/([a-zA-Z0-9:-]+)(?:="([^"]*)")?/g)) el.setAttribute(am[1], am[2] ?? "");
+    for (const am of m[3].matchAll(/([a-zA-Z0-9:-]+)(?:="([^"]*)")?/g)) el.setAttribute(am[1], decodeEnt(am[2] ?? ""));
     st[st.length - 1].appendChild(el);
     if (!VOID.has(tag) && !m[3].trim().endsWith("/")) st.push(el);
   }
@@ -438,29 +490,57 @@ const ol = add("OL", "docsBreadcrumbList", add("NAV", "docsBreadcrumbNav", subba
 const chapLi = add("LI", "docsChapterCrumb", ol), curChap = add("A", "docsCurrentChapterTitle", chapLi);
 const secCrumb = add("LI", "docsSectionCrumb", ol, { hidden: "" }); secCrumb.hidden = true;
 const curSec = add("A", "docsCurrentSectionTitle", secCrumb);
-const dialog = add("DIALOG", "docsTocDialog", root, { class: "va-modal-sheet", closedby: "any" });
+const dialog = add("DIALOG", "docsTocDialog", root, { class: "docs-toc-dialog", closedby: "any" });
 dialog.showModal = () => { dialog.open = true; dialog.setAttribute("open", ""); dialog.dispatchEvent({ type: "open" }); }; dialog.close = () => { dialog.open = false; dialog.removeAttribute("open"); dialog.dispatchEvent({ type: "close" }); }; add("UL", "docsTocModalList", dialog);
 const loc = { hash: "", search: "", pathname: "/docs/", href: "https://example.test/docs/" }, hist = { replaceState: (_s, _t, u) => { loc.hash = u; } };
 const doc = { readyState: "complete", documentElement: { dataset: {} }, body: root, activeElement: null, getElementById: (id) => byIdMap.get(id) || root.querySelector(`#${id}`), createElement: (tag) => { const el = new Element(tag); if (tag.toLowerCase() === "template") { el.content = new Element("#FRAG"); Object.defineProperty(el, "innerHTML", { set(v) { el.content.children = []; parseHtmlInto(el.content, v); } }); } return el; }, createElementNS: (_ns, tag) => new Element(tag), createDocumentFragment: () => new Element("#FRAG"), createTreeWalker: (node) => { const flat = [], w = (n) => { for (const c of n.children) if (c.tagName !== "#TEXT") { flat.push(c); w(c); } }; w(node); let i = 0; return { nextNode: () => (i < flat.length ? flat[i++] : null) }; }, querySelector: (s) => root.querySelector(s), querySelectorAll: (s) => root.querySelectorAll(s), addEventListener: (t, fn) => { if (!docEv.has(t)) docEv.set(t, []); docEv.get(t).push(fn); } };
 const ctx = { window: { location: loc, history: hist, matchMedia: (q) => ({ matches: false, addEventListener: (_t, fn) => { if (q.includes("960px")) mqlEv.push(fn); } }), addEventListener: () => {} }, location: loc, history: hist, document: doc, Element, NodeFilter: { SHOW_ELEMENT: 1 }, requestAnimationFrame: (fn) => fn(), setTimeout: () => 1, clearTimeout: () => {} };
 ctx.window.document = doc; vm.runInNewContext(fs.readFileSync(process.argv[2], "utf-8"), ctx); vm.runInNewContext(fs.readFileSync(process.argv[3], "utf-8"), ctx);
 const fireClick = (el) => { const ev = { type: "click", target: el, defaultPrevented: false, preventDefault() { this.defaultPrevented = true; } }; for (let n = el; n; n = n.parentNode) n.dispatchEvent?.(ev); (docEv.get("click") || []).forEach((fn) => fn(ev)); };
-const tocTxt = byIdMap.get("docsTocList").children.map((li) => li.textContent).join("|"); assert(tocTxt.includes("QUICK JUMPS") && tocTxt.includes("GUIDES") && byIdMap.get("docsTocList").querySelectorAll(".docs-rail-sub").length >= 2 && byIdMap.get("docsTocModalList").querySelectorAll(".docs-rail-sub").length >= 2 && byIdMap.get("docsSearchClearBtn").hidden === false && curChap.textContent.includes("Project Overview"));
-ctx.window.AgyDocsApp.applyFilter("PASS_HASH"); assert(ctx.window.AgyDocsApp.getState().visible > 0);
-ctx.window.AgyDocsApp.applyFilter("zzzz_unmatched_query_999"); assert.strictEqual(ctx.window.AgyDocsApp.getState().visible, 0); assert.strictEqual(empty.hidden, false); assert.strictEqual(curChap.textContent, "No matching guides");
-fireClick(byIdMap.get("docsResetSearchBtn")); assert.strictEqual(ctx.window.AgyDocsApp.getState().visible, ctx.window.AgyDocsApp.getState().total); assert.strictEqual(empty.hidden, true);
-const clSub = byIdMap.get("docsTocList").querySelector('[data-doc-jump="changelog"]'); assert(clSub); fireClick(clSub); assert.strictEqual(ctx.window.AgyDocsApp.getState().activeTargetId, "changelog"); assert.strictEqual(doc.activeElement.id, "changelog"); assert(curChap.textContent.includes("Changelog")); assert.strictEqual(secCrumb.hidden, false); assert(curSec.textContent.length > 0); assert.strictEqual(curSec.getAttribute("aria-current"), "location");
-ctx.window.AgyDocsApp.jumpToSlug("changelog"); assert.strictEqual(ctx.window.AgyDocsApp.getState().activeTargetId, "doc-changelog"); assert.strictEqual(doc.activeElement.id, "doc-changelog"); assert.strictEqual(secCrumb.hidden, true); assert.strictEqual(curChap.getAttribute("aria-current"), "page");
+const tocList = byIdMap.get("docsTocList"), statusEl = byIdMap.get("docsSearchStatus"), host = byIdMap.get("docsArticleHost"), pager = byIdMap.get("docsPager");
+const tocTxt = tocList.children.map((g) => g.textContent).join("|");
+assert(!tocTxt.includes("QUICK JUMPS") && ["Why & First Run", "Workflows", "Architecture", "Reference"].every((g) => tocTxt.includes(g)));
+assert.strictEqual(statusEl.textContent, "8 chapters");
+assert.strictEqual(byIdMap.get("docsSearchClearBtn").hidden, false);
+assert.strictEqual(host.children.length, 1); assert.strictEqual(host.firstElementChild.id, "doc-concepts");
+assert(curChap.textContent.includes("01 · Use Cases & Core Concepts"));
+assert.strictEqual(tocList.querySelector('[data-subs-for="doc-concepts"]').hidden, false);
+assert.strictEqual(tocList.querySelector('[data-subs-for="doc-architecture"]').hidden, true);
+assert.strictEqual(pager.querySelector('[data-dir="prev"]').getAttribute("aria-disabled"), "true");
+fireClick(pager.querySelector('[data-dir="next"]'));
+assert.strictEqual(host.firstElementChild.id, "doc-quickstart");
+assert.strictEqual(tocList.querySelector('[data-subs-for="doc-concepts"]').hidden, true);
+assert.strictEqual(tocList.querySelector('[data-subs-for="doc-quickstart"]').hidden, false);
+ctx.window.AgyDocsApp.applyFilter("dual-pool");
+const fSt = ctx.window.AgyDocsApp.getState(); assert(fSt.visible > 0 && fSt.visible < 8);
+assert.strictEqual(statusEl.textContent, `${fSt.visible} of 8 chapters`);
+assert.strictEqual(tocList.querySelector('[data-subs-for="doc-architecture"]').hidden, false);
+ctx.window.AgyDocsApp.applyFilter("zzzz_unmatched_query_999");
+assert.strictEqual(ctx.window.AgyDocsApp.getState().visible, 0); assert.strictEqual(empty.hidden, false); assert.strictEqual(curChap.textContent, "No matching chapters"); assert.strictEqual(pager.hidden, true);
+fireClick(byIdMap.get("docsResetSearchBtn"));
+assert.strictEqual(ctx.window.AgyDocsApp.getState().visible, 8); assert.strictEqual(statusEl.textContent, "8 chapters"); assert.strictEqual(empty.hidden, true);
+const clSub = tocList.querySelector('[data-doc-jump="4-9-6-2026-12-04"]'); assert(clSub); fireClick(clSub);
+assert.strictEqual(ctx.window.AgyDocsApp.getState().activeId, "doc-changelog"); assert.strictEqual(ctx.window.AgyDocsApp.getState().activeSubId, "4-9-6-2026-12-04");
+assert.strictEqual(secCrumb.hidden, false); assert.strictEqual(curSec.getAttribute("aria-current"), "location"); assert(curChap.textContent.includes("Changelog"));
+for (const [alias, target] of [["#doc-common-terms", "doc-concepts"], ["#doc-overview", "doc-concepts"], ["#doc-how-it-is-built", "doc-architecture"], ["#doc-pricing", "doc-reference"]]) {
+  assert(ctx.window.AgyDocsApp.navigateHash(alias, false, true)); assert.strictEqual(host.firstElementChild.id, target);
+}
+const toolStatus = host.querySelector("#docsToolFilterStatus"), toolCards = host.querySelectorAll(".doc-tool-card");
+assert.strictEqual(toolCards.length, 28); assert.strictEqual(toolStatus.textContent, "Showing 28 of 28 tools");
+fireClick(host.querySelector('[data-tool-filter="Session & Access"]'));
+assert.strictEqual(toolCards.filter((c) => !c.hidden).length, 4); assert.strictEqual(toolStatus.textContent, "Showing 4 of 28 tools · Session & Access");
 toggleBtn.focus(); toggleBtn.dispatchEvent({ type: "click" }); assert.strictEqual(dialog.open, true); assert.strictEqual(toggleBtn.getAttribute("aria-expanded"), "true");
-const modalLink = byIdMap.get("docsTocModalList").querySelector('a[data-doc-jump="doc-architecture"]'); assert(modalLink); fireClick(modalLink); assert.strictEqual(dialog.open, false); assert.strictEqual(doc.activeElement.id, "doc-architecture"); assert(curChap.textContent.includes("Architecture"));
-toggleBtn.dispatchEvent({ type: "click" }); assert.strictEqual(dialog.open, true); mqlEv.forEach((fn) => fn({ matches: true })); assert.strictEqual(dialog.open, false); assert.strictEqual(toggleBtn.getAttribute("aria-expanded"), "false"); console.log("DOCS_APP_VM_OK");
+fireClick(byIdMap.get("docsTocModalList").querySelector('a[data-doc-jump="doc-architecture"]'));
+assert.strictEqual(dialog.open, false); assert.strictEqual(host.firstElementChild.id, "doc-architecture");
+toggleBtn.dispatchEvent({ type: "click" }); assert.strictEqual(dialog.open, true); mqlEv.forEach((fn) => fn({ matches: true }));
+assert.strictEqual(dialog.open, false); assert.strictEqual(toggleBtn.getAttribute("aria-expanded"), "false"); console.log("DOCS_APP_VM_OK");
 """,
         encoding="utf-8",
     )
 
 
 def test_v420_docs_quiet_ui_960px_layout_inline_search_and_cache_bust(tmp_path: Path) -> None:
-    """Verify Quiet UI 960px sticky two-column docs layout, 38px mobile subbar, search assets, cache-bust, and VM runtime."""
+    """Verify Quiet UI 960px accordion TOC layout, 38px mobile subbar, Single-Chapter reader, cache-bust, and VM runtime."""
     bgs = _load_script_mod("build_github_showcase")
     out_dir = tmp_path / "gh-pages"
     bgs.build_showcase(out_dir, refresh=False)
@@ -474,10 +554,12 @@ def test_v420_docs_quiet_ui_960px_layout_inline_search_and_cache_bust(tmp_path: 
     for label, html_txt, v_pat in (("raw", raw_docs_html, r"4\.\d+\.\d+(?:\.\d+)?"), ("built", built_docs_html, re.escape(bgs.__version__))):
         for asset in expected_assets:
             assert re.search(rf"{re.escape(asset)}\?v={v_pat}", html_txt), f"Missing cache-busted {asset} in {label} docs.html"
+        assert "QUICK JUMPS" not in html_txt
         assert 'id="docsMobileSubbar"' in html_txt and 'id="docsCurrentChapterTitle"' in html_txt
         assert 'id="docsSectionCrumb"' in html_txt and 'id="docsCurrentSectionTitle"' in html_txt
         assert 'id="docsTocToggle"' in html_txt and 'aria-controls="docsTocDialog"' in html_txt
-        assert '<dialog id="docsTocDialog" class="va-modal-sheet" closedby="any"' in html_txt
+        assert 'id="docsSearchStatus"' in html_txt and "8 chapters" in html_txt and 'id="docsPager"' in html_txt
+        assert '<dialog id="docsTocDialog" class="docs-toc-dialog" aria-labelledby="docsTocDialogTitle" closedby="any"' in html_txt
         dialog_open = html_txt.split('<dialog id="docsTocDialog"', 1)[1].split(">", 1)[0]
         assert 'role="dialog"' not in dialog_open and "aria-modal" not in dialog_open
         assert html_txt.index('id="docsMobileSubbar"') < html_txt.index('class="docs-rail"') < html_txt.index('class="docs-main"') < html_txt.index('class="docs-hero"') < html_txt.index('<search class="docs-searchbar"')
@@ -485,29 +567,22 @@ def test_v420_docs_quiet_ui_960px_layout_inline_search_and_cache_bust(tmp_path: 
     docs_css = (SITE_DIR / "docs.css").read_text(encoding="utf-8")
     assert len(docs_css.splitlines()) <= 500 and "!important" not in docs_css
     assert "@media (min-width: 960px)" in docs_css and "@media (min-width: 760px)" not in docs_css
-    assert "clamp(220px, 24vw, 260px) minmax(0, 1fr)" in docs_css and "border-inline-end:" in docs_css
+    assert "clamp(264px, 23vw, 288px) minmax(0, 1fr)" in docs_css and "border-inline-end:" in docs_css
     assert ".docs-rail { display: none;" in docs_css
-    mq_960 = docs_css.split("@media (min-width: 960px)", 1)[1].split("/* Rail &", 1)[0]
+    mq_960 = docs_css.split("@media (min-width: 960px)", 1)[1].split("/* Grouped Accordion TOC", 1)[0]
     assert "#docsTocToggle, .docs-toc-toggle, .docs-subbar-btn, .docs-subbar-sep { display: none; }" in mq_960
-    assert "inset-block-start: 100px" in docs_css and "scroll-margin-block-start: 100px" in docs_css
-    assert ".docs-badge-strip" in docs_css
-    assert ".docs-mobile-subbar {" in docs_css and "block-size: 38px;" in docs_css
-    assert "#docsTocList" not in docs_css and "html:has(" not in docs_css and "dialog.va-modal-sheet:modal { overscroll-behavior: contain; }" in docs_css
+    for marker in ("inset-block-start: 100px", "scroll-margin-block-start: 100px", ".docs-badge-strip", "block-size: 38px;", ".docs-rail-subs:not([hidden])", ".doc-tool-filter-bar", ".doc-tool-grid", ".docs-pager:not([hidden])", "dialog.va-modal-sheet:modal { overscroll-behavior: contain; }", "dialog.docs-toc-dialog:modal { overscroll-behavior: contain; }"):
+        assert marker in docs_css, f"Missing docs.css marker: {marker}"
+    assert "#docsTocList" not in docs_css and "html:has(" not in docs_css
 
     docs_app_js = (SITE_DIR / "docs_app.js").read_text(encoding="utf-8")
     assert len(docs_app_js.splitlines()) <= 500
-    for marker in ("QUICK JUMPS", "GUIDES", "docs-rail-sub", "docsTocModalList", 'ev.key !== "/"', "dom.clearBtn.hidden = false", "(min-width: 960px)", "docsCurrentChapterTitle", "resolveSectionHeading", "syncFromScroll"):
+    assert "QUICK JUMPS" not in docs_app_js and "GUIDES" not in docs_app_js
+    for marker in ("docs-toc-group", "docs-rail-subs", "docs-rail-sub", "docsTocModalList", "initToolsFilterBar", "renderPagerDom", "docsPager", 'ev.key !== "/"', "dom.clearBtn.hidden = false", "(min-width: 960px)", "docsCurrentChapterTitle", "resolveSectionHeading", "syncFromScroll"):
         assert marker in docs_app_js
 
-    docs_data_raw = (out_dir / "docs" / "docs_data.js").read_text(encoding="utf-8")
-    docs_data = json.loads(docs_data_raw.split("window.AGY_DOCS_DATA = ", 1)[1].rstrip(";\n"))
-    overview_ch_html = next(ch["html"] for ch in docs_data["chapters"] if ch["id"] == "doc-overview")
-    assert "docs-badge-strip" in overview_ch_html
-    arch_html = next(ch["html"] for ch in docs_data["chapters"] if ch["id"] == "doc-architecture")
-    assert '<h2 id="two-doorway-isolation-lease-only-mcp">' in arch_html and '<h2 id="dual-pool-quota-model-routing-check">' in arch_html
-
     wf09 = (REPO_ROOT / "docs" / "WORKFLOWS.md").read_text(encoding="utf-8").split("## Workflow 9: WF-09", 1)[1]
-    for marker in ("960px", "860px", "Open Left Documentation Rail", "Inline Reading-Column Search Bar", "Slim Mobile Docs Chapter Sub-Bar"):
+    for marker in ("960px", "860px", "Four-Layer 8-Chapter", "Active-Chapter Accordion TOC", "Single-Chapter Reader Mode"):
         assert marker in wf09, f"Missing WF-09 docs layout marker: {marker}"
 
     probe_path = tmp_path / "docs_app_vm_probe.cjs"
@@ -515,3 +590,4 @@ def test_v420_docs_quiet_ui_960px_layout_inline_search_and_cache_bust(tmp_path: 
     proc = subprocess.run(["node", str(probe_path), str(out_dir / "docs" / "docs_data.js"), str(SITE_DIR / "docs_app.js")], cwd=str(REPO_ROOT), capture_output=True, text=True, check=False)
     assert proc.returncode == 0, f"{proc.stdout}\n{proc.stderr}"
     assert "DOCS_APP_VM_OK" in proc.stdout
+

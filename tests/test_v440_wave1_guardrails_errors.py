@@ -268,7 +268,7 @@ def test_wave1_skills_docs_and_ast_hygiene_budgets() -> None:
     ns = (REPO_ROOT / "skills/agy-nexus-stats/SKILL.md").read_text(encoding="utf-8")
     assert "Gemini API Budget" in ns and "Do you understand the risk" not in ns
     assert "GEMINI_API_KEY=" in (REPO_ROOT / ".env.example").read_text(encoding="utf-8")
-    assert "## Git Branches vs IDE Worktrees" in (REPO_ROOT / "docs/GUIDE.md").read_text(encoding="utf-8")
+    assert "- **Branches vs. Linked Worktrees**" in (REPO_ROOT / "docs/CONCEPTS.md").read_text(encoding="utf-8")
 
     caps = {
         "src/agy_nexus/error_telemetry.py": 350,

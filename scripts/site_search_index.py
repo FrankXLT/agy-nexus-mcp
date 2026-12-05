@@ -61,9 +61,20 @@ def _tokenize(*parts: str, extra: list[str] | None = None, limit: int = 14) -> l
     return tokens
 
 
-def _make_item(item_id: str, title: str, summary: str, section: str, path: str, keywords: list[str]) -> dict[str, Any]:
+def _make_item(
+    item_id: str,
+    title: str,
+    summary: str,
+    section: str,
+    path: str,
+    keywords: list[str],
+    *,
+    layer: str = "",
+    kicker: str = "",
+    plain_text: str = "",
+) -> dict[str, Any]:
     rel_path = path if path.startswith("./") else f"./{path.lstrip('/')}"
-    return {
+    item: dict[str, Any] = {
         "id": item_id,
         "title": _clean_text(title),
         "summary": _truncate(summary, 180),
@@ -75,6 +86,15 @@ def _make_item(item_id: str, title: str, summary: str, section: str, path: str, 
         "url": CANONICAL_BASE + rel_path[2:],
         "keywords": keywords,
     }
+    if layer:
+        item["layer"] = _clean_text(layer)
+    if kicker:
+        item["kicker"] = _clean_text(kicker)
+    if kicker or layer:
+        item["category"] = _clean_text(kicker or layer)
+    if plain_text:
+        item["plainText"] = _clean_text(plain_text)
+    return item
 
 
 class _OverviewHtmlParser(HTMLParser):
@@ -201,26 +221,75 @@ def _index_demo_views() -> list[dict[str, Any]]:
     return [_make_item(iid, title, summary, "Demo", path, kw) for iid, title, summary, path, kw in specs]
 
 
+def _extract_tool_tokens(raw_html: str, raw_text: str) -> list[str]:
+    found: list[str] = []
+    for pat in (r'data-tool(?:-name)?="([a-z][a-z0-9_]{3,})"', r"<code>([a-z][a-z0-9_]{3,})</code>", r"\b([a-z][a-z0-9]+_[a-z0-9_]{2,})\b"):
+        for tok in re.findall(pat, raw_html if "data-tool" in pat or "<code>" in pat else raw_text):
+            if tok not in found:
+                found.append(tok)
+    return found
+
+
 def _index_docs(docs_data: dict[str, Any]) -> list[dict[str, Any]]:
     items: list[dict[str, Any]] = []
-    heading_re = re.compile(r'<h([2-4])\s+id="([^"]+)">([\s\S]*?)</h\1>')
+    heading_re = re.compile(r'<h([2-4])\b[^>]*\bid="([^"]+)"[^>]*>([\s\S]*?)</h\1>', re.IGNORECASE)
+    seen_ids: set[str] = set()
     for ch in docs_data.get("chapters") or []:
-        ch_id = str(ch.get("id") or f"doc-{ch.get('slug', 'chapter')}")
-        ch_title = str(ch.get("title") or ch_id)
-        ch_summary = str(ch.get("summary") or ch.get("plainText") or ch_title)
-        ch_kw = _tokenize(ch_title, str(ch.get("group") or ""), ch_summary, extra=list(ch.get("keywords") or []) + ["docs"])
-        items.append(_make_item(f"docs-{ch_id}", ch_title, ch_summary, "Docs", f"./docs/#{ch_id}", ch_kw))
+        raw_slug = str(ch.get("slug") or "chapter").strip().removeprefix("doc-")
+        ch_id = str(ch.get("id") or f"doc-{raw_slug}")
+        ch_title = _clean_text(str(ch.get("title") or ch_id))
+        ch_layer = _clean_text(str(ch.get("layer") or ch.get("group") or ""))
+        ch_kicker = _clean_text(str(ch.get("kicker") or ch_layer or ""))
         ch_html = str(ch.get("html") or "")
+        ch_plain_raw = _clean_text(str(ch.get("searchText") or ch.get("plainText") or _strip_html(ch_html)))
+        is_ref = ch_id == "doc-reference" or raw_slug == "reference"
+        is_changelog = ch_id == "doc-changelog" or raw_slug == "changelog"
+        default_summary = f"{ch_title} — Release history through v{docs_data.get('version', '4.9.6')}." if is_changelog else (ch_plain_raw or ch_title)
+        ch_summary = str(ch.get("summary") or default_summary)
+
         matches = list(heading_re.finditer(ch_html))
+        sub_items: list[dict[str, Any]] = []
+        ref_tool_snippets: list[str] = []
+        ref_tool_tokens: list[str] = []
         for i, m in enumerate(matches):
-            sub_id, sub_title = m.group(2).strip(), _strip_html(m.group(3))
-            if not sub_id or not sub_title:
+            if is_changelog and m.group(1) != "2":
                 continue
+            sub_id, sub_title = m.group(2).strip(), _strip_html(m.group(3))
+            if not sub_id or not sub_title or f"docs-{sub_id}" in seen_ids:
+                continue
+            seen_ids.add(f"docs-{sub_id}")
             body_end = matches[i + 1].start() if i + 1 < len(matches) else len(ch_html)
-            snippet = _strip_html(ch_html[m.end() : body_end])
+            sub_html = ch_html[m.end() : body_end]
+            snippet = "" if is_changelog else _strip_html(sub_html)
             summary = f"{ch_title}: {snippet}" if snippet else f"{ch_title} — {sub_title}"
-            kw = _tokenize(sub_title, ch_title, snippet[:240], extra=list(ch.get("keywords") or [])[:4] + ["docs"])
-            items.append(_make_item(f"docs-{sub_id}", sub_title, summary, "Docs", f"./docs/#{sub_id}", kw))
+            sub_tools = _extract_tool_tokens(sub_html, snippet) if is_ref else []
+            if is_ref and (sub_tools or "tool" in sub_id.lower()):
+                ref_tool_snippets.append(snippet)
+                for tok in sub_tools:
+                    if tok not in ref_tool_tokens:
+                        ref_tool_tokens.append(tok)
+            kw = _tokenize(
+                sub_title, ch_title, ch_kicker, ch_layer,
+                snippet[:2400] if (is_ref and sub_tools) else snippet[:240],
+                extra=sub_tools + ([] if is_changelog else list(ch.get("keywords") or [])[:4]) + ["docs"],
+                limit=64 if (is_ref and sub_tools) else 14,
+            )
+            sub_plain = snippet[:20000] if (is_ref and sub_tools) else ""
+            sub_items.append(_make_item(f"docs-{sub_id}", sub_title, summary, "Docs", f"./docs/#{sub_id}", kw, layer=ch_layer, kicker=ch_kicker, plain_text=sub_plain))
+
+        if is_ref and not ref_tool_tokens:
+            ref_tool_tokens = _extract_tool_tokens(ch_html, ch_plain_raw)
+        ch_kw = _tokenize(
+            ch_title, ch_kicker, ch_layer, ch_summary,
+            extra=ref_tool_tokens + ([] if is_changelog else list(ch.get("keywords") or [])) + ["docs"],
+            limit=64 if is_ref else 14,
+        )
+        ch_plain = " ".join(ref_tool_snippets) if (is_ref and ref_tool_snippets) else (ch_plain_raw[:20000] if is_ref else "")
+        ch_item_id = f"docs-{ch_id}"
+        if ch_item_id not in seen_ids:
+            seen_ids.add(ch_item_id)
+            items.append(_make_item(ch_item_id, ch_title, ch_summary, "Docs", f"./docs/#{ch_id}", ch_kw, layer=ch_layer, kicker=ch_kicker, plain_text=ch_plain))
+        items.extend(sub_items)
     return items
 
 

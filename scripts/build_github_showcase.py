@@ -27,13 +27,24 @@ _TEXT_EXTS = frozenset({".html", ".js", ".css", ".json", ".webmanifest", ".md", 
 _PACING_SCAN_EXTS = frozenset({".html", ".js", ".css", ".md"})
 _BANNED_PACING_TERMS = ("quota pacing", "quota-pacing", "weekly pacing", "partner_weekly_pacing")
 _PUBLIC_COPY_DOCS = (
-    "README.md", "docs/GUIDE.md", "docs/HOW_IT_IS_BUILT.md", "docs/DEPLOYMENT.md",
-    "docs/WORKFLOWS.md", "SECURITY.md", "ACCESSIBILITY.md", "web/site/index.html", "web/site/docs.html",
+    "README.md", "docs/CONCEPTS.md", "docs/QUICKSTART.md", "docs/EVERYDAY_WORKFLOWS.md", "docs/STUDIO_TOUR.md",
+    "docs/ARCHITECTURE.md", "docs/DEPLOYMENT.md", "docs/REFERENCE.md", "docs/WORKFLOWS.md", "SECURITY.md", "ACCESSIBILITY.md", "web/site/index.html", "web/site/docs.html",
 )
-_ACTIVE_SUNSET_DOCS = frozenset({"README.md", "docs/GUIDE.md", "docs/HOW_IT_IS_BUILT.md", "docs/DEPLOYMENT.md", "docs/DISCOVERABILITY.md", "SECURITY.md", "ACCESSIBILITY.md"})
+_ACTIVE_SUNSET_DOCS = frozenset({
+    "README.md", "docs/CONCEPTS.md", "docs/QUICKSTART.md", "docs/EVERYDAY_WORKFLOWS.md", "docs/STUDIO_TOUR.md",
+    "docs/ARCHITECTURE.md", "docs/DEPLOYMENT.md", "docs/REFERENCE.md", "docs/DISCOVERABILITY.md", "SECURITY.md", "ACCESSIBILITY.md",
+})
+_LAYER13_HYGIENE_DOCS = frozenset({"docs/CONCEPTS.md", "docs/QUICKSTART.md", "docs/EVERYDAY_WORKFLOWS.md", "docs/STUDIO_TOUR.md"})
+_LAYER13_CHAPTER_IDS = frozenset({"doc-concepts", "doc-quickstart", "doc-everyday-workflows", "doc-studio-tour"})
 _BANNED_META_COPY_RE = re.compile(r"\b(?:plain[-\s]+(?:language|english)|book[-\s]+style\s+documentation|fresh\s+studio\s+captures?)\b", re.IGNORECASE)
 _BANNED_CHATBUS_RE = re.compile(r"\bantigravity(?:[-_]chat(?:[-_ ](?:mcp|bus))?|[-_ ]chat[-_ ](?:mcp|bus))\b", re.IGNORECASE)
 _BANNED_SUNSET_MODEL_RE = re.compile(r"\b(?:flash\s*3[.-]8|3[.-]8\s*flash|gpt[-\s]*oss(?:\s*120b)?|gemini\s+4\s+argon|argon\s+4|argon\s*/\s*carbon)\b|(?<!-)\bargon\b(?!-(?:architect|surgeon|sentinel))", re.IGNORECASE)
+_LAYER13_LEAK_PATS = (
+    ("layer1-3 CSS selector leak", re.compile(r"(?<![A-Za-z0-9_-])\.(?:v9|va)-[A-Za-z0-9_-]+")),
+    ("layer1-3 SHA-256 digest leak", re.compile(r"\b[0-9a-f]{64}\b", re.IGNORECASE)),
+    ("layer1-3 wire byte cap leak", re.compile(r"(?:18\.5|19\.8)\s*KB", re.IGNORECASE)),
+    ("layer1-3 viewport assertion leak", re.compile(r"\b(?:verify_visual_contract|1904x971|playwright|selenium)\b", re.IGNORECASE)),
+)
 _ALLOWED_PUBLIC_STRINGS = (
     "https://github.com/FrankXLT/agy-nexus-mcp.git", "https://github.com/FrankXLT/agy-nexus-mcp", "github.com/FrankXLT/agy-nexus-mcp", "raw.githubusercontent.com/FrankXLT/agy-nexus-mcp",
     "https://FrankXLT.github.io/agy-nexus-mcp", "FrankXLT.github.io/agy-nexus-mcp", "io.github.FrankXLT/agy-nexus-mcp", "ghcr.io/frankxlt/agy-nexus-mcp", "FrankXLT/agy-nexus-mcp",
@@ -43,6 +54,7 @@ _ALLOWED_PUBLIC_STRINGS = (
     "https://oaworkbench.org", "oaworkbench.org", "https://learn.oaworkbench.org/search-index.json", "https://learn.oaworkbench.org", "learn.oaworkbench.org",
     "https://research.oaworkbench.org/search-index.json", "https://research.oaworkbench.org", "research.oaworkbench.org", "https://www.oaworkbench.org", "www.oaworkbench.org",
     "@users.noreply.github.com", "/home/dev/", "/home/dev", "selftest_runner.py", "google-nexus 27.8%", "github.com/sponsors/FrankXLT", "raw.githubusercontent.com/FrankXLT/.github", "FrankXLT Supporters Hall of Fame",
+    "172.16.0.0/12", "python3 scripts/sync_agents.py --apply",
 )
 _BANNED_HASHES = frozenset({
     "d3b2fffdf371", "7e4712893a83", "b69a2bdcf5ff", "c79698445329", "c96d8cec0414", "706b7e095944", "5ee3540e48a0", "6f85b417c3da", "03aac20b09f0", "e4618e9965fa", "0bcd728f4324",
@@ -318,9 +330,7 @@ def _scan_text_file_privacy(
     txt = fp.read_text(encoding="utf-8", errors="ignore")
     if fp.suffix.lower() in _PACING_SCAN_EXTS:
         raw_low = txt.lower()
-        for term in _BANNED_PACING_TERMS:
-            if term in raw_low:
-                findings.append(f"{rel}: disallowed quota-pacing term `{term}`")
+        findings.extend(f"{rel}: disallowed quota-pacing term `{term}`" for term in _BANNED_PACING_TERMS if term in raw_low)
     sanitized = txt
     for allow in sorted(_ALLOWED_PUBLIC_STRINGS, key=len, reverse=True):
         if " " in allow:
@@ -328,26 +338,15 @@ def _scan_text_file_privacy(
         elif allow.endswith("/"):
             lead = "" if allow.startswith(("https://", "http://")) else r"(?<![A-Za-z0-9._-])"
             sanitized = re.sub(rf"{lead}{re.escape(allow)}", " ", sanitized)
-        elif allow.startswith(("https://", "http://", "/", "@")):
-            lead = r"(?<![A-Za-z0-9._-])" if allow.startswith("/") else ""
-            sanitized = re.sub(rf"{lead}{re.escape(allow)}(?![A-Za-z0-9_-]|\.[A-Za-z0-9._-])", " ", sanitized)
         else:
-            sanitized = re.sub(rf"(?<![A-Za-z0-9._-]){re.escape(allow)}(?![A-Za-z0-9_-]|\.[A-Za-z0-9._-])", " ", sanitized)
+            lead = r"(?<![A-Za-z0-9._-])" if (allow.startswith("/") or not allow.startswith(("https://", "http://", "@"))) else ""
+            sanitized = re.sub(rf"{lead}{re.escape(allow)}(?![A-Za-z0-9_-]|\.[A-Za-z0-9._-])", " ", sanitized)
     low = sanitized.lower()
-    for m in lan_pat.findall(sanitized):
-        findings.append(f"{rel}: disallowed .lan domain `{m}`")
-    for m in ip_pat.findall(sanitized):
-        if m not in {"10.0.0.10", "172.17.0.1"}:
-            findings.append(f"{rel}: private IP `{m}`")
-    for lit in banned_lits:
-        if re.search(rf"(?<![a-z0-9]){re.escape(lit)}(?![a-z0-9])", low):
-            findings.append(f"{rel}: matched banned host/secret literal")
-    for lit in relay_lits or ():
-        if lit in low:
-            findings.append(f"{rel}: leaked live relay prose literal")
-    for u in live_uuids:
-        if u in low:
-            findings.append(f"{rel}: un-aliased live UUID `{u[:8]}...`")
+    findings.extend(f"{rel}: disallowed .lan domain `{m}`" for m in lan_pat.findall(sanitized))
+    findings.extend(f"{rel}: private IP `{m}`" for m in ip_pat.findall(sanitized) if m not in {"10.0.0.10", "172.17.0.1"})
+    findings.extend(f"{rel}: matched banned host/secret literal" for lit in banned_lits if re.search(rf"(?<![a-z0-9]){re.escape(lit)}(?![a-z0-9])", low))
+    findings.extend(f"{rel}: leaked live relay prose literal" for lit in (relay_lits or ()) if lit in low)
+    findings.extend(f"{rel}: un-aliased live UUID `{u[:8]}...`" for u in live_uuids if u in low)
     for tok in set(re.findall(r"[A-Za-z0-9][A-Za-z0-9._+-]{2,}", sanitized)):
         for part in [tok] + [p for p in re.split(r"[-._/+]", tok) if len(p) >= 5]:
             if _h12(part) in _BANNED_HASHES:
@@ -370,13 +369,15 @@ def scan_showcase_privacy(out_dir: Path) -> list[str]:
     return findings
 
 
-def _find_copy_hygiene_hits(text: str, rel: str, *, check_sunset: bool = False) -> list[str]:
-    pats = [("disallowed meta-copy", _BANNED_META_COPY_RE), ("out-of-scope chat-bus ref", _BANNED_CHATBUS_RE)] + ([("sunset model ref", _BANNED_SUNSET_MODEL_RE)] if check_sunset else [])
+def _find_copy_hygiene_hits(text: str, rel: str, *, check_sunset: bool = False, check_layer13: bool = False) -> list[str]:
+    pats = [("disallowed meta-copy", _BANNED_META_COPY_RE), ("out-of-scope chat-bus ref", _BANNED_CHATBUS_RE)]
+    if check_sunset: pats.append(("sunset model ref", _BANNED_SUNSET_MODEL_RE))
+    if check_layer13: pats.extend(_LAYER13_LEAK_PATS)
     return [f"{rel}: {lbl} `{m.group(0)}`" for lbl, pat in pats for m in pat.finditer(text)][:5]
 
 
 def check_public_copy_hygiene(out_dir: Path, repo_root: Path = REPO_ROOT) -> list[str]:
-    """Fail-closed check ensuring generated HTML/JSON, docs_data.js, and public docs omit banned copy/models."""
+    """Fail-closed check ensuring generated HTML/JSON, docs_data.js, and public docs omit banned copy/models/leaks."""
     findings: list[str] = []
     for fp in sorted(p for p in out_dir.rglob("*") if p.is_file() and p.suffix.lower() in {".html", ".json"}):
         rel, txt = fp.relative_to(out_dir).as_posix(), fp.read_text(encoding="utf-8", errors="ignore")
@@ -387,10 +388,13 @@ def check_public_copy_hygiene(out_dir: Path, repo_root: Path = REPO_ROOT) -> lis
     if (djs := out_dir / "docs" / "docs_data.js").is_file() and (m := re.search(r"window\.AGY_DOCS_DATA\s*=\s*(\{[\s\S]*\})\s*;?\s*$", djs.read_text(encoding="utf-8", errors="ignore"))):
         try:
             for ch in (json.loads(m.group(1)).get("chapters") or []):
-                if ch.get("id") not in {"doc-changelog", "doc-pricing", "doc-workflows"}: findings.extend(_find_copy_hygiene_hits(json.dumps(ch, ensure_ascii=False), f"docs/docs_data.js#{ch.get('id')}", check_sunset=True))
+                cid = str(ch.get("id") or "")
+                if cid != "doc-changelog":
+                    findings.extend(_find_copy_hygiene_hits(json.dumps(ch, ensure_ascii=False), f"docs/docs_data.js#{cid}", check_sunset=True, check_layer13=cid in _LAYER13_CHAPTER_IDS))
         except Exception: pass
     for rel_doc in sorted({*_PUBLIC_COPY_DOCS, *_ACTIVE_SUNSET_DOCS, *(p.relative_to(repo_root).as_posix() for p in (repo_root / "web" / "site").glob("*.html"))}):
-        if (dp := repo_root / rel_doc).is_file(): findings.extend(_find_copy_hygiene_hits(dp.read_text(encoding="utf-8", errors="ignore"), rel_doc, check_sunset=rel_doc in _ACTIVE_SUNSET_DOCS or rel_doc.startswith("web/site/")))
+        if (dp := repo_root / rel_doc).is_file():
+            findings.extend(_find_copy_hygiene_hits(dp.read_text(encoding="utf-8", errors="ignore"), rel_doc, check_sunset=rel_doc in _ACTIVE_SUNSET_DOCS or rel_doc.startswith("web/site/"), check_layer13=rel_doc in _LAYER13_HYGIENE_DOCS))
     return findings
 
 
@@ -486,10 +490,10 @@ def main() -> int:
     if args.check:
         with tempfile.TemporaryDirectory() as tmp_dir: res = build_showcase(Path(tmp_dir), refresh=args.refresh)
         if res.get("privacy_findings", 0) != 0 or res.get("copy_findings", 0) != 0: return 1
-        print(f"[✓] Verified v{res['version']} showcase ({res['files']} files, 0 leaks)")
+        print(f"[✓] Verified v{res['version']} showcase ({res['files']} files, {res['chapters']} chapters, {res.get('tool_cards', 0)} tool cards, 0 hygiene findings)")
         return 0
     res = build_showcase(Path(args.out).resolve(), refresh=args.refresh)
-    print(f"[✓] Built v{res['version']} showcase in {res['out_dir']} ({res['files']} files, {res['bytes']} B, 0 leaks)")
+    print(f"[✓] Built v{res['version']} showcase in {res['out_dir']} ({res['files']} files, {res['bytes']} B, {res['chapters']} chapters, {res.get('tool_cards', 0)} tool cards, 0 hygiene findings)")
     return 0
 
 
