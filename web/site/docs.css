@@ -399,7 +399,7 @@
   }
   .doc-diagram-frame figcaption { margin-block-start: 0.55rem; font-size: var(--ts-xs); color: var(--text-muted); text-align: center; }
 
-  /* 28-Tool Filter Bar & Responsive Grid (Chapter 07) */
+  /* 28-Tool Filter Bar & Responsive Grid (Chapter 08) */
   .doc-tool-filter-bar { display: flex; flex-wrap: wrap; align-items: center; gap: 0.45rem; margin-block: 0.75rem 0.45rem; }
   .doc-tool-chip {
     display: inline-flex; align-items: center; justify-content: center; gap: 0.35rem;

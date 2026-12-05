@@ -447,7 +447,7 @@
   function registerServiceWorker() {
     if (isStaticShowcase() || !("serviceWorker" in navigator)) return;
     navigator.serviceWorker.register(`${getBasePath()}/web/sw.js`, { scope: `${getBasePath() || ""}/` }).catch(() => {});
-    const assetTag = document.querySelector('meta[name="agy-asset-tag"]')?.getAttribute("content") || "4.9.6";
+    const assetTag = document.querySelector('meta[name="agy-asset-tag"]')?.getAttribute("content") || "4.9.7";
     let swReloading = false;
     navigator.serviceWorker.addEventListener("controllerchange", () => {
       if (swReloading || sessionStorage.getItem("nexus_sw_reloaded") === assetTag) return;

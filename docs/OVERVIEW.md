@@ -1,0 +1,23 @@
+# Overview
+
+**AGY-Nexus MCP** (`v4.9.7`) is a lease-gated remote observation gallery and bounded coordinator connecting **Google Gemini**, **Overwatch Studio**, and your local **Antigravity IDE**. Instead of leaving workstation runs unobserved or exposing interactive shells to the public internet, it gives you a calm window into indexed symbol slices, git diffs, visual captures, and live quota headroom from any browser or mobile device while local execution remains sealed inside your private network.
+
+## Why Workstation Coding Needs a Calm Remote Control
+
+Stepping away from a coding workstation during multi-minute builds, test runs, or agent loops usually forces a poor compromise. Leaving an IDE running unsupervised means flying blind with no way to notice stalled loops, off-track edits, or silent exhaustion of weekly reasoning capacity, whereas opening interactive SSH tunnels or remote shell gateways to the internet exposes a private development machine to unnecessary risk.
+
+Even when sitting right at the desk, a single overgrown chat window tends to degrade over the life of a feature. When one conversation tries to explore unfamiliar files, implement edits, run checks, and critique its own work inside an expanding context, small misunderstandings compound into context drift and wasted rework while draining weekly interactive reasoning pools. Separating remote observation, bounded coordination, and private local execution keeps both human attention and model capacity steady.
+
+## How the Observation Gallery Works
+
+In daily use, **AGY-Nexus MCP** ties four pieces together into a quiet workflow without ever handing a remote client an interactive shell. From a phone or web browser, **Google Gemini** connects through a remote MCP endpoint to read compact symbol slices, search code boundaries, inspect git diffs, and stage scoped work requests. Alongside that conversation, the zero-CDN **Overwatch Studio** web application at `/web` provides a live gallery where you can review repository activity, relay handoffs, screenshot captures, and capacity trends at a glance.
+
+On the workstation itself, the `:8098` **Host Companion** acts as the local bridge that collects quota telemetry, coordinates workspace state, and routes approved work to your private local **Antigravity IDE**. Because remote clients inspect focused symbol spans, diffs, and captured screenshots rather than raw directory trees or terminal prompts, you can monitor builds, check visual layout results, and dispatch the next bounded unit of work from anywhere while workstation execution stays strictly behind your local boundary.
+
+## Four Design Principles & Guide Map
+
+Four design principles keep this remote observation gallery predictable and secure. First, **Two Doorways** isolate remote traffic from private IDE control: external **Google Gemini** clients connect through the scoped `/mcp` Nexus bridge, whereas the private local **Praxis IDE** doorway accepts only loopback or private-network requests and immediately rejects reverse-proxy headers, browser origins, and public hosts. Second, **Per-Chat `1:1:1` Leases and Passkeys** replace shared passwords with per-conversation `nxl_` capability tokens bound to one chat, one repository, and one active lane, approved through a short 4-character match code in **Overwatch Studio** and paired with WebAuthn Passkeys plus optional approved-IP recovery for `/web` access.
+
+Third, **Live `5h` and `7d` Quota Headroom with API Review Offload** pairs 60-second **Host Companion** polling with unified tracking across **Gemini IDE Pool**, **Partner IDE Pool**, and synced **Gemini API Budget**, keeping both short-window `5h` burst limits and `7d` weekly reserves visible so single-shot code reviews, visual audits, and blueprints can offload to the API budget while interactive **Carbon 4**, **Neon 4**, **Hydrogen 4**, **Claude Opus**, and **Claude Sonnet** slots stay open. Fourth, **Bounded Waves** pair `1:1:1` repository, branch, and worktree hygiene with **Clean-Seam Rollover** cues so each piece of work lands cleanly before a fresh context takes over.
+
+The rest of this guide is organized into four layers—**Why & First Run**, **Workflows**, **Architecture**, and **Reference**—so you can read straight through or jump directly to what you need. Continue in **Why & First Run** with [02 · Use Cases & Core Concepts](CONCEPTS.md) to walk through everyday scenarios and core terminology, then follow [03 · Quickstart & IDE Setup](QUICKSTART.md) to launch the server and pair your first lease before exploring **Workflows** for daily multi-agent handoffs and Studio reading, **Architecture** for security boundaries, and **Reference** for deployment, tools, roles, and release history.

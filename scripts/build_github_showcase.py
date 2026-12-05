@@ -27,15 +27,15 @@ _TEXT_EXTS = frozenset({".html", ".js", ".css", ".json", ".webmanifest", ".md", 
 _PACING_SCAN_EXTS = frozenset({".html", ".js", ".css", ".md"})
 _BANNED_PACING_TERMS = ("quota pacing", "quota-pacing", "weekly pacing", "partner_weekly_pacing")
 _PUBLIC_COPY_DOCS = (
-    "README.md", "docs/CONCEPTS.md", "docs/QUICKSTART.md", "docs/EVERYDAY_WORKFLOWS.md", "docs/STUDIO_TOUR.md",
+    "README.md", "docs/OVERVIEW.md", "docs/CONCEPTS.md", "docs/QUICKSTART.md", "docs/EVERYDAY_WORKFLOWS.md", "docs/STUDIO_TOUR.md",
     "docs/ARCHITECTURE.md", "docs/DEPLOYMENT.md", "docs/REFERENCE.md", "docs/WORKFLOWS.md", "SECURITY.md", "ACCESSIBILITY.md", "web/site/index.html", "web/site/docs.html",
 )
 _ACTIVE_SUNSET_DOCS = frozenset({
-    "README.md", "docs/CONCEPTS.md", "docs/QUICKSTART.md", "docs/EVERYDAY_WORKFLOWS.md", "docs/STUDIO_TOUR.md",
+    "README.md", "docs/OVERVIEW.md", "docs/CONCEPTS.md", "docs/QUICKSTART.md", "docs/EVERYDAY_WORKFLOWS.md", "docs/STUDIO_TOUR.md",
     "docs/ARCHITECTURE.md", "docs/DEPLOYMENT.md", "docs/REFERENCE.md", "docs/DISCOVERABILITY.md", "SECURITY.md", "ACCESSIBILITY.md",
 })
-_LAYER13_HYGIENE_DOCS = frozenset({"docs/CONCEPTS.md", "docs/QUICKSTART.md", "docs/EVERYDAY_WORKFLOWS.md", "docs/STUDIO_TOUR.md"})
-_LAYER13_CHAPTER_IDS = frozenset({"doc-concepts", "doc-quickstart", "doc-everyday-workflows", "doc-studio-tour"})
+_LAYER13_HYGIENE_DOCS = frozenset({"docs/OVERVIEW.md", "docs/CONCEPTS.md", "docs/QUICKSTART.md", "docs/EVERYDAY_WORKFLOWS.md", "docs/STUDIO_TOUR.md"})
+_LAYER13_CHAPTER_IDS = frozenset({"doc-overview", "doc-concepts", "doc-quickstart", "doc-everyday-workflows", "doc-studio-tour"})
 _BANNED_META_COPY_RE = re.compile(r"\b(?:plain[-\s]+(?:language|english)|book[-\s]+style\s+documentation|fresh\s+studio\s+captures?)\b", re.IGNORECASE)
 _BANNED_CHATBUS_RE = re.compile(r"\bantigravity(?:[-_]chat(?:[-_ ](?:mcp|bus))?|[-_ ]chat[-_ ](?:mcp|bus))\b", re.IGNORECASE)
 _BANNED_SUNSET_MODEL_RE = re.compile(r"\b(?:flash\s*3[.-]8|3[.-]8\s*flash|gpt[-\s]*oss(?:\s*120b)?|gemini\s+4\s+argon|argon\s+4|argon\s*/\s*carbon)\b|(?<!-)\bargon\b(?!-(?:architect|surgeon|sentinel))", re.IGNORECASE)

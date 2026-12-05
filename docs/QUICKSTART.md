@@ -1,6 +1,6 @@
 # Quickstart & IDE Setup
 
-Get **AGY-Nexus MCP** (`v4.9.6`) running locally in five minutes over zero-port `--stdio`, then expand into the full **Overwatch Studio (`/web`)** and **`:8098` Host Companion** setup for remote **Google Gemini** steering and hands-off **Antigravity IDE** waves.
+Get **AGY-Nexus MCP** (`v4.9.7`) running locally in five minutes over zero-port `--stdio`, then expand into the full **Overwatch Studio (`/web`)** and **`:8098` Host Companion** setup for remote **Google Gemini** steering and hands-off **Antigravity IDE** waves.
 
 ---
 
@@ -9,7 +9,7 @@ Get **AGY-Nexus MCP** (`v4.9.6`) running locally in five minutes over zero-port 
 Run the public container image over zero-stdout JSON-RPC (`--stdio`) for local MCP clients such as VS Code, Claude Code, Copilot CLI, or MCP Inspector—no open HTTP ports or domain setup required:
 
 ```bash
-docker run -i --rm ghcr.io/frankxlt/agy-nexus-mcp:4.9.6 --stdio
+docker run -i --rm ghcr.io/frankxlt/agy-nexus-mcp:4.9.7 --stdio
 ```
 
 Diagnostics write strictly to `stderr`, keeping `stdout` clean for MCP messages, and safe catalog tools work immediately.
@@ -20,7 +20,7 @@ To let private session and workspace tools inspect your local state and reposito
 docker run -i --rm \
   -v "${HOME}/.gemini/antigravity:${HOME}/.gemini/antigravity:rw" \
   -v "${HOME}/agentic_workspace:${HOME}/agentic_workspace:ro" \
-  ghcr.io/frankxlt/agy-nexus-mcp:4.9.6 --stdio
+  ghcr.io/frankxlt/agy-nexus-mcp:4.9.7 --stdio
 ```
 
 Add the container directly to a local MCP client configuration (`mcpServers`):
@@ -30,7 +30,7 @@ Add the container directly to a local MCP client configuration (`mcpServers`):
   "mcpServers": {
     "agy-nexus-mcp": {
       "command": "docker",
-      "args": ["run", "-i", "--rm", "ghcr.io/frankxlt/agy-nexus-mcp:4.9.6", "--stdio"]
+      "args": ["run", "-i", "--rm", "ghcr.io/frankxlt/agy-nexus-mcp:4.9.7", "--stdio"]
     }
   }
 }
@@ -145,8 +145,10 @@ git worktree prune
 
 ## Next Chapters
 
-- **[Use Cases & Core Concepts](CONCEPTS.md)** — Real-world remote check-in, 5h/7d quota headroom, API review, and `1:1:1` lane patterns plus Common Terms.
-- **[Everyday Workflows](EVERYDAY_WORKFLOWS.md)** — End-to-end developer journeys for staged handoffs, Launch Cards, and Relay follow-ups.
-- **[Studio Tour](STUDIO_TOUR.md)** — Walkthrough of Analytics, Live Quota & Burndown, Efficiency & Rework, and the 2-Pane Workspace.
-- **[Deployment Guide](DEPLOYMENT.md)** — Operator setup for `init_secrets.py`, systemd services, Docker Compose, Nginx Proxy Manager, and Cloudflare.
-- **[Reference](REFERENCE.md)** — Complete `28`-tool inventory, environment variables, ports, and model routing tables.
+- **[01 · Overview](OVERVIEW.md)** — Architecture snapshot, two-doorway topology, and where AGY-Nexus fits in your Antigravity workflow.
+- **[02 · Use Cases & Core Concepts](CONCEPTS.md)** — Real-world remote check-in, 5h/7d quota headroom, API review, and `1:1:1` lane patterns plus Common Terms.
+- **[04 · Everyday Workflows](EVERYDAY_WORKFLOWS.md)** — End-to-end developer journeys for staged handoffs, Launch Cards, and Relay follow-ups.
+- **[05 · Reading Overwatch Studio](STUDIO_TOUR.md)** — Walkthrough of Analytics, Live Quota & Burndown, Efficiency & Rework, and the 2-Pane Workspace.
+- **[06 · System Architecture & Security](ARCHITECTURE.md)** — Two-doorway security boundaries, Lease-Only MCP Gate, Praxis index caching, and host-bridge isolation.
+- **[07 · Deployment & Reverse Proxy](DEPLOYMENT.md)** — Operator setup for `init_secrets.py`, systemd services, Docker Compose, Nginx Proxy Manager, and Cloudflare.
+- **[08 · Tools, Roles & Price Book](REFERENCE.md)** — Complete `28`-tool inventory, environment variables, ports, and model routing tables.

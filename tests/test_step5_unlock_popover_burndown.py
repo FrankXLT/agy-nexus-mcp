@@ -207,7 +207,7 @@ def test_dynamic_asset_tag_without_disk_mutation() -> None:
     sw_path, v9_html_path = WEB_DIR / "sw.js", V9_DIR / "index.html"
     sw_before, html_before = sw_path.read_bytes(), v9_html_path.read_bytes()
     expected_tag = web_routes._WEB_ASSET_TAG
-    assert expected_tag.startswith("4.9.6-") and len(expected_tag) == len("4.9.6-") + 10
+    assert expected_tag.startswith("4.9.7-") and len(expected_tag) == len("4.9.7-") + 10
 
     for html_route in ("/web", "/web/v9"):
         handled, st, hdrs, body = _run_web_req(html_route)
@@ -220,7 +220,7 @@ def test_dynamic_asset_tag_without_disk_mutation() -> None:
     assert handled_sw and st_sw == 200 and "no-store" in hdrs_sw.get("cache-control", "")
     assert f'CACHE_NAME = "agy-nexus-v{expected_tag}"' in sw_served and f"?v={expected_tag}" in sw_served
     assert sw_path.read_bytes() == sw_before and v9_html_path.read_bytes() == html_before
-    assert 'CACHE_NAME = "agy-nexus-v4.9.6"' in sw_before.decode("utf-8") and 'name="agy-asset-tag"' not in html_before.decode("utf-8")
+    assert 'CACHE_NAME = "agy-nexus-v4.9.7"' in sw_before.decode("utf-8") and 'name="agy-asset-tag"' not in html_before.decode("utf-8")
 
 
 # --- 4. quota_burndown Logic & Calibrator Merge ---
@@ -326,7 +326,7 @@ vm.runInNewContext(code, ctx);
   const ok = await p;
   const k = ctx.V9AuthBoot.buildStatsKey({{ timeframe: "month", horizon_mode: "to_date", offset: 0, project_id: "p1" }});
   ss.setItem("unrelated_key", "keep");
-  const wrote = ctx.V9AuthBoot.writeWarmStats(k, {{ version: "4.9.6", kpis: {{ steps: 42 }} }});
+  const wrote = ctx.V9AuthBoot.writeWarmStats(k, {{ version: "4.9.7", kpis: {{ steps: 42 }} }});
   const readSteps = ctx.V9AuthBoot.readWarmStats(k).kpis.steps;
   const cleared = ctx.V9AuthBoot.clearWarmStats();
   console.log(JSON.stringify({{
@@ -340,7 +340,7 @@ vm.runInNewContext(code, ctx);
 }})();
 """
     out = _run_node_cjs(tmp_path, "test_auth_boot.cjs", script)
-    assert out["appVersion"] == "4.9.6" and out["cachePrefix"] == "nexus_stats_cache_v4.9.6:"
+    assert out["appVersion"] == "4.9.7" and out["cachePrefix"] == "nexus_stats_cache_v4.9.7:"
     assert out["legacyClearedOnInit"] is True
     assert out["blockedOk"] is False and out["blockedFetchCount"] == 0 and "disabled for this client IP" in out["blockedMsg"]
     assert out["preventedEmpty"] and out["emptyInvalid"] == "true" and out["emptyMsg"]

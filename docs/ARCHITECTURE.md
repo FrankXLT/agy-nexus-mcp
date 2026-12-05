@@ -1,8 +1,8 @@
 # System Architecture & Security
 
-`agy-nexus-mcp` (`v4.9.6`) separates untrusted remote Model Context Protocol transport from local workstation indexing and Language Server telemetry inside a single modular container runtime, paired with an authenticated `:8098` host companion and a zero-CDN Overwatch Studio PWA. Every layer enforces explicit engineering and security boundaries: `<= 500`-line cohesive modules (`650`-line hard cap), `< 20 KB` wire-budgeted MCP responses, `1:1:1` per-chat `nxl_` leases, WebAuthn Passkeys with IP-gated recovery, and fail-closed privacy guarantees.
+`agy-nexus-mcp` (`v4.9.7`) separates untrusted remote Model Context Protocol transport from local workstation indexing and Language Server telemetry inside a single modular container runtime, paired with an authenticated `:8098` host companion and a zero-CDN Overwatch Studio PWA. Every layer enforces explicit engineering and security boundaries: `<= 500`-line cohesive modules (`650`-line hard cap), `< 20 KB` wire-budgeted MCP responses, `1:1:1` per-chat `nxl_` leases, WebAuthn Passkeys with IP-gated recovery, and fail-closed privacy guarantees.
 
-For operator deployment steps and complete tool/role/configuration tables, see [06 · Deployment & Reverse Proxy](DEPLOYMENT.md) and [07 · Tools, Roles & Price Book](REFERENCE.md).
+For operator deployment steps and complete tool/role/configuration tables, see [07 · Deployment & Reverse Proxy](DEPLOYMENT.md) and [08 · Tools, Roles & Price Book](REFERENCE.md).
 
 ---
 

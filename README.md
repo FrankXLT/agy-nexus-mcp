@@ -1,10 +1,10 @@
-# Antigravity Nexus (`v4.9.6`)
+# Antigravity Nexus (`v4.9.7`)
 
 <!-- mcp-name: io.github.FrankXLT/agy-nexus-mcp -->
 
 **AGY-Nexus MCP & Overwatch Studio** — a calm, lease-gated remote observation and handoff bridge between **Google Gemini**, **Overwatch Studio**, and your local **Antigravity IDE**.
 
-[![CI Verification](https://github.com/FrankXLT/agy-nexus-mcp/actions/workflows/ci.yml/badge.svg)](https://github.com/FrankXLT/agy-nexus-mcp/actions/workflows/ci.yml) [![GHCR & MCP Registry](https://img.shields.io/badge/GHCR%20%26%20MCP%20Registry-v4.9.6-blue?logo=docker)](https://github.com/FrankXLT/agy-nexus-mcp/pkgs/container/agy-nexus-mcp) [![License: AGPL-3.0](https://img.shields.io/badge/License-AGPL--3.0-blue.svg)](LICENSE)
+[![CI Verification](https://github.com/FrankXLT/agy-nexus-mcp/actions/workflows/ci.yml/badge.svg)](https://github.com/FrankXLT/agy-nexus-mcp/actions/workflows/ci.yml) [![GHCR & MCP Registry](https://img.shields.io/badge/GHCR%20%26%20MCP%20Registry-v4.9.7-blue?logo=docker)](https://github.com/FrankXLT/agy-nexus-mcp/pkgs/container/agy-nexus-mcp) [![License: AGPL-3.0](https://img.shields.io/badge/License-AGPL--3.0-blue.svg)](LICENSE)
 [![Sponsor: Token Tip Jar](https://img.shields.io/badge/Sponsor-Token%20Tip%20Jar-ea4aaa?logo=githubsponsors)](https://github.com/sponsors/FrankXLT) [![Live Hub: Overview · Demo · Docs](https://img.shields.io/badge/Live%20Hub-Overview%20%C2%B7%20Demo%20%C2%B7%20Docs-2563EB.svg)](https://projects.oaworkbench.org/agy-nexus-mcp/)
 
 ---
@@ -30,7 +30,7 @@ At the same time, letting a single conversation write code, run tests, and revie
 
 ## Overwatch Studio Previews
 
-Explore the interactive **Overwatch Studio** demo on the Open Agentic Workbench live hub at [**frankxlt.github.io/agy-nexus-mcp/**](https://frankxlt.github.io/agy-nexus-mcp/) (see [`./demo/`](https://frankxlt.github.io/agy-nexus-mcp/demo/) for sample **Analytics**, **2-Pane Workspace**, and **Relay** telemetry, or open `/web?demo=1` locally).
+Explore the interactive **Overwatch Studio** demo on the Open Agentic Workbench live hub at [**projects.oaworkbench.org/agy-nexus-mcp/**](https://projects.oaworkbench.org/agy-nexus-mcp/) (see [`./demo/`](https://projects.oaworkbench.org/agy-nexus-mcp/demo/) for sample **Analytics**, **2-Pane Workspace**, and **Relay** telemetry, or open `/web?demo=1` locally).
 
 ![Overwatch Studio Analytics View — Pool Split, Live Quota & Burndown, Efficiency & Rework, Caliper Share Bars & Activity Heatmap](docs/assets/dashboard-desktop.png)
 
@@ -51,7 +51,7 @@ Explore the interactive **Overwatch Studio** demo on the Open Agentic Workbench 
 Run the public OCI container over zero-stdout `--stdio` for VS Code, Claude Code, Copilot CLI, or MCP Inspector:
 
 ```bash
-docker run -i --rm ghcr.io/frankxlt/agy-nexus-mcp:4.9.6 --stdio
+docker run -i --rm ghcr.io/frankxlt/agy-nexus-mcp:4.9.7 --stdio
 ```
 
 Register the server in any `--stdio` MCP client configuration:
@@ -61,7 +61,7 @@ Register the server in any `--stdio` MCP client configuration:
   "mcpServers": {
     "agy-nexus-mcp": {
       "command": "docker",
-      "args": ["run", "-i", "--rm", "ghcr.io/frankxlt/agy-nexus-mcp:4.9.6", "--stdio"]
+      "args": ["run", "-i", "--rm", "ghcr.io/frankxlt/agy-nexus-mcp:4.9.7", "--stdio"]
     }
   }
 }
@@ -85,14 +85,15 @@ Start with Layer 1 to get running in minutes, or jump directly to workflows, arc
 
 | Layer | Chapter | Focus |
 | :--- | :--- | :--- |
-| **Layer 1 · Why & First Run** | [01 · Use Cases & Core Concepts](docs/CONCEPTS.md) | Why two doorways exist, per-chat `nxl_` leases, Waves, and `1:1:1` lanes. |
-| **Layer 1 · Why & First Run** | [02 · Quickstart & IDE Setup](docs/QUICKSTART.md) | `--stdio` container setup, Antigravity IDE settings, and first lease pairing. |
-| **Layer 2 · Workflows** | [03 · Everyday Workflows](docs/EVERYDAY_WORKFLOWS.md) | Multi-agent handoffs, **Relay**, **Clean-Seam Rollover**, and API code review. |
-| **Layer 2 · Workflows** | [04 · Reading Overwatch Studio](docs/STUDIO_TOUR.md) | Reading **Live Quota & Burndown**, **Pool Split**, **Caliper Share Bars**, and **Workspace**. |
-| **Layer 3 · Architecture** | [05 · System Architecture & Security](docs/ARCHITECTURE.md) | Two-Doorway isolation, Passkeys, approved-IP recovery, and `< 20 KB` wire compaction. |
-| **Layer 4 · Reference** | [06 · Deployment & Reverse Proxy](docs/DEPLOYMENT.md) | Docker Compose, `:8098` Host Companion, reverse proxy headers, and verification. |
-| **Layer 4 · Reference** | [07 · Tools, Roles & Price Book](docs/REFERENCE.md) | Full `28`-tool inventory, environment variables, ports, and `13` synced helper roles. |
-| **Layer 4 · Reference** | [08 · Changelog](CHANGELOG.md) | Release milestones and upgrade notes through `v4.9.6`. |
+| **Layer 1 · Why & First Run** | [01 · Overview](docs/OVERVIEW.md) | Why remote observation matters, how the gallery works, and the four design principles. |
+| **Layer 1 · Why & First Run** | [02 · Use Cases & Core Concepts](docs/CONCEPTS.md) | Why two doorways exist, per-chat `nxl_` leases, Waves, and `1:1:1` lanes. |
+| **Layer 1 · Why & First Run** | [03 · Quickstart & IDE Setup](docs/QUICKSTART.md) | `--stdio` container setup, Antigravity IDE settings, and first lease pairing. |
+| **Layer 2 · Workflows** | [04 · Everyday Workflows](docs/EVERYDAY_WORKFLOWS.md) | Multi-agent handoffs, **Relay**, **Clean-Seam Rollover**, and API code review. |
+| **Layer 2 · Workflows** | [05 · Reading Overwatch Studio](docs/STUDIO_TOUR.md) | Reading **Live Quota & Burndown**, **Pool Split**, **Caliper Share Bars**, and **Workspace**. |
+| **Layer 3 · Architecture** | [06 · System Architecture & Security](docs/ARCHITECTURE.md) | Two-Doorway isolation, Passkeys, approved-IP recovery, and `< 20 KB` wire compaction. |
+| **Layer 4 · Reference** | [07 · Deployment & Reverse Proxy](docs/DEPLOYMENT.md) | Docker Compose, `:8098` Host Companion, reverse proxy headers, and verification. |
+| **Layer 4 · Reference** | [08 · Tools, Roles & Price Book](docs/REFERENCE.md) | Full `28`-tool inventory, environment variables, ports, and `13` synced helper roles. |
+| **Layer 4 · Reference** | [09 · Changelog](CHANGELOG.md) | Release milestones and upgrade notes through `v4.9.7`. |
 
 ---
 

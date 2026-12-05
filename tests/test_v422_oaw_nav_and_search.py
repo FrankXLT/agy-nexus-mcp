@@ -55,8 +55,8 @@ def test_v422_search_index_coverage_and_privacy_gate(tmp_path: Path, monkeypatch
     assert docs_data["groups"] == ["Why & First Run", "Workflows", "Architecture", "Reference"]
     chapters = docs_data["chapters"]
     assert [ch["id"] for ch in chapters] == [
-        "doc-concepts", "doc-quickstart", "doc-everyday-workflows", "doc-studio-tour",
-        "doc-architecture", "doc-deployment", "doc-reference", "doc-changelog",
+        "doc-overview", "doc-concepts", "doc-quickstart", "doc-everyday-workflows",
+        "doc-studio-tour", "doc-architecture", "doc-deployment", "doc-reference", "doc-changelog",
     ]
     sub_heading_re = re.compile(r'<h([2-4])\s+id="([^"]+)">([\s\S]*?)</h\1>')
     for ch in chapters:
@@ -399,17 +399,17 @@ const doc = { readyState: "complete", documentElement: { dataset: {} }, body: ro
 const ctx = { window: { location: loc, history: hist, matchMedia: () => ({ matches: false, addEventListener: () => {} }), addEventListener: () => {} }, location: loc, history: hist, document: doc, Element, requestAnimationFrame: (fn) => fn(), setTimeout: () => 1, clearTimeout: () => {} };
 ctx.window.document = doc; vm.runInNewContext(fs.readFileSync(process.argv[2], "utf-8"), ctx); vm.runInNewContext(fs.readFileSync(process.argv[3], "utf-8"), ctx);
 const fireClick = (el) => { const ev = { type: "click", target: el, defaultPrevented: false, preventDefault() { this.defaultPrevented = true; } }; for (let n = el; n; n = n.parentNode) n.dispatchEvent?.(ev); (docEv.get("click") || []).forEach((fn) => fn(ev)); };
-const chIds = ["doc-concepts","doc-quickstart","doc-everyday-workflows","doc-studio-tour","doc-architecture","doc-deployment","doc-reference","doc-changelog"];
-assert.strictEqual(tocList.querySelectorAll(".docs-toc-item").length, 8);
-assert.strictEqual(host.children.length, 1); assert.strictEqual(host.firstElementChild.id, "doc-concepts");
-assert.strictEqual(tocList.querySelector('[data-subs-for="doc-concepts"]').hidden, false);
+const chIds = ["doc-overview","doc-concepts","doc-quickstart","doc-everyday-workflows","doc-studio-tour","doc-architecture","doc-deployment","doc-reference","doc-changelog"];
+assert.strictEqual(tocList.querySelectorAll(".docs-toc-item").length, 9);
+assert.strictEqual(host.children.length, 1); assert.strictEqual(host.firstElementChild.id, "doc-overview");
+assert.strictEqual(tocList.querySelector('[data-subs-for="doc-overview"]').hidden, false);
 for (const cid of chIds.slice(1)) assert.strictEqual(tocList.querySelector(`[data-subs-for="${cid}"]`).hidden, true);
 fireClick(pager.querySelector('[data-dir="next"]'));
-assert.strictEqual(host.children.length, 1); assert.strictEqual(host.firstElementChild.id, "doc-quickstart");
-assert.strictEqual(tocList.querySelector('[data-subs-for="doc-concepts"]').hidden, true);
-assert.strictEqual(tocList.querySelector('[data-subs-for="doc-quickstart"]').hidden, false);
-fireClick(pager.querySelector('[data-dir="prev"]')); assert.strictEqual(host.firstElementChild.id, "doc-concepts");
-for (const [alias, expected] of [["#doc-common-terms","doc-concepts"],["#doc-overview","doc-concepts"],["#doc-how-it-is-built","doc-architecture"],["#doc-pricing","doc-reference"]]) {
+assert.strictEqual(host.children.length, 1); assert.strictEqual(host.firstElementChild.id, "doc-concepts");
+assert.strictEqual(tocList.querySelector('[data-subs-for="doc-overview"]').hidden, true);
+assert.strictEqual(tocList.querySelector('[data-subs-for="doc-concepts"]').hidden, false);
+fireClick(pager.querySelector('[data-dir="prev"]')); assert.strictEqual(host.firstElementChild.id, "doc-overview");
+for (const [alias, expected] of [["#doc-common-terms","doc-concepts"],["#doc-overview","doc-overview"],["#doc-how-it-is-built","doc-architecture"],["#doc-pricing","doc-reference"]]) {
   assert(ctx.window.AgyDocsApp.navigateHash(alias, false, true)); assert.strictEqual(host.firstElementChild.id, expected);
 }
 const cards = host.querySelectorAll(".doc-tool-card"), status = host.querySelector("#docsToolFilterStatus");
@@ -422,12 +422,12 @@ for (const [grp, cnt] of [["Session & Access",4],["Workspace & Media",4],["Hando
 }
 assert(ctx.window.AgyDocsApp.navigateHash("#doc-changelog", false, true));
 assert.strictEqual(pager.querySelector('[data-dir="next"]').getAttribute("aria-disabled"), "true");
-assert(curChap.textContent.includes("08 · Changelog")); console.log("DOCS_READER_VM_OK");
+assert(curChap.textContent.includes("09 · Changelog")); console.log("DOCS_READER_VM_OK");
 """
 
 
 def test_v422_docs_reader_accordion_pager_and_tool_filter_node_vm(tmp_path: Path) -> None:
-    """Verify Accordion TOC collapse/expand, Single-Chapter mode, Prev/Next pager, aliases, and Ch 07 5-category filter chips."""
+    """Verify Accordion TOC collapse/expand, Single-Chapter mode, Prev/Next pager, aliases, and Ch 08 5-category filter chips."""
     bgs = _load_script_mod("build_github_showcase")
     out_dir = tmp_path / "gh-pages"
     bgs.build_showcase(out_dir, refresh=False)

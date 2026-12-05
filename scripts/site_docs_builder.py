@@ -2,7 +2,7 @@
 """
 scripts/site_docs_builder.py — Pure-Stdlib Markdown Compiler & Public Docs Site Builder.
 
-Compiles the Four-Layer 8-Chapter documentation (`CONCEPTS.md`, `QUICKSTART.md`,
+Compiles the Four-Layer 9-Chapter documentation (`OVERVIEW.md`, `CONCEPTS.md`, `QUICKSTART.md`,
 `EVERYDAY_WORKFLOWS.md`, `STUDIO_TOUR.md`, `ARCHITECTURE.md`, `DEPLOYMENT.md`,
 `REFERENCE.md`, and `CHANGELOG.md` + `CHANGELOG_ARCHIVE.md`) into `build/gh-pages/`
 for the Three-Route Public Project Site (`./`, `./demo/`, `./docs/`).
@@ -21,7 +21,6 @@ from typing import Any
 GITHUB_BLOB_BASE = "https://github.com/FrankXLT/agy-nexus-mcp/blob/main/"
 GROUPS: tuple[str, ...] = ("Why & First Run", "Workflows", "Architecture", "Reference")
 _ALIASES: dict[str, str] = {
-    "doc-overview": "doc-concepts",
     "doc-common-terms": "doc-concepts",
     "doc-guide": "doc-quickstart",
     "doc-workflows": "doc-everyday-workflows",
@@ -29,6 +28,7 @@ _ALIASES: dict[str, str] = {
     "doc-pricing": "doc-reference",
 }
 _DOC_SLUG_MAP: dict[str, str] = {
+    "OVERVIEW.md": "overview",
     "CONCEPTS.md": "concepts",
     "QUICKSTART.md": "quickstart",
     "EVERYDAY_WORKFLOWS.md": "everyday-workflows",
@@ -55,42 +55,47 @@ _CALLOUT_RE = re.compile(r"^\[!(NOTE|TIP|IMPORTANT|WARNING|CAUTION)\]\s*(.*)$", 
 
 _CHAPTER_SPECS: tuple[tuple[str, int, str, str, str, str, str | tuple[str, ...], list[str], str], ...] = (
     (
-        "doc-concepts", 1, GROUPS[0], "Use Cases & Core Concepts", "01 · Use Cases & Core Concepts", "01 · Why & First Run",
+        "doc-overview", 1, GROUPS[0], "Overview", "01 · Overview", "01 · Why & First Run",
+        "docs/OVERVIEW.md", ["overview", "introduction", "mental-model", "two-doorway", "leases", "passkeys", "waves", "principles"],
+        "Why remote coding needs a calm observation gallery, how Gemini, Overwatch Studio, and the local IDE connect, and the four core principles.",
+    ),
+    (
+        "doc-concepts", 2, GROUPS[0], "Use Cases & Core Concepts", "02 · Use Cases & Core Concepts", "01 · Why & First Run",
         "docs/CONCEPTS.md", ["concepts", "use-cases", "two-doorway", "nxl_", "passkeys", "common-terms", "relay", "pool-split"],
         "Everyday use cases, two-doorway isolation, 1:1:1 nxl_ leases, 5h/7d quota headroom, and common terms.",
     ),
     (
-        "doc-quickstart", 2, GROUPS[0], "Quickstart & IDE Setup", "02 · Quickstart & IDE Setup", "01 · Why & First Run",
+        "doc-quickstart", 3, GROUPS[0], "Quickstart & IDE Setup", "03 · Quickstart & IDE Setup", "01 · Why & First Run",
         "docs/QUICKSTART.md", ["quickstart", "install", "stdio", "ide", "gemini", "lease", "worktrees"],
         "Five-minute terminal quickstart, Overwatch Studio & Host Companion startup, IDE settings, and parallel worktrees.",
     ),
     (
-        "doc-everyday-workflows", 3, GROUPS[1], "Everyday Workflows", "03 · Everyday Workflows", "02 · Workflows",
+        "doc-everyday-workflows", 4, GROUPS[1], "Everyday Workflows", "04 · Everyday Workflows", "02 · Workflows",
         "docs/EVERYDAY_WORKFLOWS.md", ["workflows", "lease", "launch-card", "handoff", "relay", "gallery", "lock"],
         "Approving per-chat leases, mobile check-ins, 4-step Launch Cards, selective Relay notes, and screenshot galleries.",
     ),
     (
-        "doc-studio-tour", 4, GROUPS[1], "Reading Overwatch Studio", "04 · Reading Overwatch Studio", "02 · Workflows",
+        "doc-studio-tour", 5, GROUPS[1], "Reading Overwatch Studio", "05 · Reading Overwatch Studio", "02 · Workflows",
         "docs/STUDIO_TOUR.md", ["studio", "overwatch", "pacer", "caliper", "whiskers", "heatmap", "workspace", "themes"],
         "Top bar controls, 5h/7d quota pacers, caliper share bars, range whiskers, workload tables, and Workspace gallery.",
     ),
     (
-        "doc-architecture", 5, GROUPS[2], "System Architecture & Security", "05 · System Architecture & Security", "03 · Architecture",
+        "doc-architecture", 6, GROUPS[2], "System Architecture & Security", "06 · System Architecture & Security", "03 · Architecture",
         "docs/ARCHITECTURE.md", ["architecture", "security", "two-doorway", "praxis", "passkeys", "wire-budget", "polyglot", "sqlite"],
         "End-to-end topology, Two-Doorway isolation, Dual-Pool quota routing, BridgeCompatMiddleware, and Polyglot indexing.",
     ),
     (
-        "doc-deployment", 6, GROUPS[3], "Deployment & Reverse Proxy", "06 · Deployment & Reverse Proxy", "04 · Reference",
+        "doc-deployment", 7, GROUPS[3], "Deployment & Reverse Proxy", "07 · Deployment & Reverse Proxy", "04 · Reference",
         "docs/DEPLOYMENT.md", ["deployment", "docker", "systemd", "nginx", "cloudflare", "init_secrets", "AGY_RECOVERY_ALLOWED_IPS", "AGY_TRUSTED_PROXIES"],
         "Secrets initialization, IP-gated recovery, host companion service, Docker/systemd, reverse proxies, and troubleshooting.",
     ),
     (
-        "doc-reference", 7, GROUPS[3], "Tools, Roles & Price Book", "07 · Tools, Roles & Price Book", "04 · Reference",
+        "doc-reference", 8, GROUPS[3], "Tools, Roles & Price Book", "08 · Tools, Roles & Price Book", "04 · Reference",
         "docs/REFERENCE.md", ["reference", "28-tools", "subagents", "env", "ports", "pricing", "price-book", "telemetry"],
         "Filterable 28 MCP tool catalog, 13 subagent roles, environment variables, ports, and active Price Book.",
     ),
     (
-        "doc-changelog", 8, GROUPS[3], "Changelog", "08 · Changelog", "04 · Reference",
+        "doc-changelog", 9, GROUPS[3], "Changelog", "09 · Changelog", "04 · Reference",
         ("CHANGELOG.md", "docs/CHANGELOG_ARCHIVE.md"), ["changelog", "releases", "archive", "history"],
         "Full release history across CHANGELOG.md and docs/CHANGELOG_ARCHIVE.md.",
     ),
@@ -432,9 +437,9 @@ def _compile_chapter(
 
 
 def build_docs_data(repo_root: Path, version: str) -> dict[str, Any]:
-    """Compile the Four-Layer 8-Chapter documentation payload into `AGY_DOCS_DATA`."""
+    """Compile the Four-Layer 9-Chapter documentation payload into `AGY_DOCS_DATA`."""
     used_ids: set[str] = {
-        "doc-concepts", "doc-quickstart", "doc-everyday-workflows", "doc-studio-tour",
+        "doc-overview", "doc-concepts", "doc-quickstart", "doc-everyday-workflows", "doc-studio-tour",
         "doc-architecture", "doc-deployment", "doc-reference", "doc-changelog",
         "docsToolFilterBar", "docsToolFilterStatus", "docsToolGrid",
         "oawTopbar", "btnContextSwitcher", "oawContextPopover", "btnViewSwitcher", "oawViewMenu",
