@@ -4,6 +4,13 @@ All notable changes to **AGY-Nexus MCP** (`agy-nexus-mcp`) are documented in thi
 
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [4.9.7] — 2026-12-05
+
+### Narrative Overview Chapter, 9-Chapter TOC & Canonical Hub Links (4.9.7)
+- **Narrative Overview Chapter (`01 · Overview`)**: Added `docs/OVERVIEW.md` in prose ahead of `02 · Use Cases & Core Concepts` (`Why & First Run`, `9 chapters · 4 layers`), covering the remote bridge story, Overwatch Studio, the four core principles, and layer navigation.
+- **Nine-Chapter Grouped TOC, Cross-Links & Canonical Hub URLs**: Renumbered `01`–`08` to `02`–`09` across `scripts/site_docs_builder.py`, `web/site/docs.html`, Architecture cross-links (`07` and `08`), `README.md`, and `search-index.json`; replaced legacy GitHub Pages showcase links in `README.md` with `https://projects.oaworkbench.org/agy-nexus-mcp/`.
+- **Release Parity & Verification**: Bumped `4.9.7` manifests, hashed Studio web bundles, PWA service worker, social preview, workflows, and test suites.
+
 ## [4.9.6] — 2026-12-04
 
 ### Four-Layer Docs, Entry Door Polish & Accordion TOC (4.9.6)
@@ -417,24 +424,6 @@ Your own savings will vary with run size and plan; the local usage calibrator in
 - **Workflow Baseline Documentation (`docs/WORKFLOWS.md`)**:
   - Documented the four distinct ticket badges, closed-ticket bounding rules in `get_session_tree`, and highest-semver release/tag comparison across Workflow 1 and Workflow 2.
 
-## [3.2.0] — 2026-11-15
-
-### Added
-- **Plain-Language Workflow Baselines & Handoff Quality Evaluator (`src/agy_nexus/workflow_baseline.py`, `src/agy_nexus/virtual_uris.py`, `src/agy_nexus/tools_session.py`, `docs/WORKFLOWS.md`)**:
-  - Extracted modular `src/agy_nexus/workflow_baseline.py` (211L <= 500L) providing `discover_project_workflows()`, `format_workflow_baseline_for_wire()`, `evaluate_handoff_quality()`, and `extract_user_intent_from_handoff()`.
-  - Added `workflow:baseline` virtual URI in `virtual_uris.py` for direct read-only inspection.
-  - Integrated plain-language `project_workflows` baseline into `load_session_into_gemini` and wire compaction (<20 KB budget).
-  - Authored authoritative `docs/WORKFLOWS.md` baseline documenting the 5 core user journeys (voice/mobile status queries, plain-language handoffs, multi-posture analytics, 2-pane workspace explorer, in-place retirement).
-- **Plain-Language Handoff Modes & Non-Blocking Quality Advisories (`src/agy_nexus/handoff.py`, `src/agy_nexus/config.py`)**:
-  - Replaced legacy modes (`intent`, `surgical_audit`, `visual_critique`) with 4 plain-language stage modes: `feature_update` (default), `new_project`, `bug_or_visual_fix`, `release_closeout` with backward-compatible alias mapping.
-  - Increased character limit warning threshold from 4,500 to 24,000 characters, ending the anti-pattern where Gemini was discouraged from providing rich user stories and context.
-  - Added non-blocking `handoff_advisory` soft-linting handoffs lacking `# User Goal` or `# Workflow` headings.
-  - Updated `FastMCP(instructions=...)` with plain-language, stage-specific rules.
-- **Session Continuity Intent Extraction & Ticket Auto-Reconciliation (`src/agy_nexus/retirement.py`, `src/agy_nexus/handoff_queue.py`)**:
-  - `extract_prior_session_baton` now extracts prior user goal and workflow context from `gemini_research_handoff.md` across session rollovers.
-  - `record_session_retirement` and `reconcile_completed_tickets` now auto-transition claimed `IN_WORK` and `STAGED` tickets to `COMPLETED` whenever a session's `RETIRED.json` manifest is written.
-  - Sanitized skill path directives in `inventory.py` to prevent instructing agents to `view_file` on `(unresolved: ...)` skill placeholders.
-
 ---
 
-> Older releases (`v1.0.0` – `v3.1.0`) are archived in [`docs/CHANGELOG_ARCHIVE.md`](docs/CHANGELOG_ARCHIVE.md).
+> Older releases (`v1.0.0` – `v3.2.0`) are archived in [`docs/CHANGELOG_ARCHIVE.md`](docs/CHANGELOG_ARCHIVE.md).

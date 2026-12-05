@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 """
-scripts/export_depersonalized_showcase.py — Export Live Telemetry to Public v4.9.6 Showcases.
+scripts/export_depersonalized_showcase.py — Export Live Telemetry to Public v4.9.7 Showcases.
 
 Reads live workstation bundles (current_month, last_month, qtd, ytd, last_30d, last_90d, last_year),
 Workspace Explorer tree, bundled demo docs, and Code Health, applies deterministic 1-to-1 SHA-256-keyed
@@ -491,8 +491,7 @@ def main() -> None:
         f'    relay_room: {_jd(build_demo_relay_snapshot(__version__))},',
         "    bundles: {", *[f'      "{pk}": {_to_compact_js(bundles[pk], date_vars)},' for pk, _, _, _ in export_specs], "    },", "  };", "})();", "",
     ]
-    snap_path = REPO_ROOT / "web" / "demo_snapshot.js"
-    snap_path.write_text("\n".join(snap_lines), encoding="utf-8")
+    (snap_path := REPO_ROOT / "web" / "demo_snapshot.js").write_text("\n".join(snap_lines), encoding="utf-8")
     readme_note = "and updated README.md (4 ASCII blocks)" if _update_readme_blocks(tree_ascii, def_ascii, qck_ascii, rich_ascii) else "(README.md has <4 ASCII blocks; skipped)"
     print(f"Wrote {snap_path.name} ({len(snap_lines)}L, {snap_path.stat().st_size} B) {readme_note}.")
 

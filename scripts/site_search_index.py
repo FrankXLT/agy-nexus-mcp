@@ -244,7 +244,7 @@ def _index_docs(docs_data: dict[str, Any]) -> list[dict[str, Any]]:
         ch_plain_raw = _clean_text(str(ch.get("searchText") or ch.get("plainText") or _strip_html(ch_html)))
         is_ref = ch_id == "doc-reference" or raw_slug == "reference"
         is_changelog = ch_id == "doc-changelog" or raw_slug == "changelog"
-        default_summary = f"{ch_title} — Release history through v{docs_data.get('version', '4.9.6')}." if is_changelog else (ch_plain_raw or ch_title)
+        default_summary = f"{ch_title} — Release history through v{docs_data.get('version', '4.9.7')}." if is_changelog else (ch_plain_raw or ch_title)
         ch_summary = str(ch.get("summary") or default_summary)
 
         matches = list(heading_re.finditer(ch_html))

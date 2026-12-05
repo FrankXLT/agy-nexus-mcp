@@ -110,7 +110,7 @@ $TsUtc = (Get-Date).ToUniversalTime().ToString("yyyy-MM-ddTHH:mm:ssZ")
 $EnforceStr = if ($EnforceModular) { "true" } else { "false" }
 
 $Content = @"
-# ag-bridge-mcp runtime configuration & secrets (v4.9.6)
+# ag-bridge-mcp runtime configuration & secrets (v4.9.7)
 # Generated: $TsUtc
 # Gemini Connected Apps URL: $FullUrl
 

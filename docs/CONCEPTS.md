@@ -1,6 +1,6 @@
 # Use Cases & Core Concepts
 
-**AGY-Nexus MCP** (`v4.9.6`) is a remote observation gallery and quota-aware coordinator for **Antigravity IDE**. It lets you check live coding progress from **Google Gemini** on your phone or browser, balance weekly reasoning headroom across pools, offload independent code reviews onto metered API budget, and dispatch bounded work waves without exposing a host shell to the internet.
+**AGY-Nexus MCP** (`v4.9.7`) is a remote observation gallery and quota-aware coordinator for **Antigravity IDE**. It lets you check live coding progress from **Google Gemini** on your phone or browser, balance weekly reasoning headroom across pools, offload independent code reviews onto metered API budget, and dispatch bounded work waves without exposing a host shell to the internet.
 
 ---
 
@@ -131,9 +131,10 @@ Across the MCP tools, Studio views, and guides, AGY-Nexus uses eight core concep
 
 Continue through the documentation set using the chapter links below:
 
-- **[Quickstart & IDE Setup](QUICKSTART.md)** — Run the five-minute `--stdio` container, link Google Gemini, approve your first lease, and configure hands-off IDE settings.
-- **[Everyday Workflows](EVERYDAY_WORKFLOWS.md)** — Step-by-step developer journeys for remote check-ins, staged handoffs, API code reviews, and Relay handbacks.
-- **[Studio Tour](STUDIO_TOUR.md)** — Walk through Analytics, Live Quota & Burndown, Efficiency & Rework, Caliper share bars, and the 2-Pane Workspace.
-- **[Architecture](ARCHITECTURE.md)** — Inspect the Two-Doorway security model, lease lifecycle, AST symbol slicing, and telemetry collectors.
-- **[Reference](REFERENCE.md)** — Look up all `28` MCP tools, environment variables, ports, and the synced subagent routing table.
-- **[Deployment Guide](DEPLOYMENT.md)** — Operator setup for `init_secrets.py`, systemd units, Docker Compose, Nginx Proxy Manager, and Cloudflare Tunnel.
+- **[01 · Overview](OVERVIEW.md)** — Start with the executive overview, system capabilities, and documentation map across all eight chapters.
+- **[03 · Quickstart & IDE Setup](QUICKSTART.md)** — Run the five-minute `--stdio` container, link Google Gemini, approve your first lease, and configure hands-off IDE settings.
+- **[04 · Everyday Workflows](EVERYDAY_WORKFLOWS.md)** — Step-by-step developer journeys for remote check-ins, staged handoffs, API code reviews, and Relay handbacks.
+- **[05 · Reading Overwatch Studio](STUDIO_TOUR.md)** — Walk through Analytics, Live Quota & Burndown, Efficiency & Rework, Caliper share bars, and the 2-Pane Workspace.
+- **[06 · System Architecture & Security](ARCHITECTURE.md)** — Inspect the Two-Doorway security model, lease lifecycle, AST symbol slicing, and telemetry collectors.
+- **[07 · Deployment & Reverse Proxy](DEPLOYMENT.md)** — Operator setup for `init_secrets.py`, systemd units, Docker Compose, Nginx Proxy Manager, and Cloudflare Tunnel.
+- **[08 · Tools, Roles & Price Book](REFERENCE.md)** — Look up all `28` MCP tools, environment variables, ports, and the synced subagent routing table.
