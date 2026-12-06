@@ -37,7 +37,7 @@ from agy_nexus.polyglot_index import (
 from agy_nexus.polyglot_outline import build_polyglot_outline
 from agy_nexus import session_leases
 from agy_nexus.routing import _session_matches_repo_hint
-from agy_nexus.search import _search_workspaces_and_history
+from agy_nexus.search import _run_repo_search, _search_workspaces_and_history
 from agy_nexus.server import build_nexus_http_app
 from agy_nexus.sessions import (
     NEXUS_PROJECT_ID,
@@ -241,6 +241,7 @@ def test_2a_2b_3a_3b_4_virtual_uris_slices_and_sessions() -> None:
             assert resolve_customization_file("*/*", cfg.AGY_CONFIG_DIR, cfg.AGY_DATA_DIR, PKG_ROOT) is None
 
             # 3b: Tier-0 pinned session search finds needle in transcript_full.jsonl & brain/ under wall-clock budget
+            polyglot_repo_map(workspace=str(PKG_ROOT))
             t0 = time.monotonic()
             s_res = _search_workspaces_and_history(
                 "UniqueTranscriptNeedle_42",
@@ -569,6 +570,32 @@ def test_7_dual_review_security_and_invariants() -> None:
         shutil.rmtree(sdir, ignore_errors=True)
 
 
+def test_run_repo_search_git_grep_zero_matches_skips_gnu_grep() -> None:
+    """Verify git grep exit code 1 (clean zero matches) does not fall back to GNU grep."""
+    import subprocess
+    from types import SimpleNamespace
+
+    with tempfile.TemporaryDirectory() as tmp_dir:
+        repo = Path(tmp_dir)
+        (repo / ".git").mkdir()
+        calls: list[list[str]] = []
+        orig_run = subprocess.run
+
+        def fake_run(cmd: list[str], *args: Any, **kwargs: Any) -> SimpleNamespace:
+            calls.append(list(cmd))
+            return SimpleNamespace(returncode=1, stdout="", stderr="")
+
+        subprocess.run = fake_run  # type: ignore[assignment]
+        try:
+            res = _run_repo_search(repo, ["NoMatchNeedle_999"], per_repo_cap=5, fixed_strings=True)
+        finally:
+            subprocess.run = orig_run  # type: ignore[assignment]
+
+        assert res == []
+        assert len(calls) == 1
+        assert calls[0][0] == "git" and "grep" in calls[0]
+
+
 if __name__ == "__main__":
     _orig_state = cfg.STATE_FILE
     with tempfile.TemporaryDirectory() as _tmp_state:
@@ -581,6 +608,7 @@ if __name__ == "__main__":
             test_5a_5b_handoff_modes_unwrap_and_nexus_routing()
             test_6_streamable_http_405_and_polyglot_zero_trust_lan_guard()
             test_7_dual_review_security_and_invariants()
+            test_run_repo_search_git_grep_zero_matches_skips_gnu_grep()
         finally:
             cfg.STATE_FILE = _orig_state
     print("[✓] All v2.8.0 bridge & agy-praxis-mcp regression tests PASSED!")
