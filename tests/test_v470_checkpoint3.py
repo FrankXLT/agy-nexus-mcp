@@ -67,9 +67,11 @@ def test_v470_backend_wire_schemas_deprecated_and_drops_api(tmp_path: Path, monk
     sc = wire_schemas.collect_mcp_server_schemas(data_dir=data_dir, tl_records=tl_recs, max_servers=3)
     assert sc["total_servers"] == 5 and ".hidden" not in str(sc) and "esc_dir" not in str(sc)
     assert [r["server"] for r in sc["servers"]] == ["agy-praxis-mcp", "agy-nexus-mcp", "srv_beta"]
-    assert sc["servers"][0]["measured_runtime"] is True and sc["servers"][0]["schema_tokens"] == 600
-    assert sc["servers"][2]["schema_bytes"] == 1000 and sc["servers"][2]["schema_tokens"] == 250
-    assert sc["other_servers"] == {"count": 2, "tool_count": 2, "schema_bytes": 600, "schema_kb": 0.59, "schema_tokens": 150}
+    assert sc["servers"][0]["measured_runtime"] is True and sc["servers"][0]["schema_bytes"] == 2400 and sc["servers"][0]["schema_kb"] == 2.3
+    assert sc["servers"][2]["schema_bytes"] == 1000 and sc["servers"][2]["tools_list_bytes"] == 800 and sc["servers"][2]["schema_kb"] == 1.0
+    assert "schema_tokens" not in sc["servers"][0] and "schema_tokens" not in sc["servers"][2]
+    assert sc["other_servers"] == {"count": 2, "tool_count": 2, "schema_bytes": 600, "schema_kb": 0.6}
+    assert sc["global_mcp_summary"]["server_count"] == 5 and sc["workspace_mcp_summary"]["server_count"] == 0
 
     specs = model_pricing.get_model_specs_map()
     agg = {
@@ -166,6 +168,10 @@ const bundle = {{
       claude: {{ status: "HEALTHY", total_429_count: 0, bucket_5h: {{ remaining_pct: 100, elapsed_pct: 0, has_active_reset: false }}, bucket_weekly: {{ remaining_pct: 10, elapsed_pct: 20, has_active_reset: true, reset_time: new Date(Date.now()+86400e3).toISOString() }}, burn_5h: {{ steps: 0, tokens: 0, cost_usd: 0 }}, burn_7d: {{ steps: 20, tokens: 500, cost_usd: 5 }} }},
     }},
   }},
+  run_advisor: {{
+    recommended_setup: {{ model: "Gemini 4 Carbon", pool: "Gemini IDE Pool", ide_mode: "Plan", why: "Google weekly remaining is 77% with healthy headroom." }},
+    launch_card: "Tab 1 · Gemini 4 Carbon · Plan",
+  }},
 }};
 V9.Analytics.renderKpiCards(bundle);
 const kpiHtml = mkEl("v9KpiGrid").innerHTML;
@@ -196,9 +202,12 @@ console.log(JSON.stringify({{
     assert out["shortSpan"] == "Dec 1"
     assert "1 active day in window" in out["heat1"] and "2 active days in window" in out["heat2"]
     assert out["usd"] == ["$150", "$150.40", "$1,234.50", "$4.20"] and out["bud"] == ["$4", "$4.29"]
-    assert "Estimated API Value" in out["kpiHtml"] and "2.1x Ultra" in out["kpiHtml"]
-    pool_tile = out["kpiHtml"].split('data-tile="pool_split"')[1]
-    assert "7d:" in pool_tile and "Ultra" not in pool_tile
+    assert "API Retail Equivalent" in out["kpiHtml"] and "2.1x Ultra" in out["kpiHtml"]
+    ide_tile = out["kpiHtml"].split('data-tile="use_in_ide"')[1]
+    assert "Use in IDE" in ide_tile and "Launch Card" in ide_tile
+    assert "Gemini 4 Carbon" in ide_tile and "Gemini IDE Pool" in ide_tile
+    assert "Model &amp; Mode" in ide_tile and "Gemini 4 Carbon · Plan" in ide_tile and "Google 77% wk · Partner 10% wk" in ide_tile
+    assert "Ultra" not in ide_tile
     assert out["statusInactiveLow"] == "LOW LEFT" and out["statusActiveNear"] == "NEAR LIMIT"
     lq = out["lqHtml"]
     assert "v9-pacer-bar-row" in lq and ">100%<" in lq and "77% · " in lq and "4w API:" not in lq and "v9-pacer-track" not in lq and "100% left" not in lq
@@ -247,6 +256,12 @@ ctx.window = ctx.globalThis = ctx;
 const V9 = ctx.AgyV9;
 V9.saveModelCaretMode("lowest");
 const caretSaved = V9.loadModelCaretMode(), bins = V9.DemoQuota.getQuotaBins(); V9.state.demoMode = true;
+V9.QuotaCaret.setBinsForTest({{
+  pools: {{
+    google: {{ "7d": {{ daily_timeline: [{{ date: "2026-03-02", min_remaining_pct: 40, avg_remaining_pct: 45, sample_count: 2 }}, {{ date: "2026-03-03", min_remaining_pct: 35, avg_remaining_pct: 38, sample_count: 2 }}] }} }},
+    claude: {{ "7d": {{ daily_timeline: [{{ date: "2026-03-02", min_remaining_pct: 90, avg_remaining_pct: 92, sample_count: 2 }}, {{ date: "2026-03-03", min_remaining_pct: 85, avg_remaining_pct: 88, sample_count: 2 }}] }} }},
+  }},
+}});
 const b = {{
   period: {{ timeframe: "year", horizon_mode: "to_date", label: "2026" }},
   velocity_series: {{ dates: ["2026-01-01", "2026-03-02", "2026-03-03"], values: [0, 5, 8], token_values: [0, 50, 80], cost_values: [0, 1, 2] }},
@@ -256,7 +271,7 @@ const b = {{
   model_usage_vs_target: [{{ model_key: "carbon", label: "Gemini 4 Carbon", pool: "Google", pool_key: "google", actual_calls: 10, actual_pct: 80, target_pct: 90, est_tokens: 100, est_cost_usd: 1.0, deprecated: false }}, {{ model_key: "argon", label: "Gemini 4 Argon", pool: "Google", pool_key: "google", actual_calls: 2, actual_pct: 10, target_pct: 0, est_tokens: 20, est_cost_usd: 0.2, deprecated: true, sunset_date: "2026-11-30" }}, {{ model_key: "claude_sonnet_5_5", label: "Claude Sonnet 5.5", pool: "Partner", pool_key: "claude", actual_calls: 1, actual_pct: 10, target_pct: 10, est_tokens: 10, est_cost_usd: 0.3, deprecated: false }}],
   subagent_list: [{{ role: "hydrogen-surgeon", runs: 2, steps: 20, tokens: 200, est_cost_usd: 0.5, max_steps_per_run: 140, over_120_runs: 1, is_registered: true, is_inherited: true, dominant_model_key: "hydrogen", dominant_model_label: "Hydrogen 4 (inherit)" }}],
   billing_comparison: {{ active_profile: "ultra-20x", tiers: [{{ id: "ultra-20x", label: "Ultra 20x", monthly_usd: 199.99 }}, {{ id: "pro", label: "AI Pro", monthly_usd: 19.99, is_inactive: true, window_cost_usd: 0 }}] }},
-  wire_telemetry: {{ recent_calls: [{{ tool: "ping", kb: 4.5, duration_ms: 12, under_20kb_budget: true }}], protocol_handshakes: {{ calls: 1, bytes: 400, total_servers: 1, total_tools: 3, total_schema_tokens: 100, total_schema_kb: 0.4, schema_servers: [{{ server: "agy-nexus-mcp", tool_count: 3, schema_tokens: 100, schema_kb: 0.4 }}] }} }},
+  wire_telemetry: {{ recent_calls: [{{ tool: "ping", kb: 4.5, duration_ms: 12, under_20kb_budget: true }}], protocol_handshakes: {{ calls: 1, bytes: 400, total_servers: 1, total_tools: 3, total_schema_bytes: 410, total_schema_kb: 0.4, global_mcp_summary: {{ server_count: 1, tool_count: 3, schema_bytes: 410, schema_kb: 0.4 }}, workspace_mcp_summary: {{ server_count: 0, tool_count: 0, schema_bytes: 0, schema_kb: 0.0 }}, mcp_servers: [{{ server: "agy-nexus-mcp", scope: "global", tool_count: 3, tools_list_bytes: 410, schema_bytes: 410, schema_kb: 0.4 }}] }} }},
   error_summary: {{ total_errors: 2, total_calls: 20, success_rate_pct: 90.0, by_category: [{{ key: "timeout_stream_drop", count: 1 }}],
     stream_drops: {{ total: 1, by_hop: {{ ls_or_container_restart: {{ count: 1, pct: 100 }}, idle_stream_cliff_30_120s: {{ count: 0, pct: 0 }}, headless_launcher_cap_240s: {{ count: 0, pct: 0 }}, provider_stream_reset: {{ count: 0, pct: 0 }} }},
       waste_breakdown: {{ zero_waste_pre_token: 1, mid_stream_prefix_waste: 0, wasted_prompt_tokens: 0, wasted_output_tokens: 0 }},

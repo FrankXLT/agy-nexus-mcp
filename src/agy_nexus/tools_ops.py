@@ -10,33 +10,17 @@ import sqlite3
 from typing import Any
 import urllib.request
 import agy_nexus.config as cfg
-from agy_nexus.config import (
-    AGY_BG_DIR, AGY_BRAIN_DIR, AGY_CONFIG_DIR, AGY_DATA_DIR, AGY_DB_FILE, AGY_GITLAB_DIR,
-    AGY_PRESENCE_DIR, READONLY_ANNOTATIONS, REPLY_PROMPT_GUIDANCE, TTL_SECONDS, _compact_json, mcp,
-)
-from agy_nexus.hygiene import (
-    MAX_DIFF_CHARS, MAX_FILE_CHARS, MAX_FILES_PER_CALL, MAX_TOTAL_FILE_CHARS,
-    MAX_TRANSCRIPT_TURNS, MODULAR_HYGIENE_STANDARDS, _summarize_jsonl_line,
-    compact_payload_to_wire_budget, parse_inline_line_spec, scrub_nxl_tokens, slice_file_content, within_wire_budget,
-)
-from agy_nexus.inventory import (
-    CUSTOMIZATION_SCOPE_POLICY, collect_agents_inventory, collect_plugin_bundles_summary,
-    collect_rules_inventory, collect_skills_inventory, evaluate_session_customization_scope,
-    resolve_customization_file,
-)
-from agy_nexus.lease_policy import (
-    canonical_project_matches, filter_tickets_to_project, lease_error_payload,
-    lease_required_json, require_mcp_lease, resolve_job_for_lease, scope_tree_bundle,
-)
+from agy_nexus.bg_api_runner import collect_background_api_jobs, dispatch_background_api_run
+from agy_nexus.config import AGY_BG_DIR, AGY_BRAIN_DIR, AGY_CONFIG_DIR, AGY_DATA_DIR, AGY_DB_FILE, AGY_GITLAB_DIR, AGY_PRESENCE_DIR, READONLY_ANNOTATIONS, REPLY_PROMPT_GUIDANCE, TTL_SECONDS, _compact_json, mcp
+from agy_nexus.hygiene import MAX_DIFF_CHARS, MAX_FILE_CHARS, MAX_FILES_PER_CALL, MAX_TOTAL_FILE_CHARS, MAX_TRANSCRIPT_TURNS, MODULAR_HYGIENE_STANDARDS, _summarize_jsonl_line, compact_payload_to_wire_budget, parse_inline_line_spec, scrub_nxl_tokens, slice_file_content, within_wire_budget
+from agy_nexus.inventory import CUSTOMIZATION_SCOPE_POLICY, collect_agents_inventory, collect_plugin_bundles_summary, collect_rules_inventory, collect_skills_inventory, evaluate_session_customization_scope, resolve_customization_file
+from agy_nexus.lease_policy import canonical_project_matches, filter_tickets_to_project, lease_error_payload, lease_required_json, require_mcp_lease, resolve_job_for_lease, scope_tree_bundle
 from agy_nexus.run_advisor import attach_checkin_advice
 from agy_nexus.search import _get_configured_mcp_servers
-from agy_nexus.session_leases import resolve_conv_project_and_workspace
+from agy_nexus.session_leases import resolve_conv_project_and_workspace, resolve_session_identifier_readonly
 from agy_nexus.session_tree import build_project_session_tree
 from agy_nexus.sessions import _load_projects_map
-from agy_nexus.stats import (
-    build_nexus_stats_bundle, extract_pending_approval,
-    get_live_quota_and_pool_status, get_wire_telemetry_summary,
-)
+from agy_nexus.stats import build_nexus_stats_bundle, extract_pending_approval, get_live_quota_and_pool_status, get_wire_telemetry_summary
 from agy_nexus.workflows import export_notebook_bundle
 
 _ORIG_AGY_CONFIG_DIR = AGY_CONFIG_DIR
@@ -127,45 +111,26 @@ def get_session_tree(
     lease_token: str = "", spoken_passphrase: str = "",
 ) -> str:
     """Render scoped project session tree & stats."""
-    ok, err_json, lease = require_mcp_lease(
-        lease_token=lease_token, spoken_passphrase=spoken_passphrase,
-        bg_dir=_eff_bg(), caller_project=project_filter, touch=True,
-    )
+    ok, err_json, lease = require_mcp_lease(lease_token=lease_token, spoken_passphrase=spoken_passphrase, bg_dir=_eff_bg(), caller_project=project_filter, touch=True)
     if not ok or not lease:
         return err_json or lease_required_json()
     lease_pid = str(lease.get("project_id") or "")
     eff_lim = min(limit, 12) if include_stats else limit
-    tree_bundle = scope_tree_bundle(
-        build_project_session_tree(active_only=active_only, project_filter=lease_pid, limit=eff_lim, bg_dir=_eff_bg()),
-        lease_pid,
-    )
+    tree_bundle = scope_tree_bundle(build_project_session_tree(active_only=active_only, project_filter=lease_pid, limit=eff_lim, bg_dir=_eff_bg()), lease_pid)
     stats_extra: dict[str, Any] = {}
     if include_stats:
-        bundle = build_nexus_stats_bundle(
-            data_dir=AGY_DATA_DIR, brain_dir=AGY_BRAIN_DIR, db_file=AGY_DB_FILE,
-            config_dir=AGY_CONFIG_DIR, bg_dir=_eff_bg(), period=period, style=style, project_id=lease_pid,
-        )
+        bundle = build_nexus_stats_bundle(data_dir=AGY_DATA_DIR, brain_dir=AGY_BRAIN_DIR, db_file=AGY_DB_FILE, config_dir=AGY_CONFIG_DIR, bg_dir=_eff_bg(), period=period, style=style, project_id=lease_pid)
         period_obj = bundle.get("period") if isinstance(bundle.get("period"), dict) else {}
         stats_extra = {
-            "period_key": bundle.get("period_key") or period_obj.get("key"),
-            "ascii_mobile_report": bundle.get("ascii_mobile_report"),
-            "totals": bundle.get("totals") or bundle.get("kpis") or bundle.get("summary"),
-            "quota_and_pools": _compact_quota_for_mcp(bundle.get("quota_and_pools")),
+            "period_key": bundle.get("period_key") or period_obj.get("key"), "ascii_mobile_report": bundle.get("ascii_mobile_report"),
+            "totals": bundle.get("totals") or bundle.get("kpis") or bundle.get("summary"), "quota_and_pools": _compact_quota_for_mcp(bundle.get("quota_and_pools")),
         }
         if isinstance(bundle.get("usage_calibrator"), dict):
             stats_extra["usage_calibrator"] = _compact_usage_calibrator(bundle["usage_calibrator"])
+    tree_msg = "Display ascii_mobile_report inside a fenced ```text block first (plus ascii_tree if session hierarchy was requested). " if include_stats else "Display ascii_tree verbatim inside a fenced ```text block so the user can copy untruncated session_id and workspace values. "
     out_payload = {
-        "ok": True,
-        "action": "get_session_tree_with_stats" if include_stats else "get_session_tree",
-        "assistant_guidance": (
-            (
-                "Display ascii_mobile_report inside a fenced ```text block first (plus ascii_tree if session hierarchy was requested). "
-                if include_stats
-                else "Display ascii_tree verbatim inside a fenced ```text block so the user can copy untruncated session_id and workspace values. "
-            )
-            + "Sequential read-only follow-up calls (e.g. load_session_into_gemini or ask_workspace_readonly with lease_token) are permitted (one call at a time, never in parallel). "
-            + REPLY_PROMPT_GUIDANCE
-        ),
+        "ok": True, "action": "get_session_tree_with_stats" if include_stats else "get_session_tree",
+        "assistant_guidance": tree_msg + "Sequential read-only follow-up calls (e.g. load_session_into_gemini or ask_workspace_readonly with lease_token) are permitted (one call at a time, never in parallel). " + REPLY_PROMPT_GUIDANCE,
         **stats_extra, **tree_bundle,
     }
     if not include_stats:
@@ -186,22 +151,91 @@ def _dispatch_models_action(style_clean: str) -> str:
     quota_status = get_live_quota_and_pool_status(AGY_DATA_DIR, AGY_CONFIG_DIR, bg_dir=_eff_bg())
     payload: dict[str, Any] = {
         "ok": True, "action": "models", "style": style_clean,
-        "assistant_guidance": (
-            "Structured 8-model pricing catalog and latest drift check retrieved below. "
-            "Sequential read-only follow-up calls are permitted (one call at a time, never in parallel). "
-            + REPLY_PROMPT_GUIDANCE
-        ),
-        "quota_and_pools": quota_status,
-        "model_drift_status": drift,
+        "assistant_guidance": "Structured 8-model pricing catalog and latest drift check retrieved below. Sequential read-only follow-up calls are permitted (one call at a time, never in parallel). " + REPLY_PROMPT_GUIDANCE,
+        "quota_and_pools": quota_status, "model_drift_status": drift,
         "catalog_sync": get_catalog_sync_status(data_dir=AGY_DATA_DIR, bg_dir=_eff_bg(), allow_network=False),
-        "unmapped_models": unmapped,
-        "unmapped_issue_url": build_unmapped_issue_url(unmapped),
-        "models": load_model_catalog().get("models") or [],
+        "unmapped_models": unmapped, "unmapped_issue_url": build_unmapped_issue_url(unmapped), "models": load_model_catalog().get("models") or [],
     }
-    alerts = _collect_calibrator_alerts(quota_status)
-    if alerts:
+    if alerts := _collect_calibrator_alerts(quota_status):
         payload["calibrator_alerts"] = alerts
     return compact_payload_to_wire_budget(scrub_nxl_tokens(payload), serializer=_compact_json)
+
+
+def _scoped_bg_api_jobs(
+    bg_dir: Path, lease: dict[str, Any], *, limit: int = 10, job_id: str = "", compact: bool = False,
+) -> list[dict[str, Any]]:
+    """Return lease-scoped `bg-api-*.json` jobs (optionally compacted or filtered by `job_id`)."""
+    lease_pid = str(lease.get("project_id") or "").strip()
+    if not lease_pid:
+        return []
+    _, conv_ws, _ = resolve_conv_project_and_workspace(str(lease.get("session_id") or ""), "")
+    jobs = collect_background_api_jobs(bg_dir, limit=max(limit, 25) if job_id else limit)
+    scoped = filter_tickets_to_project(jobs, lease_pid, bound_ws_paths=(conv_ws,) if conv_ws else ())
+    clean_jid = re.sub(r"[^A-Za-z0-9_-]", "", job_id.strip()).removeprefix("bg-api-") if job_id else ""
+    if clean_jid and clean_jid.lower() != "latest":
+        scoped = [j for j in scoped if str(j.get("job_id") or "") == clean_jid]
+    if not compact:
+        return scoped[:limit]
+    keys = ("job_id", "ok", "status", "task_kind", "model_key", "workspace_path", "applied_files", "patch_bytes", "summary", "cost_usd", "created_at", "finished_at", "error")
+    return [{k: j[k] for k in keys if k in j and j[k] not in ("", None)} for j in scoped[:limit]]
+
+
+def _handle_api_run_action(
+    *, lease: dict[str, Any], bg_dir: Path, task_kind: str, model: str, prompt: str, notes: str,
+    workspace_path: str, target_files: list[str] | str, run_async: bool, style_clean: str,
+) -> str:
+    """Authorize read_handoff lease + workspace scope and dispatch bounded Background API Run."""
+    if str(lease.get("scope") or "read_only") != "read_handoff":
+        return lease_error_payload("LEASE_SCOPE_DENIED", "Action 'api_run' requires a 'read_handoff' scope lease.")
+    lease_pid, lease_pname = str(lease.get("project_id") or "").strip(), str(lease.get("project_name") or "").strip()
+    _, conv_ws, _ = resolve_conv_project_and_workspace(str(lease.get("session_id") or ""), "")
+    eff_ws = workspace_path.strip() or conv_ws or ((_load_projects_map().get(lease_pid, {}).get("workspace_paths") or [""])[0])
+    if workspace_path.strip() and lease_pid:
+        ws_ok = bool(
+            filter_tickets_to_project([{"workspace_path": eff_ws}], lease_pid, bound_ws_paths=(conv_ws,) if conv_ws else ())
+            or canonical_project_matches(eff_ws, lease_pid, lease_pname)
+        )
+        if not ws_ok:
+            return lease_error_payload("LEASE_SCOPE_MISMATCH", f"Workspace {eff_ws!r} is outside this chat's scoped lease.")
+    res = dispatch_background_api_run({
+        "task_kind": task_kind or "verify", "model": model or "hydrogen", "prompt": (prompt or notes).strip(),
+        "workspace_path": eff_ws, "target_files": target_files,
+        "async": bool(run_async) and style_clean != "sync", "project_id": lease_pid,
+    }, bg_dir=bg_dir)
+    return compact_payload_to_wire_budget(scrub_nxl_tokens({
+        "action": "api_run", "assistant_guidance": f"STOP AND REPLY TO USER NOW. {REPLY_PROMPT_GUIDANCE}", **res,
+    }), serializer=_compact_json)
+
+
+def _resolve_bg_api_status(raw_jid: str, bg_dir: Path, lease: dict[str, Any]) -> str | None:
+    """Resolve status for `bg-api-*` or unprefixed Background API run IDs without misrouting legacy jobs."""
+    safe_raw = re.sub(r"[^A-Za-z0-9_-]", "", raw_jid)
+    clean_jid = safe_raw.removeprefix("bg-api-")
+    if not raw_jid or not clean_jid or raw_jid.lower() == "latest":
+        return None
+    api_file = bg_dir / f"bg-api-{clean_jid}.json"
+    if not (api_file.is_file() or api_file.is_symlink() or raw_jid.startswith("bg-api-")):
+        allowed_sids = {str(lease.get("session_id") or "").strip(), *(str(s).strip() for s in (lease.get("session_ids") or []) if str(s).strip())} - {""}
+        is_legacy = raw_jid.startswith(("job-", "job_")) or bool(safe_raw and (bg_dir / f"{safe_raw}.json").is_file())
+        is_uuid = bool(re.fullmatch(r"[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}", raw_jid))
+        if is_legacy or is_uuid or safe_raw in allowed_sids or resolve_session_identifier_readonly(raw_jid, bg_dir=bg_dir) or not re.fullmatch(r"[A-Za-z0-9_-]{4,32}", clean_jid):
+            return None
+    raw_obj: Any = None
+    if api_file.is_file() and not api_file.is_symlink():
+        try:
+            raw_obj = json.loads(api_file.read_text(encoding="utf-8"))
+        except (OSError, ValueError):
+            raw_obj = None
+    if not isinstance(raw_obj, dict):
+        return json.dumps({"ok": False, "status": "NOT_FOUND", "job_id": clean_jid, "error": f"Background API job {clean_jid!r} not found."}, indent=2)
+    _, conv_ws, _ = resolve_conv_project_and_workspace(str(lease.get("session_id") or ""), "")
+    matched = filter_tickets_to_project([scrub_nxl_tokens(raw_obj)], str(lease.get("project_id") or "").strip(), bound_ws_paths=(conv_ws,) if conv_ws else ())
+    if not matched:
+        return lease_error_payload("LEASE_SCOPE_MISMATCH", f"Job {raw_jid!r} is outside this chat's scoped lease.")
+    return compact_payload_to_wire_budget(scrub_nxl_tokens({
+        "ok": True, "action": "status", "job_id": clean_jid, "job_metadata": matched[0],
+        "background_api_jobs": matched, "assistant_guidance": f"Background API job status retrieved below. {REPLY_PROMPT_GUIDANCE}",
+    }), serializer=_compact_json)
 
 
 def _handle_job_status_or_tail(
@@ -209,10 +243,20 @@ def _handle_job_status_or_tail(
 ) -> str:
     if action_clean == "stop" and str(lease.get("scope") or "read_only") != "read_handoff":
         return lease_error_payload("LEASE_SCOPE_DENIED", f"Action '{action_clean}' requires a 'read_handoff' scope lease.")
-    if action_clean not in ("", "status", "job_status", "check", "tail", "stop"):
+    if action_clean not in ("", "status", "job_status", "check", "tail", "stop", "list"):
         return json.dumps({"ok": False, "status": "UNSUPPORTED_ACTION", "error": f"Unsupported action '{action_clean}'."}, indent=2)
     bg_dir = _eff_bg()
-    err_json, conv_id, job_file, job_data, safe_job_id = resolve_job_for_lease(job_id.strip(), lease, bg_dir)
+    if action_clean == "list":
+        return compact_payload_to_wire_budget(scrub_nxl_tokens({
+            "ok": True, "action": "list",
+            "background_api_jobs": _scoped_bg_api_jobs(bg_dir, lease, limit=max(5, min(tail_lines, 50)), job_id=job_id, compact=True),
+            "assistant_guidance": f"Background API jobs retrieved below. {REPLY_PROMPT_GUIDANCE}",
+        }), serializer=_compact_json)
+    raw_jid = job_id.strip()
+    if action_clean in ("", "status", "job_status", "check") and raw_jid:
+        if (api_resp := _resolve_bg_api_status(raw_jid, bg_dir, lease)) is not None:
+            return api_resp
+    err_json, conv_id, job_file, job_data, safe_job_id = resolve_job_for_lease(raw_jid, lease, bg_dir)
     if err_json is not None:
         return err_json
     if not conv_id:
@@ -220,11 +264,8 @@ def _handle_job_status_or_tail(
     db_info: dict[str, Any] = {}
     if AGY_DB_FILE.is_file():
         try:
-            con = sqlite3.connect(f"file:{AGY_DB_FILE}?mode=ro", uri=True)
-            try:
+            with sqlite3.connect(f"file:{AGY_DB_FILE}?mode=ro", uri=True) as con:
                 row = con.execute("SELECT title, status, step_count, last_modified_time, not_fully_idle, killed FROM conversation_summaries WHERE conversation_id = ?", (conv_id,)).fetchone()
-            finally:
-                con.close()
             if row:
                 db_info = {"title": row[0], "status": row[1], "step_count": row[2], "last_modified": row[3], "not_fully_idle": bool(row[4]), "killed": bool(row[5])}
         except Exception:
@@ -233,12 +274,10 @@ def _handle_job_status_or_tail(
     raw_lines: list[str] = []
     if transcript_file.is_file():
         try:
-            all_lines = [l for l in transcript_file.read_text(encoding="utf-8", errors="replace").splitlines() if l.strip()]
-            raw_lines = all_lines[-max(1, min(tail_lines, 60)):]
+            raw_lines = [l for l in transcript_file.read_text(encoding="utf-8", errors="replace").splitlines() if l.strip()][-max(1, min(tail_lines, 60)):]
         except Exception:
             pass
-    parsed_tail = [_summarize_jsonl_line(l) for l in raw_lines]
-    pending_app = extract_pending_approval(transcript_file)
+    parsed_tail, pending_app = [_summarize_jsonl_line(l) for l in raw_lines], extract_pending_approval(transcript_file)
     if action_clean == "tail":
         return compact_payload_to_wire_budget(scrub_nxl_tokens({
             "ok": True, "conversation_id": conv_id, "job_id": safe_job_id,
@@ -260,6 +299,7 @@ def _handle_job_status_or_tail(
         "job_metadata": job_data, "db_info": db_info, "pending_approval": pending_app,
         "has_gui_lock": (AGY_PRESENCE_DIR / f"{conv_id}.lock").is_file(),
         "recent_events_count": len(parsed_tail), "recent_sample": parsed_tail[-4:] if parsed_tail else [],
+        "background_api_jobs": _scoped_bg_api_jobs(bg_dir, lease, limit=10, compact=True),
     }), serializer=_compact_json)
 
 
@@ -267,27 +307,25 @@ def _handle_job_status_or_tail(
 def manage_background_run(
     action: str = "status", job_id: str = "", tail_lines: int = 40, period: str = "last_90d",
     style: str = "default", client_product: str = "", client_tokens_reported: int = 0,
+    task_kind: str = "", model: str = "hydrogen", prompt: str = "", notes: str = "",
+    workspace_path: str = "", target_files: list[str] | str = "", run_async: bool = True,
     lease_token: str = "", spoken_passphrase: str = "",
 ) -> str:
-    """Read quota, heatmaps, telemetry, models, or jobs."""
-    ok, err_json, lease = require_mcp_lease(
-        lease_token=lease_token, spoken_passphrase=spoken_passphrase, bg_dir=_eff_bg(), touch=True,
-    )
+    """Read stats, models, jobs, or API run."""
+    ok, err_json, lease = require_mcp_lease(lease_token=lease_token, spoken_passphrase=spoken_passphrase, bg_dir=_eff_bg(), touch=True)
     if not ok or not lease:
         return err_json or lease_required_json()
     action_clean, style_clean = action.strip().lower(), (style or "default").strip().lower()
     bg_dir, lease_pid = _eff_bg(), str(lease.get("project_id") or "")
+    if action_clean in ("api_run", "background_api_run"):
+        return _handle_api_run_action(lease=lease, bg_dir=bg_dir, task_kind=task_kind, model=model, prompt=prompt, notes=notes, workspace_path=workspace_path, target_files=target_files, run_async=run_async, style_clean=style_clean)
     if action_clean in ("models", "model_status", "models_status"):
         return _dispatch_models_action(style_clean)
     if action_clean in ("sessions", "session_status", "session_tree", "tree"):
-        lease_pname = str(lease.get("project_name") or "")
-        raw_jid = job_id.strip()
+        lease_pname, raw_jid = str(lease.get("project_name") or ""), job_id.strip()
         if raw_jid and raw_jid.lower() != "latest" and not canonical_project_matches(raw_jid, lease_pid, lease_pname):
             return lease_error_payload("LEASE_SCOPE_MISMATCH", f"Project filter {raw_jid!r} does not match leased project {lease_pname or lease_pid!r}.")
-        tree_bundle = scope_tree_bundle(
-            build_project_session_tree(active_only=(style_clean == "active"), project_filter=lease_pid, limit=max(5, min(tail_lines, 40)), bg_dir=bg_dir),
-            lease_pid,
-        )
+        tree_bundle = scope_tree_bundle(build_project_session_tree(active_only=(style_clean == "active"), project_filter=lease_pid, limit=max(5, min(tail_lines, 40)), bg_dir=bg_dir), lease_pid)
         return compact_payload_to_wire_budget(scrub_nxl_tokens({
             "ok": True, "action": action_clean,
             "assistant_guidance": f"Display ascii_tree verbatim inside a fenced ```text code block first so the user can copy untruncated session_id and workspace values. Sequential read-only follow-up calls are permitted (one call at a time, never in parallel). {REPLY_PROMPT_GUIDANCE}",
@@ -304,15 +342,7 @@ def manage_background_run(
         }), serializer=_compact_json)
     if action_clean in ("stats", "dashboard", "quota", "heatmap"):
         bundle = build_nexus_stats_bundle(data_dir=AGY_DATA_DIR, brain_dir=AGY_BRAIN_DIR, db_file=AGY_DB_FILE, config_dir=AGY_CONFIG_DIR, bg_dir=bg_dir, period=period, style=style, project_id=lease_pid)
-        drop_keys = {
-            "heatmap_series", "velocity_series", "model_series", "workspace_series", "subagent_series",
-            "project_hierarchy", "project_sessions_series", "project_scope", "ascii_mobile_dashboard",
-            "ascii_report_default", "ascii_report_quick", "ascii_report_rich", "summary",
-            "project_session_tree", "hourly_whiskers", "all_workspaces", "top_workspaces",
-            "subagent_role_breakdown", "subagent_list", "wire_telemetry", "code_health",
-            "routing_telemetry", "backup_321", "gemini_api_budget", "run_advisor", "pool_split_recent",
-            "error_summary", "rework_summary",
-        }
+        drop_keys = {"heatmap_series", "velocity_series", "model_series", "workspace_series", "subagent_series", "project_hierarchy", "project_sessions_series", "project_scope", "ascii_mobile_dashboard", "ascii_report_default", "ascii_report_quick", "ascii_report_rich", "summary", "project_session_tree", "hourly_whiskers", "all_workspaces", "top_workspaces", "subagent_role_breakdown", "subagent_list", "wire_telemetry", "code_health", "routing_telemetry", "backup_321", "gemini_api_budget", "run_advisor", "pool_split_recent", "error_summary", "rework_summary"}
         compact_bundle = {k: v for k, v in bundle.items() if k not in drop_keys}
         if "quota_and_pools" in compact_bundle:
             compact_bundle["quota_and_pools"] = _compact_quota_for_mcp(compact_bundle["quota_and_pools"])
@@ -323,6 +353,7 @@ def manage_background_run(
         if isinstance(compact_bundle.get("model_usage_vs_target"), list):
             mvt_keys = ("model_key", "label", "actual_calls", "est_tokens", "est_cost_usd", "actual_pct", "target_pct", "status")
             compact_bundle["model_usage_vs_target"] = [{k: r[k] for k in mvt_keys if k in r} for r in compact_bundle["model_usage_vs_target"] if isinstance(r, dict)]
+        compact_bundle["background_api_jobs"] = _scoped_bg_api_jobs(bg_dir, lease, limit=10, compact=True)
         return compact_payload_to_wire_budget(scrub_nxl_tokens({
             "ok": True, "action": "stats",
             "assistant_guidance": f"Display ascii_mobile_report inside a fenced ```text code block first followed by a concise 3-bullet summary of Google 20x Pool share, Dual-Pool Quota & Resets, and Top Projects. Sequential read-only follow-up calls are permitted (one call at a time, never in parallel). {REPLY_PROMPT_GUIDANCE}",
@@ -400,17 +431,8 @@ def _collect_runtime_model_audit(quota_status: dict[str, Any] | None = None) -> 
     compact_sync = {k: sync.get(k) for k in ("status", "upstream_branch", "checked_at", "bundled_revision", "effective_revision", "upstream_revision", "override_active", "update_available", "local_repo_dirty")}
     sub_adj, unmapped, unmapped_url, mvt = [], [], "", None
     try:
-        b = build_nexus_stats_bundle(
-            brain_dir=AGY_BRAIN_DIR, db_file=AGY_DB_FILE, agy_config_dir=AGY_CONFIG_DIR,
-            bg_dir=bg_dir, data_dir=AGY_DATA_DIR, period="last_30d", include_ascii=False, compact_sessions=True,
-        )
-        for r in (b.get("subagent_list") or [])[:20]:
-            sub_adj.append({
-                "role": r.get("role"), "runs": r.get("runs"), "intended": r.get("intended_model_label"),
-                "actual": r.get("actual_model_label"), "actual_pct": r.get("actual_dominant_pct"),
-                "inherited": r.get("is_inherited"), "diverged": r.get("model_diverged"),
-                "status": r.get("adjudication_status"), "text": r.get("adjudication_text"),
-            })
+        b = build_nexus_stats_bundle(brain_dir=AGY_BRAIN_DIR, db_file=AGY_DB_FILE, agy_config_dir=AGY_CONFIG_DIR, bg_dir=bg_dir, data_dir=AGY_DATA_DIR, period="last_30d", include_ascii=False, compact_sessions=True)
+        sub_adj = [{"role": r.get("role"), "runs": r.get("runs"), "intended": r.get("intended_model_label"), "actual": r.get("actual_model_label"), "actual_pct": r.get("actual_dominant_pct"), "inherited": r.get("is_inherited"), "diverged": r.get("model_diverged"), "status": r.get("adjudication_status"), "text": r.get("adjudication_text")} for r in (b.get("subagent_list") or [])[:20]]
         unmapped, unmapped_url, mvt = (b.get("unmapped_models") or []), str(b.get("unmapped_issue_url") or ""), b.get("model_usage_vs_target")
     except Exception:
         pass
@@ -429,9 +451,7 @@ def list_models_and_agents(
     style_clean = (style or "json").strip().lower()
     if style_clean == "ascii" and not include_skills and not include_rules and not (inspect_name or "").strip():
         return _build_models_ascii_response()
-    ok, err_json, lease = require_mcp_lease(
-        lease_token=lease_token, spoken_passphrase=spoken_passphrase, bg_dir=_eff_bg(), touch=True,
-    )
+    ok, err_json, lease = require_mcp_lease(lease_token=lease_token, spoken_passphrase=spoken_passphrase, bg_dir=_eff_bg(), touch=True)
     if not ok or not lease:
         return err_json or lease_required_json()
     lease_pid, lease_sid = str(lease.get("project_id") or ""), str(lease.get("session_id") or "")
@@ -449,21 +469,13 @@ def list_models_and_agents(
     runtime_audit = _collect_runtime_model_audit(quota_status)
     out_payload: dict[str, Any] = {
         "ok": True, "status": "OK",
-        "assistant_guidance": (
-            "Agents, skills, rules, and model quota inventory retrieved successfully. "
-            "You may synthesize your response directly, or issue a sequential read-only follow-up call (e.g. inspect_name or ask_workspace_readonly with lease_token, one call at a time, up to 4 sequential hops/turn—never in parallel). "
-            + REPLY_PROMPT_GUIDANCE
-        ),
+        "assistant_guidance": "Agents, skills, rules, and model quota inventory retrieved successfully. You may synthesize your response directly, or issue a sequential read-only follow-up call (e.g. inspect_name or ask_workspace_readonly with lease_token, one call at a time, up to 4 sequential hops/turn—never in parallel). " + REPLY_PROMPT_GUIDANCE,
         "active_profile": active_profile, "quota_and_pools": quota_status,
         "customization_scope_policy": CUSTOMIZATION_SCOPE_POLICY, "session_customization_scope": session_scope,
-        "agents_count": len(agents_list), "agents": agents_list,
-        "skills_count": len(skills_list), "skills": skills_list,
+        "agents_count": len(agents_list), "agents": agents_list, "skills_count": len(skills_list), "skills": skills_list,
         "plugin_skill_bundles": plugin_bundles, "rules_inventory": rules_inv,
         "configured_mcp_servers": _get_configured_mcp_servers(), "project_hygiene_standards": MODULAR_HYGIENE_STANDARDS,
-        "context_window_config": {
-            "ttl_seconds": TTL_SECONDS, "max_file_chars": MAX_FILE_CHARS, "max_total_file_chars": MAX_TOTAL_FILE_CHARS,
-            "max_files_per_call": MAX_FILES_PER_CALL, "max_diff_chars": MAX_DIFF_CHARS, "max_transcript_turns": MAX_TRANSCRIPT_TURNS,
-        },
+        "context_window_config": {"ttl_seconds": TTL_SECONDS, "max_file_chars": MAX_FILE_CHARS, "max_total_file_chars": MAX_TOTAL_FILE_CHARS, "max_files_per_call": MAX_FILES_PER_CALL, "max_diff_chars": MAX_DIFF_CHARS, "max_transcript_turns": MAX_TRANSCRIPT_TURNS},
         "language_server": _discover_host_bridge_summary(), **runtime_audit,
     }
     if inspected_item:

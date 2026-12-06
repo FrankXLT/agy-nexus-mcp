@@ -366,7 +366,7 @@ def _iso_from_ts(ts_val: float) -> str:
 
 
 def _demo_msg(spec: dict[str, Any], projects: dict[str, dict[str, Any]], now_ts: float) -> dict[str, Any]:
-    """Expand a concise demo note specification into a full unlocked Relay Room message."""
+    """Expand a concise demo note specification into a full unlocked Project Note message."""
     sender = projects[spec["sender"]]
     targets = [projects[s] for s in spec["targets"]]
     details: dict[str, list[dict[str, str]]] = {k: [] for k in ("read", "accepted", "replied", "skipped", "unseen")}
@@ -398,10 +398,10 @@ def _demo_msg(spec: dict[str, Any], projects: dict[str, dict[str, Any]], now_ts:
 
 
 def build_demo_relay_snapshot(version: str = "") -> dict[str, Any]:
-    """Return a synthetic, depersonalized Relay Room bundle matching unlocked /web/api/relay."""
+    """Return a synthetic, depersonalized Overwatch Note bundle matching unlocked /web/api/workspace-notes."""
     now_ts = float(int(time.time()))
     catalog = [
-        ("demo-proj-agy-nexus-mcp", "AGY Nexus MCP", "agy-nexus-mcp", True, "Hardening cross-repo relay tools", "Publish mobile drawer polish"),
+        ("demo-proj-agy-nexus-mcp", "AGY Nexus MCP", "agy-nexus-mcp", True, "Hardening cross-repo project note tools", "Publish mobile drawer polish"),
         ("demo-proj-quiet-ui-skills", "Quiet UI Skills", "quiet-ui-skills", True, "Refining monochrome card spacing", "Audit accessible focus rings"),
         ("demo-proj-oaw-platform", "OAW Platform", "oaw-platform", True, "Aligning top navigation search bar", "Verify worker cache headers"),
         ("demo-proj-oaw-learn", "OAW Learn", "oaw-learn", True, "Updating lesson card typography", "Adopt shared search modal"),
@@ -428,7 +428,7 @@ def build_demo_relay_snapshot(version: str = "") -> dict[str, Any]:
             "targets": ["gemini"], "age_s": 3600, "age": "1h ago", "is_gemini_request": True,
             "prose": "Need an architectural review on whether share actions without navigator share support should copy the card link silently or open an inline toast.",
             "nugget": "const canShare = typeof navigator.share === 'function';",
-            "refs": [{"repo_commit": "agy-nexus-mcp@4f5e6a7", "path_span": "web/v9/v9_relay.js#L45-L68", "session_id": "demo-sess-06"}],
+            "refs": [{"repo_commit": "agy-nexus-mcp@4f5e6a7", "path_span": "web/v9/v9_workspace_notes.js#L45-L68", "session_id": "demo-sess-06"}],
             "receipts": {"gemini": ("unseen", 3600)},
         },
         {

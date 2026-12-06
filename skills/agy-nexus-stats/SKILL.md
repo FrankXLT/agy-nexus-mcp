@@ -1,9 +1,9 @@
 ---
 name: agy-nexus-stats
-description: Render live Dual-Pool Quota & Resets, Gemini API Budget, Run Advisor Launch Card, Daily Activity Heatmaps, Model & Connection Errors, and Clean-Seam guidance for Gemini Mobile and Gemini Web. Activate whenever the user asks for "latest stats", "quota status", "activity heatmap", or "telemetry".
+description: Render live Dual-Pool Quota & Resets, Gemini API Budget, Run Advisor 4-line Data-Only Launch Card, Daily Activity Heatmaps, Model & Connection Errors, and Session Rollover guidance for Gemini Mobile and Gemini Web. Activate whenever the user asks for "latest stats", "quota status", "activity heatmap", or "telemetry".
 ---
 
-# `agy-nexus-stats` — Telemetry, Run Advisor & Clean-Seam Guidance Skill
+# `agy-nexus-stats` — Telemetry, Run Advisor & Session Rollover Guidance Skill
 
 Whenever the user asks for their **latest stats**, **Quota & Resets**, **Gemini API Budget**, **daily activity heatmap**, **error telemetry**, or **Run Advisor**:
 
@@ -21,11 +21,11 @@ Whenever the user asks for their **latest stats**, **Quota & Resets**, **Gemini 
 ## 2. Output Format & Three-Pool Metrics
 1. Place `ascii_mobile_report` verbatim inside a fenced ```` ```text ```` block at the top of your reply.
 2. Summarize in 3 concise bullets:
-   - **Gemini IDE Pool** (`5h` & `7d` `% left` + resets) vs **Partner IDE Pool** (`5h` & `7d` `% left` + resets) and **Gemini API Budget** (`$5` / `$20` / `$70` windows or `Not Configured`),
-   - Active Days, Token Volume, and **Clean-Seam Rollover** status (`220` steps before a Big Build / `300` before any new Wave on clean repos),
+   - **Gemini IDE Pool** (`5h` & `7d` `% left` + resets) vs **Partner IDE Pool** (`5h` & `7d` `% left` + resets) and **Gemini API Budget** (`5h` `$5` / `7d` `$20` windows or `Not Configured`),
+   - Active Days, Token Volume, and **Session Rollover** status (`220` steps before a Big Build / `300` before any new Wave on clean repos),
    - Top Projects & point users to `/web` for live **Caliper share bars**, `prev_5h`/`prev_7d` comparison markers, and **Model & Connection Errors**.
 
-## 3. Verbatim Four-Step Emoji Launch Card & Three-Button Action Bar (`send_handoff_and_resume`)
-1. **Default Repo-Prefixed Staging (`resume_headless=False`)**: Stage handoffs with explicit `workflow_ids`, `workflow_delta`, and optional `wave_label` (e.g., `"Wave 1 of 2"`). Keep your confirmation sentence short and render the returned **`launch_card` verbatim** — preserving `🧭\u2003` + `1️⃣\u2003`..`4️⃣\u2003` Unicode em-spaces, indented sub-bullets, separate **Partner IDE Pool** / **Gemini IDE Pool** bullets, **Environment `Local`** default on `develop` (`New Worktree` → switch branch from `main` to `develop`), and the fenced ```` ```text ```` `Run handoff <handoff_id>` Copy block.
+## 3. Verbatim 4-Line Data-Only Launch Card & Three-Button Action Bar (`send_handoff_and_resume`)
+1. **Default Repo-Prefixed Staging (`resume_headless=False`)**: Stage handoffs with explicit `workflow_ids`, `workflow_delta`, and optional `wave_label` (e.g., `"Wave 1 of 2"`). Keep your confirmation sentence short and render the returned **`launch_card` verbatim** — preserving the 4-line **Data-Only Launch Card** (`**Session & Branch:**`, `**Model & Mode:**`, `**Quota Pools:**`, `**Prompt:**` with `` `Run handoff <handoff_id>` ``), keeping `Keep Worktree OFF` on `develop` by default (switching from `main` to `develop` if `New Worktree ON`), and reporting any MCP schema footprints strictly in `bytes / KB`.
 2. **Zero Scare Prompts & Three-Button Action Bar**: Never emit legacy headless override confirmation hurdles. Finish with `suggested_actions.followup_xml` providing all three `<= 36`-char chips: **`Check In After IDE Run`**, **`Remote Launch (Uses Gemini Pool)`** or **`Remote Launch (Uses Gemini API)`** (remote launch via `Agy Launcher` or `Start Background API Run`; the label names the pool it spends), and **`Revoke Chat Lease`** (per-chat `nxl_` lease revocation via `lock_bridge(lease_token=...)`, replacing legacy Deadbolt).
-3. **Clean-Seam Session Retirement**: When starting a fresh chat for a finished clean session, pass `create_new_session=True`, `retire_session=True`, and the prior `session_identifier` so Nexus Server writes `RETIRED.json` automatically.
+3. **Clean Session Retirement**: When starting a fresh chat for a finished clean session, pass `create_new_session=True`, `retire_session=True`, and the prior `session_identifier` so Nexus Server writes `RETIRED.json` automatically.

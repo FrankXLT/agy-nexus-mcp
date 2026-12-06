@@ -15,24 +15,17 @@
   const isDeferredHost = (el) => Boolean(el && typeof el.closest === "function" && el.closest('[data-v9-below-fold="1"]'));
   const isLiveAuth = (st = V9.state) => V9.isLiveAuthenticated?.() ?? Boolean(st && !st.demoMode && (st.sessionUnlocked || st.passphrase));
 
-  function clearWatcher(map, id) {
-    const unsub = map.get(id);
-    if (typeof unsub === "function") unsub();
-    map.delete(id);
-  }
+  function clearWatcher(map, id) { const u = map.get(id); if (typeof u === "function") u(); map.delete(id); }
 
   function disposeChartEntry(id) {
-    const existing = chartMap.get(id);
-    if (existing && !existing.isDisposed()) existing.dispose();
-    chartMap.delete(id);
-    clearWatcher(resizeMap, id);
+    const ex = chartMap.get(id);
+    if (ex && !ex.isDisposed()) ex.dispose();
+    chartMap.delete(id); clearWatcher(resizeMap, id);
   }
 
   function measureSizeDelta(host, chart) {
-    const w = Math.round(host.clientWidth || 0);
-    const h = Math.round(host.clientHeight || 0);
-    const cw = chart && chart.getWidth ? Math.round(chart.getWidth() || 0) : 0;
-    const ch = chart && chart.getHeight ? Math.round(chart.getHeight() || 0) : 0;
+    const w = Math.round(host.clientWidth || 0), h = Math.round(host.clientHeight || 0);
+    const cw = chart?.getWidth ? Math.round(chart.getWidth() || 0) : 0, ch = chart?.getHeight ? Math.round(chart.getHeight() || 0) : 0;
     return { w, h, mismatch: cw <= 0 || ch <= 0 || Math.abs(cw - w) > 1 || Math.abs(ch - h) > 1 };
   }
 
@@ -44,10 +37,7 @@
 
   function scheduleLayoutSync() {
     if (layoutSyncRaf) return;
-    layoutSyncRaf = requestAnimationFrame(() => {
-      layoutSyncRaf = 0;
-      if (V9.state.bundle) syncChartsOnLayout(V9.state.bundle);
-    });
+    layoutSyncRaf = requestAnimationFrame(() => { layoutSyncRaf = 0; if (V9.state.bundle) syncChartsOnLayout(V9.state.bundle); });
   }
 
   function bindHostWatcher(map, id, host, handler) {
@@ -56,17 +46,13 @@
     const ro = typeof window.ResizeObserver === "function" ? new window.ResizeObserver(handler) : null;
     if (ro) ro.observe(host);
     window.addEventListener("resize", handler);
-    map.set(id, () => {
-      if (ro) ro.disconnect();
-      window.removeEventListener("resize", handler);
-    });
+    map.set(id, () => { if (ro) ro.disconnect(); window.removeEventListener("resize", handler); });
   }
 
   function watchUntilVisible(id, host) {
     bindHostWatcher(pendingMap, id, host, () => {
       if (host.isConnected === false || !isHostMeasurable(host)) return;
-      clearWatcher(pendingMap, id);
-      scheduleLayoutSync();
+      clearWatcher(pendingMap, id); scheduleLayoutSync();
     });
   }
 
@@ -125,9 +111,26 @@
     const parts = String(dayIso || "").split("-").map(Number);
     if (parts.length !== 3 || !Number.isFinite(parts[0])) return dayIso;
     const dt = new Date(Date.UTC(parts[0], parts[1] - 1, parts[2]));
-    const shift = (dt.getUTCDay() + 6) % 7;
-    dt.setUTCDate(dt.getUTCDate() - shift);
+    dt.setUTCDate(dt.getUTCDate() - ((dt.getUTCDay() + 6) % 7));
     return dt.toISOString().slice(0, 10);
+  }
+
+  function trimLeadingTrailingZeroBins(dates, layersObj, keys) {
+    const kList = Array.isArray(keys) ? keys : [], n = Array.isArray(dates) ? dates.length : 0;
+    let first = -1, last = -1;
+    for (let i = 0; i < n; i += 1) {
+      let sum = 0;
+      for (let j = 0; j < kList.length; j += 1) { const v = Number(layersObj?.[kList[j]]?.[i] || 0); if (Number.isFinite(v)) sum += v; }
+      if (sum > 0) { if (first === -1) first = i; last = i; }
+    }
+    if (first === -1) {
+      const empty = {};
+      kList.forEach((k) => { empty[k] = []; });
+      return { dates: [], layers: empty };
+    }
+    const sliced = {};
+    kList.forEach((k) => { sliced[k] = Array.isArray(layersObj?.[k]) ? layersObj[k].slice(first, last + 1) : []; });
+    return { dates: dates.slice(first, last + 1), layers: sliced };
   }
 
   function binSeriesForDisplay(rawDates, layersObj, keys) {
@@ -145,14 +148,24 @@
       if (bi === undefined) { bi = outDates.length; bucketIdx.set(bKey, bi); outDates.push(bKey); (keys || []).forEach((k) => outLayers[k].push(0)); }
       (keys || []).forEach((k) => { const arr = layersObj && layersObj[k]; if (Array.isArray(arr)) outLayers[k][bi] += Number(arr[idx] || 0); });
     });
-    return { dates: outDates, layers: outLayers, binNote: useWeeks ? "weekly" : "daily" };
+    const trimmed = trimLeadingTrailingZeroBins(outDates, outLayers, keys);
+    return { dates: trimmed.dates, layers: trimmed.layers, binNote: useWeeks ? "weekly" : "daily" };
   }
 
-  function formatShortDateLabel(raw) {
-    const s = String(raw || "");
-    if (/^\d{4}-\d{2}-\d{2} \d{2}:\d{2}$/.test(s)) return s.slice(5, 13);
-    if (/^\d{4}-\d{2}-\d{2}$/.test(s)) return s.slice(5);
-    return s;
+  const shortenDisplayDate = (s) => String(s || "").replace(/^(\d{4})-(\d{2}-\d{2})(?=$|\s)/, "$2").replace(/^([A-Za-z]{3}\s+\d{1,2}),\s+\d{4}(?=$|\s)/, "$1").replace(/^(\d{1,2}\s+[A-Za-z]{3})\s+\d{4}(?=$|\s)/, "$1");
+  function formatShortDateLabel(raw, shortAxis = true) {
+    const s = String(raw || ""), isHr = /^\d{4}-\d{2}-\d{2} \d{2}:\d{2}$/.test(s), isDay = /^\d{4}-\d{2}-\d{2}$/.test(s);
+    if (!isHr && !isDay) return s;
+    if (typeof V9.fmtDate === "function") {
+      const dStr = String(V9.fmtDate(s.slice(0, 10)) || "").trim();
+      if (dStr) {
+        const dOut = shortAxis ? shortenDisplayDate(dStr) : dStr;
+        if (!isHr) return dOut;
+        const cStr = typeof V9.fmtClock === "function" ? (V9.fmtClock(`${s.slice(0, 10)}T${s.slice(11, 16)}:00`) || s.slice(11, 16)) : s.slice(11, 13);
+        return `${dOut} ${cStr}`.trim();
+      }
+    }
+    return isHr ? s.slice(5, 13) : s.slice(5);
   }
 
   function buildStackedSeriesList(keys, layersObj, labelsMap, colorsMap, soloKey, tokens) {
@@ -168,21 +181,14 @@
   }
 
   function makeStackedBarOption(dates, seriesList, unitLabel, t, widthPx) {
-    const formatted = dates.map(formatShortDateLabel), axisFont = readCss("--font-mono", "monospace"), isCost = unitLabel === "USD";
-    const fmtVal = (v) => (isCost ? (V9.fmtUsd ? V9.fmtUsd(v) : `$${Number(v || 0).toFixed(2)}`) : (V9.fmtNum ? V9.fmtNum(v) : String(Math.round(Number(v || 0)))));
+    const formatted = dates.map((d) => formatShortDateLabel(d, false)), axisFont = readCss("--font-mono", "monospace"), isCost = unitLabel === "USD";
+    const fmtVal = (v) => (isCost ? (typeof V9.fmtUsd === "function" ? V9.fmtUsd(v) : `$${Number(v || 0).toFixed(2)}`) : (typeof V9.fmtNum === "function" ? V9.fmtNum(v) : String(Math.round(Number(v || 0)))));
     return {
       animation: false, backgroundColor: "transparent",
-      tooltip: {
-        trigger: "axis", renderMode: "richText", axisPointer: { type: "shadow" }, confine: true,
-        backgroundColor: t.elev, borderColor: t.spine, borderWidth: 1, valueFormatter: fmtVal,
-        textStyle: { color: t.text, fontSize: 12, fontFamily: axisFont },
-      },
+      tooltip: { trigger: "axis", renderMode: "richText", axisPointer: { type: "shadow" }, confine: true, backgroundColor: t.elev, borderColor: t.spine, borderWidth: 1, valueFormatter: fmtVal, textStyle: { color: t.text, fontSize: 12, fontFamily: axisFont } },
       legend: { show: false },
       grid: { left: 52, right: 16, top: 32, bottom: 28, containLabel: false },
-      xAxis: {
-        type: "category", data: formatted, axisLine: { lineStyle: { color: t.spine } }, axisTick: { show: false },
-        axisLabel: { color: t.muted, fontSize: 11, fontFamily: axisFont, hideOverlap: true, interval: widthPx < 440 ? Math.max(1, Math.floor(formatted.length / 4)) : "auto" },
-      },
+      xAxis: { type: "category", data: formatted, axisLine: { lineStyle: { color: t.spine } }, axisTick: { show: false }, axisLabel: { color: t.muted, fontSize: 11, fontFamily: axisFont, hideOverlap: true, interval: widthPx < 440 ? Math.max(1, Math.floor(formatted.length / 4)) : "auto", formatter: shortenDisplayDate } },
       yAxis: {
         type: "value", name: unitLabel, nameLocation: "end", nameGap: 12, nameTextStyle: { color: t.muted, fontSize: 11, fontFamily: axisFont },
         splitNumber: 4, axisLine: { show: false }, axisLabel: { color: t.muted, fontSize: 11, fontFamily: axisFont, margin: 8, formatter: fmtVal },
@@ -487,5 +493,5 @@
 
   window.addEventListener?.("v9-palette-changed", () => { if (V9.state?.bundle && (!V9.state.surfaceView || V9.state.surfaceView === "analytics")) scheduleRealign(); });
 
-  V9.Charts = { renderAllCharts, renderModelChart, renderWireChart, syncChartsOnLayout, disposeAll, scheduleRealign, highlightSeries, readThemeTokens, extractExplicitBins };
+  V9.Charts = { renderAllCharts, renderModelChart, renderWireChart, syncChartsOnLayout, disposeAll, scheduleRealign, highlightSeries, readThemeTokens, extractExplicitBins, binSeriesForDisplay, trimLeadingTrailingZeroBins, buildPrimaryDailyOptions, formatShortDateLabel };
 })();

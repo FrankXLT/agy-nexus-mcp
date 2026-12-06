@@ -26,6 +26,7 @@ if str(SRC_DIR) not in sys.path:
     sys.path.insert(0, str(SRC_DIR))
 
 from agy_nexus.cost_ledger import is_lagging_carbon_public_rate  # noqa: E402
+from agy_nexus.gemini_key import read_gemini_api_key  # noqa: E402
 from agy_nexus.ls_quota_probe import probe_or_read_quota_snapshot  # noqa: E402
 from agy_nexus.model_drift import is_sunset_identifier as is_sunset_identifier  # noqa: E402
 from agy_nexus.model_pricing import (  # noqa: E402
@@ -111,7 +112,7 @@ def _check_local_language_server(
 
 
 def _check_gemini_api(cat: dict[str, Any], today_iso: str | None = None) -> tuple[dict[str, Any], list[dict[str, str]]]:
-    key = os.getenv("GEMINI_API_KEY", "").strip()
+    key = read_gemini_api_key()
     if not key:
         return {"status": "SKIPPED_NO_API_KEY"}, []
     ok, data, err = _http_get_json(

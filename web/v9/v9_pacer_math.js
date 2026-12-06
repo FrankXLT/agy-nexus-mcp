@@ -293,8 +293,17 @@
     const elPct = activePts.length ? activePts[activePts.length - 1][0] : clampPct(bkt.elapsed_pct ?? 0);
     const isEmpty = activePts.length === 0 && rawRem === null, rawPace = numOrNull(bkt.active_pace_pct_per_day);
     const periodAvg = numOrNull(bkt.period_avg_pace_pct_per_day);
-    const closedPaces = Array.isArray(bkt.closed_cycles) ? bkt.closed_cycles.map((c) => numOrNull(c?.active_pace_pct_per_day)).filter((v) => v !== null && v > 0.05) : [];
-    const histPace = periodAvg !== null ? (periodAvg > 0.05 ? periodAvg : null) : (closedPaces.length ? closedPaces.reduce((a, b) => a + b, 0) / closedPaces.length : null);
+    let closedWeightedSum = 0, closedWeightTotal = 0;
+    if (periodAvg === null && Array.isArray(bkt.closed_cycles)) {
+      for (const c of bkt.closed_cycles) {
+        const cp = numOrNull(c?.active_pace_pct_per_day);
+        if (cp === null || cp <= 0.05) continue;
+        const rawDur = numOrNull(c?.closed_elapsed_hours);
+        const w = rawDur === null ? 1 : (rawDur > 0 ? rawDur : 0);
+        if (w > 0) { closedWeightedSum += cp * w; closedWeightTotal += w; }
+      }
+    }
+    const histPace = periodAvg !== null ? (periodAvg > 0.05 ? periodAvg : null) : (closedWeightTotal > 0 ? closedWeightedSum / closedWeightTotal : null);
     const pace = histPace !== null ? histPace : (rawPace !== null && rawPace > 0.05 ? rawPace : null);
     const avgPts = buildAvgCurvePts(pace, winHours);
     const proj = activePts.length ? projectCurveTail(activePts, pace, winHours, { trailingPacePctPerDay: numOrNull(bkt.trailing_pace_pct_per_day) }) : { projPts: [], expPct: null, exhaustX: null, exhaustHours: null };
@@ -314,15 +323,15 @@
     return days >= 1 ? `0% in ${days}d ${hr % 24}h` : (hr >= 1 ? `0% in ${hr}h ${min}m` : `0% in ${totMin}m`);
   }
 
-  /** Format projected Steps / Tokens / $ Cost header value. */
+  /** Format recorded Steps / Tokens / $ Cost header value (no future extrapolation). */
   function fmtMetricValue(val, metric) {
-    const n = Number.isFinite(Number(val)) ? Math.max(0, Number(val)) : 0, pfx = n > 0 ? "~" : "";
-    if (metric === "cost") return `${pfx}${V9.fmtUsd ? V9.fmtUsd(n) : `$${n.toFixed(2)}`}`;
+    const n = Number.isFinite(Number(val)) ? Math.max(0, Number(val)) : 0;
+    if (metric === "cost") return V9.fmtUsd ? V9.fmtUsd(n) : `$${n.toFixed(2)}`;
     const numStr = V9.fmtNum ? V9.fmtNum(Math.round(n)) : Math.round(n).toLocaleString("en-US");
-    return `${pfx}${numStr} ${metric === "tokens" ? "tok" : "steps"}`;
+    return `${numStr} ${metric === "tokens" ? "tok" : "steps"}`;
   }
 
-  /** Compute exhaustion-capped window projection summary for header chips and chart series. */
+  /** Compute window summary and recorded burn metrics for header chips and chart series. */
   function computeWindowProjection(winKey, pacerDoc, bundle, metric, poolFilter) {
     const normWin = normalizeWindowFilter(winKey) === "7d" ? "7d" : "5h", filter = normalizePoolFilter(poolFilter);
     const mKey = metric === "cost" ? "cost" : (metric === "tokens" ? "tokens" : "steps");
@@ -334,29 +343,28 @@
     const ex = cands.filter((m) => m.exhaustHours !== null).sort((a, b) => a.exhaustHours - b.exhaustHours);
     const expPct = cands.length ? cands[0].expPct : (((filter.google && gM.state === "STANDBY") || (filter.partner && pM.state === "STANDBY")) ? 100 : null);
     const exhaustHours = ex.length ? ex[0].exhaustHours : null;
+    const filteredMods = [filter.google ? gM : null, filter.partner ? pM : null, filter.api ? aM : null].filter((m) => m && m.state !== "EMPTY" && m.state !== "UNCONFIGURED");
+    const activeFiltered = filteredMods.filter((m) => m.state !== "STANDBY");
+    const activeNonIdle = activeFiltered.filter((m) => !(m.poolKey === "api" && (m.curRem ?? 100) >= 99.95 && !m.resetTime));
+    const resetMod = cands.find((m) => m.resetTime) || activeFiltered.find((m) => m.resetTime) || null;
+    const curRem = cands.length
+      ? Math.min(...cands.map((m) => (m.curRem !== null && m.curRem !== undefined ? m.curRem : 100)))
+      : (activeFiltered.length
+        ? Math.min(...activeFiltered.map((m) => (m.curRem !== null && m.curRem !== undefined ? m.curRem : 100)))
+        : (filteredMods.some((m) => m.state === "STANDBY") ? 100 : null));
     const pools = bundle?.quota_and_pools?.pools || {}, burnField = normWin === "7d" ? "burn_7d" : "burn_5h", prop = mKey === "cost" ? "cost_usd" : (mKey === "tokens" ? "tokens" : "steps");
-    let curVal = 0, projVal = 0;
-    [[filter.google, pools.google?.[burnField], gM], [filter.partner, pools.claude?.[burnField], pM]].forEach(([on, burn, mod]) => {
+    let curVal = 0;
+    [[filter.google, pools.google?.[burnField]], [filter.partner, pools.claude?.[burnField]]].forEach(([on, burn]) => {
       if (!on || !burn) return;
-      const v = Math.max(0, numOrNull(burn[prop]) ?? 0), hasAct = Boolean(mod.activePts && mod.activePts.length);
-      const curX = hasAct ? mod.activePts[mod.activePts.length - 1][0] : (mod.elapsedPct ?? 0);
-      const curY = mod.curRem !== null && mod.curRem !== undefined ? mod.curRem : (hasAct ? mod.activePts[mod.activePts.length - 1][1] : 100);
-      let projAdd = 0;
-      if (v > 0 && mod.expPct !== null && mod.expPct !== undefined && mod.state !== "STANDBY" && mod.state !== "EMPTY") {
-        const burnedPct = hasAct ? Math.max(0, mod.activePts[0][1] - curY) : 0;
-        if (burnedPct >= 0.25) projAdd = v * (Math.max(0, curY - mod.expPct) / burnedPct);
-        else if (mod.expPct < curY) projAdd = v * (Math.max(0, (mod.exhaustX ?? 100) - curX) / Math.max(5, curX));
-      }
-      curVal += v; projVal += v + projAdd;
+      curVal += Math.max(0, numOrNull(burn[prop]) ?? 0);
     });
-    if (filter.api && mKey === "cost" && aM.hasData) {
-      curVal += aM.spentUsd;
-      const simCost = aM.expPct !== null && aM.expPct !== undefined && aM.limitUsd > 0 ? aM.limitUsd * ((100 - aM.expPct) / 100) : aM.spentUsd;
-      projVal += Math.max(aM.spentUsd, Math.min(aM.limitUsd, simCost));
-    }
+    if (filter.api && mKey === "cost" && aM.hasData) curVal += aM.spentUsd;
+    const resetTime = resetMod ? resetMod.resetTime : null;
+    const isStandby = Boolean(!resetTime && curVal === 0 && filteredMods.length > 0 && activeNonIdle.length === 0 && filteredMods.some((m) => m.state === "STANDBY"));
     return {
-      winKey: normWin, expPct, exhaustHours, exhaustInLabel: formatExhaustDuration(exhaustHours), metric: mKey, metricLabel,
-      metricValueFmt: fmtMetricValue(projVal, mKey), currentMetricValue: curVal, projectedMetricValue: projVal,
+      winKey: normWin, curRem, resetTime, hasActiveReset: Boolean(resetTime), isStandby,
+      expPct, exhaustHours, exhaustInLabel: formatExhaustDuration(exhaustHours), metric: mKey, metricLabel,
+      metricValueFmt: fmtMetricValue(curVal, mKey), currentMetricValue: curVal, projectedMetricValue: curVal,
       states: { google: gM.state, partner: pM.state, api: aM.state, earlyRefill: Boolean((filter.google && gM.earlyRefill) || (filter.partner && pM.earlyRefill)), hasActiveData: Boolean((filter.google && gM.hasData) || (filter.partner && pM.hasData) || (filter.api && aM.hasData)) },
       pools: { google: gM, partner: pM, api: aM },
     };

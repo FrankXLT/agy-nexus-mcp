@@ -107,7 +107,7 @@ def test_v494_quota_history_migration_and_400d_retention(tmp_path: Path) -> None
 
 
 def test_v494_period_scoping_and_400d_bridging(tmp_path: Path) -> None:
-    """Verify MTD/QTD/YTD/52w/offset=-1 cycle filtering, slot_1h_models bridging, and idle-window skipping."""
+    """Verify MTD/QTD/YTD/52w/offset=-1 cycle filtering, zero synthetic bridging, and idle-window skipping."""
     eval_ts = datetime(2026, 12, 3, 15, 0, 0, tzinfo=DISPLAY_TZ).timestamp()
 
     def _cyc(cid: str, dt: datetime, pace: float, end_rem: float) -> dict[str, Any]:
@@ -127,9 +127,6 @@ def test_v494_period_scoping_and_400d_bridging(tmp_path: Path) -> None:
         _cyc("dec_zero", datetime(2026, 12, 2, 10, 0, tzinfo=DISPLAY_TZ), 0.0, 100.0),
     ]
     (tmp_path / quota_history.QUOTA_HISTORY_FILENAME).write_text(json.dumps(hist), encoding="utf-8")
-    (tmp_path / "nexus_stats_cache.json").write_text(json.dumps({"conversations": {"c1": {"slot_1h_models": {
-        "2025-12-20T09": {"carbon": 1500}, "2026-02-10T10": {"carbon": 900}, "2026-06-15T14": {"carbon": 300},
-    }}}}), encoding="utf-8")
 
     mtd = quota_history.build_pacer_response(tmp_path, now_ts=eval_ts, timeframe="month", horizon_mode="to_date")
     qtd = quota_history.build_pacer_response(tmp_path, now_ts=eval_ts, timeframe="quarter", horizon_mode="to_date")
@@ -141,13 +138,17 @@ def test_v494_period_scoping_and_400d_bridging(tmp_path: Path) -> None:
     assert [c["cycle_id"] for c in mtd["buckets"]["google_5h"]["closed_cycles"]] == ["dec_cyc", "dec_zero"]
     assert [c["cycle_id"] for c in qtd["buckets"]["google_5h"]["closed_cycles"]] == ["nov_cyc", "dec_cyc", "dec_zero"]
     assert [c["cycle_id"] for c in prev_m["buckets"]["google_5h"]["closed_cycles"]] == ["nov_cyc"]
+    assert not hasattr(quota_pacer_period, "_CONSERVATIVE_PCT_PER_STEP")
+    assert not hasattr(quota_pacer_period, "_bridge_prehistory_paces")
     assert mtd["buckets"]["google_5h"]["active_cycle_count"] == 1
     assert mtd["buckets"]["google_5h"]["period_avg_pace_pct_per_day"] == 120.0
     assert qtd["buckets"]["google_5h"]["period_avg_pace_pct_per_day"] == 150.0
+    assert ytd["buckets"]["google_5h"]["period_avg_pace_pct_per_day"] == 120.0
+    assert w52["buckets"]["google_5h"]["period_avg_pace_pct_per_day"] == 120.0
     assert prev_m["buckets"]["google_5h"]["period_avg_pace_pct_per_day"] == 180.0
-    assert ytd["buckets"]["google_5h"]["bridged_cycles_count"] == 2
-    assert w52["buckets"]["google_5h"]["bridged_cycles_count"] == 3
-    assert len({x["buckets"]["google_5h"]["period_avg_pace_pct_per_day"] for x in (mtd, qtd, ytd, w52, prev_m)}) == 5
+    assert ytd["buckets"]["google_5h"]["bridged_cycles_count"] == 0
+    assert w52["buckets"]["google_5h"]["bridged_cycles_count"] == 0
+    assert {x["buckets"]["google_5h"]["period_avg_pace_pct_per_day"] for x in (mtd, qtd, ytd, w52, prev_m)} == {120.0, 150.0, 180.0}
     assert idle_m["buckets"]["google_5h"]["period_avg_pace_pct_per_day"] is None
     assert idle_m["buckets"]["google_5h"]["bridged_cycles_count"] == 0
 
@@ -337,9 +338,11 @@ const cardHtml = card.innerHTML;
 V9.state.demoMode = true;
 V9.state.timeframe = "month"; const dMonth = DQ.buildDemoPacerPayload({});
 V9.state.timeframe = "year"; const dYear = DQ.buildDemoPacerPayload({});
+const sbPacer = { buckets: { google_5h: { id: "google_5h", pool: "google", window: "5h", cycle_state: "STANDBY", standby: true }, claude_5h: { id: "claude_5h", pool: "claude", window: "5h", cycle_state: "STANDBY", standby: true } }, api: { "5h": { limit_usd: 5, spent_usd: 0, headroom_usd: 5, elapsed_pct: 100, clock_mode: "rolling_fallback", reset_time: null } } };
+const sbProj = PM.computeWindowProjection("5h", sbPacer, { gemini_api_budget: { configured: true, state: "OK", windows: { "5h": sbPacer.api["5h"] } }, quota_and_pools: { pools: { google: {}, claude: {} } } }, "cost", "all");
 console.log(JSON.stringify({
   avgPts, zeroAvgPts: zeroSkipMod.avgPts, exp35, exp36, exp37, idleProj, idleBelow: idleSplit.belowPts, descSplit,
-  dangerIds: optDanger.series.map((s) => s.id),
+  dangerIds: optDanger.series.map((s) => s.id), sbProj: { isStandby: sbProj.isStandby, curRem: sbProj.curRem, resetTime: sbProj.resetTime },
   projSteps: projSteps.projectedMetricValue, projTokens: projTokens.projectedMetricValue, projCost: projCost.projectedMetricValue,
   exhaustX: projSteps.pools.google.exhaustX, apiMod, cardHtml,
   demoMonthPace: dMonth.buckets.google_weekly.period_avg_pace_pct_per_day, demoYearPace: dYear.buckets.google_weekly.period_avg_pace_pct_per_day,
@@ -353,12 +356,13 @@ console.log(JSON.stringify({
     assert res["idleProj"]["expPct"] == 9.8 and res["idleProj"]["projPts"] == [[80, 9.8], [100, 9.8]] and res["idleBelow"] == []
     assert res["descSplit"]["abovePts"] == [[60, 35], [80, 20]] and res["descSplit"]["belowPts"] == [[80, 20], [100, 5]]
     assert "google_5h_proj_danger" in res["dangerIds"] and res["exhaustX"] is not None and res["exhaustX"] < 100
-    assert res["projSteps"] == pytest.approx(1000.0, abs=1.0) and res["projTokens"] == pytest.approx(100000.0, abs=100.0) and res["projCost"] == pytest.approx(5.0, abs=0.05)
+    assert res["projSteps"] == 800 and res["projTokens"] == 80000 and res["projCost"] == 4.0
     assert res["apiMod"]["clockMode"] == "synced_google" and res["apiMod"]["activePts"][-1][0] == 42.5
     assert len(res["apiMod"]["avgPts"]) >= 2 and len(res["apiMod"]["projPts"]) >= 2
     assert "v9-pacer-track" not in res["cardHtml"] and "4w API:" not in res["cardHtml"]
     assert re.search(r"\$5 of \$5 · (?:2h \d+m|1h 5\dm)", res["cardHtml"])
     assert res["demoMonthPace"] > res["demoYearPace"] and res["demoApiMonth"] > res["demoApiYear"]
+    assert res["sbProj"] == {"isStandby": True, "curRem": 100, "resetTime": None}
 
 
 def test_v494_clutter_removal_and_module_line_budgets() -> None:
@@ -453,7 +457,13 @@ def test_v494_wave5a_backend_invariants(tmp_path: Path, monkeypatch: pytest.Monk
             {"ts": t0 + 3600.0, "elapsed_hours": 1.0, "elapsed_pct": 20.0, "remaining_pct": 40.0},
         ],
     }, "5h", t0 + 3600.0, "natural_reset", False)
-    assert closed is not None and closed["points"][0]["elapsed_pct"] == 10.0 and closed["active_pace_pct_per_day"] == 960.0
+    assert closed is not None and closed["opened_by_early_refill"] is True and closed["points"][0]["elapsed_pct"] == 10.0 and closed["active_pace_pct_per_day"] == 960.0
+    er_bg = tmp_path / "er_close_bg"
+    er_bg.mkdir()
+    er_hist = quota_history._empty_history_doc()
+    er_hist["buckets"]["google_5h"]["closed_cycles"] = [closed]
+    (er_bg / quota_history.QUOTA_HISTORY_FILENAME).write_text(json.dumps(er_hist), encoding="utf-8")
+    assert quota_history.build_pacer_response(er_bg, now_ts=eval_ts, timeframe="month", horizon_mode="to_date")["buckets"]["google_5h"]["period_cumulative_used_pct"] == 20.0
     legacy_b = quota_history._build_pacer_bucket("google_5h", {"window": "5h", "closed_cycles": [{"cycle_id": "leg_1", "started_ts": t0, "close_ts": t0 + 1800.0, "points": []}]}, eval_ts)
     assert legacy_b["closed_cycles"][0]["started_at"] == _iso_utc(t0) and legacy_b["closed_cycles"][0]["closed_at"] == _iso_utc(t0 + 1800.0)
 
@@ -471,4 +481,168 @@ def test_v494_wave5a_backend_invariants(tmp_path: Path, monkeypatch: pytest.Monk
 
     monkeypatch.setattr(stats_budget_views, "safe_gemini_api_budget", lambda: {"configured": True, "state": "OK", "windows": {"7d": {"headroom_usd": 12.34, "remaining_usd": 99.99}}})
     assert "$12.34 remaining" in praxis_guards.build_wave_complete_receipt({"handoff_id": "H-5A"})["summary"]
+
+
+def test_v494_early_refill_monotonic_duration_weighted_pacing(tmp_path: Path) -> None:
+    """Verify duration-weighted period pace and monotonic cumulative burn across an early_refill boundary."""
+    eval_ts = datetime(2026, 12, 6, 12, 0, 0, tzinfo=DISPLAY_TZ).timestamp()
+    t0 = eval_ts - 106.4 * 3600.0
+    t_refill = t0 + 103.0 * 3600.0
+    rt_ep = t_refill + 168.0 * 3600.0
+
+    hist = quota_history._empty_history_doc()
+    hist["buckets"]["google_weekly"]["closed_cycles"] = [{
+        "cycle_id": "er_long_pre",
+        "started_ts": t0,
+        "started_at": _iso_utc(t0),
+        "close_ts": t_refill,
+        "closed_at": _iso_utc(t_refill),
+        "closed_reason": "early_refill",
+        "early_refill": True,
+        "closed_elapsed_hours": 103.0,
+        "closed_elapsed_pct": round((103.0 / 168.0) * 100.0, 2),
+        "active_pace_pct_per_day": 15.52,
+        "points": [
+            {"ts": t0, "elapsed_hours": 0.0, "elapsed_pct": 0.0, "remaining_pct": 100.0},
+            {"ts": t0 + 50.0 * 3600.0, "elapsed_hours": 50.0, "elapsed_pct": 29.76, "remaining_pct": 55.0},
+            {"ts": t_refill, "elapsed_hours": 103.0, "elapsed_pct": 61.31, "remaining_pct": 33.4},
+        ],
+    }]
+    hist["buckets"]["google_weekly"]["active_cycle"] = {
+        "cycle_id": "er_short_post",
+        "started_ts": t_refill,
+        "reset_epoch": rt_ep,
+        "reset_time": _iso_utc(rt_ep),
+        "opened_by_early_refill": True,
+        "points": [
+            {"ts": t_refill, "elapsed_hours": 0.0, "elapsed_pct": 0.0, "remaining_pct": 100.0},
+            {"ts": eval_ts - 1800.0, "elapsed_hours": 2.9, "elapsed_pct": 1.73, "remaining_pct": 97.7},
+            {"ts": eval_ts, "elapsed_hours": 3.4, "elapsed_pct": 2.02, "remaining_pct": 98.5},
+        ],
+    }
+    hist["buckets"]["google_weekly"]["last_obs"] = {
+        "ts": eval_ts, "remaining_pct": 98.5, "reset_epoch": rt_ep,
+        "reset_time": _iso_utc(rt_ep), "has_active_reset": True, "standby": False,
+    }
+    (tmp_path / quota_history.QUOTA_HISTORY_FILENAME).write_text(json.dumps(hist), encoding="utf-8")
+
+    pacer = quota_history.build_pacer_response(tmp_path, now_ts=eval_ts, timeframe="month", horizon_mode="to_date")
+    gw = pacer["buckets"]["google_weekly"]
+    assert gw["period_cumulative_used_pct"] == 68.9
+    assert gw["cumulative_used_pct"] == 68.9
+    assert gw["active_cycle_count"] == 2
+    assert gw["period_avg_pace_pct_per_day"] == pytest.approx(15.54, abs=0.05)
+
+    # Even if a post-refill 2.3% drop happens in just 0.5h (110.4%/day instantaneous), duration-weighting prevents inflation
+    hist["buckets"]["google_weekly"]["active_cycle"]["points"] = [
+        {"ts": t_refill, "elapsed_hours": 0.0, "elapsed_pct": 0.0, "remaining_pct": 100.0},
+        {"ts": t_refill + 0.5 * 3600.0, "elapsed_hours": 0.5, "elapsed_pct": 0.3, "remaining_pct": 97.7},
+    ]
+    hist["buckets"]["google_weekly"]["last_obs"]["ts"] = t_refill + 0.5 * 3600.0
+    hist["buckets"]["google_weekly"]["last_obs"]["remaining_pct"] = 97.7
+    (tmp_path / quota_history.QUOTA_HISTORY_FILENAME).write_text(json.dumps(hist), encoding="utf-8")
+    burst_pacer = quota_history.build_pacer_response(tmp_path, now_ts=t_refill + 0.5 * 3600.0, timeframe="month", horizon_mode="to_date")
+    bw = burst_pacer["buckets"]["google_weekly"]
+    assert bw["period_cumulative_used_pct"] == 68.9
+    assert bw["period_avg_pace_pct_per_day"] < 17.0
+
+
+def test_v494_stitched_early_refill_quota_bins(tmp_path: Path) -> None:
+    """Verify build_stitched_window_samples + build_quota_bins_response stitch 5h and 7d early_refill chains across time bins."""
+    eval_ts = datetime(2026, 12, 6, 12, 0, 0, tzinfo=timezone.utc).timestamp()
+    t0_7d = eval_ts - 180.0 * 3600.0
+    t_er_7d = t0_7d + 100.0 * 3600.0  # ~Day 4.17 (4d-5d bin)
+
+    cyc_7d_1 = {
+        "cycle_id": "w_er_1", "started_ts": t0_7d, "close_ts": t_er_7d,
+        "closed_reason": "early_refill", "early_refill": True,
+        "points": [
+            {"ts": t0_7d, "elapsed_hours": 0.0, "remaining_pct": 100.0},
+            {"ts": t0_7d + 25.0 * 3600.0, "elapsed_hours": 25.0, "remaining_pct": 85.0},
+            {"ts": t_er_7d, "elapsed_hours": 100.0, "remaining_pct": 33.4},
+        ],
+    }
+    cyc_7d_2 = {
+        "cycle_id": "w_er_2", "started_ts": t_er_7d, "opened_by_early_refill": True,
+        "points": [
+            {"ts": t_er_7d, "elapsed_hours": 0.0, "remaining_pct": 100.0},
+            {"ts": t0_7d + 105.0 * 3600.0, "elapsed_hours": 5.0, "remaining_pct": 97.7},
+            {"ts": t0_7d + 125.0 * 3600.0, "elapsed_hours": 25.0, "remaining_pct": 90.0},
+            {"ts": t0_7d + 150.0 * 3600.0, "elapsed_hours": 50.0, "remaining_pct": 82.0},
+            {"ts": t0_7d + 172.0 * 3600.0, "elapsed_hours": 72.0, "remaining_pct": 75.0},
+        ],
+    }
+    stitched_7d = quota_pacer_period.build_stitched_window_samples([cyc_7d_1, cyc_7d_2], "7d")
+    assert [round(s[1], 1) for s in stitched_7d] == [0.0, 25.0, 100.0, 100.0, 105.0, 125.0, 150.0, 4.0]
+    assert [s[2] for s in stitched_7d] == [100.0, 85.0, 33.4, 33.4, 31.1, 23.4, 15.4, 100.0]
+
+    t0_5h = eval_ts - 6.0 * 3600.0
+    t_er_5h = t0_5h + 2.5 * 3600.0
+    cyc_5h_1 = {
+        "cycle_id": "h5_er_1", "started_ts": t0_5h, "close_ts": t_er_5h,
+        "closed_reason": "early_refill", "early_refill": True,
+        "points": [
+            {"ts": t0_5h, "elapsed_hours": 0.0, "remaining_pct": 100.0},
+            {"ts": t_er_5h, "elapsed_hours": 2.5, "remaining_pct": 60.0},
+        ],
+    }
+    cyc_5h_2 = {
+        "cycle_id": "h5_er_2", "started_ts": t_er_5h, "opened_by_early_refill": True,
+        "points": [
+            {"ts": t_er_5h, "elapsed_hours": 0.0, "remaining_pct": 100.0},
+            {"ts": t0_5h + 3.5 * 3600.0, "elapsed_hours": 1.0, "remaining_pct": 90.0},
+            {"ts": t0_5h + 4.5 * 3600.0, "elapsed_hours": 2.0, "remaining_pct": 80.0},
+            {"ts": t0_5h + 5.5 * 3600.0, "elapsed_hours": 3.0, "remaining_pct": 70.0},
+        ],
+    }
+    stitched_5h = quota_pacer_period.build_stitched_window_samples([cyc_5h_1, cyc_5h_2], "5h")
+    assert [round(s[1], 1) for s in stitched_5h] == [0.0, 2.5, 2.5, 3.5, 4.5, 0.5]
+    assert [s[2] for s in stitched_5h] == [100.0, 60.0, 60.0, 50.0, 40.0, 100.0]
+
+    hist = quota_history._empty_history_doc()
+    hist["buckets"]["google_weekly"]["closed_cycles"] = [cyc_7d_1]
+    hist["buckets"]["google_weekly"]["active_cycle"] = cyc_7d_2
+    hist["buckets"]["google_5h"]["closed_cycles"] = [cyc_5h_1]
+    hist["buckets"]["google_5h"]["active_cycle"] = cyc_5h_2
+    (tmp_path / quota_history.QUOTA_HISTORY_FILENAME).write_text(json.dumps(hist), encoding="utf-8")
+
+    bins_res = quota_history.build_quota_bins_response(tmp_path, now_ts=eval_ts)
+    tb_7d = {b["time_label"]: b for b in bins_res["pools"]["google"]["7d"]["time_bins"]}
+    assert tb_7d["4d-5d"]["sample_count"] == 3
+    assert tb_7d["5d-6d"]["sample_count"] == 1
+    assert tb_7d["6d-7d"]["sample_count"] == 1
+    assert tb_7d["0d-1d"]["sample_count"] == 2  # 0h start + post-168h roll (4h), never 105h/125h/150h
+
+    tb_5h = {b["time_label"]: b for b in bins_res["pools"]["google"]["5h"]["time_bins"]}
+    assert tb_5h["2h-3h"]["sample_count"] == 2
+    assert tb_5h["3h-4h"]["sample_count"] == 1
+    assert tb_5h["4h-5h"]["sample_count"] == 1
+    assert tb_5h["0h-1h"]["sample_count"] == 2  # 0h start + post-5h roll (0.5h)
+
+
+def test_v494_expired_active_rollover_and_standby_stitch_gap(tmp_path: Path) -> None:
+    """Expired unclosed active_cycle retains burn/pace on STANDBY rollover, and standby gaps do not stitch."""
+    eval_ts = datetime(2026, 12, 8, 12, 0, 0, tzinfo=DISPLAY_TZ).timestamp()
+    t0 = eval_ts - 170.0 * 3600.0
+    rt_ep = eval_ts - 2.0 * 3600.0  # eval_ts >= rt_ep + 60 -> STANDBY rollover in _build_pacer_bucket
+
+    hist = quota_history._empty_history_doc()
+    hist["buckets"]["google_weekly"]["active_cycle"] = {
+        "cycle_id": "exp_act", "started_ts": t0, "reset_epoch": rt_ep, "reset_time": _iso_utc(rt_ep),
+        "points": [{"ts": t0, "elapsed_hours": 0.0, "remaining_pct": 100.0}, {"ts": t0 + 48.0 * 3600.0, "elapsed_hours": 48.0, "remaining_pct": 76.0}],
+    }
+    hist["buckets"]["google_weekly"]["last_obs"] = {"ts": t0 + 48.0 * 3600.0, "remaining_pct": 76.0, "reset_epoch": rt_ep, "has_active_reset": True, "standby": False}
+    (tmp_path / quota_history.QUOTA_HISTORY_FILENAME).write_text(json.dumps(hist), encoding="utf-8")
+
+    gw = quota_history.build_pacer_response(tmp_path, now_ts=eval_ts, timeframe="month", horizon_mode="to_date")["buckets"]["google_weekly"]
+    assert gw["standby"] is True and gw["cycle_state"] == "STANDBY"
+    assert gw["period_cumulative_used_pct"] == 24.0 and gw["period_avg_pace_pct_per_day"] == 12.0
+
+    cyc_er = {"cycle_id": "er_pre_gap", "started_ts": t0, "close_ts": t0 + 2.0 * 3600.0, "closed_reason": "early_refill", "early_refill": True, "points": [{"ts": t0, "remaining_pct": 100.0}, {"ts": t0 + 2.0 * 3600.0, "remaining_pct": 60.0}]}
+    cyc_nat = {"cycle_id": "nat_post_gap", "started_ts": t0 + 10.0 * 3600.0, "opened_by_early_refill": False, "points": [{"ts": t0 + 10.0 * 3600.0, "remaining_pct": 100.0}, {"ts": t0 + 11.0 * 3600.0, "remaining_pct": 80.0}]}
+    stitched = quota_pacer_period.build_stitched_window_samples([cyc_er, cyc_nat], "5h")
+    assert [round(s[1], 1) for s in stitched] == [0.0, 2.0, 0.0, 1.0]
+    assert [s[2] for s in stitched] == [100.0, 60.0, 100.0, 80.0]
+
+
 

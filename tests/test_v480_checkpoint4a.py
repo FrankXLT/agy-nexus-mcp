@@ -332,8 +332,9 @@ def test_pillar4_mcp_token_gate_live_schemas_and_scoped_rules(tmp_path: Path, mo
     res = wire_schemas.check_mcp_schema_token_budgets()
     assert res["ok"] is True and res["violations"] == []
     nexus, praxis = res["servers"]["agy-nexus-mcp"], res["servers"]["agy-praxis-mcp"]
-    assert nexus["tool_count"] == 15 and nexus["tools_list_bytes"] <= 11500 and nexus["est_tokens"] <= 2875 and nexus["instructions_bytes"] <= 4200
-    assert praxis["tool_count"] == 13 and praxis["tools_list_bytes"] <= 7500 and praxis["est_tokens"] <= 1875 and praxis["instructions_bytes"] <= 2500
+    assert nexus["tool_count"] == 15 and nexus["tools_list_bytes"] <= 11500 and nexus["schema_kb"] <= 11.3 and nexus["instructions_bytes"] <= 4200
+    assert praxis["tool_count"] == 13 and praxis["tools_list_bytes"] <= 7500 and praxis["schema_kb"] <= 7.4 and praxis["instructions_bytes"] <= 2500
+    assert "est_tokens" not in nexus and "est_tokens" not in praxis
 
     nexus_tools = asyncio.run(cfg.mcp.list_tools())
     vis_desc = next(t for t in nexus_tools if t.name == "inspect_visual_artifacts").to_mcp_tool().description or ""

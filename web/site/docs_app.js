@@ -6,7 +6,7 @@
     ["all", "All", []],
     ["Session & Access", "Session & Access", ["session", "session-access", "session_access", "session & access"]],
     ["Workspace & Media", "Workspace & Media", ["workspace", "workspace-media", "workspace_media", "workspace & media"]],
-    ["Handoffs & Relay", "Handoffs & Relay", ["handoffs", "handoffs-relay", "handoffs_relay", "handoffs & relay", "relay"]],
+    ["Handoffs & Notes", "Handoffs & Notes", ["handoffs", "handoffs-notes", "handoffs_notes", "handoffs & notes", "notes"]],
     ["Telemetry & Cloud", "Telemetry & Cloud", ["telemetry", "telemetry-cloud", "telemetry_cloud", "telemetry & cloud", "cloud"]],
     ["Praxis Code Index", "Praxis Code Index", ["praxis", "praxis-code-index", "praxis_code_index", "praxis code index", "index"]],
   ];

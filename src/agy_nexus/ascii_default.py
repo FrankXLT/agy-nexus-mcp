@@ -1,12 +1,11 @@
 #!/usr/bin/env python3
-"""
-agy-nexus-mcp — Default (72-Col) & Quick (40-Col) Monospace ASCII Telemetry Renderers
-"""
+"""agy-nexus-mcp — Default (72-Col) & Quick (40-Col) Monospace ASCII Telemetry Renderers."""
 
 from __future__ import annotations
 
 import math
-from datetime import datetime
+import time
+from datetime import datetime, timezone
 from typing import Any
 
 from agy_nexus.model_pricing import format_usd, get_model_specs_map
@@ -171,10 +170,49 @@ def _norm_pool_tok(val: Any) -> str | None:
     return "google" if any(t in s for t in ("google", "gemini", "carbon", "neon", "argon", "hydrogen", "flash")) else None
 
 
+def _src_rem_pct(src: dict[str, Any] | None) -> float | None:
+    if not isinstance(src, dict):
+        return None
+    return r if (r := _finite_pct(src.get("remaining_pct"))) is not None else ((100.0 - u) if (u := _finite_pct(src.get("used_pct"))) is not None else None)
+
+def _fmt_cal_reset(win: dict[str, Any] | None, bkt: dict[str, Any] | None, now_ep: float) -> str | None:
+    if (isinstance(win, dict) and win.get("standby")) or (isinstance(bkt, dict) and bkt.get("standby") and not bkt.get("has_active_reset")):
+        return None
+    for src in (win, bkt):
+        if not isinstance(src, dict):
+            continue
+        rem_s = next((max(0, int(round(float(v) - (now_ep if is_ep else 0.0)))) for k, is_ep in (("reset_epoch", True), ("offset_seconds", False)) if isinstance(v := src.get(k), (int, float)) and not isinstance(v, bool) and math.isfinite(float(v))), None)
+        if rem_s is None and (rt := str(src.get("reset_time") or "").strip()):
+            try:
+                dt = datetime.fromisoformat(rt.replace("Z", "+00:00"))
+                rem_s = max(0, int(round((dt.replace(tzinfo=timezone.utc) if dt.tzinfo is None else dt).timestamp() - now_ep)))
+            except ValueError:
+                pass
+        if rem_s is not None:
+            return "soon" if rem_s <= 60 else (f"{rem_s // 60}m" if rem_s < 3600 else (f"{rem_s // 3600}h{(rem_s % 3600) // 60:02d}" if rem_s < 86400 else f"{rem_s // 86400}d{(rem_s % 86400) // 3600}h"))
+    return None
+
+def _collect_cand_wins(wins: dict[str, Any], pools: dict[str, Any], active_pool: str) -> list[tuple[str, str, str, dict[str, Any] | None, dict[str, Any] | None]]:
+    g_k, p_k = ("google.weekly", "google.7d", "google.5h"), ("partner.weekly", "partner.7d", "claude.weekly", "claude.7d", "partner.5h", "claude.5h")
+    pri, sec = (p_k, g_k) if active_pool == "partner" else (g_k, p_k)
+    ext = sorted((k for k in wins if k not in pri and k not in sec), key=lambda k: (0 if _norm_pool_tok(k) == active_pool else 1, 0 if ("weekly" in str(k).lower() or "7d" in str(k).lower()) else 1))
+    out: list[tuple[str, str, str, dict[str, Any] | None, dict[str, Any] | None]] = []
+    for wk in (*pri, *sec, *ext):
+        if isinstance(w := wins.get(wk), dict):
+            pk = _norm_pool_tok(w.get("pool") or str(wk).split(".", 1)[0]) or active_pool
+            rw = str(w.get("window") or (str(wk).split(".", 1)[1] if "." in str(wk) else wk)).strip().lower()
+            wd = "weekly" if rw in ("weekly", "7d") else ("5h" if rw == "5h" else rw)
+            qb = (pools.get("claude" if pk == "partner" else "google") or {}).get("bucket_weekly" if wd == "weekly" else "bucket_5h")
+            out.append((str(wk), pk, wd, w, qb if isinstance(qb, dict) else None))
+    for pk in (("partner", "google") if active_pool == "partner" else ("google", "partner")):
+        if isinstance(po := pools.get("claude" if pk == "partner" else "google"), dict):
+            out.extend((f"{pk}.{wd}", pk, wd, None, qb) for bk, wd in (("bucket_weekly", "weekly"), ("bucket_5h", "5h")) if isinstance(qb := po.get(bk), dict))
+    return out
+
 def summarize_calibrator(
     calibrator: dict[str, Any] | None, quota_and_pools: dict[str, Any] | None = None, *, run_advisor: dict[str, Any] | None = None,
 ) -> dict[str, Any] | None:
-    """Normalize fleet_session_averages, active-pool quota_projection, and active alerts for ASCII renderers."""
+    """Normalize fleet_session_averages, active-pool recorded quota % left + reset, and active alerts."""
     if not isinstance(calibrator, dict) or not calibrator:
         return None
     fleet = calibrator.get("fleet_session_averages") if isinstance(calibrator.get("fleet_session_averages"), dict) else {}
@@ -182,8 +220,7 @@ def summarize_calibrator(
     alerts = [a for a in (calibrator.get("alerts") or []) if isinstance(a, dict) and str(a.get("code") or "").strip() in ("SHIFT_PARTNER", "MODEL_SUNSET")]
     if not fleet and not qp and not alerts:
         return None
-    avg_steps, seam_steps = float(fleet.get("avg_steps", 0.0) or 0.0), int(fleet.get("clean_seam_steps", calibrator.get("clean_seam_steps", 320)) or 320)
-    avg_files, avg_diff = float(fleet.get("avg_touched_files", 0.0) or 0.0), float(fleet.get("avg_diff_lines", 0.0) or 0.0)
+    avg_steps, avg_files, avg_diff = float(fleet.get("avg_steps", 0.0) or 0.0), float(fleet.get("avg_touched_files", 0.0) or 0.0), float(fleet.get("avg_diff_lines", 0.0) or 0.0)
     wins = qp.get("windows") if isinstance(qp.get("windows"), dict) else {}
     pools = quota_and_pools.get("pools") if isinstance(quota_and_pools, dict) and isinstance(quota_and_pools.get("pools"), dict) else {}
     g_share = float((pools.get("google") if isinstance(pools.get("google"), dict) else {}).get("call_share_pct") or 0)
@@ -191,94 +228,65 @@ def summarize_calibrator(
     rec_pool = run_advisor["recommended_setup"].get("pool") if isinstance(run_advisor, dict) and isinstance(run_advisor.get("recommended_setup"), dict) else None
     p_sts = [(k, str(pools[k].get("status") or "").strip().upper()) for k in ("google", "claude", "partner") if isinstance(pools.get(k), dict)]
     non_cd = [k for k, st in p_sts if st != "COOLDOWN_429"] if any(st == "COOLDOWN_429" for _, st in p_sts) else []
-    cands = [
-        *[src.get(k) for src in (quota_and_pools, qp, calibrator) if isinstance(src, dict) for k in ("active_model_pool", "active_pool", "pool_key", "pool")],
-        *(["google" if g_share >= p_share else "claude"] if (g_share + p_share) > 0 else []),
-        rec_pool, calibrator.get("recommended_pool"),
-        *[src.get(k) for src in (quota_and_pools, qp, calibrator) if isinstance(src, dict) for k in ("active_pools", "activePools")],
-        *non_cd,
-        *[src.get("active_mainchat_model") for src in (quota_and_pools, qp, calibrator) if isinstance(src, dict)],
-    ]
+    srcs = [s for s in (quota_and_pools, qp, calibrator) if isinstance(s, dict)]
+    cands = [*[s.get(k) for s in srcs for k in ("active_model_pool", "active_pool", "pool_key", "pool")], *(["google" if g_share >= p_share else "claude"] if (g_share + p_share) > 0 else []), rec_pool, calibrator.get("recommended_pool"), *[s.get(k) for s in srcs for k in ("active_pools", "activePools")], *non_cd, *[s.get("active_mainchat_model") for s in srcs]]
     active_pool = next((p for c in cands if (p := _norm_pool_tok(c)) is not None), "google")
-    g_k, p_k = ("google.weekly", "google.7d", "google.5h"), ("partner.weekly", "partner.7d", "claude.weekly", "claude.7d", "partner.5h", "claude.5h")
-    pri, sec = (p_k, g_k) if active_pool == "partner" else (g_k, p_k)
-    ext = sorted((k for k in wins if k not in pri and k not in sec), key=lambda k: (0 if _norm_pool_tok(k) == active_pool else 1, 0 if ("weekly" in str(k).lower() or "7d" in str(k).lower()) else 1))
-    win_key = proj_left = pool_key = win_label = None
-    short_tag = ""
-    for wk in (*pri, *sec, *ext):
-        w = wins.get(wk)
-        raw_v = w.get("projected_clean_sessions_left") if isinstance(w, dict) else None
-        if isinstance(w, dict) and w.get("calibration_status") == "CALIBRATED" and raw_v is not None and not isinstance(raw_v, bool):
-            try:
-                num = float(raw_v)
-            except (TypeError, ValueError):
-                continue
-            if math.isfinite(num):
-                win_key, proj_left = str(wk), max(0, int(num))
-                pool_key = _norm_pool_tok(w.get("pool") or str(wk).split(".", 1)[0]) or active_pool
-                raw_w = str(w.get("window") or (str(wk).split(".", 1)[1] if "." in str(wk) else wk)).strip().lower()
-                w_disp, p_disp = ("weekly" if raw_w in ("weekly", "7d") else ("5h" if raw_w == "5h" else raw_w)), ("Partner" if pool_key == "partner" else "Google")
-                win_label, short_tag = f"{p_disp} {w_disp}".strip(), f"{p_disp[0]}-{'wk' if w_disp == 'weekly' else w_disp}"
-                break
-    return {
-        "has_fleet_or_proj": bool(fleet or qp), "avg_steps": avg_steps, "seam_steps": seam_steps, "avg_files": avg_files, "avg_diff": avg_diff,
-        "avg_steps_str": _fmt_num(avg_steps), "avg_files_str": _fmt_num(avg_files), "avg_diff_str": _fmt_num(avg_diff),
-        "active_pool": active_pool, "pool_key": pool_key, "window_key": win_key, "window_label": win_label, "short_tag": short_tag,
-        "proj_left": proj_left, "proj_label": f"~{proj_left} sess ({win_label})" if proj_left is not None else "awaiting delta", "alerts": alerts,
-    }
+    win_key = pool_key = win_label = rem_pct = rem_str = reset_short = None
+    short_tag, now_ep = "", time.time()
+    for wk, pk, wd, w, qb in _collect_cand_wins(wins, pools, active_pool):
+        if (w and (w.get("standby") is True or str(w.get("calibration_status") or "").upper() == "STANDBY")) or (not w and qb and qb.get("standby") is True):
+            continue
+        if (rem := _src_rem_pct(w) if _src_rem_pct(w) is not None else _src_rem_pct(qb)) is not None:
+            p_disp = "Partner" if pk == "partner" else "Google"
+            win_key, pool_key, rem_pct = wk, pk, round(rem, 1)
+            rem_str = f"{rem_pct:.0f}%" if abs(rem_pct - round(rem_pct)) < 0.05 else f"{rem_pct:.1f}%"
+            win_label, short_tag, reset_short = f"{p_disp} {wd}".strip(), f"{p_disp[0]}-{'wk' if wd == 'weekly' else wd}", _fmt_cal_reset(w, qb, now_ep)
+            break
+    q_lbl = f"{win_label} {rem_str} left" + (f" (rst {reset_short})" if reset_short else "") if rem_pct is not None else None
+    q_sht = f"{short_tag} {rem_str} left" + (f" ({reset_short})" if reset_short else "") if rem_pct is not None else None
+    return {"has_fleet": bool(fleet), "has_fleet_or_proj": bool(fleet or rem_pct is not None), "avg_steps": avg_steps, "avg_files": avg_files, "avg_diff": avg_diff, "avg_steps_str": _fmt_num(avg_steps), "avg_files_str": _fmt_num(avg_files), "avg_diff_str": _fmt_num(avg_diff), "active_pool": active_pool, "pool_key": pool_key, "window_key": win_key, "window_label": win_label, "short_tag": short_tag, "rem_pct": rem_pct, "rem_str": rem_str, "reset_short": reset_short, "quota_label": q_lbl, "quota_short": q_sht, "alerts": alerts}
 
+def format_calibrator_row(cal: dict[str, Any] | None, *, prefix: str = "CALIBRATOR: ", width: int = 72) -> str | None:
+    """Format exact recorded fleet averages and quota % left + reset countdown within width."""
+    if not cal or not cal.get("has_fleet_or_proj"):
+        return None
+    avg_long = f"Avg {cal['avg_steps_str']} steps · {cal['avg_files_str']} files" if cal.get("has_fleet") else ""
+    avg_diff, avg_cmp = (f"{avg_long} · {cal['avg_diff_str']}L" if avg_long else ""), (f"Avg {cal['avg_steps_str']}s·{cal['avg_files_str']}f·{cal['avg_diff_str']}L" if cal.get("has_fleet") else "")
+    q_long, q_short = cal.get("quota_label"), cal.get("quota_short")
+    if avg_long and q_long:
+        return next((c for a_p, q_p in ((avg_diff, q_long), (avg_long, q_long), (avg_diff, q_short), (avg_long, q_short), (avg_cmp, q_short)) if len(c := f"{prefix}{a_p} | {q_p}") <= width), f"{prefix}{avg_cmp} | {q_short}"[:width])
+    return (f"{prefix}{avg_diff}" if len(f"{prefix}{avg_diff}") <= width else f"{prefix}{avg_long}"[:width]) if avg_long else (f"{prefix}{q_long}" if len(f"{prefix}{q_long}") <= width else f"{prefix}{q_short}"[:width])
 
-def _build_default_calibrator_lines_72(
-    billing: dict[str, Any], calibrator: dict[str, Any] | None, quota_and_pools: dict[str, Any] | None = None, run_advisor: dict[str, Any] | None = None,
-) -> list[str]:
-    """Build BILLING standard-rate comparison, CALIBRATOR seam/projection, and ALERT lines (<= 72 cols)."""
+def _build_default_calibrator_lines_72(billing: dict[str, Any], calibrator: dict[str, Any] | None, quota_and_pools: dict[str, Any] | None = None, run_advisor: dict[str, Any] | None = None) -> list[str]:
+    """Build BILLING standard-rate comparison, CALIBRATOR averages/quota, and ALERT lines (<= 72 cols)."""
     lines: list[str] = []
     if billing or (calibrator and calibrator.get("standard_rate_comparison")):
         p_u, s_u, d_pct, tok_per_std, mult = resolve_std_rate_fields(billing, calibrator)
-        tok_part = f" | {fmt_tok(tok_per_std, False)}/std$" if tok_per_std > 0 else ""
-        mult_part = f" | 20x:{mult:.1f}x" if billing else ""
+        tok_part, mult_part = (f" | {fmt_tok(tok_per_std, False)}/std$" if tok_per_std > 0 else ""), (f" | 20x:{mult:.1f}x" if billing else "")
         bill_line = f"BILLING    Promo:{format_usd(p_u)} | Std:{format_usd(s_u)} ({d_pct:+.0f}%){tok_part}{mult_part}"
-        if len(bill_line) > 72 and mult_part and tok_part:
-            bill_line = f"BILLING    Promo:{format_usd(p_u)} | Std:{format_usd(s_u)} ({d_pct:+.0f}%){tok_part}"
-        lines.append(bill_line[:72])
-
+        lines.append((f"BILLING    Promo:{format_usd(p_u)} | Std:{format_usd(s_u)} ({d_pct:+.0f}%){tok_part}" if len(bill_line) > 72 and mult_part and tok_part else bill_line)[:72])
     cal = summarize_calibrator(calibrator, quota_and_pools, run_advisor=run_advisor)
-    if cal and cal["has_fleet_or_proj"]:
-        seam_base = f"CALIBRATOR: Seam {cal['avg_steps_str']}/{cal['seam_steps']}s | {cal['avg_files_str']}f | {cal['avg_diff_str']}L"
-        cal_line = f"{seam_base} | {cal['proj_label']}"
-        if len(cal_line) > 72 and cal["proj_left"] is not None:
-            tag_s = f" {cal['short_tag']}" if cal.get("short_tag") else ""
-            cal_line = f"{seam_base} | ~{cal['proj_left']}{tag_s} sess"
+    if (cal_line := format_calibrator_row(cal, prefix="CALIBRATOR: ", width=72)):
         lines.append(cal_line[:72])
-
-    for al in (cal or {}).get("alerts", []):
-        code = str(al.get("code") or "").strip()
-        msg = str(al.get("summary") or al.get("title") or code).strip()
-        lines.append(_trunc_line(f"ALERT     : {code}: {msg}", 72))
+    lines.extend(_trunc_line(f"ALERT     : {str(al.get('code') or '').strip()}: {str(al.get('summary') or al.get('title') or al.get('code') or '').strip()}", 72) for al in (cal or {}).get("alerts", []))
     return lines
 
-
-def _format_quick_calibrator_line(
-    calibrator: dict[str, Any] | None, quota_and_pools: dict[str, Any] | None = None, run_advisor: dict[str, Any] | None = None,
-) -> str | None:
-    """Return 1 compact Cal: or Alert: line <= 40 chars when alerts or calibrated sessions exist."""
-    cal = summarize_calibrator(calibrator, quota_and_pools, run_advisor=run_advisor)
-    if not cal:
+def _format_quick_calibrator_line(calibrator: dict[str, Any] | None, quota_and_pools: dict[str, Any] | None = None, run_advisor: dict[str, Any] | None = None) -> str | None:
+    """Return 1 compact Cal: or Alert: line <= 40 chars when alerts, quota, or fleet averages exist."""
+    if not (cal := summarize_calibrator(calibrator, quota_and_pools, run_advisor=run_advisor)):
         return None
+    tag, rst = str(cal.get("short_tag") or ""), str(cal.get("reset_short") or "")
+    tag_s, rst_s = (f" {tag}" if tag else ""), (f" {rst}" if rst else "")
     if cal["alerts"]:
-        al = cal["alerts"][0]
-        code = str(al.get("code") or "").strip()
-        if cal["proj_left"] is not None:
-            mods = ",".join(str(m) for m in (al.get("affected_models") or [])[:1])
-            tag = "" if code == "SHIFT_PARTNER" else (f" {mods}" if mods else "")
-            tag_s = f" {cal['short_tag']}" if cal.get("short_tag") else ""
-            return f"Alert:{code}{tag} | ~{cal['proj_left']}s{tag_s}"[:40]
-        msg = str(al.get("summary") or al.get("title") or "").strip()
-        return _trunc_line(f"Alert:{code} {msg}".strip(), 40)
-    if cal["proj_left"] is not None:
-        tag_s = f" {cal['short_tag']}" if cal.get("short_tag") else " sess"
-        return f"Cal:~{cal['proj_left']}{tag_s} | {cal['avg_steps_str']}/{cal['seam_steps']}s | {cal['avg_files_str']}f"[:40]
-    return None
+        al, code = cal["alerts"][0], str(cal["alerts"][0].get("code") or "").strip()
+        if cal["rem_str"] is not None:
+            m_tag = "" if code == "SHIFT_PARTNER" else (f" {m}" if (m := ",".join(str(x) for x in (al.get("affected_models") or [])[:1])) else "")
+            return f"Alert:{code}{m_tag} |{tag_s} {cal['rem_str']} lft{rst_s}"[:40]
+        return _trunc_line(f"Alert:{code} {str(al.get('summary') or al.get('title') or '').strip()}".strip(), 40)
+    if cal["rem_str"] is not None:
+        lead = f"Cal:{f'{tag} ' if tag else ''}{cal['rem_str']}"
+        return (f"{lead} lft{rst_s} | {cal['avg_steps_str']}s·{cal['avg_files_str']}f" if cal["has_fleet"] else f"{lead} left{f' (rst {rst})' if rst else ''}")[:40]
+    return f"Avg:{cal['avg_steps_str']} steps · {cal['avg_files_str']} files"[:40] if cal["has_fleet"] else None
 
 
 def _build_default_tables_72(
@@ -324,18 +332,12 @@ def _finite_pct(val: Any) -> float | None:
 
 def _resolve_partner_wk_left(quota: dict[str, Any]) -> float:
     """Resolve partner weekly remaining% from claude.bucket_weekly or legacy quota fields."""
-    c_wk = ((quota.get("pools") or {}).get("claude") or {}).get("bucket_weekly") or {}
-    rem = _finite_pct(c_wk.get("remaining_pct"))
-    if rem is not None:
-        return round(max(0.0, min(100.0, rem)), 1)
-    used = _finite_pct(c_wk.get("used_pct"))
-    if used is not None:
-        return round(max(0.0, min(100.0, 100.0 - used)), 1)
+    c_wk = ((quota.get("pools") or {}).get("claude") or {}).get("bucket_weekly")
+    if (rem := _src_rem_pct(c_wk)) is not None:
+        return round(rem, 1)
     for val in quota.values():
-        if isinstance(val, dict):
-            ceil = _finite_pct(val.get("recommended_cumulative_ceiling_pct"))
-            if ceil is not None:
-                return round(max(0.0, min(100.0, 100.0 - ceil)), 1)
+        if isinstance(val, dict) and (ceil := _finite_pct(val.get("recommended_cumulative_ceiling_pct"))) is not None:
+            return round(100.0 - ceil, 1)
     return 85.7
 
 

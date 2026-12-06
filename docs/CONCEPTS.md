@@ -1,6 +1,6 @@
 # Use Cases & Core Concepts
 
-**AGY-Nexus MCP** (`v4.9.7`) is a remote observation gallery and quota-aware coordinator for **Antigravity IDE**. It lets you check live coding progress from **Google Gemini** on your phone or browser, balance weekly reasoning headroom across pools, offload independent code reviews onto metered API budget, and dispatch bounded work waves without exposing a host shell to the internet.
+**AGY-Nexus MCP** (`v5.0.0`) is a remote observation gallery and quota-aware coordinator for **Antigravity IDE**. It lets you check live coding progress from **Google Gemini** on your phone or browser, balance weekly reasoning headroom across pools, offload bounded work and independent reviews onto metered API budget, and dispatch scoped waves without exposing a host shell to the internet.
 
 ---
 
@@ -10,30 +10,31 @@ Stepping away during a multi-minute build or refactor usually forces an uncomfor
 
 With **AGY-Nexus MCP**, remote check-ins stay strictly read-and-dispatch:
 
-1. **Inspect live status from Gemini Mobile or Web**
-   - Query the **Nexus Server** (`15` bounded remote tools) to inspect the active session tree (`get_session_tree`), see which workspaces are actively running versus pinned or idle, and read targeted symbol slices or recent diffs (`ask_workspace_readonly`, `inspect_git_diff`).
-   - Open 7-day signed screenshot galleries (`inspect_visual_artifacts`) directly from your phone without raw filesystem paths or open port forwarding.
+1. **Inspect live status via Delta Read-In Slices**
+   - Query the **Nexus Server** (`15` bounded remote tools) to inspect the active session tree (`get_session_tree`), see which workspaces are actively running versus pinned or idle, and fetch **Delta Read-In Slices** keyed by `last_seen_step` and `git_tree_hash` with a 64-line Unicode terminal sanitizer (`ask_workspace_readonly`, `inspect_git_diff`).
+   - Open 7-day signed screenshot galleries (`inspect_visual_artifacts`) with **Optional-Text Image Pins** (`#1`, `#2`, `#3` at `(x_pct, y_pct)`) directly from your phone without raw filesystem paths or open port forwarding.
 
-2. **Read the deterministic 4-step Launch Card:**
-   Every check-in, session tree, and staged handoff returns a **4-step Launch Card** tuned to live pool headroom and local git state:
-   - `Step 1` **Session** — Which Antigravity chat slot (or `+ New Conversation`) to open.
-   - `Step 2` **Model & Mode** — Exact composer settings (`<Model> Medium` · `Turbo` · `Main Agent`) so a pre-scoped wave stays inside one clean context window.
-   - `Step 3` **Worktree & Branch** — Whether to stay in `Local` or open a `New Worktree` switched to `develop` when another chat edits the same repository.
-   - `Step 4` **Prompt to Submit** — Copy-ready prompt (`Run handoff <id>`) alongside short (`<= 36`-char) reply chips for one-tap follow-ups.
+2. **Read the deterministic 4-line Data-Only Launch Card**
+   - Every check-in, session tree, and **Use in IDE** recommendation returns a crisp 4-line **Data-Only Launch Card** (zero emojis or tutorial prose) tuned to live pool headroom and local git state:
+     - **`Session & Branch`** — Whether to open a new IDE chat or resume an active slot, worktree posture (`Keep Worktree OFF` vs. `New Worktree` on `develop`), and target branch.
+     - **`Model & Mode`** — Exact model, mode (`Plan` or `Fast`), and surgeon role (`hydrogen-surgeon`, etc.) so a pre-scoped wave stays inside one clean context window.
+     - **`Quota Pools`** — Live Google and Partner weekly `%` remaining, API budget eligibility, and checkout path.
+     - **`Prompt`** — Copy-ready prompt (`Run handoff <id>`) alongside short (`<= 36`-char) reply chips for one-tap follow-ups.
+   - In **Overwatch Studio**, **MCP Wire Footprint** splits enabled servers cleanly into **Global MCPs** vs. **Workspace MCPs** (`Servers · Tools · KB`, dynamically filtered to Global + Workspace-Only when scoped to one workspace) with zero `~tokens`, `% turn overhead`, or schema-token threshold warnings.
 
 3. **Gate every remote chat with a `1:1:1` lease**
    - Each Gemini conversation requests its own per-chat `nxl_` lease (`unlock_sessions`) scoped strictly to one home project and approved via a 4-character match code in **Overwatch Studio**.
    - Read-only inspection uses `read_only`; staging a new wave requires `read_handoff`.
 
-4. **Receive push alerts instead of polling**
-   - Rather than polling in a loop, rely on **Selective Relay** and push delivery.
-   - The always-visible topbar **Bell** collects wave completions and clean-seam warnings while browser alerts, encrypted RFC 8291 Web Push notifications, and optional signed webhooks notify your phone the moment a wave finishes.
+4. **Receive push alerts from Unified Workspaces**
+   - Rather than polling in a loop, rely on **Workspaces** `@gemini` notifications and push delivery.
+   - The always-visible topbar **Bell** collects wave completions, rollover cues, and `@gemini` updates while browser alerts, encrypted RFC 8291 Web Push notifications, and optional signed webhooks notify your phone the moment a wave finishes.
 
 | Surface | Auth Gate | What You Can Do |
 | :--- | :--- | :--- |
-| **Google Gemini (`/{PATH_SECRET}/mcp`)** | `PATH_SECRET` + per-chat `nxl_` lease | Inspect session trees, diffs, symbol slices, galleries, Relay, and stage waves. |
-| **Overwatch Studio (`/web`)** | WebAuthn Passkeys (`HttpOnly` cookies) | Approve 4-char leases, monitor `5h`/`7d` quota, browse workspaces, manage Relay & push. |
-| **Antigravity IDE (`/praxis/`)** | Private LAN/loopback + `PRAXIS_MCP_TOKEN` | Claim `<repo-slug>-NN` handoffs, run AST outlines, and call API code review/audit/plan. |
+| **Google Gemini (`/{PATH_SECRET}/mcp`)** | `PATH_SECRET` + per-chat `nxl_` lease | Inspect delta slices, diffs, galleries, `@gemini` notes, and stage waves. |
+| **Overwatch Studio (`/web`)** | WebAuthn Passkeys (`HttpOnly` cookies) | Approve 4-char leases, inspect **Analytics** & **Workspaces**, pin captures, and manage push. |
+| **Antigravity IDE (`/praxis/`)** | Private LAN/loopback + `PRAXIS_MCP_TOKEN` | Claim compact `<repo-slug>-NN` briefs, run AST outlines, and call API review/audit/plan. |
 
 ---
 
@@ -45,31 +46,29 @@ Interactive coding models operate under two overlapping clocks: a rolling **5-ho
 | :--- | :--- | :--- |
 | **Gemini IDE Pool (`20x`)** | `Carbon 4`, `Neon 4`, `Hydrogen 4` | Primary interactive lane (`90%` target share on `Ultra 20x`, `75%` on `Ultra 5x`) across `5h` and `7d` windows. |
 | **Partner IDE Pool (`1x`)** | `Claude Opus`, `Claude Sonnet` | Secondary lane (`10%` target share on `Ultra 20x`) for Strike-2 debugging escalations, cross-family audits, and failover relief. |
-| **Gemini API Budget** | `praxis_cloud_review`, `praxis_visual_audit`, `praxis_cloud_plan` | Metered `$5` `5h` / `$20` `7d` default caps synced directly to **Gemini IDE Pool** reset clocks; `0` IDE pool cost. |
+| **Gemini API Budget** | `Hydrogen 4`, `Carbon 4`, `praxis_cloud_*` | Metered `$5` `5h` / `$20` `7d` default caps synced directly to **Gemini IDE Pool** reset clocks; `0%` IDE pool burn. |
 
-AGY-Nexus keeps pacing visible before rate limits strike:
+AGY-Nexus keeps capacity, routing, and USD spend clear before rate limits strike:
 
-- **60-Second Live Quota Polling** — The local Host Companion (`:8098`) probes the Antigravity Language Server every `60s` so **Overwatch Studio** and remote Launch Cards show live `5h` and `7d` headroom (`LIVE`, `100% Standby`, or `DEMO`) bridged with up to 400 days of quota history.
-- **Pool Split vs. Reset Timers** — Studio's **Analytics** view separates your routing mix (**Gemini vs. Partner** `5h` and `7d` percentages against your plan target) from countdown timers so routing drift stands out immediately.
-- **Early Low-Headroom Alerts** — When a `5-Hour` or `7-Day` pacer drops below `20%`, expected-pace markers turn red, signaling you to pause non-urgent IDE waves, shift closeout reviews onto **Gemini API Budget**, or route eligible tasks to the healthier pool.
+- **60-Second Live Quota Polling** — The local Host Companion (`:8098`) probes the Antigravity Language Server every `60s` so **Overwatch Studio** and remote Launch Cards show measured `%` remaining, reset countdowns, linear `% at reset` projections, and recorded `burn_5h` / `burn_7d` window totals (`LIVE`, `100% Standby`, or `DEMO`) bridged with up to 400 days of quota history—with zero `~` future step/token extrapolations.
+- **KPI Card 3 (`API Retail Equivalent`) & Card 4 (`Use in IDE`)** — Studio's third KPI card shows **`API Retail Equivalent`** (`API Retail Eq.`) with its subscription multiplier badge, while the fourth card displays the active **`Use in IDE`** model and pool recommendation alongside a clickable 4-line **Data-Only Launch Card** popover (**Copy Prompt** and **Copy Launch Card**).
+- **Additive Tier Billing Table (`USD`-Only)** — Under a single header **`USD`** badge and dynamic `V9.fmtClock` drift check timestamp, a 4-tile summary strip (**`Current Usage`**, **`Est API-Only Cost`**, **`Your Actual Spend`**, **`Net Savings vs API`**) pairs with a 5-column monthly-normalized table (**`Tier & Quota Load` · `Plan` · `+ Credits` · `+ API` · `Grand Total per Month`**, where `Plan + Credits + API = Grand Total per Month`). `$0` renders cleanly without `~`, non-active tiers mark estimated non-zero spillover with `~`, and unavailable pre-poller weekly quota samples render `—`.
 
 ---
 
 ## Zero-Pool API & Dual Reviews
 
-When the same conversation that drafted a change also tests and signs off on it, blind spots compound and weekly Partner `1x` quota drains needlessly. AGY-Nexus breaks that echo chamber with two zero-Partner-cost review lanes:
+When the same conversation that drafted a change also tests and signs off on it, blind spots compound and weekly Partner `1x` quota drains needlessly. AGY-Nexus breaks that echo chamber with two zero-Partner-cost lanes:
 
-- **Single-Shot Gemini API Reviews (`0` IDE Pool Cost)**
-  - From the local IDE doorway (`/praxis/`), run read-only `praxis_cloud_review`, `praxis_visual_audit` (`1–6` PNG/WebP captures), or `praxis_cloud_plan` (`<= 12` files) against your metered **Gemini API Budget**.
-  - Compact tasks can also trigger a direct background API run from Launch Cards whenever **Gemini API Budget** has at least `$1` of headroom.
+- **Background API Runs & Single-Shot Reviews (`0%` IDE Pool Burn)**
+  - The local `:8098` Host Companion runs bounded surgical, documentation, and verification **Background API Runs** on the metered two-window **Gemini API Budget** (`Hydrogen 4` and `Carbon 4`) even when the IDE window is closed, enforcing budget headroom and clean git bounds.
+  - From `/praxis/`, agents can also invoke read-only `praxis_cloud_review`, `praxis_visual_audit` (`1–6` PNG/WebP captures), or `praxis_cloud_plan` (`<= 12` files) against the same two-window API budget.
 
 - **Tab 1 Intra-Pool Dual-Review (`0%` Partner Quota)**
-  - Separate planning, surgical implementation, and verification across Gemini tiers: scope waves on `Carbon 4`, route everyday implementation and bounded test checks to `Hydrogen 4` (`hydrogen-surgeon`, `flash-auditor`) or UI geometry to `Neon 4` (`neon-surgeon`), and audit diffs independently with read-only `carbon-sentinel` (`0%` Partner usage).
-  - Reserve **Partner IDE Pool** (`Claude Opus` / `Claude Sonnet`) for true Strike-2 escalations or cross-family security audits.
+  - Separate planning, surgical implementation, and verification across Gemini tiers: scope waves on `Carbon 4`, route everyday implementation and bounded test checks to `Hydrogen 4` (`hydrogen-surgeon`, `flash-auditor`) or UI geometry to `Neon 4` (`neon-surgeon`), and audit diffs independently with read-only `carbon-sentinel` (`0%` Partner usage) under a `60`-step sentinel cap.
 
-- **Efficiency & Rework Guardrails**
-  - Studio tracks `First-Pass Clean %`, `Edits per File`, `Read KB per Edit`, and `Code Survival %` directly above `RW` / `RO` **Caliper share bars** (`▾ 5h` and `△ 7d` carets).
-  - When `RW` climbs without a preceding read-only scout pass, or `Read KB per Edit` spikes, switch agents to symbol-sliced AST outlines before reading whole files.
+- **Efficiency & Rework & Scheduled API Digest**
+  - Studio tracks `First-Pass Clean %`, `Edits per File per Session`, `KB Read per Edit`, and `Tool Success %` (neutral tiles with zero subjective status pills and zero red churn table coloring) alongside the timestamped **`Scheduled API Digest`** strip (`Hydrogen 4`, `Off` / `2h`–`24h Nightly` cadence selector in **Settings → Budget & System** using the unified `GEMINI_API_KEY` with `$0` idle skip) directly above `RW` / `RO` **Caliper share bars** (`▾ 5h` and `△ 7d` carets).
 
 ---
 
@@ -78,7 +77,7 @@ When the same conversation that drafted a change also tests and signs off on it,
 Running two tasks in the same checkout—or letting one chat wander across multiple repositories—causes overlapping edits, stale diffs, and mixed context. AGY-Nexus enforces **Single-Lane Hygiene (`1:1:1`)** across remote and local sessions:
 
 - **One Chat, One Repo, One Lane**
-  Every `nxl_` lease binds one client chat (`chat_label`), one target repository, and one active workspace slot. Symbol searches, Relay messages, and session trees never leak outside that home project.
+  Every `nxl_` lease binds one client chat (`chat_label`), one target repository, and one active workspace slot. Symbol searches, `@gemini` notes, and session trees never leak outside that home project.
 
 - **Branches vs. Linked Worktrees**
   When no other chat is editing a repository, work proceeds directly in `Local` on `develop`. When a second active chat edits the same repo concurrently, Launch Cards advise opening a `New Worktree` switched immediately from `main` to `develop` so both lanes run in parallel without file collisions.
@@ -89,52 +88,32 @@ Running two tasks in the same checkout—or letting one chat wander across multi
 | **`New Worktree`** | A second active chat edits the same repository simultaneously. | Switch the worktree branch dropdown from `main` to `develop` immediately before submitting. |
 | **Existing Worktree** | Finishing or rebasing an unmerged side branch. | `praxis_claim_handoff` emits `STALE_WORKTREE_WARNING` when a linked worktree trails `develop`. |
 
-- **Clean-Seam Rollover**
-  Long conversations accumulate superseded diffs and lower first-pass accuracy. At `220` and `300` clean steps, handoff claims and Launch Cards prompt you to land the current wave on a clean commit and continue in a fresh conversation window.
-
-- **Safe Handoff Default (`resume_headless=False`)**
-  By default, `send_handoff_and_resume` stages `<repo-slug>-NN` tickets rather than waking an unattended headless session, so you can open the advised lane in Antigravity IDE and submit `Run handoff <id>` deliberately.
+- **Compact Handoff Inbox & Step-Budget Rollover**
+  `praxis_handoff_inbox` returns compact `< 4 KB` 1-line headers (`id`, `wave_label`, `status`, `title`, `workflow_ids`) and loads the full markdown brief only when `praxis_claim_handoff` claims one specific ticket. At `220` and `300` steps, claims and Launch Cards cue a clean commit before continuing in a fresh chat.
 
 ---
 
 ## Common Terms
 
-Across the MCP tools, Studio views, and guides, AGY-Nexus uses eight core concepts:
-
-- **Per-Chat Lease (`nxl_`)**
-  Mandatory per-conversation capability token scoped to one home project and `read_only` or `read_handoff` permission. Approved in Studio via a 4-character match code (`1h / 4h / 8h / 12h` max duration; `15m / 30m / 1h / 2h` idle revisit), with `Lock All Leases` for instant revocation. Outbound tool results and handoffs automatically scrub `nxl_` tokens.
-
-- **Overwatch Studio**
-  The zero-CDN `/web` web application (and `/web?demo=1` offline preview) protected by WebAuthn Passkeys and optional IP-gated recovery. Combines **Analytics**, **2-Pane Workspace**, **Relay**, 7-day signed capture galleries, and **Four-Tab Settings**.
-
-- **Two Doorways (`/mcp` vs `/praxis/`)**
-  Separates the remote **Nexus Server** (`/{PATH_SECRET}/mcp`, `15` bounded read-and-dispatch tools) from local **Praxis IDE Tools** (`/praxis/{PRAXIS_MCP_TOKEN}/mcp`, `13` symbol-slice, handoff, Relay, and API review tools that return `403` on proxied or non-private requests).
-
-- **Handoff & Background Wave**
-  A numbered `<repo-slug>-NN` work package paired with a deterministic **4-step Launch Card** (`Session`, `Model & Mode`, `Worktree & Branch`, `Prompt to Submit`). Staged handoffs wait for `Run handoff <id>` inside Antigravity IDE; compact tasks can also launch background API runs when Gemini API Budget has at least `$1` of headroom.
-
-- **Selective Relay**
-  Persistent 30-day workspace message bus for `@all`, `@gemini`, role, and project mentions. Surfaces unread notices on the topbar **Bell**, live browser alerts, RFC 8291 Web Push notifications, and optional signed webhooks.
-
-- **`5h` vs `7d` Pool Windows**
-  Rolling 5-hour (`5h`) burst limits and 7-day (`7d`) weekly allowances tracked across **Gemini IDE Pool**, **Partner IDE Pool**, and two-window **Gemini API Budget** (synced directly to Google Pool reset clocks).
-
-- **Single-Lane Hygiene (`1:1:1`)**
-  Keeping one remote leased chat bound to one repository and one active branch or `git worktree` so parallel waves never collide or cross-contaminate context.
-
-- **Local Host Companion**
-  The loopback-only `:8098` service (`agy-host-bridge.service` / Agy Launcher) that discovers the Antigravity Language Server, runs the `60s` quota poller, inspects git/worktree state, and triggers IDE wakeups.
+- **Background API Run** — Host-companion execution path running bounded surgical, documentation, and verification tasks directly on the metered two-window **Gemini API Budget** (`Hydrogen 4` and `Carbon 4`) at `0%` IDE pool burn.
+- **Delta Read-In Slice** — Compact check-in and git diff response returning only new steps and changed hunks since `last_seen_step` and `git_tree_hash`, paired with a 64-line Unicode terminal output sanitizer.
+- **Compact Handoff Inbox** — Header-only startup summary in `praxis_handoff_inbox` (`< 4 KB` 1-line headers), loading the full `<repo-slug>-NN` markdown brief only when claimed via `praxis_claim_handoff`.
+- **Additive Tier Billing Table** — Five-column `USD`-only monthly-normalized table (`Tier & Quota Load`, `Plan`, `+ Credits`, `+ API`, `Grand Total per Month`) under a single header `USD` badge and dynamic `V9.fmtClock` drift check timestamp, paired with a 4-tile summary strip (`Current Usage`, `Est API-Only Cost`, `Your Actual Spend`, `Net Savings vs API`), `$0` without `~`, and `—` when pre-poller weekly quota samples are unavailable.
+- **Unified Workspaces Tab** — Standalone second tab in **Overwatch Studio** (`Analytics` and `Workspaces` only) folding cross-project **Project Notes**, `@gemini` requests, and **Handoff History** cleanly beside sessions, plans, batch uploads, and screenshot galleries.
+- **IDE Recommendation KPI Card** — Topbar-row KPI card displaying the active **`Use in IDE`** model and pool recommendation (`Gemini 4 Carbon · Gemini IDE Pool`) alongside the clickable 4-line **Data-Only Launch Card** popover (**Copy Prompt** and **Copy Launch Card**).
+- **Optional-Text Image Pin** — One-tap sequential numbered marker (`#1`, `#2`, `#3`) placed at `(x_pct, y_pct)` coordinates on any screenshot in **Workspaces** without forced text entry, with optional inline notes or companion markdown descriptions.
+- **Per-Chat Lease (`nxl_`)** — Mandatory per-conversation token scoped to one home project and `read_only` or `read_handoff`, approved via a 4-character match code in **Overwatch Studio** and automatically scrubbed from outbound tool results.
+- **Two Doorways (`/mcp` vs `/praxis/`)** — Isolates the external **Nexus Server** (`/{PATH_SECRET}/mcp`, `15` bounded tools) from local **Praxis IDE Tools** (`/praxis/{PRAXIS_MCP_TOKEN}/mcp`, `13` AST, inbox, and API review tools returning `403` on non-private requests).
+- **Local Host Companion** — Loopback-only `:8098` service (`agy-host-bridge.service`) that polls `60s` quota telemetry, inspects git/worktree state, executes **Background API Runs**, and wakes IDE sessions.
 
 ---
 
 ## Next Chapters
 
-Continue through the documentation set using the chapter links below:
-
-- **[01 · Overview](OVERVIEW.md)** — Start with the executive overview, system capabilities, and documentation map across all eight chapters.
-- **[03 · Quickstart & IDE Setup](QUICKSTART.md)** — Run the five-minute `--stdio` container, link Google Gemini, approve your first lease, and configure hands-off IDE settings.
-- **[04 · Everyday Workflows](EVERYDAY_WORKFLOWS.md)** — Step-by-step developer journeys for remote check-ins, staged handoffs, API code reviews, and Relay handbacks.
-- **[05 · Reading Overwatch Studio](STUDIO_TOUR.md)** — Walk through Analytics, Live Quota & Burndown, Efficiency & Rework, Caliper share bars, and the 2-Pane Workspace.
-- **[06 · System Architecture & Security](ARCHITECTURE.md)** — Inspect the Two-Doorway security model, lease lifecycle, AST symbol slicing, and telemetry collectors.
+- **[01 · Overview](OVERVIEW.md)** — Executive overview, two-tab **Overwatch Studio** summary, and four design principles.
+- **[03 · Quickstart & IDE Setup](QUICKSTART.md)** — Five-minute container setup, Gemini pairing, first lease approval, and IDE settings.
+- **[04 · Everyday Workflows](EVERYDAY_WORKFLOWS.md)** — Remote check-ins, staged handoffs, Background API Runs, project notes, and `@gemini` requests.
+- **[05 · Reading Overwatch Studio](STUDIO_TOUR.md)** — **Analytics** (`Use in IDE`, Additive USD Billing, Heatmaps, Caliper bars) and **Workspaces** (Image Pins, batch uploads).
+- **[06 · System Architecture & Security](ARCHITECTURE.md)** — Two-Doorway isolation, `nxl_` lease lifecycle, AST slicing, and telemetry collectors.
 - **[07 · Deployment & Reverse Proxy](DEPLOYMENT.md)** — Operator setup for `init_secrets.py`, systemd units, Docker Compose, Nginx Proxy Manager, and Cloudflare Tunnel.
-- **[08 · Tools, Roles & Price Book](REFERENCE.md)** — Look up all `28` MCP tools, environment variables, ports, and the synced subagent routing table.
+- **[08 · Tools, Roles & Price Book](REFERENCE.md)** — Lookup for all `28` MCP tools, subagent roles, environment variables, ports, and USD Price Book.

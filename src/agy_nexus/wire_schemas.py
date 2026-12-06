@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 """
-agy-nexus-mcp — Cached & Runtime MCP `tools/list` Schema Token Accounting
+agy-nexus-mcp — Cached & Runtime MCP `tools/list` Schema Accounting & Global/Workspace Split
 """
 
 from __future__ import annotations
@@ -13,52 +13,51 @@ from pathlib import Path
 import threading
 from typing import Any, Callable, TypeVar
 from agy_nexus import config as cfg
+from agy_nexus.workspace_mcp import (
+    PROJECT_CACHE_PREFIX,
+    confined_file,
+    discover_workspace_paths,
+    measure_cached_dir,
+    merge_workspace_mcps_and_summarize,
+    read_json_dict_safe,
+    resolve_runtime_paths,
+    scan_workspace_mcp_configs,
+)
 
 T = TypeVar("T")
 
-# Locked v4.8A Checkpoint 4A schema token budget constants
+# Locked v4.8A Checkpoint 4A deterministic schema byte/count budgets
 NEXUS_TOOLS_LIST_MAX_BYTES = 11500
-NEXUS_TOOLS_LIST_MAX_TOKENS = 2875
 PRAXIS_TOOLS_LIST_MAX_BYTES = 7500
-PRAXIS_TOOLS_LIST_MAX_TOKENS = 1875
 NEXUS_INSTRUCTIONS_MAX_BYTES = 4200
 PRAXIS_INSTRUCTIONS_MAX_BYTES = 2500
 
 _NEXUS_TOOL_MODULES = (
-    "agy_nexus.handoff",
-    "agy_nexus.tools_media",
-    "agy_nexus.tools_ops",
-    "agy_nexus.tools_polyglot",
-    "agy_nexus.tools_praxis",
-    "agy_nexus.tools_relay",
-    "agy_nexus.tools_session",
-    "agy_nexus.tools_workspace",
+    "agy_nexus.handoff", "agy_nexus.tools_media", "agy_nexus.tools_ops", "agy_nexus.tools_polyglot",
+    "agy_nexus.tools_praxis", "agy_nexus.tools_relay", "agy_nexus.tools_session", "agy_nexus.tools_workspace",
 )
 
 _SERVER_BUDGETS: dict[str, dict[str, int]] = {
-    "agy-nexus-mcp": {
-        "tools_list_max_bytes": NEXUS_TOOLS_LIST_MAX_BYTES,
-        "tools_list_max_tokens": NEXUS_TOOLS_LIST_MAX_TOKENS,
-        "instructions_max_bytes": NEXUS_INSTRUCTIONS_MAX_BYTES,
-    },
-    "agy-praxis-mcp": {
-        "tools_list_max_bytes": PRAXIS_TOOLS_LIST_MAX_BYTES,
-        "tools_list_max_tokens": PRAXIS_TOOLS_LIST_MAX_TOKENS,
-        "instructions_max_bytes": PRAXIS_INSTRUCTIONS_MAX_BYTES,
-    },
+    "agy-nexus-mcp": {"tools_list_max_bytes": NEXUS_TOOLS_LIST_MAX_BYTES, "instructions_max_bytes": NEXUS_INSTRUCTIONS_MAX_BYTES},
+    "agy-praxis-mcp": {"tools_list_max_bytes": PRAXIS_TOOLS_LIST_MAX_BYTES, "instructions_max_bytes": PRAXIS_INSTRUCTIONS_MAX_BYTES},
 }
-
 
 _ORIG_CFG_DATA_DIR = cfg.AGY_DATA_DIR
 _ORIG_CFG_CONFIG_DIR = getattr(cfg, "AGY_CONFIG_DIR", Path.home() / ".gemini/config")
+_ORIG_CFG_BG_DIR = getattr(cfg, "AGY_BG_DIR", _ORIG_CFG_DATA_DIR / "sidecar_data/ag-bridge-bg")
+_ORIG_CFG_DB_FILE = getattr(cfg, "AGY_DB_FILE", _ORIG_CFG_DATA_DIR / "conversation_summaries.db")
+_ORIG_HOME = Path.home()
 
 
 def _configured_data_dir() -> Path:
-    """Resolve AGY_DATA_DIR honoring runtime env overrides and monkeypatched config."""
+    """Resolve AGY_DATA_DIR honoring runtime env overrides, Path.home(), and monkeypatched config."""
     if cfg.AGY_DATA_DIR != _ORIG_CFG_DATA_DIR:
         return Path(cfg.AGY_DATA_DIR).expanduser()
-    env_dir = os.getenv("AGY_DATA_DIR", "").strip()
-    return Path(env_dir).expanduser() if env_dir else Path(cfg.AGY_DATA_DIR).expanduser()
+    if env_dir := os.getenv("AGY_DATA_DIR", "").strip():
+        return Path(env_dir).expanduser()
+    if Path.home() != _ORIG_HOME:
+        return Path.home() / ".gemini/antigravity"
+    return Path(cfg.AGY_DATA_DIR).expanduser()
 
 
 def _run_coro_sync(coro_fn: Callable[[], Any]) -> Any:
@@ -91,24 +90,15 @@ def _measure_server_schema(server_name: str, mcp_srv: Any, compact_fn: Callable[
     tools = _run_coro_sync(mcp_srv.list_tools)
     raw_tools = [t.to_mcp_tool().model_dump(by_alias=True, exclude_none=True) for t in tools]
     tools_json_bytes = len(json.dumps(raw_tools, separators=(",", ":"), ensure_ascii=False).encode("utf-8"))
-    raw_envelope = json.dumps(
-        {"jsonrpc": "2.0", "id": 1, "result": {"tools": raw_tools}},
-        separators=(",", ":"),
-        ensure_ascii=False,
-    ).encode("utf-8")
-    tools_list_bytes = len(compact_fn(raw_envelope))
-    tool_count = len(raw_tools)
+    raw_envelope = json.dumps({"jsonrpc": "2.0", "id": 1, "result": {"tools": raw_tools}}, separators=(",", ":"), ensure_ascii=False).encode("utf-8")
+    tools_list_bytes, tool_count = len(compact_fn(raw_envelope)), len(raw_tools)
     inst_bytes = len((getattr(mcp_srv, "instructions", None) or "").encode("utf-8"))
     return {
-        "server": server_name,
-        "tool_count": tool_count,
-        "tools_list_bytes": tools_list_bytes,
-        "tools_json_bytes": tools_json_bytes,
-        "est_tokens": max(1, round(tools_list_bytes / 4.0)),
+        "server": server_name, "tool_count": tool_count, "tools_list_bytes": tools_list_bytes,
+        "tools_json_bytes": tools_json_bytes, "schema_bytes": tools_list_bytes,
+        "schema_kb": round(tools_list_bytes / 1024.0, 1),
         "avg_bytes_per_tool": round(tools_list_bytes / tool_count, 1) if tool_count else 0.0,
-        "instructions_bytes": inst_bytes,
-        "instructions_est_tokens": max(1, round(inst_bytes / 4.0)) if inst_bytes > 0 else 0,
-        "schema_source": "live_tools_list",
+        "instructions_bytes": inst_bytes, "schema_source": "live_tools_list",
     }
 
 
@@ -118,37 +108,25 @@ def measure_live_mcp_schemas() -> dict[str, dict[str, Any]]:
         importlib.import_module(mod_name)
     from agy_nexus.middleware import BridgeCompatMiddleware
     from agy_nexus.tools_praxis import praxis_mcp
-
     compact_fn = BridgeCompatMiddleware._compact_tools_list_body
-    return {
-        "agy-nexus-mcp": _measure_server_schema("agy-nexus-mcp", cfg.mcp, compact_fn),
-        "agy-praxis-mcp": _measure_server_schema("agy-praxis-mcp", praxis_mcp, compact_fn),
-    }
+    return {"agy-nexus-mcp": _measure_server_schema("agy-nexus-mcp", cfg.mcp, compact_fn), "agy-praxis-mcp": _measure_server_schema("agy-praxis-mcp", praxis_mcp, compact_fn)}
 
 
 def check_mcp_schema_token_budgets() -> dict[str, Any]:
-    """Validate live agy-nexus-mcp and agy-praxis-mcp schemas against Checkpoint 4A byte/token budgets."""
+    """Validate live agy-nexus-mcp and agy-praxis-mcp schemas against Checkpoint 4A deterministic byte budgets."""
     measured = measure_live_mcp_schemas()
     violations: list[str] = []
     servers_out: dict[str, Any] = {}
     for srv_name, limits in _SERVER_BUDGETS.items():
         metrics = measured[srv_name]
         srv_violations: list[str] = []
-        checks = (
-            ("tools_list_bytes", metrics["tools_list_bytes"], limits["tools_list_max_bytes"]),
-            ("est_tokens", metrics["est_tokens"], limits["tools_list_max_tokens"]),
-            ("instructions_bytes", metrics["instructions_bytes"], limits["instructions_max_bytes"]),
-        )
+        checks = (("tools_list_bytes", metrics["tools_list_bytes"], limits["tools_list_max_bytes"]), ("instructions_bytes", metrics["instructions_bytes"], limits["instructions_max_bytes"]))
         for field, actual, ceiling in checks:
             if actual > ceiling:
                 msg = f"{srv_name} {field}={actual} exceeds budget {ceiling}"
                 srv_violations.append(msg)
                 violations.append(msg)
-        servers_out[srv_name] = {
-            **metrics,
-            "budgets": dict(limits),
-            "within_budget": not srv_violations,
-        }
+        servers_out[srv_name] = {**metrics, "budgets": dict(limits), "within_budget": not srv_violations}
     return {"ok": not violations, "servers": servers_out, "violations": violations}
 
 
@@ -172,16 +150,16 @@ def resolve_schema_data_dir(bg_dir_or_limit: Any, data_dir_override: Path | None
     return bg_path
 
 
-def _scan_cached_mcp_dir(mcp_dir: Path) -> dict[str, dict[str, Any]]:
-    """Collect byte sizes and tool counts from data_dir/mcp/<server>/*.json and instructions.md."""
-    servers: dict[str, dict[str, Any]] = {}
+def _scan_cached_mcp_buckets(mcp_dir: Path) -> tuple[dict[str, dict[str, Any]], dict[str, dict[str, Any]]]:
+    """Scan mcp_dir into (unscoped_servers, project_mcps_servers) without double-counting."""
+    unscoped: dict[str, dict[str, Any]] = {}
+    project_cache: dict[str, dict[str, Any]] = {}
     if not mcp_dir.is_dir():
-        return servers
+        return unscoped, project_cache
     try:
-        mcp_root = mcp_dir.resolve(strict=True)
-        entries = sorted(mcp_dir.iterdir(), key=lambda p: p.name)
+        mcp_root, entries = mcp_dir.resolve(strict=True), sorted(mcp_dir.iterdir(), key=lambda p: p.name)
     except OSError:
-        return servers
+        return unscoped, project_cache
     for entry in entries:
         if entry.name.startswith("."):
             continue
@@ -189,53 +167,27 @@ def _scan_cached_mcp_dir(mcp_dir: Path) -> dict[str, dict[str, Any]]:
             srv_root = entry.resolve(strict=True)
             if srv_root == mcp_root or not srv_root.is_dir() or not srv_root.is_relative_to(mcp_root):
                 continue
-            children = list(srv_root.iterdir())
         except OSError:
             continue
-        tool_count, tools_bytes, instructions_bytes = 0, 0, 0
-        for child in children:
-            if child.name.startswith("."):
-                continue
-            try:
-                c_res = child.resolve(strict=True)
-                if not c_res.is_file() or not c_res.is_relative_to(srv_root):
-                    continue
-                f_size = int(c_res.stat().st_size)
-            except OSError:
-                continue
-            if child.name.endswith(".json"):
-                tool_count += 1
-                tools_bytes += f_size
-            elif child.name == "instructions.md":
-                instructions_bytes = f_size
-        servers[entry.name] = {
-            "server": entry.name,
-            "tool_count": tool_count,
-            "schema_bytes": tools_bytes + instructions_bytes,
-            "instructions_bytes": instructions_bytes,
-        }
-    return servers
+        tc, tools_bytes, inst_bytes = measure_cached_dir(srv_root)
+        total_bytes = tools_bytes + inst_bytes
+        if entry.name.startswith(PROJECT_CACHE_PREFIX) and (srv_name := entry.name[len(PROJECT_CACHE_PREFIX):].strip()):
+            project_cache[srv_name] = {
+                "server": srv_name, "tool_count": tc, "tools_list_bytes": tools_bytes,
+                "schema_bytes": total_bytes, "instructions_bytes": inst_bytes, "schema_source": "project_mcps_cache",
+            }
+        else:
+            unscoped[entry.name] = {
+                "server": entry.name, "tool_count": tc, "tools_list_bytes": tools_bytes,
+                "schema_bytes": total_bytes, "instructions_bytes": inst_bytes, "schema_source": "cached_mcp_dir",
+            }
+    return unscoped, project_cache
 
 
-def _read_json_dict(path: Path) -> dict[str, Any] | None:
-    """Read a JSON object from path, returning None on missing, invalid, or non-dict payloads."""
-    try:
-        resolved = path.resolve(strict=True)
-        if not resolved.is_file():
-            return None
-        data = json.loads(resolved.read_text(encoding="utf-8", errors="replace"))
-        return data if isinstance(data, dict) else None
-    except (OSError, ValueError):
-        return None
-
-
-def _confined_file(path: Path, *roots: Path) -> Path | None:
-    """Resolve path strictly and return it only when it is a regular file inside all roots."""
-    try:
-        res = path.resolve(strict=True)
-        return res if res.is_file() and all(res.is_relative_to(r.resolve()) for r in roots) else None
-    except (OSError, ValueError):
-        return None
+def _scan_cached_mcp_dir(mcp_dir: Path) -> dict[str, dict[str, Any]]:
+    """Collect byte sizes and tool counts from data_dir/mcp/<server>/*.json and instructions.md."""
+    unscoped, _ = _scan_cached_mcp_buckets(mcp_dir)
+    return unscoped
 
 
 def _resolve_plugin_config_path(base_dir: Path) -> Path | None:
@@ -243,7 +195,7 @@ def _resolve_plugin_config_path(base_dir: Path) -> Path | None:
     try:
         base_res, adj = base_dir.resolve(), base_dir.parent / "config" / "config.json"
         if base_res != _configured_data_dir().resolve():
-            return _confined_file(adj, base_dir.parent)
+            return confined_file(adj, base_dir.parent)
         cur_cfg = getattr(cfg, "AGY_CONFIG_DIR", _ORIG_CFG_CONFIG_DIR)
         env_cfg = os.getenv("AGY_CONFIG_DIR", "").strip()
         if cur_cfg != _ORIG_CFG_CONFIG_DIR or env_cfg:
@@ -251,13 +203,13 @@ def _resolve_plugin_config_path(base_dir: Path) -> Path | None:
             if not raw_cfg or not str(raw_cfg).strip():
                 return None
             cand = Path(raw_cfg).expanduser() / "config.json"
-            return _confined_file(cand, cand.parent)
-        if adj_res := _confined_file(adj, base_dir.parent):
+            return confined_file(cand, cand.parent)
+        if adj_res := confined_file(adj, base_dir.parent):
             return adj_res
         home_gemini = Path.home() / ".gemini"
         if base_res == (home_gemini / "antigravity").resolve():
             cand = home_gemini / "config" / "config.json"
-            return _confined_file(cand, cand.parent, home_gemini)
+            return confined_file(cand, cand.parent, home_gemini)
         return None
     except (OSError, ValueError):
         return None
@@ -273,8 +225,8 @@ def _load_plugin_mcp_servers(plugins_root: Path, plugin_name: str) -> set[str]:
     except (OSError, ValueError):
         return names
     for fname in ("mcp_config.json", ".mcp.json"):
-        if fpath := _confined_file(p_dir / fname, p_dir):
-            doc = _read_json_dict(fpath)
+        if fpath := confined_file(p_dir / fname, p_dir):
+            doc = read_json_dict_safe(fpath)
             if isinstance(srv_map := (doc.get("mcpServers") if doc else None), dict):
                 names.update(str(k).strip() for k in srv_map if str(k).strip())
     return names
@@ -283,8 +235,9 @@ def _load_plugin_mcp_servers(plugins_root: Path, plugin_name: str) -> set[str]:
 def _load_schema_filter(base_dir: Path) -> dict[str, Any]:
     """Load enabled/disabled server and plugin filters from mcp_config.json and config.json."""
     cfg_srvs, dis_srvs, en_plugins, dis_plugins, en_p_srvs, dis_p_srvs = (set() for _ in range(6))
-    mcp_path = _confined_file(base_dir / "mcp_config.json", base_dir)
-    mcp_doc = _read_json_dict(mcp_path) if mcp_path else None
+    global_cfg_bytes: dict[str, int] = {}
+    mcp_path = confined_file(base_dir / "mcp_config.json", base_dir)
+    mcp_doc = read_json_dict_safe(mcp_path) if mcp_path else None
     mcp_map = mcp_doc.get("mcpServers") if mcp_doc else None
     has_mcp = isinstance(mcp_map, dict)
     if has_mcp:
@@ -292,9 +245,11 @@ def _load_schema_filter(base_dir: Path) -> dict[str, Any]:
             if name := str(raw_name).strip():
                 is_off = isinstance(meta, dict) and (bool(meta.get("disabled")) or meta.get("enabled") is False)
                 (dis_srvs if is_off else cfg_srvs).add(name)
+                if not is_off:
+                    global_cfg_bytes[name] = len(json.dumps({name: meta}, separators=(",", ":"), ensure_ascii=False).encode("utf-8")) if isinstance(meta, dict) else 0
 
     cfg_path = _resolve_plugin_config_path(base_dir)
-    cfg_doc = _read_json_dict(cfg_path) if cfg_path else None
+    cfg_doc = read_json_dict_safe(cfg_path) if cfg_path else None
     plugins_raw = cfg_doc.get("plugins") if cfg_doc else None
     has_plugins = isinstance(plugins_raw, (dict, list))
     if has_plugins:
@@ -319,6 +274,7 @@ def _load_schema_filter(base_dir: Path) -> dict[str, Any]:
         "configured_servers": cfg_srvs, "disabled_servers": dis_srvs,
         "enabled_plugins": en_plugins, "disabled_plugins": dis_plugins,
         "enabled_plugin_servers": en_p_srvs, "disabled_plugin_servers": dis_p_srvs,
+        "global_config_bytes": global_cfg_bytes,
     }
 
 
@@ -343,16 +299,23 @@ def _is_server_disabled(name: str, filter_ctx: dict[str, Any]) -> bool:
     return name in filter_ctx["disabled_plugin_servers"] and name not in filter_ctx["configured_servers"]
 
 
-def _filter_and_dedup_cached_servers(servers: dict[str, dict[str, Any]], filter_ctx: dict[str, Any]) -> int:
-    """Prune disabled/unconfigured cached server dirs and deduplicate <plugin>_<srv> aliases."""
+def _filter_and_dedup_cached_servers(
+    servers: dict[str, dict[str, Any]],
+    filter_ctx: dict[str, Any],
+    ws_active_names: set[str] | None = None,
+) -> int:
+    """Prune disabled/unconfigured global cached dirs and deduplicate <plugin>_<srv> aliases."""
     if not filter_ctx.get("active"):
         return 0
     excluded, configured, en_p_srvs = 0, filter_ctx["configured_servers"], filter_ctx["enabled_plugin_servers"]
+    ws_names = ws_active_names or set()
     for name in list(servers.keys()):
         matched_p, is_on = _match_plugin_state(name, filter_ctx)
-        if _is_server_disabled(name, filter_ctx) or (name not in configured and not (matched_p and is_on) and name not in en_p_srvs):
+        is_global_en = (name in configured or (matched_p and is_on) or name in en_p_srvs) and not _is_server_disabled(name, filter_ctx)
+        if not is_global_en:
             del servers[name]
-            excluded += 1
+            if not (name in ws_names and not _is_server_disabled(name, filter_ctx)):
+                excluded += 1
 
     drop_aliases: set[str] = set()
     for name in sorted(servers.keys()):
@@ -388,11 +351,12 @@ def _apply_runtime_tl_records(
         srv_name = "agy-praxis-mcp" if (doorway == "praxis" or "praxis" in product) else "agy-nexus-mcp"
         latest_measured[srv_name] = (measured, str(rec.get("schema_source") or "").strip().lower() == "live_tools_list", tc)
     for srv_name, (measured, is_live_tl, tc) in latest_measured.items():
-        entry = servers.setdefault(srv_name, {"server": srv_name, "tool_count": 0, "schema_bytes": 0, "instructions_bytes": 0})
+        entry = servers.setdefault(srv_name, {"server": srv_name, "tool_count": 0, "tools_list_bytes": 0, "schema_bytes": 0, "instructions_bytes": 0})
         if is_live_tl:
-            entry["schema_bytes"], entry["schema_source"] = measured, "live_tools_list"
+            entry["schema_bytes"], entry["tools_list_bytes"], entry["schema_source"] = measured, measured, "live_tools_list"
         else:
             entry["schema_bytes"] = max(int(entry.get("schema_bytes", 0)), measured)
+            entry["tools_list_bytes"] = max(int(entry.get("tools_list_bytes", 0)), measured)
         if tc > 0:
             entry["tool_count"] = tc
         entry["measured_runtime"] = True
@@ -412,68 +376,68 @@ def _should_include_live_local(base_dir: Path, include_live_local: bool | None) 
 
 
 def collect_mcp_server_schemas(
-    data_dir: Path | None = None,
-    tl_records: list[dict[str, Any]] | None = None,
-    *,
-    max_servers: int = 16,
-    include_live_local: bool | None = None,
+    data_dir: Path | None = None, tl_records: list[dict[str, Any]] | None = None, *,
+    max_servers: int = 16, include_live_local: bool | None = None, bg_dir: Path | None = None,
 ) -> dict[str, Any]:
-    """Summarize per-server MCP tool schema sizes and estimated context tokens."""
+    """Summarize deterministic per-server MCP byte/KB schemas split by global vs workspace scope."""
     base_dir = Path(data_dir).expanduser() if data_dir is not None else _configured_data_dir()
-    servers_map = _scan_cached_mcp_dir(base_dir / "mcp")
+    paths_ctx = resolve_runtime_paths(
+        base_dir, bg_dir=bg_dir, configured_data_dir=_configured_data_dir(),
+        orig_data_dir=_ORIG_CFG_DATA_DIR, orig_config_dir=_ORIG_CFG_CONFIG_DIR,
+        orig_bg_dir=_ORIG_CFG_BG_DIR, orig_db_file=_ORIG_CFG_DB_FILE, orig_home=_ORIG_HOME,
+        wire_bg_override=globals().get("AGY_BG_DIR"), wire_cache_override=globals().get("AGY_MCP_CACHE_DIR"),
+    )
+    servers_map, project_cache = _scan_cached_mcp_buckets(paths_ctx["mcp_cache_dir"])
+    unscoped_cache = dict(servers_map)
     filter_ctx = _load_schema_filter(base_dir)
-    disabled_excluded = _filter_and_dedup_cached_servers(servers_map, filter_ctx)
+    ws_paths, ws_pids = discover_workspace_paths(paths_ctx)
+    ws_configs = scan_workspace_mcp_configs(ws_paths, ws_pids)
+    ws_active_names = {n for n, m in ws_configs.items() if m.get("has_enabled")} | set(project_cache.keys())
+    disabled_excluded = _filter_and_dedup_cached_servers(servers_map, filter_ctx, ws_active_names=ws_active_names)
     source_filter = "enabled_only" if filter_ctx["active"] else "unfiltered"
-
     runtime_observed = _apply_runtime_tl_records(servers_map, tl_records, filter_ctx)
     if _should_include_live_local(base_dir, include_live_local):
         for srv_name, live in measure_live_mcp_schemas().items():
-            if filter_ctx["active"] and srv_name not in runtime_observed:
-                if _is_server_disabled(srv_name, filter_ctx) or (
-                    include_live_local is None and filter_ctx["has_mcp_config"]
-                    and srv_name == "agy-praxis-mcp" and srv_name not in filter_ctx["configured_servers"]
-                ):
-                    continue
-            entry = servers_map.setdefault(srv_name, {"server": srv_name, "tool_count": 0, "schema_bytes": 0, "instructions_bytes": 0})
+            if filter_ctx["active"] and srv_name not in runtime_observed and (
+                _is_server_disabled(srv_name, filter_ctx)
+                or (include_live_local is None and filter_ctx["has_mcp_config"] and srv_name == "agy-praxis-mcp" and srv_name not in filter_ctx["configured_servers"])
+            ):
+                continue
+            entry = servers_map.setdefault(srv_name, {"server": srv_name, "tool_count": 0, "tools_list_bytes": 0, "schema_bytes": 0, "instructions_bytes": 0})
             entry["tool_count"] = int(live.get("tool_count", entry.get("tool_count", 0)))
+            entry["tools_list_bytes"] = int(live.get("tools_list_bytes", entry.get("tools_list_bytes", 0)))
+            entry["tools_json_bytes"] = int(live.get("tools_json_bytes", 0))
             entry["schema_bytes"] = int(live.get("tools_list_bytes", entry.get("schema_bytes", 0)))
             entry["instructions_bytes"] = int(live.get("instructions_bytes", entry.get("instructions_bytes", 0)))
             entry["measured_runtime"], entry["schema_source"] = True, "live_tools_list"
 
-    rows: list[dict[str, Any]] = []
-    for item in servers_map.values():
-        s_bytes = int(item.get("schema_bytes", 0))
-        row: dict[str, Any] = {
-            "server": str(item["server"]), "tool_count": int(item.get("tool_count", 0)),
-            "schema_bytes": s_bytes, "instructions_bytes": int(item.get("instructions_bytes", 0)),
-            "schema_kb": round(s_bytes / 1024.0, 2), "schema_tokens": max(0, int(round(s_bytes / 4.0))),
-        }
-        for flag in ("measured_runtime", "disabled_in_config"):
-            if item.get(flag):
-                row[flag] = True
-        if item.get("schema_source"):
-            row["schema_source"] = str(item["schema_source"])
-        rows.append(row)
-
-    rows.sort(key=lambda r: (r["schema_tokens"], r["schema_bytes"], r["server"]), reverse=True)
+    rows, global_summary, workspace_summary = merge_workspace_mcps_and_summarize(
+        servers_map, project_cache, unscoped_cache, ws_configs, filter_ctx, filter_ctx.get("global_config_bytes") or {},
+    )
     cap = max(0, int(max_servers))
     top_rows, tail_rows = rows[:cap], rows[cap:]
-    total_bytes, total_tokens = sum(r["schema_bytes"] for r in rows), sum(r["schema_tokens"] for r in rows)
-    other_servers: dict[str, Any] | None = None
-    if tail_rows:
-        tail_bytes = sum(r["schema_bytes"] for r in tail_rows)
-        other_servers = {
-            "count": len(tail_rows), "tool_count": sum(r["tool_count"] for r in tail_rows),
-            "schema_bytes": tail_bytes, "schema_kb": round(tail_bytes / 1024.0, 2),
-            "schema_tokens": sum(r["schema_tokens"] for r in tail_rows),
-        }
-
+    total_bytes, total_tools = sum(r["schema_bytes"] for r in rows), sum(r["tool_count"] for r in rows)
+    total_kb = round(total_bytes / 1024.0, 1)
+    other_servers = (
+        {"count": len(tail_rows), "tool_count": sum(r["tool_count"] for r in tail_rows), "schema_bytes": (tb := sum(r["schema_bytes"] for r in tail_rows)), "schema_kb": round(tb / 1024.0, 1)}
+        if tail_rows else None
+    )
     return {
-        "total_servers": len(rows), "total_tools": sum(r["tool_count"] for r in rows),
-        "total_schema_bytes": total_bytes, "total_schema_kb": round(total_bytes / 1024.0, 2),
-        "total_schema_tokens": total_tokens, "servers": top_rows, "other_servers": other_servers,
+        "total_servers": len(rows), "total_tools": total_tools,
+        "total_schema_bytes": total_bytes, "total_schema_kb": total_kb,
+        "total_mcp_servers": len(rows), "total_mcp_tools": total_tools,
+        "total_mcp_schema_bytes": total_bytes, "total_mcp_schema_kb": total_kb,
+        "global_mcp_summary": global_summary, "workspace_mcp_summary": workspace_summary,
+        "mcp_servers": rows, "servers": top_rows, "other_servers": other_servers,
         "disabled_excluded": disabled_excluded, "source_filter": source_filter,
     }
+
+
+def get_cached_schema_inventory(
+    data_dir: Path | None = None, *, max_servers: int = 64, include_live_local: bool | None = False, bg_dir: Path | None = None,
+) -> dict[str, Any]:
+    """Return cached enabled IDE MCP server schema inventory without live FastMCP probing."""
+    return collect_mcp_server_schemas(data_dir=data_dir, max_servers=max_servers, include_live_local=include_live_local, bg_dir=bg_dir)
 
 
 def build_protocol_handshakes(
@@ -483,16 +447,26 @@ def build_protocol_handshakes(
     *,
     max_servers: int = 16,
     include_live_local: bool | None = None,
+    bg_dir: Path | None = None,
 ) -> dict[str, Any]:
-    """Assemble protocol_handshakes dict combining runtime handshake metrics and schema totals."""
-    schemas = collect_mcp_server_schemas(data_dir=data_dir, tl_records=tl_recs, max_servers=max_servers, include_live_local=include_live_local)
+    """Assemble protocol_handshakes dict combining runtime handshake bytes and global/workspace MCP split."""
+    schemas = collect_mcp_server_schemas(data_dir=data_dir, tl_records=tl_recs, max_servers=max_servers, include_live_local=include_live_local, bg_dir=bg_dir)
     hs_bytes = sum(int(x.get("bytes", 0)) for x in hs_recs)
-    hs_tokens = sum(int(x.get("est_tokens", 0) or round(int(x.get("bytes", 0)) / 4.0)) for x in hs_recs)
     return {
-        "calls": len(hs_recs), "bytes": hs_bytes, "tokens": hs_tokens,
+        "calls": len(hs_recs), "bytes": hs_bytes,
         "tools_list_kb": round(float(tl_recs[-1].get("kb", 0.0)), 2) if tl_recs else 0.0,
-        "schema_servers": schemas["servers"], "total_schema_tokens": schemas["total_schema_tokens"],
-        "total_schema_kb": schemas["total_schema_kb"], "total_servers": schemas["total_servers"],
-        "total_tools": schemas["total_tools"], "other_servers": schemas["other_servers"],
-        "disabled_excluded": schemas["disabled_excluded"], "source_filter": schemas["source_filter"],
+        "schema_servers": schemas["servers"], "mcp_servers": schemas["mcp_servers"],
+        "global_mcp_summary": schemas["global_mcp_summary"],
+        "workspace_mcp_summary": schemas["workspace_mcp_summary"],
+        "total_mcp_servers": schemas["total_mcp_servers"],
+        "total_mcp_tools": schemas["total_mcp_tools"],
+        "total_mcp_schema_bytes": schemas["total_mcp_schema_bytes"],
+        "total_mcp_schema_kb": schemas["total_mcp_schema_kb"],
+        "total_schema_bytes": schemas["total_schema_bytes"],
+        "total_schema_kb": schemas["total_schema_kb"],
+        "total_servers": schemas["total_servers"],
+        "total_tools": schemas["total_tools"],
+        "other_servers": schemas["other_servers"],
+        "disabled_excluded": schemas["disabled_excluded"],
+        "source_filter": schemas["source_filter"],
     }

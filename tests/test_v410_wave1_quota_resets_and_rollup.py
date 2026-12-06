@@ -221,11 +221,11 @@ const html10 = liveCard.innerHTML;
 assert.ok(html10.includes('data-state="nominal"') && !html10.includes("v9-qr-prog"), "Cells are graph-only (no progress bars)");
 assert.ok(html10.includes(">OK<"));
 assert.ok(html10.includes("90% ·"));
-assert.ok(html10.includes(">100%<") && !html10.includes("100% left") && !html10.includes("Standby"));
+assert.ok(html10.includes('class="v9-pacer-bar-val">100%<') && !html10.includes('v9-pacer-bar-val">100% left') && !html10.includes("Standby"));
 assert.ok(html10.includes("5-Hour Pacer") && html10.includes("7-Day Pacer") && html10.includes("Google Pool") && html10.includes("Partner Pool") && html10.includes("Gemini API"));
 assert.ok(!html10.includes("v9-tether-caret"), "Row 2 must not render tether carets");
 assert.ok(!html10.includes("Idle Ghost Model"), "100% standby ghost model series must never appear");
-assert.ok(html10.includes("Use in IDE: Claude Sonnet 5.5 · Partner"));
+assert.ok(!html10.includes("Use in IDE:"));
 assert.ok(html10.includes("$4.88 of $5") && !html10.includes("4w API:") && !html10.includes("v9BudgetLimitsBtn"));
 assert.ok(html10.includes("v9-pacer-svg") && html10.includes("0h") && html10.includes("5h") && html10.includes("0d") && html10.includes("7d"));
 

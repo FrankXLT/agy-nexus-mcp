@@ -80,6 +80,8 @@
 
   function renderStrip(daily) {
     const rows = Array.isArray(daily) ? daily.slice(-60) : [];
+    const hasBars = rows.some((r) => (num(r.total) || CATS.reduce((acc, c) => acc + num(r[c.key]), 0)) > 0);
+    if (!rows.length || !hasBars) return "";
     const max = Math.max(1, ...rows.map((r) => num(r.total)));
     const w = 1280, h = 90, padB = 14, padT = 4;
     const bw = rows.length ? w / rows.length : w;
@@ -176,13 +178,13 @@
     const head = `<div class="v9-card-head"><div><h2 id="v9ErrorsTitle" class="v9-card-title">Model &amp; Connection Errors</h2>`
       + ` <span class="v9-card-sub">${fmtN(total)} errors across ${fmtN(calls)} calls · ${esc(succ)}% success</span></div>`
       + `<div class="v9-err-head-right">${actionHtml}</div></div>`;
-    if (total === 0 && dropsTotal === 0 && !es.demo) {
+    if (total === 0 && dropsTotal === 0) {
       const bar = cancTotal > 0 ? renderForensicsBar(sd, cancTotal) : "";
       host.innerHTML = `${head}${bar}<div class="v9-err-calm" role="status">0 model or connection errors across ${fmtN(calls)} calls in this window</div>`;
       bindDrawerTriggers(host);
       return;
     }
-    host.innerHTML = `${head}${renderForensicsBar(sd, cancTotal)}${renderStrip(es.daily_stacked)}
+    host.innerHTML = `${head}${renderForensicsBar(sd, cancTotal)}${total > 0 ? renderStrip(es.daily_stacked) : ""}
       <div class="va-table-wrap v9-table-scroll" tabindex="0" role="region" aria-label="Errors by category">
         <table class="v9-table booktabs">
           <thead><tr><th scope="col">Category</th><th scope="col" class="num">Count (% of calls)</th><th scope="col" class="v9-col-secondary">Source</th><th scope="col" class="v9-col-secondary">Top affected model</th><th scope="col" class="num">Last seen</th></tr></thead>

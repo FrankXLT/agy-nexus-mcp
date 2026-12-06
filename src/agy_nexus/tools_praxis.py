@@ -105,6 +105,76 @@ def _attach_praxis_hints(res: dict[str, Any]) -> dict[str, Any]:
     return res
 
 
+_INBOX_MAX_WIRE_BYTES = 3800
+
+
+def _inbox_utf8_bytes(payload: dict[str, Any]) -> int:
+    return len(_compact_json(payload).encode("utf-8"))
+
+
+def _enforce_inbox_wire_budget(res: dict[str, Any], max_bytes: int = _INBOX_MAX_WIRE_BYTES) -> str:
+    """Enforce hard < 4 KB (<= 3800 UTF-8 bytes) ceiling on compact praxis_handoff_inbox output."""
+    if _inbox_utf8_bytes(res) <= max_bytes:
+        return _compact_json(res)
+
+    if isinstance(res.get("seam_checkpoint_hint"), str):
+        res["seam_checkpoint_hint"] = "~320-step seam: checkpoint & stage handoff."
+    if isinstance(res.get("antigravity_pool_hint"), str):
+        res["antigravity_pool_hint"] = "Dual-pool active: balance pools on 429."
+    if _inbox_utf8_bytes(res) <= max_bytes:
+        return _compact_json(res)
+
+    other = res.get("other_workspaces_staged")
+    if isinstance(other, list) and other:
+        for cap in (5, 2, 0):
+            res["other_workspaces_staged"] = [
+                {**x, "title": str(x.get("title") or "")[:48]} if isinstance(x, dict) else x
+                for x in other[:cap]
+            ]
+            if _inbox_utf8_bytes(res) <= max_bytes:
+                return _compact_json(res)
+
+    tickets = res.get("tickets")
+    if isinstance(tickets, list):
+        shortened = False
+        while len(tickets) > 1 and _inbox_utf8_bytes(res) > max_bytes:
+            tail_st = str(tickets[-1].get("status") or "").upper() if isinstance(tickets[-1], dict) else ""
+            if tail_st in ("COMPLETED", "SUPERSEDED"):
+                tickets.pop()
+                res["tickets_truncated"] = True
+                continue
+            if not shortened:
+                shortened = True
+                for item in tickets:
+                    if isinstance(item, dict):
+                        item["title"] = str(item.get("title") or "")[:56]
+                        item["wave_label"] = str(item.get("wave_label") or "")[:32]
+                        if isinstance(item.get("workflow_ids"), list):
+                            item["workflow_ids"] = item["workflow_ids"][:4]
+                if _inbox_utf8_bytes(res) <= max_bytes:
+                    break
+            tickets.pop()
+            res["tickets_truncated"] = True
+
+    if _inbox_utf8_bytes(res) > max_bytes and isinstance(res.get("pending_directed_relays"), list):
+        relays = res["pending_directed_relays"]
+        for item in relays:
+            if isinstance(item, dict) and "summary" in item:
+                item["summary"] = str(item.get("summary") or "")[:48]
+        while relays and _inbox_utf8_bytes(res) > max_bytes:
+            relays.pop()
+    if _inbox_utf8_bytes(res) > max_bytes:
+        res.pop("other_workspaces_staged", None)
+        res.pop("antigravity_pool_hint", None)
+        res.pop("seam_checkpoint_hint", None)
+    while isinstance(tickets, list) and tickets and _inbox_utf8_bytes(res) > max_bytes:
+        tickets.pop()
+        res["tickets_truncated"] = True
+    if _inbox_utf8_bytes(res) > max_bytes and isinstance(res.get("workspace"), str):
+        res["workspace"] = res["workspace"][-120:]
+    return _compact_json(res)
+
+
 praxis_mcp = FastMCP(
     name="agy-praxis-mcp",
     instructions=(
@@ -177,25 +247,17 @@ def polyglot_outline(
 
 @praxis_mcp.tool(annotations=READONLY_ANNOTATIONS, output_schema=None)
 def praxis_handoff_inbox(
-    workspace: str = "",
-    status_filter: str = "ALL",
-    include_superseded: bool = True,
-    limit: int = 25,
-    conversation_id: str = "",
+    workspace: str = "", status_filter: str = "ALL", include_superseded: bool = True,
+    limit: int = 25, conversation_id: str = "", compact_headers: bool = True,
 ) -> str:
     """List handoffs + `pending_directed_relays`."""
     res = list_handoff_tickets(
-        cfg.AGY_BG_DIR,
-        workspace=workspace,
-        status_filter=status_filter,
-        include_superseded=include_superseded,
-        limit=limit,
+        cfg.AGY_BG_DIR, workspace=workspace, status_filter=status_filter,
+        include_superseded=include_superseded, limit=limit, compact_headers=compact_headers,
     )
-    res["pending_directed_relays"] = get_pending_directed_relays(
-        workspace=workspace,
-        conversation_id=conversation_id,
-    )
-    return _compact_json(_attach_praxis_hints(res))
+    res["pending_directed_relays"] = get_pending_directed_relays(workspace=workspace, conversation_id=conversation_id)
+    enriched = _attach_praxis_hints(res)
+    return _enforce_inbox_wire_budget(enriched) if compact_headers else _compact_json(enriched)
 
 
 @praxis_mcp.tool(annotations=HANDOFF_ANNOTATIONS, output_schema=None)

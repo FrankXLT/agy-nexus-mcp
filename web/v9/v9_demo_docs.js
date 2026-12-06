@@ -131,7 +131,14 @@
     return { ok: true, rel_path: relPath || "session-summary.md", content: md, raw_content: md, size: md.length };
   }
 
-  function matchesRelayScope(msg, scopeClean) {
+  function scrubNoteCopy(text) {
+    if (typeof text !== "string" || !text) return text;
+    return text
+      .replace(/\brelay\s+room\b/gi, "Project Notes")
+      .replace(/\brelay\b/gi, (m) => (m[0] === "R" ? "Note" : "note"));
+  }
+
+  function matchesNoteScope(msg, scopeClean) {
     if (!scopeClean || scopeClean === "all") return true;
     if (!msg || typeof msg !== "object") return false;
     if (scopeClean === "gemini") {
@@ -152,9 +159,9 @@
       || String(msg.sender_tag || "").toLowerCase() === tag;
   }
 
-  function getDemoRelayBundle(opts) {
+  function getDemoWorkspaceNotesBundle(opts) {
     const o = opts && typeof opts === "object" ? opts : {};
-    const raw = window.DEMO_SNAPSHOT && window.DEMO_SNAPSHOT.relay_room;
+    const raw = window.DEMO_SNAPSHOT && (window.DEMO_SNAPSHOT.workspace_notes || window.DEMO_SNAPSHOT.relay_room);
     if (!raw || typeof raw !== "object") {
       return {
         ok: true,
@@ -169,19 +176,30 @@
     const scopeClean = String(o.scope || "all").trim().toLowerCase() || "all";
     const unreadOnly = Boolean(o.unread_only);
     const includeSuperseded = Boolean(o.include_superseded);
+    if (Array.isArray(bundle.project_statuses)) {
+      bundle.project_statuses.forEach((st) => {
+        if (!st || typeof st !== "object") return;
+        if (typeof st.working_on_now === "string") st.working_on_now = scrubNoteCopy(st.working_on_now);
+        if (typeof st.up_next === "string") st.up_next = scrubNoteCopy(st.up_next);
+      });
+    }
     const msgs = Array.isArray(bundle.messages) ? bundle.messages : [];
     bundle.messages = msgs.filter((msg) => {
       if (!msg || msg.retracted) return false;
       if (!includeSuperseded && msg.superseded_by) return false;
-      if (!matchesRelayScope(msg, scopeClean)) return false;
+      if (!matchesNoteScope(msg, scopeClean)) return false;
       if (unreadOnly) {
         const unseen = Number((msg.counts && msg.counts.unseen) || 0);
         if (unseen <= 0 && msg.my_status !== "unseen") return false;
       }
       return true;
+    }).map((msg) => {
+      if (typeof msg.summary === "string") msg.summary = scrubNoteCopy(msg.summary);
+      if (typeof msg.what_and_why === "string") msg.what_and_why = scrubNoteCopy(msg.what_and_why);
+      return msg;
     });
     return bundle;
   }
 
-  V9.DemoDocs = { DEMO_THUMBS_TUPLES, getDemoSessionBucket, getDemoDocFile, getDemoRelayBundle };
+  V9.DemoDocs = { DEMO_THUMBS_TUPLES, getDemoSessionBucket, getDemoDocFile, getDemoWorkspaceNotesBundle };
 })();

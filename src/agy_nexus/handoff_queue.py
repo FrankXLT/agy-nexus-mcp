@@ -157,12 +157,7 @@ def get_handoff_ticket(bg_dir: Path, handoff_id: str) -> dict[str, Any] | None:
 
 
 def resolve_staged_ticket_for_resume(
-    bg_dir: Path,
-    *,
-    handoff_id: str = "",
-    conv_id: str = "",
-    repo_slug: str = "",
-    workspace_path: str = "",
+    bg_dir: Path, *, handoff_id: str = "", conv_id: str = "", repo_slug: str = "", workspace_path: str = "",
 ) -> dict[str, Any] | None:
     """Locate a STAGED ticket for RESUME_STAGED without ever crossing repository boundaries."""
     doc = _read_index_unlocked(bg_dir)
@@ -226,18 +221,9 @@ def notify_build_stalled(handoff_id: str, project_name: str = "", detail: str = 
 
 
 def mark_ticket_status(
-    bg_dir: Path,
-    handoff_id: str,
-    new_status: str,
-    *,
-    conversation_id: str = "",
-    job_id: str = "",
-    claim_method: str = "",
-    notes: str = "",
-    gotchas: str = "",
-    workspace: str = "",
-    retire_after_closeout: bool | None = None,
-    force: bool = False,
+    bg_dir: Path, handoff_id: str, new_status: str, *, conversation_id: str = "", job_id: str = "",
+    claim_method: str = "", notes: str = "", gotchas: str = "", workspace: str = "",
+    retire_after_closeout: bool | None = None, force: bool = False,
 ) -> dict[str, Any] | None:
     """Transition an existing handoff ticket to IN_WORK, STAGED, SUPERSEDED, or COMPLETED."""
     cid_norm = canonicalize_handoff_id(handoff_id)
@@ -429,14 +415,27 @@ def reconcile_completed_tickets(bg_dir: Path, db_file: Path | None = None, brain
     return completed_ids
 
 
+def _compact_ticket_header(t: dict[str, Any]) -> dict[str, Any]:
+    """Project a decorated handoff ticket onto concise 1-line summary metadata."""
+    item: dict[str, Any] = {
+        "handoff_id": str(t.get("handoff_id") or ""),
+        "wave_label": str(t.get("wave_label") or ""),
+        "status": str(t.get("status") or "STAGED"),
+        "title": str(t.get("title") or "")[:100],
+        "workflow_ids": list(t.get("workflow_ids") or []),
+        "relative_age": str(t.get("relative_age") or ""),
+        "repo_slug": str(t.get("repo_slug") or ""),
+        "execution_mode": str(t.get("execution_mode") or "plan"),
+    }
+    if t.get("superseded_by"):
+        item["superseded_by"] = str(t["superseded_by"])
+    return item
+
+
 def list_handoff_tickets(
-    bg_dir: Path,
-    *,
-    workspace: str = "",
-    status_filter: str = "ALL",
-    include_superseded: bool = True,
-    auto_reconcile: bool = True,
-    limit: int = 50,
+    bg_dir: Path, *, workspace: str = "", status_filter: str = "ALL",
+    include_superseded: bool = True, auto_reconcile: bool = True, limit: int = 50,
+    compact_headers: bool = False,
 ) -> dict[str, Any]:
     """List staged, in-work, completed, and superseded handoff tickets with workspace prioritization."""
     if auto_reconcile:
@@ -472,6 +471,8 @@ def list_handoff_tickets(
     rank_order = {"STAGED": 0, "IN_WORK": 1, "COMPLETED": 2, "SUPERSEDED": 3}
     filtered.sort(key=lambda x: (rank_order.get(x["status"], 9), -int(x.get("sequence") or 0)))
     capped = filtered[: max(1, min(limit, 200))]
+    if compact_headers:
+        capped = [_compact_ticket_header(t) for t in capped]
     counts = {
         "staged_unclaimed": sum(1 for x in filtered if x["status"] == "STAGED"),
         "in_work": sum(1 for x in filtered if x["status"] == "IN_WORK"),

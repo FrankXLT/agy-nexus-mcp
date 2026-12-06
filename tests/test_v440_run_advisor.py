@@ -35,45 +35,40 @@ def _q(google_wk: float | None, partner_wk: float | None, *, key: str = "claude"
     return {"pools": pools}
 
 
-def _assert_emoji_card_shape(card: str, hid: str, *, mode_line: str, rec_pool: str, model_line: str) -> None:
+def _assert_data_card_shape(
+    card: str, hid: str, *, wt_rec: str, model_name: str, ide_mode: str, quota_prefix: str, path_label: str,
+) -> None:
     import re
     lines = card.splitlines()
-    assert lines[0].startswith("🧭\u2003**") and lines[1] == mode_line
-    for emoji in ("1️⃣", "2️⃣", "3️⃣", "4️⃣"):
-        matches = [ln for ln in lines if emoji in ln]
-        assert len(matches) == 1 and matches[0].startswith(f"{emoji}\u2003**"), f"Bad top step for {emoji}: {matches!r}"
-        assert not matches[0].startswith("- ")
+    assert len(lines) == 4, f"Expected 4-line Data-Only Launch Card, got {len(lines)}: {lines!r}"
+    for bad_glyph in ("🧭", "1️⃣", "2️⃣", "3️⃣", "4️⃣", "```"):
+        assert bad_glyph not in card, f"Removed glyph/fence {bad_glyph!r} found in card: {card!r}"
     assert not re.search(r"\([^)]*`[^)]*\)", card), f"Wrapped code span inside parens: {card}"
-    model_name = model_line.split(" · ")[0]
-    assert f"2️⃣\u2003**Model, Policy & Agent:** {model_name} Medium · Turbo · Main Agent" in lines
-    assert any(ln.startswith("1️⃣\u2003**Conversation & Project:** Click **+ New Conversation**") for ln in lines)
-    assert any(ln.startswith("3️⃣\u2003**Environment (Ctrl+.):**") for ln in lines)
-    assert "Set Mode to Plan" not in card and "Worktree OFF" not in card
-    assert any(ln.startswith("  - **Partner IDE Pool:**") and (("— recommended" in ln) == (rec_pool == "Partner IDE Pool")) for ln in lines)
-    assert any(ln.startswith("  - **Gemini IDE Pool:**") and (("— recommended" in ln) == (rec_pool == "Gemini IDE Pool")) for ln in lines)
-    assert f"4️⃣\u2003**Prompt to Submit:**\n```text\nRun handoff {hid}\n```" in card
+    assert lines[0] == f"**Session & Branch:** Open a New IDE Chat · {wt_rec} · `develop`"
+    assert lines[1].startswith(f"**Model & Mode:** {model_name} · {ide_mode} · ")
+    assert lines[2].startswith(f"**Quota Pools:** {quota_prefix}") and lines[2].endswith(path_label)
+    assert lines[3] == f"**Prompt:** `Run handoff {hid}`"
 
 
 def test_recommended_setup_4_line_card_and_pool_routing() -> None:
     # Missing/corrupt quota data -> defaults to Gemini IDE Pool + Gemini 4 Carbon
     for bad_q in (None, {}, {"pools": None}, {"pools": {"google": {"bucket_weekly": {"remaining_pct": True}}}}, {"pools": {"google": {"bucket_weekly": {"remaining_pct": math.nan}}}}):
         res = build_recommended_setup("big_build", "agy-nexus-mcp-12", quota_info=bad_q)
-        _assert_emoji_card_shape(res["launch_card"], "agy-nexus-mcp-12", mode_line="*Big Build · ~150 steps*", rec_pool="Gemini IDE Pool", model_line="Gemini 4 Carbon · Plan")
+        _assert_data_card_shape(res["launch_card"], "agy-nexus-mcp-12", wt_rec="Keep Worktree OFF", model_name="Gemini 4 Carbon", ide_mode="Plan", quota_prefix="Google n/a wk · Partner n/a wk", path_label="Staged IDE Build")
         assert res["recommended_setup"]["pool"] == "Gemini IDE Pool"
         assert res["recommended_setup"]["model"] == "Gemini 4 Carbon"
 
     # Healthy Gemini pool: Big Build -> Gemini 4 Carbon (Plan); Compact -> Gemini 4 Hydrogen (Fast)
     big = build_recommended_setup(execution_mode="plan", handoff_id="proj-01", quota_info=_q(68.0, 90.0))
-    _assert_emoji_card_shape(big["launch_card"], "proj-01", mode_line="*Big Build · ~150 steps*", rec_pool="Gemini IDE Pool", model_line="Gemini 4 Carbon · Plan")
-    assert "**Environment (Ctrl+.):** **Local**" in big["launch_card"]
+    _assert_data_card_shape(big["launch_card"], "proj-01", wt_rec="Keep Worktree OFF", model_name="Gemini 4 Carbon", ide_mode="Plan", quota_prefix="Google 68% wk · Partner 90% wk", path_label="Staged IDE Build")
 
     small = build_recommended_setup(execution_mode="fast", handoff_id="proj-02", quota_info=_q(68.0, 90.0))
-    _assert_emoji_card_shape(small["launch_card"], "proj-02", mode_line="*Small Fix or Closeout · Fast mode*", rec_pool="Gemini IDE Pool", model_line="Gemini 4 Hydrogen · Fast")
+    _assert_data_card_shape(small["launch_card"], "proj-02", wt_rec="Keep Worktree OFF", model_name="Gemini 4 Hydrogen", ide_mode="Fast", quota_prefix="Google 68% wk · Partner 90% wk", path_label="Staged Locally")
     assert small["recommended_setup"]["background_api_run_eligible"] is False
 
     # Gemini weekly <30% AND Partner has higher headroom -> Partner IDE Pool + Claude Sonnet 5.5
     partner = build_recommended_setup("plan", "proj-03", quota_info=_q(22.0, 74.0))
-    _assert_emoji_card_shape(partner["launch_card"], "proj-03", mode_line="*Big Build · ~150 steps*", rec_pool="Partner IDE Pool", model_line="Claude Sonnet 5.5 · Plan")
+    _assert_data_card_shape(partner["launch_card"], "proj-03", wt_rec="Keep Worktree OFF", model_name="Claude Sonnet 5.5", ide_mode="Plan", quota_prefix="Google 22% wk · Partner 74% wk", path_label="Staged IDE Build")
     assert partner["recommended_setup"]["pool"] == "Partner IDE Pool"
     assert partner["recommended_setup"]["model"] == "Claude Sonnet 5.5"
 
@@ -94,7 +89,7 @@ def test_recommended_setup_4_line_card_and_pool_routing() -> None:
     snap_res = build_recommended_setup("fast", "proj-05", quota_info=snap_shape, api_budget_ok=True, launcher_api_capable=True)
     assert snap_res["recommended_setup"]["pool"] == "Partner IDE Pool"
     assert snap_res["recommended_setup"]["model"] == "Claude Sonnet 5.5"
-    _assert_emoji_card_shape(snap_res["launch_card"], "proj-05", mode_line="*Small Fix or Closeout · Fast mode*", rec_pool="Partner IDE Pool", model_line="Claude Sonnet 5.5 · Fast")
+    _assert_data_card_shape(snap_res["launch_card"], "proj-05", wt_rec="Keep Worktree OFF", model_name="Claude Sonnet 5.5", ide_mode="Fast", quota_prefix="Google 20% wk · Partner 65% wk · Bg API Eligible", path_label="Staged Locally")
     assert snap_res["recommended_setup"]["background_api_run_eligible"] is True
     assert "Background API Run" in snap_res["recommended_setup"]["alternative_path"]
 
@@ -185,7 +180,15 @@ def test_handoff_attaches_advisor_and_ticket_helper(
     assert resp["ok"] is True
     assert resp["recommended_setup"]["pool"] == "Partner IDE Pool"
     assert resp["recommended_setup"]["model"] == "Claude Sonnet 5.5"
-    assert "🧭\u2003" in resp["launch_card"] and "1️⃣\u2003" in resp["launch_card"] and "```text" in resp["launch_card"]
+    _assert_data_card_shape(
+        resp["launch_card"],
+        resp["handoff_id"],
+        wt_rec="Keep Worktree OFF",
+        model_name="Claude Sonnet 5.5",
+        ide_mode="Plan",
+        quota_prefix="Google 19% wk · Partner 82% wk",
+        path_label="Staged IDE Build",
+    )
     assert resp["handoff_id"] in resp["launch_card"]
     assert "Start Background API Run" not in resp["suggested_actions"]["followup_xml"]
     assert "Lock Nexus Server Deadbolt" in resp["suggested_actions"]["followup_xml"]
@@ -213,9 +216,15 @@ def test_remote_launch_chip_label_names_spent_pool() -> None:
 
 def test_new_worktree_card_says_switch_branch_and_partner_remote_note() -> None:
     wt = build_recommended_setup(execution_mode="plan", handoff_id="p-01", quota_info=_q(68.0, 90.0), parallel_writer_active=True)
-    assert "**New Worktree** — then switch the branch dropdown from `main` to `develop`" in wt["launch_card"]
+    _assert_data_card_shape(
+        wt["launch_card"], "p-01", wt_rec="New Worktree ON", model_name="Gemini 4 Carbon", ide_mode="Plan",
+        quota_prefix="Google 68% wk · Partner 90% wk", path_label="Staged IDE Build",
+    )
     partner = build_recommended_setup("plan", "p-02", quota_info=_q(22.0, 74.0))
-    assert "Remote phone launch via Agy Launcher uses Gemini IDE Pool" in partner["launch_card"]
+    _assert_data_card_shape(
+        partner["launch_card"], "p-02", wt_rec="Keep Worktree OFF", model_name="Claude Sonnet 5.5", ide_mode="Plan",
+        quota_prefix="Google 22% wk · Partner 74% wk", path_label="Staged IDE Build",
+    )
 
 
 def test_praxis_cloud_review_is_read_only_annotated() -> None:

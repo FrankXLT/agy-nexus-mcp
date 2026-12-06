@@ -142,15 +142,7 @@ def slice_file_content(
     all_lines = full_text.splitlines(keepends=True)
     total_lines = len(all_lines)
     if total_lines == 0:
-        return {
-            "total_lines": 0,
-            "shown_start_line": 0,
-            "shown_end_line": 0,
-            "shown_lines": "0-0 of 0",
-            "truncated": False,
-            "hit_char_cap": False,
-            "content": "",
-        }
+        return {"total_lines": 0, "shown_start_line": 0, "shown_end_line": 0, "shown_lines": "0-0 of 0", "truncated": False, "hit_char_cap": False, "content": ""}
     st = explicit_start_line if explicit_start_line > 0 else inline_start_line
     en = explicit_end_line if explicit_end_line > 0 else inline_end_line
     if st <= 0 and center_line > 0 and (len(full_text) > per_file_cap or total_lines > 140):
@@ -493,3 +485,14 @@ def resolve_source_repo_root(anchor_file: str | Path | None = None) -> Path | No
     return None
 
 
+def __getattr__(name: str) -> Any:
+    """Lazy re-export of delta_slices.sanitize_terminal_output to avoid config<->hygiene circular import."""
+    if name == "sanitize_terminal_output":
+        from agy_nexus.delta_slices import sanitize_terminal_output
+        globals()[name] = sanitize_terminal_output
+        return sanitize_terminal_output
+    raise AttributeError(f"module {__name__!r} has no attribute {name!r}")
+
+
+def __dir__() -> list[str]:
+    return sorted({*globals(), "sanitize_terminal_output"})

@@ -10,7 +10,6 @@ from __future__ import annotations
 import http.client
 import ipaddress
 import json
-import os
 import re
 import socket
 import ssl
@@ -18,6 +17,8 @@ from typing import Any
 import urllib.error
 import urllib.request
 from urllib.parse import urlsplit
+
+from agy_nexus.gemini_key import read_gemini_api_key
 
 API_HOST = "https://generativelanguage.googleapis.com"
 API_HOSTNAME = "generativelanguage.googleapis.com"
@@ -106,9 +107,9 @@ def post_gemini_generate(
     if API_HOST != "https://generativelanguage.googleapis.com" or parsed_host.scheme != "https" or parsed_host.hostname != API_HOSTNAME:
         raise ValueError(f"Unsupported Gemini API host: {API_HOST!r}")
     pinned_ips = validate_public_dns_ips(API_HOSTNAME, 443, resolve_dns=resolve_dns)
-    api_key = os.environ["GEMINI_API_KEY"].strip()
+    api_key = read_gemini_api_key()
     if not api_key:
-        raise ValueError("GEMINI_API_KEY is empty.")
+        raise ValueError("GEMINI_API_KEY is not configured or empty.")
     req = urllib.request.Request(
         f"{API_HOST}/v1beta/models/{model_id}:generateContent",
         data=json.dumps(payload).encode("utf-8"),

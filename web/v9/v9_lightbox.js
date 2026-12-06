@@ -43,57 +43,105 @@
     if (copyBtn) copyBtn.classList.toggle("hidden", lbState.compareMode || !cur || !cur.workspace_url);
   }
 
-  function renderLightboxStage() {
-    const titleEl = document.getElementById("v9LbTitle");
-    const metaEl = document.getElementById("v9LbMeta");
-    const stageEl = document.getElementById("v9LbStage");
-    const dlgEl = document.getElementById("v9LightboxDialog");
-    if (!stageEl) return;
-    updateToolbarButtons();
+  function safeMediaUrl(raw) {
+    const s = String(raw || "").trim();
+    return /^\s*(javascript|vbscript|data:text\/html):/i.test(s) ? "" : s;
+  }
 
-    const isCompare = Boolean(lbState.compareMode && lbState.compareItems.length >= 2);
-    dlgEl?.classList.toggle("is-compare", isCompare);
-    stageEl.classList.toggle("is-compare", isCompare);
-
-    if (isCompare) {
-      const [a, b] = lbState.compareItems;
-      if (titleEl) titleEl.textContent = `Compare: ${a.name || "A"} vs ${b.name || "B"}`;
-      if (metaEl) metaEl.textContent = "Side-by-side comparison";
-      stageEl.classList.remove("is-native");
-      stageEl.innerHTML = `<div class="va-compare-grid v9-compare-grid" id="v9CmpGrid" data-orient="side-by-side">
-        <figure class="v9-cmp-figure">
-          <img class="va-media-contain" src="${V9.escHtml(a.signed_url || a.url)}" alt="${V9.escHtml(a.name || "Capture A")}" />
-          <figcaption class="v9-cmp-cap" data-cmp-cap="0">${V9.escHtml(a.name || "Capture A")}</figcaption>
-        </figure>
-        <figure class="v9-cmp-figure">
-          <img class="va-media-contain" src="${V9.escHtml(b.signed_url || b.url)}" alt="${V9.escHtml(b.name || "Capture B")}" />
-          <figcaption class="v9-cmp-cap" data-cmp-cap="1">${V9.escHtml(b.name || "Capture B")}</figcaption>
-        </figure>
-      </div>`;
-      stageEl.querySelectorAll("img").forEach((img, idx) => {
-        img.addEventListener("load", () => {
-          const cap = stageEl.querySelector(`[data-cmp-cap="${idx}"]`);
-          const name = idx === 0 ? (a.name || "A") : (b.name || "B");
-          if (cap && img.naturalWidth) cap.textContent = `${name} (${img.naturalWidth}×${img.naturalHeight})`;
-        });
+  function renderCompareStage(stageEl, titleEl, metaEl) {
+    const [a, b] = lbState.compareItems;
+    if (titleEl) titleEl.textContent = `Compare: ${a.name || "A"} vs ${b.name || "B"}`;
+    if (metaEl) metaEl.textContent = "Side-by-side comparison";
+    stageEl.classList.remove("is-native");
+    stageEl.innerHTML = `<div class="va-compare-grid v9-compare-grid" id="v9CmpGrid" data-orient="side-by-side">
+      <figure class="v9-cmp-figure">
+        <img class="va-media-contain" src="${V9.escHtml(a.signed_url || a.url)}" alt="${V9.escHtml(a.name || "Capture A")}" />
+        <figcaption class="v9-cmp-cap" data-cmp-cap="0">${V9.escHtml(a.name || "Capture A")}</figcaption>
+      </figure>
+      <figure class="v9-cmp-figure">
+        <img class="va-media-contain" src="${V9.escHtml(b.signed_url || b.url)}" alt="${V9.escHtml(b.name || "Capture B")}" />
+        <figcaption class="v9-cmp-cap" data-cmp-cap="1">${V9.escHtml(b.name || "Capture B")}</figcaption>
+      </figure>
+    </div>`;
+    stageEl.querySelectorAll("img").forEach((img, idx) => {
+      img.addEventListener("load", () => {
+        const cap = stageEl.querySelector(`[data-cmp-cap="${idx}"]`);
+        const name = idx === 0 ? (a.name || "A") : (b.name || "B");
+        if (cap && img.naturalWidth) cap.textContent = `${name} (${img.naturalWidth}×${img.naturalHeight})`;
       });
-      return;
-    }
+    });
+  }
 
+  function renderSingleStage(stageEl, titleEl, metaEl) {
     const cur = getCurrentItem();
     if (!cur) return;
     const isNative = lbState.zoomMode === "native";
     if (titleEl) titleEl.textContent = cur.name || "Image Preview";
     if (metaEl) metaEl.textContent = cur.meta || "Loading dimensions...";
     stageEl.classList.toggle("is-native", isNative);
-    stageEl.innerHTML = `<img id="v9LbImg" class="${isNative ? "v9-lb-img-native" : "v9-lb-img-fit"}" src="${V9.escHtml(cur.signed_url || cur.url)}" alt="${V9.escHtml(cur.name || "Preview")}" />`;
-    const imgEl = stageEl.querySelector("#v9LbImg");
-    imgEl?.addEventListener("load", () => {
+    while (stageEl.firstChild) stageEl.removeChild(stageEl.firstChild);
+
+    const canvasEl = document.createElement("div");
+    canvasEl.id = "v9PinCanvas";
+    canvasEl.className = `v9-pin-canvas${isNative ? " is-native" : ""}`;
+    canvasEl.style.position = "relative";
+    canvasEl.style.display = "inline-block";
+    canvasEl.style.lineHeight = "0";
+    canvasEl.style.maxInlineSize = isNative ? "none" : "100%";
+
+    const imgEl = document.createElement("img");
+    imgEl.id = "v9LbImg";
+    imgEl.className = `${isNative ? "v9-lb-img-native" : "v9-lb-img-fit"} v9-pin-img`;
+    imgEl.setAttribute("src", safeMediaUrl(cur.signed_url || cur.url));
+    imgEl.setAttribute("alt", cur.name || "Preview");
+    imgEl.setAttribute("draggable", "false");
+
+    const overlayEl = document.createElement("div");
+    overlayEl.id = "v9PinOverlay";
+    overlayEl.className = "v9-pin-overlay";
+    overlayEl.style.position = "absolute";
+    overlayEl.style.inset = "0";
+    overlayEl.style.pointerEvents = "none";
+
+    canvasEl.appendChild(imgEl);
+    canvasEl.appendChild(overlayEl);
+    stageEl.appendChild(canvasEl);
+
+    imgEl.addEventListener("load", () => {
       if (metaEl && imgEl.naturalWidth) {
         const sizeNote = cur.size ? ` · ${V9.fmtBytes(cur.size)}` : "";
         metaEl.textContent = `${imgEl.naturalWidth} × ${imgEl.naturalHeight} px${sizeNote} · ${isNative ? "1:1 pixel zoom (scroll to pan)" : "Fit to viewport"}`;
       }
+      V9.LightboxPins?.renderPins?.();
     });
+
+    V9.LightboxPins?.mount?.({
+      stageEl,
+      bodyEl: document.getElementById("v9LbBody"),
+      metaEl,
+      canvasEl,
+      imgEl,
+      overlayEl,
+      item: cur,
+      mode: "single",
+      zoomMode: lbState.zoomMode,
+    });
+  }
+
+  function renderLightboxStage() {
+    const titleEl = document.getElementById("v9LbTitle");
+    const metaEl = document.getElementById("v9LbMeta");
+    const stageEl = document.getElementById("v9LbStage");
+    const dlgEl = document.getElementById("v9LightboxDialog");
+    if (!stageEl) return;
+    V9.LightboxPins?.unmount?.();
+    updateToolbarButtons();
+
+    const isCompare = Boolean(lbState.compareMode && lbState.compareItems.length >= 2);
+    dlgEl?.classList.toggle("is-compare", isCompare);
+    stageEl.classList.toggle("is-compare", isCompare);
+    if (isCompare) renderCompareStage(stageEl, titleEl, metaEl);
+    else renderSingleStage(stageEl, titleEl, metaEl);
   }
 
   function openSingle(items, index, onSelectToggle) {
@@ -121,7 +169,19 @@
     document.getElementById("v9LightboxDialog")?.showModal();
   }
 
+  function closeDialogCleanup() {
+    V9.LightboxPins?.unmount?.();
+    const dlg = document.getElementById("v9LightboxDialog");
+    if (dlg) dlg.classList.remove("is-compare");
+    const stageEl = document.getElementById("v9LbStage");
+    if (stageEl) {
+      stageEl.classList.remove("is-compare", "is-native");
+      while (stageEl.firstChild) stageEl.removeChild(stageEl.firstChild);
+    }
+  }
+
   function reset() {
+    V9.LightboxPins?.unmount?.();
     const dlg = document.getElementById("v9LightboxDialog");
     if (dlg) {
       dlg.classList.remove("is-compare");
@@ -133,15 +193,12 @@
     lbState.zoomMode = "fit";
     lbState.compareMode = false;
     lbState.onSelectToggle = null;
-    const stageEl = document.getElementById("v9LbStage");
-    if (stageEl) {
-      stageEl.classList.remove("is-compare", "is-native");
-      stageEl.innerHTML = "";
-    }
+    closeDialogCleanup();
   }
 
   function bindEvents() {
     const dlg = document.getElementById("v9LightboxDialog");
+    dlg?.addEventListener("close", () => { if (!dlg.open) closeDialogCleanup(); });
     document.getElementById("v9LbCloseBtn")?.addEventListener("click", () => dlg?.close());
     document.getElementById("v9LbFitBtn")?.addEventListener("click", () => {
       lbState.compareMode = false;
@@ -183,7 +240,9 @@
       if (cur && cur.workspace_url) V9.copyText(V9.toAbsUrl(cur.workspace_url), "Copied 7d capture link");
     });
     document.addEventListener("keydown", (e) => {
-      if (!dlg?.open || lbState.compareMode) return;
+      if (!dlg?.open || lbState.compareMode || e.defaultPrevented) return;
+      const t = e.target;
+      if (t && typeof t.closest === "function" && t.closest("input, textarea, select, [contenteditable], .v9-pin-marker")) return;
       if (e.key === "ArrowLeft" && lbState.idx > 0) { lbState.idx -= 1; renderLightboxStage(); }
       if (e.key === "ArrowRight" && lbState.idx < lbState.items.length - 1) { lbState.idx += 1; renderLightboxStage(); }
     });

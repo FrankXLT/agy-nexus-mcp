@@ -54,7 +54,7 @@ def _make_fake_cache(anchor_day: date) -> dict[str, dict]:
 
 
 def test_backend_trailing_52w_strip_and_in_window_flags(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
-    """Both to_date (MTD/QTD/YTD) and rolling presets must emit a trailing 52-53w strip anchored at end_d."""
+    """to_date presets span the full Calendar Year (Jan 1 - Dec 31, Monday-aligned) while rolling keeps trailing 52w."""
     anchor = date(2026, 11, 22)
     fake_cache = _make_fake_cache(anchor)
     monkeypatch.setattr(stats, "scan_transcript_stats", lambda *_a, **_kw: fake_cache)
@@ -78,10 +78,11 @@ def test_backend_trailing_52w_strip_and_in_window_flags(tmp_path: Path, monkeypa
         timeframe="month", horizon_mode="to_date", anchor_date="2026-11-22", include_ascii=False,
     )
     hm_mtd = mtd["heatmap_series"]
-    assert len(hm_mtd) == 364
-    assert hm_mtd[0]["date"] == "2025-11-24"
-    assert hm_mtd[-1]["date"] == "2026-11-22"
-    assert all(not c["future"] for c in hm_mtd)
+    assert len(hm_mtd) == 371
+    assert hm_mtd[0]["date"] == "2025-12-29"
+    assert hm_mtd[-1]["date"] == "2027-01-03"
+    assert all((c["future"] and c["level"] == -1) for c in hm_mtd if c["date"] > "2026-11-22")
+    assert all((not c["future"]) for c in hm_mtd if c["date"] <= "2026-11-22")
     in_win_mtd = [c["date"] for c in hm_mtd if c["in_window"]]
     assert len(in_win_mtd) == 22 and in_win_mtd[0] == "2026-11-01" and in_win_mtd[-1] == "2026-11-22"
 

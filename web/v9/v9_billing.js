@@ -1,13 +1,9 @@
 /* SPDX-License-Identifier: Apache-2.0 */
-/* AGY-Nexus /web/v9 — Active-Day Hourly Min/Avg/Max Whiskers & Subscription Break-Even Card */
+/* AGY-Nexus /web/v9 — Hourly Whisker Plots & Compact 4-Tile / 5-Col Additive Billing Card */
 (() => {
-  const V9 = (window.AgyV9 = window.AgyV9 || {});
-  const rawEsc = (s) => String(s ?? "")
-    .replace(/&/g, "&amp;")
-    .replace(/</g, "&lt;")
-    .replace(/>/g, "&gt;")
-    .replace(/"/g, "&quot;")
-    .replace(/'/g, "&#39;");
+  const root = typeof window !== "undefined" ? window : globalThis;
+  const V9 = (root.AgyV9 = root.AgyV9 || {});
+  const rawEsc = (s) => String(s ?? "").replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;").replace(/"/g, "&quot;").replace(/'/g, "&#39;");
   const esc = (s) => (V9.escHtml ? V9.escHtml(s) : rawEsc(s));
 
   function finiteNum(val, fallback = 0) {
@@ -16,21 +12,18 @@
     return Number.isFinite(n) ? n : fallback;
   }
 
-  function formatCompactMetric(val) {
-    const n = finiteNum(val, 0);
-    if (Math.abs(n) >= 1000) return V9.fmtNum(n);
-    return Math.abs(n - Math.round(n)) < 0.05 ? String(Math.round(n)) : n.toFixed(1);
+  function optNonNeg(val) {
+    if (val == null || val === "" || typeof val === "boolean") return null;
+    const n = Number(val);
+    return Number.isFinite(n) && n >= 0 ? n : null;
   }
 
-  function formatWhiskerVal(val, metric) {
-    return metric === "cost" ? V9.fmtUsd(val) : V9.fmtNum(val);
-  }
+  const round2 = (n) => Math.round(finiteNum(n, 0) * 100) / 100;
+  const formatWhiskerVal = (val, metric) => (metric === "cost" ? (V9.fmtUsd ? V9.fmtUsd(val) : `$${finiteNum(val, 0).toFixed(2)}`) : V9.fmtNum(val));
 
   function fmtActiveDays(n) {
     const c = Math.max(0, Math.round(finiteNum(n, 0)));
-    return typeof V9.formatActiveDaysText === "function"
-      ? V9.formatActiveDaysText(c)
-      : `${c} active ${c === 1 ? "day" : "days"}`;
+    return typeof V9.formatActiveDaysText === "function" ? V9.formatActiveDaysText(c) : `${c} active ${c === 1 ? "day" : "days"}`;
   }
 
   function resolveSpanTag(b) {
@@ -39,37 +32,26 @@
       const tag = V9.getActiveSpanTag(src);
       if (tag && tag !== "Span") return tag;
     }
-    const p = (src && src.period) || {};
-    const tf = String(p.timeframe || V9.state?.timeframe || "").toLowerCase();
+    const p = (src && src.period) || {}, tf = String(p.timeframe || V9.state?.timeframe || "").toLowerCase();
     const hm = String(p.horizon_mode || V9.state?.mode || "").toLowerCase();
     if (hm === "rolling") return tf === "week" ? "7d" : (tf === "quarter" ? "90d" : (tf === "year" ? "52w" : "30d"));
-    if (tf === "week") return "WTD";
-    if (tf === "quarter") return "QTD";
-    if (tf === "year") return "YTD";
-    return tf === "month" ? "MTD" : "";
+    return tf === "week" ? "WTD" : (tf === "quarter" ? "QTD" : (tf === "year" ? "YTD" : (tf === "month" ? "MTD" : "")));
   }
 
   function formatSpanPrefix(b) {
-    const tag = resolveSpanTag(b);
-    const p = (b && b.period) || {};
-    const shortSpan = p.start_date && p.end_date && V9.Analytics?.formatShortSpan
-      ? V9.Analytics.formatShortSpan(p.start_date, p.end_date)
-      : "";
+    const tag = resolveSpanTag(b), p = (b && b.period) || {};
+    const shortSpan = p.start_date && p.end_date && V9.Analytics?.formatShortSpan ? V9.Analytics.formatShortSpan(p.start_date, p.end_date) : "";
     return [tag, shortSpan].filter(Boolean).join(" · ");
   }
 
   function isSingleTodaySpan(b, hw, rows, actDays) {
     const days = actDays != null ? finiteNum(actDays, 0) : finiteNum(b?.kpis?.active_days ?? hw?.active_days_count, 0);
     if (days <= 1) return true;
-    if (finiteNum(hw?.hourly_days_count, 0) > 1) return false;
-    if (!hw || !hw.has_last_24h) return false;
+    if (finiteNum(hw?.hourly_days_count, 0) > 1 || !hw || !hw.has_last_24h) return false;
     const p = (b && b.period) || {};
-    if ((p.start_date && p.end_date && String(p.start_date) === String(p.end_date)) || Number(p.total_days || 0) === 1) {
-      return true;
-    }
+    if ((p.start_date && p.end_date && String(p.start_date) === String(p.end_date)) || Number(p.total_days || 0) === 1) return true;
     if (Array.isArray(b?.heatmap_series) && p.end_date) {
-      const actCells = b.heatmap_series.filter((c) => c && c.in_window && !c.future
-        && (finiteNum(c.steps, 0) > 0 || finiteNum(c.tokens, 0) > 0 || finiteNum(c.cost_usd, 0) > 0));
+      const actCells = b.heatmap_series.filter((c) => c && c.in_window && !c.future && (finiteNum(c.steps, 0) > 0 || finiteNum(c.tokens, 0) > 0 || finiteNum(c.cost_usd, 0) > 0));
       if (actCells.length === 1) return String(actCells[0].date || "") === String(p.end_date);
       if (actCells.length > 1) return false;
     }
@@ -79,16 +61,12 @@
   }
 
   function buildCadenceFallbackOption(b, metric, t, axisFont, yName, spanPrefix) {
-    const dowNames = ["Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun"];
-    const dowTotals = new Array(7).fill(0);
+    const dowNames = ["Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun"], dowTotals = new Array(7).fill(0);
     (b?.heatmap_series || []).forEach((c) => {
-      if (c.in_window && !c.future && c.weekday >= 0 && c.weekday < 7) {
-        dowTotals[c.weekday] += Number(metric === "cost" ? c.cost_usd : (metric === "tokens" ? c.tokens : c.steps)) || 0;
-      }
+      if (c.in_window && !c.future && c.weekday >= 0 && c.weekday < 7) dowTotals[c.weekday] += Number(metric === "cost" ? c.cost_usd : (metric === "tokens" ? c.tokens : c.steps)) || 0;
     });
     return {
-      subNote: `${spanPrefix ? `${spanPrefix} · ` : ""}Weekday summary`,
-      footNote: "Activity by weekday (fallback dataset)",
+      subNote: `${spanPrefix ? `${spanPrefix} · ` : ""}Weekday summary`, footNote: "Activity by weekday (fallback dataset)",
       opt: {
         animation: false, independentXSpan: true, yUnit: `cadence_${metric}`, backgroundColor: "transparent",
         tooltip: { trigger: "axis", confine: true, backgroundColor: t.elev, borderColor: t.spine, textStyle: { color: t.text, fontSize: 12 } },
@@ -101,21 +79,14 @@
   }
 
   function buildWhiskerSeriesAndLegend(rows, t, todayOnly, showL24) {
-    const stemColor = V9.getSeriesColor(1);
-    const avgColor = (t && Array.isArray(t.series) && t.series[0]) || V9.getSeriesColor(0);
-    const l24Color = V9.getSeriesColor(2);
-    const avgLineData = rows.map((r) => (
-      Number(r.active_days || 0) > 0 && Number(r.max || 0) > 0 ? finiteNum(r.avg ?? r.max, 0) : null
-    ));
+    const stemColor = V9.getSeriesColor(1), avgColor = (t && Array.isArray(t.series) && t.series[0]) || V9.getSeriesColor(0), l24Color = V9.getSeriesColor(2);
+    const avgLineData = rows.map((r) => (Number(r.active_days || 0) > 0 && Number(r.max || 0) > 0 ? finiteNum(r.avg ?? r.max, 0) : null));
     const avgSeries = {
-      name: "Active Avg", type: "line", data: avgLineData,
-      symbol: "circle", symbolSize: todayOnly ? 6 : 5, showSymbol: true, showAllSymbol: todayOnly ? true : "auto",
-      connectNulls: false, itemStyle: { color: avgColor }, lineStyle: { color: avgColor, width: 2, type: "dashed" }, z: 3,
+      name: "Active Avg", type: "line", data: avgLineData, symbol: "circle", symbolSize: todayOnly ? 6 : 5, showSymbol: true,
+      showAllSymbol: todayOnly ? true : "auto", connectNulls: false, itemStyle: { color: avgColor }, lineStyle: { color: avgColor, width: 2, type: "dashed" }, z: 3,
     };
     const avgLegend = { name: "Active Avg", icon: "path://M1,6.5H6V9.5H1ZM9,6.5H14V9.5H9Z", itemStyle: { color: avgColor, borderWidth: 0 } };
-    if (todayOnly) {
-      return { colors: [avgColor], series: [avgSeries], legendData: [avgLegend] };
-    }
+    if (todayOnly) return { colors: [avgColor], series: [avgSeries], legendData: [avgLegend] };
     const customData = rows.map((r, idx) => [idx, Number(r.min || 0), Number(r.avg || 0), Number(r.max || 0), Number(r.active_days || 0)]);
     const l24Data = rows.map((r) => (showL24 && r.last_24h != null && Number(r.last_24h) > 0 ? Number(r.last_24h) : null));
     const series = [
@@ -139,10 +110,7 @@
       },
       avgSeries,
     ];
-    const legendData = [
-      { name: "Min–Max Range", icon: "path://M3,1H11V2.6H8V13.4H11V15H3V13.4H6V2.6H3Z", itemStyle: { color: stemColor, borderWidth: 0 } },
-      avgLegend,
-    ];
+    const legendData = [{ name: "Min–Max Range", icon: "path://M3,1H11V2.6H8V13.4H11V15H3V13.4H6V2.6H3Z", itemStyle: { color: stemColor, borderWidth: 0 } }, avgLegend];
     if (showL24) {
       series.push({ name: "Last 24h", type: "scatter", symbol: "circle", symbolSize: 7, itemStyle: { color: l24Color, borderColor: t.surface, borderWidth: 1.2 }, data: l24Data, z: 4 });
       legendData.push({ name: "Last 24h", icon: "circle", itemStyle: { color: l24Color, borderColor: t.surface, borderWidth: 1 } });
@@ -151,45 +119,31 @@
   }
 
   function buildCadenceWhiskerOption(b, metric, t, cardW) {
-    const hw = b && (b.hourly_whiskers || b.hourly_activity_whiskers);
-    const axisFont = V9.cssVar("--font-mono", "monospace");
-    const mKey = metric === "cost" ? "cost" : (metric === "tokens" ? "tokens" : "steps");
-    const yName = metric === "cost" ? "USD" : (metric === "tokens" ? "tokens" : "steps");
+    const hw = b && (b.hourly_whiskers || b.hourly_activity_whiskers), axisFont = V9.cssVar("--font-mono", "monospace");
+    const mKey = metric === "cost" ? "cost" : (metric === "tokens" ? "tokens" : "steps"), yName = metric === "cost" ? "USD" : (metric === "tokens" ? "tokens" : "steps");
     const spanPrefix = formatSpanPrefix(b);
-    if (!hw || !Array.isArray(hw.hours) || !Array.isArray(hw[mKey])) {
-      return buildCadenceFallbackOption(b, metric, t, axisFont, yName, spanPrefix);
-    }
-
-    const rows = hw[mKey];
-    const hasL24Raw = Boolean(hw.has_last_24h);
+    if (!hw || !Array.isArray(hw.hours) || !Array.isArray(hw[mKey])) return buildCadenceFallbackOption(b, metric, t, axisFont, yName, spanPrefix);
+    const rows = hw[mKey], hasL24Raw = Boolean(hw.has_last_24h);
     const actDays = Math.max(0, Math.round(finiteNum(hw.active_days_count ?? b?.kpis?.active_days ?? b?.period?.active_days, 0)));
-    const todayOnly = actDays <= 1 || isSingleTodaySpan(b, hw, rows, actDays);
-    const showL24 = hasL24Raw && !todayOnly;
+    const todayOnly = actDays <= 1 || isSingleTodaySpan(b, hw, rows, actDays), showL24 = hasL24Raw && !todayOnly;
     const { colors, series, legendData } = buildWhiskerSeriesAndLegend(rows, t, todayOnly, showL24);
     const metricLbl = metric === "cost" ? "Cost" : (metric === "tokens" ? "Tokens" : "Steps");
-
     const opt = {
       color: colors, animation: false, independentXSpan: true, yUnit: `whiskers_${metric}`, backgroundColor: "transparent",
       legend: { show: true, top: 2, right: 8, itemWidth: 11, itemHeight: 11, data: legendData, textStyle: { color: t.sub, fontSize: 10, fontFamily: axisFont } },
       tooltip: {
-        trigger: "axis", confine: true, backgroundColor: t.elev, borderColor: t.spine,
-        textStyle: { color: t.text, fontSize: 12, fontFamily: axisFont },
+        trigger: "axis", confine: true, backgroundColor: t.elev, borderColor: t.spine, textStyle: { color: t.text, fontSize: 12, fontFamily: axisFont },
         formatter: (params) => {
-          const first = Array.isArray(params) ? params[0] : params;
-          const idx = first ? first.dataIndex : 0;
+          const first = Array.isArray(params) ? params[0] : params, idx = first ? first.dataIndex : 0;
           const row = rows[idx] || {}, hLbl = hw.hours[idx] || `${String(idx).padStart(2, "0")}h`;
           if (!row.active_days) return `${hLbl} · No active sessions in window`;
           if (todayOnly) return `${hLbl} (${fmtActiveDays(row.active_days)})<br>${metricLbl}: ${formatWhiskerVal(row.avg ?? row.max, metric)}`;
-          const base = `${hLbl} (${fmtActiveDays(row.active_days)})<br>`
-            + `Max: ${formatWhiskerVal(row.max, metric)} · Avg: ${formatWhiskerVal(row.avg, metric)} · Min: ${formatWhiskerVal(row.min, metric)}`;
+          const base = `${hLbl} (${fmtActiveDays(row.active_days)})<br>Max: ${formatWhiskerVal(row.max, metric)} · Avg: ${formatWhiskerVal(row.avg, metric)} · Min: ${formatWhiskerVal(row.min, metric)}`;
           return showL24 && row.last_24h != null ? `${base}<br>Last 24h: ${formatWhiskerVal(row.last_24h, metric)}` : base;
         },
       },
       grid: { left: 54, right: 16, top: 34, bottom: 28, containLabel: false },
-      xAxis: {
-        type: "category", data: hw.hours, axisLine: { lineStyle: { color: t.spine } }, axisTick: { show: false },
-        axisLabel: { color: t.muted, fontSize: 11, fontFamily: axisFont, interval: cardW < 480 ? 3 : 1, hideOverlap: true },
-      },
+      xAxis: { type: "category", data: hw.hours, axisLine: { lineStyle: { color: t.spine } }, axisTick: { show: false }, axisLabel: { color: t.muted, fontSize: 11, fontFamily: axisFont, interval: cardW < 480 ? 3 : 1, hideOverlap: true } },
       yAxis: {
         type: "value", name: yName, nameGap: 10, nameTextStyle: { color: t.muted, fontSize: 11, fontFamily: axisFont }, splitNumber: 4,
         axisLine: { show: false }, axisLabel: { color: t.muted, fontSize: 11, fontFamily: axisFont, margin: 8, formatter: (v) => formatWhiskerVal(v, metric) },
@@ -197,204 +151,153 @@
       },
       series,
     };
-    const daysTxt = fmtActiveDays(actDays);
-    const subPrefix = spanPrefix ? `${spanPrefix} · ` : "";
+    const daysTxt = fmtActiveDays(actDays), subPrefix = spanPrefix ? `${spanPrefix} · ` : "";
     return {
       opt,
-      subNote: todayOnly
-        ? `${subPrefix}${daysTxt}`
-        : `${subPrefix}${daysTxt} · Min / Avg / Max${showL24 ? " + Last 24h" : ""}`,
-      footNote: todayOnly
-        ? `Local clock (00h–23h) · Dash: Active Avg (${daysTxt})`
-        : `Local clock (00h–23h) · Range: active-day Min–Max · Dash: Avg${showL24 ? " · Dot: Last 24h" : " · Past closed window"}`,
+      subNote: todayOnly ? `${subPrefix}${daysTxt}` : `${subPrefix}${daysTxt} · Min / Avg / Max${showL24 ? " + Last 24h" : ""}`,
+      footNote: todayOnly ? `Local clock (00h–23h) · Dash: Active Avg (${daysTxt})` : `Local clock (00h–23h) · Range: active-day Min–Max · Dash: Avg${showL24 ? " · Dot: Last 24h" : " · Past closed window"}`,
     };
   }
 
-  function resolveRateComparison(bc, uc, k) {
-    const rateCmp = uc.standard_rate_comparison && typeof uc.standard_rate_comparison === "object"
-      ? uc.standard_rate_comparison : {};
-    const fleetAvg = uc.fleet_session_averages && typeof uc.fleet_session_averages === "object"
-      ? uc.fleet_session_averages : {};
-    const histUsd = finiteNum(bc.historical_usd ?? k.window_cost_usd ?? rateCmp.promo_usd, 0);
-    const foreUsd = finiteNum(bc.forecast_usd ?? k.forecast_cost_usd ?? rateCmp.standard_usd, histUsd);
-    const promoUsd = finiteNum(bc.promo_usd, histUsd);
-    const stdUsd = finiteNum(bc.standard_usd, foreUsd);
-    const avgDay = finiteNum(bc.avg_usd_per_active_day ?? k.cost_per_day_usd, 0);
-
-    const hasExplicitStd = bc.standard_usd != null || bc.promo_usd != null;
-    const deltaPct = bc.standard_delta_pct != null
-      ? finiteNum(bc.standard_delta_pct, 0)
-      : (!hasExplicitStd && bc.forecast_delta_pct != null
-        ? finiteNum(bc.forecast_delta_pct, 0)
-        : (promoUsd > 0 && stdUsd !== promoUsd
-          ? ((stdUsd - promoUsd) / promoUsd) * 100
-          : finiteNum(rateCmp.standard_delta_pct, 0)));
-    const stdSub = promoUsd > 0 && Math.abs(deltaPct) >= 0.5
-      ? `${deltaPct >= 0 ? "+" : ""}${deltaPct.toFixed(0)}% vs intro rate`
-      : "Standard API rates";
-
-    const totTok = Math.max(0, finiteNum(rateCmp.total_tokens ?? fleetAvg.total_tokens ?? k.window_tokens, 0));
-    const rawTokPerStd = finiteNum(rateCmp.tokens_per_standard_dollar, 0);
-    const tokPerStd = rawTokPerStd > 0 ? rawTokPerStd : (stdUsd > 0 && totTok > 0 ? totTok / stdUsd : 0);
-    return {
-      promoUsd, stdUsd, avgDay, stdSub,
-      tokPerStdVal: tokPerStd > 0 ? V9.fmtNum(tokPerStd) : "—",
-      tokPerStdSub: totTok > 0 ? `${V9.fmtNum(totTok)} tok` : "No token volume",
-    };
-  }
-
-  function resolveCleanSeamSummary(uc) {
-    const fleet = uc.fleet_session_averages && typeof uc.fleet_session_averages === "object"
-      ? uc.fleet_session_averages : null;
-    const seamSteps = Math.max(1, Math.round(finiteNum(fleet?.clean_seam_steps ?? uc.clean_seam_steps, 320)));
-    if (!fleet) return { val: `— / ${seamSteps}s`, sub: "Awaiting session rows" };
-    const avgSteps = Math.max(0, finiteNum(fleet.avg_steps, 0));
-    const avgFiles = Math.max(0, finiteNum(fleet.avg_touched_files, 0));
-    const avgLines = Math.max(0, finiteNum(fleet.avg_diff_lines, 0));
-    return {
-      val: `${formatCompactMetric(avgSteps)} / ${seamSteps}s`,
-      sub: `${formatCompactMetric(avgFiles)} files · ${formatCompactMetric(avgLines)} lines`,
-    };
-  }
-
-  function poolFromToken(raw) {
-    const s = String(raw || "").toLowerCase();
-    if (!s) return "";
-    if (/(partner|claude|opus|sonnet|haiku|gpt|anthropic)/.test(s)) return "partner";
-    if (/(google|gemini|carbon|neon|argon|hydrogen|flash)/.test(s)) return "google";
-    return "";
-  }
-
-  function resolveActiveCalibratorPool(bundle) {
-    const qp = bundle?.quota_and_pools && typeof bundle.quota_and_pools === "object" ? bundle.quota_and_pools : {};
-    const explicit = poolFromToken(qp.active_pool ?? qp.active_model_pool ?? bundle?.active_pool ?? bundle?.active_model_pool);
-    if (explicit) return explicit;
-    const pools = qp.pools && typeof qp.pools === "object" ? qp.pools : {};
-    const gShare = Math.max(0, finiteNum(pools?.google?.call_share_pct, 0));
-    const pShare = Math.max(0, finiteNum(pools?.claude?.call_share_pct, 0), finiteNum(pools?.partner?.call_share_pct, 0));
-    if (gShare + pShare > 0) return gShare >= pShare ? "google" : "claude";
-    const ra = bundle?.run_advisor;
-    const rec = poolFromToken(ra?.recommended_setup?.pool ?? ra?.recommended_pool);
-    if (rec) return rec;
-    const rawList = qp.activePools || qp.active_pools || bundle?.activePools || bundle?.active_pools;
-    if (Array.isArray(rawList) && rawList.length >= 1) {
-      for (const tok of rawList) {
-        const hit = poolFromToken(tok);
-        if (hit) return hit;
+  function fmtUsdVal(val, opts) {
+    if (V9.BillingMath?.fmtBillingUsd) return V9.BillingMath.fmtBillingUsd(val, opts);
+    const usdStyle = String((opts && (opts.usdStyle || opts.style)) || V9.state?.usdStyle || "auto").trim().toLowerCase();
+    const n = finiteNum(val, 0), abs = Math.abs(n), cents = Math.round(abs * 100), sign = n < 0 && cents > 0 ? "-" : "";
+    if (typeof V9.fmtUsd === "function") {
+      const raw = String(V9.fmtUsd(n, { usdStyle }) ?? "");
+      if (usdStyle === "cents" && !/\.\d{2}(?:\s*USD)?$/.test(raw.trim())) {
+        return `${sign}$${(cents / 100).toLocaleString("en-US", { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`;
       }
+      return usdStyle === "compact" && /\.00$/.test(raw) ? raw.replace(/\.00$/, "") : raw;
     }
-    const gSt = String(pools?.google?.status || "").trim().toUpperCase();
-    const pSt = String(pools?.claude?.status || pools?.partner?.status || "").trim().toUpperCase();
-    if (gSt === "COOLDOWN_429" && pSt && pSt !== "COOLDOWN_429") return "partner";
-    if (pSt === "COOLDOWN_429" && gSt && gSt !== "COOLDOWN_429") return "google";
-    const am = qp.active_mainchat_model;
-    const amPool = (am && typeof am === "object")
-      ? poolFromToken(am.pool_key || am.pool || am.model_key || am.label || am.short_label)
-      : poolFromToken(am);
-    return amPool || "";
+    if (usdStyle === "compact" && cents % 100 === 0) return `${sign}$${(cents / 100).toLocaleString("en-US")}`;
+    return `${sign}$${(cents / 100).toFixed(2)}`;
   }
 
-  function resolveCalibratorSummary(uc, bundle) {
-    const qp = uc?.quota_projection && typeof uc.quota_projection === "object" ? uc.quota_projection : null;
-    const wins = qp?.windows && typeof qp.windows === "object" ? qp.windows : {};
-    const order = ["google.5h", "google.weekly", "partner.5h", "partner.weekly"];
-    const keys = [...order.filter((k) => wins[k]), ...Object.keys(wins).filter((k) => !order.includes(k))];
-    const calibrated = [], byKey = {};
-    let anyAwaiting = qp?.calibration_status === "AWAITING_DELTA", totalSamples = 0;
+  function formatZeroSafe(val, opts) {
+    if (V9.BillingMath?.formatZeroSafe) return V9.BillingMath.formatZeroSafe(val, opts);
+    if (val === null || val === undefined || val === "" || typeof val === "boolean") return "—";
+    const n = Number(val);
+    if (!Number.isFinite(n)) return "—";
+    const usdStyle = String((opts && (opts.usdStyle || opts.style)) || V9.state?.usdStyle || "auto").trim().toLowerCase();
+    if (Math.round(Math.abs(n) * 100) === 0) return usdStyle === "cents" ? "$0.00" : "$0";
+    return fmtUsdVal(n, opts);
+  }
 
-    keys.forEach((wk) => {
-      const w = wins[wk];
-      if (!w || typeof w !== "object") return;
-      totalSamples += Math.max(0, finiteNum(w.samples, 0));
-      if (w.calibration_status === "AWAITING_DELTA") anyAwaiting = true;
-      const left = w.projected_clean_sessions_left;
-      if (w.calibration_status === "CALIBRATED" && left != null && Number.isFinite(Number(left))) {
-        const entry = { key: wk, w, left: Math.max(0, Math.round(Number(left))) };
-        calibrated.push(entry);
-        byKey[wk] = entry;
-      }
-    });
-
-    if (!calibrated.length || qp?.calibration_status === "UNINITIALIZED") {
-      return {
-        val: "Awaiting first % delta",
-        sub: anyAwaiting ? "Baseline captured · 0 deltas" : (totalSamples > 0 ? "Calibrating local deltas" : "No quota deltas yet"),
-      };
-    }
-    const activePool = poolFromToken(resolveActiveCalibratorPool(bundle));
-    const gOrder = ["google.weekly", "google.7d", "google.5h"];
-    const pOrder = ["partner.weekly", "partner.7d", "claude.weekly", "claude.7d", "partner.5h", "claude.5h"];
-    const prefOrder = activePool === "google" ? gOrder : (activePool === "partner" ? pOrder : []);
-    const extOrder = activePool
-      ? Object.keys(byKey)
-        .filter((k) => !gOrder.includes(k) && !pOrder.includes(k) && poolFromToken(k) === activePool)
-        .sort((a, b) => (/weekly|7d/i.test(a) ? 0 : 1) - (/weekly|7d/i.test(b) ? 0 : 1))
-      : [];
-    const preferred = [...prefOrder, ...extOrder].map((k) => byKey[k]).find(Boolean);
-    const lead = preferred || calibrated.slice().sort((a, b) => a.left - b.left)[0];
-    const keyParts = String(lead.key || "").split(".");
-    const poolNorm = poolFromToken(lead.w.pool || keyParts[0] || lead.key) || "google";
-    const poolLbl = poolNorm === "partner" ? "Partner" : "Google";
-    const rawWin = String(lead.w.window || keyParts[1] || (/weekly|7d/i.test(lead.key) ? "weekly" : "5h")).trim().toLowerCase();
-    const winLbl = rawWin === "weekly" || rawWin === "7d" ? "weekly" : (rawWin === "5h" ? "5h" : rawWin);
-    const rate = finiteNum(lead.w.pct_per_clean_session, 0);
-    const rateTxt = rate > 0 ? ` · ${rate < 1 ? rate.toFixed(2) : rate.toFixed(1)}%/sess` : "";
-    return { val: `~${lead.left} clean sess left`, sub: `${poolLbl} ${winLbl}${rateTxt}` };
+  function fmtTierUsdCell(val, isEst, opts) {
+    const formatted = formatZeroSafe(val, opts);
+    if (formatted === "—" || formatted === "$0" || formatted === "$0.00") return formatted;
+    return `${isEst ? "~" : ""}${formatted}`;
   }
 
   function isCurrentTier(tier, activeProf) {
+    if (V9.BillingMath?.isCurrentTier) return V9.BillingMath.isCurrentTier(tier, activeProf);
     if (tier?.is_current_plan === true || tier?.is_current === true || tier?.current === true || tier?.is_current_tier === true) return true;
     const ap = String(activeProf || "").toLowerCase().replace(/[^a-z0-9]+/g, "_").replace(/^_|_$/g, "");
     const tid = String(tier?.id || "").toLowerCase().replace(/[^a-z0-9]+/g, "_").replace(/^_|_$/g, "");
     if (!ap || !tid) return false;
-    return ap === tid
-      || (ap.includes("20x") && tid.includes("20x"))
-      || (ap.includes("5x") && tid.includes("5x"))
-      || (ap === "pro" && tid === "google_ai_pro")
-      || (ap === "plus" && tid === "google_ai_plus");
+    return ap === tid || (ap.includes("20x") && tid.includes("20x")) || (ap.includes("5x") && tid.includes("5x"))
+      || (ap === "pro" && (tid === "google_ai_pro" || tid === "pro")) || (ap === "plus" && (tid === "google_ai_plus" || tid === "plus"));
   }
 
   function isInactiveTier(tier, isCur) {
+    if (V9.BillingMath?.isInactiveTier) return V9.BillingMath.isInactiveTier(tier, isCur);
     if (isCur) return false;
     if (tier?.is_inactive === true) return true;
-    const status = String(tier?.status || "").toLowerCase();
-    return status === "inactive" || status === "disabled";
+    const st = String(tier?.status || "").toLowerCase();
+    return st === "inactive" || st === "disabled";
   }
 
-  function renderTierRow(tier, isCur, baseUsd, inactiveIdx) {
-    const fmtExactUsd = (val) => `$${Math.abs(finiteNum(val, 0)).toLocaleString("en-US", { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`;
-    const subWin = finiteNum(tier?.window_cost_usd ?? tier?.monthly_usd ?? tier?.cost_usd ?? tier?.spend_usd ?? tier?.cost, 0);
-    const rawMult = finiteNum(tier?.value_multiplier, 0);
-    const mult = rawMult > 0 ? rawMult : (subWin > 0 ? baseUsd / subWin : 0);
-    const net = tier?.net_savings_usd != null ? finiteNum(tier.net_savings_usd, 0) : (baseUsd - subWin);
-    const netCls = net >= 0 ? "v9-delta-pos" : "v9-delta-neg";
-    const isInactive = inactiveIdx >= 0;
-    const cls = [isCur ? "is-solo" : "", isInactive ? "v9-billing-inactive-row is-collapsed" : ""].filter(Boolean).join(" ");
-    const attrs = isInactive ? ` id="v9-billing-inactive-${inactiveIdx}" hidden` : "";
-    const curPill = isCur ? ` <span class="v9-tier-cur-pill">Current</span>` : "";
-    const noteHtml = tier?.notes ? `<div class="v9-cell-sub">${esc(tier.notes)}</div>` : "";
-    return `<tr class="${cls}"${attrs}>
-      <td><span class="v9-cell-main">${esc(tier?.label)}</span>${curPill}${noteHtml}</td>
-      <td class="num v9-mono-num">${esc(fmtExactUsd(subWin))}</td>
-      <td class="num v9-mono-num"><span class="${netCls}">${net >= 0 ? "+" : "-"}${esc(V9.fmtUsd(Math.abs(net)))}</span></td>
-      <td class="num v9-mono-num"><strong>${esc(mult.toFixed(1))}x</strong></td>
-    </tr>`;
-  }
-
-  function renderTierRows(tiers, activeProf, baseUsd) {
-    const active = [], inactive = [];
-    tiers.forEach((tier) => {
-      const isCur = isCurrentTier(tier, activeProf);
-      if (isInactiveTier(tier, isCur)) inactive.push({ tier, isCur });
-      else active.push({ tier, isCur });
+  function computeBillingFallback(b) {
+    const bc = b?.billing_comparison || {}, k = b?.kpis || {}, st = V9.state || {};
+    const ovr = typeof V9.getBillingOverrides === "function" ? (V9.getBillingOverrides() || {}) : (st.billingOverrides || {});
+    const stCred = optNonNeg(st.creditsPurchasedUsd), stPlan = optNonNeg(st.effectivePlanCostUsd);
+    const ovrCredits = optNonNeg(ovr.creditsPurchasedUsd ?? ovr.credits_purchased_usd) ?? (stCred !== null && (stCred > 0 || bc.credits_purchased_usd == null) ? stCred : null);
+    const ovrPlan = optNonNeg(ovr.effectivePlanCostUsd ?? ovr.effective_plan_cost_usd) ?? stPlan;
+    const usdStyle = String(ovr.usdStyle || st.usdStyle || "auto").trim().toLowerCase(), fmtOpts = { usdStyle };
+    const curUsd = round2(optNonNeg(bc.current_usage_usd ?? bc.api_retail_equivalent_usd ?? bc.est_api_retail_usd ?? bc.historical_usd ?? bc.promo_usd ?? k.window_cost_usd) ?? 0);
+    const apiBase = round2(optNonNeg(bc.api_metered_usd) ?? 0), stdUsd = round2(optNonNeg(bc.standard_usd ?? bc.forecast_usd) ?? curUsd);
+    const estApiOnlyUsd = round2(optNonNeg(bc.est_api_only_usd) ?? (Math.max(curUsd, stdUsd) + apiBase));
+    const actDays = Math.max(1, Math.round(finiteNum(k.active_days ?? bc.active_days ?? b?.period?.active_days, 1)));
+    const avgDay = round2(optNonNeg(bc.avg_usd_per_active_day ?? k.cost_per_day_usd) ?? (curUsd / actDays));
+    const winDays = Math.max(1, Math.round(finiteNum(bc.window_days ?? b?.period?.total_days, 30)));
+    const monthsFactor = Math.max(1, finiteNum(bc.months_factor, winDays / 30));
+    const activeProf = String(ovr.activeProfile || bc.active_profile || b?.quota_and_pools?.active_tier_profile || "");
+    const tiers = (Array.isArray(bc.tiers) ? bc.tiers : []).map((t) => {
+      const isCur = isCurrentTier(t, activeProf), spilloverUnavailable = !isCur && t.capacity_spillover_available === false;
+      const basePlanMo = optNonNeg(t.plan_monthly_usd ?? t.monthly_usd);
+      const basePlan = round2(optNonNeg(t.plan_usd ?? t.window_cost_usd ?? (basePlanMo != null ? basePlanMo * monthsFactor : null) ?? t.cost_usd) ?? 0);
+      const planUsd = isCur && ovrPlan !== null ? round2(ovrPlan * monthsFactor) : basePlan;
+      const planPerMonthUsd = isCur && ovrPlan !== null ? round2(ovrPlan) : round2(basePlanMo ?? (planUsd / monthsFactor));
+      const creditsUsd = isCur ? round2(ovrCredits ?? optNonNeg(t.credits_usd ?? bc.credits_purchased_usd) ?? 0) : (spilloverUnavailable || t.credits_usd === null ? null : round2(optNonNeg(t.credits_usd) ?? 0));
+      const creditsPerMonthUsd = isCur && ovrCredits !== null ? round2(ovrCredits / monthsFactor) : (creditsUsd === null || t.credits_per_month_usd === null || spilloverUnavailable ? null : round2(optNonNeg(t.credits_per_month_usd) ?? (creditsUsd / monthsFactor)));
+      const apiUsd = isCur ? round2(optNonNeg(t.api_usd ?? t.api_overage_usd) ?? apiBase) : (spilloverUnavailable || t.api_usd === null || t.api_overage_usd === null ? null : round2(optNonNeg(t.api_usd ?? t.api_overage_usd) ?? apiBase));
+      const apiPerMonthUsd = apiUsd === null || t.api_overage_per_month_usd === null || spilloverUnavailable ? null : round2(optNonNeg(t.api_overage_per_month_usd) ?? (apiUsd / monthsFactor));
+      const grandTotalUsd = creditsUsd === null || apiUsd === null || spilloverUnavailable ? null : round2(planUsd + creditsUsd + apiUsd);
+      const grandTotalPerMonthUsd = creditsPerMonthUsd === null || apiPerMonthUsd === null || spilloverUnavailable ? null : round2(planPerMonthUsd + creditsPerMonthUsd + apiPerMonthUsd);
+      return { raw: t, id: String(t.id || ""), label: String(t.label || t.id || "Plan"), notes: String(t.notes || ""), isCurrent: isCur, isEstimated: !isCur, isInactive: isInactiveTier(t, isCur), spilloverUnavailable, quotaLoadPct: optNonNeg(t.quota_load_pct), planUsd, creditsUsd, apiUsd, grandTotalUsd, planPerMonthUsd, creditsPerMonthUsd, apiPerMonthUsd, grandTotalPerMonthUsd };
     });
-    active.sort((a, b) => Number(b.isCur) - Number(a.isCur));
-    const activeHtml = active.map(({ tier, isCur }) => renderTierRow(tier, isCur, baseUsd, -1)).join("");
+    const cur = tiers.find((t) => t.isCurrent);
+    const activePlan = cur ? cur.planUsd : round2(ovrPlan != null ? ovrPlan * monthsFactor : (optNonNeg(bc.effective_plan_cost_usd ?? bc.active_plan_usd ?? bc.plan_monthly_usd) ?? 0));
+    const activeCredits = cur ? (cur.creditsUsd ?? 0) : round2(ovrCredits ?? optNonNeg(bc.credits_purchased_usd) ?? 0);
+    const activeApi = cur ? (cur.apiUsd ?? apiBase) : apiBase;
+    const actualSpend = cur && cur.grandTotalUsd != null ? cur.grandTotalUsd : round2(activePlan + activeCredits + activeApi);
+    const cmpUsd = estApiOnlyUsd > 0 ? estApiOnlyUsd : curUsd, delta = round2(cmpUsd - actualSpend);
+    const pctRound = cmpUsd > 0 ? Math.round((delta / cmpUsd) * 100) : null, pctText = pctRound != null ? `${pctRound >= 0 ? "+" : ""}${pctRound}%` : "";
+    const pctOk = actualSpend > 0 ? delta >= 0 : cmpUsd > 0;
+    const savSub = actualSpend <= 0 && cmpUsd <= 0 ? "No spend in window" : (cmpUsd <= 0 ? `${fmtUsdVal(actualSpend, fmtOpts)} to break even` : (delta > 0 ? `${pctRound}% saved vs API` : (delta === 0 ? "At break-even" : `${fmtUsdVal(Math.abs(delta), fmtOpts)} to break even`)));
+    return {
+      usdStyle, tiers,
+      tiles: [
+        { key: "current_usage", label: "Current Usage", valueText: fmtUsdVal(curUsd, fmtOpts), subText: `${fmtUsdVal(avgDay, fmtOpts)}/act-d`, toneClass: "" },
+        { key: "est_api_only", label: "Est API-Only Cost", valueText: fmtUsdVal(estApiOnlyUsd, fmtOpts), subText: "Standard + metered API", toneClass: "" },
+        { key: "actual_spend", label: "Your Actual Spend", valueText: fmtUsdVal(actualSpend, fmtOpts), subText: `${formatZeroSafe(activePlan, fmtOpts)} + ${formatZeroSafe(activeCredits, fmtOpts)} cr + ${formatZeroSafe(activeApi, fmtOpts)} API`, toneClass: "" },
+        { key: "net_savings", label: "Net Savings vs API", pctText, pctOk, valueText: Math.abs(delta) < 0.005 ? fmtUsdVal(0, fmtOpts) : `${delta >= 0 ? "+" : "-"}${fmtUsdVal(Math.abs(delta), fmtOpts)}`, subText: savSub, toneClass: delta >= 0 ? "v9-delta-pos" : "v9-delta-neg" },
+      ],
+    };
+  }
+
+  function fmtLoadPct(pct) {
+    if (pct == null || !Number.isFinite(Number(pct))) return "";
+    const n = Number(pct);
+    return Math.abs(n - Math.round(n)) < 0.05 ? `${Math.round(n)}%` : `${n.toFixed(1)}%`;
+  }
+
+  function normalizeRawRowForRender(tier, isCur) {
+    if (tier && tier.planPerMonthUsd !== undefined) return tier;
+    const t = tier && typeof tier === "object" ? tier : {};
+    const months = Math.max(1, finiteNum(t.months_factor, 1)), spilloverUnavailable = !isCur && t.capacity_spillover_available === false;
+    const planMo = round2(optNonNeg(t.plan_monthly_usd ?? t.monthly_usd) ?? ((optNonNeg(t.plan_usd ?? t.window_cost_usd ?? t.cost_usd) ?? 0) / months));
+    const creditsMo = spilloverUnavailable || t.credits_per_month_usd === null || t.credits_usd === null ? null : round2(optNonNeg(t.credits_per_month_usd) ?? ((optNonNeg(t.credits_usd) ?? 0) / months));
+    const apiMo = spilloverUnavailable || t.api_overage_per_month_usd === null || t.api_usd === null || t.api_overage_usd === null ? null : round2(optNonNeg(t.api_overage_per_month_usd) ?? ((optNonNeg(t.api_usd ?? t.api_overage_usd) ?? 0) / months));
+    const totalMo = creditsMo === null || apiMo === null || spilloverUnavailable ? null : round2(planMo + creditsMo + apiMo);
+    return {
+      id: t.id, label: t.label || t.id || "Plan", notes: t.notes || "", quotaLoadPct: optNonNeg(t.quota_load_pct), spilloverUnavailable,
+      planPerMonthUsd: planMo, creditsPerMonthUsd: creditsMo, apiPerMonthUsd: apiMo, grandTotalPerMonthUsd: totalMo,
+    };
+  }
+
+  function renderTierRow(tier, isCur, baseUsdOrOpts, inactiveIdx) {
+    const opts = baseUsdOrOpts && typeof baseUsdOrOpts === "object" ? baseUsdOrOpts : undefined;
+    const norm = normalizeRawRowForRender(tier, isCur);
+    const isInactive = Number(inactiveIdx) >= 0, isEst = !isCur;
+    const cls = [isCur ? "is-solo" : "", isInactive ? "v9-billing-inactive-row is-collapsed" : ""].filter(Boolean).join(" ");
+    const attrs = `${isInactive ? ` id="v9-billing-inactive-${inactiveIdx}" hidden` : ""} data-current="${isCur ? "true" : "false"}" data-tier-id="${esc(norm.id || "")}"`;
+    const curPill = isCur ? `<span class="v9-tier-cur-pill">Current</span>` : "";
+    const loadTxt = fmtLoadPct(norm.quotaLoadPct), subTxt = loadTxt ? `${loadTxt} load` : (norm.spilloverUnavailable ? "Quota N/A" : (norm.notes || ""));
+    const subHtml = subTxt ? `<div class="v9-cell-sub">${esc(subTxt)}</div>` : "", estCls = isEst ? " v9-bill-est" : "";
+    return `<tr class="${cls}"${attrs}><td><div class="v9-tier-head"><span class="v9-cell-main">${esc(norm.label)}</span>${curPill}</div>${subHtml}</td><td class="num v9-mono-num">${esc(fmtTierUsdCell(norm.planPerMonthUsd, false, opts))}</td><td class="num v9-mono-num${estCls}">${esc(fmtTierUsdCell(norm.creditsPerMonthUsd, isEst, opts))}</td><td class="num v9-mono-num${estCls}">${esc(fmtTierUsdCell(norm.apiPerMonthUsd, isEst, opts))}</td><td class="num v9-mono-num${estCls}"><strong>${esc(fmtTierUsdCell(norm.grandTotalPerMonthUsd, isEst, opts))}</strong></td></tr>`;
+  }
+
+  function renderTierRows(tiers, fmtOpts) {
+    const active = [], inactive = [];
+    (Array.isArray(tiers) ? tiers : []).forEach((t) => (t.isInactive ? inactive : active).push(t));
+    active.sort((a, b) => Number(b.isCurrent) - Number(a.isCurrent));
+    const activeHtml = active.map((t) => renderTierRow(t, t.isCurrent, fmtOpts, -1)).join("");
     if (!inactive.length) return activeHtml;
     const ctrlIds = inactive.map((_, i) => `v9-billing-inactive-${i}`).join(" ");
-    const summaryHtml = `<tr class="v9-billing-inactive-summary"><td colspan="4"><button type="button" class="v9-billing-toggle-btn" aria-expanded="false" aria-controls="${esc(ctrlIds)}" data-count="${inactive.length}">\u25B8 Inactive Tiers (${inactive.length})</button></td></tr>`;
-    const inactiveHtml = inactive.map(({ tier, isCur }, i) => renderTierRow(tier, isCur, baseUsd, i)).join("");
-    return `${activeHtml}${summaryHtml}${inactiveHtml}`;
+    const summaryHtml = `<tr class="v9-billing-inactive-summary"><td colspan="5"><button type="button" class="v9-billing-toggle-btn" aria-expanded="false" aria-controls="${esc(ctrlIds)}" data-count="${inactive.length}">\u25B8 Inactive Tiers (${inactive.length})</button></td></tr>`;
+    return `${activeHtml}${summaryHtml}${inactive.map((t, i) => renderTierRow(t, t.isCurrent, fmtOpts, i)).join("")}`;
   }
 
   function bindBillingToggle(bodyEl) {
@@ -406,93 +309,67 @@
       btn.setAttribute("aria-expanded", open ? "true" : "false");
       btn.textContent = `${open ? "\u25BE" : "\u25B8"} Inactive Tiers (${count})`;
       bodyEl.querySelectorAll("tr.v9-billing-inactive-row").forEach((tr) => {
-        tr.hidden = !open;
-        tr.classList.toggle("is-collapsed", !open);
-        tr.classList.toggle("is-expanded", open);
+        tr.hidden = !open; tr.classList.toggle("is-collapsed", !open); tr.classList.toggle("is-expanded", open);
       });
     });
   }
 
-  function renderBillingCard(b) {
-    const bodyEl = document.getElementById("v9BillingBody");
-    const subEl = document.getElementById("v9BillingSub");
-    const footEl = document.getElementById("v9BillingFoot");
-    if (!bodyEl || !b) return;
-    const bc = b.billing_comparison || {}, k = b.kpis || {};
-    const uc = b.usage_calibrator && typeof b.usage_calibrator === "object" ? b.usage_calibrator : {};
-    const drift = b.model_drift_status || bc.drift_status || {};
-    const dStatus = String(drift.status || "NOT_RUN"), dCount = finiteNum(drift.drift_count, 0);
-    const pillState = dStatus === "DRIFT_DETECTED" ? "warn" : (dStatus === "OK" ? "nominal" : "neutral");
-    const pillLabel = dStatus === "OK" ? "0 drift (01:45)" : (dStatus === "DRIFT_DETECTED" ? `${dCount} drift (01:45)` : "Drift check pending");
-    const spanTag = resolveSpanTag(b);
-    const actDays = Math.max(0, Math.round(finiteNum(k.active_days ?? bc.active_days ?? b?.period?.active_days, 0)));
-    const spanMeta = `${spanTag ? `${spanTag} · ` : ""}${fmtActiveDays(actDays)}`;
-
-    if (subEl) {
-      subEl.innerHTML = `<span class="v9-billing-span">${esc(spanMeta)}</span> <span class="va-pill" data-variant="status" data-state="${esc(pillState)}">${esc(pillLabel)}</span>`;
-    }
-
-    const rate = resolveRateComparison(bc, uc, k);
-    const seam = resolveCleanSeamSummary(uc);
-    const cal = resolveCalibratorSummary(uc, b);
-
-    const uIn = Math.max(0, finiteNum(k.uncached_input_tokens, 0));
-    const cIn = Math.max(0, finiteNum(k.cached_input_tokens, 0));
-    const oTok = Math.max(0, finiteNum(k.output_tokens, 0));
-    const totSplit = Math.max(1, uIn + cIn + oTok);
-    const uPct = Math.round((uIn / totSplit) * 100), cPct = Math.round((cIn / totSplit) * 100);
-    const oPct = Math.max(0, 100 - uPct - cPct);
-    const activeProf = String(bc.active_profile || b?.quota_and_pools?.active_tier_profile || "");
-    const tierRows = renderTierRows(Array.isArray(bc.tiers) ? bc.tiers : [], activeProf, rate.promoUsd);
-
-    bodyEl.innerHTML = `
-      <div class="v9-billing-kpis">
-        <div class="v9-billing-kpi">
-          <div class="v9-billing-lbl">Est. API Retail</div>
-          <div class="v9-billing-val v9-mono-num">${esc(V9.fmtUsd(rate.promoUsd))}</div>
-          <div class="v9-billing-sub">${esc(V9.fmtUsd(rate.avgDay))}/act-d</div>
-        </div>
-        <div class="v9-billing-kpi">
-          <div class="v9-billing-lbl">Standard Rate Value</div>
-          <div class="v9-billing-val v9-mono-num">${esc(V9.fmtUsd(rate.stdUsd))}</div>
-          <div class="v9-billing-sub">${esc(rate.stdSub)}</div>
-        </div>
-        <div class="v9-billing-kpi">
-          <div class="v9-billing-lbl">Token Billing Split</div>
-          <div class="v9-billing-val v9-mono-num">${esc(cPct)}% cache</div>
-          <div class="v9-billing-sub">${esc(uPct)}% in · ${esc(oPct)}% out</div>
-        </div>
-        <div class="v9-billing-kpi">
-          <div class="v9-billing-lbl">Tokens / Std $</div>
-          <div class="v9-billing-val v9-mono-num">${esc(rate.tokPerStdVal)}</div>
-          <div class="v9-billing-sub">${esc(rate.tokPerStdSub)}</div>
-        </div>
-        <div class="v9-billing-kpi">
-          <div class="v9-billing-lbl">Clean Seam Avg</div>
-          <div class="v9-billing-val v9-mono-num">${esc(seam.val)}</div>
-          <div class="v9-billing-sub">${esc(seam.sub)}</div>
-        </div>
-        <div class="v9-billing-kpi">
-          <div class="v9-billing-lbl">Local Calibrator</div>
-          <div class="v9-billing-val v9-mono-num">${esc(cal.val)}</div>
-          <div class="v9-billing-sub">${esc(cal.sub)}</div>
-        </div>
-      </div>
-      <div class="va-table-wrap v9-table-scroll" tabindex="0" role="region" aria-label="Subscription break-even comparison">
-        <table class="v9-table booktabs v9-billing-table">
-          <thead><tr><th scope="col">Subscription Tier</th><th scope="col" class="num">${esc(spanTag ? `${spanTag} Sub` : "Window Sub")}</th><th scope="col" class="num">API Savings</th><th scope="col" class="num">Value</th></tr></thead>
-          <tbody>${tierRows || `<tr><td colspan="4" class="v9-cell-sub">Tier pricing loaded from catalog</td></tr>`}</tbody>
-        </table>
-      </div>`;
-    bindBillingToggle(bodyEl);
-
-    if (footEl) {
-      const fList = Array.isArray(drift.findings) ? drift.findings : [];
-      footEl.textContent = dCount > 0 && fList.length
-        ? `01:45 AM check: ${fList[0].detail || drift.summary}`
-        : `${String(drift.summary || "Effective-dated integer micro-USD billing across cached + uncached tokens.")}`;
+  function ensureHeaderUsdBadge() {
+    const titleEl = typeof document !== "undefined" ? document.getElementById("v9BillingTitle") : null;
+    if (!titleEl) return;
+    const existing = typeof titleEl.querySelector === "function" ? titleEl.querySelector("#v9BillingUsdBadge") : null;
+    const hasInHtml = typeof titleEl.innerHTML === "string" && titleEl.innerHTML.includes("v9BillingUsdBadge");
+    if (existing || hasInHtml) return;
+    if (typeof document.createElement === "function" && typeof titleEl.appendChild === "function") {
+      const badge = document.createElement("span");
+      badge.id = "v9BillingUsdBadge";
+      badge.className = "v9-billing-usd-badge";
+      badge.textContent = "USD";
+      titleEl.appendChild(badge);
+    } else if (typeof titleEl.innerHTML === "string") {
+      const base = titleEl.textContent || "Tier Billing";
+      titleEl.innerHTML = `${esc(base)} <span id="v9BillingUsdBadge" class="v9-billing-usd-badge">USD</span>`;
     }
   }
 
-  V9.Billing = { buildCadenceWhiskerOption, renderBillingCard, resolveCalibratorSummary, renderTierRow, isCurrentTier };
+  function renderBillingTiles(tiles) {
+    return `<div class="v9-billing-kpis">${(Array.isArray(tiles) ? tiles : []).map((t) => {
+      const pctBadge = t.pctText ? `<span class="v9-billing-badge-grp"><span class="v9-kpi-mult-badge v9-billing-mult-pill" data-mult-ok="${t.pctOk ? "true" : "false"}">${esc(t.pctText)}</span></span>` : "";
+      const valCls = ["v9-billing-val", "v9-mono-num", t.toneClass].filter(Boolean).join(" ");
+      return `<div class="v9-billing-kpi" data-billing-tile="${esc(t.key)}"><div class="v9-billing-kpi-head"><span class="v9-billing-lbl">${esc(t.label)}</span>${pctBadge}</div><div class="${valCls}">${esc(t.valueText)}</div><div class="v9-billing-sub">${esc(t.subText)}</div></div>`;
+    }).join("")}</div>`;
+  }
+
+  function renderBillingCard(b) {
+    const bodyEl = document.getElementById("v9BillingBody"), subEl = document.getElementById("v9BillingSub"), footEl = document.getElementById("v9BillingFoot");
+    if (!bodyEl || !b) return;
+    ensureHeaderUsdBadge();
+    const bc = b.billing_comparison || {}, k = b.kpis || {}, drift = b.model_drift_status || bc.drift_status || {};
+    const dStatus = String(drift.status || "NOT_RUN"), dCount = finiteNum(drift.drift_count, 0);
+    const rawCheckedAt = drift.checked_at || drift.last_checked_at || "";
+    const driftClock = rawCheckedAt && typeof V9.fmtClock === "function" ? String(V9.fmtClock(rawCheckedAt) || "").trim() : "";
+    const clkSuffix = driftClock ? ` (${driftClock})` : "";
+    const pillState = dStatus === "DRIFT_DETECTED" ? "warn" : (dStatus === "OK" ? "nominal" : "neutral");
+    const pillLabel = dStatus === "OK" ? `0 drift${clkSuffix}` : (dStatus === "DRIFT_DETECTED" ? `${dCount} drift${clkSuffix}` : "Drift check pending");
+    const spanTag = resolveSpanTag(b), actDays = Math.max(0, Math.round(finiteNum(k.active_days ?? bc.active_days ?? b?.period?.active_days, 0)));
+    const spanMeta = `${spanTag ? `${spanTag} · ` : ""}${fmtActiveDays(actDays)}`;
+    if (subEl) subEl.innerHTML = `<span class="v9-billing-span">${esc(spanMeta)}</span> <span class="va-pill" data-variant="status" data-state="${esc(pillState)}">${esc(pillLabel)}</span>`;
+    const model = V9.BillingMath?.computeBillingModel ? V9.BillingMath.computeBillingModel(b) : computeBillingFallback(b);
+    const tierRows = renderTierRows(model.tiers, { usdStyle: model.usdStyle });
+    bodyEl.innerHTML = `${renderBillingTiles(model.tiles)}<div class="va-table-wrap v9-table-scroll" tabindex="0" role="region" aria-label="Subscription additive billing comparison"><table class="v9-table booktabs v9-billing-table"><colgroup><col class="v9-bill-col-tier" /><col class="v9-bill-col-plan" /><col class="v9-bill-col-credits" /><col class="v9-bill-col-api" /><col class="v9-bill-col-total" /></colgroup><thead><tr><th scope="col">Tier &amp; Quota Load</th><th scope="col" class="num">Plan</th><th scope="col" class="num">+ Credits</th><th scope="col" class="num">+ API</th><th scope="col" class="num"><span class="v9-hide-narrow">Grand Total per Month</span><span class="v9-show-narrow">Total per Mo</span></th></tr></thead><tbody>${tierRows || `<tr><td colspan="5" class="v9-cell-sub">Tier pricing loaded from catalog</td></tr>`}</tbody></table></div>`;
+    bindBillingToggle(bodyEl);
+    if (footEl) {
+      const fList = Array.isArray(drift.findings) ? drift.findings : [];
+      const checkPfx = driftClock ? `${driftClock} check` : "Drift check";
+      footEl.textContent = dCount > 0 && fList.length ? `${checkPfx}: ${fList[0].detail || drift.summary}` : `${String(drift.summary || "Monthly USD billing (Plan + Credits + API = Grand Total per Month). Non-active rows are ~estimates.")}`;
+    }
+  }
+
+  if (typeof root.addEventListener === "function" && !V9._v9BillingListenersBound) {
+    V9._v9BillingListenersBound = true;
+    const onSettingsSync = () => { if (V9.state?.bundle && typeof document !== "undefined" && document.getElementById("v9BillingBody")) renderBillingCard(V9.state.bundle); };
+    ["v9-billing-overrides-changed", "v9-billing-changed", "v9-usd-style-changed", "v9-settings-changed"].forEach((evt) => root.addEventListener(evt, onSettingsSync));
+  }
+
+  V9.Billing = { buildCadenceWhiskerOption, renderBillingCard, renderTierRow, isCurrentTier };
 })();

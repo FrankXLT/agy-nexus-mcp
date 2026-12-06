@@ -24,6 +24,7 @@ from agy_nexus.config import (
     mcp,
     pin_session_context,
 )
+from agy_nexus.delta_slices import compute_git_tree_hash, sanitize_terminal_output
 from agy_nexus.hygiene import (
     MAX_DIFF_CHARS,
     MAX_FILE_CHARS,
@@ -305,9 +306,43 @@ def ask_workspace_readonly(
     return compact_payload_to_wire_budget(scrub_nxl_tokens(out_ws), serializer=_compact_json)
 
 
+def _can_short_circuit_git_delta(
+    req_hash: str, current_hash: str, offset_chars: int, start_line: int, end_line: int, file_path: str,
+) -> bool:
+    return bool(req_hash and current_hash and req_hash == current_hash and offset_chars == 0 and start_line == 0 and end_line == 0 and not file_path)
+
+
+def _unchanged_git_delta_json(ws_str: str, current_branch: str, current_hash: str) -> str:
+    """Return a compact <1 KB unchanged delta slice when git_tree_hash matches."""
+    return _compact_json(scrub_nxl_tokens({
+        "ok": True, "unchanged": True, "delta_mode": True, "workspace": ws_str,
+        "branch": current_branch, "current_branch": current_branch, "git_tree_hash": current_hash,
+        "diff_stat": "", "diff": "", "untracked_files": [],
+        "assistant_guidance": f"Git tree unchanged ({current_hash}); reuse cached diff.",
+    }))
+
+
+def _format_git_diff_payload(
+    ws_str: str, guidance_prefix: str, conv_id: str, configured_mcps: Any, branch: str,
+    status_short: str, diff_stat: str, untracked_files: list[Any], safe_branch: str,
+    diff_meta: dict[str, Any], current_hash: str, delta_mode: bool,
+) -> str:
+    """Assemble wire-budgeted, sanitized git diff JSON response."""
+    return compact_payload_to_wire_budget(scrub_nxl_tokens({
+        "ok": True, "unchanged": False, "delta_mode": delta_mode, "git_tree_hash": current_hash, "workspace": ws_str,
+        "assistant_guidance": f"{guidance_prefix} Synthesize your report directly, or issue a sequential read-only follow-up call (one call at a time, never in parallel). {REPLY_PROMPT_GUIDANCE}",
+        "selected_session_status": _get_selected_session_quick_status(conv_id), "configured_mcp_servers": configured_mcps,
+        "branch": branch, "current_branch": branch,
+        "status_short": sanitize_terminal_output(status_short, max_lines=64),
+        "diff_stat": sanitize_terminal_output(diff_stat, max_lines=64),
+        "untracked_files": untracked_files, "target_branch": safe_branch, **diff_meta,
+    }), serializer=_compact_json)
+
+
 def _run_local_git_diff(
     ws: Path, safe_branch: str, safe_file_path: str, include_untracked: bool,
     offset_chars: int, start_line: int, end_line: int, conv_id: str, configured_mcps: Any,
+    git_tree_hash: str = "",
 ) -> str | None:
     src_repo = resolve_source_repo_root(__file__)
     umbrella_roots = get_umbrella_roots()
@@ -326,6 +361,10 @@ def _run_local_git_diff(
         if br_p.returncode != 0:
             return None
         current_branch = br_p.stdout.strip()
+        req_hash = git_tree_hash.strip()
+        current_hash = compute_git_tree_hash(ws_res)
+        if _can_short_circuit_git_delta(req_hash, current_hash, offset_chars, start_line, end_line, safe_file_path):
+            return _unchanged_git_delta_json(str(ws_res), current_branch, current_hash)
         st_p = subprocess.run(["git", "-c", "safe.directory=*", "status", "--short"], cwd=str(ws_res), capture_output=True, text=True, timeout=5, check=False)
         stat_p = subprocess.run(["git", "-c", "safe.directory=*", "diff", "--stat", safe_branch, "--"], cwd=str(ws_res), capture_output=True, text=True, timeout=5, check=False)
         if stat_p.returncode != 0 and safe_branch != "HEAD":
@@ -338,13 +377,10 @@ def _run_local_git_diff(
         diff_cmd = ["git", "-c", "safe.directory=*", "diff", safe_branch, "--"] + ([safe_file_path] if safe_file_path else [])
         diff_p = subprocess.run(diff_cmd, cwd=str(ws_res), capture_output=True, text=True, timeout=10, check=False)
         diff_meta = slice_git_diff(diff_out=diff_p.stdout, offset_chars=offset_chars, max_diff_chars=MAX_DIFF_CHARS, file_path=safe_file_path, start_line=start_line, end_line=end_line)
-        return compact_payload_to_wire_budget(scrub_nxl_tokens({
-            "ok": True, "workspace": str(ws_res),
-            "assistant_guidance": f"Git diff retrieved. Synthesize your report directly, or issue a sequential read-only follow-up call (one call at a time, never in parallel). {REPLY_PROMPT_GUIDANCE}",
-            "selected_session_status": _get_selected_session_quick_status(conv_id), "configured_mcp_servers": configured_mcps,
-            "branch": current_branch, "current_branch": current_branch, "status_short": st_p.stdout.strip(),
-            "diff_stat": stat_p.stdout.strip(), "untracked_files": untracked, "target_branch": safe_branch, **diff_meta,
-        }), serializer=_compact_json)
+        return _format_git_diff_payload(
+            str(ws_res), "Git diff retrieved.", conv_id, configured_mcps, current_branch,
+            st_p.stdout.strip(), stat_p.stdout.strip(), untracked, safe_branch, diff_meta, current_hash, bool(req_hash),
+        )
     except Exception:
         return None
 
@@ -353,7 +389,7 @@ def _run_local_git_diff(
 def inspect_git_diff(
     target_branch: str = "HEAD", include_untracked: bool = True, workspace_override: str = "", file_path: str = "",
     offset_chars: int = 0, start_line: int = 0, end_line: int = 0, session_identifier: str = "",
-    spoken_passphrase: str = "", lease_token: str = "",
+    spoken_passphrase: str = "", lease_token: str = "", git_tree_hash: str = "",
 ) -> str:
     """Inspect leased workspace git status & diffs."""
     raw_override = workspace_override.strip()
@@ -367,7 +403,10 @@ def inspect_git_diff(
         return lease_error_json("LEASE_SCOPE_MISMATCH", f"Path traversal {file_path!r} is forbidden under scoped lease.")
     safe_file_path = norm_fp
     configured_mcps = _get_configured_mcp_servers()
-    local_out = _run_local_git_diff(ws, safe_branch, safe_file_path, include_untracked, offset_chars, start_line, end_line, conv_id, configured_mcps)
+    req_hash = git_tree_hash.strip()
+    local_out = _run_local_git_diff(
+        ws, safe_branch, safe_file_path, include_untracked, offset_chars, start_line, end_line, conv_id, configured_mcps, git_tree_hash=req_hash,
+    )
     if local_out is not None:
         ok_t, err_t, _ = require_mcp_lease(lease_token, spoken_passphrase, conv_id=conv_id, touch=True)
         if not ok_t:
@@ -378,13 +417,14 @@ def inspect_git_diff(
         ok_t, err_t, _ = require_mcp_lease(lease_token, spoken_passphrase, conv_id=conv_id, touch=True)
         if not ok_t:
             return err_t or lease_error_json("LEASE_DENIED", "Lease denied.")
-        br = host_res.get("branch") or host_res.get("current_branch", "")
+        br = str(host_res.get("branch") or host_res.get("current_branch") or "")
+        current_hash = str(host_res.get("git_tree_hash") or compute_git_tree_hash(ws))
+        if _can_short_circuit_git_delta(req_hash, current_hash, offset_chars, start_line, end_line, safe_file_path):
+            return scrub_nxl_tokens(_unchanged_git_delta_json(str(host_res.get("workspace", ws_str)), br, current_hash))
         diff_meta = slice_git_diff(diff_out=str(host_res.get("diff", "")), offset_chars=offset_chars, max_diff_chars=MAX_DIFF_CHARS, file_path=safe_file_path, start_line=start_line, end_line=end_line)
-        return compact_payload_to_wire_budget(scrub_nxl_tokens({
-            "ok": True, "workspace": host_res.get("workspace", ws_str),
-            "assistant_guidance": f"Host git inspection complete. Synthesize your report directly, or issue a sequential read-only follow-up call (one call at a time, never in parallel). {REPLY_PROMPT_GUIDANCE}",
-            "selected_session_status": _get_selected_session_quick_status(conv_id), "configured_mcp_servers": configured_mcps,
-            "branch": br, "current_branch": br, "status_short": host_res.get("status_short", ""), "diff_stat": host_res.get("diff_stat", ""),
-            "untracked_files": host_res.get("untracked_files", []), "target_branch": safe_branch, **diff_meta,
-        }), serializer=_compact_json)
+        return _format_git_diff_payload(
+            str(host_res.get("workspace", ws_str)), "Host git inspection complete.", conv_id, configured_mcps, br,
+            str(host_res.get("status_short", "")), str(host_res.get("diff_stat", "")),
+            host_res.get("untracked_files", []), safe_branch, diff_meta, current_hash, bool(req_hash),
+        )
     return _compact_json(scrub_nxl_tokens({"ok": False, "error": f"Unable to inspect git repository for workspace '{ws_str}'."}))

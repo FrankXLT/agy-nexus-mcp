@@ -19,6 +19,7 @@ from agy_nexus.ascii_default import (
     fmt_rate,
     fmt_short_date,
     fmt_tok,
+    format_calibrator_row,
     get_model_short_labels,
     is_google_pool_model,
     resolve_std_rate_fields,
@@ -58,7 +59,7 @@ def _build_rich_calibrator_rows(
     billing: dict[str, Any], calibrator: dict[str, Any] | None,
     quota_and_pools: dict[str, Any] | None = None, run_advisor: dict[str, Any] | None = None,
 ) -> list[str]:
-    """Build 76-col boxed rows for StdRate comparison, clean-seam fleet averages, projection, and alerts."""
+    """Build 76-col boxed rows for StdRate comparison, recorded fleet averages, quota % left + reset, and alerts."""
     rows: list[str] = []
     if billing or (calibrator and calibrator.get("standard_rate_comparison")):
         p_u, s_u, d_pct, tok_per_std, mult = resolve_std_rate_fields(billing, calibrator)
@@ -70,12 +71,8 @@ def _build_rich_calibrator_rows(
         rows.append(_box_full(std_row))
 
     cal = summarize_calibrator(calibrator, quota_and_pools, run_advisor=run_advisor)
-    if cal and cal["has_fleet_or_proj"]:
-        seam_base = f"CALIBRATOR : Seam {cal['avg_steps_str']}/{cal['seam_steps']}s · {cal['avg_files_str']}f · {cal['avg_diff_str']}L"
-        seam_row = f"{seam_base} | {cal['proj_label']}"
-        if len(seam_row) > 72 and cal["proj_left"] is not None:
-            seam_row = f"{seam_base} | ~{cal['proj_left']} sess"
-        rows.append(_box_full(seam_row))
+    if (cal_row := format_calibrator_row(cal, prefix="CALIBRATOR : ", width=72)):
+        rows.append(_box_full(cal_row))
 
     for al in (cal or {}).get("alerts", []):
         code = str(al.get("code") or "").strip()

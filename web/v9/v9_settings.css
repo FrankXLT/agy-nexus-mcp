@@ -99,7 +99,7 @@
   }
   .v9-app-seg-2col { grid-template-columns: repeat(2, minmax(0, 1fr)); }
   .v9-app-btn {
-    min-block-size: 36px; padding: 0.24rem 0.6rem; border: 1px solid transparent;
+    min-inline-size: 0; min-block-size: 36px; padding: 0.24rem 0.6rem; border: 1px solid transparent;
     border-radius: max(2px, calc(var(--radius-sm) - 2px)); background: transparent;
     color: var(--text-secondary); font-size: var(--ts-sm); font-weight: 600; cursor: pointer;
     transition: background-color 0.14s ease, color 0.14s ease, border-color 0.14s ease;
@@ -160,7 +160,7 @@
   /* Inline 2-Column Quota Budget USD Inputs & Saved Pill */
   .v9-settings-budget-grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 0.55rem; }
   .v9-settings-budget-field {
-    display: flex; flex-direction: column; gap: 0.25rem; min-inline-size: 0;
+    display: flex; flex-direction: column; justify-content: space-between; gap: 0.25rem; min-inline-size: 0;
     font-size: var(--ts-xs); font-weight: 600; color: var(--text-secondary);
   }
   .v9-usd-wrap { position: relative; display: flex; align-items: center; min-inline-size: 0; }
@@ -178,6 +178,40 @@
     border-radius: var(--radius-pill, 999px); background: var(--status-ok-bg); color: var(--status-ok);
     font-family: var(--font-mono); font-size: var(--ts-xs); font-weight: 600; line-height: 1.25; white-space: nowrap;
   }
+
+  /* Display & Locale, USD Billing Overrides, and Scheduled API Digest */
+  #v9SettingsDisplayLocaleMount,
+  #v9SettingsBillingOverridesMount,
+  #v9SettingsDigestMount {
+    padding-block-start: 0.65rem;
+    border-block-start: 1px solid var(--border-hairline);
+  }
+  #v9SettingsDisplayLocaleMount { gap: 0.6rem; }
+  #v9SettingsDigestMount { gap: 0.5rem; }
+  #v9SettingsDisplayLocaleMount .v9-lease-defaults-row,
+  #v9SettingsDigestMount .v9-lease-defaults-row,
+  .v9-select-row {
+    gap: 0.6rem 1rem;
+    padding: 0.52rem 0.72rem;
+  }
+  .v9-select-row .v9-toggle-meta,
+  #v9SettingsDisplayLocaleMount .v9-toggle-meta,
+  #v9SettingsDigestMount .v9-toggle-meta { flex: 1 1 12rem; }
+  .v9-select-row .v9-select,
+  #v9SettingsDisplayLocaleMount .v9-select,
+  #v9SettingsDigestMount .v9-select {
+    flex: 0 0 auto;
+    min-inline-size: 9.75rem;
+    padding: 0.36rem 0.72rem;
+  }
+  .v9-locale-group { display: flex; flex-direction: column; gap: 0.32rem; min-inline-size: 0; }
+  .v9-locale-sublabel { font-size: var(--ts-xs); font-weight: 600; color: var(--text-secondary); }
+  #v9SettingsBillingOverridesMount .v9-input[aria-invalid="true"] {
+    border-color: var(--status-danger, var(--status-err, #b91c1c));
+    background: var(--status-err-bg, var(--bg-surface));
+  }
+  .v9-override-actions { display: flex; align-items: center; flex-wrap: wrap; gap: 0.5rem; }
+  #v9SettingsBillingResetBtn { min-block-size: 36px; padding-inline: 0.8rem; }
 
   /* About & Help Modal Layout */
   .v9-about-banner, .v9-about-version-summary {
@@ -281,10 +315,19 @@
     .v9-pal-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); }
     .v9-pal-card { padding: 0.54rem 0.58rem; }
     .v9-pal-tag { white-space: normal; overflow-wrap: break-word; }
-    #v9MetricGlossary, .v9-glossary-grid { grid-template-columns: minmax(0, 1fr); }
+    #v9MetricGlossary, .v9-glossary-grid, #v9SettingsBillingOverridesMount .v9-settings-budget-grid { grid-template-columns: minmax(0, 1fr); }
+    #v9SettingsDisplayLocaleMount .v9-app-btn { padding: 0.24rem 0.35rem; font-size: var(--ts-xs); }
+    #v9SettingsDisplayLocaleMount .v9-lease-defaults-row, #v9SettingsDigestMount .v9-lease-defaults-row, .v9-select-row {
+      flex-direction: column; align-items: stretch; gap: 0.5rem; padding: 0.54rem 0.68rem;
+    }
+    .v9-select-row .v9-toggle-meta, #v9SettingsDisplayLocaleMount .v9-toggle-meta, #v9SettingsDigestMount .v9-toggle-meta { flex: 0 0 auto; }
+    .v9-select-row .v9-select, #v9SettingsDisplayLocaleMount .v9-select, #v9SettingsDigestMount .v9-select {
+      inline-size: 100%; min-inline-size: 0; padding: 0.42rem 0.75rem;
+    }
     .v9-app-btn, .v9-pal-card, .v9-toggle-row, .v9-lease-defaults-row, .v9-select, .v9-copy-cmd-btn,
     #v9AboutCopyCmdBtn, #v9AboutRefreshBtn, .v9-about-link, .v9-about-link-btn, a.v9-about-contrib-chip,
-    .v9-settings-budget-field .v9-input, dialog#v9SettingsDialog .v9-nav-btn, dialog#v9AboutDialog .v9-nav-btn { min-block-size: 44px; }
+    .v9-settings-budget-field .v9-input, #v9SettingsBillingResetBtn,
+    dialog#v9SettingsDialog .v9-nav-btn, dialog#v9AboutDialog .v9-nav-btn { min-block-size: 44px; }
     .v9-copy-cmd-btn, #v9AboutCopyCmdBtn, dialog#v9SettingsDialog .v9-nav-btn, dialog#v9AboutDialog .v9-nav-btn { min-inline-size: 44px; }
     .v9-switch-btn, input.v9-switch { inline-size: 48px; block-size: 28px; }
     .v9-switch-btn::after, input.v9-switch::after { inline-size: 22px; block-size: 22px; }
@@ -308,9 +351,9 @@
   @media (forced-colors: active) {
     .v9-pal-card, .v9-app-seg, .v9-toggle-row, .v9-lease-defaults-row, .v9-select, .v9-security-hint,
     .v9-inline-saved, .v9-about-banner, .v9-about-version-summary, #v9AboutNotes, .v9-release-notes,
-    .v9-upgrade-box, .v9-glossary-card { border: 1px solid CanvasText; }
+    .v9-upgrade-box, .v9-glossary-card, #v9SettingsBillingOverridesMount .v9-input { border: 1px solid CanvasText; }
     .v9-settings-tab[aria-selected="true"]::after { border-block-end-color: Highlight; }
     .v9-pal-card[aria-pressed="true"], .v9-app-btn[aria-pressed="true"],
-    .v9-settings-tab[aria-selected="true"] { outline: 2px solid Highlight; outline-offset: -2px; }
+    .v9-settings-tab[aria-selected="true"], #v9SettingsBillingOverridesMount .v9-input[aria-invalid="true"] { outline: 2px solid Highlight; outline-offset: -2px; }
   }
 }

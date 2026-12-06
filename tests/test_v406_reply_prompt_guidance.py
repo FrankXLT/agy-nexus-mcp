@@ -260,7 +260,8 @@ def test_v406_all_tools_emit_reply_guidance_and_stay_under_wire_cap(
         assert "verbatim" in staged["assistant_guidance"] and "launch_card" in staged["assistant_guidance"]
         assert staged["handoff_id"] in staged["suggested_actions"]["followup_xml"]
         assert "@Agy Nexus Mcp " in staged["suggested_actions"]["followup_xml"]
-        assert "recommended_setup" in staged and "1️⃣\u2003" in staged["launch_card"] and "```text" in staged["launch_card"]
+        assert "recommended_setup" in staged and len(staged["launch_card"].splitlines()) == 4
+        assert "**Session & Branch:**" in staged["launch_card"] and f"`Run handoff {staged['handoff_id']}`" in staged["launch_card"]
 
         _, resumed = _call_mcp(client, secret, 36, "send_handoff_and_resume", {
             "research_markdown": "# User Goal\nRun chip verification.",
@@ -269,7 +270,8 @@ def test_v406_all_tools_emit_reply_guidance_and_stay_under_wire_cap(
         assert cfg.REPLY_PROMPT_GUIDANCE in resumed["assistant_guidance"]
         assert resumed["handoff_id"] in resumed["suggested_actions"]["followup_xml"]
         assert cid_ship in resumed["suggested_actions"]["followup_xml"]
-        assert "recommended_setup" in resumed and "1️⃣\u2003" in resumed["launch_card"] and "```text" in resumed["launch_card"]
+        assert "recommended_setup" in resumed and len(resumed["launch_card"].splitlines()) == 4
+        assert "**Session & Branch:**" in resumed["launch_card"] and f"`Run handoff {resumed['handoff_id']}`" in resumed["launch_card"]
 
         monkeypatch.setattr(handoff_mod, "_post_bridge", lambda _p: {"ok": False, "error": "offline"})
         _, failed_res = _call_mcp(client, secret, 37, "send_handoff_and_resume", {
@@ -278,20 +280,21 @@ def test_v406_all_tools_emit_reply_guidance_and_stay_under_wire_cap(
         })
         assert failed_res["suggested_actions"]["phase"] == "ready_to_run"
         assert failed_res["handoff_id"] in failed_res["suggested_actions"]["followup_xml"]
-        assert "recommended_setup" in failed_res and "1️⃣\u2003" in failed_res["launch_card"] and "```text" in failed_res["launch_card"]
+        assert "recommended_setup" in failed_res and len(failed_res["launch_card"].splitlines()) == 4
+        assert "**Session & Branch:**" in failed_res["launch_card"] and f"`Run handoff {failed_res['handoff_id']}`" in failed_res["launch_card"]
 
 
 def test_v406_version_docs_and_modular_line_budgets() -> None:
-    """Verify 4.9.7 version parity, preserved WORKFLOWS 1-6, and strict <=500L / <=220L budgets."""
-    assert agy_nexus.__version__ == "4.9.7"
-    assert 'version = "4.9.7"' in (REPO_ROOT / "pyproject.toml").read_text(encoding="utf-8")
-    assert "## [4.9.7]" in (REPO_ROOT / "CHANGELOG.md").read_text(encoding="utf-8").splitlines()[6]
+    """Verify 5.0.0 version parity, preserved WORKFLOWS 1-6, and strict <=500L / <=220L budgets."""
+    assert agy_nexus.__version__ == "5.0.0"
+    assert 'version = "5.0.0"' in (REPO_ROOT / "pyproject.toml").read_text(encoding="utf-8")
+    assert "## [5.0.0]" in (REPO_ROOT / "CHANGELOG.md").read_text(encoding="utf-8").splitlines()[6]
     wf_txt = (REPO_ROOT / "docs" / "WORKFLOWS.md").read_text(encoding="utf-8")
     for n in range(1, 7):
         assert f"## Workflow {n}:" in wf_txt
     assert "v4.1.0" in wf_txt and "@Agy Nexus Mcp" in wf_txt and "<FollowUp" in wf_txt
     assert (REPO_ROOT / "web" / "index.html").read_text(encoding="utf-8") == (REPO_ROOT / "web" / "v9" / "index.html").read_text(encoding="utf-8")
-    assert 'CACHE_NAME = "agy-nexus-v4.9.7"' in (REPO_ROOT / "web" / "sw.js").read_text(encoding="utf-8")
+    assert 'CACHE_NAME = "agy-nexus-v5.0.0"' in (REPO_ROOT / "web" / "sw.js").read_text(encoding="utf-8")
 
     budgets = {
         "retirement.py": 220, "handoff.py": 500, "run_advisor.py": 500, "tools_media.py": 500,

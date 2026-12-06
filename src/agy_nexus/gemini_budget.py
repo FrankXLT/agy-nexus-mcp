@@ -25,6 +25,7 @@ from typing import Any, Iterator
 import uuid
 
 import agy_nexus.config as cfg
+from agy_nexus.gemini_key import is_gemini_key_configured
 
 MICROS = 1_000_000
 WINDOWS: dict[str, int] = {"5h": 5 * 3600, "7d": 7 * 86400}
@@ -45,8 +46,8 @@ def _ledger_path() -> Path:
 
 
 def is_configured() -> bool:
-    """True when GEMINI_API_KEY is present (absent in CI and public stdio containers)."""
-    return bool(os.getenv("GEMINI_API_KEY", "").strip())
+    """True when GEMINI_API_KEY is present in env or secrets.env (absent in CI and public stdio containers)."""
+    return is_gemini_key_configured()
 
 
 def _iso_utc(epoch: float) -> str:
@@ -143,9 +144,17 @@ def _write_atomic_600(path: Path, data: dict[str, Any]) -> None:
 
 
 @contextlib.contextmanager
-def _locked_ledger(path: Path | None = None) -> Iterator[tuple[dict[str, Any], Path]]:
+def _locked_ledger(
+    bg_dir: str | Path | None = None, *, path: Path | None = None,
+) -> Iterator[tuple[dict[str, Any], Path]]:
     """Exclusive flock around read-modify-write; caller mutates the dict, which is persisted on exit."""
-    p = path or _ledger_path()
+    if path is not None:
+        p = Path(path).expanduser()
+    elif bg_dir is not None:
+        raw_p = Path(bg_dir).expanduser()
+        p = raw_p if raw_p.suffix == ".json" else (raw_p / LEDGER_NAME)
+    else:
+        p = _ledger_path()
     p.parent.mkdir(parents=True, exist_ok=True, mode=0o700)
     lock_path = p.with_suffix(".lock")
     if p.is_symlink() or lock_path.is_symlink():
@@ -345,10 +354,10 @@ def _summarize(
 
 
 def get_ledger_entries_and_limits(
-    *, bg_dir: Path | None = None, now_ts: float | None = None,
+    *, bg_dir: str | Path | None = None, now_ts: float | None = None,
 ) -> dict[str, Any]:
     """Return pruned read-only {entries, holds, limits_micros} sorted oldest-to-newest for pacer analytics."""
-    p = (Path(bg_dir) / LEDGER_NAME) if bg_dir is not None else _ledger_path()
+    p = (Path(bg_dir).expanduser() / LEDGER_NAME) if bg_dir is not None else _ledger_path()
     try:
         ledger = _read_pruned_ledger(p, now=now_ts)
     except OSError:
@@ -365,12 +374,12 @@ def get_budget_status(
     now_ts: float | None = None,
     *,
     quota_info: dict[str, Any] | None = None,
-    bg_dir: Path | None = None,
+    bg_dir: str | Path | None = None,
 ) -> dict[str, Any]:
     """Return a read-only Gemini API Budget snapshot (never raises; `Not Configured` without GEMINI_API_KEY)."""
     configured = is_configured()
     now = float(now_ts) if now_ts is not None else time.time()
-    eff_bg = Path(bg_dir) if bg_dir is not None else _ledger_path().parent
+    eff_bg = Path(bg_dir).expanduser() if bg_dir is not None else _ledger_path().parent
     clocks = _resolve_google_clocks(quota_info, bg_dir=eff_bg, now=now)
     try:
         ledger = _read_pruned_ledger(eff_bg / LEDGER_NAME, now=now)
@@ -388,7 +397,7 @@ def get_budget_status(
     }
 
 
-def api_budget_ok(quota_info: dict[str, Any] | None = None, *, bg_dir: Path | None = None) -> bool:
+def api_budget_ok(quota_info: dict[str, Any] | None = None, *, bg_dir: str | Path | None = None) -> bool:
     """True only when configured and >= $1 headroom remains in every window (used for Run Advisor chips)."""
     st = get_budget_status(quota_info=quota_info, bg_dir=bg_dir)
     return bool(st["configured"]) and all(w["headroom_ok"] for w in st["windows"].values())
@@ -398,7 +407,7 @@ def set_limits(
     updates: dict[str, Any],
     *,
     quota_info: dict[str, Any] | None = None,
-    bg_dir: Path | None = None,
+    bg_dir: str | Path | None = None,
 ) -> dict[str, Any]:
     """Update 5h/7d window limits from USD values (silently ignoring legacy 28d). Raises ValueError on invalid input."""
     parsed: dict[str, int] = {}
@@ -418,22 +427,22 @@ def set_limits(
         parsed[k] = int(round(usd * MICROS))
     if not parsed:
         raise ValueError("No limits supplied.")
-    eff_bg = Path(bg_dir) if bg_dir is not None else _ledger_path().parent
-    with _locked_ledger(eff_bg / LEDGER_NAME) as (ledger, _p):
+    eff_bg = Path(bg_dir).expanduser() if bg_dir is not None else _ledger_path().parent
+    with _locked_ledger(bg_dir=eff_bg) as (ledger, _p):
         ledger["limits_micros"].update(parsed)
-    return get_budget_status(quota_info=quota_info, bg_dir=bg_dir)
+    return get_budget_status(quota_info=quota_info, bg_dir=eff_bg)
 
 
 def acquire_start_gate(
-    quota_info: dict[str, Any] | None = None, *, bg_dir: Path | None = None,
+    quota_info: dict[str, Any] | None = None, *, bg_dir: str | Path | None = None,
 ) -> dict[str, Any]:
     """Kickoff-only loose gate: lock, require >= $1 headroom in all windows, record a 25-cent hold."""
     if not is_configured():
         return {"ok": False, "status": "UNCONFIGURED"}
-    eff_bg = Path(bg_dir) if bg_dir is not None else _ledger_path().parent
+    eff_bg = Path(bg_dir).expanduser() if bg_dir is not None else _ledger_path().parent
     low: list[str] = []
     windows: dict[str, Any] = {}
-    with _locked_ledger(eff_bg / LEDGER_NAME) as (ledger, _p):
+    with _locked_ledger(bg_dir=eff_bg) as (ledger, _p):
         now = time.time()
         clocks = _resolve_google_clocks(quota_info, bg_dir=eff_bg, now=now)
         windows = _summarize(ledger, now, clocks=clocks)
@@ -454,21 +463,24 @@ def acquire_start_gate(
     return {"ok": False, "status": "BUDGET_LOW", "low_windows": low, "windows": windows}
 
 
-def release_hold(hold_id: str) -> None:
+def release_hold(hold_id: str, *, bg_dir: str | Path | None = None) -> None:
     """Drop an in-flight hold without recording spend (request failed before billing)."""
-    with _locked_ledger() as (ledger, _p):
+    with _locked_ledger(bg_dir=bg_dir) as (ledger, _p):
         ledger["holds"] = [h for h in ledger["holds"] if h.get("id") != hold_id]
 
 
-def settle_spend(hold_id: str, *, model_key: str, usage: dict[str, int], kind: str = "api_code_review") -> int:
+def settle_spend(
+    hold_id: str, *, model_key: str, usage: dict[str, int], kind: str = "api_code_review", bg_dir: str | Path | None = None,
+) -> int:
     """Replace the hold with actual spend priced from the Price Book; returns settled micro-USD."""
     from agy_nexus.model_pricing import compute_step_cost_micros
 
     prompt = max(0, int(usage.get("prompt_tokens") or 0))
     cached = min(prompt, max(0, int(usage.get("cached_tokens") or 0)))
     out_tok = max(0, int(usage.get("output_tokens") or 0)) + max(0, int(usage.get("thinking_tokens") or 0))
-    micros = compute_step_cost_micros(model_key, time.strftime("%Y-%m-%d"), prompt - cached, cached, out_tok)
-    with _locked_ledger() as (ledger, _p):
+    eff_bg = Path(bg_dir).expanduser() if bg_dir is not None else None
+    micros = compute_step_cost_micros(model_key, time.strftime("%Y-%m-%d"), prompt - cached, cached, out_tok, bg_dir=eff_bg)
+    with _locked_ledger(bg_dir=bg_dir) as (ledger, _p):
         ledger["holds"] = [h for h in ledger["holds"] if h.get("id") != hold_id]
         ledger["entries"].append({
             "ts": time.time(),

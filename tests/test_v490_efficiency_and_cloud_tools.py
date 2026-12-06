@@ -42,6 +42,11 @@ def _setup_hermetic_env(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> dict
         for k, v in attrs.items():
             if hasattr(mod, k):
                 monkeypatch.setattr(mod, k, v)
+    fake_home = tmp_path / "home"
+    fake_home.mkdir(parents=True, exist_ok=True)
+    monkeypatch.setattr(Path, "home", classmethod(lambda cls: fake_home))
+    monkeypatch.setenv("HOME", str(fake_home))
+    monkeypatch.setenv("AG_BRIDGE_ENV_FILE", str(tmp_path / "missing_secrets.env"))
     monkeypatch.setenv("AGY_DATA_DIR", str(data_dir))
     monkeypatch.setenv("AGY_BRAIN_DIR", str(brain_dir))
     monkeypatch.setenv("AGY_BG_DIR", str(bg_dir))
@@ -117,7 +122,7 @@ def test_v490_surviving_lines_overwrites_deletions_window_and_v11_cache(
     )
     prev_sum = stats_budget_views.build_rework_summary(prev_agg)
     assert prev_sum["edit_ops"] == 1 and prev_sum["read_bytes"] == 2048
-    assert prev_sum["surviving_edited_lines"] == 4 and prev_sum["code_survival_pct"] == 100.0
+    assert prev_sum["surviving_edited_lines"] == 4 and "code_survival_pct" not in prev_sum
 
     # Legacy v11 cache dict missing day_rework triggers automatic re-scan without mtime/size change
     cache_file = env["bg"] / "nexus_stats_cache.json"
@@ -131,15 +136,15 @@ def test_v490_surviving_lines_overwrites_deletions_window_and_v11_cache(
 
 
 def test_v490_build_rework_summary_empty_and_populated() -> None:
-    """Verify zero-edit None fields (no ZeroDivisionError), populated metrics, and [0, 100] clamping."""
+    """Verify zero-edit None fields (no ZeroDivisionError), populated metrics, per-session EPF, and exact tool_success_pct."""
     zero_agg = {
         "rework_counters": {"edit_ops": 0, "unique_files_edited": 0, "rework_loops": 0, "read_bytes": 2048, "failed_tool_steps": 0, "gross_edited_lines": 0},
         "surviving_edited_lines": 0, "has_survival_data": True,
         "window_steps": 10, "window_tools": 4, "root_sess_stats": {},
     }
     z = stats_budget_views.build_rework_summary(zero_agg)
-    assert z["first_pass_clean_pct"] is None and z["edits_per_file"] is None
-    assert z["read_kb_per_edit"] is None and z["code_survival_pct"] is None
+    assert z["first_pass_clean_pct"] is None and z["edits_per_file"] is None and z["edits_per_file_per_session"] is None
+    assert z["read_kb_per_edit"] is None and "code_survival_pct" not in z
     assert z["read_kb_per_step"] == 0.2 and z["tool_success_pct"] == 100.0
 
     completely_empty = stats_budget_views.build_rework_summary({"rework_counters": {}})
@@ -151,13 +156,13 @@ def test_v490_build_rework_summary_empty_and_populated() -> None:
         "root_sess_stats": {"r1": {"win_steps": 20, "rework_counters": {"edit_ops": 4}}},
     }
     p = stats_budget_views.build_rework_summary(pop_agg)
-    assert p["first_pass_clean_pct"] == 75.0 and p["edits_per_file"] == 2.0 and p["read_kb_per_edit"] == 1.0
-    assert p["code_survival_pct"] == 80.0 and p["tool_success_pct"] == 95.0 and p["sessions_with_edits"] == 1
+    assert p["first_pass_clean_pct"] == 75.0 and p["edits_per_file"] == 2.0 and p["edits_per_file_per_session"] == 2.0 and p["read_kb_per_edit"] == 1.0
+    assert "code_survival_pct" not in p and p["tool_success_pct"] == 90.0 and p["sessions_with_edits"] == 1
 
     over_surv = stats_budget_views.compute_efficiency_metrics({"edit_ops": 2, "unique_files_edited": 1, "gross_edited_lines": 10}, steps=5, tools=2, surviving_lines=25, has_survival_data=True)
     under_surv = stats_budget_views.compute_efficiency_metrics({"edit_ops": 2, "unique_files_edited": 1, "gross_edited_lines": 10}, steps=5, tools=2, surviving_lines=-5, has_survival_data=True)
-    assert over_surv["surviving_edited_lines"] == 10 and over_surv["code_survival_pct"] == 100.0
-    assert under_surv["surviving_edited_lines"] == 0 and under_surv["code_survival_pct"] == 0.0
+    assert over_surv["surviving_edited_lines"] == 10 and "code_survival_pct" not in over_surv
+    assert under_surv["surviving_edited_lines"] == 0 and "code_survival_pct" not in under_surv
 
 
 def test_v490_role_aware_subagent_list_and_top_projects(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
@@ -211,9 +216,10 @@ def test_v490_role_aware_subagent_list_and_top_projects(tmp_path: Path, monkeypa
 
     top = bundle["project_hierarchy"]["top_projects"][0]
     for k in ("edit_ops", "unique_files_edited", "rework_loops", "read_bytes", "gross_edited_lines",
-              "surviving_edited_lines", "first_pass_clean_pct", "edits_per_file", "read_kb_per_edit",
-              "code_survival_pct", "tool_success_pct"):
+              "surviving_edited_lines", "first_pass_clean_pct", "edits_per_file", "edits_per_file_per_session",
+              "read_kb_per_edit", "tool_success_pct"):
         assert k in top and top[k] is not None
+    assert "code_survival_pct" not in top
 
 
 # --- 2. Stateless praxis_visual_audit & cloud_http ---
@@ -434,7 +440,9 @@ def test_v490_wire_schemas_handoff_templates_and_static_ui_hygiene() -> None:
     assert "!important" not in eff_css
     assert not _EMOJI_RE.search(eff_css)
     assert not _EMOJI_RE.search(eff_js)
-    assert 'id="v9TabRelay"' in index_html and ">Relay<" in index_html
+    assert 'id="v9TabAnalytics"' in index_html and ">Analytics<" in index_html
+    assert 'id="v9TabWorkspace"' in index_html and ">Workspaces<" in index_html
+    assert 'id="v9TabRelay"' not in index_html
     assert 'id="v9EfficiencyCard"' in index_html
 
 

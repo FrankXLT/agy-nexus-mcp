@@ -9,9 +9,11 @@ from agy_nexus.config import (
     AGY_BG_DIR, AGY_BRAIN_DIR, AGY_CONFIG_DIR, AGY_DATA_DIR, AGY_DB_FILE,
     READONLY_ANNOTATIONS, REPLY_PROMPT_GUIDANCE, SESSION_STATE, _compact_json, get_umbrella_roots, mcp,
 )
+from agy_nexus.delta_slices import compute_git_tree_hash, extract_transcript_delta, sanitize_terminal_output
 from agy_nexus.hygiene import (
     MODULAR_HYGIENE_STANDARDS, _compact_markdown, compact_payload_to_wire_budget, scrub_nxl_tokens, within_wire_budget,
 )
+from agy_nexus.image_pins import build_session_pins_index, make_image_key
 from agy_nexus import lease_requests, session_leases
 from agy_nexus.lease_policy import filter_sessions_to_project, lease_required_json, require_mcp_lease, resolve_lease_session_target
 from agy_nexus.media import VISUAL_INSPECTION_HINT, discover_visual_artifacts
@@ -36,8 +38,7 @@ _APPROVED_LEASE_GUIDANCE = (
 )
 
 
-def _bg_dir() -> Path:
-    return AGY_BG_DIR if AGY_BG_DIR != _ORIG_AGY_BG_DIR else cfg.AGY_BG_DIR
+def _bg_dir() -> Path: return AGY_BG_DIR if AGY_BG_DIR != _ORIG_AGY_BG_DIR else cfg.AGY_BG_DIR
 
 
 def request_session_access(
@@ -216,49 +217,33 @@ def _load_session_db_metadata(
     return workspace, workspace_uris, project_id, conv_title, db_status_info
 
 
-def _read_session_docs_and_turns(session_dir: Path, has_inc: bool) -> dict[str, Any]:
+def _read_session_docs_and_turns(
+    session_dir: Path, has_inc: bool, last_seen_step: int = -1, include_files: str = "",
+) -> dict[str, Any]:
     """Read brain markdown artifacts, scratch files, recent transcript turns, and pending approval."""
+    delta_mode = last_seen_step >= 0
     task_cap, plan_cap, walk_cap, turns_cap = (1800, 1200, 1400, 3) if has_inc else (3000, 2200, 2400, 5)
-    raw = {
-        k: ((session_dir / fn).read_text(encoding="utf-8", errors="replace") if (session_dir / fn).is_file() else "")
-        for k, fn in (("task", "task.md"), ("plan", "implementation_plan.md"), ("walk", "walkthrough.md"))
-    }
+    eff_turns_cap = (6 if has_inc else 12) if delta_mode else turns_cap
+    inc_lower = (include_files or "").lower()
+    raw: dict[str, str] = {}
+    skipped_static_docs: list[str] = []
+    for k, payload_key, fn in (
+        ("task", "task_content", "task.md"),
+        ("plan", "implementation_plan", "implementation_plan.md"),
+        ("walk", "walkthrough", "walkthrough.md"),
+    ):
+        if delta_mode and fn not in inc_lower:
+            raw[k] = ""
+            skipped_static_docs.append(payload_key)
+        else:
+            raw[k] = (session_dir / fn).read_text(encoding="utf-8", errors="replace") if (session_dir / fn).is_file() else ""
     scratch_dir = session_dir / "scratch"
     scratch_files = [f.name for f in sorted(scratch_dir.iterdir()) if f.is_file()][:20] if scratch_dir.is_dir() else []
     transcript_file = resolve_transcript_file(session_dir)
-    recent_turns: list[dict[str, Any]] = []
-    raw_latest_assistant = ""
-    if transcript_file and transcript_file.is_file():
-        try:
-            for line in transcript_file.read_text(encoding="utf-8", errors="replace").splitlines():
-                if not line.strip():
-                    continue
-                try:
-                    entry = json.loads(line)
-                    etype = entry.get("type") or entry.get("role") or ""
-                    if etype in ("USER_INPUT", "user"):
-                        recent_turns.append({"type": "USER_INPUT", "created_at": entry.get("created_at", ""), "content": str(entry.get("content") or entry.get("text") or "")[:500]})
-                    elif etype in ("PLANNER_RESPONSE", "assistant", "model"):
-                        content = str(entry.get("content") or entry.get("text") or "").strip()
-                        thinking = str(entry.get("thinking") or "").strip()
-                        tc_raw = entry.get("tool_calls", [])
-                        tool_summary = [tc.get("name") or tc.get("toolAction") or "call" for tc in (tc_raw if isinstance(tc_raw, list) else [])[:6] if isinstance(tc, dict)]
-                        if content:
-                            raw_latest_assistant = content
-                        if content or thinking or tool_summary:
-                            turn_obj: dict[str, Any] = {"type": "PLANNER_RESPONSE", "created_at": entry.get("created_at", "")}
-                            if content:
-                                turn_obj["content"] = content[:650]
-                            elif thinking:
-                                turn_obj["thinking_preview"] = thinking[:250]
-                            if tool_summary:
-                                turn_obj["tool_calls"] = tool_summary
-                            recent_turns.append(turn_obj)
-                except Exception:
-                    continue
-            recent_turns = recent_turns[-turns_cap:]
-        except Exception as e:
-            recent_turns.append({"error": f"Failed reading transcript: {e}"})
+    delta = extract_transcript_delta(transcript_file, last_seen_step=last_seen_step, turns_cap=eff_turns_cap)
+    recent_turns = list(delta["recent_turns"])
+    if delta.get("error"):
+        recent_turns.append({"error": delta["error"]})
     pending_app = extract_pending_approval(transcript_file) if (transcript_file and transcript_file.is_file()) else None
     return {
         "task_raw": raw["task"], "plan_raw": raw["plan"], "walk_raw": raw["walk"],
@@ -266,7 +251,11 @@ def _read_session_docs_and_turns(session_dir: Path, has_inc: bool) -> dict[str, 
         "plan_content": _compact_markdown(raw["plan"], max_chars=plan_cap, source_hint="brain:implementation_plan.md") if raw["plan"] else "",
         "walk_content": _compact_markdown(raw["walk"], max_chars=walk_cap, source_hint="brain:walkthrough.md") if raw["walk"] else "",
         "scratch_files": scratch_files, "recent_turns": recent_turns,
-        "raw_latest_assistant": raw_latest_assistant, "pending_approval": pending_app,
+        "raw_latest_assistant": sanitize_terminal_output(delta["raw_latest_assistant"], max_lines=64),
+        "pending_approval": pending_app,
+        "delta_mode": delta["delta_mode"], "last_seen_step": delta["last_seen_step"],
+        "latest_step": delta["latest_step"], "new_steps_count": delta["new_steps_count"],
+        "skipped_static_docs": skipped_static_docs,
     }
 
 
@@ -276,7 +265,19 @@ def _build_loaded_session_payload(
     included_files: dict[str, Any], scoped_lease: dict[str, Any] | None, has_inc: bool,
 ) -> str:
     """Assemble and wire-compact the load_session_into_gemini response payload."""
+    delta_mode = bool(docs_bundle.get("delta_mode", False))
     visual_artifacts = discover_visual_artifacts(conv_id, workspace, limit=6)
+    try:
+        pins_idx = build_session_pins_index(conv_id, brain_dir=AGY_BRAIN_DIR)
+    except Exception:
+        pins_idx = {}
+    pins_map = pins_idx.get("images") or {}
+    for va in visual_artifacts:
+        try: _, _, p_key = make_image_key(str(va.get("scope") or ""), str(va.get("rel_path") or ""))
+        except ValueError: continue
+        if entry := pins_map.get(p_key):
+            if entry.get("pins"): va["pins"] = [{"num": p["num"], "x_pct": p["x_pct"], "y_pct": p["y_pct"], **({"note": p["note"]} if p.get("note") else {})} for p in entry["pins"]]
+            if entry.get("companion_note"): va["companion_note"] = entry["companion_note"]
     gallery_links = build_tool_gallery_links(
         conv_id, workspace, raw_latest_assistant=docs_bundle["raw_latest_assistant"],
         raw_walkthrough=docs_bundle["walk_raw"], raw_task=docs_bundle["task_raw"], max_urls=12,
@@ -294,12 +295,14 @@ def _build_loaded_session_payload(
     is_running = bool(db_status_info.get("is_running"))
     step_count = int(db_status_info.get("step_count") or 0)
     is_retired = is_session_retired(conv_id, AGY_BRAIN_DIR)
-    if is_retired:
-        db_status_info["is_retired"] = True
+    if is_retired: db_status_info["is_retired"] = True
     sess_phase = "in_flight" if is_running else ("retired" if is_retired else "ready_to_ship")
+    git_tree_hash = str(git_summary.get("git_tree_hash") or compute_git_tree_hash(ws_path))
     payload: dict[str, Any] = {
         "ok": True, "status": "LOADED", "conversation_id": conv_id, "title": conv_title,
         "project_id": project_id, "project_name": project_name, "workspace_path": workspace,
+        "delta_mode": delta_mode, "latest_step": int(docs_bundle.get("latest_step", -1)),
+        "git_tree_hash": git_tree_hash,
         "gallery_url": gallery_links["gallery_url"], "verified_urls": gallery_links["verified_urls"],
         "assistant_guidance": (
             "Session context loaded successfully. "
@@ -311,7 +314,7 @@ def _build_loaded_session_payload(
             sess_phase, target=project_name or Path(workspace).name or "project",
             conv_id=conv_id, step_count=step_count, is_running=is_running, has_visuals=bool(visual_artifacts),
         ),
-        "project_hygiene_standards": MODULAR_HYGIENE_STANDARDS, "execution_status": db_status_info,
+        "execution_status": db_status_info,
         "compaction_count": db_status_info.get("compaction_count", 0),
         "avg_step_seconds": db_status_info.get("avg_step_seconds", 0.0),
         "session_health_warning": db_status_info.get("session_health_warning", ""),
@@ -320,14 +323,20 @@ def _build_loaded_session_payload(
         "implementation_plan": docs_bundle["plan_content"], "walkthrough": docs_bundle["walk_content"],
         "scratch_files": docs_bundle["scratch_files"], "recent_transcript_turns": docs_bundle["recent_turns"],
     }
-    if project_workflows:
-        payload["project_workflows"] = project_workflows
+    if delta_mode:
+        payload["last_seen_step"] = int(docs_bundle.get("last_seen_step", -1))
+        payload["new_steps_count"] = int(docs_bundle.get("new_steps_count", 0))
+        if docs_bundle.get("skipped_static_docs"): payload["skipped_static_docs"] = docs_bundle["skipped_static_docs"]
+    else:
+        payload["project_hygiene_standards"] = MODULAR_HYGIENE_STANDARDS
+    if project_workflows: payload["project_workflows"] = project_workflows
     if visual_artifacts or scratch_batches or gallery_links.get("gallery_url") or gallery_links.get("verified_urls"):
         payload["visual_inspection_hint"] = VISUAL_INSPECTION_HINT
-    if included_files:
-        payload["included_files"] = included_files
-    if scoped_lease is not None:
-        payload["scoped_lease"] = scoped_lease
+    if int(pins_idx.get("image_count") or 0) > 0:
+        payload["pinned_image_count"] = int(pins_idx["image_count"])
+        payload["total_image_pins"] = int(pins_idx.get("total_pins") or 0)
+    if included_files: payload["included_files"] = included_files
+    if scoped_lease is not None: payload["scoped_lease"] = scoped_lease
     attach_checkin_advice(payload, workspace)
     clean_payload = scrub_nxl_tokens(payload)
     return _compact_loaded_session_payload(
@@ -338,58 +347,70 @@ def _build_loaded_session_payload(
 
 @mcp.tool(annotations=READONLY_ANNOTATIONS, output_schema=None)
 def load_session_into_gemini(
-    session_identifier: str, lease_token: str = "", spoken_passphrase: str = "", include_files: str = "",
+    session_identifier: str, lease_token: str = "", spoken_passphrase: str = "",
+    include_files: str = "", last_seen_step: int = -1,
 ) -> str:
-    """Load session status, git, 7-day media links & docs."""
+    """Load session status, git, 7-day media links & docs (supports last_seen_step delta slicing)."""
     ok_tok, err_tok, lease = require_mcp_lease(lease_token=lease_token, spoken_passphrase=spoken_passphrase, bg_dir=_bg_dir(), touch=False)
-    if not ok_tok or not lease:
-        return err_tok or lease_required_json()
+    if not ok_tok or not lease: return err_tok or lease_required_json()
     eff_tok, ident = (lease_token or "").strip() or (spoken_passphrase or "").strip(), (session_identifier or "").strip()
     ok_tgt, conv_id, err_tgt = resolve_lease_session_target(lease, ident, bg_dir=_bg_dir())
-    if not ok_tgt:
-        return err_tgt
+    if not ok_tgt: return err_tgt
     ok_lease, err_json, lease = authorize_scoped_session_access(eff_tok, conv_id=conv_id, bg_dir=_bg_dir(), touch=False)
-    if not ok_lease or not lease:
-        return err_json or lease_error_json("LEASE_DENIED", "Scoped lease authorization failed.")
+    if not ok_lease or not lease: return err_json or lease_error_json("LEASE_DENIED", "Scoped lease authorization failed.")
     session_dir = AGY_BRAIN_DIR / conv_id if conv_id else AGY_BRAIN_DIR / "__missing__"
-    if not conv_id or not session_dir.is_dir():
-        return json.dumps({"ok": False, "error": f"Session directory not found for session_identifier '{ident}'."}, indent=2)
+    if not conv_id or not session_dir.is_dir(): return json.dumps({"ok": False, "error": f"Session directory not found for session_identifier '{ident}'."}, indent=2)
     workspace, workspace_uris, project_id, conv_title, db_status_info = _load_session_db_metadata(conv_id, lease)
     projects_map = _load_projects_map()
     if not workspace and project_id in projects_map:
-        p_paths = projects_map[project_id].get("workspace_paths", [])
-        if p_paths:
-            workspace = p_paths[0]
-            workspace_uris = workspace_uris or list(p_paths)
+        if p_paths := projects_map[project_id].get("workspace_paths", []):
+            workspace, workspace_uris = p_paths[0], workspace_uris or list(p_paths)
     project_id, resolved_pname = resolve_canonical_project_for_workspace(workspace, "") if (not project_id and workspace) else (project_id, "")
     project_name = projects_map.get(project_id, {}).get("name") or resolved_pname or project_id
     db_status_info["workspace_path"] = workspace
-    has_inc = bool(include_files.strip())
-    docs_bundle = scrub_nxl_tokens(_read_session_docs_and_turns(session_dir, has_inc))
-    if docs_bundle["pending_approval"]:
-        db_status_info["pending_approval"] = docs_bundle["pending_approval"]
+    has_inc, eff_last_seen = bool(include_files.strip()), (int(last_seen_step) if last_seen_step is not None else -1)
+    docs_bundle = scrub_nxl_tokens(_read_session_docs_and_turns(session_dir, has_inc, last_seen_step=eff_last_seen, include_files=include_files))
+    if docs_bundle["pending_approval"]: db_status_info["pending_approval"] = docs_bundle["pending_approval"]
     included_files: dict[str, Any] = {}
     umbrella_roots = get_umbrella_roots()
     ws_cand = Path(workspace).resolve() if workspace else None
     ws_path = ws_cand if (ws_cand and ws_cand not in umbrella_roots) else session_dir.resolve()
     if has_inc:
         from agy_nexus.tools_workspace import validate_scoped_subpaths
-        if (sub_err := validate_scoped_subpaths(include_files, conv_id, Path(workspace) if workspace else Path(""), workspace_uris)) is not None:
-            return sub_err
+        if (sub_err := validate_scoped_subpaths(include_files, conv_id, Path(workspace) if workspace else Path(""), workspace_uris)) is not None: return sub_err
         scoped_roots = tuple(dict.fromkeys([session_dir.resolve(), *(Path(u).resolve() for u in (workspace_uris or ([workspace] if workspace else [])) if u and Path(u).resolve() not in umbrella_roots)]))
         included_files = _resolve_and_read_files(include_files, ws=ws_path, session_dir=session_dir, max_chars_per_file=5500, max_total_chars=8000, scoped_roots=scoped_roots, read_only_state=True)
         if isinstance(included_files, dict):
-            if included_files.get("status") == "LEASE_SCOPE_MISMATCH":
-                return lease_error_json("LEASE_SCOPE_MISMATCH", str(included_files.get("error") or "Included subpath is outside the scoped lease."))
+            if included_files.get("status") == "LEASE_SCOPE_MISMATCH": return lease_error_json("LEASE_SCOPE_MISMATCH", str(included_files.get("error") or "Included subpath is outside the scoped lease."))
             for f_item in (included_files.get("files") if isinstance(included_files.get("files"), list) else []):
-                if isinstance(f_item, dict) and f_item.get("status") == "LEASE_SCOPE_MISMATCH":
-                    return lease_error_json("LEASE_SCOPE_MISMATCH", str(f_item.get("error") or "Included subpath is outside the scoped lease."))
+                if isinstance(f_item, dict) and f_item.get("status") == "LEASE_SCOPE_MISMATCH": return lease_error_json("LEASE_SCOPE_MISMATCH", str(f_item.get("error") or "Included subpath is outside the scoped lease."))
     git_summary = _collect_git_summary(ws_path)
     ok_t, err_t, lease_t = authorize_scoped_session_access(eff_tok, conv_id=conv_id, bg_dir=_bg_dir(), touch=True)
-    if not ok_t or not lease_t:
-        return err_t or lease_error_json("LEASE_DENIED", "Scoped lease authorization failed.")
+    if not ok_t or not lease_t: return err_t or lease_error_json("LEASE_DENIED", "Scoped lease authorization failed.")
     scoped_lease = {k: lease_t[k] for k in ("lease_id", "project_id", "session_id", "session_ids", "revisit_expires_at", "expires_at") if k in lease_t}
     return _build_loaded_session_payload(conv_id, conv_title, project_id, project_name, workspace, ws_path, db_status_info, git_summary, docs_bundle, included_files, scoped_lease, has_inc)
+
+
+def _shrink_visual_pins(vas: Any) -> bool:
+    """Trim visual pin notes, companion notes, and pin lists when wire budget is tight."""
+    if not isinstance(vas, list): return False
+    for va in vas:
+        if isinstance(va, dict) and len(str(va.get("companion_note") or "")) > 120:
+            va["companion_note"] = str(va["companion_note"])[:100] + "..."
+            return True
+    for va in vas:
+        pins = va.get("pins") if isinstance(va, dict) else None
+        if isinstance(pins, list) and any(isinstance(p, dict) and len(str(p.get("note") or "")) > 60 for p in pins):
+            for p in pins:
+                if isinstance(p, dict) and len(str(p.get("note") or "")) > 60: p["note"] = str(p["note"])[:45] + "..."
+            return True
+    for va in vas:
+        if isinstance(va, dict) and va.pop("companion_note", None) is not None: return True
+        if isinstance(va, dict) and isinstance(va.get("pins"), list):
+            if any([isinstance(p, dict) and p.pop("note", None) is not None for p in va["pins"]]): return True
+            if len(va["pins"]) > 6: va["pins"] = va["pins"][:6]; return True
+            if va.pop("pins", None) is not None: return True
+    return False
 
 
 def _shrink_optional_payload_fields(payload: dict[str, Any]) -> bool:
@@ -399,48 +420,37 @@ def _shrink_optional_payload_fields(payload: dict[str, Any]) -> bool:
     if isinstance(inc_files, list) and inc_files:
         last_f = inc_files[-1]
         if isinstance(last_f, dict) and len(str(last_f.get("content") or "")) > 500:
-            last_f["content"] = str(last_f["content"])[:400] + "\n... [compacted]"
-            last_f["truncated"] = True
-        elif isinstance(last_f, dict) and last_f.pop("polyglot_outline", None):
-            pass
-        elif isinstance(inc, dict) and isinstance(inc.get("files"), list):
-            inc["files"].pop()
-        else:
-            payload.pop("included_files", None)
+            last_f["content"], last_f["truncated"] = str(last_f["content"])[:400] + "\n... [compacted]", True
+        elif isinstance(last_f, dict) and last_f.pop("polyglot_outline", None): pass
+        elif isinstance(inc, dict) and isinstance(inc.get("files"), list): inc["files"].pop()
+        else: payload.pop("included_files", None)
         return True
     if isinstance(payload.get("scratch_upload_batches"), list) and payload["scratch_upload_batches"]:
-        payload["scratch_upload_batches"].pop()
-        return True
+        payload["scratch_upload_batches"].pop(); return True
     gs = payload.get("git_summary")
     if isinstance(gs, dict):
         if isinstance(gs.get("untracked_files"), list) and len(gs["untracked_files"]) > 5:
-            gs["untracked_files"] = gs["untracked_files"][:5]
-            return True
+            gs["untracked_files"] = gs["untracked_files"][:5]; return True
         for gk in ("diff_stat", "status_short"):
             if isinstance(gs.get(gk), str) and len(gs[gk]) > 220:
-                gs[gk] = gs[gk][:180] + "\n... [compacted]"
-                return True
+                gs[gk] = gs[gk][:180] + "\n... [compacted]"; return True
     for k in ("walkthrough", "implementation_plan", "task_content", "latest_assistant_response"):
         val = str(payload.get(k) or "")
         if len(val) > 260:
-            payload[k] = val[: max(180, len(val) // 2)] + "\n... [compacted]"
-            return True
+            payload[k] = val[: max(180, len(val) // 2)] + "\n... [compacted]"; return True
     pw = payload.get("project_workflows")
     if isinstance(pw, dict):
-        if pw.pop("workflow_titles", None):
-            return True
+        if pw.pop("workflow_titles", None): return True
         if isinstance(pw.get("common_terms"), list) and len(pw["common_terms"]) > 4:
             pw["common_terms"] = [{"term": str(t.get("term") or "")[:36], "meaning": str(t.get("meaning") or "")[:72]} for t in pw["common_terms"][:4] if isinstance(t, dict)]
             return True
         if isinstance(pw.get("workflows"), list) and any(len(str(w.get("summary") or "")) > 60 for w in pw["workflows"] if isinstance(w, dict)):
             for w in pw["workflows"]:
-                if isinstance(w, dict) and w.get("summary"):
-                    w["summary"] = str(w["summary"])[:60]
+                if isinstance(w, dict) and w.get("summary"): w["summary"] = str(w["summary"])[:60]
             return True
     if isinstance(payload.get("scratch_files"), list) and payload["scratch_files"]:
-        payload["scratch_files"] = []
-        return True
-    return False
+        payload["scratch_files"] = []; return True
+    return _shrink_visual_pins(payload.get("visual_artifacts"))
 
 
 def _compact_loaded_session_payload(
@@ -462,20 +472,17 @@ def _compact_loaded_session_payload(
             ("implementation_plan", plan_raw or str(payload.get("implementation_plan") or ""), 750, "brain:implementation_plan.md"),
             ("task_content", task_raw or str(payload.get("task_content") or ""), 900, "brain:task.md"),
         ):
-            if payload.get(k_trim):
-                payload[k_trim] = _compact_markdown(raw_src, max_chars=cap_trim, source_hint=hint_trim)
+            if payload.get(k_trim): payload[k_trim] = _compact_markdown(raw_src, max_chars=cap_trim, source_hint=hint_trim)
         payload["recent_transcript_turns"] = recent_turns[-2:]
         out_str = _compact_json(payload)
     if not within_wire_budget(out_str, max_raw_bytes=17800, max_escaped_bytes=19600):
         payload["recent_transcript_turns"] = []
         if isinstance(payload.get("project_workflows"), dict):
             pw = payload["project_workflows"]
-            if len(str(pw.get("summary") or "")) > 500:
-                pw["summary"] = str(pw["summary"])[:500] + "\n... [compacted]"
+            if len(str(pw.get("summary") or "")) > 500: pw["summary"] = str(pw["summary"])[:500] + "\n... [compacted]"
             if isinstance(pw.get("common_terms"), list):
                 pw["common_terms"] = [{"term": str(t.get("term") or "")[:40], "meaning": str(t.get("meaning") or "")[:100]} for t in pw["common_terms"][:8] if isinstance(t, dict)]
-        if isinstance(payload.get("scratch_files"), list):
-            payload["scratch_files"] = payload["scratch_files"][:4]
+        if isinstance(payload.get("scratch_files"), list): payload["scratch_files"] = payload["scratch_files"][:4]
         out_str = _compact_json(payload)
     while not within_wire_budget(out_str, max_raw_bytes=17800, max_escaped_bytes=19600) and _shrink_optional_payload_fields(payload):
         out_str = _compact_json(payload)

@@ -106,8 +106,13 @@ def test_v460_manifest_fa_sprite_relay_tab_and_clean_text_gates() -> None:
     for sym_id in ("fa-chart-line", "fa-folder-open", "fa-inbox", "fa-bell", "fa-circle-info", "fa-key", "fa-gear"):
         assert f'id="{sym_id}"' in sprite_m.group(0)
 
-    relay_tab_m = re.search(r'<button[^>]*id="v9TabRelay"[^>]*>([\s\S]*?)</button>', v9_html)
-    assert relay_tab_m and ">Relay<" in relay_tab_m.group(1)
+    tab_strip_m = re.search(r'<div[^>]*class="[^"]*v9-tab-strip[^"]*"[^>]*>([\s\S]*?)</div>', v9_html)
+    assert tab_strip_m and len(re.findall(r'<button[^>]*role="tab"[^>]*>', tab_strip_m.group(1))) == 2
+    analytics_tab_m = re.search(r'<button[^>]*id="v9TabAnalytics"[^>]*>([\s\S]*?)</button>', v9_html)
+    workspace_tab_m = re.search(r'<button[^>]*id="v9TabWorkspace"[^>]*>([\s\S]*?)</button>', v9_html)
+    assert analytics_tab_m and ">Analytics<" in analytics_tab_m.group(1)
+    assert workspace_tab_m and ">Workspaces<" in workspace_tab_m.group(1)
+    assert "v9TabRelay" not in v9_html
 
     emoji_re = re.compile(r"[\U0001F300-\U0001FAFF]")
     pictograph_re = re.compile(r"[🔒✦⬇◀▶✓✕\U0001F300-\U0001FAFF]")
@@ -334,8 +339,8 @@ V9.LiveQuota.setPoolFilter("google", true);
 const unmutedHtml = liveCard.innerHTML;
 console.log(JSON.stringify({{
   histUrls, bootSkippedForProject, projHtml, bootHtml, bundleHtml,
-  bootCards: (bootHtml.match(/class="va-kpi-gauge-card v9-kpi-card"/g) || []).length,
-  bundleCards: (bundleHtml.match(/class="va-kpi-gauge-card v9-kpi-card"/g) || []).length,
+  bootCards: (bootHtml.match(/class="[^"]*v9-kpi-card[^"]*"/g) || []).length,
+  bundleCards: (bundleHtml.match(/class="[^"]*v9-kpi-card[^"]*"/g) || []).length,
   stepsFmt: projSteps.metricValueFmt, tokensFmt: projTokens.metricValueFmt, costFmt: projCost.metricValueFmt,
   g5State: projSteps.pools.google.state, p5State: projSteps.pools.partner.state, p7Early: projTokens.pools.partner.earlyRefill,
   opt7AllSeries: opt7All.series.length, optSoloSeries: optSolo.series.length,
@@ -347,12 +352,13 @@ console.log(JSON.stringify({{
     assert any("?project=proj-alpha" in u for u in out["histUrls"])
     assert out["bootSkippedForProject"] is True and "Project Throughput" in out["projHtml"]
     assert out["bootCards"] == 4 and out["bundleCards"] == 4
-    for lbl in ("Steps and Tools", "Tokens and Cache", "Estimated API Value", "Pool Split", "Target 90/10"):
+    for lbl in ("Steps and Tools", "Tokens and Cache", "API Retail Equivalent", "Use in IDE"):
         assert lbl in out["bootHtml"] and lbl in out["bundleHtml"]
+    assert "Pool Split" not in out["bootHtml"] and "Pool Split" not in out["bundleHtml"]
     assert "steps" in out["stepsFmt"] and "tok" in out["tokensFmt"] and out["costFmt"].startswith(("$", "~$"))
     assert out["g5State"] == "COLD_START" and out["p5State"] == "STANDBY" and out["p7Early"] is True
     assert out["opt7AllSeries"] > out["optSoloSeries"] and out["soloGoogleOnly"] is True
-    assert "520 tools" in out["bootHtml"] and "75% cached" in out["bootHtml"] and "G 100%" in out["bootHtml"]
+    assert "520 tools" in out["bootHtml"] and "75% cached" in out["bootHtml"] and 'data-tile="use_in_ide"' in out["bootHtml"] and "Launch Card" in out["bootHtml"]
     assert 'data-v9-pool-filter="google" aria-pressed="true"' in out["soloHtml"]
     assert 'is-muted" role="button" tabindex="0" data-v9-pool-filter="partner" aria-pressed="false"' in out["soloHtml"]
     assert "is-muted" not in out["unmutedHtml"]

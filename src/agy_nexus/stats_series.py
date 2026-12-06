@@ -19,6 +19,7 @@ from agy_nexus.stats_budget_views import (
     empty_rework_counters,
     extract_efficiency_fields,
     merge_rework_fields,
+    session_epf_sample,
 )
 from agy_nexus.stats_metrics import compute_daily_range_metrics, sum_slots_in_set
 from agy_nexus.telemetry_scanner import normalize_workspace_name
@@ -148,22 +149,27 @@ def _sum_slots_usd(slot_micros: dict[str, int], groups: list[list[str]]) -> list
 
 
 def _fold_bucket_rw(pb: dict[str, Any], st_info: dict[str, Any]) -> None:
-    """Fold one root session's rework, survival, hash-set, and tool-count state into a project bucket."""
+    """Fold one root session's rework, survival, hash-set, per-session epf, and tool-count state into a project bucket."""
     merge_rework_fields(pb["_rw"], pb["_rw_hashes"], st_info.get("rework_counters"), st_info.get("_edited_file_hashes"))
     pb["_rw_surv"] += int(st_info.get("surviving_edited_lines") or 0)
     if st_info.get("has_survival_data"):
         pb["_rw_has_surv"] = True
     pb["_win_tools"] += int(st_info.get("win_tools") or 0)
+    if (s_epf := session_epf_sample(st_info)) is not None:
+        pb["_epf_sum"] += s_epf
+        pb["_epf_sessions"] += 1
 
 
-def _pop_rw_state(bucket: dict[str, Any]) -> tuple[dict[str, int] | None, int, bool, set[str], int]:
-    """Pop internal rework/tool accumulators from a project bucket so no raw sets remain."""
+def _pop_rw_state(bucket: dict[str, Any]) -> tuple[dict[str, int] | None, int, bool, set[str], int, float, int]:
+    """Pop internal rework/tool/epf accumulators from a project bucket so no raw sets remain."""
     return (
         bucket.pop("_rw", None),
         int(bucket.pop("_rw_surv", 0) or 0),
         bool(bucket.pop("_rw_has_surv", False)),
         bucket.pop("_rw_hashes", None) or set(),
         int(bucket.pop("_win_tools", 0) or 0),
+        float(bucket.pop("_epf_sum", 0.0) or 0.0),
+        int(bucket.pop("_epf_sessions", 0) or 0),
     )
 
 
@@ -198,6 +204,7 @@ def _build_project_buckets(
             "window_steps": 0, "window_tokens": 0, "window_cost_micros": 0, "total_steps": 0,
             "sessions": [], "_s1_steps": {}, "_s1_toks": {}, "_s1_cost": {},
             "_rw": empty_rework_counters(), "_rw_surv": 0, "_rw_has_surv": False, "_rw_hashes": set(), "_win_tools": 0,
+            "_epf_sum": 0.0, "_epf_sessions": 0,
         }
 
     l24 = l24_slots or set()
@@ -274,11 +281,12 @@ def _pack_top_project(
     pb["share_pct"] = round((pb["window_steps"] / tot_win_steps) * 100.0, 1)
     pb["window_cost_usd"] = round(pb["window_cost_micros"] / 1_000_000.0, 2)
     s1_st, s1_tk, s1_cs = pb.pop("_s1_steps"), pb.pop("_s1_toks"), pb.pop("_s1_cost")
-    rw, rw_surv, rw_has_surv, rw_hashes, win_tools = _pop_rw_state(pb)
+    rw, rw_surv, rw_has_surv, rw_hashes, win_tools, epf_sum, epf_sessions = _pop_rw_state(pb)
     if rw is not None and rw_hashes:
         rw["unique_files_edited"] = len(rw_hashes)
     pb.update(extract_efficiency_fields(
         rw, steps=pb["window_steps"], tools=win_tools, surviving_lines=rw_surv, has_survival_data=rw_has_surv,
+        epf_sum=epf_sum, epf_sessions=epf_sessions,
     ))
     pb.update(compute_daily_range_metrics(
         s1_st, s1_tk, s1_cs, l24_slots or set(), has_l24,
@@ -319,16 +327,18 @@ def _pack_top_project(
 def _build_other_projects_rollup(ovf_projs: list[dict[str, Any]], tot_win_steps: int, groups: list[list[str]]) -> dict[str, Any]:
     o_s1_st, o_s1_tk, o_s1_cs, o_sessions, o_handoffs = {}, {}, {}, [], []
     o_win_st = o_win_tk = o_win_cs = o_run = o_pin = o_stg = o_inw = o_sup = 0
-    o_rw, o_hashes, o_surv, o_has_surv, o_tools = empty_rework_counters(), set(), 0, False, 0
+    o_rw, o_hashes, o_surv, o_has_surv, o_tools, o_epf_sum, o_epf_sessions = empty_rework_counters(), set(), 0, False, 0, 0.0, 0
     for op in ovf_projs:
         o_win_st, o_win_tk, o_win_cs = o_win_st + op["window_steps"], o_win_tk + op["window_tokens"], o_win_cs + op["window_cost_micros"]
         o_run, o_pin, o_stg, o_inw, o_sup = o_run + op["running_count"], o_pin + op["pinned_count"], o_stg + op["staged_count"], o_inw + op["in_work_handoff_count"], o_sup + op["superseded_count"]
         o_handoffs.extend(op.get("staged_handoffs") or [])
-        op_rw, op_surv, op_has_surv, op_hashes, op_tools = _pop_rw_state(op)
+        op_rw, op_surv, op_has_surv, op_hashes, op_tools, op_epf_sum, op_epf_sessions = _pop_rw_state(op)
         merge_rework_fields(o_rw, o_hashes, op_rw, op_hashes)
         o_surv += op_surv
         o_has_surv = o_has_surv or op_has_surv
         o_tools += op_tools
+        o_epf_sum += op_epf_sum
+        o_epf_sessions += op_epf_sessions
         for sk, sv in op.pop("_s1_steps").items():
             o_s1_st[sk] = o_s1_st.get(sk, 0) + sv
         for sk, sv in op.pop("_s1_toks").items():
@@ -355,6 +365,7 @@ def _build_other_projects_rollup(ovf_projs: list[dict[str, Any]], tot_win_steps:
     }
     rollup.update(extract_efficiency_fields(
         o_rw, steps=o_win_st, tools=o_tools, surviving_lines=o_surv, has_survival_data=o_has_surv,
+        epf_sum=o_epf_sum, epf_sessions=o_epf_sessions,
     ))
     return rollup
 

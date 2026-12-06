@@ -1,8 +1,8 @@
 /* SPDX-License-Identifier: Apache-2.0 */
 /* AGY-Nexus /web/v9 — Instant Auth Boot & Warm sessionStorage Stats Cache */
 (() => {
-  const APP_VERSION = "4.9.7";
-  const CACHE_PREFIX = "nexus_stats_cache_v4.9.7:";
+  const APP_VERSION = "5.0.0";
+  const CACHE_PREFIX = "nexus_stats_cache_v5.0.0:";
   const CACHE_TTL_MS = 60000;
   const STALE_CACHE_PREFIX = "nexus_stats_cache_";
   const boundForms = typeof WeakSet === "function" ? new WeakSet() : null;

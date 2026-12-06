@@ -132,65 +132,139 @@ def test_step5b_relay_broadcast_headers_and_unread_filter(tmp_path: Path, monkey
 
 
 def test_step5b_node_vm_relay_polish(tmp_path: Path) -> None:
-    """Verify formatRouteLabel, receipt disclosure separation, decimal-safe prose formatting, and 4h status staleness."""
+    """Verify V9.WorkspaceNotes rendering, /web/api/workspace-notes live/mark-read fetch, filters, and badge updates."""
     script = f"""
-const viewEl = makeDomEl("div", "v9RelayView"), countEl = makeDomEl("span", "v9RelayCount");
-const doc = {{ activeElement: null, body: makeDomEl("body"), createElement: (t) => makeDomEl(t), getElementById: (id) => ({{ v9RelayView: viewEl, v9RelayCount: countEl }}[id] || null) }};
-const ctx = {{ Set, Map, Array, Object, String, Number, Boolean, JSON, Math, Date, RegExp, WeakMap, URLSearchParams, setTimeout, clearTimeout, document: doc, innerWidth: 1440, matchMedia: () => ({{ matches: false, addEventListener() {{}} }}) }};
-ctx.window = ctx.globalThis = ctx;
-ctx.AgyV9 = {{ state: {{ demoMode: true, passphrase: "", surfaceView: "relay" }} }};
-vm.runInNewContext(fs.readFileSync({json.dumps(str(V9_DIR / "v9_relay_helpers.js"))}, "utf8"), ctx);
-vm.runInNewContext(fs.readFileSync({json.dumps(str(V9_DIR / "v9_relay.js"))}, "utf8"), ctx);
-const H = ctx.AgyV9.RelayHelpers;
-const lblAll = H.formatRouteLabel({{ sender_tag: "@agy-nexus-mcp", scope: "all", recipient_count: 18 }});
-const lblOaw = H.formatRouteLabel({{ sender_tag: "@agy-nexus-mcp", scope: "oaw", recipient_count: 6 }});
-const lblDir = H.formatRouteLabel({{ sender_tag: "@agy-nexus-mcp", scope: "directed", target_tags: ["@quiet-ui-skills"] }});
-
-const proseHost = makeDomEl("div");
-H.appendFormattedProse(proseHost, "Updated spacing by 3.5 rem and bumped target 4.2 today.\\n\\n1. Check tokens\\n2. Run audit\\n\\n- Item A\\n- Item B");
-const pTags = proseHost.querySelectorAll("p").map((n) => n.textContent), olLen = proseHost.querySelectorAll("ol").length, ulLen = proseHost.querySelectorAll("ul").length;
-
-const nowTs = 1795600000;
-const strip = H.renderStatusStrip([
-  {{ project_name: "Old Ts", updated_ts: nowTs - 5 * 3600, age: "5h", working_on_now: "w1", up_next: "n1" }},
-  {{ project_name: "Old Age", age: "5h ago", working_on_now: "w2", up_next: "n2" }},
-  {{ project_name: "Active", updated_ts: nowTs - 2 * 3600, age: "2h", working_on_now: "w3", up_next: "n3" }},
-], {{ nowTs }});
-const cards = strip.querySelectorAll("article").map((c) => ({{ cls: c.className, stale: c.getAttribute("data-stale") }}));
-
-const demoMsg = {{
-  id: "msg-1", kind: "FYI", area: "ui", summary: "Receipt disclosure test", scope: "oaw", recipient_count: 6,
-  sender_tag: "@agy-nexus-mcp", what_and_why: "Check 3.5 rem prose.", counts: {{ read: 1, skipped: 1, unseen: 4 }},
-  receipt_details: {{ read: [{{ project_id: "p1", project_name: "P1" }}], skipped: [{{ project_id: "p2", project_name: "P2" }}], unseen: [{{ project_id: "p3", project_name: "P3" }}] }},
+const panelEl = makeDomEl("section", "v9WsNotesPanel"), wsCountEl = makeDomEl("span", "v9WsCount");
+const subBadgeEl = makeDomEl("span", "v9WsSubNotesBadge"), toastEl = makeDomEl("div", "v9Toast");
+const bodyEl = makeDomEl("body"), docEl = makeDomEl("html");
+docEl.dataset = {{}};
+const byId = {{ v9WsNotesPanel: panelEl, v9WsCount: wsCountEl, v9WsSubNotesBadge: subBadgeEl, v9Toast: toastEl }};
+const doc = {{
+  activeElement: null, readyState: "complete", documentElement: docEl, body: bodyEl,
+  createElement: (t) => makeDomEl(t), createTextNode: (t) => ({{ textContent: String(t ?? "") }}),
+  getElementById: (id) => byId[id] || null,
+  querySelector: (s) => bodyEl.querySelector(s), querySelectorAll: (s) => bodyEl.querySelectorAll(s),
 }};
-ctx.AgyV9.DemoDocs = {{ getDemoRelayBundle: async () => ({{ ok: true, locked: false, project_statuses: [], messages: [demoMsg], counts: {{ active_30d_count: 1, unread_count: 1 }} }}) }};
+const fetchCalls = [];
+const nowTs = 1795600000;
+const makeNoteBundle = () => ({{
+  ok: true, locked: false,
+  project_statuses: [
+    {{ project_id: "agy-nexus-mcp", project_name: "AGY Nexus", updated_ts: nowTs - 5 * 3600, age: "5h ago", is_stale: true, working_on_now: "v5.0.0 notes", up_next: "Verify tests" }},
+    {{ project_id: "quiet-ui-skills", project_name: "Quiet UI", updated_ts: nowTs - 1800, age: "30m ago", is_stale: false, working_on_now: "Tokens", up_next: "Audit" }},
+  ],
+  handoff_tickets: [
+    {{ ticket_id: "t-staged", project_id: "agy-nexus-mcp", status: "STAGED", title: "Finish v5.0.0 cutover", age: "1h ago" }},
+    {{ ticket_id: "t-old", project_id: "agy-nexus-mcp", status: "SUPERSEDED", title: "Legacy relay cleanup", age: "2d ago" }},
+  ],
+  messages: [
+    {{
+      id: "note-1", kind: "FYI", area: "ui", summary: "Workspace notes cutover", scope: "oaw", recipient_count: 6,
+      sender_project_id: "agy-nexus-mcp", sender_tag: "@agy-nexus-mcp", what_and_why: "Check 3.5 rem prose.\\n\\nVerify split view.",
+      technical_nugget: "const notes = true;", my_status: "unseen", counts: {{ read: 1, skipped: 0, unseen: 2 }},
+      references: [{{ path_span: "web/v9/v9_workspace_notes.js", symbol: "render", symbol_stale: true }}],
+    }},
+    {{
+      id: "note-2", kind: "HANDOFF", area: "api", summary: "@gemini review request", scope: "gemini", is_gemini_request: true,
+      target_tags: ["@gemini"], target_project_ids: ["gemini"], sender_project_id: "quiet-ui-skills", sender_tag: "@quiet-ui-skills",
+      what_and_why: "Review notes drawer.", my_status: "read", counts: {{ read: 2, skipped: 0, unseen: 0 }},
+    }},
+  ],
+  counts: {{ active_30d_count: 2, unread_count: 1, directed_count: 1, stale_count: 1, superseded_count: 1, active_projects_count: 2 }},
+}});
+let liveBundle = makeNoteBundle();
+async function mockFetch(url, init) {{
+  const opts = init || {{}};
+  fetchCalls.push({{ url: String(url), method: String(opts.method || "GET").toUpperCase(), body: opts.body ? JSON.parse(opts.body) : null }});
+  if (String(url).includes("/web/api/workspace-notes/read")) return {{ ok: true, status: 200, json: async () => ({{ ok: true }}) }};
+  return {{ ok: true, status: 200, json: async () => liveBundle }};
+}}
+const ctx = {{
+  Set, Map, Array, Object, String, Number, Boolean, JSON, Math, Date, RegExp, WeakMap, URLSearchParams, URL, Error, Promise, Intl, Headers,
+  setTimeout, clearTimeout, fetch: mockFetch, document: doc, innerWidth: 1440,
+  localStorage: makeStorage(), sessionStorage: makeStorage(),
+  navigator: {{ clipboard: {{ writeText: async () => {{}} }} }},
+  location: {{ search: "", pathname: "/web/v9/index.html", hash: "#notes", hostname: "localhost", href: "http://localhost/web/v9/index.html#notes", origin: "http://localhost" }},
+  history: {{ replaceState() {{}} }},
+  matchMedia: () => ({{ matches: false, addEventListener() {{}}, removeEventListener() {{}} }}),
+}};
+ctx.window = ctx.globalThis = ctx;
+vm.runInNewContext(fs.readFileSync({json.dumps(str(V9_DIR / "v9_state.js"))}, "utf8"), ctx);
+vm.runInNewContext(fs.readFileSync({json.dumps(str(V9_DIR / "v9_analytics_state.js"))}, "utf8"), ctx);
+vm.runInNewContext(fs.readFileSync({json.dumps(str(V9_DIR / "v9_workspaces_state.js"))}, "utf8"), ctx);
+vm.runInNewContext(fs.readFileSync({json.dumps(str(V9_DIR / "v9_workspace_notes.js"))}, "utf8"), ctx);
+
+const V9 = ctx.AgyV9;
+V9.state.demoMode = false;
+V9.state.sessionUnlocked = true;
+const signalUpdates = [];
+V9.Workspace = {{
+  updateSignals(bundle, signals) {{
+    signalUpdates.push({{ unread: signals.unreadCount, gemini: signals.geminiCount, staged: signals.stagedHandoffs, totalNotes: signals.totalNotes }});
+    wsCountEl.textContent = String(signals.unreadCount + signals.stagedHandoffs);
+    subBadgeEl.textContent = String(signals.geminiCount + signals.stagedHandoffs);
+  }},
+}};
+
 (async () => {{
-  await ctx.AgyV9.Relay.loadRelay();
-  const rowBtn = viewEl.querySelector(".v9-relay-row"), disc = viewEl.querySelector(".v9-relay-rcpt-disclosure"), discSummary = disc.querySelector("summary");
-  let rowClicks = 0; rowBtn.addEventListener("click", () => {{ rowClicks += 1; }});
-  const sumEv = discSummary.fire("click");
+  await V9.WorkspaceNotes.loadAndRender(panelEl);
+  const initialCount = wsCountEl.textContent;
+  const initialSubBadge = subBadgeEl.textContent;
+  const statusCards = panelEl.querySelectorAll(".v9-ws-notes-status-card").map((c) => c.className);
+  const handoffDetails = panelEl.querySelector(".v9-ws-notes-handoffs");
+  const handoffOpenInitial = handoffDetails.open;
+  const handoffSummaryInitial = handoffDetails.querySelector("summary").textContent;
+  const initialRows = panelEl.querySelectorAll(".v9-ws-notes-row").length;
+  const panelHasStaleRef = panelEl.innerHTML.includes("[STALE SYMBOL]");
+  const markBtn = panelEl.querySelectorAll("button").find((b) => b.textContent === "Mark Read");
+  markBtn.click();
+  await new Promise((r) => setTimeout(r, 0));
+  const afterMarkBtn = panelEl.querySelectorAll("button").find((b) => b.textContent === "Mark Read");
+  const afterMarkCount = wsCountEl.textContent;
+  const toastText = toastEl.textContent;
+
+  const gemScopeBtn = panelEl.querySelector('[data-v9-notes-scope="gemini"]');
+  gemScopeBtn.click();
+  await new Promise((r) => setTimeout(r, 0));
+  const gemFilteredRows = panelEl.querySelectorAll(".v9-ws-notes-row").length;
+  const gemNoteMeta = panelEl.querySelector(".v9-meta-inline").textContent;
+
+  const histChk = panelEl.querySelector("#v9WsNotesHistoryChk");
+  histChk.checked = true;
+  histChk.fire("change");
+  await new Promise((r) => setTimeout(r, 0));
+  const handoffSummaryWithHistory = panelEl.querySelector(".v9-ws-notes-handoffs").querySelector("summary").textContent;
+
+  const lockedHost = makeDomEl("section", "v9LockedHost");
+  V9.WorkspaceNotes.renderLockedPreview(lockedHost, {{ active_30d_count: 4, unread_count: 2 }});
+  const lockedHtml = lockedHost.innerHTML;
+
   console.log(JSON.stringify({{
-    lblAll, lblOaw, lblDir, pTags, olLen, ulLen, cards,
-    discInRowBtn: rowBtn.contains(disc), discTag: disc.tagName, discHtml: disc.outerHTML,
-    sumStopped: sumEv.stopped, rowClicksAfterSummary: rowClicks,
-    staleTs: H.isStatusStale({{ updated_ts: nowTs - 15000 }}, {{ nowTs }}),
-    staleAge: H.isStatusStale({{ age: "5h ago" }}, {{ nowTs }}),
-    activeAge: H.isStatusStale({{ updated_ts: nowTs - 3600, age: "1h ago" }}, {{ nowTs }}),
+    fetchCalls, signalUpdates, initialCount, initialSubBadge, afterMarkCount, toastText,
+    statusCards, handoffOpenInitial, handoffSummaryInitial, handoffSummaryWithHistory,
+    initialRows, hadMarkBtn: Boolean(markBtn), hasMarkBtnAfter: Boolean(afterMarkBtn),
+    gemFilteredRows, gemNoteMeta, panelHasStaleRef,
+    lockedHasCard: Boolean(lockedHost.querySelector(".v9-ws-notes-locked-card")), lockedHas4: lockedHtml.includes("4"),
   }}));
 }})();
 """
-    out = _run_node(tmp_path, "step5b_relay.cjs", script)
-    assert out["lblAll"] == "@agy-nexus-mcp -> all (18 projects)"
-    assert out["lblOaw"] == "@agy-nexus-mcp -> oaw (6 OAW projects)"
-    assert out["lblDir"] == "@agy-nexus-mcp -> @quiet-ui-skills"
-    assert out["olLen"] == 1 and out["ulLen"] == 1 and len(out["pTags"]) == 1 and "3.5" in out["pTags"][0] and "4.2" in out["pTags"][0]
-    assert out["cards"][0]["stale"] == "true" and "is-stale-status" in out["cards"][0]["cls"]
-    assert out["cards"][1]["stale"] == "true" and "is-stale-status" in out["cards"][1]["cls"]
-    assert out["cards"][2]["stale"] == "false" and "is-stale-status" not in out["cards"][2]["cls"]
-    assert out["staleTs"] is True and out["staleAge"] is True and out["activeAge"] is False
-    assert out["discTag"] == "DETAILS" and out["discInRowBtn"] is False
-    assert "Read (1)" in out["discHtml"] and "Skipped (1)" in out["discHtml"] and "Unseen (1)" in out["discHtml"]
-    assert out["sumStopped"] is True and out["rowClicksAfterSummary"] == 0
+    out = _run_node(tmp_path, "step5b_workspace_notes.cjs", script)
+    assert out["fetchCalls"][0]["method"] == "GET"
+    assert "/web/api/workspace-notes?" in out["fetchCalls"][0]["url"]
+    mark_calls = [c for c in out["fetchCalls"] if c["method"] == "POST"]
+    assert len(mark_calls) == 1
+    assert mark_calls[0]["url"].endswith("/web/api/workspace-notes/read")
+    assert mark_calls[0]["body"] == {"note_id": "note-1", "status": "read"}
+    assert out["initialCount"] == "2" and out["initialSubBadge"] == "2"
+    assert out["afterMarkCount"] == "1" and out["toastText"] == "Marked read"
+    assert out["signalUpdates"][0]["unread"] == 1 and out["signalUpdates"][1]["unread"] == 0
+    assert out["initialRows"] == 2 and out["hadMarkBtn"] is True and out["hasMarkBtnAfter"] is False
+    assert out["panelHasStaleRef"] is True
+    assert "is-stale" in out["statusCards"][0] and "is-stale" not in out["statusCards"][1]
+    assert out["handoffOpenInitial"] is True and "1 staged" in out["handoffSummaryInitial"] and "1 shown" in out["handoffSummaryInitial"]
+    assert "2 shown" in out["handoffSummaryWithHistory"]
+    assert out["gemFilteredRows"] == 1 and out["gemNoteMeta"] == "1 note"
+    assert out["lockedHasCard"] is True and out["lockedHas4"] is True
 
 
 # --- 2 & 3. Deduplicated 4-Series Burndown, >=1% / 1h Anchor & Symmetric 4-Bar Quota ---

@@ -94,6 +94,43 @@
     box-shadow: 0 0 0 1px var(--bg-surface); pointer-events: none; z-index: 3;
   }
 
+  /* Tile 4: Use in IDE & Data-Only Launch Card Popover */
+  .v9-ide-card { position: relative; }
+  .v9-ide-card > .v9-kpi-foot { margin-block-start: auto; }
+  button.v9-ide-launch-btn {
+    cursor: pointer; border-color: var(--border-strong); color: var(--text-primary);
+    min-block-size: 24px; block-size: auto; padding: 0.14rem 0.48rem; line-height: 1.2;
+    white-space: nowrap; flex-shrink: 0; position: relative;
+    transition: border-color 120ms ease, color 120ms ease, background-color 120ms ease;
+  }
+  button.v9-ide-launch-btn::after { content: ""; position: absolute; inset: -10px -4px; }
+  button.v9-ide-launch-btn:hover,
+  button.v9-ide-launch-btn[aria-expanded="true"] {
+    border-color: var(--accent-primary); color: var(--accent-primary); background: var(--bg-surface);
+  }
+  button.v9-ide-launch-btn:focus-visible { outline: 2px solid var(--accent-primary); outline-offset: 2px; }
+  .v9-ide-model-val { flex: 0 1 auto; min-inline-size: 0; }
+  .v9-ide-pool-sub[data-pool="google"] { color: var(--v9-pool-gemini, var(--text-secondary)); font-weight: 600; }
+  .v9-ide-pool-sub[data-pool="partner"] { color: var(--v9-pool-partner, var(--text-secondary)); font-weight: 600; }
+  .v9-ide-popover {
+    inline-size: min(410px, calc(100dvw - 24px)); inset-inline-end: 0; inset-inline-start: auto; z-index: 65;
+  }
+  .v9-ide-popover.hidden { display: none; }
+  .v9-ide-pop-hdr { display: flex; align-items: center; justify-content: space-between; gap: 0.5rem; }
+  .v9-ide-pop-ftr { display: flex; align-items: center; justify-content: flex-end; gap: 0.5rem; flex-wrap: wrap; }
+  .v9-ide-pop-lines {
+    display: flex; flex-direction: column; gap: 0.34rem; padding: 0.52rem 0.62rem;
+    border: 1px solid var(--border-hairline); border-radius: var(--radius-inner, 4px);
+    background: var(--bg-elevated);
+  }
+  .v9-ide-pop-line {
+    display: grid; grid-template-columns: minmax(98px, auto) minmax(0, 1fr); align-items: baseline;
+    gap: 0.2rem 0.55rem; font-size: var(--ts-xs); line-height: 1.4;
+  }
+  .v9-ide-pop-k { font-weight: 700; color: var(--text-secondary); white-space: nowrap; }
+  .v9-ide-pop-v { color: var(--text-primary); overflow-wrap: anywhere; min-inline-size: 0; }
+  .v9-ide-pop-v.is-prompt { font-family: var(--font-mono); font-size: 11px; }
+
   /* Card 3: Pool Split Hero & Opposing Dual-Fill Track */
   .v9-split-hero {
     display: flex; flex-wrap: nowrap; align-items: baseline; justify-content: space-between;
@@ -199,7 +236,7 @@
     .v9-split-guide { background: CanvasText; }
     .v9-split-target-pin { background: CanvasText; box-shadow: none; }
     .v9-split-caret { color: CanvasText; }
-    .v9-kpi-mult-badge, .v9-kpi-head-pill { border: 1px solid CanvasText; }
+    .v9-kpi-mult-badge, .v9-kpi-head-pill, .v9-ide-popover, .v9-ide-pop-lines { border: 1px solid CanvasText; }
     progress.v9-qr-prog { forced-color-adjust: none; background: Canvas; border: 1px solid CanvasText; }
     progress.v9-qr-prog::-webkit-progress-value { background: Highlight; }
     progress.v9-qr-prog::-moz-progress-bar { background: Highlight; }
@@ -234,6 +271,10 @@
     .v9-stage .v9-qr-lbl-row, .v9-stage .v9-split-24h { font-size: 11px; }
     .v9-stage .v9-qr-pill[data-state="muted"] { font-size: 11px; padding-inline: 0.32rem; }
   }
+  .v9-stage .v9-kpi-card button.v9-kpi-head-pill.v9-ide-launch-btn {
+    min-block-size: 22px; block-size: auto; padding: 0.1rem 0.44rem; line-height: 1.2;
+  }
+  .v9-stage .v9-kpi-card button.v9-kpi-head-pill.v9-ide-launch-btn::after { inset: -10px -4px; }
 }
 
 @layer views {
