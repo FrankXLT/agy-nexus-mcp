@@ -13,17 +13,30 @@ from typing import Any
 from agy_nexus.config import AGY_BRAIN_DIR
 
 
+def _safe_retired_file(conv_id: str, brain_dir: Path | None = None) -> Path | None:
+    """Resolve RETIRED.json safely within brain_dir, rejecting traversal and symlinks."""
+    if not isinstance(conv_id, str) or not conv_id or conv_id in (".", "..") or any(c in conv_id for c in ("/", "\\", "\x00")):
+        return None
+    base = (brain_dir or AGY_BRAIN_DIR).resolve()
+    conv_dir, target = base / conv_id, base / conv_id / "RETIRED.json"
+    if base.is_symlink() or conv_dir.is_symlink() or target.is_symlink():
+        return None
+    try:
+        return target if target.resolve().is_relative_to(base) else None
+    except OSError:
+        return None
+
+
 def is_session_retired(conv_id: str, brain_dir: Path | None = None) -> bool:
     """Check if a session has an on-disk RETIRED.json manifest in its brain folder."""
-    return bool(conv_id and ((brain_dir or AGY_BRAIN_DIR) / conv_id / "RETIRED.json").is_file())
+    target = _safe_retired_file(conv_id, brain_dir)
+    return bool(target and target.is_file())
 
 
 def get_retirement_record(conv_id: str, brain_dir: Path | None = None) -> dict[str, Any] | None:
     """Read RETIRED.json from session brain folder if present."""
-    if not conv_id:
-        return None
-    target = (brain_dir or AGY_BRAIN_DIR) / conv_id / "RETIRED.json"
-    if not target.is_file():
+    target = _safe_retired_file(conv_id, brain_dir)
+    if not target or not target.is_file():
         return None
     try:
         data = json.loads(target.read_text(encoding="utf-8", errors="replace"))
@@ -32,23 +45,13 @@ def get_retirement_record(conv_id: str, brain_dir: Path | None = None) -> dict[s
         return None
 
 
-def record_session_retirement(
-    conv_id: str,
-    brain_dir: Path | None = None,
-    final_commit_sha: str = "",
-    metadata: dict[str, Any] | None = None,
-) -> dict[str, Any]:
+def record_session_retirement(conv_id: str, brain_dir: Path | None = None, final_commit_sha: str = "", metadata: dict[str, Any] | None = None) -> dict[str, Any]:
     """Persist RETIRED.json manifest in session brain folder with timestamp and final commit SHA."""
     if not conv_id:
         return {"ok": False, "error": "Missing conversation_id"}
     sess_dir = (brain_dir or AGY_BRAIN_DIR) / conv_id
     sess_dir.mkdir(parents=True, exist_ok=True)
-    payload: dict[str, Any] = {
-        "ok": True,
-        "conversation_id": conv_id,
-        "retired_at": datetime.now(timezone.utc).isoformat(),
-        "final_commit_sha": (final_commit_sha or "").strip(),
-    }
+    payload: dict[str, Any] = {"ok": True, "conversation_id": conv_id, "retired_at": datetime.now(timezone.utc).isoformat(), "final_commit_sha": (final_commit_sha or "").strip()}
     if metadata and isinstance(metadata, dict):
         payload.update(metadata)
     try:
@@ -76,12 +79,7 @@ def is_closeout_intent(research_markdown: str = "", retire_session: bool = False
     return any(k in raw for k in closeout_keywords)
 
 
-def infer_continuity_intent(
-    research_markdown: str = "",
-    allow_chained_publish: bool = False,
-    is_clean_seam: bool = True,
-    retire_session: bool = False,
-) -> str:
+def infer_continuity_intent(research_markdown: str = "", allow_chained_publish: bool = False, is_clean_seam: bool = True, retire_session: bool = False) -> str:
     """Infer continuity intent ('closeout', 'continuation', 'new_topic') from handoff text and state."""
     if allow_chained_publish or retire_session or is_closeout_intent(research_markdown, retire_session):
         return "closeout"
@@ -112,11 +110,7 @@ def get_closeout_directives(ws_path: str = "", conv_id: str = "", retire_after_c
     return "\n".join(directives) + "\n\n"
 
 
-def extract_prior_session_baton(
-    prev_conv_id: str,
-    brain_dir: Path | None = None,
-    ws_path: str = "",
-) -> str:
+def extract_prior_session_baton(prev_conv_id: str, brain_dir: Path | None = None, ws_path: str = "") -> str:
     """Extract a compact Prior Session Baton from a previous session's brain folder and git status."""
     if not prev_conv_id:
         return ""

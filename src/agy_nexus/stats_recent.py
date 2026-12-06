@@ -94,6 +94,7 @@ def _fold_conv_buckets(
     is_sub: bool, role: str, root_cid: str, pid: str,
     parent_model_map: dict[str, str], main_mk: str, main_switch_date: str,
     agent_target_map: dict[str, str], bg_dir: Path,
+    all_keys: set[str] | None = None,
 ) -> None:
     """Fold either 1h-slot or day-granularity buckets for one conversation across rolling windows."""
     pfx = "slot_1h" if use_slots else "day"
@@ -102,7 +103,8 @@ def _fold_conv_buckets(
     m_map, mt_map, mc_map = cdata.get(f"{pfx}_models") or {}, cdata.get(f"{pfx}_model_tokens") or {}, cdata.get(f"{pfx}_model_cost_micros") or {}
     has_cost, has_exp, exp_days = (f"{pfx}_cost_micros" in cdata), ("explicit_day_models" in cdata), (cdata.get("explicit_day_models") or {})
     base_mk = classify_model_key(str(cdata.get("last_conv_model") or main_mk or "hydrogen"))
-    all_keys = set().union(*key_sets.values())
+    if all_keys is None:
+        all_keys = set().union(*key_sets.values())
 
     for bk in (set(st_map) | set(tk_map) | set(m_map) | set(mt_map)) & all_keys:
         wins = tuple(wk for wk in _ROLLING_WINS if bk in key_sets[wk])
@@ -326,17 +328,23 @@ def enrich_bundle_with_recent_windows(
 
     live_sess_map = {str(s["conversation_id"]): s for tp in (tree_bundle.get("projects") or []) for s in (tp.get("sessions") or []) if s.get("conversation_id")}
     win_spec = _compute_rolling_windows(now_loc, DISPLAY_TZ)
+    all_slot_keys = set().union(*win_spec["slots"].values())
+    all_day_keys = set().union(*win_spec["days"].values())
     acc: dict[str, Any] = {k: {wk: {} for wk in _ROLLING_WINS} for k in ("mod", "sub", "sub_mods", "proj", "proj_mods")}
     for cid, cdata in conv_cache.items():
+        use_slots = bool(cdata.get("slot_1h_steps") or cdata.get("slot_1h_models") or cdata.get("slot_1h_model_tokens"))
+        ak = all_slot_keys if use_slots else all_day_keys
+        pfx = "slot_1h" if use_slots else "day"
+        if not any(m and not ak.isdisjoint(m) for m in (cdata.get(f"{pfx}_steps"), cdata.get(f"{pfx}_tokens"), cdata.get(f"{pfx}_models"), cdata.get(f"{pfx}_model_tokens"))):
+            continue
         meta = db_convs.get(cid, {})
         is_sub, role = bool(meta.get("is_subagent")), str(meta.get("agent_name") or "subagent")
         root_cid, pid, _, _ = resolve_session_project_identity(cid, db_convs, live_sess_map, projects_map)
-        use_slots = bool(cdata.get("slot_1h_steps") or cdata.get("slot_1h_models") or cdata.get("slot_1h_model_tokens"))
         _fold_conv_buckets(
             acc, cdata, use_slots=use_slots, key_sets=(win_spec["slots"] if use_slots else win_spec["days"]),
             is_sub=is_sub, role=role, root_cid=root_cid, pid=pid,
             parent_model_map=parent_model_map, main_mk=main_mk, main_switch_date=main_switch_date,
-            agent_target_map=agent_target_map, bg_dir=bg_dir,
+            agent_target_map=agent_target_map, bg_dir=bg_dir, all_keys=ak,
         )
     _fold_orphaned_and_ledger_recent(
         acc, db_convs=db_convs, conv_cache=conv_cache, ledger=ledger, full_live_cids=full_live_cids,

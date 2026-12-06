@@ -1,14 +1,14 @@
-const CACHE_NAME = "agy-nexus-v5.0.0";
+const CACHE_NAME = "agy-nexus-v5.1.0";
 const SHELL_ASSETS = [
   /* AGY_SW_ASSETS_START */
-  "/web/v9/dist/v9_studio_css.5977e228.min.css?v=5.0.0",
-  "/web/v9/dist/v9_auth_boot.15011f70.min.js?v=5.0.0",
-  "/web/v9/dist/v9_vendor.6e33bb74.min.js?v=5.0.0",
-  "/web/v9/dist/v9_gallery_tools.cc494492.min.js?v=5.0.0",
-  "/web/v9/dist/v9_studio_js.d34e02cd.min.js?v=5.0.0",
-  "/web/demo_snapshot.js?v=5.0.0",
-  "/web/gallery_page.css?v=5.0.0",
-  "/web/gallery_page.js?v=5.0.0",
+  "/web/v9/dist/v9_studio_css.36b5c8f0.min.css?v=5.1.0",
+  "/web/v9/dist/v9_auth_boot.30e153d8.min.js?v=5.1.0",
+  "/web/v9/dist/v9_vendor.6e33bb74.min.js?v=5.1.0",
+  "/web/v9/dist/v9_gallery_tools.cc494492.min.js?v=5.1.0",
+  "/web/v9/dist/v9_studio_js.0725ae50.min.js?v=5.1.0",
+  "/web/demo_snapshot.js?v=5.1.0",
+  "/web/gallery_page.css?v=5.1.0",
+  "/web/gallery_page.js?v=5.1.0",
   "/web/manifest.webmanifest",
   "/web/icon.svg",
   "/web/icon-192.png",
@@ -22,11 +22,11 @@ const SHELL_ASSETS = [
 ];
 const SHELL_NAMES = new Set([
   /* AGY_SW_NAMES_START */
-  "v9/dist/v9_studio_css.5977e228.min.css",
-  "v9/dist/v9_auth_boot.15011f70.min.js",
+  "v9/dist/v9_studio_css.36b5c8f0.min.css",
+  "v9/dist/v9_auth_boot.30e153d8.min.js",
   "v9/dist/v9_vendor.6e33bb74.min.js",
   "v9/dist/v9_gallery_tools.cc494492.min.js",
-  "v9/dist/v9_studio_js.d34e02cd.min.js",
+  "v9/dist/v9_studio_js.0725ae50.min.js",
   "demo_snapshot.js",
   "gallery_page.css",
   "gallery_page.js",
@@ -42,7 +42,12 @@ const SHELL_NAMES = new Set([
   /* AGY_SW_NAMES_END */
 ]);
 const IMMUTABLE_DIST_RE = /(?:^|\/)v9\/dist\/.+\.[0-9a-f]{8}\.min\.(?:js|css)$/i;
-const NETWORK_ONLY_HTML_PATHS = new Set(["/web", "/web/", "/web/index.html", "/web/v9", "/web/v9/", "/web/v9/index.html"]);
+const ALLOWED_LEASE_DURATIONS = new Set([1, 2, 4, 8, 12]);
+const NETWORK_ONLY_HTML_PATHS = new Set([
+  "/web", "/web/", "/web/index.html",
+  "/web/v9", "/web/v9/", "/web/v9/index.html",
+  "/web/approve", "/web/approve/", "/web/approve.html",
+]);
 
 function getAcceptHeader(req) {
   if (!req || !req.headers || typeof req.headers.get !== "function") return "";
@@ -140,10 +145,15 @@ function getWebBase() {
   return swPath.replace(/\/sw\.js$/, "") || "/web";
 }
 
+function resolveDefaultDuration(data) {
+  const raw = data && typeof data.default_duration_hours !== "boolean" ? Number(data.default_duration_hours) : NaN;
+  return ALLOWED_LEASE_DURATIONS.has(raw) ? raw : 4;
+}
+
 function resolveSafeTargetUrl(data) {
   const webBase = getWebBase();
   const reqId = data && data.request_id ? String(data.request_id) : "";
-  if (reqId) return webBase + "?lease_request=" + encodeURIComponent(reqId);
+  if (reqId) return webBase + "/approve?lease_request=" + encodeURIComponent(reqId);
   const raw = data && typeof data.url === "string" ? data.url.trim() : "";
   if (!raw) return webBase;
   try {
@@ -207,13 +217,29 @@ self.addEventListener("push", (event) => {
     data: payload.data || payload,
   };
   if (isLease) {
-    options.actions = [
-      { action: "approve_4h", title: "Approve 4h" },
-      { action: "deny", title: "Deny" },
-    ];
+    const dur = resolveDefaultDuration(data);
+    options.actions = data.standing === true
+      ? [{ action: "approve_standing", title: "Approve Standing" }, { action: "deny", title: "Deny" }]
+      : [{ action: "approve_" + dur + "h", title: "Approve (" + dur + "h)" }, { action: "deny", title: "Deny" }];
   }
   event.waitUntil(self.registration.showNotification(title, options));
 });
+
+function buildLeaseActionBody(action, data) {
+  if (action === "deny") return { action: "deny" };
+  if (action === "approve_standing") return { action: "approve", scope: "read_only", standing: true };
+  const m = /^approve_(\d+)h$/.exec(action);
+  if (!m && action !== "approve_default") return null;
+  const parsed = m ? Number(m[1]) : 0;
+  const dur = parsed > 0 ? parsed : resolveDefaultDuration(data);
+  const body = { action: "approve", duration_hours: dur };
+  if (data && data.standing === true) body.standing = false;
+  const rawRev = data && typeof data.default_revisit_seconds !== "boolean" && data.default_revisit_seconds !== "" && data.default_revisit_seconds != null
+    ? Number(data.default_revisit_seconds)
+    : NaN;
+  if (Number.isInteger(rawRev) && rawRev > 0) body.revisit_seconds = Math.min(rawRev, dur * 3600);
+  return body;
+}
 
 self.addEventListener("notificationclick", (event) => {
   event.notification.close();
@@ -222,14 +248,15 @@ self.addEventListener("notificationclick", (event) => {
   const data = (event.notification && event.notification.data && typeof event.notification.data === "object") ? event.notification.data : {};
   const targetUrl = resolveSafeTargetUrl(data);
   event.waitUntil((async () => {
-    if ((action === "approve_4h" || action === "deny") && data.request_id) {
+    const reqBody = data.request_id ? buildLeaseActionBody(action, data) : null;
+    if (reqBody) {
       let ok = false;
       try {
         const resp = await fetch(webBase + "/api/leases/requests/" + encodeURIComponent(data.request_id) + "/respond", {
           method: "POST",
           credentials: "include",
           headers: { "Content-Type": "application/json" },
-          body: JSON.stringify(action === "deny" ? { action: "deny" } : { action: "approve", duration_hours: 4 }),
+          body: JSON.stringify(reqBody),
         });
         ok = Boolean(resp && resp.ok);
       } catch (_e) {

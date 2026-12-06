@@ -5,11 +5,13 @@ agy_nexus.code_health — Package Version Tracking, <=500L Modular Hygiene & Pol
 
 from __future__ import annotations
 
+import copy
 import json
 from pathlib import Path
 import re
 import shutil
 import subprocess
+import threading
 import time
 from typing import Any
 import urllib.request
@@ -29,9 +31,13 @@ from .release_poller import (
 
 GITHUB_REPO = _POLLER_GITHUB_REPO
 
-_CACHE_SUMMARY: dict[str, Any] | None = None
-_CACHE_SUMMARY_TIME: float = 0.0
 _CACHE_TTL: float = 60.0
+BACKGROUND_HEALTH_TTL: float = 300.0
+_CACHE_LOCK = threading.Lock()
+_HEALTH_CACHE: dict[tuple[str, bool | None, str], tuple[float, dict[str, Any]]] = {}
+_REFRESH_IN_FLIGHT: set[tuple[str, bool | None, str]] = set()
+_LAST_OPT_OUT_BY_BG: dict[str, bool] = {}
+_CACHE_GEN: int = 0
 
 
 def _parse_semver(ver: str | None) -> tuple[int, ...]:
@@ -118,6 +124,53 @@ def _compute_behind_by(installed: str, remote: str | None) -> tuple[bool, int]:
     return True, 1
 
 
+def _resolve_bg_key(bg_dir: Path | None = None) -> str:
+    """Resolve effective background cache directory to a canonical string key."""
+    eff_bg = bg_dir if bg_dir is not None else AGY_BG_DIR
+    return str(Path(eff_bg).expanduser().resolve())
+
+
+def _make_health_cache_key(
+    bg_dir: Path | None = None,
+    opt_out: bool | None = None,
+) -> tuple[str, bool | None, str]:
+    """Build cache key from resolved bg_dir, opt_out, and source repo root."""
+    repo_root = resolve_source_repo_root(__file__)
+    root_key = str(repo_root.resolve()) if repo_root is not None else ""
+    opt_key = bool(opt_out) if opt_out is not None else None
+    return (_resolve_bg_key(bg_dir), opt_key, root_key)
+
+
+def invalidate_code_health_cache() -> None:
+    """Clear all cached code health summaries and reset opt-out tracking."""
+    global _CACHE_GEN
+    with _CACHE_LOCK:
+        _HEALTH_CACHE.clear()
+        _LAST_OPT_OUT_BY_BG.clear()
+        _CACHE_GEN += 1
+
+
+def _sync_opt_out_cache_state(
+    eff_bg: Path,
+    *,
+    opt_out: bool | None,
+    resolved_opt_out: bool,
+) -> None:
+    """Invalidate per-bg_dir health cache entries whenever opt_out state changes."""
+    global _CACHE_GEN
+    bg_key = _resolve_bg_key(eff_bg)
+    with _CACHE_LOCK:
+        prev = _LAST_OPT_OUT_BY_BG.get(bg_key)
+        changed = (prev is not None and prev != resolved_opt_out) or (
+            opt_out is not None and any(k[0] == bg_key and k[1] != bool(opt_out) for k in _HEALTH_CACHE)
+        )
+        if changed:
+            for k in [k for k in _HEALTH_CACHE if k[0] == bg_key]:
+                del _HEALTH_CACHE[k]
+            _CACHE_GEN += 1
+        _LAST_OPT_OUT_BY_BG[bg_key] = resolved_opt_out
+
+
 def get_github_version_info(
     force_refresh: bool = False,
     bg_dir: Path | None = None,
@@ -126,12 +179,8 @@ def get_github_version_info(
     """Retrieve latest GitHub release/contributor info with 6h conditional ETag caching and opt-out."""
     eff_bg = bg_dir if bg_dir is not None else AGY_BG_DIR
     repo_root = resolve_source_repo_root(__file__)
-    polled = poll_release_metadata(
-        bg_dir=eff_bg,
-        force_refresh=force_refresh,
-        opt_out=opt_out,
-        repo_root=repo_root,
-    )
+    polled = poll_release_metadata(bg_dir=eff_bg, force_refresh=force_refresh, opt_out=opt_out, repo_root=repo_root)
+    _sync_opt_out_cache_state(eff_bg, opt_out=opt_out, resolved_opt_out=bool(polled.get("opt_out", False)))
     remote_ver = polled.get("remote_version") or polled.get("latest_tag")
     update_available, behind_by = _compute_behind_by(__version__, remote_ver)
     latest_clean = str(remote_ver).strip().lstrip("vV") if remote_ver else None
@@ -237,39 +286,24 @@ def get_modular_hygiene_summary(pkg_dir: Path | None = None) -> dict[str, Any]:
             total_symbols += sym_count
             total_long_funcs += len(long_fns)
             modules.append({
-                "name": rel_name,
-                "file_name": src_file.name,
-                "dir_prefix": prefix,
-                "lines": line_count,
-                "symbols": sym_count,
-                "long_functions": len(long_fns),
-                "summary": ol.get("summary", ""),
-                "status": status,
-                "git_dirty": is_dirty,
-                "is_watchlist": is_watchlist,
+                "name": rel_name, "file_name": src_file.name, "dir_prefix": prefix,
+                "lines": line_count, "symbols": sym_count, "long_functions": len(long_fns),
+                "summary": ol.get("summary", ""), "status": status,
+                "git_dirty": is_dirty, "is_watchlist": is_watchlist,
             })
 
     modules.sort(key=lambda m: m["lines"], reverse=True)
     watchlist_items = [m for m in modules if m.get("is_watchlist")]
 
     return {
-        "target_lines": TARGET_FILE_LINES,
-        "ceiling_lines": HARD_MAX_FILE_LINES,
-        "total_modules": len(modules),
-        "compliant_500": compliant,
-        "warning_501_650": warning,
-        "violations_over_650": violations,
-        "compliant_300": compliant,
-        "warning_301_400": warning,
-        "violations_over_400": violations,
-        "ceiling_pass": violations == 0,
-        "total_lines": total_lines,
-        "total_symbols": total_symbols,
-        "long_functions_over_100": total_long_funcs,
-        "syntax_errors": syntax_errors,
-        "watchlist_and_exceptions": watchlist_items,
-        "watchlist_count": len(watchlist_items),
-        "modules": modules,
+        "target_lines": TARGET_FILE_LINES, "ceiling_lines": HARD_MAX_FILE_LINES,
+        "total_modules": len(modules), "compliant_500": compliant,
+        "warning_501_650": warning, "violations_over_650": violations,
+        "compliant_300": compliant, "warning_301_400": warning, "violations_over_400": violations,
+        "ceiling_pass": violations == 0, "total_lines": total_lines,
+        "total_symbols": total_symbols, "long_functions_over_100": total_long_funcs,
+        "syntax_errors": syntax_errors, "watchlist_and_exceptions": watchlist_items,
+        "watchlist_count": len(watchlist_items), "modules": modules,
     }
 
 
@@ -278,19 +312,16 @@ def get_polyglot_health_summary(pkg_dir: Path | None = None) -> dict[str, Any]:
     if pkg_dir is None:
         pkg_dir = Path(__file__).resolve().parent
     src_root = resolve_source_repo_root(__file__)
+    scanned_cnt = len(list(pkg_dir.glob("*.py"))) if pkg_dir.is_dir() else 0
     if src_root is None:
         hyg = get_modular_hygiene_summary(pkg_dir)
+        errs = hyg.get("syntax_errors") or {}
         return {
-            "clean": len(hyg.get("syntax_errors") or {}) == 0,
-            "indexed_files": hyg.get("total_modules", 0),
-            "scanned_files": len(list(pkg_dir.glob("*.py"))) if pkg_dir.is_dir() else 0,
-            "total_symbols": hyg.get("total_symbols", 0),
+            "clean": len(errs) == 0, "indexed_files": hyg.get("total_modules", 0),
+            "scanned_files": scanned_cnt, "total_symbols": hyg.get("total_symbols", 0),
             "long_functions_over_100": hyg.get("long_functions_over_100", 0),
-            "undefined_count": len(hyg.get("syntax_errors") or {}),
-            "undefined_names": len(hyg.get("syntax_errors") or {}),
-            "flagged_modules": len(hyg.get("syntax_errors") or {}),
-            "details": {k: [v] for k, v in (hyg.get("syntax_errors") or {}).items()},
-            "index_file": "",
+            "undefined_count": len(errs), "undefined_names": len(errs), "flagged_modules": len(errs),
+            "details": {k: [v] for k, v in errs.items()}, "index_file": "",
         }
     ref = refresh_polyglot_index(src_root, force=False)
     idx_doc = ref["index"]
@@ -298,16 +329,11 @@ def get_polyglot_health_summary(pkg_dir: Path | None = None) -> dict[str, Any]:
     syntax_errs = {k: [v["syntax_error"]] for k, v in files_map.items() if v.get("syntax_error")}
     long_fn_cnt = sum(len(v.get("long_functions") or []) for v in files_map.values())
     return {
-        "clean": len(syntax_errs) == 0,
-        "indexed_files": idx_doc.get("file_count", len(files_map)),
-        "scanned_files": len(list(pkg_dir.glob("*.py"))) if pkg_dir.is_dir() else 0,
-        "total_symbols": idx_doc.get("total_symbols", 0),
-        "long_functions_over_100": long_fn_cnt,
-        "undefined_count": len(syntax_errs),
-        "undefined_names": len(syntax_errs),
-        "flagged_modules": len(syntax_errs),
-        "details": syntax_errs,
-        "index_file": ref["stats"].get("index_file", ""),
+        "clean": len(syntax_errs) == 0, "indexed_files": idx_doc.get("file_count", len(files_map)),
+        "scanned_files": scanned_cnt, "total_symbols": idx_doc.get("total_symbols", 0),
+        "long_functions_over_100": long_fn_cnt, "undefined_count": len(syntax_errs),
+        "undefined_names": len(syntax_errs), "flagged_modules": len(syntax_errs),
+        "details": syntax_errs, "index_file": ref["stats"].get("index_file", ""),
     }
 
 
@@ -318,27 +344,20 @@ def get_local_lsp_summary() -> dict[str, Any]:
     config_exists = config_path.is_file()
     available = bool(serena_bin and config_exists)
     return {
-        "engine": "serena",
-        "available": available,
-        "binary_path": serena_bin,
-        "config_path": str(config_path) if config_exists else None,
-        "config_exists": config_exists,
+        "engine": "serena", "available": available, "binary_path": serena_bin,
+        "config_path": str(config_path) if config_exists else None, "config_exists": config_exists,
         "status": "ready" if available else ("missing_config" if serena_bin else "not_installed"),
     }
 
 
-def get_code_health_summary(
+def _compute_code_health_summary(
+    *,
     force_refresh: bool = False,
     bg_dir: Path | None = None,
     opt_out: bool | None = None,
 ) -> dict[str, Any]:
-    """Aggregate package health status with 60s in-memory caching."""
-    global _CACHE_SUMMARY, _CACHE_SUMMARY_TIME
+    """Compute uncached code health summary across version, hygiene, polyglot, and LSP."""
     now = time.time()
-    use_default_cache = bg_dir is None and opt_out is None
-    if not force_refresh and use_default_cache and _CACHE_SUMMARY is not None and (now - _CACHE_SUMMARY_TIME) < _CACHE_TTL:
-        return _CACHE_SUMMARY
-
     gh_info = get_github_version_info(force_refresh=force_refresh, bg_dir=bg_dir, opt_out=opt_out)
     remote_ver = gh_info.get("remote_version") or gh_info.get("latest_tag")
     version_comp = compare_versions(__version__, remote_ver)
@@ -362,7 +381,7 @@ def get_code_health_summary(
 
     mod_hyg = get_modular_hygiene_summary()
     poly_health = get_polyglot_health_summary()
-    summary = {
+    return {
         "version": version_comp,
         "modular_hygiene": mod_hyg,
         "polyglot_health": poly_health,
@@ -370,10 +389,99 @@ def get_code_health_summary(
         "local_lsp": get_local_lsp_summary(),
         "timestamp": now,
     }
-    if use_default_cache:
-        _CACHE_SUMMARY = summary
-        _CACHE_SUMMARY_TIME = now
-    return summary
+
+
+def _store_health_cache(
+    cache_key: tuple[str, bool | None, str],
+    summary: dict[str, Any],
+    *,
+    expected_gen: int | None = None,
+) -> None:
+    """Store a deepcopy of summary in _HEALTH_CACHE under _CACHE_LOCK."""
+    with _CACHE_LOCK:
+        if expected_gen is not None and _CACHE_GEN != expected_gen:
+            return
+        _HEALTH_CACHE[cache_key] = (time.time(), copy.deepcopy(summary))
+
+
+def get_code_health_summary(
+    force_refresh: bool = False,
+    bg_dir: Path | None = None,
+    opt_out: bool | None = None,
+) -> dict[str, Any]:
+    """Aggregate package health status with 60s thread-safe RAM caching."""
+    cache_key = _make_health_cache_key(bg_dir, opt_out)
+    if not force_refresh:
+        with _CACHE_LOCK:
+            entry = _HEALTH_CACHE.get(cache_key)
+            if entry is not None and (time.time() - entry[0]) < _CACHE_TTL:
+                return copy.deepcopy(entry[1])
+
+    summary = _compute_code_health_summary(force_refresh=force_refresh, bg_dir=bg_dir, opt_out=opt_out)
+    _store_health_cache(cache_key, summary)
+    return copy.deepcopy(summary)
+
+
+def refresh_code_health_async(
+    *,
+    bg_dir: Path | None = None,
+    opt_out: bool | None = None,
+    force_refresh: bool = False,
+) -> bool:
+    """Trigger a single-flight background thread refresh of _HEALTH_CACHE for the given key."""
+    cache_key = _make_health_cache_key(bg_dir, opt_out)
+    with _CACHE_LOCK:
+        if cache_key in _REFRESH_IN_FLIGHT:
+            return False
+        _REFRESH_IN_FLIGHT.add(cache_key)
+        start_gen = _CACHE_GEN
+
+    def _worker() -> None:
+        try:
+            summary = _compute_code_health_summary(force_refresh=force_refresh, bg_dir=bg_dir, opt_out=opt_out)
+            _store_health_cache(cache_key, summary, expected_gen=start_gen)
+        except Exception:
+            pass
+        finally:
+            with _CACHE_LOCK:
+                _REFRESH_IN_FLIGHT.discard(cache_key)
+
+    try:
+        thread = threading.Thread(target=_worker, name="agy-code-health-refresh", daemon=True)
+        thread.start()
+        return True
+    except Exception:
+        with _CACHE_LOCK:
+            _REFRESH_IN_FLIGHT.discard(cache_key)
+        return False
+
+
+def get_code_health_summary_cached(
+    *,
+    force_refresh: bool = False,
+    bg_dir: Path | None = None,
+    opt_out: bool | None = None,
+    max_stale_s: float = BACKGROUND_HEALTH_TTL,
+    allow_stale: bool = True,
+) -> dict[str, Any]:
+    """Return cached code health fast; refresh stale entries async in background when allow_stale=True."""
+    cache_key = _make_health_cache_key(bg_dir, opt_out)
+    if not force_refresh:
+        stale_entry: dict[str, Any] | None = None
+        with _CACHE_LOCK:
+            entry = _HEALTH_CACHE.get(cache_key)
+            if entry is not None:
+                if (time.time() - entry[0]) < max_stale_s:
+                    return copy.deepcopy(entry[1])
+                if allow_stale:
+                    stale_entry = copy.deepcopy(entry[1])
+        if stale_entry is not None:
+            refresh_code_health_async(bg_dir=bg_dir, opt_out=opt_out, force_refresh=False)
+            return stale_entry
+
+    summary = _compute_code_health_summary(force_refresh=force_refresh, bg_dir=bg_dir, opt_out=opt_out)
+    _store_health_cache(cache_key, summary)
+    return copy.deepcopy(summary)
 
 
 def build_code_health_summary(

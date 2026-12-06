@@ -13,10 +13,15 @@ from datetime import date, datetime
 import json
 from pathlib import Path
 import re
-import threading
 import time
 from typing import Any
 
+from agy_nexus.error_scan_cache import (
+    CACHE_VERSION,
+    _SCAN_CACHE_LOCK,
+    collect_transcript_events as _collect_cached_transcript_events,
+    flush_error_scan_cache,
+)
 from agy_nexus.model_pricing import classify_model_key, get_model_specs_map
 from agy_nexus.stream_drops import (
     CANCELED_CATEGORY,
@@ -38,8 +43,7 @@ ERROR_CATEGORIES: tuple[tuple[str, str], ...] = (
 )
 CATEGORY_KEYS: tuple[str, ...] = tuple(k for k, _ in ERROR_CATEGORIES)
 CATEGORY_LABELS: dict[str, str] = dict(ERROR_CATEGORIES)
-MAX_LOG_EVENTS, CACHE_VERSION = 5000, 2
-_SCAN_CACHE_LOCK = threading.Lock()
+MAX_LOG_EVENTS = 5000
 
 _CTX_RE = re.compile(r"(context\s+(?:window|limit|length)|maximum\s+context|too\s+many\s+tokens|token\s+limit|prompt\s+is\s+too\s+long|context_length_exceeded)", re.I)
 _429_RE = re.compile(r"(?:\b429\b|rate[_\s-]*limit|resource[_\s-]*exhausted|too\s+many\s+requests)", re.I)
@@ -190,58 +194,18 @@ def _scan_transcript_errors(t_path: Path, mtime: float, conv_id: str = "") -> li
     return events
 
 
-def _collect_transcript_events(brain_dir: Path, bg_dir: Path, conv_models: dict[str, str]) -> tuple[list[dict[str, Any]], set[str], set[str], set[str], set[str]]:
+def _collect_transcript_events(
+    brain_dir: Path, bg_dir: Path, conv_models: dict[str, str],
+    persist: bool = True, ram_events_cache: dict[str, Any] | None = None,
+    pre_statted: dict[str, tuple[float, int]] | None = None,
+) -> tuple[list[dict[str, Any]], set[str], set[str], set[str], set[str]]:
     """Load/update v2 transcript error cache and track per-conversation error/drop/stop flags."""
-    cache_path = bg_dir / "error_scan_cache.json"
-    out, ctx_cids, drop_cids, err_cids, stop_cids = [], set(), set(), set(), set()
-    with _SCAN_CACHE_LOCK, _lock_file(bg_dir / ".error_scan_cache.lock"):
-        cache: dict[str, Any] = {"cache_version": CACHE_VERSION, "conversations": {}}
-        if cache_path.is_file():
-            try:
-                loaded = json.loads(cache_path.read_text(encoding="utf-8", errors="replace"))
-                if isinstance(loaded, dict) and loaded.get("cache_version") == CACHE_VERSION:
-                    cache = loaded
-            except Exception:
-                pass
-        conv_cache: dict[str, Any] = cache.setdefault("conversations", {})
-        dirty = False
-        for entry in (brain_dir.iterdir() if brain_dir.is_dir() else ()):
-            if not entry.is_dir() or entry.name.startswith("."):
-                continue
-            t_path = entry / ".system_generated" / "logs" / "transcript.jsonl"
-            if not t_path.is_file():
-                continue
-            try:
-                st = t_path.stat()
-                mt, sz = round(st.st_mtime, 2), int(st.st_size)
-            except OSError:
-                continue
-            rec = conv_cache.get(entry.name)
-            if isinstance(rec, dict) and rec.get("mtime") == mt and rec.get("size") == sz and isinstance(rec.get("events"), list):
-                evs = rec["events"]
-            else:
-                evs = _scan_transcript_errors(t_path, mt, conv_id=entry.name)
-                conv_cache[entry.name] = {"mtime": mt, "size": sz, "events": evs}
-                dirty = True
-            fb_mk = conv_models.get(entry.name) or ""
-            for ev in evs:
-                cat = ev.get("category")
-                if cat == "context_token_limit":
-                    ctx_cids.add(entry.name)
-                elif cat == "timeout_stream_drop":
-                    drop_cids.add(entry.name)
-                if cat in CATEGORY_LABELS:
-                    err_cids.add(entry.name)
-                elif cat == CANCELED_CATEGORY and ev.get("sub_kind") == "stop_or_abort":
-                    stop_cids.add(entry.name)
-                out.append({**ev, "conv_id": ev.get("conv_id") or entry.name, "model_key": ev.get("model_key") or fb_mk})
-        if dirty:
-            try:
-                bg_dir.mkdir(parents=True, exist_ok=True)
-                _write_mode_600(cache_path, json.dumps(cache, separators=(",", ":")))
-            except Exception:
-                pass
-    return out, ctx_cids, drop_cids, err_cids, stop_cids
+    return _collect_cached_transcript_events(
+        brain_dir, bg_dir, conv_models, scan_fn=_scan_transcript_errors,
+        category_labels=CATEGORY_LABELS, canceled_category=CANCELED_CATEGORY,
+        persist=persist, ram_events_cache=ram_events_cache, pre_statted=pre_statted,
+        lock_fn=_lock_file, write_fn=_write_mode_600,
+    )
 
 
 def _collect_log_and_db_events(
@@ -310,10 +274,14 @@ def build_error_summary(
     *, brain_dir: Path, db_convs: dict[str, dict[str, Any]], quota_info: dict[str, Any] | None,
     bg_dir: Path, start_d: date, end_d: date, now_loc: datetime, total_calls: int,
     conv_models: dict[str, str] | None = None, tz: Any = None,
+    persist: bool = True, ram_events_cache: dict[str, Any] | None = None,
+    pre_statted: dict[str, tuple[float, int]] | None = None,
 ) -> dict[str, Any]:
     """Assemble five-category error summary, non-error canceled/interrupted counts, and stream-drop forensics."""
     eff_tz, now_ep, cmap = tz or DISPLAY_TZ, now_loc.timestamp(), conv_models or {}
-    t_evs, ctx_cids, drop_cids, err_cids, stop_cids = _collect_transcript_events(brain_dir, bg_dir, cmap)
+    t_evs, ctx_cids, drop_cids, err_cids, stop_cids = _collect_transcript_events(
+        brain_dir, bg_dir, cmap, persist=persist, ram_events_cache=ram_events_cache, pre_statted=pre_statted,
+    )
     all_evs = t_evs + _collect_log_and_db_events(bg_dir, db_convs, cmap, quota_info, ctx_cids, drop_cids, err_cids, stop_cids, end_d, now_ep)
     return aggregate_error_summary(
         all_evs, eff_tz=eff_tz, now_ep=now_ep, start_d=start_d, end_d=end_d, total_calls=total_calls,
@@ -325,12 +293,18 @@ def attach_error_summary(
     bundle: dict[str, Any], *, brain_dir: Path, db_convs: dict[str, dict[str, Any]],
     quota_info: dict[str, Any] | None, bg_dir: Path, start_d: date, end_d: date,
     now_loc: datetime, conv_cache: dict[str, dict[str, Any]] | None = None,
+    persist: bool = True, ram_events_cache: dict[str, Any] | None = None,
+    pre_statted: dict[str, tuple[float, int]] | None = None,
 ) -> None:
     """Attach error_summary onto stats bundle and error_count/error_rate_pct onto Model Workload rows."""
     cmap = {cid: str(cd.get("last_conv_model") or "") for cid, cd in (conv_cache or {}).items() if isinstance(cd, dict) and cd.get("last_conv_model")}
     tot_calls = int((bundle.get("kpis") or {}).get("window_steps") or 0)
     try:
-        err_sum = build_error_summary(brain_dir=brain_dir, db_convs=db_convs, quota_info=quota_info, bg_dir=bg_dir, start_d=start_d, end_d=end_d, now_loc=now_loc, total_calls=tot_calls, conv_models=cmap)
+        err_sum = build_error_summary(
+            brain_dir=brain_dir, db_convs=db_convs, quota_info=quota_info, bg_dir=bg_dir,
+            start_d=start_d, end_d=end_d, now_loc=now_loc, total_calls=tot_calls,
+            conv_models=cmap, persist=persist, ram_events_cache=ram_events_cache, pre_statted=pre_statted,
+        )
     except Exception:
         err_sum = empty_error_summary_payload(tot_calls, ERROR_CATEGORIES, CATEGORY_KEYS)
     bundle["error_summary"] = err_sum

@@ -32,6 +32,8 @@ MAX_SYMBOL_CHARS = 160
 
 _AREA_RE = re.compile(r"^[a-z0-9][a-z0-9-]{0,31}$")
 _PROSE_EXT_RE = re.compile(r"(?<![0-9])\.[A-Za-z][A-Za-z0-9]{0,15}\b|\.[0-9]*[A-Za-z][A-Za-z0-9]{0,15}\b")
+_PROSE_IPV4_RE = re.compile(r"(?<![A-Za-z0-9_./\\])(\d{1,3})\.(\d{1,3})\.(\d{1,3})\.(\d{1,3})(?:/(\d{1,2})|:(\d{1,5}))?(?![A-Za-z0-9_/\\]|\.[A-Za-z0-9_])")
+_PROSE_BENIGN_RE = re.compile(r"(?<![A-Za-z0-9_./\\])(?:[vV]?\d+(?:\.\d+){1,3}(?:(?:-[A-Za-z0-9-]+|[A-Za-z][A-Za-z0-9]*)(?:\.\d+)*)?(?:\+[A-Za-z0-9-]+(?:\.\d+)*)?|\d+\.\d+(?:[A-Za-z]{1,8}|%)?)(?![A-Za-z0-9_/\\]|\.[A-Za-z0-9_])")
 _REPO_COMMIT_RE = re.compile(r"^[A-Za-z0-9_.-]+@[0-9a-fA-F]{7,40}$")
 _PATH_SPAN_RE = re.compile(r"^[^#\s]+#L([1-9]\d*)(?:-L?([1-9]\d*))?$")
 _PLAIN_PATH_RE = re.compile(r"^[^#\s]+$")
@@ -107,6 +109,14 @@ def validate_affects(affects: Any) -> tuple[list[str] | None, dict[str, Any] | N
     return tokens, None
 
 
+def _strip_benign_prose_dotted_and_cidr(text: str) -> str:
+    """Mask ellipses, valid IPv4/CIDR/port, dotted versions, and decimal+unit tokens."""
+    def _mask_ip(m: re.Match[str]) -> str:
+        ok = all(int(m.group(i)) <= 255 for i in range(1, 5)) and (m.group(5) is None or int(m.group(5)) <= 32) and (m.group(6) is None or int(m.group(6)) <= 65535)
+        return " " if ok else m.group(0)
+    return _PROSE_BENIGN_RE.sub(" ", _PROSE_IPV4_RE.sub(_mask_ip, re.sub(r"\.{3,}", " ", text)))
+
+
 def validate_what_and_why(what_and_why: Any) -> tuple[str | None, dict[str, Any] | None]:
     """Validate required everyday-language prose without paths, .ext tokens, or fenced code."""
     if not isinstance(what_and_why, str): return None, schema_error("what_and_why", "what_and_why must be a non-empty string")
@@ -114,8 +124,9 @@ def validate_what_and_why(what_and_why: Any) -> tuple[str | None, dict[str, Any]
     if not clean: return None, schema_error("what_and_why", "what_and_why is required and cannot be empty")
     if len(clean) > MAX_PROSE_CHARS: return None, schema_error("what_and_why", f"what_and_why exceeds {MAX_PROSE_CHARS} characters ({len(clean)})")
     if "```" in clean or "~~~" in clean: return None, schema_error("what_and_why", "what_and_why must not contain fenced code blocks")
-    if "/" in clean or "\\" in clean: return None, schema_error("what_and_why", "what_and_why must use everyday prose without path or URL slashes")
-    ext_hit = _PROSE_EXT_RE.search(clean)
+    stripped = _strip_benign_prose_dotted_and_cidr(clean)
+    if "/" in stripped or "\\" in stripped: return None, schema_error("what_and_why", "what_and_why must use everyday prose without path or URL slashes")
+    ext_hit = _PROSE_EXT_RE.search(stripped)
     if ext_hit: return None, schema_error("what_and_why", f"what_and_why must not contain file/code token {ext_hit.group(0)!r}")
     return clean, None
 

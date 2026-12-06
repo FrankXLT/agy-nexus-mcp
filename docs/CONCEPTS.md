@@ -1,6 +1,6 @@
 # Use Cases & Core Concepts
 
-**AGY-Nexus MCP** (`v5.0.0`) is a remote observation gallery and quota-aware coordinator for **Antigravity IDE**. It lets you check live coding progress from **Google Gemini** on your phone or browser, balance weekly reasoning headroom across pools, offload bounded work and independent reviews onto metered API budget, and dispatch scoped waves without exposing a host shell to the internet.
+**AGY-Nexus MCP** (`v5.1.0`) is a remote observation gallery and quota-aware coordinator for **Antigravity IDE**. It lets you check live coding progress from **Google Gemini** on your phone or browser, balance weekly reasoning headroom across pools, offload bounded work and independent reviews onto metered API budget, and dispatch scoped waves without exposing a host shell to the internet.
 
 ---
 
@@ -11,7 +11,7 @@ Stepping away during a multi-minute build or refactor usually forces an uncomfor
 With **AGY-Nexus MCP**, remote check-ins stay strictly read-and-dispatch:
 
 1. **Inspect live status via Delta Read-In Slices**
-   - Query the **Nexus Server** (`15` bounded remote tools) to inspect the active session tree (`get_session_tree`), see which workspaces are actively running versus pinned or idle, and fetch **Delta Read-In Slices** keyed by `last_seen_step` and `git_tree_hash` with a 64-line Unicode terminal sanitizer (`ask_workspace_readonly`, `inspect_git_diff`).
+   - Query the **Nexus Server** (`15` bounded remote tools) to inspect the active session tree (`get_session_tree`), see which workspaces are actively running versus pinned or idle, and fetch **Delta Read-In Slices** keyed by `last_seen_step` and `git_tree_hash` with a 64-line Unicode terminal sanitizer (`ask_workspace_readonly`, `inspect_git_diff`), while **Overwatch Studio** delivers sub-second span switching across reporting periods.
    - Open 7-day signed screenshot galleries (`inspect_visual_artifacts`) with **Optional-Text Image Pins** (`#1`, `#2`, `#3` at `(x_pct, y_pct)`) directly from your phone without raw filesystem paths or open port forwarding.
 
 2. **Read the deterministic 4-line Data-Only Launch Card**
@@ -24,7 +24,7 @@ With **AGY-Nexus MCP**, remote check-ins stay strictly read-and-dispatch:
 
 3. **Gate every remote chat with a `1:1:1` lease**
    - Each Gemini conversation requests its own per-chat `nxl_` lease (`unlock_sessions`) scoped strictly to one home project and approved via a 4-character match code in **Overwatch Studio**.
-   - Read-only inspection uses `read_only`; staging a new wave requires `read_handoff`.
+   - A standing `read_only` lease (active until revoked) can coexist with a timed `read_write` / `read_handoff` fallback lease so routine mobile check-ins do not hit expiry interruptions while staging a new wave or running mutating tools stays time-bounded.
 
 4. **Receive push alerts from Unified Workspaces**
    - Rather than polling in a loop, rely on **Workspaces** `@gemini` notifications and push delivery.
@@ -102,7 +102,7 @@ Running two tasks in the same checkout—or letting one chat wander across multi
 - **Unified Workspaces Tab** — Standalone second tab in **Overwatch Studio** (`Analytics` and `Workspaces` only) folding cross-project **Project Notes**, `@gemini` requests, and **Handoff History** cleanly beside sessions, plans, batch uploads, and screenshot galleries.
 - **IDE Recommendation KPI Card** — Topbar-row KPI card displaying the active **`Use in IDE`** model and pool recommendation (`Gemini 4 Carbon · Gemini IDE Pool`) alongside the clickable 4-line **Data-Only Launch Card** popover (**Copy Prompt** and **Copy Launch Card**).
 - **Optional-Text Image Pin** — One-tap sequential numbered marker (`#1`, `#2`, `#3`) placed at `(x_pct, y_pct)` coordinates on any screenshot in **Workspaces** without forced text entry, with optional inline notes or companion markdown descriptions.
-- **Per-Chat Lease (`nxl_`)** — Mandatory per-conversation token scoped to one home project and `read_only` or `read_handoff`, approved via a 4-character match code in **Overwatch Studio** and automatically scrubbed from outbound tool results.
+- **Per-Chat Lease (`nxl_`)** — Mandatory per-conversation token scoped to one home project and `read_only` (standing or timed) or `read_write` / `read_handoff` (timed fallback), approved via a 4-character match code in **Overwatch Studio** and automatically scrubbed from outbound tool results.
 - **Two Doorways (`/mcp` vs `/praxis/`)** — Isolates the external **Nexus Server** (`/{PATH_SECRET}/mcp`, `15` bounded tools) from local **Praxis IDE Tools** (`/praxis/{PRAXIS_MCP_TOKEN}/mcp`, `13` AST, inbox, and API review tools returning `403` on non-private requests).
 - **Local Host Companion** — Loopback-only `:8098` service (`agy-host-bridge.service`) that polls `60s` quota telemetry, inspects git/worktree state, executes **Background API Runs**, and wakes IDE sessions.
 

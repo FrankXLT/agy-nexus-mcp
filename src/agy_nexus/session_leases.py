@@ -9,20 +9,20 @@ from pathlib import Path
 from typing import Any, Iterator
 
 import agy_nexus.config as cfg
+from agy_nexus.dual_leases import build_lease_record, check_lease_record_usable, mutate_lease_record, resolve_standing_fallback, sanitize_lease_summary
 from agy_nexus.handoff_queue_store import _parse_workspace_uris, _read_index_unlocked, _strip_ws_uri, canonicalize_handoff_id
 
 DEFAULT_LEASE_MAX_SECONDS = 14400
 DEFAULT_LEASE_REVISIT_SECONDS = 3600
-ALLOWED_LEASE_HOURS: tuple[int, ...] = (1, 4, 8, 12)
-ALLOWED_REVISIT_SECONDS: tuple[int, ...] = (900, 1800, 3600, 7200)  # 15m, 30m, 1h, 2h
-ALLOWED_LEASE_SCOPES: tuple[str, ...] = ("read_only", "read_handoff")
+ALLOWED_LEASE_HOURS: tuple[int, ...] = (1, 2, 4, 8, 12)
+ALLOWED_REVISIT_SECONDS: tuple[int, ...] = (900, 1800, 3600, 7200, 14400)  # 15m, 30m, 1h, 2h, 4h
+ALLOWED_LEASE_SCOPES: tuple[str, ...] = ("read_only", "read_write", "read_handoff")
 LEASES_FILENAME, LEASES_LOCK_FILENAME, MAX_CLOSED_LEASES = "session_leases.json", "session_leases.lock", 200
 
 
 class LeaseStoreError(RuntimeError):
     """Raised when session lease store files violate symlink or safety invariants."""
-    status = 500
-    code = "STORE_SYMLINK_REJECTED"
+    status, code = 500, "STORE_SYMLINK_REJECTED"
 
 
 def is_lease_token(token: str) -> bool:
@@ -70,8 +70,6 @@ def _normalize_defaults(raw: Any) -> dict[str, int]:
     """Normalize persisted global lease defaults to allowed duration/revisit values."""
     d = raw if isinstance(raw, dict) else {}
     mh, rs = d.get("max_duration_hours"), d.get("revisit_seconds")
-    if not isinstance(mh, bool) and isinstance(mh, int) and mh == 2: mh = 4
-    if not isinstance(rs, bool) and isinstance(rs, int) and rs == 14400: rs = 7200
     return {
         "max_duration_hours": int(mh) if not isinstance(mh, bool) and isinstance(mh, int) and mh in ALLOWED_LEASE_HOURS else 4,
         "revisit_seconds": int(rs) if not isinstance(rs, bool) and isinstance(rs, int) and rs in ALLOWED_REVISIT_SECONDS else DEFAULT_LEASE_REVISIT_SECONDS,
@@ -142,8 +140,10 @@ def set_lease_defaults(bg_dir: Path | str | None = None, *, max_duration_hours: 
 
 
 def _is_lease_active(rec: dict[str, Any], now_ts: float) -> bool:
-    """Return True if a stored lease record is unrevoked and within both max and revisit windows."""
-    return not rec.get("revoked") and now_ts < float(rec.get("expires_at") or 0.0) and now_ts < float(rec.get("revisit_expires_at") or 0.0)
+    """Return True if a stored lease record is unrevoked and active (standing or within windows)."""
+    if rec.get("revoked"): return False
+    if bool(rec.get("standing")): return True
+    return now_ts < float(rec.get("expires_at") or 0.0) and now_ts < float(rec.get("revisit_expires_at") or 0.0)
 
 
 def _prune_leases(leases: list[dict[str, Any]], now_ts: float) -> list[dict[str, Any]]:
@@ -155,70 +155,62 @@ def _prune_leases(leases: list[dict[str, Any]], now_ts: float) -> list[dict[str,
     return [*closed, *active]
 
 
-def _sanitize_lease(rec: dict[str, Any], now_ts: float) -> dict[str, Any]:
+def _sanitize_lease(rec: dict[str, Any], now_ts: float, *, fallback_from: dict[str, Any] | None = None, fallback_reason: str = "") -> dict[str, Any]:
     """Return non-secret lease summary (never exposes token_digest)."""
-    lid, sid = str(rec.get("lease_id") or ""), str(rec.get("session_id") or "")
-    exp, rev_exp = float(rec.get("expires_at") or 0.0), float(rec.get("revisit_expires_at") or 0.0)
-    revoked = bool(rec.get("revoked", False))
-    raw_sids = rec.get("session_ids")
-    sids = [str(x).strip() for x in raw_sids if str(x).strip()] if isinstance(raw_sids, list) else ([sid] if sid else [])
-    if sid and sid not in sids: sids.insert(0, sid)
-    sc = str(rec.get("scope") or "read_only").strip()
-    return {
-        "lease_id": lid, "token_prefix": str(rec.get("token_prefix") or ""),
-        "project_id": str(rec.get("project_id") or ""), "project_name": str(rec.get("project_name") or ""),
-        "session_id": sid, "short_session_id": str(rec.get("short_session_id") or sid[:8]), "session_ids": sids,
-        "scope": sc if sc in ALLOWED_LEASE_SCOPES else "read_only",
-        "chat_label": str(rec.get("chat_label") or (f"Chat {lid[-6:]}" if lid else "")),
-        "duration_hours": int(rec.get("duration_hours") or 4), "revisit_window_s": int(rec.get("revisit_window_s") or DEFAULT_LEASE_REVISIT_SECONDS),
-        "created_at": float(rec.get("created_at") or 0.0), "last_seen_at": float(rec.get("last_seen_at") or 0.0),
-        "expires_at": exp, "revisit_expires_at": rev_exp, "remaining_max_s": 0 if revoked else max(0, int(round(exp - now_ts))),
-        "remaining_revisit_s": 0 if revoked else max(0, int(round(rev_exp - now_ts))), "handoff_id": str(rec.get("handoff_id") or ""), "revoked": revoked,
-    }
+    return sanitize_lease_summary(rec, now_ts, fallback_from=fallback_from, fallback_reason=fallback_reason, default_revisit_s=DEFAULT_LEASE_REVISIT_SECONDS)
 
 
 def issue_session_lease(
-    bg_dir: Path | str | None = None, *, project_id: str, session_id: str, project_name: str = "",
+    bg_dir: Path | str | None = None, *, project_id: str, session_id: str = "", project_name: str = "",
     duration_hours: int | None = None, revisit_seconds: int | None = None, handoff_id: str = "",
-    scope: str = "read_only", chat_label: str = "", now: float | None = None,
+    scope: str = "read_only", chat_label: str = "", standing: bool = False, match_code: str = "", now: float | None = None,
 ) -> dict[str, Any]:
-    """Mint an isolated 1-chat-to-1-lease `(token : project_id : session_id)` record."""
-    pid, sid = str(project_id or "").strip(), str(session_id or "").strip()
-    if not pid or not sid: raise ValueError("Both project_id and session_id must be non-empty.")
+    """Mint an isolated 1-chat-to-1-lease `(token : project_id : session_id)` or standing per-product record."""
+    pid, sid, is_standing = str(project_id or "").strip(), str(session_id or "").strip(), bool(standing)
+    if not pid or (not is_standing and not sid): raise ValueError("Both project_id and session_id must be non-empty.")
     sc = scope.strip() if isinstance(scope, str) else ""
-    if sc not in ALLOWED_LEASE_SCOPES: raise ValueError(f"scope must be one of {ALLOWED_LEASE_SCOPES}, got {scope!r}.")
-    dur_h_arg = _parse_allowed_int(duration_hours, ALLOWED_LEASE_HOURS, "duration_hours") if duration_hours is not None else None
-    rev_arg = _parse_allowed_int(revisit_seconds, ALLOWED_REVISIT_SECONDS, "revisit_seconds") if revisit_seconds is not None else None
-    now_ts, raw_token, lease_id = float(now) if now is not None else time.time(), f"nxl_{secrets.token_urlsafe(24)}", f"lease-{secrets.token_hex(6)}"
-    clean_label = re.sub(r"[\r\n\t]+", " ", str(chat_label or "")).strip()[:80].strip() or f"Chat {lease_id[-6:]}"
+    if not is_standing and sc not in ALLOWED_LEASE_SCOPES:
+        raise ValueError(f"scope must be one of {ALLOWED_LEASE_SCOPES}, got {scope!r}.")
+    dur_h_arg = None if is_standing or duration_hours is None else _parse_allowed_int(duration_hours, ALLOWED_LEASE_HOURS, "duration_hours")
+    rev_arg = None if is_standing or revisit_seconds is None else _parse_allowed_int(revisit_seconds, ALLOWED_REVISIT_SECONDS, "revisit_seconds")
+    now_ts = float(now) if now is not None else time.time()
     with _locked_leases(bg_dir, write=True) as (doc, _, state):
         defaults = _normalize_defaults(doc.get("defaults"))
-        dur_h = dur_h_arg if dur_h_arg is not None else defaults["max_duration_hours"]
-        max_duration_s = dur_h * 3600
-        revisit_w = max(60, min(max_duration_s, rev_arg if rev_arg is not None else defaults["revisit_seconds"]))
-        expires_at = now_ts + max_duration_s
-        record: dict[str, Any] = {
-            "lease_id": lease_id, "token_digest": hashlib.sha256(raw_token.encode("utf-8")).hexdigest(), "token_prefix": f"{raw_token[:10]}...",
-            "project_id": pid, "project_name": str(project_name or "").strip(), "session_id": sid, "short_session_id": sid[:8],
-            "session_ids": [sid], "scope": sc, "chat_label": clean_label,
-            "duration_hours": dur_h, "max_duration_s": max_duration_s, "revisit_window_s": revisit_w, "handoff_id": str(handoff_id or "").strip(),
-            "created_at": now_ts, "last_seen_at": now_ts, "expires_at": expires_at,
-            "revisit_expires_at": min(expires_at, now_ts + revisit_w), "revoked": False, "revoked_at": None, "revoked_reason": "",
-        }
+        dur_h = 0 if is_standing else (dur_h_arg if dur_h_arg is not None else defaults["max_duration_hours"])
+        revisit_w = 0 if is_standing else (rev_arg if rev_arg is not None else defaults["revisit_seconds"])
+        raw_token, record = build_lease_record(
+            project_id=pid, session_id=sid, project_name=project_name, scope="read_only" if is_standing else sc,
+            chat_label=chat_label, handoff_id=handoff_id, standing=is_standing, dur_h=dur_h, revisit_w=revisit_w, now_ts=now_ts, match_code=match_code,
+        )
         doc["leases"], state["save"] = _prune_leases([*doc["leases"], record], now_ts), True
     return {"ok": True, "token": raw_token, "lease": _sanitize_lease(record, now_ts)}
 
 
+def update_session_lease(
+    bg_dir: Path | str | None, lease_id: str, *, duration_hours: int | None = None,
+    revisit_seconds: int | None = None, scope: str | None = None, standing: bool | None = None, now: float | None = None,
+) -> dict[str, Any]:
+    """Update an active lease's duration, revisit window, scope, or standing mode under flock."""
+    lid = str(lease_id or "").strip()
+    if not lid: return {"ok": False, "code": "LEASE_NOT_FOUND", "error": "lease_id is required."}
+    dur_arg = None if duration_hours is None else _parse_allowed_int(duration_hours, ALLOWED_LEASE_HOURS, "duration_hours")
+    rev_arg = None if revisit_seconds is None else _parse_allowed_int(revisit_seconds, ALLOWED_REVISIT_SECONDS, "revisit_seconds")
+    sc_arg = (scope.strip() if isinstance(scope, str) else "") if scope is not None else None
+    if sc_arg is not None and sc_arg not in ALLOWED_LEASE_SCOPES: raise ValueError(f"scope must be one of {ALLOWED_LEASE_SCOPES}, got {scope!r}.")
+    if standing is not None and not isinstance(standing, bool): raise ValueError("standing must be a boolean.")
+    now_ts = float(now) if now is not None else time.time()
+    with _locked_leases(bg_dir, write=True) as (doc, _, state):
+        rec = next((r for r in doc["leases"] if str(r.get("lease_id") or "") == lid), None)
+        if rec is None: return {"ok": False, "code": "LEASE_NOT_FOUND", "lease_id": lid, "error": f"Lease '{lid}' not found."}
+        if (err := mutate_lease_record(rec, now_ts, duration_hours=dur_arg, revisit_seconds=rev_arg, scope=sc_arg, standing=standing, defaults=_normalize_defaults(doc.get("defaults")), allowed_hours=ALLOWED_LEASE_HOURS, allowed_revisit_s=ALLOWED_REVISIT_SECONDS)):
+            return err
+        state["save"] = True
+        return {"ok": True, "lease": _sanitize_lease(rec, now_ts)}
+
+
 def _check_lease_usable(rec: dict[str, Any] | None, now_ts: float, required_scope: str = "") -> dict[str, Any] | None:
     """Return error dict if lease record is missing, revoked, expired, or lacks `required_scope`."""
-    if rec is None: return {"ok": False, "code": "LEASE_NOT_FOUND", "error": "Session lease token not recognized."}
-    if rec.get("revoked"): return {"ok": False, "code": "LEASE_REVOKED", "error": "Session lease has been revoked."}
-    if not (now_ts < float(rec.get("expires_at") or 0.0)): return {"ok": False, "code": "LEASE_EXPIRED", "error": "Session lease maximum duration expired."}
-    if not (now_ts < float(rec.get("revisit_expires_at") or 0.0)): return {"ok": False, "code": "LEASE_REVISIT_EXPIRED", "error": "Session lease revisit window expired."}
-    req_sc, lease_sc = str(required_scope or "").strip(), str(rec.get("scope") or "read_only").strip()
-    if req_sc and ((req_sc == "read_handoff" and lease_sc != "read_handoff") or (req_sc != "read_only" and lease_sc != req_sc)):
-        return {"ok": False, "code": "LEASE_SCOPE_DENIED", "error": f"Lease scope '{lease_sc}' does not satisfy required scope '{req_sc}'."}
-    return None
+    return check_lease_record_usable(rec, now_ts, required_scope)
 
 
 def append_handoff_session_id(bg_dir: Path | str | None, lease_id: str, new_session_id: str, *, now: float | None = None) -> dict[str, Any]:
@@ -237,7 +229,7 @@ def append_handoff_session_id(bg_dir: Path | str | None, lease_id: str, new_sess
 
 def validate_scoped_lease(
     bg_dir: Path | str | None, raw_token: str, *, target_project_id: str = "", target_session_id: str = "",
-    require_session: bool = True, required_scope: str = "", now: float | None = None, touch: bool = True,
+    require_session: bool = True, required_scope: str = "", now: float | None = None, touch: bool = True, allow_standing_fallback: bool = True,
 ) -> dict[str, Any]:
     """Validate `raw_token` against bound project, session_ids, and scope; optionally refresh revisit window."""
     tok = raw_token.strip() if isinstance(raw_token, str) else ""
@@ -245,23 +237,35 @@ def validate_scoped_lease(
     t_pid, t_sid = str(target_project_id or "").strip(), str(target_session_id or "").strip()
     if require_session and (not t_pid or not t_sid): return {"ok": False, "code": "LEASE_SCOPE_MISMATCH", "error": "Both target_project_id and target_session_id are required."}
     cand_digest, now_ts = hashlib.sha256(tok.encode("utf-8")).hexdigest(), float(now) if now is not None else time.time()
+    req_sc = str(required_scope or "").strip()
     with _locked_leases(bg_dir, write=touch) as (doc, _, state):
         matched = next((rec for rec in reversed(doc["leases"]) if hmac.compare_digest(str(rec.get("token_digest") or ""), cand_digest)), None)
-        if (err := _check_lease_usable(matched, now_ts, required_scope)): return err
+        if (err := _check_lease_usable(matched, now_ts, req_sc)):
+            fb_res, fb_saved = resolve_standing_fallback(doc["leases"], matched, err, now_ts, target_project_id=t_pid, required_scope=req_sc, touch=touch, allow_standing_fallback=allow_standing_fallback)
+            if fb_res is not None:
+                if fb_saved: state["save"] = True
+                return fb_res
+            return err
         assert matched is not None
+        is_standing = bool(matched.get("standing"))
         bound_pid, bound_sid = str(matched.get("project_id") or "").strip(), str(matched.get("session_id") or "").strip()
         bound_sids = {bound_sid, *(str(s).strip() for s in (matched.get("session_ids") or []) if str(s).strip())} - {""}
         if t_pid and t_pid != bound_pid: return {"ok": False, "code": "LEASE_SCOPE_MISMATCH", "error": f"Lease bound to project={bound_pid!r}, not project={t_pid!r}."}
-        if require_session and t_sid not in bound_sids: return {"ok": False, "code": "LEASE_SCOPE_MISMATCH", "error": f"Lease bound to project={bound_pid!r} session={bound_sid[:8]!r}, not project={t_pid!r} session={t_sid[:8]!r}."}
+        if require_session and not (is_standing and t_pid == bound_pid) and t_sid not in bound_sids:
+            return {"ok": False, "code": "LEASE_SCOPE_MISMATCH", "error": f"Lease bound to project={bound_pid!r} session={bound_sid[:8]!r}, not project={t_pid!r} session={t_sid[:8]!r}."}
         if touch:
-            revisit_w = int(matched.get("revisit_window_s") or DEFAULT_LEASE_REVISIT_SECONDS)
-            matched["last_seen_at"], matched["revisit_expires_at"], state["save"] = now_ts, min(float(matched.get("expires_at") or 0.0), now_ts + revisit_w), True
+            matched["last_seen_at"], state["save"] = now_ts, True
+            if not is_standing:
+                revisit_w = int(matched.get("revisit_window_s") or DEFAULT_LEASE_REVISIT_SECONDS)
+                matched["revisit_expires_at"] = min(float(matched.get("expires_at") or 0.0), now_ts + revisit_w)
         return {"ok": True, "lease": _sanitize_lease(matched, now_ts)}
 
 
-def validate_lease_token_only(bg_dir: Path | str | None, raw_token: str, *, required_scope: str = "", now: float | None = None, touch: bool = True) -> dict[str, Any]:
+def validate_lease_token_only(
+    bg_dir: Path | str | None, raw_token: str, *, required_scope: str = "", now: float | None = None, touch: bool = True, allow_standing_fallback: bool = True,
+) -> dict[str, Any]:
     """Validate `raw_token` by digest/windows/scope without requiring a target session ID."""
-    return validate_scoped_lease(bg_dir, raw_token, target_project_id="", target_session_id="", require_session=False, required_scope=required_scope, now=now, touch=touch)
+    return validate_scoped_lease(bg_dir, raw_token, target_project_id="", target_session_id="", require_session=False, required_scope=required_scope, now=now, touch=touch, allow_standing_fallback=allow_standing_fallback)
 
 
 def list_active_leases(bg_dir: Path | str | None = None, *, now: float | None = None) -> list[dict[str, Any]]:
@@ -468,7 +472,8 @@ def _ws_matches(ws_hint: str, known_paths: list[str]) -> bool:
 
 
 def authorize_scoped_session_access(
-    raw_token: str, *, conv_id: str, workspace_hint: str = "", bg_dir: Path | str | None = None, required_scope: str = "", touch: bool = True,
+    raw_token: str, *, conv_id: str, workspace_hint: str = "", bg_dir: Path | str | None = None,
+    required_scope: str = "", touch: bool = True, allow_standing_fallback: bool = True,
 ) -> tuple[bool, str | None, dict[str, Any] | None]:
     """Authorize `raw_token` against `conv_id`'s canonical project and optional `workspace_hint`."""
     from agy_nexus.sessions import _load_projects_map, resolve_canonical_project_for_workspace
@@ -488,6 +493,6 @@ def authorize_scoped_session_access(
         if hint_pid and hint_pid != conv_pid: return False, lease_error_json("LEASE_SCOPE_MISMATCH", f"Workspace hint resolves to project {hint_pid!r}, expected {conv_pid!r}."), None
         proj_paths = [str(pr) for p in (_load_projects_map().get(conv_pid, {}).get("workspace_paths") or []) if (pr := _safe_resolve(str(p))) and pr not in umbrella_roots]
         if not _ws_matches(str(hint_res), [conv_ws, *conv_uris, *proj_paths]): return False, lease_error_json("LEASE_SCOPE_MISMATCH", f"Workspace hint {ws_hint_clean!r} does not match project {conv_pid!r}."), None
-    res = validate_scoped_lease(bg_dir, tok, target_project_id=conv_pid, target_session_id=cid, required_scope=required_scope, touch=touch)
+    res = validate_scoped_lease(bg_dir, tok, target_project_id=conv_pid, target_session_id=cid, required_scope=required_scope, touch=touch, allow_standing_fallback=allow_standing_fallback)
     if not res.get("ok"): return False, lease_error_json(str(res.get("code") or "LEASE_DENIED"), str(res.get("error") or "Lease denied.")), None
     return True, None, res.get("lease")

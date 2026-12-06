@@ -1,10 +1,10 @@
-# Antigravity Nexus (`v5.0.0`)
+# Antigravity Nexus (`v5.1.0`)
 
 <!-- mcp-name: io.github.FrankXLT/agy-nexus-mcp -->
 
 **AGY-Nexus MCP & Overwatch Studio** — a calm, lease-gated remote observation and handoff bridge between **Google Gemini**, **Overwatch Studio**, and your local **Antigravity IDE**.
 
-[![CI Verification](https://github.com/FrankXLT/agy-nexus-mcp/actions/workflows/ci.yml/badge.svg)](https://github.com/FrankXLT/agy-nexus-mcp/actions/workflows/ci.yml) [![GHCR & MCP Registry](https://img.shields.io/badge/GHCR%20%26%20MCP%20Registry-v5.0.0-blue?logo=docker)](https://github.com/FrankXLT/agy-nexus-mcp/pkgs/container/agy-nexus-mcp) [![License: AGPL-3.0](https://img.shields.io/badge/License-AGPL--3.0-blue.svg)](LICENSE)
+[![CI Verification](https://github.com/FrankXLT/agy-nexus-mcp/actions/workflows/ci.yml/badge.svg)](https://github.com/FrankXLT/agy-nexus-mcp/actions/workflows/ci.yml) [![GHCR & MCP Registry](https://img.shields.io/badge/GHCR%20%26%20MCP%20Registry-v5.1.0-blue?logo=docker)](https://github.com/FrankXLT/agy-nexus-mcp/pkgs/container/agy-nexus-mcp) [![License: AGPL-3.0](https://img.shields.io/badge/License-AGPL--3.0-blue.svg)](LICENSE)
 [![Sponsor: Token Tip Jar](https://img.shields.io/badge/Sponsor-Token%20Tip%20Jar-ea4aaa?logo=githubsponsors)](https://github.com/sponsors/FrankXLT) [![Live Hub: Overview · Demo · Docs](https://img.shields.io/badge/Live%20Hub-Overview%20%C2%B7%20Demo%20%C2%B7%20Docs-2563EB.svg)](https://projects.oaworkbench.org/agy-nexus-mcp/)
 
 ---
@@ -22,8 +22,8 @@ At the same time, letting a single conversation write code, run tests, and revie
 ## Four Core Design Principles
 
 1. **Two Doorways** — Remote Gemini clients enter through the scoped **Nexus Server** (`/<secret>/mcp`), strictly isolated from the private LAN/loopback **Praxis IDE** doorway (`/praxis/<token>/mcp`), which rejects reverse-proxy headers, browser `Origin` headers, public hosts, and non-private IPs with `403`.
-2. **Per-Chat Leases (`nxl_`)** — Zero-password MCP access. Every remote chat obtains its own scoped `nxl_` `lease_token` (`read_only` or `read_handoff`) via a 4-character approval code in **Overwatch Studio**, paired with WebAuthn Passkeys and approved-IP-only recovery for the `/web` app.
-3. **Dual-Pool Headroom (`5h` + `7d`)** — A 60-second Host Quota Poller and 400-day runway ledger track `5-Hour` and `7-Day` capacity across **Gemini IDE Pool**, **Partner IDE Pool**, and synced **Gemini API Budget**, offloading single-shot reviews, **Background API Run** jobs, and visual audits so interactive slots stay open.
+2. **Per-Chat Leases (`nxl_`)** — Zero-password MCP access. Every remote chat obtains coexisting standing `read_only` plus timed `read_write` / `read_handoff` `nxl_` `lease_token` credentials (with clean `read_only` fallback on timed expiry and fail-closed `LEASE_REVOKED` on revocation) via a 4-character approval code in **Overwatch Studio**, paired with WebAuthn Passkeys and approved-IP-only recovery for the `/web` app.
+3. **Dual-Pool Headroom (`5h` + `7d`) & Sub-100ms Telemetry** — A 60-second Host Quota Poller and 400-day runway ledger track `5-Hour` and `7-Day` capacity across **Gemini IDE Pool**, **Partner IDE Pool**, and synced **Gemini API Budget**, while a two-layer in-memory RAM fleet index and stale-while-revalidate (`SWR`) cache deliver sub-100ms span/project slicing with a `< 2ms` live quota overlay—offloading single-shot reviews, **Background API Run** jobs, and visual audits so interactive slots stay open.
 4. **Single-Lane Hygiene (`1:1:1`)** — Each lease binds one client chat, one target repository, and one active conversation in a dedicated `1:1:1` lane, pairing bounded `<repo-slug>-NN` **Waves** (`allow_chained_publish=False` stage-and-preview default), **Clean-Seam Rollover** hints, and **`Use in IDE`** Launch Cards.
 
 ---
@@ -51,7 +51,7 @@ Explore the interactive **Overwatch Studio** demo on the Open Agentic Workbench 
 Run the public OCI container over zero-stdout `--stdio` for VS Code, Claude Code, Copilot CLI, or MCP Inspector:
 
 ```bash
-docker run -i --rm ghcr.io/frankxlt/agy-nexus-mcp:5.0.0 --stdio
+docker run -i --rm ghcr.io/frankxlt/agy-nexus-mcp:5.1.0 --stdio
 ```
 
 Register the server in any `--stdio` MCP client configuration:
@@ -61,7 +61,7 @@ Register the server in any `--stdio` MCP client configuration:
   "mcpServers": {
     "agy-nexus-mcp": {
       "command": "docker",
-      "args": ["run", "-i", "--rm", "ghcr.io/frankxlt/agy-nexus-mcp:5.0.0", "--stdio"]
+      "args": ["run", "-i", "--rm", "ghcr.io/frankxlt/agy-nexus-mcp:5.1.0", "--stdio"]
     }
   }
 }
@@ -93,7 +93,7 @@ Start with Layer 1 to get running in minutes, or jump directly to workflows, arc
 | **Layer 3 · Architecture** | [06 · System Architecture & Security](docs/ARCHITECTURE.md) | Two-Doorway isolation, Passkeys, approved-IP recovery, and `< 20 KB` wire compaction. |
 | **Layer 4 · Reference** | [07 · Deployment & Reverse Proxy](docs/DEPLOYMENT.md) | Docker Compose, `:8098` Host Companion, reverse proxy headers, and verification. |
 | **Layer 4 · Reference** | [08 · Tools, Roles & Price Book](docs/REFERENCE.md) | Full `28`-tool inventory, environment variables, ports, and `13` synced helper roles. |
-| **Layer 4 · Reference** | [09 · Changelog](CHANGELOG.md) | Release milestones and upgrade notes through `v5.0.0`. |
+| **Layer 4 · Reference** | [09 · Changelog](CHANGELOG.md) | Release milestones and upgrade notes through `v5.1.0`. |
 
 ---
 

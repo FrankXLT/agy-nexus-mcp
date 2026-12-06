@@ -409,7 +409,7 @@ def _get_selected_session_quick_status(target_conv_id: str = "") -> dict[str, An
                     "SELECT conversation_id, title, workspace_uris FROM conversation_summaries WHERE (status = 'CASCADE_RUN_STATUS_RUNNING' OR not_fully_idle = 1) AND (parent_conversation_id IS NULL OR parent_conversation_id = '') LIMIT 20"
                 ).fetchall()
                 for r_cid, r_title, r_uris in run_rows:
-                    if str(r_cid) != conv_id and ws_path in str(r_uris or ""):
+                    if str(r_cid) != conv_id and ws_path in str(r_uris or "") and not is_session_retired(str(r_cid), AGY_BRAIN_DIR):
                         other_running.append({"conversation_id": str(r_cid), "title": str(r_title or "")})
             con.close()
         except Exception:

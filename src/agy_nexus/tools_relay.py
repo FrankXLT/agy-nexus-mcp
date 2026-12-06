@@ -109,12 +109,21 @@ def _safe_relay_call(fn: Any, *args: Any, **kwargs: Any) -> dict[str, Any]:
         return {"ok": False, "status": "RELAY_STORE_ERROR", "error": "Relay storage temporarily unavailable."}
 
 
-def _authorize_relay_call(caller_project: str, lease_token: str, spoken_passphrase: str) -> str | None:
-    """Enforce active nxl_ lease and non-empty matching caller_project (fail closed)."""
+def _authorize_relay_call(
+    caller_project: str,
+    lease_token: str,
+    spoken_passphrase: str,
+    *,
+    required_scope: str = "read_only",
+    allow_standing_fallback: bool = True,
+) -> str | None:
+    """Enforce active nxl_ lease with required_scope and non-empty matching caller_project (fail closed)."""
     ok_lease, err_json, _ = require_mcp_lease(
         lease_token=lease_token,
         spoken_passphrase=spoken_passphrase,
         caller_project=caller_project,
+        required_scope=required_scope,
+        allow_standing_fallback=allow_standing_fallback,
     )
     if not ok_lease and err_json:
         return err_json
@@ -143,7 +152,13 @@ def list_relay_headers(
     spoken_passphrase: str = "",
 ) -> str:
     """List scoped relay headers and project strip."""
-    if auth_err := _authorize_relay_call(caller_project, lease_token, spoken_passphrase):
+    if auth_err := _authorize_relay_call(
+        caller_project,
+        lease_token,
+        spoken_passphrase,
+        required_scope="read_only",
+        allow_standing_fallback=True,
+    ):
         return auth_err
     res = _safe_relay_call(
         relay_store.list_relay_headers,
@@ -177,7 +192,13 @@ def read_relay_messages(
     spoken_passphrase: str = "",
 ) -> str:
     """Read relay messages and mark unseen read."""
-    if auth_err := _authorize_relay_call(caller_project, lease_token, spoken_passphrase):
+    if auth_err := _authorize_relay_call(
+        caller_project,
+        lease_token,
+        spoken_passphrase,
+        required_scope="read_only",
+        allow_standing_fallback=True,
+    ):
         return auth_err
     res = _safe_relay_call(relay_store.read_relay_messages, caller_project=caller_project, ids=ids, max_bytes=WIRE_ESCAPED_CAP_BYTES - 800)
     if res.get("ok"):
@@ -197,7 +218,13 @@ def mark_relay_status(
     spoken_passphrase: str = "",
 ) -> str:
     """Update relay message receipt status."""
-    if auth_err := _authorize_relay_call(caller_project, lease_token, spoken_passphrase):
+    if auth_err := _authorize_relay_call(
+        caller_project,
+        lease_token,
+        spoken_passphrase,
+        required_scope="mutating_timed",
+        allow_standing_fallback=False,
+    ):
         return auth_err
     res = _safe_relay_call(
         relay_store.mark_relay_status,
@@ -233,7 +260,13 @@ def post_relay_message(
     spoken_passphrase: str = "",
 ) -> str:
     """Post, supersede, or retract a relay note."""
-    if auth_err := _authorize_relay_call(caller_project, lease_token, spoken_passphrase):
+    if auth_err := _authorize_relay_call(
+        caller_project,
+        lease_token,
+        spoken_passphrase,
+        required_scope="mutating_timed",
+        allow_standing_fallback=False,
+    ):
         return auth_err
     eff_affects: list[str] | str | None = (
         list(affects) if isinstance(affects, (list, tuple)) else (affects if isinstance(affects, str) and affects.strip() else None)

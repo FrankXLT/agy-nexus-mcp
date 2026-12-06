@@ -8,7 +8,7 @@ from typing import Any, Callable, Mapping
 
 import anyio
 
-from agy_nexus import lease_requests, relay_bus, web_push, webhook_notifier
+from agy_nexus import lease_requests, relay_bus, session_leases, web_push, webhook_notifier
 from agy_nexus.lease_requests import LeaseStoreError
 from agy_nexus.recovery_auth import verify_recovery_password
 from agy_nexus.relay_bus import RelayBusError
@@ -129,7 +129,12 @@ def _subscribe_sync(sub: Any, user_agent: str, label: str) -> dict[str, Any]:
 
 def _load_sse_snapshot() -> dict[str, Any]:
     """Load initial SSE snapshot frame payload."""
-    return {"frame_v": 1, "notices": relay_bus.list_notices(limit=40), "pending_lease_requests": lease_requests.list_pending_lease_requests()}
+    return {
+        "frame_v": 1,
+        "notices": relay_bus.list_notices(limit=40),
+        "pending_lease_requests": lease_requests.list_pending_lease_requests(),
+        "lease_defaults": session_leases.get_lease_defaults(),
+    }
 
 
 def _extract_raw_qs(scope: Mapping[str, Any] | None, raw_qs: str) -> str:
@@ -284,7 +289,8 @@ async def _handle_lease_requests_routes(api_path: str, method: str, receive: Any
         if method not in ("GET", "HEAD"):
             return await _reject_method(send, ("GET", "HEAD"), method=method)
         reqs = await anyio.to_thread.run_sync(lease_requests.list_pending_lease_requests)
-        await _send_json(send, 200, {"ok": True, "requests": reqs}, method=method)
+        defs = await anyio.to_thread.run_sync(session_leases.get_lease_defaults)
+        await _send_json(send, 200, {"ok": True, "requests": reqs, "lease_defaults": defs}, method=method)
         return True
     prefix, suffix = "/web/api/leases/requests/", "/respond"
     if api_path.startswith(prefix) and api_path.endswith(suffix):
@@ -295,11 +301,15 @@ async def _handle_lease_requests_routes(api_path: str, method: str, receive: Any
             return True
         req_id, action, dur = urllib.parse.unquote(raw_req_id), str(body.get("action") or ""), body.get("duration_hours")
         req_scope, revisit_s = body.get("scope"), body.get("revisit_seconds")
+        raw_standing, raw_also_ro = body.get("standing"), body.get("also_standing_read_only", False)
         try:
+            if (raw_standing is not None and not isinstance(raw_standing, bool)) or not isinstance(raw_also_ro, bool):
+                raise ValueError("standing and also_standing_read_only must be booleans.")
             res = await anyio.to_thread.run_sync(
                 functools.partial(
                     lease_requests.respond_lease_request, req_id, action,
                     duration_hours=dur, scope=req_scope, revisit_seconds=revisit_s,
+                    standing=raw_standing, also_standing_read_only=raw_also_ro,
                 )
             )
         except ValueError as exc:

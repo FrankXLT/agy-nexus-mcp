@@ -9,8 +9,8 @@ from typing import Any, Iterator, Mapping
 
 from webauthn.helpers import bytes_to_base64url
 
-import agy_nexus.config as cfg
-import agy_nexus.recovery_auth as recovery_auth
+from agy_nexus import config as cfg, recovery_auth
+from agy_nexus.hygiene import scrub_nxl_tokens
 
 RP_NAME, USER_NAME, USER_DISPLAY_NAME = "AGY-Nexus Overwatch", "nexus-operator", "Nexus Operator"
 CHALLENGE_TTL_SECONDS, MAX_PENDING_CHALLENGES, MAX_ACTIVE_SESSIONS = 60.0, 64, 64
@@ -464,6 +464,9 @@ def apply_html_boot_gate(html_text: str, asset_tag: str, boot_auth: Mapping[str,
             "passkey_count": int(boot_auth["passkey_count"]) if boot_auth.get("passkey_count") is not None else (1 if has_pk else 0),
         }
         if unlocked:
+            for key, expected_type in (("pending_lease_requests", list), ("lease_defaults", dict)):
+                if isinstance(val := boot_auth.get(key), expected_type):
+                    safe_boot[key] = scrub_nxl_tokens(val)
             html_text = _patch_html_elem_tag(_patch_html_elem_tag(html_text, "v9AuthOverlay", hide=True, set_aria_hidden=True), "v9AppShell", hide=False)
         elif has_pk:
             html_text = _patch_html_elem_tag(_patch_html_elem_tag(html_text, "v9PasskeyUnlockRow", hide=False), "v9PasskeyUnlockBtn", hide=False)

@@ -4,10 +4,11 @@
   const root = typeof window !== "undefined" ? window : globalThis;
   const B64URL_RE = /^[A-Za-z0-9_-]+$/;
   const TRANSPORT_LABELS = { internal: "This device", hybrid: "Cross-device QR", usb: "Security key", nfc: "NFC key", ble: "Bluetooth" };
-  const DEFAULT_LEASE_META = { allowed_hours: [1, 4, 8, 12], allowed_revisit_seconds: [900, 1800, 3600, 7200], default_max_hours: 4, default_revisit_seconds: 3600 };
+  const DEFAULT_LEASE_META = { allowed_hours: [1, 2, 4, 8, 12], allowed_revisit_seconds: [900, 1800, 3600, 7200, 14400], default_max_hours: 4, default_revisit_seconds: 3600 };
   const boundEls = typeof WeakSet === "function" ? new WeakSet() : null;
   let lastRpId = "", cachedUserId = "", confirmRevokePasskeyId = "", lastHasPasskeys = false;
-  let lastPasskeys = [], loginBusy = false, registerBusy = false, lockAllBusy = false, savingDefaults = false, syncSeq = 0, leaseSavedTimer = null;
+  let lastPasskeys = [], lastLeases = [], loginBusy = false, registerBusy = false, lockAllBusy = false, savingDefaults = false, grantBusy = false, syncSeq = 0, leaseSavedTimer = null, leaseTickTimer = null;
+  let lastLeaseCounts = { standing_count: undefined, timed_count: undefined };
 
   const getV9 = () => { const v9 = root.V9 || root.AgyV9 || {}; if (!root.AgyV9) root.AgyV9 = v9; if (!root.V9) root.V9 = v9; return v9; };
   const getState = () => { const V9 = getV9(); return (V9.state = V9.state || {}); };
@@ -81,11 +82,12 @@
     return data;
   }
   const postJson = (subPath, body) => apiJson(subPath, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(body || {}) });
+  const patchJson = (subPath, body) => apiJson(subPath, { method: "PATCH", headers: { "Content-Type": "application/json" }, body: JSON.stringify(body || {}) });
   function el(tag, className, text, attrs) {
     const node = document.createElement(tag);
-    if (className) node.className = className;
+    if (className) { node.className = className; if (String(className).split(/\s+/).includes("hidden")) node.classList?.add?.("hidden"); }
     if (text !== undefined && text !== null) node.textContent = String(text);
-    if (attrs) Object.entries(attrs).forEach(([k, v]) => (k === "role" || k === "for" || k.startsWith("aria-") ? node.setAttribute?.(k, v) : (node[k] = v)));
+    if (attrs) Object.entries(attrs).forEach(([k, v]) => (k === "role" || k === "for" || k.startsWith("aria-") || k.startsWith("data-") ? node.setAttribute?.(k, String(v)) : (node[k] = v)));
     return node;
   }
   function mkBtn(className, text, onClick, attrs) { const b = el("button", className, text, Object.assign({ type: "button" }, attrs || {})); if (typeof onClick === "function") b.addEventListener?.("click", onClick); return b; }
@@ -201,7 +203,7 @@
       syncPasswordGate(updateBootAuth(pkPatch));
       try { localStorage.removeItem("nexus_demo_mode"); } catch (_e) {}
       clearWarmStatsCache(); setAuthError("");
-      await triggerUnlockedHydration(verified, typeof opts === "function" ? { onAuthenticated: opts, refresh: true } : Object.assign({ refresh: true }, opts || {}));
+      await triggerUnlockedHydration(verified, typeof opts === "function" ? { onAuthenticated: opts } : Object.assign({}, opts || {}));
       return verified;
     } catch (err) {
       if (err && (err.status === 404 || err.code === "CREDENTIAL_NOT_FOUND")) {
@@ -213,7 +215,8 @@
   }
   function resetToLockedUI(reasonMsg) {
     const V9 = getV9(), st = getState();
-    st.sessionUnlocked = false; st.authMethod = ""; confirmRevokePasskeyId = ""; lastPasskeys = [];
+    stopLeaseTicker();
+    st.sessionUnlocked = false; st.authMethod = ""; confirmRevokePasskeyId = ""; lastPasskeys = []; lastLeases = [];
     if (getBootAuth()) syncPasswordGate(updateBootAuth({ unlocked: false, session_unlocked: false, cookie_valid: false }));
     V9.Settings?.closeDialog?.(false);
     if (typeof V9.lockDashboard === "function") V9.lockDashboard(reasonMsg);
@@ -254,14 +257,33 @@
     if (res?.rp_id) lastRpId = String(res.rp_id); if (res?.user_id && isValidBase64Url(String(res.user_id))) cachedUserId = String(res.user_id);
     return Array.isArray(res) ? res : (res?.passkeys || []);
   }
+  function collectWorkspaceProjects() {
+    const st = getState(), b = st.bundle || {}, h = b.project_hierarchy || {}, out = [], seen = new Set();
+    const pushProj = (p) => {
+      if (!p || typeof p !== "object" || p.is_rollup) return;
+      const pid = String(p.project_id || p.id || "").trim(), pname = String(p.project_name || p.name || pid).trim(), key = (pid || pname).toLowerCase();
+      if (key && key !== "__other_projects__" && !seen.has(key)) { seen.add(key); out.push({ project_id: pid || pname, project_name: pname || pid }); }
+    };
+    [b.projects, h.top_projects, h.idle_projects, st.wsTree?.projects, h.other_projects?.sessions].forEach((arr) => { if (Array.isArray(arr)) arr.forEach(pushProj); });
+    return out;
+  }
   function updateLeaseMeta(res) {
-    if (!res || Array.isArray(res)) return;
+    if (!res || Array.isArray(res)) { lastLeaseCounts = { standing_count: undefined, timed_count: undefined }; return; }
+    const normCnt = (v) => (v != null && Number.isFinite(Number(v)) ? Math.max(0, Math.round(Number(v))) : undefined);
+    lastLeaseCounts = { standing_count: normCnt(res.standing_count), timed_count: normCnt(res.timed_count) };
     if (Array.isArray(res.allowed_hours) && res.allowed_hours.length) leaseMeta.allowed_hours = res.allowed_hours.map(Number).filter((n) => Number.isFinite(n) && n > 0);
     if (Array.isArray(res.allowed_revisit_seconds) && res.allowed_revisit_seconds.length) leaseMeta.allowed_revisit_seconds = res.allowed_revisit_seconds.map(Number).filter((n) => Number.isFinite(n) && n > 0);
     const mh = Number(res.default_max_hours ?? res.max_duration_hours), rs = Number(res.default_revisit_seconds ?? res.revisit_seconds);
     if (Number.isFinite(mh) && mh > 0) leaseMeta.default_max_hours = mh; if (Number.isFinite(rs) && rs > 0) leaseMeta.default_revisit_seconds = rs;
   }
   async function loadLeases() { const res = await apiJson("/web/api/leases", { method: "GET", cache: "no-store" }); updateLeaseMeta(res); return Array.isArray(res) ? res : (res?.leases || res?.items || []); }
+  async function loadLeaseSettings() { const leases = await loadLeases(); syncLeaseDefaultControls(); renderLeaseList(leases); return leases; }
+  function setLeaseStatus(msg, isError) {
+    const node = getEl("v9LeasesStatus");
+    if (!node) { if (isError && msg) setSettingsStatus(msg, true); return; }
+    const text = String(msg || "").trim(); node.textContent = text;
+    node.classList?.toggle?.("hidden", !text); node.classList?.toggle?.("is-error", Boolean(text && isError));
+  }
   async function syncPasskeyListAfterChange(rpId, userId) {
     const list = await loadPasskeys();
     if (getBootAuth()) updateBootAuth({ has_passkeys: list.length > 0, passkey_enabled: list.length > 0, passkey_count: list.length });
@@ -298,12 +320,62 @@
       await syncPasskeyListAfterChange(String(res?.rp_id || lastRpId), String(res?.user_id || cachedUserId)); return res;
     } catch (err) { setSettingsStatus((err && err.message) || "Failed to revoke passkey.", true); return { ok: false, error: err?.message || "REVOKE_FAILED" }; }
   }
+  async function grantStandingLease(payload) {
+    if (grantBusy) return { ok: false, busy: true };
+    const V9 = getV9(), btn = getEl("v9GrantStandingLeaseBtn"), chatInp = getEl("v9StandingLeaseChatInput"), projSel = getEl("v9StandingLeaseProjectSelect");
+    const selOpt = projSel?.options && projSel.selectedIndex >= 0 ? projSel.options[projSel.selectedIndex] : null;
+    const projectId = String(payload?.project_id ?? projSel?.value ?? "").trim();
+    const projectName = String(payload?.project_name ?? selOpt?.textContent ?? "").trim();
+    const chatLabel = String(payload?.chat_label ?? chatInp?.value ?? "").trim().slice(0, 80);
+    if (!projectId && !projectName) { setLeaseStatus("Select a workspace project first.", true); return { ok: false, error: "PROJECT_REQUIRED" }; }
+    grantBusy = true; setLeaseStatus("", false); setBtnBusy(btn, true, "Granting...", "+ Standing Read-Only");
+    try {
+      const res = await postJson("/web/api/leases", { standing: true, scope: "read_only", project_id: projectId, project_name: projectName, chat_label: chatLabel });
+      if (chatInp) chatInp.value = ""; setLeaseStatus("Standing Read-Only lease granted.", false); V9.showToast?.("Standing Read-Only lease granted");
+      await loadLeaseSettings(); return res;
+    } catch (err) { setLeaseStatus((err && err.message) || "Failed to grant standing lease.", true); return { ok: false, error: err?.message || "GRANT_STANDING_FAILED" }; }
+    finally { grantBusy = false; setBtnBusy(btn, false, "Granting...", "+ Standing Read-Only"); }
+  }
+  const isSettingsDialogOpen = () => { const d = getEl("v9SettingsDialog"); return Boolean(d && (d.open === true || (typeof d.getAttribute === "function" && d.getAttribute("open") !== null))); };
+  function stopLeaseTicker() { if (leaseTickTimer) { if (typeof clearInterval === "function") clearInterval(leaseTickTimer); leaseTickTimer = null; } }
+  function bindSettingsDialogClose() {
+    const dlg = getEl("v9SettingsDialog");
+    if (!dlg || dlg.dataset?.v9LeaseCloseBound === "1" || (boundEls && boundEls.has(dlg))) return;
+    if (dlg.dataset) dlg.dataset.v9LeaseCloseBound = "1"; boundEls?.add(dlg);
+    dlg.addEventListener?.("close", stopLeaseTicker);
+  }
+  function syncLeaseTicker(leases) {
+    bindSettingsDialogClose();
+    const arr = Array.isArray(leases) ? leases : (leases?.leases || leases?.items || []);
+    const hasTimed = arr.some((l) => l && !l.revoked && l.standing !== true), ui = getLeaseUi();
+    if (!isSettingsDialogOpen() || !hasTimed || typeof ui?.tickLeaseCountdowns !== "function" || typeof setInterval !== "function") { stopLeaseTicker(); return; }
+    if (!leaseTickTimer) {
+      leaseTickTimer = setInterval(() => {
+        const h = getEl("v9LeasesList");
+        if (!isSettingsDialogOpen() || !h || !(getLeaseUi()?.tickLeaseCountdowns?.(h, formatDuration) > 0)) stopLeaseTicker();
+      }, 1000);
+      leaseTickTimer?.unref?.();
+    }
+  }
+  async function updateLease(leaseId, patch, rowEl) {
+    const V9 = getV9(), cleanId = String(leaseId || "").trim(); if (!cleanId) return { ok: false };
+    rowEl?.setAttribute?.("data-pending", "1");
+    try {
+      const res = await patchJson(`/web/api/leases/${encodeURIComponent(cleanId)}`, patch || {});
+      setLeaseStatus("", false); V9.showToast?.("Lease updated");
+      await loadLeaseSettings(); return res;
+    } catch (err) {
+      setLeaseStatus((err && err.message) || "Failed to update scoped lease.", true);
+      rowEl?.removeAttribute?.("data-pending"); renderLeaseList(lastLeases);
+      return { ok: false, error: err?.message || "UPDATE_LEASE_FAILED" };
+    }
+  }
   async function revokeLease(leaseId) {
     const V9 = getV9(), cleanId = String(leaseId || "").trim(); if (!cleanId) return { ok: false };
     try {
       const res = await postJson(`/web/api/leases/${encodeURIComponent(cleanId)}/revoke`, {});
-      V9.showToast?.("Scoped lease revoked"); renderLeaseList(await loadLeases()); return res;
-    } catch (err) { setSettingsStatus((err && err.message) || "Failed to revoke scoped lease.", true); return { ok: false, error: err?.message || "REVOKE_LEASE_FAILED" }; }
+      V9.showToast?.("Scoped lease revoked"); setLeaseStatus("", false); await loadLeaseSettings(); return res;
+    } catch (err) { setLeaseStatus((err && err.message) || "Failed to revoke scoped lease.", true); return { ok: false, error: err?.message || "REVOKE_LEASE_FAILED" }; }
   }
   function renderPasskeyList(passkeys) {
     const host = getEl("v9PasskeysList"), list = Array.isArray(passkeys) ? passkeys : []; lastPasskeys = list.slice();
@@ -319,16 +391,23 @@
     });
   }
   function renderLeaseList(leases) {
-    const ui = getLeaseUi(); if (typeof ui?.renderLeaseList === "function") return ui.renderLeaseList(leases, { revokeLease });
-    const host = getEl("v9LeasesList"); if (!host) return; host.textContent = "";
+    lastLeases = leases || [];
+    const ui = getLeaseUi(), projects = collectWorkspaceProjects();
+    const deps = { revokeLease, updateLease, onUpdate: updateLease, default_max_hours: leaseMeta.default_max_hours, default_revisit_seconds: leaseMeta.default_revisit_seconds, onGrantStanding: grantStandingLease, projects, standing_count: lastLeaseCounts.standing_count, timed_count: lastLeaseCounts.timed_count, leaseStatusEl: getEl("v9LeasesStatus") };
+    if (typeof ui?.renderLeaseSection === "function") { const out = ui.renderLeaseSection(leases, null, formatDuration, deps); syncLeaseTicker(leases); return out; }
+    if (typeof ui?.renderLeaseList === "function") { const out = ui.renderLeaseList(leases, deps); syncLeaseTicker(leases); return out; }
+    const host = getEl("v9LeasesList"); if (!host) { syncLeaseTicker([]); return; } host.textContent = "";
     const list = (Array.isArray(leases) ? leases : []).filter((l) => l && !l.revoked);
-    if (!list.length) { host.appendChild(el("p", "v9-pk-empty", "No active scoped leases.")); return; }
+    if (!list.length) { host.appendChild(el("p", "v9-pk-empty", "No active scoped leases.")); syncLeaseTicker([]); return; }
     list.forEach((l) => {
-      const lid = String(l.lease_id || ""), proj = l.project_name || l.project_id, sc = l.session_count != null ? Number(l.session_count) : (Array.isArray(l.session_ids) ? l.session_ids.length : (l.session_id ? 1 : 0));
-      const badges = appendAll(el("div", "v9-pk-badges"), [proj ? el("span", "v9-pk-badge", proj) : null, el("span", "v9-pk-badge", l.scope === "read_handoff" ? "Read + Handoff" : "Read-Only")]);
-      const meta = appendAll(el("div", "v9-pk-meta"), [el("div", "v9-pk-title", l.chat_label || proj || "Project"), el("div", "v9-pk-sub", [lid, l.token_prefix, `${sc} session(s)`, `${formatDuration(l.remaining_revisit_s)} idle`, `${formatDuration(l.remaining_max_s)} max`].filter(Boolean).join(" \u00b7 ")), badges]);
-      host.appendChild(appendAll(el("div", "v9-lease-item"), [meta, appendAll(el("div", "v9-pk-actions"), [el("span", "v9-pk-badge", `${l.duration_hours || 4}h`), mkBtn("v9-nav-btn v9-btn-danger-outline", "Revoke", () => revokeLease(lid))])]));
+      const lid = String(l.lease_id || ""), isSt = l.standing === true, proj = l.project_name || l.project_id, sc = l.session_count != null ? Number(l.session_count) : (Array.isArray(l.session_ids) ? l.session_ids.length : (l.session_id ? 1 : 0));
+      const scopeTxt = isSt ? "Standing Read-Only" : (l.scope === "read_write" ? "Timed Write & Relay" : (l.scope === "read_handoff" ? "Timed Handoff" : "Timed Read-Only"));
+      const subTxt = isSt ? ["Active until revoked", lid, l.token_prefix].filter(Boolean).join(" \u00b7 ") : [`Max ${formatDuration(l.remaining_max_s)} \u00b7 Idle ${formatDuration(l.remaining_revisit_s)}`, `${sc} session(s)`, lid, l.token_prefix].filter(Boolean).join(" \u00b7 ");
+      const badges = appendAll(el("div", "v9-pk-badges"), [el("span", "v9-pk-badge v9-lease-tier-badge", scopeTxt, { "data-tier": isSt ? "standing" : "timed" }), proj ? el("span", "v9-pk-badge", proj) : null]);
+      const meta = appendAll(el("div", "v9-pk-meta"), [el("div", "v9-pk-title", l.chat_label || proj || "Project"), el("div", "v9-pk-sub", subTxt), badges]);
+      host.appendChild(appendAll(el("div", "v9-lease-item", null, { "data-lease-id": lid, "data-tier": isSt ? "standing" : "timed" }), [meta, appendAll(el("div", "v9-pk-actions"), [isSt ? null : el("span", "v9-pk-badge", `${l.duration_hours || 4}h`), mkBtn("v9-nav-btn v9-btn-danger-outline", "Revoke", () => revokeLease(lid), { "data-v9-revoke-lease": lid })])]));
     });
+    syncLeaseTicker(list);
   }
   function syncLeaseDefaultControls() {
     const ui = getLeaseUi(); if (typeof ui?.syncDefaultControls === "function") return ui.syncDefaultControls(leaseMeta);
@@ -362,15 +441,16 @@
       el("div", "v9-pk-status hidden", "", { id: "v9PasskeysStatus", role: "status", "aria-live": "polite" }), el("div", "v9-pk-list", "", { id: "v9PasskeysList" }),
     ]);
     const ui = getLeaseUi(), mkSel = (id, txt) => { const lbl = el("label", "v9-settings-budget-field", txt, { for: id }), sel = el("select", "v9-select", null, { id, "aria-label": txt }); sel.addEventListener?.("change", () => saveLeaseDefaults()); lbl.appendChild(sel); return lbl; };
-    const leaseSub = typeof ui?.ensureLeaseSubsection === "function" ? ui.ensureLeaseSubsection({ saveDefaults: saveLeaseDefaults, lockAllLeases, meta: leaseMeta })
+    const leaseSub = typeof ui?.ensureLeaseSubsection === "function" ? ui.ensureLeaseSubsection({ saveDefaults: saveLeaseDefaults, lockAllLeases, onGrantStanding: grantStandingLease, revokeLease, updateLease, projects: collectWorkspaceProjects(), meta: leaseMeta })
       : appendAll(el("div", "v9-pk-subsection", null, { id: "v9LeaseSubsection" }), [
           appendAll(el("div", "v9-pk-lease-hdr"), [el("h3", "v9-settings-label", "Session Leases"), mkBtn("v9-nav-btn v9-btn-danger-outline", "Lock All Leases", () => lockAllLeases(), { id: "v9LockAllLeasesBtn" })]),
           appendAll(el("div", "v9-lease-defaults-row", null, { id: "v9LeaseDefaultsRow" }), [mkSel("v9LeaseDefaultMaxSelect", "Default Max Lease"), mkSel("v9LeaseDefaultRevisitSelect", "Default Idle Revisit"), el("span", "v9-inline-saved hidden", "", { id: "v9LeaseDefaultsStatus", role: "status", "aria-live": "polite" })]),
-          el("div", "v9-pk-list", "", { id: "v9LeasesList" }),
+          el("div", "v9-pk-status hidden", "", { id: "v9LeasesStatus", role: "status", "aria-live": "polite" }), el("div", "v9-pk-list", "", { id: "v9LeasesList" }),
         ]);
     appendAll(mount, [pkSub, leaseSub]); syncLeaseDefaultControls();
   }
   function resetPendingConfirm() {
+    stopLeaseTicker();
     const hadConfirm = Boolean(confirmRevokePasskeyId); confirmRevokePasskeyId = "";
     const mount = getEl("v9SettingsPasskeysMount"), host = getEl("v9PasskeysList");
     if (hadConfirm && host && (!mount || !mount.classList?.contains?.("hidden"))) renderPasskeyList(lastPasskeys);
@@ -383,22 +463,23 @@
       if (body) { mount = el("section", "v9-settings-section v9-passkeys-section", null, { id: "v9SettingsPasskeysMount", "aria-label": "Passkeys and session leases" }); body.appendChild(mount); }
     }
     if (!unlockedLive) {
-      confirmRevokePasskeyId = ""; lastPasskeys = [];
+      stopLeaseTicker(); confirmRevokePasskeyId = ""; lastPasskeys = []; lastLeases = [];
       if (getEl("v9PasskeysList")) getEl("v9PasskeysList").textContent = ""; if (getEl("v9LeasesList")) getEl("v9LeasesList").textContent = "";
-      setSettingsStatus("", false); setLeaseDefaultsStatus("", false);
+      setSettingsStatus("", false); setLeaseDefaultsStatus("", false); setLeaseStatus("", false);
       mount?.classList?.add?.("hidden"); getEl("v9SecurityLockedHint")?.classList?.remove?.("hidden"); return;
     }
     if (!mount) return;
     mount.classList?.remove?.("hidden"); getEl("v9SecurityLockedHint")?.classList?.add?.("hidden"); ensureSettingsMountShell(mount);
     const regBtn = getEl("v9RegisterPasskeyBtn"); if (regBtn) regBtn.disabled = !isWebAuthnAvailable();
-    if (seq !== syncSeq || !isLive()) return;
-    try { const [pks, leases] = await Promise.all([loadPasskeys().catch(() => []), loadLeases().catch(() => [])]); if (seq !== syncSeq || !isLive()) return; renderPasskeyList(pks); syncLeaseDefaultControls(); renderLeaseList(leases); } catch (_err) {}
+    getLeaseUi()?.syncStandingProjectSelect?.(collectWorkspaceProjects());
+    if (seq !== syncSeq || !isLive()) { stopLeaseTicker(); return; }
+    try { const [pks, leases] = await Promise.all([loadPasskeys().catch(() => []), loadLeases().catch(() => [])]); if (seq !== syncSeq || !isLive()) { stopLeaseTicker(); return; } renderPasskeyList(pks); syncLeaseDefaultControls(); renderLeaseList(leases); } catch (_err) { stopLeaseTicker(); }
   }
   const api = {
     isValidBase64Url, base64urlToUint8Array, uint8ArrayToBase64url, isWebAuthnAvailable, formatTransportLabel,
     probeAuthStatus, syncPasskeyButton, syncFromBootAuth, getBootAuth, updateBootAuth, loginWithPasskey, logoutSession,
-    lockAllLeases, registerPasskey, revokePasskey, revokeLease, loadPasskeys, loadLeases, saveLeaseDefaults,
-    renderLeaseList, syncLeaseDefaultControls, syncSettingsSection, refresh: syncSettingsSection, resetPendingConfirm,
+    lockAllLeases, registerPasskey, revokePasskey, updateLease, revokeLease, grantStandingLease, loadPasskeys, loadLeases, loadLeaseSettings,
+    saveLeaseDefaults, renderLeaseList, syncLeaseDefaultControls, syncSettingsSection, refresh: syncSettingsSection, resetPendingConfirm, stopLeaseTicker,
   };
   const V9 = getV9(); V9.Passkeys = api; root.AgyV9.Passkeys = api; root.V9.Passkeys = api;
   syncFromBootAuth();

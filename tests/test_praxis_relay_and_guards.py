@@ -205,7 +205,7 @@ def test_praxis_selective_relay_receipt_isolation_and_gemini_channel(tmp_path: P
     assert sender_read["messages"][0]["receipts"]["gemini"]["status"] == "unseen"
     assert sender_read["messages"][0]["gemini_status"] == "unseen"
 
-    agy_tok = _mint_lease(env, "agy-nexus-mcp")
+    agy_tok = _mint_lease(env, "agy-nexus-mcp", scope="read_write")
     gem_hdrs = json.loads(tools_relay.list_relay_headers(caller_project="agy-nexus-mcp", unread_only=True, lease_token=agy_tok))
     assert gem_hdrs["ok"] is True
     assert any(h["id"] == gem_id and h["is_gemini_request"] is True and h["gemini_status"] == "unseen" for h in gem_hdrs["headers"])
@@ -451,8 +451,8 @@ def test_cross_lane_gemini_checkin_and_mixed_isolation(tmp_path: Path, monkeypat
     assert pure1["ok"] is True and pure2["ok"] is True and mixed["ok"] is True
     pure1_id, pure2_id, mixed_id = pure1["message"]["id"], pure2["message"]["id"], mixed["message"]["id"]
 
-    quiet_tok = _mint_lease(env, "quiet-ui-skills")
-    gem_tok = _mint_lease(env, "gemini")
+    quiet_tok = _mint_lease(env, "quiet-ui-skills", scope="read_write")
+    gem_tok = _mint_lease(env, "gemini", scope="read_write")
     learn_tok = _mint_lease(env, "oaw-learn")
 
     hdrs = json.loads(tools_relay.list_relay_headers(

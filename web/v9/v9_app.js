@@ -95,7 +95,7 @@
     st.demoMode = false;
     try { localStorage.removeItem("nexus_demo_mode"); } catch (_e) {}
     V9.syncUrlState?.(); updateVisibility();
-    if (isLiveAuth()) { V9.Notifications?.startSSE?.(); V9.Notifications?.handlePendingDeepLink?.(); }
+    if (isLiveAuth()) { V9.Notifications?.hydrateFromBootAuth?.(); V9.Notifications?.startSSE?.(); V9.Notifications?.handlePendingDeepLink?.(); }
     const statsOpts = (arg2 && typeof arg2 === "object") ? arg2 : (arg1 && typeof arg1 === "object" && ("refresh" in arg1 || "forceFresh" in arg1) ? arg1 : {});
     return loadStats(statsOpts).then((ok) => { if (ok && isLiveAuth()) initActiveSurface(); return ok; });
   }
@@ -224,7 +224,7 @@
     if (!isLiveAuth() || st.demoMode || typeof V9.apiFetch !== "function") return;
     if (!bootFetched || force) {
       bootFetched = true;
-      V9.apiFetch("/web/api/boot").then((bootDoc) => {
+      V9.apiFetch(force ? "/web/api/boot?refresh=1" : "/web/api/boot").then((bootDoc) => {
         if (!bootDoc || !isLiveAuth() || st.demoMode) return;
         st.bootDoc = bootDoc;
         const fromBoot = !st.bundle && seq === statsSeq;
@@ -247,17 +247,18 @@
       if (b && seq === statsSeq) { updateVisibility(); renderBundle(b); V9.AboutModal?.syncUpdateDot?.(); refreshWorkspaceSignals(); return true; }
       return false;
     }
-    const forceRefresh = Boolean(opts && (opts.refresh === true || opts.forceFresh));
+    const forceClientSkip = Boolean(opts && (opts.refresh === true || opts.forceFresh));
+    const forceServerRefresh = Boolean(opts && opts.refresh === true);
     const cacheKey = boot?.buildStatsKey?.({ timeframe: st.timeframe, horizon_mode: st.mode, offset: st.offset, project_id: st.soloProject || "", anchor_date: st.anchorDate || "" }) || "";
-    const cached = isLiveAuth() && !forceRefresh && cacheKey ? boot?.readWarmStats?.(cacheKey) : null;
+    const cached = isLiveAuth() && !forceClientSkip && cacheKey ? boot?.readWarmStats?.(cacheKey) : null;
     if (cached) { if (authStatus) authStatus.textContent = ""; updateVisibility(); renderBundle(cached); setUpdatingHint(true); }
-    else setUpdatingHint(Boolean(forceRefresh && st.bundle));
-    prefetchBootAndPacer(seq, forceRefresh);
+    else setUpdatingHint(Boolean(forceClientSkip && st.bundle));
+    prefetchBootAndPacer(seq, forceServerRefresh);
     try {
       const q = new URLSearchParams({ timeframe: st.timeframe, horizon_mode: st.mode, offset: String(st.offset), include_ascii: "0" });
       if (st.soloProject) q.set("project_id", st.soloProject); else q.set("compact_sessions", "1");
       if (st.anchorDate) q.set("anchor_date", st.anchorDate);
-      if (forceRefresh) q.set("refresh", "1");
+      if (forceServerRefresh) q.set("refresh", "1");
       const b = await V9.apiFetch(`/web/api/stats?${q.toString()}`);
       if (seq !== statsSeq) return false;
       if (authStatus) authStatus.textContent = "";
