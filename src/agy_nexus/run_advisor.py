@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import math
 from pathlib import Path
+import re
 from typing import Any
 
 COMMON_TERMS: tuple[str, ...] = (
@@ -27,6 +28,18 @@ _BIG_HINTS = frozenset({
     "feature_update", "new_project", "staged_ide_build",
 })
 _PARTNER_SWITCH_THRESHOLD_PCT = 30.0
+_UI_CHART_HINT_RE = re.compile(r"(?:\b(?:ui|chart|charts|echarts|svg|grid|canvas|visual)\b|\.svg\b)", re.IGNORECASE)
+
+
+def route_surgeon_role(
+    role: str = "", *, task_kind: str = "", title: str = "", files: list[str] | tuple[str, ...] | None = None,
+) -> str:
+    """Route legacy argon-surgeon (or unspecified) tasks to neon-surgeon (UI/charts) or hydrogen-surgeon (code)."""
+    raw = (role or "").strip()
+    if raw.lower() not in ("", "argon-surgeon", "argon"):
+        return raw
+    blob = " ".join((str(task_kind or ""), str(title or ""), " ".join(str(f) for f in (files or ()))))
+    return "neon-surgeon" if _UI_CHART_HINT_RE.search(blob) else "hydrogen-surgeon"
 
 
 def is_compact_task(execution_mode: str = "plan", task_size_hint: str = "", handoff_mode: str = "") -> bool:
@@ -125,37 +138,30 @@ def _select_session_and_worktree(
     )
     if open_new:
         sess_rec = "Open a New IDE Chat"
-        sess_why = (
-            f"Clean-Seam Rollover at {st_cnt} steps on a clean workspace — start fresh at Step 0"
-            if session_steps is not None and st_cnt >= 220 else
-            "Fresh Step-0 IDE chat keeps context clean without prior turn clutter"
-        )
+        sess_why = f"{st_cnt} steps, clean tree" if session_steps is not None and st_cnt >= 220 else "clean tree"
     else:
         sess_rec = "Stay in Current Tab"
-        sess_why = (
-            f"In-flight work at {st_cnt} steps (<650 limit) with uncommitted changes or open tasks"
-            if not clean else f"Active session has low step count ({st_cnt} steps)"
-        )
+        sess_why = f"{st_cnt} steps, uncommitted or open tasks" if not clean else f"{st_cnt} steps"
     br_clean = (branch or "develop").strip("` ") or "develop"
     if parallel_writer_active:
-        wt_rec, wt_line, wt_why = "New Worktree ON", "New Worktree ON", f"Another chat is actively editing this repository alongside `{br_clean}`"
+        wt_rec, wt_line, wt_why = "New Worktree ON", "New Worktree ON", f"parallel writer on `{br_clean}`"
     elif unmerged_side_branch:
-        wt_rec, wt_line, wt_why = "Existing Worktree", "Existing Worktree", f"Unmerged changes already sit on `{br_clean}`; finish before switching"
+        wt_rec, wt_line, wt_why = "Existing Worktree", "Existing Worktree", f"unmerged commits on `{br_clean}`"
     else:
-        wt_rec, wt_line = "Keep Worktree OFF", f"Keep Worktree OFF — Main Workspace on `{br_clean}`"
-        wt_why = f"No parallel chat is running on this repo and recent commits land on `{br_clean}`"
+        wt_rec, wt_line = "Keep Worktree OFF", f"Keep Worktree OFF — `{br_clean}`"
+        wt_why = f"single writer on `{br_clean}`"
     return {"sess_rec": sess_rec, "sess_why": sess_why, "wt_rec": wt_rec, "wt_line": wt_line, "wt_why": wt_why, "branch": br_clean}
 
 
-def build_recommended_setup(
+def _choose_setup_with_sw(
     task_size_hint: str = "", handoff_id: str = "", quota_info: dict[str, Any] | None = None,
     api_budget_ok: bool = False, launcher_api_capable: bool | None = None, *,
     execution_mode: str | None = None, handoff_mode: str = "", wave_label: str = "", title: str = "",
     session_steps: int | None = None, has_uncommitted_work: bool = False, open_task_items: int = 0,
     create_new_session: bool = False, branch: str = "develop",
-    parallel_writer_active: bool = False, unmerged_side_branch: bool = False, project_name: str = "",
-) -> dict[str, Any]:
-    """Build recommended_setup metadata and mobile-polished Four-Step Emoji Launch Card."""
+    parallel_writer_active: bool = False, unmerged_side_branch: bool = False,
+    surgeon_role: str = "", task_kind: str = "", schema_servers: Any = None, data_dir: Path | None = None,
+) -> tuple[dict[str, Any], dict[str, Any]]:
     compact = is_compact_task(execution_mode or "", task_size_hint, handoff_mode)
     hid_clean = (handoff_id or "").strip() or "<handoff_id>"
     g_wk, p_wk = _extract_pool_weekly_remaining(quota_info)
@@ -163,19 +169,16 @@ def build_recommended_setup(
 
     if use_partner:
         pool_name, model_label = "Partner IDE Pool", "Claude Sonnet 5.5"
-        why_text = f"Partner IDE Pool with Claude Sonnet 5.5 — Gemini IDE Pool weekly remaining is {g_wk:.0f}% (<30%) and Partner IDE Pool has higher headroom ({p_wk:.0f}%)."
+        why_text = f"Google {g_wk:.0f}% wk (<30%), Partner {p_wk:.0f}% wk"
     else:
         pool_name = "Gemini IDE Pool"
         if g_wk is None:
             model_label = "Gemini 4 Carbon"
-            why_text = "Gemini IDE Pool — Live pool telemetry unavailable; defaulting to Gemini IDE Pool and Gemini 4 Carbon."
+            why_text = "Live pool telemetry unavailable; default Gemini IDE Pool"
         else:
             model_label = "Gemini 4 Hydrogen" if compact else "Gemini 4 Carbon"
-            why_text = (
-                f"Gemini IDE Pool — Gemini IDE Pool weekly remaining is {g_wk:.0f}%, and Partner IDE Pool does not have higher headroom."
-                if g_wk < _PARTNER_SWITCH_THRESHOLD_PCT else
-                f"Gemini IDE Pool — Gemini IDE Pool weekly remaining is {g_wk:.0f}% with healthy headroom."
-            )
+            p_tag = f"{p_wk:.0f}% wk" if p_wk is not None else "n/a"
+            why_text = f"Google {g_wk:.0f}% wk, Partner {p_tag}"
 
     ide_mode = "Fast" if compact else "Plan"
     task_size_label = "Small Fix or Closeout — Staged Locally" if compact else "Big Build — Staged IDE Build"
@@ -187,58 +190,100 @@ def build_recommended_setup(
         open_task_items=open_task_items, create_new_session=create_new_session, branch=branch,
         parallel_writer_active=parallel_writer_active, unmerged_side_branch=unmerged_side_branch,
     )
-    wl, ttl = (wave_label or "").strip(), (title or "").strip()
-    hdr_title = f"{wl} — {ttl}" if (wl and ttl and wl.lower() not in ttl.lower()) else (ttl or wl or (f"{path_label} · {hid_clean}" if hid_clean != "<handoff_id>" else path_label))
-    sub_hdr = "*Small Fix or Closeout · Fast mode*" if compact else "*Big Build · ~150 steps*"
-    p_str = f"{p_wk:.0f}% weekly remaining" if p_wk is not None else "unavailable"
-    g_str = f"{g_wk:.0f}% weekly remaining" if g_wk is not None else "unavailable"
-    em = "\u2003"
-    proj_name = (project_name or "").strip()
-    if sw["wt_rec"] == "New Worktree ON":
-        env_line = f"**New Worktree** — then switch the branch dropdown from `main` to `{sw['branch']}`"
-        env_sub = "New Worktree defaults to `main`; switch it immediately so work branches from `develop`"
-    elif sw["wt_rec"] == "Existing Worktree":
-        env_line = f"**Existing Worktree** on `{sw['branch']}`"
-        env_sub = sw["wt_why"]
-    else:
-        env_line = "**Local**"
-        env_sub = f"Commits land directly on `{sw['branch']}` in the main checkout (no parallel chat active)"
-    step2_sub = [
-        f"  - **Partner IDE Pool:** {p_str}{' — recommended' if use_partner else ''}",
-        f"  - **Gemini IDE Pool:** {g_str}{'' if use_partner else ' — recommended'}",
-    ]
-    if use_partner:
-        step2_sub.append("  - Remote phone launch via Agy Launcher uses Gemini IDE Pool; pasting the prompt in the IDE uses Partner IDE Pool")
-    launch_card = "\n".join((
-        f"🧭{em}**{hdr_title}**",
-        sub_hdr,
-        "",
-        f"1️⃣{em}**Conversation & Project:** Click **+ New Conversation**" + (f", confirm Project **{proj_name}**" if proj_name else ", confirm the Project above the composer"),
-        f"  - {sw['sess_rec']}: {sw['sess_why']}",
-        "",
-        f"2️⃣{em}**Model, Policy & Agent:** {model_label} Medium · Turbo · Main Agent",
-        *step2_sub,
-        "  - Main Agent runs a pre-scoped Wave in one clean context without swarm-orchestrator quota fan-out",
-        "",
-        f"3️⃣{em}**Environment (Ctrl+.):** {env_line}",
-        f"  - {env_sub}",
-        "",
-        f"4️⃣{em}**Prompt to Submit:**",
-        "```text",
-        paste_prompt,
-        "```",
-    ))
-
+    resolved_surgeon = route_surgeon_role(surgeon_role, task_kind=task_kind, title=title)
     recommended_setup: dict[str, Any] = {
         "task_size": "small_fix" if compact else "big_build", "path_label": path_label, "task_size_label": task_size_label,
-        "pool": pool_name, "why": why_text, "model": model_label, "ide_mode": ide_mode,
-        "handoff_id": hid_clean, "paste_prompt": paste_prompt, "wave_label": wl,
+        "pool": pool_name, "why": why_text, "model": model_label, "ide_mode": ide_mode, "surgeon_role": resolved_surgeon,
+        "handoff_id": hid_clean, "paste_prompt": paste_prompt, "wave_label": (wave_label or "").strip(),
         "session_recommendation": sw["sess_rec"], "worktree_recommendation": sw["wt_rec"], "branch": sw["branch"],
         "gemini_weekly_remaining_pct": g_wk, "partner_weekly_remaining_pct": p_wk,
         "api_budget_ok": bool(api_budget_ok), "launcher_api_capable": bool(launcher_api_capable),
         "background_api_run_eligible": bg_api_eligible,
         "alternative_path": "Background API Run via Agy Launcher on Gemini API Budget" if bg_api_eligible else "",
     }
+    return recommended_setup, sw
+
+
+def choose_recommended_setup(
+    task_size_hint: str = "", handoff_id: str = "", quota_info: dict[str, Any] | None = None,
+    api_budget_ok: bool = False, launcher_api_capable: bool | None = None, *,
+    execution_mode: str | None = None, handoff_mode: str = "", wave_label: str = "", title: str = "",
+    session_steps: int | None = None, has_uncommitted_work: bool = False, open_task_items: int = 0,
+    create_new_session: bool = False, branch: str = "develop",
+    parallel_writer_active: bool = False, unmerged_side_branch: bool = False,
+    surgeon_role: str = "", task_kind: str = "", schema_servers: Any = None, data_dir: Path | None = None,
+) -> dict[str, Any]:
+    """Compute recommended_setup with dual-pool selection and surgeon routing."""
+    setup, _ = _choose_setup_with_sw(
+        task_size_hint=task_size_hint, handoff_id=handoff_id, quota_info=quota_info,
+        api_budget_ok=api_budget_ok, launcher_api_capable=launcher_api_capable,
+        execution_mode=execution_mode, handoff_mode=handoff_mode, wave_label=wave_label, title=title,
+        session_steps=session_steps, has_uncommitted_work=has_uncommitted_work, open_task_items=open_task_items,
+        create_new_session=create_new_session, branch=branch, parallel_writer_active=parallel_writer_active,
+        unmerged_side_branch=unmerged_side_branch, surgeon_role=surgeon_role, task_kind=task_kind,
+        schema_servers=schema_servers, data_dir=data_dir,
+    )
+    return setup
+
+
+def _fmt_pool_pct(val: Any) -> str:
+    return f"{float(val):.0f}%" if isinstance(val, (int, float)) and not isinstance(val, bool) and math.isfinite(float(val)) else "n/a"
+
+
+def build_launch_card(
+    recommended_setup: dict[str, Any], *, sw: dict[str, Any] | None = None, title: str = "",
+    project_name: str = "", schema_servers: Any = None, task_kind: str = "", _schema_checked: bool = False,
+) -> str:
+    """Render the crisp 4-line Data-Only Launch Card."""
+    hid_clean = str(recommended_setup.get("handoff_id") or "<handoff_id>")
+    br = str((sw or {}).get("branch") or recommended_setup.get("branch") or "develop").strip("` ") or "develop"
+    sess_rec = str((sw or {}).get("sess_rec") or recommended_setup.get("session_recommendation") or "Open a New IDE Chat").strip()
+    wt_rec = str((sw or {}).get("wt_rec") or recommended_setup.get("worktree_recommendation") or "Keep Worktree OFF").strip()
+    model_label = str(recommended_setup.get("model") or "Gemini 4 Carbon").strip()
+    compact = recommended_setup.get("task_size") == "small_fix"
+    ide_mode = str(recommended_setup.get("ide_mode") or ("Fast" if compact else "Plan")).strip()
+    agent_role = str(recommended_setup.get("surgeon_role") or recommended_setup.get("agent_role") or "hydrogen-surgeon").strip()
+    g_pct = _fmt_pool_pct(recommended_setup.get("gemini_weekly_remaining_pct"))
+    p_pct = _fmt_pool_pct(recommended_setup.get("partner_weekly_remaining_pct"))
+    q_parts = [f"Google {g_pct} wk", f"Partner {p_pct} wk"]
+    if recommended_setup.get("background_api_run_eligible"):
+        q_parts.append("Bg API Eligible")
+    elif recommended_setup.get("api_budget_ok"):
+        q_parts.append("API Budget OK")
+    if path_label := str(recommended_setup.get("path_label") or "").strip():
+        q_parts.append(path_label)
+    paste_prompt = str(recommended_setup.get("paste_prompt") or f"Run handoff {hid_clean}").strip()
+    return "\n".join((
+        f"**Session & Branch:** {sess_rec} · {wt_rec} · `{br}`",
+        f"**Model & Mode:** {model_label} · {ide_mode} · {agent_role}",
+        f"**Quota Pools:** {' · '.join(q_parts)}",
+        f"**Prompt:** `{paste_prompt}`",
+    ))
+
+
+def build_recommended_setup(
+    task_size_hint: str = "", handoff_id: str = "", quota_info: dict[str, Any] | None = None,
+    api_budget_ok: bool = False, launcher_api_capable: bool | None = None, *,
+    execution_mode: str | None = None, handoff_mode: str = "", wave_label: str = "", title: str = "",
+    session_steps: int | None = None, has_uncommitted_work: bool = False, open_task_items: int = 0,
+    create_new_session: bool = False, branch: str = "develop",
+    parallel_writer_active: bool = False, unmerged_side_branch: bool = False, project_name: str = "",
+    surgeon_role: str = "", task_kind: str = "", schema_servers: Any = None, data_dir: Path | None = None,
+) -> dict[str, Any]:
+    """Build recommended_setup metadata and 4-line Data-Only Launch Card."""
+    recommended_setup, sw = _choose_setup_with_sw(
+        task_size_hint=task_size_hint, handoff_id=handoff_id, quota_info=quota_info,
+        api_budget_ok=api_budget_ok, launcher_api_capable=launcher_api_capable,
+        execution_mode=execution_mode, handoff_mode=handoff_mode, wave_label=wave_label, title=title,
+        session_steps=session_steps, has_uncommitted_work=has_uncommitted_work, open_task_items=open_task_items,
+        create_new_session=create_new_session, branch=branch, parallel_writer_active=parallel_writer_active,
+        unmerged_side_branch=unmerged_side_branch, surgeon_role=surgeon_role, task_kind=task_kind,
+        schema_servers=schema_servers, data_dir=data_dir,
+    )
+    launch_card = build_launch_card(
+        recommended_setup, sw=sw, title=title, project_name=project_name,
+        schema_servers=schema_servers, task_kind=task_kind, _schema_checked=True,
+    )
     return {"recommended_setup": recommended_setup, "launch_card": launch_card}
 
 
@@ -274,6 +319,7 @@ def build_handoff_launch_advice(
     workspace: str = "", conv_id: str = "", wave_label: str = "", title: str = "",
     create_new_session: bool = False, session_steps: int | None = None,
     has_uncommitted_work: bool | None = None, open_task_items: int | None = None,
+    surgeon_role: str = "", task_kind: str = "", schema_servers: Any = None,
 ) -> dict[str, Any]:
     """Resolve live quota/budget/launcher/workspace capability defensively and return {recommended_setup, launch_card}."""
     q_info = quota_info if quota_info is not None else _safe_live_quota(data_dir, config_dir, bg_dir)
@@ -291,6 +337,7 @@ def build_handoff_launch_advice(
         branch=str(ctx.get("branch") or "develop"),
         parallel_writer_active=bool(ctx.get("parallel_writer_active")),
         unmerged_side_branch=bool(ctx.get("unmerged_side_branch")),
+        surgeon_role=surgeon_role, task_kind=task_kind, schema_servers=schema_servers, data_dir=data_dir,
     )
 
 
@@ -299,6 +346,7 @@ def attach_recommended_setup(
     handoff_mode: str = "", quota_info: dict[str, Any] | None = None, api_budget_ok: bool | None = None,
     launcher_api_capable: bool | None = None, workspace: str = "", conv_id: str = "", wave_label: str = "",
     title: str = "", create_new_session: bool = False,
+    surgeon_role: str = "", task_kind: str = "", schema_servers: Any = None,
 ) -> dict[str, Any]:
     """Attach recommended_setup and launch_card onto a handoff or session response dict."""
     advice = build_handoff_launch_advice(
@@ -306,6 +354,7 @@ def attach_recommended_setup(
         handoff_mode=handoff_mode, quota_info=quota_info, api_budget_ok=api_budget_ok,
         launcher_api_capable=launcher_api_capable, workspace=workspace, conv_id=conv_id,
         wave_label=wave_label, title=title, create_new_session=create_new_session,
+        surgeon_role=surgeon_role, task_kind=task_kind, schema_servers=schema_servers,
     )
     payload["recommended_setup"], payload["launch_card"] = advice["recommended_setup"], advice["launch_card"]
     return payload
@@ -314,11 +363,14 @@ def attach_recommended_setup(
 def format_launch_advice_for_ticket(
     ticket: dict[str, Any], quota_info: dict[str, Any] | None = None, *,
     api_budget_ok: bool | None = None, launcher_api_capable: bool | None = None,
+    schema_servers: Any = None,
 ) -> dict[str, Any]:
     """Compute recommended_setup and launch_card for a staged handoff ticket."""
     if not isinstance(ticket, dict):
-        return build_recommended_setup("", "", quota_info=quota_info)
+        return build_recommended_setup("", "", quota_info=quota_info, schema_servers=schema_servers)
     cid = str(ticket.get("claimed_by_conversation_id") or ticket.get("target_conversation_id") or "")
+    s_role = str(ticket.get("surgeon_role") or ticket.get("recommended_role") or ticket.get("role") or "")
+    t_kind = str(ticket.get("task_kind") or "")
     return build_handoff_launch_advice(
         handoff_id=str(ticket.get("handoff_id") or ""),
         execution_mode=str(ticket.get("execution_mode") or "plan"),
@@ -326,13 +378,12 @@ def format_launch_advice_for_ticket(
         quota_info=quota_info, api_budget_ok=api_budget_ok, launcher_api_capable=launcher_api_capable,
         workspace=str(ticket.get("workspace_path") or ""), conv_id=cid,
         wave_label=str(ticket.get("wave_label") or ""), title=str(ticket.get("title") or ""),
-        create_new_session=not bool(cid),
+        create_new_session=not bool(cid), surgeon_role=s_role, task_kind=t_kind, schema_servers=schema_servers,
     )
 
 
 def clip_chip_label(val: Any, max_len: int = 36) -> str:
     """Clean and clamp an IDE chip label to <=36 characters."""
-    import re
     clean = re.sub(r"\s+", " ", re.sub(r"[\x00-\x1f\x7f-\x9f\ufffe\uffff]+", " ", str(val or ""))).strip()
     return clean if len(clean) <= max_len else clean[: max_len - 3].rstrip() + "..."
 
@@ -362,8 +413,10 @@ def build_ready_to_run_chips(
     ]
 
 
-def attach_checkin_advice(payload: dict[str, Any], workspace: str = "") -> dict[str, Any]:
-    """Attach recommended_setup/launch_card to check-in and session-tree payloads using the newest STAGED ticket."""
+def attach_checkin_advice(
+    payload: dict[str, Any], workspace: str = "", *, schema_servers: Any = None,
+) -> dict[str, Any]:
+    """Attach recommended_setup and launch_card to check-in payloads."""
     ticket: dict[str, Any] = {}
     try:
         from agy_nexus import config as cfg
@@ -373,6 +426,6 @@ def attach_checkin_advice(payload: dict[str, Any], workspace: str = "") -> dict[
         ticket = staged[0] if staged else {}
     except Exception:
         ticket = {}
-    advice = format_launch_advice_for_ticket(ticket)
+    advice = format_launch_advice_for_ticket(ticket, schema_servers=schema_servers)
     payload["recommended_setup"], payload["launch_card"] = advice["recommended_setup"], advice["launch_card"]
     return payload

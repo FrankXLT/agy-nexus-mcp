@@ -1,5 +1,5 @@
 /* SPDX-License-Identifier: Apache-2.0 */
-/* AGY-Nexus /web/v9 — Card 3 Pool Split & Card 4 Quota & Resets */
+/* AGY-Nexus /web/v9 — 4-Tile KPI Strip (with Use in IDE & Launch Card Popover), Pool Split & Quota Helpers */
 (() => {
   const V9 = (window.AgyV9 = window.AgyV9 || {});
   const CARET_SVG = '<svg width="8" height="5" viewBox="0 0 8 6" aria-hidden="true"><path d="M4 6L0.4 0.5H7.6L4 6Z" fill="currentColor"/></svg>';
@@ -9,6 +9,12 @@
     carbon: "Carbon 4", neon: "Neon 4", argon: "Argon 4", hydrogen: "Hydrogen 4",
     flash_3_8: "Flash 3.8", claude_opus_5_5: "Opus 5.5", claude_sonnet_5_5: "Sonnet 5.5", gpt_oss_120b: "GPT-OSS 120B",
   };
+  const MODEL_FULL_MAP = {
+    carbon: "Gemini 4 Carbon", neon: "Gemini 4 Neon", argon: "Gemini 4 Argon", hydrogen: "Gemini 4 Hydrogen",
+    flash_3_8: "Gemini 3.8 Flash", claude_opus_5_5: "Claude Opus 5.5", claude_sonnet_5_5: "Claude Sonnet 5.5", gpt_oss_120b: "GPT-OSS 120B",
+  };
+  const boundIdeEls = typeof WeakSet !== "undefined" ? new WeakSet() : null;
+  let idePopoverOpen = false, ideOutsideBound = false, lastIdeGrid = null, lastLaunchCardText = "";
 
   const numOrNull = (v) => {
     if (typeof v === "number") return Number.isFinite(v) ? v : null;
@@ -20,7 +26,7 @@
   const fmtRemText = (remPct) => { const r = clampPct(remPct); return r > 0 && r < 10 ? r.toFixed(1).replace(/\.0$/, "") : String(Math.round(r)); };
   const fmtRecentPct = (v) => { const n = clampPct(v); return Math.abs(n - Math.round(n)) < 0.05 ? String(Math.round(n)) : n.toFixed(1); };
   const fmtSplitPair = (g, p) => `${fmtRecentPct(g)}/${fmtRecentPct(p)}`;
-  const fmtMonthlyUsd = (v) => { const n = Number(v || 0); return !Number.isFinite(n) ? "$0" : (Math.abs(n - Math.round(n)) < 0.005 ? `$${Math.round(n)}` : `$${n.toFixed(2)}`); };
+  const fmtUsd = (v) => (typeof V9.fmtUsd === "function" ? V9.fmtUsd(v) : `$${Number(v || 0).toFixed(2)}`);
   const isGoogle = (m) => { const pk = String(m?.pool_key || "").toLowerCase(); return pk ? pk === "google" : String(m?.pool || "").toLowerCase().includes("google"); };
 
   function fmtTok(val) {
@@ -82,8 +88,14 @@
     const short = days >= 1 ? `${days}d ${remHr}h` : (totHr >= 1 ? `${totHr}h ${remMin}m` : `${totMin}m`);
     let clock = "";
     try {
-      const opts = days >= 1 ? { weekday: "short", hour: "numeric", minute: "2-digit" } : { hour: "numeric", minute: "2-digit" };
-      clock = new Intl.DateTimeFormat(undefined, opts).format(new Date(ms));
+      const dt = new Date(ms);
+      if (typeof V9.fmtClock === "function") {
+        const tm = String(V9.fmtClock(dt) || "");
+        clock = days >= 1 && tm ? `${new Intl.DateTimeFormat(undefined, { weekday: "short" }).format(dt)} ${tm}` : tm;
+      } else {
+        const opts = days >= 1 ? { weekday: "short", hour: "numeric", minute: "2-digit" } : { hour: "numeric", minute: "2-digit" };
+        clock = new Intl.DateTimeFormat(undefined, opts).format(dt);
+      }
     } catch (_err) { clock = ""; }
     return { short, clock };
   }
@@ -152,8 +164,7 @@
   function resolvePlanMeta(rawProf, tiers) {
     const pStr = String(rawProf || "ultra-20x").trim(), low = pStr.toLowerCase();
     const is20x = low.includes("20x"), is5x = !is20x && low.includes("5x");
-    const isPro = !is20x && !is5x && low.includes("pro");
-    const isPlus = !is20x && !is5x && !isPro && low.includes("plus");
+    const isPro = !is20x && !is5x && low.includes("pro"), isPlus = !is20x && !is5x && !isPro && low.includes("plus");
     const planLabel = is20x ? "Ultra 20x" : (is5x ? "Ultra 5x" : (isPro ? "AI Pro 1x" : (isPlus ? "AI Plus" : (low.startsWith("ultra-") ? `Ultra ${pStr.slice(6)}` : (pStr || "Ultra 20x")))));
     let monthlyUsd = is5x ? 99.99 : (isPro ? 19.99 : (isPlus ? 4.99 : 199.99)), windowSubUsd = monthlyUsd, matchedTier = null;
     if (Array.isArray(tiers) && tiers.length) {
@@ -186,17 +197,66 @@
     return r > 0 ? `${Number.isInteger(r) ? String(r) : r.toFixed(1)}x ${shortPlan}` : shortPlan;
   }
 
-  function formatPoolSplitFooter(psr, metricKey, activeModel, count429) {
-    let main = activeModel;
-    if (psr && psr.live !== false && psr["7d"] && typeof psr["7d"] === "object") {
-      const slot = psr["7d"][metricKey] || (psr["7d"].google_pct != null ? psr["7d"] : null);
-      const gRaw = slot ? numOrNull(slot.google_pct) : null, pRaw = slot ? numOrNull(slot.partner_pct) : null;
-      if (gRaw !== null && pRaw !== null && (gRaw + pRaw) > 0.05) {
-        const g7 = Number(((gRaw / (gRaw + pRaw)) * 100).toFixed(1));
-        main = `7d: ${fmtRecentPct(g7)}%G / ${fmtRecentPct(Number((100 - g7).toFixed(1)))}%P`;
-      }
-    }
-    return { main, subtext: `${main} · 429s: ${count429}` };
+  let lastLaunchPrompt = "";
+  const cleanLaunchStr = (val) => String(val || "").replace(/[\u{1F300}-\u{1FAFF}\u2600-\u27BF\uFE0F\u200D]/gu, "").replace(/\*\*|`/g, "").replace(/\s+/g, " ").trim();
+
+  function resolvePlanOverride(bc) {
+    const bm = V9.BillingMath, ovr = bm?.resolveBillingOverrides ? bm.resolveBillingOverrides(null, bc?.credits_purchased_usd) : null;
+    if (ovr) return { planUsd: ovr.effectivePlanCostUsd ?? null, profile: ovr.activeProfile || "" };
+    const raw = typeof V9.getBillingOverrides === "function" ? V9.getBillingOverrides() : null;
+    const src = raw && typeof raw === "object" ? raw : {}, st = V9.state && typeof V9.state === "object" ? V9.state : null;
+    const planUsd = numOrNull(src.effectivePlanCostUsd ?? src.effective_plan_cost_usd ?? st?.effectivePlanCostUsd);
+    return { planUsd: planUsd !== null && planUsd >= 0 ? planUsd : null, profile: String(src.activeProfile ?? src.active_profile ?? st?.activeProfile ?? "").trim() };
+  }
+
+  function buildValueModel(usd, plan, ovrPlanUsd, monthsFactor, explicitMult, histUsd) {
+    if (ovrPlanUsd !== null) { plan.monthlyUsd = ovrPlanUsd; plan.windowSubUsd = ovrPlanUsd * Math.max(1, monthsFactor || 1); }
+    const useExp = ovrPlanUsd === null && explicitMult !== null && explicitMult > 0 && Math.abs(usd - Number(histUsd ?? usd)) < 0.05;
+    const mult = useExp ? explicitMult : (plan.windowSubUsd > 0 ? usd / plan.windowSubUsd : 0), net = usd - plan.windowSubUsd;
+    const subtext = usd > 0 && net >= 0 ? `Net Savings ${fmtUsd(net)} · ${fmtUsd(plan.monthlyUsd)}/mo` : `${fmtUsd(plan.monthlyUsd)}/mo plan vs Retail`;
+    return { usd, mult, planLabel: plan.planLabel, monthlyUsd: plan.monthlyUsd, state: usd > 0 ? "nominal" : "idle", badgeText: `${mult.toFixed(1)}x`, headPillText: formatValueHeaderPill({ planLabel: plan.planLabel, mult }), subtext };
+  }
+
+  function buildUseInIdeModel(source, isBoot) {
+    const doc = source && typeof source === "object" ? source : {}, ra = doc.run_advisor && typeof doc.run_advisor === "object" ? doc.run_advisor : null;
+    const rec = ra && ra.recommended_setup && typeof ra.recommended_setup === "object" ? ra.recommended_setup : null;
+    const qp = doc.quota_and_pools && typeof doc.quota_and_pools === "object" ? doc.quota_and_pools : {}, qs = doc.quota_summary && typeof doc.quota_summary === "object" ? doc.quota_summary : {};
+    const mainObj = isBoot ? (doc.active_model || qs.active_mainchat_model) : qp.active_mainchat_model, recModel = rec && rec.model ? cleanLaunchStr(rec.model) : "";
+    let modelName = "Gemini 4 Carbon";
+    if (recModel) modelName = MODEL_FULL_MAP[recModel] || recModel;
+    else if (mainObj && typeof mainObj === "object") modelName = cleanLaunchStr(mainObj.label) || MODEL_FULL_MAP[String(mainObj.model_key || "").trim()] || shortModelName(mainObj);
+    else if (typeof mainObj === "string" && mainObj.trim()) modelName = MODEL_FULL_MAP[mainObj.trim()] || cleanLaunchStr(mainObj);
+    const rawPool = String((rec && rec.pool) || "").trim();
+    let poolKey = "google", poolLabel = "Gemini IDE Pool";
+    if (rawPool) {
+      if (/partner|claude|opus|sonnet|anthropic/i.test(rawPool)) { poolKey = "partner"; poolLabel = "Partner IDE Pool"; }
+      else if (/google|gemini/i.test(rawPool)) { poolKey = "google"; poolLabel = "Gemini IDE Pool"; }
+      else poolLabel = cleanLaunchStr(rawPool) || "Gemini IDE Pool";
+    } else if (resolvePoolKeyFromToken(mainObj) === "claude") { poolKey = "partner"; poolLabel = "Partner IDE Pool"; }
+    const parsed = {};
+    String((ra && ra.launch_card) || (rec && rec.launch_card) || "").split(/\r?\n/).forEach((line) => {
+      const m = cleanLaunchStr(line).match(/^(Session\s*&\s*Branch|Model\s*&\s*Mode|Quota\s*Pools|Prompt)\s*:\s*(.+)$/i);
+      if (!m) return;
+      const k = m[1].toLowerCase().replace(/\s+/g, "");
+      if (k.startsWith("session")) parsed.sessionBranch = m[2].trim(); else if (k.startsWith("model")) parsed.modelMode = m[2].trim();
+      else if (k.startsWith("quota")) parsed.quotaPools = m[2].trim(); else if (k === "prompt") parsed.prompt = m[2].trim();
+    });
+    const ideMode = cleanLaunchStr(rec && rec.ide_mode) || "Plan", role = cleanLaunchStr(rec && (rec.surgeon_role || rec.agent_role));
+    const pools = qp.pools && typeof qp.pools === "object" ? qp.pools : {}, gPool = pools.google || {}, pPool = pools.claude || {};
+    const gWk = numOrNull(rec?.gemini_weekly_remaining_pct) ?? resolveActualRemainingPct(gPool.bucket_weekly) ?? numOrNull(qs.google_weekly_remaining_pct);
+    const pWk = numOrNull(rec?.partner_weekly_remaining_pct) ?? resolveActualRemainingPct(pPool.bucket_weekly) ?? numOrNull(qs.partner_weekly_remaining_pct);
+    const fmtWk = (v) => (v !== null ? `${Math.round(v)}%` : "n/a"), qParts = [`Google ${fmtWk(gWk)} wk`, `Partner ${fmtWk(pWk)} wk`];
+    if (rec?.background_api_run_eligible) qParts.push("Bg API Eligible"); else if (rec?.api_budget_ok) qParts.push("API Budget OK");
+    if (rec?.path_label) qParts.push(cleanLaunchStr(rec.path_label));
+    const sessionBranch = parsed.sessionBranch || `${cleanLaunchStr(rec?.session_recommendation) || "Open a New IDE Chat"} · ${cleanLaunchStr(rec?.worktree_recommendation) || "Keep Worktree OFF"} · ${cleanLaunchStr(rec?.branch || doc.branch) || "develop"}`;
+    const modelMode = parsed.modelMode || [modelName, ideMode, role].filter(Boolean).join(" · "), quotaPools = parsed.quotaPools || qParts.join(" · ");
+    const handoffId = cleanLaunchStr(rec?.handoff_id);
+    const prompt = parsed.prompt || cleanLaunchStr(rec?.paste_prompt || ra?.paste_prompt) || (handoffId ? `Run handoff ${handoffId}` : `Use ${modelName} (${ideMode}) on ${poolLabel}`);
+    const launchLines = [{ label: "Session & Branch", value: sessionBranch }, { label: "Model & Mode", value: modelMode }, { label: "Quota Pools", value: quotaPools }, { label: "Prompt", value: prompt }];
+    const launchCard = launchLines.map((ln) => `${ln.label}: ${ln.value}`).join("\n");
+    const cat429 = (Array.isArray(doc.error_summary?.by_category) ? doc.error_summary.by_category : []).find((c) => c && c.key === "rate_limit_429");
+    const count429 = Math.max(0, Number(cat429?.count ?? ((gPool.total_429_count || 0) + (pPool.total_429_count || 0))) || 0);
+    return { modelName, poolKey, poolLabel, ideMode, prompt, launchLines, launchCard, pillLabel: "Launch Card", count429, state: "nominal" };
   }
 
   function computeCachedPct(k) {
@@ -210,158 +270,115 @@
   }
 
   function buildModelFromBoot(bootDoc) {
-    const doc = bootDoc && typeof bootDoc === "object" ? bootDoc : {};
-    const ks = doc.kpis_summary || {}, qs = doc.quota_summary || {}, es = doc.error_summary || {};
+    const doc = bootDoc && typeof bootDoc === "object" ? bootDoc : {}, ks = doc.kpis_summary || {}, qs = doc.quota_summary || {};
     const steps = Math.max(0, Number(ks.window_steps || 0)), tools = numOrNull(ks.window_tools ?? ks.window_tool_calls);
     const activeDays = Math.max(0, Number(ks.active_days || 0)), tokens = Math.max(0, Number(ks.window_tokens || 0));
     const sessions = Math.max(0, Number(ks.total_conversations || 0)), cachedPct = computeCachedPct(ks);
-    const usd = Math.max(0, Number(ks.window_cost_usd || 0));
-    const rawProf = String(qs.active_tier_profile || doc.active_tier_profile || "ultra-20x");
+    const usd = Math.max(0, Number(ks.window_cost_usd || 0)), ovr = resolvePlanOverride(doc);
+    const rawProf = ovr.profile || String(qs.active_tier_profile || doc.active_tier_profile || "ultra-20x");
     const subMeta = ks.subscription_multiplier && typeof ks.subscription_multiplier === "object" ? ks.subscription_multiplier : null;
     const plan = resolvePlanMeta(rawProf, doc.subscription_tiers);
     if (subMeta) {
-      if (subMeta.plan_label) {
-        const lbl = String(subMeta.plan_label).trim();
-        plan.planLabel = lbl.toLowerCase() === "pro" ? "AI Pro 1x" : lbl;
-      }
+      if (subMeta.plan_label && !ovr.profile) { const lbl = String(subMeta.plan_label).trim(); plan.planLabel = lbl.toLowerCase() === "pro" ? "AI Pro 1x" : lbl; }
       const subMo = numOrNull(subMeta.plan_monthly_usd);
-      if (subMo !== null && subMo > 0) plan.monthlyUsd = subMo;
+      if (subMo !== null && subMo > 0) { plan.monthlyUsd = subMo; plan.windowSubUsd = subMo; }
     }
-    const mult = subMeta && numOrNull(subMeta.multiplier_x) !== null ? Number(subMeta.multiplier_x) : (plan.windowSubUsd > 0 ? usd / plan.windowSubUsd : 0);
-    const psObj = ks.pool_split && typeof ks.pool_split === "object" ? ks.pool_split : qs;
-    const targetG = clampPct(numOrNull(psObj.target_google_pct ?? qs.target_google_pct) ?? (rawProf.toLowerCase().includes("5x") ? 75 : 90));
-    const gRaw = numOrNull(psObj.google_pct ?? qs.google_pct), pRaw = numOrNull(psObj.partner_pct ?? qs.partner_pct);
-    const hasSplit = gRaw !== null && pRaw !== null && (gRaw + pRaw) > 0.05;
-    const gPct = hasSplit ? Number(((gRaw / (gRaw + pRaw)) * 100).toFixed(1)) : null;
-    const pPct = hasSplit ? Number((100 - gPct).toFixed(1)) : null;
-    const count429 = Math.max(0, Number(qs.total_429_count ?? es.rate_limit_429 ?? 0));
-    const activeModel = shortModelName(doc.active_model);
-    const psFoot = formatPoolSplitFooter(doc.pool_split_recent, "steps", activeModel, count429);
     return {
       isBoot: true, metric: "steps",
-      steps: {
-        value: steps, tools, activeDays, state: steps > 0 ? "nominal" : "idle",
-        subtext: tools !== null ? `${V9.fmtNum(tools)} tools · ${activeDays}d active` : (activeDays > 0 ? `${activeDays}d active · Boot summary` : "Boot summary"),
-      },
-      tokens: {
-        value: tokens, cachedPct, sessions, state: tokens > 0 ? "nominal" : "idle",
-        subtext: cachedPct !== null ? `${cachedPct}% cached · ${sessions} sessions` : (sessions > 0 ? `${sessions} sessions · Boot summary` : "Boot summary"),
-      },
-      value: {
-        usd, mult, planLabel: plan.planLabel, monthlyUsd: plan.monthlyUsd, state: usd > 0 ? "nominal" : "idle",
-        badgeText: `${mult.toFixed(1)}x`, headPillText: formatValueHeaderPill({ planLabel: plan.planLabel, mult }),
-        subtext: `${fmtMonthlyUsd(plan.monthlyUsd)}/mo plan vs API`,
-      },
-      poolSplit: {
-        targetLabel: fmtSplitPair(targetG, 100 - targetG), targetGooglePct: targetG, gPct, pPct, hasSplit,
-        activeModel, profile: plan.planLabel, count429, state: count429 > 0 ? "warn" : "nominal",
-        mainText: hasSplit ? `G ${fmtRecentPct(gPct)}% · P ${fmtRecentPct(pPct)}%` : "G --% · P --%",
-        footMain: psFoot.main, subtext: psFoot.subtext,
-      },
+      steps: { value: steps, tools, activeDays, state: steps > 0 ? "nominal" : "idle", subtext: tools !== null ? `${V9.fmtNum(tools)} tools · ${activeDays}d active` : (activeDays > 0 ? `${activeDays}d active · Boot summary` : "Boot summary") },
+      tokens: { value: tokens, cachedPct, sessions, state: tokens > 0 ? "nominal" : "idle", subtext: cachedPct !== null ? `${cachedPct}% cached · ${sessions} sessions` : (sessions > 0 ? `${sessions} sessions · Boot summary` : "Boot summary") },
+      value: buildValueModel(usd, plan, ovr.planUsd, 1, subMeta ? numOrNull(subMeta.multiplier_x) : null, usd),
+      useInIde: buildUseInIdeModel(doc, true),
     };
   }
 
   function buildModelFromBundle(bundle, metric) {
-    const b = bundle && typeof bundle === "object" ? bundle : {};
-    const mKey = metric === "cost" ? "cost" : (metric === "tokens" ? "tokens" : "steps");
+    const b = bundle && typeof bundle === "object" ? bundle : {}, mKey = metric === "cost" ? "cost" : (metric === "tokens" ? "tokens" : "steps");
     const k = b.kpis || b.summary || {}, cl = b.cost_ledger || {}, bc = b.billing_comparison || {}, qp = b.quota_and_pools || {};
-    const steps = Math.max(0, Number(k.window_steps ?? k.period_steps ?? 0));
-    const tools = Math.max(0, Number(k.window_tool_calls ?? k.period_tool_calls ?? 0));
+    const steps = Math.max(0, Number(k.window_steps ?? k.period_steps ?? 0)), tools = Math.max(0, Number(k.window_tool_calls ?? k.period_tool_calls ?? 0));
     const activeDays = Math.max(0, Number(k.active_days ?? (b.period && b.period.active_days) ?? 0));
-    const tokens = Math.max(0, Number(k.window_tokens || 0)), sessions = Math.max(0, Number(k.total_conversations || 0));
-    const cachedPct = computeCachedPct(k) ?? 0;
-    const usd = Math.max(0, numOrNull(k.window_cost_usd) ?? numOrNull(cl.window_cost_usd) ?? numOrNull(cl.historical_usd) ?? numOrNull(bc.historical_usd) ?? numOrNull(bc.promo_usd) ?? 0);
-    const rawProf = String(qp.active_tier_profile || qp.active_profile || cl.active_profile || bc.active_profile || "ultra-20x");
-    const plan = resolvePlanMeta(rawProf, bc.tiers || cl.tiers);
-    const clMo = numOrNull(cl.monthly_usd ?? cl.monthly_plan_usd);
-    if (clMo !== null && clMo > 0) plan.monthlyUsd = clMo;
+    const tokens = Math.max(0, Number(k.window_tokens || 0)), sessions = Math.max(0, Number(k.total_conversations || 0)), cachedPct = computeCachedPct(k) ?? 0;
+    const usd = Math.max(0, numOrNull(k.window_cost_usd) ?? numOrNull(bc.api_retail_equivalent_usd) ?? numOrNull(bc.est_api_retail_usd) ?? numOrNull(cl.window_cost_usd) ?? numOrNull(cl.historical_usd) ?? numOrNull(bc.historical_usd) ?? numOrNull(bc.promo_usd) ?? 0);
+    const ovr = resolvePlanOverride(bc), rawProf = ovr.profile || String(qp.active_tier_profile || qp.active_profile || cl.active_profile || bc.active_profile || "ultra-20x");
+    const plan = resolvePlanMeta(rawProf, bc.tiers || cl.tiers), clMo = numOrNull(cl.monthly_usd ?? cl.monthly_plan_usd ?? bc.effective_plan_cost_usd);
+    if (clMo !== null && clMo >= 0) plan.monthlyUsd = clMo;
+    const monthsFactor = Math.max(1, numOrNull(bc.months_factor) ?? (plan.monthlyUsd > 0 && plan.windowSubUsd > plan.monthlyUsd ? plan.windowSubUsd / plan.monthlyUsd : 1));
     const tierMult = plan.matchedTier ? numOrNull(plan.matchedTier.value_multiplier) : null;
-    const mult = (tierMult !== null && tierMult > 0 && Math.abs(usd - Number(bc.historical_usd ?? usd)) < 0.05)
-      ? tierMult : (plan.windowSubUsd > 0 ? usd / plan.windowSubUsd : 0);
-    let sp = derivePoolSplit(b, mKey);
-    if (sp.isZero && b.pool_split_recent) {
-      const slot = (b.pool_split_recent["7d"] && b.pool_split_recent["7d"][mKey]) || (b.pool_split_recent["5h"] && b.pool_split_recent["5h"][mKey]);
-      if (slot && numOrNull(slot.google_pct) !== null && numOrNull(slot.partner_pct) !== null) {
-        const g = clampPct(slot.google_pct), p = clampPct(slot.partner_pct);
-        if ((g + p) > 0.05) sp = Object.assign({}, sp, { gPct: Number(((g / (g + p)) * 100).toFixed(1)), pPct: Number((100 - ((g / (g + p)) * 100)).toFixed(1)), isZero: false });
-      }
-    }
-    const gPool = (qp.pools && qp.pools.google) || {}, pPool = (qp.pools && qp.pools.claude) || {};
-    const pool429 = Number(gPool.total_429_count || 0) + Number(pPool.total_429_count || 0);
-    const errCats = Array.isArray(b.error_summary && b.error_summary.by_category) ? b.error_summary.by_category : [];
-    const err429 = Number((errCats.find((c) => c && c.key === "rate_limit_429") || {}).count || 0);
-    const count429 = Math.max(0, pool429 > 0 ? pool429 : err429);
-    const activeModel = shortModelName(qp.active_mainchat_model);
-    const isCd = gPool.status === "COOLDOWN_429" || pPool.status === "COOLDOWN_429";
-    const psFoot = formatPoolSplitFooter(b.pool_split_recent, mKey, activeModel, count429);
     return {
       isBoot: false, metric: mKey,
       steps: { value: steps, tools, activeDays, subtext: `${V9.fmtNum(tools)} tools · ${activeDays}d active`, state: steps > 0 ? "nominal" : "idle" },
       tokens: { value: tokens, cachedPct, sessions, subtext: `${cachedPct}% cached · ${sessions} sessions`, state: tokens > 0 ? "nominal" : "idle" },
-      value: {
-        usd, mult, planLabel: plan.planLabel, monthlyUsd: plan.monthlyUsd, badgeText: `${mult.toFixed(1)}x`,
-        headPillText: formatValueHeaderPill({ planLabel: plan.planLabel, mult }),
-        subtext: `${fmtMonthlyUsd(plan.monthlyUsd)}/mo plan vs API`, state: usd > 0 ? "nominal" : "idle",
-      },
-      poolSplit: {
-        targetLabel: sp.targetLabel, targetGooglePct: sp.gTgt, gPct: sp.gPct, pPct: sp.pPct, hasSplit: !sp.isZero,
-        activeModel, profile: plan.planLabel, count429, state: (isCd || count429 > 0) ? "warn" : "nominal",
-        mainText: !sp.isZero ? `G ${fmtRecentPct(sp.gPct)}% · P ${fmtRecentPct(sp.pPct)}%` : "G --% · P --%",
-        footMain: psFoot.main, subtext: psFoot.subtext,
-      },
+      value: buildValueModel(usd, plan, ovr.planUsd, monthsFactor, tierMult, bc.historical_usd),
+      useInIde: buildUseInIdeModel(b, false),
     };
   }
 
-  function renderSplitBarHtml(ps) {
-    let fills = "";
-    if (ps.hasSplit) {
-      if (ps.gPct > 0.01 && ps.pPct > 0.01) {
-        fills = `<span class="v9-split-bar-g" style="flex:${ps.gPct.toFixed(2)} 1 0;min-inline-size:3px"></span><span class="v9-split-bar-p" style="flex:${ps.pPct.toFixed(2)} 1 0;min-inline-size:3px"></span>`;
-      } else if (ps.gPct > 0.01) {
-        fills = `<span class="v9-split-bar-g is-solo" style="inline-size:${ps.gPct.toFixed(2)}%"></span>`;
-      } else {
-        fills = `<span class="v9-split-bar-p is-solo" style="inline-size:${ps.pPct.toFixed(2)}%"></span>`;
-      }
+  function findIdeEl(grid, sel, id) {
+    const doc = typeof document !== "undefined" ? document : null;
+    return (grid && typeof grid.querySelector === "function" && grid.querySelector(sel)) || (doc && typeof doc.getElementById === "function" && doc.getElementById(id)) || null;
+  }
+
+  function setIdePopoverOpen(open, restoreFocus, gridRef) {
+    idePopoverOpen = Boolean(open);
+    const g = gridRef || lastIdeGrid, btn = findIdeEl(g, "#v9UseInIdeBtn", "v9UseInIdeBtn"), pop = findIdeEl(g, "#v9UseInIdePopover", "v9UseInIdePopover");
+    if (pop?.classList?.toggle) pop.classList.toggle("hidden", !idePopoverOpen);
+    if (btn?.setAttribute) btn.setAttribute("aria-expanded", String(idePopoverOpen));
+    if (idePopoverOpen) pop?.focus?.(); else if (restoreFocus) btn?.focus?.();
+  }
+
+  function bindUseInIdeEvents(grid) {
+    lastIdeGrid = grid;
+    const doc = typeof document !== "undefined" ? document : null;
+    const bindOnce = (el, fn) => { if (!el?.addEventListener || boundIdeEls?.has(el)) return; boundIdeEls?.add(el); el.addEventListener("click", fn); };
+    bindOnce(findIdeEl(grid, "#v9UseInIdeBtn", "v9UseInIdeBtn"), (e) => { e?.stopPropagation?.(); setIdePopoverOpen(!idePopoverOpen, false, grid); });
+    bindOnce(findIdeEl(grid, "#v9UseInIdeCloseBtn", "v9UseInIdeCloseBtn"), (e) => { e?.stopPropagation?.(); setIdePopoverOpen(false, true, grid); });
+    bindOnce(findIdeEl(grid, "#v9UseInIdeCopyPromptBtn", "v9UseInIdeCopyPromptBtn"), (e) => { e?.stopPropagation?.(); if (lastLaunchPrompt && typeof V9.copyText === "function") V9.copyText(lastLaunchPrompt, "Prompt copied"); });
+    bindOnce(findIdeEl(grid, "#v9UseInIdeCopyBtn", "v9UseInIdeCopyBtn"), (e) => { e?.stopPropagation?.(); if (lastLaunchCardText && typeof V9.copyText === "function") V9.copyText(lastLaunchCardText, "Launch card copied"); });
+    if (!ideOutsideBound && doc?.addEventListener) {
+      ideOutsideBound = true;
+      doc.addEventListener("click", (e) => {
+        if (!idePopoverOpen) return;
+        const card = findIdeEl(lastIdeGrid, '[data-tile="use_in_ide"]', "v9UseInIdeCard"), pop = findIdeEl(lastIdeGrid, "#v9UseInIdePopover", "v9UseInIdePopover"), btn = findIdeEl(lastIdeGrid, "#v9UseInIdeBtn", "v9UseInIdeBtn"), tgt = e?.target;
+        if (!Boolean(tgt && (card?.contains?.(tgt) || pop?.contains?.(tgt) || tgt === btn))) setIdePopoverOpen(false, false, lastIdeGrid);
+      });
+      doc.addEventListener("keydown", (e) => { if (e?.key === "Escape" && idePopoverOpen && !doc.querySelector?.("dialog[open]")) setIdePopoverOpen(false, true, lastIdeGrid); });
     }
-    const lbl = `Pool Split ${ps.mainText} · Target ${ps.targetLabel}`;
-    return `<div class="v9-split-bar-wrap" role="img" aria-label="${V9.escHtml(lbl)}"><div class="v9-split-bar-track">${fills}<span class="v9-split-target-pin" style="inset-inline-start:${clampPct(ps.targetGooglePct).toFixed(1)}%" title="Target ${V9.escHtml(ps.targetLabel)}"></span></div></div>`;
+  }
+
+  function renderUseInIdeTile(ide) {
+    lastLaunchCardText = ide.launchCard || "";
+    lastLaunchPrompt = ide.prompt || "";
+    const count429 = Math.max(0, Number(ide.count429 || 0)), foot429 = count429 > 0 ? ` · <span class="v9-kpi-foot-429">429s: ${count429}</span>` : "";
+    const tip = `${ide.modelName} · ${ide.poolLabel}`;
+    const linesHtml = (Array.isArray(ide.launchLines) ? ide.launchLines : []).map((ln) => `<div class="v9-ide-pop-line"><span class="v9-ide-pop-k">${V9.escHtml(ln.label)}</span><span class="v9-ide-pop-v${ln.label === "Prompt" ? " is-prompt" : ""}">${V9.escHtml(ln.value)}</span></div>`).join("");
+    return `<div id="v9UseInIdeCard" class="va-kpi-gauge-card v9-kpi-card v9-ide-card" data-tile="use_in_ide" data-state="${V9.escHtml(ide.state)}" title="${V9.escHtml(tip)}"><div class="va-kpi-gauge-head"><span class="va-kpi-gauge-label">Use in IDE</span><button type="button" id="v9UseInIdeBtn" class="va-meta-inline v9-mono-num v9-kpi-head-pill v9-ide-launch-btn" aria-haspopup="dialog" aria-expanded="${idePopoverOpen ? "true" : "false"}" aria-controls="v9UseInIdePopover" title="${V9.escHtml(ide.launchCard)}">${V9.escHtml(ide.pillLabel)}</button></div><div class="v9-kpi-val-row"><div class="va-kpi-gauge-val v9-ide-model-val">${V9.escHtml(ide.modelName)}</div></div><div class="va-kpi-gauge-stats v9-kpi-foot"><span><span class="v9-ide-pool-sub" data-pool="${V9.escHtml(ide.poolKey)}">${V9.escHtml(ide.poolLabel)}</span>${foot429}</span></div><div id="v9UseInIdePopover" class="v9-popover v9-ide-popover${idePopoverOpen ? "" : " hidden"}" role="dialog" aria-label="Use in IDE Launch Card" tabindex="-1"><div class="v9-ide-pop-hdr"><span class="v9-pop-label">Launch Card</span><button type="button" id="v9UseInIdeCloseBtn" class="v9-ghost-btn v9-ghost-btn-sm" aria-label="Close Launch Card">Close</button></div><div class="v9-ide-pop-lines">${linesHtml}</div><div class="v9-ide-pop-ftr"><button type="button" id="v9UseInIdeCopyPromptBtn" class="v9-nav-btn">Copy Prompt</button><button type="button" id="v9UseInIdeCopyBtn" class="v9-ghost-btn v9-ghost-btn-sm">Copy Launch Card</button></div></div></div>`;
   }
 
   function renderFourTileStrip(grid, summaryModel) {
     if (!grid || !summaryModel) return;
     if (grid.classList) { grid.classList.remove("is-two-up"); grid.classList.add("v9-kpi-four-up"); }
-    const s = summaryModel.steps, t = summaryModel.tokens, v = summaryModel.value, ps = summaryModel.poolSplit, m = summaryModel.metric;
+    const s = summaryModel.steps, t = summaryModel.tokens, v = summaryModel.value, m = summaryModel.metric;
+    const ide = summaryModel.useInIde || buildUseInIdeModel(null, false);
     const valuePill = (v && v.headPillText) || formatValueHeaderPill(v);
-    const valueTip = `${(v && v.planLabel) || "Ultra"}${v && v.mult > 0 ? ` · ${v.badgeText || `${v.mult.toFixed(1)}x`} API value` : ""}`;
-    const splitMain = ps.hasSplit
-      ? `<span class="is-g">G ${V9.escHtml(fmtRecentPct(ps.gPct))}%</span> <span class="v9-kpi-dot">·</span> <span class="is-p">P ${V9.escHtml(fmtRecentPct(ps.pPct))}%</span>`
-      : V9.escHtml(ps.mainText);
-    const footIdx = !ps.footMain && typeof ps.subtext === "string" ? ps.subtext.lastIndexOf(" · 429s:") : -1;
-    const psFootMain = ps.footMain || (footIdx >= 0 ? ps.subtext.slice(0, footIdx) : ps.subtext);
-    const psFootTail = ps.footMain ? `· 429s: ${ps.count429 ?? 0}` : (footIdx >= 0 ? ps.subtext.slice(footIdx + 1) : "");
-    const psFootHtml = psFootTail
-      ? `<span class="v9-kpi-foot-main" style="flex:0 1 auto">${V9.escHtml(psFootMain)}</span><span class="v9-kpi-foot-429" style="flex:0 0 auto;padding-inline-start:0.25em">${V9.escHtml(psFootTail)}</span>`
-      : `<span>${V9.escHtml(psFootMain)}</span>`;
+    const valueTip = `${(v && v.planLabel) || "Ultra"}${v && v.mult > 0 ? ` · ${v.badgeText || `${v.mult.toFixed(1)}x`} Retail` : ""}`;
     grid.innerHTML = [
       `<div class="va-kpi-gauge-card v9-kpi-card" data-tile="steps" data-state="${V9.escHtml(s.state)}" data-active-metric="${m === "steps"}"><div class="va-kpi-gauge-head"><span class="va-kpi-gauge-label">Steps and Tools</span></div><div class="va-kpi-gauge-val">${V9.fmtNum(s.value)} steps</div><div class="va-kpi-gauge-stats v9-kpi-foot"><span>${V9.escHtml(s.subtext)}</span></div></div>`,
       `<div class="va-kpi-gauge-card v9-kpi-card" data-tile="tokens" data-state="${V9.escHtml(t.state)}" data-active-metric="${m === "tokens"}"><div class="va-kpi-gauge-head"><span class="va-kpi-gauge-label">Tokens and Cache</span></div><div class="va-kpi-gauge-val">${V9.escHtml(fmtTok(t.value))}</div><div class="va-kpi-gauge-stats v9-kpi-foot"><span>${V9.escHtml(t.subtext)}</span></div></div>`,
-      `<div class="va-kpi-gauge-card v9-kpi-card" data-tile="value" data-state="${V9.escHtml(v.state)}" data-active-metric="${m === "cost"}"><div class="va-kpi-gauge-head"><span class="va-kpi-gauge-label"><span class="v9-kpi-lbl-full">Estimated API Value</span><span class="v9-kpi-lbl-short" aria-hidden="true">Est. API Value</span></span><span class="va-meta-inline v9-mono-num v9-kpi-head-pill" data-mult-ok="${v.mult >= 1 ? "true" : "false"}" title="${V9.escHtml(valueTip)}">${V9.escHtml(valuePill)}</span></div><div class="va-kpi-gauge-val">${V9.fmtUsd(v.usd)}</div><div class="va-kpi-gauge-stats v9-kpi-foot"><span>${V9.escHtml(v.subtext)}</span></div></div>`,
-      `<div class="va-kpi-gauge-card v9-kpi-card" data-tile="pool_split" data-state="${V9.escHtml(ps.state)}" title="${V9.escHtml(`${ps.mainText} · Target ${ps.targetLabel} · ${ps.subtext}`)}"><div class="va-kpi-gauge-head"><span class="va-kpi-gauge-label">Pool Split</span><span class="va-meta-inline v9-mono-num v9-kpi-head-pill"><span class="v9-kpi-target-word">Target </span>${V9.escHtml(ps.targetLabel)}</span></div><div class="va-kpi-gauge-val v9-kpi-split-val">${splitMain}</div>${renderSplitBarHtml(ps)}<div class="va-kpi-gauge-stats v9-kpi-foot">${psFootHtml}</div></div>`,
+      `<div class="va-kpi-gauge-card v9-kpi-card" data-tile="value" data-state="${V9.escHtml(v.state)}" data-active-metric="${m === "cost"}"><div class="va-kpi-gauge-head"><span class="va-kpi-gauge-label"><span class="v9-kpi-lbl-full">API Retail Equivalent</span><span class="v9-kpi-lbl-short" aria-hidden="true">API Retail Eq.</span></span><span class="va-meta-inline v9-mono-num v9-kpi-head-pill" data-mult-ok="${v.mult >= 1 ? "true" : "false"}" title="${V9.escHtml(valueTip)}">${V9.escHtml(valuePill)}</span></div><div class="va-kpi-gauge-val">${fmtUsd(v.usd)}</div><div class="va-kpi-gauge-stats v9-kpi-foot"><span>${V9.escHtml(v.subtext)}</span></div></div>`,
+      renderUseInIdeTile(ide),
     ].join("");
+    bindUseInIdeEvents(grid);
   }
 
   function renderBootSummary(bootDoc, metric) {
     const grid = typeof document !== "undefined" ? document.getElementById("v9KpiGrid") : null;
     if (!grid || !bootDoc) return;
-    const model = buildModelFromBoot(bootDoc);
-    if (metric) model.metric = metric;
-    renderFourTileStrip(grid, model);
+    const model = buildModelFromBoot(bootDoc); if (metric) model.metric = metric; renderFourTileStrip(grid, model);
   }
 
   function renderFourTileSummaryStrip(bundle, metric) {
     const grid = typeof document !== "undefined" ? document.getElementById("v9KpiGrid") : null;
-    if (!grid || !bundle) return;
-    renderFourTileStrip(grid, buildModelFromBundle(bundle, metric));
+    if (grid && bundle) renderFourTileStrip(grid, buildModelFromBundle(bundle, metric));
   }
 
   function renderPoolSplitCard(bundle, metric) {
@@ -428,71 +445,54 @@
   }
 
   function resolveActivePools(bundle) {
-    const b = bundle && typeof bundle === "object" ? bundle : {};
-    const qp = b.quota_and_pools || {}, pools = qp.pools || {}, lq = qp.live_quota || {};
-    const ra = b.run_advisor && typeof b.run_advisor === "object" ? b.run_advisor : {};
-    const set = new Set();
+    const b = bundle && typeof bundle === "object" ? bundle : {}, qp = b.quota_and_pools || {}, pools = qp.pools || {}, lq = qp.live_quota || {};
+    const ra = b.run_advisor && typeof b.run_advisor === "object" ? b.run_advisor : {}, set = new Set();
     const addToken = (raw) => { const k = resolvePoolKeyFromToken(raw); if (k) set.add(k); };
     const rawList = qp.activePools ?? qp.active_pools ?? b.activePools ?? b.active_pools;
     if (Array.isArray(rawList)) rawList.forEach(addToken);
     else if (rawList && typeof rawList === "object") Object.entries(rawList).forEach(([k, on]) => { if (on) addToken(k); });
     else if (typeof rawList === "string") addToken(rawList);
     [qp.active_pool, qp.recommended_pool, b.active_pool, b.recommended_pool, lq.active_pool, lq.recommended_pool,
-      ra.active_pool, ra.recommended_pool, ra.recommended_setup && ra.recommended_setup.pool, qp.active_mainchat_model].forEach(addToken);
+      ra.active_pool, ra.recommended_pool, ra.recommended_setup?.pool, qp.active_mainchat_model].forEach(addToken);
     [["google", pools.google], ["claude", pools.claude]].forEach(([pk, po]) => {
       if (po && typeof po === "object" && (po.active === true || po.is_active === true || po.recommended === true || po.is_recommended === true)) set.add(pk);
     });
-    const activePools = Array.from(set);
-    const isInactive = (pk) => Boolean(pools[pk] && typeof pools[pk] === "object" && (pools[pk].active === false || pools[pk].is_active === false));
+    const activePools = Array.from(set), isInactive = (pk) => Boolean(pools[pk] && typeof pools[pk] === "object" && (pools[pk].active === false || pools[pk].is_active === false));
     return { activePools, inspectPools: activePools.length ? activePools : ["google", "claude"].filter((pk) => !isInactive(pk)) };
   }
 
-  function isActivePool(bundle, poolKey) {
-    const pk = resolvePoolKeyFromToken(poolKey);
-    return pk ? resolveActivePools(bundle).inspectPools.includes(pk) : false;
-  }
+  function isActivePool(bundle, poolKey) { const pk = resolvePoolKeyFromToken(poolKey); return pk ? resolveActivePools(bundle).inspectPools.includes(pk) : false; }
 
   function computeOverallQuotaStatus(bundle) {
-    const qp = (bundle && bundle.quota_and_pools) || {}, pools = qp.pools || {}, gPool = pools.google || {}, pPool = pools.claude || {}, lq = qp.live_quota || {};
+    const qp = bundle?.quota_and_pools || {}, pools = qp.pools || {}, gPool = pools.google || {}, pPool = pools.claude || {}, lq = qp.live_quota || {};
     const stateCode = String(lq.state || (lq.ls_alive ? "LIVE" : "IDE_OFFLINE"));
-    const ageFmt = (V9.Analytics && V9.Analytics.formatSnapshotAge) ? V9.Analytics.formatSnapshotAge(lq.snapshot_age_seconds) : "";
+    const ageFmt = V9.Analytics?.formatSnapshotAge ? V9.Analytics.formatSnapshotAge(lq.snapshot_age_seconds) : "";
     const ageShort = (ageFmt && ageFmt !== "live" && ageFmt !== "offline") ? ageFmt.replace(" ago", "") : "";
-    const hasBucket = (b) => Boolean(b && (b.remaining_pct != null || b.used_pct != null));
-    const hasG = hasBucket(gPool.bucket_5h) || hasBucket(gPool.bucket_weekly);
-    const g5 = gPool.bucket_5h || { remaining_pct: 100, used_pct: 0, has_active_reset: false }, gw = gPool.bucket_weekly || { remaining_pct: 100, used_pct: 0, has_active_reset: false };
-    const p5 = pPool.bucket_5h || { remaining_pct: 100, used_pct: 0, has_active_reset: false }, pw = pPool.bucket_weekly || { remaining_pct: 100, used_pct: 0, has_active_reset: false };
-    const { activePools, inspectPools } = resolveActivePools(bundle);
-    const poolMap = { google: gPool, claude: pPool };
-    const hasPoolBucketBelow = (pk, threshold) => {
-      const po = poolMap[pk];
-      return Boolean(po && typeof po === "object" && [po.bucket_5h, po.bucket_weekly].some((b) => {
-        const curRem = resolveActualRemainingPct(b);
-        return curRem !== null && curRem < threshold;
-      }));
-    };
-    const isNear = inspectPools.some((pk) => hasPoolBucketBelow(pk, 20));
-    const isLow = !isNear && inspectPools.some((pk) => hasPoolBucketBelow(pk, 25));
-    const isDemo = Boolean(V9.state && V9.state.demoMode), isStale = !isDemo && stateCode === "STALE", isOff = !isDemo && (stateCode === "IDE_OFFLINE" || lq.ls_alive === false);
+    const hasBucket = (b) => Boolean(b && (b.remaining_pct != null || b.used_pct != null)), hasG = hasBucket(gPool.bucket_5h) || hasBucket(gPool.bucket_weekly);
+    const defBk = { remaining_pct: 100, used_pct: 0, has_active_reset: false };
+    const g5 = gPool.bucket_5h || defBk, gw = gPool.bucket_weekly || defBk, p5 = pPool.bucket_5h || defBk, pw = pPool.bucket_weekly || defBk;
+    const { activePools, inspectPools } = resolveActivePools(bundle), poolMap = { google: gPool, claude: pPool };
+    const below = (pk, thr) => Boolean(poolMap[pk] && typeof poolMap[pk] === "object" && [poolMap[pk].bucket_5h, poolMap[pk].bucket_weekly].some((b) => {
+      const rem = resolveActualRemainingPct(b); return rem !== null && rem < thr;
+    }));
+    const isNear = inspectPools.some((pk) => below(pk, 20)), isLow = !isNear && inspectPools.some((pk) => below(pk, 25));
+    const isDemo = Boolean(V9.state?.demoMode), isStale = !isDemo && stateCode === "STALE", isOff = !isDemo && (stateCode === "IDE_OFFLINE" || lq.ls_alive === false);
     let pillHtml = isDemo ? "DEMO" : "OK", pillAria = isDemo ? "Demo snapshot preview" : "", pillState = isDemo ? "demo" : "nominal", pillCls = isDemo ? "v9-qr-pill is-demo" : "v9-qr-pill is-ok", cardState = "nominal";
     if (!isDemo && (!hasG || (isOff && !lq.is_fresh))) {
       pillAria = ageShort ? `IDE OFFLINE · ${ageShort}` : "IDE OFFLINE";
       pillHtml = ageShort ? `<span class="v9-off-pfx">IDE </span>OFFLINE · ${V9.escHtml(ageShort)}` : `<span class="v9-off-pfx">IDE </span>OFFLINE`;
       pillState = "muted"; pillCls = "v9-qr-pill";
-    } else if (isStale) {
-      pillHtml = ageShort ? `STALE · ${V9.escHtml(ageShort)}` : "STALE"; pillState = "warn"; pillCls = "v9-qr-pill"; cardState = "warn";
-    } else if (isNear) {
-      pillHtml = "NEAR LIMIT"; pillState = "fault"; pillCls = "v9-qr-pill"; cardState = "warn";
-    } else if (isLow) {
-      pillHtml = "LOW LEFT"; pillState = "warn"; pillCls = "v9-qr-pill"; cardState = "warn";
-    }
+    } else if (isStale) { pillHtml = ageShort ? `STALE · ${V9.escHtml(ageShort)}` : "STALE"; pillState = "warn"; pillCls = "v9-qr-pill"; cardState = "warn"; }
+    else if (isNear) { pillHtml = "NEAR LIMIT"; pillState = "fault"; pillCls = "v9-qr-pill"; cardState = "warn"; }
+    else if (isLow) { pillHtml = "LOW LEFT"; pillState = "warn"; pillCls = "v9-qr-pill"; cardState = "warn"; }
     return { hasG, gPool, pPool, g5, gw, p5, pw, lq, activePools, isStale, isOff, isDimmed: Boolean(hasG && (isStale || (isOff && !lq.is_fresh))), pillHtml, pillAria, pillState, pillCls, cardState };
   }
 
   function renderQuotaResetsCard() { return ""; }
 
   V9.QuotaCards = {
-    renderFourTileStrip, buildModelFromBoot, buildModelFromBundle, renderBootSummary, renderFourTileSummaryStrip,
-    renderPoolSplitCard, renderQuotaResetsCard, renderQuotaWindowRow, renderRecentPoolSplit,
+    renderFourTileStrip, buildModelFromBoot, buildModelFromBundle, buildUseInIdeModel, renderBootSummary, renderFourTileSummaryStrip,
+    setIdePopoverOpen, bindUseInIdeEvents, renderPoolSplitCard, renderQuotaResetsCard, renderQuotaWindowRow, renderRecentPoolSplit,
     computeOverallQuotaStatus, resolveActivePools, isActivePool, derivePoolSplit, resolveRemainingPct, resolveActualRemainingPct, classifyRemainingLevel,
     formatCompactReset, computeClockPct, isExpiredResetBucket, numOrNull, clampCaretPct, resolveWindowKind, fmtRemText, shortModelName,
   };

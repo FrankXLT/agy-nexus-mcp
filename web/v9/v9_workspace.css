@@ -457,6 +457,12 @@
     .v9-doc-actions { margin-inline-start: auto; }
     .v9-gal-toolbar .v9-nav-btn { min-block-size: 36px; padding: 0.14rem 0.38rem; }
   }
+  @media (max-width: 639px) {
+    .v9-ws-context { block-size: auto; min-block-size: 36px; max-block-size: none; flex-wrap: wrap; padding-block: 0.26rem; row-gap: 0.26rem; }
+    .v9-ws-proj-btn, .v9-ws-context .v9-ghost-btn-sm, .v9-doc-tabs .va-tab,
+    .v9-doc-actions .v9-ghost-btn-sm, .v9-gal-toolbar .v9-nav-btn { min-block-size: 44px; min-inline-size: 44px; }
+    .v9-ws-context .v9-ws-notes-proj-signal { align-self: center; min-block-size: 26px; block-size: auto; white-space: nowrap; flex-shrink: 0; max-inline-size: min(168px, 100%); }
+  }
   @container galpane (max-width: 360px) {
     .v9-gal-hdr { padding-inline: 0.35rem; }
     .v9-gal-toolbar { flex-wrap: wrap; gap: 0.25rem; }

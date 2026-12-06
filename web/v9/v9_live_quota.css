@@ -7,57 +7,36 @@
     border-radius: var(--radius-card); padding: var(--density-card-pad, 0.85rem); box-shadow: var(--v9-shadow-card);
     display: flex; flex-direction: column; gap: 0.6rem; min-inline-size: 0; color: var(--text-primary); container-type: inline-size;
   }
-  .v9-lq-head { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 0.45rem 0.75rem; min-inline-size: 0; }
-  .v9-lq-head-left, .v9-lq-head-right { display: inline-flex; flex-wrap: wrap; align-items: center; gap: 0.45rem; min-inline-size: 0; }
+  .v9-lq-head {
+    display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between;
+    gap: 0.35rem 0.75rem; min-inline-size: 0;
+  }
+  .v9-lq-head-left { display: inline-flex; flex-wrap: nowrap; align-items: center; gap: 0.45rem; min-inline-size: 0; }
+  .v9-lq-head-left .v9-card-title { min-inline-size: 0; }
+  .v9-lq-head-right {
+    display: inline-flex; flex-wrap: wrap; align-items: center; justify-content: flex-end;
+    gap: 0.45rem; min-inline-size: 0;
+  }
   .v9-lq-gauge { flex: none; display: block; }
   .v9-lq-status { font-family: var(--font-mono); font-size: 11px; font-weight: 600; letter-spacing: 0.02em; color: var(--text-muted); white-space: nowrap; }
   .v9-lq-status[data-state="warn"] { color: var(--v9-alert-ochre, var(--v9-quota-low)); }
   .v9-lq-status[data-state="fault"] { color: var(--v9-quota-near); }
   .v9-lq-status[data-state="demo"] { padding: 0.08rem 0.42rem; border: 1px solid var(--border-subtle); border-radius: var(--radius-xs, 2px); background: var(--bg-elevated); color: var(--text-secondary); }
 
-  /* Run Advisor Interactive Pill & Launch Card Popover */
-  .v9-advisor-wrap { position: relative; display: inline-flex; align-items: center; min-inline-size: 0; max-inline-size: 100%; }
-  button.v9-advisor-pill {
-    min-block-size: 32px; padding: 0.25rem 0.65rem; border: 1px solid var(--border-strong); border-radius: var(--radius-pill, 999px);
-    background: var(--bg-elevated); color: var(--text-primary); font-family: var(--font-mono); font-size: var(--ts-xs); font-weight: 600;
-    cursor: pointer; max-inline-size: 100%; white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
-  }
-  button.v9-advisor-text {
-    min-block-size: 32px; padding: 0.25rem 0.2rem; border: 0; border-radius: var(--radius-inner, 4px); background: transparent;
-    color: var(--text-secondary); font-weight: 600; text-decoration: none;
-  }
-  button.v9-advisor-pill:hover, button.v9-advisor-pill[aria-expanded="true"] { border-color: var(--accent-primary); color: var(--accent-primary); background: var(--bg-surface); }
-  button.v9-advisor-pill:focus-visible, .v9-pacer-bar-row:focus-visible { outline: 2px solid var(--accent-primary); outline-offset: 2px; }
-  .v9-advisor-popover { inline-size: min(380px, calc(100dvw - 24px)); inset-inline-end: 0; inset-inline-start: auto; z-index: 65; }
-  .v9-advisor-pop-hdr, .v9-advisor-pop-ftr { display: flex; align-items: center; justify-content: space-between; gap: 0.5rem; }
-  .v9-advisor-why { font-size: var(--ts-xs); color: var(--text-secondary); line-height: 1.4; }
-  .v9-advisor-launch {
-    margin: 0; padding: 0.55rem 0.65rem; border: 1px solid var(--border-hairline); border-radius: var(--radius-inner, 4px);
-    background: var(--bg-elevated); color: var(--text-primary); font-family: var(--font-mono); font-size: var(--ts-xs);
-    line-height: 1.45; white-space: pre-wrap; overflow-wrap: anywhere;
-  }
-
-  /* Slim Pacer Curve Key Toolbar */
-  .v9-pacer-toolbar {
-    display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 0.35rem 0.75rem;
-    padding-block-end: 0.25rem; border-block-end: 1px solid var(--border-hairline); min-inline-size: 0;
-  }
+  /* Header Right Pacer Curve Key & Pool Dots */
   .v9-pool-dot { display: inline-block; inline-size: 8px; block-size: 8px; border-radius: 999px; flex-shrink: 0; }
   .v9-pool-dot.is-gemini { background: var(--v9-pool-gemini, #1D4ED8); }
   .v9-pool-dot.is-partner { background: var(--v9-pool-partner, #C2410C); }
   .v9-pool-dot.is-api { background: var(--v9-pool-api, var(--tint-emerald-fg, #047857)); }
   .v9-pacer-legend {
-    display: inline-flex; flex-wrap: wrap; align-items: center; gap: 0.35rem 0.7rem;
+    display: inline-flex; flex-wrap: wrap; align-items: center; gap: 0.3rem 0.7rem;
     font-family: var(--font-mono); font-size: 11px; color: var(--text-secondary); min-inline-size: 0;
   }
   .v9-pacer-leg-item { display: inline-flex; align-items: center; gap: 0.3rem; white-space: nowrap; }
-  .v9-line-key { display: inline-block; inline-size: 16px; block-size: 0; border-block-start: 2px solid var(--text-secondary); }
+  .v9-line-key { display: inline-block; inline-size: 16px; block-size: 0; border-block-start: 2px solid var(--text-secondary); flex-shrink: 0; }
   .v9-line-key.is-dotted { border-block-start-style: dotted; }
   .v9-line-key.is-dashed { border-block-start-style: dashed; }
-  .v9-pacer-metric-pill {
-    padding: 0.08rem 0.42rem; border: 1px solid var(--border-subtle); border-radius: var(--radius-xs, 2px);
-    background: var(--bg-elevated); color: var(--text-primary); font-family: var(--font-mono); font-size: 11px; font-weight: 700; white-space: nowrap;
-  }
+  .v9-pacer-bar-row:focus-visible { outline: 2px solid var(--accent-primary); outline-offset: 2px; }
 
   /* 2-Panel Responsive Pacer Grid (1x1 <720px, 1x2 >=720px) */
   .v9-pacer-grid { display: grid; grid-template-columns: minmax(0, 1fr); gap: 0.7rem; min-inline-size: 0; }
@@ -126,14 +105,23 @@
 }
 
 @layer utilities {
+  @container (min-width: 520px) {
+    .v9-lq-head { flex-wrap: nowrap; }
+  }
+  @container (max-width: 519px) {
+    .v9-lq-head-right { justify-content: flex-start; }
+  }
   @media (min-width: 720px) {
     .v9-pacer-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); }
   }
   @media (max-width: 719px) {
-    .v9-advisor-popover { inset-inline-start: 0; inset-inline-end: auto; }
+    .v9-lq-head { gap: 0.32rem 0.6rem; }
+    .v9-pacer-legend { gap: 0.28rem 0.55rem; }
   }
   @media (max-width: 559px) {
     .v9-lq-card { padding: 0.65rem; }
+    .v9-pacer-legend { font-size: 10.5px; gap: 0.25rem 0.5rem; }
+    .v9-line-key { inline-size: 13px; }
     .v9-budget-fields { grid-template-columns: minmax(0, 1fr); }
     .v9-pacer-exp-chip { white-space: normal; }
   }
@@ -144,7 +132,8 @@
     .v9-lq-card *, .v9-budget-dialog * { transition: none; }
   }
   @media (forced-colors: active) {
-    .v9-lq-card, .v9-pacer-panel, button.v9-advisor-pill, .v9-pacer-badge, dialog.v9-budget-dialog { border: 1px solid CanvasText; }
+    .v9-lq-card, .v9-pacer-panel, .v9-pacer-badge, dialog.v9-budget-dialog { border: 1px solid CanvasText; }
+    .v9-line-key { border-block-start-color: CanvasText; }
     .v9-pacer-bar-row.is-active, .v9-pacer-bar-row[aria-pressed="true"] { border-color: Highlight; }
   }
 }

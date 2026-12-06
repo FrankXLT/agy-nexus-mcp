@@ -414,7 +414,7 @@ for (const [alias, expected] of [["#doc-common-terms","doc-concepts"],["#doc-ove
 }
 const cards = host.querySelectorAll(".doc-tool-card"), status = host.querySelector("#docsToolFilterStatus");
 assert.strictEqual(cards.length, 28);
-for (const [grp, cnt] of [["Session & Access",4],["Workspace & Media",4],["Handoffs & Relay",11],["Telemetry & Cloud",6],["Praxis Code Index",3],["all",28]]) {
+for (const [grp, cnt] of [["Session & Access",4],["Workspace & Media",4],["Handoffs & Notes",11],["Telemetry & Cloud",6],["Praxis Code Index",3],["all",28]]) {
   const chip = host.querySelector(`[data-tool-filter="${grp}"]`); assert(chip); fireClick(chip);
   assert.strictEqual(chip.getAttribute("aria-pressed"), "true");
   assert.strictEqual(cards.filter((c) => !c.hidden).length, cnt);

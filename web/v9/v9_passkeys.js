@@ -100,7 +100,7 @@
       const row = el("div", "v9-passkey-gate-row", "", { id: "v9PasskeyUnlockRow" });
       unlockBtn = el("button", "v9-nav-btn v9-btn-primary v9-passkey-cta hidden", "Sign in with Passkey", { type: "button", id: "v9PasskeyUnlockBtn" });
       row.appendChild(unlockBtn);
-      const anchor = getEl("v9AuthStatus") || getEl("v9RelayLockedCard");
+      const anchor = getEl("v9AuthStatus");
       if (anchor && anchor.parentNode === overlay) overlay.insertBefore(row, anchor); else overlay.appendChild(row);
     }
     if (!note && unlockBtn?.parentNode && typeof document.createElement === "function") { note = el("span", "v9-passkey-note hidden", "", { id: "v9PasskeySupportNote" }); unlockBtn.parentNode.appendChild(note); }
@@ -242,7 +242,13 @@
     const s = Math.max(0, Math.round(Number.isFinite(Number(seconds)) ? Number(seconds) : 0)), m = Math.floor(s / 60);
     return s < 60 ? `${s}s` : m < 60 ? `${m}m` : `${Math.floor(m / 60)}h${m % 60 ? ` ${m % 60}m` : ""}`;
   };
-  const formatTimestamp = (val) => { if (!val) return "Never"; const d = typeof val === "number" ? new Date(val * 1000) : new Date(val); return Number.isNaN(d.getTime()) ? String(val) : d.toLocaleString(undefined, { month: "short", day: "numeric", hour: "2-digit", minute: "2-digit" }); };
+  const formatTimestamp = (val) => {
+    if (!val) return "Never";
+    const d = typeof val === "number" ? new Date(val * 1000) : new Date(val);
+    if (Number.isNaN(d.getTime())) return String(val);
+    const V9 = getV9();
+    return typeof V9.fmtDateTime === "function" ? V9.fmtDateTime(d) : d.toLocaleString(undefined, { month: "short", day: "numeric", hour: "2-digit", minute: "2-digit" });
+  };
   async function loadPasskeys() {
     const res = await apiJson("/web/api/auth/passkeys", { method: "GET", cache: "no-store" });
     if (res?.rp_id) lastRpId = String(res.rp_id); if (res?.user_id && isValidBase64Url(String(res.user_id))) cachedUserId = String(res.user_id);

@@ -34,7 +34,7 @@ from agy_nexus.praxis_review_bundle import build_praxis_review_bundle
 from agy_nexus.stats_aggregator import fold_live_conversations, init_agg_state
 from agy_nexus.telemetry_scanner import scan_transcript_stats
 from agy_nexus.usage_calibrator import (
-    CLEAN_SEAM_STEPS, compute_fleet_session_averages, compute_standard_rate_comparison,
+    compute_fleet_session_averages, compute_standard_rate_comparison,
     evaluate_calibrator_alerts, extract_step_edit_metrics, maybe_emit_calibrator_relay_notices,
     record_and_project_quota_deltas,
 )
@@ -127,26 +127,29 @@ def test_edit_metrics_scanner_folding_and_fleet_averages(tmp_path: Path) -> None
     assert agg["root_sess_stats"]["sess-1"]["win_touched_files"] == 2
 
     empty_avg = compute_fleet_session_averages([])
-    assert empty_avg["sessions_count"] == 0 and empty_avg["clean_seam_steps"] == CLEAN_SEAM_STEPS == 320 and empty_avg["clean_seam_pct"] == 0.0
+    assert empty_avg["sessions_count"] == 0 and empty_avg["avg_steps"] == 0.0 and empty_avg["avg_tokens"] == 0.0
+    assert "clean_seam_steps" not in empty_avg and "clean_seam_pct" not in empty_avg
     fleet = compute_fleet_session_averages([{"steps": 200, "tokens": 1000, "touched_files": 2, "diff_lines": 10}, {"steps": 400, "tokens": 3000, "touched_files": 4, "diff_lines": 30}])
-    assert fleet["over_seam_sessions"] == 1 and fleet["avg_steps"] == 300.0 and fleet["avg_touched_files"] == 3.0 and fleet["avg_diff_lines"] == 20.0
+    assert fleet["sessions_count"] == 2 and fleet["total_steps"] == 600 and fleet["total_tokens"] == 4000
+    assert fleet["avg_steps"] == 300.0 and fleet["avg_tokens"] == 2000.0 and fleet["avg_touched_files"] == 3.0 and fleet["avg_diff_lines"] == 20.0
 
 
 def test_quota_deltas_reset_and_last_month_readonly(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
     data_dir = tmp_path / "data"
     data_dir.mkdir()
     p0 = record_and_project_quota_deltas(data_dir, {"pools": {}}, cumulative_steps=0, cumulative_tokens=0, session_count=0, avg_steps_per_session=320.0, now_ts=1000.0)
-    assert p0["calibration_status"] == "UNINITIALIZED" and p0["windows"]["google.weekly"]["projected_clean_sessions_left"] is None
+    assert p0["calibration_status"] == "UNINITIALIZED" and p0["windows"]["google.weekly"]["remaining_pct"] is None
+    assert "projected_clean_sessions_left" not in p0["windows"]["google.weekly"]
 
     q90 = {"pools": {"google": {"bucket_weekly": {"remaining_pct": 90.0, "reset_time": "2026-12-05T00:00:00Z"}}}}
     p1 = record_and_project_quota_deltas(data_dir, q90, cumulative_steps=100, cumulative_tokens=1000, session_count=1, avg_steps_per_session=320.0, now_ts=2000.0)
     assert p1["windows"]["google.weekly"]["calibration_status"] == "AWAITING_DELTA"
-    assert p1["windows"]["google.weekly"]["projected_clean_sessions_left"] is None
+    assert p1["windows"]["google.weekly"]["remaining_pct"] == 90.0 and p1["windows"]["google.weekly"]["samples"] == 0
 
     q80 = {"pools": {"google": {"bucket_weekly": {"remaining_pct": 80.0, "reset_time": "2026-12-05T00:00:00Z"}}}}
     p2 = record_and_project_quota_deltas(data_dir, q80, cumulative_steps=420, cumulative_tokens=5000, session_count=2, avg_steps_per_session=320.0, now_ts=3000.0)
     gw2 = p2["windows"]["google.weekly"]
-    assert gw2["calibration_status"] == "CALIBRATED" and gw2["projected_clean_sessions_left"] == 8 and p2["deltas_recorded"] == 1
+    assert gw2["calibration_status"] == "CALIBRATED" and gw2["last_delta_pct"] == 10.0 and gw2["samples"] == 1 and p2["deltas_recorded"] == 1
     cal_file = data_dir / "quota_calibrator.json"
     assert (cal_file.stat().st_mode & 0o777) == 0o600
 

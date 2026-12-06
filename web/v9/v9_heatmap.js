@@ -6,40 +6,88 @@
   const DOW_SUN_FIRST = ["Sun", "Mon", "Tue", "Wed", "Thu", "Fri", "Sat"];
   const IDLE_INSPECT_TEXT = "Hover or tap any day to inspect activity counts";
 
-  function buildWeeksMatrix(series, weeksCount) {
-    const list = Array.isArray(series) ? series : [];
-    const allCols = [];
-    for (let i = 0; i < list.length; i += 7) {
-      allCols.push(list.slice(i, i + 7));
+  const parseIsoUtc = (iso) => {
+    const m = /^(\d{4})-(\d{2})-(\d{2})/.exec(String(iso || ""));
+    return m ? new Date(Date.UTC(Number(m[1]), Number(m[2]) - 1, Number(m[3]))) : null;
+  };
+  const shiftIsoDays = (iso, delta) => { const d = parseIsoUtc(iso); if (!d) return ""; d.setUTCDate(d.getUTCDate() + delta); return d.toISOString().slice(0, 10); };
+  const alignWeekIso = (iso, toSun) => {
+    const d = parseIsoUtc(iso);
+    if (!d) return "";
+    d.setUTCDate(d.getUTCDate() + (toSun ? (7 - d.getUTCDay()) % 7 : -((d.getUTCDay() + 6) % 7)));
+    return d.toISOString().slice(0, 10);
+  };
+
+  function resolveHeatMode(b) {
+    const p = (b && b.period) || {};
+    const explicit = String(p.horizon_mode || p.mode || "").trim().toLowerCase();
+    if (explicit) return explicit;
+    return p.timeframe ? String(V9.state?.mode || V9.state?.horizonMode || "to_date").trim().toLowerCase() : "";
+  }
+
+  function normalizeHeatmapSeries(raw, b) {
+    const list = Array.isArray(raw) ? raw : [], hm = resolveHeatMode(b);
+    if (!hm || !list.length) return { series: list, hm, isCalendarYear: false, targetYear: 0 };
+    const p = (b && b.period) || {}, byDate = new Map();
+    let maxNonFuture = "";
+    list.forEach((d) => {
+      if (!d || !d.date) return;
+      const iso = String(d.date).slice(0, 10);
+      byDate.set(iso, d);
+      if (!d.future && iso > maxNonFuture) maxNonFuture = iso;
+    });
+    const endIso = String(p.end_date || maxNonFuture || list[list.length - 1]?.date || "").slice(0, 10);
+    const refToday = String(p.anchor_date || maxNonFuture || endIso || "").slice(0, 10);
+    const winS = String(p.start_date || "").slice(0, 10), winE = String(p.end_date || "").slice(0, 10);
+    const isCal = hm !== "rolling", targetYear = Number(endIso.slice(0, 4)) || new Date().getUTCFullYear();
+    const gridS = isCal ? alignWeekIso(`${targetYear}-01-01`, false) : alignWeekIso(shiftIsoDays(alignWeekIso(refToday || endIso, true), -363), false);
+    const gridE = isCal ? alignWeekIso(`${targetYear}-12-31`, true) : alignWeekIso(refToday || endIso, true);
+    if (!gridS || !gridE) return { series: list, hm, isCalendarYear: isCal, targetYear };
+    const rollS = isCal ? gridS : alignWeekIso(shiftIsoDays(refToday || endIso, -363), false);
+    if (list[0]?.date && (isCal ? list[0].date === gridS : list[0].date <= rollS) && list[list.length - 1]?.date === gridE && list.length >= 364) {
+      return { series: list, hm, isCalendarYear: isCal, targetYear };
     }
-    while (allCols.length > 0 && allCols[allCols.length - 1].every((d) => !d || d.future === true)) {
-      allCols.pop();
+    const out = [];
+    for (let cur = gridS, i = 0; cur && cur <= gridE && i < 380; cur = shiftIsoDays(cur, 1), i += 1) {
+      const ex = byDate.get(cur), isFut = ex ? (ex.future === true || (refToday ? cur > refToday : false)) : (refToday ? cur > refToday : false);
+      const inWin = !isFut && (ex && typeof ex.in_window === "boolean" ? ex.in_window : Boolean(winS && winE && cur >= winS && cur <= winE));
+      if (ex && !isFut) out.push(Object.assign({}, ex, { date: cur, weekday: i % 7, future: false, in_window: inWin }));
+      else if (isFut) out.push({ date: cur, weekday: i % 7, steps: 0, tokens: 0, cost_usd: 0, sessions: 0, level: -1, future: true, in_window: false });
+      else out.push({ date: cur, weekday: i % 7, steps: 0, tokens: 0, cost_usd: 0, sessions: 0, level: 0, future: false, in_window: inWin });
+    }
+    return { series: out, hm, isCalendarYear: isCal, targetYear };
+  }
+
+  function buildWeeksMatrix(series, weeksCount, opts) {
+    const list = Array.isArray(series) ? series : [], allCols = [];
+    for (let i = 0; i < list.length; i += 7) allCols.push(list.slice(i, i + 7));
+    if (!opts?.keepFutureCols) {
+      while (allCols.length > 0 && allCols[allCols.length - 1].every((d) => !d || d.future === true)) allCols.pop();
     }
     const keepCols = Math.min(allCols.length, Math.max(12, Number(weeksCount || 53)));
-    const cols = allCols.slice(Math.max(0, allCols.length - keepCols));
+    let endIdx = allCols.length;
+    if (opts?.keepFutureCols && keepCols < allCols.length) {
+      let lastActCol = -1;
+      allCols.forEach((wk, idx) => { if (wk.some((d) => d && !d.future)) lastActCol = idx; });
+      if (lastActCol >= 0) endIdx = Math.max(keepCols, lastActCol + 1);
+    }
+    const cols = allCols.slice(Math.max(0, endIdx - keepCols), endIdx);
     return { cols, keepCols: cols.length };
   }
 
-  function buildMonthLabels(cols) {
+  function buildMonthLabels(cols, opts) {
     const out = new Array(cols.length).fill("");
-    let lastMonthKey = "";
-    let lastShownCol = -4;
+    let lastMonthKey = "", lastShownCol = -4;
     cols.forEach((week, colIdx) => {
       const mon = week[0] && week[0].date ? week[0] : week.find((d) => d && d.date);
-      if (!mon || !mon.date || mon.future) return;
+      if (!mon || !mon.date || (!opts?.includeFuture && mon.future)) return;
       const mKey = String(mon.date).slice(0, 7);
       if (mKey === lastMonthKey) return;
       lastMonthKey = mKey;
       const lbl = MONTHS[Number(mKey.slice(5, 7)) - 1] || "";
       if (!lbl) return;
-      if (colIdx > 0 && lastShownCol === 0 && colIdx < 2) {
-        out[0] = "";
-        out[colIdx] = lbl;
-        lastShownCol = colIdx;
-      } else if (colIdx - lastShownCol >= 2 && (cols.length < 3 || cols.length - colIdx >= 2)) {
-        out[colIdx] = lbl;
-        lastShownCol = colIdx;
-      }
+      if (colIdx > 0 && lastShownCol === 0 && colIdx < 2) { out[0] = ""; out[colIdx] = lbl; lastShownCol = colIdx; }
+      else if (colIdx - lastShownCol >= 2 && (cols.length < 3 || cols.length - colIdx >= 2)) { out[colIdx] = lbl; lastShownCol = colIdx; }
     });
     return out;
   }
@@ -164,56 +212,42 @@
     return 4;
   }
 
+  const fmtHeatNum = (n) => (typeof V9.fmtNum === "function" ? V9.fmtNum(n) : String(Math.round(Number(n || 0))));
+  const fmtHeatUsd = (n) => (typeof V9.fmtUsd === "function" ? V9.fmtUsd(n) : `$${Number(n || 0).toFixed(2)}`);
+
   function formatCalendarDate(isoDate) {
     const m = /^(\d{4})-(\d{2})-(\d{2})/.exec(String(isoDate || ""));
     if (!m) return String(isoDate || "");
     const y = Number(m[1]), mo = Number(m[2]), da = Number(m[3]);
-    const dt = new Date(Date.UTC(y, mo - 1, da));
-    const dow = DOW_SUN_FIRST[dt.getUTCDay()] || "";
-    const mon = MONTHS[mo - 1] || "";
-    return `${dow}, ${mon} ${da}, ${y}`;
+    const dow = DOW_SUN_FIRST[new Date(Date.UTC(y, mo - 1, da)).getUTCDay()] || "";
+    if (typeof V9.fmtDate === "function") {
+      const fmt = String(V9.fmtDate(isoDate) || "").trim();
+      if (fmt) return fmt.startsWith(dow) ? fmt : `${dow}, ${fmt}`;
+    }
+    return `${dow}, ${MONTHS[mo - 1] || ""} ${da}, ${y}`;
   }
 
   function resolveWindowTag(period) {
     if (!period || !period.timeframe) return "window";
-    const tf = period.timeframe;
-    const hm = period.horizon_mode || "to_date";
-    const off = Number(period.offset || 0);
-    if (hm === "rolling") {
-      if (tf === "month") return "30d";
-      if (tf === "quarter") return "90d";
-      return "52w";
-    }
+    const tf = period.timeframe, hm = period.horizon_mode || "to_date", off = Number(period.offset || 0);
+    if (hm === "rolling") return tf === "month" ? "30d" : (tf === "quarter" ? "90d" : "52w");
     if (off !== 0) return String(period.label || "window").trim() || "window";
-    if (tf === "month") return "MTD";
-    if (tf === "quarter") return "QTD";
-    if (tf === "year") return "YTD";
-    return "window";
+    return tf === "month" ? "MTD" : (tf === "quarter" ? "QTD" : (tf === "year" ? "YTD" : "window"));
   }
 
   function resolvePeriodKey(b, raw) {
-    const p = (b && b.period) || {};
-    const scope = (b && b.project_scope && b.project_scope.project_id) || "";
+    const p = (b && b.period) || {}, scope = (b && b.project_scope && b.project_scope.project_id) || "";
     const endMarker = p.end_date || (raw.length && raw[raw.length - 1] ? raw[raw.length - 1].date : "");
-    return `${p.key || ""}:${p.start_date || ""}:${endMarker}:${scope}`;
+    return `${p.key || ""}:${p.horizon_mode || ""}:${p.start_date || ""}:${endMarker}:${scope}`;
   }
 
-  function isDayActive(d) {
-    return Boolean(d && !d.future && (Number(d.steps || 0) > 0 || Number(d.tokens || 0) > 0 || Number(d.cost_usd || 0) > 0));
-  }
+  const isDayActive = (d) => Boolean(d && !d.future && (Number(d.steps || 0) > 0 || Number(d.tokens || 0) > 0 || Number(d.cost_usd || 0) > 0));
 
   function resolveSelectedAndTabAnchor(cols, periodKey) {
-    if (V9.state.heatPeriodKey && V9.state.heatPeriodKey !== periodKey) {
-      V9.state.heatSelectedDate = "";
-    }
+    if (V9.state.heatPeriodKey && V9.state.heatPeriodKey !== periodKey) V9.state.heatSelectedDate = "";
     V9.state.heatPeriodKey = periodKey;
     const visibleDays = [];
-    cols.forEach((week) => {
-      for (let r = 0; r < 7; r += 1) {
-        const d = week[r];
-        if (d && d.date && !d.future) visibleDays.push(d);
-      }
-    });
+    cols.forEach((week) => { for (let r = 0; r < 7; r += 1) { const d = week[r]; if (d && d.date && !d.future) visibleDays.push(d); } });
     const pinned = V9.state.heatSelectedDate || "";
     let selectedDate = pinned && visibleDays.some((d) => d.date === pinned) ? pinned : "";
     if (!selectedDate) {
@@ -227,41 +261,29 @@
   }
 
   function formatReadoutText(d, metric, winTag) {
-    const dateLabel = formatCalendarDate(d.date);
-    const stepsPart = `${V9.fmtNum(d.steps || 0)} steps`;
-    const tokPart = `${V9.fmtNum(d.tokens || 0)} tok`;
-    const costPart = V9.fmtUsd(d.cost_usd || 0);
-    const ordered = metric === "cost"
-      ? [costPart, stepsPart, tokPart]
-      : (metric === "tokens" ? [tokPart, stepsPart, costPart] : [stepsPart, tokPart, costPart]);
+    const dateLabel = formatCalendarDate(d.date), st = `${fmtHeatNum(d.steps || 0)} steps`, tk = `${fmtHeatNum(d.tokens || 0)} tok`, cs = fmtHeatUsd(d.cost_usd || 0);
+    const ordered = metric === "cost" ? [cs, st, tk] : (metric === "tokens" ? [tk, st, cs] : [st, tk, cs]);
     const parts = [dateLabel, ...ordered, `${d.sessions || 0} chats`];
     if (!d.in_window && !d.future) parts.push(`Outside ${winTag}`);
     return parts.join(" · ");
   }
 
   function buildCellHtml(d, ctx) {
-    if (!d || d.future) {
-      return `<span class="v9-heat-cell is-future" data-level="0" aria-hidden="true"></span>`;
-    }
+    if (!d || d.future) return `<span class="v9-heat-cell is-future" data-level="0" aria-hidden="true"></span>`;
     const cls = ["v9-heat-cell"];
     if (!d.in_window) cls.push("is-out");
     const isSel = ctx.selectedDate === d.date;
     if (isSel) cls.push("is-selected");
-    const lvl = computeMetricLevel(d, ctx.metric, ctx.quartiles);
-    const readout = formatReadoutText(d, ctx.metric, ctx.winTag);
-    const outTitle = d.in_window ? "" : " (outside window)";
-    const titleTxt = `${formatCalendarDate(d.date)}: ${V9.fmtNum(d.steps)} steps, ${V9.fmtNum(d.tokens)} tok, ${V9.fmtUsd(d.cost_usd || 0)}, ${d.sessions || 0} chats${outTitle}`;
-    const tabIdx = ctx.tabAnchorDate === d.date ? "0" : "-1";
-    return `<button type="button" role="gridcell" class="${cls.join(" ")}" data-level="${lvl}" data-date="${V9.escHtml(d.date)}" data-out="${d.in_window ? "0" : "1"}" data-readout="${V9.escHtml(readout)}" aria-selected="${isSel ? "true" : "false"}" aria-label="${V9.escHtml(readout)}" tabindex="${tabIdx}" title="${V9.escHtml(titleTxt)}"></button>`;
+    const lvl = computeMetricLevel(d, ctx.metric, ctx.quartiles), readout = formatReadoutText(d, ctx.metric, ctx.winTag), outTitle = d.in_window ? "" : " (outside window)";
+    const titleTxt = `${formatCalendarDate(d.date)}: ${fmtHeatNum(d.steps)} steps, ${fmtHeatNum(d.tokens)} tok, ${fmtHeatUsd(d.cost_usd || 0)}, ${d.sessions || 0} chats${outTitle}`;
+    return `<button type="button" role="gridcell" class="${cls.join(" ")}" data-level="${lvl}" data-date="${V9.escHtml(d.date)}" data-out="${d.in_window ? "0" : "1"}" data-readout="${V9.escHtml(readout)}" aria-selected="${isSel ? "true" : "false"}" aria-label="${V9.escHtml(readout)}" tabindex="${ctx.tabAnchorDate === d.date ? "0" : "-1"}" title="${V9.escHtml(titleTxt)}"></button>`;
   }
 
   function buildGridRowsHtml(cols, ctx) {
     let rowsHtml = "";
     for (let r = 0; r < 7; r += 1) {
       let rowCells = "";
-      for (let colIdx = 0; colIdx < cols.length; colIdx += 1) {
-        rowCells += buildCellHtml(cols[colIdx][r], ctx);
-      }
+      for (let colIdx = 0; colIdx < cols.length; colIdx += 1) rowCells += buildCellHtml(cols[colIdx][r], ctx);
       rowsHtml += `<div class="v9-heat-row" role="row">${rowCells}</div>`;
     }
     return rowsHtml;
@@ -384,91 +406,60 @@
     }
   }
 
-  function reset() {
-    clearTimeout(heatResizeTimer);
-    heatResizeTimer = null;
-    lastHeatBundle = null;
-    lastHeatWidth = 0;
-  }
+  function reset() { clearTimeout(heatResizeTimer); heatResizeTimer = null; lastHeatBundle = null; lastHeatWidth = 0; }
 
   function renderHeatmap(b) {
-    const host = document.getElementById("v9HeatHost");
-    const summaryEl = document.getElementById("v9HeatSummary");
-    const weeksBtn = document.getElementById("v9HeatWeeksBtn");
+    const host = document.getElementById("v9HeatHost"), summaryEl = document.getElementById("v9HeatSummary"), weeksBtn = document.getElementById("v9HeatWeeksBtn");
     if (!host) return;
     lastHeatBundle = b;
     lastHeatWidth = Number(host.clientWidth || 0) || Number(window.innerWidth || 0);
     ensureHeatResizeHook(host);
     const raw = Array.isArray(b && b.heatmap_series) ? b.heatmap_series : [];
-    if (!raw.length) {
-      host.innerHTML = `<div class="v9-empty">No activity history recorded yet.</div>`;
-      return;
-    }
+    if (!raw.length) { host.innerHTML = `<div class="v9-empty">No activity history recorded yet.</div>`; return; }
     const isMobile = Number(window.innerWidth || 1280) <= 639;
     if (isMobile && !V9.state.heatPinned) V9.state.heatWeeks = 26;
     if (weeksBtn) {
-      if (!weeksBtn.dataset.v9PinBound) {
-        weeksBtn.dataset.v9PinBound = "1";
-        weeksBtn.addEventListener("click", () => { V9.state.heatPinned = true; }, true);
-      }
+      if (!weeksBtn.dataset.v9PinBound) { weeksBtn.dataset.v9PinBound = "1"; weeksBtn.addEventListener("click", () => { V9.state.heatPinned = true; }, true); }
       weeksBtn.classList.toggle("hidden", !isMobile);
       weeksBtn.textContent = V9.state.heatWeeks <= 26 ? "Show 53w" : "Show 26w";
     }
-    const { cols, keepCols } = buildWeeksMatrix(raw, isMobile ? V9.state.heatWeeks : 53);
+    const { series: normSeries, hm, isCalendarYear, targetYear } = normalizeHeatmapSeries(raw, b);
+    const { cols, keepCols } = buildWeeksMatrix(normSeries, isMobile ? V9.state.heatWeeks : 53, { keepFutureCols: isCalendarYear });
     const { cellPx, gapPx, pitch, gridW, gridH } = resolveGridGeometry(keepCols, host);
-    const monthLabels = buildMonthLabels(cols);
+    const monthLabels = buildMonthLabels(cols, { includeFuture: isCalendarYear });
     const metric = V9.state.metric || "steps";
-    const nonFuture = raw.filter((d) => d && !d.future);
+    const nonFuture = normSeries.filter((d) => d && !d.future), rawNonFuture = raw.filter((d) => d && !d.future);
     const winVals = nonFuture.filter((d) => d.in_window).map((d) => getMetricValue(d, metric)).filter((v) => v > 0);
-    const poolVals = winVals.length >= 4 ? winVals : nonFuture.map((d) => getMetricValue(d, metric)).filter((v) => v > 0);
-    const quartiles = computeQuartiles(poolVals);
+    const fbSrc = nonFuture.some((d) => getMetricValue(d, metric) > 0) ? nonFuture : rawNonFuture;
+    const quartiles = computeQuartiles(winVals.length >= 4 ? winVals : fbSrc.map((d) => getMetricValue(d, metric)).filter((v) => v > 0));
     const activeCount = nonFuture.filter((d) => d.in_window && Number(d.steps || 0) > 0).length;
-    if (summaryEl) summaryEl.textContent = `${keepCols}w view · ${activeCount} active ${activeCount === 1 ? "day" : "days"} in window`;
+    const spanLbl = isCalendarYear && (!isMobile || keepCols > 26) ? `${targetYear} calendar (${keepCols}w)` : (hm === "rolling" && (!isMobile || keepCols > 26) ? `Rolling ${keepCols}w` : `${keepCols}w view`);
+    if (summaryEl) summaryEl.textContent = `${spanLbl} · ${activeCount} active ${activeCount === 1 ? "day" : "days"} in window`;
 
-    const winTag = resolveWindowTag(b && b.period);
-    const periodKey = resolvePeriodKey(b, raw);
+    const winTag = resolveWindowTag(b && b.period), periodKey = resolvePeriodKey(b, raw);
     const { selectedDate, tabAnchorDate } = resolveSelectedAndTabAnchor(cols, periodKey);
-    const monthCellsHtml = monthLabels
-      .map((lbl, idx) => (lbl && idx * pitch <= Math.max(0, gridW - 20) ? `<span class="v9-heat-month-lbl" style="inset-inline-start:${idx * pitch}px">${V9.escHtml(lbl)}</span>` : ""))
-      .join("");
+    const monthCellsHtml = monthLabels.map((lbl, idx) => (lbl && idx * pitch <= Math.max(0, gridW - 20) ? `<span class="v9-heat-month-lbl" style="inset-inline-start:${idx * pitch}px">${V9.escHtml(lbl)}</span>` : "")).join("");
     const gridHtml = buildGridRowsHtml(cols, { metric, quartiles, winTag, selectedDate, tabAnchorDate });
-    const dividerPath = buildMonthDividerPath(cols, cellPx, gapPx);
-    const svgPath = dividerPath ? `<path class="v9-heat-divider-path" d="${dividerPath}"></path>` : "";
+    const dividerPath = buildMonthDividerPath(cols, cellPx, gapPx), svgPath = dividerPath ? `<path class="v9-heat-divider-path" d="${dividerPath}"></path>` : "";
+    const keysHtml = [0, 1, 2, 3, 4].map((lv) => `<span class="v9-heat-key" style="background:var(--v9-heat-${lv})"></span>`).join("");
 
-    host.innerHTML = `
-      <div class="v9-heat-scroll">
-        <div class="v9-heat-layout" style="--v9-heat-cell:${cellPx}px;--v9-heat-gap:${gapPx}px">
-          <div class="v9-heat-dow" aria-hidden="true"><span>Mon</span><span>Tue</span><span>Wed</span><span>Thu</span><span>Fri</span><span>Sat</span><span>Sun</span></div>
-          <div class="v9-heat-main">
-            <div class="v9-heat-months" style="inline-size:${gridW}px">${monthCellsHtml}</div>
-            <div class="v9-heat-grid-wrap" style="inline-size:${gridW}px;block-size:${gridH}px">
-              <div class="v9-heat-grid" style="grid-template-columns:repeat(${keepCols},${cellPx}px)" role="grid" aria-label="Activity heatmap calendar">${gridHtml}</div>
-              <svg class="v9-heat-divider-svg" viewBox="0 0 ${gridW} ${gridH}" width="${gridW}" height="${gridH}" aria-hidden="true">${svgPath}</svg>
-            </div>
-          </div>
-        </div>
-      </div>
-      <div class="v9-heat-foot">
-        <span id="v9HeatInspect" class="v9-heat-inspect">${V9.escHtml(IDLE_INSPECT_TEXT)}</span>
-        <span class="v9-heat-scale">Less
-          <span class="v9-heat-key" style="background:var(--v9-heat-0)"></span>
-          <span class="v9-heat-key" style="background:var(--v9-heat-1)"></span>
-          <span class="v9-heat-key" style="background:var(--v9-heat-2)"></span>
-          <span class="v9-heat-key" style="background:var(--v9-heat-3)"></span>
-          <span class="v9-heat-key" style="background:var(--v9-heat-4)"></span>
-          More
-        </span>
-      </div>`;
+    host.innerHTML = `<div class="v9-heat-scroll"><div class="v9-heat-layout" style="--v9-heat-cell:${cellPx}px;--v9-heat-gap:${gapPx}px">
+      <div class="v9-heat-dow" aria-hidden="true"><span>Mon</span><span>Tue</span><span>Wed</span><span>Thu</span><span>Fri</span><span>Sat</span><span>Sun</span></div>
+      <div class="v9-heat-main"><div class="v9-heat-months" style="inline-size:${gridW}px">${monthCellsHtml}</div>
+      <div class="v9-heat-grid-wrap" style="inline-size:${gridW}px;block-size:${gridH}px">
+        <div class="v9-heat-grid" style="grid-template-columns:repeat(${keepCols},${cellPx}px)" role="grid" aria-label="Activity heatmap calendar">${gridHtml}</div>
+        <svg class="v9-heat-divider-svg" viewBox="0 0 ${gridW} ${gridH}" width="${gridW}" height="${gridH}" aria-hidden="true">${svgPath}</svg>
+      </div></div></div></div>
+      <div class="v9-heat-foot"><span id="v9HeatInspect" class="v9-heat-inspect">${V9.escHtml(IDLE_INSPECT_TEXT)}</span><span class="v9-heat-scale">Less${keysHtml}More</span></div>`;
 
-    const gridEl = typeof host.querySelector === "function" ? host.querySelector(".v9-heat-grid") : null;
-    const inspectEl = document.getElementById("v9HeatInspect");
-    const pinnedEl = gridEl ? gridEl.querySelector("button.v9-heat-cell.is-selected") : null;
-    updateInspectReadout(inspectEl, pinnedEl, false);
+    const gridEl = typeof host.querySelector === "function" ? host.querySelector(".v9-heat-grid") : null, inspectEl = document.getElementById("v9HeatInspect");
+    updateInspectReadout(inspectEl, gridEl ? gridEl.querySelector("button.v9-heat-cell.is-selected") : null, false);
     if (gridEl) bindHeatmapEvents(gridEl, inspectEl);
   }
 
   V9.Heatmap = {
     renderHeatmap, buildWeeksMatrix, buildMonthLabels, resolveGridGeometry, buildMonthDividerPath,
-    computeQuartiles, computeMetricLevel, formatCalendarDate, resolveWindowTag, findSpatialCandidate, reset,
+    computeQuartiles, computeMetricLevel, formatCalendarDate, resolveWindowTag, findSpatialCandidate,
+    normalizeHeatmapSeries, resolveHeatMode, reset,
   };
 })();

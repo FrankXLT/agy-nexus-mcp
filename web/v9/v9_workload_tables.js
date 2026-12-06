@@ -332,18 +332,25 @@
 
   function aggregateUnregSubagents(unregEntries, metric) {
     const pk = metric === "cost" ? "cost_pct" : (metric === "tokens" ? "tokens_pct" : "steps_pct");
-    return unregEntries.reduce((acc, e) => {
+    const agg = unregEntries.reduce((acc, e) => {
       const it = e.item || {};
       acc.runs += Number(e.runs || 0); acc.tokens += Number(it.tokens || 0); acc.steps += Number(it.steps || 0);
       acc.cost += Number(it.est_cost_usd || 0); acc.sharePct += Number(e.sharePct || 0);
       acc.over120Runs += Number(it.over_120_runs || 0); acc.maxSteps = Math.max(acc.maxSteps, Number(e.maxSteps || it.max_steps_per_run || 0));
       acc.edit_ops += Number(it.edit_ops || 0); acc.unique_files_edited += Number(it.unique_files_edited || 0);
       acc.rework_loops += Number(it.rework_loops || 0); acc.read_bytes += Number(it.read_bytes || 0);
-      acc.gross_edited_lines += Number(it.gross_edited_lines || 0); acc.surviving_edited_lines += Number(it.surviving_edited_lines || 0);
+      const epfSess = it.edits_per_file_per_session != null ? Number(it.edits_per_file_per_session) : null;
+      if (epfSess != null && Number.isFinite(epfSess)) {
+        const w = Math.max(1, Number(it.sessions_with_edits || e.runs || 1));
+        acc._epfSum += epfSess * w; acc._epfWeight += w;
+      }
       if (it.last_5h && it.last_5h.live !== false) acc.p5 += Number(it.last_5h[pk] != null ? it.last_5h[pk] : (it.last_5h.share_pct || 0));
       if (it.last_7d && it.last_7d.live !== false) acc.p7 += Number(it.last_7d[pk] != null ? it.last_7d[pk] : (it.last_7d.share_pct || 0));
       return acc;
-    }, { runs: 0, tokens: 0, steps: 0, cost: 0, sharePct: 0, over120Runs: 0, maxSteps: 0, p5: 0, p7: 0, edit_ops: 0, unique_files_edited: 0, rework_loops: 0, read_bytes: 0, gross_edited_lines: 0, surviving_edited_lines: 0 });
+    }, { runs: 0, tokens: 0, steps: 0, cost: 0, sharePct: 0, over120Runs: 0, maxSteps: 0, p5: 0, p7: 0, edit_ops: 0, unique_files_edited: 0, rework_loops: 0, read_bytes: 0, _epfSum: 0, _epfWeight: 0 });
+    if (agg._epfWeight > 0) agg.edits_per_file_per_session = Number((agg._epfSum / agg._epfWeight).toFixed(2));
+    delete agg._epfSum; delete agg._epfWeight;
+    return agg;
   }
 
   function buildUnregSummaryRow(unregEntries, isLive, metric, SB, isExpanded, isDim, scaleMax, preAgg) {
@@ -382,7 +389,12 @@
       const avgSteps = Number.isFinite(rawAvg) ? rawAvg : 0;
       return { item, origIdx, runs, metricVal, sharePct, avgSteps, maxSteps: Number(item.max_steps_per_run || avgSteps || 0), avgStepsTxt: avgSteps > 0 && avgSteps < 10 ? avgSteps.toFixed(1) : fmtNum(avgSteps) };
     });
-    const getEff = (e, k) => { const m = V9.EfficiencyCard?.getSubagentSortMetrics?.(e.item); return m && m[k] != null ? Number(m[k]) : -1; };
+    const getEff = (e, k) => {
+      const m = V9.EfficiencyCard?.getSubagentSortMetrics?.(e.item);
+      if (!m) return -1;
+      const v = m[k] != null ? m[k] : (k === "clean" ? m.cleanSortVal : (k === "efficiency" ? m.effSortVal : null));
+      return v != null ? Number(v) : -1;
+    };
     const sorted = TS ? TS.sortItems(enriched, "subagents", {
       name: { type: "text", get: (e) => e.item.role || "" },
       share: (e) => e.sharePct * 1e6 + e.metricVal,

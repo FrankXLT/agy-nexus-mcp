@@ -61,8 +61,8 @@ _CHAPTER_SPECS: tuple[tuple[str, int, str, str, str, str, str | tuple[str, ...],
     ),
     (
         "doc-concepts", 2, GROUPS[0], "Use Cases & Core Concepts", "02 · Use Cases & Core Concepts", "01 · Why & First Run",
-        "docs/CONCEPTS.md", ["concepts", "use-cases", "two-doorway", "nxl_", "passkeys", "common-terms", "relay", "pool-split"],
-        "Everyday use cases, two-doorway isolation, 1:1:1 nxl_ leases, 5h/7d quota headroom, and common terms.",
+        "docs/CONCEPTS.md", ["concepts", "use-cases", "two-doorway", "nxl_", "passkeys", "common-terms", "use-in-ide", "billing"],
+        "Everyday use cases, two-doorway isolation, 1:1:1 nxl_ leases, Background API Runs, additive billing, and common terms.",
     ),
     (
         "doc-quickstart", 3, GROUPS[0], "Quickstart & IDE Setup", "03 · Quickstart & IDE Setup", "01 · Why & First Run",
@@ -71,8 +71,8 @@ _CHAPTER_SPECS: tuple[tuple[str, int, str, str, str, str, str | tuple[str, ...],
     ),
     (
         "doc-everyday-workflows", 4, GROUPS[1], "Everyday Workflows", "04 · Everyday Workflows", "02 · Workflows",
-        "docs/EVERYDAY_WORKFLOWS.md", ["workflows", "lease", "launch-card", "handoff", "relay", "gallery", "lock"],
-        "Approving per-chat leases, mobile check-ins, 4-step Launch Cards, selective Relay notes, and screenshot galleries.",
+        "docs/EVERYDAY_WORKFLOWS.md", ["workflows", "lease", "launch-card", "handoff", "workspaces", "pins", "gallery", "lock"],
+        "Approving per-chat leases, delta check-ins, Background API Runs, Project Notes, screenshot pins, and batch galleries.",
     ),
     (
         "doc-studio-tour", 5, GROUPS[1], "Reading Overwatch Studio", "05 · Reading Overwatch Studio", "02 · Workflows",

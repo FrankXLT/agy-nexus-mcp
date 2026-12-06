@@ -60,7 +60,10 @@ def test_wave1_launch_card_clean_seam_worktrees_and_three_buttons() -> None:
     c_220 = build_recommended_setup("plan", "repo-01", quota_info=q, wave_label="Wave 1", title="Guardrails", session_steps=220, has_uncommitted_work=False, open_task_items=0)
     assert c_220["recommended_setup"]["session_recommendation"] == "Open a New IDE Chat"
     assert c_220["recommended_setup"]["worktree_recommendation"] == "Keep Worktree OFF"
-    assert "**Environment (Ctrl+.):** **Local**" in c_220["launch_card"]
+    assert len(c_220["launch_card"].splitlines()) == 4
+    assert "**Session & Branch:** Open a New IDE Chat · Keep Worktree OFF · `develop`" in c_220["launch_card"]
+    assert "**Model & Mode:** Gemini 4 Carbon · Plan · hydrogen-surgeon" in c_220["launch_card"]
+    assert "**Prompt:** `Run handoff repo-01`" in c_220["launch_card"]
     assert not re.search(r"\([^)]*`[^)]*\)", c_220["launch_card"])
 
     s_250 = build_recommended_setup("fast", "repo-02", quota_info=q, session_steps=250)

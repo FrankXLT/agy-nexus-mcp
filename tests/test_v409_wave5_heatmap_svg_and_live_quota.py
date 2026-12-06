@@ -363,21 +363,26 @@ const bundleCoolAndWarm = {
     "7d": { steps: { google_pct: 90, partner_pct: 10 }, tokens: { google_pct: 88, partner_pct: 12 }, cost: { google_pct: 58, partner_pct: 42 } },
   },
 };
+const QC = ctx.window.AgyV9.QuotaCards;
 const LQ = ctx.window.AgyV9.LiveQuota;
 const assertNoLegacyPacing = (html) => { assert.ok(!html.includes("Quota Pacing") && !html.includes("ON PACE") && !html.includes(">WARM<") && !html.includes(">HOT<"), "Legacy Quota Pacing text leaked"); };
 ctx.window.AgyV9.state.metric = "steps";
 AN.renderAnalytics(bundleCoolAndWarm, noop, {});
 LQ.render(bundleCoolAndWarm);
-assert.strictEqual((kpiGrid.innerHTML.match(/class="va-kpi-gauge-card v9-kpi-card"/g) || []).length, 4, "Row 1 KPI grid must render 4 summary tiles");
-assert.ok(kpiGrid.innerHTML.includes("Steps and Tools") && kpiGrid.innerHTML.includes("Tokens and Cache") && kpiGrid.innerHTML.includes("Estimated API Value"), "4-tile summary headers present");
-assert.ok(!kpiGrid.innerHTML.includes("Quota &amp; Resets"), "Quota & Resets must be removed from Row 1 KPI grid");
-assert.ok(kpiGrid.innerHTML.includes("Pool Split") && kpiGrid.innerHTML.includes("Target 90/10"));
-assert.ok(kpiGrid.innerHTML.includes("G 90%</span>") && kpiGrid.innerHTML.includes("P 10%</span>"));
-assert.ok(kpiGrid.innerHTML.includes('class="v9-split-target-pin" style="inset-inline-start:90.0%"'));
-const valueTileHtml = kpiGrid.innerHTML.split('data-tile="value"')[1].split('data-tile="pool_split"')[0];
-const splitTileHtml = kpiGrid.innerHTML.split('data-tile="pool_split"')[1];
-assert.ok(valueTileHtml.includes("Estimated API Value") && (valueTileHtml.includes("2x Ultra") || valueTileHtml.includes("Ultra")));
-assert.ok(splitTileHtml.includes("7d:") && splitTileHtml.includes("429s: 0") && !splitTileHtml.includes("Ultra"));
+assert.strictEqual((kpiGrid.innerHTML.match(/class="[^"]*v9-kpi-card[^"]*"/g) || []).length, 4, "Row 1 KPI grid must render 4 summary tiles");
+assert.ok(kpiGrid.innerHTML.includes("Steps and Tools") && kpiGrid.innerHTML.includes("Tokens and Cache") && kpiGrid.innerHTML.includes("API Retail Equivalent") && kpiGrid.innerHTML.includes("Use in IDE"), "4-tile summary headers present");
+assert.ok(!kpiGrid.innerHTML.includes("Quota &amp; Resets") && !kpiGrid.innerHTML.includes("Pool Split"), "Quota & Resets and Pool Split must not appear in Row 1 KPI grid");
+const valueTileHtml = kpiGrid.innerHTML.split('data-tile="value"')[1].split('data-tile="use_in_ide"')[0];
+const ideTileHtml = kpiGrid.innerHTML.split('data-tile="use_in_ide"')[1];
+assert.ok(valueTileHtml.includes("API Retail Equivalent") && (valueTileHtml.includes("2x Ultra") || valueTileHtml.includes("Ultra")));
+assert.ok(ideTileHtml.includes("Use in IDE") && ideTileHtml.includes("Launch Card") && ideTileHtml.includes("Gemini 4 Carbon") && ideTileHtml.includes("Gemini IDE Pool"));
+assert.ok(ideTileHtml.includes('id="v9UseInIdePopover" class="v9-popover v9-ide-popover hidden"'));
+QC.setIdePopoverOpen(true, false, kpiGrid);
+AN.renderKpiCards(bundleCoolAndWarm);
+assert.ok(kpiGrid.innerHTML.includes('id="v9UseInIdeBtn"') && kpiGrid.innerHTML.includes('aria-expanded="true"') && kpiGrid.innerHTML.includes('id="v9UseInIdePopover" class="v9-popover v9-ide-popover"'));
+QC.setIdePopoverOpen(false, false, kpiGrid);
+AN.renderKpiCards(bundleCoolAndWarm);
+assert.ok(kpiGrid.innerHTML.includes('aria-expanded="false"') && kpiGrid.innerHTML.includes('id="v9UseInIdePopover" class="v9-popover v9-ide-popover hidden"'));
 assert.ok(liveQuotaCard.innerHTML.includes("Live Quota &amp; Burndown") && liveQuotaCard.innerHTML.includes(">OK<"));
 assert.ok(!liveQuotaCard.innerHTML.includes("v9-qr-prog") && liveQuotaCard.innerHTML.includes('data-state="nominal"'));
 assert.ok(liveQuotaCard.innerHTML.includes("5-Hour Pacer") && liveQuotaCard.innerHTML.includes("7-Day Pacer"));
@@ -388,14 +393,14 @@ const bStandby = JSON.parse(JSON.stringify(bundleCoolAndWarm)); bStandby.quota_a
 bStandby.pool_split_recent.live = false;
 AN.renderKpiCards(bStandby);
 LQ.render(bStandby);
-assert.ok(!kpiGrid.innerHTML.includes("v9-split-recent"), "Live split markers must hide when pool_split_recent.live is false");
+assert.ok(!kpiGrid.innerHTML.includes("Pool Split") && kpiGrid.innerHTML.includes('data-tile="use_in_ide"'), "Standby render must preserve Use in IDE tile without Pool Split");
 assert.strictEqual((liveQuotaCard.innerHTML.match(/class="v9-pacer-bar-val">100%</g) || []).length, 2);
 assert.ok(!liveQuotaCard.innerHTML.includes("Standby"), "Standby label must be removed in Checkpoint 3");
 assertNoLegacyPacing(kpiGrid.innerHTML + liveQuotaCard.innerHTML);
 
 ctx.window.AgyV9.state.metric = "cost";
 AN.renderKpiCards(bundleCoolAndWarm);
-assert.ok(kpiGrid.innerHTML.includes("G 50%</span>") && kpiGrid.innerHTML.includes("P 50%</span>"), "Switching metric to cost must recompute Pool Split tile");
+assert.ok(kpiGrid.innerHTML.includes('data-tile="value" data-state="nominal" data-active-metric="true"') && kpiGrid.innerHTML.includes('data-tile="use_in_ide"') && !kpiGrid.innerHTML.includes("Pool Split"), "Switching metric to cost must highlight API Retail Equivalent while preserving Use in IDE");
 
 ctx.window.AgyV9.state.metric = "steps";
 const bundlePartnerActive = JSON.parse(JSON.stringify(bundleCoolAndWarm));
@@ -405,13 +410,18 @@ bundlePartnerActive.model_usage_vs_target = [
   Object.assign({}, sampleModels20x[0], { target_pct: 75.0 }),
   Object.assign({}, sampleModels20x[1], { target_pct: 25.0 }),
 ];
+bundlePartnerActive.run_advisor = {
+  recommended_setup: { model: "claude_sonnet_5_5", pool: "Partner", ide_mode: "Plan", branch: "develop" },
+  launch_card: "**Session & Branch:** Open a New IDE Chat · Keep Worktree OFF · `develop`\\n**Model & Mode:** Claude Sonnet 5.5 · Plan · hydrogen-surgeon\\n**Quota Pools:** Google 80% wk · Partner 82% wk · Staged IDE Build\\n**Prompt:** `Run handoff p-01`",
+};
 bundlePartnerActive.quota_and_pools.pools.google.bucket_weekly.used_pct = 20.0;
 bundlePartnerActive.quota_and_pools.pools.google.bucket_weekly.remaining_pct = 80.0;
 bundlePartnerActive.quota_and_pools.pools.claude.bucket_weekly.used_pct = 18.5;
 bundlePartnerActive.quota_and_pools.pools.claude.bucket_weekly.remaining_pct = 81.5;
 AN.renderKpiCards(bundlePartnerActive);
 LQ.render(bundlePartnerActive);
-assert.ok(kpiGrid.innerHTML.includes("Target 75/25") && kpiGrid.innerHTML.includes('inset-inline-start:75.0%'));
+assert.ok(kpiGrid.innerHTML.includes('data-tile="use_in_ide"') && !kpiGrid.innerHTML.includes("data-schema-warn") && !kpiGrid.innerHTML.includes("&gt;50K MCP"));
+assert.ok(kpiGrid.innerHTML.includes("Claude Sonnet 5.5") && kpiGrid.innerHTML.includes("Partner IDE Pool") && kpiGrid.innerHTML.includes("Session &amp; Branch"));
 assert.ok(liveQuotaCard.innerHTML.includes(">OK<") && liveQuotaCard.innerHTML.includes("82% ·"));
 assertNoLegacyPacing(kpiGrid.innerHTML + liveQuotaCard.innerHTML);
 
@@ -453,7 +463,7 @@ console.log("V409_WAVE5_UI_OK");
 
 
 def test_wave5_heatmap_svg_dividers_and_kpi_quota_dom(tmp_path: Path) -> None:
-    """Verify SVG stepped divider geometry, future-cell clipping, Monday headers, Pool Split & Quota Pacing KPIs, and demo countdown shift."""
+    """Verify SVG stepped divider geometry, future-cell clipping, Monday headers, 4-tile Use in IDE & Live Quota KPIs, and demo countdown shift."""
     probe = tmp_path / "wave5_ui_probe.cjs"
     probe.write_text(_WAVE5_UI_PROBE_CJS, encoding="utf-8")
     proc = subprocess.run(["node", str(probe)], cwd=str(REPO_ROOT), capture_output=True, text=True, check=False)

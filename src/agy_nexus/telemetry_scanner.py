@@ -5,7 +5,7 @@ agy-nexus-mcp — Wire Telemetry Ledger, Quota & Resets & Transcript Mtime Scann
 
 from __future__ import annotations
 
-import fcntl, hashlib, json, os, re, tempfile, threading, time
+import fcntl, hashlib, json, os, re, sqlite3, tempfile, threading, time
 from collections import Counter
 from datetime import datetime, timezone
 from pathlib import Path
@@ -34,25 +34,71 @@ _FILE_PATH_KEYS = ("TargetFile", "target_file", "AbsolutePath", "absolute_path",
 _OLD_CODE_KEYS = ("TargetContent", "target_content", "old_str", "OldText")
 _EDIT_CODE_KEYS = ("CodeContent", "code_content", "ReplacementContent", "replacement_content", "body", "Content", "content", "new_str", "ReplacementText")
 ANTIGRAVITY_MODEL_PLACEHOLDERS: dict[str, dict[str, str]] = get_placeholder_map()
+
+def _load_subagent_conv_ids(db_file: Path) -> set[str]:
+    if not db_file.is_file(): return set()
+    try:
+        with sqlite3.connect(f"file:{db_file}?mode=ro", uri=True, timeout=1.0) as con:
+            return {str(r[0] or "").strip() for r in con.execute("SELECT conversation_id FROM conversation_summaries WHERE parent_conversation_id IS NOT NULL AND parent_conversation_id != ''").fetchall() if r and r[0]}
+    except Exception: return set()
+
+def _scan_transcript_tail_model(t_path: Path, t_mtime: float, ph_map: dict[str, dict[str, str]]) -> tuple[float, str] | None:
+    try:
+        fsize = t_path.stat().st_size
+        with open(t_path, "rb") as f:
+            if fsize > 65536: f.seek(fsize - 65536); f.readline()
+            lines = f.read().decode("utf-8", errors="replace").splitlines()
+    except OSError: return None
+    for raw in reversed(lines):
+        if not (s := raw.strip()).startswith("{"): continue
+        try: obj = json.loads(s)
+        except Exception: continue
+        if not isinstance(obj, dict): continue
+        c_txt, raw_m, cand = str(obj.get("content") or ""), str(obj.get("model") or "").strip(), ""
+        if "Model Selection" in c_txt and (m_hits := MODEL_CHANGE_RE.findall(c_txt)):
+            raw_sel = m_hits[-1].strip()
+            if raw_sel in ph_map or classify_model_key_status(raw_sel, "")[1]: cand = raw_sel
+        if not cand and raw_m and (raw_m in ph_map or classify_model_key_status(raw_m, "")[1]): cand = raw_m
+        if cand:
+            turn_ts = t_mtime
+            if cr := str(obj.get("created_at") or "").strip():
+                try: dt = datetime.fromisoformat(cr.replace("Z", "+00:00")); turn_ts = (dt.replace(tzinfo=timezone.utc) if dt.tzinfo is None else dt).timestamp()
+                except Exception: pass
+            return turn_ts, cand
+    return None
+
 def get_active_mainchat_model(data_dir: Path | None = None) -> dict[str, Any]:
-    """Read last_selected_agent_model from antigravity_state.pbtxt and resolve physical model metadata."""
+    """Read last_selected_agent_model and recent root transcript turns to resolve active main-chat model."""
     base = data_dir or Path(os.getenv("AGY_DATA_DIR", str(Path.home() / ".gemini/antigravity"))).expanduser()
-    pb_file = base / "antigravity_state.pbtxt"
-    raw_ph, switched_iso = "MODEL_PLACEHOLDER_M427", ""
+    pb_file, pb_raw_ph, pb_mtime, pb_date = base / "antigravity_state.pbtxt", "", 0.0, ""
     if pb_file.is_file():
         try:
             txt = pb_file.read_text(encoding="utf-8", errors="replace")
-            if m := re.search(r"last_selected_agent_model:\s*([A-Za-z0-9_.-]+)", txt): raw_ph = m.group(1).strip()
-            switched_iso = datetime.fromtimestamp(pb_file.stat().st_mtime, tz=timezone.utc).strftime("%Y-%m-%d")
+            if m := re.search(r'last_selected_agent_model:\s*"?([A-Za-z0-9_.-]+)"?', txt): pb_raw_ph = m.group(1).strip()
+            pb_mtime = pb_file.stat().st_mtime
+            pb_date = datetime.fromtimestamp(pb_mtime, tz=timezone.utc).strftime("%Y-%m-%d")
         except Exception: pass
-    ph_map = get_placeholder_map()
+    ph_map, brain_dir, best_turn = get_placeholder_map(), base / "brain", None
+    if brain_dir.is_dir():
+        sub_cids, cands = _load_subagent_conv_ids(base / "conversation_summaries.db"), []
+        for entry in brain_dir.iterdir():
+            if not entry.is_dir() or entry.name.startswith(".") or entry.name in sub_cids: continue
+            if (tp := entry / ".system_generated" / "logs" / "transcript.jsonl").is_file():
+                try: cands.append((tp.stat().st_mtime, tp))
+                except OSError: pass
+        for t_mtime, tp in sorted(cands, key=lambda x: x[0], reverse=True)[:6]:
+            if (hit := _scan_transcript_tail_model(tp, t_mtime, ph_map)) and (best_turn is None or hit[0] > best_turn[0]): best_turn = hit
+    if best_turn and (not pb_raw_ph or best_turn[0] > pb_mtime):
+        raw_ph, switched_iso, source = best_turn[1], datetime.fromtimestamp(best_turn[0], tz=timezone.utc).strftime("%Y-%m-%d"), "recent_turn"
+    else:
+        raw_ph, switched_iso, source = (pb_raw_ph or "MODEL_PLACEHOLDER_M427"), pb_date, "antigravity_state"
     if raw_ph in ph_map:
         info = dict(ph_map[raw_ph])
     else:
         mk = classify_model_key(raw_ph, "")
-        tmap = get_target_allocation_map("ultra-20x").get(mk) or {"label": "Gemini 4 Carbon", "pool": "Google 20x"}
-        info = {"id": raw_ph, "model_key": mk, "label": str(tmap["label"]), "pool": str(tmap["pool"]), "subagent_inherit": str(tmap["label"])}
-    info["state_updated_date"] = switched_iso
+        tmap = get_target_allocation_map("ultra-20x").get(mk) or {"label": "Gemini 4 Carbon", "pool": "Google 20x", "pool_key": "google"}
+        info = {"id": raw_ph, "model_key": mk, "label": str(tmap["label"]), "pool": str(tmap["pool"]), "pool_key": str(tmap.get("pool_key") or "google"), "subagent_inherit": str(tmap["label"])}
+    info["state_updated_date"], info["source"] = switched_iso, source
     return info
 
 def get_display_tz() -> Any:
@@ -219,47 +265,36 @@ def to_4h_slot(c_str: str, fallback_mtime: float) -> tuple[str, str]:
 def _load_headless_job_map(bg_dir: Path | None) -> dict[str, dict[str, str]]:
     """Load headless job-*.json metadata keyed by conversation_id, ordered oldest-to-newest."""
     out: dict[str, dict[str, str]] = {}
-    if not bg_dir or not bg_dir.is_dir():
-        return out
+    if not bg_dir or not bg_dir.is_dir(): return out
     for jf in sorted(bg_dir.glob("job-*.json"), key=lambda p: p.stat().st_mtime if p.exists() else 0.0):
         try:
             job = json.loads(jf.read_text(encoding="utf-8", errors="replace"))
             if isinstance(job, dict) and (cid := str(job.get("conversation_id") or "").strip()):
                 out[cid] = {"model": str(job.get("model") or "").strip(), "role": str(job.get("role") or job.get("agent_name") or "").strip()}
-        except Exception:
-            continue
+        except Exception: continue
     return out
-
 
 def _resolve_fallback_model_for_step(active_conv_mk: str, main_mk: str, main_switch_date: str, day_s: str, job_info: dict[str, str] | None = None) -> tuple[str, bool]:
     """Resolve model key when a transcript step lacks explicit 'model', prioritizing headless job overrides."""
     jm, jr = str((job_info or {}).get("model") or "").strip().lower(), str((job_info or {}).get("role") or "").strip()
-    if jm in ("flash", "flash_lite"):
-        return ("hydrogen" if day_s >= "2026-12-01" else "flash_3_8"), True
-    if jm == "pro":
-        return ("carbon" if day_s >= "2026-12-01" else "argon"), True
-    if active_conv_mk:
-        return active_conv_mk, True
-    if jm and jm not in ("auto", "default", "inherit", "none", "null") and (res := classify_model_key_status(jm, jr))[1]:
-        return res
+    if jm in ("flash", "flash_lite"): return ("hydrogen" if day_s >= "2026-12-01" else "flash_3_8"), True
+    if jm == "pro": return ("carbon" if day_s >= "2026-12-01" else "argon"), True
+    if active_conv_mk: return active_conv_mk, True
+    if jm and jm not in ("auto", "default", "inherit", "none", "null") and (res := classify_model_key_status(jm, jr))[1]: return res
     return (main_mk if (main_mk and main_switch_date and day_s >= main_switch_date) else "hydrogen"), True
-
 
 def _extract_tool_and_subagent_calls(obj: dict[str, Any], cur_mk: str, day_s: str, d_tools: dict[str, int], d_models: dict[str, dict[str, int]], m_counts: dict[str, int]) -> tuple[int, int]:
     """Compute tool-call character count and count subagent spawns for one transcript row."""
     tcs = obj.get("tool_calls")
-    if not isinstance(tcs, list) or not tcs:
-        return 0, 0
+    if not isinstance(tcs, list) or not tcs: return 0, 0
     extra_chars, subs_added = 0, 0
     d_tools[day_s] = d_tools.get(day_s, 0) + len(tcs)
     for tc in (t for t in tcs if isinstance(t, dict)):
         extra_chars += len(str(tc.get("arguments") or tc.get("args") or ""))
         args = tc.get("arguments") or tc.get("args") or {}
-        if tc.get("name") != "invoke_subagent" or not isinstance(args, dict):
-            continue
+        if tc.get("name") != "invoke_subagent" or not isinstance(args, dict): continue
         for s in (args.get("Subagents") or ()):
-            if not isinstance(s, dict):
-                continue
+            if not isinstance(s, dict): continue
             subs_added += 1
             raw_sm, role_s = str(s.get("Model") or "").strip(), str(s.get("TypeName") or s.get("Role") or "").strip()
             sm_low, role_low = raw_sm.lower(), role_s.lower()
@@ -273,15 +308,12 @@ def _extract_tool_and_subagent_calls(obj: dict[str, Any], cur_mk: str, day_s: st
             dm = d_models.setdefault(day_s, {}); dm[mk] = dm.get(mk, 0) + 1
     return extra_chars, subs_added
 
-
 def _bounded_counter_add(cnt: Counter[str], lines: list[str], max_keys: int = 5000) -> int:
     """Increment Counter for lines while capping unique keys per file at max_keys."""
     added = 0
     for ln in lines:
-        if ln in cnt or len(cnt) < max_keys:
-            cnt[ln] += 1; added += 1
+        if ln in cnt or len(cnt) < max_keys: cnt[ln] += 1; added += 1
     return added
-
 
 def _apply_edit_surviving(rw: dict[str, Any], tname: str, p_norm: str, items: list[dict[str, Any]], new_lines_list: list[list[str]]) -> None:
     """Update per-file/anon Counter surviving-line maps for full-file writes and patch edits."""
@@ -290,32 +322,25 @@ def _apply_edit_surviving(rw: dict[str, Any], tname: str, p_norm: str, items: li
     if tname in _FULL_WRITE_TOOLS:
         all_new = [ln for nl in new_lines_list for ln in nl]
         if use_file:
-            old_tot = sum(s_by_file[p_norm].values()) if p_norm in s_by_file else 0
-            cnt: Counter[str] = Counter()
+            old_tot, cnt = (sum(s_by_file[p_norm].values()) if p_norm in s_by_file else 0), Counter()
             added = _bounded_counter_add(cnt, all_new)
-            s_by_file[p_norm] = cnt
-            rw["surviving_total"] = rw.get("surviving_total", 0) + (added - old_tot)
-        else:
-            rw["surviving_total"] = rw.get("surviving_total", 0) + _bounded_counter_add(s_anon, all_new)
+            s_by_file[p_norm], rw["surviving_total"] = cnt, rw.get("surviving_total", 0) + (added - old_tot)
+        else: rw["surviving_total"] = rw.get("surviving_total", 0) + _bounded_counter_add(s_anon, all_new)
         return
     cnt = s_by_file.setdefault(p_norm, Counter()) if use_file else s_anon
     for it, new_lines in zip(items, new_lines_list):
-        old_lines = str(next((it.get(k) for k in _OLD_CODE_KEYS if it.get(k) is not None), "")).splitlines()
-        removed = 0
+        old_lines, removed = str(next((it.get(k) for k in _OLD_CODE_KEYS if it.get(k) is not None), "")).splitlines(), 0
         for ln in old_lines:
-            cur = cnt.get(ln, 0)
-            if cur > 1: cnt[ln] = cur - 1; removed += 1
+            if (cur := cnt.get(ln, 0)) > 1: cnt[ln] = cur - 1; removed += 1
             elif cur == 1: del cnt[ln]; removed += 1
         rw["surviving_total"] = rw.get("surviving_total", 0) + (_bounded_counter_add(cnt, new_lines) - removed)
-
 
 def _track_step_rework(obj: dict[str, Any], c_txt: str, rw: dict[str, Any]) -> None:
     """Update single-pass rework counters and surviving-line maps from one transcript row."""
     is_fail = str(obj.get("status") or "").strip().upper() in ("ERROR", "INVALID", "FAILED") or bool(obj.get("error") or obj.get("is_error"))
     tcs = obj.get("tool_calls")
     has_tcs = isinstance(tcs, list) and bool(tcs)
-    if obj.get("type") in ("PLANNER_RESPONSE", "SYSTEM_MESSAGE") or has_tcs:
-        rw["pending_reads"] = 0
+    if obj.get("type") in ("PLANNER_RESPONSE", "SYSTEM_MESSAGE") or has_tcs: rw["pending_reads"] = 0
     elif rw["pending_reads"] > 0 and str(obj.get("type") or "") == "GENERIC" and not is_fail:
         rw["read_bytes"] += max(0, int(obj.get("bytes") or len(c_txt))); rw["pending_reads"] -= 1
     step_inline_used = False
@@ -328,8 +353,7 @@ def _track_step_rework(obj: dict[str, Any], c_txt: str, rw: dict[str, Any]) -> N
         if tname in _EDIT_TOOLS:
             rw["edit_ops"] += 1
             p_clean = str(next((args.get(k) for k in _FILE_PATH_KEYS if args.get(k)), "")).strip().strip('"\' ')
-            p_clean = p_clean[7:] if p_clean.startswith("file://") else p_clean
-            p_norm = os.path.normpath(p_clean) if p_clean else ""
+            p_norm = os.path.normpath(p_clean[7:] if p_clean.startswith("file://") else p_clean) if p_clean else ""
             if p_norm:
                 if p_norm in rw["needs_rework"]: rw["rework_loops"] += 1; rw["needs_rework"].discard(p_norm)
                 rw["edited_files"].add(p_norm)
@@ -345,34 +369,25 @@ def _track_step_rework(obj: dict[str, Any], c_txt: str, rw: dict[str, Any]) -> N
             elif not step_inline_used and (int(obj.get("bytes") or 0) > 0 or c_txt):
                 rw["read_bytes"] += max(0, int(obj.get("bytes") or len(c_txt))); step_inline_used = True
             else: rw["pending_reads"] += 1
-    if is_fail:
-        rw["failed_tool_steps"] += 1; rw["needs_rework"].update(rw["edited_files"])
-
+    if is_fail: rw["failed_tool_steps"] += 1; rw["needs_rework"].update(rw["edited_files"])
 
 def _record_day_rework(day_rw: dict[str, dict[str, Any]], day_s: str, rw: dict[str, Any], prev: tuple[int, ...], step_files: set[str]) -> None:
     """Accumulate per-day rework deltas and 12-char file hashes for one transcript step."""
-    de, dl, dr = rw["edit_ops"] - prev[0], rw["rework_loops"] - prev[1], rw["read_bytes"] - prev[2]
-    df, dg, ds = rw["failed_tool_steps"] - prev[3], rw["gross_edited_lines"] - prev[4], rw["surviving_total"] - prev[5]
-    if not (de or dl or dr or df or dg or ds or step_files):
-        return
+    de, dl, dr, df, dg, ds = rw["edit_ops"] - prev[0], rw["rework_loops"] - prev[1], rw["read_bytes"] - prev[2], rw["failed_tool_steps"] - prev[3], rw["gross_edited_lines"] - prev[4], rw["surviving_total"] - prev[5]
+    if not (de or dl or dr or df or dg or ds or step_files): return
     rec = day_rw.setdefault(day_s, {"edit_ops": 0, "rework_loops": 0, "read_bytes": 0, "failed_tool_steps": 0, "gross_edited_lines": 0, "surviving_edited_lines": 0, "_hashes": set()})
-    rec["edit_ops"] += de; rec["rework_loops"] += dl; rec["read_bytes"] += dr
-    rec["failed_tool_steps"] += df; rec["gross_edited_lines"] += dg; rec["surviving_edited_lines"] += ds
-    for p_norm in step_files:
-        rec["_hashes"].add(hashlib.sha256(p_norm.encode("utf-8", errors="replace")).hexdigest()[:12])
-
+    rec["edit_ops"] += de; rec["rework_loops"] += dl; rec["read_bytes"] += dr; rec["failed_tool_steps"] += df; rec["gross_edited_lines"] += dg; rec["surviving_edited_lines"] += ds
+    for p_norm in step_files: rec["_hashes"].add(hashlib.sha256(p_norm.encode("utf-8", errors="replace")).hexdigest()[:12])
 
 def _compute_step_tokens_and_cost(obj: dict[str, Any], cur_mk: str, day_s: str, step_chars: int, bg_dir: Path | None) -> tuple[bool, int, int, int, int, int, int]:
     """Compute token split (uncached, cached, output) and effective-dated micro-USD step cost."""
     is_planner = obj.get("type") == "PLANNER_RESPONSE"
     u_in, c_in, out_t = int(obj.get("input_tokens") or 0), int(obj.get("cache_read_tokens") or 0), int(obj.get("output_tokens") or 0)
-    if is_planner and (u_in + c_in + out_t) > 0:
-        est_tok = u_in + c_in + out_t
+    if is_planner and (u_in + c_in + out_t) > 0: est_tok = u_in + c_in + out_t
     else:
         est_tok = max(12, round(step_chars / 4.0))
         u_in, c_in, out_t = split_estimated_tokens(est_tok) if is_planner else (0, 0, 0)
-    if not is_planner:
-        return False, est_tok, u_in, c_in, out_t, 0, 0
+    if not is_planner: return False, est_tok, u_in, c_in, out_t, 0, 0
     return True, est_tok, u_in, c_in, out_t, compute_step_cost_micros(cur_mk, day_s, u_in, c_in, out_t, bg_dir=bg_dir), compute_step_cost_micros(cur_mk, day_s, u_in, c_in, out_t, forecast=True, bg_dir=bg_dir)
 
 
@@ -447,11 +462,8 @@ def _scan_single_transcript(t_path: Path, mtime: float, fsize: int, main_mk: str
         "rework_counters": {"edit_ops": rw["edit_ops"], "unique_files_edited": len(rw["edited_files"]), "rework_loops": rw["rework_loops"], "read_bytes": rw["read_bytes"], "failed_tool_steps": rw["failed_tool_steps"], "gross_edited_lines": rw["gross_edited_lines"]},
         "surviving_edited_lines": rw["surviving_total"], "day_rework": day_rw_out,
     }
-
-
 def scan_transcript_stats(brain_dir: Path, bg_dir: Path | None = None) -> dict[str, Any]:
-    cache_file = (bg_dir / "nexus_stats_cache.json") if bg_dir else None
-    cache: dict[str, Any] = {"cache_version": CACHE_VERSION, "conversations": {}}
+    cache_file, cache = ((bg_dir / "nexus_stats_cache.json") if bg_dir else None), {"cache_version": CACHE_VERSION, "conversations": {}}
     if cache_file and cache_file.exists():
         try:
             loaded = json.loads(cache_file.read_text(encoding="utf-8"))
@@ -464,12 +476,9 @@ def scan_transcript_stats(brain_dir: Path, bg_dir: Path | None = None) -> dict[s
         if not entry.is_dir() or entry.name.startswith(".") or not (t_path := entry / ".system_generated" / "logs" / "transcript.jsonl").exists(): continue
         try:
             st = t_path.stat()
-            mtime, fsize, job_info = round(st.st_mtime, 2), st.st_size, job_map.get(entry.name) or {}
-            cached = conv_cache.get(entry.name)
-            if cached and cached.get("mtime") == mtime and cached.get("size") == fsize and str(cached.get("job_model") or "") == job_info.get("model", "") and "day_rework" in cached and "surviving_edited_lines" in cached:
-                continue
-            conv_cache[entry.name] = _scan_single_transcript(t_path, mtime, fsize, main_mk, main_switch_date, bg_dir, job_info=job_info)
-            updated = True
+            mtime, fsize, job_info, cached = round(st.st_mtime, 2), st.st_size, job_map.get(entry.name) or {}, conv_cache.get(entry.name)
+            if cached and cached.get("mtime") == mtime and cached.get("size") == fsize and str(cached.get("job_model") or "") == job_info.get("model", "") and "day_rework" in cached and "surviving_edited_lines" in cached: continue
+            conv_cache[entry.name], updated = _scan_single_transcript(t_path, mtime, fsize, main_mk, main_switch_date, bg_dir, job_info=job_info), True
         except Exception: continue
     if updated and bg_dir and cache_file:
         try:

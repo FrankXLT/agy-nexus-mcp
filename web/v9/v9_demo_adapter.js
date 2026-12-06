@@ -3,6 +3,7 @@
 (() => {
   const V9 = window.AgyV9;
   const cloneJson = (obj) => JSON.parse(JSON.stringify(obj));
+  const getSnap = () => (typeof window !== "undefined" ? (window.AgyDemoSnapshot || window.DEMO_SNAPSHOT || null) : null);
   const SNAP_SPECS = {
     "month:to_date": { key: "current_month", canPrev: true, canNext: false }, "month:rolling": { key: "last_30d", canPrev: false, canNext: false },
     "quarter:to_date": { key: "qtd", canPrev: false, canNext: false }, "quarter:rolling": { key: "last_90d", canPrev: false, canNext: false },
@@ -13,7 +14,7 @@
     if (tf === "month" && hm === "to_date" && Number(offset || 0) < 0) return { key: "last_month", canPrev: false, canNext: true };
     return SNAP_SPECS[`${tf}:${hm}`] || { key: "current_month", canPrev: false, canNext: false };
   }
-  const isPresetAvailable = (timeframe, mode) => Boolean(window.DEMO_SNAPSHOT?.bundles?.[resolveDemoSnapshotSpec(timeframe, mode, 0).key]);
+  const isPresetAvailable = (timeframe, mode) => Boolean(getSnap()?.bundles?.[resolveDemoSnapshotSpec(timeframe, mode, 0).key]);
 
   function buildDemoBurndownPoints(el, rem, prevRem, winSec, resetIso) {
     const r = Number(Math.max(0, Math.min(100, rem)).toFixed(1)), e = Number(Math.max(0, Math.min(100, el)).toFixed(1));
@@ -71,77 +72,77 @@
   }
 
   function ensureDemoCalibratorAlerts(bundle) {
-    const uc = bundle.usage_calibrator && typeof bundle.usage_calibrator === "object"
-      ? bundle.usage_calibrator
-      : (bundle.usage_calibrator = { schema_version: 1, clean_seam_steps: 320 });
-    const existing = Array.isArray(uc.alerts) ? uc.alerts : [];
-    uc.alerts = existing.length ? existing.map((al, i) => {
+    const uc = bundle.usage_calibrator && typeof bundle.usage_calibrator === "object" ? bundle.usage_calibrator : (bundle.usage_calibrator = { schema_version: 1 });
+    delete uc.clean_seam_steps;
+    if (uc.fleet_session_averages && typeof uc.fleet_session_averages === "object") { delete uc.fleet_session_averages.clean_seam_steps; delete uc.fleet_session_averages.clean_seam_pct; }
+    uc.alerts = (Array.isArray(uc.alerts) ? uc.alerts : []).map((al, i) => {
       const code = String((al && al.code) || "MODEL_SUNSET").trim();
-      const cycle_key = String((al && (al.cycle_key || al.sunset_date || al.reset_time)) || `demo:${code.toLowerCase()}:${i + 1}`).trim();
-      return Object.assign({}, al, { code, cycle_key });
-    }) : [{
-      code: "MODEL_SUNSET", severity: "WARNING", title: "Model sunset notice for Gemini 3.8 Flash",
-      summary: "Gemini 3.8 Flash sunsets on 2026-11-30 -> Gemini 4 Hydrogen",
-      recommended_action: "Migrate flash-scout and flash-surgeon targets to Gemini 4 Hydrogen before 2026-11-30.",
-      affected_models: ["flash_3_8"], replacements: ["hydrogen"], sunset_date: "2026-11-30", cycle_key: "flash_3_8:2026-11-30",
-    }];
+      return Object.assign({}, al, { code, cycle_key: String((al && (al.cycle_key || al.sunset_date || al.reset_time)) || `demo:${code.toLowerCase()}:${i + 1}`).trim() });
+    });
     uc.alert_count = uc.alerts.length;
   }
 
   const cleanDemoPool = (p) => { const s = String(p || "").trim(); return /^partner\b/i.test(s) ? "Partner" : (/^google\b/i.test(s) ? "Google" : s); };
   const RO_SUBAGENTS = new Set(["flash-scout", "flash-auditor", "argon-sentinel", "carbon-sentinel", "claude-sentinel", "argon-architect", "pool-failover"]);
+  const numOk = (v) => v != null && typeof v !== "boolean" && Number.isFinite(Number(v));
 
-  const ZERO_EFF_RS = { edit_ops: 0, unique_files_edited: 0, rework_loops: 0, read_bytes: 0, gross_edited_lines: 0, surviving_edited_lines: 0, sessions_with_edits: 0, rework_rate_pct: null, first_pass_clean_pct: null, edits_per_file: null, read_kb_per_edit: null, code_survival_pct: null, has_survival_data: true };
+  const ZERO_EFF_RS = { edit_ops: 0, unique_files_edited: 0, rework_loops: 0, read_bytes: 0, sessions_with_edits: 0, rework_rate_pct: null, first_pass_clean_pct: null, edits_per_file: null, edits_per_file_per_session: null, read_kb_per_edit: null };
+
+  function normalizeEfficiencyRow(o, tCallsHint) {
+    if (!o || typeof o !== "object") return o;
+    delete o.code_survival_pct; delete o.has_survival_data;
+    const editOps = Math.max(0, Number(o.edit_ops || 0)), uniqFiles = Math.max(0, Number(o.unique_files_edited || 0));
+    const loops = Math.max(0, Number(o.rework_loops || 0)), readBytes = Math.max(0, Number(o.read_bytes || 0)), failed = Math.max(0, Number(o.failed_tool_steps || 0));
+    const effTools = numOk(o.tool_calls) ? Math.max(0, Number(o.tool_calls)) : Math.max(0, Number(tCallsHint || 0)), toolDenom = effTools > 0 ? effTools : failed;
+    if (!numOk(o.tool_success_pct)) o.tool_success_pct = toolDenom > 0 ? Number(Math.max(0, Math.min(100, ((toolDenom - failed) / toolDenom) * 100)).toFixed(1)) : null;
+    const epf = numOk(o.edits_per_file_per_session) ? Number(o.edits_per_file_per_session)
+      : (numOk(o.edits_per_file) ? Number(o.edits_per_file) : (uniqFiles > 0 ? Number((editOps / uniqFiles).toFixed(2)) : null));
+    o.edits_per_file_per_session = epf; o.edits_per_file = epf;
+    if (!numOk(o.rework_rate_pct)) o.rework_rate_pct = editOps > 0 ? Number(((loops / editOps) * 100).toFixed(1)) : 0;
+    if (!numOk(o.first_pass_clean_pct)) o.first_pass_clean_pct = editOps > 0 ? Number(Math.max(0, Math.min(100, 100 - o.rework_rate_pct)).toFixed(1)) : null;
+    if (!numOk(o.read_kb_per_edit)) o.read_kb_per_edit = editOps > 0 ? Number(((readBytes / 1024) / editOps).toFixed(1)) : null;
+    return o;
+  }
 
   function ensureDemoEfficiencyData(bundle) {
     if (!bundle) return;
-    const numOk = (v) => v != null && Number.isFinite(Number(v)), k = bundle.kpis || {}, def = (o, key, val) => { if (!numOk(o[key])) o[key] = val; };
-    const fillRwEff = (o, cDef, eDef, rDef) => {
-      def(o, "first_pass_clean_pct", cDef); def(o, "edits_per_file", eDef); def(o, "read_kb_per_edit", rDef);
-      def(o, "unique_files_edited", Math.max(1, Math.round(o.edit_ops / Math.max(0.5, o.edits_per_file))));
-      def(o, "rework_loops", Math.round(o.edit_ops * ((100 - o.first_pass_clean_pct) / 100))); def(o, "read_bytes", Math.round(o.edit_ops * o.read_kb_per_edit * 1024));
-    };
-    const steps = Number(k.window_steps || k.period_steps || 0), tCalls = Number(k.window_tool_calls || (steps > 0 ? Math.round(steps * 0.62) : 0));
+    const k = bundle.kpis || {}, tCalls = numOk(k.window_tool_calls ?? k.period_tool_calls) ? Number(k.window_tool_calls ?? k.period_tool_calls) : 0;
     const rs = (bundle.rework_summary && typeof bundle.rework_summary === "object") ? bundle.rework_summary : (bundle.rework_summary = {});
-    def(rs, "edit_ops", steps > 0 ? Math.max(1, Math.round(tCalls * 0.24)) : 0);
-    const failed = numOk(rs.failed_tool_steps) ? Number(rs.failed_tool_steps) : (tCalls > 0 ? Math.round(tCalls * 0.024) : 0);
-    if (steps <= 0 || Number(rs.edit_ops) <= 0) {
-      Object.assign(rs, ZERO_EFF_RS, { failed_tool_steps: steps > 0 ? failed : 0, tool_success_pct: tCalls > 0 ? Number((((tCalls - failed) / tCalls) * 100).toFixed(1)) : null });
-    } else {
-      def(rs, "unique_files_edited", Math.max(1, Math.round(rs.edit_ops / 1.48))); def(rs, "rework_loops", Math.round(rs.edit_ops * 0.216));
-      def(rs, "read_bytes", Math.max(1024, Math.round(Math.max(1, Math.round(tCalls * 0.46)) * 16.4 * 1024))); def(rs, "failed_tool_steps", failed);
-      def(rs, "gross_edited_lines", Math.max(1, Math.round(rs.edit_ops * 28))); def(rs, "surviving_edited_lines", Math.round(rs.gross_edited_lines * 0.846));
-      def(rs, "sessions_with_edits", Math.max(1, Math.round((Number(k.total_conversations || 0) || Math.max(1, Math.round(rs.edit_ops / 10))) * 0.72)));
-      def(rs, "rework_rate_pct", Number(((rs.rework_loops / rs.edit_ops) * 100).toFixed(1))); def(rs, "first_pass_clean_pct", Number((100 - rs.rework_rate_pct).toFixed(1)));
-      def(rs, "edits_per_file", rs.unique_files_edited > 0 ? Number((rs.edit_ops / rs.unique_files_edited).toFixed(2)) : null);
-      def(rs, "read_kb_per_edit", Number(((rs.read_bytes / 1024) / rs.edit_ops).toFixed(1)));
-      def(rs, "code_survival_pct", rs.gross_edited_lines > 0 ? Number(((rs.surviving_edited_lines / rs.gross_edited_lines) * 100).toFixed(1)) : null);
-      def(rs, "tool_success_pct", tCalls > 0 ? Number((((tCalls - rs.failed_tool_steps) / tCalls) * 100).toFixed(1)) : 100); rs.has_survival_data = true;
-    }
-    (Array.isArray(bundle.subagent_list) ? bundle.subagent_list : []).forEach((r, idx) => {
+    if (rs.edit_ops == null) Object.assign(rs, ZERO_EFF_RS, { failed_tool_steps: Number(rs.failed_tool_steps || 0) });
+    normalizeEfficiencyRow(rs, tCalls);
+    (Array.isArray(bundle.subagent_list) ? bundle.subagent_list : []).forEach((r) => {
       if (!r) return;
       const roleKey = String(r.role || r.subagent || r.agent || r.name || r.id || "").toLowerCase();
       const isRo = r.is_read_only != null ? Boolean(r.is_read_only) : (r.role_mode ? String(r.role_mode).toUpperCase() === "RO" : RO_SUBAGENTS.has(roleKey));
-      r.is_read_only = isRo; if (!r.role_mode) r.role_mode = isRo ? "RO" : "RW"; const rSteps = Number(r.steps || 0);
-      if (isRo) { def(r, "read_kb_per_step", Number((18.5 + (idx % 4) * 3.2).toFixed(1))); def(r, "read_bytes", Math.round(Math.max(1, rSteps) * r.read_kb_per_step * 1024)); } else {
-        def(r, "edit_ops", rSteps > 0 ? Math.max(1, Math.round(rSteps * 0.16)) : 0);
-        if (r.edit_ops <= 0) Object.assign(r, { edit_ops: 0, unique_files_edited: 0, rework_loops: 0, read_bytes: 0, first_pass_clean_pct: null, edits_per_file: null, read_kb_per_edit: null });
-        else fillRwEff(r, Number((81.5 - (idx % 4) * 2.1).toFixed(1)), Number((1.32 + (idx % 3) * 0.14).toFixed(2)), Number((34.2 + (idx % 4) * 4.6).toFixed(1)));
-      }
+      r.is_read_only = isRo; if (!r.role_mode) r.role_mode = isRo ? "RO" : "RW";
+      const rSteps = Number(r.steps || 0);
+      if (isRo && !numOk(r.read_kb_per_step) && rSteps > 0 && numOk(r.read_bytes)) r.read_kb_per_step = Number(((Number(r.read_bytes) / 1024) / rSteps).toFixed(1));
+      normalizeEfficiencyRow(r, numOk(r.tool_calls) ? Number(r.tool_calls) : rSteps);
     });
-    (bundle.project_hierarchy && Array.isArray(bundle.project_hierarchy.top_projects) ? bundle.project_hierarchy.top_projects : []).forEach((p, idx) => {
+    (bundle.project_hierarchy && Array.isArray(bundle.project_hierarchy.top_projects) ? bundle.project_hierarchy.top_projects : []).forEach((p) => {
       if (!p) return;
-      const pSteps = p.window_steps != null ? Number(p.window_steps) : (p.total_steps != null ? Number(p.total_steps) : null);
-      if (Boolean(p.is_idle) || (pSteps != null && pSteps <= 0) || (numOk(p.edit_ops) && Number(p.edit_ops) <= 0)) { Object.assign(p, ZERO_EFF_RS); return; }
-      def(p, "edit_ops", Math.max(1, Math.round((pSteps || 100) * 0.15)));
-      fillRwEff(p, Number((80.2 - (idx % 4) * 2.4).toFixed(1)), Number((1.38 + (idx % 3) * 0.16).toFixed(2)), Number((31.5 + (idx % 4) * 4.2).toFixed(1)));
-      def(p, "code_survival_pct", Number((86.2 - (idx % 4) * 1.8).toFixed(1))); def(p, "gross_edited_lines", Math.max(1, Math.round(p.edit_ops * 28)));
-      def(p, "surviving_edited_lines", Math.round(p.gross_edited_lines * (p.code_survival_pct / 100))); p.has_survival_data = true;
+      normalizeEfficiencyRow(p, Number(p.tool_calls ?? p.window_tool_calls ?? 0));
+      if (p.rework_summary && typeof p.rework_summary === "object") normalizeEfficiencyRow(p.rework_summary, Number(p.tool_calls ?? p.window_tool_calls ?? 0));
+    });
+  }
+
+  function preserveMcpSummariesAndDigest(bundle, raw, snap) {
+    if (!bundle.api_digest) {
+      const ad = (raw && raw.api_digest) || (snap && snap.api_digest) || null;
+      if (ad && typeof ad === "object") bundle.api_digest = cloneJson(ad);
+    }
+    const hs = bundle.wire_telemetry && bundle.wire_telemetry.protocol_handshakes;
+    ["global_mcp_summary", "workspace_mcp_summary"].forEach((key) => {
+      const val = (raw && raw[key]) || (hs && hs[key]) || (snap && snap[key]) || null;
+      if (val && typeof val === "object") {
+        if (hs && !hs[key]) hs[key] = cloneJson(val);
+        if (!bundle[key]) bundle[key] = cloneJson(val);
+      }
     });
   }
 
   function getDemoStatsBundle(timeframe, mode, offset) {
-    const snap = window.DEMO_SNAPSHOT;
+    const snap = getSnap();
     if (!snap || !snap.bundles) return null;
     const spec = resolveDemoSnapshotSpec(timeframe, mode, offset);
     const raw = snap.bundles[spec.key] || snap.bundles.current_month || Object.values(snap.bundles)[0];
@@ -150,6 +151,7 @@
     [bundle.model_usage_vs_target, bundle.model_balance].forEach((rows) => {
       if (Array.isArray(rows)) rows.forEach((m) => { if (m && m.pool != null) m.pool = cleanDemoPool(m.pool); });
     });
+    preserveMcpSummariesAndDigest(bundle, raw, snap);
     enrichDemoQuotaAndBurndown(bundle);
     ensureDemoCalibratorAlerts(bundle);
     ensureDemoEfficiencyData(bundle);
@@ -160,7 +162,7 @@
   }
 
   const getDemoBounds = (timeframe, mode, offset) => resolveDemoSnapshotSpec(timeframe, mode, offset);
-  const getDemoWorkspaceTree = () => (window.DEMO_SNAPSHOT?.workspace_tree ? cloneJson(window.DEMO_SNAPSHOT.workspace_tree) : { ok: true, version: "4.9.0", queue: { staged_count: 0, tickets: [] }, projects: [] });
+  const getDemoWorkspaceTree = () => (getSnap()?.workspace_tree ? cloneJson(getSnap().workspace_tree) : { ok: true, version: "4.9.0", queue: { staged_count: 0, tickets: [] }, projects: [] });
   const getDemoSessionBucket = (sessionId) => (V9.DemoDocs ? V9.DemoDocs.getDemoSessionBucket(sessionId, V9.state.wsTree || getDemoWorkspaceTree()) : Promise.resolve({ ok: true, conversation_id: sessionId || "demo-session", artifacts: [], uploads: [], visual_artifacts: [], repo_visual_assets: [] }));
   const getDemoDocFile = (relPath, bucket) => (V9.DemoDocs ? V9.DemoDocs.getDemoDocFile(relPath, bucket) : Promise.resolve({ ok: true, rel_path: relPath || "session-summary.md", content: "", raw_content: "", size: 0 }));
 
@@ -182,7 +184,7 @@
         if (s.conversation_id && (!bestId || ts >= bestTs)) { bestTs = ts; bestId = s.conversation_id; }
       }
     }
-    const snapProjs = (typeof window !== "undefined" && window.DEMO_SNAPSHOT?.workspace_tree?.projects) || [];
+    const snapProjs = getSnap()?.workspace_tree?.projects || [];
     const wsTotal = snapProjs.reduce((sum, p) => sum + ((p.sessions && p.sessions.length) || 0), 0);
     if (!h.total_sessions_count) h.total_sessions_count = wsTotal || total;
     if (!h.latest_session_id && bestId) h.latest_session_id = bestId;
@@ -296,10 +298,9 @@
   }
 
   function buildDemoProjectScope(proj, wsProj, snap, opts) {
-    const sessions = proj.sessions || [];
+    const sessions = proj.sessions || [], ch = (snap && snap.code_health && snap.code_health.modular_hygiene) || {};
     const maxSess = sessions.reduce((best, s) => (Number(s.step_count || s.window_steps || 0) > Number(best.step_count || best.window_steps || 0) ? s : best), sessions[0] || {});
     const maxSteps = Number(maxSess.step_count || maxSess.window_steps || 0), runCnt = sessions.filter((s) => s.is_running).length;
-    const ch = (snap && snap.code_health && snap.code_health.modular_hygiene) || {};
     return {
       project_id: proj.project_id, project_name: proj.project_name, color_slot: proj.color_slot || 0,
       workspace_path: (sessions[0] && sessions[0].workspace_path) || `/workspace/${proj.project_name}`,
@@ -310,17 +311,9 @@
       avg_tokens_per_session: Math.round(opts.pTok / Math.max(1, sessions.length)), active_days: opts.activeDays,
       staged_count: Number(proj.staged_count || (wsProj && wsProj.staged_count) || 0),
       in_work_handoff_count: Number(proj.in_work_handoff_count || (wsProj && wsProj.in_work_count) || 0),
-      completed_count: Number((wsProj && wsProj.completed_count) || 0),
-      staged_handoffs: proj.staged_handoffs || (wsProj && wsProj.staged_handoffs) || [],
-      context_budget: {
-        max_session_steps: maxSteps, rollover_seam_steps: 700, budget_pct: Math.min(100, Number(((maxSteps / 700) * 100).toFixed(1))),
-        top_session_id: maxSess.conversation_id || "", top_session_title: maxSess.title || "", running_count: runCnt, idle_count: Math.max(0, sessions.length - runCnt),
-      },
-      code_health: {
-        available: true, workspace_path: `/workspace/${proj.project_name}`, target_lines: 500, ceiling_lines: 650,
-        total_modules: ch.total_modules || 24, compliant_500: ch.compliant_500 || 24, warning_501_650: ch.warning_501_650 || 0,
-        violations_over_650: ch.violations_over_650 || 0, total_lines: ch.total_lines || 6400, modules: (ch.modules || []).slice(0, 14),
-      },
+      completed_count: Number((wsProj && wsProj.completed_count) || 0), staged_handoffs: proj.staged_handoffs || (wsProj && wsProj.staged_handoffs) || [],
+      context_budget: { max_session_steps: maxSteps, rollover_seam_steps: 700, budget_pct: Math.min(100, Number(((maxSteps / 700) * 100).toFixed(1))), top_session_id: maxSess.conversation_id || "", top_session_title: maxSess.title || "", running_count: runCnt, idle_count: Math.max(0, sessions.length - runCnt) },
+      code_health: { available: true, workspace_path: `/workspace/${proj.project_name}`, target_lines: 500, ceiling_lines: 650, total_modules: ch.total_modules || 24, compliant_500: ch.compliant_500 || 24, warning_501_650: ch.warning_501_650 || 0, violations_over_650: ch.violations_over_650 || 0, total_lines: ch.total_lines || 6400, modules: (ch.modules || []).slice(0, 14) },
     };
   }
 
@@ -369,7 +362,7 @@
     };
   }
 
-  function scopeCalibratorAndBilling(raw, proj, sessions, pSteps, pTok, pCost, pForeUsd, hm) {
+  function scopeCalibratorAndBilling(raw, _proj, sessions, pSteps, pTok, pCost, pForeUsd, hm) {
     const avgCostDay = roundUsd(pCost / Math.max(1, hm.activeDays), 2), deltaUsd = roundUsd(pForeUsd - pCost, 2);
     const deltaPct = pCost > 0 ? Number((((pForeUsd - pCost) / pCost) * 100).toFixed(1)) : 0, tokPerStd = pForeUsd > 0 ? Number((pTok / pForeUsd).toFixed(1)) : 0;
     if (raw.billing_comparison) {
@@ -383,42 +376,45 @@
     }
     const uc = raw.usage_calibrator && typeof raw.usage_calibrator === "object" ? raw.usage_calibrator : {};
     const fa = uc.fleet_session_averages && typeof uc.fleet_session_averages === "object" ? uc.fleet_session_averages : {};
-    const sessCnt = sessions.length, seamSteps = Number(fa.clean_seam_steps || uc.clean_seam_steps || (proj && proj.clean_seam_steps) || 320);
-    const avgSteps = sessCnt > 0 ? Number((pSteps / sessCnt).toFixed(1)) : 0, prevAlerts = Array.isArray(uc.alerts) ? uc.alerts : [];
+    const sessCnt = sessions.length, avgSteps = sessCnt > 0 ? Number((pSteps / sessCnt).toFixed(1)) : 0, prevAlerts = Array.isArray(uc.alerts) ? uc.alerts : [];
+    const qProj = uc.quota_projection && typeof uc.quota_projection === "object" ? uc.quota_projection : { calibration_status: "UNINITIALIZED", windows: {}, samples_total: 0 };
     raw.usage_calibrator = {
-      schema_version: 1, clean_seam_steps: seamSteps,
+      schema_version: 1,
       standard_rate_comparison: { promo_usd: pCost, standard_usd: pForeUsd, standard_delta_usd: deltaUsd, standard_delta_pct: deltaPct, tokens_per_standard_dollar: tokPerStd, total_tokens: pTok },
       fleet_session_averages: {
         sessions_count: sessCnt, total_steps: pSteps, total_tokens: pTok, avg_steps: avgSteps, avg_tokens: sessCnt > 0 ? Number((pTok / sessCnt).toFixed(1)) : 0,
         avg_touched_files: sessCnt > 0 ? Number(Number(fa.avg_touched_files || 0).toFixed(1)) : 0, avg_diff_lines: sessCnt > 0 ? Number(Number(fa.avg_diff_lines || 0).toFixed(1)) : 0,
-        clean_seam_steps: seamSteps, clean_seam_pct: Number(((avgSteps / Math.max(1, seamSteps)) * 100).toFixed(1)),
       },
-      quota_projection: { calibration_status: "UNINITIALIZED", windows: {}, samples_total: 0 }, alerts: prevAlerts, alert_count: prevAlerts.length, relay_notices: { ok: true, emitted_count: 0 },
+      quota_projection: qProj, alerts: prevAlerts, alert_count: prevAlerts.length, relay_notices: { ok: true, emitted_count: 0 },
     };
     ensureDemoCalibratorAlerts(raw);
   }
 
   function scopeReworkSummary(raw, proj, pSteps, shareRatio) {
     const rs = raw.rework_summary || {}, pr = proj && proj.rework_summary && typeof proj.rework_summary === "object" ? proj.rework_summary : null;
-    if (pSteps <= 0) { raw.rework_summary = Object.assign({}, rs, ZERO_EFF_RS, { failed_tool_steps: 0, tool_success_pct: null }); return; }
+    const tCalls = Number((raw.kpis && raw.kpis.window_tool_calls) || 0);
+    if (pSteps <= 0) {
+      raw.rework_summary = normalizeEfficiencyRow(Object.assign({}, rs, ZERO_EFF_RS, { failed_tool_steps: 0, tool_success_pct: null }), 0);
+      return;
+    }
     const pick = (k, d) => (pr && pr[k] != null ? Number(pr[k]) : (proj && proj[k] != null ? Number(proj[k]) : d));
-    const tCalls = Number((raw.kpis && raw.kpis.window_tool_calls) || Math.round(pSteps * 0.62)), failedSteps = pick("failed_tool_steps", Math.round(Number(rs.failed_tool_steps || 0) * shareRatio));
+    const failedSteps = pick("failed_tool_steps", Math.round(Number(rs.failed_tool_steps || 0) * shareRatio));
     const editOps = pick("edit_ops", Number(rs.edit_ops || 0) > 0 ? Math.max(1, Math.round(Number(rs.edit_ops) * shareRatio)) : 0);
-    const toolSucc = tCalls > 0 ? Number((((tCalls - failedSteps) / tCalls) * 100).toFixed(1)) : 100;
-    if (editOps <= 0) { raw.rework_summary = Object.assign({}, rs, ZERO_EFF_RS, { failed_tool_steps: failedSteps, tool_success_pct: toolSucc }); return; }
-    const epfHint = pick("edits_per_file", Number(rs.edits_per_file || 1.48)), uniqFiles = pick("unique_files_edited", Math.max(1, Math.round(editOps / Math.max(0.5, epfHint))));
-    const cleanHint = pick("first_pass_clean_pct", Number(rs.first_pass_clean_pct || 78.4)), reworkLoops = pick("rework_loops", Math.round(editOps * ((100 - cleanHint) / 100)));
-    const readBytes = pick("read_bytes", Math.max(1024, Math.round(Number(rs.read_bytes || 0) * shareRatio)));
-    const grossLines = pick("gross_edited_lines", Math.max(1, Math.round(Number(rs.gross_edited_lines || editOps * 28) * (rs.gross_edited_lines ? shareRatio : 1))));
-    const survLines = pick("surviving_edited_lines", Math.min(grossLines, Math.round(grossLines * (pick("code_survival_pct", Number(rs.code_survival_pct || 84.6)) / 100))));
-    const sessEdits = pick("sessions_with_edits", Math.max(1, Math.round(Number(rs.sessions_with_edits || 1) * shareRatio))), reworkRate = Number(((reworkLoops / editOps) * 100).toFixed(1));
-    raw.rework_summary = Object.assign({}, rs, {
-      edit_ops: editOps, unique_files_edited: uniqFiles, rework_loops: reworkLoops, read_bytes: readBytes, failed_tool_steps: failedSteps,
-      gross_edited_lines: grossLines, surviving_edited_lines: survLines, sessions_with_edits: sessEdits, rework_rate_pct: reworkRate,
-      first_pass_clean_pct: pr && pr.first_pass_clean_pct != null ? Number(pr.first_pass_clean_pct) : Number((100 - reworkRate).toFixed(1)),
-      edits_per_file: uniqFiles > 0 ? Number((editOps / uniqFiles).toFixed(2)) : null, read_kb_per_edit: Number(((readBytes / 1024) / editOps).toFixed(1)),
-      code_survival_pct: grossLines > 0 ? Number(((survLines / grossLines) * 100).toFixed(1)) : null, tool_success_pct: toolSucc, has_survival_data: true,
+    if (editOps <= 0) {
+      raw.rework_summary = normalizeEfficiencyRow(Object.assign({}, rs, ZERO_EFF_RS, { failed_tool_steps: failedSteps, tool_success_pct: null }), tCalls);
+      return;
+    }
+    const epfRaw = pr?.edits_per_file_per_session ?? pr?.edits_per_file ?? proj?.edits_per_file_per_session ?? proj?.edits_per_file ?? null;
+    const nextRs = Object.assign({}, rs, {
+      edit_ops: editOps, unique_files_edited: pick("unique_files_edited", Math.max(1, Math.round(Number(rs.unique_files_edited || 1) * shareRatio))),
+      rework_loops: pick("rework_loops", Math.round(Number(rs.rework_loops || 0) * shareRatio)),
+      read_bytes: pick("read_bytes", Math.round(Number(rs.read_bytes || 0) * shareRatio)),
+      failed_tool_steps: failedSteps, sessions_with_edits: pick("sessions_with_edits", Math.max(1, Math.round(Number(rs.sessions_with_edits || 1) * shareRatio))),
+      first_pass_clean_pct: pr && pr.first_pass_clean_pct != null ? Number(pr.first_pass_clean_pct) : null,
+      edits_per_file: epfRaw != null ? Number(epfRaw) : null, edits_per_file_per_session: epfRaw != null ? Number(epfRaw) : null,
+      rework_rate_pct: null, read_kb_per_edit: null, tool_success_pct: null,
     });
+    raw.rework_summary = normalizeEfficiencyRow(nextRs, tCalls);
   }
 
   function getScopedDemoStatsBundle(timeframe, mode, offset, projectId) {
@@ -426,7 +422,7 @@
     if (!raw) return raw;
     enrichHierarchy(raw.project_hierarchy);
     if (!projectId) return raw;
-    const snap = window.DEMO_SNAPSHOT || null;
+    const snap = getSnap();
     const wsProj = ((snap && snap.workspace_tree && snap.workspace_tree.projects) || []).find((p) => p && p.project_id === projectId);
     const h = raw.project_hierarchy || {}, proj = resolveScopedProject(projectId, snap, h, wsProj);
     const dates = h.dates || (raw.velocity_series && raw.velocity_series.dates) || [];

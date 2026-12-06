@@ -1,10 +1,10 @@
-# Antigravity Nexus (`v4.9.7`)
+# Antigravity Nexus (`v5.0.0`)
 
 <!-- mcp-name: io.github.FrankXLT/agy-nexus-mcp -->
 
 **AGY-Nexus MCP & Overwatch Studio** — a calm, lease-gated remote observation and handoff bridge between **Google Gemini**, **Overwatch Studio**, and your local **Antigravity IDE**.
 
-[![CI Verification](https://github.com/FrankXLT/agy-nexus-mcp/actions/workflows/ci.yml/badge.svg)](https://github.com/FrankXLT/agy-nexus-mcp/actions/workflows/ci.yml) [![GHCR & MCP Registry](https://img.shields.io/badge/GHCR%20%26%20MCP%20Registry-v4.9.7-blue?logo=docker)](https://github.com/FrankXLT/agy-nexus-mcp/pkgs/container/agy-nexus-mcp) [![License: AGPL-3.0](https://img.shields.io/badge/License-AGPL--3.0-blue.svg)](LICENSE)
+[![CI Verification](https://github.com/FrankXLT/agy-nexus-mcp/actions/workflows/ci.yml/badge.svg)](https://github.com/FrankXLT/agy-nexus-mcp/actions/workflows/ci.yml) [![GHCR & MCP Registry](https://img.shields.io/badge/GHCR%20%26%20MCP%20Registry-v5.0.0-blue?logo=docker)](https://github.com/FrankXLT/agy-nexus-mcp/pkgs/container/agy-nexus-mcp) [![License: AGPL-3.0](https://img.shields.io/badge/License-AGPL--3.0-blue.svg)](LICENSE)
 [![Sponsor: Token Tip Jar](https://img.shields.io/badge/Sponsor-Token%20Tip%20Jar-ea4aaa?logo=githubsponsors)](https://github.com/sponsors/FrankXLT) [![Live Hub: Overview · Demo · Docs](https://img.shields.io/badge/Live%20Hub-Overview%20%C2%B7%20Demo%20%C2%B7%20Docs-2563EB.svg)](https://projects.oaworkbench.org/agy-nexus-mcp/)
 
 ---
@@ -15,7 +15,7 @@ Stepping away from a coding workstation during multi-minute agent runs usually f
 
 At the same time, letting a single conversation write code, run tests, and review itself inside an overgrown context window compounds small misunderstandings into context drift and wasted rework.
 
-**Antigravity Nexus** keeps workstation execution sealed inside your private network while giving **Google Gemini** (web, mobile, or tasks) and **Overwatch Studio** a locked observation gallery above your workspace. Inspect symbol slices and git diffs, monitor live quota headroom, review screenshot captures, and dispatch bounded **Waves** from anywhere—without exposing a shell.
+**Antigravity Nexus** keeps workstation execution sealed inside your private network while giving **Google Gemini** (web, mobile, or tasks) and **Overwatch Studio** a locked observation gallery above your workspace. Inspect symbol slices, **Delta Slices**, and git diffs, monitor live quota headroom, review screenshot captures with **Image Pins**, and dispatch bounded **Waves** or **Background API Run** jobs from anywhere—without exposing a shell.
 
 ---
 
@@ -23,21 +23,21 @@ At the same time, letting a single conversation write code, run tests, and revie
 
 1. **Two Doorways** — Remote Gemini clients enter through the scoped **Nexus Server** (`/<secret>/mcp`), strictly isolated from the private LAN/loopback **Praxis IDE** doorway (`/praxis/<token>/mcp`), which rejects reverse-proxy headers, browser `Origin` headers, public hosts, and non-private IPs with `403`.
 2. **Per-Chat Leases (`nxl_`)** — Zero-password MCP access. Every remote chat obtains its own scoped `nxl_` `lease_token` (`read_only` or `read_handoff`) via a 4-character approval code in **Overwatch Studio**, paired with WebAuthn Passkeys and approved-IP-only recovery for the `/web` app.
-3. **Dual-Pool Headroom (`5h` + `7d`)** — A 60-second Host Quota Poller and 400-day runway ledger track `5-Hour` and `7-Day` capacity across **Gemini IDE Pool**, **Partner IDE Pool**, and synced **Gemini API Budget**, offloading single-shot reviews and visual audits so interactive slots stay open.
-4. **Single-Lane Hygiene (`1:1:1`)** — Each lease binds one client chat, one target repository, and one active conversation in a dedicated `1:1:1` lane, pairing bounded `<repo-slug>-NN` **Waves**, **Clean-Seam Rollover** hints, and deterministic 4-step **Launch Cards**.
+3. **Dual-Pool Headroom (`5h` + `7d`)** — A 60-second Host Quota Poller and 400-day runway ledger track `5-Hour` and `7-Day` capacity across **Gemini IDE Pool**, **Partner IDE Pool**, and synced **Gemini API Budget**, offloading single-shot reviews, **Background API Run** jobs, and visual audits so interactive slots stay open.
+4. **Single-Lane Hygiene (`1:1:1`)** — Each lease binds one client chat, one target repository, and one active conversation in a dedicated `1:1:1` lane, pairing bounded `<repo-slug>-NN` **Waves** (`allow_chained_publish=False` stage-and-preview default), **Clean-Seam Rollover** hints, and **`Use in IDE`** Launch Cards.
 
 ---
 
 ## Overwatch Studio Previews
 
-Explore the interactive **Overwatch Studio** demo on the Open Agentic Workbench live hub at [**projects.oaworkbench.org/agy-nexus-mcp/**](https://projects.oaworkbench.org/agy-nexus-mcp/) (see [`./demo/`](https://projects.oaworkbench.org/agy-nexus-mcp/demo/) for sample **Analytics**, **2-Pane Workspace**, and **Relay** telemetry, or open `/web?demo=1` locally).
+Explore the interactive **Overwatch Studio** demo on the Open Agentic Workbench live hub at [**projects.oaworkbench.org/agy-nexus-mcp/**](https://projects.oaworkbench.org/agy-nexus-mcp/) (see [`./demo/`](https://projects.oaworkbench.org/agy-nexus-mcp/demo/) for sample two-tab **Analytics** and **Unified Workspaces** telemetry—covering additive USD tier billing, **Background API Run**, project sessions, plans, **Project Notes & Handoffs**, optional-text **Image Pins**, batch uploads, and **`Use in IDE`**—or open `/web?demo=1` locally).
 
-![Overwatch Studio Analytics View — Pool Split, Live Quota & Burndown, Efficiency & Rework, Caliper Share Bars & Activity Heatmap](docs/assets/dashboard-desktop.png)
+![Overwatch Studio Analytics View — Live Quota & Burndown, Additive USD Tier Billing, Efficiency & Rework, Caliper Share Bars & Activity Heatmap](docs/assets/dashboard-desktop.png)
 
-![Overwatch Studio 2-Pane Workspace Explorer — Recency Project Rail, Editorial Reader & Capture Gallery](docs/assets/workspace-desktop.png)
+![Overwatch Studio Unified Workspaces — Recency Project Rail, Project Notes & Handoffs, Optional-Text Image Pins, Batch Uploads & Use in IDE](docs/assets/workspace-desktop.png)
 
 <details>
-<summary><strong>Mobile Overwatch Studio Views (<code>390px</code> Analytics &amp; 2-Pane Workspace)</strong></summary>
+<summary><strong>Mobile Overwatch Studio Views (<code>390px</code> Analytics &amp; Unified Workspaces)</strong></summary>
 
 ![Overwatch Studio Mobile Analytics View](docs/assets/dashboard-mobile.png)
 ![Overwatch Studio Mobile Workspace View](docs/assets/workspace-mobile.png)
@@ -51,7 +51,7 @@ Explore the interactive **Overwatch Studio** demo on the Open Agentic Workbench 
 Run the public OCI container over zero-stdout `--stdio` for VS Code, Claude Code, Copilot CLI, or MCP Inspector:
 
 ```bash
-docker run -i --rm ghcr.io/frankxlt/agy-nexus-mcp:4.9.7 --stdio
+docker run -i --rm ghcr.io/frankxlt/agy-nexus-mcp:5.0.0 --stdio
 ```
 
 Register the server in any `--stdio` MCP client configuration:
@@ -61,7 +61,7 @@ Register the server in any `--stdio` MCP client configuration:
   "mcpServers": {
     "agy-nexus-mcp": {
       "command": "docker",
-      "args": ["run", "-i", "--rm", "ghcr.io/frankxlt/agy-nexus-mcp:4.9.7", "--stdio"]
+      "args": ["run", "-i", "--rm", "ghcr.io/frankxlt/agy-nexus-mcp:5.0.0", "--stdio"]
     }
   }
 }
@@ -88,12 +88,12 @@ Start with Layer 1 to get running in minutes, or jump directly to workflows, arc
 | **Layer 1 · Why & First Run** | [01 · Overview](docs/OVERVIEW.md) | Why remote observation matters, how the gallery works, and the four design principles. |
 | **Layer 1 · Why & First Run** | [02 · Use Cases & Core Concepts](docs/CONCEPTS.md) | Why two doorways exist, per-chat `nxl_` leases, Waves, and `1:1:1` lanes. |
 | **Layer 1 · Why & First Run** | [03 · Quickstart & IDE Setup](docs/QUICKSTART.md) | `--stdio` container setup, Antigravity IDE settings, and first lease pairing. |
-| **Layer 2 · Workflows** | [04 · Everyday Workflows](docs/EVERYDAY_WORKFLOWS.md) | Multi-agent handoffs, **Relay**, **Clean-Seam Rollover**, and API code review. |
-| **Layer 2 · Workflows** | [05 · Reading Overwatch Studio](docs/STUDIO_TOUR.md) | Reading **Live Quota & Burndown**, **Pool Split**, **Caliper Share Bars**, and **Workspace**. |
+| **Layer 2 · Workflows** | [04 · Everyday Workflows](docs/EVERYDAY_WORKFLOWS.md) | Multi-agent handoffs, **Project Notes & Handoffs**, **`Use in IDE`**, **Background API Run**, and **Clean-Seam Rollover**. |
+| **Layer 2 · Workflows** | [05 · Reading Overwatch Studio](docs/STUDIO_TOUR.md) | Two-tab **Analytics** & **Workspaces** tour: **Live Quota & Burndown**, additive USD tier billing, **Caliper Share Bars**, **Image Pins**, and batch uploads. |
 | **Layer 3 · Architecture** | [06 · System Architecture & Security](docs/ARCHITECTURE.md) | Two-Doorway isolation, Passkeys, approved-IP recovery, and `< 20 KB` wire compaction. |
 | **Layer 4 · Reference** | [07 · Deployment & Reverse Proxy](docs/DEPLOYMENT.md) | Docker Compose, `:8098` Host Companion, reverse proxy headers, and verification. |
 | **Layer 4 · Reference** | [08 · Tools, Roles & Price Book](docs/REFERENCE.md) | Full `28`-tool inventory, environment variables, ports, and `13` synced helper roles. |
-| **Layer 4 · Reference** | [09 · Changelog](CHANGELOG.md) | Release milestones and upgrade notes through `v4.9.7`. |
+| **Layer 4 · Reference** | [09 · Changelog](CHANGELOG.md) | Release milestones and upgrade notes through `v5.0.0`. |
 
 ---
 

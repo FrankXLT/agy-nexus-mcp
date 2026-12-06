@@ -258,7 +258,7 @@
     const sorted = TS ? TS.sortItems(enriched, "projects", {
       name: { type: "text", get: (e) => e.p.project_name || e.pid }, age: (e) => e.ageTs, sessions: (e) => e.actSess,
       share: (e) => e.pct * 1e6 + e.metricVal, steps: (e) => Number(e.p.window_steps || 0), tokens: (e) => Number(e.p.window_tokens || 0), cost: (e) => Number(e.p.window_cost_usd || 0),
-      clean: (e) => (e.p.first_pass_clean_pct != null ? Number(e.p.first_pass_clean_pct) : -1), edits_file: (e) => (e.p.edits_per_file != null ? Number(e.p.edits_per_file) : -1),
+      clean: (e) => (e.p.first_pass_clean_pct != null ? Number(e.p.first_pass_clean_pct) : -1), edits_file: (e) => (e.p.edits_per_file_per_session != null ? Number(e.p.edits_per_file_per_session) : (e.p.edits_per_file != null ? Number(e.p.edits_per_file) : -1)),
     }) : enriched;
     const topRows = sorted.slice(0, 14);
     const scaleMax = computeScaleMax(topRows.map((e) => {

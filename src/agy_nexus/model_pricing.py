@@ -254,10 +254,10 @@ def get_model_vendor_and_tier(model_key: str, raw_placeholder: str = "") -> dict
     }
 
 
-def _load_price_overrides(bg_dir: Path | None = None) -> dict[str, dict[str, int]]:
+def _load_price_overrides(bg_dir: Path | str | None = None) -> dict[str, dict[str, int]]:
     overrides: dict[str, dict[str, int]] = {}
     if bg_dir:
-        ov_file = bg_dir / "model_price_overrides.json"
+        ov_file = Path(bg_dir).expanduser() / "model_price_overrides.json"
         if ov_file.is_file():
             try:
                 loaded = json.loads(ov_file.read_text(encoding="utf-8"))
@@ -281,7 +281,7 @@ def resolve_rate_epoch(
     date_iso: str,
     *,
     forecast: bool = False,
-    bg_dir: Path | None = None,
+    bg_dir: Path | str | None = None,
 ) -> dict[str, Any]:
     """Return the active (or upcoming forecast) rate epoch in integer micro-USD per 1M tokens."""
     specs = get_model_specs_map()
@@ -323,7 +323,7 @@ def compute_step_cost_micros(
     output_tokens: int,
     *,
     forecast: bool = False,
-    bg_dir: Path | None = None,
+    bg_dir: Path | str | None = None,
 ) -> int:
     """Compute exact integer micro-USD cost for one step at the effective rate epoch."""
     ep = resolve_rate_epoch(model_key, date_iso, forecast=forecast, bg_dir=bg_dir)
@@ -354,6 +354,13 @@ def split_estimated_tokens(total_tokens: int) -> tuple[int, int, int]:
     return u_in, c_in, out_t
 
 
+def get_subscription_tiers(data_dir: Path | None = None) -> list[dict[str, Any]]:
+    """Return normalized USD subscription tier definitions from the active model catalog."""
+    from agy_nexus.tier_billing import get_subscription_tiers as _get_tiers
+
+    return _get_tiers(data_dir, catalog=load_model_catalog(data_dir))
+
+
 def build_billing_comparison(
     historical_cost_micros: int,
     forecast_cost_micros: int,
@@ -366,67 +373,31 @@ def build_billing_comparison(
     total_tokens: int | None = None,
     date_iso: str = "",
     bg_dir: Path | str | None = None,
+    quota_info: dict[str, Any] | None = None,
+    credits_purchased_usd: float = 0.0,
+    effective_plan_cost_usd: float | None = None,
+    api_metered_usd: float = 0.0,
 ) -> dict[str, Any]:
-    """Compute Subscription Break-Even & Client Billing comparison payload."""
-    from agy_nexus.usage_calibrator import compute_standard_rate_comparison
+    """Compute Capacity-Aware Additive Subscription Billing comparison payload (USD-only)."""
+    from agy_nexus.tier_billing import compute_tier_billing_comparison
 
-    cat = load_model_catalog()
-    months_factor = max(1.0, float(max(1, window_days)) / 30.0)
-    hist_usd = round(historical_cost_micros / 1_000_000.0, 2)
-    fore_usd = round(forecast_cost_micros / 1_000_000.0, 2)
-    delta_usd = round(fore_usd - hist_usd, 2)
-    delta_pct = round(((fore_usd - hist_usd) / hist_usd) * 100.0, 1) if hist_usd > 0 else 0.0
-    std_cmp = compute_standard_rate_comparison(
-        model_token_splits,
-        promo_usd=hist_usd,
+    return compute_tier_billing_comparison(
+        historical_cost_micros,
+        forecast_cost_micros,
+        window_days=window_days,
+        active_days=active_days,
+        active_profile=active_profile,
+        drift_status=drift_status,
+        model_token_splits=model_token_splits,
         total_tokens=total_tokens,
         date_iso=date_iso,
         bg_dir=bg_dir,
+        quota_info=quota_info,
+        credits_purchased_usd=credits_purchased_usd,
+        effective_plan_cost_usd=effective_plan_cost_usd,
+        api_metered_usd=api_metered_usd,
+        catalog=load_model_catalog(),
     )
-    tiers = []
-    for t in cat.get("subscription_tiers") or []:
-        mo_usd = int(t.get("monthly_usd_micros") or 0) / 1_000_000.0
-        prorated_sub = round(mo_usd * months_factor, 2)
-        net_savings = round(hist_usd - prorated_sub, 2)
-        mult = round(hist_usd / prorated_sub, 2) if prorated_sub > 0 else 0.0
-        tiers.append({
-            "id": str(t.get("id") or ""),
-            "label": str(t.get("label") or ""),
-            "monthly_usd": round(mo_usd, 2),
-            "included_credits_usd": round(int(t.get("included_credits_usd_micros") or 0) / 1_000_000.0, 2),
-            "pool_multiplier": str(t.get("pool_multiplier") or ""),
-            "storage": str(t.get("storage") or ""),
-            "window_cost_usd": prorated_sub,
-            "net_savings_usd": net_savings,
-            "value_multiplier": mult,
-            "notes": str(t.get("notes") or ""),
-        })
-    drift = drift_status or {}
-    return {
-        "active_profile": active_profile,
-        "window_days": max(1, int(window_days)),
-        "active_days": max(1, int(active_days)),
-        "months_factor": round(months_factor, 2),
-        "historical_usd": hist_usd,
-        "historical_cost_micros": int(historical_cost_micros),
-        "forecast_usd": fore_usd,
-        "forecast_cost_micros": int(forecast_cost_micros),
-        "forecast_delta_usd": delta_usd,
-        "forecast_delta_pct": delta_pct,
-        "promo_usd": std_cmp["promo_usd"],
-        "standard_usd": std_cmp["standard_usd"],
-        "standard_delta_usd": std_cmp["standard_delta_usd"],
-        "standard_delta_pct": std_cmp["standard_delta_pct"],
-        "tokens_per_standard_dollar": std_cmp["tokens_per_standard_dollar"],
-        "avg_usd_per_active_day": round(hist_usd / max(1, active_days), 2),
-        "tiers": tiers,
-        "drift_status": {
-            "status": str(drift.get("status") or "UNKNOWN"),
-            "checked_at": str(drift.get("checked_at") or ""),
-            "drift_count": int(drift.get("drift_count") or 0),
-            "summary": str(drift.get("summary") or "Drift check pending"),
-        },
-    }
 
 
 def format_usd(usd_or_micros: float | int, *, from_micros: bool = False) -> str:
@@ -487,8 +458,25 @@ def build_calibrator_and_sync_billing(
         today_iso=today.isoformat(), date_iso=e_iso, record_snapshot=is_live_window, emit_relay_notices=is_live_window,
     )
     rate_cmp = cal_summary.get("standard_rate_comparison") or {}
+    cur_u = float(billing_cmp.get("current_usage_usd") or billing_cmp.get("historical_usd") or 0.0)
+    eff_ret = round(
+        float(
+            billing_cmp["api_retail_equivalent_usd"]
+            if billing_cmp.get("api_retail_equivalent_usd") is not None
+            else cur_u
+        ),
+        2,
+    )
     if rate_cmp.get("standard_usd", 0.0) > 0 or rate_cmp.get("total_tokens", 0) > 0:
         for k in ("promo_usd", "standard_usd", "standard_delta_usd", "standard_delta_pct", "tokens_per_standard_dollar"):
             if k in rate_cmp:
                 billing_cmp[k] = rate_cmp[k]
+        std_u = float(billing_cmp.get("standard_usd") or 0.0)
+        api_m = float(billing_cmp.get("api_metered_usd") or 0.0)
+        billing_cmp["est_api_only_usd"] = round(max(cur_u, std_u) + api_m, 2)
+    billing_cmp["est_api_retail_usd"] = eff_ret
+    billing_cmp["api_retail_equivalent_usd"] = eff_ret
+    if isinstance(rate_cmp, dict):
+        rate_cmp["est_api_retail_usd"] = eff_ret
+        rate_cmp["api_retail_equivalent_usd"] = eff_ret
     return cal_summary

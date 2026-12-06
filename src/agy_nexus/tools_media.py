@@ -3,12 +3,8 @@
 
 from __future__ import annotations
 
-import io
-import json
-import os
+import io, json, os, re, shutil
 from pathlib import Path
-import re
-import shutil
 from typing import Any
 
 from fastmcp.utilities.types import Image as McpImage
@@ -25,6 +21,7 @@ from agy_nexus.config import (
     _compact_json, get_umbrella_roots, get_workspace_pillar_roots, mcp,
 )
 from agy_nexus.hygiene import scrub_nxl_tokens
+from agy_nexus.image_pins import build_session_pins_index, make_image_key
 import agy_nexus.lease_policy as lease_policy
 from agy_nexus.lease_policy import lease_error_payload, require_mcp_lease
 from agy_nexus.media import (
@@ -255,17 +252,64 @@ def _is_cloud_mcp_caller() -> tuple[bool, str]:
     return prod in ("Gemini Web / Cloud MCP", "Gemini Mobile"), prod
 
 
+def _lookup_pin_entry(item: dict[str, Any], pins_map: dict[str, Any]) -> dict[str, Any] | None:
+    if not pins_map: return None
+    try: _, _, p_key = make_image_key(str(item.get("scope") or ""), str(item.get("rel_path") or ""))
+    except ValueError: return None
+    return pins_map.get(p_key)
+
+
+def _trim_media_wire_budget(summary_payload: dict[str, Any], image_blocks: list[ImageContent]) -> None:
+    """Trim optional fields, pins, and trailing images so combined wire payload stays <= 19,500 bytes."""
+    def _wire_bytes() -> int:
+        return len(json.dumps([{"type": "text", "text": _compact_json(summary_payload)}, *[{"type": "image", "data": blk.data, "mimeType": "image/webp"} for blk in image_blocks]], separators=(",", ":"), ensure_ascii=False).encode("utf-8"))
+    if _wire_bytes() <= 19_500: return
+    items = [m for m in (summary_payload.get("items") or []) if isinstance(m, dict)]
+    for m in items: m.pop("svg_excerpt", None)
+    if _wire_bytes() <= 19_500: return
+    summary_payload["verified_urls"] = list(summary_payload.get("verified_urls") or [])[:3]
+    if _wire_bytes() <= 19_500: return
+    for m in items:
+        if len(str(m.get("companion_note") or "")) > 120: m["companion_note"] = str(m["companion_note"])[:100] + "..."
+        for p in m.get("pins") or []:
+            if isinstance(p, dict) and len(str(p.get("note") or "")) > 60: p["note"] = str(p["note"])[:45] + "..."
+    for key in ("suggested_actions", "visual_inspection_hint", "assistant_guidance", "zoom_tip", "zoom_warning"):
+        if _wire_bytes() <= 19_500: return
+        summary_payload.pop(key, None)
+    if _wire_bytes() <= 19_500: return
+    summary_payload["verified_urls"] = []
+    if _wire_bytes() <= 19_500: return
+    for m in items:
+        m.pop("companion_note", None)
+        for p in m.get("pins") or []:
+            if isinstance(p, dict): p.pop("note", None)
+    for cap in (12, 4, 0):
+        if _wire_bytes() <= 19_500: return
+        for m in items:
+            if isinstance(m.get("pins"), list):
+                if cap: m["pins"] = m["pins"][:cap]
+                else: m.pop("pins", None)
+    while image_blocks and _wire_bytes() > 19_500:
+        image_blocks.pop()
+        summary_payload["returned_images"] = len(image_blocks)
+        if (dropped := next((m for m in reversed(items) if "webp_bytes" in m and not m.get("thumbnail_dropped")), None)) is not None:
+            dropped["thumbnail_dropped"] = "wire_budget_exceeded"
+
+
 def _build_visual_item(
     item: dict[str, Any], *, skip_webp: bool, per_img_budget: int, max_edge: int, region: str, min_qual: int,
+    pin_entry: dict[str, Any] | None = None,
 ) -> tuple[dict[str, Any], ImageContent | None]:
     """Process one media artifact using header-only metadata on Cloud MCP or budgeted WebP locally."""
     fpath: Path = item["abs_path"]
-    base_meta = {"seq": item["seq"], "name": item["name"], "rel_path": item["rel_path"]}
+    base_meta: dict[str, Any] = {"seq": item["seq"], "name": item["name"], "rel_path": item["rel_path"]}
+    if isinstance(pin_entry, dict):
+        if pin_entry.get("pins"): base_meta["pins"] = [dict(p) for p in pin_entry["pins"]]
+        if pin_entry.get("companion_note"): base_meta["companion_note"] = str(pin_entry["companion_note"])
     if fpath.suffix.lower() == ".svg":
         try:
             st_size = fpath.stat().st_size
-            if st_size > MAX_SOURCE_IMAGE_BYTES:
-                return {**base_meta, "error": "SVG exceeds 45 MB limit."}, None
+            if st_size > MAX_SOURCE_IMAGE_BYTES: return {**base_meta, "error": "SVG exceeds 45 MB limit."}, None
             svg_txt = fpath.read_text(encoding="utf-8", errors="replace")[:2200].encode("utf-8")[:2200].decode("utf-8", errors="ignore")
             return {**base_meta, "signed_url": item["signed_url"], "source_bytes": st_size, "format": "svg_xml_text", "svg_excerpt": svg_txt}, None
         except Exception as exc:
@@ -273,8 +317,7 @@ def _build_visual_item(
     if skip_webp:
         try:
             st_size = fpath.stat().st_size
-            if st_size > MAX_SOURCE_IMAGE_BYTES:
-                return {**base_meta, "error": f"Image exceeds {MAX_SOURCE_IMAGE_BYTES // (1024 * 1024)} MB limit."}, None
+            if st_size > MAX_SOURCE_IMAGE_BYTES: return {**base_meta, "error": f"Image exceeds {MAX_SOURCE_IMAGE_BYTES // (1024 * 1024)} MB limit."}, None
             dims = read_image_dimensions_fast(fpath)
             px_str = f"{dims[0]}x{dims[1]}" if dims else "unknown"
             return {**base_meta, "batch_folder": item["batch_folder"], "signed_url": item["signed_url"], "source_bytes": st_size, "original_px": px_str, "thumbnail_skipped": "cloud_mcp_metadata_fastpath"}, None
@@ -294,33 +337,23 @@ def _resolve_visual_context(
     allowed_ws_roots = (*get_workspace_pillar_roots(), (AGY_DATA_DIR / "worktrees").resolve())
     raw_sid, raw_ws = session_identifier.strip(), workspace.strip()
     ok_pre, err_pre, lease = require_mcp_lease(lease_token=lease_token, spoken_passphrase=spoken_passphrase, touch=False)
-    if not ok_pre or not lease:
-        return err_pre or lease_error_payload("LEASE_DENIED", "Lease denied."), "", Path(""), False
+    if not ok_pre or not lease: return err_pre or lease_error_payload("LEASE_DENIED", "Lease denied."), "", Path(""), False
     if raw_ws.upper() in ("ALL", "*", "ALL_REPOS") or "," in raw_ws or ";" in raw_ws:
         return lease_error_payload("LEASE_SCOPE_MISMATCH", "Scoped lease forbids multi-workspace visual queries."), "", Path(""), False
     ws_hint = _resolve_workspace_str(raw_ws) if raw_ws else ""
-    if raw_ws and not ws_hint:
-        return lease_error_payload("LEASE_SCOPE_MISMATCH", f"Workspace hint {raw_ws!r} is invalid or an umbrella root."), "", Path(""), False
+    if raw_ws and not ws_hint: return lease_error_payload("LEASE_SCOPE_MISMATCH", f"Workspace hint {raw_ws!r} is invalid or an umbrella root."), "", Path(""), False
     if not raw_sid:
         conv_id = str(lease.get("session_id") or "").strip()
-        if not conv_id:
-            return lease_error_payload("LEASE_SCOPE_MISMATCH", "Scoped lease has no bound session_id."), "", Path(""), False
-        ok_ws, err_ws, _ = require_mcp_lease(
-            lease_token=lease_token, spoken_passphrase=spoken_passphrase, conv_id=conv_id, workspace_hint=ws_hint, touch=False,
-        )
-        if not ok_ws:
-            return err_ws or lease_error_payload("LEASE_DENIED", "Lease denied."), "", Path(""), False
+        if not conv_id: return lease_error_payload("LEASE_SCOPE_MISMATCH", "Scoped lease has no bound session_id."), "", Path(""), False
+        ok_ws, err_ws, _ = require_mcp_lease(lease_token=lease_token, spoken_passphrase=spoken_passphrase, conv_id=conv_id, workspace_hint=ws_hint, touch=False)
+        if not ok_ws: return err_ws or lease_error_payload("LEASE_DENIED", "Lease denied."), "", Path(""), False
     else:
         if raw_sid.upper() in ("ALL", "*", "ALL_SESSIONS") or "," in raw_sid or ";" in raw_sid:
             return lease_error_payload("LEASE_SCOPE_MISMATCH", "Scoped lease requires an explicit single session_identifier (not empty or ALL)."), "", Path(""), False
         ok_sid, conv_id, err_sid = lease_policy.resolve_lease_session_target(lease, raw_sid)
-        if not ok_sid or not conv_id:
-            return err_sid or lease_error_payload("LEASE_SCOPE_MISMATCH", f"Could not resolve session_identifier {raw_sid!r} for scoped lease."), "", Path(""), False
-        ok_lease, err_json, _ = require_mcp_lease(
-            lease_token=lease_token, spoken_passphrase=spoken_passphrase, conv_id=conv_id, workspace_hint=ws_hint, touch=False,
-        )
-        if not ok_lease:
-            return err_json or lease_error_payload("LEASE_DENIED", "Lease denied."), "", Path(""), False
+        if not ok_sid or not conv_id: return err_sid or lease_error_payload("LEASE_SCOPE_MISMATCH", f"Could not resolve session_identifier {raw_sid!r} for scoped lease."), "", Path(""), False
+        ok_lease, err_json, _ = require_mcp_lease(lease_token=lease_token, spoken_passphrase=spoken_passphrase, conv_id=conv_id, workspace_hint=ws_hint, touch=False)
+        if not ok_lease: return err_json or lease_error_payload("LEASE_DENIED", "Lease denied."), "", Path(""), False
     ws_cand = Path(ws_hint or resolve_conv_project_and_workspace(conv_id, ws_hint)[1] or "/nonexistent-scoped-ws")
     ws_ok = ws_cand.is_dir() and _is_strict_child(ws_cand, allowed_ws_roots)
     return None, conv_id, (ws_cand if ws_ok else Path("/nonexistent-scoped-ws")), ws_ok
@@ -334,8 +367,7 @@ def inspect_visual_artifacts(
 ) -> list[TextContent | ImageContent]:
     """7-day media links & thumbs (skipped if adapters strip binary)."""
     err_json, conv_id, ws_path, ws_ok = _resolve_visual_context(session_identifier, workspace, lease_token, spoken_passphrase)
-    if err_json is not None:
-        return [TextContent(type="text", text=err_json)]
+    if err_json is not None: return [TextContent(type="text", text=err_json)]
     eff_limit = max(1, min(int(limit or (1 if targets.strip() and "," not in targets and "-" not in targets else 2)), 4))
     catalog = _build_visual_catalog(conv_id, ws_path, batch_folder=batch_folder)
     selected = _select_targets(catalog, targets, conv_id, ws_path, offset=offset, limit=eff_limit)
@@ -350,8 +382,9 @@ def inspect_visual_artifacts(
         })
         return [TextContent(type="text", text=_compact_json(miss_payload))]
     ok_t, err_t, _ = require_mcp_lease(lease_token=lease_token, spoken_passphrase=spoken_passphrase, conv_id=conv_id, touch=True)
-    if not ok_t:
-        return [TextContent(type="text", text=err_t or lease_error_payload("LEASE_DENIED", "Lease denied."))]
+    if not ok_t: return [TextContent(type="text", text=err_t or lease_error_payload("LEASE_DENIED", "Lease denied."))]
+    try: pins_map = (build_session_pins_index(conv_id, brain_dir=AGY_BRAIN_DIR).get("images") or {}) if conv_id else {}
+    except Exception: pins_map = {}
     is_cloud_caller, client_product = _is_cloud_mcp_caller()
     reg_norm = (region or "full").strip().lower() or "full"
     skip_webp = bool(is_cloud_caller and (not include_thumbnails) and reg_norm == "full")
@@ -371,38 +404,24 @@ def inspect_visual_artifacts(
         summary_payload["zoom_tip"] = "Pass region='top'|'middle'|'bottom' or 'x,y,w,h' with 1-2 targets for retina-level text legibility."
         if count > 2 and reg_norm == "full":
             summary_payload["zoom_warning"] = "Multi-image (count>2) full-frame thumbnails compress small UI text to stay <20 KB. Pass limit=1 or limit=2 with region='top'|'middle'|'bottom' for crisp legibility."
-    est_items = [{"seq": i["seq"], "name": i["name"], "rel_path": i["rel_path"], "batch_folder": i["batch_folder"], "signed_url": i["signed_url"], "original_px": "1920x1080", "thumb_px": "840x840", "region": region, "quality": 58, "source_bytes": 999999, "webp_bytes": 9999, "wire_b64_bytes": 99999} for i in selected]
+    est_items = [{"seq": i["seq"], "name": i["name"], "rel_path": i["rel_path"], "batch_folder": i["batch_folder"], "signed_url": i["signed_url"], "original_px": "1920x1080", "thumb_px": "840x840", "region": region, "quality": 58, "source_bytes": 999999, "webp_bytes": 9999, "wire_b64_bytes": 99999, **({k: pe[k] for k in ("pins", "companion_note") if pe.get(k)} if (pe := _lookup_pin_entry(i, pins_map)) else {})} for i in selected]
     overhead_b = len(json.dumps({"type": "text", "text": _compact_json({**summary_payload, "items": est_items})}, separators=(",", ":"), ensure_ascii=False).encode("utf-8")) + (120 * count)
-    avail_raw = max(2_000, min(MAX_TOTAL_RAW_WEBP_BYTES, ((19_200 - overhead_b) * 3) // 4))
-    per_img_budget = max(1_600, avail_raw // count)
-    max_edge = 960 if count == 1 else (840 if count == 2 else (560 if count == 3 else 460))
-    min_qual = 58 if count <= 2 else 22
+    avail_raw = max(512, min(MAX_TOTAL_RAW_WEBP_BYTES, ((19_000 - overhead_b) * 3) // 4))
+    per_img_budget, max_edge, min_qual = min(avail_raw, max(600, avail_raw // max(1, count))), (960 if count == 1 else (840 if count == 2 else (560 if count == 3 else 460))), (58 if count <= 2 else 22)
     image_blocks: list[ImageContent] = []
     items_meta: list[dict[str, Any]] = []
     for item in selected:
-        meta, img_block = _build_visual_item(item, skip_webp=skip_webp, per_img_budget=per_img_budget, max_edge=max_edge, region=region, min_qual=min_qual)
+        meta, img_block = _build_visual_item(item, skip_webp=skip_webp, per_img_budget=per_img_budget, max_edge=max_edge, region=region, min_qual=min_qual, pin_entry=_lookup_pin_entry(item, pins_map))
         items_meta.append(meta)
-        if img_block is not None:
-            image_blocks.append(img_block)
+        if img_block is not None: image_blocks.append(img_block)
     summary_payload["returned_images"], summary_payload["items"] = len(image_blocks), items_meta
     if skip_webp and any(isinstance(m, dict) and m.get("thumbnail_skipped") for m in items_meta):
-        for k in ("zoom_tip", "zoom_warning"):
-            summary_payload.pop(k, None)
+        for k in ("zoom_tip", "zoom_warning"): summary_payload.pop(k, None)
         summary_payload.update({"cloud_fast_path": True, "client_product": client_product, "note": "Cloud MCP strips binary ImageContent on ingress; WebP encoding skipped (<2ms header metadata + 7-day signed_url links). Pass include_thumbnails=True if thumbnails are needed."})
     elif not image_blocks:
-        for k in ("zoom_tip", "zoom_warning"):
-            summary_payload.pop(k, None)
+        for k in ("zoom_tip", "zoom_warning"): summary_payload.pop(k, None)
     summary_payload = scrub_nxl_tokens(summary_payload)
-    def _wire_bytes() -> int:
-        return len(json.dumps([{"type": "text", "text": _compact_json(summary_payload)}, *[{"type": "image", "data": blk.data, "mimeType": "image/webp"} for blk in image_blocks]], separators=(",", ":"), ensure_ascii=False).encode("utf-8"))
-    if _wire_bytes() > 19_500:
-        for m in summary_payload.get("items") or []:
-            if isinstance(m, dict):
-                m.pop("svg_excerpt", None)
-        for cap in (3, 0):
-            if _wire_bytes() <= 19_500:
-                break
-            summary_payload["verified_urls"] = list(summary_payload.get("verified_urls") or [])[:cap]
+    _trim_media_wire_budget(summary_payload, image_blocks)
     return [TextContent(type="text", text=_compact_json(summary_payload)), *image_blocks]
 
 

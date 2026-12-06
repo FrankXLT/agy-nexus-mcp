@@ -280,14 +280,14 @@ def test_v471_error_telemetry_and_vendor_family(tmp_path: Path) -> None:
 
 
 def test_v471_calibrator_active_pool_python_and_node(tmp_path: Path) -> None:
-    """Verify ascii_default.summarize_calibrator and V9.Billing.resolveCalibratorSummary active-pool preference."""
+    """Verify ascii_default.summarize_calibrator factual quota % left and V9.Billing clean billing surface."""
     calibrator = {
-        "fleet_session_averages": {"avg_steps": 120.0, "clean_seam_steps": 320, "avg_touched_files": 4.0, "avg_diff_lines": 80.0},
+        "fleet_session_averages": {"avg_steps": 120.0, "avg_touched_files": 4.0, "avg_diff_lines": 80.0},
         "quota_projection": {"windows": {
-            "google.5h": {"pool": "google", "window": "5h", "calibration_status": "CALIBRATED", "projected_clean_sessions_left": 4, "pct_per_clean_session": 2.5},
-            "google.weekly": {"pool": "google", "window": "weekly", "calibration_status": "CALIBRATED", "projected_clean_sessions_left": 18, "pct_per_clean_session": 1.1},
-            "partner.5h": {"pool": "partner", "window": "5h", "calibration_status": "CALIBRATED", "projected_clean_sessions_left": 2, "pct_per_clean_session": 5.0},
-            "partner.weekly": {"pool": "partner", "window": "weekly", "calibration_status": "CALIBRATED", "projected_clean_sessions_left": 9, "pct_per_clean_session": 1.8},
+            "google.5h": {"pool": "google", "window": "5h", "calibration_status": "CALIBRATED", "remaining_pct": 90.0},
+            "google.weekly": {"pool": "google", "window": "weekly", "calibration_status": "CALIBRATED", "remaining_pct": 77.0},
+            "partner.5h": {"pool": "partner", "window": "5h", "calibration_status": "CALIBRATED", "remaining_pct": 95.0},
+            "partner.weekly": {"pool": "partner", "window": "weekly", "calibration_status": "CALIBRATED", "remaining_pct": 88.0},
         }},
     }
     q_google = {"active_mainchat_model": {"model_key": "carbon", "pool_key": "google"}}
@@ -295,28 +295,24 @@ def test_v471_calibrator_active_pool_python_and_node(tmp_path: Path) -> None:
 
     s_g = ascii_default.summarize_calibrator(calibrator, q_google)
     s_p = ascii_default.summarize_calibrator(calibrator, q_partner)
-    assert s_g is not None and s_g["window_key"] == "google.weekly" and s_g["proj_left"] == 18 and s_g["window_label"] == "Google weekly"
-    assert s_p is not None and s_p["pool_key"] == "partner" and s_p["window_key"] == "partner.weekly" and s_p["proj_left"] == 9 and s_p["window_label"] == "Partner weekly"
+    assert s_g is not None and s_g["window_key"] == "google.weekly" and s_g["rem_pct"] == 77.0 and s_g["window_label"] == "Google weekly"
+    assert s_g["quota_label"] == "Google weekly 77% left"
+    assert s_p is not None and s_p["pool_key"] == "partner" and s_p["window_key"] == "partner.weekly" and s_p["rem_pct"] == 88.0 and s_p["window_label"] == "Partner weekly"
+    assert s_p["quota_label"] == "Partner weekly 88% left"
 
-    out = _run_node_v9(tmp_path, "v471_calibrator.cjs", ["v9_state.js", "v9_billing.js"], f"""
-const uc = {json.dumps(calibrator)};
-const ucP5h = {{ quota_projection: {{ windows: {{ "google.weekly": uc.quota_projection.windows["google.weekly"], "partner.5h": uc.quota_projection.windows["partner.5h"] }} }} }};
-const ucC5h = {{ quota_projection: {{ windows: {{ "google.weekly": uc.quota_projection.windows["google.weekly"], "claude.5h": {{ calibration_status: "CALIBRATED", projected_clean_sessions_left: 3, pct_per_clean_session: 4.0 }} }} }} }};
-const uc7d = {{ quota_projection: {{ windows: {{ "google.7d": {{ calibration_status: "CALIBRATED", projected_clean_sessions_left: 14 }}, "google.5h": uc.quota_projection.windows["google.5h"], "claude.7d": {{ calibration_status: "CALIBRATED", projected_clean_sessions_left: 11 }}, "claude.5h": {{ calibration_status: "CALIBRATED", projected_clean_sessions_left: 3 }} }} }} }};
-const resG = V9.Billing.resolveCalibratorSummary(uc, {{ quota_and_pools: {json.dumps(q_google)} }});
-const resP = V9.Billing.resolveCalibratorSummary(uc, {{ quota_and_pools: {json.dumps(q_partner)} }});
-const resP5h = V9.Billing.resolveCalibratorSummary(ucP5h, {{ quota_and_pools: {json.dumps(q_partner)} }});
-const resC5h = V9.Billing.resolveCalibratorSummary(ucC5h, {{ quota_and_pools: {json.dumps(q_partner)} }});
-const resG7d = V9.Billing.resolveCalibratorSummary(uc7d, {{ quota_and_pools: {json.dumps(q_google)} }});
-const resC7d = V9.Billing.resolveCalibratorSummary(uc7d, {{ quota_and_pools: {json.dumps(q_partner)} }});
-console.log(JSON.stringify({{ resG, resP, resP5h, resC5h, resG7d, resC7d }}));
+    out = _run_node_v9(tmp_path, "v471_calibrator.cjs", ["v9_state.js", "v9_billing.js"], """
+const hasResolveCalibrator = typeof V9.Billing.resolveCalibratorSummary === "function";
+V9.Billing.renderBillingCard({
+  period: { timeframe: "month", horizon_mode: "to_date" },
+  kpis: { active_days: 3, window_cost_usd: 320 },
+  quota_and_pools: { active_tier_profile: "ultra-20x" },
+  billing_comparison: { active_profile: "ultra-20x", current_usage_usd: 320, tiers: [{ id: "google_ai_ultra_20x", label: "Google AI Ultra (20x)", monthly_usd: 199.99, is_current_plan: true }] },
+});
+console.log(JSON.stringify({ hasResolveCalibrator, billHtml: mkEl("v9BillingBody").innerHTML }));
 """)
-    assert out["resG"]["val"] == "~18 clean sess left" and out["resG"]["sub"].startswith("Google weekly")
-    assert out["resP"]["val"] == "~9 clean sess left" and out["resP"]["sub"].startswith("Partner weekly")
-    assert out["resP5h"]["val"] == "~2 clean sess left" and out["resP5h"]["sub"].startswith("Partner 5h")
-    assert out["resC5h"]["val"] == "~3 clean sess left" and out["resC5h"]["sub"].startswith("Partner 5h")
-    assert out["resG7d"]["val"] == "~14 clean sess left" and out["resG7d"]["sub"].startswith("Google weekly")
-    assert out["resC7d"]["val"] == "~11 clean sess left" and out["resC7d"]["sub"].startswith("Partner weekly")
+    assert out["hasResolveCalibrator"] is False
+    assert "Net Savings vs API" in out["billHtml"] and "Your Actual Spend" in out["billHtml"]
+    assert "Local Calibrator" not in out["billHtml"] and "clean sess left" not in out["billHtml"]
 
 
 def test_v471_node_colors_caret_halo_workload_table_and_span(tmp_path: Path) -> None:
@@ -406,6 +402,10 @@ const lqBundle = {
   hourly_whiskers: { hours: ["00h", "01h"], has_last_24h: true, active_days_count: 1, steps: [{ active_days: 1, min: 10, avg: 10, max: 10, last_24h: 10 }, { active_days: 0, min: 0, avg: 0, max: 0, last_24h: 0 }] },
   wire_telemetry: { recent_calls: [], total_recorded_calls: 0, protocol_handshakes: { calls: 1, bytes: 1200, total_servers: 1, total_tools: 4, total_schema_tokens: 300, total_schema_kb: 1.2, schema_servers: [{ server: "agy-nexus-mcp", tool_count: 4, schema_tokens: 300, schema_kb: 1.2 }] } },
   error_summary: { total_errors: 2, total_calls: 100, success_rate_pct: 98.0, by_category: [{ key: "timeout_stream_drop", count: 2, pct_of_calls: 2.0, sources: ["ide"], last_seen_ts: Date.now()/1000 }], stream_drops: { total: 2, by_hop: {} }, daily_stacked: [] },
+  run_advisor: {
+    recommended_setup: { model: "Gemini 4 Carbon", pool: "Gemini IDE Pool", ide_mode: "Plan", why: "Gemini IDE Pool weekly remaining is 77% with healthy headroom." },
+    launch_card: "Tab 1 · Gemini 4 Carbon · Plan",
+  },
 };
 V9.LiveQuota.render(lqBundle);
 const lqHtml = mkEl("v9LiveQuotaCard").innerHTML;
@@ -455,8 +455,11 @@ console.log(JSON.stringify({
     assert out["blend12"]["expPct"] == 0.0 and 80.0 < out["blend12"]["exhaustX"] < 95.0
     assert 20.0 < out["blendGentle"]["expPct"] < 45.0 and out["blendGentle"]["exhaustX"] is None
     assert "2x Ultra" in out["kpiHtml"]
-    pool_tile = out["kpiHtml"].split('data-tile="pool_split"')[1]
-    assert "7d: 89.2%G / 10.8%P" in pool_tile and "\n" not in pool_tile.split("v9-kpi-foot")[1]
+    ide_tile = out["kpiHtml"].split('data-tile="use_in_ide"')[1]
+    assert "Use in IDE" in ide_tile and "Launch Card" in ide_tile
+    assert "Gemini 4 Carbon" in ide_tile and "Gemini IDE Pool" in ide_tile
+    assert "Model &amp; Mode" in ide_tile and "Gemini 4 Carbon · Plan" in ide_tile and "Google 77% wk · Partner 10% wk" in ide_tile
+    assert "\n" not in ide_tile.split("v9-kpi-foot")[1]
     assert out["stInactive10"] == "OK" and out["stActive22"] == "LOW LEFT" and out["stActive19"] == "NEAR LIMIT"
 
     ct, cm = out["cadToday"], out["cadMulti"]

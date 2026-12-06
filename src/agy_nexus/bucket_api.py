@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 from contextlib import closing
+import functools
 import json
 from pathlib import Path
 import re
@@ -16,44 +17,30 @@ import anyio
 from agy_nexus import __version__
 from agy_nexus.bucket_scanner import (
     rewrite_markdown_media_links as _bs_rewrite_markdown_media_links,
-    scan_session_artifacts as _bs_scan_session_artifacts,
-    scan_session_uploads as _bs_scan_session_uploads,
+    scan_session_artifacts as _bs_scan_session_artifacts, scan_session_uploads as _bs_scan_session_uploads,
 )
 from agy_nexus.bucket_zip import (
-    build_session_zip as _bz_build_session_zip,
-    handle_download_zip as _handle_download_zip,
-    resolve_zip_entry as _resolve_zip_entry,
-    send_json as _send_json,
+    build_session_zip as _bz_build_session_zip, handle_download_zip as _handle_download_zip,
+    resolve_zip_entry as _resolve_zip_entry, send_json as _send_json,
 )
 from agy_nexus.code_health import get_code_health_summary
-from agy_nexus.config import (
-    AGY_BG_DIR,
-    AGY_BRAIN_DIR,
-    AGY_DB_FILE,
-    SESSION_STATE,
-)
+import agy_nexus.config as cfg
+from agy_nexus.config import AGY_BG_DIR, AGY_BRAIN_DIR, AGY_DB_FILE, SESSION_STATE
 from agy_nexus.handoff_queue import list_handoff_tickets
 from agy_nexus.hygiene import is_sensitive_filename
-from agy_nexus.media import (
-    ALLOWED_MEDIA_EXTENSIONS,
-    count_brain_visual_captures,
-    discover_visual_buckets,
-    sign_media_url,
+import agy_nexus.image_pins as _image_pins
+from agy_nexus.image_pins import (
+    ImagePinStoreError, add_image_pin, build_session_pins_index, canonicalize_rel_path,
+    delete_image_pin, get_image_pin_summary, sanitize_scope, set_image_companion_note, update_image_pin,
 )
+from agy_nexus.media import ALLOWED_MEDIA_EXTENSIONS, count_brain_visual_captures, discover_visual_buckets, sign_media_url
 from agy_nexus.recovery_auth import verify_recovery_password
 from agy_nexus.session_status import check_uncommitted_work, evaluate_rollover_posture
 from agy_nexus.session_tree import build_project_session_tree
-from agy_nexus.sessions import (
-    _load_projects_map,
-    pick_primary_workspace_uri,
-    resolve_canonical_project_for_workspace,
-)
+from agy_nexus.sessions import _load_projects_map, pick_primary_workspace_uri, resolve_canonical_project_for_workspace
 from agy_nexus.uploads import validate_conv_id
-from agy_nexus.web_auth_routes import (
-    authorize_web_request,
-    reject_if_cookie_csrf,
-    reject_unapproved_password_header,
-)
+from agy_nexus.web_auth_routes import authorize_web_request, reject_if_cookie_csrf, reject_unapproved_password_header
+_INITIAL_BRAIN_DIR = AGY_BRAIN_DIR
 
 
 def _resolve_session_workspace_info(conv_id: str) -> tuple[str, str, str]:
@@ -237,18 +224,28 @@ def get_project_captures_payload(project_id: str) -> dict[str, Any]:
     }
 
 
-def _format_bucket_visual(v: dict[str, Any]) -> dict[str, Any]:
+def _eff_brain_dir() -> Path:
+    """Resolve active brain root respecting monkeypatches on either bucket_api or config."""
+    return AGY_BRAIN_DIR if AGY_BRAIN_DIR != _INITIAL_BRAIN_DIR else cfg.AGY_BRAIN_DIR
+
+
+def _format_bucket_visual(v: dict[str, Any], pins_index: dict[str, Any] | None = None) -> dict[str, Any]:
+    """Format a visual asset entry and attach session pin metadata when present."""
+    scope, rel_path = str(v.get("scope") or ""), str(v.get("rel_path") or "")
     item_vis: dict[str, Any] = {
-        "name": v.get("name") or "image",
-        "scope": v.get("scope") or "",
-        "rel_path": v.get("rel_path") or "",
-        "category": v.get("category") or "session",
-        "signed_url": v.get("signed_url") or "",
-        "size": v.get("bytes") or v.get("size") or 0,
-        "mtime": v.get("mtime") or 0,
+        "name": v.get("name") or "image", "scope": scope, "rel_path": rel_path,
+        "category": v.get("category") or "session", "signed_url": v.get("signed_url") or "",
+        "size": v.get("bytes") or v.get("size") or 0, "mtime": v.get("mtime") or 0,
     }
     if v.get("workspace_url"):
         item_vis["workspace_url"] = v["workspace_url"]
+    images_map = pins_index.get("images") if isinstance(pins_index, dict) and isinstance(pins_index.get("images"), dict) else (pins_index if isinstance(pins_index, dict) else {})
+    entry = images_map.get(f"{scope}::{rel_path.replace(chr(92), '/').lstrip('/')}") if scope and rel_path else None
+    pins = list(entry.get("pins") or []) if isinstance(entry, dict) else []
+    item_vis["pins"] = pins
+    item_vis["pin_count"] = int(entry.get("pin_count") if isinstance(entry, dict) and entry.get("pin_count") is not None else len(pins))
+    if isinstance(entry, dict) and (comp := str(entry.get("companion_note") or "").strip()):
+        item_vis["companion_note"] = comp
     return item_vis
 
 
@@ -265,8 +262,12 @@ def get_session_bucket_payload(conv_id: str) -> dict[str, Any]:
     session_raw, repo_raw = discover_visual_buckets(
         conv_id, workspace_path=ws_path, session_limit=40, repo_limit=30, relative=True, db_file=AGY_DB_FILE,
     )
-    visual_items = [_format_bucket_visual(v) for v in session_raw]
-    repo_visual_items = [_format_bucket_visual(v) for v in repo_raw[:30]]
+    try:
+        pins_index = build_session_pins_index(conv_id, brain_dir=_eff_brain_dir())
+    except Exception:
+        pins_index = {"images": {}}
+    visual_items = [_format_bucket_visual(v, pins_index=pins_index) for v in session_raw]
+    repo_visual_items = [_format_bucket_visual(v, pins_index=pins_index) for v in repo_raw[:30]]
 
     posture = evaluate_rollover_posture(conv_id, ws_path=ws_path, brain_dir=AGY_BRAIN_DIR)
     return {
@@ -310,6 +311,8 @@ def get_session_file_payload(conv_id: str, rel_path: str) -> tuple[int, dict[str
         return 400, {"ok": False, "error": "Missing or invalid conversation_id or rel_path"}
 
     clean_rel = rel_path.strip().lstrip("/")
+    if "\x00" in rel_path or "\x00" in clean_rel:
+        return 400, {"ok": False, "error": "Invalid path"}
     if ".." in Path(clean_rel).parts or is_sensitive_filename(clean_rel):
         return 403, {"ok": False, "error": "Path traversal or sensitive file rejected"}
 
@@ -356,33 +359,95 @@ def get_session_file_payload(conv_id: str, rel_path: str) -> tuple[int, dict[str
     }
 
 
+def list_session_image_pins(conv_id: str, scope: str = "", rel_path: str = "") -> dict[str, Any]:
+    """List session image pins, optionally filtered by `scope` and/or `rel_path`."""
+    brain, cs, cr = _eff_brain_dir(), scope.strip(), rel_path.strip()
+    if callable(fn := getattr(_image_pins, "list_session_image_pins", None)):
+        res = fn(conv_id, scope=scope, rel_path=rel_path)
+        return {"ok": True, "status": "OK", **res} if isinstance(res, dict) else {"ok": True, "status": "OK", "data": res}
+    if cs and cr:
+        return {"ok": True, "status": "OK", "conv_id": conv_id, **get_image_pin_summary(conv_id, cs, cr, brain_dir=brain)}
+    idx = build_session_pins_index(conv_id, brain_dir=brain)
+    imgs = idx.get("images") or {}
+    if cs:
+        imgs = {k: v for k, v in imgs.items() if v.get("scope") == sanitize_scope(cs)}
+    if cr:
+        imgs = {k: v for k, v in imgs.items() if v.get("rel_path") == canonicalize_rel_path(cr)}
+    return {
+        "ok": True, "status": "OK", "conv_id": idx["conv_id"], "image_count": len(imgs),
+        "total_pins": sum(int(v.get("pin_count") or 0) for v in imgs.values()), "images": imgs,
+    }
+
+
+async def _handle_pins_api_request(receive: Any, send: Any, cid: str, method: str, raw_qs: str) -> None:
+    """Handle GET/POST/DELETE `/api/sessions/{cid}/pins` with offloaded 0600 pin store I/O."""
+    qs_map = urllib.parse.parse_qs(raw_qs, keep_blank_values=True)
+    brain, m_up, body = _eff_brain_dir(), method.upper(), {}
+    if m_up in ("POST", "DELETE"):
+        chunks, total, more = [], 0, True
+        while more:
+            msg = await receive()
+            chunk = msg.get("body", b"") or b""
+            total += len(chunk)
+            if total > 65536:
+                await _send_json(send, 413, {"ok": False, "error": "Request body exceeds 64 KB limit"}); return
+            chunks.append(chunk); more = msg.get("more_body", False)
+        if raw_b := b"".join(chunks):
+            try:
+                parsed = json.loads(raw_b.decode("utf-8", errors="replace"))
+            except Exception:
+                await _send_json(send, 400, {"ok": False, "error": "Invalid JSON body"}); return
+            if not isinstance(parsed, dict):
+                await _send_json(send, 400, {"ok": False, "error": "JSON object body required"}); return
+            body = parsed
+        elif m_up == "POST":
+            await _send_json(send, 400, {"ok": False, "error": "Missing JSON request body"}); return
+    try:
+        if m_up == "GET":
+            res = await anyio.to_thread.run_sync(list_session_image_pins, cid, (qs_map.get("scope", [""])[0] or "").strip(), (qs_map.get("rel_path", [""])[0] or "").strip())
+        elif m_up == "POST":
+            action = str(body.get("action") or "add").strip().lower()
+            sc, rp, pid, note_raw = str(body.get("scope") or "").strip(), str(body.get("rel_path") or "").strip(), str(body.get("pin_id") or "").strip() or None, body.get("note")
+            if action == "add":
+                fn = functools.partial(add_image_pin, cid, sc, rp, body.get("x_pct"), body.get("y_pct"), note="" if note_raw is None else str(note_raw), pin_id=pid, brain_dir=brain)
+            elif action == "update":
+                if not pid: raise ValueError("Missing pin_id")
+                fn = functools.partial(update_image_pin, cid, sc, rp, pid, x_pct=body.get("x_pct"), y_pct=body.get("y_pct"), note=None if note_raw is None else str(note_raw), brain_dir=brain)
+            elif action == "delete":
+                if not pid: raise ValueError("Missing pin_id")
+                fn = functools.partial(delete_image_pin, cid, sc, rp, pid, brain_dir=brain)
+            elif action == "companion_note":
+                comp_raw = body["companion_note"] if "companion_note" in body else note_raw
+                fn = functools.partial(set_image_companion_note, cid, sc, rp, "" if comp_raw is None else str(comp_raw), brain_dir=brain)
+            else:
+                raise ValueError(f"Unsupported pin action: {action}")
+            res = {"status": "OK", **(await anyio.to_thread.run_sync(fn))}
+        elif m_up == "DELETE":
+            pid = (qs_map.get("pin_id", [""])[0] or str(body.get("pin_id") or "")).strip()
+            sc = (qs_map.get("scope", [""])[0] or str(body.get("scope") or "")).strip()
+            rp = (qs_map.get("rel_path", [""])[0] or str(body.get("rel_path") or "")).strip()
+            if not pid: raise ValueError("Missing pin_id")
+            res = {"status": "OK", **(await anyio.to_thread.run_sync(functools.partial(delete_image_pin, cid, sc, rp, pid, brain_dir=brain)))}
+        else:
+            await _send_json(send, 405, {"ok": False, "error": f"Method {method} not allowed"}); return
+        await _send_json(send, 200, res)
+    except ImagePinStoreError as exc: await _send_json(send, 403, {"ok": False, "error": str(exc)})
+    except KeyError as exc: await _send_json(send, 404, {"ok": False, "error": str(exc).strip("'")})
+    except ValueError as exc: await _send_json(send, 400, {"ok": False, "error": str(exc)})
+
+
 async def handle_bucket_api_request(
-    scope: dict[str, Any],
-    receive: Any,
-    send: Any,
-    req_path: str,
-    method: str,
-    headers: list[tuple[bytes, bytes]],
-    raw_qs: str = "",
+    scope: dict[str, Any], receive: Any, send: Any, req_path: str, method: str,
+    headers: list[tuple[bytes, bytes]], raw_qs: str = "",
 ) -> None:
-    """ASGI handler for /web/api/workspace/tree, /web/api/sessions/{id}/bucket, and file access."""
+    """ASGI handler for /web/api/workspace/tree, /web/api/sessions/{id}/bucket, pins, and file access."""
     qs_auth = urllib.parse.parse_qs(raw_qs, keep_blank_values=True)
     extra_pass = (qs_auth.get("passphrase", [""])[0] or "").strip()
     if await reject_unapproved_password_header(send, headers, scope, extra_passphrase=extra_pass, method=method):
         return
-    auth = authorize_web_request(
-        headers,
-        check_passphrase_fn=verify_recovery_password,
-        extra_passphrase=extra_pass,
-        scope=scope,
-    )
+    auth = authorize_web_request(headers, check_passphrase_fn=verify_recovery_password, extra_passphrase=extra_pass, scope=scope)
     if auth is None:
-        await _send_json(
-            send,
-            401,
-            {"ok": False, "error": "Authentication required. Sign in with Passkey or approved-IP recovery password."},
-            [(b"cache-control", b"no-store")],
-        )
+        await _send_json(send, 401, {"ok": False, "error": "Authentication required. Sign in with Passkey or approved-IP recovery password."}, [(b"cache-control", b"no-store")])
         return
     if method in ("POST", "PUT", "PATCH", "DELETE") and await reject_if_cookie_csrf(send, auth, method, headers, scope):
         return
@@ -390,8 +455,7 @@ async def handle_bucket_api_request(
     if req_path.endswith("/web/api/workspace/tree") or req_path.endswith("/api/workspace/tree"):
         qs_map = urllib.parse.parse_qs(raw_qs, keep_blank_values=True)
         inc_raw = (qs_map.get("include_captures", ["1"])[0] or "1").strip().lower()
-        include_captures = inc_raw not in ("0", "false", "no")
-        await _send_json(send, 200, await anyio.to_thread.run_sync(build_workspace_tree_payload, include_captures))
+        await _send_json(send, 200, await anyio.to_thread.run_sync(build_workspace_tree_payload, inc_raw not in ("0", "false", "no")))
         return
 
     if req_path.endswith("/web/api/workspace/project-captures") or req_path.endswith("/api/workspace/project-captures"):
@@ -403,13 +467,8 @@ async def handle_bucket_api_request(
         await _send_json(send, 200, await anyio.to_thread.run_sync(get_project_captures_payload, pid_req))
         return
 
-    for pattern, kind in (
-        (r"/api/sessions/([^/]+)/bucket$", "bucket"),
-        (r"/api/sessions/([^/]+)/file$", "file"),
-        (r"/api/sessions/([^/]+)/download-zip$", "zip"),
-    ):
-        m_route = re.search(pattern, req_path)
-        if not m_route:
+    for pattern, kind in ((r"/api/sessions/([^/]+)/bucket$", "bucket"), (r"/api/sessions/([^/]+)/file$", "file"), (r"/api/sessions/([^/]+)/download-zip$", "zip"), (r"/api/sessions/([^/]+)/pins$", "pins")):
+        if not (m_route := re.search(pattern, req_path)):
             continue
         cid = m_route.group(1).strip()
         if not validate_conv_id(cid):
@@ -418,16 +477,15 @@ async def handle_bucket_api_request(
         if kind == "bucket":
             await _send_json(send, 200, await anyio.to_thread.run_sync(get_session_bucket_payload, cid))
         elif kind == "file":
-            rel_path = ""
-            for kv in raw_qs.split("&"):
-                if kv.startswith("path="):
-                    rel_path = urllib.parse.unquote(kv.split("=", 1)[1].strip())
+            qs_map = urllib.parse.parse_qs(raw_qs, keep_blank_values=False)
+            rel_path = (qs_map.get("path", [""])[0] or "").strip()
             status_code, payload = await anyio.to_thread.run_sync(get_session_file_payload, cid, rel_path)
             await _send_json(send, status_code, payload)
+        elif kind == "pins":
+            await _handle_pins_api_request(receive, send, cid, method, raw_qs)
         else:
             ws_path, _, _ = await anyio.to_thread.run_sync(_resolve_session_workspace_info, cid)
             await _handle_download_zip(receive, send, cid, ws_path=ws_path, brain_dir=AGY_BRAIN_DIR)
         return
 
     await _send_json(send, 404, {"ok": False, "error": "Endpoint not found"})
-

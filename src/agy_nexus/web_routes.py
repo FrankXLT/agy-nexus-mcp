@@ -9,6 +9,7 @@ from typing import Any
 import anyio
 
 from agy_nexus import __version__, passkey_auth
+from agy_nexus.api_digest import handle_digest_api_request
 from agy_nexus.bucket_api import handle_bucket_api_request
 from agy_nexus.budget_web_api import handle_budget_api_request
 from agy_nexus.config import AGY_BG_DIR, AGY_BRAIN_DIR, AGY_CONFIG_DIR, AGY_DATA_DIR, AGY_DB_FILE
@@ -20,7 +21,7 @@ from agy_nexus.recovery_auth import is_password_login_allowed, verify_recovery_p
 from agy_nexus.relay_web_api import handle_relay_api_request
 from agy_nexus.session_gallery import build_session_gallery_payload, render_gallery_error_html, render_session_gallery_html, verify_and_resolve_gallery
 from agy_nexus.stats import build_nexus_stats_bundle
-from agy_nexus.uploads import handle_session_upload_request
+from agy_nexus.uploads import handle_session_upload_request, handle_workspace_upload_request
 from agy_nexus.web_auth_routes import authorize_web_request, handle_recovery_auth_verify, handle_web_auth_or_lease_request, reject_if_cookie_csrf, reject_unapproved_password_header
 from agy_nexus.web_boot import build_boot_summary_payload, build_error_drops_payload, build_static_asset_response, handle_quota_bins_request, handle_quota_pacer_request, handle_release_metadata_request, maybe_compress_body
 
@@ -32,17 +33,17 @@ PWA_ASSETS: dict[str, bytes] = {
         "gallery_page.css", "v9/v9_layers.css", "v9/v9_palettes.css", "v9/v9_shell.css", "v9/v9_rail.css",
         "v9/v9_analytics.css", "v9/v9_quota_cards.css", "v9/v9_efficiency_card.css", "v9/v9_live_quota.css", "v9/v9_workspace.css",
         "v9/v9_tables_and_rail.css", "v9/v9_tables_singleline.css", "v9/v9_errors_drawer.css", "v9/v9_catalog_banner.css",
-        "v9/v9_settings.css", "v9/v9_passkeys.css", "v9/v9_relay.css", "v9/v9_notifications.css", "v9/vendor/quiet-ui-tokens.css", "v9/vendor/quiet-evidence-bundle.css",
+        "v9/v9_settings.css", "v9/v9_passkeys.css", "v9/v9_workspace_notes.css", "v9/v9_notifications.css", "v9/vendor/quiet-ui-tokens.css", "v9/vendor/quiet-evidence-bundle.css",
     )},
     **{k: _JS for k in (
         "demo_snapshot.js", "gallery_select.js", "gallery_page.js", "sheet_builder.js", "sw.js", "v9/v9_auth_boot.js",
         "v9/v9_state.js", "v9/v9_table_sort.js", "v9/v9_spark_bars.js", "v9/v9_caliper_bars.js", "v9/v9_demo_docs.js",
         "v9/v9_demo_quota.js", "v9/v9_demo_recent.js", "v9/v9_demo_adapter.js", "v9/v9_catalog_banner.js",
-        "v9/v9_billing.js", "v9/v9_pacer_math.js", "v9/v9_burndown.js", "v9/v9_quota_caret.js", "v9/v9_charts.js", "v9/v9_heatmap.js",
+        "v9/v9_billing_math.js", "v9/v9_billing.js", "v9/v9_pacer_math.js", "v9/v9_burndown.js", "v9/v9_quota_caret.js", "v9/v9_charts.js", "v9/v9_heatmap.js",
         "v9/v9_quota_cards.js", "v9/v9_budget_limits.js", "v9/v9_settings.js", "v9/v9_lease_ui.js", "v9/v9_passkeys.js", "v9/v9_about_modal.js",
         "v9/v9_errors_drawer.js", "v9/v9_errors_card.js", "v9/v9_live_quota.js", "v9/v9_efficiency_card.js", "v9/v9_workload_tables.js",
-        "v9/v9_analytics.js", "v9/v9_project_view.js", "v9/v9_hierarchy.js", "v9/v9_markdown.js", "v9/v9_workspace.js",
-        "v9/v9_gallery.js", "v9/v9_lightbox.js", "v9/v9_relay_helpers.js", "v9/v9_relay.js", "v9/v9_notifications.js", "v9/v9_app.js",
+        "v9/v9_analytics_state.js", "v9/v9_analytics.js", "v9/v9_project_view.js", "v9/v9_hierarchy.js", "v9/v9_markdown.js", "v9/v9_workspaces_state.js", "v9/v9_workspace.js",
+        "v9/v9_gallery.js", "v9/v9_lightbox_pins.js", "v9/v9_lightbox.js", "v9/v9_workspace_notes.js", "v9/v9_notifications.js", "v9/v9_app.js",
         "v9/vendor/echarts.min.js", "v9/vendor/quiet-evidence-bundle.js", "v9/vendor/echarts-layout-defaults.js",
         "v9/vendor/echarts-quiet-adapter.js",
     )},
@@ -83,14 +84,12 @@ def _discover_dist_assets(web_dir: Path) -> dict[str, bytes]:
 
 
 def _resolve_path_str(path: Path | str) -> str:
-    try:
-        return str(Path(path).expanduser().resolve())
-    except OSError:
-        return str(path)
+    try: return str(Path(path).expanduser().resolve())
+    except OSError: return str(path)
 
 
 def _compute_web_asset_tag(web_dir: Path) -> str:
-    """Compute deterministic startup content hash `4.9.0-<sha256[:10]>` across web_dir assets."""
+    """Compute deterministic startup content hash `5.0.0-<sha256[:10]>` across web_dir assets."""
     digest = hashlib.sha256()
     try:
         if (root := web_dir.resolve()).is_dir():
@@ -371,10 +370,8 @@ async def _handle_web_stats(headers: list[tuple[bytes, bytes]], raw_qs: str, t0:
         return True
     qs_map = urllib.parse.parse_qs(raw_qs, keep_blank_values=True) if raw_qs else {}
     period_val, timeframe_val, horizon_val = _qs_val(qs_map, "period", "current_month"), _qs_val(qs_map, "timeframe"), _qs_val(qs_map, "horizon_mode")
-    try:
-        offset_val = int(_qs_val(qs_map, "offset", "0"))
-    except ValueError:
-        offset_val = 0
+    try: offset_val = int(_qs_val(qs_map, "offset", "0"))
+    except ValueError: offset_val = 0
     anchor_val, project_id_val = _qs_val(qs_map, "anchor_date"), _qs_val(qs_map, "project_id")
     include_ascii_val = _qs_val(qs_map, "include_ascii", "1").lower() not in ("0", "false", "no")
     compact_sessions_val = _qs_val(qs_map, "compact_sessions", "0").lower() in ("1", "true", "yes")
@@ -472,8 +469,10 @@ async def handle_web_request(scope: dict[str, Any], receive: Any, send: Any, web
         return await _handle_gallery_request(req_path, method, send, headers=headers)
     if method in ("GET", "HEAD", "POST") and clean_path.endswith("/web/api/budget"):
         return await handle_budget_api_request(headers, method, receive, send, scope=scope)
-    if method in ("GET", "HEAD") and clean_path.endswith("/web/api/relay"):
-        return await handle_relay_api_request(headers, raw_qs, t0, send, method=method, scope=scope)
+    if method in ("GET", "HEAD", "POST") and clean_path.endswith("/web/api/digest"):
+        return await handle_digest_api_request(headers, method, receive, send, scope=scope)
+    if clean_path.endswith(("/web/api/workspace-notes", "/web/api/workspace-notes/read", "/web/api/workspace-notes/mark-status", "/web/api/relay", "/web/api/relay/read", "/web/api/relay/mark-status")):
+        return await handle_relay_api_request(headers, raw_qs, t0, send, method=method, scope=scope, receive=receive, path=clean_path)
     if await _handle_boot_and_quota_apis(headers, receive, send, clean_path, method, raw_qs, t0, scope=scope):
         return True
     if method in ("GET", "POST", "HEAD") and clean_path.endswith("/web/api/stats"):
@@ -484,11 +483,17 @@ async def handle_web_request(scope: dict[str, Any], receive: Any, send: Any, web
     if ("/api/workspace/" in req_path or "/api/sessions/" in req_path) and not clean_path.endswith("/upload"):
         await handle_bucket_api_request(scope, receive, send, req_path, method, headers, raw_qs=raw_qs)
         return True
-    if method == "POST" and ("/api/sessions/" in req_path and clean_path.endswith("/upload")):
-        if m_conv := re.search(r"/api/sessions/([^/]+)/upload$", clean_path):
-            conv_id_req = m_conv.group(1).strip()
+    m_sess_up = re.search(r"/api/sessions/([^/]+)/upload$", clean_path)
+    if clean_path.endswith("/api/workspaces/upload") or m_sess_up:
+        if method != "POST":
+            await _send_json_resp(send, 405, {"ok": False, "error": "Method not allowed. Use POST."}, [(b"allow", b"POST")], req_headers=headers, method=method)
+            return True
+        if m_sess_up:
+            conv_id_req = m_sess_up.group(1).strip()
             await handle_session_upload_request(scope, receive, send, conv_id_req, headers)
             safe_conv = re.sub(r"[^A-Za-z0-9_-]", "", conv_id_req)[:48] or "invalid"
             print(f"[agy-nexus] http=POST rpc=session_upload conv={safe_conv} ms={int((time.time() - t0) * 1000)}", flush=True)
-            return True
+        else:
+            await handle_workspace_upload_request(scope, receive, send, headers)
+        return True
     return False

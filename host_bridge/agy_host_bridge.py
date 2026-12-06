@@ -13,6 +13,7 @@ import subprocess
 import sys
 import threading
 import time
+import uuid
 
 try:
     from host_bridge.bridge_security import (
@@ -192,17 +193,78 @@ def _resolve_bg_dir() -> Path:
     return base_dir / "sidecar_data" / "ag-bridge-bg"
 
 
-def _ensure_src_on_path():
-    """Ensure REPO_ROOT/src is importable and return Language Server quota probe helpers."""
+def _ensure_src_sys_path() -> None:
+    """Ensure REPO_ROOT/src is on sys.path."""
     src_dir = str(Path(__file__).resolve().parents[1] / "src")
     if src_dir not in sys.path:
         sys.path.insert(0, src_dir)
+
+
+def _ensure_src_on_path():
+    """Ensure REPO_ROOT/src is importable and return Language Server quota probe helpers."""
+    _ensure_src_sys_path()
     from agy_nexus.ls_quota_probe import (
         probe_local_language_server,
         read_quota_snapshot,
         write_quota_snapshot,
     )
     return probe_local_language_server, read_quota_snapshot, write_quota_snapshot
+
+
+def _run_background_api_run(payload: dict) -> dict:
+    """Dispatch bounded Background API Run synchronously or as a daemon thread."""
+    req_ws = str(payload.get("workspace_path") or payload.get("workspace") or "").strip()
+    if not req_ws:
+        return {"ok": False, "status": "BAD_REQUEST", "error": "workspace_path is required"}
+    norm_ws = normalize_host_workspace_path(req_ws, AGY_WORKSPACE_DIR, AGY_GITLAB_DIR)
+    ws_path = norm_ws.resolve() if (norm_ws and norm_ws.exists()) else Path(os.path.abspath(os.path.expanduser(req_ws))).resolve()
+    if not _is_path_allowed(ws_path):
+        return {"ok": False, "status": "FORBIDDEN", "error": f"Path '{ws_path}' is outside allowed roots."}
+    _ensure_src_sys_path()
+    from agy_nexus.bg_api_runner import (
+        _resolve_job_id,
+        _utc_now_iso,
+        _validate_request_bounds,
+        _write_job_metadata_600,
+        execute_background_api_run,
+    )
+    from agy_nexus.hygiene import scrub_nxl_tokens
+
+    bg_dir = _resolve_bg_dir()
+    run_payload = dict(payload)
+    run_payload["workspace_path"] = str(ws_path)
+    if bool(payload.get("async") or payload.get("background")):
+        base, pre_err = _validate_request_bounds(run_payload)
+        if pre_err or base is None:
+            return pre_err or {"ok": False, "status": "BAD_REQUEST", "error": "Invalid request."}
+        job_id = _resolve_job_id(run_payload)
+        created_at = _utc_now_iso()
+        run_payload["job_id"] = job_id
+        run_payload["created_at"] = created_at
+        queued_meta: dict = {
+            "ok": True, "job_id": job_id, "status": "QUEUED", "async": True,
+            "task_kind": base["task_kind"], "model_key": base["model_pair"][0],
+            "model_id": base["model_pair"][1], "workspace_path": str(ws_path), "created_at": created_at,
+        }
+        for opt_k in ("project_id", "handoff_id", "wave_label"):
+            if val := str(run_payload.get(opt_k) or "").strip():
+                queued_meta[opt_k] = val
+        meta_path = _write_job_metadata_600(bg_dir, job_id, queued_meta)
+
+        def _run_worker() -> None:
+            try:
+                execute_background_api_run(run_payload, bg_dir=bg_dir)
+            except Exception as exc:
+                _write_job_metadata_600(bg_dir, job_id, {
+                    **queued_meta, "ok": False, "status": "API_ERROR",
+                    "error": scrub_nxl_tokens(f"{type(exc).__name__}: {exc}")[:240],
+                    "finished_at": _utc_now_iso(),
+                })
+
+        worker = threading.Thread(target=_run_worker, name=f"agy-bg-api-{job_id}", daemon=True)
+        worker.start()
+        return {"ok": True, "status": "QUEUED", "async": True, "job_id": job_id, "metadata_path": str(meta_path)}
+    return execute_background_api_run(run_payload, bg_dir=bg_dir)
 
 
 def run_quota_probe_once() -> dict:
@@ -276,6 +338,8 @@ def handle_agentapi_request(payload: dict) -> dict:
         return _log_err(_run_git_inspect(payload))
     if action in ("probe_quota", "probe-quota"):
         return _log_err(run_quota_probe_once())
+    if action in ("background_api_run", "background-api-run"):
+        return _log_err(_run_background_api_run(payload))
 
     req_pid = sanitize_conv_id(str(payload.get("project_id") or ""))
     env = discover_antigravity_env(project_id=req_pid, data_dir=AGY_DATA_DIR)
@@ -356,7 +420,7 @@ class HostBridgeHandler(BaseHTTPRequestHandler):
 
     def do_GET(self) -> None:
         if self.path.startswith("/health"):
-            self._send_json(200, {"status": "ok", "service": "agy-host-bridge"})
+            self._send_json(200, {"status": "ok", "service": "agy-host-bridge", "capabilities": ["background_api_run"]})
             return
         self._send_json(404, {"error": "Not found"})
 

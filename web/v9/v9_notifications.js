@@ -6,7 +6,7 @@
   const boundEls = typeof WeakSet === "function" ? new WeakSet() : null;
   const TRIGGERS = [
     ["lease_approval", "Remote Lease Approvals"], ["build_status", "Build Complete or Stalled"],
-    ["relay_mention", "Relay Directed & Gemini Mentions"], ["quota_alert", "Quota Low < 20% or Refilled"],
+    ["relay_mention", "Project & @gemini Mentions"], ["quota_alert", "Quota Low < 20% or Refilled"],
     ["stream_drop_spike", "Stream Disconnect Spikes"],
   ];
   let config = null, notices = [], pendingRequests = [], activePushSub = null;
@@ -86,7 +86,9 @@
 
   function formatNoticeTime(ts, iso) {
     const num = Number(ts), d = Number.isFinite(num) && num > 0 ? new Date(num * 1000) : (iso ? new Date(iso) : null);
-    return d && !Number.isNaN(d.getTime()) ? d.toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" }) : "";
+    if (!d || Number.isNaN(d.getTime())) return "";
+    const V9 = getV9();
+    return typeof V9?.fmtClock === "function" ? V9.fmtClock(d) : d.toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" });
   }
 
   function navigateToNoticeUrl(rawUrl) {

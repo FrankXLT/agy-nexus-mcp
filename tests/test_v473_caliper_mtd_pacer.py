@@ -368,9 +368,7 @@ const subTbl = mkEl("sub_tbl", "table"), subHead = mkEl("sub_head", "thead"), su
 subTbl.tHead = subHead; subBody.closest = (s) => (s === "table" ? subTbl : null);
 V9.WorkloadTables.renderSubagentSection({ subagent_list: [{ role: "hydrogen-surgeon", runs: 2, steps: 20, share_pct: 100, tokens: 100, est_cost_usd: 0.1 }] });
 
-const uc = { quota_projection: { calibration_status: "CALIBRATED", windows: { "google.weekly": { calibration_status: "CALIBRATED", projected_clean_sessions_left: 42 }, "partner.weekly": { calibration_status: "CALIBRATED", projected_clean_sessions_left: 7 } } } };
-const calShare = V9.Billing.resolveCalibratorSummary(uc, { quota_and_pools: { active_mainchat_model: { model_key: "claude_sonnet_5_5", pool_key: "claude" }, pools: { google: { call_share_pct: 80 }, claude: { call_share_pct: 20 } } } });
-const calAdv = V9.Billing.resolveCalibratorSummary(uc, { run_advisor: { recommended_setup: { pool: "google" } }, quota_and_pools: { active_mainchat_model: { model_key: "claude_sonnet_5_5", pool_key: "claude" }, pools: {} } });
+const hasResolveCalibrator = typeof V9.Billing.resolveCalibratorSummary === "function";
 
 const billBody = mkEl("v9BillingBody");
 V9.Billing.renderBillingCard({
@@ -389,25 +387,24 @@ V9.QuotaCards.renderFourTileSummaryStrip({
   error_summary: { by_category: [{ key: "rate_limit_429", count: 2 }] },
 }, "steps");
 
-console.log(JSON.stringify({ colorsBad, subHead: subHead.innerHTML, calShare, calAdv, billHtml: billBody.innerHTML, kpiHtml: kpiGrid.innerHTML }));
+console.log(JSON.stringify({ colorsBad, subHead: subHead.innerHTML, hasResolveCalibrator, billHtml: billBody.innerHTML, kpiHtml: kpiGrid.innerHTML }));
 """
     out = _run_node(tmp_path, "v473_polish.cjs", ["v9_state.js", "v9_table_sort.js", "v9_spark_bars.js", "v9_caliper_bars.js", "v9_workload_tables.js", "v9_billing.js", "v9_quota_cards.js"], body)
     assert out["colorsBad"] == []
     assert re.findall(r'<span class="v9-th-lbl">([^<]+)</span>', out["subHead"]) == [
         "Role", "Share · 5h/7d", "Runs", "Est $", "Steps / Run", "Model", "Tokens", "Mode / Clean", "Edits / Read"
     ]
-    assert "Google weekly" in out["calShare"]["sub"] and "42" in out["calShare"]["val"]
-    assert "Google weekly" in out["calAdv"]["sub"] and "42" in out["calAdv"]["val"]
+    assert out["hasResolveCalibrator"] is False
     assert out["billHtml"].count("</tr>") == 5 and all(t in out["billHtml"] for t in ("Google AI Plus", "Google AI Pro", "Google AI Ultra", "Google AI Ultra 20x"))
     assert "v9-billing-inactive-row" not in out["billHtml"] and " hidden" not in out["billHtml"]
-    assert 'class="v9-kpi-lbl-short" aria-hidden="true">Est. API Value</span>' in out["kpiHtml"]
+    assert 'class="v9-kpi-lbl-short" aria-hidden="true">API Retail Eq.</span>' in out["kpiHtml"]
     assert 'class="v9-kpi-foot-429"' in out["kpiHtml"]
 
     # Python checks for (3) summarize_calibrator and (4) active_days + 4-tier pricing
-    uc_py = {"quota_projection": {"calibration_status": "CALIBRATED", "windows": {"google.weekly": {"calibration_status": "CALIBRATED", "projected_clean_sessions_left": 42}, "partner.weekly": {"calibration_status": "CALIBRATED", "projected_clean_sessions_left": 7}}}}
+    uc_py = {"quota_projection": {"calibration_status": "CALIBRATED", "windows": {"google.weekly": {"calibration_status": "CALIBRATED", "remaining_pct": 42.0}, "partner.weekly": {"calibration_status": "CALIBRATED", "remaining_pct": 7.0}}}}
     py_share = ascii_default.summarize_calibrator(uc_py, {"active_mainchat_model": "claude_sonnet_5_5", "pools": {"google": {"call_share_pct": 75}, "claude": {"call_share_pct": 25}}})
     py_adv = ascii_default.summarize_calibrator(uc_py, {"active_mainchat_model": "claude_sonnet_5_5", "pools": {}}, run_advisor={"recommended_setup": {"pool": "google"}})
-    assert py_share["active_pool"] == "google" and py_adv["active_pool"] == "google"
+    assert py_share["active_pool"] == "google" and py_share["rem_pct"] == 42.0 and py_adv["active_pool"] == "google" and py_adv["rem_pct"] == 42.0
 
     hw = cost_ledger.compute_hourly_whiskers({"2026-12-01T10": 5}, {}, {}, date(2026, 12, 1), date(2026, 12, 3), date(2026, 12, 3), 12, active_days_count=3)
     assert hw["hourly_days_count"] == 1 and hw["active_days_count"] == 3

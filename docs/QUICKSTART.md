@@ -1,6 +1,6 @@
 # Quickstart & IDE Setup
 
-Get **AGY-Nexus MCP** (`v4.9.7`) running locally in five minutes over zero-port `--stdio`, then expand into the full **Overwatch Studio (`/web`)** and **`:8098` Host Companion** setup for remote **Google Gemini** steering and hands-off **Antigravity IDE** waves.
+Get **AGY-Nexus MCP** (`v5.0.0`) running locally in five minutes over zero-port `--stdio`, then expand into the full **Overwatch Studio (`/web`)** and **`:8098` Host Companion** setup for remote **Google Gemini** steering and hands-off **Antigravity IDE** waves.
 
 ---
 
@@ -9,7 +9,7 @@ Get **AGY-Nexus MCP** (`v4.9.7`) running locally in five minutes over zero-port 
 Run the public container image over zero-stdout JSON-RPC (`--stdio`) for local MCP clients such as VS Code, Claude Code, Copilot CLI, or MCP Inspector—no open HTTP ports or domain setup required:
 
 ```bash
-docker run -i --rm ghcr.io/frankxlt/agy-nexus-mcp:4.9.7 --stdio
+docker run -i --rm ghcr.io/frankxlt/agy-nexus-mcp:5.0.0 --stdio
 ```
 
 Diagnostics write strictly to `stderr`, keeping `stdout` clean for MCP messages, and safe catalog tools work immediately.
@@ -20,7 +20,7 @@ To let private session and workspace tools inspect your local state and reposito
 docker run -i --rm \
   -v "${HOME}/.gemini/antigravity:${HOME}/.gemini/antigravity:rw" \
   -v "${HOME}/agentic_workspace:${HOME}/agentic_workspace:ro" \
-  ghcr.io/frankxlt/agy-nexus-mcp:4.9.7 --stdio
+  ghcr.io/frankxlt/agy-nexus-mcp:5.0.0 --stdio
 ```
 
 Add the container directly to a local MCP client configuration (`mcpServers`):
@@ -30,7 +30,7 @@ Add the container directly to a local MCP client configuration (`mcpServers`):
   "mcpServers": {
     "agy-nexus-mcp": {
       "command": "docker",
-      "args": ["run", "-i", "--rm", "ghcr.io/frankxlt/agy-nexus-mcp:4.9.7", "--stdio"]
+      "args": ["run", "-i", "--rm", "ghcr.io/frankxlt/agy-nexus-mcp:5.0.0", "--stdio"]
     }
   }
 }
@@ -51,8 +51,8 @@ While `--stdio` handles local single-client inspection, deploying the full works
 
 | Component | Port / Route | What It Unlocks |
 | :--- | :--- | :--- |
-| **Overwatch Studio & Two Doorways (`ag-bridge-mcp`)** | `8765` (`/{PATH_SECRET}/mcp`, `/praxis/{PRAXIS_MCP_TOKEN}/mcp`, `/web`) | Remote HTTPS MCP access for **Google Gemini** Web and Mobile, LAN-only **Praxis IDE Tools** (`polyglot_*`, `praxis_*`), WebAuthn Passkey-protected **Analytics**, **2-Pane Workspace**, **Selective Relay**, 7-day signed screenshot galleries, and Web Push alerts. Open `/web?demo=1` anytime for a safe offline preview. |
-| **Host Companion (`agy-host-bridge`)** | `127.0.0.1:8098` (`/agentapi`, `/health`) | Authenticated loopback daemon (`X-Bridge-Token`) that discovers the Antigravity Language Server, polls live `5h` and `7d` quota every `60s`, inspects git/worktree state, and sends explicit IDE wakeups without exposing an OS shell. |
+| **Overwatch Studio & Two Doorways (`ag-bridge-mcp`)** | `8765` (`/{PATH_SECRET}/mcp`, `/praxis/{PRAXIS_MCP_TOKEN}/mcp`, `/web`) | Remote HTTPS MCP access for **Google Gemini** Web and Mobile, LAN-only **Praxis IDE Tools** (`polyglot_*`, `praxis_*`), WebAuthn Passkey-protected **Analytics**, **2-Pane Workspace** (session pins via `/web/api/sessions/{id}/pins` and uploads via `/web/api/workspaces/upload`), **Cross-Project Notes** (`/web/api/workspace-notes`), 7-day signed screenshot galleries, and Web Push alerts. Open `/web?demo=1` anytime for a safe offline preview. |
+| **Host Companion (`agy-host-bridge`)** | `127.0.0.1:8098` (`/agentapi`, `/health`) | Authenticated loopback daemon (`X-Bridge-Token`) that discovers the Antigravity Language Server, polls live `5h` and `7d` quota every `60s`, inspects git/worktree state, advertises `capabilities: ["background_api_run"]` on `/health`, and sends explicit IDE wakeups without exposing an OS shell. |
 
 Generate runtime credentials outside the repository into `~/.config/ag-bridge-mcp/secrets.env` (`0600` permissions) before starting the stack:
 
@@ -62,7 +62,7 @@ python3 scripts/init_secrets.py --domain mcp.example.com
 
 Leave the optional Studio recovery password blank to keep external `/web` login strictly Passkey-only, or configure `--recovery-allowed-ips` alongside `--trusted-proxies` when behind a reverse proxy.
 
-To connect **Antigravity IDE** to the local **Praxis IDE Tools** doorway (`13` workspace tools for symbol outlines, handoffs, Relay, and API code review), add the URL printed by `init_secrets.py` to `~/.gemini/config/mcp_config.json`:
+To connect **Antigravity IDE** to the local **Praxis IDE Tools** doorway (`13` workspace tools for symbol outlines, handoffs, Cross-Project Notes, and API code review), add the URL printed by `init_secrets.py` to `~/.gemini/config/mcp_config.json`:
 
 ```json
 {
@@ -74,7 +74,7 @@ To connect **Antigravity IDE** to the local **Praxis IDE Tools** doorway (`13` w
 }
 ```
 
-Verify the `:8098` Host Companion health locally after starting `agy-host-bridge.service`:
+Verify the `:8098` Host Companion health locally after starting `agy-host-bridge.service` (confirming `capabilities: ["background_api_run"]`):
 
 ```bash
 curl -s http://127.0.0.1:8098/health
@@ -147,7 +147,7 @@ git worktree prune
 
 - **[01 · Overview](OVERVIEW.md)** — Architecture snapshot, two-doorway topology, and where AGY-Nexus fits in your Antigravity workflow.
 - **[02 · Use Cases & Core Concepts](CONCEPTS.md)** — Real-world remote check-in, 5h/7d quota headroom, API review, and `1:1:1` lane patterns plus Common Terms.
-- **[04 · Everyday Workflows](EVERYDAY_WORKFLOWS.md)** — End-to-end developer journeys for staged handoffs, Launch Cards, and Relay follow-ups.
+- **[04 · Everyday Workflows](EVERYDAY_WORKFLOWS.md)** — End-to-end developer journeys for staged handoffs, Launch Cards, and Cross-Project Notes follow-ups.
 - **[05 · Reading Overwatch Studio](STUDIO_TOUR.md)** — Walkthrough of Analytics, Live Quota & Burndown, Efficiency & Rework, and the 2-Pane Workspace.
 - **[06 · System Architecture & Security](ARCHITECTURE.md)** — Two-doorway security boundaries, Lease-Only MCP Gate, Praxis index caching, and host-bridge isolation.
 - **[07 · Deployment & Reverse Proxy](DEPLOYMENT.md)** — Operator setup for `init_secrets.py`, systemd services, Docker Compose, Nginx Proxy Manager, and Cloudflare.

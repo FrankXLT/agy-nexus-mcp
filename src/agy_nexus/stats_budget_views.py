@@ -91,11 +91,43 @@ def safe_gemini_api_budget(
     return fallback
 
 
+def resolve_api_metered_usd(*, bg_dir: Path, quota_info: dict[str, Any], start_d: Any, end_d: Any, now_loc: Any) -> float:
+    """Sum recent metered settled spend from gemini_budget within [start_d, end_d], defaulting cleanly to 0.0."""
+    try:
+        from datetime import datetime
+        from agy_nexus import gemini_budget
+
+        tz = now_loc.tzinfo
+        s_ep = datetime(start_d.year, start_d.month, start_d.day, 0, 0, 0, tzinfo=tz).timestamp()
+        e_ep = max(datetime(end_d.year, end_d.month, end_d.day, 23, 59, 59, 999999, tzinfo=tz).timestamp(), now_loc.timestamp() if end_d >= now_loc.date() else 0.0)
+        doc = gemini_budget.get_ledger_entries_and_limits(bg_dir=bg_dir, now_ts=now_loc.timestamp())
+        entries = doc.get("entries") if isinstance(doc, dict) else None
+        if isinstance(entries, list) and entries:
+            tot_m = 0
+            for e in entries:
+                if isinstance(e, dict) and (ep := gemini_budget._entry_ts(e)) > 0.0 and s_ep <= ep <= e_ep:
+                    try:
+                        m_val = 0 if isinstance(e.get("micros"), bool) else int(e.get("micros") or 0)
+                        tot_m += max(0, m_val)
+                    except (TypeError, ValueError, OverflowError):
+                        continue
+            return round(tot_m / 1_000_000.0, 2)
+        if end_d >= now_loc.date() and gemini_budget.is_configured():
+            st = gemini_budget.get_budget_status(now_ts=now_loc.timestamp(), quota_info=quota_info, bg_dir=bg_dir)
+            w7 = ((st.get("windows") or {}).get("7d") or {}) if isinstance(st, dict) else {}
+            return round(max(0.0, float(w7.get("spent_usd") or 0.0)), 2)
+    except Exception:
+        return 0.0
+    return 0.0
+
+
 def safe_run_advisor(
     quota_info: dict[str, Any] | None,
     *,
     bg_dir: Path | None = None,
     api_budget: dict[str, Any] | None = None,
+    schema_servers: Any = None,
+    data_dir: Path | None = None,
 ) -> dict[str, Any]:
     """Return {recommended_setup, launch_card} using already-computed quota_info and newest STAGED ticket."""
     ticket: dict[str, Any] = {}
@@ -130,11 +162,13 @@ def safe_run_advisor(
             handoff_mode=str(ticket.get("handoff_mode") or ""),
             quota_info=q_info,
             api_budget_ok=budget_ok,
+            data_dir=data_dir,
             workspace=str(ticket.get("workspace_path") or ""),
             conv_id=cid_tk,
             wave_label=str(ticket.get("wave_label") or ""),
             title=str(ticket.get("title") or ""),
             create_new_session=not bool(cid_tk),
+            schema_servers=schema_servers,
         )
         if isinstance(res, dict) and isinstance(res.get("recommended_setup"), dict) and isinstance(res.get("launch_card"), str):
             return {"recommended_setup": res["recommended_setup"], "launch_card": res["launch_card"]}
@@ -143,7 +177,7 @@ def safe_run_advisor(
     try:
         from agy_nexus.run_advisor import build_recommended_setup
 
-        fb = build_recommended_setup("", "", quota_info=q_info, api_budget_ok=bool(budget_ok))
+        fb = build_recommended_setup("", "", quota_info=q_info, api_budget_ok=bool(budget_ok), schema_servers=schema_servers, data_dir=data_dir)
         return {"recommended_setup": fb["recommended_setup"], "launch_card": fb["launch_card"]}
     except Exception:
         return {"recommended_setup": {}, "launch_card": ""}
@@ -154,11 +188,13 @@ def attach_budget_and_advisor_views(
     *,
     quota_info: dict[str, Any] | None = None,
     bg_dir: Path | None = None,
+    data_dir: Path | None = None,
 ) -> dict[str, Any]:
     """Attach gemini_api_budget, run_advisor, and pool_split_recent onto a stats bundle."""
     budget = safe_gemini_api_budget(quota_info=quota_info, bg_dir=bg_dir)
     bundle["gemini_api_budget"] = budget
-    bundle["run_advisor"] = safe_run_advisor(quota_info, bg_dir=bg_dir, api_budget=budget)
+    advisor = safe_run_advisor(quota_info, bg_dir=bg_dir, api_budget=budget, data_dir=data_dir)
+    bundle["run_advisor"] = advisor
     if "pool_split_recent" not in bundle:
         bundle["pool_split_recent"] = _pool_split_from_model_rows(bundle)
     return bundle
@@ -192,11 +228,12 @@ def record_and_attach_pacer_summary(
         is_alive = lq.get("ls_alive", base_snap.get("ls_alive", True)) is not False
         is_fresh = bool(lq.get("is_fresh", base_snap.get("is_fresh", True)))
         snap_in = {**base_snap, "ls_alive": is_alive}
-        if is_alive and is_fresh and bg_dir is not None:
-            record_quota_history_snapshot(snap_in, bg_dir)
+        recorded_now = bool(
+            is_alive and is_fresh and bg_dir is not None and record_quota_history_snapshot(snap_in, bg_dir).get("recorded")
+        )
         pacer_doc = build_pacer_response(
             bg_dir,
-            snapshot=snap_in if (is_alive and is_fresh) else None,
+            snapshot=snap_in if (is_alive and is_fresh and not recorded_now) else None,
             period=period,
             timeframe=timeframe,
             horizon_mode=horizon_mode,
@@ -221,7 +258,10 @@ def record_and_attach_pacer_summary(
                         "bridged_cycles_count": int(b.get("bridged_cycles_count") or 0),
                         "early_refill_detected": bool(b.get("early_refill_detected")),
                         "sample_count": int(b.get("sample_count") or 0),
+                        "period_sample_count": int(b.get("period_sample_count") if b.get("period_sample_count") is not None else (b.get("sample_count") or 0)),
                         "closed_cycle_count": len(b.get("closed_cycles") or []),
+                        "cumulative_used_pct": b.get("cumulative_used_pct"),
+                        "period_cumulative_used_pct": b.get("period_cumulative_used_pct"),
                     }
                     for bid, b in pacer_doc["buckets"].items() if isinstance(b, dict)
                 },
@@ -235,6 +275,19 @@ def record_and_attach_pacer_summary(
         pass
 
 
+def session_epf_sample(rs: dict[str, Any] | None) -> float | None:
+    """Return per-session edits-per-file ratio for a root session, or None when unavailable."""
+    if not isinstance(rs, dict):
+        return None
+    s_rw = rs.get("rework_counters") if isinstance(rs.get("rework_counters"), dict) else {}
+    s_edit_ops = max(0, int(s_rw.get("edit_ops") or 0))
+    s_hashes = rs.get("_edited_file_hashes")
+    s_unique_files = len(s_hashes) if s_hashes else max(0, int(s_rw.get("unique_files_edited") or 0))
+    if s_edit_ops > 0 and s_unique_files > 0:
+        return s_edit_ops / float(s_unique_files)
+    return None
+
+
 def compute_efficiency_metrics(
     rw: dict[str, Any] | None,
     *,
@@ -243,8 +296,10 @@ def compute_efficiency_metrics(
     surviving_lines: int | None = None,
     has_survival_data: bool | None = None,
     is_read_only: bool = False,
+    epf_sum: float | None = None,
+    epf_sessions: int | None = None,
 ) -> dict[str, Any]:
-    """Compute rework, context-read, code-survival, and tool-success efficiency metrics."""
+    """Compute rework, context-read, per-session edits-per-file, and exact tool-success efficiency metrics."""
     _ = is_read_only
     src = rw if isinstance(rw, dict) else {}
     edit_ops = max(0, int(src.get("edit_ops") or 0))
@@ -265,9 +320,15 @@ def compute_efficiency_metrics(
 
     eff_steps = max(0, int(steps or 0))
     eff_tools = max(0, int(tools or 0))
+    eff_epf_sum = float(epf_sum) if epf_sum is not None else float(src.get("epf_sum") or 0.0)
+    eff_epf_sessions = max(0, int(epf_sessions)) if epf_sessions is not None else max(0, int(src.get("epf_sessions") or 0))
+    edits_per_file_per_session = (
+        round(eff_epf_sum / eff_epf_sessions, 2) if eff_epf_sessions > 0
+        else (round(edit_ops / unique_files_edited, 2) if unique_files_edited > 0 else None)
+    )
     rework_rate_pct = round((rework_loops / edit_ops) * 100.0, 1) if edit_ops > 0 else 0.0
     read_kb_raw = read_bytes / 1024.0
-    tool_denom = max(eff_tools, eff_steps, failed_tool_steps)
+    tool_denom = eff_tools if eff_tools > 0 else failed_tool_steps
     return {
         "edit_ops": edit_ops,
         "unique_files_edited": unique_files_edited,
@@ -278,11 +339,11 @@ def compute_efficiency_metrics(
         "surviving_edited_lines": surv_clamped,
         "rework_rate_pct": rework_rate_pct,
         "first_pass_clean_pct": round(max(0.0, min(100.0, 100.0 - rework_rate_pct)), 1) if edit_ops > 0 else None,
-        "edits_per_file": round(edit_ops / unique_files_edited, 2) if unique_files_edited > 0 else None,
+        "edits_per_file": edits_per_file_per_session,
+        "edits_per_file_per_session": edits_per_file_per_session,
         "read_kb": round(read_kb_raw, 1),
         "read_kb_per_edit": round(read_kb_raw / edit_ops, 1) if edit_ops > 0 else None,
         "read_kb_per_step": round(read_kb_raw / eff_steps, 2) if eff_steps > 0 else None,
-        "code_survival_pct": round(max(0.0, min(100.0, (surv_clamped / gross_edited_lines) * 100.0)), 1) if (gross_edited_lines > 0 and eff_has_surv) else None,
         "tool_calls": eff_tools,
         "total_steps": eff_steps,
         "tool_success_pct": round(max(0.0, min(100.0, ((tool_denom - failed_tool_steps) / tool_denom) * 100.0)), 1) if tool_denom > 0 else None,
@@ -302,15 +363,21 @@ def build_rework_summary(
         int(window_steps) if window_steps is not None
         else int(agg.get("window_steps") or sum(int((rs.get("win_steps") or 0)) for rs in root_stats.values()) or 0)
     )
-    eff_tools = int(window_tools) if window_tools is not None else int(agg.get("window_tools") or 0)
+    eff_tools = (
+        int(window_tools) if window_tools is not None
+        else int(agg.get("window_tools") or sum(int((rs.get("win_tools") or 0)) for rs in root_stats.values()) or 0)
+    )
     surv_val = raw.get("surviving_edited_lines") if "surviving_edited_lines" in raw else agg.get("surviving_edited_lines")
     has_surv = raw.get("has_survival_data") if "has_survival_data" in raw else agg.get("has_survival_data")
+    s_epf_vals = [epf for rs in root_stats.values() if (epf := session_epf_sample(rs)) is not None]
     out = compute_efficiency_metrics(
         raw,
         steps=eff_steps,
         tools=eff_tools,
         surviving_lines=int(surv_val) if surv_val is not None else None,
         has_survival_data=bool(has_surv) if has_surv is not None else None,
+        epf_sum=sum(s_epf_vals),
+        epf_sessions=len(s_epf_vals),
     )
     out["sessions_with_edits"] = sum(
         1 for rs in root_stats.values()
@@ -324,12 +391,13 @@ READONLY_SUBAGENT_ROLES = frozenset({
     "flash-scout", "flash-auditor", "argon-sentinel", "carbon-sentinel",
     "claude-sentinel", "argon-architect", "pool-failover",
 })
-_PUBLIC_EFF_KEYS = (
+EFFICIENCY_METRIC_KEYS = (
     "edit_ops", "unique_files_edited", "rework_loops", "read_bytes",
     "failed_tool_steps", "gross_edited_lines", "surviving_edited_lines",
-    "first_pass_clean_pct", "edits_per_file", "read_kb_per_edit",
-    "code_survival_pct", "tool_success_pct",
+    "first_pass_clean_pct", "edits_per_file", "edits_per_file_per_session",
+    "read_kb_per_edit", "tool_calls", "tool_success_pct",
 )
+_PUBLIC_EFF_KEYS = EFFICIENCY_METRIC_KEYS
 
 
 def empty_rework_counters() -> dict[str, int]:
@@ -400,13 +468,16 @@ def extract_efficiency_fields(
     has_survival_data: bool | None = None,
     is_read_only: bool = False,
     include_step_read: bool = False,
+    epf_sum: float | None = None,
+    epf_sessions: int | None = None,
 ) -> dict[str, Any]:
     """Return the serialized efficiency metric subset for a project or subagent row."""
     eff = compute_efficiency_metrics(
         rw, steps=steps, tools=tools, surviving_lines=surviving_lines,
         has_survival_data=has_survival_data, is_read_only=is_read_only,
+        epf_sum=epf_sum, epf_sessions=epf_sessions,
     )
-    keys = _PUBLIC_EFF_KEYS + (("read_kb_per_step",) if include_step_read else ())
+    keys = EFFICIENCY_METRIC_KEYS + (("read_kb_per_step",) if include_step_read else ())
     return {k: eff[k] for k in keys if k in eff}
 
 

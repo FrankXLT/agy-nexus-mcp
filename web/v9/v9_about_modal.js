@@ -31,13 +31,13 @@
       const inner = val.installed_version || val.installed || val.current || val.version || val.latest_version || val.latest_tag || val.remote;
       if (typeof inner === "string" && inner.trim()) return inner.trim();
     }
-    return fallback || "4.9.0";
+    return fallback || "5.0.0";
   }
 
   function buildFallbackRelease() {
     const st = getState(), ch = st.bundle && st.bundle.code_health ? st.bundle.code_health : null;
     const rawVer = ch && (ch.version || ch.github_version || ch.server_version);
-    const ver = unwrapVersion(rawVer, "4.9.0").replace(/^v/i, "");
+    const ver = unwrapVersion(rawVer, "5.0.0").replace(/^v/i, "");
     const rawLatest = (rawVer && typeof rawVer === "object" && (rawVer.latest_tag || rawVer.latest_version || rawVer.remote)) || ver;
     const latestStr = String(rawLatest).trim();
     return {
@@ -262,7 +262,7 @@
   }
 
   function renderVersionSummary(meta) {
-    const installed = unwrapVersion(meta && meta.installed_version, "4.9.0").replace(/^v/i, "");
+    const installed = unwrapVersion(meta && meta.installed_version, "5.0.0").replace(/^v/i, "");
     const rawLatest = (meta && (meta.latest_tag || meta.latest_version)) ? unwrapVersion(meta.latest_tag || meta.latest_version, installed) : installed;
     const latest = /^v/i.test(rawLatest) ? rawLatest : `v${rawLatest}`;
     const instEl = getEl("v9AboutInstalled") || getEl("v9AboutInstalledVersion");

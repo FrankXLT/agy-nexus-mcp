@@ -16,11 +16,15 @@ Always gate code review by **quota cost first**: run single-shot **API Code Revi
 
 ## 2. Local Sentinel Fallback (`UNCONFIGURED` or `BUDGET_LOW` Only)
 Only spawn local read-only sentinel reviews when `praxis_cloud_review` returns **`UNCONFIGURED`** (no `GEMINI_API_KEY`) or **`BUDGET_LOW`**, OR when manual defense-in-depth adversarial review is explicitly requested:
-1. **Generate Diff Bundle First**: Call `praxis_review_bundle(workspace=..., conversation_id=..., base_ref=...)` so sentinels inspect bounded `review_diff.patch` + touched `Lstart-Lend` symbol spans + `>500L`/`>650L`/`>100L` modularity warnings instead of rescanning entire repos.
-2. **Post-November-30 Active Sentinel Models (Never Legacy Sunset Models)**:
+1. **Pre-Built Diff & Bounded Digest Required (ZERO Scans / Shell Commands)**:
+   - Call `praxis_review_bundle(workspace=..., conversation_id=..., base_ref=...)` to generate `review_diff.patch` + touched `Lstart-Lend` symbol spans + `>500L`/`>650L`/`>100L` modularity warnings, AND run `scripts/bounded_check.py` to generate a bounded test/lint digest.
+   - Pass both the pre-built `review_diff.patch` and the `bounded_check.py` digest directly into each sentinel prompt so shell-free sentinels perform **ZERO broad repo scans and ZERO shell commands**.
+2. **Hard `60`-Step Sentinel Cap (`<= 60` steps, `30–55` target)**:
+   - Enforce a **`60`-step hard cap (`<= 60` steps, `30–55` target steps)** on all shell-free read-only review sentinels (`argon-sentinel`, `carbon-sentinel`, `claude-sentinel`).
+3. **Post-November-30 Active Sentinel Models (Never Legacy Sunset Models)**:
    - **Tab 1 — Google-Led Chat (`Gemini 4 Carbon` / `Gemini 4 Hydrogen`)**:
-     - Pair **`neon-surgeon` / `argon-sentinel`** configured cleanly on **`Gemini 4 Neon`** (`model: pro`, Google 20x) + **`carbon-sentinel`** (`model: inherit` -> `Gemini 4 Carbon`, Google 20x) at `0%` Partner IDE Pool usage.
+     - Pair **`argon-sentinel`** configured cleanly on **`Gemini 4 Neon`** (`model: pro`, Google 20x) + **`carbon-sentinel`** (`model: inherit` -> `Gemini 4 Carbon`, Google 20x) at `0%` Partner IDE Pool usage.
      - *(Note: canonical role IDs such as `argon-sentinel` map to post-November-30 `Gemini 4 Neon` in `agents/argon-sentinel.md`; sunset `Gemini 4 Argon` is retired.)*
    - **Tab 2 — Partner-Led Chat (`Claude Sonnet 5.5` / `Claude Opus 5.5`)**:
      - Do **NOT** trigger `model: inherit` subagent fan-out while conserving `1x` Partner Pool unless explicitly performing high-risk auth/crypto review in Mode B, pairing **`claude-sentinel`** (`Claude Sonnet 5.5`) against **`argon-sentinel`** (`Gemini 4 Neon`, Google 20x).
-3. **Never Self-Approve**: Code authors do not sign off their own diffs; fix reported P0/P1 invariants before committing cleanly to `develop`.
+4. **Never Self-Approve**: Code authors do not sign off their own diffs; fix reported P0/P1 invariants before committing cleanly to `develop`.

@@ -4,7 +4,7 @@ scripts/build_github_showcase.py — Build & Privacy-Audit Public Static GitHub 
 
 Produces a completely self-contained, zero-backend static bundle in `build/gh-pages/`:
   - `.nojekyll` + relative `./` asset URLs + `manifest.webmanifest`
-  - Quiet UI v9.3.0 Studio (`index.html` with `window.AGY_STATIC_SHOWCASE = true`)
+  - Quiet UI Studio (`index.html` with `window.AGY_STATIC_SHOWCASE = true`)
   - Real-distribution depersonalized `demo_snapshot.js` across 7 windows & bundled Workspace sessions
   - Metadata-stripped PNG thumbnails (`tEXt`/`iTXt`/`zTXt`/`eXIf`/`tIME` chunks removed)
   - Hard fail-closed 0-leak privacy gate (`scan_showcase_privacy`)
@@ -73,16 +73,12 @@ def _pick_featured_sessions(ws_tree: dict[str, Any]) -> list[tuple[dict[str, Any
     preferred = ("AGY Nexus MCP", "Net Topology ANMS", "Stem Curriculum Lab", "Home Telemetry Bus")
     ordered = sorted(list(ws_tree.get("projects") or []), key=lambda p: (0 if p.get("project_name") in preferred else 1, -float(p.get("last_updated_ts") or 0)))
     for proj in ordered:
-        sessions = proj.get("sessions") or []
-        if not sessions:
-            continue
+        if not (sessions := proj.get("sessions") or []): continue
         sess = sessions[0]
-        cid = str(sess.get("conversation_id") or "")
-        if cid and cid not in seen_cids:
+        if (cid := str(sess.get("conversation_id") or "")) and cid not in seen_cids:
             seen_cids.add(cid)
             picked.append((proj, sess))
-            if len(picked) >= 4:
-                break
+            if len(picked) >= 4: break
     return picked
 
 
@@ -100,32 +96,32 @@ def _render_session_markdown_docs(
             f"# {title}\n\n- **Repository**: `{repo_slug}` (`{ws_path}`)\n"
             f"- **Session Window**: {steps:,} steps · `{sess.get('relative_age', 'recent')}` · Posture `{sess.get('rollover_posture', 'FRESH')}`\n\n"
             "## Execution Checklist\n"
-            "- [x] Sync Quiet UI v9.3.0 tokens & zero-CDN ECharts adapters\n"
-            "- [x] Reconcile 8-model effective-dated micro-USD ledger (`CACHE_VERSION = 8`)\n"
-            "- [x] Verify active-day hourly whisker distributions (`Min / Avg / Max + Last 24h`)\n"
-            "- [x] Validate responsive Analytics (`390px / 820px / 1440px`) and Workspace captures\n"
+            "- [x] Sync Quiet UI Studio `Analytics` tokens & zero-CDN ECharts adapters\n"
+            "- [x] Reconcile `Use in IDE` capacity-aware billing & 8-model micro-USD ledger (`CACHE_VERSION = 8`)\n"
+            "- [x] Unify `Workspaces` with `Project Notes & Handoffs` and `Optional-Text Image Pins`\n"
+            "- [x] Validate responsive `Analytics` (`390px / 820px / 1440px`) and Unified `Workspaces` captures\n"
         ),
         "implementation_plan.md": (
             f"# Implementation Plan — {pname}\n\n## Architecture Summary\n"
             f"Cohesive modular rollout for `{repo_slug}` grounded in live 90-day fleet throughput "
             f"(`{d90_steps:,}` steps fleet-wide, MTD API equivalent `${mtd_cost:,.2f}`).\n\n"
             "| Module | Budget | Verification |\n| :--- | :---: | :--- |\n"
-            "| `v9_analytics.js` | <= 500L | Pool reconciliation & KPI parity |\n"
+            "| `v9_analytics.js` | <= 500L | `Analytics` capacity-aware billing & KPI parity |\n"
             "| `v9_charts.js` | <= 500L | ECharts active-day whisker & slot scaling |\n"
-            "| `v9_workspace.js` | <= 500L | Split doc reader & capture gallery |\n\n"
+            "| `v9_workspace.js` | <= 500L | Unified Workspaces, Project Notes & Handoffs, Image Pins |\n\n"
             "> [!NOTE]\n> All private repository identifiers, endpoints, and session UUIDs in this preview are SHA-256 aliased.\n"
         ),
         "walkthrough.md": (
             f"# Verification Walkthrough — {pname}\n\n## Visual & Telemetry Verification\n"
             f"Rendered and verified clean DOM geometry without horizontal overflow.\n\n![{pname} Studio Capture](./{thumb_name})\n\n"
             "- **Modular Hygiene**: Every Python and frontend module remains `<= 500` lines.\n"
-            "- **Dual-Pool Tracking**: Separates Google 20x Pool vs Partner 1x Pool quotas.\n"
+            "- **Capacity-Aware Billing**: Tracks `Use in IDE` capacity-aware billing across Google 20x vs Partner 1x quotas.\n"
         ),
     }
     if idx == 0:
         docs["scratch/gemini_research_handoff.md"] = (
             f"# Session Handoff — {repo_slug}-40\n\n- **Execution Mode**: `plan` (`stage & preview`)\n"
-            "- **Artifact Scope**: Interactive GitHub Pages bundle & static Workspace docs\n"
+            "- **Artifact Scope**: Interactive GitHub Pages bundle & Unified Workspaces docs\n"
             "- **Status**: Passed static hygiene, JS syntax check, and 0-leak privacy gate.\n"
         )
     return docs
@@ -241,21 +237,18 @@ def sanitize_demo_quota_and_pools(qp: dict[str, Any] | None, models: list[dict[s
 def strip_png_metadata(src_path: Path, dst_path: Path) -> None:
     """Copy a PNG while stripping tEXt/zTXt/iTXt/eXIf/tIME ancillary metadata chunks."""
     data = src_path.read_bytes()
-    if not data.startswith(_PNG_SIG):
-        raise ValueError(f"Invalid PNG signature in {src_path}")
+    if not data.startswith(_PNG_SIG): raise ValueError(f"Invalid PNG signature in {src_path}")
     chunks, pos, saw_iend = [_PNG_SIG], len(_PNG_SIG), False
     while pos + 12 <= len(data):
         length, ctype = struct.unpack(">I", data[pos : pos + 4])[0], data[pos + 4 : pos + 8]
-        if length > len(data) - pos - 12:
-            raise ValueError(f"Truncated/oversized PNG chunk in {src_path}")
+        if length > len(data) - pos - 12: raise ValueError(f"Truncated/oversized PNG chunk in {src_path}")
         end = pos + 12 + length
         if ctype not in _PNG_META_CHUNKS: chunks.append(data[pos:end])
         pos = end
         if ctype == b"IEND":
             saw_iend = True
             break
-    if not saw_iend:
-        raise ValueError(f"Missing IEND chunk in {src_path}")
+    if not saw_iend: raise ValueError(f"Missing IEND chunk in {src_path}")
     dst_path.parent.mkdir(parents=True, exist_ok=True)
     dst_path.write_bytes(b"".join(chunks))
 
@@ -273,8 +266,7 @@ def _load_extra_banned_literals() -> set[str]:
 
 def _load_live_relay_literals() -> set[str]:
     rp = Path.home() / ".gemini/antigravity/relay_room.json"
-    if not rp.is_file():
-        return set()
+    if not rp.is_file(): return set()
     try:
         doc = json.loads(rp.read_text(encoding="utf-8"))
     except Exception as exc:
@@ -418,7 +410,7 @@ def _extract_demo_oaw_topbar(site_index_path: Path, version: str) -> str:
 
     bar = re.sub(r'<a\b[^>]*data-oaw-tab="(overview|demo)"[^>]*>', _flip_tab, bar)
     assert bar.count('aria-current="page" data-oaw-tab="demo"') == 2
-    return re.sub(r"\?v=4\.\d+\.\d+", f"?v={version}", bar)
+    return re.sub(r"\?v=\d+\.\d+\.\d+", f"?v={version}", bar)
 
 
 def _rewrite_demo_index_for_static(html_text: str) -> str:

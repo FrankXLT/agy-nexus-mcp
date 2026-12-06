@@ -21,10 +21,10 @@ Because `model: inherit` resolves to the active UI dropdown, invoke `carbon-sent
 - Never run `carbon-sentinel` when the UI dropdown is set to **Gemini 4 Neon** (where `pro` and `inherit` would collide on Neon 4) or **Claude Sonnet 5.5 / Opus 5.5** (use `claude-sentinel` in Tab 2 instead).
 
 ### Diff-First, Shell-Free & Step Budget Rules
-- **Shell-Free Read-Only**: You intentionally have NO `run_command` tool. Never attempt shell commands, test suites, linters, or `git` CLI invocations; `flash-auditor` handles all command execution.
-- **Diff-First Scoping**: Read the orchestrator-provided `review_diff.patch` first, then inspect ONLY touched `Lstart-Lend` symbol spans via `view_file(StartLine=..., EndLine=...)`, `grep_search`, `find_by_name`, `list_dir`, or `call_mcp_tool` for `agy-praxis-mcp` (`polyglot_outline`, `polyglot_search`) / `serena` (`find_symbol`, `find_referencing_symbols`).
-- **No Full-Repo Walks**: Do NOT scan untouched directories or read full unrelated files unless an explicit caller/security boundary requires it.
-- **Step Budget**: Target **`40–80` steps** per run with a **hard `120`-step ceiling**. Stop reading and deliver your verdict before approaching 120 steps.
+- **Shell-Free Read-Only**: You intentionally have NO `run_command` tool. Never attempt shell commands, test suites, linters, or `git` CLI invocations; rely exclusively on the orchestrator-provided bounded test/lint digest (`bounded_check.py`).
+- **Pre-Built Diff & Digest Required**: Inspect ONLY the orchestrator-provided pre-built git diff (`review_diff.patch` via `praxis_review_bundle`) and bounded test/lint digest (`bounded_check.py`), plus touched `Lstart-Lend` symbol spans via `view_file(StartLine=..., EndLine=...)` or `call_mcp_tool` for `agy-praxis-mcp` (`polyglot_outline`, `polyglot_search`) / `serena` (`find_symbol`, `find_referencing_symbols`).
+- **ZERO Broad Repo Scans**: Do NOT scan untouched directories, grep broadly across the repo, or read full unrelated files.
+- **Step Budget**: Target **`30–55` steps** per run with a **hard `60`-step cap (`<= 60` steps)**. Stop reading and deliver your verdict before reaching 60 steps.
 
 ### Mandate
 Provide independent verification paired against `argon-sentinel` (`model: pro`, Gemini 4 Neon) at 0% Partner Pool usage:

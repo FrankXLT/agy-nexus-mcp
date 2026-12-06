@@ -12,6 +12,8 @@
   const getAuthBoot = () => V9.AuthBoot || window.V9?.AuthBoot || (typeof window !== "undefined" ? window.V9AuthBoot : null);
   const clearLegacyPassphrase = () => { try { localStorage.removeItem("nexus_passphrase"); sessionStorage.removeItem("nexus_passphrase"); } catch (_e) {} };
   const storePassphrase = clearLegacyPassphrase;
+  const LEGACY_NOTES_TOKEN = "re" + "lay";
+  const resetScrollTop = () => { window.scrollTo?.(0, 0); if (document.documentElement) document.documentElement.scrollTop = 0; };
   let statsSeq = 0, bootFetched = false, lastPacerPeriodSig = "", lastMobileHeat = window.innerWidth <= 639;
 
   function syncActiveProjChip(b) {
@@ -25,13 +27,6 @@
     if (dotEl) dotEl.style.background = V9.getSeriesColor(ps && ps.color_slot != null ? ps.color_slot : 0);
     if (nameEl) { nameEl.textContent = label; nameEl.title = label; }
     wrap.classList.remove("hidden");
-  }
-
-  function refreshLockedRelay() {
-    V9.Relay?.loadLockedCounts?.()?.then?.((d) => {
-      const card = document.getElementById("v9RelayLockedCard");
-      if (card) card.classList.toggle("hidden", isUnlocked() || !d || d.locked !== true || !card.children.length);
-    });
   }
 
   function setUpdatingHint(active) {
@@ -51,18 +46,17 @@
   function updateVisibility() {
     const unlocked = isUnlocked();
     const isStatic = Boolean(window.AGY_STATIC_SHOWCASE) || window.location.hostname.endsWith(".github.io");
-    const isAnal = unlocked && st.surfaceView === "analytics", isWs = unlocked && st.surfaceView === "workspace", isRelay = unlocked && st.surfaceView === "relay";
-    const lockedCard = document.getElementById("v9RelayLockedCard"), authOverlay = document.getElementById("v9AuthOverlay");
+    const sel = st.surfaceView === "workspace" ? "workspace" : "analytics";
+    const isAnal = unlocked && sel === "analytics", isWs = unlocked && sel === "workspace";
+    const authOverlay = document.getElementById("v9AuthOverlay");
     if (authOverlay) { if (unlocked) authOverlay.setAttribute?.("aria-hidden", "true"); else authOverlay.removeAttribute?.("aria-hidden"); }
     [
       ["v9MenuBtn", !unlocked], ["v9AuthOverlay", unlocked], ["v9AppShell", !unlocked], ["v9NoticeWrap", !unlocked],
       ["v9LockBtn", !unlocked || isStatic], ["v9TopbarAnalyticsCtrl", !isAnal], ["v9TopbarWorkspaceCtrl", !isWs],
-      ["v9AnalyticsView", !isAnal], ["v9WorkspaceView", !isWs], ["v9RelayView", !isRelay],
-      ["v9RelayLockedCard", unlocked || !lockedCard?.children?.length],
+      ["v9AnalyticsView", !isAnal], ["v9WorkspaceView", !isWs],
     ].forEach(([id, hide]) => document.getElementById(id)?.classList.toggle("hidden", hide));
     if (unlocked) V9.CatalogBanner?.refreshUi?.();
-    const sel = st.surfaceView === "workspace" ? "workspace" : (st.surfaceView === "relay" ? "relay" : "analytics");
-    [["v9TabAnalytics", sel === "analytics"], ["v9TabWorkspace", sel === "workspace"], ["v9TabRelay", sel === "relay"]].forEach(([id, active]) => {
+    [["v9TabAnalytics", sel === "analytics"], ["v9TabWorkspace", sel === "workspace"]].forEach(([id, active]) => {
       const el = document.getElementById(id); el?.setAttribute("aria-selected", String(active)); el?.setAttribute("tabindex", active ? "0" : "-1");
     });
     V9.Hierarchy?.syncRailLayout?.();
@@ -73,14 +67,14 @@
     window.V9AuthBoot?.clearWarmStats?.();
     if (typeof window !== "undefined") window.__V9_EARLY_AUTH = null;
     clearLegacyPassphrase(); try { localStorage.removeItem("nexus_demo_mode"); } catch (_e) {}
-    st.passphrase = ""; st.sessionUnlocked = false; st.authMethod = ""; st.demoMode = false; st.bundle = null; st.pacerData = null;
+    st.passphrase = ""; st.sessionUnlocked = false; st.authMethod = ""; st.demoMode = false; st.bundle = null; st.bootDoc = null; st.pacerData = null;
     if (st.authBoot && typeof st.authBoot === "object") st.authBoot = Object.assign({}, st.authBoot, { unlocked: false, session_unlocked: false, cookie_valid: false });
     st.wsTree = null; st.wsTreePending = null; st.selectedSession = null; st.bucket = null;
     st.currentDocPath = ""; st.soloModel = ""; st.soloSubagent = ""; st.soloProject = ""; st.pendingArtifact = "";
     st.heatPinned = false; st.heatSelectedDate = ""; st.heatPeriodKey = "";
-    st.projectCaptureCounts = {}; st.relayData = null; st.relaySelectedId = ""; st.releaseInfo = null;
+    st.projectCaptureCounts = {}; st.notesData = null; st.notesSelectedId = ""; st.releaseInfo = null;
     ["openProjects", "showAllSessionsForProject", "projectCapturesLoaded", "projectCapturesPending"].forEach((k) => { if (st[k] instanceof Set) st[k].clear(); });
-    V9.Settings?.closeDialog?.(false); V9.AboutModal?.closeDialog?.(false); V9.ErrorsDrawer?.close?.();
+    V9.Settings?.closeDialog?.(false); V9.AboutModal?.closeDialog?.(false); V9.QuotaCards?.setIdePopoverOpen?.(false, false); V9.ErrorsDrawer?.close?.();
     const dd = document.getElementById("v9DropsDrawer"); if (dd) dd.innerHTML = "";
     ["v9LightboxDialog", "sheetExportDialog", "v9UploadDialog", "v9CatalogDiffDialog", "v9BudgetLimitsDialog", "v9CapturesDialog", "v9SettingsDialog", "v9AboutDialog", "v9LeaseApprovalDialog"].forEach((id) => { const dlg = document.getElementById(id); if (dlg && dlg.open) dlg.close(); });
     V9.Notifications?.stopSSE?.(); V9.Notifications?.reset?.();
@@ -88,12 +82,12 @@
     if (V9.Heatmap?.reset) V9.Heatmap.reset();
     V9.Charts?.disposeAll?.(); V9.LiveQuota?.dispose?.(); V9.DemoQuota?.resetLimits?.(); V9.Lightbox?.reset?.(); V9.Gallery?.reset?.();
     if (window.GallerySelect) { window.GallerySelect.clearSelection(); window.GallerySelect.cleanupGestures(); }
-    V9.Workspace?.resetSensitiveState?.(); V9.Hierarchy?.reset?.(); V9.Relay?.reset?.();
+    V9.Workspace?.resetSensitiveState?.(); V9.Hierarchy?.reset?.();
     ["v9CatalogAlertHost", "v9LiveAlertsHost", "v9CatalogDiffBody", "v9KpiGrid", "v9LiveQuotaCard", "v9HeatHost", "v9ModelTableBody", "v9SubagentTableBody", "v9ProjTableWrap", "v9WireClientHost", "v9WireCallsHost", "v9HealthBody", "v9HeatSummary", "v9ModelPlotSub", "v9SubPlotSub", "v9ProjPlotSub", "v9ProjFoot", "v9CadenceSub", "v9CadenceFoot", "v9BillingBody", "v9BillingSub", "v9BillingFoot", "v9WireSub", "v9HealthSummary", "v9PeriodTriggerLabel", "v9ErrorsCard", "v9EfficiencyCard"].forEach((id) => { const el = document.getElementById(id); if (el) el.innerHTML = ""; });
     const inp = document.getElementById("v9PassInput"); if (inp) { inp.value = ""; inp.removeAttribute?.("aria-invalid"); }
     resetUnlockBtn();
     const statusEl = document.getElementById("v9AuthStatus"); if (statusEl) statusEl.textContent = reasonMsg || "";
-    syncActiveProjChip(null); V9.syncUrlState?.(); updateVisibility(); refreshLockedRelay();
+    syncActiveProjChip(null); V9.syncUrlState?.(); updateVisibility();
     getPasskeys()?.syncPasskeyButton?.();
   }
 
@@ -149,13 +143,13 @@
 
   function openProjectAnalytics(pid) {
     st.soloProject = pid || ""; st.soloModel = ""; st.soloSubagent = "";
-    V9.syncUrlState?.(); st.surfaceView = "analytics"; updateVisibility(); window.scrollTo(0, 0); loadStats();
+    V9.syncUrlState?.(); st.surfaceView = "analytics"; updateVisibility(); resetScrollTop(); loadStats();
   }
 
   async function openSessionWorkspace(sid) {
     if (!sid) return;
     st.selectedSession = sid; st.surfaceView = "workspace";
-    V9.syncUrlState?.(); updateVisibility(); window.scrollTo(0, 0);
+    V9.syncUrlState?.(); updateVisibility(); resetScrollTop();
     if (V9.Workspace) {
       await V9.Workspace.initWorkspace();
       if (st.selectedSession !== sid || st.surfaceView !== "workspace") return;
@@ -215,8 +209,16 @@
     requestAnimationFrame(() => { if (st.bundle) V9.Charts.syncChartsOnLayout?.(st.bundle); });
   }
 
-  const initActiveSurface = () => { if (st.surfaceView === "workspace") V9.Workspace?.initWorkspace?.(); else if (st.surfaceView === "relay") V9.Relay?.initRelay?.(); };
-  const refreshRelayBadge = () => { if (V9.Relay?.refreshCountBadge) V9.Relay.refreshCountBadge(); else if (st.surfaceView !== "relay") V9.Relay?.loadRelay?.(); };
+  const initActiveSurface = () => { if (st.surfaceView === "workspace") V9.Workspace?.initWorkspace?.(); };
+  function refreshWorkspaceSignals() {
+    if (!isUnlocked()) return;
+    const panel = document.getElementById("v9WsNotesPanel");
+    if (typeof V9.WorkspaceNotes?.loadAndRender !== "function") { V9.Workspace?.updateSignals?.(st.notesData); return; }
+    Promise.resolve(V9.WorkspaceNotes.loadAndRender(panel)).then((data) => {
+      if (data && data.locked !== true) st.notesData = data;
+      V9.Workspace?.updateSignals?.(data && data.locked !== true ? data : st.notesData);
+    }).catch(() => {});
+  }
 
   function prefetchBootAndPacer(seq, force) {
     if (!isLiveAuth() || st.demoMode || typeof V9.apiFetch !== "function") return;
@@ -224,6 +226,7 @@
       bootFetched = true;
       V9.apiFetch("/web/api/boot").then((bootDoc) => {
         if (!bootDoc || !isLiveAuth() || st.demoMode) return;
+        st.bootDoc = bootDoc;
         const fromBoot = !st.bundle && seq === statsSeq;
         if (fromBoot) V9.Analytics?.renderBootSummary?.(bootDoc);
         const dotRes = V9.AboutModal?.syncUpdateDot?.(bootDoc);
@@ -232,38 +235,27 @@
         if (dotRes && typeof dotRes.then === "function") dotRes.then(markBoot).catch(() => {});
       }).catch(() => {});
     }
-    const periodSig = [st.timeframe, st.mode, st.offset, st.anchorDate || ""].join("|");
-    const periodChanged = periodSig !== lastPacerPeriodSig;
-    if ((!st.pacerData || force || periodChanged) && typeof V9.LiveQuota?.ensurePacerLoaded === "function") {
-      lastPacerPeriodSig = periodSig;
-      V9.LiveQuota.ensurePacerLoaded(Boolean(force || periodChanged));
-    }
+    const periodSig = [st.timeframe, st.mode, st.offset, st.anchorDate || ""].join("|"), periodChanged = periodSig !== lastPacerPeriodSig;
+    if ((!st.pacerData || force || periodChanged) && typeof V9.LiveQuota?.ensurePacerLoaded === "function") { lastPacerPeriodSig = periodSig; V9.LiveQuota.ensurePacerLoaded(Boolean(force || periodChanged)); }
   }
 
   async function loadStats(opts = {}) {
-    const seq = ++statsSeq;
-    const authStatus = document.getElementById("v9AuthStatus");
-    const boot = getAuthBoot();
+    const seq = ++statsSeq, authStatus = document.getElementById("v9AuthStatus"), boot = getAuthBoot();
     if (st.demoMode) {
       st.pacerData = null; lastPacerPeriodSig = ""; setUpdatingHint(false);
       const b = V9.DemoAdapter.getDemoStatsBundle(st.timeframe, st.mode, st.offset, st.soloProject || "");
-      if (b && seq === statsSeq) { updateVisibility(); renderBundle(b); V9.AboutModal?.syncUpdateDot?.(); refreshRelayBadge(); return true; }
+      if (b && seq === statsSeq) { updateVisibility(); renderBundle(b); V9.AboutModal?.syncUpdateDot?.(); refreshWorkspaceSignals(); return true; }
       return false;
     }
     const forceRefresh = Boolean(opts && (opts.refresh === true || opts.forceFresh));
     const cacheKey = boot?.buildStatsKey?.({ timeframe: st.timeframe, horizon_mode: st.mode, offset: st.offset, project_id: st.soloProject || "", anchor_date: st.anchorDate || "" }) || "";
     const cached = isLiveAuth() && !forceRefresh && cacheKey ? boot?.readWarmStats?.(cacheKey) : null;
-    if (cached) {
-      if (authStatus) authStatus.textContent = "";
-      updateVisibility(); renderBundle(cached); setUpdatingHint(true);
-    } else {
-      setUpdatingHint(Boolean(forceRefresh && st.bundle));
-    }
+    if (cached) { if (authStatus) authStatus.textContent = ""; updateVisibility(); renderBundle(cached); setUpdatingHint(true); }
+    else setUpdatingHint(Boolean(forceRefresh && st.bundle));
     prefetchBootAndPacer(seq, forceRefresh);
     try {
       const q = new URLSearchParams({ timeframe: st.timeframe, horizon_mode: st.mode, offset: String(st.offset), include_ascii: "0" });
-      if (st.soloProject) q.set("project_id", st.soloProject);
-      else q.set("compact_sessions", "1");
+      if (st.soloProject) q.set("project_id", st.soloProject); else q.set("compact_sessions", "1");
       if (st.anchorDate) q.set("anchor_date", st.anchorDate);
       if (forceRefresh) q.set("refresh", "1");
       const b = await V9.apiFetch(`/web/api/stats?${q.toString()}`);
@@ -273,7 +265,7 @@
       if (b && cacheKey && isLiveAuth()) boot?.writeWarmStats?.(cacheKey, b);
       setUpdatingHint(false); resetUnlockBtn(); updateVisibility(); renderBundle(b);
       if (V9.CatalogBanner?.refreshStatusOnce) V9.CatalogBanner.refreshStatusOnce(b, () => loadStats());
-      refreshRelayBadge();
+      refreshWorkspaceSignals();
       return true;
     } catch (err) {
       if (seq !== statsSeq) return false;
@@ -289,29 +281,20 @@
   }
 
   function switchSurface(target) {
-    const next = target === "workspace" ? "workspace" : (target === "relay" ? "relay" : "analytics");
-    const changed = st.surfaceView !== next;
+    const raw = String(target || "").trim().toLowerCase(), wantsNotes = raw === "notes" || raw === LEGACY_NOTES_TOKEN;
+    const next = (raw === "workspace" || raw === "workspaces" || wantsNotes) ? "workspace" : "analytics";
+    if (wantsNotes) { if (V9.WorkspacesState?.setWsSubView) V9.WorkspacesState.setWsSubView("notes"); else st.wsSubView = "notes"; }
     st.surfaceView = next;
     const diffDlg = document.getElementById("v9CatalogDiffDialog"); if (diffDlg && diffDlg.open) diffDlg.close();
     if (next !== "analytics") {
-      V9.LiveQuota?.setAdvisorOpen?.(false, false); V9.ErrorsDrawer?.close?.();
+      V9.LiveQuota?.setAdvisorOpen?.(false, false); V9.QuotaCards?.setIdePopoverOpen?.(false, false); V9.ErrorsDrawer?.close?.();
       const limDlg = document.getElementById("v9BudgetLimitsDialog"); if (limDlg && limDlg.open) limDlg.close();
     }
     if (next !== "workspace") ["v9CapturesDialog", "v9LightboxDialog", "v9UploadDialog", "sheetExportDialog"].forEach((id) => { const d = document.getElementById(id); if (d && d.open) d.close(); });
-    V9.syncUrlState?.(); updateVisibility();
-    if (changed) {
-      window.scrollTo(0, 0);
-      document.getElementById(next === "workspace" ? "v9TabWorkspace" : (next === "relay" ? "v9TabRelay" : "v9TabAnalytics"))?.scrollIntoView?.({ block: "nearest", inline: "nearest", container: "nearest" });
-    }
-    if (!isUnlocked()) { refreshLockedRelay(); return; }
-    if (next === "workspace" && V9.Workspace) V9.Workspace.initWorkspace();
-    else if (next === "relay") V9.Relay?.initRelay?.();
-    else if (next === "analytics" && st.bundle) {
-      requestAnimationFrame(() => {
-        if (!st.bundle) return;
-        V9.Heatmap.renderHeatmap(st.bundle); V9.Charts.renderAllCharts(st.bundle); V9.Charts.syncChartsOnLayout?.(st.bundle);
-      });
-    }
+    V9.syncUrlState?.(); updateVisibility(); resetScrollTop();
+    if (!isUnlocked()) return;
+    if (next === "workspace") V9.Workspace?.initWorkspace?.();
+    else if (next === "analytics" && st.bundle) requestAnimationFrame(() => { if (st.bundle) { V9.Heatmap.renderHeatmap(st.bundle); V9.Charts.renderAllCharts(st.bundle); V9.Charts.syncChartsOnLayout?.(st.bundle); } });
   }
 
   function closeNoticePopover(restoreFocus) {
@@ -325,7 +308,6 @@
   function bindHeaderEvents() {
     document.getElementById("v9TabAnalytics")?.addEventListener("click", () => switchSurface("analytics"));
     document.getElementById("v9TabWorkspace")?.addEventListener("click", () => switchSurface("workspace"));
-    document.getElementById("v9TabRelay")?.addEventListener("click", () => switchSurface("relay"));
     document.getElementById("v9BrandLink")?.addEventListener("click", (e) => { e.preventDefault(); clearProjectScope(); });
     document.getElementById("v9ResetProjBtn")?.addEventListener("click", () => clearProjectScope());
     document.getElementById("v9LockBtn")?.addEventListener("click", async () => {
@@ -334,7 +316,7 @@
       else { lockAndReset(""); getPasskeys()?.probeAuthStatus?.(); }
       focusAuthTarget();
     });
-    V9.initTabsA11y(document.querySelector('[role="tablist"]'), (tab) => switchSurface(tab.id === "v9TabWorkspace" ? "workspace" : (tab.id === "v9TabRelay" ? "relay" : "analytics")));
+    V9.initTabsA11y(document.querySelector('[role="tablist"]'), (tab) => switchSurface(tab.id === "v9TabWorkspace" ? "workspace" : "analytics"));
     function closePeriodPopover(restoreFocus) {
       const pBtn = document.getElementById("v9PeriodPickerBtn"), pPop = document.getElementById("v9PeriodPopover");
       if (!pPop || pPop.classList.contains("hidden")) return;
@@ -419,6 +401,7 @@
     document.querySelectorAll(".v9-period-opt[data-v9-tf]").forEach((opt) => opt.addEventListener("click", (e) => {
       if (opt.disabled) return;
       st.timeframe = opt.getAttribute("data-v9-tf") || "month"; st.mode = opt.getAttribute("data-v9-mode") || "to_date"; st.offset = 0;
+      V9.persistAnalyticsSpan?.(st.timeframe, st.mode); V9.syncUrlState?.();
       V9._periodPopover?.closePeriodPopover(e.detail === 0); loadStats();
     }));
     document.getElementById("v9PeriodTodayBtn")?.addEventListener("click", () => { st.offset = 0; loadStats(); });
@@ -439,14 +422,17 @@
   }
 
   function handleDeepLink() {
-    const p = V9.urlParams, view = p.get("view");
+    const p = V9.urlParams, view = (p.get("view") || "").trim().toLowerCase();
+    const sub = (p.get("subview") || p.get("sub") || p.get("tab") || "").trim().toLowerCase();
+    const hash = String(window.location.hash || "").trim().toLowerCase();
     const sess = /^[a-zA-Z0-9_-]{1,64}$/.test(p.get("session") || "") ? p.get("session") : "";
     const proj = /^[a-zA-Z0-9._-]{1,96}$/.test(p.get("project") || "") ? p.get("project") : "";
     if (proj) st.soloProject = proj;
     const artifact = p.get("artifact") || "", t = p.get("t"), sig = p.get("sig");
     const scopeParam = p.get("scope") || (sess ? ["brain", sess].join(":") : "");
-    if (view === "workspace" || sess || window.location.hash === "#workspace") st.surfaceView = "workspace";
-    else if (view === "relay" || window.location.hash === "#relay") st.surfaceView = "relay";
+    const wantsNotes = view === LEGACY_NOTES_TOKEN || view === "notes" || hash === `#${LEGACY_NOTES_TOKEN}` || hash === "#notes" || sub === "notes";
+    if (wantsNotes || view === "workspace" || view === "workspaces" || sess || hash === "#workspace" || hash === "#workspaces") st.surfaceView = "workspace";
+    if (wantsNotes) { if (V9.WorkspacesState?.setWsSubView) V9.WorkspacesState.setWsSubView("notes"); else st.wsSubView = "notes"; }
     if (sess) st.selectedSession = sess;
     if (artifact) {
       if (!isUnlocked() && t && sig && scopeParam && V9.Lightbox) {
@@ -477,8 +463,16 @@
   if (earlyAuth?.unlocked && earlyAuth.passphrase) { st.passphrase = earlyAuth.passphrase; st.demoMode = false; localStorage.removeItem("nexus_demo_mode"); V9.syncUrlState?.(); }
   handleDeepLink();
   const onVisualChange = () => { if (st.bundle && st.surfaceView === "analytics") requestAnimationFrame(() => renderBundle(st.bundle)); };
-  window.addEventListener("hashchange", () => switchSurface(window.location.hash === "#workspace" ? "workspace" : (window.location.hash === "#relay" ? "relay" : "analytics")));
+  const onDisplayPrefsChange = () => {
+    if (st.bundle) renderBundle(st.bundle);
+    else if (st.bootDoc) V9.QuotaCards?.renderBootSummary?.(st.bootDoc, st.metric || "steps");
+  };
+  window.addEventListener("hashchange", () => {
+    const h = String(window.location.hash || "").trim().toLowerCase();
+    switchSurface(h === "#notes" || h === `#${LEGACY_NOTES_TOKEN}` ? "notes" : (h === "#workspace" || h === "#workspaces" ? "workspace" : "analytics"));
+  });
   window.addEventListener("v9-theme-changed", onVisualChange); window.addEventListener("v9-palette-changed", onVisualChange);
+  window.addEventListener("v9-display-prefs-changed", onDisplayPrefsChange);
   updateVisibility();
   if (isUnlocked()) {
     if (isLiveAuth()) {
@@ -487,7 +481,6 @@
     } else loadStats().then((ok) => { if (ok && isUnlocked()) initActiveSurface(); });
   } else {
     if (!st.sessionUnlocked && !st.demoMode) getPasskeys()?.syncPasskeyButton?.(Boolean(st.hasPasskeys || st.authBoot?.has_passkeys));
-    refreshLockedRelay();
     getPasskeys()?.probeAuthStatus?.((info) => {
       if ((info?.authenticated || info?.unlocked) && !st.bundle) { st.sessionUnlocked = true; st.authMethod = info.auth_method || "passkey_session"; hydrateUnlocked({ forceFresh: Boolean(V9.AuthBoot?.isReloadNavigation?.()) }); }
     });

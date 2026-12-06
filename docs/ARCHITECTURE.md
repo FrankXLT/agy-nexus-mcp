@@ -1,6 +1,6 @@
 # System Architecture & Security
 
-`agy-nexus-mcp` (`v4.9.7`) separates untrusted remote Model Context Protocol transport from local workstation indexing and Language Server telemetry inside a single modular container runtime, paired with an authenticated `:8098` host companion and a zero-CDN Overwatch Studio PWA. Every layer enforces explicit engineering and security boundaries: `<= 500`-line cohesive modules (`650`-line hard cap), `< 20 KB` wire-budgeted MCP responses, `1:1:1` per-chat `nxl_` leases, WebAuthn Passkeys with IP-gated recovery, and fail-closed privacy guarantees.
+`agy-nexus-mcp` (`v5.0.0`) separates untrusted remote Model Context Protocol transport from local workstation indexing and Language Server telemetry inside a single modular container runtime, paired with an authenticated `:8098` host companion and a zero-CDN Overwatch Studio PWA. Every layer enforces explicit engineering and security boundaries: `<= 500`-line cohesive modules (`650`-line hard cap), `< 20 KB` wire-budgeted MCP responses, `1:1:1` per-chat `nxl_` leases, WebAuthn Passkeys with IP-gated recovery, and fail-closed privacy guarantees.
 
 For operator deployment steps and complete tool/role/configuration tables, see [07 · Deployment & Reverse Proxy](DEPLOYMENT.md) and [08 · Tools, Roles & Price Book](REFERENCE.md).
 
@@ -11,11 +11,11 @@ For operator deployment steps and complete tool/role/configuration tables, see [
 A single deployment connects six cooperating planes across clear trust boundaries:
 
 1. **Remote & IDE Clients**: Mobile Gemini and Gemini Web connect over HTTPS through a reverse proxy to the remote `/mcp` doorway, while local Antigravity IDE, Claude, and CLI clients connect over LAN or portless `--stdio` JSON-RPC.
-2. **Overwatch Studio PWA (`/web`)**: Served directly from the ASGI server with a First-Frame Cookie Gate, WebAuthn Passkey authentication, Push notifications, and live `5h`/`7d` quota and efficiency telemetry.
-3. **Single-Container FastMCP Core (`BridgeCompatMiddleware` on `:8765`)**: Composes both `ag-bridge-mcp` (external doorway) and `agy-praxis-mcp` (local IDE doorway) under shared lifespan orchestration, sync-to-thread offloading, and `< 20 KB` wire compaction.
-4. **Host Companion (`agy-host-bridge` on `127.0.0.1:8098`)**: Bridges container isolation to host Antigravity Language Servers via `X-Bridge-Token` + CIDR filtering, a `60s` `agy-quota-poller`, `CreateProject` Connect-RPC, and `agentapi` wakeups.
+2. **Overwatch Studio PWA (`/web`)**: Served directly from the ASGI server with a First-Frame Cookie Gate, WebAuthn Passkey authentication, Push notifications, and a two-tab **Analytics** & **Workspaces** UI featuring additive USD tier billing, **Project Notes & Handoffs**, optional-text **Image Pins**, batch uploads, and **`Use in IDE`**.
+3. **Single-Container FastMCP Core (`BridgeCompatMiddleware` on `:8765`)**: Composes both `ag-bridge-mcp` (external doorway) and `agy-praxis-mcp` (local IDE doorway) under shared lifespan orchestration, sync-to-thread offloading, **Delta Slices**, and `< 20 KB` wire compaction.
+4. **Host Companion (`agy-host-bridge` on `127.0.0.1:8098`)**: Bridges container isolation to host Antigravity Language Servers via `X-Bridge-Token` + CIDR filtering, a `60s` `agy-quota-poller`, `CreateProject` Connect-RPC, `/health` (`capabilities: ["background_api_run"]`), and `agentapi` wakeups / **Background API Run** dispatch.
 5. **Authentication & State Hygiene**: Combines WebAuthn Passkeys, `AGY_RECOVERY_ALLOWED_IPS` recovery gating, `0600` atomic `nxl_` lease files, path traversal guards, read-only SQLite access (`?mode=ro`), and `7`-day HMAC-signed `/web/media/` links.
-6. **Dual-Pool & API Quota Routing**: Balances high-volume work on the Google `20x` IDE Pool (`Gemini 4 Carbon`, `Gemini 4 Neon`, `Gemini 4 Hydrogen`), conserves the Partner `1x` Pool (`Claude Opus 5.5`, `Claude Sonnet 5.5`), and meters single-shot cloud calls against the `Gemini API Budget` (`$5` `5h` / `$20` `7d`).
+6. **Dual-Pool & API Quota Routing**: Balances high-volume work on the Google `20x` IDE Pool (`Gemini 4 Carbon`, `Gemini 4 Neon`, `Gemini 4 Hydrogen`), conserves the Partner `1x` Pool (`Claude Opus 5.5`, `Claude Sonnet 5.5`), and meters single-shot cloud calls and **Background API Run** jobs against the `Gemini API Budget` (`$5` `5h` / `$20` `7d`) with additive USD tier billing.
 
 ---
 
@@ -77,7 +77,7 @@ The ASGI runtime isolates external remote access from workstation-local IDE tool
   <text x="522" y="76" font-family="sans-serif" font-size="12" font-weight="700" fill="var(--text-primary)">Praxis &amp; Polyglot (13)</text>
   <text x="522" y="96" font-family="monospace" font-size="10.5" fill="var(--text-secondary)">~14 KB AST Outlines</text>
   <text x="522" y="114" font-family="monospace" font-size="10.5" fill="var(--text-secondary)">&lt;repo-slug&gt;-NN Inbox</text>
-  <text x="522" y="132" font-family="monospace" font-size="10.5" fill="var(--text-secondary)">Selective Relay Bus</text>
+  <text x="522" y="132" font-family="monospace" font-size="10.5" fill="var(--text-secondary)">Cross-Project Notes Bus</text>
   <text x="522" y="150" font-family="sans-serif" font-size="10.5" fill="var(--text-secondary)">3 Cloud API Tools</text>
 
   <rect x="508" y="194" width="198" height="130" rx="8" fill="var(--bg-surface)" stroke="var(--border-strong)" />
@@ -118,17 +118,17 @@ The ASGI runtime isolates external remote access from workstation-local IDE tool
 | **Internal Praxis (`agy-praxis-mcp`)** | `0.0.0.0:8765` (`BIND_PORT`) | `/praxis/{PRAXIS_MCP_TOKEN}/mcp` (`/polyglot/...` alias) | `403` on reverse-proxy headers (`X-Forwarded-*`, `Forwarded`, `CF-Connecting-IP`), browser `Origin`, duplicate `Host`/`Origin`, or non-private IP |
 | **Overwatch Studio (`/web`)** | `0.0.0.0:8765` (`BIND_PORT`) | `/web`, `/web/api/*`, `/web/media/*`, `/web/gallery/*` | First-Frame Cookie Gate (`HttpOnly; SameSite=Strict` Passkey cookie, `Vary: Accept-Encoding, Cookie`), Passkey-only external DOM, CSRF origin check, `7`-day HMAC links |
 | **OCI `--stdio` Container** | None (`0` open ports) | JSON-RPC over `stdin`/`stdout` | Diagnostics pinned to `stderr`; private tools require an active per-chat `nxl_` lease (`LEASE_REQUIRED`) |
-| **Host Companion (`agy-host-bridge`)** | `127.0.0.1:8098` (`HOST_BRIDGE_BIND_PORT`) | `POST /agentapi`, `GET /health` | Constant-time `X-Bridge-Token` + `HOST_BRIDGE_ALLOWED_CIDRS` (`127.0.0.0/8`, `::1/128`, Docker bridge) |
+| **Host Companion (`agy-host-bridge`)** | `127.0.0.1:8098` (`HOST_BRIDGE_BIND_PORT`) | `POST /agentapi`, `GET /health` | Constant-time `X-Bridge-Token` + `HOST_BRIDGE_ALLOWED_CIDRS` (`127.0.0.0/8`, `::1/128`, Docker bridge); `/health` advertises `capabilities: ["background_api_run"]` |
 
 ### External Doorway & 100% Lease-Only Enforcement
 
 1. **Stateless Capability Route**: `ag-bridge-mcp` mounts at `/{PATH_SECRET}/mcp` behind a reverse proxy with `stateless_http=True`, `json_response=True`, and `host_origin_protection=False`. `BridgeCompatMiddleware._handle_non_post_http()` returns `204 No Content` (`Allow: POST, OPTIONS`) on `OPTIONS` preflights and strict Streamable HTTP `405 Method Not Allowed` JSON-RPC errors on `GET`, `HEAD`, or `DELETE` requests to `/mcp`.
 2. **Per-Chat `1:1:1` `nxl_` Leases**: Global passphrases are retired (`LEASE_REQUIRED`). Every private MCP tool calls `require_mcp_lease()` (`lease_policy.py`, `session_leases.py`). Remote `unlock_sessions(request_lease_session=..., caller_project=..., chat_label=..., scope=...)` blocks up to `25s` behind `#v9LeaseApprovalDialog` (`4`-character match code) to mint an atomic `0600` SHA-256-backed `nxl_` lease bound strictly to one `(project_id, session_id)` chat lane.
-3. **Scoped Capabilities & Sliding Windows**: Leases carry `read_only` or `read_handoff` scope, configurable max lifetimes (`1h`/`4h`/`8h`/`12h`), and sliding idle revisit windows (`15m`/`30m`/`1h`/`2h`, refreshed atomically on `touch=True` via `fcntl.flock` + `os.replace()`). `send_handoff_and_resume` requires `read_handoff` and never auto-mints leases, `scrub_nxl_tokens()` strips lease secrets from outputs and persisted handoffs, `lock_bridge` revokes only the active chat's lease, and **Lock All Leases** revokes all active leases and web sessions immediately.
+3. **Scoped Capabilities & Sliding Windows**: Leases carry `read_only` or `read_handoff` scope, configurable max lifetimes (`1h`/`4h`/`8h`/`12h`), and sliding idle revisit windows (`15m`/`30m`/`1h`/`2h`, refreshed atomically on `touch=True` via `fcntl.flock` + `os.replace()`). `send_handoff_and_resume` requires `read_handoff`, defaults to `allow_chained_publish=False` (stage-and-preview only without auto-push), and never auto-mints leases; `scrub_nxl_tokens()` strips lease secrets from outputs and persisted handoffs, `lock_bridge` revokes only the active chat's lease, and **Lock All Leases** revokes all active leases and web sessions immediately.
 
 ### Internal Workstation Doorway (`agy-praxis-mcp`) & `--stdio`
 
-- **Zero-Trust LAN Guard**: `tools_praxis.py` exposes `FastMCP("agy-praxis-mcp")` with `13` local tools (`polyglot_map`, `polyglot_search`, `polyglot_outline`, `praxis_handoff_inbox`, `praxis_claim_handoff`, `praxis_update_handoff`, `praxis_read_relay`, `praxis_mark_relay`, `praxis_post_relay`, `praxis_review_bundle`, `praxis_cloud_review`, `praxis_visual_audit`, `praxis_cloud_plan`). `BridgeCompatMiddleware._route_praxis_doorway()` rejects reverse-proxy headers, duplicate `Host`/`Origin` headers, non-LAN hosts or origins, and non-private client IPs with `403` before constant-time token verification.
+- **Zero-Trust LAN Guard**: `tools_praxis.py` exposes `FastMCP("agy-praxis-mcp")` with `13` local tools (`polyglot_map`, `polyglot_search`, `polyglot_outline`, `praxis_handoff_inbox`, `praxis_claim_handoff`, `praxis_update_handoff`, `3` cross-project notes bus tools, `praxis_review_bundle`, `praxis_cloud_review`, `praxis_visual_audit`, `praxis_cloud_plan`). `BridgeCompatMiddleware._route_praxis_doorway()` rejects reverse-proxy headers, duplicate `Host`/`Origin` headers, non-LAN hosts or origins, and non-private client IPs with `403` before constant-time token verification.
 - **Zero-Stdout `--stdio` Mode**: Passing `--stdio` (or `--stdio=true|1|yes`) invokes `_run_stdio_transport()` (`mcp.run(transport="stdio", show_banner=False)`), routing all startup diagnostics to `sys.stderr` so `stdout` carries strictly valid JSON-RPC frames.
 
 ---
@@ -192,7 +192,7 @@ To prevent weekly Partner capacity exhaustion during routine engineering passes,
 
 - **Google `20x` IDE Pool**: Routes reconnaissance, documentation, everyday coding, and Mode A checks through `Gemini 4 Carbon`, `Gemini 4 Neon`, and `Gemini 4 Hydrogen` with `0%` Partner quota consumption.
 - **Partner `1x` IDE Pool**: Reserves `Claude Opus 5.5` and `Claude Sonnet 5.5` for Strike-2 escalations, high-risk architecture verification, and Mode B security reviews.
-- **Gemini API Budget & `60s` Host Quota Poller**: `gemini_budget.py` tracks `$5` (`5h`) and `$20` (`7d`) tiers synchronized with Google Pool reset clocks for single-shot `praxis_cloud_review`, `praxis_visual_audit` (`< 4 KB`), and `praxis_cloud_plan` (`< 6 KB`). Meanwhile, the `:8098` `agy-quota-poller` records `live_quota_snapshot.json` and `quota_history_400d.json` so `Live Quota & Burndown` (`OK` / `LOW` / `Standby`, `70/30` trend-weighted `Expected` curves, `100% Standby` rollover) and effective-dated `model_catalog.json` + `cost_ledger.json` Price Book attribution remain aligned.
+- **Gemini API Budget, Additive USD Billing & `60s` Host Quota Poller**: `gemini_budget.py` tracks `$5` (`5h`) and `$20` (`7d`) tiers synchronized with Google Pool reset clocks for single-shot `praxis_cloud_review`, `praxis_visual_audit` (`< 4 KB`), `praxis_cloud_plan` (`< 6 KB`), and **Background API Run** jobs (`bg_api_runner.py`). Meanwhile, the `:8098` `agy-quota-poller` records `live_quota_snapshot.json` and `quota_history_400d.json` so `Live Quota & Burndown` (`OK` / `LOW` / `Standby`, `70/30` trend-weighted `Expected` curves, `100% Standby` rollover), `tier_billing.py` additive USD tier billing, and effective-dated `model_catalog.json` + `cost_ledger.json` Price Book attribution remain aligned.
 
 ---
 
@@ -204,7 +204,7 @@ Cloud MCP adapters impose a strict `20 KB` ceiling on JSON-RPC responses, counti
 | :--- | :--- | :--- | :--- |
 | **Header & `tools/list` Framing** | `src/agy_nexus/server.py` | `<= 12 KB` schema payload | `_prepare_post_scope_and_summary()` injects missing `Accept: application/json, text/event-stream` headers; `_compact_tools_list_body()` strips empty `_meta.fastmcp.tags` and redundant auto-generated `title` fields |
 | **Dual Wire Byte Guards** | `src/agy_nexus/hygiene.py` | `18,500 B` raw / `19,800 B` escaped | `within_wire_budget()` verifies both unescaped UTF-8 and `json.dumps()` escaped lengths to prevent outer JSON-RPC envelope overflow |
-| **Progressive Compaction** | `src/agy_nexus/hygiene.py` | `< 20 KB` wire target | `compact_payload_to_wire_budget()` trims secondary arrays, drift tuples `(20, 4) -> (3, 0)`, and diff tails while preserving primary status fields |
+| **Progressive Compaction & Delta Slices** | `src/agy_nexus/hygiene.py`, `delta_slices.py` | `< 20 KB` wire target | `compact_payload_to_wire_budget()` trims secondary arrays, drift tuples `(20, 4) -> (3, 0)`, and diff tails while `delta_slices.py` emits compact incremental session/diff slices |
 | **Header-Only Media Fast Path** | `src/agy_nexus/tools_media.py` | `< 2 ms` (`include_thumbnails=False`) | `read_image_dimensions_fast()` avoids image transcoding and emits signed `7`-day `/web/media/` and `/web/gallery/` links |
 | **Budgeted WebP Thumbnails** | `src/agy_nexus/tools_media.py` | `840px` max edge, `limit=2` | Lanczos downscaling + WebP quality ladder (`78 -> 22`) keeps inline `ImageContent` responses inside the `< 20 KB` wire cap |
 
@@ -217,12 +217,19 @@ Production code avoids both monolithic scripts and fragmented micro-files by enf
 | Layer | Location | Line Budget | Key Responsibilities |
 | :--- | :--- | :---: | :--- |
 | **Root Shim** | `ag_bridge.py` | `75` lines | Prepends `src/` to `sys.path`, re-exports `SESSION_STATE`, `mcp`, `praxis_mcp`, `BridgeCompatMiddleware`, and delegates `__main__` to `agy_nexus.server.main()` |
-| **Backend Core** | `src/agy_nexus/*.py` | `<= 500` lines/file | `nxl_` lease policy, WebAuthn Passkeys & IP-gated recovery, wire compaction, Polyglot index, telemetry, `quota_pacer_period.py`, Push, Cloud API tools |
-| **Host Companion** | `host_bridge/*.py` | `<= 405` lines/file | `:8098` Language Server discovery, `60s` quota poller, `CreateProject` Connect-RPC, `/agentapi`, CIDR + token guard |
-| **Overwatch Studio** | `web/` & `web/v9/` | `<= 500` lines/file | Layered CSS tokens (`@layer`, zero `!important`), ECharts pacers (`v9_burndown.js` + `v9_pacer_math.js`), Efficiency card, 4-tab WAI-ARIA Settings, Workspace, Relay |
+| **Backend Core** | `src/agy_nexus/*.py` | `<= 500` lines/file | `nxl_` lease policy, WebAuthn Passkeys & IP-gated recovery, wire compaction, Polyglot index, telemetry, `quota_pacer_period.py`, `bg_api_runner.py`, `delta_slices.py`, `tier_billing.py`, `image_pins.py`, `visual_matrix_checks.py`, Push, Cloud API tools |
+| **Host Companion** | `host_bridge/*.py` | `<= 405` lines/file | `:8098` Language Server discovery, `60s` quota poller, `CreateProject` Connect-RPC, `/health` (`capabilities: ["background_api_run"]`), `/agentapi`, CIDR + token guard |
+| **Overwatch Studio** | `web/` & `web/v9/` | `<= 500` lines/file | Layered CSS tokens (`@layer`, zero `!important`), two-tab `Analytics` & `Workspaces`, `Use in IDE`, ECharts pacers (`v9_burndown.js` + `v9_pacer_math.js`), `v9_analytics_state.js`, `v9_workspaces_state.js`, `v9_billing_math.js`, `v9_workspace_notes.js`, `v9_lightbox_pins.js`, 4-tab WAI-ARIA Settings |
 
 - **Multiplexed ASGI Lifespan & Thread Offloading (`src/agy_nexus/server.py`)**: `build_nexus_http_app()` mounts both `mcp` and `praxis_mcp` under `BridgeCompatMiddleware`, whose `_multiplex_lifespan()` coordinates both ASGI lifespans in lockstep. At startup, `_offload_sync_mcp_tools()` wraps synchronous `_tool_manager._tools` and `_local_provider._components` callables in `anyio.to_thread.run_sync(functools.partial(...))` so SQLite queries, git diffs, and Pillow transcoding never stall Uvicorn's event loop.
-- **Host Companion (`host_bridge/agy_host_bridge.py`, `host_bridge/project_manager.py`)**: On startup, `start_quota_poller_thread()` launches the idempotent `agy-quota-poller` daemon thread (`AGY_QUOTA_POLL_SECONDS`, default `60s`, clamped `15–3600s`). When containerized `ls_quota_probe.py` cannot reach host loopback Language Servers directly (`source="ls_direct"`), `_probe_host_bridge_quota()` invokes `POST /agentapi` (`{"action": "probe_quota"}`, `2.0s` timeout) on `:8098` with `Cache-Control: no-store`. Outbound alerts in `relay_bus.py`, `notifications_push.py` (RFC 8291 VAPID Web Push via `_PinnedPushAdapter`, HMAC-SHA256 webhooks), and `cloud_http.py` use DNS-pinned SSRF-hardened HTTPS that blocks private IPs, redirects, and plain HTTP.
+- **Host Companion (`host_bridge/agy_host_bridge.py`, `host_bridge/project_manager.py`)**: On startup, `start_quota_poller_thread()` launches the idempotent `agy-quota-poller` daemon thread (`AGY_QUOTA_POLL_SECONDS`, default `60s`, clamped `15–3600s`). `GET /health` advertises `capabilities: ["background_api_run"]` for `bg_api_runner.py` dispatch via `POST /agentapi` (`{"action": "background_api_run"}`). When containerized `ls_quota_probe.py` cannot reach host loopback Language Servers directly (`source="ls_direct"`), `_probe_host_bridge_quota()` invokes `POST /agentapi` (`{"action": "probe_quota"}`, `2.0s` timeout) on `:8098` with `Cache-Control: no-store`. Outbound alerts in the cross-project notes bus, `notifications_push.py` (RFC 8291 VAPID Web Push via `_PinnedPushAdapter`, HMAC-SHA256 webhooks), and `cloud_http.py` use DNS-pinned SSRF-hardened HTTPS that blocks private IPs, redirects, and plain HTTP.
+- **v5.0.0 Core & Split Studio Modules**:
+  - `src/agy_nexus/bg_api_runner.py`: Validates `:8098` `/health` (`capabilities: ["background_api_run"]`), `Gemini API Budget` headroom, and `allow_chained_publish=False` before dispatching **Background API Run** jobs (`POST /agentapi`).
+  - `src/agy_nexus/delta_slices.py`: Generates bounded incremental **Delta Slices** for session timelines and code diffs inside the `< 20 KB` wire budget.
+  - `src/agy_nexus/tier_billing.py`: Computes additive USD tier billing across IDE pools and metered API usage.
+  - `src/agy_nexus/image_pins.py`: Stores and validates optional-text **Image Pins** and batch upload annotations for Workspaces captures.
+  - `src/agy_nexus/visual_matrix_checks.py`: Executes deterministic headless DOM/layout contract assertions for the visual verification matrix.
+  - **Split Studio Modules (`web/v9/`)**: `v9_analytics_state.js`, `v9_workspaces_state.js`, `v9_billing_math.js`, `v9_workspace_notes.js`, and `v9_lightbox_pins.js` partition the two-tab **Analytics** & **Workspaces** state, additive USD billing calculations, **Project Notes & Handoffs** (`Use in IDE`), and optional-text lightbox **Image Pins** cleanly below the `500`-line target.
 
 ---
 
@@ -234,7 +241,7 @@ Production code avoids both monolithic scripts and fragmented micro-files by enf
 
 ---
 
-## Polyglot Semantic Code Index & Selective Relay
+## Polyglot Semantic Code Index & Cross-Project Notes Bus
 
 - **Bounded SHA-256 AST Index (`src/agy_nexus/polyglot_index.py`)**: Indexes up to `2,500` source files (`512 KB`/file ceiling) inside `0700`/`0600` storage filtered by `is_sensitive_filename()` with a `4.0s` filesystem debounce and `body_ast_hash` drift tracking. `polyglot_map`, `polyglot_search`, and `polyglot_outline` deliver compact `~14 KB`-scale AST outlines so subagents read only targeted symbol ranges instead of whole files.
-- **1:1:1 Chat Lanes & Selective Relay (`relay_bus.py`)**: Remote MCP `polyglot:search`, session trees, and `30`-day Selective Relay (`@gemini` escalations and cross-repo handoffs) are scoped to each leased chat's home project (`LEASE_SCOPE_MISMATCH` on cross-project reads) with per-project read receipts, `< 20 KB` payload caps, and automatic `nxl_` token scrubbing.
+- **1:1:1 Chat Lanes & Cross-Project Notes Bus**: Remote MCP `polyglot:search`, session trees, and `30`-day **Project Notes & Handoffs** (`@gemini` escalations and cross-repo handoffs via the Cross-Project Notes Bus) are scoped to each leased chat's home project (`LEASE_SCOPE_MISMATCH` on cross-project reads) with per-project read receipts, `< 20 KB` payload caps, and automatic `nxl_` token scrubbing.

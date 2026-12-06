@@ -6,6 +6,9 @@ from pathlib import Path
 from typing import Any
 from urllib.parse import parse_qsl, urlencode, urljoin, urlparse, urlsplit, urlunsplit
 
+from .visual_matrix_auth import DeadboltAuthError, authenticate_deadbolt_session, inject_deadbolt_cookies
+from .visual_matrix_checks import run_behavioral_dom_checks
+
 VIEWPORT_PRESETS: dict[str, tuple[int, int]] = {
     "390": (390, 844), "390px": (390, 844), "mobile": (390, 844),
     "860": (860, 1080), "860px": (860, 1080), "foldable": (860, 1080),
@@ -14,11 +17,9 @@ VIEWPORT_PRESETS: dict[str, tuple[int, int]] = {
 DEFAULT_PRESET, DEFAULT_THEMES = "390,860,1440", ("light", "dark")
 READY_CODES, CACHE_FILENAME, MAX_SUMMARY_BYTES = (200, 204, 301, 302, 401), ".visual_matrix_cache.json", 2048
 
-
 class BrowserNotFoundError(RuntimeError): """Raised when no supported Chrome/Chromium/Edge binary is found."""
 class CDPError(RuntimeError): """Raised on Chrome DevTools Protocol transport or command errors."""
 class ServerError(RuntimeError): """Raised when a managed preview server fails to start or become healthy."""
-
 
 def discover_browser_binary(browser_path: str | None = None) -> str:
     """Discover Chrome, Chromium, or Edge binary across Linux, macOS, and Windows."""
@@ -325,8 +326,6 @@ def load_spec(raw: str) -> dict[str, Any]:
         if not isinstance(e, dict) or not (e.get("url") or e.get("path") is not None): raise ValueError(f"Matrix entry needs 'url' or 'path': {e!r}")
     if spec.get("ignore_console_regex"): re.compile(str(spec["ignore_console_regex"]))
     return spec
-
-
 def compute_watch_sha(cwd: str, watch_paths: list[str], spec: dict[str, Any]) -> str:
     """Compute SHA-256 over watched files/directories and spec configuration."""
     h = hashlib.sha256()
@@ -338,9 +337,8 @@ def compute_watch_sha(cwd: str, watch_paths: list[str], spec: dict[str, Any]) ->
         elif p.is_dir():
             for ch in sorted(f for f in p.rglob("*") if f.is_file()): h.update(str(ch.relative_to(p)).encode("utf-8") + ch.read_bytes())
         else: h.update(b"<missing>")
-    h.update(json.dumps({k: spec.get(k) for k in ("base_url", "extra_headers", "ignore_console_regex", "theme_query_param", "paired", "server")}, sort_keys=True, default=str).encode("utf-8"))
+    h.update(json.dumps({**{k: spec.get(k) for k in ("base_url", "extra_headers", "ignore_console_regex", "theme_query_param", "paired", "server")}, "deadbolt_auth": bool(spec.get("deadbolt_auth"))}, sort_keys=True, default=str).encode("utf-8"))
     return h.hexdigest()
-
 
 def _run_actions(cdp: CDPClient, actions: list[dict[str, Any]], vp_label: str) -> list[dict[str, Any]]:
     """Execute declarative actions: localStorage, click, wait_selector, wait_ms, eval."""
@@ -415,6 +413,7 @@ def _render_case(cdp: CDPClient, case: dict[str, Any], spec: dict[str, Any]) -> 
     if int(audit.get("sw", 0)) > int(audit.get("iw", 0)) + max_ov: failures.append({"check": "horizontal_overflow", "viewport": vp_label, "measured": f"{audit.get('sw')}>{audit.get('iw')}+{max_ov}"})
     failures.extend({"check": "broken_image", "viewport": vp_label, "measured": str(src)[:100]} for src in (audit.get("broken") or [])[:5])
     shot = cdp.call("Page.captureScreenshot", {"format": "png", "fromSurface": True})
+    failures.extend(run_behavioral_dom_checks(cdp, entry, vp_label))
     rx_raw = entry.get("ignore_console_regex") or spec.get("ignore_console_regex")
     failures.extend(cdp.drain_errors(re.compile(str(rx_raw)) if rx_raw else None))
     return {"ok": not failures, "failures": failures, "png": base64.b64decode(shot["data"])}
@@ -468,16 +467,20 @@ def run_visual_matrix(
         cmd, h_url, s_to = server_cmd or srv.get("cmd", ""), health_url or srv.get("health_url", ""), float(server_timeout or srv.get("timeout", 20.0))
         try:
             binary = discover_browser_binary(browser_path)
-            with (ManagedServer(cmd, h_url, s_to, cwd) if cmd else contextlib.nullcontext()), HeadlessBrowser(binary) as cdp:
-                for c in pending:
-                    res = _render_case(cdp, c, spec)
-                    c["result"], rendered_count = res, rendered_count + 1
-                    if res.get("png") is not None:
-                        (out_p / c["fname"]).write_bytes(res["png"])
-                        if res["ok"] and not no_cache:
-                            _atomic_write_bytes(cache_root / f"{c['fp']}.png", res["png"], cache_root)
-                            cache_db[c["fp"]] = {"status": "PASS", "png_sha256": hashlib.sha256(res["png"]).hexdigest()}
-        except (BrowserNotFoundError, CDPError, ServerError, OSError, ValueError) as exc: error_msg = str(exc).splitlines()[0][:180]
+            auth_base = base or f"{urlsplit(pending[0]['url']).scheme}://{urlsplit(pending[0]['url']).netloc}"
+            with (ManagedServer(cmd, h_url, s_to, cwd) if cmd else contextlib.nullcontext()):
+                auth_cookies = authenticate_deadbolt_session(auth_base) if bool(spec.get("deadbolt_auth")) else []
+                with HeadlessBrowser(binary) as cdp:
+                    if auth_cookies: inject_deadbolt_cookies(cdp, auth_cookies)
+                    for c in pending:
+                        res = _render_case(cdp, c, spec)
+                        c["result"], rendered_count = res, rendered_count + 1
+                        if res.get("png") is not None:
+                            (out_p / c["fname"]).write_bytes(res["png"])
+                            if res["ok"] and not no_cache:
+                                _atomic_write_bytes(cache_root / f"{c['fp']}.png", res["png"], cache_root)
+                                cache_db[c["fp"]] = {"status": "PASS", "png_sha256": hashlib.sha256(res["png"]).hexdigest()}
+        except (BrowserNotFoundError, CDPError, DeadboltAuthError, ServerError, OSError, ValueError) as exc: error_msg = str(exc).splitlines()[0][:180]
     if rendered_count and not no_cache:
         _atomic_write_bytes(cache_file, json.dumps(cache_db, sort_keys=True, separators=(",", ":")).encode("utf-8"), cache_root)
     paired_files: list[str] = []

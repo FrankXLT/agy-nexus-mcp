@@ -401,8 +401,8 @@ def test_modular_line_count_and_web_index_parity() -> None:
         "src/agy_nexus/handoff_templates.py", "src/agy_nexus/target_resolver.py",
         "scripts/build_github_showcase.py", "scripts/export_depersonalized_showcase.py",
         "web/demo_snapshot.js", "web/sw.js", "web/v9/v9_app.js", "web/v9/v9_demo_docs.js",
-        "web/v9/v9_shell.css", "web/v9/v9_state.js", "web/v9/v9_relay.css", "web/v9/v9_relay.js",
-        "web/v9/v9_relay_helpers.js",
+        "web/v9/v9_shell.css", "web/v9/v9_state.js", "web/v9/v9_workspace_notes.css",
+        "web/v9/v9_workspace_notes.js", "web/v9/v9_lightbox_pins.js",
         "tests/test_relay_room_and_lane_guard.py", "tests/test_praxis_relay_and_guards.py",
     ]
     for rel in feature_files:

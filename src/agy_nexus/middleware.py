@@ -19,6 +19,7 @@ import urllib.parse
 import anyio
 
 from agy_nexus import __version__
+from agy_nexus.api_digest import start_digest_scheduler, stop_digest_scheduler
 import agy_nexus.config as cfg
 from agy_nexus.media import record_verified_public_origin
 from agy_nexus.stats import record_wire_telemetry
@@ -99,6 +100,7 @@ async def _multiplex_lifespan(app_a: Any, app_b: Any, scope: dict[str, Any], rec
                 tg.cancel_scope.cancel()
                 return
             await send({"type": "lifespan.startup.complete"})
+            start_digest_scheduler()
 
             msg_shut = await receive()
             if msg_shut.get("type") != "lifespan.shutdown":
@@ -115,8 +117,22 @@ async def _multiplex_lifespan(app_a: Any, app_b: Any, scope: dict[str, Any], rec
             else:
                 await send({"type": "lifespan.shutdown.complete"})
     finally:
+        stop_digest_scheduler()
         for stream in (in_a_w, in_b_w, out_a_w, out_b_w, in_a_r, in_b_r, out_a_r, out_b_r):
             await stream.aclose()
+
+
+async def _single_lifespan(app: Any, scope: dict[str, Any], receive: Any, send: Any) -> None:
+    """Run single-app ASGI lifespan while managing the background digest scheduler."""
+    async def wrapped_send(msg: dict[str, Any]) -> None:
+        await send(msg)
+        if msg.get("type") == "lifespan.startup.complete":
+            start_digest_scheduler()
+
+    try:
+        await app(scope, receive, wrapped_send)
+    finally:
+        stop_digest_scheduler()
 
 
 class BridgeCompatMiddleware:
@@ -261,7 +277,7 @@ class BridgeCompatMiddleware:
 
     @classmethod
     def _compact_tools_list_body(cls, raw_body: bytes) -> bytes:
-        """Strip empty FastMCP _meta.fastmcp.tags and auto-generated title fields on tools/list responses."""
+        """Strip empty FastMCP _meta.fastmcp.tags, title fields, and top-level additionalProperties on tools/list."""
         try:
             doc = json.loads(raw_body.decode("utf-8"))
         except Exception:
@@ -282,8 +298,12 @@ class BridgeCompatMiddleware:
                 t.pop("title", None)
                 changed = True
             inp_schema = t.get("inputSchema")
-            if isinstance(inp_schema, dict) and cls._strip_schema_titles(inp_schema):
-                changed = True
+            if isinstance(inp_schema, dict):
+                if cls._strip_schema_titles(inp_schema):
+                    changed = True
+                if inp_schema.get("additionalProperties") is False:
+                    inp_schema.pop("additionalProperties", None)
+                    changed = True
         if not changed:
             return raw_body
         return json.dumps(doc, separators=(",", ":"), ensure_ascii=False).encode("utf-8")
@@ -414,8 +434,8 @@ class BridgeCompatMiddleware:
 
     async def __call__(self, scope: dict[str, Any], receive: Any, send: Any) -> None:
         scope_type = scope.get("type")
-        if scope_type == "lifespan" and self.praxis_app is not None:
-            await _multiplex_lifespan(self.app, self.praxis_app, scope, receive, send)
+        if scope_type == "lifespan":
+            await (_multiplex_lifespan(self.app, self.praxis_app, scope, receive, send) if self.praxis_app is not None else _single_lifespan(self.app, scope, receive, send))
             return
         if scope_type != "http":
             await self.app(scope, receive, send)

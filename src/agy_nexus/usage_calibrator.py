@@ -1,10 +1,10 @@
 #!/usr/bin/env python3
-"""agy_nexus.usage_calibrator — Rate Comparison, Clean-Seam Fleet Metrics, Quota Calibration & Alerts."""
+"""agy_nexus.usage_calibrator — Rate Comparison, Fleet Session Metrics, Quota Calibration & Alerts."""
 from __future__ import annotations
 
 from contextlib import contextmanager
 from datetime import date, datetime, timezone
-import fcntl, inspect, json, math, re, statistics, threading, time
+import fcntl, inspect, json, math, re, threading, time
 from pathlib import Path
 from typing import Any, Callable, Iterator
 
@@ -19,7 +19,7 @@ from agy_nexus.relay_schema import MAX_PROSE_CHARS, MAX_SUMMARY_CHARS
 import agy_nexus.relay_store as relay_store
 from agy_nexus.stats_aggregator import load_agent_role_specs
 
-CLEAN_SEAM_STEPS, MAX_CALIBRATION_SAMPLES, MAX_STATE_BYTES = 320, 64, 262_144
+MAX_CALIBRATION_SAMPLES, MAX_STATE_BYTES = 64, 262_144
 CALIBRATOR_FILENAME, CALIBRATOR_STATE_FILENAME = "quota_calibrator.json", "calibrator_state.json"
 _RELAY_CFG_LOCK = threading.Lock()
 _PROSE_EXT_RE = re.compile(r"(?<![0-9])\.[A-Za-z][A-Za-z0-9]{0,15}\b|\.[0-9]*[A-Za-z][A-Za-z0-9]{0,15}\b")
@@ -181,25 +181,23 @@ def compute_fleet_session_averages(
     session_rows: Any, *, total_steps: int | None = None, total_tokens: int | None = None,
     rework_summary: dict[str, Any] | None = None, agg: dict[str, Any] | None = None, stats_bundle: dict[str, Any] | None = None,
 ) -> dict[str, Any]:
-    """Compute fleet per-session averages, 320-step clean-seam utilization, and optional rework metrics."""
+    """Compute fleet per-session averages and optional rework metrics."""
     rows = [r for r in (session_rows or []) if isinstance(r, dict)]
     rw = _extract_rework_summary(rows, rework_summary, agg, stats_bundle)
     if not (cnt := len(rows)):
-        out = {"sessions_count": 0, "total_steps": max(0, _si(total_steps)), "total_tokens": max(0, _si(total_tokens)), "total_touched_files": 0, "total_diff_lines": 0, "avg_steps": 0.0, "avg_tokens": 0.0, "avg_touched_files": 0.0, "avg_diff_lines": 0.0, "clean_seam_steps": CLEAN_SEAM_STEPS, "clean_seam_pct": 0.0, "over_seam_sessions": 0}
+        out = {"sessions_count": 0, "total_steps": max(0, _si(total_steps)), "total_tokens": max(0, _si(total_tokens)), "total_touched_files": 0, "total_diff_lines": 0, "avg_steps": 0.0, "avg_tokens": 0.0, "avg_touched_files": 0.0, "avg_diff_lines": 0.0}
         return {**out, **rw, "rework_summary": dict(rw)} if rw is not None else out
-    steps_list, sum_tok, sum_files, sum_diff = [], 0, 0, 0
+    sum_steps, sum_tok, sum_files, sum_diff = 0, 0, 0, 0
     for r in rows:
-        steps_list.append(max(0, _si(next((r.get(k) for k in ("steps", "step_count", "window_steps", "total_steps") if r.get(k) is not None), 0))))
+        sum_steps += max(0, _si(next((r.get(k) for k in ("steps", "step_count", "window_steps", "total_steps") if r.get(k) is not None), 0)))
         sum_tok += max(0, _si(next((r.get(k) for k in ("tokens", "window_tokens", "total_tokens", "est_tokens") if r.get(k) is not None), 0)))
         tf = next((r.get(k) for k in ("touched_files_count", "touched_files", "files_touched") if r.get(k) is not None), 0)
         sum_files += len(tf) if isinstance(tf, (list, tuple, set)) else max(0, _si(tf))
         sum_diff += max(0, _si(next((r.get(k) for k in ("diff_lines", "approx_diff_lines", "edit_diff_lines") if r.get(k) is not None), 0)))
-    eff_st, eff_tk = (max(0, _si(total_steps)) if total_steps is not None else sum(steps_list)), (max(0, _si(total_tokens)) if total_tokens is not None else sum_tok)
-    avg_st = round(eff_st / cnt, 1)
+    eff_st, eff_tk = (max(0, _si(total_steps)) if total_steps is not None else sum_steps), (max(0, _si(total_tokens)) if total_tokens is not None else sum_tok)
     out = {
         "sessions_count": cnt, "total_steps": eff_st, "total_tokens": eff_tk, "total_touched_files": sum_files, "total_diff_lines": sum_diff,
-        "avg_steps": avg_st, "avg_tokens": round(eff_tk / cnt, 1), "avg_touched_files": round(sum_files / cnt, 1), "avg_diff_lines": round(sum_diff / cnt, 1),
-        "clean_seam_steps": CLEAN_SEAM_STEPS, "clean_seam_pct": round((avg_st / float(CLEAN_SEAM_STEPS)) * 100.0, 1), "over_seam_sessions": sum(1 for s in steps_list if s > CLEAN_SEAM_STEPS),
+        "avg_steps": round(eff_st / cnt, 1), "avg_tokens": round(eff_tk / cnt, 1), "avg_touched_files": round(sum_files / cnt, 1), "avg_diff_lines": round(sum_diff / cnt, 1),
     }
     return {**out, **rw, "rework_summary": dict(rw)} if rw is not None else out
 
@@ -240,21 +238,18 @@ def _mask_obs(pts: list[dict[str, Any]], max_h: float, max_pct: float, win_h: fl
 
 def _record_burn_delta(
     win_doc: dict[str, Any], samples: list[dict[str, Any]], obs_list: list[dict[str, Any]], baseline: dict[str, Any],
-    obs_pt: dict[str, Any], new_base: dict[str, Any], prev_rem: float, curr_rem: float, cum_steps: int, cum_tokens: int, sess_cnt: int, avg_steps: float,
+    obs_pt: dict[str, Any], new_base: dict[str, Any], prev_rem: float, curr_rem: float, cum_steps: int, cum_tokens: int, sess_cnt: int,
 ) -> tuple[list[dict[str, Any]], list[dict[str, Any]]]:
     burn, steps_d, sess_d = prev_rem - curr_rem, max(0, cum_steps - _si(baseline.get("cumulative_steps"))), max(0, sess_cnt - _si(baseline.get("session_count")))
-    c_eq = max(0.05, steps_d / max(1.0, min(float(avg_steps or CLEAN_SEAM_STEPS), float(CLEAN_SEAM_STEPS)))) if steps_d > 0 else (max(0.05, float(sess_d)) if sess_d > 0 else 0.05)
-    rate = burn / c_eq
-    samples = (samples + [{**obs_pt, "burn_pct": round(burn, 3), "steps_delta": steps_d, "tokens_delta": max(0, cum_tokens - _si(baseline.get("cumulative_tokens"))), "session_delta": sess_d, "clean_session_equivalents": round(c_eq, 4), "pct_per_clean_session": round(rate, 6)}])[-MAX_CALIBRATION_SAMPLES:]
+    burn_r = round(burn, 3)
+    samples = (samples + [{**obs_pt, "burn_pct": burn_r, "steps_delta": steps_d, "tokens_delta": max(0, cum_tokens - _si(baseline.get("cumulative_tokens"))), "session_delta": sess_d}])[-MAX_CALIBRATION_SAMPLES:]
     win_doc["samples"], win_doc["baseline"] = samples, {**new_base, "opened_by_early_refill": bool(baseline.get("opened_by_early_refill", False))}
     win_doc["cycle_delta_used"] = round((_sf(win_doc.get("cycle_delta_used"), 0.0) or 0.0) + burn, 4)
-    ewma = rate if (prev_ew := _sf(win_doc.get("ewma_pct_per_clean_session"), None)) is None else (0.35 * rate + 0.65 * prev_ew)
-    med = statistics.median(mv) if (mv := [float(v) for s in samples[-24:] if (v := _sf(s.get("pct_per_clean_session"), None)) is not None and v > 0]) else rate
-    win_doc["ewma_pct_per_clean_session"], win_doc["median_pct_per_clean_session"], win_doc["pct_per_clean_session"] = round(ewma, 6), round(med, 6), round(0.5 * med + 0.5 * ewma, 6)
+    win_doc["last_delta_pct"] = burn_r
     return samples, obs_list + [obs_pt]
 
 def _update_window_calibration(
-    win_doc: dict[str, Any], cur: dict[str, Any], *, cum_steps: int, cum_tokens: int, sess_cnt: int, avg_steps: float, now_ep: float, record_snapshot: bool, win_key: str = "5h",
+    win_doc: dict[str, Any], cur: dict[str, Any], *, cum_steps: int, cum_tokens: int, sess_cnt: int, now_ep: float, record_snapshot: bool, win_key: str = "5h",
 ) -> tuple[dict[str, Any], bool, bool]:
     curr_rem, samples = cur["remaining_pct"], [s for s in (win_doc.get("samples") or []) if isinstance(s, dict)]
     obs_list = [o for o in (win_doc.get("observations") or []) if isinstance(o, dict)]
@@ -265,7 +260,7 @@ def _update_window_calibration(
         new_base = {**obs_pt, "cumulative_steps": cum_steps, "cumulative_tokens": cum_tokens, "session_count": sess_cnt, "recorded_epoch": obs_pt["ts"], "standby": cur["standby"]}
         prev_rem = _sf(baseline.get("remaining_pct"), None) if baseline is not None else None
         if prev_rem is None:
-            win_doc["baseline"], obs_list, win_doc["cycle_delta_used"], win_doc["early_refill"] = new_base, ([] if cur["standby"] else [obs_pt]), 0.0, False
+            win_doc["baseline"], obs_list, win_doc["cycle_delta_used"], win_doc["early_refill"], win_doc["last_delta_pct"] = new_base, ([] if cur["standby"] else [obs_pt]), 0.0, False, None
         else:
             bnd = detect_bucket_boundary(baseline, curr_rem, cur["reset_epoch"], curr_has_reset=cur["has_active_reset"], now_ts=now_ep)
             steps_reg = cum_steps < _si(baseline.get("cumulative_steps"))
@@ -276,32 +271,35 @@ def _update_window_calibration(
                     win_doc["closed_cycles"] = (list(win_doc.get("closed_cycles") or []) + [{**baseline, "closed_ts": round(now_ep, 3), "closed_reason": reason, "early_refill": is_early, "closed_elapsed_hours": el_h, "closed_elapsed_pct": el_pct}])[-MAX_CALIBRATION_SAMPLES:]
                     res_d = True
                 win_doc["baseline"], obs_list, win_doc["cycle_delta_used"], win_doc["early_refill"] = {**new_base, "opened_by_early_refill": is_early}, ([] if cur["standby"] else [obs_pt]), 0.0, is_early
-                if is_early: win_doc["ewma_pct_per_clean_session"] = win_doc["median_pct_per_clean_session"] = win_doc["pct_per_clean_session"] = None
+                if is_early:
+                    win_doc["last_delta_pct"] = None
             elif prev_rem > curr_rem:
-                samples, obs_list = _record_burn_delta(win_doc, samples, obs_list, baseline, obs_pt, new_base, prev_rem, curr_rem, cum_steps, cum_tokens, sess_cnt, avg_steps); rec_d = True
+                samples, obs_list = _record_burn_delta(win_doc, samples, obs_list, baseline, obs_pt, new_base, prev_rem, curr_rem, cum_steps, cum_tokens, sess_cnt); rec_d = True
             elif not obs_list or abs(curr_rem - (_sf(obs_list[-1].get("remaining_pct"), curr_rem) or curr_rem)) >= 0.1 or abs(el_pct - (_sf(obs_list[-1].get("elapsed_pct"), el_pct) or el_pct)) >= 0.5 or abs(now_ep - (_sf(obs_list[-1].get("ts"), 0.0) or 0.0)) >= 300.0:
                 obs_list = obs_list + [obs_pt]
         obs_list = [] if cur["standby"] else _mask_obs(obs_list, el_h, el_pct, win_h)[-MAX_CALIBRATION_SAMPLES:]
         win_doc["observations"] = obs_list
 
     obs_masked = [] if cur["standby"] else _mask_obs(obs_list, el_h, el_pct, win_h)
-    obs_cnt, pct_rate, stored_delta = len(obs_masked), _sf(win_doc.get("pct_per_clean_session"), None), _sf(win_doc.get("cycle_delta_used"), None)
+    obs_cnt, stored_delta = len(obs_masked), _sf(win_doc.get("cycle_delta_used"), None)
     delta_used = stored_delta if stored_delta is not None else (max(0.0, (_sf(obs_masked[0].get("remaining_pct"), curr_rem) or curr_rem) - curr_rem) if (obs_masked and curr_rem is not None) else 0.0)
     if stored_delta is None and delta_used <= 0 and len(samples) >= 1 and obs_cnt >= 2 and not win_doc.get("early_refill"):
         delta_used = sum(_sf(s.get("burn_pct"), 0.0) or 0.0 for s in samples)
     pace = round(max(0.0, r0 - r1) / ((t1 - t0) / 86400.0), 2) if (not cur["standby"] and obs_cnt >= 2 and delta_used > 0.0 and None not in (t0 := _sf(obs_masked[0].get("ts"), None), t1 := _sf(obs_masked[-1].get("ts"), None), r0 := _sf(obs_masked[0].get("remaining_pct"), None), r1 := _sf(obs_masked[-1].get("remaining_pct"), None)) and t1 > t0) else None
-    if curr_rem is None: status, c_state, proj_left = "UNINITIALIZED", "UNINITIALIZED", None
-    elif cur["standby"]: status, c_state, proj_left = "STANDBY", "STANDBY", None
-    elif obs_cnt >= 2 and delta_used > 0.0 and len(samples) >= 1 and pct_rate is not None and pct_rate > 0: status, c_state, proj_left = "CALIBRATED", "ACTIVE", max(0, int(math.floor(curr_rem / pct_rate)))
-    elif len(samples) == 0 and obs_cnt == 1 and not win_doc.get("early_refill") and not res_d: status, c_state, proj_left = "AWAITING_DELTA", "COLD_START", None
-    else: status, c_state, proj_left = "COLD_START", "COLD_START", None
+    if curr_rem is None: status, c_state = "UNINITIALIZED", "UNINITIALIZED"
+    elif cur["standby"]: status, c_state = "STANDBY", "STANDBY"
+    elif obs_cnt >= 2 and delta_used > 0.0 and len(samples) >= 1: status, c_state = "CALIBRATED", "ACTIVE"
+    elif len(samples) == 0 and obs_cnt == 1 and not win_doc.get("early_refill") and not res_d: status, c_state = "AWAITING_DELTA", "COLD_START"
+    else: status, c_state = "COLD_START", "COLD_START"
+    last_delta = _sf(win_doc.get("last_delta_pct"), None)
+    if last_delta is None and delta_used > 0.0 and samples:
+        last_delta = _sf(samples[-1].get("burn_pct"), None)
     return {
         "remaining_pct": round(curr_rem, 1) if curr_rem is not None else None, "used_pct": round(cur["used_pct"], 1) if cur["used_pct"] is not None else None,
         "elapsed_hours": round(cur["elapsed_hours"], 3), "elapsed_pct": el_pct, "reset_time": cur["reset_time"] or None,
         "calibration_status": status, "cycle_state": c_state, "standby": cur["standby"], "cold_start": c_state == "COLD_START",
-        "early_refill": bool(win_doc.get("early_refill", False)), "samples": len(samples), "cycle_samples": obs_cnt,
-        "pct_per_clean_session": pct_rate, "median_pct_per_clean_session": _sf(win_doc.get("median_pct_per_clean_session"), None),
-        "ewma_pct_per_clean_session": _sf(win_doc.get("ewma_pct_per_clean_session"), None), "active_pace_pct_per_day": pace, "projected_clean_sessions_left": proj_left,
+        "early_refill": bool(win_doc.get("early_refill", False)), "samples": len(samples), "delta_count": len(samples), "cycle_samples": obs_cnt,
+        "last_delta_pct": round(last_delta, 3) if last_delta is not None else None, "active_pace_pct_per_day": pace,
     }, rec_d, res_d
 
 def load_calibrator_store(data_dir: Path | str | None) -> dict[str, Any] | None:
@@ -320,19 +318,19 @@ def merge_calibrator_burndown(snapshot: dict[str, Any] | None, data_dir: Path | 
 
 def record_and_project_quota_deltas(
     data_dir: Path | str | None, quota_and_pools: dict[str, Any] | None, *, cumulative_steps: int, cumulative_tokens: int,
-    session_count: int, avg_steps_per_session: float | None, now_ts: float | None = None, record_snapshot: bool = True,
+    session_count: int, avg_steps_per_session: float | None = None, now_ts: float | None = None, record_snapshot: bool = True,
 ) -> dict[str, Any]:
-    """Record positive same-window LS quota burn deltas and project remaining clean sessions."""
+    """Record positive same-window LS quota burn deltas and report quota delta telemetry."""
     eff_now = n_ts if (n_ts := _sf(now_ts, None)) is not None else time.time()
     now_iso, win_inputs = datetime.fromtimestamp(eff_now, tz=timezone.utc).isoformat().replace("+00:00", "Z"), _extract_all_windows(quota_and_pools, now_ep=eff_now)
-    eff_avg = avg_f if (avg_f := _sf(avg_steps_per_session, None)) is not None and avg_f > 0 else float(CLEAN_SEAM_STEPS)
+    eff_avg = avg_f if (avg_f := _sf(avg_steps_per_session, None)) is not None and avg_f > 0 else 0.0
     cum_st, cum_tk, sess_cnt = max(0, _si(cumulative_steps)), max(0, _si(cumulative_tokens)), max(0, _si(session_count))
     cal_path = Path(data_dir).expanduser() / CALIBRATOR_FILENAME if data_dir else None
 
     def _run_doc(doc: dict[str, Any]) -> tuple[dict[str, dict[str, Any]], int, int]:
         doc_wins, out_wins, d_cnt, r_cnt = doc.setdefault("windows", {}), {}, 0, 0
         for w_key, pk, _ in _WINDOW_SOURCES:
-            proj, rec_d, res_d = _update_window_calibration(doc_wins.setdefault(w_key, {"samples": []}), win_inputs[w_key], cum_steps=cum_st, cum_tokens=cum_tk, sess_cnt=sess_cnt, avg_steps=eff_avg, now_ep=eff_now, record_snapshot=record_snapshot, win_key=w_key)
+            proj, rec_d, res_d = _update_window_calibration(doc_wins.setdefault(w_key, {"samples": []}), win_inputs[w_key], cum_steps=cum_st, cum_tokens=cum_tk, sess_cnt=sess_cnt, now_ep=eff_now, record_snapshot=record_snapshot, win_key=w_key)
             proj["pool"], proj["window"] = pk, ("weekly" if "weekly" in w_key else "5h")
             out_wins[w_key], d_cnt, r_cnt = proj, d_cnt + int(rec_d), r_cnt + int(res_d)
         doc["schema_version"], doc["updated_at"], doc["updated_epoch"] = 1, now_iso, round(eff_now, 3)
@@ -349,7 +347,8 @@ def record_and_project_quota_deltas(
         out_wins, d_cnt, r_cnt = _run_doc({"schema_version": 1, "windows": {}})
     sts = {w["calibration_status"] for w in out_wins.values()}
     top_st = next((s for s in ("CALIBRATED", "AWAITING_DELTA", "COLD_START", "STANDBY") if s in sts), "UNINITIALIZED")
-    return {"schema_version": 1, "calibration_status": top_st, "clean_seam_steps": CLEAN_SEAM_STEPS, "avg_steps_per_session": round(eff_avg, 1), "recorded_at": now_iso, "deltas_recorded": d_cnt, "resets_detected": r_cnt, "windows": out_wins}
+    tot_deltas = sum(int(w.get("delta_count") or 0) for w in out_wins.values())
+    return {"schema_version": 1, "calibration_status": top_st, "avg_steps_per_session": round(eff_avg, 1), "recorded_at": now_iso, "deltas_recorded": d_cnt, "delta_count": tot_deltas, "resets_detected": r_cnt, "windows": out_wins}
 
 def _load_active_agent_targets(config_dir: Path | str | None, agent_specs: Any) -> dict[str, list[str]]:
     def _parse_tgt(raw_t: Any, stem: str) -> list[str]:
@@ -363,44 +362,63 @@ def _load_active_agent_targets(config_dir: Path | str | None, agent_specs: Any) 
         ag_dir, items = Path(config_dir).expanduser() / "agents", []
         for md in (sorted(ag_dir.glob("*.md")) if ag_dir.is_dir() else []):
             if md.name.lower() != "readme.md":
-                try:
-                    fm, _ = parse_markdown_frontmatter(md.read_text(encoding="utf-8", errors="replace"))
-                    items.append((str(fm.get("name") or md.stem).strip().lower(), {"intended_model_keys": _parse_tgt(fm.get("targetModel"), md.stem)}))
+                try: fm, _ = parse_markdown_frontmatter(md.read_text(encoding="utf-8", errors="replace")); items.append((str(fm.get("name") or md.stem).strip().lower(), {"intended_model_keys": _parse_tgt(fm.get("targetModel"), md.stem)}))
                 except OSError: pass
     seen: set[str] = set()
     for role_name, spec in items:
         if (r_clean := str(role_name or "").strip().lower()) and r_clean not in seen:
             seen.add(r_clean)
-            for mk in dict.fromkeys(list(spec.get("intended_model_keys") or []) or _parse_tgt(spec.get("targetModel"), r_clean)):
-                by_model.setdefault(mk, []).append(r_clean)
+            for mk in dict.fromkeys(list(spec.get("intended_model_keys") or []) or _parse_tgt(spec.get("targetModel"), r_clean)): by_model.setdefault(mk, []).append(r_clean)
     return {k: sorted(v) for k, v in by_model.items()}
 
 def _check_shift_partner_alert(quota_and_pools: dict[str, Any] | None, today_d: date) -> dict[str, Any] | None:
     wins = _extract_all_windows(quota_and_pools)
     gw, pw = wins["google.weekly"], wins["partner.weekly"]
     g_rem, g_used, p_rem = gw["remaining_pct"], gw["used_pct"], pw["remaining_pct"]
-    if None in (g_rem, g_used, p_rem) or not (((runway := (100.0 - g_used) / max(100.0 - gw["elapsed_pct"], 1.0)) < 0.70 or g_rem < 35.0) and p_rem >= 50.0):
-        return None
+    if None in (g_rem, g_used, p_rem) or not (((runway := (100.0 - g_used) / max(100.0 - gw["elapsed_pct"], 1.0)) < 0.70 or g_rem < 35.0) and p_rem >= 50.0): return None
     rt_tag = gw["reset_time"][:10] if gw["reset_time"] else (datetime.fromtimestamp(gw["reset_epoch"], tz=timezone.utc).date().isoformat() if gw["reset_epoch"] is not None else today_d.isoformat())
-    return {
-        "code": "SHIFT_PARTNER", "severity": "HIGH" if (g_rem < 15.0 or runway < 0.45) else "WARNING",
-        "title": "Shift workload toward Partner pool", "summary": f"Google weekly {g_rem:.0f}% left vs Partner {p_rem:.0f}% — shift tasks"[:MAX_SUMMARY_CHARS],
-        "recommended_action": f"Google weekly remaining is {g_rem:.1f}% with runway ratio {runway:.2f} while Partner weekly remaining is {p_rem:.1f}%. Route eligible work to Claude Sonnet.",
-        "affected_models": [mk for mk, sp in get_model_specs_map().items() if str(sp.get("pool_key")) == "google"],
-        "replacements": ["claude_sonnet_5_5", "claude_opus_5_5"], "runway_ratio": round(runway, 3), "cycle_key": f"google_wk:{rt_tag}",
-    }
+    return {"code": "SHIFT_PARTNER", "severity": "HIGH" if (g_rem < 15.0 or runway < 0.45) else "WARNING", "title": "Shift workload toward Partner pool", "summary": f"Google weekly {g_rem:.0f}% left vs Partner {p_rem:.0f}% — shift tasks"[:MAX_SUMMARY_CHARS], "recommended_action": f"Google weekly remaining is {g_rem:.1f}% with runway ratio {runway:.2f} while Partner weekly remaining is {p_rem:.1f}%. Route eligible work to Claude Sonnet.", "affected_models": [mk for mk, sp in get_model_specs_map().items() if str(sp.get("pool_key")) == "google"], "replacements": ["claude_sonnet_5_5", "claude_opus_5_5"], "runway_ratio": round(runway, 3), "cycle_key": f"google_wk:{rt_tag}"}
 
-def _check_model_sunset_alerts(*, today_d: date, agent_targets: dict[str, list[str]], ls_configs: list[dict[str, Any]] | None, model_usage_vs_target: Any) -> list[dict[str, Any]]:
+def _extract_post_sunset_usage_models(model_usage_vs_target: Any, daily_records: Any, today_d: date) -> set[str]:
+    """Resolve sunset-scheduled model keys with active usage (or post-effective-date usage once retired)."""
+    canonical, row_has_tot, row_has_cnt, row_ps_calls, row_last_dt = set(get_canonical_model_keys()), set(), set(), {}, {}
+    for r in (model_usage_vs_target if isinstance(model_usage_vs_target, list) else ()):
+        if not isinstance(r, dict) or (mk := str(r.get("model_key") or "").strip().lower()) not in canonical: continue
+        if any(r.get(k) is not None for k in ("actual_calls", "steps", "est_tokens", "tokens")): row_has_cnt.add(mk)
+        if _si(r.get("actual_calls") if r.get("actual_calls") is not None else r.get("steps")) > 0 or _si(r.get("est_tokens") if r.get("est_tokens") is not None else r.get("tokens")) > 0: row_has_tot.add(mk)
+        if r.get("post_sunset_calls") is not None: row_ps_calls[mk] = row_ps_calls.get(mk, 0) + _si(r.get("post_sunset_calls"))
+        if (ld := str(r.get("last_call_date") or r.get("last_used_date") or "").strip()[:10]) and ld > row_last_dt.get(mk, ""): row_last_dt[mk] = ld
+    daily_hits: dict[str, list[str]] = {}
+    def _add_daily(d_raw: Any, mk_raw: Any, mv: Any) -> None:
+        if len(d_s := str(d_raw or "").strip()[:10]) != 10 or d_s[4] != "-": return
+        mk_s = str(mk_raw or "").strip().lower()
+        if (mk := mk_s if mk_s in canonical else classify_model_key(mk_s)) not in canonical: return
+        if (_si(next((mv.get(fk) for fk in ("actual_calls", "calls", "steps", "est_tokens", "tokens") if mv.get(fk) is not None), 0)) if isinstance(mv, dict) else _si(mv)) > 0: daily_hits.setdefault(mk, []).append(d_s)
+    if isinstance(daily_records, dict):
+        for k, v in daily_records.items():
+            if isinstance(v, dict):
+                is_dt = len(str(k).strip()) >= 10 and str(k).strip()[4:5] == "-"
+                for k2, mv in v.items(): _add_daily(k if is_dt else k2, k2 if is_dt else k, mv)
+    elif isinstance(daily_records, list):
+        for it in daily_records:
+            if isinstance(it, dict): _add_daily(it.get("date_iso") or it.get("date"), it.get("model_key") or it.get("model"), it)
+    usage_models: set[str] = set()
+    for mk, spec in MODEL_SUNSET_SCHEDULE.items():
+        eff_str = str(spec.get("effective_date") or spec["sunset_date"])[:10]
+        if today_d < _parse_date(eff_str, _parse_date(spec["sunset_date"], today_d)): used = (mk in row_has_tot) or bool(daily_hits.get(mk))
+        elif mk in row_ps_calls: used = row_ps_calls[mk] > 0
+        elif mk in row_last_dt: used = ((mk in row_has_tot) or (mk not in row_has_cnt)) and (row_last_dt[mk] >= eff_str)
+        elif daily_records is not None: used = any(ds >= eff_str for ds in daily_hits.get(mk, ()))
+        else: used = mk in row_has_tot
+        if used: usage_models.add(mk)
+    return usage_models
+
+def _check_model_sunset_alerts(*, today_d: date, agent_targets: dict[str, list[str]], ls_configs: list[dict[str, Any]] | None, model_usage_vs_target: Any, daily_records: Any = None) -> list[dict[str, Any]]:
     canonical, ls_models = set(get_canonical_model_keys()), set()
     for c in (c for c in (ls_configs or []) if isinstance(c, dict)):
         if (mk_ex := str(c.get("model_key") or "").strip().lower()) in canonical: ls_models.add(mk_ex)
         elif (pair := classify_model_key_status(str((c.get("modelOrAlias") or {}).get("model") or c.get("label") or "").strip(), str(c.get("label") or "")))[1]: ls_models.add(pair[0])
-    usage_models = {
-        str(r.get("model_key") or "").strip().lower() for r in (model_usage_vs_target if isinstance(model_usage_vs_target, list) else [])
-        if isinstance(r, dict) and str(r.get("model_key") or "").strip().lower() in canonical
-        and (_si(r.get("actual_calls") if r.get("actual_calls") is not None else r.get("steps")) > 0 or _si(r.get("est_tokens") if r.get("est_tokens") is not None else r.get("tokens")) > 0)
-    }
-    specs_map, alerts = get_model_specs_map(), []
+    usage_models, specs_map, alerts = _extract_post_sunset_usage_models(model_usage_vs_target, daily_records, today_d), get_model_specs_map(), []
     for mk, spec in MODEL_SUNSET_SCHEDULE.items():
         days_until = (_parse_date(spec["sunset_date"], today_d) - today_d).days
         agents, in_ls, has_usage = agent_targets.get(mk, []), mk in ls_models, mk in usage_models
@@ -409,23 +427,13 @@ def _check_model_sunset_alerts(*, today_d: date, agent_targets: dict[str, list[s
             rep_lbls = ", ".join(str((specs_map.get(r) or {}).get("label") or r) for r in reps)
             timing = "retired" if days_until < 0 else (f"sunsets in {days_until}d" if days_until > 0 else "sunsets today")
             verb = f"retired on {eff_date} (after {spec['sunset_date']} sunset)" if days_until < 0 else f"reaches scheduled sunset on {spec['sunset_date']}"
-            alerts.append({
-                "code": "MODEL_SUNSET", "severity": "HIGH" if days_until <= 3 else "WARNING", "title": f"Model sunset notice for {lbl}",
-                "summary": f"{lbl} {timing} ({spec['sunset_date']}) -> {rep_lbls}"[:MAX_SUMMARY_CHARS],
-                "recommended_action": f"Model {lbl} {verb} and remains active in {('agents ' + ', '.join(agents)) if agents else 'active config or usage'}. Migrate targets to {rep_lbls}.",
-                "affected_models": [mk], "affected_agents": agents, "replacements": reps, "sunset_date": spec["sunset_date"],
-                "days_until": days_until, "sources": [s for s, f in (("agents", bool(agents)), ("ls_configs", in_ls), ("usage", has_usage)) if f], "cycle_key": f"{mk}:{spec['sunset_date']}",
-            })
+            alerts.append({"code": "MODEL_SUNSET", "severity": "HIGH" if days_until <= 3 else "WARNING", "title": f"Model sunset notice for {lbl}", "summary": f"{lbl} {timing} ({spec['sunset_date']}) -> {rep_lbls}"[:MAX_SUMMARY_CHARS], "recommended_action": f"Model {lbl} {verb} and remains active in {('agents ' + ', '.join(agents)) if agents else 'active config or usage'}. Migrate targets to {rep_lbls}.", "affected_models": [mk], "affected_agents": agents, "replacements": reps, "sunset_date": spec["sunset_date"], "days_until": days_until, "sources": [s for s, f in (("agents", bool(agents)), ("ls_configs", in_ls), ("usage", has_usage)) if f], "cycle_key": f"{mk}:{spec['sunset_date']}"})
     return alerts
 
-def evaluate_calibrator_alerts(
-    quota_and_pools: dict[str, Any] | None = None, *, today_iso: str | None = None, config_dir: Path | str | None = None,
-    agent_specs: dict[str, Any] | list[dict[str, Any]] | None = None, ls_configs: list[dict[str, Any]] | None = None, model_usage_vs_target: Any = None,
-) -> list[dict[str, Any]]:
+def evaluate_calibrator_alerts(quota_and_pools: dict[str, Any] | None = None, *, today_iso: str | None = None, config_dir: Path | str | None = None, agent_specs: dict[str, Any] | list[dict[str, Any]] | None = None, ls_configs: list[dict[str, Any]] | None = None, model_usage_vs_target: Any = None, daily_records: Any = None) -> list[dict[str, Any]]:
     """Evaluate pool-conservation SHIFT_PARTNER and MODEL_SUNSET_SCHEDULE alerts."""
     today_d = _parse_date(today_iso)
-    alerts = [a for a in [_check_shift_partner_alert(quota_and_pools, today_d)] if a is not None]
-    alerts.extend(_check_model_sunset_alerts(today_d=today_d, agent_targets=_load_active_agent_targets(config_dir, agent_specs), ls_configs=ls_configs, model_usage_vs_target=model_usage_vs_target))
+    alerts = [a for a in [_check_shift_partner_alert(quota_and_pools, today_d)] if a is not None] + _check_model_sunset_alerts(today_d=today_d, agent_targets=_load_active_agent_targets(config_dir, agent_specs), ls_configs=ls_configs, model_usage_vs_target=model_usage_vs_target, daily_records=daily_records)
     for al in alerts:
         if not str(al.get("cycle_key") or "").strip(): al["cycle_key"] = str(al.get("reset_time") or al.get("sunset_date") or today_d.isoformat())
     return alerts
@@ -479,10 +487,10 @@ def build_usage_calibrator_summary(
     rework_summary: dict[str, Any] | None = None, agg: dict[str, Any] | None = None, stats_bundle: dict[str, Any] | None = None,
     today_iso: str | None = None, now_ts: float | None = None, record_snapshot: bool = True, emit_relay_notices: bool = True, date_iso: str = "",
 ) -> dict[str, Any]:
-    """Assemble standard rate comparison, clean-seam averages, quota projections, alerts & relay notices."""
+    """Assemble standard rate comparison, fleet session averages, quota delta telemetry, alerts & relay notices."""
     rate_cmp = compute_standard_rate_comparison(model_token_splits if model_token_splits is not None else model_usage_vs_target, daily_records=daily_records, promo_usd=promo_usd, total_tokens=total_tokens, date_iso=date_iso, bg_dir=bg_dir)
     fleet_avg = compute_fleet_session_averages(session_rows or [], total_steps=total_steps, total_tokens=total_tokens, rework_summary=rework_summary, agg=agg, stats_bundle=stats_bundle)
-    quota_proj = record_and_project_quota_deltas(data_dir, quota_and_pools, cumulative_steps=cumulative_steps if cumulative_steps is not None else int(fleet_avg["total_steps"]), cumulative_tokens=cumulative_tokens if cumulative_tokens is not None else int(rate_cmp["total_tokens"] or fleet_avg["total_tokens"]), session_count=session_count if session_count is not None else int(fleet_avg["sessions_count"]), avg_steps_per_session=fleet_avg["avg_steps"] or CLEAN_SEAM_STEPS, now_ts=now_ts, record_snapshot=record_snapshot)
-    alerts = evaluate_calibrator_alerts(quota_and_pools, today_iso=today_iso, config_dir=config_dir, ls_configs=ls_configs, model_usage_vs_target=model_usage_vs_target)
+    quota_proj = record_and_project_quota_deltas(data_dir, quota_and_pools, cumulative_steps=cumulative_steps if cumulative_steps is not None else int(fleet_avg["total_steps"]), cumulative_tokens=cumulative_tokens if cumulative_tokens is not None else int(rate_cmp["total_tokens"] or fleet_avg["total_tokens"]), session_count=session_count if session_count is not None else int(fleet_avg["sessions_count"]), avg_steps_per_session=fleet_avg["avg_steps"], now_ts=now_ts, record_snapshot=record_snapshot)
+    alerts = evaluate_calibrator_alerts(quota_and_pools, today_iso=today_iso, config_dir=config_dir, ls_configs=ls_configs, model_usage_vs_target=model_usage_vs_target, daily_records=daily_records)
     relay_res = maybe_emit_calibrator_relay_notices(data_dir, alerts, config_dir=config_dir, now_ts=now_ts) if (emit_relay_notices and record_snapshot) else {"ok": True, "emitted_count": 0, "skipped_duplicate_count": 0, "error_count": 0, "emitted": [], "errors": []}
-    return {"schema_version": 1, "clean_seam_steps": CLEAN_SEAM_STEPS, "standard_rate_comparison": rate_cmp, "fleet_session_averages": fleet_avg, "quota_projection": quota_proj, "alerts": alerts, "alert_count": len(alerts), "relay_notices": relay_res}
+    return {"schema_version": 1, "standard_rate_comparison": rate_cmp, "fleet_session_averages": fleet_avg, "quota_projection": quota_proj, "alerts": alerts, "alert_count": len(alerts), "relay_notices": relay_res}

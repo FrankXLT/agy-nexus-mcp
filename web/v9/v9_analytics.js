@@ -21,10 +21,13 @@
     const rel = days >= 1 ? `in ${days}d ${remHr}h` : (totalHr >= 1 ? `in ${totalHr}h ${remMin}m` : `in ${totalMin}m`);
     let clock = "";
     try {
+      const targetDate = new Date(targetMs);
       const fmtOpts = (kind === "weekly" || days >= 1)
         ? { weekday: "short", hour: "numeric", minute: "2-digit" }
         : { hour: "numeric", minute: "2-digit" };
-      clock = new Intl.DateTimeFormat(undefined, fmtOpts).format(new Date(targetMs));
+      clock = (V9 && typeof V9.fmtClock === "function")
+        ? V9.fmtClock(targetDate, fmtOpts)
+        : new Intl.DateTimeFormat(undefined, fmtOpts).format(targetDate);
     } catch (_err) { clock = ""; }
     return clock ? `${rel} (${clock})` : rel;
   }
@@ -101,47 +104,107 @@
     }
   }
 
-  function formatWireServerStatus(s) {
-    if (s && s.scope) return String(s.scope);
-    if (s && s.disabled_in_config) return "Disabled (observed)";
-    if (s && (s.measured_runtime || s.schema_source === "live_tools_list")) return "Enabled · Live";
-    return "Enabled · Cached";
+  function isWorkspaceMcpRow(s) {
+    return Boolean(s && String(s.scope || "").toLowerCase() === "workspace");
+  }
+
+  function resolveMcpScopeContext(bundle) {
+    const ps = (bundle && bundle.project_scope) || null;
+    const activePid = String((ps && ps.project_id) || (V9.state && (V9.state.selectedProjectId || V9.state.soloProject)) || "").trim();
+    const wsPath = String((ps && (ps.workspace_path || ps.code_health?.workspace_path)) || "").trim().replace(/\/+$/, "");
+    const wsBase = wsPath ? wsPath.split("/").pop() : "";
+    const projName = String((ps && ps.project_name) || "").trim();
+    const tokens = new Set([activePid, wsPath, wsBase, projName].filter(Boolean).map((x) => x.toLowerCase()));
+    return { active: Boolean(ps || activePid), tokens };
+  }
+
+  function matchesActiveProjectScope(s, scopeCtx) {
+    if (!s || !scopeCtx || !scopeCtx.active) return true;
+    if (!isWorkspaceMcpRow(s)) return true;
+    const tokens = scopeCtx.tokens;
+    const pids = Array.isArray(s.project_ids) ? s.project_ids : [];
+    const wNames = Array.isArray(s.workspace_names) ? s.workspace_names : [];
+    const wPaths = Array.isArray(s.workspaces) ? s.workspaces : [];
+    const hitId = pids.some((id) => tokens.has(String(id || "").trim().toLowerCase()));
+    const hitName = wNames.some((n) => tokens.has(String(n || "").trim().toLowerCase()));
+    const hitPath = wPaths.some((p) => {
+      const norm = String(p || "").trim().replace(/\/+$/, "").toLowerCase();
+      const base = norm ? norm.split("/").pop() : "";
+      return (norm && tokens.has(norm)) || (base && tokens.has(base));
+    });
+    return hitId || hitName || hitPath || Boolean(s.project_id && tokens.has(String(s.project_id).trim().toLowerCase()));
+  }
+
+  function summarizeMcpRows(rows) {
+    const list = Array.isArray(rows) ? rows : [];
+    let tools = 0, bytes = 0, kbSum = 0, hasBytes = false;
+    list.forEach((r) => {
+      if (!r) return;
+      tools += Number(r.tool_count || 0);
+      if (r.schema_bytes != null) { bytes += Number(r.schema_bytes || 0); hasBytes = true; }
+      else kbSum += Number(r.schema_kb || 0);
+    });
+    return {
+      server_count: list.length,
+      tool_count: tools,
+      schema_bytes: bytes,
+      schema_kb: hasBytes ? Number((bytes / 1024).toFixed(1)) : Number(kbSum.toFixed(1)),
+    };
+  }
+
+  function formatMcpSummaryChip(label, sum) {
+    const sc = Number((sum && sum.server_count) || 0);
+    const tc = Number((sum && sum.tool_count) || 0);
+    const kb = Number((sum && sum.schema_kb) || 0);
+    return `<span><strong>${V9.escHtml(label)}:</strong> ${V9.fmtNum(sc)} Server${sc === 1 ? "" : "s"} · ${V9.fmtNum(tc)} Tool${tc === 1 ? "" : "s"} · ${kb.toFixed(1)} KB</span>`;
   }
 
   function renderWireSchemaHtml(wire, bundle) {
     const hs = (wire && wire.protocol_handshakes) || {};
-    const servers = Array.isArray(hs.schema_servers) ? hs.schema_servers
-      : (Array.isArray(wire && wire.schema_servers) ? wire.schema_servers : []);
-    const totTok = Number(hs.total_schema_tokens || 0), totKb = Number(hs.total_schema_kb || 0);
-    const totSrv = Number(hs.total_servers || servers.length || 0);
-    const totTools = Number(hs.total_tools || servers.reduce((acc, s) => acc + Number((s && s.tool_count) || 0), 0) || 0);
+    const rawServers = Array.isArray(hs.mcp_servers) ? hs.mcp_servers
+      : (Array.isArray(wire && wire.mcp_servers) ? wire.mcp_servers
+        : (Array.isArray(hs.schema_servers) ? hs.schema_servers
+          : (Array.isArray(wire && wire.schema_servers) ? wire.schema_servers : [])));
+    if (!rawServers.length && !hs.global_mcp_summary && !hs.workspace_mcp_summary && Number(hs.total_schema_kb || 0) <= 0) return "";
+
+    const scopeCtx = resolveMcpScopeContext(bundle);
+    const scopedServers = scopeCtx.active ? rawServers.filter((s) => matchesActiveProjectScope(s, scopeCtx)) : rawServers;
+    const globalRows = scopedServers.filter((s) => !isWorkspaceMcpRow(s));
+    const wsRows = scopedServers.filter((s) => isWorkspaceMcpRow(s));
+    const gSum = (!scopeCtx.active && (hs.global_mcp_summary || wire?.global_mcp_summary))
+      ? (hs.global_mcp_summary || wire.global_mcp_summary)
+      : summarizeMcpRows(globalRows);
+    const wSum = (!scopeCtx.active && (hs.workspace_mcp_summary || wire?.workspace_mcp_summary))
+      ? (hs.workspace_mcp_summary || wire.workspace_mcp_summary)
+      : summarizeMcpRows(wsRows);
+
+    const totSrv = scopeCtx.active ? scopedServers.length : Number(hs.total_mcp_servers ?? hs.total_servers ?? (Number(gSum.server_count || 0) + Number(wSum.server_count || 0)));
+    const totTools = scopeCtx.active ? (Number(gSum.tool_count || 0) + Number(wSum.tool_count || 0)) : Number(hs.total_mcp_tools ?? hs.total_tools ?? (Number(gSum.tool_count || 0) + Number(wSum.tool_count || 0)));
+    const totKb = scopeCtx.active ? Number((Number(gSum.schema_kb || 0) + Number(wSum.schema_kb || 0)).toFixed(1)) : Number(hs.total_mcp_schema_kb ?? hs.total_schema_kb ?? (Number(gSum.schema_kb || 0) + Number(wSum.schema_kb || 0)));
+
+    const summaryBar = `<div class="v9-wire-summary-bar">${formatMcpSummaryChip("Global MCPs", gSum)}${formatMcpSummaryChip("Workspace MCPs", wSum)}</div>`;
+    const rows = scopedServers.map((s) => {
+      const tc = Number((s && s.tool_count) || 0);
+      const skb = s && s.schema_kb != null ? Number(s.schema_kb) : (Number((s && s.schema_bytes) || 0) / 1024);
+      const avgB = s && s.avg_bytes_per_tool != null
+        ? Number(s.avg_bytes_per_tool)
+        : (tc > 0 ? Number((s && (s.tools_list_bytes ?? s.schema_bytes)) || 0) / tc : 0);
+      const scopeLbl = isWorkspaceMcpRow(s) ? "Workspace" : "Global";
+      const wsHint = Array.isArray(s && s.workspace_names) && s.workspace_names.length ? ` title="${V9.escHtml(s.workspace_names.join(", "))}"` : "";
+      return `<tr><td${wsHint}>${V9.escHtml((s && s.server) || "mcp")}</td>`
+        + `<td>${V9.escHtml(scopeLbl)}</td>`
+        + `<td class="num">${V9.fmtNum(tc)}</td>`
+        + `<td class="num">${skb.toFixed(1)} KB</td>`
+        + `<td class="num">${avgB > 0 ? `${V9.fmtNum(Math.round(avgB))} B` : "—"}</td></tr>`;
+    });
     const other = hs.other_servers;
-    if (!servers.length && totTok <= 0 && totKb <= 0) return "";
-
-    const am = bundle?.quota_and_pools?.active_mainchat_model;
-    const amStr = typeof am === "object" ? `${am?.pool || ""} ${am?.model_key || ""} ${am?.label || ""}` : String(am || "");
-    const ctxTok = Number(hs.context_window || (/(claude|opus|sonnet|haiku|partner)/i.test(amStr) ? 200000 : 1048576));
-    const ctxLbl = ctxTok >= 1000000 ? "1M ctx" : `${Math.round(ctxTok / 1000)}k ctx`;
-    const ovhPct = hs.turn_overhead_pct != null ? Number(hs.turn_overhead_pct) : (ctxTok > 0 ? (totTok / ctxTok) * 100 : 0);
-    const ovhStr = ovhPct > 0 && ovhPct < 0.1 ? "<0.1%" : `${ovhPct.toFixed(1)}%`;
-
-    const summaryBar = `<div class="v9-wire-summary-bar">`
-      + `<span><strong>${V9.fmtNum(totSrv)}</strong> enabled server${totSrv === 1 ? "" : "s"}</span>`
-      + `<span><strong>${V9.fmtNum(totTools)}</strong> tools</span>`
-      + `<span><strong>~${V9.fmtNum(totTok)}</strong> tokens (${totKb.toFixed(1)} KB)</span>`
-      + `<span><strong>${V9.escHtml(ovhStr)}</strong> turn overhead (${V9.escHtml(ctxLbl)})</span>`
-      + `</div>`;
-    const rows = servers.map((s) => `<tr><td>${V9.escHtml((s && s.server) || "mcp")}</td>`
-      + `<td class="num">${V9.fmtNum((s && s.tool_count) || 0)}</td>`
-      + `<td class="num">~${V9.fmtNum((s && s.schema_tokens) || 0)} (${Number((s && s.schema_kb) || 0).toFixed(1)} KB)</td>`
-      + `<td>${V9.escHtml(formatWireServerStatus(s))}</td></tr>`);
-    if (other && Number(other.count || 0) > 0) {
-      rows.push(`<tr><td>+${V9.fmtNum(other.count)} other</td><td class="num">${V9.fmtNum(other.tool_count || 0)}</td>`
-        + `<td class="num">~${V9.fmtNum(other.schema_tokens || 0)} (${Number(other.schema_kb || 0).toFixed(1)} KB)</td><td>Enabled rollup</td></tr>`);
+    if (!scopeCtx.active && !Array.isArray(hs.mcp_servers) && !Array.isArray(wire?.mcp_servers) && other && Number(other.count || 0) > 0) {
+      rows.push(`<tr><td>+${V9.fmtNum(other.count)} other</td><td>Global</td><td class="num">${V9.fmtNum(other.tool_count || 0)}</td>`
+        + `<td class="num">${Number(other.schema_kb || 0).toFixed(1)} KB</td><td class="num">—</td></tr>`);
     }
     const detailsHtml = rows.length
-      ? `<details class="v9-wire-details"><summary class="v9-wire-summary-toggle">Enabled MCP Servers (${V9.fmtNum(totSrv)}) · ~${V9.fmtNum(totTok)} tokens</summary>`
-        + `<div class="va-table-wrap"><table class="va-data-table v9-wire-table"><thead><tr><th scope="col">Server</th><th scope="col" class="num">Tools</th><th scope="col" class="num">Est. Tokens</th><th scope="col">Scope / Status</th></tr></thead>`
+      ? `<details class="v9-wire-details"><summary class="v9-wire-summary-toggle">Enabled MCP Servers (${V9.fmtNum(totSrv)}) · ${V9.fmtNum(totTools)} Tools · ${totKb.toFixed(1)} KB</summary>`
+        + `<div class="va-table-wrap"><table class="va-data-table v9-wire-table"><thead><tr><th scope="col">Server</th><th scope="col">Scope</th><th scope="col" class="num">Tools</th><th scope="col" class="num">Schema KB</th><th scope="col" class="num">Avg B/Tool</th></tr></thead>`
         + `<tbody>${rows.join("")}</tbody></table></div></details>`
       : "";
     return `<div id="v9WireMeta" class="v9-wire-schemas">${summaryBar}${detailsHtml}</div>`;
@@ -159,7 +222,10 @@
     }
     if (clientHost) {
       const entries = Object.entries(wire.by_product || {}), hs = wire.protocol_handshakes || {};
-      const items = entries.map(([name, info], idx) => `<span class="v9-wire-client-item"><span class="v9-swatch-dot" style="background:${V9.getSeriesColor(idx)}"></span><span>${V9.escHtml(name)}: ${V9.fmtNum(info.calls || 0)} (${V9.fmtNum(info.tokens || 0)} tok)</span></span>`).join("");
+      const items = entries.map(([name, info], idx) => {
+        const byteTotal = info && info.bytes != null ? Number(info.bytes) : Math.round(Number((info && info.kb) || 0) * 1024);
+        return `<span class="v9-wire-client-item"><span class="v9-swatch-dot" style="background:${V9.getSeriesColor(idx)}"></span><span>${V9.escHtml(name)}: ${V9.fmtNum((info && info.calls) || 0)} (${V9.fmtBytes(byteTotal)})</span></span>`;
+      }).join("");
       clientHost.innerHTML = `<div class="v9-wire-clients">${items || `<span class="va-meta-inline">No client calls recorded yet.</span>`}</div>`
         + `<div class="va-meta-inline v9-wrap-anywhere">Protocol handshakes (excluded): ${hs.calls || 0} calls · ${V9.fmtBytes(hs.bytes || 0)} · tools/list ${(hs.tools_list_kb || 0).toFixed(1)} KB</div>`
         + `${renderWireSchemaHtml(wire, b)}`;
@@ -189,7 +255,7 @@
     if (!bodyEl) return;
     const watch = Array.isArray(mh.watchlist_and_exceptions) ? mh.watchlist_and_exceptions.slice(0, 12) : [];
     bodyEl.innerHTML = `<div class="v9-health-strip" style="padding-block:0.5rem">`
-      + `<span>Release: ${V9.escHtml((ch.version && ch.version.status_label) || (b && b.version) || "4.9.0")}</span>`
+      + `<span>Release: ${V9.escHtml((ch.version && ch.version.status_label) || (b && b.version) || "5.0.0")}</span>`
       + `<span>Praxis Symbols: ${(ch.polyglot_health && ch.polyglot_health.total_symbols) || 0}</span>`
       + `<span>Pinned Slots: ${rt.active_slots || 0} (${rt.pinned_calls || 0} pinned / ${rt.auto_resolved_calls || 0} auto)</span>`
       + `<span>3-2-1 Backup: ${V9.escHtml(bk.status_label || "—")} (${V9.escHtml(bk.age || "—")})</span></div>`
@@ -367,6 +433,7 @@
     V9.WorkloadTables?.renderModelSection?.(b, rerenderFn);
     V9.WorkloadTables?.renderSubagentSection?.(b, rerenderFn);
     V9.ProjectView?.renderProjectsOrSessionsCard?.(b, actions || {});
+    V9.Billing?.renderBillingCard?.(b);
     syncCadenceTags(b);
     V9.QuotaCaret?.bindCaretToggle?.(() => V9.Charts?.renderAllCharts?.((V9.state && V9.state.bundle) || b));
     hydrateBelowFoldSections(b);

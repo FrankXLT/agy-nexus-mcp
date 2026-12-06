@@ -8,11 +8,11 @@
     "source": "github"
   },
   "websiteUrl": "https://projects.oaworkbench.org/agy-nexus-mcp/",
-  "version": "4.9.7",
+  "version": "5.0.0",
   "packages": [
     {
       "registryType": "oci",
-      "identifier": "ghcr.io/frankxlt/agy-nexus-mcp:4.9.7",
+      "identifier": "ghcr.io/frankxlt/agy-nexus-mcp:5.0.0",
       "transport": {
         "type": "stdio"
       },

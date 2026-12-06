@@ -389,4 +389,5 @@
     .v9-topbar .v9-topbar-right .va-tb-group .va-tb-btn { position: relative; min-block-size: 30px; block-size: 30px; max-block-size: 30px; padding-block: 0; }
     .v9-topbar .v9-topbar-right .va-tb-group .va-tb-btn::after { content: ""; position: absolute; inset: -3px -1px; }
   }
+  .v9-sr-anchor { position: absolute; inline-size: 1px; block-size: 1px; overflow: hidden; clip-path: inset(50%); pointer-events: none; }
 }
