@@ -212,7 +212,7 @@ def test_pillar1_relay_symbol_hash_and_stale_detection(tmp_path: Path, monkeypat
     sender_pid, sender_name = by_slug[sender_slug]
     receiver_pid, receiver_name = by_slug[receiver_slug]
     sender_tok = session_leases.issue_session_lease(
-        env["bg"], project_id=sender_pid, session_id="33333333-3333-4333-8333-333333333333", project_name=sender_name,
+        env["bg"], project_id=sender_pid, session_id="33333333-3333-4333-8333-333333333333", project_name=sender_name, scope="read_write",
     )["token"]
     receiver_tok = session_leases.issue_session_lease(
         env["bg"], project_id=receiver_pid, session_id="44444444-4444-4444-8444-444444444444", project_name=receiver_name,

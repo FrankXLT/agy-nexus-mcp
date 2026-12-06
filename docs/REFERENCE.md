@@ -1,6 +1,6 @@
 # Tools, Roles & Price Book
 
-Complete technical reference for **AGY-Nexus MCP (`v5.0.0`)**: all **28 MCP tools** across both doorways, the **13 synced subagent roles**, runtime environment variables and state paths, HTTP/ASGI ports and endpoints, the active US subscription & API rate book, and terminal telemetry formats.
+Complete technical reference for **AGY-Nexus MCP (`v5.1.0`)**: all **28 MCP tools** across both doorways, the **13 synced subagent roles**, runtime environment variables and state paths, HTTP/ASGI ports and endpoints, the active US subscription & API rate book, and terminal telemetry formats.
 
 ---
 
@@ -46,7 +46,7 @@ AGY-Nexus separates remote observation from local execution across two isolated 
 
 | Constraint | Value / Rule | Enforcement Point |
 | :--- | :--- | :--- |
-| **Per-Chat Lease Scopes** | `read_only` (inspection) vs. `read_handoff` (allows `send_handoff_and_resume`, `export_notebook`, `stop`) | `lease_policy.require_mcp_lease` (`nxl_` SHA-256 `token_digest` only) |
+| **Per-Chat Lease Scopes** | `read_only` (standing or timed inspection) vs. `read_write` / `read_handoff` (timed `send_handoff_and_resume`, `export_notebook`, `stop`) | `lease_policy.require_mcp_lease` + `dual_leases.py` (`nxl_` SHA-256 `token_digest` only) |
 | **Lease Lifetimes** | Configurable `1h / 4h / 8h / 12h` max duration; `15m / 30m / 1h / 2h` idle revisit window | `session_leases.json` (`0600`), atomic `fcntl.flock` + `os.replace` |
 | **MCP Wire Budget** | `< 20 KB` total (`<= 18.5 KB` raw inner JSON / `<= 19.8 KB` escaped outer JSON) | `hygiene.compact_payload_to_wire_budget` + `scrub_nxl_tokens` |
 | **Sequential Turn Cap** | Sequential read-only calls only (`1` call at a time, up to `4` hops/turn; never parallel) | `mcp` FastMCP instructions (`tools_session`, `tools_workspace`) |
@@ -148,7 +148,7 @@ All 13 canonical definitions live in [`agents/`](../agents/README.md) and sync t
 | `:8765` (HTTP/ASGI) | `/github-webhook-sync` | Webhook secret verification | Optional GitHub webhook sync proxy. |
 | Static (`web/site/` -> `/site/`) | `./`, `./demo/`, `./docs/` (`build/gh-pages/`) | Zero-leak static build (`scan_showcase_privacy`) | Three-route public project site (Overview, Interactive Demo, Docs Hub). |
 | `:8098` (Loopback) | `POST /agentapi`, `GET /health` | `X-Bridge-Token` + `HOST_BRIDGE_ALLOWED_CIDRS` | Host Companion for Language Server discovery, `60s` quota polling, and wakeups. |
-| `--stdio` (`0` ports) | `ghcr.io/frankxlt/agy-nexus-mcp:5.0.0 --stdio` | `nxl_` lease for private tools (`tools_praxis --stdio` local) | Zero-stdout JSON-RPC subprocess mode for local IDEs and MCP Inspector. |
+| `--stdio` (`0` ports) | `ghcr.io/frankxlt/agy-nexus-mcp:5.1.0 --stdio` | `nxl_` lease for private tools (`tools_praxis --stdio` local) | Zero-stdout JSON-RPC subprocess mode for local IDEs and MCP Inspector. |
 
 ### Host Companion Actions & CLI Entrypoints
 
@@ -205,7 +205,7 @@ Terminal MCP callers (`get_session_tree` and `manage_background_run`) emit fixed
 
 ```text
 ╔══════════════════════════════════════════════════════════════════════════╗
-║ AGY-NEXUS v5.0.0 // PROJECT -> CHAT -> SESSION ID HIERARCHY (COPY-READY) ║
+║ AGY-NEXUS v5.1.0 // PROJECT -> CHAT -> SESSION ID HIERARCHY (COPY-READY) ║
 ╠══════════════════════════════════════════════════════════════════════════╣
 ║ SLOTS: 3 | STAGED: 0 | IN-WORK: 3 | PINNED: 24 | TTL: 119.5m             ║
 ║ 3-2-1 BACKUP: a83e7f8 (SYNCED ✓ · 23763.1 KB · 2h ago)                   ║
@@ -234,7 +234,7 @@ Terminal MCP callers (`get_session_tree` and `manage_background_run`) emit fixed
 
 ```text
 ════════════════════════════════════════╤═══════════════════════════════
-AGY-NEXUS v5.0.0 // 91d (Dec 2 ◄── Sep  ┆ Up to Date (v5.0.0)
+AGY-NEXUS v5.1.0 // 91d (Dec 2 ◄── Sep  ┆ Up to Date (v5.1.0)
 ════════════════════════════════════════╪═══════════════════════════════
 GOOGLE 20x :  90.4% [████████┼█] HEALTHY┆ 0x 429s | Ultra-20x (T:>=90%)
 PARTNER 1x :   9.6% [░┼░░░░░░░░] OK     ┆ 88.0% Wk Left | Lim <=14.3%/d
@@ -255,7 +255,7 @@ Sonnet 5.5  [█░░░░░░░░░░░░░]  8.2%   8,232   1.4B   
 
 ```text
 ════════════════════════════════════════
-AGY-NEXUS v5.0.0 // 91d (Dec 2 ◄── Sep
+AGY-NEXUS v5.1.0 // 91d (Dec 2 ◄── Sep
 ════════════════════════════════════════
 G-20x:  90% [████████┼█] OK | 0x 429s
 P-1x :  10% [░┼░░░░░░░░] OK | 88% WkLft

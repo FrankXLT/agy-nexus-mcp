@@ -279,6 +279,39 @@ def format_workflow_baseline_for_wire(wf_data: dict[str, Any], max_chars: int = 
     return res[:max_chars] if len(res) > max_chars else res
 
 
+_HANDOFF_ELLIPSIS_RE = re.compile(r"\.{3,}")
+_HANDOFF_IPV4_RE = re.compile(r"(?:(?<![a-z0-9_./\\])|(?<=://))(\d{1,3})\.(\d{1,3})\.(\d{1,3})\.(\d{1,3})(?:/(\d{1,2})|:(\d{1,5}))?(?![a-z0-9_/\\]|\.[a-z0-9_])")
+_HANDOFF_LOCALHOST_PORT_RE = re.compile(r"(?<!\.)\blocalhost:(\d{1,5})\b(?!\.[a-z0-9_])")
+_HANDOFF_VER_RE = re.compile(r"(?<![a-z0-9_./\\])v?\d+(?:\.\d+){1,3}(?:(?:-[a-z0-9-]+|[a-z][a-z0-9]*)(?:\.\d+)*)?(?:\+[a-z0-9-]+(?:\.\d+)*)?(?![a-z0-9_/\\]|\.[a-z0-9_])")
+_HANDOFF_DEC_RE = re.compile(r"(?<![a-z0-9_./\\])\d+\.\d+(?:[a-z]{1,8}|%)?(?![a-z0-9_/\\]|\.[a-z0-9_])")
+_HANDOFF_FILE_OR_PATH_RE = re.compile(
+    r"(?:\b[\w./-]+\.(?:py|js|jsx|mjs|cjs|ts|tsx|css|html|json|yaml|yml|sql|sh|webmanifest|env)\b"
+    r"|[a-z]:\\[\w.\\-]+"
+    r"|(?:(?<=^)|(?<=[\s(\[{'\"]))(?:/|\.\.?/)[\w.-]+(?:/[\w.-]+)*"
+    r"|\b(?:src|app|web|lib|pkg|tests?|docs?|scripts?|config|dist|build|etc|usr|var|tmp|home|opt|agy_nexus)/[\w./-]+)"
+)
+
+
+def _strip_benign_handoff_tokens(lower_text: str) -> str:
+    """Mask ellipses, valid IPv4/CIDR/port, localhost:port, dotted versions, and decimals+units."""
+    def _mask_ip(m: re.Match[str]) -> str:
+        ok = (
+            all(int(m.group(i)) <= 255 for i in range(1, 5))
+            and (m.group(5) is None or int(m.group(5)) <= 32)
+            and (m.group(6) is None or int(m.group(6)) <= 65535)
+        )
+        return " " if ok else m.group(0)
+
+    def _mask_localhost(m: re.Match[str]) -> str:
+        return " " if int(m.group(1)) <= 65535 else m.group(0)
+
+    out = _HANDOFF_ELLIPSIS_RE.sub(" ", lower_text)
+    out = _HANDOFF_IPV4_RE.sub(_mask_ip, out)
+    out = _HANDOFF_LOCALHOST_PORT_RE.sub(_mask_localhost, out)
+    out = _HANDOFF_VER_RE.sub(" ", out)
+    return _HANDOFF_DEC_RE.sub(" ", out)
+
+
 def evaluate_handoff_quality(research_markdown: str, is_closeout: bool = False) -> dict[str, Any]:
     """Evaluate handoff for genuine Goal & Why + User Interaction prose vs bare code-only dumps."""
     text = (research_markdown or "").strip()
@@ -290,7 +323,7 @@ def evaluate_handoff_quality(research_markdown: str, is_closeout: bool = False) 
 
     lower = text.lower()
     prose = re.sub(r"```[\s\S]*?```", " ", lower)
-    prose = re.sub(r"\b[\w./-]+\.(?:py|js|ts|tsx|css|html|json|yaml|yml|sql|sh)\b", " ", prose)
+    prose = re.sub(r"\b[\w./-]+\.(?:py|js|jsx|mjs|cjs|ts|tsx|css|html|json|yaml|yml|sql|sh|webmanifest|env)\b", " ", prose)
     prose = re.sub(r"\b[a-z]+_[a-z0-9_]+\b", " ", prose)
 
     has_goal_hdr = bool(re.search(r"(?im)^#{1,3}\s+.*(?:user\s+goal|who\s*&\s*goal|goal|why\s+it\s+matters|problem|purpose|intent|overview)\b", text))
@@ -307,8 +340,9 @@ def evaluate_handoff_quality(research_markdown: str, is_closeout: bool = False) 
     ))
     has_workflow = has_wf_hdr or has_wf_prose
 
-    line_refs = len(re.findall(r"(?:\b(?:l\d+|line\s+\d+|lines\s+\d+-\d+)\b|:\d{2,4}\b)", lower))
-    file_refs = len(re.findall(r"\b[\w./-]+\.(?:py|js|ts|tsx|css|html|sql)\b", lower))
+    masked_lower = _strip_benign_handoff_tokens(lower)
+    line_refs = len(re.findall(r"(?:\b(?:l\d+|line\s+\d+|lines\s+\d+-\d+)\b|:\d{2,4}\b)", masked_lower))
+    file_refs = len(_HANDOFF_FILE_OR_PATH_RE.findall(masked_lower))
     code_markers = line_refs + file_refs
     words = len(prose.split())
     is_code_only_dump = (not has_goal or not has_workflow) and (code_markers >= 1 or words < 18)

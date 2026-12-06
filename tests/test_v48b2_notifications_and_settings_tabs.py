@@ -291,7 +291,7 @@ vm.runInContext(fs.readFileSync({json.dumps(str(WEB_DIR / "sw.js"))}, "utf8"), c
     assert [a["action"] for a in res["shown"][0]["o"]["actions"]] == ["approve_4h", "deny"]
     assert res["fetches"][0] == {"url": "/web/api/leases/requests/lreq_1/respond", "method": "POST", "body": {"action": "approve", "duration_hours": 4}}
     assert res["posted"][0] == {"type": "nexus:lease_resolved", "request_id": "lreq_1", "status": "APPROVED"}
-    assert res["opened"] == ["/web?lease_request=lreq_2", "/web"]
+    assert res["opened"] == ["/web/approve?lease_request=lreq_2", "/web"]
 
 
 # --- 4. relay_bus, Event Hooks & File Permissions ---

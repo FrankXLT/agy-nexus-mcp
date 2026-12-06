@@ -104,7 +104,7 @@ def _test_lease_gate_and_recovery_ip(test_phrase: str) -> None:
                 assert json.loads(fn(bad_tok)).get("status") == "LEASE_REQUIRED"
         ascii_obj = json.loads(list_models_and_agents(style="ascii", include_skills=False, include_rules=False))
         assert ascii_obj.get("ok") is True and "ascii_models_report" in ascii_obj
-        assert session_leases.ALLOWED_REVISIT_SECONDS == (900, 1800, 3600, 7200)
+        assert session_leases.ALLOWED_LEASE_HOURS == (1, 2, 4, 8, 12) and session_leases.ALLOWED_REVISIT_SECONDS == (900, 1800, 3600, 7200, 14400)
         ro = session_leases.issue_session_lease(bg_dir, project_id="proj-ro", session_id="11111111-1111-4111-8111-111111111111", scope="read_only", revisit_seconds=900)
         rh = session_leases.issue_session_lease(bg_dir, project_id="proj-rh", session_id="22222222-2222-4222-8222-222222222222", scope="read_handoff", revisit_seconds=3600)
         assert ro.get("ok") and rh.get("ok") and len(session_leases.list_active_leases(bg_dir)) == 2

@@ -2,7 +2,7 @@
 
 Overwatch Studio (`/web`, or `/web?demo=1` for an offline preview) turns raw IDE transcripts, quota probes, and session artifacts into one calm two-tab control room across phone, foldable, tablet, and desktop screens.
 
-This tour walks through Overwatch Studio v5.0.0 from top to bottom—what each surface displays and what practical action to take when a signal shifts.
+This tour walks through Overwatch Studio v5.1.0 from top to bottom—what each surface displays and what practical action to take when a signal shifts.
 
 ![Overwatch Studio Desktop Analytics](assets/dashboard-desktop.png)
 
@@ -20,10 +20,10 @@ This tour walks through Overwatch Studio v5.0.0 from top to bottom—what each s
 At the top of every Studio view sits a sticky control bar tuned for both desktop pointers and mobile touch:
 
 - **Two-Tab Navigation & Scope Rail** — The left drawer button opens the project and session rail (pinning inline on desktop or sliding out over mobile/tablet views). Beside the **AGY-NEXUS** brand sit strictly **two primary tabs**: **`Analytics`** and **`Workspaces`** (`/web#workspace`, displaying the active session count badge).
-- **Period & Metric Controls (Persisted)** — Step backward and forward across **MTD**, **QTD**, **YTD**, **30d**, **90d**, **52w**, or **Last Month** (`<` and `>`), and switch charts and tables between **Steps**, **Tokens**, and **$ Cost** (`Step` / `Tok` / `$` on mobile). Your selected `timeframe` and `horizonMode` (`to_date` vs. `rolling`) persist in browser storage across reloads.
+- **Period & Metric Controls (Persisted)** — Step backward and forward across **MTD**, **QTD**, **YTD**, **30d**, **90d**, **52w**, or **Last Month** (`<` and `>`), and switch charts and tables between **Steps**, **Tokens**, and **$ Cost** (`Step` / `Tok` / `$` on mobile). Login and time-span switches serve immediately from the stale-while-revalidate RAM index for sub-second updates, and your selected `timeframe` and `horizonMode` (`to_date` vs. `rolling`) persist in browser storage across reloads.
 - **Notice Bell, About, Settings & Lock** — The **Bell** gathers unread Price Book updates, unmapped model alerts, and `@gemini Requests`. **Settings** groups controls into four panels:
   - **Appearance (Theme + Display & Locale):** Four palettes (**Quiet Maritime**, **Nordic Fjord**, **Editorial Jade**, and high-contrast **Crisp Telemetry**) across **Light**, **Dark**, and **Auto** modes, plus **Display & Locale** controls for **Clock Format** (`Auto`, `24-Hour`, `12-Hour`), **Date Format** (`Auto`, `YYYY-MM-DD`, `MMM D, YYYY`, `D MMM YYYY`), and **USD Number Style** (`Auto`, `Exact Cents`, `Compact`—display-only `USD` formatting with zero currency conversion).
-  - **Security:** Passkey sign-in/management, default **Max Lease** (`1h`–`12h`) and **Idle Revisit** (`15m`–`2h`) timers, per-chat **Active Leases** cards, and **Lock All Leases**.
+  - **Security:** Passkey sign-in/management, both **`Standing Read-Only`** (`Active until revoked`) and **`Timed Write & Handoff`** lease tiers, default **Max Lease** (`1h`–`12h`) and **Idle Revisit** (`15m`–`2h`) timers, per-chat **Active Leases** cards, and **Lock All Leases**.
   - **Notifications:** Bell, browser alert, Web Push, and webhook triggers.
   - **Budget & System:** Editable `5h` and `7d` **Gemini API Budget** caps, **Monthly Plan & Credits Override (USD)** inputs for **`Credits Purchased This Month (USD)`** and optional **`Effective Monthly Plan Cost (USD)`** (with **Reset Overrides**), **Scheduled Gemini API Digest** cadence selector (`Off` / `2h`–`24h Nightly` using the unified `GEMINI_API_KEY` with `$0` idle skip), and bridge diagnostics.
 

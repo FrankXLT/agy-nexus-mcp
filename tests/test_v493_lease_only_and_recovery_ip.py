@@ -266,15 +266,21 @@ def test_v493_lease_only_all_14_private_tools_and_models_gate(sandbox: dict[str,
 
 def test_v493_timers_concurrent_chats_isolation_and_storage_hygiene(sandbox: dict[str, Any], monkeypatch: pytest.MonkeyPatch) -> None:
     """Verify timer allowlists/clamping, concurrent 1-chat-to-1-lease approval, isolated revocation, and disk hygiene."""
-    assert session_leases.ALLOWED_LEASE_HOURS == (1, 4, 8, 12)
-    assert session_leases.ALLOWED_REVISIT_SECONDS == (900, 1800, 3600, 7200)
+    assert session_leases.ALLOWED_LEASE_HOURS == (1, 2, 4, 8, 12)
+    assert session_leases.ALLOWED_REVISIT_SECONDS == (900, 1800, 3600, 7200, 14400)
     assert session_leases.get_lease_defaults(sandbox["bg"]) == {"max_duration_hours": 4, "revisit_seconds": 3600}
 
     (sandbox["bg"] / "session_leases.json").write_text(
         json.dumps({"version": 1, "defaults": {"max_duration_hours": 2, "revisit_seconds": 14400}, "leases": []}),
         encoding="utf-8",
     )
-    assert session_leases.get_lease_defaults(sandbox["bg"]) == {"max_duration_hours": 4, "revisit_seconds": 7200}
+    assert session_leases.get_lease_defaults(sandbox["bg"]) == {"max_duration_hours": 2, "revisit_seconds": 14400}
+
+    (sandbox["bg"] / "session_leases.json").write_text(
+        json.dumps({"version": 1, "defaults": {"max_duration_hours": 99, "revisit_seconds": 99999}, "leases": []}),
+        encoding="utf-8",
+    )
+    assert session_leases.get_lease_defaults(sandbox["bg"]) == {"max_duration_hours": 4, "revisit_seconds": 3600}
 
     _set_recovery_ip_env(monkeypatch, "127.0.0.1", "v493-admin-pass")
     app = server.build_nexus_http_app(_SECRET)
@@ -283,8 +289,10 @@ def test_v493_timers_concurrent_chats_isolation_and_storage_hygiene(sandbox: dic
         assert v_resp.status_code == 200
         d_post = client.post("/web/api/leases/defaults", json={"max_duration_hours": 8, "revisit_seconds": 900})
         assert d_post.status_code == 200 and d_post.json()["max_duration_hours"] == 8 and d_post.json()["revisit_seconds"] == 900
-        assert client.post("/web/api/leases/defaults", json={"revisit_seconds": 14400}).status_code == 400
-        assert client.post("/web/api/leases/defaults", json={"max_duration_hours": 2}).status_code == 400
+        d_w2 = client.post("/web/api/leases/defaults", json={"max_duration_hours": 2, "revisit_seconds": 14400})
+        assert d_w2.status_code == 200 and d_w2.json()["max_duration_hours"] == 2 and d_w2.json()["revisit_seconds"] == 14400
+        assert client.post("/web/api/leases/defaults", json={"revisit_seconds": 99999}).status_code == 400
+        assert client.post("/web/api/leases/defaults", json={"max_duration_hours": 99}).status_code == 400
 
         def _request_via_unlock(label: str) -> dict[str, Any]:
             holder: dict[str, Any] = {}
@@ -391,16 +399,24 @@ def test_v493_zero_auto_minting_read_handoff_and_home_project_scope(sandbox: dic
     (sandbox["bg"] / "job-foreign01.json").write_text(json.dumps({"job_id": "job-foreign01", "project_id": _PID_B, "conversation_id": _CONV_B}), encoding="utf-8")
     assert json.loads(tools_ops.manage_background_run(action="status", job_id="job-foreign01", lease_token=ro_tok))["status"] == "LEASE_SCOPE_MISMATCH"
 
-    # All 4 Relay tools: authorized for matching caller_project, rejected for cross-project
+    # Relay tools: read_only can list/read but not mutate; read_write can post/mark for matching caller_project
+    rw_tok = session_leases.issue_session_lease(
+        sandbox["bg"], project_id=_PID_A, project_name="AGY Nexus MCP", session_id=_CONV_A, scope="read_write", duration_hours=4, now=t0,
+    )["token"]
+    denied_post = json.loads(tools_relay.post_relay_message(
+        caller_project="AGY Nexus MCP", to="@oaw", kind="FYI", area="relay", summary="Read-only blocked",
+        what_and_why="Read-only lease cannot post relay", lease_token=ro_tok,
+    ))
+    assert denied_post["ok"] is False and denied_post["status"] == "LEASE_SCOPE_DENIED"
     post_r = json.loads(tools_relay.post_relay_message(
         caller_project="AGY Nexus MCP", to="@oaw", kind="FYI", area="relay", summary="Home lane note",
-        what_and_why="Verify relay lease project check", lease_token=ro_tok,
+        what_and_why="Verify relay lease project check", lease_token=rw_tok,
     ))
     assert post_r["ok"] is True
     mid = post_r["message"]["id"]
     assert json.loads(tools_relay.list_relay_headers(caller_project="AGY Nexus MCP", unread_only=False, lease_token=ro_tok))["ok"] is True
     assert json.loads(tools_relay.read_relay_messages(caller_project="AGY Nexus MCP", ids=[mid], lease_token=ro_tok))["ok"] is True
-    assert json.loads(tools_relay.mark_relay_status(caller_project="AGY Nexus MCP", ids=[mid], status="accepted", lease_token=ro_tok))["ok"] is True
+    assert json.loads(tools_relay.mark_relay_status(caller_project="AGY Nexus MCP", ids=[mid], status="accepted", lease_token=rw_tok))["ok"] is True
     assert json.loads(tools_relay.list_relay_headers(caller_project="OAW Platform", lease_token=ro_tok))["status"] == "LEASE_SCOPE_MISMATCH"
 
 

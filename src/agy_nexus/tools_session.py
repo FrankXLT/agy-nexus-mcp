@@ -44,13 +44,13 @@ def _bg_dir() -> Path: return AGY_BG_DIR if AGY_BG_DIR != _ORIG_AGY_BG_DIR else 
 def request_session_access(
     caller_project: str = "", session_identifier: str = "", reason: str = "",
     *, bg_dir: Path | str | None = None, timeout_s: float = 25.0,
-    chat_label: str = "", scope: str = "read_only",
+    chat_label: str = "", scope: str = "read_only", standing: bool = False,
 ) -> str:
     """Create or resume a remote 1:1:1 lease request and wait for Overwatch approval."""
     res = lease_requests.create_and_wait_lease_request(
         caller_project=caller_project, session_identifier=session_identifier,
         reason=reason, bg_dir=bg_dir if bg_dir is not None else _bg_dir(), timeout_s=timeout_s,
-        chat_label=chat_label, scope=scope,
+        chat_label=chat_label, scope=scope, standing=standing,
     )
     if res.get("status") == "APPROVED":
         res["assistant_guidance"] = _APPROVED_LEASE_GUIDANCE
@@ -61,13 +61,13 @@ def request_session_access(
 def unlock_sessions(
     lease_token: str = "", spoken_passphrase: str = "", search_query: str = "", style: str = "default",
     request_lease_session: str = "", caller_project: str = "", reason: str = "",
-    chat_label: str = "", scope: str = "read_only",
+    chat_label: str = "", scope: str = "read_only", standing: bool = False,
 ) -> str:
-    """Verify/request per-chat nxl_ lease token only (no cross-chat reuse)."""
+    """Verify or request per-chat nxl_ lease token."""
     if (request_lease_session or "").strip() and not (lease_token or "").strip() and not (spoken_passphrase or "").strip().startswith("nxl_"):
         raw_res = request_session_access(
             caller_project=caller_project, session_identifier=request_lease_session,
-            reason=reason, chat_label=chat_label, scope=scope,
+            reason=reason, chat_label=chat_label, scope=scope, standing=standing,
         )
         parsed = json.loads(raw_res) if raw_res.lstrip().startswith("{") else None
         if isinstance(parsed, dict) and parsed.get("status") == "APPROVED":
@@ -350,7 +350,7 @@ def load_session_into_gemini(
     session_identifier: str, lease_token: str = "", spoken_passphrase: str = "",
     include_files: str = "", last_seen_step: int = -1,
 ) -> str:
-    """Load session status, git, 7-day media links & docs (supports last_seen_step delta slicing)."""
+    """Load status, git, 7-day media & docs (last_seen_step delta)."""
     ok_tok, err_tok, lease = require_mcp_lease(lease_token=lease_token, spoken_passphrase=spoken_passphrase, bg_dir=_bg_dir(), touch=False)
     if not ok_tok or not lease: return err_tok or lease_required_json()
     eff_tok, ident = (lease_token or "").strip() or (spoken_passphrase or "").strip(), (session_identifier or "").strip()

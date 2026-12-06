@@ -36,7 +36,7 @@
     })();
   </script>
   <!-- AGY_BUNDLE_CSS -->
-  <link rel="stylesheet" href="/web/v9/dist/v9_studio_css.5977e228.min.css?v=5.0.0" />
+  <link rel="stylesheet" href="/web/v9/dist/v9_studio_css.36b5c8f0.min.css?v=5.1.0" />
   <!-- /AGY_BUNDLE_CSS -->
 </head>
 <body>
@@ -183,7 +183,7 @@
       <div id="v9AuthStatus" class="v9-auth-status" role="status" aria-live="polite"></div>
     </section>
     <!-- AGY_BUNDLE_AUTH -->
-    <script src="/web/v9/dist/v9_auth_boot.15011f70.min.js?v=5.0.0"></script>
+    <script src="/web/v9/dist/v9_auth_boot.30e153d8.min.js?v=5.1.0"></script>
     <!-- /AGY_BUNDLE_AUTH -->
 
     <div id="v9AppShell" class="v9-app-shell hidden">
@@ -441,9 +441,12 @@
     <div class="v9-dialog-body v9-approval-body">
       <div class="v9-approval-code-box"><span class="v9-approval-code-label">Verification Code</span><code id="v9ApprovalMatchCode" class="v9-approval-code">----</code></div>
       <div class="v9-approval-meta"><div class="v9-approval-row"><span class="v9-approval-lbl">Project</span><span id="v9ApprovalProject" class="v9-approval-val">—</span></div><div class="v9-approval-row"><span class="v9-approval-lbl">Session</span><span id="v9ApprovalSession" class="v9-approval-val">—</span></div><div class="v9-approval-row"><span class="v9-approval-lbl">Chat</span><span id="v9ApprovalChatLabel" class="v9-approval-val">—</span></div><div class="v9-approval-row"><span class="v9-approval-lbl">Reason</span><span id="v9ApprovalReason" class="v9-approval-val">—</span></div><div class="v9-approval-row"><span class="v9-approval-lbl">Expires</span><span id="v9ApprovalExpiry" class="v9-approval-val">—</span></div></div>
-      <label class="v9-approval-scope-row" for="v9ApprovalScopeSelect"><span class="v9-approval-lbl">Scope</span><select id="v9ApprovalScopeSelect" class="v9-select" aria-label="Lease access scope"><option value="read_only">Read-Only (Workspaces &amp; Notes)</option><option value="read_handoff">Read + Handoff</option></select></label>
+      <label class="v9-approval-scope-row" for="v9ApprovalScopeSelect"><span class="v9-approval-lbl">Scope</span><select id="v9ApprovalScopeSelect" class="v9-select" aria-label="Lease access scope"><option value="standing_read_only">Standing Read-Only (Until Revoked)</option><option value="read_only">Read-Only (Workspaces &amp; Notes)</option><option value="read_write">Timed Write &amp; Relay</option><option value="read_handoff">Read + Handoff</option></select></label>
+      <label id="v9ApprovalCoissueRow" class="v9-approval-coissue-row hidden" for="v9ApprovalCoissueStanding"><input type="checkbox" id="v9ApprovalCoissueStanding" class="v9-check" /><span class="v9-approval-coissue-lbl">Also keep Standing Read-Only active after timer expires</span></label>
+      <div id="v9ApprovalDurationRow" class="v9-approval-pill-row"><span class="v9-approval-lbl">Approve Lease Duration</span><div class="v9-approval-pills" role="group" aria-label="Approve Lease Duration"><button type="button" class="v9-approval-pill" data-v9-lease-duration="2" aria-pressed="false">2h</button><button type="button" class="v9-approval-pill" data-v9-lease-duration="4" aria-pressed="true">4h</button><button type="button" class="v9-approval-pill" data-v9-lease-duration="8" aria-pressed="false">8h</button></div></div>
+      <div id="v9ApprovalIdleRow" class="v9-approval-pill-row"><span class="v9-approval-lbl">Idle Timer</span><div class="v9-approval-pills" role="group" aria-label="Idle Timer"><button type="button" class="v9-approval-pill" data-v9-lease-idle="3600" aria-pressed="true">1h</button><button type="button" class="v9-approval-pill" data-v9-lease-idle="7200" aria-pressed="false">2h</button><button type="button" class="v9-approval-pill" data-v9-lease-idle="14400" aria-pressed="false">4h</button></div></div>
       <div id="v9ApprovalStatus" class="v9-budget-error hidden" role="alert"></div>
-      <div class="v9-approval-actions"><button type="button" class="v9-nav-btn" data-v9-lease-action="approve" data-v9-lease-hours="1">Approve 1h</button><button type="button" class="v9-nav-btn v9-btn-primary" data-v9-lease-action="approve" data-v9-lease-hours="4">Approve 4h</button><button type="button" class="v9-nav-btn" data-v9-lease-action="approve" data-v9-lease-hours="8">Approve 8h</button><button type="button" id="v9ApprovalDenyBtn" class="v9-nav-btn v9-btn-danger" data-v9-lease-action="deny">Deny</button></div>
+      <div class="v9-approval-actions"><button type="button" id="v9ApprovalDenyBtn" class="v9-nav-btn v9-btn-quiet" data-v9-lease-action="deny">Deny</button><button type="button" id="v9ApprovalApproveBtn" class="v9-nav-btn v9-btn-primary" data-v9-lease-action="approve" data-v9-lease-hours="4">Approve</button></div>
     </div>
   </dialog>
 
@@ -455,8 +458,8 @@
     <div class="v9-dialog-body v9-about-body">
       <div class="v9-about-banner">
         <div class="v9-version-pair">
-          <span class="v9-version-chip">Installed <span id="v9AboutInstalled">5.0.0</span></span>
-          <span class="v9-version-chip">Latest <span id="v9AboutLatest">5.0.0</span></span>
+          <span class="v9-version-chip">Installed <span id="v9AboutInstalled">5.1.0</span></span>
+          <span class="v9-version-chip">Latest <span id="v9AboutLatest">5.1.0</span></span>
           <span id="v9AboutBadge" class="v9-update-badge">Up to Date</span>
         </div>
         <button type="button" id="v9AboutRefreshBtn" class="v9-nav-btn">Check for Updates</button>
@@ -485,10 +488,10 @@
   <div id="v9Toast" class="v9-toast hidden" role="status" aria-live="polite"></div>
 
   <!-- AGY_BUNDLE_DEFER -->
-  <script src="/web/v9/dist/v9_vendor.6e33bb74.min.js?v=5.0.0" defer></script>
-  <script src="/web/demo_snapshot.js?v=5.0.0" defer></script>
-  <script src="/web/v9/dist/v9_gallery_tools.cc494492.min.js?v=5.0.0" defer></script>
-  <script src="/web/v9/dist/v9_studio_js.d34e02cd.min.js?v=5.0.0" defer></script>
+  <script src="/web/v9/dist/v9_vendor.6e33bb74.min.js?v=5.1.0" defer></script>
+  <script src="/web/demo_snapshot.js?v=5.1.0" defer></script>
+  <script src="/web/v9/dist/v9_gallery_tools.cc494492.min.js?v=5.1.0" defer></script>
+  <script src="/web/v9/dist/v9_studio_js.0725ae50.min.js?v=5.1.0" defer></script>
   <!-- /AGY_BUNDLE_DEFER -->
 </body>
 </html>

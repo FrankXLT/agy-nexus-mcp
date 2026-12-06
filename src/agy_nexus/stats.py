@@ -38,6 +38,13 @@ __all__ = [
     "get_wire_telemetry_summary", "record_wire_telemetry", "render_ascii_default", "render_ascii_quick", "render_ascii_rich", "render_ascii_stats", "to_4h_slot",
 ]
 
+_ORIG_STATS_HOOKS: dict[str, Any] = {
+    "datetime": datetime, "scan_transcript_stats": scan_transcript_stats, "load_db_conversations": load_db_conversations,
+    "load_projects_meta": load_projects_meta, "load_agent_target_map": load_agent_target_map, "load_agent_role_specs": load_agent_role_specs,
+    "get_live_quota_and_pool_status": get_live_quota_and_pool_status, "get_code_health_summary": get_code_health_summary,
+    "merge_and_persist_cost_ledger": merge_and_persist_cost_ledger, "load_cost_ledger": load_cost_ledger,
+}
+
 
 def render_ascii_stats(bundle: dict[str, Any], style: str = "default") -> str:
     """Dispatch telemetry bundle to the requested ASCII style: 'default' (72c), 'quick' (40c), or 'rich' (76c)."""
@@ -191,6 +198,7 @@ def _attach_pool_burn_and_shares(
 def _attach_burndown_and_prev_remaining(
     quota_info: dict[str, Any], *, base_data: Path | None, bg_dir: Path | None, period: str = "current_month",
     timeframe: str = "", horizon_mode: str = "", offset: int = 0, anchor_date: str = "", start_d: date | None = None, end_d: date | None = None,
+    persist_history: bool = True,
 ) -> None:
     """Populate quota_and_pools['burndown'] and previous_remaining_pct without overwriting richer snapshot history."""
     if not isinstance(quota_info, dict):
@@ -210,7 +218,7 @@ def _attach_burndown_and_prev_remaining(
             base_snap = update_snapshot_burndown(cand, snap_doc)
     else:
         base_snap = {**quota_info, "ls_alive": lq.get("ls_alive", True)}
-    record_and_attach_pacer_summary(quota_info, base_snap, lq, bg_dir, period=period, timeframe=timeframe, horizon_mode=horizon_mode, offset=offset, anchor_date=anchor_date, start_d=start_d, end_d=end_d)
+    record_and_attach_pacer_summary(quota_info, base_snap, lq, bg_dir, period=period, timeframe=timeframe, horizon_mode=horizon_mode, offset=offset, anchor_date=anchor_date, start_d=start_d, end_d=end_d, persist_history=persist_history)
     cal_doc = load_calibrator_store(base_data)
     merged_snap = merge_burndown_observations(base_snap, cal_doc)
     quota_info["burndown"] = build_burndown_payload(merged_snap, cal_doc)
@@ -263,8 +271,12 @@ def build_nexus_stats_bundle(
     brain_dir: Path | None = None, db_file: Path | None = None, agy_config_dir: Path | None = None, bg_dir: Path | None = None,
     period: str = "last_90d", *, style: str = "default", data_dir: Path | None = None, config_dir: Path | None = None,
     timeframe: str = "", horizon_mode: str = "", offset: int = 0, anchor_date: str = "", project_id: str = "", include_ascii: bool = True, compact_sessions: bool = False,
+    persist_async: bool = True, allow_stale_sidecars: bool = True, quota_override: dict[str, Any] | None = None,
 ) -> dict[str, Any]:
     """Build complete multi-window telemetry, 8-model USD ledger, whiskers, canonical hierarchy & ASCII reports."""
+    if not any(globals().get(k) is not orig for k, orig in _ORIG_STATS_HOOKS.items()):
+        from agy_nexus.fleet_index import get_or_slice_stats_bundle
+        return get_or_slice_stats_bundle(brain_dir=brain_dir, db_file=db_file, agy_config_dir=agy_config_dir, bg_dir=bg_dir, period=period, style=style, data_dir=data_dir, config_dir=config_dir, timeframe=timeframe, horizon_mode=horizon_mode, offset=offset, anchor_date=anchor_date, project_id=project_id, include_ascii=include_ascii, compact_sessions=compact_sessions, persist_async=persist_async, allow_stale_sidecars=allow_stale_sidecars, quota_override=quota_override)
     base_data = data_dir or Path.home() / ".gemini/antigravity"
     brain_dir, db_file = brain_dir or (base_data / "brain"), db_file or (base_data / "conversation_summaries.db")
     agy_config_dir, bg_dir = agy_config_dir or config_dir or (Path.home() / ".gemini/config"), bg_dir or (base_data / "sidecar_data/ag-bridge-bg")
@@ -273,7 +285,7 @@ def build_nexus_stats_bundle(
 
     start_d, end_d, p_label, pk, tf, hm, anchor, offset = _resolve_window_bounds(period, timeframe, horizon_mode, offset, anchor_date, today)
     s_iso, e_iso = start_d.strftime("%Y-%m-%d"), end_d.strftime("%Y-%m-%d")
-    quota_info = get_live_quota_and_pool_status(base_data, agy_config_dir, bg_dir=bg_dir)
+    quota_info = dict(quota_override) if isinstance(quota_override, dict) else get_live_quota_and_pool_status(base_data, agy_config_dir, bg_dir=bg_dir)
     main_info = quota_info.get("active_mainchat_model") or {}
     main_mk, main_switch_date = str(main_info.get("model_key") or "hydrogen"), str(main_info.get("state_updated_date") or "")
 
@@ -348,16 +360,18 @@ def _assemble_stats_output(
     style: str, bg_dir: Path, include_ascii: bool, base_data: Path | None = None, config_dir: Path | None = None, full_conv_cache: dict[str, dict[str, Any]] | None = None,
     ledger: dict[str, Any] | None = None, recent_ctx: dict[str, Any] | None = None,
 ) -> dict[str, Any]:
+    rc = recent_ctx or {}
+    persist_hist = bool(rc.get("persist_history", True))
     win_cost_micros = max(int(tbl["win_cost_sum"]), sum(int(v) for v in agg["model_cost"].values()))
     win_fore_micros = max(win_cost_micros, sum(int(v) for v in agg["model_fore"].values()))
     parent_cnt = (agg["active_parent_convs"] + archived_convs) or sum(1 for v in db_convs.values() if not v.get("is_subagent"))
     act_d, act_w = tbl["act_d"], tbl["act_w"]
     drift_status = read_model_drift_status(bg_dir)
     unmapped_models = finalize_unmapped_models(agg.get("unmapped_models") or {}, drift_status=drift_status)
-    cat_sync = get_catalog_sync_status(data_dir=base_data, bg_dir=bg_dir, allow_network=False)
+    cat_sync = get_catalog_sync_status(data_dir=base_data, bg_dir=bg_dir, allow_network=False, refresh=not bool(rc.get("allow_stale_sidecars", True)))
     hourly_whiskers = compute_hourly_whiskers(agg["s1_tot_steps"], agg["s1_tot_toks"], agg["s1_tot_cost"], start_d, end_d, today, now_loc.hour, active_days_count=tbl["active_days"])
     api_metered_usd = resolve_api_metered_usd(bg_dir=bg_dir, quota_info=quota_info, start_d=start_d, end_d=end_d, now_loc=now_loc)
-    _attach_burndown_and_prev_remaining(quota_info, base_data=base_data, bg_dir=bg_dir, period=pk, timeframe=tf, horizon_mode=hm, offset=offset, anchor_date=anchor.isoformat(), start_d=start_d, end_d=end_d)
+    _attach_burndown_and_prev_remaining(quota_info, base_data=base_data, bg_dir=bg_dir, period=pk, timeframe=tf, horizon_mode=hm, offset=offset, anchor_date=anchor.isoformat(), start_d=start_d, end_d=end_d, persist_history=persist_hist)
     billing_cmp = build_billing_comparison(
         win_cost_micros, win_fore_micros, window_days=max(1, (end_d - start_d).days + 1), active_days=tbl["active_days"],
         active_profile=str(quota_info.get("active_tier_profile") or quota_info.get("active_profile") or "ultra-20x"),
@@ -392,23 +406,25 @@ def _assemble_stats_output(
         "all_workspaces": tbl["all_ws_list"], "top_workspaces": tbl["all_ws_list"][:10], "velocity_series": series_pkg["velocity_series"],
         "model_series": series_pkg["model_series"], "workspace_series": series_pkg["workspace_series"], "subagent_series": series_pkg["subagent_series"],
         "project_hierarchy": p_hier, "heatmap_series": heatmap_series, "hourly_whiskers": hourly_whiskers, "billing_comparison": billing_cmp,
-        "usage_calibrator": cal_summary, "model_drift_status": drift_status, "wire_telemetry": get_wire_telemetry_summary(bg_dir, limit=15, data_dir=base_data),
-        "routing_telemetry": tree_bundle.get("routing_telemetry", {}), "backup_321": tree_bundle.get("backup_321", {}), "code_health": get_code_health_summary(bg_dir=bg_dir),
+        "usage_calibrator": cal_summary, "model_drift_status": drift_status,
+        "wire_telemetry": rc["wire_telemetry"] if "wire_telemetry" in rc else get_wire_telemetry_summary(bg_dir, limit=15, data_dir=base_data),
+        "routing_telemetry": tree_bundle.get("routing_telemetry", {}), "backup_321": tree_bundle.get("backup_321", {}),
+        "code_health": rc["code_health"] if "code_health" in rc else get_code_health_summary(bg_dir=bg_dir),
     }
     if target_pid and fleet_idx is not None:
         pb_match = next((p for p in [*(p_hier.get("top_projects") or []), *(p_hier.get("idle_projects") or [])] if p.get("project_id") == target_pid), None)
         proj_meta = (fleet_idx.get("proj_meta") or {}).get(target_pid) or {"project_id": target_pid, "project_name": (projects_map.get(target_pid) or {}).get("name") or target_pid}
         bundle["project_sessions_series"] = build_project_sessions_series(pb_match, series_pkg["velocity_series"]["dates"], slot_groups, series_pkg["step_hours"], res_label, sess_s1_steps, sess_s1_toks, sess_s1_cost)
-        bundle["project_scope"] = build_project_scope_payload(target_pid, proj_meta, fleet_idx, pb_match, tbl["win_steps_sum"], tbl["win_tokens_sum"], tbl["active_days"], win_cost_micros=win_cost_micros)
-    rc = recent_ctx or {}
+        scope_kw = {"win_cost_micros": win_cost_micros, **({"allow_stale_health": True} if rc.get("allow_stale_sidecars") else {})}
+        bundle["project_scope"] = rc["project_scope_fn"](target_pid, proj_meta, fleet_idx, pb_match, tbl["win_steps_sum"], tbl["win_tokens_sum"], tbl["active_days"], **scope_kw) if "project_scope_fn" in rc else build_project_scope_payload(target_pid, proj_meta, fleet_idx, pb_match, tbl["win_steps_sum"], tbl["win_tokens_sum"], tbl["active_days"], win_cost_micros=win_cost_micros)
     enrich_bundle_with_recent_windows(
         bundle, conv_cache=rc.get("conv_cache") or full_conv_cache or {}, db_convs=db_convs, ledger=ledger, full_live_cids=rc.get("full_live_cids") or set((full_conv_cache or {}).keys()),
         tree_bundle=tree_bundle, projects_map=projects_map, now_loc=now_loc, tf=tf, offset=offset, target_pid=target_pid, parent_model_map=rc.get("parent_model_map") or {},
         main_mk=str(rc.get("main_mk") or "hydrogen"), main_switch_date=str(rc.get("main_switch_date") or ""), agent_target_map=rc.get("agent_target_map") or {}, bg_dir=bg_dir,
     )
     eff_brain = Path(rc.get("brain_dir") or ((base_data / "brain") if base_data else (Path.home() / ".gemini/antigravity/brain")))
-    attach_error_summary(bundle, brain_dir=eff_brain, db_convs=db_convs, quota_info=quota_info, bg_dir=bg_dir, start_d=start_d, end_d=end_d, now_loc=now_loc, conv_cache=rc.get("conv_cache") or full_conv_cache or {})
-    attach_budget_and_advisor_views(bundle, quota_info=quota_info, bg_dir=bg_dir, data_dir=base_data)
+    attach_error_summary(bundle, brain_dir=eff_brain, db_convs=db_convs, quota_info=quota_info, bg_dir=bg_dir, start_d=start_d, end_d=end_d, now_loc=now_loc, conv_cache=rc.get("conv_cache") or full_conv_cache or {}, persist=bool(rc.get("persist_errors", True)), ram_events_cache=rc.get("ram_events_cache"), pre_statted=rc.get("pre_statted"))
+    attach_budget_and_advisor_views(bundle, quota_info=quota_info, bg_dir=bg_dir, data_dir=base_data, persist_history=persist_hist)
     bundle["api_digest"] = get_digest_summary(bg_dir=bg_dir)
     if not (target_pid or str(rc.get("project_id") or "").strip()) and int(offset) == 0 and end_d >= today:
         maybe_trigger_due_digest_async(None, bg_dir=bg_dir)
@@ -416,6 +432,9 @@ def _assemble_stats_output(
         bundle["project_session_tree"] = tree_bundle
         bundle["ascii_report_default"], bundle["ascii_report_quick"], bundle["ascii_report_rich"] = render_ascii_default(bundle), render_ascii_quick(bundle), render_ascii_rich(bundle)
         bundle["ascii_mobile_dashboard"] = bundle["ascii_mobile_report"] = render_ascii_stats(bundle, style=style)
+    else:
+        bundle["ascii_report_default"] = bundle["ascii_report_quick"] = bundle["ascii_report_rich"] = ""
+        bundle["ascii_mobile_dashboard"] = bundle["ascii_mobile_report"] = ""
     return bundle
 
 

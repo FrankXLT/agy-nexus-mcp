@@ -12,6 +12,7 @@ import urllib.request
 import agy_nexus.config as cfg
 from agy_nexus.bg_api_runner import collect_background_api_jobs, dispatch_background_api_run
 from agy_nexus.config import AGY_BG_DIR, AGY_BRAIN_DIR, AGY_CONFIG_DIR, AGY_DATA_DIR, AGY_DB_FILE, AGY_GITLAB_DIR, AGY_PRESENCE_DIR, READONLY_ANNOTATIONS, REPLY_PROMPT_GUIDANCE, TTL_SECONDS, _compact_json, mcp
+from agy_nexus.dual_leases import scope_satisfies
 from agy_nexus.hygiene import MAX_DIFF_CHARS, MAX_FILE_CHARS, MAX_FILES_PER_CALL, MAX_TOTAL_FILE_CHARS, MAX_TRANSCRIPT_TURNS, MODULAR_HYGIENE_STANDARDS, _summarize_jsonl_line, compact_payload_to_wire_budget, parse_inline_line_spec, scrub_nxl_tokens, slice_file_content, within_wire_budget
 from agy_nexus.inventory import CUSTOMIZATION_SCOPE_POLICY, collect_agents_inventory, collect_plugin_bundles_summary, collect_rules_inventory, collect_skills_inventory, evaluate_session_customization_scope, resolve_customization_file
 from agy_nexus.lease_policy import canonical_project_matches, filter_tickets_to_project, lease_error_payload, lease_required_json, require_mcp_lease, resolve_job_for_lease, scope_tree_bundle
@@ -185,7 +186,7 @@ def _handle_api_run_action(
     workspace_path: str, target_files: list[str] | str, run_async: bool, style_clean: str,
 ) -> str:
     """Authorize read_handoff lease + workspace scope and dispatch bounded Background API Run."""
-    if str(lease.get("scope") or "read_only") != "read_handoff":
+    if not scope_satisfies(str(lease.get("scope") or "read_only"), "read_handoff", standing=bool(lease.get("standing"))):
         return lease_error_payload("LEASE_SCOPE_DENIED", "Action 'api_run' requires a 'read_handoff' scope lease.")
     lease_pid, lease_pname = str(lease.get("project_id") or "").strip(), str(lease.get("project_name") or "").strip()
     _, conv_ws, _ = resolve_conv_project_and_workspace(str(lease.get("session_id") or ""), "")
@@ -241,7 +242,7 @@ def _resolve_bg_api_status(raw_jid: str, bg_dir: Path, lease: dict[str, Any]) ->
 def _handle_job_status_or_tail(
     action_clean: str, job_id: str, tail_lines: int, period: str, *, lease: dict[str, Any], lease_pid: str = "",
 ) -> str:
-    if action_clean == "stop" and str(lease.get("scope") or "read_only") != "read_handoff":
+    if action_clean == "stop" and not scope_satisfies(str(lease.get("scope") or "read_only"), "read_handoff", standing=bool(lease.get("standing"))):
         return lease_error_payload("LEASE_SCOPE_DENIED", f"Action '{action_clean}' requires a 'read_handoff' scope lease.")
     if action_clean not in ("", "status", "job_status", "check", "tail", "stop", "list"):
         return json.dumps({"ok": False, "status": "UNSUPPORTED_ACTION", "error": f"Unsupported action '{action_clean}'."}, indent=2)
@@ -312,10 +313,14 @@ def manage_background_run(
     lease_token: str = "", spoken_passphrase: str = "",
 ) -> str:
     """Read stats, models, jobs, or API run."""
-    ok, err_json, lease = require_mcp_lease(lease_token=lease_token, spoken_passphrase=spoken_passphrase, bg_dir=_eff_bg(), touch=True)
+    action_clean, style_clean = action.strip().lower(), (style or "default").strip().lower()
+    is_mut = action_clean in ("api_run", "background_api_run", "stop", "export_notebook", "notebook", "sync_notebook")
+    ok, err_json, lease = require_mcp_lease(
+        lease_token=lease_token, spoken_passphrase=spoken_passphrase, bg_dir=_eff_bg(),
+        required_scope=("read_handoff" if is_mut else ""), allow_standing_fallback=(not is_mut), touch=True,
+    )
     if not ok or not lease:
         return err_json or lease_required_json()
-    action_clean, style_clean = action.strip().lower(), (style or "default").strip().lower()
     bg_dir, lease_pid = _eff_bg(), str(lease.get("project_id") or "")
     if action_clean in ("api_run", "background_api_run"):
         return _handle_api_run_action(lease=lease, bg_dir=bg_dir, task_kind=task_kind, model=model, prompt=prompt, notes=notes, workspace_path=workspace_path, target_files=target_files, run_async=run_async, style_clean=style_clean)
@@ -332,7 +337,7 @@ def manage_background_run(
             **tree_bundle,
         }), serializer=_compact_json)
     if action_clean in ("export_notebook", "notebook", "sync_notebook"):
-        if str(lease.get("scope") or "read_only") != "read_handoff":
+        if not scope_satisfies(str(lease.get("scope") or "read_only"), "read_handoff", standing=bool(lease.get("standing"))):
             return lease_error_payload("LEASE_SCOPE_DENIED", f"Action '{action_clean}' requires a 'read_handoff' scope lease.")
         export_res = export_notebook_bundle(brain_dir=AGY_BRAIN_DIR, db_file=AGY_DB_FILE, bg_dir=bg_dir, projects_map=_load_projects_map(), project_id=lease_pid)
         return compact_payload_to_wire_budget(scrub_nxl_tokens({

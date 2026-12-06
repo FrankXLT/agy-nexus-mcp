@@ -21,8 +21,14 @@ import anyio
 from agy_nexus import __version__
 from agy_nexus.api_digest import start_digest_scheduler, stop_digest_scheduler
 import agy_nexus.config as cfg
+from agy_nexus.fleet_index import flush_pending_persists
 from agy_nexus.media import record_verified_public_origin
 from agy_nexus.stats import record_wire_telemetry
+try:
+    from agy_nexus.stats_swr import start_swr_background_loops, stop_swr_background_loops
+except ImportError:
+    start_swr_background_loops = None  # type: ignore[assignment]
+    stop_swr_background_loops = None  # type: ignore[assignment]
 from agy_nexus.web_routes import handle_web_request
 from agy_nexus.webhook_proxy import handle_webhook_sync_proxy
 
@@ -72,6 +78,33 @@ def _is_allowed_lan_client_ip(client_ip: str) -> bool:
         return False
 
 
+def _call_swr_hook(hook_name: str, bound_fn: Any) -> None:
+    fn = bound_fn
+    if fn is None:
+        try:
+            import agy_nexus.stats_swr as stats_swr_mod
+            fn = getattr(stats_swr_mod, hook_name, None)
+        except ImportError:
+            fn = None
+    if callable(fn):
+        try: fn()
+        except Exception: pass
+
+
+def _start_background_loops() -> None:
+    """Start digest scheduler and SWR background loops (tolerating missing stats_swr)."""
+    start_digest_scheduler()
+    _call_swr_hook("start_swr_background_loops", start_swr_background_loops)
+
+
+def _stop_background_loops() -> None:
+    """Stop digest/SWR background loops and flush pending RAM fleet persists."""
+    stop_digest_scheduler()
+    _call_swr_hook("stop_swr_background_loops", stop_swr_background_loops)
+    try: flush_pending_persists()
+    except Exception: pass
+
+
 async def _multiplex_lifespan(app_a: Any, app_b: Any, scope: dict[str, Any], receive: Any, send: Any) -> None:
     """Run ASGI lifespans for both FastMCP servers (agy-nexus-mcp + agy-polyglot-mcp) in lockstep."""
     in_a_w, in_a_r = anyio.create_memory_object_stream[dict[str, Any]](4)
@@ -100,7 +133,7 @@ async def _multiplex_lifespan(app_a: Any, app_b: Any, scope: dict[str, Any], rec
                 tg.cancel_scope.cancel()
                 return
             await send({"type": "lifespan.startup.complete"})
-            start_digest_scheduler()
+            _start_background_loops()
 
             msg_shut = await receive()
             if msg_shut.get("type") != "lifespan.shutdown":
@@ -117,22 +150,22 @@ async def _multiplex_lifespan(app_a: Any, app_b: Any, scope: dict[str, Any], rec
             else:
                 await send({"type": "lifespan.shutdown.complete"})
     finally:
-        stop_digest_scheduler()
+        _stop_background_loops()
         for stream in (in_a_w, in_b_w, out_a_w, out_b_w, in_a_r, in_b_r, out_a_r, out_b_r):
             await stream.aclose()
 
 
 async def _single_lifespan(app: Any, scope: dict[str, Any], receive: Any, send: Any) -> None:
-    """Run single-app ASGI lifespan while managing the background digest scheduler."""
+    """Run single-app ASGI lifespan while managing background digest and SWR loops."""
     async def wrapped_send(msg: dict[str, Any]) -> None:
         await send(msg)
         if msg.get("type") == "lifespan.startup.complete":
-            start_digest_scheduler()
+            _start_background_loops()
 
     try:
         await app(scope, receive, wrapped_send)
     finally:
-        stop_digest_scheduler()
+        _stop_background_loops()
 
 
 class BridgeCompatMiddleware:

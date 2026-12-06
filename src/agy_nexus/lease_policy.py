@@ -119,6 +119,7 @@ def require_mcp_lease(
     caller_project: str = "",
     required_scope: str = "",
     touch: bool = True,
+    allow_standing_fallback: bool = True,
 ) -> tuple[bool, str | None, dict[str, Any] | None]:
     """Enforce 100% lease-only MCP authorization for session-scoped or project-scoped calls."""
     lt = lease_token.strip() if isinstance(lease_token, str) else ""
@@ -138,13 +139,19 @@ def require_mcp_lease(
     cid = str(conv_id or "").strip()
     if cid:
         ok, err_json, lease = session_leases.authorize_scoped_session_access(
-            tok, conv_id=cid, workspace_hint=workspace_hint, bg_dir=bg_dir, required_scope=required_scope, touch=touch,
+            tok,
+            conv_id=cid,
+            workspace_hint=workspace_hint,
+            bg_dir=bg_dir,
+            required_scope=required_scope,
+            touch=touch,
+            allow_standing_fallback=allow_standing_fallback,
         )
         if not ok:
             return False, err_json, None
     else:
         res = session_leases.validate_lease_token_only(
-            bg_dir, tok, required_scope=required_scope, touch=touch,
+            bg_dir, tok, required_scope=required_scope, touch=touch, allow_standing_fallback=allow_standing_fallback,
         )
         if not res.get("ok"):
             return (
@@ -285,10 +292,63 @@ def scope_tree_bundle(tree_bundle: dict[str, Any], lease_pid: str) -> dict[str, 
     return tree_bundle
 
 
+def _job_belongs_to_project(job_data: Mapping[str, Any], lease_pid: str) -> bool:
+    """Return True iff `job_data` belongs to `lease_pid` via project_id, conv_id, or workspace."""
+    if not lease_pid:
+        return False
+    j_cid = str(job_data.get("conversation_id") or "").strip()
+    j_pid = str(job_data.get("project_id") or "").strip()
+    if j_pid and j_pid != lease_pid:
+        return False
+    if j_cid:
+        c_pid, _, _ = session_leases.resolve_conv_project_and_workspace(j_cid)
+        if c_pid and c_pid != lease_pid:
+            return False
+        if not j_pid and c_pid != lease_pid:
+            return False
+        return True
+    if j_pid == lease_pid:
+        return True
+    return canonical_project_matches(str(job_data.get("workspace") or ""), lease_pid)
+
+
+def _resolve_latest_session_for_project(project_id: str) -> str:
+    """Resolve the most recently active non-subagent session belonging to `project_id` (read-only)."""
+    pid = str(project_id or "").strip()
+    if not pid:
+        return ""
+    import agy_nexus.config as cfg
+
+    brain_dir = Path(cfg.AGY_BRAIN_DIR).expanduser()
+    db_file = Path(cfg.AGY_DB_FILE).expanduser()
+    db_rows, subagents = session_leases._ro_db_convs(db_file)
+    scores: dict[str, float] = {}
+    order_bonus = {cid: len(db_rows) - idx for idx, (cid, _) in enumerate(db_rows) if _sessions.validate_conv_id(cid)}
+    for cid, db_iso in db_rows:
+        if _sessions.validate_conv_id(cid):
+            scores[cid] = max(scores.get(cid, 0.0), _sessions._compute_session_activity_ts(cid, db_iso)[0])
+    if brain_dir.is_dir():
+        try:
+            for entry in brain_dir.iterdir():
+                cid = entry.name
+                if not cid.startswith(".") and _sessions.validate_conv_id(cid) and cid not in subagents:
+                    sdir = _sessions._safe_conv_subdir(brain_dir, cid)
+                    if sdir is not None and sdir.is_dir():
+                        scores[cid] = max(scores.get(cid, 0.0), _sessions._compute_session_activity_ts(cid)[0])
+        except OSError:
+            pass
+    for cid in sorted(scores, key=lambda c: (scores[c], order_bonus.get(c, 0), c), reverse=True):
+        c_pid, _, _ = session_leases.resolve_conv_project_and_workspace(cid)
+        if c_pid == pid:
+            return cid
+    return ""
+
+
 def resolve_job_for_lease(
     raw_jid: str, lease: dict[str, Any], bg_dir: Path,
 ) -> tuple[str | None, str, Path | None, dict[str, Any], str]:
     """Resolve and authorize a job_id or session identifier against `lease`'s project_id and session_ids."""
+    is_standing = bool(lease.get("standing"))
     lease_pid = str(lease.get("project_id") or "").strip()
     lease_sid = str(lease.get("session_id") or "").strip()
     allowed_sids = {lease_sid, *(str(s).strip() for s in (lease.get("session_ids") or []) if str(s).strip())} - {""}
@@ -303,27 +363,41 @@ def resolve_job_for_lease(
                 job_data = {}
             j_cid = str(job_data.get("conversation_id") or "").strip()
             j_pid = str(job_data.get("project_id") or "").strip()
-            if (j_pid and j_pid != lease_pid) or (j_cid and j_cid not in allowed_sids):
-                return lease_error_payload("LEASE_SCOPE_MISMATCH", f"Job {safe_job_id!r} is outside this chat's scoped lease."), "", None, {}, ""
-            if not j_cid and not j_pid and not canonical_project_matches(str(job_data.get("workspace") or ""), lease_pid):
-                return lease_error_payload("LEASE_SCOPE_MISMATCH", f"Job {safe_job_id!r} cannot be verified for this chat's lease."), "", None, {}, ""
+            if is_standing:
+                if not _job_belongs_to_project(job_data, lease_pid):
+                    return lease_error_payload("LEASE_SCOPE_MISMATCH", f"Job {safe_job_id!r} is outside this chat's standing lease."), "", None, {}, ""
+            else:
+                if (j_pid and j_pid != lease_pid) or (j_cid and j_cid not in allowed_sids):
+                    return lease_error_payload("LEASE_SCOPE_MISMATCH", f"Job {safe_job_id!r} is outside this chat's scoped lease."), "", None, {}, ""
+                if not j_cid and not j_pid and not canonical_project_matches(str(job_data.get("workspace") or ""), lease_pid):
+                    return lease_error_payload("LEASE_SCOPE_MISMATCH", f"Job {safe_job_id!r} cannot be verified for this chat's lease."), "", None, {}, ""
             job_file, conv_id = cand_file, (j_cid or conv_id)
         else:
             resolved_cid = session_leases.resolve_session_identifier_readonly(raw_jid.strip(), bg_dir=bg_dir)
             if resolved_cid:
-                if resolved_cid not in allowed_sids:
+                if is_standing:
+                    c_pid, _, _ = session_leases.resolve_conv_project_and_workspace(resolved_cid)
+                    if not lease_pid or c_pid != lease_pid:
+                        return lease_error_payload("LEASE_SCOPE_MISMATCH", f"Session {raw_jid!r} is outside this chat's standing lease."), "", None, {}, ""
+                elif resolved_cid not in allowed_sids:
                     return lease_error_payload("LEASE_SCOPE_MISMATCH", f"Session {raw_jid!r} is outside this chat's scoped lease."), "", None, {}, ""
                 conv_id = resolved_cid
             elif safe_job_id not in allowed_sids:
                 return lease_error_payload("LEASE_SCOPE_MISMATCH", f"Job or session {raw_jid!r} is not in this chat's scoped lease."), "", None, {}, ""
     if not job_file and bg_dir.is_dir():
+        use_cid_filter = (not is_standing) or (bool(conv_id) and bool(safe_job_id) and safe_job_id.lower() != "latest")
         try:
             for jf in sorted(bg_dir.glob("job-*.json"), key=lambda p: p.stat().st_mtime, reverse=True):
                 jdata = json.loads(jf.read_text(encoding="utf-8"))
                 j_cid = str(jdata.get("conversation_id") or "").strip()
                 j_pid = str(jdata.get("project_id") or "").strip()
-                if j_cid == conv_id and (not j_pid or j_pid == lease_pid):
+                if use_cid_filter:
+                    if j_cid == conv_id and (not j_pid or j_pid == lease_pid):
+                        job_file, job_data, safe_job_id = jf, jdata, str(jdata.get("job_id") or jf.stem)
+                        break
+                elif _job_belongs_to_project(jdata, lease_pid):
                     job_file, job_data, safe_job_id = jf, jdata, str(jdata.get("job_id") or jf.stem)
+                    conv_id = j_cid or conv_id
                     break
         except Exception:
             pass
@@ -346,6 +420,8 @@ def resolve_lease_session_target(
     if ident.lower() in ("", "latest", "current", "active", "recent", "top", "last", "1"):
         sids = [str(s).strip() for s in (lease.get("session_ids") or []) if str(s).strip()]
         last_lease_sid = sids[-1] if sids else str(lease.get("session_id") or "").strip()
+        if not last_lease_sid and lease.get("standing"):
+            last_lease_sid = _resolve_latest_session_for_project(str(lease.get("project_id") or "").strip())
         if not last_lease_sid:
             return False, "", lease_error_payload(
                 "LEASE_SCOPE_MISMATCH",

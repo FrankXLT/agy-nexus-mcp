@@ -119,11 +119,11 @@
 
   /* Remote Lease Approval Modal (#v9LeaseApprovalDialog) */
   dialog.v9-dialog.v9-approval-dialog,
-  dialog#v9LeaseApprovalDialog { inline-size: min(92vw, 440px); max-block-size: min(92dvh, 640px); }
-  .v9-approval-body { gap: 0.65rem; }
+  dialog#v9LeaseApprovalDialog { inline-size: min(92vw, 380px); max-inline-size: 380px; max-block-size: min(92dvh, 640px); }
+  .v9-approval-body { gap: 0.58rem; }
   .v9-approval-code-box {
     display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 0.25rem;
-    padding: 0.7rem 0.85rem; border: 1px solid var(--border-strong);
+    padding: 0.65rem 0.8rem; border: 1px solid var(--border-strong);
     border-radius: var(--radius-sm); background: var(--bg-elevated); text-align: center;
   }
   .v9-approval-code-label {
@@ -139,7 +139,7 @@
     letter-spacing: 0.28em; text-indent: 0.28em; line-height: 1.25; user-select: all;
   }
   .v9-approval-meta {
-    display: flex; flex-direction: column; gap: 0.36rem; margin: 0; padding: 0.58rem 0.72rem;
+    display: flex; flex-direction: column; gap: 0.34rem; margin: 0; padding: 0.55rem 0.68rem;
     border: 1px solid var(--border-subtle); border-radius: var(--radius-sm);
     background: var(--bg-elevated); font-size: var(--ts-xs); min-inline-size: 0;
   }
@@ -160,13 +160,78 @@
   .v9-password-unlock-row { display: block; inline-size: 100%; min-inline-size: 0; }
   .v9-approval-scope-row {
     display: flex; align-items: center; justify-content: space-between; gap: 0.65rem;
-    padding: 0.42rem 0.62rem; border: 1px solid var(--border-subtle);
+    padding: 0.4rem 0.62rem; border: 1px solid var(--border-subtle);
     border-radius: var(--radius-sm); background: var(--bg-elevated); min-inline-size: 0;
   }
-  .v9-approval-scope-row .v9-select { min-inline-size: 0; max-inline-size: 65%; min-block-size: 36px; }
-  .v9-approval-actions { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 0.45rem; }
+  .v9-approval-scope-row .v9-select { min-inline-size: 0; max-inline-size: 68%; min-block-size: 36px; }
+  .v9-approval-pill-row {
+    display: flex; align-items: center; justify-content: space-between; gap: 0.45rem; flex-wrap: wrap;
+    padding: 0.36rem 0.62rem; border: 1px solid var(--border-subtle);
+    border-radius: var(--radius-sm); background: var(--bg-elevated); min-inline-size: 0;
+  }
+  .v9-approval-pill-row .v9-approval-lbl { flex: 1 1 112px; min-inline-size: 0; white-space: normal; line-height: 1.25; }
+  .v9-approval-pill-row.hidden, .v9-approval-pill-row[hidden] { display: none; }
+  .v9-approval-pills {
+    display: inline-grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 3px; padding: 3px;
+    border: 1px solid var(--border-subtle); border-radius: var(--radius-sm);
+    background: var(--bg-surface); inline-size: min(100%, 152px); max-inline-size: 100%; flex-shrink: 0;
+  }
+  .v9-approval-pill {
+    display: inline-flex; align-items: center; justify-content: center;
+    min-inline-size: 38px; min-block-size: 34px; padding: 0.16rem 0.35rem;
+    border: 1px solid transparent; border-radius: max(2px, calc(var(--radius-sm) - 2px));
+    background: transparent; color: var(--text-secondary);
+    font-family: var(--font-mono); font-variant-numeric: var(--font-nums);
+    font-size: var(--ts-xs); font-weight: 600; cursor: pointer; white-space: nowrap;
+    transition: background-color 0.14s ease, color 0.14s ease, border-color 0.14s ease, box-shadow 0.14s ease;
+  }
+  .v9-approval-pill:hover:not(:disabled) { color: var(--text-primary); }
+  .v9-approval-pill:focus-visible { outline: 2px solid var(--v9-accent-focus, var(--accent-primary)); outline-offset: 1px; }
+  .v9-approval-pill[aria-pressed="true"] {
+    background: var(--bg-elevated); color: var(--text-primary);
+    border-color: color-mix(in oklab, var(--accent-primary) 52%, var(--border-strong));
+    box-shadow: 0 0 0 1px color-mix(in oklab, var(--accent-primary) 26%, transparent), var(--v9-shadow-card, 0 1px 2px rgba(15, 23, 42, 0.08));
+  }
+  .v9-approval-pill:disabled, .v9-approval-pill[aria-disabled="true"] {
+    opacity: 0.42; cursor: not-allowed; color: var(--text-muted);
+  }
+  .v9-approval-coissue-row {
+    display: flex; align-items: center; gap: 0.55rem; padding: 0.42rem 0.62rem;
+    border: 1px solid var(--border-subtle); border-radius: var(--radius-sm);
+    background: var(--bg-elevated); font-size: var(--ts-xs); color: var(--text-secondary);
+    line-height: 1.35; cursor: pointer; min-inline-size: 0;
+  }
+  .v9-approval-coissue-row.hidden { display: none; }
+  .v9-approval-coissue-row:hover { border-color: var(--border-strong); color: var(--text-primary); }
+  .v9-approval-coissue-row:has(.v9-check:focus-visible) {
+    outline: 2px solid var(--v9-accent-focus, var(--accent-primary)); outline-offset: 2px;
+  }
+  .v9-approval-coissue-row .v9-check {
+    inline-size: 18px; block-size: 18px; margin: 0; accent-color: var(--accent-primary);
+    flex-shrink: 0; cursor: pointer;
+  }
+  .v9-approval-coissue-lbl { min-inline-size: 0; overflow-wrap: anywhere; }
+  .v9-approval-actions {
+    display: flex; justify-content: space-between; align-items: center; gap: 0.5rem; min-inline-size: 0;
+  }
   .v9-approval-actions .v9-nav-btn,
-  .v9-approval-actions button { min-block-size: 44px; inline-size: 100%; padding: 0.32rem 0.42rem; justify-content: center; text-align: center; }
+  .v9-approval-actions button {
+    min-block-size: 40px; padding: 0.34rem 0.85rem; justify-content: center; text-align: center;
+  }
+  .v9-approval-actions .v9-btn-quiet {
+    flex: 0 0 auto; border-color: var(--border-subtle); background: transparent; color: var(--text-secondary);
+  }
+  .v9-approval-actions .v9-btn-quiet:hover:not(:disabled) {
+    border-color: color-mix(in oklab, var(--status-danger, var(--v9-alert-brick)) 45%, var(--border-strong));
+    background: var(--status-err-bg, var(--bg-elevated)); color: var(--status-danger, var(--v9-alert-brick));
+  }
+  .v9-approval-actions .v9-btn-quiet:focus-visible {
+    outline: 2px solid var(--v9-accent-focus, var(--accent-primary)); outline-offset: 2px;
+  }
+  .v9-approval-actions .v9-btn-primary { flex: 1 1 auto; font-weight: 700; }
+  .v9-approval-actions .v9-nav-btn.hidden,
+  .v9-approval-actions button.hidden,
+  .v9-approval-actions [hidden] { display: none; }
   .v9-approval-actions .v9-btn-primary:hover:not(:disabled) { color: #FFFFFF; }
   [data-theme="dark"] .v9-approval-actions .v9-btn-primary:hover:not(:disabled),
   [data-theme="dark-paper"] .v9-approval-actions .v9-btn-primary:hover:not(:disabled) { color: #090D16; }
@@ -196,10 +261,12 @@
     .v9-notif-btn-row button { min-block-size: 44px; min-inline-size: 44px; flex: 1 1 auto; }
     .v9-live-alert-open, .v9-live-alert-dismiss { min-block-size: 40px; min-inline-size: 40px; padding: 0.24rem 0.65rem; }
     .v9-approval-scope-row .v9-select { min-block-size: 44px; }
+    .v9-approval-coissue-row { min-block-size: 44px; }
   }
 
-  @media (max-width: 480px) {
-    .v9-approval-actions { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  @media (pointer: coarse) {
+    .v9-approval-pill { min-block-size: 40px; }
+    .v9-approval-actions .v9-nav-btn, .v9-approval-actions button { min-block-size: 44px; }
   }
 
   @media (prefers-reduced-motion: reduce) {
@@ -209,7 +276,11 @@
   @media (forced-colors: active) {
     .v9-notif-card, .v9-notif-pill, .v9-notif-feedback, .v9-live-alert,
     .v9-live-alert-open, .v9-live-alert-dismiss, .v9-approval-code-box,
-    .v9-approval-code, .v9-approval-meta, .v9-auth-note, .v9-approval-scope-row { border: 1px solid CanvasText; }
-    .v9-approval-deny { border-color: ButtonText; color: ButtonText; }
+    .v9-approval-code, .v9-approval-meta, .v9-auth-note, .v9-approval-scope-row,
+    .v9-approval-coissue-row, .v9-approval-pill-row, .v9-approval-pills { border: 1px solid CanvasText; }
+    .v9-approval-pill[aria-pressed="true"] { outline: 2px solid Highlight; border-color: Highlight; background: Highlight; color: HighlightText; }
+    .v9-approval-pill:disabled, .v9-approval-pill[aria-disabled="true"] { color: GrayText; border-color: GrayText; }
+    .v9-approval-coissue-row:has(.v9-check:focus-visible) { outline: 2px solid Highlight; }
+    .v9-approval-deny, .v9-approval-actions .v9-btn-quiet { border-color: ButtonText; color: ButtonText; }
   }
 }

@@ -1,6 +1,6 @@
 # Everyday Workflows
 
-**AGY-Nexus MCP v5.0.0** is built for the moments you step away from your desk—checking progress from your phone, approving scoped remote access in seconds, steering an IDE wave or Background API Run without guesswork, and reviewing pinned visual results before you commit.
+**AGY-Nexus MCP v5.1.0** is built for the moments you step away from your desk—checking progress from your phone, approving scoped remote access in seconds, steering an IDE wave or Background API Run without guesswork, and reviewing pinned visual results before you commit.
 
 This chapter walks through the seven everyday developer journeys from start to finish.
 
@@ -15,18 +15,18 @@ Global shared passphrases are retired. Every remote Gemini conversation requests
 
    | Scope | What the Chat Can Do | When to Choose It |
    | :--- | :--- | :--- |
-   | **`read_only`** | Inspect sessions, read workspace files/symbols, view git diffs, open galleries, and browse home-project **Notes & Handoffs**. | Everyday mobile status checks and code Q&A. |
-   | **`read_handoff`** | Everything in `read_only`, plus staging handoffs and launching eligible background runs in that same home project. | Steering work or dispatching fixes away from your desk. |
+   | **`read_only`** | Inspect sessions, read workspace files/symbols, view git diffs, open galleries, and browse home-project **Notes & Handoffs**. Can be approved as a **Standing Read-Only** lease (active until revoked) alongside a timed write fallback so mobile check-ins do not hit expiry interruptions. | Everyday mobile status checks and code Q&A. |
+   | **`read_write` / `read_handoff`** | Everything in `read_only`, plus staging handoffs and launching eligible background runs in that same home project on a timed lease window. | Steering work or dispatching fixes away from your desk. |
 
 2. **Match the 4-character code in Overwatch Studio**
    Gemini pauses up to `25` seconds while Overwatch Studio pops up an approval prompt (delivered over live Studio alerts and optional Web Push) displaying:
    - The **4-character match code**
    - The conversation's `chat_label`, target project, and session
-   - The requested scope (`Read-Only (Workspace & Notes)` or `Read + Handoff`)
+   - The requested scope (`Read-Only (Workspace & Notes)` or `Read + Handoff` / `Read + Write`)
 
-3. **Approve with a bounded lifetime (or Deny)**
-   Verify that the 4-character code matches what Gemini displayed, adjust the scope if you want tighter access, and click **Approve 1h**, **Approve 4h**, **Approve 8h**, or **Deny**.
-   - In **Settings → Security**, you can customize **Default Max Lease** (`1h` / `4h` / `8h` / `12h`) and **Default Idle Revisit** (`15m` / `30m` / `1h` / `2h`).
+3. **Approve as Standing Read-Only or with a bounded lifetime (or Deny)**
+   Verify that the 4-character code matches what Gemini displayed, adjust the scope if you want tighter access, and approve either a **Standing Read-Only** lease (`Active until revoked`) or a timed **`read_write` / `read_handoff`** lease (**Approve 1h**, **Approve 4h**, **Approve 8h**, or **Deny**). Both tiers can coexist cleanly per project so read check-ins fall back seamlessly without losing access when a timed write window expires.
+   - In **Settings → Security**, you can review both lease tiers, customize **Default Max Lease** (`1h` / `4h` / `8h` / `12h`) and **Default Idle Revisit** (`15m` / `30m` / `1h` / `2h`).
    - From external networks, Overwatch Studio renders a Passkey-only login screen so lease approvals stay protected behind your device Passkey.
 
 4. **Isolated by default**
@@ -36,7 +36,7 @@ Global shared passphrases are retired. Every remote Gemini conversation requests
 
 ## 2. Checking Status, Delta Slices, and Git Diffs from Mobile Gemini
 
-Once a chat holds an active `nxl_` lease, you can check on builds from Mobile Gemini without risking accidental file edits, stalled compiles, or bloated re-reads:
+Once a chat holds an active `nxl_` lease, you can check on builds from Mobile Gemini without risking accidental file edits, stalled compiles, or bloated re-reads—and switch time spans in Overwatch Studio with sub-second responsiveness:
 
 - **See what is running vs. idle** — Ask *"How are my sessions doing?"* Gemini calls `get_session_tree` (or `list_saved_sessions`), sorting projects and sessions most-recently-active first:
   - `[● RUNNING]` — Active main writer session currently in progress.
@@ -96,7 +96,7 @@ When delegating work from Gemini (`send_handoff_and_resume`) or dispatching a bo
 
 ## 5. Unified Workspaces Notes & Handoffs and Compact `< 4 KB` Inbox
 
-AGY-Nexus v5.0.0 retires the old three-tab layout into two unified views—**`Analytics`** and **`Workspaces`** (`/web#workspace`). All cross-project coordination, handoff queues, and upward requests live directly inside **`Workspaces` → `Notes & Handoffs`**, backed by a compact IDE handoff inbox:
+AGY-Nexus v5.1.0 retires the old three-tab layout into two unified views—**`Analytics`** and **`Workspaces`** (`/web#workspace`). All cross-project coordination, handoff queues, and upward requests live directly inside **`Workspaces` → `Notes & Handoffs`**, backed by a compact IDE handoff inbox:
 
 1. **Compact `< 4 KB` Handoff Inbox in the IDE (`praxis_handoff_inbox` → `praxis_claim_handoff`)**
    - At session startup, `praxis_handoff_inbox` returns **header-only summaries** (`id`, `wave_label`, `status`, `title`, and `workflow_ids`) kept strictly under `4 KB` instead of dumping multi-kilobyte specifications up front.

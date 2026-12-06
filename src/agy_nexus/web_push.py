@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import base64
+import concurrent.futures
 from contextlib import contextmanager, suppress
 from datetime import datetime, timezone
 import errno
@@ -12,6 +13,7 @@ import ipaddress
 import json
 import os
 from pathlib import Path
+import re
 import shutil
 import tempfile
 from typing import Any, Callable, Iterator
@@ -202,16 +204,33 @@ def _generate_vapid_keypair(subject: str) -> dict[str, str]:
     return {"private_pem": private_pem, "public_key": public_key, "subject": subject, "created_at": _utc_now_iso()}
 
 
+def _default_vapid_subject() -> str:
+    """Resolve default VAPID mailto: subject from explicit env, AG_BRIDGE_DOMAIN, or public bridge URL."""
+    if explicit := os.getenv("AGY_VAPID_SUBJECT", "").strip():
+        return explicit
+    domain = os.getenv("AG_BRIDGE_DOMAIN", "").strip().rstrip(".")
+    if domain and domain.lower() not in _LOCAL_DEV_HOSTS and not any(ch.isspace() for ch in domain):
+        return f"mailto:nexus@{domain.lower()}"
+    for env_key in ("AG_BRIDGE_PUBLIC_URL", "AG_BRIDGE_OVERWATCH_URL", "_DERIVED_SECRETS_PUBLIC_URL"):
+        raw = os.getenv(env_key, "").strip()
+        if raw and not any(ch.isspace() for ch in raw):
+            host = (urlsplit(raw).hostname or "").rstrip(".").lower()
+            if host and host not in _LOCAL_DEV_HOSTS and host != "0.0.0.0" and not host.endswith(".localhost"):
+                return f"mailto:nexus@{host}"
+    return "mailto:nexus@localhost"
+
+
 def ensure_vapid_keys(bg_dir: Path | str | None = None) -> dict[str, str]:
     """Load persisted VAPID keys or generate and persist a new P-256 keypair with 0600."""
-    default_subject = os.getenv("AGY_VAPID_SUBJECT") or "mailto:nexus@localhost"
+    default_subject = _default_vapid_subject()
     with _locked_store(VAPID_FILENAME, VAPID_LOCK_FILENAME, dict, bg_dir, write=True) as (doc, _, state):
         priv, pub = doc.get("private_pem"), doc.get("public_key")
         if isinstance(priv, str) and priv.strip() and isinstance(pub, str) and pub.strip():
-            subj = doc.get("subject") if isinstance(doc.get("subject"), str) and doc["subject"].strip() else default_subject
+            stored = doc.get("subject").strip() if isinstance(doc.get("subject"), str) else ""
+            upgrade = not stored or (stored.endswith("@localhost") and not default_subject.endswith("@localhost"))
+            subj = default_subject if upgrade else stored
             if doc.get("subject") != subj:
-                doc["subject"] = subj
-                state["save"] = True
+                doc["subject"], state["save"] = subj, True
             return {"private_pem": priv, "public_key": pub, "subject": subj}
         generated = _generate_vapid_keypair(default_subject)
         doc.clear()
@@ -378,6 +397,20 @@ def _sanitize_data_value(val: Any) -> Any:
     return val
 
 
+def _build_push_headers(payload: dict[str, Any]) -> dict[str, str]:
+    """Build RFC 8030 Urgency and deterministic Topic headers from a notification payload."""
+    raw = payload if isinstance(payload, dict) else {}
+    data = raw.get("data") if isinstance(raw.get("data"), dict) else {}
+    urg = raw.get("urgency")
+    urgency = urg if isinstance(urg, str) and urg in ("very-low", "low", "normal", "high") else "high"
+    req_id = str(data.get("request_id") or "").strip()
+    raw_topic = f"lease-{req_id}" if req_id else (
+        str(raw.get("id") or "").strip() or str(data.get("notice_id") or "").strip() or str(raw.get("event") or "").strip()
+    )
+    topic = re.sub(r"[^A-Za-z0-9_-]", "-", raw_topic)[:32] or "nexus-alert"
+    return {"Urgency": urgency, "Topic": topic}
+
+
 def _build_compact_payload(payload: dict[str, Any]) -> str:
     """Build a compact JSON push payload strictly <= 3200 UTF-8 bytes without `nxl_` secrets."""
     raw = payload if isinstance(payload, dict) else {}
@@ -394,7 +427,8 @@ def _build_compact_payload(payload: dict[str, Any]) -> str:
     encoded = json.dumps(compact, separators=(",", ":"), ensure_ascii=False)
     if len(encoded.encode("utf-8")) <= MAX_PAYLOAD_BYTES:
         return encoded
-    compact["data"] = {k: v for k, v in data_obj.items() if k in ("request_id", "match_code")}
+    keep_keys = ("request_id", "match_code", "default_duration_hours", "default_revisit_seconds", "scope", "standing")
+    compact["data"] = {k: v for k, v in data_obj.items() if k in keep_keys}
     encoded = json.dumps(compact, separators=(",", ":"), ensure_ascii=False)
     if len(encoded.encode("utf-8")) <= MAX_PAYLOAD_BYTES:
         return encoded
@@ -406,6 +440,27 @@ def _build_compact_payload(payload: dict[str, Any]) -> str:
     return json.dumps(compact, separators=(",", ":"), ensure_ascii=False)
 
 
+def _send_single_push(
+    rec: dict[str, Any], compact_json: str, private_pem_bytes: bytes, subject: str, push_headers: dict[str, str],
+) -> tuple[str, str]:
+    """Deliver a single RFC 8291 Web Push with fresh Vapid, claims, and pinned Session."""
+    endpoint = rec["endpoint"]
+    try:
+        pinned_ips, allow_sni = _validate_push_target(endpoint, resolve_dns=True)
+        vapid = Vapid.from_pem(private_pem_bytes)
+        with _build_push_session(endpoint, pinned_ips, allow_sni=allow_sni) as push_session:
+            webpush(
+                subscription_info={"endpoint": endpoint, "keys": rec.get("keys") or {}},
+                data=compact_json, vapid_private_key=vapid, vapid_claims={"sub": subject},
+                headers=dict(push_headers), ttl=300, timeout=(2.5, 4.0), requests_session=push_session,
+            )
+        return endpoint, "sent"
+    except WebPushException as exc:
+        return endpoint, "stale" if getattr(getattr(exc, "response", None), "status_code", None) in (404, 410) else "failed"
+    except Exception:
+        return endpoint, "failed"
+
+
 def send_push_notification(payload: dict[str, Any], *, bg_dir: Path | str | None = None) -> dict[str, Any]:
     """Send RFC 8291 VAPID Web Push to all active subscriptions and prune 404/410 endpoints."""
     keys = ensure_vapid_keys(bg_dir)
@@ -413,31 +468,20 @@ def send_push_notification(payload: dict[str, Any], *, bg_dir: Path | str | None
         subs = _normalize_subs_list(doc)
     if not subs:
         return {"ok": True, "sent": 0, "pruned": 0, "failed": 0}
-    vapid, compact_json = Vapid.from_pem(keys["private_pem"].encode("utf-8")), _build_compact_payload(payload)
+    compact_json, pem_bytes = _build_compact_payload(payload), keys["private_pem"].encode("utf-8")
+    subject, push_headers = keys["subject"], _build_push_headers(payload)
     sent, failed, sent_endpoints, stale_endpoints = 0, 0, set(), set()
-    for rec in subs:
-        endpoint = rec["endpoint"]
-        try:
-            pinned_ips, allow_sni = _validate_push_target(endpoint, resolve_dns=True)
-            with _build_push_session(endpoint, pinned_ips, allow_sni=allow_sni) as push_session:
-                webpush(
-                    subscription_info={"endpoint": endpoint, "keys": rec.get("keys") or {}},
-                    data=compact_json,
-                    vapid_private_key=vapid,
-                    vapid_claims={"sub": keys["subject"]},
-                    ttl=300,
-                    timeout=5.0,
-                    requests_session=push_session,
-                )
-            sent += 1
-            sent_endpoints.add(endpoint)
-        except WebPushException as exc:
-            if getattr(getattr(exc, "response", None), "status_code", None) in (404, 410):
-                stale_endpoints.add(endpoint)
+    with concurrent.futures.ThreadPoolExecutor(max_workers=min(8, len(subs))) as pool:
+        futs = [pool.submit(_send_single_push, r, compact_json, pem_bytes, subject, push_headers) for r in subs]
+        for fut in concurrent.futures.as_completed(futs):
+            ep, status = fut.result()
+            if status == "sent":
+                sent += 1
+                sent_endpoints.add(ep)
+            elif status == "stale":
+                stale_endpoints.add(ep)
             else:
                 failed += 1
-        except Exception:
-            failed += 1
     pruned = 0
     if stale_endpoints or sent_endpoints:
         now_iso = _utc_now_iso()

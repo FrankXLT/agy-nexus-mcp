@@ -336,10 +336,7 @@ async def _handle_passkey_admin_route(
     method: str, receive: Any, send: Any, check_passphrase_fn: Callable[[str], bool] | None,
 ) -> bool:
     """Dispatch authenticated passkey listing, registration, and revocation routes."""
-    matched = _match_subresource_route(
-        api_path, "/web/api/auth/passkeys/",
-        ("/web/api/auth/passkeys", "/web/api/auth/passkey/register/options", "/web/api/auth/passkey/register/verify"),
-    )
+    matched = _match_subresource_route(api_path, "/web/api/auth/passkeys/", ("/web/api/auth/passkeys", "/web/api/auth/passkey/register/options", "/web/api/auth/passkey/register/verify"))
     if matched is None:
         return False
     if await reject_unapproved_password_header(send, headers, scope, method=method):
@@ -392,87 +389,7 @@ async def _handle_passkey_admin_route(
     return True
 
 
-async def _handle_lease_admin_route(
-    api_path: str, scope: Mapping[str, Any] | None, headers: list[tuple[bytes, bytes]],
-    method: str, receive: Any, t0: float, send: Any, check_passphrase_fn: Callable[[str], bool] | None,
-) -> bool:
-    """Dispatch authenticated lease listing, defaults, issuance, revocation, and lock-all routes."""
-    matched = _match_subresource_route(
-        api_path, "/web/api/leases/",
-        ("/web/api/leases", "/web/api/leases/defaults", "/web/api/leases/lock-all"),
-    )
-    if matched is None:
-        return False
-    if await reject_unapproved_password_header(send, headers, scope, method=method):
-        return True
-    if not (auth := authorize_web_request(headers, check_passphrase_fn=check_passphrase_fn, scope=scope)):
-        await _send_json(send, 401, {"ok": False, "error": "Unauthorized"}, method=method)
-        return True
-    if await _reject_if_cookie_csrf(send, auth, method, headers, scope):
-        return True
-    kind, raw_lease_id = matched
-    try:
-        if kind == "/web/api/leases":
-            if method in ("GET", "HEAD"):
-                defaults = session_leases.get_lease_defaults()
-                await _send_json(send, 200, {
-                    "ok": True, "leases": session_leases.list_active_leases(),
-                    "allowed_hours": list(session_leases.ALLOWED_LEASE_HOURS),
-                    "allowed_revisit_seconds": list(session_leases.ALLOWED_REVISIT_SECONDS),
-                    "default_max_hours": defaults["max_duration_hours"],
-                    "default_revisit_seconds": defaults["revisit_seconds"],
-                }, method=method)
-                return True
-            if method != "POST":
-                return await _reject_method(send, ("GET", "HEAD", "POST"), method=method)
-            if (body := await _read_json_or_error(receive, send, method)) is None:
-                return True
-            try:
-                lease_scope = body.get("scope") if body.get("scope") is not None else "read_only"
-                issued = session_leases.issue_session_lease(
-                    None, project_id=str(body.get("project_id") or ""), session_id=str(body.get("session_id") or ""),
-                    project_name=str(body.get("project_name") or ""), duration_hours=body.get("duration_hours"),
-                    revisit_seconds=body.get("revisit_seconds"), handoff_id=str(body.get("handoff_id") or ""),
-                    scope=lease_scope, chat_label=str(body.get("chat_label") or ""),
-                )
-            except (ValueError, TypeError, OverflowError) as exc:
-                await _send_json(send, 400, {"ok": False, "error": str(exc)}, method=method)
-                return True
-            await _send_json(send, 200, issued, method=method)
-            return True
-        if kind == "/web/api/leases/defaults":
-            choices = {"allowed_hours": list(session_leases.ALLOWED_LEASE_HOURS), "allowed_revisit_seconds": list(session_leases.ALLOWED_REVISIT_SECONDS)}
-            if method in ("GET", "HEAD"):
-                await _send_json(send, 200, {"ok": True, **session_leases.get_lease_defaults(), **choices}, method=method)
-                return True
-            if method != "POST":
-                return await _reject_method(send, ("GET", "HEAD", "POST"), method=method)
-            if (body := await _read_json_or_error(receive, send, method)) is None:
-                return True
-            try:
-                updated = session_leases.set_lease_defaults(None, max_duration_hours=body.get("max_duration_hours"), revisit_seconds=body.get("revisit_seconds"))
-            except (ValueError, TypeError, OverflowError) as exc:
-                await _send_json(send, 400, {"ok": False, "error": str(exc)}, method=method)
-                return True
-            await _send_json(send, 200, {"ok": True, **updated, **choices}, method=method)
-            return True
-        if kind == "/web/api/leases/lock-all":
-            if method != "POST":
-                return await _reject_method(send, ("POST",), method=method)
-            lock_res = _execute_lock_all()
-            set_cookie = str(_revoke_cookie_safe(headers, scope).get("set_cookie") or "")
-            cookie_hdrs = [(b"set-cookie", set_cookie.encode("utf-8"))] if set_cookie else []
-            await _send_json(send, 200, {"ok": True, "locked": True, **lock_res}, extra_headers=cookie_hdrs, method=method)
-            print(f"[agy-nexus] http=POST rpc=leases_lock_all status=200 ms={int((time.time() - t0) * 1000)}", flush=True)
-            return True
-        expected_method = "POST" if kind == "revoke_post" else "DELETE"
-        if method != expected_method:
-            return await _reject_method(send, (expected_method,), method=method)
-        res = session_leases.revoke_lease(None, urllib.parse.unquote(raw_lease_id))
-        await _send_json(send, 200 if res.get("ok") else 404, res, method=method)
-        return True
-    except LeaseStoreError as err:
-        return await _send_json_err(send, err.status, err.code, str(err), method=method)
+from agy_nexus.lease_web_routes import _handle_lease_admin_route, _issue_lease_from_body
 
 
 async def handle_web_auth_or_lease_request(

@@ -19,9 +19,16 @@ MAX_PENDING_REQUESTS = 5
 DEFAULT_WAIT_SECONDS = 25.0
 MATCH_CODE_ALPHABET = "ABCDEFGHJKMNPQRSTUVWXYZ23456789"
 MAX_STORED_REQUESTS = 50
+_FALLBACK_LEASE_SCOPES: tuple[str, ...] = ("read_only", "read_write", "read_handoff")
 
 _WAIT_LOCK = threading.Lock()
 _WAITERS: dict[str, dict[str, Any]] = {}
+
+
+def _allowed_lease_scopes() -> tuple[str, ...]:
+    """Return allowed lease scopes, including `read_write` even before `session_leases` reloads."""
+    raw = tuple(getattr(session_leases, "ALLOWED_LEASE_SCOPES", ()) or ())
+    return tuple(dict.fromkeys([*raw, *_FALLBACK_LEASE_SCOPES]))
 
 
 def _load_requests_doc(req_path: Path) -> dict[str, Any]:
@@ -112,23 +119,27 @@ def _sanitize_request(rec: dict[str, Any], now_ts: float) -> dict[str, Any]:
     exp, status = float(rec.get("expires_at") or 0.0), str(rec.get("status") or "PENDING")
     if status == "PENDING" and now_ts >= exp:
         status = "EXPIRED"
-    return scrub_nxl_tokens({
+    out = {
         "request_id": str(rec.get("request_id") or ""), "match_code": str(rec.get("match_code") or ""), "status": status,
         "caller_project": str(rec.get("caller_project") or ""), "project_id": str(rec.get("project_id") or ""),
         "project_name": str(rec.get("project_name") or ""), "session_id": str(rec.get("session_id") or ""),
         "short_session_id": str(rec.get("short_session_id") or ""), "session_title": str(rec.get("session_title") or ""),
         "chat_label": str(rec.get("chat_label") or ""), "scope": str(rec.get("scope") or "read_only"),
+        "standing": bool(rec.get("standing", False)),
         "revisit_seconds": rec.get("revisit_seconds"),
         "reason": str(rec.get("reason") or ""), "created_at": float(rec.get("created_at") or 0.0), "expires_at": exp,
         "remaining_s": max(0, int(round(exp - now_ts))) if status == "PENDING" else 0,
         "resolved_at": rec.get("resolved_at"), "lease_id": str(rec.get("lease_id") or ""),
-    })
+    }
+    if rec.get("standing_lease_id"):
+        out["standing_lease_id"] = str(rec.get("standing_lease_id") or "")
+    return scrub_nxl_tokens(out)
 
 
 def _publish_lease_request_event(
     *, request_id: str, match_code: str, caller_project: str, pid: str,
     project_name: str, conv_id: str, session_title: str, reason: str, expires_at: float, eff_bg: Path,
-    chat_label: str = "", scope: str = "read_only",
+    chat_label: str = "", scope: str = "read_only", standing: bool = False,
 ) -> None:
     """Lazily emit a `lease_approval` relay_bus event (best-effort)."""
     with suppress(Exception):
@@ -139,19 +150,24 @@ def _publish_lease_request_event(
         clean_reason = scrub_nxl_text(str(reason or "").strip())
         lbl = _sanitize_chat_label(chat_label, clean_caller, conv_id)
         sc = scrub_nxl_text(str(scope or "read_only").strip().lower() or "read_only")
+        is_standing = bool(standing)
+        tier_label = f"standing {sc}" if is_standing else sc
         title_str = scrub_nxl_text(f"Lease Approval: {clean_project or pid}")
-        body_str = scrub_nxl_text(f"{clean_caller} [{lbl}] requests {sc} on {clean_title or conv_id[:8]} ({match_code})")
+        body_str = scrub_nxl_text(f"{clean_caller} [{lbl}] requests {tier_label} on {clean_title or conv_id[:8]} ({match_code})")
+        defaults = session_leases.get_lease_defaults(eff_bg)
         data = scrub_nxl_tokens({
             "request_id": request_id, "match_code": match_code, "caller_project": clean_caller[:80],
             "project_id": pid, "project_name": (clean_project or pid)[:80], "session_id": conv_id,
             "short_session_id": conv_id[:8], "session_title": (clean_title or conv_id[:8])[:120],
-            "chat_label": lbl[:80], "scope": sc,
+            "chat_label": lbl[:80], "scope": sc, "standing": is_standing,
+            "default_duration_hours": int(defaults.get("max_duration_hours", 4)),
+            "default_revisit_seconds": int(defaults.get("revisit_seconds", 3600)),
             "reason": clean_reason[:200], "expires_at": expires_at,
         })
         relay_bus.publish_event(
             "lease_approval", title=title_str,
             body=body_str,
-            severity="action", url=scrub_nxl_text(f"/web?lease_request={request_id}#analytics"),
+            severity="action", url=scrub_nxl_text(f"/web/approve?lease_request={request_id}"),
             data=data,
             dedupe_key=request_id, cooldown_s=0, bg_dir=eff_bg,
         )
@@ -252,7 +268,7 @@ def _resume_lease_request(request_id: str, *, eff_bg: Path, timeout_s: float) ->
 def create_and_wait_lease_request(
     caller_project: str = "", session_identifier: str = "", reason: str = "",
     *, bg_dir: Path | str | None = None, timeout_s: float = DEFAULT_WAIT_SECONDS,
-    chat_label: str = "", scope: str = "read_only",
+    chat_label: str = "", scope: str = "read_only", standing: bool = False,
 ) -> dict[str, Any]:
     """Create (or resume `lreq_*`) remote 1:1:1 lease approval request and wait up to `timeout_s`."""
     from agy_nexus.sessions import _load_projects_map
@@ -260,9 +276,12 @@ def create_and_wait_lease_request(
     ident, eff_bg = str(session_identifier or "").strip(), _resolve_bg_dir(bg_dir)
     if ident.startswith("lreq_"):
         return _resume_lease_request(ident, eff_bg=eff_bg, timeout_s=timeout_s)
+    is_standing, allowed_scopes = bool(standing), _allowed_lease_scopes()
     eff_scope = scope.strip().lower() if isinstance(scope, str) else ""
-    if eff_scope not in session_leases.ALLOWED_LEASE_SCOPES:
-        return _err("INVALID_LEASE_SCOPE", f"scope must be one of {session_leases.ALLOWED_LEASE_SCOPES}, got {scope!r}.")
+    if eff_scope not in allowed_scopes:
+        return _err("INVALID_LEASE_SCOPE", f"scope must be one of {allowed_scopes}, got {scope!r}.")
+    if is_standing:
+        eff_scope = "read_only"
     caller = scrub_nxl_text(str(caller_project or "").strip())
     if not caller:
         return _err("CALLER_PROJECT_REQUIRED", "caller_project is required when requesting a remote lease.")
@@ -303,7 +322,7 @@ def create_and_wait_lease_request(
             "request_id": request_id, "match_code": match_code, "status": "PENDING", "caller_project": caller[:80],
             "project_id": pid, "project_name": (project_name or pid)[:80], "session_id": conv_id,
             "short_session_id": conv_id[:8], "session_title": (session_title or conv_id[:8])[:120],
-            "chat_label": clean_chat_label, "scope": eff_scope, "revisit_seconds": None,
+            "chat_label": clean_chat_label, "scope": eff_scope, "standing": is_standing, "revisit_seconds": None,
             "reason": clean_reason[:200], "created_at": now_ts, "expires_at": expires_at, "resolved_at": None, "lease_id": "",
         })
         doc["requests"].append(req_record)
@@ -311,7 +330,7 @@ def create_and_wait_lease_request(
     _publish_lease_request_event(
         request_id=request_id, match_code=match_code, caller_project=caller, pid=pid,
         project_name=project_name, conv_id=conv_id, session_title=session_title, reason=clean_reason, expires_at=expires_at,
-        eff_bg=eff_bg, chat_label=clean_chat_label, scope=eff_scope,
+        eff_bg=eff_bg, chat_label=clean_chat_label, scope=eff_scope, standing=is_standing,
     )
     ev.wait(timeout=max(0.01, float(timeout_s)))
     return _collect_wait_outcome(request_id, match_code, expires_at, eff_bg)
@@ -319,21 +338,17 @@ def create_and_wait_lease_request(
 
 def respond_lease_request(
     request_id: str, action: str, *, duration_hours: int | None = None,
-    scope: str | None = None, revisit_seconds: int | None = None, bg_dir: Path | str | None = None,
+    scope: str | None = None, revisit_seconds: int | None = None,
+    standing: bool | None = None, also_standing_read_only: bool = False, bg_dir: Path | str | None = None,
 ) -> dict[str, Any]:
     """Approve or deny a pending remote lease request, issuing a scoped lease in-memory only on approval."""
     rid, act = str(request_id or "").strip(), str(action or "").strip().lower()
     if act not in ("approve", "deny"):
         raise ValueError("action must be 'approve' or 'deny'.")
-    if act == "approve" and duration_hours is not None:
-        session_leases._parse_allowed_int(duration_hours, session_leases.ALLOWED_LEASE_HOURS, "duration_hours")
-    eff_revisit = (
-        session_leases._parse_allowed_int(revisit_seconds, session_leases.ALLOWED_REVISIT_SECONDS, "revisit_seconds")
-        if revisit_seconds is not None else None
-    )
-    if scope and str(scope).strip().lower() not in session_leases.ALLOWED_LEASE_SCOPES:
-        raise ValueError(scrub_nxl_text(f"scope must be one of {session_leases.ALLOWED_LEASE_SCOPES}, got {scope!r}."))
-    eff_bg, now_ts = _resolve_bg_dir(bg_dir), time.time()
+    allowed_scopes = _allowed_lease_scopes()
+    if scope and str(scope).strip().lower() not in allowed_scopes:
+        raise ValueError(scrub_nxl_text(f"scope must be one of {allowed_scopes}, got {scope!r}."))
+    eff_bg, now_ts, standing_lease_id = _resolve_bg_dir(bg_dir), time.time(), ""
     with _locked_requests(eff_bg, write=True) as (doc, _, state):
         rec = next((r for r in doc["requests"] if r.get("request_id") == rid), None)
         if rec is None:
@@ -348,28 +363,63 @@ def respond_lease_request(
             rec["status"], rec["resolved_at"], state["save"] = "EXPIRED", now_ts, True
             _wake_waiter(rid, status="EXPIRED", expires_at=exp)
             return {"ok": False, "code": "REQUEST_EXPIRED", "error": scrub_nxl_text(f"Lease request '{rid}' has expired.")}
-        eff_scope = str(scope or rec.get("scope") or "read_only").strip().lower()
-        if eff_scope not in session_leases.ALLOWED_LEASE_SCOPES:
-            raise ValueError(scrub_nxl_text(f"scope must be one of {session_leases.ALLOWED_LEASE_SCOPES}, got {eff_scope!r}."))
+        req_scope = str(scope).strip().lower() if scope is not None and str(scope).strip() else ""
+        if standing is True and req_scope and req_scope != "read_only":
+            raise ValueError("Standing leases only allow scope='read_only'.")
+        explicit_timed = act == "approve" and (duration_hours is not None or (bool(req_scope) and req_scope != "read_only"))
+        eff_standing = (bool(rec.get("standing", False)) and not explicit_timed) if standing is None else bool(standing)
+        eff_scope = req_scope or str(rec.get("scope") or "read_only").strip().lower()
+        if eff_scope not in allowed_scopes:
+            raise ValueError(scrub_nxl_text(f"scope must be one of {allowed_scopes}, got {eff_scope!r}."))
+        if eff_standing:
+            eff_scope, eff_duration_hours, eff_revisit = "read_only", None, None
+        else:
+            eff_duration_hours = (
+                session_leases._parse_allowed_int(duration_hours, session_leases.ALLOWED_LEASE_HOURS, "duration_hours")
+                if act == "approve" and duration_hours is not None else duration_hours
+            )
+            eff_revisit = (
+                session_leases._parse_allowed_int(revisit_seconds, session_leases.ALLOWED_REVISIT_SECONDS, "revisit_seconds")
+                if revisit_seconds is not None else None
+            )
         if act == "approve":
+            req_match_code = str(rec.get("match_code") or "")
             issued = session_leases.issue_session_lease(
                 eff_bg, project_id=rec["project_id"], session_id=rec["session_id"],
-                project_name=rec["project_name"], duration_hours=duration_hours,
+                project_name=rec["project_name"], duration_hours=eff_duration_hours,
                 revisit_seconds=eff_revisit, scope=eff_scope, chat_label=str(rec.get("chat_label") or ""),
+                standing=eff_standing, match_code=req_match_code,
             )
+            if not eff_standing and also_standing_read_only:
+                co_issued = session_leases.issue_session_lease(
+                    eff_bg, project_id=rec["project_id"], session_id=rec["session_id"],
+                    project_name=rec["project_name"], duration_hours=None, revisit_seconds=None,
+                    scope="read_only", chat_label=str(rec.get("chat_label") or ""), standing=True,
+                    match_code=req_match_code,
+                )
+                standing_lease_id = str((co_issued.get("lease") or {}).get("lease_id") or "")
             new_status = "APPROVED"
             rec["status"], rec["resolved_at"], rec["lease_id"] = new_status, now_ts, issued["lease"]["lease_id"]
-            rec["scope"], rec["revisit_seconds"], state["save"] = eff_scope, issued["lease"].get("revisit_window_s"), True
+            rec["scope"], rec["standing"] = eff_scope, eff_standing
+            rec["revisit_seconds"] = None if eff_standing else issued["lease"].get("revisit_window_s")
+            if standing_lease_id:
+                rec["standing_lease_id"] = standing_lease_id
+            state["save"] = True
             _wake_waiter(rid, status=new_status, expires_at=exp, token=issued["token"], lease=issued["lease"])
         else:
             new_status = "DENIED"
-            rec["status"], rec["resolved_at"], rec["scope"], state["save"] = new_status, now_ts, eff_scope, True
+            rec["status"], rec["resolved_at"], rec["scope"], rec["standing"], state["save"] = (
+                new_status, now_ts, eff_scope, eff_standing, True,
+            )
             if eff_revisit is not None:
                 rec["revisit_seconds"] = eff_revisit
             _wake_waiter(rid, status=new_status, expires_at=exp, error="Remote lease request denied by operator.")
         sanitized = _sanitize_request(rec, now_ts)
     _publish_lease_resolved_sse(rid, new_status, sanitized["match_code"])
-    return {"ok": True, "request": sanitized}
+    result: dict[str, Any] = {"ok": True, "request": sanitized}
+    if standing_lease_id:
+        result["standing_lease_id"] = standing_lease_id
+    return result
 
 
 def list_pending_lease_requests(bg_dir: Path | str | None = None) -> list[dict[str, Any]]:

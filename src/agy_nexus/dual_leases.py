@@ -1,0 +1,331 @@
+#!/usr/bin/env python3
+"""agy_nexus.dual_leases — Pure helpers for dual coexisting standing & timed per-product leases."""
+from __future__ import annotations
+
+import hashlib
+import re
+import secrets
+from typing import Any
+
+ALLOWED_LEASE_SCOPES: tuple[str, ...] = ("read_only", "read_write", "read_handoff")
+DEFAULT_REVISIT_SECONDS = 3600
+
+
+def normalize_lease_scope(scope: str | None) -> str:
+    """Normalize a lease scope string to a valid member of `ALLOWED_LEASE_SCOPES`."""
+    sc = scope.strip() if isinstance(scope, str) else ""
+    return sc if sc in ALLOWED_LEASE_SCOPES else "read_only"
+
+
+def scope_satisfies(lease_scope: str, required_scope: str, *, standing: bool = False) -> bool:
+    """Return True if a lease with `lease_scope` and `standing` satisfies `required_scope`."""
+    req = str(required_scope or "").strip()
+    if req in ("", "read_only"):
+        return True
+    if standing:
+        return False
+    lease_sc = normalize_lease_scope(lease_scope)
+    if req in ("mutating_timed", "read_write"):
+        return lease_sc in ("read_write", "read_handoff")
+    if req == "read_handoff":
+        return lease_sc == "read_handoff"
+    return lease_sc == req
+
+
+def lease_tier(scope: str, *, standing: bool) -> str:
+    """Return canonical lease tier label (`standing_read_only`, `timed_write`, or `timed_read`)."""
+    if standing:
+        return "standing_read_only"
+    if normalize_lease_scope(scope) in ("read_write", "read_handoff"):
+        return "timed_write"
+    return "timed_read"
+
+
+def _extract_session_ids(rec: dict[str, Any]) -> set[str]:
+    """Collect all non-empty session IDs referenced by a lease record."""
+    sids: set[str] = set()
+    sid = str(rec.get("session_id") or "").strip()
+    if sid:
+        sids.add(sid)
+    raw_sids = rec.get("session_ids")
+    if isinstance(raw_sids, list):
+        for item in raw_sids:
+            clean = str(item or "").strip()
+            if clean:
+                sids.add(clean)
+    return sids
+
+
+def find_coexisting_standing_lease(
+    leases: list[dict[str, Any]],
+    expired_rec: dict[str, Any],
+    now_ts: float,
+    *,
+    target_project_id: str = "",
+) -> dict[str, Any] | None:
+    """Find an unrevoked standing `read_only` lease sharing the same project as `expired_rec`."""
+    _ = now_ts
+    if not isinstance(expired_rec, dict):
+        return None
+    exp_pid = str(expired_rec.get("project_id") or "").strip()
+    t_pid = str(target_project_id or "").strip()
+    if not exp_pid or (t_pid and t_pid != exp_pid):
+        return None
+    exp_label = str(expired_rec.get("chat_label") or "").strip()
+    exp_sids = _extract_session_ids(expired_rec)
+    candidates: list[tuple[tuple[int, int, int, float], dict[str, Any]]] = []
+    for rec in leases:
+        if not isinstance(rec, dict) or rec.get("revoked") or not bool(rec.get("standing")):
+            continue
+        if normalize_lease_scope(rec.get("scope")) != "read_only":
+            continue
+        if str(rec.get("project_id") or "").strip() != exp_pid:
+            continue
+        cand_label = str(rec.get("chat_label") or "").strip()
+        cand_sids = _extract_session_ids(rec)
+        sess_match = 1 if (exp_sids and cand_sids and bool(exp_sids & cand_sids)) else 0
+        label_match = 1 if (exp_label and cand_label and cand_label == exp_label) else 0
+        any_match = 1 if (sess_match or label_match) else 0
+        candidates.append(((any_match, sess_match, label_match, float(rec.get("created_at") or 0.0)), rec))
+    if not candidates:
+        return None
+    candidates.sort(key=lambda item: item[0], reverse=True)
+    return candidates[0][1]
+
+
+def sanitize_dual_lease_fields(
+    rec: dict[str, Any],
+    *,
+    fallback_from: dict[str, Any] | None = None,
+    fallback_reason: str = "",
+) -> dict[str, Any]:
+    """Enrich sanitized lease output with dual-lease tier and optional fallback metadata."""
+    standing = bool(rec.get("standing", False))
+    sc = normalize_lease_scope(rec.get("scope"))
+    fields: dict[str, Any] = {
+        "standing": standing,
+        "tier": lease_tier(sc, standing=standing),
+        "read_only_standing": standing,
+    }
+    if fallback_from is not None:
+        fields["fallback_used"] = True
+        fields["fallback_from_lease_id"] = str(fallback_from.get("lease_id") or "")
+        fields["fallback_from_code"] = str(fallback_reason or "")
+    return fields
+
+
+def sanitize_lease_summary(
+    rec: dict[str, Any],
+    now_ts: float,
+    *,
+    fallback_from: dict[str, Any] | None = None,
+    fallback_reason: str = "",
+    default_revisit_s: int = DEFAULT_REVISIT_SECONDS,
+) -> dict[str, Any]:
+    """Return non-secret lease summary handling both standing and timed lease records."""
+    lid, sid = str(rec.get("lease_id") or ""), str(rec.get("session_id") or "")
+    standing, revoked = bool(rec.get("standing", False)), bool(rec.get("revoked", False))
+    exp = None if standing else float(rec.get("expires_at") or 0.0)
+    rev_exp = None if standing else float(rec.get("revisit_expires_at") or 0.0)
+    revisit_s = 0 if standing else int(rec.get("revisit_window_s") or default_revisit_s)
+    raw_sids = rec.get("session_ids")
+    sids = [str(x).strip() for x in raw_sids if str(x).strip()] if isinstance(raw_sids, list) else ([sid] if sid else [])
+    if sid and sid not in sids:
+        sids.insert(0, sid)
+    out: dict[str, Any] = {
+        "lease_id": lid,
+        "token_prefix": str(rec.get("token_prefix") or ""),
+        "project_id": str(rec.get("project_id") or ""),
+        "project_name": str(rec.get("project_name") or ""),
+        "session_id": sid,
+        "short_session_id": str(rec.get("short_session_id") or sid[:8]),
+        "session_ids": sids,
+        "scope": normalize_lease_scope(rec.get("scope")),
+        "chat_label": str(rec.get("chat_label") or (f"Chat {lid[-6:]}" if lid else "")),
+        "duration_hours": 0 if standing else int(rec.get("duration_hours") or 4),
+        "revisit_window_s": revisit_s,
+        "revisit_seconds": revisit_s,
+        "created_at": float(rec.get("created_at") or 0.0),
+        "last_seen_at": float(rec.get("last_seen_at") or 0.0),
+        "expires_at": exp,
+        "revisit_expires_at": rev_exp,
+        "remaining_max_s": None if standing else (0 if revoked else max(0, int(round(float(exp) - now_ts)))),
+        "remaining_revisit_s": None if standing else (0 if revoked else max(0, int(round(float(rev_exp) - now_ts)))),
+        "handoff_id": str(rec.get("handoff_id") or ""),
+        "match_code": str(rec.get("match_code") or ""),
+        "revoked": revoked,
+    }
+    out.update(sanitize_dual_lease_fields(rec, fallback_from=fallback_from, fallback_reason=fallback_reason))
+    return out
+
+
+def check_lease_record_usable(rec: dict[str, Any] | None, now_ts: float, required_scope: str = "") -> dict[str, Any] | None:
+    """Return error dict if lease record is missing, revoked, expired, or lacks `required_scope`."""
+    if rec is None:
+        return {"ok": False, "code": "LEASE_NOT_FOUND", "error": "Session lease token not recognized."}
+    if rec.get("revoked"):
+        return {"ok": False, "code": "LEASE_REVOKED", "error": "Session lease has been revoked."}
+    is_standing = bool(rec.get("standing"))
+    if not is_standing:
+        if not (now_ts < float(rec.get("expires_at") or 0.0)):
+            return {"ok": False, "code": "LEASE_EXPIRED", "error": "Session lease maximum duration expired."}
+        if not (now_ts < float(rec.get("revisit_expires_at") or 0.0)):
+            return {"ok": False, "code": "LEASE_REVISIT_EXPIRED", "error": "Session lease revisit window expired."}
+    req_sc, lease_sc = str(required_scope or "").strip(), normalize_lease_scope(rec.get("scope"))
+    if not scope_satisfies(lease_sc, req_sc, standing=is_standing):
+        return {"ok": False, "code": "LEASE_SCOPE_DENIED", "error": f"Lease scope '{lease_sc}' does not satisfy required scope '{req_sc}'."}
+    return None
+
+
+def build_lease_record(
+    *,
+    project_id: str,
+    session_id: str,
+    project_name: str,
+    scope: str,
+    chat_label: str,
+    handoff_id: str,
+    standing: bool,
+    dur_h: int,
+    revisit_w: int,
+    now_ts: float,
+    match_code: str = "",
+) -> tuple[str, dict[str, Any]]:
+    """Construct `(raw_token, record_dict)` for a standing or timed session lease."""
+    raw_token, lease_id = f"nxl_{secrets.token_urlsafe(24)}", f"lease-{secrets.token_hex(6)}"
+    clean_label = re.sub(r"[\r\n\t]+", " ", str(chat_label or "")).strip()[:80].strip() or f"Chat {lease_id[-6:]}"
+    clean_code = re.sub(r"[\r\n\t]+", " ", str(match_code or "")).strip()[:8].strip()
+    eff_scope = "read_only" if standing else normalize_lease_scope(scope)
+    max_duration_s = 0 if standing else dur_h * 3600
+    eff_revisit_w = 0 if standing else max(60, min(max_duration_s, revisit_w))
+    expires_at = None if standing else (now_ts + max_duration_s)
+    revisit_expires_at = None if standing else min(float(expires_at), now_ts + eff_revisit_w)
+    record: dict[str, Any] = {
+        "lease_id": lease_id,
+        "token_digest": hashlib.sha256(raw_token.encode("utf-8")).hexdigest(),
+        "token_prefix": f"{raw_token[:10]}...",
+        "project_id": project_id,
+        "project_name": str(project_name or "").strip(),
+        "session_id": session_id,
+        "short_session_id": session_id[:8] if session_id else "",
+        "session_ids": [session_id] if session_id else [],
+        "scope": eff_scope,
+        "standing": standing,
+        "chat_label": clean_label,
+        "duration_hours": 0 if standing else dur_h,
+        "max_duration_s": max_duration_s,
+        "revisit_window_s": eff_revisit_w,
+        "handoff_id": str(handoff_id or "").strip(),
+        "match_code": clean_code,
+        "created_at": now_ts,
+        "last_seen_at": now_ts,
+        "expires_at": expires_at,
+        "revisit_expires_at": revisit_expires_at,
+        "revoked": False,
+        "revoked_at": None,
+        "revoked_reason": "",
+    }
+    return raw_token, record
+
+
+def mutate_lease_record(
+    rec: dict[str, Any],
+    now_ts: float,
+    *,
+    duration_hours: int | None = None,
+    revisit_seconds: int | None = None,
+    scope: str | None = None,
+    standing: bool | None = None,
+    defaults: dict[str, int] | None = None,
+    allowed_hours: tuple[int, ...] = (1, 2, 4, 8, 12),
+    allowed_revisit_s: tuple[int, ...] = (900, 1800, 3600, 7200, 14400),
+) -> dict[str, Any] | None:
+    """Mutate an active lease record's duration, revisit window, scope, or standing mode in place."""
+    if rec.get("revoked"):
+        return {"ok": False, "code": "LEASE_REVOKED", "error": "Session lease has been revoked."}
+    was_standing = bool(rec.get("standing", False))
+    if not was_standing:
+        if now_ts >= float(rec.get("expires_at") or 0.0):
+            return {"ok": False, "code": "LEASE_EXPIRED", "error": "Session lease maximum duration expired."}
+        if now_ts >= float(rec.get("revisit_expires_at") or 0.0):
+            return {"ok": False, "code": "LEASE_REVISIT_EXPIRED", "error": "Session lease revisit window expired."}
+    if scope is not None:
+        if not isinstance(scope, str) or scope.strip() not in ALLOWED_LEASE_SCOPES:
+            raise ValueError(f"scope must be one of {ALLOWED_LEASE_SCOPES}, got {scope!r}.")
+    if duration_hours is not None:
+        if isinstance(duration_hours, bool) or not isinstance(duration_hours, int) or duration_hours not in allowed_hours:
+            raise ValueError(f"duration_hours must be one of {allowed_hours}, got {duration_hours!r}.")
+    if revisit_seconds is not None:
+        if isinstance(revisit_seconds, bool) or not isinstance(revisit_seconds, int) or revisit_seconds not in allowed_revisit_s:
+            raise ValueError(f"revisit_seconds must be one of {allowed_revisit_s}, got {revisit_seconds!r}.")
+    if standing is not None and not isinstance(standing, bool):
+        raise ValueError("standing must be a boolean.")
+    target_standing = was_standing if standing is None else bool(standing)
+    target_scope = normalize_lease_scope(rec.get("scope")) if scope is None else normalize_lease_scope(scope)
+    if target_standing and target_scope != "read_only":
+        raise ValueError("Standing leases only allow scope='read_only'.")
+    if target_standing:
+        rec.update({
+            "standing": True, "scope": "read_only", "duration_hours": 0, "max_duration_s": 0,
+            "revisit_window_s": 0, "expires_at": None, "revisit_expires_at": None,
+        })
+        return None
+    if duration_hours is not None:
+        dur_h = duration_hours
+        expires_at = now_ts + dur_h * 3600
+    elif was_standing:
+        dur_h = int((defaults or {}).get("max_duration_hours") or 4)
+        expires_at = now_ts + dur_h * 3600
+    else:
+        dur_h = int(rec.get("duration_hours") or 4)
+        expires_at = float(rec.get("expires_at") or 0.0)
+    max_duration_s = dur_h * 3600
+    if revisit_seconds is not None:
+        raw_rev = revisit_seconds
+    elif was_standing:
+        raw_rev = int((defaults or {}).get("revisit_seconds") or DEFAULT_REVISIT_SECONDS)
+    else:
+        raw_rev = int(rec.get("revisit_window_s") or DEFAULT_REVISIT_SECONDS)
+    eff_rev = max(60, min(max_duration_s, raw_rev))
+    revisit_expires_at = min(float(expires_at), now_ts + eff_rev)
+    rec.update({
+        "standing": False, "scope": target_scope, "duration_hours": dur_h, "max_duration_s": max_duration_s,
+        "revisit_window_s": eff_rev, "expires_at": float(expires_at),
+        "revisit_expires_at": float(revisit_expires_at), "last_seen_at": now_ts,
+    })
+    return None
+
+
+def resolve_standing_fallback(
+    leases: list[dict[str, Any]],
+    expired_rec: dict[str, Any] | None,
+    err: dict[str, Any],
+    now_ts: float,
+    *,
+    target_project_id: str = "",
+    required_scope: str = "",
+    touch: bool = True,
+    allow_standing_fallback: bool = True,
+) -> tuple[dict[str, Any] | None, bool]:
+    """Return `(fallback_response, mutated)` when an expired timed lease falls back to standing."""
+    req_sc = str(required_scope or "").strip()
+    if (
+        expired_rec is None
+        or not allow_standing_fallback
+        or err.get("code") not in ("LEASE_EXPIRED", "LEASE_REVISIT_EXPIRED")
+        or req_sc not in ("", "read_only")
+    ):
+        return None, False
+    fb = find_coexisting_standing_lease(leases, expired_rec, now_ts, target_project_id=target_project_id)
+    if fb is None:
+        return None, False
+    if touch:
+        fb["last_seen_at"] = now_ts
+    fb_code, fb_lid = str(err["code"]), str(expired_rec.get("lease_id") or "")
+    return {
+        "ok": True,
+        "lease": sanitize_lease_summary(fb, now_ts, fallback_from=expired_rec, fallback_reason=fb_code),
+        "fallback_used": True,
+        "fallback_from_lease_id": fb_lid,
+        "fallback_from_code": fb_code,
+    }, touch

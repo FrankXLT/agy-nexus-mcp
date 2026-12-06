@@ -20,12 +20,8 @@ import urllib.parse
 import urllib.request
 
 from agy_nexus.catalog_validator import (
-    MAX_CATALOG_BYTES,
-    is_safe_catalog_source_url,
-    parse_catalog_json_bytes,
-    read_bounded_regular_file,
-    validate_catalog_override_doc,
-    validate_catalog_pair_strict,
+    MAX_CATALOG_BYTES, is_safe_catalog_source_url, parse_catalog_json_bytes,
+    read_bounded_regular_file, validate_catalog_override_doc, validate_catalog_pair_strict,
 )
 
 DATA_DIR = Path(__file__).resolve().parent / "data"
@@ -37,26 +33,55 @@ RAW_UPSTREAM_BASE = RAW_UPSTREAM_TEMPLATE.format(branch="main")
 _PINNED_UPSTREAM_HOSTS = frozenset({"raw.githubusercontent.com", "gist.githubusercontent.com"})
 SYNC_CACHE_TTL_SECONDS = 86400
 _CATALOG_FS_LOCK = threading.RLock()
+_GIT_CACHE_TTL_SECONDS = 300.0
+_GIT_CACHE_LOCK = threading.RLock()
+_GIT_STATUS_CACHE: dict[tuple[Any, ...], tuple[float, Any]] = {}
+
+
+def _path_mtime_ns(path: Path) -> int:
+    try:
+        return path.stat().st_mtime_ns
+    except OSError:
+        return -1
+
+
+def clear_catalog_git_cache() -> None:
+    """Clear thread-safe in-memory git branch and local edit status caches."""
+    with _GIT_CACHE_LOCK:
+        _GIT_STATUS_CACHE.clear()
 
 
 def resolve_catalog_upstream_branch(repo_root: Path | None = None) -> str:
     """Resolve upstream Price Book branch strictly within {'main', 'develop'} (env override -> local develop -> fail-closed 'main')."""
-    env_b = os.getenv("AGY_CATALOG_BRANCH", "").strip().lower()
+    env_raw = os.getenv("AGY_CATALOG_BRANCH", "").strip()
+    env_b = env_raw.lower()
     if env_b:
         return env_b if env_b in ALLOWED_CATALOG_BRANCHES else "main"
-    root = repo_root or Path(__file__).resolve().parent.parent.parent
+    root = (Path(repo_root) if repo_root is not None else Path(__file__).resolve().parent.parent.parent).resolve()
     if not (root / ".git").exists():
         return "main"
+    head_mtime = _path_mtime_ns(root / ".git" / "HEAD")
+    cache_key = ("branch", env_raw, str(root), head_mtime) if head_mtime >= 0 else None
+    now = time.time()
+    if cache_key is not None:
+        with _GIT_CACHE_LOCK:
+            cached = _GIT_STATUS_CACHE.get(cache_key)
+            if cached is not None and (now - cached[0]) < _GIT_CACHE_TTL_SECONDS:
+                return str(cached[1])
+    branch = "main"
     try:
         proc = subprocess.run(
             ["git", "-c", "safe.directory=*", "rev-parse", "--abbrev-ref", "HEAD"],
             cwd=str(root), capture_output=True, text=True, timeout=1.5, check=False,
         )
         if proc.returncode == 0 and proc.stdout.strip() == "develop":
-            return "develop"
+            branch = "develop"
     except Exception:
         pass
-    return "main"
+    if cache_key is not None:
+        with _GIT_CACHE_LOCK:
+            _GIT_STATUS_CACHE[cache_key] = (time.time(), branch)
+    return branch
 
 
 def get_upstream_base_url(branch: str | None = None, repo_root: Path | None = None) -> str:
@@ -206,34 +231,18 @@ def get_effective_catalog_pair(data_dir: Path | None = None) -> tuple[dict[str, 
     b_rev = int(b_cat.get("catalog_revision") or 1)
     ov_doc, retired_stale = load_active_override_pair(data_dir, b_rev)
     if ov_doc and isinstance(ov_doc.get("model_catalog"), dict) and isinstance(ov_doc.get("cost_ledger"), dict):
-        return (
-            ov_doc["model_catalog"],
-            ov_doc["cost_ledger"],
-            {
-                "override_active": True,
-                "retired_stale_override": retired_stale,
-                "bundled_revision": b_rev,
-                "effective_revision": int(ov_doc["model_catalog"].get("catalog_revision") or b_rev),
-                "accepted_at": str(ov_doc.get("accepted_at") or ""),
-            },
-        )
-    return (
-        b_cat,
-        b_led,
-        {
-            "override_active": False,
-            "retired_stale_override": retired_stale,
-            "bundled_revision": b_rev,
-            "effective_revision": b_rev,
-            "accepted_at": "",
-        },
-    )
+        return ov_doc["model_catalog"], ov_doc["cost_ledger"], {
+            "override_active": True, "retired_stale_override": retired_stale,
+            "bundled_revision": b_rev, "effective_revision": int(ov_doc["model_catalog"].get("catalog_revision") or b_rev),
+            "accepted_at": str(ov_doc.get("accepted_at") or ""),
+        }
+    return b_cat, b_led, {
+        "override_active": False, "retired_stale_override": retired_stale,
+        "bundled_revision": b_rev, "effective_revision": b_rev, "accepted_at": "",
+    }
 
 
-def compute_catalog_diff(
-    cur_pair: tuple[dict[str, Any], dict[str, Any]],
-    cand_pair: tuple[dict[str, Any], dict[str, Any]],
-) -> dict[str, Any]:
+def compute_catalog_diff(cur_pair: tuple[dict[str, Any], dict[str, Any]], cand_pair: tuple[dict[str, Any], dict[str, Any]]) -> dict[str, Any]:
     """Compute concise human-inspectable diff between current and candidate Price Book revisions."""
     c_cat, c_led = cur_pair
     n_cat, n_led = cand_pair
@@ -264,35 +273,35 @@ def compute_catalog_diff(
             o_cur = old_eps[-1] if old_eps else {}
             n_cur = new_eps[-1] if new_eps else {}
             rate_changes.append({
-                "model_key": mk, "label": lbl,
-                "effective_from": str(n_cur.get("effective_from") or ""),
+                "model_key": mk, "label": lbl, "effective_from": str(n_cur.get("effective_from") or ""),
                 "old_in": o_cur.get("input_micros"), "new_in": n_cur.get("input_micros"),
                 "old_out": o_cur.get("output_micros"), "new_out": n_cur.get("output_micros"),
-                "source_url": str(n_cur.get("source_url") or ""),
-                "verified_at": str(n_cur.get("verified_at") or ""),
+                "source_url": str(n_cur.get("source_url") or ""), "verified_at": str(n_cur.get("verified_at") or ""),
             })
             o_s = f"${int(o_cur.get('input_micros') or 0)/1e6:.2f}/${int(o_cur.get('output_micros') or 0)/1e6:.2f}"
             n_s = f"${int(n_cur.get('input_micros') or 0)/1e6:.2f}/${int(n_cur.get('output_micros') or 0)/1e6:.2f}"
             summary_lines.append(f"$ {lbl}: {o_s} -> {n_s} per 1M")
     return {
-        "revision_from": int(c_cat.get("catalog_revision") or 1),
-        "revision_to": int(n_cat.get("catalog_revision") or 1),
-        "updated_at": str(n_cat.get("updated_at") or ""),
-        "rate_changes": rate_changes,
-        "api_changes": api_changes,
-        "new_models": new_models,
-        "ide_lock_violations": assert_antigravity_ide_untouched(c_cat, n_cat),
+        "revision_from": int(c_cat.get("catalog_revision") or 1), "revision_to": int(n_cat.get("catalog_revision") or 1),
+        "updated_at": str(n_cat.get("updated_at") or ""), "rate_changes": rate_changes, "api_changes": api_changes,
+        "new_models": new_models, "ide_lock_violations": assert_antigravity_ide_untouched(c_cat, n_cat),
         "summary_lines": summary_lines[:18],
     }
 
 
 def detect_local_catalog_edits(repo_root: Path | None = None) -> dict[str, Any]:
     """Compare local data/*.json SHA-256 against git HEAD when running from a checkout (fail-open offline)."""
-    root = repo_root or Path(__file__).resolve().parent.parent.parent
+    root = (Path(repo_root) if repo_root is not None else Path(__file__).resolve().parent.parent.parent).resolve()
     rel_paths = ("src/agy_nexus/data/model_catalog.json", "src/agy_nexus/data/cost_ledger.json")
-    modified: list[str] = []
     if not (root / ".git").exists():
         return {"git_checkout": False, "dirty": False, "modified_files": []}
+    cache_key = ("edits", str(root), _path_mtime_ns(root / rel_paths[0]), _path_mtime_ns(root / rel_paths[1]))
+    now = time.time()
+    with _GIT_CACHE_LOCK:
+        cached = _GIT_STATUS_CACHE.get(cache_key)
+        if cached is not None and (now - cached[0]) < _GIT_CACHE_TTL_SECONDS:
+            return deepcopy(cached[1])
+    modified: list[str] = []
     for rel in rel_paths:
         cur_p = root / rel
         if not cur_p.is_file():
@@ -306,7 +315,10 @@ def detect_local_catalog_edits(repo_root: Path | None = None) -> dict[str, Any]:
                 modified.append(rel)
         except Exception:
             continue
-    return {"git_checkout": True, "dirty": bool(modified), "modified_files": modified}
+    res = {"git_checkout": True, "dirty": bool(modified), "modified_files": modified}
+    with _GIT_CACHE_LOCK:
+        _GIT_STATUS_CACHE[cache_key] = (time.time(), deepcopy(res))
+    return res
 
 
 class _NoRedirect(urllib.request.HTTPRedirectHandler):
@@ -359,11 +371,7 @@ def _read_sync_cache(cache_path: Path) -> dict[str, Any]:
 
 
 def get_catalog_sync_status(
-    data_dir: Path | None = None,
-    bg_dir: Path | None = None,
-    *,
-    allow_network: bool = True,
-    refresh: bool = False,
+    data_dir: Path | None = None, bg_dir: Path | None = None, *, allow_network: bool = True, refresh: bool = False,
     upstream_fetcher: Callable[[], tuple[bool, dict[str, Any] | None, dict[str, Any] | None, str]] | None = None,
 ) -> dict[str, Any]:
     """Return read-only Price Book sync state, cached 24h upstream comparison, and diff preview."""
@@ -430,13 +438,9 @@ def get_catalog_sync_status(
 
 
 def accept_catalog_override(
-    data_dir: Path | None = None,
-    bg_dir: Path | None = None,
-    *,
-    candidate_catalog: dict[str, Any] | None = None,
-    candidate_ledger: dict[str, Any] | None = None,
-    allow_fetch: bool = False,
-    on_change: Callable[[], None] | None = None,
+    data_dir: Path | None = None, bg_dir: Path | None = None, *,
+    candidate_catalog: dict[str, Any] | None = None, candidate_ledger: dict[str, Any] | None = None,
+    allow_fetch: bool = False, on_change: Callable[[], None] | None = None,
 ) -> dict[str, Any]:
     """Validate and atomically persist upstream Price Book into AGY_DATA_DIR/catalog_override.json (0600)."""
     d_dir = _resolve_data_dir(data_dir)
@@ -490,8 +494,4 @@ def reset_catalog_override(data_dir: Path | None = None, *, on_change: Callable[
         return {"ok": True, "removed": removed}
 
 
-from agy_nexus.catalog_report import (  # noqa: E402,F401
-    build_unmapped_issue_url,
-    render_pricing_history_markdown,
-)
-
+from agy_nexus.catalog_report import build_unmapped_issue_url, render_pricing_history_markdown  # noqa: E402,F401

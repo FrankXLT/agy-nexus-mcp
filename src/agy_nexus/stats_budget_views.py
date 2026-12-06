@@ -189,8 +189,10 @@ def attach_budget_and_advisor_views(
     quota_info: dict[str, Any] | None = None,
     bg_dir: Path | None = None,
     data_dir: Path | None = None,
+    persist_history: bool = True,
 ) -> dict[str, Any]:
     """Attach gemini_api_budget, run_advisor, and pool_split_recent onto a stats bundle."""
+    _ = persist_history
     budget = safe_gemini_api_budget(quota_info=quota_info, bg_dir=bg_dir)
     bundle["gemini_api_budget"] = budget
     advisor = safe_run_advisor(quota_info, bg_dir=bg_dir, api_budget=budget, data_dir=data_dir)
@@ -201,20 +203,12 @@ def attach_budget_and_advisor_views(
 
 
 def record_and_attach_pacer_summary(
-    quota_info: dict[str, Any],
-    base_snap: dict[str, Any],
-    lq: dict[str, Any],
-    bg_dir: Path | None,
-    *,
-    period: str = "current_month",
-    timeframe: str = "",
-    horizon_mode: str = "",
-    offset: int = 0,
-    anchor_date: str = "",
-    start_d: Any = None,
-    end_d: Any = None,
+    quota_info: dict[str, Any], base_snap: dict[str, Any], lq: dict[str, Any], bg_dir: Path | None, *,
+    period: str = "current_month", timeframe: str = "", horizon_mode: str = "",
+    offset: int = 0, anchor_date: str = "", start_d: Any = None, end_d: Any = None,
+    persist_history: bool = True,
 ) -> None:
-    """Safely persist live quota snapshot to 400-day history and attach compact pacer_summary."""
+    """Safely persist live quota snapshot (when persist_history=True) and attach compact pacer_summary."""
     try:
         from agy_nexus.quota_history import build_pacer_response, record_quota_history_snapshot
 
@@ -229,7 +223,7 @@ def record_and_attach_pacer_summary(
         is_fresh = bool(lq.get("is_fresh", base_snap.get("is_fresh", True)))
         snap_in = {**base_snap, "ls_alive": is_alive}
         recorded_now = bool(
-            is_alive and is_fresh and bg_dir is not None and record_quota_history_snapshot(snap_in, bg_dir).get("recorded")
+            persist_history and is_alive and is_fresh and bg_dir is not None and record_quota_history_snapshot(snap_in, bg_dir).get("recorded")
         )
         pacer_doc = build_pacer_response(
             bg_dir,

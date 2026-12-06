@@ -69,8 +69,13 @@ _IDLE_TIMING_RE = re.compile(r"(?:timeout|timed?\s*out|\beof\b|idle|stalled|hang
 @contextlib.contextmanager
 def lock_file(lock_path: Path) -> Iterator[None]:
     """Acquire an exclusive advisory flock on `lock_path`."""
-    lock_path.parent.mkdir(parents=True, exist_ok=True)
-    with open(lock_path, "a+", encoding="utf-8") as fh:
+    lock_path.parent.mkdir(parents=True, exist_ok=True, mode=0o700)
+    fd = os.open(lock_path, os.O_CREAT | os.O_RDWR | getattr(os, "O_NOFOLLOW", 0), 0o600)
+    with os.fdopen(fd, "a+", encoding="utf-8") as fh:
+        try:
+            os.fchmod(fh.fileno(), 0o600)
+        except OSError:
+            pass
         fcntl.flock(fh.fileno(), fcntl.LOCK_EX)
         try:
             yield
@@ -80,7 +85,7 @@ def lock_file(lock_path: Path) -> Iterator[None]:
 
 def write_mode_600(path: Path, text: str) -> None:
     """Atomically write `text` to `path` with mode 0600 via mkstemp, fchmod, fsync, and replace."""
-    path.parent.mkdir(parents=True, exist_ok=True)
+    path.parent.mkdir(parents=True, exist_ok=True, mode=0o700)
     fd, tmp_name = tempfile.mkstemp(prefix=f".{path.name}.", suffix=".tmp", dir=str(path.parent))
     tmp_path, closed = Path(tmp_name), False
     try:

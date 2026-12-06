@@ -79,7 +79,7 @@ def _iter_non_vendor_files(root: Path, *, exclude_vendor: bool = True):
 def test_v420_three_route_build_and_relative_links(tmp_path: Path) -> None:
     """Verify build_showcase emits ./, ./demo/, ./docs/ with 0 privacy findings and subpath-safe links."""
     bgs = _load_script_mod("build_github_showcase")
-    assert bgs.__version__ == "5.0.0"
+    assert bgs.__version__ == "5.1.0"
     out_dir = tmp_path / "gh-pages"
     res = bgs.build_showcase(out_dir, refresh=False)
     assert res["ok"] is True and res["privacy_findings"] == 0 and res.get("copy_findings", 0) == 0
@@ -95,12 +95,12 @@ def test_v420_three_route_build_and_relative_links(tmp_path: Path) -> None:
         assert (out_dir / "assets" / asset_name).is_file()
 
     assert 'href="./demo/"' in landing_html and 'href="./docs/"' in landing_html
-    assert 'href="./assets/oaw_topbar.css?v=5.0.0"' in landing_html and 'href="./assets/site_shell.css?v=5.0.0"' in landing_html and 'src="./assets/site_shell.js?v=5.0.0"' in landing_html
+    assert 'href="./assets/oaw_topbar.css?v=5.1.0"' in landing_html and 'href="./assets/site_shell.css?v=5.1.0"' in landing_html and 'src="./assets/site_shell.js?v=5.1.0"' in landing_html
     assert 'href="../"' in demo_html and 'href="../docs/"' in demo_html
-    assert re.search(r'href="\.\./v9/dist/v9_studio_css\.[0-9a-f]{8}\.min\.css\?v=5\.0\.0"', demo_html)
-    assert 'href="../assets/oaw_topbar.css?v=5.0.0"' in demo_html and 'href="../manifest.webmanifest"' in demo_html
+    assert re.search(r'href="\.\./v9/dist/v9_studio_css\.[0-9a-f]{8}\.min\.css\?v=5\.1\.0"', demo_html)
+    assert 'href="../assets/oaw_topbar.css?v=5.1.0"' in demo_html and 'href="../manifest.webmanifest"' in demo_html
     assert 'href="../"' in docs_html and 'href="../demo/"' in docs_html and 'href="./"' in docs_html
-    assert 'src="./docs_data.js?v=5.0.0"' in docs_html and 'src="../assets/docs_app.js?v=5.0.0"' in docs_html
+    assert 'src="./docs_data.js?v=5.1.0"' in docs_html and 'src="../assets/docs_app.js?v=5.1.0"' in docs_html
 
     for route_name, html_text in (("index.html", landing_html), ("demo/index.html", demo_html), ("docs/index.html", docs_html)):
         bad_roots = re.findall(r'(?:href|src|content)="/(?:web|demo|docs|assets)/', html_text)
@@ -205,12 +205,12 @@ def test_v420_social_preview_metadata_topics_and_dry_run(tmp_path: Path, monkeyp
         assert bgs._inspect_png_privacy(png_path, set(), png_path.name) == []
 
     srv = json.loads((REPO_ROOT / "server.json").read_text(encoding="utf-8"))
-    assert srv["version"] == "5.0.0"
+    assert srv["version"] == "5.1.0"
     assert srv["websiteUrl"] == "https://projects.oaworkbench.org/agy-nexus-mcp/"
     assert len(srv["description"]) <= 100
 
     pyp = tomllib.loads((REPO_ROOT / "pyproject.toml").read_text(encoding="utf-8"))
-    assert pyp["project"]["version"] == "5.0.0"
+    assert pyp["project"]["version"] == "5.1.0"
     assert pyp["project"]["urls"]["Homepage"] == "https://projects.oaworkbench.org/agy-nexus-mcp/"
     assert pyp["project"]["urls"]["Documentation"] == "https://projects.oaworkbench.org/agy-nexus-mcp/docs/"
 
@@ -266,7 +266,7 @@ def test_v420_docs_data_anchors_links_and_token_svgs(tmp_path: Path) -> None:
     proc = subprocess.run(["node", str(probe), str(out_dir / "docs" / "docs_data.js")], cwd=str(REPO_ROOT), capture_output=True, text=True, check=False)
     assert proc.returncode == 0, proc.stderr
     payload = json.loads(proc.stdout)
-    assert payload["version"] == "5.0.0"
+    assert payload["version"] == "5.1.0"
     assert payload["groups"] == DOCS_GROUPS_4
     for alias_k, alias_v in (("doc-common-terms", "doc-concepts"), ("doc-how-it-is-built", "doc-architecture"), ("doc-pricing", "doc-reference")):
         assert payload["aliases"].get(alias_k) == alias_v
@@ -379,7 +379,7 @@ def test_v420_oaw_switcher_themes_and_empty_state_targets(tmp_path: Path) -> Non
     assert '<span class="bridge-term">ag-bridge-mcp</span>' not in overview_html
     assert '<h1 id="heroTitle" class="portal-hero-title">Antigravity Nexus</h1>' in overview_html
     kicker_m = re.search(r'<p class="portal-hero-kicker">[\s\S]*?</p>', overview_html)
-    assert kicker_m and "v5.0.0" in kicker_m.group(0)
+    assert kicker_m and "v5.1.0" in kicker_m.group(0)
     cta_m = re.search(r'<div class="hero-cta-row">[\s\S]*?</div>', overview_html)
     assert cta_m
     for label in ("Explore Live Demo", "Read the Docs", "GitHub"):

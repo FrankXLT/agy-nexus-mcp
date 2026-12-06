@@ -58,8 +58,8 @@ def _run_repo_search(
         try:
             cmd = ["git", "-c", "safe.directory=*", "grep", "-n", "-I", "-i", "--max-count=5"] + flag_mode + e_args
             proc = subprocess.run(cmd, cwd=str(target_repo), capture_output=True, text=True, timeout=rem_timeout, check=False)
-            if proc.returncode == 0 and proc.stdout:
-                for line in proc.stdout.splitlines():
+            if proc.returncode in (0, 1):
+                for line in (proc.stdout or "").splitlines():
                     if is_sensitive_filename(line.split(":", 1)[0]):
                         continue
                     matches.append(f"[{target_repo.name}] {line[:220]}")
@@ -80,6 +80,7 @@ def _run_repo_search(
             "--exclude-dir=build", "--exclude-dir=backups",
             "--exclude=.env*", "--exclude=*.env", "--exclude=secrets.env*",
             "--exclude=config.json*", "--exclude=mcp_config.json*",
+            "--exclude=demo_snapshot.js", "--exclude=*.min.js", "--exclude=*.min.css", "--exclude=*.lock",
         ] + g_mode + e_args + ["."]
         rem_g = PER_REPO_GREP_TIMEOUT_S if deadline is None else min(PER_REPO_GREP_TIMEOUT_S, max(0.2, deadline - time.monotonic()))
         gproc = subprocess.run(gcmd, cwd=str(target_repo), capture_output=True, text=True, timeout=rem_g, check=False)
@@ -317,6 +318,6 @@ def _search_workspaces_and_history(
         "code_search_matches": grep_matches[:25],
         "historical_session_matches": fts_matches[:6],
     }
-    if q and re.match(r"^[a-zA-Z_][a-zA-Z0-9_]{2,64}$", q) and primary_ws and primary_ws.is_dir():
+    if q and re.match(r"^[a-zA-Z_][a-zA-Z0-9_]{2,64}$", q) and primary_ws and primary_ws.is_dir() and time.monotonic() < deadline:
         res["symbol_callers"] = find_symbol_callers(q, primary_ws, max_refs=5)
     return res

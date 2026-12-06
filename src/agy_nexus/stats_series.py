@@ -10,25 +10,15 @@ from pathlib import Path
 from typing import Any
 
 from agy_nexus.media_discovery import format_relative_age, parse_iso_epoch
-from agy_nexus.model_pricing import (
-    classify_model_key,
-    get_canonical_model_keys,
-    load_model_catalog,
-)
+from agy_nexus.model_pricing import classify_model_key, get_canonical_model_keys, load_model_catalog
 from agy_nexus.stats_budget_views import (
-    empty_rework_counters,
-    extract_efficiency_fields,
-    merge_rework_fields,
-    session_epf_sample,
+    empty_rework_counters, extract_efficiency_fields, merge_rework_fields, session_epf_sample,
 )
 from agy_nexus.stats_metrics import compute_daily_range_metrics, sum_slots_in_set
 from agy_nexus.telemetry_scanner import normalize_workspace_name
 
 MODEL_KEYS = get_canonical_model_keys()
-MODEL_SHORT_LABELS = {
-    str(m["key"]): str(m["short_label"])
-    for m in (load_model_catalog().get("models") or [])
-}
+MODEL_SHORT_LABELS = {str(m["key"]): str(m["short_label"]) for m in (load_model_catalog().get("models") or [])}
 
 
 def load_projects_meta(agy_config_dir: Path) -> dict[str, dict[str, Any]]:
@@ -53,13 +43,8 @@ def load_projects_meta(agy_config_dir: Path) -> dict[str, dict[str, Any]]:
 
 
 def resolve_subagent_model(
-    agent_role: str,
-    parent_id: str,
-    parent_model_map: dict[str, str],
-    main_mk: str,
-    main_switch_date: str,
-    day_or_slot: str,
-    agent_target_map: dict[str, str] | None = None,
+    agent_role: str, parent_id: str, parent_model_map: dict[str, str],
+    main_mk: str, main_switch_date: str, day_or_slot: str, agent_target_map: dict[str, str] | None = None,
 ) -> tuple[str, bool]:
     """Return (canonical_model_key, is_inherited) for a subagent conversation."""
     r_low = (agent_role or "").strip().lower()
@@ -140,12 +125,34 @@ def build_base_slot_grid(period_key: str, trimmed_days: list[str], today_iso: st
     return labels, groups, step_h, res_lbl
 
 
-def _sum_slots(slot_map: dict[str, int], groups: list[list[str]]) -> list[int]:
-    return [sum(slot_map.get(s, 0) for s in g) for g in groups] if slot_map else [0] * len(groups)
+def _sum_slots(slot_map: dict[str, int], groups: list[list[str]], slot_idx: dict[str, int] | None = None) -> list[int]:
+    if not slot_map:
+        return [0] * len(groups)
+    if slot_idx is not None:
+        out = [0] * len(groups)
+        for s, v in slot_map.items():
+            if (idx := slot_idx.get(s)) is not None:
+                out[idx] += v
+        return out
+    return [sum(slot_map.get(s, 0) for s in g) for g in groups]
 
 
-def _sum_slots_usd(slot_micros: dict[str, int], groups: list[list[str]]) -> list[float]:
-    return [round(sum(slot_micros.get(s, 0) for s in g) / 1_000_000.0, 4) for g in groups] if slot_micros else [0.0] * len(groups)
+def _sum_slots_usd(slot_micros: dict[str, int], groups: list[list[str]], slot_idx: dict[str, int] | None = None) -> list[float]:
+    if not slot_micros:
+        return [0.0] * len(groups)
+    raw = _sum_slots(slot_micros, groups, slot_idx)
+    return [round(v / 1_000_000.0, 4) if v else 0.0 for v in raw]
+
+
+def _sum_other_slots(nested_map: dict[str, dict[str, int]], keys: list[str], n_bins: int, slot_idx: dict[str, int]) -> list[int]:
+    """Sum multiple layer slot maps into bin totals using a precomputed slot_idx."""
+    out = [0] * n_bins
+    for ok in keys:
+        if sm := nested_map.get(ok):
+            for s, v in sm.items():
+                if (idx := slot_idx.get(s)) is not None:
+                    out[idx] += v
+    return out
 
 
 def _fold_bucket_rw(pb: dict[str, Any], st_info: dict[str, Any]) -> None:
@@ -163,25 +170,16 @@ def _fold_bucket_rw(pb: dict[str, Any], st_info: dict[str, Any]) -> None:
 def _pop_rw_state(bucket: dict[str, Any]) -> tuple[dict[str, int] | None, int, bool, set[str], int, float, int]:
     """Pop internal rework/tool/epf accumulators from a project bucket so no raw sets remain."""
     return (
-        bucket.pop("_rw", None),
-        int(bucket.pop("_rw_surv", 0) or 0),
-        bool(bucket.pop("_rw_has_surv", False)),
-        bucket.pop("_rw_hashes", None) or set(),
-        int(bucket.pop("_win_tools", 0) or 0),
-        float(bucket.pop("_epf_sum", 0.0) or 0.0),
-        int(bucket.pop("_epf_sessions", 0) or 0),
+        bucket.pop("_rw", None), int(bucket.pop("_rw_surv", 0) or 0), bool(bucket.pop("_rw_has_surv", False)),
+        bucket.pop("_rw_hashes", None) or set(), int(bucket.pop("_win_tools", 0) or 0),
+        float(bucket.pop("_epf_sum", 0.0) or 0.0), int(bucket.pop("_epf_sessions", 0) or 0),
     )
 
 
 def _build_project_buckets(
-    root_sess_stats: dict[str, dict[str, Any]],
-    db_convs: dict[str, dict[str, Any]],
-    projects_map: dict[str, dict[str, Any]],
-    tree_bundle: dict[str, Any],
-    *,
-    l24_slots: set[str] | None = None,
-    has_l24: bool = False,
-    retired_cids: set[str] | None = None,
+    root_sess_stats: dict[str, dict[str, Any]], db_convs: dict[str, dict[str, Any]],
+    projects_map: dict[str, dict[str, Any]], tree_bundle: dict[str, Any],
+    *, l24_slots: set[str] | None = None, has_l24: bool = False, retired_cids: set[str] | None = None,
 ) -> dict[str, dict[str, Any]]:
     """Merge window telemetry, live session states, and repo-prefixed handoff tickets into per-project buckets."""
     live_sess_map, live_proj_meta = {}, {}
@@ -268,13 +266,8 @@ def _build_project_buckets(
 
 
 def _pack_top_project(
-    pb: dict[str, Any],
-    p_idx: int,
-    tot_win_steps: int,
-    groups: list[list[str]],
-    *,
-    l24_slots: set[str] | None = None,
-    has_l24: bool = False,
+    pb: dict[str, Any], p_idx: int, tot_win_steps: int, groups: list[list[str]],
+    *, l24_slots: set[str] | None = None, has_l24: bool = False, slot_idx: dict[str, int] | None = None,
 ) -> dict[str, Any]:
     n_bins = len(groups)
     pb["color_slot"] = p_idx
@@ -292,9 +285,9 @@ def _pack_top_project(
         s1_st, s1_tk, s1_cs, l24_slots or set(), has_l24,
         fallback_steps=pb["window_steps"], fallback_tokens=pb["window_tokens"], fallback_cost_micros=pb["window_cost_micros"],
     ))
-    pb["steps_series"] = _sum_slots(s1_st, groups)
-    pb["tokens_series"] = _sum_slots(s1_tk, groups)
-    pb["cost_series"] = _sum_slots_usd(s1_cs, groups)
+    pb["steps_series"] = _sum_slots(s1_st, groups, slot_idx)
+    pb["tokens_series"] = _sum_slots(s1_tk, groups, slot_idx)
+    pb["cost_series"] = _sum_slots_usd(s1_cs, groups, slot_idx)
     pb["sessions"].sort(key=lambda s: (-s["window_steps"], not s["is_running"], not s["is_pinned"], -float(s.get("last_updated_ts") or 0.0), -s["step_count"]))
     act_cnt = sum(1 for s in pb["sessions"] if s["window_steps"] > 0)
     shade_cap, ovf_steps, ovf_toks, ovf_cost, has_ovf, act_rank = min(12, max(1, act_cnt)), [0] * n_bins, [0] * n_bins, [0.0] * n_bins, False, 0
@@ -304,10 +297,10 @@ def _pack_top_project(
         if s["window_steps"] > 0:
             if act_rank < 11 or act_cnt <= 12:
                 s["shade_idx"], s["shade_count"] = act_rank, shade_cap
-                s["steps_series"], s["tokens_series"], s["cost_series"] = _sum_slots(s_st_map, groups), _sum_slots(s_tk_map, groups), _sum_slots_usd(s_cs_map, groups)
+                s["steps_series"], s["tokens_series"], s["cost_series"] = _sum_slots(s_st_map, groups, slot_idx), _sum_slots(s_tk_map, groups, slot_idx), _sum_slots_usd(s_cs_map, groups, slot_idx)
             else:
                 s["shade_idx"], s["shade_count"] = 11, shade_cap
-                st_arr, tk_arr, cs_arr = _sum_slots(s_st_map, groups), _sum_slots(s_tk_map, groups), _sum_slots_usd(s_cs_map, groups)
+                st_arr, tk_arr, cs_arr = _sum_slots(s_st_map, groups, slot_idx), _sum_slots(s_tk_map, groups, slot_idx), _sum_slots_usd(s_cs_map, groups, slot_idx)
                 ovf_steps = [a + b for a, b in zip(ovf_steps, st_arr)]
                 ovf_toks = [a + b for a, b in zip(ovf_toks, tk_arr)]
                 ovf_cost = [round(a + b, 4) for a, b in zip(ovf_cost, cs_arr)]
@@ -324,7 +317,9 @@ def _pack_top_project(
     return pb
 
 
-def _build_other_projects_rollup(ovf_projs: list[dict[str, Any]], tot_win_steps: int, groups: list[list[str]]) -> dict[str, Any]:
+def _build_other_projects_rollup(
+    ovf_projs: list[dict[str, Any]], tot_win_steps: int, groups: list[list[str]], *, slot_idx: dict[str, int] | None = None,
+) -> dict[str, Any]:
     o_s1_st, o_s1_tk, o_s1_cs, o_sessions, o_handoffs = {}, {}, {}, [], []
     o_win_st = o_win_tk = o_win_cs = o_run = o_pin = o_stg = o_inw = o_sup = 0
     o_rw, o_hashes, o_surv, o_has_surv, o_tools, o_epf_sum, o_epf_sessions = empty_rework_counters(), set(), 0, False, 0, 0.0, 0
@@ -360,7 +355,7 @@ def _build_other_projects_rollup(ovf_projs: list[dict[str, Any]], tot_win_steps:
         "staged_count": o_stg, "in_work_handoff_count": o_inw, "superseded_count": o_sup, "staged_handoffs": o_handoffs,
         "window_steps": o_win_st, "window_tokens": o_win_tk, "window_cost_micros": o_win_cs, "window_cost_usd": round(o_win_cs / 1_000_000.0, 2),
         "share_pct": round((o_win_st / tot_win_steps) * 100.0, 1),
-        "steps_series": _sum_slots(o_s1_st, groups), "tokens_series": _sum_slots(o_s1_tk, groups), "cost_series": _sum_slots_usd(o_s1_cs, groups),
+        "steps_series": _sum_slots(o_s1_st, groups, slot_idx), "tokens_series": _sum_slots(o_s1_tk, groups, slot_idx), "cost_series": _sum_slots_usd(o_s1_cs, groups, slot_idx),
         "sessions": o_sessions,
     }
     rollup.update(extract_efficiency_fields(
@@ -383,35 +378,31 @@ def build_series_and_project_hierarchy(
 ) -> dict[str, Any]:
     """Assemble velocity_series, model_series, subagent_series, workspace_series, and Top-10 project_hierarchy."""
     labels, groups, step_h, res_lbl = build_base_slot_grid(period_key, trimmed_days, today_iso, now_hour)
+    slot_idx = {s: idx for idx, g in enumerate(groups) for s in g}
+    n_bins = len(groups)
     m_keys = get_canonical_model_keys()
-    vel_steps, vel_toks, vel_cost = _sum_slots(s1_tot_steps, groups), _sum_slots(s1_tot_toks, groups), _sum_slots_usd(s1_tot_cost or {}, groups)
-    mod_layers = {mk: _sum_slots(s1_mod_steps.get(mk, {}), groups) for mk in m_keys}
-    mod_tok_layers = {mk: _sum_slots(s1_mod_toks.get(mk, {}), groups) for mk in m_keys}
-    mod_cost_layers = {mk: _sum_slots_usd((s1_mod_cost or {}).get(mk, {}), groups) for mk in m_keys}
+    vel_steps, vel_toks, vel_cost = _sum_slots(s1_tot_steps, groups, slot_idx), _sum_slots(s1_tot_toks, groups, slot_idx), _sum_slots_usd(s1_tot_cost or {}, groups, slot_idx)
+    mod_layers = {mk: _sum_slots(s1_mod_steps.get(mk, {}), groups, slot_idx) for mk in m_keys}
+    mod_tok_layers = {mk: _sum_slots(s1_mod_toks.get(mk, {}), groups, slot_idx) for mk in m_keys}
+    mod_cost_layers = {mk: _sum_slots_usd((s1_mod_cost or {}).get(mk, {}), groups, slot_idx) for mk in m_keys}
 
     sub_keys = [s["role"] for s in subagent_list[:8]] + (["other-subagents"] if len(subagent_list) > 8 else [])
     other_sub = [s["role"] for s in subagent_list[8:]]
-    sub_layers = {k: ([sum(sum(s1_sub_steps.get(ok, {}).get(s, 0) for ok in other_sub) for s in g) for g in groups] if k == "other-subagents" else _sum_slots(s1_sub_steps.get(k, {}), groups)) for k in sub_keys}
-    sub_tok_layers = {k: ([sum(sum(s1_sub_toks.get(ok, {}).get(s, 0) for ok in other_sub) for s in g) for g in groups] if k == "other-subagents" else _sum_slots(s1_sub_toks.get(k, {}), groups)) for k in sub_keys}
-    sub_cost_layers = {k: ([round(sum(sum((s1_sub_cost or {}).get(ok, {}).get(s, 0) for ok in other_sub) for s in g) / 1_000_000.0, 4) for g in groups] if k == "other-subagents" else _sum_slots_usd((s1_sub_cost or {}).get(k, {}), groups)) for k in sub_keys}
+    sub_layers = {k: (_sum_other_slots(s1_sub_steps, other_sub, n_bins, slot_idx) if k == "other-subagents" else _sum_slots(s1_sub_steps.get(k, {}), groups, slot_idx)) for k in sub_keys}
+    sub_tok_layers = {k: (_sum_other_slots(s1_sub_toks, other_sub, n_bins, slot_idx) if k == "other-subagents" else _sum_slots(s1_sub_toks.get(k, {}), groups, slot_idx)) for k in sub_keys}
+    sub_cost_layers = {k: ([round(v / 1_000_000.0, 4) if v else 0.0 for v in _sum_other_slots(s1_sub_cost or {}, other_sub, n_bins, slot_idx)] if k == "other-subagents" else _sum_slots_usd((s1_sub_cost or {}).get(k, {}), groups, slot_idx)) for k in sub_keys}
 
     ws_keys = [w["workspace"] for w in all_ws_list[:5]] + (["other-projects"] if len(all_ws_list) > 5 else [])
     other_ws = [w["workspace"] for w in all_ws_list[5:]]
-    ws_layers = {k: ([sum(sum(s1_ws_steps.get(ok, {}).get(s, 0) for ok in other_ws) for s in g) for g in groups] if k == "other-projects" else _sum_slots(s1_ws_steps.get(k, {}), groups)) for k in ws_keys}
+    ws_layers = {k: (_sum_other_slots(s1_ws_steps, other_ws, n_bins, slot_idx) if k == "other-projects" else _sum_slots(s1_ws_steps.get(k, {}), groups, slot_idx)) for k in ws_keys}
 
-    proj_buckets = _build_project_buckets(
-        root_sess_stats, db_convs, projects_map, tree_bundle,
-        l24_slots=l24_slots, has_l24=has_l24, retired_cids=retired_cids,
-    )
+    proj_buckets = _build_project_buckets(root_sess_stats, db_convs, projects_map, tree_bundle, l24_slots=l24_slots, has_l24=has_l24, retired_cids=retired_cids)
     tot_win_steps = max(1, sum(p["window_steps"] for p in proj_buckets.values()))
     active_projs = sorted((p for p in proj_buckets.values() if p["window_steps"] > 0), key=lambda p: (-p["window_steps"], -p["running_count"], -p["staged_count"], -p["total_steps"]))
     idle_projs = sorted((p for p in proj_buckets.values() if p["window_steps"] == 0), key=lambda p: (-p["staged_count"], -p["in_work_handoff_count"], -p["running_count"], -p["pinned_count"], -p["total_steps"]))
 
-    top_projects = [
-        _pack_top_project(pb, p_idx, tot_win_steps, groups, l24_slots=l24_slots, has_l24=has_l24)
-        for p_idx, pb in enumerate(active_projs[:10])
-    ]
-    other_projects = _build_other_projects_rollup(active_projs[10:], tot_win_steps, groups) if len(active_projs) > 10 else None
+    top_projects = [_pack_top_project(pb, p_idx, tot_win_steps, groups, l24_slots=l24_slots, has_l24=has_l24, slot_idx=slot_idx) for p_idx, pb in enumerate(active_projs[:10])]
+    other_projects = _build_other_projects_rollup(active_projs[10:], tot_win_steps, groups, slot_idx=slot_idx) if len(active_projs) > 10 else None
     for ip in idle_projs:
         ip.pop("_s1_steps", None)
         ip.pop("_s1_toks", None)

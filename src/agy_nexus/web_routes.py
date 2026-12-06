@@ -2,13 +2,13 @@
 """agy_nexus.web_routes — Static PWA Assets, Ephemeral Media & Telemetry Web Endpoints."""
 from __future__ import annotations
 
-import functools, hashlib, json, re, threading, time, urllib.parse
+import functools, hashlib, inspect, json, re, threading, time, urllib.parse
 from pathlib import Path
 from typing import Any
 
 import anyio
 
-from agy_nexus import __version__, passkey_auth
+from agy_nexus import __version__, lease_requests, passkey_auth, session_leases, stats_swr, web_boot
 from agy_nexus.api_digest import handle_digest_api_request
 from agy_nexus.bucket_api import handle_bucket_api_request
 from agy_nexus.budget_web_api import handle_budget_api_request
@@ -21,6 +21,7 @@ from agy_nexus.recovery_auth import is_password_login_allowed, verify_recovery_p
 from agy_nexus.relay_web_api import handle_relay_api_request
 from agy_nexus.session_gallery import build_session_gallery_payload, render_gallery_error_html, render_session_gallery_html, verify_and_resolve_gallery
 from agy_nexus.stats import build_nexus_stats_bundle
+_ORIG_BUILD_STATS_BUNDLE = build_nexus_stats_bundle
 from agy_nexus.uploads import handle_session_upload_request, handle_workspace_upload_request
 from agy_nexus.web_auth_routes import authorize_web_request, handle_recovery_auth_verify, handle_web_auth_or_lease_request, reject_if_cookie_csrf, reject_unapproved_password_header
 from agy_nexus.web_boot import build_boot_summary_payload, build_error_drops_payload, build_static_asset_response, handle_quota_bins_request, handle_quota_pacer_request, handle_release_metadata_request, maybe_compress_body
@@ -53,8 +54,8 @@ PWA_ASSETS: dict[str, bytes] = {
 
 _ASSET_HASH_SUFFIXES: frozenset[str] = frozenset({".html", ".js", ".css", ".webmanifest"})
 _AUTH_BODY_MAX_BYTES = 4096
-_WEB_HTML_POST_SUFFIXES = ("/web", "/web/index.html", "/web/v9", "/web/v9/index.html")
-_SAFE_WEB_POST_RE = re.compile(r"(?:/[A-Za-z0-9_-]{1,128})?/web(?:/v9)?(?:/index\.html)?")
+_WEB_HTML_POST_SUFFIXES = ("/web", "/web/index.html", "/web/v9", "/web/v9/index.html", "/web/approve", "/web/approve.html")
+_SAFE_WEB_POST_RE = re.compile(r"(?:/[A-Za-z0-9_-]{1,128})?/web(?:/v9(?:/index\.html)?|/index\.html|/approve(?:\.html)?)?")
 _ASSET_TAG_LOCK = threading.Lock()
 _WEB_ASSET_TAG_CACHE: dict[str, str] = {}
 _STATS_CACHE_TTL: float = 20.0
@@ -63,12 +64,10 @@ _STATS_CACHE_LOCK = threading.Lock()
 _STATS_CACHE: dict[tuple[Any, ...], tuple[float, bytes]] = {}
 _STATS_CACHE_GEN: int = 0
 
-
 def _dist_asset_mime(rel_name: str) -> bytes | None:
     if not (m := _DIST_ASSET_RE.fullmatch(rel_name)):
         return None
     return _JSON_UTF8 if rel_name == "v9/dist/bundle_manifest.json" else (_JS if m.group(1) == "js" else _CSS)
-
 
 def _discover_dist_assets(web_dir: Path) -> dict[str, bytes]:
     """Discover built v9/dist/*.min.(js|css) bundles and bundle_manifest.json under web_dir."""
@@ -82,11 +81,9 @@ def _discover_dist_assets(web_dir: Path) -> dict[str, bytes]:
         pass
     return found
 
-
 def _resolve_path_str(path: Path | str) -> str:
     try: return str(Path(path).expanduser().resolve())
     except OSError: return str(path)
-
 
 def _compute_web_asset_tag(web_dir: Path) -> str:
     """Compute deterministic startup content hash `5.0.0-<sha256[:10]>` across web_dir assets."""
@@ -104,13 +101,11 @@ def _compute_web_asset_tag(web_dir: Path) -> str:
         pass
     return f"{__version__}-{digest.hexdigest()[:10]}"
 
-
 _DEFAULT_WEB_DIR = resolve_package_resource_dir("web", __file__)
 PWA_ASSETS.update(_discover_dist_assets(_DEFAULT_WEB_DIR))
 _DEFAULT_WEB_KEY = _resolve_path_str(_DEFAULT_WEB_DIR)
 _WEB_ASSET_TAG: str = _compute_web_asset_tag(_DEFAULT_WEB_DIR)
 _WEB_ASSET_TAG_CACHE[_DEFAULT_WEB_KEY] = _WEB_ASSET_TAG
-
 
 def _get_web_asset_tag(web_dir: Path) -> str:
     """Return cached deterministic asset tag for web_dir."""
@@ -123,11 +118,9 @@ def _get_web_asset_tag(web_dir: Path) -> str:
     with _ASSET_TAG_LOCK:
         return _WEB_ASSET_TAG_CACHE.setdefault(key, tag)
 
-
 def _rewrite_asset_versions(text: str, asset_tag: str) -> str:
     text = text.replace(f"?v={__version__}", f"?v={asset_tag}")
     return text.replace("?v=4.9.0", f"?v={asset_tag}") if __version__ != "4.9.0" else text
-
 
 def _render_tagged_html(target_html: Path, asset_tag: str, *, boot_auth: dict[str, Any] | None = None) -> bytes:
     """Read HTML shell and inject startup asset tag and optional boot auth gate without modifying disk."""
@@ -142,42 +135,30 @@ def _render_tagged_sw(asset_path: Path, asset_tag: str) -> bytes:
     return (sw_text.replace("agy-nexus-v4.9.0", f"agy-nexus-v{asset_tag}") if __version__ != "4.9.0" else sw_text).encode("utf-8")
 
 def clear_web_stats_cache() -> None:
-    """Clear the in-memory /web/api/stats response cache."""
+    """Clear the in-memory /web/api/stats and SWR response caches."""
     global _STATS_CACHE_GEN
     with _STATS_CACHE_LOCK:
         _STATS_CACHE.clear()
         _STATS_CACHE_GEN += 1
+    stats_swr.clear_swr_cache()
 
 def _build_stats_cache_key(period_val: str, timeframe_val: str, horizon_val: str, offset_val: int, anchor_val: str, project_id_val: str, include_ascii_val: bool, compact_sessions_val: bool) -> tuple[Any, ...]:
-    snap_file, cal_file = Path(AGY_BG_DIR) / "live_quota_snapshot.json", Path(AGY_DATA_DIR) / "quota_calibrator.json"
-    try:
-        snap_mtime_ns: int | None = snap_file.stat().st_mtime_ns
-    except OSError:
-        snap_mtime_ns = None
-    return (period_val.lower(), timeframe_val.lower(), horizon_val.lower(), offset_val, anchor_val, project_id_val, include_ascii_val, compact_sessions_val, _resolve_path_str(AGY_DATA_DIR), _resolve_path_str(AGY_BRAIN_DIR), _resolve_path_str(AGY_DB_FILE), _resolve_path_str(AGY_CONFIG_DIR), _resolve_path_str(AGY_BG_DIR), _resolve_path_str(snap_file), _resolve_path_str(cal_file), snap_mtime_ns)
+    return stats_swr.build_stats_cache_key(period_val, timeframe_val, horizon_val, offset_val, anchor_val, project_id_val, include_ascii_val, compact_sessions_val, data_dir=Path(AGY_DATA_DIR), brain_dir=Path(AGY_BRAIN_DIR), db_file=Path(AGY_DB_FILE), config_dir=Path(AGY_CONFIG_DIR), bg_dir=Path(AGY_BG_DIR))
 
 def _stats_cache_get(cache_key: tuple[Any, ...]) -> bytes | None:
     now_mono = time.monotonic()
     with _STATS_CACHE_LOCK:
-        if (entry := _STATS_CACHE.get(cache_key)) is None:
-            return None
-        if (now_mono - entry[0]) >= _STATS_CACHE_TTL:
-            _STATS_CACHE.pop(cache_key, None)
-            return None
-        _STATS_CACHE.pop(cache_key, None)
-        _STATS_CACHE[cache_key] = entry
-        return entry[1]
+        if (entry := _STATS_CACHE.get(cache_key)) is None: return None
+        if (now_mono - entry[0]) >= _STATS_CACHE_TTL: _STATS_CACHE.pop(cache_key, None); return None
+        _STATS_CACHE.pop(cache_key, None); _STATS_CACHE[cache_key] = entry; return entry[1]
 
 def _stats_cache_put(cache_key: tuple[Any, ...], payload_b: bytes, expected_gen: int) -> None:
     now_mono = time.monotonic()
     with _STATS_CACHE_LOCK:
-        if _STATS_CACHE_GEN != expected_gen:
-            return
-        for k in [k for k, (ts, _) in _STATS_CACHE.items() if (now_mono - ts) >= _STATS_CACHE_TTL]:
-            _STATS_CACHE.pop(k, None)
+        if _STATS_CACHE_GEN != expected_gen: return
+        for k in [k for k, (ts, _) in _STATS_CACHE.items() if (now_mono - ts) >= _STATS_CACHE_TTL]: _STATS_CACHE.pop(k, None)
         _STATS_CACHE.pop(cache_key, None)
-        while len(_STATS_CACHE) >= _STATS_CACHE_MAX_ENTRIES:
-            _STATS_CACHE.pop(next(iter(_STATS_CACHE)))
+        while len(_STATS_CACHE) >= _STATS_CACHE_MAX_ENTRIES: _STATS_CACHE.pop(next(iter(_STATS_CACHE)))
         _STATS_CACHE[cache_key] = (now_mono, payload_b)
 
 _AUTH_REQUIRED_MSG = "Authentication required. Sign in with Passkey or approved-IP recovery password."
@@ -214,15 +195,23 @@ def _resolve_html_boot_auth(headers: Any, bg_dir: Path | str | None = None, *, s
     except Exception:
         summary = {}
     has_pk = bool(summary.get("has_passkeys"))
-    return {
-        "unlocked": unlocked,
-        "session_unlocked": unlocked,
-        "has_passkeys": has_pk,
-        "passkey_enabled": has_pk,
+    res: dict[str, Any] = {
+        "unlocked": unlocked, "session_unlocked": unlocked, "has_passkeys": has_pk, "passkey_enabled": has_pk,
         "passkey_count": int(summary.get("registered_count") or 0),
-        "password_allowed": is_password_login_allowed(headers, scope=scope),
-        "cookie_valid": cookie_valid,
+        "password_allowed": is_password_login_allowed(headers, scope=scope), "cookie_valid": cookie_valid,
     }
+    if unlocked:
+        try:
+            pending = lease_requests.list_pending_lease_requests(bg_dir=eff_bg)
+            res["pending_lease_requests"] = pending if isinstance(pending, list) else []
+        except Exception:
+            res["pending_lease_requests"] = []
+        try:
+            defaults = session_leases.get_lease_defaults(bg_dir=eff_bg)
+            res["lease_defaults"] = defaults if isinstance(defaults, dict) else {}
+        except Exception:
+            res["lease_defaults"] = {}
+    return res
 
 
 async def _reject_mutating_cookie_csrf(send: Any, headers: list[tuple[bytes, bytes]], method: str, scope: dict[str, Any] | None) -> bool:
@@ -342,16 +331,18 @@ def _qs_val(qs_map: dict[str, list[str]], key: str, default: str = "") -> str:
 
 
 def _get_warm_stats_bundle() -> dict[str, Any] | None:
-    """Return decoded warm stats bundle from _STATS_CACHE for current_month and active snapshot mtime."""
+    """Return warm stats bundle from stats_swr or _STATS_CACHE for current_month."""
+    if (swr_bundle := stats_swr.get_cached_default_bundle(Path(AGY_DATA_DIR), Path(AGY_BG_DIR))) is not None:
+        return swr_bundle
     base_k = _build_stats_cache_key("current_month", "", "", 0, "", "", True, False)
     if (cached_b := _stats_cache_get(base_k)) is None:
         now_mono = time.monotonic()
         with _STATS_CACHE_LOCK:
             cached_b = next((
                 pb for k, (ts, pb) in reversed(list(_STATS_CACHE.items()))
-                if (now_mono - ts) < _STATS_CACHE_TTL and len(k) > 15
+                if (now_mono - ts) < _STATS_CACHE_TTL and len(k) >= 13
                 and k[0] == "current_month" and k[1] in ("", "month") and k[3] == 0 and k[4] == "" and k[5] == ""
-                and k[8] == base_k[8] and k[12] == base_k[12] and k[15] == base_k[15]
+                and k[8] == base_k[8] and k[12] == base_k[12]
             ), None)
     try:
         obj = json.loads(cached_b.decode("utf-8")) if cached_b is not None else None
@@ -361,7 +352,7 @@ def _get_warm_stats_bundle() -> dict[str, Any] | None:
 
 
 async def _handle_web_stats(headers: list[tuple[bytes, bytes]], raw_qs: str, t0: float, send: Any, method: str = "GET", scope: dict[str, Any] | None = None) -> bool:
-    """Authenticate and return /web/api/stats JSON bundle with 20s bounded caching and gzip compression."""
+    """Authenticate and return /web/api/stats JSON bundle via SWR cache, live quota overlay & coalescing."""
     if not _authorized_web_request(headers, scope=scope):
         await _send_json_resp(send, 401, {"ok": False, "error": _AUTH_REQUIRED_MSG}, req_headers=headers, method=method)
         print("[agy-nexus] http=GET rpc=web_stats_unauthorized tool=- status=401 bytes=0 ms=1", flush=True)
@@ -378,13 +369,16 @@ async def _handle_web_stats(headers: list[tuple[bytes, bytes]], raw_qs: str, t0:
     bypass_cache = _qs_val(qs_map, "refresh", "0").lower() in ("1", "true", "yes") or _qs_val(qs_map, "nocache", "0").lower() in ("1", "true", "yes")
 
     cache_key = _build_stats_cache_key(period_val, timeframe_val, horizon_val, offset_val, anchor_val, project_id_val, include_ascii_val, compact_sessions_val)
-    ok_b = None if bypass_cache else _stats_cache_get(cache_key)
-    if ok_b is None:
-        with _STATS_CACHE_LOCK:
-            gen_before = _STATS_CACHE_GEN
-        bundle = await anyio.to_thread.run_sync(functools.partial(build_nexus_stats_bundle, data_dir=AGY_DATA_DIR, brain_dir=AGY_BRAIN_DIR, db_file=AGY_DB_FILE, config_dir=AGY_CONFIG_DIR, bg_dir=AGY_BG_DIR, period=period_val, timeframe=timeframe_val, horizon_mode=horizon_val, offset=offset_val, anchor_date=anchor_val, project_id=project_id_val, include_ascii=include_ascii_val, compact_sessions=compact_sessions_val))
-        ok_b = json.dumps({"ok": True, **bundle}).encode("utf-8")
-        _stats_cache_put(cache_key, ok_b, gen_before)
+    cur_build_fn = build_nexus_stats_bundle
+    ok_b = await stats_swr.get_or_serve_stats_bytes(
+        cache_key, build_fn=cur_build_fn,
+        build_kwargs={
+            "data_dir": AGY_DATA_DIR, "brain_dir": AGY_BRAIN_DIR, "db_file": AGY_DB_FILE, "config_dir": AGY_CONFIG_DIR, "bg_dir": AGY_BG_DIR,
+            "period": period_val, "timeframe": timeframe_val, "horizon_mode": horizon_val, "offset": offset_val,
+            "anchor_date": anchor_val, "project_id": project_id_val, "include_ascii": include_ascii_val, "compact_sessions": compact_sessions_val, "allow_stale_sidecars": not bypass_cache,
+        },
+        stats_ttl=_STATS_CACHE_TTL, bypass_cache=bypass_cache, is_unpatched_build_fn=(cur_build_fn is _ORIG_BUILD_STATS_BUNDLE),
+    )
     await _send_json_bytes(send, 200, ok_b, req_headers=headers, method=method)
     safe_period = re.sub(r"[^a-z0-9_-]", "", (timeframe_val or period_val).lower())[:24] or "current_month"
     print(f"[agy-nexus] http={method} rpc=web_stats tool={safe_period} status=200 bytes={len(ok_b)} ms={int((time.time() - t0) * 1000)}", flush=True)
@@ -404,10 +398,16 @@ async def _handle_boot_and_quota_apis(headers: list[tuple[bytes, bytes]], receiv
         await _send_json_resp(send, 405, {"ok": False, "error": "Method not allowed."}, [(b"allow", b"GET, POST, HEAD")], req_headers=headers, method=method)
         return True
     if clean_path.endswith(("/web/api/stats/summary", "/web/api/boot", "/web/api/errors/drops")):
-        is_drops = clean_path.endswith("/web/api/errors/drops")
-        qp = {k: v[0] for k, v in urllib.parse.parse_qs(raw_qs, keep_blank_values=True).items() if v} if (is_drops and raw_qs) else {}
-        fn = functools.partial(build_error_drops_payload, qp, bg_dir=AGY_BG_DIR, brain_dir=AGY_BRAIN_DIR, db_file=AGY_DB_FILE, warm_bundle=_get_warm_stats_bundle()) if is_drops else functools.partial(build_boot_summary_payload, data_dir=AGY_DATA_DIR, bg_dir=AGY_BG_DIR, warm_bundle=_get_warm_stats_bundle())
-        await _send_json_resp(send, 200, await anyio.to_thread.run_sync(fn), req_headers=headers, method=method)
+        qs_map, is_drops = (urllib.parse.parse_qs(raw_qs, keep_blank_values=True) if raw_qs else {}), clean_path.endswith("/web/api/errors/drops")
+        warm = None if (not is_drops and any(_qs_val(qs_map, k, "0").lower() in ("1", "true", "yes") for k in ("refresh", "nocache"))) else _get_warm_stats_bundle()
+        if is_drops:
+            payload = await anyio.to_thread.run_sync(functools.partial(build_error_drops_payload, {k: v[0] for k, v in qs_map.items() if v}, bg_dir=AGY_BG_DIR, brain_dir=AGY_BRAIN_DIR, db_file=AGY_DB_FILE, warm_bundle=warm))
+        elif callable(coalesced_fn := getattr(web_boot, "get_coalesced_boot_summary", None)):
+            params = inspect.signature(coalesced_fn).parameters
+            payload = await (coalesced_fn(AGY_DATA_DIR, AGY_BG_DIR, warm_bundle=warm) if ("warm_bundle" in params or any(p.kind == inspect.Parameter.VAR_KEYWORD for p in params.values())) else coalesced_fn(AGY_DATA_DIR, AGY_BG_DIR))
+        else:
+            payload = await anyio.to_thread.run_sync(functools.partial(web_boot.build_boot_summary_payload, data_dir=AGY_DATA_DIR, bg_dir=AGY_BG_DIR, warm_bundle=warm))
+        await _send_json_resp(send, 200, payload, req_headers=headers, method=method)
         if not is_drops:
             print(f"[agy-nexus] http={method} rpc=web_boot tool=- status=200 ms={int((time.time() - t0) * 1000)}", flush=True)
         return True
@@ -447,7 +447,7 @@ async def handle_web_request(scope: dict[str, Any], receive: Any, send: Any, web
         await _send_raw(send, 303, [(b"location", clean_path.encode("ascii")), (b"content-length", b"0"), (b"cache-control", b"no-store"), (b"x-content-type-options", b"nosniff")])
         return True
     if method in ("GET", "HEAD"):
-        target_html = (web_dir / "v9" / "index.html") if clean_path.endswith(("/web/v9", "/web/v9/index.html")) else ((web_dir / "index.html") if clean_path.endswith(("/web", "/web/index.html")) else None)
+        target_html = next((web_dir / rel for sfxs, rel in ((("/web/v9", "/web/v9/index.html"), "v9/index.html"), (("/web/approve", "/web/approve.html"), "approve.html"), (("/web", "/web/index.html"), "index.html")) if clean_path.endswith(sfxs)), None)
         if target_html is not None:
             boot_auth = _resolve_html_boot_auth(headers, Path(AGY_BG_DIR), scope=scope)
             html_bytes = _render_tagged_html(target_html, _get_web_asset_tag(web_dir), boot_auth=boot_auth)
