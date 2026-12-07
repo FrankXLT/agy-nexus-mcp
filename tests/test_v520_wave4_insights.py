@@ -457,10 +457,13 @@ const richBundle = {{
 }};
 V9.EfficiencyCard.render(richBundle);
 const effHtml = elems.v9EfficiencyCard.innerHTML;
-const pillBtn = mkEl("button", ""); pillBtn.setAttribute("data-hotspot-project", "proj-alpha"); pillBtn.setAttribute("data-hotspot-session", "sess-a1-1111");
+const pillBtn = mkEl("button", ""); pillBtn.className = "v9-nav-btn v9-eff-inspect-btn"; pillBtn.setAttribute("data-eff-row", "0"); pillBtn.setAttribute("data-hotspot-project", "proj-alpha"); pillBtn.setAttribute("data-hotspot-session", "sess-a1-1111");
 elems.v9EfficiencyCard.appendChild(pillBtn); pillBtn.click();
+const errInsight = mkEl("p", "v9ErrorInsight"); errInsight.innerHTML = "[Hydrogen 4] stale dump"; body.appendChild(errInsight);
 V9.ErrorsCard.render(richBundle);
 const errHtml = elems.v9ErrorsCard.innerHTML;
+const errInsightHidden = errInsight.classList.contains("hidden");
+const errInsightHtml = errInsight.innerHTML;
 V9.Analytics.renderWireSection(richBundle);
 const wireHtml = elems.v9WireClientHost.innerHTML;
 (async () => {{
@@ -472,7 +475,7 @@ const wireHtml = elems.v9WireClientHost.innerHTML;
   const toastTitle = toastEl?.querySelector(".v9-live-toast-title")?.textContent || "";
   toastEl?.querySelector(".v9-live-toast-action").click();
   await new Promise((r) => setTimeout(r, 50));
-  console.log(JSON.stringify({{ hasDigestBox, hasSyncBtn, collapsedAtZero, hasHotspotStrip: effHtml.includes("v9EfficiencyHotspotsStrip"), inspectorCalls, errHtml, wireHtml, reloadCount: reloadCalls.length, badgeText, badgeVisible, toastVisible, toastTitle, liveToastInnerHtmlWrites, viewSwitches, afterDismissBadge: elems.v9NoticeBadge.textContent, hasPulse: elems.v9EfficiencyCard.classList.contains("v9-kpi-pulse"), dismissPosted: fetchCalls.some((c) => c.url.includes("/web/api/notifications/dismiss")) }}));
+  console.log(JSON.stringify({{ hasDigestBox, hasSyncBtn, collapsedAtZero, hasHotspotStrip: effHtml.includes("v9EfficiencyHotspotsStrip"), effHtml, inspectorCalls, errHtml, errInsightHidden, errInsightHtml, wireHtml, reloadCount: reloadCalls.length, badgeText, badgeVisible, toastVisible, toastTitle, liveToastInnerHtmlWrites, viewSwitches, afterDismissBadge: elems.v9NoticeBadge.textContent, hasPulse: elems.v9EfficiencyCard.classList.contains("v9-kpi-pulse"), dismissPosted: fetchCalls.some((c) => c.url.includes("/web/api/notifications/dismiss")) }}));
   process.exit(0);
 }})();
 """
@@ -483,9 +486,18 @@ const wireHtml = elems.v9WireClientHost.innerHTML;
     out = json.loads(proc.stdout.strip().splitlines()[-1])
 
     assert out["hasDigestBox"] is False and out["hasSyncBtn"] is True and out["collapsedAtZero"] is True and out["hasHotspotStrip"] is True
+    assert 'class="v9-eff-table"' in out["effHtml"] and 'class="v9-nav-btn v9-eff-inspect-btn"' in out["effHtml"]
+    assert 'data-hotspot-project="proj-alpha"' in out["effHtml"] and 'data-hotspot-session="sess-a1-1111"' in out["effHtml"]
+    assert "Low cache" in out["effHtml"] and 'id="v9ReworkInsight"' in out["effHtml"] and "v9-hotspot-pill" not in out["effHtml"]
     assert out["inspectorCalls"] == [{"pid": "proj-alpha", "sid": "sess-a1-1111"}]
-    assert "Active-Run Errors:" in out["errHtml"] and "Startup Auth Probes Separated: 5" in out["errHtml"]
-    assert "Unused in Window" in out["wireHtml"] and "portainer had 0 calls with 24.5 KB schema tax." in out["wireHtml"]
+    assert 'class="v9-err-summary-strip"' in out["errHtml"]
+    assert "Active-Run Errors" in out["errHtml"] and "Stream Drops" in out["errHtml"]
+    assert "Startup Auth Probes (Excluded)" in out["errHtml"] and "Canceled" in out["errHtml"]
+    assert out["errInsightHidden"] is True and out["errInsightHtml"] == "" and "[Hydrogen 4]" not in out["errHtml"]
+    assert 'class="v9-wire-loaded-card"' in out["wireHtml"] and 'class="v9-wire-unused-badge"' in out["wireHtml"]
+    assert "Unused in Window" in out["wireHtml"] and "portainer" in out["wireHtml"]
+    assert "v9-adj-pill" not in out["wireHtml"] and "unused_mcps" not in out["wireHtml"]
+    assert "portainer had 0 calls with 24.5 KB schema tax." not in out["wireHtml"]
     assert out["reloadCount"] == 1 and out["badgeVisible"] is True and out["badgeText"] == "1"
     assert out["toastVisible"] is True and out["toastTitle"] == "Analytics & KPI card details updated" and out["liveToastInnerHtmlWrites"] == 0
     assert out["viewSwitches"] == ["analytics"] and out["afterDismissBadge"] == "0" and out["dismissPosted"] is True and out["hasPulse"] is True

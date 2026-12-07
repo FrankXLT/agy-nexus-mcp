@@ -18,8 +18,9 @@ from agy_nexus.config import AGY_GITLAB_DIR, AGY_PROJECTS_DIR, SESSION_STATE
 from agy_nexus.handoff_queue import list_handoff_tickets, reconcile_completed_tickets, slugify_token
 from agy_nexus.hygiene import TTL_SECONDS
 from agy_nexus.media_discovery import format_relative_age, parse_iso_epoch
+from agy_nexus.retirement import is_session_retired
 from agy_nexus.run_advisor_scope import collect_superseded_ids, is_ticket_retired_or_superseded
-from agy_nexus.sessions import _list_saved_sessions_internal, _load_projects_map
+from .sessions import _list_saved_sessions_internal, _load_projects_map, load_active_job_cids, normalize_session_run_state
 from agy_nexus.telemetry_scanner import normalize_workspace_name
 
 
@@ -226,6 +227,23 @@ def _sort_and_index_tree_groups(grouped: dict[str, dict[str, Any]]) -> list[dict
     return projects_list
 
 
+def _normalize_tree_sessions(sessions: list[dict[str, Any]], eff_bg: Path, eff_brain: Path) -> None:
+    """Normalize session status and is_running in-place using active jobs, retirement, and activity age."""
+    active_job_cids = load_active_job_cids(eff_bg)
+    for s in sessions:
+        cid = str(s.get("conversation_id") or "").strip()
+        last_iso = str(s.get("last_updated") or "")
+        last_ts = float(s.get("last_updated_ts") or 0.0) or parse_iso_epoch(last_iso)
+        retired = bool(s.get("is_retired")) or (bool(cid) and is_session_retired(cid, eff_brain))
+        st, is_running = normalize_session_run_state(
+            str(s.get("status") or "IDLE"),
+            is_retired=retired,
+            last_ts=last_ts,
+            has_active_job=(cid in active_job_cids),
+        )
+        s["status"], s["is_running"], s["is_retired"], s["last_updated_ts"] = st, is_running, retired, last_ts
+
+
 def build_project_session_tree(
     active_only: bool = False,
     project_filter: str = "",
@@ -235,7 +253,9 @@ def build_project_session_tree(
 ) -> dict[str, Any]:
     """Build grouped Project -> Chat -> Session ID (+ Staged Handoff) hierarchy with 76-col ASCII tree."""
     eff_bg = bg_dir or cfg.AGY_BG_DIR
+    eff_brain = brain_dir or cfg.AGY_BRAIN_DIR
     sessions = _list_saved_sessions_internal(limit=max(10, min(limit, 200)), status_filter="ALL", include_subagents=False)
+    _normalize_tree_sessions(sessions, eff_bg, eff_brain)
     projects_map = _load_projects_map()
     active_contexts = SESSION_STATE.get("active_contexts") or {}
     sel_conv = str(SESSION_STATE.get("selected_session") or "")
@@ -243,10 +263,10 @@ def build_project_session_tree(
     ws_session_counts: dict[str, int] = {}
     ws_running_convs: dict[str, list[str]] = {}
     for s in sessions:
-        wpath, cid, st = str(s.get("workspace_path") or "").rstrip("/"), str(s.get("conversation_id") or ""), str(s.get("status") or "IDLE")
+        wpath, cid = str(s.get("workspace_path") or "").rstrip("/"), str(s.get("conversation_id") or "")
         if wpath:
             ws_session_counts[wpath] = ws_session_counts.get(wpath, 0) + 1
-            if st in ("RUNNING", "STALLED_WAITING_APPROVAL"):
+            if bool(s.get("is_running")):
                 ws_running_convs.setdefault(wpath, []).append(cid)
 
     pf_clean = (project_filter or "").strip().lower()
@@ -259,7 +279,8 @@ def build_project_session_tree(
         pname = str(s.get("project_name") or projects_map.get(pid, {}).get("name") or norm_repo or "Unassigned Workspace")
         pid = pid or f"ws:{norm_repo}"
         st = str(s.get("status") or "IDLE")
-        is_running = st in ("RUNNING", "STALLED_WAITING_APPROVAL")
+        is_running = bool(s.get("is_running"))
+        is_retired = bool(s.get("is_retired"))
         is_pinned = (cid in active_contexts) or (cid == sel_conv)
         if active_only and not (is_running or is_pinned):
             continue
@@ -292,7 +313,7 @@ def build_project_session_tree(
         p_group["sessions"].append({
             "index": str(s.get("index") or ""), "conversation_id": cid, "title": title, "project_id": pid, "project_name": pname,
             "workspace_path": wpath, "workspace_short": Path(wpath).name if wpath else "unassigned",
-            "status": st, "is_running": is_running, "is_pinned": is_pinned, "status_badge": status_badge, "mode": mode,
+            "status": st, "is_running": is_running, "is_retired": is_retired, "is_pinned": is_pinned, "status_badge": status_badge, "mode": mode,
             "shared_repo": ws_session_counts.get(wpath, 0) >= 2, "step_count": int(s.get("step_count") or 0),
             "last_updated": last_iso, "last_updated_ts": last_ts,
             "relative_age": _format_relative_age(last_iso, ts=last_ts),

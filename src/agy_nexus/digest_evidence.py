@@ -24,10 +24,14 @@ _WS_ROOT_PREFIX_RE = re.compile(r"^(?:.*/)?(?:agentic_workspace/projects/[^/]+|w
 _CONTAINER_ROOT_RE = re.compile(r"^(?:workspace|app)/+", re.IGNORECASE)
 _PROBE_SOURCES = frozenset({"agy_launcher", "launcher", "local_probe"})
 _NON_PROBE_CATS = frozenset({"provider_overload_5xx", "timeout_stream_drop", "rate_limit_429", "context_token_limit"})
-_STARTUP_PROBE_RE = re.compile(
-    r"(?:Unauthorized:\s*valid\s+X-Bridge-Token|cross-origin\s+browser\s+requests\s+are\s+not\s+permitted"
-    r"|outside\s+allowed\s+roots|missing\s+token)", re.IGNORECASE,
-)
+_STARTUP_PROBE_RE = re.compile(r"(?:Unauthorized:\s*valid\s+X-Bridge-Token|cross-origin\s+browser\s+requests\s+are\s+not\s+permitted|outside\s+allowed\s+roots|missing\s+token)", re.IGNORECASE)
+_TELEMETRY_LABEL_MAP = {
+    "unused_mcps": "unused MCPs", "active_run_errors": "active-run errors", "active_run_error_count": "active-run errors", "startup_probes": "startup probes",
+    "startup_probe_count": "startup probes", "failed_tool_steps": "failed tool steps", "timeout_stream_drop": "stream drops", "provider_overload_5xx": "provider overload 5xx",
+    "low_cache_sessions": "low-cache sessions", "module_label": "module", "session_short_id": "session ID", "change_highlight": "highlight",
+    "rework_takeaway": "summary", "error_takeaway": "summary", "mcp_takeaway": "summary", "auth_budget_gate": "auth/budget gate", "user_aborted": "canceled runs", "protocol_or_host": "protocol errors",
+}
+_HUMANIZE_RE = re.compile(r"(?i:https?|file)://[^\s<>\"'`)\]]+|\[[A-Z0-9_]+\]|(?:[A-Za-z]:)?[/\\]?(?:[A-Za-z0-9_.~<>-]+[/\\])+[A-Za-z0-9_.<>-]+|[A-Za-z0-9][A-Za-z0-9_.-]*\.(?i:py|js|jsx|ts|tsx|css|scss|less|html|htm|md|json|jsonl|yml|yaml|toml|txt|sh|bash|sql|cjs|mjs|xml|svg|png|jpg|jpeg|webp|log|ini|cfg|conf|lock|env|rs|go|rb|java|c|h|cpp|hpp|pyi|vue|svelte)\b|(?<![A-Za-z0-9_])([A-Za-z0-9]*[A-Za-z][A-Za-z0-9]*(?:_[A-Za-z0-9]+)+)(?![A-Za-z0-9_])")
 _SCRUB_HOME_RE = re.compile(r"/(home|Users)/[^/\s\"']+")
 _SCRUB_AIZA_RE = re.compile(r"AIza[0-9A-Za-z\-_]{20,}")
 _SCRUB_QS_SECRET_RE = re.compile(r"([?&](?:key|token|secret)=)[^&\s\"']+", re.IGNORECASE)
@@ -110,9 +114,23 @@ def record_step_mcp_calls(day_mcp_calls: dict[str, dict[str, int]], day_s: str, 
         dmap[key] = int(dmap.get(key, 0)) + 1
 
 
+def humanize_telemetry_identifiers(text: str) -> str:
+    """Replace internal snake_case telemetry keys with natural English while preserving tokens, paths, filenames, and URLs."""
+    raw = str(scrub_nxl_tokens(str(text or "")))
+    if not raw or "_" not in raw:
+        return raw
+    return _HUMANIZE_RE.sub(lambda m: m.group(0) if not m.group(1) or m.group(1).lower().startswith(("nxl_", "mcp__")) else (_TELEMETRY_LABEL_MAP.get(m.group(1).lower()) or m.group(1).replace("_", " ")), raw)
+
+
+def humanize_error_category(cat: str) -> str:
+    """Convert an internal error category key into a readable human label."""
+    return humanize_telemetry_identifiers(raw) if (raw := str(cat or "").strip()) else "unknown"
+_humanize_category = humanize_error_category
+
+
 def trim_insight_copy(text: str, max_chars: int = 300) -> str:
-    """Normalize whitespace, scrub tokens/secrets, and trim cleanly at sentence or word boundary."""
-    clean = re.sub(r"\s+", " ", scrub_evidence_text(str(text or ""))).strip()
+    """Normalize whitespace, scrub tokens/secrets, humanize identifiers, and trim cleanly at sentence or word boundary."""
+    clean = re.sub(r"\s+", " ", humanize_telemetry_identifiers(scrub_evidence_text(str(text or "")))).strip()
     if max_chars <= 0:
         return ""
     if len(clean) <= max_chars:

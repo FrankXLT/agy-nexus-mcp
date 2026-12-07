@@ -8,9 +8,13 @@ import re
 from pathlib import Path
 from typing import Any
 
+import agy_nexus.config as cfg
 import agy_nexus.session_leases as session_leases
 from agy_nexus import sessions as _sessions
 from agy_nexus.handoff_queue_store import _parse_workspace_uris, _strip_ws_uri
+from agy_nexus.media_discovery import parse_iso_epoch
+from agy_nexus.retirement import is_session_retired
+from .sessions import load_active_job_cids, normalize_session_run_state
 
 NXL_TOKEN_RE = re.compile(r"\bnxl_[A-Za-z0-9_-]{16,}")
 REDACTED_LEASE_TOKEN = "[REDACTED_LEASE_TOKEN]"
@@ -234,25 +238,66 @@ def filter_tickets_to_project(
     return _filter_items_to_project(tickets, project_id, bound_ws_paths)
 
 
+def _normalize_scoped_session(
+    sess: dict[str, Any],
+    active_jobs: set[str],
+    brain_dir: Path,
+) -> tuple[str, bool]:
+    """Normalize a session entry's status and is_running flag using active jobs, retirement, and activity age."""
+    cid = str(sess.get("conversation_id") or "").strip()
+    last_ts = float(sess.get("last_updated_ts") or 0.0) or parse_iso_epoch(
+        str(sess.get("last_updated") or sess.get("last_modified") or "")
+    )
+    is_ret = bool(sess.get("is_retired")) or (bool(cid) and is_session_retired(cid, brain_dir))
+    raw_st = str(sess.get("status") or ("RUNNING" if sess.get("is_running") else "IDLE")).strip().upper() or "IDLE"
+    if "RUNNING" in raw_st and raw_st != "STALLED_WAITING_APPROVAL":
+        raw_st = "RUNNING"
+    prev_st = str(sess.get("status") or "").strip().upper()
+    prev_run = bool(sess.get("is_running"))
+    st, is_run = normalize_session_run_state(
+        raw_st,
+        is_retired=is_ret,
+        last_ts=last_ts,
+        has_active_job=(cid in active_jobs),
+    )
+    sess["status"] = st
+    sess["is_running"] = is_run
+    sess["is_retired"] = is_ret
+    if last_ts > 0.0:
+        sess["last_updated_ts"] = last_ts
+    if not is_run and (st != prev_st or is_run != prev_run or "RUNNING" in str(sess.get("status_badge") or "")):
+        sess["status_badge"] = "[◉ PINNED · IDLE]" if bool(sess.get("is_pinned")) else f"[○ {st}]"
+        if str(sess.get("mode") or "") == "MAIN WRITER":
+            ws_p = str(sess.get("workspace_path") or "")
+            sess["mode"] = "WORKTREE" if "/worktrees/" in ws_p else "MAIN TREE"
+    return st, is_run
+
+
 def scope_tree_bundle(tree_bundle: dict[str, Any], lease_pid: str) -> dict[str, Any]:
     """Filter session-tree projects, sessions, staged handoffs, routing slots, and ASCII tree strictly to `lease_pid`."""
     scoped_cids: set[str] = set()
     scoped_projs: list[dict[str, Any]] = []
+    active_jobs = load_active_job_cids()
+    brain_dir = Path(cfg.AGY_BRAIN_DIR).expanduser()
     if isinstance(tree_bundle.get("projects"), list):
         for pg in tree_bundle["projects"]:
             if isinstance(pg, dict) and str(pg.get("project_id") or "") == lease_pid:
                 if isinstance(pg.get("sessions"), list):
                     pg["sessions"] = filter_sessions_to_project(pg["sessions"], lease_pid)
+                    for s in pg["sessions"]:
+                        if isinstance(s, dict):
+                            _normalize_scoped_session(s, active_jobs, brain_dir)
                     pg["running_count"] = sum(
-                        1 for s in pg["sessions"]
-                        if isinstance(s, dict) and (
-                            bool(s.get("is_running"))
-                            or str(s.get("status") or "") in ("RUNNING", "STALLED_WAITING_APPROVAL")
-                        )
+                        1 for s in pg["sessions"] if isinstance(s, dict) and bool(s.get("is_running"))
                     )
                     pg["pinned_count"] = sum(
                         1 for s in pg["sessions"] if isinstance(s, dict) and bool(s.get("is_pinned"))
                     )
+                if isinstance(pg.get("other_running_sessions"), list):
+                    pg["other_running_sessions"] = [
+                        s for s in pg["other_running_sessions"]
+                        if isinstance(s, dict) and _normalize_scoped_session(s, active_jobs, brain_dir)[1]
+                    ]
                 if isinstance(pg.get("staged_handoffs"), list):
                     pg["staged_handoffs"] = filter_tickets_to_project(pg["staged_handoffs"], lease_pid)
                     statuses = [
@@ -274,6 +319,16 @@ def scope_tree_bundle(tree_bundle: dict[str, Any], lease_pid: str) -> dict[str, 
         tree_bundle["staged_handoffs_count"] = sum(int(p.get("staged_count") or 0) for p in scoped_projs)
         tree_bundle["in_work_handoffs_count"] = sum(int(p.get("in_work_handoff_count") or 0) for p in scoped_projs)
         tree_bundle["completed_handoffs_count"] = sum(int(p.get("completed_count") or 0) for p in scoped_projs)
+    if isinstance(tree_bundle.get("other_running_sessions"), list):
+        kept_others: list[dict[str, Any]] = []
+        for s in tree_bundle["other_running_sessions"]:
+            if not isinstance(s, dict):
+                continue
+            cid = str(s.get("conversation_id") or "").strip()
+            if (cid and cid in scoped_cids) or _filter_items_to_project([s], lease_pid):
+                if _normalize_scoped_session(s, active_jobs, brain_dir)[1]:
+                    kept_others.append(s)
+        tree_bundle["other_running_sessions"] = kept_others
     rt = tree_bundle.get("routing_telemetry")
     if isinstance(rt, dict) and isinstance(rt.get("slots"), list):
         rt["slots"] = [s for s in rt["slots"] if isinstance(s, dict) and str(s.get("project_id") or "") == lease_pid]

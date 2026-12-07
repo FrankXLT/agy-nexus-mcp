@@ -143,10 +143,24 @@
     });
   }
 
+  function isSessionActiveRunning(s) {
+    if (!s || typeof s !== "object" || s.is_retired) return false;
+    const st = String(s.status || "").trim().toUpperCase();
+    if (st === "RET" || st === "RETIRED" || st === "COMPLETED" || st === "KILLED" || st === "IDLE") return false;
+    const running = Boolean(s.is_running || st === "RUNNING" || st === "STALLED_WAITING_APPROVAL");
+    if (!running) return false;
+    if (!s.has_active_job) {
+      const ts = toTs(s.last_updated_ts ?? s.last_updated);
+      if (ts > 0 && (Date.now() / 1000 - ts) > 1800) return false;
+    }
+    return true;
+  }
+
   function finalizeProject(entry, sig, allTickets, capCounts) {
     const sessions = Array.from(entry.sessMap.values()).sort((a, z) => (toTs(z.last_updated_ts ?? z.last_updated) - toTs(a.last_updated_ts ?? a.last_updated)));
     const sessTs = sessions.reduce((mx, s) => Math.max(mx, toTs(s.last_updated_ts ?? s.last_updated)), 0);
-    const sessRun = sessions.filter((s) => Boolean(s.is_running || String(s.status || "").toUpperCase() === "RUNNING")).length;
+    const sessRun = sessions.filter(isSessionActiveRunning).length;
+    const runCount = sessions.length ? sessRun : Math.max(0, Number(entry.running_count || 0));
     const sessCap = sessions.reduce((acc, s) => acc + Math.max(0, Number((s.capture_count != null ? s.capture_count : capCounts[String(s.conversation_id || s.session_id || "")]) || 0)), 0);
     const pidLow = entry.project_id.toLowerCase(), slugLow = entry.slug.toLowerCase();
     const projTickets = allTickets.filter((t) => { const tp = String((t && (t.project_id || t.repo_slug)) || "").trim().toLowerCase(); return tp && (tp === pidLow || (slugLow && tp === slugLow)); });
@@ -160,7 +174,7 @@
     return {
       project_id: entry.project_id, project_name: entry.project_name || entry.project_id,
       slug: entry.slug || "", repo_slug: entry.repo_slug || entry.slug || "", color_slot: entry.color_slot,
-      window_steps: entry.window_steps, running_count: Math.max(entry.running_count, sessRun),
+      window_steps: entry.window_steps, running_count: runCount,
       staged_count: Math.max(entry.staged_count, activeStaged), in_work_handoff_count: Math.max(entry.in_work_handoff_count, tInWork),
       active_staged_handoffs: activeStaged, unread_relays: unreadRelays, capture_count: Math.max(Number(entry.explicit_capture_count || 0), sessCap),
       repo_provider: privacy.repo_provider, repo_label: privacy.repo_label, repo_url: privacy.repo_url,
@@ -225,7 +239,9 @@
   }
 
   function buildProjectRow(p, activePid) {
-    const hasRun = p.running_count > 0 || (p.sessions || []).some((s) => Boolean(s && s.is_running)), statusTxt = hasRun ? "RUNNING" : (p.active_staged_handoffs > 0 ? "STAGED" : "IDLE");
+    const sessions = Array.isArray(p.sessions) ? p.sessions : [];
+    const hasRun = sessions.length ? sessions.some(isSessionActiveRunning) : Number(p.running_count || 0) > 0;
+    const statusTxt = hasRun ? "RUNNING" : (Number(p.active_staged_handoffs || 0) > 0 ? "STAGED" : "IDLE");
     const dot = el("span", "v9-swatch-dot");
     dot.style.background = typeof V9.getSeriesColor === "function" ? V9.getSeriesColor(p.color_slot) : "var(--accent-primary)";
     const provBadge = p.repo_provider ? el("span", { class: "v9-proj-provider-badge", "data-provider": p.repo_provider }, p.repo_provider === "gitlab" ? "GitLab" : "GitHub") : null;
@@ -338,5 +354,5 @@
   }
 
   bindEvents();
-  V9.ProjectsModal = { collectProjects, renderProjectRows, open, close, bindEvents };
+  V9.ProjectsModal = { collectProjects, renderProjectRows, open, close, bindEvents, isSessionActiveRunning };
 })(typeof globalThis !== "undefined" ? globalThis : (typeof window !== "undefined" ? window : {}));

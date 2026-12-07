@@ -8,13 +8,40 @@
   const RO_ROLES = new Set(["flash-scout", "flash-auditor", "argon-sentinel", "carbon-sentinel", "claude-sentinel", "argon-architect", "pool-failover"]);
   const boundHosts = new WeakSet();
   const pulseTimers = new WeakMap();
-  let lastBundle = null, digestBusy = false, digestEvtBound = false;
+  let lastBundle = null, digestBusy = false, digestEvtBound = false, renderedHotspots = [];
 
   const esc = (s) => (V9.escHtml ? V9.escHtml(s) : String(s == null ? "" : s).replace(/[&<>"']/g, (c) => ESC_MAP[c]));
   const num = (v) => (Number.isFinite(Number(v)) ? Number(v) : 0);
   const finiteOrNull = (v) => (v != null && Number.isFinite(Number(v)) ? Number(v) : null);
   const clampPct = (v) => Math.max(0, Math.min(100, v));
   const fmtN = (v) => (V9.fmtNum ? V9.fmtNum(v) : String(Math.round(num(v))));
+
+  const SNAKE_GLOSSARY = {
+    unused_mcps: "unused MCPs", low_cache_sessions: "low-cache sessions", module_label: "module",
+    session_short_id: "session ID", session_id: "session ID", failed_tool_steps: "failed tool steps",
+    failed_steps: "failed steps", rework_loops: "rework loops", edit_ops: "edits",
+    unique_files_edited: "edited files", first_pass_clean_pct: "first-pass clean rate",
+    tool_success_pct: "tool success rate", cache_hit_pct: "cache hit rate",
+    read_kb_per_edit: "KB read per edit", edits_per_file_per_session: "edits per file",
+  };
+  const UPPER_TOKENS = new Set(["id", "ids", "mcp", "kb", "mb", "api", "url", "ui", "kpi", "kpis"]);
+
+  function humanizeSnakeToken(tok) {
+    const low = tok.toLowerCase();
+    if (SNAKE_GLOSSARY[low]) return SNAKE_GLOSSARY[low];
+    return low.split("_").map((p) => (p === "mcps" ? "MCPs" : (UPPER_TOKENS.has(p) ? p.toUpperCase() : p))).join(" ");
+  }
+
+  function humanizeSnakeCase(txt) {
+    const raw = String(txt == null ? "" : txt).trim();
+    if (!raw) return "";
+    return raw.replace(/`?([a-zA-Z0-9_/-]+(?:\.[a-zA-Z0-9]{1,8})?)`?/g, (full, tok) => {
+      if (!tok.includes("_")) return full;
+      if (tok.includes("/") || /\.[a-zA-Z0-9]{1,8}$/.test(tok)) return full;
+      if (!/^[a-zA-Z0-9]+(?:_[a-zA-Z0-9]+)+$/.test(tok)) return full;
+      return humanizeSnakeToken(tok);
+    }).replace(/\s{2,}/g, " ").trim();
+  }
 
   function resolveSpanTag(bundle) {
     if (typeof V9.getActiveSpanTag === "function") {
@@ -112,43 +139,96 @@
     if (meta && busy) meta.textContent = "Syncing Insights...";
   }
 
-  function renderHotspotPill(h, isScoped, fallbackPid) {
-    const pid = String(h.project_id || fallbackPid || "").trim(), sid = String(h.session_id || h.session_short_id || "").trim();
-    const sidShort = String(h.session_short_id || sid.slice(0, 8) || "session").trim(), modLabel = String(h.module_label || h.module || "module").trim();
-    const edits = Math.max(0, num(h.edit_count != null ? h.edit_count : h.edit_ops));
-    const failed = Math.max(0, num(h.failed_steps != null ? h.failed_steps : h.failed_tool_steps));
-    const rawProj = String(h.project_name || pid || "").trim(), projShort = rawProj.length > 18 ? `${rawProj.slice(0, 16)}..` : rawProj;
-    const prefix = (!isScoped && projShort) ? `${projShort} · ` : "";
-    const errHtml = failed > 0 ? `<span class="v9-hotspot-err"> · ${esc(fmtN(failed))} err</span>` : "";
-    const tip = [h.session_title, rawProj, modLabel, `${fmtN(edits)} edits`, failed > 0 ? `${fmtN(failed)} err` : "", "Open in Session Run Inspector"].filter(Boolean).join(" · ");
-    return `<button type="button" class="v9-hotspot-pill" data-hotspot-project="${esc(pid)}" data-hotspot-session="${esc(sid)}" title="${esc(tip)}"><span>${esc(`${prefix}${sidShort} · ${modLabel} · ${fmtN(edits)} edits`)}</span>${errHtml}</button>`;
+  function groupHotspotsBySession(hotspots, lowCache, fallbackPid) {
+    const byKey = new Map();
+    const getGroup = (item) => {
+      const pid = String(item.project_id || fallbackPid || "").trim(), sid = String(item.session_id || item.session_short_id || "").trim();
+      const shortId = String(item.session_short_id || sid.slice(0, 8) || "session").trim(), key = sid || (pid ? `${pid}::${shortId}` : shortId);
+      let g = byKey.get(key);
+      if (!g) {
+        const projectLabel = String(item.project_name || humanizeSnakeCase(pid) || "Workspace").trim();
+        g = { key, pid, sid: sid || shortId, shortId, projectLabel, sessionTitle: String(item.session_title || "").trim(), modules: [], modMap: new Map(), totalEdits: 0, sessFailed: 0, cacheHitPct: null, isLowCache: false, hotspotObj: null };
+        byKey.set(key, g);
+      }
+      return g;
+    };
+    const absorbMeta = (g, item) => {
+      g.sessFailed = Math.max(g.sessFailed, Math.max(0, num(item.failed_steps != null ? item.failed_steps : item.failed_tool_steps)));
+      const pct = finiteOrNull(item.cache_hit_pct);
+      if (pct != null) g.cacheHitPct = g.cacheHitPct == null ? pct : Math.min(g.cacheHitPct, pct);
+      if (item.low_cache === true || (pct != null && pct < 80)) g.isLowCache = true;
+      if (!g.hotspotObj) g.hotspotObj = item;
+    };
+    hotspots.forEach((h) => {
+      const g = getGroup(h), edits = Math.max(0, num(h.edit_count != null ? h.edit_count : h.edit_ops)), modLabel = String(h.module_label || h.module || "").trim();
+      absorbMeta(g, h); g.totalEdits += edits;
+      if (!modLabel) return;
+      const existing = g.modMap.get(modLabel);
+      if (existing) existing.edits += edits;
+      else { const entry = { label: modLabel, edits, hotspot: h }; g.modMap.set(modLabel, entry); g.modules.push(entry); }
+    });
+    lowCache.forEach((c) => {
+      const g = getGroup(c);
+      absorbMeta(g, c); g.isLowCache = true;
+      if (!g.modules.length && g.totalEdits === 0) g.totalEdits = Math.max(0, num(c.edit_count != null ? c.edit_count : c.edit_ops));
+    });
+    return Array.from(byKey.values()).slice(0, 4).map((g) => {
+      g.modules.sort((a, b) => b.edits - a.edits);
+      g.topModule = g.modules[0] ? g.modules[0].label : "";
+      g.reason = g.modules.length ? "rework_hotspot" : (g.isLowCache ? "low_cache" : "rework_hotspot");
+      return g;
+    });
   }
 
-  function renderLowCachePill(c, idx, fallbackPid) {
-    const pid = String(c.project_id || fallbackPid || "").trim(), sid = String(c.session_id || c.session_short_id || "").trim();
-    const sidShort = String(c.session_short_id || sid.slice(0, 8) || "session").trim(), pctVal = finiteOrNull(c.cache_hit_pct);
-    const pctTxt = pctVal != null ? (Number.isInteger(pctVal) ? String(pctVal) : pctVal.toFixed(1)) : "0";
-    const label = idx === 0 ? `Low cache (<80%): ${sidShort} (${pctTxt}%)` : `${sidShort} (${pctTxt}%)`;
-    const tip = [c.session_title, c.project_name || pid, `Prompt cache hit ${pctTxt}%`, "Open in Session Run Inspector"].filter(Boolean).join(" · ");
-    return `<button type="button" class="v9-hotspot-pill is-low-cache" data-hotspot-project="${esc(pid)}" data-hotspot-session="${esc(sid)}" title="${esc(tip)}">${esc(label)}</button>`;
+  function renderHotspotRowHtml(row, idx) {
+    const shownMods = row.modules.slice(0, 3), extraCount = row.modules.length - shownMods.length;
+    const modBtns = shownMods.map((m, mIdx) => `<button type="button" class="v9-eff-mod-btn" data-eff-row="${idx}" data-eff-mod="${mIdx}" data-hotspot-project="${esc(row.pid)}" data-hotspot-session="${esc(row.sid)}" title="${esc(`Inspect ${m.label} in session ${row.shortId}`)}">${esc(m.label)} <span class="v9-eff-mod-cnt">(${esc(fmtN(m.edits))})</span></button>`);
+    const modHtml = modBtns.length ? modBtns.join(`<span class="v9-eff-sep" aria-hidden="true"> · </span>`) + (extraCount > 0 ? `<span class="v9-eff-muted"> +${esc(fmtN(extraCount))}</span>` : "") : `<span class="v9-eff-muted">—</span>`;
+    const errHtml = row.sessFailed > 0 ? `<span class="v9-hotspot-err">${esc(fmtN(row.sessFailed))} err</span>` : "";
+    const pctTxt = row.cacheHitPct != null ? `${Number.isInteger(row.cacheHitPct) ? row.cacheHitPct : row.cacheHitPct.toFixed(1)}%` : "<80%";
+    const cacheHtml = row.isLowCache ? `<span class="v9-eff-cache-tag" title="${esc(`Prompt cache hit ${pctTxt}`)}">Low cache</span>` : "";
+    const totalsHtml = [`<span class="v9-eff-edits-cnt">${esc(`${fmtN(row.totalEdits)} edits`)}</span>`, errHtml, cacheHtml].filter(Boolean).join("");
+    return `<tr class="v9-eff-row"><td class="v9-eff-col-session" data-label="Project &amp; Session"><div class="v9-eff-session-cell"><span class="v9-eff-proj" title="${esc(row.sessionTitle || row.projectLabel)}">${esc(row.projectLabel)}</span><code class="v9-bill-id-chip">${esc(row.shortId)}</code></div></td><td class="v9-eff-col-modules" data-label="Churned Modules"><div class="v9-eff-mods-wrap">${modHtml}</div></td><td class="v9-eff-col-totals" data-label="Session Totals"><div class="v9-eff-totals-wrap">${totalsHtml}</div></td><td class="v9-eff-col-action"><button type="button" class="v9-nav-btn v9-eff-inspect-btn" data-eff-row="${idx}" data-hotspot-project="${esc(row.pid)}" data-hotspot-session="${esc(row.sid)}" aria-label="${esc(`Inspect ${row.projectLabel} session ${row.shortId}`)}">Inspect</button></td></tr>`;
   }
 
-  function renderHotspotsStripHtml(bundle) {
+  function isRedundantOrContradictoryClause(clause, m, lowCacheCount) {
+    const low = clause.toLowerCase();
+    if (!low) return true;
+    if ((/\b(?:0|no|zero)\s+(?:rework(?:\s+loops?)?|loops?)\b/.test(low) && m.loops > 0) || (/\b(?:0|no|zero)\s+(?:failed|errors?|err)\b/.test(low) && m.failedSteps > 0)) return true;
+    if (/\blow[- ]cache\b/.test(low) && lowCacheCount === 0 && !/\bno\s+low[- ]cache\b/.test(low)) return true;
+    const tileNums = [m.editOps, m.loops, m.failedSteps, m.tools, m.uniqFiles, m.sessEdits, lowCacheCount].filter((n) => n > 0);
+    let hits = 0;
+    tileNums.forEach((n) => { if (new RegExp(`\\b${n}\\b`).test(low)) hits += 1; });
+    if (m.firstPassCleanPct != null && low.includes(m.firstPassCleanPct.toFixed(1))) hits += 1;
+    if (m.toolSuccessPct != null && low.includes(m.toolSuccessPct.toFixed(1))) hits += 1;
+    const hasMetricWords = /\b(?:edits?|rework loops?|loops?|failed(?: tool)? steps?|tool calls?|files?|sessions?|low[- ]cache|first-pass|tool success)\b/.test(low);
+    if (hits >= 2 && hasMetricWords) return true;
+    const hasFileOrCause = /\.[a-z0-9]{1,6}\b/i.test(low) || /\b(?:because|due to|driven by|concentrated in|retry|churn|recover)\b/.test(low);
+    return hits === 1 && hasMetricWords && !hasFileOrCause && /\b(?:total|across|recorded|detected|observed|low[- ]cache)\b/.test(low);
+  }
+
+  function buildQuietDiagnosticNote(rawTxt, m, lowCacheCount) {
+    const clean = humanizeSnakeCase(rawTxt);
+    if (!clean) return "";
+    const kept = clean.split(/(?<=[.!?])\s+|\s*;\s*/).map((s) => s.trim()).filter((p) => p && !isRedundantOrContradictoryClause(p, m, lowCacheCount));
+    if (!kept.length) return "";
+    let out = kept.join(" ").replace(/\s{2,}/g, " ").trim();
+    if (out.length > 140) { out = out.slice(0, 139).replace(/\s+\S*$/, "").replace(/[,;:\s]+$/, "") + "…"; if (out.length > 140) out = out.slice(0, 139) + "…"; }
+    return out;
+  }
+
+  function renderHotspotsStripHtml(bundle, m) {
     const rw = (bundle && bundle.rework_summary) || {}, ad = (bundle && bundle.api_digest && typeof bundle.api_digest === "object") ? bundle.api_digest : {};
-    const reworkLoops = Math.max(0, num(rw.rework_loops));
-    const hotspots = Array.isArray(ad.hotspots) ? ad.hotspots.filter((h) => h && typeof h === "object").slice(0, 4) : [];
+    const hotspots = Array.isArray(ad.hotspots) ? ad.hotspots.filter((h) => h && typeof h === "object") : [];
     const lowCache = Array.isArray(ad.low_cache_sessions) ? ad.low_cache_sessions.filter((c) => c && typeof c === "object") : [];
-    const takeawayTxt = String(ad.rework_takeaway || ad.rework_verdict || "").trim();
-    if (reworkLoops === 0 && hotspots.length === 0 && lowCache.length === 0) return "";
-    if (hotspots.length === 0 && lowCache.length === 0 && !takeawayTxt) return "";
-    const isScoped = Boolean(bundle && bundle.project_scope && bundle.project_scope.project_id);
     const fallbackPid = String((bundle && bundle.project_scope && bundle.project_scope.project_id) || ad.project_id || "").trim();
-    const pills = hotspots.map((h) => renderHotspotPill(h, isScoped, fallbackPid));
-    lowCache.slice(0, 2).forEach((c, idx) => pills.push(renderLowCachePill(c, idx, fallbackPid)));
-    if (lowCache.length > 2) pills.push(`<span class="v9-hotspot-meta">+${esc(fmtN(lowCache.length - 2))} more</span>`);
-    const pillsRow = pills.length ? `<div class="v9-hotspot-row">${pills.join("")}</div>` : "";
-    const takeawayHtml = takeawayTxt ? `<p class="v9-insight-takeaway"><span class="v9-insight-model">${esc(String(ad.model_label || "Hydrogen 4").trim())}</span>${esc(takeawayTxt)}</p>` : "";
-    return `<div id="v9EfficiencyHotspotsStrip" class="v9-eff-hotspots-strip">${pillsRow}${takeawayHtml}</div>`;
+    const sessionRows = groupHotspotsBySession(hotspots, lowCache, fallbackPid);
+    renderedHotspots = sessionRows;
+    const noteTxt = buildQuietDiagnosticNote(ad.rework_takeaway || ad.rework_verdict || "", m || computeReworkMetrics(rw), lowCache.length);
+    if (sessionRows.length === 0 && (Math.max(0, num(rw.rework_loops)) === 0 || !noteTxt)) return "";
+    const tableHtml = sessionRows.length ? `<div class="v9-eff-table-wrap"><table class="v9-eff-table" aria-label="Rework hotspot sessions"><thead><tr><th scope="col">Project &amp; Session</th><th scope="col">Churned Modules</th><th scope="col">Session Totals</th><th scope="col" class="v9-eff-col-action"><span class="v9-eff-sr-only">Action</span></th></tr></thead><tbody>${sessionRows.map(renderHotspotRowHtml).join("")}</tbody></table></div>` : "";
+    const noteHtml = noteTxt ? `<p id="v9ReworkInsight" class="v9-eff-note">${esc(noteTxt)}</p>` : "";
+    return `<div id="v9EfficiencyHotspotsStrip" class="v9-eff-hotspots-strip">${tableHtml}${noteHtml}</div>`;
   }
 
   function prefersReducedMotion() {
@@ -171,25 +251,32 @@
       el.classList.remove("v9-kpi-pulse");
       if (typeof root.requestAnimationFrame === "function") root.requestAnimationFrame(() => el.classList?.add?.("v9-kpi-pulse"));
       else el.classList.add("v9-kpi-pulse");
-    } else {
-      el.classList.add("v9-kpi-pulse");
-    }
+    } else el.classList.add("v9-kpi-pulse");
     pulseTimers.set(el, setTimeout(() => { el.classList?.remove?.("v9-kpi-pulse"); pulseTimers.delete(el); }, 1800));
     return true;
   }
 
-  function applyInspectorSelection(sid) {
+  function applyInspectorSelection(pidOrSid, maybeSid, _reason, _hotspotObj) {
+    const hasPid = arguments.length >= 2, pid = hasPid ? String(pidOrSid || "").trim() : "", sid = hasPid ? String(maybeSid || "").trim() : String(pidOrSid || "").trim();
     const doc = typeof document !== "undefined" ? document : null;
     if (!doc || !doc.getElementById) return false;
-    const sel = doc.getElementById("v9AnalyticsSessionSelect"), projCard = doc.getElementById("v9ProjCard");
-    if (sel) {
-      sel.value = sid;
-      if (typeof sel.dispatchEvent === "function") {
-        sel.dispatchEvent(typeof Event === "function" ? new Event("change", { bubbles: true }) : { type: "change", target: sel });
-      }
+    const sel = doc.getElementById("v9AnalyticsSessionSelect"), projWrap = doc.getElementById("v9ProjTableWrap"), projCard = doc.getElementById("v9ProjCard");
+    if (sel) { sel.value = sid; if (typeof sel.dispatchEvent === "function") sel.dispatchEvent(typeof Event === "function" ? new Event("change", { bubbles: true }) : { type: "change", target: sel }); }
+    if (projWrap && projWrap.querySelectorAll && pid) {
+      const match = Array.from(projWrap.querySelectorAll("[data-project-id],[data-project]")).find((el) => (el.getAttribute("data-project-id") || el.getAttribute("data-project")) === pid);
+      focusPulse(match || projWrap);
+    } else if (projWrap) focusPulse(projWrap);
+    if (projCard) { if (!doc.getElementById("v9SessionInspectorPanel")) scrollToEl(projCard); focusPulse(projCard); }
+    return Boolean(sel || projWrap || projCard);
+  }
+
+  function notifySessionInspector(pid, sid, opts) {
+    const o = opts && typeof opts === "object" ? opts : {};
+    const payload = { projectId: pid, module: String(o.module || "").trim(), edits: num(o.edits), failed: num(o.failed), reason: String(o.reason || "rework_hotspot").trim() };
+    if (typeof root.__v9OpenSessionInspector === "function") { try { root.__v9OpenSessionInspector(sid, payload); } catch (_err) {} }
+    if (typeof root.dispatchEvent === "function" && typeof CustomEvent === "function") {
+      try { root.dispatchEvent(new CustomEvent("v9:inspect-session", { detail: Object.assign({ sessionId: sid }, payload) })); } catch (_err2) {}
     }
-    if (projCard) { scrollToEl(projCard); focusPulse(projCard); }
-    return Boolean(sel || projCard);
   }
 
   function flushPendingInspectorFocus(bundle) {
@@ -202,27 +289,31 @@
     const hasOpt = Boolean(sel && sel.options && Array.from(sel.options).some((o) => o && o.value === pending.sid));
     const runApply = () => {
       if (!st._pendingInspectorFocus || st._pendingInspectorFocus.sid !== pending.sid) return;
+      const meta = st._pendingInspectorFocus.opts || {};
       st._pendingInspectorFocus = null;
-      applyInspectorSelection(pending.sid);
+      applyInspectorSelection(pending.pid, pending.sid, meta.reason, meta.hotspotObj);
+      notifySessionInspector(pending.pid, pending.sid, meta);
     };
-    if (hasOpt || !V9.ProjectView) runApply();
-    else Promise.resolve().then(runApply);
+    if (hasOpt || !V9.ProjectView) runApply(); else Promise.resolve().then(runApply);
   }
 
-  function openSessionInspector(projectId, sessionId) {
+  function openSessionInspector(projectId, sessionId, opts) {
     const st = (V9.state = V9.state || {}), pid = String(projectId || "").trim(), sid = String(sessionId || "").trim();
     if (!sid) return false;
+    const meta = opts && typeof opts === "object" ? opts : {};
     st.selectedSession = sid;
     const curPid = String(st.soloProject || "").trim(), curView = String(st.cockpitView || "analytics").trim();
+    const ok = applyInspectorSelection(pid, sid, meta.reason, meta.hotspotObj);
+    notifySessionInspector(pid, sid, meta);
     if ((pid && pid !== curPid) || curView !== "analytics") {
       const targetPid = pid || curPid;
-      st._pendingInspectorFocus = { pid: targetPid, sid };
+      st._pendingInspectorFocus = { pid: targetPid, sid, opts: meta };
       if (typeof V9.openProjectAnalytics === "function") V9.openProjectAnalytics(targetPid);
       else if (typeof V9.openProjectScope === "function") V9.openProjectScope(targetPid, "analytics");
       return true;
     }
     st._pendingInspectorFocus = null;
-    return applyInspectorSelection(sid);
+    return ok;
   }
 
   function isWorkspaceUnlocked(st) {
@@ -294,10 +385,14 @@
         const tgt = ev && ev.target;
         const btn = tgt && tgt.closest ? tgt.closest("#v9EfficiencyInsightsBtn") : findTargetEl(tgt, host, (el) => el.id === "v9EfficiencyInsightsBtn");
         if (btn && host.contains(btn)) { handleRunNowClick(); return; }
-        const pill = tgt && tgt.closest ? tgt.closest("[data-hotspot-session]") : findTargetEl(tgt, host, (el) => Boolean(el.getAttribute && el.getAttribute("data-hotspot-session")));
-        if (pill && host.contains(pill)) {
-          const pid = pill.getAttribute("data-hotspot-project") || "", sid = pill.getAttribute("data-hotspot-session") || "";
-          if (sid) openSessionInspector(pid, sid);
+        const act = tgt && tgt.closest ? tgt.closest("[data-hotspot-session]") : findTargetEl(tgt, host, (el) => Boolean(el.getAttribute && el.getAttribute("data-hotspot-session")));
+        if (act && host.contains(act)) {
+          const pid = act.getAttribute("data-hotspot-project") || "", sid = act.getAttribute("data-hotspot-session") || "";
+          const rIdx = act.getAttribute("data-eff-row"), mIdx = act.getAttribute("data-eff-mod");
+          const row = rIdx != null ? renderedHotspots[Number(rIdx)] : null;
+          const mod = row ? (mIdx != null ? row.modules[Number(mIdx)] : row.modules[0]) : null;
+          const opts = row ? { module: (mod && mod.label) || row.topModule || "", edits: row.totalEdits, failed: row.sessFailed, reason: row.reason, hotspotObj: (mod && mod.hotspot) || row.hotspotObj || null } : {};
+          if (sid) openSessionInspector(pid, sid, opts);
         }
       });
     }
@@ -316,7 +411,7 @@
   function render(bundle) {
     const host = typeof document !== "undefined" ? document.getElementById("v9EfficiencyCard") : null;
     if (!host) return;
-    if (!bundle || typeof bundle !== "object") { lastBundle = null; host.classList.add("hidden"); host.innerHTML = ""; return; }
+    if (!bundle || typeof bundle !== "object") { lastBundle = null; renderedHotspots = []; host.classList.add("hidden"); host.innerHTML = ""; return; }
     lastBundle = bundle;
     host.classList.remove("hidden");
     const rw = bundle.rework_summary || {}, kpis = bundle.kpis || {};
@@ -332,7 +427,7 @@
       renderTile({ label: "Tool Success %", value: m.toolSuccessPct != null ? `${m.toolSuccessPct.toFixed(1)}%` : "—", sub: `${fmtN(m.tools)} calls · ${fmtN(m.failedSteps)} failed ${m.failedSteps === 1 ? "step" : "steps"}`, title: m.tools > 0 ? `Tool call success rate: ${fmtN(m.tools)} calls · ${fmtN(m.failedSteps)} failed steps` : "No tool calls recorded in selected period" }),
     ].join("");
     const emptyNotice = isIdle && m.tools <= 0 ? `<div class="v9-eff-empty" role="status">No file edits in selected period</div>` : "";
-    host.innerHTML = `${head}<div class="v9-eff-grid v9-eff-kpis">${tiles}</div>${emptyNotice}${renderHotspotsStripHtml(bundle)}`;
+    host.innerHTML = `${head}<div class="v9-eff-grid v9-eff-kpis">${tiles}</div>${emptyNotice}${renderHotspotsStripHtml(bundle, m)}`;
     bindHostEvents(host);
     flushPendingInspectorFocus(bundle);
   }

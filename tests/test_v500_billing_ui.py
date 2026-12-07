@@ -244,10 +244,20 @@ console.log(JSON.stringify({{ titleHtml, html, sub, foot, clockCalls, htmlQtd, h
     assert "1 drift (02:15)" in out["subUnavail"]
     assert "02:15 check: " in out["footUnavail"]
 
-    # 5-column additive tier table headers with Grand Total per Month
+    # 5-column additive tier table headers with responsive desktop/mobile spans
     ths_html = re.findall(r"<th[^>]*>([\s\S]*?)</th>", html)
-    assert [re.sub(r"<[^>]+>", "", h).strip() for h in ths_html[:4]] == ["Tier &amp; Quota Load", "Plan", "+ Credits", "+ API"]
+    assert len(ths_html) == 5
+    desktop_ths = [re.sub(r'<span class="v9-show-(?:narrow|sm)">[\s\S]*?</span>', "", h) for h in ths_html]
+    assert [re.sub(r"<[^>]+>", "", h).strip() for h in desktop_ths[:4]] == ["Tier &amp; Quota Load", "Plan", "+ Credits", "+ API"]
+    assert re.sub(r"<[^>]+>", "", desktop_ths[4]).strip() == "Grand Total per Month"
     assert "Grand Total per Month" in ths_html[4] and "Total per Mo" in ths_html[4]
+    assert re.findall(r'<span class="v9-hide-narrow[^"]*">([^<]+)</span>', "".join(ths_html)) == [
+        "Tier &amp; Quota Load",
+        "+ Credits",
+        "+ API",
+        "Grand Total per Month",
+    ]
+    assert re.findall(r'<span class="v9-show-narrow">([^<]+)</span>', "".join(ths_html)) == ["Tier", "+Cr", "+API", "Total"]
     assert html.count("<col class=") == 5
 
     # Active tier row: data-current="true", Current pill, NO ~ prefix

@@ -7,8 +7,23 @@
   const safeCol = (c) => (typeof c === "string" && /^(#[0-9a-fA-F]{3,8}|var\(--[a-zA-Z0-9_-]+\)|rgba?\([0-9.,\s%]+\))$/.test(c.trim()) ? c.trim() : "var(--accent)");
   const projActionMap = new WeakMap(), projBoundWraps = new WeakSet();
   const boundCtrlEls = typeof WeakSet !== "undefined" ? new WeakSet() : null;
-  let lastChartSeriesName = "";
+  let lastChartSeriesName = "", lastActions = null, inspGlobalBound = false;
   const SORT_IND_SVG = '<svg class="v9-sort-ind" width="10" height="10" viewBox="0 0 12 12" fill="none" aria-hidden="true"><path class="v9-sort-up" d="M3 4.8L6 2L9 4.8" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"/><path class="v9-sort-dn" d="M3 7.2L6 10L9 7.2" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"/></svg>';
+  const clearNode = (n) => { if (n) { if (n.replaceChildren) n.replaceChildren(); else if (n.removeChild) while (n.firstChild) n.removeChild(n.firstChild); else n.innerHTML = ""; } };
+  const el = (tag, attr, text, kids) => {
+    const n = document.createElement(tag);
+    if (typeof attr === "string") { if (attr) n.className = attr; } else if (attr) Object.entries(attr).forEach(([k, v]) => { if (v != null && v !== false) { if (k === "class") n.className = String(v); else n.setAttribute?.(k, v === true ? "" : String(v)); } });
+    if (text != null) n.textContent = String(text); if (Array.isArray(kids)) kids.forEach((k) => { if (k) n.appendChild?.(k); }); return n;
+  };
+  const mkCloseSvg = () => { const ns = "http://www.w3.org/2000/svg", mk = (t, a) => { const n = document.createElementNS ? document.createElementNS(ns, t) : document.createElement(t); Object.entries(a).forEach(([k, v]) => n.setAttribute?.(k, String(v))); return n; }, svg = mk("svg", { width: 12, height: 12, viewBox: "0 0 16 16", fill: "none", "aria-hidden": "true" }); svg.appendChild?.(mk("path", { d: "M4 4L12 12M12 4L4 12", stroke: "currentColor", "stroke-width": "1.7", "stroke-linecap": "round" })); return svg; };
+  function resolveSessionStatus(s) {
+    const raw = String(s?.status || "").trim().toUpperCase(), isRet = Boolean(s?.is_retired || raw === "RET" || raw === "RETIRED");
+    const rawTs = Number(s?.last_updated_ts || 0) || (s?.last_updated ? Date.parse(s.last_updated) / 1000 : 0) || 0, epoch = rawTs > 1e11 ? rawTs / 1000 : rawTs;
+    const isStale = Boolean(!s?.has_active_job && epoch > 0 && (Date.now() / 1000 - epoch) > 1800), stuckRun = Boolean(s?.is_running || raw === "RUNNING" || raw === "STALLED_WAITING_APPROVAL");
+    if (isRet) return { text: (stuckRun || raw === "RET" || raw === "RETIRED" || !raw) ? "COMPLETED" : raw, tone: "idle", isRunning: false };
+    if (stuckRun && (isStale || raw === "COMPLETED" || raw === "KILLED" || raw === "IDLE")) return { text: (raw === "COMPLETED" || raw === "KILLED") ? raw : "IDLE", tone: "idle", isRunning: false };
+    const isRun = Boolean(stuckRun && !isStale); return { text: raw || (isRun ? "RUNNING" : "IDLE"), tone: isRun ? "run" : "idle", isRunning: isRun };
+  }
 
   function fmtTok(val) {
     if (typeof V9.fmtTok === "function") return V9.fmtTok(val);
@@ -209,6 +224,8 @@
   function renderTopProjectsTable(b, actions) {
     const wrap = document.getElementById("v9ProjTableWrap"), foot = document.getElementById("v9ProjFoot"), titleEl = document.getElementById("v9ProjPlotTitle"), subEl = document.getElementById("v9ProjPlotSub");
     if (!wrap || !b) return;
+    if (actions) lastActions = actions;
+    closeSessionInspectorDetail();
     document.getElementById("v9ProjSessionCtrl")?.classList?.add("hidden");
     const metric = V9.state?.metric === "tokens" ? "tokens" : "steps", isLive = b.live !== false && (!b.period || b.period.live !== false), h = b.project_hierarchy || {};
     const active = [...(h.top_projects || [])].filter((p) => p && !p.is_rollup), otherCnt = (h.other_projects && !Array.isArray(h.other_projects) ? Number(h.other_projects.projects_count || 0) : 0), idle = Array.isArray(h.idle_projects) ? h.idle_projects : [];
@@ -269,14 +286,15 @@
   }
 
   function renderSessionTableRow(entry, labelMap, SB, sData, metric) {
-    const { s, origIdx, cid, shortId, steps, pct, tokens, costUsd, ageLabel, sm } = entry;
+    const { s, origIdx, cid, shortId, steps, pct, tokens, costUsd, ageLabel, sm } = entry, stInfo = resolveSessionStatus(s);
     const slot = (s.color_slot != null && s.color_slot >= 0) ? s.color_slot : ((s.shade_idx != null && s.shade_idx >= 0) ? s.shade_idx : origIdx);
     const color = (s.color_slot === -1 || steps <= 0) ? "#94A3B8" : V9.getSeriesColor(slot), rawLegend = String(labelMap[cid] || "");
-    const seriesName = rawLegend ? (rawLegend.length > 26 ? `${rawLegend.slice(0, 24)}..` : rawLegend) : "", tone = s.is_running ? "run" : "idle";
+    const seriesName = rawLegend ? (rawLegend.length > 26 ? `${rawLegend.slice(0, 24)}..` : rawLegend) : "";
+    const mobMeta = `${stInfo.text} · ${V9.fmtNum(steps)} steps · ${fmtTok(tokens)} · ${ageLabel}`;
     const barHtml = SB && sm && sData ? SB.renderSessionCaretBar(sm, sData.scaleMax, sData.avgActive, metric, color) : `<div class="v9-inline-share"><span class="va-inline-bar"><span class="va-inline-bar-fill" style="inline-size:${Math.min(100, pct).toFixed(1)}%;background:${esc(safeCol(color))}"></span></span><span class="v9-inline-pct">${pct.toFixed(1)}%</span></div>`;
     return `<tr class="v9-row-click v9-row-compact" data-sess-row="${esc(cid)}" data-series-name="${esc(seriesName)}">`
-      + `<td><div class="v9-tbl-name-wrap"><span class="v9-swatch-dot" style="background:${esc(safeCol(color))}"></span><span class="v9-cell-main v9-tbl-name-txt" title="${esc(`${s.title || shortId} · ${shortId} · ${s.status || "IDLE"}`)}">${esc(s.title || shortId)}</span></div></td>`
-      + `<td class="num v9-mono-num">${esc(ageLabel)}</td><td class="v9-col-secondary"><span class="v9-status-tag" data-tone="${tone}">${esc(s.status || "IDLE")}</span></td>`
+      + `<td><div class="v9-tbl-name-wrap"><span class="v9-swatch-dot" style="background:${esc(safeCol(color))}"></span><span class="v9-cell-main v9-tbl-name-txt" title="${esc(`${s.title || shortId} · ${shortId} · ${stInfo.text}`)}">${esc(s.title || shortId)}</span></div><div class="v9-sess-mobile-meta">${esc(mobMeta)}</div></td>`
+      + `<td class="num v9-mono-num">${esc(ageLabel)}</td><td class="v9-col-secondary"><span class="v9-status-tag" data-tone="${stInfo.tone}">${esc(stInfo.text)}</span></td>`
       + `<td class="v9-bar-cell v9-col-share-caliper">${barHtml}</td><td class="num">${V9.fmtNum(steps)}</td><td class="v9-col-secondary num">${V9.fmtNum(tokens)}</td><td class="num v9-mono-num">${V9.fmtUsd(costUsd)}</td>`
       + `<td class="num"><button type="button" class="v9-tbl-btn is-primary" data-open-sess="${esc(cid)}"><span>Open</span><svg width="10" height="10" viewBox="0 0 16 16" fill="none" aria-hidden="true"><path d="M3.5 8H12.5M9 4.5L12.5 8L9 11.5" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"/></svg></button></td></tr>`;
   }
@@ -285,7 +303,12 @@
     wrap.querySelectorAll("tr[data-sess-row]").forEach((tr) => {
       const sn = tr.getAttribute("data-series-name") || "";
       if (sn) { tr.addEventListener("mouseenter", () => V9.Charts?.highlightSeries("v9ProjectChart", sn, true)); tr.addEventListener("mouseleave", () => V9.Charts?.highlightSeries("v9ProjectChart", sn, false)); }
-      tr.addEventListener("click", () => { const cid = tr.getAttribute("data-sess-row"); if (cid && actions?.openSessionWorkspace) actions.openSessionWorkspace(cid); });
+      tr.addEventListener("click", (ev) => {
+        const cid = tr.getAttribute("data-sess-row");
+        if (!cid) return;
+        if (ev?.target?.closest?.("[data-open-sess]")) { ev.stopPropagation?.(); const fn = actions?.openSessionWorkspace || V9.openSessionWorkspace; if (fn) fn(cid); return; }
+        openSessionInspectorDetail(cid, { actions });
+      });
     });
   }
 
@@ -341,6 +364,8 @@
         highlightSelectedSession(sid, V9.state?.bundle?.project_sessions_series?.labels || labelMap, true);
         const docsSel = document.getElementById("v9DocsSessionSelect");
         if (docsSel && (docsSel.options?.length ? Array.from(docsSel.options).some((o) => o.value === sid) : String(docsSel.innerHTML || "").includes(sid))) docsSel.value = sid;
+        const insp = document.getElementById("v9SessionInspectorPanel");
+        if (insp && !insp.classList?.contains?.("hidden")) openSessionInspectorDetail(sid);
       });
     }
     if (copyBtn && copyBtn.addEventListener && !boundCtrlEls?.has(copyBtn) && copyBtn.dataset?.projCopyBound !== "1") {
@@ -377,6 +402,7 @@
   function renderProjectSessionsCard(b, actions) {
     const wrap = document.getElementById("v9ProjTableWrap"), foot = document.getElementById("v9ProjFoot"), titleEl = document.getElementById("v9ProjPlotTitle"), subEl = document.getElementById("v9ProjPlotSub");
     if (!wrap || !b || !b.project_scope) return;
+    if (actions) lastActions = actions;
     const metric = V9.state.metric || "steps", ps = b.project_scope, pss = b.project_sessions_series || {}, proj = findProjectInBundle(b, ps.project_id);
     const sessions = (pss.sessions && pss.sessions.length ? pss.sessions : (proj && proj.sessions) || []), labelMap = pss.labels || {};
     setProjHeading(titleEl, "Session Run Inspector", b);
@@ -402,11 +428,58 @@
     const tblEl = mountSortableTable(wrap, "sessions", "v9ProjSessionTableBody", th, rowsHtml, legendHtml, `<span class="v9-th-lbl">${esc(shareColLbl)}</span>`);
     const bdHost = wrap.querySelector?.("#v9ProjModelBreakdownHost") || document.getElementById("v9ProjModelBreakdownHost");
     renderProjectModelBreakdown(bdHost, b, actions);
-    if (foot) foot.textContent = "Click any session row or Open to inspect its deliverables, Markdown docs, and captures in Workspace.";
+    if (foot) foot.textContent = "Click any session row to inspect details, or Open to jump to Workspace Docs & Captures.";
     bindSessionTableRows(wrap, actions);
     if (activeSid) highlightSelectedSession(activeSid, labelMap, false);
     if (TS && tblEl) TS.bindSortHeaders(tblEl, "sessions", () => resortProjTable(b, renderProjectSessionsCard, actions), () => sorted.length);
   }
+
+  function findSessionForInspector(sid, projectId, b) {
+    const match = (s) => s && (s.conversation_id === sid || s.session_id === sid), pss = b?.project_sessions_series, targetPid = String(projectId || b?.project_scope?.project_id || V9.state?.soloProject || "").trim();
+    let proj = findProjectInBundle(b, targetPid), s = (pss?.sessions || []).find(match) || (proj?.sessions || []).find(match) || null;
+    if (!s && b?.project_hierarchy) { const h = b.project_hierarchy, oth = Array.isArray(h.other_projects) ? h.other_projects : (h.other_projects ? [h.other_projects] : []); for (const p of [...(h.top_projects || []), ...oth, ...(h.idle_projects || [])]) { const hit = (p?.sessions || []).find(match); if (hit) { s = hit; proj = p; break; } } }
+    return { s, proj, pid: targetPid || String(proj?.project_id || s?.project_id || "").trim(), labels: pss?.labels || {} };
+  }
+  function ensureSessionInspectorPanel() {
+    if (typeof document === "undefined") return null;
+    let panel = document.getElementById("v9SessionInspectorPanel"); if (panel) return panel;
+    const card = document.getElementById("v9ProjCard"), foot = document.getElementById("v9ProjFoot"); if (!card || typeof document.createElement !== "function") return null;
+    panel = el("section", { id: "v9SessionInspectorPanel", class: "v9-sess-inspector hidden", "aria-label": "Session Run Inspector" }); panel.hidden = true;
+    if (foot && foot.parentNode === card && typeof card.insertBefore === "function") card.insertBefore(panel, foot); else card.appendChild?.(panel);
+    return panel;
+  }
+  function closeSessionInspectorDetail() { const p = typeof document !== "undefined" ? document.getElementById("v9SessionInspectorPanel") : null; if (!p) return false; p.classList?.add?.("hidden"); p.hidden = true; return true; }
+  function openInspectorDocs(pid, sid, ctx) {
+    const act = ctx?.actions || lastActions || {}; if (V9.state && sid) V9.state.selectedSession = sid;
+    if (sid && typeof act.openSessionWorkspace === "function") return act.openSessionWorkspace(sid);
+    if (typeof act.openProjectWorkspace === "function") return act.openProjectWorkspace(pid, sid);
+    if (typeof V9.openProjectScope === "function") { V9.openProjectScope(pid || V9.state?.soloProject || "", "docs"); if (sid && V9.Workspace?.initWorkspace) Promise.resolve(V9.Workspace.initWorkspace()).then(() => V9.Workspace?.selectSession?.(sid)); return true; }
+    if (typeof V9.switchView === "function") { V9.switchView("docs"); if (sid && V9.Workspace?.selectSession) V9.Workspace.selectSession(sid); return true; }
+    document.getElementById("v9TabDocs")?.click?.();
+  }
+  function openSessionInspectorDetail(sidOrDetail, ctxArg) {
+    const isObj = sidOrDetail && typeof sidOrDetail === "object", ctx = isObj ? sidOrDetail : (ctxArg && typeof ctxArg === "object" ? ctxArg : {});
+    const sid = String(isObj ? (sidOrDetail.sessionId || sidOrDetail.conversation_id || sidOrDetail.sid || "") : (sidOrDetail || ctx.sessionId || "")).trim();
+    if (!sid || typeof document === "undefined") return false;
+    const card = document.getElementById("v9ProjCard"); if (card) { card.classList?.remove?.("hidden"); card.hidden = false; }
+    const panel = ensureSessionInspectorPanel(); if (!panel) return false;
+    const b = V9.state?.bundle, found = findSessionForInspector(sid, ctx.projectId, b), s = found.s || ctx.session || { conversation_id: sid, title: ctx.title || sid.slice(0, 8), status: ctx.status || "IDLE" };
+    const pid = found.pid, projName = String(ctx.projectName || found.proj?.project_name || s.project_name || (pid && b?.project_scope?.project_id === pid ? b.project_scope.project_name : "") || pid || "Project").trim();
+    const shortId = String(s.short_id || sid.slice(0, 8)), title = String(s.title || ctx.title || shortId), stInfo = resolveSessionStatus(s);
+    const steps = Number(s.window_steps != null ? s.window_steps : (s.step_count || ctx.steps || 0)), tokens = Number(s.window_tokens != null ? s.window_tokens : (s.tokens || ctx.tokens || 0)), ageLabel = V9.TableSort?.getAgeLabel ? V9.TableSort.getAgeLabel(s) : (s.relative_age || "recent");
+    const mkBtn = (a, txt, kids, fn) => { const btn = el("button", a, txt, kids); btn.addEventListener?.("click", fn); return btn; };
+    const acts = [mkBtn({ type: "button", class: "v9-tbl-btn is-primary", "data-insp-open-docs": sid }, "Open Docs", null, () => openInspectorDocs(pid, sid, ctx)), mkBtn({ type: "button", class: "v9-ghost-btn v9-ghost-btn-sm", "data-insp-copy-id": sid }, "Copy ID", null, () => { if (typeof V9.copyText === "function") V9.copyText(sid, `Copied ${shortId}`); else navigator?.clipboard?.writeText?.(sid); }), mkBtn({ type: "button", class: "v9-nav-btn v9-sess-insp-close", "aria-label": "Close session inspector", "data-insp-close": "1" }, null, [mkCloseSvg(), el("span", null, "Close")], () => closeSessionInspectorDetail())];
+    const reasonTxt = ctx.reason ? String(ctx.reason).replace(/^rework_hotspot$/i, "Rework hotspot").replace(/^low_cache$/i, "Low cache").replace(/_/g, " ") : "";
+    const hotspotEl = (ctx.module || ctx.edits != null || ctx.failed != null || reasonTxt) ? el("div", "v9-sess-insp-hotspot", null, [ctx.module ? el("span", "v9-sess-insp-module", `Hotspot: ${ctx.module}`) : null, ctx.edits != null ? el("span", "v9-sess-insp-stat", `${V9.fmtNum(ctx.edits)} edits`) : null, ctx.failed != null ? el("span", "v9-sess-insp-stat is-fault", `${V9.fmtNum(ctx.failed)} failed`) : null, reasonTxt ? el("span", "v9-sess-insp-reason", reasonTxt) : null]) : null;
+    clearNode(panel);
+    panel.appendChild?.(el("div", "v9-sess-insp-head", null, [el("div", "v9-sess-insp-ident", null, [el("h3", "v9-sess-insp-title", title), el("div", "v9-sess-insp-sub", null, [el("span", "v9-sess-insp-proj", projName), el("code", "v9-sess-insp-id", shortId), el("span", { class: "v9-status-tag", "data-tone": stInfo.tone }, stInfo.text)])]), el("div", "v9-sess-insp-actions", null, acts)]));
+    if (hotspotEl) panel.appendChild?.(hotspotEl);
+    panel.appendChild?.(el("div", "v9-sess-insp-metrics", null, [el("span", "v9-sess-insp-metric", `${V9.fmtNum(steps)} steps`), el("span", "v9-sess-insp-metric", `${fmtTok(tokens)} tokens`), el("span", "v9-sess-insp-metric", `Updated ${ageLabel}`)]));
+    panel.classList?.remove?.("hidden"); panel.hidden = false; if (V9.state) V9.state.selectedSession = sid;
+    const sel = document.getElementById("v9AnalyticsSessionSelect"); if (sel && sel.options && Array.from(sel.options).some((o) => o && o.value === sid)) sel.value = sid;
+    highlightSelectedSession(sid, found.labels, true); panel.scrollIntoView?.({ behavior: "auto", block: "center" }); return true;
+  }
+  const winRef = typeof window !== "undefined" ? window : null; if (winRef) { winRef.__v9OpenSessionInspector = openSessionInspectorDetail; if (!inspGlobalBound && typeof winRef.addEventListener === "function") { inspGlobalBound = true; winRef.addEventListener("v9:inspect-session", (e) => { if (e && e.detail) openSessionInspectorDetail(e.detail); }); } }
 
   function renderProjectHealthDrawer(b) {
     const ps = b && b.project_scope, titleEl = document.getElementById("v9HealthDrawerTitle"), summaryEl = document.getElementById("v9HealthSummary"), bodyEl = document.getElementById("v9HealthBody");
@@ -421,8 +494,6 @@
       + (rows ? `<div class="va-table-wrap v9-table-scroll"><table class="v9-table booktabs"><thead><tr><th>Module</th><th class="num">Lines</th><th>Budget</th></tr></thead><tbody>${rows}</tbody></table></div>` : "");
     return true;
   }
-
   function renderProjectsOrSessionsCard(b, actions) { if (b && b.project_scope) renderProjectSessionsCard(b, actions); else renderTopProjectsTable(b, actions); }
-
-  V9.ProjectView = { latestProjectSessionId, findProjectInBundle, renderProjectKpis, buildProjectSessionsChartOption, renderTopProjectsTable, renderProjectSessionsCard, renderProjectHealthDrawer, renderProjectsOrSessionsCard };
+  V9.ProjectView = { latestProjectSessionId, findProjectInBundle, renderProjectKpis, buildProjectSessionsChartOption, renderTopProjectsTable, renderProjectSessionsCard, renderProjectHealthDrawer, renderProjectsOrSessionsCard, openSessionInspectorDetail, closeSessionInspectorDetail, resolveSessionStatus };
 })();

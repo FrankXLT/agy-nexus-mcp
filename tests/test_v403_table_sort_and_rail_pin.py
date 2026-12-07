@@ -112,6 +112,7 @@ def test_backend_project_and_session_age_metadata(tmp_path: Path, monkeypatch: p
                         "title": "Beta Recent Run",
                         "status": "RUNNING",
                         "is_running": True,
+                        "has_active_job": True,
                         "last_updated_ts": newer_ts,
                         "relative_age": "15h ago",
                         "step_count": 120,

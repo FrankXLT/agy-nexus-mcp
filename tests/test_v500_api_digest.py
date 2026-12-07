@@ -408,7 +408,7 @@ const effBundle = {
   rework_summary: { edit_ops: 15, unique_files_edited: 6, edits_per_file_per_session: 2.5, rework_loops: 2, read_bytes: 20480, failed_tool_steps: 3, sessions_with_edits: 3, tool_success_pct: 98.5 },
   api_digest: {
     cadence_hours: 6, cadence_label: "6h", model_label: "Hydrogen 4", evaluated_at: "2026-01-05T09:30:00Z", last_evaluated_at: "2026-01-05T09:30:00Z", last_status: "ok",
-    rework_takeaway: "Planned edits across 2 modules",
+    rework_takeaway: "Churn concentrated in api_digest.py due to retries.",
     hotspots: [{ project_id: "proj-a", project_name: "Alpha", session_id: "sess-12345678", session_short_id: "sess-123", module_label: "api_digest.py", edit_count: 8, failed_steps: 1 }],
     low_cache_sessions: [{ project_id: "proj-a", project_name: "Alpha", session_id: "sess-lowcache1", session_short_id: "low-001", cache_hit_pct: 64.5 }],
   },
@@ -426,13 +426,15 @@ effCard.dispatchEvent({ type: "click", target: insightsBtn });
 await new Promise((r) => setTimeout(r, 10));
 const effHtmlAfterRun = effCard.innerHTML;
 V9.state.soloProject = "";
-V9.EfficiencyCard.render({ ...effBundle, api_digest: { ...effBundle.api_digest, rework_takeaway: "Planned edits across 2 modules", last_checked_at: "2026-01-05T15:30:00Z", last_status: "skipped_idle", skipped_idle: true, idle_note: "No new sessions ($0.00 spent)." } });
+V9.EfficiencyCard.render({ ...effBundle, api_digest: { ...effBundle.api_digest, rework_takeaway: "High edit_ops and rework_loops in api_digest.py across multiple tool_calls with extra explanatory context that definitely exceeds one hundred forty characters easily." } });
+const effHtmlSnakeLong = effCard.innerHTML;
+V9.EfficiencyCard.render({ ...effBundle, api_digest: { ...effBundle.api_digest, rework_takeaway: "Churn concentrated in api_digest.py due to retries.", last_checked_at: "2026-01-05T15:30:00Z", last_status: "skipped_idle", skipped_idle: true, idle_note: "No new sessions ($0.00 spent)." } });
 const effHtmlIdleAfterEval = effCard.innerHTML;
-V9.EfficiencyCard.render({ ...effBundle, api_digest: { ...effBundle.api_digest, rework_takeaway: "Planned edits across 2 modules", last_checked_at: "2026-01-05T16:00:00Z", last_status: "error", skipped_idle: false, idle_note: "Digest evaluation failed: upstream 503" } });
+V9.EfficiencyCard.render({ ...effBundle, api_digest: { ...effBundle.api_digest, rework_takeaway: "Churn concentrated in api_digest.py due to retries.", last_checked_at: "2026-01-05T16:00:00Z", last_status: "error", skipped_idle: false, idle_note: "Digest evaluation failed: upstream 503" } });
 const effHtmlErrorAfterEval = effCard.innerHTML;
 const wireSub = mkEl("v9WireSub", "div"), wireClient = mkEl("v9WireClientHost", "div");
 const wireDoc = {
-  wire_telemetry: { total_recorded_calls: 5, avg_kb: 1.5, max_kb: 3.0, budget_compliance_pct: 100, by_product: {}, recent_calls: [], protocol_handshakes: { calls: 2, bytes: 4096, tools_list_kb: 12.0, global_mcp_summary: { server_count: 1, tool_count: 10, schema_bytes: 10240, schema_kb: 10.0 }, workspace_mcp_summary: { server_count: 2, tool_count: 6, schema_bytes: 6144, schema_kb: 6.0 }, mcp_servers: [{ server: "serena", scope: "global", tool_count: 10, schema_bytes: 10240, schema_kb: 10.0 }, { server: "ws_alpha", scope: "workspace", project_ids: ["proj-a"], workspace_names: ["alpha"], workspaces: ["/tmp/alpha"], tool_count: 4, schema_bytes: 4096, schema_kb: 4.0 }, { server: "ws_beta", scope: "workspace", project_ids: ["proj-b"], workspace_names: ["beta"], workspaces: ["/tmp/beta"], tool_count: 2, schema_bytes: 2048, schema_kb: 2.0 }] } },
+  wire_telemetry: { total_recorded_calls: 5, avg_kb: 1.5, max_kb: 3.0, budget_compliance_pct: 100, by_product: {}, recent_calls: [], protocol_handshakes: { calls: 2, bytes: 4096, tools_list_kb: 12.0, global_mcp_summary: { server_count: 2, tool_count: 18, schema_bytes: 14848, schema_kb: 14.5 }, workspace_mcp_summary: { server_count: 2, tool_count: 6, schema_bytes: 6144, schema_kb: 6.0 }, mcp_servers: [{ server: "serena", scope: "global", tool_count: 10, schema_bytes: 10240, schema_kb: 10.0 }, { server: "portainer", scope: "global", tool_count: 8, schema_bytes: 4608, schema_kb: 4.5 }, { server: "ws_alpha", scope: "workspace", project_ids: ["proj-a"], workspace_names: ["alpha"], workspaces: ["/tmp/alpha"], tool_count: 4, schema_bytes: 4096, schema_kb: 4.0 }, { server: "ws_beta", scope: "workspace", project_ids: ["proj-b"], workspace_names: ["beta"], workspaces: ["/tmp/beta"], tool_count: 2, schema_bytes: 2048, schema_kb: 2.0 }] } },
   api_digest: { unused_mcps: [{ server: "portainer", scope: "global", schema_kb: 4.5 }], unused_count: 1, unused_schema_kb: 4.5, mcp_takeaway: "1 global MCP unused in window" },
 };
 V9.Analytics.renderWireSection(wireDoc);
@@ -443,7 +445,7 @@ const healthBody = mkEl("v9HealthBody", "div");
 V9.Analytics.renderHealthSection({});
 const healthFallbackHtml = healthBody.innerHTML;
 const billDefaultZero = V9.BillingMath.computeBillingModel({ billing_comparison: { credits_purchased_usd: 25.5, tiers: [{ id: "google_ai_ultra_20x", plan_monthly_usd: 199.99, credits_usd: 25.5 }] }, quota_and_pools: { active_tier_profile: "ultra-20x" } });
-console.log(JSON.stringify({ effHtmlInit, effHtmlAfterRun, effHtmlIdleAfterEval, effHtmlErrorAfterEval, subCells, projCells, wireGlobalHtml, wireScopedHtml, healthFallbackHtml, creditsWithDefaultZero: billDefaultZero.creditsPurchasedUsd, postCalls }));
+console.log(JSON.stringify({ effHtmlInit, effHtmlAfterRun, effHtmlSnakeLong, effHtmlIdleAfterEval, effHtmlErrorAfterEval, subCells, projCells, wireGlobalHtml, wireScopedHtml, healthFallbackHtml, creditsWithDefaultZero: billDefaultZero.creditsPurchasedUsd, postCalls }));
 """
     out = _run_node_v9(tmp_path, "v500_digest_fe.cjs", ["v9_state.js", "v9_analytics_state.js", "v9_billing_math.js", "v9_efficiency_card.js", "v9_analytics.js"], f"(async () => {{\n{body}\n}})();")
     for opinion in ("Optimal", "Needs Attention", "Healthy", "Critical", "High Rework"):
@@ -451,20 +453,32 @@ console.log(JSON.stringify({ effHtmlInit, effHtmlAfterRun, effHtmlIdleAfterEval,
     assert "Edits per File per Session" in out["effHtmlInit"] and "2.50" in out["effHtmlInit"]
     assert "Tool Success %" in out["effHtmlInit"] and "98.5%" in out["effHtmlInit"] and "200 calls · 3 failed steps" in out["effHtmlInit"]
     assert 'id="v9EfficiencyInsightsBtn"' in out["effHtmlInit"] and "Insights synced 09:30 · Refresh" in out["effHtmlInit"]
-    assert 'id="v9EfficiencyHotspotsStrip"' in out["effHtmlInit"] and 'class="v9-hotspot-pill"' in out["effHtmlInit"]
-    assert "Alpha · sess-123 · api_digest.py · 8 edits" in out["effHtmlInit"] and "1 err" in out["effHtmlInit"]
-    assert "Low cache (&lt;80%): low-001 (64.5%)" in out["effHtmlInit"]
-    assert "Hydrogen 4" in out["effHtmlInit"] and "Planned edits across 2 modules" in out["effHtmlInit"]
+    assert 'id="v9EfficiencyHotspotsStrip"' in out["effHtmlInit"] and 'class="v9-eff-table"' in out["effHtmlInit"]
+    assert "v9-hotspot-pill" not in out["effHtmlInit"] and "v9-hotspot-pill" not in out["effHtmlAfterRun"]
+    assert "Alpha" in out["effHtmlInit"] and "sess-123" in out["effHtmlInit"] and "api_digest.py" in out["effHtmlInit"] and "8 edits" in out["effHtmlInit"] and "1 err" in out["effHtmlInit"]
+    assert "v9-eff-inspect-btn" in out["effHtmlInit"] and ">Inspect</button>" in out["effHtmlInit"]
+    assert "low-001" in out["effHtmlInit"] and "Low cache" in out["effHtmlInit"] and "64.5%" in out["effHtmlInit"]
+    assert 'id="v9ReworkInsight"' in out["effHtmlInit"] and "Churn concentrated in api_digest.py due to retries." in out["effHtmlInit"]
+    import re
+    m_note = re.search(r'<p id="v9ReworkInsight"[^>]*>(.*?)</p>', out["effHtmlSnakeLong"])
+    assert m_note is not None
+    quiet_note = m_note.group(1)
+    assert len(quiet_note) <= 140 and "api_digest.py" in quiet_note
+    assert "edit_ops" not in quiet_note and "rework_loops" not in quiet_note and "tool_calls" not in quiet_note
     assert "v9-mini-pill" in out["subCells"] and "v9-eff-cell-val" in out["projCells"]
     assert 'id="v9EfficiencyInsightsBtn"' in out["effHtmlAfterRun"] and "Insights synced 09:45 · Refresh" in out["effHtmlAfterRun"]
-    assert "Fresh verdict takeaway" in out["effHtmlAfterRun"] and "sess-999 · wire.py · 5 edits" in out["effHtmlAfterRun"]
+    assert "Fresh verdict takeaway" in out["effHtmlAfterRun"] and "sess-999" in out["effHtmlAfterRun"] and "wire.py" in out["effHtmlAfterRun"] and "5 edits" in out["effHtmlAfterRun"]
     assert 'id="v9EfficiencyInsightsBtn"' in out["effHtmlIdleAfterEval"] and "No new sessions ($0.00 spent)." in out["effHtmlIdleAfterEval"]
-    assert "Planned edits across 2 modules" in out["effHtmlIdleAfterEval"]
+    assert "Churn concentrated in api_digest.py due to retries." in out["effHtmlIdleAfterEval"]
     assert 'id="v9EfficiencyInsightsBtn"' in out["effHtmlErrorAfterEval"] and "Digest evaluation failed: upstream 503" in out["effHtmlErrorAfterEval"]
-    assert "Global MCPs:</strong> 1 Server · 10 Tools · 10.0 KB" in out["wireGlobalHtml"] and "Workspace MCPs:</strong> 2 Servers · 6 Tools · 6.0 KB" in out["wireGlobalHtml"]
-    assert 'class="v9-unused-badge"' in out["wireGlobalHtml"] and "Unused in Window · 1 server · 0 calls · +4.5 KB schema" in out["wireGlobalHtml"]
-    assert "portainer (global, 4.5 KB)" in out["wireGlobalHtml"] and "1 global MCP unused in window" in out["wireGlobalHtml"]
-    assert "Workspace MCPs:</strong> 1 Server · 4 Tools · 4.0 KB" in out["wireScopedHtml"] and "ws_alpha" in out["wireScopedHtml"] and "ws_beta" not in out["wireScopedHtml"]
+    assert 'class="v9-wire-strip"' in out["wireGlobalHtml"] and 'class="v9-wire-loaded-card"' in out["wireGlobalHtml"]
+    assert 'class="v9-wire-unused-badge"' in out["wireGlobalHtml"] and "Unused in Window" in out["wireGlobalHtml"] and "+4.5 KB" in out["wireGlobalHtml"]
+    assert 'id="v9WireShowAllBtn"' in out["wireGlobalHtml"] and "Show All 4" in out["wireGlobalHtml"]
+    assert "portainer" in out["wireGlobalHtml"]
+    assert "v9-adj-pill" not in out["wireGlobalHtml"] and "v9-unused-badge" not in out["wireGlobalHtml"]
+    assert "unused_mcps" not in out["wireGlobalHtml"] and "1 global MCP unused in window" not in out["wireGlobalHtml"]
+    assert "1 Servers · 0 Global · 1 Workspace · 4 Tools · 4.0 KB" in out["wireScopedHtml"]
+    assert "ws_alpha" in out["wireScopedHtml"] and "ws_beta" not in out["wireScopedHtml"] and "portainer" not in out["wireScopedHtml"]
     assert "Release: 5.0.0" in out["healthFallbackHtml"] and "4.9.0" not in out["healthFallbackHtml"]
     assert out["creditsWithDefaultZero"] == 25.5
     assert [json.loads(c["opts"]["body"]) for c in out["postCalls"] if c["url"] == "/web/api/digest"] == [{"action": "run_now", "project_id": "proj-a", "period": "mtd"}]

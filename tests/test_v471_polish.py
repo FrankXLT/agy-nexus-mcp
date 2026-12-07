@@ -472,10 +472,10 @@ console.log(JSON.stringify({
     assert "Google AI Ultra (20x)" in out["billHtml"] and '<span class="v9-tier-cur-pill">Current</span>' in out["billHtml"]
 
     assert (out["cadTagHourly"], out["cadTagDaily"], out["cadTagWeekly"]) == ("(Hourly)", "(Daily)", "(Weekly)")
-    assert "v9-wire-summary-bar" in out["wireClient0"] and "v9-wire-details" in out["wireClient0"]
+    assert "v9-wire-strip" in out["wireClient0"] and "v9-wire-loaded-card" in out["wireClient0"]
     assert "<table" in out["wireClient0"] and "<p" not in out["wireClient0"]
     assert out["drawerHidden0"] is True and out["drawerOpen0"] is False and out["drawerAttr0"] == "" and out["drawerHidden1"] is False
-    assert 'class="v9-err-row-btn"' in out["errHtml"] and '<span class="v9-err-chev" aria-hidden="true">▸</span>' in out["errHtml"]
+    assert 'class="v9-err-row-btn"' in out["errHtml"] and '<span class="v9-err-chev" aria-hidden="true">▸</span>' in out["errHtml"] and "v9-err-summary-strip" in out["errHtml"]
 
 
 def test_v471_css_contracts() -> None:

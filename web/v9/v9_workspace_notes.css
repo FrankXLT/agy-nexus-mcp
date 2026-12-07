@@ -82,6 +82,43 @@
   }
   .v9-ws-notes-toggle input[type="checkbox"] { accent-color: var(--accent-primary); inline-size: 15px; block-size: 15px; margin: 0; cursor: pointer; }
 
+  /* Handoffs Toolbar, Quiet UI Switch Pill & Clamped Summary */
+  .v9-handoffs-hdr { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 0.45rem 0.65rem; }
+  .v9-handoffs-top-row { display: contents; }
+  .v9-handoffs-title { order: 1; flex: 0 1 auto; white-space: nowrap; }
+  .v9-handoffs-controls-row {
+    order: 2; display: inline-flex; flex-wrap: wrap; align-items: center;
+    gap: 0.45rem 0.65rem; margin-inline-start: auto; min-inline-size: 0;
+  }
+  .v9-handoffs-counts { display: inline-flex; flex-wrap: wrap; align-items: center; gap: 6px; min-inline-size: 0; }
+  .v9-handoffs-refresh { order: 3; }
+  .v9-switch-pill { position: relative; display: inline-flex; align-items: center; gap: 0.45rem; min-block-size: 28px; cursor: pointer; user-select: none; }
+  .v9-switch-pill .v9-switch-input,
+  .v9-switch-input {
+    position: absolute; opacity: 0; inline-size: 1px; block-size: 1px;
+    margin: 0; padding: 0; border: 0; overflow: hidden; clip-path: inset(50%); white-space: nowrap; pointer-events: none;
+  }
+  .v9-switch-track {
+    position: relative; display: inline-flex; align-items: center; flex-shrink: 0;
+    inline-size: 32px; block-size: 18px; padding: 2px; box-sizing: border-box;
+    border-radius: var(--radius-pill); border: 1px solid var(--border-strong); background: var(--bg-elevated);
+    transition: background-color 160ms ease, border-color 160ms ease;
+  }
+  .v9-switch-thumb {
+    display: block; inline-size: 12px; block-size: 12px; border-radius: var(--radius-pill);
+    background: var(--text-secondary); transform: translateX(0);
+    transition: transform 160ms ease, background-color 160ms ease;
+  }
+  .v9-switch-input:checked + .v9-switch-track { background: var(--accent, var(--accent-primary)); border-color: var(--accent, var(--accent-primary)); }
+  .v9-switch-input:checked + .v9-switch-track .v9-switch-thumb { background: #FFFFFF; transform: translateX(14px); }
+  [data-theme="dark"] .v9-switch-input:checked + .v9-switch-track .v9-switch-thumb,
+  [data-theme="dark-paper"] .v9-switch-input:checked + .v9-switch-track .v9-switch-thumb { background: #090D16; }
+  .v9-switch-input:focus-visible + .v9-switch-track { outline: 2px solid var(--accent, var(--accent-primary)); outline-offset: 2px; }
+  .v9-handoff-summary {
+    display: -webkit-box; -webkit-line-clamp: 3; line-clamp: 3; -webkit-box-orient: vertical; overflow: hidden;
+    font-size: var(--ts-sm); line-height: 1.5; color: var(--text-secondary);
+  }
+
   /* Collapsible Project Status & Handoff Strips */
   .v9-ws-notes-status-board,
   .v9-ws-notes-handoffs {
@@ -266,6 +303,13 @@
     .v9-ws-notes-proj-signal::after { inset: -9px -2px; }
     .v9-ws-notes-gemini-pill::after { inset: 0; }
     .v9-ws-notes-hdr, .v9-ws-notes-hdr-left { flex-wrap: nowrap; gap: 0.35rem; }
+    .v9-ws-notes-hdr.v9-handoffs-hdr,
+    .v9-handoffs-hdr { flex-direction: column; align-items: stretch; flex-wrap: nowrap; gap: 0.45rem; }
+    .v9-handoffs-top-row { display: flex; align-items: center; justify-content: space-between; gap: 0.5rem; inline-size: 100%; min-inline-size: 0; }
+    .v9-handoffs-title { order: 0; white-space: nowrap; flex-shrink: 0; max-inline-size: calc(100% - 88px); }
+    .v9-handoffs-refresh { order: 0; }
+    .v9-handoffs-controls-row { order: 0; display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 0.4rem 0.6rem; inline-size: 100%; margin-inline-start: 0; }
+    .v9-handoffs-counts { display: inline-flex; flex-wrap: wrap; gap: 6px; }
     .v9-ws-notes-title { font-size: var(--ts-sm); }
     .v9-ws-notes-gemini-pill { min-block-size: 44px; padding: 0.2rem 0.5rem; font-size: 11px; }
     .v9-ws-notes-refresh, .v9-ws-notes-hdr-right .v9-nav-btn,
@@ -283,6 +327,7 @@
     .v9-pin-tray .v9-nav-btn, .v9-pin-chips .v9-nav-btn { min-block-size: 32px; min-inline-size: 32px; }
   }
   @media (forced-colors: active) {
-    .v9-gal-pin-badge, .v9-pin-marker, .v9-ws-notes-row[aria-current="true"] { border-color: CanvasText; }
+    .v9-gal-pin-badge, .v9-pin-marker, .v9-ws-notes-row[aria-current="true"], .v9-switch-track { border-color: CanvasText; }
+    .v9-switch-input:checked + .v9-switch-track .v9-switch-thumb { background: CanvasText; }
   }
 }

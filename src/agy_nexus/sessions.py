@@ -10,33 +10,19 @@ import time
 from typing import Any
 import agy_nexus.config as cfg
 from agy_nexus.config import (
-    AGY_BG_DIR,
-    AGY_BRAIN_DIR,
-    AGY_CONFIG_DIR,
-    AGY_DB_FILE,
-    AGY_GITLAB_DIR,
-    AGY_PRESENCE_DIR,
-    AGY_PROJECTS_DIR,
-    SESSION_STATE,
-    get_antigravity_config_repo,
-    get_workspace_pillar_roots,
+    AGY_BG_DIR, AGY_BRAIN_DIR, AGY_CONFIG_DIR, AGY_DB_FILE, AGY_GITLAB_DIR,
+    AGY_PRESENCE_DIR, AGY_PROJECTS_DIR, SESSION_STATE, get_antigravity_config_repo, get_workspace_pillar_roots,
 )
 from agy_nexus.lane_guard import is_archived_project_record, is_archived_workspace_path
 from agy_nexus.media_discovery import parse_iso_epoch
+from agy_nexus.retirement import is_session_retired
 from agy_nexus.stats import extract_pending_approval
 from agy_nexus.uploads import validate_conv_id
 
-
 _parse_iso_ts = parse_iso_epoch
+_ORIG_SESS_BG_DIR = AGY_BG_DIR
 
-NEXUS_TITLE_KEYWORDS: tuple[str, ...] = (
-    "agy-nexus",
-    "ag-bridge",
-    "antigravity-config",
-    "agy_nexus",
-    "nexus mcp",
-    "polyglot-mcp",
-)
+NEXUS_TITLE_KEYWORDS: tuple[str, ...] = ("agy-nexus", "ag-bridge", "antigravity-config", "agy_nexus", "nexus mcp", "polyglot-mcp")
 NEXUS_PROJECT_ID = "a97e4c10-2600-4a91-8b2c-1e75c90a0301"
 
 
@@ -176,29 +162,108 @@ def _parse_task_checklist(task_path: Path) -> tuple[str, dict[str, int]]:
     return task_preview, task_counts
 
 
+def _resolve_bg_dir(bg_dir: Path | None = None) -> Path:
+    """Resolve background job directory from override, monkeypatched AGY_BG_DIR, or AGY_DATA_DIR/sidecar_data/ag-bridge-bg."""
+    if bg_dir is not None:
+        return bg_dir
+    if AGY_BG_DIR != _ORIG_SESS_BG_DIR:
+        return AGY_BG_DIR
+    if cfg.AGY_BG_DIR != _ORIG_SESS_BG_DIR:
+        return cfg.AGY_BG_DIR
+    if getattr(cfg, "AGY_DATA_DIR", None):
+        cand = Path(cfg.AGY_DATA_DIR).expanduser() / "sidecar_data" / "ag-bridge-bg"
+        if cand.is_dir():
+            return cand
+    return cfg.AGY_BG_DIR
+
+
+def load_active_job_cids(bg_dir: Path | None = None) -> set[str]:
+    """Return conversation IDs for active background job-*.json files within the 1800s heartbeat/mtime window."""
+    eff_bg = _resolve_bg_dir(bg_dir)
+    if not eff_bg or eff_bg.is_symlink() or not eff_bg.is_dir():
+        return set()
+    now_ts, active_cids = time.time(), set()
+    try:
+        job_files = list(eff_bg.glob("job-*.json"))
+    except OSError:
+        return active_cids
+    for jf in job_files:
+        try:
+            if jf.is_symlink() or not jf.is_file():
+                continue
+            jdata = json.loads(jf.read_text(encoding="utf-8", errors="replace"))
+            if not isinstance(jdata, dict):
+                continue
+            cid = str(jdata.get("conversation_id") or "").strip()
+            status = str(jdata.get("status") or "").strip().lower()
+            if not cid or not validate_conv_id(cid) or status not in ("queued", "running", "starting"):
+                continue
+            hb_ts = 0.0
+            for key in ("heartbeat", "heartbeat_at", "heartbeat_ts", "updated_at"):
+                hb_raw = jdata.get(key)
+                if hb_raw is None or hb_raw == "":
+                    continue
+                if isinstance(hb_raw, (int, float)) and not isinstance(hb_raw, bool):
+                    hb_ts = float(hb_raw)
+                elif isinstance(hb_raw, str) and hb_raw.strip():
+                    try:
+                        hb_ts = float(hb_raw.strip())
+                    except ValueError:
+                        hb_ts = _parse_iso_ts(hb_raw)
+                break
+            ref_ts = hb_ts if hb_ts > 0.0 else _safe_mtime(jf)
+            if ref_ts > 0.0 and (now_ts - ref_ts) <= 1800.0:
+                active_cids.add(cid)
+        except Exception:
+            continue
+    return active_cids
+
+
+def normalize_session_run_state(
+    status: str,
+    *,
+    is_retired: bool = False,
+    last_ts: float = 0.0,
+    has_active_job: bool = False,
+    stale_seconds: float = 1800.0,
+    now_ts: float | None = None,
+) -> tuple[str, bool]:
+    """Normalize session run status, demoting retired or stale (>1800s without active job) sessions."""
+    raw = str(status or "IDLE").strip().upper() or "IDLE"
+    if is_retired or raw == "RETIRED":
+        if raw == "KILLED":
+            return "KILLED", False
+        if raw in ("RUNNING", "STALLED_WAITING_APPROVAL", "RETIRED"):
+            return "COMPLETED", False
+        return raw, False
+    if raw in ("RUNNING", "STALLED_WAITING_APPROVAL"):
+        eff_now = time.time() if now_ts is None else float(now_ts)
+        if not has_active_job and last_ts > 0.0 and (eff_now - float(last_ts)) > stale_seconds:
+            return "IDLE", False
+        return raw, True
+    return raw, False
+
+
 def _derive_session_live_status(
-    killed: bool,
-    db_status: str,
-    not_fully_idle: bool,
-    transcript_path: Path,
-    task_counts: dict[str, int],
+    killed: bool, db_status: str, not_fully_idle: bool, transcript_path: Path, task_counts: dict[str, int],
+    *, is_retired: bool = False, last_ts: float = 0.0, has_active_job: bool = False, stale_seconds: float = 1800.0,
 ) -> str:
-    """Derive live session status from SQLite flags, transcript mtime, and task checklist."""
+    """Derive live session status from SQLite flags, transcript mtime, task checklist, retirement, and job liveness."""
     if killed:
-        return "KILLED"
-    if db_status == "CASCADE_RUN_STATUS_RUNNING" or not_fully_idle:
-        if transcript_path.is_file():
-            try:
-                if (time.time() - transcript_path.stat().st_mtime) > 300:
-                    return "STALLED_WAITING_APPROVAL"
-            except Exception:
-                pass
-        return "RUNNING"
-    if task_counts["in_progress"] > 0:
-        return "RUNNING"
-    if task_counts["completed"] > 0 and task_counts["unchecked"] == 0:
-        return "COMPLETED"
-    return "IDLE"
+        raw = "KILLED"
+    elif db_status == "CASCADE_RUN_STATUS_RUNNING" or not_fully_idle:
+        mt = _safe_mtime(transcript_path) if transcript_path.is_file() else 0.0
+        raw = "STALLED_WAITING_APPROVAL" if (mt > 0.0 and (time.time() - mt) > 300) else "RUNNING"
+    elif task_counts["in_progress"] > 0:
+        raw = "RUNNING"
+    elif task_counts["completed"] > 0 and task_counts["unchecked"] == 0:
+        raw = "COMPLETED"
+    else:
+        raw = "IDLE"
+    eff_last_ts = last_ts if last_ts > 0.0 else _safe_mtime(transcript_path)
+    return normalize_session_run_state(
+        raw, is_retired=is_retired, last_ts=eff_last_ts, has_active_job=has_active_job, stale_seconds=stale_seconds,
+    )[0]
 
 
 def _matches_status_filter(sf: str, live_status: str) -> bool:
@@ -288,7 +353,11 @@ def _scan_fallback_brain_sessions(limit: int) -> list[dict[str, Any]]:
     return results
 
 
-def _build_session_entry(row: tuple[Any, ...], projects_map: dict[str, dict[str, Any]]) -> dict[str, Any]:
+def _build_session_entry(
+    row: tuple[Any, ...],
+    projects_map: dict[str, dict[str, Any]],
+    active_job_cids: set[str] | None = None,
+) -> dict[str, Any]:
     """Assemble one normalized session dict from a SQLite row plus filesystem activity timestamps."""
     conv_id, title = str(row[0] or "").strip(), str(row[1] or "Untitled Conversation")
     step_count, last_modified = int(row[3] or 0), str(row[4] or "")
@@ -318,7 +387,12 @@ def _build_session_entry(row: tuple[Any, ...], projects_map: dict[str, dict[str,
     sess_dir = _safe_conv_subdir(cfg.AGY_BRAIN_DIR, conv_id)
     task_md = (sess_dir / "task.md") if sess_dir is not None else (cfg.AGY_BRAIN_DIR / "__invalid_task__")
     task_preview, task_counts = _parse_task_checklist(task_md)
-    live_status = _derive_session_live_status(killed, db_status, not_fully_idle, transcript_path, task_counts)
+    is_retired = is_session_retired(conv_id, cfg.AGY_BRAIN_DIR)
+    job_cids = active_job_cids if active_job_cids is not None else load_active_job_cids()
+    live_status = _derive_session_live_status(
+        killed, db_status, not_fully_idle, transcript_path, task_counts,
+        is_retired=is_retired, last_ts=eff_ts, has_active_job=(conv_id in job_cids),
+    )
     lock_path = (cfg.AGY_PRESENCE_DIR / f"{conv_id}.lock") if validate_conv_id(conv_id) else None
     sess_obj: dict[str, Any] = {
         "index": "0",
@@ -329,6 +403,8 @@ def _build_session_entry(row: tuple[Any, ...], projects_map: dict[str, dict[str,
         "workspace_path": workspace_path,
         "workspace_uris": workspace_uris_list,
         "status": live_status,
+        "is_running": live_status in ("RUNNING", "STALLED_WAITING_APPROVAL"),
+        "is_retired": is_retired,
         "step_count": step_count,
         "last_updated": eff_iso,
         "last_updated_ts": eff_ts,
@@ -392,8 +468,9 @@ def _list_saved_sessions_internal(
                 scored.append((eff_ts, row))
             scored.sort(key=lambda pair: pair[0], reverse=True)
             to_build = scored[:limit] if is_unfiltered else scored
+            active_job_cids = load_active_job_cids()
             for _, row in to_build:
-                sess_obj = _build_session_entry(row, projects_map)
+                sess_obj = _build_session_entry(row, projects_map, active_job_cids=active_job_cids)
                 if not is_unfiltered and not _matches_status_filter(sf, str(sess_obj.get("status") or "")):
                     continue
                 results.append(sess_obj)

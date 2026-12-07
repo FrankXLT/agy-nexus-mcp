@@ -5,9 +5,8 @@ agy_nexus.stats_series — 1h Adaptive Slot Grids, Stacked Model/Subagent/Cost S
 
 from __future__ import annotations
 
-import json
+import json, re, time
 from pathlib import Path
-import re
 from typing import Any
 
 from agy_nexus.git_remote import count_project_captures_fast, read_project_git_remote, read_relay_cockpit_signals
@@ -220,9 +219,10 @@ def _cockpit_fields(pb: dict[str, Any], relay_signals: dict[str, Any], *, brain_
 def _build_project_buckets(
     root_sess_stats: dict[str, dict[str, Any]], db_convs: dict[str, dict[str, Any]],
     projects_map: dict[str, dict[str, Any]], tree_bundle: dict[str, Any],
-    *, l24_slots: set[str] | None = None, has_l24: bool = False, retired_cids: set[str] | None = None,
+    *, l24_slots: set[str] | None = None, has_l24: bool = False, retired_cids: set[str] | None = None, bg_dir: Path | None = None, now_ts: float | None = None,
 ) -> dict[str, dict[str, Any]]:
     """Merge window telemetry, live session states, and repo-prefixed handoff tickets into per-project buckets."""
+    from .sessions import load_active_job_cids, normalize_session_run_state
     live_sess_map, live_proj_meta = {}, {}
     for tp in tree_bundle.get("projects") or []:
         if tp.get("project_id"):
@@ -248,9 +248,8 @@ def _build_project_buckets(
             "_epf_sum": 0.0, "_epf_sessions": 0,
         }
 
-    l24 = l24_slots or set()
-    ret_set = retired_cids or set()
-    proj_buckets: dict[str, dict[str, Any]] = {}
+    l24, ret_set, now_ts = l24_slots or set(), retired_cids or set(), time.time() if now_ts is None else float(now_ts)
+    active_jobs, proj_buckets = load_active_job_cids(bg_dir), {}
     for rcid in (set(root_sess_stats.keys()) | set(live_sess_map.keys())):
         st_info, live_s, meta = root_sess_stats.get(rcid, {}), live_sess_map.get(rcid, {}), db_convs.get(rcid, {})
         if live_s:
@@ -261,9 +260,13 @@ def _build_project_buckets(
         tot_steps = max(w_steps, int(live_s.get("step_count") or meta.get("step_count") or 0))
         if w_steps == 0 and not live_s:
             continue
+        last_iso = str(live_s.get("last_updated") or meta.get("last_modified") or "")
+        last_ts = float(live_s.get("last_updated_ts") or parse_iso_epoch(last_iso) or 0.0)
         status_s = str(live_s.get("status") or meta.get("status") or "IDLE")
         is_ret = bool(rcid in ret_set or live_s.get("is_retired") or status_s.upper() == "RETIRED")
-        is_run, is_pin = bool(live_s.get("is_running") or status_s in ("RUNNING", "STALLED_WAITING_APPROVAL")), bool(live_s.get("is_pinned"))
+        has_job = bool(rcid in active_jobs or live_s.get("has_active_job"))
+        status_s, is_run = normalize_session_run_state(status_s, is_retired=is_ret, last_ts=last_ts, has_active_job=has_job, now_ts=now_ts)
+        is_pin = bool(live_s.get("is_pinned"))
         pb = proj_buckets.setdefault(pid, _init_bucket(pid, pname))
         clean_w = wpath.rstrip("/") or wpath
         if clean_w and clean_w not in pb["workspaces"]:
@@ -279,14 +282,12 @@ def _build_project_buckets(
         for sk, sv in s1_st.items(): pb["_s1_steps"][sk] = pb["_s1_steps"].get(sk, 0) + sv
         for sk, sv in s1_tk.items(): pb["_s1_toks"][sk] = pb["_s1_toks"].get(sk, 0) + sv
         for sk, sv in s1_cs.items(): pb["_s1_cost"][sk] = pb["_s1_cost"].get(sk, 0) + sv
-        last_iso = str(live_s.get("last_updated") or meta.get("last_modified") or "")
-        last_ts = float(live_s.get("last_updated_ts") or parse_iso_epoch(last_iso) or 0.0)
         rel_age = str(live_s.get("relative_age") or "") or (format_relative_age(last_iso, last_ts) if last_ts > 0 else "recent")
         pb["sessions"].append({
             "index": str(live_s.get("index") or ""), "conversation_id": rcid, "short_id": rcid[:8],
             "title": str(live_s.get("title") or meta.get("title") or rcid[:8]),
             "project_id": pid, "project_name": pname, "workspace_path": wpath, "workspace_short": str(live_s.get("workspace_short") or (Path(wpath).name if wpath else "unassigned")),
-            "status": status_s, "is_running": is_run, "is_pinned": is_pin, "is_retired": is_ret,
+            "status": status_s, "is_running": is_run, "is_pinned": is_pin, "is_retired": is_ret, "has_active_job": has_job,
             "mode": str(live_s.get("mode") or ("WORKTREE" if "/worktrees/" in wpath else "MAIN TREE")),
             "window_steps": w_steps, "window_tokens": w_toks, "window_cost_micros": w_cost, "window_cost_usd": round(w_cost / 1_000_000.0, 4),
             "step_count": tot_steps, "subagent_runs": int(st_info.get("sub_runs") or 0),
@@ -468,7 +469,7 @@ def build_series_and_project_hierarchy(
     ws_layers = {k: (_sum_other_slots(s1_ws_steps, other_ws, n_bins, slot_idx) if k == "other-projects" else _sum_slots(s1_ws_steps.get(k, {}), groups, slot_idx)) for k in ws_keys}
 
     relay_signals = read_relay_cockpit_signals(bg_dir=bg_dir)
-    proj_buckets = _build_project_buckets(root_sess_stats, db_convs, projects_map, tree_bundle, l24_slots=l24_slots, has_l24=has_l24, retired_cids=retired_cids)
+    proj_buckets = _build_project_buckets(root_sess_stats, db_convs, projects_map, tree_bundle, l24_slots=l24_slots, has_l24=has_l24, retired_cids=retired_cids, bg_dir=bg_dir)
     tot_win_steps = max(1, sum(p["window_steps"] for p in proj_buckets.values()))
     active_projs = sorted((p for p in proj_buckets.values() if p["window_steps"] > 0), key=lambda p: (-p["window_steps"], -p["running_count"], -p["staged_count"], -p["total_steps"]))
     idle_projs = sorted((p for p in proj_buckets.values() if p["window_steps"] == 0), key=lambda p: (-p["staged_count"], -p["in_work_handoff_count"], -p["running_count"], -p["pinned_count"], -p["total_steps"]))

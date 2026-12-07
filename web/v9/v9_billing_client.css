@@ -165,6 +165,7 @@
     background: var(--bg-elevated); font-family: var(--font-mono); font-size: 11px;
     color: var(--text-secondary); white-space: nowrap;
   }
+  .v9-ledger-mobile-meta { display: none; }
   .v9-bill-savings, .v9-bill-pos { color: var(--status-ok, var(--accent-primary)); font-weight: 600; }
   .v9-bill-retail { color: var(--text-primary); font-weight: 700; }
   .v9-bill-reconcile, .v9-bill-foot-note {
@@ -218,6 +219,17 @@
     #v9BillingKpiGrid :is(.va-kpi-gauge-card, .v9-kpi-card, .v9-bill-kpi-card) { min-block-size: 0; padding: 0.62rem 0.72rem; }
     #v9DailyCostChart { block-size: 240px; min-block-size: 240px; }
     table.v9-bill-table :is(th, td):first-child { max-inline-size: 148px; }
+    table.v9-bill-table[data-v9-table="billing_sessions"] { table-layout: fixed; inline-size: 100%; }
+    table.v9-bill-table[data-v9-table="billing_sessions"] thead th:is(:nth-child(1), :nth-child(3), :nth-child(4), :nth-child(5)),
+    table.v9-bill-table[data-v9-table="billing_sessions"] tbody td:not([colspan]):is(:nth-child(1), :nth-child(3), :nth-child(4), :nth-child(5)) { display: none; }
+    table.v9-bill-table[data-v9-table="billing_sessions"] :is(th, td):first-child { position: static; max-inline-size: none; box-shadow: none; }
+    table.v9-bill-table[data-v9-table="billing_sessions"] tbody td[colspan] { white-space: normal; }
+    table.v9-bill-table[data-v9-table="billing_sessions"] :is(th, td):nth-child(2) { white-space: normal; min-inline-size: 0; }
+    table.v9-bill-table[data-v9-table="billing_sessions"] :is(th, td):nth-child(6) { inline-size: 5.75rem; }
+    table.v9-bill-table[data-v9-table="billing_sessions"] .v9-th-sort,
+    table.v9-bill-table[data-v9-table="billing_sessions"] .v9-th-sort .v9-th-lbl { white-space: normal; line-height: 1.15; }
+    .v9-ledger-title { display: inline-block; max-inline-size: 100%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; vertical-align: bottom; }
+    .v9-ledger-mobile-meta { display: block; font-size: var(--fs-2xs, 11px); color: var(--text-muted); margin-top: 2px; font-variant-numeric: tabular-nums; white-space: normal; line-height: 1.35; }
     .v9-bill-proj-name { max-inline-size: 96px; }
     #v9CopyClientSummaryBtn, .v9-bill-copy-btn { min-block-size: 32px; block-size: 32px; }
   }

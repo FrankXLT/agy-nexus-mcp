@@ -11,13 +11,14 @@ import json
 import re
 from typing import Any
 
-from agy_nexus.digest_evidence import safe_module_label, trim_insight_copy
+from agy_nexus.digest_evidence import humanize_error_category, humanize_telemetry_identifiers, safe_module_label, trim_insight_copy
 from agy_nexus.hygiene import scrub_nxl_tokens
 
 DIGEST_MODEL_KEY = "hydrogen"
 DIGEST_MODEL_ID = "gemini-4-hydrogen"
 DIGEST_MODEL_LABEL = "Hydrogen 4"
 
+MAX_REWORK_TAKEAWAY_CHARS = 140
 MAX_TAKEAWAY_CHARS = 300
 MAX_HIGHLIGHT_CHARS = 200
 MAX_PROJECT_TAKEAWAY_CHARS = 280
@@ -92,17 +93,26 @@ def _compact_prompt_evidence(evidence: dict[str, Any]) -> dict[str, Any]:
         }
         for pid, sl in list((ev.get("project_slices") or {}).items())[:MAX_PROJECT_INSIGHTS] if isinstance(sl, dict) and str(pid).strip()
     }
+    raw_cats = eps.get("active_by_category") if isinstance(eps.get("active_by_category"), dict) else {}
+    human_cats: dict[str, int] = {}
+    for ck, cv in raw_cats.items():
+        lbl = humanize_error_category(str(ck or ""))
+        human_cats[lbl] = human_cats.get(lbl, 0) + max(0, int(cv or 0))
     return {
         "scope": {"project_id": str(ev.get("project_id") or ""), "period": str(ev.get("period") or "mtd"), "start_date": str(ev.get("start_date") or ""), "end_date": str(ev.get("end_date") or "")},
         "sessions_reviewed": max(0, int(ev.get("sessions_reviewed") or 0)),
-        "rework_counts": {"edit_ops": max(0, int(rw.get("edit_ops") or 0)), "rework_loops": max(0, int(rw.get("rework_loops") or 0)), "failed_tool_steps": max(0, int(rw.get("failed_tool_steps") or 0)), "sessions_with_edits": max(0, int(rw.get("sessions_with_edits") or 0))},
+        "rework_counts": {
+            "total_edits": max(0, int(rw.get("edit_ops") or 0)), "rework_loops": max(0, int(rw.get("rework_loops") or 0)),
+            "failed_tool_steps": max(0, int(rw.get("failed_tool_steps") or 0)), "sessions_with_edits": max(0, int(rw.get("sessions_with_edits") or 0)),
+            "hotspot_clusters": len(hotspots), "low_cache_outliers": len(low_cache),
+        },
         "hotspots": hotspots, "low_cache_sessions": low_cache,
         "active_run_errors": {
             "active_run_error_count": max(0, int(eps.get("active_run_error_count") or ev.get("error_events_count") or 0)),
             "startup_probes": max(0, int(eps.get("startup_probe_count") or 0)),
             "failed_tool_steps": max(0, int(eps.get("failed_tool_steps") or rw.get("failed_tool_steps") or 0)),
-            "active_by_category": eps.get("active_by_category") or {},
-            "top_errors": [{"category": str(e.get("category") or ""), "count": int(e.get("count") or 0), "sample": trim_insight_copy(str(e.get("sample") or ""), 120)} for e in (ev.get("top_errors") or ())[:5] if isinstance(e, dict)],
+            "active_by_category": human_cats,
+            "top_errors": [{"category": humanize_error_category(str(e.get("category") or "")), "count": int(e.get("count") or 0), "sample": trim_insight_copy(str(e.get("sample") or ""), 120)} for e in (ev.get("top_errors") or ())[:5] if isinstance(e, dict)],
         },
         "unused_mcps": {"unused_count": max(0, int(ev.get("unused_count") if ev.get("unused_count") is not None else len(unused_rows))), "unused_schema_kb": round(float(ev.get("unused_schema_kb") or 0.0), 1), "servers": unused_rows},
         "project_slices": proj_slices,
@@ -115,13 +125,20 @@ def build_digest_prompt(evidence: dict[str, Any]) -> str:
     return (
         "Analyze this scoped AI IDE telemetry evidence and return ONLY valid JSON matching the responseSchema.\n"
         "Strict rules:\n"
-        "- Do NOT repeat headline KPI percentages or ratios already printed in UI tiles "
-        "(First-Pass Clean %, Tool Success %, Edits/File, Read/Step).\n"
-        "- Give concise, actionable root-cause takeaways (<=260 chars each, <=180 chars for change_highlight) "
-        "referencing observed module_label files, session_short_id sessions, <80% low_cache_sessions, "
-        "active_run_errors vs startup_probes, and 0-call unused_mcps with KB schema tax.\n"
-        "- Set error_takeaway to null when active_run_error_count and failed_tool_steps are both 0 (ignore startup_probes noise).\n"
-        "- Populate project_insights as a JSON array of objects {project_id, rework_takeaway, error_takeaway, mcp_takeaway} for each project in project_slices.\n"
+        "- Write plain, scannable human prose. NEVER emit snake-case or underscored variable names "
+        "(only real code filenames with extensions like .py or .js may contain underscores).\n"
+        "- Do NOT repeat headline KPI percentages, ratios, or raw KPI tile numbers already printed in UI tiles "
+        "(First-Pass Clean %, Tool Success %, Edits/File, Read/Step, total edits, failed tool steps, "
+        "low-cache session count, or total hotspots).\n"
+        "- Keep the rework takeaway <= 140 chars, focusing on actionable root-cause diagnosis across edited "
+        "modules and sessions without repeating raw tile counts.\n"
+        "- Keep error and MCP takeaways <= 260 chars each and the highlight <= 180 chars, referencing observed "
+        "file paths, short session IDs, <80% low-cache sessions, active-run errors vs startup probes, and "
+        "0-call unused MCP servers with KB schema tax.\n"
+        "- Set the error takeaway to null when active-run errors and failed tool steps are both 0 "
+        "(ignore startup probe noise).\n"
+        "- Populate the project insights field as a JSON array of objects (project id, rework takeaway, "
+        "error takeaway, MCP takeaway) for each project in the scoped project breakdown.\n"
         "- Never include raw local home paths (/home/..., /Users/...) or secrets/tokens.\n"
         "Evidence: " + json.dumps(compact, separators=(",", ":"))
     )
@@ -156,10 +173,10 @@ def extract_gemini_text_and_usage(resp: dict[str, Any]) -> tuple[str, dict[str, 
 
 
 def normalize_nullable_takeaway(raw: Any, max_chars: int = MAX_TAKEAWAY_CHARS) -> str | None:
-    """Normalize nullable insight copy, collapsing empty/none/null strings to None."""
+    """Normalize nullable insight copy, humanizing telemetry tokens and collapsing empty/none/null strings to None."""
     if raw is None:
         return None
-    s = trim_insight_copy(str(raw), max_chars)
+    s = trim_insight_copy(humanize_telemetry_identifiers(str(raw)), max_chars)
     return None if not s or s.lower() in ("none", "null") else s
 
 
@@ -177,15 +194,15 @@ def sanitize_project_insights(raw_proj: Any, max_chars: int = MAX_PROJECT_TAKEAW
             break
         if (pid := scrub_nxl_tokens(str(raw_pid or "")).strip()[:80]) and isinstance(item, dict):
             out[pid] = {
-                "rework_takeaway": trim_insight_copy(str(item.get("rework_takeaway") or ""), max_chars),
+                "rework_takeaway": trim_insight_copy(humanize_telemetry_identifiers(str(item.get("rework_takeaway") or "")), max_chars),
                 "error_takeaway": normalize_nullable_takeaway(item.get("error_takeaway"), max_chars),
-                "mcp_takeaway": trim_insight_copy(str(item.get("mcp_takeaway") or ""), max_chars),
+                "mcp_takeaway": trim_insight_copy(humanize_telemetry_identifiers(str(item.get("mcp_takeaway") or "")), max_chars),
             }
     return out
 
 
 def parse_digest_response(raw_text: str) -> dict[str, Any]:
-    """Strip code fences, parse Gemini digest JSON, and word-safely sanitize all fields."""
+    """Strip code fences, parse Gemini digest JSON, humanize telemetry identifiers, and word-safely sanitize all fields."""
     txt = str(raw_text or "").strip()
     if txt.startswith("```"):
         lines = txt.splitlines()
@@ -201,10 +218,14 @@ def parse_digest_response(raw_text: str) -> dict[str, Any]:
     raw_rw = parsed.get("rework_takeaway") if parsed.get("rework_takeaway") is not None else parsed.get("rework_verdict")
     raw_err = parsed.get("error_takeaway") if "error_takeaway" in parsed else parsed.get("top_error_pattern")
     raw_mcp = parsed.get("mcp_takeaway") if parsed.get("mcp_takeaway") is not None else parsed.get("idle_mcp_summary")
-    return {
-        "rework_takeaway": trim_insight_copy(str(raw_rw or ""), MAX_TAKEAWAY_CHARS),
+    out: dict[str, Any] = {
+        "rework_takeaway": trim_insight_copy(humanize_telemetry_identifiers(str(raw_rw or "")), MAX_REWORK_TAKEAWAY_CHARS),
         "error_takeaway": normalize_nullable_takeaway(raw_err, MAX_TAKEAWAY_CHARS),
-        "mcp_takeaway": trim_insight_copy(str(raw_mcp or ""), MAX_TAKEAWAY_CHARS),
-        "change_highlight": trim_insight_copy(str(parsed.get("change_highlight") or ""), MAX_HIGHLIGHT_CHARS),
+        "mcp_takeaway": trim_insight_copy(humanize_telemetry_identifiers(str(raw_mcp or "")), MAX_TAKEAWAY_CHARS),
+        "change_highlight": trim_insight_copy(humanize_telemetry_identifiers(str(parsed.get("change_highlight") or "")), MAX_HIGHLIGHT_CHARS),
         "project_insights": sanitize_project_insights(parsed.get("project_insights")),
     }
+    if "global_summary" in parsed:
+        gs = parsed.get("global_summary")
+        out["global_summary"] = None if gs is None else trim_insight_copy(humanize_telemetry_identifiers(str(gs)), MAX_TAKEAWAY_CHARS)
+    return out

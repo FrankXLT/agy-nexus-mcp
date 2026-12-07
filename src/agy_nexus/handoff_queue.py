@@ -13,27 +13,25 @@ import re
 from typing import Any
 
 from agy_nexus.handoff_queue_store import (
-    STATE_DISPLAY_LABELS,
-    VALID_HANDOFF_STATES,
-    _attach_git_bounds_for_claim,
-    _attach_git_bounds_for_completion,
-    _check_workspace_mismatch,
-    _decorate_ticket,
-    _locked_index,
-    _other_workspaces_summary,
-    _prune_old_tickets,
-    _queue_dir,
-    _read_index_unlocked,
-    _strip_ws_uri,
-    _supersede_matching_tickets,
-    _ticket_matches_context,
-    _ticket_matches_workspace,
-    _write_mode_600,
-    canonicalize_handoff_id,
-    normalize_repo_slug,
-    resolve_caller_repo_contexts,
-    slugify_token,
+    STATE_DISPLAY_LABELS, VALID_HANDOFF_STATES, _attach_git_bounds_for_claim, _attach_git_bounds_for_completion,
+    _check_workspace_mismatch, _decorate_ticket, _locked_index, _other_workspaces_summary, _prune_old_tickets,
+    _queue_dir, _read_index_unlocked, _strip_ws_uri, _supersede_matching_tickets, _ticket_matches_context,
+    _ticket_matches_workspace, _write_mode_600, canonicalize_handoff_id, normalize_repo_slug,
+    resolve_caller_repo_contexts, slugify_token,
 )
+
+
+def _clip_words(text: str, max_len: int) -> str:
+    """Normalize whitespace and clip `text` to `max_len` chars on a word boundary with `…`."""
+    clean = " ".join(str(text or "").split())
+    if max_len <= 0 or len(clean) <= max_len:
+        return clean if max_len > 0 else ""
+    if max_len == 1:
+        return "…"
+    head = clean[: max_len - 1]
+    if clean[max_len - 1] != " " and " " in head:
+        head = head.rsplit(" ", 1)[0]
+    return f"{head.rstrip()}…"
 
 
 def _normalize_wf_id_list(workflow_ids: list[str] | tuple[str, ...] | str) -> list[str]:
@@ -61,8 +59,8 @@ def record_handoff_ticket(
     """Atomically mint `<repo-slug>-NN` (or append), auto-supersede matching unclaimed tickets, and write file."""
     ts_iso = datetime.now(timezone.utc).isoformat()
     clean_slug = slugify_token(repo_slug, "general", 36)
-    title_clean = (title or "Gemini Research Handoff").strip()[:120]
-    wave_clean = str(wave_label or "").strip()[:80]
+    title_clean = _clip_words(title or "Gemini Research Handoff", 120) or "Gemini Research Handoff"
+    wave_clean = _clip_words(wave_label or "", 120)
     topic_slug = slugify_token(title_clean, "handoff", 32)
     sup_target = canonicalize_handoff_id(supersede_handoff_id)
     eff_status = initial_status.upper() if initial_status.upper() in VALID_HANDOFF_STATES else "STAGED"
@@ -420,7 +418,7 @@ def _compact_ticket_header(t: dict[str, Any]) -> dict[str, Any]:
         "handoff_id": str(t.get("handoff_id") or ""),
         "wave_label": str(t.get("wave_label") or ""),
         "status": str(t.get("status") or "STAGED"),
-        "title": str(t.get("title") or "")[:100],
+        "title": _clip_words(str(t.get("title") or ""), 100),
         "workflow_ids": list(t.get("workflow_ids") or []),
         "relative_age": str(t.get("relative_age") or ""),
         "repo_slug": str(t.get("repo_slug") or ""),

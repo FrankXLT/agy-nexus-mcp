@@ -151,24 +151,46 @@
     else { V9.Workspace?.setSubView?.("docs"); V9.Workspace?.selectSession?.(sid); }
   }
 
+  function isDuplicatePreview(preview, title) {
+    const norm = (s) => String(s || "").toLowerCase().replace(/\s+/g, " ").trim().replace(/[\s.,;:!?\-—–'"…]+$/g, "");
+    const normPreview = norm(preview), normTitle = norm(title);
+    if (!normPreview) return true;
+    if (!normTitle) return false;
+    return normPreview === normTitle || normTitle.startsWith(normPreview) || normPreview.startsWith(normTitle);
+  }
+
   function buildControlsBar(host, scopedName, counts) {
-    const histChk = el("input", { type: "checkbox", id: "v9HandoffsHistoryChk" });
+    const histChk = el("input", {
+      type: "checkbox",
+      id: "v9HandoffsHistoryChk",
+      class: "v9-switch-input",
+      role: "switch",
+      "aria-checked": hv.showHistory ? "true" : "false",
+    });
     histChk.checked = hv.showHistory;
-    histChk.addEventListener("change", () => { hv.showHistory = Boolean(histChk.checked); render(host); });
-    const refreshBtn = el("button", { type: "button", class: "v9-nav-btn v9-ws-notes-refresh" }, "Refresh");
+    histChk.addEventListener("change", () => {
+      hv.showHistory = Boolean(histChk.checked);
+      histChk.setAttribute("aria-checked", hv.showHistory ? "true" : "false");
+      render(host);
+    });
+    const refreshBtn = el("button", { type: "button", class: "v9-nav-btn v9-ws-notes-refresh v9-handoffs-refresh" }, "Refresh");
     refreshBtn.addEventListener("click", () => refresh());
     return el("header", "v9-ws-notes-hdr v9-handoffs-hdr", null, [
-      el("div", "v9-ws-notes-hdr-left", null, [
-        el("h2", "v9-ws-notes-title", scopedName ? `${scopedName} · Handoffs` : "Handoffs"),
-        el("div", "v9-ws-notes-badges", null, [
+      el("div", "v9-handoffs-top-row", null, [
+        el("h2", "v9-ws-notes-title v9-handoffs-title", scopedName ? `${scopedName} · Handoffs` : "Handoffs"),
+        refreshBtn,
+      ]),
+      el("div", "v9-handoffs-controls-row", null, [
+        el("div", "v9-ws-notes-badges v9-handoffs-counts", null, [
           el("span", { class: "v9-ws-notes-badge", "data-tone": "accent" }, `${counts.staged} Staged`),
           el("span", { class: "v9-ws-notes-badge", "data-tone": "gemini" }, `${counts.inWork} In Work`),
           el("span", { class: "v9-ws-notes-badge", "data-tone": "muted" }, `${counts.shown} Shown`),
         ]),
-      ]),
-      el("div", "v9-ws-notes-hdr-right", null, [
-        el("label", { class: "v9-ws-notes-toggle", for: "v9HandoffsHistoryChk" }, null, [histChk, el("span", "", "Show Completed History")]),
-        refreshBtn,
+        el("label", { class: "v9-ws-notes-toggle v9-switch-pill", for: "v9HandoffsHistoryChk" }, null, [
+          histChk,
+          el("span", { class: "v9-switch-track", "aria-hidden": "true" }, null, [el("span", "v9-switch-thumb")]),
+          el("span", "", "Completed History"),
+        ]),
       ]),
     ]);
   }
@@ -204,7 +226,7 @@
         tsStr ? el("span", "v9-ws-notes-age", tsStr) : null,
       ]),
       el("h3", "v9-card-title v9-handoff-title", titleTxt),
-      summaryTxt && summaryTxt !== titleTxt ? el("p", "v9-ws-notes-prose v9-handoff-summary", summaryTxt) : null,
+      !isDuplicatePreview(summaryTxt, titleTxt) ? el("p", "v9-ws-notes-prose v9-handoff-summary", summaryTxt) : null,
       el("div", "v9-ws-notes-actions v9-handoff-actions", null, [copyBtn, openBtn]),
     ]);
   }
@@ -252,5 +274,5 @@
     return out;
   }
 
-  V9.HandoffsView = { render, refresh, filterTickets };
+  V9.HandoffsView = { render, refresh, filterTickets, isDuplicatePreview };
 })(typeof globalThis !== "undefined" ? globalThis : (typeof window !== "undefined" ? window : {}));

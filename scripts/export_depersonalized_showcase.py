@@ -24,7 +24,7 @@ from agy_nexus.git_remote import PUBLIC_REPOS, sanitize_remote_url
 from agy_nexus.relay_schema import build_demo_relay_snapshot
 from agy_nexus.session_tree import build_project_session_tree, render_ascii_session_tree
 from agy_nexus.stats import build_nexus_stats_bundle
-from showcase_digest_scrub import build_demo_notices, depersonalize_api_digest, depersonalize_error_summary_probes, depersonalize_run_advisor
+from showcase_digest_scrub import build_demo_notices, collect_short_id_map, depersonalize_api_digest, depersonalize_error_summary_probes, depersonalize_run_advisor
 SHOWCASE_SALT = b"agy-nexus-v323-public-showcase"
 _PUBLIC_MCP_SERVERS: frozenset[str] = frozenset({"chrome-devtools", "puppeteer", "searxng", "playwright", "serena", "gitlab", "agy-praxis-mcp", "agy-nexus-mcp", "n8n", "npm", "portainer", "nginx-proxy-manager", "uptime-kuma", "mqtt", "snmp", "firewalla", "netutils", "github", "filesystem", "fetch", "sqlite", "postgres", "memory", "sequential-thinking", "context7", "gemini-api_gemini-api-docs"})
 
@@ -81,7 +81,7 @@ def _load_secret_values() -> list[str]:
 class ShowcaseDepersonalizer:
     """Deterministic 1-to-1 showcase aliaser holding zero private cleartext identifiers."""
     def __init__(self) -> None:
-        self._dynamic_ws, self._mcp_aliases, self._aliased_uuids = {}, {}, set()
+        self._dynamic_ws, self._mcp_aliases, self._aliased_uuids, self._short_id_map, self._aliased_short_ids = {}, {}, set(), {}, set()
         self._fallback_idx, self._home_user, self._secret_vals = 0, Path.home().name, _load_secret_values()
     def uuid_alias(self, orig_id: str) -> str:
         raw = (orig_id or "").strip()
@@ -94,6 +94,8 @@ class ShowcaseDepersonalizer:
         hx = digest.hex()
         aliased = f"{hx[:8]}-{hx[8:12]}-{hx[12:16]}-{hx[16:20]}-{hx[20:32]}"
         self._aliased_uuids.add(aliased)
+        if re.fullmatch(r"[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}", low) and low[:8] not in self._aliased_short_ids:
+            self._short_id_map.setdefault(low[:8], aliased[:8]); self._aliased_short_ids.add(aliased[:8])
         return aliased
     def sha_alias(self, orig_sha: str) -> str: return hashlib.sha256(SHOWCASE_SALT + orig_sha.encode("utf-8")).hexdigest()[: len(orig_sha)] if orig_sha else ""
     def alias_repo(self, raw_slug: str) -> str:
@@ -258,16 +260,7 @@ def _depersonalize_wire_telemetry(wt: Any, dp: ShowcaseDepersonalizer) -> Any:
 def _sanitize_demo_run_advisor(raw_ra: Any, dp: ShowcaseDepersonalizer) -> dict[str, Any] | None:
     return depersonalize_run_advisor(raw_ra, dp, _scrub_dyn_ws, _scrub_demo_val)
 def _sanitize_demo_api_digest(raw_ad: Any, dp: ShowcaseDepersonalizer) -> dict[str, Any] | None:
-    if not isinstance(raw_ad, dict): return None
-    out, aliases = _scrub_demo_val(copy.deepcopy(raw_ad), dp), sorted(dp._mcp_aliases.items(), key=lambda kv: len(kv[0]), reverse=True)
-    out.pop("api_key", None)
-    def _sub(v: Any) -> Any:
-        if isinstance(v, str) and v:
-            for raw_s, rep_s in aliases: v = re.sub(rf"(?<![A-Za-z0-9_-]){re.escape(raw_s)}(?![A-Za-z0-9_-])", rep_s, v, flags=re.I)
-        return [_sub(x) for x in v] if isinstance(v, list) else ({k: _sub(x) for k, x in v.items()} if isinstance(v, dict) else v)
-    for fk in ("rework_takeaway", "error_takeaway", "mcp_takeaway", "change_highlight", "rework_verdict", "top_error_pattern", "idle_mcp_summary", "idle_note", "project_insights", "error_probe_split"):
-        if out.get(fk) is not None: out[fk] = _sub(out[fk])
-    return out
+    return depersonalize_api_digest(raw_ad, dp, _alias_mcp_server, _scrub_dyn_ws, scrub_val_fn=_scrub_demo_val)
 def _alias_billing_proj(obj: dict[str, Any], dp: ShowcaseDepersonalizer) -> str:
     raw_pid, raw_pname, raw_slug = str(obj.get("project_id") or ""), str(obj.get("project_name") or ""), str(obj.get("slug") or "")
     aliased_pname = dp.alias_project_name(raw_pid, raw_pname, raw_slug)
@@ -345,6 +338,7 @@ def _dedupe_project_list(raw_groups: list[dict[str, Any]], dp: ShowcaseDepersona
 def depersonalize_stats_bundle(raw_bundle: dict[str, Any], dp: ShowcaseDepersonalizer) -> dict[str, Any]:
     from build_github_showcase import sanitize_demo_quota_and_pools
     b, seen_ws_ids = copy.deepcopy(raw_bundle), set()
+    collect_short_id_map(raw_bundle, dp)
     b["version"] = __version__
     for list_key in ("all_workspaces", "top_workspaces"):
         for w in b.get(list_key) or []:
@@ -369,7 +363,7 @@ def depersonalize_stats_bundle(raw_bundle: dict[str, Any], dp: ShowcaseDepersona
     if b.get("error_summary") is not None: b["error_summary"] = _depersonalize_error_summary(depersonalize_error_summary_probes(b["error_summary"], dp, _scrub_dyn_ws), dp)
     if b.get("wire_telemetry") is not None: b["wire_telemetry"] = _depersonalize_wire_telemetry(b["wire_telemetry"], dp)
     if isinstance(b.get("run_advisor"), dict): b["run_advisor"] = _sanitize_demo_run_advisor(b["run_advisor"], dp)
-    if isinstance(b.get("api_digest"), dict): b["api_digest"] = _sanitize_demo_api_digest(depersonalize_api_digest(b["api_digest"], dp, _alias_mcp_server, _scrub_dyn_ws), dp)
+    if isinstance(b.get("api_digest"), dict): b["api_digest"] = _sanitize_demo_api_digest(b["api_digest"], dp)
     b["unmapped_models"], b["unmapped_issue_url"] = [], ""
     if isinstance(b.get("catalog_sync"), dict):
         rev = int(b["catalog_sync"].get("bundled_revision") or 2)
@@ -480,6 +474,7 @@ def _update_readme_blocks(tree_ascii: str, def_ascii: str, qck_ascii: str, rich_
 def main() -> None:
     dp, dirs = ShowcaseDepersonalizer(), {"data_dir": AGY_DATA_DIR, "brain_dir": AGY_BRAIN_DIR, "db_file": AGY_DB_FILE, "config_dir": AGY_CONFIG_DIR, "bg_dir": AGY_BG_DIR}
     raw_90 = build_nexus_stats_bundle(**dirs, period="last_90d", style="default")
+    collect_short_id_map(raw_90, dp, brain_dir=AGY_BRAIN_DIR, db_file=AGY_DB_FILE, data_dir=AGY_DATA_DIR)
     dep_90, tree_ascii = depersonalize_stats_bundle(raw_90, dp), _build_showcase_session_tree_ascii(dp)
     def_ascii, qck_ascii, rich_ascii = render_ascii_default(dep_90), render_ascii_quick(dep_90), render_ascii_rich(dep_90)
     for ln in qck_ascii.splitlines(): assert len(ln) <= 40, f"quick line >40 chars ({len(ln)}): {ln}"

@@ -329,7 +329,7 @@ def test_v470_node_vm_caret_ytd_trim_singleline_tables_and_drawer(tmp_path: Path
     assert "v9-col-actions-sticky" in out["projHtml"] and "#fa-chart-line" in out["projHtml"] and "#fa-folder-open" in out["projHtml"]
     assert out["projHtml"].index("v9-table-legend-host") < out["projHtml"].index("v9-table-scroll")
     assert "v9-billing-toggle-btn" in out["billHtml"] and "Inactive Tiers (1)" in out["billHtml"]
-    assert "v9OpenDropsDrawerBtn" in out["errCardHtml"] and "Canceled / Interrupted:" in out["errCardHtml"]
+    assert "v9OpenDropsDrawerBtn" in out["errCardHtml"] and "v9-err-summary-strip" in out["errCardHtml"] and "Canceled" in out["errCardHtml"]
     assert out["dlgTag"] == "DIALOG" and out["dlgClosedBy"] == "any" and out["dlgRole"] is None and out["dlgAriaModal"] is None
     assert out["dlgOpenBeforeEsc"] is True and out["dlgOpenAfterEsc"] is False and out["focusRestored"] is True
     for txt in ("LS / Container Restart", "Idle Stream Cliff", "Headless Cap (240s)", "Provider Stream Reset", "Canceled or Interrupted", "&lt;script&gt;xss&lt;/script&gt;", "&lt;img onerror=alert(1)&gt;"):

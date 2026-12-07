@@ -309,6 +309,14 @@
     setBadge("v9BnavBadgeDocs", counts.docs);
   }
 
+  function formatContextPillLabel(scoped, activeProj, pid) {
+    const scopeLabel = scoped
+      ? String(activeProj?.project_name || pid || "Project").trim()
+      : "All Projects";
+    const winLabel = "30d Active";
+    return `${scopeLabel} · ${winLabel}`;
+  }
+
   function syncRow2RightSlot(view, scoped, activeProj, pid) {
     const showPeriod = view === "analytics" || view === "billing";
     const showMetric = view === "analytics";
@@ -318,7 +326,11 @@
     const ctxEl = getEl("v9Row2ContextPill");
     if (ctxEl) {
       ctxEl.classList?.toggle?.("hidden", !showCtx);
-      if (showCtx) ctxEl.textContent = "All Projects · 30d Active";
+      if (showCtx) {
+        const label = formatContextPillLabel(scoped, activeProj, pid);
+        ctxEl.textContent = label;
+        ctxEl.setAttribute?.("title", label);
+      }
     }
     getEl("v9OpenUploadBtn")?.classList?.toggle?.("hidden", !scoped);
     const repoLink = getEl("v9Row2RepoLink");
@@ -458,6 +470,6 @@
   V9.CockpitNav = {
     VALID_VIEWS, SYMMETRIC_VIEWS,
     syncChrome, selectProjectScope, selectView, jumpToQuotaPacers, jumpToHomePools: jumpToQuotaPacers,
-    normalizeCockpitView, computeBadgeCounts, bindEvents,
+    normalizeCockpitView, computeBadgeCounts, formatContextPillLabel, bindEvents,
   };
 })(typeof globalThis !== "undefined" ? globalThis : (typeof window !== "undefined" ? window : {}));

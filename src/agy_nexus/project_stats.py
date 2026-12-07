@@ -2,7 +2,6 @@
 """agy_nexus.project_stats — Project-Scoped Stats Filtering, Session Roster & Code Health."""
 from __future__ import annotations
 
-from datetime import datetime, timezone
 import inspect, re, threading, time
 from pathlib import Path
 from typing import Any
@@ -27,9 +26,7 @@ _PROJECT_HEALTH_REFRESHING: set[str] = set()
 def clear_project_code_health_cache() -> None:
     """Clear the in-memory per-workspace code health cache."""
     global _PROJECT_HEALTH_CACHE_GEN
-    with _PROJECT_HEALTH_CACHE_LOCK:
-        _PROJECT_HEALTH_CACHE.clear()
-        _PROJECT_HEALTH_CACHE_GEN += 1
+    with _PROJECT_HEALTH_CACHE_LOCK: _PROJECT_HEALTH_CACHE.clear(); _PROJECT_HEALTH_CACHE_GEN += 1
 
 
 def _project_signal_keys(pid: str, pslug: str, pname: str, eff_ws: list[str]) -> tuple[str, ...]:
@@ -99,17 +96,30 @@ def resolve_session_project_identity(
     return root_cid, pid, pname, wpath
 
 
+def _normalize_project_sessions(sessions: list[dict[str, Any]], active_jobs: set[str], now_ts: float) -> list[dict[str, Any]]:
+    """Normalize status, is_running, is_retired, and last_updated_ts across project session dicts."""
+    from .sessions import normalize_session_run_state
+    out: list[dict[str, Any]] = []
+    for s in sessions:
+        cid = str(s.get("conversation_id") or "")
+        last_ts = float(s.get("last_updated_ts") or parse_iso_epoch(str(s.get("last_updated") or s.get("last_modified") or "")) or 0.0)
+        is_ret = bool(s.get("is_retired") or str(s.get("status") or "").upper() == "RETIRED")
+        has_job = bool(cid in active_jobs or s.get("has_active_job"))
+        st, is_run = normalize_session_run_state(str(s.get("status") or "IDLE"), is_retired=is_ret, last_ts=last_ts, has_active_job=has_job, now_ts=now_ts)
+        out.append({**s, "status": st, "is_running": is_run, "is_retired": is_ret, "has_active_job": has_job, "last_updated_ts": last_ts})
+    return out
+
+
 def build_fleet_project_index(
     conv_cache: dict[str, dict[str, Any]], db_convs: dict[str, dict[str, Any]], live_sess_map: dict[str, dict[str, Any]],
     projects_map: dict[str, dict[str, Any]], tree_bundle: dict[str, Any], s_iso: str, e_iso: str,
     *, bg_dir: Path | None = None, brain_dir: Path | None = None, demo_mode: bool = False, ledger: dict[str, Any] | None = None,
 ) -> dict[str, Any]:
     """Compute workstation-wide window steps, retail micros, color_slots, session count, and latest session ID."""
-    proj_steps: dict[str, int] = {}
-    proj_retail: dict[str, int] = {}
-    proj_meta: dict[str, dict[str, Any]] = {}
-    proj_sessions: dict[str, list[dict[str, Any]]] = {}
-    proj_seen_cids: dict[str, set[str]] = {}
+    from .sessions import load_active_job_cids
+    active_jobs, now_ts = load_active_job_cids(bg_dir), time.time()
+    proj_steps: dict[str, int] = {}; proj_retail: dict[str, int] = {}; proj_meta: dict[str, dict[str, Any]] = {}
+    proj_sessions: dict[str, list[dict[str, Any]]] = {}; proj_seen_cids: dict[str, set[str]] = {}
     for tp in tree_bundle.get("projects") or []:
         pid = str(tp.get("project_id") or "")
         if not pid:
@@ -135,7 +145,7 @@ def build_fleet_project_index(
             if wpath not in cur["workspaces"]: cur["workspaces"].append(wpath)
         if not (m := db_convs.get(cid) or {}).get("is_subagent") and cid not in proj_seen_cids.get(pid, set()):
             proj_seen_cids.setdefault(pid, set()).add(cid)
-            proj_sessions.setdefault(pid, []).append({"conversation_id": cid, "title": str(m.get("title") or ""), "status": str(m.get("status") or "IDLE"), "is_running": False, "last_updated_ts": 0.0})
+            proj_sessions.setdefault(pid, []).append({"conversation_id": cid, "title": str(m.get("title") or ""), "status": str(m.get("status") or "IDLE"), "is_retired": bool(m.get("is_retired")), "last_updated": str(m.get("last_modified") or ""), "last_updated_ts": float(m.get("last_updated_ts") or 0.0)})
 
     for cid, meta in db_convs.items():
         if meta.get("is_subagent") and cid not in conv_cache and int(meta.get("step_count") or 0) > 0:
@@ -160,7 +170,9 @@ def build_fleet_project_index(
         for pw in ((projects_map.get(pid) or {}).get("workspace_paths") or ()):
             if pw and str(pw) not in meta["workspaces"]: meta["workspaces"].append(str(pw))
         if not meta.get("workspace_path") and meta["workspaces"]: meta["workspace_path"] = meta["workspaces"][0]
-        enriched = enrich_cockpit_project_entry({**meta, "sessions": proj_sessions.get(pid, [])}, ws_paths=meta["workspaces"], bg_dir=bg_dir, brain_dir=brain_dir, relay_signals=relay_signals, demo_mode=demo_mode)
+        norm_sess = _normalize_project_sessions(proj_sessions.get(pid, []), active_jobs, now_ts)
+        meta["running_count"] = sum(1 for s in norm_sess if s.get("is_running"))
+        enriched = enrich_cockpit_project_entry({**meta, "sessions": norm_sess}, ws_paths=meta["workspaces"], bg_dir=bg_dir, brain_dir=brain_dir, relay_signals=relay_signals, demo_mode=demo_mode)
         for k in ("slug", "repo_provider", "repo_label", "repo_url", "active_staged_handoffs", "unread_relays", "capture_count", "working_on_now"):
             meta[k] = enriched[k]
 
@@ -232,8 +244,7 @@ def _copy_health_payload(payload: dict[str, Any]) -> dict[str, Any]:
 def _evict_project_health_cache(cache_key: str) -> None:
     """Remove a missing or unreadable workspace entry from _PROJECT_HEALTH_CACHE."""
     if cache_key:
-        with _PROJECT_HEALTH_CACHE_LOCK:
-            _PROJECT_HEALTH_CACHE.pop(cache_key, None)
+        with _PROJECT_HEALTH_CACHE_LOCK: _PROJECT_HEALTH_CACHE.pop(cache_key, None)
 
 
 def _walk_workspace_code_health(resolved: Path) -> dict[str, Any]:
@@ -248,14 +259,12 @@ def _walk_workspace_code_health(resolved: Path) -> dict[str, Any]:
         except OSError:
             continue
         for entry in entries:
-            if entry.is_symlink():
-                continue
+            if entry.is_symlink(): continue
             if entry.is_dir():
                 if entry.name not in SKIP_CODE_DIRS and not entry.name.startswith("."):
                     stack.append(entry)
                 continue
-            if entry.suffix.lower() not in CODE_EXTS or is_sensitive_filename(entry.name):
-                continue
+            if entry.suffix.lower() not in CODE_EXTS or is_sensitive_filename(entry.name): continue
             try:
                 if entry.stat().st_size > 1_000_000:
                     continue
@@ -263,13 +272,10 @@ def _walk_workspace_code_health(resolved: Path) -> dict[str, Any]:
             except OSError:
                 continue
             status = "compliant" if lcnt <= 500 else ("warning" if lcnt <= 650 else "violation")
-            compliant += int(status == "compliant")
-            warning += int(status == "warning")
-            violations += int(status == "violation")
+            compliant += int(status == "compliant"); warning += int(status == "warning"); violations += int(status == "violation")
             total_lines += lcnt
             modules.append({"name": entry.relative_to(resolved).as_posix(), "lines": lcnt, "status": status})
-            if len(modules) >= 300:
-                break
+            if len(modules) >= 300: break
     modules.sort(key=lambda m: (-m["lines"], m["name"]))
     return {
         "available": True, "workspace_path": str(resolved), "target_lines": 500, "ceiling_lines": 650,
@@ -431,7 +437,8 @@ def build_project_scope_payload(
     bg_dir: Path | None = None, brain_dir: Path | None = None, relay_signals: dict[str, Any] | None = None, demo_mode: bool = False,
 ) -> dict[str, Any]:
     """Build project_scope metadata (workstation share, 700-step context budget, handoff counts, code health, cockpit)."""
-    sessions = list((pb or {}).get("sessions") or proj_meta.get("sessions") or [])
+    from .sessions import load_active_job_cids
+    sessions = _normalize_project_sessions(list((pb or {}).get("sessions") or proj_meta.get("sessions") or []), load_active_job_cids(bg_dir), time.time())
     running_s = [s for s in sessions if s.get("is_running")]
     pool_for_budget = running_s or sessions
     top_sess = max(pool_for_budget, key=lambda s: int(s.get("step_count") or 0)) if pool_for_budget else None
@@ -479,17 +486,10 @@ def compact_project_hierarchy_sessions(project_hierarchy: dict[str, Any]) -> Non
     """Strip per-session steps_series/tokens_series/cost_series arrays from Whole-Fleet project_hierarchy to reduce payload size."""
     if not isinstance(project_hierarchy, dict):
         return
-    groups: list[dict[str, Any]] = []
-    groups.extend(project_hierarchy.get("top_projects") or [])
-    groups.extend(project_hierarchy.get("idle_projects") or [])
-    if isinstance(project_hierarchy.get("other_projects"), dict):
-        groups.append(project_hierarchy["other_projects"])
+    groups = [*(project_hierarchy.get("top_projects") or []), *(project_hierarchy.get("idle_projects") or [])]
+    if isinstance(project_hierarchy.get("other_projects"), dict): groups.append(project_hierarchy["other_projects"])
     for pg in groups:
-        if not isinstance(pg, dict):
-            continue
-        pg.pop("overflow_sessions_series", None)
-        for s in pg.get("sessions") or []:
-            if isinstance(s, dict):
-                s.pop("steps_series", None)
-                s.pop("tokens_series", None)
-                s.pop("cost_series", None)
+        if isinstance(pg, dict):
+            pg.pop("overflow_sessions_series", None)
+            for s in pg.get("sessions") or []:
+                if isinstance(s, dict): s.pop("steps_series", None); s.pop("tokens_series", None); s.pop("cost_series", None)
