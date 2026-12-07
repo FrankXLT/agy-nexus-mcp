@@ -235,7 +235,7 @@ def _build_mock_digest_env(
 def test_wave4_llm_schema_word_trim_scoped_api_and_telemetry_refresh(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    """Verify word-safe trim, Hydrogen responseSchema, telemetry_refresh notice cooldowns, today/7d bounds & GET API."""
+    """Verify word-safe trim, Hydrogen responseSchema, retired telemetry_refresh trigger, today/7d bounds & GET API."""
     long_copy = " ".join(["refactor"] * 60)
     trimmed = digest_evidence.trim_insight_copy(long_copy, max_chars=280)
     assert 260 <= len(trimmed) <= 280 and trimmed.endswith("refactor...")
@@ -310,15 +310,16 @@ def test_wave4_llm_schema_word_trim_scoped_api_and_telemetry_refresh(
     bundle = {"kpis": {"total_conversations": 2, "window_steps": 12}, "rework_summary": {"edit_ops": 8, "rework_loops": 2, "failed_tool_steps": 1, "sessions_with_edits": 2}}
     res_manual = api_digest.evaluate_digest_once(bundle=bundle, force=True, bg_dir=bg_dir, project_id="proj-alpha", period="today")
     assert res_manual["status"] == "ok" and res_manual["period"] == "today"
-    assert published_calls[-1]["args"][0] == "telemetry_refresh" and published_calls[-1]["kwargs"]["cooldown_s"] == 0
-    assert any(n.get("event") == "telemetry_refresh" for n in relay_bus.list_notices(bg_dir=bg_dir))
+    assert published_calls == []
+    assert "telemetry_refresh" not in relay_bus.TRIGGER_KEYS
+    assert relay_bus.list_notices(bg_dir=bg_dir) == []
 
     with api_digest._locked_state(bg_dir) as (st, _p):
         st["last_checked_at"] = "2020-01-01T00:00:00Z"
         st["last_evaluated_at"] = st["evaluated_at"] = "2020-01-01T00:00:00Z"
     bundle_sched = {"kpis": {"total_conversations": 5, "window_steps": 25}, "rework_summary": {"edit_ops": 14, "rework_loops": 3, "failed_tool_steps": 1, "sessions_with_edits": 3}}
     res_sched = api_digest.evaluate_digest_once(bundle=bundle_sched, force=False, trigger_source="scheduled", bg_dir=bg_dir, project_id="proj-alpha", period="today")
-    assert res_sched["status"] == "ok" and published_calls[-1]["kwargs"]["cooldown_s"] == 300
+    assert res_sched["status"] == "off" and res_sched["skipped"] is True and published_calls == []
 
     anchor = date(2026, 12, 7)
     t_s, t_e, _, t_pk, *_ = stats._resolve_window_bounds("today", "", "", 0, "", anchor)
@@ -408,7 +409,7 @@ const document = {{
   addEventListener: (t, fn) => {{ (docEv[t] = docEv[t] || []).push(fn); }}, dispatchEvent: (e) => {{ (docEv[e.type] || []).forEach((f) => f(e)); }},
 }};
 const fetchCalls = [];
-const ssePayload = {{ id: "ntc_wave4_1", event: "telemetry_refresh", title: "Analytics & KPI Insights Updated", body: "src/api.py hotspot refreshed", url: "/web#analytics", data: {{ focus_target: "v9EfficiencyCard" }} }};
+const ssePayload = {{ id: "ntc_wave4_1", event: "build_status", title: "Analytics & KPI Insights Updated", body: "src/api.py hotspot refreshed", url: "/web#analytics", data: {{ focus_target: "v9EfficiencyCard" }} }};
 const ctx = {{
   Set, Map, Array, Object, String, Number, Boolean, JSON, Math, Date, RegExp, Intl, URL, URLSearchParams, WeakSet, WeakMap, Promise, AbortController, Headers, TextDecoder,
   localStorage: {{ getItem: (k) => (k in store ? store[k] : null), setItem: (k, v) => {{ store[k] = String(v); }}, removeItem: (k) => {{ delete store[k]; }} }},
@@ -419,7 +420,7 @@ const ctx = {{
   setTimeout, clearTimeout, setInterval, clearInterval, requestAnimationFrame: (fn) => fn(),
   fetch: async (url, opts) => {{
     fetchCalls.push({{ url: String(url), opts: opts || {{}} }});
-    if (String(url).includes("/web/api/notifications/events")) return {{ ok: true, status: 200, text: async () => "event: telemetry_refresh\ndata: " + JSON.stringify(ssePayload) + "\n\n" }};
+    if (String(url).includes("/web/api/notifications/events")) return {{ ok: true, status: 200, text: async () => "event: notice\ndata: " + JSON.stringify(ssePayload) + "\n\n" }};
     return {{ ok: true, status: 200, json: async () => ({{ ok: true }}) }};
   }},
 }};
@@ -438,7 +439,7 @@ V9.fmtBytes = (b) => b + " B";
 
 
 def test_wave4_frontend_efficiency_errors_wire_and_toast_vm(tmp_path: Path) -> None:
-    """Verify #v9EfficiencyDigestBox removal, hotspot inspector jump, probe/unused strips, and SSE telemetry_refresh toast."""
+    """Verify v5.2.1 EfficiencyCard, openSessionInspector, ErrorsCard, collapsed Wire table, and build_status SSE notice."""
     assert "v9EfficiencyDigestBox" not in (V9_DIR / "index.html").read_text(encoding="utf-8")
     assert "v9EfficiencyDigestBox" not in (V9_DIR / "v9_efficiency_card.js").read_text(encoding="utf-8")
 
@@ -457,8 +458,7 @@ const richBundle = {{
 }};
 V9.EfficiencyCard.render(richBundle);
 const effHtml = elems.v9EfficiencyCard.innerHTML;
-const pillBtn = mkEl("button", ""); pillBtn.className = "v9-nav-btn v9-eff-inspect-btn"; pillBtn.setAttribute("data-eff-row", "0"); pillBtn.setAttribute("data-hotspot-project", "proj-alpha"); pillBtn.setAttribute("data-hotspot-session", "sess-a1-1111");
-elems.v9EfficiencyCard.appendChild(pillBtn); pillBtn.click();
+V9.openSessionInspector("proj-alpha", "sess-a1-1111", {{ reason: "rework_hotspot" }});
 const errInsight = mkEl("p", "v9ErrorInsight"); errInsight.innerHTML = "[Hydrogen 4] stale dump"; body.appendChild(errInsight);
 V9.ErrorsCard.render(richBundle);
 const errHtml = elems.v9ErrorsCard.innerHTML;
@@ -466,6 +466,10 @@ const errInsightHidden = errInsight.classList.contains("hidden");
 const errInsightHtml = errInsight.innerHTML;
 V9.Analytics.renderWireSection(richBundle);
 const wireHtml = elems.v9WireClientHost.innerHTML;
+const showAllBtn = mkEl("button", "v9WireShowAllBtn");
+elems.v9WireClientHost.appendChild(showAllBtn);
+showAllBtn.click();
+const wireExpandedHtml = elems.v9WireClientHost.innerHTML;
 (async () => {{
   V9.Notifications.startSSE();
   await new Promise((r) => setTimeout(r, 20));
@@ -473,9 +477,9 @@ const wireHtml = elems.v9WireClientHost.innerHTML;
   const badgeText = elems.v9NoticeBadge.textContent, badgeVisible = !elems.v9NoticeBadge.classList.contains("hidden");
   const toastEl = elems.v9LiveToast, toastVisible = Boolean(toastEl && !toastEl.classList.contains("hidden"));
   const toastTitle = toastEl?.querySelector(".v9-live-toast-title")?.textContent || "";
-  toastEl?.querySelector(".v9-live-toast-action").click();
+  toastEl?.querySelector(".v9-live-toast-action")?.click();
   await new Promise((r) => setTimeout(r, 50));
-  console.log(JSON.stringify({{ hasDigestBox, hasSyncBtn, collapsedAtZero, hasHotspotStrip: effHtml.includes("v9EfficiencyHotspotsStrip"), effHtml, inspectorCalls, errHtml, errInsightHidden, errInsightHtml, wireHtml, reloadCount: reloadCalls.length, badgeText, badgeVisible, toastVisible, toastTitle, liveToastInnerHtmlWrites, viewSwitches, afterDismissBadge: elems.v9NoticeBadge.textContent, hasPulse: elems.v9EfficiencyCard.classList.contains("v9-kpi-pulse"), dismissPosted: fetchCalls.some((c) => c.url.includes("/web/api/notifications/dismiss")) }}));
+  console.log(JSON.stringify({{ hasDigestBox, hasSyncBtn, collapsedAtZero, hasHotspotStrip: effHtml.includes("v9EfficiencyHotspotsStrip"), effHtml, inspectorCalls, errHtml, errInsightHidden, errInsightHtml, wireHtml, wireExpandedHtml, reloadCount: reloadCalls.length, badgeText, badgeVisible, toastVisible, toastTitle, liveToastInnerHtmlWrites, viewSwitches, afterDismissBadge: elems.v9NoticeBadge.textContent, hasPulse: elems.v9EfficiencyCard.classList.contains("v9-kpi-pulse"), dismissPosted: fetchCalls.some((c) => c.url.includes("/web/api/notifications/dismiss")) }}));
   process.exit(0);
 }})();
 """
@@ -485,19 +489,24 @@ const wireHtml = elems.v9WireClientHost.innerHTML;
     assert proc.returncode == 0, f"STDOUT:\n{proc.stdout}\nSTDERR:\n{proc.stderr}"
     out = json.loads(proc.stdout.strip().splitlines()[-1])
 
-    assert out["hasDigestBox"] is False and out["hasSyncBtn"] is True and out["collapsedAtZero"] is True and out["hasHotspotStrip"] is True
-    assert 'class="v9-eff-table"' in out["effHtml"] and 'class="v9-nav-btn v9-eff-inspect-btn"' in out["effHtml"]
-    assert 'data-hotspot-project="proj-alpha"' in out["effHtml"] and 'data-hotspot-session="sess-a1-1111"' in out["effHtml"]
-    assert "Low cache" in out["effHtml"] and 'id="v9ReworkInsight"' in out["effHtml"] and "v9-hotspot-pill" not in out["effHtml"]
+    assert out["hasDigestBox"] is False and out["hasSyncBtn"] is False and out["collapsedAtZero"] is True and out["hasHotspotStrip"] is False
+    assert 'id="v9ReworkInsight"' not in out["effHtml"] and 'class="v9-eff-table"' not in out["effHtml"]
+    assert "v9-eff-inspect-btn" not in out["effHtml"] and "v9-hotspot-pill" not in out["effHtml"]
+    assert "First-Pass Clean %" in out["effHtml"] and "Tool Success %" in out["effHtml"]
     assert out["inspectorCalls"] == [{"pid": "proj-alpha", "sid": "sess-a1-1111"}]
     assert 'class="v9-err-summary-strip"' in out["errHtml"]
     assert "Active-Run Errors" in out["errHtml"] and "Stream Drops" in out["errHtml"]
     assert "Startup Auth Probes (Excluded)" in out["errHtml"] and "Canceled" in out["errHtml"]
     assert out["errInsightHidden"] is True and out["errInsightHtml"] == "" and "[Hydrogen 4]" not in out["errHtml"]
-    assert 'class="v9-wire-loaded-card"' in out["wireHtml"] and 'class="v9-wire-unused-badge"' in out["wireHtml"]
-    assert "Unused in Window" in out["wireHtml"] and "portainer" in out["wireHtml"]
-    assert "v9-adj-pill" not in out["wireHtml"] and "unused_mcps" not in out["wireHtml"]
-    assert "portainer had 0 calls with 24.5 KB schema tax." not in out["wireHtml"]
+    assert 'class="v9-wire-loaded-card"' in out["wireHtml"] and "Configured IDE MCP Servers" in out["wireHtml"]
+    assert "Show All 1" in out["wireHtml"] and "<tr>" not in out["wireHtml"]
+    assert "v9-wire-unused-badge" not in out["wireHtml"] and "Unused in Window" not in out["wireHtml"]
+    assert "Window Calls" not in out["wireHtml"] and "portainer had 0 calls with 24.5 KB schema tax." not in out["wireHtml"]
+    assert "Collapse" in out["wireExpandedHtml"] and "portainer" in out["wireExpandedHtml"]
+    for col in ("Server", "Scope", "Tools", "Schema KB"):
+        assert col in out["wireExpandedHtml"]
+    assert "v9-wire-unused-badge" not in out["wireExpandedHtml"] and "Unused in Window" not in out["wireExpandedHtml"]
+    assert "Window Calls" not in out["wireExpandedHtml"] and "portainer had 0 calls with 24.5 KB schema tax." not in out["wireExpandedHtml"]
     assert out["reloadCount"] == 1 and out["badgeVisible"] is True and out["badgeText"] == "1"
     assert out["toastVisible"] is True and out["toastTitle"] == "Analytics & KPI card details updated" and out["liveToastInnerHtmlWrites"] == 0
     assert out["viewSwitches"] == ["analytics"] and out["afterDismissBadge"] == "0" and out["dismissPosted"] is True and out["hasPulse"] is True

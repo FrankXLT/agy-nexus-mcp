@@ -11,10 +11,9 @@
   const CLOCK_OPTS = [["auto", "Auto"], ["24h", "24-Hour"], ["12h", "12-Hour"]];
   const DATE_OPTS = [["auto", "Auto"], ["iso", "YYYY-MM-DD"], ["mdy", "MMM D, YYYY"], ["dmy", "D MMM YYYY"]];
   const USD_STYLE_OPTS = [["auto", "Auto"], ["cents", "Exact Cents"], ["compact", "Compact"]];
-  const DIGEST_CADENCES = [[0, "Off"], [2, "2h"], [4, "4h"], [6, "6h"], [8, "8h"], [12, "12h"], [16, "16h"], [24, "24h Nightly"]];
   const PREF_KEYS = { clockFormat: "nexus_v9_clock_fmt", dateFormat: "nexus_v9_date_fmt", usdStyle: "nexus_v9_usd_style", creditsPurchasedUsd: "nexus_v9_credits_usd", effectivePlanCostUsd: "nexus_v9_plan_cost_usd" };
   const boundEvts = new WeakMap(), boundDlgs = new WeakSet();
-  let triggerRef = null, activeTab = "appearance", budgetSavedTimer = null, savingBudget = false, savingOptOut = false, savingDigest = false, digestFetchSeq = 0;
+  let triggerRef = null, activeTab = "appearance", budgetSavedTimer = null, savingBudget = false, savingOptOut = false;
 
   const getEl = (id) => (typeof document !== "undefined" && typeof document.getElementById === "function" ? document.getElementById(id) : null);
   const qsa = (node, sel) => (node && typeof node.querySelectorAll === "function" ? Array.from(node.querySelectorAll(sel)) : []);
@@ -129,58 +128,7 @@
     return mount;
   }
 
-  const readDigestSummary = (st = getState()) => (st.bundle && st.bundle.api_digest && typeof st.bundle.api_digest === "object" ? st.bundle.api_digest : (st.apiDigest || null));
-  const normalizeDigestCadence = (v) => (DIGEST_CADENCES.some(([h]) => h === Number(v)) ? Number(v) : 12);
-
-  function ensureDigestSection() {
-    const mount = getEl("v9SettingsDigestMount");
-    if (!mount || getEl("v9SettingsDigestCadenceSelect")) return mount;
-    mount.textContent = ""; mount.setAttribute?.("aria-label", "Background API Insights");
-    const row = makeEl("label", { class: "v9-lease-defaults-row v9-select-row", for: "v9SettingsDigestCadenceSelect" }), meta = makeEl("span", { class: "v9-toggle-meta" });
-    meta.append(makeEl("span", { class: "v9-toggle-title" }, "API Insights Cadence"), makeEl("span", { class: "v9-toggle-sub" }, "Automatic background evaluation on new activity ($0.00 when idle)"));
-    const sel = makeEl("select", { id: "v9SettingsDigestCadenceSelect", class: "v9-select", name: "digestCadence" });
-    DIGEST_CADENCES.forEach(([val, lbl]) => { const o = makeEl("option", { value: String(val) }, lbl); o.value = String(val); sel.appendChild(o); });
-    sel.value = "12"; row.append(meta, sel);
-    mount.append(makeEl("h3", { class: "v9-settings-label" }, "Background API Insights"), row, makeEl("p", { id: "v9SettingsDigestHint", class: "v9-settings-hint hidden" }, ""));
-    return mount;
-  }
-
-  const DIGEST_STATUS_MSGS = {
-    ok: (w, m) => `Last ${m} check ran${w}.`,
-    skipped_idle: (w, m) => `Last checked${w}: no new activity ($0.00 spent; ${m}).`,
-    skipped_no_key: (w, m) => `Last checked${w}: Gemini API key not set (${m}).`,
-    skipped_budget: (w, m) => `Last checked${w}: budget cap reached (${m}).`,
-    error: (w, m) => `Last checked${w}: API Insights check failed (${m}).`,
-  };
-
-  function formatDigestHint(digest) {
-    const d = digest && typeof digest === "object" ? digest : null, model = (d && d.model_label) || "Hydrogen 4";
-    const ts = d && (d.last_checked_at || d.last_evaluated_at || d.evaluated_at);
-    const clk = ts && typeof V9.fmtClock === "function" ? String(V9.fmtClock(ts) || "") : "";
-    const when = clk ? ` at ${clk}` : "", cad = normalizeDigestCadence(d ? d.cadence_hours : 12), fn = DIGEST_STATUS_MSGS[String(d?.last_status || "never")];
-    if (cad === 0) return "Paused (Off). Background API Insights disabled.";
-    return fn ? fn(when, model) : (clk ? `${model} \u00b7 last checked ${clk}.` : "");
-  }
-
-  function applyDigestSummary(summary) {
-    const st = getState(), d = summary && typeof summary === "object" ? summary : { cadence_hours: 12 }, cad = normalizeDigestCadence(d.cadence_hours);
-    const merged = Object.assign({}, d, { cadence_hours: cad });
-    if (st.bundle && typeof st.bundle === "object") st.bundle.api_digest = Object.assign({}, st.bundle.api_digest || {}, merged);
-    st.apiDigest = merged;
-    const sel = getEl("v9SettingsDigestCadenceSelect"), hint = getEl("v9SettingsDigestHint");
-    if (sel) sel.value = String(cad);
-    if (hint) { const txt = formatDigestHint(merged); hint.textContent = txt; hint.classList?.toggle?.("hidden", !txt); }
-    return merged;
-  }
-
-  function syncDigestUI(opts) {
-    ensureDigestSection(); if (!getEl("v9SettingsDigestCadenceSelect")) return;
-    applyDigestSummary(readDigestSummary() || { cadence_hours: 12 });
-    if (opts?.fetchLive && isLiveUnlocked() && typeof V9.apiFetch === "function") {
-      const seq = ++digestFetchSeq;
-      Promise.resolve(V9.apiFetch("/web/api/digest")).then((res) => { if (seq === digestFetchSeq && res && !res.locked) applyDigestSummary(res); }).catch(() => {});
-    }
-  }
+  const hideStaleDigestMount = () => { const m = getEl("v9SettingsDigestMount"); if (m) { m.hidden = true; m.textContent = ""; } };
 
   const isLiveUnlocked = () => { const st = getState(); return Boolean(V9.isLiveAuthenticated?.() ?? (!st.demoMode && (st.sessionUnlocked || st.passphrase))); };
   const syncSecurityLockedHint = () => { const hint = getEl("v9SecurityLockedHint"), mount = getEl("v9SettingsPasskeysMount"); if (hint) hint.classList?.toggle?.("hidden", isLiveUnlocked() && (!mount || !mount.classList?.contains?.("hidden"))); };
@@ -200,7 +148,7 @@
     if (!opts || !opts.skipHooks) {
       if (next === "security") syncPasskeysSection();
       else if (next === "notifications") (root.V9?.Notifications || V9.Notifications)?.refreshConfig?.();
-      else if (next === "budget") { ensureBillingOverridesSection(); prefillBudgetInputs(); syncDisplayAndBillingUI(); syncDigestUI({ fetchLive: true }); }
+      else if (next === "budget") { ensureBillingOverridesSection(); hideStaleDigestMount(); prefillBudgetInputs(); syncDisplayAndBillingUI(); }
     }
     return next;
   }
@@ -229,14 +177,14 @@
   }
 
   function syncUI(opts) {
-    ensureDisplayLocaleSection(); ensureBillingOverridesSection();
+    ensureDisplayLocaleSection(); ensureBillingOverridesSection(); hideStaleDigestMount();
     const dlg = getEl("v9SettingsDialog"), st = getState(), { appearance, paper } = resolveAppearanceState();
     const docPal = typeof document !== "undefined" ? document.documentElement?.getAttribute?.("data-palette") : "";
     const palette = PALETTES.find((p) => p === st.palette || p === readStore("nexus_v9_palette") || p === docPal) || "maritime";
     const density = st.density === "d3" || readStore("nexus_v9_density") === "d3" ? "d3" : "d2";
     if (dlg) { setGroupActive(dlg, "data-v9-appearance", appearance); setGroupActive(dlg, "data-v9-palette", palette); setGroupActive(dlg, "data-v9-density", density); }
     const paperToggle = getEl("v9PaperSurfaceToggle"); if (paperToggle) paperToggle.checked = paper;
-    syncDisplayAndBillingUI(); prefillBudgetInputs(); syncDigestUI({ fetchLive: opts?.fetchDigest ?? !opts?.skipDigestFetch });
+    syncDisplayAndBillingUI(); prefillBudgetInputs();
     syncUpdateStatusUI(); syncSecurityLockedHint();
     if (!opts || !opts.skipPasskeys) syncPasskeysSection();
   }
@@ -288,14 +236,14 @@
       if (paper && mode !== "auto" && st.theme !== targetTheme && typeof V9.applyTheme === "function") V9.applyTheme(targetTheme);
     } else if (typeof V9.applyTheme === "function") V9.applyTheme(targetTheme);
     else { st.theme = targetTheme; writeStore("nexus_v9_theme", targetTheme); if (typeof document !== "undefined") document.documentElement?.setAttribute?.("data-theme", targetTheme); }
-    syncUI({ skipDigestFetch: true }); refreshVisualSurfaces("v9-theme-changed", { appearance: mode, paper: Boolean(paper), theme: st.theme || targetTheme });
+    syncUI(); refreshVisualSurfaces("v9-theme-changed", { appearance: mode, paper: Boolean(paper), theme: st.theme || targetTheme });
   }
 
   function commitAttrChoice(apiFn, stateKey, storeKey, domAttr, val, evtName) {
     const st = getState();
     if (typeof apiFn === "function") apiFn(val);
     else { st[stateKey] = val; writeStore(storeKey, val); if (typeof document !== "undefined") document.documentElement?.setAttribute?.(domAttr, val); }
-    syncUI({ skipDigestFetch: true }); refreshVisualSurfaces(evtName, { [stateKey]: val });
+    syncUI(); refreshVisualSurfaces(evtName, { [stateKey]: val });
   }
 
   const clearBudgetSaved = () => { if (budgetSavedTimer) { clearTimeout(budgetSavedTimer); budgetSavedTimer = null; } getEl("v9SettingsBudgetSaved")?.classList?.add?.("hidden"); };
@@ -374,33 +322,6 @@
     } finally { savingOptOut = false; if (toggle) toggle.disabled = false; }
   }
 
-  async function handleDigestChange(ev) {
-    const sel = getEl("v9SettingsDigestCadenceSelect"), hint = getEl("v9SettingsDigestHint"), st = getState();
-    const prev = readDigestSummary(st), prevHours = normalizeDigestCadence(prev ? prev.cadence_hours : 12);
-    const nextHours = normalizeDigestCadence(ev?.target?.value ?? sel?.value), lockMsg = "Session locked — unlock to update API Insights cadence.";
-    if (st.demoMode) {
-      if (!st.bundle || typeof st.bundle !== "object") st.bundle = {};
-      const next = applyDigestSummary(Object.assign({ model_label: "Hydrogen 4", last_status: "never" }, prev || {}, { cadence_hours: nextHours }));
-      dispatchEvt("v9-digest-changed", { digest: next }); V9.showToast?.("Updated API Insights cadence"); return next;
-    }
-    if (savingDigest || typeof V9.apiFetch !== "function") { if (sel) sel.value = String(prevHours); return null; }
-    savingDigest = true; digestFetchSeq++; if (sel) sel.disabled = true;
-    try {
-      const res = await V9.apiFetch("/web/api/digest", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ cadence_hours: nextHours }) });
-      if (!res || res.locked || res.error) {
-        if (sel) sel.value = String(prevHours);
-        if (hint) { hint.textContent = res?.locked ? lockMsg : String(res?.error || "Could not update API Insights cadence."); hint.classList?.remove?.("hidden"); }
-        return res || null;
-      }
-      const next = applyDigestSummary(Object.assign({}, prev || {}, res));
-      dispatchEvt("v9-digest-changed", { digest: next }); V9.showToast?.("Updated API Insights cadence"); return next;
-    } catch (err) {
-      if (sel) sel.value = String(prevHours);
-      if (hint) { hint.textContent = (err && (err.status === 401 || /locked/i.test(err.message || ""))) ? lockMsg : ((err && err.message) || "Failed to update API Insights cadence."); hint.classList?.remove?.("hidden"); }
-      return null;
-    } finally { savingDigest = false; if (sel) sel.disabled = false; }
-  }
-
   let wantRestoreFocus = true;
   const resetPasskeyPendingConfirm = () => (root.V9?.Passkeys || V9.Passkeys)?.resetPendingConfirm?.();
   const isHiddenEl = (el) => !el || el.hidden || el.classList?.contains?.("hidden") || (typeof el.closest === "function" && Boolean(el.closest("[hidden], .hidden")));
@@ -419,7 +340,7 @@
     const reqTab = typeof activeTabArg === "string" ? activeTabArg : (activeTabArg?.tab || "appearance");
     const trig = typeof activeTabArg === "string" ? maybeTrigger : (activeTabArg && typeof activeTabArg.focus === "function" ? activeTabArg : activeTabArg?.triggerEl);
     triggerRef = trig || getEl("v9SettingsBtn") || null;
-    setBudgetError(""); clearBudgetSaved(); setBudgetBusy(false); syncUI({ skipPasskeys: true, fetchDigest: true });
+    setBudgetError(""); clearBudgetSaved(); setBudgetBusy(false); syncUI({ skipPasskeys: true });
     const tab = setActiveTab(reqTab, { skipHooks: true }); syncPasskeysSection();
     if (isLiveUnlocked() || tab === "notifications") (root.V9?.Notifications || V9.Notifications)?.refreshConfig?.();
     if (!dlg.open) { if (typeof dlg.showModal === "function") dlg.showModal(); else { dlg.open = true; dlg.setAttribute?.("open", ""); } }
@@ -449,7 +370,7 @@
   function bindEvents() {
     const openBtn = getEl("v9SettingsBtn"); bindOnce(openBtn, "click", () => openDialog("appearance", openBtn));
     const dlg = getEl("v9SettingsDialog"); if (!dlg) return;
-    ensureDisplayLocaleSection(); ensureBillingOverridesSection(); ensureDigestSection();
+    ensureDisplayLocaleSection(); ensureBillingOverridesSection(); hideStaleDigestMount();
     [getEl("v9SettingsCloseBtn"), ...qsa(dlg, "[data-v9-close-settings], [data-close-dialog]")].forEach((b) => bindOnce(b, "click", () => closeDialog(true)));
     const tablist = getEl("v9SettingsTablist") || qsa(dlg, '[role="tablist"]')[0] || null;
     getTabButtons(dlg).forEach((btn) => bindOnce(btn, "click", () => setActiveTab(btn.getAttribute?.("data-v9-settings-tab"))));
@@ -482,9 +403,8 @@
     bindOnce(getEl("v9SettingsBillingResetBtn"), "click", () => { commitDisplayPrefs({ creditsPurchasedUsd: 0, effectivePlanCostUsd: null }, true); V9.showToast?.("Reset USD billing overrides"); });
     ["v9SettingsLimit5h", "v9SettingsLimit7d"].forEach((id) => bindOnce(getEl(id), "input", () => { setBudgetError(""); clearBudgetSaved(); }));
     bindOnce(getEl("v9SettingsBudgetForm"), "submit", handleBudgetSubmit);
-    bindOnce(getEl("v9SettingsDigestCadenceSelect"), "change", handleDigestChange);
     bindOnce(getEl("v9SettingsUpdateCheck"), "change", (ev) => setReleaseOptOut(!Boolean(ev?.target?.checked)));
-    syncUI({ skipPasskeys: true, skipDigestFetch: true });
+    syncUI({ skipPasskeys: true });
   }
 
   function activateSettingsTab(tab, trigger) {
@@ -494,5 +414,5 @@
   }
 
   V9.activateSettingsTab = activateSettingsTab;
-  V9.Settings = { openDialog, closeDialog, bindEvents, syncUI, syncDigestUI, setReleaseOptOut, setActiveTab, activateSettingsTab };
+  V9.Settings = { openDialog, closeDialog, bindEvents, syncUI, setReleaseOptOut, setActiveTab, activateSettingsTab };
 })();

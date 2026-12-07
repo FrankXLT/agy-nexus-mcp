@@ -37,12 +37,12 @@ def _load_script_mod(name: str):
 
 def test_v400_version_changelog_and_modular_budgets() -> None:
     """Verify 5.0.0 across pyproject, package, changelog archive split, scripts, and web/v9 modules."""
-    assert agy_nexus.__version__ == "5.2.0"
-    assert 'version = "5.2.0"' in (REPO_ROOT / "pyproject.toml").read_text(encoding="utf-8")
+    assert agy_nexus.__version__ == "5.2.1"
+    assert 'version = "5.2.1"' in (REPO_ROOT / "pyproject.toml").read_text(encoding="utf-8")
 
     changelog_lines = (REPO_ROOT / "CHANGELOG.md").read_text(encoding="utf-8").splitlines()
     assert 20 <= len(changelog_lines) <= 450, f"CHANGELOG.md unexpected size: {len(changelog_lines)}L"
-    assert "## [5.2.0]" in changelog_lines[6]
+    assert "## [5.2.1]" in changelog_lines[6]
     assert (REPO_ROOT / "docs" / "CHANGELOG_ARCHIVE.md").is_file()
     assert "## [2.9.0]" in (REPO_ROOT / "docs" / "CHANGELOG_ARCHIVE.md").read_text(encoding="utf-8")
 
@@ -70,8 +70,8 @@ def test_v400_live_web_cutover_and_pwa_integrity() -> None:
     v9_html = (V9_DIR / "index.html").read_text(encoding="utf-8")
     assert web_html == v9_html
     assert 'id="v9ManifestLink" href="/web/manifest.webmanifest"' in web_html
-    assert re.search(r'/web/v9/dist/v9_studio_css\.[0-9a-f]{8}\.min\.css\?v=5\.2\.0', web_html)
-    assert re.search(r'/web/v9/dist/v9_studio_js\.[0-9a-f]{8}\.min\.js\?v=5\.2\.0', web_html)
+    assert re.search(r'/web/v9/dist/v9_studio_css\.[0-9a-f]{8}\.min\.css\?v=5\.2\.1', web_html)
+    assert re.search(r'/web/v9/dist/v9_studio_js\.[0-9a-f]{8}\.min\.js\?v=5\.2\.1', web_html)
 
     vendor_dir = V9_DIR / "vendor"
     assert "v9.3.0" in (vendor_dir / "THIRD_PARTY_LICENSES.txt").read_text(encoding="utf-8")
@@ -85,7 +85,7 @@ def test_v400_live_web_cutover_and_pwa_integrity() -> None:
     app = build_nexus_http_app(secret, polyglot_token=get_polyglot_mcp_token(secret), praxis_token=get_praxis_mcp_token(secret))
     with TestClient(app) as client:
         r_health = client.get("/health")
-        assert r_health.status_code == 200 and r_health.json()["version"] == "5.2.0"
+        assert r_health.status_code == 200 and r_health.json()["version"] == "5.2.1"
         for route in ("/web", "/web/", "/web/index.html", "/web/v9", "/web/v9/index.html"):
             r = client.get(route)
             assert r.status_code == 200 and 'id="v9AppShell"' in r.text
@@ -189,7 +189,7 @@ def test_v400_build_github_showcase_privacy_gate_and_dry_run(tmp_path: Path, mon
     demo_txt = demo_html_path.read_text(encoding="utf-8")
     assert "window.AGY_STATIC_SHOWCASE = true;" in demo_txt
     assert 'href="/web/' not in demo_txt and 'src="/web/' not in demo_txt
-    assert re.search(r'href="\.\./v9/dist/v9_studio_css\.[0-9a-f]{8}\.min\.css\?v=5\.2\.0"', demo_txt)
+    assert re.search(r'href="\.\./v9/dist/v9_studio_css\.[0-9a-f]{8}\.min\.css\?v=5\.2\.1"', demo_txt)
     assert 'href="../manifest.webmanifest"' in demo_txt
 
     mf = json.loads((out_dir / "manifest.webmanifest").read_text(encoding="utf-8"))

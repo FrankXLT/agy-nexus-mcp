@@ -7,7 +7,7 @@
   const TRIGGERS = [
     ["lease_approval", "Remote Lease Approvals"], ["build_status", "Build Complete or Stalled"],
     ["relay_mention", "Project & @gemini Mentions"], ["quota_alert", "Quota Low < 20% or Refilled"],
-    ["stream_drop_spike", "Stream Disconnect Spikes"], ["telemetry_refresh", "KPI & Insights Refresh"],
+    ["stream_drop_spike", "Stream Disconnect Spikes"],
   ];
   let config = null, notices = [], pendingRequests = [], activePushSub = null;
   const dismissedReqIds = new Set();
@@ -342,7 +342,7 @@
     if (eventName === "lease_approval" && notice.data?.request_id) {
       const req = buildReqFromNotice(notice);
       if (req) { pendingRequests = [req, ...pendingRequests.filter((r) => r.request_id !== req.request_id)]; openApprovalModal(req, false); }
-    } else if ((eventName === "notice" || eventName === "telemetry_refresh") && notice.event === "telemetry_refresh") {
+    } else if ((eventName === "notice" || eventName === "telemetry_refresh") && (notice.event === "telemetry_refresh" || Boolean(notice.data?.focus_target))) {
       const V9 = getV9();
       if (isLiveUnlocked() && typeof V9.reloadStats === "function") V9.reloadStats({ refresh: true });
       if (typeof V9.LiveToast?.show === "function") V9.LiveToast.show({ title: "Analytics & KPI card details updated", detail: String(payload.body || notice.body || "").trim(), actionLabel: "View", onAction: () => focusTelemetryNotice(notice), onDismiss: () => dismissNotice(payload.id || notice.id) });

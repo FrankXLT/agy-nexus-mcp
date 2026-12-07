@@ -548,6 +548,8 @@ vm.runInNewContext(fs.readFileSync({json.dumps(str(V9_DIR / "v9_settings.js"))},
 (async () => {{
   ctx.AgyV9.Settings.openDialog("budget");
   const digestText = elems.v9SettingsDigestMount.textContent;
+  const digestHidden = Boolean(elems.v9SettingsDigestMount.hidden);
+  const digestCalls = fetchCalls.filter((c) => c.url.includes("/web/api/digest")).length;
   await ctx.AgyV9.Passkeys.syncSettingsSection();
   const row = elems.v9LeaseDefaultsRow;
   const maxSel = elems.v9LeaseDefaultMaxSelect;
@@ -574,14 +576,15 @@ vm.runInNewContext(fs.readFileSync({json.dumps(str(V9_DIR / "v9_settings.js"))},
   const afterProgRev = {{ selVal: revSel.value, active2h: row.querySelector('[data-v9-default-revisit="7200"]').getAttribute("aria-pressed"), active4h: row.querySelector('[data-v9-default-revisit="14400"]').getAttribute("aria-pressed") }};
 
   console.log(JSON.stringify({{
-    digestText, maxPills, revPills, afterMaxPill, afterRevPill, afterProgMax, afterProgRev,
+    digestText, digestHidden, digestCalls, maxPills, revPills, afterMaxPill, afterRevPill, afterProgMax, afterProgRev,
     defaultsPosts: fetchCalls.filter((c) => c.url.includes("/web/api/leases/defaults")).map((c) => c.body),
   }}));
 }})();
 """
     out = _run_node(tmp_path, "v520_settings_leases.cjs", script)
-    assert "skips at $0.00 when idle" not in out["digestText"]
-    assert "Automatic background evaluation on new activity ($0.00 when idle)" in out["digestText"]
+    assert out["digestText"] == ""
+    assert out["digestHidden"] is True
+    assert out["digestCalls"] == 0
 
     assert [(p["val"], p["label"]) for p in out["maxPills"]] == [("2", "2h"), ("4", "4h"), ("8", "8h")]
     assert [(p["val"], p["label"]) for p in out["revPills"]] == [("3600", "1h"), ("7200", "2h"), ("14400", "4h")]
@@ -605,6 +608,7 @@ def test_wave5_static_parity_css_contracts_and_line_budgets() -> None:
     assert m_launch and m_settings
     assert "<svg" in m_settings.group(1) and "<span>Close</span>" in m_settings.group(1)
     assert m_settings.group(1) == m_launch.group(1)
+    assert "v9SettingsDigestMount" not in index_html
 
     settings_js = (V9_DIR / "v9_settings.js").read_text(encoding="utf-8")
     assert "skips at $0.00 when idle" not in settings_js

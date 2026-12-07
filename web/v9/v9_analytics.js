@@ -191,52 +191,36 @@
     });
   }
 
-  function buildWireCallCounts(calls, servers, ad) {
-    const counts = new Map();
-    Object.entries((ad && typeof ad.called_counts === "object" && ad.called_counts) || {}).forEach(([k, v]) => { if (k) counts.set(String(k).trim().toLowerCase(), Number(v || 0)); });
-    const names = (servers || []).map((s) => srvKeyOf(s).toLowerCase()).filter(Boolean);
-    (calls || []).forEach((c) => {
-      const srv = c && (String(c.server || c.mcp_server || "").trim().toLowerCase() || matchToolToServer(c.tool || c.rpc, names));
-      if (srv) counts.set(srv, (counts.get(srv) || 0) + 1);
-    });
-    return counts;
-  }
-
   function renderWireSchemaHtml(wire, bundle, scopeCtxIn) {
-    const hs = (wire && wire.protocol_handshakes) || {}, scopeCtx = scopeCtxIn || resolveMcpScopeContext(bundle), ad = (bundle && bundle.api_digest && typeof bundle.api_digest === "object") ? bundle.api_digest : {};
+    const hs = (wire && wire.protocol_handshakes) || {}, scopeCtx = scopeCtxIn || resolveMcpScopeContext(bundle);
     const rawServers = [hs.mcp_servers, wire?.mcp_servers, hs.schema_servers, wire?.schema_servers].find(Array.isArray) || [];
     const scopedServers = scopeCtx.active ? collectScopedServers(rawServers, scopeCtx) : rawServers;
     const tableRows = scopeCtx.isProjectScoped ? scopedServers.filter((s) => isWorkspaceMcpRow(s)) : scopedServers;
     const rawCalls = Array.isArray(wire?.recent_calls) ? wire.recent_calls : (Array.isArray(wire?.calls) ? wire.calls : []);
-    const scopedCalls = filterScopedWireCalls(rawCalls, scopeCtx, tableRows), callsBySrv = buildWireCallCounts(scopedCalls, tableRows, ad);
-    const unusedList = Array.isArray(ad.unused_mcps) ? ad.unused_mcps : [], unusedSet = new Set(unusedList.map((u) => srvKeyOf(u).toLowerCase()).filter(Boolean));
-    const hasCallSignal = Number(wire?.total_recorded_calls || scopedCalls.length || 0) > 0 || Boolean(ad.called_counts);
+    const scopedCalls = filterScopedWireCalls(rawCalls, scopeCtx, tableRows);
     const normRows = tableRows.map((s) => {
-      const name = srvKeyOf(s) || "mcp", key = name.toLowerCase(), isWs = scopeCtx.isProjectScoped || isWorkspaceMcpRow(s);
+      const name = srvKeyOf(s) || "mcp", isWs = scopeCtx.isProjectScoped || isWorkspaceMcpRow(s);
       const skb = Number((s?.schema_kb != null ? Number(s.schema_kb) : Number(s?.schema_bytes || 0) / 1024).toFixed(1));
-      const exp = s && (s.window_calls ?? s.calls ?? s.call_count), winCalls = exp != null ? Number(exp || 0) : (callsBySrv.get(key) || 0);
-      const isUnused = Boolean(s?.unused === true || unusedSet.has(key) || (exp != null && winCalls === 0) || (!Array.isArray(ad.unused_mcps) && hasCallSignal && winCalls === 0));
       const wsHint = Array.isArray(s?.workspace_names) && s.workspace_names.length ? ` title="${V9.escHtml(s.workspace_names.join(", "))}"` : "";
-      return { name, isWs, scopeLabel: isWs ? "Workspace" : "Global", toolCount: Number(s?.tool_count || 0), schemaKb: skb, windowCalls: winCalls, isUnused, wsHint };
+      return { name, isWs, scopeLabel: isWs ? "Workspace" : "Global", toolCount: Number(s?.tool_count || 0), schemaKb: skb, wsHint };
     });
-    if (!normRows.length && !unusedList.length && !hs.global_mcp_summary && !hs.workspace_mcp_summary) return { html: "", scopedServers: [], scopedCalls };
+    if (!normRows.length && !hs.global_mcp_summary && !hs.workspace_mcp_summary) return { html: "", scopedServers: [], scopedCalls };
     const totalServers = normRows.length || Number((hs.global_mcp_summary?.server_count || 0) + (hs.workspace_mcp_summary?.server_count || 0));
     const globalCount = normRows.length ? normRows.filter((r) => !r.isWs).length : Number(hs.global_mcp_summary?.server_count || 0);
     const workspaceCount = normRows.length ? normRows.filter((r) => r.isWs).length : Number(hs.workspace_mcp_summary?.server_count || 0);
     const totalTools = normRows.length ? normRows.reduce((a, r) => a + r.toolCount, 0) : Number(hs.total_mcp_tools ?? hs.total_tools ?? 0);
     const totalKb = normRows.length ? Number(normRows.reduce((a, r) => a + r.schemaKb, 0).toFixed(1)) : Number(hs.total_mcp_schema_kb ?? hs.total_schema_kb ?? 0);
-    const unusedRows = normRows.filter((r) => r.isUnused);
-    const unusedCount = unusedRows.length > 0 ? unusedRows.length : Math.max(0, Number(ad.unused_count ?? unusedList.length ?? 0) || 0);
-    const unusedKb = unusedRows.length > 0 ? Number(unusedRows.reduce((a, r) => a + r.schemaKb, 0).toFixed(1)) : Number(ad.unused_schema_kb ?? unusedList.reduce((a, u) => a + Number(u?.schema_kb || 0), 0));
     const shownRows = wireServersExpanded
-      ? [...normRows].sort((a, b) => (b.windowCalls - a.windowCalls) || (b.schemaKb - a.schemaKb) || a.name.localeCompare(b.name))
-      : [...(unusedRows.length > 0 ? unusedRows : normRows)].sort((a, b) => (b.schemaKb - a.schemaKb) || (b.toolCount - a.toolCount) || a.name.localeCompare(b.name)).slice(0, 3);
-    const badgeHtml = unusedCount > 0 ? `<span class="v9-wire-unused-badge">${V9.fmtNum(unusedCount)} Unused in Window (+${fmtKb(unusedKb)})</span>` : "";
-    const toggleBtn = (normRows.length > shownRows.length || wireServersExpanded) ? `<button type="button" id="v9WireShowAllBtn" class="v9-ghost-btn v9-ghost-btn-sm" aria-expanded="${wireServersExpanded ? "true" : "false"}">${wireServersExpanded ? "Collapse" : `Show All ${V9.fmtNum(totalServers)}`}</button>` : "";
-    const rowsHtml = shownRows.map((r) => `<tr><td${r.wsHint}>${V9.escHtml(r.name)}</td><td>${V9.escHtml(r.scopeLabel)}</td><td class="num">${V9.fmtNum(r.toolCount)}</td><td class="num">${fmtKb(r.schemaKb)}</td><td class="num">${V9.fmtNum(r.windowCalls)}</td></tr>`).join("");
-    const tableHtml = rowsHtml ? `<div class="va-table-wrap"><table class="va-data-table v9-wire-table"><thead><tr><th scope="col">Server</th><th scope="col">Scope</th><th scope="col" class="num">Tools</th><th scope="col" class="num">Schema KB</th><th scope="col" class="num">Window Calls</th></tr></thead><tbody>${rowsHtml}</tbody></table></div>` : "";
+      ? [...normRows].sort((a, b) => (b.schemaKb - a.schemaKb) || (b.toolCount - a.toolCount) || a.name.localeCompare(b.name))
+      : [];
+    const toggleBtn = normRows.length > 0
+      ? `<button type="button" id="v9WireShowAllBtn" class="v9-ghost-btn v9-ghost-btn-sm" aria-expanded="${wireServersExpanded ? "true" : "false"}" aria-controls="v9WireServersWrap">${wireServersExpanded ? "Collapse" : `Show All ${V9.fmtNum(totalServers)}`}</button>`
+      : "";
+    const rowsHtml = shownRows.map((r) => `<tr><td${r.wsHint}>${V9.escHtml(r.name)}</td><td>${V9.escHtml(r.scopeLabel)}</td><td class="num">${V9.fmtNum(r.toolCount)}</td><td class="num">${fmtKb(r.schemaKb)}</td></tr>`).join("");
+    const tableHtml = rowsHtml ? `<div id="v9WireServersWrap" class="va-table-wrap"><table class="va-data-table v9-wire-table"><thead><tr><th scope="col">Server</th><th scope="col">Scope</th><th scope="col" class="num">Tools</th><th scope="col" class="num">Schema KB</th></tr></thead><tbody>${rowsHtml}</tbody></table></div>` : "";
     const metaText = `${V9.fmtNum(totalServers)} Servers · ${V9.fmtNum(globalCount)} Global · ${V9.fmtNum(workspaceCount)} Workspace · ${V9.fmtNum(totalTools)} Tools · ${fmtKb(totalKb)}`;
-    return { html: `<div id="v9WireMeta" class="v9-wire-loaded-card"><div class="v9-wire-loaded-hdr"><div class="v9-wire-loaded-meta"><strong>Loaded MCP Servers</strong><span>${V9.escHtml(metaText)}</span></div><div class="v9-wire-loaded-actions">${badgeHtml}${toggleBtn}</div></div>${tableHtml}</div>`, scopedServers: tableRows, scopedCalls };
+    const actionsHtml = toggleBtn ? `<div class="v9-wire-loaded-actions">${toggleBtn}</div>` : "";
+    return { html: `<div id="v9WireMeta" class="v9-wire-loaded-card"><div class="v9-wire-loaded-hdr"><div class="v9-wire-loaded-meta"><strong>Configured IDE MCP Servers</strong><span>${V9.escHtml(metaText)}</span></div>${actionsHtml}</div>${tableHtml}</div>`, scopedServers: tableRows, scopedCalls };
   }
 
   function bindWireToggleHost(clientHost) {
@@ -264,12 +248,27 @@
     }
     if (callsDrawer) {
       callsDrawer.hidden = !calls.length;
-      if (!calls.length) { callsDrawer.open = false; callsDrawer.classList?.add("hidden"); callsDrawer.setAttribute?.("hidden", ""); }
-      else { callsDrawer.classList?.remove("hidden"); callsDrawer.removeAttribute?.("hidden"); }
+      const sumEl = callsDrawer.querySelector?.("summary");
+      if (sumEl) sumEl.textContent = calls.length ? `Recent MCP Wire Calls (${Math.min(calls.length, 5)}${calls.length > 5 ? ` of ${calls.length}` : ""})` : "Recent MCP Wire Calls";
+      if (!calls.length) {
+        callsDrawer.open = false;
+        if (callsDrawer.style) callsDrawer.style.display = "none";
+        callsDrawer.classList?.add("hidden");
+        callsDrawer.setAttribute?.("hidden", "");
+      } else {
+        if (callsDrawer.style) callsDrawer.style.display = "";
+        callsDrawer.classList?.remove("hidden");
+        callsDrawer.removeAttribute?.("hidden");
+        if (sumEl && !callsDrawer._wireUserBound && typeof sumEl.addEventListener === "function") {
+          callsDrawer._wireUserBound = true;
+          sumEl.addEventListener("click", () => { if (callsDrawer.dataset) callsDrawer.dataset.userToggled = "1"; });
+        }
+        if (!callsDrawer.dataset?.userToggled) callsDrawer.open = true;
+      }
     }
     if (callsHost) {
       const recent = calls.slice(0, 5);
-      callsHost.innerHTML = recent.length ? `<table class="v9-table v9-wire-table booktabs"><thead><tr><th scope="col">Time</th><th scope="col">Server &amp; Tool</th><th scope="col">Client</th><th scope="col" class="num">Payload KB</th><th scope="col" class="num">Latency ms</th></tr></thead><tbody>${recent.map((c) => `<tr><td class="v9-mono-num">${V9.escHtml(String(c.ts || "").slice(11, 19) || "—")}</td><td class="v9-wrap-anywhere">${V9.escHtml(c.server || c.mcp_server ? `${c.server || c.mcp_server} / ${c.tool || c.rpc || "call"}` : (c.tool || c.rpc || "call"))}</td><td>${V9.escHtml(normalizeWireClientName(c.product || "—"))}</td><td class="num">${Number(c.kb != null ? c.kb : Number(c.bytes || 0) / 1024).toFixed(2)} KB</td><td class="num">${Math.round(Number(c.duration_ms || c.ms || 0))} ms</td></tr>`).join("")}</tbody></table>` : "";
+      callsHost.innerHTML = recent.length ? `<table class="v9-table v9-wire-table booktabs"><thead><tr><th scope="col">Time</th><th scope="col">Tool</th><th scope="col">Client</th><th scope="col" class="num">Payload KB</th><th scope="col" class="num">Latency ms</th></tr></thead><tbody>${recent.map((c) => { const srv = c.server || c.mcp_server || ""; const toolName = c.tool || c.rpc || srv || "call"; const toolTitle = srv ? `${srv} / ${c.tool || c.rpc || "call"}` : toolName; return `<tr><td class="v9-mono-num">${V9.escHtml(String(c.ts || "").slice(11, 19) || "—")}</td><td class="v9-wrap-anywhere" title="${V9.escHtml(toolTitle)}">${V9.escHtml(toolName)}</td><td>${V9.escHtml(normalizeWireClientName(c.product || "—"))}</td><td class="num">${Number(c.kb != null ? c.kb : Number(c.bytes || 0) / 1024).toFixed(2)} KB</td><td class="num">${Math.round(Number(c.duration_ms || c.ms || 0))} ms</td></tr>`; }).join("")}</tbody></table>` : "";
     }
   }
 

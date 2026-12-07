@@ -1,6 +1,6 @@
 # Use Cases & Core Concepts
 
-**AGY-Nexus MCP** (`v5.2.0`) is a remote observation gallery and quota-aware coordinator for **Antigravity IDE**. It lets you check live coding progress from **Google Gemini** on your phone or browser, balance weekly reasoning headroom across pools, offload bounded work and independent reviews onto metered API budget, and dispatch scoped waves without exposing a host shell to the internet.
+**AGY-Nexus MCP** (`v5.2.1`) is a remote observation gallery and quota-aware coordinator for **Antigravity IDE**. It lets you check live coding progress from **Google Gemini** on your phone or browser, balance weekly reasoning headroom across pools, offload bounded work and independent reviews onto metered API budget, and dispatch scoped waves without exposing a host shell to the internet.
 
 ---
 
@@ -20,7 +20,7 @@ With **AGY-Nexus MCP**, remote check-ins stay strictly read-and-dispatch:
      - **`Model & Mode`** — Exact model, mode (`Plan` or `Fast`), and surgeon role (`hydrogen-surgeon`, etc.) so a pre-scoped wave stays inside one clean context window.
      - **`Quota Pools`** — Live Google and Partner weekly `%` remaining, API budget eligibility, and checkout path.
      - **`Prompt`** — Copy-ready prompt (`Run handoff <id>`) alongside short (`<= 36`-char) reply chips for one-tap follow-ups.
-   - In **Overwatch Studio**, **MCP Wire Footprint** splits enabled servers cleanly into **Global MCPs** vs. **Workspace MCPs** (`Servers · Tools · KB`, dynamically filtered to Global + Workspace-Only when scoped to one workspace) with zero `~tokens`, `% turn overhead`, or schema-token threshold warnings.
+   - In **Overwatch Studio**, **Configured IDE MCP Servers** splits enabled servers cleanly into **Global MCPs** vs. **Workspace MCPs** (`Servers · Tools · KB`, dynamically filtered to Global + Workspace-Only when scoped to one workspace) with zero `~tokens`, `% turn overhead`, or schema-token threshold warnings.
 
 3. **Gate every remote chat with a `1:1:1` lease**
    - Each Gemini conversation requests its own per-chat `nxl_` lease (`unlock_sessions`) scoped strictly to one home project and approved via a 4-character match code in **Overwatch Studio**.
@@ -67,8 +67,8 @@ When the same conversation that drafted a change also tests and signs off on it,
 - **Tab 1 Intra-Pool Dual-Review (`0%` Partner Quota)**
   - Separate planning, surgical implementation, and verification across Gemini tiers: scope waves on `Carbon 4`, route everyday implementation and bounded test checks to `Hydrogen 4` (`hydrogen-surgeon`, `flash-auditor`) or UI geometry to `Neon 4` (`neon-surgeon`), and audit diffs independently with read-only `carbon-sentinel` (`0%` Partner usage) under a `60`-step sentinel cap.
 
-- **Efficiency & Rework & Scheduled API Digest**
-  - Studio tracks `First-Pass Clean %`, `Edits per File per Session`, `KB Read per Edit`, and `Tool Success %` (neutral tiles with zero subjective status pills and zero red churn table coloring) alongside the timestamped **`Scheduled API Digest`** strip (`Hydrogen 4`, `Off` / `2h`–`24h Nightly` cadence selector in **Settings → Budget & System** using the unified `GEMINI_API_KEY` with `$0` idle skip) directly above `RW` / `RO` **Caliper share bars** (`▾ 5h` and `△ 7d` carets).
+- **Efficiency & Rework**
+  - Studio tracks `First-Pass Clean %`, `Edits per File per Session`, `KB Read per Edit`, and `Tool Success %` (neutral deterministic tiles with zero subjective status pills, zero churn tables, and zero automated idle digest spend) directly above `RW` / `RO` **Caliper share bars** (`▾ 5h` and `△ 7d` carets).
 
 ---
 

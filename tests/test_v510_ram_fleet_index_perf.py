@@ -193,7 +193,6 @@ def test_layer2_pure_ram_window_and_project_slicing_benchmark(tmp_path: Path, mo
     fleet_index.refresh_ledger(ledger)
     # Warm 300s sidecars and initial error cache once before timing pure Layer-2 RAM slicing
     monkeypatch.setattr(code_health, "_compute_code_health_summary", lambda **_: {"version": {"installed": "5.1.0", "status": "up_to_date"}, "modular_hygiene": {"total_modules": 1, "modules": []}, "polyglot_health": {"clean": True}, "local_lsp": {"available": False}})
-    monkeypatch.setattr(stats, "maybe_trigger_due_digest_async", lambda *_a, **_kw: False)
     code_health.get_code_health_summary_cached(bg_dir=bg_dir, opt_out=False)
     wire_schemas.collect_mcp_server_schemas(data_dir=data_dir, bg_dir=bg_dir, include_live_local=False)
     catalog_sync.detect_local_catalog_edits()

@@ -11,7 +11,7 @@ from typing import Any
 from agy_nexus.ascii_default import render_ascii_default, render_ascii_quick
 from agy_nexus.ascii_rich import render_ascii_rich
 from . import __version__
-from agy_nexus.api_digest import collect_digest_evidence, get_digest_summary, maybe_trigger_due_digest_async
+from agy_nexus.api_digest import collect_digest_evidence, get_digest_summary
 from agy_nexus import config as cfg
 from .code_health import get_code_health_summary
 from agy_nexus.error_telemetry import attach_error_summary
@@ -432,8 +432,6 @@ def _assemble_stats_output(
         bundle, bg_dir=bg_dir, base_data=base_data, eff_pid=eff_pid, p_key=pk, start_d=start_d, end_d=end_d,
         conv_cache=eff_dig_cc, db_convs=db_convs, projects_map=projects_map,
     )
-    if not eff_pid and int(offset) == 0 and end_d >= today:
-        maybe_trigger_due_digest_async(bundle, bg_dir=bg_dir)
     if include_ascii:
         bundle["project_session_tree"] = tree_bundle
         bundle["ascii_report_default"], bundle["ascii_report_quick"], bundle["ascii_report_rich"] = render_ascii_default(bundle), render_ascii_quick(bundle), render_ascii_rich(bundle)

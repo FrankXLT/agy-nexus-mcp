@@ -2,7 +2,7 @@
 
 Overwatch Studio (`/web`, or `/web?demo=1` for an offline preview) turns raw IDE transcripts, quota probes, and session artifacts into one calm **Unified Scope Cockpit** across phone, foldable, tablet, and desktop screens.
 
-This tour walks through Overwatch Studio v5.2.0 from top to bottom—what each surface displays and what practical action to take when a signal shifts.
+This tour walks through Overwatch Studio v5.2.1 from top to bottom—what each surface displays and what practical action to take when a signal shifts.
 
 ![Overwatch Studio Desktop Analytics](assets/dashboard-desktop.png)
 
@@ -20,13 +20,13 @@ This tour walks through Overwatch Studio v5.2.0 from top to bottom—what each s
 At the top of every Studio view sits a two-row sticky cockpit header tuned for desktop pointers, tablets, and mobile touch:
 
 - **Row 1 — Strictly Global Scope Header (`46px`):** Displays the **AGY-NEXUS** **`Home`** button alongside the searchable **`Ctrl+K` `Projects`** modal switcher (for jumping cleanly between **`Home`** (`All Projects`) and any **`Selected Project`** without a side drawer). When scoped to a project, a quiet **`G XX% · P XX%`** pool jump pill jumps straight to **Pacers** without clearing project scope, paired with the global **`Launch Card`** trigger, **Bell**, **About**, **Settings**, and **Lock** controls.
-- **Row 2 — Scope-Symmetric 5-Tab Sub-Navigation (`38px` / `56px` Mobile Dock):** Desktop and tablet screens render a clean `38px` second row across **`Analytics`**, **`Billing Metrics`**, **`Handoffs`**, **`Relays`**, and **`Docs & Captures`**, visible symmetrically at both **`Home`** and any **`Selected Project`** with zero hidden tabs. On phones (`390px`, `<= 679px`), the `56px` bottom dock pins the `v5.2.0` 5-tab navigation (**`Analytics · Billing · Handoffs · Relays · Docs`**) under your thumb while the Row 2 control bar uses clean flex-wrap and spacing across **`MTD`** / **`30d`** controls, the metric toggle, and actions.
+- **Row 2 — Scope-Symmetric 5-Tab Sub-Navigation (`38px` / `56px` Mobile Dock):** Desktop and tablet screens render a clean `38px` second row across **`Analytics`**, **`Billing Metrics`**, **`Handoffs`**, **`Relays`**, and **`Docs & Captures`**, visible symmetrically at both **`Home`** and any **`Selected Project`** with zero hidden tabs. On phones (`390px`, `<= 679px`), the `56px` bottom dock pins the `v5.2.1` 5-tab navigation (**`Analytics · Billing · Handoffs · Relays · Docs`**) under your thumb while the Row 2 control bar uses clean flex-wrap and spacing across **`MTD`** / **`30d`** controls, the metric toggle, and actions.
 - **Calendar, Time Span & Metric Controls (Persisted)** — The Row 2 **Calendar & Time Span** popover is available on both **`Analytics`** and **`Billing Metrics`** to step backward and forward across **MTD**, **QTD**, **YTD**, **30d**, **90d**, **52w**, or **Last Month** (`<` and `>`), wrapping cleanly across `390px` mobile widths alongside the metric toggle and actions. On **`Analytics`**, the Row 2 metric toggle is restricted to **`Steps · Tokens`** (`Step` / `Tok` on phones) so operational telemetry stays clean while **`Billing Metrics`** owns `100%` of financial views. Login and span switches serve immediately from the stale-while-revalidate RAM index, and your `timeframe` and `horizonMode` (`to_date` vs. `rolling`) persist in browser storage.
 - **Notice Bell, About, Settings & Lock** — The **Bell** gathers unread Price Book updates, unmapped model alerts, and `@gemini Requests`. **Settings** groups controls into four panels:
   - **Appearance (Theme + Display & Locale):** Four palettes (**Quiet Maritime**, **Nordic Fjord**, **Editorial Jade**, and high-contrast **Crisp Telemetry**) across **Light**, **Dark**, and **Auto** modes, plus **Display & Locale** controls for **Clock Format** (`Auto`, `24-Hour`, `12-Hour`), **Date Format** (`Auto`, `YYYY-MM-DD`, `MMM D, YYYY`, `D MMM YYYY`), and **USD Number Style** (`Auto`, `Exact Cents`, `Compact`—display-only `USD` formatting with zero currency conversion).
   - **Security:** Passkey sign-in/management, **`Standing Read-Only`** (`Active until revoked`) and **`Timed Write & Handoff`** lease tiers (`2h · 4h · 8h` duration pills and `1h · 2h · 4h` sliding idle revisit pills; inline editable on active leases; API validation allows `1h–12h` / `15m–4h`), per-chat **Active Leases** cards, and **Lock All Leases**.
-  - **Notifications:** Bell, browser alert, Web Push, and webhook triggers.
-  - **Budget & System:** Editable `5h` and `7d` **Gemini API Budget** caps, **Monthly Plan & Credits Override (USD)** inputs for **`Credits Purchased This Month (USD)`** and optional **`Effective Monthly Plan Cost (USD)`** (with **Reset Overrides**), **Scheduled Gemini API Digest** cadence selector (`Off` / `2h`–`24h Nightly` using the unified `GEMINI_API_KEY` with `$0` idle skip), and bridge diagnostics.
+  - **Notifications:** Bell/live SSE alerts, **Event Triggers** across 5 triggers (**Remote Lease Approvals**, **Build Complete or Stalled**, **Project & `@gemini` Mentions**, **Quota Low < 20% or Refilled**, and **Stream Disconnect Spikes**), **Device Web Push**, and **Outbound Webhook** delivery.
+  - **Budget & System:** Clean 3-section panel covering **Gemini API Budget Limits** (`5-hour` and `7-day` USD caps), **Monthly Plan & Credits Override (USD)** (**`Credits Purchased This Month (USD)`** and optional **`Effective Monthly Plan Cost (USD)`** with **Reset Overrides**), and **Updates** (**Check GitHub Releases** toggle).
 
 > **Practical action when it shifts:** An active **Bell** badge means there is an actionable notice waiting—check for upward `@gemini Requests` in **`Relays`** or Price Book updates before starting new work. Toggle **`Steps · Tokens`** on **`Analytics`** to isolate step-volume spikes from heavy token/cache usage, then switch to **`Billing Metrics`** when auditing USD spend or client billing.
 
@@ -77,7 +77,7 @@ Overwatch Studio separates `100%` operational telemetry (**`Analytics`**) from `
 - **`5h` and `7d` Caliper Share Bars (`▾` and `△`)** — Inside **Model Workload**, **Subagent Workload**, and **Top Projects**, each row pairs a filled downward **`▾` (`5h`)** caret above the bar with a hollow upward **`△` (`7d`)** caret below, joined by subtle previous-window tethers across clean `0–50%`, `0–75%`, or `0–100%` scales.
 
 > **Practical action when it shifts:**
-> - If **MCP Wire Footprint** shows heavy **Workspace MCPs** or **Global MCPs** schema bytes, disable unused servers before launching pure UI or code waves.
+> - If **MCP Wire Footprint** shows heavy server schema bytes in **Configured IDE MCP Servers**, disable unused servers before launching pure UI or code waves.
 > - If a **5-Hour** or **7-Day Pacer** linear `% at reset` tail turns red below `20%`, pause non-urgent IDE waves, route bounded tasks to **Background API Run** or **Gemini API**, or switch to the healthier pool.
 > - If **`Net Savings vs API`** dips or **`~` spillover** rises on your **`CURRENT`** tier in **`Billing Metrics`**, compare **`Plan + Credits + API = Grand Total per Month`** in **`Subscription Break-Even & Tier Comparison`**, or drill into **`Client & Project Cost Breakdown`** to see which repository drove the burn.
 
@@ -112,9 +112,9 @@ Stacked daily/hourly workload charts and single-line tables show exactly which m
 
 ---
 
-## 5. Efficiency & Rework, Scheduled API Digest & Engineering Health
+## 5. Efficiency & Rework & Engineering Health
 
-Beneath **Live Quota & Burndown** sits **Efficiency & Rework** with its **Scheduled API Digest** strip, followed at the bottom of **`Analytics`** by **Engineering Health**: **`MCP Wire Footprint`**, scoped **`Provider & Stream Errors`** (opening the **Disconnect Detail Drawer** whenever errors appear), and **`Code Health`**:
+Beneath **Live Quota & Burndown** sits **Efficiency & Rework**—rendered as a clean header (active span tag + sessions/tool-call summary) and 4 deterministic KPI tiles—followed at the bottom of **`Analytics`** by **Engineering Health**: **`MCP Wire Footprint`**, scoped **`Provider & Stream Errors`** (opening the **Disconnect Detail Drawer** whenever errors appear), and **`Code Health`**:
 
 | Indicator | What It Measures | Action When It Shifts |
 | :--- | :--- | :--- |
@@ -123,8 +123,7 @@ Beneath **Live Quota & Burndown** sits **Efficiency & Rework** with its **Schedu
 | **KB Read per Edit** | Average context kilobytes read before each edit operation. | Instruct agents to fetch single-symbol outlines before reading full files. |
 | **Tool Success %** | Percentage of tool calls completing without failed steps. | Check failing tool calls or overlapping edits; open **Disconnect Detail Drawer** on stream drops. |
 
-- **Scheduled API Digest Strip:** Embedded at the base of **Efficiency & Rework**, this compact strip displays the `Hydrogen 4` badge, dynamic `Checked HH:MM` timestamp, active cadence (`Off` or `2h`–`24h Nightly`, or `Idle skipped ($0)`), a **Run Now** trigger, and concise `Rework Verdict`, `Top Error Pattern`, and `Idle MCPs` summaries. Configure cadence in **Settings → Budget & System** using your unified `GEMINI_API_KEY`—idle intervals skip automatically at `$0`.
-- **MCP Wire Footprint (`Global MCPs` vs. `Workspace MCPs`):** Summarizes enabled servers as `Servers · Tools · KB` split cleanly between **Global MCPs** and **Workspace MCPs** (dynamically filtered to Global + Workspace-Only servers when scoped to a single workspace), with zero `~tokens`, `% turn overhead`, or schema-token threshold warnings.
+- **MCP Wire Footprint (`MCP Wire Footprint vs. 20 KB Ceiling`):** Plots recorded tool-call payload sizes on a scatter plot against the `20 KB` ceiling alongside call count, avg/max KB, and `<= 20 KB` compliance. Beneath the chart sits a per-client **handshake strip** (with `Handshakes excluded` and protocol/tools-list KB details), followed by the **collapsed-by-default `Configured IDE MCP Servers`** summary card (`Servers · Global · Workspace · Tools · Schema KB`, filtered to Workspace-Only servers when scoped to one repository) whose **`Show All N`** toggle expands the **`Server | Scope | Tools | Schema KB`** table. The **`Recent MCP Wire Calls`** drawer (`Time`, `Tool`, `Client`, `Payload KB`, `Latency ms`) appears only when recorded calls exist for the active scope.
 - **Scoped `Provider & Stream Errors` & `Code Health`:** Tracks upstream rate limits and local launcher stream drops alongside **`Code Health`** module-size and symbol coverage at the bottom of **`Analytics`**.
 
 > **Error & Disconnect Check:** When **`Provider & Stream Errors`** surfaces non-zero failures, open the **Disconnect Detail Drawer** to distinguish upstream rate limits (cool down that pool and shift work) from local launcher disconnects (restart or inspect the local launcher service before re-dispatching).
@@ -164,7 +163,7 @@ Use Row 2 (desktop/tablet) or the `56px` mobile bottom dock to switch across **`
 | Studio Signal | What It Means | Practical Action |
 | :--- | :--- | :--- |
 | **Bell badge count > 0** | Unread Price Book diff, unmapped model alert, or `@gemini Requests` note. | Open the Bell popover or **`Relays` → `@gemini Requests`**. |
-| **High `Global MCPs` / `Workspace MCPs` KB** | Enabled servers carry heavy tool schemas in **MCP Wire Footprint**. | Inspect the Global vs. Workspace-Only table and disable unused MCPs before pure UI or code waves. |
+| **High `Global` / `Workspace` Schema KB** | Enabled servers carry heavy tool schemas in **MCP Wire Footprint**. | Expand **Configured IDE MCP Servers** (`Server | Scope | Tools | Schema KB`) and disable unused MCPs before pure UI or code waves. |
 | **Pacer linear `% at reset` turns red (`< 20%`)** | Current burn pace projects exhausting that pool before reset. | Pause non-urgent IDE waves, route bounded tasks to **Background API Run**, or switch pools. |
 | **`Net Savings vs API` negative or high `~` spillover** | Actual spend or projected tier spillover exceeds plan headroom. | Compare **`Plan + Credits + API = Grand Total per Month`** in **`Billing Metrics` → `Subscription Break-Even & Tier Comparison`**, or inspect **`Client & Project Cost Breakdown`**. |
 | **`▾ 5h` caret spikes past `△ 7d`** | Short-term burst on one project, model, or subagent role. | Check that lane for retry loops or heavy unrolled sessions. |
@@ -178,7 +177,7 @@ Use Row 2 (desktop/tablet) or the `56px` mobile bottom dock to switch across **`
 
 Overwatch Studio adapts automatically across viewports without hiding core controls:
 
-- **On Phones (`390×844`, `<= 679px`):** The `46px` global Row 1 keeps **`Home`**, the **`Ctrl+K` `Projects`** switcher, global **`Launch Card`**, and the **Bell** at the top, the Row 2 control bar flex-wraps cleanly across **`MTD`** / **`30d`** controls, the **`Step` / `Tok`** metric toggle, and actions without crowding, and the `56px` bottom dock pins the `v5.2.0` 5-tab navigation (**`Analytics · Billing · Handoffs · Relays · Docs`**) symmetrically under your thumb at both **`Home`** and any **`Selected Project`**. **`Subscription Break-Even & Tier Comparison`** and **`Session & Wave Cost Ledger`** fit without horizontal scroll, **`Docs & Captures`** uses the single **`Tasks · Plan · Handoff · Workflows · Captures`** sub-bar, and touch tap-to-pin plus **`Active Session`** / **`Project Scratchpad`** batch uploads work on-device.
+- **On Phones (`390×844`, `<= 679px`):** The `46px` global Row 1 keeps **`Home`**, the **`Ctrl+K` `Projects`** switcher, global **`Launch Card`**, and the **Bell** at the top, the Row 2 control bar flex-wraps cleanly across **`MTD`** / **`30d`** controls, the **`Step` / `Tok`** metric toggle, and actions without crowding, and the `56px` bottom dock pins the `v5.2.1` 5-tab navigation (**`Analytics · Billing · Handoffs · Relays · Docs`**) symmetrically under your thumb at both **`Home`** and any **`Selected Project`**. **`Subscription Break-Even & Tier Comparison`** and **`Session & Wave Cost Ledger`** fit without horizontal scroll, **`Docs & Captures`** uses the single **`Tasks · Plan · Handoff · Workflows · Captures`** sub-bar, and touch tap-to-pin plus **`Active Session`** / **`Project Scratchpad`** batch uploads work on-device.
 - **On Foldables & Tablets (`860×1080`):** The `38px` Row 2 sub-nav sits cleanly beneath Row 1, the 4-tile KPI strip and **`Billing Metrics`** summary tiles pair into balanced rows, tables preserve clean alignment for caliper carets and range whiskers, and **`Docs & Captures`** supports **`Split with Captures`** beside a single-column gallery.
 - **On Desktop & Widescreen (`1440×900`):** Jump across scopes via **`Home`** or **`Ctrl+K` `Projects`**, use the quiet **`G XX% · P XX%`** pill when scoped to jump right to Pacers without clearing scope, and move cleanly across **`Analytics`**, **`Billing Metrics`**, **`Handoffs`**, **`Relays`**, and **`Docs & Captures`** with **`Split with Captures`** side-by-side.
 

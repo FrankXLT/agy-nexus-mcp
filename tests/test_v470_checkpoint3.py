@@ -291,6 +291,8 @@ V9.Analytics.renderAnalytics(b);
 const deferredAttrBefore = elems.v9WireCard.getAttribute("data-v9-below-fold"), wireClientBefore = elems.v9WireClientHost.innerHTML;
 ioCb([{{ isIntersecting: true, target: elems.v9WireCard }}, {{ isIntersecting: true, target: elems.v9SecondaryPair }}, {{ isIntersecting: true, target: elems.v9ErrorsCard }}, {{ isIntersecting: true, target: elems.v9HealthDrawer }}]);
 const deferredAttrAfter = elems.v9WireCard.getAttribute("data-v9-below-fold"), wireClientAfter = elems.v9WireClientHost.innerHTML;
+elems.v9WireClientHost.dispatchEvent({{ type: "click", target: {{ id: "v9WireShowAllBtn" }} }});
+const wireClientExpanded = elems.v9WireClientHost.innerHTML;
 const hasYtdTrimBtn = Boolean(elems.v9YtdTrimBtn && elems.v9YtdTrimBtn._v9YtdClick), cadenceDaily = elems.v9ModelCadenceTag.textContent;
 V9.Analytics.syncCadenceTags({{ model_series: {{ resolution: "weekly", dates: [] }} }});
 const cadenceWeekly = elems.v9ModelCadenceTag.textContent;
@@ -305,7 +307,7 @@ console.log(JSON.stringify({{
   wireSmallMax: wireSmall.opt.yAxis.max, wireSmallCap: Boolean(wireSmall.opt.series[0].markLine),
   wireBigMax: wireBig.opt.yAxis.max, wireBigCap: Boolean(wireBig.opt.series[0].markLine),
   hasApplyYtdTrim, hasYtdTrimBtn, cadenceDaily, cadenceWeekly,
-  deferredAttrBefore, deferredAttrAfter, wireClientBefore, wireClientAfter, modHtml, subHtml, projHtml, billHtml, errCardHtml,
+  deferredAttrBefore, deferredAttrAfter, wireClientBefore, wireClientAfter, wireClientExpanded, modHtml, subHtml, projHtml, billHtml, errCardHtml,
   dlgTag: dlg.tagName, dlgClosedBy: dlg.getAttribute("closedby"), dlgRole: dlg.getAttribute("role"), dlgAriaModal: dlg.getAttribute("aria-modal"),
   dlgOpenBeforeEsc: dlgOpen, dlgOpenAfterEsc: dlg.open, focusRestored: ctx.document.activeElement === trig, dlgHtml,
 }}));
@@ -323,7 +325,7 @@ def test_v470_node_vm_caret_ytd_trim_singleline_tables_and_drawer(tmp_path: Path
     assert out["hasApplyYtdTrim"] is False and out["hasYtdTrimBtn"] is False
     assert out["cadenceDaily"] == "(Daily)" and out["cadenceWeekly"] == "(Weekly)"
     assert out["deferredAttrBefore"] == "1" and out["deferredAttrAfter"] is None
-    assert out["wireClientBefore"] == "" and "agy-nexus-mcp" in out["wireClientAfter"]
+    assert out["wireClientBefore"] == "" and "Configured IDE MCP Servers" in out["wireClientAfter"] and "agy-nexus-mcp" in out["wireClientExpanded"]
     assert "Deprecated Models (1)" in out["modHtml"]
     assert "&gt;cap" in out["subHtml"] and ">inh<" in out["subHtml"]
     assert "v9-col-actions-sticky" in out["projHtml"] and "#fa-chart-line" in out["projHtml"] and "#fa-folder-open" in out["projHtml"]

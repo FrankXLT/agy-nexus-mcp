@@ -438,6 +438,8 @@ const cadTagWeekly = V9.Analytics.resolveCadenceTag({ period: { timeframe: "year
 const wireDrawer = mkEl("v9WireCallsDrawer", "details");
 V9.Analytics.renderWireSection(lqBundle);
 const wireClient0 = mkEl("v9WireClientHost").innerHTML, drawerHidden0 = wireDrawer.hidden, drawerOpen0 = wireDrawer.open, drawerAttr0 = wireDrawer.getAttribute("hidden");
+mkEl("v9WireClientHost").dispatchEvent({ type: "click", target: { id: "v9WireShowAllBtn" } });
+const wireClient0Expanded = mkEl("v9WireClientHost").innerHTML;
 V9.Analytics.renderWireSection({ wire_telemetry: { recent_calls: [{ tool: "ping", kb: 2.1, duration_ms: 8, under_20kb_budget: true }] } });
 const drawerHidden1 = wireDrawer.hidden;
 
@@ -447,7 +449,7 @@ console.log(JSON.stringify({
   lqHtml, kpiHtml, stInactive10, stActive22, stActive19, blend12, blendGentle,
   cadToday: { sub: cadToday.subNote, foot: cadToday.footNote, sNames: cadToday.opt.series.map((s) => s.name), lNames: cadToday.opt.legend.data.map((d) => d.name), seriesTypes: cadToday.opt.series.map((s) => s.type) },
   cadMulti: { sub: cadMulti.subNote, sNames: cadMulti.opt.series.map((s) => s.name), lNames: cadMulti.opt.legend.data.map((d) => d.name) },
-  billHtml, billKpiHtml, cadTagHourly, cadTagDaily, cadTagWeekly, wireClient0, drawerHidden0, drawerOpen0, drawerAttr0, drawerHidden1, errHtml,
+  billHtml, billKpiHtml, cadTagHourly, cadTagDaily, cadTagWeekly, wireClient0, wireClient0Expanded, drawerHidden0, drawerOpen0, drawerAttr0, drawerHidden1, errHtml,
 }));
 """
     files = ["v9_state.js", "v9_quota_cards.js", "v9_pacer_math.js", "v9_burndown.js", "v9_live_quota.js", "v9_billing.js", "v9_billing_math.js", "v9_billing_client.js", "v9_analytics.js", "v9_errors_card.js"]
@@ -473,7 +475,8 @@ console.log(JSON.stringify({
 
     assert (out["cadTagHourly"], out["cadTagDaily"], out["cadTagWeekly"]) == ("(Hourly)", "(Daily)", "(Weekly)")
     assert "v9-wire-strip" in out["wireClient0"] and "v9-wire-loaded-card" in out["wireClient0"]
-    assert "<table" in out["wireClient0"] and "<p" not in out["wireClient0"]
+    assert "Configured IDE MCP Servers" in out["wireClient0"] and "<table" not in out["wireClient0"]
+    assert "<table" in out["wireClient0Expanded"] and "<p" not in out["wireClient0Expanded"]
     assert out["drawerHidden0"] is True and out["drawerOpen0"] is False and out["drawerAttr0"] == "" and out["drawerHidden1"] is False
     assert 'class="v9-err-row-btn"' in out["errHtml"] and '<span class="v9-err-chev" aria-hidden="true">▸</span>' in out["errHtml"] and "v9-err-summary-strip" in out["errHtml"]
 

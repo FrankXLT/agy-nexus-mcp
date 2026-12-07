@@ -138,7 +138,7 @@
   .v9-delta-neg { color: var(--text-muted); font-family: var(--font-mono); }
   .v9-delta-warn { color: var(--status-warn); font-family: var(--font-mono); font-weight: 600; }
 
-  /* Wire Foot, Legend Strip, Loaded MCP Servers Card & Calls Drawer */
+  /* Wire Foot, Legend Strip, Configured IDE MCP Servers Card & Calls Drawer */
   .v9-wire-foot { display: flex; flex-direction: column; gap: 0.45rem; border-block-start: 1px solid var(--border-hairline); padding-block-start: 0.45rem; min-inline-size: 0; }
   .v9-wire-summary { display: flex; flex-direction: column; gap: 0.45rem; min-inline-size: 0; }
   .v9-wire-strip { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 0.35rem 0.85rem; min-inline-size: 0; }
@@ -156,12 +156,6 @@
   .v9-wire-loaded-meta strong { color: var(--text-primary); font-weight: 700; }
   .v9-wire-loaded-meta span { font-family: var(--font-mono); font-variant-numeric: var(--font-nums); color: var(--text-muted); }
   .v9-wire-loaded-actions { display: inline-flex; flex-wrap: wrap; align-items: center; gap: 0.35rem; margin-inline-start: auto; }
-  .v9-wire-unused-badge {
-    display: inline-flex; align-items: center; padding: 0.08rem 0.44rem; border-radius: var(--radius-pill);
-    border: 1px solid color-mix(in oklab, var(--status-warn, var(--v9-alert-ochre)) 40%, var(--border-subtle));
-    background: var(--status-warn-bg, var(--bg-elevated)); color: var(--status-warn, var(--v9-alert-ochre));
-    font-family: var(--font-mono); font-variant-numeric: var(--font-nums); font-size: 11px; font-weight: 600; line-height: 1.25; white-space: nowrap;
-  }
   .v9-wire-loaded-card .va-table-wrap, #v9WireCallsDrawer .va-table-wrap { border: 0; border-radius: 0; overflow-x: auto; overflow-y: visible; }
   table.v9-wire-table, table.v9-wire-calls-table { inline-size: 100%; border-collapse: collapse; font-size: var(--ts-xs); font-variant-numeric: var(--font-nums); }
   :is(table.v9-wire-table, table.v9-wire-calls-table) :is(th, td) {
@@ -177,11 +171,17 @@
   :is(table.v9-wire-table, table.v9-wire-calls-table) tbody tr:hover td { background: var(--bg-elevated); }
   :is(table.v9-wire-table, table.v9-wire-calls-table) tbody tr:last-child td { border-block-end: 0; }
   #v9WireCallsDrawer { border: 1px solid var(--border-subtle); border-radius: var(--radius-inner); background: var(--bg-surface); min-inline-size: 0; overflow: hidden; }
-  #v9WireCallsDrawer > summary { padding: 0.38rem 0.65rem; background: var(--bg-elevated); cursor: pointer; font-weight: 600; color: var(--text-primary); }
+  #v9WireCallsDrawer > summary {
+    display: flex; align-items: center; justify-content: space-between; gap: 0.5rem; list-style: none;
+    padding: 0.38rem 0.65rem; background: var(--bg-elevated); cursor: pointer; font-weight: 600; color: var(--text-primary);
+  }
+  #v9WireCallsDrawer > summary::-webkit-details-marker { display: none; }
+  #v9WireCallsDrawer > summary::after { content: "▸ Show"; font-family: var(--font-mono); font-size: var(--ts-xs); font-weight: 600; color: var(--text-secondary); }
+  #v9WireCallsDrawer[open] > summary::after { content: "▾ Hide"; }
   #v9WireCallsDrawer > summary:hover { color: var(--accent-primary); }
   #v9WireCallsDrawer > summary:focus-visible { outline: 2px solid var(--accent-primary); outline-offset: -2px; }
   #v9WireCallsDrawer[open] > summary { border-block-end: 1px solid var(--border-subtle); }
-  #v9WireCallsDrawer.hidden, #v9WireCallsDrawer[hidden] { display: none; }
+  #v9WireCallsDrawer[hidden], #v9WireCallsDrawer.hidden { display: none; }
 
   /* Model & Connection Errors Summary Strip & Startup Probe Tag */
   .v9-err-summary-strip { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 0.45rem; min-inline-size: 0; }
@@ -372,7 +372,7 @@
   .va-kpi-gauge-track.is-mini { block-size: 4px; }
   @media (prefers-reduced-motion: reduce) { .v9-err-kpi-btn { transition: none; } }
   @media (forced-colors: active) {
-    .v9-tier-cur-pill, .v9-billing-usd-badge, .v9-wire-loaded-card, .v9-wire-unused-badge, #v9WireCallsDrawer,
+    .v9-tier-cur-pill, .v9-billing-usd-badge, .v9-wire-loaded-card, #v9WireCallsDrawer,
     .v9-err-kpi, .v9-err-startup-tag, #v9SessionInspectorPanel, .v9-sess-insp-hotspot, .v9-sess-insp-module,
     .v9-sess-insp-metric { border: 1px solid CanvasText; }
   }
@@ -428,7 +428,7 @@
     .v9-stage .v9-tbl-name-txt { max-inline-size: 108px; }
     .v9-stage #v9BillingCard .v9-tbl-name-txt, .v9-stage .v9-wire-table .v9-tbl-name-txt { max-inline-size: none; overflow: visible; }
     .v9-stage .v9-wire-table th, .v9-stage .v9-wire-table td { white-space: nowrap; padding: 0.28rem 0.42rem; font-size: 11px; }
-    .v9-stage .v9-wire-table td.v9-wrap-anywhere { white-space: normal; overflow-wrap: anywhere; }
+    .v9-stage .v9-wire-table td.v9-wrap-anywhere, .v9-stage #v9WireServersWrap .v9-wire-table td:first-child { white-space: normal; overflow-wrap: anywhere; min-inline-size: 7rem; }
     .v9-stage .v9-err-summary-strip { grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 0.35rem; }
     .v9-stage #v9ErrorList td:first-child .v9-cell-main { white-space: normal; }
     .v9-stage .v9-sess-mobile-meta { display: block; font-size: 11px; line-height: 1.25; color: var(--text-muted); white-space: normal; margin-block-start: 0.1rem; }

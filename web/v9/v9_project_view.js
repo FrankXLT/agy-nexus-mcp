@@ -111,7 +111,7 @@
     const sum = (rows) => rows.reduce((acc, r) => ({ t: acc.t + Number(r?.tool_count || 0), kb: acc.kb + (r?.schema_kb != null ? Number(r.schema_kb) : Number(r?.schema_bytes || 0) / 1024) }), { t: 0, kb: 0 });
     const wsSum = sum(wsRows), glSum = raw.length ? sum(glRows) : { t: Number(hs.global_mcp_summary?.tool_count || 0), kb: Number(hs.global_mcp_summary?.schema_kb || 0) };
     const wsCount = wsRows.length, glCount = raw.length ? glRows.length : Number(hs.global_mcp_summary?.server_count || 0);
-    return { wsCount, glCount, tools: wsSum.t + glSum.t, kb: wsSum.kb + glSum.kb };
+    return { wsCount, glCount, wsTools: wsSum.t, glTools: glSum.t, wsKb: wsSum.kb, glKb: glSum.kb, tools: wsSum.t + glSum.t, kb: wsSum.kb + glSum.kb };
   }
 
   function kpiCardMarkup(opts) {
@@ -140,7 +140,7 @@
     const sharePct = Number(ps.share_of_workstation_pct ?? ps.share_of_fleet_pct ?? 0).toFixed(1), peak = k.peak_day || {};
     const tools = Number(k.window_tool_calls ?? k.period_tool_calls ?? ps.window_tool_calls ?? 0), cachedRaw = k.cached_pct ?? k.cache_hit_pct;
     const tokMeta = [cachedRaw != null && Number.isFinite(Number(cachedRaw)) ? `${Math.round(Number(cachedRaw))}% cached` : null, `${fmtTok(ps.avg_tokens_per_session || 0)}/sess avg`, `${V9.fmtNum(k.total_subagents_spawned || 0)} subagents`, `${V9.fmtNum(tools)} tools`].filter(Boolean).slice(0, 3);
-    const staged = Number(ps.staged_count || 0), inWork = Number(ps.in_work_handoff_count || 0), mcp = summarizeProjectMcps(b, ps);
+    const mcp = summarizeProjectMcps(b, ps), mcpMeta = mcp.wsCount > 0 ? [`${V9.fmtNum(mcp.wsTools)} ws · ${V9.fmtNum(mcp.glTools)} glb tools`, `${mcp.kb.toFixed(1)} KB schema`] : [`${V9.fmtNum(mcp.tools)} tools`, `${mcp.kb.toFixed(1)} KB schema`];
     const mcpVal = (mcp.wsCount > 0 || mcp.glCount > 0) ? (mcp.glCount > 0 ? `${mcp.wsCount} Workspace · ${mcp.glCount} Global` : `${mcp.wsCount} Workspace`) : "0 Workspace";
     const mcpShort = (mcp.wsCount > 0 || mcp.glCount > 0) ? (mcp.glCount > 0 ? `${mcp.wsCount} WS · ${mcp.glCount} Glb` : `${mcp.wsCount} WS`) : "0 WS";
     const healthHtml = `<span class="v9-kpi-val-full">${runningCount} running · ${idleCount} idle</span><span class="v9-kpi-val-short" aria-hidden="true">${runningCount} run · ${idleCount} idle</span>`;
@@ -149,7 +149,7 @@
       kpiCardMarkup({ tile: "steps", activeMetric: metric !== "tokens", label: "Project Throughput", value: `${V9.fmtNum(k.window_steps || 0)} steps`, badge: `${actDays}/${Number(p.total_days || 0)}d`, meta: [`${sharePct}% of workstation`, `Avg ${V9.fmtNum(k.avg_daily_steps || 0)}/d`, `Peak ${peak.date || "—"}`] }),
       kpiCardMarkup({ tile: "tokens", activeMetric: metric === "tokens", label: "Tokens and Cache", value: fmtTok(k.window_tokens || 0), badge: `${activeSess}/${totalSess} sess`, meta: tokMeta }),
       kpiCardMarkup({ tile: "session_health", activeMetric: false, label: "Session & Context Health", labelHtml: '<span class="v9-kpi-lbl-full">Session &amp; Context Health</span><span class="v9-kpi-lbl-short" aria-hidden="true">Sessions</span>', value: `${runningCount} running · ${idleCount} idle`, valueHtml: healthHtml, state: healthState, pill: healthPill, meta: [`Max ${V9.fmtNum(maxSteps)}/${V9.fmtNum(seam)} steps`, cleanCue || seamCue] }),
-      kpiCardMarkup({ tile: "workspace_mcps", activeMetric: false, label: "Workspace MCPs", value: mcpVal, valueHtml: mcpHtml, badge: mcp.kb > 0 ? `${mcp.kb.toFixed(1)} KB` : `${ps.completed_count || 0} done`, meta: [`${staged} staged`, `${inWork} active`, `${V9.fmtNum(mcp.tools)} tools · ${mcp.kb.toFixed(1)} KB`] }),
+      kpiCardMarkup({ tile: "workspace_mcps", activeMetric: false, label: "Workspace MCPs", value: mcpVal, valueHtml: mcpHtml, badge: mcp.kb > 0 ? `${mcp.kb.toFixed(1)} KB` : "0.0 KB", meta: mcpMeta }),
     ].join("");
     return true;
   }

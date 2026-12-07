@@ -107,7 +107,7 @@ const ctx = {
 };
 ctx.window = ctx.globalThis = ctx;
 const seed = (tag, id, parent, attrs) => { const n = mkEl(tag, id); Object.entries(attrs || {}).forEach(([k, v]) => n.setAttribute(k, v)); (parent || body).appendChild(n); return n; };
-["v9ProjectsDialog","v9ProjectsList","v9ProjCard","v9ProjPlotTitle","v9ProjPlotSub","v9ProjSessionCtrl","v9ProjTableWrap","v9ProjFoot","v9EfficiencyCard","v9WireSub","v9WireClientHost","v9ErrorsCard","v9ErrorInsight","v9BillingTitle","v9BillingBody","v9BillingSub","v9BillingFoot","v9BillingKpiGrid","v9BillingSecondaryPair","v9ClientBillingHost","v9HandoffsHost","v9Toast"].forEach((id) => seed(id.endsWith("Dialog") ? "dialog" : "div", id));
+["v9ProjectsDialog","v9ProjectsList","v9KpiGrid","v9ProjCard","v9ProjPlotTitle","v9ProjPlotSub","v9ProjSessionCtrl","v9ProjTableWrap","v9ProjFoot","v9EfficiencyCard","v9WireSub","v9WireClientHost","v9ErrorsCard","v9ErrorInsight","v9BillingTitle","v9BillingBody","v9BillingSub","v9BillingFoot","v9BillingKpiGrid","v9BillingSecondaryPair","v9ClientBillingHost","v9HandoffsHost","v9Toast"].forEach((id) => seed(id.endsWith("Dialog") ? "dialog" : "div", id));
 seed("input", "v9ProjectsSearchInput", elems.v9ProjectsDialog, { type: "search" });
 seed("select", "v9AnalyticsSessionSelect", elems.v9ProjSessionCtrl);
 seed("button", "v9AnalyticsCopySessBtn", elems.v9ProjSessionCtrl);
@@ -254,32 +254,44 @@ console.log(JSON.stringify({
 
 
 def test_wave6_f4_hotspot_inspector_and_mobile_billing(tmp_path: Path) -> None:
-    """Finding 4: hotspot inspect opens #v9SessionInspectorPanel; billing has compact mobile headers & ledger meta."""
+    """Finding 4: streamlined efficiency card, V9.openSessionInspector panel, clean workspace_mcps KPI tile, mobile billing."""
     res = _run_v9_vm(tmp_path, "wave6_f4.js", [
         "v9_state.js", "v9_workspaces_state.js", "v9_demo_docs.js", "v9_demo_quota.js", "v9_demo_recent.js",
         "v9_demo_adapter.js", "v9_table_sort.js", "v9_spark_bars.js", "v9_project_view.js", "v9_efficiency_card.js",
         "v9_billing_math.js", "v9_billing.js", "v9_billing_client.js",
     ], """
 const b = V9.DemoAdapter.getDemoStatsBundle("month", "to_date", 0);
-b.project_scope = { project_id: "p-insp", project_name: "Inspector Repo", active_sessions_count: 1, total_sessions: 1 };
+b.project_scope = { project_id: "p-insp", project_name: "Inspector Repo", active_sessions_count: 1, total_sessions: 1, handoffs_staged: 2, handoffs_active: 1, completed_count: 4 };
 b.project_sessions_series = { sessions: [{ conversation_id: "sess-insp-001", short_id: "1234abcd", title: "Hotspot Session", status: "COMPLETED", window_steps: 42, window_tokens: 12000 }], labels: {} };
 b.api_digest = Object.assign({}, b.api_digest || {}, { hotspots: [{ project_id: "p-insp", project_name: "Inspector Repo", session_id: "sess-insp-001", session_short_id: "1234abcd", module_label: "web/v9/v9_billing.js", edit_count: 9, failed_steps: 2 }] });
-V9.state.soloProject = "p-insp"; V9.state.bundle = b;
+V9.state.soloProject = "p-insp"; V9.state.cockpitView = "analytics"; V9.state.bundle = b;
 let inspectEvents = 0; ctx.window.addEventListener("v9:inspect-session", () => { inspectEvents += 1; });
-V9.EfficiencyCard.render(b); elems.v9EfficiencyCard.querySelector(".v9-eff-inspect-btn").click();
-const panel = document.getElementById("v9SessionInspectorPanel"), openHidden = panel.hidden || panel.classList.contains("hidden");
-const panelHtml = panel.querySelector(".v9-sess-insp-module").textContent + " | " + panel.querySelector(".v9-sess-insp-stat").textContent;
-const btnTexts = panel.querySelectorAll("button").map((btn) => btn.textContent);
-panel.querySelector("[data-insp-close]").click(); const closedHidden = panel.hidden && panel.classList.contains("hidden");
-elems.v9EfficiencyCard.querySelector(".v9-eff-mod-btn").click(); const modOpen = !(panel.hidden || panel.classList.contains("hidden"));
+V9.EfficiencyCard.render(b);
+const removedEff = {
+  strip: Boolean(elems.v9EfficiencyCard.querySelector("#v9EfficiencyHotspotsStrip")),
+  inspectBtn: Boolean(elems.v9EfficiencyCard.querySelector(".v9-eff-inspect-btn")),
+  modBtn: Boolean(elems.v9EfficiencyCard.querySelector(".v9-eff-mod-btn")),
+  insightsBtn: Boolean(elems.v9EfficiencyCard.querySelector("#v9EfficiencyInsightsBtn")),
+};
+const inspOpened = V9.openSessionInspector("p-insp", "sess-insp-001", { module: "web/v9/v9_billing.js", edits: 9, failed: 2 });
+const panel = document.getElementById("v9SessionInspectorPanel"), openHidden = !panel || panel.hidden || panel.classList.contains("hidden");
+const panelHtml = panel ? (panel.querySelector(".v9-sess-insp-module")?.textContent || "") + " | " + (panel.querySelector(".v9-sess-insp-stat")?.textContent || "") : "";
+const btnTexts = panel ? panel.querySelectorAll("button").map((btn) => btn.textContent) : [];
+panel?.querySelector("[data-insp-close]")?.click(); const closedHidden = Boolean(panel && panel.hidden && panel.classList.contains("hidden"));
+const kpiRendered = V9.ProjectView.renderProjectKpis(b);
+const mcpTile = elems.v9KpiGrid.querySelector('[data-tile="workspace_mcps"]');
+const mcpTileText = mcpTile ? mcpTile.textContent : "";
 V9.Billing.renderBillingCard(b);
 b.project_billing = { session_cost_ledger: [{ short_id: "1234abcd", title: "Hotspot Session", steps: 42, tokens: 12000, direct_api_usd: 0.12, api_retail_value_usd: 1.45, relative_age: "1m ago" }], model_rate_card: [] };
 V9.BillingClient.render(b, {});
-console.log(JSON.stringify({ inspectEvents, openHidden, panelHtml, btnTexts, closedHidden, modOpen, billHtml: elems.v9BillingBody.innerHTML, ledgerHtml: elems.v9ClientBillingHost.innerHTML }));
+console.log(JSON.stringify({ inspectEvents, removedEff, inspOpened, openHidden, panelHtml, btnTexts, closedHidden, kpiRendered, hasMcpTile: Boolean(mcpTile), mcpTileText, billHtml: elems.v9BillingBody.innerHTML, ledgerHtml: elems.v9ClientBillingHost.innerHTML }));
 """)
-    assert res["inspectEvents"] >= 2 and res["openHidden"] is False and res["closedHidden"] is True and res["modOpen"] is True
+    assert not any(res["removedEff"].values()), f"Removed efficiency elements still present: {res['removedEff']}"
+    assert res["inspectEvents"] >= 1 and res["inspOpened"] is True and res["openHidden"] is False and res["closedHidden"] is True
     assert "web/v9/v9_billing.js" in res["panelHtml"] and "9 edits" in res["panelHtml"]
     assert all(lbl in res["btnTexts"] for lbl in ("Open Docs", "Copy ID", "Close"))
+    assert res["kpiRendered"] is True and res["hasMcpTile"] is True
+    assert not re.search(r"\b(?:staged|active|done)\b", res["mcpTileText"], re.I), f"Unexpected handoff counts in workspace_mcps tile: {res['mcpTileText']}"
     assert all(h in res["billHtml"] for h in ('<span class="v9-show-narrow">Tier</span>', '<span class="v9-show-narrow">+Cr</span>', '<span class="v9-show-narrow">+API</span>', '<span class="v9-show-narrow">Total</span>', "v9-hide-narrow"))
     assert "v9-ledger-mobile-meta" in res["ledgerHtml"]
 
@@ -294,6 +306,8 @@ def test_wave6_f5_f6_about_changelog_humanize_and_demo_aliasing() -> None:
     assert len((REPO_ROOT / "CHANGELOG.md").read_text(encoding="utf-8").splitlines()) <= 450
     notes_520 = release_poller.extract_changelog_notes(REPO_ROOT, version="5.2.0", max_len=4000)
     assert "## [5.2.0]" in notes_520 and not re.search(r"\{[^{}]*,[^{}]*\}", notes_520)
+    notes_521 = release_poller.extract_changelog_notes(REPO_ROOT, version="5.2.1", max_len=4000)
+    assert "## [5.2.1]" in notes_521 and not re.search(r"\{[^{}]*,[^{}]*\}", notes_521)
 
     sample = "unused_mcps, active_run_errors, timeout_stream_drop, provider_overload_5xx, startup_probes, failed_tool_steps in v9_analytics.js and src/agy_nexus/digest_llm.py with nxl_secret_token_1234567890"
     humanized = digest_evidence.humanize_telemetry_identifiers(sample)
@@ -336,13 +350,25 @@ bEmpty.wire_telemetry = { total_recorded_calls: 0, avg_kb: 0, max_kb: 0, budget_
   { server: "srv-c", scope: "global", tool_count: 2, schema_kb: 8.2, unused: true }, { server: "srv-d", scope: "global", tool_count: 3, schema_kb: 5.1, unused: true },
 ] } };
 V9.Analytics.renderWireSection(bEmpty);
-const emptyDrawer = { hidden: elems.v9WireCallsDrawer.hidden, hasHiddenCls: elems.v9WireCallsDrawer.classList.contains("hidden"), hostHtml: elems.v9WireCallsHost.innerHTML };
-const collapsedRows = elems.v9WireClientHost.querySelector("tbody").querySelectorAll("tr").length, showAllBtnTxt = elems.v9WireClientHost.querySelector("#v9WireShowAllBtn").textContent;
-elems.v9WireClientHost.querySelector("#v9WireShowAllBtn").click();
-const expandedRows = elems.v9WireClientHost.querySelector("tbody").querySelectorAll("tr").length, wireClientHtml = elems.v9WireClientHost.innerHTML;
+const emptyDrawer = { hidden: elems.v9WireCallsDrawer.hidden, hasHiddenCls: elems.v9WireCallsDrawer.classList.contains("hidden"), display: elems.v9WireCallsDrawer.style.display || "", hostHtml: elems.v9WireCallsHost.innerHTML };
+const collapsedTbody = elems.v9WireClientHost.querySelector("tbody");
+const collapsedRows = collapsedTbody ? collapsedTbody.querySelectorAll("tr").length : 0;
+const collapsedWireText = elems.v9WireClientHost.textContent || "";
+const showAllBtn = elems.v9WireClientHost.querySelector("#v9WireShowAllBtn");
+const showAllBtnTxt = showAllBtn ? showAllBtn.textContent : "";
+const showAllAriaExpanded = showAllBtn ? showAllBtn.getAttribute("aria-expanded") : null;
+const showAllAriaControls = showAllBtn ? showAllBtn.getAttribute("aria-controls") : null;
+showAllBtn.click();
+const expandedWrap = elems.v9WireClientHost.querySelector("#v9WireServersWrap");
+const expandedColHeaders = expandedWrap ? expandedWrap.querySelectorAll("th").map((th) => th.textContent) : [];
+const expandedTbody = expandedWrap ? expandedWrap.querySelector("tbody") : null;
+const expandedTrs = expandedTbody ? expandedTbody.querySelectorAll("tr") : [];
+const expandedRows = expandedTrs.length;
+const expandedOrder = expandedTrs.map((tr) => { const tds = tr.querySelectorAll("td"); return [tds[0]?.textContent || "", tds[3]?.textContent || ""]; });
+const wireClientHtml = elems.v9WireClientHost.innerHTML, wireClientText = elems.v9WireClientHost.textContent || "";
 const bCalls = Object.assign({}, bEmpty, { wire_telemetry: Object.assign({}, bEmpty.wire_telemetry, { total_recorded_calls: 1, recent_calls: [{ ts: "2026-12-07T12:00:00Z", server: "srv-a", tool: "ping", product: "antigravity_ide", kb: 1.5, duration_ms: 42 }] }) });
 V9.Analytics.renderWireSection(bCalls);
-const populatedDrawer = { hidden: elems.v9WireCallsDrawer.hidden, hasHiddenCls: elems.v9WireCallsDrawer.classList.contains("hidden"), colHeaders: elems.v9WireCallsHost.querySelectorAll("th").map((th) => th.textContent), rowCount: elems.v9WireCallsHost.querySelector("tbody").querySelectorAll("tr").length };
+const populatedDrawer = { hidden: elems.v9WireCallsDrawer.hidden, hasHiddenCls: elems.v9WireCallsDrawer.classList.contains("hidden"), display: elems.v9WireCallsDrawer.style.display || "", colHeaders: elems.v9WireCallsHost.querySelectorAll("th").map((th) => th.textContent), rowCount: elems.v9WireCallsHost.querySelector("tbody").querySelectorAll("tr").length };
 const bErr = V9.DemoAdapter.getDemoStatsBundle("month", "to_date", 0);
 bErr.error_summary = {
   total_errors: 3, total_calls: 100, success_rate_pct: 97.0, active_run_errors: { count: 2 }, startup_probes: { count: 4 },
@@ -351,17 +377,23 @@ bErr.error_summary = {
 };
 V9.ErrorsCard.render(bErr);
 console.log(JSON.stringify({
-  emptyDrawer, collapsedRows, showAllBtnTxt, expandedRows, wireClientHtml, populatedDrawer,
+  emptyDrawer, collapsedRows, collapsedWireText, showAllBtnTxt, showAllAriaExpanded, showAllAriaControls,
+  expandedRows, expandedColHeaders, expandedOrder, wireClientHtml, wireClientText, populatedDrawer,
   kpiCount: elems.v9ErrorsCard.querySelectorAll(".v9-err-kpi").length, hasSummaryStrip: Boolean(elems.v9ErrorsCard.querySelector(".v9-err-summary-strip")),
   startupTagText: elems.v9ErrorsCard.querySelector(".v9-err-startup-tag")?.textContent || "",
   insightHidden: elems.v9ErrorInsight.classList.contains("hidden") && elems.v9ErrorInsight.innerHTML === "",
   errText: elems.v9ErrorsCard.textContent, errHtml: elems.v9ErrorsCard.innerHTML,
 }));
 """)
-    assert res["emptyDrawer"] == {"hidden": True, "hasHiddenCls": True, "hostHtml": ""}
-    assert res["collapsedRows"] == 3 and res["showAllBtnTxt"] == "Show All 4" and res["expandedRows"] == 4
+    assert res["emptyDrawer"] == {"hidden": True, "hasHiddenCls": True, "display": "none", "hostHtml": ""}
+    assert "Configured IDE MCP Servers" in res["collapsedWireText"] and res["collapsedRows"] == 0
+    assert res["showAllBtnTxt"] == "Show All 4" and res["showAllAriaExpanded"] == "false" and res["showAllAriaControls"] == "v9WireServersWrap"
+    assert res["expandedRows"] == 4 and res["expandedColHeaders"] == ["Server", "Scope", "Tools", "Schema KB"]
+    assert [row[0] for row in res["expandedOrder"]] == ["srv-b", "srv-a", "srv-c", "srv-d"]
+    assert ["18.4" in res["expandedOrder"][0][1], "12.1" in res["expandedOrder"][1][1], "8.2" in res["expandedOrder"][2][1], "5.1" in res["expandedOrder"][3][1]] == [True, True, True, True]
+    assert "Unused in Window" not in res["wireClientText"] and "Window Calls" not in res["wireClientText"]
     assert "v9-adj-pill" not in res["wireClientHtml"] and "unused_mcps" not in res["wireClientHtml"]
-    assert res["populatedDrawer"] == {"hidden": False, "hasHiddenCls": False, "colHeaders": ["Time", "Server & Tool", "Client", "Payload KB", "Latency ms"], "rowCount": 1}
+    assert res["populatedDrawer"] == {"hidden": False, "hasHiddenCls": False, "display": "", "colHeaders": ["Time", "Tool", "Client", "Payload KB", "Latency ms"], "rowCount": 1}
     assert res["hasSummaryStrip"] and res["kpiCount"] == 4 and res["startupTagText"] == "Startup probes" and res["insightHidden"]
     assert not _SNAKE_UI_RE.search(res["errText"]) and not _SNAKE_UI_RE.search(res["errHtml"])
 

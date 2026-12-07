@@ -8,8 +8,8 @@
   const PUBLIC_DEMO_URLS = new Set(["https://github.com/FrankXLT/agy-nexus-mcp", "https://github.com/FrankXLT/quiet-ui-skills"].map((s) => s.toLowerCase()));
   const REDACTED_REPO = { redacted: true, repo_provider: "", repo_label: "", repo_url: "" };
   const normSlug = (v) => String(v || "").trim().toLowerCase().replace(/[^a-z0-9]+/g, "-").replace(/^-+|-+$/g, "");
-  const demoAppVersion = () => (typeof document !== "undefined" && document.querySelector?.('meta[name="agy-asset-tag"]')?.getAttribute("content")) || "5.2.0";
-  const isOldDemoVersion = (v) => !v || /^[0-4]\.|^5\.[01]\./.test(String(v).trim());
+  const demoAppVersion = () => (typeof document !== "undefined" && document.querySelector?.('meta[name="agy-asset-tag"]')?.getAttribute("content")) || "5.2.1";
+  const isOldDemoVersion = (v) => !v || /^[0-4]\.|^5\.[01]\.|^5\.2\.0(?:$|[.-])/.test(String(v).trim());
 
   function redactDemoRepo(proj) {
     if (!proj || typeof proj !== "object") return Object.assign({}, REDACTED_REPO);

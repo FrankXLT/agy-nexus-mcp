@@ -338,6 +338,6 @@ def depersonalize_run_advisor(raw_ra: Any, dp: Any, scrub_dyn_ws_fn: Any, scrub_
     return out
 
 def build_demo_notices(version_str: str = "") -> list[dict[str, Any]]:
-    """Return a 1-element depersonalized sample telemetry_refresh notice list."""
-    _ = version_str
-    return [{"frame_v": 1, "id": "ntc_demo_refresh", "event": "telemetry_refresh", "severity": "info", "title": "Analytics & KPI Insights Updated", "body": "Synced scoped hotspots, active-run errors, and unused MCP overhead across active windows.", "url": "/web#analytics", "dismissed": False, "data": {"trigger_source": "scheduled", "focus_target": "v9EfficiencyCard"}}]
+    """Return a 1-element depersonalized sample build_status notice list."""
+    ver = str(version_str or "").strip().lstrip("v") or "5.2.1"
+    return [{"frame_v": 1, "id": "ntc_demo_build", "event": "build_status", "severity": "info", "title": "Overwatch Studio Ready", "body": f"Synced v{ver} demo telemetry, factual Efficiency tiles, and scoped ledger.", "url": "/web#analytics", "dismissed": False, "data": {"trigger_source": "demo"}}]

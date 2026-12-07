@@ -11,7 +11,7 @@ from datetime import date, datetime, timezone
 from pathlib import Path
 from typing import Any, Iterator
 import anyio
-from agy_nexus import cloud_http, config as cfg, gemini_budget, gemini_key, relay_bus
+from agy_nexus import cloud_http, config as cfg, gemini_budget, gemini_key
 from agy_nexus.budget_web_api import _read_body, _respond
 from agy_nexus.digest_evidence import _attribute_mcp_call, _index_sessions, _parse_ledger_ts, collect_low_cache_outliers, collect_unused_mcp_servers, collect_window_hotspots, summarize_probe_vs_active, trim_insight_copy
 from agy_nexus.digest_llm import DIGEST_MODEL_ID, DIGEST_MODEL_KEY, DIGEST_MODEL_LABEL, MAX_PROJECT_INSIGHTS, build_gemini_generate_payload, extract_gemini_text_and_usage, normalize_nullable_takeaway, parse_digest_response, sanitize_project_insights
@@ -21,7 +21,8 @@ from agy_nexus.web_auth_routes import authorize_web_request, reject_if_cookie_cs
 from agy_nexus.wire_schemas import resolve_schema_data_dir
 
 ALLOWED_CADENCES: tuple[int, ...] = (0, 2, 4, 6, 8, 12, 16, 24)
-DEFAULT_CADENCE_HOURS = 12
+DEFAULT_CADENCE_HOURS = 0
+AUTO_DIGEST_ENABLED = False
 DIGEST_STATE_FILENAME, DIGEST_LOCK_FILENAME, DIGEST_EVAL_LOCK_FILENAME = "api_digest_state.json", ".api_digest_state.json.lock", ".api_digest_eval.lock"
 _ORIG_CFG_BG_DIR, _ORIG_CFG_DATA_DIR, _ORIG_CFG_CONFIG_DIR, _ORIG_HOME = cfg.AGY_BG_DIR, cfg.AGY_DATA_DIR, getattr(cfg, "AGY_CONFIG_DIR", Path.home() / ".gemini/config"), Path.home()
 _EVAL_LOCKS_GUARD, _EVAL_LOCKS, _ASYNC_LOCK, _ASYNC_INFLIGHT = threading.Lock(), {}, threading.Lock(), set()
@@ -407,14 +408,11 @@ def evaluate_digest_once(
             cur.update(upd)
             summary = _state_to_summary(cur)
         _invalidate_web_stats_cache()
-        is_manual = eff_trigger == "manual" or force
-        with contextlib.suppress(Exception):
-            relay_bus.publish_event("telemetry_refresh", title="Analytics & KPI Insights Updated", body=parsed["change_highlight"] or rw or "Digest insights refreshed.", severity="info", url="/web#analytics", data={"model_key": DIGEST_MODEL_KEY, "model_label": DIGEST_MODEL_LABEL, "sessions_reviewed": int(ev["sessions_reviewed"]), "project_id": eff_pid, "period": eff_period, "trigger_source": eff_trigger}, dedupe_key="" if is_manual else "telemetry_refresh:scheduled", cooldown_s=0 if is_manual else 300, bg_dir=eff_bg)
         return {**_attach_evidence_to_summary(summary, ev, project_id=project_id, period=period), "status": "ok", "skipped": False}
 
 def maybe_trigger_due_digest_async(bundle: dict[str, Any] | None = None, *, bg_dir: Path | None = None, force_in_test: bool = False) -> bool:
-    """Perform an O(1) due check and spawn at most one background daemon thread when due."""
-    if os.getenv("PYTEST_CURRENT_TEST") and not force_in_test: return False
+    """Return False while automatic idle digest is disabled; otherwise run an O(1) due check."""
+    if not AUTO_DIGEST_ENABLED or (os.getenv("PYTEST_CURRENT_TEST") and not force_in_test): return False
     eff_bg = _resolve_bg_dir(bg_dir)
     state = _read_state_unlocked(eff_bg / DIGEST_STATE_FILENAME)
     if (cadence := int(state["cadence_hours"])) <= 0: return False
@@ -435,20 +433,22 @@ def maybe_trigger_due_digest_async(bundle: dict[str, Any] | None = None, *, bg_d
         raise
     return True
 
-def _scheduler_loop(poll_interval_s: float, stop_event: threading.Event) -> None:
+def _scheduler_loop(poll_interval_s: float, stop_event: threading.Event, *, force_in_test: bool = False) -> None:
+    if not force_in_test and not AUTO_DIGEST_ENABLED: return
     if stop_event.wait(timeout=min(15.0, poll_interval_s)): return
     while not stop_event.is_set():
+        if not force_in_test and not AUTO_DIGEST_ENABLED: break
         with contextlib.suppress(Exception): evaluate_digest_once(force=False, trigger_source="scheduled")
         if stop_event.wait(timeout=poll_interval_s): break
 
 def start_digest_scheduler(*, poll_interval_s: float = 300.0, force_in_test: bool = False) -> bool:
-    """Start the background digest scheduler daemon thread (skipped under pytest)."""
+    """Start the background digest scheduler daemon thread only when enabled (or forced in tests)."""
     global _SCHED_THREAD, _SCHED_STOP_EVENT
-    if os.getenv("PYTEST_CURRENT_TEST") and not force_in_test: return False
+    if not force_in_test and (not AUTO_DIGEST_ENABLED or os.getenv("PYTEST_CURRENT_TEST")): return False
     with _SCHED_LOCK:
         if _SCHED_THREAD is not None and _SCHED_THREAD.is_alive(): return False
         stop_event = threading.Event()
-        th = threading.Thread(target=_scheduler_loop, args=(max(1.0, float(poll_interval_s)), stop_event), name="agy-api-digest-scheduler", daemon=True)
+        th = threading.Thread(target=_scheduler_loop, args=(max(1.0, float(poll_interval_s)), stop_event), kwargs={"force_in_test": force_in_test}, name="agy-api-digest-scheduler", daemon=True)
         try: th.start()
         except BaseException: stop_event.set(); raise
         _SCHED_STOP_EVENT, _SCHED_THREAD = stop_event, th

@@ -19,7 +19,7 @@ import urllib.parse
 import anyio
 
 from agy_nexus import __version__
-from agy_nexus.api_digest import start_digest_scheduler, stop_digest_scheduler
+from agy_nexus.api_digest import stop_digest_scheduler
 import agy_nexus.config as cfg
 from agy_nexus.fleet_index import flush_pending_persists
 from agy_nexus.media import record_verified_public_origin
@@ -92,8 +92,7 @@ def _call_swr_hook(hook_name: str, bound_fn: Any) -> None:
 
 
 def _start_background_loops() -> None:
-    """Start digest scheduler and SWR background loops (tolerating missing stats_swr)."""
-    start_digest_scheduler()
+    """Start SWR background loops (tolerating missing stats_swr)."""
     _call_swr_hook("start_swr_background_loops", start_swr_background_loops)
 
 

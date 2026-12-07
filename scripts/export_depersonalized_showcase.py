@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 """
-scripts/export_depersonalized_showcase.py — Export Live Telemetry to Public v5.2.0 Showcases.
+scripts/export_depersonalized_showcase.py — Export Live Telemetry to Public v5.2.1 Showcases.
 
 Reads live workstation bundles (current_month, last_month, qtd, ytd, last_30d, last_90d, last_year),
 Workspace Explorer tree, bundled demo docs, and Code Health, applies deterministic 1-to-1 SHA-256-keyed
@@ -123,6 +123,7 @@ class ShowcaseDepersonalizer:
         out = text
         if self._home_user and len(self._home_user) >= 3:
             out = re.sub(rf"\b{re.escape(self._home_user)}\b", "dev", out.replace(f"/home/{self._home_user}/", "/home/dev/").replace(f"/Users/{self._home_user}/", "/home/dev/"))
+        out = re.sub(r"/(?:home|Users)/([A-Za-z0-9._-]+)/", lambda m: f"/home/{m.group(1) if m.group(1) in {'dev', 'ubuntu', 'app'} else 'dev'}/", out)
         for sec in self._secret_vals:
             if sec in out: out = out.replace(sec, "showcase_token")
         out = re.sub(r"\b[A-Za-z0-9._%+-]+@[A-Za-z0-9.-]+\.[A-Za-z]{2,}\b", "dev@example.invalid", out)

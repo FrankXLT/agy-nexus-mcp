@@ -138,8 +138,7 @@
   .v9-toggle-row,
   .v9-select-row,
   .v9-lease-defaults-row,
-  #v9SettingsDisplayLocaleMount .v9-lease-defaults-row,
-  #v9SettingsDigestMount .v9-lease-defaults-row {
+  #v9SettingsDisplayLocaleMount .v9-lease-defaults-row {
     display: flex; align-items: center; justify-content: space-between;
     gap: 0.5rem 0.85rem; min-block-size: 44px; padding: 0.5rem 0.72rem;
     border: 1px solid var(--border-subtle); border-radius: var(--radius-sm);
@@ -156,8 +155,7 @@
     font-family: var(--font-sans); font-size: var(--ts-sm); font-weight: 500; line-height: 1.3; cursor: pointer;
   }
   .v9-select-row .v9-select,
-  #v9SettingsDisplayLocaleMount .v9-select,
-  #v9SettingsDigestMount .v9-select { min-inline-size: 9.75rem; }
+  #v9SettingsDisplayLocaleMount .v9-select { min-inline-size: 9.75rem; }
   .v9-select:hover:not(:disabled) { border-color: var(--accent-primary); }
   .v9-select:focus-visible { outline: 2px solid var(--v9-accent-focus, var(--accent-primary)); outline-offset: 2px; }
   .v9-select:disabled { opacity: 0.55; cursor: not-allowed; }
@@ -224,7 +222,7 @@
     font-family: var(--font-mono); font-size: var(--ts-xs); font-weight: 600; line-height: 1.25; white-space: nowrap;
   }
 
-  /* Display & Locale, USD Billing Overrides, and Background API Insights */
+  /* Display & Locale and USD Billing Overrides */
   .v9-locale-group { display: flex; flex-direction: column; gap: 0.32rem; min-inline-size: 0; }
   .v9-locale-sublabel { font-size: var(--ts-xs); font-weight: 600; color: var(--text-secondary); }
   #v9SettingsBillingOverridesMount .v9-input[aria-invalid="true"] {
@@ -351,16 +349,13 @@
     #v9MetricGlossary, .v9-glossary-grid { grid-template-columns: minmax(0, 1fr); }
     #v9SettingsDisplayLocaleMount .v9-app-btn { padding: 0.24rem 0.35rem; font-size: var(--ts-xs); }
     .v9-select-row,
-    #v9SettingsDisplayLocaleMount .v9-lease-defaults-row,
-    #v9SettingsDigestMount .v9-lease-defaults-row {
+    #v9SettingsDisplayLocaleMount .v9-lease-defaults-row {
       flex-direction: column; align-items: stretch; gap: 0.48rem; padding: 0.54rem 0.68rem;
     }
     .v9-select-row .v9-toggle-meta,
-    #v9SettingsDisplayLocaleMount .v9-toggle-meta,
-    #v9SettingsDigestMount .v9-toggle-meta { flex: 0 0 auto; }
+    #v9SettingsDisplayLocaleMount .v9-toggle-meta { flex: 0 0 auto; }
     .v9-select-row .v9-select,
-    #v9SettingsDisplayLocaleMount .v9-select,
-    #v9SettingsDigestMount .v9-select {
+    #v9SettingsDisplayLocaleMount .v9-select {
       inline-size: 100%; min-inline-size: 0; padding: 0.42rem 0.75rem;
     }
     .v9-app-btn, .v9-seg .v9-seg-btn, .v9-pal-card, .v9-toggle, .v9-toggle-row, .v9-select-row,

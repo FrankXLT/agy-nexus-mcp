@@ -39,19 +39,19 @@ WEB_DIR = PROJECT_ROOT / "web"
 
 
 def test_v320_version_consistency() -> None:
-    """Verify package version is 5.2.0 across pyproject.toml, package, index.html, and sw.js."""
-    assert agy_nexus.__version__ == "5.2.0"
+    """Verify package version is 5.2.1 across pyproject.toml, package, index.html, and sw.js."""
+    assert agy_nexus.__version__ == "5.2.1"
 
     pyproject_text = (PROJECT_ROOT / "pyproject.toml").read_text(encoding="utf-8")
-    assert 'version = "5.2.0"' in pyproject_text
+    assert 'version = "5.2.1"' in pyproject_text
 
     index_html = (WEB_DIR / "index.html").read_text(encoding="utf-8")
-    assert "?v=5.2.0" in index_html
-    assert re.search(r'href="/web/v9/dist/v9_studio_css\.[0-9a-f]{8}\.min\.css\?v=5\.2\.0"', index_html)
+    assert "?v=5.2.1" in index_html
+    assert re.search(r'href="/web/v9/dist/v9_studio_css\.[0-9a-f]{8}\.min\.css\?v=5\.2\.1"', index_html)
 
     sw_js = (WEB_DIR / "sw.js").read_text(encoding="utf-8")
-    assert 'CACHE_NAME = "agy-nexus-v5.2.0"' in sw_js
-    assert re.search(r'"/web/v9/dist/v9_studio_css\.[0-9a-f]{8}\.min\.css\?v=5\.2\.0"', sw_js)
+    assert 'CACHE_NAME = "agy-nexus-v5.2.1"' in sw_js
+    assert re.search(r'"/web/v9/dist/v9_studio_css\.[0-9a-f]{8}\.min\.css\?v=5\.2\.1"', sw_js)
 
 
 def test_discover_project_workflows_on_repo(tmp_path: Path) -> None:
