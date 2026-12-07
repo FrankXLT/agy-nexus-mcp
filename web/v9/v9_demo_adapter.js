@@ -417,7 +417,6 @@
     });
     raw.rework_summary = normalizeEfficiencyRow(nextRs, tCalls);
   }
-
   function getScopedDemoStatsBundle(timeframe, mode, offset, projectId) {
     const raw = getDemoStatsBundle(timeframe, mode, offset);
     if (!raw) return raw;
@@ -489,11 +488,11 @@
     });
     scopeCalibratorAndBilling(raw, proj, sessions, pSteps, pTok, pCost, pForeUsd, hm);
     scopeReworkSummary(raw, proj, pSteps, shareRatio);
+    V9.DemoRecent?.scopeInsights?.(raw, proj, sessions, pSteps, shareRatio);
     raw.hourly_whiskers = null; raw.project_scope = buildDemoProjectScope(proj, wsProj, snap, { fleetSteps, pTok, pCost, shareRatio, activeDays: hm.activeDays, scopedSessions: raw.project_sessions_series.sessions });
     if (unfilteredHome.home_billing) raw.home_billing = unfilteredHome.home_billing;
     raw.project_billing = V9.BillingClient?.buildScopedFallback ? V9.BillingClient.buildScopedFallback(raw, unfilteredHome || raw) : raw.project_billing;
     return raw;
   }
-
   V9.DemoAdapter = { getDemoStatsBundle: getScopedDemoStatsBundle, getDemoBounds, isPresetAvailable, getDemoWorkspaceTree, getDemoSessionBucket, getDemoDocFile, redactDemoRepo };
 })();

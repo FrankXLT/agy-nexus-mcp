@@ -44,7 +44,7 @@ PWA_ASSETS: dict[str, bytes] = {
         "v9/v9_quota_cards.js", "v9/v9_budget_limits.js", "v9/v9_settings.js", "v9/v9_lease_ui.js", "v9/v9_passkeys.js", "v9/v9_about_modal.js",
         "v9/v9_errors_drawer.js", "v9/v9_errors_card.js", "v9/v9_live_quota.js", "v9/v9_efficiency_card.js", "v9/v9_workload_tables.js",
         "v9/v9_analytics_state.js", "v9/v9_analytics.js", "v9/v9_project_view.js", "v9/v9_hierarchy.js", "v9/v9_markdown.js", "v9/v9_workspaces_state.js", "v9/v9_projects_modal.js", "v9/v9_cockpit_nav.js", "v9/v9_workspace.js",
-        "v9/v9_gallery.js", "v9/v9_lightbox_pins.js", "v9/v9_lightbox.js", "v9/v9_handoffs_view.js", "v9/v9_workspace_notes.js", "v9/v9_notifications.js", "v9/v9_app.js",
+        "v9/v9_gallery.js", "v9/v9_lightbox_pins.js", "v9/v9_lightbox.js", "v9/v9_handoffs_view.js", "v9/v9_workspace_notes.js", "v9/v9_toast.js", "v9/v9_notifications.js", "v9/v9_app.js",
         "v9/vendor/echarts.min.js", "v9/vendor/quiet-evidence-bundle.js", "v9/vendor/echarts-layout-defaults.js", "v9/vendor/echarts-quiet-adapter.js",
     )},
     **{k: _PNG for k in ("icon-192.png", "icon-512.png", "demo_thumb_desktop.png", "demo_thumb_workspace.png", "demo_thumb_foldable.png", "demo_thumb_mobile.png", "demo_thumb_health.png")},

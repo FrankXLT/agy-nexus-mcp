@@ -244,7 +244,7 @@
     const cadence = Number.isFinite(Number(src.cadence_hours)) ? Number(src.cadence_hours) : 12;
     const lastStatus = String(src.last_status || "never");
     const lastEval = src.last_evaluated_at || src.evaluated_at || null;
-    return {
+    return Object.assign({}, src, {
       cadence_hours: cadence, allowed_cadences: allowed,
       cadence_label: String(src.cadence_label || (cadence === 0 ? "Off" : `Every ${cadence}h`)),
       last_evaluated_at: lastEval, evaluated_at: lastEval, last_checked_at: src.last_checked_at || null,
@@ -255,7 +255,7 @@
       idle_mcp_summary: String(src.idle_mcp_summary || ""),
       skipped_idle: src.skipped_idle != null ? Boolean(src.skipped_idle) : lastStatus === "skipped_idle",
       idle_note: String(src.idle_note || ""), api_key_configured: Boolean(src.api_key_configured),
-    };
+    });
   }
 
   function makeIdealCurve(winHours) {
@@ -486,10 +486,10 @@
     const drops = getDemoDrops(bundle);
     if (!bundle.error_summary.stream_drops) bundle.error_summary.stream_drops = drops.stream_drops;
     if (!bundle.error_summary.canceled_interrupted) bundle.error_summary.canceled_interrupted = drops.canceled_interrupted;
+    V9.DemoRecent?.decorateInsights?.(bundle);
     if (V9.state && V9.state.demoMode) V9.state.pacerData = buildDemoPacerPayload(bundle);
     return bundle;
   }
-
   V9.DemoQuota = {
     DEFAULT_LIMITS, getLimits, setLimits, resetLimits, buildDemoBudget,
     buildDemoRunAdvisor, buildDemoTierBilling, buildDemoApiDigest, buildDemoPacerPayload, getQuotaBins, getDemoDrops, decorate,

@@ -223,8 +223,8 @@ def test_v450_error_traps_canceled_bucket_and_four_hop_drops(tmp_path: Path) -> 
 
 
 def test_v450_single_pass_rework_counters(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
-    """Verify CACHE_VERSION==11 single-pass 6 rework counters and propagation to bundle & calibrator."""
-    assert telemetry_scanner.CACHE_VERSION == 11
+    """Verify CACHE_VERSION==12 single-pass 6 rework counters and propagation to bundle & calibrator."""
+    assert telemetry_scanner.CACHE_VERSION == 12
     data_dir, brain_dir, cfg_dir, bg_dir = tmp_path / "data", tmp_path / "brain", tmp_path / "cfg", tmp_path / "bg"
     for d in (data_dir, brain_dir, cfg_dir, bg_dir):
         d.mkdir(parents=True, exist_ok=True)

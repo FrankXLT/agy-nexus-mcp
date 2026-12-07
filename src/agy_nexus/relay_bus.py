@@ -22,9 +22,9 @@ from agy_nexus.hygiene import scrub_nxl_tokens
 
 FRAME_VERSION = 1
 MAX_NOTICES = 100
-TRIGGER_KEYS: tuple[str, ...] = ("lease_approval", "build_status", "relay_mention", "quota_alert", "stream_drop_spike")
+TRIGGER_KEYS: tuple[str, ...] = ("lease_approval", "build_status", "relay_mention", "quota_alert", "stream_drop_spike", "telemetry_refresh")
 DEFAULT_PREFS: dict[str, bool] = {k: True for k in TRIGGER_KEYS}
-DEFAULT_COOLDOWNS: dict[str, int] = {"lease_approval": 0, "build_status": 60, "relay_mention": 30, "quota_alert": 900, "stream_drop_spike": 600}
+DEFAULT_COOLDOWNS: dict[str, int] = {"lease_approval": 0, "build_status": 60, "relay_mention": 30, "quota_alert": 900, "stream_drop_spike": 600, "telemetry_refresh": 300}
 
 NOTICES_FILENAME, NOTICES_LOCK_FILENAME = "relay_notices.json", "relay_notices.lock"
 PREFS_FILENAME, PREFS_LOCK_FILENAME = "notification_prefs.json", "notification_prefs.lock"

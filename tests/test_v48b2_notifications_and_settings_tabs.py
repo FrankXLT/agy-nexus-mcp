@@ -245,7 +245,7 @@ def test_v48b2_settings_tabs_passkeys_notifications_js(tmp_path: Path) -> None:
     assert res["homeSel"] == "true" and res["leftWrapSel"] == "true"
     assert res["hooks"]["pk"] >= 1 and res["hooks"]["notif"] >= 1
     assert "(nxl_)" not in res["headingText"] and "(NXL_)" not in res["headingText"]
-    assert res["triggers"] == ["lease_approval", "build_status", "relay_mention", "quota_alert", "stream_drop_spike"]
+    assert res["triggers"] == ["lease_approval", "build_status", "relay_mention", "quota_alert", "stream_drop_spike", "telemetry_refresh"]
     assert res["modalState"] == {"open": True, "code": "W7K9", "scope": "read_only"}
     assert res["handoffModalScope"] == "read_handoff"
     assert res["sseHdr"] == "secret-phrase"
@@ -302,6 +302,8 @@ def test_v48b2_relay_bus_and_event_hooks(tmp_path: Path, monkeypatch: pytest.Mon
     bg, cfg_dir, pid_a, pid_b = env["bg"], env["cfg"], env["pid_a"], env["pid_b"]
     slug_b = CANONICAL_OAW_PROJECTS[pid_b]["slug"]
 
+    assert relay_bus.TRIGGER_KEYS == ("lease_approval", "build_status", "relay_mention", "quota_alert", "stream_drop_spike", "telemetry_refresh")
+    assert relay_bus.DEFAULT_PREFS["telemetry_refresh"] is True and relay_bus.DEFAULT_COOLDOWNS["telemetry_refresh"] == 300
     for idx, trig in enumerate(relay_bus.TRIGGER_KEYS):
         assert relay_bus.publish_event(trig, f"Title {trig}", "body", dedupe_key=f"d_{idx}", bg_dir=bg, dispatch_async=False, now=1000.0 + idx)["skipped"] is False
     assert stat.S_IMODE((bg / "relay_notices.json").stat().st_mode) == 0o600
@@ -314,6 +316,10 @@ def test_v48b2_relay_bus_and_event_hooks(tmp_path: Path, monkeypatch: pytest.Mon
     assert relay_bus.publish_event("relay_mention", "Cool1", dedupe_key="cool", cooldown_s=30, bg_dir=bg, dispatch_async=False, now=2000.0)["skipped"] is False
     assert relay_bus.publish_event("relay_mention", "Cool2", dedupe_key="cool", cooldown_s=30, bg_dir=bg, dispatch_async=False, now=2010.0)["reason"] == "cooldown"
     assert relay_bus.publish_event("relay_mention", "Cool3", dedupe_key="cool", cooldown_s=30, bg_dir=bg, dispatch_async=False, now=2031.0)["skipped"] is False
+    assert relay_bus.publish_event("telemetry_refresh", "Auto1", dedupe_key="tref", bg_dir=bg, dispatch_async=False, now=2500.0)["skipped"] is False
+    assert relay_bus.publish_event("telemetry_refresh", "Auto2", dedupe_key="tref", bg_dir=bg, dispatch_async=False, now=2799.0)["reason"] == "cooldown"
+    assert relay_bus.publish_event("telemetry_refresh", "Manual", dedupe_key="tref", cooldown_s=0, bg_dir=bg, dispatch_async=False, now=2799.0)["skipped"] is False
+    assert relay_bus.publish_event("telemetry_refresh", "Auto3", dedupe_key="tref", bg_dir=bg, dispatch_async=False, now=3100.0)["skipped"] is False
 
     for i in range(105):
         relay_bus.publish_event("lease_approval", f"Ring {i}", dedupe_key=f"ring_{i}", bg_dir=bg, dispatch_async=False, now=3000.0 + i)
@@ -421,7 +427,7 @@ def test_v48b2_notifications_and_lease_http_routes(tmp_path: Path, monkeypatch: 
         body=json.dumps({"triggers": {"build_status": False}, "webhook": {"url": "https://hooks.example.com/n", "enabled": True, "secret": "s1"}}).encode("utf-8"),
     )
     cfg_doc = json.loads(body_post)
-    assert st_post == 200 and cfg_doc["triggers"]["build_status"] is False and cfg_doc["webhook"]["has_secret"] is True
+    assert st_post == 200 and cfg_doc["triggers"] == {**{k: True for k in relay_bus.TRIGGER_KEYS}, "build_status": False} and cfg_doc["webhook"]["has_secret"] is True
 
     ntc = relay_bus.publish_event("quota_alert", "Low Quota", bg_dir=bg, dispatch_async=False)["notice"]
     _, st_sse, hdr_sse, body_sse = _run_web_req("/web/api/notifications/events", headers=auth_hdrs, raw_qs="once=1")

@@ -24,6 +24,7 @@ from agy_nexus.git_remote import PUBLIC_REPOS, sanitize_remote_url
 from agy_nexus.relay_schema import build_demo_relay_snapshot
 from agy_nexus.session_tree import build_project_session_tree, render_ascii_session_tree
 from agy_nexus.stats import build_nexus_stats_bundle
+from showcase_digest_scrub import build_demo_notices, depersonalize_api_digest, depersonalize_error_summary_probes
 SHOWCASE_SALT = b"agy-nexus-v323-public-showcase"
 _PUBLIC_MCP_SERVERS: frozenset[str] = frozenset({"chrome-devtools", "puppeteer", "searxng", "playwright", "serena", "gitlab", "agy-praxis-mcp", "agy-nexus-mcp", "n8n", "npm", "portainer", "nginx-proxy-manager", "uptime-kuma", "mqtt", "snmp", "firewalla", "netutils", "github", "filesystem", "fetch", "sqlite", "postgres", "memory", "sequential-thinking", "context7", "gemini-api_gemini-api-docs"})
 
@@ -102,8 +103,7 @@ class ShowcaseDepersonalizer:
         if (h := _h12(low)) in _WS_HASH_ALIASES: return _WS_HASH_ALIASES[h][0]
         if low in self._dynamic_ws: return self._dynamic_ws[low]
         idx = self._fallback_idx; self._fallback_idx += 1
-        alias = _FALLBACK_SLUGS[idx] if idx < len(_FALLBACK_SLUGS) else f"sandbox-app-{idx - len(_FALLBACK_SLUGS) + 1:02d}"
-        self._dynamic_ws[low] = alias
+        self._dynamic_ws[low] = (alias := _FALLBACK_SLUGS[idx] if idx < len(_FALLBACK_SLUGS) else f"sandbox-app-{idx - len(_FALLBACK_SLUGS) + 1:02d}")
         return alias
     _SLUG_DISPLAY: dict[str, str] = {v[0]: v[1] for v in _WS_HASH_ALIASES.values()} | {"agy-nexus-mcp": "AGY Nexus MCP", "quiet-ui-skills": "Quiet UI Skills", "scratch-prototypes": "Scratch Prototypes", "telemetry-ingestor": "Telemetry Ingestor", "edge-proxy-rs": "Edge Proxy", "task-dispatcher": "Task Dispatcher", "media-pipeline": "Media Pipeline", "auth-broker-oidc": "Auth Broker OIDC", "billing-ledger": "Billing Ledger", "cache-shard-kv": "Cache Shard KV", "sensor-fusion-py": "Sensor Fusion"}
     _DISPLAY_CANON: dict[str, str] = {v.lower(): v for v in _SLUG_DISPLAY.values()}
@@ -267,10 +267,12 @@ def _sanitize_demo_api_digest(raw_ad: Any, dp: ShowcaseDepersonalizer) -> dict[s
     if not isinstance(raw_ad, dict): return None
     out, aliases = _scrub_demo_val(copy.deepcopy(raw_ad), dp), sorted(dp._mcp_aliases.items(), key=lambda kv: len(kv[0]), reverse=True)
     out.pop("api_key", None)
-    for fk in ("rework_verdict", "top_error_pattern", "idle_mcp_summary", "idle_note"):
-        if isinstance(val := out.get(fk), str) and val:
-            for raw_s, rep_s in aliases: val = re.sub(rf"(?<![A-Za-z0-9_-]){re.escape(raw_s)}(?![A-Za-z0-9_-])", rep_s, val, flags=re.I)
-            out[fk] = val
+    def _sub(v: Any) -> Any:
+        if isinstance(v, str) and v:
+            for raw_s, rep_s in aliases: v = re.sub(rf"(?<![A-Za-z0-9_-]){re.escape(raw_s)}(?![A-Za-z0-9_-])", rep_s, v, flags=re.I)
+        return [_sub(x) for x in v] if isinstance(v, list) else ({k: _sub(x) for k, x in v.items()} if isinstance(v, dict) else v)
+    for fk in ("rework_takeaway", "error_takeaway", "mcp_takeaway", "change_highlight", "rework_verdict", "top_error_pattern", "idle_mcp_summary", "idle_note", "project_insights", "error_probe_split"):
+        if out.get(fk) is not None: out[fk] = _sub(out[fk])
     return out
 def _alias_billing_proj(obj: dict[str, Any], dp: ShowcaseDepersonalizer) -> str:
     raw_pid, raw_pname, raw_slug = str(obj.get("project_id") or ""), str(obj.get("project_name") or ""), str(obj.get("slug") or "")
@@ -370,10 +372,10 @@ def depersonalize_stats_bundle(raw_bundle: dict[str, Any], dp: ShowcaseDepersona
     if isinstance(b.get("rework_summary"), dict): b["rework_summary"].pop("mcp_schema_warning", None)
     if b.get("home_billing") is not None: b["home_billing"] = _depersonalize_home_billing(b["home_billing"], dp)
     if b.get("project_billing") is not None: b["project_billing"] = _depersonalize_project_billing(b["project_billing"], dp)
-    if b.get("error_summary") is not None: b["error_summary"] = _depersonalize_error_summary(b["error_summary"], dp)
+    if b.get("error_summary") is not None: b["error_summary"] = _depersonalize_error_summary(depersonalize_error_summary_probes(b["error_summary"], dp, _scrub_dyn_ws), dp)
     if b.get("wire_telemetry") is not None: b["wire_telemetry"] = _depersonalize_wire_telemetry(b["wire_telemetry"], dp)
     if isinstance(b.get("run_advisor"), dict): b["run_advisor"] = _sanitize_demo_run_advisor(b["run_advisor"], dp)
-    if isinstance(b.get("api_digest"), dict): b["api_digest"] = _sanitize_demo_api_digest(b["api_digest"], dp)
+    if isinstance(b.get("api_digest"), dict): b["api_digest"] = _sanitize_demo_api_digest(depersonalize_api_digest(b["api_digest"], dp, _alias_mcp_server, _scrub_dyn_ws), dp)
     b["unmapped_models"], b["unmapped_issue_url"] = [], ""
     if isinstance(b.get("catalog_sync"), dict):
         rev = int(b["catalog_sync"].get("bundled_revision") or 2)
@@ -492,7 +494,7 @@ def main() -> None:
     date_vars, ws_tree = _collect_shared_dates(bundles), build_depersonalized_workspace_tree(dp, dep_90)
     from build_github_showcase import build_demo_sessions
     demo_sessions, _jd = build_demo_sessions(dp, ws_tree, bundles), lambda v: json.dumps(v, separators=(",", ":"), ensure_ascii=False)
-    snap_lines = [f"// Auto-generated depersonalized live showcase snapshot (v{__version__})", "(() => {", "  const _z = (n, p) => { const a = new Array(n).fill(0); for (let i = 0; i < p.length; i += 2) a[p[i]] = p[i + 1]; return a; };", *[f"  const {var_n} = {_jd(list(dt_tup))};" for dt_tup, var_n in date_vars.items()], '  window.DEMO_SNAPSHOT = {', f'    version: "{__version__}",', *[f"    {k}: {_jd(v)}," for k, v in (("code_health", dep_90["code_health"]), ("workspace_tree", ws_tree), ("demo_sessions", demo_sessions), ("relay_room", build_demo_relay_snapshot(__version__)))], '    bundles: {', *[f'      "{pk}": {_to_compact_js(bundles[pk], date_vars)},' for pk, _, _, _ in export_specs], "    }, }; })();", ""]
+    snap_lines = [f"// Auto-generated depersonalized live showcase snapshot (v{__version__})", "(() => {", "  const _z = (n, p) => { const a = new Array(n).fill(0); for (let i = 0; i < p.length; i += 2) a[p[i]] = p[i + 1]; return a; };", *[f"  const {var_n} = {_jd(list(dt_tup))};" for dt_tup, var_n in date_vars.items()], '  window.DEMO_SNAPSHOT = {', f'    version: "{__version__}",', *[f"    {k}: {_jd(v)}," for k, v in (("code_health", dep_90["code_health"]), ("workspace_tree", ws_tree), ("demo_sessions", demo_sessions), ("relay_room", build_demo_relay_snapshot(__version__)), ("demo_notices", build_demo_notices(__version__)))], '    bundles: {', *[f'      "{pk}": {_to_compact_js(bundles[pk], date_vars)},' for pk, _, _, _ in export_specs], "    }, }; })();", ""]
     (snap_path := REPO_ROOT / "web" / "demo_snapshot.js").write_text("\n".join(snap_lines), encoding="utf-8")
     print(f"Wrote {snap_path.name} ({len(snap_lines)}L, {snap_path.stat().st_size} B) " + ("and updated README.md (4 ASCII blocks)" if _update_readme_blocks(tree_ascii, def_ascii, qck_ascii, rich_ascii) else "(README.md has <4 ASCII blocks; skipped)") + ".")
 if __name__ == "__main__": main()

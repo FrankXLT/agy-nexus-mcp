@@ -154,11 +154,24 @@
     });
   }
 
+  function renderProbeStrip(activeCnt, failedTools, probeCnt, errTakeaway, modelLabel) {
+    if (probeCnt <= 0 && failedTools <= 0 && !errTakeaway) return "";
+    const parts = [`<span class="v9-err-active-pill">Active-Run Errors: <strong>${esc(fmtN(activeCnt))}</strong></span>`];
+    if (failedTools > 0) parts.push(`<span>Failed Tool Steps: <strong>${esc(fmtN(failedTools))}</strong></span>`);
+    if (probeCnt > 0) parts.push(`<span class="v9-err-probe-pill">Startup Auth Probes Separated: ${esc(fmtN(probeCnt))}</span>`);
+    const metricsHtml = `<div class="v9-hotspot-row">${parts.join(" · ")}</div>`;
+    const modelLbl = String(modelLabel || "Hydrogen 4").trim() || "Hydrogen 4";
+    const takeawayHtml = errTakeaway
+      ? `<p class="v9-insight-takeaway"><span class="v9-insight-model">${esc(modelLbl)}</span>${esc(errTakeaway)}</p>`
+      : "";
+    return `<div class="v9-err-probe-strip">${metricsHtml}${takeawayHtml}</div>`;
+  }
+
   function render(bundle) {
     const host = typeof document !== "undefined" ? document.getElementById("v9ErrorsCard") : null;
     if (!host) return;
     const es = bundle && bundle.error_summary;
-    if (!es || bundle.project_scope) {
+    if (!es) {
       currentBundle = null;
       host.classList.add("hidden");
       host.innerHTML = "";
@@ -170,6 +183,14 @@
     const sd = es.stream_drops && typeof es.stream_drops === "object" ? es.stream_drops : {};
     const canc = es.canceled_interrupted && typeof es.canceled_interrupted === "object" ? es.canceled_interrupted : {};
     const dropsTotal = num(sd.total), cancTotal = num(canc.total);
+    const ad = (bundle && bundle.api_digest && typeof bundle.api_digest === "object") ? bundle.api_digest : {};
+    const activeInfo = es.active_run_errors && typeof es.active_run_errors === "object" ? es.active_run_errors : {};
+    const probeInfo = es.startup_probes && typeof es.startup_probes === "object" ? es.startup_probes : {};
+    const activeCnt = num(activeInfo.count ?? es.total_genuine_errors ?? es.total_errors ?? 0);
+    const failedTools = num(activeInfo.failed_tool_steps ?? 0);
+    const probeCnt = num(probeInfo.count ?? 0);
+    const errTakeaway = (activeCnt > 0 || failedTools > 0) ? String(ad.error_takeaway || ad.top_error_pattern || "").trim() : "";
+    const probeStrip = renderProbeStrip(activeCnt, failedTools, probeCnt, errTakeaway, ad.model_label);
     const showAction = total > 0 || dropsTotal > 0 || cancTotal > 0 || Boolean(es.demo);
     const btnLabel = dropsTotal > 0 ? "Disconnect Details" : `View Disconnects (${fmtN(dropsTotal)})`;
     const actionHtml = showAction
@@ -180,11 +201,11 @@
       + `<div class="v9-err-head-right">${actionHtml}</div></div>`;
     if (total === 0 && dropsTotal === 0) {
       const bar = cancTotal > 0 ? renderForensicsBar(sd, cancTotal) : "";
-      host.innerHTML = `${head}${bar}<div class="v9-err-calm" role="status">0 model or connection errors across ${fmtN(calls)} calls in this window</div>`;
+      host.innerHTML = `${head}${bar}${probeStrip}<div class="v9-err-calm" role="status">0 model or connection errors across ${fmtN(calls)} calls in this window</div>`;
       bindDrawerTriggers(host);
       return;
     }
-    host.innerHTML = `${head}${renderForensicsBar(sd, cancTotal)}${total > 0 ? renderStrip(es.daily_stacked) : ""}
+    host.innerHTML = `${head}${renderForensicsBar(sd, cancTotal)}${probeStrip}${total > 0 ? renderStrip(es.daily_stacked) : ""}
       <div class="va-table-wrap v9-table-scroll" tabindex="0" role="region" aria-label="Errors by category">
         <table class="v9-table booktabs">
           <thead><tr><th scope="col">Category</th><th scope="col" class="num">Count (% of calls)</th><th scope="col" class="v9-col-secondary">Source</th><th scope="col" class="v9-col-secondary">Top affected model</th><th scope="col" class="num">Last seen</th></tr></thead>

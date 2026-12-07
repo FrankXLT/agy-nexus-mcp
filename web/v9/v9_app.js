@@ -456,9 +456,10 @@
   }
   Object.assign(V9, {
     handleUnauthorized: lockAndReset, onEarlyUnlock, openProjectScope, openProjectAnalytics, switchView, switchSurface,
-    hydrateUnlocked, refreshWorkspaceSignals, lockDashboard: (reasonMsg) => { lockAndReset(reasonMsg || ""); focusAuthTarget(); },
+    hydrateUnlocked, refreshWorkspaceSignals, loadStats, reloadStats: (opts) => loadStats(Object.assign({ refresh: true }, opts || {})),
+    lockDashboard: (reasonMsg) => { lockAndReset(reasonMsg || ""); focusAuthTarget(); },
   });
-  if (window.V9 && window.V9 !== V9) Object.assign(window.V9, { lockDashboard: V9.lockDashboard, hydrateUnlocked, openProjectScope, openProjectAnalytics, switchView, switchSurface });
+  if (window.V9 && window.V9 !== V9) Object.assign(window.V9, { lockDashboard: V9.lockDashboard, hydrateUnlocked, loadStats, reloadStats: V9.reloadStats, openProjectScope, openProjectAnalytics, switchView, switchSurface });
   if (V9.applyAppearance) V9.applyAppearance(st.appearance, st.theme === "paper" || st.theme === "dark-paper"); else V9.applyTheme(st.theme);
   V9.applyPalette?.(st.palette); V9.applyDensity(st.density); V9.registerServiceWorker?.(); V9.bindDialogLightDismiss();
   bindHeaderEvents(); bindAnalyticsAndAuthEvents();

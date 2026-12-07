@@ -117,6 +117,59 @@
     outline: 2px solid var(--v9-accent-focus, var(--accent-primary)); outline-offset: 2px;
   }
 
+  /* Sticky Live Refresh Toast (#v9LiveToast) */
+  .v9-live-toast {
+    position: fixed; inset-block-end: 1rem; inset-inline-end: 1rem; z-index: 75;
+    box-sizing: border-box; inline-size: min(380px, calc(100dvw - 2rem)); max-inline-size: calc(100dvw - 2rem);
+    display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 0.48rem 0.72rem;
+    padding: 0.62rem 0.75rem; background: var(--bg-surface); color: var(--text-primary);
+    border: 1px solid var(--border-strong); border-inline-start: 3px solid var(--accent-primary);
+    border-radius: var(--radius-sm, 6px);
+    box-shadow: 0 8px 24px rgba(15, 23, 42, 0.14), var(--v9-shadow-card, 0 1px 2px rgba(15, 23, 42, 0.05));
+    transition: border-color 0.14s ease, background-color 0.14s ease, box-shadow 0.14s ease;
+  }
+  [data-theme="dark"] .v9-live-toast,
+  [data-theme="dark-paper"] .v9-live-toast {
+    box-shadow: 0 10px 28px rgba(0, 0, 0, 0.42);
+  }
+  .v9-live-toast.hidden, .v9-live-toast[hidden] { display: none; }
+  .v9-live-toast-body { display: flex; flex-direction: column; gap: 0.16rem; flex: 1 1 11.5rem; min-inline-size: 0; }
+  .v9-live-toast-title {
+    margin: 0; font-family: var(--font-sans); font-size: var(--ts-sm); font-weight: 700;
+    line-height: 1.32; color: var(--text-primary); overflow-wrap: anywhere;
+  }
+  .v9-live-toast-detail {
+    margin: 0; font-family: var(--font-sans); font-size: var(--ts-xs);
+    line-height: 1.38; color: var(--text-secondary); overflow-wrap: anywhere;
+  }
+  .v9-live-toast-actions { display: inline-flex; align-items: center; gap: 0.38rem; flex-shrink: 0; margin-inline-start: auto; }
+  .v9-live-toast-view, .v9-live-toast-action,
+  .v9-live-toast-close, .v9-live-toast-dismiss {
+    display: inline-flex; align-items: center; justify-content: center; box-sizing: border-box;
+    min-block-size: 36px; min-inline-size: 36px; border-radius: var(--radius-xs, 4px);
+    font-family: var(--font-sans); font-size: var(--ts-xs); font-weight: 600; line-height: 1;
+    cursor: pointer; white-space: nowrap;
+    transition: border-color 0.14s ease, background-color 0.14s ease, color 0.14s ease;
+  }
+  .v9-live-toast-view, .v9-live-toast-action {
+    padding: 0.34rem 0.72rem; border: 1px solid var(--accent-primary);
+    background: var(--bg-surface); color: var(--accent-primary);
+  }
+  .v9-live-toast-view:hover, .v9-live-toast-action:hover {
+    background: color-mix(in oklab, var(--accent-primary) 12%, var(--bg-surface));
+  }
+  .v9-live-toast-close, .v9-live-toast-dismiss {
+    padding: 0.34rem 0.5rem; border: 1px solid var(--border-strong);
+    background: var(--bg-surface); color: var(--text-secondary); font-size: var(--ts-sm);
+  }
+  .v9-live-toast-close:hover, .v9-live-toast-dismiss:hover {
+    border-color: var(--text-secondary); background: var(--bg-elevated, var(--bg-surface)); color: var(--text-primary);
+  }
+  .v9-live-toast-view:focus-visible, .v9-live-toast-action:focus-visible,
+  .v9-live-toast-close:focus-visible, .v9-live-toast-dismiss:focus-visible {
+    outline: 2px solid var(--accent-primary); outline-offset: 2px;
+  }
+
   /* Remote Lease Approval Modal (#v9LeaseApprovalDialog) */
   dialog.v9-dialog.v9-approval-dialog,
   dialog#v9LeaseApprovalDialog { inline-size: min(92vw, 380px); max-inline-size: 380px; max-block-size: min(92dvh, 640px); }
@@ -260,24 +313,39 @@
     .v9-notif-btn-row .v9-nav-btn,
     .v9-notif-btn-row button { min-block-size: 44px; min-inline-size: 44px; flex: 1 1 auto; }
     .v9-live-alert-open, .v9-live-alert-dismiss { min-block-size: 40px; min-inline-size: 40px; padding: 0.24rem 0.65rem; }
+    .v9-live-toast {
+      inset-block-end: calc(var(--v9-bnav-h, 64px) + 0.75rem);
+      inset-inline: 0.75rem; inline-size: auto; max-inline-size: none;
+    }
+    .v9-live-toast-view, .v9-live-toast-action,
+    .v9-live-toast-close, .v9-live-toast-dismiss { min-block-size: 44px; min-inline-size: 44px; }
+    .v9-live-toast-view, .v9-live-toast-action { padding: 0.38rem 0.85rem; }
     .v9-approval-scope-row .v9-select { min-block-size: 44px; }
     .v9-approval-coissue-row { min-block-size: 44px; }
   }
 
   @media (pointer: coarse) {
     .v9-approval-pill { min-block-size: 40px; }
-    .v9-approval-actions .v9-nav-btn, .v9-approval-actions button { min-block-size: 44px; }
+    .v9-approval-actions .v9-nav-btn, .v9-approval-actions button,
+    .v9-live-toast-view, .v9-live-toast-action,
+    .v9-live-toast-close, .v9-live-toast-dismiss { min-block-size: 44px; }
   }
 
   @media (prefers-reduced-motion: reduce) {
-    .v9-notif-grid *, .v9-live-alerts *, dialog#v9LeaseApprovalDialog * { transition: none; }
+    .v9-notif-grid *, .v9-live-alerts *, .v9-live-toast, .v9-live-toast *, dialog#v9LeaseApprovalDialog * {
+      transition: none; animation: none;
+    }
   }
 
   @media (forced-colors: active) {
     .v9-notif-card, .v9-notif-pill, .v9-notif-feedback, .v9-live-alert,
-    .v9-live-alert-open, .v9-live-alert-dismiss, .v9-approval-code-box,
-    .v9-approval-code, .v9-approval-meta, .v9-auth-note, .v9-approval-scope-row,
+    .v9-live-alert-open, .v9-live-alert-dismiss, .v9-live-toast,
+    .v9-live-toast-view, .v9-live-toast-action, .v9-live-toast-close, .v9-live-toast-dismiss,
+    .v9-approval-code-box, .v9-approval-code, .v9-approval-meta, .v9-auth-note, .v9-approval-scope-row,
     .v9-approval-coissue-row, .v9-approval-pill-row, .v9-approval-pills { border: 1px solid CanvasText; }
+    .v9-live-toast { border-inline-start: 3px solid Highlight; }
+    .v9-live-toast-view:focus-visible, .v9-live-toast-action:focus-visible,
+    .v9-live-toast-close:focus-visible, .v9-live-toast-dismiss:focus-visible { outline: 2px solid Highlight; }
     .v9-approval-pill[aria-pressed="true"] { outline: 2px solid Highlight; border-color: Highlight; background: Highlight; color: HighlightText; }
     .v9-approval-pill:disabled, .v9-approval-pill[aria-disabled="true"] { color: GrayText; border-color: GrayText; }
     .v9-approval-coissue-row:has(.v9-check:focus-visible) { outline: 2px solid Highlight; }

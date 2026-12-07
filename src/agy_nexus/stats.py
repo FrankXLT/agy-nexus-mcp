@@ -4,13 +4,14 @@
 from __future__ import annotations
 
 from datetime import date, datetime, timedelta
+import inspect
 from pathlib import Path
 from typing import Any
 
 from agy_nexus.ascii_default import render_ascii_default, render_ascii_quick
 from agy_nexus.ascii_rich import render_ascii_rich
 from . import __version__
-from agy_nexus.api_digest import get_digest_summary, maybe_trigger_due_digest_async
+from agy_nexus.api_digest import collect_digest_evidence, get_digest_summary, maybe_trigger_due_digest_async
 from agy_nexus import config as cfg
 from .code_health import get_code_health_summary
 from agy_nexus.error_telemetry import attach_error_summary
@@ -58,63 +59,53 @@ def render_ascii_stats(bundle: dict[str, Any], style: str = "default") -> str:
     return render_ascii_default(bundle)
 
 
-def _resolve_window_bounds(
-    period: str, timeframe: str, horizon_mode: str, offset: int, anchor_date: str, today: date,
-) -> tuple[date, date, str, str, str, str, date, int]:
-    anchor = today
-    if anchor_date:
-        try:
-            anchor = datetime.strptime(anchor_date.strip()[:10], "%Y-%m-%d").date()
-        except Exception:
-            anchor = today
-    pk_raw = (period or "last_90d").strip().lower()
+def _resolve_window_bounds(period: str, timeframe: str, horizon_mode: str, offset: int, anchor_date: str, today: date) -> tuple[date, date, str, str, str, str, date, int]:
+    try: anchor = datetime.strptime(anchor_date.strip()[:10], "%Y-%m-%d").date() if anchor_date else today
+    except Exception: anchor = today
+    pk_raw, tf_raw, hm_raw = (period or "last_90d").strip().lower(), (timeframe or "").strip().lower(), (horizon_mode or "").strip().lower()
+    offset = max(-120, min(120, int(offset)))
+    day_aliases, week_aliases = {"today", "1d", "day", "daily", "today_to_date"}, {"7d", "last_7d"}
+    if tf_raw in day_aliases or (not tf_raw and pk_raw in day_aliases):
+        end_d = anchor + timedelta(days=offset)
+        return end_d, end_d, (f"Today ({end_d.strftime('%b %d')})" if offset == 0 else end_d.strftime("%b %d, %Y")), "today", "day", "to_date", anchor, offset
+    if tf_raw in week_aliases or (not tf_raw and pk_raw in week_aliases) or (tf_raw in ("week", "weekly") and hm_raw != "to_date"):
+        end_d = anchor + timedelta(days=7 * offset)
+        return end_d - timedelta(days=6), end_d, "Last 7d", "last_7d", "week", "rolling", anchor, offset
     pk_map = {
         "current_month": ("month", "to_date"), "this_month": ("month", "to_date"), "mtd": ("month", "to_date"),
+        "30d": ("month", "rolling"), "last_30d": ("month", "rolling"), "wtd": ("week", "to_date"), "this_week": ("week", "to_date"),
         "last_year": ("year", "rolling"), "rolling_52w": ("year", "rolling"), "52w": ("year", "rolling"),
         "ytd": ("year", "to_date"), "year": ("year", "to_date"), "quarter": ("quarter", "to_date"), "qtr": ("quarter", "to_date"),
     }
-    if timeframe:
-        tf, hm = timeframe.strip().lower(), horizon_mode.strip().lower() if horizon_mode else "to_date"
-    elif pk_raw == "last_month":
-        tf, hm, offset = "month", "to_date", -1
-    else:
-        tf, hm = pk_map.get(pk_raw, ("quarter", "rolling"))
-    hm = hm if hm in ("to_date", "rolling") else "to_date"
-    tf = tf if tf in ("month", "quarter", "year") else "quarter"
-    offset = max(-120, min(120, int(offset)))
+    if tf_raw: tf, hm = ("week" if tf_raw in ("week", "weekly") else tf_raw), (hm_raw or "to_date")
+    elif pk_raw == "last_month": tf, hm, offset = "month", "to_date", -1
+    else: tf, hm = pk_map.get(pk_raw, ("quarter", "rolling"))
+    hm, tf = (hm if hm in ("to_date", "rolling") else "to_date"), (tf if tf in ("week", "month", "quarter", "year") else "quarter")
     if hm == "to_date":
+        if tf == "week":
+            start_d = anchor - timedelta(days=anchor.weekday()) + timedelta(weeks=offset); last_d = start_d + timedelta(days=6)
+            end_d = min(today, last_d) if start_d <= today <= last_d else last_d
+            return start_d, end_d, f"WTD ({start_d.strftime('%b %d')}–{end_d.strftime('%b %d')})", ("wtd" if start_d <= today <= last_d else f"week_{start_d.isoformat()}"), tf, hm, anchor, offset
         if tf == "month":
-            m_idx = anchor.year * 12 + (anchor.month - 1) + int(offset)
-            ty, tm = m_idx // 12, (m_idx % 12) + 1
-            start_d, nm = date(ty, tm, 1), m_idx + 1
+            m_idx = anchor.year * 12 + (anchor.month - 1) + offset; ty, tm = m_idx // 12, (m_idx % 12) + 1; start_d, nm = date(ty, tm, 1), m_idx + 1
             last_d = date(nm // 12, (nm % 12) + 1, 1) - timedelta(days=1)
             end_d = min(today, last_d) if (ty == today.year and tm == today.month) else last_d
-            return start_d, end_d, start_d.strftime("%b %Y"), ("current_month" if (ty == today.year and tm == today.month) else f"month_{ty}_{tm:02d}"), tf, hm, anchor, int(offset)
+            return start_d, end_d, start_d.strftime("%b %Y"), ("current_month" if (ty == today.year and tm == today.month) else f"month_{ty}_{tm:02d}"), tf, hm, anchor, offset
         if tf == "quarter":
-            q_idx = anchor.year * 4 + ((anchor.month - 1) // 3) + int(offset)
-            ty, tq = q_idx // 4, (q_idx % 4) + 1
-            sm = (tq - 1) * 3 + 1
-            start_d, em = date(ty, sm, 1), sm + 2
+            q_idx = anchor.year * 4 + ((anchor.month - 1) // 3) + offset; ty, tq = q_idx // 4, (q_idx % 4) + 1; sm = (tq - 1) * 3 + 1; start_d, em = date(ty, sm, 1), sm + 2
             last_d = (date(ty + 1, 1, 1) if em == 12 else date(ty, em + 1, 1)) - timedelta(days=1)
             end_d = min(today, last_d) if (ty == today.year and ((today.month - 1) // 3 + 1) == tq) else last_d
-            return start_d, end_d, f"{ty} Q{tq}", f"quarter_{ty}_q{tq}", tf, hm, anchor, int(offset)
-        ty = anchor.year + int(offset)
-        start_d, last_d = date(ty, 1, 1), date(ty, 12, 31)
-        return start_d, (min(today, last_d) if ty == today.year else last_d), f"{ty}", ("ytd" if ty == today.year else f"year_{ty}"), tf, hm, anchor, int(offset)
-
+            return start_d, end_d, f"{ty} Q{tq}", f"quarter_{ty}_q{tq}", tf, hm, anchor, offset
+        ty = anchor.year + offset; start_d, last_d = date(ty, 1, 1), date(ty, 12, 31)
+        return start_d, (min(today, last_d) if ty == today.year else last_d), f"{ty}", ("ytd" if ty == today.year else f"year_{ty}"), tf, hm, anchor, offset
     if tf == "month":
-        end_d = min(today, anchor + timedelta(days=int(offset) * 30))
-        start_d = end_d - timedelta(days=29)
-        return start_d, end_d, f"Rolling 30D ({start_d.strftime('%b %d')}–{end_d.strftime('%b %d')})", "month_rolling", tf, hm, anchor, int(offset)
+        end_d = min(today, anchor + timedelta(days=offset * 30)); start_d = end_d - timedelta(days=29)
+        return start_d, end_d, f"Rolling 30D ({start_d.strftime('%b %d')}–{end_d.strftime('%b %d')})", "month_rolling", tf, hm, anchor, offset
     if tf == "quarter":
-        end_d = min(today, anchor + timedelta(days=int(offset) * 91))
-        start_d = end_d - timedelta(days=90)
-        p_lbl = "Rolling 90 Days" if int(offset) == 0 else f"Rolling 91D ({start_d.strftime('%b %d')}–{end_d.strftime('%b %d')})"
-        return start_d, end_d, p_lbl, ("last_90d" if int(offset) == 0 else "quarter_rolling"), tf, hm, anchor, int(offset)
-    end_d = min(today, anchor + timedelta(days=int(offset) * 364))
-    start_d = end_d - timedelta(days=363)
-    p_lbl = "Rolling 52 Weeks" if int(offset) == 0 else f"Rolling 52W ({start_d.strftime('%b %d, %Y')}–{end_d.strftime('%b %d, %Y')})"
-    return start_d, end_d, p_lbl, ("last_year" if int(offset) == 0 else "year_rolling"), tf, hm, anchor, int(offset)
+        end_d = min(today, anchor + timedelta(days=offset * 91)); start_d = end_d - timedelta(days=90)
+        return start_d, end_d, ("Rolling 90 Days" if offset == 0 else f"Rolling 91D ({start_d.strftime('%b %d')}–{end_d.strftime('%b %d')})"), ("last_90d" if offset == 0 else "quarter_rolling"), tf, hm, anchor, offset
+    end_d = min(today, anchor + timedelta(days=offset * 364)); start_d = end_d - timedelta(days=363)
+    return start_d, end_d, ("Rolling 52 Weeks" if offset == 0 else f"Rolling 52W ({start_d.strftime('%b %d, %Y')}–{end_d.strftime('%b %d, %Y')})"), ("last_year" if offset == 0 else "year_rolling"), tf, hm, anchor, offset
 
 
 def _build_heatmap_and_tables(
@@ -124,15 +115,11 @@ def _build_heatmap_and_tables(
     cur, win_st, win_tl, win_tk, win_cs, act_days, peak = start_d, 0, 0, 0, 0, 0, {"date": "", "steps": 0}
     while cur <= end_d:
         ds = cur.strftime("%Y-%m-%d")
-        st_c, tl_c = agg["daily_steps"].get(ds, 0), agg["daily_tools"].get(ds, 0)
-        tk_c, cs_c = agg["daily_tokens"].get(ds, 0), agg["daily_cost"].get(ds, 0)
+        st_c, tl_c, tk_c, cs_c = agg["daily_steps"].get(ds, 0), agg["daily_tools"].get(ds, 0), agg["daily_tokens"].get(ds, 0), agg["daily_cost"].get(ds, 0)
         win_st, win_tl, win_tk, win_cs = win_st + st_c, win_tl + tl_c, win_tk + tk_c, win_cs + cs_c
-        if st_c > 0:
-            act_days += 1
-        if st_c >= peak["steps"]:
-            peak = {"date": ds, "steps": st_c}
+        if st_c > 0: act_days += 1
+        if st_c >= peak["steps"]: peak = {"date": ds, "steps": st_c}
         cur += timedelta(days=1)
-
     h_cal_s, h_cal_e = (date(end_d.year, 1, 1), date(end_d.year, 12, 31)) if hm == "to_date" else (min(start_d, end_d - timedelta(days=363)), end_d)
     h_cur, h_end = h_cal_s - timedelta(days=h_cal_s.weekday()), h_cal_e + timedelta(days=(6 - h_cal_e.weekday()))
     s_strip_iso, e_strip_iso = h_cur.strftime("%Y-%m-%d"), min(h_end, today).strftime("%Y-%m-%d")
@@ -146,37 +133,20 @@ def _build_heatmap_and_tables(
         ds, is_fut = h_cur.strftime("%Y-%m-%d"), h_cur > today
         st_c = 0 if is_fut else agg["daily_steps"].get(ds, 0)
         lvl = -1 if is_fut else (0 if st_c == 0 else (1 if st_c <= q1 else (2 if st_c <= q2 else (3 if st_c <= q3 else 4))))
-        heatmap_series.append({
-            "date": ds, "weekday": h_cur.weekday(), "steps": st_c, "tools": 0 if is_fut else agg["daily_tools"].get(ds, 0),
-            "tokens": 0 if is_fut else agg["daily_tokens"].get(ds, 0), "cost_usd": 0.0 if is_fut else round(agg["daily_cost"].get(ds, 0) / 1_000_000.0, 4),
-            "sessions": 0 if is_fut else len(agg["daily_sessions"].get(ds, set())), "level": lvl, "future": is_fut, "in_window": start_d <= h_cur <= end_d,
-        })
+        heatmap_series.append({"date": ds, "weekday": h_cur.weekday(), "steps": st_c, "tools": 0 if is_fut else agg["daily_tools"].get(ds, 0), "tokens": 0 if is_fut else agg["daily_tokens"].get(ds, 0), "cost_usd": 0.0 if is_fut else round(agg["daily_cost"].get(ds, 0) / 1_000_000.0, 4), "sessions": 0 if is_fut else len(agg["daily_sessions"].get(ds, set())), "level": lvl, "future": is_fut, "in_window": start_d <= h_cur <= end_d})
         h_cur += timedelta(days=1)
-
     act_d, act_w = max(1, act_days), max(1.0, max(1, act_days) / 7.0)
     ws_sum = max(1, sum(int(w.get("steps", 0)) for w in agg["ws_map"].values()))
     all_ws_list = sorted(agg["ws_map"].values(), key=lambda x: x["steps"], reverse=True)
     for w in all_ws_list:
         tk, st_w, cm_w = int(w.get("tokens", 0)), int(w.get("steps", 0)), int(w.get("cost_usd_micros", 0))
         w.update({"tok_per_day": round(tk / act_d), "tok_per_week": round(tk / act_w), "share_pct": round((st_w / ws_sum) * 100.0, 1), "est_cost_usd": round(cm_w / 1_000_000.0, 2)})
-
     has_l24, l24_slots = compute_trailing_24h_slots(start_d, end_d, today, now_hour)
     e_iso = end_d.strftime("%Y-%m-%d")
-    subagent_list = build_subagent_list_rows(
-        agg, act_d, act_w, l24_slots, has_l24, resolve_model_fn=resolve_subagent_model, short_labels=MODEL_SHORT_LABELS, e_iso=e_iso,
-        parent_model_map=parent_model_map, main_mk=main_mk, main_switch_date=main_switch_date, agent_target_map=agent_target_map, agent_role_specs=agent_role_specs,
-    )
-    model_comp = build_model_comparison_rows(
-        agg, quota_info, e_iso, l24_slots, has_l24, canonical_keys=get_canonical_model_keys(),
-        specs=get_model_specs_map(), short_labels=MODEL_SHORT_LABELS, resolve_rate_epoch_fn=resolve_rate_epoch, bg_dir=bg_dir,
-        model_tok_splits=agg.get("model_tok_splits"), model_cache_savings=agg.get("model_cache_savings"), end_d_iso=e_iso,
-    )
+    subagent_list = build_subagent_list_rows(agg, act_d, act_w, l24_slots, has_l24, resolve_model_fn=resolve_subagent_model, short_labels=MODEL_SHORT_LABELS, e_iso=e_iso, parent_model_map=parent_model_map, main_mk=main_mk, main_switch_date=main_switch_date, agent_target_map=agent_target_map, agent_role_specs=agent_role_specs)
+    model_comp = build_model_comparison_rows(agg, quota_info, e_iso, l24_slots, has_l24, canonical_keys=get_canonical_model_keys(), specs=get_model_specs_map(), short_labels=MODEL_SHORT_LABELS, resolve_rate_epoch_fn=resolve_rate_epoch, bg_dir=bg_dir, model_tok_splits=agg.get("model_tok_splits"), model_cache_savings=agg.get("model_cache_savings"), end_d_iso=e_iso)
     _attach_post_sunset_calls(model_comp, agg)
-    return {
-        "win_steps_sum": win_st, "win_tools_sum": win_tl, "win_tokens_sum": win_tk, "win_cost_sum": win_cs,
-        "active_days": act_days, "act_d": act_d, "act_w": act_w, "peak": peak, "has_last_24h": has_l24, "l24_slots": l24_slots,
-        "heatmap_series": heatmap_series, "all_ws_list": all_ws_list, "subagent_list": subagent_list, "model_comp": model_comp,
-    }
+    return {"win_steps_sum": win_st, "win_tools_sum": win_tl, "win_tokens_sum": win_tk, "win_cost_sum": win_cs, "active_days": act_days, "act_d": act_d, "act_w": act_w, "peak": peak, "has_last_24h": has_l24, "l24_slots": l24_slots, "heatmap_series": heatmap_series, "all_ws_list": all_ws_list, "subagent_list": subagent_list, "model_comp": model_comp}
 
 
 def _attach_pool_burn_and_shares(
@@ -352,8 +322,29 @@ def build_nexus_stats_bundle(
         db_convs=db_convs, projects_map=projects_map, fleet_idx=fleet_idx, target_pid=target_pid, archived_convs=archived_convs, sess_s1_steps=sess_s1_steps, sess_s1_toks=sess_s1_toks,
         sess_s1_cost=sess_s1_cost, start_d=start_d, end_d=end_d, today=today, now_loc=now_loc, anchor=anchor, pk=pk, p_label=p_label, s_iso=s_iso, e_iso=e_iso, tf=tf, hm=hm, offset=offset,
         style=style, bg_dir=bg_dir, include_ascii=include_ascii, base_data=base_data, config_dir=agy_config_dir, full_conv_cache=full_conv_cache, ledger=ledger,
+        conv_cache=conv_cache, live_sess_map=live_sess_map,
         recent_ctx={"conv_cache": conv_cache, "full_live_cids": full_live_cids, "parent_model_map": parent_model_map, "main_mk": main_mk, "main_switch_date": main_switch_date, "agent_target_map": agent_target_map, "brain_dir": brain_dir, "project_id": project_id},
     )
+
+
+def _build_api_digest_summary(
+    bundle: dict[str, Any], *, bg_dir: Path, base_data: Path | None, eff_pid: str, p_key: str, start_d: date, end_d: date,
+    conv_cache: dict[str, Any] | None, db_convs: dict[str, Any] | None, projects_map: dict[str, Any] | None,
+) -> dict[str, Any]:
+    try:
+        params = inspect.signature(get_digest_summary).parameters
+        has_varkw = any(p.kind == inspect.Parameter.VAR_KEYWORD for p in params.values())
+    except Exception:
+        params, has_varkw = {}, False
+    if has_varkw or any(k in params for k in ("project_id", "period", "window_evidence")):
+        window_ev = collect_digest_evidence(
+            bundle, bg_dir=bg_dir, data_dir=base_data, project_id=eff_pid, period=p_key, start_d=start_d, end_d=end_d,
+            conv_cache=conv_cache, db_convs=db_convs, projects_map=projects_map,
+            wire_telemetry=bundle.get("wire_telemetry"), error_summary=bundle.get("error_summary"),
+        )
+        kw = {"bg_dir": bg_dir, "data_dir": base_data, "project_id": eff_pid, "period": p_key, "window_evidence": window_ev}
+        return get_digest_summary(**(kw if has_varkw else {k: v for k, v in kw.items() if k in params}))
+    return get_digest_summary(**({"bg_dir": bg_dir} if (has_varkw or "bg_dir" in params) else {}))
 
 
 def _assemble_stats_output(
@@ -363,6 +354,7 @@ def _assemble_stats_output(
     start_d: date, end_d: date, today: date, now_loc: datetime, anchor: date, pk: str, p_label: str, s_iso: str, e_iso: str, tf: str, hm: str, offset: int,
     style: str, bg_dir: Path, include_ascii: bool, base_data: Path | None = None, config_dir: Path | None = None, full_conv_cache: dict[str, dict[str, Any]] | None = None,
     ledger: dict[str, Any] | None = None, recent_ctx: dict[str, Any] | None = None,
+    conv_cache: dict[str, Any] | None = None, live_sess_map: dict[str, Any] | None = None,
 ) -> dict[str, Any]:
     rc = recent_ctx or {}
     persist_hist = bool(rc.get("persist_history", True))
@@ -432,9 +424,14 @@ def _assemble_stats_output(
     attach_error_summary(bundle, brain_dir=eff_brain, db_convs=db_convs, quota_info=quota_info, bg_dir=eff_bg, start_d=start_d, end_d=end_d, now_loc=now_loc, conv_cache=eff_conv_cache, persist=bool(rc.get("persist_errors", True)), ram_events_cache=rc.get("ram_events_cache"), pre_statted=rc.get("pre_statted"), **err_scope_kw)
     attach_budget_and_advisor_views(bundle, quota_info=quota_info, bg_dir=bg_dir, data_dir=base_data, persist_history=persist_hist)
     attach_project_billing(bundle, start_d=start_d, end_d=end_d, now_ep=now_loc.timestamp(), root_sess_stats=agg.get("root_sess_stats"), model_tok_splits=agg.get("model_tok_splits"), model_cache_savings=agg.get("model_cache_savings"), fleet_billing_ctx=fleet_billing_ctx, bg_dir=eff_bg)
-    bundle["api_digest"] = get_digest_summary(bg_dir=bg_dir)
-    if not (target_pid or str(rc.get("project_id") or "").strip()) and int(offset) == 0 and end_d >= today:
-        maybe_trigger_due_digest_async(None, bg_dir=bg_dir)
+    eff_pid = str(target_pid or str(rc.get("project_id") or "").strip())
+    eff_dig_cc = conv_cache if conv_cache is not None else (rc["conv_cache"] if "conv_cache" in rc else full_conv_cache)
+    bundle["api_digest"] = _build_api_digest_summary(
+        bundle, bg_dir=bg_dir, base_data=base_data, eff_pid=eff_pid, p_key=pk, start_d=start_d, end_d=end_d,
+        conv_cache=eff_dig_cc, db_convs=db_convs, projects_map=projects_map,
+    )
+    if not eff_pid and int(offset) == 0 and end_d >= today:
+        maybe_trigger_due_digest_async(bundle, bg_dir=bg_dir)
     if include_ascii:
         bundle["project_session_tree"] = tree_bundle
         bundle["ascii_report_default"], bundle["ascii_report_quick"], bundle["ascii_report_rich"] = render_ascii_default(bundle), render_ascii_quick(bundle), render_ascii_rich(bundle)

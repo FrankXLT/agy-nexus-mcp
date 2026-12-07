@@ -163,12 +163,34 @@
     return matched;
   }
 
+  function renderWireUnusedStripHtml(bundle) {
+    const ad = (bundle && bundle.api_digest && typeof bundle.api_digest === "object") ? bundle.api_digest : {};
+    const unusedList = Array.isArray(ad.unused_mcps) ? ad.unused_mcps : [];
+    const unusedCount = Math.max(0, Number(ad.unused_count != null ? ad.unused_count : unusedList.length) || 0);
+    const unusedKb = Number(ad.unused_schema_kb || 0) || 0;
+    const mcpTakeaway = String(ad.mcp_takeaway || ad.idle_mcp_summary || "").trim();
+    if (unusedCount <= 0 && !mcpTakeaway) return "";
+    const chips = unusedList.slice(0, 5).map((u) => {
+      const srv = String((u && (u.server || u.name || u.key)) || "mcp").trim();
+      const sc = String((u && u.scope) || "global").trim();
+      const skb = Number((u && u.schema_kb) != null ? u.schema_kb : (Number((u && u.schema_bytes) || 0) / 1024)) || 0;
+      return `<span class="v9-adj-pill">${V9.escHtml(`${srv} (${sc}, ${skb.toFixed(1)} KB)`)}</span>`;
+    });
+    if (unusedCount > 5 && unusedList.length >= 5) chips.push(`<span class="v9-hotspot-meta">+${V9.fmtNum(unusedCount - 5)} more</span>`);
+    const badge = unusedCount > 0
+      ? `<div class="v9-hotspot-row"><span class="v9-unused-badge">Unused in Window · ${unusedCount} ${unusedCount === 1 ? "server" : "servers"} · 0 calls · +${unusedKb.toFixed(1)} KB schema</span>${chips.join("")}</div>`
+      : "";
+    const note = mcpTakeaway ? `<p class="v9-insight-takeaway">${V9.escHtml(mcpTakeaway)}</p>` : "";
+    return `<div class="v9-wire-unused-strip">${badge}${note}</div>`;
+  }
+
   function renderWireSchemaHtml(wire, bundle, scopeCtxIn) {
     const hs = (wire && wire.protocol_handshakes) || {}, scopeCtx = scopeCtxIn || resolveMcpScopeContext(bundle);
     const rawServers = [hs.mcp_servers, wire?.mcp_servers, hs.schema_servers, wire?.schema_servers].find(Array.isArray) || [];
-    if (!scopeCtx.isProjectScoped && !rawServers.length && !hs.global_mcp_summary && !hs.workspace_mcp_summary && Number(hs.total_schema_kb || 0) <= 0) {
-      return { html: "", scopedServers: [] };
-    }
+    const unusedHtml = renderWireUnusedStripHtml(bundle);
+    const hasLedger = scopeCtx.isProjectScoped || rawServers.length || hs.global_mcp_summary || hs.workspace_mcp_summary || Number(hs.total_schema_kb || 0) > 0;
+    if (!hasLedger && !unusedHtml) return { html: "", scopedServers: [] };
+    if (!hasLedger) return { html: `<div id="v9WireMeta" class="v9-wire-schemas">${unusedHtml}</div>`, scopedServers: [] };
     const scopedServers = scopeCtx.active ? collectScopedServers(rawServers, scopeCtx) : rawServers;
     const globalRows = scopeCtx.isProjectScoped ? [] : scopedServers.filter((s) => !isWorkspaceMcpRow(s));
     const wsRows = scopeCtx.isProjectScoped ? scopedServers : scopedServers.filter((s) => isWorkspaceMcpRow(s));
@@ -196,7 +218,7 @@
     const detailsHtml = rows.length
       ? `<details class="v9-wire-details"><summary class="v9-wire-summary-toggle">${scopeCtx.isProjectScoped ? "Repo Workspace MCPs" : "Enabled MCP Servers"} (${V9.fmtNum(totSrv)}) · ${V9.fmtNum(totTools)} Tools · ${totKb.toFixed(1)} KB</summary><div class="va-table-wrap"><table class="va-data-table v9-wire-table"><thead><tr><th scope="col">Server</th><th scope="col">Scope</th><th scope="col" class="num">Tools</th><th scope="col" class="num">Schema KB</th><th scope="col" class="num">Avg B/Tool</th></tr></thead><tbody>${rows.join("")}</tbody></table></div></details>`
       : "";
-    return { html: `<div id="v9WireMeta" class="v9-wire-schemas">${summaryBar}${detailsHtml}</div>`, scopedServers: tableRows };
+    return { html: `<div id="v9WireMeta" class="v9-wire-schemas">${summaryBar}${unusedHtml}${detailsHtml}</div>`, scopedServers: tableRows };
   }
 
   function filterScopedWireCalls(rawCalls, scopeCtx, scopedServers) {
@@ -363,7 +385,7 @@
     [
       {
         getEl: () => errCard, nodes: () => [errCard], hasChart: true,
-        forceSync: (b) => !b || !b.error_summary || Boolean(b.project_scope),
+        forceSync: (b) => !b || !b.error_summary,
         preShow: (el) => el?.classList?.remove?.("hidden"),
         isCleared: () => Boolean(errCard && errCard.innerHTML === ""),
         hydrate: (b) => V9.ErrorsCard?.render?.(b),
@@ -462,6 +484,6 @@
     renderAnalytics, renderKpiCards, renderBootSummary,
     formatResetCountdown, formatSnapshotAge,
     formatShortSpan, formatPeriodLabels, resolveCadenceTag, syncCadenceTags,
-    renderWireSection, renderHealthSection, resetHydration,
+    renderWireSchemaHtml, renderWireSection, renderHealthSection, resetHydration,
   };
 })();

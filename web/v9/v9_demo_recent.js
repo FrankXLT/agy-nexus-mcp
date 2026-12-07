@@ -247,6 +247,132 @@
     if (typeof payload.project_scope === "object") payload.project_scope.model_breakdown = breakdown;
   }
 
+  const HOTSPOT_MODULES = ["src/agy_nexus/api_digest.py", "web/v9/v9_charts.js", "src/core/pipeline.py", "web/ui/chart_panel.js"];
+  const CORE_ACTIVE_MCPS = new Set(["agy-nexus-mcp", "agy-praxis-mcp", "serena", "gemini-api_gemini-api-docs", "searxng", "service-mcp-09", "service-mcp-10", "service-mcp-11", "service-mcp-12", "service-mcp-13", "npm", "uptime-kuma", "nginx-proxy-manager", "firewalla"]);
+  const KPI_REPEAT_RE = /first[- ]?pass\s*clean|tool\s*success|\b\d+(?:\.\d+)?%\s*(?:rate|clean|first[- ]?pass|tool\s*success)/i;
+  const cleanTakeaway = (txt) => { const s = String(txt || "").trim(); return (!s || KPI_REPEAT_RE.test(s)) ? "" : (s.length > 280 ? `${s.slice(0, 277).trimEnd()}...` : s); };
+  const addPathTokens = (set, rawPath) => { const n = String(rawPath || "").trim().replace(/\/+$/, "").toLowerCase(), b = n ? n.split("/").pop() : ""; if (n) set.add(n); if (b) set.add(b); };
+
+  function buildHotspotItem(proj, sess, idx, rwFallback) {
+    const pid = String(proj?.project_id || "").trim(), pname = String(proj?.project_name || pid).trim();
+    const sid = String(sess?.conversation_id || sess?.session_id || sess?.id || "").trim(), sidShort = String(sess?.short_id || sid.slice(0, 8) || "session").trim();
+    const modLbl = HOTSPOT_MODULES[idx % HOTSPOT_MODULES.length], editOps = Math.max(0, Number(proj?.edit_ops ?? proj?.rework_summary?.edit_ops ?? rwFallback?.edit_ops ?? 0));
+    const rwLoops = Math.max(0, Number(proj?.rework_loops ?? proj?.rework_summary?.rework_loops ?? rwFallback?.rework_loops ?? 0));
+    const failRaw = Math.max(0, Number(proj?.failed_tool_steps ?? proj?.rework_summary?.failed_tool_steps ?? rwFallback?.failed_tool_steps ?? 0));
+    return { project_id: pid, project_name: pname, session_id: sid, session_short_id: sidShort, session_title: String(sess?.title || sess?.session_title || sidShort), module: modLbl, module_label: modLbl, edit_count: Math.max(4, Math.min(28, Math.round(rwLoops * 0.35 + 4))), failed_steps: failRaw > 0 ? Math.max(1, Math.round(failRaw * 0.25)) : 0, edit_ops: editOps, rework_loops: rwLoops, first_pass_clean_pct: editOps > 0 ? r1(Math.max(0, 100 - (rwLoops / editOps) * 100)) : null };
+  }
+  function normalizeUnusedMcpRow(r) {
+    const out = { server: String(r?.server || r?.name || r?.key || "").trim(), scope: String(r?.scope || "global").toLowerCase() === "workspace" ? "workspace" : "global", tool_count: Math.max(0, Math.round(Number(r?.tool_count || 0))), schema_kb: r?.schema_kb != null ? r1(r.schema_kb) : r1(Number(r?.schema_bytes || 0) / 1024) };
+    ["project_ids", "workspace_names", "workspaces"].forEach((k) => { if (Array.isArray(r?.[k])) out[k] = r[k].slice(); });
+    if (r?.project_id) out.project_id = String(r.project_id);
+    return out;
+  }
+  function syncUnusedMcps(b, ad) {
+    let list = (Array.isArray(ad.unused_mcps) ? ad.unused_mcps.filter((r) => r && (r.server || r.name || r.key)) : []).map(normalizeUnusedMcpRow);
+    if (!list.length) {
+      const hs = b.wire_telemetry?.protocol_handshakes || b.wire_telemetry || {}, rawServers = [hs.mcp_servers, b.wire_telemetry?.mcp_servers].find(Array.isArray) || [];
+      const hasCalls = rawServers.some((s) => s && (s.calls != null || s.used_calls != null));
+      list = rawServers.filter((s) => {
+        if (!s || s.enabled === false) return false;
+        const name = String(s.server || s.name || s.key || "").trim().toLowerCase();
+        return Boolean(name) && (hasCalls ? Number(s.calls ?? s.used_calls ?? 0) === 0 : !CORE_ACTIVE_MCPS.has(name));
+      }).map(normalizeUnusedMcpRow).sort((a, x) => (x.schema_kb - a.schema_kb) || (x.tool_count - a.tool_count) || a.server.localeCompare(x.server));
+    }
+    ad.unused_mcps = list; ad.unused_count = list.length; ad.unused_schema_kb = r1(list.reduce((s, r) => s + Number(r.schema_kb || 0), 0));
+  }
+  function syncErrorSplit(b) {
+    if (!b.error_summary || typeof b.error_summary !== "object") {
+      const tc = Math.max(0, Number(b.kpis?.window_steps || 0));
+      b.error_summary = { demo: true, total_errors: 0, total_calls: tc, success_rate_pct: tc > 0 ? 100 : null, daily_stacked: [], by_category: [], by_model: {} };
+    }
+    const es = b.error_summary, totalErr = Math.max(0, Math.round(Number(es.total_errors || 0)));
+    let probeFromCats = 0;
+    (Array.isArray(es.by_category) ? es.by_category : []).forEach((c) => {
+      if (!c || c.key !== "auth_budget_offline") return;
+      const srcs = Array.isArray(c.sources) ? c.sources.map((x) => String(x || "").toLowerCase()) : [];
+      if (!srcs.some((x) => /launcher|probe|startup/.test(x))) return;
+      const mCnt = (Array.isArray(c.top_models) ? c.top_models : []).reduce((s, tm) => s + Math.max(0, Number(tm?.count || 0)), 0);
+      probeFromCats += srcs.every((x) => /launcher|probe|startup/.test(x)) ? Math.max(0, Number(c.count || 0)) : Math.max(0, Number(c.count || 0) - mCnt);
+    });
+    const hasPrb = es.startup_probes && typeof es.startup_probes === "object" && es.startup_probes.count != null;
+    const hasAct = es.active_run_errors && typeof es.active_run_errors === "object" && es.active_run_errors.count != null;
+    const prbCnt = hasPrb ? Math.max(0, Math.round(Number(es.startup_probes.count))) : (hasAct ? Math.max(0, totalErr - Math.round(Number(es.active_run_errors.count))) : Math.min(totalErr, Math.round(probeFromCats)));
+    const actCnt = hasAct ? Math.max(0, Math.round(Number(es.active_run_errors.count))) : Math.max(0, totalErr - prbCnt);
+    const fts = es.active_run_errors?.failed_tool_steps != null ? Math.max(0, Math.round(Number(es.active_run_errors.failed_tool_steps))) : Math.max(0, Math.round(Number(b.rework_summary?.failed_tool_steps || 0)));
+    es.startup_probes = Object.assign({}, es.startup_probes || {}, { count: prbCnt, sources: es.startup_probes?.sources || (prbCnt > 0 ? ["agy_launcher"] : []), label: es.startup_probes?.label || "Localhost Startup Auth Probes" });
+    es.active_run_errors = Object.assign({}, es.active_run_errors || {}, { count: actCnt, failed_tool_steps: fts, by_category: es.active_run_errors?.by_category || {}, samples: es.active_run_errors?.samples || [] });
+  }
+  function decorateInsights(b) {
+    if (!b || typeof b !== "object") return b;
+    const ad = (b.api_digest && typeof b.api_digest === "object") ? b.api_digest : (b.api_digest = {});
+    syncErrorSplit(b); syncUnusedMcps(b, ad);
+    if (!Array.isArray(ad.hotspots) || !ad.hotspots.length) {
+      const tops = (Array.isArray(b.project_hierarchy?.top_projects) ? b.project_hierarchy.top_projects : []).filter((p) => p && !p.is_rollup && Number(p.rework_loops ?? p.rework_summary?.rework_loops ?? 0) > 0 && Array.isArray(p.sessions) && p.sessions.some((s) => s && (s.conversation_id || s.session_id || s.id)))
+        .sort((a, x) => Number(x.rework_loops ?? x.rework_summary?.rework_loops ?? 0) - Number(a.rework_loops ?? a.rework_summary?.rework_loops ?? 0));
+      ad.hotspots = tops.slice(0, 2).map((p, idx) => buildHotspotItem(p, p.sessions.find((s) => s && (s.conversation_id || s.session_id || s.id)), idx, b.rework_summary));
+    }
+    const rw = b.rework_summary || {}, editOps = Math.max(0, Math.round(Number(rw.edit_ops || 0))), rwLoops = Math.max(0, Math.round(Number(rw.rework_loops || 0)));
+    ad.rework_takeaway = cleanTakeaway(ad.rework_takeaway) || cleanTakeaway(ad.rework_verdict) || (ad.hotspots.length ? `Edit churn concentrates in ${ad.hotspots[0].project_name} (${ad.hotspots[0].module_label}); ${rwLoops} rework loops across ${editOps.toLocaleString()} edits.` : (editOps > 0 ? `Planned iteration across ${editOps.toLocaleString()} edits (${rwLoops} rework loops) with churn bounded to active sessions.` : "No file edits or rework loops recorded in this window."));
+    ad.rework_verdict = ad.rework_takeaway;
+    const es = b.error_summary, act = Number(es.active_run_errors?.count || 0), fts = Number(es.active_run_errors?.failed_tool_steps || 0), prb = Number(es.startup_probes?.count || 0);
+    if (act === 0 && fts === 0) { ad.error_takeaway = null; ad.top_error_pattern = null; }
+    else {
+      const legacyPrb = prb > 0 && /auth_budget_offline|X-Bridge-Token/i.test(String(ad.top_error_pattern || ""));
+      ad.error_takeaway = cleanTakeaway(ad.error_takeaway) || (!legacyPrb ? cleanTakeaway(ad.top_error_pattern) : "") || `Active-run failures center on stream timeouts and 5xx drops (${act} active errors${fts > 0 ? `, ${fts.toLocaleString()} failed tool steps` : ""})${prb > 0 ? `; ${prb} launcher auth probes are localhost startup checks.` : "."}`;
+      ad.top_error_pattern = ad.error_takeaway;
+    }
+    ad.mcp_takeaway = cleanTakeaway(ad.mcp_takeaway) || cleanTakeaway(ad.idle_mcp_summary) || (ad.unused_count > 0 ? `${ad.unused_count} enabled ${ad.unused_count === 1 ? "MCP" : "MCPs"} (${ad.unused_schema_kb.toFixed(1)} KB schema) had 0 calls, led by ${ad.unused_mcps.slice(0, 3).map((u) => u.server).join(", ")}.` : "All enabled MCP servers recorded tool calls in this window.");
+    ad.idle_mcp_summary = ad.mcp_takeaway;
+    return b;
+  }
+  function scopeInsights(raw, proj, sessions, pSteps, shareRatio) {
+    if (!raw || typeof raw !== "object") return raw;
+    if (!raw.api_digest || !raw.error_summary?.active_run_errors) decorateInsights(raw);
+    const pid = String(proj?.project_id || "").trim(), pname = String(proj?.project_name || pid || "Project").trim();
+    const ad = (raw.api_digest && typeof raw.api_digest === "object") ? raw.api_digest : (raw.api_digest = {});
+    ad.project_id = pid;
+    const es = raw.error_summary && typeof raw.error_summary === "object" ? raw.error_summary : null, ratio = pSteps <= 0 ? 0 : Math.max(0, Math.min(1, Number(shareRatio || 0)));
+    if (es) {
+      const prevAct = es.active_run_errors || {}, prevPrb = es.startup_probes || {};
+      const nextPrb = pSteps <= 0 ? 0 : Math.round(Number(prevPrb.count || 0) * ratio), nextAct = pSteps <= 0 ? 0 : Math.round(Number(prevAct.count != null ? prevAct.count : (es.total_errors || 0)) * ratio);
+      const nextFts = pSteps <= 0 ? 0 : (raw.rework_summary?.failed_tool_steps != null ? Math.max(0, Math.round(Number(raw.rework_summary.failed_tool_steps))) : Math.round(Number(prevAct.failed_tool_steps || 0) * ratio));
+      es.startup_probes = Object.assign({}, prevPrb, { count: nextPrb, label: prevPrb.label || "Localhost Startup Auth Probes" });
+      es.active_run_errors = Object.assign({}, prevAct, { count: nextAct, failed_tool_steps: nextFts });
+      es.total_calls = pSteps <= 0 ? 0 : Math.max(0, Math.round(pSteps)); es.total_errors = nextAct + nextPrb;
+      es.success_rate_pct = es.total_calls > 0 ? Number((((Math.max(0, es.total_calls - es.total_errors)) / es.total_calls) * 100).toFixed(2)) : (pSteps <= 0 ? null : 100);
+      if (Array.isArray(es.by_category)) es.by_category = es.by_category.map((c) => { const cnt = pSteps <= 0 ? 0 : Math.round(Number(c?.count || 0) * ratio); return Object.assign({}, c, { count: cnt, last_5h: pSteps <= 0 ? 0 : Math.round(Number(c?.last_5h || 0) * ratio), last_7d: pSteps <= 0 ? 0 : Math.round(Number(c?.last_7d || 0) * ratio), pct_of_calls: es.total_calls > 0 ? Number(((cnt / es.total_calls) * 100).toFixed(2)) : 0 }); });
+    }
+    const sessList = Array.isArray(sessions) && sessions.length ? sessions : (Array.isArray(proj?.sessions) ? proj.sessions : []);
+    const rwLoops = Math.max(0, Number(raw.rework_summary?.rework_loops ?? proj?.rework_loops ?? proj?.rework_summary?.rework_loops ?? 0));
+    const editOps = Math.max(0, Number(raw.rework_summary?.edit_ops ?? proj?.edit_ops ?? proj?.rework_summary?.edit_ops ?? 0));
+    if (pSteps <= 0) { ad.hotspots = []; ad.low_cache_sessions = []; }
+    else {
+      const matched = (Array.isArray(ad.hotspots) ? ad.hotspots : []).filter((h) => h && String(h.project_id || "").trim() === pid);
+      const s0 = sessList[0] && (sessList[0].conversation_id || sessList[0].session_id || sessList[0].id) ? sessList[0] : null;
+      ad.hotspots = matched.length ? matched : (s0 && rwLoops > 0 ? [buildHotspotItem(proj, s0, 0, raw.rework_summary)] : []);
+      if (Array.isArray(ad.low_cache_sessions)) ad.low_cache_sessions = ad.low_cache_sessions.filter((c) => c && String(c.project_id || "").trim() === pid);
+    }
+    const tokens = new Set([pid, proj?.slug, proj?.repo_slug, pname].filter(Boolean).map((x) => String(x).trim().toLowerCase()));
+    [...(proj?.workspaces || []), ...sessList.map((s) => s?.workspace_path || s?.workspace_short)].forEach((w) => addPathTokens(tokens, w));
+    ad.unused_mcps = (Array.isArray(ad.unused_mcps) ? ad.unused_mcps : []).filter((u) => {
+      if (!u) return false;
+      if (String(u.scope || "global").toLowerCase() !== "workspace") return true;
+      const wsToks = new Set(); (Array.isArray(u.workspaces) ? u.workspaces : []).forEach((w) => addPathTokens(wsToks, w));
+      const hitArr = (arr) => (Array.isArray(arr) ? arr : []).some((x) => tokens.has(String(x || "").trim().toLowerCase()));
+      return hitArr(u.project_ids) || hitArr(u.workspace_names) || Array.from(wsToks).some((t) => tokens.has(t)) || Boolean(u.project_id && tokens.has(String(u.project_id).trim().toLowerCase()));
+    });
+    ad.unused_count = ad.unused_mcps.length; ad.unused_schema_kb = r1(ad.unused_mcps.reduce((s, r) => s + Number(r.schema_kb || 0), 0));
+    const piMap = ad.project_insights && typeof ad.project_insights === "object" ? ad.project_insights : {}, pi = (pid && piMap[pid]) || (proj?.slug && piMap[proj.slug]) || null;
+    ad.rework_takeaway = (pi && cleanTakeaway(pi.rework_takeaway)) || (pSteps <= 0 || editOps <= 0 ? `${pname} recorded no file edits in this window.` : (ad.hotspots.length ? `${pname} logged ${rwLoops} rework loops across ${editOps.toLocaleString()} edits, led by ${ad.hotspots[0].session_short_id} (${ad.hotspots[0].module_label}).` : `${pname} logged ${rwLoops} rework loops across ${editOps.toLocaleString()} edits with churn well contained.`));
+    ad.rework_verdict = ad.rework_takeaway;
+    const act = Number(es?.active_run_errors?.count || 0), fts = Number(es?.active_run_errors?.failed_tool_steps || 0), prb = Number(es?.startup_probes?.count || 0);
+    ad.error_takeaway = (pi && "error_takeaway" in pi) ? (pi.error_takeaway == null ? null : (cleanTakeaway(pi.error_takeaway) || null)) : ((act <= 0 && fts <= 0) ? null : `${pname} saw ${act} active-run errors${fts > 0 ? ` and ${fts} failed tool steps` : ""}${prb > 0 ? ` (${prb} startup probes separated)` : ""}.`);
+    ad.top_error_pattern = ad.error_takeaway;
+    ad.mcp_takeaway = (pi && cleanTakeaway(pi.mcp_takeaway)) || (ad.unused_count > 0 ? `${ad.unused_count} scoped ${ad.unused_count === 1 ? "MCP" : "MCPs"} (${ad.unused_schema_kb.toFixed(1)} KB schema) had 0 calls in ${pname}: ${ad.unused_mcps.slice(0, 3).map((u) => u.server).join(", ")}${ad.unused_count > 3 ? ` (+${ad.unused_count - 3} more)` : ""}.` : `All scoped MCP servers in ${pname} recorded tool calls in this window.`);
+    ad.idle_mcp_summary = ad.mcp_takeaway;
+    return raw;
+  }
+
   function decorate(payload) {
     if (!payload || typeof payload !== "object") return payload;
     const isLive = resolveLiveFlag(payload);
@@ -260,7 +386,7 @@
     return payload;
   }
 
-  const api = { decorate };
+  const api = { decorate, decorateInsights, scopeInsights };
   if (typeof window !== "undefined") {
     window.V9DemoRecent = api;
     window.AgyV9 = window.AgyV9 || {};

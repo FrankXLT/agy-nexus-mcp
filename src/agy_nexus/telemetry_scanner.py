@@ -13,22 +13,20 @@ from typing import Any
 from zoneinfo import ZoneInfo
 
 from agy_nexus.catalog_report import record_unmapped_model_hit
+from agy_nexus.digest_evidence import record_file_edit, record_step_mcp_calls
 from agy_nexus.model_pricing import (
     classify_model_key, classify_model_key_status, compute_step_cost_micros, get_canonical_model_keys,
     get_placeholder_map, get_pool_target_split, get_target_allocation_map, split_estimated_tokens,
 )
 from agy_nexus.wire_schemas import build_protocol_handshakes, resolve_schema_data_dir
 
-CACHE_VERSION = 11
+CACHE_VERSION = 12
 _WIRE_RING_LOCK, _CACHE_LOCK = threading.Lock(), threading.Lock()
 WIRE_TELEMETRY_RING: list[dict[str, Any]] = []
 MAX_WIRE_RING = 200
 MODEL_CHANGE_RE = re.compile(r"changed setting `?Model Selection`? from .+? to `?([^\n`]+?)`?\.(?:\s+No need|\s*</USER_SETTINGS_CHANGE>|\s*$)", re.MULTILINE)
 _FULL_WRITE_TOOLS = frozenset({"write_to_file", "create_file", "notebook_edit"})
-_EDIT_TOOLS = _FULL_WRITE_TOOLS | frozenset({
-    "replace_file_content", "multi_replace_file_content", "replace_content",
-    "replace_in_files", "replace_symbol_body", "insert_after_symbol", "insert_before_symbol", "edit_file",
-})
+_EDIT_TOOLS = _FULL_WRITE_TOOLS | frozenset({"replace_file_content", "multi_replace_file_content", "replace_content", "replace_in_files", "replace_symbol_body", "insert_after_symbol", "insert_before_symbol", "edit_file"})
 _READ_TOOLS = frozenset({"view_file", "read_resource", "web_url_read", "read_url_content", "read_file", "view_code_item", "view_file_outline"})
 _FILE_PATH_KEYS = ("TargetFile", "target_file", "AbsolutePath", "absolute_path", "relative_path", "file_path", "filepath", "path", "NotebookPath")
 _OLD_CODE_KEYS = ("TargetContent", "target_content", "old_str", "OldText")
@@ -335,7 +333,7 @@ def _apply_edit_surviving(rw: dict[str, Any], tname: str, p_norm: str, items: li
             elif cur == 1: del cnt[ln]; removed += 1
         rw["surviving_total"] = rw.get("surviving_total", 0) + (_bounded_counter_add(cnt, new_lines) - removed)
 
-def _track_step_rework(obj: dict[str, Any], c_txt: str, rw: dict[str, Any]) -> None:
+def _track_step_rework(obj: dict[str, Any], c_txt: str, rw: dict[str, Any], day_s: str = "", day_file_edits: dict[str, dict[str, int]] | None = None, day_mcp_calls: dict[str, dict[str, int]] | None = None) -> None:
     """Update single-pass rework counters and surviving-line maps from one transcript row."""
     is_fail = str(obj.get("status") or "").strip().upper() in ("ERROR", "INVALID", "FAILED") or bool(obj.get("error") or obj.get("is_error"))
     tcs = obj.get("tool_calls")
@@ -350,6 +348,7 @@ def _track_step_rework(obj: dict[str, Any], c_txt: str, rw: dict[str, Any]) -> N
         try: args = json.loads(raw_args) if isinstance(raw_args, str) else raw_args
         except Exception: args = {}
         args = args if isinstance(args, dict) else {}
+        if day_mcp_calls is not None: record_step_mcp_calls(day_mcp_calls, day_s, tname, args)
         if tname in _EDIT_TOOLS:
             rw["edit_ops"] += 1
             p_clean = str(next((args.get(k) for k in _FILE_PATH_KEYS if args.get(k)), "")).strip().strip('"\' ')
@@ -358,6 +357,7 @@ def _track_step_rework(obj: dict[str, Any], c_txt: str, rw: dict[str, Any]) -> N
                 if p_norm in rw["needs_rework"]: rw["rework_loops"] += 1; rw["needs_rework"].discard(p_norm)
                 rw["edited_files"].add(p_norm)
                 if (sf := rw.get("_step_files")) is not None: sf.add(p_norm)
+                if day_file_edits is not None: record_file_edit(day_file_edits, day_s, p_norm)
             chunks = args.get("ReplacementChunks") or args.get("replacement_chunks") or args.get("chunks") or args.get("edits")
             items = [c for c in chunks if isinstance(c, dict)] if (isinstance(chunks, list) and chunks) else [args]
             new_lines_list = [str(next((it.get(k) for k in _EDIT_CODE_KEYS if it.get(k) is not None), "")).splitlines() for it in items]
@@ -394,10 +394,10 @@ def _compute_step_tokens_and_cost(obj: dict[str, Any], cur_mk: str, day_s: str, 
 def _scan_single_transcript(t_path: Path, mtime: float, fsize: int, main_mk: str, main_switch_date: str, bg_dir: Path | None, job_info: dict[str, str] | None = None) -> dict[str, Any]:
     """Parse one transcript JSONL into daily/1h counts, 8-model attribution, rework counters, cost & unmapped models."""
     from agy_nexus.usage_calibrator import extract_step_edit_metrics
-
     m_keys = get_canonical_model_keys()
     d_steps, d_tools, d_tokens, d_cost, slot_steps, d_diff_lines = {}, {}, {}, {}, {}, {}
     d_touched_sets: dict[str, set[str]] = {}
+    day_file_edits: dict[str, dict[str, int]] = {}; day_mcp_calls: dict[str, dict[str, int]] = {}
     d_models, d_mtoks, d_mcost, d_mfore, d_msplits, exp_models, unmapped = {}, {}, {}, {}, {}, {}, {}
     s1_steps, s1_toks, s1_cost, s1_psplits, s1_models, s1_mtoks, s1_mcost = {}, {}, {}, {}, {}, {}, {}
     m_counts, m_tokens, m_cost, m_fore = ({k: 0 for k in m_keys} for _ in range(4))
@@ -417,7 +417,7 @@ def _scan_single_transcript(t_path: Path, mtime: float, fsize: int, main_mk: str
             c_txt = str(obj.get("content") or "")
             rw["_step_files"].clear()
             prev_rw = (rw["edit_ops"], rw["rework_loops"], rw["read_bytes"], rw["failed_tool_steps"], rw["gross_edited_lines"], rw["surviving_total"])
-            _track_step_rework(obj, c_txt, rw)
+            _track_step_rework(obj, c_txt, rw, day_s=day_s, day_file_edits=day_file_edits, day_mcp_calls=day_mcp_calls)
             _record_day_rework(day_rw, day_s, rw, prev_rw, rw["_step_files"])
             if "Model Selection" in c_txt and (m_hits := MODEL_CHANGE_RE.findall(c_txt)):
                 active_conv_mk, sel_ok = classify_model_key_status(raw_sel := m_hits[-1].strip(), "")
@@ -453,6 +453,7 @@ def _scan_single_transcript(t_path: Path, mtime: float, fsize: int, main_mk: str
         "mtime": mtime, "size": fsize, "job_model": str((job_info or {}).get("model") or ""),
         "day_steps": d_steps, "day_tools": d_tools, "day_tokens": d_tokens, "day_cost_micros": d_cost,
         "day_touched_files": {ds: len(ps) for ds, ps in d_touched_sets.items()}, "day_diff_lines": d_diff_lines,
+        "day_file_edits": day_file_edits, "day_mcp_calls": day_mcp_calls,
         "slot_steps": slot_steps, "slot_1h_steps": s1_steps, "slot_1h_tokens": s1_toks, "slot_1h_cost_micros": s1_cost,
         "slot_1h_planner_splits": s1_psplits, "slot_1h_models": s1_models, "slot_1h_model_tokens": s1_mtoks,
         "slot_1h_model_cost_micros": s1_mcost, "day_models": d_models, "explicit_day_models": exp_models, "unmapped_models": unmapped,
@@ -477,7 +478,7 @@ def scan_transcript_stats(brain_dir: Path, bg_dir: Path | None = None) -> dict[s
         try:
             st = t_path.stat()
             mtime, fsize, job_info, cached = round(st.st_mtime, 2), st.st_size, job_map.get(entry.name) or {}, conv_cache.get(entry.name)
-            if cached and cached.get("mtime") == mtime and cached.get("size") == fsize and str(cached.get("job_model") or "") == job_info.get("model", "") and "day_rework" in cached and "surviving_edited_lines" in cached: continue
+            if cached and cached.get("mtime") == mtime and cached.get("size") == fsize and str(cached.get("job_model") or "") == job_info.get("model", "") and "day_rework" in cached and "surviving_edited_lines" in cached and "day_file_edits" in cached and "day_mcp_calls" in cached: continue
             conv_cache[entry.name], updated = _scan_single_transcript(t_path, mtime, fsize, main_mk, main_switch_date, bg_dir, job_info=job_info), True
         except Exception: continue
     if updated and bg_dir and cache_file:

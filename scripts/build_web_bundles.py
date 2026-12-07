@@ -43,7 +43,7 @@ BUNDLE_SPECS: tuple[tuple[str, str, tuple[str, ...]], ...] = (
         "web/v9/v9_hierarchy.js", "web/v9/v9_markdown.js",
         "web/v9/v9_handoffs_view.js", "web/v9/v9_workspace_notes.js", "web/v9/v9_workspace.js",
         "web/v9/v9_gallery.js", "web/v9/v9_lightbox_pins.js", "web/v9/v9_lightbox.js",
-        "web/v9/v9_lease_ui.js", "web/v9/v9_passkeys.js", "web/v9/v9_notifications.js",
+        "web/v9/v9_lease_ui.js", "web/v9/v9_passkeys.js", "web/v9/v9_toast.js", "web/v9/v9_notifications.js",
         "web/v9/v9_app.js",
     )),
 )

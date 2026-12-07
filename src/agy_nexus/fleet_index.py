@@ -246,7 +246,7 @@ def _refresh_conv_cache(ledger: FleetLedger) -> tuple[set[str], set[str], bool]:
         except OSError:
             continue
         mtime, fsize, job_info, cached = round(st.st_mtime, 2), int(st.st_size), job_map.get(cid) or {}, ledger.conv_cache.get(cid)
-        if cached and cached.get("mtime") == mtime and int(cached.get("size") or 0) == fsize and str(cached.get("job_model") or "") == job_info.get("model", "") and "day_rework" in cached and "surviving_edited_lines" in cached:
+        if cached and cached.get("mtime") == mtime and int(cached.get("size") or 0) == fsize and str(cached.get("job_model") or "") == job_info.get("model", "") and "day_rework" in cached and "surviving_edited_lines" in cached and "day_file_edits" in cached and "day_mcp_calls" in cached:
             skipped += 1; continue
         try:
             ledger.conv_cache[cid] = _scan_single_transcript(t_path, mtime, fsize, ledger.main_mk, ledger.main_switch_date, ledger.bg_dir, job_info=job_info)
@@ -425,7 +425,8 @@ def slice_bundle_from_ledger(
         prev_err_sig = {k: (v.get("mtime"), v.get("size")) for k, v in err_convs.items() if isinstance(v, dict)}
         pre_statted = {cid: (float(cd.get("mtime") or 0.0), int(cd.get("size") or 0)) for cid, cd in full_conv_cache.items() if isinstance(cd, dict) and cd.get("mtime") is not None}
         ch_fn = getattr(code_health_mod, "get_code_health_summary_cached", code_health_mod.get_code_health_summary)
-        bundle = _assemble_stats_output(
+        bundle = _call_supported(
+            _assemble_stats_output,
             agg=agg, tbl=tbl, series_pkg=series_pkg, slot_groups=slot_groups, p_hier=p_hier, heatmap_series=tbl["heatmap_series"], tree_bundle=tree_bundle, quota_info=quota_info,
             db_convs=db_convs, projects_map=projects_map, fleet_idx=fleet_idx, target_pid=target_pid, archived_convs=archived_convs,
             sess_s1_steps={rc: rs["s1_steps"] for rc, rs in agg["root_sess_stats"].items()} if target_pid else {},
@@ -433,6 +434,7 @@ def slice_bundle_from_ledger(
             sess_s1_cost={rc: rs["s1_cost"] for rc, rs in agg["root_sess_stats"].items()} if target_pid else {},
             start_d=start_d, end_d=end_d, today=today, now_loc=now_loc, anchor=anchor, pk=pk, p_label=p_label, s_iso=s_iso, e_iso=e_iso, tf=tf, hm=hm, offset=offset,
             style=style, bg_dir=ledger.bg_dir, include_ascii=include_ascii, base_data=ledger.data_dir, config_dir=ledger.config_dir, full_conv_cache=full_conv_cache, ledger=ledger.cost_ledger,
+            conv_cache=conv_cache, live_sess_map=live_sess_map,
             recent_ctx={"conv_cache": conv_cache, "full_live_cids": full_live_cids, "parent_model_map": parent_model_map, "main_mk": main_mk, "main_switch_date": main_switch_date, "agent_target_map": agent_target_map, "brain_dir": ledger.brain_dir, "project_id": project_id, "persist_history": False, "persist_errors": False, "ram_events_cache": ledger.error_events_cache, "pre_statted": pre_statted, "allow_stale_sidecars": allow_stale_sidecars, "wire_telemetry": _wire_telemetry_fast(ledger.bg_dir, ledger.data_dir, allow_stale=allow_stale_sidecars), "code_health": _call_supported(ch_fn, bg_dir=ledger.bg_dir, max_stale_s=300.0, allow_stale=allow_stale_sidecars), "project_scope_fn": lambda *a, **kw: _call_supported(build_project_scope_payload, *a, **{"bg_dir": ledger.bg_dir, "brain_dir": ledger.brain_dir, **kw})},
         )
         if bool(ledger.error_events_cache.get("dirty")) or {k: (v.get("mtime"), v.get("size")) for k, v in err_convs.items() if isinstance(v, dict)} != prev_err_sig:
