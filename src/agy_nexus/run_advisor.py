@@ -421,8 +421,10 @@ def attach_checkin_advice(
     try:
         from agy_nexus import config as cfg
         from agy_nexus.handoff_queue import list_handoff_tickets
-        listing = list_handoff_tickets(cfg.AGY_BG_DIR, workspace=workspace, status_filter="STAGED", limit=5)
-        staged = [t for t in (listing.get("tickets") or []) if isinstance(t, dict)]
+        from agy_nexus.run_advisor_scope import filter_launchable_tickets
+
+        listing = list_handoff_tickets(cfg.AGY_BG_DIR, workspace=workspace, status_filter="ALL", include_superseded=True, limit=200)
+        staged = filter_launchable_tickets(listing.get("tickets"), brain_dir=cfg.AGY_BRAIN_DIR)
         ticket = staged[0] if staged else {}
     except Exception:
         ticket = {}

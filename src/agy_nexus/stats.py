@@ -271,7 +271,7 @@ def build_nexus_stats_bundle(
     full_live_cids = set(full_conv_cache.keys())
 
     from agy_nexus.session_tree import build_project_session_tree
-    tree_bundle = build_project_session_tree(active_only=False, limit=180, bg_dir=bg_dir)
+    tree_bundle = build_project_session_tree(active_only=False, limit=180, bg_dir=bg_dir, brain_dir=brain_dir)
     live_sess_map = {str(s["conversation_id"]): s for tp in (tree_bundle.get("projects") or []) for s in (tp.get("sessions") or []) if s.get("conversation_id")}
     conv_cache, db_convs, fleet_idx, target_pid = full_conv_cache, full_db_convs, None, ""
     if (project_id or "").strip():
@@ -422,9 +422,11 @@ def _assemble_stats_output(
         fleet_billing_ctx = {k: fleet_idx.get(k) or {} for k in ("proj_retail_micros", "proj_steps", "proj_meta", "color_slots")}
     enrich_bundle_with_recent_windows(bundle, conv_cache=eff_conv_cache, db_convs=db_convs, ledger=ledger, full_live_cids=rc.get("full_live_cids") or set((full_conv_cache or {}).keys()), tree_bundle=tree_bundle, projects_map=projects_map, now_loc=now_loc, tf=tf, offset=offset, target_pid=target_pid, parent_model_map=rc.get("parent_model_map") or {}, main_mk=str(rc.get("main_mk") or "hydrogen"), main_switch_date=str(rc.get("main_switch_date") or ""), agent_target_map=rc.get("agent_target_map") or {}, bg_dir=eff_bg)
     attach_error_summary(bundle, brain_dir=eff_brain, db_convs=db_convs, quota_info=quota_info, bg_dir=eff_bg, start_d=start_d, end_d=end_d, now_loc=now_loc, conv_cache=eff_conv_cache, persist=bool(rc.get("persist_errors", True)), ram_events_cache=rc.get("ram_events_cache"), pre_statted=rc.get("pre_statted"), **err_scope_kw)
-    attach_budget_and_advisor_views(bundle, quota_info=quota_info, bg_dir=bg_dir, data_dir=base_data, persist_history=persist_hist)
-    attach_project_billing(bundle, start_d=start_d, end_d=end_d, now_ep=now_loc.timestamp(), root_sess_stats=agg.get("root_sess_stats"), model_tok_splits=agg.get("model_tok_splits"), model_cache_savings=agg.get("model_cache_savings"), fleet_billing_ctx=fleet_billing_ctx, bg_dir=eff_bg)
     eff_pid = str(target_pid or str(rc.get("project_id") or "").strip())
+    ps_obj = bundle.get("project_scope") if isinstance(bundle.get("project_scope"), dict) else {}
+    eff_pname = str(ps_obj.get("project_name") or (((fleet_idx or {}).get("proj_meta") or {}).get(eff_pid) or {}).get("project_name") or ((projects_map or {}).get(eff_pid) or {}).get("name") or "").strip() if eff_pid else ""
+    attach_budget_and_advisor_views(bundle, quota_info=quota_info, bg_dir=eff_bg, data_dir=base_data, persist_history=persist_hist, project_id=eff_pid, project_name=eff_pname, brain_dir=eff_brain)
+    attach_project_billing(bundle, start_d=start_d, end_d=end_d, now_ep=now_loc.timestamp(), root_sess_stats=agg.get("root_sess_stats"), model_tok_splits=agg.get("model_tok_splits"), model_cache_savings=agg.get("model_cache_savings"), fleet_billing_ctx=fleet_billing_ctx, bg_dir=eff_bg)
     eff_dig_cc = conv_cache if conv_cache is not None else (rc["conv_cache"] if "conv_cache" in rc else full_conv_cache)
     bundle["api_digest"] = _build_api_digest_summary(
         bundle, bg_dir=bg_dir, base_data=base_data, eff_pid=eff_pid, p_key=pk, start_d=start_d, end_d=end_d,

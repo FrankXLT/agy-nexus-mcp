@@ -103,9 +103,12 @@
     const sessRec = String(rawRec.session_recommendation || "Open a New IDE Chat");
     const wtRec = String(rawRec.worktree_recommendation || "Keep Worktree OFF");
     const branch = String(rawRec.branch || "develop").replace(/`/g, "").trim() || "develop";
-    const handoffId = String(rawRec.handoff_id || "<handoff_id>");
-    const pastePrompt = String(rawRec.paste_prompt || `Run handoff ${handoffId}`);
-    const pathLabel = String(rawRec.path_label || (ideMode === "Fast" ? "Staged Locally" : "Staged IDE Build"));
+    const scopePid = String(b?.scope?.project_id || b?.project_id || "").trim();
+    const scopePname = String(b?.scope?.project_name || b?.project_name || "").trim();
+    const rawHid = String(rawRec.handoff_id || "").trim();
+    const handoffId = rawHid && rawHid !== "<handoff_id>" ? rawHid : "";
+    const pastePrompt = handoffId ? String(rawRec.paste_prompt || `Run handoff ${handoffId}`) : (scopePname ? `Continue ${scopePname} in a New IDE Chat` : "Open a New IDE Chat");
+    const pathLabel = handoffId ? String(rawRec.path_label || (ideMode === "Fast" ? "Staged Locally" : "Staged IDE Build")) : (scopePname ? "Project New IDE Session" : "General New IDE Session");
     const apiBudgetOk = Boolean(rawRec.api_budget_ok ?? (b?.gemini_api_budget?.state === "OK"));
     const bgApiEligible = Boolean(rawRec.background_api_run_eligible);
     const setup = {
@@ -114,19 +117,14 @@
       handoff_id: handoffId, paste_prompt: pastePrompt, session_recommendation: sessRec,
       worktree_recommendation: wtRec, branch, gemini_weekly_remaining_pct: gRem, partner_weekly_remaining_pct: pRem,
       api_budget_ok: apiBudgetOk, background_api_run_eligible: bgApiEligible,
+      ...(scopePname ? { project_id: scopePid, project_name: scopePname } : {}),
     };
     const fmtPct = (v) => (v != null && Number.isFinite(Number(v)) ? `${Math.round(Number(v))}%` : "n/a");
     const qParts = [`Google ${fmtPct(gRem)} wk`, `Partner ${fmtPct(pRem)} wk`];
-    if (bgApiEligible) qParts.push("Bg API Eligible");
-    else if (apiBudgetOk) qParts.push("API Budget OK");
+    if (bgApiEligible) qParts.push("Bg API Eligible"); else if (apiBudgetOk) qParts.push("API Budget OK");
     if (pathLabel) qParts.push(pathLabel);
-    const card = [
-      `**Session & Branch:** ${sessRec} · ${wtRec} · \`${branch}\``,
-      `**Model & Mode:** ${model} · ${ideMode} · ${surgeonRole}`,
-      `**Quota Pools:** ${qParts.join(" · ")}`,
-      `**Prompt:** \`${pastePrompt}\``,
-    ].join("\n");
-    return { recommended_setup: setup, launch_card: card };
+    const lines = [...(scopePname ? [`**Project:** ${scopePname}`] : []), `**Session & Branch:** ${sessRec} · ${wtRec} · \`${branch}\``, `**Model & Mode:** ${model} · ${ideMode} · ${surgeonRole}`, `**Quota Pools:** ${qParts.join(" · ")}`, `**Prompt:** \`${pastePrompt}\``];
+    return { scope_mode: scopePid ? "project" : "home", recommended_setup: setup, launch_card: lines.join("\n"), ...(Array.isArray(rawRa.launch_candidates) ? { launch_candidates: rawRa.launch_candidates } : {}) };
   }
 
   function resolveTierId(raw) {

@@ -122,7 +122,7 @@
       wrap.append(makeEl("span", { class: "v9-usd-prefix", "aria-hidden": "true" }, "$"), makeEl("input", attrs));
       lbl.append(makeEl("span", null, lblText), wrap); return lbl;
     };
-    const grid = makeEl("div", { class: "v9-settings-budget-grid" }), actions = makeEl("div", { class: "v9-budget-actions v9-override-actions" });
+    const grid = makeEl("div", { class: "v9-settings-budget-grid" }), actions = makeEl("div", { class: "v9-settings-budget-actions v9-override-actions" });
     grid.append(mkField("v9SettingsCreditsUsdInput", "creditsPurchasedUsd", "Credits Purchased This Month (USD)"), mkField("v9SettingsPlanCostUsdInput", "effectivePlanCostUsd", "Effective Monthly Plan Cost (USD)", "Auto (tier fee)"));
     actions.appendChild(makeEl("button", { type: "button", id: "v9SettingsBillingResetBtn", class: "v9-nav-btn" }, "Reset Overrides"));
     mount.append(makeEl("h3", { class: "v9-settings-label" }, "Monthly Plan & Credits Override (USD)"), grid, makeEl("p", { id: "v9SettingsBillingHint", class: "v9-settings-hint" }, "USD ($) only. Adds purchased credits and optionally overrides the monthly tier fee."), actions);
@@ -141,16 +141,16 @@
     const sel = makeEl("select", { id: "v9SettingsDigestCadenceSelect", class: "v9-select", name: "digestCadence" });
     DIGEST_CADENCES.forEach(([val, lbl]) => { const o = makeEl("option", { value: String(val) }, lbl); o.value = String(val); sel.appendChild(o); });
     sel.value = "12"; row.append(meta, sel);
-    mount.append(makeEl("h3", { class: "v9-settings-label" }, "Background API Insights"), row, makeEl("p", { id: "v9SettingsDigestHint", class: "v9-settings-hint" }, "Evaluates new activity automatically in the background and skips at $0.00 when idle."));
+    mount.append(makeEl("h3", { class: "v9-settings-label" }, "Background API Insights"), row, makeEl("p", { id: "v9SettingsDigestHint", class: "v9-settings-hint hidden" }, ""));
     return mount;
   }
 
   const DIGEST_STATUS_MSGS = {
-    ok: (w, m) => `Last ${m} API Insights check ran${w}. Skips at $0.00 when idle.`,
+    ok: (w, m) => `Last ${m} check ran${w}.`,
     skipped_idle: (w, m) => `Last checked${w}: no new activity ($0.00 spent; ${m}).`,
-    skipped_no_key: (w, m) => `Last checked${w}: Gemini API key not set ($0.00 spent; ${m}).`,
-    skipped_budget: (w, m) => `Last checked${w}: budget cap reached ($0.00 spent; ${m}).`,
-    error: (w, m) => `Last checked${w}: API Insights check failed ($0.00 spent; ${m}).`,
+    skipped_no_key: (w, m) => `Last checked${w}: Gemini API key not set (${m}).`,
+    skipped_budget: (w, m) => `Last checked${w}: budget cap reached (${m}).`,
+    error: (w, m) => `Last checked${w}: API Insights check failed (${m}).`,
   };
 
   function formatDigestHint(digest) {
@@ -158,8 +158,8 @@
     const ts = d && (d.last_checked_at || d.last_evaluated_at || d.evaluated_at);
     const clk = ts && typeof V9.fmtClock === "function" ? String(V9.fmtClock(ts) || "") : "";
     const when = clk ? ` at ${clk}` : "", cad = normalizeDigestCadence(d ? d.cadence_hours : 12), fn = DIGEST_STATUS_MSGS[String(d?.last_status || "never")];
-    if (cad === 0) return "Paused (Off). Automatic API Insights evaluation is off ($0.00 spent).";
-    return fn ? fn(when, model) : `Evaluates new activity automatically in the background and skips at $0.00 when idle (${model}${clk ? `; last checked ${clk}` : ""}).`;
+    if (cad === 0) return "Paused (Off). Background API Insights disabled.";
+    return fn ? fn(when, model) : (clk ? `${model} \u00b7 last checked ${clk}.` : "");
   }
 
   function applyDigestSummary(summary) {
@@ -169,7 +169,7 @@
     st.apiDigest = merged;
     const sel = getEl("v9SettingsDigestCadenceSelect"), hint = getEl("v9SettingsDigestHint");
     if (sel) sel.value = String(cad);
-    if (hint) hint.textContent = formatDigestHint(merged);
+    if (hint) { const txt = formatDigestHint(merged); hint.textContent = txt; hint.classList?.toggle?.("hidden", !txt); }
     return merged;
   }
 
@@ -389,14 +389,14 @@
       const res = await V9.apiFetch("/web/api/digest", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ cadence_hours: nextHours }) });
       if (!res || res.locked || res.error) {
         if (sel) sel.value = String(prevHours);
-        if (hint) hint.textContent = res?.locked ? lockMsg : String(res?.error || "Could not update API Insights cadence.");
+        if (hint) { hint.textContent = res?.locked ? lockMsg : String(res?.error || "Could not update API Insights cadence."); hint.classList?.remove?.("hidden"); }
         return res || null;
       }
       const next = applyDigestSummary(Object.assign({}, prev || {}, res));
       dispatchEvt("v9-digest-changed", { digest: next }); V9.showToast?.("Updated API Insights cadence"); return next;
     } catch (err) {
       if (sel) sel.value = String(prevHours);
-      if (hint) hint.textContent = (err && (err.status === 401 || /locked/i.test(err.message || ""))) ? lockMsg : ((err && err.message) || "Failed to update API Insights cadence.");
+      if (hint) { hint.textContent = (err && (err.status === 401 || /locked/i.test(err.message || ""))) ? lockMsg : ((err && err.message) || "Failed to update API Insights cadence."); hint.classList?.remove?.("hidden"); }
       return null;
     } finally { savingDigest = false; if (sel) sel.disabled = false; }
   }

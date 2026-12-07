@@ -183,7 +183,7 @@
 
   function buildUseInIdeModel(source, isBoot) {
     const doc = source && typeof source === "object" ? source : {}, ra = doc.run_advisor && typeof doc.run_advisor === "object" ? doc.run_advisor : null;
-    const rec = ra && ra.recommended_setup && typeof ra.recommended_setup === "object" ? ra.recommended_setup : null;
+    const rec = ra && ra.recommended_setup && typeof ra.recommended_setup === "object" ? ra.recommended_setup : null, scopeObj = doc.scope && typeof doc.scope === "object" ? doc.scope : {};
     const qp = doc.quota_and_pools && typeof doc.quota_and_pools === "object" ? doc.quota_and_pools : {}, qs = doc.quota_summary && typeof doc.quota_summary === "object" ? doc.quota_summary : {};
     const mainObj = isBoot ? (doc.active_model || qs.active_mainchat_model) : qp.active_mainchat_model, recModel = rec && rec.model ? cleanLaunchStr(rec.model) : "";
     let modelName = "Gemini 4 Carbon";
@@ -199,12 +199,14 @@
     } else if (resolvePoolKeyFromToken(mainObj) === "claude") { poolKey = "partner"; poolLabel = "Partner IDE Pool"; }
     const parsed = {};
     String((ra && ra.launch_card) || (rec && rec.launch_card) || "").split(/\r?\n/).forEach((line) => {
-      const m = cleanLaunchStr(line).match(/^(Session\s*&\s*Branch|Model\s*&\s*Mode|Quota\s*Pools|Prompt)\s*:\s*(.+)$/i);
+      const m = cleanLaunchStr(line).match(/^(Project|Session\s*&\s*Branch|Model\s*&\s*Mode|Quota\s*Pools|Prompt)\s*:\s*(.+)$/i);
       if (!m) return;
       const k = m[1].toLowerCase().replace(/\s+/g, "");
-      if (k.startsWith("session")) parsed.sessionBranch = m[2].trim(); else if (k.startsWith("model")) parsed.modelMode = m[2].trim();
-      else if (k.startsWith("quota")) parsed.quotaPools = m[2].trim(); else if (k === "prompt") parsed.prompt = m[2].trim();
+      if (k === "project") parsed.project = m[2].trim(); else if (k.startsWith("session")) parsed.sessionBranch = m[2].trim();
+      else if (k.startsWith("model")) parsed.modelMode = m[2].trim(); else if (k.startsWith("quota")) parsed.quotaPools = m[2].trim(); else if (k === "prompt") parsed.prompt = m[2].trim();
     });
+    const projectId = cleanLaunchStr(scopeObj.project_id || rec?.project_id || doc.project_id), projectName = cleanLaunchStr(scopeObj.project_name || rec?.project_name || doc.project_name || parsed.project);
+    const scopeMode = cleanLaunchStr(ra?.scope_mode || (projectId ? "project" : "home")).toLowerCase() === "project" ? "project" : "home", launchCandidates = Array.isArray(ra?.launch_candidates) ? ra.launch_candidates : [];
     const ideMode = cleanLaunchStr(rec && rec.ide_mode) || "Plan", role = cleanLaunchStr(rec && (rec.surgeon_role || rec.agent_role));
     const pools = qp.pools && typeof qp.pools === "object" ? qp.pools : {}, gPool = pools.google || {}, pPool = pools.claude || {};
     const gWk = numOrNull(rec?.gemini_weekly_remaining_pct) ?? resolveActualRemainingPct(gPool.bucket_weekly) ?? numOrNull(qs.google_weekly_remaining_pct);
@@ -214,11 +216,12 @@
     if (rec?.path_label) qParts.push(cleanLaunchStr(rec.path_label));
     const sessionBranch = parsed.sessionBranch || `${cleanLaunchStr(rec?.session_recommendation) || "Open a New IDE Chat"} · ${cleanLaunchStr(rec?.worktree_recommendation) || "Keep Worktree OFF"} · ${cleanLaunchStr(rec?.branch || doc.branch) || "develop"}`;
     const modelMode = parsed.modelMode || [modelName, ideMode, role].filter(Boolean).join(" · "), quotaPools = parsed.quotaPools || qParts.join(" · "), handoffId = cleanLaunchStr(rec?.handoff_id);
-    const prompt = parsed.prompt || cleanLaunchStr(rec?.paste_prompt || ra?.paste_prompt) || (handoffId ? `Run handoff ${handoffId}` : `Use ${modelName} (${ideMode}) on ${poolLabel}`);
-    const launchLines = [{ label: "Session & Branch", value: sessionBranch }, { label: "Model & Mode", value: modelMode }, { label: "Quota Pools", value: quotaPools }, { label: "Prompt", value: prompt }];
+    const neutralPrompt = projectName && scopeMode === "project" ? `Continue ${projectName} in a New IDE Chat` : "Open a New IDE Chat";
+    const prompt = parsed.prompt || cleanLaunchStr(rec?.paste_prompt || ra?.paste_prompt) || (handoffId && scopeMode !== "home" ? `Run handoff ${handoffId}` : neutralPrompt);
+    const launchLines = [...(projectName ? [{ label: "Project", value: projectName }] : []), { label: "Session & Branch", value: sessionBranch }, { label: "Model & Mode", value: modelMode }, { label: "Quota Pools", value: quotaPools }, { label: "Prompt", value: prompt }];
     const launchCard = launchLines.map((ln) => `${ln.label}: ${ln.value}`).join("\n"), cat429 = (Array.isArray(doc.error_summary?.by_category) ? doc.error_summary.by_category : []).find((c) => c && c.key === "rate_limit_429");
     const count429 = Math.max(0, Number(cat429?.count ?? ((gPool.total_429_count || 0) + (pPool.total_429_count || 0))) || 0);
-    return { modelName, poolKey, poolLabel, ideMode, prompt, launchLines, launchCard, pillLabel: "Launch Card", count429, state: "nominal" };
+    return { modelName, poolKey, poolLabel, ideMode, handoffId, projectId, projectName, scopeMode, launchCandidates, prompt, launchLines, launchCard, pillLabel: "Launch Card", count429, state: "nominal" };
   }
   function computeCachedPct(k) {
     if (!k || typeof k !== "object") return null;
@@ -300,7 +303,13 @@
     return (grid && typeof grid.querySelector === "function" && grid.querySelector(sel)) || (doc && typeof doc.getElementById === "function" && doc.getElementById(id)) || null;
   }
   const bindOnceEl = (el, fn) => { if (!el?.addEventListener || boundIdeEls?.has(el)) return; boundIdeEls?.add(el); el.addEventListener("click", fn); };
-  const copyLaunchValue = (kind) => { const txt = kind === "prompt" ? lastLaunchPrompt : lastLaunchCardText; if (txt && typeof V9.copyText === "function") V9.copyText(txt, kind === "prompt" ? "Prompt copied" : "Launch card copied"); };
+  const copyTimers = typeof WeakMap !== "undefined" ? new WeakMap() : null;
+  const flashBtnCopied = (btn, origText) => {
+    if (!btn) return; const prev = copyTimers?.get(btn); if (prev) clearTimeout(prev);
+    btn.classList?.add("is-copied"); btn.textContent = "Copied";
+    if (typeof setTimeout === "function") { const tid = setTimeout(() => { btn.classList?.remove("is-copied"); btn.textContent = origText; copyTimers?.delete(btn); }, 1800); if (tid?.unref) tid.unref(); copyTimers?.set(btn, tid); }
+  };
+  const copyLaunchValue = (kind, btn) => { const txt = kind === "prompt" ? lastLaunchPrompt : lastLaunchCardText; if (txt && typeof V9.copyText === "function") V9.copyText(txt, kind === "prompt" ? "Prompt copied" : "Launch card copied"); if (btn) flashBtnCopied(btn, kind === "prompt" ? "Copy Prompt" : "Copy Launch Card"); };
   const buildIdeLinesHtml = (ide) => (Array.isArray(ide.launchLines) ? ide.launchLines : []).map((ln) => `<div class="v9-ide-pop-line"><span class="v9-ide-pop-k">${V9.escHtml(ln.label)}</span><span class="v9-ide-pop-v${ln.label === "Prompt" ? " is-prompt" : ""}">${V9.escHtml(ln.value)}</span></div>`).join("");
 
   function setIdePopoverOpen(open, restoreFocus, gridRef) {
@@ -312,19 +321,14 @@
   }
 
   function bindUseInIdeEvents(grid) {
-    lastIdeGrid = grid;
-    const doc = typeof document !== "undefined" ? document : null;
+    lastIdeGrid = grid; const doc = typeof document !== "undefined" ? document : null;
     bindOnceEl(findIdeEl(grid, "#v9UseInIdeBtn", "v9UseInIdeBtn"), (e) => { e?.stopPropagation?.(); setIdePopoverOpen(!idePopoverOpen, false, grid); });
     bindOnceEl(findIdeEl(grid, "#v9UseInIdeCloseBtn", "v9UseInIdeCloseBtn"), (e) => { e?.stopPropagation?.(); setIdePopoverOpen(false, true, grid); });
-    bindOnceEl(findIdeEl(grid, "#v9UseInIdeCopyPromptBtn", "v9UseInIdeCopyPromptBtn"), (e) => { e?.stopPropagation?.(); copyLaunchValue("prompt"); });
-    bindOnceEl(findIdeEl(grid, "#v9UseInIdeCopyBtn", "v9UseInIdeCopyBtn"), (e) => { e?.stopPropagation?.(); copyLaunchValue("card"); });
+    bindOnceEl(findIdeEl(grid, "#v9UseInIdeCopyPromptBtn", "v9UseInIdeCopyPromptBtn"), (e) => { e?.stopPropagation?.(); copyLaunchValue("prompt", e?.currentTarget); });
+    bindOnceEl(findIdeEl(grid, "#v9UseInIdeCopyBtn", "v9UseInIdeCopyBtn"), (e) => { e?.stopPropagation?.(); copyLaunchValue("card", e?.currentTarget); });
     if (!ideOutsideBound && doc?.addEventListener) {
       ideOutsideBound = true;
-      doc.addEventListener("click", (e) => {
-        if (!idePopoverOpen) return;
-        const card = findIdeEl(lastIdeGrid, '[data-tile="use_in_ide"]', "v9UseInIdeCard"), pop = findIdeEl(lastIdeGrid, "#v9UseInIdePopover", "v9UseInIdePopover"), btn = findIdeEl(lastIdeGrid, "#v9UseInIdeBtn", "v9UseInIdeBtn"), tgt = e?.target;
-        if (!Boolean(tgt && (card?.contains?.(tgt) || pop?.contains?.(tgt) || tgt === btn))) setIdePopoverOpen(false, false, lastIdeGrid);
-      });
+      doc.addEventListener("click", (e) => { if (!idePopoverOpen) return; const card = findIdeEl(lastIdeGrid, '[data-tile="use_in_ide"]', "v9UseInIdeCard"), pop = findIdeEl(lastIdeGrid, "#v9UseInIdePopover", "v9UseInIdePopover"), btn = findIdeEl(lastIdeGrid, "#v9UseInIdeBtn", "v9UseInIdeBtn"), tgt = e?.target; if (!Boolean(tgt && (card?.contains?.(tgt) || pop?.contains?.(tgt) || tgt === btn))) setIdePopoverOpen(false, false, lastIdeGrid); });
       doc.addEventListener("keydown", (e) => { if (e?.key === "Escape" && idePopoverOpen && !doc.querySelector?.("dialog[open]")) setIdePopoverOpen(false, true, lastIdeGrid); });
     }
   }
@@ -332,30 +336,17 @@
   function renderLaunchCardDialog(ide, dlgRef) {
     const doc = typeof document !== "undefined" ? document : null, dlg = dlgRef || doc?.getElementById?.("v9LaunchCardDialog");
     if (!dlg) return false;
+    bindOnceEl(doc?.getElementById?.("v9LaunchCardCloseBtn") || dlg.querySelector?.("#v9LaunchCardCloseBtn"), (e) => { e?.stopPropagation?.(); if (typeof dlg.close === "function" && dlg.open) dlg.close(); else { dlg.open = false; dlg.removeAttribute?.("open"); } });
+    const copyCb = (txt, lbl) => { if (txt && typeof V9.copyText === "function") V9.copyText(txt, lbl); };
+    if (typeof V9.LaunchModal?.render === "function") return V9.LaunchModal.render(ide, dlg, { copyText: copyCb, document: doc });
     const body = doc?.getElementById?.("v9LaunchCardBody") || dlg.querySelector?.("#v9LaunchCardBody");
-    const closeBtn = doc?.getElementById?.("v9LaunchCardCloseBtn") || dlg.querySelector?.("#v9LaunchCardCloseBtn");
-    bindOnceEl(closeBtn, (e) => { e?.stopPropagation?.(); if (typeof dlg.close === "function" && dlg.open) dlg.close(); else { dlg.open = false; dlg.removeAttribute?.("open"); } });
-    if (body) {
-      const lines = Array.isArray(ide.launchLines) ? ide.launchLines : [];
-      if (typeof doc?.createElement === "function" && typeof body.appendChild === "function") {
-        if (typeof body.replaceChildren === "function") body.replaceChildren(); else body.innerHTML = "";
-        const wrap = doc.createElement("div"); wrap.className = "v9-ide-pop-lines";
-        lines.forEach((ln) => {
-          const row = doc.createElement("div"), k = doc.createElement("span"), v = doc.createElement("span");
-          row.className = "v9-ide-pop-line"; k.className = "v9-ide-pop-k"; k.textContent = String(ln.label || "");
-          v.className = `v9-ide-pop-v${ln.label === "Prompt" ? " is-prompt" : ""}`; v.textContent = String(ln.value || "");
-          row.appendChild(k); row.appendChild(v); wrap.appendChild(row);
-        });
-        const ftr = doc.createElement("div"), mkBtn = (id, cls, txt, kind) => { const b = doc.createElement("button"); b.type = "button"; b.id = id; b.className = cls; b.textContent = txt; bindOnceEl(b, (e) => { e?.stopPropagation?.(); copyLaunchValue(kind); }); return b; };
-        ftr.className = "v9-ide-pop-ftr";
-        ftr.appendChild(mkBtn("v9LaunchCardCopyPromptBtn", "v9-nav-btn", "Copy Prompt", "prompt"));
-        ftr.appendChild(mkBtn("v9LaunchCardCopyBtn", "v9-ghost-btn v9-ghost-btn-sm", "Copy Launch Card", "card"));
-        body.appendChild(wrap); body.appendChild(ftr);
-      } else {
-        body.innerHTML = `<div class="v9-ide-pop-lines">${buildIdeLinesHtml(ide)}</div><div class="v9-ide-pop-ftr"><button type="button" id="v9LaunchCardCopyPromptBtn" class="v9-nav-btn">Copy Prompt</button><button type="button" id="v9LaunchCardCopyBtn" class="v9-ghost-btn v9-ghost-btn-sm">Copy Launch Card</button></div>`;
-        bindOnceEl(findIdeEl(dlg, "#v9LaunchCardCopyPromptBtn", "v9LaunchCardCopyPromptBtn"), (e) => { e?.stopPropagation?.(); copyLaunchValue("prompt"); });
-        bindOnceEl(findIdeEl(dlg, "#v9LaunchCardCopyBtn", "v9LaunchCardCopyBtn"), (e) => { e?.stopPropagation?.(); copyLaunchValue("card"); });
-      }
+    if (body && typeof doc?.createElement === "function") {
+      if (typeof body.replaceChildren === "function") body.replaceChildren(); else while (body.firstChild) body.removeChild(body.firstChild);
+      const wrap = doc.createElement("div"), ftr = doc.createElement("div"); wrap.className = "v9-ide-pop-lines"; ftr.className = "v9-ide-pop-ftr";
+      (Array.isArray(ide.launchLines) ? ide.launchLines : []).forEach((ln) => { const r = doc.createElement("div"), k = doc.createElement("span"), v = doc.createElement("span"); r.className = "v9-ide-pop-line"; k.className = "v9-ide-pop-k"; k.textContent = String(ln.label || ""); v.className = `v9-ide-pop-v${ln.label === "Prompt" ? " is-prompt" : ""}`; v.textContent = String(ln.value || ""); r.appendChild(k); r.appendChild(v); wrap.appendChild(r); });
+      const mkBtn = (id, cls, txt, kind) => { const b = doc.createElement("button"); b.type = "button"; b.id = id; b.className = cls; b.textContent = txt; bindOnceEl(b, (e) => { e?.stopPropagation?.(); copyLaunchValue(kind, b); }); return b; };
+      ftr.appendChild(mkBtn("v9LaunchCardCopyBtn", "v9-nav-btn", "Copy Launch Card", "card")); ftr.appendChild(mkBtn("v9LaunchCardCopyPromptBtn", "v9-nav-btn v9-btn-primary", "Copy Prompt", "prompt"));
+      body.appendChild(wrap); body.appendChild(ftr);
     }
     return true;
   }
@@ -374,7 +365,7 @@
     lastLaunchCardText = ide.launchCard || ""; lastLaunchPrompt = ide.prompt || "";
     const count429 = Math.max(0, Number(ide.count429 || 0)), foot429 = count429 > 0 ? ` · <span class="v9-kpi-foot-429">429s: ${count429}</span>` : "";
     const tip = `${ide.modelName} · ${ide.poolLabel}`;
-    return `<div id="v9UseInIdeCard" class="va-kpi-gauge-card v9-kpi-card v9-ide-card" data-tile="use_in_ide" data-state="${V9.escHtml(ide.state)}" title="${V9.escHtml(tip)}"><div class="va-kpi-gauge-head"><span class="va-kpi-gauge-label">Use in IDE</span><button type="button" id="v9UseInIdeBtn" class="va-meta-inline v9-mono-num v9-kpi-head-pill v9-ide-launch-btn" aria-haspopup="dialog" aria-expanded="${idePopoverOpen ? "true" : "false"}" aria-controls="v9UseInIdePopover" title="${V9.escHtml(ide.launchCard)}">${V9.escHtml(ide.pillLabel)}</button></div><div class="v9-kpi-val-row"><div class="va-kpi-gauge-val v9-ide-model-val">${V9.escHtml(ide.modelName)}</div></div><div class="va-kpi-gauge-stats v9-kpi-foot"><span><span class="v9-ide-pool-sub" data-pool="${V9.escHtml(ide.poolKey)}">${V9.escHtml(ide.poolLabel)}</span>${foot429}</span></div><div id="v9UseInIdePopover" class="v9-popover v9-ide-popover${idePopoverOpen ? "" : " hidden"}" role="dialog" aria-label="Use in IDE Launch Card" tabindex="-1"><div class="v9-ide-pop-hdr"><span class="v9-pop-label">Launch Card</span><button type="button" id="v9UseInIdeCloseBtn" class="v9-ghost-btn v9-ghost-btn-sm" aria-label="Close Launch Card">Close</button></div><div class="v9-ide-pop-lines">${buildIdeLinesHtml(ide)}</div><div class="v9-ide-pop-ftr"><button type="button" id="v9UseInIdeCopyPromptBtn" class="v9-nav-btn">Copy Prompt</button><button type="button" id="v9UseInIdeCopyBtn" class="v9-ghost-btn v9-ghost-btn-sm">Copy Launch Card</button></div></div></div>`;
+    return `<div id="v9UseInIdeCard" class="va-kpi-gauge-card v9-kpi-card v9-ide-card" data-tile="use_in_ide" data-state="${V9.escHtml(ide.state)}" title="${V9.escHtml(tip)}"><div class="va-kpi-gauge-head"><span class="va-kpi-gauge-label">Use in IDE</span><button type="button" id="v9UseInIdeBtn" class="va-meta-inline v9-mono-num v9-kpi-head-pill v9-ide-launch-btn" aria-haspopup="dialog" aria-expanded="${idePopoverOpen ? "true" : "false"}" aria-controls="v9UseInIdePopover" title="${V9.escHtml(ide.launchCard)}">${V9.escHtml(ide.pillLabel)}</button></div><div class="v9-kpi-val-row"><div class="va-kpi-gauge-val v9-ide-model-val">${V9.escHtml(ide.modelName)}</div></div><div class="va-kpi-gauge-stats v9-kpi-foot"><span><span class="v9-ide-pool-sub" data-pool="${V9.escHtml(ide.poolKey)}">${V9.escHtml(ide.poolLabel)}</span>${foot429}</span></div><div id="v9UseInIdePopover" class="v9-popover v9-ide-popover${idePopoverOpen ? "" : " hidden"}" role="dialog" aria-label="Use in IDE Launch Card" tabindex="-1"><div class="v9-ide-pop-hdr"><span class="v9-pop-label">Launch Card</span><button type="button" id="v9UseInIdeCloseBtn" class="v9-ghost-btn v9-ghost-btn-sm" aria-label="Close Launch Card">Close</button></div><div class="v9-ide-pop-lines">${buildIdeLinesHtml(ide)}</div><div class="v9-ide-pop-ftr"><button type="button" id="v9UseInIdeCopyBtn" class="v9-nav-btn">Copy Launch Card</button><button type="button" id="v9UseInIdeCopyPromptBtn" class="v9-nav-btn v9-btn-primary">Copy Prompt</button></div></div></div>`;
   }
 
   function renderFourTileStrip(grid, summaryModel) {

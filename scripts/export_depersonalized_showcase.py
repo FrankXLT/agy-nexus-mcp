@@ -24,7 +24,7 @@ from agy_nexus.git_remote import PUBLIC_REPOS, sanitize_remote_url
 from agy_nexus.relay_schema import build_demo_relay_snapshot
 from agy_nexus.session_tree import build_project_session_tree, render_ascii_session_tree
 from agy_nexus.stats import build_nexus_stats_bundle
-from showcase_digest_scrub import build_demo_notices, depersonalize_api_digest, depersonalize_error_summary_probes
+from showcase_digest_scrub import build_demo_notices, depersonalize_api_digest, depersonalize_error_summary_probes, depersonalize_run_advisor
 SHOWCASE_SALT = b"agy-nexus-v323-public-showcase"
 _PUBLIC_MCP_SERVERS: frozenset[str] = frozenset({"chrome-devtools", "puppeteer", "searxng", "playwright", "serena", "gitlab", "agy-praxis-mcp", "agy-nexus-mcp", "n8n", "npm", "portainer", "nginx-proxy-manager", "uptime-kuma", "mqtt", "snmp", "firewalla", "netutils", "github", "filesystem", "fetch", "sqlite", "postgres", "memory", "sequential-thinking", "context7", "gemini-api_gemini-api-docs"})
 
@@ -256,13 +256,7 @@ def _depersonalize_wire_telemetry(wt: Any, dp: ShowcaseDepersonalizer) -> Any:
         if isinstance(rc, dict) and isinstance(rc.get("server"), str): rc["server"] = _alias_mcp_server(rc["server"], dp)
     return _scrub_demo_val(wt, dp)
 def _sanitize_demo_run_advisor(raw_ra: Any, dp: ShowcaseDepersonalizer) -> dict[str, Any] | None:
-    if not isinstance(raw_ra, dict): return None
-    out = _scrub_demo_val(copy.deepcopy(raw_ra), dp)
-    for holder in (out, out.get("recommended_setup")):
-        if isinstance(holder, dict):
-            for wk in ("mcp_schema_warning", "schema_warning"): holder.pop(wk, None)
-            if holder.get("handoff_id") and holder["handoff_id"] != "<handoff_id>": holder["handoff_id"] = dp.alias_handoff_id(str(holder["handoff_id"]))
-    return out
+    return depersonalize_run_advisor(raw_ra, dp, _scrub_dyn_ws, _scrub_demo_val)
 def _sanitize_demo_api_digest(raw_ad: Any, dp: ShowcaseDepersonalizer) -> dict[str, Any] | None:
     if not isinstance(raw_ad, dict): return None
     out, aliases = _scrub_demo_val(copy.deepcopy(raw_ad), dp), sorted(dp._mcp_aliases.items(), key=lambda kv: len(kv[0]), reverse=True)

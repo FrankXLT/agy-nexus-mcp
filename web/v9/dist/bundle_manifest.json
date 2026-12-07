@@ -26,12 +26,12 @@
       "web_path": "/web/v9/dist/v9_gallery_tools.cc494492.min.js"
     },
     "v9_studio_css": {
-      "bytes": 351755,
+      "bytes": 366351,
       "ext": "css",
-      "filename": "v9_studio_css.1f73d163.min.css",
-      "hash": "1f73d163",
-      "rel_path": "v9/dist/v9_studio_css.1f73d163.min.css",
-      "sha256": "1f73d163911badf8ce5cdcfb58c81df743cef407ac4974b8d76ac1aaa15afb64",
+      "filename": "v9_studio_css.d20ec367.min.css",
+      "hash": "d20ec367",
+      "rel_path": "v9/dist/v9_studio_css.d20ec367.min.css",
+      "sha256": "d20ec36773ecb3b7eee8e47385f8109e7eea0d930411b05fe15618f4a8d79c78",
       "sources": [
         "web/v9/v9_layers.css",
         "web/v9/vendor/quiet-ui-tokens.css",
@@ -55,15 +55,15 @@
         "web/v9/v9_notifications.css",
         "web/v9/v9_workspace_notes.css"
       ],
-      "web_path": "/web/v9/dist/v9_studio_css.1f73d163.min.css"
+      "web_path": "/web/v9/dist/v9_studio_css.d20ec367.min.css"
     },
     "v9_studio_js": {
-      "bytes": 1104035,
+      "bytes": 1119805,
       "ext": "js",
-      "filename": "v9_studio_js.295ff4f3.min.js",
-      "hash": "295ff4f3",
-      "rel_path": "v9/dist/v9_studio_js.295ff4f3.min.js",
-      "sha256": "295ff4f357c78de0d1bb3f6aa66e2aae99f1b41fb3b59f32f9ead3b7607d6642",
+      "filename": "v9_studio_js.776ad87d.min.js",
+      "hash": "776ad87d",
+      "rel_path": "v9/dist/v9_studio_js.776ad87d.min.js",
+      "sha256": "776ad87dfdea729720389cc7c7e01b40cd7b8f3559df10adaad866ff41495e80",
       "sources": [
         "web/v9/v9_state.js",
         "web/v9/v9_analytics_state.js",
@@ -87,6 +87,7 @@
         "web/v9/v9_charts.js",
         "web/v9/v9_heatmap.js",
         "web/v9/v9_quota_cards.js",
+        "web/v9/v9_launch_modal.js",
         "web/v9/v9_budget_limits.js",
         "web/v9/v9_settings.js",
         "web/v9/v9_about_modal.js",
@@ -111,7 +112,7 @@
         "web/v9/v9_notifications.js",
         "web/v9/v9_app.js"
       ],
-      "web_path": "/web/v9/dist/v9_studio_js.295ff4f3.min.js"
+      "web_path": "/web/v9/dist/v9_studio_js.776ad87d.min.js"
     },
     "v9_vendor": {
       "bytes": 1160500,

@@ -362,49 +362,48 @@ def claim_handoff_for_ide(
 def reconcile_completed_tickets(bg_dir: Path, db_file: Path | None = None, brain_dir: Path | None = None) -> list[str]:
     """Auto-transition claimed IN_WORK/STAGED tickets to COMPLETED once their session finishes running, rolls over, or is retired."""
     import agy_nexus.config as cfg
-    eff_db = db_file if db_file is not None else cfg.AGY_DB_FILE
-    eff_brain = brain_dir if brain_dir is not None else cfg.AGY_BRAIN_DIR
-    completed_ids: list[str] = []
-    completed_tickets: list[dict[str, Any]] = []
-    ts_iso = datetime.now(timezone.utc).isoformat()
+    from agy_nexus.run_advisor_scope import collect_superseded_ids, is_ticket_retired_or_superseded
+    from agy_nexus.workflow_gate import verify_workflow_doc_updated_for_completion
+    eff_db, eff_brain = (db_file if db_file is not None else cfg.AGY_DB_FILE), (brain_dir if brain_dir is not None else cfg.AGY_BRAIN_DIR)
+    completed_ids, completed_tickets, ts_iso = [], [], datetime.now(timezone.utc).isoformat()
+
+    def _complete_ticket(t: dict[str, Any]) -> None:
+        if verify_workflow_doc_updated_for_completion(t).get("ok"):
+            t.update({"status": "COMPLETED", "completed_at": ts_iso, "updated_at": ts_iso})
+            _attach_git_bounds_for_completion(t)
+            completed_ids.append(str(t.get("handoff_id")))
+            completed_tickets.append(_decorate_ticket(t))
+
     try:
         import sqlite3
         con = sqlite3.connect(f"file:{eff_db}?mode=ro", uri=True, timeout=2.0) if eff_db.is_file() else None
         try:
             with _locked_index(bg_dir) as (_, doc):
                 tickets = doc.get("tickets") or []
+                sup_ids = collect_superseded_ids(tickets)
                 newer_claimed = {
                     str(t.get("claimed_by_conversation_id") or ""): str(t.get("handoff_id") or "")
                     for t in tickets if str(t.get("status") or "").upper() in ("IN_WORK", "STAGED") and t.get("claimed_by_conversation_id")
                 }
-                from agy_nexus.workflow_gate import verify_workflow_doc_updated_for_completion
                 for t in tickets:
-                    st_val = str(t.get("status") or "").upper()
+                    st_val, hid = str(t.get("status") or "").upper(), str(t.get("handoff_id") or "")
                     if st_val not in ("IN_WORK", "STAGED"):
                         continue
+                    if is_ticket_retired_or_superseded(t, brain_dir=eff_brain, superseded_ids=sup_ids):
+                        if str(t.get("superseded_by") or "").strip() or (hid and hid in sup_ids):
+                            t.update({"status": "SUPERSEDED", "updated_at": ts_iso})
+                        else:
+                            _complete_ticket(t)
+                        continue
                     cid = str(t.get("claimed_by_conversation_id") or t.get("target_conversation_id") or "").strip()
-                    if not cid:
-                        continue
-                    if (eff_brain / cid / "RETIRED.json").is_file():
-                        if verify_workflow_doc_updated_for_completion(t).get("ok"):
-                            t.update({"status": "COMPLETED", "completed_at": ts_iso, "updated_at": ts_iso})
-                            _attach_git_bounds_for_completion(t)
-                            completed_ids.append(str(t.get("handoff_id")))
-                            completed_tickets.append(_decorate_ticket(t))
-                        continue
-                    if st_val != "IN_WORK" or not con:
+                    if st_val != "IN_WORK" or not con or not cid:
                         continue
                     row = con.execute("SELECT status, not_fully_idle FROM conversation_summaries WHERE conversation_id = ?", (cid,)).fetchone()
                     if row:
-                        raw_st = str(row[0] or "").upper()
-                        is_running = ("RUNNING" in raw_st) or bool(row[1])
+                        is_running = ("RUNNING" in str(row[0] or "").upper()) or bool(row[1])
                         newer_hid = newer_claimed.get(cid)
-                        has_newer = bool(newer_hid and newer_hid != str(t.get("handoff_id")))
-                        if (not is_running or has_newer) and verify_workflow_doc_updated_for_completion(t).get("ok"):
-                            t.update({"status": "COMPLETED", "completed_at": ts_iso, "updated_at": ts_iso})
-                            _attach_git_bounds_for_completion(t)
-                            completed_ids.append(str(t.get("handoff_id")))
-                            completed_tickets.append(_decorate_ticket(t))
+                        if not is_running or bool(newer_hid and newer_hid != hid):
+                            _complete_ticket(t)
         finally:
             if con:
                 con.close()

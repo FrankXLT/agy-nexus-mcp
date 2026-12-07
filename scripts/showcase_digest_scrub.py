@@ -109,6 +109,88 @@ def depersonalize_error_summary_probes(es: Any, dp: Any, scrub_dyn_ws_fn: Any) -
         are["samples"] = [_scrub_probe_sample(s, dp, scrub_dyn_ws_fn) if isinstance(s, dict) else s for s in are["samples"]]
     return out
 
+def _clean_ra_hid(val: Any, dp: Any) -> str:
+    """Return an aliased handoff_id or empty string, never emitting '<handoff_id>'."""
+    raw = str(val or "").strip()
+    return "" if (not raw or raw == "<handoff_id>") else str(dp.alias_handoff_id(raw))
+
+def _scrub_ra_text(text: str, dp: Any, scrub_dyn_ws_fn: Any, scrub_val_fn: Any, replacements: tuple[tuple[str, str], ...] = (), aliased_hid: str = "") -> str:
+    """Scrub run_advisor text/cards by replacing raw identifiers first, then applying dp/dyn/val scrubbers."""
+    s = str(text or "")
+    for raw_s, rep_s in sorted(replacements, key=lambda kv: len(kv[0]), reverse=True):
+        if raw_s and raw_s != "<handoff_id>" and raw_s != rep_s:
+            s = s.replace(raw_s, rep_s)
+    if not aliased_hid:
+        s = s.replace("Run handoff <handoff_id>", "Open a New IDE Chat").replace("<handoff_id>", "")
+    return str(scrub_val_fn(scrub_dyn_ws_fn(dp.scrub_text(s), dp), dp))
+
+def _scrub_ra_holder(holder: dict[str, Any], raw_holder: dict[str, Any] | None, dp: Any, scrub_dyn_ws_fn: Any, scrub_val_fn: Any, *, is_setup: bool = False) -> tuple[str, str, str, str, str]:
+    """Scrub a run_advisor root or recommended_setup dict in place; return (raw_pname, aliased_pname, raw_slug, aliased_slug, aliased_hid)."""
+    for wk in ("mcp_schema_warning", "schema_warning"):
+        holder.pop(wk, None)
+    src = raw_holder if isinstance(raw_holder, dict) else holder
+    raw_pid, raw_slug = str(src.get("project_id") or "").strip(), str(src.get("repo_slug") or "").strip()
+    raw_pname, raw_hid = str(src.get("project_name") or "").strip(), str(src.get("handoff_id") or "").strip()
+    aliased_pid = dp.uuid_alias(raw_pid) if raw_pid else ""
+    aliased_slug = dp.alias_repo(raw_slug) if raw_slug else (dp.alias_repo(raw_pname) if raw_pname else "")
+    aliased_pname = dp.alias_project_name(raw_pid, raw_pname, aliased_slug) if (raw_pname or raw_pid or raw_slug) else ""
+    aliased_hid = _clean_ra_hid(raw_hid, dp)
+    if "project_id" in holder: holder["project_id"] = aliased_pid
+    if "repo_slug" in holder: holder["repo_slug"] = aliased_slug if raw_slug else ""
+    if "project_name" in holder: holder["project_name"] = aliased_pname
+    if "handoff_id" in holder: holder["handoff_id"] = aliased_hid
+    if "wave_label" in holder: holder["wave_label"] = "Wave" if str(src.get("wave_label") or "").strip() else ""
+    if is_setup or "paste_prompt" in holder:
+        if aliased_hid:
+            holder["paste_prompt"] = f"Run handoff {aliased_hid}"
+        elif "paste_prompt" in holder:
+            pp = _scrub_ra_text(str(src.get("paste_prompt") or ""), dp, scrub_dyn_ws_fn, scrub_val_fn, ((raw_pname, aliased_pname), (raw_slug, aliased_slug)), "")
+            holder["paste_prompt"] = pp or "Open a New IDE Chat"
+    return raw_pname, aliased_pname, raw_slug, aliased_slug, aliased_hid
+
+def depersonalize_run_advisor(raw_ra: Any, dp: Any, scrub_dyn_ws_fn: Any, scrub_val_fn: Any) -> dict[str, Any] | None:
+    """Depersonalize run_advisor, recommended_setup, launch_card, and every launch_candidates entry."""
+    if not isinstance(raw_ra, dict): return None
+    out = scrub_val_fn(copy.deepcopy(raw_ra), dp)
+    raw_setup = raw_ra.get("recommended_setup") if isinstance(raw_ra.get("recommended_setup"), dict) else None
+    raw_pname, aliased_pname, raw_slug, aliased_slug, aliased_hid = _scrub_ra_holder(out, raw_ra, dp, scrub_dyn_ws_fn, scrub_val_fn)
+    if isinstance((out_setup := out.get("recommended_setup")), dict):
+        s_rp, s_ap, s_rs, s_as, s_ah = _scrub_ra_holder(out_setup, raw_setup, dp, scrub_dyn_ws_fn, scrub_val_fn, is_setup=True)
+        raw_pname, aliased_pname, raw_slug, aliased_slug, aliased_hid = raw_pname or s_rp, aliased_pname or s_ap, raw_slug or s_rs, aliased_slug or s_as, aliased_hid or s_ah
+    raw_cands = raw_ra.get("launch_candidates") if isinstance(raw_ra.get("launch_candidates"), list) else []
+    top_raw_title = str(raw_cands[0].get("title") or "") if raw_cands and isinstance(raw_cands[0], dict) else ""
+    top_hid = _clean_ra_hid(raw_cands[0].get("handoff_id"), dp) if raw_cands and isinstance(raw_cands[0], dict) else aliased_hid
+    top_alias_title = dp.alias_title(top_raw_title, aliased_slug or "scratch-prototypes", top_hid) if top_raw_title else ""
+    if isinstance(out.get("launch_card"), str):
+        raw_hid_top = str((raw_setup or raw_ra).get("handoff_id") or "")
+        reps = ((raw_hid_top, aliased_hid), (raw_pname, aliased_pname), (raw_slug, aliased_slug), (top_raw_title, top_alias_title))
+        out["launch_card"] = _scrub_ra_text(str(raw_ra.get("launch_card") or out["launch_card"]), dp, scrub_dyn_ws_fn, scrub_val_fn, reps, aliased_hid)
+    if isinstance(out.get("launch_candidates"), list):
+        for idx, cand in enumerate(out["launch_candidates"]):
+            if not isinstance(cand, dict): continue
+            raw_c = raw_cands[idx] if idx < len(raw_cands) and isinstance(raw_cands[idx], dict) else cand
+            for wk in ("mcp_schema_warning", "schema_warning"): cand.pop(wk, None)
+            c_pid, c_slug = str(raw_c.get("project_id") or "").strip(), str(raw_c.get("repo_slug") or "").strip()
+            c_pname, c_hid = str(raw_c.get("project_name") or "").strip(), str(raw_c.get("handoff_id") or "").strip()
+            c_title, c_wave = str(raw_c.get("title") or "").strip(), str(raw_c.get("wave_label") or "").strip()
+            a_pid = dp.uuid_alias(c_pid) if c_pid else ""
+            a_slug = dp.alias_repo(c_slug) if c_slug else (dp.alias_repo(c_pname) if c_pname else "")
+            a_pname = dp.alias_project_name(c_pid, c_pname, a_slug) if (c_pname or c_pid or c_slug) else ""
+            a_hid = _clean_ra_hid(c_hid, dp)
+            a_title = dp.alias_title(c_title, a_slug or "scratch-prototypes", a_hid)
+            cand["project_id"], cand["repo_slug"], cand["project_name"], cand["handoff_id"] = a_pid, a_slug, a_pname, a_hid
+            cand["title"], cand["wave_label"] = a_title, ("Wave" if c_wave else "")
+            if isinstance((c_setup := cand.get("recommended_setup")), dict):
+                for wk in ("mcp_schema_warning", "schema_warning"): c_setup.pop(wk, None)
+                c_setup["project_id"], c_setup["project_name"], c_setup["handoff_id"] = a_pid, a_pname, a_hid
+                c_setup["paste_prompt"] = f"Run handoff {a_hid}" if a_hid else "Open a New IDE Chat"
+                if "wave_label" in c_setup: c_setup["wave_label"] = cand["wave_label"]
+                if "repo_slug" in c_setup: c_setup["repo_slug"] = a_slug
+            if isinstance(cand.get("launch_card"), str):
+                c_reps = ((c_hid, a_hid), (c_pname, a_pname), (c_slug, a_slug), (c_title, a_title))
+                cand["launch_card"] = _scrub_ra_text(str(raw_c.get("launch_card") or cand["launch_card"]), dp, scrub_dyn_ws_fn, scrub_val_fn, c_reps, a_hid)
+    return out
+
 def build_demo_notices(version_str: str = "") -> list[dict[str, Any]]:
     """Return a 1-element depersonalized sample telemetry_refresh notice list."""
     _ = version_str

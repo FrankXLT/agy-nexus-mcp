@@ -30,11 +30,12 @@ def build_digest_generation_schema() -> dict[str, Any]:
     proj_item = {
         "type": "object",
         "properties": {
+            "project_id": {"type": "string"},
             "rework_takeaway": {"type": "string"},
             "error_takeaway": {"type": "string", "nullable": True},
             "mcp_takeaway": {"type": "string"},
         },
-        "required": ["rework_takeaway", "error_takeaway", "mcp_takeaway"],
+        "required": ["project_id", "rework_takeaway", "error_takeaway", "mcp_takeaway"],
     }
     return {
         "type": "object",
@@ -43,7 +44,7 @@ def build_digest_generation_schema() -> dict[str, Any]:
             "error_takeaway": {"type": "string", "nullable": True},
             "mcp_takeaway": {"type": "string"},
             "change_highlight": {"type": "string"},
-            "project_insights": {"type": "object", "additionalProperties": proj_item},
+            "project_insights": {"type": "array", "items": proj_item},
         },
         "required": ["rework_takeaway", "error_takeaway", "mcp_takeaway", "change_highlight", "project_insights"],
     }
@@ -120,7 +121,7 @@ def build_digest_prompt(evidence: dict[str, Any]) -> str:
         "referencing observed module_label files, session_short_id sessions, <80% low_cache_sessions, "
         "active_run_errors vs startup_probes, and 0-call unused_mcps with KB schema tax.\n"
         "- Set error_takeaway to null when active_run_error_count and failed_tool_steps are both 0 (ignore startup_probes noise).\n"
-        "- Populate project_insights keyed by project_id for each project in project_slices.\n"
+        "- Populate project_insights as a JSON array of objects {project_id, rework_takeaway, error_takeaway, mcp_takeaway} for each project in project_slices.\n"
         "- Never include raw local home paths (/home/..., /Users/...) or secrets/tokens.\n"
         "Evidence: " + json.dumps(compact, separators=(",", ":"))
     )
@@ -131,7 +132,7 @@ def build_gemini_generate_payload(evidence: dict[str, Any]) -> dict[str, Any]:
     return {
         "contents": [{"role": "user", "parts": [{"text": build_digest_prompt(evidence)}]}],
         "generationConfig": {
-            "temperature": 0.2, "maxOutputTokens": 2048, "responseMimeType": "application/json",
+            "temperature": 0.2, "maxOutputTokens": 8192, "responseMimeType": "application/json",
             "responseSchema": build_digest_generation_schema(), "thinkingConfig": {"thinkingLevel": "LOW"},
         },
     }
@@ -163,11 +164,15 @@ def normalize_nullable_takeaway(raw: Any, max_chars: int = MAX_TAKEAWAY_CHARS) -
 
 
 def sanitize_project_insights(raw_proj: Any, max_chars: int = MAX_PROJECT_TAKEAWAY_CHARS) -> dict[str, dict[str, str | None]]:
-    """Sanitize up to MAX_PROJECT_INSIGHTS project insight records word-safely."""
+    """Sanitize up to MAX_PROJECT_INSIGHTS project insight records from list or legacy dict input."""
     out: dict[str, dict[str, str | None]] = {}
-    if not isinstance(raw_proj, dict):
+    if isinstance(raw_proj, list):
+        pairs = ((item.get("project_id"), item) for item in raw_proj if isinstance(item, dict))
+    elif isinstance(raw_proj, dict):
+        pairs = raw_proj.items()
+    else:
         return out
-    for raw_pid, item in raw_proj.items():
+    for raw_pid, item in pairs:
         if len(out) >= MAX_PROJECT_INSIGHTS:
             break
         if (pid := scrub_nxl_tokens(str(raw_pid or "")).strip()[:80]) and isinstance(item, dict):

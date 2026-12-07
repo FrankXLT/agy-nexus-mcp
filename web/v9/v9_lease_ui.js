@@ -371,6 +371,37 @@
     return renderLeaseSection(leases, null, formatDuration, handlers);
   }
 
+  function syncDefaultPills(rowEl, attr, val) {
+    if (!rowEl) return;
+    const strVal = String(val);
+    (function walk(node) {
+      Array.from(node?.children || []).forEach((ch) => {
+        const av = ch.getAttribute?.(attr);
+        if (av !== null && av !== undefined) {
+          const on = String(av) === strVal;
+          ch.setAttribute?.("aria-pressed", on ? "true" : "false");
+          ch.classList?.toggle?.("is-active", on);
+        }
+        walk(ch);
+      });
+    })(rowEl);
+  }
+
+  function buildDefaultPillRow(title, sub, attr, optsList, selEl, curVal, onPick) {
+    const meta = appendAll(el("div", "v9-toggle-meta"), [el("span", "v9-toggle-title", title), el("span", "v9-toggle-sub", sub)]);
+    const grp = el("div", "v9-approval-pills", null, { role: "group", "aria-label": title });
+    optsList.forEach(([val, lbl]) => {
+      const sv = String(val), on = sv === String(curVal);
+      grp.appendChild(mkBtn(`v9-approval-pill${on ? " is-active" : ""}`, lbl, () => {
+        if (selEl?.disabled) return;
+        if (selEl) selEl.value = sv;
+        syncDefaultPills(grp, attr, sv);
+        onPick?.();
+      }, { [attr]: sv, "aria-pressed": on ? "true" : "false" }));
+    });
+    return appendAll(el("div", "v9-lease-default-pill-row"), [meta, grp]);
+  }
+
   function populateSelect(idOrEl, values, fmt, currentVal) {
     const sel = typeof idOrEl === "string" ? getEl(idOrEl) : idOrEl;
     if (!sel) return;
@@ -383,7 +414,11 @@
       if (String(val) === strVal) opt.selected = true;
       sel.appendChild(opt);
     });
-    sel.value = list.some((val) => String(val) === strVal) ? strVal : String(list[0] ?? "");
+    const resolved = list.some((val) => String(val) === strVal) ? strVal : String(list[0] ?? "");
+    sel.value = resolved;
+    const row = getEl("v9LeaseDefaultsRow") || sel.parentNode;
+    if (sel.id === "v9LeaseDefaultMaxSelect") syncDefaultPills(row, "data-v9-default-max", resolved);
+    else if (sel.id === "v9LeaseDefaultRevisitSelect") syncDefaultPills(row, "data-v9-default-revisit", resolved);
   }
 
   function syncDefaultControls(meta) {
@@ -409,17 +444,18 @@
       el("h3", "v9-settings-label", "Session Leases"),
       mkBtn("v9-nav-btn v9-btn-danger-outline", "Lock All Leases", () => handlers.lockAllLeases?.(), { id: "v9LockAllLeasesBtn" }),
     ]);
-    const mkSelField = (id, labelTxt) => {
-      const lbl = el("label", "v9-settings-budget-field", labelTxt, { for: id });
-      const sel = el("select", "v9-select", null, { id, "aria-label": labelTxt });
+    const mkHiddenSel = (id, labelTxt) => {
+      const sel = el("select", "v9-select hidden", null, { id, "aria-label": labelTxt, "aria-hidden": "true", tabIndex: -1 });
       sel.addEventListener?.("change", () => handlers.saveDefaults?.());
-      lbl.appendChild(sel);
-      return { lbl, sel };
+      return sel;
     };
-    const maxField = mkSelField("v9LeaseDefaultMaxSelect", "Default Max Lease");
-    const revField = mkSelField("v9LeaseDefaultRevisitSelect", "Default Idle Revisit");
+    const m = normalizeMeta(meta);
+    const maxSel = mkHiddenSel("v9LeaseDefaultMaxSelect", "Default Max Lease");
+    const revSel = mkHiddenSel("v9LeaseDefaultRevisitSelect", "Default Idle Revisit");
     const defaultsRow = appendAll(el("div", "v9-lease-defaults-row", null, { id: "v9LeaseDefaultsRow" }), [
-      maxField.lbl, revField.lbl, el("span", "v9-inline-saved hidden", "", { id: "v9LeaseDefaultsStatus", role: "status", "aria-live": "polite" }),
+      buildDefaultPillRow("Default Max Lease", "Cap for timed approval requests", "data-v9-default-max", LEASE_EDIT_HOURS.map((h) => [h, `${h}h`]), maxSel, m.default_max_hours, () => handlers.saveDefaults?.()),
+      buildDefaultPillRow("Default Idle Revisit", "Idle timeout before re-prompting", "data-v9-default-revisit", LEASE_EDIT_IDLE, revSel, m.default_revisit_seconds, () => handlers.saveDefaults?.()),
+      maxSel, revSel, el("span", "v9-inline-saved hidden", "", { id: "v9LeaseDefaultsStatus", role: "status", "aria-live": "polite" }),
     ]);
     const activeHdr = appendAll(el("div", "v9-pk-lease-hdr", null, { id: "v9ActiveLeasesHdr" }), [
       el("h3", "v9-settings-label", "Active Leases"),
@@ -439,25 +475,16 @@
     const quickGrantRow = appendAll(el("div", "v9-pk-register-row v9-lease-quick-grant", null, { id: "v9LeaseQuickGrantRow" }), [projSel, chatInp, grantBtn]);
     const leaseStatus = el("div", "v9-pk-status hidden", "", { id: "v9LeasesStatus", role: "status", "aria-live": "polite" });
     appendAll(leaseSub, [leaseHdr, defaultsRow, activeHdr, quickGrantRow, leaseStatus, el("div", "v9-pk-list", "", { id: "v9LeasesList" })]);
-    const m = normalizeMeta(meta);
-    populateSelect(maxField.sel, m.allowed_hours, (h) => `${h}h`, m.default_max_hours);
-    populateSelect(revField.sel, m.allowed_revisit_seconds, formatDuration, m.default_revisit_seconds);
+    populateSelect(maxSel, m.allowed_hours, (h) => `${h}h`, m.default_max_hours);
+    populateSelect(revSel, m.allowed_revisit_seconds, formatDuration, m.default_revisit_seconds);
     syncStandingProjectSelect(projects);
     if (mount) mount.appendChild(leaseSub);
     return leaseSub;
   }
 
   const api = {
-    DEFAULT_META,
-    formatDuration,
-    createLeaseCard,
-    tickLeaseCountdowns,
-    renderLeaseSection,
-    renderLeaseList,
-    populateSelect,
-    syncDefaultControls,
-    syncStandingProjectSelect,
-    ensureLeaseSubsection,
+    DEFAULT_META, formatDuration, createLeaseCard, tickLeaseCountdowns, renderLeaseSection,
+    renderLeaseList, populateSelect, syncDefaultControls, syncStandingProjectSelect, ensureLeaseSubsection,
   };
   (root.AgyV9 = root.AgyV9 || root.V9 || {}).LeaseUI = api;
   root.V9 = root.V9 || root.AgyV9;

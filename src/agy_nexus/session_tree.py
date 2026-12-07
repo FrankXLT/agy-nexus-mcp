@@ -15,9 +15,10 @@ from typing import Any
 from agy_nexus import __version__
 import agy_nexus.config as cfg
 from agy_nexus.config import AGY_GITLAB_DIR, AGY_PROJECTS_DIR, SESSION_STATE
-from agy_nexus.handoff_queue import list_handoff_tickets, slugify_token
+from agy_nexus.handoff_queue import list_handoff_tickets, reconcile_completed_tickets, slugify_token
 from agy_nexus.hygiene import TTL_SECONDS
 from agy_nexus.media_discovery import format_relative_age, parse_iso_epoch
+from agy_nexus.run_advisor_scope import collect_superseded_ids, is_ticket_retired_or_superseded
 from agy_nexus.sessions import _list_saved_sessions_internal, _load_projects_map
 from agy_nexus.telemetry_scanner import normalize_workspace_name
 
@@ -100,13 +101,25 @@ def _attach_handoffs_to_groups(
     eff_bg: Path,
     active_only: bool,
     pf_clean: str,
+    eff_brain: Path | None = None,
 ) -> None:
     """Attach STAGED, IN_WORK, and recent SUPERSEDED handoffs onto matching project groups (creating groups for new repos)."""
-    inbox = list_handoff_tickets(eff_bg, include_superseded=True, limit=200)
-    for t in inbox.get("tickets") or []:
+    brain_dir_eff = eff_brain if eff_brain is not None else cfg.AGY_BRAIN_DIR
+    if eff_brain is not None:
+        try:
+            reconcile_completed_tickets(eff_bg, brain_dir=brain_dir_eff)
+        except Exception:
+            pass
+    inbox = list_handoff_tickets(eff_bg, include_superseded=True, auto_reconcile=(eff_brain is None), limit=200)
+    tickets = list(inbox.get("tickets") or [])
+    sup_ids = collect_superseded_ids(tickets)
+    for t in tickets:
         st = str(t.get("status") or "STAGED").upper()
         if st not in ("STAGED", "IN_WORK", "SUPERSEDED", "COMPLETED"):
             continue
+        if st in ("STAGED", "IN_WORK") and is_ticket_retired_or_superseded(t, brain_dir=brain_dir_eff, superseded_ids=sup_ids):
+            is_sup = bool(str(t.get("superseded_by") or "").strip()) or (str(t.get("handoff_id") or "") in sup_ids)
+            st = "SUPERSEDED" if is_sup else "COMPLETED"
         if active_only and st not in ("STAGED", "IN_WORK"):
             continue
         t_pid = str(t.get("project_id") or "").strip()
@@ -165,7 +178,7 @@ def _attach_handoffs_to_groups(
             "handoff_id": str(t.get("handoff_id") or ""), "sequence": int(t.get("sequence") or 0),
             "repo_slug": t_slug, "title": str(t.get("title") or "Gemini Research Handoff"),
             "wave_label": str(t.get("wave_label") or ""),
-            "status": st, "status_label": str(t.get("status_label") or st), "is_unclaimed": bool(st == "STAGED"),
+            "status": st, "status_label": st if st != str(t.get("status") or "").upper() else str(t.get("status_label") or st), "is_unclaimed": bool(st == "STAGED"),
             "workspace_path": t_ws, "target_conversation_id": str(t.get("target_conversation_id") or ""),
             "claimed_by_conversation_id": str(t.get("claimed_by_conversation_id") or ""),
             "rollover_from": str(t.get("rollover_from") or ""),
@@ -218,6 +231,7 @@ def build_project_session_tree(
     project_filter: str = "",
     limit: int = 25,
     bg_dir: Path | None = None,
+    brain_dir: Path | None = None,
 ) -> dict[str, Any]:
     """Build grouped Project -> Chat -> Session ID (+ Staged Handoff) hierarchy with 76-col ASCII tree."""
     eff_bg = bg_dir or cfg.AGY_BG_DIR
@@ -285,7 +299,7 @@ def build_project_session_tree(
             "task_preview": str(s.get("task_preview") or ""),
         })
 
-    _attach_handoffs_to_groups(grouped, projects_map, eff_bg, active_only, pf_clean)
+    _attach_handoffs_to_groups(grouped, projects_map, eff_bg, active_only, pf_clean, eff_brain=brain_dir)
     projects_list = _sort_and_index_tree_groups(grouped)
 
     routing = get_routing_telemetry()

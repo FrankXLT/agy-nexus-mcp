@@ -1,5 +1,5 @@
 /* SPDX-License-Identifier: Apache-2.0 */
-/* AGY-Nexus /web/v9 — WebAuthn Passkeys Gate, Settings & Scoped Leases UI */
+/* AGY-Nexus /web/v9 — WebAuthn Passkeys Gate, Lease Defaults & Scoped Leases UI */
 
 @layer views {
   .v9-passkey-gate-row, #v9PasskeyUnlockRow { display: flex; flex-wrap: wrap; align-items: center; gap: 0.5rem; }
@@ -11,20 +11,24 @@
   }
 
   .v9-passkeys-section, #v9SettingsPasskeysMount {
-    gap: 0.85rem; padding-block-start: 0.45rem; border-block-start: 1px solid var(--border-subtle);
+    display: flex; flex-direction: column; gap: 0.75rem;
+    padding-block-start: 0.45rem; border-block-start: 1px solid var(--border-subtle);
   }
   .v9-pk-subsection { display: flex; flex-direction: column; gap: 0.5rem; min-inline-size: 0; }
+  .v9-pk-subsection + .v9-pk-subsection {
+    padding-block-start: 0.75rem; border-block-start: 1px solid var(--border-subtle);
+  }
   .v9-pk-lease-hdr {
-    display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 0.5rem;
+    display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 0.5rem; min-inline-size: 0;
   }
   .v9-pk-register-row { display: flex; flex-wrap: wrap; align-items: center; gap: 0.5rem; }
   .v9-pk-register-row .v9-input {
     flex: 1 1 200px; min-inline-size: 0; min-block-size: 36px; font-family: var(--font-sans);
   }
-  .v9-pk-register-row .v9-nav-btn { min-block-size: 36px; padding: 0.25rem 0.8rem; }
+  .v9-pk-register-row .v9-nav-btn { min-block-size: 36px; padding: 0.25rem 0.85rem; }
 
   .v9-pk-status {
-    padding: 0.42rem 0.62rem; border: 1px solid var(--border-subtle); border-radius: var(--radius-sm);
+    padding: 0.44rem 0.65rem; border: 1px solid var(--border-subtle); border-radius: var(--radius-sm);
     background: var(--bg-elevated); color: var(--text-secondary);
     font-size: var(--ts-xs); line-height: 1.4; overflow-wrap: anywhere;
   }
@@ -34,41 +38,120 @@
     color: var(--status-danger, var(--v9-alert-brick));
   }
 
-  .v9-pk-list { display: flex; flex-direction: column; gap: 0.45rem; min-inline-size: 0; }
+  /* Security Tab Lease Defaults (2-col Pill Rows & Fallback Select Row) */
+  .v9-lease-default-pill-row {
+    display: flex; align-items: center; justify-content: space-between; gap: 0.5rem 0.85rem;
+    min-block-size: 44px; padding: 0.5rem 0.72rem;
+    border: 1px solid var(--border-subtle); border-radius: var(--radius-sm);
+    background: var(--bg-elevated); min-inline-size: 0;
+  }
+  .v9-lease-default-pill-row .v9-toggle-meta,
+  .v9-lease-default-pill-row .v9-lease-default-meta,
+  .v9-lease-default-pill-row .v9-approval-lbl {
+    display: flex; flex-direction: column; gap: 0.12rem; flex: 1 1 10.5rem; min-inline-size: 0;
+    white-space: normal;
+  }
+  .v9-lease-default-pill-row .v9-approval-pills {
+    display: inline-grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 3px; padding: 3px;
+    border: 1px solid var(--border-subtle); border-radius: var(--radius-sm);
+    background: var(--bg-subtle, var(--bg-surface)); inline-size: min(100%, 168px); max-inline-size: 100%; flex-shrink: 0;
+  }
+  .v9-lease-default-pill-row .v9-approval-pill {
+    display: inline-flex; align-items: center; justify-content: center;
+    min-inline-size: 40px; min-block-size: 32px; padding: 0.2rem 0.42rem;
+    border: 1px solid transparent; border-radius: var(--radius-trough-pill, max(2px, calc(var(--radius-sm) - 2px)));
+    background: transparent; color: var(--text-secondary);
+    font-family: var(--font-mono); font-variant-numeric: var(--font-nums);
+    font-size: var(--ts-xs); font-weight: 600; line-height: 1.25; white-space: nowrap; cursor: pointer;
+    transition: background-color 0.14s ease, color 0.14s ease, border-color 0.14s ease, box-shadow 0.14s ease;
+  }
+  .v9-lease-default-pill-row .v9-approval-pill:hover:not(:disabled) {
+    color: var(--text-primary);
+    background: color-mix(in oklab, var(--bg-surface) 60%, transparent);
+  }
+  .v9-lease-default-pill-row .v9-approval-pill:focus-visible {
+    outline: 2px solid var(--v9-accent-focus, var(--accent-primary)); outline-offset: 1px;
+  }
+  .v9-lease-default-pill-row .v9-approval-pill[aria-pressed="true"],
+  .v9-lease-pill[aria-pressed="true"],
+  .v9-lease-pill.is-active {
+    background: color-mix(in oklab, var(--accent-primary) 12%, var(--bg-surface));
+    color: var(--accent-primary); border-color: var(--accent-primary); font-weight: 700;
+    box-shadow: var(--v9-shadow-card, 0 1px 2px rgba(15, 23, 42, 0.08));
+  }
+  [data-theme="dark"] .v9-lease-default-pill-row .v9-approval-pill[aria-pressed="true"],
+  [data-theme="dark-paper"] .v9-lease-default-pill-row .v9-approval-pill[aria-pressed="true"],
+  [data-theme="dark"] .v9-lease-pill[aria-pressed="true"],
+  [data-theme="dark-paper"] .v9-lease-pill[aria-pressed="true"] {
+    background: color-mix(in oklab, var(--accent-primary) 22%, var(--bg-surface));
+    color: var(--text-primary); border-color: var(--accent-primary); box-shadow: none;
+  }
+
+  #v9LeaseDefaultsRow.v9-lease-defaults-row {
+    display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 0.55rem 0.75rem; align-items: end;
+    padding: 0.54rem 0.72rem;
+  }
+  #v9LeaseDefaultsRow.v9-lease-defaults-row:has(.v9-lease-default-pill-row) {
+    display: flex; flex-direction: column; align-items: stretch; gap: 0.5rem;
+    padding: 0; border: 0; background: transparent;
+  }
+  #v9LeaseDefaultsRow .v9-settings-budget-field { flex: 1 1 0; min-inline-size: 0; }
+  #v9LeaseDefaultsRow .v9-select { inline-size: 100%; min-inline-size: 0; }
+  #v9LeaseDefaultsRow #v9LeaseDefaultsStatus:not(.hidden) { grid-column: 1 / -1; justify-self: start; }
+
+  /* Standing Read-Only Toggle Row Alignment */
+  .v9-passkeys-section .v9-toggle,
+  .v9-passkeys-section .v9-toggle-row,
+  .v9-lease-standing-row {
+    display: flex; flex-direction: row; flex-wrap: nowrap; align-items: center; justify-content: space-between;
+    gap: 0.75rem; min-block-size: 44px; padding: 0.5rem 0.72rem;
+    border: 1px solid var(--border-subtle); border-radius: var(--radius-sm);
+    background: var(--bg-elevated); min-inline-size: 0;
+  }
+
+  /* Passkey, Active Lease & Pending Approval Cards */
+  .v9-pk-list { display: flex; flex-direction: column; gap: 0.5rem; min-inline-size: 0; }
   .v9-pk-empty {
     margin: 0; padding: 0.6rem 0.72rem; border: 1px dashed var(--border-subtle);
     border-radius: var(--radius-sm); background: var(--bg-elevated); color: var(--text-muted); font-size: var(--ts-xs);
   }
-  .v9-pk-item, .v9-lease-item {
+  .v9-pk-item, .v9-lease-item, .v9-pending-approval-card, .v9-lease-approval-card {
     display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between;
-    gap: 0.5rem 0.75rem; padding: 0.56rem 0.72rem; border: 1px solid var(--border-subtle);
-    border-radius: var(--radius-sm); background: var(--bg-elevated); min-inline-size: 0;
+    gap: 0.55rem 0.75rem; padding: 0.62rem 0.75rem; border: 1px solid var(--border-subtle);
+    border-radius: var(--radius-sm); background: var(--bg-elevated);
+    min-inline-size: 0; max-inline-size: 100%; box-sizing: border-box;
   }
-  .v9-lease-item { align-items: flex-start; max-inline-size: 100%; box-sizing: border-box; }
-  .v9-pk-meta { display: flex; flex-direction: column; gap: 0.18rem; min-inline-size: 0; flex: 1 1 200px; }
-  .v9-lease-item .v9-pk-meta { flex: 1 1 170px; }
+  .v9-lease-item { flex-direction: column; align-items: stretch; gap: 0.55rem; }
+  .v9-pk-meta { display: flex; flex-direction: column; gap: 0.22rem; min-inline-size: 0; flex: 1 1 200px; }
+  .v9-lease-item .v9-pk-meta { flex: 0 0 auto; inline-size: 100%; }
   .v9-pk-title { font-size: var(--ts-sm); font-weight: 600; color: var(--text-primary); overflow-wrap: anywhere; }
   .v9-pk-sub {
     font-family: var(--font-mono); font-variant-numeric: var(--font-nums);
-    font-size: var(--ts-xs); color: var(--text-muted); line-height: 1.35; overflow-wrap: anywhere;
+    font-size: var(--ts-xs); color: var(--text-muted); line-height: 1.45; overflow-wrap: anywhere;
   }
-  .v9-pk-badges { display: inline-flex; flex-wrap: wrap; align-items: center; gap: 0.28rem; margin-block-start: 0.1rem; }
+  .v9-lease-countdown {
+    display: inline-block; padding: 0.03rem 0.32rem;
+    border: 1px solid var(--border-hairline); border-radius: var(--radius-xs);
+    background: var(--bg-surface); color: var(--text-primary);
+    font-family: var(--font-mono); font-variant-numeric: var(--font-nums); font-weight: 600;
+  }
+  .v9-pk-badges { display: inline-flex; flex-wrap: wrap; align-items: center; gap: 0.3rem; margin-block-start: 0.1rem; }
   .v9-pk-badge {
-    display: inline-flex; align-items: center; padding: 0.1rem 0.44rem;
+    display: inline-flex; align-items: center; padding: 0.12rem 0.46rem;
     border: 1px solid var(--border-subtle); border-radius: var(--radius-pill, 999px);
     background: var(--bg-surface); color: var(--text-secondary);
     font-family: var(--font-mono); font-variant-numeric: var(--font-nums);
     font-size: var(--ts-xs); font-weight: 600; line-height: 1.25; white-space: nowrap;
   }
   .v9-pk-actions {
-    display: inline-flex; flex-wrap: wrap; align-items: center; justify-content: flex-end; gap: 0.35rem; flex-shrink: 0;
+    display: inline-flex; flex-wrap: wrap; align-items: center; justify-content: flex-end; gap: 0.38rem; flex-shrink: 0;
   }
-  .v9-pk-actions .v9-nav-btn, .v9-pk-lease-hdr .v9-nav-btn { min-block-size: 32px; padding: 0.2rem 0.62rem; }
+  .v9-pk-actions .v9-nav-btn, .v9-pk-lease-hdr .v9-nav-btn { min-block-size: 32px; padding: 0.22rem 0.68rem; }
 
   /* Dual-Lease Tier Summary, Groups & Quick Standing Grant */
   .v9-lease-tier-summary {
     display: inline-flex; flex-wrap: wrap; align-items: center; gap: 0.28rem;
-    padding: 0.12rem 0.5rem; border: 1px solid var(--border-subtle);
+    padding: 0.14rem 0.52rem; border: 1px solid var(--border-subtle);
     border-radius: var(--radius-pill, 999px); background: var(--bg-elevated);
     color: var(--text-muted); font-family: var(--font-mono);
     font-variant-numeric: var(--font-nums); font-size: var(--ts-xs); font-weight: 600;
@@ -76,7 +159,7 @@
   }
   div.v9-lease-tier-summary {
     display: flex; justify-content: space-between; gap: 0.35rem 0.55rem;
-    padding: 0.4rem 0.62rem; border-radius: var(--radius-sm);
+    padding: 0.42rem 0.65rem; border-radius: var(--radius-sm);
     font-family: var(--font-sans); font-weight: 400; line-height: 1.35;
   }
   .v9-lease-tier-summary.hidden,
@@ -94,10 +177,10 @@
   }
 
   .v9-lease-group,
-  .v9-lease-tier-group { display: flex; flex-direction: column; gap: 0.42rem; min-inline-size: 0; }
+  .v9-lease-tier-group { display: flex; flex-direction: column; gap: 0.45rem; min-inline-size: 0; }
   .v9-lease-group:not(.hidden) ~ .v9-lease-group:not(.hidden),
   .v9-lease-tier-group:not(.hidden) ~ .v9-lease-tier-group:not(.hidden) {
-    padding-block-start: 0.58rem;
+    padding-block-start: 0.62rem;
     border-block-start: 1px solid var(--border-hairline, var(--border-subtle));
   }
   .v9-lease-group-hdr,
@@ -113,7 +196,7 @@
   .v9-lease-tier-hdr .v9-lease-tier-badge { text-transform: none; letter-spacing: normal; }
 
   .v9-lease-tier-badge {
-    display: inline-flex; align-items: center; gap: 0.24rem; padding: 0.1rem 0.46rem;
+    display: inline-flex; align-items: center; gap: 0.24rem; padding: 0.12rem 0.48rem;
     border: 1px solid var(--border-subtle); border-radius: var(--radius-pill, 999px);
     background: var(--bg-surface); color: var(--text-secondary);
     font-family: var(--font-mono); font-variant-numeric: var(--font-nums);
@@ -133,7 +216,7 @@
 
   .v9-lease-quick-grant {
     display: flex; flex-wrap: wrap; align-items: flex-end; gap: 0.45rem;
-    padding: 0.48rem 0.62rem; border: 1px solid var(--border-subtle);
+    padding: 0.5rem 0.65rem; border: 1px solid var(--border-subtle);
     border-radius: var(--radius-sm); background: var(--bg-elevated);
     min-inline-size: 0; max-inline-size: 100%; box-sizing: border-box;
   }
@@ -146,17 +229,17 @@
   }
   .v9-lease-quick-grant .v9-input,
   .v9-lease-quick-grant input {
-    flex: 1 1 160px; min-inline-size: 0; max-inline-size: 100%; min-block-size: 36px;
+    flex: 1 1 150px; min-inline-size: 0; max-inline-size: 100%; min-block-size: 36px;
     background: var(--bg-surface); font-family: var(--font-sans); font-size: var(--ts-xs); box-sizing: border-box;
   }
   .v9-lease-quick-grant .v9-nav-btn,
   .v9-lease-quick-grant button {
-    flex: 0 0 auto; min-block-size: 36px; max-inline-size: 100%; padding: 0.25rem 0.75rem; box-sizing: border-box;
+    flex: 0 0 auto; min-block-size: 36px; max-inline-size: 100%; padding: 0.25rem 0.8rem; box-sizing: border-box;
   }
 
   /* Inline Active Lease Controls, Match Code & Segmented Pills */
   .v9-lease-match-code {
-    display: inline-flex; align-items: center; padding: 0.1rem 0.44rem;
+    display: inline-flex; align-items: center; padding: 0.12rem 0.46rem;
     border: 1px solid color-mix(in oklab, var(--accent-primary) 42%, var(--border-subtle));
     border-radius: var(--radius-trough-pill, max(2px, calc(var(--radius-sm, 6px) - 2px)));
     background: color-mix(in oklab, var(--accent-primary) 10%, var(--bg-surface));
@@ -165,47 +248,46 @@
     font-size: var(--ts-xs); font-weight: 700; letter-spacing: 0.06em; line-height: 1.25;
     white-space: nowrap; max-inline-size: 100%;
   }
-  .v9-lease-controls {
-    display: flex; flex-direction: column; align-items: flex-end; gap: 0.34rem;
-    flex: 0 1 auto; min-inline-size: 0; max-inline-size: 100%; box-sizing: border-box;
+  .v9-lease-controls,
+  .v9-pk-actions.v9-lease-controls {
+    display: flex; flex-direction: column; align-items: stretch; justify-content: flex-start; gap: 0.36rem;
+    flex: 0 0 auto; inline-size: 100%; min-inline-size: 0; max-inline-size: 100%; box-sizing: border-box;
+    padding-block-start: 0.48rem; border-block-start: 1px solid var(--border-hairline);
   }
-  .v9-lease-controls .v9-pk-actions { min-inline-size: 0; max-inline-size: 100%; }
-  .v9-lease-controls .v9-nav-btn { min-block-size: 30px; padding: 0.18rem 0.62rem; font-size: var(--ts-xs); }
+  .v9-lease-controls .v9-nav-btn { min-block-size: 32px; padding: 0.2rem 0.68rem; font-size: var(--ts-xs); }
+  .v9-lease-ctrl-row,
   .v9-lease-edit-row {
-    display: flex; flex-wrap: wrap; align-items: center; justify-content: flex-end;
-    gap: 0.28rem 0.45rem; min-inline-size: 0; max-inline-size: 100%;
+    display: flex; flex-wrap: wrap; align-items: center; justify-content: flex-start;
+    gap: 0.32rem 0.5rem; min-inline-size: 0; max-inline-size: 100%;
   }
+  .v9-lease-ctrl-lbl,
   .v9-lease-edit-lbl {
     font-family: var(--font-sans); font-size: var(--ts-xs); font-weight: 600;
-    color: var(--text-muted); min-inline-size: 2.35rem; text-align: end;
-    white-space: nowrap; user-select: none;
+    color: var(--text-muted); min-inline-size: 2.85rem; text-align: start;
+    white-space: nowrap; user-select: none; flex-shrink: 0;
   }
+  .v9-lease-ctrl-actions [data-v9-revoke-lease],
+  .v9-lease-ctrl-actions .v9-btn-danger-outline { margin-inline-start: auto; }
   .v9-lease-pill-group {
     display: inline-flex; flex-wrap: wrap; align-items: center; gap: 2px; padding: 2px;
     border: 1px solid var(--border-subtle); border-radius: var(--radius-sm);
-    background: var(--bg-elevated); min-inline-size: 0; max-inline-size: 100%; box-sizing: border-box;
+    background: var(--bg-subtle, var(--bg-surface)); min-inline-size: 0; max-inline-size: 100%; box-sizing: border-box;
   }
   .v9-lease-pill {
     display: inline-flex; align-items: center; justify-content: center;
-    min-inline-size: 0; min-block-size: 28px; padding: 0.14rem 0.48rem;
+    min-inline-size: 0; min-block-size: 28px; padding: 0.16rem 0.5rem;
     border: 1px solid transparent;
     border-radius: var(--radius-trough-pill, max(2px, calc(var(--radius-sm, 6px) - 2px)));
     background: transparent; color: var(--text-secondary);
     font-family: var(--font-sans); font-variant-numeric: var(--font-nums);
-    font-size: var(--ts-xs); font-weight: 500; line-height: 1.25; white-space: nowrap; cursor: pointer;
+    font-size: var(--ts-xs); font-weight: 600; line-height: 1.25; white-space: nowrap; cursor: pointer;
     transition: background-color 0.14s ease, color 0.14s ease, border-color 0.14s ease, opacity 0.14s ease;
   }
   .v9-lease-pill:hover:not(:disabled) {
     color: var(--text-primary);
     background: color-mix(in oklab, var(--bg-surface) 60%, transparent);
   }
-  .v9-lease-pill:focus-visible {
-    outline: 2px solid var(--v9-accent-focus, var(--accent-primary)); outline-offset: 1px;
-  }
-  .v9-lease-pill[aria-pressed="true"] {
-    background: var(--bg-surface); color: var(--text-primary);
-    border-color: var(--accent-primary); font-weight: 600;
-  }
+  .v9-lease-pill:focus-visible { outline: 2px solid var(--v9-accent-focus, var(--accent-primary)); outline-offset: 1px; }
   .v9-lease-pill:disabled { opacity: 0.42; cursor: not-allowed; }
   .v9-lease-pill[aria-busy="true"] { opacity: 0.68; cursor: progress; border-style: dashed; }
 
@@ -225,19 +307,18 @@
   }
 
   @media (pointer: coarse) {
-    .v9-lease-pill { min-block-size: 36px; padding: 0.2rem 0.58rem; }
+    .v9-lease-pill { min-block-size: 36px; padding: 0.2rem 0.56rem; }
+    .v9-lease-default-pill-row .v9-approval-pill { min-block-size: 40px; }
   }
 
-  @media (max-width: 639px) {
+  @media (max-width: 640px) {
     .v9-passkey-unlock-btn, .v9-passkey-cta, .v9-pk-register-row .v9-input, .v9-pk-register-row .v9-nav-btn,
-    .v9-pk-actions .v9-nav-btn, .v9-lease-controls .v9-nav-btn, .v9-pk-lease-hdr .v9-nav-btn { min-block-size: 44px; min-inline-size: 44px; }
+    .v9-pk-actions .v9-nav-btn, .v9-lease-controls .v9-nav-btn, .v9-pk-lease-hdr .v9-nav-btn,
+    #v9LeaseDefaultsRow .v9-select { min-block-size: 44px; min-inline-size: 44px; }
     .v9-pk-register-row .v9-nav-btn { inline-size: 100%; }
-    .v9-pk-actions { inline-size: 100%; justify-content: flex-start; }
-    .v9-lease-item { flex-direction: column; align-items: stretch; }
-    .v9-lease-item .v9-pk-meta { flex: 0 0 auto; inline-size: 100%; }
-    .v9-lease-controls { inline-size: 100%; align-items: stretch; }
-    .v9-lease-edit-row { justify-content: flex-start; }
-    .v9-lease-edit-lbl { text-align: start; }
+    .v9-pk-actions:not(.v9-lease-controls) { inline-size: 100%; justify-content: flex-start; }
+    .v9-lease-default-pill-row { flex-wrap: wrap; padding: 0.52rem 0.65rem; }
+    .v9-lease-default-pill-row .v9-approval-pills { inline-size: min(100%, 154px); }
     .v9-lease-quick-grant { flex-direction: column; align-items: stretch; }
     .v9-lease-quick-grant > label,
     .v9-lease-quick-grant > .v9-settings-budget-field { flex: 1 1 auto; inline-size: 100%; min-inline-size: 0; }
@@ -252,32 +333,36 @@
   }
 
   @media (max-width: 520px) {
-    .v9-lease-edit-row { align-items: flex-start; gap: 0.24rem 0.4rem; }
-    .v9-lease-edit-lbl { padding-block-start: 0.3rem; }
-    .v9-lease-pill-group { flex: 1 1 0; max-inline-size: 100%; }
-    .v9-lease-pill { max-inline-size: 100%; }
+    .v9-lease-ctrl-row, .v9-lease-edit-row { align-items: center; gap: 0.28rem 0.42rem; }
+    .v9-lease-ctrl-lbl, .v9-lease-edit-lbl { min-inline-size: 2.55rem; }
+    .v9-lease-pill-group { flex: 1 1 auto; max-inline-size: 100%; }
+    .v9-lease-pill { padding: 0.16rem 0.42rem; max-inline-size: 100%; }
   }
 
   @media (prefers-reduced-motion: reduce) {
     .v9-passkeys-section *, #v9SettingsPasskeysMount *, .v9-passkey-unlock-btn, .v9-passkey-cta,
-    .v9-lease-pill { transition: none; }
+    .v9-lease-default-pill-row .v9-approval-pill, .v9-lease-pill { transition: none; }
   }
 
   @media (forced-colors: active) {
-    .v9-pk-item, .v9-lease-item, .v9-pk-empty, .v9-pk-status, .v9-pk-badge,
-    .v9-lease-match-code, .v9-lease-pill-group,
+    .v9-pk-item, .v9-lease-item, .v9-pending-approval-card, .v9-lease-approval-card, .v9-pk-empty,
+    .v9-pk-status, .v9-pk-badge, .v9-lease-countdown, .v9-lease-match-code, .v9-lease-pill-group,
+    .v9-lease-default-pill-row, .v9-lease-default-pill-row .v9-approval-pills,
     .v9-lease-tier-summary, .v9-lease-tier-count, .v9-lease-tier-pill,
     .v9-lease-tier-badge, .v9-lease-quick-grant,
     .v9-lease-quick-grant .v9-select, .v9-lease-quick-grant .v9-input { border: 1px solid CanvasText; }
+    .v9-lease-controls, .v9-pk-subsection + .v9-pk-subsection,
     .v9-lease-group:not(.hidden) ~ .v9-lease-group:not(.hidden),
     .v9-lease-tier-group:not(.hidden) ~ .v9-lease-tier-group:not(.hidden) { border-block-start-color: CanvasText; }
     .v9-lease-tier-badge, .v9-lease-match-code { background: Canvas; color: CanvasText; }
-    .v9-lease-pill { border: 1px solid transparent; color: ButtonText; }
-    .v9-lease-pill[aria-pressed="true"] {
+    .v9-lease-pill, .v9-lease-default-pill-row .v9-approval-pill { border: 1px solid transparent; color: ButtonText; }
+    .v9-lease-pill[aria-pressed="true"],
+    .v9-lease-default-pill-row .v9-approval-pill[aria-pressed="true"] {
       border-color: Highlight; outline: 2px solid Highlight; outline-offset: -2px;
-      background: Canvas; color: CanvasText;
+      background: Highlight; color: HighlightText;
     }
-    .v9-lease-pill:focus-visible { outline: 2px solid Highlight; outline-offset: 1px; }
+    .v9-lease-pill:focus-visible,
+    .v9-lease-default-pill-row .v9-approval-pill:focus-visible { outline: 2px solid Highlight; outline-offset: 1px; }
     .v9-btn-danger-outline { border-color: ButtonText; color: ButtonText; }
     .v9-passkey-unlock-btn, .v9-passkey-cta,
     .v9-lease-quick-grant .v9-nav-btn, .v9-lease-quick-grant button { border: 1px solid ButtonText; }

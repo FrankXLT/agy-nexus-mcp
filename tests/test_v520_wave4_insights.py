@@ -223,7 +223,7 @@ def _build_mock_digest_env(
         "error_takeaway": None,
         "mcp_takeaway": "portainer had 0 calls with 24.5 KB schema tax.",
         "change_highlight": "api.py hotspot led rework in Alpha.",
-        "project_insights": {"proj-alpha": {"rework_takeaway": "Alpha churn centered in src/api.py.", "error_takeaway": None, "mcp_takeaway": "Drop unused portainer (24.5 KB)."}},
+        "project_insights": [{"project_id": "proj-alpha", "rework_takeaway": "Alpha churn centered in src/api.py.", "error_takeaway": None, "mcp_takeaway": "Drop unused portainer (24.5 KB)."}],
     })
     monkeypatch.setattr(
         cloud_http, "post_gemini_generate",
@@ -257,6 +257,54 @@ def test_wave4_llm_schema_word_trim_scoped_api_and_telemetry_refresh(
     assert gen_cfg["responseMimeType"] == "application/json"
     assert "project_insights" in gen_cfg["responseSchema"]["properties"]
     assert "Do NOT repeat headline KPI percentages" in payload["contents"][0]["parts"][0]["text"]
+
+    def _has_forbidden_key(node: Any, bad_key: str = "additionalProperties") -> bool:
+        if isinstance(node, dict):
+            return bad_key in node or any(_has_forbidden_key(v, bad_key) for v in node.values())
+        if isinstance(node, list):
+            return any(_has_forbidden_key(v, bad_key) for v in node)
+        return False
+
+    assert not _has_forbidden_key(gen_cfg["responseSchema"])
+    pi_schema = gen_cfg["responseSchema"]["properties"]["project_insights"]
+    assert pi_schema["type"] == "array" and pi_schema["items"]["type"] == "object"
+    assert set(pi_schema["items"]["required"]) == {"project_id", "rework_takeaway", "error_takeaway", "mcp_takeaway"}
+    assert "JSON array of objects" in payload["contents"][0]["parts"][0]["text"]
+
+    parsed_list = digest_llm.parse_digest_response(json.dumps({
+        "rework_takeaway": "Rework centered in api.py.",
+        "error_takeaway": None,
+        "mcp_takeaway": "Drop unused portainer.",
+        "change_highlight": "api.py led rework.",
+        "project_insights": [
+            {"project_id": "proj-alpha", "rework_takeaway": long_copy, "error_takeaway": "none", "mcp_takeaway": "Drop portainer."},
+            {"project_id": "", "rework_takeaway": "Ignored empty id.", "error_takeaway": None, "mcp_takeaway": "x"},
+            "bad-item",
+        ],
+    }))
+    assert set(parsed_list["project_insights"].keys()) == {"proj-alpha"}
+    assert len(parsed_list["project_insights"]["proj-alpha"]["rework_takeaway"]) <= digest_llm.MAX_PROJECT_TAKEAWAY_CHARS
+    assert parsed_list["project_insights"]["proj-alpha"]["error_takeaway"] is None
+
+    parsed_dict = digest_llm.parse_digest_response(json.dumps({
+        "rework_takeaway": "Rework centered in api.py.",
+        "error_takeaway": "503 overload",
+        "mcp_takeaway": "Drop unused portainer.",
+        "change_highlight": "api.py led rework.",
+        "project_insights": {
+            "proj-beta": {"rework_takeaway": "Legacy dict insight.", "error_takeaway": "timeout", "mcp_takeaway": "Idle mcp."},
+        },
+    }))
+    assert parsed_dict["project_insights"]["proj-beta"] == {
+        "rework_takeaway": "Legacy dict insight.",
+        "error_takeaway": "timeout",
+        "mcp_takeaway": "Idle mcp.",
+    }
+    capped = digest_llm.sanitize_project_insights(
+        [{"project_id": f"proj.{i}.nxl_{'a' * 20}.{'x' * 90}", "rework_takeaway": "ok", "error_takeaway": None, "mcp_takeaway": "ok"} for i in range(20)]
+    )
+    assert len(capped) == digest_llm.MAX_PROJECT_INSIGHTS
+    assert all(len(k) <= 80 and "nxl_" not in k for k in capped)
 
     bg_dir, published_calls = _build_mock_digest_env(tmp_path, monkeypatch)
     bundle = {"kpis": {"total_conversations": 2, "window_steps": 12}, "rework_summary": {"edit_ops": 8, "rework_loops": 2, "failed_tool_steps": 1, "sessions_with_edits": 2}}
