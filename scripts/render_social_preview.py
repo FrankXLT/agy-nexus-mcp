@@ -24,7 +24,7 @@ PILLARS = (
     ("01", "Remote Bridge & Leases", "Per-chat nxl_ leases, Passkeys, IDE steering"),
     ("02", "Wave & Session Guardrails", "Numbered handoffs, clean seams, Efficiency"),
     ("03", "Zero-Pool API Audit & Plan", "Read-only review, visual QA & plan on API"),
-    ("04", "Workspaces & Live Quota", "Unified notes, pins, 5h and 7d pacers"),
+    ("04", "5-Tab Cockpit & Client Billing", "Analytics, Billing Metrics, Docs & Captures, 5h/7d pacers"),
 )
 PILLS = (
     "28 MCP Tools · 3 Skills · 13 Agents",
@@ -62,7 +62,7 @@ def draw_left(draw: ImageDraw.ImageDraw) -> None:
     for line in ("Steer your coding", "workstation from Gemini"):
         draw.text((56, y), line, font=font(SANS_BOLD, 44), fill=TEXT)
         y += 56
-    sub = "Remote control, wave guardrails, API code review, and live quota in one calm studio."
+    sub = "Remote control, wave guardrails, API code review, and 5-tab client billing in one calm studio."
     for line in wrap(draw, sub, font(SANS, 22), 520):
         draw.text((56, y + 8), line, font=font(SANS, 22), fill=MUTED)
         y += 30

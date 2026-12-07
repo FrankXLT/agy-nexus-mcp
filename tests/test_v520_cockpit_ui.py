@@ -477,4 +477,3 @@ def test_v520_wave2_docs_single_subbar_hydration(tmp_path: Path) -> None:
     assert out["pills"] == ["tasks", "plan", "handoff", "workflows", "captures"] and out["firstSid"] and out["hasFirstDoc"]
     assert out["planVisWithPlan"] == {"hidden": False, "disabled": False} and out["planVisWithoutPlan"] == {"hidden": True, "disabled": True}
     assert out["hasSameSidHydration"] and out["hasThemeHydration"]
-

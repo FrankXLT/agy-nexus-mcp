@@ -243,7 +243,7 @@
           <button type="button" class="hero-cmd-pill is-selected" data-quickstart-mode="stdio" data-quickstart-cmd="docker run -i --rm ghcr.io/frankxlt/agy-nexus-mcp:5.2.0 --stdio" data-quickstart-caption="Runs the Two-Doorway Setup locally in terminal mode — safe catalog tools work immediately without secrets." aria-pressed="true">
             <span class="cmd-caret" aria-hidden="true">&gt;</span> agy-nexus-mcp --stdio<span class="cmd-cursor" aria-hidden="true">_</span>
           </button>
-          <button type="button" class="hero-cmd-pill" data-quickstart-mode="http" data-quickstart-cmd="git clone https://github.com/FrankXLT/agy-nexus-mcp.git &amp;&amp; cd agy-nexus-mcp &amp;&amp; python3 ag_bridge.py" data-quickstart-caption="Launches the full local coding bridge, 5-tab cockpit (Analytics, Billing Metrics, Handoffs, Relays, Docs &amp; Captures), Passkey / IP-gated recovery auth, and 100% Lease-Only MCP." aria-pressed="false">
+          <button type="button" class="hero-cmd-pill" data-quickstart-mode="http" data-quickstart-cmd="git clone https://github.com/FrankXLT/agy-nexus-mcp.git &amp;&amp; cd agy-nexus-mcp &amp;&amp; python3 ag_bridge.py" data-quickstart-caption="Launches the full local coding bridge, live 5-tab Overwatch Studio (Analytics, Billing Metrics, Handoffs, Relays, Docs &amp; Captures), Passkey / IP-gated recovery auth, and 100% Lease-Only MCP." aria-pressed="false">
             <span class="cmd-caret" aria-hidden="true">&gt;</span> agy-nexus-mcp --http<span class="cmd-cursor" aria-hidden="true">_</span>
           </button>
         </div>
@@ -319,7 +319,7 @@
           <article class="payoff-card">
             <div class="step-icon-tile" aria-hidden="true"><svg width="16" height="16" viewBox="0 0 16 16" fill="none"><rect x="3.5" y="7" width="9" height="6.5" rx="1.5" stroke="currentColor" stroke-width="1.5" /><path d="M5.5 7V5a2.5 2.5 0 0 1 5 0v2" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" /></svg></div>
             <h3 class="card-title">Passkeys &amp; Lease-Only MCP</h3>
-            <p class="card-body">Review diffs, logs, and captures behind <span class="bridge-term">100% Lease-Only MCP</span> (4-character approved <code>nxl_</code> per-chat leases with configurable max duration &amp; idle timers), WebAuthn Passkeys, and an approved-IP recovery password.</p>
+            <p class="card-body">Review diffs, logs, and captures behind <span class="bridge-term">100% Lease-Only MCP</span> (<code>Standing Read-Only</code> active until revoked plus 4-character approved <code>nxl_</code> timed write/handoff leases), WebAuthn Passkeys, and an approved-IP recovery password.</p>
           </article>
           <article class="payoff-card">
             <div class="step-icon-tile" aria-hidden="true"><svg width="16" height="16" viewBox="0 0 16 16" fill="none"><circle cx="8" cy="8" r="5.5" stroke="currentColor" stroke-width="1.5" /><path d="M8 4.5v3.5l2.5 1.5" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" /></svg></div>
@@ -356,39 +356,48 @@
           <p class="section-lead">Explore a depersonalized 5-tab cockpit (<strong>Analytics &middot; Billing Metrics &middot; Handoffs &middot; Relays &middot; Docs &amp; Captures</strong>) in your browser with zero setup, no logins, and four Quiet UI themes.</p>
         </div>
         <div class="showcase-grid">
-          <a class="shot-card" href="./demo/">
-            <figure>
-              <div class="shot-frame">
-                <img src="./assets/dashboard-desktop.png" alt="Antigravity Nexus Analytics view showing Live Pool Headroom, Session &amp; Context Health, Use in IDE Launch Card, Live Quota &amp; Burndown, and Delta Slices" width="1440" height="900" loading="eager" decoding="async" />
-              </div>
-              <figcaption class="shot-caption">
-                <strong>Analytics: Headroom, Context Health &amp; Use in IDE</strong>
-                <span>Default Analytics view with Live Pool Headroom, Session &amp; Context Health, 60s Host Quota Poller gauges, Use in IDE Data-Only Launch Card, and Delta Slices.</span>
-              </figcaption>
-            </figure>
-          </a>
-          <a class="shot-card" href="./demo/#workspace">
-            <figure>
-              <div class="shot-frame">
-                <img src="./assets/workspace-desktop.png" alt="Antigravity Nexus Docs &amp; Captures showing single sub-bar (Tasks, Plan, Handoff, Workflows, Captures), Split with Captures, and Tap-to-Pin image markers" width="1440" height="900" loading="lazy" decoding="async" />
-              </div>
-              <figcaption class="shot-caption">
-                <strong>Docs &amp; Captures &amp; Billing Metrics</strong>
-                <span>Single Docs &amp; Captures sub-bar (Tasks &middot; Plan &middot; Handoff &middot; Workflows &middot; Captures) with Split with Captures, Tap-to-Pin markers, and Billing Metrics at Home or Selected Project.</span>
-              </figcaption>
-            </figure>
-          </a>
-          <a class="shot-card" href="./demo/">
-            <figure>
-              <div class="shot-frame">
-                <img src="./assets/dashboard-mobile.png" alt="Antigravity Nexus mobile layout at 390px width showing compact Analytics, Billing Metrics, and Docs &amp; Captures views" width="390" height="844" loading="lazy" decoding="async" />
-              </div>
-              <figcaption class="shot-caption">
-                <strong>Responsive 390px Mobile &amp; Foldable</strong>
-                <span>Zero horizontal scroll across the 5-tab cockpit with touch-friendly time windows, compact quota bars, and mobile Docs &amp; Captures drawers.</span>
-              </figcaption>
-            </figure>
-          </a>
+          <a class="shot-card" href="./demo/#analytics"><figure>
+            <div class="shot-frame"><img src="./assets/dashboard-desktop.png" alt="Antigravity Nexus Analytics desktop view showing Live Pool Headroom, 5h and 7d Quota Pacers, and Caliper Share Bars" width="1440" height="900" loading="eager" decoding="async" /></div>
+            <figcaption class="shot-caption">
+              <strong>Analytics Desktop</strong>
+              <span>Live Pool Headroom, 5h &amp; 7d Quota Pacers, Caliper Share Bars, and Use in IDE launch cards.</span>
+            </figcaption>
+          </figure></a>
+          <a class="shot-card" href="./demo/#billing"><figure>
+            <div class="shot-frame"><img src="./assets/billing-desktop.png" alt="Antigravity Nexus Home Billing Metrics view showing API Retail Equivalent, Your Actual Spend, and Client and Project Cost Breakdown" width="1440" height="900" loading="lazy" decoding="async" /></div>
+            <figcaption class="shot-caption">
+              <strong>Home Billing Metrics</strong>
+              <span>API Retail Equivalent, Your Actual Spend, and Client &amp; Project Cost Breakdown across subscriptions.</span>
+            </figcaption>
+          </figure></a>
+          <a class="shot-card" href="./demo/?project=agy-nexus-mcp#billing"><figure>
+            <div class="shot-frame"><img src="./assets/billing-client-desktop.png" alt="Antigravity Nexus Scoped Client Billing view showing True Allocated Project Cost, Prompt Cache Savings, and Session and Wave Cost Ledger" width="1440" height="900" loading="lazy" decoding="async" /></div>
+            <figcaption class="shot-caption">
+              <strong>Scoped Client Billing</strong>
+              <span>True Allocated Project Cost, Prompt Cache Savings, and Session &amp; Wave Cost Ledger per project.</span>
+            </figcaption>
+          </figure></a>
+          <a class="shot-card" href="./demo/?project=agy-nexus-mcp#docs"><figure>
+            <div class="shot-frame"><img src="./assets/workspace-desktop.png" alt="Antigravity Nexus Docs &amp; Captures view showing Tasks, Plan, Handoff, Workflows, Captures, and Split with Captures" width="1440" height="900" loading="lazy" decoding="async" /></div>
+            <figcaption class="shot-caption">
+              <strong>Docs &amp; Captures</strong>
+              <span>Tasks, Plan, Handoff, Workflows, and Captures on a single sub-bar with Split with Captures.</span>
+            </figcaption>
+          </figure></a>
+          <a class="shot-card" href="./demo/#analytics"><figure>
+            <div class="shot-frame"><img src="./assets/dashboard-mobile.png" alt="Antigravity Nexus 390px mobile Analytics view showing responsive mobile cockpit, 56px bottom tab bar, and 5h/7d quota pacers" width="390" height="844" loading="lazy" decoding="async" /></div>
+            <figcaption class="shot-caption">
+              <strong>390px Mobile Analytics</strong>
+              <span>Responsive mobile cockpit, 56px bottom tab bar, and 5h/7d pacers with zero horizontal scroll.</span>
+            </figcaption>
+          </figure></a>
+          <a class="shot-card" href="./demo/#billing"><figure>
+            <div class="shot-frame"><img src="./assets/billing-mobile.png" alt="Antigravity Nexus 390px mobile Billing Metrics view showing subscription vs API economics and project cost breakdown" width="390" height="844" loading="lazy" decoding="async" /></div>
+            <figcaption class="shot-caption">
+              <strong>390px Mobile Billing Metrics</strong>
+              <span>Mobile subscription vs API economics, Prompt Cache Savings, &amp; project cost breakdown.</span>
+            </figcaption>
+          </figure></a>
         </div>
       </section>
 
@@ -407,7 +416,7 @@
           <div class="bridge-card">
             <span class="bridge-term">100% Lease-Only MCP</span>
             <h3 class="card-title">Passkeys, IP-gated recovery &amp; per-chat leases</h3>
-            <p class="card-body">Private MCP lookups require 4-character approved <code>nxl_</code> per-chat leases (<code>1h/4h/8h/12h</code> max, <code>15m/30m/1h/2h</code> idle revisit), while Studio uses WebAuthn Passkeys and restricts <code>AGY_RECOVERY_PASSWORD</code> strictly to <code>AGY_RECOVERY_ALLOWED_IPS</code>.</p>
+            <p class="card-body"><code>Standing Read-Only</code> leases stay <code>Active until revoked</code>, while 4-character approved <code>nxl_</code> timed write/handoff leases enforce <code>2h &middot; 4h &middot; 8h</code> max and <code>1h &middot; 2h &middot; 4h</code> idle revisit; Studio uses WebAuthn Passkeys and restricts <code>AGY_RECOVERY_PASSWORD</code> strictly to <code>AGY_RECOVERY_ALLOWED_IPS</code>.</p>
           </div>
           <div class="bridge-card">
             <span class="bridge-term">Billing Metrics &amp; Headroom</span>

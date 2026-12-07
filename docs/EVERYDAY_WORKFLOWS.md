@@ -22,11 +22,11 @@ Global shared passphrases are retired. Every remote Gemini conversation requests
    Gemini pauses up to `25` seconds while Overwatch Studio pops up an approval prompt (delivered over live Studio alerts and optional Web Push) displaying:
    - The **4-character match code**
    - The conversation's `chat_label`, target project, and session
-   - The requested scope (`Read-Only (Workspace & Notes)` or `Read + Handoff` / `Read + Write`)
+   - The requested scope (`Standing Read-Only`, `Read-Only (Workspaces & Notes)`, `Timed Write & Relay`, or `Read + Handoff`)
 
 3. **Approve as Standing Read-Only or with a bounded lifetime (or Deny)**
-   Verify that the 4-character code matches what Gemini displayed, adjust the scope if you want tighter access, and approve either a **Standing Read-Only** lease (`Active until revoked`) or a timed **`read_write` / `read_handoff`** lease (**Approve 1h**, **Approve 4h**, **Approve 8h**, or **Deny**). Both tiers can coexist cleanly per project so read check-ins fall back seamlessly without losing access when a timed write window expires.
-   - In **Settings → Security**, you can review both lease tiers, customize **Default Max Lease** (`1h` / `4h` / `8h` / `12h`) and **Default Idle Revisit** (`15m` / `30m` / `1h` / `2h`).
+   Verify that the 4-character code matches what Gemini displayed, adjust the scope if you want tighter access, and approve either a **Standing Read-Only** lease (`Active until revoked`) or a timed **`read_write` / `read_handoff`** lease using the **`2h · 4h · 8h`** timed duration pills, **`1h · 2h · 4h`** idle revisit pills, and the **Also keep Standing Read-Only active after timer expires** option (plus **Approve** or **Deny**). Both tiers can coexist cleanly per project so read check-ins fall back seamlessly without losing access when a timed write window expires.
+   - In **Settings → Security**, you can review both lease tiers, edit active leases inline between **Standing Read-Only** and **`2h · 4h · 8h`** timed windows, and customize **Default Max Lease** (**`2h · 4h · 8h`**) and **Default Idle Revisit** (**`1h · 2h · 4h`**; the backend API also supports `1h–12h` and `15m–4h` when edited via API).
    - From external networks, Overwatch Studio renders a Passkey-only login screen so lease approvals stay protected behind your device Passkey.
 
 4. **Isolated by default**

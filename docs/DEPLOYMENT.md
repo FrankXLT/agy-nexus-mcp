@@ -43,7 +43,7 @@ python3 scripts/init_secrets.py --keep-existing-urls
 | `HOST_BRIDGE_TOKEN` | 64 hex chars | Shared secret for `X-Bridge-Token` on `:8098` `/agentapi` calls |
 | `PRAXIS_MCP_TOKEN` | `HMAC-SHA256(PATH_SECRET, "agy-praxis-mcp-v1")[:48]` | Local IDE doorway token (alongside legacy `POLYGLOT_MCP_TOKEN`) |
 | `GEMINI_API_KEY` | *(optional)* | Unified key enabling **Scheduled API Digest** (`Off` / `2h`–`24h Nightly` in **Settings → Budget & System**, `$0` idle skip), **Background API Runs**, `praxis_cloud_review`, `praxis_visual_audit`, and `praxis_cloud_plan` on Google AI Studio budget |
-| `TTL_SECONDS` | `7200` (`MIN_TTL_SECONDS=300`) | Studio Passkey/recovery cookie session lifetime in seconds (leases use configurable `1h/4h/8h/12h` max and `15m/30m/1h/2h` idle revisit defaults) |
+| `TTL_SECONDS` | `7200` (`MIN_TTL_SECONDS=300`) | Studio Passkey/recovery cookie session lifetime in seconds (leases pair **`Standing Read-Only`** with `2h · 4h · 8h` timed duration and `1h · 2h · 4h` idle revisit timers; backend allows `1h–12h` / `15m–4h`) |
 | `AGY_TRUSTED_PROXIES` | *(optional comma-separated CIDRs/IPs)* | Trusted reverse-proxy IPs for `CF-Connecting-IP` / `X-Forwarded-For` client IP resolution, recovery IP gating, and WebAuthn Passkey origin validation |
 | `BIND_HOST` / `BIND_PORT` | `0.0.0.0` / `8765` | Listen address and port for `ag-bridge-mcp` |
 | `HOST_BRIDGE_BIND_HOST` / `HOST_BRIDGE_BIND_PORT` | `127.0.0.1` / `8098` | Host companion bind address (`172.17.0.1` on Linux when `ag-bridge-mcp` uses Docker bridge networking) |

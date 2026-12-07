@@ -99,7 +99,7 @@ Once your HTTPS endpoint (`https://mcp.example.com/{PATH_SECRET}/mcp`) and Studi
    - In a Gemini conversation, ask to check your project or call `unlock_sessions(caller_project="<repo>", chat_label="<short label>", scope="read_only")` (use `scope="read_handoff"` when dispatching staged waves).
    - AGY-Nexus holds the request for up to `25s` behind an approval prompt inside Studio displaying a **4-character match code**, `chat_label`, and requested scope.
 4. **Confirm the 4-character match code in Studio**
-   - Verify the 4-character code, select the **Max Lease Duration** (`1h / 4h / 8h / 12h`) and **Idle Revisit Window** (`15m / 30m / 1h / 2h`), and click **Approve** (or **Deny**).
+   - Verify the 4-character code, choose **Standing Read-Only** (`Active until revoked`) or a timed write/handoff lease using the **`2h · 4h · 8h`** duration pills and **`1h · 2h · 4h`** idle revisit timer pills (optionally checking **Also keep Standing Read-Only active after timer expires** on timed requests), and click **Approve** (or **Deny**).
    - Each approved `nxl_` token stays bound to that single chat and home project, and outbound tool outputs scrub `nxl_` tokens automatically. Handoffs never auto-mint leases. Run `lock_bridge` to revoke the active chat's lease, or click **Lock All Leases** in Studio's **Security** tab to revoke all leases immediately.
 
 ---

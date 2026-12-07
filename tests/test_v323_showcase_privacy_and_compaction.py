@@ -41,8 +41,11 @@ DEMO_THUMBS = (
 HERO_ASSETS = (
     "dashboard-desktop.png",
     "workspace-desktop.png",
+    "billing-desktop.png",
+    "billing-client-desktop.png",
     "dashboard-mobile.png",
     "workspace-mobile.png",
+    "billing-mobile.png",
 )
 
 

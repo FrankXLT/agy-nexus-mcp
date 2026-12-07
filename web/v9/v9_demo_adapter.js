@@ -30,7 +30,7 @@
     if (!p || typeof p !== "object") return p;
     const src = wsProj ? Object.assign({ slug: wsProj.slug, repo_slug: wsProj.repo_slug, repo_provider: wsProj.repo_provider, repo_label: wsProj.repo_label, repo_url: wsProj.repo_url }, p) : p;
     const repo = redactDemoRepo(src);
-    p.repo_provider = repo.repo_provider; p.repo_label = repo.repo_label; p.repo_url = repo.repo_url;
+    p.repo_provider = repo.repo_provider; p.repo_label = repo.repo_label; p.repo_url = repo.repo_url; if (wsProj?.slug && !p.slug) p.slug = wsProj.slug; if (wsProj?.repo_slug && !p.repo_slug) p.repo_slug = wsProj.repo_slug;
     const list = Array.isArray(p.sessions) ? p.sessions : [];
     list.forEach((s) => {
       if (!s || typeof s !== "object") return;
@@ -320,7 +320,7 @@
     const capSum = Number(proj.capture_count ?? wsProj?.capture_count ?? sessions.reduce((a, s) => a + Number((s && s.capture_count) || 0), 0));
     const actSess = sessions.find((s) => s && (s.is_running || String(s.status || "").toUpperCase() === "RUNNING")) || sessions[0];
     return {
-      project_id: proj.project_id, project_name: proj.project_name, color_slot: proj.color_slot || 0,
+      project_id: proj.project_id, project_name: proj.project_name, slug: proj.slug || wsProj?.slug || "", color_slot: proj.color_slot || 0,
       repo_provider: repo.repo_provider, repo_label: repo.repo_label, repo_url: repo.repo_url,
       workspace_path: (sessions[0] && sessions[0].workspace_path) || `/workspace/${proj.project_name}`,
       fleet_window_steps: opts.fleetSteps, share_of_workstation_pct: Number((proj.share_pct != null ? proj.share_pct : opts.shareRatio * 100).toFixed(1)),
@@ -356,22 +356,23 @@
     };
   }
 
+  const matchesProjKey = (p, key) => { const low = String(key || "").trim().toLowerCase(); return Boolean(p && low && [p.project_id, p.slug, p.repo_slug].some((v) => String(v || "").trim().toLowerCase() === low)); };
   function resolveScopedProject(projectId, snap, h, wsProj) {
-    const direct = hierarchyProjects(h).find((p) => p && p.project_id === projectId && !p.is_rollup);
+    const match = (p) => matchesProjKey(p, projectId) || (wsProj ? matchesProjKey(p, wsProj.project_id) : false);
+    const direct = hierarchyProjects(h).find((p) => p && !p.is_rollup && match(p));
     if (direct) return direct;
-    if (h.other_projects && Array.isArray(h.other_projects.sessions)) {
-      const mSess = h.other_projects.sessions.filter((s) => s && s.project_id === projectId);
-      if (mSess.length) {
-        return {
-          project_id: projectId, project_name: mSess[0].project_name || (wsProj && wsProj.project_name) || projectId, sessions: mSess, color_slot: 10,
-          window_steps: mSess.reduce((a, s) => a + Number(s.window_steps || 0), 0), window_tokens: mSess.reduce((a, s) => a + Number(s.window_tokens || 0), 0),
-          window_cost_usd: roundUsd(mSess.reduce((a, s) => a + Number(s.window_cost_usd || 0), 0), 2),
-          active_sessions_count: mSess.filter((s) => Number((s && s.window_steps) || 0) > 0).length,
-        };
-      }
+    const mSess = (h.other_projects && Array.isArray(h.other_projects.sessions)) ? h.other_projects.sessions.filter((s) => s && match(s)) : [];
+    if (mSess.length) {
+      const mPid = mSess[0].project_id || wsProj?.project_id || projectId;
+      return {
+        project_id: mPid, project_name: mSess[0].project_name || wsProj?.project_name || mPid, sessions: mSess, color_slot: 10,
+        window_steps: mSess.reduce((a, s) => a + Number(s.window_steps || 0), 0), window_tokens: mSess.reduce((a, s) => a + Number(s.window_tokens || 0), 0),
+        window_cost_usd: roundUsd(mSess.reduce((a, s) => a + Number(s.window_cost_usd || 0), 0), 2), active_sessions_count: mSess.filter((s) => Number(s?.window_steps || 0) > 0).length,
+      };
     }
-    const fallbackProj = wsProj || Object.values((snap && snap.bundles) || {}).reduce((hit, b) => hit || hierarchyProjects((b && b.project_hierarchy) || {}).find((p) => p && p.project_id === projectId && !p.is_rollup), null);
-    return synthesizeWsFallbackProject(projectId, fallbackProj, h.other_projects) || { project_id: projectId, project_name: (fallbackProj && fallbackProj.project_name) || projectId, sessions: [], color_slot: 10, window_steps: 0, window_tokens: 0, active_sessions_count: 0, is_idle: true };
+    const fallbackProj = wsProj || Object.values(snap?.bundles || {}).reduce((hit, b) => hit || hierarchyProjects(b?.project_hierarchy || {}).find((p) => p && !p.is_rollup && match(p)), null);
+    const rId = fallbackProj?.project_id || projectId;
+    return synthesizeWsFallbackProject(rId, fallbackProj, h.other_projects) || { project_id: rId, project_name: fallbackProj?.project_name || rId, sessions: [], color_slot: 10, window_steps: 0, window_tokens: 0, active_sessions_count: 0, is_idle: true };
   }
 
   function scopeCalibratorAndBilling(raw, _proj, sessions, pSteps, pTok, pCost, pForeUsd, hm) {
@@ -424,8 +425,11 @@
     enrichHierarchy(raw.project_hierarchy, snap);
     if (!projectId) return raw;
     const unfilteredHome = cloneJson(raw);
-    const wsProj = ((snap && snap.workspace_tree && snap.workspace_tree.projects) || []).find((p) => p && p.project_id === projectId);
-    const h = raw.project_hierarchy || {}, proj = normalizeDemoProject(resolveScopedProject(projectId, snap, h, wsProj), wsProj, null);
+    const wsProjs = snap?.workspace_tree?.projects || [], h = raw.project_hierarchy || {};
+    let wsProj = wsProjs.find((p) => matchesProjKey(p, projectId)) || null;
+    const resolved = resolveScopedProject(projectId, snap, h, wsProj);
+    if (!wsProj && resolved?.project_id) wsProj = wsProjs.find((p) => matchesProjKey(p, resolved.project_id)) || null;
+    const proj = normalizeDemoProject(resolved, wsProj, null);
     const dates = h.dates || (raw.velocity_series && raw.velocity_series.dates) || [];
     const pStepsArr = Array.isArray(proj.steps_series) && proj.steps_series.length ? proj.steps_series : dates.map(() => 0);
     const pTokArr = Array.isArray(proj.tokens_series) && proj.tokens_series.length ? proj.tokens_series : dates.map(() => 0);

@@ -419,22 +419,25 @@
 
     html[data-effective-nav="n4"] #v9CockpitTabs, #v9Row2Bar .v9-cockpit-tabs, .v9-cockpit-tabs { display: none; }
     #v9Row2Bar.v9-row2-bar:not(.hidden):not([hidden]) {
-      position: sticky; inset-block-start: 46px; block-size: auto; min-block-size: 36px; max-block-size: 40px;
-      padding: 3px 10px; gap: 6px; justify-content: space-between;
+      position: sticky; inset-block-start: 46px; block-size: auto; min-block-size: 36px; max-block-size: none;
+      padding: 3px 8px; gap: 6px; justify-content: space-between;
     }
-    #v9Row2Right.v9-row2-right { margin-inline-start: 0; inline-size: 100%; justify-content: space-between; gap: 5px; }
+    #v9Row2Right.v9-row2-right { margin-inline-start: 0; inline-size: 100%; min-inline-size: 0; flex-wrap: wrap; row-gap: 4px; column-gap: 5px; justify-content: space-between; }
     #v9Row2Right .va-tb-group { block-size: 28px; min-block-size: 28px; max-block-size: 28px; }
-    #v9Row2Right .va-tb-group .va-tb-btn {
-      block-size: 22px; min-block-size: 22px; max-block-size: 22px; min-inline-size: 24px; padding-inline: 5px; font-size: 11px;
-    }
+    #v9Row2Right .va-tb-group .va-tb-btn { block-size: 22px; min-block-size: 22px; max-block-size: 22px; min-inline-size: 22px; padding-inline: 5px; font-size: 11px; }
+    #v9Row2Right .v9-analytics-bar-grp, #v9Row2Right .v9-period-wrap, #v9Row2Right .v9-period-stepper,
+    #v9Row2Right .va-tb-group .v9-period-trigger { min-inline-size: 0; max-inline-size: 100%; flex: 0 1 auto; }
+    #v9Row2Right .v9-period-stepper { gap: 1px; }
+    #v9Row2Right .va-tb-group .v9-step-btn { flex-shrink: 0; min-inline-size: 20px; padding-inline: 2px; }
+    #v9Row2Right .va-tb-group .v9-period-trigger { padding-inline: 4px; gap: 3px; }
     #v9Row2Right .v9-nav-btn, #v9Row2Right .v9-ghost-btn, #v9Row2Right .v9-repo-ext-link {
-      position: relative; block-size: 28px; min-block-size: 28px; max-block-size: 28px; min-inline-size: 0; padding-inline: 7px; font-size: 11px;
+      position: relative; block-size: 28px; min-block-size: 28px; max-block-size: 28px; min-inline-size: 0; padding-inline: 6px; gap: 3px; font-size: 11px;
     }
     #v9Row2Right .va-tb-group .va-tb-btn::after,
     #v9Row2Right .v9-nav-btn::after, #v9Row2Right .v9-ghost-btn::after { content: ""; position: absolute; inset: -7px -1px; }
     #v9Row2Right .v9-p-long, #v9Row2Right .v9-metric-full { display: none; }
     #v9Row2Right .v9-p-short, #v9Row2Right .v9-metric-short { display: inline; }
-    #v9Row2Right .v9-period-trigger-txt { max-inline-size: 92px; }
+    #v9Row2Right .v9-period-trigger-txt { max-inline-size: 84px; overflow: hidden; text-overflow: ellipsis; }
     #v9Row2Right .v9-context-quiet-pill { max-inline-size: 144px; }
     #v9Row2Bar .v9-popover.v9-period-popover {
       position: fixed; inset-block-start: 86px; inset-inline-start: 50%; inset-inline-end: auto;
@@ -481,6 +484,7 @@
       position: absolute; inset-block-start: -2px; inset-inline-end: -2px;
       min-inline-size: 16px; block-size: 16px; padding-inline: 4px; font-size: 11px;
     }
+    #v9Row2Right .v9-period-trigger-txt { max-inline-size: 78px; }
   }
   @media (max-width: 410px) {
     #v9Topbar .v9-brand-link:has(.v9-brand-xs) .v9-brand-short { display: none; }

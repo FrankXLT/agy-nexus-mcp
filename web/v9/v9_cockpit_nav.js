@@ -37,6 +37,22 @@
     } catch (_e) { return ""; }
   }
 
+  const normKey = (v) => String(v || "").trim().toLowerCase();
+  const matchesProjKey = (p, key) => {
+    const low = normKey(key);
+    return Boolean(p && low && [p.project_id, p.slug, p.repo_slug].some((v) => normKey(v) === low));
+  };
+  function findScopedProject(projects, pid, bundle) {
+    const scopeId = bundle?.project_scope && matchesProjKey(bundle.project_scope, pid)
+      ? bundle.project_scope.project_id
+      : "";
+    return (scopeId && projects.find((p) => normKey(p.project_id) === normKey(scopeId)))
+      || projects.find((p) => normKey(p.project_id) === normKey(pid))
+      || projects.find((p) => matchesProjKey(p, pid) && ((p.sessions?.length || 0) > 0 || Number(p.capture_count || 0) > 0 || Boolean(p.repo_url)))
+      || projects.find((p) => matchesProjKey(p, pid))
+      || null;
+  }
+
   function resolveFallbackProjects(bundle, wsTree, notesData) {
     if (typeof V9.ProjectsModal?.collectProjects === "function") {
       return V9.ProjectsModal.collectProjects(bundle, wsTree, notesData);
@@ -52,6 +68,8 @@
         repo_provider: "", repo_label: "", repo_url: "", sessions: [],
       };
       if (src.project_name) cur.project_name = src.project_name;
+      if (src.slug && !cur.slug) cur.slug = String(src.slug);
+      if (src.repo_slug && !cur.repo_slug) cur.repo_slug = String(src.repo_slug);
       if (src.color_slot != null) cur.color_slot = Number(src.color_slot);
       if (src.staged_count != null || src.active_staged_handoffs != null) {
         cur.active_staged_handoffs = Math.max(cur.active_staged_handoffs, Number(src.active_staged_handoffs ?? src.staged_count ?? 0));
@@ -83,8 +101,6 @@
     return m.my_status === "unseen" || (Number(m.counts?.unseen || 0) > 0 && m.my_status !== "read");
   }
 
-  const normKey = (v) => String(v || "").trim().toLowerCase();
-
   function collectProjKeys(pid, proj, ps, notesData) {
     const keys = new Set();
     const add = (v) => { const k = normKey(v); if (k) { keys.add(k); keys.add(k.replace(/^@/, "")); } };
@@ -114,12 +130,13 @@
       ? notesData.handoff_tickets
       : (Array.isArray(wsTree?.queue?.tickets) ? wsTree.queue.tickets : []);
     if (pid) {
-      const pidLow = pid.toLowerCase();
-      const proj = projects.find((p) => p.project_id === pid || p.project_id.toLowerCase() === pidLow) || null;
-      const ps = bundle?.project_scope && bundle.project_scope.project_id === pid ? bundle.project_scope : null;
+      const proj = findScopedProject(projects, pid, bundle);
+      const effId = proj?.project_id || pid;
+      const ps = bundle?.project_scope && (matchesProjKey(bundle.project_scope, pid) || matchesProjKey(bundle.project_scope, effId)) ? bundle.project_scope : null;
+      const ticketKeys = new Set([pid, effId, proj?.slug, proj?.repo_slug, ps?.project_id, ps?.slug].map(normKey).filter(Boolean));
       const tStaged = tickets.filter((t) => {
-        const tp = String((t && (t.project_id || t.repo_slug)) || "").trim().toLowerCase();
-        return tp === pidLow && String(t.status || "").toUpperCase() === "STAGED" && !t.claimed_by_conversation_id;
+        const tp = normKey(t && (t.project_id || t.repo_slug));
+        return tp && ticketKeys.has(tp) && String(t.status || "").toUpperCase() === "STAGED" && !t.claimed_by_conversation_id;
       }).length;
       const handoffs = Math.max(Number(proj?.active_staged_handoffs || 0), Number(ps?.staged_count || 0), tStaged);
       let relays = proj ? Number(proj.unread_relays || 0) : 0;
@@ -205,7 +222,7 @@
     if (getSt().demoMode) {
       const redactor = V9.DemoAdapter?.redactDemoRepo;
       if (typeof redactor === "function") {
-        const r = redactor({ project_id: pid, project_name: proj.project_name, repo_provider: provider, repo_label: label, repo_url: url });
+        const r = redactor({ project_id: pid, project_name: proj.project_name, slug: proj.slug, repo_provider: provider, repo_label: label, repo_url: url });
         if (r == null || r === true || (typeof r === "object" && (r.redacted === true || r.public === false || r.is_public === false))) return hidden;
         if (r && typeof r === "object") {
           provider = String(r.repo_provider || "").trim().toLowerCase();
@@ -235,7 +252,8 @@
     }
     const pickerBtn = getEl("v9ProjectPickerBtn"), pickerDot = getEl("v9ProjectPickerDot");
     const pickerTxt = getEl("v9ProjectPickerText"), clearBtn = getEl("v9ClearProjectBtn");
-    const projName = activeProj?.project_name || V9.ProjectView?.findProjectInBundle?.(st.bundle, pid)?.project_name || (st.bundle?.project_scope?.project_id === pid ? st.bundle.project_scope.project_name : "") || pid;
+    const psHit = st.bundle?.project_scope && (matchesProjKey(st.bundle.project_scope, pid) || matchesProjKey(st.bundle.project_scope, st.soloProject));
+    const projName = activeProj?.project_name || V9.ProjectView?.findProjectInBundle?.(st.bundle, pid)?.project_name || (psHit ? st.bundle.project_scope.project_name : "") || pid;
     if (pickerBtn) {
       pickerBtn.setAttribute("aria-pressed", String(scoped));
       pickerBtn.setAttribute("data-scoped", String(scoped));
@@ -334,15 +352,16 @@
       document.documentElement.setAttribute("data-effective-nav", isMobile ? "n4" : "r2");
     }
     const projects = resolveFallbackProjects(st.bundle, st.wsTree, st.notesData);
-    const activeProj = scoped ? (projects.find((p) => p.project_id === pid || p.project_id.toLowerCase() === pid.toLowerCase()) || null) : null;
-    const counts = computeBadgeCounts(st.bundle, st.wsTree, st.notesData, pid);
-    syncRow1(projects, activeProj, pid, scoped, st);
+    const activeProj = scoped ? findScopedProject(projects, pid, st.bundle) : null;
+    const effPid = activeProj?.project_id || pid;
+    const counts = computeBadgeCounts(st.bundle, st.wsTree, st.notesData, effPid);
+    syncRow1(projects, activeProj, effPid, scoped, st);
     syncRow2AndMobileTabs(view, scoped, counts);
-    syncRow2RightSlot(view, scoped, activeProj, pid);
+    syncRow2RightSlot(view, scoped, activeProj, effPid);
     if (getEl("v9ProjectsDialog")?.open && !opts?.skipModalRefresh) {
       V9.ProjectsModal?.renderProjectRows?.();
     }
-    return { view, scoped, counts };
+    return { view, scoped, counts, project_id: effPid };
   }
 
   const surfaceForView = (v) => (v === "billing" ? "billing" : ((v === "docs" || v === "relays") ? "workspace" : "analytics"));

@@ -22,7 +22,7 @@ At the same time, letting a single conversation write code, run tests, and revie
 ## Four Core Design Principles
 
 1. **Two Doorways** — Remote Gemini clients enter through the scoped **Nexus Server** (`/<secret>/mcp`), strictly isolated from the private LAN/loopback **Praxis IDE** doorway (`/praxis/<token>/mcp`), which rejects reverse-proxy headers, browser `Origin` headers, public hosts, and non-private IPs with `403`.
-2. **Per-Chat Leases (`nxl_`)** — Zero-password MCP access. Every remote chat obtains coexisting standing `read_only` plus timed `read_write` / `read_handoff` `nxl_` `lease_token` credentials (with clean `read_only` fallback on timed expiry and fail-closed `LEASE_REVOKED` on revocation) via a 4-character approval code in **Overwatch Studio**, paired with WebAuthn Passkeys and approved-IP-only recovery for the `/web` app.
+2. **Per-Chat Leases (`nxl_`)** — Zero-password MCP access. Every remote chat obtains coexisting **`Standing Read-Only`** (`Active until revoked`) plus timed `read_write` / `read_handoff` `nxl_` `lease_token` credentials (`2h · 4h · 8h` timed write/handoff leases and `1h · 2h · 4h` idle revisit timers, with clean `read_only` fallback on timed expiry and fail-closed `LEASE_REVOKED` on revocation) via a 4-character approval code in **Overwatch Studio**, paired with WebAuthn Passkeys and approved-IP-only recovery for the `/web` app.
 3. **Dual-Pool Headroom (`5h` + `7d`) & Sub-100ms Telemetry** — A 60-second Host Quota Poller and 400-day runway ledger track `5-Hour` and `7-Day` capacity across **Gemini IDE Pool**, **Partner IDE Pool**, and synced **Gemini API Budget**, while a two-layer in-memory RAM fleet index and stale-while-revalidate (`SWR`) cache deliver sub-100ms span/project slicing with a `< 2ms` live quota overlay—offloading single-shot reviews, **Background API Run** jobs, and visual audits so interactive slots stay open.
 4. **Single-Lane Hygiene (`1:1:1`)** — Each lease binds one client chat, one target repository, and one active conversation in a dedicated `1:1:1` lane, pairing bounded `<repo-slug>-NN` **Waves** (`allow_chained_publish=False` stage-and-preview default), **Clean-Seam Rollover** hints, and **`Use in IDE`** Launch Cards.
 
@@ -30,16 +30,21 @@ At the same time, letting a single conversation write code, run tests, and revie
 
 ## Overwatch Studio Previews
 
-Explore the interactive **Overwatch Studio** demo on the Open Agentic Workbench live hub at [**projects.oaworkbench.org/agy-nexus-mcp/**](https://projects.oaworkbench.org/agy-nexus-mcp/) (see [`./demo/`](https://projects.oaworkbench.org/agy-nexus-mcp/demo/) for sample **Unified Scope Cockpit** telemetry with the Analytics-first symmetric 5-tab bar (**Analytics · Billing Metrics · Handoffs · Relays · Docs & Captures**): **Live Pool Headroom** / **Session & Context Health** alongside `5h` & `7d` Quota Pacers and Engineering Health (**MCP Wire Footprint**, **Provider & Stream Errors**, **Code Health**) on **Analytics**; **Billing Metrics** featuring Home portfolio break-even + clickable **Client & Project Cost Breakdown** + **Cost by Model & Subagent Role** alongside scoped per-project **Project API Retail Value**, **True Allocated Project Cost**, **Prompt Cache Savings**, **Project Unit Economics**, **Session & Wave Cost Ledger** with **Copy Client Summary**, and **Project Model Rate Card Breakdown**; plus the single **Docs & Captures** sub-bar (`Tasks · Plan · Handoff · Workflows · Captures` + `Split with Captures`), **Background API Run**, optional-text **Image Pins**, batch uploads, and **`Use in IDE`**—or open `/web?demo=1` locally).
+Explore the interactive **Overwatch Studio** demo on the Open Agentic Workbench live hub at [**projects.oaworkbench.org/agy-nexus-mcp/**](https://projects.oaworkbench.org/agy-nexus-mcp/) (see [`./demo/`](https://projects.oaworkbench.org/agy-nexus-mcp/demo/) for sample **Unified Scope Cockpit** telemetry with the Analytics-first symmetric 5-tab bar (**Analytics · Billing Metrics · Handoffs · Relays · Docs & Captures**): **Live Pool Headroom** / **Session & Context Health** alongside `5h` & `7d` Quota Pacers and Engineering Health (**MCP Wire Footprint**, **Provider & Stream Errors**, **Code Health**) on **Analytics**; [`./demo/#billing`](https://projects.oaworkbench.org/agy-nexus-mcp/demo/#billing) for Home **Billing Metrics** featuring portfolio break-even + clickable **Client & Project Cost Breakdown** + **Cost by Model & Subagent Role**, and [`./demo/?project=agy-nexus-mcp#billing`](https://projects.oaworkbench.org/agy-nexus-mcp/demo/?project=agy-nexus-mcp#billing) for scoped per-project **Project API Retail Value**, **True Allocated Project Cost**, **Prompt Cache Savings**, **Project Unit Economics**, **Session & Wave Cost Ledger** with **Copy Client Summary**, and **Project Model Rate Card Breakdown**; plus [`./demo/?project=agy-nexus-mcp#docs`](https://projects.oaworkbench.org/agy-nexus-mcp/demo/?project=agy-nexus-mcp#docs) for the single **Docs & Captures** sub-bar (`Tasks · Plan · Handoff · Workflows · Captures` + `Split with Captures`), **Background API Run**, optional-text **Image Pins**, batch uploads, and **`Use in IDE`**—or open `/web?demo=1` locally).
 
 ![Overwatch Studio Analytics View — Live Pool Headroom, 5h & 7d Quota Pacers, Efficiency & Rework, Caliper Share Bars & Activity Heatmap](docs/assets/dashboard-desktop.png)
+
+![Overwatch Studio Home Billing Metrics — API Retail Equivalent, Your Actual Spend, Net Savings vs API, Metered API Burn, Subscription Break-Even & Client & Project Cost Breakdown](docs/assets/billing-desktop.png)
+
+![Overwatch Studio Scoped Per-Project Client Billing — Project API Retail Value, True Allocated Project Cost, Prompt Cache Savings, Session & Wave Cost Ledger with Copy Client Summary](docs/assets/billing-client-desktop.png)
 
 ![Overwatch Studio Docs & Captures — Single Doc Sub-Bar, Split with Captures, Optional-Text Image Pins, Batch Uploads & Use in IDE](docs/assets/workspace-desktop.png)
 
 <details>
-<summary><strong>Mobile Overwatch Studio Views (<code>390px</code> Analytics &amp; Docs &amp; Captures)</strong></summary>
+<summary><strong>Mobile Overwatch Studio Views (<code>390px</code> Analytics, Billing Metrics &amp; Docs &amp; Captures)</strong></summary>
 
 ![Overwatch Studio Mobile Analytics View](docs/assets/dashboard-mobile.png)
+![Overwatch Studio Mobile Billing Metrics View](docs/assets/billing-mobile.png)
 ![Overwatch Studio Mobile Docs & Captures View](docs/assets/workspace-mobile.png)
 
 </details>

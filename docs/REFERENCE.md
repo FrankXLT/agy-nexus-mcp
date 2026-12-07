@@ -47,7 +47,7 @@ AGY-Nexus separates remote observation from local execution across two isolated 
 | Constraint | Value / Rule | Enforcement Point |
 | :--- | :--- | :--- |
 | **Per-Chat Lease Scopes** | `read_only` (standing or timed inspection) vs. `read_write` / `read_handoff` (timed `send_handoff_and_resume`, `export_notebook`, `stop`) | `lease_policy.require_mcp_lease` + `dual_leases.py` (`nxl_` SHA-256 `token_digest` only) |
-| **Lease Lifetimes** | Configurable `1h / 4h / 8h / 12h` max duration; `15m / 30m / 1h / 2h` idle revisit window | `session_leases.json` (`0600`), atomic `fcntl.flock` + `os.replace` |
+| **Lease Lifetimes** | Standing Read-Only (active until revoked) + 2h · 4h · 8h timed duration pills and 1h · 2h · 4h idle revisit timers (backend allows 1h–12h / 15m–4h) | `session_leases.json` (`0600`), atomic `fcntl.flock` + `os.replace` |
 | **MCP Wire Budget** | `< 20 KB` total (`<= 18.5 KB` raw inner JSON / `<= 19.8 KB` escaped outer JSON) | `hygiene.compact_payload_to_wire_budget` + `scrub_nxl_tokens` |
 | **Sequential Turn Cap** | Sequential read-only calls only (`1` call at a time, up to `4` hops/turn; never parallel) | `mcp` FastMCP instructions (`tools_session`, `tools_workspace`) |
 
