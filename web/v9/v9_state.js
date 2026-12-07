@@ -15,25 +15,30 @@
   const isStaticShowcase = () => Boolean(window.AGY_STATIC_SHOWCASE) || window.location.hostname.endsWith(".github.io");
   lsDel("nexus_passphrase"); try { sessionStorage.removeItem("nexus_passphrase"); } catch (_e) {}
   const rawBoot = (global && global.window && global.window.__AGY_BOOT_AUTH) || (global && global.__AGY_BOOT_AUTH), bootAuth = rawBoot && typeof rawBoot === "object" ? rawBoot : {};
-  const normalizeHashView = (h) => (h === "#workspace" || h === "#workspaces" || h === "#notes" || h === ("#re" + "lay") ? "workspace" : "analytics");
+  const LEGACY_RL = "re" + "lay", VALID_COCKPIT = new Set(["analytics", "billing", "handoffs", "relays", "docs"]);
+  const normalizeCockpitHash = (rawHash) => { const h = String(rawHash || "").trim().toLowerCase().replace(/^#/, ""); return (h === "pools" || h === "pools_billing" || h === "pools-billing" || h === "billing-metrics" || h === "billing_metrics" || h === "billing") ? "billing" : (h === "workspace" || h === "workspaces" || h === "files" || h === "captures") ? "docs" : (h === "notes" || h === LEGACY_RL || h === "relays") ? "relays" : (h === "handoff" || h === "handoffs") ? "handoffs" : (VALID_COCKPIT.has(h) ? h : "analytics"); };
+  const urlProj = (urlParams.get("project") || "").trim(), urlSess = (urlParams.get("session") || "").trim(), urlView = (urlParams.get("view") || "").trim();
+  const safeSess = /^[a-zA-Z0-9_-]{1,64}$/.test(urlSess) ? urlSess : null;
+  const initCockpit = window.location.hash ? normalizeCockpitHash(window.location.hash) : (urlView ? normalizeCockpitHash(urlView) : (safeSess ? "docs" : "analytics"));
+  const initSurface = (initCockpit === "docs" || initCockpit === "relays") ? "workspace" : (initCockpit === "billing" ? "billing" : "analytics");
   const loadPools = () => { try { const p = JSON.parse(lsGet("nexus_v9_pacer_pools") || "null"); if (p && typeof p === "object") return { google: p.google !== false, partner: p.partner !== false, api: p.api === true }; } catch (_e) {} return { google: true, partner: true, api: false }; };
   const state = {
     theme: lsGet("nexus_v9_theme") || "white",
     palette: VALID_PALETTES.has(lsGet("nexus_v9_palette")) ? lsGet("nexus_v9_palette") : "maritime",
     appearance: VALID_APPEARANCES.has(lsGet("nexus_v9_appearance")) ? lsGet("nexus_v9_appearance") : "light",
     density: (lsGet("nexus_v9_density") === "d3" || lsGet("nexus_v9_density") === "d4") ? "d3" : "d2",
-    surfaceView: normalizeHashView(window.location.hash), wsSubView: window.location.hash === "#notes" ? "notes" : "docs",
+    cockpitView: initCockpit, surfaceView: initSurface, wsSubView: initCockpit === "relays" ? "notes" : "docs",
     metric: "steps", timeframe: "month", mode: "to_date", horizonMode: "to_date", offset: 0, anchorDate: (urlParams.get("anchor_date") || "").trim(),
     clockFormat: "auto", dateFormat: "auto", usdStyle: "auto", creditsPurchasedUsd: 0, effectivePlanCostUsd: null,
     demoMode: isStaticShowcase() || urlDemo || (!urlPass && lsGet("nexus_demo_mode") === "1"), passphrase: "", authBoot: bootAuth,
     sessionUnlocked: Boolean(bootAuth.unlocked || bootAuth.session_unlocked || global?.window?.__V9_EARLY_AUTH?.unlocked),
     hasPasskeys: Boolean(bootAuth.has_passkeys), authMethod: "", bundle: null, releaseMeta: null, releaseInfo: null, updateOptOut: null,
     pacerPools: loadPools(), modelCaretMode: VALID_CARET_MODES.has(lsGet("nexus_v9_model_caret")) ? lsGet("nexus_v9_model_caret") : "avg",
-    soloModel: "", soloSubagent: "", soloProject: (urlParams.get("project") || "").trim(), selectedProjectId: "",
+    soloModel: "", soloSubagent: "", soloProject: urlProj, selectedProjectId: urlProj,
     heatWeeks: window.innerWidth <= 560 ? 26 : 53, heatPinned: false, heatSelectedDate: "", heatPeriodKey: "",
     wsMode: "split", docMode: "rendered", railOpen: false, railPinned: lsGet("nexus_v9_rail_pinned") === "1",
     openProjects: new Set(), showAllSessionsForProject: new Set(), projectCapturesLoaded: new Set(), projectCapturesPending: new Set(), projectCaptureCounts: {},
-    wsTree: null, wsTreePending: null, selectedSession: null, bucket: null,
+    wsTree: null, wsTreePending: null, selectedSession: safeSess, bucket: null,
     currentDocPath: "", comparePair: null, pendingArtifact: "", notesData: null, notesFilter: "all", notesSelectedId: "",
   };
   const getBasePath = () => window.location.pathname.replace(/\/web(?:\/v9)?(?:\/index\.html)?\/?$/, "");
@@ -55,9 +60,12 @@
     if (state.demoMode && !isStaticShowcase()) p.set("demo", "1"); else p.delete("demo");
     if (state.soloProject) p.set("project", state.soloProject); else p.delete("project");
     if (state.anchorDate) p.set("anchor_date", state.anchorDate); else p.delete("anchor_date");
-    if (state.surfaceView === "workspace" && state.selectedSession) p.set("session", state.selectedSession); else if (state.surfaceView !== "workspace") p.delete("session");
-    const qs = p.toString(), hash = state.surfaceView === "workspace" ? (state.wsSubView === "notes" ? "#notes" : "#workspace") : "#analytics";
-    window.history.replaceState(null, "", `${window.location.pathname}${qs ? `?${qs}` : ""}${hash}`);
+    const rawView = state.cockpitView || (state.surfaceView === "workspace" ? (state.wsSubView === "notes" ? "relays" : "docs") : state.surfaceView);
+    const view = normalizeCockpitHash(rawView);
+    state.cockpitView = view;
+    if (view === "docs" && state.selectedSession) p.set("session", state.selectedSession); else p.delete("session");
+    const qs = p.toString();
+    window.history.replaceState(null, "", `${window.location.pathname}${qs ? `?${qs}` : ""}#${view}`);
   }
   const escHtml = (v) => String(v == null ? "" : v).replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;").replace(/"/g, "&quot;").replace(/'/g, "&#39;");
   const fmtNum = (v) => { const n = Number(v || 0); if (!Number.isFinite(n)) return "0"; const a = Math.abs(n); return a >= 1e9 ? `${(n / 1e9).toFixed(2)}B` : a >= 1e6 ? `${(n / 1e6).toFixed(2)}M` : a >= 1e4 ? `${(n / 1e3).toFixed(1)}k` : Math.round(n).toLocaleString(); };
@@ -166,13 +174,13 @@
   function registerServiceWorker() {
     if (isStaticShowcase() || !("serviceWorker" in navigator)) return;
     navigator.serviceWorker.register(`${getBasePath()}/web/sw.js`, { scope: `${getBasePath() || ""}/` }).catch(() => {});
-    const tag = document.querySelector('meta[name="agy-asset-tag"]')?.getAttribute("content") || "5.0.0"; let swReload = false;
+    const tag = document.querySelector('meta[name="agy-asset-tag"]')?.getAttribute("content") || "5.2.0"; let swReload = false;
     navigator.serviceWorker.addEventListener("controllerchange", () => { if (swReload || sessionStorage.getItem("nexus_sw_reloaded") === tag) return; swReload = true; sessionStorage.setItem("nexus_sw_reloaded", tag); window.location.reload(); });
   }
   function syncShowcaseBar() { const el = typeof document !== "undefined" && document.getElementById ? document.getElementById("v9ShowcaseBar") : null; el?.classList?.toggle?.("hidden", !isStaticShowcase()); }
   const isLiveAuthenticated = () => Boolean(!state.demoMode && (state.sessionUnlocked || state.passphrase));
   const V9 = Object.assign(window.AgyV9 || window.V9 || {}, {
-    state, urlParams, isStaticShowcase, isLiveAuthenticated, syncShowcaseBar, syncUrlState, getBasePath, toAssetUrl, toAbsUrl,
+    state, urlParams, isStaticShowcase, isLiveAuthenticated, syncShowcaseBar, syncUrlState, normalizeCockpitHash, getBasePath, toAssetUrl, toAbsUrl,
     escHtml, fmtNum, fmtUsd, fmtBudgetUsd, fmtBytes, fmtClock, fmtDate, fmtDateTime, cssVar, getPalette, getRampColors, getSeriesColor,
     getModelColor, getActiveSpanTag, formatActiveDaysText, applyTheme, applyPalette, applyAppearance, applyDensity, setPacerPoolState,
     loadModelCaretMode, saveModelCaretMode, showToast, copyText, authHeaders, apiFetch, registerServiceWorker, bindDialogLightDismiss, initTabsA11y,

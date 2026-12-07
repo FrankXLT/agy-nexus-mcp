@@ -396,6 +396,7 @@ for (const id of [
   "v9SortStatus", "v9WireSub", "v9WireClientHost", "v9WireCallsHost",
   "v9HealthDrawerTitle", "v9HealthSummary", "v9HealthBody",
   "v9HeatHeading", "v9PeriodTriggerLabel", "v9PeriodPickerBtn",
+  "v9BillingKpiGrid", "v9BillingSecondaryPair", "v9ClientBillingHost",
 ]) els[id] = makeEl(id);
 
 const modelTable = makeTableEl("models", els.v9ModelTableHead, els.v9ModelTableBody);
@@ -444,6 +445,7 @@ vm.runInContext(fs.readFileSync("web/v9/v9_table_sort.js", "utf-8"), ctx);
 vm.runInContext(fs.readFileSync("web/v9/v9_project_view.js", "utf-8"), ctx);
 vm.runInContext(fs.readFileSync("web/v9/v9_workload_tables.js", "utf-8"), ctx);
 vm.runInContext(fs.readFileSync("web/v9/v9_analytics.js", "utf-8"), ctx);
+vm.runInContext(fs.readFileSync("web/v9/v9_billing_client.js", "utf-8"), ctx);
 
 // 1. Unit checks for V9.TableSort
 assert.strictEqual(V9.TableSort.parseRelativeAgeSeconds("15h ago"), 15 * 3600);
@@ -511,12 +513,12 @@ assert.ok(els.v9ProjSessionTableBody.innerHTML.indexOf("Fresh Active") < els.v9P
 sessTbl.dispatchClickOnHeader("status");
 assert.ok(els.v9ProjSessionTableBody.innerHTML.indexOf("Old Heavy") < els.v9ProjSessionTableBody.innerHTML.indexOf("Fresh Active"));
 
-// 4. Model Workload & Subagent Workload sorting preserving canonical swatches
+// 4. Operational Model Workload & Subagent Workload sorting preserving canonical swatches (no cost column on Analytics)
 const analyticsBundle = {
   summary: { period_label: "MTD", days: 23, active_days: 10 },
   model_usage_vs_target: [
-    { key: "carbon", label: "Gemini 4 Carbon", pool: "google", actual_calls: 100, actual_pct: 60, target_pct: 50, delta_pct: 10, tokens: 200000, est_cost_usd: 2.0 },
-    { key: "argon", label: "Gemini 4 Argon", pool: "google", actual_calls: 50, actual_pct: 40, target_pct: 50, delta_pct: -10, tokens: 800000, est_cost_usd: 9.0 },
+    { key: "carbon", label: "Gemini 4 Carbon", pool: "google", actual_calls: 100, actual_pct: 60, target_pct: 50, delta_pct: 10, est_tokens: 200000, tokens: 200000, est_cost_usd: 2.0 },
+    { key: "argon", label: "Gemini 4 Argon", pool: "google", actual_calls: 50, actual_pct: 40, target_pct: 50, delta_pct: -10, est_tokens: 800000, tokens: 800000, est_cost_usd: 9.0 },
   ],
   subagent_list: [
     { role: "flash-scout", model_label: "Gemini 3.8 Flash", runs: 8, tokens: 100000, est_cost_usd: 0.4, share_pct: 70 },
@@ -526,17 +528,21 @@ const analyticsBundle = {
 };
 V9.state.bundle = analyticsBundle;
 V9.Analytics.renderAnalytics(analyticsBundle, () => {}, {});
+assert.ok(!els.v9ModelTableHead.innerHTML.includes('data-sort-key="cost"'), "Analytics models table must omit cost column");
+assert.ok(!els.v9SubagentTableHead.innerHTML.includes('data-sort-key="cost"'), "Analytics subagents table must omit cost column");
 const carbonColor = V9.getModelColor("carbon", "google", false);
 const argonColor = V9.getModelColor("argon", "google", true);
 assert.notStrictEqual(carbonColor, argonColor);
 const preModelRows = els.v9ModelTableBody.innerHTML.split("<tr ").filter((r) => r.includes("data-solo-model="));
 assert.ok(preModelRows[0].includes("Gemini 4 Carbon") && preModelRows[0].includes(`style="background:${carbonColor}"`), "Pre-sort Carbon preserves deterministic active Google color");
 assert.ok(preModelRows[1].includes("Gemini 4 Argon") && preModelRows[1].includes(`style="background:${argonColor}"`), "Pre-sort Argon preserves deterministic sunset color");
-modelTable.dispatchClickOnHeader("cost");
+modelTable.dispatchClickOnHeader("tokens");
 assert.ok(els.v9ModelTableBody.innerHTML.indexOf("Gemini 4 Argon") < els.v9ModelTableBody.innerHTML.indexOf("Gemini 4 Carbon"));
 const postModelRows = els.v9ModelTableBody.innerHTML.split("<tr ").filter((r) => r.includes("data-solo-model="));
 assert.ok(postModelRows[0].includes("Gemini 4 Argon") && postModelRows[0].includes(`style="background:${argonColor}"`), "Sorted Argon preserves deterministic sunset color");
 assert.ok(postModelRows[1].includes("Gemini 4 Carbon") && postModelRows[1].includes(`style="background:${carbonColor}"`), "Sorted Carbon preserves deterministic active Google color");
+modelTable.dispatchClickOnHeader("calls");
+assert.ok(els.v9ModelTableBody.innerHTML.indexOf("Gemini 4 Carbon") < els.v9ModelTableBody.innerHTML.indexOf("Gemini 4 Argon"));
 
 assert.ok(els.v9SubagentTableBody.innerHTML.indexOf("flash-scout") < els.v9SubagentTableBody.innerHTML.indexOf("argon-sentinel"));
 subTable.dispatchClickOnHeader("tokens");
@@ -552,8 +558,16 @@ const expandedBundle = Object.assign({}, analyticsBundle, {
 });
 V9.state.bundle = expandedBundle;
 V9.Analytics.renderAnalytics(expandedBundle, () => {}, {});
-subTable.dispatchClickOnHeader("cost");
+subTable.dispatchClickOnHeader("runs");
 assert.ok(els.v9SortStatus.textContent.includes("4 rows"), "WeakMap bindSortHeaders must announce updated 4 rows, got: " + els.v9SortStatus.textContent);
+assert.ok(els.v9SubagentTableBody.innerHTML.indexOf("flash-surgeon") < els.v9SubagentTableBody.innerHTML.indexOf("argon-sentinel"));
+
+// 5. BillingClient dollar tables carry sortable retail / saved columns
+V9.BillingClient.render(analyticsBundle, {});
+const billHtml = els.v9ClientBillingHost.innerHTML;
+assert.ok(billHtml.includes('data-bill-sort="billing_projects"') && billHtml.includes('data-bill-key="retail"'), "Billing projects table must have sortable retail column");
+assert.ok(billHtml.includes('data-bill-sort="billing_models"') && billHtml.includes('data-bill-key="retail"') && billHtml.includes('data-bill-key="saved"'), "Billing models table must have sortable retail & saved columns");
+assert.ok(billHtml.includes('data-bill-sort="billing_roles"') && billHtml.includes('data-bill-key="retail"'), "Billing roles table must have sortable retail column");
 """,
         encoding="utf-8",
     )

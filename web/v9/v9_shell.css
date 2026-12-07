@@ -129,27 +129,57 @@
     color: var(--text-primary); opacity: 0.92; cursor: not-allowed;
   }
 
-  /* Segmented Toolbar Controls */
+  /* Segmented Toolbar Controls & Doc Subbar Tabs (4-Theme Parity + Non-Color Indicator) */
   .va-tb-group {
     box-sizing: border-box;
     display: inline-flex; flex-wrap: nowrap; align-items: center; gap: 2px; padding: 2px;
-    border: 1px solid var(--border-subtle); border-radius: var(--radius-sm);
-    background: var(--bg-elevated); flex: 0 0 auto; max-inline-size: none; overflow: visible;
+    border: 1px solid var(--border-strong, var(--border-subtle)); border-radius: var(--radius-sm);
+    background: var(--bg-subtle, var(--bg-elevated)); flex: 0 0 auto; max-inline-size: none; overflow: visible;
   }
   .va-tb-group .va-tb-btn {
-    box-sizing: border-box;
+    position: relative; box-sizing: border-box;
     display: inline-flex; align-items: center; justify-content: center; line-height: 1;
-    min-block-size: 25px; padding: 0.14rem 0.52rem; border: 0;
+    min-block-size: 25px; padding: 0.14rem 0.52rem; border: 1px solid transparent;
     border-radius: max(2px, calc(var(--radius-sm) - 2px));
-    background: transparent; color: var(--text-secondary); box-shadow: none;
+    background: transparent; color: var(--text-secondary); box-shadow: none; cursor: pointer;
   }
+  .va-tb-group .va-tb-btn:hover:not(:disabled) {
+    color: var(--text-primary);
+    background: color-mix(in oklab, var(--bg-surface) 65%, transparent);
+  }
+  .va-tb-group .va-tb-btn:focus-visible { outline: 2px solid var(--accent-primary); outline-offset: -2px; }
+  .va-tb-group .va-tb-btn[aria-selected="true"],
   .va-tb-group .va-tb-btn[aria-pressed="true"],
-  .va-tb-group .va-tb-btn[data-active="true"] {
-    background: var(--bg-surface); color: var(--text-primary); font-weight: 600;
+  .va-tb-group .va-tb-btn[data-active="true"],
+  .va-tb-group .va-tb-btn.is-active {
+    background: var(--bg-surface);
+    border-color: color-mix(in oklab, var(--accent-primary) 42%, var(--border-strong));
+    color: var(--text-primary); font-weight: 700;
     box-shadow: 0 1px 2px rgba(15, 23, 42, 0.08);
+  }
+  [data-theme="dark"] .va-tb-group .va-tb-btn:is([aria-selected="true"], [aria-pressed="true"], [data-active="true"], .is-active),
+  [data-theme="dark-paper"] .va-tb-group .va-tb-btn:is([aria-selected="true"], [aria-pressed="true"], [data-active="true"], .is-active) {
+    background: color-mix(in oklab, var(--accent-primary) 18%, var(--bg-surface));
+    border-color: color-mix(in oklab, var(--accent-primary) 55%, var(--border-strong));
+    box-shadow: none;
+  }
+  .va-tb-group .va-tb-btn:is([aria-selected="true"], [aria-pressed="true"], [data-active="true"], .is-active)::before {
+    content: ""; position: absolute; inset-inline: 0.24rem; inset-block-end: 0;
+    block-size: 0; border-block-end: 2px solid var(--accent-primary); pointer-events: none;
+  }
+  @media (forced-colors: active) {
+    .va-tb-group .va-tb-btn:is([aria-selected="true"], [aria-pressed="true"], [data-active="true"], .is-active) { border-color: Highlight; }
+    .va-tb-group .va-tb-btn:is([aria-selected="true"], [aria-pressed="true"], [data-active="true"], .is-active)::before { border-block-end-color: Highlight; }
   }
   .va-tb-group .va-tb-btn:disabled { opacity: 0.42; cursor: not-allowed; }
   .v9-topbar .v9-caret-down { flex-shrink: 0; }
+
+  /* Focusable Table & List Scroll Regions */
+  [role="region"][tabindex="0"]:focus-visible,
+  .v9-table-scroll[tabindex="0"]:focus-visible,
+  .va-table-wrap[tabindex="0"]:focus-visible {
+    outline: 2px solid var(--accent-primary); outline-offset: 2px; border-radius: var(--radius-sm);
+  }
 
   /* Model Workload Segmented Control */
   .v9-caret-seg {

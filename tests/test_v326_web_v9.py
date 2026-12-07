@@ -39,7 +39,8 @@ def test_web_v9_routes_and_no_store_headers() -> None:
         assert status == 200
         assert "text/html" in hdrs.get("content-type", "")
         assert "no-store" in hdrs.get("cache-control", "")
-        assert b"v9AnalyticsView" in body and b"v9WorkspaceView" in body
+        for view_id in (b"v9AnalyticsView", b"v9BillingView", b"v9HandoffsView", b"v9RelaysView", b"v9DocsView"):
+            assert view_id in body
 
     handled_head, status_head, hdrs_head, body_head = _run_web("/web/v9", method="HEAD")
     assert handled_head is True and status_head == 200 and body_head == b""
@@ -75,32 +76,36 @@ def test_classic_cross_link_navbar_invariance_and_workbench_dom() -> None:
 
     assert live_html == v9_html
     assert 'id="navV9Link"' not in live_html
-    assert 'CACHE_NAME = "agy-nexus-v5.1.0"' in sw_js
+    assert 'CACHE_NAME = "agy-nexus-v5.2.0"' in sw_js
     assert re.search(r'"v9/dist/v9_studio_js\.[0-9a-f]{8}\.min\.js"', sw_js)
 
     topbar_match = re.search(r"<header\b[^>]*class=\"v9-topbar\"[^>]*>([\s\S]*?)</header>", v9_html)
     assert topbar_match is not None
-    assert 'id="v9MenuBtn"' in topbar_match.group(1), "Unified menu button must be pinned in sticky .v9-topbar"
-    assert 'id="v9ActiveProjWrap"' in topbar_match.group(1) and 'id="v9PeriodPickerBtn"' in topbar_match.group(1)
-    assert 'id="v9TopbarWorkspaceCtrl"' in topbar_match.group(1) and 'id="v9OpenUploadBtn"' in topbar_match.group(1)
-    assert 'id="v9DocTabs"' in v9_html and 'id="v9DocSelect"' not in v9_html
-    assert 'id="v9ProjectStrip"' not in v9_html and 'id="v9ResetProjBtn"' in v9_html
+    assert 'id="v9HomeScopeBtn"' in topbar_match.group(1) and 'id="v9ProjectPickerBtn"' in topbar_match.group(1)
+    assert 'id="v9MenuBtn"' not in topbar_match.group(1)
+    row2_match = re.search(r"<nav\b[^>]*id=\"v9Row2Bar\"[^>]*>([\s\S]*?)</nav>", v9_html)
+    assert row2_match is not None
+    assert 'id="v9PeriodPickerBtn"' in row2_match.group(1) and 'id="v9OpenUploadBtn"' in row2_match.group(1)
+    assert 'id="v9DocsSubTabs"' in v9_html and 'id="v9DocTabs"' not in v9_html and 'id="v9DocSelect"' not in v9_html
+    assert 'id="v9ProjectStrip"' not in v9_html and 'id="v9ClearProjectBtn"' in v9_html
     assert 'id="v9HierarchyHost"' not in v9_html
     manifest_txt = (V9_DIR / "dist" / "bundle_manifest.json").read_text(encoding="utf-8")
     assert 'id="v9ProjTableWrap"' in v9_html and "v9_project_view.js" in manifest_txt
-    assert 'id="v9WsProjBtn"' in v9_html and 'id="v9WsShortId"' in v9_html
+    assert 'id="v9DocsSessionSelect"' in v9_html and 'id="v9CopySessBtn"' in v9_html
 
-    for removed in ("v9AnalyticsRailBtn", "v9SidebarToggleBtn", "v9RailResizer", "v9SettingsWrap"):
+    for removed in ("v9AnalyticsRailBtn", "v9SidebarToggleBtn", "v9RailResizer", "v9SettingsWrap", "v9NavRail"):
         assert f'id="{removed}"' not in v9_html
-    assert 'id="v9AppShell"' in v9_html and 'id="v9NavRail"' in v9_html
-    assert 'id="v9DailyStack"' in v9_html and 'id="v9SecondaryPair"' in v9_html
+    assert 'id="v9AppShell"' in v9_html
+    for cockpit_id in ("v9Row2Bar", "v9MobileBottomNav", "v9ProjectPickerBtn", "v9AnalyticsView", "v9BillingView", "v9HandoffsView", "v9RelaysView", "v9DocsView"):
+        assert f'id="{cockpit_id}"' in v9_html
+    assert 'id="v9DailyStack"' in v9_html and 'class="v9-secondary-pair"' in v9_html
     assert "Activity by Hour of Day" in v9_html
     assert "max-inline-size: 1480px" in v9_analytics_css
 
-    doc_hdr_match = re.search(r'<div class="va-pane-hdr v9-doc-hdr">([\s\S]*?)</div>\s*<div class="va-pane-body v9-doc-body">', v9_html)
-    assert doc_hdr_match is not None
-    assert "v9DocModeActions" in doc_hdr_match.group(1) and "v9DocRawBtn" in doc_hdr_match.group(1)
-    assert "v9DocPrintBtn" in doc_hdr_match.group(1)
+    doc_subbar_match = re.search(r'<div class="v9-docs-subbar-right">([\s\S]*?)</div>', v9_html)
+    assert doc_subbar_match is not None
+    assert "v9SplitWithCapturesChk" in doc_subbar_match.group(1) and "v9DocRawBtn" in doc_subbar_match.group(1)
+    assert "v9DocPrintBtn" in doc_subbar_match.group(1)
     assert 'id="v9PeriodPopover"' in v9_html and 'id="v9PeriodTodayBtn"' in v9_html
     for tf, hm in (("month", "to_date"), ("quarter", "to_date"), ("year", "to_date"), ("month", "rolling"), ("quarter", "rolling"), ("year", "rolling")):
         assert f'data-v9-tf="{tf}"' in v9_html and f'data-v9-mode="{hm}"' in v9_html
@@ -147,7 +152,10 @@ def test_classic_cross_link_navbar_invariance_and_workbench_dom() -> None:
 
     for src in (v9_html, v9_an_js, v9_app_js, v9_state_js, v9_an_css):
         assert "v9Ascii" not in src and "asciiTier" not in src and "v9-ascii-pre" not in src
-    assert 'id="v9NavRail" class="v9-nav-rail"' in v9_html
+    assert 'id="v9Row2Bar" class="v9-row2-bar' in v9_html and 'id="v9MobileBottomNav" class="v9-bottom-nav' in v9_html
+    assert 'id="v9ProjectPickerBtn" class="v9-proj-picker' in v9_html
+    for view_id in ("v9AnalyticsView", "v9BillingView", "v9HandoffsView", "v9RelaysView", "v9DocsView"):
+        assert f'id="{view_id}"' in v9_html
     assert "inline-size: 100vw" in v9_rail_css and "inline-size: 50vw" in v9_rail_css
     assert "va-pane:not(.v9-nav-rail)" in v9_ws_css and "background-color: var(--bg-surface);" in v9_rail_css
     assert ">Activity Heatmap<" in v9_html and "52-Week Activity Heatmap" not in v9_html

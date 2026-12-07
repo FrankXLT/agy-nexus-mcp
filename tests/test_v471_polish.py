@@ -373,11 +373,11 @@ console.log(JSON.stringify({
     assert out["ovDark"] == {"bw": 1, "bc": "#0F1624", "ebw": 1, "ebc": "#0F1624"}
 
     headers = re.findall(r'<span class="v9-th-lbl">(.*?)</span>', out["theadHtml"])
-    assert headers == ["Model", "QTD Share", "Calls", "Est $", "Errors", "Tokens", "Guide / Delta", "Pool", "Rate"]
+    assert headers == ["Model", "QTD Share", "Calls", "Errors", "Tokens", "Guide / Delta", "Pool"]
     assert "· 0–50%" in out["theadHtml"]
     dep_row = re.search(r'<tr[^>]*data-deprecated-summary="1"[^>]*>(.*?)</tr>', out["tbodyHtml"], re.S)
     assert dep_row is not None and "colspan" not in dep_row.group(1)
-    assert len(re.findall(r"<td\b", dep_row.group(1))) == 9
+    assert len(re.findall(r"<td\b", dep_row.group(1))) == 7
     assert "QTD share" in out["legendHtml"]
     assert 'title="QTD: 40.0%' in out["caliperHtml"] and "Window:" not in out["caliperHtml"]
 
@@ -428,6 +428,8 @@ const multiBundle = Object.assign({}, lqBundle, {
 const cadMulti = V9.Billing.buildCadenceWhiskerOption(multiBundle, "steps", { text: "#000", sub: "#333", muted: "#666", spine: "#ccc", grid: "#eee", surface: "#fff", elev: "#f8f8f8" }, 600);
 V9.Billing.renderBillingCard(lqBundle);
 const billHtml = mkEl("v9BillingBody").innerHTML;
+V9.BillingClient.render(lqBundle);
+const billKpiHtml = mkEl("v9BillingKpiGrid").innerHTML;
 
 const cadTagHourly = V9.Analytics.resolveCadenceTag({ period: { timeframe: "month", total_days: 1 }, model_series: { dates: ["2026-12-01 08:00", "2026-12-01 09:00"] } });
 const cadTagDaily = V9.Analytics.resolveCadenceTag({ period: { timeframe: "month" }, model_series: { dates: ["2026-12-01", "2026-12-02", "2026-12-03", "2026-12-04"] } });
@@ -445,16 +447,17 @@ console.log(JSON.stringify({
   lqHtml, kpiHtml, stInactive10, stActive22, stActive19, blend12, blendGentle,
   cadToday: { sub: cadToday.subNote, foot: cadToday.footNote, sNames: cadToday.opt.series.map((s) => s.name), lNames: cadToday.opt.legend.data.map((d) => d.name), seriesTypes: cadToday.opt.series.map((s) => s.type) },
   cadMulti: { sub: cadMulti.subNote, sNames: cadMulti.opt.series.map((s) => s.name), lNames: cadMulti.opt.legend.data.map((d) => d.name) },
-  billHtml, cadTagHourly, cadTagDaily, cadTagWeekly, wireClient0, drawerHidden0, drawerOpen0, drawerAttr0, drawerHidden1, errHtml,
+  billHtml, billKpiHtml, cadTagHourly, cadTagDaily, cadTagWeekly, wireClient0, drawerHidden0, drawerOpen0, drawerAttr0, drawerHidden1, errHtml,
 }));
 """
-    files = ["v9_state.js", "v9_quota_cards.js", "v9_pacer_math.js", "v9_burndown.js", "v9_live_quota.js", "v9_billing.js", "v9_analytics.js", "v9_errors_card.js"]
+    files = ["v9_state.js", "v9_quota_cards.js", "v9_pacer_math.js", "v9_burndown.js", "v9_live_quota.js", "v9_billing.js", "v9_billing_math.js", "v9_billing_client.js", "v9_analytics.js", "v9_errors_card.js"]
     out = _run_node_v9(tmp_path, "v471_polish_ui.cjs", files, body)
 
     assert "v9-pacer-bars" in out["lqHtml"] and "v9-pacer-badge" not in out["lqHtml"] and ">100%<" in out["lqHtml"]
     assert out["blend12"]["expPct"] == 0.0 and 80.0 < out["blend12"]["exhaustX"] < 95.0
     assert 20.0 < out["blendGentle"]["expPct"] < 45.0 and out["blendGentle"]["exhaustX"] is None
-    assert "2x Ultra" in out["kpiHtml"]
+    assert "Live Pool Headroom" in out["kpiHtml"] and "Google 77% · Partner 10%" in out["kpiHtml"] and "OK" in out["kpiHtml"]
+    assert "2.0x Ultra" in out["billKpiHtml"] and "API Retail Equivalent" in out["billKpiHtml"]
     ide_tile = out["kpiHtml"].split('data-tile="use_in_ide"')[1]
     assert "Use in IDE" in ide_tile and "Launch Card" in ide_tile
     assert "Gemini 4 Carbon" in ide_tile and "Gemini IDE Pool" in ide_tile

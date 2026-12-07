@@ -398,9 +398,9 @@
   }
 
   function syncSecondaryAlignmentDom(isTwoUp) {
-    const pairEl = document.getElementById("v9SecondaryPair"), cadCard = document.getElementById("v9CadenceCard"), billCard = document.getElementById("v9BillingCard");
-    if (isTwoUp) { pairEl?.setAttribute("data-plot-align", "secondary-row"); cadCard?.removeAttribute("data-plot-align"); billCard?.removeAttribute("data-plot-align"); }
-    else { pairEl?.removeAttribute("data-plot-align"); cadCard?.setAttribute("data-plot-align", "cadence-solo"); billCard?.setAttribute("data-plot-align", "eff-solo"); }
+    const pairs = [document.getElementById("v9SecondaryPair"), document.getElementById("v9BillingSecondaryPair")].filter(Boolean), cadCard = document.getElementById("v9CadenceCard"), billCard = document.getElementById("v9BillingCard");
+    if (isTwoUp) { pairs.forEach((p) => p.setAttribute("data-plot-align", "secondary-row")); cadCard?.removeAttribute("data-plot-align"); billCard?.removeAttribute("data-plot-align"); }
+    else { pairs.forEach((p) => p.removeAttribute("data-plot-align")); cadCard?.setAttribute("data-plot-align", "cadence-solo"); billCard?.setAttribute("data-plot-align", "eff-solo"); }
   }
 
   function disposeOrRenderHost(hostId, opt, emptyMsg) {
@@ -422,7 +422,7 @@
   function mountPrimaryOptions(b, tokens, widthPx) {
     const t = tokens || readThemeTokens(), host1 = document.getElementById("v9ModelChart");
     const fullW = widthPx || Math.max(280, Math.round((host1 && host1.clientWidth) || (window.innerWidth - 48)));
-    const [optModel, optSub, optProj] = buildPrimaryDailyOptions(b, V9.state?.metric || "steps", t, fullW);
+    const opM = V9.state?.metric === "tokens" ? "tokens" : "steps", [optModel, optSub, optProj] = buildPrimaryDailyOptions(b, opM, t, fullW);
     if (window.QuietEChartsDefaults?.alignSharedAxes) {
       window.QuietEChartsDefaults.alignSharedAxes([optModel, optSub, optProj], { containerWidth: window.innerWidth });
     }
@@ -455,7 +455,7 @@
     syncSecondaryAlignmentDom(isTwoUp);
     if (!isDeferredHost(cadHost)) {
       const cadW = Math.max(260, Math.round((cadHost && cadHost.clientWidth) || (isTwoUp ? fullW / 2 : fullW)));
-      const cadPkg = V9.Billing ? V9.Billing.buildCadenceWhiskerOption(b, V9.state?.metric || "steps", t, cadW) : { opt: null, subNote: "", footNote: "" };
+      const opM = V9.state?.metric === "tokens" ? "tokens" : "steps", cadPkg = V9.Billing ? V9.Billing.buildCadenceWhiskerOption(b, opM, t, cadW) : { opt: null, subNote: "", footNote: "" };
       disposeOrRenderHost("v9CadenceChart", cadPkg.opt, "Hourly activity breakdown unavailable");
       const cadSub = document.getElementById("v9CadenceSub"), cadFoot = document.getElementById("v9CadenceFoot");
       if (cadSub) cadSub.textContent = cadPkg.subNote;

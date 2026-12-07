@@ -3,14 +3,9 @@
 from __future__ import annotations
 
 from contextlib import closing
-import functools
-import json
+import functools, inspect, json, re, sqlite3, time, urllib.parse
 from pathlib import Path
-import re
-import sqlite3
-import time
 from typing import Any
-import urllib.parse
 
 import anyio
 
@@ -26,6 +21,7 @@ from agy_nexus.bucket_zip import (
 from agy_nexus.code_health import get_code_health_summary
 import agy_nexus.config as cfg
 from agy_nexus.config import AGY_BG_DIR, AGY_BRAIN_DIR, AGY_DB_FILE, SESSION_STATE
+from agy_nexus.git_remote import count_project_captures_fast, read_project_git_remote, read_relay_cockpit_signals
 from agy_nexus.handoff_queue import list_handoff_tickets
 from agy_nexus.hygiene import is_sensitive_filename
 import agy_nexus.image_pins as _image_pins
@@ -92,13 +88,9 @@ def _resolve_session_workspace_info(conv_id: str) -> tuple[str, str, str]:
     return ws_path, (project_name or "Workspace"), (title or conv_id[:8])
 
 
-def rewrite_markdown_media_links(
-    md_content: str, conv_id: str, ws_path: str = "", ttl_seconds: int = 604800
-) -> str:
+def rewrite_markdown_media_links(md_content: str, conv_id: str, ws_path: str = "", ttl_seconds: int = 604800) -> str:
     """Rewrite local file:///... and relative image references into 7-day signed /web/media/ URLs."""
-    return _bs_rewrite_markdown_media_links(
-        md_content, conv_id, ws_path=ws_path, ttl_seconds=ttl_seconds, brain_dir=AGY_BRAIN_DIR
-    )
+    return _bs_rewrite_markdown_media_links(md_content, conv_id, ws_path=ws_path, ttl_seconds=ttl_seconds, brain_dir=AGY_BRAIN_DIR)
 
 
 def scan_session_uploads(conv_id: str) -> list[dict[str, Any]]:
@@ -111,76 +103,102 @@ def scan_session_artifacts(conv_id: str) -> list[dict[str, Any]]:
     return _bs_scan_session_artifacts(conv_id, brain_dir=AGY_BRAIN_DIR)
 
 
+def _canonical_project_slug(raw_slug: str, workspaces: list[str], pid: str) -> str:
+    """Derive filesystem-safe canonical project slug from explicit slug, workspace leaf, or project_id."""
+    cand = (raw_slug or "").strip() or ((Path(workspaces[0]).parent.name if "/worktrees/" in workspaces[0] else Path(workspaces[0]).name) if workspaces else re.sub(r"[^a-z0-9_-]+", "-", pid.lower()).strip("-"))
+    return re.sub(r"[^a-zA-Z0-9_-]+", "-", cand).strip("-")[:64] if cand else ""
+
+
+def _count_project_scratchpad_captures(brain_dir: Path, clean_slug: str) -> int:
+    """Count visual captures under `.projects/<clean_slug>/scratch/uploads_*`."""
+    if not clean_slug or ".." in clean_slug or "/" in clean_slug or "\\" in clean_slug:
+        return 0
+    proj_dir, pad_dir = brain_dir / ".projects" / clean_slug, brain_dir / ".projects" / clean_slug / "scratch"
+    if proj_dir.is_symlink() or pad_dir.is_symlink() or not pad_dir.is_dir():
+        return 0
+    cnt = 0
+    try:
+        for item in pad_dir.iterdir():
+            if not item.is_symlink() and item.is_dir() and item.name.startswith("uploads_"):
+                cnt += sum(1 for s in item.iterdir() if not s.is_symlink() and s.is_file() and s.suffix.lower() in ALLOWED_MEDIA_EXTENSIONS and not is_sensitive_filename(s.name))
+    except OSError: pass
+    return cnt
+
+
+def _tree_project_cockpit(
+    proj: dict[str, Any], raw_sessions: list[dict[str, Any]], proj_workspaces: list[str],
+    relay_signals: dict[str, Any], proj_capture_count: int, clean_slug: str = "",
+) -> dict[str, Any]:
+    """Build cockpit metadata fields for one workspace-tree project entry."""
+    p_id, p_name = str(proj.get("project_id") or ""), str(proj.get("project_name") or "Workspace")
+    eff_slug = clean_slug or _canonical_project_slug(str(proj.get("slug") or ""), proj_workspaces, p_id)
+    staged, in_work = int(proj.get("staged_count") or 0), int(proj.get("in_work_handoff_count") or 0)
+    ws_slug, p_norm = Path(proj_workspaces[0]).name.lower() if proj_workspaces else "", re.sub(r"[^a-z0-9]+", "-", p_name.lower()).strip("-")
+    unread_map, working_map = relay_signals.get("unread_by_project") or {}, relay_signals.get("working_by_project") or {}
+    sig_keys = (p_id, p_id.lower(), eff_slug.lower(), p_id.removeprefix("ws:").lower(), ws_slug)
+    unread_relays = next((int(unread_map[k]) for k in sig_keys if k and k in unread_map), 0)
+    working_on_now = next((str(working_map[k]).strip()[:240] for k in (*sig_keys, p_norm) if k and str(working_map.get(k) or "").strip()), "")
+    if not working_on_now:
+        live = [s for s in raw_sessions if not (s.get("is_retired") or str(s.get("status") or "").upper() == "RETIRED")]
+        if live:
+            top = max(live, key=lambda s: (bool(s.get("is_running")), float(s.get("last_updated_ts") or 0.0), int(s.get("step_count") or 0)))
+            title, preview = str(top.get("title") or "").strip(), str(top.get("task_preview") or "").strip()
+            preview = "" if preview.lower() == "no active task checklist" else preview
+            working_on_now = (title if title and title.lower() != "untitled conversation" and not (preview and title == str(top.get("conversation_id") or "")[:8]) else (preview or title))[:240]
+    remote = read_project_git_remote(proj_workspaces, project_slug=eff_slug or p_id, project_name=p_name)
+    return {
+        "slug": eff_slug, "workspaces": proj_workspaces, "active_staged_handoffs": staged + in_work,
+        "unread_relays": unread_relays, "capture_count": proj_capture_count, "working_on_now": working_on_now, **remote,
+    }
+
+
 def build_workspace_tree_payload(include_captures: bool = True) -> dict[str, Any]:
     """Build complete hierarchical tree for /web#workspace using human-readable names only."""
     tree_bundle = build_project_session_tree(active_only=False, limit=120)
     inbox = list_handoff_tickets(AGY_BG_DIR, include_superseded=True, limit=60)
     all_tickets = inbox.get("tickets") or []
     staged_tickets = [t for t in all_tickets if str(t.get("status") or "").upper() == "STAGED"]
+    relay_signals = read_relay_cockpit_signals(bg_dir=AGY_BG_DIR)
 
-    queue_node = {
-        "id": "__handoffs_queue__",
-        "title": "Visual Handoffs Queue",
-        "type": "queue",
-        "staged_count": len(staged_tickets),
-        "total_tickets": len(all_tickets),
-        "tickets": all_tickets[:40],
-    }
-
+    queue_node = {"id": "__handoffs_queue__", "title": "Visual Handoffs Queue", "type": "queue", "staged_count": len(staged_tickets), "total_tickets": len(all_tickets), "tickets": all_tickets[:40]}
+    eff_brain, supports_slug = _eff_brain_dir(), "project_slug" in inspect.signature(count_project_captures_fast).parameters
     uncommitted_cache: dict[str, bool] = {}
     projects_out: list[dict[str, Any]] = []
     for proj in tree_bundle.get("projects") or []:
-        p_name = str(proj.get("project_name") or "Workspace")
-        p_id = str(proj.get("project_id") or "")
-        sessions_out: list[dict[str, Any]] = []
+        p_name, p_id = str(proj.get("project_name") or "Workspace"), str(proj.get("project_id") or "")
+        raw_sessions = [s for s in (proj.get("sessions") or ()) if isinstance(s, dict) and s.get("conversation_id")]
+        sessions_out, non_retired_cids, exact_cap_sum = [], [], 0
 
-        for s in proj.get("sessions") or []:
+        for s in raw_sessions:
             cid = str(s.get("conversation_id") or "")
-            if not cid:
-                continue
-            title = str(s.get("title") or cid[:8])
-            uploads = scan_session_uploads(cid)
-            artifacts = scan_session_artifacts(cid)
-            ws_s = str(s.get("workspace_path") or "")
+            title, ws_s = str(s.get("title") or cid[:8]), str(s.get("workspace_path") or "")
+            uploads, artifacts = scan_session_uploads(cid), scan_session_artifacts(cid)
             if ws_s not in uncommitted_cache:
                 uncommitted_cache[ws_s] = check_uncommitted_work(ws_s)
-            posture = evaluate_rollover_posture(
-                cid,
-                ws_path=ws_s,
-                brain_dir=AGY_BRAIN_DIR,
-                step_count=int(s.get("step_count") or 0),
-                has_uncommitted_work=uncommitted_cache[ws_s],
-            )
-            cap_val: int | None = (
-                count_brain_visual_captures(cid, ALLOWED_MEDIA_EXTENSIONS, AGY_BRAIN_DIR)
-                if include_captures
-                else None
-            )
+            posture = evaluate_rollover_posture(cid, ws_path=ws_s, brain_dir=eff_brain, step_count=int(s.get("step_count") or 0), has_uncommitted_work=uncommitted_cache[ws_s])
+            cap_val: int | None = count_brain_visual_captures(cid, ALLOWED_MEDIA_EXTENSIONS, eff_brain) if include_captures else None
+            status_s = str(s.get("status") or ("RUNNING" if s.get("is_running") else "IDLE"))
+            if not (s.get("is_retired") or status_s.upper() == "RETIRED"):
+                non_retired_cids.append(cid)
+                if include_captures and cap_val: exact_cap_sum += cap_val
             sessions_out.append({
-                "conversation_id": cid,
-                "title": title,
-                "workspace_path": str(s.get("workspace_path") or ""),
-                "is_running": bool(s.get("is_running")),
-                "is_pinned": bool(s.get("is_pinned")),
-                "step_count": int(s.get("step_count") or 0),
-                "relative_age": str(s.get("relative_age") or ""),
-                "last_updated_ts": float(s.get("last_updated_ts") or 0.0),
-                "rollover_posture": posture.get("posture", "FRESH"),
-                "capture_count": cap_val,
-                "upload_batches": uploads,
-                "artifacts": artifacts,
+                "conversation_id": cid, "short_id": cid[:8], "title": title, "workspace_path": ws_s,
+                "status": status_s, "is_running": bool(s.get("is_running")), "is_pinned": bool(s.get("is_pinned")),
+                "step_count": int(s.get("step_count") or 0), "relative_age": str(s.get("relative_age") or ""),
+                "last_updated_ts": float(s.get("last_updated_ts") or 0.0), "rollover_posture": posture.get("posture", "FRESH"),
+                "capture_count": cap_val, "upload_batches": uploads, "artifacts": artifacts,
             })
 
+        proj_workspaces = list(dict.fromkeys(str(w).rstrip("/") or str(w) for w in [*(proj.get("workspaces") or ()), *(s.get("workspace_path") for s in raw_sessions if s.get("workspace_path"))] if w))
+        clean_slug = _canonical_project_slug(str(proj.get("slug") or ""), proj_workspaces, p_id)
+        pad_cap_cnt = _count_project_scratchpad_captures(eff_brain, clean_slug)
+        proj_cap_cnt = (exact_cap_sum + pad_cap_cnt) if include_captures else (count_project_captures_fast(non_retired_cids, brain_dir=eff_brain, project_slug=clean_slug) if supports_slug else count_project_captures_fast(non_retired_cids, brain_dir=eff_brain) + pad_cap_cnt)
         projects_out.append({
-            "project_id": p_id,
-            "project_name": p_name,
-            "last_updated_ts": float(proj.get("last_updated_ts") or 0.0),
-            "staged_count": int(proj.get("staged_count") or 0),
-            "in_work_count": int(proj.get("in_work_handoff_count") or 0),
-            "completed_count": int(proj.get("completed_count") or 0),
-            "captures_loaded": bool(include_captures),
-            "sessions": sessions_out,
-            "staged_handoffs": proj.get("staged_handoffs") or [],
+            "project_id": p_id, "project_name": p_name, "last_updated_ts": float(proj.get("last_updated_ts") or 0.0),
+            "staged_count": int(proj.get("staged_count") or 0), "in_work_count": int(proj.get("in_work_handoff_count") or 0),
+            "completed_count": int(proj.get("completed_count") or 0), "captures_loaded": bool(include_captures),
+            "scratchpad_captures": pad_cap_cnt, "sessions": sessions_out, "staged_handoffs": proj.get("staged_handoffs") or [],
+            **_tree_project_cockpit(proj, raw_sessions, proj_workspaces, relay_signals, proj_cap_cnt, clean_slug=clean_slug),
         })
 
     try:
@@ -188,13 +206,8 @@ def build_workspace_tree_payload(include_captures: bool = True) -> dict[str, Any
     except Exception:
         version_info = {}
     return {
-        "ok": True,
-        "version": __version__,
-        "version_info": version_info,
-        "captures_included": bool(include_captures),
-        "queue": queue_node,
-        "projects": projects_out,
-        "selected_session": SESSION_STATE.get("selected_session", ""),
+        "ok": True, "version": __version__, "version_info": version_info, "captures_included": bool(include_captures),
+        "queue": queue_node, "projects": projects_out, "selected_session": SESSION_STATE.get("selected_session", ""),
     }
 
 
@@ -215,13 +228,7 @@ def get_project_captures_payload(project_id: str) -> dict[str, Any]:
             cid = str(s.get("conversation_id") or "")
             if cid and validate_conv_id(cid):
                 counts[cid] = count_brain_visual_captures(cid, ALLOWED_MEDIA_EXTENSIONS, AGY_BRAIN_DIR)
-    return {
-        "ok": True,
-        "project_id": pid,
-        "matched": matched,
-        "counts": counts,
-        "total_captures": sum(counts.values()),
-    }
+    return {"ok": True, "project_id": pid, "matched": matched, "counts": counts, "total_captures": sum(counts.values())}
 
 
 def _eff_brain_dir() -> Path:
@@ -256,49 +263,36 @@ def get_session_bucket_payload(conv_id: str) -> dict[str, Any]:
 
     ws_path, project_name, title = _resolve_session_workspace_info(conv_id)
     repo_slug = Path(ws_path).name if ws_path else project_name.lower().replace(" ", "-")
+    clean_slug = _canonical_project_slug("", [ws_path] if ws_path else [], project_name)
 
-    uploads = scan_session_uploads(conv_id)
-    artifacts = scan_session_artifacts(conv_id)
+    uploads, artifacts = scan_session_uploads(conv_id), scan_session_artifacts(conv_id)
     session_raw, repo_raw = discover_visual_buckets(
         conv_id, workspace_path=ws_path, session_limit=40, repo_limit=30, relative=True, db_file=AGY_DB_FILE,
     )
+    eff_brain = _eff_brain_dir()
     try:
-        pins_index = build_session_pins_index(conv_id, brain_dir=_eff_brain_dir())
+        pins_index = build_session_pins_index(conv_id, brain_dir=eff_brain)
     except Exception:
         pins_index = {"images": {}}
     visual_items = [_format_bucket_visual(v, pins_index=pins_index) for v in session_raw]
     repo_visual_items = [_format_bucket_visual(v, pins_index=pins_index) for v in repo_raw[:30]]
 
-    posture = evaluate_rollover_posture(conv_id, ws_path=ws_path, brain_dir=AGY_BRAIN_DIR)
+    posture = evaluate_rollover_posture(conv_id, ws_path=ws_path, brain_dir=eff_brain)
     return {
-        "ok": True,
-        "conversation_id": conv_id,
-        "title": title,
-        "project_name": project_name,
-        "repo_slug": repo_slug,
-        "workspace_path": ws_path,
-        "uploads": uploads,
-        "artifacts": artifacts,
-        "visual_artifacts": visual_items,
-        "repo_visual_assets": repo_visual_items,
-        "rollover": posture,
+        "ok": True, "conversation_id": conv_id, "title": title, "project_name": project_name, "slug": clean_slug,
+        "repo_slug": repo_slug, "workspace_path": ws_path, "uploads": uploads, "artifacts": artifacts,
+        "scratchpad_captures": _count_project_scratchpad_captures(eff_brain, clean_slug),
+        "visual_artifacts": visual_items, "repo_visual_assets": repo_visual_items, "rollover": posture,
     }
 
 
 def build_session_zip(
-    conv_id: str,
-    requested_files: list[str] | None = None,
-    brain_dir: Path | None = None,
-    ws_path: str = "",
+    conv_id: str, requested_files: list[str] | None = None, brain_dir: Path | None = None, ws_path: str = "",
 ) -> tuple[int, bytes, str]:
     """Delegate session ZIP assembly while binding module-level AGY_BRAIN_DIR and SQLite resolver."""
     return _bz_build_session_zip(
-        conv_id,
-        requested_files=requested_files,
-        brain_dir=brain_dir,
-        ws_path=ws_path,
-        ws_resolver=_resolve_session_workspace_info,
-        default_brain_dir=AGY_BRAIN_DIR,
+        conv_id, requested_files=requested_files, brain_dir=brain_dir, ws_path=ws_path,
+        ws_resolver=_resolve_session_workspace_info, default_brain_dir=AGY_BRAIN_DIR,
     )
 
 
@@ -349,13 +343,8 @@ def get_session_file_payload(conv_id: str, rel_path: str) -> tuple[int, dict[str
     ws_path, _, _ = _resolve_session_workspace_info(conv_id)
     rewritten_text = rewrite_markdown_media_links(raw_text, conv_id, ws_path=ws_path)
     return 200, {
-        "ok": True,
-        "conversation_id": conv_id,
-        "rel_path": clean_rel,
-        "content": rewritten_text,
-        "raw_content": raw_text,
-        "size": st.st_size,
-        "mtime": st.st_mtime,
+        "ok": True, "conversation_id": conv_id, "rel_path": clean_rel,
+        "content": rewritten_text, "raw_content": raw_text, "size": st.st_size, "mtime": st.st_mtime,
     }
 
 

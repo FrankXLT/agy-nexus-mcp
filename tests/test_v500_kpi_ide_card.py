@@ -105,6 +105,14 @@ ctx.AgyV9.fmtUsd = (val) => {{ fmtUsdArgs.push(val); return origFmtUsd(val); }};
 ctx.AgyV9.copyText = (txt, label) => {{ copiedCalls.push({{ txt, label }}); return true; }};
 ctx.AgyV9.getBillingOverrides = () => activeOverrides;
 vm.runInNewContext(fs.readFileSync({json.dumps(str(V9_DIR / "v9_quota_cards.js"))}, "utf8"), ctx);
+vm.runInNewContext(fs.readFileSync({json.dumps(str(V9_DIR / "v9_billing_math.js"))}, "utf8"), ctx);
+vm.runInNewContext(fs.readFileSync({json.dumps(str(V9_DIR / "v9_billing_client.js"))}, "utf8"), ctx);
+
+const billingView = makeEl("v9BillingView", "section");
+const billingKpiGrid = makeEl("v9BillingKpiGrid", "div");
+const billingClientHost = makeEl("v9ClientBillingHost", "div");
+const billingSecPair = makeEl("v9BillingSecondaryPair", "div");
+billingView.children = [billingKpiGrid, billingSecPair, billingClientHost];
 
 const V9 = ctx.AgyV9;
 // 1. Standard bundle with 4-line Data-Only Launch Card & legacy mcp_schema_warning ignored
@@ -158,13 +166,15 @@ const expandedAfterEsc = elems.v9UseInIdeBtn.getAttribute("aria-expanded");
 const popHiddenAfterEsc = elems.v9UseInIdePopover.classList.contains("hidden");
 const focusRestoredOnEsc = ctx.document.activeElement === elems.v9UseInIdeBtn;
 
-// 2. Settings override on Card 3 (effectivePlanCostUsd=100 -> 4.2x Ultra; activeProfile="pro" -> 21x Pro)
+// 2. Settings override on Billing Metrics Card 1 (effectivePlanCostUsd=100 -> 4.2x Ultra; activeProfile="pro" -> 21.0x Pro)
+V9.BillingClient.render(bundleMain);
+const billMain = billingKpiGrid.innerHTML;
 activeOverrides = {{ effectivePlanCostUsd: 100 }};
-V9.QuotaCards.renderFourTileSummaryStrip(bundleMain, "cost");
-const htmlOvrPlan = grid.innerHTML;
+V9.BillingClient.render(bundleMain);
+const billOvrPlan = billingKpiGrid.innerHTML;
 activeOverrides = {{ activeProfile: "pro" }};
-V9.QuotaCards.renderFourTileSummaryStrip(bundleMain, "cost");
-const htmlOvrPro = grid.innerHTML;
+V9.BillingClient.render(bundleMain);
+const billOvrPro = billingKpiGrid.innerHTML;
 activeOverrides = null;
 
 // 3. Partner switched bundle without run_advisor launch_card text (synthesizes 4-line Launch Card)
@@ -193,7 +203,7 @@ V9.QuotaCards.renderBootSummary({{
 const htmlBoot = grid.innerHTML;
 
 console.log(JSON.stringify({{
-  htmlMain, htmlOvrPlan, htmlOvrPro,
+  htmlMain, billMain, billOvrPlan, billOvrPro,
   expandedInit, popHiddenInit,
   expandedAfterOpen, popHiddenAfterOpen, focusAfterOpen,
   copiedCalls, fmtUsdArgs,
@@ -204,20 +214,21 @@ console.log(JSON.stringify({{
 """
     out = _run_node(tmp_path, "v500_kpi_ide_card.cjs", script)
     hm = out["htmlMain"]
+    bm = out["billMain"]
     # Card 4 replaced Pool Split
     assert 'data-tile="pool_split"' not in hm and "Pool Split" not in hm
     assert 'data-tile="use_in_ide"' in hm and "Use in IDE" in hm
     assert 'id="v9UseInIdeBtn"' in hm and 'aria-haspopup="dialog"' in hm and 'aria-controls="v9UseInIdePopover"' in hm
     assert "Launch Card" in hm
     assert "Gemini 4 Carbon" in hm and "Gemini IDE Pool" in hm
-    # Cards 1-3 intact; Card 3 is API Retail Equivalent bound to active tier & Settings override
-    for lbl in ("Steps and Tools", "Tokens and Cache", "API Retail Equivalent", "API Retail Eq."):
+    # Analytics Cards 1-3 intact; Card 3 is Live Pool Headroom (operational), while API Retail Equivalent lives on Billing Metrics
+    for lbl in ("Steps and Tools", "Tokens and Cache", "Live Pool Headroom", "Pool Headroom", "Google 74% · Partner 85%"):
         assert lbl in hm
-    assert "Estimated API Value" not in hm
-    assert "2.1x Ultra" in hm and "Net Savings" in hm
-    assert 420.5 in out["fmtUsdArgs"] and 199.99 in out["fmtUsdArgs"]
-    assert "4.2x Ultra" in out["htmlOvrPlan"] and "$100/mo" in out["htmlOvrPlan"]
-    assert "21x Pro" in out["htmlOvrPro"] and "$19.99/mo" in out["htmlOvrPro"]
+    assert "API Retail Equivalent" not in hm and "Estimated API Value" not in hm
+    assert "API Retail Equivalent" in bm and "2.1x Ultra" in bm and "Net Savings vs API" in bm
+    assert 420.5 in out["fmtUsdArgs"]
+    assert "Plan $100" in out["billOvrPlan"] and "76% saved" in out["billOvrPlan"]
+    assert "21.0x Pro" in out["billOvrPro"] and "AI Pro 1x" in out["billOvrPro"]
 
     # Zero >50K MCP warning badge even if legacy payload carries mcp_schema_warning
     assert "50K MCP" not in hm and "MCP Schema Warning" not in hm and "55,442" not in hm

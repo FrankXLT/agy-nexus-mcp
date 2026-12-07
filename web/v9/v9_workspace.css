@@ -156,20 +156,31 @@
     .v9-ws-split[data-ws-mode="split"] { grid-template-columns: minmax(0, 60fr) minmax(0, 40fr); }
     .v9-ws-split[data-ws-mode="split"] .v9-gal-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); }
   }
-  .v9-doc-hdr { justify-content: space-between; gap: 0.35rem; padding-inline: 0.55rem; }
-  .v9-doc-tabs {
-    border-block-end: 0;
-    flex: 1 1 auto;
+  #v9DocsSubbar, .v9-docs-subbar { gap: 0.38rem 0.55rem; padding: 0.34rem 0.6rem; }
+  #v9DocsSubTabs .va-tb-btn { min-block-size: 30px; block-size: 30px; padding: 0.14rem 0.52rem; }
+  #v9DocsSubTabs .va-tb-btn[hidden], #v9DocsSubTabs .va-tb-btn.hidden { display: none; }
+  #v9DocsSubTabs .va-tb-btn[aria-selected="true"],
+  #v9DocsSubTabs .va-tb-btn.is-active {
+    background: var(--bg-surface);
+    color: var(--accent-primary);
+    font-weight: 700;
+    box-shadow: inset 0 0 0 1px var(--accent-primary);
+  }
+  .v9-docs-subbar-right, .v9-doc-actions {
+    display: inline-flex;
+    align-items: center;
+    gap: 0.36rem;
+    margin-inline-start: auto;
+    flex: 0 0 auto;
     min-inline-size: 0;
-    gap: 0.15rem;
   }
-  .v9-doc-tabs .va-tab {
-    min-block-size: 38px;
-    padding: 0.25rem 0.48rem;
-    font-family: var(--font-mono);
-    font-size: var(--ts-xs);
+  .v9-docs-subbar-right .v9-split-check { margin-inline-start: 0; }
+  .v9-docs-subbar-right .v9-ghost-btn-sm, .v9-doc-actions .v9-ghost-btn-sm {
+    min-block-size: 30px;
+    block-size: 30px;
+    padding: 0.14rem 0.52rem;
+    white-space: nowrap;
   }
-  .v9-doc-actions { display: inline-flex; align-items: center; gap: 0.25rem; flex-shrink: 0; }
   #v9DocRawBtn[aria-pressed="true"] {
     background: var(--bg-surface);
     border-color: var(--accent-primary);
@@ -436,7 +447,7 @@
   #v9CapturesDialog .v9-gal-pane { max-block-size: 74dvb; border-block-start: 0; }
   #v9CapturesDialog .v9-gal-grid { grid-template-columns: repeat(auto-fill, minmax(150px, 1fr)); }
   @media print {
-    .v9-topbar, .v9-ws-context, .v9-doc-hdr, .v9-gal-pane { display: none; }
+    .v9-topbar, .v9-ws-context, #v9DocsHeader, #v9DocsSubbar, .v9-gal-pane { display: none; }
     .v9-ws-wrap, .v9-doc-pane { border: 0; max-block-size: none; overflow: visible; }
     .v9-md-prose { max-inline-size: 100%; font-size: 10.5pt; color: #0F172A; }
   }
@@ -444,23 +455,19 @@
 
 @layer utilities {
   @media (max-width: 759px) {
-    .va-tb-group:has([data-v9-wsmode]),
-    [data-v9-wsmode="split"],
-    [data-v9-wsmode="captures"],
-    .v9-gal-desktop-cols {
-      display: none;
-    }
+    .va-tb-group:has([data-v9-wsmode]), [data-v9-wsmode="split"], [data-v9-wsmode="captures"], .v9-gal-desktop-cols { display: none; }
     .v9-ws-proj-btn { max-inline-size: min(128px, 32vw); }
-    .v9-gal-hdr, .v9-doc-hdr { block-size: auto; min-block-size: 40px; padding-block: 0.2rem; }
-    .v9-doc-hdr { flex-wrap: wrap; row-gap: 0.2rem; }
-    .v9-doc-tabs { flex: 1 1 100%; overflow-x: auto; }
-    .v9-doc-actions { margin-inline-start: auto; }
+    .v9-gal-hdr { block-size: auto; min-block-size: 40px; padding-block: 0.2rem; }
+    #v9DocsSubbar, .v9-docs-subbar { flex-wrap: wrap; row-gap: 0.35rem; padding: 0.34rem 0.48rem; }
+    #v9DocsSubTabs { flex: 1 1 100%; overflow-x: auto; }
+    .v9-docs-subbar-right, .v9-doc-actions { flex: 0 1 auto; flex-wrap: wrap; justify-content: flex-end; margin-inline-start: auto; }
     .v9-gal-toolbar .v9-nav-btn { min-block-size: 36px; padding: 0.14rem 0.38rem; }
   }
   @media (max-width: 639px) {
     .v9-ws-context { block-size: auto; min-block-size: 36px; max-block-size: none; flex-wrap: wrap; padding-block: 0.26rem; row-gap: 0.26rem; }
-    .v9-ws-proj-btn, .v9-ws-context .v9-ghost-btn-sm, .v9-doc-tabs .va-tab,
-    .v9-doc-actions .v9-ghost-btn-sm, .v9-gal-toolbar .v9-nav-btn { min-block-size: 44px; min-inline-size: 44px; }
+    .v9-ws-proj-btn, .v9-ws-context .v9-ghost-btn-sm, #v9DocsSubbar #v9DocsSubTabs .va-tb-btn,
+    .v9-docs-subbar-right .v9-ghost-btn-sm, .v9-doc-actions .v9-ghost-btn-sm,
+    .v9-gal-toolbar .v9-nav-btn { min-block-size: 44px; block-size: auto; min-inline-size: 44px; }
     .v9-ws-context .v9-ws-notes-proj-signal { align-self: center; min-block-size: 26px; block-size: auto; white-space: nowrap; flex-shrink: 0; max-inline-size: min(168px, 100%); }
   }
   @container galpane (max-width: 360px) {

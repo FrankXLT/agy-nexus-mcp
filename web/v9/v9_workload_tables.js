@@ -6,7 +6,6 @@
   const esc = (s) => (V9.escHtml ? V9.escHtml(s) : String(s == null ? "" : s).replace(/[&<>"']/g, (c) => ESC_MAP[c]));
   const safeCol = (c) => (typeof c === "string" && /^(#[0-9a-fA-F]{3,8}|var\(--[a-zA-Z0-9_-]+\)|rgba?\([0-9.,\s%]+\))$/.test(c.trim()) ? c.trim() : "var(--accent)");
   const fmtNum = (n) => (V9.fmtNum ? V9.fmtNum(n) : String(Math.round(Number(n || 0))));
-  const fmtUsd = (n) => (V9.fmtUsd ? V9.fmtUsd(n) : `$${Number(n || 0).toFixed(2)}`);
   const colAt = (i, m) => {
     const isDep = m ? (m.is_deprecated ?? m.is_sunset ?? m.deprecated ?? m.is_retired) : false;
     if (m && typeof V9.getModelColor === "function") return V9.getModelColor(m, m.vendor_family || m.pool_key || m.pool, isDep);
@@ -63,8 +62,9 @@
   }
 
   function resolveRowShares(row, metric, isLive, SB) {
-    const pk = metric === "cost" ? "cost_pct" : (metric === "tokens" ? "tokens_pct" : "steps_pct");
-    const base = SB && SB.resolveCaliperShares ? SB.resolveCaliperShares(row, metric, isLive) : null;
+    const opM = metric === "tokens" ? "tokens" : "steps";
+    const pk = opM === "tokens" ? "tokens_pct" : "steps_pct";
+    const base = SB && SB.resolveCaliperShares ? SB.resolveCaliperShares(row, opM, isLive) : null;
     const r = (row && row.recent) || row || {};
     const pick = (obj, liveOk) => {
       if (!obj || liveOk === false) return 0;
@@ -108,13 +108,22 @@
     return out;
   }
 
+  function ensureScrollRegion(table, ariaLabel) {
+    const wrap = table && (table.closest?.(".v9-table-scroll, .va-table-wrap") || table.parentElement);
+    if (!wrap || wrap === table || typeof wrap.setAttribute !== "function") return;
+    if (!wrap.getAttribute?.("role")) wrap.setAttribute("role", "region");
+    if (wrap.getAttribute?.("tabindex") == null) wrap.setAttribute("tabindex", "0");
+    if (!wrap.getAttribute?.("aria-label")) wrap.setAttribute("aria-label", ariaLabel);
+  }
+
   function ensureWorkloadHead(table, tableId, thHtmlStr, spanTag, shareIdx = 1, shareLabel = "", scaleMax = 100) {
     const thead = table && table.tHead;
     if (!thead || !V9.TableSort) return;
     const prevSpan = thead.dataset ? thead.dataset.v9SpanTag : undefined;
     const hasSort = thead.querySelector && thead.querySelector(`[data-sort-table="${tableId}"]`);
+    const hasStaleCost = Boolean(thead.querySelector?.('[data-col="cost"], [data-col="rate"]'));
     const missingSubLayout = tableId === "subagents" && thead.querySelector && (!thead.querySelector('[data-col="steps_per_run"]') || !thead.querySelector('[data-col="efficiency"]'));
-    if (!hasSort || missingSubLayout || (spanTag && prevSpan && prevSpan !== spanTag)) {
+    if (!hasSort || hasStaleCost || missingSubLayout || (spanTag && prevSpan && prevSpan !== spanTag)) {
       thead.innerHTML = `<tr>${thHtmlStr}</tr>`;
     } else {
       V9.TableSort.syncTheadSort(thead, tableId);
@@ -141,7 +150,6 @@
     const isGoogle = String(m.pool_key || m.pool || "").toLowerCase().includes("google");
     const deltaCls = (!isGoogle || !ctx.gHealthy) && delta > 12.0 ? "v9-delta-warn" : (delta >= 0 ? "v9-delta-pos" : "v9-delta-neg");
     const poolRaw = String(m.pool || m.pool_key || "").trim(), poolTxt = fmtPool(poolRaw) || "—";
-    const rateTxt = String(m.rate_label || "").trim() || "—";
     const solo = Boolean(V9.state && V9.state.soloModel === mk);
     const cls = ["v9-row-click", "va-row-compact", extraCls || "", solo ? "is-solo" : (V9.state && V9.state.soloModel ? "is-dim" : "")].filter(Boolean).join(" ");
     const reps = Array.isArray(m.replacement_models) && m.replacement_models.length ? ` -> ${m.replacement_models.join(", ")}` : "";
@@ -153,26 +161,24 @@
       <td data-col="model" class="v9-cell-nowrap"><span class="v9-swatch-dot" style="background:${esc(safeCol(col))}"></span><span class="v9-cell-main v9-cell-nowrap" title="${esc(modelTip)}">${esc(m.label || mk)}</span></td>
       <td data-col="share" class="v9-bar-cell v9-col-share-caliper v9-cell-nowrap">${barHtml}</td>
       <td data-col="calls" class="num v9-mono-num v9-cell-nowrap">${fmtNum(m.actual_calls)}</td>
-      <td data-col="cost" class="num v9-mono-num v9-cell-nowrap">${fmtUsd(Number(m.est_cost_usd || 0))}</td>
       <td data-col="errors" class="num v9-mono-num v9-cell-nowrap v9-err-cell${errCnt > 0 ? " has-errors" : ""}" title="${esc(errCnt > 0 ? `${fmtNum(errCnt)} errors (${errRate.toFixed(1)}%)` : "0 errors")}">${errTxt}</td>
       <td data-col="tokens" class="num v9-cell-nowrap">${fmtNum(entry.tok)}</td>
       <td data-col="delta" class="num v9-col-secondary v9-cell-nowrap" title="${esc(`Target ${tgt.toFixed(0)}% · Delta ${deltaStr}`)}">${tgt.toFixed(0)}% <span class="${deltaCls}">(${esc(deltaStr)})</span></td>
       <td data-col="pool" class="v9-col-secondary v9-cell-nowrap"><span class="v9-cell-sub v9-cell-nowrap" title="${esc(poolTxt)}">${esc(poolTxt)}</span></td>
-      <td data-col="rate" class="v9-col-secondary v9-mono-num v9-cell-nowrap"><span class="v9-cell-sub v9-cell-nowrap" title="${esc(rateTxt)}">${esc(rateTxt)}</span></td>
     </tr>`;
   }
 
   function aggregateDeprecatedModels(depRows, metric) {
-    const pk = metric === "cost" ? "cost_pct" : (metric === "tokens" ? "tokens_pct" : "steps_pct");
+    const pk = metric === "tokens" ? "tokens_pct" : "steps_pct";
     return depRows.reduce((acc, e) => {
       const m = e.m || {};
       acc.calls += Number(m.actual_calls || 0); acc.tokens += Number(e.tok || 0);
-      acc.cost += Number(m.est_cost_usd || 0); acc.sharePct += Number(e.actualPct || 0);
+      acc.sharePct += Number(e.actualPct || 0);
       acc.targetPct += Number(e.targetPct || 0); acc.errors += Number(m.error_count != null ? m.error_count : (m.errors || 0));
       if (m.last_5h && m.last_5h.live !== false) acc.p5 += Number(m.last_5h[pk] != null ? m.last_5h[pk] : (m.last_5h.share_pct || 0));
       if (m.last_7d && m.last_7d.live !== false) acc.p7 += Number(m.last_7d[pk] != null ? m.last_7d[pk] : (m.last_7d.share_pct || 0));
       return acc;
-    }, { calls: 0, tokens: 0, cost: 0, sharePct: 0, targetPct: 0, errors: 0, p5: 0, p7: 0 });
+    }, { calls: 0, tokens: 0, sharePct: 0, targetPct: 0, errors: 0, p5: 0, p7: 0 });
   }
 
   function buildDeprecatedSummaryRow(depRows, ctx, isExp) {
@@ -190,12 +196,10 @@
       <td data-col="model" class="v9-cell-nowrap"><button type="button" class="v9-deprecated-toggle-btn" aria-expanded="${isExp ? "true" : "false"}" aria-controls="${esc(ctrlIds)}" data-deprecated-toggle="1" data-dep-count="${depRows.length}" title="${esc(namesTip)}">${isExp ? "&#9662;" : "&#9656;"} Deprecated Models (${depRows.length})</button></td>
       <td data-col="share" class="v9-bar-cell v9-col-share-caliper v9-cell-nowrap">${barHtml}</td>
       <td data-col="calls" class="num v9-mono-num v9-cell-nowrap">${fmtNum(agg.calls)}</td>
-      <td data-col="cost" class="num v9-mono-num v9-cell-nowrap">${fmtUsd(agg.cost)}</td>
       <td data-col="errors" class="num v9-mono-num v9-cell-nowrap v9-err-cell${agg.errors > 0 ? " has-errors" : ""}">${errTxt}</td>
       <td data-col="tokens" class="num v9-cell-nowrap">${fmtNum(agg.tokens)}</td>
       <td data-col="delta" class="num v9-col-secondary v9-cell-nowrap">${agg.targetPct.toFixed(0)}% <span class="${delta >= 0 ? "v9-delta-pos" : "v9-delta-neg"}">(${esc(deltaStr)})</span></td>
       <td data-col="pool" class="v9-col-secondary v9-cell-nowrap"><span class="v9-cell-sub v9-cell-nowrap">—</span></td>
-      <td data-col="rate" class="v9-col-secondary v9-mono-num v9-cell-nowrap"><span class="v9-cell-sub v9-cell-nowrap">—</span></td>
     </tr>`;
   }
 
@@ -235,33 +239,38 @@
   function renderModelSection(b, rerenderFn) {
     const tbody = document.getElementById("v9ModelTableBody"), subEl = document.getElementById("v9ModelPlotSub");
     if (!tbody || !b) return;
-    const metric = (V9.state && V9.state.metric) || "steps", isLive = b.live !== false && (!b.period || b.period.live !== false);
+    const opMetric = V9.state?.metric === "tokens" ? "tokens" : "steps";
+    const isLive = b.live !== false && (!b.period || b.period.live !== false);
     const spanTag = (typeof V9.getActiveSpanTag === "function" ? V9.getActiveSpanTag(b) : "") || "MTD";
     const rows = Array.isArray(b.model_usage_vs_target) ? b.model_usage_vs_target : (Array.isArray(b.model_balance) ? b.model_balance : []);
     const pools = (b.quota_and_pools && b.quota_and_pools.pools) || {}, gHealthy = !pools.google || pools.google.status === "HEALTHY";
-    if (subEl) subEl.textContent = `${fmtNum(rows.reduce((s, r) => s + Number(r.actual_calls || 0), 0))} calls · ${fmtUsd(rows.reduce((s, r) => s + Number(r.est_cost_usd || 0), 0))}`;
     const table = tbody.closest && tbody.closest("table"), TS = V9.TableSort, SB = V9.SparkBars;
-    const enriched = SB ? SB.computeModelRows(rows, metric, b.model_series) : rows.map((m, origIdx) => {
+    ensureScrollRegion(table, "Model workload summary");
+    const enriched = SB ? SB.computeModelRows(rows, opMetric, b.model_series) : rows.map((m, origIdx) => {
       const act = Number(m.actual_pct || 0), tgt = Number(m.target_pct || 0);
       return { m, origIdx, val: Number(m.actual_calls || 0), tok: sumLayerTokens(b.model_series, m.model_key || m.key, m.est_tokens), actualPct: act, targetPct: tgt, deltaPct: m.delta_pct != null ? Number(m.delta_pct) : Number((act - tgt).toFixed(1)) };
     });
+    if (subEl) {
+      const totCalls = rows.reduce((s, r) => s + Number(r.actual_calls || 0), 0);
+      const totTok = enriched.reduce((s, e) => s + Number(e.tok || 0), 0);
+      subEl.textContent = `${fmtNum(totCalls)} calls · ${fmtNum(totTok)} tokens`;
+    }
+    if (TS?.getSort && ["cost", "rate"].includes(TS.getSort("models").key)) TS.setSort("models", "share", "desc");
     const sorted = TS ? TS.sortItems(enriched, "models", {
       name: { type: "text", get: (e) => e.m.label || e.m.model_key || "" },
       share: (e) => e.actualPct * 1e6 + Number(e.val || e.m.actual_calls || 0),
       calls: (e) => Number(e.m.actual_calls || 0),
-      cost: (e) => Number(e.m.est_cost_usd || 0),
       errors: (e) => Number(e.m.error_count != null ? e.m.error_count : (e.m.errors || 0)),
       tokens: (e) => e.tok,
       delta: (e) => e.deltaPct,
       pool: { type: "text", get: (e) => fmtPool((e.m && (e.m.pool || e.m.pool_key)) || "") },
-      rate: { type: "text", get: (e) => String((e.m && e.m.rate_label) || "") },
     }) : enriched;
     const activeRows = sorted.filter((e) => !(e.m && (e.m.is_deprecated || e.m.deprecated))), depRows = sorted.filter((e) => Boolean(e.m && (e.m.is_deprecated || e.m.deprecated)));
-    const depAgg = depRows.length > 0 ? aggregateDeprecatedModels(depRows, metric) : null;
+    const depAgg = depRows.length > 0 ? aggregateDeprecatedModels(depRows, opMetric) : null;
     const isExp = Boolean((V9.state && V9.state.showDeprecatedModels) || (V9.state && V9.state.soloModel && depRows.some((e) => (e.m.model_key || e.m.key) === V9.state.soloModel)));
     const scaleRows = isExp ? activeRows.concat(depRows) : activeRows;
     const scalePts = scaleRows.map((e) => {
-      const cal = resolveRowShares(e.m || {}, metric, isLive, SB);
+      const cal = resolveRowShares(e.m || {}, opMetric, isLive, SB);
       return { sharePct: e.actualPct, targetPct: e.targetPct, last5hPct: cal.pct5, last7dPct: cal.pct7, prev5hPct: cal.prev5, prev7dPct: cal.prev7 };
     });
     if (depAgg) scalePts.push({ sharePct: depAgg.sharePct, targetPct: depAgg.targetPct, last5hPct: depAgg.p5, last7dPct: depAgg.p7, isDeprecatedGroup: true, collapsed: !isExp, expanded: isExp });
@@ -272,12 +281,10 @@
         thCol("models", "name", "Model", "model", { type: "text" }),
         thCol("models", "share", shareLbl, "share", { cls: "v9-col-share-caliper", scaleMax }),
         thCol("models", "calls", "Calls", "calls", { cls: "num" }),
-        thCol("models", "cost", "Est $", "cost", { cls: "num" }),
         thCol("models", "errors", "Errors", "errors", { cls: "num" }),
         thCol("models", "tokens", "Tokens", "tokens", { cls: "num" }),
         thCol("models", "delta", "Guide / Delta", "delta", { cls: "num v9-col-secondary" }),
         thCol("models", "pool", "Pool", "pool", { cls: "v9-col-secondary", type: "text" }),
-        thCol("models", "rate", "Rate", "rate", { cls: "v9-col-secondary", type: "text" }),
       ].join("");
       ensureWorkloadHead(table, "models", headHtml, spanTag, 1, shareLbl, scaleMax);
     } else if (table && table.tHead && table.tHead.querySelector) {
@@ -285,8 +292,8 @@
       if (sh) sh.innerHTML = shareBtnInnerHtml(shareLbl, scaleMax);
     }
     const ml = document.getElementById("v9ModelTableLegend");
-    if (ml) ml.innerHTML = SB && SB.renderTableLegend ? SB.renderTableLegend("models", metric, spanTag) : "";
-    const ctx = { metric, isLive, gHealthy, SB, spanTag, scaleMax, depAgg };
+    if (ml) ml.innerHTML = SB && SB.renderTableLegend ? SB.renderTableLegend("models", opMetric, spanTag) : "";
+    const ctx = { metric: opMetric, isLive, gHealthy, SB, spanTag, scaleMax, depAgg };
     const html = activeRows.map((entry) => renderModelRow(entry, ctx, "", ""));
     if (depRows.length > 0) {
       html.push(buildDeprecatedSummaryRow(depRows, ctx, isExp));
@@ -323,7 +330,6 @@
       <td data-col="role" class="v9-cell-nowrap"><span class="v9-swatch-dot" style="background:${esc(safeCol(col))}"></span><span class="v9-cell-main v9-cell-nowrap" title="${esc(item.role)}">${esc(item.role)}</span>${adjMobile}</td>
       <td data-col="share" class="v9-bar-cell v9-col-share-caliper v9-cell-nowrap">${barHtml}</td>
       <td data-col="runs" class="num v9-mono-num v9-cell-nowrap">${fmtNum(entry.runs)}</td>
-      <td data-col="cost" class="num v9-mono-num v9-cell-nowrap">${fmtUsd(item.est_cost_usd || 0)}</td>
       <td data-col="steps_per_run" class="num v9-col-secondary v9-mono-num v9-cell-nowrap" title="${esc(`${entry.avgStepsTxt} avg · ${fmtNum(entry.maxSteps)} max`)}">${esc(entry.avgStepsTxt)} · ${fmtNum(entry.maxSteps)}${overFlag}</td>
       <td data-col="model" class="v9-col-secondary v9-cell-nowrap">${adjDesktop}</td>
       <td data-col="tokens" class="num v9-col-secondary v9-cell-nowrap">${fmtNum(item.tokens)}</td>${effCells}
@@ -331,11 +337,11 @@
   }
 
   function aggregateUnregSubagents(unregEntries, metric) {
-    const pk = metric === "cost" ? "cost_pct" : (metric === "tokens" ? "tokens_pct" : "steps_pct");
+    const pk = metric === "tokens" ? "tokens_pct" : "steps_pct";
     const agg = unregEntries.reduce((acc, e) => {
       const it = e.item || {};
       acc.runs += Number(e.runs || 0); acc.tokens += Number(it.tokens || 0); acc.steps += Number(it.steps || 0);
-      acc.cost += Number(it.est_cost_usd || 0); acc.sharePct += Number(e.sharePct || 0);
+      acc.sharePct += Number(e.sharePct || 0);
       acc.over120Runs += Number(it.over_120_runs || 0); acc.maxSteps = Math.max(acc.maxSteps, Number(e.maxSteps || it.max_steps_per_run || 0));
       acc.edit_ops += Number(it.edit_ops || 0); acc.unique_files_edited += Number(it.unique_files_edited || 0);
       acc.rework_loops += Number(it.rework_loops || 0); acc.read_bytes += Number(it.read_bytes || 0);
@@ -347,7 +353,7 @@
       if (it.last_5h && it.last_5h.live !== false) acc.p5 += Number(it.last_5h[pk] != null ? it.last_5h[pk] : (it.last_5h.share_pct || 0));
       if (it.last_7d && it.last_7d.live !== false) acc.p7 += Number(it.last_7d[pk] != null ? it.last_7d[pk] : (it.last_7d.share_pct || 0));
       return acc;
-    }, { runs: 0, tokens: 0, steps: 0, cost: 0, sharePct: 0, over120Runs: 0, maxSteps: 0, p5: 0, p7: 0, edit_ops: 0, unique_files_edited: 0, rework_loops: 0, read_bytes: 0, _epfSum: 0, _epfWeight: 0 });
+    }, { runs: 0, tokens: 0, steps: 0, sharePct: 0, over120Runs: 0, maxSteps: 0, p5: 0, p7: 0, edit_ops: 0, unique_files_edited: 0, rework_loops: 0, read_bytes: 0, _epfSum: 0, _epfWeight: 0 });
     if (agg._epfWeight > 0) agg.edits_per_file_per_session = Number((agg._epfSum / agg._epfWeight).toFixed(2));
     delete agg._epfSum; delete agg._epfWeight;
     return agg;
@@ -366,7 +372,6 @@
       <td data-col="role" class="v9-cell-nowrap"><button type="button" class="v9-sub-rollup-btn" aria-expanded="${isExpanded ? "true" : "false"}">${chev}<span>Unregistered / Ad-hoc (${unregEntries.length} ${unregEntries.length === 1 ? "role" : "roles"})</span></button></td>
       <td data-col="share" class="v9-bar-cell v9-col-share-caliper v9-cell-nowrap">${barHtml}</td>
       <td data-col="runs" class="num v9-mono-num v9-cell-nowrap">${fmtNum(agg.runs)}</td>
-      <td data-col="cost" class="num v9-mono-num v9-cell-nowrap">${fmtUsd(agg.cost)}</td>
       <td data-col="steps_per_run" class="num v9-col-secondary v9-mono-num v9-cell-nowrap">${esc(avgTxt)} · ${fmtNum(agg.maxSteps)}${overFlag}</td>
       <td data-col="model" class="v9-col-secondary v9-cell-nowrap"><span class="v9-adj-pill v9-cell-nowrap">Historical ad-hoc</span></td>
       <td data-col="tokens" class="num v9-col-secondary v9-cell-nowrap">${fmtNum(agg.tokens)}</td>${effCells}
@@ -376,15 +381,17 @@
   function renderSubagentSection(b, rerenderFn) {
     const tbody = document.getElementById("v9SubagentTableBody"), subEl = document.getElementById("v9SubPlotSub");
     if (!tbody || !b) return;
-    const metric = (V9.state && V9.state.metric) || "steps", isLive = b.live !== false && (!b.period || b.period.live !== false);
+    const opMetric = V9.state?.metric === "tokens" ? "tokens" : "steps";
+    const isLive = b.live !== false && (!b.period || b.period.live !== false);
     const list = Array.isArray(b.subagent_list) ? b.subagent_list : [];
     const totalRuns = list.reduce((s, r) => s + Number(r.runs || 0), 0), totalSteps = list.reduce((s, r) => s + Number(r.steps || 0), 0);
-    const totalTok = list.reduce((s, r) => s + Number(r.tokens || 0), 0), totalCost = list.reduce((s, r) => s + Number(r.est_cost_usd || 0), 0);
-    const totDenom = metric === "cost" ? totalCost : (metric === "tokens" ? totalTok : totalSteps);
+    const totalTok = list.reduce((s, r) => s + Number(r.tokens || 0), 0);
+    const totDenom = opMetric === "tokens" ? totalTok : totalSteps;
     const table = tbody.closest && tbody.closest("table"), TS = V9.TableSort, SB = V9.SparkBars;
+    ensureScrollRegion(table, "Subagent role summary");
     const enriched = list.map((item, origIdx) => {
-      const runs = Number(item.runs || 0), metricVal = metric === "cost" ? Number(item.est_cost_usd || 0) : (metric === "tokens" ? Number(item.tokens || 0) : Number(item.steps || 0));
-      const sharePct = (metric === "steps" && item.share_pct != null) ? Number(item.share_pct) : (totDenom > 0 ? (metricVal / totDenom) * 100 : Number(item.share_pct || 0));
+      const runs = Number(item.runs || 0), metricVal = opMetric === "tokens" ? Number(item.tokens || 0) : Number(item.steps || 0);
+      const sharePct = (opMetric === "steps" && item.share_pct != null) ? Number(item.share_pct) : (totDenom > 0 ? (metricVal / totDenom) * 100 : Number(item.share_pct || 0));
       const rawAvg = item.avg_steps_per_run != null ? Number(item.avg_steps_per_run) : (runs > 0 ? Number(item.steps || 0) / runs : 0);
       const avgSteps = Number.isFinite(rawAvg) ? rawAvg : 0;
       return { item, origIdx, runs, metricVal, sharePct, avgSteps, maxSteps: Number(item.max_steps_per_run || avgSteps || 0), avgStepsTxt: avgSteps > 0 && avgSteps < 10 ? avgSteps.toFixed(1) : fmtNum(avgSteps) };
@@ -395,11 +402,11 @@
       const v = m[k] != null ? m[k] : (k === "clean" ? m.cleanSortVal : (k === "efficiency" ? m.effSortVal : null));
       return v != null ? Number(v) : -1;
     };
+    if (TS?.getSort && TS.getSort("subagents").key === "cost") TS.setSort("subagents", "share", "desc");
     const sorted = TS ? TS.sortItems(enriched, "subagents", {
       name: { type: "text", get: (e) => e.item.role || "" },
       share: (e) => e.sharePct * 1e6 + e.metricVal,
       runs: (e) => e.runs,
-      cost: (e) => Number(e.item.est_cost_usd || 0),
       steps_per_run: (e) => e.avgSteps,
       steps_run: (e) => e.avgSteps,
       model: { type: "text", get: (e) => (SB && SB.formatSubagentRecentModels ? SB.formatSubagentRecentModels(e.item, isLive).text : (e.item.dominant_model_label || e.item.dominant_model_key || "")) },
@@ -411,10 +418,10 @@
     sorted.forEach((e) => (isRegisteredRole(e.item) ? regEntries : unregEntries).push(e));
     if (subEl) subEl.textContent = unregEntries.length ? `${totalRuns} runs · ${regEntries.length} canonical + ${unregEntries.length} ad-hoc` : `${totalRuns} runs · ${regEntries.length} roles`;
     const isExpanded = Boolean(V9.state && V9.state.showUnregSubagents), hasSoloUnreg = Boolean(V9.state && V9.state.soloSubagent && unregEntries.some((e) => e.item.role === V9.state.soloSubagent));
-    const unregAgg = unregEntries.length > 0 ? aggregateUnregSubagents(unregEntries, metric) : null;
+    const unregAgg = unregEntries.length > 0 ? aggregateUnregSubagents(unregEntries, opMetric) : null;
     const scaleEntries = isExpanded ? regEntries.concat(unregEntries) : regEntries;
     const scalePts = scaleEntries.map((e) => {
-      const cal = resolveRowShares(e.item, metric, isLive, SB);
+      const cal = resolveRowShares(e.item, opMetric, isLive, SB);
       return { sharePct: e.sharePct, last5hPct: cal.pct5, last7dPct: cal.pct7, prev5hPct: cal.prev5, prev7dPct: cal.prev7 };
     });
     if (unregAgg) scalePts.push({ sharePct: unregAgg.sharePct, last5hPct: unregAgg.p5, last7dPct: unregAgg.p7 });
@@ -425,7 +432,6 @@
         thCol("subagents", "name", "Role", "role", { type: "text" }),
         thCol("subagents", "share", shareLbl, "share", { cls: "v9-col-share-caliper", scaleMax }),
         thCol("subagents", "runs", "Runs", "runs", { cls: "num" }),
-        thCol("subagents", "cost", "Est $", "cost", { cls: "num" }),
         thCol("subagents", "steps_per_run", "Steps / Run", "steps_per_run", { cls: "num v9-col-secondary" }),
         thCol("subagents", "model", "Model", "model", { type: "text", cls: "v9-col-secondary" }),
         thCol("subagents", "tokens", "Tokens", "tokens", { cls: "num v9-col-secondary" }),
@@ -438,11 +444,11 @@
       if (sh) sh.innerHTML = shareBtnInnerHtml(shareLbl, scaleMax);
     }
     const sl = document.getElementById("v9SubagentTableLegend");
-    if (sl) sl.innerHTML = SB && SB.renderTableLegend ? SB.renderTableLegend("subagents", metric) : "";
-    const rowsHtml = regEntries.map((entry) => renderSubagentRow(entry, isLive, metric, SB, "", scaleMax));
+    if (sl) sl.innerHTML = SB && SB.renderTableLegend ? SB.renderTableLegend("subagents", opMetric) : "";
+    const rowsHtml = regEntries.map((entry) => renderSubagentRow(entry, isLive, opMetric, SB, "", scaleMax));
     if (unregEntries.length > 0) {
-      rowsHtml.push(buildUnregSummaryRow(unregEntries, isLive, metric, SB, isExpanded, Boolean(V9.state && V9.state.soloSubagent && !hasSoloUnreg), scaleMax, unregAgg));
-      if (isExpanded) unregEntries.forEach((entry) => rowsHtml.push(renderSubagentRow(entry, isLive, metric, SB, "v9-sub-unreg-child", scaleMax)));
+      rowsHtml.push(buildUnregSummaryRow(unregEntries, isLive, opMetric, SB, isExpanded, Boolean(V9.state && V9.state.soloSubagent && !hasSoloUnreg), scaleMax, unregAgg));
+      if (isExpanded) unregEntries.forEach((entry) => rowsHtml.push(renderSubagentRow(entry, isLive, opMetric, SB, "v9-sub-unreg-child", scaleMax)));
     }
     tbody.innerHTML = rowsHtml.join("");
     tbody.querySelectorAll("tr[data-solo-sub]").forEach((tr) => tr.addEventListener("click", () => {

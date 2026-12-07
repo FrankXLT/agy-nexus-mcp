@@ -16,29 +16,14 @@ import re
 import time
 from typing import Any
 
-from agy_nexus.error_scan_cache import (
-    CACHE_VERSION,
-    _SCAN_CACHE_LOCK,
-    collect_transcript_events as _collect_cached_transcript_events,
-    flush_error_scan_cache,
-)
+from agy_nexus.error_scan_cache import CACHE_VERSION, _SCAN_CACHE_LOCK, collect_transcript_events as _collect_cached_transcript_events, flush_error_scan_cache
 from agy_nexus.model_pricing import classify_model_key, get_model_specs_map
-from agy_nexus.stream_drops import (
-    CANCELED_CATEGORY,
-    STOP_ABORT_RE,
-    aggregate_error_summary,
-    classify_transcript_step,
-    empty_error_summary_payload,
-    lock_file as _lock_file,
-    write_mode_600 as _write_mode_600,
-)
+from agy_nexus.stream_drops import CANCELED_CATEGORY, STOP_ABORT_RE, aggregate_error_summary, classify_transcript_step, empty_error_summary_payload, lock_file as _lock_file, write_mode_600 as _write_mode_600
 from agy_nexus.telemetry_scanner import DISPLAY_TZ
 
 ERROR_CATEGORIES: tuple[tuple[str, str], ...] = (
-    ("rate_limit_429", "Rate Limit (429)"),
-    ("provider_overload_5xx", "Provider Overload (5xx)"),
-    ("timeout_stream_drop", "Timeout or Stream Drop"),
-    ("context_token_limit", "Context or Token Limit"),
+    ("rate_limit_429", "Rate Limit (429)"), ("provider_overload_5xx", "Provider Overload (5xx)"),
+    ("timeout_stream_drop", "Timeout or Stream Drop"), ("context_token_limit", "Context or Token Limit"),
     ("auth_budget_offline", "Auth, Budget or Offline Gate"),
 )
 CATEGORY_KEYS: tuple[str, ...] = tuple(k for k, _ in ERROR_CATEGORIES)
@@ -208,12 +193,37 @@ def _collect_transcript_events(
     )
 
 
+def _resolve_scope(
+    scoped_project_id: str, scoped_cids: set[str] | None, scoped_workspaces: set[str] | None,
+    db_convs: dict[str, dict[str, Any]], conv_map: dict[str, Any] | None,
+) -> tuple[str, set[str] | None, set[str] | None]:
+    """Normalize optional project, conversation, and workspace scope filters (None = unfiltered)."""
+    pid = str(scoped_project_id or "").strip()
+    eff_cids = set(scoped_cids) if scoped_cids is not None else ((set(db_convs) | set(conv_map or {})) if pid else None)
+    ws_set = {str(w).strip().rstrip("/") for w in scoped_workspaces if str(w).strip()} if scoped_workspaces is not None else None
+    return pid, eff_cids, ws_set
+
+
+def _matches_error_scope(obj: dict[str, Any], *, eff_cids: set[str] | None, pid: str, ws_set: set[str] | None) -> bool:
+    """Return True when an error/quota event matches the active project/conversation/workspace scope."""
+    ev_cid = str(obj.get("conv_id") or obj.get("conversation_id") or "").strip()
+    ev_pid = str(obj.get("project_id") or "").strip()
+    ev_ws = str(obj.get("workspace") or obj.get("workspace_path") or "").strip().rstrip("/")
+    ws_hit = bool(ev_ws and ws_set and (ev_ws in ws_set or ("/" not in ev_ws and any(w.rsplit("/", 1)[-1] == ev_ws for w in ws_set))))
+    if (ev_cid and eff_cids is not None and ev_cid not in eff_cids) or (ev_pid and pid and ev_pid != pid) or (ev_ws and ws_set is not None and not ws_hit):
+        return False
+    return bool((ev_cid and eff_cids is not None and ev_cid in eff_cids) or (ev_pid and pid and ev_pid == pid) or ws_hit)
+
+
 def _collect_log_and_db_events(
     bg_dir: Path, db_convs: dict[str, dict[str, Any]], conv_models: dict[str, str],
     quota_info: dict[str, Any] | None, ctx_cids: set[str], drop_cids: set[str],
     err_cids: set[str], stop_cids: set[str], end_d: date, now_ep: float,
+    *, scoped_cids: set[str] | None = None, scoped_workspaces: set[str] | None = None, scoped_project_id: str = "",
 ) -> list[dict[str, Any]]:
     """Collect runtime error_events.jsonl, quota 429s, and SQLite conversation status events."""
+    pid, eff_cids, ws_set = _resolve_scope(scoped_project_id, scoped_cids, scoped_workspaces, db_convs, conv_models)
+    is_scoped = bool(pid) or (eff_cids is not None) or (ws_set is not None)
     events: list[dict[str, Any]] = []
     log_path = bg_dir / "error_events.jsonl"
     if log_path.is_file():
@@ -222,7 +232,7 @@ def _collect_log_and_db_events(
                 obj = json.loads(ln) if ln.strip() else None
             except Exception:
                 obj = None
-            if not isinstance(obj, dict):
+            if not isinstance(obj, dict) or (is_scoped and not _matches_error_scope(obj, eff_cids=eff_cids, pid=pid, ws_set=ws_set)):
                 continue
             raw_cat, src, det = str(obj.get("category") or ""), str(obj.get("source") or "runtime_log"), str(obj.get("detail") or "")
             if src == "agy_launcher":
@@ -231,36 +241,39 @@ def _collect_log_and_db_events(
                 elif raw_cat == CANCELED_CATEGORY and _LAUNCHER_DROP_RE.search(det) and not STOP_ABORT_RE.search(det):
                     raw_cat = "timeout_stream_drop"
             if raw_cat in CATEGORY_LABELS or raw_cat == CANCELED_CATEGORY:
-                ev = {"ts": _parse_ts_epoch(obj.get("ts"), 0.0), "category": raw_cat, "source": src, "model_key": str(obj.get("model_key") or ""), "detail": det[:240], "conv_id": str(obj.get("conv_id") or "")}
+                ev_cid = str(obj.get("conv_id") or obj.get("conversation_id") or "").strip()
+                ev = {"ts": _parse_ts_epoch(obj.get("ts"), 0.0), "category": raw_cat, "source": src, "model_key": str(obj.get("model_key") or ""), "detail": det[:240], "conv_id": ev_cid}
                 if raw_cat == CANCELED_CATEGORY:
                     ev["sub_kind"] = str(obj.get("sub_kind") or ("stop_or_abort" if src == "agy_launcher" else "other"))
                 events.append(ev)
 
     q_state: dict[str, Any] = {}
-    if (bg_dir / "quota_state.json").is_file():
+    if (qs_path := bg_dir / "quota_state.json").is_file():
         try:
-            loaded = json.loads((bg_dir / "quota_state.json").read_text(encoding="utf-8", errors="replace"))
+            loaded = json.loads(qs_path.read_text(encoding="utf-8", errors="replace"))
             if isinstance(loaded, dict):
                 q_state = loaded
         except Exception:
             pass
     q_events = list((quota_info or {}).get("quota_429_events") or q_state.get("events") or [])
     for ev in q_events:
-        if isinstance(ev, dict):
+        if isinstance(ev, dict) and (not is_scoped or _matches_error_scope(ev, eff_cids=eff_cids, pid=pid, ws_set=ws_set)):
             pool = str(ev.get("pool") or "").lower()
-            events.append({"ts": _parse_ts_epoch(ev.get("ts"), now_ep), "category": "rate_limit_429", "source": "ide_quota_gate", "model_key": "claude_sonnet_5_5" if pool in ("claude", "partner") else "carbon"})
+            q_rec = {"ts": _parse_ts_epoch(ev.get("ts"), now_ep), "category": "rate_limit_429", "source": "ide_quota_gate", "model_key": "claude_sonnet_5_5" if pool in ("claude", "partner") else "carbon"}
+            if q_cid := str(ev.get("conv_id") or ev.get("conversation_id") or "").strip():
+                q_rec["conv_id"] = q_cid
+            events.append(q_rec)
     legacy_429 = int(q_state.get("total_429_count") or 0) - len(q_events)
-    if legacy_429 > 0 and date.fromtimestamp(now_ep, tz=DISPLAY_TZ) <= end_d:
+    if (not is_scoped) and legacy_429 > 0 and date.fromtimestamp(now_ep, tz=DISPLAY_TZ) <= end_d:
         events.extend({"ts": now_ep, "category": "rate_limit_429", "source": "ide_quota_gate", "model_key": ""} for _ in range(min(legacy_429, 200)))
 
     for cid, meta in db_convs.items():
+        if eff_cids is not None and cid not in eff_cids:
+            continue
         st_u = str(meta.get("status") or "").upper()
         is_stop = bool(meta.get("killed")) or any(k in st_u for k in ("ABORT", "CANCEL", "STOP"))
         is_fail = any(k in st_u for k in ("ERROR", "FAILED"))
-        if not (is_stop or is_fail):
-            continue
-        ep = _parse_ts_epoch(meta.get("last_modified"), 0.0)
-        if ep <= 0:
+        if not (is_stop or is_fail) or (ep := _parse_ts_epoch(meta.get("last_modified"), 0.0)) <= 0:
             continue
         mk = conv_models.get(cid) or (classify_model_key(str(meta.get("agent_name") or "")) if meta.get("agent_name") else "")
         if is_stop and cid not in stop_cids:
@@ -273,18 +286,25 @@ def _collect_log_and_db_events(
 def build_error_summary(
     *, brain_dir: Path, db_convs: dict[str, dict[str, Any]], quota_info: dict[str, Any] | None,
     bg_dir: Path, start_d: date, end_d: date, now_loc: datetime, total_calls: int,
-    conv_models: dict[str, str] | None = None, tz: Any = None,
-    persist: bool = True, ram_events_cache: dict[str, Any] | None = None,
-    pre_statted: dict[str, tuple[float, int]] | None = None,
+    conv_models: dict[str, str] | None = None, tz: Any = None, persist: bool = True,
+    ram_events_cache: dict[str, Any] | None = None, pre_statted: dict[str, tuple[float, int]] | None = None,
+    scoped_cids: set[str] | None = None, scoped_workspaces: set[str] | None = None, scoped_project_id: str = "",
 ) -> dict[str, Any]:
     """Assemble five-category error summary, non-error canceled/interrupted counts, and stream-drop forensics."""
     eff_tz, now_ep, cmap = tz or DISPLAY_TZ, now_loc.timestamp(), conv_models or {}
+    pid, eff_cids, _ = _resolve_scope(scoped_project_id, scoped_cids, scoped_workspaces, db_convs, cmap)
     t_evs, ctx_cids, drop_cids, err_cids, stop_cids = _collect_transcript_events(
         brain_dir, bg_dir, cmap, persist=persist, ram_events_cache=ram_events_cache, pre_statted=pre_statted,
     )
-    all_evs = t_evs + _collect_log_and_db_events(bg_dir, db_convs, cmap, quota_info, ctx_cids, drop_cids, err_cids, stop_cids, end_d, now_ep)
+    if eff_cids is not None:
+        t_evs = [ev for ev in t_evs if str(ev.get("conv_id") or "") in eff_cids]
+        ctx_cids, drop_cids, err_cids, stop_cids = ctx_cids & eff_cids, drop_cids & eff_cids, err_cids & eff_cids, stop_cids & eff_cids
+    log_evs = _collect_log_and_db_events(
+        bg_dir, db_convs, cmap, quota_info, ctx_cids, drop_cids, err_cids, stop_cids, end_d, now_ep,
+        scoped_cids=eff_cids, scoped_workspaces=scoped_workspaces, scoped_project_id=pid,
+    )
     return aggregate_error_summary(
-        all_evs, eff_tz=eff_tz, now_ep=now_ep, start_d=start_d, end_d=end_d, total_calls=total_calls,
+        t_evs + log_evs, eff_tz=eff_tz, now_ep=now_ep, start_d=start_d, end_d=end_d, total_calls=total_calls,
         error_categories=ERROR_CATEGORIES, category_keys=CATEGORY_KEYS, db_convs=db_convs, specs=get_model_specs_map(),
     )
 
@@ -292,18 +312,20 @@ def build_error_summary(
 def attach_error_summary(
     bundle: dict[str, Any], *, brain_dir: Path, db_convs: dict[str, dict[str, Any]],
     quota_info: dict[str, Any] | None, bg_dir: Path, start_d: date, end_d: date,
-    now_loc: datetime, conv_cache: dict[str, dict[str, Any]] | None = None,
-    persist: bool = True, ram_events_cache: dict[str, Any] | None = None,
-    pre_statted: dict[str, tuple[float, int]] | None = None,
+    now_loc: datetime, conv_cache: dict[str, dict[str, Any]] | None = None, persist: bool = True,
+    ram_events_cache: dict[str, Any] | None = None, pre_statted: dict[str, tuple[float, int]] | None = None,
+    scoped_cids: set[str] | None = None, scoped_workspaces: set[str] | None = None, scoped_project_id: str = "",
 ) -> None:
     """Attach error_summary onto stats bundle and error_count/error_rate_pct onto Model Workload rows."""
     cmap = {cid: str(cd.get("last_conv_model") or "") for cid, cd in (conv_cache or {}).items() if isinstance(cd, dict) and cd.get("last_conv_model")}
     tot_calls = int((bundle.get("kpis") or {}).get("window_steps") or 0)
+    pid, eff_cids, _ = _resolve_scope(scoped_project_id, scoped_cids, scoped_workspaces, db_convs, conv_cache)
     try:
         err_sum = build_error_summary(
             brain_dir=brain_dir, db_convs=db_convs, quota_info=quota_info, bg_dir=bg_dir,
             start_d=start_d, end_d=end_d, now_loc=now_loc, total_calls=tot_calls,
             conv_models=cmap, persist=persist, ram_events_cache=ram_events_cache, pre_statted=pre_statted,
+            scoped_cids=eff_cids, scoped_workspaces=scoped_workspaces, scoped_project_id=pid,
         )
     except Exception:
         err_sum = empty_error_summary_payload(tot_calls, ERROR_CATEGORIES, CATEGORY_KEYS)

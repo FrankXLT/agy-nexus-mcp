@@ -7,8 +7,10 @@ from __future__ import annotations
 
 import json
 from pathlib import Path
+import re
 from typing import Any
 
+from agy_nexus.git_remote import count_project_captures_fast, read_project_git_remote, read_relay_cockpit_signals
 from agy_nexus.media_discovery import format_relative_age, parse_iso_epoch
 from agy_nexus.model_pricing import classify_model_key, get_canonical_model_keys, load_model_catalog
 from agy_nexus.stats_budget_views import (
@@ -176,6 +178,45 @@ def _pop_rw_state(bucket: dict[str, Any]) -> tuple[dict[str, int] | None, int, b
     )
 
 
+def _pick_working_on_now(
+    sessions: list[dict[str, Any]], working_map: dict[str, str], pid: str, pname: str, ws_paths: list[str],
+) -> str:
+    """Resolve working_on_now from relay status board or most recent active session."""
+    ws_slug = Path(ws_paths[0]).name.lower() if ws_paths else ""
+    p_norm = re.sub(r"[^a-z0-9]+", "-", pname.lower()).strip("-")
+    for key in (pid, pid.lower(), pid.removeprefix("ws:").lower(), ws_slug, p_norm):
+        if key and (val := str(working_map.get(key) or "").strip()):
+            return val[:240]
+    live = [s for s in sessions if not s.get("is_retired") and str(s.get("status") or "").upper() != "RETIRED"]
+    if not live:
+        return ""
+    top = max(live, key=lambda s: (bool(s.get("is_running")), float(s.get("last_updated_ts") or 0.0), int(s.get("step_count") or 0)))
+    title, preview = str(top.get("title") or "").strip(), str(top.get("_task_preview") or top.get("task_preview") or "").strip()
+    if preview.lower() == "no active task checklist":
+        preview = ""
+    if title and title.lower() != "untitled conversation" and not (preview and title == str(top.get("conversation_id") or "")[:8]):
+        return title[:240]
+    return (preview or title)[:240]
+
+
+def _cockpit_fields(pb: dict[str, Any], relay_signals: dict[str, Any], *, brain_dir: Path | None = None) -> dict[str, Any]:
+    """Build cockpit metadata fields for a project bucket via RAM-cached git_remote helpers."""
+    pid, pname = str(pb.get("project_id") or ""), str(pb.get("project_name") or pb.get("project_id") or "")
+    ws_paths = [str(w) for w in (pb.get("workspaces") or ()) if w]
+    ws_slug = Path(ws_paths[0]).name.lower() if ws_paths else ""
+    sessions = [s for s in (pb.get("sessions") or ()) if isinstance(s, dict)]
+    cids = [str(s["conversation_id"]) for s in sessions if s.get("conversation_id") and not (s.get("is_retired") or str(s.get("status") or "").upper() == "RETIRED")]
+    unread_map, working_map = relay_signals.get("unread_by_project") or {}, relay_signals.get("working_by_project") or {}
+    pslug = re.sub(r"[^a-zA-Z0-9_-]+", "-", str(pb.get("slug") or "").strip() or (Path(ws_paths[0]).parent.name if ws_paths and "/worktrees/" in ws_paths[0] else ws_slug) or pid.removeprefix("ws:")).strip("-")[:64]
+    unread_val = next((int(unread_map[k]) for k in (pid, pid.lower(), pid.removeprefix("ws:").lower(), ws_slug) if k and k in unread_map), 0)
+    remote = read_project_git_remote(ws_paths, project_slug=pslug or pid, project_name=pname, demo_mode=False)
+    return {
+        "active_staged_handoffs": int(pb.get("staged_count") or 0) + int(pb.get("in_work_handoff_count") or 0),
+        "unread_relays": unread_val, "capture_count": count_project_captures_fast(cids, brain_dir=brain_dir, project_slug=pslug),
+        "working_on_now": _pick_working_on_now(sessions, working_map, pid, pname, ws_paths), **remote,
+    }
+
+
 def _build_project_buckets(
     root_sess_stats: dict[str, dict[str, Any]], db_convs: dict[str, dict[str, Any]],
     projects_map: dict[str, dict[str, Any]], tree_bundle: dict[str, Any],
@@ -192,8 +233,10 @@ def _build_project_buckets(
 
     def _init_bucket(pid: str, pname: str) -> dict[str, Any]:
         tp_meta = live_proj_meta.get(pid) or {}
+        ws_raw = [*(tp_meta.get("workspaces") or ()), *((projects_map.get(pid) or {}).get("workspace_paths") or ())]
+        ws_list = list(dict.fromkeys(str(w).rstrip("/") or str(w) for w in ws_raw if w))
         return {
-            "project_id": pid, "project_name": pname, "shared_repo": bool(tp_meta.get("shared_repo")),
+            "project_id": pid, "project_name": pname, "workspaces": ws_list, "shared_repo": bool(tp_meta.get("shared_repo")),
             "running_count": 0, "pinned_count": 0,
             "staged_count": int(tp_meta.get("staged_count") or 0),
             "in_work_handoff_count": int(tp_meta.get("in_work_handoff_count") or 0),
@@ -214,16 +257,17 @@ def _build_project_buckets(
             pid, pname, wpath = str(live_s.get("project_id") or ""), str(live_s.get("project_name") or "Workspace"), str(live_s.get("workspace_path") or meta.get("workspace") or "")
         else:
             pid, pname, wpath = resolve_canonical_project(meta, projects_map)
-        w_steps, w_toks = int(st_info.get("win_steps") or 0), int(st_info.get("win_tokens") or 0)
-        w_cost = int(st_info.get("win_cost_micros") or 0)
+        w_steps, w_toks, w_cost = int(st_info.get("win_steps") or 0), int(st_info.get("win_tokens") or 0), int(st_info.get("win_cost_micros") or 0)
         tot_steps = max(w_steps, int(live_s.get("step_count") or meta.get("step_count") or 0))
         if w_steps == 0 and not live_s:
             continue
         status_s = str(live_s.get("status") or meta.get("status") or "IDLE")
         is_ret = bool(rcid in ret_set or live_s.get("is_retired") or status_s.upper() == "RETIRED")
-        is_run = bool(live_s.get("is_running") or status_s in ("RUNNING", "STALLED_WAITING_APPROVAL"))
-        is_pin = bool(live_s.get("is_pinned"))
+        is_run, is_pin = bool(live_s.get("is_running") or status_s in ("RUNNING", "STALLED_WAITING_APPROVAL")), bool(live_s.get("is_pinned"))
         pb = proj_buckets.setdefault(pid, _init_bucket(pid, pname))
+        clean_w = wpath.rstrip("/") or wpath
+        if clean_w and clean_w not in pb["workspaces"]:
+            pb["workspaces"].append(clean_w)
         pb["running_count"] += int(is_run)
         pb["pinned_count"] += int(is_pin)
         pb["window_steps"] += w_steps
@@ -231,31 +275,26 @@ def _build_project_buckets(
         pb["window_cost_micros"] += w_cost
         pb["total_steps"] += tot_steps
         _fold_bucket_rw(pb, st_info)
-        s1_st = st_info.get("s1_steps") or {}
-        s1_tk = st_info.get("s1_toks") or {}
-        s1_cs = st_info.get("s1_cost") or {}
-        for sk, sv in s1_st.items():
-            pb["_s1_steps"][sk] = pb["_s1_steps"].get(sk, 0) + sv
-        for sk, sv in s1_tk.items():
-            pb["_s1_toks"][sk] = pb["_s1_toks"].get(sk, 0) + sv
-        for sk, sv in s1_cs.items():
-            pb["_s1_cost"][sk] = pb["_s1_cost"].get(sk, 0) + sv
+        s1_st, s1_tk, s1_cs = st_info.get("s1_steps") or {}, st_info.get("s1_toks") or {}, st_info.get("s1_cost") or {}
+        for sk, sv in s1_st.items(): pb["_s1_steps"][sk] = pb["_s1_steps"].get(sk, 0) + sv
+        for sk, sv in s1_tk.items(): pb["_s1_toks"][sk] = pb["_s1_toks"].get(sk, 0) + sv
+        for sk, sv in s1_cs.items(): pb["_s1_cost"][sk] = pb["_s1_cost"].get(sk, 0) + sv
         last_iso = str(live_s.get("last_updated") or meta.get("last_modified") or "")
         last_ts = float(live_s.get("last_updated_ts") or parse_iso_epoch(last_iso) or 0.0)
         rel_age = str(live_s.get("relative_age") or "") or (format_relative_age(last_iso, last_ts) if last_ts > 0 else "recent")
         pb["sessions"].append({
-            "index": str(live_s.get("index") or ""), "conversation_id": rcid, "title": str(live_s.get("title") or meta.get("title") or rcid[:8]),
+            "index": str(live_s.get("index") or ""), "conversation_id": rcid, "short_id": rcid[:8],
+            "title": str(live_s.get("title") or meta.get("title") or rcid[:8]),
             "project_id": pid, "project_name": pname, "workspace_path": wpath, "workspace_short": str(live_s.get("workspace_short") or (Path(wpath).name if wpath else "unassigned")),
             "status": status_s, "is_running": is_run, "is_pinned": is_pin, "is_retired": is_ret,
             "mode": str(live_s.get("mode") or ("WORKTREE" if "/worktrees/" in wpath else "MAIN TREE")),
             "window_steps": w_steps, "window_tokens": w_toks, "window_cost_micros": w_cost, "window_cost_usd": round(w_cost / 1_000_000.0, 4),
             "step_count": tot_steps, "subagent_runs": int(st_info.get("sub_runs") or 0),
-            "has_last_24h": has_l24,
-            "last_24h_steps": sum_slots_in_set(s1_st, l24) if has_l24 else None,
+            "has_last_24h": has_l24, "last_24h_steps": sum_slots_in_set(s1_st, l24) if has_l24 else None,
             "last_24h_tokens": sum_slots_in_set(s1_tk, l24) if has_l24 else None,
             "last_24h_cost_usd": round(sum_slots_in_set(s1_cs, l24) / 1_000_000.0, 4) if has_l24 else None,
-            "last_updated": last_iso, "relative_age": rel_age,
-            "last_updated_ts": last_ts,
+            "last_updated": last_iso, "relative_age": rel_age, "last_updated_ts": last_ts,
+            "_task_preview": str(live_s.get("task_preview") or meta.get("task_preview") or "").strip(),
             "_s1_steps": s1_st, "_s1_toks": s1_tk, "_s1_cost": s1_cs,
         })
 
@@ -268,6 +307,7 @@ def _build_project_buckets(
 def _pack_top_project(
     pb: dict[str, Any], p_idx: int, tot_win_steps: int, groups: list[list[str]],
     *, l24_slots: set[str] | None = None, has_l24: bool = False, slot_idx: dict[str, int] | None = None,
+    relay_signals: dict[str, Any] | None = None, brain_dir: Path | None = None,
 ) -> dict[str, Any]:
     n_bins = len(groups)
     pb["color_slot"] = p_idx
@@ -285,6 +325,7 @@ def _pack_top_project(
         s1_st, s1_tk, s1_cs, l24_slots or set(), has_l24,
         fallback_steps=pb["window_steps"], fallback_tokens=pb["window_tokens"], fallback_cost_micros=pb["window_cost_micros"],
     ))
+    pb.update(_cockpit_fields(pb, relay_signals or {}, brain_dir=brain_dir))
     pb["steps_series"] = _sum_slots(s1_st, groups, slot_idx)
     pb["tokens_series"] = _sum_slots(s1_tk, groups, slot_idx)
     pb["cost_series"] = _sum_slots_usd(s1_cs, groups, slot_idx)
@@ -293,6 +334,7 @@ def _pack_top_project(
     shade_cap, ovf_steps, ovf_toks, ovf_cost, has_ovf, act_rank = min(12, max(1, act_cnt)), [0] * n_bins, [0] * n_bins, [0.0] * n_bins, False, 0
     for s in pb["sessions"]:
         s_st_map, s_tk_map, s_cs_map = s.pop("_s1_steps"), s.pop("_s1_toks"), s.pop("_s1_cost")
+        s.pop("_task_preview", None)
         s["share_pct"] = round((s["window_steps"] / tot_win_steps) * 100.0, 1)
         if s["window_steps"] > 0:
             if act_rank < 11 or act_cnt <= 12:
@@ -317,35 +359,60 @@ def _pack_top_project(
     return pb
 
 
+def _pack_idle_project(ip: dict[str, Any], relay_signals: dict[str, Any], *, brain_dir: Path | None = None) -> None:
+    """Finalize one zero-window-step project bucket with efficiency and cockpit metadata."""
+    ip.pop("_s1_steps", None); ip.pop("_s1_toks", None); ip.pop("_s1_cost", None)
+    _pop_rw_state(ip)
+    ip.update(extract_efficiency_fields(None))
+    ip.update(_cockpit_fields(ip, relay_signals, brain_dir=brain_dir))
+    ip["share_pct"], ip["window_cost_usd"] = 0.0, round(int(ip.get("window_cost_micros") or 0) / 1_000_000.0, 2)
+    ip["sessions"].sort(key=lambda s: (-float(s.get("last_updated_ts") or 0.0), not s["is_running"], -s["step_count"]))
+    for s in ip["sessions"]:
+        s.pop("_s1_steps", None); s.pop("_s1_toks", None); s.pop("_s1_cost", None); s.pop("_task_preview", None)
+        s["share_pct"] = 0.0
+    max_ts = max((float(s.get("last_updated_ts") or 0.0) for s in ip["sessions"]), default=0.0)
+    ip["last_updated_ts"] = max_ts
+    ip["relative_age"] = format_relative_age("", max_ts) if max_ts > 0 else ""
+
+
 def _build_other_projects_rollup(
-    ovf_projs: list[dict[str, Any]], tot_win_steps: int, groups: list[list[str]], *, slot_idx: dict[str, int] | None = None,
+    ovf_projs: list[dict[str, Any]], tot_win_steps: int, groups: list[list[str]],
+    *, slot_idx: dict[str, int] | None = None, relay_signals: dict[str, Any] | None = None, brain_dir: Path | None = None,
 ) -> dict[str, Any]:
-    o_s1_st, o_s1_tk, o_s1_cs, o_sessions, o_handoffs = {}, {}, {}, [], []
-    o_win_st = o_win_tk = o_win_cs = o_run = o_pin = o_stg = o_inw = o_sup = 0
+    o_s1_st, o_s1_tk, o_s1_cs, o_sessions, o_handoffs, ovf_summaries = {}, {}, {}, [], [], []
+    o_win_st = o_win_tk = o_win_cs = o_run = o_pin = o_stg = o_inw = o_sup = o_unread = o_caps = 0
     o_rw, o_hashes, o_surv, o_has_surv, o_tools, o_epf_sum, o_epf_sessions = empty_rework_counters(), set(), 0, False, 0, 0.0, 0
-    for op in ovf_projs:
+    r_sig = relay_signals or {}
+    for ovf_idx, op in enumerate(ovf_projs):
+        op_cockpit = _cockpit_fields(op, r_sig, brain_dir=brain_dir)
+        o_unread, o_caps = o_unread + op_cockpit["unread_relays"], o_caps + op_cockpit["capture_count"]
         o_win_st, o_win_tk, o_win_cs = o_win_st + op["window_steps"], o_win_tk + op["window_tokens"], o_win_cs + op["window_cost_micros"]
         o_run, o_pin, o_stg, o_inw, o_sup = o_run + op["running_count"], o_pin + op["pinned_count"], o_stg + op["staged_count"], o_inw + op["in_work_handoff_count"], o_sup + op["superseded_count"]
         o_handoffs.extend(op.get("staged_handoffs") or [])
         op_rw, op_surv, op_has_surv, op_hashes, op_tools, op_epf_sum, op_epf_sessions = _pop_rw_state(op)
         merge_rework_fields(o_rw, o_hashes, op_rw, op_hashes)
-        o_surv += op_surv
-        o_has_surv = o_has_surv or op_has_surv
-        o_tools += op_tools
-        o_epf_sum += op_epf_sum
-        o_epf_sessions += op_epf_sessions
-        for sk, sv in op.pop("_s1_steps").items():
-            o_s1_st[sk] = o_s1_st.get(sk, 0) + sv
-        for sk, sv in op.pop("_s1_toks").items():
-            o_s1_tk[sk] = o_s1_tk.get(sk, 0) + sv
-        for sk, sv in op.pop("_s1_cost").items():
-            o_s1_cs[sk] = o_s1_cs.get(sk, 0) + sv
+        o_surv, o_has_surv, o_tools = o_surv + op_surv, o_has_surv or op_has_surv, o_tools + op_tools
+        o_epf_sum, o_epf_sessions = o_epf_sum + op_epf_sum, o_epf_sessions + op_epf_sessions
+        for sk, sv in op.pop("_s1_steps").items(): o_s1_st[sk] = o_s1_st.get(sk, 0) + sv
+        for sk, sv in op.pop("_s1_toks").items(): o_s1_tk[sk] = o_s1_tk.get(sk, 0) + sv
+        for sk, sv in op.pop("_s1_cost").items(): o_s1_cs[sk] = o_s1_cs.get(sk, 0) + sv
+        op_max_ts = max((float(s.get("last_updated_ts") or 0.0) for s in op["sessions"]), default=0.0)
         for s in op["sessions"]:
-            s.pop("_s1_steps", None)
-            s.pop("_s1_toks", None)
-            s.pop("_s1_cost", None)
+            s.pop("_s1_steps", None); s.pop("_s1_toks", None); s.pop("_s1_cost", None); s.pop("_task_preview", None)
             s["share_pct"] = round((s["window_steps"] / tot_win_steps) * 100.0, 1)
             o_sessions.append(s)
+        ovf_summaries.append({
+            "project_id": op["project_id"], "project_name": op["project_name"], "color_slot": 10 + ovf_idx,
+            "shared_repo": bool(op.get("shared_repo")), "workspaces": list(op.get("workspaces") or []),
+            "running_count": op["running_count"], "pinned_count": op["pinned_count"], "staged_count": op["staged_count"],
+            "in_work_handoff_count": op["in_work_handoff_count"], "superseded_count": op["superseded_count"],
+            "staged_handoffs": list(op.get("staged_handoffs") or []), "window_steps": op["window_steps"],
+            "window_tokens": op["window_tokens"], "window_cost_usd": round(op["window_cost_micros"] / 1_000_000.0, 2),
+            "share_pct": round((op["window_steps"] / tot_win_steps) * 100.0, 1),
+            "active_sessions_count": sum(1 for s in op["sessions"] if s["window_steps"] > 0),
+            "total_sessions": len(op["sessions"]), "last_updated_ts": op_max_ts,
+            "relative_age": format_relative_age("", op_max_ts) if op_max_ts > 0 else "", **op_cockpit,
+        })
     if o_hashes:
         o_rw["unique_files_edited"] = len(o_hashes)
     o_sessions.sort(key=lambda s: (-s["window_steps"], not s["is_running"], -float(s.get("last_updated_ts") or 0.0), -s["step_count"]))
@@ -353,10 +420,13 @@ def _build_other_projects_rollup(
         "project_id": "__other_projects__", "project_name": "Other Projects", "is_rollup": True, "color_slot": 10,
         "projects_count": len(ovf_projs), "running_count": o_run, "pinned_count": o_pin,
         "staged_count": o_stg, "in_work_handoff_count": o_inw, "superseded_count": o_sup, "staged_handoffs": o_handoffs,
+        "active_staged_handoffs": o_stg + o_inw, "unread_relays": o_unread, "capture_count": o_caps,
+        "working_on_now": next((p["working_on_now"] for p in ovf_summaries if p["working_on_now"]), ""),
+        "repo_provider": "", "repo_label": "", "repo_url": "",
         "window_steps": o_win_st, "window_tokens": o_win_tk, "window_cost_micros": o_win_cs, "window_cost_usd": round(o_win_cs / 1_000_000.0, 2),
         "share_pct": round((o_win_st / tot_win_steps) * 100.0, 1),
         "steps_series": _sum_slots(o_s1_st, groups, slot_idx), "tokens_series": _sum_slots(o_s1_tk, groups, slot_idx), "cost_series": _sum_slots_usd(o_s1_cs, groups, slot_idx),
-        "sessions": o_sessions,
+        "projects": ovf_summaries, "sessions": o_sessions,
     }
     rollup.update(extract_efficiency_fields(
         o_rw, steps=o_win_st, tools=o_tools, surviving_lines=o_surv, has_survival_data=o_has_surv,
@@ -375,6 +445,7 @@ def build_series_and_project_hierarchy(
     db_convs: dict[str, dict[str, Any]], projects_map: dict[str, dict[str, Any]], tree_bundle: dict[str, Any],
     s1_tot_cost: dict[str, int] | None = None, s1_mod_cost: dict[str, dict[str, int]] | None = None, s1_sub_cost: dict[str, dict[str, int]] | None = None,
     l24_slots: set[str] | None = None, has_l24: bool = False, retired_cids: set[str] | None = None,
+    bg_dir: Path | None = None, brain_dir: Path | None = None,
 ) -> dict[str, Any]:
     """Assemble velocity_series, model_series, subagent_series, workspace_series, and Top-10 project_hierarchy."""
     labels, groups, step_h, res_lbl = build_base_slot_grid(period_key, trimmed_days, today_iso, now_hour)
@@ -396,39 +467,24 @@ def build_series_and_project_hierarchy(
     other_ws = [w["workspace"] for w in all_ws_list[5:]]
     ws_layers = {k: (_sum_other_slots(s1_ws_steps, other_ws, n_bins, slot_idx) if k == "other-projects" else _sum_slots(s1_ws_steps.get(k, {}), groups, slot_idx)) for k in ws_keys}
 
+    relay_signals = read_relay_cockpit_signals(bg_dir=bg_dir)
     proj_buckets = _build_project_buckets(root_sess_stats, db_convs, projects_map, tree_bundle, l24_slots=l24_slots, has_l24=has_l24, retired_cids=retired_cids)
     tot_win_steps = max(1, sum(p["window_steps"] for p in proj_buckets.values()))
     active_projs = sorted((p for p in proj_buckets.values() if p["window_steps"] > 0), key=lambda p: (-p["window_steps"], -p["running_count"], -p["staged_count"], -p["total_steps"]))
     idle_projs = sorted((p for p in proj_buckets.values() if p["window_steps"] == 0), key=lambda p: (-p["staged_count"], -p["in_work_handoff_count"], -p["running_count"], -p["pinned_count"], -p["total_steps"]))
 
-    top_projects = [_pack_top_project(pb, p_idx, tot_win_steps, groups, l24_slots=l24_slots, has_l24=has_l24, slot_idx=slot_idx) for p_idx, pb in enumerate(active_projs[:10])]
-    other_projects = _build_other_projects_rollup(active_projs[10:], tot_win_steps, groups, slot_idx=slot_idx) if len(active_projs) > 10 else None
+    top_projects = [_pack_top_project(pb, p_idx, tot_win_steps, groups, l24_slots=l24_slots, has_l24=has_l24, slot_idx=slot_idx, relay_signals=relay_signals, brain_dir=brain_dir) for p_idx, pb in enumerate(active_projs[:10])]
+    other_projects = _build_other_projects_rollup(active_projs[10:], tot_win_steps, groups, slot_idx=slot_idx, relay_signals=relay_signals, brain_dir=brain_dir) if len(active_projs) > 10 else None
     for ip in idle_projs:
-        ip.pop("_s1_steps", None)
-        ip.pop("_s1_toks", None)
-        ip.pop("_s1_cost", None)
-        _pop_rw_state(ip)
-        ip.update(extract_efficiency_fields(None))
-        ip["share_pct"], ip["window_cost_usd"] = 0.0, round(int(ip.get("window_cost_micros") or 0) / 1_000_000.0, 2)
-        ip["sessions"].sort(key=lambda s: (-float(s.get("last_updated_ts") or 0.0), not s["is_running"], -s["step_count"]))
-        for s in ip["sessions"]:
-            s.pop("_s1_steps", None)
-            s.pop("_s1_toks", None)
-            s.pop("_s1_cost", None)
-            s["share_pct"] = 0.0
-        max_ts = max((float(s.get("last_updated_ts") or 0.0) for s in ip["sessions"]), default=0.0)
-        ip["last_updated_ts"] = max_ts
-        ip["relative_age"] = format_relative_age("", max_ts) if max_ts > 0 else ""
+        _pack_idle_project(ip, relay_signals, brain_dir=brain_dir)
 
     seen_cids: set[str] = set()
     latest_cid, latest_ts = "", -1.0
     for pg in [*top_projects, *([other_projects] if other_projects else []), *idle_projs]:
         for s in pg.get("sessions") or []:
-            scid = str(s.get("conversation_id") or "")
-            if scid:
+            if scid := str(s.get("conversation_id") or ""):
                 seen_cids.add(scid)
-                ts = float(s.get("last_updated_ts") or 0.0)
-                if ts > latest_ts:
+                if (ts := float(s.get("last_updated_ts") or 0.0)) > latest_ts:
                     latest_ts, latest_cid = ts, scid
 
     return {

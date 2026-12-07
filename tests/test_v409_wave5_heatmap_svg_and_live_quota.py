@@ -370,11 +370,11 @@ ctx.window.AgyV9.state.metric = "steps";
 AN.renderAnalytics(bundleCoolAndWarm, noop, {});
 LQ.render(bundleCoolAndWarm);
 assert.strictEqual((kpiGrid.innerHTML.match(/class="[^"]*v9-kpi-card[^"]*"/g) || []).length, 4, "Row 1 KPI grid must render 4 summary tiles");
-assert.ok(kpiGrid.innerHTML.includes("Steps and Tools") && kpiGrid.innerHTML.includes("Tokens and Cache") && kpiGrid.innerHTML.includes("API Retail Equivalent") && kpiGrid.innerHTML.includes("Use in IDE"), "4-tile summary headers present");
-assert.ok(!kpiGrid.innerHTML.includes("Quota &amp; Resets") && !kpiGrid.innerHTML.includes("Pool Split"), "Quota & Resets and Pool Split must not appear in Row 1 KPI grid");
-const valueTileHtml = kpiGrid.innerHTML.split('data-tile="value"')[1].split('data-tile="use_in_ide"')[0];
+assert.ok(kpiGrid.innerHTML.includes("Steps and Tools") && kpiGrid.innerHTML.includes("Tokens and Cache") && kpiGrid.innerHTML.includes("Live Pool Headroom") && kpiGrid.innerHTML.includes("Use in IDE"), "4-tile summary headers present");
+assert.ok(!kpiGrid.innerHTML.includes("Quota &amp; Resets") && !kpiGrid.innerHTML.includes("Pool Split") && !kpiGrid.innerHTML.includes("API Retail Equivalent"), "Quota & Resets, Pool Split, and API Retail Equivalent must not appear in Analytics Row 1 KPI grid");
+const headroomTileHtml = kpiGrid.innerHTML.split('data-tile="headroom"')[1].split('data-tile="use_in_ide"')[0];
 const ideTileHtml = kpiGrid.innerHTML.split('data-tile="use_in_ide"')[1];
-assert.ok(valueTileHtml.includes("API Retail Equivalent") && (valueTileHtml.includes("2x Ultra") || valueTileHtml.includes("Ultra")));
+assert.ok(headroomTileHtml.includes("Live Pool Headroom") && headroomTileHtml.includes("Google 53%") && headroomTileHtml.includes("Partner 100%") && headroomTileHtml.includes(">OK<"));
 assert.ok(ideTileHtml.includes("Use in IDE") && ideTileHtml.includes("Launch Card") && ideTileHtml.includes("Gemini 4 Carbon") && ideTileHtml.includes("Gemini IDE Pool"));
 assert.ok(ideTileHtml.includes('id="v9UseInIdePopover" class="v9-popover v9-ide-popover hidden"'));
 QC.setIdePopoverOpen(true, false, kpiGrid);
@@ -400,7 +400,7 @@ assertNoLegacyPacing(kpiGrid.innerHTML + liveQuotaCard.innerHTML);
 
 ctx.window.AgyV9.state.metric = "cost";
 AN.renderKpiCards(bundleCoolAndWarm);
-assert.ok(kpiGrid.innerHTML.includes('data-tile="value" data-state="nominal" data-active-metric="true"') && kpiGrid.innerHTML.includes('data-tile="use_in_ide"') && !kpiGrid.innerHTML.includes("Pool Split"), "Switching metric to cost must highlight API Retail Equivalent while preserving Use in IDE");
+assert.ok(kpiGrid.innerHTML.includes('data-tile="headroom" data-state="nominal"') && kpiGrid.innerHTML.includes('data-tile="use_in_ide"') && !kpiGrid.innerHTML.includes("Pool Split") && !kpiGrid.innerHTML.includes("API Retail Equivalent"), "Cost metric must preserve Live Pool Headroom and Use in IDE without API Retail Equivalent");
 
 ctx.window.AgyV9.state.metric = "steps";
 const bundlePartnerActive = JSON.parse(JSON.stringify(bundleCoolAndWarm));

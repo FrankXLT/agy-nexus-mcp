@@ -202,7 +202,8 @@ console.log(JSON.stringify({{
     assert out["shortSpan"] == "Dec 1"
     assert "1 active day in window" in out["heat1"] and "2 active days in window" in out["heat2"]
     assert out["usd"] == ["$150", "$150.40", "$1,234.50", "$4.20"] and out["bud"] == ["$4", "$4.29"]
-    assert "API Retail Equivalent" in out["kpiHtml"] and "2.1x Ultra" in out["kpiHtml"]
+    assert "Live Pool Headroom" in out["kpiHtml"] and "Google 22% · Partner 10%" in out["kpiHtml"] and "Resets in " in out["kpiHtml"]
+    assert "API Retail Equivalent" not in out["kpiHtml"]
     ide_tile = out["kpiHtml"].split('data-tile="use_in_ide"')[1]
     assert "Use in IDE" in ide_tile and "Launch Card" in ide_tile
     assert "Gemini 4 Carbon" in ide_tile and "Gemini IDE Pool" in ide_tile

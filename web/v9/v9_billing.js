@@ -119,17 +119,17 @@
   }
 
   function buildCadenceWhiskerOption(b, metric, t, cardW) {
+    const opM = metric === "tokens" ? "tokens" : "steps";
     const hw = b && (b.hourly_whiskers || b.hourly_activity_whiskers), axisFont = V9.cssVar("--font-mono", "monospace");
-    const mKey = metric === "cost" ? "cost" : (metric === "tokens" ? "tokens" : "steps"), yName = metric === "cost" ? "USD" : (metric === "tokens" ? "tokens" : "steps");
-    const spanPrefix = formatSpanPrefix(b);
-    if (!hw || !Array.isArray(hw.hours) || !Array.isArray(hw[mKey])) return buildCadenceFallbackOption(b, metric, t, axisFont, yName, spanPrefix);
+    const mKey = opM, yName = opM, spanPrefix = formatSpanPrefix(b);
+    if (!hw || !Array.isArray(hw.hours) || !Array.isArray(hw[mKey])) return buildCadenceFallbackOption(b, opM, t, axisFont, yName, spanPrefix);
     const rows = hw[mKey], hasL24Raw = Boolean(hw.has_last_24h);
     const actDays = Math.max(0, Math.round(finiteNum(hw.active_days_count ?? b?.kpis?.active_days ?? b?.period?.active_days, 0)));
     const todayOnly = actDays <= 1 || isSingleTodaySpan(b, hw, rows, actDays), showL24 = hasL24Raw && !todayOnly;
     const { colors, series, legendData } = buildWhiskerSeriesAndLegend(rows, t, todayOnly, showL24);
-    const metricLbl = metric === "cost" ? "Cost" : (metric === "tokens" ? "Tokens" : "Steps");
+    const metricLbl = opM === "tokens" ? "Tokens" : "Steps";
     const opt = {
-      color: colors, animation: false, independentXSpan: true, yUnit: `whiskers_${metric}`, backgroundColor: "transparent",
+      color: colors, animation: false, independentXSpan: true, yUnit: `whiskers_${opM}`, backgroundColor: "transparent",
       legend: { show: true, top: 2, right: 8, itemWidth: 11, itemHeight: 11, data: legendData, textStyle: { color: t.sub, fontSize: 10, fontFamily: axisFont } },
       tooltip: {
         trigger: "axis", confine: true, backgroundColor: t.elev, borderColor: t.spine, textStyle: { color: t.text, fontSize: 12, fontFamily: axisFont },
@@ -137,16 +137,16 @@
           const first = Array.isArray(params) ? params[0] : params, idx = first ? first.dataIndex : 0;
           const row = rows[idx] || {}, hLbl = hw.hours[idx] || `${String(idx).padStart(2, "0")}h`;
           if (!row.active_days) return `${hLbl} · No active sessions in window`;
-          if (todayOnly) return `${hLbl} (${fmtActiveDays(row.active_days)})<br>${metricLbl}: ${formatWhiskerVal(row.avg ?? row.max, metric)}`;
-          const base = `${hLbl} (${fmtActiveDays(row.active_days)})<br>Max: ${formatWhiskerVal(row.max, metric)} · Avg: ${formatWhiskerVal(row.avg, metric)} · Min: ${formatWhiskerVal(row.min, metric)}`;
-          return showL24 && row.last_24h != null ? `${base}<br>Last 24h: ${formatWhiskerVal(row.last_24h, metric)}` : base;
+          if (todayOnly) return `${hLbl} (${fmtActiveDays(row.active_days)})<br>${metricLbl}: ${formatWhiskerVal(row.avg ?? row.max, opM)}`;
+          const base = `${hLbl} (${fmtActiveDays(row.active_days)})<br>Max: ${formatWhiskerVal(row.max, opM)} · Avg: ${formatWhiskerVal(row.avg, opM)} · Min: ${formatWhiskerVal(row.min, opM)}`;
+          return showL24 && row.last_24h != null ? `${base}<br>Last 24h: ${formatWhiskerVal(row.last_24h, opM)}` : base;
         },
       },
       grid: { left: 54, right: 16, top: 34, bottom: 28, containLabel: false },
       xAxis: { type: "category", data: hw.hours, axisLine: { lineStyle: { color: t.spine } }, axisTick: { show: false }, axisLabel: { color: t.muted, fontSize: 11, fontFamily: axisFont, interval: cardW < 480 ? 3 : 1, hideOverlap: true } },
       yAxis: {
         type: "value", name: yName, nameGap: 10, nameTextStyle: { color: t.muted, fontSize: 11, fontFamily: axisFont }, splitNumber: 4,
-        axisLine: { show: false }, axisLabel: { color: t.muted, fontSize: 11, fontFamily: axisFont, margin: 8, formatter: (v) => formatWhiskerVal(v, metric) },
+        axisLine: { show: false }, axisLabel: { color: t.muted, fontSize: 11, fontFamily: axisFont, margin: 8, formatter: (v) => formatWhiskerVal(v, opM) },
         splitLine: { lineStyle: { color: t.grid, type: "dashed" } },
       },
       series,

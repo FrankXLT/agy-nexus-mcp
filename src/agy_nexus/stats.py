@@ -11,10 +11,12 @@ from agy_nexus.ascii_default import render_ascii_default, render_ascii_quick
 from agy_nexus.ascii_rich import render_ascii_rich
 from . import __version__
 from agy_nexus.api_digest import get_digest_summary, maybe_trigger_due_digest_async
+from agy_nexus import config as cfg
 from .code_health import get_code_health_summary
 from agy_nexus.error_telemetry import attach_error_summary
 from agy_nexus.cost_ledger import compute_hourly_whiskers, load_cost_ledger, merge_and_persist_cost_ledger, read_model_drift_status
 from agy_nexus.model_pricing import build_billing_comparison, build_calibrator_and_sync_billing, compute_step_cost_micros, get_canonical_model_keys, get_model_specs_map, resolve_rate_epoch, split_estimated_tokens
+from agy_nexus.project_billing import attach_project_billing
 from agy_nexus.project_stats import build_fleet_project_index, build_project_scope_payload, build_project_sessions_series, compact_project_hierarchy_sessions, filter_project_conversations, resolve_target_project_id
 from agy_nexus.catalog_report import build_unmapped_issue_url, finalize_unmapped_models
 from agy_nexus.catalog_sync import get_catalog_sync_status
@@ -167,6 +169,7 @@ def _build_heatmap_and_tables(
     model_comp = build_model_comparison_rows(
         agg, quota_info, e_iso, l24_slots, has_l24, canonical_keys=get_canonical_model_keys(),
         specs=get_model_specs_map(), short_labels=MODEL_SHORT_LABELS, resolve_rate_epoch_fn=resolve_rate_epoch, bg_dir=bg_dir,
+        model_tok_splits=agg.get("model_tok_splits"), model_cache_savings=agg.get("model_cache_savings"), end_d_iso=e_iso,
     )
     _attach_post_sunset_calls(model_comp, agg)
     return {
@@ -302,7 +305,7 @@ def build_nexus_stats_bundle(
     live_sess_map = {str(s["conversation_id"]): s for tp in (tree_bundle.get("projects") or []) for s in (tp.get("sessions") or []) if s.get("conversation_id")}
     conv_cache, db_convs, fleet_idx, target_pid = full_conv_cache, full_db_convs, None, ""
     if (project_id or "").strip():
-        fleet_idx = build_fleet_project_index(full_conv_cache, full_db_convs, live_sess_map, projects_map, tree_bundle, s_iso, e_iso)
+        fleet_idx = build_fleet_project_index(full_conv_cache, full_db_convs, live_sess_map, projects_map, tree_bundle, s_iso, e_iso, bg_dir=bg_dir, brain_dir=brain_dir, ledger=ledger)
         target_pid = resolve_target_project_id(project_id, fleet_idx["proj_meta"], projects_map)
         conv_cache, db_convs = filter_project_conversations(full_conv_cache, full_db_convs, live_sess_map, projects_map, target_pid)
 
@@ -337,6 +340,7 @@ def build_nexus_stats_bundle(
         s1_tot_steps=agg["s1_tot_steps"], s1_tot_toks=agg["s1_tot_toks"], s1_tot_cost=agg["s1_tot_cost"], s1_mod_steps=agg["s1_mod_steps"], s1_mod_toks=agg["s1_mod_toks"], s1_mod_cost=agg["s1_mod_cost"],
         s1_sub_steps=agg["s1_sub_steps"], s1_sub_toks=agg["s1_sub_toks"], s1_sub_cost=agg["s1_sub_cost"], s1_ws_steps=agg["s1_ws_steps"], all_ws_list=tbl["all_ws_list"], subagent_list=tbl["subagent_list"],
         root_sess_stats=agg["root_sess_stats"], db_convs=db_convs, projects_map=projects_map, tree_bundle=tree_for_series, l24_slots=tbl["l24_slots"], has_l24=tbl["has_last_24h"], retired_cids=retired_cids,
+        bg_dir=bg_dir, brain_dir=brain_dir,
     )
     slot_groups, p_hier = series_pkg.pop("groups", []), series_pkg["project_hierarchy"]
     if target_pid and fleet_idx is not None:
@@ -411,20 +415,23 @@ def _assemble_stats_output(
         "routing_telemetry": tree_bundle.get("routing_telemetry", {}), "backup_321": tree_bundle.get("backup_321", {}),
         "code_health": rc["code_health"] if "code_health" in rc else get_code_health_summary(bg_dir=bg_dir),
     }
+    eff_bg, eff_brain = Path(bg_dir or cfg.AGY_BG_DIR), Path(rc.get("brain_dir") or ((base_data / "brain") if base_data else cfg.AGY_BRAIN_DIR))
+    eff_conv_cache = rc["conv_cache"] if "conv_cache" in rc else (full_conv_cache or {})
+    err_scope_kw, fleet_billing_ctx = {}, None
     if target_pid and fleet_idx is not None:
         pb_match = next((p for p in [*(p_hier.get("top_projects") or []), *(p_hier.get("idle_projects") or [])] if p.get("project_id") == target_pid), None)
         proj_meta = (fleet_idx.get("proj_meta") or {}).get(target_pid) or {"project_id": target_pid, "project_name": (projects_map.get(target_pid) or {}).get("name") or target_pid}
         bundle["project_sessions_series"] = build_project_sessions_series(pb_match, series_pkg["velocity_series"]["dates"], slot_groups, series_pkg["step_hours"], res_label, sess_s1_steps, sess_s1_toks, sess_s1_cost)
-        scope_kw = {"win_cost_micros": win_cost_micros, **({"allow_stale_health": True} if rc.get("allow_stale_sidecars") else {})}
-        bundle["project_scope"] = rc["project_scope_fn"](target_pid, proj_meta, fleet_idx, pb_match, tbl["win_steps_sum"], tbl["win_tokens_sum"], tbl["active_days"], **scope_kw) if "project_scope_fn" in rc else build_project_scope_payload(target_pid, proj_meta, fleet_idx, pb_match, tbl["win_steps_sum"], tbl["win_tokens_sum"], tbl["active_days"], win_cost_micros=win_cost_micros)
-    enrich_bundle_with_recent_windows(
-        bundle, conv_cache=rc.get("conv_cache") or full_conv_cache or {}, db_convs=db_convs, ledger=ledger, full_live_cids=rc.get("full_live_cids") or set((full_conv_cache or {}).keys()),
-        tree_bundle=tree_bundle, projects_map=projects_map, now_loc=now_loc, tf=tf, offset=offset, target_pid=target_pid, parent_model_map=rc.get("parent_model_map") or {},
-        main_mk=str(rc.get("main_mk") or "hydrogen"), main_switch_date=str(rc.get("main_switch_date") or ""), agent_target_map=rc.get("agent_target_map") or {}, bg_dir=bg_dir,
-    )
-    eff_brain = Path(rc.get("brain_dir") or ((base_data / "brain") if base_data else (Path.home() / ".gemini/antigravity/brain")))
-    attach_error_summary(bundle, brain_dir=eff_brain, db_convs=db_convs, quota_info=quota_info, bg_dir=bg_dir, start_d=start_d, end_d=end_d, now_loc=now_loc, conv_cache=rc.get("conv_cache") or full_conv_cache or {}, persist=bool(rc.get("persist_errors", True)), ram_events_cache=rc.get("ram_events_cache"), pre_statted=rc.get("pre_statted"))
+        scope_kw = {"win_cost_micros": win_cost_micros, "bg_dir": eff_bg, "brain_dir": eff_brain, **({"allow_stale_health": True} if rc.get("allow_stale_sidecars") else {})}
+        proj_scope = rc["project_scope_fn"](target_pid, proj_meta, fleet_idx, pb_match, tbl["win_steps_sum"], tbl["win_tokens_sum"], tbl["active_days"], **scope_kw) if "project_scope_fn" in rc else build_project_scope_payload(target_pid, proj_meta, fleet_idx, pb_match, tbl["win_steps_sum"], tbl["win_tokens_sum"], tbl["active_days"], win_cost_micros=win_cost_micros, bg_dir=eff_bg, brain_dir=eff_brain)
+        bundle["project_scope"] = proj_scope
+        scoped_ws = {str(w) for w in [proj_scope.get("workspace_path"), *(proj_scope.get("workspaces") or ()), proj_meta.get("workspace_path"), *(proj_meta.get("workspaces") or ())] if w}
+        err_scope_kw = {"scoped_project_id": target_pid, "scoped_cids": set(eff_conv_cache.keys()) | set(db_convs.keys()), "scoped_workspaces": scoped_ws}
+        fleet_billing_ctx = {k: fleet_idx.get(k) or {} for k in ("proj_retail_micros", "proj_steps", "proj_meta", "color_slots")}
+    enrich_bundle_with_recent_windows(bundle, conv_cache=eff_conv_cache, db_convs=db_convs, ledger=ledger, full_live_cids=rc.get("full_live_cids") or set((full_conv_cache or {}).keys()), tree_bundle=tree_bundle, projects_map=projects_map, now_loc=now_loc, tf=tf, offset=offset, target_pid=target_pid, parent_model_map=rc.get("parent_model_map") or {}, main_mk=str(rc.get("main_mk") or "hydrogen"), main_switch_date=str(rc.get("main_switch_date") or ""), agent_target_map=rc.get("agent_target_map") or {}, bg_dir=eff_bg)
+    attach_error_summary(bundle, brain_dir=eff_brain, db_convs=db_convs, quota_info=quota_info, bg_dir=eff_bg, start_d=start_d, end_d=end_d, now_loc=now_loc, conv_cache=eff_conv_cache, persist=bool(rc.get("persist_errors", True)), ram_events_cache=rc.get("ram_events_cache"), pre_statted=rc.get("pre_statted"), **err_scope_kw)
     attach_budget_and_advisor_views(bundle, quota_info=quota_info, bg_dir=bg_dir, data_dir=base_data, persist_history=persist_hist)
+    attach_project_billing(bundle, start_d=start_d, end_d=end_d, now_ep=now_loc.timestamp(), root_sess_stats=agg.get("root_sess_stats"), model_tok_splits=agg.get("model_tok_splits"), model_cache_savings=agg.get("model_cache_savings"), fleet_billing_ctx=fleet_billing_ctx, bg_dir=eff_bg)
     bundle["api_digest"] = get_digest_summary(bg_dir=bg_dir)
     if not (target_pid or str(rc.get("project_id") or "").strip()) and int(offset) == 0 and end_d >= today:
         maybe_trigger_due_digest_async(None, bg_dir=bg_dir)
@@ -433,9 +440,7 @@ def _assemble_stats_output(
         bundle["ascii_report_default"], bundle["ascii_report_quick"], bundle["ascii_report_rich"] = render_ascii_default(bundle), render_ascii_quick(bundle), render_ascii_rich(bundle)
         bundle["ascii_mobile_dashboard"] = bundle["ascii_mobile_report"] = render_ascii_stats(bundle, style=style)
     else:
-        bundle["ascii_report_default"] = bundle["ascii_report_quick"] = bundle["ascii_report_rich"] = ""
-        bundle["ascii_mobile_dashboard"] = bundle["ascii_mobile_report"] = ""
+        bundle["ascii_report_default"] = bundle["ascii_report_quick"] = bundle["ascii_report_rich"] = bundle["ascii_mobile_dashboard"] = bundle["ascii_mobile_report"] = ""
     return bundle
-
 
 get_quota_and_stats_bundle = build_nexus_stats_bundle

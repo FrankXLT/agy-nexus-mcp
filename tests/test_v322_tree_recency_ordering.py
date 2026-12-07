@@ -235,24 +235,56 @@ def _run_explorer_node(driver_js: str, payload: dict) -> dict:
     ws_code = (PROJECT_ROOT / "web" / "v9" / "v9_workspace.js").read_text(encoding="utf-8")
     preamble = r"""
 const vm = require('vm');
-function mkEl(id) {
-  return { id, innerHTML: '', textContent: '', value: '', style: {}, dataset: {},
-    classList: { toggle() {}, add() {}, remove() {}, contains() { return false; } },
-    addEventListener() {}, setAttribute() {}, removeAttribute() {}, closest() { return null; },
-    appendChild(c) { if (c) c.parentElement = this; }, contains() { return false; },
+function mkEl(id, tag) {
+  const classes = new Set(), attrs = {};
+  const esc = (s) => String(s == null ? '' : s).replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;');
+  const el = {
+    id: id || '', tagName: String(tag || 'div').toUpperCase(), textContent: '', value: '', style: {}, dataset: {},
+    children: [], _html: '',
+    get options() { return this.children.filter((c) => c.tagName === 'OPTION'); },
+    get innerHTML() { return this.children.length ? this.children.map((c) => c.outerHTML).join('') : this._html; },
+    set innerHTML(v) { this._html = String(v == null ? '' : v); if (this._html === '') this.children = []; },
+    get outerHTML() {
+      const t = this.tagName.toLowerCase();
+      const attrPairs = Object.keys(attrs).map((k) => ` ${k}="${esc(attrs[k])}"`).join('');
+      const clsAttr = classes.size && !('class' in attrs) ? ` class="${esc(Array.from(classes).join(' '))}"` : '';
+      const idAttr = this.id && !('id' in attrs) ? ` id="${esc(this.id)}"` : '';
+      const body = this.children.length ? this.innerHTML : esc(this.textContent);
+      return `<${t}${idAttr}${clsAttr}${attrPairs}>${body}</${t}>`;
+    },
+    classList: {
+      toggle(c, force) { if (force === undefined) { if (classes.has(c)) classes.delete(c); else classes.add(c); } else if (force) classes.add(c); else classes.delete(c); },
+      add(c) { classes.add(c); }, remove(c) { classes.delete(c); }, contains(c) { return classes.has(c); },
+    },
+    addEventListener() {},
+    setAttribute(k, v) { attrs[k] = String(v); if (k === 'value') this.value = String(v); if (k === 'id') this.id = String(v); },
+    getAttribute(k) { return k in attrs ? attrs[k] : null; },
+    removeAttribute(k) { delete attrs[k]; },
+    closest() { return null; },
+    appendChild(c) { if (c) { c.parentElement = this; this.children.push(c); } return c; },
+    contains(c) { return this.children.includes(c); },
     querySelectorAll() { return []; }, querySelector() { return null; },
   };
+  return el;
 }
 function makeEnv(searchStr, payload) {
   const els = new Map(), selectedFetches = [];
   const getEl = (id) => { if (!els.has(id)) els.set(id, mkEl(id)); return els.get(id); };
+  ['v9DocsHomeRollup', 'v9DocsSessionCtrl', 'v9DocsSessionSelect', 'v9DocsScopeSub', 'v9DocsSubbar', 'v9DocPane', 'v9GalPane', 'v9WsWorkbench', 'v9WsSplit', 'v9DocContent', 'v9DocTabs', 'v9WsCount', 'v9WsPaneCount', 'v9OpenCapturesBtn', 'v9SplitWithCapturesChk'].forEach(getEl);
   const noop = { getItem: () => '', setItem: () => {}, removeItem: () => {} };
   const ctx = {
     location: { search: searchStr, hash: '#workspace', pathname: '/web', hostname: 'localhost' },
     navigator: {}, history: { replaceState() {} }, localStorage: noop, sessionStorage: noop,
     setTimeout, clearTimeout, URLSearchParams, Map, Set, Array, Number, String, JSON, Math, Promise, console,
     innerWidth: 1440, addEventListener() {},
-    document: { documentElement: { setAttribute() {} }, getElementById: getEl, querySelectorAll: () => [], querySelector: () => null, addEventListener() {} },
+    document: {
+      documentElement: { setAttribute() {} },
+      getElementById: getEl,
+      createElement: (tag) => mkEl('', tag),
+      querySelectorAll: () => [],
+      querySelector: () => null,
+      addEventListener() {},
+    },
   };
   ctx.window = ctx; ctx.self = ctx; ctx.globalThis = ctx;
   ctx.window.AgyV9 = {};
@@ -311,19 +343,49 @@ def test_workspace_tree_payload_and_frontend_auto_select_and_age_pills(monkeypat
     assert payload["projects"][0]["last_updated_ts"] == sess_list[0]["last_updated_ts"]
     assert ".v9-tree-item-meta" in (PROJECT_ROOT / "web" / "v9" / "v9_rail.css").read_text(encoding="utf-8")
 
-    out = _run_explorer_node("""
-      const rA = makeEnv('', payload); await rA.explorer.initWorkspace();
-      const staleP = Object.assign({}, payload, { selected_session: payload.projects[0].sessions[1].conversation_id });
-      const rStale = makeEnv('', staleP); await rStale.explorer.initWorkspace();
+    out = _run_explorer_node(f"""
+      const pid = {json.dumps(pid)};
+      const cidStale = {json.dumps(cid_stale)};
+      const rHome = makeEnv('', payload); await rHome.explorer.initWorkspace();
+      const rScoped = makeEnv('?project=' + pid, payload); await rScoped.explorer.initWorkspace();
+      const staleP = Object.assign({{}}, payload, {{ selected_session: cidStale }});
+      const rStale = makeEnv('?project=' + pid, staleP); await rStale.explorer.initWorkspace();
+      const rExplicit = makeEnv('?project=' + pid + '&session=' + cidStale, payload); await rExplicit.explorer.initWorkspace();
       const rDeep = makeEnv('?session=deep-link-999', payload); await rDeep.explorer.initWorkspace();
-      const rBad = makeEnv('?session=../../bad', payload); await rBad.explorer.initWorkspace();
-      console.log(JSON.stringify({ a: rA.selectedFetches, html: rA.getEl('v9NavRail').innerHTML, stale: rStale.selectedFetches, deep: rDeep.selectedFetches, bad: rBad.selectedFetches }));
+      const rBadHome = makeEnv('?session=../../bad', payload); await rBadHome.explorer.initWorkspace();
+      const rBadScoped = makeEnv('?project=' + pid + '&session=../../bad', payload); await rBadScoped.explorer.initWorkspace();
+      console.log(JSON.stringify({{
+        homeFetches: rHome.selectedFetches,
+        homeRollupHtml: rHome.getEl('v9DocsHomeRollup').innerHTML,
+        homeRollupHidden: rHome.getEl('v9DocsHomeRollup').classList.contains('hidden'),
+        homeScopeSub: rHome.getEl('v9DocsScopeSub').textContent,
+        scopedFetches: rScoped.selectedFetches,
+        scopedSelectVal: rScoped.getEl('v9DocsSessionSelect').value,
+        scopedOptions: rScoped.getEl('v9DocsSessionSelect').options.map((o) => o.value),
+        scopedRollupHidden: rScoped.getEl('v9DocsHomeRollup').classList.contains('hidden'),
+        staleFetches: rStale.selectedFetches,
+        explicitFetches: rExplicit.selectedFetches,
+        deepFetches: rDeep.selectedFetches,
+        badHomeFetches: rBadHome.selectedFetches,
+        badHomeSelected: rBadHome.V9.state.selectedSession,
+        badScopedFetches: rBadScoped.selectedFetches,
+        badScopedSelected: rBadScoped.V9.state.selectedSession,
+      }}));
     """, payload)
-    assert out["a"] == [cid_fresh]
-    assert out["stale"] == [cid_fresh]
-    assert "4m" in out["html"] and 'class="v9-tree-item-meta"' in out["html"]
-    assert out["deep"] == ["deep-link-999"]
-    assert out["bad"] == [cid_fresh]
+    assert out["homeFetches"] == []
+    assert out["homeRollupHidden"] is False
+    assert out["homeScopeSub"] == "All Projects Rollup"
+    assert f'data-v9-docs-proj="{pid}"' in out["homeRollupHtml"]
+    assert "Nexus Demo" in out["homeRollupHtml"]
+    assert out["scopedFetches"] == [cid_fresh]
+    assert out["scopedSelectVal"] == cid_fresh
+    assert out["scopedOptions"] == [cid_fresh, cid_stale]
+    assert out["scopedRollupHidden"] is True
+    assert out["staleFetches"] == [cid_fresh]
+    assert out["explicitFetches"] == [cid_stale]
+    assert out["deepFetches"] == ["deep-link-999"]
+    assert out["badHomeFetches"] == [] and out["badHomeSelected"] is None
+    assert out["badScopedFetches"] == [cid_fresh] and out["badScopedSelected"] == cid_fresh
 
 
 def test_frontend_handoff_only_top_project_and_no_duplicate_bucket_race():
@@ -337,22 +399,49 @@ def test_frontend_handoff_only_top_project_and_no_duplicate_bucket_race():
         ],
     }
     out = _run_explorer_node("""
-      const r1 = makeEnv('', payload); await r1.explorer.initWorkspace();
-      const r2 = makeEnv('?session=s-stale', payload);
+      const rHome = makeEnv('', payload); await rHome.explorer.initWorkspace();
+      const rFresh = makeEnv('?project=p-fresh', payload); await rFresh.explorer.initWorkspace();
+      const rHo = makeEnv('?project=p-ho', payload); await rHo.explorer.initWorkspace();
+      const r2 = makeEnv('?project=p-stale&session=s-stale', payload);
       await r2.explorer.initWorkspace();
       if (!r2.V9.state.bucket || r2.V9.state.bucket.conversation_id !== 's-stale') await r2.explorer.selectSession('s-stale');
       const rDemoDeep = makeEnv('?session=demo-deep', payload);
       rDemoDeep.V9.state.demoMode = true;
+      const demoBucketCalls = [];
       rDemoDeep.V9.DemoAdapter = {
         getDemoWorkspaceTree: () => payload,
-        getDemoSessionBucket: async (cid) => ({ ok: true, conversation_id: cid, visual_artifacts: [], repo_visual_assets: [], artifacts: [] }),
+        getDemoSessionBucket: async (cid) => { demoBucketCalls.push(cid); return { ok: true, conversation_id: cid, visual_artifacts: [], repo_visual_assets: [], artifacts: [] }; },
       };
       await rDemoDeep.explorer.initWorkspace();
-      console.log(JSON.stringify({ handoffTop: r1.selectedFetches, raceFetches: r2.selectedFetches, demoDeepTree: rDemoDeep.getEl('v9NavRail').innerHTML }));
+      const rDemoScoped = makeEnv('?project=p-fresh&session=demo-deep', payload);
+      rDemoScoped.V9.state.demoMode = true;
+      const demoScopedCalls = [];
+      rDemoScoped.V9.DemoAdapter = {
+        getDemoWorkspaceTree: () => payload,
+        getDemoSessionBucket: async (cid) => { demoScopedCalls.push(cid); return { ok: true, conversation_id: cid, visual_artifacts: [], repo_visual_assets: [], artifacts: [] }; },
+      };
+      await rDemoScoped.explorer.initWorkspace();
+      console.log(JSON.stringify({
+        homeFetches: rHome.selectedFetches,
+        homeRollupHtml: rHome.getEl('v9DocsHomeRollup').innerHTML,
+        freshAuto: rFresh.selectedFetches,
+        freshSelectVal: rFresh.getEl('v9DocsSessionSelect').value,
+        hoFetches: rHo.selectedFetches,
+        raceFetches: r2.selectedFetches,
+        demoDeepCalls: demoBucketCalls,
+        demoScopedCalls,
+        demoScopedOptions: rDemoScoped.getEl('v9DocsSessionSelect').options.map((o) => o.value),
+      }));
     """, payload)
-    assert out["handoffTop"] == ["s-freshest"]
+    assert out["homeFetches"] == []
+    assert all(f'data-v9-docs-proj="{p}"' in out["homeRollupHtml"] for p in ("p-ho", "p-stale", "p-fresh"))
+    assert out["freshAuto"] == ["s-freshest"]
+    assert out["freshSelectVal"] == "s-freshest"
+    assert out["hoFetches"] == []
     assert out["raceFetches"] == ["s-stale"]
-    assert not re.search(r'class="v9-tree-item"[^>]*aria-current="true"', out["demoDeepTree"])
+    assert out["demoDeepCalls"] == ["demo-deep"]
+    assert out["demoScopedCalls"] == ["s-freshest"]
+    assert out["demoScopedOptions"] == ["s-freshest"]
 
 
 def test_conv_id_traversal_and_symlink_guards(monkeypatch, tmp_path):

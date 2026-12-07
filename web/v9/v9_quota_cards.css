@@ -24,8 +24,8 @@
   }
   .v9-kpi-card .va-kpi-gauge-head { justify-content: space-between; align-items: center; gap: 0.3rem; flex-wrap: nowrap; min-inline-size: 0; }
   .v9-kpi-card .va-kpi-gauge-label { flex: 1 1 auto; min-inline-size: 0; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
-  .v9-kpi-lbl-full { display: inline; }
-  .v9-kpi-lbl-short { display: none; }
+  .v9-kpi-lbl-full, .v9-kpi-val-full { display: inline; }
+  .v9-kpi-lbl-short, .v9-kpi-val-short { display: none; }
   .v9-kpi-card .v9-kpi-foot {
     display: flex; flex-wrap: nowrap; align-items: baseline; white-space: nowrap;
     overflow: hidden; text-overflow: ellipsis; line-height: 1.3; min-inline-size: 0;
@@ -209,8 +209,8 @@
     .v9-kpi-card .v9-kpi-foot { font-size: 10px; letter-spacing: -0.02em; white-space: nowrap; text-overflow: ellipsis; }
   }
   @container (max-width: 255px) {
-    .v9-kpi-lbl-full { display: none; }
-    .v9-kpi-lbl-short { display: inline; }
+    .v9-kpi-lbl-full, .v9-kpi-val-full { display: none; }
+    .v9-kpi-lbl-short, .v9-kpi-val-short { display: inline; }
   }
   @container (max-width: 215px) {
     .v9-kpi-card { padding: 0.52rem 0.5rem; gap: 0.24rem; }

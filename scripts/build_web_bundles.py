@@ -11,7 +11,7 @@ WEB_DIR = REPO_ROOT / "web"
 V9_DIR = WEB_DIR / "v9"
 DIST_DIR = V9_DIR / "dist"
 MANIFEST_PATH = DIST_DIR / "bundle_manifest.json"
-APP_VERSION = "5.1.0"
+APP_VERSION = "5.2.0"
 
 BUNDLE_SPECS: tuple[tuple[str, str, tuple[str, ...]], ...] = (
     ("v9_auth_boot", "js", ("web/v9/v9_auth_boot.js",)),
@@ -22,25 +22,26 @@ BUNDLE_SPECS: tuple[tuple[str, str, tuple[str, ...]], ...] = (
     ("v9_gallery_tools", "js", ("web/gallery_select.js", "web/sheet_builder.js")),
     ("v9_studio_css", "css", (
         "web/v9/v9_layers.css", "web/v9/vendor/quiet-ui-tokens.css", "web/v9/vendor/quiet-evidence-bundle.css",
-        "web/v9/v9_palettes.css", "web/v9/v9_shell.css", "web/v9/v9_rail.css", "web/v9/v9_analytics.css",
-        "web/v9/v9_quota_cards.css", "web/v9/v9_efficiency_card.css", "web/v9/v9_live_quota.css", "web/v9/v9_workspace.css",
+        "web/v9/v9_palettes.css", "web/v9/v9_shell.css", "web/v9/v9_cockpit.css", "web/v9/v9_rail.css", "web/v9/v9_analytics.css",
+        "web/v9/v9_quota_cards.css", "web/v9/v9_billing_client.css", "web/v9/v9_efficiency_card.css", "web/v9/v9_live_quota.css", "web/v9/v9_workspace.css",
         "web/v9/v9_tables_and_rail.css", "web/v9/v9_tables_singleline.css", "web/v9/v9_errors_drawer.css",
         "web/v9/v9_catalog_banner.css", "web/v9/v9_settings.css", "web/v9/v9_passkeys.css",
         "web/v9/v9_notifications.css", "web/v9/v9_workspace_notes.css",
     )),
     ("v9_studio_js", "js", (
         "web/v9/v9_state.js", "web/v9/v9_analytics_state.js", "web/v9/v9_workspaces_state.js",
+        "web/v9/v9_projects_modal.js", "web/v9/v9_cockpit_nav.js",
         "web/v9/v9_table_sort.js", "web/v9/v9_spark_bars.js",
         "web/v9/v9_caliper_bars.js", "web/v9/v9_demo_docs.js", "web/v9/v9_demo_quota.js",
         "web/v9/v9_demo_recent.js", "web/v9/v9_demo_adapter.js", "web/v9/v9_catalog_banner.js",
-        "web/v9/v9_billing_math.js", "web/v9/v9_billing.js", "web/v9/v9_pacer_math.js",
+        "web/v9/v9_billing_math.js", "web/v9/v9_billing.js", "web/v9/v9_billing_client.js", "web/v9/v9_pacer_math.js",
         "web/v9/v9_burndown.js", "web/v9/v9_quota_caret.js", "web/v9/v9_charts.js",
         "web/v9/v9_heatmap.js", "web/v9/v9_quota_cards.js", "web/v9/v9_budget_limits.js",
         "web/v9/v9_settings.js", "web/v9/v9_about_modal.js", "web/v9/v9_errors_drawer.js",
         "web/v9/v9_errors_card.js", "web/v9/v9_live_quota.js", "web/v9/v9_efficiency_card.js",
         "web/v9/v9_project_view.js", "web/v9/v9_workload_tables.js", "web/v9/v9_analytics.js",
         "web/v9/v9_hierarchy.js", "web/v9/v9_markdown.js",
-        "web/v9/v9_workspace_notes.js", "web/v9/v9_workspace.js",
+        "web/v9/v9_handoffs_view.js", "web/v9/v9_workspace_notes.js", "web/v9/v9_workspace.js",
         "web/v9/v9_gallery.js", "web/v9/v9_lightbox_pins.js", "web/v9/v9_lightbox.js",
         "web/v9/v9_lease_ui.js", "web/v9/v9_passkeys.js", "web/v9/v9_notifications.js",
         "web/v9/v9_app.js",
@@ -338,7 +339,7 @@ def rewrite_html_markers(html_text: str, built: dict[str, dict[str, Any]]) -> st
 
 
 def rewrite_sw_markers(sw_text: str, built: dict[str, dict[str, Any]]) -> str:
-    """Rewrite AGY_SW_ASSETS and AGY_SW_NAMES marker blocks in web/sw.js when present."""
+    """Rewrite CACHE_NAME and AGY_SW_ASSETS / AGY_SW_NAMES marker blocks in web/sw.js when present."""
     bundle_order = ("v9_studio_css", "v9_auth_boot", "v9_vendor", "v9_gallery_tools", "v9_studio_js")
     asset_lines = [f'"/web/v9/dist/{built[k]["filename"]}?v={APP_VERSION}",' for k in bundle_order]
     name_lines = [f'"v9/dist/{built[k]["filename"]}",' for k in bundle_order]
@@ -346,6 +347,13 @@ def rewrite_sw_markers(sw_text: str, built: dict[str, dict[str, Any]]) -> str:
         q = f"?v={APP_VERSION}" if rel.endswith((".js", ".css")) else ""
         asset_lines.append(f'"/web/{rel}{q}",')
         name_lines.append(f'"{rel}",')
+    sw_text = re.sub(
+        r'^const\s+CACHE_NAME\s*=\s*["\']agy-nexus-v[^"\']*["\'];',
+        f'const CACHE_NAME = "agy-nexus-v{APP_VERSION}";',
+        sw_text,
+        count=1,
+        flags=re.M,
+    )
     sw_text = _replace_marker_block(sw_text, "/* AGY_SW_ASSETS_START */", "/* AGY_SW_ASSETS_END */", asset_lines)
     return _replace_marker_block(sw_text, "/* AGY_SW_NAMES_START */", "/* AGY_SW_NAMES_END */", name_lines)
 
@@ -380,6 +388,10 @@ def check_bundles(built: dict[str, dict[str, Any]], allow_partial: bool) -> int:
     for target, rewriter in ((v9_html, rewrite_html_markers), (web_html, rewrite_html_markers), (sw_path, rewrite_sw_markers)):
         if target.is_file() and rewriter(orig := target.read_text(encoding="utf-8"), built) != orig:
             errors.append(f"Out-of-date bundle markers in {target.relative_to(REPO_ROOT)}")
+    if sw_path.is_file():
+        m_cache = re.search(r'^const\s+CACHE_NAME\s*=\s*["\']([^"\']+)["\'];', sw_path.read_text(encoding="utf-8"), flags=re.M)
+        if not m_cache or m_cache.group(1) != f"agy-nexus-v{APP_VERSION}":
+            errors.append(f"Stale CACHE_NAME in {sw_path.relative_to(REPO_ROOT)}: expected=agy-nexus-v{APP_VERSION} actual={m_cache.group(1) if m_cache else '<missing>'}")
     if v9_html.is_file() and web_html.is_file() and v9_html.read_text(encoding="utf-8") != web_html.read_text(encoding="utf-8"):
         errors.append("web/index.html does not match web/v9/index.html")
 

@@ -11,7 +11,7 @@ import time
 from pathlib import Path
 from typing import Any
 
-from agy_nexus.cost_ledger import collect_archived_ledger_totals
+from agy_nexus.cost_ledger import collect_archived_ledger_totals, compute_cache_savings_micros
 from agy_nexus.inventory import parse_markdown_frontmatter
 from agy_nexus.media_discovery import parse_iso_epoch
 from agy_nexus.model_pricing import (
@@ -176,6 +176,7 @@ def init_agg_state() -> dict[str, Any]:
         "subagent_roles": {}, "role_model_votes": {}, "role_inherited": {}, "unmapped_models": {},
         "model_totals": {mk: 0 for mk in m_keys}, "model_tokens": {mk: 0 for mk in m_keys},
         "model_cost": {mk: 0 for mk in m_keys}, "model_fore": {mk: 0 for mk in m_keys}, "tok_split": [0, 0, 0],
+        "model_tok_splits": {mk: [0, 0, 0] for mk in m_keys}, "model_cache_savings": {mk: 0 for mk in m_keys},
         "daily_steps": {}, "daily_tools": {}, "daily_tokens": {}, "daily_cost": {}, "daily_sessions": {},
         "s1_tot_steps": {}, "s1_tot_toks": {}, "s1_tot_cost": {}, "ws_map": {},
         "s1_mod_steps": {mk: {} for mk in m_keys}, "s1_mod_toks": {mk: {} for mk in m_keys}, "s1_mod_cost": {mk: {} for mk in m_keys},
@@ -265,12 +266,44 @@ def _fold_slot_metrics(
                     agg["s1_mod_cost"].setdefault(mk, {})[sl_k] = agg["s1_mod_cost"].get(mk, {}).get(sl_k, 0) + c_add
 
 
+def _extract_day_split(sp: Any, tok_count: int) -> tuple[int, int, int]:
+    """Return non-negative (uncached_in, cached_in, output) from explicit split or fallback estimate."""
+    if isinstance(sp, (list, tuple)) and len(sp) == 3:
+        u_in, c_in, out_t = max(0, int(sp[0] or 0)), max(0, int(sp[1] or 0)), max(0, int(sp[2] or 0))
+        if (u_in + c_in + out_t) > 0 or tok_count <= 0:
+            return u_in, c_in, out_t
+    return split_estimated_tokens(tok_count)
+
+
+def _sess_model_row(r_stat: dict[str, Any], mk: str) -> dict[str, int]:
+    return r_stat["model_splits"].setdefault(mk, {"steps": 0, "tokens": 0, "uncached_in": 0, "cached_in": 0, "output": 0, "cost_micros": 0, "cache_savings_micros": 0})
+
+
+def _add_model_split_usage(
+    agg: dict[str, Any], r_stat: dict[str, Any], mk: str, date_iso: str,
+    tokens: int, u_in: int, c_in: int, out_t: int, cost_micros: int,
+    *, steps: int = 0, bg_dir: Path | None = None,
+) -> None:
+    """Fold per-model token splits, costs, and cache savings into agg and parent root_sess_stats."""
+    cs_sav = compute_cache_savings_micros(mk, date_iso, c_in, bg_dir=bg_dir)
+    for sp_dst in (agg["tok_split"], agg["model_tok_splits"].setdefault(mk, [0, 0, 0]), r_stat["tok_split"]):
+        sp_dst[0], sp_dst[1], sp_dst[2] = sp_dst[0] + u_in, sp_dst[1] + c_in, sp_dst[2] + out_t
+    agg["model_cache_savings"][mk] = agg["model_cache_savings"].get(mk, 0) + cs_sav
+    r_stat["cache_savings_micros"] += cs_sav
+    if cost_micros:
+        r_stat["model_cost_micros"][mk] = r_stat["model_cost_micros"].get(mk, 0) + cost_micros
+    ms_row = _sess_model_row(r_stat, mk)
+    ms_row["steps"], ms_row["tokens"], ms_row["uncached_in"] = ms_row["steps"] + steps, ms_row["tokens"] + tokens, ms_row["uncached_in"] + u_in
+    ms_row["cached_in"], ms_row["output"], ms_row["cost_micros"], ms_row["cache_savings_micros"] = ms_row["cached_in"] + c_in, ms_row["output"] + out_t, ms_row["cost_micros"] + cost_micros, ms_row["cache_savings_micros"] + cs_sav
+
+
 def _fold_day_models_and_cost(
     agg: dict[str, Any], cdata: dict[str, Any], *,
     s_iso: str, e_iso: str, is_sub: bool, agent_role: str, root_cid: str,
     parent_model_map: dict[str, str], main_mk: str, main_switch_date: str,
-    agent_target_map: dict[str, str], bg_dir: Path,
+    agent_target_map: dict[str, str], bg_dir: Path, r_stat: dict[str, Any] | None = None,
 ) -> int:
+    r_dst = r_stat if r_stat is not None else _ensure_root_sess_stat(agg, root_cid)
     has_day_cost = "day_cost_micros" in cdata
     dc_days, df_days, dsp_days = cdata.get("day_model_cost_micros") or {}, cdata.get("day_model_forecast_micros") or {}, cdata.get("day_model_token_splits") or {}
     if has_day_cost and not is_sub:
@@ -281,8 +314,7 @@ def _fold_day_models_and_cost(
                 smk_o = _resolve_sub_conv_model(cdata, agent_role, root_cid, parent_model_map, main_mk, main_switch_date, ds, agent_target_map)[0]
                 dc_o, dsp_o = dc_days.get(ds) or {}, dsp_days.get(ds) or {}
                 for mk_r, mtok in dtk_map.items():
-                    sp = dsp_o.get(mk_r)
-                    u_in, c_in, out_t = (int(sp[0]), int(sp[1]), int(sp[2])) if (isinstance(sp, list) and len(sp) == 3) else split_estimated_tokens(int(mtok))
+                    u_in, c_in, out_t = _extract_day_split(dsp_o.get(mk_r), max(0, int(mtok or 0)))
                     mc_o = int(dc_o[mk_r]) if (classify_model_key(mk_r) == smk_o and mk_r in dc_o) else compute_step_cost_micros(smk_o, ds, u_in, c_in, out_t, bg_dir=bg_dir)
                     agg["daily_cost"][ds] = agg["daily_cost"].get(ds, 0) + mc_o
 
@@ -295,18 +327,22 @@ def _fold_day_models_and_cost(
             votes_dst, exp_cnt = agg["role_model_votes"].setdefault(agent_role, {}), 0
             if isinstance(exp_m, dict) and exp_m:
                 for mk_r, mv in exp_m.items():
-                    mk, mv_i = classify_model_key(mk_r), int(mv)
+                    mk, mv_i = classify_model_key(mk_r), max(0, int(mv or 0))
                     agg["model_totals"][mk], votes_dst[mk] = agg["model_totals"].get(mk, 0) + mv_i, votes_dst.get(mk, 0) + mv_i
+                    _sess_model_row(r_dst, mk)["steps"] += mv_i
                     exp_cnt += mv_i
             rem_cnt = max(0, sum(int(v) for v in dm_map.values()) - exp_cnt)
             if rem_cnt > 0:
                 agg["model_totals"][smk], votes_dst[smk] = agg["model_totals"].get(smk, 0) + rem_cnt, votes_dst.get(smk, 0) + rem_cnt
+                _sess_model_row(r_dst, smk)["steps"] += rem_cnt
                 if is_inh: agg["role_inherited"][agent_role] = True
         else:
             for mk_r, mv in dm_map.items():
-                mk = classify_model_key(mk_r); agg["model_totals"][mk] = agg["model_totals"].get(mk, 0) + int(mv)
+                mk, mv_i = classify_model_key(mk_r), max(0, int(mv or 0))
+                agg["model_totals"][mk] = agg["model_totals"].get(mk, 0) + mv_i
+                _sess_model_row(r_dst, mk)["steps"] += mv_i
 
-    win_cost = 0
+    win_cost, covered_days = 0, set()
     for ds, dtk_map in (cdata.get("day_model_tokens") or {}).items():
         if not (s_iso <= ds <= e_iso and isinstance(dtk_map, dict)): continue
         exp_m = exp_days.get(ds) if (is_sub and isinstance(exp_days, dict)) else None
@@ -314,18 +350,31 @@ def _fold_day_models_and_cost(
         smk = _resolve_sub_conv_model(cdata, agent_role, root_cid, parent_model_map, main_mk, main_switch_date, ds, agent_target_map)[0] if is_sub else ""
         dc_map, df_map, dsp_map = dc_days.get(ds) or {}, df_days.get(ds) or {}, dsp_days.get(ds) or {}
         for mk_r, mtok in dtk_map.items():
+            covered_days.add(ds)
             mk_raw_c = classify_model_key(mk_r)
-            mk_c, mtok_i = (mk_raw_c if (not is_sub or mk_raw_c in exp_keys) else smk), int(mtok)
+            mk_c, mtok_i = (mk_raw_c if (not is_sub or mk_raw_c in exp_keys) else smk), max(0, int(mtok or 0))
             agg["model_tokens"][mk_c] = agg["model_tokens"].get(mk_c, 0) + mtok_i
-            sp = dsp_map.get(mk_r)
-            u_in, c_in, out_t = (int(sp[0]), int(sp[1]), int(sp[2])) if (isinstance(sp, list) and len(sp) == 3) else split_estimated_tokens(mtok_i)
-            agg["tok_split"][0], agg["tok_split"][1], agg["tok_split"][2] = agg["tok_split"][0] + u_in, agg["tok_split"][1] + c_in, agg["tok_split"][2] + out_t
+            u_in, c_in, out_t = _extract_day_split(dsp_map.get(mk_r), mtok_i)
             same_mk = (not is_sub) or (mk_raw_c == mk_c)
             mc_v = int(dc_map[mk_r]) if (same_mk and mk_r in dc_map) else compute_step_cost_micros(mk_c, ds, u_in, c_in, out_t, bg_dir=bg_dir)
             mf_v = int(df_map[mk_r]) if (same_mk and mk_r in df_map) else compute_step_cost_micros(mk_c, ds, u_in, c_in, out_t, forecast=True, bg_dir=bg_dir)
             agg["model_cost"][mk_c], agg["model_fore"][mk_c] = agg["model_cost"].get(mk_c, 0) + mc_v, agg["model_fore"].get(mk_c, 0) + mf_v
+            _add_model_split_usage(agg, r_dst, mk_c, ds, mtok_i, u_in, c_in, out_t, mc_v, bg_dir=bg_dir)
             win_cost += mc_v
             if not has_day_cost or is_sub: agg["daily_cost"][ds] = agg["daily_cost"].get(ds, 0) + mc_v
+    for ds, raw_dtok in (cdata.get("day_tokens") or {}).items():
+        if not (s_iso <= ds <= e_iso) or ds in covered_days or (day_toks := max(0, int(raw_dtok or 0))) <= 0: continue
+        dm_d = (cdata.get("day_models") or {}).get(ds)
+        mk_fb = _resolve_sub_conv_model(cdata, agent_role, root_cid, parent_model_map, main_mk, main_switch_date, ds, agent_target_map)[0] if is_sub else (
+            classify_model_key(max(dm_d.items(), key=lambda kv: int(kv[1] or 0))[0]) if isinstance(dm_d, dict) and dm_d else classify_model_key(str(cdata.get("last_conv_model") or main_mk or "hydrogen"))
+        )
+        u_in, c_in, out_t = split_estimated_tokens(day_toks)
+        mc_v = max(0, int((cdata.get("day_cost_micros") or {}).get(ds) or 0)) if (has_day_cost and not is_sub and ds in (cdata.get("day_cost_micros") or {})) else compute_step_cost_micros(mk_fb, ds, u_in, c_in, out_t, bg_dir=bg_dir)
+        mf_v = compute_step_cost_micros(mk_fb, ds, u_in, c_in, out_t, forecast=True, bg_dir=bg_dir)
+        agg["model_tokens"][mk_fb], agg["model_cost"][mk_fb], agg["model_fore"][mk_fb] = agg["model_tokens"].get(mk_fb, 0) + day_toks, agg["model_cost"].get(mk_fb, 0) + mc_v, agg["model_fore"].get(mk_fb, 0) + mf_v
+        if not has_day_cost or is_sub: agg["daily_cost"][ds] = agg["daily_cost"].get(ds, 0) + mc_v
+        _add_model_split_usage(agg, r_dst, mk_fb, ds, day_toks, u_in, c_in, out_t, mc_v, bg_dir=bg_dir)
+        win_cost += mc_v
     return win_cost
 
 
@@ -334,6 +383,7 @@ def _ensure_root_sess_stat(agg: dict[str, Any], root_cid: str) -> dict[str, Any]
         "win_steps": 0, "win_tools": 0, "win_tokens": 0, "win_cost_micros": 0, "win_touched_files": 0, "win_diff_lines": 0,
         "sub_runs": 0, "s1_steps": {}, "s1_toks": {}, "s1_cost": {}, "rework_counters": empty_rework_counters(),
         "surviving_edited_lines": 0, "has_survival_data": False, "_edited_file_hashes": set(),
+        "tok_split": [0, 0, 0], "cache_savings_micros": 0, "model_splits": {}, "model_cost_micros": {},
     })
 
 
@@ -374,7 +424,7 @@ def fold_live_conversations(
             r_stat["sub_runs"] += 1
 
         _fold_slot_metrics(agg, cdata, r_stat, s_iso=s_iso, e_iso=e_iso, is_sub=is_sub, agent_role=agent_role, root_cid=root_cid, ws_name=ws_name, parent_model_map=parent_model_map, main_mk=main_mk, main_switch_date=main_switch_date, agent_target_map=agent_target_map, bg_dir=bg_dir)
-        win_cost = _fold_day_models_and_cost(agg, cdata, s_iso=s_iso, e_iso=e_iso, is_sub=is_sub, agent_role=agent_role, root_cid=root_cid, parent_model_map=parent_model_map, main_mk=main_mk, main_switch_date=main_switch_date, agent_target_map=agent_target_map, bg_dir=bg_dir)
+        win_cost = _fold_day_models_and_cost(agg, cdata, s_iso=s_iso, e_iso=e_iso, is_sub=is_sub, agent_role=agent_role, root_cid=root_cid, parent_model_map=parent_model_map, main_mk=main_mk, main_switch_date=main_switch_date, agent_target_map=agent_target_map, bg_dir=bg_dir, r_stat=r_stat)
         r_stat["win_cost_micros"] += win_cost
         if win_steps > 0:
             rw_src, surv_src, has_surv, f_hashes = extract_window_rework(cdata, s_iso, e_iso)
@@ -423,19 +473,21 @@ def fold_orphaned_and_archived(
         we["steps"], we["tokens"], we["cost_usd_micros"] = we["steps"] + st_c, we["tokens"] + tok_est, we["cost_usd_micros"] + cm
         agg["model_totals"][smk], agg["model_tokens"][smk] = agg["model_totals"].get(smk, 0) + st_c, agg["model_tokens"].get(smk, 0) + tok_est
         agg["model_cost"][smk], agg["model_fore"][smk] = agg["model_cost"].get(smk, 0) + cm, agg["model_fore"].get(smk, 0) + fm
-        agg["tok_split"][0], agg["tok_split"][1], agg["tok_split"][2] = agg["tok_split"][0] + u_in, agg["tok_split"][1] + c_in, agg["tok_split"][2] + out_t
+        _add_model_split_usage(agg, r_stat, smk, d_str, tok_est, u_in, c_in, out_t, cm, steps=st_c, bg_dir=bg_dir)
         agg["role_model_votes"].setdefault(role, {})[smk] = agg["role_model_votes"].get(role, {}).get(smk, 0) + st_c
         if is_inh: agg["role_inherited"][role] = True
 
-    arch = collect_archived_ledger_totals(ledger, full_live_cids, s_iso, e_iso, allowed_project_id=target_pid)
-    for k_src, k_dst in (("model_steps", "model_totals"), ("model_tokens", "model_tokens"), ("model_cost_micros", "model_cost"), ("model_forecast_micros", "model_fore"), ("day_steps", "daily_steps"), ("day_tokens", "daily_tokens"), ("day_cost_micros", "daily_cost"), ("out_of_window_daily_cost", "daily_cost")):
+    arch = collect_archived_ledger_totals(ledger, full_live_cids, s_iso, e_iso, allowed_project_id=target_pid, bg_dir=bg_dir)
+    for k_src, k_dst in (("model_steps", "model_totals"), ("model_tokens", "model_tokens"), ("model_cost_micros", "model_cost"), ("model_forecast_micros", "model_fore"), ("model_cache_savings", "model_cache_savings"), ("day_steps", "daily_steps"), ("day_tokens", "daily_tokens"), ("day_cost_micros", "daily_cost"), ("out_of_window_daily_cost", "daily_cost")):
         for mk, mv in arch[k_src].items(): agg[k_dst][mk] = agg[k_dst].get(mk, 0) + int(mv)
+    for mk, sp_v in (arch.get("model_tok_splits") or {}).items():
+        dst_sp = agg["model_tok_splits"].setdefault(mk, [0, 0, 0])
+        for idx in range(3): dst_sp[idx] += int(sp_v[idx])
     for ws_n, aw in (arch.get("ws_map") or {}).items():
         we = agg["ws_map"].setdefault(ws_n, {"workspace": ws_n, "sessions": 0, "steps": 0, "tokens": 0, "cost_usd_micros": 0})
         we["sessions"], we["steps"], we["tokens"], we["cost_usd_micros"] = we["sessions"] + int(aw.get("sessions") or 0), we["steps"] + int(aw.get("steps") or 0), we["tokens"] + int(aw.get("tokens") or 0), we["cost_usd_micros"] + int(aw.get("cost_usd_micros") or 0)
     for role_k, asr in (arch.get("subagent_roles") or {}).items():
         sr = agg["subagent_roles"].setdefault(role_k, init_subagent_role_record())
         merge_subagent_role_stats(sr, asr)
-    for idx in range(3):
-        agg["tok_split"][idx] += int(arch["token_split"][idx])
+    for idx in range(3): agg["tok_split"][idx] += int(arch["token_split"][idx])
     return int(arch["archived_convs"])

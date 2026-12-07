@@ -3,10 +3,11 @@
 from __future__ import annotations
 
 from datetime import datetime, timezone
-import inspect, threading, time
+import inspect, re, threading, time
 from pathlib import Path
 from typing import Any
 
+from agy_nexus.git_remote import count_project_captures_fast, read_project_git_remote, read_relay_cockpit_signals
 from agy_nexus.hygiene import is_sensitive_filename, resolve_source_repo_root
 from agy_nexus.media_discovery import format_relative_age, parse_iso_epoch
 from agy_nexus.stats_series import _sum_slots, _sum_slots_usd, resolve_canonical_project, resolve_root_conversation
@@ -31,6 +32,58 @@ def clear_project_code_health_cache() -> None:
         _PROJECT_HEALTH_CACHE_GEN += 1
 
 
+def _project_signal_keys(pid: str, pslug: str, pname: str, eff_ws: list[str]) -> tuple[str, ...]:
+    ws_slug = Path(eff_ws[0]).name.lower() if eff_ws else ""
+    p_norm = re.sub(r"[^a-z0-9]+", "-", pname.lower()).strip("-")
+    return tuple(k for k in (pid, pid.lower(), pslug.lower(), pid.removeprefix("ws:").lower(), ws_slug, p_norm) if k)
+
+
+def _pick_working_on_now(entry: dict[str, Any], working_map: dict[str, str], pid: str, pslug: str, pname: str, eff_ws: list[str]) -> str:
+    """Resolve working_on_now from relay status board or latest non-retired session."""
+    for key in _project_signal_keys(pid, pslug, pname, eff_ws):
+        if val := str(working_map.get(key) or "").strip():
+            return val[:240]
+    sessions = [s for s in (entry.get("sessions") or ()) if isinstance(s, dict) and not s.get("is_retired") and str(s.get("status") or "").upper() != "RETIRED"]
+    if not sessions:
+        return ""
+    top = max(sessions, key=lambda s: (bool(s.get("is_running")), float(s.get("last_updated_ts") or 0.0), int(s.get("step_count") or 0)))
+    title, preview = str(top.get("title") or "").strip(), str(top.get("task_preview") or "").strip()
+    if preview.lower() == "no active task checklist":
+        preview = ""
+    if title and title.lower() != "untitled conversation" and not (preview and title == str(top.get("conversation_id") or "")[:8]):
+        return title[:240]
+    return (preview or title)[:240]
+
+
+def enrich_cockpit_project_entry(
+    entry: dict[str, Any], *, ws_paths: list[str] | None = None, bg_dir: Path | None = None,
+    brain_dir: Path | None = None, relay_signals: dict[str, Any] | None = None, demo_mode: bool = False,
+) -> dict[str, Any]:
+    """Attach cockpit metadata (handoff totals, relay signals, capture count, working_on_now, git remote)."""
+    pid, pname = str(entry.get("project_id") or ""), str(entry.get("project_name") or entry.get("project_id") or "")
+    eff_ws = [str(w) for w in (ws_paths if ws_paths is not None else (entry.get("workspaces") or ())) if w]
+    if (wp := str(entry.get("workspace_path") or "").strip()) and wp not in eff_ws:
+        eff_ws.append(wp)
+    raw_slug = str(entry.get("slug") or "").strip() or (
+        (Path(eff_ws[0]).parent.name if "/worktrees/" in eff_ws[0] else Path(eff_ws[0]).name)
+        if eff_ws else re.sub(r"[^a-z0-9_-]+", "-", pid.lower()).strip("-")
+    )
+    pslug = re.sub(r"[^a-zA-Z0-9_-]+", "-", raw_slug).strip("-")[:64] if raw_slug else ""
+    signals = relay_signals if relay_signals is not None else read_relay_cockpit_signals(bg_dir=bg_dir)
+    unread_map, working_map = signals.get("unread_by_project") or {}, signals.get("working_by_project") or {}
+    sess_objs = [s for s in (entry.get("sessions") or ()) if isinstance(s, dict)]
+    cids = [str(s.get("conversation_id") or "") for s in sess_objs if not (s.get("is_retired") or str(s.get("status") or "").upper() == "RETIRED")] if sess_objs else [str(x) for x in (entry.get("session_ids") or ()) if x]
+    remote = read_project_git_remote(eff_ws, project_slug=pslug, project_name=pname, demo_mode=demo_mode)
+    unread_val = next((unread_map[k] for k in _project_signal_keys(pid, pslug, pname, eff_ws) if k in unread_map), 0)
+    cap_kw: dict[str, Any] = {"brain_dir": brain_dir, **({"project_slug": pslug} if "project_slug" in inspect.signature(count_project_captures_fast).parameters else {})}
+    entry.update({
+        "slug": pslug, "active_staged_handoffs": int(entry.get("staged_count") or 0) + int(entry.get("in_work_handoff_count") or 0),
+        "unread_relays": int(unread_val or 0), "capture_count": count_project_captures_fast(cids, **cap_kw),
+        "working_on_now": _pick_working_on_now(entry, working_map, pid, pslug, pname, eff_ws), **remote,
+    })
+    return entry
+
+
 def resolve_session_project_identity(
     cid: str, db_convs: dict[str, dict[str, Any]], live_sess_map: dict[str, dict[str, Any]], projects_map: dict[str, dict[str, Any]],
 ) -> tuple[str, str, str, str]:
@@ -49,29 +102,40 @@ def resolve_session_project_identity(
 def build_fleet_project_index(
     conv_cache: dict[str, dict[str, Any]], db_convs: dict[str, dict[str, Any]], live_sess_map: dict[str, dict[str, Any]],
     projects_map: dict[str, dict[str, Any]], tree_bundle: dict[str, Any], s_iso: str, e_iso: str,
+    *, bg_dir: Path | None = None, brain_dir: Path | None = None, demo_mode: bool = False, ledger: dict[str, Any] | None = None,
 ) -> dict[str, Any]:
-    """Compute workstation-wide window steps, project color_slots, session count, and latest session ID."""
+    """Compute workstation-wide window steps, retail micros, color_slots, session count, and latest session ID."""
     proj_steps: dict[str, int] = {}
+    proj_retail: dict[str, int] = {}
     proj_meta: dict[str, dict[str, Any]] = {}
+    proj_sessions: dict[str, list[dict[str, Any]]] = {}
+    proj_seen_cids: dict[str, set[str]] = {}
     for tp in tree_bundle.get("projects") or []:
         pid = str(tp.get("project_id") or "")
         if not pid:
             continue
-        ws_list = tp.get("workspaces") or []
+        ws_list = list(dict.fromkeys([str(w) for w in (tp.get("workspaces") or ()) if w] + [str(w) for w in ((projects_map.get(pid) or {}).get("workspace_paths") or ()) if w]))
+        proj_sessions[pid] = list(tp.get("sessions") or [])
+        proj_seen_cids[pid] = {str(s.get("conversation_id") or "") for s in proj_sessions[pid] if s.get("conversation_id")}
         proj_meta[pid] = {
             "project_id": pid, "project_name": str(tp.get("project_name") or pid), "workspace_path": str(ws_list[0] if ws_list else ""),
-            "staged_count": int(tp.get("staged_count") or 0), "in_work_handoff_count": int(tp.get("in_work_handoff_count") or 0),
+            "workspaces": ws_list, "staged_count": int(tp.get("staged_count") or 0), "in_work_handoff_count": int(tp.get("in_work_handoff_count") or 0),
             "completed_count": int(tp.get("completed_count") or 0), "staged_handoffs": list(tp.get("staged_handoffs") or []),
             "running_count": int(tp.get("running_count") or 0),
         }
 
     for cid, cdata in conv_cache.items():
         _, pid, pname, wpath = resolve_session_project_identity(cid, db_convs, live_sess_map, projects_map)
-        w_st = sum(cnt for ds, cnt in (cdata.get("day_steps") or {}).items() if s_iso <= ds <= e_iso)
-        proj_steps[pid] = proj_steps.get(pid, 0) + w_st
-        cur = proj_meta.setdefault(pid, {"project_id": pid, "project_name": pname, "workspace_path": wpath, "staged_count": 0, "in_work_handoff_count": 0, "completed_count": 0, "staged_handoffs": [], "running_count": 0})
-        if wpath and not cur.get("workspace_path"):
-            cur["workspace_path"] = wpath
+        proj_steps[pid] = proj_steps.get(pid, 0) + sum(cnt for ds, cnt in (cdata.get("day_steps") or {}).items() if s_iso <= ds <= e_iso)
+        cost_src = (cdata.get("slot_1h_cost_micros") if "slot_1h_cost_micros" in cdata else None) or cdata.get("day_cost_micros") or {}
+        proj_retail[pid] = proj_retail.get(pid, 0) + sum(int(cm or 0) for sk, cm in cost_src.items() if s_iso <= str(sk)[:10] <= e_iso)
+        cur = proj_meta.setdefault(pid, {"project_id": pid, "project_name": pname, "workspace_path": wpath, "workspaces": [wpath] if wpath else [], "staged_count": 0, "in_work_handoff_count": 0, "completed_count": 0, "staged_handoffs": [], "running_count": 0})
+        if wpath:
+            if not cur.get("workspace_path"): cur["workspace_path"] = wpath
+            if wpath not in cur["workspaces"]: cur["workspaces"].append(wpath)
+        if not (m := db_convs.get(cid) or {}).get("is_subagent") and cid not in proj_seen_cids.get(pid, set()):
+            proj_seen_cids.setdefault(pid, set()).add(cid)
+            proj_sessions.setdefault(pid, []).append({"conversation_id": cid, "title": str(m.get("title") or ""), "status": str(m.get("status") or "IDLE"), "is_running": False, "last_updated_ts": 0.0})
 
     for cid, meta in db_convs.items():
         if meta.get("is_subagent") and cid not in conv_cache and int(meta.get("step_count") or 0) > 0:
@@ -79,22 +143,39 @@ def build_fleet_project_index(
             if len(d_str) == 10 and s_iso <= d_str <= e_iso:
                 _, pid, pname, wpath = resolve_session_project_identity(cid, db_convs, live_sess_map, projects_map)
                 proj_steps[pid] = proj_steps.get(pid, 0) + int(meta["step_count"])
-                proj_meta.setdefault(pid, {"project_id": pid, "project_name": pname, "workspace_path": wpath, "staged_count": 0, "in_work_handoff_count": 0, "completed_count": 0, "staged_handoffs": [], "running_count": 0})
+                cur = proj_meta.setdefault(pid, {"project_id": pid, "project_name": pname, "workspace_path": wpath, "workspaces": [wpath] if wpath else [], "staged_count": 0, "in_work_handoff_count": 0, "completed_count": 0, "staged_handoffs": [], "running_count": 0})
+                if wpath and wpath not in cur["workspaces"]: cur["workspaces"].append(wpath)
 
-    ranked = sorted((pid for pid, st in proj_steps.items() if st > 0), key=lambda pid: (-proj_steps[pid], -proj_meta[pid]["running_count"], -proj_meta[pid]["staged_count"], pid))
+    for cid, entry in ((ledger or {}).get("conversations") or {}).items():
+        if cid in conv_cache or not isinstance(entry, dict):
+            continue
+        pid = str(entry.get("project_id") or "") or resolve_canonical_project(entry, projects_map)[0]
+        in_win = [mv for ds, dmap in (entry.get("by_date_model") or {}).items() if s_iso <= ds <= e_iso and isinstance(dmap, dict) for mv in dmap.values() if isinstance(mv, dict)]
+        if in_win:
+            proj_steps[pid] = proj_steps.get(pid, 0) + sum(int(mv.get("steps") or 0) for mv in in_win)
+            proj_retail[pid] = proj_retail.get(pid, 0) + sum(int(mv.get("cost_usd_micros") or 0) for mv in in_win)
+
+    relay_signals = read_relay_cockpit_signals(bg_dir=bg_dir)
+    for pid, meta in proj_meta.items():
+        for pw in ((projects_map.get(pid) or {}).get("workspace_paths") or ()):
+            if pw and str(pw) not in meta["workspaces"]: meta["workspaces"].append(str(pw))
+        if not meta.get("workspace_path") and meta["workspaces"]: meta["workspace_path"] = meta["workspaces"][0]
+        enriched = enrich_cockpit_project_entry({**meta, "sessions": proj_sessions.get(pid, [])}, ws_paths=meta["workspaces"], bg_dir=bg_dir, brain_dir=brain_dir, relay_signals=relay_signals, demo_mode=demo_mode)
+        for k in ("slug", "repo_provider", "repo_label", "repo_url", "active_staged_handoffs", "unread_relays", "capture_count", "working_on_now"):
+            meta[k] = enriched[k]
+
+    ranked = sorted((pid for pid, st in proj_steps.items() if st > 0), key=lambda pid: (-proj_steps[pid], -(proj_meta.get(pid) or {}).get("running_count", 0), -(proj_meta.get(pid) or {}).get("staged_count", 0), pid))
     color_slots = {pid: idx for idx, pid in enumerate(ranked[:10])}
     seen_cids: set[str] = set()
     latest_cid, latest_ts = "", -1.0
     for tp in tree_bundle.get("projects") or []:
         for s in tp.get("sessions") or []:
-            scid = str(s.get("conversation_id") or "")
-            if scid:
+            if scid := str(s.get("conversation_id") or ""):
                 seen_cids.add(scid)
-                ts = float(s.get("last_updated_ts") or 0.0)
-                if ts > latest_ts:
-                    latest_ts, latest_cid = ts, scid
+                if (ts := float(s.get("last_updated_ts") or 0.0)) > latest_ts: latest_ts, latest_cid = ts, scid
     return {
-        "fleet_window_steps": sum(proj_steps.values()), "color_slots": color_slots,
+        "fleet_window_steps": sum(proj_steps.values()), "fleet_retail_micros": sum(proj_retail.values()),
+        "proj_steps": proj_steps, "proj_retail_micros": proj_retail, "color_slots": color_slots,
         "proj_meta": proj_meta, "total_sessions_count": len(seen_cids), "latest_session_id": latest_cid,
     }
 
@@ -299,39 +380,23 @@ def build_project_sessions_series(
     plot_sess = active_sess[:11] if len(active_sess) > 12 else active_sess
     ovf_sess = active_sess[11:] if len(active_sess) > 12 else []
 
-    keys: list[str] = []
-    layers: dict[str, list[int]] = {}
-    token_layers: dict[str, list[int]] = {}
-    cost_layers: dict[str, list[float]] = {}
-    labels_map: dict[str, str] = {}
-    colors_map: dict[str, int] = {}
-    n_bins = len(groups)
-    slot_idx = {s: idx for idx, g in enumerate(groups) for s in g}
-    cost_map = s1_sess_cost or {}
-
+    keys, layers, token_layers, cost_layers, labels_map, colors_map = [], {}, {}, {}, {}, {}
+    n_bins, cost_map, slot_idx = len(groups), s1_sess_cost or {}, {s: idx for idx, g in enumerate(groups) for s in g}
     for idx, s in enumerate(plot_sess):
         cid = str(s.get("conversation_id") or "")
         keys.append(cid)
-        layers[cid] = _sum_slots(s1_sess_steps.get(cid, {}), groups, slot_idx)
-        token_layers[cid] = _sum_slots(s1_sess_toks.get(cid, {}), groups, slot_idx)
-        cost_layers[cid] = _sum_slots_usd(cost_map.get(cid, {}), groups, slot_idx)
-        labels_map[cid] = str(s.get("title") or cid[:8])
-        colors_map[cid] = idx
-
+        layers[cid], token_layers[cid], cost_layers[cid] = _sum_slots(s1_sess_steps.get(cid, {}), groups, slot_idx), _sum_slots(s1_sess_toks.get(cid, {}), groups, slot_idx), _sum_slots_usd(cost_map.get(cid, {}), groups, slot_idx)
+        labels_map[cid], colors_map[cid] = str(s.get("title") or cid[:8]), idx
     if ovf_sess:
         ovf_st, ovf_tk, ovf_cs = [0] * n_bins, [0] * n_bins, [0.0] * n_bins
         for s in ovf_sess:
             cid = str(s.get("conversation_id") or "")
-            st_a = _sum_slots(s1_sess_steps.get(cid, {}), groups, slot_idx)
-            tk_a = _sum_slots(s1_sess_toks.get(cid, {}), groups, slot_idx)
-            cs_a = _sum_slots_usd(cost_map.get(cid, {}), groups, slot_idx)
-            ovf_st = [a + b for a, b in zip(ovf_st, st_a)]
-            ovf_tk = [a + b for a, b in zip(ovf_tk, tk_a)]
-            ovf_cs = [round(a + b, 4) for a, b in zip(ovf_cs, cs_a)]
+            ovf_st = [a + b for a, b in zip(ovf_st, _sum_slots(s1_sess_steps.get(cid, {}), groups, slot_idx))]
+            ovf_tk = [a + b for a, b in zip(ovf_tk, _sum_slots(s1_sess_toks.get(cid, {}), groups, slot_idx))]
+            ovf_cs = [round(a + b, 4) for a, b in zip(ovf_cs, _sum_slots_usd(cost_map.get(cid, {}), groups, slot_idx))]
         keys.append("__other_sessions__")
         layers["__other_sessions__"], token_layers["__other_sessions__"], cost_layers["__other_sessions__"] = ovf_st, ovf_tk, ovf_cs
-        labels_map["__other_sessions__"] = f"Other ({len(ovf_sess)} sessions)"
-        colors_map["__other_sessions__"] = 11
+        labels_map["__other_sessions__"], colors_map["__other_sessions__"] = f"Other ({len(ovf_sess)} sessions)", 11
 
     roster: list[dict[str, Any]] = []
     for s in sessions_raw:
@@ -363,29 +428,42 @@ def build_project_sessions_series(
 def build_project_scope_payload(
     target_pid: str, proj_meta: dict[str, Any], fleet_idx: dict[str, Any], pb: dict[str, Any] | None,
     win_steps: int, win_tokens: int, active_days: int, *, win_cost_micros: int = 0, allow_stale_health: bool = False,
+    bg_dir: Path | None = None, brain_dir: Path | None = None, relay_signals: dict[str, Any] | None = None, demo_mode: bool = False,
 ) -> dict[str, Any]:
-    """Build project_scope metadata (workstation share, 700-step context budget, handoff counts, code health)."""
-    sessions = list((pb or {}).get("sessions") or [])
+    """Build project_scope metadata (workstation share, 700-step context budget, handoff counts, code health, cockpit)."""
+    sessions = list((pb or {}).get("sessions") or proj_meta.get("sessions") or [])
     running_s = [s for s in sessions if s.get("is_running")]
     pool_for_budget = running_s or sessions
     top_sess = max(pool_for_budget, key=lambda s: int(s.get("step_count") or 0)) if pool_for_budget else None
-    max_steps = int(top_sess.get("step_count") or 0) if top_sess else 0
-    fleet_steps = int(fleet_idx.get("fleet_window_steps") or 0)
+    max_steps, fleet_steps = (int(top_sess.get("step_count") or 0) if top_sess else 0), int(fleet_idx.get("fleet_window_steps") or 0)
     ws_path = str(proj_meta.get("workspace_path") or (sessions[0].get("workspace_path") if sessions else "") or "")
-    act_cnt = sum(1 for s in sessions if int(s.get("window_steps") or 0) > 0)
-    tot_cnt, run_cnt = len(sessions), len(running_s)
+    ws_list = list(dict.fromkeys([str(w) for w in (proj_meta.get("workspaces") or ()) if w] + ([ws_path] if ws_path else [])))
+    act_cnt, tot_cnt, run_cnt = sum(1 for s in sessions if int(s.get("window_steps") or 0) > 0), len(sessions), len(running_s)
+    cockpit = enrich_cockpit_project_entry(
+        {**proj_meta, "project_id": target_pid, "workspace_path": ws_path, "workspaces": ws_list, "sessions": sessions},
+        ws_paths=ws_list, bg_dir=bg_dir, brain_dir=brain_dir, relay_signals=relay_signals, demo_mode=demo_mode,
+    )
+    compact_sessions = [
+        {
+            "conversation_id": cid, "short_id": cid[:8], "title": str(s.get("title") or cid[:8]),
+            "step_count": int(s.get("step_count") or 0), "status": str(s.get("status") or "IDLE"), "is_running": bool(s.get("is_running")),
+            "relative_age": str(s.get("relative_age") or "") or (format_relative_age(str(s.get("last_updated") or ""), float(s.get("last_updated_ts") or 0.0)) if float(s.get("last_updated_ts") or 0.0) > 0 else ""),
+        }
+        for s in sessions[:25] if (cid := str(s.get("conversation_id") or ""))
+    ]
     return {
-        "project_id": target_pid, "project_name": str(proj_meta.get("project_name") or target_pid), "workspace_path": ws_path,
+        "project_id": target_pid, "project_name": str(proj_meta.get("project_name") or target_pid), "slug": cockpit["slug"], "workspace_path": ws_path,
         "color_slot": (fleet_idx.get("color_slots") or {}).get(target_pid, 0), "fleet_window_steps": fleet_steps,
         "share_of_workstation_pct": round((win_steps / max(1, fleet_steps)) * 100.0, 1) if fleet_steps > 0 else 0.0,
         "total_sessions": tot_cnt, "active_sessions_count": act_cnt, "running_count": run_cnt, "idle_count": max(0, tot_cnt - run_cnt),
         "avg_tokens_per_session": round(win_tokens / max(1, act_cnt or tot_cnt)),
         "window_cost_micros": int(win_cost_micros), "window_cost_usd": round(int(win_cost_micros) / 1_000_000.0, 2),
-        "staged_count": int(proj_meta.get("staged_count") or 0),
-        "in_work_handoff_count": int(proj_meta.get("in_work_handoff_count") or 0),
-        "completed_count": int(proj_meta.get("completed_count") or 0),
-        "staged_handoffs": list(proj_meta.get("staged_handoffs") or [])[:10],
-        "active_days": active_days,
+        "staged_count": int(proj_meta.get("staged_count") or 0), "in_work_handoff_count": int(proj_meta.get("in_work_handoff_count") or 0),
+        "completed_count": int(proj_meta.get("completed_count") or 0), "staged_handoffs": list(proj_meta.get("staged_handoffs") or [])[:10],
+        "active_days": active_days, "repo_provider": cockpit["repo_provider"], "repo_label": cockpit["repo_label"],
+        "repo_url": cockpit["repo_url"], "active_staged_handoffs": cockpit["active_staged_handoffs"],
+        "unread_relays": cockpit["unread_relays"], "capture_count": cockpit["capture_count"],
+        "working_on_now": cockpit["working_on_now"], "sessions": compact_sessions,
         "context_budget": {
             "max_session_steps": max_steps, "rollover_seam_steps": ROLLOVER_SEAM_STEPS,
             "budget_pct": round((max_steps / ROLLOVER_SEAM_STEPS) * 100.0, 1),

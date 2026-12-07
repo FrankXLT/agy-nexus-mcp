@@ -5,15 +5,18 @@ agy_nexus.stats_metrics — Per-Run Subagent Range, Active-Day Project Range & T
 from __future__ import annotations
 
 from datetime import date, datetime, timedelta
+from pathlib import Path
 from typing import Any
 
-from agy_nexus.model_pricing import SUNSET_REPLACEMENTS, get_model_vendor_and_tier
+from agy_nexus.model_pricing import SUNSET_REPLACEMENTS, get_model_vendor_and_tier, resolve_rate_epoch
+from agy_nexus.project_billing import enrich_model_rate_rows
 from agy_nexus.stats_budget_views import (
     READONLY_SUBAGENT_ROLES,
     empty_rework_counters,
     extract_efficiency_fields,
     merge_rework_into,
 )
+from agy_nexus.telemetry_scanner import DISPLAY_TZ
 
 
 def compute_trailing_24h_slots(
@@ -285,6 +288,18 @@ def _resolve_vendor_family(mk: str, sp: dict[str, Any], pool_key: str) -> str:
     return "google" if "google" in raw_vf else "partner"
 
 
+def _resolve_rate_date(end_d_iso: str, e_iso: str) -> tuple[date, str]:
+    """Parse effective rate date from end_d_iso or e_iso, falling back to local today."""
+    raw = (end_d_iso or e_iso or "").strip()[:10]
+    if raw:
+        try:
+            return date.fromisoformat(raw), raw
+        except ValueError:
+            pass
+    d_now = datetime.now(DISPLAY_TZ).date()
+    return d_now, d_now.isoformat()
+
+
 def build_model_comparison_rows(
     agg: dict[str, Any],
     quota_info: dict[str, Any],
@@ -295,14 +310,21 @@ def build_model_comparison_rows(
     canonical_keys: list[str],
     specs: dict[str, dict[str, Any]],
     short_labels: dict[str, str],
-    resolve_rate_epoch_fn: Any,
-    bg_dir: Any,
+    resolve_rate_epoch_fn: Any = None,
+    bg_dir: Path | None = None,
+    model_tok_splits: dict[str, list[int]] | None = None,
+    model_cache_savings: dict[str, int] | None = None,
+    end_d_iso: str = "",
 ) -> list[dict[str, Any]]:
-    """Build 8-model workload comparison rows including token/cost shares and trailing-24h metrics."""
+    """Build 8-model workload comparison rows including token/cost shares, trailing-24h, and rate-card metrics."""
     targets = quota_info.get("target_model_allocation") or {}
     tot_calls = max(1, sum(int(v) for v in agg["model_totals"].values()))
     tot_tokens = max(1, sum(int(v) for v in agg["model_tokens"].values()))
     tot_cost = max(1, sum(int(v) for v in agg["model_cost"].values()))
+    rate_d, rate_date_iso = _resolve_rate_date(end_d_iso, e_iso)
+    rate_fn = resolve_rate_epoch_fn or resolve_rate_epoch
+    eff_splits = model_tok_splits if model_tok_splits is not None else agg.get("model_tok_splits")
+    eff_savings = model_cache_savings if model_cache_savings is not None else agg.get("model_cache_savings")
     out: list[dict[str, Any]] = []
     for mk in canonical_keys:
         sp = specs.get(mk, {})
@@ -316,7 +338,7 @@ def build_model_comparison_rows(
         fm_m = int(agg["model_fore"].get(mk, 0))
         ap, tp = round((ac / tot_calls) * 100.0, 1), float(tm.get("target_pct", 0.0))
         dp = round(ap - tp, 1)
-        epoch = resolve_rate_epoch_fn(mk, e_iso, bg_dir=bg_dir)
+        epoch = rate_fn(mk, rate_date_iso, bg_dir=bg_dir)
         l24_st = sum_slots_in_set(agg["s1_mod_steps"].get(mk), l24_slots) if has_l24 else None
         l24_tk = sum_slots_in_set(agg["s1_mod_toks"].get(mk), l24_slots) if has_l24 else None
         l24_cm = sum_slots_in_set(agg["s1_mod_cost"].get(mk), l24_slots) if has_l24 else None
@@ -345,6 +367,7 @@ def build_model_comparison_rows(
             "sunset_date": sunset_dt,
             "replacement_models": list(SUNSET_REPLACEMENTS.get(mk, ())),
         })
+    enrich_model_rate_rows(out, end_d=rate_d, model_tok_splits=eff_splits, model_cache_savings=eff_savings, bg_dir=bg_dir)
     return out
 
 

@@ -191,8 +191,28 @@ def is_allowed_workspace_dir(ws_path: Path | str) -> bool:
         return False
 
 
+def _resolve_project_scope_dir(raw_slug: str, brain_dir: Path | None = None) -> tuple[str, Path] | None:
+    """Resolve a sanitized project slug to (clean_slug, '.projects/<slug>') without following symlinks."""
+    raw = (raw_slug or "").strip()
+    clean = re.sub(r"[^a-zA-Z0-9_-]", "", raw)[:64]
+    if not clean or raw in (".", "..") or clean in (".", "..") or ".." in raw or "/" in raw or "\\" in raw:
+        return None
+    eff_brain = Path(brain_dir) if brain_dir is not None else cfg.AGY_BRAIN_DIR
+    projects_dir = eff_brain / ".projects"
+    raw_proj = projects_dir / clean
+    if projects_dir.is_symlink() or raw_proj.is_symlink():
+        return None
+    try:
+        b_root, p_root, cand = eff_brain.resolve(), projects_dir.resolve(), raw_proj.resolve()
+        if p_root.is_relative_to(b_root) and cand != p_root and cand.is_relative_to(p_root) and cand.is_dir():
+            return clean, cand
+    except Exception:
+        pass
+    return None
+
+
 def _resolve_scope_base_dir(scope: str) -> Path | None:
-    """Resolve 'brain:<conv_id>' or 'repo:<repo_name>' to a canonical base directory."""
+    """Resolve 'brain:<conv_id>', 'project:<project_slug>', or 'repo:<repo_name>' to a canonical base directory."""
     if scope.startswith("brain:"):
         conv_id = re.sub(r"[^a-zA-Z0-9_-]", "", scope.split(":", 1)[1])
         if not conv_id:
@@ -202,6 +222,9 @@ def _resolve_scope_base_dir(scope: str) -> Path | None:
         if cand != brain_root and cand.is_relative_to(brain_root) and cand.is_dir():
             return cand
         return None
+    if scope.startswith("project:"):
+        resolved = _resolve_project_scope_dir(scope.split(":", 1)[1])
+        return resolved[1] if resolved else None
     if scope.startswith("repo:"):
         repo_name = re.sub(r"[^a-zA-Z0-9_.-]", "", scope.split(":", 1)[1])
         if not repo_name or repo_name in (".", ".."):
@@ -282,11 +305,7 @@ def _collect_git_status_media(ws_path: Path) -> list[Path]:
 
 
 def build_workspace_deep_link(
-    conv_id: str,
-    rel_path: str,
-    scope: str = "",
-    ttl_seconds: int = MEDIA_TTL_SECONDS,
-    exp_ts: int | None = None,
+    conv_id: str, rel_path: str, scope: str = "", ttl_seconds: int = MEDIA_TTL_SECONDS, exp_ts: int | None = None,
 ) -> str:
     """Generate https://<base>/web?view=workspace&session=<conv_id>&artifact=<rel_path>&t=<exp_ts>&sig=<hmac_sig>&scope=<scope>."""
     exp_val = int(exp_ts) if exp_ts is not None else int(time.time()) + int(ttl_seconds)
@@ -294,13 +313,7 @@ def build_workspace_deep_link(
     eff_scope = scope or (f"brain:{conv_id}" if conv_id else "")
     sig = compute_media_hmac(exp_val, eff_scope, clean_rel)
     base = get_overwatch_base_url()
-    params_dict: dict[str, str] = {
-        "view": "workspace",
-        "session": conv_id,
-        "artifact": clean_rel,
-        "t": str(exp_val),
-        "sig": sig,
-    }
+    params_dict: dict[str, str] = {"view": "workspace", "session": conv_id, "artifact": clean_rel, "t": str(exp_val), "sig": sig}
     if eff_scope:
         params_dict["scope"] = eff_scope
     params = urllib.parse.urlencode(params_dict)
@@ -308,14 +321,8 @@ def build_workspace_deep_link(
 
 
 def _append_media_candidate(
-    entry: Path,
-    base_res: Path,
-    scope: str,
-    safe_cid: str,
-    relative: bool,
-    seen_realpaths: set[str],
-    candidates: list[tuple[float, dict[str, Any]]],
-    category: str = "session",
+    entry: Path, base_res: Path, scope: str, safe_cid: str, relative: bool,
+    seen_realpaths: set[str], candidates: list[tuple[float, dict[str, Any]]], category: str = "session",
 ) -> None:
     try:
         if entry.is_symlink():
@@ -334,12 +341,8 @@ def _append_media_candidate(
         st = rp.stat()
         rel_str = str(rp.relative_to(base_res)).replace("\\", "/")
         item_dict: dict[str, Any] = {
-            "name": rp.name,
-            "scope": scope,
-            "rel_path": rel_str,
-            "category": category,
-            "bytes": st.st_size,
-            "mtime": st.st_mtime,
+            "name": rp.name, "scope": scope, "rel_path": rel_str, "category": category,
+            "bytes": st.st_size, "mtime": st.st_mtime,
             "modified_at": datetime.fromtimestamp(st.st_mtime, tz=timezone.utc).isoformat(),
             "signed_url": sign_media_url(scope, rel_str, relative=relative),
         }
@@ -351,12 +354,9 @@ def _append_media_candidate(
 
 
 def discover_visual_buckets(
-    conv_id: str,
-    workspace_path: str = "",
-    session_limit: int = 40,
-    repo_limit: int = 30,
-    relative: bool = False,
-    db_file: Path | None = None,
+    conv_id: str, workspace_path: str = "", session_limit: int = 40, repo_limit: int = 30,
+    relative: bool = False, db_file: Path | None = None,
+    target_project_slug: str = "", brain_dir: Path | None = None,
 ) -> tuple[list[dict[str, Any]], list[dict[str, Any]]]:
     """Scan and separate session-owned captures ('session') from shared/committed repo assets ('repo_asset')."""
     s_lim = min(60, max(0, 20 if session_limit is None else int(session_limit)))
@@ -365,26 +365,25 @@ def discover_visual_buckets(
     repo_cands: list[tuple[float, dict[str, Any]]] = []
     seen_realpaths: set[str] = set()
 
-    safe_cid = re.sub(r"[^a-zA-Z0-9_-]", "", conv_id)
-    brain_dir: Path | None = None
+    eff_brain = Path(brain_dir) if brain_dir is not None else cfg.AGY_BRAIN_DIR
+    safe_cid = re.sub(r"[^a-zA-Z0-9_-]", "", conv_id or "")
+    sess_brain_dir: Path | None = None
     if safe_cid:
-        brain_root = cfg.AGY_BRAIN_DIR.resolve()
-        cand_brain = (cfg.AGY_BRAIN_DIR / safe_cid).resolve()
+        brain_root = eff_brain.resolve()
+        cand_brain = (eff_brain / safe_cid).resolve()
         if cand_brain != brain_root and cand_brain.is_relative_to(brain_root) and cand_brain.is_dir():
-            brain_dir = cand_brain
+            sess_brain_dir = cand_brain
             b_scope = f"brain:{safe_cid}"
-            for fpath in _walk_media_tree(brain_dir, max_depth=3, allow_dot_dirs=frozenset({".user_uploaded"})):
-                _append_media_candidate(
-                    fpath, brain_dir, b_scope, safe_cid, relative, seen_realpaths, session_cands, category="session",
-                )
+            for fpath in _walk_media_tree(sess_brain_dir, max_depth=3, allow_dot_dirs=frozenset({".user_uploaded"})):
+                _append_media_candidate(fpath, sess_brain_dir, b_scope, safe_cid, relative, seen_realpaths, session_cands, category="session")
 
-    if r_lim > 0 and workspace_path and is_allowed_workspace_dir(workspace_path):
-        ws_res = Path(workspace_path).resolve()
+    ws_res = Path(workspace_path).resolve() if (workspace_path and is_allowed_workspace_dir(workspace_path)) else None
+    if r_lim > 0 and ws_res is not None:
         r_scope = f"repo:{ws_res.name}"
         git_paths = _collect_git_status_media(ws_res)
         git_real = {str(p.resolve()) for p in git_paths if not p.is_symlink() and p.exists()}
         has_git = (ws_res / ".git").exists()
-        is_latest, win_start, win_end = _resolve_session_ownership_window(safe_cid, ws_res, brain_dir, db_file=db_file)
+        is_latest, win_start, win_end = _resolve_session_ownership_window(safe_cid, ws_res, sess_brain_dir, db_file=db_file)
         for fpath in (*git_paths, *_collect_repo_folder_media(ws_res)):
             try:
                 if fpath.is_symlink():
@@ -398,18 +397,38 @@ def discover_visual_buckets(
             target_list = session_cands if cat == "session" else repo_cands
             _append_media_candidate(fpath, ws_res, r_scope, safe_cid, relative, seen_realpaths, target_list, category=cat)
 
+    if r_lim > 0:
+        slug_cands = [target_project_slug] if target_project_slug else (list(dict.fromkeys((ws_res.name, ws_res.name.lower()))) if ws_res is not None else [])
+        for slug_cand in slug_cands:
+            if not (rp_pair := _resolve_project_scope_dir(slug_cand, eff_brain)):
+                continue
+            clean_slug, proj_res = rp_pair
+            scratch_raw = proj_res / "scratch"
+            try:
+                if scratch_raw.is_symlink() or not scratch_raw.is_dir():
+                    continue
+                scratch_res = scratch_raw.resolve()
+                if scratch_res == proj_res or not scratch_res.is_relative_to(proj_res):
+                    continue
+                for udir in sorted(scratch_res.glob("uploads_*"), reverse=True):
+                    if udir.is_symlink() or not udir.is_dir():
+                        continue
+                    ures = udir.resolve()
+                    if ures == scratch_res or not ures.is_relative_to(scratch_res):
+                        continue
+                    for fpath in _walk_media_tree(ures, max_depth=1):
+                        _append_media_candidate(fpath, proj_res, f"project:{clean_slug}", safe_cid, relative, seen_realpaths, repo_cands, category="repo_asset")
+            except Exception:
+                continue
+
     session_cands.sort(key=lambda item: item[0], reverse=True)
     repo_cands.sort(key=lambda item: item[0], reverse=True)
     return [i[1] for i in session_cands[:s_lim]], [i[1] for i in repo_cands[:r_lim]]
 
 
 def discover_visual_artifacts(
-    conv_id: str,
-    workspace_path: str = "",
-    limit: int = 30,
-    relative: bool = False,
-    category: str = "",
-    db_file: Path | None = None,
+    conv_id: str, workspace_path: str = "", limit: int = 30,
+    relative: bool = False, category: str = "", db_file: Path | None = None,
 ) -> list[dict[str, Any]]:
     """Scan session brain and active workspace for visual artifacts, sorted newest-first with category tags."""
     s_items, r_items = discover_visual_buckets(

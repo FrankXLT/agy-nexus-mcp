@@ -347,7 +347,7 @@ def manage_background_run(
         }), serializer=_compact_json)
     if action_clean in ("stats", "dashboard", "quota", "heatmap"):
         bundle = build_nexus_stats_bundle(data_dir=AGY_DATA_DIR, brain_dir=AGY_BRAIN_DIR, db_file=AGY_DB_FILE, config_dir=AGY_CONFIG_DIR, bg_dir=bg_dir, period=period, style=style, project_id=lease_pid)
-        drop_keys = {"heatmap_series", "velocity_series", "model_series", "workspace_series", "subagent_series", "project_hierarchy", "project_sessions_series", "project_scope", "ascii_mobile_dashboard", "ascii_report_default", "ascii_report_quick", "ascii_report_rich", "summary", "project_session_tree", "hourly_whiskers", "all_workspaces", "top_workspaces", "subagent_role_breakdown", "subagent_list", "wire_telemetry", "code_health", "routing_telemetry", "backup_321", "gemini_api_budget", "run_advisor", "pool_split_recent", "error_summary", "rework_summary"}
+        drop_keys = {"heatmap_series", "velocity_series", "model_series", "workspace_series", "subagent_series", "project_hierarchy", "project_sessions_series", "project_scope", "ascii_mobile_dashboard", "ascii_report_default", "ascii_report_quick", "ascii_report_rich", "summary", "project_session_tree", "hourly_whiskers", "all_workspaces", "top_workspaces", "subagent_role_breakdown", "subagent_list", "wire_telemetry", "code_health", "routing_telemetry", "backup_321", "gemini_api_budget", "run_advisor", "pool_split_recent", "error_summary", "rework_summary", "home_billing", "project_billing", "model_rate_card"}
         compact_bundle = {k: v for k, v in bundle.items() if k not in drop_keys}
         if "quota_and_pools" in compact_bundle:
             compact_bundle["quota_and_pools"] = _compact_quota_for_mcp(compact_bundle["quota_and_pools"])

@@ -6,11 +6,11 @@
   <meta name="color-scheme" content="light dark" />
   <meta name="theme-color" content="#FFFFFF" />
   <title>Antigravity Nexus</title>
-  <meta name="description" content="Two-doorway MCP server with 15 Nexus and 13 Praxis tools to steer your coding workstation from Gemini, monitor Live Quota &amp; Burndown, track Efficiency &amp; Rework, and coordinate 13 subagent roles." />
+  <meta name="description" content="Two-doorway MCP server with 15 Nexus and 13 Praxis tools to steer your coding workstation across a 5-tab cockpit (Analytics, Billing Metrics, Handoffs, Relays, Docs &amp; Captures), track Live Pool Headroom &amp; Prompt Cache Savings, and coordinate 13 subagent roles." />
   <link rel="canonical" href="https://projects.oaworkbench.org/agy-nexus-mcp/" />
   <meta property="og:type" content="website" />
   <meta property="og:title" content="Antigravity Nexus — Steer Your Coding Workstation &amp; Track Quota % Left" />
-  <meta property="og:description" content="Connect Gemini on your phone or browser to your Antigravity workstation with Passkeys &amp; Zero-Flash Auth, 60s Host Quota Polling, Use in IDE, Unified Workspaces, and 28 MCP tools." />
+  <meta property="og:description" content="Connect Gemini on your phone or browser to your Antigravity workstation with Passkeys, 60s Host Quota Polling, Live Pool Headroom, Per-Project Client Billing, Docs &amp; Captures, and 28 MCP tools." />
   <meta property="og:url" content="https://projects.oaworkbench.org/agy-nexus-mcp/" />
   <meta property="og:image" content="https://projects.oaworkbench.org/agy-nexus-mcp/assets/social-preview.png" />
   <meta name="twitter:card" content="summary_large_image" />
@@ -21,11 +21,11 @@
   <link rel="preconnect" href="https://fonts.googleapis.com" />
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
   <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&amp;family=JetBrains+Mono:ital,wght@0,400;0,500;0,600;0,700;1,400&amp;family=Newsreader:ital,opsz,wght@0,6..72,400;0,6..72,500;0,6..72,600;0,6..72,700;1,6..72,400&amp;display=swap" rel="stylesheet" referrerpolicy="no-referrer" />
-  <link rel="stylesheet" href="./v9/v9_layers.css?v=5.1.0" />
-  <link rel="stylesheet" href="./v9/vendor/quiet-ui-tokens.css?v=5.1.0" />
-  <link rel="stylesheet" href="./assets/oaw_topbar.css?v=5.1.0" />
-  <link rel="stylesheet" href="./assets/oaw_search.css?v=5.1.0" />
-  <link rel="stylesheet" href="./assets/site_shell.css?v=5.1.0" />
+  <link rel="stylesheet" href="./v9/v9_layers.css?v=5.2.0" />
+  <link rel="stylesheet" href="./v9/vendor/quiet-ui-tokens.css?v=5.2.0" />
+  <link rel="stylesheet" href="./assets/oaw_topbar.css?v=5.2.0" />
+  <link rel="stylesheet" href="./assets/oaw_search.css?v=5.2.0" />
+  <link rel="stylesheet" href="./assets/site_shell.css?v=5.2.0" />
 </head>
 <body>
   <a class="oaw-skip-link" href="#mainContent">Skip to content</a>
@@ -236,14 +236,14 @@
   <main id="mainContent">
     <div class="site-container">
       <section class="portal-hero" aria-labelledby="heroTitle">
-        <p class="portal-hero-kicker">OPEN AGENTIC WORKBENCH &middot; v5.1.0 &middot; 28 MCP TOOLS &middot; OVERWATCH STUDIO</p>
+        <p class="portal-hero-kicker">OPEN AGENTIC WORKBENCH &middot; v5.2.0 &middot; 28 MCP TOOLS &middot; OVERWATCH STUDIO</p>
         <h1 id="heroTitle" class="portal-hero-title">Antigravity Nexus</h1>
-        <p class="portal-hero-subtitle">Steer your coding workstation from Gemini on your phone or browser across a two-tab <strong>Analytics</strong> &amp; <strong>Workspaces</strong> Studio with <strong>15 Nexus</strong> and <strong>13 Praxis MCP tools</strong>, <strong>Live Quota &amp; Burndown</strong> via a 60s Host Quota Poller, <strong>Passkeys</strong>, <strong>Use in IDE</strong> routing, additive USD billing, and 13 subagent roles.</p>
+        <p class="portal-hero-subtitle">Steer your coding workstation from Gemini on your phone or browser across a permanent symmetric 5-tab cockpit (<strong>Analytics &middot; Billing Metrics &middot; Handoffs &middot; Relays &middot; Docs &amp; Captures</strong>) with <strong>15 Nexus</strong> and <strong>13 Praxis MCP tools</strong>, <strong>Live Pool Headroom</strong> via a 60s Host Quota Poller, <strong>Per-Project Client Billing</strong> &amp; <strong>Prompt Cache Savings</strong>, <strong>Passkeys</strong>, and 13 subagent roles.</p>
         <div class="hero-cmd-strip" role="group" aria-label="Quickstart launch modes">
-          <button type="button" class="hero-cmd-pill is-selected" data-quickstart-mode="stdio" data-quickstart-cmd="docker run -i --rm ghcr.io/frankxlt/agy-nexus-mcp:5.1.0 --stdio" data-quickstart-caption="Runs the Two-Doorway Setup locally in terminal mode — safe catalog tools work immediately without secrets." aria-pressed="true">
+          <button type="button" class="hero-cmd-pill is-selected" data-quickstart-mode="stdio" data-quickstart-cmd="docker run -i --rm ghcr.io/frankxlt/agy-nexus-mcp:5.2.0 --stdio" data-quickstart-caption="Runs the Two-Doorway Setup locally in terminal mode — safe catalog tools work immediately without secrets." aria-pressed="true">
             <span class="cmd-caret" aria-hidden="true">&gt;</span> agy-nexus-mcp --stdio<span class="cmd-cursor" aria-hidden="true">_</span>
           </button>
-          <button type="button" class="hero-cmd-pill" data-quickstart-mode="http" data-quickstart-cmd="git clone https://github.com/FrankXLT/agy-nexus-mcp.git &amp;&amp; cd agy-nexus-mcp &amp;&amp; python3 ag_bridge.py" data-quickstart-caption="Launches the full local coding bridge, two-tab Analytics &amp; Workspaces studio, Passkey / IP-gated recovery auth, and 100% Lease-Only MCP." aria-pressed="false">
+          <button type="button" class="hero-cmd-pill" data-quickstart-mode="http" data-quickstart-cmd="git clone https://github.com/FrankXLT/agy-nexus-mcp.git &amp;&amp; cd agy-nexus-mcp &amp;&amp; python3 ag_bridge.py" data-quickstart-caption="Launches the full local coding bridge, 5-tab cockpit (Analytics, Billing Metrics, Handoffs, Relays, Docs &amp; Captures), Passkey / IP-gated recovery auth, and 100% Lease-Only MCP." aria-pressed="false">
             <span class="cmd-caret" aria-hidden="true">&gt;</span> agy-nexus-mcp --http<span class="cmd-cursor" aria-hidden="true">_</span>
           </button>
         </div>
@@ -269,7 +269,7 @@
                 <svg width="16" height="16" viewBox="0 0 16 16" fill="none"><path d="M2.5 12.5h11M4.5 9.5 7 6.5l2.2 2 3.3-4.5" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" /></svg>
               </div>
               <h2 class="how-step-title">2 &mdash; Watch Quota % Left</h2>
-              <p class="how-step-desc">Track <code>Use in IDE</code> routing, <code>Live Quota &amp; Burndown</code> from the <code>60s</code> Host Quota Poller, additive USD billing, and <code>Efficiency &amp; Rework</code> live.</p>
+              <p class="how-step-desc">Track <code>Use in IDE</code> routing, <code>Live Pool Headroom</code> &amp; <code>Session &amp; Context Health</code> on <code>Analytics</code>, plus <code>Per-Project Client Billing</code> &amp; <code>Prompt Cache Savings</code> on <code>Billing Metrics</code>.</p>
             </div>
             <div class="how-step-item">
               <div class="step-icon-tile" aria-hidden="true">
@@ -289,7 +289,7 @@
               </div>
             </div>
             <div class="copy-box">
-              <pre tabindex="0"><code id="quickstart-cmd">docker run -i --rm ghcr.io/frankxlt/agy-nexus-mcp:5.1.0 --stdio</code></pre>
+              <pre tabindex="0"><code id="quickstart-cmd">docker run -i --rm ghcr.io/frankxlt/agy-nexus-mcp:5.2.0 --stdio</code></pre>
               <button type="button" class="copy-btn" command="--copy" commandfor="quickstart-cmd" aria-label="Copy container quickstart command">
                 <svg class="icon-copy" width="15" height="15" viewBox="0 0 16 16" fill="none" aria-hidden="true"><path d="M6.5 5H12a1.5 1.5 0 0 1 1.5 1.5v6A1.5 1.5 0 0 1 12 14H6.5A1.5 1.5 0 0 1 5 12.5v-6A1.5 1.5 0 0 1 6.5 5Z" stroke="currentColor" stroke-width="1.4" /><path d="M3 11V3.5A1.5 1.5 0 0 1 4.5 2H11" stroke="currentColor" stroke-width="1.4" stroke-linecap="round" /></svg>
                 <svg class="icon-check" width="15" height="15" viewBox="0 0 16 16" fill="none" aria-hidden="true"><path d="M3.5 8.5l3 3 6-7" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" /></svg>
@@ -311,9 +311,9 @@
 
       <section id="capabilities" class="site-section" aria-labelledby="payoffsTitle">
         <div class="section-header">
-          <span class="section-kicker">v5.1.0 Capabilities</span>
+          <span class="section-kicker">v5.2.0 Capabilities</span>
           <h2 id="payoffsTitle" class="section-title">Workstation control, live quota telemetry, and 28 MCP tools</h2>
-          <p class="section-lead">Coordinate 15 remote Nexus and 13 local Praxis MCP tools across 13 subagent roles with live host quota polling, scoped Passkey sessions, and a two-tab Analytics &amp; Workspaces Studio.</p>
+          <p class="section-lead">Coordinate 15 remote Nexus and 13 local Praxis MCP tools across 13 subagent roles with live host quota polling, scoped Passkey sessions, and a permanent symmetric 5-tab cockpit (Analytics &middot; Billing Metrics &middot; Handoffs &middot; Relays &middot; Docs &amp; Captures).</p>
         </div>
         <div class="payoffs-grid">
           <article class="payoff-card">
@@ -323,23 +323,23 @@
           </article>
           <article class="payoff-card">
             <div class="step-icon-tile" aria-hidden="true"><svg width="16" height="16" viewBox="0 0 16 16" fill="none"><circle cx="8" cy="8" r="5.5" stroke="currentColor" stroke-width="1.5" /><path d="M8 4.5v3.5l2.5 1.5" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" /></svg></div>
-            <h3 class="card-title">Live Quota &amp; Burndown</h3>
-            <p class="card-body">Poll Antigravity Language Server headroom every <code>60s</code> via the Host Quota Poller across 5-hour and 7-day Gemini IDE, Partner IDE, Background API Run, and additive USD billing windows with Delta Slices.</p>
+            <h3 class="card-title">Analytics: Headroom &amp; Session Health</h3>
+            <p class="card-body"><code>Analytics</code> opens as the default view with <code>Live Pool Headroom</code>, <code>Session &amp; Context Health</code>, <code>60s</code> Host Quota Poller gauges across 5-hour and 7-day Gemini/Partner burndown windows, and Delta Slices.</p>
           </article>
           <article class="payoff-card">
             <div class="step-icon-tile" aria-hidden="true"><svg width="16" height="16" viewBox="0 0 16 16" fill="none"><path d="M3 4.5h6.5M9.5 4.5 7.5 2.5M9.5 4.5 7.5 6.5M13 11.5H6.5M6.5 11.5l2-2M6.5 11.5l2 2" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" /></svg></div>
-            <h3 class="card-title">Use in IDE &amp; 13 Subagent Roles</h3>
-            <p class="card-body">Get live <code>Use in IDE</code> model recommendations with a one-click Data-Only Launch Card, <code>MCP Wire Footprint</code> Global vs. Workspace byte/KB reporting, and additive USD billing visibility across <code>13</code> subagent roles verified by <span class="bridge-term">Model Routing Check</span>.</p>
+            <h3 class="card-title">Billing Metrics &amp; Client Ledger</h3>
+            <p class="card-body"><code>Billing Metrics</code> stays visible at both Home and Selected Project with <code>Per-Project Client Billing</code>, <code>Prompt Cache Savings</code>, <code>Session &amp; Wave Cost Ledger</code>, <code>Copy Client Summary</code>, and <code>Project Model Rate Card Breakdown</code>.</p>
           </article>
           <article class="payoff-card">
             <div class="step-icon-tile" aria-hidden="true"><svg width="16" height="16" viewBox="0 0 16 16" fill="none"><path d="M2.5 11.5 6 7.5l2.5 2 5-5.5" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" /><path d="M10.5 4h3v3" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" /></svg></div>
-            <h3 class="card-title">Efficiency &amp; Rework</h3>
-            <p class="card-body">Track <code>First-Pass Clean %</code>, <code>Edits per File per Session</code>, <code>Tool Success %</code>, Scheduled API Digest runs, Delta Slices, and role-aware <code>RW</code>/<code>RO</code> Overwatch metrics alongside active-model caliper bars and disconnect diagnostics.</p>
+            <h3 class="card-title">Use in IDE &amp; Efficiency</h3>
+            <p class="card-body">Combine live <code>Use in IDE</code> Data-Only Launch Cards and <code>MCP Wire Footprint</code> tracking across <code>13</code> subagent roles with <code>First-Pass Clean %</code>, <code>Tool Success %</code>, Scheduled API Digest runs, and role-aware <code>RW</code>/<code>RO</code> Overwatch metrics.</p>
           </article>
           <article class="payoff-card">
             <div class="step-icon-tile" aria-hidden="true"><svg width="16" height="16" viewBox="0 0 16 16" fill="none"><rect x="2" y="2.5" width="12" height="11" rx="1.8" stroke="currentColor" stroke-width="1.5" /><path d="M6.5 2.5v11" stroke="currentColor" stroke-width="1.4" /></svg></div>
-            <h3 class="card-title">Unified Workspaces</h3>
-            <p class="card-body">Coordinate work in the <code>2-Pane Explorer</code> alongside <code>Project Notes &amp; Handoffs</code>, Optional-Text <code>#1, #2, #3</code> Tap-to-Pin image markers, and Multi-Project Batch Uploads.</p>
+            <h3 class="card-title">Docs &amp; Captures, Handoffs &amp; Relays</h3>
+            <p class="card-body">Browse <code>Docs &amp; Captures</code> from a single sub-bar (<code>Tasks &middot; Plan &middot; Handoff &middot; Workflows &middot; Captures</code>) with <code>Split with Captures</code>, alongside dedicated <code>Handoffs</code> and <code>Relays</code> views and Optional-Text <code>#1, #2, #3</code> Tap-to-Pin image markers.</p>
           </article>
           <article class="payoff-card">
             <div class="step-icon-tile" aria-hidden="true"><svg width="16" height="16" viewBox="0 0 16 16" fill="none"><rect x="2.5" y="2.5" width="4.5" height="4.5" rx="1" stroke="currentColor" stroke-width="1.4" /><rect x="9" y="2.5" width="4.5" height="4.5" rx="1" stroke="currentColor" stroke-width="1.4" /><rect x="2.5" y="9" width="4.5" height="4.5" rx="1" stroke="currentColor" stroke-width="1.4" /><rect x="9" y="9" width="4.5" height="4.5" rx="1" stroke="currentColor" stroke-width="1.4" /></svg></div>
@@ -353,39 +353,39 @@
         <div class="section-header">
           <span class="section-kicker">Demo Preview</span>
           <h2 id="previewTitle" class="section-title">Inspect the live studio before installing anything</h2>
-          <p class="section-lead">Explore a depersonalized two-tab <strong>Analytics</strong> &amp; <strong>Workspaces</strong> snapshot in your browser with zero setup, no logins, and four Quiet UI themes.</p>
+          <p class="section-lead">Explore a depersonalized 5-tab cockpit (<strong>Analytics &middot; Billing Metrics &middot; Handoffs &middot; Relays &middot; Docs &amp; Captures</strong>) in your browser with zero setup, no logins, and four Quiet UI themes.</p>
         </div>
         <div class="showcase-grid">
           <a class="shot-card" href="./demo/">
             <figure>
               <div class="shot-frame">
-                <img src="./assets/dashboard-desktop.png" alt="Antigravity Nexus Analytics studio showing Use in IDE Launch Card, Live Quota &amp; Burndown, Background API Run, Delta Slices, and additive USD billing" width="1440" height="900" loading="eager" decoding="async" />
+                <img src="./assets/dashboard-desktop.png" alt="Antigravity Nexus Analytics view showing Live Pool Headroom, Session &amp; Context Health, Use in IDE Launch Card, Live Quota &amp; Burndown, and Delta Slices" width="1440" height="900" loading="eager" decoding="async" />
               </div>
               <figcaption class="shot-caption">
-                <strong>Analytics, Use in IDE &amp; Live Quota</strong>
-                <span>60s Host Quota Poller gauges, Use in IDE Data-Only Launch Card, Global vs. Workspace MCP Wire Footprint, Delta Slices, Background API Run, and additive USD billing.</span>
+                <strong>Analytics: Headroom, Context Health &amp; Use in IDE</strong>
+                <span>Default Analytics view with Live Pool Headroom, Session &amp; Context Health, 60s Host Quota Poller gauges, Use in IDE Data-Only Launch Card, and Delta Slices.</span>
               </figcaption>
             </figure>
           </a>
           <a class="shot-card" href="./demo/#workspace">
             <figure>
               <div class="shot-frame">
-                <img src="./assets/workspace-desktop.png" alt="Antigravity Nexus Unified Workspaces showing 2-Pane Explorer, Project Notes &amp; Handoffs, and Tap-to-Pin image markers" width="1440" height="900" loading="lazy" decoding="async" />
+                <img src="./assets/workspace-desktop.png" alt="Antigravity Nexus Docs &amp; Captures showing single sub-bar (Tasks, Plan, Handoff, Workflows, Captures), Split with Captures, and Tap-to-Pin image markers" width="1440" height="900" loading="lazy" decoding="async" />
               </div>
               <figcaption class="shot-caption">
-                <strong>Unified Workspaces</strong>
-                <span>2-Pane Explorer, Project Notes &amp; Handoffs, Optional-Text #1, #2, #3 Tap-to-Pin image markers, and Multi-Project Batch Uploads.</span>
+                <strong>Docs &amp; Captures &amp; Billing Metrics</strong>
+                <span>Single Docs &amp; Captures sub-bar (Tasks &middot; Plan &middot; Handoff &middot; Workflows &middot; Captures) with Split with Captures, Tap-to-Pin markers, and Billing Metrics at Home or Selected Project.</span>
               </figcaption>
             </figure>
           </a>
           <a class="shot-card" href="./demo/">
             <figure>
               <div class="shot-frame">
-                <img src="./assets/dashboard-mobile.png" alt="Antigravity Nexus mobile layout at 390px width showing compact Use in IDE, Live Quota, and Efficiency cards" width="390" height="844" loading="lazy" decoding="async" />
+                <img src="./assets/dashboard-mobile.png" alt="Antigravity Nexus mobile layout at 390px width showing compact Analytics, Billing Metrics, and Docs &amp; Captures views" width="390" height="844" loading="lazy" decoding="async" />
               </div>
               <figcaption class="shot-caption">
                 <strong>Responsive 390px Mobile &amp; Foldable</strong>
-                <span>Zero horizontal scroll with touch-friendly time windows, compact quota bars, and mobile Workspaces drawers.</span>
+                <span>Zero horizontal scroll across the 5-tab cockpit with touch-friendly time windows, compact quota bars, and mobile Docs &amp; Captures drawers.</span>
               </figcaption>
             </figure>
           </a>
@@ -410,9 +410,9 @@
             <p class="card-body">Private MCP lookups require 4-character approved <code>nxl_</code> per-chat leases (<code>1h/4h/8h/12h</code> max, <code>15m/30m/1h/2h</code> idle revisit), while Studio uses WebAuthn Passkeys and restricts <code>AGY_RECOVERY_PASSWORD</code> strictly to <code>AGY_RECOVERY_ALLOWED_IPS</code>.</p>
           </div>
           <div class="bridge-card">
-            <span class="bridge-term">Live Quota &amp; Burndown</span>
-            <h3 class="card-title">60s Host Quota Poller &amp; pool visibility</h3>
-            <p class="card-body">Polls Antigravity Language Server headroom every <code>60s</code> to track 5-hour and 7-day remaining pool percentages, reset countdowns, Background API Run, Delta Slices, and additive USD billing across Plus, Pro, and Ultra plans.</p>
+            <span class="bridge-term">Billing Metrics &amp; Headroom</span>
+            <h3 class="card-title">Live Pool Headroom &amp; Per-Project Client Billing</h3>
+            <p class="card-body"><code>Analytics</code> tracks <code>Live Pool Headroom</code> and <code>Session &amp; Context Health</code> every <code>60s</code>, while <code>Billing Metrics</code> delivers <code>Per-Project Client Billing</code>, <code>Prompt Cache Savings</code>, <code>Session &amp; Wave Cost Ledger</code>, <code>Copy Client Summary</code>, and <code>Project Model Rate Card Breakdown</code> at Home and Selected Project.</p>
           </div>
           <div class="bridge-card">
             <span class="bridge-term">Model Routing Check</span>
@@ -468,7 +468,7 @@
     </div>
   </footer>
 
-  <script src="./assets/oaw_search.js?v=5.1.0" defer></script>
-  <script src="./assets/site_shell.js?v=5.1.0" defer></script>
+  <script src="./assets/oaw_search.js?v=5.2.0" defer></script>
+  <script src="./assets/site_shell.js?v=5.2.0" defer></script>
 </body>
 </html>

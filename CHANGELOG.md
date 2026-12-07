@@ -4,6 +4,19 @@ All notable changes to **AGY-Nexus MCP** (`agy-nexus-mcp`) are documented in thi
 
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [5.2.0] — 2026-12-06
+
+### Wave 2 — Analytics-First Operational Cockpit, Symmetric Billing Metrics, Per-Project Client Ledger & Docs Sub-Bar Fix (5.2.0)
+- **Backend Per-Project Billing, Fleet Attribution & Telemetry (`src/agy_nexus/{project_billing,cost_ledger,stats_aggregator,stats_metrics,stats_recent,project_stats,fleet_index,stats,gemini_budget,error_telemetry,tools_ops,hygiene}.py`)**: Introduces `project_billing.py` (`home_billing` portfolio attribution + `project_billing` client ledger, prompt cache savings, unit economics, and rate-card breakdowns) alongside `cost_ledger.py`, `stats_aggregator.py`, `stats_metrics.py`, `stats_recent.py`, `project_stats.py`, `fleet_index.py`, `stats.py`, `gemini_budget.py`, `error_telemetry.py`, `tools_ops.py`, and `hygiene.py` updates powering `Live Pool Headroom`, `Session & Context Health`, and cross-project/per-project cost attribution.
+- **Analytics-First Symmetric 5-Tab Cockpit & Dedicated Billing Metrics (`web/v9/{index.html,v9_cockpit_nav.js,v9_state.js,v9_workspaces_state.js,v9_app.js,v9_quota_cards.js,v9_project_view.js,v9_workload_tables.js,v9_live_quota.js,v9_analytics.js,v9_charts.js,v9_billing.js,v9_billing_client.{js,css},v9_cockpit.css,v9_shell.css,v9_demo_adapter.js}`)**: Replaces the Home-only `Pools & Billing` split with a symmetric 5-tab bar (**Analytics · Billing Metrics · Handoffs · Relays · Docs & Captures** across both `Home` and Selected Project, plus mobile bottom dock `Analytics · Billing · Handoffs · Relays · Docs`); restricts the Row 2 metric toggle to `Steps`/`Tokens` on `Analytics` while sharing the Row 2 Period picker across `Analytics` and `Billing Metrics`; puts **Live Pool Headroom** (`Home`) / **Session & Context Health** (`Scoped`), `Live Quota & Burndown` + `#v9ScopedPacerBar` (`G XX% · P XX%` jump pill target), and Engineering Health (`MCP Wire Footprint`, `Provider & Stream Errors`, `Code Health`) on `Analytics`; and renders `Billing Metrics` with Home portfolio break-even + clickable **Client & Project Cost Breakdown** + **Cost by Model & Subagent Role**, plus scoped per-project **Project API Retail Value**, **True Allocated Project Cost**, **Prompt Cache Savings**, **Project Unit Economics**, **Session & Wave Cost Ledger** (with **Copy Client Summary**), and **Project Model Rate Card Breakdown**.
+- **Single `Docs & Captures` Sub-Bar & Auto-Hydration (`web/v9/{index.html,v9_workspace.{js,css}}`)**: Consolidates `#v9DocsSubbar` into a single `Tasks · Plan · Handoff · Workflows · Captures` bar (auto-hiding `Plan` when absent) alongside `Split with Captures` + `Raw` + `Print`, and ensures immediate `Tasks` auto-hydration on session open and Light/Dark theme transitions (`v9-theme-changed`).
+
+### Wave 1 — Unified Scope Cockpit, Home Pools Tab, Projects Modal & Remote Repo Detection (5.2.0)
+- **Backend Git Remote Sanitizer & Cockpit Counts (`src/agy_nexus/git_remote.py`, `project_stats.py`, `stats_series.py`, `bucket_api.py`)**: Normalizes SSH/HTTPS remotes while stripping embedded credentials, detects GitHub/GitLab repositories (including self-hosted instances), enforces strict private-repo redaction in `?demo=1` and `export_depersonalized_showcase.py` (`PUBLIC_REPOS`), and surfaces RAM-cached per-project `active_staged_handoffs`, `unread_relays`, `capture_count`, `working_on_now`, and `sessions[].short_id`.
+- **Project Scratchpad & Media Scoping (`src/agy_nexus/uploads.py`, `media.py`)**: Supports `Active Session` vs. shared `Project Scratchpad` upload targets under dot-prefixed `.projects/<slug>/scratch/` with `project:<slug>` signed media scope.
+- **Unified Scope Cockpit (`web/v9/{index.html,v9_cockpit.css,v9_projects_modal.js,v9_cockpit_nav.js,v9_app.js,v9_handoffs_view.js}`)**: Replaces the legacy 2-tab rail/filter wall with a `46px` global Row 1 (`Home` + searchable `Ctrl+K` `Projects` modal + global `Launch Card` & pool jump pill), `38px` Row 2 (`Pools & Billing` at Home only, plus symmetric `Analytics`, `Handoffs`, `Relays`, `Docs & Captures`, and context-aware right controls with sanitized `GitHub`/`GitLab` link + `Upload` when scoped), and responsive `56px` mobile bottom dock (`<= 679px`).
+- **Scoped Views & `V9.ApiBudget.render` (`v9_budget_limits.js`, `v9_quota_cards.js`, `v9_project_view.js`, `v9_workspace.js`, `v9_workspace_notes.js`, `v9_state.js`, `v9_workspaces_state.js`, `v9_demo_adapter.js`, `web_routes.py`, `visual_matrix_checks.py`)**: Adds `#v9ApiBudgetCard` renderer, `#v9LaunchCardDialog`, symmetric 4-up scoped KPIs with `Workspace MCPs`, header-scoped `Session ID` + `Copy ID` in `Docs & Captures` & `Session Run Inspector`, 4-pill `Tasks · Handoff · Workflows · Captures` doc switcher + `Split with Captures`, and `5.2.0` PWA/bundle sync.
+
 ## [5.1.0] — 2026-12-06
 
 ### Dual Coexisting Leases, Web Push 1-Tap & `/web/approve`, In-Place Lease Editing & RAM Fleet Index (5.1.0)
@@ -406,45 +419,6 @@ Your own savings will vary with run size and plan; the local usage calibrator in
   - Added `prune_stale_context_slots()` removing dead `/tmp/` and unbacked synthetic test slots on state load/save and in `get_routing_telemetry()`, capped `slots` at `8` compact entries, and tightened `get_session_tree` compaction to `<= 17,500` inner JSON bytes.
 - **`/web?demo=1` Offline Resilience, URL XSS Hardening & Compact `tools/list` (`web/explorer.js`, `web/app.js`, `web/charts.js`, `web/gallery_view.js`, `web/markdown_renderer.js`)**:
   - Guarded Demo Mode `viewFile()` (Queue `Read Spec` / Batch `INDEX.md`) and `handleFilesUpload()` against `401` lockouts, synced `localStorage.nexus_period` across Demo horizon switches/reloads, added intrinsic `width`/`height` + `decoding="async"` on gallery thumbnails, hardened `isSafeUrl()` against tab/control-character `javascript:`/`vbscript:`/`data:image/svg+xml` bypasses, and compacted `tools/list` from `12.2 KB` down to `~9.1 KB`.
-
-## [3.2.2] — 2026-11-18
-
-### Added
-- **GitHub Community Standards & Documentation Sync (`CODE_OF_CONDUCT.md`, `ACCESSIBILITY.md`, `.github/ISSUE_TEMPLATE/`, `.github/PULL_REQUEST_TEMPLATE.md`, `README.md`, `AGENTS.md`, `CONTRIBUTING.md`)**:
-  - Added Contributor Covenant `CODE_OF_CONDUCT.md`, comprehensive `ACCESSIBILITY.md`, YAML Issue Forms (`bug_report.yml`, `feature_request.yml`, `config.yml`), and `PULL_REQUEST_TEMPLATE.md` (`100%` GitHub Community Profile compliance), packaged in `pyproject.toml`, and refreshed `README.md`, `AGENTS.md`, `CONTRIBUTING.md`, and high-DPI `?demo=1` Workspace screenshots in `docs/assets/` to `v3.2.2`.
-
-### Fixed
-- **Strict Most-Recent-First Project & Session Ordering (`src/agy_nexus/sessions.py`, `src/agy_nexus/session_tree.py`, `src/agy_nexus/bucket_api.py`, `src/agy_nexus/media_discovery.py`, `web/explorer.js`, `web/workspace.css`)**:
-  - Normalized >6-digit ISO fractional seconds in `parse_iso_epoch` (`media_discovery.py`) for Python 3.12 compatibility and computed unified `last_updated_ts = max(db_ts, transcript_mtime, task_md_mtime, brain_dir_mtime)` in `sessions.py` alongside a dedicated sentinel query so brand-new `"0001-01-01..."` SQLite rows are never dropped behind `LIMIT`.
-  - Sorted sessions strictly descending by `last_updated_ts` (`is_running` tie-breaker only; `is_pinned` kept visual) and sorted projects strictly descending by newest session or active `STAGED`/`IN_WORK` handoff timestamp in `session_tree.py` and `bucket_api.py`.
-  - Updated `web/explorer.js` to display compact `.tree-age-pill` recency badges and auto-select `projects[0].sessions[0]` whenever `selected_session` is empty, missing, or older than the newest active session (preserving explicit `?session=` deep-links).
-- **7-Day Media Link Docstrings (`src/agy_nexus/media.py`, `src/agy_nexus/tools_media.py`, `src/agy_nexus/tools_session.py`, `docs/WORKFLOWS.md`)**:
-  - Updated stale `"30-min"` / `"30-minute"` media-link docstrings on `load_session_into_gemini`, `inspect_visual_artifacts`, and `sign_media_url` to accurately describe **7-day (`604,800s`) HMAC-signed `/web/media/` HTTPS links**, keeping the 30-minute passphrase deadbolt window distinct.
-- **Session-Isolated SQLite Workspace Resolution, Markdown Rewriting & Repo-Aware ZIP Downloads (`src/agy_nexus/bucket_api.py`, `src/agy_nexus/tools_media.py`, `web/`)**:
-  - Added `_resolve_session_workspace_info(conv_id)` querying SQLite `conversation_summaries` (`title`, `project_id`, `workspace_uris`) and `pick_primary_workspace_uri()` instead of the nonexistent `conversations` table or borrowing another session's `SESSION_STATE["selected_workspace"]`.
-  - Updated `get_session_bucket_payload` (cap raised to `30`, returning `"scope"` and numeric `"mtime"`), `get_session_file_payload` (resolving `ws_path` from SQLite so Markdown previews rewrite both `file://` and relative repository image links), and `build_session_zip` / `/download-zip` (safely bundling both `brain:<conv_id>/` and validated `repo:<slug>/` screenshots while blocking traversal with `403` and deduplicating ZIP member names).
-  - Split `handle_bucket_api_request` into helper handlers so every function stays well under `100` lines.
-  - Scoped multi-select gallery keys (`scope/rel_path`) in `web/gallery_select.js` / `web/explorer.js`, added `scope` deep-link support and auth-overlay workspace guards in `web/app.js` / `web/charts.js`.
-- **Expanded Workspace & Brain Screenshot Discovery (`src/agy_nexus/media.py`, `src/agy_nexus/media_discovery.py`, `src/agy_nexus/bucket_api.py`, `src/agy_nexus/bucket_zip.py`)**:
-  - Upgraded `discover_visual_artifacts(limit=30, cap=40)` and added `discover_visual_buckets()` with `"category": "session" | "repo_asset"` ownership windowing so `Session Captures` shows only `brain/<conv_id>/` and active/in-window uncommitted repo captures, moving static `docs/assets/*` into a collapsed `Shared Repo Assets (M)` drawer and exposing fast `capture_count` badges in the left tree.
-  - Extracted ZIP archival into `src/agy_nexus/bucket_zip.py` and discovery helpers into `src/agy_nexus/media_discovery.py` so every backend module remains comfortably under `500` lines.
-- **Press-and-Glide Gallery Selection, 2/4/8 High-Res Sheets & Workspace UI Cleanups (`web/`)**:
-  - Removed the broken `⬚ Drag-Select` toggle and replaced `15×15px` checkboxes with `40×40px` (`44×44px` touch) corner tap zones displaying `1, 2, 3...` selection badges, 260ms touch press-and-glide sweep selection + desktop mouse click-drag in-place (`syncGalleryDomState`), zero layout-shift sticky `.gallery-toolbar`, uncropped `16:10` `object-fit: contain` thumbnails with `WxH` dimension badges, and 2-line tail-preserving filenames.
-  - Added `web/sheet_builder.js` (`2 / 4 / 8` per sheet persisted in `localStorage`, aspect-aware `MAX_EDGE=3072` canvas layout engine with direct sequential individual PNG export for `⬇ Sheets (K)` and `⬇ PNGs (N)` alongside optional `⬇ ZIP (N)` / modal `⬇ Sheets ZIP`, plus 10-file Gemini Web Share batching and preview modal), Lightbox `‹ Prev` / `Next ›` / swipe / `✓ Select` controls (`web/gallery_view.js`), and collapsible `+ Upload / Paste` header toggle + hidden empty `Uploads (0)` tree blocks (`web/explorer.js`, `web/workspace.css`).
-
-## [3.2.1] — 2026-11-16
-
-### Fixed
-- **Fix [COMPLETED] Ticket Labels & Bounded Historical Display in Session Tree (`src/agy_nexus/session_tree.py`, `docs/WORKFLOWS.md`, `web/styles.css`)**:
-  - Fixed `render_ascii_session_tree` to render completed handoff tickets as `[✓ COMPLETED]` instead of falsely falling through to `[⊘ SUPERSEDED -> newer]`.
-  - Updated `_attach_handoffs_to_groups` to keep 100% of active `STAGED` and `IN_WORK` tickets visible while bounding historical closed (`COMPLETED` + `SUPERSEDED`) tickets at a clean recent window (4 most recent closed tickets per project) and rendering `(+N older completed)` when truncated, protecting the 20 KB MCP wire budget while keeping total project counts accurate.
-  - Added visual styling for `.hier-handoff-row.is-completed` and `.hier-handoff-badge.completed, .hier-handoff-pill.completed` in `web/styles.css`.
-- **Fix Remote Tag Semantic Version Comparison in Code Health (`src/agy_nexus/code_health.py`)**:
-  - Fixed `_fetch_remote_version()` to collect candidate versions from both GitHub `/releases/latest` and `/tags` and select the highest valid semantic version tag, rather than exiting early on an older GitHub Release (`v2.7.0`).
-  - Resolves false `Staged Locally` warnings on tag-pushed releases like `v3.2.0`.
-- **Workflow Baseline Documentation (`docs/WORKFLOWS.md`)**:
-  - Documented the four distinct ticket badges, closed-ticket bounding rules in `get_session_tree`, and highest-semver release/tag comparison across Workflow 1 and Workflow 2.
-
 ---
 
-> Older releases (`v1.0.0` – `v3.2.0`) are archived in [`docs/CHANGELOG_ARCHIVE.md`](docs/CHANGELOG_ARCHIVE.md).
+> Older releases (`v1.0.0` – `v3.2.2`) are archived in [`docs/CHANGELOG_ARCHIVE.md`](docs/CHANGELOG_ARCHIVE.md).

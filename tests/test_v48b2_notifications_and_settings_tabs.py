@@ -139,9 +139,9 @@ def test_v48b2_settings_four_tabs_dom_and_css() -> None:
     dlg_slice = html_text[s_idx:html_text.index("</dialog>", s_idx)]
     assert "v9-dialog-ftr" not in dlg_slice and "v9SettingsDoneBtn" not in dlg_slice
     assert "(d2)" not in dlg_slice and "(d3)" not in dlg_slice and "v9SettingsBudgetSaved" in by_id
-    assert "v9TabRelay" not in by_id
-    assert next(c["text"] for c in by_id["v9TabAnalytics"]["children"] if "v9-tab-text" in c["attrs"].get("class", "")).strip() == "Analytics"
-    assert next(c["text"] for c in by_id["v9TabWorkspace"]["children"] if "v9-tab-text" in c["attrs"].get("class", "")).strip() == "Workspaces"
+    assert "v9TabRelay" not in by_id and "v9TabWorkspace" not in by_id
+    for tab_id, label in (("v9TabAnalytics", "Analytics"), ("v9TabBilling", "Billing Metrics"), ("v9TabHandoffs", "Handoffs"), ("v9TabRelays", "Relays"), ("v9TabDocs", "Docs & Captures")):
+        assert next(c["text"] for c in by_id[tab_id]["children"] if "v9-tab-text" in c["attrs"].get("class", "")).strip() == label
     for css_name in ("v9_settings.css", "v9_notifications.css"):
         assert "!important" not in (V9_DIR / css_name).read_text(encoding="utf-8")
 

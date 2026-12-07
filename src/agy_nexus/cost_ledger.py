@@ -20,12 +20,29 @@ from agy_nexus.model_pricing import (
     classify_model_key,
     compute_step_cost_micros,
     get_canonical_model_keys,
+    resolve_rate_epoch,
     split_estimated_tokens,
 )
 from agy_nexus.stats_metrics import fold_subagent_run_sample, init_subagent_role_record
 
 LEDGER_VERSION = 1
 _LEDGER_LOCK = threading.Lock()
+
+
+def compute_cache_savings_micros(
+    model_key: str,
+    date_iso: str,
+    cached_input_tokens: int,
+    *,
+    bg_dir: Path | None = None,
+) -> int:
+    """Compute micro-USD saved by cached input tokens versus uncached input pricing."""
+    c_tok = max(0, int(cached_input_tokens or 0))
+    if c_tok <= 0:
+        return 0
+    rate = resolve_rate_epoch(model_key, date_iso, forecast=False, bg_dir=bg_dir)
+    diff = max(0, int(rate.get("input_micros") or 0) - int(rate.get("cache_read_micros") or 0))
+    return round(c_tok * diff / 1_000_000)
 
 
 def _atomic_write_json_600(target: Path, payload: dict[str, Any]) -> None:
@@ -227,12 +244,15 @@ def collect_archived_ledger_totals(
     e_iso: str,
     *,
     allowed_project_id: str = "",
+    bg_dir: Path | None = None,
 ) -> dict[str, Any]:
     """Aggregate historical spend from ledger entries whose brain directories were pruned."""
     convs = ledger.get("conversations") or {}
     m_keys = get_canonical_model_keys()
     model_steps, model_tokens = {k: 0 for k in m_keys}, {k: 0 for k in m_keys}
     model_cost, model_fore = {k: 0 for k in m_keys}, {k: 0 for k in m_keys}
+    model_tok_splits = {k: [0, 0, 0] for k in m_keys}
+    model_cache_savings = {k: 0 for k in m_keys}
     day_steps, day_tokens, day_cost, out_day_cost = {}, {}, {}, {}
     ws_map: dict[str, dict[str, Any]] = {}
     subagent_roles: dict[str, dict[str, Any]] = {}
@@ -259,17 +279,28 @@ def collect_archived_ledger_totals(
                     out_day_cost[ds] = out_day_cost.get(ds, 0) + cm
                     continue
                 mk = classify_model_key(mk_raw)
-                st, tk, fm = int(mv.get("steps") or 0), int(mv.get("tokens") or 0), int(mv.get("forecast_cost_usd_micros") or 0)
+                st, tk, fm = int(mv.get("steps") or 0), max(0, int(mv.get("tokens") or 0)), int(mv.get("forecast_cost_usd_micros") or 0)
+                has_splits = any(mv.get(k) is not None for k in ("uncached_input_tokens", "cached_input_tokens", "output_tokens"))
+                if has_splits:
+                    u_in = max(0, int(mv.get("uncached_input_tokens") or 0))
+                    c_in = max(0, int(mv.get("cached_input_tokens") or 0))
+                    out_t = max(0, int(mv.get("output_tokens") or 0))
+                    if (u_in + c_in + out_t) == 0 and tk > 0:
+                        u_in, c_in, out_t = split_estimated_tokens(tk)
+                else:
+                    u_in, c_in, out_t = split_estimated_tokens(tk)
+                cs_sav = compute_cache_savings_micros(mk, ds, c_in, bg_dir=bg_dir)
                 model_steps[mk] = model_steps.get(mk, 0) + st
                 model_tokens[mk] = model_tokens.get(mk, 0) + tk
                 model_cost[mk] = model_cost.get(mk, 0) + cm
                 model_fore[mk] = model_fore.get(mk, 0) + fm
+                ms_slot = model_tok_splits.setdefault(mk, [0, 0, 0])
+                ms_slot[0], ms_slot[1], ms_slot[2] = ms_slot[0] + u_in, ms_slot[1] + c_in, ms_slot[2] + out_t
+                model_cache_savings[mk] = model_cache_savings.get(mk, 0) + cs_sav
                 day_steps[ds] = day_steps.get(ds, 0) + st
                 day_tokens[ds] = day_tokens.get(ds, 0) + tk
                 day_cost[ds] = day_cost.get(ds, 0) + cm
-                split_tot[0] += int(mv.get("uncached_input_tokens") or 0)
-                split_tot[1] += int(mv.get("cached_input_tokens") or 0)
-                split_tot[2] += int(mv.get("output_tokens") or 0)
+                split_tot[0], split_tot[1], split_tot[2] = split_tot[0] + u_in, split_tot[1] + c_in, split_tot[2] + out_t
                 conv_st, conv_tk, conv_cm, used = conv_st + st, conv_tk + tk, conv_cm + cm, True
         if used:
             we = ws_map.setdefault(ws_n, {"workspace": ws_n, "sessions": 0, "steps": 0, "tokens": 0, "cost_usd_micros": 0})
@@ -284,6 +315,7 @@ def collect_archived_ledger_totals(
     return {
         "archived_convs": archived_convs, "model_steps": model_steps, "model_tokens": model_tokens,
         "model_cost_micros": model_cost, "model_forecast_micros": model_fore,
+        "model_tok_splits": model_tok_splits, "model_cache_savings": model_cache_savings,
         "day_steps": day_steps, "day_tokens": day_tokens, "day_cost_micros": day_cost,
         "out_of_window_daily_cost": out_day_cost, "ws_map": ws_map, "subagent_roles": subagent_roles,
         "token_split": split_tot,

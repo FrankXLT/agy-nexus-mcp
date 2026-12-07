@@ -392,12 +392,12 @@ console.log(JSON.stringify({ colorsBad, subHead: subHead.innerHTML, hasResolveCa
     out = _run_node(tmp_path, "v473_polish.cjs", ["v9_state.js", "v9_table_sort.js", "v9_spark_bars.js", "v9_caliper_bars.js", "v9_workload_tables.js", "v9_billing.js", "v9_quota_cards.js"], body)
     assert out["colorsBad"] == []
     assert re.findall(r'<span class="v9-th-lbl">([^<]+)</span>', out["subHead"]) == [
-        "Role", "Share · 5h/7d", "Runs", "Est $", "Steps / Run", "Model", "Tokens", "Mode / Clean", "Edits / Read"
+        "Role", "Share · 5h/7d", "Runs", "Steps / Run", "Model", "Tokens", "Mode / Clean", "Edits / Read"
     ]
     assert out["hasResolveCalibrator"] is False
     assert out["billHtml"].count("</tr>") == 5 and all(t in out["billHtml"] for t in ("Google AI Plus", "Google AI Pro", "Google AI Ultra", "Google AI Ultra 20x"))
     assert "v9-billing-inactive-row" not in out["billHtml"] and " hidden" not in out["billHtml"]
-    assert 'class="v9-kpi-lbl-short" aria-hidden="true">API Retail Eq.</span>' in out["kpiHtml"]
+    assert 'class="v9-kpi-lbl-short" aria-hidden="true">Pool Headroom</span>' in out["kpiHtml"]
     assert 'class="v9-kpi-foot-429"' in out["kpiHtml"]
 
     # Python checks for (3) summarize_calibrator and (4) active_days + 4-tier pricing

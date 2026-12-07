@@ -26,7 +26,7 @@ def _extract_failures(raw: Any, vp_label: str) -> list[dict[str, str]]:
 
 
 def _check_scroll_reset(cdp: Any, entry: dict[str, Any], vp_label: str) -> list[dict[str, str]]:
-    """Verify initial scrollY <= 2 and tab-switch scroll reset when tabs are active."""
+    """Verify initial scrollY <= 2 and tab-switch scroll reset across cockpit/legacy tabs."""
     allow_init = json.dumps(bool(entry.get("allow_initial_scroll")))
     raw_flag = entry.get("check_tab_scroll_reset")
     tab_flag = "null" if raw_flag is None else json.dumps(bool(raw_flag))
@@ -38,26 +38,39 @@ def _check_scroll_reset(cdp: Any, entry: dict[str, Any], vp_label: str) -> list[
   if (!allowInit && y0 > 2) {{
     out.push({{check: "initial_scroll_nonzero", measured: "scrollY=" + Math.round(y0)}});
   }}
+  const byId = (id) => document.getElementById(id);
+  const q = (sel) => document.querySelector(sel);
+  const qAll = (sel) => Array.from(document.querySelectorAll(sel));
   const vis = (el) => {{
-    if (!el) return false;
+    if (!el || el.disabled || el.getAttribute("aria-hidden") === "true") return false;
     const cs = getComputedStyle(el);
     if (cs.display === "none" || cs.visibility === "hidden") return false;
     const r = el.getBoundingClientRect();
     return r.width > 0 && r.height > 0;
   }};
-  const tA = document.getElementById("v9TabAnalytics");
-  const tW = document.getElementById("v9TabWorkspace");
-  const shouldTab = tabFlag === true ? Boolean(tA && tW) : (tabFlag !== false && vis(tA) && vis(tW));
-  if (shouldTab) {{
-    const onAnal = tA.getAttribute("aria-selected") === "true" || tA.classList.contains("active");
-    const orig = onAnal ? tA : tW;
-    const target = onAnal ? tW : tA;
+  const deskA = byId("v9TabAnalytics"), deskB = byId("v9TabBilling"), deskD = byId("v9TabDocs"), deskW = byId("v9TabWorkspace");
+  const mobA = byId("v9BnavAnalytics") || q('#v9MobileBottomNav [data-cockpit-tab="analytics"]');
+  const mobB = byId("v9BnavBilling") || q('#v9MobileBottomNav [data-cockpit-tab="billing"]');
+  const mobD = byId("v9BnavDocs") || q('#v9MobileBottomNav [data-cockpit-tab="docs"]');
+  const genA = qAll('[data-cockpit-tab="analytics"]').find(vis) || q('[data-cockpit-tab="analytics"]');
+  const genB = qAll('[data-cockpit-tab="billing"]').find(vis) || q('[data-cockpit-tab="billing"]');
+  const genD = qAll('[data-cockpit-tab="docs"]').find(vis) || q('[data-cockpit-tab="docs"]');
+  const pairs = [[deskA, deskD], [deskA, deskB], [deskA, deskW], [mobA, mobD], [mobA, mobB], [genA, genD], [genA, genB]].filter(([a, b]) => a && b && a !== b);
+  const chosen = pairs.find(([a, b]) => vis(a) && vis(b)) || (tabFlag === true ? pairs[0] : null);
+  if (tabFlag !== false && chosen) {{
+    const [tA, tB] = chosen;
+    const isSel = (el) => Boolean(el) && (el.getAttribute("aria-selected") === "true" || el.classList.contains("active") || el.classList.contains("is-active"));
+    const host = tA.closest('[role="tablist"]') || tA.parentElement;
+    const sib = host ? Array.from(host.querySelectorAll('[role="tab"], [data-cockpit-tab], button')).find((el) => vis(el) && isSel(el)) : null;
+    const orig = isSel(tA) ? tA : (isSel(tB) ? tB : (sib || tA));
+    const target = orig === tB ? tA : tB;
     try {{ window.scrollTo({{top: 480, behavior: "instant"}}); }} catch (_e) {{ window.scrollTo(0, 480); }}
     target.click();
     await new Promise((r) => setTimeout(r, 80));
     const yAfter = window.scrollY || window.pageYOffset || 0;
     if (yAfter > 2) {{
-      out.push({{check: "tab_switch_scroll_reset", measured: "scrollY=" + Math.round(yAfter) + "->" + target.id}});
+      const tid = target.id || target.getAttribute("data-cockpit-tab") || "tab";
+      out.push({{check: "tab_switch_scroll_reset", measured: "scrollY=" + Math.round(yAfter) + "->" + tid}});
     }}
     orig.click();
     await new Promise((r) => setTimeout(r, 40));

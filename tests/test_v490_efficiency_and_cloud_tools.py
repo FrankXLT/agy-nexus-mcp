@@ -440,9 +440,12 @@ def test_v490_wire_schemas_handoff_templates_and_static_ui_hygiene() -> None:
     assert "!important" not in eff_css
     assert not _EMOJI_RE.search(eff_css)
     assert not _EMOJI_RE.search(eff_js)
+    assert 'id="v9TabBilling"' in index_html and ">Billing Metrics<" in index_html
     assert 'id="v9TabAnalytics"' in index_html and ">Analytics<" in index_html
-    assert 'id="v9TabWorkspace"' in index_html and ">Workspaces<" in index_html
-    assert 'id="v9TabRelay"' not in index_html
+    assert 'id="v9TabHandoffs"' in index_html and ">Handoffs<" in index_html
+    assert 'id="v9TabRelays"' in index_html and ">Relays<" in index_html
+    assert 'id="v9TabDocs"' in index_html and ">Docs &amp; Captures<" in index_html
+    assert 'id="v9TabRelay"' not in index_html and 'id="v9TabWorkspace"' not in index_html
     assert 'id="v9EfficiencyCard"' in index_html
 
 

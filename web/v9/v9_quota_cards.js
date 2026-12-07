@@ -2,17 +2,10 @@
 /* AGY-Nexus /web/v9 — 4-Tile KPI Strip (with Use in IDE & Launch Card Popover), Pool Split & Quota Helpers */
 (() => {
   const V9 = (window.AgyV9 = window.AgyV9 || {});
-  const CARET_SVG = '<svg width="8" height="5" viewBox="0 0 8 6" aria-hidden="true"><path d="M4 6L0.4 0.5H7.6L4 6Z" fill="currentColor"/></svg>';
   const TETHER_CARET_FILLED_SVG = '<svg width="8" height="6" viewBox="0 0 8 6" aria-hidden="true"><polygon points="1,1 7,1 4,5" fill="currentColor"/></svg>';
   const TETHER_CARET_HOLLOW_SVG = '<svg width="8" height="6" viewBox="0 0 8 6" aria-hidden="true"><polygon points="1,1 7,1 4,5" fill="var(--bg-surface, var(--bg-card))" stroke="currentColor" stroke-width="1.3" stroke-linejoin="round"/></svg>';
-  const MODEL_SHORT_MAP = {
-    carbon: "Carbon 4", neon: "Neon 4", argon: "Argon 4", hydrogen: "Hydrogen 4",
-    flash_3_8: "Flash 3.8", claude_opus_5_5: "Opus 5.5", claude_sonnet_5_5: "Sonnet 5.5", gpt_oss_120b: "GPT-OSS 120B",
-  };
-  const MODEL_FULL_MAP = {
-    carbon: "Gemini 4 Carbon", neon: "Gemini 4 Neon", argon: "Gemini 4 Argon", hydrogen: "Gemini 4 Hydrogen",
-    flash_3_8: "Gemini 3.8 Flash", claude_opus_5_5: "Claude Opus 5.5", claude_sonnet_5_5: "Claude Sonnet 5.5", gpt_oss_120b: "GPT-OSS 120B",
-  };
+  const MODEL_SHORT_MAP = { carbon: "Carbon 4", neon: "Neon 4", argon: "Argon 4", hydrogen: "Hydrogen 4", flash_3_8: "Flash 3.8", claude_opus_5_5: "Opus 5.5", claude_sonnet_5_5: "Sonnet 5.5", gpt_oss_120b: "GPT-OSS 120B" };
+  const MODEL_FULL_MAP = { carbon: "Gemini 4 Carbon", neon: "Gemini 4 Neon", argon: "Gemini 4 Argon", hydrogen: "Gemini 4 Hydrogen", flash_3_8: "Gemini 3.8 Flash", claude_opus_5_5: "Claude Opus 5.5", claude_sonnet_5_5: "Claude Sonnet 5.5", gpt_oss_120b: "GPT-OSS 120B" };
   const boundIdeEls = typeof WeakSet !== "undefined" ? new WeakSet() : null;
   let idePopoverOpen = false, ideOutsideBound = false, lastIdeGrid = null, lastLaunchCardText = "";
 
@@ -35,22 +28,20 @@
     if (!Number.isFinite(n) || n === 0) return "0";
     if (Math.abs(n) >= 1e9) return `${(n / 1e9).toFixed(2).replace(/\.00$/, "")}B`;
     if (Math.abs(n) >= 1e6) return `${(n / 1e6).toFixed(1).replace(/\.0$/, "")}M`;
-    if (Math.abs(n) >= 1e3) return `${(n / 1e3).toFixed(1).replace(/\.0$/, "")}K`;
-    return String(Math.round(n));
+    return Math.abs(n) >= 1e3 ? `${(n / 1e3).toFixed(1).replace(/\.0$/, "")}K` : String(Math.round(n));
   }
 
   function resolveWindowKind(bucket, defaultWinSec, shortPrefix, fullPrefix, winType) {
     const raw = String(winType || (bucket && bucket.window) || shortPrefix || fullPrefix || "").toLowerCase();
     if (raw.includes("wk") || raw.includes("week") || raw.includes("7d")) return "wk";
-    if (raw.includes("5h")) return "5h";
-    return Number(defaultWinSec) >= 86400 ? "wk" : "5h";
+    return raw.includes("5h") ? "5h" : (Number(defaultWinSec) >= 86400 ? "wk" : "5h");
   }
   function isExpiredResetBucket(bucket, nowMs) {
     if (!bucket || typeof bucket !== "object" || !bucket.has_active_reset) return false;
     const rtMs = bucket.reset_time ? Date.parse(String(bucket.reset_time)) : (numOrNull(bucket.reset_epoch) !== null ? Number(bucket.reset_epoch) * 1000 : NaN);
     return Number.isFinite(rtMs) && (rtMs + 60000) <= (nowMs ?? Date.now());
   }
-  function resolveRemainingPct(bucket) { const actual = resolveActualRemainingPct(bucket); return actual !== null ? actual : 100; }
+  const resolveRemainingPct = (bucket) => { const actual = resolveActualRemainingPct(bucket); return actual !== null ? actual : 100; };
   function resolveActualRemainingPct(bucket) {
     if (!bucket || typeof bucket !== "object") return null;
     if (isExpiredResetBucket(bucket)) return 100;
@@ -89,13 +80,8 @@
     let clock = "";
     try {
       const dt = new Date(ms);
-      if (typeof V9.fmtClock === "function") {
-        const tm = String(V9.fmtClock(dt) || "");
-        clock = days >= 1 && tm ? `${new Intl.DateTimeFormat(undefined, { weekday: "short" }).format(dt)} ${tm}` : tm;
-      } else {
-        const opts = days >= 1 ? { weekday: "short", hour: "numeric", minute: "2-digit" } : { hour: "numeric", minute: "2-digit" };
-        clock = new Intl.DateTimeFormat(undefined, opts).format(dt);
-      }
+      if (typeof V9.fmtClock === "function") { const tm = String(V9.fmtClock(dt) || ""); clock = days >= 1 && tm ? `${new Intl.DateTimeFormat(undefined, { weekday: "short" }).format(dt)} ${tm}` : tm; }
+      else clock = new Intl.DateTimeFormat(undefined, days >= 1 ? { weekday: "short", hour: "numeric", minute: "2-digit" } : { hour: "numeric", minute: "2-digit" }).format(dt);
     } catch (_err) { clock = ""; }
     return { short, clock };
   }
@@ -104,20 +90,14 @@
     if (!bucket || typeof bucket !== "object" || !bucket.has_active_reset || isExpiredResetBucket(bucket)) return 0;
     const winSec = Math.max(1, Number(bucket.window_seconds || defaultWinSec));
     const rtMs = bucket.reset_time ? Date.parse(String(bucket.reset_time)) : NaN;
-    if (Number.isFinite(rtMs)) {
-      const remSec = Math.max(0, Math.min(winSec, (rtMs - Date.now()) / 1000));
-      return clampPct(Number((((winSec - remSec) / winSec) * 100).toFixed(1)));
-    }
+    if (Number.isFinite(rtMs)) return clampPct(Number((((winSec - Math.max(0, Math.min(winSec, (rtMs - Date.now()) / 1000))) / winSec) * 100).toFixed(1)));
     return bucket.elapsed_pct != null ? clampPct(bucket.elapsed_pct) : 0;
   }
 
   function derivePoolSplit(bundle, metric) {
-    const qp = bundle.quota_and_pools || {};
-    const pools = qp.pools || {};
-    const gPool = pools.google || {}, pPool = pools.claude || {};
+    const qp = bundle.quota_and_pools || {}, pools = qp.pools || {}, gPool = pools.google || {}, pPool = pools.claude || {};
     const models = Array.isArray(bundle.model_usage_vs_target) ? bundle.model_usage_vs_target : [];
-    const computed = (V9.SparkBars && V9.SparkBars.computeModelRows && models.length)
-      ? V9.SparkBars.computeModelRows(models, metric || "steps", bundle.model_series) : null;
+    const computed = V9.SparkBars?.computeModelRows && models.length ? V9.SparkBars.computeModelRows(models, metric || "steps", bundle.model_series) : null;
     let gPct = 0, pPct = 0, gTgt = 0, pTgt = 0, g24 = null, p24 = null, has24 = false;
     if (computed && computed.length) {
       let gAct = 0, pAct = 0, gL = 0, pL = 0, anyL = false;
@@ -135,14 +115,9 @@
     }
     const tts = qp.tier_target_split;
     if ((gTgt + pTgt) < 0.5 && tts && Number.isFinite(Number(tts.google_target_pct))) {
-      gTgt = clampPct(Number(tts.google_target_pct));
-      pTgt = clampPct(Number(tts.partner_target_pct != null ? tts.partner_target_pct : (100 - gTgt)));
-    } else if ((gTgt + pTgt) < 0.5) {
-      const is5x = String(qp.active_tier_profile || "").toLowerCase() === "ultra-5x";
-      gTgt = is5x ? 75 : 90; pTgt = is5x ? 25 : 10;
-    } else {
-      gTgt = Number(((gTgt / (gTgt + pTgt)) * 100).toFixed(1)); pTgt = Number((100 - gTgt).toFixed(1));
-    }
+      gTgt = clampPct(Number(tts.google_target_pct)); pTgt = clampPct(Number(tts.partner_target_pct != null ? tts.partner_target_pct : (100 - gTgt)));
+    } else if ((gTgt + pTgt) < 0.5) { const is5x = String(qp.active_tier_profile || "").toLowerCase() === "ultra-5x"; gTgt = is5x ? 75 : 90; pTgt = is5x ? 25 : 10; }
+    else { gTgt = Number(((gTgt / (gTgt + pTgt)) * 100).toFixed(1)); pTgt = Number((100 - gTgt).toFixed(1)); }
     return { gPct, pPct, gTgt, pTgt, targetLabel: fmtSplitPair(gTgt, pTgt), g24, p24, has24, isZero: (gPct + pPct) < 0.05 };
   }
 
@@ -151,32 +126,22 @@
     if (!psr || psr.live !== true) return { html: "", tipPart: "" };
     const mKey = metric === "cost" ? "cost" : (metric === "tokens" ? "tokens" : "steps");
     const items = [["5h", "5h", psr["5h"]], ["7d", "7d", psr["7d"]]].map(([winKey, badge, winObj]) => {
-      const slot = winObj && typeof winObj === "object" ? winObj[mKey] : null;
-      const g = slot ? numOrNull(slot.google_pct) : null, p = slot ? numOrNull(slot.partner_pct) : null;
+      const slot = winObj && typeof winObj === "object" ? winObj[mKey] : null, g = slot ? numOrNull(slot.google_pct) : null, p = slot ? numOrNull(slot.partner_pct) : null;
       if (g === null || p === null) return null;
       const splitTxt = `G ${fmtRecentPct(g)}% · P ${fmtRecentPct(p)}%`;
       return { tip: `${badge} ${splitTxt}`, html: `<span class="v9-split-recent-item" data-split-win="${winKey}"><span class="v9-split-win-lbl">${badge}</span> <span class="v9-split-win-val">${V9.escHtml(splitTxt)}</span></span>` };
     }).filter(Boolean);
-    if (!items.length) return { html: "", tipPart: "" };
-    return { html: `<div class="v9-split-recent" data-live="true">${items.map((x) => x.html).join("")}</div>`, tipPart: ` · ${items.map((x) => x.tip).join(" · ")}` };
+    return items.length ? { html: `<div class="v9-split-recent" data-live="true">${items.map((x) => x.html).join("")}</div>`, tipPart: ` · ${items.map((x) => x.tip).join(" · ")}` } : { html: "", tipPart: "" };
   }
 
   function resolvePlanMeta(rawProf, tiers) {
     const pStr = String(rawProf || "ultra-20x").trim(), low = pStr.toLowerCase();
-    const is20x = low.includes("20x"), is5x = !is20x && low.includes("5x");
-    const isPro = !is20x && !is5x && low.includes("pro"), isPlus = !is20x && !is5x && !isPro && low.includes("plus");
+    const is20x = low.includes("20x"), is5x = !is20x && low.includes("5x"), isPro = !is20x && !is5x && low.includes("pro"), isPlus = !is20x && !is5x && !isPro && low.includes("plus");
     const planLabel = is20x ? "Ultra 20x" : (is5x ? "Ultra 5x" : (isPro ? "AI Pro 1x" : (isPlus ? "AI Plus" : (low.startsWith("ultra-") ? `Ultra ${pStr.slice(6)}` : (pStr || "Ultra 20x")))));
     let monthlyUsd = is5x ? 99.99 : (isPro ? 19.99 : (isPlus ? 4.99 : 199.99)), windowSubUsd = monthlyUsd, matchedTier = null;
     if (Array.isArray(tiers) && tiers.length) {
-      matchedTier = tiers.find((t) => {
-        const tid = String(t?.id || "").toLowerCase();
-        return is5x ? tid.includes("5x") : (isPro ? tid.includes("pro") : (isPlus ? tid.includes("plus") : tid.includes("20x")));
-      }) || tiers[tiers.length - 1];
-      if (matchedTier) {
-        const mUsd = numOrNull(matchedTier.monthly_usd), wUsd = numOrNull(matchedTier.window_cost_usd);
-        if (mUsd !== null && mUsd > 0) monthlyUsd = mUsd;
-        if (wUsd !== null && wUsd > 0) windowSubUsd = wUsd;
-      }
+      matchedTier = tiers.find((t) => { const tid = String(t?.id || "").toLowerCase(); return is5x ? tid.includes("5x") : (isPro ? tid.includes("pro") : (isPlus ? tid.includes("plus") : tid.includes("20x"))); }) || tiers[tiers.length - 1];
+      if (matchedTier) { const mUsd = numOrNull(matchedTier.monthly_usd), wUsd = numOrNull(matchedTier.window_cost_usd); if (mUsd !== null && mUsd > 0) monthlyUsd = mUsd; if (wUsd !== null && wUsd > 0) windowSubUsd = wUsd; }
     }
     return { planLabel, monthlyUsd, windowSubUsd, matchedTier };
   }
@@ -185,8 +150,7 @@
     const s = String(planLabel || "").trim();
     if (!s || /\bultra\b/i.test(s)) return "Ultra";
     if (/\bpro\b/i.test(s)) return "Pro";
-    if (/\bplus\b/i.test(s)) return "Plus";
-    return s.replace(/\s*\([^)]*\)\s*/g, " ").replace(/\s+\d+x\b/i, "").trim() || s;
+    return /\bplus\b/i.test(s) ? "Plus" : (s.replace(/\s*\([^)]*\)\s*/g, " ").replace(/\s+\d+x\b/i, "").trim() || s);
   }
 
   function formatValueHeaderPill(v) {
@@ -249,16 +213,13 @@
     if (rec?.background_api_run_eligible) qParts.push("Bg API Eligible"); else if (rec?.api_budget_ok) qParts.push("API Budget OK");
     if (rec?.path_label) qParts.push(cleanLaunchStr(rec.path_label));
     const sessionBranch = parsed.sessionBranch || `${cleanLaunchStr(rec?.session_recommendation) || "Open a New IDE Chat"} · ${cleanLaunchStr(rec?.worktree_recommendation) || "Keep Worktree OFF"} · ${cleanLaunchStr(rec?.branch || doc.branch) || "develop"}`;
-    const modelMode = parsed.modelMode || [modelName, ideMode, role].filter(Boolean).join(" · "), quotaPools = parsed.quotaPools || qParts.join(" · ");
-    const handoffId = cleanLaunchStr(rec?.handoff_id);
+    const modelMode = parsed.modelMode || [modelName, ideMode, role].filter(Boolean).join(" · "), quotaPools = parsed.quotaPools || qParts.join(" · "), handoffId = cleanLaunchStr(rec?.handoff_id);
     const prompt = parsed.prompt || cleanLaunchStr(rec?.paste_prompt || ra?.paste_prompt) || (handoffId ? `Run handoff ${handoffId}` : `Use ${modelName} (${ideMode}) on ${poolLabel}`);
     const launchLines = [{ label: "Session & Branch", value: sessionBranch }, { label: "Model & Mode", value: modelMode }, { label: "Quota Pools", value: quotaPools }, { label: "Prompt", value: prompt }];
-    const launchCard = launchLines.map((ln) => `${ln.label}: ${ln.value}`).join("\n");
-    const cat429 = (Array.isArray(doc.error_summary?.by_category) ? doc.error_summary.by_category : []).find((c) => c && c.key === "rate_limit_429");
+    const launchCard = launchLines.map((ln) => `${ln.label}: ${ln.value}`).join("\n"), cat429 = (Array.isArray(doc.error_summary?.by_category) ? doc.error_summary.by_category : []).find((c) => c && c.key === "rate_limit_429");
     const count429 = Math.max(0, Number(cat429?.count ?? ((gPool.total_429_count || 0) + (pPool.total_429_count || 0))) || 0);
     return { modelName, poolKey, poolLabel, ideMode, prompt, launchLines, launchCard, pillLabel: "Launch Card", count429, state: "nominal" };
   }
-
   function computeCachedPct(k) {
     if (!k || typeof k !== "object") return null;
     const explicit = numOrNull(k.cached_pct) ?? numOrNull(k.cache_hit_pct);
@@ -267,6 +228,37 @@
     if (cIn === null && uIn === null && out === null) return null;
     const tot = Math.max(0, Number(cIn || 0)) + Math.max(0, Number(uIn || 0)) + Math.max(0, Number(out || 0));
     return tot > 0 ? Math.round((Math.max(0, Number(cIn || 0)) / tot) * 100) : 0;
+  }
+
+  function buildHeadroomModel(source, isBoot) {
+    const doc = source && typeof source === "object" ? source : {};
+    let bundleLike = doc;
+    if (isBoot && !doc.quota_and_pools) {
+      const qs = doc.quota_summary && typeof doc.quota_summary === "object" ? doc.quota_summary : {};
+      const mkB = (v, sb) => { const n = numOrNull(v); return n !== null ? { remaining_pct: n, has_active_reset: n < 99.95 && !sb } : null; };
+      const g5 = mkB(qs.google_5h_rem, qs.standby_google), gw = mkB(qs.google_7d_rem, false), p5 = mkB(qs.partner_5h_rem, qs.standby_claude), pw = mkB(qs.partner_7d_rem, false);
+      const alive = Boolean(g5 || gw || p5 || pw);
+      bundleLike = { quota_and_pools: { pools: { google: { bucket_5h: g5, bucket_weekly: gw }, claude: { bucket_5h: p5, bucket_weekly: pw } }, live_quota: { state: alive ? "LIVE" : "IDE_OFFLINE", ls_alive: alive, is_fresh: alive } } };
+    }
+    const st = computeOverallQuotaStatus(bundleLike), g5r = resolveActualRemainingPct(st.gPool.bucket_5h), gwr = resolveActualRemainingPct(st.gPool.bucket_weekly), p5r = resolveActualRemainingPct(st.pPool.bucket_5h), pwr = resolveActualRemainingPct(st.pPool.bucket_weekly);
+    const minRem = (a, b) => { const vs = [a, b].filter((x) => x !== null); return vs.length ? Math.min(...vs) : null; };
+    const gRem = minRem(g5r, gwr), pRem = minRem(p5r, pwr), fmtP = (lbl, r) => `${lbl} ${r !== null ? `${fmtRemText(r)}%` : "--"}`, isOff = gRem === null && pRem === null;
+    const valText = isOff ? "IDE Offline" : `${fmtP("Google", gRem)} · ${fmtP("Partner", pRem)}`, shortValText = isOff ? "IDE Offline" : `${fmtP("G", gRem)} · ${fmtP("P", pRem)}`;
+    const pillText = st.pillState === "demo" ? "DEMO" : (!st.hasG || (st.isOff && !st.lq?.is_fresh) ? "IDE OFFLINE" : (st.isStale ? "STALE" : (st.pillState === "fault" ? "NEAR LIMIT" : (st.pillState === "warn" ? "LOW LEFT" : "OK"))));
+    const nowMs = Date.now();
+    let earliest = null;
+    [["5h", st.g5], ["7d", st.gw], ["5h", st.p5], ["7d", st.pw]].forEach(([win, b]) => {
+      if (!b || !b.has_active_reset || isExpiredResetBucket(b, nowMs)) return;
+      const ms = b.reset_time ? Date.parse(String(b.reset_time)) : (numOrNull(b.reset_epoch) !== null ? Number(b.reset_epoch) * 1000 : NaN);
+      if (Number.isFinite(ms) && ms > nowMs - 60000 && (!earliest || ms < earliest.ms)) earliest = { ms, win, b };
+    });
+    const anyUsed = [g5r, gwr, p5r, pwr].some((x) => x !== null && x < 99.95);
+    let subtext = "Waiting for IDE telemetry";
+    if (earliest) { const rst = formatCompactReset(earliest.b); subtext = rst.short === "soon" ? `Resets soon · ${earliest.win}` : `Resets in ${rst.short} · ${earliest.win}`; }
+    else if (anyUsed) subtext = `5h: G ${g5r !== null ? `${fmtRemText(g5r)}%` : "--"}/P ${p5r !== null ? `${fmtRemText(p5r)}%` : "--"} · 7d: G ${gwr !== null ? `${fmtRemText(gwr)}%` : "--"}/P ${pwr !== null ? `${fmtRemText(pwr)}%` : "--"}`;
+    else if (gRem !== null || pRem !== null) subtext = "All windows 100% standby";
+    const tip = `Live Pool Headroom · Google 5h ${g5r !== null ? `${fmtRemText(g5r)}%` : "--"}, 7d ${gwr !== null ? `${fmtRemText(gwr)}%` : "--"} · Partner 5h ${p5r !== null ? `${fmtRemText(p5r)}%` : "--"}, 7d ${pwr !== null ? `${fmtRemText(pwr)}%` : "--"}`;
+    return { valText, shortValText, pillText, pillState: st.pillState, state: st.cardState, subtext, tip };
   }
 
   function buildModelFromBoot(bootDoc) {
@@ -283,13 +275,9 @@
       const subMo = numOrNull(subMeta.plan_monthly_usd);
       if (subMo !== null && subMo > 0) { plan.monthlyUsd = subMo; plan.windowSubUsd = subMo; }
     }
-    return {
-      isBoot: true, metric: "steps",
-      steps: { value: steps, tools, activeDays, state: steps > 0 ? "nominal" : "idle", subtext: tools !== null ? `${V9.fmtNum(tools)} tools · ${activeDays}d active` : (activeDays > 0 ? `${activeDays}d active · Boot summary` : "Boot summary") },
-      tokens: { value: tokens, cachedPct, sessions, state: tokens > 0 ? "nominal" : "idle", subtext: cachedPct !== null ? `${cachedPct}% cached · ${sessions} sessions` : (sessions > 0 ? `${sessions} sessions · Boot summary` : "Boot summary") },
-      value: buildValueModel(usd, plan, ovr.planUsd, 1, subMeta ? numOrNull(subMeta.multiplier_x) : null, usd),
-      useInIde: buildUseInIdeModel(doc, true),
-    };
+    const sSub = tools !== null ? `${V9.fmtNum(tools)} tools · ${activeDays}d active` : (activeDays > 0 ? `${activeDays}d active · Boot summary` : "Boot summary");
+    const tSub = cachedPct !== null ? `${cachedPct}% cached · ${sessions} sessions` : (sessions > 0 ? `${sessions} sessions · Boot summary` : "Boot summary");
+    return { isBoot: true, metric: "steps", steps: { value: steps, tools, activeDays, state: steps > 0 ? "nominal" : "idle", subtext: sSub }, tokens: { value: tokens, cachedPct, sessions, state: tokens > 0 ? "nominal" : "idle", subtext: tSub }, value: buildValueModel(usd, plan, ovr.planUsd, 1, subMeta ? numOrNull(subMeta.multiplier_x) : null, usd), headroom: buildHeadroomModel(doc, true), useInIde: buildUseInIdeModel(doc, true) };
   }
 
   function buildModelFromBundle(bundle, metric) {
@@ -304,19 +292,16 @@
     if (clMo !== null && clMo >= 0) plan.monthlyUsd = clMo;
     const monthsFactor = Math.max(1, numOrNull(bc.months_factor) ?? (plan.monthlyUsd > 0 && plan.windowSubUsd > plan.monthlyUsd ? plan.windowSubUsd / plan.monthlyUsd : 1));
     const tierMult = plan.matchedTier ? numOrNull(plan.matchedTier.value_multiplier) : null;
-    return {
-      isBoot: false, metric: mKey,
-      steps: { value: steps, tools, activeDays, subtext: `${V9.fmtNum(tools)} tools · ${activeDays}d active`, state: steps > 0 ? "nominal" : "idle" },
-      tokens: { value: tokens, cachedPct, sessions, subtext: `${cachedPct}% cached · ${sessions} sessions`, state: tokens > 0 ? "nominal" : "idle" },
-      value: buildValueModel(usd, plan, ovr.planUsd, monthsFactor, tierMult, bc.historical_usd),
-      useInIde: buildUseInIdeModel(b, false),
-    };
+    return { isBoot: false, metric: mKey, steps: { value: steps, tools, activeDays, subtext: `${V9.fmtNum(tools)} tools · ${activeDays}d active`, state: steps > 0 ? "nominal" : "idle" }, tokens: { value: tokens, cachedPct, sessions, subtext: `${cachedPct}% cached · ${sessions} sessions`, state: tokens > 0 ? "nominal" : "idle" }, value: buildValueModel(usd, plan, ovr.planUsd, monthsFactor, tierMult, bc.historical_usd), headroom: buildHeadroomModel(b, false), useInIde: buildUseInIdeModel(b, false) };
   }
 
   function findIdeEl(grid, sel, id) {
     const doc = typeof document !== "undefined" ? document : null;
     return (grid && typeof grid.querySelector === "function" && grid.querySelector(sel)) || (doc && typeof doc.getElementById === "function" && doc.getElementById(id)) || null;
   }
+  const bindOnceEl = (el, fn) => { if (!el?.addEventListener || boundIdeEls?.has(el)) return; boundIdeEls?.add(el); el.addEventListener("click", fn); };
+  const copyLaunchValue = (kind) => { const txt = kind === "prompt" ? lastLaunchPrompt : lastLaunchCardText; if (txt && typeof V9.copyText === "function") V9.copyText(txt, kind === "prompt" ? "Prompt copied" : "Launch card copied"); };
+  const buildIdeLinesHtml = (ide) => (Array.isArray(ide.launchLines) ? ide.launchLines : []).map((ln) => `<div class="v9-ide-pop-line"><span class="v9-ide-pop-k">${V9.escHtml(ln.label)}</span><span class="v9-ide-pop-v${ln.label === "Prompt" ? " is-prompt" : ""}">${V9.escHtml(ln.value)}</span></div>`).join("");
 
   function setIdePopoverOpen(open, restoreFocus, gridRef) {
     idePopoverOpen = Boolean(open);
@@ -329,11 +314,10 @@
   function bindUseInIdeEvents(grid) {
     lastIdeGrid = grid;
     const doc = typeof document !== "undefined" ? document : null;
-    const bindOnce = (el, fn) => { if (!el?.addEventListener || boundIdeEls?.has(el)) return; boundIdeEls?.add(el); el.addEventListener("click", fn); };
-    bindOnce(findIdeEl(grid, "#v9UseInIdeBtn", "v9UseInIdeBtn"), (e) => { e?.stopPropagation?.(); setIdePopoverOpen(!idePopoverOpen, false, grid); });
-    bindOnce(findIdeEl(grid, "#v9UseInIdeCloseBtn", "v9UseInIdeCloseBtn"), (e) => { e?.stopPropagation?.(); setIdePopoverOpen(false, true, grid); });
-    bindOnce(findIdeEl(grid, "#v9UseInIdeCopyPromptBtn", "v9UseInIdeCopyPromptBtn"), (e) => { e?.stopPropagation?.(); if (lastLaunchPrompt && typeof V9.copyText === "function") V9.copyText(lastLaunchPrompt, "Prompt copied"); });
-    bindOnce(findIdeEl(grid, "#v9UseInIdeCopyBtn", "v9UseInIdeCopyBtn"), (e) => { e?.stopPropagation?.(); if (lastLaunchCardText && typeof V9.copyText === "function") V9.copyText(lastLaunchCardText, "Launch card copied"); });
+    bindOnceEl(findIdeEl(grid, "#v9UseInIdeBtn", "v9UseInIdeBtn"), (e) => { e?.stopPropagation?.(); setIdePopoverOpen(!idePopoverOpen, false, grid); });
+    bindOnceEl(findIdeEl(grid, "#v9UseInIdeCloseBtn", "v9UseInIdeCloseBtn"), (e) => { e?.stopPropagation?.(); setIdePopoverOpen(false, true, grid); });
+    bindOnceEl(findIdeEl(grid, "#v9UseInIdeCopyPromptBtn", "v9UseInIdeCopyPromptBtn"), (e) => { e?.stopPropagation?.(); copyLaunchValue("prompt"); });
+    bindOnceEl(findIdeEl(grid, "#v9UseInIdeCopyBtn", "v9UseInIdeCopyBtn"), (e) => { e?.stopPropagation?.(); copyLaunchValue("card"); });
     if (!ideOutsideBound && doc?.addEventListener) {
       ideOutsideBound = true;
       doc.addEventListener("click", (e) => {
@@ -345,41 +329,70 @@
     }
   }
 
+  function renderLaunchCardDialog(ide, dlgRef) {
+    const doc = typeof document !== "undefined" ? document : null, dlg = dlgRef || doc?.getElementById?.("v9LaunchCardDialog");
+    if (!dlg) return false;
+    const body = doc?.getElementById?.("v9LaunchCardBody") || dlg.querySelector?.("#v9LaunchCardBody");
+    const closeBtn = doc?.getElementById?.("v9LaunchCardCloseBtn") || dlg.querySelector?.("#v9LaunchCardCloseBtn");
+    bindOnceEl(closeBtn, (e) => { e?.stopPropagation?.(); if (typeof dlg.close === "function" && dlg.open) dlg.close(); else { dlg.open = false; dlg.removeAttribute?.("open"); } });
+    if (body) {
+      const lines = Array.isArray(ide.launchLines) ? ide.launchLines : [];
+      if (typeof doc?.createElement === "function" && typeof body.appendChild === "function") {
+        if (typeof body.replaceChildren === "function") body.replaceChildren(); else body.innerHTML = "";
+        const wrap = doc.createElement("div"); wrap.className = "v9-ide-pop-lines";
+        lines.forEach((ln) => {
+          const row = doc.createElement("div"), k = doc.createElement("span"), v = doc.createElement("span");
+          row.className = "v9-ide-pop-line"; k.className = "v9-ide-pop-k"; k.textContent = String(ln.label || "");
+          v.className = `v9-ide-pop-v${ln.label === "Prompt" ? " is-prompt" : ""}`; v.textContent = String(ln.value || "");
+          row.appendChild(k); row.appendChild(v); wrap.appendChild(row);
+        });
+        const ftr = doc.createElement("div"), mkBtn = (id, cls, txt, kind) => { const b = doc.createElement("button"); b.type = "button"; b.id = id; b.className = cls; b.textContent = txt; bindOnceEl(b, (e) => { e?.stopPropagation?.(); copyLaunchValue(kind); }); return b; };
+        ftr.className = "v9-ide-pop-ftr";
+        ftr.appendChild(mkBtn("v9LaunchCardCopyPromptBtn", "v9-nav-btn", "Copy Prompt", "prompt"));
+        ftr.appendChild(mkBtn("v9LaunchCardCopyBtn", "v9-ghost-btn v9-ghost-btn-sm", "Copy Launch Card", "card"));
+        body.appendChild(wrap); body.appendChild(ftr);
+      } else {
+        body.innerHTML = `<div class="v9-ide-pop-lines">${buildIdeLinesHtml(ide)}</div><div class="v9-ide-pop-ftr"><button type="button" id="v9LaunchCardCopyPromptBtn" class="v9-nav-btn">Copy Prompt</button><button type="button" id="v9LaunchCardCopyBtn" class="v9-ghost-btn v9-ghost-btn-sm">Copy Launch Card</button></div>`;
+        bindOnceEl(findIdeEl(dlg, "#v9LaunchCardCopyPromptBtn", "v9LaunchCardCopyPromptBtn"), (e) => { e?.stopPropagation?.(); copyLaunchValue("prompt"); });
+        bindOnceEl(findIdeEl(dlg, "#v9LaunchCardCopyBtn", "v9LaunchCardCopyBtn"), (e) => { e?.stopPropagation?.(); copyLaunchValue("card"); });
+      }
+    }
+    return true;
+  }
+
+  function openLaunchCardPopover() {
+    const src = (V9.state && (V9.state.bundle || V9.state.bootDoc)) || {}, ide = buildUseInIdeModel(src, !(V9.state && V9.state.bundle));
+    lastLaunchCardText = ide.launchCard || ""; lastLaunchPrompt = ide.prompt || "";
+    const dlg = typeof document !== "undefined" ? document.getElementById("v9LaunchCardDialog") : null;
+    if (!dlg) { setIdePopoverOpen(true, false); return false; }
+    renderLaunchCardDialog(ide, dlg);
+    if (typeof dlg.showModal === "function" && !dlg.open) dlg.showModal(); else { dlg.open = true; dlg.setAttribute?.("open", ""); }
+    return true;
+  }
+
   function renderUseInIdeTile(ide) {
-    lastLaunchCardText = ide.launchCard || "";
-    lastLaunchPrompt = ide.prompt || "";
+    lastLaunchCardText = ide.launchCard || ""; lastLaunchPrompt = ide.prompt || "";
     const count429 = Math.max(0, Number(ide.count429 || 0)), foot429 = count429 > 0 ? ` · <span class="v9-kpi-foot-429">429s: ${count429}</span>` : "";
     const tip = `${ide.modelName} · ${ide.poolLabel}`;
-    const linesHtml = (Array.isArray(ide.launchLines) ? ide.launchLines : []).map((ln) => `<div class="v9-ide-pop-line"><span class="v9-ide-pop-k">${V9.escHtml(ln.label)}</span><span class="v9-ide-pop-v${ln.label === "Prompt" ? " is-prompt" : ""}">${V9.escHtml(ln.value)}</span></div>`).join("");
-    return `<div id="v9UseInIdeCard" class="va-kpi-gauge-card v9-kpi-card v9-ide-card" data-tile="use_in_ide" data-state="${V9.escHtml(ide.state)}" title="${V9.escHtml(tip)}"><div class="va-kpi-gauge-head"><span class="va-kpi-gauge-label">Use in IDE</span><button type="button" id="v9UseInIdeBtn" class="va-meta-inline v9-mono-num v9-kpi-head-pill v9-ide-launch-btn" aria-haspopup="dialog" aria-expanded="${idePopoverOpen ? "true" : "false"}" aria-controls="v9UseInIdePopover" title="${V9.escHtml(ide.launchCard)}">${V9.escHtml(ide.pillLabel)}</button></div><div class="v9-kpi-val-row"><div class="va-kpi-gauge-val v9-ide-model-val">${V9.escHtml(ide.modelName)}</div></div><div class="va-kpi-gauge-stats v9-kpi-foot"><span><span class="v9-ide-pool-sub" data-pool="${V9.escHtml(ide.poolKey)}">${V9.escHtml(ide.poolLabel)}</span>${foot429}</span></div><div id="v9UseInIdePopover" class="v9-popover v9-ide-popover${idePopoverOpen ? "" : " hidden"}" role="dialog" aria-label="Use in IDE Launch Card" tabindex="-1"><div class="v9-ide-pop-hdr"><span class="v9-pop-label">Launch Card</span><button type="button" id="v9UseInIdeCloseBtn" class="v9-ghost-btn v9-ghost-btn-sm" aria-label="Close Launch Card">Close</button></div><div class="v9-ide-pop-lines">${linesHtml}</div><div class="v9-ide-pop-ftr"><button type="button" id="v9UseInIdeCopyPromptBtn" class="v9-nav-btn">Copy Prompt</button><button type="button" id="v9UseInIdeCopyBtn" class="v9-ghost-btn v9-ghost-btn-sm">Copy Launch Card</button></div></div></div>`;
+    return `<div id="v9UseInIdeCard" class="va-kpi-gauge-card v9-kpi-card v9-ide-card" data-tile="use_in_ide" data-state="${V9.escHtml(ide.state)}" title="${V9.escHtml(tip)}"><div class="va-kpi-gauge-head"><span class="va-kpi-gauge-label">Use in IDE</span><button type="button" id="v9UseInIdeBtn" class="va-meta-inline v9-mono-num v9-kpi-head-pill v9-ide-launch-btn" aria-haspopup="dialog" aria-expanded="${idePopoverOpen ? "true" : "false"}" aria-controls="v9UseInIdePopover" title="${V9.escHtml(ide.launchCard)}">${V9.escHtml(ide.pillLabel)}</button></div><div class="v9-kpi-val-row"><div class="va-kpi-gauge-val v9-ide-model-val">${V9.escHtml(ide.modelName)}</div></div><div class="va-kpi-gauge-stats v9-kpi-foot"><span><span class="v9-ide-pool-sub" data-pool="${V9.escHtml(ide.poolKey)}">${V9.escHtml(ide.poolLabel)}</span>${foot429}</span></div><div id="v9UseInIdePopover" class="v9-popover v9-ide-popover${idePopoverOpen ? "" : " hidden"}" role="dialog" aria-label="Use in IDE Launch Card" tabindex="-1"><div class="v9-ide-pop-hdr"><span class="v9-pop-label">Launch Card</span><button type="button" id="v9UseInIdeCloseBtn" class="v9-ghost-btn v9-ghost-btn-sm" aria-label="Close Launch Card">Close</button></div><div class="v9-ide-pop-lines">${buildIdeLinesHtml(ide)}</div><div class="v9-ide-pop-ftr"><button type="button" id="v9UseInIdeCopyPromptBtn" class="v9-nav-btn">Copy Prompt</button><button type="button" id="v9UseInIdeCopyBtn" class="v9-ghost-btn v9-ghost-btn-sm">Copy Launch Card</button></div></div></div>`;
   }
 
   function renderFourTileStrip(grid, summaryModel) {
     if (!grid || !summaryModel) return;
     if (grid.classList) { grid.classList.remove("is-two-up"); grid.classList.add("v9-kpi-four-up"); }
-    const s = summaryModel.steps, t = summaryModel.tokens, v = summaryModel.value, m = summaryModel.metric;
-    const ide = summaryModel.useInIde || buildUseInIdeModel(null, false);
-    const valuePill = (v && v.headPillText) || formatValueHeaderPill(v);
-    const valueTip = `${(v && v.planLabel) || "Ultra"}${v && v.mult > 0 ? ` · ${v.badgeText || `${v.mult.toFixed(1)}x`} Retail` : ""}`;
+    const s = summaryModel.steps, t = summaryModel.tokens, h = summaryModel.headroom || buildHeadroomModel(null, Boolean(summaryModel.isBoot)), m = summaryModel.metric, ide = summaryModel.useInIde || buildUseInIdeModel(null, false);
+    const pillCls = `va-meta-inline v9-mono-num v9-kpi-head-pill v9-qr-pill${h.pillState === "nominal" ? " is-ok" : (h.pillState === "demo" ? " is-demo" : "")}`;
     grid.innerHTML = [
       `<div class="va-kpi-gauge-card v9-kpi-card" data-tile="steps" data-state="${V9.escHtml(s.state)}" data-active-metric="${m === "steps"}"><div class="va-kpi-gauge-head"><span class="va-kpi-gauge-label">Steps and Tools</span></div><div class="va-kpi-gauge-val">${V9.fmtNum(s.value)} steps</div><div class="va-kpi-gauge-stats v9-kpi-foot"><span>${V9.escHtml(s.subtext)}</span></div></div>`,
       `<div class="va-kpi-gauge-card v9-kpi-card" data-tile="tokens" data-state="${V9.escHtml(t.state)}" data-active-metric="${m === "tokens"}"><div class="va-kpi-gauge-head"><span class="va-kpi-gauge-label">Tokens and Cache</span></div><div class="va-kpi-gauge-val">${V9.escHtml(fmtTok(t.value))}</div><div class="va-kpi-gauge-stats v9-kpi-foot"><span>${V9.escHtml(t.subtext)}</span></div></div>`,
-      `<div class="va-kpi-gauge-card v9-kpi-card" data-tile="value" data-state="${V9.escHtml(v.state)}" data-active-metric="${m === "cost"}"><div class="va-kpi-gauge-head"><span class="va-kpi-gauge-label"><span class="v9-kpi-lbl-full">API Retail Equivalent</span><span class="v9-kpi-lbl-short" aria-hidden="true">API Retail Eq.</span></span><span class="va-meta-inline v9-mono-num v9-kpi-head-pill" data-mult-ok="${v.mult >= 1 ? "true" : "false"}" title="${V9.escHtml(valueTip)}">${V9.escHtml(valuePill)}</span></div><div class="va-kpi-gauge-val">${fmtUsd(v.usd)}</div><div class="va-kpi-gauge-stats v9-kpi-foot"><span>${V9.escHtml(v.subtext)}</span></div></div>`,
+      `<div class="va-kpi-gauge-card v9-kpi-card" data-tile="headroom" data-state="${V9.escHtml(h.state)}" title="${V9.escHtml(h.tip)}"><div class="va-kpi-gauge-head"><span class="va-kpi-gauge-label"><span class="v9-kpi-lbl-full">Live Pool Headroom</span><span class="v9-kpi-lbl-short" aria-hidden="true">Pool Headroom</span></span><span class="${pillCls}" data-state="${V9.escHtml(h.pillState)}" data-mult-ok="${h.pillState === "nominal" ? "true" : "false"}" title="${V9.escHtml(h.tip)}">${V9.escHtml(h.pillText)}</span></div><div class="va-kpi-gauge-val">${h.shortValText && h.shortValText !== h.valText ? `<span class="v9-kpi-val-full">${V9.escHtml(h.valText)}</span><span class="v9-kpi-val-short" aria-hidden="true">${V9.escHtml(h.shortValText)}</span>` : V9.escHtml(h.valText)}</div><div class="va-kpi-gauge-stats v9-kpi-foot"><span>${V9.escHtml(h.subtext)}</span></div></div>`,
       renderUseInIdeTile(ide),
     ].join("");
     bindUseInIdeEvents(grid);
   }
 
-  function renderBootSummary(bootDoc, metric) {
-    const grid = typeof document !== "undefined" ? document.getElementById("v9KpiGrid") : null;
-    if (!grid || !bootDoc) return;
-    const model = buildModelFromBoot(bootDoc); if (metric) model.metric = metric; renderFourTileStrip(grid, model);
-  }
-
-  function renderFourTileSummaryStrip(bundle, metric) {
-    const grid = typeof document !== "undefined" ? document.getElementById("v9KpiGrid") : null;
-    if (grid && bundle) renderFourTileStrip(grid, buildModelFromBundle(bundle, metric));
-  }
+  function renderBootSummary(bootDoc, metric) { const grid = typeof document !== "undefined" ? document.getElementById("v9KpiGrid") : null; if (!grid || !bootDoc) return; const model = buildModelFromBoot(bootDoc); if (metric) model.metric = metric; renderFourTileStrip(grid, model); }
+  function renderFourTileSummaryStrip(bundle, metric) { const grid = typeof document !== "undefined" ? document.getElementById("v9KpiGrid") : null; if (grid && bundle) renderFourTileStrip(grid, buildModelFromBundle(bundle, metric)); }
 
   function renderPoolSplitCard(bundle, metric) {
     const qp = bundle.quota_and_pools || {}, sp = derivePoolSplit(bundle, metric);
@@ -440,60 +453,43 @@
     const s = String(raw || "").toLowerCase();
     if (!s) return null;
     if (s.includes("claude") || s.includes("partner") || s.includes("opus") || s.includes("sonnet") || s.includes("gpt") || s.includes("anthropic")) return "claude";
-    if (s.includes("google") || s.includes("gemini") || s.includes("carbon") || s.includes("neon") || s.includes("argon") || s.includes("hydrogen") || s.includes("flash")) return "google";
-    return null;
+    return (s.includes("google") || s.includes("gemini") || s.includes("carbon") || s.includes("neon") || s.includes("argon") || s.includes("hydrogen") || s.includes("flash")) ? "google" : null;
   }
-
   function resolveActivePools(bundle) {
-    const b = bundle && typeof bundle === "object" ? bundle : {}, qp = b.quota_and_pools || {}, pools = qp.pools || {}, lq = qp.live_quota || {};
-    const ra = b.run_advisor && typeof b.run_advisor === "object" ? b.run_advisor : {}, set = new Set();
-    const addToken = (raw) => { const k = resolvePoolKeyFromToken(raw); if (k) set.add(k); };
-    const rawList = qp.activePools ?? qp.active_pools ?? b.activePools ?? b.active_pools;
+    const b = bundle && typeof bundle === "object" ? bundle : {}, qp = b.quota_and_pools || {}, pools = qp.pools || {}, lq = qp.live_quota || {}, ra = (b.run_advisor && typeof b.run_advisor === "object" ? b.run_advisor : {}), set = new Set();
+    const addToken = (raw) => { const k = resolvePoolKeyFromToken(raw); if (k) set.add(k); }, rawList = qp.activePools ?? qp.active_pools ?? b.activePools ?? b.active_pools;
     if (Array.isArray(rawList)) rawList.forEach(addToken);
     else if (rawList && typeof rawList === "object") Object.entries(rawList).forEach(([k, on]) => { if (on) addToken(k); });
     else if (typeof rawList === "string") addToken(rawList);
-    [qp.active_pool, qp.recommended_pool, b.active_pool, b.recommended_pool, lq.active_pool, lq.recommended_pool,
-      ra.active_pool, ra.recommended_pool, ra.recommended_setup?.pool, qp.active_mainchat_model].forEach(addToken);
-    [["google", pools.google], ["claude", pools.claude]].forEach(([pk, po]) => {
-      if (po && typeof po === "object" && (po.active === true || po.is_active === true || po.recommended === true || po.is_recommended === true)) set.add(pk);
-    });
+    [qp.active_pool, qp.recommended_pool, b.active_pool, b.recommended_pool, lq.active_pool, lq.recommended_pool, ra.active_pool, ra.recommended_pool, ra.recommended_setup?.pool, qp.active_mainchat_model].forEach(addToken);
+    [["google", pools.google], ["claude", pools.claude]].forEach(([pk, po]) => { if (po && typeof po === "object" && (po.active === true || po.is_active === true || po.recommended === true || po.is_recommended === true)) set.add(pk); });
     const activePools = Array.from(set), isInactive = (pk) => Boolean(pools[pk] && typeof pools[pk] === "object" && (pools[pk].active === false || pools[pk].is_active === false));
     return { activePools, inspectPools: activePools.length ? activePools : ["google", "claude"].filter((pk) => !isInactive(pk)) };
   }
-
   function isActivePool(bundle, poolKey) { const pk = resolvePoolKeyFromToken(poolKey); return pk ? resolveActivePools(bundle).inspectPools.includes(pk) : false; }
-
   function computeOverallQuotaStatus(bundle) {
     const qp = bundle?.quota_and_pools || {}, pools = qp.pools || {}, gPool = pools.google || {}, pPool = pools.claude || {}, lq = qp.live_quota || {};
-    const stateCode = String(lq.state || (lq.ls_alive ? "LIVE" : "IDE_OFFLINE"));
-    const ageFmt = V9.Analytics?.formatSnapshotAge ? V9.Analytics.formatSnapshotAge(lq.snapshot_age_seconds) : "";
+    const stateCode = String(lq.state || (lq.ls_alive ? "LIVE" : "IDE_OFFLINE")), ageFmt = V9.Analytics?.formatSnapshotAge ? V9.Analytics.formatSnapshotAge(lq.snapshot_age_seconds) : "";
     const ageShort = (ageFmt && ageFmt !== "live" && ageFmt !== "offline") ? ageFmt.replace(" ago", "") : "";
     const hasBucket = (b) => Boolean(b && (b.remaining_pct != null || b.used_pct != null)), hasG = hasBucket(gPool.bucket_5h) || hasBucket(gPool.bucket_weekly);
-    const defBk = { remaining_pct: 100, used_pct: 0, has_active_reset: false };
-    const g5 = gPool.bucket_5h || defBk, gw = gPool.bucket_weekly || defBk, p5 = pPool.bucket_5h || defBk, pw = pPool.bucket_weekly || defBk;
+    const defBk = { remaining_pct: 100, used_pct: 0, has_active_reset: false }, g5 = gPool.bucket_5h || defBk, gw = gPool.bucket_weekly || defBk, p5 = pPool.bucket_5h || defBk, pw = pPool.bucket_weekly || defBk;
     const { activePools, inspectPools } = resolveActivePools(bundle), poolMap = { google: gPool, claude: pPool };
-    const below = (pk, thr) => Boolean(poolMap[pk] && typeof poolMap[pk] === "object" && [poolMap[pk].bucket_5h, poolMap[pk].bucket_weekly].some((b) => {
-      const rem = resolveActualRemainingPct(b); return rem !== null && rem < thr;
-    }));
+    const below = (pk, thr) => Boolean(poolMap[pk] && typeof poolMap[pk] === "object" && [poolMap[pk].bucket_5h, poolMap[pk].bucket_weekly].some((b) => { const rem = resolveActualRemainingPct(b); return rem !== null && rem < thr; }));
     const isNear = inspectPools.some((pk) => below(pk, 20)), isLow = !isNear && inspectPools.some((pk) => below(pk, 25));
     const isDemo = Boolean(V9.state?.demoMode), isStale = !isDemo && stateCode === "STALE", isOff = !isDemo && (stateCode === "IDE_OFFLINE" || lq.ls_alive === false);
     let pillHtml = isDemo ? "DEMO" : "OK", pillAria = isDemo ? "Demo snapshot preview" : "", pillState = isDemo ? "demo" : "nominal", pillCls = isDemo ? "v9-qr-pill is-demo" : "v9-qr-pill is-ok", cardState = "nominal";
-    if (!isDemo && (!hasG || (isOff && !lq.is_fresh))) {
-      pillAria = ageShort ? `IDE OFFLINE · ${ageShort}` : "IDE OFFLINE";
-      pillHtml = ageShort ? `<span class="v9-off-pfx">IDE </span>OFFLINE · ${V9.escHtml(ageShort)}` : `<span class="v9-off-pfx">IDE </span>OFFLINE`;
-      pillState = "muted"; pillCls = "v9-qr-pill";
-    } else if (isStale) { pillHtml = ageShort ? `STALE · ${V9.escHtml(ageShort)}` : "STALE"; pillState = "warn"; pillCls = "v9-qr-pill"; cardState = "warn"; }
+    if (!isDemo && (!hasG || (isOff && !lq.is_fresh))) { pillAria = ageShort ? `IDE OFFLINE · ${ageShort}` : "IDE OFFLINE"; pillHtml = ageShort ? `<span class="v9-off-pfx">IDE </span>OFFLINE · ${V9.escHtml(ageShort)}` : `<span class="v9-off-pfx">IDE </span>OFFLINE`; pillState = "muted"; pillCls = "v9-qr-pill"; }
+    else if (isStale) { pillHtml = ageShort ? `STALE · ${V9.escHtml(ageShort)}` : "STALE"; pillState = "warn"; pillCls = "v9-qr-pill"; cardState = "warn"; }
     else if (isNear) { pillHtml = "NEAR LIMIT"; pillState = "fault"; pillCls = "v9-qr-pill"; cardState = "warn"; }
     else if (isLow) { pillHtml = "LOW LEFT"; pillState = "warn"; pillCls = "v9-qr-pill"; cardState = "warn"; }
     return { hasG, gPool, pPool, g5, gw, p5, pw, lq, activePools, isStale, isOff, isDimmed: Boolean(hasG && (isStale || (isOff && !lq.is_fresh))), pillHtml, pillAria, pillState, pillCls, cardState };
   }
-
   function renderQuotaResetsCard() { return ""; }
-
   V9.QuotaCards = {
     renderFourTileStrip, buildModelFromBoot, buildModelFromBundle, buildUseInIdeModel, renderBootSummary, renderFourTileSummaryStrip,
-    setIdePopoverOpen, bindUseInIdeEvents, renderPoolSplitCard, renderQuotaResetsCard, renderQuotaWindowRow, renderRecentPoolSplit,
-    computeOverallQuotaStatus, resolveActivePools, isActivePool, derivePoolSplit, resolveRemainingPct, resolveActualRemainingPct, classifyRemainingLevel,
-    formatCompactReset, computeClockPct, isExpiredResetBucket, numOrNull, clampCaretPct, resolveWindowKind, fmtRemText, shortModelName,
+    setIdePopoverOpen, bindUseInIdeEvents, openLaunchCardPopover, renderLaunchCardDialog, renderPoolSplitCard, renderQuotaResetsCard,
+    renderQuotaWindowRow, renderRecentPoolSplit, computeOverallQuotaStatus, resolveActivePools, isActivePool, derivePoolSplit,
+    resolveRemainingPct, resolveActualRemainingPct, classifyRemainingLevel, formatCompactReset, computeClockPct, isExpiredResetBucket,
+    numOrNull, clampCaretPct, resolveWindowKind, fmtRemText, shortModelName,
   };
 })();

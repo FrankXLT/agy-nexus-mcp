@@ -74,7 +74,7 @@ def draw_left(draw: ImageDraw.ImageDraw) -> None:
         draw.ellipse((68, y + 14, 76, y + 22), fill=PILLAR_COLORS[i % 4])
         draw.text((86, y + 6), label, font=pill_font, fill=TEXT)
         y += 46
-    draw.text((56, H - 54), "v5.1.0 · AGPL-3.0 · projects.oaworkbench.org/agy-nexus-mcp", font=font(SANS, 16), fill=MUTED)
+    draw.text((56, H - 54), "v5.2.0 · AGPL-3.0 · projects.oaworkbench.org/agy-nexus-mcp", font=font(SANS, 16), fill=MUTED)
 
 
 def draw_bento(draw: ImageDraw.ImageDraw) -> None:
