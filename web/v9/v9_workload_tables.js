@@ -6,22 +6,33 @@
   const esc = (s) => (V9.escHtml ? V9.escHtml(s) : String(s == null ? "" : s).replace(/[&<>"']/g, (c) => ESC_MAP[c]));
   const safeCol = (c) => (typeof c === "string" && /^(#[0-9a-fA-F]{3,8}|var\(--[a-zA-Z0-9_-]+\)|rgba?\([0-9.,\s%]+\))$/.test(c.trim()) ? c.trim() : "var(--accent)");
   const fmtNum = (n) => (V9.fmtNum ? V9.fmtNum(n) : String(Math.round(Number(n || 0))));
+  const fmtUsd = (n) => (V9.fmtUsd ? V9.fmtUsd(n) : `$${Number(n || 0).toFixed(2)}`);
   const colAt = (i, m) => {
     const isDep = m ? (m.is_deprecated ?? m.is_sunset ?? m.deprecated ?? m.is_retired) : false;
     if (m && typeof V9.getModelColor === "function") return V9.getModelColor(m, m.vendor_family || m.pool_key || m.pool, isDep);
     if (isDep) return V9.cssVar ? V9.cssVar("--v9-sunset-muted", "#64748B") : "#64748B";
     return V9.getSeriesColor ? V9.getSeriesColor(i) : "#2563EB";
   };
-  const fmtPool = (p) => { const s = String(p || "").trim(); return /^partner\b/i.test(s) ? "Partner" : (/^google\b/i.test(s) ? "Google" : (/^(?:api\b|gemini_api|direct_api|metered_api)/i.test(s) ? "API" : s)); };
   const REGISTERED_ROLES = new Set([
     "flash-scout", "argon-architect", "flash-surgeon", "hydrogen-surgeon", "neon-surgeon",
     "argon-surgeon", "flash-auditor", "argon-sentinel", "carbon-sentinel", "claude-specialist", "claude-sentinel", "pool-failover",
   ]);
   const isRegisteredRole = (item) => (item && item.is_registered !== undefined ? Boolean(item.is_registered) : REGISTERED_ROLES.has(String((item && item.role) || "").trim().toLowerCase()));
 
-  function sumLayerTokens(modelSeries, modelKey, fallback) {
-    const arr = modelSeries && modelSeries.token_layers && modelSeries.token_layers[modelKey];
+  function sumLayer(layerMap, modelKey, fallback) {
+    const arr = layerMap && layerMap[modelKey];
     return Array.isArray(arr) && arr.length ? arr.reduce((acc, v) => acc + Number(v || 0), 0) : Number(fallback || 0);
+  }
+
+  function sumLayerTokens(modelSeries, modelKey, fallback) {
+    return sumLayer(modelSeries && modelSeries.token_layers, modelKey, fallback);
+  }
+
+  function sumLayerCost(modelSeries, modelKey, row) {
+    const r = row || {};
+    const v = r.est_cost_usd ?? r.cost_usd ?? (r.cost_usd_micros != null ? Number(r.cost_usd_micros) / 1e6 : sumLayer(modelSeries && modelSeries.cost_layers, modelKey, 0));
+    const n = Number(v);
+    return Number.isFinite(n) ? n : 0;
   }
 
   const SORT_IND_SVG = '<svg class="v9-sort-ind" width="10" height="10" viewBox="0 0 12 12" fill="none" aria-hidden="true"><path class="v9-sort-up" d="M3 4.8L6 2L9 4.8" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"/><path class="v9-sort-dn" d="M3 7.2L6 10L9 7.2" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"/></svg>';
@@ -121,9 +132,11 @@
     if (!thead || !V9.TableSort) return;
     const prevSpan = thead.dataset ? thead.dataset.v9SpanTag : undefined;
     const hasSort = thead.querySelector && thead.querySelector(`[data-sort-table="${tableId}"]`);
-    const hasStaleCost = Boolean(thead.querySelector?.('[data-col="cost"], [data-col="rate"]'));
+    const hasStaleCols = tableId === "models"
+      ? Boolean(thead.querySelector?.('[data-col="errors"], [data-col="delta"], [data-col="pool"], [data-col="rate"]') || !thead.querySelector?.('[data-col="cost"]'))
+      : Boolean(thead.querySelector?.('[data-col="cost"], [data-col="rate"]'));
     const missingSubLayout = tableId === "subagents" && thead.querySelector && (!thead.querySelector('[data-col="steps_per_run"]') || !thead.querySelector('[data-col="efficiency"]'));
-    if (!hasSort || hasStaleCost || missingSubLayout || (spanTag && prevSpan && prevSpan !== spanTag)) {
+    if (!hasSort || hasStaleCols || missingSubLayout || (spanTag && prevSpan && prevSpan !== spanTag)) {
       thead.innerHTML = `<tr>${thHtmlStr}</tr>`;
     } else {
       V9.TableSort.syncTheadSort(thead, tableId);
@@ -143,28 +156,27 @@
     if (thead.dataset && scaleMax != null) thead.dataset.v9ScaleMax = String(scaleMax);
   }
 
+  function buildErrPill(errCnt, errRate) {
+    if (!(errCnt > 0)) return "";
+    return ` <span class="v9-inline-err-pill" title="${esc(`${fmtNum(errCnt)} errors (${Number(errRate || 0).toFixed(1)}%)`)}">${fmtNum(errCnt)} err</span>`;
+  }
+
   function renderModelRow(entry, ctx, extraCls, hiddenAttr) {
     const m = entry.m || {}, mk = m.model_key || m.key || "", isDep = Boolean(m.is_deprecated || m.deprecated), col = colAt(entry.origIdx, m);
-    const act = entry.actualPct, tgt = entry.targetPct, delta = entry.deltaPct;
-    const deltaStr = `${delta > 0 ? "+" : ""}${delta.toFixed(1)}%`;
-    const isGoogle = String(m.pool_key || m.pool || "").toLowerCase().includes("google");
-    const deltaCls = (!isGoogle || !ctx.gHealthy) && delta > 12.0 ? "v9-delta-warn" : (delta >= 0 ? "v9-delta-pos" : "v9-delta-neg");
-    const poolRaw = String(m.pool || m.pool_key || "").trim(), poolTxt = fmtPool(poolRaw) || "—";
+    const act = entry.actualPct, tgt = entry.targetPct;
     const solo = Boolean(V9.state && V9.state.soloModel === mk);
     const cls = ["v9-row-click", "va-row-compact", extraCls || "", solo ? "is-solo" : (V9.state && V9.state.soloModel ? "is-dim" : "")].filter(Boolean).join(" ");
     const reps = Array.isArray(m.replacement_models) && m.replacement_models.length ? ` -> ${m.replacement_models.join(", ")}` : "";
     const modelTip = `${m.label || mk}${isDep ? ` (Sunset ${m.sunset_date || "deprecated"}${reps})` : ""}`;
     const barHtml = buildBarHtml({ row: m, sharePct: act, targetPct: tgt, metric: ctx.metric, isLive: ctx.isLive, color: col, isModel: true, spanTag: ctx.spanTag, scaleMax: ctx.scaleMax }, entry, ctx.SB);
     const errCnt = Number(m.error_count != null ? m.error_count : (m.errors || 0)), errRate = Number(m.error_rate_pct || 0);
-    const errTxt = errCnt > 0 ? `${fmtNum(errCnt)} (${errRate.toFixed(1)}%)` : "0";
+    const costUsd = Number(entry.costUsd ?? sumLayerCost(ctx.modelSeries, mk, m));
     return `<tr class="${cls}" data-solo-model="${esc(mk)}"${hiddenAttr || ""}>
       <td data-col="model" class="v9-cell-nowrap"><span class="v9-swatch-dot" style="background:${esc(safeCol(col))}"></span><span class="v9-cell-main v9-cell-nowrap" title="${esc(modelTip)}">${esc(m.label || mk)}</span></td>
       <td data-col="share" class="v9-bar-cell v9-col-share-caliper v9-cell-nowrap">${barHtml}</td>
-      <td data-col="calls" class="num v9-mono-num v9-cell-nowrap">${fmtNum(m.actual_calls)}</td>
-      <td data-col="errors" class="num v9-mono-num v9-cell-nowrap v9-err-cell${errCnt > 0 ? " has-errors" : ""}" title="${esc(errCnt > 0 ? `${fmtNum(errCnt)} errors (${errRate.toFixed(1)}%)` : "0 errors")}">${errTxt}</td>
+      <td data-col="calls" class="num v9-mono-num v9-cell-nowrap">${fmtNum(m.actual_calls)}${buildErrPill(errCnt, errRate)}</td>
       <td data-col="tokens" class="num v9-cell-nowrap">${fmtNum(entry.tok)}</td>
-      <td data-col="delta" class="num v9-col-secondary v9-cell-nowrap" title="${esc(`Target ${tgt.toFixed(0)}% · Delta ${deltaStr}`)}">${tgt.toFixed(0)}% <span class="${deltaCls}">(${esc(deltaStr)})</span></td>
-      <td data-col="pool" class="v9-col-secondary v9-cell-nowrap"><span class="v9-pool-txt v9-cell-nowrap" title="${esc(poolTxt)}">${esc(poolTxt)}</span></td>
+      <td data-col="cost" class="num v9-mono-num v9-cell-nowrap">${esc(fmtUsd(costUsd))}</td>
     </tr>`;
   }
 
@@ -173,33 +185,31 @@
     return depRows.reduce((acc, e) => {
       const m = e.m || {};
       acc.calls += Number(m.actual_calls || 0); acc.tokens += Number(e.tok || 0);
+      acc.costUsd += Number(e.costUsd ?? sumLayerCost(null, m.model_key || m.key, m));
       acc.sharePct += Number(e.actualPct || 0);
       acc.targetPct += Number(e.targetPct || 0); acc.errors += Number(m.error_count != null ? m.error_count : (m.errors || 0));
       if (m.last_5h && m.last_5h.live !== false) acc.p5 += Number(m.last_5h[pk] != null ? m.last_5h[pk] : (m.last_5h.share_pct || 0));
       if (m.last_7d && m.last_7d.live !== false) acc.p7 += Number(m.last_7d[pk] != null ? m.last_7d[pk] : (m.last_7d.share_pct || 0));
       return acc;
-    }, { calls: 0, tokens: 0, sharePct: 0, targetPct: 0, errors: 0, p5: 0, p7: 0 });
+    }, { calls: 0, tokens: 0, costUsd: 0, sharePct: 0, targetPct: 0, errors: 0, p5: 0, p7: 0 });
   }
 
   function buildDeprecatedSummaryRow(depRows, ctx, isExp) {
     const agg = ctx.depAgg || aggregateDeprecatedModels(depRows, ctx.metric);
-    const delta = Number((agg.sharePct - agg.targetPct).toFixed(1)), deltaStr = `${delta > 0 ? "+" : ""}${delta.toFixed(1)}%`;
     const depColor = colAt(0, { is_deprecated: true, deprecated: true, vendor_family: "retired" });
     const barHtml = ctx.SB && ctx.SB.renderCaliperShareBar
       ? ctx.SB.renderCaliperShareBar({ sharePct: agg.sharePct, targetPct: agg.targetPct, last5hPct: agg.p5, last7dPct: agg.p7, live5h: ctx.isLive, live7d: ctx.isLive, color: depColor, spanTag: ctx.spanTag, scaleMax: ctx.scaleMax })
       : buildBarHtml({ sharePct: agg.sharePct, targetPct: agg.targetPct, color: depColor, spanTag: ctx.spanTag, scaleMax: ctx.scaleMax }, null, ctx.SB);
     const ctrlIds = depRows.map((_, i) => `v9-dep-model-row-${i}`).join(" ");
     const errRate = agg.calls > 0 ? (agg.errors / agg.calls) * 100 : 0;
-    const errTxt = agg.errors > 0 ? (agg.calls > 0 ? `${fmtNum(agg.errors)} (${errRate.toFixed(1)}%)` : fmtNum(agg.errors)) : "0";
+    const depCost = depRows.length ? depRows.reduce((s, e) => s + Number(e.costUsd ?? sumLayerCost(ctx.modelSeries, (e.m && (e.m.model_key || e.m.key)) || "", e.m)), 0) : Number(agg.costUsd || 0);
     const namesTip = depRows.map((e) => (e.m && (e.m.label || e.m.model_key)) || "").filter(Boolean).join(", ");
     return `<tr class="va-row-compact v9-deprecated-summary-row" data-deprecated-summary="1">
       <td data-col="model" class="v9-cell-nowrap"><button type="button" class="v9-deprecated-toggle-btn" aria-expanded="${isExp ? "true" : "false"}" aria-controls="${esc(ctrlIds)}" data-deprecated-toggle="1" data-dep-count="${depRows.length}" title="${esc(namesTip)}">${isExp ? "&#9662;" : "&#9656;"} Deprecated Models (${depRows.length})</button></td>
       <td data-col="share" class="v9-bar-cell v9-col-share-caliper v9-cell-nowrap">${barHtml}</td>
-      <td data-col="calls" class="num v9-mono-num v9-cell-nowrap">${fmtNum(agg.calls)}</td>
-      <td data-col="errors" class="num v9-mono-num v9-cell-nowrap v9-err-cell${agg.errors > 0 ? " has-errors" : ""}">${errTxt}</td>
+      <td data-col="calls" class="num v9-mono-num v9-cell-nowrap">${fmtNum(agg.calls)}${buildErrPill(agg.errors, errRate)}</td>
       <td data-col="tokens" class="num v9-cell-nowrap">${fmtNum(agg.tokens)}</td>
-      <td data-col="delta" class="num v9-col-secondary v9-cell-nowrap">${agg.targetPct.toFixed(0)}% <span class="${delta >= 0 ? "v9-delta-pos" : "v9-delta-neg"}">(${esc(deltaStr)})</span></td>
-      <td data-col="pool" class="v9-col-secondary v9-cell-nowrap"><span class="v9-cell-sub v9-cell-nowrap">—</span></td>
+      <td data-col="cost" class="num v9-mono-num v9-cell-nowrap">${esc(fmtUsd(depCost))}</td>
     </tr>`;
   }
 
@@ -244,27 +254,24 @@
     const spanTag = (typeof V9.getActiveSpanTag === "function" ? V9.getActiveSpanTag(b) : "") || "MTD";
     const rows = (b.model_usage_vs_target?.length ? b.model_usage_vs_target : null) || (b.project_scope?.model_usage_vs_target?.length ? b.project_scope.model_usage_vs_target : null) || (Array.isArray(b.model_usage_vs_target) ? b.model_usage_vs_target : (Array.isArray(b.model_balance) ? b.model_balance : []));
     if (V9.state?.soloModel && !rows.some((m) => (m.model_key || m.key || "") === V9.state.soloModel)) V9.state.soloModel = "";
-    const pools = (b.quota_and_pools && b.quota_and_pools.pools) || {}, gHealthy = !pools.google || pools.google.status === "HEALTHY";
     const table = tbody.closest && tbody.closest("table"), TS = V9.TableSort, SB = V9.SparkBars;
     ensureScrollRegion(table, "Model workload summary");
     const enriched = SB ? SB.computeModelRows(rows, opMetric, b.model_series) : rows.map((m, origIdx) => {
-      const act = Number(m.actual_pct || 0), tgt = Number(m.target_pct || 0);
-      return { m, origIdx, val: Number(m.actual_calls || 0), tok: sumLayerTokens(b.model_series, m.model_key || m.key, m.est_tokens), actualPct: act, targetPct: tgt, deltaPct: m.delta_pct != null ? Number(m.delta_pct) : Number((act - tgt).toFixed(1)) };
+      const mk = m.model_key || m.key || "", act = Number(m.actual_pct || 0), tgt = Number(m.target_pct || 0);
+      return { m, origIdx, val: Number(m.actual_calls || 0), tok: sumLayerTokens(b.model_series, mk, m.est_tokens), costUsd: sumLayerCost(b.model_series, mk, m), actualPct: act, targetPct: tgt, deltaPct: m.delta_pct != null ? Number(m.delta_pct) : Number((act - tgt).toFixed(1)) };
     });
     if (subEl) {
       const totCalls = rows.reduce((s, r) => s + Number(r.actual_calls || 0), 0);
       const totTok = enriched.reduce((s, e) => s + Number(e.tok || 0), 0);
       subEl.textContent = `${fmtNum(totCalls)} calls · ${fmtNum(totTok)} tokens`;
     }
-    if (TS?.getSort && ["cost", "rate"].includes(TS.getSort("models").key)) TS.setSort("models", "share", "desc");
+    if (TS?.getSort && ["errors", "delta", "pool", "rate"].includes(TS.getSort("models").key)) TS.setSort("models", "share", "desc");
     const sorted = TS ? TS.sortItems(enriched, "models", {
       name: { type: "text", get: (e) => e.m.label || e.m.model_key || "" },
       share: (e) => e.actualPct * 1e6 + Number(e.val || e.m.actual_calls || 0),
       calls: (e) => Number(e.m.actual_calls || 0),
-      errors: (e) => Number(e.m.error_count != null ? e.m.error_count : (e.m.errors || 0)),
       tokens: (e) => e.tok,
-      delta: (e) => e.deltaPct,
-      pool: { type: "text", get: (e) => fmtPool((e.m && (e.m.pool || e.m.pool_key)) || "") },
+      cost: (e) => Number(e.costUsd ?? sumLayerCost(b.model_series, e.m.model_key || e.m.key, e.m)),
     }) : enriched;
     const activeRows = sorted.filter((e) => !(e.m && (e.m.is_deprecated || e.m.deprecated))), depRows = sorted.filter((e) => Boolean(e.m && (e.m.is_deprecated || e.m.deprecated)));
     const depAgg = depRows.length > 0 ? aggregateDeprecatedModels(depRows, opMetric) : null;
@@ -282,10 +289,8 @@
         thCol("models", "name", "Model", "model", { type: "text" }),
         thCol("models", "share", shareLbl, "share", { cls: "v9-col-share-caliper", scaleMax }),
         thCol("models", "calls", "Calls", "calls", { cls: "num" }),
-        thCol("models", "errors", "Errors", "errors", { cls: "num" }),
         thCol("models", "tokens", "Tokens", "tokens", { cls: "num" }),
-        thCol("models", "delta", "Guide / Delta", "delta", { cls: "num v9-col-secondary" }),
-        thCol("models", "pool", "Pool", "pool", { cls: "v9-col-secondary", type: "text" }),
+        thCol("models", "cost", "Est $", "cost", { cls: "num" }),
       ].join("");
       ensureWorkloadHead(table, "models", headHtml, spanTag, 1, shareLbl, scaleMax);
     } else if (table && table.tHead && table.tHead.querySelector) {
@@ -294,14 +299,14 @@
     }
     const ml = document.getElementById("v9ModelTableLegend");
     if (ml) ml.innerHTML = SB && SB.renderTableLegend ? SB.renderTableLegend("models", opMetric, spanTag) : "";
-    const ctx = { metric: opMetric, isLive, gHealthy, SB, spanTag, scaleMax, depAgg };
+    const ctx = { metric: opMetric, isLive, SB, spanTag, scaleMax, depAgg, modelSeries: b.model_series };
     const html = activeRows.map((entry) => renderModelRow(entry, ctx, "", ""));
     if (depRows.length > 0) {
       html.push(buildDeprecatedSummaryRow(depRows, ctx, isExp));
       depRows.forEach((entry, idx) => html.push(renderModelRow(entry, ctx, `v9-deprecated-child ${isExp ? "is-expanded" : "is-collapsed"}`, ` id="v9-dep-model-row-${idx}"${isExp ? "" : " hidden"}`)));
     }
     const emptyMsg = b.project_scope ? "No model usage in this project window." : "No model usage in this window.";
-    tbody.innerHTML = html.length ? html.join("") : `<tr class="v9-empty-row"><td colspan="7" class="v9-cell-sub">${esc(emptyMsg)}</td></tr>`;
+    tbody.innerHTML = html.length ? html.join("") : `<tr class="v9-empty-row"><td colspan="5" class="v9-cell-sub">${esc(emptyMsg)}</td></tr>`;
     bindModelEvents(tbody, b, rerenderFn, depRows.length);
     if (TS && table) TS.bindSortHeaders(table, "models", () => renderModelSection((V9.state && V9.state.bundle) || b, rerenderFn), () => activeRows.length);
   }

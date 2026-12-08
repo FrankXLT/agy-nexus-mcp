@@ -331,8 +331,8 @@
     .v9-topbar .va-tb-group .v9-step-btn { padding-inline: 5px; min-inline-size: 36px; flex-shrink: 0; }
     .v9-topbar .va-tb-group .va-tb-btn[data-v9-metric] { min-inline-size: 28px; }
     .v9-topbar .v9-period-wrap { min-inline-size: 0; flex: 1 1 auto; }
-    .v9-topbar .va-tb-group .v9-period-trigger { padding-inline: 6px; gap: 6px; min-inline-size: 0; }
-    .v9-period-trigger-txt { max-inline-size: 136px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+    .v9-topbar .va-tb-group .v9-period-trigger { padding-inline: 6px; gap: 6px; min-inline-size: 0; max-inline-size: none; flex: 0 0 auto; }
+    .v9-period-trigger-txt { white-space: nowrap; }
     .v9-seg-btn { min-block-size: 32px; padding: 0.18rem 0.45rem; }
   }
   @media (min-width: 680px) and (max-width: 1099px) {
@@ -360,8 +360,9 @@
     .v9-topbar-mode-grp, .v9-topbar-right-tools, .v9-period-wrap { min-width: 0; min-inline-size: 0; flex: 0 1 auto; white-space: nowrap; }
     .v9-topbar .va-tb-group { flex-wrap: nowrap; flex-shrink: 0; overflow: visible; }
     .v9-topbar .va-tb-group .va-tb-btn:not(.v9-period-trigger) { flex-shrink: 0; }
-    .v9-topbar .v9-period-stepper, .v9-topbar .va-tb-group .v9-period-trigger { min-width: 0; min-inline-size: 0; max-inline-size: 100%; flex: 0 1 auto; }
-    .v9-period-trigger-txt { min-width: 0; min-inline-size: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+    .v9-topbar .v9-period-stepper { min-width: 0; min-inline-size: 0; max-inline-size: 100%; flex: 0 1 auto; }
+    .v9-topbar .va-tb-group .v9-period-trigger { min-width: 0; min-inline-size: 0; max-inline-size: none; flex: 0 0 auto; }
+    .v9-period-trigger-txt { white-space: nowrap; }
     .v9-topbar-utility { flex: 0 0 auto; flex-shrink: 0; }
   }
   @media (min-width: 820px) and (max-width: 1120px) {
@@ -378,7 +379,6 @@
     .v9-topbar .v9-p-short { display: inline; }
     .v9-topbar .va-tb-group .va-tb-btn { padding-inline: 0.32rem; font-size: var(--ts-xs); }
     .v9-topbar .va-tb-group .v9-period-trigger { padding-inline: 0.45rem; gap: 0.35rem; }
-    .v9-topbar .v9-period-trigger-txt { max-inline-size: 150px; }
     .v9-topbar .va-tb-group .v9-step-btn { min-inline-size: 24px; padding-inline: 0.18rem; }
     .v9-topbar .v9-nav-btn { padding-inline: 0.38rem; font-size: var(--ts-xs); min-width: 0; overflow: hidden; text-overflow: ellipsis; }
     .v9-topbar .v9-topbar-utility { gap: 0.1rem; }
@@ -403,7 +403,6 @@
     .v9-topbar .va-tb-group .va-tb-btn { padding-inline: 0.24rem; font-size: 11px; }
     .v9-topbar .va-tb-group .va-tb-btn[data-v9-metric="cost"] { padding-inline: 0.34rem; min-inline-size: 20px; }
     .v9-topbar .va-tb-group .v9-period-trigger { padding-inline: 0.28rem; gap: 0.32rem; }
-    .v9-topbar .v9-period-trigger-txt { max-inline-size: 138px; }
     .v9-topbar .va-tb-group .v9-step-btn { min-inline-size: 20px; padding-inline: 0.1rem; }
     .v9-topbar .v9-nav-btn, .v9-topbar .v9-period-today { padding-inline: 0.26rem; max-inline-size: 86px; }
     .v9-topbar .v9-topbar-utility { gap: 0.1rem; }

@@ -412,7 +412,7 @@ console.log(JSON.stringify({
     assert out["stExp"]["pillHtml"] != "NEAR LIMIT" and out["stExp"]["pillState"] != "fault"
     assert out["modExp"] == {"state": "STANDBY", "curRem": 100, "isStandby": True}
     assert out["modActiveInheritedExpired"] == {"state": "ACTIVE", "curRem": 70}
-    assert "100% left · Standby" in out["lqHtml"] and "Due" not in out["lqHtml"] and "76% · 0 tok" not in out["lqHtml"]
+    assert "Standby" in out["lqHtml"] and "100% left" not in out["lqHtml"] and ">100%<" in out["lqHtml"] and "Due" not in out["lqHtml"] and "76% · 0 tok" not in out["lqHtml"]
     assert out["pActual"] == {"type": "solid", "z": 2}
     assert out["aActual"] == {"type": [7, 5], "z": 4}
     assert 'stroke-dasharray="7 5"' in out["svgHtml"]
@@ -448,7 +448,8 @@ def test_v474_topbar_flush_alignment_line_budgets_and_bundles() -> None:
     assert "block-size: 36px; min-block-size: 36px; max-block-size: 36px;" in banner_css
     assert "block-size: 30px; min-block-size: 30px; max-block-size: 30px;" in banner_css
     assert "gap: 6px;" in shell_css and "gap: 0.35rem;" in shell_css and "gap: 0.32rem;" in shell_css
-    assert "max-inline-size: 136px;" in shell_css and "max-inline-size: 150px;" in shell_css and "max-inline-size: 138px;" in shell_css
+    assert "max-inline-size: 136px" not in shell_css and "max-inline-size: 150px" not in shell_css and "max-inline-size: 138px" not in shell_css
+    assert "max-inline-size: none" in shell_css
     assert ".v9-topbar .v9-caret-down { flex-shrink: 0; }" in shell_css
 
     touched = [

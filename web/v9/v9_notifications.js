@@ -83,16 +83,10 @@
     if (!d || Number.isNaN(d.getTime())) return "";
     const V9 = getV9(); return typeof V9?.fmtClock === "function" ? V9.fmtClock(d) : d.toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" });
   }
-  function closeNoticePopover() {
-    const pop = getEl("v9NoticePopover");
-    if (pop) pop.classList?.add?.("hidden");
-    getEl("v9NoticeBtn")?.setAttribute?.("aria-expanded", "false");
-    getV9().CatalogBanner?.closePopover?.(false);
-  }
+  function closeNoticePopover() { getEl("v9NoticePopover")?.classList?.add?.("hidden"); getEl("v9NoticeBtn")?.setAttribute?.("aria-expanded", "false"); getV9().CatalogBanner?.closePopover?.(false); }
   function focusTelemetryNotice(notice) {
     const V9 = getV9(), targetId = String(notice?.data?.focus_target || "v9EfficiencyCard").trim() || "v9EfficiencyCard";
-    if (notice?.id) dismissNotice(notice.id);
-    closeNoticePopover(); V9.switchView?.("analytics");
+    if (notice?.id) dismissNotice(notice.id); closeNoticePopover(); V9.switchView?.("analytics");
     if (typeof V9.LiveToast?.scrollAndFocusTarget === "function") V9.LiveToast.scrollAndFocusTarget(targetId);
     else (getEl(targetId) || getEl("v9EfficiencyCard"))?.scrollIntoView?.({ behavior: "smooth", block: "nearest" });
   }
@@ -110,6 +104,19 @@
     const id = String(raw.id || raw.notice_id || "").trim();
     return (!id || raw.dismissed) ? null : Object.assign({}, raw, { id, event: String(raw.event || fallbackEvent || "notice") });
   }
+  function noticeDedupeKey(n) {
+    const dk = String(n?.dedupe_key || "").trim();
+    if (dk) return dk;
+    return (n?.event === "lease_approval" && n?.data?.request_id) ? `lease_approval:${String(n.data.request_id).trim()}` : `${n?.event || "notice"}:${String(n?.title || "").trim()}`;
+  }
+  function dedupeNotices(list) {
+    if (!Array.isArray(list)) return [];
+    const seen = new Set(), out = [];
+    for (const n of list.filter((x) => x && typeof x === "object" && !x.dismissed && x.event !== "telemetry_refresh").sort((a, b) => ((Number(b.seq) || 0) - (Number(a.seq) || 0)) || ((Number(b.ts) || 0) - (Number(a.ts) || 0)))) {
+      const k = noticeDedupeKey(n); if (!seen.has(k)) { seen.add(k); out.push(n); if (out.length >= 40) break; }
+    }
+    return out;
+  }
   function buildReqFromNotice(n) {
     const d = (n && n.data && typeof n.data === "object") ? n.data : {}, rid = String(d.request_id || "").trim();
     if (!rid) return null;
@@ -118,7 +125,7 @@
   function openNoticeItem(n) {
     if (!n) return;
     if (n.event === "lease_approval" && n.data?.request_id) { closeNoticePopover(); openRequestById(String(n.data.request_id), true, buildReqFromNotice(n)); }
-    else if (n.event === "telemetry_refresh" || n.data?.focus_target) focusTelemetryNotice(n);
+    else if (n.data?.focus_target) focusTelemetryNotice(n);
     else if (n.url) navigateToNoticeUrl(n.url);
   }
   function renderLiveAlerts() {
@@ -128,9 +135,9 @@
       const hdr = el("div", "v9-live-alert-hdr"), actions = el("div", "v9-live-alert-actions");
       hdr.append(el("h4", "v9-live-alert-title", n.title || n.event), el("span", "v9-live-alert-time", formatNoticeTime(n.ts, n.iso)));
       row.appendChild(hdr); if (n.body) row.appendChild(el("p", "v9-live-alert-body", n.body));
-      const isTelemetry = n.event === "telemetry_refresh" || Boolean(n.data?.focus_target);
-      if (n.event === "lease_approval" || isTelemetry || n.url) {
-        const lbl = n.event === "lease_approval" ? "Review" : (isTelemetry ? "View" : "Open");
+      const isFocus = Boolean(n.data?.focus_target);
+      if (n.event === "lease_approval" || isFocus || n.url) {
+        const lbl = n.event === "lease_approval" ? "Review" : (isFocus ? "View" : "Open");
         actions.appendChild(mkBtn("v9-live-alert-open", lbl, (ev) => { ev?.stopPropagation?.(); openNoticeItem(n); }));
         row.addEventListener("click", () => openNoticeItem(n));
       }
@@ -146,7 +153,6 @@
     notices = []; renderLiveAlerts(); syncLiveCount(); if (!isLiveUnlocked()) return { ok: true };
     try { return await postJson("/web/api/notifications/dismiss", { all: true }); } catch (_e) { return { ok: false }; }
   }
-
   const SCOPE_LABELS = { standing_read_only: "Standing Read-Only", read_write: "Timed Write & Relay", read_handoff: "Read + Handoff", read_only: "Read-Only" };
   const findLeaseActionBtn = (dlg, h) => dlg?.querySelector?.(`[data-v9-lease-hours="${h}"]`) || Array.from(dlg?.querySelectorAll?.("[data-v9-lease-action]") || []).find((b) => String(b?.getAttribute?.("data-v9-lease-hours") || "") === String(h)) || null;
   const pickNearest = (val, choices, fb) => { const n = Number(val); return !Number.isFinite(n) || n <= 0 ? fb : choices.reduce((b, c) => (Math.abs(c - n) < Math.abs(b - n) ? c : b), choices[0]); };
@@ -324,7 +330,7 @@
     if (!payload || typeof payload !== "object") return;
     if (eventName === "snapshot") {
       if (payload.lease_defaults) applyLeaseDefaults(payload.lease_defaults);
-      notices = (Array.isArray(payload.notices) ? payload.notices : []).map((x) => normalizeNotice(x)).filter(Boolean);
+      notices = dedupeNotices((Array.isArray(payload.notices) ? payload.notices : []).map((x) => normalizeNotice(x)).filter(Boolean));
       pendingRequests = Array.isArray(payload.pending_lease_requests) ? payload.pending_lease_requests : [];
       renderLiveAlerts(); syncLiveCount();
       if (pendingDeepLinkId) handlePendingDeepLink();
@@ -337,12 +343,14 @@
       (getV9().Passkeys?.refresh || getV9().Passkeys?.syncSettingsSection)?.(); return;
     }
     const notice = normalizeNotice(payload, eventName); if (!notice) return;
-    notices = [notice, ...notices.filter((x) => x.id !== notice.id)].slice(0, 40);
+    const nk = noticeDedupeKey(notice);
+    notices = dedupeNotices([notice, ...notices.filter((x) => x.id !== notice.id && noticeDedupeKey(x) !== nk)]);
     renderLiveAlerts(); syncLiveCount();
+    if (notice.event === "telemetry_refresh") return;
     if (eventName === "lease_approval" && notice.data?.request_id) {
       const req = buildReqFromNotice(notice);
       if (req) { pendingRequests = [req, ...pendingRequests.filter((r) => r.request_id !== req.request_id)]; openApprovalModal(req, false); }
-    } else if ((eventName === "notice" || eventName === "telemetry_refresh") && (notice.event === "telemetry_refresh" || Boolean(notice.data?.focus_target))) {
+    } else if ((eventName === "notice" || eventName === "build_status") && Boolean(notice.data?.focus_target)) {
       const V9 = getV9();
       if (isLiveUnlocked() && typeof V9.reloadStats === "function") V9.reloadStats({ refresh: true });
       if (typeof V9.LiveToast?.show === "function") V9.LiveToast.show({ title: "Analytics & KPI card details updated", detail: String(payload.body || notice.body || "").trim(), actionLabel: "View", onAction: () => focusTelemetryNotice(notice), onDismiss: () => dismissNotice(payload.id || notice.id) });
@@ -356,8 +364,7 @@
     if (dataLines.length) { try { handleSseEvent(evName, JSON.parse(dataLines.join("\n"))); } catch (_e) {} }
   }
   function scheduleSseReconnect() {
-    if (!sseWanted || !isLiveUnlocked()) return;
-    if (sseTimer) clearTimeout(sseTimer);
+    if (!sseWanted || !isLiveUnlocked()) return; if (sseTimer) clearTimeout(sseTimer);
     const delay = sseBackoffMs; sseBackoffMs = Math.min(30000, sseBackoffMs * 2);
     sseTimer = setTimeout(() => { sseTimer = null; if (sseWanted && isLiveUnlocked()) connectSse(); }, delay);
   }
@@ -471,15 +478,14 @@
       if (msg.type === "nexus:open_lease_request" && msg.request_id) handleDeepLinkLease(msg.request_id);
       else if (msg.type === "nexus:lease_resolved" && msg.request_id) { const rid = String(msg.request_id), wasActive = activeModalReqId === rid; removeResolvedRequest(rid); if (wasActive) closeApprovalModal(false); }
       else if (msg.type === "nexus:notification_click" && msg.payload) {
-        if (msg.payload.event === "telemetry_refresh" || msg.payload.data?.focus_target) focusTelemetryNotice(msg.payload);
+        if (msg.payload.data?.focus_target) focusTelemetryNotice(msg.payload);
         else if (msg.payload.data?.request_id) handleDeepLinkLease(msg.payload.data.request_id);
         else if (msg.payload.url) navigateToNoticeUrl(msg.payload.url);
       }
     });
   }
   function bindVisibilityCheck() {
-    if (visListenerBound || typeof document === "undefined" || typeof document.addEventListener !== "function") return;
-    visListenerBound = true;
+    if (visListenerBound || typeof document === "undefined" || typeof document.addEventListener !== "function") return; visListenerBound = true;
     document.addEventListener("visibilitychange", () => { if (document.visibilityState === "hidden" || document.hidden) return; const now = Date.now(); if (now - lastVisCheckMs >= 2000) { lastVisCheckMs = now; if (isLiveUnlocked()) checkPendingRequestsNow(); } });
   }
   function reset() {
@@ -487,8 +493,7 @@
     closeApprovalModal(false); const host = getEl("v9LiveAlertsHost"); if (host) host.textContent = ""; syncLiveCount(); renderSettingsPanel();
   }
   function initDomBindings() { bindSwMessages(); bindApprovalModalEvents(); bindVisibilityCheck(); hydrateFromBootAuth(); bindOnce(getEl("v9SettingsBtn"), "click", () => syncSettingsSection()); bindOnce(getEl("v9SettingsTabNotifications"), "click", () => syncSettingsSection()); }
-
-  const api = { startSSE, stopSSE, loadConfig, syncSettingsSection, refreshConfig: syncSettingsSection, renderSettingsPanel, renderLiveAlerts, dismissNotice, dismissAllLive, openApprovalModal, closeApprovalModal, handleDeepLinkLease, handlePendingDeepLink, hydrateFromBootAuth, checkPendingRequestsNow, pollPendingRequests, syncApprovalPills, wireApprovalControls, reset, getStateSnapshot: () => ({ notices: notices.slice(), pendingRequests: pendingRequests.slice(), config }) };
+  const api = { startSSE, stopSSE, loadConfig, syncSettingsSection, refreshConfig: syncSettingsSection, renderSettingsPanel, renderLiveAlerts, noticeDedupeKey, dedupeNotices, dismissNotice, dismissAllLive, openApprovalModal, closeApprovalModal, handleDeepLinkLease, handlePendingDeepLink, hydrateFromBootAuth, checkPendingRequestsNow, pollPendingRequests, syncApprovalPills, wireApprovalControls, reset, getStateSnapshot: () => ({ notices: notices.slice(), pendingRequests: pendingRequests.slice(), config }) };
   const V9 = getV9(); V9.Notifications = api; root.AgyV9.Notifications = api; root.V9.Notifications = api;
   if (typeof document !== "undefined") { if (document.readyState === "loading") document.addEventListener?.("DOMContentLoaded", initDomBindings, { once: true }); else initDomBindings(); }
 })();

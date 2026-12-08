@@ -276,15 +276,14 @@
     const rev = pc.catalog_revision ?? sync?.effective_revision ?? sync?.bundled_revision ?? null;
     const dCount = Number(drift.drift_count || 0), dStat = String(drift.status || "").trim().toUpperCase();
     const bookTxt = ver ? `Price Book ${ver}${rev != null ? ` (rev ${rev})` : ""}` : (rev != null ? `Price Book rev ${rev}` : "Bundled Price Book");
-    const driftTxt = dStat === "DRIFT_DETECTED" ? `${dCount} catalog drift${dCount === 1 ? "" : "s"}` : (dStat === "OK" ? "0 drift" : "");
     const govTxt = b.configured === false ? "API key not configured" : (b.min_headroom_usd != null ? `Min headroom ${fmtUsd(b.min_headroom_usd)}` : `Governor ${pill.label}`);
-    const footTxt = [bookTxt, driftTxt, govTxt].filter(Boolean).join(" · ");
-    const btnVer = ver || (rev != null ? `rev ${rev}` : (dStat === "DRIFT_DETECTED" ? `${dCount} drift` : ""));
+    const footTxt = [bookTxt, govTxt].filter(Boolean).join(" · ");
+    const btnLabel = dStat === "DRIFT_DETECTED" && dCount > 0 ? `Price Book · ${dCount} drift` : (ver ? `Price Book (${ver})` : "Price Book");
     const syncPayload = sync || {
       effective_revision: rev || 1, upstream_revision: rev || 1, local_version: ver || undefined,
       diff: { revision_from: rev || 1, revision_to: rev || 1, updated_at: ver || "bundled", summary_lines: [footTxt] },
     };
-    return { btnLabel: btnVer ? `Price Book (${btnVer})` : "Price Book", footTxt, syncPayload };
+    return { btnLabel, footTxt, syncPayload };
   }
 
   function renderWindowCardHtml(label, m) {

@@ -32,7 +32,7 @@ def _extract_media_block(css_text: str, media_header: str) -> str:
 
 
 def test_v520_wave3_mobile_row2_spacing_css() -> None:
-    """Verify Wave 3 mobile Row 2 wrapping, shrinkable controls, period-text ellipsis, and <=500L/0-!important."""
+    """Verify Wave 3 mobile Row 2 wrapping, shrinkable controls, unclipped period text, and <=500L/0-!important."""
     css_path = V9_DIR / "v9_cockpit.css"
     css_text = css_path.read_text(encoding="utf-8")
     assert "!important" not in css_text
@@ -54,14 +54,18 @@ def test_v520_wave3_mobile_row2_spacing_css() -> None:
     )
     assert shrink_rule and "min-inline-size: 0" in shrink_rule.group(1)
 
+    trig_679 = re.search(r"#v9Row2Right \.va-tb-group \.v9-period-trigger\s*\{([^}]*max-inline-size:\s*none[^}]*)\}", m679)
+    assert trig_679, "Expected unclipped .v9-period-trigger with max-inline-size: none in @media (max-width: 679px)"
+
     trig_txt_679 = re.search(r"#v9Row2Right \.v9-period-trigger-txt\s*\{([^}]*)\}", m679)
     assert trig_txt_679
-    for prop in ("max-inline-size: 84px", "text-overflow: ellipsis"):
+    for prop in ("max-inline-size: none", "white-space: nowrap"):
         assert prop in trig_txt_679.group(1), f"Missing {prop} in 679px .v9-period-trigger-txt"
 
     m430 = _extract_media_block(css_text, "@media (max-width: 430px)")
-    trig_txt_430 = re.search(r"#v9Row2Right \.v9-period-trigger-txt\s*\{([^}]*)\}", m430)
-    assert trig_txt_430 and "max-inline-size: 78px" in trig_txt_430.group(1)
+    for block_name, block_css in (("@media (max-width: 679px)", m679), ("@media (max-width: 430px)", m430)):
+        for clipped in ("max-inline-size: 84px", "max-inline-size: 78px", "max-inline-size: 116px", "max-inline-size: 106px"):
+            assert clipped not in block_css, f"Unexpected clipped rule {clipped} in {block_name}"
 
 
 def test_v520_wave3_demo_project_slug_deeplink(tmp_path: Path) -> None:

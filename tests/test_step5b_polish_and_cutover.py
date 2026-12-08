@@ -442,7 +442,7 @@ console.log(JSON.stringify({{ demoPool: demoB.model_usage_vs_target[0].pool, tbo
     out = _run_node(tmp_path, "step5b_labels_notices.cjs", script)
     assert out["demoPool"] == "Partner" and "Partner 1x" not in out["tbodyHtml"]
     assert re.search(r'<td[^>]*data-col="calls"[^>]*>10<', out["tbodyHtml"])
-    assert re.search(r'<td[^>]*data-col="pool"[^>]*>.*?>Partner<', out["tbodyHtml"])
+    assert 'data-col="pool"' not in out["tbodyHtml"] and re.search(r'<td[^>]*data-col="cost"[^>]*>\$1\.00<', out["tbodyHtml"])
     assert "v9-spk-inline" in out["inlineBar"] and "v9-spk-inline" in out["tbodyHtml"]
     assert "HIGH · CONSERVE" in out["alertsHtml"] and "MODEL SUNSET" in out["alertsHtml"] and ">!" not in out["alertsHtml"]
     assert "Claude Sonnet 5.5" in out["alertsHtml"] and "Gemini 4 Hydrogen" in out["alertsHtml"]

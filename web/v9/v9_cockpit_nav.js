@@ -261,11 +261,6 @@
   }
 
   function syncRow1(projects, activeProj, pid, scoped, st) {
-    const homeBtn = getEl("v9HomeScopeBtn");
-    if (homeBtn) {
-      homeBtn.setAttribute("aria-pressed", String(!scoped));
-      homeBtn.classList?.toggle?.("is-active", !scoped);
-    }
     const pickerBtn = getEl("v9ProjectPickerBtn"), pickerDot = getEl("v9ProjectPickerDot");
     const pickerTxt = getEl("v9ProjectPickerText"), clearBtn = getEl("v9ClearProjectBtn");
     const psHit = st.bundle?.project_scope && (matchesProjKey(st.bundle.project_scope, pid) || matchesProjKey(st.bundle.project_scope, st.soloProject));
@@ -277,9 +272,9 @@
     }
     if (pickerDot) {
       pickerDot.classList?.toggle?.("hidden", !scoped);
-      if (scoped) pickerDot.style.background = typeof V9.getSeriesColor === "function" ? V9.getSeriesColor(activeProj?.color_slot ?? 0) : "var(--accent-primary)";
+      if (scoped) pickerDot.style.background = typeof V9.getProjectPoolColor === "function" ? V9.getProjectPoolColor(activeProj || { project_id: pid }) : "var(--v9-pool-gemini, #2563EB)";
     }
-    if (pickerTxt) pickerTxt.textContent = scoped ? projName : `Projects (${projects.length})`;
+    if (pickerTxt) pickerTxt.textContent = scoped ? projName : `All Projects (${projects.length})`;
     clearBtn?.classList?.toggle?.("hidden", !scoped);
     const poolMeta = scoped ? resolvePoolSummary(st.bundle, st.bootDoc) : null;
     ["v9PoolJumpBtn", "v9Row2PoolJumpBtn"].forEach((btnId) => {
@@ -461,7 +456,9 @@
 
   function bindEvents(actions) {
     if (actions && typeof actions === "object") activeActions = actions;
-    bindOnce(getEl("v9HomeScopeBtn"), () => selectProjectScope(""));
+    bindOnce(getEl("v9BrandLink"), (ev) => {
+      if (V9.state?.soloProject) { ev?.preventDefault?.(); selectProjectScope(""); }
+    });
     bindOnce(getEl("v9ProjectPickerBtn"), () => V9.ProjectsModal?.open?.());
     bindOnce(getEl("v9ClearProjectBtn"), () => selectProjectScope(""));
     bindOnce(getEl("v9PoolJumpBtn"), () => jumpToQuotaPacers());

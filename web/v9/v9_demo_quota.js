@@ -345,10 +345,23 @@
     return pcts;
   }
 
+  const isoMonday = (s) => { const m = /^(\d{4})-(\d{2})-(\d{2})/.exec(String(s || "")); if (!m) return String(s || "").slice(0, 10); const d = new Date(Date.UTC(+m[1], +m[2] - 1, +m[3])); d.setUTCDate(d.getUTCDate() - ((d.getUTCDay() + 6) % 7)); return d.toISOString().slice(0, 10); };
+  function rollupPoolSeries(dates, sh, gArr, pArr, aArr) {
+    const isH = sh === 1 || dates.some((d) => /\d{2}:\d{2}/.test(String(d || ""))), daySet = new Set(dates.map((d) => String(d || "").slice(0, 10)).filter(Boolean));
+    if (!isH || daySet.size < 4) return { res: isH ? "hourly" : (sh === 168 ? "weekly" : "daily"), sh: isH ? 1 : sh, dates, gArr, pArr, aArr };
+    const wk = daySet.size > 92, bkt = new Map();
+    dates.forEach((d, i) => {
+      const day = String(d || "").slice(0, 10); if (!day) return;
+      const k = wk ? isoMonday(day) : day, cur = bkt.get(k) || [0, 0, 0];
+      cur[0] += Number(gArr[i] || 0); cur[1] += Number(pArr[i] || 0); cur[2] += Number(aArr[i] || 0); bkt.set(k, cur);
+    });
+    const outD = Array.from(bkt.keys()).sort();
+    return { res: wk ? "weekly" : "daily", sh: wk ? 168 : 24, dates: outD, gArr: outD.map((k) => bkt.get(k)[0]), pArr: outD.map((k) => bkt.get(k)[1]), aArr: outD.map((k) => bkt.get(k)[2]) };
+  }
+
   function buildDailyCostByPool(bundle, opts) {
     const b = resolveBundle(bundle) || {}, ms = b.model_series || {}, dates = Array.isArray(ms.dates) ? ms.dates.slice() : (Array.isArray(b.velocity_series?.dates) ? b.velocity_series.dates.slice() : []);
-    const n = dates.length, sh = Number(ms.step_hours || (String(dates[0] || "").length > 10 ? 1 : 24));
-    const res = sh === 168 ? "weekly" : (sh === 1 ? "hourly" : "daily"), rows = Array.isArray(b.model_usage_vs_target) ? b.model_usage_vs_target : (Array.isArray(b.model_rate_card) ? b.model_rate_card : []);
+    const n = dates.length, sh = Number(ms.step_hours || (String(dates[0] || "").length > 10 ? 1 : 24)), rows = Array.isArray(b.model_usage_vs_target) ? b.model_usage_vs_target : (Array.isArray(b.model_rate_card) ? b.model_rate_card : []);
     const pm = new Map(); rows.forEach((r) => { if (r?.model_key) pm.set(String(r.model_key), isPartnerKey(r.model_key, r) ? "partner" : "google"); });
     const sumLayers = (map) => {
       const g = new Array(n).fill(0), p = new Array(n).fill(0);
@@ -376,9 +389,10 @@
       const vArr = Array.isArray(b.velocity_series?.values) ? b.velocity_series.values : [], vSum = vArr.reduce((a, x) => a + Math.max(0, Number(x || 0)), 0);
       aArr = wSum > 0 ? w.map((v) => apiTotal * (v / wSum)) : (vSum > 0 ? Array.from({ length: n }, (_, i) => apiTotal * (Math.max(0, Number(vArr[i] || 0)) / vSum)) : new Array(n).fill(apiTotal / n));
     } else aArr = new Array(n).fill(0);
-    const gOut = gArr.map(round4), pOut = pArr.map(round4), aOut = aArr.map(round4);
+    const rolled = rollupPoolSeries(dates, sh, gArr, pArr, aArr);
+    const gOut = rolled.gArr.map(round4), pOut = rolled.pArr.map(round4), aOut = rolled.aArr.map(round4);
     const gT = round2(gOut.reduce((a, x) => a + x, 0)), pT = round2(pOut.reduce((a, x) => a + x, 0)), aT = round2(aOut.reduce((a, x) => a + x, 0));
-    return { resolution: res, step_hours: sh, dates, keys: POOL_KEYS.slice(), labels: Object.assign({}, POOL_LABELS), layers: { google: gOut, partner: pOut, api: aOut }, totals: { google: gT, partner: pT, api: aT, all: round2(gT + pT + aT) } };
+    return { resolution: rolled.res, step_hours: rolled.sh, dates: rolled.dates, keys: POOL_KEYS.slice(), labels: Object.assign({}, POOL_LABELS), layers: { google: gOut, partner: pOut, api: aOut }, totals: { google: gT, partner: pT, api: aT, all: round2(gT + pT + aT) } };
   }
 
   function projSharesFromObj(p, fleetShares) {

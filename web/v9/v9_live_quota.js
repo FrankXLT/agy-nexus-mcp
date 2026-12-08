@@ -86,16 +86,15 @@
     const tone = (hasReset && (proj?.exhaustInLabel || (proj?.expPct != null && proj.expPct < 10))) || (curRem !== null && curRem < 10)
       ? "fault" : ((hasReset && proj?.expPct != null && proj.expPct < 25) || (curRem !== null && curRem < 25) ? "warn" : "nominal");
     let chipTxt = "Empty";
-    if (isStandby) chipTxt = "100% left · Standby";
+    if (isStandby) chipTxt = "Standby";
     else if (curRem !== null) {
-      const parts = [`${fmtRem(curRem)}% left`];
       if (hasReset) {
-        parts.push(resetShort);
-        const atReset = proj?.exhaustInLabel ? proj.exhaustInLabel : (proj?.expPct != null ? `${Math.round(proj.expPct)}% at reset` : "");
-        if (atReset) parts.push(atReset);
+        const atReset = proj?.exhaustInLabel ? proj.exhaustInLabel : (proj?.expPct != null ? `Est ${Math.round(proj.expPct)}% at reset` : "");
+        chipTxt = [atReset, proj?.metricValueFmt].filter(Boolean).join(" · ") || "Active";
+      } else {
+        const isCold = activeMods.length > 0 && activeMods.every((m) => m.state === "COLD_START");
+        chipTxt = isCold && !(proj?.currentMetricValue > 0) ? "Cold start" : (proj?.metricValueFmt || "Active");
       }
-      if (proj?.metricValueFmt) parts.push(proj.metricValueFmt);
-      chipTxt = parts.join(" · ");
     } else if (proj?.states?.hasActiveData) chipTxt = proj?.metricValueFmt ? `-- · ${proj.metricValueFmt}` : "--";
     const tipParts = [`${title} synced to ${proj?.metricLabel || "Steps"}`];
     if (resetShort) tipParts.push(`Resets in ${resetShort}${resetClock ? ` (${resetClock})` : ""}`);

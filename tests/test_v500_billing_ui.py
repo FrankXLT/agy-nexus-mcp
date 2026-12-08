@@ -135,7 +135,8 @@ def test_v500_billing_ui_budgets_css_and_mobile_columns() -> None:
 
     bill_css = (V9_DIR / "v9_billing_client.css").read_text(encoding="utf-8")
     assert ".v9-billing-kpis" not in an_css
-    assert ".v9-billing-status-bar" in an_css
+    assert ".v9-billing-status-bar" not in an_css
+    assert ".v9-plan-compare-details" in an_css
     assert re.search(r"#v9BillingKpiGrid\s*\{[^}]*grid-template-columns:\s*repeat\(4,\s*minmax\(0,\s*1fr\)\)", bill_css)
     assert re.search(r"@media\s*\(max-width:\s*1099px\)[\s\S]*#v9BillingKpiGrid\s*\{\s*grid-template-columns:\s*repeat\(2,\s*minmax\(0,\s*1fr\)\)", bill_css)
     assert re.search(r"@media\s*\(max-width:\s*639px\)[\s\S]*#v9BillingKpiGrid\s*\{\s*grid-template-columns:\s*minmax\(0,\s*1fr\)", bill_css)
@@ -246,30 +247,27 @@ console.log(JSON.stringify({{ kpiHtml, clientHtml, titleHtml, html, sub, foot, c
     assert kpi_html.count("v9-billing-usd-badge") == 0
     assert not any(sym in kpi_html for sym in ("€", "£", "¥", "₹", "EUR", "GBP", "JPY"))
 
-    # #v9BillingBody uses compact .v9-billing-status-bar (no duplicate .v9-billing-kpi / .v9-billing-kpis nested sub-cards)
+    # #v9BillingBody omits retired .v9-billing-status-bar / .v9-billing-mult-pill & drift (drift moved to Price Book button)
     assert "v9-billing-kpi" not in html and "v9-billing-kpis" not in html
-    assert "v9-billing-status-bar" in html
+    assert "v9-billing-status-bar" not in html and ".v9-billing-status-bar" not in html and "v9-billing-mult-pill" not in html
     for dropped in ("Local Calibrator", "Standard Rate Value", "Token Billing Split", "Tokens / Std $", "Clean Seam Avg", "Est. API Retail"):
         assert dropped not in html and dropped not in kpi_html
     assert out["titleHtml"].count("v9-billing-usd-badge") == 1
     assert ">USD<" in out["titleHtml"]
     assert html.count("v9-billing-usd-badge") == 0
     assert not any(sym in html for sym in ("€", "£", "¥", "₹", "EUR", "GBP", "JPY"))
+    assert out["sub"] == "" and out["subUnavail"] == "" and out["footUnavail"] == ""
 
-    # Subscription Break-Even .v9-billing-status-bar matches #v9BillingKpiGrid ($312.25 - $187.74 = +$124.51, +40%)
-    status_bar = html.split('<div class="va-table-wrap', 1)[0]
-    assert 'data-mult-ok="true"' in status_bar
-    assert "+40%" in status_bar and "+$124.51" in status_bar
-    assert "$187.74" in status_bar and "$312.25" in status_bar
-
-    # V9.fmtClock timestamp on Drift badge
-    assert "2026-12-05T01:45:00Z" in out["clockCalls"]
-    assert "0 drift (01:45)" in out["sub"]
-    assert "1 drift (02:15)" in out["subUnavail"]
-    assert "02:15 check: " in out["footUnavail"]
+    # Collapsed <details class="v9-plan-compare-details"> (no open attr by default) splits active vs compare tables
+    details_m = re.search(r'<details\s+class="v9-plan-compare-details"([^>]*)>', html)
+    assert details_m and "open" not in details_m.group(1)
+    assert "<summary>Compare other plans (3)</summary>" in html
+    active_html, compare_html = html.split('<details class="v9-plan-compare-details"', 1)
+    assert 'data-v9-table="billing_tiers"' in active_html
+    assert 'data-v9-table="billing_tiers_compare"' in compare_html
 
     # 5-column additive tier table headers with responsive desktop/mobile spans
-    ths_html = re.findall(r"<th[^>]*>([\s\S]*?)</th>", html)
+    ths_html = re.findall(r"<th[^>]*>([\s\S]*?)</th>", active_html)
     assert len(ths_html) == 5
     desktop_ths = [re.sub(r'<span class="v9-show-(?:narrow|sm)">[\s\S]*?</span>', "", h) for h in ths_html]
     assert [re.sub(r"<[^>]+>", "", h).strip() for h in desktop_ths[:4]] == ["Tier &amp; Quota Load", "Plan", "+ Credits", "+ API"]
@@ -282,25 +280,30 @@ console.log(JSON.stringify({{ kpiHtml, clientHtml, titleHtml, html, sub, foot, c
         "Grand Total per Month",
     ]
     assert re.findall(r'<span class="v9-show-narrow">([^<]+)</span>', "".join(ths_html)) == ["Tier", "+Cr", "+API", "Total"]
-    assert html.count("<col class=") == 5
+    assert active_html.count("<col class=") == 5
+    assert len(re.findall(r"<th[^>]*>([\s\S]*?)</th>", compare_html)) == 5
+    assert compare_html.count("<col class=") == 5
 
-    # Active tier row: data-current="true", Current pill, NO ~ prefix
-    rows = re.findall(r"<tr\b([^>]*)>([\s\S]*?)</tr>", html)
-    body_rows = [r for r in rows if "<td" in r[1]]
-    assert len(body_rows) == 4
-    cur_rows = [r for r in body_rows if 'data-current="true"' in r[0]]
-    est_rows = [r for r in body_rows if 'data-current="false"' in r[0]]
-    assert len(cur_rows) == 1 and len(est_rows) == 3
+    # Active tier table: 1 active row with data-current="true", Current pill, 5 columns, NO ~ prefix
+    active_rows = [r for r in re.findall(r"<tr\b([^>]*)>([\s\S]*?)</tr>", active_html) if "<td" in r[1]]
+    assert len(active_rows) == 1
+    cur_rows = [r for r in active_rows if 'data-current="true"' in r[0]]
+    assert len(cur_rows) == 1
 
     cur_attrs, cur_cells = cur_rows[0]
     assert 'data-tier-id="google_ai_ultra_20x"' in cur_attrs
     assert '<span class="v9-tier-cur-pill">Current</span>' in cur_cells
     assert "~" not in cur_cells
     assert "50% load" in cur_cells
+    assert len(re.findall(r"<td[^>]*>([\s\S]*?)</td>", cur_cells)) == 5
     for exact_val in ("$149.99", "$25.50", "$12.25", "$187.74"):
         assert exact_val in cur_cells
 
-    # Non-active tiers: quota_load_pct + exact Plan + ~ prefix on non-zero Credits, API, Grand Total
+    # Compare table: 3 data-current="false" rows with quota_load_pct + exact Plan + ~ prefix on non-zero Credits, API, Grand Total
+    compare_rows = [r for r in re.findall(r"<tr\b([^>]*)>([\s\S]*?)</tr>", compare_html) if "<td" in r[1]]
+    assert len(compare_rows) == 3
+    est_rows = [r for r in compare_rows if 'data-current="false"' in r[0]]
+    assert len(est_rows) == 3
     est_joined = "\n".join(c for _, c in est_rows)
     for load_lbl in ("200% load", "1000% load", "5000% load"):
         assert load_lbl in est_joined
@@ -315,12 +318,13 @@ console.log(JSON.stringify({{ kpiHtml, clientHtml, titleHtml, html, sub, foot, c
     assert "~$0.00" not in out["zeroEstCents"] and ">$0.00<" in out["zeroEstCents"]
 
     # QTD (months_factor=3.0) table renders monthly-normalized columns ($199.99, ~$110, ~$209.99), not 3-mo totals
-    qtd_table = out["htmlQtd"].split("<table", 1)[1]
-    assert "$599.97" not in qtd_table and "$330" not in qtd_table
-    assert "$199.99" in qtd_table and "~$110" in qtd_table and "~$209.99" in qtd_table
+    qtd_active, qtd_compare = out["htmlQtd"].split('<details class="v9-plan-compare-details"', 1)
+    assert "$599.97" not in out["htmlQtd"] and "$330" not in out["htmlQtd"]
+    assert "$199.99" in qtd_active and "~$110" in qtd_compare and "~$209.99" in qtd_compare
 
-    # Unavailable spillover renders Quota N/A and — on non-active tiers without ~
-    unavail_rows = [r for r in re.findall(r"<tr\b([^>]*)>([\s\S]*?)</tr>", out["htmlUnavail"]) if "<td" in r[1]]
+    # Unavailable spillover renders Quota N/A and — on non-active tiers inside compare table without ~
+    unavail_compare = out["htmlUnavail"].split('<details class="v9-plan-compare-details"', 1)[1]
+    unavail_rows = [r for r in re.findall(r"<tr\b([^>]*)>([\s\S]*?)</tr>", unavail_compare) if "<td" in r[1]]
     unavail_est = [r for r in unavail_rows if 'data-current="false"' in r[0]]
     assert len(unavail_est) == 3
     for _attrs, cells in unavail_est:
@@ -359,11 +363,13 @@ V9.state.bundle = bundle;
 // 1. Initial render from backend ($199.99 plan + $0 cr + $10 api = $209.99; <1.0x vs $160 API-only)
 V9.Billing.renderBillingCard(bundle);
 const initialHtml = billBody.innerHTML;
+const initialBreakEven = V9.BillingMath.computeBillingModel(bundle).isBreakEvenOrBetter;
 
 // 2. Live Settings override via event without backend reload -> $120 plan + $25 cr + $10 api = $155 (>=1.0x!)
 activeOvr = {{ creditsPurchasedUsd: 25, effectivePlanCostUsd: 120 }};
 ctx.dispatchEvent(new ctx.CustomEvent("v9-billing-overrides-changed"));
 const overriddenHtml = billBody.innerHTML;
+const overriddenBreakEven = V9.BillingMath.computeBillingModel(bundle).isBreakEvenOrBetter;
 
 // 3. Explicit 0.0 promo plan override + usdStyle='cents' & 'compact'
 activeOvr = {{ creditsPurchasedUsd: 15, effectivePlanCostUsd: 0, usdStyle: "cents" }};
@@ -383,6 +389,7 @@ const rowsAfter = billBody.querySelectorAll("tr.v9-billing-inactive-row").map((r
 
 console.log(JSON.stringify({{
   fmtCalls, initialHtml, overriddenHtml, zeroPlanCentsHtml,
+  initialBreakEven, overriddenBreakEven,
   compactZero, centsZero, fallbackUsd, rowsBefore, rowsAfter,
   toggleTextAfter: toggleBtn.textContent,
 }}));
@@ -390,8 +397,8 @@ console.log(JSON.stringify({{
     out = _run_node_v9(tmp_path, "v500_overrides.cjs", ["v9_state.js", "v9_billing_math.js", "v9_billing.js"], body)
 
     assert out["fmtCalls"] > 0
-    assert "$209.99" in out["initialHtml"] and 'data-mult-ok="false"' in out["initialHtml"]
-    assert "$155" in out["overriddenHtml"] and "$25.00" in out["overriddenHtml"] and 'data-mult-ok="true"' in out["overriddenHtml"]
+    assert "$209.99" in out["initialHtml"] and out["initialBreakEven"] is False
+    assert "$155" in out["overriddenHtml"] and "$25.00" in out["overriddenHtml"] and out["overriddenBreakEven"] is True
     assert "$209.99" not in out["overriddenHtml"]
 
     # Explicit $0.00 promo plan honored in both Your Actual Spend and CURRENT row

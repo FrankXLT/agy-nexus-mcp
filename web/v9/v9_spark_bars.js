@@ -81,10 +81,11 @@
     const ms = modelSeries || {}, stepH = ms.step_hours || 1, dates = ms.dates || [], lMap = layerMapFor(ms, metric);
     const raw = (rows || []).map((m, origIdx) => {
       const mk = m.model_key || m.key || "";
-      const val = metric === "cost" ? fin(m.est_cost_usd, 0) : (metric === "tokens" ? sumLayer(ms.token_layers, mk, m.est_tokens) : fin(m.actual_calls, 0));
+      const costUsd = fin(m.est_cost_usd ?? m.cost_usd ?? (m.cost_usd_micros != null ? Number(m.cost_usd_micros) / 1e6 : sumLayer(ms.cost_layers, mk, 0)), 0);
+      const val = metric === "cost" ? costUsd : (metric === "tokens" ? sumLayer(ms.token_layers, mk, m.est_tokens) : fin(m.actual_calls, 0));
       let l24 = m[`last_24h_${metricFld(metric)}`];
       if (l24 == null && m.has_last_24h !== false && lMap && lMap[mk]) l24 = trailing24hFromSeries(lMap[mk], dates, stepH);
-      return { m, origIdx, val, l24: m.has_last_24h === false ? null : (l24 != null ? fin(l24, 0) : null) };
+      return { m, origIdx, val, costUsd, l24: m.has_last_24h === false ? null : (l24 != null ? fin(l24, 0) : null) };
     });
     const totVal = raw.reduce((s, r) => s + r.val, 0), totL24 = raw.reduce((s, r) => s + (r.l24 != null ? r.l24 : 0), 0);
     return raw.map((r) => {
@@ -92,7 +93,7 @@
       const actualPct = totVal > 0 ? (metric === "steps" && r.m.actual_pct != null ? fin(r.m.actual_pct, 0) : (r.val / totVal) * 100) : fin(pre, 0);
       const targetPct = fin(r.m.target_pct, 0);
       const last24hPct = (r.m.has_last_24h !== false && totL24 > 0 && r.l24 != null) ? (r.l24 / totL24) * 100 : null;
-      return { m: r.m, origIdx: r.origIdx, val: r.val, tok: sumLayer(ms.token_layers, r.m.model_key || r.m.key, r.m.est_tokens), actualPct, targetPct, deltaPct: Number((actualPct - targetPct).toFixed(1)), last24hPct };
+      return { m: r.m, origIdx: r.origIdx, val: r.val, tok: sumLayer(ms.token_layers, r.m.model_key || r.m.key, r.m.est_tokens), costUsd: r.costUsd, actualPct, targetPct, deltaPct: Number((actualPct - targetPct).toFixed(1)), last24hPct };
     });
   }
 

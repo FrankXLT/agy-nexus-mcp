@@ -317,7 +317,8 @@ console.log(JSON.stringify({
 }));
 """)
     assert out["hasResolveCalibrator"] is False
-    assert "v9-billing-status-bar" in out["billHtml"] and "v9-billing-mult-pill" in out["billHtml"] and "Net Savings:" in out["billHtml"]
+    assert "v9-billing-table" in out["billHtml"] and "v9-tier-cur-pill" in out["billHtml"] and "Google AI Ultra (20x)" in out["billHtml"]
+    assert "v9-billing-status-bar" not in out["billHtml"] and "Net Savings:" not in out["billHtml"]
     assert "Net Savings vs API" in out["billKpiHtml"] and "Your Actual Spend" in out["billKpiHtml"]
     assert "Local Calibrator" not in out["billHtml"] and "clean sess left" not in out["billHtml"]
 
@@ -381,11 +382,11 @@ console.log(JSON.stringify({
     assert out["ovDark"] == {"bw": 1, "bc": "#0F1624", "ebw": 1, "ebc": "#0F1624"}
 
     headers = re.findall(r'<span class="v9-th-lbl">(.*?)</span>', out["theadHtml"])
-    assert headers == ["Model", "QTD Share", "Calls", "Errors", "Tokens", "Guide / Delta", "Pool"]
+    assert headers == ["Model", "QTD Share", "Calls", "Tokens", "Est $"]
     assert "· 0–50%" in out["theadHtml"]
     dep_row = re.search(r'<tr[^>]*data-deprecated-summary="1"[^>]*>(.*?)</tr>', out["tbodyHtml"], re.S)
     assert dep_row is not None and "colspan" not in dep_row.group(1)
-    assert len(re.findall(r"<td\b", dep_row.group(1))) == 7
+    assert len(re.findall(r"<td\b", dep_row.group(1))) == 5
     assert "QTD share" in out["legendHtml"]
     assert 'title="QTD: 40.0%' in out["caliperHtml"] and "Window:" not in out["caliperHtml"]
 
@@ -476,6 +477,7 @@ console.log(JSON.stringify({
     assert out["stInactive10"] == "OK" and out["stActive22"] == "LOW LEFT" and out["stActive19"] == "NEAR LIMIT"
 
     ct, cm = out["cadToday"], out["cadMulti"]
+    assert ct["foot"] == ""
     assert "1 active day" in ct["sub"] and "1 active days" not in ct["sub"] and "+ Last 24h" not in ct["sub"]
     assert ct["sNames"] == ["Active Avg"] and ct["lNames"] == ["Active Avg"] and ct["seriesTypes"] == ["line"]
     assert "+ Last 24h" in cm["sub"] and cm["sNames"] == ["Min–Max Range", "Active Avg", "Last 24h"]

@@ -130,7 +130,7 @@ const ctx = {
 ctx.window = ctx.globalThis = ctx;
 const seed = (tag, id, parent, attrs) => { const n = mkEl(tag, id); Object.entries(attrs || {}).forEach(([k, v]) => n.setAttribute(k, v)); (parent || body).appendChild(n); return n; };
 const topbar = seed("header", "v9Topbar");
-["v9HomeScopeBtn", "v9ProjectPickerBtn", "v9ClearProjectBtn", "v9PoolJumpBtn", "v9LaunchCardBtn"].forEach((id) => seed("button", id, topbar));
+["v9ProjectPickerBtn", "v9ClearProjectBtn", "v9PoolJumpBtn", "v9LaunchCardBtn"].forEach((id) => seed("button", id, topbar));
 seed("span", "v9ProjectPickerDot", elems.v9ProjectPickerBtn); seed("span", "v9ProjectPickerText", elems.v9ProjectPickerBtn);
 const row2 = seed("nav", "v9Row2Bar"), tabs = seed("div", "v9CockpitTabs", row2), mob = seed("nav", "v9MobileBottomNav");
 ["analytics", "billing", "handoffs", "relays", "docs"].forEach((k) => {
@@ -272,8 +272,8 @@ def test_v520_cockpit_dom_hierarchy_contracts() -> None:
     assert "block-size: 46px" in cockpit_css and "block-size: 38px" in cockpit_css
 
     topbar_ids = _descendant_ids(_find_by_id(tree, "v9Topbar"))
-    assert {"v9HomeScopeBtn", "v9ProjectPickerBtn", "v9ClearProjectBtn", "v9PoolJumpBtn", "v9LaunchCardBtn", "v9NoticeBtn", "v9AboutBtn", "v9SettingsBtn", "v9LockBtn"} <= topbar_ids
-    for forbidden_id in ("v9PeriodPickerBtn", "v9MetricGroup", "v9AnalyticsSessionSelect", "v9DocsSessionSelect"):
+    assert {"v9ProjectPickerBtn", "v9ClearProjectBtn", "v9PoolJumpBtn", "v9LaunchCardBtn", "v9NoticeBtn", "v9AboutBtn", "v9SettingsBtn", "v9LockBtn"} <= topbar_ids
+    for forbidden_id in ("v9HomeScopeBtn", "v9CrumbSep", "v9PeriodPickerBtn", "v9MetricGroup", "v9AnalyticsSessionSelect", "v9DocsSessionSelect"):
         assert forbidden_id not in topbar_ids
 
     row2 = _find_by_id(tree, "v9Row2Bar")
@@ -287,6 +287,8 @@ def test_v520_cockpit_dom_hierarchy_contracts() -> None:
     analytics_view = _find_by_id(tree, "v9AnalyticsView")
     assert {"v9LiveQuotaCard", "v9ScopedPacerBar", "v9WireCard", "v9ErrorsCard", "v9HealthDrawer"} <= _descendant_ids(analytics_view)
     assert "v9AnalyticsSessionSelect" in _descendant_ids(_find_by_id(analytics_view, "v9ProjSessionCtrl"))
+    model_ths = [n for n in _walk_nodes(_find_by_id(analytics_view, "v9ModelTableHead")) if n["tag"] == "th"]
+    assert len(model_ths) == 5 and [n["attrs"].get("data-col") for n in model_ths] == ["model", "share", "calls", "tokens", "cost"]
 
     billing_view = _find_by_id(tree, "v9BillingView")
     assert {"v9BillingKpiGrid", "v9BillingSecondaryPair", "v9ClientBillingHost"} <= _descendant_ids(billing_view)

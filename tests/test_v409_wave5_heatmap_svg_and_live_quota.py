@@ -388,7 +388,7 @@ assert.ok(!liveQuotaCard.innerHTML.includes("v9-qr-prog") && liveQuotaCard.inner
 assert.ok(liveQuotaCard.innerHTML.includes("5-Hour Pacer") && liveQuotaCard.innerHTML.includes("7-Day Pacer"));
 assert.ok(liveQuotaCard.innerHTML.includes("Google Pool") && liveQuotaCard.innerHTML.includes("85% ·"));
 assert.ok(liveQuotaCard.innerHTML.includes("Partner Pool") && liveQuotaCard.innerHTML.includes(">100%<") && !liveQuotaCard.innerHTML.includes("Standby"));
-assert.ok(/data-col="calls"[^>]*>100</.test(modelTbody.innerHTML) && /data-col="pool"[^>]*>(?:<[^>]+>)*Partner</.test(modelTbody.innerHTML) && !modelTbody.innerHTML.includes("Partner 1x"));
+assert.ok(/data-col="calls"[^>]*>100</.test(modelTbody.innerHTML) && /data-col="cost"[^>]*>\\$10\\.00</.test(modelTbody.innerHTML) && !modelTbody.innerHTML.includes('data-col="pool"') && !modelTbody.innerHTML.includes("Partner 1x"));
 const bStandby = JSON.parse(JSON.stringify(bundleCoolAndWarm)); bStandby.quota_and_pools.pools.claude.bucket_weekly.has_active_reset = false;
 bStandby.pool_split_recent.live = false;
 AN.renderKpiCards(bStandby);

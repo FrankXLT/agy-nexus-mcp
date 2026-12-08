@@ -9,6 +9,7 @@ from typing import Any
 from agy_nexus.git_remote import count_project_captures_fast, read_project_git_remote, read_relay_cockpit_signals
 from agy_nexus.hygiene import is_sensitive_filename, resolve_source_repo_root
 from agy_nexus.media_discovery import format_relative_age, parse_iso_epoch
+from agy_nexus.model_pricing import classify_model_key, get_model_specs_map
 from agy_nexus.stats_series import _sum_slots, _sum_slots_usd, resolve_canonical_project, resolve_root_conversation
 from agy_nexus.telemetry_scanner import normalize_workspace_name, to_1h_slot
 
@@ -38,17 +39,13 @@ def _project_signal_keys(pid: str, pslug: str, pname: str, eff_ws: list[str]) ->
 def _pick_working_on_now(entry: dict[str, Any], working_map: dict[str, str], pid: str, pslug: str, pname: str, eff_ws: list[str]) -> str:
     """Resolve working_on_now from relay status board or latest non-retired session."""
     for key in _project_signal_keys(pid, pslug, pname, eff_ws):
-        if val := str(working_map.get(key) or "").strip():
-            return val[:240]
+        if val := str(working_map.get(key) or "").strip(): return val[:240]
     sessions = [s for s in (entry.get("sessions") or ()) if isinstance(s, dict) and not s.get("is_retired") and str(s.get("status") or "").upper() != "RETIRED"]
-    if not sessions:
-        return ""
+    if not sessions: return ""
     top = max(sessions, key=lambda s: (bool(s.get("is_running")), float(s.get("last_updated_ts") or 0.0), int(s.get("step_count") or 0)))
     title, preview = str(top.get("title") or "").strip(), str(top.get("task_preview") or "").strip()
-    if preview.lower() == "no active task checklist":
-        preview = ""
-    if title and title.lower() != "untitled conversation" and not (preview and title == str(top.get("conversation_id") or "")[:8]):
-        return title[:240]
+    if preview.lower() == "no active task checklist": preview = ""
+    if title and title.lower() != "untitled conversation" and not (preview and title == str(top.get("conversation_id") or "")[:8]): return title[:240]
     return (preview or title)[:240]
 
 
@@ -59,12 +56,8 @@ def enrich_cockpit_project_entry(
     """Attach cockpit metadata (handoff totals, relay signals, capture count, working_on_now, git remote)."""
     pid, pname = str(entry.get("project_id") or ""), str(entry.get("project_name") or entry.get("project_id") or "")
     eff_ws = [str(w) for w in (ws_paths if ws_paths is not None else (entry.get("workspaces") or ())) if w]
-    if (wp := str(entry.get("workspace_path") or "").strip()) and wp not in eff_ws:
-        eff_ws.append(wp)
-    raw_slug = str(entry.get("slug") or "").strip() or (
-        (Path(eff_ws[0]).parent.name if "/worktrees/" in eff_ws[0] else Path(eff_ws[0]).name)
-        if eff_ws else re.sub(r"[^a-z0-9_-]+", "-", pid.lower()).strip("-")
-    )
+    if (wp := str(entry.get("workspace_path") or "").strip()) and wp not in eff_ws: eff_ws.append(wp)
+    raw_slug = str(entry.get("slug") or "").strip() or ((Path(eff_ws[0]).parent.name if "/worktrees/" in eff_ws[0] else Path(eff_ws[0]).name) if eff_ws else re.sub(r"[^a-z0-9_-]+", "-", pid.lower()).strip("-"))
     pslug = re.sub(r"[^a-zA-Z0-9_-]+", "-", raw_slug).strip("-")[:64] if raw_slug else ""
     signals = relay_signals if relay_signals is not None else read_relay_cockpit_signals(bg_dir=bg_dir)
     unread_map, working_map = signals.get("unread_by_project") or {}, signals.get("working_by_project") or {}
@@ -121,18 +114,11 @@ def build_fleet_project_index(
     proj_steps: dict[str, int] = {}; proj_retail: dict[str, int] = {}; proj_meta: dict[str, dict[str, Any]] = {}
     proj_sessions: dict[str, list[dict[str, Any]]] = {}; proj_seen_cids: dict[str, set[str]] = {}
     for tp in tree_bundle.get("projects") or []:
-        pid = str(tp.get("project_id") or "")
-        if not pid:
-            continue
+        if not (pid := str(tp.get("project_id") or "")): continue
         ws_list = list(dict.fromkeys([str(w) for w in (tp.get("workspaces") or ()) if w] + [str(w) for w in ((projects_map.get(pid) or {}).get("workspace_paths") or ()) if w]))
         proj_sessions[pid] = list(tp.get("sessions") or [])
         proj_seen_cids[pid] = {str(s.get("conversation_id") or "") for s in proj_sessions[pid] if s.get("conversation_id")}
-        proj_meta[pid] = {
-            "project_id": pid, "project_name": str(tp.get("project_name") or pid), "workspace_path": str(ws_list[0] if ws_list else ""),
-            "workspaces": ws_list, "staged_count": int(tp.get("staged_count") or 0), "in_work_handoff_count": int(tp.get("in_work_handoff_count") or 0),
-            "completed_count": int(tp.get("completed_count") or 0), "staged_handoffs": list(tp.get("staged_handoffs") or []),
-            "running_count": int(tp.get("running_count") or 0),
-        }
+        proj_meta[pid] = {"project_id": pid, "project_name": str(tp.get("project_name") or pid), "workspace_path": str(ws_list[0] if ws_list else ""), "workspaces": ws_list, "staged_count": int(tp.get("staged_count") or 0), "in_work_handoff_count": int(tp.get("in_work_handoff_count") or 0), "completed_count": int(tp.get("completed_count") or 0), "staged_handoffs": list(tp.get("staged_handoffs") or []), "running_count": int(tp.get("running_count") or 0)}
 
     for cid, cdata in conv_cache.items():
         _, pid, pname, wpath = resolve_session_project_identity(cid, db_convs, live_sess_map, projects_map)
@@ -211,16 +197,8 @@ def filter_project_conversations(
     live_sess_map: dict[str, dict[str, Any]], projects_map: dict[str, dict[str, Any]], target_pid: str,
 ) -> tuple[dict[str, dict[str, Any]], dict[str, dict[str, Any]]]:
     """Filter conv_cache and db_convs strictly to main chats and subagents belonging to target_pid."""
-    f_cache: dict[str, dict[str, Any]] = {}
-    f_db: dict[str, dict[str, Any]] = {}
-    for cid, cdata in conv_cache.items():
-        _, pid, _, _ = resolve_session_project_identity(cid, db_convs, live_sess_map, projects_map)
-        if pid == target_pid:
-            f_cache[cid] = cdata
-    for cid, meta in db_convs.items():
-        _, pid, _, _ = resolve_session_project_identity(cid, db_convs, live_sess_map, projects_map)
-        if pid == target_pid:
-            f_db[cid] = meta
+    f_cache = {cid: cdata for cid, cdata in conv_cache.items() if resolve_session_project_identity(cid, db_convs, live_sess_map, projects_map)[1] == target_pid}
+    f_db = {cid: meta for cid, meta in db_convs.items() if resolve_session_project_identity(cid, db_convs, live_sess_map, projects_map)[1] == target_pid}
     return f_cache, f_db
 
 
@@ -228,10 +206,8 @@ def _copy_health_payload(payload: dict[str, Any]) -> dict[str, Any]:
     """Return a shallow-safe copy of a code_health payload so callers cannot mutate cached entries."""
     out = dict(payload)
     for k in ("modules", "watchlist_and_exceptions"):
-        if isinstance(payload.get(k), list):
-            out[k] = [dict(m) if isinstance(m, dict) else m for m in payload[k]]
-    if isinstance(payload.get("syntax_errors"), dict):
-        out["syntax_errors"] = dict(payload["syntax_errors"])
+        if isinstance(payload.get(k), list): out[k] = [dict(m) if isinstance(m, dict) else m for m in payload[k]]
+    if isinstance(payload.get("syntax_errors"), dict): out["syntax_errors"] = dict(payload["syntax_errors"])
     return out
 
 
@@ -336,13 +312,33 @@ def scan_project_code_health(workspace_path: str, *, force_refresh: bool = False
     return payload
 
 
+def _resolve_session_model_pool(s: dict[str, Any], specs: dict[str, dict[str, Any]]) -> tuple[str, str]:
+    """Resolve a session's dominant canonical model_key and pool ('google' | 'partner' | 'api')."""
+    raw_mk = str(s.get("dominant_model_key") or s.get("model_key") or "").strip()
+    if not raw_mk:
+        best_k, best_w = "", 0.0
+        for mm in (s.get("model_cost_micros"), s.get("model_splits")):
+            if not isinstance(mm, dict) or not mm: continue
+            for k, v in mm.items():
+                rv = (v.get("cost_micros") or v.get("est_cost_usd") or v.get("tokens") or v.get("steps")) if isinstance(v, dict) else v
+                if (w := 0.0 if isinstance(rv, bool) else float(rv or 0.0)) > best_w: best_k, best_w = str(k), w
+            if best_w > 0.0: break
+        raw_mk = best_k
+    mk = classify_model_key(raw_mk) if raw_mk else "hydrogen"
+    row_pk = str(s.get("dominant_pool") or s.get("pool_key") or "").strip().lower()
+    spec_pk = str((specs.get(mk) or {}).get("pool_key") or "").strip().lower()
+    if s.get("is_direct_api") or float(s.get("direct_api_usd") or 0.0) > 0.0 or int(s.get("direct_api_micros") or 0) > 0 or row_pk in ("api", "gpt_oss", "direct_api") or spec_pk in ("api", "gpt_oss", "direct_api"):
+        return mk, "api"
+    return mk, ("google" if (row_pk or spec_pk or "google") == "google" else "partner")
+
+
 def build_project_sessions_series(
     pb: dict[str, Any] | None, labels: list[str], groups: list[list[str]], step_h: int, res_lbl: str,
     s1_sess_steps: dict[str, dict[str, int]], s1_sess_toks: dict[str, dict[str, int]],
     s1_sess_cost: dict[str, dict[str, int]] | None = None,
 ) -> dict[str, Any]:
     """Assemble Project Sessions (Daily) stacked bar layers (steps, tokens, USD) and Session Roster rows."""
-    sessions_raw = list((pb or {}).get("sessions") or [])
+    sessions_raw, specs = list((pb or {}).get("sessions") or []), get_model_specs_map()
     proj_win_steps = max(1, sum(int(s.get("window_steps") or 0) for s in sessions_raw))
     sessions_raw.sort(key=lambda s: (-int(s.get("window_steps") or 0), not bool(s.get("is_running")), -float(s.get("last_updated_ts") or 0.0), -int(s.get("step_count") or 0)))
 
@@ -369,29 +365,32 @@ def build_project_sessions_series(
         labels_map["__other_sessions__"], colors_map["__other_sessions__"] = f"Other ({len(ovf_sess)} sessions)", 11
 
     roster: list[dict[str, Any]] = []
+    session_pools: dict[str, str] = {}
     for s in sessions_raw:
         cid = str(s.get("conversation_id") or "")
         w_st, w_cm = int(s.get("window_steps") or 0), int(s.get("window_cost_micros") or 0)
         last_iso = str(s.get("last_updated") or "")
         last_ts = float(s.get("last_updated_ts") or 0.0) or parse_iso_epoch(last_iso)
         rel_age = str(s.get("relative_age") or "") or (format_relative_age(last_iso, last_ts) if last_ts > 0 else "recent")
+        dom_mk, dom_pool = _resolve_session_model_pool(s, specs)
+        if cid: session_pools[cid] = dom_pool
         roster.append({
             "conversation_id": cid, "short_id": cid[:8], "title": str(s.get("title") or cid[:8]),
             "status": str(s.get("status") or "IDLE"), "is_running": bool(s.get("is_running")), "is_pinned": bool(s.get("is_pinned")),
             "is_retired": bool(s.get("is_retired") or str(s.get("status") or "").upper() == "RETIRED"),
-            "share_pct": round((w_st / proj_win_steps) * 100.0, 1) if w_st > 0 else 0.0,
-            "window_steps": w_st, "window_tokens": int(s.get("window_tokens") or 0),
-            "window_cost_micros": w_cm, "window_cost_usd": round(w_cm / 1_000_000.0, 4),
+            "share_pct": round((w_st / proj_win_steps) * 100.0, 1) if w_st > 0 else 0.0, "window_steps": w_st,
+            "window_tokens": int(s.get("window_tokens") or 0), "window_cost_micros": w_cm, "window_cost_usd": round(w_cm / 1_000_000.0, 4),
             "step_count": int(s.get("step_count") or 0), "subagent_runs": int(s.get("subagent_runs") or 0),
-            "has_last_24h": bool(s.get("has_last_24h")), "last_24h_steps": s.get("last_24h_steps"),
-            "last_24h_tokens": s.get("last_24h_tokens"), "last_24h_cost_usd": s.get("last_24h_cost_usd"),
-            "last_updated": last_iso, "last_updated_ts": last_ts, "relative_age": rel_age, "color_slot": colors_map.get(cid, -1),
+            "has_last_24h": bool(s.get("has_last_24h")), "last_24h_steps": s.get("last_24h_steps"), "last_24h_tokens": s.get("last_24h_tokens"),
+            "last_24h_cost_usd": s.get("last_24h_cost_usd"), "last_updated": last_iso, "last_updated_ts": last_ts,
+            "relative_age": rel_age, "color_slot": colors_map.get(cid, -1), "dominant_model_key": dom_mk, "dominant_pool": dom_pool,
         })
+    if ovf_sess: session_pools["__other_sessions__"] = "other"
 
     return {
         "dates": labels, "step_hours": step_h, "resolution": res_lbl, "keys": keys,
         "layers": layers, "token_layers": token_layers, "cost_layers": cost_layers,
-        "labels": labels_map, "colors": colors_map, "sessions": roster,
+        "labels": labels_map, "colors": colors_map, "session_pools": session_pools, "sessions": roster,
     }
 
 

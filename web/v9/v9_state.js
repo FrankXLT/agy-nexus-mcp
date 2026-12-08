@@ -3,14 +3,10 @@
 ((global) => {
   const lsGet = (k) => { try { return localStorage.getItem(k); } catch (_e) { return null; } }, lsSet = (k, v) => { try { localStorage.setItem(k, String(v)); } catch (_e) {} }, lsDel = (k) => { try { localStorage.removeItem(k); } catch (_e) {} };
   const VALID_PALETTES = new Set(["maritime", "fjord", "jade", "telemetry"]), VALID_APPEARANCES = new Set(["light", "dark", "auto"]), VALID_CARET_MODES = new Set(["avg", "lowest", "off"]);
-  const MARITIME_LIGHT = ["#2563EB", "#0D9488", "#6D28D9", "#4F46E5", "#0284C7", "#059669", "#0891B2", "#8B5CF6"], MARITIME_DARK = ["#60A5FA", "#2DD4BF", "#A78BFA", "#818CF8", "#38BDF8", "#34D399", "#22D3EE", "#C4B5FD"];
+  const MARITIME_LIGHT = ["#2563EB", "#0D9488", "#6D28D9", "#4F46E5", "#0284C7", "#059669", "#0891B2", "#8B5CF6"], MARITIME_DARK = ["#60A5FA", "#2DD4BF", "#A78BFA", "#818CF8", "#38BDF8", "#34D399", "#22D3EE", "#C4B5FD"], GEMINI_SESSION_LIGHT = ["#2563EB", "#0284C7", "#0D9488", "#3B82F6", "#64748B"], GEMINI_SESSION_DARK = ["#60A5FA", "#38BDF8", "#2DD4BF", "#93C5FD", "#94A3B8"];
   const THEME_COLORS = { white: "#FFFFFF", paper: "#F6F4EF", "dark-paper": "#161513", dark: "#090D16" };
   const rawParams = new URLSearchParams(window.location.search), urlDemo = rawParams.get("demo") === "1", urlPass = rawParams.get("pass") || "";
-  if (urlPass && window.history && typeof window.history.replaceState === "function") {
-    rawParams.delete("pass");
-    const qs = rawParams.toString();
-    window.history.replaceState(null, "", `${window.location.pathname}${qs ? `?${qs}` : ""}${window.location.hash}`);
-  }
+  if (urlPass && window.history && typeof window.history.replaceState === "function") { rawParams.delete("pass"); const qs = rawParams.toString(); window.history.replaceState(null, "", `${window.location.pathname}${qs ? `?${qs}` : ""}${window.location.hash}`); }
   const urlParams = new URLSearchParams(window.location.search);
   const isStaticShowcase = () => Boolean(window.AGY_STATIC_SHOWCASE) || window.location.hostname.endsWith(".github.io");
   lsDel("nexus_passphrase"); try { sessionStorage.removeItem("nexus_passphrase"); } catch (_e) {}
@@ -96,6 +92,19 @@
     for (const [re, mk] of [[/^(swarm_orchestrator|carbon_sentinel)$|^carbon_/, "carbon"], [/^neon_/, "neon"], [/^argon_/, "argon"], [/^hydrogen_/, "hydrogen"], [/^flash_/, "flash_3_8"]]) if (re.test(rNorm)) return getModelColor(mk, hint, false);
     return /^claude_/.test(rNorm) ? getModelColor(rNorm.includes("opus") ? "claude_opus_5_5" : "claude_sonnet_5_5", hint, false) : (/^(pool_failover|api)$|(^|_)api($|_)/.test(rNorm) ? getPoolColor("api") : (resolvePoolKey(hint) ? getPoolColor(hint) : mutedColor()));
   }
+  function getProjectPoolColor(proj) {
+    if (!proj || typeof proj !== "object") return mutedColor();
+    const pb = proj.pool_breakdown && typeof proj.pool_breakdown === "object" ? proj.pool_breakdown : {};
+    const g = Number(pb.google_pct ?? proj.google_pct ?? 0) || 0, p = Number(pb.partner_pct ?? proj.partner_pct ?? 0) || 0, a = Number(pb.api_pct ?? proj.api_pct ?? 0) || 0;
+    if (g + p + a <= 0) { const idName = `${proj.project_id || ""} ${proj.project_name || ""}`.toLowerCase(), act = [proj.window_steps ?? proj.steps, proj.window_tokens ?? proj.tokens, proj.api_retail_value_usd ?? proj.window_cost_usd, proj.direct_api_usd].reduce((s, v) => s + (Number(v) || 0), 0); return (new RegExp("(^|[:_\\s-])una" + "ssig" + "ned($|[:_\\s-])|outside[\\s_-]of[\\s_-]project").test(idName) || act <= 0) ? mutedColor() : getPoolColor(resolvePoolKey(proj.dominant_pool || proj.pool_key || proj.pool) || "google"); }
+    return (p > g && p >= a) ? getPoolColor("partner") : ((a > g && a > p) ? getPoolColor("api") : getPoolColor("google"));
+  }
+  function getSessionPoolColor(sessOrPool, idx) {
+    const isObj = Boolean(sessOrPool && typeof sessOrPool === "object");
+    if (sessOrPool === "__other_sessions__" || (isObj && (sessOrPool.dominant_pool === "other" || sessOrPool.color_slot === -1 || Number(sessOrPool.window_steps ?? sessOrPool.step_count ?? 1) <= 0))) return mutedColor();
+    const mHint = isObj ? (sessOrPool.dominant_model_key || sessOrPool.model_key || "") : "", pk = resolvePoolKey(isObj ? (sessOrPool.dominant_pool || "") : "") || resolvePoolKey(mHint || (isObj ? (sessOrPool.pool_key || sessOrPool.pool || "") : sessOrPool)) || (/(^|_)(opus|sonnet|haiku)($|_)/.test(normTok(isObj ? mHint : sessOrPool)) ? "partner" : "");
+    return (pk === "partner" || pk === "api") ? getPoolColor(pk) : (isDarkActive() ? GEMINI_SESSION_DARK : GEMINI_SESSION_LIGHT)[Number.isFinite(Number(idx || 0)) ? Math.abs(Math.trunc(Number(idx || 0))) % 5 : 0];
+  }
   const SPAN_TOK = { wtd: "WTD", mtd: "MTD", qtd: "QTD", ytd: "YTD", "7d": "7d", "last 7d": "7d", "30d": "30d", "last 30d": "30d", "90d": "90d", "last 90d": "90d", "1d": "Today", today: "Today" };
   function getActiveSpanTag(bundleOrPeriod) {
     if (typeof bundleOrPeriod === "string") { const s = bundleOrPeriod.trim().toLowerCase(); return SPAN_TOK[s] || (s === "custom" ? "Custom" : s === "window" ? "Span" : (bundleOrPeriod.trim() || "Span")); }
@@ -110,9 +119,7 @@
     return { week: "WTD", month: "MTD", quarter: "QTD", year: "YTD" }[tf] || (String(p.short_label || rawL || "").trim() || "Span");
   }
   const formatActiveDaysText = (c) => { const n = Number.isFinite(Number(c || 0)) ? Math.max(0, Math.round(Number(c || 0))) : 0; return `${n} active ${n === 1 ? "day" : "days"}`; };
-  const syncPressed = (attr, val) => { if (typeof document !== "undefined" && document.querySelectorAll) document.querySelectorAll(`[${attr}]`).forEach((b) => b.setAttribute("aria-pressed", String(b.getAttribute(attr) === val))); };
-  const dispatchEv = (name, detail) => { if (typeof window.dispatchEvent === "function" && typeof CustomEvent === "function") window.dispatchEvent(new CustomEvent(name, { detail })); };
-  const setRootAttr = (a, v) => { if (typeof document !== "undefined" && document?.documentElement?.setAttribute) document.documentElement.setAttribute(a, v); };
+  const syncPressed = (attr, val) => { if (typeof document !== "undefined" && document.querySelectorAll) document.querySelectorAll(`[${attr}]`).forEach((b) => b.setAttribute("aria-pressed", String(b.getAttribute(attr) === val))); }, dispatchEv = (name, detail) => { if (typeof window.dispatchEvent === "function" && typeof CustomEvent === "function") window.dispatchEvent(new CustomEvent(name, { detail })); }, setRootAttr = (a, v) => { if (typeof document !== "undefined" && document?.documentElement?.setAttribute) document.documentElement.setAttribute(a, v); };
   function applyTheme(theme) {
     const next = THEME_COLORS[theme] ? theme : "white", isDark = next.startsWith("dark");
     state.theme = next; setRootAttr("data-theme", next); lsSet("nexus_v9_theme", next);
@@ -146,9 +153,7 @@
     else if (poolOrPatch === "google" || poolOrPatch === "partner" || poolOrPatch === "api") next[poolOrPatch] = Boolean(enabled);
     state.pacerPools = next; lsSet("nexus_v9_pacer_pools", JSON.stringify(next)); dispatchEv("v9-pacer-pools-changed", { pacerPools: Object.assign({}, next) }); return state.pacerPools;
   }
-  const loadModelCaretMode = () => { const m = lsGet("nexus_v9_model_caret"); return VALID_CARET_MODES.has(m) ? m : "avg"; };
-  const saveModelCaretMode = (m) => { const next = VALID_CARET_MODES.has(m) ? m : "avg"; state.modelCaretMode = next; lsSet("nexus_v9_model_caret", next); return next; };
-  let toastTimer = null;
+  const loadModelCaretMode = () => { const m = lsGet("nexus_v9_model_caret"); return VALID_CARET_MODES.has(m) ? m : "avg"; }, saveModelCaretMode = (m) => { const next = VALID_CARET_MODES.has(m) ? m : "avg"; state.modelCaretMode = next; lsSet("nexus_v9_model_caret", next); return next; }; let toastTimer = null;
   function showToast(msg) { const el = document.getElementById("v9Toast"); if (!el || !msg) return; el.textContent = msg; el.classList.remove("hidden"); clearTimeout(toastTimer); toastTimer = setTimeout(() => el.classList.add("hidden"), 2400); }
   async function copyText(text, label) { if (!text) return false; try { await navigator.clipboard.writeText(String(text)); showToast(label || "Copied to clipboard"); return true; } catch (_e) { return false; } }
   function authHeaders(extra) { const out = extra && typeof extra === "object" && !(extra instanceof Headers) && !Array.isArray(extra) ? Object.assign({}, extra) : {}; if (state.passphrase && !("X-Nexus-Passphrase" in out) && !("x-nexus-passphrase" in out)) out["X-Nexus-Passphrase"] = state.passphrase; return out; }
@@ -184,17 +189,11 @@
     const tag = document.querySelector('meta[name="agy-asset-tag"]')?.getAttribute("content") || "5.2.1"; let swReload = false;
     navigator.serviceWorker.addEventListener("controllerchange", () => { if (swReload || sessionStorage.getItem("nexus_sw_reloaded") === tag) return; swReload = true; sessionStorage.setItem("nexus_sw_reloaded", tag); window.location.reload(); });
   }
-  function syncShowcaseBar() { const el = typeof document !== "undefined" && document.getElementById ? document.getElementById("v9ShowcaseBar") : null; el?.classList?.toggle?.("hidden", !isStaticShowcase()); }
-  const isLiveAuthenticated = () => Boolean(!state.demoMode && (state.sessionUnlocked || state.passphrase));
+  function syncShowcaseBar() { const el = typeof document !== "undefined" && document.getElementById ? document.getElementById("v9ShowcaseBar") : null; el?.classList?.toggle?.("hidden", !isStaticShowcase()); } const isLiveAuthenticated = () => Boolean(!state.demoMode && (state.sessionUnlocked || state.passphrase));
   const V9 = Object.assign(window.AgyV9 || window.V9 || {}, {
-    state, urlParams, isStaticShowcase, isLiveAuthenticated, syncShowcaseBar, syncUrlState, normalizeCockpitHash, getBasePath, toAssetUrl, toAbsUrl,
-    escHtml, fmtNum, fmtUsd, fmtBudgetUsd, fmtBytes, fmtClock, fmtDate, fmtDateTime, cssVar, getPalette, getRampColors, getSeriesColor,
-    getPoolColor, getModelColor, getRolePoolColor, getActiveSpanTag, formatActiveDaysText, applyTheme, applyPalette, applyAppearance, applyDensity, setPacerPoolState,
-    loadModelCaretMode, saveModelCaretMode, showToast, copyText, authHeaders, apiFetch, registerServiceWorker, bindDialogLightDismiss, initTabsA11y,
+    state, urlParams, isStaticShowcase, isLiveAuthenticated, syncShowcaseBar, syncUrlState, normalizeCockpitHash, getBasePath, toAssetUrl, toAbsUrl, escHtml, fmtNum, fmtUsd, fmtBudgetUsd, fmtBytes, fmtClock, fmtDate, fmtDateTime,
+    cssVar, getPalette, getRampColors, getSeriesColor, getPoolColor, getModelColor, getRolePoolColor, getProjectPoolColor, getSessionPoolColor, getActiveSpanTag, formatActiveDaysText,
+    applyTheme, applyPalette, applyAppearance, applyDensity, setPacerPoolState, loadModelCaretMode, saveModelCaretMode, showToast, copyText, authHeaders, apiFetch, registerServiceWorker, bindDialogLightDismiss, initTabsA11y,
   });
-  window.AgyV9 = V9; window.V9 = V9;
-  setRootAttr("data-palette", state.palette);
-  if (state.appearance === "auto" && typeof window.matchMedia === "function") applyAppearance("auto");
-  syncShowcaseBar();
-  if (typeof document !== "undefined" && document.readyState === "loading" && document.addEventListener) document.addEventListener("DOMContentLoaded", syncShowcaseBar, { once: true });
+  window.AgyV9 = V9; window.V9 = V9; setRootAttr("data-palette", state.palette); if (state.appearance === "auto" && typeof window.matchMedia === "function") applyAppearance("auto"); syncShowcaseBar(); if (typeof document !== "undefined" && document.readyState === "loading" && document.addEventListener) document.addEventListener("DOMContentLoaded", syncShowcaseBar, { once: true });
 })(typeof globalThis !== "undefined" ? globalThis : (typeof window !== "undefined" ? window : {}));

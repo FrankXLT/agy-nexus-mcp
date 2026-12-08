@@ -36,7 +36,7 @@
     })();
   </script>
   <!-- AGY_BUNDLE_CSS -->
-  <link rel="stylesheet" href="/web/v9/dist/v9_studio_css.9f963af2.min.css?v=5.2.1" />
+  <link rel="stylesheet" href="/web/v9/dist/v9_studio_css.fbe35ae5.min.css?v=5.2.1" />
   <!-- /AGY_BUNDLE_CSS -->
 </head>
 <body>
@@ -68,9 +68,7 @@
     <div class="v9-topbar-left">
       <div class="v9-scope-crumb">
         <a id="v9BrandLink" class="v9-brand-link" href="#analytics"><svg class="v9-brand-mark" viewBox="0 0 20 20" aria-hidden="true" fill="none"><rect x="2.5" y="2.5" width="15" height="15" rx="3" stroke="currentColor" stroke-width="1.8" /><rect x="6.5" y="6.5" width="7" height="7" rx="1.2" fill="currentColor" /></svg><span class="v9-brand-text"><span class="v9-brand-full">AGY-NEXUS</span><span class="v9-brand-short">NEXUS</span><span class="v9-brand-xs">AGY</span></span></a>
-        <button type="button" id="v9HomeScopeBtn" class="v9-scope-home hidden" aria-pressed="true">Home</button>
-        <span id="v9CrumbSep" class="v9-crumb-sep hidden" aria-hidden="true">/</span>
-        <button type="button" id="v9ProjectPickerBtn" class="v9-proj-picker hidden" aria-haspopup="dialog" aria-controls="v9ProjectsDialog" aria-pressed="false" title="Switch project scope (Ctrl+K)"><span id="v9ProjectPickerDot" class="v9-swatch-dot hidden"></span><span id="v9ProjectPickerText" class="v9-proj-picker-label">Projects (0)</span><svg class="v9-caret-down" width="10" height="10" viewBox="0 0 16 16" fill="none" aria-hidden="true"><path d="M4 6l4 4 4-4" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/></svg></button>
+        <button type="button" id="v9ProjectPickerBtn" class="v9-proj-picker hidden" aria-haspopup="dialog" aria-controls="v9ProjectsDialog" aria-pressed="false" title="Switch project scope (Ctrl+K)"><span id="v9ProjectPickerDot" class="v9-swatch-dot hidden"></span><span id="v9ProjectPickerText" class="v9-proj-picker-label">All Projects (0)</span><svg class="v9-caret-down" width="10" height="10" viewBox="0 0 16 16" fill="none" aria-hidden="true"><path d="M4 6l4 4 4-4" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/></svg></button>
         <button type="button" id="v9ClearProjectBtn" class="v9-scope-clear hidden" aria-label="Clear project scope" title="Return to Home"><svg width="11" height="11" viewBox="0 0 16 16" fill="none" aria-hidden="true"><path d="M4 4L12 12M12 4L4 12" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"/></svg></button>
       </div>
     </div>
@@ -170,7 +168,7 @@
           <article id="v9CadenceCard" class="va-card v9-card" aria-labelledby="v9CadenceTitle">
             <div class="v9-card-head"><h2 id="v9CadenceTitle" class="v9-card-title">Activity by Hour of Day</h2><span id="v9CadenceSub" class="v9-card-sub"></span></div>
             <div id="v9CadenceChart" class="v9-echarts-host v9-echarts-host-compact"></div>
-            <div id="v9CadenceFoot" class="v9-card-sub">Local workstation clock (00h–23h)</div>
+            <div id="v9CadenceFoot" class="v9-card-sub hidden"></div>
           </article>
           <div class="v9-daily-stack" id="v9DailyStack" data-plot-align="daily-column" aria-label="Daily workload timelines">
             <article id="v9ModelCard" class="va-card v9-card" aria-labelledby="v9ModelPlotTitle">
@@ -184,7 +182,7 @@
               <div id="v9ModelChart" class="v9-echarts-host v9-echarts-host-daily"></div>
               <div id="v9ModelTableLegend"></div>
               <div class="va-table-wrap v9-table-scroll" tabindex="0" role="region" aria-label="Model workload summary">
-                <table class="v9-table booktabs" data-v9-table="models"><thead id="v9ModelTableHead"><tr><th scope="col" data-col="model">Model</th><th scope="col" data-col="share" class="v9-col-share-caliper">MTD Share · 5h/7d</th><th scope="col" data-col="calls" class="num">Calls</th><th scope="col" data-col="cost" class="num">Est $</th><th scope="col" data-col="errors" class="num">Errors</th><th scope="col" data-col="tokens" class="num">Tokens</th><th scope="col" data-col="delta" class="num v9-col-secondary">Guide / Delta</th><th scope="col" data-col="pool" class="v9-col-secondary">Pool</th><th scope="col" data-col="rate" class="v9-col-secondary">Rate</th></tr></thead><tbody id="v9ModelTableBody"></tbody></table>
+                <table class="v9-table booktabs" data-v9-table="models"><thead id="v9ModelTableHead"><tr><th scope="col" data-col="model">Model</th><th scope="col" data-col="share" class="v9-col-share-caliper">MTD Share · 5h/7d</th><th scope="col" data-col="calls" class="num">Calls</th><th scope="col" data-col="tokens" class="num">Tokens</th><th scope="col" data-col="cost" class="num">Est $</th></tr></thead><tbody id="v9ModelTableBody"></tbody></table>
               </div>
             </article>
             <article id="v9SubCard" class="va-card v9-card" aria-labelledby="v9SubPlotTitle">
@@ -221,12 +219,12 @@
         <section id="v9BillingView" class="v9-stage v9-cockpit-stage hidden" role="tabpanel" aria-labelledby="v9TabBilling">
           <section id="v9BillingKpiGrid" class="v9-kpi-grid" aria-label="Financial billing summary"></section>
           <article id="v9BillingDailyPoolCard" class="va-card v9-card v9-bill-card v9-daily-pool-card" aria-labelledby="v9DailyPoolTitle">
-            <div class="v9-card-head"><div class="v9-bill-head-left"><h2 id="v9DailyPoolTitle" class="v9-card-title">Daily Cost by Pool</h2><span id="v9DailyPoolSub" class="v9-card-sub"></span></div><div id="v9DailyPoolLegend" class="v9-daily-pool-legend"></div></div>
-            <div id="v9DailyPoolCostChart" class="v9-echarts-host v9-echarts-host-daily" aria-label="Daily cost by pool"></div>
+            <div class="v9-card-head"><div class="v9-analytics-bar-grp"><h2 id="v9DailyPoolTitle" class="v9-card-title">Daily Cost</h2><span id="v9DailyPoolSub" class="v9-card-sub"></span></div><div id="v9DailyCostModeGroup" class="va-tb-group v9-pool-mode-toggle" role="group" aria-label="Daily cost grouping"><button type="button" class="va-tb-btn" data-cost-mode="pool" aria-pressed="true">By Pool</button><button type="button" class="va-tb-btn" data-cost-mode="model" aria-pressed="false">By Model</button></div><div id="v9DailyPoolLegend" class="v9-pacer-legend v9-daily-pool-legend" aria-label="Cost breakdown"></div></div>
+            <div id="v9DailyPoolCostChart" class="v9-echarts-host v9-echarts-host-daily" aria-label="Daily cost chart"></div>
           </article>
           <div id="v9BillingSecondaryPair" class="v9-secondary-pair" aria-label="Subscription billing and API budget governor">
             <article id="v9BillingCard" class="va-card v9-card" aria-labelledby="v9BillingTitle">
-              <div class="v9-card-head"><h2 id="v9BillingTitle" class="v9-card-title">Subscription Break-Even &amp; Client Billing</h2><span id="v9BillingSub" class="v9-card-sub"></span></div>
+              <div class="v9-card-head"><h2 id="v9BillingTitle" class="v9-card-title">Subscription Break-Even</h2><span id="v9BillingSub" class="v9-card-sub"></span></div>
               <div id="v9BillingBody"></div><div id="v9BillingFoot" class="v9-card-sub"></div>
             </article>
             <article id="v9ApiBudgetCard" class="va-card v9-card" aria-labelledby="v9ApiBudgetTitle">
@@ -477,7 +475,7 @@
   <script src="/web/v9/dist/v9_vendor.6e33bb74.min.js?v=5.2.1" defer></script>
   <script src="/web/demo_snapshot.js?v=5.2.1" defer></script>
   <script src="/web/v9/dist/v9_gallery_tools.cc494492.min.js?v=5.2.1" defer></script>
-  <script src="/web/v9/dist/v9_studio_js.158a845e.min.js?v=5.2.1" defer></script>
+  <script src="/web/v9/dist/v9_studio_js.bf302efd.min.js?v=5.2.1" defer></script>
   <!-- /AGY_BUNDLE_DEFER -->
 </body>
 </html>

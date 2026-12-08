@@ -344,7 +344,7 @@ const mkEl = (id) => {
 };
 const ids = [
   "v9AppShell", "v9Row2Bar", "v9CockpitTabs", "v9MobileBottomNav", "v9ProjectsDialog",
-  "v9HomeScopeBtn", "v9ProjectPickerBtn", "v9ProjectPickerDot", "v9ProjectPickerText", "v9ClearProjectBtn",
+  "v9ProjectPickerBtn", "v9ProjectPickerDot", "v9ProjectPickerText", "v9ClearProjectBtn",
   "v9PoolJumpBtn", "v9Row2PoolJumpBtn", "v9PeriodControlGroup", "v9MetricGroup", "v9Row2ContextPill", "v9OpenUploadBtn",
   "v9WsSplit", "v9DocPane", "v9GalPane", "v9OpenCapturesBtn",
 ];
@@ -374,6 +374,9 @@ const WS = ctx.window.AgyV9.Workspace;
 CN.syncChrome();
 WS.syncResponsiveMode();
 assert.strictEqual(docAttrs["data-effective-nav"], "r2");
+assert.strictEqual(els.get("v9ProjectPickerBtn").getAttribute("data-scoped"), "false");
+assert.strictEqual(els.get("v9ProjectPickerText").textContent, "All Projects (0)");
+assert.strictEqual(els.get("v9ClearProjectBtn").classList.contains("hidden"), true);
 assert.strictEqual(els.get("v9WsSplit").getAttribute("data-ws-mode"), "split");
 assert.strictEqual(els.get("v9DocPane").classList.contains("hidden"), false);
 assert.strictEqual(els.get("v9GalPane").classList.contains("hidden"), false);
@@ -397,9 +400,11 @@ assert.strictEqual(els.get("v9GalPane").classList.contains("hidden"), false);
 
 CN.selectProjectScope("demo-proj");
 assert.strictEqual(els.get("v9ProjectPickerBtn").getAttribute("data-scoped"), "true");
+assert.strictEqual(els.get("v9ProjectPickerText").textContent, "demo-proj");
 assert.strictEqual(els.get("v9ClearProjectBtn").classList.contains("hidden"), false);
 CN.selectProjectScope("");
 assert.strictEqual(els.get("v9ProjectPickerBtn").getAttribute("data-scoped"), "false");
+assert.strictEqual(els.get("v9ProjectPickerText").textContent, "All Projects (0)");
 assert.strictEqual(els.get("v9ClearProjectBtn").classList.contains("hidden"), true);
 console.log("RESIZER_OK");
 """,

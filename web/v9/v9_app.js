@@ -55,7 +55,7 @@
     const authOverlay = document.getElementById("v9AuthOverlay");
     if (authOverlay) { if (unlocked) authOverlay.setAttribute?.("aria-hidden", "true"); else authOverlay.removeAttribute?.("aria-hidden"); }
     [
-      ["v9AuthOverlay", unlocked], ["v9AppShell", !unlocked], ["v9HomeScopeBtn", !unlocked], ["v9CrumbSep", !unlocked],
+      ["v9AuthOverlay", unlocked], ["v9AppShell", !unlocked],
       ["v9ProjectPickerBtn", !unlocked], ["v9LaunchCardBtn", !unlocked], ["v9Row2Bar", !unlocked], ["v9MobileBottomNav", !unlocked],
       ["v9NoticeWrap", !unlocked], ["v9LockBtn", !unlocked || isStatic],
       ...VIEW_SECTIONS.map(([key, id]) => [id, !(unlocked && view === key)]),
@@ -327,7 +327,7 @@
   }
   function bindHeaderEvents() {
     V9.CockpitNav?.bindEvents?.(appActions); V9.ProjectsModal?.bindEvents?.();
-    document.getElementById("v9BrandLink")?.addEventListener("click", (e) => { e.preventDefault(); openProjectScope("", "analytics"); });
+    document.getElementById("v9BrandLink")?.addEventListener("click", (e) => { const handled = e.defaultPrevented; e.preventDefault(); if (!handled) openProjectScope("", "analytics"); });
     document.getElementById("v9LockBtn")?.addEventListener("click", async () => {
       const wasLive = isLiveAuth() && !st.demoMode;
       if (wasLive && getPasskeys()?.logoutSession) await getPasskeys().logoutSession(true);

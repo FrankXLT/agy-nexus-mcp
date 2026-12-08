@@ -179,13 +179,13 @@
   function buildProjectSessionsChartOption(b, metric, t, fullW, helpers) {
     const pss = b && b.project_sessions_series;
     if (!pss || !(pss.keys || []).length) return { backgroundColor: "transparent", graphic: { type: "text", left: "center", top: "middle", style: { text: "No session activity in this period", fill: t.muted, font: "12px sans-serif" } } };
-    const useCost = metric === "cost", useTok = metric === "tokens", unit = useCost ? "USD" : (useTok ? "tokens" : "steps"), keys = pss.keys || [], labels = pss.labels || {}, colorMap = pss.colors || {};
-    const rawLayers = useCost ? (pss.cost_layers || pss.token_layers || {}) : (useTok ? (pss.token_layers || {}) : (pss.layers || {})), displayLabels = {}, colorsObj = {};
-    keys.forEach((k, idx) => { const full = String(labels[k] || k); displayLabels[k] = full.length > 26 ? `${full.slice(0, 24)}..` : full; colorsObj[k] = k === "__other_sessions__" ? "#94A3B8" : V9.getSeriesColor(colorMap[k] !== undefined ? colorMap[k] : idx); });
+    const useCost = metric === "cost", useTok = metric === "tokens", unit = useCost ? "USD" : (useTok ? "tokens" : "steps"), keys = pss.keys || [], labels = pss.labels || {}, colorMap = pss.colors || {}, sessPools = pss.session_pools || {};
+    const rawLayers = useCost ? (pss.cost_layers || pss.token_layers || {}) : (useTok ? (pss.token_layers || {}) : (pss.layers || {})), displayLabels = {}, colorsObj = {}, sessMap = new Map();
+    (pss.sessions || []).forEach((s) => { if (s) { if (s.conversation_id) sessMap.set(s.conversation_id, s); if (s.session_id) sessMap.set(s.session_id, s); } });
+    keys.forEach((k, idx) => { const full = String(labels[k] || k); displayLabels[k] = full.length > 26 ? `${full.slice(0, 24)}..` : full; colorsObj[k] = k === "__other_sessions__" ? "#94A3B8" : (typeof V9.getSessionPoolColor === "function" ? V9.getSessionPoolColor(sessPools[k] ? { dominant_pool: sessPools[k] } : (sessMap.get(k) || { dominant_pool: "google" }), idx) : V9.getSeriesColor(colorMap[k] !== undefined ? colorMap[k] : idx)); });
     const binned = helpers.binSeriesForDisplay(pss.dates || [], rawLayers, keys), series = helpers.buildStackedSeriesList(keys, binned.layers, displayLabels, colorsObj, "");
     const opt = helpers.makeStackedBarOption(binned.dates, series, unit, t, fullW);
-    opt.yUnit = `session_${unit}`;
-    return opt;
+    opt.yUnit = `session_${unit}`; return opt;
   }
 
   function buildCaliperBar(row, sharePct, targetPct, metric, isLive, color, extraTip, scaleMax, SB) {
@@ -221,7 +221,7 @@
   }
 
   function renderTopProjectRow(entry, metric, isLive, SB, scaleMax) {
-    const { p, origIdx, pid, pct, avgStepsTxt, actSess, totSess, ageLabel } = entry, color = V9.getSeriesColor(p.color_slot != null ? p.color_slot : origIdx);
+    const { p, origIdx, pid, pct, avgStepsTxt, actSess, totSess, ageLabel } = entry, color = typeof V9.getProjectPoolColor === "function" ? V9.getProjectPoolColor(p) : V9.getSeriesColor(p.color_slot != null ? p.color_slot : origIdx);
     const CB = V9.CaliperBars || SB, latestSid = latestProjectSessionId(p);
     const barHtml = buildCaliperBar(p, pct, p.target_pct, metric, isLive, "var(--v9-pool-gemini, var(--accent-primary, #2563EB))", `${avgStepsTxt}/d avg`, scaleMax, CB || SB);
     const summaryLine = CB?.renderProjectSummaryLine ? CB.renderProjectSummaryLine(p, actSess, totSess, isLive, avgStepsTxt) : `${actSess}/${totSess} sess · ${avgStepsTxt}/d avg`;
@@ -314,7 +314,7 @@
   function renderSessionTableRow(entry, labelMap, SB, sData, metric) {
     const { s, origIdx, cid, shortId, steps, pct, tokens, costUsd, ageLabel, sm } = entry, stInfo = resolveSessionStatus(s);
     const slot = (s.color_slot != null && s.color_slot >= 0) ? s.color_slot : ((s.shade_idx != null && s.shade_idx >= 0) ? s.shade_idx : origIdx);
-    const color = (s.color_slot === -1 || steps <= 0) ? "#94A3B8" : V9.getSeriesColor(slot), rawLegend = String(labelMap[cid] || "");
+    const color = (s.color_slot === -1 || steps <= 0) ? "#94A3B8" : (typeof V9.getSessionPoolColor === "function" ? V9.getSessionPoolColor(s, slot) : V9.getSeriesColor(slot)), rawLegend = String(labelMap[cid] || "");
     const seriesName = rawLegend ? (rawLegend.length > 26 ? `${rawLegend.slice(0, 24)}..` : rawLegend) : "";
     const mobMeta = `${stInfo.text} · ${V9.fmtNum(steps)} steps · ${fmtTok(tokens)} · ${ageLabel}`;
     const quietTag = (V9.CaliperBars?.renderQuietRepoTag || SB?.renderQuietRepoTag)?.(s) || "";

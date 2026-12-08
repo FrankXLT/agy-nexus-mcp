@@ -427,39 +427,39 @@
   }
 
   function formatPeriodLabels(p, bundle) {
-    const period = p || {};
-    const tf = period.timeframe || V9.state.timeframe || "month";
-    const hm = period.horizon_mode || V9.state.mode || "to_date";
-    const off = period.offset != null ? Number(period.offset) : Number(V9.state.offset || 0);
-    const span = formatShortSpan(period.start_date, period.end_date);
-    const lbl = String(period.label || "").trim();
-    const spanTag = typeof V9.getActiveSpanTag === "function" ? V9.getActiveSpanTag({ period }) : "";
+    const period = p || {}, tf = period.timeframe || V9.state?.timeframe || "month";
+    const hm = period.horizon_mode || V9.state?.mode || "to_date";
+    const off = period.offset != null ? Number(period.offset) : Number(V9.state?.offset || 0);
+    const span = formatShortSpan(period.start_date, period.end_date), lbl = String(period.label || "").trim();
+    const rawTag = typeof V9.getActiveSpanTag === "function" ? V9.getActiveSpanTag({ period }) : "";
+    const tag = rawTag && rawTag !== "Span" ? rawTag : "";
     let longPrefix = lbl || "Window", shortPrefix = longPrefix;
     if (hm === "rolling") {
-      if (tf === "week") { longPrefix = off === 0 ? "Last 7d" : "7d"; shortPrefix = spanTag && spanTag !== "Span" ? spanTag : "7d"; }
-      else if (tf === "month") { longPrefix = off === 0 ? "Last 30d" : "30d"; shortPrefix = spanTag && spanTag !== "Span" ? spanTag : "30d"; }
-      else if (tf === "quarter") { longPrefix = off === 0 ? "Last 90d" : "90d"; shortPrefix = spanTag && spanTag !== "Span" ? spanTag : "90d"; }
-      else { longPrefix = off === 0 ? "Last 52w" : "52w"; shortPrefix = spanTag && spanTag !== "Span" ? spanTag : "52w"; }
+      const rTok = { week: "7d", month: "30d", quarter: "90d", year: "52w" }[tf] || "52w";
+      longPrefix = off === 0 ? `Last ${rTok}` : rTok; shortPrefix = tag || rTok;
+    } else if (tf === "day") {
+      longPrefix = off === 0 ? "Today" : (lbl || "Day"); shortPrefix = off === 0 ? "Today" : (span ? "" : (lbl || "Day"));
     } else if (tf === "week") {
-      shortPrefix = off === 0 ? (spanTag && spanTag !== "Span" ? spanTag : "WTD") : (lbl.split(" ")[0] || "Wk");
+      shortPrefix = off === 0 ? (tag || "WTD") : (lbl.split(" ")[0] || "Wk");
+      if (!lbl || (off === 0 && /^WTD\s*\(/i.test(lbl))) longPrefix = shortPrefix;
     } else if (tf === "month") {
-      shortPrefix = off === 0 ? (spanTag && spanTag !== "Span" ? spanTag : "MTD") : (lbl.split(" ")[0] || "Mon");
+      shortPrefix = off === 0 ? (tag || "MTD") : (lbl.split(" ")[0] || "Mon");
+      if (!lbl) longPrefix = shortPrefix;
     } else if (tf === "quarter") {
-      shortPrefix = off === 0 ? (spanTag && spanTag !== "Span" ? spanTag : "QTD") : (lbl.split(" ").pop() || "Qtr");
+      shortPrefix = off === 0 ? (tag || "QTD") : (lbl.split(" ").pop() || "Qtr");
+      if (!lbl) longPrefix = shortPrefix;
     } else if (tf === "year") {
       longPrefix = off === 0 ? `${lbl || "Year"} YTD` : (lbl || "Year");
-      shortPrefix = off === 0 ? (spanTag && spanTag !== "Span" ? spanTag : "YTD") : (lbl || "Year");
-    } else if (spanTag && spanTag !== "Span") {
-      shortPrefix = spanTag;
+      shortPrefix = off === 0 ? (tag || "YTD") : (lbl || "Year");
+    } else if (tag) {
+      shortPrefix = tag; if (!lbl) longPrefix = tag;
     }
     const rawDays = period.active_days ?? bundle?.kpis?.active_days;
     const daysNum = rawDays != null && Number.isFinite(Number(rawDays)) ? Math.max(0, Math.round(Number(rawDays))) : null;
-    const daysTxt = daysNum != null
-      ? (typeof V9.formatActiveDaysText === "function" ? V9.formatActiveDaysText(daysNum) : `${daysNum} active ${daysNum === 1 ? "day" : "days"}`)
-      : "";
+    const daysTxt = daysNum != null ? (typeof V9.formatActiveDaysText === "function" ? V9.formatActiveDaysText(daysNum) : `${daysNum} active ${daysNum === 1 ? "day" : "days"}`) : "";
     return {
-      longText: span ? `${longPrefix} · ${span}` : longPrefix,
-      shortText: span ? `${shortPrefix} · ${span}` : shortPrefix,
+      longText: span ? (tf === "day" && off !== 0 && lbl ? longPrefix : `${longPrefix} · ${span}`) : longPrefix,
+      shortText: span ? (shortPrefix ? `${shortPrefix} · ${span}` : span) : shortPrefix,
       fullTitle: `${lbl || longPrefix}${period.start_date ? ` (${period.start_date} .. ${period.end_date || ""})` : ""}${daysTxt ? ` · ${daysTxt}` : ""}`,
     };
   }

@@ -211,7 +211,12 @@ console.log(JSON.stringify({{
     assert "Ultra" not in ide_tile
     assert out["statusInactiveLow"] == "LOW LEFT" and out["statusActiveNear"] == "NEAR LIMIT"
     lq = out["lqHtml"]
-    assert "v9-pacer-bar-row" in lq and ">100%<" in lq and "77% · " in lq and "4w API:" not in lq and "v9-pacer-track" in lq and "100% left" not in lq
+    panel_7d = lq.split('data-pacer-win="7d"')[1]
+    head_7d, footer_7d = panel_7d.split('id="v9PacerStatus7d"')
+    assert "v9-pacer-exp-chip" in head_7d and ("0% in " in head_7d or "Est " in head_7d) and "220 steps" in head_7d
+    assert "% left" not in head_7d and "77% · " not in head_7d
+    assert "v9-pacer-bar-row" in footer_7d and "77% · " in footer_7d and "10% · " in footer_7d and "$16 of $20" in footer_7d
+    assert "v9-pacer-bar-row" in lq and ">100%<" in lq and "4w API:" not in lq and "v9-pacer-track" in lq and "100% left" not in lq and "77% left" not in lq
     for banned in ("Standby", "Paused", "Cold Start", "v9BudgetLimitsBtn"):
         assert banned not in lq
     assert "C" in out["svg"] and out["svg"].count("<circle") == 1
@@ -330,7 +335,7 @@ def test_v470_node_vm_caret_ytd_trim_singleline_tables_and_drawer(tmp_path: Path
     assert "&gt;cap" in out["subHtml"] and ">inh<" in out["subHtml"]
     assert "v9-col-actions-sticky" in out["projHtml"] and "#fa-chart-line" in out["projHtml"] and "#fa-folder-open" in out["projHtml"]
     assert out["projHtml"].index("v9-table-legend-host") < out["projHtml"].index("v9-table-scroll")
-    assert "v9-billing-toggle-btn" in out["billHtml"] and "Inactive Tiers (1)" in out["billHtml"]
+    assert "v9-plan-compare-details" in out["billHtml"] and "v9-billing-toggle-btn" in out["billHtml"].split("v9-plan-compare-details", 1)[1] and "Inactive Tiers (1)" in out["billHtml"].split("v9-plan-compare-details", 1)[1]
     assert "v9OpenDropsDrawerBtn" in out["errCardHtml"] and "v9-err-summary-strip" in out["errCardHtml"] and "Canceled" in out["errCardHtml"]
     assert out["dlgTag"] == "DIALOG" and out["dlgClosedBy"] == "any" and out["dlgRole"] is None and out["dlgAriaModal"] is None
     assert out["dlgOpenBeforeEsc"] is True and out["dlgOpenAfterEsc"] is False and out["focusRestored"] is True

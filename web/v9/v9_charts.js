@@ -366,11 +366,13 @@
         trigger: "item", confine: true, backgroundColor: t.elev, borderColor: t.spine, textStyle: { color: t.text, fontSize: 12 },
         formatter: (p) => `${esc(p.data.tool)}<br>${p.data.value[1].toFixed(2)} KB · ${Math.round(p.data.value[0])} ms`,
       },
-      grid: { left: narrow ? 48 : 54, right: narrow ? 22 : 20, top: 32, bottom: 44, containLabel: false },
+      grid: { left: narrow ? 48 : 54, right: narrow ? 42 : 44, top: 32, bottom: 44, containLabel: false },
       xAxis: {
-        type: "value", name: "latency (ms)", nameLocation: "middle", nameGap: 24, min: 0, splitNumber: narrow ? 3 : 5,
+        type: "value", name: "latency", nameLocation: "middle", nameGap: 24, min: 0, splitNumber: narrow ? 3 : 5,
         max: (v) => Math.max(100, Math.ceil(v.max * 1.1)), nameTextStyle: { color: t.muted, fontSize: 11, fontFamily: axisFont },
-        axisLine: { lineStyle: { color: t.spine } }, axisLabel: { color: t.muted, fontSize: narrow ? 10 : 11, fontFamily: axisFont, hideOverlap: true }, splitLine: { show: false },
+        axisLine: { lineStyle: { color: t.spine } },
+        axisLabel: { color: t.muted, fontSize: narrow ? 10 : 11, fontFamily: axisFont, hideOverlap: true, formatter: (v) => { const n = Number(v || 0); return n >= 1000 ? `${Number((n / 1000).toFixed(2))}s` : (Math.round(n) === 0 ? "0" : `${Math.round(n)}ms`); } },
+        splitLine: { show: false },
       },
       yAxis: {
         type: "value", name: "KB", nameGap: 12, min: 0, max: showCap ? Math.max(22, Math.ceil(maxKb * 1.15)) : (maxKb > 0 ? null : 1),
@@ -455,7 +457,11 @@
       disposeOrRenderHost("v9CadenceChart", cadPkg.opt, "Hourly activity breakdown unavailable");
       const cadSub = document.getElementById("v9CadenceSub"), cadFoot = document.getElementById("v9CadenceFoot");
       if (cadSub) cadSub.textContent = cadPkg.subNote;
-      if (cadFoot) cadFoot.textContent = cadPkg.footNote;
+      if (cadFoot) {
+        const foot = cadPkg.footNote || "";
+        cadFoot.textContent = foot; cadFoot.hidden = !foot;
+        if (foot) cadFoot.classList?.remove?.("hidden"); else cadFoot.classList?.add?.("hidden");
+      }
     }
     renderWireChart(b, t, fullW);
     V9.Burndown?.renderBurndown?.(b);

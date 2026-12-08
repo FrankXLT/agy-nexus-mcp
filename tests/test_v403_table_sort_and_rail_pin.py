@@ -506,7 +506,7 @@ assert.ok(els.v9ProjSessionTableBody.innerHTML.includes("15h ago") && els.v9Proj
 
 sessTbl.dispatchClickOnHeader("age");
 assert.ok(els.v9ProjSessionTableBody.innerHTML.indexOf("Fresh Active") < els.v9ProjSessionTableBody.innerHTML.indexOf("Old Heavy"));
-assert.ok(els.v9ProjSessionTableBody.innerHTML.includes(`style="background:${V9.getSeriesColor(1)}"`), "Fresh Active must keep canonical swatch index 1");
+assert.ok(els.v9ProjSessionTableBody.innerHTML.includes(`style="background:${V9.getSessionPoolColor(scopedBundle.project_sessions_series.sessions[1], 1)}"`), "Fresh Active must keep canonical swatch index 1");
 
 // Sort by Status desc (RUNNING > COMPLETED) -> toggle to asc (COMPLETED > RUNNING)
 sessTbl.dispatchClickOnHeader("status");
@@ -514,7 +514,7 @@ assert.ok(els.v9ProjSessionTableBody.innerHTML.indexOf("Fresh Active") < els.v9P
 sessTbl.dispatchClickOnHeader("status");
 assert.ok(els.v9ProjSessionTableBody.innerHTML.indexOf("Old Heavy") < els.v9ProjSessionTableBody.innerHTML.indexOf("Fresh Active"));
 
-// 4. Operational Model Workload & Subagent Workload sorting preserving canonical swatches (no cost column on Analytics)
+// 4. Operational Model Workload (5-col with Est $) & Subagent Workload sorting preserving canonical swatches
 const analyticsBundle = {
   summary: { period_label: "MTD", days: 23, active_days: 10 },
   model_usage_vs_target: [
@@ -529,7 +529,7 @@ const analyticsBundle = {
 };
 V9.state.bundle = analyticsBundle;
 V9.Analytics.renderAnalytics(analyticsBundle, () => {}, {});
-assert.ok(!els.v9ModelTableHead.innerHTML.includes('data-sort-key="cost"'), "Analytics models table must omit cost column");
+assert.ok(els.v9ModelTableHead.innerHTML.includes('data-sort-key="cost"'), "Analytics models table must include sortable cost column");
 assert.ok(!els.v9SubagentTableHead.innerHTML.includes('data-sort-key="cost"'), "Analytics subagents table must omit cost column");
 const carbonColor = V9.getModelColor("carbon", "google", false);
 const argonColor = V9.getModelColor("argon", "google", false);
@@ -543,6 +543,10 @@ const postModelRows = els.v9ModelTableBody.innerHTML.split("<tr ").filter((r) =>
 assert.ok(postModelRows[0].includes("Gemini 4 Argon") && postModelRows[0].includes(`style="background:${argonColor}"`), "Sorted Argon preserves deterministic active Argon color");
 assert.ok(postModelRows[1].includes("Gemini 4 Carbon") && postModelRows[1].includes(`style="background:${carbonColor}"`), "Sorted Carbon preserves deterministic active Google color");
 modelTable.dispatchClickOnHeader("calls");
+assert.ok(els.v9ModelTableBody.innerHTML.indexOf("Gemini 4 Carbon") < els.v9ModelTableBody.innerHTML.indexOf("Gemini 4 Argon"));
+modelTable.dispatchClickOnHeader("cost");
+assert.ok(els.v9ModelTableBody.innerHTML.indexOf("Gemini 4 Argon") < els.v9ModelTableBody.innerHTML.indexOf("Gemini 4 Carbon"));
+modelTable.dispatchClickOnHeader("cost");
 assert.ok(els.v9ModelTableBody.innerHTML.indexOf("Gemini 4 Carbon") < els.v9ModelTableBody.innerHTML.indexOf("Gemini 4 Argon"));
 
 assert.ok(els.v9SubagentTableBody.innerHTML.indexOf("flash-scout") < els.v9SubagentTableBody.innerHTML.indexOf("argon-sentinel"));
@@ -564,12 +568,13 @@ subTable.dispatchClickOnHeader("runs");
 assert.ok(els.v9SortStatus.textContent.includes("4 rows"), "WeakMap bindSortHeaders must announce updated 4 rows, got: " + els.v9SortStatus.textContent);
 assert.ok(els.v9SubagentTableBody.innerHTML.indexOf("flash-surgeon") < els.v9SubagentTableBody.innerHTML.indexOf("argon-sentinel"));
 
-// 5. BillingClient dollar tables carry sortable retail / saved columns
+// 5. BillingClient dollar table carries sortable retail column & Daily Cost card (Cost by Model & Subagent Role retired)
 V9.BillingClient.render(analyticsBundle, {});
 const billHtml = els.v9ClientBillingHost.innerHTML;
 assert.ok(billHtml.includes('data-bill-sort="billing_projects"') && billHtml.includes('data-bill-key="retail"'), "Billing projects table must have sortable retail column");
-assert.ok(billHtml.includes('data-bill-sort="billing_models"') && billHtml.includes('data-bill-key="retail"') && billHtml.includes('data-bill-key="saved"'), "Billing models table must have sortable retail & saved columns");
-assert.ok(billHtml.includes('data-bill-sort="billing_roles"') && billHtml.includes('data-bill-key="retail"'), "Billing roles table must have sortable retail column");
+assert.ok(billHtml.includes('v9BillingDailyPoolCard') && !billHtml.includes('v9DailyCostChart'), "Daily Cost card replaces retired v9DailyCostChart");
+assert.ok(!billHtml.includes('Cost by Model &amp; Subagent Role') && !billHtml.includes('Cost by Model & Subagent Role'), "Retired Cost by Model & Subagent Role card must not render");
+assert.ok(!billHtml.includes('data-bill-sort="billing_models"') && !billHtml.includes('data-bill-sort="billing_roles"'), "Obsolete billing_models/billing_roles tables must not render");
 """,
         encoding="utf-8",
     )

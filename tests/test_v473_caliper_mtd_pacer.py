@@ -400,7 +400,7 @@ console.log(JSON.stringify({ colorsBad, subHead: subHead.innerHTML, hasResolveCa
         "Role", "Share · 5h/7d", "Runs", "Steps / Run", "Model", "Tokens", "Mode / Clean", "Edits / Read"
     ]
     assert out["hasResolveCalibrator"] is False
-    assert out["billHtml"].count("</tr>") == 5 and all(t in out["billHtml"] for t in ("Google AI Plus", "Google AI Pro", "Google AI Ultra", "Google AI Ultra 20x"))
+    assert out["billHtml"].count("</tr>") == 6 and 'class="v9-plan-compare-details"' in out["billHtml"] and all(t in out["billHtml"] for t in ("Google AI Plus", "Google AI Pro", "Google AI Ultra", "Google AI Ultra 20x"))
     assert "v9-billing-inactive-row" not in out["billHtml"] and " hidden" not in out["billHtml"]
     assert 'class="v9-kpi-lbl-short" aria-hidden="true">Pool Headroom</span>' in out["kpiHtml"]
     assert 'class="v9-kpi-foot-429"' in out["kpiHtml"]

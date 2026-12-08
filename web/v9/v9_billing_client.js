@@ -8,14 +8,12 @@
 
   const SORT_DEFAULTS = {
     billing_projects: { key: "retail", dir: "desc" },
-    billing_models: { key: "retail", dir: "desc" },
-    billing_roles: { key: "retail", dir: "desc" },
     billing_sessions: { key: "updated", dir: "desc" },
     billing_proj_models: { key: "retail", dir: "desc" },
   };
   const sortState = {};
   const boundHosts = typeof WeakSet === "function" ? new WeakSet() : null;
-  let dailyChart = null, dailyRo = null, lastBundle = null, lastActions = null;
+  let lastBundle = null, lastActions = null;
 
   const getEl = (id) => (typeof document !== "undefined" && document.getElementById ? document.getElementById(id) : null);
   const esc = (s) => (typeof V9.escHtml === "function" ? V9.escHtml(s) : String(s == null ? "" : s).replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c])));
@@ -197,86 +195,18 @@
     return lines.join("\n");
   }
 
-  function disposeDailyChart() {
-    if (dailyRo) { dailyRo.disconnect(); dailyRo = null; }
-    if (dailyChart && typeof dailyChart.isDisposed === "function" && !dailyChart.isDisposed()) dailyChart.dispose();
-    dailyChart = null;
-  }
-
-  function buildDailyCostOption(bundle) {
-    const ms = bundle?.model_series || {}, dates = Array.isArray(ms.dates) ? ms.dates : [];
-    const costLayers = ms.cost_layers && typeof ms.cost_layers === "object" ? ms.cost_layers : {};
-    const keys = (Array.isArray(ms.keys) && ms.keys.length ? ms.keys : Object.keys(costLayers)).filter((k) => Array.isArray(costLayers[k]));
-    if (!dates.length || !keys.length) return null;
-    const rateRows = bundle?.home_billing?.model_rate_card || bundle?.model_rate_card || bundle?.model_usage_vs_target || [];
-    const text = readCss("--text-primary", "#0F172A"), muted = readCss("--text-muted", "#475569");
-    const border = readCss("--border-subtle", "#CBD5E1"), elev = readCss("--bg-elevated", "#F8FAFC");
-    const axisFont = readCss("--font-mono", "monospace");
-    const shortDates = dates.map((d) => String(d || "").replace(/^(\d{4})-(\d{2}-\d{2})/, "$2"));
-    const series = keys.map((mk) => {
-      const meta = rateRows.find((r) => r && (r.model_key === mk || r.key === mk));
-      return {
-        name: meta?.label || meta?.short_label || mk, type: "bar", stack: "cost", barMaxWidth: 26,
-        itemStyle: { color: modelColor(mk, meta), borderRadius: dates.length > 31 ? 0 : [1, 1, 0, 0] },
-        data: costLayers[mk].map((v) => round2(v)),
-      };
-    });
-    return {
-      animation: false, backgroundColor: "transparent",
-      tooltip: { trigger: "axis", renderMode: "richText", axisPointer: { type: "shadow" }, confine: true, backgroundColor: elev, borderColor: border, borderWidth: 1, textStyle: { color: text, fontSize: 12, fontFamily: axisFont }, valueFormatter: (v) => fmtUsd2(v) },
-      legend: { show: true, top: 0, textStyle: { color: muted, fontSize: 11 } },
-      grid: { left: 54, right: 16, top: 34, bottom: 26, containLabel: false },
-      xAxis: { type: "category", data: shortDates, axisLine: { lineStyle: { color: border } }, axisTick: { show: false }, axisLabel: { color: muted, fontSize: 11, fontFamily: axisFont, hideOverlap: true } },
-      yAxis: { type: "value", name: "USD", nameTextStyle: { color: muted, fontSize: 11, fontFamily: axisFont }, splitNumber: 4, axisLine: { show: false }, axisLabel: { color: muted, fontSize: 11, fontFamily: axisFont, formatter: (v) => fmtUsd(v) }, splitLine: { lineStyle: { color: border, type: "dashed" } } },
-      series,
-    };
-  }
-
-  function renderDailyCostChart(bundle) {
-    const host = getEl("v9DailyCostChart");
-    if (!host || typeof root.echarts === "undefined") return;
-    const opt = buildDailyCostOption(bundle);
-    if (!opt) { disposeDailyChart(); host.innerHTML = `<div class="v9-warmup-box">No daily model cost data in this window.</div>`; return; }
-    if (host.clientWidth <= 0 || host.clientHeight <= 0) {
-      if (!dailyRo && typeof root.ResizeObserver === "function") { dailyRo = new root.ResizeObserver(() => resizeCharts()); dailyRo.observe(host); }
-      return;
-    }
-    if (!dailyChart || dailyChart.getDom?.() !== host || dailyChart.isDisposed?.()) {
-      disposeDailyChart();
-      dailyChart = root.echarts.init(host, null, { renderer: "svg" });
-    }
-    if (!dailyRo && typeof root.ResizeObserver === "function") { dailyRo = new root.ResizeObserver(() => resizeCharts()); dailyRo.observe(host); }
-    dailyChart.setOption(opt, true);
-    dailyChart.resize({ width: host.clientWidth, height: host.clientHeight });
-  }
-
   function dispose() {
-    disposeDailyChart();
     if (typeof V9.BillingPoolChart?.dispose === "function") V9.BillingPoolChart.dispose();
     lastBundle = null;
   }
 
   function resizeCharts() {
     if (typeof V9.BillingPoolChart?.resize === "function") V9.BillingPoolChart.resize();
-    const host = getEl("v9DailyCostChart");
-    if (!host || host.clientWidth <= 0 || host.clientHeight <= 0) return;
-    if (dailyChart && !dailyChart.isDisposed?.()) dailyChart.resize({ width: host.clientWidth, height: host.clientHeight });
-    else if (lastBundle && !lastBundle.project_scope) renderDailyCostChart(lastBundle);
   }
 
   function kpiCardHtml(opts) {
     const badge = opts.badge ? `<span class="v9-kpi-head-pill v9-bill-kpi-pill" data-mult-ok="${opts.badgeOk ? "true" : "false"}">${esc(opts.badge)}</span>` : "";
     return `<div class="va-kpi-gauge-card v9-kpi-card v9-bill-kpi-card" data-billing-kpi="${esc(opts.key)}" data-state="${esc(opts.state || "nominal")}"><div class="va-kpi-gauge-head v9-bill-kpi-head"><span class="va-kpi-gauge-label v9-bill-kpi-label">${esc(opts.label)}</span>${badge}</div><div class="va-kpi-gauge-val v9-bill-kpi-val v9-mono-num">${esc(opts.value)}</div><div class="va-kpi-gauge-stats v9-kpi-foot v9-bill-kpi-sub"><span>${esc(opts.sub)}</span></div></div>`;
-  }
-
-  function resolvePriceBookStatus(bundle) {
-    const dStat = String(bundle?.model_drift_status?.status || bundle?.billing_comparison?.drift_status?.status || "").toUpperCase();
-    const dCount = num(bundle?.model_drift_status?.drift_count ?? bundle?.billing_comparison?.drift_status?.drift_count, 0);
-    const syncStat = String(bundle?.catalog_sync?.status || "").toLowerCase();
-    if (dStat === "DRIFT_DETECTED") return `${dCount} drift`;
-    if (syncStat === "update_available") return "Update available";
-    if (syncStat === "stale") return "Stale";
-    return dStat === "OK" || bundle?.pricing_catalog || bundle?.gemini_api_budget?.catalog_version ? "OK" : "Bundled";
   }
 
   function computeHomeBillingMetrics(bundle, bmArg) {
@@ -302,9 +232,9 @@
     const gab = bundle?.gemini_api_budget || {}, m = computeHomeBillingMetrics(bundle, bmArg), plan = resolvePlanInfo(bundle, m.bm);
     const mult = plan.windowSubUsd > 0 ? m.retailUsd / plan.windowSubUsd : 0;
     const configured = gab.configured !== false && String(gab.state || "").toUpperCase() !== "NOT CONFIGURED";
-    const w7 = gab.windows?.["7d"] || {}, w5 = gab.windows?.["5h"] || {}, pbStat = resolvePriceBookStatus(bundle);
+    const w7 = gab.windows?.["7d"] || {}, w5 = gab.windows?.["5h"] || {};
     const burnVal = configured ? `${fmtUsd2(w7.spent_usd)} / ${fmtBudgetCap(w7.limit_usd)}` : "Not Configured";
-    const burnSub = configured ? `5h: ${fmtUsd2(w5.spent_usd)} / ${fmtBudgetCap(w5.limit_usd)} · Price Book ${pbStat}` : `Not Configured · Price Book ${pbStat}`;
+    const burnSub = configured ? `5h: ${fmtUsd2(w5.spent_usd)} / ${fmtBudgetCap(w5.limit_usd)}` : "Not Configured";
     const burnBadge = configured ? String(gab.state || "OK") : "Unconfigured";
     const savBadge = m.retailUsd <= 0 ? (m.actualSpend <= 0 ? "No spend" : "0%") : (m.netSav < 0 ? `${Math.round(Math.abs(m.savPct))}% over API` : `${m.savPct}% saved`);
     return [
@@ -357,29 +287,13 @@
       api: (r) => r.direct_api_usd, plan: (r) => r.allocated_plan_share_usd, retail: (r) => r.api_retail_value_usd,
     });
     const body = rows.length ? rows.map((r, i) => {
-      const pct = Math.min(100, Math.max(0, num(r.pct_of_total_cost))), col = seriesColor(r.color_slot ?? i);
+      const pct = Math.min(100, Math.max(0, num(r.pct_of_total_cost))), col = typeof V9.getProjectPoolColor === "function" ? V9.getProjectPoolColor(r) : seriesColor(r.color_slot ?? i);
       const repoHtml = resolveRepoBadge(r);
       return `<tr class="v9-bill-proj-row v9-row-compact" tabindex="0" data-bill-pid="${esc(r.project_id)}"><td><div class="v9-bill-proj-cell"><span class="v9-swatch-dot" style="background:${esc(col)}"></span><span class="v9-bill-proj-name">${esc(r.project_name || r.project_id)}</span>${repoHtml}</div></td><td class="v9-bar-cell"><span class="v9-inline-share">${renderThreePoolBar(r, pct, col)}<span class="v9-inline-pct">${pct.toFixed(1)}%</span></span></td><td class="num v9-mono-num">${esc(fmtTok(r.tokens))} · ${num(r.cache_hit_pct).toFixed(0)}% cached</td><td class="num v9-mono-num">${esc(fmtUsd2(r.direct_api_usd))}</td><td class="num v9-mono-num">${esc(fmtUsd2(r.allocated_plan_share_usd))}</td><td class="num v9-mono-num v9-bill-retail">${esc(fmtUsd2(r.api_retail_value_usd))}</td></tr>`;
     }).join("") : `<tr><td colspan="6" class="v9-cell-sub">No project billing activity in this window.</td></tr>`;
     const unattr = num(bundle?.home_billing?.unattributed_api_usd ?? bundle?.home_billing?.summary?.unattributed_api_usd);
     const foot = unattr > 0 ? `<div class="v9-bill-foot-note">Includes ${esc(fmtUsd2(unattr))} workstation-level API spend not tied to a single repo.</div>` : "";
     return `<article class="va-card v9-card v9-bill-card" aria-labelledby="v9BillProjectsTitle"><div class="v9-card-head"><h2 id="v9BillProjectsTitle" class="v9-card-title">Client &amp; Project Cost Breakdown</h2><span class="v9-card-sub">Click any project to inspect client billing</span></div><div class="v9-bill-table-scroll" role="region" tabindex="0" aria-label="Client and project cost breakdown"><table class="v9-table booktabs v9-bill-table" data-v9-table="billing_projects"><thead><tr>${sortTh("billing_projects", "project", "Project", { type: "text" })}${sortTh("billing_projects", "pct", "% Cost")}${sortTh("billing_projects", "tokens", "Tokens & Cache", { cls: "num" })}${sortTh("billing_projects", "api", "Direct API $", { cls: "num" })}${sortTh("billing_projects", "plan", "Plan Share $", { cls: "num" })}${sortTh("billing_projects", "retail", "API Retail $", { cls: "num" })}</tr></thead><tbody>${body}</tbody></table></div>${foot}</article>`;
-  }
-
-  function renderHomeCostGrid(bundle) {
-    const rawModels = bundle?.home_billing?.model_rate_card || bundle?.model_rate_card || bundle?.model_usage_vs_target || [];
-    const models = sortRows(rawModels.map(normalizeRateRow), "billing_models", {
-      model: { type: "text", get: (r) => r.label }, rate: (r) => r.input_usd_per_1m,
-      saved: (r) => r.cache_savings_usd, retail: (r) => r.api_retail_usd,
-    });
-    const mHtml = models.length ? models.map((m) => `<tr class="v9-row-compact"><td><span class="v9-swatch-dot" style="background:${esc(modelColor(m.model_key, m))}"></span><span class="v9-cell-main">${esc(m.label)}</span></td><td class="num v9-mono-num">${esc(`${fmtRate(m.input_usd_per_1m)}/${fmtRate(m.cached_usd_per_1m)}/${fmtRate(m.output_usd_per_1m)}`)}</td><td class="num v9-mono-num v9-bill-savings">${esc(fmtUsd2(m.cache_savings_usd))}</td><td class="num v9-mono-num v9-bill-retail">${esc(fmtUsd2(m.api_retail_usd))}</td></tr>`).join("") : `<tr><td colspan="4" class="v9-cell-sub">No model usage in window.</td></tr>`;
-    const rawRoles = bundle?.home_billing?.role_cost_rows || bundle?.subagent_list || [];
-    const roles = sortRows(rawRoles, "billing_roles", {
-      role: { type: "text", get: (r) => r.role }, runs: (r) => r.runs ?? r.steps,
-      tokens: (r) => r.tokens, retail: (r) => r.api_retail_usd ?? r.est_cost_usd,
-    });
-    const rHtml = roles.length ? roles.map((r, i) => `<tr class="v9-row-compact"><td><span class="v9-swatch-dot" style="background:${esc(safeCol(typeof V9.getRolePoolColor === "function" ? V9.getRolePoolColor(r) : seriesColor(i)))}"></span><span class="v9-cell-main">${esc(r.role || "main")}</span></td><td class="num v9-mono-num">${esc(fmtNum(r.runs ?? r.steps))}</td><td class="num v9-mono-num">${esc(fmtTok(r.tokens))}</td><td class="num v9-mono-num v9-bill-retail">${esc(fmtUsd2(r.api_retail_usd ?? r.est_cost_usd))}</td></tr>`).join("") : `<tr><td colspan="4" class="v9-cell-sub">No subagent role spend in window.</td></tr>`;
-    return `<article class="va-card v9-card v9-bill-card" aria-labelledby="v9BillModelRoleTitle"><div class="v9-card-head"><h2 id="v9BillModelRoleTitle" class="v9-card-title">Cost by Model &amp; Subagent Role</h2><span class="v9-card-sub">Daily API retail stack &amp; rate cards</span></div><div id="v9DailyCostChart" class="v9-echarts-host v9-echarts-host-daily" aria-label="Daily cost by model"></div><div class="v9-bill-model-role-grid"><div class="v9-bill-subpanel"><div class="v9-bill-subhead"><span>Model Rate Card &amp; Spend</span></div><div class="v9-bill-table-scroll" role="region" tabindex="0" aria-label="Model rate card and spend"><table class="v9-table booktabs v9-bill-table" data-v9-table="billing_models"><thead><tr>${sortTh("billing_models", "model", "Model", { type: "text" })}${sortTh("billing_models", "rate", "Rate ($/1M in/cache/out)", { cls: "num" })}${sortTh("billing_models", "saved", "Cache Saved $", { cls: "num" })}${sortTh("billing_models", "retail", "Retail $", { cls: "num" })}</tr></thead><tbody>${mHtml}</tbody></table></div></div><div class="v9-bill-subpanel"><div class="v9-bill-subhead"><span>Subagent Role Spend</span></div><div class="v9-bill-table-scroll" role="region" tabindex="0" aria-label="Subagent role spend"><table class="v9-table booktabs v9-bill-table" data-v9-table="billing_roles"><thead><tr>${sortTh("billing_roles", "role", "Role", { type: "text" })}${sortTh("billing_roles", "runs", "Runs", { cls: "num" })}${sortTh("billing_roles", "tokens", "Tokens", { cls: "num" })}${sortTh("billing_roles", "retail", "Est Retail $", { cls: "num" })}</tr></thead><tbody>${rHtml}</tbody></table></div></div></div></article>`;
   }
 
   function renderScopedKpis(bundle, pb) {
@@ -452,7 +366,7 @@
     });
   }
 
-  const DAILY_POOL_CARD_HTML = '<article id="v9BillingDailyPoolCard" class="va-card v9-card v9-bill-card" data-dynamic-pool-card="1" aria-labelledby="v9DailyPoolTitle"><div class="v9-card-head"><div class="v9-analytics-bar-grp"><h2 id="v9DailyPoolTitle" class="v9-card-title">Daily Cost by Pool</h2><span id="v9DailyPoolSub" class="v9-card-sub"></span></div><div id="v9DailyPoolLegend" class="v9-pacer-legend v9-daily-pool-legend" aria-label="Cost pools"></div></div><div id="v9DailyPoolCostChart" class="v9-echarts-host v9-echarts-host-daily" data-dynamic-pool-chart="1" aria-label="Daily cost by pool"></div></article>';
+  const DAILY_POOL_CARD_HTML = '<article id="v9BillingDailyPoolCard" class="va-card v9-card v9-bill-card" data-dynamic-pool-card="1" aria-labelledby="v9DailyPoolTitle"><div class="v9-card-head"><div class="v9-analytics-bar-grp"><h2 id="v9DailyPoolTitle" class="v9-card-title">Daily Cost</h2><span id="v9DailyPoolSub" class="v9-card-sub"></span></div><div id="v9DailyCostModeGroup" class="va-tb-group v9-pool-mode-toggle" role="group" aria-label="Daily cost grouping"><button type="button" class="va-tb-btn" data-cost-mode="pool" aria-pressed="true">By Pool</button><button type="button" class="va-tb-btn" data-cost-mode="model" aria-pressed="false">By Model</button></div><div id="v9DailyPoolLegend" class="v9-pacer-legend v9-daily-pool-legend" aria-label="Cost breakdown"></div></div><div id="v9DailyPoolCostChart" class="v9-echarts-host v9-echarts-host-daily" data-dynamic-pool-chart="1" aria-label="Daily cost chart"></div></article>';
 
   function resolveExternalPoolTarget(host) {
     const ids = ["v9BillingDailyPoolCard", "v9DailyPoolHost", "v9DailyPoolCostChart"];
@@ -473,15 +387,13 @@
     if (kpiGrid?.classList) { kpiGrid.classList.remove("is-two-up"); kpiGrid.classList.add("va-kpi-gauge-grid", "v9-kpi-four-up"); }
     const extTarget = resolveExternalPoolTarget(host), poolPfx = !extTarget && host ? DAILY_POOL_CARD_HTML : "";
     if (isScoped) {
-      disposeDailyChart();
       const pb = bundle.project_billing || buildScopedFallback(bundle);
       if (kpiGrid) kpiGrid.innerHTML = renderScopedKpis(bundle, pb);
       if (host) { host.innerHTML = `${poolPfx}${renderScopedLedgerCard(pb)}${renderScopedRateCard(pb)}`; bindHostEvents(host); }
     } else {
       const bm = V9.BillingMath?.computeBillingModel ? V9.BillingMath.computeBillingModel(bundle) : null;
       if (kpiGrid) kpiGrid.innerHTML = renderHomeKpis(bundle, bm);
-      if (host) { host.innerHTML = `${poolPfx}${renderHomeProjectsCard(bundle)}${renderHomeCostGrid(bundle)}`; bindHostEvents(host); }
-      renderDailyCostChart(bundle);
+      if (host) { host.innerHTML = `${poolPfx}${renderHomeProjectsCard(bundle)}`; bindHostEvents(host); }
     }
     const poolOpts = extTarget ? (extTarget.id === "v9DailyPoolCostChart" ? { hostEl: extTarget } : { cardEl: extTarget })
       : { cardEl: getEl("v9BillingDailyPoolCard") || host?.querySelector?.("#v9BillingDailyPoolCard") || null, hostEl: getEl("v9DailyPoolCostChart") || host?.querySelector?.("#v9DailyPoolCostChart") || null };

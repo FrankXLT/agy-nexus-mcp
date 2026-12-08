@@ -81,7 +81,8 @@ def test_classic_cross_link_navbar_invariance_and_workbench_dom() -> None:
 
     topbar_match = re.search(r"<header\b[^>]*class=\"v9-topbar\"[^>]*>([\s\S]*?)</header>", v9_html)
     assert topbar_match is not None
-    assert 'id="v9HomeScopeBtn"' in topbar_match.group(1) and 'id="v9ProjectPickerBtn"' in topbar_match.group(1)
+    assert 'id="v9HomeScopeBtn"' not in topbar_match.group(1) and 'id="v9CrumbSep"' not in topbar_match.group(1)
+    assert 'id="v9ProjectPickerBtn"' in topbar_match.group(1) and "All Projects" in topbar_match.group(1)
     assert 'id="v9MenuBtn"' not in topbar_match.group(1)
     row2_match = re.search(r"<nav\b[^>]*id=\"v9Row2Bar\"[^>]*>([\s\S]*?)</nav>", v9_html)
     assert row2_match is not None
@@ -99,6 +100,7 @@ def test_classic_cross_link_navbar_invariance_and_workbench_dom() -> None:
     for cockpit_id in ("v9Row2Bar", "v9MobileBottomNav", "v9ProjectPickerBtn", "v9AnalyticsView", "v9BillingView", "v9HandoffsView", "v9RelaysView", "v9DocsView"):
         assert f'id="{cockpit_id}"' in v9_html
     assert 'id="v9DailyStack"' in v9_html and 'class="v9-secondary-pair"' in v9_html
+    assert 'id="v9DailyCostModeGroup"' in v9_html and "By Pool" in v9_html and "By Model" in v9_html
     assert "Activity by Hour of Day" in v9_html
     assert "max-inline-size: 1480px" in v9_analytics_css
 
