@@ -12,19 +12,12 @@ from pathlib import Path
 from typing import Any
 
 from agy_nexus.cost_ledger import collect_archived_ledger_totals, compute_cache_savings_micros
+from agy_nexus.hygiene import resolve_package_resource_dir
 from agy_nexus.inventory import parse_markdown_frontmatter
 from agy_nexus.media_discovery import parse_iso_epoch
-from agy_nexus.model_pricing import (
-    classify_model_key, classify_model_key_status, compute_step_cost_micros,
-    get_canonical_model_keys, split_estimated_tokens,
-)
-from agy_nexus.stats_budget_views import (
-    READONLY_SUBAGENT_ROLES, empty_rework_counters, extract_window_rework,
-    is_read_only_agent_frontmatter, merge_rework_into,
-)
-from agy_nexus.stats_metrics import (
-    fold_subagent_run_sample, init_subagent_role_record, merge_subagent_role_stats, slot_key_epoch,
-)
+from agy_nexus.model_pricing import classify_model_key, classify_model_key_status, compute_step_cost_micros, get_canonical_model_keys, split_estimated_tokens
+from agy_nexus.stats_budget_views import READONLY_SUBAGENT_ROLES, empty_rework_counters, extract_window_rework, is_read_only_agent_frontmatter, merge_rework_into
+from agy_nexus.stats_metrics import fold_subagent_run_sample, init_subagent_role_record, merge_subagent_role_stats, slot_key_epoch
 from agy_nexus.stats_series import resolve_root_conversation, resolve_subagent_model
 from agy_nexus.telemetry_scanner import DISPLAY_TZ, normalize_workspace_name, to_1h_slot
 
@@ -34,8 +27,7 @@ def load_db_conversations(db_file: Path) -> dict[str, dict[str, Any]]:
     from agy_nexus.sessions import pick_primary_workspace_uri
 
     db_convs: dict[str, dict[str, Any]] = {}
-    if not db_file.exists():
-        return db_convs
+    if not db_file.exists(): return db_convs
     try:
         conn = sqlite3.connect(f"file:{db_file}?mode=ro", uri=True, timeout=3.0)
         try:
@@ -44,10 +36,7 @@ def load_db_conversations(db_file: Path) -> dict[str, dict[str, Any]]:
             proj_col = ", project_id" if "project_id" in cols else ""
             agent_col = ", agent_name" if "agent_name" in cols else ""
             killed_col = ", killed" if "killed" in cols else ""
-            rows = conn.execute(
-                f"SELECT conversation_id, title, step_count, last_modified_time, workspace_uris, "
-                f"status, parent_conversation_id{agent_col}{proj_col}{killed_col} FROM conversation_summaries"
-            ).fetchall()
+            rows = conn.execute(f"SELECT conversation_id, title, step_count, last_modified_time, workspace_uris, status, parent_conversation_id{agent_col}{proj_col}{killed_col} FROM conversation_summaries").fetchall()
         finally:
             conn.close()
         for r in rows:
@@ -56,60 +45,43 @@ def load_db_conversations(db_file: Path) -> dict[str, dict[str, Any]]:
             uris = json.loads(r["workspace_uris"] or "[]") if isinstance(r["workspace_uris"], str) and r["workspace_uris"].startswith("[") else []
             title_str = str(r["title"] or cid[:8])
             db_convs[cid] = {
-                "title": title_str, "step_count": int(r["step_count"] or 0),
-                "last_modified": str(r["last_modified_time"] or ""),
-                "workspace": pick_primary_workspace_uri(uris, title_str),
-                "status": str(r["status"] or "IDLE"), "is_subagent": bool(pid),
-                "parent_id": pid, "agent_name": agent_name or "subagent",
-                "project_id": str(r["project_id"] or "") if "project_id" in cols else "",
-                "killed": bool(r["killed"]) if "killed" in cols else False,
+                "title": title_str, "step_count": int(r["step_count"] or 0), "last_modified": str(r["last_modified_time"] or ""),
+                "workspace": pick_primary_workspace_uri(uris, title_str), "status": str(r["status"] or "IDLE"),
+                "is_subagent": bool(pid), "parent_id": pid, "agent_name": agent_name or "subagent",
+                "project_id": str(r["project_id"] or "") if "project_id" in cols else "", "killed": bool(r["killed"]) if "killed" in cols else False,
             }
         for info in db_convs.values():
-            p_obj = db_convs.get(info["parent_id"])
-            if p_obj:
-                if p_obj.get("workspace"):
-                    info["workspace"] = p_obj["workspace"]
-                if p_obj.get("project_id") and not info.get("project_id"):
-                    info["project_id"] = p_obj["project_id"]
+            if p_obj := db_convs.get(info["parent_id"]):
+                if p_obj.get("workspace"): info["workspace"] = p_obj["workspace"]
+                if p_obj.get("project_id") and not info.get("project_id"): info["project_id"] = p_obj["project_id"]
     except Exception:
         pass
     return db_convs
 
-from agy_nexus.hygiene import resolve_package_resource_dir
 
 _SUNSET_MODEL_KEYS = frozenset({"argon", "flash_3_8", "gpt_oss_120b"})
 
 
 def _is_sunset_override(fm: dict[str, Any], stem: str) -> bool:
     tgt, raw_m = str(fm.get("targetModel") or "").strip(), str(fm.get("model") or "").strip().lower()
-    if tgt:
-        return any(classify_model_key(p.strip(), stem) in _SUNSET_MODEL_KEYS for p in tgt.split("/") if p.strip())
-    if raw_m == "inherit":
-        return False
+    if tgt: return any(classify_model_key(p.strip(), stem) in _SUNSET_MODEL_KEYS for p in tgt.split("/") if p.strip())
+    if raw_m == "inherit": return False
     return classify_model_key(raw_m or stem, stem) in _SUNSET_MODEL_KEYS
 
 
 def _iter_agent_frontmatter(agy_config_dir: Path) -> list[tuple[str, str, dict[str, Any]]]:
-    by_role: dict[str, tuple[str, str, dict[str, Any]]] = {}
-    repo_roles: set[str] = set()
-    repo_agents = resolve_package_resource_dir("agents", __file__)
-    user_agents = agy_config_dir / "agents"
+    by_role, repo_roles = {}, set()
+    repo_agents, user_agents = resolve_package_resource_dir("agents", __file__), agy_config_dir / "agents"
     for is_user, root in ((False, repo_agents), (True, user_agents)):
-        if not root.is_dir() or (is_user and repo_agents.is_dir() and root.resolve() == repo_agents.resolve()):
-            continue
+        if not root.is_dir() or (is_user and repo_agents.is_dir() and root.resolve() == repo_agents.resolve()): continue
         for md_path in sorted(root.glob("*.md")):
-            if md_path.name.lower() == "readme.md":
-                continue
-            try:
-                fm, _ = parse_markdown_frontmatter(md_path.read_text(encoding="utf-8", errors="replace"))
-            except OSError:
-                continue
+            if md_path.name.lower() == "readme.md": continue
+            try: fm, _ = parse_markdown_frontmatter(md_path.read_text(encoding="utf-8", errors="replace"))
+            except OSError: continue
             stem, f_stem = str(fm.get("name") or md_path.stem).strip().lower(), md_path.stem.lower()
-            if is_user and (f_stem in repo_roles or stem in repo_roles) and _is_sunset_override(fm, stem):
-                continue
+            if is_user and (f_stem in repo_roles or stem in repo_roles) and _is_sunset_override(fm, stem): continue
             by_role[f_stem] = (stem, f_stem, fm)
-            if not is_user:
-                repo_roles.update((f_stem, stem))
+            if not is_user: repo_roles.update((f_stem, stem))
     return list(by_role.values())
 
 
@@ -117,20 +89,15 @@ def _resolve_sub_conv_model(
     cdata: dict[str, Any], agent_role: str, root_cid: str, parent_model_map: dict[str, str],
     main_mk: str, main_switch_date: str, day_or_slot: str, agent_target_map: dict[str, str],
 ) -> tuple[str, bool]:
-    day_s = (day_or_slot or "")[:10]
-    jm = str(cdata.get("job_model") or "").strip().lower()
-    if jm in ("flash", "flash_lite"):
-        return ("hydrogen" if day_s >= "2026-12-01" else "flash_3_8"), False
-    if jm == "pro":
-        return ("carbon" if day_s >= "2026-12-01" else "argon"), False
+    day_s, jm = (day_or_slot or "")[:10], str(cdata.get("job_model") or "").strip().lower()
+    if jm in ("flash", "flash_lite"): return ("hydrogen" if day_s >= "2026-12-01" else "flash_3_8"), False
+    if jm == "pro": return ("carbon" if day_s >= "2026-12-01" else "argon"), False
     if jm and jm not in ("auto", "default", "inherit", "none", "null"):
         mk, ok = classify_model_key_status(jm, agent_role)
-        if ok:
-            return mk, False
+        if ok: return mk, False
     smk, is_inh = resolve_subagent_model(agent_role, root_cid, parent_model_map, main_mk, main_switch_date, day_or_slot, agent_target_map)
     r_low = (agent_role or "").strip().lower()
-    if day_s >= "2026-12-01" and smk == "flash_3_8" and "3.8" not in r_low and "3.6" not in r_low:
-        return "hydrogen", False
+    if day_s >= "2026-12-01" and smk == "flash_3_8" and "3.8" not in r_low and "3.6" not in r_low: return "hydrogen", False
     return smk, is_inh
 
 
@@ -180,7 +147,7 @@ def init_agg_state() -> dict[str, Any]:
         "daily_steps": {}, "daily_tools": {}, "daily_tokens": {}, "daily_cost": {}, "daily_sessions": {},
         "s1_tot_steps": {}, "s1_tot_toks": {}, "s1_tot_cost": {}, "ws_map": {},
         "s1_mod_steps": {mk: {} for mk in m_keys}, "s1_mod_toks": {mk: {} for mk in m_keys}, "s1_mod_cost": {mk: {} for mk in m_keys},
-        "s1_sub_steps": {}, "s1_sub_toks": {}, "s1_sub_cost": {}, "s1_ws_steps": {}, "root_sess_stats": {},
+        "s1_sub_steps": {}, "s1_sub_toks": {}, "s1_sub_cost": {}, "s1_ws_steps": {}, "root_sess_stats": {}, "archived_projects": {},
         "active_parent_convs": 0, "win_touched_files": 0, "win_diff_lines": 0, "window_steps": 0, "window_tools": 0,
         "rework_counters": empty_rework_counters(), "rework_summary": empty_rework_counters(),
         "surviving_edited_lines": 0, "has_survival_data": False, "_edited_file_hashes": set(),
@@ -188,10 +155,8 @@ def init_agg_state() -> dict[str, Any]:
 
 
 def _fold_slot_metrics(
-    agg: dict[str, Any], cdata: dict[str, Any], r_stat: dict[str, Any], *,
-    s_iso: str, e_iso: str, is_sub: bool, agent_role: str, root_cid: str, ws_name: str,
-    parent_model_map: dict[str, str], main_mk: str, main_switch_date: str,
-    agent_target_map: dict[str, str], bg_dir: Path,
+    agg: dict[str, Any], cdata: dict[str, Any], r_stat: dict[str, Any], *, s_iso: str, e_iso: str, is_sub: bool, agent_role: str,
+    root_cid: str, ws_name: str, parent_model_map: dict[str, str], main_mk: str, main_switch_date: str, agent_target_map: dict[str, str], bg_dir: Path,
 ) -> None:
     s1_st_src, s1_tk_src = cdata.get("slot_1h_steps") or cdata.get("slot_steps") or {}, cdata.get("slot_1h_tokens") or {}
     s1_cs_src, s1_ps_src = cdata.get("slot_1h_cost_micros") or {}, cdata.get("slot_1h_planner_splits") or {}
@@ -298,10 +263,8 @@ def _add_model_split_usage(
 
 
 def _fold_day_models_and_cost(
-    agg: dict[str, Any], cdata: dict[str, Any], *,
-    s_iso: str, e_iso: str, is_sub: bool, agent_role: str, root_cid: str,
-    parent_model_map: dict[str, str], main_mk: str, main_switch_date: str,
-    agent_target_map: dict[str, str], bg_dir: Path, r_stat: dict[str, Any] | None = None,
+    agg: dict[str, Any], cdata: dict[str, Any], *, s_iso: str, e_iso: str, is_sub: bool, agent_role: str, root_cid: str,
+    parent_model_map: dict[str, str], main_mk: str, main_switch_date: str, agent_target_map: dict[str, str], bg_dir: Path, r_stat: dict[str, Any] | None = None,
 ) -> int:
     r_dst = r_stat if r_stat is not None else _ensure_root_sess_stat(agg, root_cid)
     has_day_cost = "day_cost_micros" in cdata
@@ -381,16 +344,14 @@ def _fold_day_models_and_cost(
 def _ensure_root_sess_stat(agg: dict[str, Any], root_cid: str) -> dict[str, Any]:
     return agg["root_sess_stats"].setdefault(root_cid, {
         "win_steps": 0, "win_tools": 0, "win_tokens": 0, "win_cost_micros": 0, "win_touched_files": 0, "win_diff_lines": 0,
-        "sub_runs": 0, "s1_steps": {}, "s1_toks": {}, "s1_cost": {}, "rework_counters": empty_rework_counters(),
-        "surviving_edited_lines": 0, "has_survival_data": False, "_edited_file_hashes": set(),
-        "tok_split": [0, 0, 0], "cache_savings_micros": 0, "model_splits": {}, "model_cost_micros": {},
+        "sub_runs": 0, "s1_steps": {}, "s1_toks": {}, "s1_cost": {}, "rework_counters": empty_rework_counters(), "surviving_edited_lines": 0,
+        "has_survival_data": False, "_edited_file_hashes": set(), "tok_split": [0, 0, 0], "cache_savings_micros": 0, "model_splits": {}, "model_cost_micros": {},
     })
 
 
 def fold_live_conversations(
     agg: dict[str, Any], conv_cache: dict[str, dict[str, Any]], db_convs: dict[str, dict[str, Any]], *,
-    s_iso: str, e_iso: str, parent_model_map: dict[str, str], main_mk: str, main_switch_date: str,
-    agent_target_map: dict[str, str], bg_dir: Path,
+    s_iso: str, e_iso: str, parent_model_map: dict[str, str], main_mk: str, main_switch_date: str, agent_target_map: dict[str, str], bg_dir: Path,
 ) -> None:
     """Fold cached/scanned live conversations into daily, 1h slot, model, rework, and workspace accumulators."""
     from agy_nexus.catalog_report import fold_unmapped_models
@@ -414,15 +375,12 @@ def fold_live_conversations(
         win_tools = sum(int(tcnt or 0) for ds, tcnt in (cdata.get("day_tools") or {}).items() if s_iso <= ds <= e_iso)
         win_tf = sum(int(v or 0) for ds, v in (cdata.get("day_touched_files") or {}).items() if s_iso <= ds <= e_iso)
         win_dl = sum(int(v or 0) for ds, v in (cdata.get("day_diff_lines") or {}).items() if s_iso <= ds <= e_iso)
-
         r_stat = _ensure_root_sess_stat(agg, root_cid)
         r_stat["win_steps"], r_stat["win_tools"], r_stat["win_tokens"] = r_stat["win_steps"] + win_steps, r_stat["win_tools"] + win_tools, r_stat["win_tokens"] + win_toks
         r_stat["win_touched_files"], r_stat["win_diff_lines"] = r_stat["win_touched_files"] + win_tf, r_stat["win_diff_lines"] + win_dl
         agg["window_steps"], agg["window_tools"] = agg["window_steps"] + win_steps, agg["window_tools"] + win_tools
         agg["win_touched_files"], agg["win_diff_lines"] = agg["win_touched_files"] + win_tf, agg["win_diff_lines"] + win_dl
-        if is_sub and win_steps > 0:
-            r_stat["sub_runs"] += 1
-
+        if is_sub and win_steps > 0: r_stat["sub_runs"] += 1
         _fold_slot_metrics(agg, cdata, r_stat, s_iso=s_iso, e_iso=e_iso, is_sub=is_sub, agent_role=agent_role, root_cid=root_cid, ws_name=ws_name, parent_model_map=parent_model_map, main_mk=main_mk, main_switch_date=main_switch_date, agent_target_map=agent_target_map, bg_dir=bg_dir)
         win_cost = _fold_day_models_and_cost(agg, cdata, s_iso=s_iso, e_iso=e_iso, is_sub=is_sub, agent_role=agent_role, root_cid=root_cid, parent_model_map=parent_model_map, main_mk=main_mk, main_switch_date=main_switch_date, agent_target_map=agent_target_map, bg_dir=bg_dir, r_stat=r_stat)
         r_stat["win_cost_micros"] += win_cost
@@ -436,16 +394,54 @@ def fold_live_conversations(
             else:
                 rec = agg["subagent_roles"].setdefault(agent_role, init_subagent_role_record())
                 run_ts = (float(meta.get("last_updated_ts") or 0.0) or parse_iso_epoch(str(meta.get("last_modified") or "")) or float(cdata.get("mtime") or 0.0) or slot_key_epoch(cdata.get("slot_1h_steps"), DISPLAY_TZ))
-                fold_subagent_run_sample(rec, win_steps, win_toks, win_cost, run_ts=run_ts, over_120=(int(meta.get("step_count") or win_steps) > 120 or win_steps > 120))
+                sub_turns = cdata.get("sub_turns")
+                if isinstance(sub_turns, list) and sub_turns:
+                    for t in sub_turns:
+                        if isinstance(t, dict) and s_iso <= str(t.get("date") or "") <= e_iso:
+                            t_st = int(t["steps"])
+                            fold_subagent_run_sample(rec, t_st, int(t["tokens"]), int(t["cost_micros"]), run_ts=float(t.get("ts") or run_ts), over_120=(t_st > 120))
+                else:
+                    fold_subagent_run_sample(rec, win_steps, win_toks, win_cost, run_ts=run_ts, over_120=(win_steps > 120))
                 merge_rework_into(rec, rw_src, surv=surv_src, has_surv=has_surv, file_hashes=f_hashes)
             we["steps"], we["tokens"], we["cost_usd_micros"] = we["steps"] + win_steps, we["tokens"] + win_toks, we["cost_usd_micros"] + win_cost
 
 
+def _merge_archived_projects(dst: dict[str, dict[str, Any]], src: dict[str, dict[str, Any]] | None) -> None:
+    """Merge per-project archived cost_ledger buckets into agg['archived_projects']."""
+    for pid, ap in (src or {}).items():
+        if pid not in dst: dst[pid] = dict(ap); continue
+        dp = dst[pid]
+        for fk in ("win_steps", "win_tokens", "win_cost_micros", "cache_savings_micros"): dp[fk] = int(dp.get(fk) or 0) + int(ap.get(fk) or 0)
+        for i in range(3): dp["tok_split"][i] += int(ap["tok_split"][i])
+        for sk in ("s1_steps", "s1_toks", "s1_cost", "model_cost_micros"):
+            for km, vm in (ap.get(sk) or {}).items(): dp[sk][km] = dp[sk].get(km, 0) + int(vm)
+        for mk, mv in (ap.get("model_splits") or {}).items():
+            pms = dp["model_splits"].setdefault(mk, {"steps": 0, "tokens": 0, "uncached_in": 0, "cached_in": 0, "output": 0, "cost_micros": 0, "cache_savings_micros": 0})
+            for fk, fv in mv.items(): pms[fk] += int(fv)
+        for wp in ap.get("workspaces") or ():
+            if wp and wp not in dp["workspaces"]: dp["workspaces"].append(wp)
+        dp["sessions"].extend(ap.get("sessions") or ())
+
+
+def fold_direct_api_tokens(agg: dict[str, Any], api_summary: dict[str, Any] | None, *, s_iso: str = "", e_iso: str = "") -> None:
+    """Fold windowed direct API entry tokens (when populated) into daily, model, 1h slot & split accumulators."""
+    for e in (api_summary or {}).get("entries") or ():
+        tok, ds = max(0, int(e.get("tokens") or 0)), str(e.get("date_iso") or "")
+        if tok <= 0 or not ds or (s_iso and not (s_iso <= ds <= e_iso)): continue
+        mk = classify_model_key(str(e.get("model_key") or "hydrogen"))
+        u_in, c_in, out_t = max(0, int(e.get("in") or 0)), max(0, int(e.get("cached") or 0)), max(0, int(e.get("out") or 0))
+        if (u_in + c_in + out_t) == 0: u_in, c_in, out_t = split_estimated_tokens(tok)
+        sl_k = to_1h_slot("", float(e["ts"]))[1] if e.get("ts") else f"{ds}T12"
+        agg["daily_tokens"][ds], agg["model_tokens"][mk] = agg["daily_tokens"].get(ds, 0) + tok, agg["model_tokens"].get(mk, 0) + tok
+        agg["s1_tot_toks"][sl_k] = agg["s1_tot_toks"].get(sl_k, 0) + tok
+        agg["s1_mod_toks"].setdefault(mk, {})[sl_k] = agg["s1_mod_toks"].get(mk, {}).get(sl_k, 0) + tok
+        for sp_dst in (agg["tok_split"], agg["model_tok_splits"].setdefault(mk, [0, 0, 0])):
+            sp_dst[0], sp_dst[1], sp_dst[2] = sp_dst[0] + u_in, sp_dst[1] + c_in, sp_dst[2] + out_t
+
+
 def fold_orphaned_and_archived(
-    agg: dict[str, Any], db_convs: dict[str, dict[str, Any]], conv_cache: dict[str, dict[str, Any]],
-    ledger: dict[str, Any], full_live_cids: set[str], *,
-    s_iso: str, e_iso: str, target_pid: str, parent_model_map: dict[str, str],
-    main_mk: str, main_switch_date: str, agent_target_map: dict[str, str], bg_dir: Path,
+    agg: dict[str, Any], db_convs: dict[str, dict[str, Any]], conv_cache: dict[str, dict[str, Any]], ledger: dict[str, Any], full_live_cids: set[str], *,
+    s_iso: str, e_iso: str, target_pid: str, parent_model_map: dict[str, str], main_mk: str, main_switch_date: str, agent_target_map: dict[str, str], bg_dir: Path, projects_map: dict[str, dict[str, Any]] | None = None,
 ) -> int:
     """Fold SQLite-only subagents plus pruned conversations persisted in cost_ledger.json."""
     for cid, meta in db_convs.items():
@@ -477,9 +473,13 @@ def fold_orphaned_and_archived(
         agg["role_model_votes"].setdefault(role, {})[smk] = agg["role_model_votes"].get(role, {}).get(smk, 0) + st_c
         if is_inh: agg["role_inherited"][role] = True
 
-    arch = collect_archived_ledger_totals(ledger, full_live_cids, s_iso, e_iso, allowed_project_id=target_pid, bg_dir=bg_dir)
-    for k_src, k_dst in (("model_steps", "model_totals"), ("model_tokens", "model_tokens"), ("model_cost_micros", "model_cost"), ("model_forecast_micros", "model_fore"), ("model_cache_savings", "model_cache_savings"), ("day_steps", "daily_steps"), ("day_tokens", "daily_tokens"), ("day_cost_micros", "daily_cost"), ("out_of_window_daily_cost", "daily_cost")):
-        for mk, mv in arch[k_src].items(): agg[k_dst][mk] = agg[k_dst].get(mk, 0) + int(mv)
+    arch = collect_archived_ledger_totals(ledger, full_live_cids, s_iso, e_iso, allowed_project_id=target_pid, bg_dir=bg_dir, projects_map=projects_map)
+    for k_src, k_dst in (("model_steps", "model_totals"), ("model_tokens", "model_tokens"), ("model_cost_micros", "model_cost"), ("model_forecast_micros", "model_fore"), ("model_cache_savings", "model_cache_savings"), ("day_steps", "daily_steps"), ("day_tokens", "daily_tokens"), ("day_cost_micros", "daily_cost"), ("out_of_window_daily_cost", "daily_cost"), ("s1_tot_steps", "s1_tot_steps"), ("s1_tot_toks", "s1_tot_toks"), ("s1_tot_cost", "s1_tot_cost")):
+        for mk, mv in (arch.get(k_src) or {}).items(): agg[k_dst][mk] = agg[k_dst].get(mk, 0) + int(mv)
+    for k_nest in ("s1_mod_steps", "s1_mod_toks", "s1_mod_cost", "s1_sub_steps", "s1_sub_toks", "s1_sub_cost", "s1_ws_steps"):
+        for ok, smap in (arch.get(k_nest) or {}).items():
+            dst_s = agg[k_nest].setdefault(ok, {})
+            for sl_k, sv in smap.items(): dst_s[sl_k] = dst_s.get(sl_k, 0) + int(sv)
     for mk, sp_v in (arch.get("model_tok_splits") or {}).items():
         dst_sp = agg["model_tok_splits"].setdefault(mk, [0, 0, 0])
         for idx in range(3): dst_sp[idx] += int(sp_v[idx])
@@ -487,7 +487,7 @@ def fold_orphaned_and_archived(
         we = agg["ws_map"].setdefault(ws_n, {"workspace": ws_n, "sessions": 0, "steps": 0, "tokens": 0, "cost_usd_micros": 0})
         we["sessions"], we["steps"], we["tokens"], we["cost_usd_micros"] = we["sessions"] + int(aw.get("sessions") or 0), we["steps"] + int(aw.get("steps") or 0), we["tokens"] + int(aw.get("tokens") or 0), we["cost_usd_micros"] + int(aw.get("cost_usd_micros") or 0)
     for role_k, asr in (arch.get("subagent_roles") or {}).items():
-        sr = agg["subagent_roles"].setdefault(role_k, init_subagent_role_record())
-        merge_subagent_role_stats(sr, asr)
+        merge_subagent_role_stats(agg["subagent_roles"].setdefault(role_k, init_subagent_role_record()), asr)
     for idx in range(3): agg["tok_split"][idx] += int(arch["token_split"][idx])
+    _merge_archived_projects(agg["archived_projects"], arch.get("archived_projects"))
     return int(arch["archived_convs"])

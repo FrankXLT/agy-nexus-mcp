@@ -1,5 +1,5 @@
 /* SPDX-License-Identifier: Apache-2.0 */
-/* AGY-Nexus /web/v9 — Efficiency & Rework Card & Session Inspector Navigation */
+/* AGY-Nexus /web/v9 -- Efficiency & Rework Card & Session Inspector Navigation */
 (() => {
   const root = typeof window !== "undefined" ? window : globalThis;
   const V9 = (root.AgyV9 = root.AgyV9 || root.V9 || {});
@@ -39,7 +39,7 @@
   }
 
   function renderTile({ kpiKey, label, value, sub, title }) {
-    return `<div class="v9-eff-tile v9-stat-cell" data-kpi-key="${esc(kpiKey)}" title="${esc(title)}"><div class="v9-eff-tile-head"><span class="v9-eff-lbl">${esc(label)}</span></div><div class="v9-eff-val">${esc(value)}</div><div class="v9-eff-sub">${esc(sub)}</div></div>`;
+    return `<div class="v9-eff-tile v9-stat-cell" data-kpi-key="${esc(kpiKey)}" title="${esc(title)}"><div class="v9-eff-tile-head"><span class="v9-eff-lbl">${esc(label)}</span></div><div class="v9-eff-val v9-mono-num">${esc(value)}</div><div class="v9-eff-sub v9-mono-num">${esc(sub)}</div></div>`;
   }
 
   function prefersReducedMotion() {
@@ -135,14 +135,14 @@
     const rw = bundle.rework_summary || {}, kpis = bundle.kpis || {};
     const m = computeReworkMetrics(rw, { steps: kpis.window_steps, tools: kpis.window_tool_calls != null ? kpis.window_tool_calls : kpis.window_tools });
     const spanTag = resolveSpanTag(bundle), isIdle = m.editOps <= 0;
-    const subLine = !isIdle ? `${fmtN(m.sessEdits)} sessions with edits · ${fmtN(m.tools)} tool calls` : (m.tools > 0 ? `${fmtN(m.tools)} tool calls · 0 file edits` : "No file edits in selected period");
-    const head = `<div class="v9-card-head"><div class="v9-eff-head-left"><h2 id="v9EfficiencyTitle" class="v9-card-title">Efficiency &amp; Rework</h2><span class="v9-eff-span-tag">${esc(spanTag)}</span><span class="v9-card-sub">${esc(subLine)}</span></div></div>`;
+    const subLine = !isIdle ? `${fmtN(m.sessEdits)} sessions with edits \u00b7 ${fmtN(m.tools)} tool calls` : (m.tools > 0 ? `${fmtN(m.tools)} tool calls \u00b7 0 file edits` : "No file edits in selected period");
+    const head = `<div class="v9-card-head"><div class="v9-eff-head-left"><h2 id="v9EfficiencyTitle" class="v9-card-title">Efficiency &amp; Rework</h2><span class="v9-eff-span-tag v9-mono-num">${esc(spanTag)}</span><span class="v9-card-sub">${esc(subLine)}</span></div></div>`;
     const readMb = m.readBytes / (1024 * 1024), readMbTxt = m.readBytes > 0 && readMb < 0.1 ? readMb.toFixed(2) : readMb.toFixed(1);
     const tiles = [
-      renderTile({ kpiKey: "first_pass_clean", label: "First-Pass Clean %", value: !isIdle && m.firstPassCleanPct != null ? `${m.firstPassCleanPct.toFixed(1)}%` : "—", sub: isIdle ? "0 edits · 0 loops" : `${fmtN(m.editOps)} edits · ${fmtN(m.loops)} loops`, title: isIdle ? "No file edits in selected period" : `Formula: 100% - (rework_loops / edit_ops) = 100% - (${m.loops} / ${m.editOps})` }),
-      renderTile({ kpiKey: "edits_per_file", label: "Edits per File per Session", value: !isIdle && m.editsPerFile != null ? m.editsPerFile.toFixed(2) : "—", sub: isIdle ? "0 files · 0 sessions" : `${fmtN(m.uniqFiles)} files · ${fmtN(m.sessEdits)} sessions`, title: isIdle ? "No file edits in selected period" : `Mean edits per unique file per session (${m.uniqFiles} files across ${m.sessEdits} sessions)` }),
-      renderTile({ kpiKey: "read_kb_per_edit", label: "KB Read per Edit", value: !isIdle && m.readKbPerEdit != null ? `${m.readKbPerEdit.toFixed(1)} KB` : "—", sub: `${readMbTxt} MB read`, title: isIdle ? "No file edits in selected period" : `Formula: (read_bytes / 1024) / edit_ops = ${m.readKb.toFixed(1)} KB / ${m.editOps}` }),
-      renderTile({ kpiKey: "tool_success", label: "Tool Success %", value: m.toolSuccessPct != null ? `${m.toolSuccessPct.toFixed(1)}%` : "—", sub: `${fmtN(m.tools)} calls · ${fmtN(m.failedSteps)} failed ${m.failedSteps === 1 ? "step" : "steps"}`, title: m.tools > 0 ? `Tool call success rate: ${fmtN(m.tools)} calls · ${fmtN(m.failedSteps)} failed steps` : "No tool calls recorded in selected period" }),
+      renderTile({ kpiKey: "first_pass_clean", label: "First-Pass Clean %", value: !isIdle && m.firstPassCleanPct != null ? `${m.firstPassCleanPct.toFixed(1)}%` : "\u2014", sub: isIdle ? "0 edits \u00b7 0 loops" : `${fmtN(m.editOps)} edits \u00b7 ${fmtN(m.loops)} loops`, title: isIdle ? "No file edits in selected period" : `Formula: 100% - (rework_loops / edit_ops) = 100% - (${m.loops} / ${m.editOps})` }),
+      renderTile({ kpiKey: "edits_per_file", label: "Edits per File per Session", value: !isIdle && m.editsPerFile != null ? m.editsPerFile.toFixed(2) : "\u2014", sub: isIdle ? "0 files \u00b7 0 sessions" : `${fmtN(m.uniqFiles)} files \u00b7 ${fmtN(m.sessEdits)} sessions`, title: isIdle ? "No file edits in selected period" : `Mean edits per unique file per session (${m.uniqFiles} files across ${m.sessEdits} sessions)` }),
+      renderTile({ kpiKey: "read_kb_per_edit", label: "KB Read per Edit", value: !isIdle && m.readKbPerEdit != null ? `${m.readKbPerEdit.toFixed(1)} KB` : "\u2014", sub: `${readMbTxt} MB read`, title: isIdle ? "No file edits in selected period" : `Formula: (read_bytes / 1024) / edit_ops = ${m.readKb.toFixed(1)} KB / ${m.editOps}` }),
+      renderTile({ kpiKey: "tool_success", label: "Tool Success %", value: m.toolSuccessPct != null ? `${m.toolSuccessPct.toFixed(1)}%` : "\u2014", sub: `${fmtN(m.tools)} calls \u00b7 ${fmtN(m.failedSteps)} failed ${m.failedSteps === 1 ? "step" : "steps"}`, title: m.tools > 0 ? `Tool call success rate: ${fmtN(m.tools)} calls \u00b7 ${fmtN(m.failedSteps)} failed steps` : "No tool calls recorded in selected period" }),
     ].join("");
     const emptyNotice = isIdle && m.tools <= 0 ? `<div class="v9-eff-empty" role="status">No file edits in selected period</div>` : "";
     host.innerHTML = `${head}<div class="v9-eff-grid v9-eff-strip v9-stat-strip-4">${tiles}</div>${emptyNotice}`;
@@ -166,13 +166,13 @@
     const isRO = isReadOnlySubagentRole(item), m = computeReworkMetrics(item);
     if (isRO) {
       const kbStr = m.readKbPerStep != null ? m.readKbPerStep.toFixed(2) : null;
-      const roTip = `Read-only role · ${m.readKb.toFixed(1)} KB read across ${fmtN(m.steps)} steps${kbStr ? ` (${kbStr} KB/step)` : ""}`;
-      const effInner = kbStr != null ? `<span class="v9-eff-cell-val">${esc(kbStr)}</span> <span class="v9-cell-sub">KB/step</span>` : `<span class="v9-eff-cell-val" data-tone="muted">—</span>`;
-      return `<td data-col="clean" class="num v9-col-secondary v9-mono-num v9-cell-nowrap"><span class="v9-mini-pill" data-tone="ro" title="Read-only role (no file edits expected)">RO</span> <span class="v9-eff-cell-val" data-tone="muted">—</span></td><td data-col="efficiency" class="num v9-col-secondary v9-mono-num v9-cell-nowrap" title="${esc(roTip)}">${effInner}</td>`;
+      const roTip = `Read-only role \u00b7 ${m.readKb.toFixed(1)} KB read across ${fmtN(m.steps)} steps${kbStr ? ` (${kbStr} KB/step)` : ""}`;
+      const effInner = kbStr != null ? `<span class="v9-eff-cell-val">${esc(kbStr)}</span> <span class="v9-cell-sub">KB/step</span>` : `<span class="v9-eff-cell-val" data-tone="muted">\u2014</span>`;
+      return `<td data-col="clean" class="num v9-col-secondary v9-mono-num v9-cell-nowrap"><span class="v9-mini-pill" data-tone="ro" title="Read-only role (no file edits expected)">RO</span> <span class="v9-eff-cell-val" data-tone="muted">\u2014</span></td><td data-col="efficiency" class="num v9-col-secondary v9-mono-num v9-cell-nowrap" title="${esc(roTip)}">${effInner}</td>`;
     }
-    const cleanStr = m.firstPassCleanPct != null ? `${m.firstPassCleanPct.toFixed(1)}%` : "—", readEditTxt = m.readKbPerEdit != null ? `${m.readKbPerEdit.toFixed(1)} KB/edit` : "—";
-    const rwTip = m.editOps > 0 ? `edit_ops: ${fmtN(m.editOps)} · unique_files_edited: ${fmtN(m.uniqFiles)} · read_kb_per_edit: ${readEditTxt} · rework_loops: ${fmtN(m.loops)}` : "No file edits recorded in window";
-    const effInner = m.editsPerFile != null ? `<span class="v9-eff-cell-val">${esc(m.editsPerFile.toFixed(2))}</span> <span class="v9-cell-sub">/file</span>` : `<span class="v9-eff-cell-val" data-tone="muted">—</span>`;
+    const cleanStr = m.firstPassCleanPct != null ? `${m.firstPassCleanPct.toFixed(1)}%` : "\u2014", readEditTxt = m.readKbPerEdit != null ? `${m.readKbPerEdit.toFixed(1)} KB/edit` : "\u2014";
+    const rwTip = m.editOps > 0 ? `edit_ops: ${fmtN(m.editOps)} \u00b7 unique_files_edited: ${fmtN(m.uniqFiles)} \u00b7 read_kb_per_edit: ${readEditTxt} \u00b7 rework_loops: ${fmtN(m.loops)}` : "No file edits recorded in window";
+    const effInner = m.editsPerFile != null ? `<span class="v9-eff-cell-val">${esc(m.editsPerFile.toFixed(2))}</span> <span class="v9-cell-sub">/file</span>` : `<span class="v9-eff-cell-val" data-tone="muted">\u2014</span>`;
     return `<td data-col="clean" class="num v9-col-secondary v9-mono-num v9-cell-nowrap" title="${esc(rwTip)}"><span class="v9-mini-pill" data-tone="rw">RW</span> <span class="v9-eff-cell-val"${m.firstPassCleanPct == null ? ' data-tone="muted"' : ""}>${esc(cleanStr)}</span></td><td data-col="efficiency" class="num v9-col-secondary v9-mono-num v9-cell-nowrap" title="${esc(rwTip)}">${effInner}</td>`;
   }
 
@@ -202,9 +202,9 @@
       read_kb_per_edit: proj.read_kb_per_edit != null ? proj.read_kb_per_edit : src.read_kb_per_edit,
       tool_success_pct: proj.tool_success_pct != null ? proj.tool_success_pct : src.tool_success_pct,
     }, { steps: proj.window_steps });
-    const cleanStr = m.firstPassCleanPct != null ? `${m.firstPassCleanPct.toFixed(1)}%` : "—", editsStr = m.editsPerFile != null ? m.editsPerFile.toFixed(2) : "—";
-    const readTxt = m.readKbPerEdit != null ? `${m.readKbPerEdit.toFixed(1)} KB/edit` : "—";
-    const tip = m.editOps > 0 ? `edit_ops: ${fmtN(m.editOps)} · rework_loops: ${fmtN(m.loops)} · read_kb_per_edit: ${readTxt}` : "No file edits in selected period";
+    const cleanStr = m.firstPassCleanPct != null ? `${m.firstPassCleanPct.toFixed(1)}%` : "\u2014", editsStr = m.editsPerFile != null ? m.editsPerFile.toFixed(2) : "\u2014";
+    const readTxt = m.readKbPerEdit != null ? `${m.readKbPerEdit.toFixed(1)} KB/edit` : "\u2014";
+    const tip = m.editOps > 0 ? `edit_ops: ${fmtN(m.editOps)} \u00b7 rework_loops: ${fmtN(m.loops)} \u00b7 read_kb_per_edit: ${readTxt}` : "No file edits in selected period";
     return `<td data-col="clean" class="v9-col-secondary num v9-mono-num v9-cell-nowrap" title="${esc(tip)}"><span class="v9-eff-cell-val"${m.firstPassCleanPct == null ? ' data-tone="muted"' : ""}>${esc(cleanStr)}</span></td><td data-col="edits_file" class="v9-col-secondary num v9-mono-num v9-cell-nowrap" title="${esc(tip)}"><span class="v9-eff-cell-val"${m.editsPerFile == null ? ' data-tone="muted"' : ""}>${esc(editsStr)}</span></td>`;
   }
 

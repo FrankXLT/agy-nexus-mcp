@@ -19,7 +19,7 @@ import stat
 from typing import Any
 
 from agy_nexus import gemini_budget as gb
-from agy_nexus.cloud_review import _usage_from_response, is_excluded_review_path
+from agy_nexus.cloud_review import _resolve_project_id, _usage_from_response, is_excluded_review_path
 from agy_nexus.config import _compact_json
 from agy_nexus.error_telemetry import classify_error_category, record_error_event
 from agy_nexus.hygiene import is_sensitive_filename
@@ -291,7 +291,14 @@ def run_cloud_plan(goal: str, workspace: str = "", target_files: list[str] | str
         resp = _post_generate(model_id, payload)
         if not isinstance(resp, dict):
             raise ValueError("Invalid non-object generateContent response.")
-        micros = gb.settle_spend(hold_id, model_key="carbon", usage=_usage_from_response(resp), kind="api_cloud_plan")
+        micros = gb.settle_spend(
+            hold_id,
+            model_key="carbon",
+            usage=_usage_from_response(resp),
+            kind="api_cloud_plan",
+            project_id=_resolve_project_id(ws_root),
+            workspace=str(ws_root),
+        )
         settled = True
     except Exception as exc:
         code = getattr(exc, "code", "")

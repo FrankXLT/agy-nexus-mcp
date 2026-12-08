@@ -1,51 +1,56 @@
 /* SPDX-License-Identifier: Apache-2.0 */
-/* AGY-Nexus /web/v9 — Deterministic Synthetic Rolling 5h/7d Decorator for Demo Snapshots */
+/* AGY-Nexus /web/v9 - Deterministic Synthetic Rolling 5h/7d Decorator for Demo Snapshots */
 (() => {
   const SHORT_LABELS = {
-    carbon: "Carbon 4",
-    neon: "Neon 4",
-    argon: "Argon 4",
-    hydrogen: "Hydrogen 4",
-    flash_3_8: "Flash 3.8",
-    claude_opus_5_5: "Opus 5.5",
-    claude_sonnet_5_5: "Sonnet 5.5",
-    gpt_oss_120b: "GPT-OSS 120",
+    carbon: "Carbon 4", neon: "Neon 4", argon: "Argon 4", hydrogen: "Hydrogen 4",
+    flash_3_8: "Flash 3.8", claude_opus_5_5: "Opus 5.5", claude_sonnet_5_5: "Sonnet 5.5", gpt_oss_120b: "GPT-OSS 120",
   };
+  const CANON_MODELS = {
+    carbon: "Gemini 4 Carbon", neon: "Gemini 4 Neon", argon: "Gemini 4 Argon", hydrogen: "Gemini 4 Hydrogen",
+    flash_3_8: "Gemini 3.8 Flash", claude_opus_5_5: "Claude Opus 5.5", claude_sonnet_5_5: "Claude Sonnet 5.5", gpt_oss_120b: "GPT-OSS 120B",
+  };
+  const CANON_RULES = [
+    [/^(?:gemini[\s_.-]*4[\s_.-]*)?hydrogen(?:\s*4)?$/i, "Gemini 4 Hydrogen"],
+    [/^(?:gemini[\s_.-]*4[\s_.-]*)?carbon(?:\s*4)?$/i, "Gemini 4 Carbon"],
+    [/^(?:gemini[\s_.-]*4[\s_.-]*)?neon(?:\s*4)?$/i, "Gemini 4 Neon"],
+    [/^(?:gemini[\s_.-]*4[\s_.-]*)?argon(?:\s*(?:4|pro))?$/i, "Gemini 4 Argon"],
+    [/^(?:gemini[\s_.-]*3[\s_.-]*8[\s_.-]*flash|flash[\s_.-]*3[\s_.-]*8|flash)$/i, "Gemini 3.8 Flash"],
+    [/^(?:claude[\s_.-]*)?(?:sonnet[\s_.-]*5[\s_.-]*5|5[\s_.-]*5[\s_.-]*sonnet|sonnet)$/i, "Claude Sonnet 5.5"],
+    [/^(?:claude[\s_.-]*)?(?:opus[\s_.-]*5[\s_.-]*5|5[\s_.-]*5[\s_.-]*opus|opus)$/i, "Claude Opus 5.5"],
+    [/^(?:gpt[\s_.-]*oss(?:[\s_.-]*120b)?|gpt[\s_.-]*120b|gpt_oss_120b)$/i, "GPT-OSS 120B"],
+  ];
   const GOOGLE_KEYS = new Set(["carbon", "neon", "argon", "hydrogen", "flash_3_8"]);
   const DEPRECATED_MODEL_KEYS = new Set(["argon", "flash_3_8", "gpt_oss_120b"]);
   const MODEL_5H_WEIGHT = { carbon: 1.9, hydrogen: 2.2, neon: 1.4, argon: 0.72, flash_3_8: 1.15, claude_sonnet_5_5: 1.35, claude_opus_5_5: 0.9, gpt_oss_120b: 0.0 };
   const MODEL_7D_WEIGHT = { carbon: 1.3, hydrogen: 1.5, neon: 1.25, argon: 0.92, flash_3_8: 1.05, claude_sonnet_5_5: 1.2, claude_opus_5_5: 1.0, gpt_oss_120b: 0.8 };
   const ROLE_MODELS = {
-    "flash-surgeon": { "5h": ["flash_3_8"], "7d": ["flash_3_8", "hydrogen"] },
-    "hydrogen-surgeon": { "5h": ["hydrogen"], "7d": ["hydrogen", "claude_sonnet_5_5"] },
-    "neon-surgeon": { "5h": ["neon"], "7d": ["neon", "hydrogen"] },
-    "argon-surgeon": { "5h": ["argon"], "7d": ["argon", "carbon"] },
-    "argon-sentinel": { "5h": ["argon"], "7d": ["argon", "carbon"] },
-    "carbon-sentinel": { "5h": ["carbon"], "7d": ["carbon", "argon"] },
-    "claude-sentinel": { "5h": ["claude_sonnet_5_5"], "7d": ["claude_sonnet_5_5", "argon"] },
-    "claude-specialist": { "5h": ["claude_sonnet_5_5"], "7d": ["claude_sonnet_5_5"] },
-    "flash-scout": { "5h": ["flash_3_8"], "7d": ["flash_3_8", "hydrogen"] },
-    "flash-auditor": { "5h": ["flash_3_8"], "7d": ["flash_3_8"] },
-    "argon-architect": { "5h": [], "7d": ["argon"] },
-    "pool-failover": { "5h": [], "7d": ["gpt_oss_120b"] },
+    "flash-surgeon": { "5h": ["flash_3_8"], "7d": ["flash_3_8", "hydrogen"] }, "hydrogen-surgeon": { "5h": ["hydrogen"], "7d": ["hydrogen", "claude_sonnet_5_5"] },
+    "neon-surgeon": { "5h": ["neon"], "7d": ["neon", "hydrogen"] }, "argon-surgeon": { "5h": ["argon"], "7d": ["argon", "carbon"] },
+    "argon-sentinel": { "5h": ["argon"], "7d": ["argon", "carbon"] }, "carbon-sentinel": { "5h": ["carbon"], "7d": ["carbon", "argon"] },
+    "claude-sentinel": { "5h": ["claude_sonnet_5_5"], "7d": ["claude_sonnet_5_5", "argon"] }, "claude-specialist": { "5h": ["claude_sonnet_5_5"], "7d": ["claude_sonnet_5_5"] },
+    "flash-scout": { "5h": ["flash_3_8"], "7d": ["flash_3_8", "hydrogen"] }, "flash-auditor": { "5h": ["flash_3_8"], "7d": ["flash_3_8"] },
+    "argon-architect": { "5h": [], "7d": ["argon"] }, "pool-failover": { "5h": [], "7d": ["gpt_oss_120b"] },
   };
   const r1 = (v) => Number((Number(v || 0)).toFixed(1));
+  const r2 = (v) => Number((Number(v || 0)).toFixed(2));
   const r4 = (v) => Number((Number(v || 0)).toFixed(4));
   const hashStr = (s) => {
     let h = 2166136261;
-    for (let i = 0; i < String(s || "").length; i += 1) {
-      h ^= String(s).charCodeAt(i);
-      h = Math.imul(h, 16777619);
-    }
+    for (let i = 0; i < String(s || "").length; i += 1) { h ^= String(s).charCodeAt(i); h = Math.imul(h, 16777619); }
     return h >>> 0;
   };
+  function canonModelLabel(raw, keyHint) {
+    const cleaned = String(raw == null ? "" : raw).replace(/\s*\((?:inherit|inherited)\)\s*/gi, " ").replace(/\s+/g, " ").trim();
+    const probe = cleaned || String(keyHint || "").trim();
+    if (!probe) return "";
+    if (CANON_MODELS[probe.toLowerCase()]) return CANON_MODELS[probe.toLowerCase()];
+    for (let i = 0; i < CANON_RULES.length; i += 1) if (CANON_RULES[i][0].test(probe)) return CANON_RULES[i][1];
+    return cleaned || probe;
+  }
 
   function resolveLiveFlag(payload) {
     if (payload.live === false || (payload.period && payload.period.live === false)) return false;
-    const p = payload.period || {};
-    const tf = String(p.timeframe || "").trim().toLowerCase();
-    const off = Number(p.offset || 0);
-    const key = String(p.key || "").trim().toLowerCase();
+    const p = payload.period || {}, tf = String(p.timeframe || "").trim().toLowerCase(), off = Number(p.offset || 0), key = String(p.key || "").trim().toLowerCase();
     if (tf === "month" && off < 0) return false;
     if (key === "last_month" || /^month_\d{4}_\d{2}$/.test(key)) return false;
     return true;
@@ -53,13 +58,9 @@
 
   function makeWindowObj(st, tk, cm, totSt, totTk, totCm, isLive) {
     return {
-      steps: Math.round(st), tokens: Math.round(tk), cost_micros: Math.round(cm),
-      cost_usd: r4(cm / 1e6),
-      steps_pct: totSt > 0 ? r1((st / totSt) * 100) : 0,
-      tokens_pct: totTk > 0 ? r1((tk / totTk) * 100) : 0,
-      cost_pct: totCm > 0 ? r1((cm / totCm) * 100) : 0,
-      share_pct: totSt > 0 ? r1((st / totSt) * 100) : 0,
-      live: isLive,
+      steps: Math.round(st), tokens: Math.round(tk), cost_micros: Math.round(cm), cost_usd: r4(cm / 1e6),
+      steps_pct: totSt > 0 ? r1((st / totSt) * 100) : 0, tokens_pct: totTk > 0 ? r1((tk / totTk) * 100) : 0,
+      cost_pct: totCm > 0 ? r1((cm / totCm) * 100) : 0, share_pct: totSt > 0 ? r1((st / totSt) * 100) : 0, live: isLive,
     };
   }
 
@@ -70,10 +71,7 @@
     const prevScale = (idx, salt) => 0.55 + (((idx + 1) * 37 + salt * 11) % 9) * 0.1;
     const prevRaw = rawList.map((r, idx) => {
       const k5 = prevScale(idx, 1), k7 = prevScale(idx, 2);
-      return {
-        s5: Math.round(r.s5 * k5), t5: Math.round(r.t5 * k5), c5: Math.round(r.c5 * k5),
-        s7: Math.round(r.s7 * k7), t7: Math.round(r.t7 * k7), c7: Math.round(r.c7 * k7),
-      };
+      return { s5: Math.round(r.s5 * k5), t5: Math.round(r.t5 * k5), c5: Math.round(r.c5 * k5), s7: Math.round(r.s7 * k7), t7: Math.round(r.t7 * k7), c7: Math.round(r.c7 * k7) };
     });
     const p5 = prevRaw.reduce((a, r) => [a[0] + r.s5, a[1] + r.t5, a[2] + r.c5], [0, 0, 0]);
     const p7 = prevRaw.reduce((a, r) => [a[0] + r.s7, a[1] + r.t7, a[2] + r.c7], [0, 0, 0]);
@@ -96,10 +94,8 @@
       const tk = Math.max(0, Number(m.est_tokens != null ? m.est_tokens : (m.tokens || 0)));
       const cm = Math.max(0, Math.round(Number(m.est_cost_usd || 0) * 1e6));
       if (st <= 0 && tk <= 0) return { s5: 0, t5: 0, c5: 0, s7: 0, t7: 0, c7: 0 };
-      const w5 = MODEL_5H_WEIGHT[mk] != null ? MODEL_5H_WEIGHT[mk] : 1.0;
-      const w7 = MODEL_7D_WEIGHT[mk] != null ? MODEL_7D_WEIGHT[mk] : 1.0;
-      const f7 = Math.min(0.45, 0.24 * w7);
-      const f5 = w5 > 0 ? Math.min(f7 * 0.72, 0.032 * w5) : 0;
+      const w5 = MODEL_5H_WEIGHT[mk] != null ? MODEL_5H_WEIGHT[mk] : 1.0, w7 = MODEL_7D_WEIGHT[mk] != null ? MODEL_7D_WEIGHT[mk] : 1.0;
+      const f7 = Math.min(0.45, 0.24 * w7), f5 = w5 > 0 ? Math.min(f7 * 0.72, 0.032 * w5) : 0;
       return {
         s5: f5 > 0 ? Math.max(1, Math.round(st * f5)) : 0, t5: f5 > 0 ? Math.round(tk * f5) : 0, c5: f5 > 0 ? Math.round(cm * f5) : 0,
         s7: Math.max(1, Math.round(st * f7)), t7: Math.round(tk * f7), c7: Math.round(cm * f7),
@@ -114,27 +110,18 @@
     const list = (Array.isArray(keys) && keys.length ? keys : ["argon"]).slice(0, 3);
     const weights = list.length === 1 ? [1.0] : (list.length === 2 ? [0.72, 0.28] : [0.58, 0.27, 0.15]);
     return list.map((mk, idx) => ({
-      model_key: mk,
-      label: SHORT_LABELS[mk] || mk,
-      steps: Math.max(1, Math.round(st * weights[idx])),
-      tokens: Math.round(tk * weights[idx]),
-      cost_micros: Math.round(cm * weights[idx]),
-      pct: r1(weights[idx] * 100),
+      model_key: mk, label: canonModelLabel(mk),
+      steps: Math.max(1, Math.round(st * weights[idx])), tokens: Math.round(tk * weights[idx]), cost_micros: Math.round(cm * weights[idx]), pct: r1(weights[idx] * 100),
     }));
   }
 
   function decorateSubagents(rows, isLive) {
     if (!Array.isArray(rows) || !rows.length) return;
     const raw = rows.map((s) => {
-      const role = String(s.role || "");
-      const st = Math.max(0, Number(s.steps || 0)), tk = Math.max(0, Number(s.tokens || 0));
-      const cm = Math.max(0, Math.round(Number(s.est_cost_usd || 0) * 1e6));
+      const role = String(s.role || ""), st = Math.max(0, Number(s.steps || 0)), tk = Math.max(0, Number(s.tokens || 0)), cm = Math.max(0, Math.round(Number(s.est_cost_usd || 0) * 1e6));
       if (st <= 0) return { s5: 0, t5: 0, c5: 0, s7: 0, t7: 0, c7: 0 };
-      const spec = ROLE_MODELS[role];
-      const h = hashStr(role);
-      const active5h = spec ? spec["5h"].length > 0 : (h % 3 !== 0 && Number(s.runs || 0) >= 2);
-      const f7 = 0.22 + ((h % 13) * 0.012);
-      const f5 = active5h ? (0.025 + ((h % 9) * 0.004)) : 0;
+      const spec = ROLE_MODELS[role], h = hashStr(role), active5h = spec ? spec["5h"].length > 0 : (h % 3 !== 0 && Number(s.runs || 0) >= 2);
+      const f7 = 0.22 + ((h % 13) * 0.012), f5 = active5h ? (0.025 + ((h % 9) * 0.004)) : 0;
       return {
         s5: f5 > 0 ? Math.max(1, Math.round(st * f5)) : 0, t5: f5 > 0 ? Math.round(tk * f5) : 0, c5: f5 > 0 ? Math.round(cm * f5) : 0,
         s7: Math.max(1, Math.round(st * f7)), t7: Math.round(tk * f7), c7: Math.round(cm * f7),
@@ -142,13 +129,10 @@
     });
     attachWindowTriples(rows, raw, isLive);
     rows.forEach((s) => {
-      const role = String(s.role || "");
-      const dom = String(s.dominant_model_key || "argon");
+      const role = String(s.role || ""), dom = String(s.dominant_model_key || "argon");
+      s.dominant_model_label = canonModelLabel(s.dominant_model_label || dom, dom);
       const spec = ROLE_MODELS[role] || { "5h": [dom], "7d": dom === "argon" ? ["argon", "carbon"] : [dom] };
-      s.recent_models = {
-        "5h": buildRecentModelsWindow(spec["5h"], s.last_5h),
-        "7d": buildRecentModelsWindow(spec["7d"], s.last_7d),
-      };
+      s.recent_models = { "5h": buildRecentModelsWindow(spec["5h"], s.last_5h), "7d": buildRecentModelsWindow(spec["7d"], s.last_7d) };
     });
   }
 
@@ -157,32 +141,18 @@
     if (isIdle || st <= 0) {
       return { google_pct: 0, partner_pct: 0, google_steps: 0, partner_steps: 0, google_tokens: 0, partner_tokens: 0, google_cost_micros: 0, partner_cost_micros: 0, top_models: [] };
     }
-    const h = hashStr(`${pid}:${winName}`);
-    const gRatio = winName === "5h" ? [1.0, 0.88, 0.76, 0.65][h % 4] : [0.92, 0.82, 0.71, 0.62][h % 4];
-    const gPct = r1(gRatio * 100), pPct = r1(Math.max(0, 100 - gPct));
-    const gPool = ["carbon", "hydrogen", "neon", "argon", "flash_3_8"];
+    const h = hashStr(`${pid}:${winName}`), gRatio = winName === "5h" ? [1.0, 0.88, 0.76, 0.65][h % 4] : [0.92, 0.82, 0.71, 0.62][h % 4];
+    const gPct = r1(gRatio * 100), pPct = r1(Math.max(0, 100 - gPct)), gPool = ["carbon", "hydrogen", "neon", "argon", "flash_3_8"];
     const m1 = gPool[h % gPool.length], m2 = gPool[(h + 2) % gPool.length];
-    const topModels = [];
-    if (pPct > 0) {
-      const g1Pct = r1(gPct * 0.68), g2Pct = r1(gPct - g1Pct);
-      [ [m1, g1Pct], ["claude_sonnet_5_5", pPct], [m2, g2Pct] ].forEach(([mk, pct]) => {
-        if (pct <= 0) return;
-        const isG = GOOGLE_KEYS.has(mk);
-        topModels.push({ model_key: mk, label: SHORT_LABELS[mk] || mk, steps: Math.max(1, Math.round((st * pct) / 100)), tokens: Math.round((tk * pct) / 100), cost_micros: Math.round((cm * pct) / 100), pct, pool_key: isG ? "google" : "partner", pool: isG ? "Google" : "Partner" });
-      });
-    } else {
-      const g1Pct = 70.0, g2Pct = 30.0;
-      [ [m1, g1Pct], [m2, g2Pct] ].forEach(([mk, pct]) => {
-        topModels.push({ model_key: mk, label: SHORT_LABELS[mk] || mk, steps: Math.max(1, Math.round((st * pct) / 100)), tokens: Math.round((tk * pct) / 100), cost_micros: Math.round((cm * pct) / 100), pct, pool_key: "google", pool: "Google" });
-      });
-    }
-    topModels.sort((a, b) => b.pct - a.pct);
+    const pairs = pPct > 0 ? [[m1, r1(gPct * 0.68)], ["claude_sonnet_5_5", pPct], [m2, r1(gPct - r1(gPct * 0.68))]] : [[m1, 70.0], [m2, 30.0]];
+    const topModels = pairs.filter(([, pct]) => pct > 0).map(([mk, pct]) => {
+      const isG = GOOGLE_KEYS.has(mk);
+      return { model_key: mk, label: SHORT_LABELS[mk] || mk, steps: Math.max(1, Math.round((st * pct) / 100)), tokens: Math.round((tk * pct) / 100), cost_micros: Math.round((cm * pct) / 100), pct, pool_key: isG ? "google" : "partner", pool: isG ? "Google" : "Partner" };
+    }).sort((a, b) => b.pct - a.pct);
     return {
-      google_pct: gPct, partner_pct: pPct,
-      google_steps: Math.round(st * gRatio), partner_steps: Math.max(0, st - Math.round(st * gRatio)),
+      google_pct: gPct, partner_pct: pPct, google_steps: Math.round(st * gRatio), partner_steps: Math.max(0, st - Math.round(st * gRatio)),
       google_tokens: Math.round(tk * gRatio), partner_tokens: Math.max(0, tk - Math.round(tk * gRatio)),
-      google_cost_micros: Math.round(cm * gRatio), partner_cost_micros: Math.max(0, cm - Math.round(cm * gRatio)),
-      top_models: topModels,
+      google_cost_micros: Math.round(cm * gRatio), partner_cost_micros: Math.max(0, cm - Math.round(cm * gRatio)), top_models: topModels,
     };
   }
 
@@ -191,13 +161,10 @@
     const allProjs = [...(projHier.top_projects || []), ...(projHier.idle_projects || [])].filter(Boolean);
     if (!allProjs.length) return;
     const raw = allProjs.map((p, idx) => {
-      const st = Math.max(0, Number(p.window_steps || 0)), tk = Math.max(0, Number(p.window_tokens || 0));
-      const cm = Math.max(0, Math.round(Number(p.window_cost_usd || 0) * 1e6));
+      const st = Math.max(0, Number(p.window_steps || 0)), tk = Math.max(0, Number(p.window_tokens || 0)), cm = Math.max(0, Math.round(Number(p.window_cost_usd || 0) * 1e6));
       if (p.is_idle || st <= 0) return { s5: 0, t5: 0, c5: 0, s7: 0, t7: 0, c7: 0 };
-      const h = hashStr(p.project_id || p.project_name || String(idx));
-      const has5h = idx < 6 || (h % 3 === 0);
-      const f7 = 0.24 + ((h % 11) * 0.015);
-      const f5 = has5h ? (0.024 + ((h % 7) * 0.006)) : 0;
+      const h = hashStr(p.project_id || p.project_name || String(idx)), has5h = idx < 6 || (h % 3 === 0);
+      const f7 = 0.24 + ((h % 11) * 0.015), f5 = has5h ? (0.024 + ((h % 7) * 0.006)) : 0;
       return {
         s5: f5 > 0 ? Math.max(1, Math.round(st * f5)) : 0, t5: f5 > 0 ? Math.round(tk * f5) : 0, c5: f5 > 0 ? Math.round(cm * f5) : 0,
         s7: Math.max(1, Math.round(st * f7)), t7: Math.round(tk * f7), c7: Math.round(cm * f7),
@@ -205,12 +172,8 @@
     });
     attachWindowTriples(allProjs, raw, isLive);
     allProjs.forEach((p) => {
-      const idle = Boolean(p.is_idle) || Number(p.window_steps || 0) <= 0;
-      const pid = String(p.project_id || p.project_name || "");
-      p.recent_pool_split = {
-        "5h": buildPoolSplitWin(p.last_5h, pid, "5h", idle),
-        "7d": buildPoolSplitWin(p.last_7d, pid, "7d", idle),
-      };
+      const idle = Boolean(p.is_idle) || Number(p.window_steps || 0) <= 0, pid = String(p.project_id || p.project_name || "");
+      p.recent_pool_split = { "5h": buildPoolSplitWin(p.last_5h, pid, "5h", idle), "7d": buildPoolSplitWin(p.last_7d, pid, "7d", idle) };
     });
   }
 
@@ -221,25 +184,15 @@
     const totTk = rows.reduce((a, r) => a + Math.max(0, Number(r.est_tokens || 0)), 0);
     const totCost = rows.reduce((a, r) => a + Math.max(0, Number(r.est_cost_usd || 0)), 0);
     const breakdown = rows.map((r) => {
-      const st = Math.max(0, Number(r.actual_calls || 0));
-      const tk = Math.max(0, Number(r.est_tokens || 0));
-      const usd = Math.max(0, Number(r.est_cost_usd || 0));
-      const cm = Math.round(usd * 1e6);
-      const stPct = totSt > 0 ? r1((st / totSt) * 100) : r1(r.actual_pct || 0);
-      const tkPct = totTk > 0 ? r1((tk / totTk) * 100) : r1(r.token_share_pct || 0);
-      const csPct = totCost > 0 ? r1((usd / totCost) * 100) : r1(r.cost_share_pct || 0);
-      const mk = String(r.model_key || r.key || "");
-      const isDep = r.deprecated != null ? Boolean(r.deprecated) : DEPRECATED_MODEL_KEYS.has(mk);
-      const poolStr = String(r.pool || "");
-      const pk = r.pool_key || (poolStr.toLowerCase().includes("partner") ? "partner" : "google");
+      const st = Math.max(0, Number(r.actual_calls || 0)), tk = Math.max(0, Number(r.est_tokens || 0)), usd = Math.max(0, Number(r.est_cost_usd || 0)), cm = Math.round(usd * 1e6);
+      const stPct = totSt > 0 ? r1((st / totSt) * 100) : r1(r.actual_pct || 0), tkPct = totTk > 0 ? r1((tk / totTk) * 100) : r1(r.token_share_pct || 0), csPct = totCost > 0 ? r1((usd / totCost) * 100) : r1(r.cost_share_pct || 0);
+      const mk = String(r.model_key || r.key || ""), isDep = r.deprecated != null ? Boolean(r.deprecated) : DEPRECATED_MODEL_KEYS.has(mk);
+      const pk = r.pool_key || (String(r.pool || "").toLowerCase().includes("partner") ? "partner" : "google");
       return {
         model_key: r.model_key, label: r.label, short_label: r.short_label || SHORT_LABELS[r.model_key] || r.label,
-        pool: pk === "partner" ? "Partner" : "Google", pool_key: pk,
-        steps: st, actual_calls: st, tokens: tk, est_tokens: tk,
-        cost_micros: cm, cost_usd: r4(usd),
-        steps_pct: stPct, tokens_pct: tkPct, cost_pct: csPct, share_pct: stPct,
-        deprecated: isDep, sunset_date: isDep ? (r.sunset_date || "2026-11-30") : null,
-        last_5h: r.last_5h, last_7d: r.last_7d,
+        pool: pk === "partner" ? "Partner" : "Google", pool_key: pk, steps: st, actual_calls: st, tokens: tk, est_tokens: tk,
+        cost_micros: cm, cost_usd: r4(usd), steps_pct: stPct, tokens_pct: tkPct, cost_pct: csPct, share_pct: stPct,
+        deprecated: isDep, sunset_date: isDep ? (r.sunset_date || "2026-11-30") : null, last_5h: r.last_5h, last_7d: r.last_7d,
       };
     }).filter((x) => x.steps > 0 || x.tokens > 0 || x.cost_micros > 0 || (x.last_5h && x.last_5h.steps > 0) || (x.last_7d && x.last_7d.steps > 0));
     breakdown.sort((a, b) => (b.steps - a.steps) || (b.tokens - a.tokens) || (b.cost_micros - a.cost_micros) || String(a.model_key).localeCompare(String(b.model_key)));
@@ -323,6 +276,7 @@
     }
     ad.mcp_takeaway = cleanTakeaway(ad.mcp_takeaway) || cleanTakeaway(ad.idle_mcp_summary) || (ad.unused_count > 0 ? `${ad.unused_count} enabled ${ad.unused_count === 1 ? "MCP" : "MCPs"} (${ad.unused_schema_kb.toFixed(1)} KB schema) had 0 calls, led by ${ad.unused_mcps.slice(0, 3).map((u) => u.server).join(", ")}.` : "All enabled MCP servers recorded tool calls in this window.");
     ad.idle_mcp_summary = ad.mcp_takeaway;
+    normalizeCanonicalModels(b);
     return b;
   }
   function scopeInsights(raw, proj, sessions, pSteps, shareRatio) {
@@ -373,6 +327,86 @@
     return raw;
   }
 
+  const WIRE_PRODUCTS = ["Antigravity IDE", "Gemini Web / Cloud"];
+  const WIRE_SEED = [
+    [0, "agy-praxis-mcp", "polyglot_outline", 12, 1.15], [1, "gemini-api-docs", "query_docs", 28, 2.10], [0, "serena", "replace_symbol_body", 36, 3.10],
+    [1, "gemini-web", "url_context", 195, 4.30], [0, "agy-praxis-mcp", "praxis_handoff_inbox", 15, 2.30], [1, "agy-nexus-mcp", "cloud_review", 2400, 18.60],
+    [0, "portainer", "StackList", 112, 7.20], [1, "gemini-web", "web_search", 1950, 17.60], [0, "agy-praxis-mcp", "polyglot_search", 142, 9.60],
+    [1, "gemini-api-docs", "query_docs", 92, 5.60], [0, "serena", "find_symbol", 82, 4.80], [1, "gemini-web", "url_context", 740, 10.80],
+    [0, "chrome-devtools", "take_screenshot", 1340, 18.20], [1, "agy-nexus-mcp", "cloud_review", 920, 12.10], [0, "agy-praxis-mcp", "polyglot_outline", 64, 5.40],
+    [1, "gemini-web", "web_search", 640, 11.20], [0, "serena", "replace_symbol_body", 168, 6.75], [1, "gemini-api-docs", "query_docs", 310, 9.80],
+    [0, "agy-praxis-mcp", "praxis_handoff_inbox", 52, 4.95], [1, "agy-nexus-mcp", "cloud_review", 1680, 16.50], [0, "portainer", "StackList", 520, 14.60],
+    [1, "gemini-web", "url_context", 1520, 16.20], [0, "serena", "find_symbol", 225, 10.50], [1, "gemini-web", "web_search", 1180, 15.40],
+    [0, "agy-praxis-mcp", "polyglot_search", 46, 4.25], [0, "chrome-devtools", "take_screenshot", 410, 13.80], [1, "gemini-web", "web_search", 260, 5.80],
+    [0, "serena", "find_symbol", 24, 1.60], [1, "agy-nexus-mcp", "cloud_review", 480, 6.90], [0, "agy-praxis-mcp", "polyglot_search", 18, 1.85],
+  ];
+  function buildTopSubtools(calls) {
+    const totB = calls.reduce((s, r) => s + Number(r.bytes || 0), 0), totC = calls.length, acc = new Map();
+    calls.forEach((r) => {
+      const srv = String(r.server || "agy-nexus"), sub = String(r.subtool || r.tool || "call"), key = `${srv}\0${sub}`;
+      let g = acc.get(key);
+      if (!g) { g = { server: srv, subtool: sub, calls: 0, bytes: 0, kb: 0, mkb: 0, ms: 0, mms: 0, u20: 0, durs: [], prods: new Map() }; acc.set(key, g); }
+      const b = Number(r.bytes || 0), kb = Number(r.kb || 0), ms = Number(r.duration_ms || 0), prod = String(r.product || WIRE_PRODUCTS[0]);
+      g.calls += 1; g.bytes += b; g.kb += kb; g.mkb = Math.max(g.mkb, kb); g.ms += ms; g.mms = Math.max(g.mms, ms);
+      g.durs.push(ms); g.u20 += r.under_20kb_budget === false ? 0 : 1; g.prods.set(prod, (g.prods.get(prod) || 0) + 1);
+    });
+    return Array.from(acc.values()).map((g) => {
+      const sorted = g.durs.slice().sort((a, b) => a - b), p95 = sorted[Math.min(sorted.length - 1, Math.max(0, Math.ceil(sorted.length * 0.95) - 1))] || 0;
+      const topProd = Array.from(g.prods.entries()).sort((a, b) => b[1] - a[1])[0][0];
+      return {
+        server: g.server, subtool: g.subtool, display_name: `${g.server}:${g.subtool}`, product: topProd, calls: g.calls, bytes: g.bytes,
+        wire_share_pct: r1(totB > 0 ? (g.bytes / totB) * 100 : (g.calls / Math.max(1, totC)) * 100),
+        avg_kb: r2(g.kb / g.calls), max_kb: r2(g.mkb), avg_ms: r1(g.ms / g.calls), p95_ms: r1(p95), max_ms: r1(g.mms), under_20kb_pct: r1((g.u20 / g.calls) * 100),
+      };
+    }).sort((a, b) => (b.calls - a.calls) || (b.bytes - a.bytes) || a.display_name.localeCompare(b.display_name));
+  }
+  function decorateWireTelemetry(b) {
+    const prev = b.wire_telemetry && typeof b.wire_telemetry === "object" ? b.wire_telemetry : {};
+    if (Array.isArray(prev.window_calls) && prev.window_calls.length >= 24 && Array.isArray(prev.top_subtools) && prev.top_subtools.length > 0) {
+      if (!Array.isArray(prev.recent_calls) || prev.recent_calls.length < 24) prev.recent_calls = prev.window_calls.slice().reverse();
+      return;
+    }
+    const baseTs = Date.UTC(2026, 11, 8, 10, 45, 0);
+    const winCalls = WIRE_SEED.map(([pi, srv, sub, ms, kb], i) => {
+      const bytes = Math.round(kb * 1024), cKb = r2(bytes / 1024);
+      return { ts: new Date(baseTs - (WIRE_SEED.length - 1 - i) * 47000).toISOString(), rpc: "tools/call", server: srv, subtool: sub, tool: sub, product: WIRE_PRODUCTS[pi], bytes, kb: cKb, est_tokens: Math.max(1, Math.round(bytes / 4)), under_20kb_budget: true, duration_ms: ms };
+    });
+    const byProd = {}, kbSum = winCalls.reduce((s, c) => s + c.kb, 0), maxKb = winCalls.reduce((m, c) => Math.max(m, c.kb), 0);
+    let totTok = 0;
+    winCalls.forEach((c) => {
+      totTok += c.est_tokens;
+      const p = byProd[c.product] || (byProd[c.product] = { calls: 0, tokens: 0, bytes: 0, kb: 0 });
+      p.calls += 1; p.tokens += c.est_tokens; p.bytes += c.bytes; p.kb = r2(p.bytes / 1024);
+    });
+    b.wire_telemetry = Object.assign({}, prev, {
+      total_recorded_calls: winCalls.length, avg_kb: r2(kbSum / winCalls.length), max_kb: r2(maxKb), total_mcp_tokens: totTok,
+      budget_compliance_pct: 100.0, by_product: byProd, protocol_handshakes: prev.protocol_handshakes || {},
+      schema_servers: prev.schema_servers || prev.protocol_handshakes?.schema_servers || [],
+      top_subtools: buildTopSubtools(winCalls), window_calls: winCalls, recent_calls: winCalls.slice().reverse(),
+    });
+  }
+  function normalizeCanonicalModels(b) {
+    const normRow = (r, keys) => {
+      if (!r || typeof r !== "object") return;
+      const mk = r.model_key || r.dominant_model_key || "";
+      keys.forEach((k) => { if (r[k] != null && String(r[k]).trim()) r[k] = canonModelLabel(r[k], mk); });
+      if (mk && r.model_label == null && !keys.includes("label")) r.model_label = canonModelLabel(mk, mk);
+    };
+    (Array.isArray(b.subagent_list) ? b.subagent_list : []).forEach((s) => normRow(s, ["dominant_model_label", "model_label"]));
+    (Array.isArray(b.home_billing?.role_cost_rows) ? b.home_billing.role_cost_rows : []).forEach((r) => normRow(r, ["dominant_model_label", "model_label"]));
+    (Array.isArray(b.recent_activity) ? b.recent_activity : []).forEach((r) => normRow(r, ["model_label", "model", "dominant_model_label", "label"]));
+    if (b.api_digest && typeof b.api_digest === "object") {
+      if (b.api_digest.model_label || b.api_digest.model_key) b.api_digest.model_label = canonModelLabel(b.api_digest.model_label || b.api_digest.model_key, b.api_digest.model_key);
+      (Array.isArray(b.api_digest.error_probe_split?.active_samples) ? b.api_digest.error_probe_split.active_samples : []).forEach((s) => normRow(s, ["model_label"]));
+    }
+    const es = b.error_summary && typeof b.error_summary === "object" ? b.error_summary : null;
+    if (!es) return;
+    (Array.isArray(es.by_category) ? es.by_category : []).forEach((c) => (Array.isArray(c?.top_models) ? c.top_models : []).forEach((tm) => normRow(tm, ["label", "model_label"])));
+    (Array.isArray(es.stream_drops?.recent_drops) ? es.stream_drops.recent_drops : []).forEach((d) => normRow(d, ["model_label"]));
+    (Array.isArray(es.canceled_interrupted?.recent) ? es.canceled_interrupted.recent : []).forEach((c) => normRow(c, ["model_label"]));
+    (Array.isArray(es.active_run_errors?.samples) ? es.active_run_errors.samples : []).forEach((s) => normRow(s, ["model_label"]));
+  }
+
   function decorate(payload) {
     if (!payload || typeof payload !== "object") return payload;
     const isLive = resolveLiveFlag(payload);
@@ -383,6 +417,8 @@
     decorateSubagents(payload.subagent_list, isLive);
     decorateProjects(payload.project_hierarchy, isLive);
     buildDemoModelBreakdown(payload);
+    decorateWireTelemetry(payload);
+    normalizeCanonicalModels(payload);
     return payload;
   }
 

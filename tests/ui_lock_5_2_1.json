@@ -1,0 +1,165 @@
+{
+  "schema_version": "5.2.1-ui-lock-v1",
+  "chrome": {
+    "topbar_id": "v9Topbar",
+    "topbar_forbidden_ids": ["v9AboutBtn", "v9SettingsBtn", "v9LockBtn"],
+    "topbar_required_ids": ["v9ProfileBtn"],
+    "profile_drawer_id": "v9ProfileDrawer",
+    "profile_drawer_required_ids": [
+      "v9SettingsTablist",
+      "v9SettingsPanelAppearance",
+      "v9SettingsPanelSecurity",
+      "v9SettingsPanelNotifications",
+      "v9SettingsPanelBudget",
+      "v9SettingsPriceBookBtn",
+      "v9AboutHealthSection",
+      "v9HealthBody",
+      "v9HealthSummary",
+      "v9HealthDrawerTitle",
+      "v9LockBtn",
+      "v9DrawerNewsfeedSlot",
+      "v9DrawerIssueSlot"
+    ],
+    "profile_drawer_forbidden_budget_text": ["Monthly API Pacer", "28d", "28-day"],
+    "analytics_view_id": "v9AnalyticsView",
+    "health_drawer_id": "v9HealthDrawer",
+    "analytics_ordered_card_ids": [
+      "v9KpiGrid",
+      "v9HeatSection",
+      "v9LiveQuotaCard",
+      "v9DailyStack",
+      "v9WireCard",
+      "v9ErrorsCard",
+      "v9CadenceCard",
+      "v9EfficiencyCard"
+    ],
+    "daily_stack_ordered_ids": ["v9ModelCard", "v9SubCard", "v9ProjCard"],
+    "billing_view_id": "v9BillingView",
+    "billing_ordered_ids": [
+      "v9BillingKpiGrid",
+      "v9BillingDailyPoolCard",
+      "v9BillingSecondaryPair",
+      "v9ClientBillingHost"
+    ],
+    "billing_secondary_child_id": "v9BillingCard",
+    "billing_home_projects_card_id": "v9HomeProjectsCard",
+    "analytics_tile4_id": "v9UseInIdeCard",
+    "analytics_tile4_forbidden_ids": ["v9UseInIdeBtn"],
+    "analytics_tile4_forbidden_text": ["Launch Card"],
+    "billing_tile4_selector": "[data-billing-kpi=\"api_gov\"]",
+    "billing_tile4_forbidden_selectors": [
+      ".v9-api-gov-bars",
+      "[role=\"progressbar\"]",
+      "#v9ApiPriceBookBtn"
+    ],
+    "scoped_billing_forbidden_texts": [
+      "Project Unit Economics",
+      "True Allocated Project Cost",
+      "Prompt Cache Savings",
+      "Project Model Rate Card Breakdown"
+    ],
+    "scoped_billing_forbidden_ids": ["v9CopyClientSummaryBtn"],
+    "period_trigger_id": "v9PeriodPickerBtn",
+    "period_trigger_label_id": "v9PeriodTriggerLabel",
+    "period_trigger_forbidden_classes": ["v9-mono-num", "mono"],
+    "metric_group_id": "v9MetricGroup",
+    "metric_group_forbidden_short_texts": ["step", "tok"]
+  },
+  "tables": {
+    "model_workload": {
+      "base_headers": ["model", "share", "calls"],
+      "metric_headers": ["steps", "tokens"],
+      "share_allowed_suffix": "0-50%/75%/100%",
+      "exact_count": 4,
+      "forbidden_text": ["est $"]
+    },
+    "subagent_workload": {
+      "base_headers": ["role", "share", "runs", "avg steps", "model"],
+      "metric_headers": ["steps", "tokens"],
+      "exact_count": 6,
+      "forbidden_anywhere": ["mode / clean", "edits / read", "rw", ">cap", "inh"],
+      "require_full_gemini_prefix": true,
+      "require_other_roles_prefix": "Other Roles ("
+    },
+    "top_projects": {
+      "base_headers": ["project", "age", "sessions", "share"],
+      "metric_headers": ["steps", "tokens"],
+      "tail_headers": ["actions"],
+      "exact_count": 6,
+      "forbidden_anywhere": ["clean %", "edits/file", "g/p split prefers 5h"],
+      "require_other_projects_prefix": "Other Projects ("
+    },
+    "daily_cost_models": {
+      "exact_headers": [
+        "model",
+        "cost share",
+        "input",
+        "output",
+        "market rate",
+        "cost",
+        "market value"
+      ],
+      "exact_count": 7,
+      "forbidden_rows": ["metered gemini api"],
+      "forbidden_rates": ["metered"],
+      "forbid_zero_call_zero_dollar": true,
+      "deprecated_summary_dot_class": "v9-swatch-dot"
+    },
+    "billing_tiers": {
+      "exact_headers": [
+        "plan tier & quota load",
+        "base monthly plan",
+        "+ top-up credits needed",
+        "+ overflow api needed",
+        "est monthly cost for your workload"
+      ],
+      "exact_count": 5,
+      "required_tier_count": 4,
+      "forbid_accordion_collapse": true
+    },
+    "billing_projects": {
+      "exact_headers": ["project", "cost share", "input", "output", "cost", "market value"],
+      "exact_count": 6,
+      "forbidden_headers": [
+        "% cost",
+        "% cached",
+        "plan share",
+        "direct api $",
+        "api retail $"
+      ],
+      "forbidden_selectors": [".v9-pool-cost-stack", "#v9ProjectsExpandBtn"],
+      "require_other_projects_prefix": "Other Projects ("
+    },
+    "top_mcp_subtools": {
+      "required_title": "Top MCP Sub-Tools",
+      "forbidden_title": "Recent MCP Wire Calls"
+    }
+  },
+  "color_domain": {
+    "api": "V9.UiShared.resolveProjectColor",
+    "distinct_top_projects": 10,
+    "other_keys": ["__other__", "__other_projects__"]
+  },
+  "charts": {
+    "stacked_bar_charts": [
+      "model",
+      "subagent",
+      "projects",
+      "daily_cost_models",
+      "billing_projects",
+      "errors"
+    ],
+    "heatmap_mobile_width_px": 390,
+    "heatmap_min_weeks": 52,
+    "heatmap_forbidden_char": "$",
+    "wire_scatter_x_axis_type": "log",
+    "wire_scatter_input_points": 30,
+    "wire_scatter_min_points": 16
+  },
+  "math_invariants": {
+    "usd_tolerance": 0.01,
+    "subagent_expected_runs": 2,
+    "subagent_max_steps_lt": 30,
+    "wire_min_window_calls": 16
+  }
+}

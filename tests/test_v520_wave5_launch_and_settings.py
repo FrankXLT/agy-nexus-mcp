@@ -601,13 +601,13 @@ vm.runInNewContext(fs.readFileSync({json.dumps(str(V9_DIR / "v9_settings.js"))},
 
 
 def test_wave5_static_parity_css_contracts_and_line_budgets() -> None:
-    """Verify #v9SettingsCloseBtn SVG parity, v9_settings.css contracts, 0 !important, and <=500L budgets."""
+    """Verify #v9ProfileDrawerCloseBtn SVG parity, v9_settings.css contracts, 0 !important, and <=500L budgets."""
     index_html = (V9_DIR / "index.html").read_text(encoding="utf-8")
     m_launch = re.search(r'<button[^>]*id="v9LaunchCardCloseBtn"[^>]*>(.*?)</button>', index_html, re.DOTALL)
-    m_settings = re.search(r'<button[^>]*id="v9SettingsCloseBtn"[^>]*>(.*?)</button>', index_html, re.DOTALL)
-    assert m_launch and m_settings
-    assert "<svg" in m_settings.group(1) and "<span>Close</span>" in m_settings.group(1)
-    assert m_settings.group(1) == m_launch.group(1)
+    m_drawer = re.search(r'<button[^>]*id="v9ProfileDrawerCloseBtn"[^>]*>(.*?)</button>', index_html, re.DOTALL)
+    assert m_launch and m_drawer
+    assert "<svg" in m_drawer.group(1) and "<span>Close</span>" in m_drawer.group(1)
+    assert m_drawer.group(1) == m_launch.group(1)
     assert "v9SettingsDigestMount" not in index_html
 
     settings_js = (V9_DIR / "v9_settings.js").read_text(encoding="utf-8")

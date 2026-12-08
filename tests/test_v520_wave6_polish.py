@@ -292,15 +292,16 @@ console.log(JSON.stringify({ inspectEvents, removedEff, inspOpened, openHidden, 
     assert all(lbl in res["btnTexts"] for lbl in ("Open Docs", "Copy ID", "Close"))
     assert res["kpiRendered"] is True and res["hasMcpTile"] is True
     assert not re.search(r"\b(?:staged|active|done)\b", res["mcpTileText"], re.I), f"Unexpected handoff counts in workspace_mcps tile: {res['mcpTileText']}"
-    assert all(h in res["billHtml"] for h in ('<span class="v9-show-narrow">Tier</span>', '<span class="v9-show-narrow">+Cr</span>', '<span class="v9-show-narrow">+API</span>', '<span class="v9-show-narrow">Total</span>', "v9-hide-narrow"))
+    assert all(h in res["billHtml"] for h in ('data-v9-table="billing_tiers"', "Plan Tier &amp; Quota Load", "Base Monthly Plan", "+ Top-Up Credits Needed", "+ Overflow API Needed", "Est Monthly Cost for Your Workload"))
+    assert "v9-show-narrow" not in res["billHtml"] and "v9-hide-narrow" not in res["billHtml"]
     assert "v9-ledger-mobile-meta" in res["ledgerHtml"]
 
 
 def test_wave6_f5_f6_about_changelog_humanize_and_demo_aliasing() -> None:
-    """Findings 5 & 6: HTML parity, About close SVG, clean CHANGELOG, humanize_telemetry_identifiers, 8-hex aliasing."""
+    """Findings 5 & 6: HTML parity, ProfileDrawer close SVG, clean CHANGELOG, humanize_telemetry_identifiers, 8-hex aliasing."""
     v9_html = (V9_DIR / "index.html").read_text(encoding="utf-8")
     assert v9_html == (WEB_DIR / "index.html").read_text(encoding="utf-8")
-    m_btn = re.search(r'<button[^>]*id="v9AboutCloseBtn"[^>]*>(.*?)</button>', v9_html, re.S)
+    m_btn = re.search(r'<button[^>]*id="v9ProfileDrawerCloseBtn"[^>]*>(.*?)</button>', v9_html, re.S)
     assert m_btn is not None and "<svg" in m_btn.group(1) and "<span>Close</span>" in m_btn.group(1)
 
     assert len((REPO_ROOT / "CHANGELOG.md").read_text(encoding="utf-8").splitlines()) <= 450
@@ -369,7 +370,7 @@ const wireClientHtml = elems.v9WireClientHost.innerHTML, wireClientText = elems.
 const bCalls = Object.assign({}, bEmpty, { wire_telemetry: Object.assign({}, bEmpty.wire_telemetry, { total_recorded_calls: 2, recent_calls: [{ ts: "2026-12-07T12:00:00Z", server: "srv-a", tool: "polyglot_search", product: "antigravity_ide", kb: 1.5, duration_ms: 42 }, { ts: "2026-12-07T12:00:01Z", server: "srv-a", tool: "[rpc:prompts/list]", product: "antigravity_ide", kb: 0.4, duration_ms: 5 }] }) });
 V9.Analytics.renderWireSection(bCalls);
 const populatedDrawer = { hidden: elems.v9WireCallsDrawer.hidden, hasHiddenCls: elems.v9WireCallsDrawer.classList.contains("hidden"), display: elems.v9WireCallsDrawer.style.display || "", colHeaders: elems.v9WireCallsHost.querySelectorAll("th").map((th) => th.textContent), rowCount: elems.v9WireCallsHost.querySelector("tbody").querySelectorAll("tr").length };
-const drawerTools = elems.v9WireCallsHost.querySelector("tbody").querySelectorAll("tr").map((tr) => tr.querySelectorAll("td")[1]?.textContent || "");
+const drawerTools = elems.v9WireCallsHost.querySelector("tbody").querySelectorAll("tr").map((tr) => tr.querySelector(".v9-wire-subtool-name")?.textContent || tr.querySelectorAll("td")[0]?.textContent || "");
 const drawerHtml = elems.v9WireCallsHost.innerHTML;
 const bErr = V9.DemoAdapter.getDemoStatsBundle("month", "to_date", 0);
 bErr.error_summary = {
@@ -395,8 +396,8 @@ console.log(JSON.stringify({
     assert ["18.4" in res["expandedOrder"][0][1], "12.1" in res["expandedOrder"][1][1], "8.2" in res["expandedOrder"][2][1], "5.1" in res["expandedOrder"][3][1]] == [True, True, True, True]
     assert "Unused in Window" not in res["wireClientText"] and "Window Calls" not in res["wireClientText"]
     assert "v9-adj-pill" not in res["wireClientHtml"] and "unused_mcps" not in res["wireClientHtml"]
-    assert res["populatedDrawer"] == {"hidden": False, "hasHiddenCls": False, "display": "", "colHeaders": ["Time", "Tool", "Client", "Payload KB", "Latency ms"], "rowCount": 1}
-    assert res["drawerTools"] == ["polyglot_search"] and "[rpc:prompts/list]" not in res["drawerHtml"]
+    assert res["populatedDrawer"] == {"hidden": False, "hasHiddenCls": False, "display": "", "colHeaders": ["Sub-Tool", "Calls", "Avg ms", "Avg KB", "<20 KB %"], "rowCount": 1}
+    assert res["drawerTools"] == ["polyglot_search"] and "[rpc:prompts/list]" not in res["drawerHtml"] and 'data-v9-table="top_mcp_subtools"' in res["drawerHtml"]
     assert res["hasSummaryStrip"] and res["kpiCount"] == 4 and res["startupTagText"] == "Startup probes" and res["insightHidden"]
     assert not _SNAKE_UI_RE.search(res["errText"]) and not _SNAKE_UI_RE.search(res["errHtml"])
 

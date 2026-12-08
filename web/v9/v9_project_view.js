@@ -1,12 +1,11 @@
 /* SPDX-License-Identifier: Apache-2.0 */
-/* AGY-Nexus /web/v9 — Inline Top Projects Table & Dedicated Project Analytics */
+/* AGY-Nexus /web/v9 -- Inline Top Projects Table & Dedicated Project Analytics */
 (function () {
   const V9 = (window.AgyV9 = window.AgyV9 || {});
   const ESC_MAP = { "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" };
   const esc = (s) => (V9.escHtml ? V9.escHtml(s) : String(s == null ? "" : s).replace(/[&<>"']/g, (c) => ESC_MAP[c]));
   const safeCol = (c) => (typeof c === "string" && /^(#[0-9a-fA-F]{3,8}|var\(--[a-zA-Z0-9_-]+\)|rgba?\([0-9.,\s%]+\))$/.test(c.trim()) ? c.trim() : "var(--accent)");
-  const projActionMap = new WeakMap(), projBoundWraps = new WeakSet();
-  const boundCtrlEls = typeof WeakSet !== "undefined" ? new WeakSet() : null;
+  const projActionMap = new WeakMap(), projBoundWraps = new WeakSet(), boundCtrlEls = typeof WeakSet !== "undefined" ? new WeakSet() : null;
   let lastChartSeriesName = "", lastActions = null, inspGlobalBound = false;
   const SORT_IND_SVG = '<svg class="v9-sort-ind" width="10" height="10" viewBox="0 0 12 12" fill="none" aria-hidden="true"><path class="v9-sort-up" d="M3 4.8L6 2L9 4.8" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"/><path class="v9-sort-dn" d="M3 7.2L6 10L9 7.2" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"/></svg>';
   const clearNode = (n) => { if (n) { if (n.replaceChildren) n.replaceChildren(); else if (n.removeChild) while (n.firstChild) n.removeChild(n.firstChild); else n.innerHTML = ""; } };
@@ -24,56 +23,38 @@
     if (stuckRun && (isStale || raw === "COMPLETED" || raw === "KILLED" || raw === "IDLE")) return { text: (raw === "COMPLETED" || raw === "KILLED") ? raw : "IDLE", tone: "idle", isRunning: false };
     const isRun = Boolean(stuckRun && !isStale); return { text: raw || (isRun ? "RUNNING" : "IDLE"), tone: isRun ? "run" : "idle", isRunning: isRun };
   }
-
   function fmtTok(val) {
     if (typeof V9.fmtTok === "function") return V9.fmtTok(val);
     const n = Number(val || 0);
     if (!Number.isFinite(n) || n === 0) return "0";
     if (Math.abs(n) >= 1e9) return `${(n / 1e9).toFixed(2).replace(/\.00$/, "")}B`;
-    if (Math.abs(n) >= 1e6) return `${(n / 1e6).toFixed(1).replace(/\.0$/, "")}M`;
-    return Math.abs(n) >= 1e3 ? `${(n / 1e3).toFixed(1).replace(/\.0$/, "")}K` : String(Math.round(n));
+    return Math.abs(n) >= 1e6 ? `${(n / 1e6).toFixed(1).replace(/\.0$/, "")}M` : (Math.abs(n) >= 1e3 ? `${(n / 1e3).toFixed(1).replace(/\.0$/, "")}K` : String(Math.round(n)));
   }
-
   const computeScaleMax = (items) => {
     if (typeof V9.computeTableScaleMax === "function") return V9.computeTableScaleMax(items);
     if (V9.CaliperBars?.computeTableScaleMax) return V9.CaliperBars.computeTableScaleMax(items);
-    let mx = 0;
-    (items || []).forEach((r) => {
-      if (!r) return;
-      [r.sharePct, r.targetPct, r.last5hPct, r.last7dPct, r.prev5hPct, r.prev7dPct].forEach((v) => { const n = Number(v); if (Number.isFinite(n) && n > mx) mx = n; });
-    });
+    let mx = 0; (items || []).forEach((r) => { if (r) [r.sharePct, r.targetPct, r.last5hPct, r.last7dPct, r.prev5hPct, r.prev7dPct].forEach((v) => { const n = Number(v); if (Number.isFinite(n) && n > mx) mx = n; }); });
     return mx <= 50 ? 50 : (mx <= 75 ? 75 : 100);
   };
-
   function shareBtnInnerHtml(baseLabel, scaleMax) {
     const strip5h7d = (lbl) => String(lbl || "").replace(/\s*(?:\u00b7|\u2022|\|)?\s*5h\s*\/\s*7d\s*$/i, "").trim() || String(lbl || "");
-    const fmtHdr = V9.formatShareHeaderHtml || ((lbl, sm) => {
-      const s = Number(sm), zoomed = Number.isFinite(s) && s > 0 && s < 100;
-      return `<span class="v9-th-lbl">${esc(zoomed ? strip5h7d(lbl) : lbl)}</span>${zoomed ? ` <span class="v9-th-scale">\u00b7 0\u2013${Math.round(s)}%</span>` : ""}`;
-    });
+    const fmtHdr = V9.formatShareHeaderHtml || ((lbl, sm) => { const s = Number(sm), zoomed = Number.isFinite(s) && s > 0 && s < 100; return `<span class="v9-th-lbl">${esc(zoomed ? strip5h7d(lbl) : lbl)}</span>${zoomed ? ` <span class="v9-th-scale">\u00b7 0\u2013${Math.round(s)}%</span>` : ""}`; });
     const raw = String(fmtHdr(baseLabel, scaleMax) || "");
     if (raw.includes("v9-th-lbl")) return raw;
     const compact = strip5h7d(baseLabel);
-    for (const [c, lbl] of [[baseLabel, baseLabel], [esc(baseLabel), baseLabel], [compact, compact], [esc(compact), compact]]) {
-      if (c && raw.startsWith(c)) return `<span class="v9-th-lbl">${esc(lbl)}</span>${raw.slice(c.length)}`;
-    }
+    for (const [c, lbl] of [[baseLabel, baseLabel], [esc(baseLabel), baseLabel], [compact, compact], [esc(compact), compact]]) if (c && raw.startsWith(c)) return `<span class="v9-th-lbl">${esc(lbl)}</span>${raw.slice(c.length)}`;
     return `<span class="v9-th-lbl">${esc(raw && !raw.includes("<") ? raw : baseLabel)}</span>`;
   }
-
   function shareThHtml(TS, tableId, baseLabel, scaleMax) {
     const inner = shareBtnInnerHtml(baseLabel, scaleMax);
-    if (!TS) return `<th class="v9-col-share-caliper">${inner}</th>`;
-    return TS.thHtml(tableId, "share", baseLabel, { cls: "v9-col-share-caliper" }).replace(/<span class="v9-th-lbl">[\s\S]*?<\/span>/, () => inner);
+    return TS ? TS.thHtml(tableId, "share", baseLabel, { cls: "v9-col-share-caliper" }).replace(/<span class="v9-th-lbl">[\s\S]*?<\/span>/, () => inner) : `<th class="v9-col-share-caliper">${inner}</th>`;
   }
-
   function resolveRowShares(row, metric, isLive, SB) {
-    const pk = metric === "cost" ? "cost_pct" : (metric === "tokens" ? "tokens_pct" : "steps_pct");
-    const base = SB?.resolveCaliperShares ? SB.resolveCaliperShares(row, metric, isLive) : null, r = (row && row.recent) || row || {};
+    const pk = metric === "cost" ? "cost_pct" : (metric === "tokens" ? "tokens_pct" : "steps_pct"), base = SB?.resolveCaliperShares ? SB.resolveCaliperShares(row, metric, isLive) : null, r = (row && row.recent) || row || {};
     const pick = (obj, liveOk) => (!obj || liveOk === false) ? 0 : (Number.isFinite(Number(obj[pk] ?? obj.share_pct ?? obj.pct)) ? Number(obj[pk] ?? obj.share_pct ?? obj.pct) : 0);
     const live5 = base ? base.live5 : (isLive !== false && (!r.last_5h || r.last_5h.live !== false)), live7 = base ? base.live7 : (isLive !== false && (!r.last_7d || r.last_7d.live !== false));
     return { live5, live7, pct5: base?.pct5 || pick(r.last_5h, live5), pct7: base?.pct7 || pick(r.last_7d, live7), prev5: base?.prev5 || pick(r.prev_5h, live5), prev7: base?.prev7 || pick(r.prev_7d, live7) };
   }
-
   function latestProjectSessionId(proj) {
     let bestId = (proj && proj.latest_session_id) || "", bestTs = -1;
     for (const s of ((proj && proj.sessions) || [])) {
@@ -83,99 +64,71 @@
     }
     return bestId;
   }
-
   function findProjectInBundle(b, projectId) {
     if (!b || !projectId) return null;
     const h = b.project_hierarchy || {}, otherArr = Array.isArray(h.other_projects) ? h.other_projects : (h.other_projects && typeof h.other_projects === "object" ? [h.other_projects] : []);
     for (const grp of [h.top_projects || [], otherArr, h.idle_projects || []]) { const hit = grp.find((p) => p && p.project_id === projectId); if (hit) return hit; }
     return null;
   }
-
   function summarizeProjectMcps(b, ps) {
-    const wire = (b && b.wire_telemetry) || {}, hs = wire.protocol_handshakes || {};
-    const raw = Array.isArray(hs.mcp_servers) ? hs.mcp_servers : (Array.isArray(wire.mcp_servers) ? wire.mcp_servers : []);
-    const wsPath = String(ps.workspace_path || ps.code_health?.workspace_path || "").trim().replace(/\/+$/, "");
-    const wsBase = wsPath ? wsPath.split("/").pop() : "";
+    const wire = (b && b.wire_telemetry) || {}, hs = wire.protocol_handshakes || {}, raw = Array.isArray(hs.mcp_servers) ? hs.mcp_servers : (Array.isArray(wire.mcp_servers) ? wire.mcp_servers : []);
+    const wsPath = String(ps.workspace_path || ps.code_health?.workspace_path || "").trim().replace(/\/+$/, ""), wsBase = wsPath ? wsPath.split("/").pop() : "";
     const tokens = new Set([ps.project_id, ps.project_name || ps.name, wsPath, wsBase].filter(Boolean).map((x) => String(x).trim().toLowerCase()));
     const isWs = (s) => Boolean(s && String(s.scope || "").toLowerCase() === "workspace");
     const matchWs = (s) => {
       if (!tokens.size) return false;
-      const ids = [...(Array.isArray(s.project_ids) ? s.project_ids : []), s.project_id], names = Array.isArray(s.workspace_names) ? s.workspace_names : [];
-      const paths = Array.isArray(s.workspaces) ? s.workspaces : [];
-      return ids.some((v) => tokens.has(String(v || "").trim().toLowerCase())) || names.some((v) => tokens.has(String(v || "").trim().toLowerCase())) || paths.some((p) => {
-        const norm = String(p || "").trim().replace(/\/+$/, "").toLowerCase(), base = norm ? norm.split("/").pop() : "";
-        return (norm && tokens.has(norm)) || (base && tokens.has(base));
-      });
+      const ids = [...(Array.isArray(s.project_ids) ? s.project_ids : []), s.project_id], names = Array.isArray(s.workspace_names) ? s.workspace_names : [], paths = Array.isArray(s.workspaces) ? s.workspaces : [];
+      return ids.some((v) => tokens.has(String(v || "").trim().toLowerCase())) || names.some((v) => tokens.has(String(v || "").trim().toLowerCase())) || paths.some((p) => { const norm = String(p || "").trim().replace(/\/+$/, "").toLowerCase(), base = norm ? norm.split("/").pop() : ""; return (norm && tokens.has(norm)) || (base && tokens.has(base)); });
     };
     const wsRows = raw.filter((s) => isWs(s) && matchWs(s)), glRows = raw.filter((s) => !isWs(s));
     const sum = (rows) => rows.reduce((acc, r) => ({ t: acc.t + Number(r?.tool_count || 0), kb: acc.kb + (r?.schema_kb != null ? Number(r.schema_kb) : Number(r?.schema_bytes || 0) / 1024) }), { t: 0, kb: 0 });
     const wsSum = sum(wsRows), glSum = raw.length ? sum(glRows) : { t: Number(hs.global_mcp_summary?.tool_count || 0), kb: Number(hs.global_mcp_summary?.schema_kb || 0) };
-    const wsCount = wsRows.length, glCount = raw.length ? glRows.length : Number(hs.global_mcp_summary?.server_count || 0);
-    return { wsCount, glCount, wsTools: wsSum.t, glTools: glSum.t, wsKb: wsSum.kb, glKb: glSum.kb, tools: wsSum.t + glSum.t, kb: wsSum.kb + glSum.kb };
+    return { wsCount: wsRows.length, glCount: raw.length ? glRows.length : Number(hs.global_mcp_summary?.server_count || 0), wsTools: wsSum.t, glTools: glSum.t, wsKb: wsSum.kb, glKb: glSum.kb, tools: wsSum.t + glSum.t, kb: wsSum.kb + glSum.kb };
   }
-
   function kpiCardMarkup(opts) {
-    const state = opts.state || "nominal", metaTxt = (opts.meta || []).filter(Boolean).join(" · ");
-    const headRight = opts.pill
-      ? `<span class="va-meta-inline v9-mono-num v9-kpi-head-pill${state === "nominal" ? " is-ok" : ""}" data-state="${esc(state)}" data-mult-ok="${state === "nominal" ? "true" : "false"}" title="${esc(opts.pill)}">${esc(opts.pill)}</span>`
-      : (opts.badge ? `<span class="va-meta-inline v9-mono-num v9-kpi-head-pill" title="${esc(opts.badge)}">${esc(opts.badge)}</span>` : "");
+    const state = opts.state || "nominal", metaTxt = (opts.meta || []).filter(Boolean).join(" \u00b7 ");
+    const headRight = opts.pill ? `<span class="va-meta-inline v9-mono-num v9-kpi-head-pill${state === "nominal" ? " is-ok" : ""}" data-state="${esc(state)}" data-mult-ok="${state === "nominal" ? "true" : "false"}" title="${esc(opts.pill)}">${esc(opts.pill)}</span>` : (opts.badge ? `<span class="va-meta-inline v9-mono-num v9-kpi-head-pill" title="${esc(opts.badge)}">${esc(opts.badge)}</span>` : "");
     const activeAttr = opts.tile ? ` data-tile="${esc(opts.tile)}" data-active-metric="${opts.activeMetric ? "true" : "false"}"` : "";
     return `<div class="va-kpi-gauge-card v9-kpi-card"${activeAttr} data-state="${esc(state === "fault" ? "warn" : state)}"><div class="va-kpi-gauge-head"><span class="va-kpi-gauge-label">${opts.labelHtml || esc(opts.label)}</span>${headRight}</div><div class="va-kpi-gauge-val">${opts.valueHtml || esc(opts.value)}</div><div class="va-kpi-gauge-stats v9-kpi-foot" title="${esc(metaTxt)}"><span>${esc(metaTxt)}</span></div></div>`;
   }
-
   function bindProjectKpiClicks(grid) {
     if (!grid || !grid.addEventListener || boundCtrlEls?.has(grid) || grid.dataset?.projKpiBound === "1") return;
-    boundCtrlEls?.add(grid);
-    if (grid.dataset) grid.dataset.projKpiBound = "1";
+    boundCtrlEls?.add(grid); if (grid.dataset) grid.dataset.projKpiBound = "1";
     grid.addEventListener("click", (ev) => {
       if (!grid.querySelector?.('[data-tile="session_health"]')) return;
-      const card = ev?.target?.closest?.('[data-tile="steps"], [data-tile="tokens"]');
-      if (!card || !grid.contains(card)) return;
-      const tile = card.getAttribute("data-tile") || "";
+      const card = ev?.target?.closest?.('[data-tile="steps"], [data-tile="tokens"]'), tile = card && grid.contains(card) ? (card.getAttribute("data-tile") || "") : "";
       if (!tile) return;
       const next = (V9.state && V9.state.projectKpiTile === tile) ? "" : tile;
       if (V9.state) V9.state.projectKpiTile = next;
       grid.querySelectorAll?.("[data-tile]")?.forEach((c) => c.setAttribute?.("data-active-metric", String(c.getAttribute("data-tile") === next)));
-      if (next && V9.TableSort?.setSort && V9.state?.bundle?.project_scope) {
-        V9.TableSort.setSort("sessions", next, "desc");
-        resortProjTable(V9.state.bundle, renderProjectSessionsCard, lastActions || {});
-      }
+      if (next && V9.TableSort?.setSort && V9.state?.bundle?.project_scope) { V9.TableSort.setSort("sessions", next, "desc"); resortProjTable(V9.state.bundle, renderProjectSessionsCard, lastActions || {}); }
     });
   }
-
   function renderProjectKpis(b) {
     const grid = document.getElementById("v9KpiGrid");
     if (!grid || !b || !b.project_scope) return false;
     if (grid.classList) { grid.classList.remove("is-two-up"); grid.classList.add("v9-kpi-four-up"); }
-    const ps = b.project_scope, k = b.kpis || {}, p = b.period || {}, cb = ps.context_budget || {};
-    const activeTile = (V9.state && V9.state.projectKpiTile) || "";
+    const ps = b.project_scope, k = b.kpis || {}, p = b.period || {}, cb = ps.context_budget || {}, activeTile = (V9.state && V9.state.projectKpiTile) || "";
     const seam = Math.max(1, Number(cb.rollover_seam_steps || cb.seam_steps || 700)), maxSteps = Math.max(0, Number(cb.max_session_steps ?? cb.max_steps ?? 0));
-    const rawPct = (maxSteps / seam) * 100, clampedPct = Math.min(100, Math.max(0, Math.round(rawPct))), headroomPct = Math.max(0, 100 - clampedPct);
-    const healthState = (maxSteps > seam || headroomPct <= 5) ? "fault" : (headroomPct < 20 ? "warn" : "nominal");
-    const healthPill = maxSteps > seam ? "Over Seam" : (headroomPct < 20 ? "Seam Watch" : `Ctx ${headroomPct}% left`);
+    const headroomPct = Math.max(0, 100 - Math.min(100, Math.max(0, Math.round((maxSteps / seam) * 100))));
+    const healthState = (maxSteps > seam || headroomPct <= 5) ? "fault" : (headroomPct < 20 ? "warn" : "nominal"), healthPill = maxSteps > seam ? "Over Seam" : (headroomPct < 20 ? "Seam Watch" : `Ctx ${headroomPct}% left`);
     const totalSess = Number(ps.total_sessions || 0), activeSess = Number(ps.active_sessions_count || 0), actDays = Number(ps.active_days || k.active_days || 0);
     const runningCount = Number(ps.running_count ?? cb.running_count ?? 0), idleCount = Number(ps.idle_count ?? cb.idle_count ?? Math.max(0, totalSess - runningCount));
-    const projRow = findProjectInBundle(b, ps.project_id), cleanRaw = b.rework_summary?.first_pass_clean_pct ?? ps.first_pass_clean_pct ?? projRow?.first_pass_clean_pct;
-    const cleanCue = cleanRaw != null && Number.isFinite(Number(cleanRaw)) ? `${Math.round(Number(cleanRaw))}% clean` : null;
-    const seamCue = maxSteps > seam ? "Rollover due" : (headroomPct < 20 ? "Near seam" : "Within seam");
-    const sharePct = Number(ps.share_of_workstation_pct ?? ps.share_of_fleet_pct ?? 0).toFixed(1), peak = k.peak_day || {};
+    const seamCue = maxSteps > seam ? "Rollover due" : (headroomPct < 20 ? "Near seam" : "Within seam"), sharePct = Number(ps.share_of_workstation_pct ?? ps.share_of_fleet_pct ?? 0).toFixed(1), peak = k.peak_day || {};
     const tools = Number(k.window_tool_calls ?? k.period_tool_calls ?? ps.window_tool_calls ?? 0), cachedRaw = k.cached_pct ?? k.cache_hit_pct;
     const tokMeta = [cachedRaw != null && Number.isFinite(Number(cachedRaw)) ? `${Math.round(Number(cachedRaw))}% cached` : null, `${fmtTok(ps.avg_tokens_per_session || 0)}/sess avg`, `${V9.fmtNum(k.total_subagents_spawned || 0)} subagents`, `${V9.fmtNum(tools)} tools`].filter(Boolean).slice(0, 3);
-    const mcp = summarizeProjectMcps(b, ps), mcpMeta = mcp.wsCount > 0 ? [`${V9.fmtNum(mcp.wsTools)} ws · ${V9.fmtNum(mcp.glTools)} glb tools`, `${mcp.kb.toFixed(1)} KB schema`] : [`${V9.fmtNum(mcp.tools)} tools`, `${mcp.kb.toFixed(1)} KB schema`];
-    const mcpVal = (mcp.wsCount > 0 || mcp.glCount > 0) ? (mcp.glCount > 0 ? `${mcp.wsCount} Workspace · ${mcp.glCount} Global` : `${mcp.wsCount} Workspace`) : "0 Workspace";
-    const mcpShort = (mcp.wsCount > 0 || mcp.glCount > 0) ? (mcp.glCount > 0 ? `${mcp.wsCount} WS · ${mcp.glCount} Glb` : `${mcp.wsCount} WS`) : "0 WS";
-    const healthHtml = `<span class="v9-kpi-val-full">${runningCount} running · ${idleCount} idle</span><span class="v9-kpi-val-short" aria-hidden="true">${runningCount} run · ${idleCount} idle</span>`;
-    const mcpHtml = `<span class="v9-kpi-val-full">${esc(mcpVal)}</span><span class="v9-kpi-val-short" aria-hidden="true">${esc(mcpShort)}</span>`;
+    const mcp = summarizeProjectMcps(b, ps), mcpMeta = mcp.wsCount > 0 ? [`${V9.fmtNum(mcp.wsTools)} ws \u00b7 ${V9.fmtNum(mcp.glTools)} glb tools`, `${mcp.kb.toFixed(1)} KB schema`] : [`${V9.fmtNum(mcp.tools)} tools`, `${mcp.kb.toFixed(1)} KB schema`];
+    const mcpVal = (mcp.wsCount > 0 || mcp.glCount > 0) ? (mcp.glCount > 0 ? `${mcp.wsCount} Workspace \u00b7 ${mcp.glCount} Global` : `${mcp.wsCount} Workspace`) : "0 Workspace";
+    const mcpShort = (mcp.wsCount > 0 || mcp.glCount > 0) ? (mcp.glCount > 0 ? `${mcp.wsCount} WS \u00b7 ${mcp.glCount} Glb` : `${mcp.wsCount} WS`) : "0 WS";
     grid.innerHTML = [
-      kpiCardMarkup({ tile: "steps", activeMetric: activeTile === "steps", label: "Project Throughput", value: `${V9.fmtNum(k.window_steps || 0)} steps`, badge: `${actDays}/${Number(p.total_days || 0)}d`, meta: [`${sharePct}% of workstation`, `Avg ${V9.fmtNum(k.avg_daily_steps || 0)}/d`, `Peak ${peak.date || "—"}`] }),
+      kpiCardMarkup({ tile: "steps", activeMetric: activeTile === "steps", label: "Project Throughput", value: `${V9.fmtNum(k.window_steps || 0)} steps`, badge: `${actDays}/${Number(p.total_days || 0)}d`, meta: [`${sharePct}% of workstation`, `Avg ${V9.fmtNum(k.avg_daily_steps || 0)}/d`, `Peak ${peak.date || "\u2014"}`] }),
       kpiCardMarkup({ tile: "tokens", activeMetric: activeTile === "tokens", label: "Tokens and Cache", value: fmtTok(k.window_tokens || 0), badge: `${activeSess}/${totalSess} sess`, meta: tokMeta }),
-      kpiCardMarkup({ tile: "session_health", activeMetric: false, label: "Session & Context Health", labelHtml: '<span class="v9-kpi-lbl-full">Session &amp; Context Health</span><span class="v9-kpi-lbl-short" aria-hidden="true">Sessions</span>', value: `${runningCount} running · ${idleCount} idle`, valueHtml: healthHtml, state: healthState, pill: healthPill, meta: [`Max ${V9.fmtNum(maxSteps)}/${V9.fmtNum(seam)} steps`, cleanCue || seamCue] }),
-      kpiCardMarkup({ tile: "workspace_mcps", activeMetric: false, label: "Workspace MCPs", value: mcpVal, valueHtml: mcpHtml, badge: mcp.kb > 0 ? `${mcp.kb.toFixed(1)} KB` : "0.0 KB", meta: mcpMeta }),
+      kpiCardMarkup({ tile: "session_health", activeMetric: false, label: "Session & Context Health", labelHtml: '<span class="v9-kpi-lbl-full">Session &amp; Context Health</span><span class="v9-kpi-lbl-short" aria-hidden="true">Sessions</span>', value: `${runningCount} running \u00b7 ${idleCount} idle`, valueHtml: `<span class="v9-kpi-val-full">${runningCount} running \u00b7 ${idleCount} idle</span><span class="v9-kpi-val-short" aria-hidden="true">${runningCount} run \u00b7 ${idleCount} idle</span>`, state: healthState, pill: healthPill, meta: [`Max ${V9.fmtNum(maxSteps)}/${V9.fmtNum(seam)} steps`, seamCue] }),
+      kpiCardMarkup({ tile: "workspace_mcps", activeMetric: false, label: "Workspace MCPs", value: mcpVal, valueHtml: `<span class="v9-kpi-val-full">${esc(mcpVal)}</span><span class="v9-kpi-val-short" aria-hidden="true">${esc(mcpShort)}</span>`, badge: mcp.kb > 0 ? `${mcp.kb.toFixed(1)} KB` : "0.0 KB", meta: mcpMeta }),
     ].join("");
     bindProjectKpiClicks(grid);
     return true;
   }
-
   function buildProjectSessionsChartOption(b, metric, t, fullW, helpers) {
     const pss = b && b.project_sessions_series;
     if (!pss || !(pss.keys || []).length) return { backgroundColor: "transparent", graphic: { type: "text", left: "center", top: "middle", style: { text: "No session activity in this period", fill: t.muted, font: "12px sans-serif" } } };
@@ -187,23 +140,18 @@
     const opt = helpers.makeStackedBarOption(binned.dates, series, unit, t, fullW);
     opt.yUnit = `session_${unit}`; return opt;
   }
-
   function buildCaliperBar(row, sharePct, targetPct, metric, isLive, color, extraTip, scaleMax, SB) {
     const den = scaleMax > 0 ? scaleMax : 100;
-    if (SB?.renderThreePoolShareBar) return SB.renderThreePoolShareBar(row, { sharePct, targetPct, metric, isLive, color, extraTip, scaleMax });
     if (SB?.renderCaliperShareBar && (SB.resolveCaliperShares || row)) {
       const cal = resolveRowShares(row, metric, isLive, SB);
-      return SB.renderCaliperShareBar({ sharePct, targetPct, last5hPct: cal.pct5, last7dPct: cal.pct7, prev5hPct: cal.prev5, prev7dPct: cal.prev7, live5h: cal.live5, live7d: cal.live7, color, extraTip, scaleMax, poolSplit: SB.resolveProjectPoolSplit?.(row) });
+      return SB.renderCaliperShareBar({ sharePct, targetPct, last5hPct: cal.pct5, last7dPct: cal.pct7, prev5hPct: cal.prev5, prev7dPct: cal.prev7, live5h: cal.live5, live7d: cal.live7, color, extraTip, scaleMax });
     }
-    const splitHtml = SB?.renderProjectPoolSplitHtml ? SB.renderProjectPoolSplitHtml(row) : "";
-    if (splitHtml) return `<div class="v9-inline-share">${splitHtml}<span class="v9-inline-pct">${Number(sharePct || 0).toFixed(1)}%</span></div>`;
     const fillP = Math.min(100, Math.max(0, (Number(sharePct || 0) / den) * 100));
     return `<div class="v9-inline-share"><span class="va-inline-bar"><span class="va-inline-bar-fill" style="inline-size:${fillP.toFixed(1)}%;background:${esc(safeCol(color))}"></span></span><span class="v9-inline-pct">${Number(sharePct || 0).toFixed(1)}%</span></div>`;
   }
-
-  function mountSortableTable(wrap, tableId, tbodyId, headHtml, rowsHtml, legendHtml = "", shareHdrHtml = "") {
+  function mountSortableTable(wrap, tableId, tbodyId, headHtml, rowsHtml, legendHtml = "", shareHdrHtml = "", activeMetric = "steps") {
     const TS = V9.TableSort, existingTbl = wrap.querySelector && wrap.querySelector(`table[data-v9-table="${tableId}"]`), existingBody = existingTbl && document.getElementById(tbodyId);
-    const staleProjHead = tableId === "projects" && existingTbl && (!existingTbl.tHead || (existingTbl.tHead.querySelector && !existingTbl.tHead.querySelector(TS ? '[data-sort-table="projects"][data-sort-key="edits_file"]' : '[data-col="edits_file"]')));
+    const staleProjHead = tableId === "projects" && existingTbl && (!existingTbl.tHead?.querySelector || Boolean(existingTbl.tHead.querySelector('[data-sort-table="projects"][data-sort-key="edits_file"], [data-sort-table="projects"][data-sort-key="clean"]')) || !existingTbl.tHead.querySelector(`[data-sort-table="projects"][data-sort-key="${activeMetric}"]`));
     const staleCostHead = existingTbl && existingTbl.tHead?.querySelector?.('[data-col="cost"], [data-sort-key="cost"]');
     if (existingTbl && existingBody && !staleProjHead && !staleCostHead) {
       if (TS) TS.syncTheadSort(existingTbl.tHead, tableId);
@@ -217,25 +165,63 @@
       existingBody.innerHTML = rowsHtml;
       return existingTbl;
     }
-    wrap.innerHTML = `<div class="v9-table-legend-host">${legendHtml || ""}</div><div class="v9-table-scroll" tabindex="0" role="region" aria-label="Sortable table"><table class="v9-table booktabs" data-v9-table="${tableId}"><thead><tr>${headHtml}</tr></thead><tbody id="${tbodyId}">${rowsHtml}</tbody></table></div>`;
+    wrap.innerHTML = `<div class="v9-table-scroll" tabindex="0" role="region" aria-label="Sortable table"><table class="v9-table booktabs" data-v9-table="${tableId}"><thead><tr>${headHtml}</tr></thead><tbody id="${tbodyId}">${rowsHtml}</tbody></table></div><div class="v9-table-legend-host">${legendHtml || ""}</div>`;
     return wrap.querySelector && wrap.querySelector(`table[data-v9-table="${tableId}"]`);
   }
-
-  function renderTopProjectRow(entry, metric, isLive, SB, scaleMax) {
-    const { p, origIdx, pid, pct, avgStepsTxt, actSess, totSess, ageLabel } = entry, color = typeof V9.getProjectPoolColor === "function" ? V9.getProjectPoolColor(p) : V9.getSeriesColor(p.color_slot != null ? p.color_slot : origIdx);
-    const CB = V9.CaliperBars || SB, latestSid = latestProjectSessionId(p);
-    const barHtml = buildCaliperBar(p, pct, p.target_pct, metric, isLive, "var(--v9-pool-gemini, var(--accent-primary, #2563EB))", `${avgStepsTxt}/d avg`, scaleMax, CB || SB);
-    const summaryLine = CB?.renderProjectSummaryLine ? CB.renderProjectSummaryLine(p, actSess, totSess, isLive, avgStepsTxt) : `${actSess}/${totSess} sess · ${avgStepsTxt}/d avg`;
+  function enrichProjectEntry(p, origIdx, metric, fleetDenom, TS, SB, nowRef, dates, stepH) {
+    const pid = p.project_id || "", metricVal = Number((metric === "tokens" ? p.window_tokens : p.window_steps) || 0);
+    const pct = (metric === "steps" && p.share_pct != null) ? Number(p.share_pct) : Number(((metricVal / fleetDenom) * 100).toFixed(1));
+    const pm = SB ? SB.computeProjectMetrics(p, "steps", dates, stepH) : null, avgD = p.avg_daily_steps != null ? Number(p.avg_daily_steps) : (pm ? pm.avg : Number(p.window_steps || 0) / Math.max(1, Number(p.active_days || 1)));
+    const avgStepsTxt = avgD > 0 && avgD < 10 ? avgD.toFixed(1) : V9.fmtNum(avgD), actSess = Number(p.active_sessions_count != null ? p.active_sessions_count : (p.sessions || []).length), totSess = Number(p.total_sessions || (p.sessions || []).length || actSess);
+    return { p, origIdx, pid, pct, metricVal, avgStepsTxt, actSess, totSess, ageTs: TS ? TS.recencyEpoch(p, nowRef) : Number(p.last_updated_ts || 0), ageLabel: TS ? TS.getAgeLabel(p) : (p.relative_age || "recent") };
+  }
+  function renderTopProjectRow(entry, b, metric, isLive, SB, scaleMax, extraCls) {
+    const { p, origIdx, pid, pct, avgStepsTxt, actSess, totSess, ageLabel } = entry;
+    const color = V9.UiShared?.resolveProjectColor ? V9.UiShared.resolveProjectColor(p, b) : (typeof V9.getSeriesColor === "function" ? V9.getSeriesColor(p.color_slot != null ? p.color_slot : origIdx) : "#2563EB");
+    const CB = V9.CaliperBars || SB, latestSid = latestProjectSessionId(p), barHtml = buildCaliperBar(p, pct, p.target_pct, metric, isLive, color, `${avgStepsTxt}/d avg`, scaleMax, CB || SB);
     const pname = p.project_name || pid, escPid = esc(pid), escName = esc(pname), canWs = Boolean(latestSid || actSess > 0 || totSess > 0);
-    const effCells = (V9.EfficiencyCard?.renderProjectEfficiencyCells ? V9.EfficiencyCard.renderProjectEfficiencyCells(p) : "") || '<td data-col="clean" class="v9-col-secondary num">—</td><td data-col="edits_file" class="v9-col-secondary num">—</td>';
-    return `<tr class="v9-row-click v9-row-compact" data-proj-row="${escPid}" data-series-name="${escName}">`
-      + `<td><div class="v9-tbl-name-wrap"><span class="v9-swatch-dot" style="background:${esc(safeCol(color))}"></span><span class="v9-cell-main v9-tbl-name-txt" title="${esc(`${pname} · ${summaryLine}`)}">${escName}</span></div></td>`
+    const metricVal = metric === "tokens" ? V9.fmtNum(p.window_tokens || 0) : V9.fmtNum(p.window_steps || 0);
+    return `<tr class="v9-row-click v9-row-compact${extraCls ? ` ${extraCls}` : ""}" data-proj-row="1" data-proj-id="${escPid}" data-series-name="${escName}">`
+      + `<td><div class="v9-tbl-name-wrap"><span class="v9-swatch-dot" style="background:${esc(safeCol(color))}"></span><span class="v9-cell-main v9-tbl-name-txt" title="${esc(`${pname} \u00b7 ${actSess}/${totSess} sess \u00b7 ${avgStepsTxt}/d avg`)}">${escName}</span></div></td>`
       + `<td class="num v9-mono-num">${esc(ageLabel)}</td><td class="v9-col-secondary num">${actSess} / ${totSess}</td><td class="v9-bar-cell v9-col-share-caliper">${barHtml}</td>`
-      + `<td class="num v9-mono-num" title="${esc(`${avgStepsTxt}/d avg`)}">${V9.fmtNum(p.window_steps || 0)}</td><td class="v9-col-secondary num">${V9.fmtNum(p.window_tokens || 0)}</td>${effCells}`
+      + `<td class="num v9-mono-num" title="${esc(`${avgStepsTxt}/d avg`)}">${metricVal}</td>`
       + `<td class="v9-col-actions-sticky"><div class="v9-proj-act-grp"><button type="button" class="v9-proj-act-btn" data-proj-scope-id="${escPid}" aria-label="Scope Analytics to ${escName}" title="Filter Analytics to this project"><svg width="13" height="13" aria-hidden="true"><use href="#fa-chart-line"></use></svg></button><button type="button" class="v9-proj-act-btn" data-proj-ws-id="${escPid}" aria-label="Open ${escName} in Workspace" title="Open project in Workspace"${canWs ? "" : " disabled"}><svg width="13" height="13" aria-hidden="true"><use href="#fa-folder-open"></use></svg></button></div></td></tr>`;
   }
-
-  /** Update heading text without stripping the cadence badge span inside titleEl. */
+  function collectOtherProjectsData(b, topRows, tailRows, metric, fleetDenom, TS, SB, nowRef, dates, stepH) {
+    const h = b.project_hierarchy || {}, seen = new Set(topRows.map((e) => e.pid).filter(Boolean)), subEntries = [];
+    tailRows.forEach((e) => { if (e.pid) seen.add(e.pid); subEntries.push(e); });
+    const rawOther = h.other_projects, otherObj = rawOther && !Array.isArray(rawOther) && typeof rawOther === "object" ? rawOther : null;
+    const otherList = Array.isArray(rawOther) ? rawOther : (Array.isArray(otherObj?.projects) ? otherObj.projects : []), idleList = Array.isArray(h.idle_projects) ? h.idle_projects : [];
+    const pushExtra = (list) => {
+      let added = 0;
+      list.forEach((p, idx) => {
+        if (!p || p.is_rollup) return;
+        const pid = String(p.project_id || "").trim(); if (pid && seen.has(pid)) return;
+        if (pid) seen.add(pid);
+        subEntries.push(enrichProjectEntry(p, 10 + subEntries.length + idx, metric, fleetDenom, TS, SB, nowRef, dates, stepH));
+        added += 1;
+      });
+      return added;
+    };
+    const otherAdded = pushExtra(otherList), idleAdded = pushExtra(idleList), rollupCnt = otherObj ? Math.max(Number(otherObj.projects_count || 0), otherAdded) : otherAdded;
+    const count = tailRows.length + rollupCnt + idleAdded, agg = { steps: 0, tokens: 0, sharePct: 0, actSess: 0, totSess: 0, p5: 0, p7: 0 }, pk = metric === "tokens" ? "tokens_pct" : "steps_pct";
+    const addItem = (p, pct) => {
+      agg.steps += Number(p.window_steps || 0); agg.tokens += Number(p.window_tokens || 0); agg.sharePct += Number(pct || 0);
+      agg.actSess += Number(p.active_sessions_count || 0); agg.totSess += Number(p.total_sessions || (p.sessions || []).length || 0);
+      if (p.last_5h && p.last_5h.live !== false) agg.p5 += Number(p.last_5h[pk] ?? p.last_5h.share_pct ?? 0);
+      if (p.last_7d && p.last_7d.live !== false) agg.p7 += Number(p.last_7d[pk] ?? p.last_7d.share_pct ?? 0);
+    };
+    tailRows.forEach((e) => addItem(e.p, e.pct));
+    if (otherObj) { const mVal = Number((metric === "tokens" ? otherObj.window_tokens : otherObj.window_steps) || 0); addItem(otherObj, (metric === "steps" && otherObj.share_pct != null) ? Number(otherObj.share_pct) : Number(((mVal / fleetDenom) * 100).toFixed(1))); }
+    else subEntries.slice(tailRows.length, tailRows.length + otherAdded).forEach((e) => addItem(e.p, e.pct));
+    return { count, subEntries, agg };
+  }
+  function renderOtherProjectsRow(otherData, metric, isLive, SB, scaleMax, isExp) {
+    const slateCol = V9.UiShared?.slateColor ? V9.UiShared.slateColor() : "#64748B", agg = otherData.agg;
+    const barHtml = buildCaliperBar({ last_5h: { steps_pct: agg.p5, tokens_pct: agg.p5, live: isLive }, last_7d: { steps_pct: agg.p7, tokens_pct: agg.p7, live: isLive } }, agg.sharePct, null, metric, isLive, slateCol, "", scaleMax, V9.CaliperBars || SB);
+    return `<tr class="va-row-compact v9-proj-rollup-row" data-proj-rollup="other"><td><div class="v9-tbl-name-wrap"><span class="v9-swatch-dot" style="background:${esc(safeCol(slateCol))}"></span><button type="button" class="v9-proj-rollup-btn v9-sub-rollup-btn" aria-expanded="${isExp ? "true" : "false"}">${isExp ? "\u25be" : "\u25b8"} Other Projects (${otherData.count})</button></div></td>`
+      + `<td class="num v9-mono-num">\u2014</td><td class="v9-col-secondary num">${agg.totSess > 0 ? `${agg.actSess} / ${agg.totSess}` : "\u2014"}</td><td class="v9-bar-cell v9-col-share-caliper">${barHtml}</td><td class="num v9-mono-num">${V9.fmtNum(metric === "tokens" ? agg.tokens : agg.steps)}</td><td class="v9-col-actions-sticky"></td></tr>`;
+  }
   function setProjHeading(titleEl, baseLabel, b) {
     if (!titleEl) return;
     const lblEl = document.getElementById("v9ProjPlotLabel");
@@ -243,156 +229,112 @@
     else titleEl.textContent = `${baseLabel} (Daily)`;
     if (b) V9.Analytics?.syncCadenceTags?.(b);
   }
-
-  /** Re-render sorted project table with active bundle and sync cadence tags. */
   function resortProjTable(fallbackBundle, renderFn, actions) { const curB = (V9.state && V9.state.bundle) || fallbackBundle; renderFn(curB, actions); V9.Analytics?.syncCadenceTags?.(curB); }
-
   function renderTopProjectsTable(b, actions) {
     const wrap = document.getElementById("v9ProjTableWrap"), foot = document.getElementById("v9ProjFoot"), titleEl = document.getElementById("v9ProjPlotTitle"), subEl = document.getElementById("v9ProjPlotSub");
     if (!wrap || !b) return;
     if (actions) lastActions = actions;
-    closeSessionInspectorDetail();
-    document.getElementById("v9ProjSessionCtrl")?.classList?.add("hidden");
+    closeSessionInspectorDetail(); document.getElementById("v9ProjSessionCtrl")?.classList?.add("hidden");
     const metric = V9.state?.metric === "tokens" ? "tokens" : "steps", isLive = b.live !== false && (!b.period || b.period.live !== false), h = b.project_hierarchy || {};
-    const active = [...(h.top_projects || [])].filter((p) => p && !p.is_rollup), otherCnt = (h.other_projects && !Array.isArray(h.other_projects) ? Number(h.other_projects.projects_count || 0) : 0), idle = Array.isArray(h.idle_projects) ? h.idle_projects : [];
+    const active = [...(h.top_projects || [])].filter((p) => p && !p.is_rollup), idle = Array.isArray(h.idle_projects) ? h.idle_projects : [];
     setProjHeading(titleEl, "Top Projects", b);
-    if (subEl) subEl.textContent = `${h.active_projects_count || active.length} active · ${h.idle_projects_count || idle.length} idle`;
+    if (subEl) subEl.textContent = `${h.active_projects_count || active.length} active \u00b7 ${h.idle_projects_count || idle.length} idle`;
     if (!active.length) { wrap.innerHTML = `<div class="v9-empty">No project activity recorded in this time window.</div>`; if (foot) foot.textContent = ""; return; }
     const TS = V9.TableSort, SB = V9.SparkBars, nowRef = Date.now() / 1000, dates = h.dates || b.velocity_series?.dates || [], stepH = h.step_hours || b.velocity_series?.step_hours || 1;
     const sumActive = active.reduce((acc, p) => acc + Number((metric === "tokens" ? p.window_tokens : p.window_steps) || 0), 0);
     const kpiTot = b.kpis ? Number((metric === "tokens" ? b.kpis.window_tokens : b.kpis.window_steps) || 0) : 0, fleetDenom = Math.max(sumActive, kpiTot) || 1;
-    const enriched = active.map((p, origIdx) => {
-      const pid = p.project_id || "", metricVal = Number((metric === "tokens" ? p.window_tokens : p.window_steps) || 0);
-      const pct = (metric === "steps" && p.share_pct != null) ? Number(p.share_pct) : Number(((metricVal / fleetDenom) * 100).toFixed(1));
-      const pm = SB ? SB.computeProjectMetrics(p, "steps", dates, stepH) : null, avgD = p.avg_daily_steps != null ? Number(p.avg_daily_steps) : (pm ? pm.avg : Number(p.window_steps || 0) / Math.max(1, Number(p.active_days || 1)));
-      const avgStepsTxt = avgD > 0 && avgD < 10 ? avgD.toFixed(1) : V9.fmtNum(avgD), actSess = Number(p.active_sessions_count != null ? p.active_sessions_count : (p.sessions || []).length), totSess = Number(p.total_sessions || (p.sessions || []).length || actSess);
-      return { p, origIdx, pid, pct, metricVal, avgStepsTxt, actSess, totSess, ageTs: TS ? TS.recencyEpoch(p, nowRef) : Number(p.last_updated_ts || 0), ageLabel: TS ? TS.getAgeLabel(p) : (p.relative_age || "recent") };
-    });
-    if (TS?.getSort && TS.getSort("projects").key === "cost") TS.setSort("projects", "share", "desc");
-    const sorted = TS ? TS.sortItems(enriched, "projects", {
-      name: { type: "text", get: (e) => e.p.project_name || e.pid }, age: (e) => e.ageTs, sessions: (e) => e.actSess, share: (e) => e.pct * 1e6 + e.metricVal,
-      steps: (e) => Number(e.p.window_steps || 0), tokens: (e) => Number(e.p.window_tokens || 0),
-      clean: (e) => (e.p.first_pass_clean_pct != null ? Number(e.p.first_pass_clean_pct) : -1), edits_file: (e) => (e.p.edits_per_file_per_session != null ? Number(e.p.edits_per_file_per_session) : (e.p.edits_per_file != null ? Number(e.p.edits_per_file) : -1)),
-    }) : enriched;
-    const topRows = sorted.slice(0, 14), scaleMax = computeScaleMax(topRows.map((e) => { const cal = resolveRowShares(e.p, metric, isLive, SB); return { sharePct: e.pct, targetPct: e.p.target_pct, last5hPct: cal.pct5, last7dPct: cal.pct7, prev5hPct: cal.prev5, prev7dPct: cal.prev7 }; }));
-    const rowsHtml = topRows.map((entry) => renderTopProjectRow(entry, metric, isLive, SB, scaleMax)).join("");
-    const projTh = (k, lbl, cls) => (TS ? TS.thHtml("projects", k, lbl, { cls }).replace("<th ", `<th data-col="${k}" `) : `<th data-col="${k}" class="${cls}">${lbl}</th>`);
-    const tailTh = `${projTh("clean", "Clean %", "v9-col-secondary num")}${projTh("edits_file", "Edits/File", "v9-col-secondary num")}`;
-    const th = TS ? `${TS.thHtml("projects", "name", "Project", { type: "text" })}${TS.thHtml("projects", "age", "Age", { cls: "num" })}${TS.thHtml("projects", "sessions", "Sessions", { cls: "v9-col-secondary num" })}${shareThHtml(TS, "projects", "Share · 5h/7d", scaleMax)}${TS.thHtml("projects", "steps", "Steps", { cls: "num" })}${TS.thHtml("projects", "tokens", "Tokens", { cls: "v9-col-secondary num" })}${tailTh}<th scope="col" class="v9-col-actions-sticky">Actions</th>` : `<th>Project</th><th class="num">Age</th><th class="v9-col-secondary num">Sessions</th>${shareThHtml(null, "projects", "Share · 5h/7d", scaleMax)}<th class="num">Steps</th><th class="v9-col-secondary num">Tokens</th>${tailTh}<th scope="col" class="v9-col-actions-sticky">Actions</th>`;
-    const legendHtml = SB?.renderTableLegend ? SB.renderTableLegend("projects", metric, { bundle: b }) : "";
-    const tblEl = mountSortableTable(wrap, "projects", "v9ProjTableBody", th, rowsHtml, legendHtml, shareBtnInnerHtml("Share · 5h/7d", scaleMax));
-    if (foot) {
-      const hiddenNotes = [];
-      if (otherCnt > 0) hiddenNotes.push(`${otherCnt} smaller project${otherCnt === 1 ? "" : "s"} rolled up`);
-      if (idle.length > 0) hiddenNotes.push(`${idle.length} idle`);
-      foot.textContent = hiddenNotes.length ? `${hiddenNotes.join(" · ")} (all accessible via [Menu]); hover any row to highlight stack or filter Analytics / open Workspace.` : "Hover a row to highlight its stack; use Actions to filter Analytics or jump straight to its latest session in Workspace.";
+    const enriched = active.map((p, origIdx) => enrichProjectEntry(p, origIdx, metric, fleetDenom, TS, SB, nowRef, dates, stepH));
+    if (TS?.getSort) {
+      const curSort = TS.getSort("projects").key;
+      if (["cost", "clean", "edits_file"].includes(curSort)) TS.setSort("projects", "share", "desc");
+      else if (curSort === (metric === "tokens" ? "steps" : "tokens")) TS.setSort("projects", metric, "desc");
     }
+    const sorted = TS ? TS.sortItems(enriched, "projects", { name: { type: "text", get: (e) => e.p.project_name || e.pid }, age: (e) => e.ageTs, sessions: (e) => e.actSess, share: (e) => e.pct * 1e6 + e.metricVal, steps: (e) => Number(e.p.window_steps || 0), tokens: (e) => Number(e.p.window_tokens || 0) }) : enriched;
+    const topRows = sorted.slice(0, 10), isExp = Boolean(V9.state?.showOtherProjects);
+    const otherData = collectOtherProjectsData(b, topRows, sorted.slice(10), metric, fleetDenom, TS, SB, nowRef, dates, stepH);
+    const scalePts = (isExp ? topRows.concat(otherData.subEntries) : topRows).map((e) => { const cal = resolveRowShares(e.p, metric, isLive, SB); return { sharePct: e.pct, targetPct: e.p.target_pct, last5hPct: cal.pct5, last7dPct: cal.pct7, prev5hPct: cal.prev5, prev7dPct: cal.prev7 }; });
+    if (otherData.count > 0) scalePts.push({ sharePct: otherData.agg.sharePct, last5hPct: otherData.agg.p5, last7dPct: otherData.agg.p7 });
+    const scaleMax = computeScaleMax(scalePts), htmlParts = topRows.map((entry) => renderTopProjectRow(entry, b, metric, isLive, SB, scaleMax, ""));
+    if (otherData.count > 0) { htmlParts.push(renderOtherProjectsRow(otherData, metric, isLive, SB, scaleMax, isExp)); if (isExp) otherData.subEntries.forEach((entry) => htmlParts.push(renderTopProjectRow(entry, b, metric, isLive, SB, scaleMax, "v9-proj-other-child"))); }
+    const metricLbl = metric === "tokens" ? "Tokens" : "Steps";
+    const th = TS ? `${TS.thHtml("projects", "name", "Project", { type: "text" })}${TS.thHtml("projects", "age", "Age", { cls: "num" })}${TS.thHtml("projects", "sessions", "Sessions", { cls: "v9-col-secondary num" })}${shareThHtml(TS, "projects", "Share", scaleMax)}${TS.thHtml("projects", metric, metricLbl, { cls: "num" })}<th scope="col" class="v9-col-actions-sticky">Actions</th>` : `<th>Project</th><th class="num">Age</th><th class="v9-col-secondary num">Sessions</th>${shareThHtml(null, "projects", "Share", scaleMax)}<th class="num">${metricLbl}</th><th scope="col" class="v9-col-actions-sticky">Actions</th>`;
+    const legendHtml = V9.UiShared?.renderTableFooterLegend ? V9.UiShared.renderTableFooterLegend("projects", metric) : (SB?.renderTableLegend ? SB.renderTableLegend("projects", metric, { bundle: b }) : "");
+    const tblEl = mountSortableTable(wrap, "projects", "v9ProjTableBody", th, htmlParts.join(""), legendHtml, shareBtnInnerHtml("Share", scaleMax), metric);
+    if (foot) foot.textContent = "";
     bindTopProjectTableEvents(wrap, actions);
     if (TS && tblEl) TS.bindSortHeaders(tblEl, "projects", () => resortProjTable(b, renderTopProjectsTable, actions), () => topRows.length);
   }
-
   function bindTopProjectTableEvents(wrap, actions) {
     projActionMap.set(wrap, actions || {});
-    wrap.querySelectorAll("tr[data-proj-row]").forEach((tr) => {
-      const sn = tr.getAttribute("data-series-name") || "";
-      tr.addEventListener("mouseenter", () => V9.Charts?.highlightSeries("v9ProjectChart", sn, true));
-      tr.addEventListener("mouseleave", () => V9.Charts?.highlightSeries("v9ProjectChart", sn, false));
-    });
+    wrap.querySelectorAll("tr[data-proj-row]").forEach((tr) => { const sn = tr.getAttribute("data-series-name") || ""; tr.addEventListener("mouseenter", () => V9.Charts?.highlightSeries("v9ProjectChart", sn, true)); tr.addEventListener("mouseleave", () => V9.Charts?.highlightSeries("v9ProjectChart", sn, false)); });
     if (projBoundWraps.has(wrap) || !wrap.addEventListener) return;
     projBoundWraps.add(wrap);
     wrap.addEventListener("click", (ev) => {
-      const act = projActionMap.get(wrap) || {}, tgt = ev.target;
-      const scopeBtn = tgt?.closest?.("[data-proj-scope-id]");
+      const act = projActionMap.get(wrap) || {}, tgt = ev.target, rollupBtn = tgt?.closest?.(".v9-proj-rollup-btn, tr[data-proj-rollup]");
+      if (rollupBtn && wrap.contains(rollupBtn)) {
+        ev.stopPropagation?.();
+        const hadFocus = typeof document !== "undefined" && document.activeElement?.closest?.(".v9-proj-rollup-btn");
+        if (V9.state) V9.state.showOtherProjects = !V9.state.showOtherProjects;
+        renderTopProjectsTable((V9.state && V9.state.bundle) || null, act);
+        if (hadFocus) wrap.querySelector?.(".v9-proj-rollup-btn")?.focus?.();
+        return;
+      }
+      const scopeBtn = tgt?.closest?.("[data-proj-scope-id]"), wsBtn = tgt?.closest?.("[data-proj-ws-id]");
       if (scopeBtn && wrap.contains(scopeBtn)) { ev.stopPropagation(); const pid = scopeBtn.getAttribute("data-proj-scope-id"), fn = act.openProjectAnalytics || act.onSelectProject; if (pid && fn) fn(pid); return; }
-      const wsBtn = tgt?.closest?.("[data-proj-ws-id]");
       if (wsBtn && wrap.contains(wsBtn)) { ev.stopPropagation(); if (wsBtn.disabled) return; const pid = wsBtn.getAttribute("data-proj-ws-id"), fn = act.openProjectWorkspace || act.onOpenWorkspace; if (pid && fn) fn(pid); return; }
       if (tgt?.closest?.("thead, [data-sort-table], button, a")) return;
       const row = tgt?.closest?.("tr[data-proj-row]");
-      if (row && wrap.contains(row)) { const pid = row.getAttribute("data-proj-row"), fn = act.openProjectAnalytics || act.onSelectProject; if (pid && fn) fn(pid); }
+      if (row && wrap.contains(row)) { const pid = row.getAttribute("data-proj-id") || row.getAttribute("data-proj-row"), fn = act.openProjectAnalytics || act.onSelectProject; if (pid && pid !== "1" && fn) fn(pid); }
     });
   }
-
   function renderSessionTableRow(entry, labelMap, SB, sData, metric) {
-    const { s, origIdx, cid, shortId, steps, pct, tokens, ageLabel, sm } = entry, stInfo = resolveSessionStatus(s);
-    const slot = (s.color_slot != null && s.color_slot >= 0) ? s.color_slot : ((s.shade_idx != null && s.shade_idx >= 0) ? s.shade_idx : origIdx);
+    const { s, origIdx, cid, shortId, steps, pct, tokens, ageLabel, sm } = entry, stInfo = resolveSessionStatus(s), slot = (s.color_slot != null && s.color_slot >= 0) ? s.color_slot : ((s.shade_idx != null && s.shade_idx >= 0) ? s.shade_idx : origIdx);
     const color = (s.color_slot === -1 || steps <= 0) ? "#94A3B8" : (typeof V9.getSessionPoolColor === "function" ? V9.getSessionPoolColor(s, slot) : V9.getSeriesColor(slot)), rawLegend = String(labelMap[cid] || "");
-    const seriesName = rawLegend ? (rawLegend.length > 26 ? `${rawLegend.slice(0, 24)}..` : rawLegend) : "";
-    const mobMeta = `${stInfo.text} · ${V9.fmtNum(steps)} steps · ${fmtTok(tokens)} · ${ageLabel}`;
+    const seriesName = rawLegend ? (rawLegend.length > 26 ? `${rawLegend.slice(0, 24)}..` : rawLegend) : "", mobMeta = `${stInfo.text} \u00b7 ${V9.fmtNum(steps)} steps \u00b7 ${fmtTok(tokens)} \u00b7 ${ageLabel}`;
     const barHtml = SB && sm && sData ? SB.renderSessionCaretBar(sm, sData.scaleMax, sData.avgActive, metric, color) : `<div class="v9-inline-share"><span class="va-inline-bar"><span class="va-inline-bar-fill" style="inline-size:${Math.min(100, pct).toFixed(1)}%;background:${esc(safeCol(color))}"></span></span><span class="v9-inline-pct">${pct.toFixed(1)}%</span></div>`;
     return `<tr class="v9-row-click v9-row-compact" data-sess-row="${esc(cid)}" data-series-name="${esc(seriesName)}">`
-      + `<td><div class="v9-tbl-name-wrap"><span class="v9-swatch-dot" style="background:${esc(safeCol(color))}"></span><span class="v9-cell-main v9-tbl-name-txt" title="${esc(`${s.title || shortId} · ${shortId} · ${stInfo.text}`)}">${esc(s.title || shortId)}</span></div><div class="v9-sess-mobile-meta">${esc(mobMeta)}</div></td>`
+      + `<td><div class="v9-tbl-name-wrap"><span class="v9-swatch-dot" style="background:${esc(safeCol(color))}"></span><span class="v9-cell-main v9-tbl-name-txt" title="${esc(`${s.title || shortId} \u00b7 ${shortId} \u00b7 ${stInfo.text}`)}">${esc(s.title || shortId)}</span></div><div class="v9-sess-mobile-meta">${esc(mobMeta)}</div></td>`
       + `<td class="num v9-mono-num">${esc(ageLabel)}</td><td class="v9-col-secondary"><span class="v9-status-tag" data-tone="${stInfo.tone}">${esc(stInfo.text)}</span></td>`
       + `<td class="v9-bar-cell v9-col-share-caliper">${barHtml}</td><td class="num">${V9.fmtNum(steps)}</td><td class="v9-col-secondary num">${V9.fmtNum(tokens)}</td>`
       + `<td class="num"><button type="button" class="v9-tbl-btn is-primary" data-open-sess="${esc(cid)}"><span>Open</span><svg width="10" height="10" viewBox="0 0 16 16" fill="none" aria-hidden="true"><path d="M3.5 8H12.5M9 4.5L12.5 8L9 11.5" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"/></svg></button></td></tr>`;
   }
-
   function bindSessionTableRows(wrap, actions) {
     wrap.querySelectorAll("tr[data-sess-row]").forEach((tr) => {
       const sn = tr.getAttribute("data-series-name") || "";
       if (sn) { tr.addEventListener("mouseenter", () => V9.Charts?.highlightSeries("v9ProjectChart", sn, true)); tr.addEventListener("mouseleave", () => V9.Charts?.highlightSeries("v9ProjectChart", sn, false)); }
-      tr.addEventListener("click", (ev) => {
-        const cid = tr.getAttribute("data-sess-row");
-        if (!cid) return;
-        if (ev?.target?.closest?.("[data-open-sess]")) { ev.stopPropagation?.(); const fn = actions?.openSessionWorkspace || V9.openSessionWorkspace; if (fn) fn(cid); return; }
-        openSessionInspectorDetail(cid, { actions });
-      });
+      tr.addEventListener("click", (ev) => { const cid = tr.getAttribute("data-sess-row"); if (!cid) return; if (ev?.target?.closest?.("[data-open-sess]")) { ev.stopPropagation?.(); const fn = actions?.openSessionWorkspace || V9.openSessionWorkspace; if (fn) fn(cid); return; } openSessionInspectorDetail(cid, { actions }); });
     });
   }
-
   function highlightSelectedSession(sid, labelMap, highlightChart) {
-    const wrap = document.getElementById("v9ProjTableWrap");
-    let matchedSeries = "";
+    const wrap = document.getElementById("v9ProjTableWrap"); let matchedSeries = "";
     wrap?.querySelectorAll?.("tr[data-sess-row]")?.forEach((tr) => {
-      const hit = Boolean(sid && tr.getAttribute("data-sess-row") === sid);
-      tr.classList?.toggle?.("is-selected", hit);
-      if (hit) { tr.setAttribute?.("aria-selected", "true"); matchedSeries = tr.getAttribute("data-series-name") || ""; }
-      else tr.removeAttribute?.("aria-selected");
+      const hit = Boolean(sid && tr.getAttribute("data-sess-row") === sid); tr.classList?.toggle?.("is-selected", hit);
+      if (hit) { tr.setAttribute?.("aria-selected", "true"); matchedSeries = tr.getAttribute("data-series-name") || ""; } else tr.removeAttribute?.("aria-selected");
     });
     if (!matchedSeries && sid && labelMap && labelMap[sid]) { const raw = String(labelMap[sid] || ""); matchedSeries = raw.length > 26 ? `${raw.slice(0, 24)}..` : raw; }
-    if (highlightChart && V9.Charts?.highlightSeries) {
-      if (lastChartSeriesName && lastChartSeriesName !== matchedSeries) V9.Charts.highlightSeries("v9ProjectChart", lastChartSeriesName, false);
-      if (matchedSeries) V9.Charts.highlightSeries("v9ProjectChart", matchedSeries, true);
-      lastChartSeriesName = matchedSeries;
-    }
+    if (highlightChart && V9.Charts?.highlightSeries) { if (lastChartSeriesName && lastChartSeriesName !== matchedSeries) V9.Charts.highlightSeries("v9ProjectChart", lastChartSeriesName, false); if (matchedSeries) V9.Charts.highlightSeries("v9ProjectChart", matchedSeries, true); lastChartSeriesName = matchedSeries; }
   }
-
   function syncProjSessionCtrl(b, ps, sessions, labelMap) {
-    const ctrl = document.getElementById("v9ProjSessionCtrl");
-    ctrl?.classList?.remove("hidden");
-    const sel = document.getElementById("v9AnalyticsSessionSelect") || ctrl?.querySelector?.("#v9AnalyticsSessionSelect");
-    const copyBtn = document.getElementById("v9AnalyticsCopySessBtn") || ctrl?.querySelector?.("#v9AnalyticsCopySessBtn");
+    const ctrl = document.getElementById("v9ProjSessionCtrl"); ctrl?.classList?.remove("hidden");
+    const sel = document.getElementById("v9AnalyticsSessionSelect") || ctrl?.querySelector?.("#v9AnalyticsSessionSelect"), copyBtn = document.getElementById("v9AnalyticsCopySessBtn") || ctrl?.querySelector?.("#v9AnalyticsCopySessBtn");
     const optList = Array.isArray(ps?.sessions) && ps.sessions.length ? ps.sessions : sessions, seen = new Set(), opts = [];
-    (optList || []).forEach((s) => {
-      const cid = String(s?.conversation_id || "").trim();
-      if (!cid || seen.has(cid)) return;
-      seen.add(cid);
-      const shortId = String(s.short_id || cid.slice(0, 8)), title = String(s.title || shortId), steps = Number(s.window_steps != null ? s.window_steps : (s.step_count || 0));
-      opts.push({ cid, label: `${title} · ${shortId} (${steps}s)` });
-    });
+    (optList || []).forEach((s) => { const cid = String(s?.conversation_id || "").trim(); if (!cid || seen.has(cid)) return; seen.add(cid); opts.push({ cid, label: `${String(s.title || s.short_id || cid.slice(0, 8))} \u00b7 ${String(s.short_id || cid.slice(0, 8))} (${Number(s.window_steps != null ? s.window_steps : (s.step_count || 0))}s)` }); });
     if (sel) {
-      if (typeof document !== "undefined" && typeof document.createElement === "function" && typeof sel.appendChild === "function") {
-        if (typeof sel.replaceChildren === "function") sel.replaceChildren(); else sel.innerHTML = "";
-        opts.forEach((o) => { const opt = document.createElement("option"); opt.value = o.cid; opt.textContent = o.label; sel.appendChild(opt); });
-      } else sel.innerHTML = opts.map((o) => `<option value="${esc(o.cid)}">${esc(o.label)}</option>`).join("");
+      if (typeof document !== "undefined" && typeof document.createElement === "function" && typeof sel.appendChild === "function") { clearNode(sel); opts.forEach((o) => { const opt = document.createElement("option"); opt.value = o.cid; opt.textContent = o.label; sel.appendChild(opt); }); }
+      else sel.innerHTML = opts.map((o) => `<option value="${esc(o.cid)}">${esc(o.label)}</option>`).join("");
     }
-    const curSel = String(V9.state?.selectedSession || "").trim();
-    const fallbackSid = (ps?.latest_session_id && seen.has(ps.latest_session_id) ? ps.latest_session_id : "") || (opts[0]?.cid || "") || latestProjectSessionId(ps);
-    const activeSid = seen.has(curSel) ? curSel : fallbackSid;
+    const curSel = String(V9.state?.selectedSession || "").trim(), activeSid = seen.has(curSel) ? curSel : ((ps?.latest_session_id && seen.has(ps.latest_session_id) ? ps.latest_session_id : "") || (opts[0]?.cid || "") || latestProjectSessionId(ps));
     if (sel) { sel.disabled = !opts.length; if (activeSid) sel.value = activeSid; }
     if (copyBtn) copyBtn.disabled = !activeSid;
     if (activeSid && V9.state && !seen.has(curSel)) V9.state.selectedSession = activeSid;
     if (sel && sel.addEventListener && !boundCtrlEls?.has(sel) && sel.dataset?.projSessBound !== "1") {
       boundCtrlEls?.add(sel); if (sel.dataset) sel.dataset.projSessBound = "1";
       sel.addEventListener("change", () => {
-        const sid = String(sel.value || "").trim();
-        if (!sid) return;
-        if (V9.state) V9.state.selectedSession = sid;
-        V9.syncUrlState?.();
+        const sid = String(sel.value || "").trim(); if (!sid) return;
+        if (V9.state) V9.state.selectedSession = sid; V9.syncUrlState?.();
         highlightSelectedSession(sid, V9.state?.bundle?.project_sessions_series?.labels || labelMap, true);
-        const docsSel = document.getElementById("v9DocsSessionSelect");
-        if (docsSel && (docsSel.options?.length ? Array.from(docsSel.options).some((o) => o.value === sid) : String(docsSel.innerHTML || "").includes(sid))) docsSel.value = sid;
-        const insp = document.getElementById("v9SessionInspectorPanel");
-        if (insp && !insp.classList?.contains?.("hidden")) openSessionInspectorDetail(sid);
+        const docsSel = document.getElementById("v9DocsSessionSelect"); if (docsSel && (docsSel.options?.length ? Array.from(docsSel.options).some((o) => o.value === sid) : String(docsSel.innerHTML || "").includes(sid))) docsSel.value = sid;
+        const insp = document.getElementById("v9SessionInspectorPanel"); if (insp && !insp.classList?.contains?.("hidden")) openSessionInspectorDetail(sid);
       });
     }
     if (copyBtn && copyBtn.addEventListener && !boundCtrlEls?.has(copyBtn) && copyBtn.dataset?.projCopyBound !== "1") {
@@ -401,7 +343,6 @@
     }
     return activeSid;
   }
-
   function renderProjectSessionsCard(b, actions) {
     const wrap = document.getElementById("v9ProjTableWrap"), foot = document.getElementById("v9ProjFoot"), titleEl = document.getElementById("v9ProjPlotTitle"), subEl = document.getElementById("v9ProjPlotSub");
     if (!wrap || !b || !b.project_scope) return;
@@ -409,20 +350,12 @@
     const metric = V9.state.metric || "steps", ps = b.project_scope, pss = b.project_sessions_series || {}, proj = findProjectInBundle(b, ps.project_id);
     const sessions = (pss.sessions && pss.sessions.length ? pss.sessions : (proj && proj.sessions) || []), labelMap = pss.labels || {};
     setProjHeading(titleEl, "Project Sessions", b);
-    const activeSid = syncProjSessionCtrl(b, ps, sessions, labelMap);
-    const actCount = ps.active_sessions_count != null ? ps.active_sessions_count : sessions.length, totCount = ps.total_sessions != null ? ps.total_sessions : sessions.length;
-    if (subEl) subEl.textContent = `${actCount} active · ${totCount} total`;
-    if (!sessions.length) {
-      wrap.innerHTML = `<div class="v9-empty">No active sessions found for ${esc(ps.project_name || "this project")} in the current window.</div>`;
-      if (foot) foot.textContent = "";
-      return;
-    }
+    const activeSid = syncProjSessionCtrl(b, ps, sessions, labelMap), actCount = ps.active_sessions_count != null ? ps.active_sessions_count : sessions.length, totCount = ps.total_sessions != null ? ps.total_sessions : sessions.length;
+    if (subEl) subEl.textContent = `${actCount} active \u00b7 ${totCount} total`;
+    if (!sessions.length) { wrap.innerHTML = `<div class="v9-empty">No active sessions found for ${esc(ps.project_name || "this project")} in the current window.</div>`; if (foot) foot.textContent = ""; return; }
     const TS = V9.TableSort, SB = V9.SparkBars, nowRef = Date.now() / 1000, maxShareSteps = sessions.reduce((acc, s) => acc + Number(s.window_steps != null ? s.window_steps : (s.step_count || 0)), 0) || 1;
     const sData = SB ? SB.computeSessionRows(sessions, metric, pss) : null;
-    const enriched = sessions.map((s, origIdx) => {
-      const cid = s.conversation_id || "", shortId = s.short_id || cid.slice(0, 8), steps = Number(s.window_steps != null ? s.window_steps : (s.step_count || 0));
-      return { s, origIdx, cid, shortId, steps, sm: sData ? sData.items[origIdx] : null, pct: Number(s.share_pct != null ? s.share_pct : (steps / maxShareSteps) * 100), tokens: Number(s.window_tokens != null ? s.window_tokens : (s.tokens || 0)), ageTs: TS ? TS.recencyEpoch(s, nowRef) : Number(s.last_updated_ts || 0), ageLabel: TS ? TS.getAgeLabel(s) : (s.relative_age || "recent"), rank: TS ? TS.statusRank(s) : (s.is_running ? 4 : 3) };
-    });
+    const enriched = sessions.map((s, origIdx) => { const cid = s.conversation_id || "", shortId = s.short_id || cid.slice(0, 8), steps = Number(s.window_steps != null ? s.window_steps : (s.step_count || 0)); return { s, origIdx, cid, shortId, steps, sm: sData ? sData.items[origIdx] : null, pct: Number(s.share_pct != null ? s.share_pct : (steps / maxShareSteps) * 100), tokens: Number(s.window_tokens != null ? s.window_tokens : (s.tokens || 0)), ageTs: TS ? TS.recencyEpoch(s, nowRef) : Number(s.last_updated_ts || 0), ageLabel: TS ? TS.getAgeLabel(s) : (s.relative_age || "recent"), rank: TS ? TS.statusRank(s) : (s.is_running ? 4 : 3) }; });
     if (TS?.getSort && TS.getSort("sessions").key === "cost") TS.setSort("sessions", "share", "desc");
     const sorted = TS ? TS.sortItems(enriched, "sessions", { name: { type: "text", get: (e) => e.s.title || e.shortId }, age: (e) => e.ageTs, status: (e) => e.rank, share: (e) => (e.sm ? (metric === "steps" ? e.sm.stepCount : e.sm.val) : e.pct * 1e9 + e.steps), steps: (e) => e.steps, tokens: (e) => e.tokens }) : enriched;
     const rowsHtml = sorted.map((entry) => renderSessionTableRow(entry, labelMap, SB, sData, metric)).join(""), shareColLbl = metric === "steps" ? "Context / Seam" : "Burn / Avg";
@@ -430,11 +363,9 @@
     const legendHtml = SB?.renderTableLegend ? SB.renderTableLegend("sessions", metric, { bundle: b }) : "";
     const tblEl = mountSortableTable(wrap, "sessions", "v9ProjSessionTableBody", th, rowsHtml, legendHtml, `<span class="v9-th-lbl">${esc(shareColLbl)}</span>`);
     if (foot) foot.textContent = "Click any session row to inspect details, or Open to jump to Workspace Docs & Captures.";
-    bindSessionTableRows(wrap, actions);
-    if (activeSid) highlightSelectedSession(activeSid, labelMap, false);
+    bindSessionTableRows(wrap, actions); if (activeSid) highlightSelectedSession(activeSid, labelMap, false);
     if (TS && tblEl) TS.bindSortHeaders(tblEl, "sessions", () => resortProjTable(b, renderProjectSessionsCard, actions), () => sorted.length);
   }
-
   function findSessionForInspector(sid, projectId, b) {
     const match = (s) => s && (s.conversation_id === sid || s.session_id === sid), pss = b?.project_sessions_series, targetPid = String(projectId || b?.project_scope?.project_id || V9.state?.soloProject || "").trim();
     let proj = findProjectInBundle(b, targetPid), s = (pss?.sessions || []).find(match) || (proj?.sessions || []).find(match) || null;
@@ -481,7 +412,6 @@
     highlightSelectedSession(sid, found.labels, true); panel.scrollIntoView?.({ behavior: "auto", block: "center" }); return true;
   }
   const winRef = typeof window !== "undefined" ? window : null; if (winRef) { winRef.__v9OpenSessionInspector = openSessionInspectorDetail; if (!inspGlobalBound && typeof winRef.addEventListener === "function") { inspGlobalBound = true; winRef.addEventListener("v9:inspect-session", (e) => { if (e && e.detail) openSessionInspectorDetail(e.detail); }); } }
-
   function renderProjectHealthDrawer(b) {
     const ps = b && b.project_scope, titleEl = document.getElementById("v9HealthDrawerTitle"), summaryEl = document.getElementById("v9HealthSummary"), bodyEl = document.getElementById("v9HealthBody");
     if (!ps || !bodyEl) return false;
@@ -489,9 +419,9 @@
     if (titleEl) titleEl.textContent = "Project Code Health & Modular Hygiene";
     if (!mh.available) { if (summaryEl) summaryEl.textContent = "Workspace path unavailable"; bodyEl.innerHTML = `<div class="v9-empty">No local workspace directory mapped for ${esc(ps.project_name || "this project")}.</div>`; return true; }
     const mods = mh.modules || [], target = mh.target_lines || 500, ceiling = mh.ceiling_lines || 650;
-    if (summaryEl) summaryEl.textContent = `${mh.compliant_500 || 0}/${mh.total_modules || 0} <= ${target}L · ${mh.violations_over_650 || 0} > ${ceiling}L`;
+    if (summaryEl) summaryEl.textContent = `${mh.compliant_500 || 0}/${mh.total_modules || 0} <= ${target}L \u00b7 ${mh.violations_over_650 || 0} > ${ceiling}L`;
     const rows = mods.slice(0, 14).map((m) => `<tr><td><span class="v9-wrap-anywhere">${esc(m.name)}</span></td><td class="num">${V9.fmtNum(m.lines || 0)}</td><td><span class="v9-status-tag" data-tone="${m.status === "compliant" ? "idle" : "warn"}">${esc(m.status || "compliant")}</span></td></tr>`).join("");
-    bodyEl.innerHTML = `<div class="v9-health-strip"><span><strong>Workspace</strong> ${esc(mh.workspace_path || ps.workspace_path || "—")}</span><span><strong>Modules</strong> ${mh.total_modules || 0} (${V9.fmtNum(mh.total_lines || 0)}L)</span><span><strong>&lt;= ${target}L</strong> ${mh.compliant_500 || 0}</span><span><strong>${target + 1}-${ceiling}L Warn</strong> ${mh.warning_501_650 || 0}</span><span><strong>&gt; ${ceiling}L Over</strong> ${mh.violations_over_650 || 0}</span><span><strong>Wire Max</strong> ${wire.max_kb || 0} KB / ${wire.ceiling_kb || 20} KB</span></div>`
+    bodyEl.innerHTML = `<div class="v9-health-strip"><span><strong>Workspace</strong> ${esc(mh.workspace_path || ps.workspace_path || "\u2014")}</span><span><strong>Modules</strong> ${mh.total_modules || 0} (${V9.fmtNum(mh.total_lines || 0)}L)</span><span><strong>&lt;= ${target}L</strong> ${mh.compliant_500 || 0}</span><span><strong>${target + 1}-${ceiling}L Warn</strong> ${mh.warning_501_650 || 0}</span><span><strong>&gt; ${ceiling}L Over</strong> ${mh.violations_over_650 || 0}</span><span><strong>Wire Max</strong> ${wire.max_kb || 0} KB / ${wire.ceiling_kb || 20} KB</span></div>`
       + (rows ? `<div class="va-table-wrap v9-table-scroll"><table class="v9-table booktabs"><thead><tr><th>Module</th><th class="num">Lines</th><th>Budget</th></tr></thead><tbody>${rows}</tbody></table></div>` : "");
     return true;
   }

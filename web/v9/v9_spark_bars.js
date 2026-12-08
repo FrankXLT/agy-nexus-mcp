@@ -1,5 +1,5 @@
 /* SPDX-License-Identifier: Apache-2.0 */
-/* AGY-Nexus /web/v9 — Option A Hybrid Range Whiskers & Target/Seam Caret Bars */
+/* AGY-Nexus /web/v9 -- Option A Hybrid Range Whiskers & Target/Seam Caret Bars */
 (() => {
   const V9 = (window.AgyV9 = window.AgyV9 || {});
   const CARET_SVG = '<svg width="8" height="5" viewBox="0 0 8 6" aria-hidden="true"><path d="M4 6L0.4 0.5H7.6L4 6Z" fill="currentColor"/></svg>';
@@ -10,7 +10,8 @@
   const fin = (v, fb = 0) => (v != null && Number.isFinite(Number(v)) ? Number(v) : fb);
   const ESC_MAP = { "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" };
   const esc = (s) => (V9.escHtml ? V9.escHtml(s) : String(s == null ? "" : s).replace(/[&<>"']/g, (c) => ESC_MAP[c]));
-  const safeCol = (c) => (typeof c === "string" && /^(#[0-9a-fA-F]{3,8}|var\(--[a-zA-Z0-9_-]+\)|rgba?\([0-9.,\s%]+\))$/.test(c.trim()) ? c.trim() : "var(--accent)");
+  const VALID_COL_RE = /^(#[0-9a-fA-F]{3,8}|var\(--[a-zA-Z0-9_-]+(?:\s*,\s*(?:#[0-9a-fA-F]{3,8}|var\(--[a-zA-Z0-9_-]+\)|rgba?\([0-9.,\s%]+\)))?\)|rgba?\([0-9.,\s%]+\)|hsla?\([0-9.,\s%]+\))$/;
+  const safeCol = (c) => (typeof c === "string" && VALID_COL_RE.test(c.trim()) ? c.trim() : "var(--accent-primary, #2563EB)");
   const fmtNum = (n) => (V9.fmtNum ? V9.fmtNum(fin(n, 0)) : String(Math.round(fin(n, 0))));
   const fmtUsd = (n) => (V9.fmtUsd ? V9.fmtUsd(fin(n, 0)) : `$${fin(n, 0).toFixed(2)}`);
   const metricFld = (metric) => (metric === "cost" ? "cost_usd" : (metric === "tokens" ? "tokens" : "steps"));
@@ -129,21 +130,21 @@
       const idle = fin(dot, 0) <= 0, dP = idle ? 0 : clampPct((fin(dot, 0) / den) * 100);
       dotHtml = `<span class="v9-whisk-dot${idle ? " is-idle" : ""}" style="inset-inline-start:${dP.toFixed(1)}%;--v9-dot-bg:${idle ? "var(--bg-surface)" : esc(barCol)};--v9-dot-bd:${idle ? "var(--text-muted)" : "var(--bg-surface)"}"></span>`;
     }
-    return `<div class="v9-spk"${state ? ` data-state="${esc(state)}"` : ""} title="${esc(tip)}"><span class="v9-spk-track" role="img" aria-label="${esc(tip)}"><span class="v9-spk-rail">${tether}${barHtml}<span class="v9-whisk-avg" style="inset-inline-start:${avP.toFixed(1)}%"></span>${dotHtml}</span></span><span class="v9-spk-val">${esc(readout)}${flagHtml || ""}</span></div>`;
+    return `<div class="v9-spk"${state ? ` data-state="${esc(state)}"` : ""} title="${esc(tip)}"><span class="v9-spk-track" role="img" aria-label="${esc(tip)}"><span class="v9-spk-rail">${tether}${barHtml}<span class="v9-whisk-avg" style="inset-inline-start:${avP.toFixed(1)}%"></span>${dotHtml}</span></span><span class="v9-spk-val v9-mono-num">${esc(readout)}${flagHtml || ""}</span></div>`;
   }
 
   function renderProjectWhisker(pm, scaleMax, metric, color) {
     const l24Txt = pm.hasLast24h && pm.last24h != null ? fmtMetric(pm.last24h, metric, true) : "N/A";
-    const tip = `Active-Day Avg: ${fmtMetric(pm.avg, metric, true)} · Peak Day: ${fmtMetric(pm.max, metric, true)} · Last 24h: ${l24Txt} · Share: ${fin(pm.sharePct, 0).toFixed(1)}%`;
+    const tip = `Active-Day Avg: ${fmtMetric(pm.avg, metric, true)} \u00b7 Peak Day: ${fmtMetric(pm.max, metric, true)} \u00b7 Last 24h: ${l24Txt} \u00b7 Share: ${fin(pm.sharePct, 0).toFixed(1)}%`;
     return renderWhiskerMarkup({ min: pm.min, avg: pm.avg, max: pm.max, dot: pm.last24h, hasDot: pm.hasLast24h, scaleMax, color, state: "", tip, readout: `${fmtMetric(pm.avg, metric, true)}/d` });
   }
 
   function renderSubagentWhisker(sm, scaleMax, metric, color) {
     const state = sm.isStepCapOver ? "fault" : (sm.isHeavyBurn ? "warn" : ""), bStr = fin(sm.burnRatio, 0).toFixed(1);
-    const flagHtml = sm.isStepCapOver ? ` <span class="v9-cap-flag is-fault">&gt;120</span>` : (sm.isHeavyBurn ? ` <span class="v9-cap-flag is-warn">${esc(bStr)}x</span>` : "");
-    const capNote = sm.isStepCapOver ? ` · CAP ALERT: ${sm.over120Runs || 1} run(s) >120 steps (max ${sm.maxSteps || Math.round(fin(sm.max, 0))}s)` : (sm.isHeavyBurn ? ` · HEAVY BURN: ${bStr}x fleet mean` : "");
-    const tip = `Avg/Run: ${fmtMetric(sm.avg, metric, true)} · Max/Run: ${fmtMetric(sm.max, metric, true)} · Latest: ${fmtMetric(sm.latest, metric, true)} · Runs: ${sm.runs}${capNote}`;
-    return renderWhiskerMarkup({ min: sm.min, avg: sm.avg, max: sm.max, dot: sm.latest, hasDot: sm.latest != null, scaleMax, color, state, tip, readout: `${fmtMetric(sm.avg, metric, true)} avg · ${fmtMetric(sm.max, metric, true)} max`, flagHtml });
+    const flagHtml = sm.isStepCapOver ? ' <span class="v9-cap-flag is-fault">over cap</span>' : (sm.isHeavyBurn ? ` <span class="v9-cap-flag is-warn">${esc(bStr)}x</span>` : "");
+    const capNote = sm.isStepCapOver ? ` \u00b7 CAP ALERT: ${sm.over120Runs || 1} run(s) over step cap (max ${sm.maxSteps || Math.round(fin(sm.max, 0))}s)` : (sm.isHeavyBurn ? ` \u00b7 HEAVY BURN: ${bStr}x fleet mean` : "");
+    const tip = `Avg/Run: ${fmtMetric(sm.avg, metric, true)} \u00b7 Max/Run: ${fmtMetric(sm.max, metric, true)} \u00b7 Latest: ${fmtMetric(sm.latest, metric, true)} \u00b7 Runs: ${sm.runs}${capNote}`;
+    return renderWhiskerMarkup({ min: sm.min, avg: sm.avg, max: sm.max, dot: sm.latest, hasDot: sm.latest != null, scaleMax, color, state, tip, readout: `${fmtMetric(sm.avg, metric, true)} avg \u00b7 ${fmtMetric(sm.max, metric, true)} max`, flagHtml });
   }
 
   function resolveSpanTag(opts) {
@@ -163,10 +164,11 @@
     const metricKey = metricIsOpts ? undefined : metric;
     const liveFlag = bundleLive && typeof bundleLive === "object" ? bundleLive.live : bundleLive;
     const spanTag = resolveSpanTag(optObj), m = (mm && mm.m) || mm || {}, CB = V9.CaliperBars || V9.SparkBars;
-    const actPct = fin(mm.actualPct ?? m.actual_pct, 0), tgtPct = fin(mm.targetPct ?? m.target_pct, 0);
+    const actPct = clampPct(fin(mm.actualPct ?? m.actual_pct, 0)), tgtPct = clampPct(fin(mm.targetPct ?? m.target_pct, 0));
+    const accentColor = optObj && typeof optObj === "object" ? optObj.accentColor : undefined;
     if ((m.last_5h || m.last_7d) && CB && CB.renderCaliperShareBar && CB.resolveCaliperShares) {
       const cal = CB.resolveCaliperShares(m, metricKey || (V9.state && V9.state.metric) || "steps", liveFlag);
-      return CB.renderCaliperShareBar({ sharePct: actPct, targetPct: tgtPct, last5hPct: cal.pct5, last7dPct: cal.pct7, prev5hPct: cal.prev5, prev7dPct: cal.prev7, live5h: cal.live5, live7d: cal.live7, color, spanTag, scaleMax: optObj?.scaleMax });
+      return CB.renderCaliperShareBar({ sharePct: actPct, targetPct: tgtPct, last5hPct: cal.pct5, last7dPct: cal.pct7, prev5hPct: cal.prev5, prev7dPct: cal.prev7, live5h: cal.live5, live7d: cal.live7, accentColor, color: accentColor || color, spanTag, scaleMax: optObj?.scaleMax });
     }
     const rawScale = Number(optObj?.scaleMax);
     const sMax = [50, 75, 100].includes(rawScale)
@@ -176,12 +178,13 @@
     const toScaleCaretPos = (pct) => Math.max(1.5, Math.min(98.5, toScalePos(pct)));
     const actP = toScalePos(actPct), tgtP = toScalePos(tgtPct);
     const l24Str = mm.last24hPct != null ? `${fin(mm.last24hPct, 0).toFixed(1)}%` : "N/A";
-    const tip = `${spanTag} share: ${actPct.toFixed(1)}% · Last 24h: ${l24Str} · Guide: ${tgtPct.toFixed(0)}%`;
+    const tip = `${spanTag} share: ${actPct.toFixed(1)}% \u00b7 Last 24h: ${l24Str} \u00b7 Guide: ${tgtPct.toFixed(0)}%`;
     const caret = (mm.last24hPct != null && fin(mm.last24hPct, 0) > 0) ? `<span class="v9-caliper-5h" style="inset-inline-start:${toScaleCaretPos(mm.last24hPct).toFixed(1)}%" role="img" aria-label="24h share ${fin(mm.last24hPct, 0).toFixed(1)}%">${CALIPER_5H_SVG}</span>` : "";
     const railCls = sMax < 100 ? "v9-spk-rail is-scaled" : "v9-spk-rail";
     const railAttrs = sMax < 100 ? ` data-scale-max="${sMax}"` : "";
     const scaleTicks = sMax < 100 ? '<span class="v9-caliper-midtick" aria-hidden="true"></span><span class="v9-caliper-endcap" aria-hidden="true"></span>' : "";
-    return `<div class="v9-spk v9-spk-inline" data-caliper="1" title="${esc(tip)}"><span class="v9-spk-track" role="img" aria-label="${esc(tip)}"><span class="${railCls}"${railAttrs}><span class="v9-caret-fill" style="inline-size:${actP.toFixed(1)}%;background:${esc(safeCol(color))}"></span>${scaleTicks}<span class="v9-whisk-avg" style="inset-inline-start:${tgtP.toFixed(1)}%"></span>${caret}</span></span><span class="v9-spk-val">${actPct.toFixed(1)}%</span></div>`;
+    const barCol = safeCol(accentColor || color);
+    return `<div class="v9-spk v9-spk-inline" data-caliper="1" title="${esc(tip)}"><span class="v9-spk-track" role="img" aria-label="${esc(tip)}"><span class="${railCls}"${railAttrs}><span class="v9-caret-fill" style="inline-size:${actP.toFixed(1)}%;background:${esc(barCol)}"></span>${scaleTicks}<span class="v9-whisk-avg" style="inset-inline-start:${tgtP.toFixed(1)}%"></span>${caret}</span></span><span class="v9-spk-val v9-mono-num">${actPct.toFixed(1)}%</span></div>`;
   }
 
   function renderSessionCaretBar(sm, scaleMax, avgActive, metric, color) {
@@ -192,15 +195,15 @@
       const barCol = safeCol(sm.state === "retired" ? "var(--text-muted)" : (sm.state === "fault" ? "var(--status-danger)" : (sm.state === "warn" ? "var(--status-warn)" : color)));
       const baseOp = winP < ctxP - 0.5 ? " is-muted" : "";
       const winOv = winP > 0 && winP < ctxP - 0.5 ? `<span class="v9-caret-fill" style="inline-size:${winP.toFixed(1)}%;background:${esc(barCol)}"></span>` : "";
-      const flag = sm.state === "fault" ? ` <span class="v9-cap-flag is-fault">700+</span>` : (sm.state === "warn" ? ` <span class="v9-cap-flag is-warn">500+</span>` : (sm.isRetired ? ` <span class="v9-cap-flag is-muted">RET</span>` : ""));
-      const tip = `Context: ${fmtNum(sm.stepCount)} steps (${fmtNum(sm.windowSteps)} in window) · Clean Seam: 320 · Rollover: 700 · ${sm.isRetired ? "RETIRED" : (sm.s.status || "IDLE")}`;
-      return `<div class="v9-spk" data-state="${esc(sm.state)}" title="${esc(tip)}"><span class="v9-spk-track" role="img" aria-label="${esc(tip)}"><span class="v9-spk-rail"><span class="v9-caret-fill${baseOp}" style="inline-size:${ctxP.toFixed(1)}%;background:${esc(barCol)}"></span>${winOv}<span class="v9-whisk-avg" style="inset-inline-start:${seamP.toFixed(1)}%"></span><span class="v9-top-caret is-seam${sm.state === "fault" || sm.state === "warn" ? " is-alert" : ""}" style="inset-inline-start:${rollP.toFixed(1)}%">${CARET_SVG}</span></span></span><span class="v9-spk-val">${fmtNum(sm.stepCount)}s${flag}</span></div>`;
+      const flag = sm.state === "fault" ? ' <span class="v9-cap-flag is-fault">700+</span>' : (sm.state === "warn" ? ' <span class="v9-cap-flag is-warn">500+</span>' : (sm.isRetired ? ' <span class="v9-cap-flag is-muted">RET</span>' : ""));
+      const tip = `Context: ${fmtNum(sm.stepCount)} steps (${fmtNum(sm.windowSteps)} in window) \u00b7 Clean Seam: 320 \u00b7 Rollover: 700 \u00b7 ${sm.isRetired ? "RETIRED" : (sm.s.status || "IDLE")}`;
+      return `<div class="v9-spk" data-state="${esc(sm.state)}" title="${esc(tip)}"><span class="v9-spk-track" role="img" aria-label="${esc(tip)}"><span class="v9-spk-rail"><span class="v9-caret-fill${baseOp}" style="inline-size:${ctxP.toFixed(1)}%;background:${esc(barCol)}"></span>${winOv}<span class="v9-whisk-avg" style="inset-inline-start:${seamP.toFixed(1)}%"></span><span class="v9-top-caret is-seam${sm.state === "fault" || sm.state === "warn" ? " is-alert" : ""}" style="inset-inline-start:${rollP.toFixed(1)}%">${CARET_SVG}</span></span></span><span class="v9-spk-val v9-mono-num">${fmtNum(sm.stepCount)}s${flag}</span></div>`;
     }
     const fillP = clampPct((sm.val / den) * 100), avgP = clampPct((avgActive / den) * 100);
     const l24Str = sm.last24h != null ? fmtMetric(sm.last24h, metric, true) : "N/A";
-    const tip = `Session: ${fmtMetric(sm.val, metric, true)} · Project Avg: ${fmtMetric(avgActive, metric, true)} · Last 24h: ${l24Str}`;
+    const tip = `Session: ${fmtMetric(sm.val, metric, true)} \u00b7 Project Avg: ${fmtMetric(avgActive, metric, true)} \u00b7 Last 24h: ${l24Str}`;
     const caret = sm.last24h != null ? `<span class="v9-top-caret${fin(sm.last24h, 0) <= 0 ? " is-idle" : ""}" style="inset-inline-start:${clampPct((sm.last24h / den) * 100).toFixed(1)}%">${CARET_SVG}</span>` : "";
-    return `<div class="v9-spk" title="${esc(tip)}"><span class="v9-spk-track" role="img" aria-label="${esc(tip)}"><span class="v9-spk-rail"><span class="v9-caret-fill" style="inline-size:${fillP.toFixed(1)}%;background:${esc(safeCol(color))}"></span><span class="v9-whisk-avg" style="inset-inline-start:${avgP.toFixed(1)}%"></span>${caret}</span></span><span class="v9-spk-val">${esc(fmtMetric(sm.val, metric, true))}</span></div>`;
+    return `<div class="v9-spk" title="${esc(tip)}"><span class="v9-spk-track" role="img" aria-label="${esc(tip)}"><span class="v9-spk-rail"><span class="v9-caret-fill" style="inline-size:${fillP.toFixed(1)}%;background:${esc(safeCol(color))}"></span><span class="v9-whisk-avg" style="inset-inline-start:${avgP.toFixed(1)}%"></span>${caret}</span></span><span class="v9-spk-val v9-mono-num">${esc(fmtMetric(sm.val, metric, true))}</span></div>`;
   }
 
   function renderTableLegend(kind, metric, opts) {
@@ -209,8 +212,9 @@
     const calKey = `${it("fill", shareLbl)}${it("cal5h", "5h share", CALIPER_5H_SVG)}${it("cal7d", "7d share", CALIPER_7D_SVG)}`;
     let body = "";
     if (kind === "models") body = `${it("fill", shareLbl)}${it("avg", "Guide target")}${it("cal5h", "5h share", CALIPER_5H_SVG)}${it("cal7d", "7d share", CALIPER_7D_SVG)}<span class="v9-lg-hint">Tap row to solo</span>`;
-    else if (kind === "subagents") body = `${calKey}<span class="v9-lg-hint">Min–Max / run</span><span class="v9-lg-item"><span class="v9-cap-flag is-fault">&gt;120</span>Runs &gt;120 steps</span>`;
-    else if (kind === "projects") body = `${calKey}<span class="v9-lg-hint">G/P split prefers 5h</span>`;
+    else if (kind === "subagents") body = `${calKey}<span class="v9-lg-hint">Avg / run per dispatch</span>`;
+    else if (kind === "projects") body = `${calKey}<span class="v9-lg-hint">Click project to inspect</span>`;
+    else if (kind === "billing_projects") body = `${it("cal5h", "5h cost share", CALIPER_5H_SVG)}${it("cal7d", "7d cost share", CALIPER_7D_SVG)}<span class="v9-lg-hint">Click project for client billing</span>`;
     else if (kind === "model_breakdown") body = calKey;
     else if (kind === "sessions") body = metric === "steps" ? `${it("fill", "Session steps")}${it("avg", "320 clean seam")}${it("caret", "700 rollover limit", CARET_SVG)}` : `${it("fill", "Session total")}${it("avg", "Project avg")}${it("caret", "Last 24h", CARET_SVG)}`;
     return body ? `<div class="v9-table-legend" role="note" aria-label="Table bar key">${body}</div>` : "";

@@ -9,7 +9,7 @@
   <meta name="mobile-web-app-capable" content="yes" />
   <meta name="apple-mobile-web-app-status-bar-style" content="default" />
   <meta name="apple-mobile-web-app-title" content="AGY-NEXUS" />
-  <title>AGY-NEXUS — Telemetry Overwatch &amp; Session Workspace</title>
+  <title>AGY-NEXUS &mdash; Telemetry Overwatch &amp; Session Workspace</title>
   <link rel="icon" type="image/svg+xml" href="/web/icon.svg" />
   <link rel="icon" type="image/png" sizes="192x192" href="/web/icon-192.png" />
   <link rel="apple-touch-icon" sizes="192x192" href="/web/icon-192.png" />
@@ -36,7 +36,7 @@
     })();
   </script>
   <!-- AGY_BUNDLE_CSS -->
-  <link rel="stylesheet" href="/web/v9/dist/v9_studio_css.f6886876.min.css?v=5.2.1" />
+  <link rel="stylesheet" href="/web/v9/dist/v9_studio_css.79b12ce9.min.css?v=5.2.1" />
   <!-- /AGY_BUNDLE_CSS -->
 </head>
 <body>
@@ -73,7 +73,7 @@
       </div>
     </div>
     <div id="v9TopbarRight" class="v9-topbar-right">
-      <button type="button" id="v9PoolJumpBtn" class="v9-pool-jump-pill hidden" title="Jump to 5h &amp; 7d Quota Pacers">G -- · P --</button>
+      <button type="button" id="v9PoolJumpBtn" class="v9-pool-jump-pill hidden" title="Jump to 5h &amp; 7d Quota Pacers">G -- &middot; P --</button>
       <button type="button" id="v9LaunchCardBtn" class="v9-launch-btn hidden" title="Open Launch Card"><span class="v9-launch-long">Launch Card</span><span class="v9-launch-short" aria-hidden="true">Launch</span></button>
       <span id="v9UpdatingHint" class="v9-warm-pill hidden" role="status" aria-live="polite">Updating...</span>
       <div class="v9-topbar-utility">
@@ -86,9 +86,7 @@
             <div id="v9NoticeEmpty" class="v9-notice-empty hidden"><p class="v9-notice-empty-txt">No unread alerts</p><button type="button" id="v9NoticeSettingsBtn" class="v9-nav-btn">Notification Settings</button></div>
           </div>
         </div>
-        <button type="button" id="v9AboutBtn" class="v9-ghost-btn v9-util-btn" aria-label="About and help" aria-haspopup="dialog" aria-controls="v9AboutDialog" title="About and help"><svg class="v9-ico" aria-hidden="true"><use href="#fa-circle-info" /></svg><span id="v9UpdateDot" class="v9-update-dot hidden" aria-hidden="true"></span></button>
-        <button type="button" id="v9SettingsBtn" class="v9-ghost-btn v9-util-btn" aria-label="Settings" aria-haspopup="dialog" aria-controls="v9SettingsDialog" title="Settings"><svg class="v9-ico" aria-hidden="true"><use href="#fa-gear" /></svg></button>
-        <button type="button" id="v9LockBtn" class="v9-ghost-btn v9-util-btn hidden" aria-label="Lock workstation" title="Lock workstation"><svg class="v9-ico" aria-hidden="true"><use href="#fa-lock" /></svg></button>
+        <button type="button" id="v9ProfileBtn" class="va-tb-btn v9-profile-btn" aria-haspopup="dialog" aria-controls="v9ProfileDrawer" aria-expanded="false" aria-label="Profile, Settings &amp; Workspace" title="Profile, Settings &amp; Workspace"><svg class="v9-ico v9-profile-avatar" width="16" height="16" viewBox="0 0 20 20" fill="none" aria-hidden="true"><circle cx="10" cy="10" r="8.2" stroke="currentColor" stroke-width="1.5"/><circle cx="10" cy="7.6" r="2.6" stroke="currentColor" stroke-width="1.5"/><path d="M5.4 15.6c1.2-2.1 2.9-3.1 4.6-3.1s3.4 1 4.6 3.1" stroke="currentColor" stroke-width="1.5" stroke-linecap="round"/></svg><span id="v9UpdateDot" class="v9-update-dot hidden" aria-hidden="true"></span></button>
       </div>
     </div>
   </header>
@@ -105,7 +103,7 @@
         <div class="v9-period-wrap" id="v9PeriodWrap">
           <div class="va-tb-group v9-period-stepper" role="group" aria-label="Time window">
             <button type="button" id="v9PrevPeriodBtn" class="va-tb-btn v9-step-btn" aria-label="Previous period"><svg width="12" height="12" viewBox="0 0 16 16" fill="none" aria-hidden="true"><path d="M10 3.5L5.5 8L10 12.5" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/></svg></button>
-            <button type="button" id="v9PeriodPickerBtn" class="va-tb-btn v9-period-trigger" aria-haspopup="menu" aria-expanded="false" aria-controls="v9PeriodPopover"><span id="v9PeriodTriggerLabel" class="v9-period-trigger-txt">—</span><svg class="v9-caret-down" width="10" height="10" viewBox="0 0 16 16" fill="none" aria-hidden="true"><path d="M4 6l4 4 4-4" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/></svg></button>
+            <button type="button" id="v9PeriodPickerBtn" class="va-tb-btn v9-period-trigger" aria-haspopup="menu" aria-expanded="false" aria-controls="v9PeriodPopover" aria-label="Select time period"><svg class="v9-ico v9-period-cal-ico" width="13" height="13" viewBox="0 0 16 16" fill="none" aria-hidden="true"><rect x="2" y="3" width="12" height="11" rx="1.6" stroke="currentColor" stroke-width="1.5"/><path d="M5 1.8v2.4M11 1.8v2.4M2 6.5h12" stroke="currentColor" stroke-width="1.5" stroke-linecap="round"/></svg><span id="v9PeriodTriggerLabel" class="v9-period-trigger-txt">&mdash;</span><svg class="v9-caret-down" width="10" height="10" viewBox="0 0 16 16" fill="none" aria-hidden="true"><path d="M4 6l4 4 4-4" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/></svg></button>
             <button type="button" id="v9NextPeriodBtn" class="va-tb-btn v9-step-btn" aria-label="Next period"><svg width="12" height="12" viewBox="0 0 16 16" fill="none" aria-hidden="true"><path d="M6 3.5L10.5 8L6 12.5" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/></svg></button>
           </div>
           <div id="v9PeriodPopover" class="v9-popover v9-period-popover hidden" role="menu" aria-labelledby="v9PeriodPickerBtn">
@@ -127,10 +125,10 @@
         <button type="button" id="v9PeriodTodayBtn" class="v9-ghost-btn v9-period-today hidden" title="Return to current window">Today</button>
       </div>
       <div id="v9MetricGroup" class="va-tb-group" role="group" aria-label="Primary metric unit">
-        <button type="button" class="va-tb-btn" data-v9-metric="steps" aria-pressed="true" aria-label="Steps"><span class="v9-metric-full">Steps</span><span class="v9-metric-short" aria-hidden="true">Step</span></button>
-        <button type="button" class="va-tb-btn" data-v9-metric="tokens" aria-pressed="false" aria-label="Tokens"><span class="v9-metric-full">Tokens</span><span class="v9-metric-short" aria-hidden="true">Tok</span></button>
+        <button type="button" class="va-tb-btn" data-v9-metric="steps" aria-pressed="true" aria-label="Steps" title="Steps"><svg class="v9-ico v9-metric-ico" width="13" height="13" viewBox="0 0 16 16" fill="none" aria-hidden="true"><path d="M2.5 12.5h3.5V9.5h3.5V6.5h4" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"/></svg><span class="v9-metric-full">Steps</span></button>
+        <button type="button" class="va-tb-btn" data-v9-metric="tokens" aria-pressed="false" aria-label="Tokens" title="Tokens"><svg class="v9-ico v9-metric-ico" width="13" height="13" viewBox="0 0 16 16" fill="none" aria-hidden="true"><circle cx="8" cy="8" r="5.5" stroke="currentColor" stroke-width="1.5"/><path d="M8 5.2v5.6M6.3 6.6h3.4" stroke="currentColor" stroke-width="1.4" stroke-linecap="round"/></svg><span class="v9-metric-full">Tokens</span></button>
       </div>
-      <span id="v9Row2ContextPill" class="v9-context-quiet-pill hidden">All Projects · 30d Active</span>
+      <span id="v9Row2ContextPill" class="v9-context-quiet-pill hidden">All Projects &middot; 30d Active</span>
       <button type="button" id="v9OpenUploadBtn" class="v9-nav-btn hidden"><svg width="12" height="12" viewBox="0 0 16 16" fill="none" aria-hidden="true"><path d="M8 10V2.5M5 5.5L8 2.5L11 5.5M2.5 11.5V13.5H13.5V11.5" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"/></svg><span>Upload</span></button>
       <a id="v9Row2RepoLink" class="v9-repo-ext-link hidden" target="_blank" rel="noopener noreferrer">GitHub</a>
     </div>
@@ -176,7 +174,7 @@
               <div id="v9ModelChart" class="v9-echarts-host v9-echarts-host-daily"></div>
               <div id="v9ModelTableLegend"></div>
               <div class="va-table-wrap v9-table-scroll" tabindex="0" role="region" aria-label="Model workload summary">
-                <table class="v9-table booktabs" data-v9-table="models"><thead id="v9ModelTableHead"><tr><th scope="col" data-col="model">Model</th><th scope="col" data-col="share" class="v9-col-share-caliper">MTD Share · 5h/7d</th><th scope="col" data-col="calls" class="num">Calls</th><th scope="col" data-col="tokens" class="num">Tokens</th></tr></thead><tbody id="v9ModelTableBody"></tbody></table>
+                <table class="v9-table booktabs" data-v9-table="models"><thead id="v9ModelTableHead"><tr><th scope="col" data-col="model">Model</th><th scope="col" data-col="share" class="v9-col-share-caliper">MTD Share &middot; 5h/7d</th><th scope="col" data-col="calls" class="num">Calls</th><th scope="col" data-col="tokens" class="num">Tokens</th></tr></thead><tbody id="v9ModelTableBody"></tbody></table>
               </div>
             </article>
             <article id="v9SubCard" class="va-card v9-card" aria-labelledby="v9SubPlotTitle">
@@ -184,7 +182,7 @@
               <div id="v9SubagentChart" class="v9-echarts-host v9-echarts-host-daily"></div>
               <div id="v9SubagentTableLegend"></div>
               <div class="va-table-wrap v9-table-scroll" tabindex="0" role="region" aria-label="Subagent role summary">
-                <table class="v9-table booktabs" data-v9-table="subagents"><thead id="v9SubagentTableHead"><tr><th scope="col">Role</th><th scope="col">Share · 5h/7d</th><th scope="col" class="num">Runs</th><th scope="col" class="num v9-col-secondary">Steps / Run</th><th scope="col" class="v9-col-secondary">Model</th><th scope="col" class="num v9-col-secondary">Tokens</th><th scope="col" data-col="clean" class="num v9-col-secondary">Mode / Clean</th><th scope="col" data-col="efficiency" class="num v9-col-secondary">Edits / Read</th></tr></thead><tbody id="v9SubagentTableBody"></tbody></table>
+                <table class="v9-table booktabs" data-v9-table="subagents"><thead id="v9SubagentTableHead"><tr><th scope="col" data-col="role">Role</th><th scope="col" data-col="share" class="v9-col-share-caliper">MTD Share &middot; 5h/7d</th><th scope="col" data-col="runs" class="num">Runs</th><th scope="col" data-col="steps_per_run" class="num v9-col-secondary">Avg Steps</th><th scope="col" data-col="model" class="v9-col-secondary">Model</th><th scope="col" data-col="steps" class="num v9-col-secondary">Tokens</th></tr></thead><tbody id="v9SubagentTableBody"></tbody></table>
               </div>
             </article>
             <article id="v9ProjCard" class="va-card v9-card" aria-labelledby="v9ProjPlotTitle">
@@ -201,13 +199,9 @@
           <article id="v9WireCard" class="va-card v9-card" data-plot-align="wire-solo" aria-labelledby="v9WireTitle">
             <div class="v9-card-head"><h2 id="v9WireTitle" class="v9-card-title">MCP Wire Footprint vs. 20 KB Ceiling</h2><span id="v9WireSub" class="v9-card-sub"></span></div>
             <div id="v9WireScatterWrap" class="v9-echarts-host v9-echarts-host-compact"></div>
-            <div id="v9WireFoot" class="v9-wire-foot"><div id="v9WireClientHost" class="v9-wire-summary"></div><details id="v9WireCallsDrawer" hidden><summary class="v9-meta-inline">Recent MCP Wire Calls</summary><div id="v9WireCallsHost" class="va-table-wrap v9-table-scroll" tabindex="0" role="region" aria-label="Recent wire calls"></div></details></div>
+            <div id="v9WireFoot" class="v9-wire-foot"><div id="v9WireClientHost" class="v9-wire-summary"></div><details id="v9WireCallsDrawer" hidden><summary class="v9-meta-inline">Top MCP Sub-Tools</summary><div id="v9WireCallsHost" class="va-table-wrap v9-table-scroll" tabindex="0" role="region" aria-label="Top MCP sub-tools"></div></details></div>
           </article>
           <article id="v9ErrorsCard" class="va-card v9-card v9-errors-card hidden" aria-labelledby="v9ErrorsTitle"></article>
-          <details class="v9-card v9-audit-drawer" id="v9HealthDrawer">
-            <summary><span id="v9HealthDrawerTitle">Workstation Code Health, Routing &amp; 3-2-1 Backup</span><span id="v9HealthSummary" class="v9-card-sub"></span></summary>
-            <div id="v9HealthBody"></div>
-          </details>
           <article id="v9CadenceCard" class="va-card v9-card" aria-labelledby="v9CadenceTitle">
             <div class="v9-card-head"><h2 id="v9CadenceTitle" class="v9-card-title">Activity by Hour of Day</h2><span id="v9CadenceSub" class="v9-card-sub"></span></div>
             <div id="v9CadenceChart" class="v9-echarts-host v9-echarts-host-compact"></div>
@@ -366,62 +360,11 @@
     </form>
   </dialog>
 
-  <dialog id="v9SettingsDialog" class="v9-dialog v9-settings-dialog" closedby="any" aria-labelledby="v9SettingsTitle">
-    <div class="v9-dialog-hdr"><h2 id="v9SettingsTitle" class="v9-dialog-title">Settings</h2><button type="button" id="v9SettingsCloseBtn" class="v9-nav-btn" aria-label="Close settings"><svg width="12" height="12" viewBox="0 0 16 16" fill="none" aria-hidden="true"><path d="M4 4L12 12M12 4L4 12" stroke="currentColor" stroke-width="1.7" stroke-linecap="round"/></svg><span>Close</span></button></div>
-    <div id="v9SettingsTablist" class="v9-settings-tabs" role="tablist" aria-label="Settings sections">
-      <button type="button" id="v9SettingsTabAppearance" class="v9-settings-tab" role="tab" aria-selected="true" aria-controls="v9SettingsPanelAppearance" data-v9-settings-tab="appearance" tabindex="0">Appearance</button>
-      <button type="button" id="v9SettingsTabSecurity" class="v9-settings-tab" role="tab" aria-selected="false" aria-controls="v9SettingsPanelSecurity" data-v9-settings-tab="security" tabindex="-1">Security</button>
-      <button type="button" id="v9SettingsTabNotifications" class="v9-settings-tab" role="tab" aria-selected="false" aria-controls="v9SettingsPanelNotifications" data-v9-settings-tab="notifications" tabindex="-1">Notifications</button>
-      <button type="button" id="v9SettingsTabBudget" class="v9-settings-tab" role="tab" aria-selected="false" aria-controls="v9SettingsPanelBudget" data-v9-settings-tab="budget" tabindex="-1">Budget &amp; System</button>
-    </div>
-    <div class="v9-dialog-body v9-settings-body">
-      <div id="v9SettingsPanelAppearance" class="v9-settings-panel" role="tabpanel" aria-labelledby="v9SettingsTabAppearance" tabindex="0">
-        <section class="v9-settings-section" aria-label="Appearance">
-          <h3 class="v9-settings-label">Appearance</h3>
-          <div class="v9-app-seg" role="group" aria-label="Theme mode"><button type="button" class="v9-app-btn" data-v9-appearance="light" aria-pressed="true">Light</button><button type="button" class="v9-app-btn" data-v9-appearance="dark" aria-pressed="false">Dark</button><button type="button" class="v9-app-btn" data-v9-appearance="auto" aria-pressed="false">Auto</button></div>
-          <label class="v9-toggle-row" for="v9PaperSurfaceToggle"><span class="v9-toggle-meta"><span class="v9-toggle-title">Paper Surface Tone</span><span class="v9-toggle-sub">Warm archival contrast across light and dark modes</span></span><input type="checkbox" id="v9PaperSurfaceToggle" class="v9-switch" /></label>
-        </section>
-        <section class="v9-settings-section" aria-label="Color palette">
-          <h3 class="v9-settings-label">Palette</h3>
-          <div class="v9-pal-grid" role="group" aria-label="Studio color palette">
-            <button type="button" class="v9-pal-card" data-v9-palette="maritime" aria-pressed="true"><span class="v9-pal-head"><span class="v9-pal-name">Quiet Maritime</span><span class="v9-pal-tag">Default</span></span><span class="v9-pal-dots" aria-hidden="true"><span class="v9-pal-dot" style="background:#2563EB"></span><span class="v9-pal-dot" style="background:#0284C7"></span><span class="v9-pal-dot" style="background:#0D9488"></span><span class="v9-pal-dots-sep"></span><span class="v9-pal-dot" style="background:#6D28D9"></span><span class="v9-pal-dot" style="background:#8B5CF6"></span><span class="v9-pal-dots-sep"></span><span class="v9-pal-dot" style="background:#B45309"></span></span></button>
-            <button type="button" class="v9-pal-card" data-v9-palette="fjord" aria-pressed="false"><span class="v9-pal-head"><span class="v9-pal-name">Nordic Fjord</span><span class="v9-pal-tag">Low-Glare</span></span><span class="v9-pal-dots" aria-hidden="true"><span class="v9-pal-dot" style="background:#3B6EA5"></span><span class="v9-pal-dot" style="background:#2B8CBE"></span><span class="v9-pal-dot" style="background:#2E8B7E"></span><span class="v9-pal-dots-sep"></span><span class="v9-pal-dot" style="background:#6E4A8E"></span><span class="v9-pal-dot" style="background:#9568A8"></span><span class="v9-pal-dots-sep"></span><span class="v9-pal-dot" style="background:#9A5B13"></span></span></button>
-            <button type="button" class="v9-pal-card" data-v9-palette="jade" aria-pressed="false"><span class="v9-pal-head"><span class="v9-pal-name">Editorial Jade</span><span class="v9-pal-tag">Journal</span></span><span class="v9-pal-dots" aria-hidden="true"><span class="v9-pal-dot" style="background:#1D4ED8"></span><span class="v9-pal-dot" style="background:#0F766E"></span><span class="v9-pal-dot" style="background:#15803D"></span><span class="v9-pal-dots-sep"></span><span class="v9-pal-dot" style="background:#701A75"></span><span class="v9-pal-dot" style="background:#9333EA"></span><span class="v9-pal-dots-sep"></span><span class="v9-pal-dot" style="background:#A16207"></span></span></button>
-            <button type="button" class="v9-pal-card" data-v9-palette="telemetry" aria-pressed="false"><span class="v9-pal-head"><span class="v9-pal-name">Crisp Telemetry</span><span class="v9-pal-tag">High-Contrast</span></span><span class="v9-pal-dots" aria-hidden="true"><span class="v9-pal-dot" style="background:#0072B2"></span><span class="v9-pal-dot" style="background:#2B8CBE"></span><span class="v9-pal-dot" style="background:#009E73"></span><span class="v9-pal-dots-sep"></span><span class="v9-pal-dot" style="background:#5B4B8A"></span><span class="v9-pal-dot" style="background:#AA4499"></span><span class="v9-pal-dots-sep"></span><span class="v9-pal-dot" style="background:#9E5800"></span></span></button>
-          </div>
-        </section>
-        <section class="v9-settings-section" aria-label="Layout density">
-          <h3 class="v9-settings-label">Density</h3>
-          <div class="v9-app-seg v9-app-seg-2col" role="group" aria-label="Density"><button type="button" class="v9-app-btn" data-v9-density="d2" aria-pressed="true">Balanced</button><button type="button" class="v9-app-btn" data-v9-density="d3" aria-pressed="false">Compact</button></div>
-        </section>
-        <section id="v9SettingsDisplayLocaleMount" class="v9-settings-section" aria-label="Display and locale formatting"></section>
-      </div>
-      <div id="v9SettingsPanelSecurity" class="v9-settings-panel" role="tabpanel" aria-labelledby="v9SettingsTabSecurity" tabindex="0" hidden>
-        <section id="v9SettingsPasskeysMount" class="v9-settings-section hidden" aria-label="Passkeys and session leases"></section>
-        <div id="v9SecurityLockedHint" class="v9-security-hint">Unlock your workspace to manage passkeys and session leases.</div>
-      </div>
-      <div id="v9SettingsPanelNotifications" class="v9-settings-panel" role="tabpanel" aria-labelledby="v9SettingsTabNotifications" tabindex="0" hidden><section id="v9SettingsNotificationsMount" class="v9-settings-section" aria-label="Notification channels and triggers"></section></div>
-      <div id="v9SettingsPanelBudget" class="v9-settings-panel" role="tabpanel" aria-labelledby="v9SettingsTabBudget" tabindex="0" hidden>
-        <form id="v9SettingsBudgetForm" class="v9-settings-section" novalidate>
-          <h3 class="v9-settings-label">Gemini API Budget Limits</h3>
-          <div class="v9-settings-budget-grid"><label class="v9-settings-budget-field" for="v9SettingsLimit5h">5-hour<span class="v9-usd-wrap"><span class="v9-usd-prefix">$</span><input id="v9SettingsLimit5h" class="v9-input" type="number" min="0" step="0.5" inputmode="decimal" required /></span></label><label class="v9-settings-budget-field" for="v9SettingsLimit7d">7-day<span class="v9-usd-wrap"><span class="v9-usd-prefix">$</span><input id="v9SettingsLimit7d" class="v9-input" type="number" min="0" step="0.5" inputmode="decimal" required /></span></label></div>
-          <div id="v9SettingsBudgetErr" class="v9-budget-error hidden" role="alert"></div>
-          <div class="v9-budget-actions"><button type="submit" id="v9SettingsBudgetSaveBtn" class="v9-nav-btn v9-btn-primary">Save Limits</button><span id="v9SettingsBudgetSaved" class="v9-inline-saved hidden" role="status" aria-live="polite">Saved &#x2713;</span></div>
-        </form>
-        <section id="v9SettingsBillingOverridesMount" class="v9-settings-section" aria-label="Membership billing overrides"></section>
-        <section class="v9-settings-section" aria-label="Release checks">
-          <h3 class="v9-settings-label">Updates</h3>
-          <label class="v9-toggle-row" for="v9SettingsUpdateCheck"><span class="v9-toggle-meta"><span class="v9-toggle-title">Check GitHub Releases</span><span id="v9SettingsUpdateStatus" class="v9-toggle-sub">Automatic GitHub release checks are enabled.</span></span><input type="checkbox" id="v9SettingsUpdateCheck" class="v9-switch" checked /></label>
-        </section>
-      </div>
-    </div>
-  </dialog>
-
   <dialog id="v9LeaseApprovalDialog" class="v9-dialog v9-approval-dialog" closedby="any" aria-labelledby="v9ApprovalTitle">
     <div class="v9-dialog-hdr"><h2 id="v9ApprovalTitle" class="v9-dialog-title">Remote Lease Request</h2><button type="button" id="v9ApprovalCloseBtn" class="v9-nav-btn" aria-label="Dismiss approval dialog">Close</button></div>
     <div class="v9-dialog-body v9-approval-body">
       <div class="v9-approval-code-box"><span class="v9-approval-code-label">Verification Code</span><code id="v9ApprovalMatchCode" class="v9-approval-code">----</code></div>
-      <div class="v9-approval-meta"><div class="v9-approval-row"><span class="v9-approval-lbl">Project</span><span id="v9ApprovalProject" class="v9-approval-val">—</span></div><div class="v9-approval-row"><span class="v9-approval-lbl">Session</span><span id="v9ApprovalSession" class="v9-approval-val">—</span></div><div class="v9-approval-row"><span class="v9-approval-lbl">Chat</span><span id="v9ApprovalChatLabel" class="v9-approval-val">—</span></div><div class="v9-approval-row"><span class="v9-approval-lbl">Reason</span><span id="v9ApprovalReason" class="v9-approval-val">—</span></div><div class="v9-approval-row"><span class="v9-approval-lbl">Expires</span><span id="v9ApprovalExpiry" class="v9-approval-val">—</span></div></div>
+      <div class="v9-approval-meta"><div class="v9-approval-row"><span class="v9-approval-lbl">Project</span><span id="v9ApprovalProject" class="v9-approval-val">&mdash;</span></div><div class="v9-approval-row"><span class="v9-approval-lbl">Session</span><span id="v9ApprovalSession" class="v9-approval-val">&mdash;</span></div><div class="v9-approval-row"><span class="v9-approval-lbl">Chat</span><span id="v9ApprovalChatLabel" class="v9-approval-val">&mdash;</span></div><div class="v9-approval-row"><span class="v9-approval-lbl">Reason</span><span id="v9ApprovalReason" class="v9-approval-val">&mdash;</span></div><div class="v9-approval-row"><span class="v9-approval-lbl">Expires</span><span id="v9ApprovalExpiry" class="v9-approval-val">&mdash;</span></div></div>
       <label class="v9-approval-scope-row" for="v9ApprovalScopeSelect"><span class="v9-approval-lbl">Scope</span><select id="v9ApprovalScopeSelect" class="v9-select" aria-label="Lease access scope"><option value="standing_read_only">Standing Read-Only (Until Revoked)</option><option value="read_only">Read-Only (Workspaces &amp; Notes)</option><option value="read_write">Timed Write &amp; Relay</option><option value="read_handoff">Read + Handoff</option></select></label>
       <label id="v9ApprovalCoissueRow" class="v9-approval-coissue-row hidden" for="v9ApprovalCoissueStanding"><input type="checkbox" id="v9ApprovalCoissueStanding" class="v9-check" /><span class="v9-approval-coissue-lbl">Also keep Standing Read-Only active after timer expires</span></label>
       <div id="v9ApprovalDurationRow" class="v9-approval-pill-row"><span class="v9-approval-lbl">Approve Lease Duration</span><div class="v9-approval-pills" role="group" aria-label="Approve Lease Duration"><button type="button" class="v9-approval-pill" data-v9-lease-duration="2" aria-pressed="false">2h</button><button type="button" class="v9-approval-pill" data-v9-lease-duration="4" aria-pressed="true">4h</button><button type="button" class="v9-approval-pill" data-v9-lease-duration="8" aria-pressed="false">8h</button></div></div>
@@ -431,38 +374,66 @@
     </div>
   </dialog>
 
-  <dialog id="v9AboutDialog" class="v9-dialog v9-about-dialog" closedby="any" aria-labelledby="v9AboutTitle">
-    <div class="v9-dialog-hdr">
-      <h2 id="v9AboutTitle" class="v9-dialog-title">About &amp; Help</h2>
-      <button type="button" id="v9AboutCloseBtn" class="v9-nav-btn" aria-label="Close about dialog"><svg width="12" height="12" viewBox="0 0 16 16" fill="none" aria-hidden="true"><path d="M4 4L12 12M12 4L4 12" stroke="currentColor" stroke-width="1.7" stroke-linecap="round"/></svg><span>Close</span></button>
+  <dialog id="v9ProfileDrawer" class="v9-profile-drawer" closedby="any" aria-labelledby="v9ProfileDrawerTitle">
+    <header class="v9-profile-header">
+      <div class="v9-profile-ident"><svg class="v9-profile-avatar-lg" width="28" height="28" viewBox="0 0 20 20" fill="none" aria-hidden="true"><circle cx="10" cy="10" r="8.2" stroke="currentColor" stroke-width="1.4"/><circle cx="10" cy="7.6" r="2.6" stroke="currentColor" stroke-width="1.4"/><path d="M5.4 15.6c1.2-2.1 2.9-3.1 4.6-3.1s3.4 1 4.6 3.1" stroke="currentColor" stroke-width="1.4" stroke-linecap="round"/></svg><div class="v9-profile-meta"><h2 id="v9ProfileDrawerTitle" class="v9-profile-title">Operator Profile</h2><span id="v9ProfileAuthStatus" class="v9-auth-slot" data-auth-slot="github-ready">GitHub Sign-In Ready</span><span id="v9ProfileReadinessPill" class="va-pill v9-profile-readiness" data-variant="status" data-state="nominal">Local</span></div></div>
+      <button type="button" id="v9ProfileDrawerCloseBtn" class="v9-nav-btn" aria-label="Close workspace drawer"><svg width="12" height="12" viewBox="0 0 16 16" fill="none" aria-hidden="true"><path d="M4 4L12 12M12 4L4 12" stroke="currentColor" stroke-width="1.7" stroke-linecap="round"/></svg><span>Close</span></button>
+    </header>
+    <div id="v9DrawerNavTabs" class="v9-drawer-tabs" role="tablist" aria-label="Workspace drawer sections">
+      <button type="button" id="v9DrawerTabProfile" class="v9-drawer-tab" role="tab" data-drawer-tab="profile" aria-controls="v9DrawerPanelProfile" aria-selected="true" tabindex="0">Profile</button>
+      <button type="button" id="v9DrawerTabSettings" class="v9-drawer-tab" role="tab" data-drawer-tab="settings" aria-controls="v9DrawerPanelSettings" aria-selected="false" tabindex="-1">Settings</button>
+      <button type="button" id="v9DrawerTabAbout" class="v9-drawer-tab" role="tab" data-drawer-tab="about" aria-controls="v9DrawerPanelAbout" aria-selected="false" tabindex="-1">About &amp; Health</button>
+      <button type="button" id="v9DrawerTabNewsfeed" class="v9-drawer-tab" role="tab" data-drawer-tab="newsfeed" aria-controls="v9DrawerPanelNewsfeed" aria-selected="false" tabindex="-1">Newsfeed</button>
+      <button type="button" id="v9DrawerTabIssue" class="v9-drawer-tab" role="tab" data-drawer-tab="issue" aria-controls="v9DrawerPanelIssue" aria-selected="false" tabindex="-1">Report Issue</button>
     </div>
-    <div class="v9-dialog-body v9-about-body">
-      <div class="v9-about-banner">
-        <div class="v9-version-pair">
-          <span class="v9-version-chip">Installed <span id="v9AboutInstalled">5.2.1</span></span>
-          <span class="v9-version-chip">Latest <span id="v9AboutLatest">5.2.1</span></span>
-          <span id="v9AboutBadge" class="v9-update-badge">Up to Date</span>
+    <div class="v9-drawer-body">
+      <section id="v9DrawerPanelProfile" class="v9-drawer-panel" role="tabpanel" aria-labelledby="v9DrawerTabProfile" data-drawer-panel="profile" tabindex="0">
+        <div class="v9-settings-section"><h3 class="v9-settings-label">Operator Identity &amp; Auth</h3><p class="v9-settings-hint">Local workstation operator profile. Passkey session leases and GitHub sign-in readiness sync across Cockpit views.</p><div class="v9-profile-slot-card" data-auth-slot="github-ready">GitHub Sign-In: Local Operator Mode</div></div>
+      </section>
+      <section id="v9DrawerPanelSettings" class="v9-drawer-panel" role="tabpanel" aria-labelledby="v9DrawerTabSettings" data-drawer-panel="settings" tabindex="0" hidden>
+        <div id="v9SettingsTablist" class="v9-settings-tabs" role="tablist" aria-label="Settings sections">
+          <button type="button" id="v9SettingsTabAppearance" class="v9-settings-tab" role="tab" aria-selected="true" aria-controls="v9SettingsPanelAppearance" data-v9-settings-tab="appearance" tabindex="0">Appearance</button>
+          <button type="button" id="v9SettingsTabSecurity" class="v9-settings-tab" role="tab" aria-selected="false" aria-controls="v9SettingsPanelSecurity" data-v9-settings-tab="security" tabindex="-1">Security</button>
+          <button type="button" id="v9SettingsTabNotifications" class="v9-settings-tab" role="tab" aria-selected="false" aria-controls="v9SettingsPanelNotifications" data-v9-settings-tab="notifications" tabindex="-1">Notifications</button>
+          <button type="button" id="v9SettingsTabBudget" class="v9-settings-tab" role="tab" aria-selected="false" aria-controls="v9SettingsPanelBudget" data-v9-settings-tab="budget" tabindex="-1">Budget &amp; System</button>
         </div>
-        <button type="button" id="v9AboutRefreshBtn" class="v9-nav-btn">Check for Updates</button>
-      </div>
-      <div id="v9AboutStatus" class="v9-settings-hint" role="status" aria-live="polite"></div>
-      <section class="v9-about-section" aria-label="Release notes">
-        <div class="v9-pal-head"><h3 class="v9-settings-label">Release Notes</h3><span id="v9AboutNotesSource" class="v9-card-sub">Local CHANGELOG Fallback</span></div>
-        <div id="v9AboutNotes" class="v9-release-notes"></div>
+        <div id="v9SettingsPanels" class="v9-dialog-body v9-settings-body">
+          <div id="v9SettingsPanelAppearance" class="v9-settings-panel" role="tabpanel" aria-labelledby="v9SettingsTabAppearance" tabindex="0">
+            <section class="v9-settings-section" aria-label="Appearance"><h3 class="v9-settings-label">Appearance</h3><div class="v9-app-seg" role="group" aria-label="Theme mode"><button type="button" class="v9-app-btn" data-v9-appearance="light" aria-pressed="true">Light</button><button type="button" class="v9-app-btn" data-v9-appearance="dark" aria-pressed="false">Dark</button><button type="button" class="v9-app-btn" data-v9-appearance="auto" aria-pressed="false">Auto</button></div><label class="v9-toggle-row" for="v9PaperSurfaceToggle"><span class="v9-toggle-meta"><span class="v9-toggle-title">Paper Surface Tone</span><span class="v9-toggle-sub">Warm archival contrast across light and dark modes</span></span><input type="checkbox" id="v9PaperSurfaceToggle" class="v9-switch" /></label></section>
+            <section class="v9-settings-section" aria-label="Color palette"><h3 class="v9-settings-label">Palette</h3><div class="v9-pal-grid" role="group" aria-label="Studio color palette">
+              <button type="button" class="v9-pal-card" data-v9-palette="maritime" aria-pressed="true"><span class="v9-pal-head"><span class="v9-pal-name">Quiet Maritime</span><span class="v9-pal-tag">Default</span></span><span class="v9-pal-dots" aria-hidden="true"><span class="v9-pal-dot" style="background:#2563EB"></span><span class="v9-pal-dot" style="background:#0284C7"></span><span class="v9-pal-dot" style="background:#0D9488"></span><span class="v9-pal-dots-sep"></span><span class="v9-pal-dot" style="background:#6D28D9"></span><span class="v9-pal-dot" style="background:#8B5CF6"></span><span class="v9-pal-dots-sep"></span><span class="v9-pal-dot" style="background:#B45309"></span></span></button>
+              <button type="button" class="v9-pal-card" data-v9-palette="fjord" aria-pressed="false"><span class="v9-pal-head"><span class="v9-pal-name">Nordic Fjord</span><span class="v9-pal-tag">Low-Glare</span></span><span class="v9-pal-dots" aria-hidden="true"><span class="v9-pal-dot" style="background:#3B6EA5"></span><span class="v9-pal-dot" style="background:#2B8CBE"></span><span class="v9-pal-dot" style="background:#2E8B7E"></span><span class="v9-pal-dots-sep"></span><span class="v9-pal-dot" style="background:#6E4A8E"></span><span class="v9-pal-dot" style="background:#9568A8"></span><span class="v9-pal-dots-sep"></span><span class="v9-pal-dot" style="background:#9A5B13"></span></span></button>
+              <button type="button" class="v9-pal-card" data-v9-palette="jade" aria-pressed="false"><span class="v9-pal-head"><span class="v9-pal-name">Editorial Jade</span><span class="v9-pal-tag">Journal</span></span><span class="v9-pal-dots" aria-hidden="true"><span class="v9-pal-dot" style="background:#1D4ED8"></span><span class="v9-pal-dot" style="background:#0F766E"></span><span class="v9-pal-dot" style="background:#15803D"></span><span class="v9-pal-dots-sep"></span><span class="v9-pal-dot" style="background:#701A75"></span><span class="v9-pal-dot" style="background:#9333EA"></span><span class="v9-pal-dots-sep"></span><span class="v9-pal-dot" style="background:#A16207"></span></span></button>
+              <button type="button" class="v9-pal-card" data-v9-palette="telemetry" aria-pressed="false"><span class="v9-pal-head"><span class="v9-pal-name">Crisp Telemetry</span><span class="v9-pal-tag">High-Contrast</span></span><span class="v9-pal-dots" aria-hidden="true"><span class="v9-pal-dot" style="background:#0072B2"></span><span class="v9-pal-dot" style="background:#2B8CBE"></span><span class="v9-pal-dot" style="background:#009E73"></span><span class="v9-pal-dots-sep"></span><span class="v9-pal-dot" style="background:#5B4B8A"></span><span class="v9-pal-dot" style="background:#AA4499"></span><span class="v9-pal-dots-sep"></span><span class="v9-pal-dot" style="background:#9E5800"></span></span></button>
+            </div></section>
+            <section class="v9-settings-section" aria-label="Layout density"><h3 class="v9-settings-label">Density</h3><div class="v9-app-seg v9-app-seg-2col" role="group" aria-label="Density"><button type="button" class="v9-app-btn" data-v9-density="d2" aria-pressed="true">Balanced</button><button type="button" class="v9-app-btn" data-v9-density="d3" aria-pressed="false">Compact</button></div></section>
+            <section id="v9SettingsDisplayLocaleMount" class="v9-settings-section" aria-label="Display and locale formatting"></section>
+          </div>
+          <div id="v9SettingsPanelSecurity" class="v9-settings-panel" role="tabpanel" aria-labelledby="v9SettingsTabSecurity" tabindex="0" hidden><section id="v9SettingsPasskeysMount" class="v9-settings-section hidden" aria-label="Passkeys and session leases"></section><div id="v9SecurityLockedHint" class="v9-security-hint">Unlock your workspace to manage passkeys and session leases.</div></div>
+          <div id="v9SettingsPanelNotifications" class="v9-settings-panel" role="tabpanel" aria-labelledby="v9SettingsTabNotifications" tabindex="0" hidden><section id="v9SettingsNotificationsMount" class="v9-settings-section" aria-label="Notification channels and triggers"></section></div>
+          <div id="v9SettingsPanelBudget" class="v9-settings-panel" role="tabpanel" aria-labelledby="v9SettingsTabBudget" tabindex="0" hidden>
+            <form id="v9SettingsBudgetForm" class="v9-settings-section" novalidate><h3 class="v9-settings-label">Gemini API Budget Limits</h3><div class="v9-settings-budget-grid"><label class="v9-settings-budget-field" for="v9SettingsLimit5h">5-hour<span class="v9-usd-wrap"><span class="v9-usd-prefix">$</span><input id="v9SettingsLimit5h" class="v9-input" type="number" min="0" step="0.5" inputmode="decimal" required /></span></label><label class="v9-settings-budget-field" for="v9SettingsLimit7d">7-day<span class="v9-usd-wrap"><span class="v9-usd-prefix">$</span><input id="v9SettingsLimit7d" class="v9-input" type="number" min="0" step="0.5" inputmode="decimal" required /></span></label></div><div id="v9SettingsBudgetErr" class="v9-budget-error hidden" role="alert"></div><div class="v9-budget-actions"><button type="submit" id="v9SettingsBudgetSaveBtn" class="v9-nav-btn v9-btn-primary">Save Limits</button><span id="v9SettingsBudgetSaved" class="v9-inline-saved hidden" role="status" aria-live="polite">Saved &#x2713;</span></div></form>
+            <section id="v9SettingsBillingOverridesMount" class="v9-settings-section" aria-label="Membership billing overrides"></section>
+            <section class="v9-settings-section" aria-label="Price Book and Model Catalog"><h3 class="v9-settings-label">Price Book &amp; Model Catalog</h3><p class="v9-settings-hint">Review bundled model pricing revisions and model catalog diffs.</p><div class="v9-budget-actions"><button type="button" id="v9SettingsPriceBookBtn" class="v9-nav-btn">Price Book &amp; Model Diff</button></div></section>
+            <section class="v9-settings-section" aria-label="Release checks"><h3 class="v9-settings-label">Updates</h3><label class="v9-toggle-row" for="v9SettingsUpdateCheck"><span class="v9-toggle-meta"><span class="v9-toggle-title">Check GitHub Releases</span><span id="v9SettingsUpdateStatus" class="v9-toggle-sub">Automatic GitHub release checks are enabled.</span></span><input type="checkbox" id="v9SettingsUpdateCheck" class="v9-switch" checked /></label></section>
+          </div>
+        </div>
       </section>
-      <section class="v9-about-section" aria-label="Container upgrade">
-        <h3 class="v9-settings-label">Upgrade Container</h3>
-        <div class="v9-upgrade-box"><code id="v9AboutUpgradeCmd" class="v9-upgrade-cmd">docker compose pull &amp;&amp; docker compose up -d &amp;&amp; docker restart ag-bridge-mcp</code><button type="button" id="v9AboutCopyCmdBtn" class="v9-nav-btn v9-copy-cmd-btn">Copy</button></div>
+      <section id="v9DrawerPanelAbout" class="v9-drawer-panel" role="tabpanel" aria-labelledby="v9DrawerTabAbout" data-drawer-panel="about" tabindex="0" hidden>
+        <div id="v9AboutBody" class="v9-dialog-body v9-about-body">
+          <div class="v9-about-banner"><div class="v9-version-pair"><span class="v9-version-chip">Installed <span id="v9AboutInstalled">5.2.1</span></span><span class="v9-version-chip">Latest <span id="v9AboutLatest">5.2.1</span></span><span id="v9AboutBadge" class="v9-update-badge">Up to Date</span></div><button type="button" id="v9AboutRefreshBtn" class="v9-nav-btn">Check for Updates</button></div>
+          <div id="v9AboutStatus" class="v9-settings-hint" role="status" aria-live="polite"></div>
+          <section id="v9AboutHealthSection" class="v9-about-section" aria-label="Workstation code health and backup"><details class="v9-card v9-audit-drawer" id="v9HealthDrawer"><summary><span id="v9HealthDrawerTitle">Workstation Code Health, Routing &amp; 3-2-1 Backup</span><span id="v9HealthSummary" class="v9-card-sub"></span></summary><div id="v9HealthBody"></div></details></section>
+          <section id="v9ChangelogBody" class="v9-about-section" aria-label="Release notes"><div class="v9-pal-head"><h3 class="v9-settings-label">Release Notes</h3><span id="v9AboutNotesSource" class="v9-card-sub">Local CHANGELOG Fallback</span></div><div id="v9AboutNotes" class="v9-release-notes"></div></section>
+          <section class="v9-about-section" aria-label="Container upgrade"><h3 class="v9-settings-label">Upgrade Container</h3><div class="v9-upgrade-box"><code id="v9AboutUpgradeCmd" class="v9-upgrade-cmd">docker compose pull &amp;&amp; docker compose up -d &amp;&amp; docker restart ag-bridge-mcp</code><button type="button" id="v9AboutCopyCmdBtn" class="v9-nav-btn v9-copy-cmd-btn">Copy</button></div></section>
+          <section class="v9-about-section" aria-label="Project links and contributors"><div id="v9AboutLinks" class="v9-about-links"></div><div id="v9AboutContributors" class="v9-contrib-strip"></div></section>
+          <section class="v9-about-section" aria-label="Visual metric glossary"><h3 class="v9-settings-label">Metric Glossary</h3><div id="v9MetricGlossary" class="v9-glossary-grid"></div></section>
+        </div>
       </section>
-      <section class="v9-about-section" aria-label="Project links and contributors">
-        <div id="v9AboutLinks" class="v9-about-links"></div>
-        <div id="v9AboutContributors" class="v9-contrib-strip"></div>
-      </section>
-      <section class="v9-about-section" aria-label="Visual metric glossary">
-        <h3 class="v9-settings-label">Metric Glossary</h3>
-        <div id="v9MetricGlossary" class="v9-glossary-grid"></div>
-      </section>
+      <section id="v9DrawerPanelNewsfeed" class="v9-drawer-panel" role="tabpanel" aria-labelledby="v9DrawerTabNewsfeed" data-drawer-panel="newsfeed" tabindex="0" hidden><div id="v9DrawerNewsfeedSlot" class="v9-drawer-slot"><p class="v9-settings-hint">Workspace release &amp; telemetry feed slot.</p></div></section>
+      <section id="v9DrawerPanelIssue" class="v9-drawer-panel" role="tabpanel" aria-labelledby="v9DrawerTabIssue" data-drawer-panel="issue" tabindex="0" hidden><div id="v9DrawerIssueSlot" class="v9-drawer-slot"><p class="v9-settings-hint">Issue &amp; diagnostics report slot.</p></div></section>
     </div>
+    <footer class="v9-profile-footer"><button type="button" id="v9LockBtn" class="v9-nav-btn v9-drawer-lock-btn hidden" aria-label="Lock Studio" title="Lock Studio"><svg class="v9-ico" width="14" height="14" aria-hidden="true"><use href="#fa-lock" /></svg><span>Lock Studio</span></button></footer>
   </dialog>
 
   <div id="v9SortStatus" class="v9-sr-only" role="status" aria-live="polite"></div>
@@ -472,7 +443,7 @@
   <script src="/web/v9/dist/v9_vendor.6e33bb74.min.js?v=5.2.1" defer></script>
   <script src="/web/demo_snapshot.js?v=5.2.1" defer></script>
   <script src="/web/v9/dist/v9_gallery_tools.cc494492.min.js?v=5.2.1" defer></script>
-  <script src="/web/v9/dist/v9_studio_js.6b129403.min.js?v=5.2.1" defer></script>
+  <script src="/web/v9/dist/v9_studio_js.20142f15.min.js?v=5.2.1" defer></script>
   <!-- /AGY_BUNDLE_DEFER -->
 </body>
 </html>

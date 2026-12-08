@@ -205,13 +205,15 @@
   .v9-settings-budget-actions,
   .v9-settings-actions,
   .v9-override-actions,
-  #v9SettingsDialog .v9-budget-actions {
+  #v9SettingsDialog .v9-budget-actions,
+  #v9ProfileDrawer .v9-budget-actions {
     display: flex; align-items: center; justify-content: flex-start; gap: 0.55rem; flex-wrap: wrap; padding-block-start: 0.2rem;
   }
   .v9-settings-budget-actions .v9-nav-btn,
   .v9-settings-actions .v9-nav-btn,
   .v9-override-actions .v9-nav-btn,
   #v9SettingsDialog .v9-budget-actions .v9-nav-btn,
+  #v9ProfileDrawer .v9-budget-actions .v9-nav-btn,
   #v9SettingsBillingResetBtn {
     display: inline-flex; align-items: center; justify-content: center; min-block-size: 36px; padding: 0.3rem 0.85rem;
   }
@@ -327,7 +329,8 @@
     .v9-settings-tab { min-block-size: 44px; }
     .v9-app-btn, .v9-seg .v9-seg-btn, .v9-select,
     .v9-settings-budget-actions .v9-nav-btn, .v9-settings-actions .v9-nav-btn,
-    #v9SettingsDialog .v9-budget-actions .v9-nav-btn, #v9SettingsBillingResetBtn { min-block-size: 44px; }
+    #v9SettingsDialog .v9-budget-actions .v9-nav-btn, #v9ProfileDrawer .v9-budget-actions .v9-nav-btn,
+    dialog#v9ProfileDrawer .v9-nav-btn, #v9SettingsBillingResetBtn { min-block-size: 44px; }
   }
 
   @media (max-width: 640px) {
@@ -342,6 +345,7 @@
     dialog#v9AboutDialog .v9-dialog-body { padding: 0.75rem; }
     .v9-settings-body,
     dialog#v9SettingsDialog .v9-settings-body,
+    dialog#v9ProfileDrawer .v9-settings-body,
     dialog#v9SettingsDialog .v9-dialog-body { padding-block-start: 0.75rem; padding-inline: 0.75rem; }
     .v9-pal-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); }
     .v9-pal-card { padding: 0.54rem 0.58rem; }
@@ -362,16 +366,17 @@
     .v9-lease-defaults-row, .v9-select, .v9-copy-cmd-btn, #v9AboutCopyCmdBtn, #v9AboutRefreshBtn,
     .v9-about-link, .v9-about-link-btn, a.v9-about-contrib-chip, .v9-settings-budget-field .v9-input,
     .v9-settings-budget-actions .v9-nav-btn, .v9-settings-actions .v9-nav-btn,
-    #v9SettingsDialog .v9-budget-actions .v9-nav-btn, #v9SettingsBillingResetBtn,
-    dialog#v9SettingsDialog .v9-nav-btn, dialog#v9AboutDialog .v9-nav-btn { min-block-size: 44px; }
-    .v9-copy-cmd-btn, #v9AboutCopyCmdBtn, dialog#v9SettingsDialog .v9-nav-btn, dialog#v9AboutDialog .v9-nav-btn { min-inline-size: 44px; }
+    #v9SettingsDialog .v9-budget-actions .v9-nav-btn, #v9ProfileDrawer .v9-budget-actions .v9-nav-btn, #v9SettingsBillingResetBtn,
+    dialog#v9SettingsDialog .v9-nav-btn, dialog#v9AboutDialog .v9-nav-btn, dialog#v9ProfileDrawer .v9-nav-btn { min-block-size: 44px; }
+    .v9-copy-cmd-btn, #v9AboutCopyCmdBtn, dialog#v9SettingsDialog .v9-nav-btn, dialog#v9AboutDialog .v9-nav-btn, dialog#v9ProfileDrawer .v9-nav-btn { min-inline-size: 44px; }
     .v9-switch, .v9-switch-btn, input.v9-switch { inline-size: 48px; block-size: 28px; }
     .v9-switch::after, .v9-switch-btn::after, input.v9-switch::after { inline-size: 22px; block-size: 22px; }
   }
 
   @media (max-width: 679px) {
     .v9-settings-body,
-    dialog#v9SettingsDialog .v9-settings-body {
+    dialog#v9SettingsDialog .v9-settings-body,
+    dialog#v9ProfileDrawer .v9-settings-body {
       padding-block-end: max(3rem, calc(env(safe-area-inset-bottom) + 2.5rem));
     }
   }

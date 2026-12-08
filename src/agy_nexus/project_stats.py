@@ -417,7 +417,7 @@ def build_project_scope_payload(
     } for s in sessions[:25] if (cid := str(s.get("conversation_id") or ""))]
     return {
         "project_id": target_pid, "project_name": str(proj_meta.get("project_name") or target_pid), "slug": cockpit["slug"], "workspace_path": ws_path,
-        "color_slot": (fleet_idx.get("color_slots") or {}).get(target_pid, 0), "fleet_window_steps": fleet_steps,
+        "workspaces": ws_list, "color_slot": (fleet_idx.get("color_slots") or {}).get(target_pid, 0), "fleet_window_steps": fleet_steps,
         "share_of_workstation_pct": round((win_steps / max(1, fleet_steps)) * 100.0, 1) if fleet_steps > 0 else 0.0,
         "total_sessions": tot_cnt, "active_sessions_count": act_cnt, "running_count": run_cnt, "idle_count": max(0, tot_cnt - run_cnt),
         "avg_tokens_per_session": round(win_tokens / max(1, act_cnt or tot_cnt)), "window_cost_micros": int(win_cost_micros), "window_cost_usd": round(int(win_cost_micros) / 1_000_000.0, 2),

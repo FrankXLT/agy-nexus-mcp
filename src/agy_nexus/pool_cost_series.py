@@ -137,6 +137,41 @@ def _resolve_cadence_and_dates(ms: dict[str, Any] | None, start_d: date, end_d: 
     return "daily", 24, [(start_d + timedelta(days=i)).isoformat() for i in range(n_days)]
 
 
+def build_cadence_dates_and_bin(
+    ms: dict[str, Any] | None = None, start_d: date | str | None = None, end_d: date | str | None = None,
+    now_ep: float | None = None, period: Any = None,
+) -> tuple[str, int, list[str], Any]:
+    """Resolve cadence, step_hours, date labels, and a timestamp/date-to-bin-index mapper."""
+    eff_now = float(now_ep) if now_ep is not None else time.time()
+    today_d = datetime.fromtimestamp(eff_now, tz=DISPLAY_TZ).date()
+    p_s, p_e = (period.get("start_date"), period.get("end_date")) if isinstance(period, dict) else (None, None)
+    ms_d = ms.get("dates") if isinstance(ms, dict) and isinstance(ms.get("dates"), list) else None
+    s_d = _coerce_date(start_d if start_d is not None else (p_s or (str(ms_d[0])[:10] if ms_d else None)), today_d)
+    e_d = _coerce_date(end_d if end_d is not None else (p_e or (str(ms_d[-1])[:10] if ms_d else None)), today_d)
+    if e_d < s_d: s_d, e_d = e_d, s_d
+    res, step_h, dates = _resolve_cadence_and_dates(_aggregate_ms_if_needed(ms), s_d, e_d, eff_now, period)
+    n_bins = len(dates)
+    h_idx = {(l[:10], int(l[11:13])): i for i, l in enumerate(dates) if step_h == 1 and len(l) >= 13 and l[11:13].isdigit()}
+    d_idx = {l[:10]: i for i, l in enumerate(dates) if step_h == 24 and len(l) >= 10}
+    w_starts = [_coerce_date(l[:10], s_d) for l in dates] if step_h == 168 else []
+    def _bin(ts: Any) -> int | None:
+        if n_bins <= 0 or ts is None or isinstance(ts, bool): return None
+        if isinstance(ts, (int, float)):
+            if ts <= 0.0: return None
+            dt = datetime.fromtimestamp(float(ts), tz=DISPLAY_TZ); d_val, hr = dt.date(), dt.hour
+        elif isinstance(ts, datetime):
+            dt = ts.astimezone(DISPLAY_TZ) if ts.tzinfo else ts; d_val, hr = dt.date(), dt.hour
+        elif isinstance(ts, date): d_val, hr = ts, 0
+        elif isinstance(ts, str) and (s := ts.strip()) and (d_val := _coerce_date(s[:10], date.min)) != date.min:
+            hr = int(s[11:13]) if len(s) >= 13 and s[11:13].isdigit() else 0
+        else: return None
+        if d_val < s_d or d_val > e_d: return None
+        if step_h == 1: return h_idx.get((d_val.isoformat(), hr))
+        if step_h == 24: return d_idx.get(d_val.isoformat())
+        return pos if 0 <= (pos := bisect_right(w_starts, d_val) - 1) < n_bins else None
+    return res, step_h, dates, _bin
+
+
 def _ws_repo_name(raw_ws: Any) -> str:
     w0 = str(raw_ws or "").strip().rstrip("/")
     return (Path(w0).parent.name if "/worktrees/" in w0 else Path(w0).name) if w0 else ""
@@ -160,27 +195,21 @@ def _entry_matches_project(entry: dict[str, Any], targets: set[str]) -> bool:
     return bool(_alias_variants((rp, rw, wn)) & targets)
 
 
-def _bucket_api_entries(*, dates: list[str], step_hours: int, start_d: date, end_d: date, now_ep: float, bg_dir: Path | None, project_id: str, direct_api_entries: Any, project_aliases: tuple[str, ...] | list[str] = ()) -> list[float]:
+def _bucket_api_entries(*, dates: list[str], step_hours: int, start_d: date | str, end_d: date | str, now_ep: float, bg_dir: Path | None, project_id: str, direct_api_entries: Any, project_aliases: tuple[str, ...] | list[str] = (), bin_fn: Any = None) -> list[float]:
     if not (n_bins := len(dates)): return []
     if direct_api_entries is not None:
         raw = direct_api_entries.get("entries") if isinstance(direct_api_entries, dict) else direct_api_entries
     else:
         try: raw = (gemini_budget.get_ledger_entries_and_limits(bg_dir=bg_dir, now_ts=now_ep) or {}).get("entries") or []
         except Exception: raw = []
-    entries = raw if isinstance(raw, list) else list(raw or ())
-    if not entries: return [0.0] * n_bins
-    s_ep = datetime(start_d.year, start_d.month, start_d.day, 0, 0, 0, tzinfo=DISPLAY_TZ).timestamp()
-    e_ep = datetime(end_d.year, end_d.month, end_d.day, 23, 59, 59, 999999, tzinfo=DISPLAY_TZ).timestamp()
+    if not (entries := raw if isinstance(raw, list) else list(raw or ())): return [0.0] * n_bins
+    if bin_fn is None:
+        _, _, _, bin_fn = build_cadence_dates_and_bin({"dates": dates, "step_hours": step_hours}, start_d, end_d, now_ep)
     targets = _alias_variants((project_id, *(project_aliases or ())))
-    h_idx = {(l[:10], int(l[11:13])): i for i, l in enumerate(dates) if step_hours == 1 and len(l) >= 13 and l[11:13].isdigit()}
-    d_idx = {l[:10]: i for i, l in enumerate(dates) if step_hours == 24 and len(l) >= 10}
-    w_starts = [_coerce_date(l[:10], start_d) for l in dates] if step_hours == 168 else []
     bins = [0] * n_bins
     for entry in entries:
-        if not isinstance(entry, dict) or (ep := gemini_budget._entry_ts(entry)) <= 0.0 or not (s_ep <= ep <= e_ep) or (targets and not _entry_matches_project(entry, targets)): continue
-        dt = datetime.fromtimestamp(ep, tz=DISPLAY_TZ)
-        idx = h_idx.get((dt.strftime("%Y-%m-%d"), dt.hour)) if step_hours == 1 else (d_idx.get(dt.strftime("%Y-%m-%d")) if step_hours == 24 else (pos if 0 <= (pos := bisect_right(w_starts, dt.date()) - 1) < n_bins else None))
-        if idx is not None: bins[idx] += _nni(entry.get("micros"))
+        if not isinstance(entry, dict) or (ep := gemini_budget._entry_ts(entry)) <= 0.0 or (targets and not _entry_matches_project(entry, targets)): continue
+        if (idx := bin_fn(ep)) is not None: bins[idx] += _nni(entry.get("micros"))
     return [m / MICRO_PER_USD for m in bins]
 
 
@@ -222,13 +251,10 @@ def build_daily_cost_by_pool(
 ) -> dict[str, Any]:
     """Build cadence-aware 3-pool stacked cost series (Google, Partner, Metered Gemini API)."""
     eff_now = float(now_ep) if now_ep is not None else time.time()
-    today_d = datetime.fromtimestamp(eff_now, tz=DISPLAY_TZ).date()
-    s_d, e_d = _coerce_date(start_d, today_d), _coerce_date(end_d, today_d)
-    if e_d < s_d: s_d, e_d = e_d, s_d
     eff_ms = _aggregate_ms_if_needed(model_series)
-    res, step_h, dates = _resolve_cadence_and_dates(eff_ms, s_d, e_d, eff_now, period)
+    res, step_h, dates, bin_fn = build_cadence_dates_and_bin(eff_ms, start_d, end_d, eff_now, period)
     g_raw, p_raw = _derive_pool_cost_layers(eff_ms, model_usage_rows, len(dates), _pool_lookup(model_usage_rows), share_ratio)
-    a_raw = _bucket_api_entries(dates=dates, step_hours=step_h, start_d=s_d, end_d=e_d, now_ep=eff_now, bg_dir=bg_dir, project_id=project_id, direct_api_entries=direct_api_entries, project_aliases=project_aliases)
+    a_raw = _bucket_api_entries(dates=dates, step_hours=step_h, start_d=start_d, end_d=end_d, now_ep=eff_now, bg_dir=bg_dir, project_id=project_id, direct_api_entries=direct_api_entries, project_aliases=project_aliases, bin_fn=bin_fn)
     g_tot, p_tot, a_tot = round(sum(g_raw), 2), round(sum(p_raw), 2), round(sum(a_raw), 2)
     return {
         "resolution": res, "step_hours": step_h, "dates": dates, "keys": list(POOL_KEYS), "labels": dict(POOL_LABELS),
@@ -338,17 +364,45 @@ def _dominant_pool_for_project(row: dict[str, Any] | None, hier_p: dict[str, Any
     return "google"
 
 
+def _coerce_api_bins(val: Any, out_dates: list[str], bin_fn: Any, alloc_fn: Any) -> list[float]:
+    if (n_bins := len(out_dates)) <= 0 or val is None: return [0.0] * max(0, n_bins)
+    if isinstance(val, (list, tuple)): return _fit_len(val, n_bins)
+    if isinstance(val, dict):
+        for k in ("data", "series", "daily"):
+            if isinstance(val.get(k), (list, tuple)): return _fit_len(val[k], n_bins)
+        bins, is_h = [0.0] * n_bins, bool(len(out_dates[0]) > 10 and (":" in out_dates[0] or "T" in out_dates[0]))
+        for dk, dv in val.items():
+            if (amt := _nnf(dv)) <= 0.0: continue
+            d_s = str(dk).strip()
+            if not (is_h and len(d_s) <= 10) and bin_fn is not None and (idx := bin_fn(d_s)) is not None: bins[idx] += amt
+            elif matches := [i for i, od in enumerate(out_dates) if od[:10] == d_s[:10]]:
+                for i in matches: bins[i] += amt / len(matches)
+        return bins
+    return alloc_fn(_nnf(val)) if isinstance(val, (int, float)) and not isinstance(val, bool) else [0.0] * n_bins
+
+
+def _match_direct_api_map(api_map: dict[str, Any], cand_ids: list[str], meta_fn: Any, out_dates: list[str], bin_fn: Any, alloc_fn: Any) -> tuple[dict[str, list[float]], set[str]]:
+    matched, consumed, n_bins = {}, set(), len(out_dates)
+    if not api_map or n_bins <= 0: return matched, consumed
+    norm_k = {str(k): _norm_pk(k) for k in api_map}
+    def _claim(pid: str, cands: tuple[str, ...]) -> None:
+        cset = {c for c in cands if c}
+        for rk, rv in api_map.items():
+            if (rks := str(rk)) not in consumed and (rks in cset or norm_k[rks] in cset):
+                consumed.add(rks); bv = _coerce_api_bins(rv, out_dates, bin_fn, alloc_fn)
+                cur = matched.setdefault(pid, [0.0] * n_bins)
+                for i in range(n_bins): cur[i] += bv[i]
+    for pid in cand_ids: _claim(pid, (pid, pid.lower(), _norm_pk(pid)))
+    for pid in cand_ids: _claim(pid, meta_fn(pid))
+    return matched, consumed
+
+
 def _collect_ranked_project_series(
-    hier_top: list[dict[str, Any]],
-    hier_other: dict[str, Any] | None,
-    row_by_id: dict[str, dict[str, Any]],
-    agg_layers: dict[str, list[float]],
-    has_hier_dates: bool,
-    n_bins: int,
-    curve: list[float],
-    pm: dict[str, str],
+    hier_top: list[dict[str, Any]], hier_other: dict[str, Any] | None, row_by_id: dict[str, dict[str, Any]],
+    agg_layers: dict[str, list[float]], has_hier_dates: bool, n_bins: int, curve: list[float], pm: dict[str, str],
+    direct_api_by_project: dict[str, Any] | None = None, out_dates: list[str] | None = None, bin_fn: Any = None,
 ) -> tuple[list[dict[str, Any]], list[float], int]:
-    """Collect non-zero per-project series plus hierarchy tail series aligned to n_bins."""
+    """Collect non-zero per-project series (IDE + optional direct API additions) plus tail series."""
     curve_sum = sum(curve)
     def _alloc(tot: float) -> list[float]:
         if n_bins <= 0 or tot <= 0.0: return [0.0] * n_bins
@@ -359,68 +413,58 @@ def _collect_ranked_project_series(
     has_other = bool(hier_other and isinstance(hier_other.get("cost_series"), (list, tuple)) and "__other__" in agg_layers)
     other_data = _fit_len(agg_layers["__other__"], n_bins) if has_other else [0.0] * n_bins
     other_count = (len(other_children) or _nni((hier_other or {}).get("projects_count")) or 1) if (has_other and sum(other_data) > 0.0) else 0
-
-    cand_ids = list(dict.fromkeys([*row_by_id.keys(), *hier_by_id.keys(), *([] if has_other else other_children.keys())]))
+    cand_ids = [p for p in dict.fromkeys([*row_by_id.keys(), *hier_by_id.keys(), *([] if has_other else other_children.keys())]) if not (has_other and p in other_children and p not in hier_by_id)]
+    api_map = direct_api_by_project if isinstance(direct_api_by_project, dict) else {}
+    dates_ref = out_dates if out_dates is not None else [""] * n_bins
+    def _meta(pid: str) -> tuple[str, ...]:
+        src = row_by_id.get(pid) or hier_by_id.get(pid) or other_children.get(pid)
+        sl = _project_slug(src) if isinstance(src, dict) else ""
+        return (sl, sl.lower(), _slugify(_project_label(row_by_id.get(pid), hier_by_id.get(pid) or other_children.get(pid), pid)).lower())
+    api_by_pid, consumed = _match_direct_api_map(api_map, cand_ids, _meta, dates_ref, bin_fn, _alloc)
     items: list[dict[str, Any]] = []
     for pid in cand_ids:
-        if has_other and pid in other_children and pid not in hier_by_id: continue
         r, hp, oc = row_by_id.get(pid), hier_by_id.get(pid), other_children.get(pid)
         raw_data = _fit_len(agg_layers[pid], n_bins) if (has_hier_dates and pid in agg_layers) else _alloc(_project_ide_usd(r) if r is not None else _project_ide_usd(hp or oc))
+        if av := api_by_pid.get(pid): raw_data = [raw_data[i] + av[i] for i in range(n_bins)]
         if (tot := sum(raw_data)) <= 0.0: continue
         items.append({"project_id": pid, "label": _project_label(r, hp or oc, pid), "dominant_pool": _dominant_pool_for_project(r, hp or oc, pm), "_raw_total": tot, "_raw_data": raw_data})
-    items.sort(key=lambda it: (-it["_raw_total"], it["label"].lower(), it["project_id"]))
+    for rk, rv in api_map.items():
+        if (rks := str(rk)) in consumed: continue
+        bv = _coerce_api_bins(rv, dates_ref, bin_fn, _alloc)
+        if rks in ("__other__", "__other_projects__") or (has_other and rks in other_children):
+            other_data = [other_data[i] + bv[i] for i in range(n_bins)]
+            if other_count == 0 and sum(other_data) > 0.0: other_count = len(other_children) or _nni((hier_other or {}).get("projects_count")) or 1
+        elif (tot := sum(bv)) > 0.0:
+            items.append({"project_id": rks, "label": rks, "dominant_pool": "api", "_raw_total": tot, "_raw_data": bv})
+    items.sort(key=lambda it: (-round(it["_raw_total"], 4), -it["_raw_total"], it["label"].lower(), it["project_id"]))
     return items, other_data, other_count
 
 
 def build_daily_cost_by_project(
-    project_hierarchy: dict[str, Any] | None = None,
-    project_rows: list[dict[str, Any]] | dict[str, Any] | None = None,
-    *,
-    home_billing: dict[str, Any] | None = None,
-    daily_cost_by_pool: dict[str, Any] | None = None,
-    model_series: dict[str, Any] | None = None,
-    model_usage_rows: list[dict[str, Any]] | None = None,
-    start_d: date | str | None = None,
-    end_d: date | str | None = None,
-    now_ep: float | None = None,
-    period: Any = None,
-    top_n: int = 6,
+    project_hierarchy: dict[str, Any] | None = None, project_rows: list[dict[str, Any]] | dict[str, Any] | None = None, *,
+    home_billing: dict[str, Any] | None = None, daily_cost_by_pool: dict[str, Any] | None = None,
+    model_series: dict[str, Any] | None = None, model_usage_rows: list[dict[str, Any]] | None = None,
+    start_d: date | str | None = None, end_d: date | str | None = None, now_ep: float | None = None,
+    period: Any = None, top_n: int = 6, direct_api_by_project: dict[str, Any] | None = None,
 ) -> dict[str, Any]:
     """Build cadence-aware stacked Project Cost Over Time payload (top_n projects + Other)."""
     eff_now = float(now_ep) if now_ep is not None else time.time()
-    today_d = datetime.fromtimestamp(eff_now, tz=DISPLAY_TZ).date()
     p_hier = project_hierarchy if isinstance(project_hierarchy, dict) else {}
     hier_top = [p for p in (p_hier.get("top_projects") or ()) if isinstance(p, dict) and p.get("project_id") and p.get("project_id") != "__other_projects__" and not p.get("is_rollup")]
     hier_other = p_hier.get("other_projects") if isinstance(p_hier.get("other_projects"), dict) else None
     has_hier_dates = isinstance(p_hier.get("dates"), list) and len(p_hier["dates"]) > 0
-
     raw_layers = {str(hp["project_id"]): [_nnf(v) for v in hp["cost_series"]] for hp in hier_top if isinstance(hp.get("cost_series"), (list, tuple))}
     if hier_other and isinstance(hier_other.get("cost_series"), (list, tuple)):
         raw_layers["__other__"] = [_nnf(v) for v in hier_other["cost_series"]]
-
-    if has_hier_dates:
-        src_ms: dict[str, Any] | None = {"dates": list(p_hier["dates"]), "step_hours": p_hier.get("step_hours"), "resolution": p_hier.get("resolution"), "cost_layers": raw_layers}
-    elif isinstance(model_series, dict) and isinstance(model_series.get("dates"), list) and model_series["dates"]:
-        src_ms = model_series
-    elif isinstance(daily_cost_by_pool, dict) and isinstance(daily_cost_by_pool.get("dates"), list) and daily_cost_by_pool["dates"]:
-        dcp_l = daily_cost_by_pool.get("layers") if isinstance(daily_cost_by_pool.get("layers"), dict) else {}
-        src_ms = {"dates": list(daily_cost_by_pool["dates"]), "step_hours": daily_cost_by_pool.get("step_hours"), "resolution": daily_cost_by_pool.get("resolution"), "cost_layers": dcp_l}
-    else:
-        src_ms = None
-
-    p_s = period.get("start_date") if isinstance(period, dict) else None
-    p_e = period.get("end_date") if isinstance(period, dict) else None
-    d0 = str(src_ms["dates"][0])[:10] if src_ms and src_ms.get("dates") else None
-    d1 = str(src_ms["dates"][-1])[:10] if src_ms and src_ms.get("dates") else None
-    s_d = _coerce_date(start_d if start_d is not None else (p_s or d0), today_d)
-    e_d = _coerce_date(end_d if end_d is not None else (p_e or d1), today_d)
-    if e_d < s_d: s_d, e_d = e_d, s_d
+    if has_hier_dates: src_ms: dict[str, Any] | None = {"dates": list(p_hier["dates"]), "step_hours": p_hier.get("step_hours"), "resolution": p_hier.get("resolution"), "cost_layers": raw_layers}
+    elif isinstance(model_series, dict) and model_series.get("dates"): src_ms = model_series
+    elif isinstance(daily_cost_by_pool, dict) and daily_cost_by_pool.get("dates"):
+        src_ms = {"dates": list(daily_cost_by_pool["dates"]), "step_hours": daily_cost_by_pool.get("step_hours"), "resolution": daily_cost_by_pool.get("resolution"), "cost_layers": daily_cost_by_pool.get("layers") if isinstance(daily_cost_by_pool.get("layers"), dict) else {}}
+    else: src_ms = None
 
     agg_ms = _aggregate_ms_if_needed(src_ms)
-    cadence, step_hours, out_dates = _resolve_cadence_and_dates(agg_ms, s_d, e_d, eff_now, period)
-    n_bins, pm = len(out_dates), _pool_lookup(model_usage_rows)
-
-    curve: list[float] = []
+    cadence, step_hours, out_dates, bin_fn = build_cadence_dates_and_bin(agg_ms, start_d, end_d, eff_now, period)
+    n_bins, pm, curve = len(out_dates), _pool_lookup(model_usage_rows), []
     if isinstance(daily_cost_by_pool, dict) and isinstance(daily_cost_by_pool.get("layers"), dict) and len(daily_cost_by_pool.get("dates") or ()) == n_bins:
         g_l, p_l = daily_cost_by_pool["layers"].get("google") or (), daily_cost_by_pool["layers"].get("partner") or ()
         curve = [(_nnf(g_l[i]) if i < len(g_l) else 0.0) + (_nnf(p_l[i]) if i < len(p_l) else 0.0) for i in range(n_bins)]
@@ -428,27 +472,17 @@ def build_daily_cost_by_project(
         g_arr, p_arr = _derive_pool_cost_layers(ms_agg, model_usage_rows, n_bins, pm, None)
         curve = [g_arr[i] + p_arr[i] for i in range(n_bins)]
 
-    if isinstance(home_billing, dict) and project_rows is None:
-        rows_in: Any = home_billing.get("project_cost_rows") or home_billing.get("projects") or ()
-    elif isinstance(project_rows, dict):
-        rows_in = project_rows.get("project_cost_rows") or project_rows.get("projects") or ()
-    else:
-        rows_in = project_rows or ()
+    rows_in = (home_billing.get("project_cost_rows") or home_billing.get("projects") or ()) if (isinstance(home_billing, dict) and project_rows is None) else ((project_rows.get("project_cost_rows") or project_rows.get("projects") or ()) if isinstance(project_rows, dict) else (project_rows or ()))
     row_by_id = {str(r["project_id"]): r for r in rows_in if isinstance(r, dict) and r.get("project_id") and r.get("project_id") != "__other_projects__"}
     agg_layers = ((agg_ms or {}).get("cost_layers") or {}) if has_hier_dates else {}
-
-    items, other_hier_data, other_hier_count = _collect_ranked_project_series(hier_top, hier_other, row_by_id, agg_layers, has_hier_dates, n_bins, curve, pm)
+    items, other_hier_data, other_hier_count = _collect_ranked_project_series(hier_top, hier_other, row_by_id, agg_layers, has_hier_dates, n_bins, curve, pm, direct_api_by_project=direct_api_by_project, out_dates=out_dates, bin_fn=bin_fn)
     eff_top_n = max(1, _nni(top_n)) if top_n is not None else 6
     top_items, rem_items = items[:eff_top_n], items[eff_top_n:]
     series = [{"project_id": it["project_id"], "label": it["label"], "dominant_pool": it["dominant_pool"], "total_usd": round(it["_raw_total"], 4), "data": [round(v, 4) for v in it["_raw_data"]]} for it in top_items]
-
     rem_count, other_series = len(rem_items) + other_hier_count, None
     if rem_count > 0:
         o_raw = [other_hier_data[i] + sum(it["_raw_data"][i] for it in rem_items) for i in range(n_bins)]
-        if (o_tot := sum(o_raw)) > 0.0:
-            other_series = {"project_id": "__other__", "label": "Other", "dominant_pool": "mixed", "total_usd": round(o_tot, 4), "project_count": rem_count, "data": [round(v, 4) for v in o_raw]}
-        else:
-            rem_count = 0
-
+        if (o_tot := sum(o_raw)) > 0.0: other_series = {"project_id": "__other__", "label": "Other", "dominant_pool": "mixed", "total_usd": round(o_tot, 4), "project_count": rem_count, "data": [round(v, 4) for v in o_raw]}
+        else: rem_count = 0
     return {"cadence": cadence, "step_hours": step_hours, "dates": out_dates, "top_n": eff_top_n, "total_projects": len(series) + rem_count, "series": series, "other_series": other_series}
 

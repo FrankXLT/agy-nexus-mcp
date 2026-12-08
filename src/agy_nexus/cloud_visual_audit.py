@@ -21,6 +21,7 @@ import agy_nexus.config as cfg
 from agy_nexus import cloud_http, gemini_budget as gb
 from agy_nexus.config import _compact_json
 from agy_nexus.error_telemetry import classify_error_category, record_error_event
+from agy_nexus.handoff_queue_store import extract_worktree_repo_segment
 from agy_nexus.hygiene import is_sensitive_filename
 from agy_nexus.praxis_review_bundle import _resolve_praxis_ws
 
@@ -80,15 +81,36 @@ def _parse_image_paths(image_paths: list[str] | str) -> list[str]:
     return items
 
 
-def _resolve_allowed_roots(workspace: str) -> list[Path]:
+def _resolve_brain_root() -> Path | None:
     blocked = {Path("/").resolve(), Path.home().resolve()}
-    brain_root: Path | None = None
     try:
         cand_brain = Path(os.getenv("AGY_BRAIN_DIR") or str(cfg.AGY_BRAIN_DIR)).expanduser().resolve()
         if cand_brain not in blocked and cand_brain.is_dir():
-            brain_root = cand_brain
+            return cand_brain
     except OSError:
-        brain_root = None
+        return None
+    return None
+
+
+def _resolve_best_effort_project_id(ws_str: str) -> str:
+    """Resolve canonical project_id for a workspace path, falling back to worktree/repo slug."""
+    clean_ws = str(ws_str or "").strip().rstrip("/")
+    if not clean_ws:
+        return ""
+    with contextlib.suppress(Exception):
+        from agy_nexus.sessions import resolve_canonical_project_for_workspace
+
+        canon_pid, _ = resolve_canonical_project_for_workspace(clean_ws)
+        if canon_pid:
+            return canon_pid
+    if wt_seg := extract_worktree_repo_segment(clean_ws):
+        return wt_seg
+    name = Path(clean_ws).name
+    return name if name and not name.startswith(".") else ""
+
+
+def _resolve_allowed_roots(workspace: str) -> list[Path]:
+    brain_root = _resolve_brain_root()
     ws_root: Path | None = None
     try:
         ws_root = _resolve_praxis_ws(workspace)
@@ -265,11 +287,20 @@ def run_visual_audit(image_paths: list[str] | str, workspace: str = "", focus: s
         })
     err_bg = gb._ledger_path().parent
     try:
-        images = _load_validated_images(_parse_image_paths(image_paths), _resolve_allowed_roots(workspace))
+        roots = _resolve_allowed_roots(workspace)
+        images = _load_validated_images(_parse_image_paths(image_paths), roots)
     except _AuditError as exc:
         cat = "auth_budget_offline" if exc.status == "SECURITY_VIOLATION" else "canceled_interrupted"
         record_error_event("api_visual_audit", cat, status_code=exc.status, detail=str(exc), bg_dir=err_bg)
         return _err_json(exc.status, str(exc))
+
+    brain_root = _resolve_brain_root()
+    ws_str = ""
+    if roots:
+        first_root = roots[0]
+        if (workspace or "").strip() or (brain_root is None or first_root != brain_root):
+            ws_str = str(first_root)
+    pid = _resolve_best_effort_project_id(ws_str)
 
     gate = gb.acquire_start_gate()
     if not gate.get("ok"):
@@ -282,7 +313,10 @@ def run_visual_audit(image_paths: list[str] | str, workspace: str = "", focus: s
         resp = _post_generate(_resolve_visual_model_id(), _build_audit_payload(images, focus))
         if not isinstance(resp, dict):
             raise ValueError("Invalid non-object generateContent response.")
-        micros = gb.settle_spend(hold_id, model_key="hydrogen", usage=_usage_from_response(resp))
+        micros = gb.settle_spend(
+            hold_id, model_key="hydrogen", usage=_usage_from_response(resp),
+            project_id=pid, workspace=ws_str,
+        )
         settled = True
         return _shrink_to_wire({
             "ok": True, "status": "AUDITED", "model": "hydrogen",

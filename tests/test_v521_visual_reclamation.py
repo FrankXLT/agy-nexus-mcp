@@ -21,6 +21,7 @@ from agy_nexus import fleet_index, pool_cost_series, project_billing, project_st
 from test_v520_cockpit_ui import PICTOGRAPH_RE, V9_DIR, WAVE2_VM_FILES, WEB_DIR, _run_cockpit_vm  # noqa: E402
 
 RECLAMATION_VM_FILES = [
+    "v9_ui_shared.js",
     *WAVE2_VM_FILES,
     "v9_charts.js", "v9_workload_tables.js", "v9_efficiency_card.js", "v9_errors_card.js",
     "v9_burndown.js", "v9_live_quota.js", "v9_billing_pool_chart.js", "v9_billing_project_chart.js", "v9_billing.js",
@@ -182,21 +183,35 @@ b.model_usage_vs_target = [
   { model_key: "hydrogen", label: "Gemini 4 Hydrogen", actual_calls: 120, est_tokens: 400000, est_cost_usd: 12.5, actual_pct: 60, target_pct: 50, error_count: 3, error_rate_pct: 2.5 },
   { model_key: "carbon", label: "Gemini 4 Carbon", actual_calls: 80, est_tokens: 200000, est_cost_usd: 8.0, actual_pct: 40, target_pct: 50, error_count: 0, error_rate_pct: 0 },
 ];
+const readModelSnapshot = () => ({
+  ths: (mTbl.querySelector("thead") || mTbl).querySelectorAll("th").map((th) => ({
+    col: th.getAttribute("data-col"), scope: th.getAttribute("scope"),
+    ariaSort: th.getAttribute("aria-sort"), sortable: Boolean(th.querySelector("button")),
+    label: th.textContent.trim(),
+  })),
+  rows: elems.v9ModelTableBody.querySelectorAll("tr")
+    .filter((tr) => !tr.classList.contains("v9-deprecated-summary-row") && !tr.classList.contains("v9-deprecated-child"))
+    .map((tr) => {
+      const callsTd = tr.querySelector('td[data-col="calls"]');
+      const errPill = callsTd ? callsTd.querySelector(".v9-inline-err-pill") : null;
+      return {
+        key: tr.getAttribute("data-solo-model") || "",
+        tdCols: tr.querySelectorAll("td").map((td) => td.getAttribute("data-col")),
+        errPillTxt: errPill ? errPill.textContent.trim() : "",
+      };
+    }),
+});
+V9.state.metric = "steps";
 V9.WorkloadTables.renderModelSection(b);
-const modelRows = elems.v9ModelTableBody.querySelectorAll("tr")
-  .filter((tr) => !tr.classList.contains("v9-deprecated-summary-row") && !tr.classList.contains("v9-deprecated-child"))
-  .map((tr) => {
-    const callsTd = tr.querySelector('td[data-col="calls"]');
-    const errPill = callsTd ? callsTd.querySelector(".v9-inline-err-pill") : null;
-    return {
-      key: tr.getAttribute("data-solo-model") || "",
-      tdCols: tr.querySelectorAll("td").map((td) => td.getAttribute("data-col")),
-      errPillTxt: errPill ? errPill.textContent.trim() : "",
-    };
-  });
+const modSteps = readModelSnapshot();
+V9.state.metric = "tokens";
+V9.WorkloadTables.renderModelSection(b);
+const modTokens = readModelSnapshot();
+V9.state.metric = "steps";
 const subThs = (sTbl.querySelector("thead") || sTbl).querySelectorAll("th").map((th) => ({ scope: th.getAttribute("scope"), ariaSort: th.getAttribute("aria-sort"), sortable: Boolean(th.querySelector("button")) }));
-const modThs = (mTbl.querySelector("thead") || mTbl).querySelectorAll("th").map((th) => ({ col: th.getAttribute("data-col"), scope: th.getAttribute("scope"), ariaSort: th.getAttribute("aria-sort"), sortable: Boolean(th.querySelector("button")) }));
-console.log(JSON.stringify({ roleMap, chartCols, dotsDefault, dotsSortedRuns, dotsSortedRole, modelRows, subThs, modThs }));
+const modThs = modSteps.ths;
+const modelRows = modSteps.rows;
+console.log(JSON.stringify({ roleMap, chartCols, dotsDefault, dotsSortedRuns, dotsSortedRole, modelRows, subThs, modThs, modTokThs: modTokens.ths, modelTokRows: modTokens.rows }));
 """
     res = _run_cockpit_vm(tmp_path, "v521_colors.js", probe, extra_files=RECLAMATION_VM_FILES)
     rm = res["roleMap"]
@@ -214,13 +229,17 @@ console.log(JSON.stringify({ roleMap, chartCols, dotsDefault, dotsSortedRuns, do
         assert res["dotsDefault"][r] == rm[r]
         assert res["dotsSortedRuns"][r] == rm[r]
         assert res["dotsSortedRole"][r] == rm[r]
-    assert [th["col"] for th in res["modThs"]] == ["model", "share", "calls", "tokens"]
+    assert [th["col"] for th in res["modThs"]] == ["model", "share", "calls", "steps"]
+    assert res["modThs"][3]["label"] == "Steps"
     assert all(th["col"] not in ("errors", "delta", "pool", "rate", "cost") for th in res["modThs"])
     assert len(res["modelRows"]) == 2
-    assert all(mr["tdCols"] == ["model", "share", "calls", "tokens"] for mr in res["modelRows"])
+    assert all(mr["tdCols"] == ["model", "share", "calls", "steps"] for mr in res["modelRows"])
+    assert [th["col"] for th in res["modTokThs"]] == ["model", "share", "calls", "tokens"]
+    assert res["modTokThs"][3]["label"] == "Tokens"
+    assert all(mr["tdCols"] == ["model", "share", "calls", "tokens"] for mr in res["modelTokRows"])
     by_mk = {mr["key"]: mr for mr in res["modelRows"]}
     assert by_mk["hydrogen"]["errPillTxt"] == "3 err" and by_mk["carbon"]["errPillTxt"] == ""
-    for ths in (res["subThs"], res["modThs"]):
+    for ths in (res["subThs"], res["modThs"], res["modTokThs"]):
         assert all(th["scope"] == "col" for th in ths)
         assert sum(1 for th in ths if th["ariaSort"] in ("ascending", "descending")) == 1
 
@@ -246,9 +265,19 @@ const sessThs = (elems.v9ProjTableWrap.querySelector("thead") || elems.v9ProjTab
 
 const homeB = V9.DemoAdapter.getDemoStatsBundle("month", "to_date", 0);
 V9.state.bundle = homeB;
+const extractBg = (el) => {
+  const m = /background:\s*([^;"']+)/i.exec(el?.getAttribute?.("style") || "");
+  return m ? m[1].trim().toUpperCase() : "";
+};
 V9.ProjectView.renderTopProjectsTable(homeB);
-const topProjBarCount = elems.v9ProjTableWrap.querySelectorAll(".v9-pool-split-bar").length;
-const topProjApiSegs = elems.v9ProjTableWrap.querySelectorAll(".v9-pool-seg").length;
+const topProjCaliperBars = elems.v9ProjTableWrap.querySelectorAll('[data-caliper="1"]').length;
+const topProjSplitBars = elems.v9ProjTableWrap.querySelectorAll(".v9-pool-split-bar, .v9-pool-seg, .v9-pool-cost-stack").length;
+const topProjColorMatch = elems.v9ProjTableWrap.querySelectorAll("tr[data-proj-row]").map((tr) => {
+  const pid = tr.getAttribute("data-proj-id") || "";
+  const fillCol = extractBg(tr.querySelector(".v9-spk-fill"));
+  const expCol = String(V9.UiShared.resolveProjectColor(homeB, pid) || "").trim().toUpperCase();
+  return { pid, fillCol, expCol, ok: Boolean(fillCol && expCol && fillCol === expCol) };
+});
 
 seed("div", "v9SortStatus");
 const billHost = elems.v9ClientBillingHost, origQs = billHost.querySelector.bind(billHost), origQsa = billHost.querySelectorAll.bind(billHost);
@@ -257,8 +286,14 @@ billHost.querySelector = (s) => {
   return ms.length > 1 ? (origQsa("button").find((b) => ms.every((m) => b.getAttribute(m[1]) === m[2])) || null) : origQs(s);
 };
 V9.BillingClient.render(homeB);
-const billSplitBars = billHost.querySelectorAll(".v9-pool-split-bar").length;
-const billSegs = billHost.querySelectorAll(".v9-pool-seg").length;
+const billCaliperBars = billHost.querySelectorAll('[data-caliper="1"]').length;
+const billSplitBars = billHost.querySelectorAll(".v9-pool-split-bar, .v9-pool-seg, .v9-pool-cost-stack").length;
+const billColorMatch = billHost.querySelectorAll("tr[data-bill-pid]").map((tr) => {
+  const pid = tr.getAttribute("data-bill-pid") || "";
+  const fillCol = extractBg(tr.querySelector(".v9-spk-fill"));
+  const expCol = String(V9.UiShared.resolveProjectColor(homeB, pid) || "").trim().toUpperCase();
+  return { pid, fillCol, expCol, ok: Boolean(fillCol && expCol && fillCol === expCol) };
+});
 const preSortBtn = origQsa("button").find((b) => b.getAttribute("data-bill-key") === "project");
 preSortBtn.click();
 const sortActiveRebound = document.activeElement !== preSortBtn && document.activeElement?.tagName === "BUTTON";
@@ -274,7 +309,8 @@ console.log(JSON.stringify({
   mDatesLen: mOpt.xAxis.data.length, sDatesLen: sOpt.xAxis.data.length,
   zmDatesLen: zmOpt.xAxis.data.length, zsDatesLen: zsOpt.xAxis.data.length,
   sessTitle, hasBrokenHost: sessHtml.includes("v9ProjModelBreakdownHost") || sessHtml.includes("Project Model Breakdown"),
-  sessThs, topProjBarCount, topProjApiSegs, billSplitBars, billSegs,
+  sessThs, topProjCaliperBars, topProjSplitBars, topProjColorMatch,
+  billCaliperBars, billSplitBars, billColorMatch,
   sortActiveRebound, sortActiveKey, sortStatusText,
 }));
 """
@@ -287,8 +323,10 @@ console.log(JSON.stringify({
     assert res["sessTitle"] == "Project Sessions" and not res["hasBrokenHost"]
     assert res["sessThs"] and all(th["scope"] == "col" for th in res["sessThs"])
     assert any(th["ariaSort"] in ("ascending", "descending") for th in res["sessThs"])
-    assert res["topProjBarCount"] > 0 and res["topProjApiSegs"] > 0
-    assert res["billSplitBars"] > 0 and res["billSegs"] > 0
+    assert res["topProjCaliperBars"] > 0 and res["topProjSplitBars"] == 0
+    assert res["topProjColorMatch"] and all(r["ok"] for r in res["topProjColorMatch"])
+    assert res["billCaliperBars"] > 0 and res["billSplitBars"] == 0
+    assert res["billColorMatch"] and all(r["ok"] for r in res["billColorMatch"])
     assert res["sortActiveRebound"] and res["sortActiveKey"] == "project"
     assert "Sorted by Project" in res["sortStatusText"] and "ascending" in res["sortStatusText"]
 
@@ -306,11 +344,22 @@ def test_v521_stat_strips_and_net_savings_reconciliation(tmp_path: Path) -> None
         "model_usage_vs_target": [{"model_key": "hydrogen", "label": "Gemini 4 Hydrogen", "actual_calls": 100, "est_tokens": 5_000_000, "est_cost_usd": 180.0, "pool_key": "google"}],
         "subagent_list": [], "project_hierarchy": {"top_projects": []},
     }
-    project_billing.attach_project_billing(py_bundle, start_d=date(2026, 12, 1), end_d=date(2026, 12, 7), now_ep=datetime(2026, 12, 7, 12).timestamp())
+    bg_bill = tmp_path / "bg_billing"
+    bg_bill.mkdir(parents=True, exist_ok=True)
+    ep_bill = datetime(2026, 12, 7, 10, 0, tzinfo=telemetry_scanner.DISPLAY_TZ).timestamp()
+    (bg_bill / "gemini_api_budget.json").write_text(json.dumps({
+        "version": 1, "limits_micros": {"5h": 5_000_000, "7d": 50_000_000}, "holds": [],
+        "entries": [{"ts": ep_bill, "micros": 18_500_000, "model_key": "hydrogen"}],
+    }), encoding="utf-8")
+    project_billing.attach_project_billing(
+        py_bundle, start_d=date(2026, 12, 1), end_d=date(2026, 12, 7),
+        now_ep=datetime(2026, 12, 7, 12, tzinfo=telemetry_scanner.DISPLAY_TZ).timestamp(), bg_dir=bg_bill,
+    )
     hb_sum = py_bundle["home_billing"]["summary"]
     expected_py_net = round(float(py_cmp["est_api_only_usd"]) - (200.0 + 25.0 + 18.5), 2)
     assert round(float(py_cmp["net_savings_usd"]), 2) == expected_py_net
     assert round(float(hb_sum["net_savings_usd"]), 2) == expected_py_net
+    assert round(float(hb_sum["market_value_usd"]), 2) == round(float(py_cmp["market_value_usd"]), 2)
 
     probe = r"""
 seed("div", "v9ErrorInsight", elems.v9ErrorsCard);
@@ -346,7 +395,8 @@ const tierTbl = elems.v9BillingBody.querySelector('table[data-v9-table="billing_
 const tierRowsCount = tierTbl ? tierTbl.querySelectorAll("tr[data-tier-id]").length : 0;
 const hasDupSubgrid = Boolean(elems.v9BillingBody.querySelector(".v9-billing-kpis"));
 const tile4Gov = elems.v9BillingKpiGrid.querySelector('[data-billing-kpi="api_gov"]');
-const tile4HasBars = Boolean(tile4Gov && tile4Gov.querySelector(".v9-api-gov-bars") && tile4Gov.querySelector(".v9-api-gov-fill"));
+const tile4ThreeLines = Boolean(tile4Gov && tile4Gov.children.length === 3 && tile4Gov.querySelector(".v9-bill-kpi-head") && tile4Gov.querySelector(".v9-bill-kpi-val") && tile4Gov.querySelector(".v9-bill-kpi-sub"));
+const tile4HasBars = Boolean(tile4Gov && (tile4Gov.querySelector(".v9-api-gov-bars") || tile4Gov.querySelector(".v9-api-gov-fill") || tile4Gov.querySelector('[role="progressbar"]')));
 const tile4HasPriceBtn = Boolean(tile4Gov && tile4Gov.querySelector("#v9ApiPriceBookBtn"));
 const tile4HasEditBtn = Boolean(elems.v9BillingKpiGrid.querySelector("#v9ApiEditLimitsBtn"));
 const bmDef = V9.BillingMath.computeBillingModel(pyBundle);
@@ -371,7 +421,7 @@ const bmNullCred = V9.BillingMath.computeBillingModel(pyBundle).creditsPurchased
 
 console.log(JSON.stringify({
   homeTile1Active, scopedTile1Active, scopedAllHeadPills, hasEffStrip, hasErrStrip, hasGovStrip, hasGovFill, govNestedCards,
-  hasStatusBar, hasCompareDetails, tierRowsCount, hasDupSubgrid, tile4HasBars, tile4HasPriceBtn, tile4HasEditBtn,
+  hasStatusBar, hasCompareDetails, tierRowsCount, hasDupSubgrid, tile4ThreeLines, tile4HasBars, tile4HasPriceBtn, tile4HasEditBtn,
   bmDefNet: bmDef.netSavingsUsd, kpiNetTxt,
   bmOvrNet: bmOvr.netSavingsUsd, ovrKpiNetTxt,
   bmZeroCred, bmNullCred, negSavPill, negSavMultOk,
@@ -383,7 +433,7 @@ console.log(JSON.stringify({
     assert res["hasEffStrip"] and res["hasErrStrip"] and res["hasGovStrip"] and res["hasGovFill"]
     assert res["govNestedCards"] == 0
     assert not res["hasStatusBar"] and not res["hasCompareDetails"] and res["tierRowsCount"] == 4 and not res["hasDupSubgrid"]
-    assert res["tile4HasBars"] and res["tile4HasPriceBtn"] and not res["tile4HasEditBtn"]
+    assert res["tile4ThreeLines"] and not res["tile4HasBars"] and not res["tile4HasPriceBtn"] and not res["tile4HasEditBtn"]
     assert res["bmDefNet"] == expected_py_net
     exp_str = f"-${abs(expected_py_net):.2f}" if expected_py_net < 0 else f"+${expected_py_net:.2f}"
     assert exp_str in res["kpiNetTxt"]
@@ -392,7 +442,7 @@ console.log(JSON.stringify({
     ovr_str = f"-${abs(expected_ovr):.2f}" if expected_ovr < 0 else f"+${expected_ovr:.2f}"
     assert ovr_str in res["ovrKpiNetTxt"]
     assert res["bmZeroCred"] == 0 and res["bmNullCred"] == 25.0
-    assert "over API" in res["negSavPill"] and "% saved" not in res["negSavPill"]
+    assert "over Market" in res["negSavPill"] and "% saved" not in res["negSavPill"]
     assert res["negSavMultOk"] == "false"
 
 

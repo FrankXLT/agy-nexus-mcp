@@ -319,7 +319,7 @@ console.log(JSON.stringify({
     assert out["hasResolveCalibrator"] is False
     assert "v9-billing-table" in out["billHtml"] and "v9-tier-cur-pill" in out["billHtml"] and "Google AI Ultra (20x)" in out["billHtml"]
     assert "v9-billing-status-bar" not in out["billHtml"] and "Net Savings:" not in out["billHtml"]
-    assert "Net Savings vs API" in out["billKpiHtml"] and "Your Actual Spend" in out["billKpiHtml"]
+    assert "MTD Net Savings" in out["billKpiHtml"] and "MTD Actual Spend" in out["billKpiHtml"]
     assert "Local Calibrator" not in out["billHtml"] and "clean sess left" not in out["billHtml"]
 
 
@@ -382,8 +382,8 @@ console.log(JSON.stringify({
     assert out["ovDark"] == {"bw": 1, "bc": "#0F1624", "ebw": 1, "ebc": "#0F1624"}
 
     headers = re.findall(r'<span class="v9-th-lbl">(.*?)</span>', out["theadHtml"])
-    assert headers == ["Model", "QTD Share", "Calls", "Tokens"]
-    assert "· 0–50%" in out["theadHtml"]
+    assert headers == ["Model", "Share", "Calls", "Steps"]
+    assert "· 0–50%" not in out["theadHtml"]
     dep_row = re.search(r'<tr[^>]*data-deprecated-summary="1"[^>]*>(.*?)</tr>', out["tbodyHtml"], re.S)
     assert dep_row is not None and "colspan" not in dep_row.group(1)
     assert len(re.findall(r"<td\b", dep_row.group(1))) == 4
@@ -468,11 +468,11 @@ console.log(JSON.stringify({
     assert out["blend12"]["expPct"] == 0.0 and 80.0 < out["blend12"]["exhaustX"] < 95.0
     assert 20.0 < out["blendGentle"]["expPct"] < 45.0 and out["blendGentle"]["exhaustX"] is None
     assert "Live Pool Headroom" in out["kpiHtml"] and "Google 77% · Partner 10%" in out["kpiHtml"] and "OK" in out["kpiHtml"]
-    assert "2.0x Ultra" in out["billKpiHtml"] and "API Retail Equivalent" in out["billKpiHtml"]
+    assert "2.0x Ultra" in out["billKpiHtml"] and "MTD Market Value" in out["billKpiHtml"]
     ide_tile = out["kpiHtml"].split('data-tile="use_in_ide"')[1]
-    assert "Use in IDE" in ide_tile and "Launch Card" in ide_tile
+    assert "Active IDE Model" in ide_tile and "Launch Card" not in ide_tile and "v9UseInIdeBtn" not in ide_tile
     assert "Gemini 4 Carbon" in ide_tile and "Gemini IDE Pool" in ide_tile
-    assert "Model &amp; Mode" in ide_tile and "Gemini 4 Carbon · Plan" in ide_tile and "Google 77% wk · Partner 10% wk" in ide_tile
+    assert "Cooldown active" in ide_tile
     assert "\n" not in ide_tile.split("v9-kpi-foot")[1]
     assert out["stInactive10"] == "OK" and out["stActive22"] == "LOW LEFT" and out["stActive19"] == "NEAR LIMIT"
 

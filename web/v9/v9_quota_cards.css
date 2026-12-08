@@ -1,5 +1,5 @@
 /* SPDX-License-Identifier: Apache-2.0 */
-/* AGY-Nexus /web/v9 — Card 3 Pool Split Tug-of-War & Card 4 Quota & Resets */
+/* AGY-Nexus /web/v9 -- Card 3 Pool Split Tug-of-War & Card 4 Quota & Resets */
 
 @layer views {
   /* Balanced 4-Card Vertical Rhythm */
@@ -110,28 +110,19 @@
   .v9-pool-seg.is-partner, .v9-pool-seg[data-pool="partner"] { background: var(--v9-pool-partner); }
   .v9-pool-seg.is-api, .v9-pool-seg[data-pool="api"] { background: var(--v9-pool-api, var(--v9-api-1, #D97706)); }
 
-  /* Tile 4: Use in IDE & Data-Only Launch Card Popover */
+  /* Tile 4: Active IDE Model & Launch Card Dialog Styles */
   .v9-ide-card { position: relative; }
   .v9-ide-card > .v9-kpi-foot { margin-block-start: auto; }
-  button.v9-ide-launch-btn {
-    cursor: pointer; border-color: var(--border-strong); color: var(--text-primary);
-    min-block-size: 24px; block-size: auto; padding: 0.14rem 0.48rem; line-height: 1.2;
-    white-space: nowrap; flex-shrink: 0; position: relative;
-    transition: border-color 120ms ease, color 120ms ease, background-color 120ms ease;
+  .v9-ide-model-val {
+    flex: 0 1 auto; min-inline-size: 0; max-inline-size: 100%;
+    white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
   }
-  button.v9-ide-launch-btn::after { content: ""; position: absolute; inset: -10px -4px; }
-  button.v9-ide-launch-btn:hover,
-  button.v9-ide-launch-btn[aria-expanded="true"] {
-    border-color: var(--accent-primary); color: var(--accent-primary); background: var(--bg-surface);
-  }
-  button.v9-ide-launch-btn:focus-visible { outline: 2px solid var(--accent-primary); outline-offset: 2px; }
-  .v9-ide-model-val { flex: 0 1 auto; min-inline-size: 0; }
   .v9-ide-pool-sub[data-pool="google"] { color: var(--v9-pool-gemini, var(--text-secondary)); font-weight: 600; }
   .v9-ide-pool-sub[data-pool="partner"] { color: var(--v9-pool-partner, var(--text-secondary)); font-weight: 600; }
-  .v9-ide-popover {
-    inline-size: min(410px, calc(100dvw - 24px)); inset-inline-end: 0; inset-inline-start: auto; z-index: 65;
-  }
-  .v9-ide-popover.hidden { display: none; }
+  .v9-ide-rate-sub[data-rate-state="clear"] { color: var(--text-muted); }
+  .v9-ide-rate-sub[data-rate-state="recent"] { color: var(--v9-quota-low, var(--text-secondary)); font-weight: 600; }
+  .v9-ide-rate-sub[data-rate-state="cooldown"] { color: var(--v9-quota-near, var(--status-warn, #D97706)); font-weight: 700; }
+  .v9-kpi-card[data-state="warn"] { border-color: color-mix(in srgb, var(--v9-quota-low, #D97706) 45%, var(--border-subtle)); }
   dialog#v9LaunchCardDialog {
     inline-size: min(94vw, 560px); max-block-size: min(92dvh, 720px);
   }
@@ -360,14 +351,15 @@
     .v9-split-guide { background: CanvasText; }
     .v9-split-target-pin { background: CanvasText; box-shadow: none; }
     .v9-split-caret { color: CanvasText; }
-    .v9-kpi-mult-badge, .v9-kpi-head-pill, .v9-ide-popover, .v9-ide-pop-lines, .v9-launch-target-row, #v9LaunchTargetSelect, .v9-ide-pop-v.is-prompt { border: 1px solid CanvasText; }
+    .v9-kpi-mult-badge, .v9-kpi-head-pill, .v9-ide-pop-lines, .v9-launch-target-row, #v9LaunchTargetSelect, .v9-ide-pop-v.is-prompt { border: 1px solid CanvasText; }
     .v9-ide-pop-ftr .v9-nav-btn.is-copied, .v9-ide-pop-ftr .v9-btn-primary.is-copied { outline: 2px solid Highlight; outline-offset: -2px; }
+    .v9-ide-rate-sub[data-rate-state="cooldown"] { color: Highlight; }
     progress.v9-qr-prog { forced-color-adjust: none; background: Canvas; border: 1px solid CanvasText; }
     progress.v9-qr-prog::-webkit-progress-value { background: Highlight; }
     progress.v9-qr-prog::-moz-progress-bar { background: Highlight; }
   }
   @media (prefers-reduced-motion: reduce) {
-    .v9-ide-popover *, .v9-ide-pop-ftr * { transition: none; }
+    .v9-ide-pop-ftr * { transition: none; }
   }
 }
 
@@ -376,6 +368,7 @@
   .va-kpi-gauge-grid.v9-kpi-four-up { grid-template-columns: repeat(4, minmax(0, 1fr)); }
   @media (min-width: 720px) and (max-width: 1023px) {
     .v9-stage .va-kpi-gauge-grid.v9-kpi-four-up { gap: 0.5rem; }
+    .v9-stage .va-kpi-gauge-grid .v9-kpi-card, .v9-kpi-card { min-block-size: 98px; }
   }
   @media (max-width: 960px) {
     .v9-stage .va-kpi-gauge-grid .v9-kpi-card, .v9-kpi-card { padding: 0.52rem 0.5rem; }
@@ -399,10 +392,6 @@
     .v9-stage .v9-qr-lbl-row, .v9-stage .v9-split-24h { font-size: 11px; }
     .v9-stage .v9-qr-pill[data-state="muted"] { font-size: 11px; padding-inline: 0.32rem; }
   }
-  .v9-stage .v9-kpi-card button.v9-kpi-head-pill.v9-ide-launch-btn {
-    min-block-size: 22px; block-size: auto; padding: 0.1rem 0.44rem; line-height: 1.2;
-  }
-  .v9-stage .v9-kpi-card button.v9-kpi-head-pill.v9-ide-launch-btn::after { inset: -10px -4px; }
 }
 
 @layer views {

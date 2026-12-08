@@ -1,22 +1,25 @@
 /* SPDX-License-Identifier: Apache-2.0 */
-/* AGY-Nexus /web/v9 — Settings Modal, Appearance, Palette, Density, Budget & Update Opt-Out */
+/* AGY-Nexus /web/v9 -- Settings Drawer Panel, Appearance, Palette, Density, Budget & Update Opt-Out */
 (() => {
   const root = typeof window !== "undefined" ? window : globalThis;
   const V9 = (root.AgyV9 = root.AgyV9 || root.V9 || {});
   root.V9 = root.V9 || V9;
   const PALETTES = ["maritime", "fjord", "jade", "telemetry"];
   const SETTINGS_TABS = ["appearance", "security", "notifications", "budget"];
-  const PANEL_IDS = { appearance: "v9SettingsPanelAppearance", security: "v9SettingsPanelSecurity", notifications: "v9SettingsPanelNotifications", budget: "v9SettingsPanelBudget" };
+  const PANEL_IDS = { appearance: "v9SettingsPanelAppearance", security: "v9SettingsPanelSecurity", notifications: "v9SettingsPanelNotifications", budget: "v9SettingsPanelBudget", quota: "v9SettingsPanelQuota" };
   const DEMO_OPT_OUT_KEY = "nexus_v9_demo_opt_out";
   const CLOCK_OPTS = [["auto", "Auto"], ["24h", "24-Hour"], ["12h", "12-Hour"]];
   const DATE_OPTS = [["auto", "Auto"], ["iso", "YYYY-MM-DD"], ["mdy", "MMM D, YYYY"], ["dmy", "D MMM YYYY"]];
   const USD_STYLE_OPTS = [["auto", "Auto"], ["cents", "Exact Cents"], ["compact", "Compact"]];
   const PREF_KEYS = { clockFormat: "nexus_v9_clock_fmt", dateFormat: "nexus_v9_date_fmt", usdStyle: "nexus_v9_usd_style", creditsPurchasedUsd: "nexus_v9_credits_usd", effectivePlanCostUsd: "nexus_v9_plan_cost_usd" };
   const boundEvts = new WeakMap(), boundDlgs = new WeakSet();
-  let triggerRef = null, activeTab = "appearance", budgetSavedTimer = null, savingBudget = false, savingOptOut = false;
+  let triggerRef = null, activeTab = "appearance", budgetSavedTimer = null, savingBudget = false, savingOptOut = false, openingDrawer = false;
 
   const getEl = (id) => (typeof document !== "undefined" && typeof document.getElementById === "function" ? document.getElementById(id) : null);
   const qsa = (node, sel) => (node && typeof node.querySelectorAll === "function" ? Array.from(node.querySelectorAll(sel)) : []);
+  const getDrawer = () => getEl("v9ProfileDrawer");
+  const getSettingsHost = () => { const d = getDrawer(); return d ? (d.querySelector?.('[data-drawer-panel="settings"]') || getEl("v9SettingsTablist")?.parentNode || d) : getEl("v9SettingsDialog"); };
+  const getDialog = () => getDrawer() || getEl("v9SettingsDialog");
   const getState = () => (V9.state = V9.state || {});
   const readStore = (k) => { try { return typeof localStorage !== "undefined" ? localStorage.getItem(k) : null; } catch (_) { return null; } };
   const writeStore = (k, v) => { try { if (typeof localStorage !== "undefined") localStorage.setItem(k, String(v)); } catch (_) {} };
@@ -133,29 +136,41 @@
   const isLiveUnlocked = () => { const st = getState(); return Boolean(V9.isLiveAuthenticated?.() ?? (!st.demoMode && (st.sessionUnlocked || st.passphrase))); };
   const syncSecurityLockedHint = () => { const hint = getEl("v9SecurityLockedHint"), mount = getEl("v9SettingsPasskeysMount"); if (hint) hint.classList?.toggle?.("hidden", isLiveUnlocked() && (!mount || !mount.classList?.contains?.("hidden"))); };
   const syncPasskeysSection = () => { const pk = root.V9?.Passkeys || V9.Passkeys; if (typeof pk?.refresh === "function") pk.refresh(); else pk?.syncSettingsSection?.(); syncSecurityLockedHint(); };
-  const getTabButtons = (dlg) => qsa(getEl("v9SettingsTablist") || dlg, '[role="tab"][data-v9-settings-tab]');
+  const getTabButtons = (host) => qsa(getEl("v9SettingsTablist") || host, '[role="tab"][data-v9-settings-tab]');
+
+  function resolveTabName(name, host) {
+    const tabs = getTabButtons(host).map((b) => b.getAttribute?.("data-v9-settings-tab")).filter(Boolean);
+    const avail = tabs.length ? tabs : SETTINGS_TABS;
+    if (avail.includes(name)) return name;
+    if (name === "quota" && avail.includes("budget")) return "budget";
+    return avail.includes("appearance") ? "appearance" : (avail[0] || "appearance");
+  }
 
   function setActiveTab(name, opts) {
-    const next = SETTINGS_TABS.includes(name) ? name : "appearance", dlg = getEl("v9SettingsDialog");
+    const host = getSettingsHost(), next = resolveTabName(name, host);
     activeTab = next; let activeBtn = null;
-    getTabButtons(dlg).forEach((btn) => {
-      const isSel = btn.getAttribute?.("data-v9-settings-tab") === next;
+    const buttons = getTabButtons(host), toggled = new Set();
+    buttons.forEach((btn) => {
+      const tName = btn.getAttribute?.("data-v9-settings-tab"), isSel = tName === next;
       btn.setAttribute?.("aria-selected", String(isSel)); btn.setAttribute?.("tabindex", isSel ? "0" : "-1"); btn.classList?.toggle?.("active", isSel);
       if (isSel) { activeBtn = btn; btn.scrollIntoView?.({ block: "nearest", inline: "nearest" }); }
+      const ctrlId = btn.getAttribute?.("aria-controls") || PANEL_IDS[tName];
+      const panel = ctrlId ? getEl(ctrlId) : null;
+      if (panel) { panel.hidden = !isSel; toggled.add(ctrlId); }
     });
-    SETTINGS_TABS.forEach((k) => { const p = getEl(PANEL_IDS[k]); if (p) p.hidden = k !== next; });
+    Object.entries(PANEL_IDS).forEach(([k, id]) => { if (!toggled.has(id)) { const p = getEl(id); if (p) p.hidden = k !== next; } });
     if (opts && opts.focus) activeBtn?.focus?.();
     if (!opts || !opts.skipHooks) {
       if (next === "security") syncPasskeysSection();
       else if (next === "notifications") (root.V9?.Notifications || V9.Notifications)?.refreshConfig?.();
-      else if (next === "budget") { ensureBillingOverridesSection(); hideStaleDigestMount(); prefillBudgetInputs(); syncDisplayAndBillingUI(); }
+      else if (next === "budget" || next === "quota") { ensureBillingOverridesSection(); hideStaleDigestMount(); prefillBudgetInputs(); syncDisplayAndBillingUI(); }
     }
     return next;
   }
 
-  function handleTabKeydown(ev, dlg) {
+  function handleTabKeydown(ev, host) {
     const key = ev?.key; if (!["ArrowRight", "ArrowLeft", "Home", "End"].includes(key)) return;
-    const tabs = getTabButtons(dlg); if (!tabs.length) return;
+    const tabs = getTabButtons(host); if (!tabs.length) return;
     ev.preventDefault?.();
     const docActive = typeof document !== "undefined" ? document.activeElement : null;
     let idx = tabs.indexOf(ev.target);
@@ -166,7 +181,7 @@
   }
 
   function syncDisplayAndBillingUI(opts) {
-    const prefs = readDisplayPrefsSafe(), localeScope = getEl("v9SettingsDisplayLocaleMount") || getEl("v9SettingsDialog");
+    const prefs = readDisplayPrefsSafe(), localeScope = getEl("v9SettingsDisplayLocaleMount") || getSettingsHost();
     if (localeScope) { setGroupActive(localeScope, "data-v9-clock-fmt", prefs.clockFormat); setGroupActive(localeScope, "data-v9-usd-style", prefs.usdStyle); }
     const dateSel = getEl("v9SettingsDateFmtSelect"); if (dateSel) dateSel.value = prefs.dateFormat;
     if (!opts || !opts.skipOverrideInputs) {
@@ -178,11 +193,11 @@
 
   function syncUI(opts) {
     ensureDisplayLocaleSection(); ensureBillingOverridesSection(); hideStaleDigestMount();
-    const dlg = getEl("v9SettingsDialog"), st = getState(), { appearance, paper } = resolveAppearanceState();
+    const host = getSettingsHost(), st = getState(), { appearance, paper } = resolveAppearanceState();
     const docPal = typeof document !== "undefined" ? document.documentElement?.getAttribute?.("data-palette") : "";
     const palette = PALETTES.find((p) => p === st.palette || p === readStore("nexus_v9_palette") || p === docPal) || "maritime";
     const density = st.density === "d3" || readStore("nexus_v9_density") === "d3" ? "d3" : "d2";
-    if (dlg) { setGroupActive(dlg, "data-v9-appearance", appearance); setGroupActive(dlg, "data-v9-palette", palette); setGroupActive(dlg, "data-v9-density", density); }
+    if (host) { setGroupActive(host, "data-v9-appearance", appearance); setGroupActive(host, "data-v9-palette", palette); setGroupActive(host, "data-v9-density", density); }
     const paperToggle = getEl("v9PaperSurfaceToggle"); if (paperToggle) paperToggle.checked = paper;
     syncDisplayAndBillingUI(); prefillBudgetInputs();
     syncUpdateStatusUI(); syncSecurityLockedHint();
@@ -285,7 +300,7 @@
     setBudgetBusy(true);
     try {
       const res = await V9.apiFetch("/web/api/budget", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ limits_usd }) });
-      if (res && (res.locked || res.error)) { setBudgetError(res.locked ? "Session locked — unlock with your passphrase to update budget limits." : String(res.error)); return; }
+      if (res && (res.locked || res.error)) { setBudgetError(res.locked ? "Session locked -- unlock with your passphrase to update budget limits." : String(res.error)); return; }
       applyBudgetUpdate(st, res && res.windows ? res : null, "Saved Gemini API budget limits");
     } catch (err) { setBudgetError((err && err.message) || "Failed to save budget limits."); }
     finally { setBudgetBusy(false); }
@@ -295,8 +310,8 @@
     const st = getState(); st.releaseInfo = info; syncUpdateStatusUI();
     if (typeof V9.AboutModal?.syncUpdateDot === "function") V9.AboutModal.syncUpdateDot(info);
     else { const dot = getEl("v9UpdateDot"), show = Boolean(info && info.update_available === true && !info.opt_out); dot?.classList?.toggle?.("hidden", !show); dot?.setAttribute?.("aria-hidden", String(!show)); }
-    const aboutDlg = getEl("v9AboutDialog");
-    if (aboutDlg && aboutDlg.open && typeof V9.AboutModal?.render === "function") V9.AboutModal.render(info);
+    const aboutHost = getDrawer() || getEl("v9AboutDialog");
+    if (aboutHost && aboutHost.open && typeof V9.AboutModal?.render === "function") V9.AboutModal.render(info);
     if (toastMsg) V9.showToast?.(toastMsg); return info;
   }
 
@@ -312,7 +327,7 @@
       const res = await V9.apiFetch("/web/api/release/metadata", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ opt_out: nextOptOut }) });
       if (res && (res.locked || res.error)) {
         if (toggle) toggle.checked = !prevOptOut;
-        if (statusEl) statusEl.textContent = res.locked ? "Session locked — unlock to update GitHub release check settings." : String(res.error);
+        if (statusEl) statusEl.textContent = res.locked ? "Session locked -- unlock to update GitHub release check settings." : String(res.error);
         return res;
       }
       const nextInfo = Object.assign({}, st.releaseInfo || {}, res || {}, { opt_out: res && typeof res.opt_out === "boolean" ? res.opt_out : nextOptOut });
@@ -328,24 +343,38 @@
   const isHiddenEl = (el) => !el || el.hidden || el.classList?.contains?.("hidden") || (typeof el.closest === "function" && Boolean(el.closest("[hidden], .hidden")));
 
   function closeDialog(restoreFocus) {
-    const dlg = getEl("v9SettingsDialog"); if (!dlg) return;
+    setBudgetError(""); clearBudgetSaved(); setBudgetBusy(false); resetPasskeyPendingConfirm();
+    if (typeof V9.ProfileDrawer?.close === "function" && (getDrawer() || !getEl("v9SettingsDialog"))) {
+      V9.ProfileDrawer.close(restoreFocus);
+      return;
+    }
+    const dlg = getDialog(); if (!dlg) return;
     wantRestoreFocus = restoreFocus !== false;
     if (dlg.open && typeof dlg.close === "function") dlg.close();
     else { dlg.open = false; dlg.removeAttribute?.("open"); if (wantRestoreFocus) triggerRef?.focus?.(); }
-    setBudgetError(""); clearBudgetSaved(); setBudgetBusy(false); resetPasskeyPendingConfirm();
   }
 
   function openDialog(activeTabArg, maybeTrigger) {
-    const dlg = getEl("v9SettingsDialog"); if (!dlg) return;
+    const drawer = getDrawer(), legacyDlg = getEl("v9SettingsDialog"), host = getSettingsHost();
+    if (!drawer && !legacyDlg && typeof V9.ProfileDrawer?.openSection !== "function") return;
     bindEvents(); wantRestoreFocus = true;
     const reqTab = typeof activeTabArg === "string" ? activeTabArg : (activeTabArg?.tab || "appearance");
     const trig = typeof activeTabArg === "string" ? maybeTrigger : (activeTabArg && typeof activeTabArg.focus === "function" ? activeTabArg : activeTabArg?.triggerEl);
-    triggerRef = trig || getEl("v9SettingsBtn") || null;
+    triggerRef = trig || getEl("v9ProfileBtn") || getEl("v9SettingsBtn") || null;
     setBudgetError(""); clearBudgetSaved(); setBudgetBusy(false); syncUI({ skipPasskeys: true });
     const tab = setActiveTab(reqTab, { skipHooks: true }); syncPasskeysSection();
     if (isLiveUnlocked() || tab === "notifications") (root.V9?.Notifications || V9.Notifications)?.refreshConfig?.();
+    if ((drawer || !legacyDlg) && typeof V9.ProfileDrawer?.openSection === "function") {
+      if (!openingDrawer) {
+        openingDrawer = true;
+        try { V9.ProfileDrawer.openSection("settings", { tab, triggerEl: triggerRef }); } finally { openingDrawer = false; }
+      }
+      return;
+    }
+    const dlg = drawer || legacyDlg; if (!dlg) return;
+    if (drawer) qsa(drawer, "[data-drawer-panel]").forEach((p) => { p.hidden = p.getAttribute?.("data-drawer-panel") !== "settings"; });
     if (!dlg.open) { if (typeof dlg.showModal === "function") dlg.showModal(); else { dlg.open = true; dlg.setAttribute?.("open", ""); } }
-    const focusables = qsa(dlg, 'button:not([disabled]), input:not([disabled]), select:not([disabled]), [tabindex]:not([tabindex="-1"])');
+    const focusables = qsa(host || dlg, 'button:not([disabled]), input:not([disabled]), select:not([disabled]), [tabindex]:not([tabindex="-1"])');
     (focusables.find((el) => !isHiddenEl(el)) || focusables[0])?.focus?.();
   }
 
@@ -368,34 +397,44 @@
     bindOnce(inp, "input", (ev) => apply(ev, false)); bindOnce(inp, "change", (ev) => apply(ev, true)); bindOnce(inp, "blur", (ev) => apply(ev, true));
   }
 
+  function bindLegacyDialogChrome(dlg) {
+    if (!dlg || boundDlgs.has(dlg)) return;
+    boundDlgs.add(dlg);
+    dlg.addEventListener?.("cancel", (ev) => { ev.preventDefault?.(); closeDialog(true); });
+    dlg.addEventListener?.("close", () => { if (wantRestoreFocus) triggerRef?.focus?.(); wantRestoreFocus = true; setBudgetError(""); clearBudgetSaved(); resetPasskeyPendingConfirm(); });
+    dlg.addEventListener?.("click", (ev) => { if (ev.target !== dlg || typeof dlg.getBoundingClientRect !== "function") return; const r = dlg.getBoundingClientRect(); if (ev.clientX < r.left || ev.clientX > r.right || ev.clientY < r.top || ev.clientY > r.bottom) closeDialog(true); });
+    dlg.addEventListener?.("keydown", (ev) => {
+      if (ev.key === "Escape") { ev.preventDefault?.(); ev.stopPropagation?.(); closeDialog(true); return; }
+      if (ev.key !== "Tab") return;
+      const items = qsa(dlg, 'input:not([disabled]), select:not([disabled]), button:not([disabled]), [tabindex]:not([tabindex="-1"])').filter((el) => !isHiddenEl(el));
+      if (!items.length) return;
+      const first = items[0], last = items[items.length - 1], active = typeof document !== "undefined" ? document.activeElement : null;
+      if (ev.shiftKey && (active === first || !dlg.contains?.(active))) { ev.preventDefault?.(); last.focus?.(); }
+      else if (!ev.shiftKey && active === last) { ev.preventDefault?.(); first.focus?.(); }
+    });
+  }
+
   function bindEvents() {
-    const openBtn = getEl("v9SettingsBtn"); bindOnce(openBtn, "click", () => openDialog("appearance", openBtn));
-    const dlg = getEl("v9SettingsDialog"); if (!dlg) return;
+    const openBtn = getEl("v9SettingsBtn");
+    if (openBtn) bindOnce(openBtn, "click", () => openDialog("appearance", openBtn));
+    const drawer = getDrawer(), legacyDlg = getEl("v9SettingsDialog"), host = getSettingsHost();
+    if (!host) return;
     ensureDisplayLocaleSection(); ensureBillingOverridesSection(); hideStaleDigestMount();
-    [getEl("v9SettingsCloseBtn"), ...qsa(dlg, "[data-v9-close-settings], [data-close-dialog]")].forEach((b) => bindOnce(b, "click", () => closeDialog(true)));
-    const tablist = getEl("v9SettingsTablist") || qsa(dlg, '[role="tablist"]')[0] || null;
-    getTabButtons(dlg).forEach((btn) => bindOnce(btn, "click", () => setActiveTab(btn.getAttribute?.("data-v9-settings-tab"))));
-    bindOnce(tablist, "keydown", (ev) => handleTabKeydown(ev, dlg));
-    if (!boundDlgs.has(dlg)) {
-      boundDlgs.add(dlg);
-      dlg.addEventListener?.("cancel", (ev) => { ev.preventDefault?.(); closeDialog(true); });
-      dlg.addEventListener?.("close", () => { if (wantRestoreFocus) triggerRef?.focus?.(); wantRestoreFocus = true; setBudgetError(""); clearBudgetSaved(); resetPasskeyPendingConfirm(); });
-      dlg.addEventListener?.("click", (ev) => { if (ev.target !== dlg || typeof dlg.getBoundingClientRect !== "function") return; const r = dlg.getBoundingClientRect(); if (ev.clientX < r.left || ev.clientX > r.right || ev.clientY < r.top || ev.clientY > r.bottom) closeDialog(true); });
-      dlg.addEventListener?.("keydown", (ev) => {
-        if (ev.key === "Escape") { ev.preventDefault?.(); ev.stopPropagation?.(); closeDialog(true); return; }
-        if (ev.key !== "Tab") return;
-        const items = qsa(dlg, 'input:not([disabled]), select:not([disabled]), button:not([disabled]), [tabindex]:not([tabindex="-1"])').filter((el) => !isHiddenEl(el));
-        if (!items.length) return;
-        const first = items[0], last = items[items.length - 1], active = typeof document !== "undefined" ? document.activeElement : null;
-        if (ev.shiftKey && (active === first || !dlg.contains?.(active))) { ev.preventDefault?.(); last.focus?.(); }
-        else if (!ev.shiftKey && active === last) { ev.preventDefault?.(); first.focus?.(); }
-      });
+    if (drawer) {
+      qsa(host, "[data-v9-close-settings]").forEach((b) => bindOnce(b, "click", () => closeDialog(true)));
+      if (!boundDlgs.has(drawer)) { boundDlgs.add(drawer); drawer.addEventListener?.("close", () => { setBudgetError(""); clearBudgetSaved(); setBudgetBusy(false); resetPasskeyPendingConfirm(); }); }
+    } else if (legacyDlg) {
+      [getEl("v9SettingsCloseBtn"), ...qsa(legacyDlg, "[data-v9-close-settings], [data-close-dialog]")].forEach((b) => bindOnce(b, "click", () => closeDialog(true)));
+      bindLegacyDialogChrome(legacyDlg);
     }
-    bindGroupAttr(dlg, "data-v9-appearance", (m) => { if (["light", "dark", "auto"].includes(m)) commitTheme(m, Boolean(getEl("v9PaperSurfaceToggle")?.checked), false); });
+    const tablist = getEl("v9SettingsTablist") || qsa(host, '[role="tablist"]')[0] || null;
+    getTabButtons(host).forEach((btn) => bindOnce(btn, "click", () => setActiveTab(btn.getAttribute?.("data-v9-settings-tab"))));
+    bindOnce(tablist, "keydown", (ev) => handleTabKeydown(ev, host));
+    bindGroupAttr(host, "data-v9-appearance", (m) => { if (["light", "dark", "auto"].includes(m)) commitTheme(m, Boolean(getEl("v9PaperSurfaceToggle")?.checked), false); });
     bindOnce(getEl("v9PaperSurfaceToggle"), "change", (ev) => commitTheme(resolveAppearanceState().appearance, Boolean(ev?.target?.checked), true));
-    bindGroupAttr(dlg, "data-v9-palette", (p) => { if (PALETTES.includes(p)) commitAttrChoice(V9.applyPalette, "palette", "nexus_v9_palette", "data-palette", p, "v9-palette-changed"); });
-    bindGroupAttr(dlg, "data-v9-density", (d) => commitAttrChoice(V9.applyDensity, "density", "nexus_v9_density", "data-density", d === "d3" ? "d3" : "d2", "v9-density-changed"));
-    const localeMount = getEl("v9SettingsDisplayLocaleMount") || dlg;
+    bindGroupAttr(host, "data-v9-palette", (p) => { if (PALETTES.includes(p)) commitAttrChoice(V9.applyPalette, "palette", "nexus_v9_palette", "data-palette", p, "v9-palette-changed"); });
+    bindGroupAttr(host, "data-v9-density", (d) => commitAttrChoice(V9.applyDensity, "density", "nexus_v9_density", "data-density", d === "d3" ? "d3" : "d2", "v9-density-changed"));
+    const localeMount = getEl("v9SettingsDisplayLocaleMount") || host;
     bindGroupAttr(localeMount, "data-v9-clock-fmt", (v) => commitDisplayPrefs({ clockFormat: v }, false));
     bindOnce(getEl("v9SettingsDateFmtSelect"), "change", (ev) => commitDisplayPrefs({ dateFormat: ev?.target?.value || "auto" }, false));
     bindGroupAttr(localeMount, "data-v9-usd-style", (v) => commitDisplayPrefs({ usdStyle: v }, false));
@@ -409,11 +448,18 @@
   }
 
   function activateSettingsTab(tab, trigger) {
-    const dlg = getEl("v9SettingsDialog");
-    if (dlg && dlg.open) return setActiveTab(tab, { focus: true });
+    const drawer = getDrawer(), legacyDlg = getEl("v9SettingsDialog");
+    if (drawer && drawer.open) {
+      if (typeof V9.ProfileDrawer?.openSection === "function" && !openingDrawer) {
+        openingDrawer = true;
+        try { V9.ProfileDrawer.openSection("settings", { tab, triggerEl: trigger }); } finally { openingDrawer = false; }
+      }
+      return setActiveTab(tab, { focus: true });
+    }
+    if (legacyDlg && legacyDlg.open) return setActiveTab(tab, { focus: true });
     openDialog(tab, trigger); return tab;
   }
 
   V9.activateSettingsTab = activateSettingsTab;
-  V9.Settings = { openDialog, closeDialog, bindEvents, syncUI, setReleaseOptOut, setActiveTab, activateSettingsTab };
+  V9.Settings = { openDialog, open: openDialog, closeDialog, close: closeDialog, bindEvents, syncUI, setReleaseOptOut, setActiveTab, activateSettingsTab };
 })();

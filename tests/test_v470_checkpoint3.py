@@ -205,9 +205,9 @@ console.log(JSON.stringify({{
     assert "Live Pool Headroom" in out["kpiHtml"] and "Google 22% · Partner 10%" in out["kpiHtml"] and "Resets in " in out["kpiHtml"]
     assert "API Retail Equivalent" not in out["kpiHtml"]
     ide_tile = out["kpiHtml"].split('data-tile="use_in_ide"')[1]
-    assert "Use in IDE" in ide_tile and "Launch Card" in ide_tile
+    assert "Active IDE Model" in ide_tile and "Launch Card" not in ide_tile and "v9UseInIdeBtn" not in ide_tile
     assert "Gemini 4 Carbon" in ide_tile and "Gemini IDE Pool" in ide_tile
-    assert "Model &amp; Mode" in ide_tile and "Gemini 4 Carbon · Plan" in ide_tile and "Google 77% wk · Partner 10% wk" in ide_tile
+    assert "All pools clear" in ide_tile
     assert "Ultra" not in ide_tile
     assert out["statusInactiveLow"] == "LOW LEFT" and out["statusActiveNear"] == "NEAR LIMIT"
     lq = out["lqHtml"]
@@ -329,10 +329,10 @@ def test_v470_node_vm_caret_ytd_trim_singleline_tables_and_drawer(tmp_path: Path
     assert out["deferredAttrBefore"] == "1" and out["deferredAttrAfter"] is None
     assert out["wireClientBefore"] == "" and "Configured IDE MCP Servers" in out["wireClientAfter"] and "agy-nexus-mcp" in out["wireClientExpanded"]
     assert "Deprecated Models (1)" in out["modHtml"]
-    assert "&gt;cap" in out["subHtml"] and ">inh<" in out["subHtml"]
+    assert "&gt;cap" not in out["subHtml"] and ">inh<" not in out["subHtml"] and 'data-col="steps_per_run"' in out["subHtml"] and "Hydrogen 4" in out["subHtml"]
     assert "v9-col-actions-sticky" in out["projHtml"] and "#fa-chart-line" in out["projHtml"] and "#fa-folder-open" in out["projHtml"]
-    assert out["projHtml"].index("v9-table-legend-host") < out["projHtml"].index("v9-table-scroll")
-    assert "v9-plan-compare-details" not in out["billHtml"] and 'data-v9-table="billing_tiers"' in out["billHtml"] and "v9-billing-toggle-btn" in out["billHtml"] and "Inactive Tiers (1)" in out["billHtml"]
+    assert out["projHtml"].index("v9-table-scroll") < out["projHtml"].index("v9-table-legend-host")
+    assert "v9-plan-compare-details" not in out["billHtml"] and 'data-v9-table="billing_tiers"' in out["billHtml"] and "v9-billing-toggle-btn" not in out["billHtml"] and "AI Pro" in out["billHtml"]
     assert "v9OpenDropsDrawerBtn" in out["errCardHtml"] and "v9-err-summary-strip" in out["errCardHtml"] and "Canceled" in out["errCardHtml"]
     assert out["dlgTag"] == "DIALOG" and out["dlgClosedBy"] == "any" and out["dlgRole"] is None and out["dlgAriaModal"] is None
     assert out["dlgOpenBeforeEsc"] is True and out["dlgOpenAfterEsc"] is False and out["focusRestored"] is True
@@ -355,7 +355,7 @@ def test_v470_css_html_pwa_parity_and_budgets() -> None:
     assert ".v9-pacer-track" not in all_v9_css and ".v9-ytd-trim-btn" not in all_v9_css
     assert ".v9-pacer-track" not in v9_html and ".v9-ytd-trim-btn" not in v9_html
     tbl_css = (V9_DIR / "v9_tables_singleline.css").read_text(encoding="utf-8")
-    for frag in ("height: 40px", "190px", "inline-size: 64px", "border-collapse: separate"):
+    for frag in ("height: 40px", "220px", "inline-size: 64px", "border-collapse: separate"):
         assert frag in tbl_css
     ed_css = (V9_DIR / "v9_errors_drawer.css").read_text(encoding="utf-8")
     ed_js = (V9_DIR / "v9_errors_drawer.js").read_text(encoding="utf-8")

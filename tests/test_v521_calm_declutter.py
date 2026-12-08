@@ -143,16 +143,20 @@ const govBase = {
   gemini_api_budget: { configured: true, state: "OK", windows: { "5h": { limit_usd: 5, spent_usd: 1 }, "7d": { limit_usd: 20, spent_usd: 4 } } },
   model_drift_status: { status: "DRIFT_DETECTED", drift_count: 2 },
 };
+const drawer = seed("dialog", "v9ProfileDrawer");
+const settingsPriceBtn = seed("button", "v9SettingsPriceBookBtn", drawer);
+settingsPriceBtn.textContent = "Price Book & Model Diff";
+V9.state.bundle = govBase;
+V9.ProfileDrawer.init({ skipSwitch: true });
 V9.BillingClient.render(govBase);
 const tile4Drift = elems.v9BillingKpiGrid.querySelector('[data-billing-kpi="api_gov"]');
-const driftBtn = tile4Drift?.querySelector("#v9ApiPriceBookBtn");
-const driftBtnTxt = driftBtn?.textContent || "";
+const tile4HasOldPriceBtn = Boolean(tile4Drift?.querySelector("#v9ApiPriceBookBtn"));
+const tile4HasBars = Boolean(tile4Drift?.querySelector('.v9-api-gov-bars, [role="progressbar"]'));
 const tile4HasEditBtn = Boolean(elems.v9BillingKpiGrid.querySelector("#v9ApiEditLimitsBtn"));
-driftBtn?.click();
+const settingsPriceBtnTxt = drawer.querySelector("#v9SettingsPriceBookBtn")?.textContent || "";
+settingsPriceBtn.click();
 V9.ApiBudget.render(govBase);
 const driftFootTxt = elems.v9ApiBudgetFoot.textContent || "";
-V9.BillingClient.render({ ...govBase, model_drift_status: { status: "OK", drift_count: 0 } });
-const cleanBtnTxt = elems.v9BillingKpiGrid.querySelector('[data-billing-kpi="api_gov"]')?.querySelector("#v9ApiPriceBookBtn")?.textContent || "";
 
 console.log(JSON.stringify({
   deduped,
@@ -165,10 +169,10 @@ console.log(JSON.stringify({
   demoMonthRes,
   gemProjLight, gemSessLight, ptnSessLight, gemProjDark, gemSessDark,
   wireRightDesk: wireDesk.opt.grid.right, wireRightNarrow: wireNarrow.opt.grid.right, wireTicks,
-  driftBtnTxt, driftFootTxt, cleanBtnTxt, tile4HasEditBtn, diffCalls,
+  tile4HasOldPriceBtn, tile4HasBars, tile4HasEditBtn, settingsPriceBtnTxt, driftFootTxt, diffCalls,
 }));
 """
-    res = _run_cockpit_vm(tmp_path, "v521_declutter.js", probe, extra_files=[*RECLAMATION_VM_FILES, "v9_notifications.js"])
+    res = _run_cockpit_vm(tmp_path, "v521_declutter.js", probe, extra_files=[*RECLAMATION_VM_FILES, "v9_notifications.js", "v9_profile_drawer.js"])
     assert len(res["deduped"]) == 1 and res["deduped"][0]["seq"] == 2 and res["deduped"][0]["body"] == "v2"
     assert res["len168"] == 7 and "Daily" in res["sub168"] and "1 model" in res["sub168"] and res["tblRows168"] == 1
     assert res["len48"] == 48 and "Hourly" in res["sub48"] and "1 model" in res["sub48"] and res["tblRows48"] == 1
@@ -184,6 +188,6 @@ console.log(JSON.stringify({
     assert res["ptnSessLight"] == "#6D28D9"
     assert res["wireRightDesk"] >= 42 and res["wireRightNarrow"] >= 42
     assert res["wireTicks"] == ["0", "450ms", "1s", "1.5s"]
-    assert res["driftBtnTxt"] == "Price Book · 2 drift" and "drift" not in res["driftFootTxt"].lower()
-    assert res["cleanBtnTxt"] == "Price Book" and "drift" not in res["cleanBtnTxt"].lower()
-    assert not res["tile4HasEditBtn"] and res["diffCalls"] == 1
+    assert not res["tile4HasOldPriceBtn"] and not res["tile4HasBars"] and not res["tile4HasEditBtn"]
+    assert res["settingsPriceBtnTxt"] == "Price Book & Model Diff" and "drift" not in res["driftFootTxt"].lower()
+    assert res["diffCalls"] == 1

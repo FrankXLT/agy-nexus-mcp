@@ -2,6 +2,7 @@
 from __future__ import annotations
 
 import asyncio
+import json
 import re
 from pathlib import Path
 
@@ -104,13 +105,11 @@ def test_classic_cross_link_navbar_invariance_and_workbench_dom() -> None:
     assert "Daily Cost by Model" in v9_html
     for retired_daily_id in ("v9DailyCostModeGroup", "v9DailyPoolLegend", "v9ApiBudgetCard"):
         assert f'id="{retired_daily_id}"' not in v9_html
-    analytics_order = [
-        'id="v9KpiGrid"', 'id="v9HeatSection"', 'id="v9ScopedPacerBar"', 'id="v9LiveQuotaCard"',
-        'id="v9DailyStack"', 'id="v9WireCard"', 'id="v9ErrorsCard"', 'id="v9HealthDrawer"',
-        'id="v9CadenceCard"', 'id="v9EfficiencyCard"',
-    ]
+    ui_lock = json.loads((REPO_ROOT / "tests" / "ui_lock_5_2_1.json").read_text(encoding="utf-8"))
+    analytics_order = [f'id="{cid}"' for cid in ui_lock["chrome"]["analytics_ordered_card_ids"]]
     order_positions = [v9_html.index(tok) for tok in analytics_order]
     assert order_positions == sorted(order_positions), f"Analytics vertical order drifted: {order_positions}"
+    assert v9_html.index('id="v9HealthDrawer"') > v9_html.index('id="v9ProfileDrawer"')
     assert "Activity by Hour of Day" in v9_html
     assert "max-inline-size: 1480px" in v9_analytics_css
 

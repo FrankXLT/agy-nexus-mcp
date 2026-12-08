@@ -130,7 +130,7 @@ console.log(JSON.stringify({ h50, h75, h100, mHead: mDom.th.innerHTML, sHead: sD
     assert out["h75"] == '<span class="v9-th-lbl">QTD Share</span> <span class="v9-th-scale">· 0–75%</span>'
     assert out["h100"] == '<span class="v9-th-lbl">Share · 5h/7d</span>'
 
-    assert '<span class="v9-th-lbl">MTD Share</span> <span class="v9-th-scale">· 0–50%</span>' in out["mHead"]
+    assert '<span class="v9-th-lbl">Share</span>' in out["mHead"]
     assert '<span class="v9-th-lbl">Share</span> <span class="v9-th-scale">· 0–75%</span>' in out["sHead"]
     assert '<span class="v9-th-lbl">Share</span> <span class="v9-th-scale">· 0–50%</span>' in out["pHtml"]
     assert "v9ProjModelBreakdownHost" not in out["sessHtml"] and "Project Sessions" in out["sessTitle"]
@@ -144,8 +144,9 @@ console.log(JSON.stringify({ h50, h75, h100, mHead: mDom.th.innerHTML, sHead: sD
     assert re.search(r"\.v9-th-sort\s+\.v9-th-lbl\s*\{[^}]*min-inline-size:\s*0", rail_css, re.S)
     assert "padding-inline-end: 1rem;" in rail_css and "padding-inline-end: 1rem;" in sl_css
     assert "142px" not in sl_css and ':not([data-v9-table="models"])' not in sl_css
-    assert sl_css.count("width: 200px; min-width: 200px; max-width: 200px;") >= 2
-    assert "width: 180px; min-width: 180px; max-width: 180px;" in sl_css
+    assert sl_css.count("min-width: 220px; max-width: none;") >= 2
+    assert "width: 40%; min-width: 200px; max-width: none;" in sl_css
+    assert "width: 38%; min-width: 180px; max-width: none;" in sl_css
 
 
 def test_v474_local_clock_quota_timeline_and_weighted_carets(tmp_path: Path) -> None:

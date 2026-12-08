@@ -135,8 +135,9 @@ def test_v48b2_settings_four_tabs_dom_and_css() -> None:
         assert panel["attrs"].get("role") == "tabpanel" and panel["attrs"].get("aria-labelledby") == tab["attrs"]["id"]
         assert tab["attrs"].get("aria-selected") == ("true" if idx == 0 else "false") and tab["attrs"].get("tabindex") == ("0" if idx == 0 else "-1")
         assert ("hidden" in panel["attrs"]) is (idx != 0)
-    s_idx = html_text.index('<dialog id="v9SettingsDialog"')
+    s_idx = html_text.index('<dialog id="v9ProfileDrawer"')
     dlg_slice = html_text[s_idx:html_text.index("</dialog>", s_idx)]
+    assert 'id="v9DrawerPanelSettings"' in dlg_slice and 'id="v9SettingsTablist"' in dlg_slice
     assert "v9-dialog-ftr" not in dlg_slice and "v9SettingsDoneBtn" not in dlg_slice
     assert "(d2)" not in dlg_slice and "(d3)" not in dlg_slice and "v9SettingsBudgetSaved" in by_id
     assert "v9TabRelay" not in by_id and "v9TabWorkspace" not in by_id

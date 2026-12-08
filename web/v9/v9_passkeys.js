@@ -336,13 +336,18 @@
     } catch (err) { setLeaseStatus((err && err.message) || "Failed to grant standing lease.", true); return { ok: false, error: err?.message || "GRANT_STANDING_FAILED" }; }
     finally { grantBusy = false; setBtnBusy(btn, false, "Granting...", "+ Standing Read-Only"); }
   }
-  const isSettingsDialogOpen = () => { const d = getEl("v9SettingsDialog"); return Boolean(d && (d.open === true || (typeof d.getAttribute === "function" && d.getAttribute("open") !== null))); };
+  const isDlgOpen = (d) => Boolean(d && (d.open === true || (typeof d.getAttribute === "function" && d.getAttribute("open") !== null)));
+  const isSettingsDialogOpen = () => {
+    const drawer = getEl("v9ProfileDrawer"), panel = getEl("v9DrawerPanelSettings");
+    return (isDlgOpen(drawer) && !panel?.hidden && !panel?.classList?.contains?.("hidden")) || isDlgOpen(getEl("v9SettingsDialog"));
+  };
   function stopLeaseTicker() { if (leaseTickTimer) { if (typeof clearInterval === "function") clearInterval(leaseTickTimer); leaseTickTimer = null; } }
   function bindSettingsDialogClose() {
-    const dlg = getEl("v9SettingsDialog");
-    if (!dlg || dlg.dataset?.v9LeaseCloseBound === "1" || (boundEls && boundEls.has(dlg))) return;
-    if (dlg.dataset) dlg.dataset.v9LeaseCloseBound = "1"; boundEls?.add(dlg);
-    dlg.addEventListener?.("close", stopLeaseTicker);
+    [getEl("v9ProfileDrawer"), getEl("v9SettingsDialog")].forEach((dlg) => {
+      if (!dlg || dlg.dataset?.v9LeaseCloseBound === "1" || (boundEls && boundEls.has(dlg))) return;
+      if (dlg.dataset) dlg.dataset.v9LeaseCloseBound = "1"; boundEls?.add(dlg);
+      dlg.addEventListener?.("close", stopLeaseTicker);
+    });
   }
   function syncLeaseTicker(leases) {
     bindSettingsDialogClose();

@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 from datetime import date, datetime
+import html as html_mod
 import json
 from pathlib import Path
 import re
@@ -156,7 +157,7 @@ console.log(JSON.stringify({
     assert "v9-caliper-prev" in out["barSmallJump"] and "v9-caliper-tether" in out["barSmallJump"]
     assert "v9-caliper-prev" in out["barLargeQuiet"] and "v9-caliper-tether" in out["barLargeQuiet"]
 
-    assert "· 0–50%" in out["mHead"] and 'data-scale-max="50"' in out["mBody"] and 'data-scale-max="75"' not in out["mBody"]
+    assert '<span class="v9-th-lbl">Share</span>' in out["mHead"] and 'data-scale-max="50"' in out["mBody"] and 'data-scale-max="75"' not in out["mBody"]
     assert "· 0–75%" in out["sHead"] and 'data-scale-max="75"' in out["sBody"] and 'data-scale-max="50"' not in out["sBody"]
     assert "· 0–50%" in out["pHtml"] and 'data-scale-max="50"' in out["pHtml"] and 'data-col="cost"' not in out["pHtml"]
     assert "v9ProjModelBreakdownHost" not in out["sessHtml"] and 'data-col="cost"' not in out["sessHtml"] and "Project Sessions" in out["sessTitle"]
@@ -341,8 +342,8 @@ def test_v473_polish_fixes_tables_colors_calibrator_billing_kpi(tmp_path: Path) 
     for html_p in (V9_DIR / "index.html", WEB_DIR / "index.html"):
         html = html_p.read_text(encoding="utf-8")
         m = re.search(r'<thead id="v9SubagentTableHead"><tr>(.*?)</tr></thead>', html)
-        assert m and re.findall(r"<th[^>]*>([^<]+)</th>", m.group(1)) == [
-            "Role", "Share · 5h/7d", "Runs", "Steps / Run", "Model", "Tokens", "Mode / Clean", "Edits / Read"
+        assert m and [html_mod.unescape(h) for h in re.findall(r"<th[^>]*>([^<]+)</th>", m.group(1))] == [
+            "Role", "MTD Share · 5h/7d", "Runs", "Avg Steps", "Model", "Tokens"
         ]
 
     pal_css = (V9_DIR / "v9_palettes.css").read_text(encoding="utf-8")
@@ -397,13 +398,13 @@ console.log(JSON.stringify({ colorsBad, subHead: subHead.innerHTML, hasResolveCa
     out = _run_node(tmp_path, "v473_polish.cjs", ["v9_state.js", "v9_table_sort.js", "v9_spark_bars.js", "v9_caliper_bars.js", "v9_workload_tables.js", "v9_billing.js", "v9_quota_cards.js"], body)
     assert out["colorsBad"] == []
     assert re.findall(r'<span class="v9-th-lbl">([^<]+)</span>', out["subHead"]) == [
-        "Role", "Share · 5h/7d", "Runs", "Steps / Run", "Model", "Tokens", "Mode / Clean", "Edits / Read"
+        "Role", "Share · 5h/7d", "Runs", "Avg Steps", "Model", "Steps"
     ]
     assert out["hasResolveCalibrator"] is False
     assert out["billHtml"].count("</tr>") == 5 and 'v9-plan-compare-details' not in out["billHtml"] and 'data-v9-table="billing_tiers"' in out["billHtml"] and all(t in out["billHtml"] for t in ("Google AI Plus", "Google AI Pro", "Google AI Ultra", "Google AI Ultra 20x"))
     assert "v9-billing-inactive-row" not in out["billHtml"] and " hidden" not in out["billHtml"]
     assert 'class="v9-kpi-lbl-short" aria-hidden="true">Pool Headroom</span>' in out["kpiHtml"]
-    assert 'class="v9-kpi-foot-429"' in out["kpiHtml"]
+    assert 'class="v9-ide-rate-sub"' in out["kpiHtml"] and "Recent rate limit: 2 in window" in out["kpiHtml"]
 
     # Python checks for (3) summarize_calibrator and (4) active_days + 4-tier pricing
     uc_py = {"quota_projection": {"calibration_status": "CALIBRATED", "windows": {"google.weekly": {"calibration_status": "CALIBRATED", "remaining_pct": 42.0}, "partner.weekly": {"calibration_status": "CALIBRATED", "remaining_pct": 7.0}}}}

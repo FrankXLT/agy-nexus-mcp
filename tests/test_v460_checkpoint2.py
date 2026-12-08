@@ -361,13 +361,14 @@ console.log(JSON.stringify({{
     assert any("?project=proj-alpha" in u for u in out["histUrls"])
     assert out["bootSkippedForProject"] is True and "Project Throughput" in out["projHtml"]
     assert out["bootCards"] == 4 and out["bundleCards"] == 4
-    for lbl in ("Steps and Tools", "Tokens and Cache", "Live Pool Headroom", "Use in IDE"):
+    for lbl in ("Steps and Tools", "Tokens and Cache", "Live Pool Headroom", "Active IDE Model"):
         assert lbl in out["bootHtml"] and lbl in out["bundleHtml"]
     assert "Pool Split" not in out["bootHtml"] and "Pool Split" not in out["bundleHtml"]
     assert "steps" in out["stepsFmt"] and "tok" in out["tokensFmt"] and out["costFmt"].startswith(("$", "~$"))
     assert out["g5State"] == "COLD_START" and out["p5State"] == "STANDBY" and out["p7Early"] is True
     assert out["opt7AllSeries"] > out["optSoloSeries"] and out["soloGoogleOnly"] is True
-    assert "520 tools" in out["bootHtml"] and "75% cached" in out["bootHtml"] and 'data-tile="use_in_ide"' in out["bootHtml"] and "Launch Card" in out["bootHtml"]
+    assert "520 tools" in out["bootHtml"] and "75% cached" in out["bootHtml"] and 'data-tile="use_in_ide"' in out["bootHtml"]
+    assert "v9UseInIdeBtn" not in out["bootHtml"] and "Launch Card" not in out["bootHtml"] and "All pools clear" in out["bootHtml"]
     assert out["filterSolo"] == "google" and out["filterReset"] == "all"
     for pacer_html in (out["initialHtml"], out["soloHtml"], out["unmutedHtml"]):
         assert "v9-pacer-legend" in pacer_html

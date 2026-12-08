@@ -317,8 +317,8 @@ def test_v410_quota_resets_card_states_node(tmp_path: Path) -> None:
     assert "V410_QUOTA_CARDS_OK" in proc.stdout
 
     lq_css = (WEB_V9 / "v9_live_quota.css").read_text(encoding="utf-8")
-    assert "@media (min-width: 720px)" in lq_css
-    assert "@media (max-width: 719px)" in lq_css
+    assert "@media (min-width: 640px)" in lq_css
+    assert "@media (max-width: 639px)" in lq_css
     assert "@media (max-width: 559px)" in lq_css
     assert "prefers-reduced-motion: reduce" in lq_css
     assert "forced-colors: active" in lq_css
@@ -435,7 +435,7 @@ vm.runInNewContext(fs.readFileSync("web/v9/v9_workload_tables.js", "utf-8"), ctx
 vm.runInNewContext(fs.readFileSync("web/v9/v9_analytics.js", "utf-8"), ctx);
 vm.runInNewContext(fs.readFileSync("web/v9/v9_charts.js", "utf-8"), ctx);
 
-// (a) Unregistered subagent rollup + singular '1 role' + soloSubagent on child row
+// (a) Other Roles rollup + soloSubagent on child row
 const mkSub = (role, isReg, steps) => ({
   role, is_registered: isReg, runs: 2, steps, tokens: steps * 1000, est_cost_usd: 0.5,
   share_pct: 10, avg_steps_per_run: steps / 2, min_steps_per_run: 5, max_steps_per_run: steps - 5,
@@ -459,7 +459,7 @@ ctx.window.AgyV9.state.bundle = bundle3;
 let rerenders = 0;
 const rerender = () => { rerenders += 1; ctx.window.AgyV9.Analytics.renderAnalytics(bundle3, rerender, {}); };
 ctx.window.AgyV9.Analytics.renderAnalytics(bundle3, rerender, {});
-assert.ok(subBody.innerHTML.includes("Unregistered / Ad-hoc (3 roles)"));
+assert.ok(subBody.innerHTML.includes("Other Roles (3)"));
 assert.strictEqual(subBody.buttons[0].expanded, "false");
 assert.ok(!subBody.innerHTML.includes("v9-sub-unreg-child"));
 
@@ -471,13 +471,14 @@ assert.ok(childRow, "Expected clickable child row for research");
 childRow.click();
 assert.strictEqual(ctx.window.AgyV9.state.soloSubagent, "research");
 assert.strictEqual(rerenders, 1);
-assert.ok(subBody.innerHTML.includes('class="v9-row-click va-row-compact v9-sub-unreg-child is-solo" data-solo-sub="research"'));
+assert.ok(subBody.innerHTML.includes('class="v9-row-click va-row-compact v9-expand-subrow v9-sub-unreg-child is-solo" data-solo-sub="research"'));
 
+ctx.window.AgyV9.state.showOtherSubagents = false;
 ctx.window.AgyV9.state.showUnregSubagents = false;
 ctx.window.AgyV9.state.soloSubagent = "";
 const bundle1 = Object.assign({}, bundle3, { subagent_list: [mkSub("flash-surgeon", true, 60), mkSub("research", false, 20)] });
 ctx.window.AgyV9.Analytics.renderAnalytics(bundle1, () => {}, {});
-assert.ok(subBody.innerHTML.includes("Unregistered / Ad-hoc (1 role)"));
+assert.ok(subBody.innerHTML.includes("Other Roles (1)"));
 
 // (b) V9.Charts 0x0 deferral, ResizeObserver init when w>0, and syncChartsOnLayout stale width catch
 ctx.window.AgyV9.Charts.renderAllCharts(bundle3);

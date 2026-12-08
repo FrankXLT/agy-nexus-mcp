@@ -26,12 +26,12 @@
       "web_path": "/web/v9/dist/v9_gallery_tools.cc494492.min.js"
     },
     "v9_studio_css": {
-      "bytes": 398599,
+      "bytes": 417046,
       "ext": "css",
-      "filename": "v9_studio_css.f6886876.min.css",
-      "hash": "f6886876",
-      "rel_path": "v9/dist/v9_studio_css.f6886876.min.css",
-      "sha256": "f688687639e3926bf185f99ec3cde63e95c11518ab86881c6d2d1b6d1573ce10",
+      "filename": "v9_studio_css.79b12ce9.min.css",
+      "hash": "79b12ce9",
+      "rel_path": "v9/dist/v9_studio_css.79b12ce9.min.css",
+      "sha256": "79b12ce90ad76f5aa3b654f6899b555b8d8d8705d5cd4e0ecf249a9702906cb7",
       "sources": [
         "web/v9/v9_layers.css",
         "web/v9/vendor/quiet-ui-tokens.css",
@@ -39,6 +39,7 @@
         "web/v9/v9_palettes.css",
         "web/v9/v9_shell.css",
         "web/v9/v9_cockpit.css",
+        "web/v9/v9_profile_drawer.css",
         "web/v9/v9_rail.css",
         "web/v9/v9_analytics.css",
         "web/v9/v9_quota_cards.css",
@@ -55,16 +56,17 @@
         "web/v9/v9_notifications.css",
         "web/v9/v9_workspace_notes.css"
       ],
-      "web_path": "/web/v9/dist/v9_studio_css.f6886876.min.css"
+      "web_path": "/web/v9/dist/v9_studio_css.79b12ce9.min.css"
     },
     "v9_studio_js": {
-      "bytes": 1214912,
+      "bytes": 1315620,
       "ext": "js",
-      "filename": "v9_studio_js.6b129403.min.js",
-      "hash": "6b129403",
-      "rel_path": "v9/dist/v9_studio_js.6b129403.min.js",
-      "sha256": "6b12940355563948e09b0febc12ff91767aa66d4423b2250165d497b0e510929",
+      "filename": "v9_studio_js.20142f15.min.js",
+      "hash": "20142f15",
+      "rel_path": "v9/dist/v9_studio_js.20142f15.min.js",
+      "sha256": "20142f15e0e7cc3ca2ee8e7e1239a3fa310aced1f4c195191613edc45ef74df9",
       "sources": [
+        "web/v9/v9_ui_shared.js",
         "web/v9/v9_state.js",
         "web/v9/v9_analytics_state.js",
         "web/v9/v9_workspaces_state.js",
@@ -91,6 +93,7 @@
         "web/v9/v9_quota_cards.js",
         "web/v9/v9_launch_modal.js",
         "web/v9/v9_budget_limits.js",
+        "web/v9/v9_profile_drawer.js",
         "web/v9/v9_settings.js",
         "web/v9/v9_about_modal.js",
         "web/v9/v9_errors_drawer.js",
@@ -114,7 +117,7 @@
         "web/v9/v9_notifications.js",
         "web/v9/v9_app.js"
       ],
-      "web_path": "/web/v9/dist/v9_studio_js.6b129403.min.js"
+      "web_path": "/web/v9/dist/v9_studio_js.20142f15.min.js"
     },
     "v9_vendor": {
       "bytes": 1160500,

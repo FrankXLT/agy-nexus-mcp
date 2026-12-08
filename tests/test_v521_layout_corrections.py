@@ -17,7 +17,7 @@ if str(REPO_ROOT / "src") not in sys.path:
     sys.path.insert(0, str(REPO_ROOT / "src"))
 
 from agy_nexus import pool_cost_series, project_billing, web_routes  # noqa: E402
-from test_v520_cockpit_ui import PICTOGRAPH_RE, V9_DIR, WEB_DIR, _find_by_id, _node_text, _parse_html, _run_cockpit_vm, _walk_nodes  # noqa: E402
+from test_v520_cockpit_ui import PICTOGRAPH_RE, V9_DIR, WEB_DIR, _descendant_ids, _find_by_id, _node_text, _parse_html, _run_cockpit_vm, _walk_nodes  # noqa: E402
 from test_v521_visual_reclamation import RECLAMATION_VM_FILES  # noqa: E402
 
 LAYOUT_VM_FILES = [*RECLAMATION_VM_FILES, "v9_settings.js", "v9_quota_caret.js"]
@@ -63,13 +63,16 @@ def test_v521_modularity_asset_sync_and_dom_order() -> None:
     assert "Monthly API Pacer" not in panel_txt and "28d" not in panel_txt and "28-day" not in panel_txt
     assert not any("28d" in eid.lower() or "monthlypacer" in eid.lower() for eid in panel_ids)
 
-    # 6. Analytics top-to-bottom DOM order
+    # 6. Analytics top-to-bottom DOM order (#v9HealthDrawer moved to #v9ProfileDrawer -> #v9AboutHealthSection)
     order_ids = [
         "v9KpiGrid", "v9HeatSection", "v9ScopedPacerBar", "v9LiveQuotaCard",
-        "v9DailyStack", "v9WireCard", "v9ErrorsCard", "v9HealthDrawer", "v9CadenceCard", "v9EfficiencyCard",
+        "v9DailyStack", "v9WireCard", "v9ErrorsCard", "v9CadenceCard", "v9EfficiencyCard",
     ]
     positions = [v9_html.index(f'id="{eid}"') for eid in order_ids]
     assert positions == sorted(positions), f"Analytics DOM order mismatch: {list(zip(order_ids, positions))}"
+    assert "v9HealthDrawer" not in _descendant_ids(_find_by_id(tree, "v9AnalyticsView"))
+    assert "v9HealthDrawer" in _descendant_ids(_find_by_id(tree, "v9ProfileDrawer"))
+    assert "v9HealthDrawer" in _descendant_ids(_find_by_id(tree, "v9AboutHealthSection"))
 
     # 4. Zero Est $ in Analytics table headers
     for head_id in ("v9ModelTableHead", "v9SubagentTableHead"):
@@ -149,8 +152,8 @@ def test_v521_backend_daily_cost_by_project_and_attach_parity() -> None:
     project_billing.attach_project_billing(bundle, start_d=date(2026, 12, 6), end_d=date(2026, 12, 7), now_ep=now_ep)
     hb = bundle["home_billing"]
     dcp = hb["daily_cost_by_project"]
-    assert dcp["cadence"] == "daily" and len(dcp["series"]) == 6
-    assert dcp["other_series"] is not None and dcp["other_series"]["total_usd"] > 0
+    assert dcp["cadence"] == "daily" and dcp["top_n"] == 10 and len(dcp["series"]) == 8
+    assert dcp["other_series"] is None
     assert {r["project_id"] for r in hb["project_cost_rows"]} >= {s["project_id"] for s in dcp["series"]}
 
 
@@ -207,15 +210,20 @@ const hasBreakEvenDetails = Boolean(elems.v9BillingBody.querySelector(".v9-plan-
 const tierTbl = elems.v9BillingBody.querySelector('table[data-v9-table="billing_tiers"]');
 const tierIds = tierTbl ? tierTbl.querySelectorAll("tr[data-tier-id]").map((tr) => tr.getAttribute("data-tier-id")) : [];
 
-// 3. Tile 4 API Governance
+// 3. Tile 4 API Governance (clean KPI tile) & relocated #v9SettingsPriceBookBtn in #v9ProfileDrawer
+const drawer = seed("dialog", "v9ProfileDrawer");
+const settingsPriceBtn = seed("button", "v9SettingsPriceBookBtn", drawer);
+settingsPriceBtn.textContent = "Price Book & Model Diff";
+V9.ProfileDrawer.init({ skipSwitch: true });
 const tile4 = elems.v9BillingKpiGrid.querySelector('[data-billing-kpi="api_gov"]');
 const hasBurnTile = Boolean(elems.v9BillingKpiGrid.querySelector('[data-billing-kpi="burn"]'));
 const tile4Bars = tile4 ? tile4.querySelectorAll('[role="progressbar"]').map((el) => el.getAttribute("aria-label")) : [];
-const priceBtn = tile4 ? tile4.querySelector("#v9ApiPriceBookBtn") : null;
+const hasLegacyTile4PriceBtn = Boolean(tile4 && tile4.querySelector("#v9ApiPriceBookBtn"));
+const hasSettingsPriceBtn = Boolean(drawer.querySelector("#v9SettingsPriceBookBtn"));
 const hasEditBtn = Boolean(document.getElementById("v9ApiEditLimitsBtn") && elems.v9BillingKpiGrid.contains(document.getElementById("v9ApiEditLimitsBtn")));
-priceBtn?.click();
+settingsPriceBtn.click();
 
-// 4. Home Projects Plot-Over-Table + Top-6 expand/collapse + swatch parity + zero inline repo tags
+// 4. Home Projects Plot-Over-Table + Top-10 inline Other Projects rollup + swatch parity + zero inline repo tags
 const projCard = elems.v9HomeProjectsCard || document.getElementById("v9HomeProjectsCard");
 const projChartEl = projCard.querySelector("#v9ProjectCostOverTimeChart");
 const projScrollEl = projCard.querySelector(".v9-bill-table-scroll");
@@ -225,17 +233,18 @@ const rowsBeforeExpand = projCard.querySelectorAll("tr[data-bill-pid]").map((tr)
   pid: tr.getAttribute("data-bill-pid"),
   dot: ((/background:\s*([^;"']+)/i.exec(tr.querySelector(".v9-swatch-dot")?.getAttribute("style") || "") || [])[1] || "").trim(),
 }));
-const expBtnBefore = projCard.querySelector("#v9ProjectsExpandBtn");
+const hasDetachedExpandBtn = Boolean(projCard.querySelector("#v9ProjectsExpandBtn"));
+const expBtnBefore = projCard.querySelector(".v9-proj-rollup-btn");
 const expBtnInfoBefore = { text: expBtnBefore?.textContent || "", expanded: expBtnBefore?.getAttribute("aria-expanded") };
 const hasInlineRepoTags = Boolean(projCard.querySelector(".v9-bill-provider-pill, .v9-repo-tag-quiet, [data-repo-provider]"));
 const projOpt = V9.BillingProjectChart.buildProjectCostOption(homeB, null, { widthPx: 900 });
 const projChartBorderOk = (projOpt?.series || []).every((s) => s.itemStyle.borderWidth === 0 && s.itemStyle.borderColor === "transparent");
-const projColorMap = V9.BillingProjectChart.resolveProjectColorMap(homeB, null, 6);
+const projColorMap = V9.BillingProjectChart.resolveProjectColorMap(homeB, null, 10);
 
 expBtnBefore?.click();
 const projCardExpanded = document.getElementById("v9HomeProjectsCard");
 const rowsAfterExpand = projCardExpanded.querySelectorAll("tr[data-bill-pid]").length;
-const expBtnAfter = projCardExpanded.querySelector("#v9ProjectsExpandBtn");
+const expBtnAfter = projCardExpanded.querySelector(".v9-proj-rollup-btn");
 const expBtnInfoAfter = { text: expBtnAfter?.textContent || "", expanded: expBtnAfter?.getAttribute("aria-expanded") };
 expBtnAfter?.click();
 const rowsAfterCollapse = document.getElementById("v9HomeProjectsCard").querySelectorAll("tr[data-bill-pid]").length;
@@ -251,19 +260,19 @@ const scopedHasHomeCard = Boolean(elems.v9ClientBillingHost.querySelector("#v9Ho
 console.log(JSON.stringify({
   hasModeGroupHome, hasSetCostMode, dailyTitleHome, homeChartBorderOk, homeChartColors,
   modelThs, modelBodyRows, poolOrderOk, hasBreakEvenDetails, tierIds,
-  hasTile4: Boolean(tile4), hasBurnTile, tile4Bars, hasPriceBtn: Boolean(priceBtn), hasEditBtn, diffCalls,
+  hasTile4: Boolean(tile4), hasBurnTile, tile4Bars, hasLegacyTile4PriceBtn, hasSettingsPriceBtn, hasEditBtn, diffCalls,
   projOrderOk: projChildIdxChart >= 0 && projChildIdxChart < projChildIdxTable,
-  rowsBeforeExpand, expBtnInfoBefore, hasInlineRepoTags, projChartBorderOk, projColorMap,
+  rowsBeforeExpand, hasDetachedExpandBtn, expBtnInfoBefore, hasInlineRepoTags, projChartBorderOk, projColorMap,
   rowsAfterExpand, expBtnInfoAfter, rowsAfterCollapse,
   scopedModelRows, scopedHasHomeCard,
 }));
 """
-    res = _run_cockpit_vm(tmp_path, "v521_layout_billing.cjs", probe, extra_files=LAYOUT_VM_FILES)
+    res = _run_cockpit_vm(tmp_path, "v521_layout_billing.cjs", probe, extra_files=[*LAYOUT_VM_FILES, "v9_profile_drawer.js"])
     assert not res["hasModeGroupHome"] and not res["hasSetCostMode"]
     assert res["dailyTitleHome"] == "Daily Cost by Model" and res["homeChartBorderOk"] and res["poolOrderOk"]
-    assert len(res["modelThs"]) == 6 and "Model" in res["modelThs"][0] and "Cost Share" in res["modelThs"][1]
-    assert res["modelThs"][2:] == ["Calls", "Tokens", "Rate", "Cost"]
-    assert len(res["modelBodyRows"]) >= 1 and all(r["dotBg"] and r["hasBar"] and r["cellsCount"] == 6 for r in res["modelBodyRows"])
+    assert len(res["modelThs"]) == 7 and "Model" in res["modelThs"][0] and "Cost Share" in res["modelThs"][1]
+    assert res["modelThs"][2:] == ["Input", "Output", "Market Rate", "Cost", "Market Value"]
+    assert len(res["modelBodyRows"]) >= 1 and all(r["dotBg"] and r["hasBar"] and r["cellsCount"] == 7 for r in res["modelBodyRows"])
     for r in res["modelBodyRows"]:
         if r["name"] in res["homeChartColors"]:
             assert r["dotBg"] == res["homeChartColors"][r["name"]]
@@ -271,14 +280,14 @@ console.log(JSON.stringify({
     assert not res["hasBreakEvenDetails"]
     assert res["tierIds"] == ["google_ai_ultra_20x", "google_ai_ultra_5x", "google_ai_pro", "google_ai_plus"]
 
-    assert res["hasTile4"] and not res["hasBurnTile"] and res["tile4Bars"] == ["5h API spend", "7d API spend"]
-    assert res["hasPriceBtn"] and not res["hasEditBtn"] and res["diffCalls"] == 1
+    assert res["hasTile4"] and not res["hasBurnTile"] and res["tile4Bars"] == []
+    assert not res["hasLegacyTile4PriceBtn"] and res["hasSettingsPriceBtn"] and not res["hasEditBtn"] and res["diffCalls"] == 1
 
     assert res["projOrderOk"] and not res["hasInlineRepoTags"] and res["projChartBorderOk"]
-    assert len(res["rowsBeforeExpand"]) == 6
-    assert res["expBtnInfoBefore"]["expanded"] == "false" and res["expBtnInfoBefore"]["text"].startswith("Show all ")
-    assert res["rowsAfterExpand"] > 6 and res["expBtnInfoAfter"] == {"text": "Collapse to top 6", "expanded": "true"}
-    assert res["rowsAfterCollapse"] == 6
+    assert not res["hasDetachedExpandBtn"] and len(res["rowsBeforeExpand"]) == 10
+    assert res["expBtnInfoBefore"]["expanded"] == "false" and "Other Projects (" in res["expBtnInfoBefore"]["text"]
+    assert res["rowsAfterExpand"] > 10 and res["expBtnInfoAfter"]["expanded"] == "true" and "Other Projects (" in res["expBtnInfoAfter"]["text"]
+    assert res["rowsAfterCollapse"] == 10
     for row in res["rowsBeforeExpand"]:
         if row["pid"] in res["projColorMap"]:
             assert row["dot"] == res["projColorMap"][row["pid"]]

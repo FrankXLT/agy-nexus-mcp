@@ -272,9 +272,11 @@ def test_v520_cockpit_dom_hierarchy_contracts() -> None:
     assert "block-size: 46px" in cockpit_css and "block-size: 38px" in cockpit_css
 
     topbar_ids = _descendant_ids(_find_by_id(tree, "v9Topbar"))
-    assert {"v9ProjectPickerBtn", "v9ClearProjectBtn", "v9PoolJumpBtn", "v9LaunchCardBtn", "v9NoticeBtn", "v9AboutBtn", "v9SettingsBtn", "v9LockBtn"} <= topbar_ids
-    for forbidden_id in ("v9HomeScopeBtn", "v9CrumbSep", "v9PeriodPickerBtn", "v9MetricGroup", "v9AnalyticsSessionSelect", "v9DocsSessionSelect"):
+    assert {"v9ProjectPickerBtn", "v9ClearProjectBtn", "v9PoolJumpBtn", "v9LaunchCardBtn", "v9NoticeBtn", "v9ProfileBtn"} <= topbar_ids
+    for forbidden_id in ("v9HomeScopeBtn", "v9CrumbSep", "v9PeriodPickerBtn", "v9MetricGroup", "v9AnalyticsSessionSelect", "v9DocsSessionSelect", "v9AboutBtn", "v9SettingsBtn", "v9LockBtn"):
         assert forbidden_id not in topbar_ids
+    profile_drawer_ids = _descendant_ids(_find_by_id(tree, "v9ProfileDrawer"))
+    assert {"v9SettingsTablist", "v9SettingsPanelAppearance", "v9SettingsPanelSecurity", "v9SettingsPanelNotifications", "v9SettingsPanelBudget", "v9SettingsPriceBookBtn", "v9AboutHealthSection", "v9HealthDrawer", "v9HealthBody", "v9HealthSummary", "v9HealthDrawerTitle", "v9LockBtn", "v9DrawerNewsfeedSlot", "v9DrawerIssueSlot"} <= profile_drawer_ids
 
     row2 = _find_by_id(tree, "v9Row2Bar")
     tab_nodes = [n for n in _walk_nodes(_find_by_id(row2, "v9CockpitTabs")) if "data-cockpit-tab" in n["attrs"]]
@@ -285,7 +287,8 @@ def test_v520_cockpit_dom_hierarchy_contracts() -> None:
     assert [n["attrs"].get("data-cockpit-tab") for n in _walk_nodes(_find_by_id(tree, "v9MobileBottomNav")) if "data-cockpit-tab" in n["attrs"]] == ["analytics", "billing", "handoffs", "relays", "docs"]
 
     analytics_view = _find_by_id(tree, "v9AnalyticsView")
-    assert {"v9LiveQuotaCard", "v9ScopedPacerBar", "v9WireCard", "v9ErrorsCard", "v9HealthDrawer"} <= _descendant_ids(analytics_view)
+    assert {"v9LiveQuotaCard", "v9ScopedPacerBar", "v9WireCard", "v9ErrorsCard"} <= _descendant_ids(analytics_view)
+    assert "v9HealthDrawer" not in _descendant_ids(analytics_view)
     assert "v9AnalyticsSessionSelect" in _descendant_ids(_find_by_id(analytics_view, "v9ProjSessionCtrl"))
     model_ths = [n for n in _walk_nodes(_find_by_id(analytics_view, "v9ModelTableHead")) if n["tag"] == "th"]
     assert len(model_ths) == 4 and [n["attrs"].get("data-col") for n in model_ths] == ["model", "share", "calls", "tokens"]
@@ -433,7 +436,7 @@ def test_v520_handoffs_view_history_filter_and_copy_prompt(tmp_path: Path) -> No
 
 
 def test_v520_wave2_billing_client_and_analytics_split(tmp_path: Path) -> None:
-    """Verify Home & Scoped BillingClient 4-KPIs, row click scoping, Copy Client Summary, and Analytics KPI Card 3 split."""
+    """Verify Home & Scoped BillingClient KPIs, row click scoping, and Analytics KPI Card 3 split."""
     body = r"""
 (async () => {
   V9.CockpitNav.bindEvents({}); V9.CockpitNav.selectView("billing"); V9.Analytics.renderKpiCards(V9.state.bundle);
@@ -445,6 +448,7 @@ def test_v520_wave2_billing_client_and_analytics_split(tmp_path: Path) -> None:
   const tile4Gov = {
     hasApiGov: Boolean(govCard),
     hasBurnKey: Boolean(elems.v9BillingKpiGrid.querySelector('[data-billing-kpi="burn"]')),
+    hasGovBars: Boolean(govCard && govCard.querySelector(".v9-api-gov-bars")),
     bars: govCard ? govCard.querySelectorAll('[role="progressbar"]').map((b) => b.getAttribute("aria-label")) : [],
     hasPriceBtn: Boolean(govCard && govCard.querySelector("#v9ApiPriceBookBtn")),
     hasEditBtn: Boolean(elems.v9BillingKpiGrid.querySelector("#v9ApiEditLimitsBtn")),
@@ -457,22 +461,22 @@ def test_v520_wave2_billing_client_and_analytics_split(tmp_path: Path) -> None:
   V9.BillingClient.render(scopedBundle);
   const scopedBillKpis = elems.v9BillingKpiGrid.textContent, scopedHostTxt = elems.v9ClientBillingHost.textContent;
   const scopedSecHidden = Boolean(elems.v9BillingSecondaryPair.hidden || elems.v9BillingSecondaryPair.classList.contains("hidden"));
-  elems.v9CopyClientSummaryBtn.click();
-  await new Promise((r) => setTimeout(r, 0));
-  console.log(JSON.stringify({ homeAnalyticsKpi, homeCard3, scopedAnalyticsKpi, scopedCard3, homeBillKpis, tile4Gov, homeSecHidden, scopeCalls, afterClickView: V9.state.cockpitView, afterClickPid: V9.state.soloProject, scopedBillKpis, scopedHostTxt, scopedSecHidden, clipWrites, toast: elems.v9Toast.textContent }));
+  const hasCopySummaryBtn = Boolean(elems.v9CopyClientSummaryBtn || elems.v9ClientBillingHost.querySelector("#v9CopyClientSummaryBtn"));
+  console.log(JSON.stringify({ homeAnalyticsKpi, homeCard3, scopedAnalyticsKpi, scopedCard3, homeBillKpis, tile4Gov, homeSecHidden, scopeCalls, afterClickView: V9.state.cockpitView, afterClickPid: V9.state.soloProject, scopedBillKpis, scopedHostTxt, scopedSecHidden, hasCopySummaryBtn }));
 })();
 """
     out = _run_cockpit_vm(tmp_path, "v520_wave2_billing_client.cjs", body, extra_files=WAVE2_VM_FILES)
-    for lbl in ("API Retail Equivalent", "Your Actual Spend", "Net Savings vs API", "API Governance"):
+    for lbl in ("Market Value", "Actual Spend", "Net Savings", "Metered API"):
         assert lbl in out["homeBillKpis"]
     assert "Metered API Burn" not in out["homeBillKpis"]
-    assert out["tile4Gov"] == {"hasApiGov": True, "hasBurnKey": False, "bars": ["5h API spend", "7d API spend"], "hasPriceBtn": True, "hasEditBtn": False}
+    assert out["tile4Gov"] == {"hasApiGov": True, "hasBurnKey": False, "hasGovBars": False, "bars": [], "hasPriceBtn": False, "hasEditBtn": False}
     assert not out["homeSecHidden"] and len(out["scopeCalls"]) == 1 and out["afterClickView"] == "billing" and out["afterClickPid"] == out["scopeCalls"][0]["pid"]
     assert out["scopedSecHidden"]
-    for lbl in ("Project API Retail Value", "True Allocated Project Cost", "Prompt Cache Savings", "Project Unit Economics"):
-        assert lbl in out["scopedBillKpis"]
-    assert "Session & Wave Cost Ledger" in out["scopedHostTxt"] and "Project Model Rate Card Breakdown" in out["scopedHostTxt"]
-    assert len(out["clipWrites"]) == 1 and "# Client Billing Summary" in out["clipWrites"][0] and out["toast"] == "Copied client billing summary"
+    assert "Project Market Value" in out["scopedBillKpis"]
+    for forbidden_lbl in ("Project Unit Economics", "True Allocated Project Cost", "Prompt Cache Savings", "Project API Retail Value"):
+        assert forbidden_lbl not in out["scopedBillKpis"]
+    assert "Session & Wave Cost Ledger" in out["scopedHostTxt"] and "Project Model Rate Card Breakdown" not in out["scopedHostTxt"]
+    assert not out["hasCopySummaryBtn"]
     assert "Live Pool Headroom" in out["homeCard3"] and "API Retail" not in out["homeAnalyticsKpi"]
     assert "Session & Context Health" in out["scopedCard3"] and "API Retail" not in out["scopedAnalyticsKpi"]
 

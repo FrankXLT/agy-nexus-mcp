@@ -10,14 +10,17 @@ request, and returns a compact structured verdict under 4 KB. Without GEMINI_API
 from __future__ import annotations
 
 import concurrent.futures
+import contextlib
 import http.client
 import json
 import os
+from pathlib import Path
 import re
 from typing import Any
 import urllib.error
 import urllib.request
 
+from agy_nexus import config as cfg
 from agy_nexus import gemini_budget as gb
 from agy_nexus.config import _compact_json
 from agy_nexus.error_telemetry import classify_error_category, record_error_event
@@ -132,10 +135,15 @@ def _post_generate(model_id: str, prompt: str) -> dict[str, Any]:
             "thinkingConfig": {"thinkingLevel": THINKING_LEVELS["carbon" if "carbon" in model_id else "hydrogen"]},
         },
     }
+    from agy_nexus.gemini_key import read_gemini_api_key
+
+    api_key = read_gemini_api_key()
+    if not api_key:
+        raise RuntimeError("GEMINI_API_KEY not configured.")
     req = urllib.request.Request(
         f"{API_HOST}/v1beta/models/{model_id}:generateContent",
         data=json.dumps(payload).encode("utf-8"),
-        headers={"content-type": "application/json", "x-goog-api-key": os.environ["GEMINI_API_KEY"].strip()},
+        headers={"content-type": "application/json", "x-goog-api-key": api_key},
         method="POST",
     )
     with urllib.request.urlopen(req, timeout=REQUEST_TIMEOUT_S) as resp:  # noqa: S310 (fixed https host)
@@ -217,7 +225,94 @@ def _merge_verdicts(primary: dict[str, Any], secondary: dict[str, Any]) -> dict[
     return {"verdict": verdict, "summary": summary, "findings": findings}
 
 
-def _run_model_pass(model_key: str, model_id: str, prompt: str, err_bg: Any) -> tuple[bool, dict[str, Any]]:
+def _worktree_repo_name(ws_path: Path) -> str:
+    """Extract repository/folder name from a workspace or git worktree path."""
+    raw = str(ws_path or "").strip().rstrip("/")
+    if not raw:
+        return ""
+    try:
+        res = Path(raw).resolve()
+    except OSError:
+        res = Path(raw)
+    wt_root = cfg.AGY_DATA_DIR / "worktrees"
+    with contextlib.suppress(OSError, ValueError):
+        wt_res = wt_root.resolve()
+        if res.is_relative_to(wt_res) and (rel_parts := res.relative_to(wt_res).parts):
+            return rel_parts[0]
+    git_file = ws_path / ".git"
+    if git_file.is_file():
+        with contextlib.suppress(OSError):
+            head = git_file.read_text(encoding="utf-8", errors="replace").strip()
+            if head.startswith("gitdir:"):
+                gitdir = Path(head.split(":", 1)[1].strip())
+                if not gitdir.is_absolute():
+                    gitdir = (git_file.parent / gitdir).resolve()
+                parts = gitdir.parts
+                if ".git" in parts and "worktrees" in parts and (gi := parts.index(".git")) > 0:
+                    return parts[gi - 1]
+    if ".worktrees" in res.parts and (wi := res.parts.index(".worktrees")) > 0:
+        return res.parts[wi - 1]
+    from agy_nexus.telemetry_scanner import normalize_workspace_name
+
+    norm = normalize_workspace_name(raw)
+    return "" if norm == "unassigned" else norm
+
+
+def _resolve_project_id(ws_root: Path | str | None) -> str:
+    """Best-effort canonical project_id resolution from workspace path, worktree parent, or projects/*.json."""
+    if not ws_root:
+        return ""
+    ws_path = Path(ws_root)
+    if not (ws_str := str(ws_path).rstrip("/")):
+        return ""
+    try:
+        ws_res = ws_path.resolve()
+        ws_res_str = str(ws_res).rstrip("/")
+    except OSError:
+        ws_res, ws_res_str = ws_path, ws_str
+
+    repo_name = _worktree_repo_name(ws_path)
+    try:
+        from agy_nexus.stats_series import load_projects_meta
+        from agy_nexus.telemetry_scanner import normalize_workspace_name
+
+        projects_map = load_projects_meta(cfg.AGY_CONFIG_DIR)
+    except Exception:
+        projects_map = {}
+
+    if projects_map:
+        for pid, info in projects_map.items():
+            for raw_p in info.get("workspace_paths") or []:
+                if not (p_str := str(raw_p).rstrip("/")):
+                    continue
+                if ws_str == p_str or ws_res_str == p_str:
+                    return pid
+                with contextlib.suppress(OSError, ValueError):
+                    p_res = Path(p_str).resolve()
+                    if ws_res == p_res or ws_res.is_relative_to(p_res):
+                        return pid
+        if repo_name:
+            for pid, info in projects_map.items():
+                for raw_p in info.get("workspace_paths") or []:
+                    if (p_str := str(raw_p).rstrip("/")) and (
+                        Path(p_str).name == repo_name or normalize_workspace_name(p_str) == repo_name
+                    ):
+                        return pid
+            for pid, info in projects_map.items():
+                if str(info.get("name") or "").strip().lower() == repo_name.lower():
+                    return pid
+
+    return f"ws:{repo_name}" if repo_name else (f"ws:{ws_path.name}" if ws_path.name else "")
+
+
+def _run_model_pass(
+    model_key: str,
+    model_id: str,
+    prompt: str,
+    err_bg: Any,
+    project_id: str = "",
+    workspace: str = "",
+) -> tuple[bool, dict[str, Any]]:
     """Run one gated generateContent pass, releasing the hold cleanly on any failure."""
     gate = gb.acquire_start_gate()
     if not gate.get("ok"):
@@ -230,7 +325,13 @@ def _run_model_pass(model_key: str, model_id: str, prompt: str, err_bg: Any) -> 
         resp = _post_generate(model_id, prompt)
         if not isinstance(resp, dict):
             raise ValueError("Invalid non-object generateContent response.")
-        micros = gb.settle_spend(hold_id, model_key=model_key, usage=_usage_from_response(resp))
+        micros = gb.settle_spend(
+            hold_id,
+            model_key=model_key,
+            usage=_usage_from_response(resp),
+            project_id=project_id,
+            workspace=workspace,
+        )
         settled = True
         return True, {"micros": micros, "verdict": parse_verdict(resp)}
     except Exception as exc:
@@ -285,6 +386,7 @@ def run_cloud_review(workspace: str = "", base_ref: str = "", release_closeout: 
     paths = [t["path"] for t in touched]
     security_touched = any(_SECURITY_PATH_RE.search(p) for p in paths)
     prompt, truncated = build_review_prompt(kept_diff, touched, omitted_summaries=omitted)
+    ws_str, project_id = str(ws_root), _resolve_project_id(ws_root)
     base_out: dict[str, Any] = {
         "ok": True, "status": "REVIEWED", "prompt_truncated": truncated,
         "files": len(touched), "omitted_files": len(omitted),
@@ -292,7 +394,7 @@ def run_cloud_review(workspace: str = "", base_ref: str = "", release_closeout: 
 
     if not security_touched:
         model_key, model_id = select_review_model(paths, release_closeout)
-        ok, res = _run_model_pass(model_key, model_id, prompt, err_bg)
+        ok, res = _run_model_pass(model_key, model_id, prompt, err_bg, project_id=project_id, workspace=ws_str)
         if not ok:
             return _compact_json(res)
         return _shrink_to_wire({
@@ -301,8 +403,8 @@ def run_cloud_review(workspace: str = "", base_ref: str = "", release_closeout: 
         })
 
     with concurrent.futures.ThreadPoolExecutor(max_workers=2) as pool:
-        fut_c = pool.submit(_run_model_pass, "carbon", _resolve_model_id("carbon"), prompt, err_bg)
-        fut_h = pool.submit(_run_model_pass, "hydrogen", _resolve_model_id("hydrogen"), prompt, err_bg)
+        fut_c = pool.submit(_run_model_pass, "carbon", _resolve_model_id("carbon"), prompt, err_bg, project_id=project_id, workspace=ws_str)
+        fut_h = pool.submit(_run_model_pass, "hydrogen", _resolve_model_id("hydrogen"), prompt, err_bg, project_id=project_id, workspace=ws_str)
         ok_c, res_c = fut_c.result()
         ok_h, res_h = fut_h.result()
     if ok_c and ok_h:

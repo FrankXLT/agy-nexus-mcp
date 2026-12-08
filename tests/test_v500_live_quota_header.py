@@ -235,8 +235,9 @@ def test_v500_live_quota_css_budgets_and_syntax() -> None:
 
     for required in (
         ".v9-lq-head", ".v9-lq-head-left", ".v9-lq-head-right", ".v9-pacer-legend",
-        ".v9-line-key", "@container (min-width: 520px)", "@container (max-width: 519px)",
-        "@media (min-width: 720px)", "@media (max-width: 719px)", "@media (max-width: 559px)",
+        ".v9-line-key", "min-block-size: 154px", "block-size: 162px",
+        "@container (min-width: 520px)", "@container (max-width: 519px)",
+        "@media (min-width: 640px)", "@media (max-width: 639px)", "@media (max-width: 559px)",
         "prefers-reduced-motion: reduce", "forced-colors: active",
     ):
         assert required in css_txt

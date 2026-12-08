@@ -356,7 +356,7 @@ const ctx = {
 ctx.window = ctx;
 ctx.window.AgyV9 = {};
 ctx.window.innerWidth = 390;
-for (const f of ["web/v9/v9_state.js", "web/v9/v9_table_sort.js", "web/v9/v9_spark_bars.js", "web/v9/v9_caliper_bars.js", "web/v9/v9_billing.js", "web/v9/v9_workload_tables.js", "web/v9/v9_analytics.js", "web/v9/v9_project_view.js"]) {
+for (const f of ["web/v9/v9_ui_shared.js", "web/v9/v9_state.js", "web/v9/v9_table_sort.js", "web/v9/v9_spark_bars.js", "web/v9/v9_caliper_bars.js", "web/v9/v9_billing.js", "web/v9/v9_workload_tables.js", "web/v9/v9_analytics.js", "web/v9/v9_project_view.js"]) {
   vm.runInNewContext(fs.readFileSync(f, "utf-8"), ctx);
 }
 const V9 = ctx.AgyV9;
@@ -392,10 +392,10 @@ const bundle = {
 for (const metric of ["steps", "tokens", "cost"]) {
   V9.state.metric = metric;
   V9.Analytics.renderAnalytics(bundle, {}, () => {});
-  assert.ok(byId.get("v9ModelTableLegend").innerHTML.includes("MTD share") && byId.get("v9ModelTableLegend").innerHTML.includes("Tap row to solo"));
-  assert.ok(byId.get("v9SubagentTableLegend").innerHTML.includes("Min–Max / run") && byId.get("v9SubagentTableLegend").innerHTML.includes("&gt;120"));
+  assert.ok(byId.get("v9ModelTableLegend").innerHTML.includes("v9-table-footer-legend") && byId.get("v9ModelTableLegend").innerHTML.includes("MTD Share %") && byId.get("v9ModelTableLegend").innerHTML.includes("Tap row to solo"));
+  assert.ok(byId.get("v9SubagentTableLegend").innerHTML.includes("v9-table-footer-legend") && byId.get("v9SubagentTableLegend").innerHTML.includes("5h share") && byId.get("v9SubagentTableLegend").innerHTML.includes("Avg / run per dispatch"));
   assert.ok(byId.get("v9SubagentTableBody").innerHTML.includes("avg") && byId.get("v9SubagentTableBody").innerHTML.includes("max"));
-  assert.ok(byId.get("v9ProjTableWrap").innerHTML.includes("5h share") && byId.get("v9ProjTableWrap").innerHTML.includes("G/P split prefers 5h"));
+  assert.ok(byId.get("v9ProjTableWrap").innerHTML.includes("v9-table-footer-legend") && byId.get("v9ProjTableWrap").innerHTML.includes("5h share") && byId.get("v9ProjTableWrap").innerHTML.includes("Click project to inspect"));
   V9.ProjectView.renderProjectSessionsCard(Object.assign({}, bundle, { project_scope: { project_id: "p1" }, project_sessions_series: { dates: ["2026-11-23T10"], step_hours: 1, sessions: [sessRow] } }), {});
   const sHtml = byId.get("v9ProjTableWrap").innerHTML;
   if (metric === "steps") assert.ok(sHtml.includes("320 clean seam") && sHtml.includes("700 rollover limit"));

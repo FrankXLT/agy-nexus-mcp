@@ -20,10 +20,11 @@ from agy_nexus.model_pricing import build_billing_comparison, build_calibrator_a
 from agy_nexus.pool_cost_series import build_daily_cost_by_pool, build_three_pool_split_summary, compute_project_three_pool_splits
 from agy_nexus.project_billing import attach_project_billing
 from agy_nexus.project_stats import build_fleet_project_index, build_project_scope_payload, build_project_sessions_series, compact_project_hierarchy_sessions, filter_project_conversations, resolve_target_project_id, sync_project_pool_and_scope
+from agy_nexus.billing_reconcile import filter_direct_api_summary_for_project, get_window_direct_api_summary, strip_direct_api_usage
 from agy_nexus.catalog_report import build_unmapped_issue_url, finalize_unmapped_models
 from agy_nexus.catalog_sync import get_catalog_sync_status
 from agy_nexus.retirement import is_session_retired
-from agy_nexus.stats_aggregator import fold_live_conversations, fold_orphaned_and_archived, init_agg_state, load_agent_role_specs, load_agent_target_map, load_db_conversations
+from agy_nexus.stats_aggregator import fold_direct_api_tokens, fold_live_conversations, fold_orphaned_and_archived, init_agg_state, load_agent_role_specs, load_agent_target_map, load_db_conversations
 from agy_nexus.stats_metrics import build_model_comparison_rows, build_subagent_list_rows, compute_pool_window_burn, compute_trailing_24h_slots
 from agy_nexus.stats_budget_views import attach_budget_and_advisor_views, build_rework_summary, record_and_attach_pacer_summary, resolve_api_metered_usd
 from agy_nexus.stats_recent import enrich_bundle_with_recent_windows
@@ -112,7 +113,12 @@ def _resolve_window_bounds(period: str, timeframe: str, horizon_mode: str, offse
 def _build_heatmap_and_tables(
     agg: dict[str, Any], *, start_d: date, end_d: date, today: date, now_hour: int, hm: str, quota_info: dict[str, Any],
     parent_model_map: dict[str, str], main_mk: str, main_switch_date: str, agent_target_map: dict[str, str], bg_dir: Path, agent_role_specs: dict[str, dict[str, Any]] | None = None,
+    target_proj_meta: dict[str, Any] | None = None,
 ) -> dict[str, Any]:
+    s_iso, e_iso = start_d.strftime("%Y-%m-%d"), end_d.strftime("%Y-%m-%d")
+    api_sum = get_window_direct_api_summary(bg_dir, start_d, end_d)
+    if target_proj_meta is not None: api_sum = filter_direct_api_summary_for_project(api_sum, target_proj_meta)
+    fold_direct_api_tokens(agg, api_sum, s_iso=s_iso, e_iso=e_iso)
     cur, win_st, win_tl, win_tk, win_cs, act_days, peak = start_d, 0, 0, 0, 0, 0, {"date": "", "steps": 0}
     while cur <= end_d:
         ds = cur.strftime("%Y-%m-%d")
@@ -124,7 +130,7 @@ def _build_heatmap_and_tables(
     h_cal_s, h_cal_e = (date(end_d.year, 1, 1), date(end_d.year, 12, 31)) if hm == "to_date" else (min(start_d, end_d - timedelta(days=363)), end_d)
     h_cur, h_end = h_cal_s - timedelta(days=h_cal_s.weekday()), h_cal_e + timedelta(days=(6 - h_cal_e.weekday()))
     s_strip_iso, e_strip_iso = h_cur.strftime("%Y-%m-%d"), min(h_end, today).strftime("%Y-%m-%d")
-    s_win_iso, e_win_iso = start_d.strftime("%Y-%m-%d"), min(end_d, today).strftime("%Y-%m-%d")
+    s_win_iso, e_win_iso = s_iso, min(end_d, today).strftime("%Y-%m-%d")
     in_win_nz = sorted(v for ds, v in agg["daily_steps"].items() if v > 0 and s_win_iso <= ds <= e_win_iso)
     strip_nz = sorted(v for ds, v in agg["daily_steps"].items() if v > 0 and s_strip_iso <= ds <= e_strip_iso)
     nz = in_win_nz if len(in_win_nz) >= 4 else (strip_nz or sorted(v for v in agg["daily_steps"].values() if v > 0))
@@ -143,11 +149,10 @@ def _build_heatmap_and_tables(
         tk, st_w, cm_w = int(w.get("tokens", 0)), int(w.get("steps", 0)), int(w.get("cost_usd_micros", 0))
         w.update({"tok_per_day": round(tk / act_d), "tok_per_week": round(tk / act_w), "share_pct": round((st_w / ws_sum) * 100.0, 1), "est_cost_usd": round(cm_w / 1_000_000.0, 2)})
     has_l24, l24_slots = compute_trailing_24h_slots(start_d, end_d, today, now_hour)
-    e_iso = end_d.strftime("%Y-%m-%d")
     subagent_list = build_subagent_list_rows(agg, act_d, act_w, l24_slots, has_l24, resolve_model_fn=resolve_subagent_model, short_labels=MODEL_SHORT_LABELS, e_iso=e_iso, parent_model_map=parent_model_map, main_mk=main_mk, main_switch_date=main_switch_date, agent_target_map=agent_target_map, agent_role_specs=agent_role_specs)
     model_comp = build_model_comparison_rows(agg, quota_info, e_iso, l24_slots, has_l24, canonical_keys=get_canonical_model_keys(), specs=get_model_specs_map(), short_labels=MODEL_SHORT_LABELS, resolve_rate_epoch_fn=resolve_rate_epoch, bg_dir=bg_dir, model_tok_splits=agg.get("model_tok_splits"), model_cache_savings=agg.get("model_cache_savings"), end_d_iso=e_iso)
     _attach_post_sunset_calls(model_comp, agg)
-    return {"win_steps_sum": win_st, "win_tools_sum": win_tl, "win_tokens_sum": win_tk, "win_cost_sum": win_cs, "active_days": act_days, "act_d": act_d, "act_w": act_w, "peak": peak, "has_last_24h": has_l24, "l24_slots": l24_slots, "heatmap_series": heatmap_series, "all_ws_list": all_ws_list, "subagent_list": subagent_list, "model_comp": model_comp}
+    return {"win_steps_sum": win_st, "win_tools_sum": win_tl, "win_tokens_sum": win_tk, "win_cost_sum": win_cs, "active_days": act_days, "act_d": act_d, "act_w": act_w, "peak": peak, "has_last_24h": has_l24, "l24_slots": l24_slots, "heatmap_series": heatmap_series, "all_ws_list": all_ws_list, "subagent_list": subagent_list, "model_comp": model_comp, "direct_api_summary": api_sum}
 
 
 def _attach_pool_burn_and_shares(
@@ -282,48 +287,29 @@ def build_nexus_stats_bundle(
 
     agg = init_agg_state()
     fold_live_conversations(agg, conv_cache, db_convs, s_iso=s_iso, e_iso=e_iso, parent_model_map=parent_model_map, main_mk=main_mk, main_switch_date=main_switch_date, agent_target_map=agent_target_map, bg_dir=bg_dir)
-    archived_convs = fold_orphaned_and_archived(
-        agg, db_convs, conv_cache, ledger, full_live_cids, s_iso=s_iso, e_iso=e_iso, target_pid=target_pid,
-        parent_model_map=parent_model_map, main_mk=main_mk, main_switch_date=main_switch_date, agent_target_map=agent_target_map, bg_dir=bg_dir,
-    )
+    archived_convs = fold_orphaned_and_archived(agg, db_convs, conv_cache, ledger, full_live_cids, s_iso=s_iso, e_iso=e_iso, target_pid=target_pid, parent_model_map=parent_model_map, main_mk=main_mk, main_switch_date=main_switch_date, agent_target_map=agent_target_map, bg_dir=bg_dir, projects_map=projects_map)
     _populate_daily_models(agg, conv_cache, db_convs, ledger, full_live_cids, s_iso=s_iso, e_iso=e_iso, target_pid=target_pid)
-    tbl = _build_heatmap_and_tables(
-        agg, start_d=start_d, end_d=end_d, today=today, now_hour=now_loc.hour, hm=hm, quota_info=quota_info,
-        parent_model_map=parent_model_map, main_mk=main_mk, main_switch_date=main_switch_date, agent_target_map=agent_target_map, bg_dir=bg_dir, agent_role_specs=agent_role_specs,
-    )
+    target_proj_meta = ((fleet_idx.get("proj_meta") or {}).get(target_pid) or {"project_id": target_pid}) if target_pid and fleet_idx is not None else None
+    tbl = _build_heatmap_and_tables(agg, start_d=start_d, end_d=end_d, today=today, now_hour=now_loc.hour, hm=hm, quota_info=quota_info, parent_model_map=parent_model_map, main_mk=main_mk, main_switch_date=main_switch_date, agent_target_map=agent_target_map, bg_dir=bg_dir, agent_role_specs=agent_role_specs, target_proj_meta=target_proj_meta)
     _attach_pool_burn_and_shares(quota_info, full_conv_cache, full_db_convs, tbl["model_comp"], now_loc, parent_model_map, main_mk, main_switch_date, agent_target_map, bg_dir)
     heatmap_series = tbl["heatmap_series"]
     chart_days = [x for x in heatmap_series if not x.get("future") and s_iso <= x["date"] <= e_iso]
-    if tf == "year":
-        trimmed_days = [x["date"] for x in chart_days]
-    else:
-        first_idx = next((idx for idx, x in enumerate(chart_days) if x["steps"] > 0), 0)
-        trimmed_days = [x["date"] for x in (chart_days[max(0, first_idx - 1) :] if len(chart_days) > 7 else chart_days)]
-
+    trimmed_days = [x["date"] for x in chart_days] if tf == "year" else [x["date"] for x in (chart_days[max(0, next((idx for idx, x in enumerate(chart_days) if x["steps"] > 0), 0) - 1) :] if len(chart_days) > 7 else chart_days)]
     tree_for_series = {"projects": [tp for tp in (tree_bundle.get("projects") or []) if str(tp.get("project_id") or "") == target_pid]} if target_pid else tree_bundle
     cand_cids = set(agg["root_sess_stats"]) | {str(s.get("conversation_id") or "") for tp in (tree_for_series.get("projects") or []) for s in (tp.get("sessions") or [])}
     retired_cids = {cid for cid in cand_cids if cid and is_session_retired(cid, brain_dir)}
     sess_s1_steps = {rcid: rs["s1_steps"] for rcid, rs in agg["root_sess_stats"].items()} if target_pid else {}
     sess_s1_toks = {rcid: rs["s1_toks"] for rcid, rs in agg["root_sess_stats"].items()} if target_pid else {}
     sess_s1_cost = {rcid: rs["s1_cost"] for rcid, rs in agg["root_sess_stats"].items()} if target_pid else {}
-    series_pkg = build_series_and_project_hierarchy(
-        period_key=pk, trimmed_days=trimmed_days, today_iso=today.strftime("%Y-%m-%d"), now_hour=now_loc.hour,
-        s1_tot_steps=agg["s1_tot_steps"], s1_tot_toks=agg["s1_tot_toks"], s1_tot_cost=agg["s1_tot_cost"], s1_mod_steps=agg["s1_mod_steps"], s1_mod_toks=agg["s1_mod_toks"], s1_mod_cost=agg["s1_mod_cost"],
-        s1_sub_steps=agg["s1_sub_steps"], s1_sub_toks=agg["s1_sub_toks"], s1_sub_cost=agg["s1_sub_cost"], s1_ws_steps=agg["s1_ws_steps"], all_ws_list=tbl["all_ws_list"], subagent_list=tbl["subagent_list"],
-        root_sess_stats=agg["root_sess_stats"], db_convs=db_convs, projects_map=projects_map, tree_bundle=tree_for_series, l24_slots=tbl["l24_slots"], has_l24=tbl["has_last_24h"], retired_cids=retired_cids,
-        bg_dir=bg_dir, brain_dir=brain_dir,
-    )
+    series_pkg = build_series_and_project_hierarchy(period_key=pk, trimmed_days=trimmed_days, today_iso=today.strftime("%Y-%m-%d"), now_hour=now_loc.hour, s1_tot_steps=agg["s1_tot_steps"], s1_tot_toks=agg["s1_tot_toks"], s1_tot_cost=agg["s1_tot_cost"], s1_mod_steps=agg["s1_mod_steps"], s1_mod_toks=agg["s1_mod_toks"], s1_mod_cost=agg["s1_mod_cost"], s1_sub_steps=agg["s1_sub_steps"], s1_sub_toks=agg["s1_sub_toks"], s1_sub_cost=agg["s1_sub_cost"], s1_ws_steps=agg["s1_ws_steps"], all_ws_list=tbl["all_ws_list"], subagent_list=tbl["subagent_list"], root_sess_stats=agg["root_sess_stats"], db_convs=db_convs, projects_map=projects_map, tree_bundle=tree_for_series, l24_slots=tbl["l24_slots"], has_l24=tbl["has_last_24h"], retired_cids=retired_cids, bg_dir=bg_dir, brain_dir=brain_dir, archived_projects=agg.get("archived_projects"))
     slot_groups, p_hier = series_pkg.pop("groups", []), series_pkg["project_hierarchy"]
-    if target_pid and fleet_idx is not None:
-        p_hier["total_sessions_count"], p_hier["latest_session_id"] = fleet_idx["total_sessions_count"], fleet_idx["latest_session_id"]
-    elif compact_sessions:
-        compact_project_hierarchy_sessions(p_hier)
+    if target_pid and fleet_idx is not None: p_hier["total_sessions_count"], p_hier["latest_session_id"] = fleet_idx["total_sessions_count"], fleet_idx["latest_session_id"]
+    elif compact_sessions: compact_project_hierarchy_sessions(p_hier)
     return _assemble_stats_output(
         agg=agg, tbl=tbl, series_pkg=series_pkg, slot_groups=slot_groups, p_hier=p_hier, heatmap_series=heatmap_series, tree_bundle=tree_bundle, quota_info=quota_info,
-        db_convs=db_convs, projects_map=projects_map, fleet_idx=fleet_idx, target_pid=target_pid, archived_convs=archived_convs, sess_s1_steps=sess_s1_steps, sess_s1_toks=sess_s1_toks,
-        sess_s1_cost=sess_s1_cost, start_d=start_d, end_d=end_d, today=today, now_loc=now_loc, anchor=anchor, pk=pk, p_label=p_label, s_iso=s_iso, e_iso=e_iso, tf=tf, hm=hm, offset=offset,
-        style=style, bg_dir=bg_dir, include_ascii=include_ascii, base_data=base_data, config_dir=agy_config_dir, full_conv_cache=full_conv_cache, ledger=ledger,
-        conv_cache=conv_cache, live_sess_map=live_sess_map,
+        db_convs=db_convs, projects_map=projects_map, fleet_idx=fleet_idx, target_pid=target_pid, archived_convs=archived_convs, sess_s1_steps=sess_s1_steps, sess_s1_toks=sess_s1_toks, sess_s1_cost=sess_s1_cost,
+        start_d=start_d, end_d=end_d, today=today, now_loc=now_loc, anchor=anchor, pk=pk, p_label=p_label, s_iso=s_iso, e_iso=e_iso, tf=tf, hm=hm, offset=offset,
+        style=style, bg_dir=bg_dir, include_ascii=include_ascii, base_data=base_data, config_dir=agy_config_dir, full_conv_cache=full_conv_cache, ledger=ledger, conv_cache=conv_cache, live_sess_map=live_sess_map,
         recent_ctx={"conv_cache": conv_cache, "full_live_cids": full_live_cids, "parent_model_map": parent_model_map, "main_mk": main_mk, "main_switch_date": main_switch_date, "agent_target_map": agent_target_map, "brain_dir": brain_dir, "project_id": project_id},
     )
 
@@ -338,14 +324,34 @@ def _build_api_digest_summary(
     except Exception:
         params, has_varkw = {}, False
     if has_varkw or any(k in params for k in ("project_id", "period", "window_evidence")):
-        window_ev = collect_digest_evidence(
-            bundle, bg_dir=bg_dir, data_dir=base_data, project_id=eff_pid, period=p_key, start_d=start_d, end_d=end_d,
-            conv_cache=conv_cache, db_convs=db_convs, projects_map=projects_map,
-            wire_telemetry=bundle.get("wire_telemetry"), error_summary=bundle.get("error_summary"),
-        )
+        window_ev = collect_digest_evidence(bundle, bg_dir=bg_dir, data_dir=base_data, project_id=eff_pid, period=p_key, start_d=start_d, end_d=end_d, conv_cache=conv_cache, db_convs=db_convs, projects_map=projects_map, wire_telemetry=bundle.get("wire_telemetry"), error_summary=bundle.get("error_summary"))
         kw = {"bg_dir": bg_dir, "data_dir": base_data, "project_id": eff_pid, "period": p_key, "window_evidence": window_ev}
         return get_digest_summary(**(kw if has_varkw else {k: v for k, v in kw.items() if k in params}))
     return get_digest_summary(**({"bg_dir": bg_dir} if (has_varkw or "bg_dir" in params) else {}))
+
+
+def _attach_reconciled_billing(
+    bundle: dict[str, Any], *, agg: dict[str, Any], tbl: dict[str, Any], start_d: date, end_d: date,
+    now_ep: float, fleet_billing_ctx: dict[str, Any] | None, bg_dir: Path,
+) -> None:
+    """Invoke attach_project_billing without double-counting direct API tokens already folded into agg."""
+    api_by_m, splits = (tbl.get("direct_api_summary") or {}).get("by_model") or {}, agg.get("model_tok_splits")
+    if not any(int((mb or {}).get("tokens") or 0) > 0 for mb in api_by_m.values()):
+        attach_project_billing(bundle, start_d=start_d, end_d=end_d, now_ep=now_ep, root_sess_stats=agg.get("root_sess_stats"), model_tok_splits=splits, model_cache_savings=agg.get("model_cache_savings"), fleet_billing_ctx=fleet_billing_ctx, bg_dir=bg_dir)
+        return
+    orig_rows = bundle["model_usage_vs_target"]
+    ide_rows, ide_splits, _ = strip_direct_api_usage(orig_rows, api_by_m, splits)
+    bundle["model_usage_vs_target"] = ide_rows
+    try: attach_project_billing(bundle, start_d=start_d, end_d=end_d, now_ep=now_ep, root_sess_stats=agg.get("root_sess_stats"), model_tok_splits=ide_splits, model_cache_savings=agg.get("model_cache_savings"), fleet_billing_ctx=fleet_billing_ctx, bg_dir=bg_dir)
+    finally: bundle["model_usage_vs_target"] = orig_rows
+    rc_by_mk = {str(r.get("model_key") or ""): r for r in (bundle.get("model_rate_card") or []) if isinstance(r, dict)}
+    tok_k = ("uncached_input_tokens", "cached_input_tokens", "output_tokens", "input_tokens", "total_input_tokens", "cache_hit_pct")
+    skip_k = {"est_tokens", "tokens", *tok_k}
+    for r, ir in zip(orig_rows, ide_rows):
+        rc_r = rc_by_mk.get(str(r.get("model_key") or "")) or {}
+        r.update({k: v for k, v in ir.items() if k not in skip_k})
+        for k in tok_k:
+            if k in rc_r: r[k] = rc_r[k]
 
 
 def _assemble_stats_output(
@@ -367,17 +373,15 @@ def _assemble_stats_output(
     unmapped_models = finalize_unmapped_models(agg.get("unmapped_models") or {}, drift_status=drift_status)
     cat_sync = get_catalog_sync_status(data_dir=base_data, bg_dir=bg_dir, allow_network=False, refresh=not bool(rc.get("allow_stale_sidecars", True)))
     hourly_whiskers = compute_hourly_whiskers(agg["s1_tot_steps"], agg["s1_tot_toks"], agg["s1_tot_cost"], start_d, end_d, today, now_loc.hour, active_days_count=tbl["active_days"])
-    api_metered_usd = resolve_api_metered_usd(bg_dir=bg_dir, quota_info=quota_info, start_d=start_d, end_d=end_d, now_loc=now_loc)
+    api_sum = tbl.get("direct_api_summary") or {}
+    api_by_m = api_sum.get("by_model") or {}
+    api_metered_usd = round(int(api_sum.get("total_micros") or 0) / 1_000_000.0, 2) if target_pid else resolve_api_metered_usd(bg_dir=bg_dir, quota_info=quota_info, start_d=start_d, end_d=end_d, now_loc=now_loc)
+    has_api_toks = any(int((mb or {}).get("tokens") or 0) > 0 for mb in api_by_m.values())
+    ide_rows, _, ide_tok_sum = strip_direct_api_usage(tbl["model_comp"], api_by_m) if has_api_toks else (tbl["model_comp"], None, tbl["win_tokens_sum"])
+    ide_tbl = {**tbl, "model_comp": ide_rows} if has_api_toks else tbl
     _attach_burndown_and_prev_remaining(quota_info, base_data=base_data, bg_dir=bg_dir, period=pk, timeframe=tf, horizon_mode=hm, offset=offset, anchor_date=anchor.isoformat(), start_d=start_d, end_d=end_d, persist_history=persist_hist)
-    billing_cmp = build_billing_comparison(
-        win_cost_micros, win_fore_micros, window_days=max(1, (end_d - start_d).days + 1), active_days=tbl["active_days"],
-        active_profile=str(quota_info.get("active_tier_profile") or quota_info.get("active_profile") or "ultra-20x"),
-        drift_status=drift_status, model_token_splits=tbl["model_comp"], total_tokens=tbl["win_tokens_sum"], date_iso=e_iso, bg_dir=bg_dir, quota_info=quota_info, api_metered_usd=api_metered_usd,
-    )
-    cal_summary = build_calibrator_and_sync_billing(
-        agg=agg, tbl=tbl, quota_info=quota_info, billing_cmp=billing_cmp, base_data=base_data, config_dir=config_dir, bg_dir=bg_dir,
-        today=today, end_d=end_d, e_iso=e_iso, target_pid=target_pid, full_conv_cache=full_conv_cache, ledger=ledger,
-    )
+    billing_cmp = build_billing_comparison(win_cost_micros, win_fore_micros, window_days=max(1, (end_d - start_d).days + 1), active_days=tbl["active_days"], active_profile=str(quota_info.get("active_tier_profile") or quota_info.get("active_profile") or "ultra-20x"), drift_status=drift_status, model_token_splits=ide_rows, total_tokens=ide_tok_sum, date_iso=e_iso, bg_dir=bg_dir, quota_info=quota_info, api_metered_usd=api_metered_usd)
+    cal_summary = build_calibrator_and_sync_billing(agg=agg, tbl=ide_tbl, quota_info=quota_info, billing_cmp=billing_cmp, base_data=base_data, config_dir=config_dir, bg_dir=bg_dir, today=today, end_d=end_d, e_iso=e_iso, target_pid=target_pid, full_conv_cache=full_conv_cache, ledger=ledger)
     win_cost_usd = round(win_cost_micros / 1_000_000.0, 2)
     kpis_obj = {
         "total_conversations": parent_cnt, "total_subagents_spawned": sum(v["runs"] for v in agg["subagent_roles"].values()),
@@ -393,10 +397,7 @@ def _assemble_stats_output(
     res_label = series_pkg["resolution"]
     bundle: dict[str, Any] = {
         "server": "agy-nexus-mcp", "version": __version__, "generated_at": now_loc.isoformat(), "style": (style or "default").strip().lower(),
-        "period": {
-            "key": pk, "label": p_label, "start_date": s_iso, "end_date": e_iso, "total_days": len([x for x in heatmap_series if x.get("in_window")]),
-            "active_days": tbl["active_days"], "resolution": res_label, "timeframe": tf, "horizon_mode": hm, "offset": int(offset), "anchor_date": anchor.strftime("%Y-%m-%d"),
-        },
+        "period": {"key": pk, "label": p_label, "start_date": s_iso, "end_date": e_iso, "total_days": len([x for x in heatmap_series if x.get("in_window")]), "active_days": tbl["active_days"], "resolution": res_label, "timeframe": tf, "horizon_mode": hm, "offset": int(offset), "anchor_date": anchor.strftime("%Y-%m-%d")},
         "kpis": kpis_obj, "summary": kpis_obj, "rework_summary": build_rework_summary(agg, window_steps=tbl["win_steps_sum"], window_tools=tbl["win_tools_sum"]),
         "quota_and_pools": quota_info, "model_usage_vs_target": tbl["model_comp"], "subagent_role_breakdown": agg["subagent_roles"], "subagent_list": tbl["subagent_list"],
         "unmapped_models": unmapped_models, "unmapped_issue_url": build_unmapped_issue_url(unmapped_models), "catalog_sync": cat_sync,
@@ -404,7 +405,7 @@ def _assemble_stats_output(
         "model_series": series_pkg["model_series"], "workspace_series": series_pkg["workspace_series"], "subagent_series": series_pkg["subagent_series"],
         "project_hierarchy": p_hier, "heatmap_series": heatmap_series, "hourly_whiskers": hourly_whiskers, "billing_comparison": billing_cmp,
         "usage_calibrator": cal_summary, "model_drift_status": drift_status,
-        "wire_telemetry": rc["wire_telemetry"] if "wire_telemetry" in rc else get_wire_telemetry_summary(bg_dir, limit=15, data_dir=base_data),
+        "wire_telemetry": rc["wire_telemetry"] if "wire_telemetry" in rc else get_wire_telemetry_summary(bg_dir, limit=250, data_dir=base_data),
         "routing_telemetry": tree_bundle.get("routing_telemetry", {}), "backup_321": tree_bundle.get("backup_321", {}),
         "code_health": rc["code_health"] if "code_health" in rc else get_code_health_summary(bg_dir=bg_dir),
     }
@@ -427,17 +428,14 @@ def _assemble_stats_output(
     ps_obj = bundle.get("project_scope") if isinstance(bundle.get("project_scope"), dict) else {}
     eff_pname = str(ps_obj.get("project_name") or (((fleet_idx or {}).get("proj_meta") or {}).get(eff_pid) or {}).get("project_name") or ((projects_map or {}).get(eff_pid) or {}).get("name") or "").strip() if eff_pid else ""
     attach_budget_and_advisor_views(bundle, quota_info=quota_info, bg_dir=eff_bg, data_dir=base_data, persist_history=persist_hist, project_id=eff_pid, project_name=eff_pname, brain_dir=eff_brain)
-    attach_project_billing(bundle, start_d=start_d, end_d=end_d, now_ep=now_loc.timestamp(), root_sess_stats=agg.get("root_sess_stats"), model_tok_splits=agg.get("model_tok_splits"), model_cache_savings=agg.get("model_cache_savings"), fleet_billing_ctx=fleet_billing_ctx, bg_dir=eff_bg)
+    _attach_reconciled_billing(bundle, agg=agg, tbl=tbl, start_d=start_d, end_d=end_d, now_ep=now_loc.timestamp(), fleet_billing_ctx=fleet_billing_ctx, bg_dir=eff_bg)
     pb_src = bundle.get("project_billing") if (target_pid or isinstance(bundle.get("project_scope"), dict)) else bundle.get("home_billing")
     bundle["daily_cost_by_pool"] = (pb_src or {}).get("daily_cost_by_pool") or build_daily_cost_by_pool(bundle.get("model_series"), tbl["model_comp"], bg_dir=eff_bg, start_d=start_d, end_d=end_d, now_ep=now_loc.timestamp(), period=bundle["period"], project_id=eff_pid)
     api_usd = float(pb_src["direct_api_usd"]) if (target_pid and isinstance(pb_src, dict) and "direct_api_usd" in pb_src) else (float(((bundle["daily_cost_by_pool"]).get("totals") or {}).get("api") or 0.0) if target_pid else api_metered_usd)
     bundle["pool_split"] = build_three_pool_split_summary(tbl["model_comp"], api_metered_usd=api_usd); quota_info["pool_split"] = dict(bundle["pool_split"])
     sync_project_pool_and_scope(bundle, p_hier, agg.get("root_sess_stats"), compute_fn=compute_project_three_pool_splits, model_rows=tbl["model_comp"])
     eff_dig_cc = conv_cache if conv_cache is not None else (rc["conv_cache"] if "conv_cache" in rc else full_conv_cache)
-    bundle["api_digest"] = _build_api_digest_summary(
-        bundle, bg_dir=bg_dir, base_data=base_data, eff_pid=eff_pid, p_key=pk, start_d=start_d, end_d=end_d,
-        conv_cache=eff_dig_cc, db_convs=db_convs, projects_map=projects_map,
-    )
+    bundle["api_digest"] = _build_api_digest_summary(bundle, bg_dir=bg_dir, base_data=base_data, eff_pid=eff_pid, p_key=pk, start_d=start_d, end_d=end_d, conv_cache=eff_dig_cc, db_convs=db_convs, projects_map=projects_map)
     if include_ascii:
         bundle["project_session_tree"] = tree_bundle
         bundle["ascii_report_default"], bundle["ascii_report_quick"], bundle["ascii_report_rich"] = render_ascii_default(bundle), render_ascii_quick(bundle), render_ascii_rich(bundle)

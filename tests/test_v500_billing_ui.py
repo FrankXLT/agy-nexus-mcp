@@ -235,10 +235,10 @@ console.log(JSON.stringify({{ kpiHtml, clientHtml, titleHtml, html, sub, foot, c
     kpi_html = out["kpiHtml"]
     html = out["html"]
 
-    # Top #v9BillingKpiGrid renders 4 KPI tiles matching Subscription Break-Even status bar + API Governance
+    # Top #v9BillingKpiGrid renders 4 KPI tiles matching v5.2.1 UI_LOCK + API Governance
     kpi_tiles = re.findall(r'data-billing-kpi="([^"]+)"', kpi_html)
     assert kpi_tiles == ["retail", "actual", "savings", "api_gov"]
-    for label in ("API Retail Equivalent", "Your Actual Spend", "Net Savings vs API", "API Governance"):
+    for label in ("MTD Market Value", "MTD Actual Spend", "MTD Net Savings", "MTD Metered API"):
         assert label in kpi_html
     assert 'data-mult-ok="true"' in kpi_html
     assert "40% saved" in kpi_html and "+$124.51" in kpi_html
@@ -264,20 +264,16 @@ console.log(JSON.stringify({{ kpiHtml, clientHtml, titleHtml, html, sub, foot, c
     assert 'data-v9-table="billing_tiers"' in html
     assert 'data-v9-table="billing_tiers_compare"' not in html
 
-    # 5-column additive tier table headers with responsive desktop/mobile spans
+    # 5-column additive tier table headers aligned to v5.2.1 UI_LOCK
     ths_html = re.findall(r"<th[^>]*>([\s\S]*?)</th>", html)
     assert len(ths_html) == 5
-    desktop_ths = [re.sub(r'<span class="v9-show-(?:narrow|sm)">[\s\S]*?</span>', "", h) for h in ths_html]
-    assert [re.sub(r"<[^>]+>", "", h).strip() for h in desktop_ths[:4]] == ["Tier &amp; Quota Load", "Plan", "+ Credits", "+ API"]
-    assert re.sub(r"<[^>]+>", "", desktop_ths[4]).strip() == "Grand Total per Month"
-    assert "Grand Total per Month" in ths_html[4] and "Total per Mo" in ths_html[4]
-    assert re.findall(r'<span class="v9-hide-narrow[^"]*">([^<]+)</span>', "".join(ths_html)) == [
-        "Tier &amp; Quota Load",
-        "+ Credits",
-        "+ API",
-        "Grand Total per Month",
+    assert [re.sub(r"<[^>]+>", "", h).strip().replace("&amp;", "&").lower() for h in ths_html] == [
+        "plan tier & quota load",
+        "base monthly plan",
+        "+ top-up credits needed",
+        "+ overflow api needed",
+        "est monthly cost for your workload",
     ]
-    assert re.findall(r'<span class="v9-show-narrow">([^<]+)</span>', "".join(ths_html)) == ["Tier", "+Cr", "+API", "Total"]
     assert html.count("<col class=") == 5
 
     # Tier table: 1 active row with data-current="true" (Current pill, 5 columns, NO ~ prefix) + 3 estimated rows
@@ -327,7 +323,7 @@ console.log(JSON.stringify({{ kpiHtml, clientHtml, titleHtml, html, sub, foot, c
 
 
 def test_v500_billing_live_settings_overrides_usd_style_and_standalone_fallback(tmp_path: Path) -> None:
-    """Verify V9.getBillingOverrides live reactivity, explicit $0 plan, usdStyle modes, Inactive toggle, and standalone fallback."""
+    """Verify V9.getBillingOverrides live reactivity, explicit $0 plan, usdStyle modes, always-open 4-tier table, and standalone fallback."""
     bc = model_pricing.build_billing_comparison(
         150_000_000,
         150_000_000,
@@ -336,7 +332,6 @@ def test_v500_billing_live_settings_overrides_usd_style_and_standalone_fallback(
         active_profile="ultra-20x",
         api_metered_usd=10.0,
     )
-    bc["tiers"].append({"id": "legacy_tier", "label": "Legacy Plan", "monthly_usd": 9.99, "is_inactive": True})
     bundle = {
         "period": {"timeframe": "month", "horizon_mode": "to_date", "total_days": 30, "active_days": 10},
         "kpis": {"active_days": 10, "window_cost_usd": 150.0},
@@ -374,17 +369,15 @@ const centsZero = V9.BillingMath.fmtBillingUsd(150, {{ usdStyle: "cents" }});
 delete V9.fmtUsd;
 const fallbackUsd = V9.BillingMath.fmtBillingUsd(42.5, {{ usdStyle: "auto" }});
 
-// 4. Toggle Inactive Tiers (1)
+// 4. Always-open 4-tier table: no accordion toggle button or hidden inactive rows
 const toggleBtn = billBody.querySelector(".v9-billing-toggle-btn");
-const rowsBefore = billBody.querySelectorAll("tr.v9-billing-inactive-row").map((r) => r.hidden);
-toggleBtn.click();
-const rowsAfter = billBody.querySelectorAll("tr.v9-billing-inactive-row").map((r) => r.hidden);
+const inactiveRows = billBody.querySelectorAll("tr.v9-billing-inactive-row");
 
 console.log(JSON.stringify({{
   fmtCalls, initialHtml, overriddenHtml, zeroPlanCentsHtml,
   initialBreakEven, overriddenBreakEven,
-  compactZero, centsZero, fallbackUsd, rowsBefore, rowsAfter,
-  toggleTextAfter: toggleBtn.textContent,
+  compactZero, centsZero, fallbackUsd,
+  hasToggleBtn: Boolean(toggleBtn), inactiveRowsCount: inactiveRows.length,
 }}));
 """
     out = _run_node_v9(tmp_path, "v500_overrides.cjs", ["v9_state.js", "v9_billing_math.js", "v9_billing.js"], body)
@@ -401,9 +394,10 @@ console.log(JSON.stringify({{
     assert out["centsZero"] == "$150.00"
     assert out["fallbackUsd"] == "$42.50"
 
-    assert out["rowsBefore"] == [True]
-    assert out["rowsAfter"] == [False]
-    assert "Inactive Tiers (1)" in out["toggleTextAfter"]
+    assert out["hasToggleBtn"] is False
+    assert out["inactiveRowsCount"] == 0
+    assert "v9-plan-compare-details" not in out["initialHtml"]
+    assert len(re.findall(r'data-tier-id="', out["initialHtml"])) == 4
 
     # 5. Standalone fallback check: v9_billing.js WITHOUT v9_billing_math.js and WITHOUT V9.fmtUsd
     standalone_body = f"""

@@ -23,6 +23,7 @@ import uuid
 
 from agy_nexus import cloud_http, config as cfg, gemini_budget as gb, gemini_key, git_bounds, launcher_capability as lc
 from agy_nexus.error_telemetry import classify_error_category, record_error_event
+from agy_nexus.handoff_queue_store import extract_worktree_repo_segment
 from agy_nexus.hygiene import is_sensitive_filename, scrub_nxl_tokens
 
 ALLOWED_TASK_KINDS = frozenset({"surgical", "docs", "verify"})
@@ -314,6 +315,26 @@ def _attach_scope_fields(dest: dict[str, Any], payload: Any) -> None:
                 dest[opt_k] = val
 
 
+def _resolve_spend_project_id(payload: Any, ws_str: str) -> str:
+    """Resolve explicit project_id, canonical workspace project, or worktree/repo slug."""
+    if isinstance(payload, dict) and (explicit := str(payload.get("project_id") or "").strip()):
+        return explicit
+    clean_ws = str(ws_str or "").strip().rstrip("/")
+    if not clean_ws:
+        return ""
+    hint = str(payload.get("project_name") or "").strip() if isinstance(payload, dict) else ""
+    with contextlib.suppress(Exception):
+        from agy_nexus.sessions import resolve_canonical_project_for_workspace
+
+        canon_pid, _ = resolve_canonical_project_for_workspace(clean_ws, hint)
+        if canon_pid:
+            return canon_pid
+    if wt_seg := extract_worktree_repo_segment(clean_ws):
+        return wt_seg
+    name = Path(clean_ws).name
+    return name if name and not name.startswith(".") else ""
+
+
 def _persist_early_failure(
     eff_bg: Path, job_id: str, created_at: str, payload: Any, err_res: dict[str, Any],
 ) -> dict[str, Any]:
@@ -361,7 +382,14 @@ def execute_background_api_run(
             if not isinstance(resp, dict):
                 raise ValueError("Invalid non-object generateContent response.")
             usage = _usage_from_response(resp)
-            micros = int(gb.settle_spend(hold_id, model_key=ctx["model_key"], usage=usage, kind=f"bg_api_{ctx['task_kind']}", bg_dir=eff_bg))
+            ws_raw = str(payload.get("workspace_path") or payload.get("workspace") or "").strip() if isinstance(payload, dict) else ""
+            ws_str = str(ctx.get("ws_root") or ws_raw or "")
+            pid = _resolve_spend_project_id(payload, ws_str)
+            micros = int(gb.settle_spend(
+                hold_id, model_key=ctx["model_key"], usage=usage,
+                kind=f"bg_api_{ctx['task_kind']}", bg_dir=eff_bg,
+                project_id=pid, workspace=ws_str,
+            ))
             settled = True
             summary, edits, findings = _parse_model_output(resp)
             if ctx["task_kind"] in ("surgical", "docs") and edits:

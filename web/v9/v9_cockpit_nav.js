@@ -1,5 +1,5 @@
 /* SPDX-License-Identifier: Apache-2.0 */
-/* AGY-Nexus /web/v9 — Unified Scope Cockpit Navigation, Chrome Sync & Badges */
+/* AGY-Nexus /web/v9 -- Unified Scope Cockpit Navigation, Chrome Sync & Badges */
 ((global) => {
   "use strict";
   const root = global && global.window ? global.window : global;
@@ -208,18 +208,22 @@
     const nums = [gPct, pPct, apiPct].filter((v) => v != null && Number.isFinite(Number(v))).map(Number);
     const minPct = nums.length ? Math.min(...nums) : 100;
     const tone = minPct < 20 ? "fault" : (minPct < 25 ? "warn" : "");
-    return { text: `G ${fmt(gPct)} · P ${fmt(pPct)} · API ${fmt(apiPct)}`, tone };
+    return { text: `G ${fmt(gPct)} \u00b7 P ${fmt(pPct)} \u00b7 API ${fmt(apiPct)}`, tone };
   }
 
-  function setRepoLinkContent(linkEl, provider) {
-    if (!linkEl || typeof document === "undefined") return;
-    if (typeof linkEl.replaceChildren === "function") linkEl.replaceChildren();
-    else while (linkEl.firstChild) linkEl.removeChild(linkEl.firstChild);
+  function clearElChildren(el) {
+    if (!el) return;
+    if (typeof el.replaceChildren === "function") el.replaceChildren();
+    else while (el.firstChild) el.removeChild(el.firstChild);
+  }
+
+  function setRepoSvgContent(targetEl, provider, size) {
+    if (!targetEl || typeof document === "undefined") return;
+    clearElChildren(targetEl);
     if (typeof document.createElementNS !== "function") return;
-    const ns = "http://www.w3.org/2000/svg";
-    const prov = String(provider || "").trim().toLowerCase();
+    const ns = "http://www.w3.org/2000/svg", prov = String(provider || "").trim().toLowerCase(), px = String(Number(size) || 16);
     const svg = document.createElementNS(ns, "svg");
-    svg.setAttribute("width", "16"); svg.setAttribute("height", "16");
+    svg.setAttribute("width", px); svg.setAttribute("height", px);
     svg.setAttribute("viewBox", "0 0 16 16"); svg.setAttribute("aria-hidden", "true"); svg.setAttribute("focusable", "false");
     const path = document.createElementNS(ns, "path");
     if (prov === "github") {
@@ -230,53 +234,68 @@
       path.setAttribute("d", "M15.42 9.18L13.15 2.18a.39.39 0 0 0-.74 0L10.78 7.2H5.22L3.59 2.18a.39.39 0 0 0-.74 0L.58 9.18a.78.78 0 0 0 .28.87L8 15.25l7.14-5.2a.78.78 0 0 0 .28-.87Z");
     } else {
       svg.setAttribute("fill", "none");
-      path.setAttribute("d", "M5.5 3.5H12.5V10.5M12.5 3.5L3.5 12.5");
-      path.setAttribute("stroke", "currentColor"); path.setAttribute("stroke-width", "1.6");
-      path.setAttribute("stroke-linecap", "round"); path.setAttribute("stroke-linejoin", "round");
+      path.setAttribute("d", "M4.5 2.5a1.5 1.5 0 1 0 0 3 1.5 1.5 0 1 0 0-3M4.5 5.5v5m0 0a1.5 1.5 0 1 0 0 3 1.5 1.5 0 1 0 0-3m7-7.5a1.5 1.5 0 1 0 0 3 1.5 1.5 0 1 0 0-3m0 3c0 2.8-2.2 4-7 4");
+      path.setAttribute("stroke", "currentColor"); path.setAttribute("stroke-width", "1.5"); path.setAttribute("stroke-linecap", "round"); path.setAttribute("stroke-linejoin", "round");
     }
-    svg.appendChild(path);
-    linkEl.appendChild(svg);
+    svg.appendChild(path); targetEl.appendChild(svg);
   }
 
   function resolveScopedRepo(proj, pid) {
     const hidden = { show: false, url: "", provider: "", label: "" };
     if (!pid || !proj) return hidden;
     let provider = String(proj.repo_provider || "").trim().toLowerCase();
-    let label = String(proj.repo_label || "").trim();
-    let url = sanitizeRepoUrl(proj.repo_url);
+    let label = String(proj.repo_label || "").trim(), url = sanitizeRepoUrl(proj.repo_url);
     if (getSt().demoMode) {
       const redactor = V9.DemoAdapter?.redactDemoRepo;
       if (typeof redactor === "function") {
         const r = redactor({ project_id: pid, project_name: proj.project_name, slug: proj.slug, repo_provider: provider, repo_label: label, repo_url: url });
         if (r == null || r === true || (typeof r === "object" && (r.redacted === true || r.public === false || r.is_public === false))) return hidden;
-        if (r && typeof r === "object") {
-          provider = String(r.repo_provider || "").trim().toLowerCase();
-          label = String(r.repo_label || "").trim();
-          url = sanitizeRepoUrl(r.repo_url);
-        }
+        if (r && typeof r === "object") { provider = String(r.repo_provider || "").trim().toLowerCase(); label = String(r.repo_label || "").trim(); url = sanitizeRepoUrl(r.repo_url); }
       } else {
         if (!url || typeof URL !== "function") return hidden;
         try {
-          const u = new URL(url);
-          const cleanDemoUrl = "https://" + u.host.toLowerCase() + u.pathname.toLowerCase().replace(/\/+$/, "").replace(/\.git$/, "");
+          const u = new URL(url), cleanDemoUrl = "https://" + u.host.toLowerCase() + u.pathname.toLowerCase().replace(/\/+$/, "").replace(/\.git$/, "");
           if ((u.protocol !== "https:" && u.protocol !== "http:") || u.host.toLowerCase() !== "github.com" || !ALLOWED_FALLBACK_DEMO_URLS.has(cleanDemoUrl)) return hidden;
         } catch (_e) { return hidden; }
       }
     }
     if (!url) return hidden;
-    if (!provider) provider = url.toLowerCase().includes("gitlab") ? "gitlab" : (url.toLowerCase().includes("github") ? "github" : "");
+    const lowUrl = url.toLowerCase();
+    if (!provider) provider = lowUrl.includes("gitlab") ? "gitlab" : (lowUrl.includes("github") ? "github" : "");
+    else if (provider.includes("gitlab")) provider = "gitlab";
+    else if (provider.includes("github")) provider = "github";
     if (!label) label = provider === "gitlab" ? "GitLab" : (provider === "github" ? "GitHub" : "Repo");
     return { show: true, url, provider, label };
   }
 
-  function syncRow1(projects, activeProj, pid, scoped, st) {
+  function syncPickerRepoBadge(pickerBtn, pickerTxt, scoped, repo) {
+    if (!pickerBtn || typeof document === "undefined") return;
+    let badge = getEl("v9ProjectPickerRepoBadge") || pickerBtn.querySelector?.(".v9-proj-picker-repo") || null;
+    if (!scoped || !repo?.show) {
+      if (badge) { badge.classList?.add?.("hidden"); badge.removeAttribute?.("data-provider"); clearElChildren(badge); }
+      pickerBtn.removeAttribute?.("data-provider");
+      return;
+    }
+    if (!badge && typeof document.createElement === "function") {
+      badge = document.createElement("span");
+      badge.id = "v9ProjectPickerRepoBadge"; badge.className = "v9-proj-picker-repo"; badge.setAttribute("aria-hidden", "true");
+      if (typeof pickerBtn.insertBefore === "function" && pickerTxt && pickerTxt.parentElement === pickerBtn) pickerBtn.insertBefore(badge, pickerBtn.querySelector?.(".v9-caret-down") || null);
+      else if (typeof pickerBtn.appendChild === "function") pickerBtn.appendChild(badge);
+    }
+    if (!badge) return;
+    const prov = repo.provider === "gitlab" ? "gitlab" : (repo.provider === "github" ? "github" : "repo");
+    badge.classList?.remove?.("hidden"); badge.setAttribute?.("data-provider", prov);
+    pickerBtn.setAttribute?.("data-provider", prov);
+    setRepoSvgContent(badge, repo.provider, 12);
+  }
+
+  function syncRow1(projects, activeProj, pid, scoped, st, repo) {
     const pickerBtn = getEl("v9ProjectPickerBtn"), pickerDot = getEl("v9ProjectPickerDot");
     const pickerTxt = getEl("v9ProjectPickerText"), clearBtn = getEl("v9ClearProjectBtn");
     const psHit = st.bundle?.project_scope && (matchesProjKey(st.bundle.project_scope, pid) || matchesProjKey(st.bundle.project_scope, st.soloProject));
     const projName = activeProj?.project_name || V9.ProjectView?.findProjectInBundle?.(st.bundle, pid)?.project_name || (psHit ? st.bundle.project_scope.project_name : "") || pid;
     if (pickerBtn) {
-      pickerBtn.setAttribute("aria-pressed", String(scoped));
-      pickerBtn.setAttribute("data-scoped", String(scoped));
+      pickerBtn.setAttribute("aria-pressed", String(scoped)); pickerBtn.setAttribute("data-scoped", String(scoped));
       pickerBtn.setAttribute("data-projects-count", String(projects.length));
     }
     if (pickerDot) {
@@ -284,96 +303,80 @@
       if (scoped) pickerDot.style.background = typeof V9.getProjectPoolColor === "function" ? V9.getProjectPoolColor(activeProj || { project_id: pid }) : "var(--v9-pool-gemini, #2563EB)";
     }
     if (pickerTxt) pickerTxt.textContent = scoped ? projName : `All Projects (${projects.length})`;
+    syncPickerRepoBadge(pickerBtn, pickerTxt, scoped, repo);
     clearBtn?.classList?.toggle?.("hidden", !scoped);
     const poolMeta = scoped ? resolvePoolSummary(st.bundle, st.bootDoc) : null;
     ["v9PoolJumpBtn", "v9Row2PoolJumpBtn"].forEach((btnId) => {
-      const poolBtn = getEl(btnId);
-      if (!poolBtn) return;
-      poolBtn.classList?.toggle?.("hidden", !scoped);
-      poolBtn.setAttribute?.("title", "Jump to 5h & 7d Quota Pacers");
+      const poolBtn = getEl(btnId); if (!poolBtn) return;
+      poolBtn.classList?.toggle?.("hidden", !scoped); poolBtn.setAttribute?.("title", "Jump to 5h & 7d Quota Pacers");
       if (scoped && poolMeta) {
         poolBtn.textContent = poolMeta.text;
-        if (poolMeta.tone) poolBtn.setAttribute("data-tone", poolMeta.tone);
-        else poolBtn.removeAttribute?.("data-tone");
+        if (poolMeta.tone) poolBtn.setAttribute("data-tone", poolMeta.tone); else poolBtn.removeAttribute?.("data-tone");
       }
     });
+  }
+
+  function keepQuietSansEl(el) {
+    if (!el) return;
+    el.classList?.remove?.("mono", "v9-mono", "v9-mono-num");
+    if (el.style) el.style.fontVariantNumeric = "tabular-nums";
   }
 
   function syncRow2AndMobileTabs(view, _scoped, counts) {
-    const allTabs = typeof document !== "undefined" && typeof document.querySelectorAll === "function"
-      ? Array.from(document.querySelectorAll("[data-cockpit-tab]"))
-      : [];
+    const allTabs = typeof document !== "undefined" && typeof document.querySelectorAll === "function" ? Array.from(document.querySelectorAll("[data-cockpit-tab]")) : [];
     allTabs.forEach((tab) => {
-      const rawTab = String(tab.getAttribute("data-cockpit-tab") || "").trim().toLowerCase();
-      tab.classList?.remove?.("hidden");
-      tab.removeAttribute?.("aria-hidden");
+      const rawTab = String(tab.getAttribute("data-cockpit-tab") || "").trim().toLowerCase(), active = rawTab === view;
+      tab.classList?.remove?.("hidden"); tab.removeAttribute?.("aria-hidden");
       if ("disabled" in tab) tab.disabled = false;
-      const active = rawTab === view;
-      tab.setAttribute("aria-selected", String(active));
-      tab.setAttribute("tabindex", active ? "0" : "-1");
-      tab.classList?.toggle?.("is-active", active);
+      tab.setAttribute("aria-selected", String(active)); tab.setAttribute("tabindex", active ? "0" : "-1"); tab.classList?.toggle?.("is-active", active);
     });
+    ["v9TabAnalytics", "v9TabBilling"].forEach((tabId) => { const tab = getEl(tabId); keepQuietSansEl(tab); keepQuietSansEl(tab?.querySelector?.(".v9-tab-badge")); });
     const setBadge = (id, val) => {
-      const el = getEl(id);
-      if (!el) return;
+      const el = getEl(id); if (!el) return;
       const n = Math.max(0, Number(val || 0));
-      el.textContent = String(n);
-      el.setAttribute("data-count", String(n));
-      el.classList?.toggle?.("hidden", n <= 0);
+      el.textContent = String(n); el.setAttribute("data-count", String(n)); el.classList?.toggle?.("hidden", n <= 0); keepQuietSansEl(el);
     };
-    setBadge("v9BadgeHandoffs", counts.handoffs);
-    setBadge("v9BnavBadgeHandoffs", counts.handoffs);
-    setBadge("v9BadgeRelays", counts.relays);
-    setBadge("v9BnavBadgeRelays", counts.relays);
-    setBadge("v9BadgeDocs", counts.docs);
-    setBadge("v9BnavBadgeDocs", counts.docs);
+    [["v9BadgeHandoffs", counts.handoffs], ["v9BnavBadgeHandoffs", counts.handoffs], ["v9BadgeRelays", counts.relays], ["v9BnavBadgeRelays", counts.relays], ["v9BadgeDocs", counts.docs], ["v9BnavBadgeDocs", counts.docs]].forEach(([id, v]) => setBadge(id, v));
   }
 
   function formatContextPillLabel(scoped, activeProj, pid) {
-    const scopeLabel = scoped
-      ? String(activeProj?.project_name || pid || "Project").trim()
-      : "All Projects";
-    const winLabel = "30d Active";
-    return `${scopeLabel} · ${winLabel}`;
+    const scopeLabel = scoped ? String(activeProj?.project_name || pid || "Project").trim() : "All Projects";
+    return `${scopeLabel} \u00b7 30d Active`;
   }
 
-  function syncRow2RightSlot(view, scoped, activeProj, pid) {
-    const showPeriod = view === "analytics" || view === "billing";
-    const showMetric = view === "analytics";
+  function syncRow2RightSlot(view, scoped, activeProj, pid, repo) {
+    const showPeriod = view === "analytics" || view === "billing", showMetric = view === "analytics";
     const showCtx = !scoped && (view === "handoffs" || view === "relays" || view === "docs");
+    getEl("v9Row2Right")?.setAttribute?.("data-view", view);
     getEl("v9PeriodControlGroup")?.classList?.toggle?.("hidden", !showPeriod);
-    getEl("v9MetricGroup")?.classList?.toggle?.("hidden", !showMetric);
+    const metricGrp = getEl("v9MetricGroup");
+    if (metricGrp) { metricGrp.classList?.toggle?.("hidden", !showMetric); metricGrp.setAttribute?.("aria-hidden", String(!showMetric)); }
+    ["v9PeriodPickerBtn", "v9PeriodTriggerLabel"].forEach((id) => keepQuietSansEl(getEl(id)));
     const ctxEl = getEl("v9Row2ContextPill");
     if (ctxEl) {
       ctxEl.classList?.toggle?.("hidden", !showCtx);
-      if (showCtx) {
-        const label = formatContextPillLabel(scoped, activeProj, pid);
-        ctxEl.textContent = label;
-        ctxEl.setAttribute?.("title", label);
-      }
+      if (showCtx) { const label = formatContextPillLabel(scoped, activeProj, pid); ctxEl.textContent = label; ctxEl.setAttribute?.("title", label); }
     }
     getEl("v9OpenUploadBtn")?.classList?.toggle?.("hidden", !scoped);
     const repoLink = getEl("v9Row2RepoLink");
     if (repoLink) {
-      const repo = scoped ? resolveScopedRepo(activeProj, pid) : { show: false, url: "", provider: "", label: "" };
-      repoLink.classList?.toggle?.("hidden", !repo.show);
-      if (repo.show) {
+      repoLink.classList?.toggle?.("hidden", !repo?.show);
+      if (repo?.show) {
         const prov = repo.provider === "gitlab" ? "gitlab" : (repo.provider === "github" ? "github" : "");
         const repoTitle = prov === "gitlab" ? "Open GitLab repository" : (prov === "github" ? "Open GitHub repository" : "Open repository");
         repoLink.setAttribute("href", repo.url); repoLink.setAttribute("target", "_blank"); repoLink.setAttribute("rel", "noopener noreferrer");
         if (prov) repoLink.setAttribute("data-provider", prov); else repoLink.removeAttribute?.("data-provider");
         repoLink.setAttribute("aria-label", repoTitle); repoLink.setAttribute("title", repoTitle);
-        setRepoLinkContent(repoLink, prov);
+        setRepoSvgContent(repoLink, prov, 16);
       } else {
+        clearElChildren(repoLink);
         ["href", "data-provider", "title", "aria-label"].forEach((a) => repoLink.removeAttribute?.(a));
       }
     }
   }
 
   function syncChrome(opts) {
-    const st = getSt();
-    const pid = String(st.soloProject || "").trim();
-    const scoped = Boolean(pid);
+    const st = getSt(), pid = String(st.soloProject || "").trim(), scoped = Boolean(pid);
     const rawView = opts?.view ?? st.cockpitView ?? (st.surfaceView === "workspace" ? (st.wsSubView === "notes" ? "relays" : "docs") : st.surfaceView);
     const view = normalizeCockpitView(rawView, scoped);
     st.cockpitView = view;
@@ -384,13 +387,14 @@
     const projects = resolveFallbackProjects(st.bundle, st.wsTree, st.notesData);
     const activeProj = scoped ? findScopedProject(projects, pid, st.bundle) : null;
     const effPid = activeProj?.project_id || pid;
+    const ps = st.bundle?.project_scope;
+    const repoProj = (activeProj && (activeProj.repo_url || activeProj.repo_provider)) ? activeProj : (ps && matchesProjKey(ps, effPid) ? ps : activeProj);
+    const repo = scoped ? resolveScopedRepo(repoProj, effPid) : { show: false, url: "", provider: "", label: "" };
     const counts = computeBadgeCounts(st.bundle, st.wsTree, st.notesData, effPid);
-    syncRow1(projects, activeProj, effPid, scoped, st);
+    syncRow1(projects, activeProj, effPid, scoped, st, repo);
     syncRow2AndMobileTabs(view, scoped, counts);
-    syncRow2RightSlot(view, scoped, activeProj, effPid);
-    if (getEl("v9ProjectsDialog")?.open && !opts?.skipModalRefresh) {
-      V9.ProjectsModal?.renderProjectRows?.();
-    }
+    syncRow2RightSlot(view, scoped, activeProj, effPid, repo);
+    if (getEl("v9ProjectsDialog")?.open && !opts?.skipModalRefresh) V9.ProjectsModal?.renderProjectRows?.();
     return { view, scoped, counts, project_id: effPid };
   }
 
@@ -398,10 +402,8 @@
   const setScopeFields = (st, pid) => { st.soloProject = pid; st.selectedProjectId = pid; st.soloModel = ""; st.soloSubagent = ""; };
 
   function selectView(view, opts) {
-    const st = getSt();
-    const next = normalizeCockpitView(view, Boolean(String(st.soloProject || "").trim()));
-    st.cockpitView = next;
-    st.surfaceView = surfaceForView(next);
+    const st = getSt(), next = normalizeCockpitView(view, Boolean(String(st.soloProject || "").trim()));
+    st.cockpitView = next; st.surfaceView = surfaceForView(next);
     if (next === "docs" || next === "relays") st.wsSubView = next === "relays" ? "notes" : "docs";
     syncChrome({ view: next });
     if (!opts?.skipUrlSync) V9.syncUrlState?.();
@@ -415,8 +417,7 @@
     const st = getSt(), nextPid = String(pid || "").trim();
     setScopeFields(st, nextPid);
     const curView = normalizeCockpitView(opts?.view ?? st.cockpitView ?? st.surfaceView, Boolean(nextPid));
-    st.cockpitView = curView;
-    st.surfaceView = surfaceForView(curView);
+    st.cockpitView = curView; st.surfaceView = surfaceForView(curView);
     syncChrome({ view: curView });
     if (!opts?.skipUrlSync) V9.syncUrlState?.();
     if (typeof activeActions.onSelectProject === "function") activeActions.onSelectProject(nextPid, curView, opts);
@@ -428,8 +429,7 @@
   }
 
   function jumpToQuotaPacers() {
-    const st = getSt();
-    const next = selectView("analytics");
+    const st = getSt(), next = selectView("analytics");
     V9.LiveQuota?.expandScopedPacer?.();
     const lqCard = getEl("v9LiveQuotaCard");
     if (lqCard) lqCard.classList?.remove?.("hidden");
@@ -455,35 +455,25 @@
   }
 
   function bindOnce(el, fn) {
-    if (!el || typeof el.addEventListener !== "function") return;
-    if (boundEls && boundEls.has(el)) return;
-    boundEls?.add(el);
-    el.addEventListener("click", fn);
+    if (!el || typeof el.addEventListener !== "function" || (boundEls && boundEls.has(el))) return;
+    boundEls?.add(el); el.addEventListener("click", fn);
   }
 
   function bindEvents(actions) {
     if (actions && typeof actions === "object") activeActions = actions;
-    bindOnce(getEl("v9BrandLink"), (ev) => {
-      if (V9.state?.soloProject) { ev?.preventDefault?.(); selectProjectScope(""); }
-    });
+    bindOnce(getEl("v9BrandLink"), (ev) => { if (V9.state?.soloProject) { ev?.preventDefault?.(); selectProjectScope(""); } });
     bindOnce(getEl("v9ProjectPickerBtn"), () => V9.ProjectsModal?.open?.());
     bindOnce(getEl("v9ClearProjectBtn"), () => selectProjectScope(""));
     bindOnce(getEl("v9PoolJumpBtn"), () => jumpToQuotaPacers());
     bindOnce(getEl("v9Row2PoolJumpBtn"), () => jumpToQuotaPacers());
     bindOnce(getEl("v9LaunchCardBtn"), () => openLaunchCard());
-    bindOnce(getEl("v9OpenUploadBtn"), () => {
-      if (!getEl("v9UploadDialog")?.open) V9.Workspace?.openUploadWithFiles?.([]);
-    });
-    const tabHosts = [getEl("v9CockpitTabs"), getEl("v9MobileBottomNav")].filter(Boolean);
-    tabHosts.forEach((host) => {
+    bindOnce(getEl("v9OpenUploadBtn"), () => { if (!getEl("v9UploadDialog")?.open) V9.Workspace?.openUploadWithFiles?.([]); });
+    [getEl("v9CockpitTabs"), getEl("v9MobileBottomNav")].filter(Boolean).forEach((host) => {
       V9.initTabsA11y?.(host, (tab) => selectView(tab?.getAttribute?.("data-cockpit-tab")));
-      host.querySelectorAll?.("[data-cockpit-tab]")?.forEach((tab) => {
-        bindOnce(tab, () => selectView(tab.getAttribute("data-cockpit-tab")));
-      });
+      host.querySelectorAll?.("[data-cockpit-tab]")?.forEach((tab) => bindOnce(tab, () => selectView(tab.getAttribute("data-cockpit-tab"))));
     });
     if (!resizeBound && typeof root.addEventListener === "function") {
-      resizeBound = true;
-      root.addEventListener("resize", () => syncChrome({ reason: "resize" }));
+      resizeBound = true; root.addEventListener("resize", () => syncChrome({ reason: "resize" }));
     }
   }
 

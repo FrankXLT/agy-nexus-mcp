@@ -513,14 +513,15 @@ ctx.AgyV9.state.showDeprecatedModels = false;
 ctx.AgyV9.state.bundle = synthB; ctx.AgyV9.WorkloadTables.renderModelSection(synthB);
 const collapsedScale = Number(thead.dataset.v9ScaleMax), collapsedHead = thead.innerHTML, collapsedHtml = elems.v9ModelTableBody.innerHTML;
 ctx.AgyV9.state.showDeprecatedModels = true; ctx.AgyV9.WorkloadTables.renderModelSection(synthB);
-console.log(JSON.stringify({{ liveHead, liveHtml, collapsedScale, collapsedHead, collapsedHtml, expandedScale: Number(thead.dataset.v9ScaleMax), expandedHead: thead.innerHTML }}));
+const expandedHtml = elems.v9ModelTableBody.innerHTML;
+console.log(JSON.stringify({{ liveHead, liveHtml, collapsedScale, collapsedHead, collapsedHtml, expandedScale: Number(thead.dataset.v9ScaleMax), expandedHead: thead.innerHTML, expandedHtml }}));
 """
     qtd_out = _run_node_cjs(tmp_path, "v48b1_qtd_scale.cjs", qtd_script)
-    assert "QTD Share" in qtd_out["liveHead"] and 'data-solo-model="hydrogen"' in qtd_out["liveHtml"]
-    assert qtd_out["collapsedScale"] == 50 and "QTD Share" in qtd_out["collapsedHead"] and "0–50%" in qtd_out["collapsedHead"]
+    assert ">Share<" in qtd_out["liveHead"] and 'data-solo-model="hydrogen"' in qtd_out["liveHtml"]
+    assert qtd_out["collapsedScale"] == 100 and ">Share<" in qtd_out["collapsedHead"] and "0–50%" not in qtd_out["collapsedHead"]
     assert 'data-solo-model="hydrogen"' in qtd_out["collapsedHtml"] and "inline-size:7.6%" in qtd_out["collapsedHtml"]
     assert "Deprecated Models (3)" in qtd_out["collapsedHtml"] and "inline-size:100.0%" in qtd_out["collapsedHtml"] and ">90.7%<" in qtd_out["collapsedHtml"]
-    assert qtd_out["expandedScale"] == 100 and "0–50%" not in qtd_out["expandedHead"]
+    assert qtd_out["expandedScale"] == 100 and "0–50%" not in qtd_out["expandedHead"] and "inline-size:3.8%" in qtd_out["expandedHtml"]
 
     pk_script = _VM_NODE_HELPER + f"""
 const byId = {{}};

@@ -1,5 +1,5 @@
 /* SPDX-License-Identifier: Apache-2.0 */
-/* AGY-Nexus /web/v9 — Hourly Whisker Plots & Compact 4-Tile / 5-Col Additive Billing Card */
+/* AGY-Nexus /web/v9 -- Hourly Whisker Plots & Compact 4-Tile / 5-Col Additive Billing Card */
 (() => {
   const root = typeof window !== "undefined" ? window : globalThis;
   const V9 = (root.AgyV9 = root.AgyV9 || {});
@@ -44,7 +44,7 @@
   function formatSpanPrefix(b) {
     const tag = resolveSpanTag(b), p = (b && b.period) || {};
     const shortSpan = p.start_date && p.end_date && V9.Analytics?.formatShortSpan ? V9.Analytics.formatShortSpan(p.start_date, p.end_date) : "";
-    return [tag, shortSpan].filter(Boolean).join(" · ");
+    return [tag, shortSpan].filter(Boolean).join(" \u00b7 ");
   }
 
   function isSingleTodaySpan(b, hw, rows, actDays) {
@@ -69,7 +69,7 @@
       if (c.in_window && !c.future && c.weekday >= 0 && c.weekday < 7) dowTotals[c.weekday] += Number(metric === "cost" ? c.cost_usd : (metric === "tokens" ? c.tokens : c.steps)) || 0;
     });
     return {
-      subNote: `${spanPrefix ? `${spanPrefix} · ` : ""}Weekday summary`, footNote: "",
+      subNote: `${spanPrefix ? `${spanPrefix} \u00b7 ` : ""}Weekday summary`, footNote: "",
       opt: {
         animation: false, independentXSpan: true, yUnit: `cadence_${metric}`, backgroundColor: "transparent",
         tooltip: { trigger: "axis", confine: true, backgroundColor: t.elev, borderColor: t.spine, textStyle: { color: t.text, fontSize: 12 } },
@@ -94,7 +94,7 @@
     const l24Data = rows.map((r) => (showL24 && r.last_24h != null && Number(r.last_24h) > 0 ? Number(r.last_24h) : null));
     const series = [
       {
-        name: "Min–Max Range", type: "custom", itemStyle: { color: stemColor },
+        name: "Min\u2013Max Range", type: "custom", itemStyle: { color: stemColor },
         renderItem: (_params, api) => {
           const xIdx = api.value(0), yMin = api.value(1), yAvg = api.value(2), yMax = api.value(3), obs = api.value(4);
           if (!obs || yMax <= 0) return null;
@@ -113,7 +113,7 @@
       },
       avgSeries,
     ];
-    const legendData = [{ name: "Min–Max Range", icon: "path://M3,1H11V2.6H8V13.4H11V15H3V13.4H6V2.6H3Z", itemStyle: { color: stemColor, borderWidth: 0 } }, avgLegend];
+    const legendData = [{ name: "Min\u2013Max Range", icon: "path://M3,1H11V2.6H8V13.4H11V15H3V13.4H6V2.6H3Z", itemStyle: { color: stemColor, borderWidth: 0 } }, avgLegend];
     if (showL24) {
       series.push({ name: "Last 24h", type: "scatter", symbol: "circle", symbolSize: 7, itemStyle: { color: l24Color, borderColor: t.surface, borderWidth: 1.2 }, data: l24Data, z: 4 });
       legendData.push({ name: "Last 24h", icon: "circle", itemStyle: { color: l24Color, borderColor: t.surface, borderWidth: 1 } });
@@ -139,9 +139,9 @@
         formatter: (params) => {
           const first = Array.isArray(params) ? params[0] : params, idx = first ? first.dataIndex : 0;
           const row = rows[idx] || {}, hLbl = hw.hours[idx] || `${String(idx).padStart(2, "0")}h`;
-          if (!row.active_days) return `${esc(hLbl)} · No active sessions in window`;
+          if (!row.active_days) return `${esc(hLbl)} \u00b7 No active sessions in window`;
           if (todayOnly) return `${esc(hLbl)} (${esc(fmtActiveDays(row.active_days))})<br>${metricLbl}: ${esc(formatWhiskerVal(row.avg ?? row.max, opM))}`;
-          const base = `${esc(hLbl)} (${esc(fmtActiveDays(row.active_days))})<br>Max: ${esc(formatWhiskerVal(row.max, opM))} · Avg: ${esc(formatWhiskerVal(row.avg, opM))} · Min: ${esc(formatWhiskerVal(row.min, opM))}`;
+          const base = `${esc(hLbl)} (${esc(fmtActiveDays(row.active_days))})<br>Max: ${esc(formatWhiskerVal(row.max, opM))} \u00b7 Avg: ${esc(formatWhiskerVal(row.avg, opM))} \u00b7 Min: ${esc(formatWhiskerVal(row.min, opM))}`;
           return showL24 && row.last_24h != null ? `${base}<br>Last 24h: ${esc(formatWhiskerVal(row.last_24h, opM))}` : base;
         },
       },
@@ -154,10 +154,10 @@
       },
       series,
     };
-    const daysTxt = fmtActiveDays(actDays), subPrefix = spanPrefix ? `${spanPrefix} · ` : "";
+    const daysTxt = fmtActiveDays(actDays), subPrefix = spanPrefix ? `${spanPrefix} \u00b7 ` : "";
     return {
       opt,
-      subNote: todayOnly ? `${subPrefix}${daysTxt}` : `${subPrefix}${daysTxt} · Min / Avg / Max${showL24 ? " + Last 24h" : ""}`,
+      subNote: todayOnly ? `${subPrefix}${daysTxt}` : `${subPrefix}${daysTxt} \u00b7 Min / Avg / Max${showL24 ? " + Last 24h" : ""}`,
       footNote: "",
     };
   }
@@ -179,9 +179,9 @@
 
   function formatZeroSafe(val, opts) {
     if (V9.BillingMath?.formatZeroSafe) return V9.BillingMath.formatZeroSafe(val, opts);
-    if (val === null || val === undefined || val === "" || typeof val === "boolean") return "—";
+    if (val === null || val === undefined || val === "" || typeof val === "boolean") return "\u2014";
     const n = Number(val);
-    if (!Number.isFinite(n)) return "—";
+    if (!Number.isFinite(n)) return "\u2014";
     const usdStyle = String((opts && (opts.usdStyle || opts.style)) || V9.state?.usdStyle || "auto").trim().toLowerCase();
     if (Math.round(Math.abs(n) * 100) === 0) return usdStyle === "cents" ? "$0.00" : "$0";
     return fmtUsdVal(n, opts);
@@ -189,7 +189,7 @@
 
   function fmtTierUsdCell(val, isEst, opts) {
     const formatted = formatZeroSafe(val, opts);
-    if (formatted === "—" || formatted === "$0" || formatted === "$0.00") return formatted;
+    if (formatted === "\u2014" || formatted === "$0" || formatted === "$0.00") return formatted;
     return `${isEst ? "~" : ""}${formatted}`;
   }
 
@@ -274,15 +274,17 @@
     };
   }
 
-  function renderTierRow(tier, isCur, baseUsdOrOpts, inactiveIdx) {
+  function renderTierRow(tier, isCur, baseUsdOrOpts, _inactiveIdx) {
     const opts = baseUsdOrOpts && typeof baseUsdOrOpts === "object" ? baseUsdOrOpts : undefined;
-    const norm = normalizeRawRowForRender(tier, isCur), isInactive = Number(inactiveIdx) >= 0, isEst = !isCur;
-    const cls = [isCur ? "is-solo" : "", isInactive ? "v9-billing-inactive-row is-collapsed" : ""].filter(Boolean).join(" ");
-    const attrs = `${isInactive ? ` id="v9-billing-inactive-${inactiveIdx}" hidden` : ""} data-current="${isCur ? "true" : "false"}" data-tier-id="${esc(norm.id || "")}"`;
+    const norm = normalizeRawRowForRender(tier, isCur), isEst = !isCur;
+    const cls = isCur ? "is-solo" : "";
+    const attrs = ` data-current="${isCur ? "true" : "false"}" data-tier-id="${esc(norm.id || "")}"`;
     const curPill = isCur ? `<span class="v9-tier-cur-pill">Current</span>` : "";
     const loadTxt = fmtLoadPct(norm.quotaLoadPct), subTxt = loadTxt ? `${loadTxt} load` : (norm.spilloverUnavailable ? "Quota N/A" : (norm.notes || ""));
     const subHtml = subTxt ? `<div class="v9-cell-sub">${esc(subTxt)}</div>` : "", estCls = isEst ? " v9-bill-est" : "";
-    return `<tr class="${cls}"${attrs}><td><div class="v9-tier-head"><span class="v9-cell-main">${esc(norm.label)}</span>${curPill}</div>${subHtml}</td><td class="num v9-mono-num">${esc(fmtTierUsdCell(norm.planPerMonthUsd, false, opts))}</td><td class="num v9-mono-num${estCls}">${esc(fmtTierUsdCell(norm.creditsPerMonthUsd, isEst, opts))}</td><td class="num v9-mono-num${estCls}">${esc(fmtTierUsdCell(norm.apiPerMonthUsd, isEst, opts))}</td><td class="num v9-mono-num${estCls}"><strong>${esc(fmtTierUsdCell(norm.grandTotalPerMonthUsd, isEst, opts))}</strong></td></tr>`;
+    const grandTxt = fmtTierUsdCell(norm.grandTotalPerMonthUsd, isEst, opts);
+    const grandUnit = grandTxt !== "\u2014" ? ' <span class="v9-cell-sub">per mo</span>' : "";
+    return `<tr class="${cls}"${attrs}><td><div class="v9-tier-head"><span class="v9-cell-main">${esc(norm.label)}</span>${curPill}</div>${subHtml}</td><td class="num v9-mono-num">${esc(fmtTierUsdCell(norm.planPerMonthUsd, false, opts))}</td><td class="num v9-mono-num${estCls}">${esc(fmtTierUsdCell(norm.creditsPerMonthUsd, isEst, opts))}</td><td class="num v9-mono-num${estCls}">${esc(fmtTierUsdCell(norm.apiPerMonthUsd, isEst, opts))}</td><td class="num v9-mono-num${estCls}"><strong>${esc(grandTxt)}</strong>${grandUnit}</td></tr>`;
   }
 
   function sortTierList(list) {
@@ -309,29 +311,10 @@
   }
 
   function renderTierRows(tiers, fmtOpts) {
-    const active = [], inactive = [];
-    (Array.isArray(tiers) ? tiers : []).forEach((t) => (t.isInactive ? inactive : active).push(t));
-    const sAct = sortTierList(active), sInact = sortTierList(inactive);
-    const activeHtml = sAct.map((t) => renderTierRow(t, t.isCurrent, fmtOpts, -1)).join("");
-    if (!sInact.length) return activeHtml;
-    const ctrlIds = sInact.map((_, i) => `v9-billing-inactive-${i}`).join(" ");
-    const summaryHtml = `<tr class="v9-billing-inactive-summary"><td colspan="5"><button type="button" class="v9-billing-toggle-btn" aria-expanded="false" aria-controls="${esc(ctrlIds)}" data-count="${sInact.length}">\u25B8 Inactive Tiers (${sInact.length})</button></td></tr>`;
-    return `${activeHtml}${summaryHtml}${sInact.map((t, i) => renderTierRow(t, t.isCurrent, fmtOpts, i)).join("")}`;
+    return sortTierList(Array.isArray(tiers) ? tiers : []).map((t) => renderTierRow(t, t.isCurrent, fmtOpts, -1)).join("");
   }
 
   function bindBillingToggle(bodyEl) {
-    const btn = bodyEl.querySelector(".v9-billing-toggle-btn");
-    if (btn) {
-      const count = Number(btn.dataset.count || 0);
-      btn.addEventListener("click", () => {
-        const open = btn.getAttribute("aria-expanded") !== "true";
-        btn.setAttribute("aria-expanded", open ? "true" : "false");
-        btn.textContent = `${open ? "\u25BE" : "\u25B8"} Inactive Tiers (${count})`;
-        bodyEl.querySelectorAll("tr.v9-billing-inactive-row").forEach((tr) => {
-          tr.hidden = !open; tr.classList.toggle("is-collapsed", !open); tr.classList.toggle("is-expanded", open);
-        });
-      });
-    }
     if (!bodyEl._v9SortClickBound && typeof bodyEl.addEventListener === "function") {
       bodyEl._v9SortClickBound = true;
       bodyEl.addEventListener("click", (ev) => {
@@ -341,7 +324,7 @@
         const defDir = sortBtn.getAttribute("data-billing-dir") || "desc";
         if (!sortKey) return;
         const srcTable = sortBtn.closest?.("table[data-v9-table]")?.getAttribute?.("data-v9-table");
-        const lblEl = sortBtn.querySelector?.(".v9-hide-narrow") || sortBtn.querySelector?.(".v9-th-lbl");
+        const lblEl = sortBtn.querySelector?.(".v9-th-lbl");
         const labelText = String((lblEl ? lblEl.textContent : sortBtn.textContent) || sortKey).replace(/\s+/g, " ").trim();
         if (tierSort.key === sortKey) tierSort.dir = tierSort.dir === "asc" ? "desc" : "asc";
         else { tierSort.key = sortKey; tierSort.dir = defDir === "asc" ? "asc" : "desc"; }
@@ -380,7 +363,7 @@
     ensureHeaderUsdBadge();
     const spanPrefix = formatSpanPrefix(b);
     if (subEl) {
-      subEl.textContent = spanPrefix ? `${spanPrefix} · Pool & subscription attribution` : "Pool & subscription attribution";
+      subEl.textContent = spanPrefix ? `${spanPrefix} \u00b7 Monthly subscription rates (USD per mo)` : "Monthly subscription rates (USD per mo)";
       subEl.hidden = false;
     }
     if (footEl) { footEl.textContent = ""; footEl.hidden = true; }
@@ -389,11 +372,11 @@
     const tierRows = renderTierRows(tiers, fmtOpts);
     const colgroup = '<colgroup><col class="v9-bill-col-tier" /><col class="v9-bill-col-plan" /><col class="v9-bill-col-credits" /><col class="v9-bill-col-api" /><col class="v9-bill-col-total" /></colgroup>';
     const ths = [
-      billingSortTh("tier", '<span class="v9-hide-narrow">Tier &amp; Quota Load</span><span class="v9-show-narrow">Tier</span>', "", "asc"),
-      billingSortTh("plan", "Plan", "num", "desc"),
-      billingSortTh("credits", '<span class="v9-hide-narrow">+ Credits</span><span class="v9-show-narrow">+Cr</span>', "num", "desc"),
-      billingSortTh("api", '<span class="v9-hide-narrow">+ API</span><span class="v9-show-narrow">+API</span>', "num", "desc"),
-      billingSortTh("total", '<span class="v9-hide-narrow v9-hide-sm">Grand Total per Month</span><span class="v9-show-sm">Total per Mo</span><span class="v9-show-narrow">Total</span>', "num", "desc"),
+      billingSortTh("tier", "Plan Tier &amp; Quota Load", "", "asc"),
+      billingSortTh("plan", "Base Monthly Plan", "num", "desc"),
+      billingSortTh("credits", "+ Top-Up Credits Needed", "num", "desc"),
+      billingSortTh("api", "+ Overflow API Needed", "num", "desc"),
+      billingSortTh("total", "Est Monthly Cost for Your Workload", "num", "desc"),
     ].join("");
     bodyEl.innerHTML = `<div class="va-table-wrap v9-table-scroll" tabindex="0" role="region" aria-label="Subscription additive billing comparison"><table class="v9-table booktabs v9-billing-table" data-v9-table="billing_tiers">${colgroup}<thead><tr>${ths}</tr></thead><tbody>${tierRows || `<tr><td colspan="5" class="v9-cell-sub">Tier pricing loaded from catalog</td></tr>`}</tbody></table></div>`;
     bindBillingToggle(bodyEl);

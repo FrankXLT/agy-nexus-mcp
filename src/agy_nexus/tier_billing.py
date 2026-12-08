@@ -381,6 +381,7 @@ def _assemble_billing_payload(
     plan_mo_raw = current_tier.get("plan_monthly_usd")
     if plan_mo_raw is None: plan_mo_raw = current_tier.get("monthly_usd")
     actual_spend_usd = float(current_tier.get("grand_total_usd") or 0.0)
+    market_value_usd = round(eff_retail_usd + eff_api, 2)
     return {
         "currency": "USD", "active_profile": active_profile, "active_tier_id": active_tier_id,
         "window_days": w_days, "active_days": a_days, "months_factor": round(months_factor, 2),
@@ -393,10 +394,12 @@ def _assemble_billing_payload(
         "avg_usd_per_active_day": round(eff_retail_usd / a_days, 2),
         "current_usage_usd": retail_eq_usd, "est_api_retail_usd": retail_eq_usd,
         "api_retail_equivalent_usd": retail_eq_usd,
+        "market_value_usd": market_value_usd,
         "est_api_only_usd": est_api_only_usd,
         "actual_spend_usd": actual_spend_usd,
         "actual_spend_per_month_usd": float(current_tier.get("grand_total_per_month_usd") or 0.0),
         "net_savings_usd": round(est_api_only_usd - actual_spend_usd, 2),
+        "net_savings_market_usd": round(market_value_usd - actual_spend_usd, 2),
         "credits_purchased_usd": eff_credits,
         "effective_plan_cost_usd": float(current_tier.get("plan_usd") or 0.0),
         "active_plan_usd": float(current_tier.get("plan_usd") or 0.0),

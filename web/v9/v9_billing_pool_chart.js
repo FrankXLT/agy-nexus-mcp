@@ -1,5 +1,5 @@
 /* SPDX-License-Identifier: Apache-2.0 */
-/* AGY-Nexus /web/v9 — Cadence-Aware Daily Cost by Model Stacked Bar Chart & Breakdown Table */
+/* AGY-Nexus /web/v9 -- Cadence-Aware Daily Cost by Model Stacked Bar Chart & Breakdown Table */
 ((global) => {
   "use strict";
   const root = global && global.window ? global.window : global;
@@ -7,7 +7,7 @@
   if (!root.V9) root.V9 = V9;
 
   const TABLE_ID = "daily_cost_models";
-  const DEFAULT_SORT = { key: "cost", dir: "desc" };
+  const DEFAULT_SORT = { key: "market", dir: "desc" };
   let poolChart = null, poolRo = null, poolRoHost = null, lastBundle = null, lastOpts = null, lastWidthPx = 0;
 
   const getEl = (id) => (typeof document !== "undefined" && typeof document.getElementById === "function" ? document.getElementById(id) : null);
@@ -15,15 +15,23 @@
   const readCss = (k, fb) => (typeof V9.cssVar === "function" ? V9.cssVar(k, fb) : fb);
   const isDark = () => String((typeof document !== "undefined" && (document.documentElement?.dataset?.theme || document.documentElement?.getAttribute?.("data-theme"))) || V9.state?.theme || "").startsWith("dark");
   const num = (v, fb = 0) => { const n = Number(v); return v !== "" && v != null && typeof v !== "boolean" && Number.isFinite(n) ? n : fb; };
-  const round1 = (n) => Math.round(num(n, 0) * 10) / 10;
-  const round2 = (n) => Math.round(num(n, 0) * 100) / 100;
-  const round4 = (n) => Math.round(num(n, 0) * 10000) / 10000;
-  const fmtNum = (n) => (typeof V9.fmtNum === "function" ? V9.fmtNum(n) : Math.round(num(n, 0)).toLocaleString("en-US"));
+  const round1 = (n) => Math.round(num(n, 0) * 10) / 10, round2 = (n) => Math.round(num(n, 0) * 100) / 100, round4 = (n) => Math.round(num(n, 0) * 10000) / 10000;
   const fmtUsd2 = (v) => `$${round2(v).toLocaleString("en-US", { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`;
   const fmtRate = (v) => { const n = num(v, NaN); return Number.isFinite(n) ? `$${n.toFixed(n > 0 && n < 0.1 ? 3 : 2)}` : ""; };
   const safeCol = (c) => (typeof c === "string" && /^(#[0-9a-fA-F]{3,8}|var\(--[a-zA-Z0-9_-]+\)|rgba?\([0-9.,\s%]+\))$/.test(c.trim()) ? c.trim() : "#2563EB");
   const mutedColor = () => safeCol(readCss("--v9-sunset-muted", readCss("--text-muted", isDark() ? "#94A3B8" : "#64748B")));
-  const resolveApiColor = (dark) => safeCol(readCss("--v9-pool-api", readCss("--v9-api-1", dark ? "#FBBF24" : "#D97706")));
+  const slateColor = () => safeCol(V9.UiShared?.slateColor ? V9.UiShared.slateColor() : mutedColor());
+  const isModelDeprecated = (o) => Boolean(o && (o.deprecated ?? o.is_deprecated ?? o.is_sunset ?? o.is_retired));
+  const normModelLabel = (raw, fb) => {
+    const out = V9.UiShared?.normalizeModelLabel ? V9.UiShared.normalizeModelLabel(raw) : "";
+    if (out) return out;
+    const src = raw && typeof raw === "object" ? (raw.label || raw.short_label || raw.model_key || raw.key || "") : raw;
+    return String(src || fb || "").trim();
+  };
+  const isMeteredFake = (mk, lbl) => {
+    const k = String(mk || "").trim().toLowerCase(), l = String(lbl || "").trim().toLowerCase();
+    return k === "__metered_api__" || k === "metered" || k === "api" || l === "metered gemini api" || l === "metered";
+  };
 
   function fmtTok(v) {
     if (typeof V9.fmtTok === "function") return V9.fmtTok(v);
@@ -42,10 +50,8 @@
   }
 
   function resolveModelColor(meta, mk, idx) {
-    if (typeof V9.getModelColor === "function") {
-      const dep = Boolean(meta?.deprecated ?? meta?.is_deprecated ?? meta?.is_sunset ?? meta?.is_retired);
-      return safeCol(V9.getModelColor(meta || mk, meta?.vendor_family || meta?.pool_key || meta?.pool, dep));
-    }
+    if (isModelDeprecated(meta)) return slateColor();
+    if (typeof V9.getModelColor === "function") return safeCol(V9.getModelColor(meta || mk, meta?.vendor_family || meta?.pool_key || meta?.pool, false));
     return safeCol(typeof V9.getSeriesColor === "function" ? V9.getSeriesColor(idx) : "#2563EB");
   }
 
@@ -58,7 +64,7 @@
   }
 
   function resolveCadence(src, dates, bundle) {
-    const sh = num(src?.step_hours, 0), res = String(src?.resolution || "").trim().toLowerCase();
+    const sh = num(src?.step_hours, 0), res = String(src?.resolution || src?.cadence || "").trim().toLowerCase();
     if (sh === 1 || res === "1h" || res.includes("hour") || dates.some((d) => /\d{2}:\d{2}/.test(String(d || "")))) return { stepHours: 1, tag: "(Hourly)", label: "Hourly" };
     if (sh >= 168 || res.includes("week")) return { stepHours: 168, tag: "(Weekly)", label: "Weekly" };
     if (sh === 24 || res.includes("daily") || res.includes("24h")) return { stepHours: 24, tag: "(Daily)", label: "Daily" };
@@ -69,14 +75,9 @@
   function adaptivelyBinSeries(rawDates, rawLayers, keys, cad) {
     const dates = Array.isArray(rawDates) ? rawDates.map((d) => String(d || "").trim()) : [], n = dates.length;
     const cleanLayer = (k) => { const a = Array.isArray(rawLayers?.[k]) ? rawLayers[k] : []; return Array.from({ length: n }, (_, i) => Math.max(0, num(a[i], 0))); };
-    if (!n) {
-      const empty = {}; keys.forEach((k) => { empty[k] = []; });
-      return { dates: [], layers: empty, stepHours: cad.stepHours, cadenceTag: cad.tag, cadenceLabel: cad.label };
-    }
-    const isHourly = cad.stepHours === 1 || dates.some((d) => /\d{2}:\d{2}/.test(d));
-    const daySet = new Set(dates.map((d) => d.slice(0, 10)).filter(Boolean));
-    const binDaily = isHourly && daySet.size >= 4 && daySet.size <= 92;
-    const binWeekly = (isHourly && daySet.size > 92) || (!isHourly && cad.stepHours < 168 && daySet.size > 92);
+    if (!n) { const empty = {}; keys.forEach((k) => { empty[k] = []; }); return { dates: [], layers: empty, stepHours: cad.stepHours, cadenceTag: cad.tag, cadenceLabel: cad.label }; }
+    const isHourly = cad.stepHours === 1 || dates.some((d) => /\d{2}:\d{2}/.test(d)), daySet = new Set(dates.map((d) => d.slice(0, 10)).filter(Boolean));
+    const binDaily = isHourly && daySet.size >= 4 && daySet.size <= 92, binWeekly = (isHourly && daySet.size > 92) || (!isHourly && cad.stepHours < 168 && daySet.size > 92);
     if (!binDaily && !binWeekly) {
       const outLayers = {}; keys.forEach((k) => { outLayers[k] = cleanLayer(k).map(round4); });
       const eff = isHourly ? { stepHours: 1, tag: "(Hourly)", label: "Hourly" } : (cad.stepHours >= 168 ? { stepHours: 168, tag: "(Weekly)", label: "Weekly" } : { stepHours: 24, tag: "(Daily)", label: "Daily" });
@@ -94,73 +95,39 @@
     return { dates: outDates, layers: outLayers, stepHours: weekly ? 168 : 24, cadenceTag: weekly ? "(Weekly)" : "(Daily)", cadenceLabel: weekly ? "Weekly" : "Daily" };
   }
 
-  function bucketLookupKey(raw, stepHours) {
-    const s = String(raw || "").trim();
-    if (stepHours === 1) { const m = /^(\d{4}-\d{2}-\d{2})[T ](\d{2})/.exec(s); return m ? `${m[1]} ${m[2]}` : s; }
-    return stepHours >= 168 ? isoMonday(s) : s.slice(0, 10);
-  }
-
-  function resolveApiCostSeries(bundle) {
-    const empty = { dates: [], data: [], total: 0, directApiUsd: 0, stepHours: 24, cadenceTag: "(Daily)", cadenceLabel: "Daily" };
-    if (!bundle || typeof bundle !== "object") return empty;
-    const isScoped = Boolean(bundle.project_scope);
-    const dcp = isScoped
-      ? (bundle.project_billing?.daily_cost_by_pool || bundle.project_scope?.daily_cost_by_pool || bundle.daily_cost_by_pool || {})
-      : (bundle.home_billing?.daily_cost_by_pool || bundle.daily_cost_by_pool || {});
-    const directApiUsd = round2(isScoped
-      ? num(bundle.project_billing?.direct_api_usd ?? bundle.project_scope?.billing?.direct_api_usd ?? dcp.totals?.api, 0)
-      : num(bundle.home_billing?.summary?.direct_api_usd ?? dcp.totals?.api, 0));
-    const rawDates = Array.isArray(dcp.dates) ? dcp.dates.map((d) => String(d || "")) : [];
-    const rawApi = Array.isArray(dcp.api_series) ? dcp.api_series : (Array.isArray(dcp.layers?.api) ? dcp.layers.api : []);
-    if (!rawDates.length || !rawApi.length) return { ...empty, directApiUsd };
-    const binned = adaptivelyBinSeries(rawDates, { api: rawApi }, ["api"], resolveCadence(dcp, rawDates, bundle));
-    const data = binned.layers.api || [];
-    const total = round2(data.reduce((a, v) => a + v, 0));
-    return { dates: binned.dates, data, total, directApiUsd: Math.max(directApiUsd, total), stepHours: binned.stepHours, cadenceTag: binned.cadenceTag, cadenceLabel: binned.cadenceLabel };
-  }
-
   function resolveModelMeta(bundle, mk) {
-    const lists = [
-      bundle?.project_scope?.billing?.model_rate_card, bundle?.project_billing?.model_rate_card,
-      bundle?.home_billing?.model_rate_card, bundle?.model_rate_card,
-      bundle?.project_scope?.model_usage_vs_target, bundle?.model_usage_vs_target,
-      bundle?.model_balance, bundle?.model_breakdown, bundle?.project_scope?.model_breakdown,
-    ];
-    for (let i = 0; i < lists.length; i += 1) {
-      const hit = Array.isArray(lists[i]) ? lists[i].find((r) => r && (r.model_key === mk || r.key === mk)) : null;
-      if (hit) return hit;
-    }
+    const lists = [bundle?.project_scope?.billing?.model_rate_card, bundle?.project_billing?.model_rate_card, bundle?.home_billing?.model_rate_card, bundle?.model_rate_card, bundle?.project_scope?.model_usage_vs_target, bundle?.model_usage_vs_target, bundle?.model_balance, bundle?.model_breakdown, bundle?.project_scope?.model_breakdown];
+    for (let i = 0; i < lists.length; i += 1) { const hit = Array.isArray(lists[i]) ? lists[i].find((r) => r && (r.model_key === mk || r.key === mk)) : null; if (hit) return hit; }
     return null;
   }
 
   function resolveModelSeries(bundle) {
-    const empty = { mode: "model", dates: [], models: [], apiData: [], apiTotal: 0, directApiUsd: 0, totals: { all: 0 }, stepHours: 24, cadenceTag: "(Daily)", cadenceLabel: "Daily" };
+    const empty = { mode: "model", dates: [], models: [], totals: { all: 0 }, stepHours: 24, cadenceTag: "(Daily)", cadenceLabel: "Daily" };
     if (!bundle || typeof bundle !== "object") return empty;
-    const hasCL = (o) => Boolean(o && o.cost_layers && typeof o.cost_layers === "object" && Object.keys(o.cost_layers).length);
-    const ms = bundle.project_scope
-      ? (hasCL(bundle.project_scope?.model_series) ? bundle.project_scope.model_series : (bundle.model_series || bundle.project_scope?.model_series || {}))
-      : (hasCL(bundle.model_series) ? bundle.model_series : (bundle.project_scope?.model_series || bundle.model_series || {}));
-    const apiInfo = resolveApiCostSeries(bundle);
-    const rawDates = Array.isArray(ms.dates) ? ms.dates.map((d) => String(d || "")) : [];
-    const costLayers = ms.cost_layers && typeof ms.cost_layers === "object" ? ms.cost_layers : {};
-    const rawKeys = Array.from(new Set([...(Array.isArray(ms.keys) ? ms.keys : []), ...Object.keys(costLayers)])).filter((k) => Array.isArray(costLayers[k]));
-    if (!rawDates.length || !rawKeys.length) {
-      return (apiInfo.dates.length && apiInfo.total > 0)
-        ? { ...empty, dates: apiInfo.dates, apiData: apiInfo.data.slice(), apiTotal: apiInfo.total, directApiUsd: apiInfo.directApiUsd, totals: { all: apiInfo.total }, stepHours: apiInfo.stepHours, cadenceTag: apiInfo.cadenceTag, cadenceLabel: apiInfo.cadenceLabel }
-        : { ...empty, directApiUsd: apiInfo.directApiUsd, stepHours: apiInfo.stepHours, cadenceTag: apiInfo.cadenceTag, cadenceLabel: apiInfo.cadenceLabel };
+    const isScoped = Boolean(bundle.project_scope);
+    const dcm = isScoped ? (bundle.project_billing?.daily_cost_by_model || bundle.project_scope?.billing?.daily_cost_by_model || bundle.daily_cost_by_model) : (bundle.home_billing?.daily_cost_by_model || bundle.daily_cost_by_model);
+    let src = null, rawDates = [], costLayers = {}, rawKeys = [], labels = {};
+    if (dcm && Array.isArray(dcm.dates) && dcm.dates.length && Array.isArray(dcm.series) && dcm.series.length) {
+      src = dcm; rawDates = dcm.dates.map((d) => String(d || ""));
+      dcm.series.forEach((s) => { const mk = String(s?.model_key || s?.key || "").trim(); if (!mk || !Array.isArray(s.data) || isMeteredFake(mk, s.label)) return; costLayers[mk] = s.data; rawKeys.push(mk); if (s.label) labels[mk] = s.label; });
+    } else {
+      const hasCL = (o) => Boolean(o && o.cost_layers && typeof o.cost_layers === "object" && Object.keys(o.cost_layers).length);
+      const ms = isScoped ? (hasCL(bundle.project_scope?.model_series) ? bundle.project_scope.model_series : (bundle.model_series || bundle.project_scope?.model_series || {})) : (hasCL(bundle.model_series) ? bundle.model_series : (bundle.project_scope?.model_series || bundle.model_series || {}));
+      src = ms; rawDates = Array.isArray(ms.dates) ? ms.dates.map((d) => String(d || "")) : [];
+      costLayers = ms.cost_layers && typeof ms.cost_layers === "object" ? ms.cost_layers : {}; labels = ms.labels && typeof ms.labels === "object" ? ms.labels : {};
+      rawKeys = Array.from(new Set([...(Array.isArray(ms.keys) ? ms.keys : []), ...Object.keys(costLayers)])).filter((k) => Array.isArray(costLayers[k]) && !isMeteredFake(k, labels[k]));
     }
-    const binned = adaptivelyBinSeries(rawDates, costLayers, rawKeys, resolveCadence(ms, rawDates, bundle)), apiMap = new Map();
-    if (apiInfo.total > 0) apiInfo.dates.forEach((d, i) => { const bk = bucketLookupKey(d, binned.stepHours); apiMap.set(bk, (apiMap.get(bk) || 0) + num(apiInfo.data[i], 0)); });
-    let apiData = binned.dates.map((d) => round4(apiMap.get(bucketLookupKey(d, binned.stepHours)) || 0));
-    if (apiInfo.total > 0 && apiData.every((v) => v <= 0) && apiInfo.dates.length === binned.dates.length) apiData = apiInfo.data.slice();
-    const apiTotal = round2(apiData.reduce((a, v) => a + v, 0));
+    if (!rawDates.length || !rawKeys.length) return empty;
+    const binned = adaptivelyBinSeries(rawDates, costLayers, rawKeys, resolveCadence(src, rawDates, bundle));
     const models = rawKeys.map((mk, idx) => {
       const data = binned.layers[mk] || [], total = round2(data.reduce((a, v) => a + v, 0));
       if (total <= 0 && !data.some((v) => v > 0)) return null;
-      const meta = resolveModelMeta(bundle, mk), col = resolveModelColor(meta, mk, idx);
-      return { key: mk, name: String(meta?.label || meta?.short_label || ms.labels?.[mk] || mk), legName: String(meta?.short_label || meta?.label || ms.labels?.[mk] || mk), color: col, data, total };
+      const meta = resolveModelMeta(bundle, mk), rawLbl = meta?.label || meta?.short_label || labels[mk] || mk;
+      if (isMeteredFake(mk, rawLbl)) return null;
+      const name = normModelLabel(rawLbl, mk);
+      return { key: mk, name, legName: name, color: resolveModelColor(meta, mk, idx), data, total };
     }).filter(Boolean).sort((a, b) => b.total - a.total);
-    return { mode: "model", dates: binned.dates, models, apiData, apiTotal, directApiUsd: apiInfo.directApiUsd, totals: { all: round2(models.reduce((a, m) => a + m.total, 0) + apiTotal) }, stepHours: binned.stepHours, cadenceTag: binned.cadenceTag, cadenceLabel: binned.cadenceLabel };
+    return { mode: "model", dates: binned.dates, models, totals: { all: round2(models.reduce((a, m) => a + m.total, 0)) }, stepHours: binned.stepHours, cadenceTag: binned.cadenceTag, cadenceLabel: binned.cadenceLabel };
   }
 
   function formatAxisBucketLabel(raw, stepHours, multiDay) {
@@ -184,8 +151,7 @@
     if (stepHours === 1) {
       const m = /^(\d{4}-\d{2}-\d{2})[T ](\d{2}:\d{2})/.exec(s);
       if (m) {
-        const d = typeof V9.fmtDate === "function" ? (V9.fmtDate(m[1]) || m[1]) : m[1];
-        const c = typeof V9.fmtClock === "function" ? (V9.fmtClock(`${m[1]}T${m[2]}:00`) || m[2]) : m[2];
+        const d = typeof V9.fmtDate === "function" ? (V9.fmtDate(m[1]) || m[1]) : m[1], c = typeof V9.fmtClock === "function" ? (V9.fmtClock(`${m[1]}T${m[2]}:00`) || m[2]) : m[2];
         return `${d} ${c}`.trim();
       }
     }
@@ -196,20 +162,16 @@
   function buildCostTooltip(parsed, text, elev, spineCol, gridCol, axisFont) {
     return {
       trigger: "axis", renderMode: "html", axisPointer: { type: "shadow" }, confine: true,
-      backgroundColor: elev, borderColor: spineCol, borderWidth: 1,
-      extraCssText: "font-variant-numeric: tabular-nums;",
+      backgroundColor: elev, borderColor: spineCol, borderWidth: 1, extraCssText: "font-variant-numeric: tabular-nums;",
       textStyle: { color: text, fontSize: 12, fontFamily: axisFont },
       formatter: (params) => {
         const rawList = Array.isArray(params) ? params : (params ? [params] : []);
         if (!rawList.length) return "";
-        const idx = num(rawList[0].dataIndex, 0);
-        const hdr = formatTooltipBucket(parsed.dates[idx] ?? rawList[0].axisValueLabel ?? rawList[0].name, parsed.stepHours);
-        const active = rawList.length > 3 ? rawList.filter((p) => num(p?.value, 0) > 0) : rawList;
-        const list = active.length ? active : rawList;
+        const idx = num(rawList[0].dataIndex, 0), hdr = formatTooltipBucket(parsed.dates[idx] ?? rawList[0].axisValueLabel ?? rawList[0].name, parsed.stepHours);
+        const active = rawList.length > 3 ? rawList.filter((p) => num(p?.value, 0) > 0) : rawList, list = active.length ? active : rawList;
         let total = 0;
         const rows = list.map((p) => {
-          const val = Math.max(0, num(p?.value, 0));
-          total += val;
+          const val = Math.max(0, num(p?.value, 0)); total += val;
           const dot = `<span style="display:inline-block;inline-size:8px;block-size:8px;border-radius:999px;background:${esc(safeCol(p?.color))};margin-inline-end:6px"></span>`;
           return `<div style="display:flex;align-items:center;justify-content:space-between;gap:14px;font-variant-numeric:tabular-nums"><span>${dot}${esc(p?.seriesName || "")}</span><strong>${esc(fmtUsd2(val))}</strong></div>`;
         }).join("");
@@ -221,23 +183,17 @@
 
   function buildDailyModelCostOption(bundle, opts = {}, parsedArg = null) {
     const parsed = parsedArg || resolveModelSeries(bundle), dark = isDark();
-    const defs = parsed.models.map((m) => ({ name: m.name, color: m.color, stack: "model_usd", data: m.data.slice() }));
-    if (parsed.apiTotal > 0 || parsed.apiData?.some((v) => v > 0)) defs.push({ name: "Metered Gemini API", color: resolveApiColor(dark), stack: "model_usd", data: parsed.apiData.slice() });
+    const defs = (parsed.models || []).map((m) => ({ name: normModelLabel(m.name, m.key), color: m.color, stack: "model_usd", data: m.data.slice() }));
     if (!parsed?.dates?.length || parsed.totals.all <= 0 || !defs.length) return null;
     const text = readCss("--text-primary", dark ? "#F1F5F9" : "#0F172A"), muted = readCss("--text-muted", dark ? "#94A3B8" : "#475569");
     const gridCol = readCss("--border-hairline", dark ? "#1E293B" : "#E2E8F0"), spineCol = readCss("--border-strong", dark ? "#334155" : "#CBD5E1");
     const elev = readCss("--bg-elevated", dark ? "#1E293B" : "#F8FAFC"), axisFont = readCss("--font-mono", "monospace");
-    const multiDay = new Set(parsed.dates.map((d) => String(d || "").slice(0, 10))).size > 1;
-    const axisLabels = parsed.dates.map((d) => formatAxisBucketLabel(d, parsed.stepHours, multiDay));
-    const widthPx = num(opts.widthPx, 0), barMaxW = parsed.stepHours === 1 ? 18 : (parsed.stepHours >= 168 ? 30 : 24);
-    const radius = parsed.dates.length > 31 ? 0 : [1, 1, 0, 0];
+    const multiDay = new Set(parsed.dates.map((d) => String(d || "").slice(0, 10))).size > 1, axisLabels = parsed.dates.map((d) => formatAxisBucketLabel(d, parsed.stepHours, multiDay));
+    const widthPx = num(opts.widthPx, 0), barMaxW = parsed.stepHours === 1 ? 18 : (parsed.stepHours >= 168 ? 30 : 24), radius = parsed.dates.length > 31 ? 0 : [1, 1, 0, 0];
     let maxBin = 0;
-    for (let i = 0; i < parsed.dates.length; i += 1) {
-      let binSum = 0;
-      for (let s = 0; s < defs.length; s += 1) binSum += num(defs[s].data[i], 0);
-      if (binSum > maxBin) maxBin = binSum;
-    }
-    const series = defs.map((sd) => ({ name: sd.name, type: "bar", stack: sd.stack, barMaxWidth: barMaxW, emphasis: { focus: "series" }, itemStyle: { color: sd.color, borderColor: "transparent", borderWidth: 0, borderRadius: radius }, data: sd.data }));
+    for (let i = 0; i < parsed.dates.length; i += 1) { let binSum = 0; for (let s = 0; s < defs.length; s += 1) binSum += num(defs[s].data[i], 0); if (binSum > maxBin) maxBin = binSum; }
+    const rawSeries = defs.map((sd) => ({ name: sd.name, type: "bar", stack: sd.stack, barMaxWidth: barMaxW, emphasis: { focus: "series" }, itemStyle: { color: sd.color, borderColor: "transparent", borderWidth: 0, borderRadius: radius }, data: sd.data }));
+    const series = V9.UiShared?.sortStackedSeriesLargestAtBottom ? V9.UiShared.sortStackedSeriesLargestAtBottom(rawSeries) : rawSeries.sort((a, b) => b.data.reduce((x, y) => x + num(y), 0) - a.data.reduce((x, y) => x + num(y), 0));
     return {
       animation: false, backgroundColor: "transparent", tooltip: buildCostTooltip(parsed, text, elev, spineCol, gridCol, axisFont), legend: { show: false },
       grid: { left: maxBin >= 1000 ? 60 : 52, right: 16, top: 28, bottom: 26, containLabel: false },
@@ -247,61 +203,75 @@
     };
   }
 
+  function resolvePlanPoolUsd(bundle, isScoped) {
+    const bm = V9.BillingMath?.computeBillingModel ? V9.BillingMath.computeBillingModel(bundle) : null;
+    if (isScoped) {
+      const pb = bundle.project_billing || bundle.project_scope?.billing || {};
+      return round2(pb.allocated_plan_share_usd ?? (num(pb.allocated_plan_usd, 0) + num(pb.allocated_credits_usd, 0)));
+    }
+    const sum = bundle.home_billing?.summary || {};
+    if (sum.plan_usd != null || sum.credits_usd != null) return round2(num(sum.plan_usd, 0) + num(sum.credits_usd, 0));
+    return bm ? round2(bm.activePlanUsd + bm.creditsPurchasedUsd) : 0;
+  }
+
+  function buildRateText(rc, u) {
+    const inR = rc?.input_usd_per_1m ?? u?.input_usd_per_1m, caR = rc?.cached_usd_per_1m ?? u?.cached_usd_per_1m, outR = rc?.output_usd_per_1m ?? u?.output_usd_per_1m;
+    if (inR != null && outR != null) return { rateText: `${fmtRate(inR)} / ${fmtRate(caR != null ? caR : num(inR, 0) * 0.25)} / ${fmtRate(outR)}`, rateSort: num(inR, 0) };
+    const rawLbl = String(rc?.rate_label || u?.rate_label || "").trim();
+    if (!rawLbl || /metered/i.test(rawLbl)) return { rateText: "\u2014", rateSort: -1 };
+    return { rateText: rawLbl, rateSort: num((rawLbl.match(/\$?(\d+(?:\.\d+)?)/) || [])[1], 0) };
+  }
+
   function buildModelTableRows(bundle, parsedArg = null) {
     if (!bundle || typeof bundle !== "object") return [];
     const parsed = parsedArg || resolveModelSeries(bundle), isScoped = Boolean(bundle.project_scope);
-    const usageList = isScoped
-      ? (Array.isArray(bundle.project_scope?.model_usage_vs_target) ? bundle.project_scope.model_usage_vs_target : (Array.isArray(bundle.model_usage_vs_target) ? bundle.model_usage_vs_target : []))
-      : (Array.isArray(bundle.model_usage_vs_target) ? bundle.model_usage_vs_target : []);
-    const rateList = isScoped
-      ? ([bundle.project_scope?.billing?.model_rate_card, bundle.project_billing?.model_rate_card, bundle.model_rate_card].find((a) => Array.isArray(a) && a.length) || [])
-      : ([bundle.home_billing?.model_rate_card, bundle.model_rate_card].find((a) => Array.isArray(a) && a.length) || []);
-
-    const chartMap = new Map((parsed.models || []).map((m) => [m.key, m]));
-    const usageMap = new Map(), rateMap = new Map(), keys = [];
-    const addKey = (k) => { if (k && !keys.includes(k)) keys.push(k); };
+    const usageList = isScoped ? (Array.isArray(bundle.project_scope?.model_usage_vs_target) ? bundle.project_scope.model_usage_vs_target : (Array.isArray(bundle.model_usage_vs_target) ? bundle.model_usage_vs_target : [])) : (Array.isArray(bundle.model_usage_vs_target) ? bundle.model_usage_vs_target : []);
+    const rateList = isScoped ? ([bundle.project_scope?.billing?.model_rate_card, bundle.project_billing?.model_rate_card, bundle.model_rate_card].find((a) => Array.isArray(a) && a.length) || []) : ([bundle.home_billing?.model_rate_card, bundle.model_rate_card].find((a) => Array.isArray(a) && a.length) || []);
+    const chartMap = new Map((parsed.models || []).map((m) => [m.key, m])), usageMap = new Map(), rateMap = new Map(), keys = [];
+    const addKey = (k) => { if (k && !keys.includes(k) && !isMeteredFake(k, "")) keys.push(k); };
     usageList.forEach((r) => { const k = String(r?.model_key || r?.key || "").trim(); if (k) { usageMap.set(k, r); addKey(k); } });
     rateList.forEach((r) => { const k = String(r?.model_key || r?.key || "").trim(); if (k) { rateMap.set(k, r); addKey(k); } });
     (parsed.models || []).forEach((m) => addKey(m.key));
-
-    const rows = keys.map((mk, idx) => {
-      const u = usageMap.get(mk) || null, rc = rateMap.get(mk) || null, cm = chartMap.get(mk) || null;
-      const merged = { ...(u || {}), ...(rc || {}) };
-      const label = String(rc?.label || u?.label || rc?.short_label || u?.short_label || cm?.name || mk);
-      const calls = num(u?.actual_calls ?? rc?.actual_calls, 0);
-      const tokens = num(u?.est_tokens ?? u?.tokens ?? rc?.est_tokens ?? rc?.tokens, 0);
-      let costUsd = round2(rc?.api_retail_usd ?? rc?.est_cost_usd ?? u?.api_retail_usd ?? u?.est_cost_usd ?? (u?.cost_usd_micros != null ? num(u.cost_usd_micros) / 1e6 : 0));
-      if (costUsd <= 0 && cm?.total > 0) costUsd = round2(cm.total);
-      if (costUsd <= 0 && calls <= 0 && tokens <= 0) return null;
-      const inR = rc?.input_usd_per_1m ?? u?.input_usd_per_1m, caR = rc?.cached_usd_per_1m ?? u?.cached_usd_per_1m, outR = rc?.output_usd_per_1m ?? u?.output_usd_per_1m;
-      let rateText = "—", rateSort = -1;
-      if (inR != null && outR != null) {
-        const cVal = caR != null ? caR : num(inR, 0) * 0.25;
-        rateText = `${fmtRate(inR)} / ${fmtRate(cVal)} / ${fmtRate(outR)}`;
-        rateSort = num(inR, 0);
-      } else if (rc?.rate_label || u?.rate_label) {
-        rateText = String(rc?.rate_label || u?.rate_label);
-        rateSort = num((rateText.match(/\$?(\d+(?:\.\d+)?)/) || [])[1], 0);
-      }
-      const isDep = Boolean(merged.deprecated ?? merged.is_deprecated ?? merged.is_sunset ?? merged.is_retired);
-      const color = cm?.color || (isDep ? mutedColor() : resolveModelColor(merged, mk, idx));
-      return { model_key: mk, label, color, actual_calls: calls, tokens, rate_text: rateText, rate_sort: rateSort, cost_usd: costUsd, raw_share_pct: num(u?.cost_share_pct ?? rc?.cost_share_pct, 0), is_api: false, raw: merged };
+    const planPoolUsd = resolvePlanPoolUsd(bundle, isScoped);
+    const splitFor = (o) => {
+      if (!o || (o.total_input_tokens == null && o.input_tokens == null && o.uncached_input_tokens == null && o.cached_input_tokens == null && o.output_tokens == null)) return null;
+      const rawIn = o.total_input_tokens ?? o.input_tokens, inT = rawIn != null ? num(rawIn, 0) : (num(o.uncached_input_tokens, 0) + num(o.cached_input_tokens, 0)), outT = num(o.output_tokens, 0);
+      return (inT > 0 || outT > 0) ? { inT, outT } : null;
+    };
+    const rawItems = keys.map((mk, idx) => {
+      const u = usageMap.get(mk) || null, rc = rateMap.get(mk) || null, cm = chartMap.get(mk) || null, merged = { ...(u || {}), ...(rc || {}) };
+      const rawLbl = rc?.label || u?.label || rc?.short_label || u?.short_label || cm?.name || mk;
+      if (isMeteredFake(mk, rawLbl)) return null;
+      const calls = Math.max(num(u?.actual_calls ?? u?.calls, 0), num(rc?.actual_calls ?? rc?.calls, 0));
+      const tokens = Math.max(num(rc?.tokens ?? rc?.est_tokens, 0), num(u?.est_tokens ?? u?.tokens, 0));
+      const sp = splitFor(rc) || splitFor(u);
+      const inputTok = sp ? sp.inT : (tokens > 0 ? Math.round(tokens * 0.85) : 0);
+      const outputTok = sp ? sp.outT : (tokens > 0 ? Math.max(0, tokens - inputTok) : 0);
+      const directApiUsd = Math.max(round2(rc?.direct_api_usd ?? 0), round2(u?.direct_api_usd ?? 0));
+      const ideUsd = Math.max(round2(rc?.ide_retail_usd ?? rc?.api_retail_usd ?? rc?.est_cost_usd ?? 0), round2(u?.ide_retail_usd ?? u?.api_retail_usd ?? u?.est_cost_usd ?? (u?.cost_usd_micros != null ? num(u.cost_usd_micros) / 1e6 : 0)));
+      let marketUsd = Math.max(round2(rc?.market_value_usd ?? 0), round2(u?.market_value_usd ?? 0), round2(ideUsd + directApiUsd));
+      if (marketUsd <= 0 && cm?.total > 0) marketUsd = round2(cm.total);
+      const explicitAlloc = rc?.true_allocated_cost_usd ?? rc?.allocated_cost_usd ?? u?.true_allocated_cost_usd ?? u?.allocated_cost_usd;
+      return { mk, idx, merged, label: normModelLabel(rawLbl, mk), calls, tokens, inputTok, outputTok, directApiUsd, marketUsd, explicitAlloc, ideWeight: ideUsd > 0 ? ideUsd : Math.max(0, marketUsd - directApiUsd), cm, rc, u };
     }).filter(Boolean);
-
-    const apiUsd = parsed.apiTotal > 0 ? parsed.apiTotal : round2(parsed.directApiUsd);
-    if (apiUsd > 0) {
-      const hasApiSeries = parsed.apiTotal > 0 || parsed.apiData?.some((v) => v > 0);
-      rows.push({ model_key: "__metered_api__", label: "Metered Gemini API", color: hasApiSeries ? resolveApiColor(isDark()) : mutedColor(), actual_calls: 0, tokens: 0, rate_text: "Metered", rate_sort: -1, cost_usd: apiUsd, raw_share_pct: 0, is_api: true, raw: {} });
-    }
-    const totCost = rows.reduce((a, r) => a + r.cost_usd, 0);
-    rows.forEach((r) => { r.cost_share_pct = totCost > 0 ? round1((r.cost_usd / totCost) * 100) : round1(r.raw_share_pct); });
+    const totIdeWeight = rawItems.reduce((a, it) => a + it.ideWeight, 0);
+    const rows = rawItems.map((it) => {
+      const allocIde = totIdeWeight > 0 && planPoolUsd > 0 ? planPoolUsd * (it.ideWeight / totIdeWeight) : 0;
+      const costUsd = it.explicitAlloc != null ? round2(it.explicitAlloc) : round2(allocIde + it.directApiUsd);
+      if (it.calls <= 0 && it.marketUsd <= 0 && costUsd <= 0) return null;
+      const { rateText, rateSort } = buildRateText(it.rc, it.u), isDep = isModelDeprecated(it.merged);
+      const color = isDep ? slateColor() : (it.cm?.color || resolveModelColor(it.merged, it.mk, it.idx));
+      return { model_key: it.mk, label: it.label, color, is_deprecated: isDep, actual_calls: it.calls, tokens: it.tokens, input_tokens: it.inputTok, output_tokens: it.outputTok, rate_text: rateText, rate_sort: rateSort, cost_usd: costUsd, market_usd: it.marketUsd, raw_share_pct: num(it.u?.cost_share_pct ?? it.rc?.cost_share_pct, 0), raw: it.merged };
+    }).filter(Boolean);
+    const totMkt = rows.reduce((a, r) => a + r.market_usd, 0), totCost = rows.reduce((a, r) => a + r.cost_usd, 0);
+    rows.forEach((r) => { r.cost_share_pct = totMkt > 0 ? round1((r.market_usd / totMkt) * 100) : (totCost > 0 ? round1((r.cost_usd / totCost) * 100) : round1(r.raw_share_pct)); });
     return rows;
   }
 
   function resolveLocalSort(tableId) {
     const st = (V9.state = V9.state || {});
     if (!st.tableSort || typeof st.tableSort !== "object") st.tableSort = {};
-    if (!st.tableSort[tableId]) st.tableSort[tableId] = { ...DEFAULT_SORT };
+    if (!st.tableSort[tableId] || st.tableSort[tableId].key === "calls" || st.tableSort[tableId].key === "tokens") st.tableSort[tableId] = { ...DEFAULT_SORT };
     return V9.TableSort?.getSort ? V9.TableSort.getSort(tableId) : st.tableSort[tableId];
   }
 
@@ -319,47 +289,71 @@
   function renderCostShareCell(r, scaleMax, isLive, spanTag, bundle) {
     const CB = V9.CaliperBars;
     if (CB?.renderCaliperShareBar && CB?.resolveCaliperShares) {
-      const cal = CB.resolveCaliperShares(r.raw || {}, "cost", isLive);
+      const cal = r.cal || CB.resolveCaliperShares(r.raw || {}, "cost", isLive);
       return CB.renderCaliperShareBar({ sharePct: r.cost_share_pct, last5hPct: cal.pct5, last7dPct: cal.pct7, prev5hPct: cal.prev5, prev7dPct: cal.prev7, live5h: cal.live5, live7d: cal.live7, color: r.color, scaleMax, spanTag, bundle });
     }
     const den = scaleMax > 0 ? scaleMax : 100, fill = Math.min(100, Math.max(0, (r.cost_share_pct / den) * 100));
     return `<span class="v9-inline-share"><span class="va-inline-bar" role="img" aria-label="${r.cost_share_pct.toFixed(1)}% cost share"><span class="va-inline-bar-fill" style="inline-size:${fill.toFixed(1)}%;background:${esc(r.color)}"></span></span><span class="v9-inline-pct">${r.cost_share_pct.toFixed(1)}%</span></span>`;
   }
 
+  function aggregateDeprecatedRows(depRows, isLive) {
+    const CB = V9.CaliperBars;
+    const agg = depRows.reduce((acc, r) => {
+      const cal = CB?.resolveCaliperShares ? CB.resolveCaliperShares(r.raw || {}, "cost", isLive) : null;
+      acc.cost_share_pct += num(r.cost_share_pct, 0); acc.input_tokens += num(r.input_tokens, 0); acc.output_tokens += num(r.output_tokens, 0);
+      acc.cost_usd += num(r.cost_usd, 0); acc.market_usd += num(r.market_usd, 0);
+      if (cal) { acc.pct5 += cal.pct5; acc.pct7 += cal.pct7; acc.prev5 += cal.prev5; acc.prev7 += cal.prev7; }
+      return acc;
+    }, { cost_share_pct: 0, input_tokens: 0, output_tokens: 0, cost_usd: 0, market_usd: 0, pct5: 0, pct7: 0, prev5: 0, prev7: 0 });
+    agg.cost_share_pct = round1(agg.cost_share_pct); agg.cost_usd = round2(agg.cost_usd); agg.market_usd = round2(agg.market_usd);
+    agg.color = slateColor(); agg.cal = { live5: isLive, live7: isLive, pct5: agg.pct5, pct7: agg.pct7, prev5: agg.prev5, prev7: agg.prev7 };
+    return agg;
+  }
+
+  function buildModelRowHtml(r, scaleMax, isLive, spanTag, bundle, extraCls, rowId) {
+    const cls = ["v9-row-compact", extraCls].filter(Boolean).join(" "), idAttr = rowId ? ` id="${esc(rowId)}"` : "", hidAttr = extraCls && extraCls.includes("is-collapsed") ? " hidden" : "";
+    return `<tr class="${cls}"${idAttr}${hidAttr}><td><span class="v9-swatch-dot" style="background:${esc(r.color)}"></span><span class="v9-cell-main">${esc(r.label)}</span></td><td class="v9-bar-cell">${renderCostShareCell(r, scaleMax, isLive, spanTag, bundle)}</td><td class="num v9-mono-num">${esc(fmtTok(r.input_tokens))}</td><td class="num v9-mono-num">${esc(fmtTok(r.output_tokens))}</td><td class="num v9-mono-num">${esc(r.rate_text)}</td><td class="num v9-mono-num">${esc(fmtUsd2(r.cost_usd))}</td><td class="num v9-mono-num v9-bill-retail">${esc(fmtUsd2(r.market_usd))}</td></tr>`;
+  }
+
+  function buildDeprecatedSummaryHtml(depRows, agg, scaleMax, isLive, spanTag, bundle, isExp) {
+    const ctrlIds = depRows.map((_, i) => `v9-bill-dep-model-${i}`).join(" "), namesTip = depRows.map((r) => r.label).filter(Boolean).join(", ");
+    return `<tr class="v9-row-compact v9-deprecated-summary-row" data-deprecated-summary="1"><td><div class="v9-tbl-name-wrap"><span class="v9-swatch-dot" style="background:${esc(agg.color)}"></span><button type="button" class="v9-deprecated-toggle-btn" aria-expanded="${isExp ? "true" : "false"}" aria-controls="${esc(ctrlIds)}" data-billing-dep-toggle="1" data-dep-count="${depRows.length}" title="${esc(namesTip)}">${isExp ? "\u25be" : "\u25b8"} Deprecated Models (${depRows.length})</button></div></td><td class="v9-bar-cell">${renderCostShareCell(agg, scaleMax, isLive, spanTag, bundle)}</td><td class="num v9-mono-num">${esc(fmtTok(agg.input_tokens))}</td><td class="num v9-mono-num">${esc(fmtTok(agg.output_tokens))}</td><td class="num v9-mono-num">\u2014</td><td class="num v9-mono-num">${esc(fmtUsd2(agg.cost_usd))}</td><td class="num v9-mono-num v9-bill-retail">${esc(fmtUsd2(agg.market_usd))}</td></tr>`;
+  }
+
   function renderModelTable(wrap, bundle, parsedArg = null) {
     if (!wrap) return;
     const rows = buildModelTableRows(bundle, parsedArg), isLive = bundle?.live !== false && (!bundle?.period || bundle.period.live !== false);
-    const spanTag = (typeof V9.getActiveSpanTag === "function" ? V9.getActiveSpanTag(bundle) : "") || "Span";
-    const CB = V9.CaliperBars, TS = V9.TableSort;
-    const scalePts = rows.map((r) => {
-      const cal = CB?.resolveCaliperShares ? CB.resolveCaliperShares(r.raw || {}, "cost", isLive) : null;
-      return { sharePct: r.cost_share_pct, last5hPct: cal?.pct5 || 0, last7dPct: cal?.pct7 || 0, prev5hPct: cal?.prev5 || 0, prev7dPct: cal?.prev7 || 0 };
-    });
-    const maxPct = rows.reduce((m, r) => Math.max(m, r.cost_share_pct), 0);
-    const scaleMax = CB?.computeTableScaleMax ? CB.computeTableScaleMax(scalePts) : (maxPct <= 50 ? 50 : (maxPct <= 75 ? 75 : 100));
-    const sorted = sortModelTableRows(rows, {
-      model: { type: "text", get: (r) => r.label }, share: (r) => r.cost_share_pct * 1e6 + r.cost_usd,
-      calls: (r) => r.actual_calls, tokens: (r) => r.tokens, rate: (r) => r.rate_sort, cost: (r) => r.cost_usd,
-    });
+    const spanTag = (typeof V9.getActiveSpanTag === "function" ? V9.getActiveSpanTag(bundle) : "") || "Span", CB = V9.CaliperBars, TS = V9.TableSort;
+    const sorted = sortModelTableRows(rows, { model: { type: "text", get: (r) => r.label }, share: (r) => r.cost_share_pct * 1e6 + r.market_usd, input: (r) => r.input_tokens, output: (r) => r.output_tokens, rate: (r) => r.rate_sort, cost: (r) => r.cost_usd, market: (r) => r.market_usd });
+    const activeRows = sorted.filter((r) => !r.is_deprecated), depRows = sorted.filter((r) => r.is_deprecated), isExp = Boolean(V9.state?.showBillingDeprecatedModels), depAgg = depRows.length ? aggregateDeprecatedRows(depRows, isLive) : null;
+    const scalePts = (isExp ? activeRows.concat(depRows) : activeRows).map((r) => { const cal = CB?.resolveCaliperShares ? CB.resolveCaliperShares(r.raw || {}, "cost", isLive) : null; return { sharePct: r.cost_share_pct, last5hPct: cal?.pct5 || 0, last7dPct: cal?.pct7 || 0, prev5hPct: cal?.prev5 || 0, prev7dPct: cal?.prev7 || 0 }; });
+    if (depAgg) scalePts.push({ sharePct: depAgg.cost_share_pct, last5hPct: depAgg.pct5, last7dPct: depAgg.pct7, prev5hPct: depAgg.prev5, prev7dPct: depAgg.prev7 });
+    const maxPct = scalePts.reduce((m, p) => Math.max(m, p.sharePct || 0), 0), scaleMax = CB?.computeTableScaleMax ? CB.computeTableScaleMax(scalePts) : (maxPct <= 50 ? 50 : (maxPct <= 75 ? 75 : 100));
     const th = (key, label, opts = {}) => {
       if (TS?.thHtml) { resolveLocalSort(TABLE_ID); return TS.thHtml(TABLE_ID, key, label, opts); }
-      const cls = opts.cls ? ` class="${esc(opts.cls)}"` : "", sc = opts.scale ? `<span class="v9-th-scale">${esc(opts.scale)}</span>` : "";
-      return `<th scope="col"${cls}><button type="button" class="v9-th-sort" data-sort-table="${TABLE_ID}" data-sort-key="${esc(key)}"><span class="v9-th-lbl">${esc(label)}</span>${sc}</button></th>`;
+      return `<th scope="col"${opts.cls ? ` class="${esc(opts.cls)}"` : ""}><button type="button" class="v9-th-sort" data-sort-table="${TABLE_ID}" data-sort-key="${esc(key)}"><span class="v9-th-lbl">${esc(label)}</span></button></th>`;
     };
-    const head = `<tr>${th("model", "Model", { type: "text" })}${th("share", "Cost Share", { cls: "v9-col-share-caliper", scale: ` · 0–${scaleMax}%` })}${th("calls", "Calls", { cls: "num" })}${th("tokens", "Tokens", { cls: "num" })}${th("rate", "Rate", { cls: "num" })}${th("cost", "Cost", { cls: "num" })}</tr>`;
-    const body = sorted.length ? sorted.map((r) => {
-      const callsTxt = r.is_api && r.actual_calls <= 0 ? "—" : fmtNum(r.actual_calls), tokTxt = r.is_api && r.tokens <= 0 ? "—" : fmtTok(r.tokens);
-      return `<tr class="v9-row-compact"><td><span class="v9-swatch-dot" style="background:${esc(r.color)}"></span><span class="v9-cell-main">${esc(r.label)}</span></td><td class="v9-bar-cell">${renderCostShareCell(r, scaleMax, isLive, spanTag, bundle)}</td><td class="num v9-mono-num">${esc(callsTxt)}</td><td class="num v9-mono-num">${esc(tokTxt)}</td><td class="num v9-mono-num">${esc(r.rate_text)}</td><td class="num v9-mono-num v9-bill-retail">${esc(fmtUsd2(r.cost_usd))}</td></tr>`;
-    }).join("") : `<tr class="v9-empty-row"><td colspan="6" class="v9-cell-sub">No model cost activity in this window.</td></tr>`;
-
-    wrap.innerHTML = `<div class="v9-bill-table-scroll" role="region" tabindex="0" aria-label="Model cost breakdown"><table class="v9-table booktabs v9-bill-table" data-v9-table="${TABLE_ID}"><thead>${head}</thead><tbody>${body}</tbody></table></div>`;
+    const head = `<tr>${th("model", "Model", { type: "text" })}${th("share", "Cost Share", { cls: "v9-col-share-caliper" })}${th("input", "Input", { cls: "num" })}${th("output", "Output", { cls: "num" })}${th("rate", "Market Rate", { cls: "num" })}${th("cost", "Cost", { cls: "num" })}${th("market", "Market Value", { cls: "num" })}</tr>`;
+    const parts = activeRows.map((r) => buildModelRowHtml(r, scaleMax, isLive, spanTag, bundle, "", ""));
+    if (depRows.length) {
+      parts.push(buildDeprecatedSummaryHtml(depRows, depAgg, scaleMax, isLive, spanTag, bundle, isExp));
+      depRows.forEach((r, idx) => parts.push(buildModelRowHtml(r, scaleMax, isLive, spanTag, bundle, `v9-deprecated-child ${isExp ? "is-expanded" : "is-collapsed"}`, `v9-bill-dep-model-${idx}`)));
+    }
+    const body = parts.length ? parts.join("") : `<tr class="v9-empty-row"><td colspan="7" class="v9-cell-sub">No model cost activity in this window.</td></tr>`;
+    const legendHtml = V9.UiShared?.renderTableFooterLegend ? (V9.UiShared.renderTableFooterLegend("daily_cost_models") || V9.UiShared.renderTableFooterLegend("billing_models")) : "";
+    wrap.innerHTML = `<div class="v9-bill-table-scroll" role="region" tabindex="0" aria-label="Model cost breakdown"><table class="v9-table booktabs v9-bill-table" data-v9-table="${TABLE_ID}"><thead>${head}</thead><tbody>${body}</tbody></table></div>${legendHtml}`;
     const tbl = wrap.querySelector?.(`table[data-v9-table="${TABLE_ID}"]`) || null;
-    if (tbl && TS?.bindSortHeaders) TS.bindSortHeaders(tbl, TABLE_ID, () => renderModelTable(wrap, lastBundle || bundle), () => sorted.length);
+    tbl?.querySelector?.('button[data-billing-dep-toggle="1"]')?.addEventListener?.("click", (ev) => {
+      ev?.stopPropagation?.();
+      const st = (V9.state = V9.state || {}); st.showBillingDeprecatedModels = !st.showBillingDeprecatedModels;
+      renderModelTable(wrap, lastBundle || bundle, parsedArg);
+      wrap.querySelector?.('button[data-billing-dep-toggle="1"]')?.focus?.({ preventScroll: true });
+    });
+    if (tbl && TS?.bindSortHeaders) TS.bindSortHeaders(tbl, TABLE_ID, () => renderModelTable(wrap, lastBundle || bundle), () => activeRows.length);
     else if (tbl && typeof tbl.addEventListener === "function") {
       tbl.addEventListener("click", (ev) => {
-        const btn = ev?.target?.closest?.(`button[data-sort-table="${TABLE_ID}"]`);
-        if (!btn) return;
-        const key = btn.getAttribute("data-sort-key") || "cost", cur = resolveLocalSort(TABLE_ID);
+        const btn = ev?.target?.closest?.(`button[data-sort-table="${TABLE_ID}"]`); if (!btn) return;
+        const key = btn.getAttribute("data-sort-key") || "market", cur = resolveLocalSort(TABLE_ID);
         if (cur.key === key) cur.dir = cur.dir === "asc" ? "desc" : "asc"; else { cur.key = key; cur.dir = key === "model" ? "asc" : "desc"; }
         renderModelTable(wrap, lastBundle || bundle);
       });
@@ -374,17 +368,15 @@
     const subEl = cardEl?.querySelector?.("#v9DailyPoolSub") || getEl("v9DailyPoolSub") || null;
     if (subEl) {
       const spanTag = typeof V9.getActiveSpanTag === "function" ? String(V9.getActiveSpanTag(bundle) || "").trim() : "", cadLbl = parsed?.cadenceLabel || "Daily";
-      const nSeries = (parsed?.models?.length || 0) + (parsed?.apiTotal > 0 ? 1 : 0);
-      const prefix = spanTag && spanTag.toLowerCase() !== cadLbl.toLowerCase() ? `${spanTag} ${cadLbl}` : cadLbl;
-      subEl.textContent = nSeries > 0 ? `${prefix} · ${nSeries} ${nSeries === 1 ? "model" : "models"}` : prefix;
+      const nSeries = parsed?.models?.length || 0, prefix = spanTag && spanTag.toLowerCase() !== cadLbl.toLowerCase() ? `${spanTag} ${cadLbl}` : cadLbl;
+      subEl.textContent = nSeries > 0 ? `${prefix} \u00b7 ${nSeries} ${nSeries === 1 ? "model" : "models"}` : prefix;
     }
     hideStaleEl(cardEl?.querySelector?.("#v9DailyCostModeGroup") || getEl("v9DailyCostModeGroup"));
     hideStaleEl(cardEl?.querySelector?.("#v9DailyPoolLegend") || getEl("v9DailyPoolLegend"));
   }
 
   function ensureCardDom(opts) {
-    const rawCard = opts?.cardEl || getEl("v9BillingDailyPoolCard") || getEl("v9DailyPoolHost");
-    const cardEl = rawCard && rawCard.id !== "v9DailyPoolCostChart" ? rawCard : null;
+    const rawCard = opts?.cardEl || getEl("v9BillingDailyPoolCard") || getEl("v9DailyPoolHost"), cardEl = rawCard && rawCard.id !== "v9DailyPoolCostChart" ? rawCard : null;
     let host = opts?.hostEl || getEl("v9DailyPoolCostChart") || cardEl?.querySelector?.("#v9DailyPoolCostChart") || (rawCard?.id === "v9DailyPoolCostChart" ? rawCard : null);
     if (cardEl && !host) {
       cardEl.innerHTML = `<div class="v9-card-head"><div class="v9-analytics-bar-grp"><h2 id="v9DailyPoolTitle" class="v9-card-title">Daily Cost by Model</h2><span id="v9DailyPoolSub" class="v9-card-sub"></span></div></div><div id="v9DailyPoolCostChart" class="v9-echarts-host v9-echarts-host-daily" aria-label="Daily cost by model chart"></div><div id="v9DailyModelTableWrap" class="v9-daily-model-table-wrap"></div>`;
@@ -392,9 +384,7 @@
     }
     let tableWrap = cardEl?.querySelector?.("#v9DailyModelTableWrap") || getEl("v9DailyModelTableWrap") || null;
     if (!tableWrap && host && typeof document !== "undefined" && typeof document.createElement === "function") {
-      tableWrap = document.createElement("div");
-      tableWrap.setAttribute("id", "v9DailyModelTableWrap");
-      tableWrap.setAttribute("class", "v9-daily-model-table-wrap");
+      tableWrap = document.createElement("div"); tableWrap.setAttribute("id", "v9DailyModelTableWrap"); tableWrap.setAttribute("class", "v9-daily-model-table-wrap");
       if (host.parentNode && typeof host.parentNode.insertBefore === "function") host.parentNode.insertBefore(tableWrap, host.nextSibling || null);
       else if (cardEl && typeof cardEl.appendChild === "function") cardEl.appendChild(tableWrap);
     }
@@ -409,39 +399,31 @@
   }
   function dispose() { disposeInstance(); lastBundle = null; lastOpts = null; lastWidthPx = 0; }
   function attachResizeObserver(host) {
-    if (!host || typeof root.ResizeObserver !== "function") return;
-    if (poolRo && poolRoHost === host) return;
+    if (!host || typeof root.ResizeObserver !== "function" || (poolRo && poolRoHost === host)) return;
     if (poolRo) { poolRo.disconnect(); poolRo = null; poolRoHost = null; }
-    poolRoHost = host;
-    poolRo = new root.ResizeObserver(() => resize());
-    poolRo.observe(host);
+    poolRoHost = host; poolRo = new root.ResizeObserver(() => resize()); poolRo.observe(host);
   }
 
   function renderFallbackSummary(host, parsed) {
     const slotLbl = parsed.stepHours === 1 ? "hours" : (parsed.stepHours >= 168 ? "weeks" : "days");
     const parts = (parsed.models || []).slice(0, 5).map((m) => `${m.legName} ${fmtUsd2(m.total)}`);
-    if (parsed.apiTotal > 0) parts.push(`API ${fmtUsd2(parsed.apiTotal)}`);
     const aria = `${parsed.cadenceLabel} cost by model total ${fmtUsd2(parsed.totals.all)}`;
-    host.innerHTML = `<div class="v9-warmup-box v9-pool-chart-fallback" role="img" aria-label="${esc(aria)}" style="flex-direction:column;gap:0.38rem;font-variant-numeric:tabular-nums"><strong style="color:var(--text-primary)">${esc(parsed.cadenceLabel)} Cost by Model · ${esc(fmtUsd2(parsed.totals.all))}</strong><span>${esc(parts.join(" · "))} (${parsed.dates.length} ${slotLbl})</span></div>`;
+    host.innerHTML = `<div class="v9-warmup-box v9-pool-chart-fallback" role="img" aria-label="${esc(aria)}" style="flex-direction:column;gap:0.38rem;font-variant-numeric:tabular-nums"><strong style="color:var(--text-primary)">${esc(parsed.cadenceLabel)} Cost by Model \u00b7 ${esc(fmtUsd2(parsed.totals.all))}</strong><span>${esc(parts.join(" \u00b7 "))} (${parsed.dates.length} ${slotLbl})</span></div>`;
   }
 
   function renderDailyPoolCostChart(bundle, opts = {}) {
     lastBundle = bundle; lastOpts = opts;
     const parsed = resolveModelSeries(bundle), { cardEl, host, tableWrap } = ensureCardDom(opts);
-    syncCardMeta(parsed, cardEl, bundle);
-    renderModelTable(tableWrap, bundle, parsed);
+    syncCardMeta(parsed, cardEl, bundle); renderModelTable(tableWrap, bundle, parsed);
     if (!host) return null;
-    const cw = num(host.clientWidth, 0), widthPx = cw > 0 ? cw : num(opts.widthPx, 0);
-    const opt = buildDailyModelCostOption(bundle, { ...opts, widthPx }, parsed);
+    const cw = num(host.clientWidth, 0), widthPx = cw > 0 ? cw : num(opts.widthPx, 0), opt = buildDailyModelCostOption(bundle, { ...opts, widthPx }, parsed);
     if (!opt) { disposeInstance(); host.innerHTML = '<div class="v9-warmup-box">No cost activity in this window.</div>'; return null; }
     if (typeof root.echarts === "undefined" || typeof root.echarts.init !== "function") { disposeInstance(); renderFallbackSummary(host, parsed); return opt; }
     if (poolChart && poolChart.getDom?.() !== host) disposeInstance();
     if (host.clientWidth === 0 || host.clientHeight === 0) { attachResizeObserver(host); return opt; }
     if (host.querySelector?.(".v9-warmup-box")) host.innerHTML = "";
     if (!poolChart || poolChart.getDom?.() !== host || poolChart.isDisposed?.()) { disposeInstance(); poolChart = root.echarts.init(host, null, { renderer: "svg" }); }
-    attachResizeObserver(host);
-    poolChart.setOption(opt, true);
-    lastWidthPx = widthPx;
+    attachResizeObserver(host); poolChart.setOption(opt, true); lastWidthPx = widthPx;
     if (host.clientWidth > 0 && host.clientHeight > 0) poolChart.resize({ width: host.clientWidth, height: host.clientHeight });
     return opt;
   }
@@ -451,20 +433,14 @@
     if (!host || host.clientWidth === 0 || host.clientHeight === 0) return;
     if (poolChart && !poolChart.isDisposed?.() && poolChart.getDom?.() === host) {
       const w = host.clientWidth, h = host.clientHeight;
-      if (lastBundle && (w < 480) !== (lastWidthPx < 480)) {
-        const opt = buildDailyModelCostOption(lastBundle, { ...(lastOpts || {}), widthPx: w });
-        if (opt) poolChart.setOption(opt, true);
-        lastWidthPx = w;
-      }
+      if (lastBundle && (w < 480) !== (lastWidthPx < 480)) { const opt = buildDailyModelCostOption(lastBundle, { ...(lastOpts || {}), widthPx: w }); if (opt) poolChart.setOption(opt, true); lastWidthPx = w; }
       poolChart.resize({ width: w, height: h });
     } else if (lastBundle) renderDailyPoolCostChart(lastBundle, lastOpts || {});
   }
 
   if (typeof root.addEventListener === "function" && !V9._v9PoolChartThemeBound) {
     V9._v9PoolChartThemeBound = true;
-    const onThemeOrPalette = () => {
-      if (lastBundle && (getEl("v9DailyPoolCostChart") || getEl("v9BillingDailyPoolCard") || getEl("v9DailyPoolHost"))) renderDailyPoolCostChart(lastBundle, lastOpts || {});
-    };
+    const onThemeOrPalette = () => { if (lastBundle && (getEl("v9DailyPoolCostChart") || getEl("v9BillingDailyPoolCard") || getEl("v9DailyPoolHost"))) renderDailyPoolCostChart(lastBundle, lastOpts || {}); };
     ["v9-theme-changed", "v9-palette-changed"].forEach((ev) => root.addEventListener(ev, onThemeOrPalette));
   }
 

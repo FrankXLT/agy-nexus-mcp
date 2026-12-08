@@ -1,5 +1,5 @@
 /* SPDX-License-Identifier: Apache-2.0 */
-/* AGY-Nexus /web/v9 — Searchable Project Scope Modal & Unified Project Collector */
+/* AGY-Nexus /web/v9 -- Searchable Project Scope Modal & Unified Project Collector */
 ((global) => {
   "use strict";
   const root = global && global.window ? global.window : global;
@@ -231,22 +231,26 @@
     const fmt = (n) => (typeof V9.fmtNum === "function" ? V9.fmtNum(n) : String(n));
     return el("button", { type: "button", role: "option", class: "v9-proj-row is-home-row", "data-proj-pick": "", "aria-current": String(!activePid), "aria-selected": "false" }, null, [
       el("div", "v9-proj-row-main", null, [
-        el("span", "v9-proj-row-head", null, [el("span", { class: "v9-proj-status-pill", "data-status": "home" }, "HOME"), el("span", "v9-proj-row-name", "Home — All Projects (Fleet Rollup)")]),
-        el("span", "v9-proj-row-task", `${activeCnt} active · ${idleCnt} idle projects`),
+        el("span", "v9-proj-row-head", null, [el("span", { class: "v9-proj-status-pill", "data-status": "home" }, "HOME"), el("span", "v9-proj-row-name", "Home \u2014 All Projects (Fleet Rollup)")]),
+        el("span", "v9-proj-row-task", `${activeCnt} active \u00b7 ${idleCnt} idle projects`),
       ]),
       el("span", "v9-proj-row-stats", null, [el("span", { class: "v9-proj-stat-badge", "data-stat": "steps" }, `${fmt(totalSteps)} steps`), el("span", { class: "v9-proj-stat-badge", "data-stat": "staged" }, `${totalStaged} staged`), el("span", { class: "v9-proj-stat-badge", "data-stat": "unread" }, `${totalUnread} unread`)]),
     ]);
   }
 
-  function buildProjectRow(p, activePid) {
+  function buildProjectRow(p, activePid, bundle) {
     const sessions = Array.isArray(p.sessions) ? p.sessions : [];
     const hasRun = sessions.length ? sessions.some(isSessionActiveRunning) : Number(p.running_count || 0) > 0;
     const statusTxt = hasRun ? "RUNNING" : (Number(p.active_staged_handoffs || 0) > 0 ? "STAGED" : "IDLE");
-    const dot = el("span", "v9-swatch-dot");
-    dot.style.background = typeof V9.getSeriesColor === "function" ? V9.getSeriesColor(p.color_slot) : "var(--accent-primary)";
+    const b = bundle || getSt().bundle;
+    const col = typeof V9.UiShared?.resolveProjectColor === "function"
+      ? V9.UiShared.resolveProjectColor(p, b)
+      : (typeof V9.getSeriesColor === "function" ? V9.getSeriesColor(p.color_slot) : "var(--accent-primary)");
+    const dot = el("span", { class: "v9-swatch-dot", style: `background:${col}` });
+    dot.style.background = col;
     const provBadge = p.repo_provider ? el("span", { class: "v9-proj-provider-badge", "data-provider": p.repo_provider }, p.repo_provider === "gitlab" ? "GitLab" : "GitHub") : null;
     const taskTxt = p.working_on_now || (p.sessions && p.sessions[0] && p.sessions[0].title) || "";
-    return el("button", { type: "button", role: "option", class: "v9-proj-row", "data-proj-pick": p.project_id, "aria-current": String(p.project_id === activePid), "aria-selected": "false" }, null, [
+    return el("button", { type: "button", role: "option", class: "v9-proj-row", "data-proj-pick": p.project_id, "data-proj-id": p.project_id, "aria-current": String(p.project_id === activePid), "aria-selected": "false" }, null, [
       el("div", "v9-proj-row-main", null, [
         el("span", "v9-proj-row-head", null, [el("span", { class: "v9-proj-status-pill", "data-status": statusTxt.toLowerCase() }, statusTxt), dot, el("span", "v9-proj-row-name", p.project_name), provBadge]),
         taskTxt ? el("span", "v9-proj-row-task", taskTxt) : null,
@@ -271,16 +275,17 @@
     renderedRows[highlightIdx]?.scrollIntoView?.({ block: "nearest" });
   }
 
-  function renderProjectRows(filterText) {
+  function renderProjectRows(filterText, bundleArg) {
     const { input, list } = ensureDialog();
     if (!list) return [];
-    const st = getSt(), q = String(filterText !== undefined ? filterText : (input?.value || "")).trim().toLowerCase(), activePid = String(st.soloProject || "");
-    const projects = collectProjects(st.bundle, st.wsTree, st.notesData);
+    const st = getSt(), b = bundleArg && typeof bundleArg === "object" && (bundleArg.project_hierarchy || bundleArg.home_billing) ? bundleArg : st.bundle;
+    const q = String(filterText !== undefined ? filterText : (input?.value || "")).trim().toLowerCase(), activePid = String(st.soloProject || "");
+    const projects = collectProjects(b, st.wsTree, st.notesData);
     const matches = q ? projects.filter((p) => [p.project_name, p.project_id, p.working_on_now, p.repo_label, p.repo_provider, ...(p.sessions || []).map((s) => s && s.title)].some((v) => String(v || "").toLowerCase().includes(q))) : projects;
     clearNode(list);
     renderedRows = [];
     if (!q || "home all projects fleet rollup".includes(q)) { const homeRow = buildHomeRow(projects, activePid); list.appendChild(homeRow); renderedRows.push(homeRow); }
-    matches.forEach((p) => { const r = buildProjectRow(p, activePid); list.appendChild(r); renderedRows.push(r); });
+    matches.forEach((p) => { const r = buildProjectRow(p, activePid, b); list.appendChild(r); renderedRows.push(r); });
     if (!renderedRows.length) list.appendChild(el("div", "v9-empty", "No matching projects."));
     applyHighlight(0);
     return renderedRows;
@@ -300,11 +305,13 @@
     close();
   }
 
-  function open() {
+  function open(bundleArg) {
     const { dlg, input } = ensureDialog();
     bindEvents();
+    const b = bundleArg && typeof bundleArg === "object" && (bundleArg.project_hierarchy || bundleArg.home_billing) ? bundleArg : undefined;
+    if (b) getSt().bundle = b;
     if (input) input.value = "";
-    renderProjectRows("");
+    renderProjectRows("", b);
     if (dlg) { if (typeof dlg.showModal === "function" && !dlg.open) dlg.showModal(); else { dlg.open = true; dlg.setAttribute?.("open", ""); } }
     input?.focus?.();
     input?.select?.();

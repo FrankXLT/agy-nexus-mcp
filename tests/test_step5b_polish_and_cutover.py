@@ -437,19 +437,26 @@ ctx.AgyV9 = {{ state: {{ metric: "steps", demoMode: false, passphrase: "x" }}, e
 ["v9_spark_bars.js", "v9_quota_cards.js", "v9_workload_tables.js", "v9_analytics.js", "v9_catalog_banner.js", "v9_demo_adapter.js"].forEach((f) => vm.runInNewContext(fs.readFileSync({json.dumps(str(V9_DIR))} + "/" + f, "utf8"), ctx));
 const demoB = ctx.AgyV9.DemoAdapter.getDemoStatsBundle("month", "to_date", 0);
 ctx.AgyV9.Analytics.renderAnalytics(demoB, () => {{}}, {{}});
+const tbodyStepsHtml = tbody.innerHTML;
+ctx.AgyV9.state.metric = "tokens";
+ctx.AgyV9.Analytics.renderAnalytics(demoB, () => {{}}, {{}});
+const tbodyTokensHtml = tbody.innerHTML;
 const inlineBar = ctx.AgyV9.SparkBars.renderModelCaretBar({{ actualPct: 12.5, targetPct: 10, last24hPct: 15 }}, "#2563eb");
 ctx.AgyV9.CatalogBanner.render({{ usage_calibrator: {{ alerts: [
   {{ code: "SHIFT_PARTNER", severity: "HIGH", cycle_key: "c1", title: "Shift to claude_sonnet_5_5", recommended_action: "Use hydrogen instead." }},
   {{ code: "MODEL_SUNSET", severity: "WARNING", cycle_key: "c2", title: "Sunset notice", recommended_action: "Switch to claude_sonnet_5_5 or hydrogen." }},
 ] }} }});
-console.log(JSON.stringify({{ demoPool: demoB.model_usage_vs_target[0].pool, tbodyHtml: tbody.innerHTML, inlineBar, alertsHtml: alertHost.innerHTML }}));
+console.log(JSON.stringify({{ demoPool: demoB.model_usage_vs_target[0].pool, tbodyStepsHtml, tbodyTokensHtml, inlineBar, alertsHtml: alertHost.innerHTML }}));
 """
     out = _run_node(tmp_path, "step5b_labels_notices.cjs", script)
-    assert out["demoPool"] == "Partner" and "Partner 1x" not in out["tbodyHtml"]
-    assert re.search(r'<td[^>]*data-col="calls"[^>]*>10<', out["tbodyHtml"])
-    assert 'data-col="pool"' not in out["tbodyHtml"] and 'data-col="cost"' not in out["tbodyHtml"]
-    assert re.search(r'<td[^>]*data-col="tokens"[^>]*>1000<', out["tbodyHtml"])
-    assert "v9-spk-inline" in out["inlineBar"] and "v9-spk-inline" in out["tbodyHtml"]
+    assert out["demoPool"] == "Partner" and "Partner 1x" not in out["tbodyStepsHtml"]
+    assert re.search(r'<td[^>]*data-col="calls"[^>]*>10<', out["tbodyStepsHtml"])
+    assert 'data-col="pool"' not in out["tbodyStepsHtml"] and 'data-col="cost"' not in out["tbodyStepsHtml"]
+    assert re.search(r'<td[^>]*data-col="steps"[^>]*>10<', out["tbodyStepsHtml"])
+    assert 'data-col="tokens"' not in out["tbodyStepsHtml"] and "est $" not in out["tbodyStepsHtml"].lower()
+    assert re.search(r'<td[^>]*data-col="tokens"[^>]*>1000<', out["tbodyTokensHtml"])
+    assert 'data-col="steps"' not in out["tbodyTokensHtml"] and "est $" not in out["tbodyTokensHtml"].lower()
+    assert "v9-spk-inline" in out["inlineBar"] and "v9-spk-inline" in out["tbodyStepsHtml"]
     assert "HIGH · CONSERVE" in out["alertsHtml"] and "MODEL SUNSET" in out["alertsHtml"] and ">!" not in out["alertsHtml"]
     assert "Claude Sonnet 5.5" in out["alertsHtml"] and "Gemini 4 Hydrogen" in out["alertsHtml"]
     assert "claude_sonnet_5_5" not in out["alertsHtml"] and " hydrogen" not in out["alertsHtml"]

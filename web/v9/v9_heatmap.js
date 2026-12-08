@@ -1,5 +1,5 @@
 /* SPDX-License-Identifier: Apache-2.0 */
-/* AGY-Nexus /web/v9 — 52-Week Mon-Sun Heatmap: Grayscale Out-of-Window, Stepped Month Dividers & Selection */
+/* AGY-Nexus /web/v9 -- 52-Week Mon-Sun Heatmap: Grayscale Out-of-Window, Stepped Month Dividers & Selection */
 (() => {
   const V9 = window.AgyV9;
   const MONTHS = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"];
@@ -26,7 +26,9 @@
   }
 
   function normalizeHeatmapSeries(raw, b) {
-    const list = Array.isArray(raw) ? raw : [], hm = resolveHeatMode(b);
+    const list = Array.isArray(raw) ? raw : [];
+    let hm = resolveHeatMode(b);
+    if (!hm && list.length > 0 && list.length < 364) hm = "rolling";
     if (!hm || !list.length) return { series: list, hm, isCalendarYear: false, targetYear: 0 };
     const p = (b && b.period) || {}, byDate = new Map();
     let maxNonFuture = "";
@@ -52,8 +54,8 @@
       const ex = byDate.get(cur), isFut = ex ? (ex.future === true || (refToday ? cur > refToday : false)) : (refToday ? cur > refToday : false);
       const inWin = !isFut && (ex && typeof ex.in_window === "boolean" ? ex.in_window : Boolean(winS && winE && cur >= winS && cur <= winE));
       if (ex && !isFut) out.push(Object.assign({}, ex, { date: cur, weekday: i % 7, future: false, in_window: inWin }));
-      else if (isFut) out.push({ date: cur, weekday: i % 7, steps: 0, tokens: 0, cost_usd: 0, sessions: 0, level: -1, future: true, in_window: false });
-      else out.push({ date: cur, weekday: i % 7, steps: 0, tokens: 0, cost_usd: 0, sessions: 0, level: 0, future: false, in_window: inWin });
+      else if (isFut) out.push({ date: cur, weekday: i % 7, steps: 0, tokens: 0, sessions: 0, level: -1, future: true, in_window: false });
+      else out.push({ date: cur, weekday: i % 7, steps: 0, tokens: 0, sessions: 0, level: 0, future: false, in_window: inWin });
     }
     return { series: out, hm, isCalendarYear: isCal, targetYear };
   }
@@ -64,7 +66,7 @@
     if (!opts?.keepFutureCols) {
       while (allCols.length > 0 && allCols[allCols.length - 1].every((d) => !d || d.future === true)) allCols.pop();
     }
-    const keepCols = Math.min(allCols.length, Math.max(12, Number(weeksCount || 53)));
+    const keepCols = Math.min(allCols.length, Math.max(52, Number(weeksCount || 53)));
     let endIdx = allCols.length;
     if (opts?.keepFutureCols && keepCols < allCols.length) {
       let lastActCol = -1;
@@ -102,7 +104,7 @@
     const fallbackW = isNarrow ? Math.max(280, vw - 26) : Math.min(1380, Math.max(320, vw - 56));
     const availGridW = Math.max(160, (rawHostW || fallbackW) - dowReserve);
     const rawCell = Math.floor((availGridW - Math.max(0, count - 1) * gapPx) / count);
-    const cellPx = Math.max(8, Math.min(16, rawCell));
+    const cellPx = Math.max(10, Math.min(16, rawCell));
     const pitch = cellPx + gapPx;
     const gridW = count * cellPx + Math.max(0, count - 1) * gapPx;
     const gridH = 7 * cellPx + 6 * gapPx;
@@ -213,7 +215,6 @@
   }
 
   const fmtHeatNum = (n) => (typeof V9.fmtNum === "function" ? V9.fmtNum(n) : String(Math.round(Number(n || 0))));
-  const fmtHeatUsd = (n) => (typeof V9.fmtUsd === "function" ? V9.fmtUsd(n) : `$${Number(n || 0).toFixed(2)}`);
 
   function formatCalendarDate(isoDate) {
     const m = /^(\d{4})-(\d{2})-(\d{2})/.exec(String(isoDate || ""));
@@ -241,7 +242,7 @@
     return `${p.key || ""}:${p.horizon_mode || ""}:${p.start_date || ""}:${endMarker}:${scope}`;
   }
 
-  const isDayActive = (d) => Boolean(d && !d.future && (Number(d.steps || 0) > 0 || Number(d.tokens || 0) > 0 || Number(d.cost_usd || 0) > 0));
+  const isDayActive = (d) => Boolean(d && !d.future && (Number(d.steps || 0) > 0 || Number(d.tokens || 0) > 0 || Number(d.sessions || 0) > 0));
 
   function resolveSelectedAndTabAnchor(cols, periodKey) {
     if (V9.state.heatPeriodKey && V9.state.heatPeriodKey !== periodKey) V9.state.heatSelectedDate = "";
@@ -261,11 +262,13 @@
   }
 
   function formatReadoutText(d, metric, winTag) {
-    const dateLabel = formatCalendarDate(d.date), st = `${fmtHeatNum(d.steps || 0)} steps`, tk = `${fmtHeatNum(d.tokens || 0)} tok`, cs = fmtHeatUsd(d.cost_usd || 0);
-    const ordered = metric === "cost" ? [cs, st, tk] : (metric === "tokens" ? [tk, st, cs] : [st, tk, cs]);
-    const parts = [dateLabel, ...ordered, `${d.sessions || 0} chats`];
+    const dateLabel = formatCalendarDate(d.date);
+    const st = `${fmtHeatNum(d.steps || 0)} steps`, tk = `${fmtHeatNum(d.tokens || 0)} tokens`;
+    const ordered = metric === "tokens" ? [tk, st] : [st, tk];
+    const sess = Number(d.sessions || 0);
+    const parts = [dateLabel, ...ordered, `${sess} ${sess === 1 ? "session" : "sessions"}`];
     if (!d.in_window && !d.future) parts.push(`Outside ${winTag}`);
-    return parts.join(" · ");
+    return parts.join(" \u00b7 ");
   }
 
   function buildCellHtml(d, ctx) {
@@ -275,7 +278,8 @@
     const isSel = ctx.selectedDate === d.date;
     if (isSel) cls.push("is-selected");
     const lvl = computeMetricLevel(d, ctx.metric, ctx.quartiles), readout = formatReadoutText(d, ctx.metric, ctx.winTag), outTitle = d.in_window ? "" : " (outside window)";
-    const titleTxt = `${formatCalendarDate(d.date)}: ${fmtHeatNum(d.steps)} steps, ${fmtHeatNum(d.tokens)} tok, ${fmtHeatUsd(d.cost_usd || 0)}, ${d.sessions || 0} chats${outTitle}`;
+    const sess = Number(d.sessions || 0);
+    const titleTxt = `${formatCalendarDate(d.date)}: ${fmtHeatNum(d.steps || 0)} steps, ${fmtHeatNum(d.tokens || 0)} tokens, ${sess} ${sess === 1 ? "session" : "sessions"}${outTitle}`;
     return `<button type="button" role="gridcell" class="${cls.join(" ")}" data-level="${lvl}" data-date="${V9.escHtml(d.date)}" data-out="${d.in_window ? "0" : "1"}" data-readout="${V9.escHtml(readout)}" aria-selected="${isSel ? "true" : "false"}" aria-label="${V9.escHtml(readout)}" tabindex="${ctx.tabAnchorDate === d.date ? "0" : "-1"}" title="${V9.escHtml(titleTxt)}"></button>`;
   }
 
@@ -408,6 +412,17 @@
 
   function reset() { clearTimeout(heatResizeTimer); heatResizeTimer = null; lastHeatBundle = null; lastHeatWidth = 0; }
 
+  function snapScrollRight(host) {
+    const scrollEl = host && typeof host.querySelector === "function" ? host.querySelector(".v9-heat-scroll") : null;
+    if (!scrollEl) return;
+    const apply = () => {
+      const sw = Number(scrollEl.scrollWidth || 0), cw = Number(scrollEl.clientWidth || 0);
+      if (sw > 0 && (!cw || sw > cw)) scrollEl.scrollLeft = sw;
+    };
+    apply();
+    if (typeof window.requestAnimationFrame === "function") window.requestAnimationFrame(apply);
+  }
+
   function renderHeatmap(b) {
     const host = document.getElementById("v9HeatHost"), summaryEl = document.getElementById("v9HeatSummary"), weeksBtn = document.getElementById("v9HeatWeeksBtn");
     if (!host) return;
@@ -415,26 +430,30 @@
     lastHeatWidth = Number(host.clientWidth || 0) || Number(window.innerWidth || 0);
     ensureHeatResizeHook(host);
     const raw = Array.isArray(b && b.heatmap_series) ? b.heatmap_series : [];
-    if (!raw.length) { host.innerHTML = `<div class="v9-empty">No activity history recorded yet.</div>`; return; }
-    const isMobile = Number(window.innerWidth || 1280) <= 639;
-    if (isMobile && !V9.state.heatPinned) V9.state.heatWeeks = 26;
+    if (!raw.length) {
+      host.innerHTML = `<div class="v9-empty">No activity history recorded yet.</div>`;
+      if (summaryEl) summaryEl.textContent = "";
+      return;
+    }
+    if (V9.state) V9.state.heatWeeks = 53;
     if (weeksBtn) {
-      if (!weeksBtn.dataset.v9PinBound) { weeksBtn.dataset.v9PinBound = "1"; weeksBtn.addEventListener("click", () => { V9.state.heatPinned = true; }, true); }
-      weeksBtn.classList.toggle("hidden", !isMobile);
-      weeksBtn.textContent = V9.state.heatWeeks <= 26 ? "Show 53w" : "Show 26w";
+      weeksBtn.hidden = true;
+      weeksBtn.classList?.add?.("hidden");
+      if (weeksBtn.style) weeksBtn.style.display = "none";
     }
     const { series: normSeries, hm, isCalendarYear, targetYear } = normalizeHeatmapSeries(raw, b);
-    const { cols, keepCols } = buildWeeksMatrix(normSeries, isMobile ? V9.state.heatWeeks : 53, { keepFutureCols: isCalendarYear });
+    const { cols, keepCols } = buildWeeksMatrix(normSeries, 53, { keepFutureCols: isCalendarYear });
     const { cellPx, gapPx, pitch, gridW, gridH } = resolveGridGeometry(keepCols, host);
     const monthLabels = buildMonthLabels(cols, { includeFuture: isCalendarYear });
-    const metric = V9.state.metric || "steps";
+    const rawMetric = String(V9.state?.metric || "steps").toLowerCase();
+    const metric = rawMetric === "tokens" ? "tokens" : "steps";
     const nonFuture = normSeries.filter((d) => d && !d.future), rawNonFuture = raw.filter((d) => d && !d.future);
     const winVals = nonFuture.filter((d) => d.in_window).map((d) => getMetricValue(d, metric)).filter((v) => v > 0);
     const fbSrc = nonFuture.some((d) => getMetricValue(d, metric) > 0) ? nonFuture : rawNonFuture;
     const quartiles = computeQuartiles(winVals.length >= 4 ? winVals : fbSrc.map((d) => getMetricValue(d, metric)).filter((v) => v > 0));
     const activeCount = nonFuture.filter((d) => d.in_window && Number(d.steps || 0) > 0).length;
-    const spanLbl = isCalendarYear && (!isMobile || keepCols > 26) ? `${targetYear} calendar (${keepCols}w)` : (hm === "rolling" && (!isMobile || keepCols > 26) ? `Rolling ${keepCols}w` : `${keepCols}w view`);
-    if (summaryEl) summaryEl.textContent = `${spanLbl} · ${activeCount} active ${activeCount === 1 ? "day" : "days"} in window`;
+    const spanLbl = isCalendarYear ? `${targetYear} calendar (${keepCols}w)` : (hm === "rolling" ? `Rolling ${keepCols}w` : `${keepCols}w view`);
+    if (summaryEl) summaryEl.textContent = `${spanLbl} \u00b7 ${activeCount} active ${activeCount === 1 ? "day" : "days"} in window \u00b7 ${metric}`;
 
     const winTag = resolveWindowTag(b && b.period), periodKey = resolvePeriodKey(b, raw);
     const { selectedDate, tabAnchorDate } = resolveSelectedAndTabAnchor(cols, periodKey);
@@ -443,18 +462,19 @@
     const dividerPath = buildMonthDividerPath(cols, cellPx, gapPx), svgPath = dividerPath ? `<path class="v9-heat-divider-path" d="${dividerPath}"></path>` : "";
     const keysHtml = [0, 1, 2, 3, 4].map((lv) => `<span class="v9-heat-key" style="background:var(--v9-heat-${lv})"></span>`).join("");
 
-    host.innerHTML = `<div class="v9-heat-scroll"><div class="v9-heat-layout" style="--v9-heat-cell:${cellPx}px;--v9-heat-gap:${gapPx}px">
+    host.innerHTML = `<div class="v9-heat-scroll" style="display:flex;overflow-x:auto"><div class="v9-heat-layout" style="--v9-heat-cell:${cellPx}px;--v9-heat-gap:${gapPx}px;margin-inline-start:auto;margin-inline-end:0;max-inline-size:none;flex:0 0 auto">
       <div class="v9-heat-dow" aria-hidden="true"><span>Mon</span><span>Tue</span><span>Wed</span><span>Thu</span><span>Fri</span><span>Sat</span><span>Sun</span></div>
       <div class="v9-heat-main"><div class="v9-heat-months" style="inline-size:${gridW}px">${monthCellsHtml}</div>
       <div class="v9-heat-grid-wrap" style="inline-size:${gridW}px;block-size:${gridH}px">
         <div class="v9-heat-grid" style="grid-template-columns:repeat(${keepCols},${cellPx}px)" role="grid" aria-label="Activity heatmap calendar">${gridHtml}</div>
         <svg class="v9-heat-divider-svg" viewBox="0 0 ${gridW} ${gridH}" width="${gridW}" height="${gridH}" aria-hidden="true">${svgPath}</svg>
       </div></div></div></div>
-      <div class="v9-heat-foot"><span id="v9HeatInspect" class="v9-heat-inspect">${V9.escHtml(IDLE_INSPECT_TEXT)}</span><span class="v9-heat-scale">Less${keysHtml}More</span></div>`;
+      <div class="v9-heat-foot"><span id="v9HeatInspect" class="v9-heat-inspect">${V9.escHtml(IDLE_INSPECT_TEXT)}</span><span class="v9-heat-scale" style="color:var(--text-muted);opacity:0.88;font-size:11px;gap:4px">Less${keysHtml}More</span></div>`;
 
     const gridEl = typeof host.querySelector === "function" ? host.querySelector(".v9-heat-grid") : null, inspectEl = document.getElementById("v9HeatInspect");
     updateInspectReadout(inspectEl, gridEl ? gridEl.querySelector("button.v9-heat-cell.is-selected") : null, false);
     if (gridEl) bindHeatmapEvents(gridEl, inspectEl);
+    snapScrollRight(host);
   }
 
   V9.Heatmap = {

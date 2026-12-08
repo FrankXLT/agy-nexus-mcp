@@ -1,5 +1,5 @@
 /* SPDX-License-Identifier: Apache-2.0 */
-/* AGY-Nexus /web/v9 — Deterministic Additive Billing Math & Live Override Reconciliation (USD-only) */
+/* AGY-Nexus /web/v9 -- Deterministic Additive Billing Math & Live Override Reconciliation (USD-only) */
 (() => {
   const root = typeof window !== "undefined" ? window : globalThis;
   const V9 = (root.AgyV9 = root.AgyV9 || root.V9 || {});
@@ -46,9 +46,9 @@
   }
 
   function formatZeroSafe(val, opts) {
-    if (val === null || val === undefined || val === "" || typeof val === "boolean") return "—";
+    if (val === null || val === undefined || val === "" || typeof val === "boolean") return "\u2014";
     const n = Number(val);
-    if (!Number.isFinite(n)) return "—";
+    if (!Number.isFinite(n)) return "\u2014";
     if (Math.round(Math.abs(n) * 100) === 0) {
       return resolveUsdStyle(opts) === "cents" ? "$0.00" : "$0";
     }
@@ -173,13 +173,10 @@
 
   function buildSummaryTiles(m, opts) {
     const fmt = (v) => fmtBillingUsd(v, opts), fmtZ = (v) => formatZeroSafe(v, opts);
-    const stdSub = Math.abs(m.standardDeltaPct) >= 0.5
-      ? `${m.standardDeltaPct >= 0 ? "+" : ""}${m.standardDeltaPct.toFixed(0)}% vs current`
-      : "Standard + metered API";
     const spendSub = `${fmtZ(m.activePlanUsd)} + ${fmtZ(m.creditsPurchasedUsd)} cr + ${fmtZ(m.apiMeteredUsd)} API`;
     return [
       { key: "current_usage", label: "Current Usage", valueText: fmt(m.currentUsageUsd), subText: `${fmt(m.avgPerActiveDay)}/act-d`, toneClass: "" },
-      { key: "est_api_only", label: "Est API-Only Cost", valueText: fmt(m.estApiOnlyUsd), subText: stdSub, toneClass: "" },
+      { key: "market_value", label: "Market Value", valueText: fmt(m.marketValueUsd), subText: "IDE + metered API", toneClass: "" },
       { key: "actual_spend", label: "Your Actual Spend", valueText: fmt(m.actualSpendUsd), subText: spendSub, toneClass: "" },
       {
         key: "net_savings", label: "Net Savings vs API",
@@ -190,9 +187,20 @@
     ];
   }
 
+  function resolveRateCardMarketSum(b, hb, pb, isScoped) {
+    const rcList = isScoped
+      ? ([pb.model_rate_card, b.project_scope?.billing?.model_rate_card, b.model_rate_card].find((a) => Array.isArray(a) && a.length) || [])
+      : ([hb.model_rate_card, b.model_rate_card].find((a) => Array.isArray(a) && a.length) || []);
+    if (!rcList.length || !rcList.some((r) => r && optNonNeg(r.market_value_usd) !== null)) return null;
+    return round2(rcList.reduce((s, r) => s + (optNonNeg(r?.market_value_usd) ?? 0), 0));
+  }
+
   function computeBillingModel(bundle, opts) {
     const b = bundle && typeof bundle === "object" ? bundle : {};
     const bc = b.billing_comparison && typeof b.billing_comparison === "object" ? b.billing_comparison : {};
+    const hb = b.home_billing && typeof b.home_billing === "object" ? b.home_billing : {};
+    const hbSum = hb.summary && typeof hb.summary === "object" ? hb.summary : {};
+    const pb = b.project_billing && typeof b.project_billing === "object" ? b.project_billing : {};
     const k = b.kpis && typeof b.kpis === "object" ? b.kpis : {};
     const ovr = resolveBillingOverrides(opts && opts.overrides, bc.credits_purchased_usd);
     const usdStyle = resolveUsdStyle({ usdStyle: (opts && opts.usdStyle) || ovr.usdStyle });
@@ -200,8 +208,9 @@
 
     const currentUsageUsd = isScoped
       ? round2(optNonNeg(bc.historical_usd ?? bc.promo_usd ?? k.window_cost_usd ?? bc.current_usage_usd ?? bc.api_retail_equivalent_usd) ?? 0)
-      : round2(optNonNeg(bc.current_usage_usd ?? bc.api_retail_equivalent_usd ?? bc.est_api_retail_usd ?? bc.historical_usd ?? bc.promo_usd ?? k.window_cost_usd) ?? 0);
-    const apiMeteredBaseUsd = round2(ovr.apiMeteredUsd != null ? ovr.apiMeteredUsd : (optNonNeg(bc.api_metered_usd) ?? 0));
+      : round2(optNonNeg(bc.current_usage_usd ?? bc.api_retail_equivalent_usd ?? bc.est_api_retail_usd ?? hbSum.api_retail_value_usd ?? bc.historical_usd ?? bc.promo_usd ?? k.window_cost_usd) ?? 0);
+    const baseApiFromBundle = optNonNeg(bc.api_metered_usd ?? hbSum.direct_api_usd ?? hb.direct_api_usd) ?? 0;
+    const apiMeteredBaseUsd = round2(ovr.apiMeteredUsd != null ? ovr.apiMeteredUsd : baseApiFromBundle);
     const stdBase = round2(optNonNeg(bc.standard_usd ?? bc.forecast_usd) ?? currentUsageUsd);
 
     const actDays = Math.max(1, Math.round(finiteNum(k.active_days ?? bc.active_days ?? b.period?.active_days, 1)));
@@ -224,25 +233,32 @@
     const estApiOnlyUsd = !isScoped && bc.est_api_only_usd != null && ovr.apiMeteredUsd == null
       ? round2(optNonNeg(bc.est_api_only_usd) ?? (Math.max(currentUsageUsd, stdBase) + apiMeteredBaseUsd))
       : round2(Math.max(currentUsageUsd, stdBase) + apiMeteredUsd);
+
+    const rcMktSum = resolveRateCardMarketSum(b, hb, pb, isScoped);
+    const canonMktBase = !isScoped
+      ? (optNonNeg(hbSum.market_value_usd ?? hb.market_value_usd) ?? rcMktSum ?? optNonNeg(bc.market_value_usd))
+      : optNonNeg(pb.market_value_usd ?? b.project_scope?.billing?.market_value_usd ?? rcMktSum ?? bc.market_value_usd);
+    const apiAdj = ovr.apiMeteredUsd != null || (currentTier && currentTier.apiUsd != null) ? round2(apiMeteredUsd - baseApiFromBundle) : 0;
+    const marketValueUsd = canonMktBase != null ? round2(Math.max(0, canonMktBase + apiAdj)) : round2(currentUsageUsd + apiMeteredUsd);
+    const apiRetailValueUsd = marketValueUsd;
+    const apiRetailUsd = marketValueUsd;
     const actualSpendUsd = round2(activePlanUsd + creditsPurchasedUsd + apiMeteredUsd);
-    const apiRetailValueUsd = round2(currentUsageUsd + apiMeteredUsd);
-    const apiRetailUsd = estApiOnlyUsd;
-    const netSavingsUsd = round2(estApiOnlyUsd - actualSpendUsd);
-    const savingsPct = estApiOnlyUsd > 0 ? Math.round((netSavingsUsd / estApiOnlyUsd) * 100) : null;
-    const isBreakEvenOrBetter = actualSpendUsd > 0 ? netSavingsUsd >= 0 : estApiOnlyUsd > 0;
+    const netSavingsUsd = round2(marketValueUsd - actualSpendUsd);
+    const savingsPct = marketValueUsd > 0 ? Math.round((netSavingsUsd / marketValueUsd) * 100) : null;
+    const isBreakEvenOrBetter = actualSpendUsd > 0 ? netSavingsUsd >= 0 : marketValueUsd > 0;
     const standardDeltaPct = bc.standard_delta_pct != null
       ? finiteNum(bc.standard_delta_pct, 0) : (currentUsageUsd > 0 ? ((stdBase - currentUsageUsd) / currentUsageUsd) * 100 : 0);
     const savingsPctText = savingsPct != null ? `${savingsPct >= 0 ? "+" : ""}${savingsPct}%` : "";
-    const savingsSub = actualSpendUsd <= 0 && estApiOnlyUsd <= 0
+    const savingsSub = actualSpendUsd <= 0 && marketValueUsd <= 0
       ? "No spend in window"
-      : (estApiOnlyUsd <= 0
+      : (marketValueUsd <= 0
         ? `${fmtBillingUsd(actualSpendUsd, fmtOpts)} to break even`
         : (netSavingsUsd > 0
-          ? `${savingsPct}% saved vs API`
+          ? `${savingsPct}% saved vs Market`
           : (netSavingsUsd === 0 ? "At break-even" : `${fmtBillingUsd(Math.abs(netSavingsUsd), fmtOpts)} to break even`)));
 
     const summary = {
-      currency: "USD", usdStyle, monthsFactor, currentUsageUsd, estApiOnlyUsd, apiRetailUsd, apiRetailValueUsd, actualSpendUsd,
+      currency: "USD", usdStyle, monthsFactor, currentUsageUsd, marketValueUsd, estApiOnlyUsd, apiRetailUsd, apiRetailValueUsd, actualSpendUsd,
       avgPerActiveDay, activePlanUsd, creditsPurchasedUsd, apiMeteredUsd, netSavingsUsd, breakEvenDeltaUsd: netSavingsUsd,
       savingsPct, savingsPctText, isBreakEvenOrBetter, standardDeltaPct, savingsSub, activeProfile: activeProf, tiers, currentTier,
     };

@@ -205,64 +205,87 @@ def compute_daily_range_metrics(
     }
 
 
+_CANON_MODEL_LABELS: dict[str, str] = {
+    "carbon": "Gemini 4 Carbon", "hydrogen": "Gemini 4 Hydrogen", "neon": "Gemini 4 Neon", "argon": "Gemini 4 Argon",
+    "flash_3_8": "Gemini 3.8 Flash", "claude_sonnet_5_5": "Claude Sonnet 5.5", "claude_opus_5_5": "Claude Opus 5.5", "gpt_oss_120b": "GPT-OSS 120B",
+}
+
+
+def get_canonical_model_labels(fallback: dict[str, str] | None = None) -> dict[str, str]:
+    """Return canonical full model labels keyed by model_key, preserving any custom fallback keys."""
+    return {**(fallback or {}), **_CANON_MODEL_LABELS}
+
+
+def normalize_share_pcts(weights: list[int]) -> list[float]:
+    """Allocate 100.0% across integer weights to 0.1% precision via largest-remainder rounding."""
+    if not (n := len(weights)):
+        return []
+    safe_w = [max(0, int(w)) for w in weights]
+    if (tot_w := sum(safe_w)) <= 0:
+        return [0.0] * n
+    floors = [(1000 * w) // tot_w for w in safe_w]
+    if (rem := 1000 - sum(floors)) > 0:
+        for i in sorted(range(n), key=lambda k: (-((1000 * safe_w[k]) % tot_w), -safe_w[k], k))[:rem]:
+            floors[i] += 1
+    return [round(v / 10.0, 1) for v in floors]
+
+
+def _apply_canon_subagent_labels(adj: dict[str, Any], recent_models: Any, dom_mk: str, canon_labels: dict[str, str]) -> None:
+    """Apply canonical full model labels to adjudication fields and optional recent_models entries."""
+    act_mk = str(adj.get("actual_model_key") or dom_mk)
+    adj["actual_model_label"] = canon_labels.get(act_mk, str(adj.get("actual_model_label") or act_mk))
+    int_keys = [str(k) for k in (adj.get("intended_model_keys") or ()) if str(k)] or ([str(adj["intended_model_key"])] if adj.get("intended_model_key") else [])
+    if int_keys:
+        adj["intended_model_label"] = " / ".join(canon_labels.get(k, k) for k in int_keys)
+    for sh in adj.get("actual_model_shares") or ():
+        if isinstance(sh, dict):
+            sh["label"] = canon_labels.get(str(sh.get("key") or ""), str(sh.get("label") or ""))
+    if isinstance(recent_models, dict):
+        for items in recent_models.values():
+            if isinstance(items, list):
+                for item in items:
+                    if isinstance(item, dict):
+                        mk_i = str(item.get("model_key") or "")
+                        item["label"] = canon_labels.get(mk_i, str(item.get("label") or mk_i))
+
+
 def build_subagent_list_rows(
-    agg: dict[str, Any],
-    act_d: int,
-    act_w: float,
-    l24_slots: set[str],
-    has_l24: bool,
-    *,
-    resolve_model_fn: Any,
-    short_labels: dict[str, str],
-    e_iso: str,
-    parent_model_map: dict[str, str],
-    main_mk: str,
-    main_switch_date: str,
-    agent_target_map: dict[str, str],
-    agent_role_specs: dict[str, dict[str, Any]] | None = None,
+    agg: dict[str, Any], act_d: int, act_w: float, l24_slots: set[str], has_l24: bool, *,
+    resolve_model_fn: Any, short_labels: dict[str, str], e_iso: str, parent_model_map: dict[str, str],
+    main_mk: str, main_switch_date: str, agent_target_map: dict[str, str], agent_role_specs: dict[str, dict[str, Any]] | None = None,
 ) -> list[dict[str, Any]]:
     """Format subagent role accumulators with per-run min/avg/max/latest, >120 flags, trailing 24h & intended-vs-actual adjudication."""
     from agy_nexus.catalog_report import build_subagent_adjudication
 
-    sa_sum = max(1, sum(int(v.get("steps", 0)) for v in agg["subagent_roles"].values()))
+    canon_labels = get_canonical_model_labels(short_labels)
+    sorted_roles = sorted(agg["subagent_roles"].items(), key=lambda kv: kv[1]["steps"], reverse=True)
+    shares_pct = normalize_share_pcts([int(rv.get("steps", 0)) for _, rv in sorted_roles])
     out: list[dict[str, Any]] = []
-    for rk, rv in sorted(agg["subagent_roles"].items(), key=lambda kv: kv[1]["steps"], reverse=True):
-        rv.pop("_latest_ts", None)
-        rv.pop("_edited_file_hashes", None)
-        tk, st_s = int(rv.get("tokens", 0)), int(rv.get("steps", 0))
-        runs, cm_s = int(rv.get("runs", 0)), int(rv.get("cost_usd_micros", 0))
+    for idx, (rk, rv) in enumerate(sorted_roles):
+        rv.pop("_latest_ts", None); rv.pop("_edited_file_hashes", None)
+        tk, st_s, runs, cm_s = int(rv.get("tokens", 0)), int(rv.get("steps", 0)), int(rv.get("runs", 0)), int(rv.get("cost_usd_micros", 0))
         votes = agg["role_model_votes"].get(rk) or {}
-        dom_mk = max(votes.items(), key=lambda kv: kv[1])[0] if votes else resolve_model_fn(
-            rk, "", parent_model_map, main_mk, main_switch_date, e_iso, agent_target_map
-        )[0]
+        dom_mk = max(votes.items(), key=lambda kv: kv[1])[0] if votes else resolve_model_fn(rk, "", parent_model_map, main_mk, main_switch_date, e_iso, agent_target_map)[0]
         r_spec = (agent_role_specs or {}).get(rk.lower())
-        is_reg = bool(r_spec and r_spec.get("is_subagent", True))
-        is_read_only = bool((r_spec and r_spec.get("is_read_only")) or rk.lower() in READONLY_SUBAGENT_ROLES)
+        is_reg, is_read_only = bool(r_spec and r_spec.get("is_subagent", True)), bool((r_spec and r_spec.get("is_read_only")) or rk.lower() in READONLY_SUBAGENT_ROLES)
         adj = build_subagent_adjudication(rk, votes, dom_mk, bool(agg["role_inherited"].get(rk)), r_spec, short_labels)
-        dom_lbl = short_labels.get(dom_mk, dom_mk) + (" (inherit)" if adj["is_inherited"] else "")
-        denom = max(1, runs)
+        _apply_canon_subagent_labels(adj, rv.get("recent_models"), dom_mk, canon_labels)
+        dom_lbl, denom = canon_labels.get(dom_mk, dom_mk), max(1, runs)
         l24_st = sum_slots_in_set(agg["s1_sub_steps"].get(rk), l24_slots) if has_l24 else None
         l24_tk = sum_slots_in_set(agg["s1_sub_toks"].get(rk), l24_slots) if has_l24 else None
         l24_cm = sum_slots_in_set(agg["s1_sub_cost"].get(rk), l24_slots) if has_l24 else None
-        eff_fields = extract_efficiency_fields(
-            rv.get("rework_counters"), steps=st_s, surviving_lines=rv.get("surviving_edited_lines"),
-            has_survival_data=rv.get("has_survival_data"), is_read_only=is_read_only, include_step_read=True,
-        )
+        eff_fields = extract_efficiency_fields(rv.get("rework_counters"), steps=st_s, surviving_lines=rv.get("surviving_edited_lines"), has_survival_data=rv.get("has_survival_data"), is_read_only=is_read_only, include_step_read=True)
         rv.update({
             "tok_per_day": round(tk / act_d), "tok_per_week": round(tk / act_w),
-            "avg_steps_per_run": round(st_s / denom, 1),
-            "avg_tokens_per_run": round(tk / denom),
+            "avg_steps_per_run": round(st_s / denom, 1), "avg_tokens_per_run": round(tk / denom),
             "avg_cost_usd_per_run": round((cm_s / denom) / 1_000_000.0, 4),
             "min_cost_usd_per_run": round(int(rv.get("min_cost_micros_per_run", 0)) / 1_000_000.0, 4),
             "max_cost_usd_per_run": round(int(rv.get("max_cost_micros_per_run", 0)) / 1_000_000.0, 4),
             "last_run_cost_usd": round(int(rv.get("last_run_cost_micros", 0)) / 1_000_000.0, 4),
             "cost_usd_micros": cm_s, "est_cost_usd": round(cm_s / 1_000_000.0, 2),
-            "share_pct": round((st_s / sa_sum) * 100.0, 1),
-            "is_registered": is_reg, "is_read_only": is_read_only,
-            "role_mode": "RO" if is_read_only else "RW",
-            "dominant_model_key": dom_mk, "dominant_model_label": dom_lbl,
-            **adj, **eff_fields,
-            "has_last_24h": has_l24, "last_24h_steps": l24_st, "last_24h_tokens": l24_tk,
+            "share_pct": shares_pct[idx], "is_registered": is_reg, "is_read_only": is_read_only,
+            "role_mode": "RO" if is_read_only else "RW", "dominant_model_key": dom_mk, "dominant_model_label": dom_lbl,
+            **adj, **eff_fields, "has_last_24h": has_l24, "last_24h_steps": l24_st, "last_24h_tokens": l24_tk,
             "last_24h_cost_usd": round(l24_cm / 1_000_000.0, 4) if l24_cm is not None else None,
         })
         out.append({"role": rk, **rv})

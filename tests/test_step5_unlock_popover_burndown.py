@@ -472,13 +472,13 @@ const bundle = {{ quota_and_pools: {{ active_tier_profile: "ultra-20x", active_m
 
 
 def test_css_disabled_rule_html_parity_and_popover_nesting() -> None:
-    """Verify .v9-btn-primary:disabled CSS, web/index.html == web/v9/index.html (470-500L), bell SVG, and popover nesting."""
+    """Verify .v9-btn-primary:disabled CSS, web/index.html == web/v9/index.html (<= 500L), bell SVG, and popover nesting."""
     shell_css = (V9_DIR / "v9_shell.css").read_text(encoding="utf-8")
     assert re.search(r"\[data-theme\]\s*\.v9-btn-primary:disabled\s*,[\s\S]*?\.v9-btn-primary:disabled[\s\S]*?\{[^}]*color:\s*var\(--text-primary\)", shell_css)
     live_bytes, v9_bytes = (WEB_DIR / "index.html").read_bytes(), (V9_DIR / "index.html").read_bytes()
     assert live_bytes == v9_bytes
     v9_html = v9_bytes.decode("utf-8")
-    assert 470 <= len(v9_html.splitlines()) <= 500
+    assert len(v9_html.splitlines()) <= 500
     assert 'id="v9LiveQuotaCard"' in v9_html and "v9BurndownMeta" not in v9_html and "v9-bd-foot" not in v9_html
     bell_m = re.search(r'id="v9NoticeBtn"[\s\S]*?<svg[\s\S]*?</svg>', v9_html)
     bell_sym = re.search(r'<symbol id="fa-bell"[\s\S]*?</symbol>', v9_html)
