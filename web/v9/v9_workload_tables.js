@@ -12,7 +12,7 @@
     if (isDep) return V9.cssVar ? V9.cssVar("--v9-sunset-muted", "#64748B") : "#64748B";
     return V9.getSeriesColor ? V9.getSeriesColor(i) : "#2563EB";
   };
-  const fmtPool = (p) => { const s = String(p || "").trim(); return /^partner\b/i.test(s) ? "Partner" : (/^google\b/i.test(s) ? "Google" : s); };
+  const fmtPool = (p) => { const s = String(p || "").trim(); return /^partner\b/i.test(s) ? "Partner" : (/^google\b/i.test(s) ? "Google" : (/^(?:api\b|gemini_api|direct_api|metered_api)/i.test(s) ? "API" : s)); };
   const REGISTERED_ROLES = new Set([
     "flash-scout", "argon-architect", "flash-surgeon", "hydrogen-surgeon", "neon-surgeon",
     "argon-surgeon", "flash-auditor", "argon-sentinel", "carbon-sentinel", "claude-specialist", "claude-sentinel", "pool-failover",
@@ -164,7 +164,7 @@
       <td data-col="errors" class="num v9-mono-num v9-cell-nowrap v9-err-cell${errCnt > 0 ? " has-errors" : ""}" title="${esc(errCnt > 0 ? `${fmtNum(errCnt)} errors (${errRate.toFixed(1)}%)` : "0 errors")}">${errTxt}</td>
       <td data-col="tokens" class="num v9-cell-nowrap">${fmtNum(entry.tok)}</td>
       <td data-col="delta" class="num v9-col-secondary v9-cell-nowrap" title="${esc(`Target ${tgt.toFixed(0)}% · Delta ${deltaStr}`)}">${tgt.toFixed(0)}% <span class="${deltaCls}">(${esc(deltaStr)})</span></td>
-      <td data-col="pool" class="v9-col-secondary v9-cell-nowrap"><span class="v9-cell-sub v9-cell-nowrap" title="${esc(poolTxt)}">${esc(poolTxt)}</span></td>
+      <td data-col="pool" class="v9-col-secondary v9-cell-nowrap"><span class="v9-pool-txt v9-cell-nowrap" title="${esc(poolTxt)}">${esc(poolTxt)}</span></td>
     </tr>`;
   }
 
@@ -242,7 +242,8 @@
     const opMetric = V9.state?.metric === "tokens" ? "tokens" : "steps";
     const isLive = b.live !== false && (!b.period || b.period.live !== false);
     const spanTag = (typeof V9.getActiveSpanTag === "function" ? V9.getActiveSpanTag(b) : "") || "MTD";
-    const rows = Array.isArray(b.model_usage_vs_target) ? b.model_usage_vs_target : (Array.isArray(b.model_balance) ? b.model_balance : []);
+    const rows = (b.model_usage_vs_target?.length ? b.model_usage_vs_target : null) || (b.project_scope?.model_usage_vs_target?.length ? b.project_scope.model_usage_vs_target : null) || (Array.isArray(b.model_usage_vs_target) ? b.model_usage_vs_target : (Array.isArray(b.model_balance) ? b.model_balance : []));
+    if (V9.state?.soloModel && !rows.some((m) => (m.model_key || m.key || "") === V9.state.soloModel)) V9.state.soloModel = "";
     const pools = (b.quota_and_pools && b.quota_and_pools.pools) || {}, gHealthy = !pools.google || pools.google.status === "HEALTHY";
     const table = tbody.closest && tbody.closest("table"), TS = V9.TableSort, SB = V9.SparkBars;
     ensureScrollRegion(table, "Model workload summary");
@@ -299,7 +300,8 @@
       html.push(buildDeprecatedSummaryRow(depRows, ctx, isExp));
       depRows.forEach((entry, idx) => html.push(renderModelRow(entry, ctx, `v9-deprecated-child ${isExp ? "is-expanded" : "is-collapsed"}`, ` id="v9-dep-model-row-${idx}"${isExp ? "" : " hidden"}`)));
     }
-    tbody.innerHTML = html.join("");
+    const emptyMsg = b.project_scope ? "No model usage in this project window." : "No model usage in this window.";
+    tbody.innerHTML = html.length ? html.join("") : `<tr class="v9-empty-row"><td colspan="7" class="v9-cell-sub">${esc(emptyMsg)}</td></tr>`;
     bindModelEvents(tbody, b, rerenderFn, depRows.length);
     if (TS && table) TS.bindSortHeaders(table, "models", () => renderModelSection((V9.state && V9.state.bundle) || b, rerenderFn), () => activeRows.length);
   }
@@ -319,7 +321,7 @@
   }
 
   function renderSubagentRow(entry, isLive, metric, SB, extraCls, scaleMax) {
-    const item = entry.item, col = colAt(entry.origIdx), solo = Boolean(V9.state && V9.state.soloSubagent === item.role);
+    const item = entry.item, col = typeof V9.getRolePoolColor === "function" ? V9.getRolePoolColor(item) : colAt(entry.origIdx), solo = Boolean(V9.state && V9.state.soloSubagent === item.role);
     const cls = ["v9-row-click", "va-row-compact", extraCls || "", solo ? "is-solo" : (V9.state && V9.state.soloSubagent ? "is-dim" : "")].filter(Boolean).join(" ");
     const barHtml = buildBarHtml({ row: item, sharePct: entry.sharePct, metric, isLive, color: col, extraTip: `${entry.runs} runs · ${entry.avgStepsTxt} avg · ${fmtNum(entry.maxSteps)} max`, scaleMax }, null, SB);
     const { adjDesktop, adjMobile } = buildSubagentModelHtml(item, isLive, SB);
@@ -383,7 +385,8 @@
     if (!tbody || !b) return;
     const opMetric = V9.state?.metric === "tokens" ? "tokens" : "steps";
     const isLive = b.live !== false && (!b.period || b.period.live !== false);
-    const list = Array.isArray(b.subagent_list) ? b.subagent_list : [];
+    const list = (b.subagent_list?.length ? b.subagent_list : null) || (b.project_scope?.subagent_list?.length ? b.project_scope.subagent_list : null) || [];
+    if (V9.state?.soloSubagent && !list.some((r) => (r.role || "") === V9.state.soloSubagent)) V9.state.soloSubagent = "";
     const totalRuns = list.reduce((s, r) => s + Number(r.runs || 0), 0), totalSteps = list.reduce((s, r) => s + Number(r.steps || 0), 0);
     const totalTok = list.reduce((s, r) => s + Number(r.tokens || 0), 0);
     const totDenom = opMetric === "tokens" ? totalTok : totalSteps;
@@ -450,7 +453,8 @@
       rowsHtml.push(buildUnregSummaryRow(unregEntries, isLive, opMetric, SB, isExpanded, Boolean(V9.state && V9.state.soloSubagent && !hasSoloUnreg), scaleMax, unregAgg));
       if (isExpanded) unregEntries.forEach((entry) => rowsHtml.push(renderSubagentRow(entry, isLive, opMetric, SB, "v9-sub-unreg-child", scaleMax)));
     }
-    tbody.innerHTML = rowsHtml.join("");
+    const emptyMsg = b.project_scope ? "No subagent activity in this project window." : "No subagent activity in this window.";
+    tbody.innerHTML = rowsHtml.length ? rowsHtml.join("") : `<tr class="v9-empty-row"><td colspan="8" class="v9-cell-sub">${esc(emptyMsg)}</td></tr>`;
     tbody.querySelectorAll("tr[data-solo-sub]").forEach((tr) => tr.addEventListener("click", () => {
       const role = tr.getAttribute("data-solo-sub") || "";
       if (V9.state) V9.state.soloSubagent = V9.state.soloSubagent === role ? "" : role;

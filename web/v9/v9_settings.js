@@ -73,11 +73,11 @@
   function readDisplayPrefsSafe() {
     if (typeof V9.getDisplayPrefs === "function") {
       const p = V9.getDisplayPrefs() || {}, ov = typeof V9.getBillingOverrides === "function" ? (V9.getBillingOverrides() || {}) : {};
-      return { clockFormat: p.clockFormat || "auto", dateFormat: p.dateFormat || "auto", usdStyle: p.usdStyle || "auto", creditsPurchasedUsd: p.creditsPurchasedUsd ?? ov.creditsPurchasedUsd ?? 0, effectivePlanCostUsd: p.effectivePlanCostUsd !== undefined ? p.effectivePlanCostUsd : (ov.effectivePlanCostUsd ?? null) };
+      return { clockFormat: p.clockFormat || "auto", dateFormat: p.dateFormat || "auto", usdStyle: p.usdStyle || "auto", creditsPurchasedUsd: p.creditsPurchasedUsd !== undefined ? p.creditsPurchasedUsd : (ov.creditsPurchasedUsd ?? null), effectivePlanCostUsd: p.effectivePlanCostUsd !== undefined ? p.effectivePlanCostUsd : (ov.effectivePlanCostUsd ?? null) };
     }
     const st = getState(), rawCr = st.creditsPurchasedUsd ?? readStore(PREF_KEYS.creditsPurchasedUsd), rawPl = st.effectivePlanCostUsd ?? readStore(PREF_KEYS.effectivePlanCostUsd);
     const numOr = (v, fb) => (v !== null && v !== undefined && v !== "" && Number.isFinite(Number(v)) && Number(v) >= 0 ? Number(v) : fb);
-    return { clockFormat: st.clockFormat || readStore(PREF_KEYS.clockFormat) || "auto", dateFormat: st.dateFormat || readStore(PREF_KEYS.dateFormat) || "auto", usdStyle: st.usdStyle || readStore(PREF_KEYS.usdStyle) || "auto", creditsPurchasedUsd: numOr(rawCr, 0), effectivePlanCostUsd: numOr(rawPl, null) };
+    return { clockFormat: st.clockFormat || readStore(PREF_KEYS.clockFormat) || "auto", dateFormat: st.dateFormat || readStore(PREF_KEYS.dateFormat) || "auto", usdStyle: st.usdStyle || readStore(PREF_KEYS.usdStyle) || "auto", creditsPurchasedUsd: numOr(rawCr, null), effectivePlanCostUsd: numOr(rawPl, null) };
   }
 
   function ensureMount(mountId, panelId, ariaLabel, afterId) {
@@ -122,7 +122,7 @@
       lbl.append(makeEl("span", null, lblText), wrap); return lbl;
     };
     const grid = makeEl("div", { class: "v9-settings-budget-grid" }), actions = makeEl("div", { class: "v9-settings-budget-actions v9-override-actions" });
-    grid.append(mkField("v9SettingsCreditsUsdInput", "creditsPurchasedUsd", "Credits Purchased This Month (USD)"), mkField("v9SettingsPlanCostUsdInput", "effectivePlanCostUsd", "Effective Monthly Plan Cost (USD)", "Auto (tier fee)"));
+    grid.append(mkField("v9SettingsCreditsUsdInput", "creditsPurchasedUsd", "Credits Purchased This Month (USD)", "0"), mkField("v9SettingsPlanCostUsdInput", "effectivePlanCostUsd", "Effective Monthly Plan Cost (USD)", "Auto (tier fee)"));
     actions.appendChild(makeEl("button", { type: "button", id: "v9SettingsBillingResetBtn", class: "v9-nav-btn" }, "Reset Overrides"));
     mount.append(makeEl("h3", { class: "v9-settings-label" }, "Monthly Plan & Credits Override (USD)"), grid, makeEl("p", { id: "v9SettingsBillingHint", class: "v9-settings-hint" }, "USD ($) only. Adds purchased credits and optionally overrides the monthly tier fee."), actions);
     return mount;
@@ -171,7 +171,7 @@
     const dateSel = getEl("v9SettingsDateFmtSelect"); if (dateSel) dateSel.value = prefs.dateFormat;
     if (!opts || !opts.skipOverrideInputs) {
       const crInp = getEl("v9SettingsCreditsUsdInput"), plInp = getEl("v9SettingsPlanCostUsdInput");
-      if (crInp) { crInp.value = String(prefs.creditsPurchasedUsd ?? 0); crInp.removeAttribute?.("aria-invalid"); crInp.setCustomValidity?.(""); }
+      if (crInp) { crInp.value = prefs.creditsPurchasedUsd == null ? "" : String(prefs.creditsPurchasedUsd); crInp.removeAttribute?.("aria-invalid"); crInp.setCustomValidity?.(""); }
       if (plInp) { plInp.value = prefs.effectivePlanCostUsd == null ? "" : String(prefs.effectivePlanCostUsd); plInp.removeAttribute?.("aria-invalid"); plInp.setCustomValidity?.(""); }
     }
   }
@@ -200,6 +200,7 @@
     if (typeof V9.renderAnalyticsBundle === "function") { V9.renderAnalyticsBundle(b); return; }
     V9.QuotaCards?.renderFourTileSummaryStrip?.(b, st.metric || "steps");
     if (typeof V9.Billing?.render === "function") V9.Billing.render(b); else V9.Billing?.renderBillingCard?.(b);
+    V9.BillingClient?.render?.(b);
     V9.LiveQuota?.render?.(b);
     if (typeof V9.Charts?.render === "function") V9.Charts.render(b); else (V9.Charts?.renderAllCharts || V9.renderCharts)?.(b);
     V9.Heatmap?.renderHeatmap?.(b);
@@ -211,12 +212,12 @@
     if (typeof V9.setDisplayPrefs === "function") { const snap = V9.setDisplayPrefs(patch); if (!V9.AnalyticsState) dispatchEvt("v9-display-prefs-changed", snap); return snap; }
     const st = getState();
     ["clockFormat", "dateFormat", "usdStyle"].forEach((k) => { if (k in patch) { st[k] = patch[k] || "auto"; writeStore(PREF_KEYS[k], st[k]); } });
-    if ("creditsPurchasedUsd" in patch) { const v = Number(patch.creditsPurchasedUsd); st.creditsPurchasedUsd = Number.isFinite(v) && v >= 0 ? v : 0; writeStore(PREF_KEYS.creditsPurchasedUsd, st.creditsPurchasedUsd); }
-    if ("effectivePlanCostUsd" in patch) {
-      const raw = patch.effectivePlanCostUsd, v = raw === null || raw === "" || raw === undefined ? null : Number(raw);
-      st.effectivePlanCostUsd = v !== null && Number.isFinite(v) && v >= 0 ? v : null;
-      if (st.effectivePlanCostUsd === null) delStore(PREF_KEYS.effectivePlanCostUsd); else writeStore(PREF_KEYS.effectivePlanCostUsd, st.effectivePlanCostUsd);
-    }
+    ["creditsPurchasedUsd", "effectivePlanCostUsd"].forEach((k) => {
+      if (!(k in patch)) return;
+      const raw = patch[k], v = raw === null || raw === "" || raw === undefined ? null : Number(raw);
+      st[k] = v !== null && Number.isFinite(v) && v >= 0 ? v : null;
+      if (st[k] === null) delStore(PREF_KEYS[k]); else writeStore(PREF_KEYS[k], st[k]);
+    });
     const snap = readDisplayPrefsSafe(); dispatchEvt("v9-display-prefs-changed", snap); return snap;
   }
 
@@ -398,9 +399,9 @@
     bindGroupAttr(localeMount, "data-v9-clock-fmt", (v) => commitDisplayPrefs({ clockFormat: v }, false));
     bindOnce(getEl("v9SettingsDateFmtSelect"), "change", (ev) => commitDisplayPrefs({ dateFormat: ev?.target?.value || "auto" }, false));
     bindGroupAttr(localeMount, "data-v9-usd-style", (v) => commitDisplayPrefs({ usdStyle: v }, false));
-    bindUsdOverrideInput("v9SettingsCreditsUsdInput", "creditsPurchasedUsd", 0);
+    bindUsdOverrideInput("v9SettingsCreditsUsdInput", "creditsPurchasedUsd", null);
     bindUsdOverrideInput("v9SettingsPlanCostUsdInput", "effectivePlanCostUsd", null);
-    bindOnce(getEl("v9SettingsBillingResetBtn"), "click", () => { commitDisplayPrefs({ creditsPurchasedUsd: 0, effectivePlanCostUsd: null }, true); V9.showToast?.("Reset USD billing overrides"); });
+    bindOnce(getEl("v9SettingsBillingResetBtn"), "click", () => { commitDisplayPrefs({ creditsPurchasedUsd: null, effectivePlanCostUsd: null }, true); V9.showToast?.("Reset USD billing overrides"); });
     ["v9SettingsLimit5h", "v9SettingsLimit7d"].forEach((id) => bindOnce(getEl(id), "input", () => { setBudgetError(""); clearBudgetSaved(); }));
     bindOnce(getEl("v9SettingsBudgetForm"), "submit", handleBudgetSubmit);
     bindOnce(getEl("v9SettingsUpdateCheck"), "change", (ev) => setReleaseOptOut(!Boolean(ev?.target?.checked)));

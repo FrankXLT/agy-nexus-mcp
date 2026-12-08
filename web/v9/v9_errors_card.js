@@ -75,55 +75,94 @@
   }
 
   function formatStripRangeLabels(rows) {
-    if (!rows.length) return { first: "", last: "", isHourly: false };
+    if (!rows.length) return { first: "", mid: "", last: "", isHourly: false };
     const sRaw = String(rows[0]?.date || ""), eRaw = String(rows[rows.length - 1]?.date || "");
+    const mRaw = rows.length >= 3 ? String(rows[Math.floor(rows.length / 2)]?.date || "") : "";
     const isHourly = sRaw.includes(" ") || eRaw.includes(" ");
     if (isHourly) {
       const [sDate, sTime = "00:00"] = sRaw.split(" ");
       const [eDate, eTime = "23:00"] = eRaw.split(" ");
+      const [mDate = "", mTime = ""] = mRaw ? mRaw.split(" ") : [];
       if (sDate === eDate) {
-        if (sTime !== eTime) return { first: sTime, last: eTime, isHourly: true };
-        return { first: `${sDate.slice(5)} ${sTime}`, last: "", isHourly: true };
+        if (sTime !== eTime) {
+          const mid = mTime && mTime !== sTime && mTime !== eTime ? mTime : "";
+          return { first: sTime, mid, last: eTime, isHourly: true };
+        }
+        return { first: `${sDate.slice(5)} ${sTime}`, mid: "", last: "", isHourly: true };
       }
-      return { first: `${sDate.slice(5)} ${sTime}`, last: `${eDate.slice(5)} ${eTime}`, isHourly: true };
+      const first = `${sDate.slice(5)} ${sTime}`, last = `${eDate.slice(5)} ${eTime}`;
+      const mLbl = mDate ? `${mDate.slice(5)} ${mTime || "00:00"}` : "";
+      const mid = mLbl && mLbl !== first && mLbl !== last ? mLbl : "";
+      return { first, mid, last, isHourly: true };
     }
     const sShort = sRaw.slice(5), eShort = eRaw.slice(5);
     if (rows.length === 1 || sShort === eShort) {
-      return { first: `${sShort} 00:00`, last: `${eShort} 23:59`, isHourly: false };
+      return { first: `${sShort} 00:00`, mid: "", last: `${eShort} 23:59`, isHourly: false };
     }
-    return { first: sShort, last: eShort, isHourly: false };
+    const mShort = mRaw ? mRaw.slice(5) : "";
+    const mid = mShort && mShort !== sShort && mShort !== eShort ? mShort : "";
+    return { first: sShort, mid, last: eShort, isHourly: false };
   }
 
-  function renderStrip(daily) {
-    const rows = Array.isArray(daily) ? daily.slice(-60) : [];
-    const hasBars = rows.some((r) => (num(r.total) || CATS.reduce((acc, c) => acc + num(r[c.key]), 0)) > 0);
-    if (!rows.length || !hasBars) return "";
-    const max = Math.max(1, ...rows.map((r) => num(r.total)));
-    const w = 1280, h = 90, padB = 14, padT = 4;
+  function formatYTick(val) {
+    const n = num(val);
+    if (n <= 0) return "0";
+    return Number.isInteger(n) ? fmtN(n) : n.toFixed(1);
+  }
+
+  function renderStripBars(rows, maxTotal, w, h, padT, padB) {
     const bw = rows.length ? w / rows.length : w;
     const barW = Math.min(18, Math.max(2, bw * 0.72));
-    const ph = h - padB - padT;
-    const bars = rows.map((r, i) => {
+    const ph = h - padT - padB;
+    return rows.map((r, i) => {
       let y = h - padB;
       const x = (i * bw + (bw - barW) / 2).toFixed(1);
       const total = num(r.total) || CATS.reduce((acc, c) => acc + num(r[c.key]), 0);
       const rects = CATS.map((c, ci) => {
         const v = num(r[c.key]);
         if (v <= 0) return "";
-        const bh = (v / max) * ph;
+        const bh = (v / maxTotal) * ph;
         y -= bh;
-        return `<rect x="${x}" y="${y.toFixed(1)}" width="${barW.toFixed(1)}" height="${bh.toFixed(1)}" style="max-inline-size:20px" fill="${COLORS[ci]}"><title>${esc(r.date)} · ${total} errors · ${esc(c.label)}: ${v}</title></rect>`;
+        return `<rect class="v9-err-plot-bar" x="${x}" y="${y.toFixed(1)}" width="${barW.toFixed(1)}" height="${bh.toFixed(1)}" fill="${COLORS[ci]}" stroke="var(--v9-bar-seam, var(--bg-surface))" stroke-width="1" vector-effect="non-scaling-stroke"><title>${esc(r.date)} · ${total} errors · ${esc(c.label)}: ${v}</title></rect>`;
       }).join("");
       if (rects || total <= 0) return rects;
-      const bh = (total / max) * ph;
-      return `<rect x="${x}" y="${(h - padB - bh).toFixed(1)}" width="${barW.toFixed(1)}" height="${bh.toFixed(1)}" style="max-inline-size:20px" fill="${COLORS[0]}"><title>${esc(r.date)} · ${total} errors</title></rect>`;
+      const bh = (total / maxTotal) * ph;
+      return `<rect class="v9-err-plot-bar" x="${x}" y="${(h - padB - bh).toFixed(1)}" width="${barW.toFixed(1)}" height="${bh.toFixed(1)}" fill="${COLORS[0]}" stroke="var(--v9-bar-seam, var(--bg-surface))" stroke-width="1" vector-effect="non-scaling-stroke"><title>${esc(r.date)} · ${total} errors</title></rect>`;
     }).join("");
-    const { first, last, isHourly } = formatStripRangeLabels(rows);
-    const aria = `${isHourly ? "Hourly" : "Daily"} errors stacked by category, peak ${max} per ${isHourly ? "bucket" : "day"}`;
-    return `<svg class="v9-err-strip" viewBox="0 0 ${w} ${h}" preserveAspectRatio="none" role="img" aria-label="${esc(aria)}">`
-      + `<line x1="0" y1="${h - padB}" x2="${w}" y2="${h - padB}" stroke="var(--border-strong)" />${bars}`
-      + `<text x="0" y="${h - 3}" font-size="9" fill="var(--text-muted)" font-family="var(--font-mono)">${esc(first)}</text>`
-      + `<text x="${w}" y="${h - 3}" text-anchor="end" font-size="9" fill="var(--text-muted)" font-family="var(--font-mono)">${esc(last)}</text></svg>`;
+  }
+
+  function renderStrip(daily) {
+    const rows = Array.isArray(daily) ? daily.slice(-60) : [];
+    const rowTotal = (r) => num(r && r.total) || CATS.reduce((acc, c) => acc + num(r && r[c.key]), 0);
+    const hasBars = rows.some((r) => rowTotal(r) > 0);
+    if (!rows.length || !hasBars) return "";
+    const maxTotal = Math.max(1, ...rows.map(rowTotal));
+    const midVal = (maxTotal % 2 === 1 && maxTotal < 20) ? maxTotal / 2 : Math.round(maxTotal / 2);
+    const w = 1280, h = 112, padT = 4, padB = 2, ph = h - padT - padB;
+    const gridLines = [0, 1, 2, 3].map((k) => {
+      const gy = (padT + (ph * k) / 4).toFixed(1);
+      return `<line class="v9-err-plot-grid" x1="0" y1="${gy}" x2="${w}" y2="${gy}" stroke="var(--border-hairline)" stroke-width="1" stroke-dasharray="3 3" vector-effect="non-scaling-stroke" />`;
+    }).join("");
+    const bars = renderStripBars(rows, maxTotal, w, h, padT, padB);
+    const { first, mid, last, isHourly } = formatStripRangeLabels(rows);
+    const aria = `${isHourly ? "Hourly" : "Daily"} errors stacked by category, peak ${maxTotal} per ${isHourly ? "bucket" : "day"}`;
+    const xItems = [
+      `<span class="v9-err-plot-xlabel is-start">${esc(first)}</span>`,
+      mid ? `<span class="v9-err-plot-xlabel is-mid">${esc(mid)}</span>` : "",
+      last ? `<span class="v9-err-plot-xlabel is-end">${esc(last)}</span>` : "",
+    ].join("");
+    return `<div class="v9-err-plot-wrap">`
+      + `<div class="v9-err-plot-y" aria-hidden="true">`
+      + `<span class="v9-err-plot-ytick is-max">${esc(formatYTick(maxTotal))}</span>`
+      + `<span class="v9-err-plot-ytick is-mid">${esc(formatYTick(midVal))}</span>`
+      + `<span class="v9-err-plot-ytick is-zero">0</span>`
+      + `</div>`
+      + `<div class="v9-err-plot-canvas">`
+      + `<svg class="v9-err-strip" viewBox="0 0 ${w} ${h}" preserveAspectRatio="none" role="img" aria-label="${esc(aria)}">`
+      + `${gridLines}<line class="v9-err-plot-axis" x1="0" y1="${h - padB}" x2="${w}" y2="${h - padB}" stroke="var(--border-strong)" stroke-width="1" vector-effect="non-scaling-stroke" />${bars}</svg>`
+      + `</div>`
+      + `<div class="v9-err-plot-x" aria-hidden="true">${xItems}</div>`
+      + `</div>`;
   }
 
   function renderRows(byCat, dropsTotal) {
@@ -151,11 +190,11 @@
 
   function renderSummaryStrip(activeRunCount, streamDropCount, topHop, startupProbeCount, canceledCount) {
     const dropSub = streamDropCount > 0 && topHop ? `<span class="v9-err-kpi-sub">${esc(humanizeSnakeCase(topHop.label))}</span>` : "";
-    return `<div id="v9ErrorSummary" class="v9-err-summary-strip">`
-      + `<div class="v9-err-kpi"><span class="v9-err-kpi-label">Active-Run Errors</span><strong class="v9-err-kpi-val v9-mono-num">${fmtN(activeRunCount)}</strong></div>`
-      + `<button type="button" class="v9-err-kpi v9-err-kpi-btn" data-v9-open-drops="1" aria-haspopup="dialog" aria-controls="v9DropsDrawer"><span class="v9-err-kpi-label">Stream Drops</span><strong class="v9-err-kpi-val v9-mono-num">${fmtN(streamDropCount)}</strong>${dropSub}</button>`
-      + `<div class="v9-err-kpi"><span class="v9-err-kpi-label">Startup Auth Probes (Excluded)</span><strong class="v9-err-kpi-val v9-mono-num">${fmtN(startupProbeCount)}</strong></div>`
-      + `<div class="v9-err-kpi"><span class="v9-err-kpi-label">Canceled</span><strong class="v9-err-kpi-val v9-mono-num">${fmtN(canceledCount)}</strong></div>`
+    return `<div id="v9ErrorSummary" class="v9-err-summary-strip v9-err-stat-strip">`
+      + `<div class="v9-err-kpi v9-err-stat-cell" data-err-kpi="active"><span class="v9-err-kpi-label">Active-Run Errors</span><strong class="v9-err-kpi-val v9-mono-num">${fmtN(activeRunCount)}</strong></div>`
+      + `<button type="button" class="v9-err-kpi v9-err-kpi-btn v9-err-stat-cell" data-err-kpi="drops" data-v9-open-drops="1" aria-haspopup="dialog" aria-controls="v9DropsDrawer"><span class="v9-err-kpi-label">Stream Drops</span><strong class="v9-err-kpi-val v9-mono-num">${fmtN(streamDropCount)}</strong>${dropSub}</button>`
+      + `<div class="v9-err-kpi v9-err-stat-cell" data-err-kpi="probes"><span class="v9-err-kpi-label">Startup Auth Probes (Excluded)</span><strong class="v9-err-kpi-val v9-mono-num">${fmtN(startupProbeCount)}</strong></div>`
+      + `<div class="v9-err-kpi v9-err-stat-cell" data-err-kpi="canceled"><span class="v9-err-kpi-label">Canceled</span><strong class="v9-err-kpi-val v9-mono-num">${fmtN(canceledCount)}</strong></div>`
       + `</div>`;
   }
 

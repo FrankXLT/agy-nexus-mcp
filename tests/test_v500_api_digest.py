@@ -6,6 +6,7 @@ import copy
 import json
 import os
 from pathlib import Path
+import re
 import subprocess
 import sys
 import threading
@@ -446,7 +447,8 @@ console.log(JSON.stringify({ effHtmlInit, subCells, projCells, wireSubText, wire
     for forbidden_id in ("v9EfficiencyInsightsBtn", "v9EfficiencyHotspotsStrip", "v9-eff-table", "v9ReworkInsight", "v9-eff-inspect-btn"):
         assert forbidden_id not in eff_html
     assert 'id="v9EfficiencyTitle"' in eff_html and "Efficiency &amp; Rework" in eff_html
-    assert eff_html.count('class="v9-eff-tile"') == 4
+    assert len(re.findall(r'class="v9-eff-tile(?:\s+[^"]*)?"', eff_html)) == 4
+    assert "v9-eff-strip" in eff_html
     for label in ("First-Pass Clean %", "Edits per File per Session", "KB Read per Edit", "Tool Success %"):
         assert label in eff_html
     assert "2.50" in eff_html and "98.5%" in eff_html and "200 calls · 3 failed steps" in eff_html

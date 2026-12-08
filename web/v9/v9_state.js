@@ -29,7 +29,7 @@
     density: (lsGet("nexus_v9_density") === "d3" || lsGet("nexus_v9_density") === "d4") ? "d3" : "d2",
     cockpitView: initCockpit, surfaceView: initSurface, wsSubView: initCockpit === "relays" ? "notes" : "docs",
     metric: "steps", timeframe: "month", mode: "to_date", horizonMode: "to_date", offset: 0, anchorDate: (urlParams.get("anchor_date") || "").trim(),
-    clockFormat: "auto", dateFormat: "auto", usdStyle: "auto", creditsPurchasedUsd: 0, effectivePlanCostUsd: null,
+    clockFormat: "auto", dateFormat: "auto", usdStyle: "auto", creditsPurchasedUsd: null, effectivePlanCostUsd: null,
     demoMode: isStaticShowcase() || urlDemo || (!urlPass && lsGet("nexus_demo_mode") === "1"), passphrase: "", authBoot: bootAuth,
     sessionUnlocked: Boolean(bootAuth.unlocked || bootAuth.session_unlocked || global?.window?.__V9_EARLY_AUTH?.unlocked),
     hasPasskeys: Boolean(bootAuth.has_passkeys), authMethod: "", bundle: null, releaseMeta: null, releaseInfo: null, updateOptOut: null,
@@ -78,16 +78,23 @@
   const isDarkActive = () => String((typeof document !== "undefined" && document?.documentElement?.dataset?.theme) || state.theme || "").startsWith("dark");
   const getRampColors = () => (isDarkActive() ? MARITIME_DARK : MARITIME_LIGHT).map((def, i) => cssVar(`--v9-series-${i}`, def)), getPalette = () => getRampColors();
   const getSeriesColor = (idx) => { const r = Number(idx || 0), i = Number.isFinite(r) ? Math.abs(Math.trunc(r)) % 8 : 0; return cssVar(`--v9-series-${i}`, (isDarkActive() ? MARITIME_DARK : MARITIME_LIGHT)[i]); };
-  function getModelColor(modelOrKey, vendorFamily, isDeprecated) {
-    const obj = modelOrKey && typeof modelOrKey === "object" ? modelOrKey : null;
-    const keyNorm = (obj ? [obj.model_key, obj.key, obj.id, obj.label, obj.short_label].filter(Boolean).join(" ") : String(modelOrKey || "")).toLowerCase().replace(/[\s.-]+/g, "_");
-    const vendorStr = String(vendorFamily ?? obj?.vendor_family ?? obj?.pool_key ?? obj?.pool ?? "").toLowerCase();
-    const dep = Boolean(isDeprecated ?? obj?.is_deprecated ?? obj?.is_sunset ?? obj?.deprecated ?? obj?.is_retired);
-    if (dep || /(argon|flash_3_8|3_8_flash|gpt_oss|gemini_3_pro|gemini_3_flash|deprecated)/.test(keyNorm)) return cssVar("--v9-sunset-muted", "#64748B");
-    for (const [re, v, fb] of [[/(^|_)carbon($|_)/, "--v9-g-1", "#3B82F6"], [/(^|_)neon($|_)/, "--v9-g-2", "#38BDF8"], [/(^|_)hydrogen($|_)/, "--v9-g-3", "#0D9488"], [/(^|_)(claude_opus_5_5|opus)($|_)/, "--v9-p-1", "#8B5CF6"], [/(^|_)(claude_sonnet_5_5|sonnet)($|_)/, "--v9-p-2", "#A855F7"]]) if (re.test(keyNorm)) return cssVar(v, fb);
-    if (/(partner|claude|anthropic)/.test(vendorStr) || /(claude|opus|sonnet|haiku|anthropic|partner)/.test(keyNorm)) return cssVar("--v9-p-1", "#8B5CF6");
-    if (/(google|gemini)/.test(vendorStr) || /(gemini|google|flash|pro|ultra)/.test(keyNorm)) return cssVar("--v9-g-1", "#3B82F6");
-    return cssVar("--v9-sunset-muted", "#64748B");
+  const mutedColor = () => cssVar("--v9-sunset-muted", isDarkActive() ? "#94A3B8" : "#64748B"), normTok = (s) => String(s || "").trim().replace(/^@+/, "").toLowerCase().replace(/[\s.-]+/g, "_"), RETIRED_RE = /(^|_)(deprecated|retired|sunset|exp|experimental|gemini_1_5|gemini_2_0|gemini_2_5|gemini_3_0|claude_3_5|claude_3_7|1_5|2_0|2_5|3_0)($|_)/;
+  const MODEL_RULES = [[/(^|_)carbon($|_)|(^|_)m4(27|37|38)($|_)/, "--v9-g-1", "#3B82F6", "#60A5FA"], [/(^|_)neon($|_)|(^|_)m53[2-5]($|_)/, "--v9-g-2", "#0284C7", "#38BDF8"], [/(^|_)argon($|_)|(^|_)argon_pro($|_)|(^|_)m41[7-9]($|_)/, "--v9-series-3", "#4F46E5", "#818CF8"], [/(^|_)hydrogen($|_)|(^|_)m(52[5-8]|530|531|578)($|_)/, "--v9-g-3", "#0D9488", "#2DD4BF"], [/(^|_)(flash_3_8|3_8_flash|gemini_3_8_flash|flash)($|_)|(^|_)m(31[89]|320|322|18|50|198)($|_)/, "--v9-series-6", "#0891B2", "#22D3EE"], [/(^|_)(claude_opus_5_5|claude_opus|opus_5_5|opus)($|_)|(^|_)m40[0-2]($|_)/, "--v9-p-1", "#6D28D9", "#A78BFA"], [/(^|_)(claude_sonnet_5_5|claude_sonnet|sonnet_5_5|sonnet)($|_)|(^|_)m40[3-5]($|_)/, "--v9-p-2", "#8B5CF6", "#C4B5FD"], [/(^|_)(api|direct_api|gemini_api|metered_api|gpt_oss_120b|gpt_oss|gpt|openai)($|_)|gpt_oss|gpt_120/, "--v9-pool-api", "#D97706", "#FBBF24"]];
+  const resolvePoolKey = (v) => { const s = normTok(v && typeof v === "object" ? (v.pool_key ?? v.pool ?? v.vendor_family ?? v.key ?? v.id ?? "") : v); if (!s) return ""; if (/(^|_)(api|direct_api|gemini_api|metered_api|pool_failover|openai|gpt|gpt_oss|gpt_oss_120b)($|_)|gpt_oss|gemini_api|metered_api|direct_api/.test(s)) return "api"; return /(partner|claude|anthropic)/.test(s) ? "partner" : (/(google|gemini)/.test(s) ? "google" : ""); };
+  const getPoolColor = (poolKey) => { const pk = resolvePoolKey(poolKey), dk = isDarkActive(); return pk === "google" ? cssVar("--v9-pool-gemini", dk ? "#60A5FA" : "#2563EB") : pk === "partner" ? cssVar("--v9-pool-partner", dk ? "#A78BFA" : "#6D28D9") : pk === "api" ? cssVar("--v9-pool-api", dk ? "#FBBF24" : "#D97706") : mutedColor(); };
+  const matchModelRule = (keyNorm, vendorStr) => { const dk = isDarkActive(); for (const [re, v, lFb, dFb] of MODEL_RULES) if (re.test(keyNorm)) return cssVar(v, dk ? dFb : lFb); return /(^|_)(api|direct_api|gemini_api|metered_api|openai|gpt)($|_)/.test(vendorStr) ? cssVar("--v9-pool-api", dk ? "#FBBF24" : "#D97706") : ((/(partner|claude|anthropic)/.test(vendorStr) || /(claude|opus|sonnet|haiku|anthropic|partner)/.test(keyNorm)) ? cssVar("--v9-p-1", dk ? "#A78BFA" : "#6D28D9") : ((/(google|gemini)/.test(vendorStr) || /(gemini|google|pro|ultra)/.test(keyNorm)) ? cssVar("--v9-g-1", dk ? "#60A5FA" : "#3B82F6") : "")); };
+  function getModelColor(modelOrKey, familyHint, isDepFlag) {
+    const obj = modelOrKey && typeof modelOrKey === "object" ? modelOrKey : null, rawKey = obj ? [obj.model_key, obj.key, obj.id, obj.model_id, obj.label, obj.short_label].filter(Boolean).join(" ") : String(modelOrKey || ""), dep = Boolean(isDepFlag ?? obj?.is_deprecated ?? obj?.is_sunset ?? obj?.deprecated ?? obj?.is_retired);
+    if (!dep && !rawKey && obj?.role) return getRolePoolColor(obj, familyHint);
+    const keyNorm = normTok(rawKey), vendorStr = normTok(familyHint ?? obj?.vendor_family ?? obj?.pool_key ?? obj?.pool ?? ""), isRoleKey = /(^|_)(architect|surgeon|sentinel|scout|auditor|specialist|orchestrator|failover)$/.test(keyNorm);
+    return (dep || (!isRoleKey && RETIRED_RE.test(keyNorm))) ? mutedColor() : (matchModelRule(keyNorm, vendorStr) || mutedColor());
+  }
+  function getRolePoolColor(roleOrItem, poolHint) {
+    const obj = roleOrItem && typeof roleOrItem === "object" ? roleOrItem : null; if (obj && obj.is_registered === false) return mutedColor();
+    const hint = poolHint ?? obj?.pool_key ?? obj?.pool ?? obj?.vendor_family ?? "", mRef = obj ? (obj.bound_model_key || obj.bound_model || obj.dominant_model_key || obj.model_key || obj.target_model || obj.dominant_model_label || obj.model_label || "") : "", rNorm = normTok(obj ? (obj.role || obj.name || "") : roleOrItem);
+    if (mRef) { const mNorm = normTok(String(mRef).replace(/\(inherit(?:ed)?\)/gi, "")); if (RETIRED_RE.test(mNorm)) return mutedColor(); const mc = matchModelRule(mNorm, normTok(hint)); if (mc) return mc; }
+    for (const [re, mk] of [[/^(swarm_orchestrator|carbon_sentinel)$|^carbon_/, "carbon"], [/^neon_/, "neon"], [/^argon_/, "argon"], [/^hydrogen_/, "hydrogen"], [/^flash_/, "flash_3_8"]]) if (re.test(rNorm)) return getModelColor(mk, hint, false);
+    return /^claude_/.test(rNorm) ? getModelColor(rNorm.includes("opus") ? "claude_opus_5_5" : "claude_sonnet_5_5", hint, false) : (/^(pool_failover|api)$|(^|_)api($|_)/.test(rNorm) ? getPoolColor("api") : (resolvePoolKey(hint) ? getPoolColor(hint) : mutedColor()));
   }
   const SPAN_TOK = { wtd: "WTD", mtd: "MTD", qtd: "QTD", ytd: "YTD", "7d": "7d", "last 7d": "7d", "30d": "30d", "last 30d": "30d", "90d": "90d", "last 90d": "90d", "1d": "Today", today: "Today" };
   function getActiveSpanTag(bundleOrPeriod) {
@@ -182,7 +189,7 @@
   const V9 = Object.assign(window.AgyV9 || window.V9 || {}, {
     state, urlParams, isStaticShowcase, isLiveAuthenticated, syncShowcaseBar, syncUrlState, normalizeCockpitHash, getBasePath, toAssetUrl, toAbsUrl,
     escHtml, fmtNum, fmtUsd, fmtBudgetUsd, fmtBytes, fmtClock, fmtDate, fmtDateTime, cssVar, getPalette, getRampColors, getSeriesColor,
-    getModelColor, getActiveSpanTag, formatActiveDaysText, applyTheme, applyPalette, applyAppearance, applyDensity, setPacerPoolState,
+    getPoolColor, getModelColor, getRolePoolColor, getActiveSpanTag, formatActiveDaysText, applyTheme, applyPalette, applyAppearance, applyDensity, setPacerPoolState,
     loadModelCaretMode, saveModelCaretMode, showToast, copyText, authHeaders, apiFetch, registerServiceWorker, bindDialogLightDismiss, initTabsA11y,
   });
   window.AgyV9 = V9; window.V9 = V9;

@@ -211,7 +211,7 @@ console.log(JSON.stringify({{
     assert "Ultra" not in ide_tile
     assert out["statusInactiveLow"] == "LOW LEFT" and out["statusActiveNear"] == "NEAR LIMIT"
     lq = out["lqHtml"]
-    assert "v9-pacer-bar-row" in lq and ">100%<" in lq and "77% · " in lq and "4w API:" not in lq and "v9-pacer-track" not in lq and "100% left" not in lq
+    assert "v9-pacer-bar-row" in lq and ">100%<" in lq and "77% · " in lq and "4w API:" not in lq and "v9-pacer-track" in lq and "100% left" not in lq
     for banned in ("Standby", "Paused", "Cold Start", "v9BudgetLimitsBtn"):
         assert banned not in lq
     assert "C" in out["svg"] and out["svg"].count("<circle") == 1
@@ -348,9 +348,9 @@ def test_v470_css_html_pwa_parity_and_budgets() -> None:
     settings_css = (V9_DIR / "v9_settings.css").read_text(encoding="utf-8")
     assert "padding-block-end: max(3rem" in settings_css and "padding-inline: 0.75rem" in settings_css
     lq_css = (V9_DIR / "v9_live_quota.css").read_text(encoding="utf-8")
-    assert "grid-template-columns: minmax(0, auto) minmax(0, 1fr)" in lq_css
+    assert "grid-template-columns: minmax(6.8rem, 8.8rem) minmax(3.25rem, 1fr) auto" in lq_css
     all_v9_css = "\n".join(p.read_text(encoding="utf-8") for p in V9_DIR.glob("*.css"))
-    assert ".v9-pacer-track" not in all_v9_css and ".v9-ytd-trim-btn" not in all_v9_css
+    assert ".v9-pacer-track" in all_v9_css and ".v9-ytd-trim-btn" not in all_v9_css
     assert ".v9-pacer-track" not in v9_html and ".v9-ytd-trim-btn" not in v9_html
     tbl_css = (V9_DIR / "v9_tables_singleline.css").read_text(encoding="utf-8")
     for frag in ("height: 40px", "190px", "inline-size: 64px", "border-collapse: separate"):

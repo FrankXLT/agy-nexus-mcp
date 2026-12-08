@@ -131,19 +131,17 @@
     const cls = `v9-pacer-bar-row${active ? " is-active" : ""}${muted ? " is-muted" : ""}`;
     const baseTip = active ? `Show all pools (currently soloing ${label})` : `Solo ${label} across both Pacers`;
     const tip = extraTip ? `${baseTip}${extraTip}` : baseTip;
-    return `<div class="${cls}" role="button" tabindex="0" data-v9-pool-filter="${pk}" aria-pressed="${active ? "true" : "false"}" title="${esc(tip)}"><span class="v9-pacer-bar-lbl"><span class="v9-pool-dot ${dotCls}" aria-hidden="true"></span>${esc(label)}</span><span class="v9-pacer-bar-val">${esc(valTxt)}</span></div>`;
+    const fillPct = (pct != null && pct !== "" && Number.isFinite(Number(pct))) ? clampPct(pct) : (pk === "all" ? 100 : 0);
+    const fillCls = dotCls ? ` ${esc(dotCls)}` : (pk === "all" ? " is-all" : "");
+    const dotHtml = dotCls ? `<span class="v9-pool-dot ${esc(dotCls)}" aria-hidden="true"></span>` : "";
+    return `<div class="${cls}" role="button" tabindex="0" data-v9-pool-filter="${esc(pk)}" aria-pressed="${active ? "true" : "false"}" title="${esc(tip)}"><span class="v9-pacer-bar-lbl">${dotHtml}${esc(label)}</span><span class="v9-pacer-track" aria-hidden="true"><span class="v9-pacer-track-fill${fillCls}" style="inline-size:${fillPct.toFixed(1)}%"></span></span><span class="v9-pacer-bar-val">${esc(valTxt)}</span></div>`;
   }
 
   function renderPanelFooterHtml(winKey, proj, status, filter) {
     const BD = V9.Burndown;
     const f = BD?.normalizePoolFilter ? BD.normalizePoolFilter(filter) : { google: true, partner: true, api: true };
     const isAll = Boolean(f.google && f.partner && f.api), bars = [];
-    const resetMeta = (mod) => {
-      const short = formatPacerResetText(mod);
-      if (!short) return { short: "", tip: "" };
-      const clk = formatPacerResetClock(mod);
-      return { short, tip: ` · Resets in ${short}${clk ? ` (${clk})` : ""}` };
-    };
+    const resetMeta = (mod) => { const s = formatPacerResetText(mod), c = s ? formatPacerResetClock(mod) : ""; return { short: s, tip: s ? ` · Resets in ${s}${c ? ` (${c})` : ""}` : "" }; };
     [["google", "is-gemini", proj?.pools?.google], ["partner", "is-partner", proj?.pools?.partner]].forEach(([pk, dotCls, mod]) => {
       if (!mod || mod.curRem == null) return;
       const rm = resetMeta(mod);
@@ -153,8 +151,9 @@
     const apiMod = proj?.pools?.api;
     if (apiMod?.state === "ACTIVE") {
       const rm = resetMeta(apiMod);
+      const apiPct = apiMod.curRem != null ? apiMod.curRem : (apiMod.limitUsd > 0 ? ((apiMod.headroomUsd ?? (apiMod.limitUsd - (apiMod.spentUsd || 0))) / apiMod.limitUsd) * 100 : 100);
       const valTxt = `${fmtBudgetUsd(apiMod.headroomUsd)} of ${fmtBudgetUsd(apiMod.limitUsd)}${rm.short ? ` · ${rm.short}` : ""}`;
-      bars.push(renderFooterRowHtml("api", "is-api", "Gemini API", apiMod.curRem, valTxt, isAll, Boolean(f.api), rm.tip));
+      bars.push(renderFooterRowHtml("api", "is-api", "Gemini API", apiPct, valTxt, isAll, Boolean(f.api), rm.tip));
     }
     if (!bars.length) {
       const emptyTxt = (f.api && !f.google && !f.partner && apiMod?.state === "UNCONFIGURED")
@@ -312,27 +311,42 @@
     });
   }
 
+  function resolveScopedApiMeta(bundle) {
+    const b = bundle?.gemini_api_budget, pApi = bundle?.quota_and_pools?.pacer_summary?.api;
+    const rawSt = String(b?.state || "").trim(), upSt = rawSt.toUpperCase();
+    if (b ? (b.configured === false || upSt === "NOT CONFIGURED" || upSt === "UNCONFIGURED") : !pApi) return { text: "Not configured", tone: "muted", title: "Gemini API key not configured" };
+    const fin = (v, fb) => (v != null && Number.isFinite(Number(v)) ? Number(v) : fb);
+    const wins = ["5h", "7d"].map((wk) => {
+      const w = b?.windows?.[wk] || pApi?.[wk], lim = fin(w?.limit_usd, 0);
+      if (!w || lim <= 0) return null;
+      const spent = Math.max(0, fin(w.spent_usd, lim - fin(w.headroom_usd, lim)));
+      const remUsd = Math.max(0, fin(w.headroom_usd, fin(w.remaining_usd, lim - spent))), remPct = clampPct((remUsd / lim) * 100);
+      return { wk, lim, spent, remUsd, remPct, over: spent >= lim || remUsd <= 0, low: w.headroom_ok === false || remPct < 25 };
+    }).filter(Boolean);
+    if (!wins.length) return { text: rawSt || "Not configured", tone: "muted", title: "Gemini API budget telemetry unavailable" };
+    const text = wins.map((w) => `${w.wk} ${fmtBudgetUsd(w.spent)}/${fmtBudgetUsd(w.lim)}`).join(" · ");
+    const title = `Gemini API Budget · ${wins.map((w) => `${w.wk} ${fmtBudgetUsd(w.remUsd)} of ${fmtBudgetUsd(w.lim)} left (${fmtRem(w.remPct)}%)`).join(" · ")}`;
+    const fault = /^(OVER|BLOCKED|BUDGET_LOW)$/.test(upSt) || wins.some((w) => w.over || w.remPct < 10);
+    const warn = /^(WARN|CAUTION|LOW HEADROOM)$/.test(upSt) || wins.some((w) => w.low);
+    return { text, tone: fault ? "fault" : (warn ? "warn" : "nominal"), title };
+  }
+
   function renderScopedPacerHtml(bundle) {
-    const pools = bundle?.quota_and_pools?.pools || {}, QC = V9.QuotaCards || {};
-    const gPool = pools.google || {}, pPool = pools.claude || pools.partner || {};
+    const pools = bundle?.quota_and_pools?.pools || {}, QC = V9.QuotaCards || {}, now = Date.now();
     const remOf = (bk) => (!bk || typeof bk !== "object" ? null : (typeof QC.resolveRemainingPct === "function" && (bk.remaining_pct != null || bk.used_pct != null)
       ? QC.resolveRemainingPct(bk) : (bk.remaining_pct != null ? clampPct(bk.remaining_pct) : (bk.used_pct != null ? clampPct(100 - Number(bk.used_pct)) : null))));
     const fmtV = (v) => (v != null && Number.isFinite(Number(v)) ? `${fmtRem(v)}%` : "--");
     const toneOf = (vals) => { const n = vals.filter((v) => v != null && Number.isFinite(Number(v))).map(Number), mn = n.length ? Math.min(...n) : 100; return mn < 10 ? "fault" : (mn < 25 ? "warn" : "nominal"); };
-    const g5Bk = gPool.bucket_5h, g7Bk = gPool.bucket_weekly || gPool.bucket_7d;
-    const p5Bk = pPool.bucket_5h, p7Bk = pPool.bucket_weekly || pPool.bucket_7d;
-    const g5 = remOf(g5Bk), g7 = remOf(g7Bk), p5 = remOf(p5Bk), p7 = remOf(p7Bk);
-    const now = Date.now();
+    const pill = (pool, dotCls, tone, txt, tip) => `<span class="v9-spb-pill" data-pool="${pool}" data-tone="${esc(tone)}"${tip ? ` title="${esc(tip)}"` : ""}><span class="v9-scoped-pool-item"><span class="v9-pool-dot ${dotCls}" aria-hidden="true"></span><span>${esc(txt)}</span></span></span>`;
     let bestBk = null, bestMs = Infinity;
-    [g5Bk, g7Bk, p5Bk, p7Bk].forEach((bk) => {
-      if (!bk || bk.has_active_reset === false || !bk.reset_time) return;
-      const ms = Date.parse(String(bk.reset_time));
-      if (Number.isFinite(ms) && ms > now - 60000 && ms < bestMs) { bestMs = ms; bestBk = bk; }
+    const idePills = [["google", "is-gemini", "G", pools.google], ["partner", "is-partner", "P", pools.claude || pools.partner]].map(([pk, dot, tag, po]) => {
+      const b5 = po?.bucket_5h, b7 = po?.bucket_weekly || po?.bucket_7d, r5 = remOf(b5), r7 = remOf(b7);
+      [b5, b7].forEach((bk) => { const ms = bk && bk.has_active_reset !== false && bk.reset_time ? Date.parse(String(bk.reset_time)) : NaN; if (Number.isFinite(ms) && ms > now - 60000 && ms < bestMs) { bestMs = ms; bestBk = bk; } });
+      return pill(pk, dot, toneOf([r5, r7]), `${tag} 5h ${fmtV(r5)} · 7d ${fmtV(r7)}`);
     });
     const rstShort = bestBk ? formatPacerResetText({ resetTime: bestBk.reset_time, curRem: remOf(bestBk), state: "ACTIVE" }) : "";
-    return `<span class="v9-spb-pill" data-pool="google" data-tone="${toneOf([g5, g7])}">G 5h ${esc(fmtV(g5))} · 7d ${esc(fmtV(g7))}</span>`
-      + `<span class="v9-spb-pill" data-pool="partner" data-tone="${toneOf([p5, p7])}">P 5h ${esc(fmtV(p5))} · 7d ${esc(fmtV(p7))}</span>`
-      + (rstShort ? `<span class="v9-spb-reset">Reset ${esc(rstShort)}</span>` : "");
+    const api = resolveScopedApiMeta(bundle);
+    return idePills.join("") + pill("api", "is-api", api.tone, `API ${api.text}`, api.title) + (rstShort ? `<span class="v9-spb-reset">Reset ${esc(rstShort)}</span>` : "");
   }
 
   function bindScopedToggleBtn(btn) {
@@ -479,6 +493,6 @@
   V9.LiveQuota = {
     render, dispose, ensurePacerLoaded, resolvePacerDoc, buildPacerPeriodSpec, setAdvisorOpen, setPoolFilter, expandScopedPacer,
     getPoolFilter: () => poolFilter, isPoolActive, selectCellSeries, computeVelocityProjection, formatRunAdvisorModel,
-    formatPacerResetText, formatPacerResetClock, renderFooterRowHtml, renderPanelFooterHtml, getLastBundle: () => lastBundle,
+    formatPacerResetText, formatPacerResetClock, renderFooterRowHtml, renderPanelFooterHtml, renderScopedPacerHtml, getLastBundle: () => lastBundle,
   };
 })();

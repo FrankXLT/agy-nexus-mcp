@@ -133,8 +133,12 @@ def test_v500_billing_ui_budgets_css_and_mobile_columns() -> None:
         _s, _f, syms = polyglot_outline.outline_code(".js", txt.splitlines())
         assert not any(int(sym.get("lines") or 0) > 100 for sym in syms), f"Function >100L in {label}: {syms}"
 
-    assert ".v9-billing-kpis { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr));" in an_css
-    assert "@media (min-width: 720px) and (max-width: 1099px) { .v9-stage .v9-billing-kpis { grid-template-columns: repeat(4, minmax(0, 1fr)); } }" in an_css
+    bill_css = (V9_DIR / "v9_billing_client.css").read_text(encoding="utf-8")
+    assert ".v9-billing-kpis" not in an_css
+    assert ".v9-billing-status-bar" in an_css
+    assert re.search(r"#v9BillingKpiGrid\s*\{[^}]*grid-template-columns:\s*repeat\(4,\s*minmax\(0,\s*1fr\)\)", bill_css)
+    assert re.search(r"@media\s*\(max-width:\s*1099px\)[\s\S]*#v9BillingKpiGrid\s*\{\s*grid-template-columns:\s*repeat\(2,\s*minmax\(0,\s*1fr\)\)", bill_css)
+    assert re.search(r"@media\s*\(max-width:\s*639px\)[\s\S]*#v9BillingKpiGrid\s*\{\s*grid-template-columns:\s*minmax\(0,\s*1fr\)", bill_css)
     assert "table.v9-table.v9-billing-table { table-layout: fixed; inline-size: 100%; }" in an_css
     assert ".v9-billing-table td:first-child { min-inline-size: 0; white-space: normal; }" in an_css
     assert "9.25rem" not in an_css
@@ -205,10 +209,13 @@ def test_v500_billing_4tile_usd_strip_and_5col_additive_table(tmp_path: Path) ->
 const billTitle = mkEl("v9BillingTitle", "h2");
 billTitle.textContent = "Tier Billing";
 const billBody = mkEl("v9BillingBody"), billSub = mkEl("v9BillingSub"), billFoot = mkEl("v9BillingFoot");
+const kpiGrid = mkEl("v9BillingKpiGrid"), clientHost = mkEl("v9ClientBillingHost");
 const clockCalls = [];
 V9.fmtClock = (raw) => {{ clockCalls.push(String(raw)); return String(raw).slice(11, 16); }};
+V9.BillingClient.render({json.dumps(bundle)});
 V9.Billing.renderBillingCard({json.dumps(bundle)});
 V9.Billing.renderBillingCard({json.dumps(bundle)});
+const kpiHtml = kpiGrid.innerHTML, clientHtml = clientHost.innerHTML;
 const titleHtml = billTitle.innerHTML, html = billBody.innerHTML, sub = billSub.innerHTML, foot = billFoot.textContent;
 V9.Billing.renderBillingCard({json.dumps(bundle_qtd)});
 const htmlQtd = billBody.innerHTML;
@@ -216,27 +223,44 @@ V9.Billing.renderBillingCard({json.dumps(bundle_unavail)});
 const htmlUnavail = billBody.innerHTML, subUnavail = billSub.innerHTML, footUnavail = billFoot.textContent;
 const zeroEstAuto = V9.Billing.renderTierRow({{ id: "pro", label: "Pro", plan_monthly_usd: 19.99, credits_per_month_usd: 0, api_overage_per_month_usd: 0, grand_total_per_month_usd: 19.99 }}, false, {{ usdStyle: "auto" }}, -1);
 const zeroEstCents = V9.Billing.renderTierRow({{ id: "pro", label: "Pro", plan_monthly_usd: 19.99, credits_per_month_usd: 0, api_overage_per_month_usd: 0, grand_total_per_month_usd: 19.99 }}, false, {{ usdStyle: "cents" }}, -1);
-console.log(JSON.stringify({{ titleHtml, html, sub, foot, clockCalls, htmlQtd, htmlUnavail, subUnavail, footUnavail, zeroEstAuto, zeroEstCents }}));
+console.log(JSON.stringify({{ kpiHtml, clientHtml, titleHtml, html, sub, foot, clockCalls, htmlQtd, htmlUnavail, subUnavail, footUnavail, zeroEstAuto, zeroEstCents }}));
 """
-    out = _run_node_v9(tmp_path, "v500_billing_4x5.cjs", ["v9_state.js", "v9_billing_math.js", "v9_billing.js"], body)
+    out = _run_node_v9(
+        tmp_path,
+        "v500_billing_4x5.cjs",
+        ["v9_state.js", "v9_billing_math.js", "v9_billing.js", "v9_billing_pool_chart.js", "v9_billing_client.js"],
+        body,
+    )
+    kpi_html = out["kpiHtml"]
     html = out["html"]
 
-    # Exactly 4 KPI tiles, Tile 4 is Net Savings vs API, single header USD badge (0 tile USD badges)
-    tiles = re.findall(r'<div class="v9-billing-kpi" data-billing-tile="([^"]+)">([\s\S]*?)</div>\s*(?=<div class="v9-billing-kpi"|</div>)', html)
-    assert [k for k, _ in tiles] == ["current_usage", "est_api_only", "actual_spend", "net_savings"]
-    for label in ("Current Usage", "Est API-Only Cost", "Your Actual Spend", "Net Savings vs API"):
-        assert label in html
+    # Top #v9BillingKpiGrid renders 4 KPI tiles matching Subscription Break-Even status bar to the exact cent
+    kpi_tiles = re.findall(r'data-billing-kpi="([^"]+)"', kpi_html)
+    assert kpi_tiles == ["retail", "actual", "savings", "burn"]
+    for label in ("API Retail Equivalent", "Your Actual Spend", "Net Savings vs API", "Metered API Burn"):
+        assert label in kpi_html
+    assert 'data-mult-ok="true"' in kpi_html
+    assert "40% saved" in kpi_html and "+$124.51" in kpi_html
+    assert "$312.25" in kpi_html and "$187.74" in kpi_html
+    assert "Plan $149.99 + Credits $25.50 + API $12.25" in kpi_html
+    assert kpi_html.count("v9-billing-usd-badge") == 0
+    assert not any(sym in kpi_html for sym in ("€", "£", "¥", "₹", "EUR", "GBP", "JPY"))
+
+    # #v9BillingBody uses compact .v9-billing-status-bar (no duplicate .v9-billing-kpi / .v9-billing-kpis nested sub-cards)
+    assert "v9-billing-kpi" not in html and "v9-billing-kpis" not in html
+    assert "v9-billing-status-bar" in html
     for dropped in ("Local Calibrator", "Standard Rate Value", "Token Billing Split", "Tokens / Std $", "Clean Seam Avg", "Est. API Retail"):
-        assert dropped not in html
+        assert dropped not in html and dropped not in kpi_html
     assert out["titleHtml"].count("v9-billing-usd-badge") == 1
     assert ">USD<" in out["titleHtml"]
     assert html.count("v9-billing-usd-badge") == 0
     assert not any(sym in html for sym in ("€", "£", "¥", "₹", "EUR", "GBP", "JPY"))
 
-    # Net Savings vs API percentage badge >= 0% and signed USD delta ($312.25 - $187.74 = +$124.51)
-    assert 'data-mult-ok="true"' in html
-    assert "+40%" in html and "+$124.51" in html
-    assert "$187.74" in html and "$300" in html
+    # Subscription Break-Even .v9-billing-status-bar matches #v9BillingKpiGrid ($312.25 - $187.74 = +$124.51, +40%)
+    status_bar = html.split('<div class="va-table-wrap', 1)[0]
+    assert 'data-mult-ok="true"' in status_bar
+    assert "+40%" in status_bar and "+$124.51" in status_bar
+    assert "$187.74" in status_bar and "$312.25" in status_bar
 
     # V9.fmtClock timestamp on Drift badge
     assert "2026-12-05T01:45:00Z" in out["clockCalls"]

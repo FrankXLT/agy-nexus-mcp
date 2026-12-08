@@ -373,7 +373,7 @@ def _wire_telemetry_fast(bg_dir: Path, base_data: Path, *, allow_stale: bool) ->
     tool_recs, hs_recs = [x for x in records if not _is_handshake_record(x)], [x for x in records if _is_handshake_record(x)]
     tl_recs = [x for x in hs_recs if str(x.get("rpc") or "").strip().lower() == "tools/list" or str(x.get("tool") or "").strip() == "[rpc:tools/list]"]
     hs = build_protocol_handshakes(hs_recs, tl_recs, resolve_schema_data_dir(bg_dir, base_data), bg_dir=bg_dir, allow_stale=allow_stale)
-    recent = [{**r, "product": _effective_record_product(r)} for r in reversed(records[-15:])]
+    recent = [{**r, "product": _effective_record_product(r)} for r in reversed(tool_recs[-15:])]
     if not tool_recs:
         return {"total_recorded_calls": 0, "avg_kb": 0.0, "max_kb": 0.0, "total_mcp_tokens": 0, "budget_compliance_pct": 100.0, "by_product": {}, "protocol_handshakes": hs, "schema_servers": hs["schema_servers"], "recent_calls": recent}
     kb_vals, compliant = [float(x.get("kb", 0.0)) for x in tool_recs], sum(1 for x in tool_recs if x.get("under_20kb_budget", True))

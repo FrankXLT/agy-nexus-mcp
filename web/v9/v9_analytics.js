@@ -176,13 +176,22 @@
     return matched;
   }
 
+  const HS_WIRE_RE = /^(?:\[rpc:)?(?:prompts\/list|resources\/list|tools\/list|initialize|notifications\/|ping(?=$|[\]\s:]))/i;
+  function isHandshakeWireCall(c) {
+    if (!c || typeof c !== "object") return true;
+    return [c.rpc, c.tool, c.method, c.server].some((v) => {
+      const raw = String(v == null ? "" : v).trim();
+      return raw === "-" || HS_WIRE_RE.test(raw);
+    });
+  }
+
   function filterScopedWireCalls(rawCalls, scopeCtx, scopedServers) {
-    if (!scopeCtx || !scopeCtx.isProjectScoped) return rawCalls;
+    const nonHsCalls = (rawCalls || []).filter((c) => c && !isHandshakeWireCall(c));
+    if (!scopeCtx || !scopeCtx.isProjectScoped) return nonHsCalls;
     const wsNames = new Set(scopeCtx.wsServerKeys || []);
     (scopedServers || []).forEach((s) => { const k = srvKeyOf(s).toLowerCase(); if (k) wsNames.add(k); });
     if (!wsNames.size && !scopeCtx.tokens.size) return [];
-    return (rawCalls || []).filter((c) => {
-      if (!c) return false;
+    return nonHsCalls.filter((c) => {
       const pid = String(c.project_id || "").trim().toLowerCase(), ws = String(c.workspace_path || c.workspace || "").trim().replace(/\/+$/, "").toLowerCase(), wsBase = ws ? ws.split("/").pop() : "";
       if ((pid && scopeCtx.tokens.has(pid)) || (ws && scopeCtx.tokens.has(ws)) || (wsBase && scopeCtx.tokens.has(wsBase))) return true;
       if (pid || ws) return false;
@@ -235,7 +244,8 @@
     lastWireBundle = b;
     const wire = (b && b.wire_telemetry) || {}, scopeCtx = resolveMcpScopeContext(b);
     const subEl = document.getElementById("v9WireSub"), clientHost = document.getElementById("v9WireClientHost"), callsHost = document.getElementById("v9WireCallsHost"), callsDrawer = document.getElementById("v9WireCallsDrawer");
-    const schemaRes = renderWireSchemaHtml(wire, b, scopeCtx), calls = schemaRes.scopedCalls || [], totalCalls = scopeCtx.isProjectScoped ? calls.length : Number(wire.total_recorded_calls || calls.length || 0);
+    const rawFallback = Array.isArray(wire?.recent_calls) ? wire.recent_calls : (Array.isArray(wire?.calls) ? wire.calls : []);
+    const schemaRes = renderWireSchemaHtml(wire, b, scopeCtx), calls = (Array.isArray(schemaRes.scopedCalls) ? schemaRes.scopedCalls : rawFallback).filter((c) => c && !isHandshakeWireCall(c)), totalCalls = scopeCtx.isProjectScoped ? calls.length : Number(wire.total_recorded_calls || calls.length || 0);
     if (subEl) subEl.textContent = `${totalCalls} calls · avg ${(wire.avg_kb || 0).toFixed(2)} KB · max ${(wire.max_kb || 0).toFixed(2)} KB · ${wire.budget_compliance_pct != null ? `${wire.budget_compliance_pct}%` : "100%"} <= 20 KB${calls.length === 0 ? (scopeCtx.isProjectScoped ? " · 0 repo-scoped samples" : " · Warming up — 0 samples collected") : ""}`;
     if (clientHost) {
       const entries = Object.entries(wire.by_product || {}), hs = wire.protocol_handshakes || {};
@@ -479,6 +489,6 @@
     renderAnalytics, renderKpiCards, renderBootSummary,
     formatResetCountdown, formatSnapshotAge,
     formatShortSpan, formatPeriodLabels, resolveCadenceTag, syncCadenceTags,
-    renderWireSchemaHtml, renderWireSection, renderHealthSection, resetHydration, humanizeSnakeCase,
+    renderWireSchemaHtml, renderWireSection, renderHealthSection, resetHydration, humanizeSnakeCase, isHandshakeWireCall,
   };
 })();

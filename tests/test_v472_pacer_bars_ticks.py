@@ -253,9 +253,9 @@ console.log(JSON.stringify({ ov: ov.scatterSeries, opt15Model, opt15Sub, opt45Mo
     assert ov["data"] == [90, None, 72]
 
     for sr in out["opt15Model"] + out["opt15Sub"]:
-        assert sr["itemStyle"]["borderWidth"] == 0 and sr["itemStyle"]["borderRadius"] == [1, 1, 0, 0]
+        assert sr["itemStyle"]["borderWidth"] == 1 and sr["itemStyle"]["borderColor"] == "#FFFFFF" and sr["itemStyle"]["borderRadius"] == [1, 1, 0, 0]
     for sr in out["opt45Model"] + out["opt45Sub"]:
-        assert sr["itemStyle"]["borderWidth"] == 0 and sr["itemStyle"]["borderRadius"] == 0
+        assert sr["itemStyle"]["borderWidth"] == 1 and sr["itemStyle"]["borderColor"] == "#FFFFFF" and sr["itemStyle"]["borderRadius"] == 0
 
 
 def test_v472_html_css_bundles_and_workflows_parity() -> None:

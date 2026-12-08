@@ -14,15 +14,42 @@
     font-weight: 600; line-height: 1.25; white-space: nowrap;
   }
 
-  /* KPI Grid & Tiles */
-  .v9-eff-grid, .v9-eff-kpis { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 0.55rem; min-inline-size: 0; }
-  @container efficiency-card (inline-size >= 560px) { .v9-eff-grid, .v9-eff-kpis { grid-template-columns: repeat(4, minmax(0, 1fr)); } }
-  @media (min-width: 720px) { .v9-eff-grid, .v9-eff-kpis { grid-template-columns: repeat(4, minmax(0, 1fr)); } }
-
-  .v9-eff-tile {
-    display: flex; flex-direction: column; gap: 0.24rem; min-inline-size: 0; padding: 0.58rem 0.72rem;
-    background: var(--bg-elevated); border: 1px solid var(--border-subtle, var(--border-hairline));
-    border-radius: var(--radius-inner, 4px); box-sizing: border-box;
+  /* Flat 4-Column Hairline-Divided Stat Strip (2x2 <560px container, 1x4 >=560px / >=720px) */
+  .v9-eff-grid, .v9-eff-strip, .v9-stat-strip-4, .v9-eff-kpis {
+    display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 0; min-inline-size: 0;
+    background: transparent; border-block-start: 1px solid var(--border-hairline);
+  }
+  .v9-eff-tile, .v9-eff-tile.v9-stat-cell {
+    display: flex; flex-direction: column; gap: 0.22rem; min-inline-size: 0; padding: 0.5rem 0.58rem;
+    background: transparent; border: 0; border-radius: 0; box-shadow: none; box-sizing: border-box;
+    transition: background-color 120ms ease;
+  }
+  .v9-eff-tile.v9-stat-cell:hover { background: color-mix(in oklab, var(--bg-elevated) 65%, transparent); }
+  :is(.v9-eff-strip, .v9-stat-strip-4, .v9-eff-grid) > :is(.v9-eff-tile, .v9-stat-cell):nth-child(2n) {
+    border-inline-start: 1px solid var(--border-hairline);
+  }
+  :is(.v9-eff-strip, .v9-stat-strip-4, .v9-eff-grid) > :is(.v9-eff-tile, .v9-stat-cell):nth-child(n + 3) {
+    border-block-start: 1px solid var(--border-hairline);
+  }
+  @container efficiency-card (inline-size >= 560px) {
+    .v9-eff-grid, .v9-eff-strip, .v9-stat-strip-4, .v9-eff-kpis { grid-template-columns: repeat(4, minmax(0, 1fr)); }
+    .v9-eff-tile, .v9-eff-tile.v9-stat-cell { padding: 0.56rem 0.72rem; }
+    :is(.v9-eff-strip, .v9-stat-strip-4, .v9-eff-grid) > :is(.v9-eff-tile, .v9-stat-cell):nth-child(n + 2) {
+      border-inline-start: 1px solid var(--border-hairline);
+    }
+    :is(.v9-eff-strip, .v9-stat-strip-4, .v9-eff-grid) > :is(.v9-eff-tile, .v9-stat-cell):nth-child(n + 3) {
+      border-block-start: 0;
+    }
+  }
+  @media (min-width: 720px) {
+    .v9-eff-grid, .v9-eff-strip, .v9-stat-strip-4, .v9-eff-kpis { grid-template-columns: repeat(4, minmax(0, 1fr)); }
+    .v9-eff-tile, .v9-eff-tile.v9-stat-cell { padding: 0.56rem 0.72rem; }
+    :is(.v9-eff-strip, .v9-stat-strip-4, .v9-eff-grid) > :is(.v9-eff-tile, .v9-stat-cell):nth-child(n + 2) {
+      border-inline-start: 1px solid var(--border-hairline);
+    }
+    :is(.v9-eff-strip, .v9-stat-strip-4, .v9-eff-grid) > :is(.v9-eff-tile, .v9-stat-cell):nth-child(n + 3) {
+      border-block-start: 0;
+    }
   }
   .v9-eff-tile-head { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 0.22rem 0.35rem; min-inline-size: 0; }
   .v9-eff-lbl { flex: 1 1 auto; min-inline-size: 0; font-size: var(--ts-xs); font-weight: 600; line-height: 1.25; color: var(--text-secondary); }
@@ -61,11 +88,14 @@
   .v9-table[data-v9-table="projects"] :is(th, td)[data-col="edits_file"] { min-width: 4.8rem; }
 
   @media (prefers-reduced-motion: reduce) {
+    .v9-eff-tile, .v9-eff-tile.v9-stat-cell { transition: none; }
     .v9-kpi-pulse { animation: none; border-color: var(--accent-primary); box-shadow: 0 0 0 2px color-mix(in oklab, var(--accent-primary) 28%, transparent); }
   }
 
   @media (forced-colors: active) {
-    .v9-eff-tile, .v9-eff-empty { border: 1px solid CanvasText; }
+    .v9-eff-strip, .v9-stat-strip-4 { border-block-start-color: CanvasText; }
+    :is(.v9-eff-strip, .v9-stat-strip-4, .v9-eff-grid) > :is(.v9-eff-tile, .v9-stat-cell) { border-color: CanvasText; }
+    .v9-eff-empty { border: 1px solid CanvasText; }
     .v9-kpi-pulse { outline: 2px solid Highlight; outline-offset: 2px; }
   }
 }

@@ -93,7 +93,7 @@
     return tid.includes("plus") ? 100 : 1;
   }
 
-  function resolveBillingOverrides(overridesArg, bcCredits) {
+  function resolveBillingOverrides(overridesArg) {
     let raw = overridesArg && typeof overridesArg === "object" ? overridesArg : null;
     const hasGetter = typeof V9.getBillingOverrides === "function";
     if (!raw && hasGetter) {
@@ -102,12 +102,11 @@
     const st = V9.state && typeof V9.state === "object" ? V9.state : null;
     if (!raw && st && typeof st.billingOverrides === "object") raw = st.billingOverrides;
     const src = raw && typeof raw === "object" ? raw : {};
-    const rawCred = optNonNeg(src.creditsPurchasedUsd ?? src.credits_purchased_usd);
-    let credits = rawCred !== null && (rawCred > 0 || bcCredits == null) ? rawCred : null;
+    let credits = optNonNeg(src.creditsPurchasedUsd ?? src.credits_purchased_usd);
     let plan = optNonNeg(src.effectivePlanCostUsd ?? src.effective_plan_cost_usd);
     if (!raw && st) {
       const stCred = optNonNeg(st.creditsPurchasedUsd);
-      if (stCred !== null && (stCred > 0 || bcCredits == null)) credits = stCred;
+      if (stCred !== null) credits = stCred;
       const stPlan = optNonNeg(st.effectivePlanCostUsd);
       if (stPlan !== null) plan = stPlan;
     }
@@ -204,9 +203,6 @@
       : round2(optNonNeg(bc.current_usage_usd ?? bc.api_retail_equivalent_usd ?? bc.est_api_retail_usd ?? bc.historical_usd ?? bc.promo_usd ?? k.window_cost_usd) ?? 0);
     const apiMeteredBaseUsd = round2(ovr.apiMeteredUsd != null ? ovr.apiMeteredUsd : (optNonNeg(bc.api_metered_usd) ?? 0));
     const stdBase = round2(optNonNeg(bc.standard_usd ?? bc.forecast_usd) ?? currentUsageUsd);
-    const estApiOnlyUsd = !isScoped && bc.est_api_only_usd != null && ovr.apiMeteredUsd == null
-      ? round2(optNonNeg(bc.est_api_only_usd) ?? (Math.max(currentUsageUsd, stdBase) + apiMeteredBaseUsd))
-      : round2(Math.max(currentUsageUsd, stdBase) + apiMeteredBaseUsd);
 
     const actDays = Math.max(1, Math.round(finiteNum(k.active_days ?? bc.active_days ?? b.period?.active_days, 1)));
     const avgPerActiveDay = round2(optNonNeg(bc.avg_usd_per_active_day ?? k.cost_per_day_usd) ?? (currentUsageUsd / actDays));
@@ -225,28 +221,30 @@
     const activePlanUsd = currentTier ? currentTier.planUsd : round2(ovr.effectivePlanCostUsd != null ? ovr.effectivePlanCostUsd * monthsFactor : (optNonNeg(bc.effective_plan_cost_usd ?? bc.active_plan_usd ?? bc.plan_monthly_usd) ?? 0));
     const creditsPurchasedUsd = currentTier ? (currentTier.creditsUsd ?? 0) : round2(ovr.creditsPurchasedUsd ?? optNonNeg(bc.credits_purchased_usd) ?? 0);
     const apiMeteredUsd = currentTier ? (currentTier.apiUsd ?? apiMeteredBaseUsd) : apiMeteredBaseUsd;
-    const actualSpendUsd = currentTier && currentTier.grandTotalUsd != null ? currentTier.grandTotalUsd : round2(activePlanUsd + creditsPurchasedUsd + apiMeteredUsd);
-
-    const apiRetailUsd = estApiOnlyUsd > 0 ? estApiOnlyUsd : currentUsageUsd;
-    const netSavingsUsd = round2(apiRetailUsd - actualSpendUsd);
-    const savingsPct = apiRetailUsd > 0 ? round1((netSavingsUsd / apiRetailUsd) * 100) : null;
-    const isBreakEvenOrBetter = actualSpendUsd > 0 ? netSavingsUsd >= 0 : apiRetailUsd > 0;
+    const estApiOnlyUsd = !isScoped && bc.est_api_only_usd != null && ovr.apiMeteredUsd == null
+      ? round2(optNonNeg(bc.est_api_only_usd) ?? (Math.max(currentUsageUsd, stdBase) + apiMeteredBaseUsd))
+      : round2(Math.max(currentUsageUsd, stdBase) + apiMeteredUsd);
+    const actualSpendUsd = round2(activePlanUsd + creditsPurchasedUsd + apiMeteredUsd);
+    const apiRetailValueUsd = round2(currentUsageUsd + apiMeteredUsd);
+    const apiRetailUsd = estApiOnlyUsd;
+    const netSavingsUsd = round2(estApiOnlyUsd - actualSpendUsd);
+    const savingsPct = estApiOnlyUsd > 0 ? Math.round((netSavingsUsd / estApiOnlyUsd) * 100) : null;
+    const isBreakEvenOrBetter = actualSpendUsd > 0 ? netSavingsUsd >= 0 : estApiOnlyUsd > 0;
     const standardDeltaPct = bc.standard_delta_pct != null
       ? finiteNum(bc.standard_delta_pct, 0) : (currentUsageUsd > 0 ? ((stdBase - currentUsageUsd) / currentUsageUsd) * 100 : 0);
-    const savingsPctRounded = savingsPct != null ? Math.round(savingsPct) : null;
-    const savingsPctText = savingsPctRounded != null ? `${savingsPctRounded >= 0 ? "+" : ""}${savingsPctRounded}%` : "";
-    const savingsSub = actualSpendUsd <= 0 && apiRetailUsd <= 0
+    const savingsPctText = savingsPct != null ? `${savingsPct >= 0 ? "+" : ""}${savingsPct}%` : "";
+    const savingsSub = actualSpendUsd <= 0 && estApiOnlyUsd <= 0
       ? "No spend in window"
-      : (apiRetailUsd <= 0
+      : (estApiOnlyUsd <= 0
         ? `${fmtBillingUsd(actualSpendUsd, fmtOpts)} to break even`
         : (netSavingsUsd > 0
-          ? `${Math.abs(savingsPct) >= 10 || Math.abs(savingsPct - savingsPctRounded) < 0.05 ? savingsPctRounded : savingsPct.toFixed(1)}% saved vs API`
+          ? `${savingsPct}% saved vs API`
           : (netSavingsUsd === 0 ? "At break-even" : `${fmtBillingUsd(Math.abs(netSavingsUsd), fmtOpts)} to break even`)));
 
     const summary = {
-      currency: "USD", usdStyle, monthsFactor, currentUsageUsd, estApiOnlyUsd, apiRetailUsd, actualSpendUsd, avgPerActiveDay,
-      activePlanUsd, creditsPurchasedUsd, apiMeteredUsd, netSavingsUsd, breakEvenDeltaUsd: netSavingsUsd, savingsPct,
-      savingsPctText, isBreakEvenOrBetter, standardDeltaPct, savingsSub, activeProfile: activeProf, tiers, currentTier,
+      currency: "USD", usdStyle, monthsFactor, currentUsageUsd, estApiOnlyUsd, apiRetailUsd, apiRetailValueUsd, actualSpendUsd,
+      avgPerActiveDay, activePlanUsd, creditsPurchasedUsd, apiMeteredUsd, netSavingsUsd, breakEvenDeltaUsd: netSavingsUsd,
+      savingsPct, savingsPctText, isBreakEvenOrBetter, standardDeltaPct, savingsSub, activeProfile: activeProf, tiers, currentTier,
     };
     summary.tiles = buildSummaryTiles(summary, fmtOpts);
     return summary;
@@ -254,6 +252,6 @@
 
   V9.BillingMath = {
     finiteNum, optNonNeg, round2, round1, resolveUsdStyle, fmtBillingUsd, formatZeroSafe, fmtSignedDeltaUsd,
-    isCurrentTier, isInactiveTier, resolveBillingOverrides, normalizeTierRow, computeBillingModel,
+    isCurrentTier, isInactiveTier, resolveBillingOverrides, normalizeTierRow, buildSummaryTiles, computeBillingModel,
   };
 })();

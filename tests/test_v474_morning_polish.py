@@ -83,7 +83,7 @@ const mkTbl = (bodyId, tblId) => {
   return { th, tb };
 };
 const mDom = mkTbl("v9ModelTableBody", "models"), sDom = mkTbl("v9SubagentTableBody", "subagents");
-const pWrap = mkEl("v9ProjTableWrap"), bdHost = mkEl("v9ProjModelBreakdownHost");
+const pWrap = mkEl("v9ProjTableWrap"), pTitle = mkEl("v9ProjPlotTitle");
 
 const bundle = {
   period: { timeframe: "month", horizon_mode: "to_date", label: "MTD" },
@@ -119,7 +119,7 @@ V9.ProjectView.renderProjectSessionsCard({
     { model_key: "sonnet", label: "Claude Sonnet 5.5", pool_key: "partner", steps: 38, steps_pct: 38, tokens: 400, cost_usd: 0.4, last_5h: { steps_pct: 35, live: true }, last_7d: { steps_pct: 40, live: true } },
   ],
 }, {});
-console.log(JSON.stringify({ h50, h75, h100, mHead: mDom.th.innerHTML, sHead: sDom.th.innerHTML, pHtml, bdHtml: bdHost.innerHTML }));
+console.log(JSON.stringify({ h50, h75, h100, mHead: mDom.th.innerHTML, sHead: sDom.th.innerHTML, pHtml, sessHtml: pWrap.innerHTML, sessTitle: pTitle.textContent }));
 """
     out = _run_node(
         tmp_path, "v474_hdr.cjs",
@@ -133,7 +133,7 @@ console.log(JSON.stringify({ h50, h75, h100, mHead: mDom.th.innerHTML, sHead: sD
     assert '<span class="v9-th-lbl">MTD Share</span> <span class="v9-th-scale">· 0–50%</span>' in out["mHead"]
     assert '<span class="v9-th-lbl">Share</span> <span class="v9-th-scale">· 0–75%</span>' in out["sHead"]
     assert '<span class="v9-th-lbl">Share</span> <span class="v9-th-scale">· 0–50%</span>' in out["pHtml"]
-    assert '<span class="v9-th-lbl">Share</span> <span class="v9-th-scale">· 0–75%</span>' in out["bdHtml"]
+    assert "v9ProjModelBreakdownHost" not in out["sessHtml"] and "Project Sessions" in out["sessTitle"]
 
     rail_css = (V9_DIR / "v9_tables_and_rail.css").read_text(encoding="utf-8")
     sl_css = (V9_DIR / "v9_tables_singleline.css").read_text(encoding="utf-8")

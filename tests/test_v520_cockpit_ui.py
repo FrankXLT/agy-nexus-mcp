@@ -402,21 +402,30 @@ def test_v520_handoffs_view_history_filter_and_copy_prompt(tmp_path: Path) -> No
   const cardsDefault = host.querySelectorAll(".v9-handoff-card").map((c) => ({ id: c.getAttribute("data-handoff-id"), status: c.getAttribute("data-status") }));
   const chk = elems.v9HandoffsHistoryChk; chk.checked = true; chk.dispatchEvent({ type: "change" });
   const cardsHistory = host.querySelectorAll(".v9-handoff-card").map((c) => ({ id: c.getAttribute("data-handoff-id"), status: c.getAttribute("data-status") }));
-  const allTickets = V9.state.wsTree.queue.tickets;
+  const rawMap = new Map();
+  for (const t of (V9.state.wsTree.queue.tickets || [])) rawMap.set(t.handoff_id, t);
+  for (const p of (V9.state.wsTree.projects || [])) {
+    for (const t of (p.staged_handoffs || [])) {
+      if (!rawMap.has(t.handoff_id)) rawMap.set(t.handoff_id, Object.assign({ project_id: p.project_id, project_name: p.project_name, repo_slug: p.repo_slug || p.slug || "" }, t));
+    }
+  }
+  const allTickets = Array.from(rawMap.values());
   const agyProj = V9.ProjectsModal.collectProjects().find((p) => /agy-nexus-mcp|agy nexus/i.test(p.project_name || p.project_id));
   const telProj = V9.ProjectsModal.collectProjects().find((p) => /telemetry ingestor/i.test(p.project_name || p.project_id));
-  const filteredAgy = V9.HandoffsView.filterTickets(allTickets, { soloProject: agyProj.project_id, showHistory: false }).map((t) => t.handoff_id);
-  const filteredTel = V9.HandoffsView.filterTickets(allTickets, { soloProject: telProj.project_id, showHistory: false }).map((t) => t.handoff_id);
+  const filteredAgy = V9.HandoffsView.filterTickets(allTickets, { soloProject: agyProj.project_id, showHistory: false }).map((t) => ({ id: t.handoff_id, status: t.status }));
+  const filteredTelActive = V9.HandoffsView.filterTickets(allTickets, { soloProject: telProj.project_id, showHistory: false }).map((t) => ({ id: t.handoff_id, status: t.status }));
+  const filteredTelHistory = V9.HandoffsView.filterTickets(allTickets, { soloProject: telProj.project_id, showHistory: true }).map((t) => t.handoff_id);
   host.querySelectorAll("button").find((b) => b.textContent === "Copy Run Prompt").click();
   await new Promise((r) => setTimeout(r, 0));
-  console.log(JSON.stringify({ cardsDefault, cardsHistory, filteredAgy, filteredTel, clipWrites, toast: elems.v9Toast.textContent }));
+  console.log(JSON.stringify({ cardsDefault, cardsHistory, filteredAgy, filteredTelActive, filteredTelHistory, clipWrites, toast: elems.v9Toast.textContent }));
 })();
 """
     out = _run_cockpit_vm(tmp_path, "v520_handoffs_view.cjs", body)
     assert out["cardsDefault"] and all(c["status"] not in {"COMPLETED", "SUPERSEDED"} for c in out["cardsDefault"])
     assert any(c["status"] == "COMPLETED" for c in out["cardsHistory"]) and len(out["cardsHistory"]) > len(out["cardsDefault"])
-    assert out["filteredAgy"] and all(tid.startswith("agy-nexus-mcp-") for tid in out["filteredAgy"]) and "telemetry-ingestor-41" not in out["filteredAgy"]
-    assert "telemetry-ingestor-41" in out["filteredTel"] and not any(tid.startswith("agy-nexus-mcp-") for tid in out["filteredTel"])
+    assert out["filteredAgy"] and all(t["id"].startswith("agy-nexus-mcp-") and not t["id"].startswith("telemetry-ingestor-") and t["status"] not in {"COMPLETED", "SUPERSEDED"} for t in out["filteredAgy"])
+    assert all(t["status"] not in {"COMPLETED", "SUPERSEDED"} and not t["id"].startswith("agy-nexus-mcp-") for t in out["filteredTelActive"])
+    assert "telemetry-ingestor-41" in out["filteredTelHistory"] and not any(tid.startswith("agy-nexus-mcp-") for tid in out["filteredTelHistory"])
     assert len(out["clipWrites"]) == 1 and out["clipWrites"][0].startswith("Continue handoff ") and out["toast"] == "Copied run prompt"
 
 

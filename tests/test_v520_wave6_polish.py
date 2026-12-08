@@ -366,9 +366,11 @@ const expandedTrs = expandedTbody ? expandedTbody.querySelectorAll("tr") : [];
 const expandedRows = expandedTrs.length;
 const expandedOrder = expandedTrs.map((tr) => { const tds = tr.querySelectorAll("td"); return [tds[0]?.textContent || "", tds[3]?.textContent || ""]; });
 const wireClientHtml = elems.v9WireClientHost.innerHTML, wireClientText = elems.v9WireClientHost.textContent || "";
-const bCalls = Object.assign({}, bEmpty, { wire_telemetry: Object.assign({}, bEmpty.wire_telemetry, { total_recorded_calls: 1, recent_calls: [{ ts: "2026-12-07T12:00:00Z", server: "srv-a", tool: "ping", product: "antigravity_ide", kb: 1.5, duration_ms: 42 }] }) });
+const bCalls = Object.assign({}, bEmpty, { wire_telemetry: Object.assign({}, bEmpty.wire_telemetry, { total_recorded_calls: 2, recent_calls: [{ ts: "2026-12-07T12:00:00Z", server: "srv-a", tool: "polyglot_search", product: "antigravity_ide", kb: 1.5, duration_ms: 42 }, { ts: "2026-12-07T12:00:01Z", server: "srv-a", tool: "[rpc:prompts/list]", product: "antigravity_ide", kb: 0.4, duration_ms: 5 }] }) });
 V9.Analytics.renderWireSection(bCalls);
 const populatedDrawer = { hidden: elems.v9WireCallsDrawer.hidden, hasHiddenCls: elems.v9WireCallsDrawer.classList.contains("hidden"), display: elems.v9WireCallsDrawer.style.display || "", colHeaders: elems.v9WireCallsHost.querySelectorAll("th").map((th) => th.textContent), rowCount: elems.v9WireCallsHost.querySelector("tbody").querySelectorAll("tr").length };
+const drawerTools = elems.v9WireCallsHost.querySelector("tbody").querySelectorAll("tr").map((tr) => tr.querySelectorAll("td")[1]?.textContent || "");
+const drawerHtml = elems.v9WireCallsHost.innerHTML;
 const bErr = V9.DemoAdapter.getDemoStatsBundle("month", "to_date", 0);
 bErr.error_summary = {
   total_errors: 3, total_calls: 100, success_rate_pct: 97.0, active_run_errors: { count: 2 }, startup_probes: { count: 4 },
@@ -378,7 +380,7 @@ bErr.error_summary = {
 V9.ErrorsCard.render(bErr);
 console.log(JSON.stringify({
   emptyDrawer, collapsedRows, collapsedWireText, showAllBtnTxt, showAllAriaExpanded, showAllAriaControls,
-  expandedRows, expandedColHeaders, expandedOrder, wireClientHtml, wireClientText, populatedDrawer,
+  expandedRows, expandedColHeaders, expandedOrder, wireClientHtml, wireClientText, populatedDrawer, drawerTools, drawerHtml,
   kpiCount: elems.v9ErrorsCard.querySelectorAll(".v9-err-kpi").length, hasSummaryStrip: Boolean(elems.v9ErrorsCard.querySelector(".v9-err-summary-strip")),
   startupTagText: elems.v9ErrorsCard.querySelector(".v9-err-startup-tag")?.textContent || "",
   insightHidden: elems.v9ErrorInsight.classList.contains("hidden") && elems.v9ErrorInsight.innerHTML === "",
@@ -394,15 +396,16 @@ console.log(JSON.stringify({
     assert "Unused in Window" not in res["wireClientText"] and "Window Calls" not in res["wireClientText"]
     assert "v9-adj-pill" not in res["wireClientHtml"] and "unused_mcps" not in res["wireClientHtml"]
     assert res["populatedDrawer"] == {"hidden": False, "hasHiddenCls": False, "display": "", "colHeaders": ["Time", "Tool", "Client", "Payload KB", "Latency ms"], "rowCount": 1}
+    assert res["drawerTools"] == ["polyglot_search"] and "[rpc:prompts/list]" not in res["drawerHtml"]
     assert res["hasSummaryStrip"] and res["kpiCount"] == 4 and res["startupTagText"] == "Startup probes" and res["insightHidden"]
     assert not _SNAKE_UI_RE.search(res["errText"]) and not _SNAKE_UI_RE.search(res["errHtml"])
 
     for fp in [
         REPO_ROOT / "src/agy_nexus/sessions.py", REPO_ROOT / "src/agy_nexus/session_tree.py", REPO_ROOT / "src/agy_nexus/stats_series.py",
         REPO_ROOT / "src/agy_nexus/project_stats.py", REPO_ROOT / "src/agy_nexus/lease_policy.py", REPO_ROOT / "src/agy_nexus/handoff_queue.py",
-        REPO_ROOT / "src/agy_nexus/digest_evidence.py", REPO_ROOT / "scripts/showcase_digest_scrub.py",
+        REPO_ROOT / "src/agy_nexus/digest_evidence.py", REPO_ROOT / "src/agy_nexus/pool_cost_series.py", REPO_ROOT / "scripts/showcase_digest_scrub.py",
         V9_DIR / "v9_projects_modal.js", V9_DIR / "v9_project_view.js", V9_DIR / "v9_handoffs_view.js", V9_DIR / "v9_efficiency_card.js",
-        V9_DIR / "v9_billing.js", V9_DIR / "v9_billing_client.js", V9_DIR / "v9_analytics.js", V9_DIR / "v9_errors_card.js",
+        V9_DIR / "v9_billing.js", V9_DIR / "v9_billing_client.js", V9_DIR / "v9_billing_pool_chart.js", V9_DIR / "v9_analytics.js", V9_DIR / "v9_errors_card.js",
         V9_DIR / "v9_workspace_notes.css", V9_DIR / "v9_cockpit.css",
     ]:
         assert len(fp.read_text(encoding="utf-8").splitlines()) <= 500, f"{fp} exceeds 500 lines"

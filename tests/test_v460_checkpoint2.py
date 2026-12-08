@@ -143,7 +143,7 @@ def test_v460_four_palettes_charts_seam_and_state_vm(tmp_path: Path) -> None:
         assert f'[data-theme="dark"][data-palette="{pal}"]' in pal_css
     assert pal_css.count("--v9-bar-seam:") >= 8
     charts_js = (V9_DIR / "v9_charts.js").read_text(encoding="utf-8")
-    assert "--v9-bar-seam" in charts_js and "borderWidth: 0" in charts_js
+    assert "--v9-bar-seam" in charts_js and "borderColor: seam" in charts_js and "borderWidth: 1" in charts_js
 
     script = f"""
 const fs = require("fs"), vm = require("vm");

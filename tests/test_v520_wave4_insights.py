@@ -6,6 +6,7 @@ import asyncio
 from datetime import date, datetime, timedelta
 import json
 from pathlib import Path
+import re
 import subprocess
 from typing import Any
 
@@ -494,7 +495,7 @@ const wireExpandedHtml = elems.v9WireClientHost.innerHTML;
     assert "v9-eff-inspect-btn" not in out["effHtml"] and "v9-hotspot-pill" not in out["effHtml"]
     assert "First-Pass Clean %" in out["effHtml"] and "Tool Success %" in out["effHtml"]
     assert out["inspectorCalls"] == [{"pid": "proj-alpha", "sid": "sess-a1-1111"}]
-    assert 'class="v9-err-summary-strip"' in out["errHtml"]
+    assert re.search(r'class="v9-err-summary-strip\b[^"]*"', out["errHtml"]) and "v9-err-stat-strip" in out["errHtml"]
     assert "Active-Run Errors" in out["errHtml"] and "Stream Drops" in out["errHtml"]
     assert "Startup Auth Probes (Excluded)" in out["errHtml"] and "Canceled" in out["errHtml"]
     assert out["errInsightHidden"] is True and out["errInsightHtml"] == "" and "[Hydrogen 4]" not in out["errHtml"]

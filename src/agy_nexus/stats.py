@@ -17,8 +17,9 @@ from .code_health import get_code_health_summary
 from agy_nexus.error_telemetry import attach_error_summary
 from agy_nexus.cost_ledger import compute_hourly_whiskers, load_cost_ledger, merge_and_persist_cost_ledger, read_model_drift_status
 from agy_nexus.model_pricing import build_billing_comparison, build_calibrator_and_sync_billing, compute_step_cost_micros, get_canonical_model_keys, get_model_specs_map, resolve_rate_epoch, split_estimated_tokens
+from agy_nexus.pool_cost_series import build_daily_cost_by_pool, build_three_pool_split_summary, compute_project_three_pool_splits
 from agy_nexus.project_billing import attach_project_billing
-from agy_nexus.project_stats import build_fleet_project_index, build_project_scope_payload, build_project_sessions_series, compact_project_hierarchy_sessions, filter_project_conversations, resolve_target_project_id
+from agy_nexus.project_stats import build_fleet_project_index, build_project_scope_payload, build_project_sessions_series, compact_project_hierarchy_sessions, filter_project_conversations, resolve_target_project_id, sync_project_pool_and_scope
 from agy_nexus.catalog_report import build_unmapped_issue_url, finalize_unmapped_models
 from agy_nexus.catalog_sync import get_catalog_sync_status
 from agy_nexus.retirement import is_session_retired
@@ -427,6 +428,11 @@ def _assemble_stats_output(
     eff_pname = str(ps_obj.get("project_name") or (((fleet_idx or {}).get("proj_meta") or {}).get(eff_pid) or {}).get("project_name") or ((projects_map or {}).get(eff_pid) or {}).get("name") or "").strip() if eff_pid else ""
     attach_budget_and_advisor_views(bundle, quota_info=quota_info, bg_dir=eff_bg, data_dir=base_data, persist_history=persist_hist, project_id=eff_pid, project_name=eff_pname, brain_dir=eff_brain)
     attach_project_billing(bundle, start_d=start_d, end_d=end_d, now_ep=now_loc.timestamp(), root_sess_stats=agg.get("root_sess_stats"), model_tok_splits=agg.get("model_tok_splits"), model_cache_savings=agg.get("model_cache_savings"), fleet_billing_ctx=fleet_billing_ctx, bg_dir=eff_bg)
+    pb_src = bundle.get("project_billing") if (target_pid or isinstance(bundle.get("project_scope"), dict)) else bundle.get("home_billing")
+    bundle["daily_cost_by_pool"] = (pb_src or {}).get("daily_cost_by_pool") or build_daily_cost_by_pool(bundle.get("model_series"), tbl["model_comp"], bg_dir=eff_bg, start_d=start_d, end_d=end_d, now_ep=now_loc.timestamp(), period=bundle["period"], project_id=eff_pid)
+    api_usd = float(pb_src["direct_api_usd"]) if (target_pid and isinstance(pb_src, dict) and "direct_api_usd" in pb_src) else (float(((bundle["daily_cost_by_pool"]).get("totals") or {}).get("api") or 0.0) if target_pid else api_metered_usd)
+    bundle["pool_split"] = build_three_pool_split_summary(tbl["model_comp"], api_metered_usd=api_usd); quota_info["pool_split"] = dict(bundle["pool_split"])
+    sync_project_pool_and_scope(bundle, p_hier, agg.get("root_sess_stats"), compute_fn=compute_project_three_pool_splits, model_rows=tbl["model_comp"])
     eff_dig_cc = conv_cache if conv_cache is not None else (rc["conv_cache"] if "conv_cache" in rc else full_conv_cache)
     bundle["api_digest"] = _build_api_digest_summary(
         bundle, bg_dir=bg_dir, base_data=base_data, eff_pid=eff_pid, p_key=pk, start_d=start_d, end_d=end_d,

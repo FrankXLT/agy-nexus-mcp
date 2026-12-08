@@ -289,7 +289,7 @@
 
   function renderWindowCardHtml(label, m) {
     const pctRound = Math.round(m.pctUsed), remTxt = m.over > 0 ? `${fmtUsd(m.over)} over` : `${fmtUsd(m.rem)} left`;
-    return `<section class="va-kpi-gauge-card v9-kpi-card" data-state="${esc(m.state)}"><div class="va-kpi-gauge-head"><span class="va-kpi-gauge-label">${esc(label)}</span><span class="v9-kpi-head-pill">${esc(pctRound)}% used</span></div><div class="va-kpi-gauge-val">${esc(fmtUsd(m.spent))} / ${esc(fmtUsd(m.limit))}</div><div class="va-kpi-gauge-track" role="progressbar" aria-valuenow="${pctRound}" aria-valuemin="0" aria-valuemax="100" aria-label="${esc(label)} spend"><div class="va-kpi-gauge-fill" style="inline-size:${m.pctUsed.toFixed(1)}%"></div></div><div class="va-kpi-gauge-stats v9-kpi-foot"><span>${esc(remTxt)}</span><span>${esc(m.callsText)}</span></div></section>`;
+    return `<div class="v9-api-gov-cell" data-state="${esc(m.state)}"><div class="va-kpi-gauge-head"><span class="va-kpi-gauge-label">${esc(label)}</span><span class="v9-kpi-head-pill">${esc(pctRound)}% used</span></div><div class="va-kpi-gauge-val">${esc(fmtUsd(m.spent))} / ${esc(fmtUsd(m.limit))}</div><div class="va-kpi-gauge-track" role="progressbar" aria-valuenow="${pctRound}" aria-valuemin="0" aria-valuemax="100" aria-label="${esc(label)} spend"><div class="va-kpi-gauge-fill v9-api-gov-fill" data-state="${esc(m.state)}" style="inline-size:${m.pctUsed.toFixed(1)}%"></div></div><div class="va-kpi-gauge-stats v9-kpi-foot"><span>${esc(remTxt)}</span><span>${esc(m.callsText)}</span></div></div>`;
   }
 
   function bindBudgetCardActions(bodyEl) {
@@ -331,7 +331,7 @@
     }
     const priceBtn = typeof V9.CatalogBanner?.openDiffModal === "function"
       ? `<button type="button" id="v9ApiPriceBookBtn" class="va-btn v9-nav-btn">${esc(cat.btnLabel)}</button>` : "";
-    bodyEl.innerHTML = `<div class="va-compare-grid">${renderWindowCardHtml("5h Window", w5)}${renderWindowCardHtml("7d Weekly", w7)}</div><div class="v9-budget-actions"><button type="button" id="v9ApiEditLimitsBtn" class="va-btn v9-nav-btn">Edit Limits</button>${priceBtn}</div>`;
+    bodyEl.innerHTML = `<div class="v9-api-gov-strip">${renderWindowCardHtml("5h Window", w5)}${renderWindowCardHtml("7d Weekly", w7)}</div><div class="v9-budget-actions"><button type="button" id="v9ApiEditLimitsBtn" class="va-btn v9-nav-btn">Edit Limits</button>${priceBtn}</div>`;
     bindBudgetCardActions(bodyEl);
     if (footEl) footEl.textContent = cat.footTxt;
   }

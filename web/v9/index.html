@@ -36,7 +36,7 @@
     })();
   </script>
   <!-- AGY_BUNDLE_CSS -->
-  <link rel="stylesheet" href="/web/v9/dist/v9_studio_css.99c9045c.min.css?v=5.2.1" />
+  <link rel="stylesheet" href="/web/v9/dist/v9_studio_css.9f963af2.min.css?v=5.2.1" />
   <!-- /AGY_BUNDLE_CSS -->
 </head>
 <body>
@@ -220,6 +220,10 @@
 
         <section id="v9BillingView" class="v9-stage v9-cockpit-stage hidden" role="tabpanel" aria-labelledby="v9TabBilling">
           <section id="v9BillingKpiGrid" class="v9-kpi-grid" aria-label="Financial billing summary"></section>
+          <article id="v9BillingDailyPoolCard" class="va-card v9-card v9-bill-card v9-daily-pool-card" aria-labelledby="v9DailyPoolTitle">
+            <div class="v9-card-head"><div class="v9-bill-head-left"><h2 id="v9DailyPoolTitle" class="v9-card-title">Daily Cost by Pool</h2><span id="v9DailyPoolSub" class="v9-card-sub"></span></div><div id="v9DailyPoolLegend" class="v9-daily-pool-legend"></div></div>
+            <div id="v9DailyPoolCostChart" class="v9-echarts-host v9-echarts-host-daily" aria-label="Daily cost by pool"></div>
+          </article>
           <div id="v9BillingSecondaryPair" class="v9-secondary-pair" aria-label="Subscription billing and API budget governor">
             <article id="v9BillingCard" class="va-card v9-card" aria-labelledby="v9BillingTitle">
               <div class="v9-card-head"><h2 id="v9BillingTitle" class="v9-card-title">Subscription Break-Even &amp; Client Billing</h2><span id="v9BillingSub" class="v9-card-sub"></span></div>
@@ -385,10 +389,10 @@
         <section class="v9-settings-section" aria-label="Color palette">
           <h3 class="v9-settings-label">Palette</h3>
           <div class="v9-pal-grid" role="group" aria-label="Studio color palette">
-            <button type="button" class="v9-pal-card" data-v9-palette="maritime" aria-pressed="true"><span class="v9-pal-head"><span class="v9-pal-name">Quiet Maritime</span><span class="v9-pal-tag">Default</span></span><span class="v9-pal-dots" aria-hidden="true"><span class="v9-pal-dot" style="background:#2563EB"></span><span class="v9-pal-dot" style="background:#0284C7"></span><span class="v9-pal-dot" style="background:#0D9488"></span><span class="v9-pal-dots-sep"></span><span class="v9-pal-dot" style="background:#6D28D9"></span><span class="v9-pal-dot" style="background:#8B5CF6"></span></span></button>
-            <button type="button" class="v9-pal-card" data-v9-palette="fjord" aria-pressed="false"><span class="v9-pal-head"><span class="v9-pal-name">Nordic Fjord</span><span class="v9-pal-tag">Low-Glare</span></span><span class="v9-pal-dots" aria-hidden="true"><span class="v9-pal-dot" style="background:#3B6EA5"></span><span class="v9-pal-dot" style="background:#2B8CBE"></span><span class="v9-pal-dot" style="background:#2E8B7E"></span><span class="v9-pal-dots-sep"></span><span class="v9-pal-dot" style="background:#6E4A8E"></span><span class="v9-pal-dot" style="background:#9568A8"></span></span></button>
-            <button type="button" class="v9-pal-card" data-v9-palette="jade" aria-pressed="false"><span class="v9-pal-head"><span class="v9-pal-name">Editorial Jade</span><span class="v9-pal-tag">Journal</span></span><span class="v9-pal-dots" aria-hidden="true"><span class="v9-pal-dot" style="background:#1D4ED8"></span><span class="v9-pal-dot" style="background:#0F766E"></span><span class="v9-pal-dot" style="background:#15803D"></span><span class="v9-pal-dots-sep"></span><span class="v9-pal-dot" style="background:#701A75"></span><span class="v9-pal-dot" style="background:#9333EA"></span></span></button>
-            <button type="button" class="v9-pal-card" data-v9-palette="telemetry" aria-pressed="false"><span class="v9-pal-head"><span class="v9-pal-name">Crisp Telemetry</span><span class="v9-pal-tag">High-Contrast</span></span><span class="v9-pal-dots" aria-hidden="true"><span class="v9-pal-dot" style="background:#0072B2"></span><span class="v9-pal-dot" style="background:#2B8CBE"></span><span class="v9-pal-dot" style="background:#009E73"></span><span class="v9-pal-dots-sep"></span><span class="v9-pal-dot" style="background:#5B4B8A"></span><span class="v9-pal-dot" style="background:#AA4499"></span></span></button>
+            <button type="button" class="v9-pal-card" data-v9-palette="maritime" aria-pressed="true"><span class="v9-pal-head"><span class="v9-pal-name">Quiet Maritime</span><span class="v9-pal-tag">Default</span></span><span class="v9-pal-dots" aria-hidden="true"><span class="v9-pal-dot" style="background:#2563EB"></span><span class="v9-pal-dot" style="background:#0284C7"></span><span class="v9-pal-dot" style="background:#0D9488"></span><span class="v9-pal-dots-sep"></span><span class="v9-pal-dot" style="background:#6D28D9"></span><span class="v9-pal-dot" style="background:#8B5CF6"></span><span class="v9-pal-dots-sep"></span><span class="v9-pal-dot" style="background:#B45309"></span></span></button>
+            <button type="button" class="v9-pal-card" data-v9-palette="fjord" aria-pressed="false"><span class="v9-pal-head"><span class="v9-pal-name">Nordic Fjord</span><span class="v9-pal-tag">Low-Glare</span></span><span class="v9-pal-dots" aria-hidden="true"><span class="v9-pal-dot" style="background:#3B6EA5"></span><span class="v9-pal-dot" style="background:#2B8CBE"></span><span class="v9-pal-dot" style="background:#2E8B7E"></span><span class="v9-pal-dots-sep"></span><span class="v9-pal-dot" style="background:#6E4A8E"></span><span class="v9-pal-dot" style="background:#9568A8"></span><span class="v9-pal-dots-sep"></span><span class="v9-pal-dot" style="background:#9A5B13"></span></span></button>
+            <button type="button" class="v9-pal-card" data-v9-palette="jade" aria-pressed="false"><span class="v9-pal-head"><span class="v9-pal-name">Editorial Jade</span><span class="v9-pal-tag">Journal</span></span><span class="v9-pal-dots" aria-hidden="true"><span class="v9-pal-dot" style="background:#1D4ED8"></span><span class="v9-pal-dot" style="background:#0F766E"></span><span class="v9-pal-dot" style="background:#15803D"></span><span class="v9-pal-dots-sep"></span><span class="v9-pal-dot" style="background:#701A75"></span><span class="v9-pal-dot" style="background:#9333EA"></span><span class="v9-pal-dots-sep"></span><span class="v9-pal-dot" style="background:#A16207"></span></span></button>
+            <button type="button" class="v9-pal-card" data-v9-palette="telemetry" aria-pressed="false"><span class="v9-pal-head"><span class="v9-pal-name">Crisp Telemetry</span><span class="v9-pal-tag">High-Contrast</span></span><span class="v9-pal-dots" aria-hidden="true"><span class="v9-pal-dot" style="background:#0072B2"></span><span class="v9-pal-dot" style="background:#2B8CBE"></span><span class="v9-pal-dot" style="background:#009E73"></span><span class="v9-pal-dots-sep"></span><span class="v9-pal-dot" style="background:#5B4B8A"></span><span class="v9-pal-dot" style="background:#AA4499"></span><span class="v9-pal-dots-sep"></span><span class="v9-pal-dot" style="background:#9E5800"></span></span></button>
           </div>
         </section>
         <section class="v9-settings-section" aria-label="Layout density">
@@ -473,7 +477,7 @@
   <script src="/web/v9/dist/v9_vendor.6e33bb74.min.js?v=5.2.1" defer></script>
   <script src="/web/demo_snapshot.js?v=5.2.1" defer></script>
   <script src="/web/v9/dist/v9_gallery_tools.cc494492.min.js?v=5.2.1" defer></script>
-  <script src="/web/v9/dist/v9_studio_js.42e1a731.min.js?v=5.2.1" defer></script>
+  <script src="/web/v9/dist/v9_studio_js.158a845e.min.js?v=5.2.1" defer></script>
   <!-- /AGY_BUNDLE_DEFER -->
 </body>
 </html>

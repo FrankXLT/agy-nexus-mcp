@@ -315,20 +315,12 @@ def _compute_tier_amounts(
 
 
 def _build_tier_row(
-    tier_spec: dict[str, Any],
-    *,
-    active_tier_id: str,
-    base_20x_load_pct: float | None,
-    eff_retail_usd: float,
-    per_model_usd: dict[str, float],
-    months_factor: float,
-    credits_purchased_usd: float,
-    effective_plan_cost_usd: float | None,
-    api_metered_usd: float,
+    tier_spec: dict[str, Any], *, active_tier_id: str, base_20x_load_pct: float | None,
+    eff_retail_usd: float, per_model_usd: dict[str, float], months_factor: float,
+    credits_purchased_usd: float, effective_plan_cost_usd: float | None,
+    api_metered_usd: float, est_api_only_usd: float | None = None,
 ) -> dict[str, Any]:
-    tid = tier_spec["id"]
-    mo_usd = tier_spec["monthly_usd"]
-    inc_credits = tier_spec["included_credits_usd"]
+    tid, mo_usd, inc_credits = tier_spec["id"], tier_spec["monthly_usd"], tier_spec["included_credits_usd"]
     is_api_only = tid == "api_only" or mo_usd <= 0.0
     is_current = tid == active_tier_id
     is_estimated = not is_current and not is_api_only
@@ -344,8 +336,7 @@ def _build_tier_row(
         raw_load = base_20x_load_pct * scale
         quota_load_pct = max(0.1, round(raw_load, 1)) if raw_load > 0.0 else 0.0
 
-    prorated_sub = round(mo_usd * months_factor, 2)
-    prorated_credits = round(inc_credits * months_factor, 2)
+    prorated_sub, prorated_credits = round(mo_usd * months_factor, 2), round(inc_credits * months_factor, 2)
     amounts = _compute_tier_amounts(
         is_api_only=is_api_only, is_current=is_current, quota_load_pct=quota_load_pct,
         prorated_sub=prorated_sub, prorated_credits=prorated_credits,
@@ -354,23 +345,20 @@ def _build_tier_row(
         effective_plan_cost_usd=effective_plan_cost_usd, api_metered_usd=api_metered_usd,
     )
 
-    net_savings = round(eff_retail_usd - prorated_sub, 2)
+    api_only_ref = round(eff_retail_usd + api_metered_usd, 2) if est_api_only_usd is None else est_api_only_usd
+    net_savings = (
+        round(api_only_ref - float(amounts["grand_total_usd"]), 2)
+        if is_current and amounts.get("grand_total_usd") is not None
+        else round(eff_retail_usd - prorated_sub, 2)
+    )
     mult = round(eff_retail_usd / prorated_sub, 2) if prorated_sub > 0.0 else 0.0
 
     return {
-        "id": tid,
-        "label": tier_spec["label"],
-        "monthly_usd": mo_usd,
-        "included_credits_usd": inc_credits,
-        "pool_multiplier": tier_spec["pool_multiplier"],
-        "storage": tier_spec["storage"],
-        "window_cost_usd": prorated_sub,
-        "net_savings_usd": net_savings,
-        "value_multiplier": mult,
-        "notes": tier_spec["notes"],
-        "is_current": is_current,
-        "is_estimated": is_estimated,
-        "quota_load_pct": quota_load_pct,
+        "id": tid, "label": tier_spec["label"], "monthly_usd": mo_usd,
+        "included_credits_usd": inc_credits, "pool_multiplier": tier_spec["pool_multiplier"],
+        "storage": tier_spec["storage"], "window_cost_usd": prorated_sub,
+        "net_savings_usd": net_savings, "value_multiplier": mult, "notes": tier_spec["notes"],
+        "is_current": is_current, "is_estimated": is_estimated, "quota_load_pct": quota_load_pct,
         **amounts,
         "excluded_models": sorted(excluded_set),
         "excluded_models_retail_usd": round(excluded_retail, 2),
@@ -384,49 +372,38 @@ def _assemble_billing_payload(
     hist_usd: float, fore_usd: float, eff_retail_usd: float,
     active_profile: str, active_tier_id: str, std_cmp: dict[str, Any],
     eff_credits: float, eff_api: float, base_20x_load_pct: float | None, load_source: str,
-    tiers: list[dict[str, Any]], drift_status: dict[str, Any] | None,
+    tiers: list[dict[str, Any]], drift_status: dict[str, Any] | None, est_api_only_usd: float,
 ) -> dict[str, Any]:
     current_tier = next((t for t in tiers if t["is_current"]), tiers[-1] if tiers else {})
     delta_usd = round(fore_usd - hist_usd, 2)
     delta_pct = round(((fore_usd - hist_usd) / hist_usd) * 100.0, 1) if hist_usd > 0.0 else 0.0
-    drift = drift_status or {}
-    retail_eq_usd = round(eff_retail_usd, 2)
+    drift, retail_eq_usd = drift_status or {}, round(eff_retail_usd, 2)
     plan_mo_raw = current_tier.get("plan_monthly_usd")
-    if plan_mo_raw is None:
-        plan_mo_raw = current_tier.get("monthly_usd")
+    if plan_mo_raw is None: plan_mo_raw = current_tier.get("monthly_usd")
+    actual_spend_usd = float(current_tier.get("grand_total_usd") or 0.0)
     return {
-        "currency": "USD",
-        "active_profile": active_profile,
-        "active_tier_id": active_tier_id,
-        "window_days": w_days,
-        "active_days": a_days,
-        "months_factor": round(months_factor, 2),
-        "historical_usd": hist_usd,
-        "historical_cost_micros": win_c,
-        "forecast_usd": fore_usd,
-        "forecast_cost_micros": win_f,
-        "forecast_delta_usd": delta_usd,
-        "forecast_delta_pct": delta_pct,
-        "promo_usd": std_cmp["promo_usd"],
-        "standard_usd": std_cmp["standard_usd"],
-        "standard_delta_usd": std_cmp["standard_delta_usd"],
-        "standard_delta_pct": std_cmp["standard_delta_pct"],
+        "currency": "USD", "active_profile": active_profile, "active_tier_id": active_tier_id,
+        "window_days": w_days, "active_days": a_days, "months_factor": round(months_factor, 2),
+        "historical_usd": hist_usd, "historical_cost_micros": win_c,
+        "forecast_usd": fore_usd, "forecast_cost_micros": win_f,
+        "forecast_delta_usd": delta_usd, "forecast_delta_pct": delta_pct,
+        "promo_usd": std_cmp["promo_usd"], "standard_usd": std_cmp["standard_usd"],
+        "standard_delta_usd": std_cmp["standard_delta_usd"], "standard_delta_pct": std_cmp["standard_delta_pct"],
         "tokens_per_standard_dollar": std_cmp["tokens_per_standard_dollar"],
         "avg_usd_per_active_day": round(eff_retail_usd / a_days, 2),
-        "current_usage_usd": retail_eq_usd,
-        "est_api_retail_usd": retail_eq_usd,
+        "current_usage_usd": retail_eq_usd, "est_api_retail_usd": retail_eq_usd,
         "api_retail_equivalent_usd": retail_eq_usd,
-        "est_api_only_usd": round(max(eff_retail_usd, float(std_cmp["standard_usd"] or 0.0)) + eff_api, 2),
-        "actual_spend_usd": float(current_tier.get("grand_total_usd") or 0.0),
+        "est_api_only_usd": est_api_only_usd,
+        "actual_spend_usd": actual_spend_usd,
         "actual_spend_per_month_usd": float(current_tier.get("grand_total_per_month_usd") or 0.0),
+        "net_savings_usd": round(est_api_only_usd - actual_spend_usd, 2),
         "credits_purchased_usd": eff_credits,
         "effective_plan_cost_usd": float(current_tier.get("plan_usd") or 0.0),
         "active_plan_usd": float(current_tier.get("plan_usd") or 0.0),
         "plan_monthly_usd": float(plan_mo_raw if plan_mo_raw is not None else 0.0),
         "api_metered_usd": eff_api,
         "base_20x_load_pct": round(base_20x_load_pct, 1) if base_20x_load_pct is not None else None,
-        "quota_load_source": load_source,
-        "tiers": tiers,
+        "quota_load_source": load_source, "tiers": tiers,
         "drift_status": {
             "status": str(drift.get("status") or "UNKNOWN"),
             "checked_at": str(drift.get("checked_at") or ""),
@@ -437,21 +414,13 @@ def _assemble_billing_payload(
 
 
 def compute_tier_billing_comparison(
-    win_cost_micros: int,
-    win_fore_micros: int,
-    *,
-    window_days: int = 30,
-    active_days: int = 1,
-    active_profile: str = "ultra-20x",
+    win_cost_micros: int, win_fore_micros: int, *,
+    window_days: int = 30, active_days: int = 1, active_profile: str = "ultra-20x",
     drift_status: dict[str, Any] | None = None,
     model_token_splits: dict[str, Any] | list[dict[str, Any]] | None = None,
-    total_tokens: int | None = None,
-    date_iso: str = "",
-    bg_dir: Path | str | None = None,
-    quota_info: dict[str, Any] | None = None,
-    credits_purchased_usd: float = 0.0,
-    effective_plan_cost_usd: float | None = None,
-    api_metered_usd: float = 0.0,
+    total_tokens: int | None = None, date_iso: str = "", bg_dir: Path | str | None = None,
+    quota_info: dict[str, Any] | None = None, credits_purchased_usd: float = 0.0,
+    effective_plan_cost_usd: float | None = None, api_metered_usd: float = 0.0,
     catalog: dict[str, Any] | None = None,
 ) -> dict[str, Any]:
     """Compute capacity-aware additive tier billing comparison (Plan + Credits + API = Grand Total, USD-only)."""
@@ -474,6 +443,7 @@ def compute_tier_billing_comparison(
         _opt_non_neg_float(effective_plan_cost_usd),
         round(_non_neg_float(api_metered_usd), 2),
     )
+    est_api_only_usd = round(max(eff_retail_usd, float(std_cmp["standard_usd"] or 0.0)) + eff_api, 2)
     active_tier_id = normalize_tier_id(active_profile)
     raw_load_pct, load_source = _resolve_20x_quota_load_pct(quota_info)
     active_scale = TIER_CAPACITY_SCALE_FROM_20X.get(active_tier_id, 1.0)
@@ -484,7 +454,8 @@ def compute_tier_billing_comparison(
         _build_tier_row(
             ts, active_tier_id=active_tier_id, base_20x_load_pct=base_20x_load_pct,
             eff_retail_usd=eff_retail_usd, per_model_usd=per_model_usd, months_factor=months_factor,
-            credits_purchased_usd=eff_credits, effective_plan_cost_usd=eff_plan, api_metered_usd=eff_api,
+            credits_purchased_usd=eff_credits, effective_plan_cost_usd=eff_plan,
+            api_metered_usd=eff_api, est_api_only_usd=est_api_only_usd,
         )
         for ts in get_subscription_tiers(catalog=catalog)
     ]
@@ -493,5 +464,5 @@ def compute_tier_billing_comparison(
         hist_usd=hist_usd, fore_usd=fore_usd, eff_retail_usd=eff_retail_usd,
         active_profile=active_profile, active_tier_id=active_tier_id, std_cmp=std_cmp,
         eff_credits=eff_credits, eff_api=eff_api, base_20x_load_pct=base_20x_load_pct,
-        load_source=load_source, tiers=tiers, drift_status=drift_status,
+        load_source=load_source, tiers=tiers, drift_status=drift_status, est_api_only_usd=est_api_only_usd,
     )

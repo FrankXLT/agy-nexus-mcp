@@ -2,23 +2,23 @@
 /* AGY-Nexus /web/v9 — Client Billing, Project Allocation Ledger, Rate Card & Daily Cost Chart */
 
 @layer views {
-  /* 1. 4-Up Billing KPI Strip (Zero Title Ellipsis Truncation) */
+  /* 1. Unified 4-Up Billing KPI Strip (Matches #v9KpiGrid Proportions, Zero Title Truncation) */
   #v9BillingKpiGrid {
     display: grid;
     grid-template-columns: repeat(4, minmax(0, 1fr));
-    gap: var(--density-grid-gap, 0.75rem);
+    gap: 0.65rem;
     align-items: stretch;
     min-inline-size: 0;
   }
   #v9BillingKpiGrid :is(.va-kpi-gauge-card, .v9-kpi-card, .v9-bill-kpi-card) {
-    display: flex; flex-direction: column; gap: 0.35rem; min-block-size: 104px;
-    padding: 0.72rem 0.85rem; background: var(--bg-surface);
+    display: flex; flex-direction: column; gap: 0.28rem; min-block-size: 102px;
+    padding: 0.62rem 0.75rem; background: var(--bg-surface);
     border: 1px solid var(--border-subtle); border-radius: var(--radius-card);
     box-shadow: var(--v9-shadow-card); min-inline-size: 0; box-sizing: border-box;
   }
   #v9BillingKpiGrid :is(.va-kpi-gauge-head, .v9-bill-kpi-head) {
-    display: flex; flex-wrap: wrap; align-items: flex-start; justify-content: space-between;
-    gap: 0.24rem 0.45rem; min-inline-size: 0;
+    display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between;
+    gap: 0.24rem 0.4rem; min-inline-size: 0;
   }
   #v9BillingKpiGrid :is(.va-kpi-gauge-label, .v9-bill-kpi-label, .v9-kpi-lbl) {
     flex: 1 1 auto; min-inline-size: 0;
@@ -26,36 +26,140 @@
     font-family: var(--font-sans); font-size: var(--ts-sm); font-weight: 600;
     line-height: 1.28; color: var(--text-secondary);
   }
-  #v9BillingKpiGrid :is(.v9-kpi-head-pill, .v9-bill-kpi-pill) {
+  #v9BillingKpiGrid :is(.v9-kpi-head-pill, .v9-bill-kpi-pill),
+  #v9BillingKpiGrid :is(.v9-kpi-head-pill, .v9-bill-kpi-pill)[data-mult-ok] {
     display: inline-flex; align-items: center; gap: 0.2rem; flex: 0 0 auto;
-    padding: 0.08rem 0.42rem; border-radius: var(--radius-pill);
+    padding: 0.06rem 0.38rem; border-radius: var(--radius-pill, 999px);
     border: 1px solid var(--border-subtle); background: var(--bg-elevated);
     color: var(--text-secondary); font-family: var(--font-mono); font-variant-numeric: var(--font-nums);
-    font-size: 11px; font-weight: 600; line-height: 1.2; white-space: nowrap;
+    font-size: 11px; font-weight: 600; line-height: 1.25; white-space: nowrap;
   }
   #v9BillingKpiGrid :is(.va-kpi-gauge-val, .v9-bill-kpi-val) {
     font-family: var(--font-mono); font-variant-numeric: var(--font-nums);
-    font-size: clamp(1.08rem, 1.45vw, 1.38rem); font-weight: 700; line-height: 1.18;
+    font-size: clamp(1rem, 1.35vw, 1.28rem); font-weight: 700; line-height: 1.15;
     color: var(--text-primary); white-space: normal; overflow: visible; text-overflow: clip;
   }
   #v9BillingKpiGrid :is(.va-kpi-gauge-stats, .v9-kpi-foot, .v9-bill-kpi-sub) {
     margin-block-start: auto; display: flex; flex-wrap: wrap; gap: 0.2rem 0.55rem; min-inline-size: 0;
-    white-space: normal; overflow: visible; text-overflow: clip; line-height: 1.35;
+    white-space: normal; overflow: visible; text-overflow: clip; line-height: 1.3;
     font-family: var(--font-mono); font-variant-numeric: var(--font-nums);
     font-size: var(--ts-xs); color: var(--text-muted);
   }
-  #v9BillingKpiGrid .v9-kpi-foot > span { white-space: normal; overflow: visible; text-overflow: clip; }
+  #v9BillingKpiGrid .v9-kpi-foot > span {
+    display: block; flex: 1 1 auto; min-inline-size: 0;
+    white-space: normal; overflow: visible; text-overflow: clip; overflow-wrap: break-word;
+  }
 
-  /* 2. Client Billing Host Cards & Action Header */
+  /* 2. Client Billing Host Cards, Daily Cost by Pool Card & Flat Budget Governor */
   #v9ClientBillingHost {
     display: flex; flex-direction: column; gap: var(--density-grid-gap, 0.75rem); min-inline-size: 0;
   }
-  #v9ClientBillingHost .v9-bill-card {
+  #v9ClientBillingHost .v9-bill-card,
+  #v9BillingDailyPoolCard,
+  #v9BillingDailyPoolCard.v9-bill-card {
     background: var(--bg-surface); border: 1px solid var(--border-subtle); border-radius: var(--radius-card);
     padding: var(--density-card-pad, 0.85rem); box-shadow: var(--v9-shadow-card);
     display: flex; flex-direction: column; gap: 0.6rem; min-inline-size: 0;
   }
-  #v9ClientBillingHost .v9-card-head { align-items: center; gap: 0.4rem 0.75rem; }
+  #v9ClientBillingHost .v9-card-head,
+  #v9BillingDailyPoolCard .v9-card-head {
+    display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 0.4rem 0.75rem;
+  }
+  .v9-bill-head-left,
+  #v9BillingDailyPoolCard .v9-analytics-bar-grp {
+    display: flex; flex-wrap: wrap; align-items: baseline; gap: 0.32rem 0.55rem; min-inline-size: 0;
+  }
+  .v9-daily-pool-legend {
+    display: inline-flex; flex-wrap: wrap; align-items: center; gap: 0.32rem 0.5rem;
+    font-family: var(--font-mono); font-variant-numeric: var(--font-nums);
+    font-size: 11px; color: var(--text-secondary); min-inline-size: 0; max-inline-size: 100%;
+  }
+  .v9-daily-pool-legend .v9-pool-leg-pill {
+    display: inline-flex; align-items: center; gap: 0.32rem; min-block-size: 24px; padding: 0.1rem 0.48rem;
+    border: 1px solid var(--border-subtle); border-radius: var(--radius-pill, 999px);
+    background: var(--bg-elevated); color: var(--text-secondary);
+    font-family: var(--font-mono); font-variant-numeric: var(--font-nums);
+    font-size: 11px; font-weight: 600; line-height: 1.2; white-space: nowrap;
+  }
+  .v9-daily-pool-legend .v9-pool-leg-pill strong { color: var(--text-primary); font-weight: 700; }
+  .v9-daily-pool-legend .v9-pool-leg-pill[data-pool="google"] {
+    border-color: color-mix(in oklab, var(--v9-pool-gemini, var(--accent-primary)) 34%, var(--border-subtle));
+  }
+  .v9-daily-pool-legend .v9-pool-leg-pill[data-pool="partner"] {
+    border-color: color-mix(in oklab, var(--v9-pool-partner, var(--accent-primary)) 34%, var(--border-subtle));
+  }
+  .v9-daily-pool-legend .v9-pool-leg-pill[data-pool="api"] {
+    border-color: color-mix(in oklab, var(--v9-pool-api, var(--v9-api-1, #D97706)) 36%, var(--border-subtle));
+  }
+  .v9-daily-pool-legend .v9-pool-dot {
+    display: inline-block; inline-size: 8px; block-size: 8px; border-radius: 999px; flex-shrink: 0;
+  }
+  .v9-daily-pool-legend .v9-pool-dot.is-gemini { background: var(--v9-pool-gemini, #2563EB); }
+  .v9-daily-pool-legend .v9-pool-dot.is-partner { background: var(--v9-pool-partner, #6D28D9); }
+  .v9-daily-pool-legend .v9-pool-dot.is-api { background: var(--v9-pool-api, var(--v9-api-1, #D97706)); }
+  #v9DailyPoolCostChart {
+    inline-size: 100%; block-size: 250px; min-block-size: 240px; max-block-size: 260px;
+    min-inline-size: 0; position: relative;
+  }
+
+  /* Flat Gemini API Budget Governor Strip */
+  #v9ApiBudgetBody {
+    display: flex; flex-direction: column; gap: 0.55rem; flex: 1 1 auto; min-block-size: 0;
+  }
+  #v9ApiBudgetSub .va-pill[data-variant="status"][data-state="crit"] {
+    background: color-mix(in oklab, var(--status-danger) 12%, transparent);
+    border: 1px solid color-mix(in oklab, var(--status-danger) 36%, transparent);
+    border-inline-start: 2.5px solid var(--status-danger);
+    color: var(--status-danger); font-weight: 600;
+  }
+  .v9-api-gov-strip {
+    display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 0;
+    border-block: 1px solid var(--border-hairline);
+    margin-inline: calc(var(--density-card-pad, 0.85rem) * -1);
+    background: transparent; min-inline-size: 0;
+  }
+  .v9-api-gov-cell {
+    display: flex; flex-direction: column; gap: 0.34rem; min-inline-size: 0;
+    border: 0; border-radius: 0; box-shadow: none; background: transparent;
+    padding: 0.65rem 0.85rem; box-sizing: border-box;
+  }
+  .v9-api-gov-cell:nth-child(2) { border-inline-start: 1px solid var(--border-hairline); }
+  .v9-api-gov-cell .va-kpi-gauge-head {
+    display: flex; align-items: center; justify-content: space-between; gap: 0.35rem; min-inline-size: 0;
+  }
+  .v9-api-gov-cell .va-kpi-gauge-label {
+    font-family: var(--font-sans); font-size: var(--ts-sm); font-weight: 600;
+    color: var(--text-secondary); min-inline-size: 0;
+  }
+  .v9-api-gov-cell .va-kpi-gauge-val {
+    font-family: var(--font-mono); font-variant-numeric: var(--font-nums);
+    font-size: clamp(1rem, 1.35vw, 1.24rem); font-weight: 700; line-height: 1.15; color: var(--text-primary);
+  }
+  .v9-api-gov-cell .va-kpi-gauge-track {
+    background: var(--v9-quota-track, var(--bg-elevated)); border: 1px solid var(--border-hairline);
+    block-size: 6px; border-radius: var(--radius-pill, 999px); overflow: hidden;
+  }
+  .v9-api-gov-cell .va-kpi-gauge-stats {
+    margin-block-start: auto; display: flex; flex-wrap: wrap; align-items: baseline; justify-content: space-between;
+    gap: 0.18rem 0.5rem; font-family: var(--font-mono); font-variant-numeric: var(--font-nums);
+    font-size: var(--ts-xs); color: var(--text-muted);
+  }
+  .va-kpi-gauge-fill.v9-api-gov-fill {
+    background: var(--v9-pool-api, var(--v9-api-1, #D97706));
+  }
+  .va-kpi-gauge-fill.v9-api-gov-fill[data-state="warn"],
+  .v9-api-gov-cell[data-state="warn"] .va-kpi-gauge-fill.v9-api-gov-fill {
+    background: var(--v9-alert-ochre, #B45309);
+  }
+  .va-kpi-gauge-fill.v9-api-gov-fill[data-state="fault"],
+  .v9-api-gov-cell[data-state="fault"] .va-kpi-gauge-fill.v9-api-gov-fill {
+    background: var(--v9-alert-brick, #B91C1C);
+  }
+  #v9ApiBudgetCard .v9-budget-actions {
+    display: flex; flex-wrap: wrap; align-items: center; justify-content: flex-end; gap: 0.45rem;
+    margin-block-start: auto; padding-block-start: 0.15rem;
+  }
+
   .v9-bill-head-actions {
     display: inline-flex; flex-wrap: wrap; align-items: center; gap: 0.4rem; margin-inline-start: auto;
   }
@@ -83,7 +187,7 @@
     outline: 2px solid var(--accent-primary); outline-offset: 2px;
   }
 
-  /* 3. Scrollable Ledger Tables, Clickable Project Rows & Sticky First Column */
+  /* 3. Scrollable Ledger Tables, 40px Row Cadence, Proportional 3-Pool Split Bars & Sticky First Column */
   .v9-bill-table-scroll {
     inline-size: 100%; max-inline-size: 100%; overflow-x: auto; overflow-y: visible;
     -webkit-overflow-scrolling: touch; border: 1px solid var(--border-hairline);
@@ -93,20 +197,29 @@
     inline-size: 100%; border-collapse: separate; border-spacing: 0;
     font-size: var(--ts-xs); font-variant-numeric: tabular-nums;
   }
+  #v9BillingView th,
+  table.v9-bill-table th,
+  #v9ClientBillingHost table.v9-table th {
+    font-family: var(--font-mono); font-size: 11px; font-weight: 700;
+    text-transform: uppercase; letter-spacing: 0.04em; color: var(--text-muted);
+  }
   table.v9-bill-table th, #v9ClientBillingHost table.v9-table th {
-    text-align: start; padding: 0.44rem 0.6rem; font-weight: 700; color: var(--text-muted);
+    text-align: start; padding: 0.44rem 0.6rem;
     background: var(--bg-elevated); border-block-end: 1.5px solid var(--border-strong);
-    white-space: nowrap; vertical-align: middle;
+    white-space: nowrap; vertical-align: middle; box-sizing: border-box;
   }
   table.v9-bill-table th:has(> .v9-th-sort), #v9ClientBillingHost table.v9-table th:has(> .v9-th-sort) {
     padding: 0;
   }
   table.v9-bill-table .v9-th-sort, #v9ClientBillingHost table.v9-table .v9-th-sort {
-    min-block-size: 32px; padding: 0.4rem 0.6rem;
+    min-block-size: 40px; padding: 0.35rem 0.6rem;
+  }
+  table.v9-bill-table tbody tr, #v9ClientBillingHost table.v9-table tbody tr {
+    block-size: auto; min-block-size: 40px;
   }
   table.v9-bill-table td, #v9ClientBillingHost table.v9-table td {
-    padding: 0.44rem 0.6rem; border-block-end: 1px solid var(--border-hairline);
-    color: var(--text-primary); vertical-align: middle; white-space: nowrap;
+    padding: 0.65rem 0.6rem; border-block-end: 1px solid var(--border-hairline);
+    color: var(--text-primary); vertical-align: middle; white-space: nowrap; box-sizing: border-box;
   }
   table.v9-bill-table tbody tr:last-child td, #v9ClientBillingHost table.v9-table tbody tr:last-child td {
     border-block-end: 0;
@@ -139,7 +252,22 @@
   .v9-bill-proj-row .v9-swatch-dot { margin-inline-end: 0; flex-shrink: 0; }
   .v9-bill-proj-name { min-inline-size: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-weight: 600; }
 
-  /* 4. Provider, Wave, Session ID & Rate Card Pills + Reconciliation Footer */
+  #v9ClientBillingHost .v9-bill-proj-row .va-inline-bar {
+    background: var(--v9-quota-track, var(--bg-elevated)); border: 1px solid var(--border-hairline);
+    border-radius: var(--radius-pill, 999px); block-size: 8px; overflow: hidden; box-sizing: border-box;
+  }
+  .v9-pool-split-bar, .v9-pool-cost-stack {
+    display: inline-flex; align-items: stretch; vertical-align: top; block-size: 100%;
+    overflow: hidden; border-radius: var(--radius-pill, 999px);
+    background: var(--v9-quota-track, var(--bg-elevated));
+  }
+  .v9-pool-seg { display: block; block-size: 100%; min-inline-size: 0; box-sizing: border-box; }
+  .v9-pool-seg.is-gemini, .v9-pool-seg[data-pool="google"] { background: var(--v9-pool-gemini, #2563EB); }
+  .v9-pool-seg.is-partner, .v9-pool-seg[data-pool="partner"] { background: var(--v9-pool-partner, #6D28D9); }
+  .v9-pool-seg.is-api, .v9-pool-seg[data-pool="api"] { background: var(--v9-pool-api, var(--v9-api-1, #D97706)); }
+  .v9-pool-seg + .v9-pool-seg { border-inline-start: 1px solid var(--v9-bar-seam, var(--bg-surface)); }
+
+  /* 4. Provider, Wave, Quiet Secondary Repo/Shared Tags & Reconciliation Footer */
   .v9-bill-provider-pill, .v9-bill-wave-badge, .v9-wave-badge, .v9-bill-rate-pill, .v9-rate-card-pill {
     display: inline-flex; align-items: center; gap: 0.2rem; padding: 0.08rem 0.42rem;
     border: 1px solid var(--border-subtle); border-radius: var(--radius-pill);
@@ -158,6 +286,21 @@
   .v9-bill-rate-pill[data-override="true"], .v9-rate-card-pill[data-override="true"] {
     border-color: color-mix(in oklab, var(--accent-primary) 45%, var(--border-subtle));
     color: var(--accent-primary);
+  }
+  .v9-bill-provider-pill.v9-repo-tag-quiet,
+  .v9-repo-tag-quiet,
+  .v9-bill-wave-badge.v9-shared-badge-quiet,
+  .v9-shared-badge-quiet,
+  .v9-bill-wave-badge.v9-wave-badge-quiet,
+  .v9-wave-badge-quiet,
+  .v9-bill-wave-badge[data-wave="shared"],
+  .v9-bill-wave-badge[data-wave="quiet"] {
+    background: transparent;
+    border: 1px solid var(--border-hairline);
+    color: var(--text-muted);
+    font-weight: 500;
+    font-size: 11px;
+    line-height: 1.2;
   }
   .v9-bill-id-chip, .v9-sess-chip {
     display: inline-flex; align-items: center; padding: 0.08rem 0.36rem;
@@ -194,12 +337,36 @@
 
   @media (forced-colors: active) {
     #v9BillingKpiGrid :is(.va-kpi-gauge-card, .v9-kpi-card, .v9-bill-kpi-card),
+    #v9BillingKpiGrid :is(.v9-kpi-head-pill, .v9-bill-kpi-pill),
+    #v9BillingKpiGrid :is(.v9-kpi-head-pill, .v9-bill-kpi-pill)[data-mult-ok],
+    #v9BillingDailyPoolCard, #v9BillingDailyPoolCard.v9-bill-card, #v9ClientBillingHost .v9-bill-card,
+    .v9-daily-pool-legend .v9-pool-leg-pill, .v9-api-gov-strip, .v9-api-gov-cell,
     .v9-bill-table-scroll, .v9-bill-reconcile, .v9-bill-wave-badge, .v9-bill-rate-pill,
+    .v9-repo-tag-quiet, .v9-shared-badge-quiet, .v9-wave-badge-quiet,
+    .v9-bill-provider-pill.v9-repo-tag-quiet, .v9-bill-wave-badge.v9-shared-badge-quiet, .v9-bill-wave-badge.v9-wave-badge-quiet,
     .v9-bill-id-chip, #v9CopyClientSummaryBtn, .v9-bill-copy-btn { border-color: CanvasText; }
+    .v9-daily-pool-legend .v9-pool-leg-pill[data-pool], #v9DailyPoolLegend .v9-pool-leg-pill[data-pool],
+    .v9-bill-wave-badge[data-wave], .v9-wave-badge[data-wave], .v9-bill-rate-pill[data-override], .v9-rate-card-pill[data-override],
+    .v9-bill-reconcile[data-tone], .v9-repo-tag-quiet[data-repo-provider], .v9-shared-badge-quiet[data-wave],
+    .v9-wave-badge-quiet[data-wave] { border-color: CanvasText; background: Canvas; color: CanvasText; }
+    #v9ApiBudgetSub .va-pill[data-variant="status"][data-state="crit"] {
+      border-color: CanvasText; border-inline-start-color: Highlight; background: Canvas; color: CanvasText;
+    }
+    .v9-api-gov-cell .va-kpi-gauge-track, .v9-bill-proj-row .va-inline-bar { border-color: CanvasText; background: Canvas; }
+    .v9-pool-seg, .v9-pool-dot, .v9-api-gov-fill { forced-color-adjust: none; }
+    .va-kpi-gauge-fill.v9-api-gov-fill, .va-kpi-gauge-fill.v9-api-gov-fill[data-state],
+    .v9-api-gov-cell[data-state] .va-kpi-gauge-fill.v9-api-gov-fill { background: Highlight; }
+    .va-kpi-gauge-fill.v9-api-gov-fill[style*="inline-size:0.0%"],
+    .v9-api-gov-cell[data-state] .va-kpi-gauge-fill.v9-api-gov-fill[style*="inline-size:0.0%"] { background: transparent; }
+    .v9-daily-pool-legend .v9-pool-dot { border: 1px solid CanvasText; }
+    .v9-daily-pool-legend .v9-pool-dot.is-gemini, .v9-pool-seg.is-gemini, .v9-pool-seg[data-pool="google"] { background: Highlight; }
+    .v9-daily-pool-legend .v9-pool-dot.is-partner, .v9-pool-seg.is-partner, .v9-pool-seg[data-pool="partner"] { background: LinkText; }
+    .v9-daily-pool-legend .v9-pool-dot.is-api, .v9-pool-seg.is-api, .v9-pool-seg[data-pool="api"] { background: CanvasText; }
+    .v9-pool-seg + .v9-pool-seg { border-inline-start-color: Canvas; }
     table.v9-bill-table :is(th, td):first-child { border-inline-end: 1px solid CanvasText; }
   }
   @media (prefers-reduced-motion: reduce) {
-    #v9BillingKpiGrid *, #v9ClientBillingHost * { transition: none; }
+    #v9BillingKpiGrid *, #v9BillingDailyPoolCard *, #v9ApiBudgetCard *, #v9ClientBillingHost * { transition: none; }
   }
 }
 
@@ -208,21 +375,39 @@
     .v9-bill-cost-split, .v9-bill-model-role-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); align-items: start; }
   }
   @media (max-width: 1099px) {
-    #v9BillingKpiGrid { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+    #v9BillingKpiGrid { grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 0.65rem; }
+    #v9BillingKpiGrid :is(.va-kpi-gauge-card, .v9-kpi-card, .v9-bill-kpi-card) { min-block-size: 102px; padding: 0.62rem 0.75rem; gap: 0.28rem; }
+    #v9BillingKpiGrid :is(.v9-kpi-head-pill, .v9-bill-kpi-pill) { font-size: 11px; padding: 0.06rem 0.38rem; }
+    #v9BillingKpiGrid :is(.va-kpi-gauge-stats, .v9-kpi-foot, .v9-bill-kpi-sub) { font-size: var(--ts-xs); letter-spacing: normal; white-space: normal; overflow: visible; text-overflow: clip; }
+    #v9BillingKpiGrid .v9-kpi-foot > span { white-space: normal; overflow: visible; text-overflow: clip; }
   }
   @media (max-width: 899px) {
-    table.v9-bill-table :is(th, td), #v9ClientBillingHost table.v9-table :is(th, td) { padding: 0.38rem 0.48rem; }
-    table.v9-bill-table .v9-th-sort, #v9ClientBillingHost table.v9-table .v9-th-sort { padding: 0.36rem 0.48rem; }
+    table.v9-bill-table :is(th, td), #v9ClientBillingHost table.v9-table :is(th, td) { padding: 0.65rem 0.5rem; }
+    table.v9-bill-table .v9-th-sort, #v9ClientBillingHost table.v9-table .v9-th-sort { min-block-size: 40px; padding: 0.36rem 0.5rem; }
+  }
+  @media (max-width: 719px) {
+    #v9BillingKpiGrid :is(.va-kpi-gauge-val, .v9-bill-kpi-val) { font-size: clamp(1rem, 1.35vw, 1.28rem); }
+  }
+  @media (max-width: 679px) {
+    .v9-daily-pool-legend .v9-pool-leg-pill { flex: 0 1 auto; justify-content: flex-start; min-block-size: 24px; padding: 0.1rem 0.48rem; font-size: 11px; }
   }
   @media (max-width: 639px) {
     #v9BillingKpiGrid { grid-template-columns: minmax(0, 1fr); gap: 0.5rem; }
-    #v9BillingKpiGrid :is(.va-kpi-gauge-card, .v9-kpi-card, .v9-bill-kpi-card) { min-block-size: 0; padding: 0.62rem 0.72rem; }
-    #v9DailyCostChart { block-size: 240px; min-block-size: 240px; }
-    table.v9-bill-table :is(th, td):first-child { max-inline-size: 148px; }
+    #v9BillingKpiGrid :is(.va-kpi-gauge-card, .v9-kpi-card, .v9-bill-kpi-card) { min-block-size: 0; padding: 0.62rem 0.72rem; gap: 0.28rem; }
+    #v9BillingKpiGrid :is(.va-kpi-gauge-val, .v9-bill-kpi-val) { font-size: clamp(1.05rem, 4vw, 1.28rem); }
+    .v9-api-gov-strip { grid-template-columns: minmax(0, 1fr); margin-inline: -0.65rem; }
+    .v9-api-gov-cell { padding: 0.58rem 0.65rem; }
+    .v9-api-gov-cell:nth-child(2) { border-inline-start: 0; border-block-start: 1px solid var(--border-hairline); }
+    #v9DailyCostChart, #v9DailyPoolCostChart { block-size: 240px; min-block-size: 240px; }
+    #v9ClientBillingHost .v9-bill-proj-row .v9-inline-share { min-inline-size: 96px; gap: 0.35rem; }
+    #v9ClientBillingHost .v9-bill-proj-row .v9-inline-share .va-inline-bar { display: block; flex: 1 1 52px; min-inline-size: 48px; }
+    table.v9-bill-table :is(th, td):first-child { max-inline-size: 154px; overflow: hidden; }
     table.v9-bill-table[data-v9-table="billing_sessions"] { table-layout: fixed; inline-size: 100%; }
     table.v9-bill-table[data-v9-table="billing_sessions"] thead th:is(:nth-child(1), :nth-child(3), :nth-child(4), :nth-child(5)),
     table.v9-bill-table[data-v9-table="billing_sessions"] tbody td:not([colspan]):is(:nth-child(1), :nth-child(3), :nth-child(4), :nth-child(5)) { display: none; }
     table.v9-bill-table[data-v9-table="billing_sessions"] :is(th, td):first-child { position: static; max-inline-size: none; box-shadow: none; }
+    table.v9-bill-table[data-v9-table="billing_sessions"] tbody tr { block-size: auto; min-block-size: 0; }
+    table.v9-bill-table[data-v9-table="billing_sessions"] tbody td { block-size: auto; padding: 0.42rem 0.48rem; }
     table.v9-bill-table[data-v9-table="billing_sessions"] tbody td[colspan] { white-space: normal; }
     table.v9-bill-table[data-v9-table="billing_sessions"] :is(th, td):nth-child(2) { white-space: normal; min-inline-size: 0; }
     table.v9-bill-table[data-v9-table="billing_sessions"] :is(th, td):nth-child(6) { inline-size: 5.75rem; }
@@ -230,7 +415,8 @@
     table.v9-bill-table[data-v9-table="billing_sessions"] .v9-th-sort .v9-th-lbl { white-space: normal; line-height: 1.15; }
     .v9-ledger-title { display: inline-block; max-inline-size: 100%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; vertical-align: bottom; }
     .v9-ledger-mobile-meta { display: block; font-size: var(--fs-2xs, 11px); color: var(--text-muted); margin-top: 2px; font-variant-numeric: tabular-nums; white-space: normal; line-height: 1.35; }
-    .v9-bill-proj-name { max-inline-size: 96px; }
+    .v9-bill-proj-cell { display: flex; }
+    .v9-bill-proj-name { flex: 1 1 auto; min-inline-size: 0; max-inline-size: 96px; }
     #v9CopyClientSummaryBtn, .v9-bill-copy-btn { min-block-size: 32px; block-size: 32px; }
   }
 }

@@ -300,18 +300,25 @@ def test_v471_calibrator_active_pool_python_and_node(tmp_path: Path) -> None:
     assert s_p is not None and s_p["pool_key"] == "partner" and s_p["window_key"] == "partner.weekly" and s_p["rem_pct"] == 88.0 and s_p["window_label"] == "Partner weekly"
     assert s_p["quota_label"] == "Partner weekly 88% left"
 
-    out = _run_node_v9(tmp_path, "v471_calibrator.cjs", ["v9_state.js", "v9_billing.js"], """
+    out = _run_node_v9(tmp_path, "v471_calibrator.cjs", ["v9_state.js", "v9_billing.js", "v9_billing_math.js", "v9_billing_client.js"], """
 const hasResolveCalibrator = typeof V9.Billing.resolveCalibratorSummary === "function";
-V9.Billing.renderBillingCard({
+const billBundle = {
   period: { timeframe: "month", horizon_mode: "to_date" },
   kpis: { active_days: 3, window_cost_usd: 320 },
   quota_and_pools: { active_tier_profile: "ultra-20x" },
   billing_comparison: { active_profile: "ultra-20x", current_usage_usd: 320, tiers: [{ id: "google_ai_ultra_20x", label: "Google AI Ultra (20x)", monthly_usd: 199.99, is_current_plan: true }] },
-});
-console.log(JSON.stringify({ hasResolveCalibrator, billHtml: mkEl("v9BillingBody").innerHTML }));
+};
+V9.Billing.renderBillingCard(billBundle);
+V9.BillingClient.render(billBundle);
+console.log(JSON.stringify({
+  hasResolveCalibrator,
+  billHtml: mkEl("v9BillingBody").innerHTML,
+  billKpiHtml: mkEl("v9BillingKpiGrid").innerHTML,
+}));
 """)
     assert out["hasResolveCalibrator"] is False
-    assert "Net Savings vs API" in out["billHtml"] and "Your Actual Spend" in out["billHtml"]
+    assert "v9-billing-status-bar" in out["billHtml"] and "v9-billing-mult-pill" in out["billHtml"] and "Net Savings:" in out["billHtml"]
+    assert "Net Savings vs API" in out["billKpiHtml"] and "Your Actual Spend" in out["billKpiHtml"]
     assert "Local Calibrator" not in out["billHtml"] and "clean sess left" not in out["billHtml"]
 
 
@@ -321,13 +328,14 @@ def test_v471_node_colors_caret_halo_workload_table_and_span(tmp_path: Path) -> 
 Object.assign(cssVars, {
   "--v9-g-1": "VAR_G1", "--v9-g-2": "VAR_G2", "--v9-g-3": "VAR_G3",
   "--v9-p-1": "VAR_P1", "--v9-p-2": "VAR_P2", "--v9-sunset-muted": "VAR_SUNSET",
-  "--v9-series-3": "VAR_S3_BAD", "--v9-series-6": "VAR_S6_BAD",
+  "--v9-series-3": "VAR_S3_ARGON", "--v9-series-6": "VAR_S6_FLASH", "--v9-pool-api": "VAR_API",
 });
 const colors = {
   carbon: V9.getModelColor("carbon"), neon: V9.getModelColor("neon"), hydrogen: V9.getModelColor("hydrogen"),
   opus: V9.getModelColor("claude_opus_5_5"), sonnet: V9.getModelColor("claude_sonnet_5_5"),
   argon: V9.getModelColor("argon"), flash: V9.getModelColor("flash_3_8"), gpt: V9.getModelColor("gpt_oss_120b"),
   depObj: V9.getModelColor({ model_key: "custom_x", is_deprecated: true }),
+  depLegacy: V9.getModelColor({ key: "legacy_2_5", deprecated: true }),
 };
 const bins = { pools: { google: { "7d": { time_bins: [{ date: "2026-12-01", avg_remaining_pct: 82, min_remaining_pct: 80, sample_count: 2 }] } } } };
 docEl.dataset.theme = "white"; cssVars["--bg-surface"] = "#FAFAFA";
@@ -366,9 +374,9 @@ console.log(JSON.stringify({
     c = out["colors"]
     assert c["carbon"] == "VAR_G1" and c["neon"] == "VAR_G2" and c["hydrogen"] == "VAR_G3"
     assert c["opus"] == "VAR_P1" and c["sonnet"] == "VAR_P2"
-    assert c["argon"] == c["flash"] == c["gpt"] == c["depObj"] == "VAR_SUNSET"
-    assert "VAR_S3_BAD" not in c.values() and "VAR_S6_BAD" not in c.values()
-    assert "VAR_S3_BAD" not in out["chartCols"] and "VAR_S6_BAD" not in out["chartCols"]
+    assert c["argon"] == "VAR_S3_ARGON" and c["flash"] == "VAR_S6_FLASH" and c["gpt"] == "VAR_API"
+    assert c["depObj"] == "VAR_SUNSET" and c["depLegacy"] == "VAR_SUNSET"
+    assert "VAR_S3_ARGON" not in out["chartCols"] and "VAR_S6_FLASH" not in out["chartCols"]
     assert out["ovLight"] == {"bw": 1, "bc": "#FAFAFA", "ebw": 1, "ebc": "#FAFAFA"}
     assert out["ovDark"] == {"bw": 1, "bc": "#0F1624", "ebw": 1, "ebc": "#0F1624"}
 
@@ -440,7 +448,7 @@ V9.Analytics.renderWireSection(lqBundle);
 const wireClient0 = mkEl("v9WireClientHost").innerHTML, drawerHidden0 = wireDrawer.hidden, drawerOpen0 = wireDrawer.open, drawerAttr0 = wireDrawer.getAttribute("hidden");
 mkEl("v9WireClientHost").dispatchEvent({ type: "click", target: { id: "v9WireShowAllBtn" } });
 const wireClient0Expanded = mkEl("v9WireClientHost").innerHTML;
-V9.Analytics.renderWireSection({ wire_telemetry: { recent_calls: [{ tool: "ping", kb: 2.1, duration_ms: 8, under_20kb_budget: true }] } });
+V9.Analytics.renderWireSection({ wire_telemetry: { recent_calls: [{ tool: "polyglot_search", kb: 2.1, duration_ms: 8, under_20kb_budget: true }] } });
 const drawerHidden1 = wireDrawer.hidden;
 
 V9.ErrorsCard.render(lqBundle);

@@ -78,25 +78,19 @@
     clearWatcher(pendingMap, id);
     let chart = chartMap.get(id);
     if (chart && chart.getDom && chart.getDom() === host && !chart.isDisposed()) {
-      ensureChartSize(host, chart);
-      if (!resizeMap.has(id)) attachResizeWatcher(id, host, chart);
-      return chart;
+      ensureChartSize(host, chart); if (!resizeMap.has(id)) attachResizeWatcher(id, host, chart); return chart;
     }
-    disposeChartEntry(id);
-    chart = window.echarts.init(host, null, { renderer: "svg" });
-    chartMap.set(id, chart);
-    ensureChartSize(host, chart);
-    attachResizeWatcher(id, host, chart);
+    disposeChartEntry(id); chart = window.echarts.init(host, null, { renderer: "svg" });
+    chartMap.set(id, chart); ensureChartSize(host, chart); attachResizeWatcher(id, host, chart);
     return chart;
   }
 
   function readThemeTokens() {
-    const dark = isDarkTheme();
-    const surface = readCss("--bg-surface", readCss("--v9-surface", dark ? "#0F172A" : "#FFFFFF"));
+    const dark = isDarkTheme(), surface = readCss("--bg-surface", readCss("--v9-surface", dark ? "#0F172A" : "#FFFFFF"));
     return {
       text: readCss("--text-primary", dark ? "#F1F5F9" : "#0F172A"), sub: readCss("--text-secondary", dark ? "#CBD5E1" : "#334155"),
       muted: readCss("--text-muted", dark ? "#94A3B8" : "#475569"), grid: readCss("--border-hairline", dark ? "#1E293B" : "#E2E8F0"),
-      spine: readCss("--border-strong", dark ? "#334155" : "#CBD5E1"), surface, barSeam: readCss("--v9-bar-seam", surface),
+      spine: readCss("--border-strong", dark ? "#334155" : "#CBD5E1"), surface, seam: readCss("--v9-bar-seam", dark ? "#0F1624" : "#FFFFFF"), barSeam: readCss("--v9-bar-seam", surface),
       elev: readCss("--bg-elevated", dark ? "#1E293B" : "#F8FAFC"),
       danger: readCss("--v9-alert-brick", readCss("--status-danger", dark ? "#F87171" : "#B91C1C")),
       accent: readCss("--v9-accent-focus", readCss("--accent-primary", dark ? "#60A5FA" : "#2563EB")),
@@ -115,7 +109,7 @@
     return dt.toISOString().slice(0, 10);
   }
 
-  function trimLeadingTrailingZeroBins(dates, layersObj, keys) {
+  function trimLeadingTrailingZeroBins(dates, layersObj, keys, keepEmpty = false) {
     const kList = Array.isArray(keys) ? keys : [], n = Array.isArray(dates) ? dates.length : 0;
     let first = -1, last = -1;
     for (let i = 0; i < n; i += 1) {
@@ -124,16 +118,16 @@
       if (sum > 0) { if (first === -1) first = i; last = i; }
     }
     if (first === -1) {
-      const empty = {};
-      kList.forEach((k) => { empty[k] = []; });
-      return { dates: [], layers: empty };
+      const keep = Boolean(keepEmpty) && n > 0 && n <= 35, out = {};
+      kList.forEach((k) => { out[k] = keep ? (Array.isArray(layersObj?.[k]) ? layersObj[k].slice(0, n) : Array(n).fill(0)) : []; });
+      return { dates: keep ? dates.slice() : [], layers: out };
     }
     const sliced = {};
     kList.forEach((k) => { sliced[k] = Array.isArray(layersObj?.[k]) ? layersObj[k].slice(first, last + 1) : []; });
     return { dates: dates.slice(first, last + 1), layers: sliced };
   }
 
-  function binSeriesForDisplay(rawDates, layersObj, keys) {
+  function binSeriesForDisplay(rawDates, layersObj, keys, keepEmpty = false) {
     const dates = Array.isArray(rawDates) ? rawDates : [];
     if (!dates.length) return { dates: [], layers: layersObj || {}, binNote: "" };
     const daySet = new Set();
@@ -148,7 +142,7 @@
       if (bi === undefined) { bi = outDates.length; bucketIdx.set(bKey, bi); outDates.push(bKey); (keys || []).forEach((k) => outLayers[k].push(0)); }
       (keys || []).forEach((k) => { const arr = layersObj && layersObj[k]; if (Array.isArray(arr)) outLayers[k][bi] += Number(arr[idx] || 0); });
     });
-    const trimmed = trimLeadingTrailingZeroBins(outDates, outLayers, keys);
+    const trimmed = trimLeadingTrailingZeroBins(outDates, outLayers, keys, keepEmpty);
     return { dates: trimmed.dates, layers: trimmed.layers, binNote: useWeeks ? "weekly" : "daily" };
   }
 
@@ -169,13 +163,14 @@
   }
 
   function buildStackedSeriesList(keys, layersObj, labelsMap, colorsMap, soloKey, tokens) {
-    const activeKeys = soloKey ? keys.filter((k) => k === soloKey) : keys, _t = tokens || readThemeTokens();
+    const activeKeys = soloKey ? keys.filter((k) => k === soloKey) : keys;
+    const seam = (tokens && tokens.seam) || readThemeTokens().seam || readCss("--v9-bar-seam", "#FFFFFF");
     const fbCol = (i) => (typeof V9.getSeriesColor === "function" ? V9.getSeriesColor(i) : "#2563EB");
     const binCount = activeKeys.reduce((mx, k) => Math.max(mx, Array.isArray(layersObj?.[k]) ? layersObj[k].length : 0), 0);
     const borderRadius = binCount > 31 ? 0 : [1, 1, 0, 0];
     return activeKeys.map((k, idx) => ({
       name: labelsMap[k] || k, type: "bar", stack: "total", large: true, barMaxWidth: 28, emphasis: { focus: "series" },
-      itemStyle: { color: colorsMap[k] || fbCol(idx), borderWidth: 0, borderRadius },
+      itemStyle: { color: colorsMap[k] || fbCol(idx), borderColor: seam, borderWidth: 1, borderRadius },
       data: Array.isArray(layersObj[k]) ? layersObj[k] : [],
     }));
   }
@@ -282,7 +277,7 @@
     const st = (V9.state = V9.state || {}), useCost = metric === "cost", useTok = metric === "tokens", isLivePeriod = isLivePeriodBundle(b);
     const mSeries = b.model_series || {}, mKeys = mSeries.keys || [];
     const mRawLayers = useCost ? (mSeries.cost_layers || mSeries.token_layers || mSeries.layers || {}) : (useTok ? (mSeries.token_layers || mSeries.layers || {}) : (mSeries.layers || {}));
-    const mBinned = binSeriesForDisplay(mSeries.dates || [], mRawLayers, mKeys);
+    const mBinned = binSeriesForDisplay(mSeries.dates || [], mRawLayers, mKeys, Boolean(b?.project_scope));
     const modelRows = [b.model_usage_vs_target, b.model_balance, b.model_breakdown, b.project_scope?.model_breakdown].find((a) => Array.isArray(a) && a.length) || [];
     const mLabels = {}, mColors = {}, lblToKey = {}, mPools = {};
     mKeys.forEach((k) => {
@@ -315,10 +310,11 @@
   function buildPrimaryDailyOptions(b, metric, t, fullW) {
     const st = (V9.state = V9.state || {}), useCost = metric === "cost", useTok = metric === "tokens", unit = useCost ? "USD" : (useTok ? "tokens" : "steps");
     const mDates = (b.model_series && b.model_series.dates) || [], optModel = buildModelChartOption(b, metric, t, fullW, unit);
-    const sSeries = b.subagent_series || {}, sKeys = sSeries.keys || [], sColors = {};
+    const sSeries = b.subagent_series || {}, sKeys = sSeries.keys || [], sColors = {}, subMeta = {};
+    (b.subagent_list || b.project_scope?.subagent_list || []).forEach((item) => { if (item && item.role) subMeta[item.role] = item; });
     const sRawLayers = useCost ? (sSeries.cost_layers || sSeries.token_layers || sSeries.layers || {}) : (useTok ? (sSeries.token_layers || sSeries.layers || {}) : (sSeries.layers || {}));
-    const sBinned = binSeriesForDisplay(sSeries.dates || mDates, sRawLayers, sKeys);
-    sKeys.forEach((k, idx) => { sColors[k] = typeof V9.getSeriesColor === "function" ? V9.getSeriesColor(idx) : "#2563EB"; });
+    const sBinned = binSeriesForDisplay(sSeries.dates || mDates, sRawLayers, sKeys, Boolean(b?.project_scope));
+    sKeys.forEach((k, idx) => { sColors[k] = typeof V9.getRolePoolColor === "function" ? V9.getRolePoolColor(subMeta[k] || k) : (V9.getSeriesColor ? V9.getSeriesColor(idx) : "#2563EB"); });
     if (st.soloSubagent && !sKeys.includes(st.soloSubagent)) st.soloSubagent = "";
     const optSub = makeStackedBarOption(sBinned.dates, buildStackedSeriesList(sKeys, sBinned.layers, {}, sColors, st.soloSubagent, t), unit, t, fullW);
     optSub.yUnit = `subagent_${unit}`;

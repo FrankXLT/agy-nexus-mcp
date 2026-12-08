@@ -359,7 +359,7 @@ console.log(JSON.stringify({
     assert res["projSteps"] == 800 and res["projTokens"] == 80000 and res["projCost"] == 4.0
     assert res["apiMod"]["clockMode"] == "synced_google" and res["apiMod"]["activePts"][-1][0] == 42.5
     assert len(res["apiMod"]["avgPts"]) >= 2 and len(res["apiMod"]["projPts"]) >= 2
-    assert "v9-pacer-track" not in res["cardHtml"] and "4w API:" not in res["cardHtml"]
+    assert "v9-pacer-track" in res["cardHtml"] and "v9-pacer-track-fill" in res["cardHtml"] and "4w API:" not in res["cardHtml"]
     assert re.search(r"\$5 of \$5 · (?:2h \d+m|1h 5\dm)", res["cardHtml"])
     assert res["demoMonthPace"] > res["demoYearPace"] and res["demoApiMonth"] > res["demoApiYear"]
     assert res["sbProj"] == {"isStandby": True, "curRem": 100, "resetTime": None}

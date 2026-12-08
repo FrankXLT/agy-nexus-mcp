@@ -46,18 +46,12 @@ def _client_accepts_gzip(req_headers: list[tuple[bytes, bytes]]) -> bool:
     for item in ",".join(ae_parts).split(","):
         toks = [p.strip().lower() for p in item.split(";") if p.strip()]
         if not toks or toks[0] != "gzip": continue
-        q_val = 1.0
-        for param in toks[1:]:
-            if param.startswith("q="):
-                try: q_val = float(param[2:].strip())
-                except ValueError: q_val = 0.0
+        q_val = next((_safe_float(p[2:].strip(), 0.0) for p in toks[1:] if p.startswith("q=")), 1.0)
         return q_val > 0.0
     return False
 
 
-def maybe_compress_body(
-    body_b: bytes, content_type: bytes | str, req_headers: list[tuple[bytes, bytes]],
-) -> tuple[bytes, list[tuple[bytes, bytes]]]:
+def maybe_compress_body(body_b: bytes, content_type: bytes | str, req_headers: list[tuple[bytes, bytes]]) -> tuple[bytes, list[tuple[bytes, bytes]]]:
     """Gzip-compress compressible responses >512B when accepted and smaller; always add Vary for compressible types."""
     if not _is_compressible_type(content_type): return body_b, []
     extra: list[tuple[bytes, bytes]] = [(b"vary", b"Accept-Encoding")]
@@ -161,14 +155,13 @@ def _build_active_model_meta(data_dir: Path | None, warm_bundle: dict[str, Any] 
     vendor = "Anthropic" if (mk.startswith("claude_") or "claude" in mk) else ("OpenAI" if (mk.startswith("gpt_") or "gpt" in mk or "openai" in ph_id.lower()) else "Google")
     effort = next((t for t, ph in (spec.get("tier_placeholders") or {}).items() if str(ph) == ph_id), "")
     if not effort:
-        tl = str(info.get("tier_label") or "")
-        effort = tl.rsplit("(", 1)[-1].rstrip(")").strip() if "(" in tl and tl.endswith(")") else "Medium"
+        tl = str(info.get("tier_label") or ""); effort = tl.rsplit("(", 1)[-1].rstrip(")").strip() if "(" in tl and tl.endswith(")") else "Medium"
     sunset_spec = MODEL_SUNSET_SCHEDULE.get(mk)
     reps = (sunset_spec or {}).get("replacements") or []
     return {"model_key": mk, "label": str(info.get("label") or spec.get("label") or mk), "vendor_family": vendor, "tier_rank": _TIER_RANKS.get(mk, "Everyday"), "effort": effort, "sunset": sunset_spec is not None, "sunset_on": sunset_spec.get("sunset_date") if sunset_spec else None, "recommended_replacement": ", ".join(str((specs.get(r) or {}).get("label") or r) for r in reps) if reps else None}
 
 
-def _extract_quota_summary(quota_src: dict[str, Any]) -> dict[str, Any]:
+def _extract_quota_summary(quota_src: dict[str, Any], *, api_budget: dict[str, Any] | None = None, bg_dir: Path | None = None) -> dict[str, Any]:
     pools = quota_src.get("pools") if isinstance(quota_src.get("pools"), dict) else {}
     bd_series = ((quota_src.get("burndown") or {}).get("series") or {}) if isinstance(quota_src.get("burndown"), dict) else {}
 
@@ -186,9 +179,26 @@ def _extract_quota_summary(quota_src: dict[str, Any]) -> dict[str, Any]:
         try: return float(b5["remaining_pct"]) >= 99.9 and not has_reset
         except (TypeError, ValueError): return False
 
+    def _api_rem(w: Any) -> float | None:
+        if not isinstance(w, dict): return None
+        for k, used in (("headroom_pct", False), ("remaining_pct", False), ("pct_used", True), ("used_pct", True)):
+            if math.isfinite(val := _safe_float(w.get(k), math.nan)): return round(max(0.0, min(100.0, 100.0 - val if used else val)), 1)
+        if (lim := _safe_float(w.get("limit_usd"), 0.0)) <= 0.0: return None
+        rem_u = next((v for k in ("headroom_usd", "remaining_usd") if math.isfinite(v := _safe_float(w.get(k), math.nan))), math.nan)
+        if math.isfinite(rem_u): return round(max(0.0, min(100.0, (max(0.0, rem_u) / lim) * 100.0)), 1)
+        return round(max(0.0, min(100.0, (max(0.0, lim - max(0.0, sp)) / lim) * 100.0)), 1) if math.isfinite(sp := _safe_float(w.get("spent_usd"), math.nan)) else None
+
+    eff_b = api_budget if isinstance(api_budget, dict) else (quota_src.get("gemini_api_budget") if isinstance(quota_src.get("gemini_api_budget"), dict) else None)
+    if eff_b is None:
+        from agy_nexus.stats_budget_views import safe_gemini_api_budget; eff_b = safe_gemini_api_budget(quota_info=quota_src, bg_dir=bg_dir)
+    is_cfg = isinstance(eff_b, dict) and bool(eff_b.get("configured")) and str(eff_b.get("state") or "").strip().upper() not in ("NOT CONFIGURED", "UNCONFIGURED")
+    b_wins = (eff_b.get("windows") if isinstance(eff_b.get("windows"), dict) else {}) if is_cfg else {}
+    api_5h, api_7d = _api_rem(b_wins.get("5h")), _api_rem(b_wins.get("7d"))
+    api_vals = [v for v in (api_5h, api_7d) if v is not None]
     return {
         "google_5h_rem": _rem("google", "bucket_5h"), "google_7d_rem": _rem("google", "bucket_weekly"),
         "partner_5h_rem": _rem("claude", "bucket_5h"), "partner_7d_rem": _rem("claude", "bucket_weekly"),
+        "api_5h_rem": api_5h, "api_7d_rem": api_7d, "api_rem_pct": round(min(api_vals), 1) if api_vals else None,
         "standby_google": _standby("google"), "standby_claude": _standby("claude"),
         "active_tier_profile": str(quota_src.get("active_tier_profile") or quota_src.get("profile") or quota_src.get("active_profile") or "ultra-20x"),
         "total_429_count": sum(max(0, int((pools.get(k) or {}).get("total_429_count") or 0)) for k in ("google", "claude")),
@@ -265,8 +275,7 @@ def _read_ram_ledger_caches(bg_dir: Path | None, data_dir: Path | None = None) -
         with fleet_index._FLEET_LOCK: ledgers = list(fleet_index._FLEET_LEDGERS.items())
         cand = next((ldg for k, ldg in ledgers if k[4] == bg_res and (data_res is None or k[0] == data_res) and (ldg.conv_cache_seeded or ldg.ledger_seeded)), None) or next((ldg for k, ldg in ledgers if k[4] == bg_res and (ldg.conv_cache_seeded or ldg.ledger_seeded)), None)
         if cand is None: return None, None, None
-        with cand.lock:
-            return (dict(cand.conv_cache) if cand.conv_cache_seeded else None, dict(cand.cost_ledger.get("conversations") or {}) if cand.ledger_seeded else None, dict(cand.error_events_cache.get("conversations") or {}) if cand.error_seeded else None)
+        with cand.lock: return (dict(cand.conv_cache) if cand.conv_cache_seeded else None, dict(cand.cost_ledger.get("conversations") or {}) if cand.ledger_seeded else None, dict(cand.error_events_cache.get("conversations") or {}) if cand.error_seeded else None)
     except Exception: return None, None, None
 
 
@@ -298,8 +307,7 @@ def _read_nonblocking_quota_snapshot(bg_dir: Path | None) -> dict[str, Any]:
 
 
 def _read_fast_kpis_and_errors(bg_dir: Path | None, warm_bundle: dict[str, Any] | None, quota_src: dict[str, Any] | None = None, data_dir: Path | None = None) -> tuple[dict[str, Any], dict[str, int]]:
-    q_eff = quota_src if isinstance(quota_src, dict) else ((warm_bundle.get("quota_and_pools") or {}) if isinstance(warm_bundle, dict) else _read_nonblocking_quota_snapshot(bg_dir))
-    q_dict = q_eff if isinstance(q_eff, dict) else {}
+    q_dict = q_eff if isinstance(q_eff := (quota_src if isinstance(quota_src, dict) else ((warm_bundle.get("quota_and_pools") or {}) if isinstance(warm_bundle, dict) else _read_nonblocking_quota_snapshot(bg_dir))), dict) else {}
     if isinstance(warm_bundle, dict):
         k, es = warm_bundle.get("kpis") or warm_bundle.get("summary") or {}, warm_bundle.get("error_summary") or {}
         drop_cnt = next((int(c.get("count") or 0) for c in (es.get("by_category") or []) if isinstance(c, dict) and c.get("key") == "timeout_stream_drop"), 0)
@@ -360,12 +368,12 @@ def build_boot_summary_payload(data_dir: Path | None = None, bg_dir: Path | None
     eff_data, eff_bg = (Path(data_dir) if data_dir is not None else AGY_DATA_DIR), (Path(bg_dir) if bg_dir is not None else AGY_BG_DIR)
     if warm_bundle is None:
         try:
-            from agy_nexus import stats_swr
-            warm_bundle = stats_swr.get_cached_default_bundle(data_dir=eff_data, bg_dir=eff_bg)
+            from agy_nexus import stats_swr; warm_bundle = stats_swr.get_cached_default_bundle(data_dir=eff_data, bg_dir=eff_bg)
         except Exception: warm_bundle = None
     quota_src = (warm_bundle.get("quota_and_pools") or {}) if isinstance(warm_bundle, dict) else _read_nonblocking_quota_snapshot(eff_bg)
     kpis_summary, err_summary = _read_fast_kpis_and_errors(eff_bg, warm_bundle, quota_src=quota_src if isinstance(quota_src, dict) else {}, data_dir=eff_data)
-    quota_summary = _extract_quota_summary(quota_src if isinstance(quota_src, dict) else {})
+    warm_budget = warm_bundle.get("gemini_api_budget") if isinstance(warm_bundle, dict) and isinstance(warm_bundle.get("gemini_api_budget"), dict) else None
+    quota_summary = _extract_quota_summary(quota_src if isinstance(quota_src, dict) else {}, api_budget=warm_budget, bg_dir=eff_bg)
     active_model, version_info = _build_active_model_meta(eff_data, warm_bundle), _read_local_release_info(eff_bg, warm_bundle)
     g5, p5, g7, p7 = quota_summary["google_5h_rem"], quota_summary["partner_5h_rem"], quota_summary["google_7d_rem"], quota_summary["partner_7d_rem"]
     rems = [v for v in (g5, p5, g7, p7) if v is not None]
@@ -379,11 +387,9 @@ def build_boot_summary_payload(data_dir: Path | None = None, bg_dir: Path | None
     ]
     payload: dict[str, Any] = {"ok": True, "payload_version": 1, "generated_at": datetime.now(DISPLAY_TZ).isoformat(), "top_tiles": top_tiles, "kpis_summary": kpis_summary, "active_model": active_model, "update_available": bool(version_info["update_available"]), "version_info": version_info, "quota_summary": quota_summary, "error_summary": err_summary}
     if len(json.dumps(payload, separators=(",", ":")).encode("utf-8")) >= _MAX_BOOT_JSON_BYTES:
-        trimmed_notes, was_trimmed = _trim_markdown_lines(str(version_info.get("release_notes") or ""), 480)
-        version_info["release_notes"], version_info["notes_truncated"], version_info["contributors"] = trimmed_notes, was_trimmed, (version_info.get("contributors") or [])[:1]
+        version_info["release_notes"], version_info["notes_truncated"] = _trim_markdown_lines(str(version_info.get("release_notes") or ""), 480); version_info["contributors"] = (version_info.get("contributors") or [])[:1]
     if len(json.dumps(payload, separators=(",", ":")).encode("utf-8")) >= _MAX_BOOT_JSON_BYTES:
-        version_info["notes_truncated"] = bool(version_info.get("release_notes")) or bool(version_info.get("notes_truncated"))
-        version_info["release_notes"], version_info["contributors"] = "", []
+        version_info["notes_truncated"] = bool(version_info.get("release_notes")) or bool(version_info.get("notes_truncated")); version_info["release_notes"], version_info["contributors"] = "", []
     return payload
 
 
@@ -398,8 +404,7 @@ async def get_coalesced_boot_summary(data_dir: Path | None = None, bg_dir: Path 
     with _BOOT_CACHE_LOCK:
         if (entry := _BOOT_MICRO_CACHE.get(key)) is not None and (time.monotonic() - entry[0]) < _BOOT_MICRO_CACHE_TTL: return entry[1]
         loop_map = _BOOT_LOOP_FUTURES.setdefault(loop, {})
-        fut = loop_map.get(key)
-        is_owner = fut is None or fut.done()
+        is_owner = (fut := loop_map.get(key)) is None or fut.done()
         if is_owner: fut = loop.create_future(); loop_map[key] = fut
     if not is_owner: return await asyncio.shield(fut)
     try:
@@ -408,9 +413,7 @@ async def get_coalesced_boot_summary(data_dir: Path | None = None, bg_dir: Path 
         if not fut.done(): fut.set_result(res)
         return res
     except BaseException as exc:
-        if not fut.done():
-            if isinstance(exc, asyncio.CancelledError): fut.cancel()
-            else: fut.set_exception(exc); fut.exception()
+        if not fut.done(): fut.cancel() if isinstance(exc, asyncio.CancelledError) else (fut.set_exception(exc), fut.exception())
         raise
     finally:
         with _BOOT_CACHE_LOCK:
@@ -462,10 +465,7 @@ async def handle_release_metadata_request(req_headers: list[tuple[bytes, bytes]]
     return True
 
 
-def build_error_drops_payload(
-    query_params: dict[str, str] | None = None, *, bg_dir: Path | None = None,
-    brain_dir: Path | None = None, db_file: Path | None = None, warm_bundle: dict[str, Any] | None = None,
-) -> dict[str, Any]:
+def build_error_drops_payload(query_params: dict[str, str] | None = None, *, bg_dir: Path | None = None, brain_dir: Path | None = None, db_file: Path | None = None, warm_bundle: dict[str, Any] | None = None) -> dict[str, Any]:
     """Assemble four-hop stream_drops forensics and canceled_interrupted payload for /web/api/errors/drops."""
     from agy_nexus.config import AGY_BG_DIR, AGY_BRAIN_DIR, AGY_DB_FILE
     from agy_nexus.stats import _resolve_window_bounds

@@ -88,7 +88,7 @@ def resolve_session_project_identity(
     meta = db_convs.get(cid, {})
     is_sub = bool(meta.get("is_subagent"))
     root_cid = resolve_root_conversation(cid, db_convs) if is_sub else cid
-    live_s = live_sess_map.get(root_cid) or live_sess_map.get(cid) or {}
+    live_s = live_sess_map.get(root_cid) or (live_sess_map.get(str(meta.get("parent_id") or "")) if is_sub else None) or live_sess_map.get(cid) or {}
     if live_s.get("project_id"):
         return (root_cid, str(live_s["project_id"]), str(live_s.get("project_name") or "Workspace"), str(live_s.get("workspace_path") or meta.get("workspace") or ""))
     root_meta = db_convs.get(root_cid, meta)
@@ -195,20 +195,14 @@ def build_fleet_project_index(
 def resolve_target_project_id(raw_pid: str, proj_meta: dict[str, dict[str, Any]], projects_map: dict[str, dict[str, Any]]) -> str:
     """Resolve user-supplied project_id cleanly against known project IDs, slugs, or workspace paths."""
     q = (raw_pid or "").strip()
-    if not q:
-        return ""
-    if q in proj_meta:
-        return q
+    if not q or q in proj_meta: return q
     q_low = q.lower()
     for pid, meta in proj_meta.items():
-        if pid.lower() == q_low or str(meta.get("project_name") or "").lower() == q_low:
-            return pid
+        if pid.lower() == q_low or str(meta.get("project_name") or "").lower() == q_low: return pid
         wp = str(meta.get("workspace_path") or "").rstrip("/")
-        if wp and (wp.lower() == q_low or normalize_workspace_name(wp).lower() == q_low or f"ws:{normalize_workspace_name(wp).lower()}" == q_low):
-            return pid
+        if wp and (wp.lower() == q_low or normalize_workspace_name(wp).lower() == q_low or f"ws:{normalize_workspace_name(wp).lower()}" == q_low): return pid
     for pid, pinfo in projects_map.items():
-        if pid.lower() == q_low or str(pinfo.get("name") or "").lower() == q_low:
-            return pid
+        if pid.lower() == q_low or str(pinfo.get("name") or "").lower() == q_low: return pid
     return q
 
 
@@ -254,23 +248,18 @@ def _walk_workspace_code_health(resolved: Path) -> dict[str, Any]:
     stack: list[Path] = [resolved]
     while stack and len(modules) < 300:
         cur = stack.pop()
-        try:
-            entries = sorted(cur.iterdir(), key=lambda p: p.name)
-        except OSError:
-            continue
+        try: entries = sorted(cur.iterdir(), key=lambda p: p.name)
+        except OSError: continue
         for entry in entries:
             if entry.is_symlink(): continue
             if entry.is_dir():
-                if entry.name not in SKIP_CODE_DIRS and not entry.name.startswith("."):
-                    stack.append(entry)
+                if entry.name not in SKIP_CODE_DIRS and not entry.name.startswith("."): stack.append(entry)
                 continue
             if entry.suffix.lower() not in CODE_EXTS or is_sensitive_filename(entry.name): continue
             try:
-                if entry.stat().st_size > 1_000_000:
-                    continue
+                if entry.stat().st_size > 1_000_000: continue
                 lcnt = len(entry.read_text(encoding="utf-8", errors="replace").splitlines())
-            except OSError:
-                continue
+            except OSError: continue
             status = "compliant" if lcnt <= 500 else ("warning" if lcnt <= 650 else "violation")
             compliant += int(status == "compliant"); warning += int(status == "warning"); violations += int(status == "violation")
             total_lines += lcnt
@@ -280,62 +269,44 @@ def _walk_workspace_code_health(resolved: Path) -> dict[str, Any]:
     return {
         "available": True, "workspace_path": str(resolved), "target_lines": 500, "ceiling_lines": 650,
         "total_modules": len(modules), "compliant_500": compliant, "warning_501_650": warning,
-        "violations_over_650": violations, "ceiling_pass": violations == 0, "total_lines": total_lines,
-        "modules": modules[:15],
+        "violations_over_650": violations, "ceiling_pass": violations == 0, "total_lines": total_lines, "modules": modules[:15],
     }
 
 
 def _schedule_project_health_refresh(workspace_path: str, cache_key: str) -> None:
     """Spawn a daemon thread to refresh an expired cached workspace code_health entry."""
     with _PROJECT_HEALTH_CACHE_LOCK:
-        if cache_key in _PROJECT_HEALTH_REFRESHING:
-            return
+        if cache_key in _PROJECT_HEALTH_REFRESHING: return
         _PROJECT_HEALTH_REFRESHING.add(cache_key)
-
     def _worker() -> None:
-        try:
-            scan_project_code_health(workspace_path, force_refresh=True)
-        except Exception:
-            pass
+        try: scan_project_code_health(workspace_path, force_refresh=True)
+        except Exception: pass
         finally:
-            with _PROJECT_HEALTH_CACHE_LOCK:
-                _PROJECT_HEALTH_REFRESHING.discard(cache_key)
-
-    try:
-        threading.Thread(target=_worker, daemon=True).start()
+            with _PROJECT_HEALTH_CACHE_LOCK: _PROJECT_HEALTH_REFRESHING.discard(cache_key)
+    try: threading.Thread(target=_worker, daemon=True).start()
     except Exception:
-        with _PROJECT_HEALTH_CACHE_LOCK:
-            _PROJECT_HEALTH_REFRESHING.discard(cache_key)
+        with _PROJECT_HEALTH_CACHE_LOCK: _PROJECT_HEALTH_REFRESHING.discard(cache_key)
 
 
 def scan_project_code_health(workspace_path: str, *, force_refresh: bool = False, allow_stale: bool = False) -> dict[str, Any]:
     """Inspect <=500L / 650L modular line budget for a workspace_path with 300s RAM cache."""
     wp = (workspace_path or "").strip()
-    if not wp:
-        return {"available": False, "workspace_path": "", "reason": "No workspace path linked"}
+    if not wp: return {"available": False, "workspace_path": "", "reason": "No workspace path linked"}
     root = Path(wp).expanduser()
     if not root.is_dir():
-        try:
-            _evict_project_health_cache(str(root.resolve()))
-        except Exception:
-            pass
+        try: _evict_project_health_cache(str(root.resolve()))
+        except Exception: pass
         return {"available": False, "workspace_path": wp, "reason": "Workspace directory not present on local disk"}
-    try:
-        resolved = root.resolve()
-        cache_key = str(resolved)
-    except Exception:
-        return {"available": False, "workspace_path": wp, "reason": "Workspace path unreadable"}
+    try: resolved = root.resolve(); cache_key = str(resolved)
+    except Exception: return {"available": False, "workspace_path": wp, "reason": "Workspace path unreadable"}
 
-    now_mono = time.monotonic()
-    stale_payload: dict[str, Any] | None = None
+    now_mono, stale_payload = time.monotonic(), None
     with _PROJECT_HEALTH_CACHE_LOCK:
         gen_before = _PROJECT_HEALTH_CACHE_GEN
         if not force_refresh and (entry := _PROJECT_HEALTH_CACHE.get(cache_key)) is not None:
             cached_ts, cached_payload = entry
-            if (now_mono - cached_ts) < _PROJECT_HEALTH_CACHE_TTL:
-                return _copy_health_payload(cached_payload)
-            if allow_stale:
-                stale_payload = _copy_health_payload(cached_payload)
+            if (now_mono - cached_ts) < _PROJECT_HEALTH_CACHE_TTL: return _copy_health_payload(cached_payload)
+            if allow_stale: stale_payload = _copy_health_payload(cached_payload)
     if stale_payload is not None:
         _schedule_project_health_refresh(cache_key, cache_key)
         return stale_payload
@@ -344,21 +315,15 @@ def scan_project_code_health(workspace_path: str, *, force_refresh: bool = False
         repo_root = resolve_source_repo_root(__file__)
         if repo_root is not None and resolved == repo_root.resolve():
             import agy_nexus.code_health as _ch
-            cached_fn = getattr(_ch, "get_code_health_summary_cached", None)
-            hyg = None
+            cached_fn, hyg = getattr(_ch, "get_code_health_summary_cached", None), None
             if callable(cached_fn):
                 kw: dict[str, Any] = {}
                 try:
                     params = inspect.signature(cached_fn).parameters
-                    if "allow_stale" in params:
-                        kw["allow_stale"] = allow_stale
-                        if "max_stale_s" in params:
-                            kw["max_stale_s"] = 300.0
-                except Exception:
-                    pass
+                    if "allow_stale" in params: kw = {"allow_stale": allow_stale, **({"max_stale_s": 300.0} if "max_stale_s" in params else {})}
+                except Exception: pass
                 hyg = (cached_fn(**kw) or {}).get("modular_hygiene")
-            if not isinstance(hyg, dict):
-                hyg = _ch.get_modular_hygiene_summary()
+            if not isinstance(hyg, dict): hyg = _ch.get_modular_hygiene_summary()
             payload = {"available": True, "workspace_path": cache_key, **hyg, "modules": (hyg.get("modules") or [])[:15]}
         else:
             payload = _walk_workspace_code_health(resolved)
@@ -367,8 +332,7 @@ def scan_project_code_health(workspace_path: str, *, force_refresh: bool = False
         return {"available": False, "workspace_path": wp, "reason": "Workspace path unreadable"}
 
     with _PROJECT_HEALTH_CACHE_LOCK:
-        if _PROJECT_HEALTH_CACHE_GEN == gen_before:
-            _PROJECT_HEALTH_CACHE[cache_key] = (time.monotonic(), _copy_health_payload(payload))
+        if _PROJECT_HEALTH_CACHE_GEN == gen_before: _PROJECT_HEALTH_CACHE[cache_key] = (time.monotonic(), _copy_health_payload(payload))
     return payload
 
 
@@ -446,50 +410,86 @@ def build_project_scope_payload(
     ws_path = str(proj_meta.get("workspace_path") or (sessions[0].get("workspace_path") if sessions else "") or "")
     ws_list = list(dict.fromkeys([str(w) for w in (proj_meta.get("workspaces") or ()) if w] + ([ws_path] if ws_path else [])))
     act_cnt, tot_cnt, run_cnt = sum(1 for s in sessions if int(s.get("window_steps") or 0) > 0), len(sessions), len(running_s)
-    cockpit = enrich_cockpit_project_entry(
-        {**proj_meta, "project_id": target_pid, "workspace_path": ws_path, "workspaces": ws_list, "sessions": sessions},
-        ws_paths=ws_list, bg_dir=bg_dir, brain_dir=brain_dir, relay_signals=relay_signals, demo_mode=demo_mode,
-    )
-    compact_sessions = [
-        {
-            "conversation_id": cid, "short_id": cid[:8], "title": str(s.get("title") or cid[:8]),
-            "step_count": int(s.get("step_count") or 0), "status": str(s.get("status") or "IDLE"), "is_running": bool(s.get("is_running")),
-            "relative_age": str(s.get("relative_age") or "") or (format_relative_age(str(s.get("last_updated") or ""), float(s.get("last_updated_ts") or 0.0)) if float(s.get("last_updated_ts") or 0.0) > 0 else ""),
-        }
-        for s in sessions[:25] if (cid := str(s.get("conversation_id") or ""))
-    ]
+    cockpit = enrich_cockpit_project_entry({**proj_meta, "project_id": target_pid, "workspace_path": ws_path, "workspaces": ws_list, "sessions": sessions}, ws_paths=ws_list, bg_dir=bg_dir, brain_dir=brain_dir, relay_signals=relay_signals, demo_mode=demo_mode)
+    compact_sessions = [{
+        "conversation_id": cid, "short_id": cid[:8], "title": str(s.get("title") or cid[:8]), "step_count": int(s.get("step_count") or 0),
+        "status": str(s.get("status") or "IDLE"), "is_running": bool(s.get("is_running")),
+        "relative_age": str(s.get("relative_age") or "") or (format_relative_age(str(s.get("last_updated") or ""), float(s.get("last_updated_ts") or 0.0)) if float(s.get("last_updated_ts") or 0.0) > 0 else ""),
+    } for s in sessions[:25] if (cid := str(s.get("conversation_id") or ""))]
     return {
         "project_id": target_pid, "project_name": str(proj_meta.get("project_name") or target_pid), "slug": cockpit["slug"], "workspace_path": ws_path,
         "color_slot": (fleet_idx.get("color_slots") or {}).get(target_pid, 0), "fleet_window_steps": fleet_steps,
         "share_of_workstation_pct": round((win_steps / max(1, fleet_steps)) * 100.0, 1) if fleet_steps > 0 else 0.0,
         "total_sessions": tot_cnt, "active_sessions_count": act_cnt, "running_count": run_cnt, "idle_count": max(0, tot_cnt - run_cnt),
-        "avg_tokens_per_session": round(win_tokens / max(1, act_cnt or tot_cnt)),
-        "window_cost_micros": int(win_cost_micros), "window_cost_usd": round(int(win_cost_micros) / 1_000_000.0, 2),
+        "avg_tokens_per_session": round(win_tokens / max(1, act_cnt or tot_cnt)), "window_cost_micros": int(win_cost_micros), "window_cost_usd": round(int(win_cost_micros) / 1_000_000.0, 2),
         "staged_count": int(proj_meta.get("staged_count") or 0), "in_work_handoff_count": int(proj_meta.get("in_work_handoff_count") or 0),
-        "completed_count": int(proj_meta.get("completed_count") or 0), "staged_handoffs": list(proj_meta.get("staged_handoffs") or [])[:10],
-        "active_days": active_days, "repo_provider": cockpit["repo_provider"], "repo_label": cockpit["repo_label"],
-        "repo_url": cockpit["repo_url"], "active_staged_handoffs": cockpit["active_staged_handoffs"],
-        "unread_relays": cockpit["unread_relays"], "capture_count": cockpit["capture_count"],
+        "completed_count": int(proj_meta.get("completed_count") or 0), "staged_handoffs": list(proj_meta.get("staged_handoffs") or [])[:10], "active_days": active_days,
+        "repo_provider": cockpit["repo_provider"], "repo_label": cockpit["repo_label"], "repo_url": cockpit["repo_url"],
+        "active_staged_handoffs": cockpit["active_staged_handoffs"], "unread_relays": cockpit["unread_relays"], "capture_count": cockpit["capture_count"],
         "working_on_now": cockpit["working_on_now"], "sessions": compact_sessions,
-        "context_budget": {
-            "max_session_steps": max_steps, "rollover_seam_steps": ROLLOVER_SEAM_STEPS,
-            "budget_pct": round((max_steps / ROLLOVER_SEAM_STEPS) * 100.0, 1),
-            "top_session_id": str(top_sess.get("conversation_id") or "") if top_sess else "",
-            "top_session_title": str(top_sess.get("title") or "") if top_sess else "",
-            "running_count": run_cnt, "idle_count": max(0, tot_cnt - run_cnt),
-        },
+        "context_budget": {"max_session_steps": max_steps, "rollover_seam_steps": ROLLOVER_SEAM_STEPS, "budget_pct": round((max_steps / ROLLOVER_SEAM_STEPS) * 100.0, 1), "top_session_id": str(top_sess.get("conversation_id") or "") if top_sess else "", "top_session_title": str(top_sess.get("title") or "") if top_sess else "", "running_count": run_cnt, "idle_count": max(0, tot_cnt - run_cnt)},
         "code_health": scan_project_code_health(ws_path, allow_stale=allow_stale_health),
     }
 
 
 def compact_project_hierarchy_sessions(project_hierarchy: dict[str, Any]) -> None:
     """Strip per-session steps_series/tokens_series/cost_series arrays from Whole-Fleet project_hierarchy to reduce payload size."""
-    if not isinstance(project_hierarchy, dict):
-        return
+    if not isinstance(project_hierarchy, dict): return
     groups = [*(project_hierarchy.get("top_projects") or []), *(project_hierarchy.get("idle_projects") or [])]
     if isinstance(project_hierarchy.get("other_projects"), dict): groups.append(project_hierarchy["other_projects"])
-    for pg in groups:
-        if isinstance(pg, dict):
-            pg.pop("overflow_sessions_series", None)
-            for s in pg.get("sessions") or []:
-                if isinstance(s, dict): s.pop("steps_series", None); s.pop("tokens_series", None); s.pop("cost_series", None)
+    for pg in (g for g in groups if isinstance(g, dict)):
+        pg.pop("overflow_sessions_series", None)
+        for s in (x for x in (pg.get("sessions") or ()) if isinstance(x, dict)):
+            s.pop("steps_series", None); s.pop("tokens_series", None); s.pop("cost_series", None)
+
+
+def sync_project_pool_and_scope(
+    bundle: dict[str, Any], p_hier: dict[str, Any] | None, root_sess_stats: dict[str, dict[str, Any]] | None = None,
+    *, compute_fn: Any = None, model_rows: list[dict[str, Any]] | None = None,
+) -> None:
+    """Enrich project_hierarchy with 3-pool splits and mirror pool/workload views onto scoped project_scope."""
+    rss = root_sess_stats if isinstance(root_sess_stats, dict) else {}
+    top_list = [p for p in ((p_hier or {}).get("top_projects") or ()) if isinstance(p, dict)]
+    other = p_hier.get("other_projects") if isinstance(p_hier, dict) and isinstance(p_hier.get("other_projects"), dict) else None
+    proj_rows = [*top_list, *([other] if other is not None else ())]
+    if proj_rows and compute_fn is not None:
+        tmp_attached: list[dict[str, Any]] = []
+        def _sess_mcost(sess_iter: Any) -> dict[str, float]:
+            acc: dict[str, float] = {}
+            for s in sess_iter or ():
+                if not isinstance(s, dict): continue
+                rs = rss.get(str(s.get("conversation_id") or "")) or {}
+                if isinstance(mm := (s.get("model_cost_micros") or s.get("model_splits") or rs.get("model_cost_micros") or rs.get("model_splits")), dict):
+                    for mk, v in mm.items():
+                        rv = (v.get("cost_micros") or v.get("est_cost_usd") or v.get("tokens") or v.get("steps")) if isinstance(v, dict) else v
+                        if (amt := 0.0 if isinstance(rv, bool) else float(rv or 0.0)) > 0.0: acc[str(mk)] = acc.get(str(mk), 0.0) + amt
+            return acc
+        for p in top_list:
+            if "model_cost_micros" not in p and (mc := _sess_mcost(p.get("sessions"))): p["model_cost_micros"] = mc; tmp_attached.append(p)
+        if other is not None:
+            if "model_cost_micros" not in other and (mc := _sess_mcost(other.get("sessions"))): other["model_cost_micros"] = mc; tmp_attached.append(other)
+            for cp in (cp for cp in (other.get("projects") or ()) if isinstance(cp, dict) and "model_cost_micros" not in cp):
+                if (cpid := str(cp.get("project_id") or "")) and (mc := _sess_mcost(s for s in (other.get("sessions") or ()) if isinstance(s, dict) and str(s.get("project_id") or "") == cpid)):
+                    cp["model_cost_micros"] = mc; tmp_attached.append(cp)
+        for pr in [*proj_rows, *(list(other.get("projects") or ()) if other is not None else ())]:
+            if isinstance(pr, dict) and not str(pr.get("slug") or "").strip():
+                ws = [str(w) for w in (pr.get("workspaces") or ()) if w] or ([str(pr["workspace_path"])] if pr.get("workspace_path") else [])
+                w0 = ws[0].rstrip("/") if ws else ""
+                rs = (Path(w0).parent.name if "/worktrees/" in w0 else Path(w0).name) if w0 else str(pr.get("project_id") or pr.get("project_name") or "project").lower()
+                pr["slug"] = re.sub(r"[^a-zA-Z0-9_-]+", "-", rs).strip("-")[:64] or "project"
+        alloc_idx = (bundle.get("home_billing") or {}).get("fleet_alloc_index") if isinstance(bundle.get("home_billing"), dict) else None
+        by_api = {str(k): round(float(v.get("direct_api_usd") or 0.0) * 1_000_000) for k, v in alloc_idx.items() if isinstance(v, dict)} if isinstance(alloc_idx, dict) and alloc_idx else None
+        compute_fn(proj_rows, model_rows if model_rows is not None else (bundle.get("model_usage_vs_target") or []), by_proj_api_micros=by_api)
+        for p in tmp_attached: p.pop("model_cost_micros", None)
+    if isinstance(ps := bundle.get("project_scope"), dict):
+        if not isinstance(bundle.get("subagent_list"), list): bundle["subagent_list"] = []
+        ms = bundle.get("model_series") if isinstance(bundle.get("model_series"), dict) else {}
+        if not isinstance(bundle.get("subagent_series"), dict):
+            bundle["subagent_series"] = {"keys": [], "dates": list(ms.get("dates") or ()), "step_hours": ms.get("step_hours", 24), "layers": {}, "token_layers": {}, "cost_layers": {}, "resolution": str(ms.get("resolution") or "")}
+        pb = bundle.get("project_billing") if isinstance(bundle.get("project_billing"), dict) else {}
+        pb_match = next((p for p in top_list if p.get("project_id") == ps.get("project_id")), None) or {}
+        if isinstance(p_bd := pb.get("pool_breakdown") or pb_match.get("pool_breakdown"), dict):
+            ps["pool_breakdown"] = p_bd
+            for k in ("google_pct", "partner_pct", "api_pct"): ps[k] = p_bd.get(k, 0.0)
+        if isinstance(dcp := pb.get("daily_cost_by_pool") or bundle.get("daily_cost_by_pool"), dict): ps["daily_cost_by_pool"] = dcp
+        ps.update({"subagent_list": bundle["subagent_list"], "subagent_series": bundle["subagent_series"], "model_usage_vs_target": bundle.get("model_usage_vs_target") or [], "model_series": ms})

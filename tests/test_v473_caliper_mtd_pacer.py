@@ -93,7 +93,7 @@ const mkTbl = (bodyId, tblId) => {
   return { th, tb };
 };
 const mDom = mkTbl("v9ModelTableBody", "models"), sDom = mkTbl("v9SubagentTableBody", "subagents");
-const pWrap = mkEl("v9ProjTableWrap"), bdHost = mkEl("v9ProjModelBreakdownHost");
+const pWrap = mkEl("v9ProjTableWrap"), pTitle = mkEl("v9ProjPlotTitle");
 
 const bundle = {
   period: { timeframe: "month", horizon_mode: "to_date", label: "MTD" },
@@ -134,7 +134,7 @@ console.log(JSON.stringify({
   hdr50, hdr75, hdr100, barScaled, barSmallQuiet, barSmallJump, barLargeQuiet,
   mHead: mDom.th.innerHTML, mBody: mDom.tb.innerHTML,
   sHead: sDom.th.innerHTML, sBody: sDom.tb.innerHTML,
-  pHtml, bdHtml: bdHost.innerHTML,
+  pHtml, sessHtml: pWrap.innerHTML, sessTitle: pTitle.textContent,
 }));
 """
     out = _run_node(
@@ -159,7 +159,7 @@ console.log(JSON.stringify({
     assert "· 0–50%" in out["mHead"] and 'data-scale-max="50"' in out["mBody"] and 'data-scale-max="75"' not in out["mBody"]
     assert "· 0–75%" in out["sHead"] and 'data-scale-max="75"' in out["sBody"] and 'data-scale-max="50"' not in out["sBody"]
     assert "· 0–50%" in out["pHtml"] and 'data-scale-max="50"' in out["pHtml"] and 'data-col="cost"' in out["pHtml"]
-    assert "· 0–75%" in out["bdHtml"] and 'data-scale-max="75"' in out["bdHtml"]
+    assert "v9ProjModelBreakdownHost" not in out["sessHtml"] and "Project Sessions" in out["sessTitle"]
 
 
 def test_v473_mtd_error_summary_granularity() -> None:
@@ -217,9 +217,14 @@ console.log(JSON.stringify({ errHtml: card.innerHTML, whisker }));
     out = _run_node(tmp_path, "v473_mtd_plots.cjs", ["v9_state.js", "v9_errors_card.js", "v9_billing.js"], body)
     widths = [float(w) for w in re.findall(r'<rect[^>]*\bwidth="([0-9.]+)"', out["errHtml"])]
     assert widths and all(w <= 20.0 for w in widths)
-    texts = re.findall(r"<text[^>]*>([^<]+)</text>", out["errHtml"])
-    assert len(texts) == 2 and texts[0] != texts[1] and texts == ["00:00", "23:00"]
-    assert "12-01</text>" not in out["errHtml"]
+    xlabels = re.findall(r'<span class="v9-err-plot-xlabel[^"]*">([^<]+)</span>', out["errHtml"])
+    assert len(xlabels) == 3 and len(set(xlabels)) == 3 and xlabels == ["00:00", "12:00", "23:00"]
+    assert all("12-01" not in lbl for lbl in xlabels)
+    yticks = re.findall(r'<span class="v9-err-plot-ytick[^"]*">([^<]+)</span>', out["errHtml"])
+    assert yticks == ["3", "1.5", "0"]
+    grid_lines = re.findall(r'<line class="v9-err-plot-grid"[^>]*stroke-dasharray="3 3"[^>]*/>', out["errHtml"])
+    assert len(grid_lines) == 4
+    assert 'class="v9-err-plot-bar"' in out["errHtml"] and 'stroke-width="1"' in out["errHtml"]
 
     series = out["whisker"]["opt"]["series"]
     assert len(series) == 1

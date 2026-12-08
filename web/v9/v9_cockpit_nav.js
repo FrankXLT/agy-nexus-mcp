@@ -172,8 +172,7 @@
     const resRem = typeof V9.QuotaCards?.resolveRemainingPct === "function"
       ? V9.QuotaCards.resolveRemainingPct
       : ((b) => (b && b.remaining_pct != null ? Number(b.remaining_pct) : (b && b.used_pct != null ? 100 - Number(b.used_pct) : 100)));
-    const pools = bundle?.quota_and_pools?.pools || null;
-    const qs = bootDoc?.quota_summary || null;
+    const pools = bundle?.quota_and_pools?.pools || null, qs = bootDoc?.quota_summary || null;
     const pickPool = (poolObj, rem5, rem7) => {
       if (poolObj && typeof poolObj === "object") {
         const b5 = poolObj.bucket_5h, bw = poolObj.bucket_weekly;
@@ -183,16 +182,33 @@
       }
       if (rem5 != null) return resRem({ remaining_pct: rem5 });
       if (rem7 != null) return resRem({ remaining_pct: rem7 });
-      if (poolObj && typeof poolObj === "object") return resRem(poolObj.bucket_5h || poolObj.bucket_weekly);
+      return (poolObj && typeof poolObj === "object") ? resRem(poolObj.bucket_5h || poolObj.bucket_weekly) : null;
+    };
+    const numOrNull = (v) => (v != null && v !== "" && typeof v !== "boolean" && Number.isFinite(Number(v)) ? Number(v) : null);
+    const clampPct = (v) => Math.max(0, Math.min(100, v));
+    const apiWinRem = (w) => {
+      if (!w || typeof w !== "object") return null;
+      const dir = numOrNull(w.headroom_pct) ?? numOrNull(w.remaining_pct), used = numOrNull(w.pct_used) ?? numOrNull(w.used_pct);
+      if (dir != null || used != null) return clampPct(dir != null ? dir : 100 - used);
+      const lim = numOrNull(w.limit_usd), remUsd = numOrNull(w.headroom_usd) ?? numOrNull(w.remaining_usd), spent = numOrNull(w.spent_usd);
+      if (lim != null && lim > 0 && (remUsd != null || spent != null)) {
+        return clampPct((Math.max(0, remUsd != null ? remUsd : lim - Math.max(0, spent)) / lim) * 100);
+      }
       return null;
     };
+    const apiBudget = bundle?.quota_and_pools?.gemini_api_budget || bundle?.gemini_api_budget || null;
+    const apiSt = String(apiBudget?.state || "").trim().toUpperCase();
+    const apiWins = (apiBudget && typeof apiBudget === "object" && apiBudget.configured !== false && apiSt !== "NOT CONFIGURED" && apiSt !== "UNCONFIGURED")
+      ? ["5h", "7d"].map((k) => apiWinRem(apiBudget.windows?.[k])).filter((v) => v != null) : [];
+    const qsApi = [qs?.api_rem_pct, qs?.api_5h_rem, qs?.api_7d_rem].map(numOrNull).filter((v) => v != null).map(clampPct);
     const gPct = pickPool(pools?.google, qs?.google_5h_rem, qs?.google_7d_rem);
     const pPct = pickPool(pools?.claude, qs?.partner_5h_rem, qs?.partner_7d_rem);
+    const apiPct = apiWins.length ? Math.min(...apiWins) : (qsApi.length ? Math.min(...qsApi) : null);
     const fmt = (v) => (v != null && Number.isFinite(Number(v)) ? `${Math.round(Number(v))}%` : "--");
-    const nums = [gPct, pPct].filter((v) => v != null && Number.isFinite(Number(v))).map(Number);
+    const nums = [gPct, pPct, apiPct].filter((v) => v != null && Number.isFinite(Number(v))).map(Number);
     const minPct = nums.length ? Math.min(...nums) : 100;
     const tone = minPct < 20 ? "fault" : (minPct < 25 ? "warn" : "");
-    return { text: `G ${fmt(gPct)} · P ${fmt(pPct)}`, tone };
+    return { text: `G ${fmt(gPct)} · P ${fmt(pPct)} · API ${fmt(apiPct)}`, tone };
   }
 
   function setRepoLinkContent(linkEl, labelText) {

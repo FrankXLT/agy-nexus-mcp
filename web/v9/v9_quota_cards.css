@@ -94,6 +94,22 @@
     box-shadow: 0 0 0 1px var(--bg-surface); pointer-events: none; z-index: 3;
   }
 
+  /* Three-Pool Split Bar (Top Projects & Scoped Summary Strips) */
+  .v9-proj-pool-wrap { display: inline-flex; align-items: center; gap: 0.4rem; inline-size: 100%; min-inline-size: 0; }
+  .v9-pool-split-bar {
+    display: inline-flex; align-items: stretch; vertical-align: top; gap: 1px; inline-size: 100%; block-size: 6px;
+    border-radius: var(--radius-pill, 999px); overflow: hidden; background: var(--v9-quota-track, var(--bg-elevated));
+  }
+  .v9-pool-split-bar:not(.v9-pool-cost-stack):not(.v9-caret-fill) { block-size: 6px; }
+  .v9-proj-pool-wrap > .v9-pool-split-bar { flex: 1 1 auto; min-inline-size: 36px; }
+  .v9-pool-split-bar.v9-pool-cost-stack { gap: 0; }
+  .v9-caret-fill.v9-pool-split-bar { block-size: 4px; background: transparent; }
+  .v9-pool-seg { display: block; block-size: 100%; min-inline-size: 0; box-sizing: border-box; }
+  .v9-pool-split-bar:not(.v9-pool-cost-stack) > .v9-pool-seg + .v9-pool-seg { border-inline-start: 0; }
+  .v9-pool-seg.is-gemini, .v9-pool-seg[data-pool="gemini"], .v9-pool-seg[data-pool="google"] { background: var(--v9-pool-gemini); }
+  .v9-pool-seg.is-partner, .v9-pool-seg[data-pool="partner"] { background: var(--v9-pool-partner); }
+  .v9-pool-seg.is-api, .v9-pool-seg[data-pool="api"] { background: var(--v9-pool-api, var(--v9-api-1, #D97706)); }
+
   /* Tile 4: Use in IDE & Data-Only Launch Card Popover */
   .v9-ide-card { position: relative; }
   .v9-ide-card > .v9-kpi-foot { margin-block-start: auto; }
@@ -204,29 +220,18 @@
   .v9-ide-pop-ftr .v9-btn-primary:not(:disabled) {
     background: var(--accent-primary); border-color: var(--accent-primary); color: #FFFFFF; font-weight: 700;
   }
-  [data-theme="dark"] .v9-ide-pop-ftr .v9-nav-btn.v9-btn-primary:not(:disabled),
-  [data-theme="dark"] .v9-ide-pop-ftr .v9-btn-primary:not(:disabled),
-  [data-theme="dark-paper"] .v9-ide-pop-ftr .v9-nav-btn.v9-btn-primary:not(:disabled),
-  [data-theme="dark-paper"] .v9-ide-pop-ftr .v9-btn-primary:not(:disabled) { color: #090D16; }
+  [data-theme="dark"] .v9-ide-pop-ftr .v9-nav-btn.v9-btn-primary:not(:disabled), [data-theme="dark"] .v9-ide-pop-ftr .v9-btn-primary:not(:disabled),
+  [data-theme="dark-paper"] .v9-ide-pop-ftr .v9-nav-btn.v9-btn-primary:not(:disabled), [data-theme="dark-paper"] .v9-ide-pop-ftr .v9-btn-primary:not(:disabled) { color: #090D16; }
   .v9-ide-pop-ftr .v9-nav-btn.v9-btn-primary:hover:not(:disabled),
-  .v9-ide-pop-ftr .v9-btn-primary:hover:not(:disabled) {
-    background: var(--accent-primary); border-color: var(--accent-primary); color: #FFFFFF; opacity: 0.92;
-  }
-  [data-theme="dark"] .v9-ide-pop-ftr .v9-nav-btn.v9-btn-primary:hover:not(:disabled),
-  [data-theme="dark"] .v9-ide-pop-ftr .v9-btn-primary:hover:not(:disabled),
-  [data-theme="dark-paper"] .v9-ide-pop-ftr .v9-nav-btn.v9-btn-primary:hover:not(:disabled),
-  [data-theme="dark-paper"] .v9-ide-pop-ftr .v9-btn-primary:hover:not(:disabled) { color: #090D16; }
-  [data-theme] .v9-ide-pop-ftr .v9-nav-btn.is-copied,
-  [data-theme] .v9-ide-pop-ftr .v9-nav-btn.v9-btn-primary.is-copied,
-  .v9-ide-pop-ftr .v9-nav-btn.is-copied,
-  .v9-ide-pop-ftr .v9-ghost-btn.is-copied,
-  [data-theme] .v9-ide-pop-ftr .v9-nav-btn.is-copied:hover:not(:disabled),
-  [data-theme] .v9-ide-pop-ftr .v9-nav-btn.v9-btn-primary.is-copied:hover:not(:disabled),
-  .v9-ide-pop-ftr .v9-nav-btn.is-copied:hover:not(:disabled),
-  .v9-ide-pop-ftr .v9-ghost-btn.is-copied:hover:not(:disabled) {
+  .v9-ide-pop-ftr .v9-btn-primary:hover:not(:disabled) { background: var(--accent-primary); border-color: var(--accent-primary); color: #FFFFFF; opacity: 0.92; }
+  [data-theme="dark"] .v9-ide-pop-ftr .v9-nav-btn.v9-btn-primary:hover:not(:disabled), [data-theme="dark"] .v9-ide-pop-ftr .v9-btn-primary:hover:not(:disabled),
+  [data-theme="dark-paper"] .v9-ide-pop-ftr .v9-nav-btn.v9-btn-primary:hover:not(:disabled), [data-theme="dark-paper"] .v9-ide-pop-ftr .v9-btn-primary:hover:not(:disabled) { color: #090D16; }
+  [data-theme] .v9-ide-pop-ftr .v9-nav-btn.is-copied, [data-theme] .v9-ide-pop-ftr .v9-nav-btn.v9-btn-primary.is-copied,
+  .v9-ide-pop-ftr .v9-nav-btn.is-copied, .v9-ide-pop-ftr .v9-ghost-btn.is-copied,
+  [data-theme] .v9-ide-pop-ftr .v9-nav-btn.is-copied:hover:not(:disabled), [data-theme] .v9-ide-pop-ftr .v9-nav-btn.v9-btn-primary.is-copied:hover:not(:disabled),
+  .v9-ide-pop-ftr .v9-nav-btn.is-copied:hover:not(:disabled), .v9-ide-pop-ftr .v9-ghost-btn.is-copied:hover:not(:disabled) {
     border-color: color-mix(in oklab, var(--status-ok, var(--accent-primary)) 55%, var(--border-strong));
-    background: var(--status-ok-bg, var(--bg-elevated));
-    color: var(--status-ok, var(--accent-primary)); opacity: 1;
+    background: var(--status-ok-bg, var(--bg-elevated)); color: var(--status-ok, var(--accent-primary)); opacity: 1;
   }
   @media (max-width: 640px) {
     dialog#v9LaunchCardDialog { inline-size: calc(100dvw - 24px); }
@@ -421,13 +426,9 @@
 
   /* Shared #v9BurndownCard Component Styling (4 Themes & 390/860/1440 Responsive) */
   :root #v9BurndownCard, [data-theme="white"] #v9BurndownCard, [data-theme="white"] .v9-bd-card,
-  [data-theme="paper"] #v9BurndownCard, [data-theme="paper"] .v9-bd-card {
-    --v9-bd-grid: var(--border-hairline); --v9-bd-axis: var(--text-muted);
-  }
+  [data-theme="paper"] #v9BurndownCard, [data-theme="paper"] .v9-bd-card { --v9-bd-grid: var(--border-hairline); --v9-bd-axis: var(--text-muted); }
   [data-theme="dark-paper"] #v9BurndownCard, [data-theme="dark-paper"] .v9-bd-card,
-  [data-theme="dark"] #v9BurndownCard, [data-theme="dark"] .v9-bd-card {
-    --v9-bd-grid: var(--border-subtle); --v9-bd-axis: var(--text-muted);
-  }
+  [data-theme="dark"] #v9BurndownCard, [data-theme="dark"] .v9-bd-card { --v9-bd-grid: var(--border-subtle); --v9-bd-axis: var(--text-muted); }
   #v9BurndownCard, .v9-bd-card {
     background: var(--bg-surface); border: 1px solid var(--border-subtle); border-radius: var(--radius-card);
     padding: var(--density-card-pad, 0.85rem); box-shadow: var(--v9-shadow-card);
@@ -485,5 +486,11 @@
     .v9-tether-track[data-window="wk"] .v9-tether-caret polygon { fill: Canvas; }
     .v9-qr-guide { background: CanvasText; opacity: 1; }
     .v9-bd-swatch { forced-color-adjust: none; border: 1px solid CanvasText; }
+    .v9-pool-split-bar, .v9-pool-seg { forced-color-adjust: none; }
+    .v9-pool-split-bar:not(.v9-caret-fill):not(.v9-pool-cost-stack) { background: Canvas; border: 1px solid CanvasText; }
+    .v9-caret-fill.v9-pool-split-bar { border-block: 0; background: transparent; }
+    .v9-pool-seg.is-gemini, .v9-pool-seg[data-pool="gemini"], .v9-pool-seg[data-pool="google"] { background: Highlight; }
+    .v9-pool-seg.is-partner, .v9-pool-seg[data-pool="partner"] { background: LinkText; }
+    .v9-pool-seg.is-api, .v9-pool-seg[data-pool="api"] { background: CanvasText; }
   }
 }

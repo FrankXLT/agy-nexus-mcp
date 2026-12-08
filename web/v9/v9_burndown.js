@@ -53,7 +53,7 @@
       cardBg: cssVar("--bg-card", cssVar("--bg-surface", dark ? "#0F1624" : "#FFFFFF")),
       surface: cssVar("--bg-surface", dark ? "#0F1624" : "#FFFFFF"), elev: cssVar("--bg-elevated", dark ? "#172135" : "#F8FAFC"),
       guide: cssVar("--text-muted", dark ? "#94A3B8" : "#64748B"), poolGemini: cssVar("--v9-pool-gemini", dark ? "#60A5FA" : "#1D4ED8"),
-      poolPartner: cssVar("--v9-pool-partner", dark ? "#FB923C" : "#C2410C"), poolApi: cssVar("--v9-pool-api", cssVar("--tint-emerald-fg", dark ? "#34D399" : "#047857")),
+      poolPartner: cssVar("--v9-pool-partner", dark ? "#FB923C" : "#C2410C"), poolApi: cssVar("--v9-pool-api", cssVar("--v9-api-1", dark ? "#FBBF24" : "#D97706")),
       sunsetMuted: cssVar("--v9-sunset-muted", cssVar("--text-muted", dark ? "#94A3B8" : "#64748B")), alertOchre: cssVar("--v9-alert-ochre", cssVar("--v9-quota-low", dark ? "#FBBF24" : "#B45309")),
       danger: cssVar("--status-danger", cssVar("--v9-alert-brick", dark ? "#F87171" : "#B91C1C")),
     };

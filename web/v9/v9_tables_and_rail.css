@@ -4,13 +4,22 @@
 @layer views {
   :root { --v9-topbar-h: 50px; }
 
-  /* Sortable Table Header Buttons & CSS-Driven SVG Indicators */
+  /* Sortable Table Header Buttons, Monospace Uppercase Headers & CSS-Driven SVG Indicators */
+  .v9-table th, table.v9-wire-table th {
+    font-family: var(--font-mono); font-size: 11px; font-weight: 700;
+    text-transform: uppercase; letter-spacing: 0.04em; color: var(--text-muted);
+  }
   .v9-table th:has(> .v9-th-sort) { padding: 0; }
   .v9-th-sort {
     display: inline-flex; align-items: center; gap: 0.24rem; inline-size: 100%; max-inline-size: 100%; min-inline-size: 0; min-block-size: 28px;
     padding: 0.28rem 0.45rem; border: 0; border-radius: var(--radius-xs); background: transparent;
-    color: inherit; font: inherit; text-transform: inherit; letter-spacing: inherit; white-space: nowrap;
+    color: inherit; font-family: var(--font-mono); font-size: 11px; font-weight: 700;
+    text-transform: uppercase; letter-spacing: 0.04em; line-height: 1.2; white-space: nowrap;
     overflow: hidden; text-overflow: ellipsis; box-sizing: border-box; cursor: pointer; text-align: start;
+  }
+  .v9-th-lbl {
+    font-family: var(--font-mono); font-size: 11px; font-weight: 700;
+    text-transform: uppercase; letter-spacing: 0.04em;
   }
   .v9-th-sort .v9-th-lbl { min-inline-size: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
   .v9-table th.num .v9-th-sort { justify-content: flex-end; text-align: end; }
@@ -26,8 +35,9 @@
   th[aria-sort="ascending"] .v9-sort-dn, th[aria-sort="descending"] .v9-sort-up { opacity: 0.14; }
   .v9-table th .v9-th-scale {
     flex: 0 1 auto; min-inline-size: 0; overflow: hidden; text-overflow: ellipsis;
-    font-size: 11px; font-weight: 500; color: var(--text-muted); font-family: var(--font-mono);
-    margin-inline-start: 0.14rem; white-space: nowrap;
+    font-size: 11px; font-weight: 500; font-variant-numeric: tabular-nums;
+    text-transform: uppercase; letter-spacing: 0.02em; color: var(--text-muted);
+    font-family: var(--font-mono); margin-inline-start: 0.14rem; white-space: nowrap;
   }
   th.v9-col-share-caliper .v9-th-sort,
   th:has(> [data-sort-key="share"]) .v9-th-sort,
@@ -60,7 +70,7 @@
   }
   .v9-spk[data-caliper="1"] .v9-spk-track { block-size: 18px; }
   .v9-spk-rail {
-    position: relative; inline-size: 100%; block-size: 6px; border-radius: var(--radius-pill);
+    position: relative; inline-size: 100%; block-size: 6px; box-sizing: border-box; border-radius: var(--radius-pill);
     background: var(--bg-elevated); border: 1px solid var(--border-subtle); overflow: visible;
   }
   .v9-spk-rail.is-scaled {
@@ -85,6 +95,17 @@
   .v9-whisk-bar, .v9-caret-fill { position: absolute; inset-block-start: 0; block-size: 4px; border-radius: var(--radius-pill); }
   .v9-caret-fill { inset-inline-start: 0; }
   .v9-caret-fill.is-muted { opacity: 0.36; }
+  .v9-proj-pool-wrap { display: inline-flex; align-items: center; gap: 0.35rem; inline-size: 100%; min-inline-size: 0; }
+  .v9-pool-split-bar {
+    display: inline-flex; align-items: stretch; gap: 1px; inline-size: 100%; block-size: 6px;
+    border-radius: var(--radius-pill); background: var(--bg-elevated); overflow: hidden; vertical-align: middle;
+  }
+  .v9-spk-rail .v9-pool-split-bar { position: absolute; inset-block-start: 0; inset-inline-start: 0; block-size: 4px; background: transparent; }
+  .v9-pool-seg { display: block; block-size: 100%; min-inline-size: 0; box-sizing: border-box; }
+  .v9-pool-seg.is-gemini, .v9-pool-seg[data-pool="google"], .v9-pool-seg[data-pool="gemini"] { background: var(--v9-pool-gemini, #2563EB); }
+  .v9-pool-seg.is-partner, .v9-pool-seg[data-pool="partner"] { background: var(--v9-pool-partner, #6D28D9); }
+  .v9-pool-seg.is-api, .v9-pool-seg[data-pool="api"] { background: var(--v9-pool-api, var(--v9-api-1, #D97706)); }
+  .v9-pool-seg + .v9-pool-seg { border-inline-start: 1px solid var(--v9-bar-seam, var(--bg-surface)); }
   .v9-whisk-avg {
     position: absolute; inset-block-start: -4px; inline-size: 2px; block-size: 12px;
     background: var(--text-primary); border-radius: 1px; transform: translateX(-1px); z-index: 2;
@@ -207,7 +228,15 @@
   .v9-sub-unreg-child td { color: var(--text-secondary); }
 
   @media (forced-colors: active) {
+    .v9-spk-rail { border-color: CanvasText; background: Canvas; }
     .v9-whisk-bar, .v9-caret-fill, .v9-lg-sw.is-fill, .v9-lg-sw.is-bar { border-block: 2px solid Highlight; }
+    .v9-caret-fill.v9-pool-split-bar { border-block: 0; background: transparent; }
+    .v9-pool-split-bar, .v9-pool-seg { forced-color-adjust: none; }
+    .v9-pool-split-bar { background: Canvas; }
+    .v9-pool-seg.is-gemini, .v9-pool-seg[data-pool="google"], .v9-pool-seg[data-pool="gemini"] { background: Highlight; }
+    .v9-pool-seg.is-partner, .v9-pool-seg[data-pool="partner"] { background: LinkText; }
+    .v9-pool-seg.is-api, .v9-pool-seg[data-pool="api"] { background: CanvasText; }
+    .v9-pool-seg + .v9-pool-seg { border-inline-start-color: Canvas; }
     .v9-whisk-avg, .v9-lg-sw.is-avg { border-inline-start: 2px solid CanvasText; background: CanvasText; }
     .v9-whisk-dot, .v9-lg-sw.is-dot, .v9-lg-sw.is-idle { forced-color-adjust: none; border-color: CanvasText; background: Highlight; }
     .v9-whisk-dot.is-idle, .v9-lg-sw.is-idle { background: Canvas; }
@@ -235,12 +264,14 @@
     .v9-stage .v9-spk:not(.v9-spk-inline) .v9-spk-val { min-inline-size: 0; justify-content: flex-start; flex-wrap: wrap; padding-inline-start: 0; font-size: 11px; }
     .v9-stage .v9-spk.v9-spk-inline { flex-direction: row; align-items: center; min-inline-size: 104px; gap: 0.25rem; }
     .v9-stage .v9-spk.v9-spk-inline .v9-spk-track { flex: 1 1 52px; min-inline-size: 46px; block-size: 16px; padding-inline: 4px; box-sizing: border-box; }
+    .v9-stage .v9-spk.v9-spk-inline[data-caliper="1"] .v9-spk-track { block-size: 18px; }
     .v9-stage .v9-spk.v9-spk-inline .v9-spk-val { inline-size: auto; min-inline-size: 2.5rem; justify-content: flex-start; padding-inline-start: 0.15rem; font-size: 11px; }
   }
 
   @media (max-width: 639px) {
     .v9-stage .v9-table th:has(> .v9-th-sort) { padding: 0; }
     .v9-stage .v9-th-sort { min-inline-size: 0; padding: 0.24rem 0.22rem; font-size: 11px; gap: 0.12rem; }
+    .v9-stage .v9-billing-table :is(.v9-th-sort, .v9-th-lbl) { font-size: 10.5px; letter-spacing: 0.02em; }
     .v9-stage .v9-table th:is(.v9-col-share-caliper, :has(> [data-sort-key="share"]), [data-col="share"]) .v9-th-sort { padding-inline-end: 1rem; }
     .v9-stage .v9-bar-cell { min-inline-size: 74px; }
     .v9-stage .v9-sub-unreg-child td:first-child { padding-inline-start: 0.9rem; }

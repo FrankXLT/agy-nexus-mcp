@@ -6,10 +6,18 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ## [5.2.1] — 2026-12-07
 
-### Factual Efficiency KPIs, Measured MCP Wire Inventory & Pre-Ship Cleanup (5.2.1)
-- **Factual 4-Tile `Efficiency & Rework`**: Reduces `#v9EfficiencyCard` at both `Home` and scoped projects strictly to the clean header and 4 deterministic KPI tiles (`First-Pass Clean %`, `Edits per File per Session`, `KB Read per Edit`, `Tool Success %`), removing the churned-modules/hotspot table, LLM takeaway sentence, and `Insights synced` refresh pill.
+### Added
+- **3-Pool Amber API Palette & `Daily Cost by Pool` Stacked Chart**: Separates `Gemini IDE Pool` (Cool Blues/Teals), `Partner IDE Pool` (Rose/Crimson/Violet), and `Gemini API Budget` (Warm Amber/Ochre) across Pacers, deterministic subagent/pool color bindings, the `3 + 2 + 1` Settings palette preview dots, and a stacked `Daily Cost by Pool` breakdown on `Billing Metrics`.
+- **Symmetric `By Project` Charts & Standalone `Project Sessions`**: Adds matching `Model Workload` and `Subagent Workload` stacked charts above their tables inside scoped `By Project` views alongside the standalone `Project Sessions` table.
+
+### Changed
+- **Factual 4-Tile `Efficiency & Rework`**: Reduces the `Efficiency & Rework` card at both `Home` and scoped projects strictly to the clean header and 4 deterministic KPI tiles (`First-Pass Clean %`, `Edits per File per Session`, `KB Read per Edit`, `Tool Success %`), removing the churned-modules/hotspot table, LLM takeaway sentence, and `Insights synced` refresh pill.
+- **Flattened KPI Strips, Unified `Net Savings vs API` & Restored Pacer Tracks**: Flattens nested borders across KPI/stat strips, unifies `Net Savings vs API` across `Billing Metrics`, restores 3-column Pacer track bars, and renders the scoped `G · P · API` readout pill.
 - **Zero Idle API Spend & 3-Section Settings**: Defaults `DEFAULT_CADENCE_HOURS = 0`, disables automatic background digest scheduler polling/stats-triggered digest runs, removes `Background API Insights` from `Settings -> Budget & System`, and retires `KPI & Insights Refresh` (`telemetry_refresh`) so `Notifications` shows only 5 active factual triggers.
 - **Collapsed `Configured IDE MCP Servers` & Conditional `Recent MCP Wire Calls`**: Replaces `Loaded MCP Servers`, the `Unused in Window` badge, and unmeasured `Window Calls` with a collapsed-by-default disclosure sorted descending by `Schema KB` (`Server | Scope | Tools | Schema KB`), hides `Recent MCP Wire Calls` completely at zero calls, renders compact 5-column call rows (`Time | Tool | Client | Payload KB | Latency ms`) when calls exist, and scopes `Workspace MCPs` strictly to MCP server/tool/KB facts.
+
+### Fixed
+- **`Model & Connection Errors` Plot Axis & Wire Handshake Filtering**: Restores clean Y-axis ticks and dashed horizontal gridlines on the `Model & Connection Errors` plot, and filters `rpc:prompts/list` protocol handshakes out of `Recent MCP Wire Calls`.
 
 ## [5.2.0] — 2026-12-07
 

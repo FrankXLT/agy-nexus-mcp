@@ -5,6 +5,9 @@
   const V9 = (root.AgyV9 = root.AgyV9 || {});
   const rawEsc = (s) => String(s ?? "").replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;").replace(/"/g, "&quot;").replace(/'/g, "&#39;");
   const esc = (s) => (V9.escHtml ? V9.escHtml(s) : rawEsc(s));
+  const SORT_SVG = '<svg class="v9-sort-ind" width="10" height="10" viewBox="0 0 12 12" fill="none" aria-hidden="true"><path class="v9-sort-up" d="M3 4.8L6 2L9 4.8" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"/><path class="v9-sort-dn" d="M3 7.2L6 10L9 7.2" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"/></svg>';
+  const tierSort = { key: null, dir: "asc" };
+  let lastBillingBundle = null;
 
   function finiteNum(val, fallback = 0) {
     if (val == null || val === "" || typeof val === "boolean") return fallback;
@@ -210,18 +213,16 @@
 
   function computeBillingFallback(b) {
     const bc = b?.billing_comparison || {}, k = b?.kpis || {}, st = V9.state || {};
-    const ovr = typeof V9.getBillingOverrides === "function" ? (V9.getBillingOverrides() || {}) : (st.billingOverrides || {});
-    const stCred = optNonNeg(st.creditsPurchasedUsd), stPlan = optNonNeg(st.effectivePlanCostUsd);
-    const ovrCredits = optNonNeg(ovr.creditsPurchasedUsd ?? ovr.credits_purchased_usd) ?? (stCred !== null && (stCred > 0 || bc.credits_purchased_usd == null) ? stCred : null);
-    const ovrPlan = optNonNeg(ovr.effectivePlanCostUsd ?? ovr.effective_plan_cost_usd) ?? stPlan;
-    const usdStyle = String(ovr.usdStyle || st.usdStyle || "auto").trim().toLowerCase(), fmtOpts = { usdStyle };
+    const rawOvr = typeof V9.getBillingOverrides === "function" ? V9.getBillingOverrides() : (st.billingOverrides && typeof st.billingOverrides === "object" ? st.billingOverrides : null);
+    const ovr = rawOvr && typeof rawOvr === "object" ? rawOvr : {};
+    const ovrCredits = optNonNeg(ovr.creditsPurchasedUsd ?? ovr.credits_purchased_usd) ?? (!rawOvr ? optNonNeg(st.creditsPurchasedUsd) : null);
+    const ovrPlan = optNonNeg(ovr.effectivePlanCostUsd ?? ovr.effective_plan_cost_usd) ?? (!rawOvr ? optNonNeg(st.effectivePlanCostUsd) : null);
+    const ovrApi = optNonNeg(ovr.apiMeteredUsd ?? ovr.api_metered_usd);
+    const usdStyle = String(ovr.usdStyle || st.usdStyle || "auto").trim().toLowerCase();
     const curUsd = round2(optNonNeg(bc.current_usage_usd ?? bc.api_retail_equivalent_usd ?? bc.est_api_retail_usd ?? bc.historical_usd ?? bc.promo_usd ?? k.window_cost_usd) ?? 0);
-    const apiBase = round2(optNonNeg(bc.api_metered_usd) ?? 0), stdUsd = round2(optNonNeg(bc.standard_usd ?? bc.forecast_usd) ?? curUsd);
-    const estApiOnlyUsd = round2(optNonNeg(bc.est_api_only_usd) ?? (Math.max(curUsd, stdUsd) + apiBase));
-    const actDays = Math.max(1, Math.round(finiteNum(k.active_days ?? bc.active_days ?? b?.period?.active_days, 1)));
-    const avgDay = round2(optNonNeg(bc.avg_usd_per_active_day ?? k.cost_per_day_usd) ?? (curUsd / actDays));
-    const winDays = Math.max(1, Math.round(finiteNum(bc.window_days ?? b?.period?.total_days, 30)));
-    const monthsFactor = Math.max(1, finiteNum(bc.months_factor, winDays / 30));
+    const apiBase = round2(ovrApi != null ? ovrApi : (optNonNeg(bc.api_metered_usd) ?? 0));
+    const stdUsd = round2(optNonNeg(bc.standard_usd ?? bc.forecast_usd) ?? curUsd);
+    const monthsFactor = Math.max(1, finiteNum(bc.months_factor, Math.max(1, Math.round(finiteNum(bc.window_days ?? b?.period?.total_days, 30))) / 30));
     const activeProf = String(ovr.activeProfile || bc.active_profile || b?.quota_and_pools?.active_tier_profile || "");
     const tiers = (Array.isArray(bc.tiers) ? bc.tiers : []).map((t) => {
       const isCur = isCurrentTier(t, activeProf), spilloverUnavailable = !isCur && t.capacity_spillover_available === false;
@@ -231,29 +232,25 @@
       const planPerMonthUsd = isCur && ovrPlan !== null ? round2(ovrPlan) : round2(basePlanMo ?? (planUsd / monthsFactor));
       const creditsUsd = isCur ? round2(ovrCredits ?? optNonNeg(t.credits_usd ?? bc.credits_purchased_usd) ?? 0) : (spilloverUnavailable || t.credits_usd === null ? null : round2(optNonNeg(t.credits_usd) ?? 0));
       const creditsPerMonthUsd = isCur && ovrCredits !== null ? round2(ovrCredits / monthsFactor) : (creditsUsd === null || t.credits_per_month_usd === null || spilloverUnavailable ? null : round2(optNonNeg(t.credits_per_month_usd) ?? (creditsUsd / monthsFactor)));
-      const apiUsd = isCur ? round2(optNonNeg(t.api_usd ?? t.api_overage_usd) ?? apiBase) : (spilloverUnavailable || t.api_usd === null || t.api_overage_usd === null ? null : round2(optNonNeg(t.api_usd ?? t.api_overage_usd) ?? apiBase));
-      const apiPerMonthUsd = apiUsd === null || t.api_overage_per_month_usd === null || spilloverUnavailable ? null : round2(optNonNeg(t.api_overage_per_month_usd) ?? (apiUsd / monthsFactor));
+      const apiUsd = isCur ? round2(ovrApi ?? optNonNeg(t.api_usd ?? t.api_overage_usd) ?? apiBase) : (spilloverUnavailable || t.api_usd === null || t.api_overage_usd === null ? null : round2(optNonNeg(t.api_usd ?? t.api_overage_usd) ?? apiBase));
+      const apiPerMonthUsd = isCur && ovrApi != null ? round2(ovrApi / monthsFactor) : (apiUsd === null || t.api_overage_per_month_usd === null || spilloverUnavailable ? null : round2(optNonNeg(t.api_overage_per_month_usd) ?? (apiUsd / monthsFactor)));
       const grandTotalUsd = creditsUsd === null || apiUsd === null || spilloverUnavailable ? null : round2(planUsd + creditsUsd + apiUsd);
       const grandTotalPerMonthUsd = creditsPerMonthUsd === null || apiPerMonthUsd === null || spilloverUnavailable ? null : round2(planPerMonthUsd + creditsPerMonthUsd + apiPerMonthUsd);
       return { raw: t, id: String(t.id || ""), label: String(t.label || t.id || "Plan"), notes: String(t.notes || ""), isCurrent: isCur, isEstimated: !isCur, isInactive: isInactiveTier(t, isCur), spilloverUnavailable, quotaLoadPct: optNonNeg(t.quota_load_pct), planUsd, creditsUsd, apiUsd, grandTotalUsd, planPerMonthUsd, creditsPerMonthUsd, apiPerMonthUsd, grandTotalPerMonthUsd };
     });
-    const cur = tiers.find((t) => t.isCurrent);
+    const cur = tiers.find((t) => t.isCurrent) || null;
     const activePlan = cur ? cur.planUsd : round2(ovrPlan != null ? ovrPlan * monthsFactor : (optNonNeg(bc.effective_plan_cost_usd ?? bc.active_plan_usd ?? bc.plan_monthly_usd) ?? 0));
     const activeCredits = cur ? (cur.creditsUsd ?? 0) : round2(ovrCredits ?? optNonNeg(bc.credits_purchased_usd) ?? 0);
     const activeApi = cur ? (cur.apiUsd ?? apiBase) : apiBase;
-    const actualSpend = cur && cur.grandTotalUsd != null ? cur.grandTotalUsd : round2(activePlan + activeCredits + activeApi);
-    const cmpUsd = estApiOnlyUsd > 0 ? estApiOnlyUsd : curUsd, delta = round2(cmpUsd - actualSpend);
-    const pctRound = cmpUsd > 0 ? Math.round((delta / cmpUsd) * 100) : null, pctText = pctRound != null ? `${pctRound >= 0 ? "+" : ""}${pctRound}%` : "";
-    const pctOk = actualSpend > 0 ? delta >= 0 : cmpUsd > 0;
-    const savSub = actualSpend <= 0 && cmpUsd <= 0 ? "No spend in window" : (cmpUsd <= 0 ? `${fmtUsdVal(actualSpend, fmtOpts)} to break even` : (delta > 0 ? `${pctRound}% saved vs API` : (delta === 0 ? "At break-even" : `${fmtUsdVal(Math.abs(delta), fmtOpts)} to break even`)));
+    const estApiOnlyUsd = !b?.project_scope && bc.est_api_only_usd != null && ovrApi == null
+      ? round2(optNonNeg(bc.est_api_only_usd) ?? (Math.max(curUsd, stdUsd) + apiBase)) : round2(Math.max(curUsd, stdUsd) + activeApi);
+    const actualSpend = round2(activePlan + activeCredits + activeApi), delta = round2(estApiOnlyUsd - actualSpend);
+    const pctRound = estApiOnlyUsd > 0 ? Math.round((delta / estApiOnlyUsd) * 100) : null;
     return {
-      usdStyle, tiers,
-      tiles: [
-        { key: "current_usage", label: "Current Usage", valueText: fmtUsdVal(curUsd, fmtOpts), subText: `${fmtUsdVal(avgDay, fmtOpts)}/act-d`, toneClass: "" },
-        { key: "est_api_only", label: "Est API-Only Cost", valueText: fmtUsdVal(estApiOnlyUsd, fmtOpts), subText: "Standard + metered API", toneClass: "" },
-        { key: "actual_spend", label: "Your Actual Spend", valueText: fmtUsdVal(actualSpend, fmtOpts), subText: `${formatZeroSafe(activePlan, fmtOpts)} + ${formatZeroSafe(activeCredits, fmtOpts)} cr + ${formatZeroSafe(activeApi, fmtOpts)} API`, toneClass: "" },
-        { key: "net_savings", label: "Net Savings vs API", pctText, pctOk, valueText: Math.abs(delta) < 0.005 ? fmtUsdVal(0, fmtOpts) : `${delta >= 0 ? "+" : "-"}${fmtUsdVal(Math.abs(delta), fmtOpts)}`, subText: savSub, toneClass: delta >= 0 ? "v9-delta-pos" : "v9-delta-neg" },
-      ],
+      usdStyle, tiers, currentTier: cur, activeProfile: activeProf, activePlanUsd: activePlan, creditsPurchasedUsd: activeCredits,
+      apiMeteredUsd: activeApi, actualSpendUsd: actualSpend, estApiOnlyUsd, apiRetailValueUsd: round2(curUsd + activeApi),
+      netSavingsUsd: delta, savingsPct: pctRound, savingsPctText: pctRound != null ? `${pctRound >= 0 ? "+" : ""}${pctRound}%` : "",
+      isBreakEvenOrBetter: actualSpend > 0 ? delta >= 0 : estApiOnlyUsd > 0,
     };
   }
 
@@ -270,17 +267,16 @@
     const planMo = round2(optNonNeg(t.plan_monthly_usd ?? t.monthly_usd) ?? ((optNonNeg(t.plan_usd ?? t.window_cost_usd ?? t.cost_usd) ?? 0) / months));
     const creditsMo = spilloverUnavailable || t.credits_per_month_usd === null || t.credits_usd === null ? null : round2(optNonNeg(t.credits_per_month_usd) ?? ((optNonNeg(t.credits_usd) ?? 0) / months));
     const apiMo = spilloverUnavailable || t.api_overage_per_month_usd === null || t.api_usd === null || t.api_overage_usd === null ? null : round2(optNonNeg(t.api_overage_per_month_usd) ?? ((optNonNeg(t.api_usd ?? t.api_overage_usd) ?? 0) / months));
-    const totalMo = creditsMo === null || apiMo === null || spilloverUnavailable ? null : round2(planMo + creditsMo + apiMo);
     return {
       id: t.id, label: t.label || t.id || "Plan", notes: t.notes || "", quotaLoadPct: optNonNeg(t.quota_load_pct), spilloverUnavailable,
-      planPerMonthUsd: planMo, creditsPerMonthUsd: creditsMo, apiPerMonthUsd: apiMo, grandTotalPerMonthUsd: totalMo,
+      planPerMonthUsd: planMo, creditsPerMonthUsd: creditsMo, apiPerMonthUsd: apiMo,
+      grandTotalPerMonthUsd: creditsMo === null || apiMo === null || spilloverUnavailable ? null : round2(planMo + creditsMo + apiMo),
     };
   }
 
   function renderTierRow(tier, isCur, baseUsdOrOpts, inactiveIdx) {
     const opts = baseUsdOrOpts && typeof baseUsdOrOpts === "object" ? baseUsdOrOpts : undefined;
-    const norm = normalizeRawRowForRender(tier, isCur);
-    const isInactive = Number(inactiveIdx) >= 0, isEst = !isCur;
+    const norm = normalizeRawRowForRender(tier, isCur), isInactive = Number(inactiveIdx) >= 0, isEst = !isCur;
     const cls = [isCur ? "is-solo" : "", isInactive ? "v9-billing-inactive-row is-collapsed" : ""].filter(Boolean).join(" ");
     const attrs = `${isInactive ? ` id="v9-billing-inactive-${inactiveIdx}" hidden` : ""} data-current="${isCur ? "true" : "false"}" data-tier-id="${esc(norm.id || "")}"`;
     const curPill = isCur ? `<span class="v9-tier-cur-pill">Current</span>` : "";
@@ -289,78 +285,127 @@
     return `<tr class="${cls}"${attrs}><td><div class="v9-tier-head"><span class="v9-cell-main">${esc(norm.label)}</span>${curPill}</div>${subHtml}</td><td class="num v9-mono-num">${esc(fmtTierUsdCell(norm.planPerMonthUsd, false, opts))}</td><td class="num v9-mono-num${estCls}">${esc(fmtTierUsdCell(norm.creditsPerMonthUsd, isEst, opts))}</td><td class="num v9-mono-num${estCls}">${esc(fmtTierUsdCell(norm.apiPerMonthUsd, isEst, opts))}</td><td class="num v9-mono-num${estCls}"><strong>${esc(fmtTierUsdCell(norm.grandTotalPerMonthUsd, isEst, opts))}</strong></td></tr>`;
   }
 
+  function sortTierList(list) {
+    const rows = list.slice();
+    if (!tierSort.key) return rows.sort((a, b) => Number(b.isCurrent) - Number(a.isCurrent));
+    const key = tierSort.key, factor = tierSort.dir === "asc" ? 1 : -1;
+    const f = { plan: "planPerMonthUsd", credits: "creditsPerMonthUsd", api: "apiPerMonthUsd", total: "grandTotalPerMonthUsd" }[key];
+    return rows.map((t, idx) => ({ t, idx })).sort((a, b) => {
+      if (key === "tier") {
+        const cmp = String(a.t.label || a.t.id || "").localeCompare(String(b.t.label || b.t.id || ""), undefined, { numeric: true, sensitivity: "base" });
+        return cmp !== 0 ? cmp * factor : a.idx - b.idx;
+      }
+      const av = a.t[f], bv = b.t[f];
+      if (av == null && bv == null) return a.idx - b.idx;
+      if (av == null || bv == null) return av == null ? 1 : -1;
+      const cmp = Number(av) - Number(bv);
+      return cmp !== 0 ? cmp * factor : a.idx - b.idx;
+    }).map((x) => x.t);
+  }
+
+  function billingSortTh(key, innerHtml, cls, defDir) {
+    const aria = tierSort.key === key ? ` aria-sort="${tierSort.dir === "asc" ? "ascending" : "descending"}"` : "";
+    return `<th scope="col"${cls ? ` class="${cls}"` : ""}${aria}><button type="button" class="v9-th-sort" data-billing-sort="${key}" data-sort-table="billing_tiers" data-sort-key="${key}" data-billing-dir="${defDir}"><span class="v9-th-lbl">${innerHtml}</span>${SORT_SVG}</button></th>`;
+  }
+
   function renderTierRows(tiers, fmtOpts) {
     const active = [], inactive = [];
     (Array.isArray(tiers) ? tiers : []).forEach((t) => (t.isInactive ? inactive : active).push(t));
-    active.sort((a, b) => Number(b.isCurrent) - Number(a.isCurrent));
-    const activeHtml = active.map((t) => renderTierRow(t, t.isCurrent, fmtOpts, -1)).join("");
-    if (!inactive.length) return activeHtml;
-    const ctrlIds = inactive.map((_, i) => `v9-billing-inactive-${i}`).join(" ");
-    const summaryHtml = `<tr class="v9-billing-inactive-summary"><td colspan="5"><button type="button" class="v9-billing-toggle-btn" aria-expanded="false" aria-controls="${esc(ctrlIds)}" data-count="${inactive.length}">\u25B8 Inactive Tiers (${inactive.length})</button></td></tr>`;
-    return `${activeHtml}${summaryHtml}${inactive.map((t, i) => renderTierRow(t, t.isCurrent, fmtOpts, i)).join("")}`;
+    const sAct = sortTierList(active), sInact = sortTierList(inactive);
+    const activeHtml = sAct.map((t) => renderTierRow(t, t.isCurrent, fmtOpts, -1)).join("");
+    if (!sInact.length) return activeHtml;
+    const ctrlIds = sInact.map((_, i) => `v9-billing-inactive-${i}`).join(" ");
+    const summaryHtml = `<tr class="v9-billing-inactive-summary"><td colspan="5"><button type="button" class="v9-billing-toggle-btn" aria-expanded="false" aria-controls="${esc(ctrlIds)}" data-count="${sInact.length}">\u25B8 Inactive Tiers (${sInact.length})</button></td></tr>`;
+    return `${activeHtml}${summaryHtml}${sInact.map((t, i) => renderTierRow(t, t.isCurrent, fmtOpts, i)).join("")}`;
   }
 
   function bindBillingToggle(bodyEl) {
     const btn = bodyEl.querySelector(".v9-billing-toggle-btn");
-    if (!btn) return;
-    const count = Number(btn.dataset.count || 0);
-    btn.addEventListener("click", () => {
-      const open = btn.getAttribute("aria-expanded") !== "true";
-      btn.setAttribute("aria-expanded", open ? "true" : "false");
-      btn.textContent = `${open ? "\u25BE" : "\u25B8"} Inactive Tiers (${count})`;
-      bodyEl.querySelectorAll("tr.v9-billing-inactive-row").forEach((tr) => {
-        tr.hidden = !open; tr.classList.toggle("is-collapsed", !open); tr.classList.toggle("is-expanded", open);
+    if (btn) {
+      const count = Number(btn.dataset.count || 0);
+      btn.addEventListener("click", () => {
+        const open = btn.getAttribute("aria-expanded") !== "true";
+        btn.setAttribute("aria-expanded", open ? "true" : "false");
+        btn.textContent = `${open ? "\u25BE" : "\u25B8"} Inactive Tiers (${count})`;
+        bodyEl.querySelectorAll("tr.v9-billing-inactive-row").forEach((tr) => {
+          tr.hidden = !open; tr.classList.toggle("is-collapsed", !open); tr.classList.toggle("is-expanded", open);
+        });
       });
-    });
+    }
+    if (!bodyEl._v9SortClickBound && typeof bodyEl.addEventListener === "function") {
+      bodyEl._v9SortClickBound = true;
+      bodyEl.addEventListener("click", (ev) => {
+        const sortBtn = ev?.target?.closest?.("[data-billing-sort], [data-sort-table='billing_tiers']");
+        if (!sortBtn) return;
+        const sortKey = sortBtn.getAttribute("data-sort-key") || sortBtn.getAttribute("data-billing-sort");
+        const defDir = sortBtn.getAttribute("data-billing-dir") || "desc";
+        if (!sortKey) return;
+        const lblEl = sortBtn.querySelector?.(".v9-hide-narrow") || sortBtn.querySelector?.(".v9-th-lbl");
+        const labelText = String((lblEl ? lblEl.textContent : sortBtn.textContent) || sortKey).replace(/\s+/g, " ").trim();
+        if (tierSort.key === sortKey) tierSort.dir = tierSort.dir === "asc" ? "desc" : "asc";
+        else { tierSort.key = sortKey; tierSort.dir = defDir === "asc" ? "asc" : "desc"; }
+        const bundle = lastBillingBundle || V9.state?.bundle;
+        if (bundle) renderBillingCard(bundle);
+        const sel = `[data-sort-table="billing_tiers"][data-sort-key="${sortKey}"]`;
+        const nextBtn = bodyEl.querySelector?.(sel) || (typeof document !== "undefined" ? document.querySelector?.(sel) : null);
+        if (nextBtn && typeof nextBtn.focus === "function") nextBtn.focus({ preventScroll: true });
+        const statusEl = typeof document !== "undefined" ? document.getElementById("v9SortStatus") : null;
+        if (statusEl) {
+          const dir = tierSort.dir === "asc" ? "ascending" : "descending";
+          const tierCount = bodyEl.querySelectorAll?.("tbody tr[data-tier-id]")?.length || (Array.isArray(bundle?.billing_comparison?.tiers) ? bundle.billing_comparison.tiers.length : 0);
+          statusEl.textContent = `${labelText} sorted ${dir}, ${tierCount} rows`;
+        }
+      });
+    }
   }
 
   function ensureHeaderUsdBadge() {
     const titleEl = typeof document !== "undefined" ? document.getElementById("v9BillingTitle") : null;
-    if (!titleEl) return;
-    const existing = typeof titleEl.querySelector === "function" ? titleEl.querySelector("#v9BillingUsdBadge") : null;
-    const hasInHtml = typeof titleEl.innerHTML === "string" && titleEl.innerHTML.includes("v9BillingUsdBadge");
-    if (existing || hasInHtml) return;
+    if (!titleEl || titleEl.querySelector?.("#v9BillingUsdBadge") || (typeof titleEl.innerHTML === "string" && titleEl.innerHTML.includes("v9BillingUsdBadge"))) return;
     if (typeof document.createElement === "function" && typeof titleEl.appendChild === "function") {
       const badge = document.createElement("span");
-      badge.id = "v9BillingUsdBadge";
-      badge.className = "v9-billing-usd-badge";
-      badge.textContent = "USD";
+      badge.id = "v9BillingUsdBadge"; badge.className = "v9-billing-usd-badge"; badge.textContent = "USD";
       titleEl.appendChild(badge);
     } else if (typeof titleEl.innerHTML === "string") {
-      const base = titleEl.textContent || "Tier Billing";
-      titleEl.innerHTML = `${esc(base)} <span id="v9BillingUsdBadge" class="v9-billing-usd-badge">USD</span>`;
+      titleEl.innerHTML = `${esc(titleEl.textContent || "Tier Billing")} <span id="v9BillingUsdBadge" class="v9-billing-usd-badge">USD</span>`;
     }
   }
 
-  function renderBillingTiles(tiles) {
-    return `<div class="v9-billing-kpis">${(Array.isArray(tiles) ? tiles : []).map((t) => {
-      const pctBadge = t.pctText ? `<span class="v9-billing-badge-grp"><span class="v9-kpi-mult-badge v9-billing-mult-pill" data-mult-ok="${t.pctOk ? "true" : "false"}">${esc(t.pctText)}</span></span>` : "";
-      const valCls = ["v9-billing-val", "v9-mono-num", t.toneClass].filter(Boolean).join(" ");
-      return `<div class="v9-billing-kpi" data-billing-tile="${esc(t.key)}"><div class="v9-billing-kpi-head"><span class="v9-billing-lbl">${esc(t.label)}</span>${pctBadge}</div><div class="${valCls}">${esc(t.valueText)}</div><div class="v9-billing-sub">${esc(t.subText)}</div></div>`;
-    }).join("")}</div>`;
+  function renderBillingStatusBar(model, fmtOpts) {
+    const curLabel = model.currentTier?.label || model.activeProfile || "Active Tier";
+    const spendTxt = fmtUsdVal(model.actualSpendUsd, fmtOpts), estApiTxt = fmtUsdVal(model.estApiOnlyUsd, fmtOpts);
+    const delta = round2(model.netSavingsUsd);
+    const netTxt = V9.BillingMath?.fmtSignedDeltaUsd ? V9.BillingMath.fmtSignedDeltaUsd(delta, fmtOpts) : (Math.abs(delta) < 0.005 ? fmtUsdVal(0, fmtOpts) : `${delta >= 0 ? "+" : "-"}${fmtUsdVal(Math.abs(delta), fmtOpts)}`);
+    const pctTxt = model.savingsPctText ? ` (${model.savingsPctText})` : "", okAttr = model.isBreakEvenOrBetter ? "true" : "false";
+    return `<div class="v9-bill-reconcile v9-billing-status-bar"${model.isBreakEvenOrBetter ? "" : ' data-tone="warn"'}><span class="v9-billing-status-meta"><strong>${esc(curLabel)}</strong> · Spend <strong class="v9-mono-num">${esc(spendTxt)}</strong> · Est API-Only <strong class="v9-mono-num">${esc(estApiTxt)}</strong></span><span class="v9-kpi-mult-badge v9-billing-mult-pill" data-mult-ok="${okAttr}">Net Savings: ${esc(netTxt)}${esc(pctTxt)}</span></div>`;
   }
 
   function renderBillingCard(b) {
     const bodyEl = document.getElementById("v9BillingBody"), subEl = document.getElementById("v9BillingSub"), footEl = document.getElementById("v9BillingFoot");
     if (!bodyEl || !b) return;
+    lastBillingBundle = b;
     ensureHeaderUsdBadge();
     const bc = b.billing_comparison || {}, k = b.kpis || {}, drift = b.model_drift_status || bc.drift_status || {};
-    const dStatus = String(drift.status || "NOT_RUN"), dCount = finiteNum(drift.drift_count, 0);
-    const rawCheckedAt = drift.checked_at || drift.last_checked_at || "";
+    const dStatus = String(drift.status || "NOT_RUN"), dCount = finiteNum(drift.drift_count, 0), rawCheckedAt = drift.checked_at || drift.last_checked_at || "";
     const driftClock = rawCheckedAt && typeof V9.fmtClock === "function" ? String(V9.fmtClock(rawCheckedAt) || "").trim() : "";
     const clkSuffix = driftClock ? ` (${driftClock})` : "";
     const pillState = dStatus === "DRIFT_DETECTED" ? "warn" : (dStatus === "OK" ? "nominal" : "neutral");
     const pillLabel = dStatus === "OK" ? `0 drift${clkSuffix}` : (dStatus === "DRIFT_DETECTED" ? `${dCount} drift${clkSuffix}` : "Drift check pending");
     const spanTag = resolveSpanTag(b), actDays = Math.max(0, Math.round(finiteNum(k.active_days ?? bc.active_days ?? b?.period?.active_days, 0)));
-    const spanMeta = `${spanTag ? `${spanTag} · ` : ""}${fmtActiveDays(actDays)}`;
-    if (subEl) subEl.innerHTML = `<span class="v9-billing-span">${esc(spanMeta)}</span> <span class="va-pill" data-variant="status" data-state="${esc(pillState)}">${esc(pillLabel)}</span>`;
+    if (subEl) subEl.innerHTML = `<span class="v9-billing-span">${esc(`${spanTag ? `${spanTag} · ` : ""}${fmtActiveDays(actDays)}`)}</span> <span class="va-pill" data-variant="status" data-state="${esc(pillState)}">${esc(pillLabel)}</span>`;
     const model = V9.BillingMath?.computeBillingModel ? V9.BillingMath.computeBillingModel(b) : computeBillingFallback(b);
-    const tierRows = renderTierRows(model.tiers, { usdStyle: model.usdStyle });
-    bodyEl.innerHTML = `${renderBillingTiles(model.tiles)}<div class="va-table-wrap v9-table-scroll" tabindex="0" role="region" aria-label="Subscription additive billing comparison"><table class="v9-table booktabs v9-billing-table"><colgroup><col class="v9-bill-col-tier" /><col class="v9-bill-col-plan" /><col class="v9-bill-col-credits" /><col class="v9-bill-col-api" /><col class="v9-bill-col-total" /></colgroup><thead><tr><th scope="col"><span class="v9-hide-narrow">Tier &amp; Quota Load</span><span class="v9-show-narrow">Tier</span></th><th scope="col" class="num">Plan</th><th scope="col" class="num"><span class="v9-hide-narrow">+ Credits</span><span class="v9-show-narrow">+Cr</span></th><th scope="col" class="num"><span class="v9-hide-narrow">+ API</span><span class="v9-show-narrow">+API</span></th><th scope="col" class="num"><span class="v9-hide-narrow v9-hide-sm">Grand Total per Month</span><span class="v9-show-sm">Total per Mo</span><span class="v9-show-narrow">Total</span></th></tr></thead><tbody>${tierRows || `<tr><td colspan="5" class="v9-cell-sub">Tier pricing loaded from catalog</td></tr>`}</tbody></table></div>`;
+    const fmtOpts = { usdStyle: model.usdStyle }, tierRows = renderTierRows(model.tiers, fmtOpts);
+    const ths = [
+      billingSortTh("tier", '<span class="v9-hide-narrow">Tier &amp; Quota Load</span><span class="v9-show-narrow">Tier</span>', "", "asc"),
+      billingSortTh("plan", "Plan", "num", "desc"),
+      billingSortTh("credits", '<span class="v9-hide-narrow">+ Credits</span><span class="v9-show-narrow">+Cr</span>', "num", "desc"),
+      billingSortTh("api", '<span class="v9-hide-narrow">+ API</span><span class="v9-show-narrow">+API</span>', "num", "desc"),
+      billingSortTh("total", '<span class="v9-hide-narrow v9-hide-sm">Grand Total per Month</span><span class="v9-show-sm">Total per Mo</span><span class="v9-show-narrow">Total</span>', "num", "desc"),
+    ].join("");
+    bodyEl.innerHTML = `${renderBillingStatusBar(model, fmtOpts)}<div class="va-table-wrap v9-table-scroll" tabindex="0" role="region" aria-label="Subscription additive billing comparison"><table class="v9-table booktabs v9-billing-table" data-v9-table="billing_tiers"><colgroup><col class="v9-bill-col-tier" /><col class="v9-bill-col-plan" /><col class="v9-bill-col-credits" /><col class="v9-bill-col-api" /><col class="v9-bill-col-total" /></colgroup><thead><tr>${ths}</tr></thead><tbody>${tierRows || `<tr><td colspan="5" class="v9-cell-sub">Tier pricing loaded from catalog</td></tr>`}</tbody></table></div>`;
     bindBillingToggle(bodyEl);
     if (footEl) {
-      const fList = Array.isArray(drift.findings) ? drift.findings : [];
-      const checkPfx = driftClock ? `${driftClock} check` : "Drift check";
+      const fList = Array.isArray(drift.findings) ? drift.findings : [], checkPfx = driftClock ? `${driftClock} check` : "Drift check";
       footEl.textContent = dCount > 0 && fList.length ? `${checkPfx}: ${fList[0].detail || drift.summary}` : `${String(drift.summary || "Monthly USD billing (Plan + Credits + API = Grand Total per Month). Non-active rows are ~estimates.")}`;
     }
   }
@@ -368,7 +413,7 @@
   if (typeof root.addEventListener === "function" && !V9._v9BillingListenersBound) {
     V9._v9BillingListenersBound = true;
     const onSettingsSync = () => { if (V9.state?.bundle && typeof document !== "undefined" && document.getElementById("v9BillingBody")) renderBillingCard(V9.state.bundle); };
-    ["v9-billing-overrides-changed", "v9-billing-changed", "v9-usd-style-changed", "v9-settings-changed"].forEach((evt) => root.addEventListener(evt, onSettingsSync));
+    ["v9-billing-overrides-changed", "v9-billing-changed", "v9-usd-style-changed", "v9-settings-changed", "v9-display-prefs-changed"].forEach((evt) => root.addEventListener(evt, onSettingsSync));
   }
 
   V9.Billing = { buildCadenceWhiskerOption, renderBillingCard, renderTierRow, isCurrentTier };

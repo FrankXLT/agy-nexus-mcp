@@ -17,11 +17,9 @@
     const raw = String(proj.repo_url || "").replace(/[\u0000-\u0020\u007f]+/g, "").trim();
     if (!isPub || !/^https?:\/\//i.test(raw) || raw.includes("\\")) return Object.assign({}, REDACTED_REPO);
     try {
-      const u = new URL(raw), host = u.hostname.toLowerCase();
-      const cleanPath = u.pathname.replace(/\/+$/, "").replace(/\.git$/i, "").toLowerCase();
+      const u = new URL(raw), host = u.hostname.toLowerCase(), cleanPath = u.pathname.replace(/\/+$/, "").replace(/\.git$/i, "").toLowerCase();
       if ((u.protocol !== "http:" && u.protocol !== "https:") || !(host === "github.com" && PUBLIC_DEMO_URLS.has("https://github.com" + cleanPath))) return Object.assign({}, REDACTED_REPO);
-      u.username = ""; u.password = "";
-      const rawLbl = String(proj.repo_label || "").trim();
+      u.username = ""; u.password = ""; const rawLbl = String(proj.repo_label || "").trim();
       return { redacted: false, repo_provider: "github", repo_label: rawLbl && !rawLbl.includes("@") ? rawLbl : "GitHub", repo_url: u.href };
     } catch (_e) { return Object.assign({}, REDACTED_REPO); }
   }
@@ -30,7 +28,8 @@
     if (!p || typeof p !== "object") return p;
     const src = wsProj ? Object.assign({ slug: wsProj.slug, repo_slug: wsProj.repo_slug, repo_provider: wsProj.repo_provider, repo_label: wsProj.repo_label, repo_url: wsProj.repo_url }, p) : p;
     const repo = redactDemoRepo(src);
-    p.repo_provider = repo.repo_provider; p.repo_label = repo.repo_label; p.repo_url = repo.repo_url; if (wsProj?.slug && !p.slug) p.slug = wsProj.slug; if (wsProj?.repo_slug && !p.repo_slug) p.repo_slug = wsProj.repo_slug;
+    p.repo_provider = repo.repo_provider; p.repo_label = repo.repo_label; p.repo_url = repo.repo_url;
+    if (wsProj?.slug && !p.slug) p.slug = wsProj.slug; if (wsProj?.repo_slug && !p.repo_slug) p.repo_slug = wsProj.repo_slug;
     const list = Array.isArray(p.sessions) ? p.sessions : [];
     list.forEach((s) => {
       if (!s || typeof s !== "object") return;
@@ -41,27 +40,17 @@
       }
     });
     if (Array.isArray(p.projects)) p.projects.forEach((sub) => normalizeDemoProject(sub, wsById?.get(sub?.project_id), wsById));
-    const staged = Number(p.staged_count ?? wsProj?.staged_count ?? 0);
-    const inWork = Number(p.in_work_handoff_count ?? p.in_work_count ?? wsProj?.in_work_handoff_count ?? wsProj?.in_work_count ?? 0);
+    const staged = Number(p.staged_count ?? wsProj?.staged_count ?? 0), inWork = Number(p.in_work_handoff_count ?? p.in_work_count ?? wsProj?.in_work_handoff_count ?? wsProj?.in_work_count ?? 0);
     if (p.active_staged_handoffs == null) p.active_staged_handoffs = staged + inWork;
     if (p.unread_relays == null) p.unread_relays = Number(p.unread_count ?? wsProj?.unread_relays ?? wsProj?.unread_count ?? 0);
-    if (p.capture_count == null) {
-      const pCap = list.reduce((a, s) => a + Number((s && s.capture_count) || 0), 0);
-      const wCap = (wsProj?.sessions || []).reduce((a, s) => a + Number((s && s.capture_count) || 0), 0);
-      p.capture_count = Math.max(pCap, wCap);
-    }
+    if (p.capture_count == null) p.capture_count = Math.max(list.reduce((a, s) => a + Number(s?.capture_count || 0), 0), (wsProj?.sessions || []).reduce((a, s) => a + Number(s?.capture_count || 0), 0));
     if (!p.working_on_now) {
       const pick = (arr) => (arr || []).find((s) => s && (s.is_running || String(s.status || "").toUpperCase() === "RUNNING")) || (arr && arr[0]);
-      const act = pick(list) || pick(wsProj?.sessions);
-      p.working_on_now = (wsProj && wsProj.working_on_now) || (act && act.title) || "";
+      p.working_on_now = wsProj?.working_on_now || pick(list)?.title || pick(wsProj?.sessions)?.title || "";
     }
     return p;
   }
-  const SNAP_SPECS = {
-    "month:to_date": { key: "current_month", canPrev: true, canNext: false }, "month:rolling": { key: "last_30d", canPrev: false, canNext: false },
-    "quarter:to_date": { key: "qtd", canPrev: false, canNext: false }, "quarter:rolling": { key: "last_90d", canPrev: false, canNext: false },
-    "year:to_date": { key: "ytd", canPrev: false, canNext: false }, "year:rolling": { key: "last_year", canPrev: false, canNext: false },
-  };
+  const SNAP_SPECS = { "month:to_date": { key: "current_month", canPrev: true, canNext: false }, "month:rolling": { key: "last_30d", canPrev: false, canNext: false }, "quarter:to_date": { key: "qtd", canPrev: false, canNext: false }, "quarter:rolling": { key: "last_90d", canPrev: false, canNext: false }, "year:to_date": { key: "ytd", canPrev: false, canNext: false }, "year:rolling": { key: "last_year", canPrev: false, canNext: false } };
   function resolveDemoSnapshotSpec(timeframe, mode, offset) {
     const tf = timeframe || "month", hm = mode || "to_date";
     if (tf === "month" && hm === "to_date" && Number(offset || 0) < 0) return { key: "last_month", canPrev: false, canNext: true };
@@ -70,56 +59,46 @@
   const isPresetAvailable = (timeframe, mode) => Boolean(getSnap()?.bundles?.[resolveDemoSnapshotSpec(timeframe, mode, 0).key]);
   function buildDemoBurndownPoints(el, rem, prevRem, winSec, resetIso) {
     const r = Number(Math.max(0, Math.min(100, rem)).toFixed(1)), e = Number(Math.max(0, Math.min(100, el)).toFixed(1));
-    const endMs = resetIso ? Date.parse(resetIso) - ((100 - e) / 100) * winSec * 1000 : Date.now();
-    const isoAt = (pEl) => new Date(endMs - ((e - pEl) / 100) * winSec * 1000).toISOString();
+    const endMs = resetIso ? Date.parse(resetIso) - ((100 - e) / 100) * winSec * 1000 : Date.now(), isoAt = (pEl) => new Date(endMs - ((e - pEl) / 100) * winSec * 1000).toISOString();
     if (e <= 0.1) return [{ ts: isoAt(0), elapsed_pct: 0, remaining_pct: r >= 99.9 ? 100 : r }];
     if (r >= 99.9 || (e > 5 && r >= 99.5)) return [{ ts: isoAt(e), elapsed_pct: e, remaining_pct: r }];
     const rawPv = prevRem != null && Number.isFinite(Number(prevRem)) ? Math.max(r, Math.min(100, Number(prevRem))) : r + (100 - r) * 0.22;
-    const pv = 100 - rawPv < (100 - r) * 0.2 ? r + (100 - r) * 0.25 : rawPv;
-    const x0 = e <= 5 ? 0 : Math.max(0, e * 0.15), y0 = e <= 5 ? 100 : pv + (100 - pv) * 0.85, span = e - x0;
-    return [[x0, y0], [x0 + span * 0.25, pv + (100 - pv) * 0.62], [x0 + span * 0.54, pv + (100 - pv) * 0.3], [x0 + span * 0.82, pv], [e, r]].map(([px, py]) => ({
-      ts: isoAt(Number(px.toFixed(1))), elapsed_pct: Number(px.toFixed(1)), remaining_pct: Number(Math.max(r, Math.min(100, py)).toFixed(1)),
-    }));
+    const pv = 100 - rawPv < (100 - r) * 0.2 ? r + (100 - r) * 0.25 : rawPv, x0 = e <= 5 ? 0 : Math.max(0, e * 0.15), y0 = e <= 5 ? 100 : pv + (100 - pv) * 0.85, span = e - x0;
+    return [[x0, y0], [x0 + span * 0.25, pv + (100 - pv) * 0.62], [x0 + span * 0.54, pv + (100 - pv) * 0.3], [x0 + span * 0.82, pv], [e, r]].map(([px, py]) => ({ ts: isoAt(Number(px.toFixed(1))), elapsed_pct: Number(px.toFixed(1)), remaining_pct: Number(Math.max(r, Math.min(100, py)).toFixed(1)) }));
   }
   function enrichDemoQuotaAndBurndown(bundle) {
-    const qp = bundle && bundle.quota_and_pools;
-    if (!qp || !qp.pools) return;
-    const specs = [["google", "bucket_5h", "5h", 18000, "cobalt", "Gemini 5h", 8.4], ["google", "bucket_weekly", "7d", 604800, "cerulean", "Gemini 7d", 6.8], ["claude", "bucket_5h", "5h", 18000, "vermilion", "Partner 5h", 5.2], ["claude", "bucket_weekly", "7d", 604800, "gold", "Partner 7d", 4.6]];
+    const qp = bundle?.quota_and_pools; if (!qp?.pools) return;
     const bdWin = { "5h": [], "7d": [] };
-    specs.forEach(([pk, bkKey, winKey, defSec, hueKey, label, defDelta]) => {
-      const bkt = qp.pools[pk] && qp.pools[pk][bkKey];
-      if (!bkt) return;
-      const winSec = Number(bkt.window_seconds || defSec);
-      bkt.window_seconds = winSec;
-      if (bkt.has_active_reset && bkt.offset_seconds) {
-        bkt.reset_time = new Date(Date.now() + Number(bkt.offset_seconds) * 1000).toISOString();
-        bkt.elapsed_pct = Number((((winSec - Math.max(0, Math.min(winSec, Number(bkt.offset_seconds)))) / winSec) * 100).toFixed(1));
-      } else if (!bkt.has_active_reset) bkt.elapsed_pct = 0;
+    [["google", "bucket_5h", "5h", 18000, "cobalt", "Gemini 5h", 8.4], ["google", "bucket_weekly", "7d", 604800, "cerulean", "Gemini 7d", 6.8], ["claude", "bucket_5h", "5h", 18000, "vermilion", "Partner 5h", 5.2], ["claude", "bucket_weekly", "7d", 604800, "gold", "Partner 7d", 4.6]].forEach(([pk, bkKey, winKey, defSec, hueKey, label, defDelta]) => {
+      const bkt = qp.pools[pk]?.[bkKey]; if (!bkt) return;
+      const winSec = Number(bkt.window_seconds || defSec); bkt.window_seconds = winSec;
+      if (bkt.has_active_reset && bkt.offset_seconds) { bkt.reset_time = new Date(Date.now() + Number(bkt.offset_seconds) * 1000).toISOString(); bkt.elapsed_pct = Number((((winSec - Math.max(0, Math.min(winSec, Number(bkt.offset_seconds)))) / winSec) * 100).toFixed(1)); }
+      else if (!bkt.has_active_reset) bkt.elapsed_pct = 0;
       const rem = bkt.remaining_pct != null ? Number(bkt.remaining_pct) : Number((100 - Number(bkt.used_pct || 0)).toFixed(1));
       bkt.remaining_pct = Number(Math.max(0, Math.min(100, rem)).toFixed(1));
       if (bkt.previous_remaining_pct == null) bkt.previous_remaining_pct = bkt.remaining_pct < 99.9 ? Number(Math.min(100, bkt.remaining_pct + defDelta).toFixed(1)) : bkt.remaining_pct;
       const pts = buildDemoBurndownPoints(bkt.elapsed_pct || 0, bkt.remaining_pct, bkt.previous_remaining_pct, winSec, bkt.reset_time);
       bdWin[winKey].push({ id: `${pk}_${winKey}`, label, pool: pk, window: winKey, hue_key: hueKey, reset_time: bkt.reset_time || null, elapsed_pct: Number((bkt.elapsed_pct || 0).toFixed(1)), remaining_pct: bkt.remaining_pct, previous_remaining_pct: bkt.previous_remaining_pct, sample_count: pts.length, points: pts, convergence_target: [100.0, 0.0] });
     });
-    const exBd = qp.burndown && qp.burndown.windows;
-    if (!(exBd && ((exBd["5h"] && exBd["5h"].length) || (exBd["7d"] && exBd["7d"].length)))) qp.burndown = { schema_version: 1, windows: bdWin, palette_contract: { google: ["cobalt", "amethyst", "cerulean", "viridian"], claude: ["vermilion", "gold", "crimson"] } };
+    const exBd = qp.burndown?.windows;
+    if (!(exBd && (exBd["5h"]?.length || exBd["7d"]?.length))) qp.burndown = { schema_version: 1, windows: bdWin, palette_contract: { google: ["cobalt", "amethyst", "cerulean", "viridian"], claude: ["vermilion", "gold", "crimson"] } };
   }
   function ensureDemoCalibratorAlerts(bundle) {
     const uc = bundle.usage_calibrator && typeof bundle.usage_calibrator === "object" ? bundle.usage_calibrator : (bundle.usage_calibrator = { schema_version: 1 });
     delete uc.clean_seam_steps;
     if (uc.fleet_session_averages && typeof uc.fleet_session_averages === "object") { delete uc.fleet_session_averages.clean_seam_steps; delete uc.fleet_session_averages.clean_seam_pct; }
-    uc.alerts = (Array.isArray(uc.alerts) ? uc.alerts : []).map((al, i) => { const code = String((al && al.code) || "MODEL_SUNSET").trim(); return Object.assign({}, al, { code, cycle_key: String((al && (al.cycle_key || al.sunset_date || al.reset_time)) || `demo:${code.toLowerCase()}:${i + 1}`).trim() }); });
+    uc.alerts = (Array.isArray(uc.alerts) ? uc.alerts : []).map((al, i) => { const code = String(al?.code || "MODEL_SUNSET").trim(); return Object.assign({}, al, { code, cycle_key: String(al?.cycle_key || al?.sunset_date || al?.reset_time || `demo:${code.toLowerCase()}:${i + 1}`).trim() }); });
     uc.alert_count = uc.alerts.length;
   }
   const cleanDemoPool = (p) => { const s = String(p || "").trim(); return /^partner\b/i.test(s) ? "Partner" : (/^google\b/i.test(s) ? "Google" : s); };
   const RO_SUBAGENTS = new Set(["flash-scout", "flash-auditor", "argon-sentinel", "carbon-sentinel", "claude-sentinel", "argon-architect", "pool-failover"]);
+  const HS_TOOLS = new Set(["-", "prompts/list", "resources/list", "tools/list", "initialize", "ping"]);
   const numOk = (v) => v != null && typeof v !== "boolean" && Number.isFinite(Number(v));
   const ZERO_EFF_RS = { edit_ops: 0, unique_files_edited: 0, rework_loops: 0, read_bytes: 0, sessions_with_edits: 0, rework_rate_pct: null, first_pass_clean_pct: null, edits_per_file: null, edits_per_file_per_session: null, read_kb_per_edit: null };
   function normalizeEfficiencyRow(o, tCallsHint) {
     if (!o || typeof o !== "object") return o;
     delete o.code_survival_pct; delete o.has_survival_data;
-    const editOps = Math.max(0, Number(o.edit_ops || 0)), uniqFiles = Math.max(0, Number(o.unique_files_edited || 0));
-    const loops = Math.max(0, Number(o.rework_loops || 0)), readBytes = Math.max(0, Number(o.read_bytes || 0)), failed = Math.max(0, Number(o.failed_tool_steps || 0));
+    const editOps = Math.max(0, Number(o.edit_ops || 0)), uniqFiles = Math.max(0, Number(o.unique_files_edited || 0)), loops = Math.max(0, Number(o.rework_loops || 0)), readBytes = Math.max(0, Number(o.read_bytes || 0)), failed = Math.max(0, Number(o.failed_tool_steps || 0));
     const effTools = numOk(o.tool_calls) ? Math.max(0, Number(o.tool_calls)) : Math.max(0, Number(tCallsHint || 0)), toolDenom = effTools > 0 ? effTools : failed;
     if (!numOk(o.tool_success_pct)) o.tool_success_pct = toolDenom > 0 ? Number(Math.max(0, Math.min(100, ((toolDenom - failed) / toolDenom) * 100)).toFixed(1)) : null;
     const epf = numOk(o.edits_per_file_per_session) ? Number(o.edits_per_file_per_session) : (numOk(o.edits_per_file) ? Number(o.edits_per_file) : (uniqFiles > 0 ? Number((editOps / uniqFiles).toFixed(2)) : null));
@@ -137,38 +116,51 @@
     normalizeEfficiencyRow(rs, tCalls);
     (Array.isArray(bundle.subagent_list) ? bundle.subagent_list : []).forEach((r) => {
       if (!r) return;
-      const roleKey = String(r.role || r.subagent || r.agent || r.name || r.id || "").toLowerCase();
-      const isRo = r.is_read_only != null ? Boolean(r.is_read_only) : (r.role_mode ? String(r.role_mode).toUpperCase() === "RO" : RO_SUBAGENTS.has(roleKey));
+      const isRo = r.is_read_only != null ? Boolean(r.is_read_only) : (r.role_mode ? String(r.role_mode).toUpperCase() === "RO" : RO_SUBAGENTS.has(String(r.role || r.subagent || r.agent || r.name || r.id || "").toLowerCase()));
       r.is_read_only = isRo; if (!r.role_mode) r.role_mode = isRo ? "RO" : "RW";
       const rSteps = Number(r.steps || 0);
       if (isRo && !numOk(r.read_kb_per_step) && rSteps > 0 && numOk(r.read_bytes)) r.read_kb_per_step = Number(((Number(r.read_bytes) / 1024) / rSteps).toFixed(1));
       normalizeEfficiencyRow(r, numOk(r.tool_calls) ? Number(r.tool_calls) : rSteps);
     });
-    (bundle.project_hierarchy && Array.isArray(bundle.project_hierarchy.top_projects) ? bundle.project_hierarchy.top_projects : []).forEach((p) => {
+    (bundle.project_hierarchy?.top_projects || []).forEach((p) => {
       if (!p) return;
       normalizeEfficiencyRow(p, Number(p.tool_calls ?? p.window_tool_calls ?? 0));
       if (p.rework_summary && typeof p.rework_summary === "object") normalizeEfficiencyRow(p.rework_summary, Number(p.tool_calls ?? p.window_tool_calls ?? 0));
     });
   }
+  function filterDemoWireHandshakes(bundle) {
+    if (V9.DemoQuota?.filterWireHandshakes) return V9.DemoQuota.filterWireHandshakes(bundle);
+    const wt = bundle?.wire_telemetry;
+    if (wt && Array.isArray(wt.recent_calls)) wt.recent_calls = wt.recent_calls.filter((r) => {
+      if (!r || typeof r !== "object") return false;
+      const rpc = String(r.rpc || "").trim().toLowerCase(), tool = String(r.tool || "").trim().toLowerCase();
+      return !((Boolean(rpc) && rpc !== "tools/call" && rpc !== "-") || HS_TOOLS.has(tool) || tool.startsWith("[rpc:") || tool.startsWith("notifications/"));
+    });
+  }
   function preserveMcpSummariesAndDigest(bundle, raw, snap) {
-    if (!bundle.api_digest) { const ad = (raw && raw.api_digest) || (snap && snap.api_digest) || null; if (ad && typeof ad === "object") bundle.api_digest = cloneJson(ad); }
-    const hs = bundle.wire_telemetry && bundle.wire_telemetry.protocol_handshakes;
+    if (!bundle.api_digest) { const ad = raw?.api_digest || snap?.api_digest || null; if (ad && typeof ad === "object") bundle.api_digest = cloneJson(ad); }
+    const hs = bundle.wire_telemetry?.protocol_handshakes;
     ["global_mcp_summary", "workspace_mcp_summary"].forEach((key) => {
-      const val = (raw && raw[key]) || (hs && hs[key]) || (snap && snap[key]) || null;
+      const val = raw?.[key] || hs?.[key] || snap?.[key] || null;
       if (val && typeof val === "object") { if (hs && !hs[key]) hs[key] = cloneJson(val); if (!bundle[key]) bundle[key] = cloneJson(val); }
     });
   }
   function getDemoStatsBundle(timeframe, mode, offset) {
-    const snap = getSnap();
-    if (!snap || !snap.bundles) return null;
-    const spec = resolveDemoSnapshotSpec(timeframe, mode, offset);
-    const raw = snap.bundles[spec.key] || snap.bundles.current_month || Object.values(snap.bundles)[0];
+    const snap = getSnap(); if (!snap?.bundles) return null;
+    const spec = resolveDemoSnapshotSpec(timeframe, mode, offset), raw = snap.bundles[spec.key] || snap.bundles.current_month || Object.values(snap.bundles)[0];
     if (!raw) return null;
     const bundle = cloneJson(raw);
     [bundle.model_usage_vs_target, bundle.model_balance].forEach((rows) => { if (Array.isArray(rows)) rows.forEach((m) => { if (m && m.pool != null) m.pool = cleanDemoPool(m.pool); }); });
     preserveMcpSummariesAndDigest(bundle, raw, snap); enrichDemoQuotaAndBurndown(bundle); ensureDemoCalibratorAlerts(bundle); ensureDemoEfficiencyData(bundle);
-    if (V9.DemoQuota && typeof V9.DemoQuota.decorate === "function") V9.DemoQuota.decorate(bundle);
-    if (window.V9DemoRecent && typeof window.V9DemoRecent.decorate === "function") window.V9DemoRecent.decorate(bundle);
+    if (bundle.subagent_series && Array.isArray(bundle.model_series?.dates)) bundle.subagent_series.dates = bundle.model_series.dates.slice();
+    if (V9.DemoQuota?.decorate) V9.DemoQuota.decorate(bundle);
+    else {
+      filterDemoWireHandshakes(bundle);
+      const poolS = bundle.daily_cost_by_pool?.totals?.all > 0 ? bundle.daily_cost_by_pool : buildFallbackDailyPool(bundle);
+      bundle.daily_cost_by_pool = poolS;
+      if (bundle.home_billing && typeof bundle.home_billing === "object") bundle.home_billing.daily_cost_by_pool = cloneJson(poolS);
+    }
+    if (window.V9DemoRecent?.decorate) window.V9DemoRecent.decorate(bundle);
     if (!bundle.code_health && snap.code_health) bundle.code_health = cloneJson(snap.code_health);
     const ver = demoAppVersion();
     if (isOldDemoVersion(bundle.version)) bundle.version = ver;
@@ -182,23 +174,17 @@
   }
   const getDemoBounds = (timeframe, mode, offset) => resolveDemoSnapshotSpec(timeframe, mode, offset);
   function getDemoWorkspaceTree() {
-    const raw = getSnap()?.workspace_tree;
-    const tree = raw ? cloneJson(raw) : { ok: true, version: demoAppVersion(), queue: { staged_count: 0, tickets: [] }, projects: [] };
+    const raw = getSnap()?.workspace_tree, tree = raw ? cloneJson(raw) : { ok: true, version: demoAppVersion(), queue: { staged_count: 0, tickets: [] }, projects: [] };
     if (isOldDemoVersion(tree.version)) tree.version = demoAppVersion();
     if (Array.isArray(tree.projects)) tree.projects.forEach((p) => normalizeDemoProject(p, null, null));
     return tree;
   }
   const getDemoSessionBucket = (sessionId) => (V9.DemoDocs ? V9.DemoDocs.getDemoSessionBucket(sessionId, V9.state.wsTree || getDemoWorkspaceTree()) : Promise.resolve({ ok: true, conversation_id: sessionId || "demo-session", artifacts: [], uploads: [], visual_artifacts: [], repo_visual_assets: [] }));
   const getDemoDocFile = (relPath, bucket) => (V9.DemoDocs ? V9.DemoDocs.getDemoDocFile(relPath, bucket) : Promise.resolve({ ok: true, rel_path: relPath || "session-summary.md", content: "", raw_content: "", size: 0 }));
-  function hierarchyProjects(h) {
-    if (!h) return [];
-    const other = Array.isArray(h.other_projects) ? h.other_projects : (h.other_projects && typeof h.other_projects === "object" ? [h.other_projects] : []);
-    return [...(h.top_projects || []), ...other, ...(h.idle_projects || [])];
-  }
+  const hierarchyProjects = (h) => (!h ? [] : [...(h.top_projects || []), ...(Array.isArray(h.other_projects) ? h.other_projects : (h.other_projects && typeof h.other_projects === "object" ? [h.other_projects] : [])), ...(h.idle_projects || [])]);
   function enrichHierarchy(h, snap) {
     if (!h) return;
-    const snapProjs = (snap || getSnap())?.workspace_tree?.projects || [];
-    const wsById = new Map(snapProjs.filter((p) => p && p.project_id).map((p) => [p.project_id, p]));
+    const snapProjs = (snap || getSnap())?.workspace_tree?.projects || [], wsById = new Map(snapProjs.filter((p) => p?.project_id).map((p) => [p.project_id, p]));
     let total = 0, bestId = "", bestTs = -1;
     for (const p of hierarchyProjects(h)) {
       normalizeDemoProject(p, wsById.get(p?.project_id), wsById);
@@ -209,33 +195,25 @@
         if (s.conversation_id && (!bestId || ts >= bestTs)) { bestTs = ts; bestId = s.conversation_id; }
       }
     }
-    const wsTotal = snapProjs.reduce((sum, p) => sum + ((p.sessions && p.sessions.length) || 0), 0);
-    if (!h.total_sessions_count) h.total_sessions_count = wsTotal || total;
+    if (!h.total_sessions_count) h.total_sessions_count = snapProjs.reduce((sum, p) => sum + (p.sessions?.length || 0), 0) || total;
     if (!h.latest_session_id && bestId) h.latest_session_id = bestId;
   }
 
   function buildScopedProjectSeries(proj, dates) {
-    const winStepsOf = (s) => Number(s && s.window_steps != null ? s.window_steps : (proj.is_idle ? 0 : (s && s.step_count) || 0));
-    const list = [...(proj.sessions || [])].sort((a, b) => winStepsOf(b) - winStepsOf(a) || Number((b && b.step_count) || 0) - Number((a && a.step_count) || 0));
-    const n = dates.length, keys = [], labels = {}, colors = {}, layers = {}, tokenLayers = {}, roster = [];
-    const pTotal = list.reduce((acc, s) => acc + winStepsOf(s), 0) || 1;
-    const pSeriesSteps = Array.isArray(proj.steps_series) ? proj.steps_series : [], pSeriesToks = Array.isArray(proj.tokens_series) ? proj.tokens_series : [];
-    const overflowSteps = new Array(n).fill(0), overflowTok = new Array(n).fill(0);
+    const winStepsOf = (s) => Number(s?.window_steps != null ? s.window_steps : (proj.is_idle ? 0 : s?.step_count || 0));
+    const list = [...(proj.sessions || [])].sort((a, b) => winStepsOf(b) - winStepsOf(a) || Number(b?.step_count || 0) - Number(a?.step_count || 0));
+    const n = dates.length, keys = [], labels = {}, colors = {}, layers = {}, tokenLayers = {}, roster = [], pTotal = list.reduce((acc, s) => acc + winStepsOf(s), 0) || 1;
+    const pSeriesSteps = Array.isArray(proj.steps_series) ? proj.steps_series : [], pSeriesToks = Array.isArray(proj.tokens_series) ? proj.tokens_series : [], overflowSteps = new Array(n).fill(0), overflowTok = new Array(n).fill(0);
     let otherCount = 0, activeIdx = 0;
     list.forEach((s, idx) => {
-      const cid = s.conversation_id || `sess-${idx}`, steps = winStepsOf(s), isAct = steps > 0;
-      const share = isAct ? Number(((steps / pTotal) * 100).toFixed(1)) : 0, slot = isAct ? (activeIdx < 11 ? activeIdx : 11) : 11;
-      const tokens = Number(s.window_tokens != null ? s.window_tokens : (proj.is_idle ? 0 : (s.tokens || 0)));
-      const costUsd = Number(s.window_cost_usd || 0), status = s.status || (s.is_running ? "RUNNING" : "IDLE");
-      roster.push(Object.assign({}, s, { short_id: cid.slice(0, 8), share_pct: share, color_slot: slot, window_steps: steps, window_tokens: tokens, window_cost_usd: costUsd, status, is_retired: Boolean(s.is_retired) || String(status).toUpperCase() === "RETIRED" }));
+      const cid = s.conversation_id || `sess-${idx}`, steps = winStepsOf(s), isAct = steps > 0, share = isAct ? Number(((steps / pTotal) * 100).toFixed(1)) : 0;
+      const slot = isAct ? (activeIdx < 11 ? activeIdx : 11) : 11, tokens = Number(s.window_tokens != null ? s.window_tokens : (proj.is_idle ? 0 : s.tokens || 0)), status = s.status || (s.is_running ? "RUNNING" : "IDLE");
+      roster.push(Object.assign({}, s, { short_id: cid.slice(0, 8), share_pct: share, color_slot: slot, window_steps: steps, window_tokens: tokens, window_cost_usd: Number(s.window_cost_usd || 0), status, is_retired: Boolean(s.is_retired) || String(status).toUpperCase() === "RETIRED" }));
       if (!isAct) return;
-      const weight = steps / pTotal;
-      const ss = Array.isArray(s.steps_series) && s.steps_series.length ? s.steps_series : pSeriesSteps.map((v) => Math.round(Number(v || 0) * weight));
-      const ts = Array.isArray(s.tokens_series) && s.tokens_series.length ? s.tokens_series : pSeriesToks.map((v) => Math.round(Number(v || 0) * weight));
+      const weight = steps / pTotal, ss = Array.isArray(s.steps_series) && s.steps_series.length ? s.steps_series : pSeriesSteps.map((v) => Math.round(Number(v || 0) * weight)), ts = Array.isArray(s.tokens_series) && s.tokens_series.length ? s.tokens_series : pSeriesToks.map((v) => Math.round(Number(v || 0) * weight));
       if (activeIdx < 11) {
         keys.push(cid); labels[cid] = s.title || cid.slice(0, 8); colors[cid] = activeIdx;
-        layers[cid] = Array.from({ length: n }, (_, i) => Number(ss[i] || 0));
-        tokenLayers[cid] = Array.from({ length: n }, (_, i) => Number(ts[i] || 0));
+        layers[cid] = Array.from({ length: n }, (_, i) => Number(ss[i] || 0)); tokenLayers[cid] = Array.from({ length: n }, (_, i) => Number(ts[i] || 0));
       } else { otherCount += 1; for (let i = 0; i < n; i += 1) { overflowSteps[i] += Number(ss[i] || 0); overflowTok[i] += Number(ts[i] || 0); } }
       activeIdx += 1;
     });
@@ -244,16 +222,11 @@
   }
 
   function finalizeScopedSessionLayers(proj, list, dates, keys, labels, colors, layers, tokenLayers, roster, overflowSteps, overflowTok, otherCount) {
-    const n = dates.length, pCostTotal = Number(proj.window_cost_usd || 0);
-    const pTokTotal = list.reduce((a, s) => a + Number((s && (s.window_tokens != null ? s.window_tokens : s.tokens)) || 0), 0) || Number(proj.window_tokens || 0);
+    const n = dates.length, pCostTotal = Number(proj.window_cost_usd || 0), pTokTotal = list.reduce((a, s) => a + Number(s?.window_tokens ?? s?.tokens ?? 0), 0) || Number(proj.window_tokens || 0);
     const pSeriesToks = Array.isArray(proj.tokens_series) ? proj.tokens_series : [], pSeriesCost = Array.isArray(proj.cost_series) ? proj.cost_series : [];
     const costPerTok = pTokTotal > 0 && pCostTotal > 0 ? pCostTotal / pTokTotal : 0, costLayers = {};
-    for (const cid of keys) {
-      if (cid === "__other_sessions__") continue;
-      costLayers[cid] = (tokenLayers[cid] || []).map((tv, i) => costPerTok > 0 ? Number((Number(tv || 0) * costPerTok).toFixed(4)) : Number((Number(pSeriesCost[i] || 0) * (Number(pSeriesToks[i] || 0) > 0 ? Number(tv || 0) / Number(pSeriesToks[i]) : 0)).toFixed(4)));
-    }
-    const slotW = String(dates[0] || "").length > 10 ? Math.min(n, 24) : 1;
-    const tailSum = (arr) => Array.isArray(arr) && arr.length ? arr.slice(-slotW).reduce((a, b) => a + Number(b || 0), 0) : 0;
+    for (const cid of keys) if (cid !== "__other_sessions__") costLayers[cid] = (tokenLayers[cid] || []).map((tv, i) => costPerTok > 0 ? Number((Number(tv || 0) * costPerTok).toFixed(4)) : Number((Number(pSeriesCost[i] || 0) * (Number(pSeriesToks[i] || 0) > 0 ? Number(tv || 0) / Number(pSeriesToks[i]) : 0)).toFixed(4)));
+    const slotW = String(dates[0] || "").length > 10 ? Math.min(n, 24) : 1, tailSum = (arr) => (Array.isArray(arr) && arr.length ? arr.slice(-slotW).reduce((a, b) => a + Number(b || 0), 0) : 0);
     roster.forEach((r) => {
       if (r.has_last_24h == null) r.has_last_24h = proj.has_last_24h !== false;
       if (r.has_last_24h && r.last_24h_steps == null) { r.last_24h_steps = tailSum(layers[r.conversation_id]); r.last_24h_tokens = tailSum(tokenLayers[r.conversation_id]); r.last_24h_cost_usd = Number(tailSum(costLayers[r.conversation_id]).toFixed(4)); }
@@ -270,69 +243,55 @@
 
   const roundUsd = (val, digits = 2) => { const f = 10 ** digits; return Math.round(Number(val || 0) * f) / f; };
   function scaleLayerMap(dates, fleetSteps, pStepsArr, srcLayers, floatDigits = 0) {
-    const out = {}, fleetSum = fleetSteps.reduce((a, b) => a + Number(b || 0), 0) || 1;
-    const ratio = pStepsArr.reduce((a, b) => a + Number(b || 0), 0) / fleetSum;
-    for (const [k, arr] of Object.entries(srcLayers || {})) {
-      out[k] = (arr || []).map((v, i) => {
-        const fs = Number(fleetSteps[i] || 0), slotRatio = fs > 0 && i < pStepsArr.length ? Number(pStepsArr[i] || 0) / fs : ratio;
-        const scaled = Number(v || 0) * Math.max(0, Math.min(1, slotRatio));
-        return floatDigits > 0 ? roundUsd(scaled, floatDigits) : Math.round(scaled);
-      });
-    }
+    const out = {}, fleetSum = fleetSteps.reduce((a, b) => a + Number(b || 0), 0) || 1, ratio = pStepsArr.reduce((a, b) => a + Number(b || 0), 0) / fleetSum;
+    for (const [k, arr] of Object.entries(srcLayers || {})) out[k] = (arr || []).map((v, i) => {
+      const fs = Number(fleetSteps[i] || 0), scaled = Number(v || 0) * Math.max(0, Math.min(1, fs > 0 && i < pStepsArr.length ? Number(pStepsArr[i] || 0) / fs : ratio));
+      return floatDigits > 0 ? roundUsd(scaled, floatDigits) : Math.round(scaled);
+    });
     return out;
   }
 
   function scopeHeatmapForProject(raw, dates, pStepsArr, pTokArr, sessCount, projCostUsd, pTokTotal) {
     const dayMap = {};
-    dates.forEach((d, i) => {
-      const day = String(d || "").slice(0, 10);
-      if (!day) return;
-      if (!dayMap[day]) dayMap[day] = { steps: 0, tokens: 0 };
-      dayMap[day].steps += Number(pStepsArr[i] || 0); dayMap[day].tokens += Number(pTokArr[i] || 0);
-    });
+    dates.forEach((d, i) => { const day = String(d || "").slice(0, 10); if (!day) return; if (!dayMap[day]) dayMap[day] = { steps: 0, tokens: 0 }; dayMap[day].steps += Number(pStepsArr[i] || 0); dayMap[day].tokens += Number(pTokArr[i] || 0); });
     const maxDaySteps = Math.max(1, ...Object.values(dayMap).map((x) => x.steps)), costPerTok = pTokTotal > 0 ? Number(projCostUsd || 0) / pTokTotal : 0;
     let activeDays = 0, peakDay = { date: "", steps: 0 };
-    if (Array.isArray(raw.heatmap_series)) {
-      raw.heatmap_series.forEach((cell) => {
-        const d = dayMap[cell.date] || { steps: 0, tokens: 0 };
-        cell.steps = d.steps; cell.tokens = d.tokens; cell.cost_usd = roundUsd(d.tokens * costPerTok, 4);
-        cell.tools = Math.round(d.steps * 0.62); cell.sessions = d.steps > 0 ? Math.max(1, sessCount) : 0;
-        cell.level = d.steps <= 0 ? 0 : Math.min(4, Math.max(1, Math.ceil((d.steps / maxDaySteps) * 4)));
-        if (d.steps > 0 && cell.in_window) activeDays += 1;
-        if (cell.in_window && d.steps >= peakDay.steps) peakDay = { date: cell.date, steps: d.steps };
-      });
-    }
+    if (Array.isArray(raw.heatmap_series)) raw.heatmap_series.forEach((cell) => {
+      const d = dayMap[cell.date] || { steps: 0, tokens: 0 };
+      cell.steps = d.steps; cell.tokens = d.tokens; cell.cost_usd = roundUsd(d.tokens * costPerTok, 4);
+      cell.tools = Math.round(d.steps * 0.62); cell.sessions = d.steps > 0 ? Math.max(1, sessCount) : 0;
+      cell.level = d.steps <= 0 ? 0 : Math.min(4, Math.max(1, Math.ceil((d.steps / maxDaySteps) * 4)));
+      if (d.steps > 0 && cell.in_window) activeDays += 1;
+      if (cell.in_window && d.steps >= peakDay.steps) peakDay = { date: cell.date, steps: d.steps };
+    });
     return { activeDays, peakDay };
   }
 
   function buildDemoProjectScope(proj, wsProj, snap, opts) {
-    const sessions = proj.sessions || [], ch = (snap && snap.code_health && snap.code_health.modular_hygiene) || {};
+    const sessions = proj.sessions || [], ch = snap?.code_health?.modular_hygiene || {};
     const maxSess = sessions.reduce((best, s) => (Number(s.step_count || s.window_steps || 0) > Number(best.step_count || best.window_steps || 0) ? s : best), sessions[0] || {});
     const maxSteps = Number(maxSess.step_count || maxSess.window_steps || 0), runCnt = sessions.filter((s) => s.is_running).length;
     const repo = redactDemoRepo(Object.assign({}, wsProj ? { slug: wsProj.slug, repo_slug: wsProj.repo_slug, repo_provider: wsProj.repo_provider, repo_label: wsProj.repo_label, repo_url: wsProj.repo_url } : {}, proj));
-    const rawScopeSess = Array.isArray(opts && opts.scopedSessions) ? opts.scopedSessions : sessions;
-    const scopeSessions = rawScopeSess.map((s) => {
+    const scopeSessions = (Array.isArray(opts?.scopedSessions) ? opts.scopedSessions : sessions).map((s) => {
       const sr = (s && (s.repo_url || s.repo_provider || s.repo_label)) ? redactDemoRepo(Object.assign({ project_id: proj.project_id, project_name: proj.project_name }, s)) : null;
-      return Object.assign({}, s, { short_id: (s && s.short_id) || String((s && s.conversation_id) || "").slice(0, 8) }, sr ? { repo_provider: sr.repo_provider, repo_label: sr.repo_label, repo_url: sr.repo_url } : {});
+      return Object.assign({}, s, { short_id: s?.short_id || String(s?.conversation_id || "").slice(0, 8) }, sr ? { repo_provider: sr.repo_provider, repo_label: sr.repo_label, repo_url: sr.repo_url } : {});
     });
-    const staged = Number(proj.staged_count || (wsProj && wsProj.staged_count) || 0);
-    const inWork = Number(proj.in_work_handoff_count || (wsProj && (wsProj.in_work_handoff_count ?? wsProj.in_work_count)) || 0);
-    const capSum = Number(proj.capture_count ?? wsProj?.capture_count ?? sessions.reduce((a, s) => a + Number((s && s.capture_count) || 0), 0));
+    const staged = Number(proj.staged_count || wsProj?.staged_count || 0), inWork = Number(proj.in_work_handoff_count || wsProj?.in_work_handoff_count || wsProj?.in_work_count || 0);
+    const capSum = Number(proj.capture_count ?? wsProj?.capture_count ?? sessions.reduce((a, s) => a + Number(s?.capture_count || 0), 0));
     const actSess = sessions.find((s) => s && (s.is_running || String(s.status || "").toUpperCase() === "RUNNING")) || sessions[0];
     return {
       project_id: proj.project_id, project_name: proj.project_name, slug: proj.slug || wsProj?.slug || "", color_slot: proj.color_slot || 0,
       repo_provider: repo.repo_provider, repo_label: repo.repo_label, repo_url: repo.repo_url,
-      workspace_path: (sessions[0] && sessions[0].workspace_path) || `/workspace/${proj.project_name}`,
-      fleet_window_steps: opts.fleetSteps, share_of_workstation_pct: Number((proj.share_pct != null ? proj.share_pct : opts.shareRatio * 100).toFixed(1)),
+      workspace_path: sessions[0]?.workspace_path || `/workspace/${proj.project_name}`, fleet_window_steps: opts.fleetSteps,
+      share_of_workstation_pct: Number((proj.share_pct != null ? proj.share_pct : opts.shareRatio * 100).toFixed(1)),
       total_sessions: sessions.length, running_count: runCnt, idle_count: Math.max(0, sessions.length - runCnt),
-      active_sessions_count: Number(proj.active_sessions_count != null ? proj.active_sessions_count : (proj.is_idle ? 0 : sessions.filter((s) => Number((s && s.window_steps) || 0) > 0).length)),
+      active_sessions_count: Number(proj.active_sessions_count != null ? proj.active_sessions_count : (proj.is_idle ? 0 : sessions.filter((s) => Number(s?.window_steps || 0) > 0).length)),
       window_cost_usd: roundUsd(opts.pCost, 2), avg_cost_per_session: roundUsd(opts.pCost / Math.max(1, sessions.length), 2),
       avg_tokens_per_session: Math.round(opts.pTok / Math.max(1, sessions.length)), active_days: opts.activeDays,
       staged_count: staged, in_work_handoff_count: inWork, active_staged_handoffs: Number(proj.active_staged_handoffs ?? (staged + inWork)),
       unread_relays: Number(proj.unread_relays ?? proj.unread_count ?? wsProj?.unread_relays ?? wsProj?.unread_count ?? 0),
-      capture_count: capSum, working_on_now: proj.working_on_now || wsProj?.working_on_now || (actSess && actSess.title) || "",
-      completed_count: Number((wsProj && wsProj.completed_count) || 0), staged_handoffs: proj.staged_handoffs || (wsProj && wsProj.staged_handoffs) || [],
-      sessions: scopeSessions,
+      capture_count: capSum, working_on_now: proj.working_on_now || wsProj?.working_on_now || actSess?.title || "",
+      completed_count: Number(wsProj?.completed_count || 0), staged_handoffs: proj.staged_handoffs || wsProj?.staged_handoffs || [], sessions: scopeSessions,
       context_budget: { max_session_steps: maxSteps, rollover_seam_steps: 700, budget_pct: Math.min(100, Number(((maxSteps / 700) * 100).toFixed(1))), top_session_id: maxSess.conversation_id || "", top_session_title: maxSess.title || "", running_count: runCnt, idle_count: Math.max(0, sessions.length - runCnt) },
       code_health: { available: true, workspace_path: `/workspace/${proj.project_name}`, target_lines: 500, ceiling_lines: 650, total_modules: ch.total_modules || 24, compliant_500: ch.compliant_500 || 24, warning_501_650: ch.warning_501_650 || 0, violations_over_650: ch.violations_over_650 || 0, total_lines: ch.total_lines || 6400, modules: (ch.modules || []).slice(0, 14) },
     };
@@ -340,17 +299,14 @@
 
   function synthesizeWsFallbackProject(projectId, wsProj, otherProjects) {
     if (!wsProj) return null;
-    const ovfStepsArr = Array.isArray(otherProjects && otherProjects.steps_series) ? otherProjects.steps_series : [];
-    const ovfTokArr = Array.isArray(otherProjects && otherProjects.tokens_series) ? otherProjects.tokens_series : [];
-    const ovfSess = (otherProjects && Array.isArray(otherProjects.sessions)) ? otherProjects.sessions : [];
-    const wsIds = new Set((wsProj.sessions || []).map((s) => s.conversation_id)), matched = ovfSess.filter((s) => s && wsIds.has(s.conversation_id));
-    const ovfTotal = Math.max(1, Number((otherProjects && otherProjects.window_steps) || ovfStepsArr.reduce((a, b) => a + b, 0) || 1));
-    const mSteps = matched.reduce((a, s) => a + Number(s.window_steps || 0), 0), mTok = matched.reduce((a, s) => a + Number(s.window_tokens || 0), 0);
-    const mCost = matched.reduce((a, s) => a + Number(s.window_cost_usd || 0), 0), mRatio = mSteps > 0 ? mSteps / ovfTotal : 0;
+    const ovfStepsArr = Array.isArray(otherProjects?.steps_series) ? otherProjects.steps_series : [], ovfTokArr = Array.isArray(otherProjects?.tokens_series) ? otherProjects.tokens_series : [];
+    const ovfSess = Array.isArray(otherProjects?.sessions) ? otherProjects.sessions : [], wsIds = new Set((wsProj.sessions || []).map((s) => s.conversation_id));
+    const matched = ovfSess.filter((s) => s && wsIds.has(s.conversation_id)), ovfTotal = Math.max(1, Number(otherProjects?.window_steps || ovfStepsArr.reduce((a, b) => a + b, 0) || 1));
+    const mSteps = matched.reduce((a, s) => a + Number(s.window_steps || 0), 0), mTok = matched.reduce((a, s) => a + Number(s.window_tokens || 0), 0), mCost = matched.reduce((a, s) => a + Number(s.window_cost_usd || 0), 0), mRatio = mSteps > 0 ? mSteps / ovfTotal : 0;
     return {
       project_id: projectId, project_name: wsProj.project_name || projectId, color_slot: 10, window_steps: mSteps, window_tokens: mTok, window_cost_usd: roundUsd(mCost, 2),
       sessions: matched.length ? matched : (wsProj.sessions || []).map((s) => Object.assign({}, s, { window_steps: 0, window_tokens: 0, window_cost_usd: 0 })),
-      active_sessions_count: matched.filter((s) => Number((s && s.window_steps) || 0) > 0).length,
+      active_sessions_count: matched.filter((s) => Number(s?.window_steps || 0) > 0).length,
       steps_series: mSteps > 0 && ovfStepsArr.length ? ovfStepsArr.map((v) => Math.round(Number(v || 0) * mRatio)) : [],
       tokens_series: mSteps > 0 && ovfTokArr.length ? ovfTokArr.map((v) => Math.round(Number(v || 0) * mRatio)) : [], is_idle: mSteps <= 0,
     };
@@ -361,29 +317,47 @@
     const match = (p) => matchesProjKey(p, projectId) || (wsProj ? matchesProjKey(p, wsProj.project_id) : false);
     const direct = hierarchyProjects(h).find((p) => p && !p.is_rollup && match(p));
     if (direct) return direct;
-    const mSess = (h.other_projects && Array.isArray(h.other_projects.sessions)) ? h.other_projects.sessions.filter((s) => s && match(s)) : [];
+    const mSess = Array.isArray(h.other_projects?.sessions) ? h.other_projects.sessions.filter((s) => s && match(s)) : [];
     if (mSess.length) {
       const mPid = mSess[0].project_id || wsProj?.project_id || projectId;
-      return {
-        project_id: mPid, project_name: mSess[0].project_name || wsProj?.project_name || mPid, sessions: mSess, color_slot: 10,
-        window_steps: mSess.reduce((a, s) => a + Number(s.window_steps || 0), 0), window_tokens: mSess.reduce((a, s) => a + Number(s.window_tokens || 0), 0),
-        window_cost_usd: roundUsd(mSess.reduce((a, s) => a + Number(s.window_cost_usd || 0), 0), 2), active_sessions_count: mSess.filter((s) => Number(s?.window_steps || 0) > 0).length,
-      };
+      return { project_id: mPid, project_name: mSess[0].project_name || wsProj?.project_name || mPid, sessions: mSess, color_slot: 10, window_steps: mSess.reduce((a, s) => a + Number(s.window_steps || 0), 0), window_tokens: mSess.reduce((a, s) => a + Number(s.window_tokens || 0), 0), window_cost_usd: roundUsd(mSess.reduce((a, s) => a + Number(s.window_cost_usd || 0), 0), 2), active_sessions_count: mSess.filter((s) => Number(s?.window_steps || 0) > 0).length };
     }
     const fallbackProj = wsProj || Object.values(snap?.bundles || {}).reduce((hit, b) => hit || hierarchyProjects(b?.project_hierarchy || {}).find((p) => p && !p.is_rollup && match(p)), null);
     const rId = fallbackProj?.project_id || projectId;
     return synthesizeWsFallbackProject(rId, fallbackProj, h.other_projects) || { project_id: rId, project_name: fallbackProj?.project_name || rId, sessions: [], color_slot: 10, window_steps: 0, window_tokens: 0, active_sessions_count: 0, is_idle: true };
   }
 
-  function scopeCalibratorAndBilling(raw, _proj, sessions, pSteps, pTok, pCost, pForeUsd, hm) {
+  function buildFallbackDailyPool(b, opts) {
+    const ms = b?.model_series || {}, dates = Array.isArray(ms.dates) ? ms.dates.slice() : [], n = dates.length;
+    const sh = Number(ms.step_hours || (String(dates[0] || "").length > 10 ? 1 : 24)), res = sh === 168 ? "weekly" : (sh === 1 ? "hourly" : "daily");
+    const g = new Array(n).fill(0), p = new Array(n).fill(0), a = new Array(n).fill(0);
+    Object.entries(ms.cost_layers || {}).forEach(([mk, arr]) => {
+      if (!Array.isArray(arr)) return;
+      const dst = /partner|claude|opus|sonnet|gpt|anthropic/i.test(mk) ? p : g;
+      for (let i = 0; i < Math.min(n, arr.length); i += 1) dst[i] += Math.max(0, Number(arr[i] || 0));
+    });
+    const apiTot = Math.max(0, Number(opts?.apiTotalUsd ?? b?.home_billing?.summary?.direct_api_usd ?? b?.billing_comparison?.api_metered_usd ?? 0));
+    const w = g.map((v, i) => v + p[i]), wSum = w.reduce((acc, x) => acc + x, 0);
+    if (n > 0 && apiTot > 0) for (let i = 0; i < n; i += 1) a[i] = roundUsd(wSum > 0 ? apiTot * (w[i] / wSum) : apiTot / n, 4);
+    const gR = g.map((v) => roundUsd(v, 4)), pR = p.map((v) => roundUsd(v, 4));
+    const gT = roundUsd(gR.reduce((s, v) => s + v, 0), 2), pT = roundUsd(pR.reduce((s, v) => s + v, 0), 2), aT = roundUsd(a.reduce((s, v) => s + v, 0), 2);
+    return { resolution: res, step_hours: sh, dates, keys: ["google", "partner", "api"], labels: { google: "Antigravity Gemini Pool", partner: "Partner Pool", api: "Metered Gemini API" }, layers: { google: gR, partner: pR, api: a }, totals: { google: gT, partner: pT, api: aT, all: roundUsd(gT + pT + aT, 2) } };
+  }
+
+  function scopeCalibratorAndBilling(raw, _proj, sessions, pSteps, pTok, pCost, pForeUsd, hm, costRatio) {
     const avgCostDay = roundUsd(pCost / Math.max(1, hm.activeDays), 2), deltaUsd = roundUsd(pForeUsd - pCost, 2);
     const deltaPct = pCost > 0 ? Number((((pForeUsd - pCost) / pCost) * 100).toFixed(1)) : 0, tokPerStd = pForeUsd > 0 ? Number((pTok / pForeUsd).toFixed(1)) : 0;
     if (raw.billing_comparison) {
-      const bc = raw.billing_comparison;
+      const bc = raw.billing_comparison, pApi = roundUsd(Number(bc.api_metered_usd || 0) * costRatio, 2), pEstApi = roundUsd(Math.max(pCost, pForeUsd) + pApi, 2);
+      const nextTiers = (bc.tiers || []).map((t) => {
+        const sw = Number(t.grand_total_usd != null ? t.grand_total_usd : (t.window_cost_usd || t.monthly_usd || 0));
+        return Object.assign({}, t, { net_savings_usd: roundUsd(pEstApi - sw, 2), value_multiplier: sw > 0 ? roundUsd(pEstApi / sw, 2) : 0 });
+      });
+      const curT = nextTiers.find((t) => t.is_current) || nextTiers[0] || {}, pActSpend = roundUsd(curT.grand_total_usd ?? bc.actual_spend_usd ?? 0, 2);
       raw.billing_comparison = Object.assign({}, bc, {
-        historical_usd: pCost, forecast_usd: pForeUsd, promo_usd: pCost, standard_usd: pForeUsd, avg_usd_per_active_day: avgCostDay,
-        active_days: Math.max(1, hm.activeDays), forecast_delta_usd: deltaUsd, forecast_delta_pct: deltaPct, standard_delta_usd: deltaUsd, standard_delta_pct: deltaPct, tokens_per_standard_dollar: tokPerStd,
-        tiers: (bc.tiers || []).map((t) => { const sw = Number(t.window_cost_usd || t.monthly_usd || 0); return Object.assign({}, t, { net_savings_usd: roundUsd(pCost - sw, 2), value_multiplier: sw > 0 ? roundUsd(pCost / sw, 2) : 0 }); }),
+        historical_usd: pCost, forecast_usd: pForeUsd, promo_usd: pCost, standard_usd: pForeUsd, est_api_only_usd: pEstApi, actual_spend_usd: pActSpend,
+        net_savings_usd: roundUsd(pEstApi - pActSpend, 2), avg_usd_per_active_day: avgCostDay, active_days: Math.max(1, hm.activeDays),
+        forecast_delta_usd: deltaUsd, forecast_delta_pct: deltaPct, standard_delta_usd: deltaUsd, standard_delta_pct: deltaPct, tokens_per_standard_dollar: tokPerStd, tiers: nextTiers,
       });
     }
     const uc = raw.usage_calibrator && typeof raw.usage_calibrator === "object" ? raw.usage_calibrator : {};
@@ -399,46 +373,74 @@
   }
 
   function scopeReworkSummary(raw, proj, pSteps, shareRatio) {
-    const rs = raw.rework_summary || {}, pr = proj && proj.rework_summary && typeof proj.rework_summary === "object" ? proj.rework_summary : null;
-    const tCalls = Number((raw.kpis && raw.kpis.window_tool_calls) || 0);
+    const rs = raw.rework_summary || {}, pr = proj?.rework_summary && typeof proj.rework_summary === "object" ? proj.rework_summary : null, tCalls = Number(raw.kpis?.window_tool_calls || 0);
     if (pSteps <= 0) { raw.rework_summary = normalizeEfficiencyRow(Object.assign({}, rs, ZERO_EFF_RS, { failed_tool_steps: 0, tool_success_pct: null }), 0); return; }
-    const pick = (k, d) => (pr && pr[k] != null ? Number(pr[k]) : (proj && proj[k] != null ? Number(proj[k]) : d));
+    const pick = (k, d) => (pr?.[k] != null ? Number(pr[k]) : (proj?.[k] != null ? Number(proj[k]) : d));
     const failedSteps = pick("failed_tool_steps", Math.round(Number(rs.failed_tool_steps || 0) * shareRatio));
     const editOps = pick("edit_ops", Number(rs.edit_ops || 0) > 0 ? Math.max(1, Math.round(Number(rs.edit_ops) * shareRatio)) : 0);
     if (editOps <= 0) { raw.rework_summary = normalizeEfficiencyRow(Object.assign({}, rs, ZERO_EFF_RS, { failed_tool_steps: failedSteps, tool_success_pct: null }), tCalls); return; }
     const epfRaw = pr?.edits_per_file_per_session ?? pr?.edits_per_file ?? proj?.edits_per_file_per_session ?? proj?.edits_per_file ?? null;
-    const nextRs = Object.assign({}, rs, {
+    raw.rework_summary = normalizeEfficiencyRow(Object.assign({}, rs, {
       edit_ops: editOps, unique_files_edited: pick("unique_files_edited", Math.max(1, Math.round(Number(rs.unique_files_edited || 1) * shareRatio))),
       rework_loops: pick("rework_loops", Math.round(Number(rs.rework_loops || 0) * shareRatio)), read_bytes: pick("read_bytes", Math.round(Number(rs.read_bytes || 0) * shareRatio)),
       failed_tool_steps: failedSteps, sessions_with_edits: pick("sessions_with_edits", Math.max(1, Math.round(Number(rs.sessions_with_edits || 1) * shareRatio))),
-      first_pass_clean_pct: pr && pr.first_pass_clean_pct != null ? Number(pr.first_pass_clean_pct) : null,
+      first_pass_clean_pct: pr?.first_pass_clean_pct != null ? Number(pr.first_pass_clean_pct) : null,
       edits_per_file: epfRaw != null ? Number(epfRaw) : null, edits_per_file_per_session: epfRaw != null ? Number(epfRaw) : null,
       rework_rate_pct: null, read_kb_per_edit: null, tool_success_pct: null,
-    });
-    raw.rework_summary = normalizeEfficiencyRow(nextRs, tCalls);
+    }), tCalls);
   }
+
+  function scopeSubagentsForProject(raw, dates, fleetSeries, pStepsArr, sessions, pSteps, shareRatio) {
+    if (raw.subagent_series) raw.subagent_series.dates = Array.isArray(raw.model_series?.dates) ? raw.model_series.dates.slice() : dates.slice();
+    const subRuns = sessions.reduce((acc, s) => acc + Number(s?.subagent_runs || 0), 0);
+    const hasAct = subRuns > 0 || pSteps > 0 || sessions.some((s) => Number(s?.window_steps || s?.step_count || 0) > 0);
+    if (!hasAct) {
+      if (raw.subagent_series) { raw.subagent_series.keys = []; raw.subagent_series.layers = {}; raw.subagent_series.token_layers = {}; raw.subagent_series.cost_layers = {}; }
+      raw.subagent_list = []; return 0;
+    }
+    const fleetSub = Math.max(1, Number(raw.kpis?.total_subagents_spawned || subRuns || 1));
+    const subRatio = subRuns > 0 ? Math.min(1, subRuns / fleetSub) : Math.max(shareRatio, 1 / fleetSub);
+    if (raw.subagent_series) {
+      raw.subagent_series.layers = scaleLayerMap(dates, fleetSeries, pStepsArr, raw.subagent_series.layers);
+      raw.subagent_series.token_layers = scaleLayerMap(dates, fleetSeries, pStepsArr, raw.subagent_series.token_layers);
+      if (raw.subagent_series.cost_layers) raw.subagent_series.cost_layers = scaleLayerMap(dates, fleetSeries, pStepsArr, raw.subagent_series.cost_layers, 4);
+    }
+    const origList = Array.isArray(raw.subagent_list) ? raw.subagent_list : [], sc = (v) => Math.max(0, Math.round((v || 0) * subRatio));
+    const scaleRow = (r, forceMin) => {
+      const newRuns = forceMin ? Math.max(1, sc(r.runs)) : sc(r.runs);
+      const scaled = {
+        runs: newRuns, steps: forceMin ? Math.max(1, sc(r.steps)) : sc(r.steps), tokens: forceMin ? Math.max(1, sc(r.tokens)) : sc(r.tokens),
+        est_cost_usd: roundUsd((r.est_cost_usd || 0) * subRatio, 2), over_120_runs: Math.min(newRuns, sc(r.over_120_runs)),
+        read_bytes: r.read_bytes != null ? sc(r.read_bytes) : 0, last_24h_steps: r.last_24h_steps != null ? sc(r.last_24h_steps) : null,
+        last_24h_tokens: r.last_24h_tokens != null ? sc(r.last_24h_tokens) : null, last_24h_cost_usd: r.last_24h_cost_usd != null ? roundUsd(r.last_24h_cost_usd * subRatio, 4) : null,
+      };
+      if (!r.is_read_only || r.edit_ops != null) Object.assign(scaled, { edit_ops: sc(r.edit_ops), unique_files_edited: sc(r.unique_files_edited), rework_loops: sc(r.rework_loops) });
+      return Object.assign({}, r, scaled);
+    };
+    let nextList = origList.map((r) => scaleRow(r, false)).filter((r) => r.runs > 0);
+    if (!nextList.length && origList.length) nextList = origList.slice(0, Math.min(3, origList.length)).map((r) => scaleRow(r, true));
+    raw.subagent_list = nextList;
+    return subRuns > 0 ? subRuns : (nextList.reduce((a, r) => a + (r.runs || 0), 0) || Math.max(1, Math.round(fleetSub * shareRatio)));
+  }
+
   function getScopedDemoStatsBundle(timeframe, mode, offset, projectId) {
     const raw = getDemoStatsBundle(timeframe, mode, offset);
     if (!raw) return raw;
-    const snap = getSnap();
-    enrichHierarchy(raw.project_hierarchy, snap);
+    const snap = getSnap(); enrichHierarchy(raw.project_hierarchy, snap);
     if (!projectId) return raw;
-    const unfilteredHome = cloneJson(raw);
-    const wsProjs = snap?.workspace_tree?.projects || [], h = raw.project_hierarchy || {};
+    const unfilteredHome = cloneJson(raw), wsProjs = snap?.workspace_tree?.projects || [], h = raw.project_hierarchy || {};
     let wsProj = wsProjs.find((p) => matchesProjKey(p, projectId)) || null;
     const resolved = resolveScopedProject(projectId, snap, h, wsProj);
     if (!wsProj && resolved?.project_id) wsProj = wsProjs.find((p) => matchesProjKey(p, resolved.project_id)) || null;
-    const proj = normalizeDemoProject(resolved, wsProj, null);
-    const dates = h.dates || (raw.velocity_series && raw.velocity_series.dates) || [];
+    const proj = normalizeDemoProject(resolved, wsProj, null), dates = h.dates || raw.velocity_series?.dates || [];
     const pStepsArr = Array.isArray(proj.steps_series) && proj.steps_series.length ? proj.steps_series : dates.map(() => 0);
     const pTokArr = Array.isArray(proj.tokens_series) && proj.tokens_series.length ? proj.tokens_series : dates.map(() => 0);
-    const sessions = proj.sessions || [], fleetSteps = Number((raw.kpis && (raw.kpis.window_steps || raw.kpis.period_steps)) || 1);
-    const pSteps = Number(proj.window_steps != null ? proj.window_steps : pStepsArr.reduce((a, b) => a + b, 0));
-    const pTok = Number(proj.window_tokens != null ? proj.window_tokens : pTokArr.reduce((a, b) => a + b, 0));
-    const fleetSeries = (raw.velocity_series && raw.velocity_series.values) || [], shareRatio = fleetSteps > 0 ? pSteps / fleetSteps : 0;
-    const pCost = proj.window_cost_usd != null ? Number(proj.window_cost_usd) : roundUsd(Number((raw.kpis && raw.kpis.window_cost_usd) || 0) * shareRatio, 2);
-    const fleetCost = Number((raw.kpis && raw.kpis.window_cost_usd) || 0), costRatio = fleetCost > 0 ? pCost / fleetCost : shareRatio;
-    const pForeUsd = roundUsd(Number((raw.kpis && raw.kpis.forecast_cost_usd) || fleetCost) * costRatio, 2);
+    const sessions = proj.sessions || [], fleetSteps = Number(raw.kpis?.window_steps || raw.kpis?.period_steps || 1);
+    const pSteps = Number(proj.window_steps != null ? proj.window_steps : pStepsArr.reduce((a, b) => a + b, 0)), pTok = Number(proj.window_tokens != null ? proj.window_tokens : pTokArr.reduce((a, b) => a + b, 0));
+    const fleetSeries = raw.velocity_series?.values || [], shareRatio = fleetSteps > 0 ? pSteps / fleetSteps : 0;
+    const pCost = proj.window_cost_usd != null ? Number(proj.window_cost_usd) : roundUsd(Number(raw.kpis?.window_cost_usd || 0) * shareRatio, 2);
+    const fleetCost = Number(raw.kpis?.window_cost_usd || 0), costRatio = fleetCost > 0 ? pCost / fleetCost : shareRatio;
+    const pForeUsd = roundUsd(Number(raw.kpis?.forecast_cost_usd || fleetCost) * costRatio, 2);
     const hm = scopeHeatmapForProject(raw, dates, pStepsArr, pTokArr, sessions.length, pCost, pTok), costPerTok = pTok > 0 ? pCost / pTok : 0;
     if (raw.velocity_series) {
       const vLen = (raw.velocity_series.dates || []).length;
@@ -452,46 +454,43 @@
     }
     if (Array.isArray(raw.model_usage_vs_target)) {
       raw.model_usage_vs_target = raw.model_usage_vs_target.map((m) => Object.assign({}, m, {
-        calls: Math.round((m.calls || 0) * shareRatio), actual_calls: Math.round((m.actual_calls != null ? m.actual_calls : (m.calls || 0)) * shareRatio),
-        tokens: Math.round((m.tokens || 0) * shareRatio), est_tokens: Math.round((m.est_tokens != null ? m.est_tokens : (m.tokens || 0)) * shareRatio),
+        calls: Math.round((m.calls || 0) * shareRatio), actual_calls: Math.round((m.actual_calls ?? m.calls ?? 0) * shareRatio),
+        tokens: Math.round((m.tokens || 0) * shareRatio), est_tokens: Math.round((m.est_tokens ?? m.tokens ?? 0) * shareRatio),
         est_cost_usd: roundUsd((m.est_cost_usd || 0) * costRatio, 2), forecast_cost_usd: roundUsd((m.forecast_cost_usd || 0) * costRatio, 2),
         last_24h_steps: m.last_24h_steps != null ? Math.round(m.last_24h_steps * shareRatio) : null, last_24h_tokens: m.last_24h_tokens != null ? Math.round(m.last_24h_tokens * shareRatio) : null,
         last_24h_cost_usd: m.last_24h_cost_usd != null ? roundUsd(m.last_24h_cost_usd * costRatio, 4) : null, share_pct: Number((m.share_pct || 0).toFixed(1)),
       }));
     }
-    const subRuns = sessions.reduce((acc, s) => acc + Number(s.subagent_runs || 0), 0);
-    if (subRuns <= 0) {
-      if (raw.subagent_series) { raw.subagent_series.keys = []; raw.subagent_series.layers = {}; raw.subagent_series.token_layers = {}; raw.subagent_series.cost_layers = {}; }
-      raw.subagent_list = [];
-    } else {
-      const subRatio = subRuns / Math.max(1, Number((raw.kpis && raw.kpis.total_subagents_spawned) || subRuns));
-      if (raw.subagent_series) {
-        raw.subagent_series.layers = scaleLayerMap(dates, fleetSeries, pStepsArr, raw.subagent_series.layers);
-        raw.subagent_series.token_layers = scaleLayerMap(dates, fleetSeries, pStepsArr, raw.subagent_series.token_layers);
-        if (raw.subagent_series.cost_layers) raw.subagent_series.cost_layers = scaleLayerMap(dates, fleetSeries, pStepsArr, raw.subagent_series.cost_layers, 4);
-      }
-      if (Array.isArray(raw.subagent_list)) {
-        const sc = (v) => Math.max(0, Math.round((v || 0) * subRatio));
-        raw.subagent_list = raw.subagent_list.map((r) => {
-          const newRuns = sc(r.runs), scaled = { runs: newRuns, steps: sc(r.steps), tokens: sc(r.tokens), est_cost_usd: roundUsd((r.est_cost_usd || 0) * subRatio, 2), over_120_runs: Math.min(newRuns, sc(r.over_120_runs)), read_bytes: r.read_bytes != null ? sc(r.read_bytes) : 0, last_24h_steps: r.last_24h_steps != null ? sc(r.last_24h_steps) : null, last_24h_tokens: r.last_24h_tokens != null ? sc(r.last_24h_tokens) : null, last_24h_cost_usd: r.last_24h_cost_usd != null ? roundUsd(r.last_24h_cost_usd * subRatio, 4) : null };
-          if (!r.is_read_only || r.edit_ops != null) Object.assign(scaled, { edit_ops: sc(r.edit_ops), unique_files_edited: sc(r.unique_files_edited), rework_loops: sc(r.rework_loops) });
-          return Object.assign({}, r, scaled);
-        }).filter((r) => r.runs > 0);
-      }
-    }
+    const effSubRuns = scopeSubagentsForProject(raw, dates, fleetSeries, pStepsArr, sessions, pSteps, shareRatio);
     raw.project_sessions_series = buildScopedProjectSeries(proj, dates);
-    raw.kpis = Object.assign({}, raw.kpis, {
-      total_conversations: sessions.length, total_subagents_spawned: subRuns, window_steps: pSteps, period_steps: pSteps,
-      window_tool_calls: Math.round(Number((raw.kpis && raw.kpis.window_tool_calls) || 0) * shareRatio),
-      window_tokens: pTok, window_cost_usd: pCost, forecast_cost_usd: pForeUsd, cost_per_day_usd: roundUsd(pCost / Math.max(1, hm.activeDays), 2), active_days: hm.activeDays,
-      avg_daily_steps: Number((pSteps / Math.max(1, hm.activeDays)).toFixed(1)), tok_per_day: Math.round(pTok / Math.max(1, hm.activeDays)), peak_day: hm.peakDay,
-    });
-    scopeCalibratorAndBilling(raw, proj, sessions, pSteps, pTok, pCost, pForeUsd, hm);
+    raw.kpis = Object.assign({}, raw.kpis, { total_conversations: sessions.length, total_subagents_spawned: effSubRuns, window_steps: pSteps, period_steps: pSteps, window_tool_calls: Math.round(Number(raw.kpis?.window_tool_calls || 0) * shareRatio), window_tokens: pTok, window_cost_usd: pCost, forecast_cost_usd: pForeUsd, cost_per_day_usd: roundUsd(pCost / Math.max(1, hm.activeDays), 2), active_days: hm.activeDays, avg_daily_steps: Number((pSteps / Math.max(1, hm.activeDays)).toFixed(1)), tok_per_day: Math.round(pTok / Math.max(1, hm.activeDays)), peak_day: hm.peakDay });
+    scopeCalibratorAndBilling(raw, proj, sessions, pSteps, pTok, pCost, pForeUsd, hm, costRatio);
     scopeReworkSummary(raw, proj, pSteps, shareRatio);
     V9.DemoRecent?.scopeInsights?.(raw, proj, sessions, pSteps, shareRatio);
     raw.hourly_whiskers = null; raw.project_scope = buildDemoProjectScope(proj, wsProj, snap, { fleetSteps, pTok, pCost, shareRatio, activeDays: hm.activeDays, scopedSessions: raw.project_sessions_series.sessions });
     if (unfilteredHome.home_billing) raw.home_billing = unfilteredHome.home_billing;
     raw.project_billing = V9.BillingClient?.buildScopedFallback ? V9.BillingClient.buildScopedFallback(raw, unfilteredHome || raw) : raw.project_billing;
+    const projApiUsd = roundUsd(raw.project_billing?.direct_api_usd ?? unfilteredHome?.home_billing?.fleet_alloc_index?.[proj.project_id]?.direct_api_usd ?? (Number(unfilteredHome?.daily_cost_by_pool?.totals?.api || 0) * costRatio), 2);
+    const uPool = unfilteredHome?.daily_cost_by_pool, uTot = uPool?.totals || {}, hasHomePool = Number(uTot.google || 0) + Number(uTot.partner || 0) + Number(uTot.api || 0) > 0;
+    let scopedPool = (V9.DemoQuota?.buildDailyCostByPool || buildFallbackDailyPool)(raw, { apiTotalUsd: projApiUsd });
+    const hasScopedGp = Number(scopedPool?.totals?.google || 0) + Number(scopedPool?.totals?.partner || 0) > 0;
+    if ((!hasScopedGp && (Number(uTot.google || 0) + Number(uTot.partner || 0)) > 0 || !(scopedPool?.totals?.all > 0) && hasHomePool) && costRatio > 0 && uPool?.layers) {
+      const sc = (a) => (Array.isArray(a) ? a.map((v) => roundUsd(Number(v || 0) * costRatio, 4)) : []), gL = sc(uPool.layers.google), pL = sc(uPool.layers.partner), aL = sc(uPool.layers.api);
+      const gT = roundUsd(gL.reduce((s, v) => s + v, 0), 2), pT = roundUsd(pL.reduce((s, v) => s + v, 0), 2), aT = roundUsd(projApiUsd || aL.reduce((s, v) => s + v, 0), 2);
+      scopedPool = Object.assign({}, cloneJson(uPool), { layers: { google: gL, partner: pL, api: aL }, totals: { google: gT, partner: pT, api: aT, all: roundUsd(gT + pT + aT, 2) } });
+    }
+    raw.daily_cost_by_pool = scopedPool;
+    if (!raw.project_billing || typeof raw.project_billing !== "object") raw.project_billing = { project_id: proj.project_id, project_name: proj.project_name };
+    let pBd = proj?.pool_breakdown || raw.project_billing.pool_breakdown || (unfilteredHome?.home_billing?.project_cost_rows || []).find((r) => matchesProjKey(r, proj.project_id))?.pool_breakdown;
+    if (!pBd || typeof pBd !== "object") {
+      const sTot = scopedPool?.totals || {}, gUsd = roundUsd(hasHomePool ? Number(uTot.google || 0) * costRatio : Number(sTot.google || 0), 2), pUsd = roundUsd(hasHomePool ? Number(uTot.partner || 0) * costRatio : Number(sTot.partner || 0), 2), aUsd = roundUsd(projApiUsd || (hasHomePool ? Number(uTot.api || 0) * costRatio : Number(sTot.api || 0)), 2);
+      const vals = [Math.max(0, gUsd), Math.max(0, pUsd), Math.max(0, aUsd)], tot = vals[0] + vals[1] + vals[2], pcts = tot > 0 ? vals.map((v) => Math.round((v / tot) * 1000) / 10) : [0, 0, 0];
+      const diff = tot > 0 ? Math.round((100 - (pcts[0] + pcts[1] + pcts[2])) * 10) / 10 : 0;
+      if (Math.abs(diff) >= 0.05) { const b = [0, 1, 2].reduce((m, i) => (vals[i] > vals[m] ? i : m), 0); pcts[b] = Math.round(Math.max(0, pcts[b] + diff) * 10) / 10; }
+      pBd = { google_usd: gUsd, partner_usd: pUsd, api_usd: aUsd, google_pct: pcts[0], partner_pct: pcts[1], api_pct: pcts[2], total_usd: roundUsd(tot, 2) };
+    }
+    raw.project_billing.pool_breakdown = cloneJson(pBd); raw.project_billing.daily_cost_by_pool = cloneJson(scopedPool);
+    Object.assign(raw.project_scope, { pool_breakdown: cloneJson(pBd), google_pct: Number(pBd.google_pct || 0), partner_pct: Number(pBd.partner_pct || 0), api_pct: Number(pBd.api_pct || 0), daily_cost_by_pool: cloneJson(scopedPool) });
     return raw;
   }
   V9.DemoAdapter = { getDemoStatsBundle: getScopedDemoStatsBundle, getDemoBounds, isPresetAvailable, getDemoWorkspaceTree, getDemoSessionBucket, getDemoDocFile, redactDemoRepo };

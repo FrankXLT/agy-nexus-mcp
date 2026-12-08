@@ -124,8 +124,8 @@ def detect_product_name(raw_product: str = "", user_agent: str = "", tool_name: 
     return raw_product.strip() or "Gemini MCP Client"
 
 def _is_handshake_record(rec: dict[str, Any]) -> bool:
-    rpc_val, tool_val = str(rec.get("rpc") or "").strip().lower(), str(rec.get("tool") or "").strip()
-    return (bool(rpc_val) and rpc_val not in ("tools/call", "-")) or tool_val == "-" or tool_val.startswith("[rpc:")
+    rpc_val, tool_low = str(rec.get("rpc") or "").strip().lower(), str(rec.get("tool") or "").strip().lower()
+    return (bool(rpc_val) and rpc_val not in ("tools/call", "-")) or tool_low in ("-", "prompts/list", "resources/list", "tools/list", "initialize", "ping") or tool_low.startswith(("[rpc:", "notifications/"))
 
 def _effective_record_product(rec: dict[str, Any]) -> str:
     if str(rec.get("tool") or "").strip().lower().startswith(("polyglot_", "praxis_")) or str(rec.get("doorway") or "").lower() == "praxis":
@@ -174,7 +174,7 @@ def get_wire_telemetry_summary(bg_dir_or_limit: Any = None, limit: int = 25, *, 
     tool_recs, hs_recs = [x for x in records if not _is_handshake_record(x)], [x for x in records if _is_handshake_record(x)]
     tl_recs = [x for x in hs_recs if str(x.get("rpc") or "").strip().lower() == "tools/list" or str(x.get("tool") or "").strip() == "[rpc:tools/list]"]
     protocol_handshakes = build_protocol_handshakes(hs_recs, tl_recs, resolve_schema_data_dir(bg_dir_or_limit, data_dir_override or data_dir))
-    recent = [{**r, "product": _effective_record_product(r)} for r in reversed(records[-max(1, min(lim, 100)):])]
+    recent = [{**r, "product": _effective_record_product(r)} for r in reversed(tool_recs[-max(1, min(lim, 100)):])]
     if not tool_recs:
         return {"total_recorded_calls": 0, "avg_kb": 0.0, "max_kb": 0.0, "total_mcp_tokens": 0, "budget_compliance_pct": 100.0, "by_product": {}, "protocol_handshakes": protocol_handshakes, "schema_servers": protocol_handshakes["schema_servers"], "recent_calls": recent}
     kb_vals, compliant = [float(x.get("kb", 0.0)) for x in tool_recs], sum(1 for x in tool_recs if x.get("under_20kb_budget", True))

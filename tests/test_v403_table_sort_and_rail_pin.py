@@ -532,15 +532,15 @@ V9.Analytics.renderAnalytics(analyticsBundle, () => {}, {});
 assert.ok(!els.v9ModelTableHead.innerHTML.includes('data-sort-key="cost"'), "Analytics models table must omit cost column");
 assert.ok(!els.v9SubagentTableHead.innerHTML.includes('data-sort-key="cost"'), "Analytics subagents table must omit cost column");
 const carbonColor = V9.getModelColor("carbon", "google", false);
-const argonColor = V9.getModelColor("argon", "google", true);
+const argonColor = V9.getModelColor("argon", "google", false);
 assert.notStrictEqual(carbonColor, argonColor);
 const preModelRows = els.v9ModelTableBody.innerHTML.split("<tr ").filter((r) => r.includes("data-solo-model="));
 assert.ok(preModelRows[0].includes("Gemini 4 Carbon") && preModelRows[0].includes(`style="background:${carbonColor}"`), "Pre-sort Carbon preserves deterministic active Google color");
-assert.ok(preModelRows[1].includes("Gemini 4 Argon") && preModelRows[1].includes(`style="background:${argonColor}"`), "Pre-sort Argon preserves deterministic sunset color");
+assert.ok(preModelRows[1].includes("Gemini 4 Argon") && preModelRows[1].includes(`style="background:${argonColor}"`), "Pre-sort Argon preserves deterministic active Argon color");
 modelTable.dispatchClickOnHeader("tokens");
 assert.ok(els.v9ModelTableBody.innerHTML.indexOf("Gemini 4 Argon") < els.v9ModelTableBody.innerHTML.indexOf("Gemini 4 Carbon"));
 const postModelRows = els.v9ModelTableBody.innerHTML.split("<tr ").filter((r) => r.includes("data-solo-model="));
-assert.ok(postModelRows[0].includes("Gemini 4 Argon") && postModelRows[0].includes(`style="background:${argonColor}"`), "Sorted Argon preserves deterministic sunset color");
+assert.ok(postModelRows[0].includes("Gemini 4 Argon") && postModelRows[0].includes(`style="background:${argonColor}"`), "Sorted Argon preserves deterministic active Argon color");
 assert.ok(postModelRows[1].includes("Gemini 4 Carbon") && postModelRows[1].includes(`style="background:${carbonColor}"`), "Sorted Carbon preserves deterministic active Google color");
 modelTable.dispatchClickOnHeader("calls");
 assert.ok(els.v9ModelTableBody.innerHTML.indexOf("Gemini 4 Carbon") < els.v9ModelTableBody.innerHTML.indexOf("Gemini 4 Argon"));
@@ -548,7 +548,8 @@ assert.ok(els.v9ModelTableBody.innerHTML.indexOf("Gemini 4 Carbon") < els.v9Mode
 assert.ok(els.v9SubagentTableBody.innerHTML.indexOf("flash-scout") < els.v9SubagentTableBody.innerHTML.indexOf("argon-sentinel"));
 subTable.dispatchClickOnHeader("tokens");
 assert.ok(els.v9SubagentTableBody.innerHTML.indexOf("argon-sentinel") < els.v9SubagentTableBody.innerHTML.indexOf("flash-scout"));
-assert.ok(els.v9SubagentTableBody.innerHTML.includes(`style="background:${V9.getSeriesColor(1)}"`), "argon-sentinel preserves origIdx 1 color");
+const argonRoleColor = V9.getRolePoolColor({ role: "argon-sentinel", model_label: "Gemini 4 Argon" });
+assert.ok(els.v9SubagentTableBody.innerHTML.includes(`style="background:${argonRoleColor}"`), "argon-sentinel preserves deterministic role/pool color");
 
 // Re-render same static subagent table with 4 rows and confirm WeakMap updates rowCountFn (no stale "2 rows" closure)
 const expandedBundle = Object.assign({}, analyticsBundle, {
