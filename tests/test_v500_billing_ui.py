@@ -235,10 +235,10 @@ console.log(JSON.stringify({{ kpiHtml, clientHtml, titleHtml, html, sub, foot, c
     kpi_html = out["kpiHtml"]
     html = out["html"]
 
-    # Top #v9BillingKpiGrid renders 4 KPI tiles matching Subscription Break-Even status bar to the exact cent
+    # Top #v9BillingKpiGrid renders 4 KPI tiles matching Subscription Break-Even status bar + API Governance
     kpi_tiles = re.findall(r'data-billing-kpi="([^"]+)"', kpi_html)
-    assert kpi_tiles == ["retail", "actual", "savings", "burn"]
-    for label in ("API Retail Equivalent", "Your Actual Spend", "Net Savings vs API", "Metered API Burn"):
+    assert kpi_tiles == ["retail", "actual", "savings", "api_gov"]
+    for label in ("API Retail Equivalent", "Your Actual Spend", "Net Savings vs API", "API Governance"):
         assert label in kpi_html
     assert 'data-mult-ok="true"' in kpi_html
     assert "40% saved" in kpi_html and "+$124.51" in kpi_html
@@ -258,16 +258,14 @@ console.log(JSON.stringify({{ kpiHtml, clientHtml, titleHtml, html, sub, foot, c
     assert not any(sym in html for sym in ("€", "£", "¥", "₹", "EUR", "GBP", "JPY"))
     assert out["sub"] == "" and out["subUnavail"] == "" and out["footUnavail"] == ""
 
-    # Collapsed <details class="v9-plan-compare-details"> (no open attr by default) splits active vs compare tables
-    details_m = re.search(r'<details\s+class="v9-plan-compare-details"([^>]*)>', html)
-    assert details_m and "open" not in details_m.group(1)
-    assert "<summary>Compare other plans (3)</summary>" in html
-    active_html, compare_html = html.split('<details class="v9-plan-compare-details"', 1)
-    assert 'data-v9-table="billing_tiers"' in active_html
-    assert 'data-v9-table="billing_tiers_compare"' in compare_html
+    # Always-open 4-tier Subscription Break-Even renders all 4 tiers in data-v9-table="billing_tiers" (no compare details)
+    assert "v9-plan-compare-details" not in html
+    assert "Compare other plans" not in html
+    assert 'data-v9-table="billing_tiers"' in html
+    assert 'data-v9-table="billing_tiers_compare"' not in html
 
     # 5-column additive tier table headers with responsive desktop/mobile spans
-    ths_html = re.findall(r"<th[^>]*>([\s\S]*?)</th>", active_html)
+    ths_html = re.findall(r"<th[^>]*>([\s\S]*?)</th>", html)
     assert len(ths_html) == 5
     desktop_ths = [re.sub(r'<span class="v9-show-(?:narrow|sm)">[\s\S]*?</span>', "", h) for h in ths_html]
     assert [re.sub(r"<[^>]+>", "", h).strip() for h in desktop_ths[:4]] == ["Tier &amp; Quota Load", "Plan", "+ Credits", "+ API"]
@@ -280,14 +278,12 @@ console.log(JSON.stringify({{ kpiHtml, clientHtml, titleHtml, html, sub, foot, c
         "Grand Total per Month",
     ]
     assert re.findall(r'<span class="v9-show-narrow">([^<]+)</span>', "".join(ths_html)) == ["Tier", "+Cr", "+API", "Total"]
-    assert active_html.count("<col class=") == 5
-    assert len(re.findall(r"<th[^>]*>([\s\S]*?)</th>", compare_html)) == 5
-    assert compare_html.count("<col class=") == 5
+    assert html.count("<col class=") == 5
 
-    # Active tier table: 1 active row with data-current="true", Current pill, 5 columns, NO ~ prefix
-    active_rows = [r for r in re.findall(r"<tr\b([^>]*)>([\s\S]*?)</tr>", active_html) if "<td" in r[1]]
-    assert len(active_rows) == 1
-    cur_rows = [r for r in active_rows if 'data-current="true"' in r[0]]
+    # Tier table: 1 active row with data-current="true" (Current pill, 5 columns, NO ~ prefix) + 3 estimated rows
+    all_rows = [r for r in re.findall(r"<tr\b([^>]*)>([\s\S]*?)</tr>", html) if "<td" in r[1]]
+    assert len(all_rows) == 4
+    cur_rows = [r for r in all_rows if 'data-current="true"' in r[0]]
     assert len(cur_rows) == 1
 
     cur_attrs, cur_cells = cur_rows[0]
@@ -299,10 +295,8 @@ console.log(JSON.stringify({{ kpiHtml, clientHtml, titleHtml, html, sub, foot, c
     for exact_val in ("$149.99", "$25.50", "$12.25", "$187.74"):
         assert exact_val in cur_cells
 
-    # Compare table: 3 data-current="false" rows with quota_load_pct + exact Plan + ~ prefix on non-zero Credits, API, Grand Total
-    compare_rows = [r for r in re.findall(r"<tr\b([^>]*)>([\s\S]*?)</tr>", compare_html) if "<td" in r[1]]
-    assert len(compare_rows) == 3
-    est_rows = [r for r in compare_rows if 'data-current="false"' in r[0]]
+    # Estimated rows: 3 data-current="false" rows with quota_load_pct + exact Plan + ~ prefix on non-zero Credits, API, Grand Total
+    est_rows = [r for r in all_rows if 'data-current="false"' in r[0]]
     assert len(est_rows) == 3
     est_joined = "\n".join(c for _, c in est_rows)
     for load_lbl in ("200% load", "1000% load", "5000% load"):
@@ -318,13 +312,12 @@ console.log(JSON.stringify({{ kpiHtml, clientHtml, titleHtml, html, sub, foot, c
     assert "~$0.00" not in out["zeroEstCents"] and ">$0.00<" in out["zeroEstCents"]
 
     # QTD (months_factor=3.0) table renders monthly-normalized columns ($199.99, ~$110, ~$209.99), not 3-mo totals
-    qtd_active, qtd_compare = out["htmlQtd"].split('<details class="v9-plan-compare-details"', 1)
+    assert "v9-plan-compare-details" not in out["htmlQtd"]
     assert "$599.97" not in out["htmlQtd"] and "$330" not in out["htmlQtd"]
-    assert "$199.99" in qtd_active and "~$110" in qtd_compare and "~$209.99" in qtd_compare
+    assert "$199.99" in out["htmlQtd"] and "~$110" in out["htmlQtd"] and "~$209.99" in out["htmlQtd"]
 
-    # Unavailable spillover renders Quota N/A and — on non-active tiers inside compare table without ~
-    unavail_compare = out["htmlUnavail"].split('<details class="v9-plan-compare-details"', 1)[1]
-    unavail_rows = [r for r in re.findall(r"<tr\b([^>]*)>([\s\S]*?)</tr>", unavail_compare) if "<td" in r[1]]
+    # Unavailable spillover renders Quota N/A and — on non-active tiers without ~
+    unavail_rows = [r for r in re.findall(r"<tr\b([^>]*)>([\s\S]*?)</tr>", out["htmlUnavail"]) if "<td" in r[1]]
     unavail_est = [r for r in unavail_rows if 'data-current="false"' in r[0]]
     assert len(unavail_est) == 3
     for _attrs, cells in unavail_est:

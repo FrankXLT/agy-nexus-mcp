@@ -412,7 +412,7 @@ console.log(JSON.stringify({
     assert out["stExp"]["pillHtml"] != "NEAR LIMIT" and out["stExp"]["pillState"] != "fault"
     assert out["modExp"] == {"state": "STANDBY", "curRem": 100, "isStandby": True}
     assert out["modActiveInheritedExpired"] == {"state": "ACTIVE", "curRem": 70}
-    assert "Standby" in out["lqHtml"] and "100% left" not in out["lqHtml"] and ">100%<" in out["lqHtml"] and "Due" not in out["lqHtml"] and "76% · 0 tok" not in out["lqHtml"]
+    assert "No active cycle samples" in out["lqHtml"] and "v9-pacer-track" not in out["lqHtml"] and "100% left" not in out["lqHtml"] and "Due" not in out["lqHtml"] and "76% · 0 tok" not in out["lqHtml"]
     assert out["pActual"] == {"type": "solid", "z": 2}
     assert out["aActual"] == {"type": [7, 5], "z": 4}
     assert 'stroke-dasharray="7 5"' in out["svgHtml"]

@@ -241,9 +241,10 @@
   }
 
   function readWindowMetrics(b, winKey, bundle) {
-    const w = (b.windows && b.windows[winKey]) || {};
+    const budget = b && typeof b === "object" ? b : {};
+    const w = (budget.windows && budget.windows[winKey]) || {};
     const pacerApi = bundle?.quota_and_pools?.pacer_summary?.api?.[winKey] || {};
-    const limit = Number.isFinite(Number(w.limit_usd)) && Number(w.limit_usd) >= 0 ? Number(w.limit_usd) : readWindowLimit(b, winKey);
+    const limit = Number.isFinite(Number(w.limit_usd)) && Number(w.limit_usd) >= 0 ? Number(w.limit_usd) : readWindowLimit(budget, winKey);
     const spentRaw = Number(w.spent_usd ?? pacerApi.spent_usd ?? 0);
     const spent = Number.isFinite(spentRaw) && spentRaw >= 0 ? Math.round(spentRaw * 100) / 100 : 0;
     const remRaw = w.headroom_usd != null ? Number(w.headroom_usd) : (w.remaining_usd != null ? Number(w.remaining_usd) : limit - spent);
@@ -256,12 +257,14 @@
   }
 
   function resolveBudgetPill(b, w5, w7) {
-    const raw = String((b && b.state) || "").trim(), up = raw.toUpperCase();
-    const uncfg = up === "NOT CONFIGURED" || up === "UNCONFIGURED" || b.configured === false;
-    if (up === "OVER" || up === "BLOCKED" || up === "BUDGET_LOW" || (!uncfg && (w5.over > 0 || w7.over > 0 || w5.state === "fault" || w7.state === "fault"))) {
+    const budget = b && typeof b === "object" ? b : {};
+    const m5 = w5 || {}, m7 = w7 || {};
+    const raw = String(budget.state || "").trim(), up = raw.toUpperCase();
+    const uncfg = up === "NOT CONFIGURED" || up === "UNCONFIGURED" || budget.configured === false;
+    if (up === "OVER" || up === "BLOCKED" || up === "BUDGET_LOW" || (!uncfg && (m5.over > 0 || m7.over > 0 || m5.state === "fault" || m7.state === "fault"))) {
       return { state: "crit", label: up === "BLOCKED" ? "BLOCKED" : "OVER" };
     }
-    if (up === "WARN" || up === "CAUTION" || up === "LOW HEADROOM" || (!uncfg && (!w5.headroomOk || !w7.headroomOk))) {
+    if (up === "WARN" || up === "CAUTION" || up === "LOW HEADROOM" || (!uncfg && (m5.headroomOk === false || m7.headroomOk === false))) {
       return { state: "warn", label: up === "WARN" || up === "CAUTION" ? up : "LOW HEADROOM" };
     }
     if (uncfg) return { state: "nominal", label: "Not Configured" };
@@ -269,14 +272,17 @@
   }
 
   function resolveCatalogMeta(bundle, b, pill) {
-    const pc = bundle.pricing_catalog && typeof bundle.pricing_catalog === "object" ? bundle.pricing_catalog : {};
-    const sync = bundle.catalog_sync && typeof bundle.catalog_sync === "object" ? bundle.catalog_sync : null;
-    const drift = (bundle.model_drift_status && typeof bundle.model_drift_status === "object" ? bundle.model_drift_status : bundle.billing_comparison?.drift_status) || {};
-    const ver = String(b.catalog_version || pc.catalog_version || pc.version || sync?.local_version || "").trim();
+    const bun = bundle && typeof bundle === "object" ? bundle : {};
+    const budget = b && typeof b === "object" ? b : {};
+    const p = pill && typeof pill === "object" ? pill : { state: "nominal", label: "OK" };
+    const pc = bun.pricing_catalog && typeof bun.pricing_catalog === "object" ? bun.pricing_catalog : {};
+    const sync = bun.catalog_sync && typeof bun.catalog_sync === "object" ? bun.catalog_sync : null;
+    const drift = (bun.model_drift_status && typeof bun.model_drift_status === "object" ? bun.model_drift_status : bun.billing_comparison?.drift_status) || {};
+    const ver = String(budget.catalog_version || pc.catalog_version || pc.version || sync?.local_version || "").trim();
     const rev = pc.catalog_revision ?? sync?.effective_revision ?? sync?.bundled_revision ?? null;
     const dCount = Number(drift.drift_count || 0), dStat = String(drift.status || "").trim().toUpperCase();
     const bookTxt = ver ? `Price Book ${ver}${rev != null ? ` (rev ${rev})` : ""}` : (rev != null ? `Price Book rev ${rev}` : "Bundled Price Book");
-    const govTxt = b.configured === false ? "API key not configured" : (b.min_headroom_usd != null ? `Min headroom ${fmtUsd(b.min_headroom_usd)}` : `Governor ${pill.label}`);
+    const govTxt = budget.configured === false ? "API key not configured" : (budget.min_headroom_usd != null ? `Min headroom ${fmtUsd(budget.min_headroom_usd)}` : `Governor ${p.label}`);
     const footTxt = [bookTxt, govTxt].filter(Boolean).join(" · ");
     const btnLabel = dStat === "DRIFT_DETECTED" && dCount > 0 ? `Price Book · ${dCount} drift` : (ver ? `Price Book (${ver})` : "Price Book");
     const syncPayload = sync || {
@@ -314,8 +320,8 @@
   }
 
   function renderApiBudgetCard(bundle) {
-    const bodyEl = getEl("v9ApiBudgetBody");
-    if (!bodyEl || !bundle || typeof bundle !== "object") return;
+    const cardEl = getEl("v9ApiBudgetCard"), bodyEl = getEl("v9ApiBudgetBody");
+    if (!cardEl || !bodyEl || !bundle || typeof bundle !== "object") return;
     const b = bundle.gemini_api_budget && typeof bundle.gemini_api_budget === "object"
       ? bundle.gemini_api_budget
       : (V9.state?.demoMode && typeof V9.DemoQuota?.buildDemoBudget === "function" ? V9.DemoQuota.buildDemoBudget(bundle) : {});
@@ -338,7 +344,7 @@
   if (typeof root.addEventListener === "function" && !V9._v9ApiBudgetListenersBound) {
     V9._v9ApiBudgetListenersBound = true;
     root.addEventListener("v9-budget-changed", () => {
-      if (V9.state?.bundle && getEl("v9ApiBudgetBody")) renderApiBudgetCard(V9.state.bundle);
+      if (V9.state?.bundle && getEl("v9ApiBudgetCard") && getEl("v9ApiBudgetBody")) renderApiBudgetCard(V9.state.bundle);
     });
   }
 
@@ -350,5 +356,11 @@
     handleSave,
     fetchBudgetStatus,
   };
-  V9.ApiBudget = { render: renderApiBudgetCard };
+  V9.ApiBudget = {
+    render: renderApiBudgetCard,
+    renderApiBudgetCard,
+    readWindowMetrics,
+    resolveBudgetPill,
+    resolveCatalogMeta,
+  };
 })();

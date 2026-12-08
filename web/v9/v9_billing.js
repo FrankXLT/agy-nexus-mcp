@@ -139,10 +139,10 @@
         formatter: (params) => {
           const first = Array.isArray(params) ? params[0] : params, idx = first ? first.dataIndex : 0;
           const row = rows[idx] || {}, hLbl = hw.hours[idx] || `${String(idx).padStart(2, "0")}h`;
-          if (!row.active_days) return `${hLbl} · No active sessions in window`;
-          if (todayOnly) return `${hLbl} (${fmtActiveDays(row.active_days)})<br>${metricLbl}: ${formatWhiskerVal(row.avg ?? row.max, opM)}`;
-          const base = `${hLbl} (${fmtActiveDays(row.active_days)})<br>Max: ${formatWhiskerVal(row.max, opM)} · Avg: ${formatWhiskerVal(row.avg, opM)} · Min: ${formatWhiskerVal(row.min, opM)}`;
-          return showL24 && row.last_24h != null ? `${base}<br>Last 24h: ${formatWhiskerVal(row.last_24h, opM)}` : base;
+          if (!row.active_days) return `${esc(hLbl)} · No active sessions in window`;
+          if (todayOnly) return `${esc(hLbl)} (${esc(fmtActiveDays(row.active_days))})<br>${metricLbl}: ${esc(formatWhiskerVal(row.avg ?? row.max, opM))}`;
+          const base = `${esc(hLbl)} (${esc(fmtActiveDays(row.active_days))})<br>Max: ${esc(formatWhiskerVal(row.max, opM))} · Avg: ${esc(formatWhiskerVal(row.avg, opM))} · Min: ${esc(formatWhiskerVal(row.min, opM))}`;
+          return showL24 && row.last_24h != null ? `${base}<br>Last 24h: ${esc(formatWhiskerVal(row.last_24h, opM))}` : base;
         },
       },
       grid: { left: 54, right: 16, top: 34, bottom: 28, containLabel: false },
@@ -378,18 +378,15 @@
     if (!bodyEl || !b) return;
     lastBillingBundle = b;
     ensureHeaderUsdBadge();
-    if (subEl) { subEl.innerHTML = ""; subEl.hidden = true; }
+    const spanPrefix = formatSpanPrefix(b);
+    if (subEl) {
+      subEl.textContent = spanPrefix ? `${spanPrefix} · Pool & subscription attribution` : "Pool & subscription attribution";
+      subEl.hidden = false;
+    }
     if (footEl) { footEl.textContent = ""; footEl.hidden = true; }
-    const prevDetails = bodyEl.querySelector?.("details.v9-plan-compare-details");
-    const keepCompareOpen = Boolean(prevDetails && (prevDetails.open === true || prevDetails.hasAttribute?.("open")));
     const model = V9.BillingMath?.computeBillingModel ? V9.BillingMath.computeBillingModel(b) : computeBillingFallback(b);
     const fmtOpts = { usdStyle: model.usdStyle }, tiers = Array.isArray(model.tiers) ? model.tiers : [];
-    const curTiers = tiers.filter((t) => Boolean(t && t.isCurrent));
-    const activeTiers = curTiers.length ? curTiers : (tiers.length ? [tiers[0]] : []);
-    const activeSet = new Set(activeTiers);
-    const otherTiers = tiers.filter((t) => !activeSet.has(t));
-    const activeRows = sortTierList(activeTiers).map((t) => renderTierRow(t, Boolean(t.isCurrent), fmtOpts, -1)).join("");
-    const otherRows = renderTierRows(otherTiers, fmtOpts);
+    const tierRows = renderTierRows(tiers, fmtOpts);
     const colgroup = '<colgroup><col class="v9-bill-col-tier" /><col class="v9-bill-col-plan" /><col class="v9-bill-col-credits" /><col class="v9-bill-col-api" /><col class="v9-bill-col-total" /></colgroup>';
     const ths = [
       billingSortTh("tier", '<span class="v9-hide-narrow">Tier &amp; Quota Load</span><span class="v9-show-narrow">Tier</span>', "", "asc"),
@@ -398,11 +395,7 @@
       billingSortTh("api", '<span class="v9-hide-narrow">+ API</span><span class="v9-show-narrow">+API</span>', "num", "desc"),
       billingSortTh("total", '<span class="v9-hide-narrow v9-hide-sm">Grand Total per Month</span><span class="v9-show-sm">Total per Mo</span><span class="v9-show-narrow">Total</span>', "num", "desc"),
     ].join("");
-    const activeTable = `<div class="va-table-wrap v9-table-scroll" tabindex="0" role="region" aria-label="Subscription additive billing comparison"><table class="v9-table booktabs v9-billing-table" data-v9-table="billing_tiers">${colgroup}<thead><tr>${ths}</tr></thead><tbody>${activeRows || `<tr><td colspan="5" class="v9-cell-sub">Tier pricing loaded from catalog</td></tr>`}</tbody></table></div>`;
-    const compareBlock = otherTiers.length
-      ? `<details class="v9-plan-compare-details"${keepCompareOpen ? " open" : ""}><summary>Compare other plans (${otherTiers.length})</summary><div class="va-table-wrap v9-table-scroll" tabindex="0" role="region" aria-label="Compare other subscription plans"><table class="v9-table booktabs v9-billing-table v9-billing-compare-table" data-v9-table="billing_tiers_compare">${colgroup}<thead><tr>${ths}</tr></thead><tbody>${otherRows}</tbody></table></div></details>`
-      : "";
-    bodyEl.innerHTML = `${activeTable}${compareBlock}`;
+    bodyEl.innerHTML = `<div class="va-table-wrap v9-table-scroll" tabindex="0" role="region" aria-label="Subscription additive billing comparison"><table class="v9-table booktabs v9-billing-table" data-v9-table="billing_tiers">${colgroup}<thead><tr>${ths}</tr></thead><tbody>${tierRows || `<tr><td colspan="5" class="v9-cell-sub">Tier pricing loaded from catalog</td></tr>`}</tbody></table></div>`;
     bindBillingToggle(bodyEl);
   }
 

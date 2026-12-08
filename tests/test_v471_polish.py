@@ -382,11 +382,11 @@ console.log(JSON.stringify({
     assert out["ovDark"] == {"bw": 1, "bc": "#0F1624", "ebw": 1, "ebc": "#0F1624"}
 
     headers = re.findall(r'<span class="v9-th-lbl">(.*?)</span>', out["theadHtml"])
-    assert headers == ["Model", "QTD Share", "Calls", "Tokens", "Est $"]
+    assert headers == ["Model", "QTD Share", "Calls", "Tokens"]
     assert "· 0–50%" in out["theadHtml"]
     dep_row = re.search(r'<tr[^>]*data-deprecated-summary="1"[^>]*>(.*?)</tr>', out["tbodyHtml"], re.S)
     assert dep_row is not None and "colspan" not in dep_row.group(1)
-    assert len(re.findall(r"<td\b", dep_row.group(1))) == 5
+    assert len(re.findall(r"<td\b", dep_row.group(1))) == 4
     assert "QTD share" in out["legendHtml"]
     assert 'title="QTD: 40.0%' in out["caliperHtml"] and "Window:" not in out["caliperHtml"]
 
@@ -464,7 +464,7 @@ console.log(JSON.stringify({
     files = ["v9_state.js", "v9_quota_cards.js", "v9_pacer_math.js", "v9_burndown.js", "v9_live_quota.js", "v9_billing.js", "v9_billing_math.js", "v9_billing_client.js", "v9_analytics.js", "v9_errors_card.js"]
     out = _run_node_v9(tmp_path, "v471_polish_ui.cjs", files, body)
 
-    assert "v9-pacer-bars" in out["lqHtml"] and "v9-pacer-badge" not in out["lqHtml"] and ">100%<" in out["lqHtml"]
+    assert "v9-pacer-grid" in out["lqHtml"] and "v9-pacer-legend" in out["lqHtml"] and "v9-pacer-bars" not in out["lqHtml"] and "v9-pacer-badge" not in out["lqHtml"] and "v9-pacer-exp-chip" not in out["lqHtml"]
     assert out["blend12"]["expPct"] == 0.0 and 80.0 < out["blend12"]["exhaustX"] < 95.0
     assert 20.0 < out["blendGentle"]["expPct"] < 45.0 and out["blendGentle"]["exhaustX"] is None
     assert "Live Pool Headroom" in out["kpiHtml"] and "Google 77% · Partner 10%" in out["kpiHtml"] and "OK" in out["kpiHtml"]
@@ -502,7 +502,7 @@ def test_v471_css_contracts() -> None:
     assert spk_block is not None and "min-inline-size: 2.5rem" in spk_block.group(1)
 
     analytics_css = (V9_DIR / "v9_analytics.css").read_text(encoding="utf-8")
-    sec_block = re.search(r"\.v9-secondary-pair\s*>\s*\.va-card\s*\{([^}]+)\}", analytics_css)
+    sec_block = re.search(r"\.v9-secondary-pair\s*>\s*(?:\.va-card|:is\(\.va-card,\s*\.v9-card\))\s*\{([^}]+)\}", analytics_css)
     assert sec_block is not None and "subgrid" not in sec_block.group(1) and "overflow: visible" in sec_block.group(1)
     assert "#v9BillingCard, #v9BillingBody { block-size: auto; min-block-size: 0; max-block-size: none; overflow: visible; }" in analytics_css
 

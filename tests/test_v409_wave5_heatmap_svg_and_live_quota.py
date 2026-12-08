@@ -386,15 +386,21 @@ assert.ok(kpiGrid.innerHTML.includes('aria-expanded="false"') && kpiGrid.innerHT
 assert.ok(liveQuotaCard.innerHTML.includes("Live Quota &amp; Burndown") && liveQuotaCard.innerHTML.includes(">OK<"));
 assert.ok(!liveQuotaCard.innerHTML.includes("v9-qr-prog") && liveQuotaCard.innerHTML.includes('data-state="nominal"'));
 assert.ok(liveQuotaCard.innerHTML.includes("5-Hour Pacer") && liveQuotaCard.innerHTML.includes("7-Day Pacer"));
-assert.ok(liveQuotaCard.innerHTML.includes("Google Pool") && liveQuotaCard.innerHTML.includes("85% ·"));
-assert.ok(liveQuotaCard.innerHTML.includes("Partner Pool") && liveQuotaCard.innerHTML.includes(">100%<") && !liveQuotaCard.innerHTML.includes("Standby"));
-assert.ok(/data-col="calls"[^>]*>100</.test(modelTbody.innerHTML) && /data-col="cost"[^>]*>\\$10\\.00</.test(modelTbody.innerHTML) && !modelTbody.innerHTML.includes('data-col="pool"') && !modelTbody.innerHTML.includes("Partner 1x"));
+assert.ok(liveQuotaCard.innerHTML.includes("v9-pacer-legend") && liveQuotaCard.innerHTML.includes("Actual") && liveQuotaCard.innerHTML.includes("Active Avg") && liveQuotaCard.innerHTML.includes("Expected"));
+assert.ok(!liveQuotaCard.innerHTML.includes("v9-pacer-exp-chip") && !liveQuotaCard.innerHTML.includes("v9-pacer-bars") && !liveQuotaCard.innerHTML.includes("v9-pacer-track") && !liveQuotaCard.innerHTML.includes("v9PacerStatus"));
+assert.strictEqual((liveQuotaCard.innerHTML.match(/class="v9-pacer-svg"/g) || []).length, 2);
+assert.ok(!liveQuotaCard.innerHTML.includes("Standby"));
+const pacer5Cool = ctx.window.AgyV9.PacerMath.computeWindowProjection("5h", null, bundleCoolAndWarm, "steps");
+assert.strictEqual(pacer5Cool.pools.google.curRem, 85);
+assert.ok(pacer5Cool.pools.partner.curRem === 100 && pacer5Cool.pools.partner.isStandby === true);
+assert.ok(/data-col="calls"[^>]*>100</.test(modelTbody.innerHTML) && /data-col="tokens"[^>]*>1,000,000</.test(modelTbody.innerHTML) && !modelTbody.innerHTML.includes('data-col="cost"') && !modelTbody.innerHTML.includes('data-col="pool"') && !modelTbody.innerHTML.includes("Partner 1x"));
 const bStandby = JSON.parse(JSON.stringify(bundleCoolAndWarm)); bStandby.quota_and_pools.pools.claude.bucket_weekly.has_active_reset = false;
 bStandby.pool_split_recent.live = false;
 AN.renderKpiCards(bStandby);
 LQ.render(bStandby);
 assert.ok(!kpiGrid.innerHTML.includes("Pool Split") && kpiGrid.innerHTML.includes('data-tile="use_in_ide"'), "Standby render must preserve Use in IDE tile without Pool Split");
-assert.strictEqual((liveQuotaCard.innerHTML.match(/class="v9-pacer-bar-val">100%</g) || []).length, 2);
+assert.strictEqual((liveQuotaCard.innerHTML.match(/class="v9-pacer-svg"/g) || []).length, 2);
+assert.strictEqual(ctx.window.AgyV9.PacerMath.computeWindowProjection("7d", null, bStandby, "steps").pools.partner.curRem, 100);
 assert.ok(!liveQuotaCard.innerHTML.includes("Standby"), "Standby label must be removed in Checkpoint 3");
 assertNoLegacyPacing(kpiGrid.innerHTML + liveQuotaCard.innerHTML);
 
@@ -422,7 +428,8 @@ AN.renderKpiCards(bundlePartnerActive);
 LQ.render(bundlePartnerActive);
 assert.ok(kpiGrid.innerHTML.includes('data-tile="use_in_ide"') && !kpiGrid.innerHTML.includes("data-schema-warn") && !kpiGrid.innerHTML.includes("&gt;50K MCP"));
 assert.ok(kpiGrid.innerHTML.includes("Claude Sonnet 5.5") && kpiGrid.innerHTML.includes("Partner IDE Pool") && kpiGrid.innerHTML.includes("Session &amp; Branch"));
-assert.ok(liveQuotaCard.innerHTML.includes(">OK<") && liveQuotaCard.innerHTML.includes("82% ·"));
+assert.ok(liveQuotaCard.innerHTML.includes(">OK<") && kpiGrid.innerHTML.includes("Partner 82%"));
+assert.strictEqual(ctx.window.AgyV9.PacerMath.computeWindowProjection("7d", null, bundlePartnerActive, "steps").pools.partner.curRem, 81.5);
 assertNoLegacyPacing(kpiGrid.innerHTML + liveQuotaCard.innerHTML);
 
 const bundleLow = JSON.parse(JSON.stringify(bundleCoolAndWarm));

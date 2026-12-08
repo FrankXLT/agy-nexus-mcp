@@ -312,6 +312,38 @@
     return r.top <= vh + 240;
   }
 
+  function flushHydratedTargets(targets) {
+    const curB = hydrationState.bundle;
+    if (!curB || (!(V9.isLiveAuthenticated ? V9.isLiveAuthenticated() : Boolean(V9.state && !V9.state.demoMode && (V9.state.sessionUnlocked || V9.state.passphrase))) && !V9.state?.demoMode)) return;
+    let needsChartSync = false;
+    (targets || []).forEach((target) => {
+      if (!target) return;
+      hydrationState.io?.unobserve?.(target);
+      const meta = hydrationMeta.get(target);
+      if (!meta) return;
+      hydrationMeta.delete(target); meta.markHydrated(); meta.hydrate(curB);
+      if (meta.hasChart) needsChartSync = true;
+    });
+    if (needsChartSync && V9.Charts && typeof V9.Charts.renderAllCharts === "function") V9.Charts.renderAllCharts(curB);
+  }
+
+  function flushVisibleDeferred() {
+    if (!hydrationState.bundle) return;
+    const isHidden = typeof document !== "undefined" && Boolean(document.hidden), ready = [];
+    hydrationState.nodes.forEach((n) => { if (n && hydrationMeta.has(n) && (isHidden || isAboveOrNearFold(n))) ready.push(n); });
+    if (ready.length) flushHydratedTargets(ready);
+  }
+
+  function bindHydrationListeners() {
+    if (hydrationState.listenersBound) return;
+    hydrationState.listenersBound = true;
+    if (typeof window !== "undefined" && typeof window.addEventListener === "function") {
+      window.addEventListener("scroll", flushVisibleDeferred, { passive: true });
+      window.addEventListener("resize", flushVisibleDeferred, { passive: true });
+    }
+    if (typeof document !== "undefined" && typeof document.addEventListener === "function") document.addEventListener("visibilitychange", flushVisibleDeferred);
+  }
+
   function getBelowFoldObserver() {
     const IO = typeof IntersectionObserver === "function" ? IntersectionObserver
       : (typeof window !== "undefined" && typeof window.IntersectionObserver === "function" ? window.IntersectionObserver : null);
@@ -319,31 +351,15 @@
     if (hydrationState.io && hydrationState.ioCtor === IO) return hydrationState.io;
     hydrationState.ioCtor = IO;
     hydrationState.io = new IO((entries) => {
-      const curB = hydrationState.bundle;
-      if (!curB || (!(V9.isLiveAuthenticated ? V9.isLiveAuthenticated() : Boolean(V9.state && !V9.state.demoMode && (V9.state.sessionUnlocked || V9.state.passphrase))) && !V9.state?.demoMode)) return;
-      let needsChartSync = false;
-      (entries || []).forEach((entry) => {
-        if (!entry || (!entry.isIntersecting && !(entry.intersectionRatio > 0))) return;
-        const target = entry.target;
-        hydrationState.io?.unobserve?.(target);
-        const meta = hydrationMeta.get(target);
-        if (!meta) return;
-        meta.markHydrated();
-        if (curB) meta.hydrate(curB);
-        if (meta.hasChart) needsChartSync = true;
-      });
-      if (needsChartSync && curB && V9.Charts && typeof V9.Charts.renderAllCharts === "function") {
-        V9.Charts.renderAllCharts(curB);
-      }
+      const hit = (entries || []).filter((e) => e && (e.isIntersecting || e.intersectionRatio > 0)).map((e) => e.target);
+      if (hit.length) flushHydratedTargets(hit);
     }, { rootMargin: "240px" });
     return hydrationState.io;
   }
 
   function resetHydration() {
-    const clr = (n) => { if (!n) return; n.removeAttribute?.("data-v9-below-fold"); if (!n.dataset) n.dataset = {}; n.dataset.v9Hydrated = "0"; };
-    hydrationState.bundle = null;
-    hydrationState.io?.disconnect?.();
-    hydrationState.io = null; hydrationState.ioCtor = null;
+    const clr = (n) => { if (!n) return; hydrationMeta.delete(n); n.removeAttribute?.("data-v9-below-fold"); if (!n.dataset) n.dataset = {}; n.dataset.v9Hydrated = "0"; };
+    hydrationState.bundle = null; hydrationState.io?.disconnect?.(); hydrationState.io = null; hydrationState.ioCtor = null;
     hydrationState.nodes.forEach(clr); hydrationState.nodes.clear();
     if (typeof document !== "undefined") document.querySelectorAll?.("[data-v9-below-fold]")?.forEach(clr);
   }
@@ -352,39 +368,22 @@
     const el = spec.getEl();
     if (el) hydrationState.nodes.add(el);
     spec.nodes().forEach((n) => { if (n) hydrationState.nodes.add(n); });
-    const markHydrated = () => {
-      spec.nodes().forEach((n) => {
-        if (!n) return;
-        if (!n.dataset) n.dataset = {};
-        n.dataset.v9Hydrated = "1";
-        n.removeAttribute?.("data-v9-below-fold");
-      });
-    };
-    if (spec.forceSync && spec.forceSync(viewB)) {
-      io?.unobserve?.(el);
-      markHydrated();
-      spec.hydrate(viewB);
-      return;
-    }
+    const markHydrated = () => spec.nodes().forEach((n) => { if (n) { if (!n.dataset) n.dataset = {}; n.dataset.v9Hydrated = "1"; n.removeAttribute?.("data-v9-below-fold"); } });
+    const hydrateNow = () => { io?.unobserve?.(el); hydrationMeta.delete(el); markHydrated(); spec.hydrate(viewB); };
+    if (spec.forceSync && spec.forceSync(viewB)) { hydrateNow(); return; }
     if (spec.preShow) spec.preShow(el);
-    const cleared = spec.isCleared ? spec.isCleared() : false;
-    if (cleared && el && el.dataset) el.dataset.v9Hydrated = "0";
-    const alreadyHydrated = Boolean(el && el.dataset && el.dataset.v9Hydrated === "1");
-    if (!io || !el || alreadyHydrated || isAboveOrNearFold(el)) {
-      io?.unobserve?.(el);
-      markHydrated();
-      spec.hydrate(viewB);
-      return;
-    }
+    if (spec.isCleared?.() && el?.dataset) el.dataset.v9Hydrated = "0";
+    const alreadyHydrated = Boolean(el?.dataset?.v9Hydrated === "1"), isHidden = typeof document !== "undefined" && Boolean(document.hidden);
+    if (!io || !el || alreadyHydrated || isHidden || isAboveOrNearFold(el)) { hydrateNow(); return; }
     if (!el.dataset) el.dataset = {};
-    el.dataset.v9Hydrated = "0";
-    el.setAttribute?.("data-v9-below-fold", "1");
+    el.dataset.v9Hydrated = "0"; el.setAttribute?.("data-v9-below-fold", "1");
     hydrationMeta.set(el, { hydrate: spec.hydrate, markHydrated, hasChart: spec.hasChart });
     io.observe(el);
   }
 
   function hydrateBelowFoldSections(viewB) {
     hydrationState.bundle = viewB;
+    bindHydrationListeners();
     const io = getBelowFoldObserver(), get = (id) => document.getElementById(id);
     const secPair = get("v9SecondaryPair"), cadCard = get("v9CadenceCard"), wireCard = get("v9WireCard"), healthCard = get("v9HealthCard") || get("v9HealthDrawer"), errCard = get("v9ErrorsCard");
     [
@@ -399,7 +398,7 @@
         getEl: () => secPair, nodes: () => [secPair, cadCard, get("v9BillingCard")], hasChart: true,
         isCleared: () => Boolean(get("v9BillingBody")?.innerHTML === ""),
         hydrate: (b) => V9.Billing?.renderBillingCard?.(b),
-      }] : [{ getEl: () => cadCard, nodes: () => [cadCard], hasChart: true, isCleared: () => false, hydrate: () => {} }]),
+      }] : [{ getEl: () => cadCard, nodes: () => [cadCard], hasChart: true, isCleared: () => Boolean(get("v9CadenceChart")?.innerHTML === ""), hydrate: () => {} }]),
       {
         getEl: () => wireCard, nodes: () => [wireCard], hasChart: true,
         isCleared: () => Boolean(get("v9WireClientHost")?.innerHTML === ""),

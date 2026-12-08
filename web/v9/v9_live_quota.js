@@ -72,33 +72,9 @@
 
   const renderPacerLegendHtml = () => '<div class="v9-pacer-legend" aria-label="Pacer curve key"><span class="v9-pacer-leg-item"><span class="v9-line-key is-solid" aria-hidden="true"></span><span>Actual</span></span><span class="v9-pacer-leg-item"><span class="v9-line-key is-dotted" aria-hidden="true"></span><span>Active Avg</span></span><span class="v9-pacer-leg-item"><span class="v9-line-key is-dashed" aria-hidden="true"></span><span>Expected</span></span></div>';
 
-  function renderPanelHeadHtml(winKey, proj) {
+  function renderPanelHeadHtml(winKey) {
     const title = winKey === "7d" ? "7-Day Pacer" : "5-Hour Pacer";
-    const gM = proj?.pools?.google, pM = proj?.pools?.partner, aM = proj?.pools?.api;
-    const poolMods = [gM, pM, aM].filter((m) => m && m.state !== "EMPTY" && m.state !== "UNCONFIGURED");
-    const activeMods = poolMods.filter((m) => m.state !== "STANDBY");
-    const resetMod = proj?.resetTime ? { resetTime: proj.resetTime, curRem: proj.curRem, state: "ACTIVE" } : (activeMods.find((m) => m.resetTime) || null);
-    const resetShort = resetMod ? formatPacerResetText(resetMod) : "", resetClock = resetMod ? formatPacerResetClock(resetMod) : "";
-    const hasReset = Boolean(resetShort);
-    const curRem = proj?.curRem != null ? proj.curRem : (activeMods.length ? Math.min(...activeMods.map((m) => (m.curRem != null ? m.curRem : 100))) : (poolMods.some((m) => m.state === "STANDBY") ? 100 : null));
-    const allIdle = ["google", "partner", "api"].every((k) => { const st = proj?.states?.[k]; return st === "STANDBY" || st === "UNCONFIGURED" || st === "EMPTY" || (k === "api" && (aM?.curRem ?? 100) >= 99.95); });
-    const isStandby = Boolean(proj?.isStandby ?? (!hasReset && (proj?.expPct == null || proj.expPct >= 99.95) && (proj?.currentMetricValue || 0) === 0 && allIdle && curRem !== null));
-    const tone = (hasReset && (proj?.exhaustInLabel || (proj?.expPct != null && proj.expPct < 10))) || (curRem !== null && curRem < 10)
-      ? "fault" : ((hasReset && proj?.expPct != null && proj.expPct < 25) || (curRem !== null && curRem < 25) ? "warn" : "nominal");
-    let chipTxt = "Empty";
-    if (isStandby) chipTxt = "Standby";
-    else if (curRem !== null) {
-      if (hasReset) {
-        const atReset = proj?.exhaustInLabel ? proj.exhaustInLabel : (proj?.expPct != null ? `Est ${Math.round(proj.expPct)}% at reset` : "");
-        chipTxt = [atReset, proj?.metricValueFmt].filter(Boolean).join(" · ") || "Active";
-      } else {
-        const isCold = activeMods.length > 0 && activeMods.every((m) => m.state === "COLD_START");
-        chipTxt = isCold && !(proj?.currentMetricValue > 0) ? "Cold start" : (proj?.metricValueFmt || "Active");
-      }
-    } else if (proj?.states?.hasActiveData) chipTxt = proj?.metricValueFmt ? `-- · ${proj.metricValueFmt}` : "--";
-    const tipParts = [`${title} synced to ${proj?.metricLabel || "Steps"}`];
-    if (resetShort) tipParts.push(`Resets in ${resetShort}${resetClock ? ` (${resetClock})` : ""}`);
-    return `<h3 class="v9-pacer-title">${esc(title)}</h3><span class="v9-pacer-exp-chip" data-tone="${tone}" title="${esc(tipParts.join(" · "))}">${esc(chipTxt)}</span>`;
+    return `<h3 class="v9-pacer-title">${esc(title)}</h3>`;
   }
 
   function formatPacerResetText(mod) {
@@ -125,43 +101,8 @@
     return rst?.clock ? String(rst.clock) : "";
   }
 
-  function renderFooterRowHtml(pk, dotCls, label, pct, valTxt, isAll, isOn, extraTip) {
-    const active = !isAll && isOn, muted = !isAll && !isOn;
-    const cls = `v9-pacer-bar-row${active ? " is-active" : ""}${muted ? " is-muted" : ""}`;
-    const baseTip = active ? `Show all pools (currently soloing ${label})` : `Solo ${label} across both Pacers`;
-    const tip = extraTip ? `${baseTip}${extraTip}` : baseTip;
-    const fillPct = (pct != null && pct !== "" && Number.isFinite(Number(pct))) ? clampPct(pct) : (pk === "all" ? 100 : 0);
-    const fillCls = dotCls ? ` ${esc(dotCls)}` : (pk === "all" ? " is-all" : "");
-    const dotHtml = dotCls ? `<span class="v9-pool-dot ${esc(dotCls)}" aria-hidden="true"></span>` : "";
-    return `<div class="${cls}" role="button" tabindex="0" data-v9-pool-filter="${esc(pk)}" aria-pressed="${active ? "true" : "false"}" title="${esc(tip)}"><span class="v9-pacer-bar-lbl">${dotHtml}${esc(label)}</span><span class="v9-pacer-track" aria-hidden="true"><span class="v9-pacer-track-fill${fillCls}" style="inline-size:${fillPct.toFixed(1)}%"></span></span><span class="v9-pacer-bar-val">${esc(valTxt)}</span></div>`;
-  }
-
-  function renderPanelFooterHtml(winKey, proj, status, filter) {
-    const BD = V9.Burndown;
-    const f = BD?.normalizePoolFilter ? BD.normalizePoolFilter(filter) : { google: true, partner: true, api: true };
-    const isAll = Boolean(f.google && f.partner && f.api), bars = [];
-    const resetMeta = (mod) => { const s = formatPacerResetText(mod), c = s ? formatPacerResetClock(mod) : ""; return { short: s, tip: s ? ` · Resets in ${s}${c ? ` (${c})` : ""}` : "" }; };
-    [["google", "is-gemini", proj?.pools?.google], ["partner", "is-partner", proj?.pools?.partner]].forEach(([pk, dotCls, mod]) => {
-      if (!mod || mod.curRem == null) return;
-      const rm = resetMeta(mod);
-      const valTxt = rm.short ? `${fmtRem(mod.curRem)}% · ${rm.short}` : `${fmtRem(mod.curRem)}%`;
-      bars.push(renderFooterRowHtml(pk, dotCls, mod.label, mod.curRem, valTxt, isAll, Boolean(f[pk]), rm.tip));
-    });
-    const apiMod = proj?.pools?.api;
-    if (apiMod?.state === "ACTIVE") {
-      const rm = resetMeta(apiMod);
-      const apiPct = apiMod.curRem != null ? apiMod.curRem : (apiMod.limitUsd > 0 ? ((apiMod.headroomUsd ?? (apiMod.limitUsd - (apiMod.spentUsd || 0))) / apiMod.limitUsd) * 100 : 100);
-      const valTxt = `${fmtBudgetUsd(apiMod.headroomUsd)} of ${fmtBudgetUsd(apiMod.limitUsd)}${rm.short ? ` · ${rm.short}` : ""}`;
-      bars.push(renderFooterRowHtml("api", "is-api", "Gemini API", apiPct, valTxt, isAll, Boolean(f.api), rm.tip));
-    }
-    if (!bars.length) {
-      const emptyTxt = (f.api && !f.google && !f.partner && apiMod?.state === "UNCONFIGURED")
-        ? "Gemini API key not configured"
-        : (status.isOff && !status.hasG ? "IDE Offline — waiting for quota sync" : "Awaiting cycle samples");
-      return `<div class="v9-pacer-badges"><span class="v9-pacer-badge" data-tone="empty">${esc(emptyTxt)}</span></div>`;
-    }
-    return `<div class="v9-pacer-bars">${bars.join("")}</div>`;
-  }
+  const renderFooterRowHtml = () => "";
+  const renderPanelFooterHtml = () => "";
 
   function clearSlotWatchers(winKey) {
     const slot = chartSlots[winKey];
@@ -205,6 +146,7 @@
     if (!host) return;
     const ec = winRef.echarts || gRef.echarts;
     if (!ec || typeof ec.init !== "function") { disposeSlotChart(winKey); V9.Burndown?.renderPacerFallbackSvg?.(host, winKey, opt, tokens); return; }
+    if (!opt?.series?.length) { disposeSlotChart(winKey); host.innerHTML = '<div class="v9-warmup-box">No active cycle samples</div>'; return; }
     if (isExplicitZero(host)) {
       disposeSlotChart(winKey);
       chartSlots[winKey].pendingCleanup = bindSlotRo(host, () => {
@@ -394,9 +336,7 @@
     return `${fuelGaugeIcon(status.pillState)}<h2 id="v9LiveQuotaTitle" class="v9-card-title">Live Quota &amp; Burndown</h2>${span}`;
   }
 
-  function syncExistingDom(doc, status, proj5, proj7, opt5, opt7, tokens) {
-    const actEl = doc.activeElement, focusPool = actEl?.getAttribute?.("data-v9-pool-filter") || "";
-    const focusWin = focusPool ? (actEl?.closest?.("[data-pacer-win]")?.getAttribute?.("data-pacer-win") || "") : "";
+  function syncExistingDom(doc, status, opt5, opt7, tokens) {
     const leftEl = doc.getElementById("v9LiveQuotaHeadLeft");
     if (leftEl) leftEl.innerHTML = renderHeadLeftHtml(status);
     else {
@@ -410,15 +350,14 @@
     }
     const rightEl = doc.getElementById("v9LiveQuotaHeadRight");
     if (rightEl) rightEl.innerHTML = renderPacerLegendHtml();
-    [["5h", proj5, opt5], ["7d", proj7, opt7]].forEach(([wk, pr, opt]) => {
+    [["5h", opt5], ["7d", opt7]].forEach(([wk, opt]) => {
       const cap = wk === "7d" ? "7d" : "5h";
       const hEl = doc.getElementById(`v9PacerHead${cap}`), sEl = doc.getElementById(`v9PacerStatus${cap}`), host = doc.getElementById(`v9PacerHost${cap}`);
-      if (hEl) hEl.innerHTML = renderPanelHeadHtml(wk, pr);
-      if (sEl) sEl.innerHTML = renderPanelFooterHtml(wk, pr, status, poolFilter);
+      if (hEl) hEl.innerHTML = renderPanelHeadHtml(wk);
+      if (sEl) { sEl.innerHTML = ""; sEl.remove?.(); }
       host?.closest?.(".v9-pacer-panel")?.classList?.toggle?.("is-dimmed", Boolean(status.isDimmed));
       mountPacerChart(wk, host, opt, tokens);
     });
-    return focusPool ? { focusWin, focusPool } : null;
   }
 
   function render(bundle) {
@@ -442,21 +381,14 @@
     let status = QC.computeOverallQuotaStatus ? QC.computeOverallQuotaStatus(bundle) : { gPool: {}, pPool: {}, isDimmed: false, isOff: false, hasG: false, pillHtml: "OK", pillAria: "", pillState: "nominal", cardState: "nominal" };
     if (V9.state?.demoMode) status = Object.assign({}, status, { isStale: false, isOff: false, isDimmed: false, pillHtml: "DEMO", pillAria: "Demo snapshot preview", pillState: "demo", cardState: "nominal" });
     const pacerDoc = resolvePacerDoc(bundle), tokens = BD.readThemeTokens ? BD.readThemeTokens(doc) : null;
-    const emptyProj = { curRem: null, resetTime: null, hasActiveReset: false, expPct: null, exhaustInLabel: "", metricLabel: "Steps", metricValueFmt: "0 steps", currentMetricValue: 0, states: {}, pools: { google: {}, partner: {}, api: {} } };
-    const proj5 = BD.computeWindowProjection ? BD.computeWindowProjection("5h", pacerDoc, bundle, metric, poolFilter) : emptyProj;
-    const proj7 = BD.computeWindowProjection ? BD.computeWindowProjection("7d", pacerDoc, bundle, metric, poolFilter) : emptyProj;
     const host5El = doc.getElementById("v9PacerHost5h"), host7El = doc.getElementById("v9PacerHost7d");
     const opt5 = BD.buildPacerChartOption ? BD.buildPacerChartOption("5h", pacerDoc, bundle, { metric, poolFilter, widthPx: host5El?.clientWidth || 440, themeDoc: doc }) : { series: [] };
     const opt7 = BD.buildPacerChartOption ? BD.buildPacerChartOption("7d", pacerDoc, bundle, { metric, poolFilter, widthPx: host7El?.clientWidth || 440, themeDoc: doc }) : { series: [] };
     card.setAttribute?.("data-state", status.cardState || "nominal");
 
     if (host5El && host7El && doc.getElementById("v9PacerHead5h") && doc.getElementById("v9PacerHead7d") && (!card.contains || (card.contains(host5El) && card.contains(host7El)))) {
-      const refoc = syncExistingDom(doc, status, proj5, proj7, opt5, opt7, tokens);
+      syncExistingDom(doc, status, opt5, opt7, tokens);
       bindCardEvents(card);
-      if (refoc?.focusPool && card.querySelector) {
-        const sel = refoc.focusWin ? `[data-pacer-win="${refoc.focusWin}"] [data-v9-pool-filter="${refoc.focusPool}"]` : `[data-v9-pool-filter="${refoc.focusPool}"]`;
-        card.querySelector(sel)?.focus?.();
-      }
       return;
     }
 
@@ -464,8 +396,8 @@
     const dimCls = status.isDimmed ? " is-dimmed" : "";
     card.innerHTML = `<div class="v9-lq-head" id="v9LiveQuotaHead"><div class="v9-lq-head-left" id="v9LiveQuotaHeadLeft">${renderHeadLeftHtml(status)}</div><div class="v9-lq-head-right" id="v9LiveQuotaHeadRight">${renderPacerLegendHtml()}</div></div>
       <div class="v9-pacer-grid">
-        <section class="v9-pacer-panel${dimCls}" data-pacer-win="5h" aria-labelledby="v9PacerHead5h"><div id="v9PacerHead5h" class="v9-pacer-panel-head">${renderPanelHeadHtml("5h", proj5)}</div><div id="v9PacerHost5h" class="v9-pacer-host"></div><div id="v9PacerStatus5h" class="v9-pacer-footer">${renderPanelFooterHtml("5h", proj5, status, poolFilter)}</div></section>
-        <section class="v9-pacer-panel${dimCls}" data-pacer-win="7d" aria-labelledby="v9PacerHead7d"><div id="v9PacerHead7d" class="v9-pacer-panel-head">${renderPanelHeadHtml("7d", proj7)}</div><div id="v9PacerHost7d" class="v9-pacer-host"></div><div id="v9PacerStatus7d" class="v9-pacer-footer">${renderPanelFooterHtml("7d", proj7, status, poolFilter)}</div></section>
+        <section class="v9-pacer-panel${dimCls}" data-pacer-win="5h" aria-labelledby="v9PacerHead5h"><div id="v9PacerHead5h" class="v9-pacer-panel-head">${renderPanelHeadHtml("5h")}</div><div id="v9PacerHost5h" class="v9-pacer-host"></div></section>
+        <section class="v9-pacer-panel${dimCls}" data-pacer-win="7d" aria-labelledby="v9PacerHead7d"><div id="v9PacerHead7d" class="v9-pacer-panel-head">${renderPanelHeadHtml("7d")}</div><div id="v9PacerHost7d" class="v9-pacer-host"></div></section>
       </div>`;
     const m5 = doc.getElementById("v9PacerHost5h"), m7 = doc.getElementById("v9PacerHost7d");
     if (m5 && m7) { mountPacerChart("5h", m5, opt5, tokens); mountPacerChart("7d", m7, opt7, tokens); }

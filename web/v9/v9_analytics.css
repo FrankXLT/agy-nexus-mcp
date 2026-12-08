@@ -86,17 +86,11 @@
     .v9-heat-divider-path { stroke: CanvasText; }
   }
 
-  /* 1-Column Daily Stack & >=1100px 2-Up Secondary Pair */
+  /* 1-Column Daily Stack & Responsive Bottom Pair (#v9CadenceCard + #v9EfficiencyCard) */
+  #v9HeatSection, #v9LiveQuotaCard, #v9DailyStack, #v9CadenceCard, #v9EfficiencyCard { min-inline-size: 0; }
   .v9-daily-stack { display: flex; flex-direction: column; gap: var(--density-grid-gap, 0.75rem); min-inline-size: 0; }
   .v9-secondary-pair { display: grid; grid-template-columns: minmax(0, 1fr); gap: var(--density-grid-gap, 0.75rem); min-inline-size: 0; }
-  .v9-secondary-pair > .va-card { display: flex; flex-direction: column; block-size: auto; min-block-size: 0; max-block-size: none; overflow: visible; }
-  @media (min-width: 1100px) {
-    .v9-secondary-pair { grid-template-columns: repeat(2, minmax(0, 1fr)); align-items: stretch; }
-    #v9CadenceCard, #v9BillingCard { display: flex; flex-direction: column; }
-    #v9CadenceCard .v9-card-body, #v9BillingCard .v9-card-body,
-    #v9CadenceCard #v9CadenceChart, #v9BillingCard #v9BillingBody { flex: 1 1 auto; min-block-size: 0; }
-    #v9CadenceCard #v9CadenceChart { block-size: auto; min-block-size: 210px; }
-  }
+  .v9-secondary-pair > :is(.va-card, .v9-card) { display: flex; flex-direction: column; block-size: auto; min-block-size: 0; max-block-size: none; overflow: visible; }
   #v9BillingCard, #v9BillingBody { block-size: auto; min-block-size: 0; max-block-size: none; overflow: visible; }
   .v9-stage .va-table-wrap, #v9WireCard .va-table-wrap {
     block-size: auto; min-block-size: 0; max-block-size: none; overflow-x: auto; overflow-y: visible;
@@ -414,9 +408,10 @@
   }
   @media (max-width: 960px) { .v9-p-long { display: none; } .v9-p-short { display: inline; } }
   @media (min-width: 1100px) {
-    .v9-stage .v9-secondary-pair { align-items: stretch; }
-    #v9CadenceCard, #v9BillingCard { display: flex; flex-direction: column; align-self: stretch; block-size: auto; }
-    #v9CadenceCard .v9-card-body, #v9BillingCard .v9-card-body,
+    .v9-stage .v9-secondary-pair,
+    .v9-secondary-pair { grid-template-columns: repeat(2, minmax(0, 1fr)); align-items: stretch; }
+    #v9CadenceCard, #v9EfficiencyCard, #v9BillingCard { display: flex; flex-direction: column; align-self: stretch; block-size: auto; }
+    #v9CadenceCard .v9-card-body, #v9EfficiencyCard .v9-card-body, #v9BillingCard .v9-card-body,
     #v9CadenceCard #v9CadenceChart, #v9BillingCard #v9BillingBody { flex: 1 1 auto; min-block-size: 0; }
     #v9CadenceCard #v9CadenceChart { block-size: auto; min-block-size: 210px; }
   }
@@ -430,6 +425,7 @@
   }
   @media (max-width: 639px) {
     .v9-stage { inline-size: calc(100% - 0.5rem); }
+    .v9-stage, .v9-daily-stack, .v9-secondary-pair { gap: 0.6rem; }
     .v9-stage .v9-card { padding: 0.65rem; }
     .v9-stage :is(.v9-card, .va-card):has(#v9HeatHost) { padding-inline: 0.25rem; }
     .v9-stage .va-kpi-gauge-grid { gap: 0.45rem; }

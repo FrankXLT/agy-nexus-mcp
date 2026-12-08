@@ -211,13 +211,10 @@ console.log(JSON.stringify({{
     assert "Ultra" not in ide_tile
     assert out["statusInactiveLow"] == "LOW LEFT" and out["statusActiveNear"] == "NEAR LIMIT"
     lq = out["lqHtml"]
-    panel_7d = lq.split('data-pacer-win="7d"')[1]
-    head_7d, footer_7d = panel_7d.split('id="v9PacerStatus7d"')
-    assert "v9-pacer-exp-chip" in head_7d and ("0% in " in head_7d or "Est " in head_7d) and "220 steps" in head_7d
-    assert "% left" not in head_7d and "77% · " not in head_7d
-    assert "v9-pacer-bar-row" in footer_7d and "77% · " in footer_7d and "10% · " in footer_7d and "$16 of $20" in footer_7d
-    assert "v9-pacer-bar-row" in lq and ">100%<" in lq and "4w API:" not in lq and "v9-pacer-track" in lq and "100% left" not in lq and "77% left" not in lq
-    for banned in ("Standby", "Paused", "Cold Start", "v9BudgetLimitsBtn"):
+    assert "v9-pacer-legend" in lq and "5-Hour Pacer" in lq and "7-Day Pacer" in lq
+    assert "Actual" in lq and "Active Avg" in lq and "Expected" in lq
+    assert 'id="v9PacerHost5h"' in lq and 'id="v9PacerHost7d"' in lq
+    for banned in ("Standby", "Paused", "Cold Start", "v9BudgetLimitsBtn", "v9-pacer-exp-chip", "v9-pacer-bars", "v9-pacer-bar-row", "v9-pacer-track", "v9PacerStatus", "data-v9-pool-filter"):
         assert banned not in lq
     assert "C" in out["svg"] and out["svg"].count("<circle") == 1
     assert out["trimmedFlat"] == [[20, 100], [30, 92]] and out["keptAnchor"] == [[0, 100], [12, 95]] and out["trimmedJump"] == [[12, 95]]
@@ -335,7 +332,7 @@ def test_v470_node_vm_caret_ytd_trim_singleline_tables_and_drawer(tmp_path: Path
     assert "&gt;cap" in out["subHtml"] and ">inh<" in out["subHtml"]
     assert "v9-col-actions-sticky" in out["projHtml"] and "#fa-chart-line" in out["projHtml"] and "#fa-folder-open" in out["projHtml"]
     assert out["projHtml"].index("v9-table-legend-host") < out["projHtml"].index("v9-table-scroll")
-    assert "v9-plan-compare-details" in out["billHtml"] and "v9-billing-toggle-btn" in out["billHtml"].split("v9-plan-compare-details", 1)[1] and "Inactive Tiers (1)" in out["billHtml"].split("v9-plan-compare-details", 1)[1]
+    assert "v9-plan-compare-details" not in out["billHtml"] and 'data-v9-table="billing_tiers"' in out["billHtml"] and "v9-billing-toggle-btn" in out["billHtml"] and "Inactive Tiers (1)" in out["billHtml"]
     assert "v9OpenDropsDrawerBtn" in out["errCardHtml"] and "v9-err-summary-strip" in out["errCardHtml"] and "Canceled" in out["errCardHtml"]
     assert out["dlgTag"] == "DIALOG" and out["dlgClosedBy"] == "any" and out["dlgRole"] is None and out["dlgAriaModal"] is None
     assert out["dlgOpenBeforeEsc"] is True and out["dlgOpenAfterEsc"] is False and out["focusRestored"] is True
@@ -353,9 +350,9 @@ def test_v470_css_html_pwa_parity_and_budgets() -> None:
     settings_css = (V9_DIR / "v9_settings.css").read_text(encoding="utf-8")
     assert "padding-block-end: max(3rem" in settings_css and "padding-inline: 0.75rem" in settings_css
     lq_css = (V9_DIR / "v9_live_quota.css").read_text(encoding="utf-8")
-    assert "grid-template-columns: minmax(6.8rem, 8.8rem) minmax(3.25rem, 1fr) auto" in lq_css
+    assert ".v9-pacer-grid" in lq_css and "grid-template-columns: repeat(2, minmax(0, 1fr))" in lq_css and ".v9-pacer-bar-row" not in lq_css
     all_v9_css = "\n".join(p.read_text(encoding="utf-8") for p in V9_DIR.glob("*.css"))
-    assert ".v9-pacer-track" in all_v9_css and ".v9-ytd-trim-btn" not in all_v9_css
+    assert ".v9-pacer-track" not in all_v9_css and ".v9-ytd-trim-btn" not in all_v9_css
     assert ".v9-pacer-track" not in v9_html and ".v9-ytd-trim-btn" not in v9_html
     tbl_css = (V9_DIR / "v9_tables_singleline.css").read_text(encoding="utf-8")
     for frag in ("height: 40px", "190px", "inline-size: 64px", "border-collapse: separate"):

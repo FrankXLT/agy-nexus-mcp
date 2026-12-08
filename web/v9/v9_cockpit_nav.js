@@ -211,22 +211,31 @@
     return { text: `G ${fmt(gPct)} · P ${fmt(pPct)} · API ${fmt(apiPct)}`, tone };
   }
 
-  function setRepoLinkContent(linkEl, labelText) {
+  function setRepoLinkContent(linkEl, provider) {
     if (!linkEl || typeof document === "undefined") return;
     if (typeof linkEl.replaceChildren === "function") linkEl.replaceChildren();
     else while (linkEl.firstChild) linkEl.removeChild(linkEl.firstChild);
-    linkEl.appendChild(document.createTextNode(`${labelText} `));
-    if (typeof document.createElementNS === "function") {
-      const svg = document.createElementNS("http://www.w3.org/2000/svg", "svg");
-      svg.setAttribute("width", "11"); svg.setAttribute("height", "11");
-      svg.setAttribute("viewBox", "0 0 16 16"); svg.setAttribute("fill", "none"); svg.setAttribute("aria-hidden", "true");
-      const path = document.createElementNS("http://www.w3.org/2000/svg", "path");
-      path.setAttribute("d", "M6 3.5H12.5V10M12.5 3.5L4.5 11.5");
+    if (typeof document.createElementNS !== "function") return;
+    const ns = "http://www.w3.org/2000/svg";
+    const prov = String(provider || "").trim().toLowerCase();
+    const svg = document.createElementNS(ns, "svg");
+    svg.setAttribute("width", "16"); svg.setAttribute("height", "16");
+    svg.setAttribute("viewBox", "0 0 16 16"); svg.setAttribute("aria-hidden", "true"); svg.setAttribute("focusable", "false");
+    const path = document.createElementNS(ns, "path");
+    if (prov === "github") {
+      svg.setAttribute("fill", "currentColor");
+      path.setAttribute("d", "M8 0C3.58 0 0 3.58 0 8c0 3.54 2.29 6.53 5.47 7.59.4.07.55-.17.55-.38 0-.19-.01-.82-.01-1.49-2.01.37-2.53-.49-2.69-.94-.09-.23-.48-.94-.82-1.13-.28-.15-.68-.52-.01-.53.63-.01 1.08.58 1.23.82.72 1.21 1.87.87 2.33.66.07-.52.28-.87.51-1.07-1.78-.2-3.64-.89-3.64-3.95 0-.87.31-1.59.82-2.15-.08-.2-.36-1.02.08-2.12 0 0 .67-.21 2.2.82.64-.18 1.32-.27 2-.27s1.36.09 2 .27c1.53-1.04 2.2-.82 2.2-.82.44 1.1.16 1.92.08 2.12.51.56.82 1.27.82 2.15 0 3.07-1.87 3.75-3.65 3.95.29.25.54.73.54 1.48 0 1.07-.01 1.93-.01 2.2 0 .21.15.46.55.38A8.01 8.01 0 0 0 16 8c0-4.42-3.58-8-8-8");
+    } else if (prov === "gitlab") {
+      svg.setAttribute("fill", "currentColor");
+      path.setAttribute("d", "M15.42 9.18L13.15 2.18a.39.39 0 0 0-.74 0L10.78 7.2H5.22L3.59 2.18a.39.39 0 0 0-.74 0L.58 9.18a.78.78 0 0 0 .28.87L8 15.25l7.14-5.2a.78.78 0 0 0 .28-.87Z");
+    } else {
+      svg.setAttribute("fill", "none");
+      path.setAttribute("d", "M5.5 3.5H12.5V10.5M12.5 3.5L3.5 12.5");
       path.setAttribute("stroke", "currentColor"); path.setAttribute("stroke-width", "1.6");
       path.setAttribute("stroke-linecap", "round"); path.setAttribute("stroke-linejoin", "round");
-      svg.appendChild(path);
-      linkEl.appendChild(svg);
     }
+    svg.appendChild(path);
+    linkEl.appendChild(svg);
   }
 
   function resolveScopedRepo(proj, pid) {
@@ -346,19 +355,17 @@
     getEl("v9OpenUploadBtn")?.classList?.toggle?.("hidden", !scoped);
     const repoLink = getEl("v9Row2RepoLink");
     if (repoLink) {
-      const repo = resolveScopedRepo(activeProj, pid);
+      const repo = scoped ? resolveScopedRepo(activeProj, pid) : { show: false, url: "", provider: "", label: "" };
       repoLink.classList?.toggle?.("hidden", !repo.show);
       if (repo.show) {
-        repoLink.setAttribute("href", repo.url);
-        repoLink.setAttribute("target", "_blank");
-        repoLink.setAttribute("rel", "noopener noreferrer");
-        if (repo.provider) repoLink.setAttribute("data-provider", repo.provider);
-        else repoLink.removeAttribute?.("data-provider");
-        repoLink.setAttribute("aria-label", `${repo.label} repository`);
-        setRepoLinkContent(repoLink, repo.label);
+        const prov = repo.provider === "gitlab" ? "gitlab" : (repo.provider === "github" ? "github" : "");
+        const repoTitle = prov === "gitlab" ? "Open GitLab repository" : (prov === "github" ? "Open GitHub repository" : "Open repository");
+        repoLink.setAttribute("href", repo.url); repoLink.setAttribute("target", "_blank"); repoLink.setAttribute("rel", "noopener noreferrer");
+        if (prov) repoLink.setAttribute("data-provider", prov); else repoLink.removeAttribute?.("data-provider");
+        repoLink.setAttribute("aria-label", repoTitle); repoLink.setAttribute("title", repoTitle);
+        setRepoLinkContent(repoLink, prov);
       } else {
-        repoLink.removeAttribute?.("href");
-        repoLink.removeAttribute?.("data-provider");
+        ["href", "data-provider", "title", "aria-label"].forEach((a) => repoLink.removeAttribute?.(a));
       }
     }
   }
@@ -407,7 +414,7 @@
   function selectProjectScope(pid, opts) {
     const st = getSt(), nextPid = String(pid || "").trim();
     setScopeFields(st, nextPid);
-    const curView = normalizeCockpitView(st.cockpitView || st.surfaceView, Boolean(nextPid));
+    const curView = normalizeCockpitView(opts?.view ?? st.cockpitView ?? st.surfaceView, Boolean(nextPid));
     st.cockpitView = curView;
     st.surfaceView = surfaceForView(curView);
     syncChrome({ view: curView });

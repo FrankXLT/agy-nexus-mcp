@@ -90,12 +90,32 @@ const d95 = Array.from({ length: 95 }, (_, i) => {
   const dt = new Date(Date.UTC(2026, 8, 1 + i));
   return dt.toISOString().slice(0, 10);
 });
-const opt168 = V9.BillingPoolChart.renderDailyPoolCostChart({ daily_cost_by_pool: { dates: h168, step_hours: 1, resolution: "hourly", layers: { google: h168.map(() => 1), partner: h168.map(() => 0), api: h168.map(() => 0) } } });
+const mkModelBundle = (dates, stepHours, resolution) => ({
+  model_series: {
+    dates,
+    step_hours: stepHours,
+    resolution,
+    keys: ["hydrogen"],
+    cost_layers: { hydrogen: dates.map(() => 1) },
+  },
+  model_usage_vs_target: [
+    { model_key: "hydrogen", label: "Gemini 4 Hydrogen", actual_calls: dates.length, est_tokens: dates.length * 1000, est_cost_usd: dates.length },
+  ],
+});
+const countModelRows = () => {
+  const tbl = pCard.querySelector('table[data-v9-table="daily_cost_models"]');
+  const tb = tbl && tbl.querySelector("tbody");
+  return tb ? tb.querySelectorAll(".v9-row-compact").length : 0;
+};
+const opt168 = V9.BillingPoolChart.renderDailyPoolCostChart(mkModelBundle(h168, 1, "hourly"));
 const sub168 = elems.v9DailyPoolSub.textContent;
-const opt48 = V9.BillingPoolChart.renderDailyPoolCostChart({ daily_cost_by_pool: { dates: h48, step_hours: 1, resolution: "hourly", layers: { google: h48.map(() => 1), partner: h48.map(() => 0), api: h48.map(() => 0) } } });
+const tblRows168 = countModelRows();
+const opt48 = V9.BillingPoolChart.renderDailyPoolCostChart(mkModelBundle(h48, 1, "hourly"));
 const sub48 = elems.v9DailyPoolSub.textContent;
-const opt95 = V9.BillingPoolChart.renderDailyPoolCostChart({ daily_cost_by_pool: { dates: d95, step_hours: 24, resolution: "daily", layers: { google: d95.map(() => 1), partner: d95.map(() => 0), api: d95.map(() => 0) } } });
+const tblRows48 = countModelRows();
+const opt95 = V9.BillingPoolChart.renderDailyPoolCostChart(mkModelBundle(d95, 24, "daily"));
 const sub95 = elems.v9DailyPoolSub.textContent;
+const tblRows95 = countModelRows();
 const dq168 = V9.DemoQuota.buildDailyCostByPool({ model_series: { dates: h168, step_hours: 1, keys: ["hydrogen"], cost_layers: { hydrogen: h168.map(() => 1) } }, model_usage_vs_target: [] });
 const dq48 = V9.DemoQuota.buildDailyCostByPool({ model_series: { dates: h48, step_hours: 1, keys: ["hydrogen"], cost_layers: { hydrogen: h48.map(() => 1) } }, model_usage_vs_target: [] });
 const dq95 = V9.DemoQuota.buildDailyCostByPool({ model_series: { dates: d95.map((d) => `${d} 12:00`), step_hours: 1, keys: ["hydrogen"], cost_layers: { hydrogen: d95.map(() => 1) } }, model_usage_vs_target: [] });
@@ -116,35 +136,43 @@ const wireNarrow = V9.Charts.renderWireChart(wireBundle, V9.Charts.readThemeToke
 const wireFmt = wireDesk.opt.xAxis.axisLabel.formatter;
 const wireTicks = [0, 450, 1000, 1500].map((v) => wireFmt(v));
 
-V9.CatalogBanner = { openDiffModal() {} };
+let diffCalls = 0;
+V9.CatalogBanner = { openDiffModal(p) { diffCalls += 1; } };
 const govBase = {
   pricing_catalog: { catalog_version: "v5.2.1", catalog_revision: 3 },
   gemini_api_budget: { configured: true, state: "OK", windows: { "5h": { limit_usd: 5, spent_usd: 1 }, "7d": { limit_usd: 20, spent_usd: 4 } } },
   model_drift_status: { status: "DRIFT_DETECTED", drift_count: 2 },
 };
+V9.BillingClient.render(govBase);
+const tile4Drift = elems.v9BillingKpiGrid.querySelector('[data-billing-kpi="api_gov"]');
+const driftBtn = tile4Drift?.querySelector("#v9ApiPriceBookBtn");
+const driftBtnTxt = driftBtn?.textContent || "";
+const tile4HasEditBtn = Boolean(elems.v9BillingKpiGrid.querySelector("#v9ApiEditLimitsBtn"));
+driftBtn?.click();
 V9.ApiBudget.render(govBase);
-const driftBtnTxt = document.getElementById("v9ApiPriceBookBtn")?.textContent || "";
 const driftFootTxt = elems.v9ApiBudgetFoot.textContent || "";
-V9.ApiBudget.render({ ...govBase, model_drift_status: { status: "OK", drift_count: 0 } });
-const cleanBtnTxt = document.getElementById("v9ApiPriceBookBtn")?.textContent || "";
+V9.BillingClient.render({ ...govBase, model_drift_status: { status: "OK", drift_count: 0 } });
+const cleanBtnTxt = elems.v9BillingKpiGrid.querySelector('[data-billing-kpi="api_gov"]')?.querySelector("#v9ApiPriceBookBtn")?.textContent || "";
 
 console.log(JSON.stringify({
   deduped,
-  len168: opt168.xAxis.data.length, sub168, len48: opt48.xAxis.data.length, sub48, len95: opt95.xAxis.data.length, sub95,
+  len168: opt168.xAxis.data.length, sub168, tblRows168,
+  len48: opt48.xAxis.data.length, sub48, tblRows48,
+  len95: opt95.xAxis.data.length, sub95, tblRows95,
   dq168: [dq168.resolution, dq168.step_hours, dq168.dates.length],
   dq48: [dq48.resolution, dq48.step_hours, dq48.dates.length],
   dq95: [dq95.resolution, dq95.step_hours, dq95.dates.length < 95],
   demoMonthRes,
   gemProjLight, gemSessLight, ptnSessLight, gemProjDark, gemSessDark,
   wireRightDesk: wireDesk.opt.grid.right, wireRightNarrow: wireNarrow.opt.grid.right, wireTicks,
-  driftBtnTxt, driftFootTxt, cleanBtnTxt,
+  driftBtnTxt, driftFootTxt, cleanBtnTxt, tile4HasEditBtn, diffCalls,
 }));
 """
     res = _run_cockpit_vm(tmp_path, "v521_declutter.js", probe, extra_files=[*RECLAMATION_VM_FILES, "v9_notifications.js"])
     assert len(res["deduped"]) == 1 and res["deduped"][0]["seq"] == 2 and res["deduped"][0]["body"] == "v2"
-    assert res["len168"] == 7 and res["sub168"] == "(Daily)"
-    assert res["len48"] == 48 and res["sub48"] == "(Hourly)"
-    assert res["len95"] < 95 and res["sub95"] == "(Weekly)"
+    assert res["len168"] == 7 and "Daily" in res["sub168"] and "1 model" in res["sub168"] and res["tblRows168"] == 1
+    assert res["len48"] == 48 and "Hourly" in res["sub48"] and "1 model" in res["sub48"] and res["tblRows48"] == 1
+    assert res["len95"] < 95 and "Weekly" in res["sub95"] and "1 model" in res["sub95"] and res["tblRows95"] == 1
     assert res["dq168"] == ["daily", 24, 7] and res["dq48"] == ["hourly", 1, 48] and res["dq95"] == ["weekly", 168, True]
     assert res["demoMonthRes"] == "daily"
     partner_purples = {"#6D28D9", "#8B5CF6", "#A78BFA", "#C4B5FD"}
@@ -157,4 +185,5 @@ console.log(JSON.stringify({
     assert res["wireRightDesk"] >= 42 and res["wireRightNarrow"] >= 42
     assert res["wireTicks"] == ["0", "450ms", "1s", "1.5s"]
     assert res["driftBtnTxt"] == "Price Book · 2 drift" and "drift" not in res["driftFootTxt"].lower()
-    assert "drift" not in res["cleanBtnTxt"].lower()
+    assert res["cleanBtnTxt"] == "Price Book" and "drift" not in res["cleanBtnTxt"].lower()
+    assert not res["tile4HasEditBtn"] and res["diffCalls"] == 1

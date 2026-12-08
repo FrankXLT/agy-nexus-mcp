@@ -112,42 +112,9 @@ console.log(JSON.stringify({ sAbove, sCross, sBelow, sVert, sTouch, series: opt.
 
 
 def test_v472_footer_pool_solo_keyboard_and_clean_header(tmp_path: Path) -> None:
-    """Verify NEAR LIMIT removal, absent top filter pills, interactive footer rows, Enter/Space soloing & focus retention."""
+    """Verify NEAR LIMIT removal, absent top/footer filter pills, Pure Pacer legend, and setPoolFilter state soloing."""
     body = """
 const card = mkEl("v9LiveQuotaCard", "article");
-const footerRows = {};
-const syncSubs = () => {
-  const html = card.innerHTML;
-  [["v9LiveQuotaHeadLeft", "v9LiveQuotaStatus", "v9PacerToolbar"], ["v9PacerHead5h", "v9PacerHead7d"], ["v9PacerStatus5h", "v9PacerStatus7d"], ["v9PacerHost5h", "v9PacerHost7d"]].flat().forEach((id) => {
-    const m = new RegExp(`id="${id}"[^>]*>([\\\\s\\\\S]*?)</div>`).exec(html);
-    if (m) mkEl(id).innerHTML = m[1];
-  });
-  if (elems.v9PacerHost5h && elems.v9PacerHost7d) {
-    card.contains = (el) => Boolean(el && (el.id === "v9PacerHost5h" || el.id === "v9PacerHost7d"));
-  }
-};
-card.querySelectorAll = (sel) => {
-  if (sel !== "[data-v9-pool-filter]") return [];
-  const out = [];
-  [["5h", "v9PacerStatus5h"], ["7d", "v9PacerStatus7d"]].forEach(([wk, sid]) => {
-    const html = elems[sid]?.innerHTML || "";
-    const re = /class="([^"]*)"[^>]*data-v9-pool-filter="(google|partner|api)"/g;
-    let m;
-    while ((m = re.exec(html)) !== null) {
-      const pk = m[2], key = `${wk}:${pk}`;
-      const row = mkEl(`row_${wk}_${pk}`, "div");
-      row.attrs["data-v9-pool-filter"] = pk;
-      row.closest = (s) => (s === "[data-pacer-win]" ? { getAttribute: () => wk } : null);
-      footerRows[key] = row;
-      out.push(row);
-    }
-  });
-  return out;
-};
-card.querySelector = (sel) => {
-  const m = /\\[data-pacer-win="(5h|7d)"\\]\\s*\\[data-v9-pool-filter="(google|partner|api)"\\]/.exec(sel || "");
-  return m ? footerRows[`${m[1]}:${m[2]}`] || null : null;
-};
 const bundle = {
   gemini_api_budget: { configured: true, state: "OK", windows: { "5h": { limit_usd: 5, spent_usd: 1, elapsed_pct: 20 }, "7d": { limit_usd: 20, spent_usd: 4, elapsed_pct: 20 } } },
   quota_and_pools: {
@@ -162,50 +129,34 @@ const bundle = {
 };
 V9.LiveQuota.render(bundle);
 const initialHtml = card.innerHTML;
-syncSubs();
-V9.LiveQuota.render(bundle);
 
-// Solo Partner via Enter on 5h footer row
-const p5Row = footerRows["5h:partner"];
-p5Row.focus();
-p5Row.dispatchEvent({ type: "keydown", key: "Enter", preventDefault() {} });
-const filterAfterEnter = V9.LiveQuota.getPoolFilter();
-const focusAfterEnter = ctx.document.activeElement?.getAttribute?.("data-v9-pool-filter");
-const footer5AfterEnter = elems.v9PacerStatus5h.innerHTML;
-const footer7AfterEnter = elems.v9PacerStatus7d.innerHTML;
+V9.LiveQuota.setPoolFilter("partner", true);
+const filterPartner = V9.LiveQuota.getPoolFilter();
+const htmlPartner = card.innerHTML;
 
-// Switch solo to Gemini API via Space keydown+keyup on 7d footer row
-const a7Row = footerRows["7d:api"];
-a7Row.focus();
-a7Row.dispatchEvent({ type: "keydown", key: " ", preventDefault() {} });
-a7Row.dispatchEvent({ type: "keyup", key: " ", preventDefault() {} });
-const filterAfterSpace = V9.LiveQuota.getPoolFilter();
-const footer5AfterSpace = elems.v9PacerStatus5h.innerHTML;
+V9.LiveQuota.setPoolFilter("api", true);
+const filterApi = V9.LiveQuota.getPoolFilter();
+const htmlApi = card.innerHTML;
 
-// Tap again to restore all
-footerRows["7d:api"].dispatchEvent({ type: "click" });
+V9.LiveQuota.setPoolFilter("api", true);
 const filterRestored = V9.LiveQuota.getPoolFilter();
-const footer5Restored = elems.v9PacerStatus5h.innerHTML;
+const htmlRestored = card.innerHTML;
 
 console.log(JSON.stringify({
-  initialHtml, filterAfterEnter, focusAfterEnter, footer5AfterEnter, footer7AfterEnter,
-  filterAfterSpace, footer5AfterSpace, filterRestored, footer5Restored,
+  initialHtml, filterPartner, htmlPartner, filterApi, htmlApi, filterRestored, htmlRestored,
 }));
 """
     out = _run_node(tmp_path, "v472_footer_solo.cjs", ["v9_state.js", "v9_quota_cards.js", "v9_pacer_math.js", "v9_burndown.js", "v9_live_quota.js"], body)
     assert "NEAR LIMIT" not in out["initialHtml"] and "v9-lq-gauge" not in out["initialHtml"]
     assert "v9-pool-filter-group" not in out["initialHtml"] and "v9-pool-pill" not in out["initialHtml"]
     assert "Actual" in out["initialHtml"] and "Active Avg" in out["initialHtml"] and "Expected" in out["initialHtml"]
+    assert "v9-pacer-legend" in out["initialHtml"] and "5-Hour Pacer" in out["initialHtml"] and "7-Day Pacer" in out["initialHtml"]
 
-    assert out["filterAfterEnter"] == "partner" and out["focusAfterEnter"] == "partner"
-    for f_html in (out["footer5AfterEnter"], out["footer7AfterEnter"]):
-        assert 'class="v9-pacer-bar-row is-active" role="button" tabindex="0" data-v9-pool-filter="partner" aria-pressed="true"' in f_html
-        assert 'class="v9-pacer-bar-row is-muted" role="button" tabindex="0" data-v9-pool-filter="google" aria-pressed="false"' in f_html
-        assert 'class="v9-pacer-bar-row is-muted" role="button" tabindex="0" data-v9-pool-filter="api" aria-pressed="false"' in f_html
+    for html in (out["initialHtml"], out["htmlPartner"], out["htmlApi"], out["htmlRestored"]):
+        for retired in ("v9-pacer-bars", "v9-pacer-bar-row", "v9PacerStatus5h", "v9PacerStatus7d", "data-v9-pool-filter", "v9-pacer-exp-chip"):
+            assert retired not in html
 
-    assert out["filterAfterSpace"] == "api"
-    assert 'is-active" role="button" tabindex="0" data-v9-pool-filter="api" aria-pressed="true"' in out["footer5AfterSpace"]
-    assert out["filterRestored"] == "all" and "is-muted" not in out["footer5Restored"] and "is-active" not in out["footer5Restored"]
+    assert out["filterPartner"] == "partner" and out["filterApi"] == "api" and out["filterRestored"] == "all"
 
 
 def test_v472_micro_ticks_and_borderless_stacked_bars(tmp_path: Path) -> None:
@@ -253,9 +204,9 @@ console.log(JSON.stringify({ ov: ov.scatterSeries, opt15Model, opt15Sub, opt45Mo
     assert ov["data"] == [90, None, 72]
 
     for sr in out["opt15Model"] + out["opt15Sub"]:
-        assert sr["itemStyle"]["borderWidth"] == 1 and sr["itemStyle"]["borderColor"] == "#FFFFFF" and sr["itemStyle"]["borderRadius"] == [1, 1, 0, 0]
+        assert sr["itemStyle"]["borderWidth"] == 0 and sr["itemStyle"]["borderColor"] == "transparent" and sr["itemStyle"]["borderRadius"] == [1, 1, 0, 0]
     for sr in out["opt45Model"] + out["opt45Sub"]:
-        assert sr["itemStyle"]["borderWidth"] == 1 and sr["itemStyle"]["borderColor"] == "#FFFFFF" and sr["itemStyle"]["borderRadius"] == 0
+        assert sr["itemStyle"]["borderWidth"] == 0 and sr["itemStyle"]["borderColor"] == "transparent" and sr["itemStyle"]["borderRadius"] == 0
 
 
 def test_v472_html_css_bundles_and_workflows_parity() -> None:
@@ -267,9 +218,8 @@ def test_v472_html_css_bundles_and_workflows_parity() -> None:
 
     lq_css = (V9_DIR / "v9_live_quota.css").read_text(encoding="utf-8")
     assert ".v9-pool-pill" not in lq_css and "!important" not in lq_css
-    assert ".v9-pacer-bar-row.is-muted { opacity: 0.45; }" in lq_css
-    assert ".v9-pacer-bar-row:focus-visible" in lq_css
-    assert "min-block-size: 24px" in lq_css
+    assert ".v9-pacer-bar-row" not in lq_css and ".v9-pacer-bars" not in lq_css
+    assert ".v9-pacer-grid" in lq_css and ".v9-pacer-legend" in lq_css
 
     for name in ("v9_pacer_math.js", "v9_burndown.js", "v9_live_quota.js", "v9_live_quota.css", "v9_quota_caret.js", "v9_charts.js"):
         assert len((V9_DIR / name).read_text(encoding="utf-8").splitlines()) <= 500, f"{name} exceeds 500L"

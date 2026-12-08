@@ -100,7 +100,17 @@ def test_classic_cross_link_navbar_invariance_and_workbench_dom() -> None:
     for cockpit_id in ("v9Row2Bar", "v9MobileBottomNav", "v9ProjectPickerBtn", "v9AnalyticsView", "v9BillingView", "v9HandoffsView", "v9RelaysView", "v9DocsView"):
         assert f'id="{cockpit_id}"' in v9_html
     assert 'id="v9DailyStack"' in v9_html and 'class="v9-secondary-pair"' in v9_html
-    assert 'id="v9DailyCostModeGroup"' in v9_html and "By Pool" in v9_html and "By Model" in v9_html
+    assert 'id="v9BillingDailyPoolCard"' in v9_html and 'id="v9DailyPoolCostChart"' in v9_html and 'id="v9DailyModelTableWrap"' in v9_html
+    assert "Daily Cost by Model" in v9_html
+    for retired_daily_id in ("v9DailyCostModeGroup", "v9DailyPoolLegend", "v9ApiBudgetCard"):
+        assert f'id="{retired_daily_id}"' not in v9_html
+    analytics_order = [
+        'id="v9KpiGrid"', 'id="v9HeatSection"', 'id="v9ScopedPacerBar"', 'id="v9LiveQuotaCard"',
+        'id="v9DailyStack"', 'id="v9WireCard"', 'id="v9ErrorsCard"', 'id="v9HealthDrawer"',
+        'id="v9CadenceCard"', 'id="v9EfficiencyCard"',
+    ]
+    order_positions = [v9_html.index(tok) for tok in analytics_order]
+    assert order_positions == sorted(order_positions), f"Analytics vertical order drifted: {order_positions}"
     assert "Activity by Hour of Day" in v9_html
     assert "max-inline-size: 1480px" in v9_analytics_css
 
@@ -118,6 +128,8 @@ def test_classic_cross_link_navbar_invariance_and_workbench_dom() -> None:
     v9_ws_css = (V9_DIR / "v9_workspace.css").read_text(encoding="utf-8")
     v9_shell_css = (V9_DIR / "v9_shell.css").read_text(encoding="utf-8")
     v9_charts_js = (V9_DIR / "v9_charts.js").read_text(encoding="utf-8")
+    v9_pool_chart_js = (V9_DIR / "v9_billing_pool_chart.js").read_text(encoding="utf-8")
+    v9_errors_js = (V9_DIR / "v9_errors_card.js").read_text(encoding="utf-8")
     v9_hier_js = (V9_DIR / "v9_hierarchy.js").read_text(encoding="utf-8")
     v9_app_js = (V9_DIR / "v9_app.js").read_text(encoding="utf-8")
     v9_state_js = (V9_DIR / "v9_state.js").read_text(encoding="utf-8")
@@ -143,6 +155,9 @@ def test_classic_cross_link_navbar_invariance_and_workbench_dom() -> None:
     assert "overflow: visible;" in v9_ws_css and "#v9GalStatus:empty" in v9_ws_css
     assert "max-width: 679px" in v9_shell_css and ".v9-brand-mark" in v9_shell_css
     assert "grid: { left: 52," in v9_charts_js and "top: 32" in v9_charts_js and "nameGap: 12" in v9_charts_js
+    assert 'borderColor: "transparent", borderWidth: 0' in v9_charts_js and "borderColor: t.barSeam" not in v9_charts_js
+    assert 'borderColor: "transparent", borderWidth: 0' in v9_pool_chart_js and "--v9-bar-seam" not in v9_pool_chart_js
+    assert 'stroke="none" stroke-width="0"' in v9_errors_js
     assert "<summary" not in v9_hier_js and "data-proj-toggle" in v9_hier_js
     assert "data-rail-analytics" in v9_hier_js and "data-rail-ws" not in v9_hier_js
     assert "v9-swatch-btn" in v9_hier_js and ">Compact<" in v9_hier_js and ">Comfortable<" in v9_hier_js

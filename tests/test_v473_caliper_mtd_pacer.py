@@ -158,8 +158,8 @@ console.log(JSON.stringify({
 
     assert "· 0–50%" in out["mHead"] and 'data-scale-max="50"' in out["mBody"] and 'data-scale-max="75"' not in out["mBody"]
     assert "· 0–75%" in out["sHead"] and 'data-scale-max="75"' in out["sBody"] and 'data-scale-max="50"' not in out["sBody"]
-    assert "· 0–50%" in out["pHtml"] and 'data-scale-max="50"' in out["pHtml"] and 'data-col="cost"' in out["pHtml"]
-    assert "v9ProjModelBreakdownHost" not in out["sessHtml"] and "Project Sessions" in out["sessTitle"]
+    assert "· 0–50%" in out["pHtml"] and 'data-scale-max="50"' in out["pHtml"] and 'data-col="cost"' not in out["pHtml"]
+    assert "v9ProjModelBreakdownHost" not in out["sessHtml"] and 'data-col="cost"' not in out["sessHtml"] and "Project Sessions" in out["sessTitle"]
 
 
 def test_v473_mtd_error_summary_granularity() -> None:
@@ -342,7 +342,7 @@ def test_v473_polish_fixes_tables_colors_calibrator_billing_kpi(tmp_path: Path) 
         html = html_p.read_text(encoding="utf-8")
         m = re.search(r'<thead id="v9SubagentTableHead"><tr>(.*?)</tr></thead>', html)
         assert m and re.findall(r"<th[^>]*>([^<]+)</th>", m.group(1)) == [
-            "Role", "Share · 5h/7d", "Runs", "Est $", "Steps / Run", "Model", "Tokens", "Mode / Clean", "Edits / Read"
+            "Role", "Share · 5h/7d", "Runs", "Steps / Run", "Model", "Tokens", "Mode / Clean", "Edits / Read"
         ]
 
     pal_css = (V9_DIR / "v9_palettes.css").read_text(encoding="utf-8")
@@ -400,7 +400,7 @@ console.log(JSON.stringify({ colorsBad, subHead: subHead.innerHTML, hasResolveCa
         "Role", "Share · 5h/7d", "Runs", "Steps / Run", "Model", "Tokens", "Mode / Clean", "Edits / Read"
     ]
     assert out["hasResolveCalibrator"] is False
-    assert out["billHtml"].count("</tr>") == 6 and 'class="v9-plan-compare-details"' in out["billHtml"] and all(t in out["billHtml"] for t in ("Google AI Plus", "Google AI Pro", "Google AI Ultra", "Google AI Ultra 20x"))
+    assert out["billHtml"].count("</tr>") == 5 and 'v9-plan-compare-details' not in out["billHtml"] and 'data-v9-table="billing_tiers"' in out["billHtml"] and all(t in out["billHtml"] for t in ("Google AI Plus", "Google AI Pro", "Google AI Ultra", "Google AI Ultra 20x"))
     assert "v9-billing-inactive-row" not in out["billHtml"] and " hidden" not in out["billHtml"]
     assert 'class="v9-kpi-lbl-short" aria-hidden="true">Pool Headroom</span>' in out["kpiHtml"]
     assert 'class="v9-kpi-foot-429"' in out["kpiHtml"]

@@ -36,7 +36,7 @@
     })();
   </script>
   <!-- AGY_BUNDLE_CSS -->
-  <link rel="stylesheet" href="/web/v9/dist/v9_studio_css.fbe35ae5.min.css?v=5.2.1" />
+  <link rel="stylesheet" href="/web/v9/dist/v9_studio_css.f6886876.min.css?v=5.2.1" />
   <!-- /AGY_BUNDLE_CSS -->
 </head>
 <body>
@@ -158,18 +158,12 @@
         <section id="v9AnalyticsView" class="v9-stage v9-cockpit-stage" role="tabpanel" aria-labelledby="v9TabAnalytics">
           <div id="v9CatalogBannerHost"></div>
           <div id="v9KpiGrid" class="va-kpi-gauge-grid" aria-label="Operational key metrics"></div>
-          <section id="v9ScopedPacerBar" class="v9-card v9-scoped-pacer-bar hidden" aria-label="Scoped live pool pacer summary"><div id="v9ScopedPacerHost" class="v9-scoped-pacer-host"></div><button type="button" id="v9ScopedPacerToggleBtn" class="v9-ghost-btn v9-ghost-btn-sm" aria-expanded="false" aria-controls="v9LiveQuotaCard">5h &amp; 7d Pacers</button></section>
-          <article id="v9LiveQuotaCard" class="va-card v9-card v9-lq-card" aria-labelledby="v9LiveQuotaTitle"></article>
-          <article id="v9EfficiencyCard" class="va-card v9-card v9-eff-card" aria-labelledby="v9EfficiencyTitle"></article>
           <section id="v9HeatSection" class="v9-card" aria-labelledby="v9HeatHeading">
             <div class="v9-card-head"><h2 id="v9HeatHeading" class="v9-card-title">Activity Heatmap</h2><div class="v9-analytics-bar-grp"><span id="v9HeatSummary" class="v9-card-sub"></span><button type="button" id="v9HeatWeeksBtn" class="v9-ghost-btn v9-ghost-btn-sm hidden">26w / 53w</button></div></div>
             <div id="v9HeatHost" class="v9-heat-outer"></div>
           </section>
-          <article id="v9CadenceCard" class="va-card v9-card" aria-labelledby="v9CadenceTitle">
-            <div class="v9-card-head"><h2 id="v9CadenceTitle" class="v9-card-title">Activity by Hour of Day</h2><span id="v9CadenceSub" class="v9-card-sub"></span></div>
-            <div id="v9CadenceChart" class="v9-echarts-host v9-echarts-host-compact"></div>
-            <div id="v9CadenceFoot" class="v9-card-sub hidden"></div>
-          </article>
+          <section id="v9ScopedPacerBar" class="v9-card v9-scoped-pacer-bar hidden" aria-label="Scoped live pool pacer summary"><div id="v9ScopedPacerHost" class="v9-scoped-pacer-host"></div><button type="button" id="v9ScopedPacerToggleBtn" class="v9-ghost-btn v9-ghost-btn-sm" aria-expanded="false" aria-controls="v9LiveQuotaCard">5h &amp; 7d Pacers</button></section>
+          <article id="v9LiveQuotaCard" class="va-card v9-card v9-lq-card" aria-labelledby="v9LiveQuotaTitle"></article>
           <div class="v9-daily-stack" id="v9DailyStack" data-plot-align="daily-column" aria-label="Daily workload timelines">
             <article id="v9ModelCard" class="va-card v9-card" aria-labelledby="v9ModelPlotTitle">
               <div class="v9-card-head"><div class="v9-analytics-bar-grp"><h2 id="v9ModelPlotTitle" class="v9-card-title">Model Workload <span id="v9ModelCadenceTag" class="v9-cadence-tag">(Daily)</span></h2>
@@ -182,7 +176,7 @@
               <div id="v9ModelChart" class="v9-echarts-host v9-echarts-host-daily"></div>
               <div id="v9ModelTableLegend"></div>
               <div class="va-table-wrap v9-table-scroll" tabindex="0" role="region" aria-label="Model workload summary">
-                <table class="v9-table booktabs" data-v9-table="models"><thead id="v9ModelTableHead"><tr><th scope="col" data-col="model">Model</th><th scope="col" data-col="share" class="v9-col-share-caliper">MTD Share · 5h/7d</th><th scope="col" data-col="calls" class="num">Calls</th><th scope="col" data-col="tokens" class="num">Tokens</th><th scope="col" data-col="cost" class="num">Est $</th></tr></thead><tbody id="v9ModelTableBody"></tbody></table>
+                <table class="v9-table booktabs" data-v9-table="models"><thead id="v9ModelTableHead"><tr><th scope="col" data-col="model">Model</th><th scope="col" data-col="share" class="v9-col-share-caliper">MTD Share · 5h/7d</th><th scope="col" data-col="calls" class="num">Calls</th><th scope="col" data-col="tokens" class="num">Tokens</th></tr></thead><tbody id="v9ModelTableBody"></tbody></table>
               </div>
             </article>
             <article id="v9SubCard" class="va-card v9-card" aria-labelledby="v9SubPlotTitle">
@@ -190,7 +184,7 @@
               <div id="v9SubagentChart" class="v9-echarts-host v9-echarts-host-daily"></div>
               <div id="v9SubagentTableLegend"></div>
               <div class="va-table-wrap v9-table-scroll" tabindex="0" role="region" aria-label="Subagent role summary">
-                <table class="v9-table booktabs" data-v9-table="subagents"><thead id="v9SubagentTableHead"><tr><th scope="col">Role</th><th scope="col">Share · 5h/7d</th><th scope="col" class="num">Runs</th><th scope="col" class="num">Est $</th><th scope="col" class="num v9-col-secondary">Steps / Run</th><th scope="col" class="v9-col-secondary">Model</th><th scope="col" class="num v9-col-secondary">Tokens</th><th scope="col" data-col="clean" class="num v9-col-secondary">Mode / Clean</th><th scope="col" data-col="efficiency" class="num v9-col-secondary">Edits / Read</th></tr></thead><tbody id="v9SubagentTableBody"></tbody></table>
+                <table class="v9-table booktabs" data-v9-table="subagents"><thead id="v9SubagentTableHead"><tr><th scope="col">Role</th><th scope="col">Share · 5h/7d</th><th scope="col" class="num">Runs</th><th scope="col" class="num v9-col-secondary">Steps / Run</th><th scope="col" class="v9-col-secondary">Model</th><th scope="col" class="num v9-col-secondary">Tokens</th><th scope="col" data-col="clean" class="num v9-col-secondary">Mode / Clean</th><th scope="col" data-col="efficiency" class="num v9-col-secondary">Edits / Read</th></tr></thead><tbody id="v9SubagentTableBody"></tbody></table>
               </div>
             </article>
             <article id="v9ProjCard" class="va-card v9-card" aria-labelledby="v9ProjPlotTitle">
@@ -214,22 +208,25 @@
             <summary><span id="v9HealthDrawerTitle">Workstation Code Health, Routing &amp; 3-2-1 Backup</span><span id="v9HealthSummary" class="v9-card-sub"></span></summary>
             <div id="v9HealthBody"></div>
           </details>
+          <article id="v9CadenceCard" class="va-card v9-card" aria-labelledby="v9CadenceTitle">
+            <div class="v9-card-head"><h2 id="v9CadenceTitle" class="v9-card-title">Activity by Hour of Day</h2><span id="v9CadenceSub" class="v9-card-sub"></span></div>
+            <div id="v9CadenceChart" class="v9-echarts-host v9-echarts-host-compact"></div>
+            <div id="v9CadenceFoot" class="v9-card-sub hidden"></div>
+          </article>
+          <article id="v9EfficiencyCard" class="va-card v9-card v9-eff-card" aria-labelledby="v9EfficiencyTitle"></article>
         </section>
 
         <section id="v9BillingView" class="v9-stage v9-cockpit-stage hidden" role="tabpanel" aria-labelledby="v9TabBilling">
           <section id="v9BillingKpiGrid" class="v9-kpi-grid" aria-label="Financial billing summary"></section>
           <article id="v9BillingDailyPoolCard" class="va-card v9-card v9-bill-card v9-daily-pool-card" aria-labelledby="v9DailyPoolTitle">
-            <div class="v9-card-head"><div class="v9-analytics-bar-grp"><h2 id="v9DailyPoolTitle" class="v9-card-title">Daily Cost</h2><span id="v9DailyPoolSub" class="v9-card-sub"></span></div><div id="v9DailyCostModeGroup" class="va-tb-group v9-pool-mode-toggle" role="group" aria-label="Daily cost grouping"><button type="button" class="va-tb-btn" data-cost-mode="pool" aria-pressed="true">By Pool</button><button type="button" class="va-tb-btn" data-cost-mode="model" aria-pressed="false">By Model</button></div><div id="v9DailyPoolLegend" class="v9-pacer-legend v9-daily-pool-legend" aria-label="Cost breakdown"></div></div>
+            <div class="v9-card-head"><div class="v9-analytics-bar-grp"><h2 id="v9DailyPoolTitle" class="v9-card-title">Daily Cost by Model</h2><span id="v9DailyPoolSub" class="v9-card-sub"></span></div></div>
             <div id="v9DailyPoolCostChart" class="v9-echarts-host v9-echarts-host-daily" aria-label="Daily cost chart"></div>
+            <div id="v9DailyModelTableWrap" class="v9-daily-model-table-wrap"></div>
           </article>
-          <div id="v9BillingSecondaryPair" class="v9-secondary-pair" aria-label="Subscription billing and API budget governor">
+          <div id="v9BillingSecondaryPair" class="v9-secondary-pair" aria-label="Subscription billing">
             <article id="v9BillingCard" class="va-card v9-card" aria-labelledby="v9BillingTitle">
               <div class="v9-card-head"><h2 id="v9BillingTitle" class="v9-card-title">Subscription Break-Even</h2><span id="v9BillingSub" class="v9-card-sub"></span></div>
               <div id="v9BillingBody"></div><div id="v9BillingFoot" class="v9-card-sub"></div>
-            </article>
-            <article id="v9ApiBudgetCard" class="va-card v9-card" aria-labelledby="v9ApiBudgetTitle">
-              <div class="v9-card-head"><h2 id="v9ApiBudgetTitle" class="v9-card-title">Gemini API Budget Governor &amp; Price Book</h2><span id="v9ApiBudgetSub" class="v9-card-sub"></span></div>
-              <div id="v9ApiBudgetBody"></div><div id="v9ApiBudgetFoot" class="v9-card-sub"></div>
             </article>
           </div>
           <div id="v9ClientBillingHost" class="v9-client-billing-host" aria-label="Project and model cost ledgers"></div>
@@ -475,7 +472,7 @@
   <script src="/web/v9/dist/v9_vendor.6e33bb74.min.js?v=5.2.1" defer></script>
   <script src="/web/demo_snapshot.js?v=5.2.1" defer></script>
   <script src="/web/v9/dist/v9_gallery_tools.cc494492.min.js?v=5.2.1" defer></script>
-  <script src="/web/v9/dist/v9_studio_js.bf302efd.min.js?v=5.2.1" defer></script>
+  <script src="/web/v9/dist/v9_studio_js.6b129403.min.js?v=5.2.1" defer></script>
   <!-- /AGY_BUNDLE_DEFER -->
 </body>
 </html>

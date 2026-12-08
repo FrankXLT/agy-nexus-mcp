@@ -271,10 +271,20 @@ def _alias_billing_proj(obj: dict[str, Any], dp: ShowcaseDepersonalizer) -> str:
     return slug
 def _depersonalize_home_billing(hb: Any, dp: ShowcaseDepersonalizer) -> Any:
     if not isinstance(hb, dict): return _scrub_demo_val(hb, dp)
+    proj_map: dict[str, tuple[str, str]] = {}
     for r in hb.get("project_cost_rows") or []:
         if not isinstance(r, dict): continue
+        raw_pid = str(r.get("project_id") or "")
         slug = _alias_billing_proj(r, dp)
+        if raw_pid: proj_map[raw_pid] = (str(r["project_id"]), str(r["project_name"]))
         r.update(sanitize_remote_url(str(r.get("repo_url") or ""), demo_mode=True, project_slug=slug, project_name=r["project_name"]) if slug in PUBLIC_REPOS else {"repo_provider": "", "repo_label": "", "repo_url": ""})
+    if isinstance((dcp := hb.get("daily_cost_by_project")), dict):
+        for s in dcp.get("series") or []:
+            if not isinstance(s, dict): continue
+            r_pid, r_lbl = str(s.get("project_id") or ""), str(s.get("label") or "")
+            new_pid, new_lbl = proj_map.get(r_pid) or (dp.uuid_alias(r_pid) if r_pid else "", dp.alias_project_name(r_pid, r_lbl, ""))
+            if new_pid: s["project_id"] = new_pid
+            s["label"] = new_lbl
     if isinstance(hb.get("fleet_alloc_index"), dict):
         hb["fleet_alloc_index"] = {dp.uuid_alias(str(k)): _scrub_demo_val(v, dp) for k, v in hb["fleet_alloc_index"].items()}
     for sub_k in ("summary", "role_cost_rows", "model_rate_card"):

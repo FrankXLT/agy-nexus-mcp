@@ -473,9 +473,11 @@ V9.state.bundle = fleetBundle;
 V9.ProjectView.renderTopProjectsTable(fleetBundle, {});
 const projTbl = els.v9ProjTableWrap._mountedTable;
 assert.ok(projTbl && projTbl.tHead.innerHTML.includes(">Age<"), "Top Projects must render dedicated Age column");
+assert.ok(!projTbl.tHead.innerHTML.includes('data-sort-key="cost"'), "Top Projects must omit Est. $ column");
 assert.ok(!projTbl.tHead.innerHTML.includes('aria-sort="none"'), "Inactive columns must omit aria-sort");
 assert.strictEqual(projTbl.tHead._ths.find((t) => t.btn?.attrs["data-sort-key"] === "steps").attrs["aria-sort"], "descending");
 assert.ok(!els.v9ProjTableBody.innerHTML.includes("Zebra Fresh"), "15th project excluded under default Steps sort slice");
+assert.ok(!els.v9ProjTableBody.innerHTML.includes("GitHub") && !els.v9ProjTableBody.innerHTML.includes("GitLab"), "Top Projects must omit inline GitHub/GitLab badges");
 
 // Sort Top Projects by Age desc (newest first) -> surfaces 15th project to row 1 BEFORE slice(0,14)!
 projTbl.dispatchClickOnHeader("age");
@@ -501,6 +503,8 @@ const scopedBundle = {
 V9.state.bundle = scopedBundle;
 V9.ProjectView.renderProjectSessionsCard(scopedBundle, {});
 const sessTbl = els.v9ProjTableWrap._mountedTable;
+assert.ok(!sessTbl.tHead.innerHTML.includes('data-sort-key="cost"'), "Project Sessions must omit Est. $ column");
+assert.ok(!els.v9ProjSessionTableBody.innerHTML.includes("GitHub") && !els.v9ProjSessionTableBody.innerHTML.includes("GitLab"), "Project Sessions must omit inline GitHub/GitLab badges");
 assert.ok(els.v9ProjSessionTableBody.innerHTML.indexOf("Old Heavy") < els.v9ProjSessionTableBody.innerHTML.indexOf("Fresh Active"));
 assert.ok(els.v9ProjSessionTableBody.innerHTML.includes("15h ago") && els.v9ProjSessionTableBody.innerHTML.includes("15d ago"));
 
@@ -514,7 +518,7 @@ assert.ok(els.v9ProjSessionTableBody.innerHTML.indexOf("Fresh Active") < els.v9P
 sessTbl.dispatchClickOnHeader("status");
 assert.ok(els.v9ProjSessionTableBody.innerHTML.indexOf("Old Heavy") < els.v9ProjSessionTableBody.innerHTML.indexOf("Fresh Active"));
 
-// 4. Operational Model Workload (5-col with Est $) & Subagent Workload sorting preserving canonical swatches
+// 4. Operational Model Workload (4-col: Model | Share | Calls | Tokens — no Est $) & Subagent Workload sorting preserving canonical swatches
 const analyticsBundle = {
   summary: { period_label: "MTD", days: 23, active_days: 10 },
   model_usage_vs_target: [
@@ -529,7 +533,8 @@ const analyticsBundle = {
 };
 V9.state.bundle = analyticsBundle;
 V9.Analytics.renderAnalytics(analyticsBundle, () => {}, {});
-assert.ok(els.v9ModelTableHead.innerHTML.includes('data-sort-key="cost"'), "Analytics models table must include sortable cost column");
+assert.ok(!els.v9ModelTableHead.innerHTML.includes('data-sort-key="cost"'), "Analytics models table must omit cost column");
+assert.ok(els.v9ModelTableHead.innerHTML.includes('data-sort-key="tokens"'), "Analytics models table must include sortable tokens column");
 assert.ok(!els.v9SubagentTableHead.innerHTML.includes('data-sort-key="cost"'), "Analytics subagents table must omit cost column");
 const carbonColor = V9.getModelColor("carbon", "google", false);
 const argonColor = V9.getModelColor("argon", "google", false);
@@ -544,10 +549,10 @@ assert.ok(postModelRows[0].includes("Gemini 4 Argon") && postModelRows[0].includ
 assert.ok(postModelRows[1].includes("Gemini 4 Carbon") && postModelRows[1].includes(`style="background:${carbonColor}"`), "Sorted Carbon preserves deterministic active Google color");
 modelTable.dispatchClickOnHeader("calls");
 assert.ok(els.v9ModelTableBody.innerHTML.indexOf("Gemini 4 Carbon") < els.v9ModelTableBody.innerHTML.indexOf("Gemini 4 Argon"));
-modelTable.dispatchClickOnHeader("cost");
+modelTable.dispatchClickOnHeader("calls");
 assert.ok(els.v9ModelTableBody.innerHTML.indexOf("Gemini 4 Argon") < els.v9ModelTableBody.innerHTML.indexOf("Gemini 4 Carbon"));
-modelTable.dispatchClickOnHeader("cost");
-assert.ok(els.v9ModelTableBody.innerHTML.indexOf("Gemini 4 Carbon") < els.v9ModelTableBody.innerHTML.indexOf("Gemini 4 Argon"));
+modelTable.dispatchClickOnHeader("name");
+assert.ok(els.v9ModelTableBody.innerHTML.indexOf("Gemini 4 Argon") < els.v9ModelTableBody.innerHTML.indexOf("Gemini 4 Carbon"));
 
 assert.ok(els.v9SubagentTableBody.innerHTML.indexOf("flash-scout") < els.v9SubagentTableBody.innerHTML.indexOf("argon-sentinel"));
 subTable.dispatchClickOnHeader("tokens");
@@ -568,11 +573,12 @@ subTable.dispatchClickOnHeader("runs");
 assert.ok(els.v9SortStatus.textContent.includes("4 rows"), "WeakMap bindSortHeaders must announce updated 4 rows, got: " + els.v9SortStatus.textContent);
 assert.ok(els.v9SubagentTableBody.innerHTML.indexOf("flash-surgeon") < els.v9SubagentTableBody.innerHTML.indexOf("argon-sentinel"));
 
-// 5. BillingClient dollar table carries sortable retail column & Daily Cost card (Cost by Model & Subagent Role retired)
+// 5. BillingClient dollar table carries sortable retail column & By-Model Daily Cost card (Cost by Model & Subagent Role retired)
 V9.BillingClient.render(analyticsBundle, {});
 const billHtml = els.v9ClientBillingHost.innerHTML;
 assert.ok(billHtml.includes('data-bill-sort="billing_projects"') && billHtml.includes('data-bill-key="retail"'), "Billing projects table must have sortable retail column");
-assert.ok(billHtml.includes('v9BillingDailyPoolCard') && !billHtml.includes('v9DailyCostChart'), "Daily Cost card replaces retired v9DailyCostChart");
+assert.ok(billHtml.includes('v9BillingDailyPoolCard') && billHtml.includes('v9DailyPoolCostChart') && billHtml.includes('v9DailyModelTableWrap') && !billHtml.includes('v9DailyCostChart'), "Daily Cost by Model card replaces retired v9DailyCostChart");
+assert.ok(!billHtml.includes('v9DailyCostModeGroup') && !billHtml.includes('v9DailyPoolLegend') && !billHtml.includes('v9ApiBudgetCard'), "Retired pool/legend/budget toggles must not render");
 assert.ok(!billHtml.includes('Cost by Model &amp; Subagent Role') && !billHtml.includes('Cost by Model & Subagent Role'), "Retired Cost by Model & Subagent Role card must not render");
 assert.ok(!billHtml.includes('data-bill-sort="billing_models"') && !billHtml.includes('data-bill-sort="billing_roles"'), "Obsolete billing_models/billing_roles tables must not render");
 """,

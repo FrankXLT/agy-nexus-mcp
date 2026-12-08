@@ -13,7 +13,7 @@
   };
   const sortState = {};
   const boundHosts = typeof WeakSet === "function" ? new WeakSet() : null;
-  let lastBundle = null, lastActions = null;
+  let lastBundle = null, lastActions = null, projectsExpanded = false;
 
   const getEl = (id) => (typeof document !== "undefined" && document.getElementById ? document.getElementById(id) : null);
   const esc = (s) => (typeof V9.escHtml === "function" ? V9.escHtml(s) : String(s == null ? "" : s).replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c])));
@@ -35,32 +35,6 @@
   const safeCol = (c) => (typeof c === "string" && /^(#[0-9a-fA-F]{3,8}|var\(--[a-zA-Z0-9_-]+\)|rgba?\([0-9.,\s%]+\))$/.test(c.trim()) ? c.trim() : "var(--accent-primary, #2563EB)");
   const modelColor = (mk, meta) => safeCol(typeof V9.getModelColor === "function" ? V9.getModelColor(meta || mk, meta?.vendor_family || meta?.pool_key || meta?.pool, meta?.deprecated) : (V9.getSeriesColor ? V9.getSeriesColor(0) : "#2563EB"));
   const seriesColor = (idx) => safeCol(typeof V9.getSeriesColor === "function" ? V9.getSeriesColor(idx) : "#2563EB");
-
-  function sanitizeHttpUrl(raw) {
-    const s = String(raw || "").replace(/[\u0000-\u0020\u007f]+/g, "").trim();
-    if (!/^https?:\/\//i.test(s) || s.includes("\\")) return "";
-    try { const u = new URL(s); return (u.protocol === "http:" || u.protocol === "https:") ? u.href : ""; } catch (_e) { return ""; }
-  }
-
-  function resolveRepoBadge(row) {
-    if (!row || typeof row !== "object") return "";
-    let prov = String(row.repo_provider || "").trim().toLowerCase();
-    let lbl = String(row.repo_label || "").trim();
-    let url = sanitizeHttpUrl(row.repo_url);
-    if (V9.state?.demoMode) {
-      const red = V9.DemoAdapter?.redactDemoRepo;
-      if (typeof red !== "function") return "";
-      const r = red({ project_id: row.project_id, project_name: row.project_name, slug: row.slug, repo_provider: prov, repo_label: lbl, repo_url: url });
-      if (!r || r === true || r.redacted === true || r.public === false || r.is_public === false) return "";
-      prov = String(r.repo_provider || "").trim().toLowerCase();
-      lbl = String(r.repo_label || "").trim();
-      url = sanitizeHttpUrl(r.repo_url);
-    }
-    if (!url && !prov && !lbl) return "";
-    if (!prov) prov = url.toLowerCase().includes("gitlab") ? "gitlab" : (url.toLowerCase().includes("github") ? "github" : "");
-    const text = prov === "gitlab" ? "GitLab" : (prov === "github" ? "GitHub" : (lbl || ""));
-    return text ? `<span class="v9-bill-provider-pill v9-repo-tag-quiet" data-repo-provider="${esc(prov || "repo")}">${esc(text)}</span>` : "";
-  }
 
   function resolvePlanInfo(bundle, bm) {
     const bc = bundle?.billing_comparison || {};
@@ -197,11 +171,13 @@
 
   function dispose() {
     if (typeof V9.BillingPoolChart?.dispose === "function") V9.BillingPoolChart.dispose();
+    if (typeof V9.BillingProjectChart?.dispose === "function") V9.BillingProjectChart.dispose();
     lastBundle = null;
   }
 
   function resizeCharts() {
     if (typeof V9.BillingPoolChart?.resize === "function") V9.BillingPoolChart.resize();
+    if (typeof V9.BillingProjectChart?.resize === "function") V9.BillingProjectChart.resize();
   }
 
   function kpiCardHtml(opts) {
@@ -228,20 +204,76 @@
     return { bm: null, retailUsd, planUsd, creditsUsd, apiUsd, actualSpend, netSav, savPct: retailUsd > 0 ? Math.round((netSav / retailUsd) * 100) : 0, badgeOk: actualSpend > 0 ? netSav >= 0 : retailUsd > 0 };
   }
 
+  function readGovWindow(gab, winKey, bundle) {
+    if (typeof V9.ApiBudget?.readWindowMetrics === "function") return V9.ApiBudget.readWindowMetrics(gab, winKey, bundle);
+    const w = gab?.windows?.[winKey] && typeof gab.windows[winKey] === "object" ? gab.windows[winKey] : {};
+    const limit = Math.max(0, num(w.limit_usd, 0)), spent = Math.max(0, num(w.spent_usd, 0));
+    const over = spent > limit ? round2(spent - limit) : 0;
+    const pctUsed = limit > 0 ? Math.min(100, Math.max(0, round1((spent / limit) * 100))) : (spent > 0 ? 100 : 0);
+    const headroomOk = w.headroom_ok !== undefined ? Boolean(w.headroom_ok) : (limit <= 0 ? spent <= 0 : spent < limit);
+    const state = (limit > 0 && spent >= limit) || (limit <= 0 && spent > 0) ? "fault" : (!headroomOk || pctUsed >= 80 ? "warn" : "nominal");
+    return { limit, spent, over, pctUsed, headroomOk, state };
+  }
+
+  function resolveGovPill(gab, w5, w7) {
+    const raw = String(gab?.state || "").trim(), up = raw.toUpperCase();
+    const uncfg = gab?.configured === false || up === "NOT CONFIGURED" || up === "UNCONFIGURED";
+    if (typeof V9.ApiBudget?.resolveBudgetPill === "function") {
+      const p = V9.ApiBudget.resolveBudgetPill(gab, w5, w7);
+      const lbl = uncfg || /not\s*config|unconfig/i.test(String(p?.label || "")) ? "Unconfigured" : String(p?.label || "OK");
+      return { state: uncfg ? "idle" : (p?.state || "nominal"), label: lbl, configured: !uncfg };
+    }
+    if (up === "OVER" || up === "BLOCKED" || up === "BUDGET_LOW" || (!uncfg && (w5.over > 0 || w7.over > 0 || w5.state === "fault" || w7.state === "fault"))) {
+      return { state: "crit", label: up === "BLOCKED" ? "BLOCKED" : "OVER", configured: !uncfg };
+    }
+    if (up === "WARN" || up === "CAUTION" || up === "LOW HEADROOM" || (!uncfg && (!w5.headroomOk || !w7.headroomOk))) {
+      return { state: "warn", label: up === "WARN" || up === "CAUTION" ? up : "LOW HEADROOM", configured: !uncfg };
+    }
+    if (uncfg) return { state: "idle", label: "Unconfigured", configured: false };
+    return { state: "nominal", label: raw || "OK", configured: true };
+  }
+
+  function resolveCatalogSyncPayload(bundle) {
+    const b = bundle && typeof bundle === "object" ? bundle : {};
+    const gab = b.gemini_api_budget && typeof b.gemini_api_budget === "object" ? b.gemini_api_budget : {};
+    const pc = b.pricing_catalog && typeof b.pricing_catalog === "object" ? b.pricing_catalog : {};
+    const sync = b.catalog_sync && typeof b.catalog_sync === "object" ? b.catalog_sync : null;
+    if (sync) return sync;
+    const ver = String(gab.catalog_version || pc.catalog_version || pc.version || "").trim();
+    const rev = pc.catalog_revision ?? null;
+    return {
+      effective_revision: rev || 1, upstream_revision: rev || 1, local_version: ver || undefined,
+      diff: { revision_from: rev || 1, revision_to: rev || 1, updated_at: ver || "bundled", summary_lines: [ver ? `Price Book ${ver}` : "Bundled Price Book"] },
+    };
+  }
+
+  function renderApiGovCard(bundle, m) {
+    const gab = bundle?.gemini_api_budget && typeof bundle.gemini_api_budget === "object" ? bundle.gemini_api_budget : {};
+    const w5 = readGovWindow(gab, "5h", bundle), w7 = readGovWindow(gab, "7d", bundle);
+    const pill = resolveGovPill(gab, w5, w7);
+    const raw7dSpent = gab.windows?.["7d"]?.spent_usd;
+    const govSpend = round2(raw7dSpent != null ? w7.spent : (bundle?.home_billing?.summary?.direct_api_usd ?? m.apiUsd ?? 0));
+    const drift = (bundle?.model_drift_status && typeof bundle.model_drift_status === "object" ? bundle.model_drift_status : bundle?.billing_comparison?.drift_status) || {};
+    const dCount = Math.max(0, Math.round(num(drift.drift_count ?? bundle?.catalog_drift_count, 0)));
+    const priceLbl = dCount > 0 ? `Price Book · ${dCount} drift` : "Price Book";
+    const barRow = (lbl, w) => {
+      const capTxt = w.limit > 0 ? `${fmtUsd2(w.spent)} / ${fmtBudgetCap(w.limit)}` : `${fmtUsd2(w.spent)} / —`;
+      const pct = Math.min(100, Math.max(0, num(w.pctUsed, 0)));
+      return `<div class="v9-api-gov-bar"><div class="v9-quota-win-row"><span>${esc(lbl)}</span><span class="v9-mono-num">${esc(capTxt)}</span></div><div class="va-kpi-gauge-track is-mini" role="progressbar" aria-valuenow="${Math.round(pct)}" aria-valuemin="0" aria-valuemax="100" aria-label="${esc(lbl)} API spend"><div class="va-kpi-gauge-fill v9-api-gov-fill" data-state="${esc(w.state)}" style="inline-size:${pct.toFixed(1)}%"></div></div></div>`;
+    };
+    const pillHtml = `<span class="v9-kpi-head-pill v9-bill-kpi-pill" data-mult-ok="${pill.configured && pill.state === "nominal" ? "true" : "false"}" data-gov-state="${esc(pill.state)}">${esc(pill.label)}</span>`;
+    return `<div class="va-kpi-gauge-card v9-kpi-card v9-bill-kpi-card" data-billing-kpi="api_gov" data-state="${esc(pill.state)}"><div class="va-kpi-gauge-head v9-bill-kpi-head"><span class="va-kpi-gauge-label v9-bill-kpi-label">API Governance</span>${pillHtml}</div><div class="va-kpi-gauge-val v9-bill-kpi-val v9-mono-num">${esc(fmtUsd2(govSpend))}</div><div class="v9-quota-wk-wrap v9-api-gov-bars">${barRow("5h", w5)}${barRow("7d", w7)}</div><div class="va-kpi-gauge-stats v9-kpi-foot v9-bill-kpi-sub"><button type="button" id="v9ApiPriceBookBtn" class="v9-bill-price-btn">${esc(priceLbl)}</button></div></div>`;
+  }
+
   function renderHomeKpis(bundle, bmArg) {
-    const gab = bundle?.gemini_api_budget || {}, m = computeHomeBillingMetrics(bundle, bmArg), plan = resolvePlanInfo(bundle, m.bm);
+    const m = computeHomeBillingMetrics(bundle, bmArg), plan = resolvePlanInfo(bundle, m.bm);
     const mult = plan.windowSubUsd > 0 ? m.retailUsd / plan.windowSubUsd : 0;
-    const configured = gab.configured !== false && String(gab.state || "").toUpperCase() !== "NOT CONFIGURED";
-    const w7 = gab.windows?.["7d"] || {}, w5 = gab.windows?.["5h"] || {};
-    const burnVal = configured ? `${fmtUsd2(w7.spent_usd)} / ${fmtBudgetCap(w7.limit_usd)}` : "Not Configured";
-    const burnSub = configured ? `5h: ${fmtUsd2(w5.spent_usd)} / ${fmtBudgetCap(w5.limit_usd)}` : "Not Configured";
-    const burnBadge = configured ? String(gab.state || "OK") : "Unconfigured";
     const savBadge = m.retailUsd <= 0 ? (m.actualSpend <= 0 ? "No spend" : "0%") : (m.netSav < 0 ? `${Math.round(Math.abs(m.savPct))}% over API` : `${m.savPct}% saved`);
     return [
       kpiCardHtml({ key: "retail", label: "API Retail Equivalent", badge: `${mult.toFixed(1)}x ${plan.shortPlan}`, badgeOk: mult >= 1, value: fmtUsd(m.retailUsd), sub: `${fmtTok(bundle?.kpis?.window_tokens)} tokens · ${plan.planLabel}` }),
       kpiCardHtml({ key: "actual", label: "Your Actual Spend", value: fmtUsd(m.actualSpend), sub: `Plan ${fmtUsd(m.planUsd)} + Credits ${fmtUsd(m.creditsUsd)} + API ${fmtUsd(m.apiUsd)}` }),
       kpiCardHtml({ key: "savings", label: "Net Savings vs API", badge: savBadge, badgeOk: m.badgeOk, value: fmtSignedUsd(m.netSav), sub: "API Retail minus Actual Spend" }),
-      kpiCardHtml({ key: "burn", label: "Metered API Burn", badge: burnBadge, badgeOk: configured && String(gab.state || "OK").toUpperCase() === "OK", value: burnVal, sub: burnSub, state: configured ? "nominal" : "idle" }),
+      renderApiGovCard(bundle, m),
     ].join("");
   }
 
@@ -254,7 +286,6 @@
       const retail = round2(p.window_cost_usd), share = totRetail > 0 ? round1((retail / totRetail) * 100) : 0;
       return {
         project_id: p.project_id, project_name: p.project_name || p.project_id, slug: p.slug || "", color_slot: p.color_slot ?? idx,
-        repo_provider: p.repo_provider || "", repo_label: p.repo_label || "", repo_url: p.repo_url || "",
         tokens: num(p.window_tokens), cache_hit_pct: 25, direct_api_usd: num(p.direct_api_usd), allocated_plan_share_usd: 0,
         google_pct: p.google_pct, partner_pct: p.partner_pct, api_pct: p.api_pct, pool_breakdown: p.pool_breakdown,
         pct_of_total_cost: share, api_retail_value_usd: retail,
@@ -280,20 +311,36 @@
     return `<span class="va-inline-bar" role="img" aria-label="${esc(aria)}" title="${esc(aria)}"><span class="v9-pool-cost-stack v9-pool-split-bar" style="display:inline-flex;align-items:stretch;vertical-align:top;block-size:100%;inline-size:${pct.toFixed(1)}%;border-radius:var(--radius-pill,999px);overflow:hidden">${spans}</span></span>`;
   }
 
+  function resolveProjectSwatchColor(bundle, r, idx, colorMap, seriesIds) {
+    const pid = String(r?.project_id || "");
+    const mapped = colorMap instanceof Map ? colorMap.get(pid) : (colorMap && typeof colorMap === "object" ? colorMap[pid] : null);
+    if (mapped) return safeCol(mapped);
+    if (colorMap || (seriesIds && seriesIds.size > 0 && !seriesIds.has(pid))) return "var(--text-muted, #64748B)";
+    return typeof V9.getProjectPoolColor === "function" ? V9.getProjectPoolColor(r) : seriesColor(r?.color_slot ?? idx);
+  }
+
   function renderHomeProjectsCard(bundle) {
     const rows = sortRows(resolveHomeProjectRows(bundle), "billing_projects", {
       project: { type: "text", get: (r) => r.project_name || r.project_id },
       pct: (r) => r.pct_of_total_cost, tokens: (r) => r.tokens,
       api: (r) => r.direct_api_usd, plan: (r) => r.allocated_plan_share_usd, retail: (r) => r.api_retail_value_usd,
     });
-    const body = rows.length ? rows.map((r, i) => {
-      const pct = Math.min(100, Math.max(0, num(r.pct_of_total_cost))), col = typeof V9.getProjectPoolColor === "function" ? V9.getProjectPoolColor(r) : seriesColor(r.color_slot ?? i);
-      const repoHtml = resolveRepoBadge(r);
-      return `<tr class="v9-bill-proj-row v9-row-compact" tabindex="0" data-bill-pid="${esc(r.project_id)}"><td><div class="v9-bill-proj-cell"><span class="v9-swatch-dot" style="background:${esc(col)}"></span><span class="v9-bill-proj-name">${esc(r.project_name || r.project_id)}</span>${repoHtml}</div></td><td class="v9-bar-cell"><span class="v9-inline-share">${renderThreePoolBar(r, pct, col)}<span class="v9-inline-pct">${pct.toFixed(1)}%</span></span></td><td class="num v9-mono-num">${esc(fmtTok(r.tokens))} · ${num(r.cache_hit_pct).toFixed(0)}% cached</td><td class="num v9-mono-num">${esc(fmtUsd2(r.direct_api_usd))}</td><td class="num v9-mono-num">${esc(fmtUsd2(r.allocated_plan_share_usd))}</td><td class="num v9-mono-num v9-bill-retail">${esc(fmtUsd2(r.api_retail_value_usd))}</td></tr>`;
+    const dcp = bundle?.home_billing?.daily_cost_by_project;
+    const topN = Math.max(1, Math.round(num(dcp?.top_n, 6))), totalRows = rows.length, hasMore = totalRows > topN;
+    const visibleRows = hasMore && !projectsExpanded ? rows.slice(0, topN) : rows;
+    let colorMap = typeof V9.BillingProjectChart?.resolveProjectColorMap === "function" ? V9.BillingProjectChart.resolveProjectColorMap(bundle, rows, topN) : null;
+    if (colorMap && dcp && ((colorMap instanceof Map && colorMap.size === 0) || (!(colorMap instanceof Map) && typeof colorMap === "object" && Object.keys(colorMap).length === 0))) {
+      colorMap = V9.BillingProjectChart.resolveProjectColorMap(dcp, rows, topN);
+    }
+    const seriesIds = Array.isArray(dcp?.series) ? new Set(dcp.series.map((s) => String(s?.project_id || ""))) : null;
+    const body = visibleRows.length ? visibleRows.map((r, i) => {
+      const pct = Math.min(100, Math.max(0, num(r.pct_of_total_cost))), col = resolveProjectSwatchColor(bundle, r, i, colorMap, seriesIds);
+      return `<tr class="v9-bill-proj-row v9-row-compact" tabindex="0" data-bill-pid="${esc(r.project_id)}"><td><div class="v9-bill-proj-cell"><span class="v9-swatch-dot" style="background:${esc(col)}"></span><span class="v9-bill-proj-name">${esc(r.project_name || r.project_id)}</span></div></td><td class="v9-bar-cell"><span class="v9-inline-share">${renderThreePoolBar(r, pct, col)}<span class="v9-inline-pct">${pct.toFixed(1)}%</span></span></td><td class="num v9-mono-num">${esc(fmtTok(r.tokens))} · ${num(r.cache_hit_pct).toFixed(0)}% cached</td><td class="num v9-mono-num">${esc(fmtUsd2(r.direct_api_usd))}</td><td class="num v9-mono-num">${esc(fmtUsd2(r.allocated_plan_share_usd))}</td><td class="num v9-mono-num v9-bill-retail">${esc(fmtUsd2(r.api_retail_value_usd))}</td></tr>`;
     }).join("") : `<tr><td colspan="6" class="v9-cell-sub">No project billing activity in this window.</td></tr>`;
+    const expandBtn = hasMore ? `<div class="v9-bill-projects-toggle"><button type="button" id="v9ProjectsExpandBtn" class="v9-bill-expand-btn" aria-expanded="${projectsExpanded ? "true" : "false"}">${esc(projectsExpanded ? `Collapse to top ${topN}` : `Show all ${totalRows} projects`)}</button></div>` : "";
     const unattr = num(bundle?.home_billing?.unattributed_api_usd ?? bundle?.home_billing?.summary?.unattributed_api_usd);
     const foot = unattr > 0 ? `<div class="v9-bill-foot-note">Includes ${esc(fmtUsd2(unattr))} workstation-level API spend not tied to a single repo.</div>` : "";
-    return `<article class="va-card v9-card v9-bill-card" aria-labelledby="v9BillProjectsTitle"><div class="v9-card-head"><h2 id="v9BillProjectsTitle" class="v9-card-title">Client &amp; Project Cost Breakdown</h2><span class="v9-card-sub">Click any project to inspect client billing</span></div><div class="v9-bill-table-scroll" role="region" tabindex="0" aria-label="Client and project cost breakdown"><table class="v9-table booktabs v9-bill-table" data-v9-table="billing_projects"><thead><tr>${sortTh("billing_projects", "project", "Project", { type: "text" })}${sortTh("billing_projects", "pct", "% Cost")}${sortTh("billing_projects", "tokens", "Tokens & Cache", { cls: "num" })}${sortTh("billing_projects", "api", "Direct API $", { cls: "num" })}${sortTh("billing_projects", "plan", "Plan Share $", { cls: "num" })}${sortTh("billing_projects", "retail", "API Retail $", { cls: "num" })}</tr></thead><tbody>${body}</tbody></table></div>${foot}</article>`;
+    return `<article id="v9HomeProjectsCard" class="va-card v9-card v9-bill-card" aria-labelledby="v9BillProjectsTitle"><div class="v9-card-head"><h2 id="v9BillProjectsTitle" class="v9-card-title">Client &amp; Project Cost Breakdown</h2><span class="v9-card-sub">Click any project to inspect client billing</span></div><div id="v9ProjectCostOverTimeChart" class="v9-echarts-host v9-echarts-host-daily" aria-label="Project cost over time"></div><div class="v9-bill-table-scroll" role="region" tabindex="0" aria-label="Client and project cost breakdown"><table class="v9-table booktabs v9-bill-table" data-v9-table="billing_projects"><thead><tr>${sortTh("billing_projects", "project", "Project", { type: "text" })}${sortTh("billing_projects", "pct", "% Cost")}${sortTh("billing_projects", "tokens", "Tokens & Cache", { cls: "num" })}${sortTh("billing_projects", "api", "Direct API $", { cls: "num" })}${sortTh("billing_projects", "plan", "Plan Share $", { cls: "num" })}${sortTh("billing_projects", "retail", "API Retail $", { cls: "num" })}</tr></thead><tbody>${body}</tbody></table></div>${expandBtn}${foot}</article>`;
   }
 
   function renderScopedKpis(bundle, pb) {
@@ -333,6 +380,16 @@
     return `<article class="va-card v9-card v9-bill-card" aria-labelledby="v9BillRateCardTitle"><div class="v9-card-head"><h2 id="v9BillRateCardTitle" class="v9-card-title">Project Model Rate Card Breakdown</h2><span class="v9-card-sub">Token tiers &amp; prompt cache savings</span></div><div class="v9-bill-table-scroll" role="region" tabindex="0" aria-label="Project model rate card breakdown"><table class="v9-table booktabs v9-bill-table" data-v9-table="billing_proj_models"><thead><tr>${sortTh("billing_proj_models", "model", "Model", { type: "text" })}${sortTh("billing_proj_models", "input", "Input", { cls: "num" })}${sortTh("billing_proj_models", "cached", "Cached", { cls: "num" })}${sortTh("billing_proj_models", "output", "Output", { cls: "num" })}${sortTh("billing_proj_models", "price", "Price Book ($/1M)", { cls: "num" })}${sortTh("billing_proj_models", "saved", "Cache Saved $", { cls: "num" })}${sortTh("billing_proj_models", "retail", "Retail Subtotal $", { cls: "num" })}</tr></thead><tbody>${body}</tbody></table></div></article>`;
   }
 
+  function bindKpiEvents(kpiGrid) {
+    if (!kpiGrid || (boundHosts && boundHosts.has(kpiGrid)) || typeof kpiGrid.addEventListener !== "function") return;
+    if (boundHosts) boundHosts.add(kpiGrid);
+    kpiGrid.addEventListener("click", (ev) => {
+      if (ev?.target?.closest?.("#v9ApiPriceBookBtn")) {
+        V9.CatalogBanner?.openDiffModal?.(resolveCatalogSyncPayload(lastBundle));
+      }
+    });
+  }
+
   function bindHostEvents(host) {
     if (!host || (boundHosts && boundHosts.has(host)) || typeof host.addEventListener !== "function") return;
     if (boundHosts) boundHosts.add(host);
@@ -353,8 +410,15 @@
       if (statusEl) statusEl.textContent = `Sorted by ${lbl}, ${next.dir === "asc" ? "ascending" : "descending"}${rows != null ? `, ${rows} rows` : ""}`;
     };
     host.addEventListener("click", (ev) => {
-      const t = ev?.target, sortBtn = t?.closest?.("[data-bill-sort], [data-sort-table]");
+      const t = ev?.target, sortBtn = t?.closest?.("[data-bill-sort]");
       if (sortBtn) { onSort(sortBtn); return; }
+      if (t?.closest?.("#v9ProjectsExpandBtn")) {
+        projectsExpanded = !projectsExpanded;
+        if (lastBundle) render(lastBundle, lastActions);
+        const btn = getEl("v9ProjectsExpandBtn") || host.querySelector?.("#v9ProjectsExpandBtn");
+        if (btn && typeof btn.focus === "function") btn.focus({ preventScroll: true });
+        return;
+      }
       if (t?.closest?.("#v9CopyClientSummaryBtn")) { if (lastBundle) copySummaryText(formatClientSummaryMarkdown(lastBundle)); return; }
       const row = t?.closest?.("tr[data-bill-pid]");
       if (row) selectProject(row.getAttribute("data-bill-pid"));
@@ -366,7 +430,7 @@
     });
   }
 
-  const DAILY_POOL_CARD_HTML = '<article id="v9BillingDailyPoolCard" class="va-card v9-card v9-bill-card" data-dynamic-pool-card="1" aria-labelledby="v9DailyPoolTitle"><div class="v9-card-head"><div class="v9-analytics-bar-grp"><h2 id="v9DailyPoolTitle" class="v9-card-title">Daily Cost</h2><span id="v9DailyPoolSub" class="v9-card-sub"></span></div><div id="v9DailyCostModeGroup" class="va-tb-group v9-pool-mode-toggle" role="group" aria-label="Daily cost grouping"><button type="button" class="va-tb-btn" data-cost-mode="pool" aria-pressed="true">By Pool</button><button type="button" class="va-tb-btn" data-cost-mode="model" aria-pressed="false">By Model</button></div><div id="v9DailyPoolLegend" class="v9-pacer-legend v9-daily-pool-legend" aria-label="Cost breakdown"></div></div><div id="v9DailyPoolCostChart" class="v9-echarts-host v9-echarts-host-daily" data-dynamic-pool-chart="1" aria-label="Daily cost chart"></div></article>';
+  const DAILY_POOL_CARD_HTML = '<article id="v9BillingDailyPoolCard" class="va-card v9-card v9-bill-card" data-dynamic-pool-card="1" aria-labelledby="v9DailyPoolTitle"><div class="v9-card-head"><div class="v9-analytics-bar-grp"><h2 id="v9DailyPoolTitle" class="v9-card-title">Daily Cost by Model</h2><span id="v9DailyPoolSub" class="v9-card-sub"></span></div></div><div id="v9DailyPoolCostChart" class="v9-echarts-host v9-echarts-host-daily" data-dynamic-pool-chart="1" aria-label="Daily cost chart"></div><div id="v9DailyModelTableWrap" class="v9-daily-model-table-wrap"></div></article>';
 
   function resolveExternalPoolTarget(host) {
     const ids = ["v9BillingDailyPoolCard", "v9DailyPoolHost", "v9DailyPoolCostChart"];
@@ -387,13 +451,17 @@
     if (kpiGrid?.classList) { kpiGrid.classList.remove("is-two-up"); kpiGrid.classList.add("va-kpi-gauge-grid", "v9-kpi-four-up"); }
     const extTarget = resolveExternalPoolTarget(host), poolPfx = !extTarget && host ? DAILY_POOL_CARD_HTML : "";
     if (isScoped) {
+      if (typeof V9.BillingProjectChart?.dispose === "function") V9.BillingProjectChart.dispose();
       const pb = bundle.project_billing || buildScopedFallback(bundle);
-      if (kpiGrid) kpiGrid.innerHTML = renderScopedKpis(bundle, pb);
+      if (kpiGrid) { kpiGrid.innerHTML = renderScopedKpis(bundle, pb); bindKpiEvents(kpiGrid); }
       if (host) { host.innerHTML = `${poolPfx}${renderScopedLedgerCard(pb)}${renderScopedRateCard(pb)}`; bindHostEvents(host); }
     } else {
       const bm = V9.BillingMath?.computeBillingModel ? V9.BillingMath.computeBillingModel(bundle) : null;
-      if (kpiGrid) kpiGrid.innerHTML = renderHomeKpis(bundle, bm);
+      if (kpiGrid) { kpiGrid.innerHTML = renderHomeKpis(bundle, bm); bindKpiEvents(kpiGrid); }
       if (host) { host.innerHTML = `${poolPfx}${renderHomeProjectsCard(bundle)}`; bindHostEvents(host); }
+      const projCard = getEl("v9HomeProjectsCard") || host?.querySelector?.("#v9HomeProjectsCard") || null;
+      const projHost = getEl("v9ProjectCostOverTimeChart") || host?.querySelector?.("#v9ProjectCostOverTimeChart") || null;
+      V9.BillingProjectChart?.render?.(bundle, { cardEl: projCard, hostEl: projHost });
     }
     const poolOpts = extTarget ? (extTarget.id === "v9DailyPoolCostChart" ? { hostEl: extTarget } : { cardEl: extTarget })
       : { cardEl: getEl("v9BillingDailyPoolCard") || host?.querySelector?.("#v9BillingDailyPoolCard") || null, hostEl: getEl("v9DailyPoolCostChart") || host?.querySelector?.("#v9DailyPoolCostChart") || null };
@@ -403,7 +471,7 @@
   if (typeof root.addEventListener === "function" && !V9._v9BillingClientListenersBound) {
     V9._v9BillingClientListenersBound = true;
     const onBillingChange = () => { const b = lastBundle || V9.state?.bundle; if (b && (getEl("v9BillingKpiGrid") || getEl("v9ClientBillingHost"))) render(b, lastActions); };
-    ["v9-billing-overrides-changed", "v9-billing-changed", "v9-usd-style-changed", "v9-settings-changed", "v9-display-prefs-changed"].forEach((ev) => root.addEventListener(ev, onBillingChange));
+    ["v9-billing-overrides-changed", "v9-billing-changed", "v9-usd-style-changed", "v9-settings-changed", "v9-display-prefs-changed", "v9-budget-changed", "v9-theme-changed", "v9-palette-changed"].forEach((ev) => root.addEventListener(ev, onBillingChange));
   }
 
   V9.BillingClient = { render, buildScopedFallback, formatClientSummaryMarkdown, resizeCharts, dispose };

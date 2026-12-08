@@ -488,7 +488,15 @@ def test_v490_part_a_live_quota_and_ui_consistency(tmp_path: Path, monkeypatch: 
     assert 'id="v9LockBtn"' in html and 'href="#fa-lock"' in html.split('id="v9LockBtn"', 1)[1].split("</button>", 1)[0]
     assert "v9AboutDoneBtn" not in html and "v9AboutDoneBtn" not in (V9_DIR / "v9_about_modal.js").read_text(encoding="utf-8")
     assert 'id="v9NoticeEmpty"' in html and 'id="v9NoticeSettingsBtn"' in html
-    assert html.index('id="v9LiveQuotaCard"') < html.index('id="v9EfficiencyCard"') < html.index('id="v9HeatHeading"')
+    assert (
+        html.index('id="v9KpiGrid"')
+        < html.index('id="v9HeatSection"')
+        < html.index('id="v9HeatHeading"')
+        < html.index('id="v9LiveQuotaCard"')
+        < html.index('id="v9DailyStack"')
+        < html.index('id="v9CadenceCard"')
+        < html.index('id="v9EfficiencyCard"')
+    )
 
     vm_js = f"""const fs=require('fs'),vm=require('vm');const ctx={{console,Math,Date,Number,String,Object,Array,JSON,AgyV9:{{state:{{demoMode:true,theme:'white',palette:'maritime'}},Utils:{{}},I18n:{{t:k=>k}},CatalogBanner:{{}},escHtml:s=>String(s)}},document:{{getElementById:()=>null,createElement:()=>({{className:'',style:{{}},dataset:{{}},setAttribute:()=>{{}},appendChild:()=>{{}},addEventListener:()=>{{}}}}),querySelectorAll:()=>[]}}}};ctx.window=ctx;ctx.V9=ctx.AgyV9;vm.createContext(ctx);vm.runInContext(fs.readFileSync({json.dumps(str(V9_DIR / 'v9_quota_cards.js'))},'utf8'),ctx);const st=ctx.AgyV9.QuotaCards.computeOverallQuotaStatus({{quota_and_pools:{{pools:{{google:{{bucket_5h:{{remaining_pct:40}},bucket_weekly:{{remaining_pct:40}}}},claude:{{bucket_5h:{{remaining_pct:100}},bucket_weekly:{{remaining_pct:100}}}}}},live_quota:{{state:'STALE',snapshot_age_seconds:60000,is_fresh:false}}}}}});console.log(JSON.stringify(st));"""
     res = json.loads(subprocess.check_output(["node", "-e", vm_js], text=True).strip())

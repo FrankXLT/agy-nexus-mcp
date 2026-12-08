@@ -297,3 +297,158 @@ def compute_project_three_pool_splits(
         proj["pool_breakdown"] = {"google_usd": g_usd, "partner_usd": p_usd, "api_usd": api_usd, "google_pct": g_pct, "partner_pct": p_pct, "api_pct": a_pct, "total_usd": round(g_usd + p_usd + api_usd, 2)}
         proj["google_pct"], proj["partner_pct"], proj["api_pct"] = g_pct, p_pct, a_pct
     return proj_rows
+
+
+def _fit_len(vals: Any, n_bins: int) -> list[float]:
+    arr = [_nnf(v) for v in (vals or ())]
+    return (arr[:n_bins] + [0.0] * max(0, n_bins - len(arr))) if n_bins > 0 else []
+
+
+def _project_ide_usd(proj: dict[str, Any] | None) -> float:
+    if not isinstance(proj, dict): return 0.0
+    for k in ("ide_retail_usd", "api_retail_value_usd", "total_usd", "window_cost_usd"):
+        if proj.get(k) is not None: return _nnf(proj.get(k))
+    return (_nni(proj.get("window_cost_micros")) / MICRO_PER_USD) if proj.get("window_cost_micros") is not None else 0.0
+
+
+def _project_label(row: dict[str, Any] | None, hier_p: dict[str, Any] | None, pid: str) -> str:
+    for src in (row, hier_p):
+        if not isinstance(src, dict): continue
+        for k in ("label", "project_name", "slug"):
+            if val := str(src.get(k) or "").strip(): return val
+    return pid
+
+
+def _dominant_pool_for_project(row: dict[str, Any] | None, hier_p: dict[str, Any] | None, pm: dict[str, str]) -> str:
+    for src in (row, hier_p):
+        if isinstance(src, dict) and (dp := str(src.get("dominant_pool") or "").strip().lower()) in POOL_KEYS:
+            return dp
+    for src in (row, hier_p):
+        if not isinstance(src, dict): continue
+        if isinstance(pb := src.get("pool_breakdown"), dict):
+            vals = [("google", _nnf(pb.get("google_usd") if pb.get("google_usd") is not None else pb.get("google_pct"))), ("partner", _nnf(pb.get("partner_usd") if pb.get("partner_usd") is not None else pb.get("partner_pct"))), ("api", _nnf(pb.get("api_usd") if pb.get("api_usd") is not None else pb.get("api_pct")))]
+            if sum(v for _, v in vals) > 0.0: return max(vals, key=lambda x: x[1])[0]
+        pcts = [("google", _nnf(src.get("google_pct"))), ("partner", _nnf(src.get("partner_pct"))), ("api", _nnf(src.get("api_pct")))]
+        if sum(v for _, v in pcts) > 0.0: return max(pcts, key=lambda x: x[1])[0]
+    for src in (hier_p, row):
+        if not isinstance(src, dict): continue
+        if _nnf(src.get("direct_api_usd")) > _project_ide_usd(src) and _nnf(src.get("direct_api_usd")) > 0.0: return "api"
+        g_sh, p_sh = _project_pool_shares(src, pm, (1.0, 0.0))
+        return "google" if g_sh >= p_sh else "partner"
+    return "google"
+
+
+def _collect_ranked_project_series(
+    hier_top: list[dict[str, Any]],
+    hier_other: dict[str, Any] | None,
+    row_by_id: dict[str, dict[str, Any]],
+    agg_layers: dict[str, list[float]],
+    has_hier_dates: bool,
+    n_bins: int,
+    curve: list[float],
+    pm: dict[str, str],
+) -> tuple[list[dict[str, Any]], list[float], int]:
+    """Collect non-zero per-project series plus hierarchy tail series aligned to n_bins."""
+    curve_sum = sum(curve)
+    def _alloc(tot: float) -> list[float]:
+        if n_bins <= 0 or tot <= 0.0: return [0.0] * n_bins
+        return [tot * (c / curve_sum) for c in curve] if curve_sum > 0.0 else [tot / n_bins] * n_bins
+
+    hier_by_id = {str(hp["project_id"]): hp for hp in hier_top}
+    other_children = {str(op["project_id"]): op for op in ((hier_other or {}).get("projects") or (hier_other or {}).get("sessions") or ()) if isinstance(op, dict) and op.get("project_id")}
+    has_other = bool(hier_other and isinstance(hier_other.get("cost_series"), (list, tuple)) and "__other__" in agg_layers)
+    other_data = _fit_len(agg_layers["__other__"], n_bins) if has_other else [0.0] * n_bins
+    other_count = (len(other_children) or _nni((hier_other or {}).get("projects_count")) or 1) if (has_other and sum(other_data) > 0.0) else 0
+
+    cand_ids = list(dict.fromkeys([*row_by_id.keys(), *hier_by_id.keys(), *([] if has_other else other_children.keys())]))
+    items: list[dict[str, Any]] = []
+    for pid in cand_ids:
+        if has_other and pid in other_children and pid not in hier_by_id: continue
+        r, hp, oc = row_by_id.get(pid), hier_by_id.get(pid), other_children.get(pid)
+        raw_data = _fit_len(agg_layers[pid], n_bins) if (has_hier_dates and pid in agg_layers) else _alloc(_project_ide_usd(r) if r is not None else _project_ide_usd(hp or oc))
+        if (tot := sum(raw_data)) <= 0.0: continue
+        items.append({"project_id": pid, "label": _project_label(r, hp or oc, pid), "dominant_pool": _dominant_pool_for_project(r, hp or oc, pm), "_raw_total": tot, "_raw_data": raw_data})
+    items.sort(key=lambda it: (-it["_raw_total"], it["label"].lower(), it["project_id"]))
+    return items, other_data, other_count
+
+
+def build_daily_cost_by_project(
+    project_hierarchy: dict[str, Any] | None = None,
+    project_rows: list[dict[str, Any]] | dict[str, Any] | None = None,
+    *,
+    home_billing: dict[str, Any] | None = None,
+    daily_cost_by_pool: dict[str, Any] | None = None,
+    model_series: dict[str, Any] | None = None,
+    model_usage_rows: list[dict[str, Any]] | None = None,
+    start_d: date | str | None = None,
+    end_d: date | str | None = None,
+    now_ep: float | None = None,
+    period: Any = None,
+    top_n: int = 6,
+) -> dict[str, Any]:
+    """Build cadence-aware stacked Project Cost Over Time payload (top_n projects + Other)."""
+    eff_now = float(now_ep) if now_ep is not None else time.time()
+    today_d = datetime.fromtimestamp(eff_now, tz=DISPLAY_TZ).date()
+    p_hier = project_hierarchy if isinstance(project_hierarchy, dict) else {}
+    hier_top = [p for p in (p_hier.get("top_projects") or ()) if isinstance(p, dict) and p.get("project_id") and p.get("project_id") != "__other_projects__" and not p.get("is_rollup")]
+    hier_other = p_hier.get("other_projects") if isinstance(p_hier.get("other_projects"), dict) else None
+    has_hier_dates = isinstance(p_hier.get("dates"), list) and len(p_hier["dates"]) > 0
+
+    raw_layers = {str(hp["project_id"]): [_nnf(v) for v in hp["cost_series"]] for hp in hier_top if isinstance(hp.get("cost_series"), (list, tuple))}
+    if hier_other and isinstance(hier_other.get("cost_series"), (list, tuple)):
+        raw_layers["__other__"] = [_nnf(v) for v in hier_other["cost_series"]]
+
+    if has_hier_dates:
+        src_ms: dict[str, Any] | None = {"dates": list(p_hier["dates"]), "step_hours": p_hier.get("step_hours"), "resolution": p_hier.get("resolution"), "cost_layers": raw_layers}
+    elif isinstance(model_series, dict) and isinstance(model_series.get("dates"), list) and model_series["dates"]:
+        src_ms = model_series
+    elif isinstance(daily_cost_by_pool, dict) and isinstance(daily_cost_by_pool.get("dates"), list) and daily_cost_by_pool["dates"]:
+        dcp_l = daily_cost_by_pool.get("layers") if isinstance(daily_cost_by_pool.get("layers"), dict) else {}
+        src_ms = {"dates": list(daily_cost_by_pool["dates"]), "step_hours": daily_cost_by_pool.get("step_hours"), "resolution": daily_cost_by_pool.get("resolution"), "cost_layers": dcp_l}
+    else:
+        src_ms = None
+
+    p_s = period.get("start_date") if isinstance(period, dict) else None
+    p_e = period.get("end_date") if isinstance(period, dict) else None
+    d0 = str(src_ms["dates"][0])[:10] if src_ms and src_ms.get("dates") else None
+    d1 = str(src_ms["dates"][-1])[:10] if src_ms and src_ms.get("dates") else None
+    s_d = _coerce_date(start_d if start_d is not None else (p_s or d0), today_d)
+    e_d = _coerce_date(end_d if end_d is not None else (p_e or d1), today_d)
+    if e_d < s_d: s_d, e_d = e_d, s_d
+
+    agg_ms = _aggregate_ms_if_needed(src_ms)
+    cadence, step_hours, out_dates = _resolve_cadence_and_dates(agg_ms, s_d, e_d, eff_now, period)
+    n_bins, pm = len(out_dates), _pool_lookup(model_usage_rows)
+
+    curve: list[float] = []
+    if isinstance(daily_cost_by_pool, dict) and isinstance(daily_cost_by_pool.get("layers"), dict) and len(daily_cost_by_pool.get("dates") or ()) == n_bins:
+        g_l, p_l = daily_cost_by_pool["layers"].get("google") or (), daily_cost_by_pool["layers"].get("partner") or ()
+        curve = [(_nnf(g_l[i]) if i < len(g_l) else 0.0) + (_nnf(p_l[i]) if i < len(p_l) else 0.0) for i in range(n_bins)]
+    elif isinstance(model_series, dict) and isinstance((ms_agg := _aggregate_ms_if_needed(model_series)), dict) and len(ms_agg.get("dates") or ()) == n_bins:
+        g_arr, p_arr = _derive_pool_cost_layers(ms_agg, model_usage_rows, n_bins, pm, None)
+        curve = [g_arr[i] + p_arr[i] for i in range(n_bins)]
+
+    if isinstance(home_billing, dict) and project_rows is None:
+        rows_in: Any = home_billing.get("project_cost_rows") or home_billing.get("projects") or ()
+    elif isinstance(project_rows, dict):
+        rows_in = project_rows.get("project_cost_rows") or project_rows.get("projects") or ()
+    else:
+        rows_in = project_rows or ()
+    row_by_id = {str(r["project_id"]): r for r in rows_in if isinstance(r, dict) and r.get("project_id") and r.get("project_id") != "__other_projects__"}
+    agg_layers = ((agg_ms or {}).get("cost_layers") or {}) if has_hier_dates else {}
+
+    items, other_hier_data, other_hier_count = _collect_ranked_project_series(hier_top, hier_other, row_by_id, agg_layers, has_hier_dates, n_bins, curve, pm)
+    eff_top_n = max(1, _nni(top_n)) if top_n is not None else 6
+    top_items, rem_items = items[:eff_top_n], items[eff_top_n:]
+    series = [{"project_id": it["project_id"], "label": it["label"], "dominant_pool": it["dominant_pool"], "total_usd": round(it["_raw_total"], 4), "data": [round(v, 4) for v in it["_raw_data"]]} for it in top_items]
+
+    rem_count, other_series = len(rem_items) + other_hier_count, None
+    if rem_count > 0:
+        o_raw = [other_hier_data[i] + sum(it["_raw_data"][i] for it in rem_items) for i in range(n_bins)]
+        if (o_tot := sum(o_raw)) > 0.0:
+            other_series = {"project_id": "__other__", "label": "Other", "dominant_pool": "mixed", "total_usd": round(o_tot, 4), "project_count": rem_count, "data": [round(v, 4) for v in o_raw]}
+        else:
+            rem_count = 0
+
+    return {"cadence": cadence, "step_hours": step_hours, "dates": out_dates, "top_n": eff_top_n, "total_projects": len(series) + rem_count, "series": series, "other_series": other_series}
+

@@ -288,11 +288,12 @@ def test_v520_cockpit_dom_hierarchy_contracts() -> None:
     assert {"v9LiveQuotaCard", "v9ScopedPacerBar", "v9WireCard", "v9ErrorsCard", "v9HealthDrawer"} <= _descendant_ids(analytics_view)
     assert "v9AnalyticsSessionSelect" in _descendant_ids(_find_by_id(analytics_view, "v9ProjSessionCtrl"))
     model_ths = [n for n in _walk_nodes(_find_by_id(analytics_view, "v9ModelTableHead")) if n["tag"] == "th"]
-    assert len(model_ths) == 5 and [n["attrs"].get("data-col") for n in model_ths] == ["model", "share", "calls", "tokens", "cost"]
+    assert len(model_ths) == 4 and [n["attrs"].get("data-col") for n in model_ths] == ["model", "share", "calls", "tokens"]
 
     billing_view = _find_by_id(tree, "v9BillingView")
     assert {"v9BillingKpiGrid", "v9BillingSecondaryPair", "v9ClientBillingHost"} <= _descendant_ids(billing_view)
-    assert {"v9BillingCard", "v9ApiBudgetCard"} <= _descendant_ids(_find_by_id(billing_view, "v9BillingSecondaryPair"))
+    assert "v9BillingCard" in _descendant_ids(_find_by_id(billing_view, "v9BillingSecondaryPair"))
+    assert "v9ApiBudgetCard" not in _descendant_ids(tree)
 
     docs_view = _find_by_id(tree, "v9DocsView")
     docs_ids = _descendant_ids(docs_view)
@@ -440,6 +441,14 @@ def test_v520_wave2_billing_client_and_analytics_split(tmp_path: Path) -> None:
   let scopeCalls = [];
   V9.BillingClient.render(V9.state.bundle, { onSelectProject: (pid, opts) => { scopeCalls.push({ pid, view: opts?.view || opts }); V9.CockpitNav.selectProjectScope(pid, { view: "billing" }); } });
   const homeBillKpis = elems.v9BillingKpiGrid.textContent, homeSecHidden = Boolean(elems.v9BillingSecondaryPair.hidden || elems.v9BillingSecondaryPair.classList.contains("hidden"));
+  const govCard = elems.v9BillingKpiGrid.querySelector('[data-billing-kpi="api_gov"]');
+  const tile4Gov = {
+    hasApiGov: Boolean(govCard),
+    hasBurnKey: Boolean(elems.v9BillingKpiGrid.querySelector('[data-billing-kpi="burn"]')),
+    bars: govCard ? govCard.querySelectorAll('[role="progressbar"]').map((b) => b.getAttribute("aria-label")) : [],
+    hasPriceBtn: Boolean(govCard && govCard.querySelector("#v9ApiPriceBookBtn")),
+    hasEditBtn: Boolean(elems.v9BillingKpiGrid.querySelector("#v9ApiEditLimitsBtn")),
+  };
   const firstRow = elems.v9ClientBillingHost.querySelector("tr[data-bill-pid]"), pickedPid = firstRow.getAttribute("data-bill-pid");
   firstRow.click();
   const scopedBundle = V9.DemoAdapter.getDemoStatsBundle("month", "to_date", 0, pickedPid);
@@ -450,12 +459,14 @@ def test_v520_wave2_billing_client_and_analytics_split(tmp_path: Path) -> None:
   const scopedSecHidden = Boolean(elems.v9BillingSecondaryPair.hidden || elems.v9BillingSecondaryPair.classList.contains("hidden"));
   elems.v9CopyClientSummaryBtn.click();
   await new Promise((r) => setTimeout(r, 0));
-  console.log(JSON.stringify({ homeAnalyticsKpi, homeCard3, scopedAnalyticsKpi, scopedCard3, homeBillKpis, homeSecHidden, scopeCalls, afterClickView: V9.state.cockpitView, afterClickPid: V9.state.soloProject, scopedBillKpis, scopedHostTxt, scopedSecHidden, clipWrites, toast: elems.v9Toast.textContent }));
+  console.log(JSON.stringify({ homeAnalyticsKpi, homeCard3, scopedAnalyticsKpi, scopedCard3, homeBillKpis, tile4Gov, homeSecHidden, scopeCalls, afterClickView: V9.state.cockpitView, afterClickPid: V9.state.soloProject, scopedBillKpis, scopedHostTxt, scopedSecHidden, clipWrites, toast: elems.v9Toast.textContent }));
 })();
 """
     out = _run_cockpit_vm(tmp_path, "v520_wave2_billing_client.cjs", body, extra_files=WAVE2_VM_FILES)
-    for lbl in ("API Retail Equivalent", "Your Actual Spend", "Net Savings vs API", "Metered API Burn"):
+    for lbl in ("API Retail Equivalent", "Your Actual Spend", "Net Savings vs API", "API Governance"):
         assert lbl in out["homeBillKpis"]
+    assert "Metered API Burn" not in out["homeBillKpis"]
+    assert out["tile4Gov"] == {"hasApiGov": True, "hasBurnKey": False, "bars": ["5h API spend", "7d API spend"], "hasPriceBtn": True, "hasEditBtn": False}
     assert not out["homeSecHidden"] and len(out["scopeCalls"]) == 1 and out["afterClickView"] == "billing" and out["afterClickPid"] == out["scopeCalls"][0]["pid"]
     assert out["scopedSecHidden"]
     for lbl in ("Project API Retail Value", "True Allocated Project Cost", "Prompt Cache Savings", "Project Unit Economics"):

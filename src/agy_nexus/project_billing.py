@@ -10,7 +10,7 @@ from typing import Any
 
 from agy_nexus import gemini_budget
 from agy_nexus.model_pricing import resolve_rate_epoch, split_estimated_tokens
-from agy_nexus.pool_cost_series import build_daily_cost_by_pool, compute_project_three_pool_splits
+from agy_nexus.pool_cost_series import build_daily_cost_by_pool, build_daily_cost_by_project, compute_project_three_pool_splits
 from agy_nexus.telemetry_scanner import DISPLAY_TZ
 
 MICRO_PER_USD = 1_000_000.0
@@ -478,6 +478,8 @@ def attach_project_billing(
             (fleet_billing_ctx or {}).get("model_usage_vs_target") if project_scope is not None else model_rows,
             bg_dir=bg_dir, start_d=start_d, end_d=end_d, now_ep=now_ep, period=out.get("period"), project_id="", direct_api_entries=api_entries,
         )
+    if not isinstance(home_billing.get("daily_cost_by_project"), dict):
+        home_billing["daily_cost_by_project"] = (fleet_billing_ctx or {}).get("daily_cost_by_project") or build_daily_cost_by_project((fleet_billing_ctx or {}).get("project_hierarchy") if project_scope is not None else p_hier, home_billing.get("project_cost_rows"), daily_cost_by_pool=home_billing.get("daily_cost_by_pool"), model_series=(fleet_billing_ctx or {}).get("model_series") if project_scope is not None else out.get("model_series"), model_usage_rows=(fleet_billing_ctx or {}).get("model_usage_vs_target") if project_scope is not None else model_rows, start_d=start_d, end_d=end_d, now_ep=now_ep, period=out.get("period"))
     out["home_billing"] = home_billing
     if project_scope is not None:
         target_pid = str(project_scope.get("project_id") or "")

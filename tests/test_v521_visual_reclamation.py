@@ -23,7 +23,7 @@ from test_v520_cockpit_ui import PICTOGRAPH_RE, V9_DIR, WAVE2_VM_FILES, WEB_DIR,
 RECLAMATION_VM_FILES = [
     *WAVE2_VM_FILES,
     "v9_charts.js", "v9_workload_tables.js", "v9_efficiency_card.js", "v9_errors_card.js",
-    "v9_burndown.js", "v9_live_quota.js", "v9_billing_pool_chart.js", "v9_billing.js",
+    "v9_burndown.js", "v9_live_quota.js", "v9_billing_pool_chart.js", "v9_billing_project_chart.js", "v9_billing.js",
 ]
 
 PALETTE_LIGHT_HEX = {
@@ -116,7 +116,8 @@ def test_v521_static_palettes_html_and_line_budgets() -> None:
     assert "#v9EfficiencyCard" not in changelog.split("## [5.2.0]")[0]
     assert len((REPO_ROOT / "src/agy_nexus/stats.py").read_text(encoding="utf-8").splitlines()) <= 450
     assert len((REPO_ROOT / "src/agy_nexus/project_stats.py").read_text(encoding="utf-8").splitlines()) <= 500
-    assert len((V9_DIR / "v9_billing_pool_chart.js").read_text(encoding="utf-8").splitlines()) <= 420
+    assert len((V9_DIR / "v9_billing_pool_chart.js").read_text(encoding="utf-8").splitlines()) <= 500
+    assert len((V9_DIR / "v9_billing_project_chart.js").read_text(encoding="utf-8").splitlines()) <= 500
     assert len((V9_DIR / "v9_state.js").read_text(encoding="utf-8").splitlines()) <= 200
     for path in sorted(V9_DIR.glob("*.js")) + sorted(V9_DIR.glob("*.css")):
         text = path.read_text(encoding="utf-8")
@@ -213,10 +214,10 @@ console.log(JSON.stringify({ roleMap, chartCols, dotsDefault, dotsSortedRuns, do
         assert res["dotsDefault"][r] == rm[r]
         assert res["dotsSortedRuns"][r] == rm[r]
         assert res["dotsSortedRole"][r] == rm[r]
-    assert [th["col"] for th in res["modThs"]] == ["model", "share", "calls", "tokens", "cost"]
-    assert all(th["col"] not in ("errors", "delta", "pool", "rate") for th in res["modThs"])
+    assert [th["col"] for th in res["modThs"]] == ["model", "share", "calls", "tokens"]
+    assert all(th["col"] not in ("errors", "delta", "pool", "rate", "cost") for th in res["modThs"])
     assert len(res["modelRows"]) == 2
-    assert all(mr["tdCols"] == ["model", "share", "calls", "tokens", "cost"] for mr in res["modelRows"])
+    assert all(mr["tdCols"] == ["model", "share", "calls", "tokens"] for mr in res["modelRows"])
     by_mk = {mr["key"]: mr for mr in res["modelRows"]}
     assert by_mk["hydrogen"]["errPillTxt"] == "3 err" and by_mk["carbon"]["errPillTxt"] == ""
     for ths in (res["subThs"], res["modThs"]):
@@ -340,9 +341,14 @@ V9.state.bundle = pyBundle;
 V9.Billing.renderBillingCard(pyBundle);
 V9.BillingClient.render(pyBundle);
 const hasStatusBar = Boolean(elems.v9BillingBody.querySelector(".v9-billing-status-bar"));
-const cmpDet = elems.v9BillingBody.querySelector(".v9-plan-compare-details");
-const hasCompareDetailsCollapsed = Boolean(cmpDet && !cmpDet.open && cmpDet.getAttribute("open") === null);
+const hasCompareDetails = Boolean(elems.v9BillingBody.querySelector(".v9-plan-compare-details"));
+const tierTbl = elems.v9BillingBody.querySelector('table[data-v9-table="billing_tiers"]');
+const tierRowsCount = tierTbl ? tierTbl.querySelectorAll("tr[data-tier-id]").length : 0;
 const hasDupSubgrid = Boolean(elems.v9BillingBody.querySelector(".v9-billing-kpis"));
+const tile4Gov = elems.v9BillingKpiGrid.querySelector('[data-billing-kpi="api_gov"]');
+const tile4HasBars = Boolean(tile4Gov && tile4Gov.querySelector(".v9-api-gov-bars") && tile4Gov.querySelector(".v9-api-gov-fill"));
+const tile4HasPriceBtn = Boolean(tile4Gov && tile4Gov.querySelector("#v9ApiPriceBookBtn"));
+const tile4HasEditBtn = Boolean(elems.v9BillingKpiGrid.querySelector("#v9ApiEditLimitsBtn"));
 const bmDef = V9.BillingMath.computeBillingModel(pyBundle);
 const savCard = elems.v9BillingKpiGrid.querySelector('[data-billing-kpi="savings"]');
 const kpiNetTxt = savCard?.querySelector(".v9-bill-kpi-val")?.textContent || "";
@@ -365,7 +371,8 @@ const bmNullCred = V9.BillingMath.computeBillingModel(pyBundle).creditsPurchased
 
 console.log(JSON.stringify({
   homeTile1Active, scopedTile1Active, scopedAllHeadPills, hasEffStrip, hasErrStrip, hasGovStrip, hasGovFill, govNestedCards,
-  hasStatusBar, hasCompareDetailsCollapsed, hasDupSubgrid, bmDefNet: bmDef.netSavingsUsd, kpiNetTxt,
+  hasStatusBar, hasCompareDetails, tierRowsCount, hasDupSubgrid, tile4HasBars, tile4HasPriceBtn, tile4HasEditBtn,
+  bmDefNet: bmDef.netSavingsUsd, kpiNetTxt,
   bmOvrNet: bmOvr.netSavingsUsd, ovrKpiNetTxt,
   bmZeroCred, bmNullCred, negSavPill, negSavMultOk,
 }));
@@ -375,7 +382,8 @@ console.log(JSON.stringify({
     assert res["scopedAllHeadPills"]
     assert res["hasEffStrip"] and res["hasErrStrip"] and res["hasGovStrip"] and res["hasGovFill"]
     assert res["govNestedCards"] == 0
-    assert not res["hasStatusBar"] and res["hasCompareDetailsCollapsed"] and not res["hasDupSubgrid"]
+    assert not res["hasStatusBar"] and not res["hasCompareDetails"] and res["tierRowsCount"] == 4 and not res["hasDupSubgrid"]
+    assert res["tile4HasBars"] and res["tile4HasPriceBtn"] and not res["tile4HasEditBtn"]
     assert res["bmDefNet"] == expected_py_net
     exp_str = f"-${abs(expected_py_net):.2f}" if expected_py_net < 0 else f"+${expected_py_net:.2f}"
     assert exp_str in res["kpiNetTxt"]
@@ -445,10 +453,11 @@ billView.appendChild(elems.v9BillingSecondaryPair);
 const homeB = V9.DemoAdapter.getDemoStatsBundle("month", "to_date", 0);
 V9.state.bundle = homeB;
 V9.LiveQuota.render(homeB);
-const foot5 = document.getElementById("v9PacerStatus5h") || elems.v9LiveQuotaCard;
-const pacerRows = foot5.querySelectorAll(".v9-pacer-bar-row").length;
-const pacerTracks = foot5.querySelectorAll(".v9-pacer-track").length;
-const hasApiTrackFill = foot5.querySelectorAll(".v9-pacer-track-fill").some((el) => el.classList.contains("is-api"));
+const hasPacerStatus5h = Boolean(document.getElementById("v9PacerStatus5h"));
+const hasPacerStatus7d = Boolean(document.getElementById("v9PacerStatus7d"));
+const pacerBarsCount = elems.v9LiveQuotaCard.querySelectorAll(".v9-pacer-bars, .v9-pacer-bar-row, .v9-pacer-track").length;
+const pacerExpChipCount = elems.v9LiveQuotaCard.querySelectorAll(".v9-pacer-exp-chip").length;
+const pacerPanels = elems.v9LiveQuotaCard.querySelectorAll(".v9-pacer-panel").map((p) => p.getAttribute("data-pacer-win"));
 
 const scoped = V9.DemoAdapter.getDemoStatsBundle("month", "to_date", 0, "agy-nexus-mcp");
 const scopedPillHtml = V9.LiveQuota.renderScopedPacerHtml(scoped);
@@ -465,6 +474,7 @@ const errYticks = elems.v9ErrorsCard.querySelectorAll(".v9-err-plot-ytick").leng
 const errGrids = elems.v9ErrorsCard.querySelectorAll(".v9-err-plot-grid").length;
 const errXlabels = elems.v9ErrorsCard.querySelectorAll(".v9-err-plot-xlabel").length;
 const errBarSeam = elems.v9ErrorsCard.innerHTML.includes("--v9-bar-seam");
+const errStrokeNone = elems.v9ErrorsCard.innerHTML.includes('stroke="none" stroke-width="0"');
 
 const hsBundle = JSON.parse(JSON.stringify(homeB));
 hsBundle.wire_telemetry = {
@@ -479,48 +489,39 @@ V9.Analytics.renderWireSection(hsBundle);
 const wireRows = (elems.v9WireCallsHost.querySelector("tbody") || elems.v9WireCallsHost).querySelectorAll("tr").map((tr) => tr.textContent);
 
 const poolOpt = V9.BillingPoolChart.renderDailyPoolCostChart(homeB);
-const poolSeriesNames = (poolOpt?.series || []).map((s) => s.name);
+const modelSeriesNames = (poolOpt?.series || []).map((s) => s.name);
 const dailyPoolTitle = elems.v9DailyPoolTitle?.textContent || "";
 const dailyPoolSub = elems.v9DailyPoolSub?.textContent || "";
-const poolLegItems = elems.v9DailyPoolLegend.querySelectorAll(".v9-pool-leg-item").length;
-const poolLegPills = elems.v9DailyPoolLegend.querySelectorAll(".v9-pool-leg-pill").length;
-const readModeBtns = () => (document.getElementById("v9DailyCostModeGroup")?.querySelectorAll("[data-cost-mode]") || []).map((b) => ({ mode: b.getAttribute("data-cost-mode"), text: b.textContent.trim(), pressed: b.getAttribute("aria-pressed") }));
-const modeBtnsPool = readModeBtns();
-V9.BillingPoolChart.setCostChartMode("model");
-const modelModeAfter = V9.BillingPoolChart.getCostChartMode();
-const modeBtnsModel = readModeBtns();
-const modelLegItems = elems.v9DailyPoolLegend.querySelectorAll(".v9-pool-leg-item").length;
-const modelLegPills = elems.v9DailyPoolLegend.querySelectorAll(".v9-pool-leg-pill").length;
-const modelSeriesNames = (V9.BillingPoolChart.buildDailyPoolCostOption(homeB, { mode: "model", widthPx: 900 })?.series || []).map((s) => s.name);
-V9.BillingPoolChart.setCostChartMode("pool", false);
+const hasModeGroup = Boolean(document.getElementById("v9DailyCostModeGroup"));
+const hasSetCostChartMode = typeof V9.BillingPoolChart.setCostChartMode === "function";
+const legendHiddenEmpty = Boolean(elems.v9DailyPoolLegend.hidden && elems.v9DailyPoolLegend.innerHTML === "");
+const modelTbl = poolCard.querySelector('table[data-v9-table="daily_cost_models"]');
+const modelTableRowsCount = modelTbl ? (modelTbl.querySelector("tbody")?.querySelectorAll("tr") || []).length : 0;
 const billChildren = billView.children.map((c) => c.id);
 const d10 = Array.from({ length: 10 }, (_, i) => `2026-12-${String(i + 1).padStart(2, "0")}`);
-const s10 = { dates: d10, layers: { google: d10.map(() => 2), partner: d10.map(() => 1), api: d10.map(() => 0.5) } };
-const bw900 = (V9.BillingPoolChart.buildDailyPoolCostOption(s10, { widthPx: 900 })?.series || []).map((s) => s.itemStyle.borderWidth);
-const bw390 = (V9.BillingPoolChart.buildDailyPoolCostOption(s10, { widthPx: 390 })?.series || []).map((s) => s.itemStyle.borderWidth);
+const s10 = { model_series: { dates: d10, keys: ["hydrogen", "carbon"], cost_layers: { hydrogen: d10.map(() => 2), carbon: d10.map(() => 1) } } };
+const bw900 = (V9.BillingPoolChart.buildDailyModelCostOption(s10, { widthPx: 900 })?.series || []).map((s) => ({ w: s.itemStyle.borderWidth, c: s.itemStyle.borderColor }));
+const bw390 = (V9.BillingPoolChart.buildDailyModelCostOption(s10, { widthPx: 390 })?.series || []).map((s) => ({ w: s.itemStyle.borderWidth, c: s.itemStyle.borderColor }));
 const d60 = Array.from({ length: 60 }, (_, i) => `2026-10-${String(i + 1).padStart(2, "0")}`);
-const bw60d = (V9.BillingPoolChart.buildDailyPoolCostOption({ dates: d60, layers: { google: d60.map(() => 1), partner: d60.map(() => 0.5), api: d60.map(() => 0.2) } }, { widthPx: 900 })?.series || []).map((s) => s.itemStyle.borderWidth);
+const bw60d = (V9.BillingPoolChart.buildDailyModelCostOption({ model_series: { dates: d60, keys: ["hydrogen", "carbon"], cost_layers: { hydrogen: d60.map(() => 1), carbon: d60.map(() => 0.5) } } }, { widthPx: 900 })?.series || []).map((s) => ({ w: s.itemStyle.borderWidth, c: s.itemStyle.borderColor }));
 
 console.log(JSON.stringify({
-  pacerRows, pacerTracks, hasApiTrackFill, scopedPillHtml, navPoolText,
-  errWrap, errYticks, errGrids, errXlabels, errBarSeam, wireRows, poolSeriesNames, billChildren,
-  dailyPoolTitle, dailyPoolSub, poolLegItems, poolLegPills, modeBtnsPool,
-  modelModeAfter, modeBtnsModel, modelLegItems, modelLegPills, modelSeriesNames,
+  hasPacerStatus5h, hasPacerStatus7d, pacerBarsCount, pacerExpChipCount, pacerPanels, scopedPillHtml, navPoolText,
+  errWrap, errYticks, errGrids, errXlabels, errBarSeam, errStrokeNone, wireRows, modelSeriesNames, billChildren,
+  dailyPoolTitle, dailyPoolSub, hasModeGroup, hasSetCostChartMode, legendHiddenEmpty, modelTableRowsCount,
   bw900, bw390, bw60d,
 }));
 """
     res = _run_cockpit_vm(tmp_path, "v521_p4.js", probe, extra_files=RECLAMATION_VM_FILES)
-    assert res["pacerRows"] >= 2 and res["pacerTracks"] == res["pacerRows"] and res["hasApiTrackFill"]
+    assert not res["hasPacerStatus5h"] and not res["hasPacerStatus7d"]
+    assert res["pacerBarsCount"] == 0 and res["pacerExpChipCount"] == 0 and res["pacerPanels"] == ["5h", "7d"]
     assert "G 5h" in res["scopedPillHtml"] and "P 5h" in res["scopedPillHtml"] and "API " in res["scopedPillHtml"]
     assert "G " in res["navPoolText"] and "P " in res["navPoolText"] and "API " in res["navPoolText"]
-    assert res["errWrap"] and res["errYticks"] == 3 and res["errGrids"] == 4 and res["errXlabels"] >= 2 and res["errBarSeam"]
+    assert res["errWrap"] and res["errYticks"] == 3 and res["errGrids"] == 4 and res["errXlabels"] >= 2 and not res["errBarSeam"] and res["errStrokeNone"]
     assert len(res["wireRows"]) == 1 and "get_nexus_stats" in res["wireRows"][0]
-    assert res["poolSeriesNames"] == ["Antigravity Gemini Pool", "Partner Pool", "Metered Gemini API"]
-    assert res["dailyPoolTitle"] == "Daily Cost" and res["dailyPoolSub"] == "(Daily)"
-    assert res["poolLegItems"] == 3 and res["poolLegPills"] == 0
-    assert res["modeBtnsPool"] == [{"mode": "pool", "text": "By Pool", "pressed": "true"}, {"mode": "model", "text": "By Model", "pressed": "false"}]
-    assert res["modelModeAfter"] == "model" and res["modelLegItems"] >= 1 and res["modelLegPills"] == 0
-    assert res["modeBtnsModel"] == [{"mode": "pool", "text": "By Pool", "pressed": "false"}, {"mode": "model", "text": "By Model", "pressed": "true"}]
     assert len(res["modelSeriesNames"]) >= 1
+    assert res["dailyPoolTitle"] == "Daily Cost by Model" and "Daily" in res["dailyPoolSub"]
+    assert not res["hasModeGroup"] and not res["hasSetCostChartMode"] and res["legendHiddenEmpty"] and res["modelTableRowsCount"] >= 1
     assert res["billChildren"].index("v9BillingDailyPoolCard") > res["billChildren"].index("v9BillingKpiGrid")
-    assert res["bw900"] == [1, 1, 1] and res["bw390"] == [0, 0, 0] and res["bw60d"] == [0, 0, 0]
+    for bws in (res["bw900"], res["bw390"], res["bw60d"]):
+        assert bws == [{"w": 0, "c": "transparent"}, {"w": 0, "c": "transparent"}]

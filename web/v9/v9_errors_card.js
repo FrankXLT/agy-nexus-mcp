@@ -123,11 +123,11 @@
         if (v <= 0) return "";
         const bh = (v / maxTotal) * ph;
         y -= bh;
-        return `<rect class="v9-err-plot-bar" x="${x}" y="${y.toFixed(1)}" width="${barW.toFixed(1)}" height="${bh.toFixed(1)}" fill="${COLORS[ci]}" stroke="var(--v9-bar-seam, var(--bg-surface))" stroke-width="1" vector-effect="non-scaling-stroke"><title>${esc(r.date)} · ${total} errors · ${esc(c.label)}: ${v}</title></rect>`;
+        return `<rect class="v9-err-plot-bar" x="${x}" y="${y.toFixed(1)}" width="${barW.toFixed(1)}" height="${bh.toFixed(1)}" fill="${COLORS[ci]}" stroke="none" stroke-width="0" vector-effect="non-scaling-stroke"><title>${esc(r.date)} · ${total} errors · ${esc(c.label)}: ${v}</title></rect>`;
       }).join("");
       if (rects || total <= 0) return rects;
       const bh = (total / maxTotal) * ph;
-      return `<rect class="v9-err-plot-bar" x="${x}" y="${(h - padB - bh).toFixed(1)}" width="${barW.toFixed(1)}" height="${bh.toFixed(1)}" fill="${COLORS[0]}" stroke="var(--v9-bar-seam, var(--bg-surface))" stroke-width="1" vector-effect="non-scaling-stroke"><title>${esc(r.date)} · ${total} errors</title></rect>`;
+      return `<rect class="v9-err-plot-bar" x="${x}" y="${(h - padB - bh).toFixed(1)}" width="${barW.toFixed(1)}" height="${bh.toFixed(1)}" fill="${COLORS[0]}" stroke="none" stroke-width="0" vector-effect="non-scaling-stroke"><title>${esc(r.date)} · ${total} errors</title></rect>`;
     }).join("");
   }
 

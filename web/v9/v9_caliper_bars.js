@@ -122,34 +122,14 @@
     }).join("");
   }
 
-  function renderProjectPoolSplitHtml(row, opts) {
+  function renderProjectPoolSplitHtml(row, _opts) {
     const split = resolveProjectPoolSplit(row);
     if (!split.hasPool) return "";
-    const bar = `<span class="v9-pool-split-bar" role="img" aria-label="${esc(split.label)}" title="${esc(split.label)}" style="display:inline-flex;align-items:stretch;gap:1px;inline-size:100%;block-size:6px;border-radius:var(--radius-pill,999px);overflow:hidden;background:var(--bg-elevated)">${renderPoolSplitSegmentsHtml(split)}</span>`;
-    if (opts && typeof opts === "object" && opts.withRepoTag) {
-      const tag = renderQuietRepoTag(row);
-      return tag ? `<span class="v9-proj-pool-wrap">${bar}${tag}</span>` : bar;
-    }
-    return bar;
+    return `<span class="v9-pool-split-bar" role="img" aria-label="${esc(split.label)}" title="${esc(split.label)}" style="display:inline-flex;align-items:stretch;gap:1px;inline-size:100%;block-size:6px;border-radius:var(--radius-pill,999px);overflow:hidden;background:var(--bg-elevated)">${renderPoolSplitSegmentsHtml(split)}</span>`;
   }
 
-  function renderQuietRepoTag(row) {
-    if (!row || typeof row !== "object") return "";
-    let prov = String(row.repo_provider || "").trim().toLowerCase();
-    let lbl = String(row.repo_label || "").trim(), url = String(row.repo_url || "").trim();
-    if (V9.state?.demoMode && typeof V9.DemoAdapter?.redactDemoRepo === "function") {
-      const r = V9.DemoAdapter.redactDemoRepo({ project_id: row.project_id, project_name: row.project_name, slug: row.slug, repo_provider: prov, repo_label: lbl, repo_url: url });
-      if (!r || r === true || r.redacted === true || r.public === false || r.is_public === false) { prov = ""; lbl = ""; url = ""; }
-      else { prov = String(r.repo_provider || "").trim().toLowerCase(); lbl = String(r.repo_label || "").trim(); url = String(r.repo_url || "").trim(); }
-    }
-    if (!prov && url) prov = url.toLowerCase().includes("gitlab") ? "gitlab" : (url.toLowerCase().includes("github") ? "github" : "");
-    const hostTxt = prov === "gitlab" ? "GitLab" : (prov === "github" ? "GitHub" : lbl);
-    const modeRaw = String(row.mode || row.ownership_mode || row.wave_label || "").trim();
-    const sharedTxt = /shared|read-?only/i.test(modeRaw) ? modeRaw : "";
-    const parts = [hostTxt, sharedTxt].filter(Boolean);
-    if (!parts.length) return "";
-    const txt = parts.join(" · ");
-    return `<span class="v9-repo-tag-quiet" data-quiet-tag="true"${prov ? ` data-provider="${esc(prov)}"` : ""} style="color:var(--text-muted);font-size:11px;font-weight:500;white-space:nowrap">${esc(txt)}</span>`;
+  function renderQuietRepoTag(_row) {
+    return "";
   }
 
   function renderCaliperShareBar(opts = {}) {
