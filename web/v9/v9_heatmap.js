@@ -95,19 +95,20 @@
   }
 
   function resolveGridGeometry(colsCount, host) {
-    const count = Math.max(1, Number(colsCount || 52));
-    const vw = Number(window.innerWidth || 1280);
-    const isNarrow = vw <= 639;
-    const gapPx = 3;
-    const dowReserve = isNarrow ? 20 : 36;
-    const rawHostW = host && Number(host.clientWidth) > 0 ? Number(host.clientWidth) : 0;
+    const count = Math.max(1, Number(colsCount || 52)), vw = Number(window.innerWidth || 1280), isNarrow = vw <= 639;
+    const dowReserve = isNarrow ? 20 : 36, rawHostW = host && Number(host.clientWidth) > 0 ? Number(host.clientWidth) : 0;
     const fallbackW = isNarrow ? Math.max(280, vw - 26) : Math.min(1380, Math.max(320, vw - 56));
-    const availGridW = Math.max(160, (rawHostW || fallbackW) - dowReserve);
-    const rawCell = Math.floor((availGridW - Math.max(0, count - 1) * gapPx) / count);
-    const cellPx = Math.max(10, Math.min(16, rawCell));
-    const pitch = cellPx + gapPx;
-    const gridW = count * cellPx + Math.max(0, count - 1) * gapPx;
-    const gridH = 7 * cellPx + 6 * gapPx;
+    const availGridW = Math.max(160, (rawHostW || fallbackW) - dowReserve), isWide = vw >= 1100 || availGridW >= 1040;
+    let gapPx = 3, cellPx = isNarrow ? 11 : 13;
+    if (isWide) {
+      let bestRem = Infinity;
+      for (const g of [3, 4]) {
+        const c = Math.max(11, Math.min(28, Math.floor((availGridW - Math.max(0, count - 1) * g) / count)));
+        const rem = availGridW - (count * c + Math.max(0, count - 1) * g);
+        if (rem >= 0 && rem < bestRem) { bestRem = rem; gapPx = g; cellPx = c; }
+      }
+    } else cellPx = Math.max(cellPx, Math.min(16, Math.floor((availGridW - Math.max(0, count - 1) * gapPx) / count)));
+    const pitch = cellPx + gapPx, gridW = count * cellPx + Math.max(0, count - 1) * gapPx, gridH = 7 * cellPx + 6 * gapPx;
     return { cellPx, gapPx, pitch, gridW, gridH };
   }
 
@@ -145,16 +146,20 @@
     return parts.join("");
   }
 
-  function buildMonthDividerPath(cols, cellPx, gapPx) {
+  function buildMonthDividerPath(cols, cellPx, gapPx, opts) {
     const C = Array.isArray(cols) ? cols.length : 0;
     if (!C) return "";
     const pitch = cellPx + gapPx;
     const gridW = C * cellPx + Math.max(0, C - 1) * gapPx;
     const gridH = 7 * cellPx + 6 * gapPx;
+    const incFut = Boolean(opts && opts.includeFuture);
+    const yearEnd = opts && opts.yearEndIso ? String(opts.yearEndIso) : "";
     const m = (c, r) => {
       if (c < 0 || c >= C || r < 0 || r >= 7) return "";
       const d = cols[c][r];
-      return d && !d.future && d.date ? String(d.date).slice(0, 7) : "";
+      if (!d || !d.date) return "";
+      if (d.future && !(incFut && (!yearEnd || d.date <= yearEnd))) return "";
+      return String(d.date).slice(0, 7);
     };
     const vOn = (c, r) => c > 0 && c < C && Boolean(m(c - 1, r) && m(c, r) && m(c - 1, r) !== m(c, r));
     const hOn = (c, r) => r > 0 && r < 7 && Boolean(m(c, r - 1) && m(c, r) && m(c, r - 1) !== m(c, r));
@@ -272,6 +277,9 @@
   }
 
   function buildCellHtml(d, ctx) {
+    if (d && d.future && ctx?.isCalendarYear && d.date && ctx.yearEndIso && d.date <= ctx.yearEndIso) {
+      return `<span class="v9-heat-cell is-future-day" data-date="${V9.escHtml(d.date)}" data-level="0" title="${V9.escHtml(formatCalendarDate(d.date) + " \u00b7 Upcoming")}"></span>`;
+    }
     if (!d || d.future) return `<span class="v9-heat-cell is-future" data-level="0" aria-hidden="true"></span>`;
     const cls = ["v9-heat-cell"];
     if (!d.in_window) cls.push("is-out");
@@ -436,13 +444,10 @@
       return;
     }
     if (V9.state) V9.state.heatWeeks = 53;
-    if (weeksBtn) {
-      weeksBtn.hidden = true;
-      weeksBtn.classList?.add?.("hidden");
-      if (weeksBtn.style) weeksBtn.style.display = "none";
-    }
+    if (weeksBtn) { weeksBtn.hidden = true; weeksBtn.classList?.add?.("hidden"); if (weeksBtn.style) weeksBtn.style.display = "none"; }
     const { series: normSeries, hm, isCalendarYear, targetYear } = normalizeHeatmapSeries(raw, b);
-    const { cols, keepCols } = buildWeeksMatrix(normSeries, 53, { keepFutureCols: isCalendarYear });
+    const yearEndIso = isCalendarYear ? `${targetYear}-12-31` : "", reqWeeks = isCalendarYear ? Math.max(53, Math.ceil(normSeries.length / 7)) : 53;
+    const { cols, keepCols } = buildWeeksMatrix(normSeries, reqWeeks, { keepFutureCols: isCalendarYear });
     const { cellPx, gapPx, pitch, gridW, gridH } = resolveGridGeometry(keepCols, host);
     const monthLabels = buildMonthLabels(cols, { includeFuture: isCalendarYear });
     const rawMetric = String(V9.state?.metric || "steps").toLowerCase();
@@ -458,11 +463,11 @@
     const winTag = resolveWindowTag(b && b.period), periodKey = resolvePeriodKey(b, raw);
     const { selectedDate, tabAnchorDate } = resolveSelectedAndTabAnchor(cols, periodKey);
     const monthCellsHtml = monthLabels.map((lbl, idx) => (lbl && idx * pitch <= Math.max(0, gridW - 20) ? `<span class="v9-heat-month-lbl" style="inset-inline-start:${idx * pitch}px">${V9.escHtml(lbl)}</span>` : "")).join("");
-    const gridHtml = buildGridRowsHtml(cols, { metric, quartiles, winTag, selectedDate, tabAnchorDate });
-    const dividerPath = buildMonthDividerPath(cols, cellPx, gapPx), svgPath = dividerPath ? `<path class="v9-heat-divider-path" d="${dividerPath}"></path>` : "";
+    const gridHtml = buildGridRowsHtml(cols, { metric, quartiles, winTag, selectedDate, tabAnchorDate, isCalendarYear, yearEndIso });
+    const dividerPath = buildMonthDividerPath(cols, cellPx, gapPx, { includeFuture: isCalendarYear, yearEndIso }), svgPath = dividerPath ? `<path class="v9-heat-divider-path" d="${dividerPath}"></path>` : "";
     const keysHtml = [0, 1, 2, 3, 4].map((lv) => `<span class="v9-heat-key" style="background:var(--v9-heat-${lv})"></span>`).join("");
 
-    host.innerHTML = `<div class="v9-heat-scroll" style="display:flex;overflow-x:auto"><div class="v9-heat-layout" style="--v9-heat-cell:${cellPx}px;--v9-heat-gap:${gapPx}px;margin-inline-start:auto;margin-inline-end:0;max-inline-size:none;flex:0 0 auto">
+    host.innerHTML = `<div class="v9-heat-scroll" style="display:flex;overflow-x:auto"><div class="v9-heat-layout" style="--v9-heat-cell:${cellPx}px;--v9-heat-gap:${gapPx}px;margin-inline:auto;max-inline-size:none;flex:0 0 auto">
       <div class="v9-heat-dow" aria-hidden="true"><span>Mon</span><span>Tue</span><span>Wed</span><span>Thu</span><span>Fri</span><span>Sat</span><span>Sun</span></div>
       <div class="v9-heat-main"><div class="v9-heat-months" style="inline-size:${gridW}px">${monthCellsHtml}</div>
       <div class="v9-heat-grid-wrap" style="inline-size:${gridW}px;block-size:${gridH}px">

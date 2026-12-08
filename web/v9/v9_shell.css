@@ -183,18 +183,21 @@
 
   /* Model Workload Segmented Control */
   .v9-caret-seg {
+    box-sizing: border-box;
     display: inline-flex; flex-wrap: nowrap; align-items: center; gap: 2px; padding: 2px;
     border: 1px solid var(--border-subtle); border-radius: var(--radius-sm);
     background: var(--bg-elevated); flex: 0 0 auto; max-inline-size: 100%;
   }
   .v9-seg-btn {
-    display: inline-flex; align-items: center; justify-content: center; gap: 0.25rem;
-    min-block-size: 26px; padding: 0.14rem 0.52rem; border: 1px solid transparent;
+    box-sizing: border-box;
+    display: inline-flex; align-items: center; justify-content: center; gap: 0.28rem;
+    min-block-size: 22px; block-size: 22px; padding: 0 0.45rem; border: 1px solid transparent;
     border-radius: max(2px, calc(var(--radius-sm) - 2px)); background: transparent;
     color: var(--text-secondary); font-family: var(--font-sans); font-size: var(--ts-xs);
-    font-weight: 600; line-height: 1.2; white-space: nowrap; cursor: pointer;
+    font-weight: 600; line-height: 1; white-space: nowrap; cursor: pointer;
     transition: background-color 0.14s ease, color 0.14s ease, border-color 0.14s ease;
   }
+  .v9-quota-dash-ico { flex-shrink: 0; display: block; }
   .v9-seg-btn:hover:not(:disabled) { color: var(--text-primary); background: color-mix(in oklab, var(--bg-surface) 60%, transparent); }
   .v9-seg-btn:focus-visible { outline: 2px solid var(--accent-primary); outline-offset: 2px; }
   .v9-seg-btn[aria-pressed="true"], .v9-seg-btn[data-active="true"], .v9-seg-btn.is-active {

@@ -206,7 +206,7 @@
     } else if (kind === "billing_projects") {
       body = `${item("cal5h", "5h cost share", CALIPER_5H_SVG)}${item("cal7d", "7d cost share", CALIPER_7D_SVG)}<span class="v9-lg-hint">Click project for client billing</span>`;
     } else if (kind === "billing_models") {
-      body = `${swatch("Cost share")}${item("cal5h", "5h", CALIPER_5H_SVG)}${item("cal7d", "7d", CALIPER_7D_SVG)}<span class="v9-lg-hint">Attributed IDE + Direct API</span>`;
+      body = `${swatch("Cost share")}${item("cal5h", "5h", CALIPER_5H_SVG)}${item("cal7d", "7d", CALIPER_7D_SVG)}<span class="v9-lg-hint">Cost = Direct API only \u00b7 Value = IDE + API</span>`;
     } else if (kind === "model_breakdown") {
       body = `${swatch(shareLbl)}${item("cal5h", "5h share", CALIPER_5H_SVG)}${item("cal7d", "7d share", CALIPER_7D_SVG)}`;
     }

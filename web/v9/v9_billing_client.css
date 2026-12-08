@@ -243,17 +243,17 @@
   }
 
   /* Single-Color COST SHARE Caliper Column & Cells */
-  #v9BillingView :is(table.v9-bill-table, table.v9-billing-projects, .v9-billing-projects table) :is(th.v9-col-share-caliper, td.v9-col-share-caliper, td.v9-bar-cell) {
-    inline-size: 196px; min-inline-size: 184px; max-inline-size: 210px;
+  #v9BillingView :is(table.v9-bill-table, table.v9-billing-projects, .v9-billing-projects table) :is(th.v9-col-share-caliper, th:has(> :is([data-sort-key="pct"], [data-sort-key="share"])), td.v9-col-share-caliper, td.v9-bar-cell) {
+    width: 42%; inline-size: 42%; min-inline-size: 240px; max-inline-size: none;
   }
-  #v9BillingView :is(table.v9-bill-table, table.v9-billing-projects, .v9-billing-projects table) th.v9-col-share-caliper .v9-th-sort {
+  #v9BillingView :is(table.v9-bill-table, table.v9-billing-projects, .v9-billing-projects table) :is(th.v9-col-share-caliper, th:has(> :is([data-sort-key="pct"], [data-sort-key="share"]))) .v9-th-sort {
     padding-inline: 0.6rem 0.85rem;
   }
-  #v9BillingView :is(td.v9-bar-cell, td.v9-col-share-caliper) .v9-spk.v9-spk-inline {
+  #v9BillingView :is(td.v9-bar-cell, td.v9-col-share-caliper) .v9-spk {
     inline-size: 100%; min-inline-size: 0; gap: 0.28rem;
   }
   #v9BillingView :is(td.v9-bar-cell, td.v9-col-share-caliper) .v9-spk-track {
-    flex: 1 1 76px; min-inline-size: 64px; block-size: 18px; padding-inline: 5px; box-sizing: border-box;
+    flex: 1 1 auto; min-inline-size: 120px; block-size: 18px; padding-inline: 5px; box-sizing: border-box;
   }
   #v9BillingView :is(td.v9-bar-cell, td.v9-col-share-caliper) .v9-spk-rail {
     background: var(--v9-quota-track, var(--bg-elevated)); border: 1px solid var(--border-subtle);
@@ -369,6 +369,12 @@
     #v9BillingKpiGrid [data-billing-kpi="api_gov"] { min-block-size: 102px; padding: 0.62rem 0.75rem; gap: 0.28rem; }
     #v9BillingKpiGrid :is(.v9-kpi-head-pill, .v9-bill-kpi-pill) { font-size: 11px; padding: 0.06rem 0.38rem; }
     #v9BillingKpiGrid :is(.va-kpi-gauge-stats, .v9-kpi-foot, .v9-bill-kpi-sub) { font-size: var(--ts-xs); letter-spacing: normal; }
+    #v9BillingView :is(table.v9-bill-table, table.v9-billing-projects, .v9-billing-projects table) :is(th.v9-col-share-caliper, th:has(> :is([data-sort-key="pct"], [data-sort-key="share"])), td.v9-col-share-caliper, td.v9-bar-cell) {
+      width: 40%; inline-size: 40%; min-inline-size: 200px; max-inline-size: none;
+    }
+    #v9BillingView :is(td.v9-bar-cell, td.v9-col-share-caliper) .v9-spk-track {
+      flex: 1 1 auto; min-inline-size: 80px;
+    }
   }
   @media (max-width: 899px) {
     table.v9-bill-table :is(th, td),
@@ -383,9 +389,6 @@
     #v9BillingView :is(table.v9-bill-table, table.v9-billing-projects, .v9-billing-projects table) :is(th.num, td.num, .v9-bill-retail):last-child,
     #v9BillingView :is(table.v9-bill-table, table.v9-billing-projects, .v9-billing-projects table) th:last-child > .v9-th-sort {
       padding-inline-end: 0.88rem;
-    }
-    #v9BillingView :is(table.v9-bill-table, table.v9-billing-projects, .v9-billing-projects table) :is(th.v9-col-share-caliper, td.v9-col-share-caliper, td.v9-bar-cell) {
-      inline-size: 156px; min-inline-size: 144px;
     }
   }
   @media (max-width: 719px) {
@@ -407,8 +410,11 @@
     #v9BillingView :is(table.v9-bill-table, table.v9-billing-projects, .v9-billing-projects table) th:last-child > .v9-th-sort {
       padding-inline-end: 0.85rem;
     }
-    #v9BillingView :is(table.v9-bill-table, table.v9-billing-projects, .v9-billing-projects table) :is(th.v9-col-share-caliper, td.v9-col-share-caliper, td.v9-bar-cell) {
-      inline-size: 132px; min-inline-size: 120px;
+    #v9BillingView :is(table.v9-bill-table, table.v9-billing-projects, .v9-billing-projects table) :is(th.v9-col-share-caliper, th:has(> :is([data-sort-key="pct"], [data-sort-key="share"])), td.v9-col-share-caliper, td.v9-bar-cell) {
+      width: 38%; inline-size: 38%; min-inline-size: 180px; max-inline-size: none;
+    }
+    #v9BillingView :is(td.v9-bar-cell, td.v9-col-share-caliper) .v9-spk-track {
+      flex: 1 1 auto; min-inline-size: 64px;
     }
     table.v9-bill-table :is(th, td):first-child,
     table.v9-billing-projects :is(th, td):first-child,

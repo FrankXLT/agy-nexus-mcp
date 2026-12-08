@@ -225,12 +225,14 @@
   function enrichHomeProjectRow(r, hierMap, totalMkt) {
     const pid = String(r?.project_id || ""), h = hierMap.get(pid) || null, tokSplit = resolveProjectTokenSplit(r);
     const marketVal = round2(r?.market_value_usd ?? (num(r?.api_retail_value_usd ?? r?.ide_retail_usd ?? r?.window_cost_usd ?? h?.window_cost_usd) + num(r?.direct_api_usd)));
+    const costUsd = round2(r?.direct_api_usd ?? 0);
     const trueCost = round2(r?.true_allocated_cost_usd ?? (num(r?.allocated_plan_share_usd) + num(r?.direct_api_usd)));
+    const costSharePct = num(r?.cost_share_pct, totalMkt > 0 ? round1((marketVal / totalMkt) * 100) : 0);
     const pct = num(r?.pct_of_total_cost ?? r?.cost_share_pct ?? r?.share_pct, totalMkt > 0 ? round1((marketVal / totalMkt) * 100) : 0);
     return {
       ...r, project_id: pid, project_name: String(r?.project_name || h?.project_name || pid),
       last_5h: r?.last_5h || h?.last_5h || null, last_7d: r?.last_7d || h?.last_7d || null, prev_5h: r?.prev_5h || h?.prev_5h || null, prev_7d: r?.prev_7d || h?.prev_7d || null,
-      input_tokens: tokSplit.inputTokens, output_tokens: tokSplit.outputTokens, true_allocated_cost_usd: trueCost, market_value_usd: marketVal, pct_of_total_cost: pct,
+      input_tokens: tokSplit.inputTokens, output_tokens: tokSplit.outputTokens, cost_usd: costUsd, true_allocated_cost_usd: trueCost, market_value_usd: marketVal, cost_share_pct: costSharePct, pct_of_total_cost: pct,
     };
   }
 
@@ -244,7 +246,7 @@
           tokens: num(p.window_tokens), direct_api_usd: num(p.direct_api_usd), allocated_plan_share_usd: 0,
           api_retail_value_usd: round2(p.window_cost_usd), market_value_usd: round2(num(p.window_cost_usd) + num(p.direct_api_usd)), pct_of_total_cost: num(p.share_pct, NaN),
         }));
-    const totMkt = raw.reduce((s, r) => s + round2(r?.market_value_usd ?? (num(r?.api_retail_value_usd ?? r?.window_cost_usd) + num(r?.direct_api_usd))), 0);
+    const totMkt = raw.reduce((s, r) => s + round2(r?.market_value_usd ?? (num(r?.api_retail_value_usd ?? r?.ide_retail_usd ?? r?.window_cost_usd) + num(r?.direct_api_usd))), 0);
     return raw.filter((r) => r && r.project_id).map((r) => enrichHomeProjectRow(r, hierMap, totMkt));
   }
 
@@ -267,8 +269,10 @@
         extraRows.push({
           ...p, project_id: pid, project_name: String(p.project_name || pid),
           input_tokens: hasCanonical ? 0 : tokSplit.inputTokens, output_tokens: hasCanonical ? 0 : tokSplit.outputTokens,
+          cost_usd: hasCanonical ? 0 : round2(p.direct_api_usd ?? 0),
           true_allocated_cost_usd: hasCanonical ? 0 : round2(p.true_allocated_cost_usd ?? (num(p.allocated_plan_share_usd) + num(p.direct_api_usd))),
           market_value_usd: hasCanonical ? 0 : round2(p.market_value_usd ?? (num(p.api_retail_value_usd ?? p.window_cost_usd) + num(p.direct_api_usd))),
+          cost_share_pct: hasCanonical ? 0 : num(p.cost_share_pct ?? p.share_pct, 0),
           pct_of_total_cost: hasCanonical ? 0 : num(p.pct_of_total_cost ?? p.share_pct, 0),
         });
         added += 1;
@@ -281,19 +285,20 @@
       ? num(otherObj.projects_count) : tailCount;
     const agg = { pct: 0, inputTokens: 0, outputTokens: 0, costUsd: 0, marketValueUsd: 0, p5: 0, p7: 0 };
     const addAgg = (r) => {
-      agg.pct += num(r.pct_of_total_cost); agg.inputTokens += num(r.input_tokens); agg.outputTokens += num(r.output_tokens);
-      agg.costUsd = round2(agg.costUsd + num(r.true_allocated_cost_usd)); agg.marketValueUsd = round2(agg.marketValueUsd + num(r.market_value_usd));
+      agg.pct += num(r.cost_share_pct ?? r.pct_of_total_cost); agg.inputTokens += num(r.input_tokens); agg.outputTokens += num(r.output_tokens);
+      agg.costUsd = round2(agg.costUsd + num(r.cost_usd ?? r.direct_api_usd)); agg.marketValueUsd = round2(agg.marketValueUsd + num(r.market_value_usd));
       if (isLive && r.last_5h && r.last_5h.live !== false) agg.p5 += num(r.last_5h.cost_pct ?? r.last_5h.share_pct);
       if (isLive && r.last_7d && r.last_7d.live !== false) agg.p7 += num(r.last_7d.cost_pct ?? r.last_7d.share_pct);
     };
     tailRows.forEach(addAgg);
     if (!hasCanonical && otherObj && otherAdded === 0) {
       const oTok = resolveProjectTokenSplit({ ...otherObj, tokens: otherObj.tokens ?? otherObj.window_tokens });
-      agg.pct += num(otherObj.pct_of_total_cost ?? otherObj.share_pct); agg.inputTokens += oTok.inputTokens; agg.outputTokens += oTok.outputTokens;
-      agg.costUsd = round2(agg.costUsd + num(otherObj.true_allocated_cost_usd ?? otherObj.direct_api_usd));
+      agg.pct += num(otherObj.cost_share_pct ?? otherObj.pct_of_total_cost ?? otherObj.share_pct); agg.inputTokens += oTok.inputTokens; agg.outputTokens += oTok.outputTokens;
+      agg.costUsd = round2(agg.costUsd + num(otherObj.direct_api_usd));
       agg.marketValueUsd = round2(agg.marketValueUsd + num(otherObj.market_value_usd ?? otherObj.window_cost_usd));
     }
     extraRows.forEach(addAgg);
+    agg.pct = round1(agg.pct);
     return { count, subRows: tailRows.concat(extraRows), agg };
   }
 
@@ -302,40 +307,48 @@
     return typeof rowOrId === "string" ? "#64748B" : safeCol(typeof V9.getProjectPoolColor === "function" ? V9.getProjectPoolColor(rowOrId) : "#2563EB");
   }
 
-  function renderSingleColorShareBar(r, pct, col, isLive, spanTag, bundle) {
-    const share = Math.min(100, Math.max(0, num(pct, 0))), CB = V9.CaliperBars;
+  function renderSingleColorShareBar(r, pct, col, isLive, spanTag, bundle, scaleMax) {
+    const share = Math.min(100, Math.max(0, num(pct, 0))), CB = V9.CaliperBars, den = scaleMax > 0 ? scaleMax : 100;
     if (CB?.renderCaliperShareBar && CB?.resolveCaliperShares) {
       const cal = CB.resolveCaliperShares(r || {}, "cost", isLive);
-      return CB.renderCaliperShareBar({ sharePct: share, last5hPct: cal.pct5, last7dPct: cal.pct7, prev5hPct: cal.prev5, prev7dPct: cal.prev7, live5h: cal.live5, live7d: cal.live7, singleColor: true, accentColor: col, color: col, scaleMax: 100, spanTag, bundle });
+      return CB.renderCaliperShareBar({ sharePct: share, last5hPct: cal.pct5, last7dPct: cal.pct7, prev5hPct: cal.prev5, prev7dPct: cal.prev7, live5h: cal.live5, live7d: cal.live7, singleColor: true, accentColor: col, color: col, scaleMax: den, spanTag, bundle });
     }
-    return `<span class="v9-inline-share"><span class="va-inline-bar" role="img" aria-label="${share.toFixed(1)}% cost share"><span class="va-inline-bar-fill" style="inline-size:${share.toFixed(1)}%;background:${esc(col)}"></span></span><span class="v9-inline-pct">${share.toFixed(1)}%</span></span>`;
+    const fill = Math.min(100, Math.max(0, (share / den) * 100));
+    return `<span class="v9-inline-share"><span class="va-inline-bar" role="img" aria-label="${share.toFixed(1)}% cost share"><span class="va-inline-bar-fill" style="inline-size:${fill.toFixed(1)}%;background:${esc(col)}"></span></span><span class="v9-inline-pct">${share.toFixed(1)}%</span></span>`;
   }
 
-  function renderProjectRowHtml(r, bundle, isLive, spanTag, extraCls = "") {
-    const pct = Math.min(100, Math.max(0, num(r.pct_of_total_cost))), col = resolveProjColor(r, bundle);
-    return `<tr class="v9-bill-proj-row v9-row-compact${extraCls ? ` ${extraCls}` : ""}" tabindex="0" data-bill-pid="${esc(r.project_id)}"><td><div class="v9-bill-proj-cell"><span class="v9-swatch-dot" style="background:${esc(col)}"></span><span class="v9-bill-proj-name">${esc(r.project_name || r.project_id)}</span></div></td><td class="v9-bar-cell">${renderSingleColorShareBar(r, pct, col, isLive, spanTag, bundle)}</td><td class="num v9-mono-num">${esc(fmtTok(r.input_tokens))}</td><td class="num v9-mono-num">${esc(fmtTok(r.output_tokens))}</td><td class="num v9-mono-num">${esc(fmtUsd2(r.true_allocated_cost_usd))}</td><td class="num v9-mono-num v9-bill-retail">${esc(fmtUsd2(r.market_value_usd))}</td></tr>`;
+  function renderProjectRowHtml(r, bundle, isLive, spanTag, scaleMax, extraCls = "") {
+    const pct = Math.min(100, Math.max(0, num(r.cost_share_pct ?? r.pct_of_total_cost))), col = resolveProjColor(r, bundle);
+    return `<tr class="v9-bill-proj-row v9-row-compact${extraCls ? ` ${extraCls}` : ""}" tabindex="0" data-bill-pid="${esc(r.project_id)}"><td><div class="v9-bill-proj-cell"><span class="v9-swatch-dot" style="background:${esc(col)}"></span><span class="v9-bill-proj-name">${esc(r.project_name || r.project_id)}</span></div></td><td class="v9-bar-cell">${renderSingleColorShareBar(r, pct, col, isLive, spanTag, bundle, scaleMax)}</td><td class="num v9-mono-num">${esc(fmtTok(r.input_tokens))}</td><td class="num v9-mono-num">${esc(fmtTok(r.output_tokens))}</td><td class="num v9-mono-num">${esc(fmtUsd2(r.cost_usd))}</td><td class="num v9-mono-num v9-bill-retail">${esc(fmtUsd2(r.market_value_usd))}</td></tr>`;
   }
 
-  function renderOtherProjectsRowHtml(otherData, bundle, isLive, spanTag) {
+  function renderOtherProjectsRowHtml(otherData, bundle, isLive, spanTag, scaleMax) {
     const slateCol = resolveProjColor("__other_projects__", bundle), agg = otherData.agg;
-    const barHtml = renderSingleColorShareBar({ last_5h: { cost_pct: agg.p5, live: isLive }, last_7d: { cost_pct: agg.p7, live: isLive } }, agg.pct, slateCol, isLive, spanTag, bundle);
+    const barHtml = renderSingleColorShareBar({ last_5h: { cost_pct: agg.p5, live: isLive }, last_7d: { cost_pct: agg.p7, live: isLive } }, agg.pct, slateCol, isLive, spanTag, bundle, scaleMax);
     return `<tr class="v9-row-compact v9-proj-rollup-row" data-bill-rollup="other"><td><div class="v9-bill-proj-cell"><span class="v9-swatch-dot" style="background:${esc(slateCol)}"></span><button type="button" class="v9-proj-rollup-btn v9-sub-rollup-btn" aria-expanded="${projectsExpanded ? "true" : "false"}">${projectsExpanded ? "\u25be" : "\u25b8"} Other Projects (${otherData.count})</button></div></td><td class="v9-bar-cell">${barHtml}</td><td class="num v9-mono-num">${esc(fmtTok(agg.inputTokens))}</td><td class="num v9-mono-num">${esc(fmtTok(agg.outputTokens))}</td><td class="num v9-mono-num">${esc(fmtUsd2(agg.costUsd))}</td><td class="num v9-mono-num v9-bill-retail">${esc(fmtUsd2(agg.marketValueUsd))}</td></tr>`;
   }
 
   function renderHomeProjectsCard(bundle) {
     const rows = sortRows(resolveHomeProjectRows(bundle), "billing_projects", {
-      project: { type: "text", get: (r) => r.project_name || r.project_id }, pct: (r) => r.pct_of_total_cost * 1e6 + r.market_value_usd,
-      input: (r) => r.input_tokens, output: (r) => r.output_tokens, cost: (r) => r.true_allocated_cost_usd, retail: (r) => r.market_value_usd,
+      project: { type: "text", get: (r) => r.project_name || r.project_id }, pct: (r) => r.cost_share_pct * 1e6 + r.market_value_usd,
+      input: (r) => r.input_tokens, output: (r) => r.output_tokens, cost: (r) => r.cost_usd, retail: (r) => r.market_value_usd,
     });
-    const isLive = bundle?.live !== false && (!bundle?.period || bundle.period.live !== false), spanTag = resolveSpanTag(bundle);
+    const isLive = bundle?.live !== false && (!bundle?.period || bundle.period.live !== false), spanTag = resolveSpanTag(bundle), CB = V9.CaliperBars;
     const primaryRows = rows.slice(0, 10), otherData = collectOtherBillingProjects(bundle, primaryRows, rows.slice(10));
-    const parts = primaryRows.map((r) => renderProjectRowHtml(r, bundle, isLive, spanTag));
+    const scalePts = (projectsExpanded ? primaryRows.concat(otherData.subRows) : primaryRows).map((r) => {
+      const cal = CB?.resolveCaliperShares ? CB.resolveCaliperShares(r || {}, "cost", isLive) : null;
+      return { sharePct: num(r.cost_share_pct ?? r.pct_of_total_cost), last5hPct: cal?.pct5 || 0, last7dPct: cal?.pct7 || 0, prev5hPct: cal?.prev5 || 0, prev7dPct: cal?.prev7 || 0 };
+    });
+    if (otherData.count > 0) scalePts.push({ sharePct: otherData.agg.pct, last5hPct: otherData.agg.p5, last7dPct: otherData.agg.p7, prev5hPct: 0, prev7dPct: 0 });
+    const maxPct = scalePts.reduce((m, p) => Math.max(m, p.sharePct || 0, p.last5hPct || 0, p.last7dPct || 0), 0);
+    const scaleMax = Math.max(50, CB?.computeTableScaleMax ? CB.computeTableScaleMax(scalePts) : (maxPct <= 50 ? 50 : (maxPct <= 75 ? 75 : 100)));
+    const parts = primaryRows.map((r) => renderProjectRowHtml(r, bundle, isLive, spanTag, scaleMax));
     if (otherData.count > 0) {
-      parts.push(renderOtherProjectsRowHtml(otherData, bundle, isLive, spanTag));
-      if (projectsExpanded) otherData.subRows.forEach((r) => parts.push(renderProjectRowHtml(r, bundle, isLive, spanTag, "v9-proj-other-child")));
+      parts.push(renderOtherProjectsRowHtml(otherData, bundle, isLive, spanTag, scaleMax));
+      if (projectsExpanded) otherData.subRows.forEach((r) => parts.push(renderProjectRowHtml(r, bundle, isLive, spanTag, scaleMax, "v9-proj-other-child")));
     }
     const body = parts.length ? parts.join("") : `<tr><td colspan="6" class="v9-cell-sub">No project billing activity in this window.</td></tr>`;
-    const head = `<tr>${sortTh("billing_projects", "project", "Project", { type: "text" })}${sortTh("billing_projects", "pct", "Cost Share")}${sortTh("billing_projects", "input", "Input", { cls: "num" })}${sortTh("billing_projects", "output", "Output", { cls: "num" })}${sortTh("billing_projects", "cost", "Cost", { cls: "num" })}${sortTh("billing_projects", "retail", "Market Value", { cls: "num" })}</tr>`;
+    const head = `<tr>${sortTh("billing_projects", "project", "Project", { type: "text" })}${sortTh("billing_projects", "pct", "Cost Share", { cls: "v9-col-share-caliper" })}${sortTh("billing_projects", "input", "Input", { cls: "num" })}${sortTh("billing_projects", "output", "Output", { cls: "num" })}${sortTh("billing_projects", "cost", "Cost", { cls: "num" })}${sortTh("billing_projects", "retail", "Market Value", { cls: "num" })}</tr>`;
     const legend = V9.UiShared?.renderTableFooterLegend ? V9.UiShared.renderTableFooterLegend("billing_projects") : "";
     const unattr = num(bundle?.home_billing?.unattributed_market_value_usd ?? bundle?.home_billing?.unattributed_api_usd ?? bundle?.home_billing?.summary?.unattributed_api_usd);
     const foot = unattr > 0 ? `<div class="v9-bill-foot-note">Includes ${esc(fmtUsd2(unattr))} workstation-level API spend not tied to a single repo.</div>` : "";

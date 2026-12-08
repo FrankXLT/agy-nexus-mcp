@@ -490,3 +490,247 @@ console.log(JSON.stringify({
     for lbl in res["subModels"]:
         if any(tok in lbl for tok in ("Hydrogen", "Carbon", "Argon", "Neon")):
             assert lbl.startswith("Gemini 4 ") or lbl.startswith("Gemini 3")
+
+
+def _parse_usd(raw: str) -> float:
+    cleaned = re.sub(r"[\s,$]", "", str(raw or ""))
+    assert re.fullmatch(r"-?\d+(?:\.\d+)?", cleaned), f"Invalid USD cell text: {raw!r}"
+    return float(cleaned)
+
+
+def _extract_css_rules(css_text: str) -> list[tuple[str, str, list[str]]]:
+    clean = re.sub(r"/\*.*?\*/", "", css_text, flags=re.S)
+    rules: list[tuple[str, str, list[str]]] = []
+    at_stack: list[str] = []
+    buf: list[str] = []
+    i, n = 0, len(clean)
+    while i < n:
+        ch = clean[i]
+        if ch == "{":
+            hdr = " ".join("".join(buf).split())
+            buf.clear()
+            if hdr.startswith("@"):
+                at_stack.append(hdr)
+            else:
+                depth, start = 1, i + 1
+                i += 1
+                while i < n and depth > 0:
+                    if clean[i] == "{":
+                        depth += 1
+                    elif clean[i] == "}":
+                        depth -= 1
+                    i += 1
+                rules.append((hdr, " ".join(clean[start:i - 1].split()), list(at_stack)))
+                continue
+        elif ch == "}":
+            if at_stack:
+                at_stack.pop()
+            buf.clear()
+        else:
+            buf.append(ch)
+        i += 1
+    return rules
+
+
+def test_ui_lock_cat5_direct_api_only_marginal_cost_tables(tmp_path: Path) -> None:
+    """Enforce Direct-API-only marginal Cost invariant in Daily Cost by Model and Client & Project Breakdown."""
+    probe = r"""
+const hb = V9.DemoAdapter.getDemoStatsBundle("month", "to_date", 0);
+V9.state.metric = "steps"; V9.state.bundle = hb; V9.state.showBillingDeprecatedModels = false;
+V9.Billing.renderBillingCard(hb); V9.BillingClient.render(hb);
+const dmTbl = elems.v9DailyModelTableWrap.querySelector('table[data-v9-table="daily_cost_models"]');
+const bpTbl = elems.v9ClientBillingHost.querySelector('table[data-v9-table="billing_projects"]');
+const dmAll = dmTbl?.querySelector("tbody")?.querySelectorAll("tr") || [];
+const dmRows = dmAll.filter((tr) => tr.classList.contains("v9-row-compact") && !tr.classList.contains("v9-deprecated-child")).map((tr) => {
+  const tds = tr.querySelectorAll("td");
+  return {
+    label: (tds[0]?.querySelector(".v9-cell-main")?.textContent || tds[0]?.textContent || "").replace(/\s+/g, " ").trim(),
+    costText: (tds[5]?.textContent || "").trim(), marketText: (tds[6]?.textContent || "").trim(),
+    isDepSummary: tr.classList.contains("v9-deprecated-summary-row"),
+  };
+});
+const bpAll = bpTbl?.querySelector("tbody")?.querySelectorAll("tr") || [];
+const bpRows = bpAll.filter((tr) => (tr.classList.contains("v9-bill-proj-row") && !tr.classList.contains("v9-proj-other-child")) || tr.classList.contains("v9-proj-rollup-row")).map((tr) => {
+  const tds = tr.querySelectorAll("td");
+  return {
+    pid: tr.getAttribute("data-bill-pid") || "",
+    name: (tds[0]?.textContent || "").replace(/\s+/g, " ").trim(),
+    costText: (tds[4]?.textContent || "").trim(), marketText: (tds[5]?.textContent || "").trim(),
+    isRollup: tr.classList.contains("v9-proj-rollup-row"),
+  };
+});
+const rc = hb.home_billing?.model_rate_card || [], pr = hb.home_billing?.project_cost_rows || [];
+const scopedDemo = pr[0]?.project_id ? V9.DemoAdapter.getDemoStatsBundle("month", "to_date", 0, pr[0].project_id) : null;
+const scopedCard = (scopedDemo?.project_billing?.model_rate_card || []).map((r) => ({ label: r.label, cost_usd: Number(r.cost_usd ?? -1), direct_api_usd: Number(r.direct_api_usd ?? -2) }));
+console.log(JSON.stringify({
+  summary: hb.home_billing?.summary || {},
+  unattrApi: Number(hb.home_billing?.unattributed_api_usd || 0),
+  unattrMkt: Number(hb.home_billing?.unattributed_market_value_usd || 0),
+  zeroApiModels: rc.filter((r) => !r.deprecated && Number(r.direct_api_usd || 0) === 0 && Number(r.market_value_usd || 0) > 0).map((r) => String(r.label || r.model_key)),
+  zeroApiPids: pr.filter((r) => Number(r.direct_api_usd || 0) === 0 && Number(r.market_value_usd || 0) > 0).map((r) => String(r.project_id)),
+  dmRows, bpRows, scopedCard,
+}));
+"""
+    res = _run_lock_vm(tmp_path, "cat5_direct_api_tables.cjs", probe)
+    tol = UI_LOCK["math_invariants"]["usd_tolerance"]
+    summ = res["summary"]
+    assert float(summ["plan_usd"]) > 0, f"Demo month/to_date must have plan_usd > 0, got {summ}"
+    direct_api = float(summ["direct_api_usd"])
+    market_val = float(summ["market_value_usd"])
+
+    dm_rows = res["dmRows"]
+    matched_zero_models = [r for r in dm_rows if not r["isDepSummary"] and r["label"] in res["zeroApiModels"]]
+    assert matched_zero_models, "Expected at least one pure IDE-pool model row in daily_cost_models"
+    for r in matched_zero_models:
+        assert r["costText"] == "$0.00", f"Pure IDE-pool model {r['label']!r} leaked non-zero Cost {r['costText']!r}"
+    assert abs(sum(_parse_usd(r["costText"]) for r in dm_rows) - direct_api) <= tol
+    assert abs(sum(_parse_usd(r["marketText"]) for r in dm_rows) - market_val) <= tol
+
+    bp_rows = res["bpRows"]
+    matched_zero_projs = [r for r in bp_rows if not r["isRollup"] and r["pid"] in res["zeroApiPids"]]
+    assert matched_zero_projs, "Expected at least one pure IDE-pool project row in billing_projects"
+    for r in matched_zero_projs:
+        assert r["costText"] == "$0.00", f"Pure IDE-pool project {r['name']!r} leaked non-zero Cost {r['costText']!r}"
+    assert abs(sum(_parse_usd(r["costText"]) for r in bp_rows) + res["unattrApi"] - direct_api) <= tol
+    assert abs(sum(_parse_usd(r["marketText"]) for r in bp_rows) + res["unattrMkt"] - market_val) <= tol
+    assert res["scopedCard"] and all(abs(r["cost_usd"] - r["direct_api_usd"]) <= 0.001 for r in res["scopedCard"])
+
+
+def test_ui_lock_cat4_calendar_heatmap_full_year_and_geometry(tmp_path: Path) -> None:
+    """Enforce full-year Dec 31 cells in MTD/QTD/YTD at 1440px/390px, >=20px desktop cells, and CSS scroll alignment."""
+    probe = r"""
+const out = { viewports: {}, geom: {} };
+for (const vw of [1440, 390]) {
+  window.innerWidth = vw; V9.state.heatPinned = false;
+  out.viewports[vw] = {};
+  for (const tf of ["month", "quarter", "year"]) {
+    const hb = V9.DemoAdapter.getDemoStatsBundle(tf, "to_date", 0);
+    V9.state.bundle = hb; V9.Heatmap.renderHeatmap(hb);
+    const host = document.getElementById("v9HeatHost");
+    const vis = host.querySelectorAll(".v9-heat-cell").filter((el) => Boolean(el.getAttribute("data-date")) && !el.classList.contains("is-future"));
+    out.viewports[vw][tf] = {
+      visibleCount: vis.length,
+      hasDec31: vis.some((el) => el.getAttribute("data-date") === "2026-12-31"),
+    };
+  }
+}
+window.innerWidth = 1440;
+out.geom.desktop = V9.Heatmap.resolveGridGeometry(53, { clientWidth: 1360 });
+window.innerWidth = 860;
+out.geom.foldable = V9.Heatmap.resolveGridGeometry(53, { clientWidth: 800 });
+window.innerWidth = 390;
+out.geom.mobile = V9.Heatmap.resolveGridGeometry(53, { clientWidth: 360 });
+console.log(JSON.stringify(out));
+"""
+    res = _run_lock_vm(tmp_path, "cat4_heatmap_full_year.cjs", probe)
+    ch = UI_LOCK["charts"]
+    for vw in (ch["heatmap_desktop_width_px"], ch["heatmap_mobile_width_px"]):
+        for tf in ("month", "quarter", "year"):
+            cell_res = res["viewports"][str(vw)][tf]
+            assert cell_res["visibleCount"] >= ch["heatmap_calendar_min_visible_cells"], f"{vw}px {tf}/to_date cells={cell_res['visibleCount']}"
+            assert cell_res["hasDec31"], f"{vw}px {tf}/to_date missing visible {ch['heatmap_calendar_required_date']}"
+    desk = res["geom"]["desktop"]
+    assert desk["cellPx"] >= ch["heatmap_desktop_min_cell_px"] and desk["gridW"] >= ch["heatmap_desktop_min_grid_w"], f"Desktop geom {desk}"
+    for key in ("foldable", "mobile"):
+        g = res["geom"][key]
+        assert g["cellPx"] + g["gapPx"] >= ch["heatmap_narrow_min_pitch_px"], f"Narrow pitch too small ({key}): {g}"
+
+    analytics_css = (V9_DIR / UI_LOCK["css_contracts"]["analytics_css"]).read_text(encoding="utf-8")
+    for sel, body, _at in _extract_css_rules(analytics_css):
+        if ".v9-heat-scroll" in sel:
+            assert not re.search(r"justify-content\s*:\s*flex-end", body), f".v9-heat-scroll uses flex-end: {body}"
+
+
+def test_ui_lock_cat1_full_width_breakeven_single_column() -> None:
+    """Enforce single-column .v9-secondary-pair / #v9BillingSecondaryPair at >=1100px in v9_analytics.css."""
+    css_cfg = UI_LOCK["css_contracts"]
+    an_rules = _extract_css_rules((V9_DIR / css_cfg["analytics_css"]).read_text(encoding="utf-8"))
+    for sel, body, at in an_rules:
+        if any(t in sel for t in css_cfg["secondary_pair_selectors"]):
+            assert not re.search(r"grid-template-columns\s*:\s*repeat\(\s*2\b", body), (
+                f"2-col secondary-pair rule at {at}: {sel} -> {body}"
+            )
+    assert any(".v9-secondary-pair" in sel and re.search(r"minmax\(\s*0\s*,\s*1fr\s*\)", body) for sel, body, _at in an_rules)
+
+
+def test_ui_lock_cat1_wide_caliper_tracks() -> None:
+    """Enforce wide caliper tracks (>=38% or max-inline-size: none) in v9_billing_client.css."""
+    css_cfg = UI_LOCK["css_contracts"]
+    bc_rules = _extract_css_rules((V9_DIR / css_cfg["billing_client_css"]).read_text(encoding="utf-8"))
+    cal_bodies = [body for sel, body, _at in bc_rules if any(t in sel for t in css_cfg["caliper_selectors"])]
+    assert cal_bodies, "Missing caliper rules in v9_billing_client.css"
+    for body in cal_bodies:
+        for bad_w in css_cfg["forbidden_caliper_widths"]:
+            assert not re.search(rf"(?:max-)?inline-size\s*:\s*{re.escape(bad_w)}\b", body), (
+                f"Locked caliper width {bad_w} in {body}"
+            )
+    wide_ok = any(
+        re.search(r"max-inline-size\s*:\s*none", b)
+        or any(float(p) >= css_cfg["min_caliper_pct"] for p in re.findall(r"(\d+(?:\.\d+)?)%", b))
+        for b in cal_bodies
+    )
+    assert wide_ok, "v9_billing_client.css caliper column must allow wide >=38% or max-inline-size: none tracks"
+
+
+def test_ui_lock_cat1_live_quota_3col_pacer_legend(tmp_path: Path) -> None:
+    """Enforce 3-col pool legend (Gemini Pool, Partner Pool, Metered API with 5h/7d) in JS & CSS."""
+    css_cfg, ch = UI_LOCK["css_contracts"], UI_LOCK["chrome"]
+    lq_rules = _extract_css_rules((V9_DIR / css_cfg["live_quota_css"]).read_text(encoding="utf-8"))
+    has_grid = any(
+        css_cfg["footer_legend_selector"] in sel
+        and re.search(r"grid-template-columns\s*:\s*repeat\(\s*3\s*,\s*minmax\(\s*0\s*,\s*1fr\s*\)\s*\)", body)
+        and any(re.search(r"min-width\s*:\s*640px", a) for a in at)
+        for sel, body, at in lq_rules
+    )
+    assert has_grid, "v9_live_quota.css must define repeat(3, minmax(0, 1fr)) on .v9-lq-footer-legend at >=640px"
+
+    probe = r"""
+const b = V9.DemoAdapter.getDemoStatsBundle("month", "to_date", 0);
+V9.state.bundle = b; V9.LiveQuota.render(b);
+const f = document.getElementById("v9LiveQuotaFooter");
+console.log(JSON.stringify({ cls: f?.className || "", text: (f?.textContent || "").replace(/\s+/g, " ").trim(), cols: f ? f.children.length : 0 }));
+"""
+    lq_res = _run_lock_vm(tmp_path, "cat1_lq_footer.cjs", probe)
+    assert "v9-lq-footer-legend" in lq_res["cls"] and lq_res["cols"] >= 3
+    for token in [*ch["live_quota_footer_pools"], *ch["live_quota_footer_metrics"]]:
+        assert token in lq_res["text"], f"Missing {token!r} in #v9LiveQuotaFooter: {lq_res['text']!r}"
+
+
+def test_ui_lock_cat1_quiet_row2_chrome() -> None:
+    """Enforce quiet tab badges (no --accent-primary) and disabled ::before underline on #v9MetricGroup."""
+    css_cfg = UI_LOCK["css_contracts"]
+    cockpit_css = (V9_DIR / css_cfg["cockpit_css"]).read_text(encoding="utf-8")
+    shell_css = (V9_DIR / css_cfg["shell_css"]).read_text(encoding="utf-8")
+    for sel, body, _at in _extract_css_rules(cockpit_css):
+        if css_cfg["tab_badge_active_selector"] in sel:
+            assert css_cfg["tab_badge_forbidden_token"] not in body, f"Active tab badge uses accent token: {body}"
+    metric_override = any(
+        "#v9MetricGroup" in sel
+        and "::before" in sel
+        and re.search(r"(?:display\s*:\s*none|content\s*:\s*none|border-block-end\s*:\s*(?:0|none))", body)
+        for sel, body, _at in (_extract_css_rules(cockpit_css) + _extract_css_rules(shell_css))
+    )
+    assert metric_override, "#v9MetricGroup active button must override/disable ::before accent underline"
+
+
+def test_ui_lock_cat1_dashed_quota_caret_toggle() -> None:
+    """Enforce dashed-line SVG & 'Quota: Avg' / 'Lowest' / 'Off' labels on #v9ModelCaretToggle."""
+    ch = UI_LOCK["chrome"]
+    v9_html = (V9_DIR / "index.html").read_text(encoding="utf-8")
+    assert v9_html == (WEB_DIR / "index.html").read_text(encoding="utf-8")
+    toggle = _find_by_id(_parse_html(v9_html), ch["model_caret_toggle_id"])
+    toggle_nodes = _walk_nodes(toggle)
+    svgs = [n for n in toggle_nodes if n["tag"] == "svg"]
+    assert len(svgs) >= 2 and all(
+        ch["model_caret_forbidden_svg_path"] not in n["attrs"].get("d", "")
+        for n in toggle_nodes if n["tag"] == "path"
+    )
+    has_dashed = any(
+        "stroke-dasharray" in n["attrs"] or len(re.findall(r"M\s*\d", n["attrs"].get("d", ""))) >= 2
+        for n in toggle_nodes if n["tag"] in ("svg", "path", "line")
+    )
+    assert has_dashed, "#v9ModelCaretToggle SVG must use dashed-line stroke geometry"
+    btn_labels = [" ".join(_node_text(n).split()) for n in toggle_nodes if n["tag"] == "button"]
+    assert btn_labels == ch["model_caret_labels"], f"Caret toggle labels {btn_labels} != {ch['model_caret_labels']}"
+
+

@@ -203,17 +203,6 @@
     };
   }
 
-  function resolvePlanPoolUsd(bundle, isScoped) {
-    const bm = V9.BillingMath?.computeBillingModel ? V9.BillingMath.computeBillingModel(bundle) : null;
-    if (isScoped) {
-      const pb = bundle.project_billing || bundle.project_scope?.billing || {};
-      return round2(pb.allocated_plan_share_usd ?? (num(pb.allocated_plan_usd, 0) + num(pb.allocated_credits_usd, 0)));
-    }
-    const sum = bundle.home_billing?.summary || {};
-    if (sum.plan_usd != null || sum.credits_usd != null) return round2(num(sum.plan_usd, 0) + num(sum.credits_usd, 0));
-    return bm ? round2(bm.activePlanUsd + bm.creditsPurchasedUsd) : 0;
-  }
-
   function buildRateText(rc, u) {
     const inR = rc?.input_usd_per_1m ?? u?.input_usd_per_1m, caR = rc?.cached_usd_per_1m ?? u?.cached_usd_per_1m, outR = rc?.output_usd_per_1m ?? u?.output_usd_per_1m;
     if (inR != null && outR != null) return { rateText: `${fmtRate(inR)} / ${fmtRate(caR != null ? caR : num(inR, 0) * 0.25)} / ${fmtRate(outR)}`, rateSort: num(inR, 0) };
@@ -232,13 +221,12 @@
     usageList.forEach((r) => { const k = String(r?.model_key || r?.key || "").trim(); if (k) { usageMap.set(k, r); addKey(k); } });
     rateList.forEach((r) => { const k = String(r?.model_key || r?.key || "").trim(); if (k) { rateMap.set(k, r); addKey(k); } });
     (parsed.models || []).forEach((m) => addKey(m.key));
-    const planPoolUsd = resolvePlanPoolUsd(bundle, isScoped);
     const splitFor = (o) => {
       if (!o || (o.total_input_tokens == null && o.input_tokens == null && o.uncached_input_tokens == null && o.cached_input_tokens == null && o.output_tokens == null)) return null;
       const rawIn = o.total_input_tokens ?? o.input_tokens, inT = rawIn != null ? num(rawIn, 0) : (num(o.uncached_input_tokens, 0) + num(o.cached_input_tokens, 0)), outT = num(o.output_tokens, 0);
       return (inT > 0 || outT > 0) ? { inT, outT } : null;
     };
-    const rawItems = keys.map((mk, idx) => {
+    const rows = keys.map((mk, idx) => {
       const u = usageMap.get(mk) || null, rc = rateMap.get(mk) || null, cm = chartMap.get(mk) || null, merged = { ...(u || {}), ...(rc || {}) };
       const rawLbl = rc?.label || u?.label || rc?.short_label || u?.short_label || cm?.name || mk;
       if (isMeteredFake(mk, rawLbl)) return null;
@@ -251,17 +239,11 @@
       const ideUsd = Math.max(round2(rc?.ide_retail_usd ?? rc?.api_retail_usd ?? rc?.est_cost_usd ?? 0), round2(u?.ide_retail_usd ?? u?.api_retail_usd ?? u?.est_cost_usd ?? (u?.cost_usd_micros != null ? num(u.cost_usd_micros) / 1e6 : 0)));
       let marketUsd = Math.max(round2(rc?.market_value_usd ?? 0), round2(u?.market_value_usd ?? 0), round2(ideUsd + directApiUsd));
       if (marketUsd <= 0 && cm?.total > 0) marketUsd = round2(cm.total);
-      const explicitAlloc = rc?.true_allocated_cost_usd ?? rc?.allocated_cost_usd ?? u?.true_allocated_cost_usd ?? u?.allocated_cost_usd;
-      return { mk, idx, merged, label: normModelLabel(rawLbl, mk), calls, tokens, inputTok, outputTok, directApiUsd, marketUsd, explicitAlloc, ideWeight: ideUsd > 0 ? ideUsd : Math.max(0, marketUsd - directApiUsd), cm, rc, u };
-    }).filter(Boolean);
-    const totIdeWeight = rawItems.reduce((a, it) => a + it.ideWeight, 0);
-    const rows = rawItems.map((it) => {
-      const allocIde = totIdeWeight > 0 && planPoolUsd > 0 ? planPoolUsd * (it.ideWeight / totIdeWeight) : 0;
-      const costUsd = it.explicitAlloc != null ? round2(it.explicitAlloc) : round2(allocIde + it.directApiUsd);
-      if (it.calls <= 0 && it.marketUsd <= 0 && costUsd <= 0) return null;
-      const { rateText, rateSort } = buildRateText(it.rc, it.u), isDep = isModelDeprecated(it.merged);
-      const color = isDep ? slateColor() : (it.cm?.color || resolveModelColor(it.merged, it.mk, it.idx));
-      return { model_key: it.mk, label: it.label, color, is_deprecated: isDep, actual_calls: it.calls, tokens: it.tokens, input_tokens: it.inputTok, output_tokens: it.outputTok, rate_text: rateText, rate_sort: rateSort, cost_usd: costUsd, market_usd: it.marketUsd, raw_share_pct: num(it.u?.cost_share_pct ?? it.rc?.cost_share_pct, 0), raw: it.merged };
+      const costUsd = round2(directApiUsd);
+      if (calls <= 0 && marketUsd <= 0 && costUsd <= 0) return null;
+      const { rateText, rateSort } = buildRateText(rc, u), isDep = isModelDeprecated(merged);
+      const color = isDep ? slateColor() : (cm?.color || resolveModelColor(merged, mk, idx));
+      return { model_key: mk, label: normModelLabel(rawLbl, mk), color, is_deprecated: isDep, actual_calls: calls, tokens, input_tokens: inputTok, output_tokens: outputTok, rate_text: rateText, rate_sort: rateSort, cost_usd: costUsd, market_usd: marketUsd, raw_share_pct: num(u?.cost_share_pct ?? rc?.cost_share_pct, 0), raw: merged };
     }).filter(Boolean);
     const totMkt = rows.reduce((a, r) => a + r.market_usd, 0), totCost = rows.reduce((a, r) => a + r.cost_usd, 0);
     rows.forEach((r) => { r.cost_share_pct = totMkt > 0 ? round1((r.market_usd / totMkt) * 100) : (totCost > 0 ? round1((r.cost_usd / totCost) * 100) : round1(r.raw_share_pct)); });

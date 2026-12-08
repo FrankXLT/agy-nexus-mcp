@@ -30,10 +30,10 @@
   /* 52-Week Activity Heatmap Grid */
   #v9HeatHost { min-inline-size: 0; max-inline-size: 100%; }
   .v9-heat-outer { display: flex; flex-direction: column; gap: 0.4rem; min-inline-size: 0; }
-  .v9-heat-scroll { overflow-x: auto; display: flex; justify-content: flex-end; padding: 3px; -webkit-overflow-scrolling: touch; }
+  .v9-heat-scroll { overflow-x: auto; display: flex; justify-content: flex-start; padding: 3px; -webkit-overflow-scrolling: touch; }
   .v9-heat-layout {
     display: flex; align-items: flex-start; gap: 0.4rem; flex: 0 0 auto; inline-size: fit-content; max-inline-size: none;
-    margin-inline: auto 0; min-inline-size: 0; --v9-heat-cell: 16px; --v9-heat-gap: 3px;
+    margin-inline: auto; min-inline-size: 0; --v9-heat-cell: 16px; --v9-heat-gap: 3px;
   }
   .v9-heat-dow {
     display: grid; grid-template-rows: repeat(7, var(--v9-heat-cell)); gap: var(--v9-heat-gap);
@@ -67,7 +67,8 @@
   .v9-heat-cell.is-out[data-level="3"], .v9-heat-inspect-swatch.is-out[data-level="3"] { background: var(--v9-heat-out-3); }
   .v9-heat-cell.is-out[data-level="4"], .v9-heat-inspect-swatch.is-out[data-level="4"] { background: var(--v9-heat-out-4); }
   .v9-heat-cell.is-future { visibility: hidden; pointer-events: none; background: transparent; cursor: default; }
-  .v9-heat-cell:not(.is-future):hover { box-shadow: 0 0 0 1px var(--text-primary); z-index: 2; }
+  .v9-heat-cell.is-future-day { background: var(--v9-heat-out-0); opacity: 0.65; pointer-events: none; cursor: default; }
+  .v9-heat-cell:not(.is-future):not(.is-future-day):hover { box-shadow: 0 0 0 1px var(--text-primary); z-index: 2; }
   .v9-heat-cell.is-selected, .v9-heat-cell.is-selected:hover { box-shadow: inset 0 0 0 2px var(--v9-heat-selected); z-index: 3; }
   .v9-heat-cell:focus-visible { outline: 2px solid var(--accent-primary); outline-offset: 1px; z-index: 4; }
   .v9-heat-foot {
@@ -85,6 +86,7 @@
   .v9-heat-key { inline-size: 11px; block-size: 11px; border-radius: 2px; display: inline-block; }
   @media (forced-colors: active) {
     .v9-heat-cell.is-selected, .v9-heat-inspect-swatch { outline: 2px solid Highlight; outline-offset: -2px; }
+    .v9-heat-cell.is-future-day { border: 1px dashed GrayText; box-sizing: border-box; }
     .v9-heat-divider-path { stroke: CanvasText; }
   }
 
@@ -417,8 +419,6 @@
   }
   @media (max-width: 960px) { .v9-p-long { display: none; } .v9-p-short { display: inline; } }
   @media (min-width: 1100px) {
-    .v9-stage .v9-secondary-pair,
-    .v9-secondary-pair { grid-template-columns: repeat(2, minmax(0, 1fr)); align-items: stretch; }
     #v9CadenceCard, #v9EfficiencyCard, #v9BillingCard { display: flex; flex-direction: column; align-self: stretch; block-size: auto; }
     #v9CadenceCard .v9-card-body, #v9EfficiencyCard .v9-card-body, #v9BillingCard .v9-card-body,
     #v9CadenceCard #v9CadenceChart, #v9BillingCard #v9BillingBody { flex: 1 1 auto; min-block-size: 0; }
@@ -475,7 +475,7 @@
     .v9-stage .v9-inline-share .va-inline-bar { display: none; }
     .v9-stage .v9-inline-pct { min-inline-size: auto; }
     .v9-stage .v9-heat-scroll { padding-inline: 0; }
-    .v9-stage .v9-heat-layout { --v9-heat-cell: 10px; --v9-heat-gap: 3px; gap: 0.2rem; }
+    .v9-stage .v9-heat-layout { --v9-heat-cell: 11px; --v9-heat-gap: 3px; gap: 0.2rem; }
     .v9-stage .v9-heat-dow { font-size: 11px; padding-block-start: calc(1.15rem + 4px); }
     .v9-stage .v9-heat-months { margin-block-end: 4px; }
     .v9-stage .v9-heat-dow > span:nth-child(even) { visibility: hidden; }

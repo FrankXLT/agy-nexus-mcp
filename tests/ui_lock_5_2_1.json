@@ -63,7 +63,13 @@
     "period_trigger_label_id": "v9PeriodTriggerLabel",
     "period_trigger_forbidden_classes": ["v9-mono-num", "mono"],
     "metric_group_id": "v9MetricGroup",
-    "metric_group_forbidden_short_texts": ["step", "tok"]
+    "metric_group_forbidden_short_texts": ["step", "tok"],
+    "model_caret_toggle_id": "v9ModelCaretToggle",
+    "model_caret_labels": ["Quota: Avg", "Lowest", "Off"],
+    "model_caret_forbidden_svg_path": "M0 0h7L3.5 6Z",
+    "live_quota_footer_id": "v9LiveQuotaFooter",
+    "live_quota_footer_pools": ["Gemini Pool", "Partner Pool", "Metered API"],
+    "live_quota_footer_metrics": ["5h", "7d"]
   },
   "tables": {
     "model_workload": {
@@ -100,6 +106,9 @@
         "market value"
       ],
       "exact_count": 7,
+      "cost_col_index": 5,
+      "market_value_col_index": 6,
+      "direct_api_only_cost": true,
       "forbidden_rows": ["metered gemini api"],
       "forbidden_rates": ["metered"],
       "forbid_zero_call_zero_dollar": true,
@@ -120,6 +129,9 @@
     "billing_projects": {
       "exact_headers": ["project", "cost share", "input", "output", "cost", "market value"],
       "exact_count": 6,
+      "cost_col_index": 4,
+      "market_value_col_index": 5,
+      "direct_api_only_cost": true,
       "forbidden_headers": [
         "% cost",
         "% cached",
@@ -149,12 +161,36 @@
       "billing_projects",
       "errors"
     ],
+    "heatmap_desktop_width_px": 1440,
     "heatmap_mobile_width_px": 390,
+    "heatmap_narrow_width_px": 860,
     "heatmap_min_weeks": 52,
+    "heatmap_calendar_min_visible_cells": 365,
+    "heatmap_calendar_required_date": "2026-12-31",
+    "heatmap_desktop_geom_host_px": 1360,
+    "heatmap_desktop_min_cell_px": 20,
+    "heatmap_desktop_min_grid_w": 1200,
+    "heatmap_narrow_min_pitch_px": 11,
     "heatmap_forbidden_char": "$",
     "wire_scatter_x_axis_type": "log",
     "wire_scatter_input_points": 30,
     "wire_scatter_min_points": 16
+  },
+  "css_contracts": {
+    "analytics_css": "v9_analytics.css",
+    "forbidden_heat_scroll_justify": "flex-end",
+    "secondary_pair_selectors": [".v9-secondary-pair", "#v9BillingSecondaryPair"],
+    "billing_client_css": "v9_billing_client.css",
+    "caliper_selectors": [".v9-col-share-caliper", ".v9-bar-cell"],
+    "forbidden_caliper_widths": ["196px", "156px", "132px", "210px"],
+    "min_caliper_pct": 38,
+    "live_quota_css": "v9_live_quota.css",
+    "footer_legend_selector": ".v9-lq-footer-legend",
+    "required_footer_grid": "repeat(3, minmax(0, 1fr))",
+    "cockpit_css": "v9_cockpit.css",
+    "shell_css": "v9_shell.css",
+    "tab_badge_active_selector": ".v9-tab-badge:not([data-count=\"0\"]):not(:empty)",
+    "tab_badge_forbidden_token": "--accent-primary"
   },
   "math_invariants": {
     "usd_tolerance": 0.01,

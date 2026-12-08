@@ -203,7 +203,7 @@ def reconcile_model_rate_card(
     mkt_u = distribute_cents_by_micros([r["market_value_micros"] for r in rows], round(round(tot_mkt_m / MICRO_PER_USD, 2) * 100))
     for i, r in enumerate(rows):
         r["ide_retail_usd"] = r["api_retail_usd"] = r["est_cost_usd"] = ide_u[i]
-        r["direct_api_usd"], r["market_value_usd"] = api_u[i], mkt_u[i]
+        r["direct_api_usd"], r["cost_usd"], r["market_value_usd"] = api_u[i], api_u[i], mkt_u[i]
         r["cost_share_pct"] = round((r["market_value_micros"] / tot_mkt_m) * 100.0, 1) if tot_mkt_m > 0 else 0.0
         r["token_share_pct"] = round((r["tokens"] / tot_tok) * 100.0, 1) if tot_tok > 0 else 0.0
     rows.sort(key=lambda r: (-r["market_value_usd"], -r["api_retail_usd"], -r["tokens"], r["model_key"]))
@@ -247,8 +247,8 @@ def reconcile_project_cost_rows(
     mkt_u = distribute_cents_by_micros([*[x[3] + x[4] for x in active], unattr_ide_m + unattr_api_m], round(round((eff_ide_tot + tot_api_m) / MICRO_PER_USD, 2) * 100))
     alloc_w = [x[3] for x in active] if sum_ide_m > 0 else [x[1] for x in active]
     plan_u, cred_u = distribute_cents_by_micros(alloc_w, round(_nnf(plan_usd) * 100)), distribute_cents_by_micros(alloc_w, round(_nnf(credits_usd) * 100))
-    tot_aw, split_map, sav_map, rows = sum(alloc_w), tokens_split_by_proj or {}, cache_savings_by_proj or {}, []
-    for i, (p, steps, ide_tok, _ide_m, _api_m, at) in enumerate(active):
+    tot_aw, tot_mkt_m, split_map, sav_map, rows = sum(alloc_w), sum(x[3] + x[4] for x in active), tokens_split_by_proj or {}, cache_savings_by_proj or {}, []
+    for i, (p, steps, ide_tok, ide_m, api_m, at) in enumerate(active):
         pid, slug = str(p.get("project_id") or ""), _project_slug(p)
         sp = split_map.get(pid) or split_map.get(_norm_pk(pid)) or split_map.get(slug)
         if isinstance(sp, (list, tuple)) and len(sp) >= 2: u_ide, c_ide = _nni(sp[0]), _nni(sp[1]); o_ide = _nni(sp[2]) if len(sp) >= 3 else max(0, ide_tok - u_ide - c_ide)
@@ -262,7 +262,8 @@ def reconcile_project_cost_rows(
             "steps": steps, "ide_tokens": ide_tok, "direct_api_tokens": api_tok, "tokens": ide_tok + api_tok,
             "uncached_input_tokens": u_in, "cached_input_tokens": c_in, "cached_tokens": c_in, "output_tokens": out_t, "input_tokens": u_in + c_in,
             "cache_hit_pct": _cache_hit_pct(u_in, c_in), "pool_share_pct": round((alloc_w[i] / tot_aw) * 100.0, 1) if tot_aw > 0 else 0.0,
-            "pct_of_total_cost": 0.0, "direct_api_usd": api_u[i], "allocated_plan_usd": plan_u[i], "allocated_credits_usd": cred_u[i],
+            "pct_of_total_cost": 0.0, "cost_share_pct": round(((ide_m + api_m) / tot_mkt_m) * 100.0, 1) if tot_mkt_m > 0 else 0.0,
+            "direct_api_usd": api_u[i], "cost_usd": api_u[i], "allocated_plan_usd": plan_u[i], "allocated_credits_usd": cred_u[i],
             "allocated_plan_share_usd": plan_sh, "true_allocated_cost_usd": round(plan_sh + api_u[i], 2),
             "ide_retail_usd": ide_u[i], "api_retail_value_usd": ide_u[i], "market_value_usd": mkt_u[i], "cache_savings_usd": round(_nnf(sav_val), 2),
         })

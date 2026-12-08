@@ -404,7 +404,7 @@
         label: lbl, short_label: lbl, calls: actual_calls, actual_calls, tokens: est_tokens, est_tokens,
         uncached_input_tokens: uIn, cached_input_tokens: cIn, output_tokens: outT, input_tokens: uIn + cIn, total_input_tokens: uIn + cIn,
         cache_hit_pct: (uIn + cIn) > 0 ? Number(((cIn / (uIn + cIn)) * 100).toFixed(1)) : 0,
-        ide_retail_usd: ideU, est_cost_usd: ideU, api_retail_usd: ideU, direct_api_usd: apiU, market_value_usd: mktU,
+        ide_retail_usd: ideU, est_cost_usd: ideU, api_retail_usd: ideU, direct_api_usd: apiU, cost_usd: apiU, market_value_usd: mktU,
         cost_usd_micros: Math.round(ideU * 1e6), forecast_cost_usd: foreCost, forecast_cost_micros: Math.round(foreCost * 1e6),
         cache_savings_usd: roundUsd(Number(m.cache_savings_usd || 0) * costRatio, 2),
         last_24h_steps: m.last_24h_steps != null ? Math.round(m.last_24h_steps * callR) : null,

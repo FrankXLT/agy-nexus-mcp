@@ -210,11 +210,13 @@ console.log(JSON.stringify({ ov: ov.scatterSeries, opt15Model, opt15Sub, opt45Mo
 
 
 def test_v472_html_css_bundles_and_workflows_parity() -> None:
-    """Verify HTML downward caret toggle labels, CSS rules, module line budgets, dist bundles, and WORKFLOWS.md."""
+    """Verify HTML slim dashed Quota toggle labels, CSS rules, module line budgets, dist bundles, and WORKFLOWS.md."""
     for html_p in (WEB_DIR / "index.html", V9_DIR / "index.html"):
         html = html_p.read_text(encoding="utf-8")
-        assert 'M0 0h7L3.5 6Z' in html and "Avg Quota" in html and "Lowest Quota" in html
-        assert "&#9656; Avg Quota" not in html and "&#9656; Lowest Quota" not in html
+        assert "v9-quota-dash-ico" in html and "M0.5 3h3.5M5.5 3h3M10 3h3.5" in html
+        assert "Quota: Avg" in html and "Lowest" in html
+        for legacy in ('M0 0h7L3.5 6Z', "Avg Quota", "Lowest Quota", "&#9656; Avg Quota", "&#9656; Lowest Quota"):
+            assert legacy not in html
 
     lq_css = (V9_DIR / "v9_live_quota.css").read_text(encoding="utf-8")
     assert ".v9-pool-pill" not in lq_css and "!important" not in lq_css
