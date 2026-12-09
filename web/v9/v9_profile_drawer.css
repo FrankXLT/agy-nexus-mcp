@@ -110,7 +110,7 @@
   .v9-profile-drawer-header {
     position: sticky; inset-block-start: 0; z-index: 3; flex-shrink: 0;
     display: flex; align-items: center; justify-content: space-between; gap: 0.7rem;
-    padding: 0.85rem 1.05rem; background: var(--v9-drawer-elevated); border-block-end: 1px solid var(--v9-drawer-border);
+    padding: 0.74rem 1rem; background: var(--v9-drawer-elevated); border-block-end: 1px solid var(--v9-drawer-border);
   }
   .v9-profile-ident { display: flex; align-items: center; gap: 0.65rem; min-inline-size: 0; }
   .v9-profile-avatar-lg { flex-shrink: 0; color: var(--v9-drawer-accent); }
@@ -145,15 +145,18 @@
   }
   .v9-drawer-tabs::-webkit-scrollbar,
   .v9-drawer-nav::-webkit-scrollbar { display: none; }
+  .v9-drawer-tabs .v9-drawer-tab,
   .v9-drawer-tabs [data-drawer-tab],
   .v9-drawer-nav [data-drawer-tab] {
     position: relative; flex: 0 0 auto; display: inline-flex; align-items: center; justify-content: center; gap: 0.3rem;
-    min-block-size: 36px; block-size: 36px; padding: 0 0.55rem; border: 0; background: transparent; color: var(--v9-drawer-muted);
+    min-block-size: 32px; block-size: 32px; padding: 0 0.52rem; border: 0; background: transparent; color: var(--v9-drawer-muted);
     font-family: var(--font-sans); font-size: var(--ts-xs, 12px); font-weight: 600;
     white-space: nowrap; scroll-snap-align: nearest; cursor: pointer;
   }
+  .v9-drawer-tabs .v9-drawer-tab:hover,
   .v9-drawer-tabs [data-drawer-tab]:hover,
   .v9-drawer-nav [data-drawer-tab]:hover { color: var(--v9-drawer-ink); }
+  .v9-drawer-tabs .v9-drawer-tab:focus-visible,
   .v9-drawer-tabs [data-drawer-tab]:focus-visible,
   .v9-drawer-nav [data-drawer-tab]:focus-visible { outline: 2px solid var(--v9-drawer-accent); outline-offset: -2px; border-radius: var(--radius-xs, 2px); }
   .v9-drawer-tabs [data-drawer-tab][aria-selected="true"],
@@ -171,7 +174,7 @@
   .v9-drawer-body,
   .v9-profile-drawer-body {
     flex: 1 1 auto; min-block-size: 0; overflow-y: auto; overflow-x: hidden; overscroll-behavior: contain;
-    scrollbar-gutter: stable; padding: 0.95rem 1.05rem; display: flex; flex-direction: column; gap: 0.85rem;
+    scrollbar-gutter: stable; padding: 0.78rem 1rem; display: flex; flex-direction: column; gap: 0.72rem;
   }
   dialog#v9ProfileDrawer [data-drawer-panel] { display: flex; flex-direction: column; gap: 0.8rem; min-inline-size: 0; }
   dialog#v9ProfileDrawer [data-drawer-panel][hidden] { display: none; }
@@ -285,17 +288,19 @@
   .v9-profile-footer,
   .v9-profile-drawer-footer {
     position: sticky; inset-block-end: 0; z-index: 3; flex-shrink: 0; margin-block-start: auto;
-    display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 0.55rem;
-    padding: 0.72rem 1rem max(0.72rem, calc(env(safe-area-inset-bottom, 0px) + 0.55rem));
+    display: flex; flex-wrap: wrap; align-items: center; justify-content: flex-end; gap: 0.5rem;
+    padding: 0.48rem 1rem max(0.48rem, calc(env(safe-area-inset-bottom, 0px) + 0.42rem));
     background: var(--v9-drawer-elevated); border-block-start: 1px solid var(--v9-drawer-border);
   }
   .v9-profile-footer #v9LockBtn,
   .v9-profile-drawer-footer #v9LockBtn,
   dialog#v9ProfileDrawer .v9-profile-footer #v9LockBtn,
   dialog#v9ProfileDrawer .v9-profile-drawer-footer #v9LockBtn {
-    inline-size: 100%; min-block-size: 34px; block-size: 34px; justify-content: center; gap: 0.45rem;
+    inline-size: auto; min-block-size: 28px; block-size: 28px; padding: 0 0.72rem;
+    display: inline-flex; align-items: center; justify-content: center; gap: 0.38rem;
     border: 1px solid var(--v9-drawer-border-strong); border-radius: var(--radius-sm, 6px);
-    background: var(--v9-drawer-bg); color: var(--v9-drawer-ink); font-weight: 600;
+    background: var(--v9-drawer-bg); color: var(--v9-drawer-ink);
+    font-size: var(--ts-xs, 12px); font-weight: 500; white-space: nowrap;
   }
   .v9-profile-footer #v9LockBtn.hidden,
   .v9-profile-drawer-footer #v9LockBtn.hidden { display: none; }
@@ -308,7 +313,7 @@
     #v9ProfileDrawerCloseBtn::after { content: ""; position: absolute; inset: -8px -4px; }
   }
   @media (pointer: coarse), (max-width: 640px) {
-    .v9-drawer-body, .v9-profile-drawer-body { padding: 0.75rem 0.85rem; }
+    .v9-drawer-body, .v9-profile-drawer-body { padding: 0.65rem 0.85rem; }
   }
   @media (max-width: 420px) {
     dialog#v9ProfileDrawer { border-inline-start: 0; }
@@ -326,5 +331,34 @@
     .v9-drawer-tabs [data-drawer-tab].is-active::after,
     .v9-drawer-nav [data-drawer-tab][aria-selected="true"]::after,
     .v9-drawer-nav [data-drawer-tab].is-active::after { border-block-end-color: Highlight; }
+  }
+}
+
+@layer utilities {
+  @media (max-width: 640px), (pointer: coarse) {
+    dialog#v9ProfileDrawer .v9-profile-footer #v9LockBtn,
+    dialog#v9ProfileDrawer .v9-profile-drawer-footer #v9LockBtn {
+      inline-size: auto;
+      min-block-size: 28px;
+      block-size: 28px;
+      max-block-size: 28px;
+      position: relative;
+    }
+
+    dialog#v9ProfileDrawer #v9DrawerNavTabs .v9-drawer-tab,
+    dialog#v9ProfileDrawer #v9DrawerNavTabs [data-drawer-tab] {
+      min-block-size: 32px;
+      block-size: 32px;
+      position: relative;
+    }
+  }
+
+  @media (pointer: coarse) {
+    dialog#v9ProfileDrawer .v9-profile-footer #v9LockBtn::after,
+    dialog#v9ProfileDrawer .v9-profile-drawer-footer #v9LockBtn::after {
+      content: "";
+      position: absolute;
+      inset: -8px -4px;
+    }
   }
 }

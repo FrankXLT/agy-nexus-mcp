@@ -19,15 +19,16 @@
     padding-block-start: 0.75rem; border-block-start: 1px solid var(--border-subtle);
   }
   .v9-notif-card-hdr {
-    display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between;
-    gap: 0.35rem 0.5rem; min-inline-size: 0;
+    display: flex; flex-wrap: nowrap; align-items: center; justify-content: space-between;
+    gap: 0.45rem; min-inline-size: 0;
   }
   .v9-notif-card-title {
-    margin: 0; font-size: var(--ts-xs); font-weight: 700; text-transform: uppercase;
-    letter-spacing: 0.05em; color: var(--text-muted);
+    flex: 1 1 auto; min-inline-size: 0; margin: 0; font-size: var(--ts-xs); font-weight: 700;
+    text-transform: uppercase; letter-spacing: 0.05em; color: var(--text-muted);
   }
   .v9-notif-pill {
-    display: inline-flex; align-items: center; gap: 0.25rem; padding: 0.14rem 0.5rem;
+    display: inline-flex; align-items: center; gap: 0.25rem;
+    inline-size: auto; min-block-size: 24px; block-size: 24px; padding: 0 0.5rem; flex-shrink: 0;
     border: 1px solid var(--border-subtle); border-radius: var(--radius-pill, 999px);
     background: var(--bg-surface); color: var(--text-secondary);
     font-family: var(--font-mono); font-variant-numeric: var(--font-nums);
@@ -49,49 +50,58 @@
   }
 
   /* 6 Notification Trigger Rows & Webhook Toggle Rows (2-col alignment) */
-  .v9-notif-triggers { display: flex; flex-direction: column; gap: 0.45rem; min-inline-size: 0; }
+  .v9-notif-triggers { display: flex; flex-direction: column; gap: 0.38rem; min-inline-size: 0; }
   .v9-notif-triggers .v9-toggle,
   .v9-toggle-row.v9-notif-trig-row,
   .v9-notif-form .v9-toggle,
   .v9-notif-form .v9-toggle-row {
     display: flex; flex-direction: row; flex-wrap: nowrap; align-items: center; justify-content: space-between;
-    gap: 0.65rem; min-block-size: 38px; padding: 0.42rem 0.65rem;
+    gap: 0.65rem; min-block-size: 28px; padding: 0.24rem 0.58rem;
     border: 1px solid var(--border-subtle); border-radius: var(--radius-sm);
     background: var(--bg-elevated); min-inline-size: 0;
   }
   .v9-notif-triggers .v9-toggle-meta,
   .v9-toggle-row.v9-notif-trig-row .v9-toggle-meta,
   .v9-notif-form .v9-toggle-meta { flex: 1 1 auto; min-inline-size: 0; }
+  .v9-notif-triggers .v9-switch,
+  .v9-toggle-row.v9-notif-trig-row .v9-switch,
+  .v9-notif-form .v9-switch { flex-shrink: 0; min-block-size: 18px; block-size: 18px; }
   .v9-toggle-row.v9-notif-trig-row .v9-toggle-title { font-size: var(--ts-sm); }
 
   /* Web Push Status Banner & Outbound Webhook Form */
-  .v9-notif-form { display: flex; flex-direction: column; gap: 0.5rem; min-inline-size: 0; }
+  .v9-notif-form { display: flex; flex-direction: column; gap: 0.48rem; min-inline-size: 0; }
   .v9-notif-field {
-    display: flex; flex-direction: column; gap: 0.28rem; min-inline-size: 0;
+    display: flex; flex-direction: column; gap: 0.24rem; min-inline-size: 0;
     font-size: var(--ts-xs); font-weight: 600; color: var(--text-secondary); line-height: 1.3;
   }
   .v9-notif-card .v9-input,
   .v9-notif-form .v9-input,
   .v9-notif-field .v9-input {
-    flex: 0 0 auto; inline-size: 100%; min-block-size: 30px;
-    padding: 0.22rem 0.55rem; font-size: 12px; background: var(--bg-surface); box-sizing: border-box;
+    flex: 0 0 auto; inline-size: 100%; min-block-size: 28px; block-size: 28px;
+    padding: 0 0.55rem; font-size: 12px; background: var(--bg-surface); box-sizing: border-box;
+  }
+  .v9-notif-card .v9-select:not(.hidden) {
+    inline-size: auto; min-inline-size: 0; min-block-size: 28px; block-size: 28px;
+    padding: 0 0.5rem; font-size: 12px; flex-shrink: 0;
   }
   .v9-notif-btn-row {
-    display: flex; flex-wrap: wrap; align-items: center; justify-content: flex-start; gap: 0.45rem; min-inline-size: 0;
+    display: flex; flex-wrap: wrap; align-items: center; justify-content: flex-start; gap: 0.4rem; min-inline-size: 0;
   }
   .v9-notif-card .v9-nav-btn,
   .v9-notif-btn-row .v9-nav-btn,
-  .v9-notif-btn-row button {
-    display: inline-flex; align-items: center; justify-content: center;
-    min-block-size: 30px; padding: 0.22rem 0.65rem; font-size: 12px; white-space: nowrap;
+  .v9-notif-btn-row button,
+  .v9-notif-btn {
+    display: inline-flex; align-items: center; justify-content: center; flex: 0 0 auto;
+    inline-size: auto; min-inline-size: 0; min-block-size: 28px; block-size: 28px;
+    padding: 0 0.6rem; font-size: 12px; white-space: nowrap;
   }
   .v9-notif-btn-row .hidden,
   .v9-notif-btn-row [hidden] { display: none; }
 
   .v9-notif-feedback {
-    margin: 0; padding: 0.48rem 0.68rem; border: 1px solid var(--border-subtle);
+    margin: 0; padding: 0.42rem 0.62rem; border: 1px solid var(--border-subtle);
     border-radius: var(--radius-sm); background: var(--bg-elevated); color: var(--text-secondary);
-    font-size: var(--ts-xs); line-height: 1.45; overflow-wrap: anywhere;
+    font-size: var(--ts-xs); line-height: 1.4; overflow-wrap: anywhere;
   }
   .v9-notif-feedback:empty { display: none; }
   .v9-notif-feedback.is-ok, .v9-notif-feedback[data-tone="ok"] {
@@ -111,7 +121,7 @@
   .v9-live-alerts, #v9LiveAlertsHost { display: flex; flex-direction: column; gap: 0.4rem; min-inline-size: 0; }
   .v9-live-alerts:empty, #v9LiveAlertsHost:empty { display: none; }
   .v9-live-alert {
-    display: flex; flex-direction: column; gap: 0.32rem; padding: 0.5rem 0.62rem;
+    display: flex; flex-direction: column; gap: 0.32rem; padding: 0.46rem 0.58rem;
     border: 1px solid var(--border-subtle); border-inline-start: 3px solid var(--accent-primary);
     border-radius: var(--radius-sm); background: var(--bg-elevated); min-inline-size: 0;
   }
@@ -125,7 +135,7 @@
   }
   .v9-live-alert-hdr { display: flex; align-items: baseline; justify-content: space-between; gap: 0.4rem; min-inline-size: 0; }
   .v9-live-alert-title {
-    margin: 0; font-size: var(--ts-xs); font-weight: 700; color: var(--text-primary);
+    margin: 0; flex: 1 1 auto; font-size: var(--ts-xs); font-weight: 700; color: var(--text-primary);
     line-height: 1.35; min-inline-size: 0; overflow-wrap: anywhere;
   }
   .v9-live-alert-meta, .v9-live-alert-time {
@@ -135,8 +145,8 @@
   .v9-live-alert-body { margin: 0; font-size: var(--ts-xs); color: var(--text-secondary); line-height: 1.38; overflow-wrap: anywhere; }
   .v9-live-alert-actions { display: flex; flex-wrap: wrap; align-items: center; justify-content: flex-end; gap: 0.35rem; }
   .v9-live-alert-open, .v9-live-alert-dismiss {
-    display: inline-flex; align-items: center; justify-content: center;
-    min-block-size: 28px; padding: 0.16rem 0.54rem; border-radius: var(--radius-xs);
+    display: inline-flex; align-items: center; justify-content: center; inline-size: auto;
+    min-block-size: 28px; block-size: 28px; padding: 0 0.54rem; border-radius: var(--radius-xs);
     font-family: var(--font-sans); font-size: var(--ts-xs); font-weight: 600; cursor: pointer; white-space: nowrap;
   }
   .v9-live-alert-open { border: 1px solid var(--accent-primary); background: var(--bg-surface); color: var(--accent-primary); }
@@ -151,8 +161,8 @@
   .v9-live-toast {
     position: fixed; inset-block-end: 1rem; inset-inline-end: 1rem; z-index: 75;
     box-sizing: border-box; inline-size: min(380px, calc(100dvw - 2rem)); max-inline-size: calc(100dvw - 2rem);
-    display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 0.48rem 0.72rem;
-    padding: 0.62rem 0.75rem; background: var(--bg-surface); color: var(--text-primary);
+    display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 0.45rem 0.65rem;
+    padding: 0.52rem 0.68rem; background: var(--bg-surface); color: var(--text-primary);
     border: 1px solid var(--border-strong); border-inline-start: 3px solid var(--accent-primary);
     border-radius: var(--radius-sm, 6px);
     box-shadow: 0 8px 24px rgba(15, 23, 42, 0.14), var(--v9-shadow-card, 0 1px 2px rgba(15, 23, 42, 0.05));
@@ -163,7 +173,7 @@
     box-shadow: 0 10px 28px rgba(0, 0, 0, 0.42);
   }
   .v9-live-toast.hidden, .v9-live-toast[hidden] { display: none; }
-  .v9-live-toast-body { display: flex; flex-direction: column; gap: 0.16rem; flex: 1 1 11.5rem; min-inline-size: 0; }
+  .v9-live-toast-body { display: flex; flex-direction: column; gap: 0.14rem; flex: 1 1 11.5rem; min-inline-size: 0; }
   .v9-live-toast-title {
     margin: 0; font-family: var(--font-sans); font-size: var(--ts-sm); font-weight: 700;
     line-height: 1.32; color: var(--text-primary); overflow-wrap: anywhere;
@@ -172,24 +182,25 @@
     margin: 0; font-family: var(--font-sans); font-size: var(--ts-xs);
     line-height: 1.38; color: var(--text-secondary); overflow-wrap: anywhere;
   }
-  .v9-live-toast-actions { display: inline-flex; align-items: center; gap: 0.38rem; flex-shrink: 0; margin-inline-start: auto; }
+  .v9-live-toast-actions { display: inline-flex; align-items: center; gap: 0.35rem; flex-shrink: 0; margin-inline-start: auto; }
   .v9-live-toast-view, .v9-live-toast-action,
   .v9-live-toast-close, .v9-live-toast-dismiss {
     display: inline-flex; align-items: center; justify-content: center; box-sizing: border-box;
-    min-block-size: 36px; min-inline-size: 36px; border-radius: var(--radius-xs, 4px);
+    inline-size: auto; min-block-size: 28px; block-size: 28px; min-inline-size: 28px;
+    border-radius: var(--radius-xs, 4px);
     font-family: var(--font-sans); font-size: var(--ts-xs); font-weight: 600; line-height: 1;
     cursor: pointer; white-space: nowrap;
     transition: border-color 0.14s ease, background-color 0.14s ease, color 0.14s ease;
   }
   .v9-live-toast-view, .v9-live-toast-action {
-    padding: 0.34rem 0.72rem; border: 1px solid var(--accent-primary);
+    padding: 0 0.58rem; border: 1px solid var(--accent-primary);
     background: var(--bg-surface); color: var(--accent-primary);
   }
   .v9-live-toast-view:hover, .v9-live-toast-action:hover {
     background: color-mix(in oklab, var(--accent-primary) 12%, var(--bg-surface));
   }
   .v9-live-toast-close, .v9-live-toast-dismiss {
-    padding: 0.34rem 0.5rem; border: 1px solid var(--border-strong);
+    padding: 0 0.45rem; border: 1px solid var(--border-strong);
     background: var(--bg-surface); color: var(--text-secondary); font-size: var(--ts-sm);
   }
   .v9-live-toast-close:hover, .v9-live-toast-dismiss:hover {
@@ -241,30 +252,35 @@
     font-size: var(--ts-xs); color: var(--text-secondary); line-height: 1.45; overflow-wrap: anywhere;
   }
   .v9-password-unlock-row { display: block; inline-size: 100%; min-inline-size: 0; }
+  dialog#v9LeaseApprovalDialog .v9-dialog-hdr .v9-nav-btn {
+    inline-size: auto; min-inline-size: 0; min-block-size: 28px; block-size: 28px; padding: 0 0.55rem; flex-shrink: 0;
+  }
   .v9-approval-scope-row {
     display: flex; align-items: center; justify-content: space-between; gap: 0.65rem;
-    padding: 0.4rem 0.62rem; border: 1px solid var(--border-subtle);
+    min-block-size: 28px; padding: 0.34rem 0.58rem; border: 1px solid var(--border-subtle);
     border-radius: var(--radius-sm); background: var(--bg-elevated); min-inline-size: 0;
   }
-  .v9-approval-scope-row .v9-select {
-    min-inline-size: 0; max-inline-size: 68%; min-block-size: 30px; padding: 0.22rem 0.55rem; font-size: 12px;
+  .v9-approval-scope-row .v9-approval-lbl { flex: 1 1 auto; min-inline-size: 0; }
+  .v9-approval-scope-row .v9-select:not(.hidden) {
+    flex: 0 1 auto; inline-size: auto; min-inline-size: 0; max-inline-size: 68%;
+    min-block-size: 28px; block-size: 28px; padding: 0 0.5rem; font-size: 12px; flex-shrink: 0;
   }
   .v9-approval-pill-row {
     display: flex; align-items: center; justify-content: space-between; gap: 0.45rem; flex-wrap: wrap;
-    padding: 0.36rem 0.62rem; border: 1px solid var(--border-subtle);
+    min-block-size: 28px; padding: 0.34rem 0.58rem; border: 1px solid var(--border-subtle);
     border-radius: var(--radius-sm); background: var(--bg-elevated); min-inline-size: 0;
   }
-  .v9-approval-pill-row .v9-approval-lbl { flex: 1 1 112px; min-inline-size: 0; white-space: normal; line-height: 1.25; }
+  .v9-approval-pill-row .v9-approval-lbl { flex: 1 1 8.5rem; min-inline-size: 0; white-space: normal; line-height: 1.25; }
   .v9-approval-pill-row.hidden, .v9-approval-pill-row[hidden] { display: none; }
   .v9-approval-pills {
     display: inline-grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 2px; padding: 2px;
     border: 1px solid var(--border-subtle); border-radius: var(--radius-sm);
     background: var(--bg-subtle, var(--bg-surface));
-    inline-size: min(100%, 152px); max-inline-size: 100%; min-block-size: 32px; flex-shrink: 0;
+    inline-size: auto; max-inline-size: 100%; min-block-size: 28px; flex-shrink: 0; margin-inline-start: auto;
   }
   .v9-approval-pill {
     display: inline-flex; align-items: center; justify-content: center;
-    min-inline-size: 38px; min-block-size: 30px; padding: 0.2rem 0.35rem;
+    min-inline-size: 34px; min-block-size: 24px; block-size: 24px; padding: 0 0.44rem;
     border: 1px solid transparent; border-radius: var(--radius-trough-pill, max(2px, calc(var(--radius-sm) - 2px)));
     background: transparent; color: var(--text-secondary);
     font-family: var(--font-mono); font-variant-numeric: var(--font-nums);
@@ -290,7 +306,7 @@
     opacity: 0.42; cursor: not-allowed; color: var(--text-muted);
   }
   .v9-approval-coissue-row {
-    display: flex; align-items: center; gap: 0.55rem; padding: 0.42rem 0.62rem;
+    display: flex; align-items: center; gap: 0.55rem; min-block-size: 28px; padding: 0.34rem 0.58rem;
     border: 1px solid var(--border-subtle); border-radius: var(--radius-sm);
     background: var(--bg-elevated); font-size: var(--ts-xs); color: var(--text-secondary);
     line-height: 1.35; cursor: pointer; min-inline-size: 0;
@@ -306,11 +322,13 @@
   }
   .v9-approval-coissue-lbl { min-inline-size: 0; overflow-wrap: anywhere; }
   .v9-approval-actions {
-    display: flex; justify-content: space-between; align-items: center; gap: 0.5rem; min-inline-size: 0;
+    display: flex; justify-content: flex-end; align-items: center; gap: 0.45rem; min-inline-size: 0;
   }
   .v9-approval-actions .v9-nav-btn,
   .v9-approval-actions button {
-    min-block-size: 32px; padding: 0.24rem 0.72rem; font-size: 12px; justify-content: center; text-align: center;
+    flex: 0 0 auto; inline-size: auto; min-inline-size: 0;
+    min-block-size: 28px; block-size: 28px; padding: 0 0.72rem;
+    font-size: 12px; justify-content: center; text-align: center;
   }
   .v9-approval-actions .v9-btn-quiet {
     flex: 0 0 auto; border-color: var(--border-subtle); background: transparent; color: var(--text-secondary);
@@ -322,7 +340,7 @@
   .v9-approval-actions .v9-btn-quiet:focus-visible {
     outline: 2px solid var(--v9-accent-focus, var(--accent-primary)); outline-offset: 2px;
   }
-  .v9-approval-actions .v9-btn-primary { flex: 1 1 auto; font-weight: 700; }
+  .v9-approval-actions .v9-btn-primary { flex: 0 0 auto; inline-size: auto; font-weight: 700; }
   .v9-approval-actions .v9-nav-btn.hidden,
   .v9-approval-actions button.hidden,
   .v9-approval-actions [hidden] { display: none; }
@@ -339,50 +357,6 @@
   }
   .v9-btn-danger:focus-visible, .v9-approval-deny:focus-visible {
     outline: 2px solid var(--status-danger, var(--v9-alert-brick)); outline-offset: 2px;
-  }
-
-  @media (max-width: 640px) {
-    .v9-notif-triggers .v9-toggle,
-    .v9-toggle-row.v9-notif-trig-row,
-    .v9-notif-form .v9-toggle,
-    .v9-notif-form .v9-toggle-row { min-block-size: 38px; padding: 0.42rem 0.65rem; }
-    .v9-notif-card .v9-input,
-    .v9-notif-form .v9-input,
-    .v9-notif-field .v9-input { min-block-size: 32px; font-size: 12px; }
-    .v9-notif-card .v9-nav-btn { min-block-size: 32px; min-inline-size: 32px; padding: 0.22rem 0.65rem; }
-    .v9-notif-btn-row .v9-nav-btn,
-    .v9-notif-btn-row button {
-      min-block-size: 32px; min-inline-size: 32px; flex: 1 1 calc(50% - 0.25rem); padding: 0.22rem 0.65rem; text-align: center;
-    }
-    .v9-live-alert-open, .v9-live-alert-dismiss { min-block-size: 32px; min-inline-size: 32px; padding: 0.2rem 0.55rem; }
-    .v9-live-toast {
-      inset-block-end: calc(var(--v9-bnav-h, 64px) + 0.75rem);
-      inset-inline: 0.75rem; inline-size: auto; max-inline-size: none;
-    }
-    .v9-live-toast-view, .v9-live-toast-action,
-    .v9-live-toast-close, .v9-live-toast-dismiss { min-block-size: 32px; min-inline-size: 32px; }
-    .v9-live-toast-view, .v9-live-toast-action { padding: 0.28rem 0.72rem; }
-    .v9-approval-scope-row .v9-select { min-block-size: 32px; }
-    .v9-approval-coissue-row { min-block-size: 38px; }
-  }
-
-  @media (pointer: coarse) {
-    .v9-approval-pill,
-    .v9-notif-card .v9-nav-btn, .v9-notif-btn-row .v9-nav-btn, .v9-notif-btn-row button,
-    .v9-approval-actions .v9-nav-btn, .v9-approval-actions button,
-    .v9-live-alert-open, .v9-live-alert-dismiss,
-    .v9-live-toast-view, .v9-live-toast-action,
-    .v9-live-toast-close, .v9-live-toast-dismiss {
-      position: relative; min-block-size: 32px;
-    }
-    .v9-approval-pill::after,
-    .v9-notif-card .v9-nav-btn::after, .v9-notif-btn-row .v9-nav-btn::after, .v9-notif-btn-row button::after,
-    .v9-approval-actions .v9-nav-btn::after, .v9-approval-actions button::after,
-    .v9-live-alert-open::after, .v9-live-alert-dismiss::after,
-    .v9-live-toast-view::after, .v9-live-toast-action::after,
-    .v9-live-toast-close::after, .v9-live-toast-dismiss::after {
-      content: ""; position: absolute; inset: -6px -2px;
-    }
   }
 
   @media (prefers-reduced-motion: reduce) {
@@ -406,5 +380,69 @@
     .v9-approval-pill:disabled, .v9-approval-pill[aria-disabled="true"] { color: GrayText; border-color: GrayText; }
     .v9-approval-coissue-row:has(.v9-check:focus-visible) { outline: 2px solid Highlight; }
     .v9-approval-deny, .v9-approval-actions .v9-btn-quiet { border-color: ButtonText; color: ButtonText; }
+  }
+}
+
+@layer utilities {
+  [data-form-factor="touch"] :is(#v9SettingsNotificationsMount, dialog#v9LeaseApprovalDialog) .v9-approval-pill {
+    min-block-size: 24px; block-size: 24px;
+  }
+  [data-form-factor="touch"] :is(dialog#v9ProfileDrawer #v9SettingsPanelNotifications, dialog#v9SettingsDialog, #v9SettingsNotificationsMount, dialog#v9LeaseApprovalDialog, #v9LiveAlertsHost, #v9LiveToast, .v9-notif-card)
+  :is(.v9-nav-btn, .v9-notif-btn, .v9-notif-btn-row button, .v9-approval-actions button, .v9-live-alert-open, .v9-live-alert-dismiss, .v9-live-toast-view, .v9-live-toast-action, .v9-live-toast-close, .v9-live-toast-dismiss, .v9-input, input:not(.v9-switch):not([type="checkbox"]), .v9-select:not(.hidden), select:not(.hidden)):not(#v9ProfileDrawerCloseBtn):not(#v9LockBtn) {
+    min-block-size: 28px; block-size: 28px;
+  }
+
+  @media (max-width: 640px) {
+    .v9-notif-triggers .v9-toggle,
+    .v9-toggle-row.v9-notif-trig-row,
+    .v9-notif-form .v9-toggle,
+    .v9-notif-form .v9-toggle-row { min-block-size: 28px; padding: 0.24rem 0.58rem; }
+    :is(#v9SettingsNotificationsMount, .v9-notif-card) :is(.v9-input, input:not(.v9-switch):not([type="checkbox"])) {
+      min-block-size: 28px; block-size: 28px; font-size: 12px;
+    }
+    :is(#v9SettingsNotificationsMount, .v9-notif-card) .v9-switch {
+      min-block-size: 18px; block-size: 18px;
+    }
+    :is(#v9SettingsNotificationsMount, dialog#v9LeaseApprovalDialog) .v9-approval-pill {
+      min-block-size: 24px; block-size: 24px;
+    }
+    :is(dialog#v9ProfileDrawer #v9SettingsPanelNotifications, dialog#v9SettingsDialog, #v9SettingsNotificationsMount, dialog#v9LeaseApprovalDialog, .v9-notif-card)
+    :is(.v9-nav-btn, .v9-notif-btn, .v9-notif-btn-row button, .v9-approval-actions button):not(#v9ProfileDrawerCloseBtn):not(#v9LockBtn) {
+      flex: 0 0 auto; inline-size: auto; min-inline-size: 0; min-block-size: 28px; block-size: 28px;
+      padding: 0 0.58rem; white-space: nowrap;
+    }
+    #v9LiveAlertsHost :is(.v9-live-alert-open, .v9-live-alert-dismiss) {
+      inline-size: auto; min-block-size: 28px; block-size: 28px; min-inline-size: 0; padding: 0 0.54rem;
+    }
+    .v9-live-toast {
+      inset-block-end: calc(var(--v9-bnav-h, 64px) + 0.75rem);
+      inset-inline: 0.75rem; inline-size: auto; max-inline-size: none;
+    }
+    #v9LiveToast :is(.v9-live-toast-view, .v9-live-toast-action, .v9-live-toast-close, .v9-live-toast-dismiss) {
+      inline-size: auto; min-block-size: 28px; block-size: 28px; min-inline-size: 28px;
+    }
+    #v9LiveToast :is(.v9-live-toast-view, .v9-live-toast-action) { padding: 0 0.58rem; }
+    :is(dialog#v9LeaseApprovalDialog, #v9SettingsNotificationsMount, .v9-notif-card) :is(.v9-select:not(.hidden), select:not(.hidden)) {
+      inline-size: auto; min-block-size: 28px; block-size: 28px;
+    }
+    .v9-approval-coissue-row { min-block-size: 28px; }
+  }
+
+  @media (pointer: coarse) {
+    :is(#v9SettingsNotificationsMount, dialog#v9LeaseApprovalDialog) .v9-approval-pill {
+      position: relative; min-block-size: 24px; block-size: 24px;
+    }
+    :is(dialog#v9ProfileDrawer #v9SettingsPanelNotifications, dialog#v9SettingsDialog, #v9SettingsNotificationsMount, dialog#v9LeaseApprovalDialog, #v9LiveAlertsHost, #v9LiveToast, .v9-notif-card)
+    :is(.v9-nav-btn, .v9-notif-btn, .v9-notif-btn-row button, .v9-approval-actions button, .v9-live-alert-open, .v9-live-alert-dismiss, .v9-live-toast-view, .v9-live-toast-action, .v9-live-toast-close, .v9-live-toast-dismiss):not(#v9ProfileDrawerCloseBtn):not(#v9LockBtn) {
+      position: relative; inline-size: auto; min-inline-size: 0; min-block-size: 28px; block-size: 28px;
+    }
+    .v9-approval-pill::after { content: ""; position: absolute; inset: -8px -2px; }
+    .v9-notif-card .v9-nav-btn::after, .v9-notif-btn-row .v9-nav-btn::after, .v9-notif-btn-row button::after,
+    .v9-approval-actions .v9-nav-btn::after, .v9-approval-actions button::after,
+    .v9-live-alert-open::after, .v9-live-alert-dismiss::after,
+    .v9-live-toast-view::after, .v9-live-toast-action::after,
+    .v9-live-toast-close::after, .v9-live-toast-dismiss::after {
+      content: ""; position: absolute; inset: -6px -2px;
+    }
   }
 }

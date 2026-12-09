@@ -237,15 +237,18 @@
   function renderHomeRollup(projects, tree) {
     const host = $("v9DocsHomeRollup"); if (!host) return;
     host.innerHTML = "";
-    const latestSid = pickLatestSessionId(tree), hdr = mkEl("div", { class: "v9-proj-row is-home-row" }), hdrMain = mkEl("div", { class: "v9-proj-row-main" });
-    hdrMain.appendChild(mkEl("span", { class: "v9-proj-row-name" }, `Fleet Docs & Captures (${projects.length} projects)`));
+    const latestSid = pickLatestSessionId(tree), hdr = mkEl("div", { class: "v9-proj-row is-home-row", style: "grid-template-columns: minmax(0, 1fr);" }), hdrMain = mkEl("div", { class: "v9-proj-row-main" });
+    const hdrHead = mkEl("div", { class: "v9-proj-row-head" });
+    hdrHead.appendChild(mkEl("span", { class: "v9-proj-row-name", style: "flex: 1 1 auto; min-inline-size: 0;" }, `Fleet Docs & Captures (${projects.length} projects)`));
+    if (latestSid) {
+      const act = mkEl("div", { class: "v9-proj-row-actions", style: "margin-inline-start: auto; flex-shrink: 0; display: inline-flex; align-items: center; gap: 0.3rem;" });
+      const btn = mkEl("button", { type: "button", id: "v9DocsInspectLatestBtn", class: "v9-card-action-btn" }, `Inspect Latest (${latestSid.slice(0, 8)})`);
+      btn.addEventListener("click", () => selectSession(latestSid));
+      act.appendChild(btn); hdrHead.appendChild(act);
+    }
+    hdrMain.appendChild(hdrHead);
     hdrMain.appendChild(mkEl("span", { class: "v9-proj-row-task" }, "Select a project card to scope Docs & Captures, or inspect the latest active session."));
     hdr.appendChild(hdrMain);
-    if (latestSid) {
-      const btn = mkEl("button", { type: "button", id: "v9DocsInspectLatestBtn", class: "v9-ghost-btn v9-ghost-btn-sm" }, `Inspect Latest (${latestSid.slice(0, 8)})`);
-      btn.addEventListener("click", () => selectSession(latestSid));
-      hdr.appendChild(btn);
-    }
     host.appendChild(hdr);
     if (!projects.length) { host.appendChild(mkEl("div", { class: "v9-proj-empty" }, "No workspace sessions found across projects.")); return; }
     const listWrap = mkEl("div", { class: "v9-proj-list" });

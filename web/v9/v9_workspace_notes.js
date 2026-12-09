@@ -18,6 +18,7 @@
       Object.keys(clsOrAttrs).forEach((k) => {
         const v = clsOrAttrs[k];
         if (k === "class") node.className = String(v || "");
+        else if (k === "value") node.setAttribute(k, String(v ?? ""));
         else if (v !== undefined && v !== null && v !== "") node.setAttribute(k, String(v));
       });
     }
@@ -212,46 +213,48 @@
       el("dl", "v9-ws-notes-locked-grid", null, stats),
       el("p", "v9-ws-notes-locked-prompt", "Sign in to Studio to view relays, @gemini requests, and project status."),
     ]);
-    clearNode(host); host.appendChild(card);
-    return card;
+    clearNode(host); host.appendChild(card); return card;
   }
 
-  function buildHeaderBar(gemCount, scopedLabel) {
-    const gemBtn = el("button", { type: "button", class: "va-tb-btn v9-ws-notes-gemini-pill", "aria-pressed": String(ns.scope === "gemini"), title: "Filter to @gemini Requests" }, `@gemini Requests (${gemCount})`);
-    gemBtn.addEventListener("click", () => { ns.scope = ns.scope === "gemini" ? "all" : "gemini"; loadAndRender(ns.hostEl); });
-    const refreshBtn = el("button", { type: "button", class: "v9-nav-btn v9-ws-notes-refresh" }, "Refresh");
-    refreshBtn.addEventListener("click", () => refresh());
-    return el("header", "v9-ws-notes-hdr", null, [
-      el("div", "v9-ws-notes-hdr-left", null, [el("h2", "v9-ws-notes-title", scopedLabel ? `${scopedLabel} · Relays` : "Relays"), gemBtn]),
-      el("div", "v9-ws-notes-hdr-right", null, [refreshBtn]),
-    ]);
-  }
-
-  function buildFilterBar(bundle, visibleCount, precomputedChips, activeProjIds, isScoped) {
-    const scopeBtns = [["all", "All"], ["oaw", "@oaw"], ["directed", "Directed"], ["gemini", "@gemini"]].map(([key, label]) => {
-      const btn = el("button", { type: "button", class: "va-tb-btn", "data-v9-notes-scope": key, "aria-pressed": String(ns.scope === key) }, label);
-      btn.addEventListener("click", () => { if (ns.scope !== key) { ns.scope = key; loadAndRender(ns.hostEl); } });
-      return btn;
+  function buildToolbar(bundle, unreadCount, visibleCount, precomputedChips, activeProjIds, isScoped, scopedLabel) {
+    const scopeBtns = [["all", "All"], ["oaw", "OAW"], ["directed", "Directed"], ["gemini", "Gemini"]].map(([key, label]) => {
+      const b = el("button", { type: "button", class: "va-tb-btn", "data-v9-notes-scope": key, "aria-pressed": String(ns.scope === key) }, label);
+      b.addEventListener("click", () => { if (ns.scope !== key) { ns.scope = key; loadAndRender(ns.hostEl); } });
+      return b;
     });
     const chips = isScoped ? [] : (Array.isArray(precomputedChips) ? precomputedChips : collectProjectChips(bundle));
     const activeSet = new Set(normalizeProjectIds(Array.isArray(activeProjIds) ? activeProjIds : resolveActiveScope(chips, bundle).ids));
-    const projChips = chips.map((p) => {
-      const chipIds = Array.isArray(p.projectIds) && p.projectIds.length ? p.projectIds : [p.id];
-      const active = chipIds.some((pid) => activeSet.has(String(pid || "").trim().toLowerCase()));
-      const btn = el("button", { type: "button", class: "v9-ghost-btn v9-ghost-btn-sm v9-ws-notes-proj-chip", "data-v9-notes-proj": p.id, "data-proj-chip": chipIds.join(","), "aria-pressed": String(active) }, p.label);
-      btn.addEventListener("click", () => { ns.projectId = active ? "" : p.id; ns.projectIds = active ? [] : chipIds.slice(); loadAndRender(ns.hostEl); });
-      return btn;
-    });
-    const unreadChk = el("input", { type: "checkbox", id: "v9WsNotesUnreadChk" });
-    unreadChk.checked = ns.unreadOnly;
-    unreadChk.addEventListener("change", () => { ns.unreadOnly = Boolean(unreadChk.checked); loadAndRender(ns.hostEl); });
-    const histChk = el("input", { type: "checkbox", id: "v9WsNotesHistoryChk" });
-    histChk.checked = ns.showHistory;
-    histChk.addEventListener("change", () => { ns.showHistory = Boolean(histChk.checked); loadAndRender(ns.hostEl); });
-    return el("div", "v9-ws-notes-filters", null, [
-      el("div", { class: "va-tb-group", role: "group", "aria-label": "Filter project notes" }, null, scopeBtns),
-      projChips.length ? el("div", { class: "v9-ws-notes-proj-row", role: "group", "aria-label": "Filter by project" }, null, projChips) : null,
-      el("div", "v9-ws-notes-toggles", null, [el("span", "v9-meta-inline", `${visibleCount} ${visibleCount === 1 ? "note" : "notes"}`), el("label", "v9-ws-notes-toggle", null, [unreadChk, el("span", "", "Unread Only")]), el("label", "v9-ws-notes-toggle", null, [histChk, el("span", "", "Show History")])]),
+    let projSelect = null, selectedVal = "";
+    if (!isScoped) {
+      const opts = [el("option", { value: "" }, "All Projects"), ...chips.map((p) => {
+        const ids = Array.isArray(p.projectIds) && p.projectIds.length ? p.projectIds : [p.id], opt = el("option", { value: p.id }, p.label);
+        if (ids.some((pid) => activeSet.has(String(pid || "").trim().toLowerCase()))) { opt.selected = true; selectedVal = p.id; }
+        return opt;
+      })];
+      if (!selectedVal && opts.length) opts[0].selected = true;
+      projSelect = el("select", { id: "v9WsNotesProjSelect", class: "v9-select", "aria-label": "Filter relays by project" }, null, opts);
+      projSelect.value = selectedVal;
+      projSelect.addEventListener("change", () => {
+        const val = String(projSelect.value || "").trim(), hit = val ? chips.find((c) => c.id === val) : null;
+        ns.projectId = val; ns.projectIds = hit?.projectIds?.length ? hit.projectIds.slice() : (val ? [val] : []);
+        loadAndRender(ns.hostEl);
+      });
+    }
+    const mkSwitch = (id, text, checked, onChange) => {
+      const chk = el("input", { id, class: "v9-sr-only", type: "checkbox" });
+      chk.checked = Boolean(checked); if (checked) chk.setAttribute("checked", "");
+      chk.addEventListener("change", () => onChange(Boolean(chk.checked)));
+      return el("label", { class: "v9-switch-pill", for: id, "data-active": checked ? "true" : "false" }, null, [chk, el("span", "", text)]);
+    };
+    const refreshBtn = el("button", { id: "v9WsNotesRefreshBtn", type: "button", class: "v9-card-action-btn" }, "Refresh");
+    refreshBtn.addEventListener("click", () => refresh());
+    return el("div", "v9-ws-notes-toolbar", null, [
+      el("div", "v9-ws-notes-toolbar-brand", null, [el("h2", "v9-ws-notes-title", scopedLabel ? `${scopedLabel} · Relays` : "Relays"), el("span", "v9-ws-notes-count", null, [el("span", "v9-ws-notes-unread-meta", `${unreadCount} unread · `), el("span", "v9-meta-inline", `${visibleCount} ${visibleCount === 1 ? "note" : "notes"}`)])]),
+      el("div", "v9-ws-notes-toolbar-controls", null, [
+        el("div", { class: "va-tb-group", role: "group", "aria-label": "Filter project notes" }, null, scopeBtns), projSelect,
+        mkSwitch("v9WsNotesUnreadChk", "Unread Only", ns.unreadOnly, (v) => { ns.unreadOnly = v; loadAndRender(ns.hostEl); }),
+        mkSwitch("v9WsNotesHistoryChk", "History", ns.showHistory, (v) => { ns.showHistory = v; loadAndRender(ns.hostEl); }), refreshBtn,
+      ]),
     ]);
   }
 
@@ -423,15 +426,14 @@
     const projChips = collectProjectChips(bundle), scopeInfo = resolveActiveScope(projChips, bundle), activeProjIds = scopeInfo.ids;
     const messages = filterNotesLocally(bundle.messages, { scope: ns.scope, project_id: activeProjIds, unread_only: ns.unreadOnly, include_superseded: ns.showHistory });
     const signals = countSignals(bundle, V9.state && V9.state.wsTree);
-    const gemCount = isScoped ? filterNotesLocally(bundle.messages, { scope: "gemini", project_id: activeProjIds, include_superseded: false }).length : signals.geminiCount;
+    const unreadCount = messages.filter(isUnreadNote).length;
     const rawStatuses = Array.isArray(bundle.project_statuses) ? bundle.project_statuses : [];
     const activeSet = new Set(normalizeProjectIds(activeProjIds));
     const statuses = isScoped ? rawStatuses.filter((s) => s && [s.project_id, s.slug, s.project_name].some((v) => activeSet.has(String(v || "").trim().toLowerCase()))) : rawStatuses;
     clearNode(host);
-    host.appendChild(buildHeaderBar(gemCount, isScoped ? scopeInfo.label : ""));
+    host.appendChild(buildToolbar(bundle, unreadCount, messages.length, projChips, activeProjIds, isScoped, isScoped ? scopeInfo.label : ""));
     if (statuses.length) host.appendChild(buildStatusStrip(statuses));
     if (host.id === "v9WsNotesPanel") host.appendChild(buildHandoffStrip(bundle, activeProjIds));
-    host.appendChild(buildFilterBar(bundle, messages.length, projChips, activeProjIds, isScoped));
     host.appendChild(messages.length ? buildNotesSplit(messages) : renderEmptyState(false, ""));
     V9.Workspace?.updateSignals?.(bundle, signals);
   }

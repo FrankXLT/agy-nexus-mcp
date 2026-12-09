@@ -346,7 +346,7 @@
 
   function syncRow2RightSlot(view, scoped, activeProj, pid, repo) {
     const showPeriod = view === "analytics" || view === "billing", showMetric = view === "analytics";
-    const showCtx = !scoped && (view === "handoffs" || view === "relays" || view === "docs");
+    const showCtx = !scoped && view === "docs";
     getEl("v9Row2Right")?.setAttribute?.("data-view", view);
     getEl("v9PeriodControlGroup")?.classList?.toggle?.("hidden", !showPeriod);
     const metricGrp = getEl("v9MetricGroup");

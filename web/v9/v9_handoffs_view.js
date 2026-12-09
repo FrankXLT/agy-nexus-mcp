@@ -220,28 +220,30 @@
         });
       } else projPill = el("span", "v9-ws-notes-badge", projName);
     }
+    const prio = String(t.priority || "").trim().toUpperCase();
+    const prioBadge = prio ? el("span", { class: "v9-ws-notes-badge", "data-tone": /^(HIGH|P0|P1|URGENT)$/.test(prio) ? "warn" : "muted" }, prio) : null;
     const tsStr = fmtTs(t.updated_ts || t.updated_at || t.created_at || t.ts, t.relative_age || t.age || "");
     const wfBadges = (Array.isArray(t.workflow_ids) ? t.workflow_ids : []).map((wf) => el("span", { class: "v9-ws-notes-badge", "data-tone": "muted" }, wf));
     const titleTxt = String(t.title || hid || "Handoff Ticket").trim();
-    const summaryTxt = String(t.summary || t.notes || t.wave_label || t.task || t.gotchas || "").trim();
+    const summaryTxt = String(t.summary || t.notes || t.wave_label || t.task || t.gotchas || "").trim().replace(/\s+/g, " ");
     const showSummary = !isDuplicatePreview(summaryTxt, titleTxt);
-    const displaySummary = showSummary ? truncateSummary(summaryTxt, 170) : "";
-    const summaryAttrs = displaySummary && displaySummary !== summaryTxt
-      ? { class: "v9-ws-notes-prose v9-handoff-summary", title: summaryTxt }
-      : "v9-ws-notes-prose v9-handoff-summary";
     const sid = String(t.claimed_by_conversation_id || t.conversation_id || t.session_id || "").trim();
-    const copyBtn = el("button", { type: "button", class: "v9-nav-btn v9-btn-primary" }, "Copy Run Prompt");
+    const copyBtn = el("button", { type: "button", class: "v9-card-action-btn" }, "Copy Run Prompt");
     copyBtn.addEventListener("click", () => copyRunPrompt(t));
-    const openBtn = sid ? el("button", { type: "button", class: "v9-nav-btn" }, "Open Docs") : null;
+    const openBtn = sid ? el("button", { type: "button", class: "v9-card-action-btn" }, "Open Docs") : null;
     if (openBtn) openBtn.addEventListener("click", () => openTicketDocs(t, sid));
-    return el("article", { class: "v9-card v9-handoff-card", "data-handoff-id": hid, "data-status": status }, null, [
+    const metaKids = [hid ? el("code", "v9-ws-notes-code-chip", hid) : null, ...wfBadges, tsStr ? el("span", "v9-ws-notes-age", tsStr) : null].filter(Boolean);
+    const mainCol = el("div", "v9-handoff-main", null, [
       el("div", "v9-card-head v9-handoff-card-head", null, [
-        el("div", "v9-ws-notes-badges", null, [el("span", Object.assign({ class: "v9-ws-notes-badge" }, toneAttr), status), hid ? el("code", "v9-ws-notes-code-chip", hid) : null, projPill, ...wfBadges]),
-        tsStr ? el("span", "v9-ws-notes-age", tsStr) : null,
+        el("h3", "v9-card-title v9-handoff-title", titleTxt),
+        el("div", "v9-ws-notes-badges", null, [el("span", Object.assign({ class: "v9-ws-notes-badge" }, toneAttr), status), prioBadge, projPill]),
       ]),
-      el("h3", "v9-card-title v9-handoff-title", titleTxt),
-      showSummary ? el("p", summaryAttrs, displaySummary) : null,
-      el("div", "v9-ws-notes-actions v9-handoff-actions", null, [copyBtn, openBtn]),
+      showSummary ? el("p", { class: "v9-ws-notes-prose v9-handoff-summary", title: summaryTxt }, summaryTxt) : null,
+      metaKids.length ? el("div", "v9-handoff-meta", null, metaKids) : null,
+    ]);
+    const actionsCol = el("div", "v9-ws-notes-actions v9-handoff-actions", null, [copyBtn, openBtn]);
+    return el("article", { class: "v9-card v9-handoff-card", "data-handoff-id": hid, "data-status": status }, null, [
+      el("div", "v9-handoff-top", null, [mainCol, actionsCol]),
     ]);
   }
 

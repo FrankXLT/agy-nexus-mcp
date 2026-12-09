@@ -201,11 +201,11 @@
   "wave2": {
     "controls": {
       "row2_min_block_size_px": 42,
-      "tb_group_range_px": [30, 32],
-      "tb_btn_range_px": [26, 28],
-      "forbidden_row2_group_sizes_px": [36, 28],
-      "forbidden_row2_mobile_btn_sizes_px": [22, 24],
-      "subbar_range_px": [30, 32],
+      "tb_group_range_px": [28, 28],
+      "tb_btn_range_px": [24, 24],
+      "forbidden_row2_group_sizes_px": [36, 32],
+      "forbidden_row2_mobile_btn_sizes_px": [22, 26, 30],
+      "subbar_range_px": [28, 32],
       "forbidden_mobile_pill_px": 44,
       "collapsed_mobile_views": ["handoffs", "relays"],
       "mobile_collapse_max_width_px": 679,
@@ -221,12 +221,13 @@
       "forbidden_word": "operator",
       "allowed_internal_id": "nexus-operator",
       "drawer_tabs_min_pad_end_rem": 1.25,
+      "drawer_tab_range_px": [30, 34],
       "close_btn_px": 28,
-      "lock_btn_range_px": [32, 34],
-      "settings_subtab_px": 32,
-      "compact_control_range_px": [30, 32],
+      "lock_btn_range_px": [28, 28],
+      "settings_subtab_px": 28,
+      "compact_control_range_px": [24, 28],
       "switch_size_px": [32, 18],
-      "palette_dot_px": 10,
+      "palette_dot_px": 8,
       "forbidden_about_latest": ["vunknown", "unknown"],
       "health_headers": ["Module", "Lines", "Sym", "Status"],
       "health_stripped_prefix": "src/agy_nexus/",
@@ -238,6 +239,8 @@
       "heatmap_rails_selector": ".v9-heat-rails",
       "heatmap_left_rail_selector": ".v9-heat-dow-left",
       "heatmap_right_rail_selector": ".v9-heat-dow-right",
+      "heatmap_months_selector": ".v9-heat-months",
+      "forbidden_adj_redirected_and_diverged": true,
       "subtools_min_col1_px": 170,
       "errors_forbidden_chevron": "\u25b8",
       "cadence_forbidden_substrings": ["Min / Avg / Max", "Last 24h"],
@@ -246,7 +249,8 @@
       "sessions_share_max_narrow_px": 159
     },
     "billing_and_projects": {
-      "tablet_caliper_max_px": 190,
+      "tablet_caliper_max_px": 150,
+      "daily_model_mobile_col1_max_px": 150,
       "billing_sessions_compact_hdr": "MKT VALUE",
       "billing_sessions_full_hdr": "Market Value $",
       "mobile_billing_table_min_px": 500,
@@ -258,7 +262,10 @@
     "handoffs_relays_docs_auth": {
       "handoffs_empty_race_forbidden": "No handoffs recorded",
       "notes_split_min_width_px": 860,
-      "scroll_list_min_bottom_pad_rem": 1.0
+      "scroll_list_min_bottom_pad_rem": 1.0,
+      "relays_proj_select_id": "v9WsNotesProjSelect",
+      "relays_forbidden_pill_class": "v9-ws-notes-gemini-pill",
+      "status_board_min_margin_rem": 0.625
     }
   }
 }

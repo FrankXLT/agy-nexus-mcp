@@ -6,16 +6,11 @@
   const DOW_SUN_FIRST = ["Sun", "Mon", "Tue", "Wed", "Thu", "Fri", "Sat"];
   const IDLE_INSPECT_TEXT = "Hover or tap any day to inspect activity counts";
 
-  const parseIsoUtc = (iso) => {
-    const m = /^(\d{4})-(\d{2})-(\d{2})/.exec(String(iso || ""));
-    return m ? new Date(Date.UTC(Number(m[1]), Number(m[2]) - 1, Number(m[3]))) : null;
-  };
+  const parseIsoUtc = (iso) => { const m = /^(\d{4})-(\d{2})-(\d{2})/.exec(String(iso || "")); return m ? new Date(Date.UTC(Number(m[1]), Number(m[2]) - 1, Number(m[3]))) : null; };
   const shiftIsoDays = (iso, delta) => { const d = parseIsoUtc(iso); if (!d) return ""; d.setUTCDate(d.getUTCDate() + delta); return d.toISOString().slice(0, 10); };
   const alignWeekIso = (iso, toSun) => {
-    const d = parseIsoUtc(iso);
-    if (!d) return "";
-    d.setUTCDate(d.getUTCDate() + (toSun ? (7 - d.getUTCDay()) % 7 : -((d.getUTCDay() + 6) % 7)));
-    return d.toISOString().slice(0, 10);
+    const d = parseIsoUtc(iso); if (!d) return "";
+    d.setUTCDate(d.getUTCDate() + (toSun ? (7 - d.getUTCDay()) % 7 : -((d.getUTCDay() + 6) % 7))); return d.toISOString().slice(0, 10);
   };
 
   function resolveHeatMode(b) {
@@ -193,16 +188,11 @@
 
   function getMetricValue(cell, metric) {
     if (!cell) return 0;
-    if (metric === "cost") return Number(cell.cost_usd || 0);
-    if (metric === "tokens") return Number(cell.tokens || 0);
-    return Number(cell.steps || 0);
+    return metric === "cost" ? Number(cell.cost_usd || 0) : (metric === "tokens" ? Number(cell.tokens || 0) : Number(cell.steps || 0));
   }
 
   function computeQuartiles(vals) {
-    const nz = (Array.isArray(vals) ? vals : [])
-      .map((v) => Number(v || 0))
-      .filter((v) => Number.isFinite(v) && v > 0)
-      .sort((a, b) => a - b);
+    const nz = (Array.isArray(vals) ? vals : []).map((v) => Number(v || 0)).filter((v) => Number.isFinite(v) && v > 0).sort((a, b) => a - b);
     if (!nz.length) return [0, 0, 0];
     const pick = (p) => nz[Math.max(0, Math.floor(nz.length * p) - 1)];
     return [pick(0.25), pick(0.5), pick(0.75)];
@@ -212,11 +202,7 @@
     const val = getMetricValue(cell, metric);
     if (val <= 0) return 0;
     const q = Array.isArray(quartiles) && quartiles.length === 3 ? quartiles : [0, 0, 0];
-    if (q[2] <= 0) return 1;
-    if (val <= q[0]) return 1;
-    if (val <= q[1]) return 2;
-    if (val <= q[2]) return 3;
-    return 4;
+    return q[2] <= 0 || val <= q[0] ? 1 : (val <= q[1] ? 2 : (val <= q[2] ? 3 : 4));
   }
 
   const fmtHeatNum = (n) => (typeof V9.fmtNum === "function" ? V9.fmtNum(n) : String(Math.round(Number(n || 0))));
@@ -303,13 +289,8 @@
 
   function updateInspectReadout(inspectEl, cellEl, isPreview) {
     if (!inspectEl) return;
-    if (!cellEl) {
-      inspectEl.textContent = IDLE_INSPECT_TEXT;
-      return;
-    }
-    const lvl = cellEl.getAttribute("data-level") || "0";
-    const isOut = cellEl.getAttribute("data-out") === "1";
-    const txt = cellEl.getAttribute("data-readout") || "";
+    if (!cellEl) { inspectEl.textContent = IDLE_INSPECT_TEXT; return; }
+    const lvl = cellEl.getAttribute("data-level") || "0", isOut = cellEl.getAttribute("data-out") === "1", txt = cellEl.getAttribute("data-readout") || "";
     const swCls = ["v9-heat-inspect-swatch", isOut ? "is-out" : "", isPreview ? "is-preview" : ""].filter(Boolean).join(" ");
     inspectEl.innerHTML = `<span class="${swCls}" data-level="${V9.escHtml(lvl)}" aria-hidden="true"></span><span class="v9-heat-inspect-txt">${V9.escHtml(txt)}</span>`;
   }
@@ -364,16 +345,10 @@
       }
     };
     gridEl.querySelectorAll("button.v9-heat-cell").forEach((cell) => {
-      cell.addEventListener("mouseenter", () => {
-        const dt = cell.getAttribute("data-date") || "";
-        updateInspectReadout(inspectEl, cell, dt !== V9.state.heatSelectedDate);
-      });
+      cell.addEventListener("mouseenter", () => updateInspectReadout(inspectEl, cell, (cell.getAttribute("data-date") || "") !== V9.state.heatSelectedDate));
       cell.addEventListener("click", () => pinCell(cell, false));
     });
-    gridEl.addEventListener("mouseleave", () => {
-      const pinned = gridEl.querySelector("button.v9-heat-cell.is-selected");
-      updateInspectReadout(inspectEl, pinned, false);
-    });
+    gridEl.addEventListener("mouseleave", () => updateInspectReadout(inspectEl, gridEl.querySelector("button.v9-heat-cell.is-selected"), false));
     gridEl.addEventListener("keydown", (ev) => {
       if (ev.altKey || ev.ctrlKey || ev.metaKey || ev.shiftKey) return;
       const target = ev.target && ev.target.closest ? ev.target.closest("button.v9-heat-cell") : null;
@@ -420,15 +395,36 @@
 
   function reset() { clearTimeout(heatResizeTimer); heatResizeTimer = null; lastHeatBundle = null; lastHeatWidth = 0; }
 
+  function syncMonthClip(host) {
+    const scroll = !host ? null : ((typeof host.querySelector === "function" && host.querySelector(".v9-heat-scroll")) || (host.classList?.contains?.("v9-heat-scroll") ? host : null));
+    if (!scroll || !scroll.clientWidth) return;
+    const sl = Number(scroll.scrollLeft || 0), vr = sl + Number(scroll.clientWidth || 0);
+    const qRoot = typeof scroll.querySelectorAll === "function" ? scroll : host;
+    const labels = qRoot && typeof qRoot.querySelectorAll === "function" ? qRoot.querySelectorAll(".v9-heat-month-lbl") : [];
+    for (const lbl of labels || []) {
+      const rawX = (lbl.dataset && lbl.dataset.x !== undefined && lbl.dataset.x !== "") ? lbl.dataset.x : lbl.getAttribute?.("data-x");
+      const x = Number(rawX ?? 0) || 0, w = Number(lbl.offsetWidth || 0);
+      const clipped = x < sl || (w > 0 && x + w > vr);
+      lbl.hidden = clipped;
+      if (lbl.style) lbl.style.visibility = clipped ? "hidden" : "";
+    }
+  }
+
   function snapScrollRight(host) {
     const scrollEl = host && typeof host.querySelector === "function" ? host.querySelector(".v9-heat-scroll") : null;
     if (!scrollEl) return;
+    if (typeof scrollEl.addEventListener === "function" && !scrollEl.dataset?.monthClipBound) {
+      if (scrollEl.dataset) scrollEl.dataset.monthClipBound = "1";
+      scrollEl.addEventListener("scroll", () => syncMonthClip(host), { passive: true });
+    }
     const apply = () => {
       const sw = Number(scrollEl.scrollWidth || 0), cw = Number(scrollEl.clientWidth || 0);
       if (sw > 0 && (!cw || sw > cw)) scrollEl.scrollLeft = Math.max(0, sw - cw);
+      syncMonthClip(host);
     };
     apply();
     if (typeof window.requestAnimationFrame === "function") window.requestAnimationFrame(apply);
+    else if (typeof requestAnimationFrame === "function") requestAnimationFrame(apply);
   }
 
   function renderHeatmap(b) {
@@ -462,7 +458,7 @@
 
     const winTag = resolveWindowTag(b && b.period), periodKey = resolvePeriodKey(b, raw);
     const { selectedDate, tabAnchorDate } = resolveSelectedAndTabAnchor(cols, periodKey);
-    const monthCellsHtml = monthLabels.map((lbl, idx) => (lbl && idx * pitch <= Math.max(0, gridW - 20) ? `<span class="v9-heat-month-lbl" style="inset-inline-start:${idx * pitch}px">${V9.escHtml(lbl)}</span>` : "")).join("");
+    const monthCellsHtml = monthLabels.map((lbl, idx) => (lbl && idx * pitch <= Math.max(0, gridW - 20) ? `<span class="v9-heat-month-lbl" data-x="${idx * pitch}" style="inset-inline-start:${idx * pitch}px">${V9.escHtml(lbl)}</span>` : "")).join("");
     const gridHtml = buildGridRowsHtml(cols, { metric, quartiles, winTag, selectedDate, tabAnchorDate, isCalendarYear, yearEndIso });
     const dividerPath = buildMonthDividerPath(cols, cellPx, gapPx, { includeFuture: isCalendarYear, yearEndIso }), svgPath = dividerPath ? `<path class="v9-heat-divider-path" d="${dividerPath}"></path>` : "";
     const keysHtml = [0, 1, 2, 3, 4].map((lv) => `<span class="v9-heat-key" style="background:var(--v9-heat-${lv})"></span>`).join("");
@@ -485,6 +481,6 @@
   V9.Heatmap = {
     renderHeatmap, buildWeeksMatrix, buildMonthLabels, resolveGridGeometry, buildMonthDividerPath,
     computeQuartiles, computeMetricLevel, formatCalendarDate, resolveWindowTag, findSpatialCandidate,
-    normalizeHeatmapSeries, resolveHeatMode, reset,
+    normalizeHeatmapSeries, resolveHeatMode, syncMonthClip, reset,
   };
 })();

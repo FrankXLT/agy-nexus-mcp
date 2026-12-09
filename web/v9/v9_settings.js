@@ -94,22 +94,39 @@
     return mount;
   }
 
-  function buildSegGroup(title, attr, opts, ariaLabel) {
-    const wrap = makeEl("div", { class: "v9-locale-group" }), seg = makeEl("div", { class: "v9-app-seg", role: "group", "aria-label": ariaLabel });
+  function makeSettingRow(titleText, hintText, ctrlNode, opts) {
+    const row = makeEl("div", { class: "v9-setting-row" }), meta = makeEl("div", { class: "v9-setting-meta" });
+    const titleAttrs = { class: "v9-settings-row-title" };
+    if (opts && opts.forId) titleAttrs.for = opts.forId;
+    meta.append(makeEl(opts && opts.forId ? "label" : "span", titleAttrs, titleText));
+    if (hintText || (opts && opts.hintId)) {
+      const hintAttrs = { class: "v9-settings-hint" };
+      if (opts && opts.hintId) hintAttrs.id = opts.hintId;
+      meta.append(makeEl("span", hintAttrs, hintText || ""));
+    }
+    const ctrl = makeEl("div", { class: "v9-setting-ctrl" });
+    ctrl.append(ctrlNode); row.append(meta, ctrl); return row;
+  }
+
+  function buildSegGroup(id, attr, opts, ariaLabel) {
+    const seg = makeEl("div", { id, class: "v9-app-seg", role: "group", "aria-label": ariaLabel });
     opts.forEach(([val, lbl]) => seg.appendChild(makeEl("button", { type: "button", class: "v9-app-btn", [attr]: val, "aria-pressed": "false" }, lbl)));
-    wrap.append(makeEl("span", { class: "v9-locale-sublabel" }, title), seg); return wrap;
+    return seg;
   }
 
   function ensureDisplayLocaleSection() {
     const mount = ensureMount("v9SettingsDisplayLocaleMount", "v9SettingsPanelAppearance", "Display and locale");
     if (!mount || getEl("v9SettingsDateFmtSelect")) return mount;
     mount.textContent = "";
-    const dateRow = makeEl("label", { class: "v9-lease-defaults-row v9-select-row", for: "v9SettingsDateFmtSelect" }), dateMeta = makeEl("span", { class: "v9-toggle-meta" });
-    dateMeta.append(makeEl("span", { class: "v9-toggle-title" }, "Date Format"), makeEl("span", { class: "v9-toggle-sub" }, "Charts, tables, and workspace timestamps"));
     const sel = makeEl("select", { id: "v9SettingsDateFmtSelect", class: "v9-select", name: "dateFormat" });
     DATE_OPTS.forEach(([val, lbl]) => { const o = makeEl("option", { value: val }, lbl); o.value = val; sel.appendChild(o); });
-    dateRow.append(dateMeta, sel);
-    mount.append(makeEl("h3", { class: "v9-settings-label" }, "Display & Locale"), buildSegGroup("Clock Format", "data-v9-clock-fmt", CLOCK_OPTS, "Clock format"), dateRow, buildSegGroup("USD Number Style", "data-v9-usd-style", USD_STYLE_OPTS, "USD number style"), makeEl("p", { class: "v9-settings-hint" }, "Display-only formatting in USD ($); zero currency conversion."));
+    mount.append(
+      makeEl("h3", { class: "v9-settings-label" }, "Display & Locale"),
+      makeSettingRow("Clock Format", "Card & axis timestamps", buildSegGroup("v9SettingsClockSeg", "data-v9-clock-fmt", CLOCK_OPTS, "Clock format")),
+      makeSettingRow("Date Format", "Locale date order", sel, { forId: "v9SettingsDateFmtSelect" }),
+      makeSettingRow("USD Number Style", "Compact USD display", buildSegGroup("v9SettingsUsdFormatSeg", "data-v9-usd-style", USD_STYLE_OPTS, "USD number style")),
+      makeEl("p", { class: "v9-settings-hint" }, "Display-only formatting in USD ($); zero currency conversion.")
+    );
     return mount;
   }
 
@@ -117,17 +134,20 @@
     const mount = ensureMount("v9SettingsBillingOverridesMount", "v9SettingsPanelBudget", "Monthly plan and credits override in USD", "v9SettingsBudgetForm");
     if (!mount || getEl("v9SettingsCreditsUsdInput")) return mount;
     mount.textContent = "";
-    const mkField = (id, name, lblText, ph) => {
-      const lbl = makeEl("label", { class: "v9-settings-budget-field", for: id }), wrap = makeEl("span", { class: "v9-usd-wrap" });
+    const mkUsdCtrl = (id, name, ph) => {
+      const field = makeEl("span", { class: "v9-settings-budget-field" }), wrap = makeEl("span", { class: "v9-usd-wrap" });
       const attrs = { id, class: "v9-input", name, type: "number", min: "0", step: "0.01", inputmode: "decimal", "aria-describedby": "v9SettingsBillingHint" };
       if (ph) attrs.placeholder = ph;
       wrap.append(makeEl("span", { class: "v9-usd-prefix", "aria-hidden": "true" }, "$"), makeEl("input", attrs));
-      lbl.append(makeEl("span", null, lblText), wrap); return lbl;
+      field.append(wrap); return field;
     };
-    const grid = makeEl("div", { class: "v9-settings-budget-grid" }), actions = makeEl("div", { class: "v9-settings-budget-actions v9-override-actions" });
-    grid.append(mkField("v9SettingsCreditsUsdInput", "creditsPurchasedUsd", "Credits Purchased This Month (USD)", "0"), mkField("v9SettingsPlanCostUsdInput", "effectivePlanCostUsd", "Effective Monthly Plan Cost (USD)", "Auto (tier fee)"));
-    actions.appendChild(makeEl("button", { type: "button", id: "v9SettingsBillingResetBtn", class: "v9-nav-btn" }, "Reset Overrides"));
-    mount.append(makeEl("h3", { class: "v9-settings-label" }, "Monthly Plan & Credits Override (USD)"), grid, makeEl("p", { id: "v9SettingsBillingHint", class: "v9-settings-hint" }, "USD ($) only. Adds purchased credits and optionally overrides the monthly tier fee."), actions);
+    mount.append(
+      makeEl("h3", { class: "v9-settings-label" }, "Monthly Plan & Credits Override (USD)"),
+      makeSettingRow("Credits Purchased (USD)", "Top-up credits added this month", mkUsdCtrl("v9SettingsCreditsUsdInput", "creditsPurchasedUsd", "0"), { forId: "v9SettingsCreditsUsdInput" }),
+      makeSettingRow("Monthly Plan Cost (USD)", "Optional override for monthly tier fee", mkUsdCtrl("v9SettingsPlanCostUsdInput", "effectivePlanCostUsd", "Auto (tier fee)"), { forId: "v9SettingsPlanCostUsdInput" }),
+      makeSettingRow("Reset Overrides", "Restore automatic tier fee and zero credits", makeEl("button", { type: "button", id: "v9SettingsBillingResetBtn", class: "v9-nav-btn" }, "Reset Overrides")),
+      makeEl("p", { id: "v9SettingsBillingHint", class: "v9-settings-hint" }, "USD ($) only. Adds purchased credits and optionally overrides the monthly tier fee.")
+    );
     return mount;
   }
 

@@ -145,9 +145,6 @@
     border-color: var(--v9-chart-4, #B45309);
     color: var(--text-primary);
   }
-  .v9-adj-pill[data-adj="redirected"] {
-    font-weight: 600;
-  }
   .v9-sub-adj-mobile {
     display: none;
     margin-block-start: 0.18rem;
@@ -156,12 +153,10 @@
     color: var(--text-secondary);
     white-space: normal;
   }
-  .v9-sub-adj-mobile[data-adj="redirected"],
-  .v9-sub-adj-mobile[data-adj="diverged"] {
-    color: var(--text-primary);
-  }
-  .v9-sub-adj-mobile[data-adj="redirected"] {
-    font-weight: 600;
+  .v9-adj-pill.is-plain:is([data-adj="redirected"], [data-adj="diverged"]),
+  .v9-sub-adj-mobile:is([data-adj="redirected"], [data-adj="diverged"]) {
+    color: var(--text-secondary);
+    font-weight: 400;
   }
 
   /* Topbar Notice Popover & Per-Warning Dismissal */

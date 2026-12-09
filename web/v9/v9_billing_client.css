@@ -408,17 +408,23 @@
   }
   @media (min-width: 768px) and (max-width: 1150px) {
     #v9BillingView :is(table.v9-bill-table, table.v9-billing-table, table.v9-billing-projects, .v9-billing-projects table) :is(th.v9-col-share-caliper, th:has(> :is([data-sort-key="pct"], [data-sort-key="share"])), td.v9-col-share-caliper, td.v9-bar-cell),
-    table.v9-billing-table th.v9-col-share-caliper,
-    table.v9-billing-table td.v9-bar-cell,
-    .v9-col-share-caliper {
-      min-inline-size: 130px;
-      width: clamp(130px, 24%, 190px);
-      inline-size: clamp(130px, 24%, 190px);
-      max-inline-size: 190px;
+    table.v9-billing-table th.v9-col-share-caliper, table.v9-billing-table td.v9-bar-cell, .v9-col-share-caliper {
+      min-inline-size: 130px; width: clamp(130px, 24%, 190px); inline-size: clamp(130px, 24%, 190px); max-inline-size: 190px;
     }
-    #v9BillingView :is(td.v9-bar-cell, td.v9-col-share-caliper) .v9-spk-track {
-      min-inline-size: 64px;
+    #v9BillingView :is(td.v9-bar-cell, td.v9-col-share-caliper) .v9-spk-track { min-inline-size: 64px; }
+    #v9BillingView table.v9-bill-table[data-v9-table="daily_cost_models"] :is(th.v9-col-share-caliper, td.v9-bar-cell) {
+      width: clamp(104px, 18%, 144px); inline-size: clamp(104px, 18%, 144px); min-inline-size: 104px; max-inline-size: 144px;
     }
+    #v9BillingView table.v9-bill-table[data-v9-table="daily_cost_models"] td.v9-bar-cell .v9-spk { min-inline-size: 0; }
+    #v9BillingView table.v9-bill-table[data-v9-table="daily_cost_models"] td.v9-bar-cell .v9-spk-track { min-inline-size: 44px; }
+    #v9BillingView table.v9-bill-table[data-v9-table="daily_cost_models"] :is(th, td) { padding: 0.36rem 0.28rem; font-size: 11.5px; }
+    #v9BillingView table.v9-bill-table[data-v9-table="daily_cost_models"] th:has(> .v9-th-sort) { padding: 0; }
+    #v9BillingView table.v9-bill-table[data-v9-table="daily_cost_models"] .v9-th-sort { min-block-size: 36px; padding: 0.28rem 0.24rem; font-size: 10.5px; }
+    #v9BillingView table.v9-bill-table[data-v9-table="daily_cost_models"] :is(th, td):first-child { max-inline-size: 132px; overflow: hidden; text-overflow: ellipsis; }
+    #v9BillingView table.v9-bill-table[data-v9-table="daily_cost_models"] td:first-child .v9-cell-main { display: inline-block; max-inline-size: calc(100% - 14px); overflow: hidden; text-overflow: ellipsis; vertical-align: middle; }
+    #v9BillingView table.v9-bill-table[data-v9-table="daily_cost_models"] td:first-child :is(.v9-tbl-name-wrap, .v9-deprecated-toggle-btn) { max-inline-size: 100%; overflow: hidden; text-overflow: ellipsis; }
+    #v9BillingView table.v9-bill-table[data-v9-table="daily_cost_models"] :is(th, td):last-child { min-inline-size: 0; padding-inline-end: 0.5rem; }
+    #v9BillingView table.v9-bill-table[data-v9-table="daily_cost_models"] th:last-child > .v9-th-sort { padding-inline-end: 0.5rem; }
   }
   @media (max-width: 719px) {
     #v9BillingKpiGrid :is(.va-kpi-gauge-val, .v9-bill-kpi-val) { font-size: clamp(1rem, 1.35vw, 1.28rem); }
@@ -437,19 +443,21 @@
     #v9ProjectCostOverTimeChart { block-size: 220px; min-block-size: 210px; }
     .v9-daily-model-table-wrap { padding-block-start: 0.4rem; }
     .v9-daily-model-table-wrap :is(th, td) { padding: 0.42rem 0.46rem; }
+    #v9BillingView table.v9-bill-table[data-v9-table="daily_cost_models"] th:has(> .v9-th-sort) { padding: 0; }
     #v9BillingView :is(table.v9-bill-table, table.v9-billing-projects, .v9-billing-projects table) :is(th.num, td.num, .v9-bill-retail):last-child,
-    #v9BillingView :is(table.v9-bill-table, table.v9-billing-projects, .v9-billing-projects table) th:last-child > .v9-th-sort {
-      padding-inline-end: 0.85rem;
-    }
+    #v9BillingView :is(table.v9-bill-table, table.v9-billing-projects, .v9-billing-projects table) th:last-child > .v9-th-sort { padding-inline-end: 0.85rem; }
     #v9BillingView :is(table.v9-bill-table, table.v9-billing-projects, .v9-billing-projects table) :is(th.v9-col-share-caliper, th:has(> :is([data-sort-key="pct"], [data-sort-key="share"])), td.v9-col-share-caliper, td.v9-bar-cell) {
       width: 38%; inline-size: 38%; min-inline-size: 180px; max-inline-size: none;
     }
-    #v9BillingView :is(td.v9-bar-cell, td.v9-col-share-caliper) .v9-spk-track {
-      flex: 1 1 auto; min-inline-size: 64px;
-    }
+    #v9BillingView :is(td.v9-bar-cell, td.v9-col-share-caliper) .v9-spk-track { flex: 1 1 auto; min-inline-size: 64px; }
     table.v9-bill-table :is(th, td):first-child,
     table.v9-billing-projects :is(th, td):first-child,
     .v9-billing-projects table :is(th, td):first-child { max-inline-size: 154px; overflow: hidden; }
+    #v9BillingView table.v9-bill-table[data-v9-table="daily_cost_models"] :is(th, td):first-child { width: 140px; inline-size: 140px; min-inline-size: 140px; max-inline-size: 140px; overflow: hidden; text-overflow: ellipsis; }
+    #v9BillingView table.v9-bill-table[data-v9-table="daily_cost_models"] td:first-child .v9-cell-main { display: inline-block; max-inline-size: calc(100% - 14px); overflow: hidden; text-overflow: ellipsis; vertical-align: middle; }
+    #v9BillingView table.v9-bill-table[data-v9-table="daily_cost_models"] td:first-child :is(.v9-tbl-name-wrap, .v9-deprecated-toggle-btn) { max-inline-size: 100%; overflow: hidden; text-overflow: ellipsis; }
+    #v9BillingView table.v9-bill-table[data-v9-table="daily_cost_models"] :is(th.v9-col-share-caliper, td.v9-bar-cell) { width: 212px; inline-size: 212px; min-inline-size: 212px; max-inline-size: 212px; }
+    #v9BillingView table.v9-bill-table[data-v9-table="daily_cost_models"] td.v9-bar-cell .v9-spk-track { min-inline-size: 80px; }
     table.v9-bill-table[data-v9-table="billing_sessions"] { table-layout: fixed; inline-size: 100%; }
     table.v9-bill-table[data-v9-table="billing_sessions"] thead th:is(:nth-child(1), :nth-child(3), :nth-child(4), :nth-child(5)),
     table.v9-bill-table[data-v9-table="billing_sessions"] tbody td:not([colspan]):is(:nth-child(1), :nth-child(3), :nth-child(4), :nth-child(5)) { display: none; }
@@ -466,7 +474,5 @@
     .v9-bill-proj-cell { display: flex; }
     .v9-bill-proj-name { flex: 1 1 auto; min-inline-size: 0; max-inline-size: 96px; }
   }
-  @media (min-width: 640px) {
-    .v9-show-sm { display: none; }
-  }
+  @media (min-width: 640px) { .v9-show-sm { display: none; } }
 }
