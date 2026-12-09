@@ -57,6 +57,7 @@ def test_v422_search_index_coverage_and_privacy_gate(tmp_path: Path, monkeypatch
     assert [ch["id"] for ch in chapters] == [
         "doc-overview", "doc-concepts", "doc-quickstart", "doc-everyday-workflows",
         "doc-studio-tour", "doc-architecture", "doc-deployment", "doc-reference", "doc-changelog",
+        "doc-roadmap",
     ]
     sub_heading_re = re.compile(r'<h([2-4])\s+id="([^"]+)">([\s\S]*?)</h\1>')
     for ch in chapters:
@@ -399,8 +400,8 @@ const doc = { readyState: "complete", documentElement: { dataset: {} }, body: ro
 const ctx = { window: { location: loc, history: hist, matchMedia: () => ({ matches: false, addEventListener: () => {} }), addEventListener: () => {} }, location: loc, history: hist, document: doc, Element, requestAnimationFrame: (fn) => fn(), setTimeout: () => 1, clearTimeout: () => {} };
 ctx.window.document = doc; vm.runInNewContext(fs.readFileSync(process.argv[2], "utf-8"), ctx); vm.runInNewContext(fs.readFileSync(process.argv[3], "utf-8"), ctx);
 const fireClick = (el) => { const ev = { type: "click", target: el, defaultPrevented: false, preventDefault() { this.defaultPrevented = true; } }; for (let n = el; n; n = n.parentNode) n.dispatchEvent?.(ev); (docEv.get("click") || []).forEach((fn) => fn(ev)); };
-const chIds = ["doc-overview","doc-concepts","doc-quickstart","doc-everyday-workflows","doc-studio-tour","doc-architecture","doc-deployment","doc-reference","doc-changelog"];
-assert.strictEqual(tocList.querySelectorAll(".docs-toc-item").length, 9);
+const chIds = ["doc-overview","doc-concepts","doc-quickstart","doc-everyday-workflows","doc-studio-tour","doc-architecture","doc-deployment","doc-reference","doc-changelog","doc-roadmap"];
+assert.strictEqual(tocList.querySelectorAll(".docs-toc-item").length, 10);
 assert.strictEqual(host.children.length, 1); assert.strictEqual(host.firstElementChild.id, "doc-overview");
 assert.strictEqual(tocList.querySelector('[data-subs-for="doc-overview"]').hidden, false);
 for (const cid of chIds.slice(1)) assert.strictEqual(tocList.querySelector(`[data-subs-for="${cid}"]`).hidden, true);
@@ -421,8 +422,10 @@ for (const [grp, cnt] of [["Session & Access",4],["Workspace & Media",4],["Hando
   assert(status.textContent.includes(`Showing ${cnt} of 28 tools`));
 }
 assert(ctx.window.AgyDocsApp.navigateHash("#doc-changelog", false, true));
+assert(curChap.textContent.includes("09 · Changelog"));
+assert(ctx.window.AgyDocsApp.navigateHash("#doc-roadmap", false, true));
 assert.strictEqual(pager.querySelector('[data-dir="next"]').getAttribute("aria-disabled"), "true");
-assert(curChap.textContent.includes("09 · Changelog")); console.log("DOCS_READER_VM_OK");
+assert(curChap.textContent.includes("10 ·")); console.log("DOCS_READER_VM_OK");
 """
 
 

@@ -24,7 +24,7 @@ OAW_URLS = (
 )
 QUIET_THEMES = ("white", "paper", "dark-paper", "dark")
 DOCS_GROUPS_4 = ["Why & First Run", "Workflows", "Architecture", "Reference"]
-CHAPTER_SPECS_9 = (
+CHAPTER_SPECS_10 = (
     ("doc-overview", "docs/OVERVIEW.md"),
     ("doc-concepts", "docs/CONCEPTS.md"),
     ("doc-quickstart", "docs/QUICKSTART.md"),
@@ -34,6 +34,7 @@ CHAPTER_SPECS_9 = (
     ("doc-deployment", "docs/DEPLOYMENT.md"),
     ("doc-reference", "docs/REFERENCE.md"),
     ("doc-changelog", ["CHANGELOG.md", "docs/CHANGELOG_ARCHIVE.md"]),
+    ("doc-roadmap", "docs/ROADMAP.md"),
 )
 EMPTY_STATE_JUMP_IDS = ("doc-overview", "doc-concepts", "doc-quickstart", "doc-everyday-workflows", "doc-architecture", "doc-reference")
 LAYER13_DOCS = ("docs/OVERVIEW.md", "docs/CONCEPTS.md", "docs/QUICKSTART.md", "docs/EVERYDAY_WORKFLOWS.md", "docs/STUDIO_TOUR.md")
@@ -83,7 +84,7 @@ def test_v420_three_route_build_and_relative_links(tmp_path: Path) -> None:
     out_dir = tmp_path / "gh-pages"
     res = bgs.build_showcase(out_dir, refresh=False)
     assert res["ok"] is True and res["privacy_findings"] == 0 and res.get("copy_findings", 0) == 0
-    assert res["chapters"] == 9 and res.get("tool_cards") == 28
+    assert res["chapters"] == 10 and res.get("tool_cards") == 28
     assert bgs.scan_showcase_privacy(out_dir) == []
     assert bgs.check_public_copy_hygiene(out_dir, REPO_ROOT) == []
 
@@ -251,7 +252,7 @@ def test_v420_zero_quota_pacing_terms(tmp_path: Path) -> None:
 
 
 def test_v420_docs_data_anchors_links_and_token_svgs(tmp_path: Path) -> None:
-    """Verify 4-layer 9-chapter docs_data.js, Layer 1-3 cleanliness, 28-tool grid, excluded docs, and token SVGs."""
+    """Verify 4-layer 10-chapter docs_data.js, Layer 1-3 cleanliness, 28-tool grid, excluded docs, and token SVGs."""
     bgs = _load_script_mod("build_github_showcase")
     out_dir = tmp_path / "gh-pages"
     bgs.build_showcase(out_dir, refresh=False)
@@ -273,7 +274,7 @@ def test_v420_docs_data_anchors_links_and_token_svgs(tmp_path: Path) -> None:
     assert "doc-overview" not in payload["aliases"]
 
     chapters = payload["chapters"]
-    assert [(ch["id"], ch["source"]) for ch in chapters] == list(CHAPTER_SPECS_9)
+    assert [(ch["id"], ch["source"]) for ch in chapters] == list(CHAPTER_SPECS_10)
     by_id = {ch["id"]: ch for ch in chapters}
     compiled_sources = {s for ch in chapters for s in (ch["source"] if isinstance(ch["source"], list) else [ch["source"]])}
     for excl in EXCLUDED_PUBLIC_DOCS:
@@ -423,7 +424,7 @@ def test_v420_oaw_switcher_themes_and_empty_state_targets(tmp_path: Path) -> Non
 
 
 def _write_docs_app_vm_probe(probe_path: Path) -> None:
-    """Write a compact Node VM DOM harness exercising web/site/docs_app.js against 9-chapter docs_data.js."""
+    """Write a compact Node VM DOM harness exercising web/site/docs_app.js against 10-chapter docs_data.js."""
     probe_path.write_text(
         """
 const assert = require("assert"), fs = require("fs"), vm = require("vm");
@@ -514,7 +515,7 @@ const fireClick = (el) => { const ev = { type: "click", target: el, defaultPreve
 const tocList = byIdMap.get("docsTocList"), statusEl = byIdMap.get("docsSearchStatus"), host = byIdMap.get("docsArticleHost"), pager = byIdMap.get("docsPager");
 const tocTxt = tocList.children.map((g) => g.textContent).join("|");
 assert(!tocTxt.includes("QUICK JUMPS") && ["Why & First Run", "Workflows", "Architecture", "Reference"].every((g) => tocTxt.includes(g)));
-assert.strictEqual(statusEl.textContent, "9 chapters");
+assert.strictEqual(statusEl.textContent, "10 chapters");
 assert.strictEqual(byIdMap.get("docsSearchClearBtn").hidden, false);
 assert.strictEqual(host.children.length, 1); assert.strictEqual(host.firstElementChild.id, "doc-overview");
 assert(curChap.textContent.includes("01 · Overview"));
@@ -526,13 +527,13 @@ assert.strictEqual(host.firstElementChild.id, "doc-concepts");
 assert.strictEqual(tocList.querySelector('[data-subs-for="doc-overview"]').hidden, true);
 assert.strictEqual(tocList.querySelector('[data-subs-for="doc-concepts"]').hidden, false);
 ctx.window.AgyDocsApp.applyFilter("dual-pool");
-const fSt = ctx.window.AgyDocsApp.getState(); assert(fSt.visible > 0 && fSt.visible < 9);
-assert.strictEqual(statusEl.textContent, `${fSt.visible} of 9 chapters`);
+const fSt = ctx.window.AgyDocsApp.getState(); assert(fSt.visible > 0 && fSt.visible < 10);
+assert.strictEqual(statusEl.textContent, `${fSt.visible} of 10 chapters`);
 assert.strictEqual(tocList.querySelector('[data-subs-for="doc-architecture"]').hidden, false);
 ctx.window.AgyDocsApp.applyFilter("zzzz_unmatched_query_999");
 assert.strictEqual(ctx.window.AgyDocsApp.getState().visible, 0); assert.strictEqual(empty.hidden, false); assert.strictEqual(curChap.textContent, "No matching chapters"); assert.strictEqual(pager.hidden, true);
 fireClick(byIdMap.get("docsResetSearchBtn"));
-assert.strictEqual(ctx.window.AgyDocsApp.getState().visible, 9); assert.strictEqual(statusEl.textContent, "9 chapters"); assert.strictEqual(empty.hidden, true);
+assert.strictEqual(ctx.window.AgyDocsApp.getState().visible, 10); assert.strictEqual(statusEl.textContent, "10 chapters"); assert.strictEqual(empty.hidden, true);
 const clSub = tocList.querySelector('[data-doc-jump="4-9-7-2026-12-05"]'); assert(clSub); fireClick(clSub);
 assert.strictEqual(ctx.window.AgyDocsApp.getState().activeId, "doc-changelog"); assert.strictEqual(ctx.window.AgyDocsApp.getState().activeSubId, "4-9-7-2026-12-05");
 assert.strictEqual(secCrumb.hidden, false); assert.strictEqual(curSec.getAttribute("aria-current"), "location"); assert(curChap.textContent.includes("Changelog"));
@@ -572,7 +573,7 @@ def test_v420_docs_quiet_ui_960px_layout_inline_search_and_cache_bust(tmp_path: 
         assert 'id="docsMobileSubbar"' in html_txt and 'id="docsCurrentChapterTitle"' in html_txt
         assert 'id="docsSectionCrumb"' in html_txt and 'id="docsCurrentSectionTitle"' in html_txt
         assert 'id="docsTocToggle"' in html_txt and 'aria-controls="docsTocDialog"' in html_txt
-        assert 'id="docsSearchStatus"' in html_txt and "9 chapters" in html_txt and 'id="docsPager"' in html_txt
+        assert 'id="docsSearchStatus"' in html_txt and "10 chapters" in html_txt and 'id="docsPager"' in html_txt
         assert '<dialog id="docsTocDialog" class="docs-toc-dialog" aria-labelledby="docsTocDialogTitle" closedby="any"' in html_txt
         dialog_open = html_txt.split('<dialog id="docsTocDialog"', 1)[1].split(">", 1)[0]
         assert 'role="dialog"' not in dialog_open and "aria-modal" not in dialog_open

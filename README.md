@@ -99,6 +99,7 @@ Start with Layer 1 to get running in minutes, or jump directly to workflows, arc
 | **Layer 4 · Reference** | [07 · Deployment & Reverse Proxy](docs/DEPLOYMENT.md) | Docker Compose, `:8098` Host Companion, reverse proxy headers, and verification. |
 | **Layer 4 · Reference** | [08 · Tools, Roles & Price Book](docs/REFERENCE.md) | Full `28`-tool inventory, environment variables, ports, and `13` synced helper roles. |
 | **Layer 4 · Reference** | [09 · Changelog](CHANGELOG.md) | Release milestones and upgrade notes through `v5.2.1`. |
+| **Layer 4 · Reference** | [10 · Roadmap (v5.3 & v5.4)](docs/ROADMAP.md) | Planned Release 5.3 GitHub identity / visual redaction and Release 5.4 Workspace Git tree integration. |
 
 ---
 

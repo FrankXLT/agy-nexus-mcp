@@ -36,7 +36,7 @@
     })();
   </script>
   <!-- AGY_BUNDLE_CSS -->
-  <link rel="stylesheet" href="/web/v9/dist/v9_studio_css.bd726c6b.min.css?v=5.2.1" />
+  <link rel="stylesheet" href="/web/v9/dist/v9_studio_css.cc05eb60.min.css?v=5.2.1" />
   <!-- /AGY_BUNDLE_CSS -->
 </head>
 <body>
@@ -86,7 +86,7 @@
             <div id="v9NoticeEmpty" class="v9-notice-empty hidden"><p class="v9-notice-empty-txt">No unread alerts</p><button type="button" id="v9NoticeSettingsBtn" class="v9-nav-btn">Notification Settings</button></div>
           </div>
         </div>
-        <button type="button" id="v9ProfileBtn" class="va-tb-btn v9-profile-btn" aria-haspopup="dialog" aria-controls="v9ProfileDrawer" aria-expanded="false" aria-label="Profile, Settings &amp; Workspace" title="Profile, Settings &amp; Workspace"><svg class="v9-ico v9-profile-avatar" width="16" height="16" viewBox="0 0 20 20" fill="none" aria-hidden="true"><circle cx="10" cy="10" r="8.2" stroke="currentColor" stroke-width="1.5"/><circle cx="10" cy="7.6" r="2.6" stroke="currentColor" stroke-width="1.5"/><path d="M5.4 15.6c1.2-2.1 2.9-3.1 4.6-3.1s3.4 1 4.6 3.1" stroke="currentColor" stroke-width="1.5" stroke-linecap="round"/></svg><span id="v9UpdateDot" class="v9-update-dot hidden" aria-hidden="true"></span></button>
+        <button type="button" id="v9ProfileBtn" class="va-tb-btn v9-profile-btn" aria-haspopup="dialog" aria-controls="v9ProfileDrawer" aria-expanded="false" aria-label="Profile, Settings &amp; Workspace" title="Profile, Settings &amp; Workspace"><svg class="v9-ico v9-profile-avatar" width="16" height="16" viewBox="0 0 20 20" fill="none" aria-hidden="true"><circle cx="10" cy="10" r="8.2" stroke="currentColor" stroke-width="1.5"/><circle cx="10" cy="7.6" r="2.6" stroke="currentColor" stroke-width="1.5"/><path d="M5.4 15.6c1.2-2.1 2.9-3.1 4.6-3.1s3.4 1 4.6 3.1" stroke="currentColor" stroke-width="1.5" stroke-linecap="round"/></svg><img id="v9ProfileAvatarImg" class="v9-profile-avatar-img hidden" alt="" width="20" height="20" /><span id="v9ProfileHandle" class="v9-profile-handle hidden"></span><span id="v9UpdateDot" class="v9-update-dot hidden" aria-hidden="true"></span></button>
       </div>
     </div>
   </header>
@@ -376,8 +376,12 @@
 
   <dialog id="v9ProfileDrawer" class="v9-profile-drawer" closedby="any" aria-labelledby="v9ProfileDrawerTitle">
     <header class="v9-profile-header">
-      <div class="v9-profile-ident"><svg class="v9-profile-avatar-lg" width="28" height="28" viewBox="0 0 20 20" fill="none" aria-hidden="true"><circle cx="10" cy="10" r="8.2" stroke="currentColor" stroke-width="1.4"/><circle cx="10" cy="7.6" r="2.6" stroke="currentColor" stroke-width="1.4"/><path d="M5.4 15.6c1.2-2.1 2.9-3.1 4.6-3.1s3.4 1 4.6 3.1" stroke="currentColor" stroke-width="1.4" stroke-linecap="round"/></svg><div class="v9-profile-meta"><h2 id="v9ProfileDrawerTitle" class="v9-profile-title">User Profile</h2><span id="v9ProfileAuthStatus" class="v9-auth-slot" data-auth-slot="github-ready">GitHub Sign-In Ready</span><span id="v9ProfileReadinessPill" class="va-pill v9-profile-readiness" data-variant="status" data-state="nominal">Local</span></div></div>
-      <button type="button" id="v9ProfileDrawerCloseBtn" class="v9-nav-btn" aria-label="Close workspace drawer"><svg width="12" height="12" viewBox="0 0 16 16" fill="none" aria-hidden="true"><path d="M4 4L12 12M12 4L4 12" stroke="currentColor" stroke-width="1.7" stroke-linecap="round"/></svg><span>Close</span></button>
+      <div class="v9-profile-ident"><svg class="v9-profile-avatar-lg" width="28" height="28" viewBox="0 0 20 20" fill="none" aria-hidden="true"><circle cx="10" cy="10" r="8.2" stroke="currentColor" stroke-width="1.4"/><circle cx="10" cy="7.6" r="2.6" stroke="currentColor" stroke-width="1.4"/><path d="M5.4 15.6c1.2-2.1 2.9-3.1 4.6-3.1s3.4 1 4.6 3.1" stroke="currentColor" stroke-width="1.4" stroke-linecap="round"/></svg><img id="v9DrawerAvatarImg" class="v9-drawer-avatar-img hidden" alt="" width="28" height="28" /><div class="v9-profile-meta"><h2 id="v9ProfileDrawerTitle" class="v9-profile-title">User Profile</h2><span id="v9ProfileAuthStatus" class="v9-auth-slot" data-auth-slot="github-ready">GitHub Sign-In Ready</span><span id="v9ProfileReadinessPill" class="va-pill v9-profile-readiness" data-variant="status" data-state="nominal">Local</span></div></div>
+      <div class="v9-profile-header-actions">
+        <button type="button" id="v9GhHeaderSignInBtn" class="v9-gh-signin-pill"><svg width="15" height="15" viewBox="0 0 16 16" fill="currentColor" aria-hidden="true"><path d="M8 1a7 7 0 0 0-2.21 13.64c.35.06.48-.15.48-.34v-1.2c-1.95.42-2.36-.94-2.36-.94-.32-.81-.78-1.03-.78-1.03-.64-.43.05-.42.05-.42.7.05 1.07.72 1.07.72.63 1.07 1.64.76 2.04.58.06-.45.24-.76.44-.93-1.56-.18-3.2-.78-3.2-3.47 0-.77.27-1.4.72-1.89-.07-.18-.31-.9.07-1.86 0 0 .59-.19 1.93.72a6.7 6.7 0 0 1 3.52 0c1.34-.91 1.93-.72 1.93-.72.38.96.14 1.68.07 1.86.45.49.72 1.12.72 1.89 0 2.7-1.64 3.29-3.2 3.46.25.22.48.64.48 1.3v1.92c0 .19.13.41.48.34A7 7 0 0 0 8 1z" /></svg><span>Sign in with GitHub</span></button>
+        <button type="button" id="v9GhHeaderDisconnectBtn" class="v9-card-action-btn hidden"><span>Disconnect</span></button>
+        <button type="button" id="v9ProfileDrawerCloseBtn" class="v9-nav-btn" aria-label="Close workspace drawer"><svg width="12" height="12" viewBox="0 0 16 16" fill="none" aria-hidden="true"><path d="M4 4L12 12M12 4L4 12" stroke="currentColor" stroke-width="1.7" stroke-linecap="round"/></svg><span>Close</span></button>
+      </div>
     </header>
     <div id="v9DrawerNavTabs" class="v9-drawer-tabs" role="tablist" aria-label="Workspace drawer sections">
       <button type="button" id="v9DrawerTabProfile" class="v9-drawer-tab" role="tab" data-drawer-tab="profile" aria-controls="v9DrawerPanelProfile" aria-selected="true" tabindex="0">Profile</button>
@@ -388,7 +392,7 @@
     </div>
     <div class="v9-drawer-body">
       <section id="v9DrawerPanelProfile" class="v9-drawer-panel" role="tabpanel" aria-labelledby="v9DrawerTabProfile" data-drawer-panel="profile" tabindex="0">
-        <div class="v9-settings-section"><h3 class="v9-settings-label">User Account &amp; Sign-In</h3><p class="v9-settings-hint">Local workstation user profile. Passkey session leases and GitHub sign-in readiness sync across Cockpit views.</p><div class="v9-profile-slot-card" data-auth-slot="github-ready">GitHub Sign-In: Local User Mode</div></div>
+        <div class="v9-settings-section"><h3 class="v9-settings-label">User Account &amp; Sign-In</h3><p class="v9-settings-hint">Local workstation user profile. Passkey session leases and GitHub sign-in readiness sync across Cockpit views.</p><div class="v9-profile-slot-card" data-auth-slot="github-ready">GitHub Sign-In: Local User Mode</div><div id="v9GhProfileCard" class="v9-gh-profile-card"></div></div>
       </section>
       <section id="v9DrawerPanelSettings" class="v9-drawer-panel" role="tabpanel" aria-labelledby="v9DrawerTabSettings" data-drawer-panel="settings" tabindex="0" hidden>
         <div id="v9SettingsTablist" class="v9-settings-tabs" role="tablist" aria-label="Settings sections">
@@ -448,6 +452,7 @@
     </div>
     <footer class="v9-profile-footer"><button type="button" id="v9LockBtn" class="v9-nav-btn v9-drawer-lock-btn hidden" aria-label="Lock Studio" title="Lock Studio"><svg class="v9-ico" width="14" height="14" aria-hidden="true"><use href="#fa-lock" /></svg><span>Lock Studio</span></button></footer>
   </dialog>
+  <dialog id="v9IssueMarkupDialog" class="v9-dialog v9-markup-dialog" closedby="any" aria-labelledby="v9MarkupDialogTitle"></dialog>
 
   <div id="v9SortStatus" class="v9-sr-only" role="status" aria-live="polite"></div>
   <div id="v9Toast" class="v9-toast hidden" role="status" aria-live="polite"></div>
@@ -456,7 +461,7 @@
   <script src="/web/v9/dist/v9_vendor.6e33bb74.min.js?v=5.2.1" defer></script>
   <script src="/web/demo_snapshot.js?v=5.2.1" defer></script>
   <script src="/web/v9/dist/v9_gallery_tools.cc494492.min.js?v=5.2.1" defer></script>
-  <script src="/web/v9/dist/v9_studio_js.411eae6f.min.js?v=5.2.1" defer></script>
+  <script src="/web/v9/dist/v9_studio_js.2356210a.min.js?v=5.2.1" defer></script>
   <!-- /AGY_BUNDLE_DEFER -->
 </body>
 </html>

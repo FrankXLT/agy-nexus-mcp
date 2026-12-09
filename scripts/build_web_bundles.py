@@ -22,7 +22,7 @@ BUNDLE_SPECS: tuple[tuple[str, str, tuple[str, ...]], ...] = (
     ("v9_gallery_tools", "js", ("web/gallery_select.js", "web/sheet_builder.js")),
     ("v9_studio_css", "css", (
         "web/v9/v9_layers.css", "web/v9/vendor/quiet-ui-tokens.css", "web/v9/vendor/quiet-evidence-bundle.css",
-        "web/v9/v9_palettes.css", "web/v9/v9_shell.css", "web/v9/v9_cockpit.css", "web/v9/v9_profile_drawer.css", "web/v9/v9_rail.css", "web/v9/v9_analytics.css",
+        "web/v9/v9_palettes.css", "web/v9/v9_shell.css", "web/v9/v9_cockpit.css", "web/v9/v9_profile_drawer.css", "web/v9/v9_profile_drawer_ext.css", "web/v9/v9_rail.css", "web/v9/v9_analytics.css",
         "web/v9/v9_quota_cards.css", "web/v9/v9_billing_client.css", "web/v9/v9_efficiency_card.css", "web/v9/v9_live_quota.css", "web/v9/v9_workspace.css",
         "web/v9/v9_tables_and_rail.css", "web/v9/v9_tables_singleline.css", "web/v9/v9_errors_drawer.css",
         "web/v9/v9_catalog_banner.css", "web/v9/v9_settings.css", "web/v9/v9_passkeys.css",
@@ -38,6 +38,7 @@ BUNDLE_SPECS: tuple[tuple[str, str, tuple[str, ...]], ...] = (
         "web/v9/v9_billing_pool_chart.js", "web/v9/v9_billing_project_chart.js", "web/v9/v9_billing_client.js", "web/v9/v9_pacer_math.js",
         "web/v9/v9_burndown.js", "web/v9/v9_quota_caret.js", "web/v9/v9_charts.js",
         "web/v9/v9_heatmap.js", "web/v9/v9_quota_cards.js", "web/v9/v9_launch_modal.js", "web/v9/v9_budget_limits.js",
+        "web/v9/v9_issue_markup.js", "web/v9/v9_github_auth.js", "web/v9/v9_issue_tracker.js",
         "web/v9/v9_profile_drawer.js", "web/v9/v9_settings.js", "web/v9/v9_about_modal.js", "web/v9/v9_errors_drawer.js",
         "web/v9/v9_errors_card.js", "web/v9/v9_live_quota.js", "web/v9/v9_efficiency_card.js",
         "web/v9/v9_project_view.js", "web/v9/v9_workload_tables.js", "web/v9/v9_analytics.js",

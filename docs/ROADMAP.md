@@ -1,0 +1,123 @@
+# AGY-Nexus MCP — Product Roadmap (`v5.3` & `v5.4`)
+
+This roadmap outlines the next two planned milestones for **AGY-Nexus MCP & Overwatch Studio**, extending the current `v5.2.1` release with GitHub-native identity, privacy-first visual issue reporting, live community updates, and integrated Git workspace inspection.
+
+| Release | Milestone Title | Primary Focus | Status |
+| :--- | :--- | :--- | :--- |
+| **Release 5.3** | **OAW GitHub Identity, Visual Issue Tagging & Live Community Pulse** | Top-bar GitHub identity pill, redacted screen capture markup, version-scoped issue tracker, and live Newsfeed pulse | Planned |
+| **Release 5.4** | **Live Git Tree Integration Inside Overwatch Workspaces** | Native branch/worktree browsing, commit lineage, staged vs. modified/untracked trees, and inline diffs | Planned |
+
+---
+
+## Release 5.3 — OAW GitHub Identity, Visual Issue Tagging & Live Community Pulse
+
+Release 5.3 brings an Open Agentic Workbench (OAW)-modeled GitHub workflow directly into **Overwatch Studio**, turning bug reporting, screenshot annotation, and release tracking into a quiet, single-surface flow across desktop, foldable, and mobile viewports.
+
+### 1. OAW-Modeled Top-Bar GitHub Sign-In & Identity Pill
+
+- **Row 1 Top-Bar Alignment**: Positioned at uniform Row 1 height beside the **Launch Card** and **Notifications** bell so top-bar chrome stays balanced across every breakpoint.
+- **Responsive Breakpoint Behavior**:
+
+| Viewport | Signed-Out Control | Signed-In Identity Pill | Placement |
+| :--- | :--- | :--- | :--- |
+| **Desktop (`1440px`)** | Crisp `28px` **`Sign in with GitHub`** pill in User Profile header & Profile tab | `15px` GitHub octocat mark + circular GitHub avatar + `@username` handle pill | Top-bar Row 1 beside Launch Card & Notifications bell |
+| **Foldable (`860px`)** | Crisp `28px` **`Sign in with GitHub`** pill in User Profile header & Profile tab | `15px` GitHub octocat mark + circular GitHub avatar + `@username` handle pill | Top-bar Row 1 beside Launch Card & Notifications bell |
+| **Phone Portrait (`390px`)** | Crisp `28px` **`Sign in with GitHub`** pill in User Profile header & Profile tab | Collapses cleanly to a circular avatar ring | Top-bar Row 1 compact action cluster |
+
+- **Profile Drawer Controls**:
+  - When signed out, both the **User Profile** drawer header and the **Profile** tab render a crisp `28px` **`Sign in with GitHub`** pill.
+  - When signed in, both locations display a quiet `28px` **`Disconnect`** action alongside the authenticated `@username` summary.
+
+### 2. Visual Screen Capture & Privacy-First Markup
+
+Inside **User Profile → Report Issue → Report New**, users choose from a `28px` entry selector:
+
+1. **`Capture and Tag Current Screen`** — Captures the live studio view with non-destructive slide-aside drawer behavior.
+2. **`Attach Existing Image`** — Imports an external screenshot or diagram directly into the markup canvas.
+3. **`Submit Text Only`** — Files a structured issue with environment diagnostics and no image payload.
+
+#### Capture, Redaction & Annotation Pipeline
+
+- **Slide-Aside Drawer Tuck**:
+  - Choosing **`Capture and Tag Current Screen`** tucks the User Profile drawer aside so the exact live viewport and scroll position remain completely unobstructed during capture.
+- **Touch-and-Mouse Markup Overlay**:
+  - Opens a responsive annotation overlay with a `28px` inset toolbar tuned for both desktop pointer precision and touch interaction on mobile/foldable screens.
+- **Irreversible Client-Side Redaction**:
+  - Opaque block-out redaction shapes are flattened directly into the exported pixel buffer inside the browser before any payload leaves the client.
+  - Underlying pixels are permanently overwritten in the exported bitmap rather than stored as reversible vector overlays.
+- **Numbered Callout Pins & Diagnostic Sync**:
+  - Dropping numbered callout pins and highlight boxes (`1`, `2`, `3`) automatically generates a matching numbered breakdown directly above the environment diagnostics block in the submission form.
+- **Inline Upload & Offline Fallbacks**:
+  - Authenticated users can upload annotated captures inline via a secret GitHub Gist or attachment relay.
+  - When offline or unauthenticated, one-tap local image download and clipboard copy fallbacks ensure zero lost annotations.
+
+### 3. Version-Scoped Issue Tracker Inside Report Issue
+
+The **Report Issue** panel uses a `28px` inset sub-switcher (**`Known on This Version`** | **`My Issues`** | **`Report New`**) matching the `28px` outer / `24px` nested-pill lock:
+
+| Sub-Tab | Target Audience & Scope | Card Details & States | Empty / Signed-Out State |
+| :--- | :--- | :--- | :--- |
+| **`Known on This Version`** | Filters upstream issues matching the installed AGY-Nexus version | Status pills (**`Open`**, **`In Progress`**, **`Fixed in Next Release`**), 1-line workaround, right-tucked `28px` quiet GitHub link | Calm empty state when no active issues affect the installed release |
+| **`My Issues`** | Issues filed by the authenticated `@username` account | Status badge (**`Open`**, **`Triaged`**, **`Fixed`**), comment count, relative age, right-tucked `28px` link | Friendly sign-in prompt with direct **`Sign in with GitHub`** trigger when signed out |
+| **`Report New`** | Guided text or annotated visual bug submission | `28px` mode selector (`Capture and Tag Current Screen`, `Attach Existing Image`, `Submit Text Only`), numbered pin breakdown, diagnostics | Pre-populates environment summary cleanly even without image attachment |
+
+### 4. Live Community Pulse Feed in Newsfeed
+
+- **Release Highlights & Announcements**: Connects **Overwatch Studio**'s Newsfeed directly to GitHub release highlights and pinned project announcements.
+- **Cached Fallback**: Stores recent feed entries locally so Newsfeed remains readable and responsive when offline or when upstream API quotas are constrained.
+
+### End-to-End Release 5.3 Issue & Pulse Journey
+
+1. **Authenticate Quietly**: Sign in via the crisp `28px` **`Sign in with GitHub`** pill in the User Profile header or Profile tab, surfacing the `@username` identity pill in Row 1 (`860px`/`1440px`) or circular avatar ring (`390px`).
+2. **Check Known Issues First**: Open **User Profile → Report Issue → `Known on This Version`** to verify whether an active workaround or upcoming fix already covers the installed build.
+3. **Capture & Redact Safely**: Switch to **`Report New`**, pick **`Capture and Tag Current Screen`** to tuck the drawer aside, apply irreversible opaque block-out redactions in the `28px` inset toolbar, and drop numbered pins (`1`, `2`, `3`).
+4. **Submit or Export Offline**: Upload inline via secret Gist or attachment relay when signed in, or use the one-tap local download and clipboard copy fallback when offline.
+
+---
+
+## Release 5.4 — Live Git Tree Integration Inside Overwatch Workspaces
+
+Release 5.4 brings native Git workspace inspection directly into **Overwatch Workspaces**, uniting repository state with sessions, handoffs, documents, and visual captures inside a single scoped view.
+
+### Planned Workspace Capabilities
+
+| Capability | Workspace View | Intended Workflow |
+| :--- | :--- | :--- |
+| **Branch & Linked Worktree Browser** | Sidebar / header switcher alongside active sessions | Browse local branches and linked Git worktrees without leaving **Overwatch Workspaces** |
+| **Commit Lineage Inspector** | Scoped history drawer / timeline | Inspect recent commit lineage, branch tips, and parent relationships in context |
+| **Staged vs. Modified / Untracked Trees** | Unified file tree panel | Distinguish staged changes from unstaged modifications and untracked files at a glance |
+| **Inline Diff Reader** | Embedded diff pane beside docs & captures | Read clean inline diffs alongside tasks, plans, handoffs, and visual captures |
+
+### End-to-End Workspace Inspection Flow
+
+1. **Select a Scoped Project**: Open any workspace inside **Overwatch Workspaces** alongside active sessions, handoffs, documents, and visual captures.
+2. **Switch Branch or Worktree**: Inspect the primary branch or switch to a linked worktree to verify isolated wave or review changes.
+3. **Trace Commit Lineage**: Scan recent commits to confirm where current workspace edits diverge from the target base branch.
+4. **Inspect File Trees & Inline Diffs**: Filter staged, modified, and untracked files and read clean inline diffs without switching away from docs or captures.
+
+---
+
+## Architectural & Privacy Guardrails
+
+All planned Release 5.3 and Release 5.4 work preserves the established **AGY-Nexus MCP** design principles:
+
+1. **Client-Side Privacy First**: Visual redaction flattens opaque blocks directly into the exported browser pixel buffer prior to upload; local paths, private tokens, and internal host metadata stay excluded from external payloads.
+2. **Quiet UI Geometry**: Interactive pills, inset sub-switchers, and toolbars adhere strictly to the `28px` outer / `24px` nested-pill lock and `390px` / `860px` / `1440px` layout invariants.
+3. **Offline & Cached Resilience**: Newsfeed pulse updates, capture exports, and workspace views degrade cleanly to cached snapshots or local download/clipboard fallbacks when offline.
+
+---
+
+## Feedback & Milestone Tracking
+
+- **Track Known Issues**: Once Release 5.3 ships, **User Profile → Report Issue → `Known on This Version`** surfaces active issues and workarounds directly inside **Overwatch Studio**.
+- **Propose Enhancements**: Share workflow feedback or visual markup suggestions via [GitHub Issues](https://github.com/FrankXLT/agy-nexus-mcp/issues) or follow release highlights inside the **Newsfeed** Live Community Pulse.
+
+---
+
+## Related Documentation
+
+- **[01 · Overview](OVERVIEW.md)** — Core design principles and remote observation gallery model.
+- **[04 · Everyday Workflows](EVERYDAY_WORKFLOWS.md)** — Multi-agent handoffs, **Project Notes & Handoffs**, and **`Use in IDE`** flows.
+- **[05 · Reading Overwatch Studio](STUDIO_TOUR.md)** — Current `v5.2.1` **Unified Scope Cockpit** tour (`Analytics · Billing Metrics · Handoffs · Relays · Docs & Captures`).
+- **[06 · System Architecture & Security](ARCHITECTURE.md)** — Two-Doorway isolation, Passkeys, and `< 20 KB` wire compaction.
+- **[09 · Changelog](../CHANGELOG.md)** — Released milestones and upgrade notes through `v5.2.1`.

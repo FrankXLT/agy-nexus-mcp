@@ -471,7 +471,7 @@ def test_v491_book_style_docs_version_parity_and_copy_hygiene(tmp_path: Path) ->
 
     docs_data = docs_mod.build_docs_data(REPO_ROOT, "5.0.0")
     assert docs_data["groups"] == ["Why & First Run", "Workflows", "Architecture", "Reference"]
-    assert len(docs_data["chapters"]) == 9
+    assert len(docs_data["chapters"]) == 10
     assert docs_data["aliases"]["doc-common-terms"] == "doc-concepts"
     assert docs_data["aliases"]["doc-guide"] == "doc-quickstart"
     assert docs_data["aliases"]["doc-how-it-is-built"] == "doc-architecture"
