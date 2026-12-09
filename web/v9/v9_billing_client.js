@@ -26,6 +26,7 @@
   const fmtBudgetCap = (v) => (typeof V9.fmtBudgetUsd === "function" ? V9.fmtBudgetUsd(v) : (Math.round(num(v) * 100) % 100 === 0 ? `$${Math.round(num(v))}` : fmtUsd2(v)));
   const fmtRate = (v) => { const n = num(v, 0); return `$${n.toFixed(n > 0 && n < 0.1 ? 3 : 2)}`; };
   const safeCol = (c) => (typeof c === "string" && /^(#[0-9a-fA-F]{3,8}|var\(--[a-zA-Z0-9_-]+\)|rgba?\([0-9.,\s%]+\))$/.test(c.trim()) ? c.trim() : "var(--accent-primary, #2563EB)");
+  const isDarkTheme = () => (typeof V9.isDarkTheme === "function" ? V9.isDarkTheme() : String((typeof document !== "undefined" && (document.documentElement?.dataset?.theme || document.documentElement?.getAttribute?.("data-theme"))) || V9.state?.theme || "").trim().toLowerCase().startsWith("dark"));
 
   function resolveSpanTag(bundle) {
     const src = bundle && bundle.period ? bundle : (V9.state?.bundle || bundle || {});
@@ -73,7 +74,8 @@
   const SORT_SVG = '<svg class="v9-sort-ind" width="10" height="10" viewBox="0 0 12 12" fill="none" aria-hidden="true"><path class="v9-sort-up" d="M3 4.8L6 2L9 4.8" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"/><path class="v9-sort-dn" d="M3 7.2L6 10L9 7.2" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"/></svg>';
   function sortTh(tid, key, label, opts = {}) {
     const cur = getSort(tid), aria = cur.key === key ? ` aria-sort="${cur.dir === "asc" ? "ascending" : "descending"}"` : "", cls = opts.cls ? ` class="${esc(opts.cls)}"` : "";
-    return `<th scope="col"${cls}${aria}><button type="button" class="v9-th-sort" data-bill-sort="${esc(tid)}" data-bill-key="${esc(key)}" data-sort-table="${esc(tid)}" data-sort-key="${esc(key)}" data-bill-dir="${opts.type === "text" ? "asc" : "desc"}"><span class="v9-th-lbl">${esc(label)}</span>${SORT_SVG}</button></th>`;
+    const inner = opts.html != null ? opts.html : esc(label), btnAria = opts.html != null ? ` aria-label="${esc(label)}"` : "";
+    return `<th scope="col"${cls}${aria}><button type="button" class="v9-th-sort" data-bill-sort="${esc(tid)}" data-bill-key="${esc(key)}" data-sort-table="${esc(tid)}" data-sort-key="${esc(key)}" data-bill-dir="${opts.type === "text" ? "asc" : "desc"}"${btnAria}><span class="v9-th-lbl">${inner}</span>${SORT_SVG}</button></th>`;
   }
 
   function normalizeRateRow(r) {
@@ -318,7 +320,9 @@
   }
 
   function renderProjectRowHtml(r, bundle, isLive, spanTag, scaleMax, extraCls = "") {
-    const pct = Math.min(100, Math.max(0, num(r.cost_share_pct ?? r.pct_of_total_cost))), col = resolveProjColor(r, bundle);
+    const pct = Math.min(100, Math.max(0, num(r.cost_share_pct ?? r.pct_of_total_cost)));
+    const isOtherChild = /\bv9-proj-other-child\b/.test(String(extraCls || ""));
+    const col = isOtherChild ? (isDarkTheme() ? "#94a3b8" : "#64748b") : resolveProjColor(r, bundle);
     return `<tr class="v9-bill-proj-row v9-row-compact${extraCls ? ` ${extraCls}` : ""}" tabindex="0" data-bill-pid="${esc(r.project_id)}"><td><div class="v9-bill-proj-cell"><span class="v9-swatch-dot" style="background:${esc(col)}"></span><span class="v9-bill-proj-name">${esc(r.project_name || r.project_id)}</span></div></td><td class="v9-bar-cell">${renderSingleColorShareBar(r, pct, col, isLive, spanTag, bundle, scaleMax)}</td><td class="num v9-mono-num">${esc(fmtTok(r.input_tokens))}</td><td class="num v9-mono-num">${esc(fmtTok(r.output_tokens))}</td><td class="num v9-mono-num">${esc(fmtUsd2(r.cost_usd))}</td><td class="num v9-mono-num v9-bill-retail">${esc(fmtUsd2(r.market_value_usd))}</td></tr>`;
   }
 
@@ -378,7 +382,7 @@
       return `<tr class="v9-row-compact"><td class="v9-mono-num">${esc(upd)}</td><td><span class="v9-cell-main v9-ledger-title" title="${esc(titleText)}">${esc(titleText)}</span> <code class="v9-bill-id-chip">${esc(s.short_id || "")}</code> ${wave}${metaLine}</td><td class="num v9-mono-num">${esc(fmtNum(s.steps))}</td><td class="num v9-mono-num">${esc(fmtTok(s.tokens))}</td><td class="num v9-mono-num">${esc(fmtUsd2(s.direct_api_usd))}</td><td class="num v9-mono-num v9-bill-retail">${esc(fmtUsd2(rowMkt(s)))}</td></tr>`;
     }).join("") : `<tr><td colspan="6" class="v9-cell-sub">No session billing records in this window.</td></tr>`;
     const sub = `${esc(pb.project_name || pb.project_id || "Project")} \u00b7 ${fmtNum(pb.session_count)} ${pb.session_count === 1 ? "session" : "sessions"}`;
-    const head = `<tr>${sortTh("billing_sessions", "updated", "Updated")}${sortTh("billing_sessions", "title", "Session Title & Short ID", { type: "text" })}${sortTh("billing_sessions", "steps", "Steps", { cls: "num" })}${sortTh("billing_sessions", "tokens", "Tokens", { cls: "num" })}${sortTh("billing_sessions", "api", "Direct API $", { cls: "num" })}${sortTh("billing_sessions", "retail", "Market Value $", { cls: "num" })}</tr>`;
+    const head = `<tr>${sortTh("billing_sessions", "updated", "Updated")}${sortTh("billing_sessions", "title", "Session Title & Short ID", { type: "text" })}${sortTh("billing_sessions", "steps", "Steps", { cls: "num" })}${sortTh("billing_sessions", "tokens", "Tokens", { cls: "num" })}${sortTh("billing_sessions", "api", "Direct API $", { cls: "num" })}${sortTh("billing_sessions", "retail", "Market Value $", { cls: "num", html: '<span class="v9-hide-sm">Market Value $</span><span class="v9-show-sm">MKT VALUE</span>' })}</tr>`;
     return `<article class="va-card v9-card v9-bill-card" aria-labelledby="v9BillLedgerTitle"><div class="v9-card-head"><h2 id="v9BillLedgerTitle" class="v9-card-title">Session &amp; Wave Cost Ledger</h2><span class="v9-card-sub">${sub}</span></div><div class="v9-bill-table-scroll" role="region" tabindex="0" aria-label="Session and wave cost ledger"><table class="v9-table booktabs v9-bill-table" data-v9-table="billing_sessions"><thead>${head}</thead><tbody>${body}</tbody></table></div></article>`;
   }
 
@@ -392,7 +396,7 @@
     };
     const onSort = (sortBtn) => {
       const tbl = sortBtn.getAttribute("data-bill-sort") || sortBtn.getAttribute("data-sort-table") || "", col = sortBtn.getAttribute("data-bill-key") || sortBtn.getAttribute("data-sort-key") || "";
-      const lbl = String(sortBtn.querySelector?.(".v9-th-lbl")?.textContent || sortBtn.textContent || col).replace(/\s+/g, " ").trim(), next = toggleSort(tbl, col, sortBtn.getAttribute("data-bill-dir"));
+      const lbl = String(sortBtn.getAttribute("aria-label") || sortBtn.querySelector?.(".v9-th-lbl")?.textContent || sortBtn.textContent || col).replace(/\s+/g, " ").trim(), next = toggleSort(tbl, col, sortBtn.getAttribute("data-bill-dir"));
       if (lastBundle) render(lastBundle, lastActions);
       const nextBtn = tbl && col ? (host.querySelector?.(`[data-sort-table="${tbl}"][data-sort-key="${col}"]`) || host.querySelector?.(`[data-bill-sort="${tbl}"][data-bill-key="${col}"]`)) : null;
       if (nextBtn && typeof nextBtn.focus === "function") nextBtn.focus({ preventScroll: true });

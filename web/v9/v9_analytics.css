@@ -30,17 +30,14 @@
   /* 52-Week Activity Heatmap Grid */
   #v9HeatHost { min-inline-size: 0; max-inline-size: 100%; }
   .v9-heat-outer { display: flex; flex-direction: column; gap: 0.4rem; min-inline-size: 0; }
-  .v9-heat-scroll { overflow-x: auto; display: flex; justify-content: flex-start; padding: 3px; -webkit-overflow-scrolling: touch; }
-  .v9-heat-layout {
-    display: flex; align-items: flex-start; gap: 0.4rem; flex: 0 0 auto; inline-size: fit-content; max-inline-size: none;
-    margin-inline: auto; min-inline-size: 0; --v9-heat-cell: 16px; --v9-heat-gap: 3px;
-  }
-  .v9-heat-dow {
-    display: grid; grid-template-rows: repeat(7, var(--v9-heat-cell)); gap: var(--v9-heat-gap);
-    padding-block-start: calc(1.15rem + 4px); font-family: var(--font-mono); font-size: var(--ts-xs);
-    color: var(--text-muted); flex-shrink: 0;
-  }
+  .v9-heat-rails { display: flex; align-items: flex-start; gap: 0.4rem; inline-size: 100%; min-inline-size: 0; --v9-heat-cell: 16px; --v9-heat-gap: 3px; }
+  .v9-heat-scroll { flex: 1 1 auto; min-inline-size: 0; overflow-x: auto; display: flex; justify-content: flex-start; padding: 3px; -webkit-overflow-scrolling: touch; }
+  .v9-heat-layout { display: flex; align-items: flex-start; gap: 0.4rem; flex: 0 0 auto; inline-size: fit-content; max-inline-size: none; margin-inline: auto; min-inline-size: 0; --v9-heat-cell: 16px; --v9-heat-gap: 3px; }
+  .v9-heat-dow { display: grid; grid-template-rows: repeat(7, var(--v9-heat-cell)); gap: var(--v9-heat-gap); padding-block-start: calc(1.15rem + 7px); font-family: var(--font-mono); font-size: var(--ts-xs); color: var(--text-muted); flex-shrink: 0; }
   .v9-heat-dow > span { display: flex; align-items: center; block-size: var(--v9-heat-cell); line-height: 1; }
+  .v9-heat-dow-left > span { justify-content: flex-end; }
+  .v9-heat-dow-right > span { justify-content: flex-start; }
+  .v9-heat-dow > span:nth-child(even), .v9-heat-dow > span:last-child { visibility: hidden; }
   .v9-heat-main { flex: 0 0 auto; min-inline-size: 0; }
   .v9-heat-months {
     position: relative; block-size: 1.15rem; margin-block-end: 4px;
@@ -150,12 +147,12 @@
   :is(table.v9-wire-table, table.v9-wire-calls-table) :is(th, td) { min-inline-size: 0; padding: 0.32rem 0.55rem; white-space: nowrap; vertical-align: middle; border-block-end: 1px solid var(--border-hairline); color: var(--text-primary); }
   :is(table.v9-wire-table, table.v9-wire-calls-table) th { text-align: start; font-weight: 700; color: var(--text-muted); background: var(--bg-elevated); border-block-end: 1px solid var(--border-strong); font-size: 11px; text-transform: uppercase; letter-spacing: 0.03em; }
   :is(table.v9-wire-table, table.v9-wire-calls-table) :is(th, td).num { text-align: end; font-family: var(--font-mono); font-variant-numeric: tabular-nums; }
-  :is(table.v9-wire-table, table.v9-wire-calls-table) td.v9-wrap-anywhere { white-space: normal; overflow-wrap: anywhere; min-inline-size: 9rem; }
+  :is(table.v9-wire-table, table.v9-wire-calls-table):not([data-v9-table="top_mcp_subtools"]) td.v9-wrap-anywhere { white-space: normal; overflow-wrap: anywhere; min-inline-size: 9rem; }
   :is(table.v9-wire-table, table.v9-wire-calls-table) tbody tr:hover td { background: var(--bg-elevated); }
   :is(table.v9-wire-table, table.v9-wire-calls-table) tbody tr:last-child td { border-block-end: 0; }
   .v9-wire-subtools-head { padding: 0.38rem 0.65rem; background: var(--bg-elevated); border-block-end: 1px solid var(--border-subtle); font-size: var(--ts-xs); font-weight: 700; color: var(--text-primary); }
   .v9-wire-subtool-cell { display: inline-flex; align-items: center; gap: 0.42rem; min-inline-size: 0; max-inline-size: 100%; }
-  .v9-wire-subtool-name { font-weight: 600; color: var(--text-primary); overflow-wrap: anywhere; }
+  .v9-wire-subtool-name { font-weight: 600; color: var(--text-primary); white-space: nowrap; }
   .v9-wire-dot { display: inline-block; inline-size: 8px; block-size: 8px; border-radius: 999px; flex-shrink: 0; background: var(--v9-series-0, #2563EB); }
   .v9-wire-dot.is-gemini { background: var(--v9-series-1, #0D9488); }
   [data-theme="white"] .v9-wire-dot.is-ide, [data-theme="paper"] .v9-wire-dot.is-ide { background: var(--v9-series-0, #2563EB); }
@@ -432,6 +429,7 @@
     .v9-stage .va-kpi-gauge-grid:has(> :nth-child(3):last-child),
     .v9-stage .va-kpi-gauge-grid.is-three-up { grid-template-columns: minmax(0, 1fr); }
   }
+  @media (max-width: 767px) { .v9-stage .v9-heat-dow-right, .v9-heat-dow-right { display: none; } }
   @media (max-width: 639px) {
     .v9-stage { inline-size: calc(100% - 0.5rem); }
     .v9-stage, .v9-daily-stack, .v9-secondary-pair { gap: 0.6rem; }
@@ -443,26 +441,29 @@
     .v9-stage .va-kpi-gauge-grid .va-kpi-gauge-stats { font-size: 11px; gap: 0.15rem 0.45rem; }
     .v9-stage .v9-col-secondary { display: none; }
     .v9-stage .v9-table { min-inline-size: 0; }
+    .v9-stage table.v9-billing-table { min-inline-size: 540px; }
     .v9-stage .v9-table th, .v9-stage .v9-table td { min-inline-size: 0; padding: 0.24rem 0.22rem; font-size: 11px; }
     .v9-stage .v9-table td:first-child .v9-cell-main { white-space: nowrap; word-break: keep-all; hyphens: none; }
     .v9-stage #v9ModelTableBody td:first-child .v9-cell-main,
     .v9-stage .v9-billing-table td:first-child .v9-cell-main { white-space: normal; }
-    .v9-stage .v9-billing-table th, .v9-stage .v9-billing-table td { padding: 0.22rem 0.12rem; font-size: 11px; }
+    .v9-stage .v9-billing-table th, .v9-stage .v9-billing-table td { padding: 0.26rem 0.36rem; font-size: 11px; }
     .v9-stage .v9-billing-table th:nth-child(3), .v9-stage .v9-billing-table td:nth-child(3),
     .v9-stage .v9-billing-table th:nth-child(4), .v9-stage .v9-billing-table td:nth-child(4) { padding-inline: 6px; }
     .v9-stage .v9-billing-table th { font-size: 10.5px; letter-spacing: 0.02em; }
     .v9-stage .v9-billing-table th, .v9-stage .v9-billing-table th.num { white-space: nowrap; }
-    .v9-stage #v9BillingCard .v9-billing-table .v9-th-sort { padding: 0.22rem 0.12rem; white-space: nowrap; }
+    .v9-stage #v9BillingCard .v9-billing-table .v9-th-sort { padding: 0.26rem 0.36rem; white-space: nowrap; }
     .v9-stage #v9BillingCard .v9-billing-table th:is(:nth-child(3), :nth-child(4)) .v9-th-sort { padding-inline: 6px; }
     .v9-stage #v9BillingCard .v9-billing-table .v9-th-lbl { white-space: nowrap; }
     .v9-hide-sm { display: none; }
     .v9-show-sm { display: inline; white-space: nowrap; }
-    .v9-stage .v9-billing-table td.num { font-size: 10px; letter-spacing: -0.02em; }
+    .v9-stage .v9-billing-table td.num { font-size: 11px; letter-spacing: 0; }
     .v9-stage .v9-tier-cur-pill { font-size: 10px; padding: 0.04rem 0.28rem; }
     .v9-stage .v9-tbl-name-txt { max-inline-size: 108px; }
     .v9-stage #v9BillingCard .v9-tbl-name-txt, .v9-stage .v9-wire-table .v9-tbl-name-txt { max-inline-size: none; overflow: visible; }
     .v9-stage .v9-wire-table th, .v9-stage .v9-wire-table td { white-space: nowrap; padding: 0.28rem 0.42rem; font-size: 11px; }
-    .v9-stage .v9-wire-table td.v9-wrap-anywhere, .v9-stage #v9WireServersWrap .v9-wire-table td:first-child { white-space: normal; overflow-wrap: anywhere; min-inline-size: 7rem; }
+    .v9-stage :not(#v9WireCallsHost) > .v9-wire-table:not([data-v9-table="top_mcp_subtools"]) td.v9-wrap-anywhere, .v9-stage #v9WireServersWrap .v9-wire-table td:first-child { white-space: normal; overflow-wrap: anywhere; min-inline-size: 7rem; }
+    .v9-stage #v9WireCallsHost table.v9-wire-table[data-v9-table="top_mcp_subtools"] :is(th:first-child, td.v9-wrap-anywhere:first-child) { white-space: nowrap; overflow-wrap: normal; min-inline-size: 176px; }
+    .v9-stage #v9WireCallsHost table[data-v9-table="top_mcp_subtools"] :is(.v9-wire-subtool-cell, .v9-wire-subtool-name) { white-space: nowrap; overflow-wrap: normal; max-inline-size: none; }
     .v9-stage .v9-err-summary-strip { grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 0; }
     .v9-stage .v9-err-summary-strip > :is(.v9-err-kpi, .v9-err-stat-cell) { padding: 0.42rem 0.5rem; border-inline-start: 0; border-block-start: 0; }
     .v9-stage .v9-err-summary-strip > :is(.v9-err-kpi, .v9-err-stat-cell):nth-child(2n) { border-inline-start: 1px solid var(--border-hairline); }
@@ -474,11 +475,11 @@
     .v9-stage .v9-inline-share { min-inline-size: 0; gap: 0; }
     .v9-stage .v9-inline-share .va-inline-bar { display: none; }
     .v9-stage .v9-inline-pct { min-inline-size: auto; }
+    .v9-stage .v9-heat-rails { --v9-heat-cell: 11px; --v9-heat-gap: 3px; gap: 0.25rem; }
     .v9-stage .v9-heat-scroll { padding-inline: 0; }
     .v9-stage .v9-heat-layout { --v9-heat-cell: 11px; --v9-heat-gap: 3px; gap: 0.2rem; }
-    .v9-stage .v9-heat-dow { font-size: 11px; padding-block-start: calc(1.15rem + 4px); }
+    .v9-stage .v9-heat-dow { font-size: 11px; padding-block-start: calc(1.15rem + 7px); }
     .v9-stage .v9-heat-months { margin-block-end: 4px; }
-    .v9-stage .v9-heat-dow > span:nth-child(even) { visibility: hidden; }
   }
   @media (max-width: 559px) {
     .v9-hide-narrow, .v9-show-sm { display: none; }

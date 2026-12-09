@@ -159,6 +159,15 @@
     return normPreview === normTitle || normTitle.startsWith(normPreview) || normPreview.startsWith(normTitle);
   }
 
+  function truncateSummary(text, maxLen = 170) {
+    const clean = String(text || "").trim().replace(/\s+/g, " ");
+    if (!clean || clean.length <= maxLen) return clean;
+    const sliced = clean.slice(0, maxLen + 1);
+    const trimmed = /\s/.test(sliced) ? sliced.replace(/\s+\S*$/, "") : clean.slice(0, maxLen);
+    const stripped = trimmed.replace(/[\s.,;:!?\-—–…]+$/, "");
+    return `${stripped || clean.slice(0, maxLen).trim()}...`;
+  }
+
   function buildControlsBar(host, scopedName, counts) {
     const histChk = el("input", {
       type: "checkbox",
@@ -215,6 +224,11 @@
     const wfBadges = (Array.isArray(t.workflow_ids) ? t.workflow_ids : []).map((wf) => el("span", { class: "v9-ws-notes-badge", "data-tone": "muted" }, wf));
     const titleTxt = String(t.title || hid || "Handoff Ticket").trim();
     const summaryTxt = String(t.summary || t.notes || t.wave_label || t.task || t.gotchas || "").trim();
+    const showSummary = !isDuplicatePreview(summaryTxt, titleTxt);
+    const displaySummary = showSummary ? truncateSummary(summaryTxt, 170) : "";
+    const summaryAttrs = displaySummary && displaySummary !== summaryTxt
+      ? { class: "v9-ws-notes-prose v9-handoff-summary", title: summaryTxt }
+      : "v9-ws-notes-prose v9-handoff-summary";
     const sid = String(t.claimed_by_conversation_id || t.conversation_id || t.session_id || "").trim();
     const copyBtn = el("button", { type: "button", class: "v9-nav-btn v9-btn-primary" }, "Copy Run Prompt");
     copyBtn.addEventListener("click", () => copyRunPrompt(t));
@@ -226,7 +240,7 @@
         tsStr ? el("span", "v9-ws-notes-age", tsStr) : null,
       ]),
       el("h3", "v9-card-title v9-handoff-title", titleTxt),
-      !isDuplicatePreview(summaryTxt, titleTxt) ? el("p", "v9-ws-notes-prose v9-handoff-summary", summaryTxt) : null,
+      showSummary ? el("p", summaryAttrs, displaySummary) : null,
       el("div", "v9-ws-notes-actions v9-handoff-actions", null, [copyBtn, openBtn]),
     ]);
   }
@@ -245,6 +259,13 @@
     clearNode(host);
     host.appendChild(buildControlsBar(host, matcher.scoped ? matcher.label : "", { staged, inWork, shown: shown.length }));
     if (!shown.length) {
+      const isLoading = Boolean(st.wsTreeLoading || st.notesLoading || (isLiveAuth(st) && !(st.notesData || st.wsTree) && !(st.wsTreeAttempted && st.notesAttempted)));
+      if (isLoading) {
+        host.appendChild(el("div", "va-empty-state v9-handoffs-loading", null, [
+          el("p", "va-empty-title", "Loading handoffs\u2026"),
+        ]));
+        return host;
+      }
       const hiddenHist = !hv.showHistory && scopedAll.length > 0;
       const showHistBtn = hiddenHist ? el("button", { type: "button", class: "v9-nav-btn v9-btn-primary" }, "Show Completed History") : null;
       if (showHistBtn) showHistBtn.addEventListener("click", () => { hv.showHistory = true; render(host); });
@@ -274,5 +295,5 @@
     return out;
   }
 
-  V9.HandoffsView = { render, refresh, filterTickets, isDuplicatePreview };
+  V9.HandoffsView = { render, refresh, filterTickets, isDuplicatePreview, truncateSummary };
 })(typeof globalThis !== "undefined" ? globalThis : (typeof window !== "undefined" ? window : {}));

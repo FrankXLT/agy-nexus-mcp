@@ -68,6 +68,8 @@
       pillEl.textContent = hasUpdate ? "Update Ready" : (ready ? "GitHub Ready" : "Standby");
       pillEl.setAttribute?.("data-state", hasUpdate ? "warn" : (ready ? "nominal" : "muted"));
     }
+    renderNewsfeedCard();
+    renderIssueCard();
   }
 
   function switchSection(sectionName, opts) {
@@ -98,6 +100,10 @@
     } else if (next === "about") {
       try { V9.AboutModal?.render?.(); } catch (_err) {}
       if (V9.state?.bundle) renderHealthDrawer(V9.state.bundle);
+    } else if (next === "newsfeed") {
+      renderNewsfeedCard();
+    } else if (next === "issue") {
+      renderIssueCard();
     }
     return next;
   }
@@ -163,10 +169,12 @@
     if (!Array.isArray(watch) || !watch.length) return "";
     const rows = watch.slice(0, 10).map((m) => {
       const lines = Number(m?.lines || 0), state = lines > 650 ? "fault" : (lines > 500 ? "warn" : "nominal");
-      return `<tr><td class="v9-wrap-anywhere">${esc(m?.name || "--")}</td><td class="num v9-mono-num">${fmtCount(lines)}</td><td class="num v9-mono-num">${fmtCount(m?.symbols || 0)}</td><td class="num v9-mono-num">${fmtCount(m?.long_functions || 0)}</td><td><span class="va-pill v9-health-pill" data-variant="status" data-state="${state}">${esc(asciiClean(m?.status || "ok", "ok"))}</span></td></tr>`;
+      const full = String(m?.name || "--");
+      const shortName = full.replace(/^(?:src\/agy_nexus\/|web\/v9\/|tests\/|scripts\/)/, "");
+      return `<tr><td class="v9-health-mod-name" title="${esc(full)}">${esc(shortName)}</td><td class="num v9-mono-num">${fmtCount(lines)}</td><td class="num v9-mono-num">${fmtCount(m?.symbols || 0)}</td><td><span class="va-pill v9-health-pill" data-variant="status" data-state="${state}">${esc(asciiClean(m?.status || "ok", "ok"))}</span></td></tr>`;
     }).join("");
     return '<div class="va-table-wrap v9-table-scroll v9-health-table-wrap" tabindex="0" role="region" aria-label="Module size watchlist">'
-      + '<table class="v9-table booktabs"><thead><tr><th scope="col">Module</th><th scope="col" class="num">Lines</th><th scope="col" class="num">Sym</th><th scope="col" class="num">&gt;100L</th><th scope="col">Status</th></tr></thead>'
+      + '<table class="v9-table booktabs"><thead><tr><th scope="col">Module</th><th scope="col" class="num">Lines</th><th scope="col" class="num">Sym</th><th scope="col">Status</th></tr></thead>'
       + `<tbody>${rows}</tbody></table></div>`;
   }
 
@@ -234,6 +242,106 @@
     const gab = b.gemini_api_budget || {}, pc = b.pricing_catalog || {};
     const ver = String(gab.catalog_version || pc.catalog_version || pc.version || "").trim(), rev = pc.catalog_revision ?? 1;
     return { effective_revision: rev, upstream_revision: rev, local_version: ver || undefined, diff: { revision_from: rev, revision_to: rev, updated_at: ver || "bundled", summary_lines: [ver ? `Price Book ${ver}` : "Bundled Price Book"] } };
+  }
+
+  function safeHttpsUrl(raw) {
+    const s = String(raw || "").trim();
+    if (!/^https:\/\//i.test(s)) return "";
+    try { const u = typeof URL === "function" ? new URL(s) : null; return !u || u.protocol === "https:" ? (u ? u.href : s) : ""; } catch (_) { return ""; }
+  }
+
+  function getReleaseSnapshot() {
+    const st = V9.state || {};
+    const fromAbout = typeof V9.AboutModal?.resolveReleaseInfo === "function" ? V9.AboutModal.resolveReleaseInfo() : null;
+    const rel = st.releaseInfo || st.bundle?.version_info || fromAbout || {};
+    const ch = st.bundle?.code_health || {};
+    const verRaw = st.releaseInfo?.installed_version || st.bundle?.version_info?.installed_version || ch.version?.installed || st.bundle?.version || (fromAbout?.installed_version !== "5.0.0" ? fromAbout?.installed_version : "") || "5.2.1";
+    const ver = asciiClean(String(verRaw).replace(/^v/i, ""), "5.2.1");
+    const src = String(rel.source || rel.notes_source || (st.demoMode ? "demo" : "local_changelog")).toLowerCase();
+    const srcLabel = src.includes("github") ? "GitHub Release" : (src.includes("demo") ? "Demo Snapshot" : "Local CHANGELOG");
+    const rawNotes = String(rel.release_notes || rel.notes || fromAbout?.notes || "").trim();
+    const highlights = rawNotes
+      ? rawNotes.split(/\r?\n/).map((l) => l.replace(/^[-*+#\s]+/, "").trim()).filter((l) => l && !/^current release$/i.test(l)).slice(0, 3)
+      : ["Quiet UI metrology dashboard with live 5h/7d quota pacers and burn forensics.", "Studio-density profile drawer with code health watchlist and Price Book sync."];
+    return { ver, srcLabel, highlights, updateReady: Boolean(rel.update_available && !rel.opt_out) };
+  }
+
+  function renderNewsfeedCard() {
+    const rel = getReleaseSnapshot();
+    const sync = resolveCatalogSync();
+    const effRev = sync?.effective_revision ?? 1, upRev = sync?.upstream_revision ?? effRev;
+    const catVer = asciiClean(sync?.local_version || sync?.diff?.updated_at || "bundled", "bundled");
+    const catStatus = sync ? (effRev < upRev ? `Update available (rev ${effRev} -> ${upRev})` : `Synced (rev ${effRev})`) : "Bundled baseline (rev 1)";
+    const catLine = Array.isArray(sync?.diff?.summary_lines) && sync.diff.summary_lines.length ? asciiClean(sync.diff.summary_lines[0], `Price Book ${catVer}`) : `Price Book ${catVer}`;
+    const itemsHtml = rel.highlights.map((line) => asciiClean(line, "")).filter(Boolean).map((line) => `<li>${esc(line)}</li>`).join("");
+    const badgeState = rel.updateReady ? "warn" : "nominal", badgeText = rel.updateReady ? "Update Ready" : "Current";
+    const html = '<div class="v9-drawer-feed-list">'
+      + '<article class="v9-drawer-feed-card">'
+      + `<div class="v9-drawer-card-head"><h3>Release Highlights <span class="v9-mono-num">v${esc(rel.ver)}</span></h3><span class="va-pill" data-variant="status" data-state="${badgeState}">${esc(badgeText)}</span></div>`
+      + `<p class="v9-drawer-card-meta">Source: ${esc(rel.srcLabel)}</p>`
+      + `<ul class="v9-drawer-card-list">${itemsHtml}</ul>`
+      + '</article>'
+      + '<article class="v9-drawer-feed-card">'
+      + '<div class="v9-drawer-card-head"><h3>Price Book Catalog</h3><span class="va-pill" data-variant="status" data-state="nominal">Active</span></div>'
+      + `<p class="v9-drawer-card-meta">${esc(catStatus)} &middot; ${esc(catLine)}</p>`
+      + '</article>'
+      + '<article class="v9-drawer-feed-card is-muted">'
+      + '<div class="v9-drawer-card-head"><h3>Community Pulse</h3><span class="va-pill" data-variant="status" data-state="muted">v5.3</span></div>'
+      + '<p class="v9-drawer-card-meta">Local release feed active. Live Community Pulse connects in v5.3.</p>'
+      + '</article></div>';
+    return setNewsfeedSlot(html);
+  }
+
+  function buildIssueDiagnostics() {
+    const st = V9.state || {}, rel = getReleaseSnapshot();
+    const docEl = typeof document !== "undefined" ? document.documentElement : null;
+    const theme = asciiClean(docEl?.getAttribute?.("data-theme") || docEl?.dataset?.theme || st.theme || "auto", "auto");
+    const density = asciiClean(docEl?.getAttribute?.("data-density") || docEl?.dataset?.density || st.density || "studio", "studio");
+    const vw = Number(root.innerWidth || 0), vh = Number(root.innerHeight || 0);
+    const viewport = vw > 0 && vh > 0 ? `${vw}x${vh}` : "unavailable";
+    const scope = asciiClean(st.bundle?.project_scope?.project_name || st.soloProject || st.selectedProjectId || st.selectedProject || st.bundle?.project || "All Workspaces", "All Workspaces");
+    const mh = st.bundle?.code_health?.modular_hygiene || null;
+    const health = mh ? `${Number(mh.compliant_500 ?? 0)}/${Number(mh.total_modules ?? 0)} <=500L (${Number(mh.violations_over_650 ?? 0)} >650L)` : "Awaiting telemetry";
+    const fields = [["App Version", `v${rel.ver}`], ["Release Source", rel.srcLabel], ["Theme / Density", `${theme} / ${density}`], ["Viewport", viewport], ["Active Scope", scope], ["Code Health Summary", health]];
+    return { fields, text: fields.map(([k, v]) => `${k}: ${v}`).join("\n") };
+  }
+
+  async function copyDiagnosticsText(text, btn) {
+    let copied = false;
+    try { if (typeof navigator !== "undefined" && navigator.clipboard?.writeText) { await navigator.clipboard.writeText(text); copied = true; } } catch (_) {}
+    if (!copied && typeof document !== "undefined" && document.body && typeof document.createElement === "function" && typeof document.execCommand === "function") {
+      const ta = document.createElement("textarea"); ta.value = text; ta.setAttribute?.("readonly", "");
+      if (ta.style) { ta.style.position = "fixed"; ta.style.opacity = "0"; }
+      document.body.appendChild(ta); ta.select?.();
+      try { copied = Boolean(document.execCommand("copy")); } catch (_) {}
+      document.body.removeChild(ta);
+    }
+    if (btn) {
+      if (btn.dataset && !btn.dataset.origLabel) btn.dataset.origLabel = btn.textContent || "Copy Diagnostics";
+      btn.textContent = "Copied";
+      if (typeof setTimeout === "function") setTimeout(() => { btn.textContent = btn.dataset?.origLabel || "Copy Diagnostics"; }, 1800);
+    }
+    V9.showToast?.("Copied diagnostics summary");
+  }
+
+  function renderIssueCard() {
+    const diag = buildIssueDiagnostics();
+    const rowsHtml = diag.fields.map(([k, v]) => `<div class="v9-diag-row"><dt>${esc(k)}</dt><dd class="v9-mono-num">${esc(v)}</dd></div>`).join("");
+    const titleParam = encodeURIComponent(`[${diag.fields[0][1]}] Issue Report`);
+    const bodyParam = encodeURIComponent(`### Environment Diagnostics\n\`\`\`\n${diag.text}\n\`\`\`\n\n### Steps to Reproduce\n`);
+    const issueUrl = safeHttpsUrl(`https://github.com/FrankXLT/agy-nexus-mcp/issues/new?title=${titleParam}&body=${bodyParam}`);
+    const html = '<div class="v9-drawer-feed-list">'
+      + '<article class="v9-drawer-feed-card">'
+      + '<div class="v9-drawer-card-head"><h3>Issue Diagnostics</h3><span class="va-pill" data-variant="status" data-state="nominal">Ready</span></div>'
+      + `<dl class="v9-drawer-diag-grid">${rowsHtml}</dl>`
+      + '<div class="v9-drawer-actions">'
+      + '<button type="button" id="v9DrawerCopyDiagBtn" class="v9-nav-btn">Copy Diagnostics</button>'
+      + `<a class="v9-nav-btn v9-btn-primary" href="${esc(issueUrl)}" target="_blank" rel="noopener noreferrer">Open GitHub Issue</a>`
+      + '</div></article></div>';
+    const ok = setIssueSlot(html);
+    const btn = getEl("v9DrawerCopyDiagBtn") || getEl("v9DrawerIssueSlot")?.querySelector?.("#v9DrawerCopyDiagBtn");
+    bindOnce(btn, "click", () => copyDiagnosticsText(diag.text, btn));
+    return ok;
   }
 
   function handlePriceBookClick() {
@@ -321,6 +429,8 @@
     bindOnce(getEl("v9SettingsPriceBookBtn"), "click", handlePriceBookClick);
     bindOnce(getEl("v9LockBtn"), "click", () => { handleLockClick(); });
     if (typeof document !== "undefined") bindOnce(document, "keydown", (ev) => { if (ev?.key === "Escape" && isOpen() && !hasHigherOpenDialog(dlg)) { ev.preventDefault?.(); close(true); } });
+    renderNewsfeedCard();
+    renderIssueCard();
     if (!opts?.skipSwitch) {
       const preSelected = tabs.find((t) => t.getAttribute?.("aria-selected") === "true")?.getAttribute?.("data-drawer-tab");
       switchSection(preSelected || activeSection || "profile");
@@ -328,7 +438,7 @@
     return true;
   }
 
-  V9.ProfileDrawer = { init, open: openSection, openSection, close, isOpen, switchSection, renderHealthDrawer, setNewsfeedSlot, setIssueSlot };
+  V9.ProfileDrawer = { init, open: openSection, openSection, close, isOpen, switchSection, renderHealthDrawer, setNewsfeedSlot, setIssueSlot, renderNewsfeedCard, renderIssueCard };
 
   if (typeof document !== "undefined") {
     if (document.readyState && document.readyState !== "loading") init();

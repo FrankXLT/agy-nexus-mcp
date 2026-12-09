@@ -69,8 +69,9 @@
   .v9-ws-notes-filters .va-tb-group { max-inline-size: 100%; overflow-x: auto; }
   .v9-ws-notes-proj-row { display: flex; flex-wrap: wrap; align-items: center; gap: 0.3rem; min-inline-size: 0; max-inline-size: 100%; }
   .v9-ws-notes-proj-chip {
+    display: inline-flex; align-items: center; justify-content: flex-start; text-align: start;
     border: 1px solid var(--border-subtle); border-radius: var(--radius-pill); background: var(--bg-elevated);
-    color: var(--text-secondary); max-inline-size: 180px; overflow: hidden; text-overflow: ellipsis;
+    color: var(--text-secondary); max-inline-size: 180px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
   }
   .v9-ws-notes-proj-chip[aria-pressed="true"] { background: var(--accent-primary); border-color: var(--accent-primary); color: #FFFFFF; }
   [data-theme="dark"] .v9-ws-notes-proj-chip[aria-pressed="true"],
@@ -117,6 +118,7 @@
   .v9-handoff-summary {
     display: -webkit-box; -webkit-line-clamp: 3; line-clamp: 3; -webkit-box-orient: vertical; overflow: hidden;
     font-size: var(--ts-sm); line-height: 1.5; color: var(--text-secondary);
+    overflow-wrap: break-word; word-break: normal;
   }
 
   /* Collapsible Project Status & Handoff Strips */
@@ -197,7 +199,8 @@
   .v9-ws-notes-code {
     margin: 0; padding: 0.65rem 0.75rem; max-inline-size: 100%; box-sizing: border-box;
     border: 1px solid var(--border-hairline); border-radius: var(--radius-inner);
-    background: var(--bg-surface); color: var(--text-primary); font-family: var(--font-mono); font-size: var(--ts-xs); line-height: 1.5; overflow-x: auto;
+    background: var(--bg-surface); color: var(--text-primary); font-family: var(--font-mono); font-size: var(--ts-xs); line-height: 1.5;
+    white-space: pre-wrap; overflow-wrap: anywhere; overflow-x: auto;
   }
   .v9-ws-notes-ref-list { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 0.4rem; min-inline-size: 0; }
   .v9-ws-notes-ref-item { padding: 0.45rem 0.6rem; background: var(--bg-surface); border: 1px solid var(--border-hairline); border-radius: var(--radius-sm); display: flex; flex-direction: column; gap: 0.25rem; min-inline-size: 0; }
@@ -287,7 +290,7 @@
   /* Responsive Multi-Viewport Breakpoints & Coarse Pointer Targets */
   @media (min-width: 560px) { .v9-upload-target-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
   @media (min-width: 860px) {
-    .v9-ws-notes-split { grid-template-columns: minmax(240px, 38fr) minmax(0, 62fr); }
+    .v9-ws-notes-split { grid-template-columns: 260px minmax(0, 1fr); }
     .v9-ws-notes-feed { max-block-size: calc(100dvb - 240px); overflow-y: auto; padding-inline-end: 0.15rem; }
   }
   @media (max-width: 759px) {
@@ -297,11 +300,10 @@
     .v9-ws-notes-toggles, .v9-ws-notes-handoff-actions { margin-inline-start: 0; }
   }
   @media (max-width: 639px) {
-    .v9-ws-subnav .va-tb-btn { min-block-size: 44px; min-inline-size: 44px; padding-inline: 0.55rem; }
+    .v9-ws-subnav .va-tb-btn { position: relative; min-block-size: 30px; block-size: 30px; min-inline-size: 0; padding-inline: 0.55rem; }
     .v9-ws-subnav .v9-tab-count { white-space: nowrap; flex-shrink: 0; }
     .v9-ws-notes-proj-signal { align-self: center; padding: 0.2rem 0.58rem; }
     .v9-ws-notes-proj-signal::after { inset: -9px -2px; }
-    .v9-ws-notes-gemini-pill::after { inset: 0; }
     .v9-ws-notes-hdr, .v9-ws-notes-hdr-left { flex-wrap: nowrap; gap: 0.35rem; }
     .v9-ws-notes-hdr.v9-handoffs-hdr,
     .v9-handoffs-hdr { flex-direction: column; align-items: stretch; flex-wrap: nowrap; gap: 0.45rem; }
@@ -311,17 +313,27 @@
     .v9-handoffs-controls-row { order: 0; display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 0.4rem 0.6rem; inline-size: 100%; margin-inline-start: 0; }
     .v9-handoffs-counts { display: inline-flex; flex-wrap: wrap; gap: 6px; }
     .v9-ws-notes-title { font-size: var(--ts-sm); }
-    .v9-ws-notes-gemini-pill { min-block-size: 44px; padding: 0.2rem 0.5rem; font-size: 11px; }
+    .v9-ws-notes-gemini-pill { position: relative; min-block-size: 30px; block-size: 30px; padding: 0.15rem 0.5rem; font-size: 11px; }
+    .v9-ws-notes-filters .va-tb-btn, .v9-ws-notes-proj-chip { position: relative; min-block-size: 30px; block-size: 30px; min-inline-size: 0; }
+    .v9-ws-notes-proj-chip { max-inline-size: min(180px, 100%); padding: 0.15rem 0.65rem; }
     .v9-ws-notes-refresh, .v9-ws-notes-hdr-right .v9-nav-btn,
     .v9-ws-notes-actions .v9-nav-btn, .v9-ws-notes-sec-hdr .v9-nav-btn,
     #v9WsNotesPanel .va-empty-actions .v9-nav-btn,
-    .v9-ws-notes-handoff-actions .v9-ghost-btn,
-    .v9-ws-notes-filters .va-tb-btn, .v9-ws-notes-proj-chip { min-block-size: 44px; min-inline-size: 44px; }
-    .v9-ws-notes-proj-chip { max-inline-size: min(180px, 100%); padding: 0.2rem 0.65rem; }
-    .v9-ws-notes-toggle { min-block-size: 44px; }
-    .v9-ws-notes-section-summary { min-block-size: 44px; padding-block: 0.72rem; box-sizing: border-box; }
+    .v9-ws-notes-handoff-actions .v9-ghost-btn { position: relative; min-block-size: 32px; block-size: 32px; min-inline-size: 0; }
+    .v9-ws-notes-toggle { position: relative; min-block-size: 32px; }
+    .v9-ws-notes-section-summary { position: relative; min-block-size: 32px; padding-block: 0.35rem; box-sizing: border-box; }
   }
   @media (pointer: coarse) {
+    .v9-ws-subnav .va-tb-btn, .v9-ws-notes-filters .va-tb-btn, .v9-ws-notes-proj-chip,
+    .v9-ws-notes-refresh, .v9-ws-notes-hdr-right .v9-nav-btn,
+    .v9-ws-notes-actions .v9-nav-btn, .v9-ws-notes-sec-hdr .v9-nav-btn,
+    #v9WsNotesPanel .va-empty-actions .v9-nav-btn, .v9-ws-notes-handoff-actions .v9-ghost-btn,
+    .v9-ws-notes-toggle, .v9-ws-notes-section-summary { position: relative; }
+    .v9-ws-subnav .va-tb-btn::after, .v9-ws-notes-filters .va-tb-btn::after, .v9-ws-notes-proj-chip::after,
+    .v9-ws-notes-refresh::after, .v9-ws-notes-hdr-right .v9-nav-btn::after,
+    .v9-ws-notes-actions .v9-nav-btn::after, .v9-ws-notes-sec-hdr .v9-nav-btn::after,
+    #v9WsNotesPanel .va-empty-actions .v9-nav-btn::after, .v9-ws-notes-handoff-actions .v9-ghost-btn::after,
+    .v9-ws-notes-toggle::after, .v9-ws-notes-section-summary::after { content: ""; position: absolute; inset: -7px -2px; }
     .v9-pin-marker { inline-size: 30px; block-size: 30px; min-inline-size: 30px; min-block-size: 30px; }
     .v9-pin-quick-rm::after { inset: -6px; }
     .v9-pin-tray .v9-nav-btn, .v9-pin-chips .v9-nav-btn { min-block-size: 32px; min-inline-size: 32px; }

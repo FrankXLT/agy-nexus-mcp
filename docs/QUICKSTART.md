@@ -80,7 +80,7 @@ Verify the `:8098` Host Companion health locally after starting `agy-host-bridge
 curl -s http://127.0.0.1:8098/health
 ```
 
-For full systemd unit files (`agy-host-bridge.service`, `ag-bridge.service`), Docker Compose volume mounts, Nginx Proxy Manager rules, and Cloudflare Tunnel setup, follow the operator guide in **[Deployment Guide](DEPLOYMENT.md)**.
+For full systemd unit files (`agy-host-bridge.service`, `ag-bridge.service`), Docker Compose volume mounts, Nginx Proxy Manager rules, and Cloudflare Tunnel setup, follow the user guide in **[Deployment Guide](DEPLOYMENT.md)**.
 
 ---
 
@@ -150,5 +150,5 @@ git worktree prune
 - **[04 · Everyday Workflows](EVERYDAY_WORKFLOWS.md)** — End-to-end developer journeys for staged handoffs, Launch Cards, and Cross-Project Notes follow-ups.
 - **[05 · Reading Overwatch Studio](STUDIO_TOUR.md)** — Walkthrough of the symmetric 5-tab cockpit (**Analytics**, **Billing Metrics**, **Handoffs**, **Relays**, and **Docs & Captures**).
 - **[06 · System Architecture & Security](ARCHITECTURE.md)** — Two-doorway security boundaries, Lease-Only MCP Gate, Praxis index caching, and host-bridge isolation.
-- **[07 · Deployment & Reverse Proxy](DEPLOYMENT.md)** — Operator setup for `init_secrets.py`, systemd services, Docker Compose, Nginx Proxy Manager, and Cloudflare.
+- **[07 · Deployment & Reverse Proxy](DEPLOYMENT.md)** — User setup for `init_secrets.py`, systemd services, Docker Compose, Nginx Proxy Manager, and Cloudflare.
 - **[08 · Tools, Roles & Price Book](REFERENCE.md)** — Complete `28`-tool inventory, environment variables, ports, and model routing tables.

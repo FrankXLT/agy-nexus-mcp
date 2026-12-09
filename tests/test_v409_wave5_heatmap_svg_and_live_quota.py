@@ -278,10 +278,10 @@ const HM = ctx.window.AgyV9.Heatmap;
 const AN = ctx.window.AgyV9.Analytics;
 
 const g1440 = HM.resolveGridGeometry(53, { clientWidth: 1360 });
-assert.strictEqual(g1440.cellPx, 22);
+assert.strictEqual(g1440.cellPx, 21);
 assert.strictEqual(g1440.gapPx, 3);
 const g1440Pinned = HM.resolveGridGeometry(53, { clientWidth: 1100 });
-assert.strictEqual(g1440Pinned.cellPx, 17);
+assert.strictEqual(g1440Pinned.cellPx, 16);
 assert.strictEqual(g1440Pinned.gapPx, 3);
 
 ctx.window.innerWidth = 900;

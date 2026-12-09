@@ -405,9 +405,9 @@
     const list = (Array.isArray(leases) ? leases : []).filter((l) => l && !l.revoked);
     if (!list.length) { host.appendChild(el("p", "v9-pk-empty", "No active scoped leases.")); syncLeaseTicker([]); return; }
     list.forEach((l) => {
-      const lid = String(l.lease_id || ""), isSt = l.standing === true, proj = l.project_name || l.project_id, sc = l.session_count != null ? Number(l.session_count) : (Array.isArray(l.session_ids) ? l.session_ids.length : (l.session_id ? 1 : 0));
+      const lid = String(l.lease_id || ""), mc = String(l.match_code || "").trim(), matchTxt = mc ? ("Match " + mc) : "", isSt = l.standing === true, proj = l.project_name || l.project_id, sc = l.session_count != null ? Number(l.session_count) : (Array.isArray(l.session_ids) ? l.session_ids.length : (l.session_id ? 1 : 0));
       const scopeTxt = isSt ? "Standing Read-Only" : (l.scope === "read_write" ? "Timed Write & Relay" : (l.scope === "read_handoff" ? "Timed Handoff" : "Timed Read-Only"));
-      const subTxt = isSt ? ["Active until revoked", lid, l.token_prefix].filter(Boolean).join(" \u00b7 ") : [`Max ${formatDuration(l.remaining_max_s)} \u00b7 Idle ${formatDuration(l.remaining_revisit_s)}`, `${sc} session(s)`, lid, l.token_prefix].filter(Boolean).join(" \u00b7 ");
+      const subTxt = isSt ? ["Active until revoked", matchTxt, lid].filter(Boolean).join(" \u00b7 ") : [`Max ${formatDuration(l.remaining_max_s)} \u00b7 Idle ${formatDuration(l.remaining_revisit_s)}`, matchTxt, `${sc} session(s)`, lid].filter(Boolean).join(" \u00b7 ");
       const badges = appendAll(el("div", "v9-pk-badges"), [el("span", "v9-pk-badge v9-lease-tier-badge", scopeTxt, { "data-tier": isSt ? "standing" : "timed" }), proj ? el("span", "v9-pk-badge", proj) : null]);
       const meta = appendAll(el("div", "v9-pk-meta"), [el("div", "v9-pk-title", l.chat_label || proj || "Project"), el("div", "v9-pk-sub", subTxt), badges]);
       host.appendChild(appendAll(el("div", "v9-lease-item", null, { "data-lease-id": lid, "data-tier": isSt ? "standing" : "timed" }), [meta, appendAll(el("div", "v9-pk-actions"), [isSt ? null : el("span", "v9-pk-badge", `${l.duration_hours || 4}h`), mkBtn("v9-nav-btn v9-btn-danger-outline", "Revoke", () => revokeLease(lid), { "data-v9-revoke-lease": lid })])]));

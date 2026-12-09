@@ -36,7 +36,7 @@
     })();
   </script>
   <!-- AGY_BUNDLE_CSS -->
-  <link rel="stylesheet" href="/web/v9/dist/v9_studio_css.a2a0687c.min.css?v=5.2.1" />
+  <link rel="stylesheet" href="/web/v9/dist/v9_studio_css.54a3e93e.min.css?v=5.2.1" />
   <!-- /AGY_BUNDLE_CSS -->
 </head>
 <body>
@@ -142,7 +142,7 @@
       <div id="v9PasskeyUnlockRow" class="v9-input-row hidden"><button type="button" id="v9PasskeyUnlockBtn" class="v9-nav-btn v9-btn-primary v9-passkey-cta hidden">Sign in with Passkey</button></div>
       <p id="v9RecoveryUnavailableNote" class="v9-auth-note hidden" role="status">No passkeys are enrolled yet. Connect from an address in AGY_RECOVERY_ALLOWED_IPS to sign in with your recovery password and enroll your first Passkey.</p>
       <!-- AGY_RECOVERY_PASSWORD_START -->
-      <div id="v9PasswordUnlockRow" class="v9-password-unlock-row"><form id="v9UnlockForm" class="v9-input-row" method="post" action="/web#analytics" novalidate><input id="v9UserInput" name="username" type="text" autocomplete="username webauthn" value="nexus-operator" aria-label="Operator username" readonly class="hidden" aria-hidden="true" tabindex="-1" /><input id="v9PassInput" class="v9-input" type="password" placeholder="Recovery &amp; setup password..." aria-label="Recovery and setup password" autocomplete="current-password" /><button type="submit" id="v9UnlockBtn" class="v9-nav-btn">Sign in with Password</button></form></div>
+      <div id="v9PasswordUnlockRow" class="v9-password-unlock-row"><form id="v9UnlockForm" class="v9-input-row" method="post" action="/web#analytics" novalidate><input id="v9UserInput" name="username" type="text" autocomplete="username webauthn" value="nexus-operator" aria-label="Username" readonly class="hidden" aria-hidden="true" tabindex="-1" /><input id="v9PassInput" class="v9-input" type="password" placeholder="Recovery &amp; setup password..." aria-label="Recovery and setup password" autocomplete="current-password" /><button type="submit" id="v9UnlockBtn" class="v9-nav-btn">Sign in with Password</button></form></div>
       <!-- AGY_RECOVERY_PASSWORD_END -->
       <div class="v9-input-row"><button type="button" id="v9PreviewDemoBtn" class="v9-nav-btn">Preview Demo Snapshot</button></div>
       <div id="v9AuthStatus" class="v9-auth-status" role="status" aria-live="polite"></div>
@@ -376,7 +376,7 @@
 
   <dialog id="v9ProfileDrawer" class="v9-profile-drawer" closedby="any" aria-labelledby="v9ProfileDrawerTitle">
     <header class="v9-profile-header">
-      <div class="v9-profile-ident"><svg class="v9-profile-avatar-lg" width="28" height="28" viewBox="0 0 20 20" fill="none" aria-hidden="true"><circle cx="10" cy="10" r="8.2" stroke="currentColor" stroke-width="1.4"/><circle cx="10" cy="7.6" r="2.6" stroke="currentColor" stroke-width="1.4"/><path d="M5.4 15.6c1.2-2.1 2.9-3.1 4.6-3.1s3.4 1 4.6 3.1" stroke="currentColor" stroke-width="1.4" stroke-linecap="round"/></svg><div class="v9-profile-meta"><h2 id="v9ProfileDrawerTitle" class="v9-profile-title">Operator Profile</h2><span id="v9ProfileAuthStatus" class="v9-auth-slot" data-auth-slot="github-ready">GitHub Sign-In Ready</span><span id="v9ProfileReadinessPill" class="va-pill v9-profile-readiness" data-variant="status" data-state="nominal">Local</span></div></div>
+      <div class="v9-profile-ident"><svg class="v9-profile-avatar-lg" width="28" height="28" viewBox="0 0 20 20" fill="none" aria-hidden="true"><circle cx="10" cy="10" r="8.2" stroke="currentColor" stroke-width="1.4"/><circle cx="10" cy="7.6" r="2.6" stroke="currentColor" stroke-width="1.4"/><path d="M5.4 15.6c1.2-2.1 2.9-3.1 4.6-3.1s3.4 1 4.6 3.1" stroke="currentColor" stroke-width="1.4" stroke-linecap="round"/></svg><div class="v9-profile-meta"><h2 id="v9ProfileDrawerTitle" class="v9-profile-title">User Profile</h2><span id="v9ProfileAuthStatus" class="v9-auth-slot" data-auth-slot="github-ready">GitHub Sign-In Ready</span><span id="v9ProfileReadinessPill" class="va-pill v9-profile-readiness" data-variant="status" data-state="nominal">Local</span></div></div>
       <button type="button" id="v9ProfileDrawerCloseBtn" class="v9-nav-btn" aria-label="Close workspace drawer"><svg width="12" height="12" viewBox="0 0 16 16" fill="none" aria-hidden="true"><path d="M4 4L12 12M12 4L4 12" stroke="currentColor" stroke-width="1.7" stroke-linecap="round"/></svg><span>Close</span></button>
     </header>
     <div id="v9DrawerNavTabs" class="v9-drawer-tabs" role="tablist" aria-label="Workspace drawer sections">
@@ -388,7 +388,7 @@
     </div>
     <div class="v9-drawer-body">
       <section id="v9DrawerPanelProfile" class="v9-drawer-panel" role="tabpanel" aria-labelledby="v9DrawerTabProfile" data-drawer-panel="profile" tabindex="0">
-        <div class="v9-settings-section"><h3 class="v9-settings-label">Operator Identity &amp; Auth</h3><p class="v9-settings-hint">Local workstation operator profile. Passkey session leases and GitHub sign-in readiness sync across Cockpit views.</p><div class="v9-profile-slot-card" data-auth-slot="github-ready">GitHub Sign-In: Local Operator Mode</div></div>
+        <div class="v9-settings-section"><h3 class="v9-settings-label">User Account &amp; Sign-In</h3><p class="v9-settings-hint">Local workstation user profile. Passkey session leases and GitHub sign-in readiness sync across Cockpit views.</p><div class="v9-profile-slot-card" data-auth-slot="github-ready">GitHub Sign-In: Local User Mode</div></div>
       </section>
       <section id="v9DrawerPanelSettings" class="v9-drawer-panel" role="tabpanel" aria-labelledby="v9DrawerTabSettings" data-drawer-panel="settings" tabindex="0" hidden>
         <div id="v9SettingsTablist" class="v9-settings-tabs" role="tablist" aria-label="Settings sections">
@@ -430,8 +430,8 @@
           <section class="v9-about-section" aria-label="Visual metric glossary"><h3 class="v9-settings-label">Metric Glossary</h3><div id="v9MetricGlossary" class="v9-glossary-grid"></div></section>
         </div>
       </section>
-      <section id="v9DrawerPanelNewsfeed" class="v9-drawer-panel" role="tabpanel" aria-labelledby="v9DrawerTabNewsfeed" data-drawer-panel="newsfeed" tabindex="0" hidden><div id="v9DrawerNewsfeedSlot" class="v9-drawer-slot"><p class="v9-settings-hint">Workspace release &amp; telemetry feed slot.</p></div></section>
-      <section id="v9DrawerPanelIssue" class="v9-drawer-panel" role="tabpanel" aria-labelledby="v9DrawerTabIssue" data-drawer-panel="issue" tabindex="0" hidden><div id="v9DrawerIssueSlot" class="v9-drawer-slot"><p class="v9-settings-hint">Issue &amp; diagnostics report slot.</p></div></section>
+      <section id="v9DrawerPanelNewsfeed" class="v9-drawer-panel" role="tabpanel" aria-labelledby="v9DrawerTabNewsfeed" data-drawer-panel="newsfeed" tabindex="0" hidden><div id="v9DrawerNewsfeedSlot" class="v9-drawer-slot"><p class="v9-settings-hint">Release highlights, price book sync, and telemetry updates.</p></div></section>
+      <section id="v9DrawerPanelIssue" class="v9-drawer-panel" role="tabpanel" aria-labelledby="v9DrawerTabIssue" data-drawer-panel="issue" tabindex="0" hidden><div id="v9DrawerIssueSlot" class="v9-drawer-slot"><p class="v9-settings-hint">Issue diagnostics summary and GitHub issue prefill.</p></div></section>
     </div>
     <footer class="v9-profile-footer"><button type="button" id="v9LockBtn" class="v9-nav-btn v9-drawer-lock-btn hidden" aria-label="Lock Studio" title="Lock Studio"><svg class="v9-ico" width="14" height="14" aria-hidden="true"><use href="#fa-lock" /></svg><span>Lock Studio</span></button></footer>
   </dialog>
@@ -443,7 +443,7 @@
   <script src="/web/v9/dist/v9_vendor.6e33bb74.min.js?v=5.2.1" defer></script>
   <script src="/web/demo_snapshot.js?v=5.2.1" defer></script>
   <script src="/web/v9/dist/v9_gallery_tools.cc494492.min.js?v=5.2.1" defer></script>
-  <script src="/web/v9/dist/v9_studio_js.b437f89a.min.js?v=5.2.1" defer></script>
+  <script src="/web/v9/dist/v9_studio_js.fa430435.min.js?v=5.2.1" defer></script>
   <!-- /AGY_BUNDLE_DEFER -->
 </body>
 </html>

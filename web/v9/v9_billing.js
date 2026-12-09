@@ -157,7 +157,7 @@
     const daysTxt = fmtActiveDays(actDays), subPrefix = spanPrefix ? `${spanPrefix} \u00b7 ` : "";
     return {
       opt,
-      subNote: todayOnly ? `${subPrefix}${daysTxt}` : `${subPrefix}${daysTxt} \u00b7 Min / Avg / Max${showL24 ? " + Last 24h" : ""}`,
+      subNote: `${subPrefix}${daysTxt}`,
       footNote: "",
     };
   }

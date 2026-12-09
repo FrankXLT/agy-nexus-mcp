@@ -226,6 +226,8 @@
   .v9-sub-rollup-btn[aria-expanded="true"] .v9-sub-chev { transform: rotate(90deg); color: var(--text-primary); }
   .v9-sub-unreg-child td:first-child { padding-inline-start: 1.35rem; }
   .v9-sub-unreg-child td { color: var(--text-secondary); }
+  .v9-proj-other-child td { background: color-mix(in oklab, var(--bg-elevated) 38%, var(--bg-surface)); color: var(--text-secondary); }
+  .v9-proj-other-child td:first-child { padding-inline-start: 1.5rem; position: relative; border-inline-start: 2px solid var(--border-subtle); }
 
   @media (forced-colors: active) {
     .v9-spk-rail { border-color: CanvasText; background: Canvas; }
@@ -246,6 +248,7 @@
     .v9-caliper-midtick { background: CanvasText; }
     .v9-caliper-endcap { border-color: CanvasText; }
     .v9-pool-split-pill, .v9-model-tag { border: 1px solid CanvasText; }
+    .v9-proj-other-child td:first-child { border-inline-start-color: CanvasText; }
   }
 }
 
@@ -278,6 +281,7 @@
     .v9-stage .v9-sub-rollup-btn { min-block-size: 26px; white-space: normal; line-height: 1.25; }
     .v9-stage .v9-proj-recent-strip { max-inline-size: 155px; }
   }
+  .v9-stage .v9-table tr.v9-proj-other-child td:first-child, table.v9-bill-table tr.v9-proj-other-child td:first-child { padding-inline-start: 1.5rem; }
 
   /* Ensure 4 swatches + [Compact | Comfortable] fit comfortably inside 280px rail even under 4K rem scaling */
   .v9-nav-rail .v9-rail-footer { padding: 4px 6px; gap: 4px; }

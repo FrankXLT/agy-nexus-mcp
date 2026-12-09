@@ -189,15 +189,23 @@
     if (!pop || pop.classList?.contains?.("hidden")) return;
     const vw = typeof window !== "undefined" && Number(window.innerWidth) > 0 ? Number(window.innerWidth) : 1024;
     const vh = typeof window !== "undefined" && Number(window.innerHeight) > 0 ? Number(window.innerHeight) : 768;
-    const pad = 8;
+    const pad = 8, isFixed = typeof getComputedStyle === "function" && getComputedStyle(pop).position === "fixed";
     if (pop.style) {
       pop.style.removeProperty?.("inset-inline-start"); pop.style.removeProperty?.("inset-inline-end");
+      if (isFixed) pop.style.transform = "none"; else pop.style.removeProperty?.("transform");
       pop.style.maxInlineSize = `${Math.max(220, Math.min(390, vw - pad * 2))}px`;
       pop.style.maxBlockSize = `${Math.max(160, vh - 76)}px`;
     }
     if (typeof pop.getBoundingClientRect !== "function" || !pop.style) return;
-    const r = pop.getBoundingClientRect(), pLeft = pop.parentElement?.getBoundingClientRect?.().left || 0;
+    const r = pop.getBoundingClientRect();
     if (r.top > 0) pop.style.maxBlockSize = `${Math.max(160, vh - Math.ceil(r.top) - 12)}px`;
+    if (isFixed) {
+      if (r.left < pad) { pop.style.insetInlineEnd = "auto"; pop.style.insetInlineStart = `${pad}px`; }
+      const r2 = pop.getBoundingClientRect();
+      if (r2.right > vw - pad) { pop.style.insetInlineEnd = "auto"; pop.style.insetInlineStart = `${Math.max(pad, Math.floor(r2.left - (r2.right - (vw - pad))))}px`; }
+      return;
+    }
+    const pLeft = pop.parentElement?.getBoundingClientRect?.().left || 0;
     if (r.left < pad) { pop.style.insetInlineEnd = "auto"; pop.style.insetInlineStart = `${Math.ceil(pad - pLeft)}px`; }
     const r2 = pop.getBoundingClientRect();
     if (r2.right > vw - pad) {
@@ -211,13 +219,19 @@
   function openPopover() {
     const pop = getEl("v9NoticePopover");
     if (!pop) return;
-    updateNoticeChrome(); pop.classList?.remove?.("hidden"); getEl("v9NoticeBtn")?.setAttribute?.("aria-expanded", "true"); positionPopover();
+    V9._periodPopover?.closePeriodPopover?.(false);
+    updateNoticeChrome(); pop.classList?.remove?.("hidden"); getEl("v9NoticeBtn")?.setAttribute?.("aria-expanded", "true");
+    getEl("v9Topbar")?.classList?.add?.("is-popover-open"); positionPopover();
   }
 
   function closePopover(restoreFocus) {
     const pop = getEl("v9NoticePopover"), btn = getEl("v9NoticeBtn");
     const wasOpen = Boolean(pop && !pop.classList?.contains?.("hidden"));
-    if (wasOpen) { pop.classList?.add?.("hidden"); pop.style?.removeProperty?.("inset-inline-start"); pop.style?.removeProperty?.("inset-inline-end"); }
+    if (wasOpen) {
+      pop.classList?.add?.("hidden");
+      pop.style?.removeProperty?.("inset-inline-start"); pop.style?.removeProperty?.("inset-inline-end"); pop.style?.removeProperty?.("transform");
+    }
+    getEl("v9Topbar")?.classList?.remove?.("is-popover-open");
     btn?.setAttribute?.("aria-expanded", "false");
     if (wasOpen && restoreFocus && typeof btn?.focus === "function") btn.focus();
   }
@@ -258,6 +272,8 @@
       const el = getEl(id);
       if (el && el.dataset?.v9Bound !== "1") { if (el.dataset) el.dataset.v9Bound = "1"; el.addEventListener?.("click", (e) => { e?.stopPropagation?.(); fn(); }); }
     });
+    const pop = getEl("v9NoticePopover");
+    if (pop && pop.dataset?.v9PopBound !== "1") { if (pop.dataset) pop.dataset.v9PopBound = "1"; pop.addEventListener?.("click", (e) => e?.stopPropagation?.()); }
     updateNoticeChrome();
     if (eventsBound) return;
     eventsBound = true;

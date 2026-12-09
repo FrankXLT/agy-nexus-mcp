@@ -12,9 +12,7 @@ from typing import Any
 from agy_nexus.git_remote import count_project_captures_fast, read_project_git_remote, read_relay_cockpit_signals
 from agy_nexus.media_discovery import format_relative_age, parse_iso_epoch
 from agy_nexus.model_pricing import classify_model_key, get_canonical_model_keys, load_model_catalog
-from agy_nexus.stats_budget_views import (
-    empty_rework_counters, extract_efficiency_fields, merge_rework_fields, session_epf_sample,
-)
+from agy_nexus.stats_budget_views import empty_rework_counters, extract_efficiency_fields, merge_rework_fields, session_epf_sample
 from agy_nexus.stats_metrics import compute_daily_range_metrics, sum_slots_in_set
 from agy_nexus.telemetry_scanner import normalize_workspace_name
 
@@ -39,10 +37,7 @@ def load_projects_meta(agy_config_dir: Path) -> dict[str, dict[str, Any]]:
     return proj_map
 
 
-def resolve_subagent_model(
-    agent_role: str, parent_id: str, parent_model_map: dict[str, str],
-    main_mk: str, main_switch_date: str, day_or_slot: str, agent_target_map: dict[str, str] | None = None,
-) -> tuple[str, bool]:
+def resolve_subagent_model(agent_role: str, parent_id: str, parent_model_map: dict[str, str], main_mk: str, main_switch_date: str, day_or_slot: str, agent_target_map: dict[str, str] | None = None) -> tuple[str, bool]:
     """Return (canonical_model_key, is_inherited) for a subagent conversation."""
     r_low = (agent_role or "").strip().lower()
     if agent_target_map and r_low in agent_target_map:
@@ -67,15 +62,39 @@ def resolve_root_conversation(cid: str, db_convs: dict[str, dict[str, Any]]) -> 
     return cur
 
 
+_TITLE_ACRONYMS = frozenset({"AGY", "MCP", "API", "AI", "UI", "CLI", "SDK", "DB", "QA"})
+
+
+def friendly_project_title(raw_slug: str) -> str:
+    """Format a workspace/project slug into a friendly title while preserving tech acronyms."""
+    s = (raw_slug or "").strip().removeprefix("ws:").strip()
+    words = [w for w in re.split(r"[-_\s]+", s) if w] if s and s.lower() != "unassigned" else []
+    if not words: return "Unassigned Workspace"
+    return " ".join(w.upper() if w.upper() in _TITLE_ACRONYMS else (w[0].upper() + w[1:] if not w.isupper() and any(c.isupper() for c in w) else w.capitalize()) for w in words)
+
+
+def _is_raw_slug_or_path(name: str, *raw_tokens: str) -> bool:
+    n = name.strip()
+    return not n or n.startswith(("ws:", "/")) or n in {t for t in raw_tokens if t} or (" " not in n and ("-" in n or "_" in n) and n.lower() == n)
+
+
 def resolve_canonical_project(meta: dict[str, Any], projects_map: dict[str, dict[str, Any]]) -> tuple[str, str, str]:
     """Resolve canonical (project_id, project_name, workspace_path) matching session_tree.py."""
     pid, wpath = str(meta.get("project_id") or "").strip(), str(meta.get("workspace") or "").rstrip("/")
-    if not wpath and pid in projects_map and (p_paths := projects_map[pid].get("workspace_paths") or []):
-        wpath = str(p_paths[0])
+    cand_slug = pid.removeprefix("ws:").strip().lower()
+    if not wpath and pid in projects_map and (p_paths := projects_map[pid].get("workspace_paths") or []): wpath = str(p_paths[0]).rstrip("/")
     norm_repo = normalize_workspace_name(wpath) if wpath else "unassigned"
-    if not pid and wpath:
-        pid = next((cid for cid, p in projects_map.items() if any(wpath == p_ws or normalize_workspace_name(p_ws) == norm_repo for p_ws in (p.get("workspace_paths") or []))), "")
-    pname = str((projects_map.get(pid) or {}).get("name") or norm_repo or "Unassigned Workspace")
+    if pid not in projects_map and (wpath or cand_slug):
+        norm_low, cand_tok = norm_repo.lower(), re.sub(r"[^a-z0-9]+", "-", cand_slug).strip("-") if cand_slug else ""
+        for cid, p in projects_map.items():
+            p_paths = [str(pw).rstrip("/") for pw in (p.get("workspace_paths") or []) if pw]
+            p_slug = re.sub(r"[^a-z0-9]+", "-", str(p.get("name") or "").lower()).strip("-")
+            if (wpath and any(wpath == pw or normalize_workspace_name(pw).lower() == norm_low for pw in p_paths)) or (cand_slug and ((p_slug and p_slug in (cand_slug, cand_tok)) or any(normalize_workspace_name(pw).lower() == cand_slug or Path(pw).name.lower() == cand_slug for pw in p_paths))):
+                pid = cid
+                if not wpath and p_paths: wpath, norm_repo = p_paths[0], normalize_workspace_name(p_paths[0]) or "unassigned"
+                break
+    reg_name = str((projects_map.get(pid) or {}).get("name") or "").strip()
+    pname = reg_name if (reg_name and not _is_raw_slug_or_path(reg_name, wpath, norm_repo, cand_slug, pid)) else friendly_project_title(norm_repo if norm_repo != "unassigned" else (cand_slug or "Unassigned Workspace"))
     return (pid or f"ws:{norm_repo}"), pname, wpath
 
 
@@ -136,16 +155,10 @@ def _fold_bucket_rw(pb: dict[str, Any], st_info: dict[str, Any]) -> None:
 
 def _pop_rw_state(bucket: dict[str, Any]) -> tuple[dict[str, int] | None, int, bool, set[str], int, float, int]:
     """Pop internal rework/tool/epf accumulators from a project bucket so no raw sets remain."""
-    return (
-        bucket.pop("_rw", None), int(bucket.pop("_rw_surv", 0) or 0), bool(bucket.pop("_rw_has_surv", False)),
-        bucket.pop("_rw_hashes", None) or set(), int(bucket.pop("_win_tools", 0) or 0),
-        float(bucket.pop("_epf_sum", 0.0) or 0.0), int(bucket.pop("_epf_sessions", 0) or 0),
-    )
+    return (bucket.pop("_rw", None), int(bucket.pop("_rw_surv", 0) or 0), bool(bucket.pop("_rw_has_surv", False)), bucket.pop("_rw_hashes", None) or set(), int(bucket.pop("_win_tools", 0) or 0), float(bucket.pop("_epf_sum", 0.0) or 0.0), int(bucket.pop("_epf_sessions", 0) or 0))
 
 
-def _pick_working_on_now(
-    sessions: list[dict[str, Any]], working_map: dict[str, str], pid: str, pname: str, ws_paths: list[str],
-) -> str:
+def _pick_working_on_now(sessions: list[dict[str, Any]], working_map: dict[str, str], pid: str, pname: str, ws_paths: list[str]) -> str:
     """Resolve working_on_now from relay status board or most recent active session."""
     ws_slug, p_norm = (Path(ws_paths[0]).name.lower() if ws_paths else ""), re.sub(r"[^a-z0-9]+", "-", pname.lower()).strip("-")
     for key in (pid, pid.lower(), pid.removeprefix("ws:").lower(), ws_slug, p_norm):
@@ -178,13 +191,7 @@ def _cockpit_fields(pb: dict[str, Any], relay_signals: dict[str, Any], *, brain_
     }
 
 
-def _make_session_summary(
-    *, cid: str, pid: str, pname: str, wpath: str, ws_short: str, title: str, status: str,
-    is_run: bool, is_pin: bool, is_ret: bool, has_job: bool, w_steps: int, w_toks: int, w_cost: int,
-    tot_steps: int, sub_runs: int, last_iso: str, last_ts: float, rel_age: str,
-    s1_st: dict[str, int], s1_tk: dict[str, int], s1_cs: dict[str, int],
-    l24: set[str], has_l24: bool, index: str = "", mode: str = "", task_preview: str = "",
-) -> dict[str, Any]:
+def _make_session_summary(*, cid: str, pid: str, pname: str, wpath: str, ws_short: str, title: str, status: str, is_run: bool, is_pin: bool, is_ret: bool, has_job: bool, w_steps: int, w_toks: int, w_cost: int, tot_steps: int, sub_runs: int, last_iso: str, last_ts: float, rel_age: str, s1_st: dict[str, int], s1_tk: dict[str, int], s1_cs: dict[str, int], l24: set[str], has_l24: bool, index: str = "", mode: str = "", task_preview: str = "") -> dict[str, Any]:
     """Build a normalized session summary dict for project hierarchy buckets."""
     return {
         "index": index, "conversation_id": cid, "short_id": cid[:8], "title": title,
@@ -212,12 +219,13 @@ def _fold_archived_projects(
         if not (a_steps > 0 or a_toks > 0 or a_cost > 0): continue
         raw_pid = str(ap.get("project_id") or ap_pid or "").strip()
         ap_ws = str(ap.get("workspace") or next(iter(ap.get("workspaces") or ()), "") or "").strip()
-        c_pid, c_pname, _ = resolve_canonical_project({"project_id": "" if raw_pid.startswith("ws:") else raw_pid, "workspace": ap_ws}, projects_map)
-        pid = c_pid if (not raw_pid or (raw_pid.startswith("ws:") and not c_pid.startswith("ws:"))) else raw_pid
+        c_pid, c_pname, _ = resolve_canonical_project({"project_id": raw_pid, "workspace": ap_ws}, projects_map)
+        pid = c_pid if (not raw_pid or c_pid in projects_map or (raw_pid.startswith("ws:") and not c_pid.startswith("ws:"))) else raw_pid
         pm_info = projects_map.get(pid) or {}
-        pname = str(pm_info.get("name") or ap.get("project_name") or c_pname or pid)
+        pm_name, ap_name = str(pm_info.get("name") or "").strip(), str(ap.get("project_name") or "").strip()
+        pname = pm_name if (pm_name and not _is_raw_slug_or_path(pm_name, pid, pid.removeprefix("ws:"), ap_ws)) else (ap_name if (ap_name and not _is_raw_slug_or_path(ap_name, pid, pid.removeprefix("ws:"), ap_ws)) else (c_pname or friendly_project_title(pm_name or ap_name or pid)))
         pb = proj_buckets.setdefault(pid, init_bucket(pid, pname))
-        if pm_info.get("name") and (not pb.get("project_name") or pb["project_name"] == pid): pb["project_name"] = str(pm_info["name"])
+        if pname and (not pb.get("project_name") or _is_raw_slug_or_path(str(pb["project_name"]), pid, pid.removeprefix("ws:"), ap_ws)): pb["project_name"] = pname
         for aw in [*(ap.get("workspaces") or ()), ap_ws]:
             if (cw := str(aw or "").rstrip("/")) and cw not in pb["workspaces"]: pb["workspaces"].append(cw)
         pb["window_steps"] += a_steps; pb["window_tokens"] += a_toks; pb["window_cost_micros"] += a_cost

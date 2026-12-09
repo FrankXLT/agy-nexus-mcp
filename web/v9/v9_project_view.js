@@ -104,6 +104,17 @@
       if (next && V9.TableSort?.setSort && V9.state?.bundle?.project_scope) { V9.TableSort.setSort("sessions", next, "desc"); resortProjTable(V9.state.bundle, renderProjectSessionsCard, lastActions || {}); }
     });
   }
+  const SHORT_MONTHS = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"];
+  function fmtPeakDate(raw) {
+    const s = String(raw || "").trim();
+    if (!s) return "\u2014";
+    const m = /^(\d{4})-(\d{2})-(\d{2})(?:$|T)/.exec(s);
+    if (m) {
+      const mo = Number(m[2]), day = Number(m[3]);
+      if (mo >= 1 && mo <= 12 && day >= 1 && day <= 31) return `${SHORT_MONTHS[mo - 1]} ${day}`;
+    }
+    return V9.Charts?.formatShortDateLabel ? (V9.Charts.formatShortDateLabel(s) || s) : s;
+  }
   function renderProjectKpis(b) {
     const grid = document.getElementById("v9KpiGrid");
     if (!grid || !b || !b.project_scope) return false;
@@ -121,7 +132,7 @@
     const mcpVal = (mcp.wsCount > 0 || mcp.glCount > 0) ? (mcp.glCount > 0 ? `${mcp.wsCount} Workspace \u00b7 ${mcp.glCount} Global` : `${mcp.wsCount} Workspace`) : "0 Workspace";
     const mcpShort = (mcp.wsCount > 0 || mcp.glCount > 0) ? (mcp.glCount > 0 ? `${mcp.wsCount} WS \u00b7 ${mcp.glCount} Glb` : `${mcp.wsCount} WS`) : "0 WS";
     grid.innerHTML = [
-      kpiCardMarkup({ tile: "steps", activeMetric: activeTile === "steps", label: "Project Throughput", value: `${V9.fmtNum(k.window_steps || 0)} steps`, badge: `${actDays}/${Number(p.total_days || 0)}d`, meta: [`${sharePct}% of workstation`, `Avg ${V9.fmtNum(k.avg_daily_steps || 0)}/d`, `Peak ${peak.date || "\u2014"}`] }),
+      kpiCardMarkup({ tile: "steps", activeMetric: activeTile === "steps", label: "Project Throughput", value: `${V9.fmtNum(k.window_steps || 0)} steps`, badge: `${actDays}/${Number(p.total_days || 0)}d`, meta: [`${sharePct}% of workstation`, `Avg ${V9.fmtNum(k.avg_daily_steps || 0)}/d`, `Peak ${fmtPeakDate(peak.date)}`] }),
       kpiCardMarkup({ tile: "tokens", activeMetric: activeTile === "tokens", label: "Tokens and Cache", value: fmtTok(k.window_tokens || 0), badge: `${activeSess}/${totalSess} sess`, meta: tokMeta }),
       kpiCardMarkup({ tile: "session_health", activeMetric: false, label: "Session & Context Health", labelHtml: '<span class="v9-kpi-lbl-full">Session &amp; Context Health</span><span class="v9-kpi-lbl-short" aria-hidden="true">Sessions</span>', value: `${runningCount} running \u00b7 ${idleCount} idle`, valueHtml: `<span class="v9-kpi-val-full">${runningCount} running \u00b7 ${idleCount} idle</span><span class="v9-kpi-val-short" aria-hidden="true">${runningCount} run \u00b7 ${idleCount} idle</span>`, state: healthState, pill: healthPill, meta: [`Max ${V9.fmtNum(maxSteps)}/${V9.fmtNum(seam)} steps`, seamCue] }),
       kpiCardMarkup({ tile: "workspace_mcps", activeMetric: false, label: "Workspace MCPs", value: mcpVal, valueHtml: `<span class="v9-kpi-val-full">${esc(mcpVal)}</span><span class="v9-kpi-val-short" aria-hidden="true">${esc(mcpShort)}</span>`, badge: mcp.kb > 0 ? `${mcp.kb.toFixed(1)} KB` : "0.0 KB", meta: mcpMeta }),
@@ -177,7 +188,11 @@
   }
   function renderTopProjectRow(entry, b, metric, isLive, SB, scaleMax, extraCls) {
     const { p, origIdx, pid, pct, avgStepsTxt, actSess, totSess, ageLabel } = entry;
-    const color = V9.UiShared?.resolveProjectColor ? V9.UiShared.resolveProjectColor(p, b) : (typeof V9.getSeriesColor === "function" ? V9.getSeriesColor(p.color_slot != null ? p.color_slot : origIdx) : "#2563EB");
+    const isOtherChild = typeof extraCls === "string" && extraCls.split(/\s+/).includes("v9-proj-other-child");
+    const themeAttr = typeof document !== "undefined" ? String(document.documentElement?.getAttribute?.("data-theme") || document.body?.getAttribute?.("data-theme") || "") : "";
+    const isDark = themeAttr === "dark" || themeAttr === "dark-paper" || V9.state?.theme === "dark" || V9.state?.theme === "dark-paper";
+    const resolvedColor = V9.UiShared?.resolveProjectColor ? V9.UiShared.resolveProjectColor(p, b) : (typeof V9.getSeriesColor === "function" ? V9.getSeriesColor(p.color_slot != null ? p.color_slot : origIdx) : "#2563EB");
+    const color = isOtherChild ? (isDark ? "#94a3b8" : "#64748b") : resolvedColor;
     const CB = V9.CaliperBars || SB, latestSid = latestProjectSessionId(p), barHtml = buildCaliperBar(p, pct, p.target_pct, metric, isLive, color, `${avgStepsTxt}/d avg`, scaleMax, CB || SB);
     const pname = p.project_name || pid, escPid = esc(pid), escName = esc(pname), canWs = Boolean(latestSid || actSess > 0 || totSess > 0);
     const metricVal = metric === "tokens" ? V9.fmtNum(p.window_tokens || 0) : V9.fmtNum(p.window_steps || 0);

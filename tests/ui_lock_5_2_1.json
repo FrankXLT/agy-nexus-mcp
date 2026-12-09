@@ -197,5 +197,68 @@
     "subagent_expected_runs": 2,
     "subagent_max_steps_lt": 30,
     "wire_min_window_calls": 16
+  },
+  "wave2": {
+    "controls": {
+      "row2_min_block_size_px": 42,
+      "tb_group_range_px": [30, 32],
+      "tb_btn_range_px": [26, 28],
+      "forbidden_row2_group_sizes_px": [36, 28],
+      "forbidden_row2_mobile_btn_sizes_px": [22, 24],
+      "subbar_range_px": [30, 32],
+      "forbidden_mobile_pill_px": 44,
+      "collapsed_mobile_views": ["handoffs", "relays"],
+      "mobile_collapse_max_width_px": 679,
+      "popover_open_min_z": 70
+    },
+    "profile_and_rename": {
+      "required_ui_strings": [
+        "User Profile",
+        "User Account & Sign-In",
+        "GitHub Sign-In: Local User Mode",
+        "aria-label=\"Username\""
+      ],
+      "forbidden_word": "operator",
+      "allowed_internal_id": "nexus-operator",
+      "drawer_tabs_min_pad_end_rem": 1.25,
+      "close_btn_px": 28,
+      "lock_btn_range_px": [32, 34],
+      "settings_subtab_px": 32,
+      "compact_control_range_px": [30, 32],
+      "switch_size_px": [32, 18],
+      "palette_dot_px": 10,
+      "forbidden_about_latest": ["vunknown", "unknown"],
+      "health_headers": ["Module", "Lines", "Sym", "Status"],
+      "health_stripped_prefix": "src/agy_nexus/",
+      "lease_match_code": "M9K2",
+      "lease_secret_prefix": "nxl_secret",
+      "forbidden_stub_texts": ["feed slot", "report slot"]
+    },
+    "analytics_and_tables": {
+      "heatmap_rails_selector": ".v9-heat-rails",
+      "heatmap_left_rail_selector": ".v9-heat-dow-left",
+      "heatmap_right_rail_selector": ".v9-heat-dow-right",
+      "subtools_min_col1_px": 170,
+      "errors_forbidden_chevron": "\u25b8",
+      "cadence_forbidden_substrings": ["Min / Avg / Max", "Last 24h"],
+      "project_peak_prefix": "Peak Dec ",
+      "project_peak_forbidden_prefix": "Peak 2026-",
+      "sessions_share_max_narrow_px": 159
+    },
+    "billing_and_projects": {
+      "tablet_caliper_max_px": 190,
+      "billing_sessions_compact_hdr": "MKT VALUE",
+      "billing_sessions_full_hdr": "Market Value $",
+      "mobile_billing_table_min_px": 500,
+      "other_child_indent_rem": 1.5,
+      "other_child_slate_hex": ["#64748b", "#94a3b8"],
+      "canonical_project_name": "Open Agentic Workbench",
+      "canonical_project_slug": "ws:open-agentic-workbench"
+    },
+    "handoffs_relays_docs_auth": {
+      "handoffs_empty_race_forbidden": "No handoffs recorded",
+      "notes_split_min_width_px": 860,
+      "scroll_list_min_bottom_pad_rem": 1.0
+    }
   }
 }

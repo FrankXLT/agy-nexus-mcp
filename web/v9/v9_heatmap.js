@@ -96,7 +96,7 @@
 
   function resolveGridGeometry(colsCount, host) {
     const count = Math.max(1, Number(colsCount || 52)), vw = Number(window.innerWidth || 1280), isNarrow = vw <= 639;
-    const dowReserve = isNarrow ? 20 : 36, rawHostW = host && Number(host.clientWidth) > 0 ? Number(host.clientWidth) : 0;
+    const dowReserve = vw < 768 ? 24 : 74, rawHostW = host && Number(host.clientWidth) > 0 ? Number(host.clientWidth) : 0;
     const fallbackW = isNarrow ? Math.max(280, vw - 26) : Math.min(1380, Math.max(320, vw - 56));
     const availGridW = Math.max(160, (rawHostW || fallbackW) - dowReserve), isWide = vw >= 1100 || availGridW >= 1040;
     let gapPx = 3, cellPx = isNarrow ? 11 : 13;
@@ -425,7 +425,7 @@
     if (!scrollEl) return;
     const apply = () => {
       const sw = Number(scrollEl.scrollWidth || 0), cw = Number(scrollEl.clientWidth || 0);
-      if (sw > 0 && (!cw || sw > cw)) scrollEl.scrollLeft = sw;
+      if (sw > 0 && (!cw || sw > cw)) scrollEl.scrollLeft = Math.max(0, sw - cw);
     };
     apply();
     if (typeof window.requestAnimationFrame === "function") window.requestAnimationFrame(apply);
@@ -466,14 +466,14 @@
     const gridHtml = buildGridRowsHtml(cols, { metric, quartiles, winTag, selectedDate, tabAnchorDate, isCalendarYear, yearEndIso });
     const dividerPath = buildMonthDividerPath(cols, cellPx, gapPx, { includeFuture: isCalendarYear, yearEndIso }), svgPath = dividerPath ? `<path class="v9-heat-divider-path" d="${dividerPath}"></path>` : "";
     const keysHtml = [0, 1, 2, 3, 4].map((lv) => `<span class="v9-heat-key" style="background:var(--v9-heat-${lv})"></span>`).join("");
+    const dowSpans = "<span>Mon</span><span>Tue</span><span>Wed</span><span>Thu</span><span>Fri</span><span>Sat</span><span>Sun</span>";
+    const heatVars = `--v9-heat-cell:${cellPx}px;--v9-heat-gap:${gapPx}px`;
 
-    host.innerHTML = `<div class="v9-heat-scroll" style="display:flex;overflow-x:auto"><div class="v9-heat-layout" style="--v9-heat-cell:${cellPx}px;--v9-heat-gap:${gapPx}px;margin-inline:auto;max-inline-size:none;flex:0 0 auto">
-      <div class="v9-heat-dow" aria-hidden="true"><span>Mon</span><span>Tue</span><span>Wed</span><span>Thu</span><span>Fri</span><span>Sat</span><span>Sun</span></div>
-      <div class="v9-heat-main"><div class="v9-heat-months" style="inline-size:${gridW}px">${monthCellsHtml}</div>
+    host.innerHTML = `<div class="v9-heat-rails" style="${heatVars}"><div class="v9-heat-dow v9-heat-dow-left" aria-hidden="true">${dowSpans}</div><div class="v9-heat-scroll" style="display:flex;overflow-x:auto"><div class="v9-heat-layout" style="${heatVars};margin-inline:auto;max-inline-size:none;flex:0 0 auto"><div class="v9-heat-main"><div class="v9-heat-months" style="inline-size:${gridW}px">${monthCellsHtml}</div>
       <div class="v9-heat-grid-wrap" style="inline-size:${gridW}px;block-size:${gridH}px">
         <div class="v9-heat-grid" style="grid-template-columns:repeat(${keepCols},${cellPx}px)" role="grid" aria-label="Activity heatmap calendar">${gridHtml}</div>
         <svg class="v9-heat-divider-svg" viewBox="0 0 ${gridW} ${gridH}" width="${gridW}" height="${gridH}" aria-hidden="true">${svgPath}</svg>
-      </div></div></div></div>
+      </div></div></div></div><div class="v9-heat-dow v9-heat-dow-right" aria-hidden="true">${dowSpans}</div></div>
       <div class="v9-heat-foot"><span id="v9HeatInspect" class="v9-heat-inspect">${V9.escHtml(IDLE_INSPECT_TEXT)}</span><span class="v9-heat-scale" style="color:var(--text-muted);opacity:0.88;font-size:11px;gap:4px">Less${keysHtml}More</span></div>`;
 
     const gridEl = typeof host.querySelector === "function" ? host.querySelector(".v9-heat-grid") : null, inspectEl = document.getElementById("v9HeatInspect");

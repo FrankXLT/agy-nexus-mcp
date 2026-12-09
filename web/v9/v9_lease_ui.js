@@ -139,9 +139,11 @@
   }
 
   function buildLeaseSubEl(lease, isStanding, sessCount, lid, fmt) {
-    const tail = [`${sessCount} session(s)`, lid, lease.token_prefix].filter(Boolean).join(" \u00b7 ");
+    const mc = String(lease.match_code || "").trim();
+    const handoffTxt = lease.handoff_id ? `Handoff ${lease.handoff_id}` : "";
+    const tail = [mc ? `Match ${mc}` : "", `${sessCount} session(s)`, lid].filter(Boolean).join(" \u00b7 ");
     if (isStanding) {
-      const parts = ["Active until revoked", lease.handoff_id ? `Handoff ${lease.handoff_id}` : "", tail];
+      const parts = ["Active until revoked", handoffTxt, tail];
       return el("div", "v9-pk-sub", parts.filter(Boolean).join(" \u00b7 "));
     }
     const nowMs = Date.now();
@@ -158,6 +160,7 @@
       el("span", "v9-lease-countdown", fmt(remMax), { "data-lease-countdown": "max", "data-lease-expires-ms": String(maxDeadlineMs) }),
       el("span", null, " \u00b7 Idle "),
       el("span", "v9-lease-countdown", fmt(remIdle), { "data-lease-countdown": "idle", "data-lease-idle-ms": String(idleDeadlineMs) }),
+      handoffTxt ? el("span", null, ` \u00b7 ${handoffTxt}`) : null,
       tail ? el("span", null, ` \u00b7 ${tail}`) : null,
     ]);
   }

@@ -115,5 +115,5 @@ Running two tasks in the same checkout—or letting one chat wander across multi
 - **[04 · Everyday Workflows](EVERYDAY_WORKFLOWS.md)** — Remote check-ins, staged handoffs, Background API Runs, project notes, and `@gemini` requests.
 - **[05 · Reading Overwatch Studio](STUDIO_TOUR.md)** — **Analytics** (`Live Quota & Burndown`, `Use in IDE`, Engineering Health), **Billing Metrics** (Tier Break-Even & Client Cost Ledger), **Handoffs**, **Relays**, and **Docs & Captures** (`Image Pins`, batch uploads).
 - **[06 · System Architecture & Security](ARCHITECTURE.md)** — Two-Doorway isolation, `nxl_` lease lifecycle, AST slicing, and telemetry collectors.
-- **[07 · Deployment & Reverse Proxy](DEPLOYMENT.md)** — Operator setup for `init_secrets.py`, systemd units, Docker Compose, Nginx Proxy Manager, and Cloudflare Tunnel.
+- **[07 · Deployment & Reverse Proxy](DEPLOYMENT.md)** — User setup for `init_secrets.py`, systemd units, Docker Compose, Nginx Proxy Manager, and Cloudflare Tunnel.
 - **[08 · Tools, Roles & Price Book](REFERENCE.md)** — Lookup for all `28` MCP tools, subagent roles, environment variables, ports, and USD Price Book.

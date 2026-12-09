@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 from datetime import datetime
+import html
 import json
 from pathlib import Path
 import re
@@ -20,7 +21,7 @@ REPO_ROOT = TESTS_DIR.parent
 if str(REPO_ROOT / "src") not in sys.path:
     sys.path.insert(0, str(REPO_ROOT / "src"))
 
-from agy_nexus import config as cfg, stats, telemetry_scanner  # noqa: E402
+from agy_nexus import config as cfg, stats, stats_series, telemetry_scanner  # noqa: E402
 from test_v520_cockpit_ui import VM_FILES, V9_DIR, WEB_DIR, _NODE_HARNESS, _descendant_ids, _find_by_id, _node_text, _parse_html, _walk_nodes  # noqa: E402
 from test_v521_layout_corrections import LAYOUT_VM_FILES  # noqa: E402
 
@@ -49,8 +50,15 @@ def _resolve_vm_paths(extra_files: list[str] | None = None, *, include_app: bool
     return out
 
 
-def _run_lock_vm(tmp_path: Path, name: str, test_body: str, *, include_app: bool = False) -> dict[str, Any]:
-    load_paths = _resolve_vm_paths(include_app=include_app)
+def _run_lock_vm(
+    tmp_path: Path,
+    name: str,
+    test_body: str,
+    *,
+    extra_files: list[str] | None = None,
+    include_app: bool = False,
+) -> dict[str, Any]:
+    load_paths = _resolve_vm_paths(extra_files=extra_files, include_app=include_app)
     preamble = r"""
 const window = ctx, scrollCalls = [];
 ctx.scrollTo = (x, y) => scrollCalls.push([x, y]);
@@ -115,7 +123,9 @@ def test_ui_lock_cat1_chrome_drawer_and_card_order() -> None:
     drawer_ids = _descendant_ids(drawer)
     for rid in ch["profile_drawer_required_ids"]:
         assert rid in drawer_ids, f"#{rid} missing inside #{ch['profile_drawer_id']}"
-    assert "operator" in _node_text(drawer).lower() or any("profile-header" in n["attrs"].get("class", "") for n in _walk_nodes(drawer))
+    drawer_txt = _node_text(drawer).lower()
+    assert "user profile" in drawer_txt, "Profile drawer must display 'User Profile' (Item 17)"
+    assert not re.search(r"\boperator\b", drawer_txt), f"Forbidden visible 'operator' text in #v9ProfileDrawer: {drawer_txt!r}"
     budget_txt = _node_text(_find_by_id(drawer, "v9SettingsPanelBudget")).lower()
     for bad in ch["profile_drawer_forbidden_budget_text"]:
         assert bad.lower() not in budget_txt, f"Forbidden budget text {bad!r} in #v9SettingsPanelBudget"
@@ -732,5 +742,381 @@ def test_ui_lock_cat1_dashed_quota_caret_toggle() -> None:
     assert has_dashed, "#v9ModelCaretToggle SVG must use dashed-line stroke geometry"
     btn_labels = [" ".join(_node_text(n).split()) for n in toggle_nodes if n["tag"] == "button"]
     assert btn_labels == ch["model_caret_labels"], f"Caret toggle labels {btn_labels} != {ch['model_caret_labels']}"
+
+
+# =============================================================================
+# WAVE 2 — 17-ITEM 3-VIEWPORT POLISH & USER RENAME CONTRACTS
+# =============================================================================
+
+def _read_v9(filename: str) -> str:
+    return (V9_DIR / filename).read_text(encoding="utf-8")
+
+
+def _px_vals(body: str, prop_re: str) -> list[float]:
+    return [float(m) for m in re.findall(rf"(?:^|[;\s])(?:{prop_re})\s*:\s*(\d+(?:\.\d+)?)px\b", body)]
+
+
+def _rem_vals(body: str, prop_re: str) -> list[float]:
+    return [float(m) for m in re.findall(rf"(?:^|[;\s])(?:{prop_re})\s*:\s*(\d+(?:\.\d+)?)rem\b", body)]
+
+
+def _has_at(at: list[str], pat: str) -> bool:
+    return any(re.search(pat, a) for a in at)
+
+
+def _in_range(vals: list[float], lo: float, hi: float) -> bool:
+    return any(lo <= v <= hi for v in vals)
+
+
+def test_ui_lock_wave2_controls_row2_and_popovers(tmp_path: Path) -> None:
+    """Enforce Items 1, 2, 3: 30-32px Row 2 & sub-tab scale, mobile timeframe & Handoffs/Relays collapse, unclipped popovers."""
+    w2 = UI_LOCK["wave2"]["controls"]
+    cockpit_rules = _extract_css_rules(_read_v9("v9_cockpit.css"))
+    shell_rules = _extract_css_rules(_read_v9("v9_shell.css"))
+    ws_rules = _extract_css_rules(_read_v9("v9_workspace.css"))
+    notes_rules = _extract_css_rules(_read_v9("v9_workspace_notes.css"))
+    banner_rules = _extract_css_rules(_read_v9("v9_catalog_banner.css"))
+
+    assert any(
+        "#v9Row2Bar" in sel and not _has_at(at, "@media") and w2["row2_min_block_size_px"] in _px_vals(body, r"(?:min-)?block-size|height")
+        for sel, body, at in cockpit_rules
+    ), "#v9Row2Bar must set min-block-size: 42px"
+
+    glo, ghi = w2["tb_group_range_px"]
+    blo, bhi = w2["tb_btn_range_px"]
+    r2_grp_rules = [(sel, body, at) for sel, body, at in cockpit_rules if ("#v9Row2Right .va-tb-group" in sel or "#v9Row2Right #v9MetricGroup" in sel) and ".va-tb-btn" not in sel]
+    assert r2_grp_rules and any(_in_range(_px_vals(b, r"(?:min-|max-)?block-size|height"), glo, ghi) for _, b, _ in r2_grp_rules)
+    for sel, body, at in r2_grp_rules:
+        vals = _px_vals(body, r"(?:min-|max-)?block-size|height")
+        for bad in w2["forbidden_row2_group_sizes_px"]:
+            assert bad not in vals, f"Forbidden Row 2 group size {bad}px in {sel} ({at}): {body}"
+
+    r2_btn_rules = [(sel, body, at) for sel, body, at in cockpit_rules if "#v9Row2Right" in sel and ".va-tb-btn" in sel]
+    assert r2_btn_rules and any(_in_range(_px_vals(b, r"(?:min-|max-)?block-size|height"), blo, bhi) for _, b, _ in r2_btn_rules)
+    for sel, body, at in r2_btn_rules:
+        vals = _px_vals(body, r"(?:min-|max-)?block-size|height")
+        for bad in w2["forbidden_row2_mobile_btn_sizes_px"] + [30]:
+            assert bad not in vals, f"Forbidden Row 2 inner btn size {bad}px in {sel} ({at}): {body}"
+
+    seg_rules = [(sel, body, at) for sel, body, at in (shell_rules + cockpit_rules) if ".v9-seg-btn" in sel and "v9-settings" not in sel]
+    assert any(_in_range(_px_vals(b, r"(?:min-)?block-size|height"), blo, ghi) for _, b, _ in seg_rules)
+    assert not any(22 in _px_vals(b, r"(?:min-)?block-size|height") for _, b, _ in seg_rules), "Benchmark .v9-seg-btn must not stay 22px"
+
+    sub_rules = [(sel, body, at) for sel, body, at in (cockpit_rules + ws_rules + notes_rules) if any(k in sel for k in ("#v9DocsSubbar", ".v9-ws-subnav", ".v9-ws-notes-filters"))]
+    assert any(_in_range(_px_vals(b, r"(?:min-)?block-size|height"), *w2["subbar_range_px"]) for _, b, _ in sub_rules)
+    for sel, body, at in sub_rules:
+        if any(k in sel for k in ("#v9DocsSubbar", ".v9-ws-subnav", ".v9-ws-notes-filters", ".v9-ws-notes-proj-chip")):
+            assert w2["forbidden_mobile_pill_px"] not in _px_vals(body, r"min-block-size|block-size|height"), f"44px pill bloat in {sel} ({at}): {body}"
+
+    for sel, body, at in cockpit_rules:
+        if _has_at(at, r"max-width\s*:\s*430px") and "#v9PeriodTriggerLabel" in sel:
+            assert not re.search(r"display\s*:\s*none", body), f"#v9PeriodTriggerLabel hidden at <=430px: {body}"
+        if _has_at(at, r"max-width\s*:\s*679px") and ".v9-period-popover" in sel:
+            assert re.search(r"transform\s*:\s*none", body) and "translateX(-50%)" not in body, f"Mobile period popover must use transform:none: {body}"
+
+    z_ok = any(
+        ("#v9Topbar" in sel or "#v9Row2Bar" in sel) and re.search(r"z-index\s*:\s*(\d+)", body)
+        and int(re.search(r"z-index\s*:\s*(\d+)", body).group(1)) >= w2["popover_open_min_z"]
+        for sel, body, _at in (cockpit_rules + shell_rules + banner_rules)
+    )
+    assert z_ok, "#v9Topbar / #v9Row2Bar must raise z-index >= 70 when popovers open"
+
+    probe = r"""
+const patchPop = (id) => {
+  const el = elems[id] || seed("div", id);
+  el.getBoundingClientRect = () => ({ left: 10, right: 200, top: 48, bottom: 240, width: 190, height: 192 });
+  if (!el.style.removeProperty) el.style.removeProperty = (k) => { delete el.style[k]; };
+  return el;
+};
+const r2 = seed("nav", "v9Row2Bar"), r2r = seed("div", "v9Row2Right", r2);
+seed("div", "v9PeriodControlGroup", r2r); seed("div", "v9MetricGroup", r2r);
+const nWrap = seed("div", "v9NoticeWrap"), nBtn = seed("button", "v9NoticeBtn", nWrap);
+const nPop = patchPop("v9NoticePopover"); nPop.classList.add("hidden"); nWrap.appendChild(nPop);
+const pWrap = seed("div", "v9PeriodWrap", r2r), pBtn = seed("button", "v9PeriodPickerBtn", pWrap);
+const pPop = patchPop("v9PeriodPopover"); pPop.classList.add("hidden"); pWrap.appendChild(pPop);
+window.innerWidth = 390;
+V9.CockpitNav.syncChrome({ view: "handoffs" });
+const hCollapsed = r2.classList.contains("hidden") || r2.hidden || r2.classList.contains("is-mobile-hidden") || r2.style?.display === "none";
+V9.CockpitNav.syncChrome({ view: "relays" });
+const relCollapsed = r2.classList.contains("hidden") || r2.hidden || r2.classList.contains("is-mobile-hidden") || r2.style?.display === "none";
+V9.CatalogBanner?.bindEvents?.();
+V9._periodPopover?.openPeriodPopover?.(false);
+const pWasOpen = !pPop.classList.contains("hidden");
+V9.CatalogBanner?.openPopover?.();
+const nOpenedClosedP = !nPop.classList.contains("hidden") && pPop.classList.contains("hidden");
+V9._periodPopover?.openPeriodPopover?.(false);
+const pOpenedClosedN = !pPop.classList.contains("hidden") && nPop.classList.contains("hidden");
+console.log(JSON.stringify({ hCollapsed, relCollapsed, pWasOpen, nOpenedClosedP, pOpenedClosedN, nPos: nPop.style?.position || "", pPos: pPop.style?.position || "" }));
+"""
+    res = _run_lock_vm(tmp_path, "wave2_controls_popovers.cjs", probe, extra_files=["v9_catalog_banner.js"], include_app=True)
+    assert (res["hCollapsed"] and res["relCollapsed"]) or any(
+        "#v9Row2Bar" in sel and "handoffs" in sel and "relays" in sel
+        and re.search(r"display\s*:\s*none", body) and _has_at(at, r"max-width\s*:\s*679px")
+        for sel, body, at in cockpit_rules
+    ), "Mobile <=679px Row 2 must collapse on handoffs/relays without collapsing 680px+"
+    assert not any(_has_at(at, r"max-width\s*:\s*767px") and "#v9Row2Bar" in sel for sel, _b, at in cockpit_rules), "Row 2 collapse must NOT cover 680-767px"
+    assert res["pWasOpen"] and res["nOpenedClosedP"] and res["pOpenedClosedN"], f"Sibling popovers must mutually close: {res}"
+    banner_js, app_js = _read_v9("v9_catalog_banner.js"), _read_v9("v9_app.js")
+    assert "fixed" in banner_js or res["nPos"] == "fixed"
+    assert "fixed" in app_js or res["pPos"] == "fixed"
+
+
+def test_ui_lock_wave2_profile_drawer_density_and_user_rename(tmp_path: Path) -> None:
+    """Enforce Items 4, 5, 6, 17: User rename, studio-density drawer/settings, no vunknown, 4-col health, masked leases, Newsfeed/Issue."""
+    w2 = UI_LOCK["wave2"]["profile_and_rename"]
+    v9_html = _read_v9("index.html")
+    v9_html_plain = html.unescape(v9_html)
+    tree = _parse_html(v9_html)
+    for req in w2["required_ui_strings"]:
+        assert req in v9_html_plain, f"Missing required User wording {req!r} in web/v9/index.html"
+    for cid in ("v9ProfileDrawer", "v9AuthOverlay"):
+        txt = _node_text(_find_by_id(tree, cid)).lower()
+        assert not re.search(rf"\b{w2['forbidden_word']}\b", txt), f"Visible {w2['forbidden_word']!r} in #{cid}: {txt!r}"
+    assert f'value="{w2["allowed_internal_id"]}"' in v9_html
+    assert not re.search(rf"\b{w2['forbidden_word']}\b", _read_v9("v9_profile_drawer.js"), re.I)
+    wf_doc = (REPO_ROOT / "docs" / "WORKFLOWS.md").read_text(encoding="utf-8")
+    assert not re.search(rf"\b{w2['forbidden_word']}\b", wf_doc, re.I), "docs/WORKFLOWS.md still contains 'operator'"
+
+    pd_rules = _extract_css_rules(_read_v9("v9_profile_drawer.css"))
+    st_rules = _extract_css_rules(_read_v9("v9_settings.css"))
+    pk_rules = _extract_css_rules(_read_v9("v9_passkeys.css"))
+    nf_rules = _extract_css_rules(_read_v9("v9_notifications.css"))
+
+    assert any(".v9-drawer-tabs" in sel and any(v >= w2["drawer_tabs_min_pad_end_rem"] for v in _rem_vals(body, r"padding-inline-end")) for sel, body, _ in pd_rules)
+    assert any("#v9ProfileDrawerCloseBtn" in sel and w2["close_btn_px"] in _px_vals(body, r"(?:min-)?block-size|height") for sel, body, _ in pd_rules)
+    assert any("#v9LockBtn" in sel and _in_range(_px_vals(body, r"(?:min-)?block-size|height"), *w2["lock_btn_range_px"]) for sel, body, _ in (pd_rules + st_rules))
+    assert any(".v9-settings-tab" in sel and w2["settings_subtab_px"] in _px_vals(body, r"(?:min-)?block-size|height") for sel, body, _ in st_rules)
+    assert not any(".v9-settings-tab" in sel and 44 in _px_vals(body, r"min-block-size|block-size") for sel, body, _ in st_rules)
+    assert any(".v9-app-btn" in sel and _in_range(_px_vals(body, r"(?:min-)?block-size|height"), *w2["compact_control_range_px"]) for sel, body, _ in st_rules)
+    assert any(".v9-switch" in sel and w2["switch_size_px"][0] in _px_vals(body, r"inline-size|width") and w2["switch_size_px"][1] in _px_vals(body, r"block-size|height") for sel, body, _ in st_rules)
+    assert any(".v9-pal-dot" in sel and w2["palette_dot_px"] in _px_vals(body, r"inline-size|block-size|width|height") for sel, body, _ in st_rules)
+    for sel, body, at in st_rules:
+        if ".v9-pal-tag" in sel:
+            assert not re.search(r"white-space\s*:\s*normal", body), f".v9-pal-tag wraps at {at}: {body}"
+    for fname, rules in (("v9_passkeys.css", pk_rules), ("v9_notifications.css", nf_rules)):
+        assert any(_in_range(_px_vals(b, r"(?:min-)?block-size|height"), *w2["compact_control_range_px"]) for _, b, _ in rules), f"{fname} missing 30-32px compact rules"
+        assert not any(44 in _px_vals(b, r"min-block-size|block-size") for s, b, _ in rules if any(k in s for k in (".v9-pk-", ".v9-notif-", ".v9-lease-", ".v9-select", ".v9-nav-btn"))), f"44px bloat in {fname}"
+
+    probe = r"""
+const pdDlg = seed("dialog", "v9ProfileDrawer");
+["profile", "settings", "about", "newsfeed", "issue"].forEach((s) => {
+  const tab = seed("button", `v9DrawerTab_${s}`, pdDlg, { "data-drawer-tab": s });
+  const pan = seed("section", `v9DrawerPanel_${s}`, pdDlg, { "data-drawer-panel": s });
+  if (s === "newsfeed") seed("div", "v9DrawerNewsfeedSlot", pan).innerHTML = "<p>feed slot</p>";
+  if (s === "issue") seed("div", "v9DrawerIssueSlot", pan).innerHTML = "<p>report slot</p>";
+});
+seed("span", "v9AboutInstalled"); const lat = seed("span", "v9AboutLatest"); seed("span", "v9AboutBadge");
+seed("div", "v9AboutNotes"); seed("span", "v9AboutNotesSource");
+V9.AboutModal.render({ version_info: { installed_version: "5.2.1", latest_tag: "unknown", latest_version: "unknown" } });
+const hSec = seed("section", "v9AboutHealthSection"); seed("span", "v9HealthDrawerTitle", hSec); seed("span", "v9HealthSummary", hSec);
+const hBody = seed("div", "v9HealthBody", hSec);
+V9.ProfileDrawer.renderHealthDrawer({
+  code_health: { modular_hygiene: { compliant_500: 10, total_modules: 12, watchlist_and_exceptions: [{ name: "src/agy_nexus/session_status.py", lines: 480, symbols: 22, long_functions: 0, status: "ok" }] }, polyglot_health: { total_symbols: 500 } },
+  routing_telemetry: { active_slots: 4 }, backup_321: { status_label: "SYNCED" },
+});
+const hThs = hBody.querySelectorAll("th").map((x) => x.textContent.trim());
+const hCol0 = hBody.querySelector("tbody")?.querySelector("td")?.textContent?.trim() || "";
+const lList = seed("div", "v9LeasesList"); seed("span", "v9LeaseTierSummary");
+V9.LeaseUI.renderLeaseSection([{ lease_id: "l-1", match_code: "M9K2", token_prefix: "nxl_secret_tok", scope: "read_only", standing: true, session_count: 1 }], null, null, {}, {});
+V9.ProfileDrawer.switchSection("newsfeed");
+const nfHtml = document.getElementById("v9DrawerNewsfeedSlot").innerHTML;
+const nfText = document.getElementById("v9DrawerNewsfeedSlot").textContent;
+V9.ProfileDrawer.switchSection("issue");
+const isHtml = document.getElementById("v9DrawerIssueSlot").innerHTML;
+const isText = document.getElementById("v9DrawerIssueSlot").textContent;
+console.log(JSON.stringify({ latest: lat.textContent, hThs, hCol0, leaseText: lList.textContent, nfHtml, nfText, isHtml, isText }));
+"""
+    res = _run_lock_vm(tmp_path, "wave2_profile_drawer.cjs", probe, extra_files=["v9_lease_ui.js", "v9_passkeys.js"])
+    assert res["latest"].strip() and all(bad not in res["latest"].lower() for bad in w2["forbidden_about_latest"]), f"Bad #v9AboutLatest: {res['latest']!r}"
+    assert res["hThs"] == w2["health_headers"], f"Health table cols {res['hThs']} != {w2['health_headers']}"
+    assert "session_status.py" in res["hCol0"] and w2["health_stripped_prefix"] not in res["hCol0"]
+    assert w2["lease_match_code"] in res["leaseText"] and w2["lease_secret_prefix"] not in res["leaseText"]
+    for stub in w2["forbidden_stub_texts"]:
+        assert stub not in res["nfText"].lower() and stub not in res["isText"].lower() and stub not in v9_html.lower()
+    assert any(k in res["nfText"].lower() for k in ("release", "price book", "catalog", "5.2.1"))
+    assert "github.com" in res["isHtml"].lower() and any(k in res["isText"].lower() for k in ("issue", "diagnostic", "5.2.1"))
+
+
+def test_ui_lock_wave2_analytics_heatmap_tables_and_scoped(tmp_path: Path) -> None:
+    """Enforce Items 7, 8, 9, 10: dual-pinned heatmap rails, non-wrapping subtools, model mobile fit, no err chevron, Peak Dec D."""
+    w2 = UI_LOCK["wave2"]["analytics_and_tables"]
+    probe = r"""
+const b = JSON.parse(JSON.stringify(V9.DemoAdapter.getDemoStatsBundle("month", "to_date", 0)));
+window.innerWidth = 1440; V9.state.bundle = b; V9.Heatmap.renderHeatmap(b);
+const host = document.getElementById("v9HeatHost");
+const rails = host.querySelector(".v9-heat-rails"), scroll = host.querySelector(".v9-heat-scroll");
+const leftRail = host.querySelector(".v9-heat-dow-left"), rightRail = host.querySelector(".v9-heat-dow-right");
+const geomDesk = V9.Heatmap.resolveGridGeometry(53, { clientWidth: 1360 });
+const geomFold = V9.Heatmap.resolveGridGeometry(53, { clientWidth: 800 });
+const geomMob = V9.Heatmap.resolveGridGeometry(53, { clientWidth: 360 });
+b.error_summary = Object.assign({}, b.error_summary || {}, {
+  total_errors: 5, total_calls: 200,
+  stream_drops: { total: 2, by_hop: {} },
+  by_category: [{ key: "timeout_stream_drop", count: 2, pct_of_calls: 1.0, sources: ["ide"] }],
+});
+V9.ErrorsCard.render(b);
+const errRow = elems.v9ErrorsCard.querySelector("tbody")?.querySelector('[data-v9-open-drops="1"]') || elems.v9ErrorsCard.querySelector("tbody")?.querySelector("tr");
+const cadRes = V9.Billing.buildCadenceWhiskerOption(b, "steps", V9.Charts.readThemeTokens(), 900);
+const scopedB = V9.DemoAdapter.getDemoStatsBundle("month", "to_date", 0, "agy-nexus-mcp");
+V9.ProjectView.renderProjectKpis(scopedB);
+console.log(JSON.stringify({
+  hasRails: Boolean(rails && leftRail && rightRail && scroll),
+  railsContainKids: Boolean(rails && rails.contains(leftRail) && rails.contains(scroll) && rails.contains(rightRail)),
+  railsOutsideScroll: Boolean(scroll && !scroll.contains(leftRail) && !scroll.contains(rightRail)),
+  geomDesk, geomFold, geomMob,
+  errHtml: errRow?.innerHTML || "", errText: errRow?.textContent || "",
+  cadSub: cadRes?.subNote || "", kpiText: elems.v9KpiGrid.textContent || "",
+}));
+"""
+    res = _run_lock_vm(tmp_path, "wave2_analytics.cjs", probe)
+    assert res["hasRails"] and res["railsContainKids"] and res["railsOutsideScroll"], f"Heatmap rails broken: {res}"
+    assert res["geomDesk"]["cellPx"] >= 20 and res["geomDesk"]["gridW"] >= 1200
+    assert res["geomFold"]["cellPx"] + res["geomFold"]["gapPx"] >= 11
+    assert res["geomMob"]["cellPx"] + res["geomMob"]["gapPx"] >= 11
+    assert w2["errors_forbidden_chevron"] not in res["errText"] and "v9-err-chev" not in res["errHtml"]
+    for bad in w2["cadence_forbidden_substrings"]:
+        assert bad not in res["cadSub"], f"Forbidden cadence subtitle {bad!r}: {res['cadSub']!r}"
+    assert all(bad not in _read_v9("v9_charts.js") for bad in w2["cadence_forbidden_substrings"])
+    assert w2["project_peak_forbidden_prefix"] not in res["kpiText"] and re.search(r"Peak [A-Z][a-z]{2} \d{1,2}(?!\d)", res["kpiText"])
+
+    an_rules = _extract_css_rules(_read_v9("v9_analytics.css"))
+    tbl_rules = _extract_css_rules(_read_v9("v9_tables_singleline.css"))
+    cat_rules = _extract_css_rules(_read_v9("v9_catalog_banner.css"))
+
+    assert any(".v9-heat-dow-right" in sel and re.search(r"display\s*:\s*none", body) and _has_at(at, r"max-width\s*:\s*767px") for sel, body, at in an_rules)
+    for sel, body, at in tbl_rules:
+        if _has_at(at, r"max-width\s*:\s*639px") and "#v9WireCallsHost" in sel and "overflow-wrap: anywhere" in body:
+            pytest.fail(f"#v9WireCallsHost still wraps anywhere at <=639px: {sel} -> {body}")
+    assert any(
+        ("top_mcp_subtools" in sel or "#v9WireCallsHost" in sel) and "white-space: nowrap" in body
+        and any(v >= w2["subtools_min_col1_px"] for v in _px_vals(body, r"min-inline-size|min-width"))
+        for sel, body, at in (tbl_rules + an_rules) if _has_at(at, r"max-width\s*:\s*639px")
+    ), "Sub-tools col 1 must enforce nowrap and min-inline-size >= 170px at <=639px"
+    assert any(
+        '[data-v9-table="models"]' in sel and (".v9-col-share-caliper" in sel or ".v9-bar-cell" in sel or 'data-col="share"' in sel)
+        for sel, _b, at in tbl_rules if _has_at(at, r"max-width\s*:\s*639px")
+    ), "[data-v9-table='models'] must tune col1 + share at <=639px to prevent CALLS slicing"
+    for sel, body, _at in cat_rules:
+        if 'data-adj="diverged"' in sel:
+            assert not re.search(r"font-weight\s*:\s*600", body), f"carbon-sentinel diverged pill uses font-weight:600: {sel}"
+    assert any(
+        '[data-v9-table="sessions"]' in sel and _has_at(at, r"max-width\s*:\s*1099px")
+        and any(v <= w2["sessions_share_max_narrow_px"] for v in _px_vals(body, r"min-inline-size|min-width"))
+        for sel, body, at in tbl_rules
+    ), "[data-v9-table='sessions'] share col must compact <160px at <=1099px"
+
+
+def test_ui_lock_wave2_billing_other_projects_and_titles(tmp_path: Path) -> None:
+    """Enforce Items 11, 12, 13: 860px billing fit, MKT VALUE & ledger clamp, mobile break-even scroll, Slate child rows & friendly names."""
+    w2 = UI_LOCK["wave2"]["billing_and_projects"]
+    bc_rules = _extract_css_rules(_read_v9("v9_billing_client.css"))
+    an_rules = _extract_css_rules(_read_v9("v9_analytics.css"))
+    tr_rules = _extract_css_rules(_read_v9("v9_tables_and_rail.css"))
+
+    assert any(
+        ".v9-col-share-caliper" in sel and _has_at(at, r"min-width\s*:\s*768px") and _has_at(at, r"max-width\s*:\s*1150px")
+        and any(v <= w2["tablet_caliper_max_px"] for v in _px_vals(body, r"min-inline-size|min-width"))
+        for sel, body, at in bc_rules
+    ), "v9_billing_client.css must compact .v9-col-share-caliper <=190px for 768-1150px"
+    assert any(
+        ".v9-ledger-title" in sel and not _has_at(at, r"max-width\s*:\s*639px")
+        and "text-overflow: ellipsis" in body and "overflow: hidden" in body
+        and bool(_px_vals(body, r"max-inline-size|max-width") or _rem_vals(body, r"max-inline-size|max-width"))
+        for sel, body, at in bc_rules
+    ), ".v9-ledger-title must clamp with ellipsis outside <=639px"
+    assert any(
+        ".v9-billing-table" in sel and _has_at(at, r"max-width\s*:\s*639px")
+        and any(v >= w2["mobile_billing_table_min_px"] for v in _px_vals(body, r"min-inline-size|min-width"))
+        for sel, body, at in an_rules
+    ), ".v9-billing-table must scroll with min-inline-size >= 500px at <640px"
+    assert any(
+        ".v9-proj-other-child" in sel and (w2["other_child_indent_rem"] in _rem_vals(body, r"padding-inline-start|padding-left") or 24 in _px_vals(body, r"padding-inline-start|padding-left"))
+        for sel, body, _at in (tr_rules + bc_rules)
+    ), ".v9-proj-other-child must indent 1.5rem (24px)"
+
+    probe = r"""
+const homeB = JSON.parse(JSON.stringify(V9.DemoAdapter.getDemoStatsBundle("month", "to_date", 0)));
+const twelve = Array.from({ length: 12 }, (_, i) => ({
+  project_id: `p-${i}`, project_name: `Project ${i}`, color_slot: i % 3,
+  window_steps: 1000 - i * 40, window_tokens: 40000 - i * 1500, window_cost_usd: 50 - i * 2,
+  share_pct: 8 - i * 0.4, active_sessions_count: 1, total_sessions: 1, last_updated_ts: 1765000000,
+}));
+homeB.project_hierarchy.top_projects = twelve;
+homeB.home_billing.project_cost_rows = twelve.map((p) => ({ ...p, steps: p.window_steps, tokens: p.window_tokens, market_value_usd: p.window_cost_usd, direct_api_usd: 0 }));
+V9.state.bundle = homeB; V9.state.showOtherProjects = true;
+V9.ProjectView.renderTopProjectsTable(homeB);
+V9.BillingClient.render(homeB);
+elems.v9ClientBillingHost.querySelector(".v9-proj-rollup-btn")?.click?.();
+const grabChildCols = (root) => (root?.querySelectorAll(".v9-proj-other-child") || []).map((tr) => (tr.querySelector(".v9-swatch-dot")?.getAttribute("style") || "").toLowerCase());
+const topChildCols = grabChildCols(document.getElementById("v9ProjTableBody"));
+const billChildCols = grabChildCols(elems.v9ClientBillingHost);
+const scopedB = V9.DemoAdapter.getDemoStatsBundle("month", "to_date", 0, "agy-nexus-mcp");
+V9.BillingClient.render(scopedB);
+const ledTbl = elems.v9ClientBillingHost.querySelector('table[data-v9-table="billing_sessions"]');
+const ledThs = ledTbl?.querySelector("thead")?.querySelectorAll("th") || [];
+const lastTh = ledThs[ledThs.length - 1];
+const ledHide = lastTh?.querySelector?.(".v9-hide-sm")?.textContent || "";
+const ledShow = lastTh?.querySelector?.(".v9-show-sm")?.textContent || "";
+console.log(JSON.stringify({ ledHide, ledShow, topChildCols, billChildCols }));
+"""
+    res = _run_lock_vm(tmp_path, "wave2_billing.cjs", probe)
+    assert res["ledHide"] == w2["billing_sessions_full_hdr"], f"Expected .v9-hide-sm={w2['billing_sessions_full_hdr']!r}, got {res}"
+    assert res["ledShow"] == w2["billing_sessions_compact_hdr"], f"Expected .v9-show-sm={w2['billing_sessions_compact_hdr']!r}, got {res}"
+    assert res["topChildCols"] and all(any(hx in st for hx in w2["other_child_slate_hex"]) for st in res["topChildCols"])
+    assert res["billChildCols"] and all(any(hx in st for hx in w2["other_child_slate_hex"]) for st in res["billChildCols"])
+
+    pmap = {"proj-oaw": {"name": w2["canonical_project_name"], "workspace_paths": ["/workspace/open-agentic-workbench"]}}
+    _, pname_ws, _ = stats_series.resolve_canonical_project({"project_id": w2["canonical_project_slug"]}, pmap)
+    _, pname_slug, _ = stats_series.resolve_canonical_project({"project_id": "open-agentic-workbench"}, pmap)
+    assert pname_ws == w2["canonical_project_name"], f"Expected {w2['canonical_project_name']!r}, got {pname_ws!r}"
+    assert pname_slug == w2["canonical_project_name"], f"Expected {w2['canonical_project_name']!r}, got {pname_slug!r}"
+
+
+def test_ui_lock_wave2_handoffs_relays_docs_and_auth(tmp_path: Path) -> None:
+    """Enforce Items 14, 15, 16: Handoffs loading/ellipsis, Relays chip & 860px split, list bottom pad, 860px gallery, mobile auth card."""
+    w2 = UI_LOCK["wave2"]["handoffs_relays_docs_auth"]
+    notes_rules = _extract_css_rules(_read_v9("v9_workspace_notes.css"))
+    cockpit_rules = _extract_css_rules(_read_v9("v9_cockpit.css"))
+    ws_rules = _extract_css_rules(_read_v9("v9_workspace.css"))
+    shell_rules = _extract_css_rules(_read_v9("v9_shell.css"))
+
+    probe = r"""
+const host = seed("div", "v9HandoffsHost");
+V9.state.demoMode = false; V9.state.sessionUnlocked = true;
+V9.state.notesData = null; V9.state.wsTree = null; V9.state.wsTreeLoading = true;
+V9.HandoffsView.render(host);
+const loadingText = host.textContent || "";
+V9.state.wsTreeLoading = false;
+const longSummary = Array.from({ length: 30 }, () => "wordalpha").join(" ");
+V9.state.notesData = { handoff_tickets: [{ handoff_id: "h-1", title: "Short Title", status: "STAGED", summary: longSummary }] };
+V9.HandoffsView.render(host);
+const renderedSum = host.querySelector(".v9-handoff-summary")?.textContent || "";
+console.log(JSON.stringify({ loadingText, renderedSum, fullLen: longSummary.length }));
+"""
+    res = _run_lock_vm(tmp_path, "wave2_handoffs.cjs", probe)
+    assert w2["handoffs_empty_race_forbidden"] not in res["loadingText"]
+    assert "loading" in res["loadingText"].lower()
+    r_sum = res["renderedSum"].strip()
+    assert len(r_sum) < res["fullLen"] and r_sum.endswith("..."), f"Long handoff summary must truncate with '...': {r_sum!r}"
+    assert r_sum[:-3].rstrip().split()[-1] == "wordalpha", f"Summary sliced mid-word: {r_sum!r}"
+
+    assert any(".v9-handoff-summary" in s and "overflow-wrap: break-word" in b and "word-break: normal" in b for s, b, _ in notes_rules)
+    assert any(
+        ".v9-ws-notes-proj-chip" in s and "justify-content: flex-start" in b and "text-align: start" in b and "text-overflow: ellipsis" in b
+        for s, b, _ in notes_rules
+    ), ".v9-ws-notes-proj-chip must left-align with ellipsis"
+    assert any(
+        ".v9-ws-notes-split" in s and _has_at(at, rf"min-width\s*:\s*{w2['notes_split_min_width_px']}px")
+        and re.search(r"260px\b", b) and "38fr" not in b
+        for s, b, at in notes_rules
+    ), ".v9-ws-notes-split at >=860px must use 260px rail + 1fr reader"
+    assert any(".v9-ws-notes-code" in s and "white-space: pre-wrap" in b and "overflow-wrap: anywhere" in b for s, b, _ in notes_rules)
+
+    min_pad = w2["scroll_list_min_bottom_pad_rem"]
+    assert any((".v9-proj-list" in s or ".v9-proj-modal-list" in s) and any(v >= min_pad for v in _rem_vals(b, r"padding-block-end|padding-bottom")) for s, b, _ in cockpit_rules)
+    assert any((".v9-doc-body" in s or ".v9-gal-body" in s) and any(v >= min_pad for v in _rem_vals(b, r"padding-block-end|padding-bottom")) for s, b, _ in ws_rules)
+    assert any("#v9GalPane" in s and _has_at(at, r"min-width\s*:\s*760px") and _has_at(at, r"max-width\s*:\s*1279px") for s, _b, at in ws_rules)
+    assert any(".v9-auth-wrap" in s and _has_at(at, r"max-width\s*:\s*679px") and "border" in b for s, b, at in shell_rules)
+
 
 

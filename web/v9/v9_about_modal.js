@@ -28,26 +28,28 @@
     try { const u = typeof URL === "function" ? new URL(s) : null; return !u || u.protocol === "https:" ? (u ? u.href : s) : ""; } catch (_) { return ""; }
   };
 
-  function unwrapVersion(val, fallback) {
-    if (typeof val === "string" && val.trim()) return val.trim();
+  const isUnknownVer = (s) => !s || /^(?:v?unknown|none|null|n\/a|\u2014|-)$/i.test(String(s).trim());
+
+  function unwrapVersion(val, fallback = "5.0.0") {
+    if (typeof val === "string") { const t = val.trim(); return isUnknownVer(t) ? fallback : t; }
     if (val && typeof val === "object") {
-      const inner = val.installed_version || val.installed || val.current || val.version || val.latest_version || val.latest_tag || val.remote;
-      if (typeof inner === "string" && inner.trim()) return inner.trim();
+      if (val.version_info && typeof val.version_info === "object") { const n = unwrapVersion(val.version_info, ""); if (!isUnknownVer(n)) return n; }
+      for (const k of ["installed_version", "installed", "current", "version", "latest_version", "latest_tag", "remote"]) {
+        if (typeof val[k] === "string" && !isUnknownVer(val[k])) return val[k].trim();
+      }
     }
-    return fallback || "5.0.0";
+    return fallback;
   }
 
   function buildFallbackRelease() {
     const st = getState(), ch = st.bundle && st.bundle.code_health ? st.bundle.code_health : null;
-    const rawVer = ch && (ch.version || ch.github_version || ch.server_version);
-    const ver = unwrapVersion(rawVer, "5.0.0").replace(/^v/i, "");
-    const rawLatest = (rawVer && typeof rawVer === "object" && (rawVer.latest_tag || rawVer.latest_version || rawVer.remote)) || ver;
-    const latestStr = String(rawLatest).trim();
+    const rawVer = ch && (ch.version || ch.github_version || ch.server_version), ver = unwrapVersion(rawVer, "5.0.0").replace(/^v/i, "");
+    const rawLatest = (rawVer && typeof rawVer === "object") ? [rawVer.latest_tag, rawVer.latest_version, rawVer.remote].find((x) => typeof x === "string" && !isUnknownVer(x)) || "" : "";
+    const latestClean = isUnknownVer(rawLatest) ? "" : String(rawLatest).trim().replace(/^v/i, "");
     return {
-      installed_version: ver, latest_version: latestStr.replace(/^v/i, ""), latest_tag: /^v/i.test(latestStr) ? latestStr : `v${latestStr}`,
+      installed_version: ver, latest_version: latestClean, latest_tag: latestClean ? `v${latestClean}` : "",
       update_available: Boolean(rawVer && typeof rawVer === "object" && rawVer.update_available),
-      opt_out: Boolean(st.demoMode && readStore(DEMO_OPT_OUT_KEY) === "1"),
-      source: st.demoMode ? "demo" : "local_changelog",
+      opt_out: Boolean(st.demoMode && readStore(DEMO_OPT_OUT_KEY) === "1"), source: st.demoMode ? "demo" : "local_changelog",
       notes: "## Current Release\n- Quiet UI metrology dashboard with live 5h/7d quota pacers, burn forensics, and session replay.\n- Local CHANGELOG fallback active when offline or in Demo snapshot mode.",
       contributors: Array.isArray(ch && ch.contributors) ? ch.contributors : [],
     };
@@ -222,22 +224,24 @@
   }
 
   function renderVersionSummary(meta) {
-    const installed = unwrapVersion(meta && meta.installed_version, "5.0.0").replace(/^v/i, "");
-    const rawLatest = (meta && (meta.latest_tag || meta.latest_version)) ? unwrapVersion(meta.latest_tag || meta.latest_version, installed) : installed;
-    const latest = /^v/i.test(rawLatest) ? rawLatest : `v${rawLatest}`;
+    const src = meta && meta.version_info && typeof meta.version_info === "object" ? meta.version_info : (meta || {});
+    const installed = unwrapVersion(src.installed_version || src.installed || src.version, "5.0.0").replace(/^v/i, "");
+    const rawLatest = [src.latest_tag, src.latest_version, meta?.latest_tag, meta?.latest_version]
+      .map((v) => (v && typeof v === "object" ? unwrapVersion(v, "") : String(v || "").trim()))
+      .find((v) => !isUnknownVer(v)) || "";
+    const latest = rawLatest ? `v${rawLatest.replace(/^v/i, "")}` : "\u2014";
     const instEl = getEl("v9AboutInstalled") || getEl("v9AboutInstalledVersion");
     const latestEl = getEl("v9AboutLatest") || getEl("v9AboutLatestVersion");
     const badgeEl = getEl("v9AboutBadge") || getEl("v9AboutStatusBadge");
     if (instEl) instEl.textContent = installed;
     if (latestEl) latestEl.textContent = latest;
-    if (badgeEl) applyBadgeStyle(badgeEl, meta);
+    if (badgeEl) applyBadgeStyle(badgeEl, src);
     if (instEl || badgeEl || typeof document === "undefined") return;
     const notesEl = getEl("v9AboutNotes"), parent = notesEl?.parentNode || getAboutHost();
     if (!parent) return;
     let summary = getEl("v9AboutVersionSummary");
     if (!summary) {
-      summary = makeEl("div", "v9-about-version-summary");
-      summary.id = "v9AboutVersionSummary";
+      summary = makeEl("div", "v9-about-version-summary"); summary.id = "v9AboutVersionSummary";
       summary.setAttribute?.("id", "v9AboutVersionSummary");
       if (notesEl && notesEl.parentNode === parent) parent.insertBefore(summary, notesEl); else parent.appendChild(summary);
     }
@@ -245,8 +249,7 @@
     summary.appendChild(makeEl("span", "v9-about-ver-item", `Installed: ${installed}`));
     summary.appendChild(makeEl("span", "v9-about-ver-item", `Latest: ${latest}`));
     const badge = makeEl("span", "v9-about-badge");
-    applyBadgeStyle(badge, meta);
-    summary.appendChild(badge);
+    applyBadgeStyle(badge, src); summary.appendChild(badge);
   }
 
   function buildContributorChip(entry) {
@@ -306,15 +309,16 @@
     const wrap = makeEl("div", "va-table-wrap v9-table-scroll");
     wrap.setAttribute("tabindex", "0"); wrap.setAttribute("role", "region"); wrap.setAttribute("aria-label", "Module size watchlist");
     const tbl = makeEl("table", "v9-table booktabs"), thead = makeEl("thead"), hdr = makeEl("tr"), tbody = makeEl("tbody");
-    [["Module", ""], ["Lines", "num"], ["Symbols", "num"], [">100L Fns", "num"], ["Status", ""]].forEach(([lbl, cls]) => hdr.appendChild(makeEl("th", cls, lbl)));
+    [["Module", ""], ["Lines", "num"], ["Sym", "num"], ["Status", ""]].forEach(([lbl, cls]) => hdr.appendChild(makeEl("th", cls, lbl)));
     thead.appendChild(hdr); tbl.appendChild(thead);
     watch.forEach((m) => {
       const tr = makeEl("tr"), lines = Number(m.lines || 0), pill = makeEl("span", "va-pill", m.status || "ok"), tdSt = makeEl("td");
       pill.setAttribute("data-variant", "status"); pill.setAttribute("data-state", lines > 650 ? "fault" : (lines > 500 ? "warn" : "nominal"));
       tdSt.appendChild(pill);
-      tr.appendChild(makeEl("td", "", m.name || "")); tr.appendChild(makeEl("td", "num", lines));
-      tr.appendChild(makeEl("td", "num", Number(m.symbols || 0))); tr.appendChild(makeEl("td", "num", Number(m.long_functions || 0)));
-      tr.appendChild(tdSt); tbody.appendChild(tr);
+      const full = String(m.name || ""), tdMod = makeEl("td", "v9-health-mod-name", full.replace(/^(?:src\/agy_nexus\/|web\/v9\/|tests\/|scripts\/)/, ""));
+      if (full) tdMod.setAttribute("title", full);
+      tr.appendChild(tdMod); tr.appendChild(makeEl("td", "num", lines));
+      tr.appendChild(makeEl("td", "num", Number(m.symbols || 0))); tr.appendChild(tdSt); tbody.appendChild(tr);
     });
     tbl.appendChild(tbody); wrap.appendChild(tbl); return wrap;
   }
@@ -484,5 +488,5 @@
     bindLegacyDialogChrome(legacyDlg);
   }
 
-  V9.AboutModal = { openDialog, open: openDialog, closeDialog, close: closeDialog, bindEvents, syncUpdateDot, render, renderHealth, setActiveSubtab: setAboutSubtab, refreshReleaseMetadata };
+  V9.AboutModal = { openDialog, open: openDialog, closeDialog, close: closeDialog, bindEvents, syncUpdateDot, render, renderHealth, resolveReleaseInfo, setActiveSubtab: setAboutSubtab, refreshReleaseMetadata };
 })();

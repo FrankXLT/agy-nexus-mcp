@@ -380,9 +380,17 @@
     const rawView = opts?.view ?? st.cockpitView ?? (st.surfaceView === "workspace" ? (st.wsSubView === "notes" ? "relays" : "docs") : st.surfaceView);
     const view = normalizeCockpitView(rawView, scoped);
     st.cockpitView = view;
+    const isMobile = typeof root.innerWidth === "number" ? root.innerWidth <= 679 : false;
     if (typeof document !== "undefined" && document.documentElement?.setAttribute) {
-      const isMobile = typeof root.innerWidth === "number" ? root.innerWidth <= 679 : false;
       document.documentElement.setAttribute("data-effective-nav", isMobile ? "n4" : "r2");
+    }
+    const collapseRow2 = isMobile && (view === "handoffs" || view === "relays");
+    const row2Bar = getEl("v9Row2Bar");
+    if (row2Bar) {
+      row2Bar.classList?.toggle?.("is-mobile-hidden", collapseRow2);
+      if (collapseRow2) { row2Bar.setAttribute?.("hidden", ""); row2Bar.setAttribute?.("aria-hidden", "true"); }
+      else { row2Bar.removeAttribute?.("hidden"); row2Bar.removeAttribute?.("aria-hidden"); }
+      if ("hidden" in row2Bar && Object.getOwnPropertyDescriptor(row2Bar, "hidden")?.writable) row2Bar.hidden = collapseRow2;
     }
     const projects = resolveFallbackProjects(st.bundle, st.wsTree, st.notesData);
     const activeProj = scoped ? findScopedProject(projects, pid, st.bundle) : null;

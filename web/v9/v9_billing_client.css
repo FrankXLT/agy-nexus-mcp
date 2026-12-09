@@ -283,6 +283,14 @@
   .v9-bill-proj-btn:focus-visible { outline: 2px solid var(--accent-primary); outline-offset: 2px; border-radius: var(--radius-xs); }
   .v9-bill-proj-row .v9-swatch-dot { margin-inline-end: 0; flex-shrink: 0; }
   .v9-bill-proj-name { min-inline-size: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-weight: 600; }
+  table.v9-bill-table tr.v9-proj-other-child td:first-child,
+  .v9-proj-other-child td:first-child {
+    padding-inline-start: 1.5rem;
+    box-shadow: inset 2px 0 0 var(--border-subtle), 1px 0 0 var(--border-hairline);
+  }
+  table.v9-bill-table tr.v9-proj-other-child td,
+  .v9-proj-other-child td { color: var(--text-muted); }
+  .v9-proj-other-child .v9-bill-proj-name { font-weight: 500; }
 
   /* 4. Wave, Quiet Secondary Repo/Shared Tags & Reconciliation Footer */
   .v9-bill-provider-pill, .v9-bill-wave-badge, .v9-wave-badge {
@@ -316,6 +324,10 @@
     border: 1px solid var(--border-subtle); border-radius: var(--radius-xs);
     background: var(--bg-elevated); font-family: var(--font-mono); font-size: 11px;
     color: var(--text-secondary); white-space: nowrap;
+  }
+  .v9-ledger-title {
+    display: block; max-width: 340px; max-inline-size: clamp(180px, 28vw, 340px);
+    overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
   }
   .v9-ledger-mobile-meta { display: none; }
   .v9-bill-pos { color: var(--status-ok, var(--accent-primary)); font-weight: 600; }
@@ -390,6 +402,23 @@
     #v9BillingView :is(table.v9-bill-table, table.v9-billing-projects, .v9-billing-projects table) th:last-child > .v9-th-sort {
       padding-inline-end: 0.88rem;
     }
+    #v9ClientBillingHost table.v9-table tr.v9-proj-other-child td:first-child,
+    table.v9-bill-table tr.v9-proj-other-child td:first-child,
+    .v9-proj-other-child td:first-child { padding-inline-start: 1.5rem; }
+  }
+  @media (min-width: 768px) and (max-width: 1150px) {
+    #v9BillingView :is(table.v9-bill-table, table.v9-billing-table, table.v9-billing-projects, .v9-billing-projects table) :is(th.v9-col-share-caliper, th:has(> :is([data-sort-key="pct"], [data-sort-key="share"])), td.v9-col-share-caliper, td.v9-bar-cell),
+    table.v9-billing-table th.v9-col-share-caliper,
+    table.v9-billing-table td.v9-bar-cell,
+    .v9-col-share-caliper {
+      min-inline-size: 130px;
+      width: clamp(130px, 24%, 190px);
+      inline-size: clamp(130px, 24%, 190px);
+      max-inline-size: 190px;
+    }
+    #v9BillingView :is(td.v9-bar-cell, td.v9-col-share-caliper) .v9-spk-track {
+      min-inline-size: 64px;
+    }
   }
   @media (max-width: 719px) {
     #v9BillingKpiGrid :is(.va-kpi-gauge-val, .v9-bill-kpi-val) { font-size: clamp(1rem, 1.35vw, 1.28rem); }
@@ -398,6 +427,8 @@
     #v9BillingDailyPoolCard .v9-card-head { gap: 0.42rem 0.55rem; }
   }
   @media (max-width: 639px) {
+    .v9-hide-sm { display: none; }
+    .v9-show-sm { display: inline; white-space: nowrap; }
     #v9BillingKpiGrid { grid-template-columns: minmax(0, 1fr); gap: 0.5rem; }
     #v9BillingKpiGrid :is(.va-kpi-gauge-card, .v9-kpi-card, .v9-bill-kpi-card),
     #v9BillingKpiGrid [data-billing-kpi="api_gov"] { min-block-size: 0; padding: 0.62rem 0.72rem; gap: 0.28rem; }
@@ -427,12 +458,15 @@
     table.v9-bill-table[data-v9-table="billing_sessions"] tbody td { block-size: auto; padding: 0.42rem 0.48rem; }
     table.v9-bill-table[data-v9-table="billing_sessions"] tbody td[colspan] { white-space: normal; }
     table.v9-bill-table[data-v9-table="billing_sessions"] :is(th, td):nth-child(2) { white-space: normal; min-inline-size: 0; }
-    table.v9-bill-table[data-v9-table="billing_sessions"] :is(th, td):nth-child(6) { inline-size: 5.75rem; }
+    table.v9-bill-table[data-v9-table="billing_sessions"] :is(th, td):nth-child(6) { inline-size: 6.5rem; }
     table.v9-bill-table[data-v9-table="billing_sessions"] .v9-th-sort,
     table.v9-bill-table[data-v9-table="billing_sessions"] .v9-th-sort .v9-th-lbl { white-space: normal; line-height: 1.15; }
-    .v9-ledger-title { display: inline-block; max-inline-size: 100%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; vertical-align: bottom; }
+    .v9-ledger-title { display: block; max-width: 155px; max-inline-size: 155px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
     .v9-ledger-mobile-meta { display: block; font-size: var(--fs-2xs, 11px); color: var(--text-muted); margin-top: 2px; font-variant-numeric: tabular-nums; white-space: normal; line-height: 1.35; }
     .v9-bill-proj-cell { display: flex; }
     .v9-bill-proj-name { flex: 1 1 auto; min-inline-size: 0; max-inline-size: 96px; }
+  }
+  @media (min-width: 640px) {
+    .v9-show-sm { display: none; }
   }
 }

@@ -14,7 +14,7 @@
   const BADGE_IDS = ["v9BadgeHandoffs", "v9BnavBadgeHandoffs", "v9BadgeRelays", "v9BnavBadgeRelays", "v9BadgeDocs", "v9BnavBadgeDocs"];
   const VIEW_SECTIONS = [["analytics", "v9AnalyticsView"], ["billing", "v9BillingView"], ["handoffs", "v9HandoffsView"], ["relays", "v9RelaysView"], ["docs", "v9DocsView"]];
   const resetScrollTop = () => { window.scrollTo?.(0, 0); if (document.documentElement) document.documentElement.scrollTop = 0; };
-  let statsSeq = 0, bootFetched = false, lastPacerPeriodSig = "", lastMobileHeat = window.innerWidth <= 639, loadedBundlePid = "__init__", activeRenderedView = "";
+  let statsSeq = 0, wsTreeSeq = 0, notesSeq = 0, bootFetched = false, lastPacerPeriodSig = "", lastMobileHeat = window.innerWidth <= 639, loadedBundlePid = "__init__", activeRenderedView = "";
   function normalizeView(raw, hasProject) {
     const scoped = hasProject !== undefined ? Boolean(hasProject) : Boolean(String(st.soloProject || "").trim());
     if (typeof V9.CockpitNav?.normalizeCockpitView === "function") return V9.CockpitNav.normalizeCockpitView(raw, scoped);
@@ -58,16 +58,16 @@
     else { V9.CatalogBanner?.refreshUi?.(); syncCockpitChrome({ view }); }
   }
   function lockAndReset(reasonMsg) {
-    statsSeq += 1; bootFetched = false; lastPacerPeriodSig = ""; loadedBundlePid = "__init__"; activeRenderedView = ""; setUpdatingHint(false);
+    statsSeq += 1; ++wsTreeSeq; ++notesSeq; bootFetched = false; lastPacerPeriodSig = ""; loadedBundlePid = "__init__"; activeRenderedView = ""; setUpdatingHint(false);
     window.V9AuthBoot?.clearWarmStats?.();
     if (typeof window !== "undefined") window.__V9_EARLY_AUTH = null;
     clearLegacyPassphrase(); try { localStorage.removeItem("nexus_demo_mode"); } catch (_e) {}
     st.passphrase = ""; st.sessionUnlocked = false; st.authMethod = ""; st.demoMode = false; st.bundle = null; st.bootDoc = null; st.pacerData = null;
     if (st.authBoot && typeof st.authBoot === "object") st.authBoot = Object.assign({}, st.authBoot, { unlocked: false, session_unlocked: false, cookie_valid: false });
-    st.wsTree = null; st.wsTreePending = null; st.selectedSession = null; st.bucket = null;
+    st.wsTree = null; st.wsTreePending = null; st.wsTreeLoading = false; st.wsTreeAttempted = false; st.selectedSession = null; st.bucket = null;
     st.currentDocPath = ""; st.soloModel = ""; st.soloSubagent = ""; st.soloProject = ""; st.selectedProjectId = ""; st.pendingArtifact = "";
     st.cockpitView = "analytics"; st.surfaceView = "analytics"; st.wsSubView = "docs";
-    st.heatPinned = false; st.heatSelectedDate = ""; st.heatPeriodKey = ""; st.projectCaptureCounts = {}; st.notesData = null; st.notesSelectedId = ""; st.releaseInfo = null;
+    st.heatPinned = false; st.heatSelectedDate = ""; st.heatPeriodKey = ""; st.projectCaptureCounts = {}; st.notesData = null; st.notesLoading = false; st.notesAttempted = false; st.notesSelectedId = ""; st.releaseInfo = null;
     ["openProjects", "showAllSessionsForProject", "projectCapturesLoaded", "projectCapturesPending"].forEach((k) => { if (st[k] instanceof Set) st[k].clear(); });
     V9.ProfileDrawer?.close?.(false); V9.Settings?.closeDialog?.(false); V9.AboutModal?.closeDialog?.(false); V9.QuotaCards?.setIdePopoverOpen?.(false, false); V9.ErrorsDrawer?.close?.();
     const dd = document.getElementById("v9DropsDrawer"); if (dd) dd.innerHTML = "";
@@ -110,23 +110,21 @@
   async function ensureWorkspaceTree(force) {
     if (st.demoMode && V9.DemoAdapter) {
       if (!st.wsTree || force) { st.wsTree = V9.DemoAdapter.getDemoWorkspaceTree(); V9.Workspace?.updateSessionCountBadges?.(st.wsTree); syncCockpitChrome(); }
-      return st.wsTree;
+      st.wsTreeLoading = false; st.wsTreeAttempted = true; return st.wsTree;
     }
-    if (!force && st.wsTree) return st.wsTree;
+    if (!force && st.wsTree) { st.wsTreeLoading = false; st.wsTreeAttempted = true; return st.wsTree; }
     if (!force && st.wsTreePending) return st.wsTreePending;
-    if (!isLiveAuth()) return null;
+    if (!isLiveAuth()) { st.wsTreeLoading = false; return null; }
+    const seq = ++wsTreeSeq; st.wsTreeLoading = true;
     st.wsTreePending = V9.apiFetch("/web/api/workspace/tree?include_captures=0").then((t) => {
-      if (!isLiveAuth() || st.demoMode) return null;
+      if (seq !== wsTreeSeq || !isLiveAuth() || st.demoMode) return null;
       st.wsTree = t; storePassphrase(); V9.Workspace?.updateSessionCountBadges?.(t); syncCockpitChrome(); return t;
-    }).catch((err) => {
-      if (err && (err.status === 401 || err.status === 403)) lockAndReset("Session locked -- sign in to continue.");
-      return null;
-    }).finally(() => { st.wsTreePending = null; });
+    }).catch((err) => { if (seq === wsTreeSeq && err && (err.status === 401 || err.status === 403)) lockAndReset("Session locked -- sign in to continue."); return null; })
+      .finally(() => { if (seq === wsTreeSeq) { st.wsTreePending = null; st.wsTreeLoading = false; st.wsTreeAttempted = true; } });
     return st.wsTreePending;
   }
   function renderBillingSurface(b) {
-    if (!b) return;
-    V9.Billing?.renderBillingCard?.(b); V9.ApiBudget?.render?.(b);
+    if (!b) return; V9.Billing?.renderBillingCard?.(b); V9.ApiBudget?.render?.(b);
     V9.BillingClient?.render?.(b, { onSelectProject: (pid, opts) => V9.CockpitNav?.selectProjectScope?.(pid, opts) });
   }
   function scheduleViewCharts(targetView, bundleArg) {
@@ -147,9 +145,11 @@
       if (!st.bundle || loadedBundlePid !== String(st.soloProject || "")) loadStats();
       else { if (view === "billing") renderBillingSurface(st.bundle); else syncControlButtons(); scheduleViewCharts(view, st.bundle); }
     } else if (view === "handoffs") {
+      const rerender = () => { if (st.cockpitView === "handoffs") V9.HandoffsView?.render?.(document.getElementById("v9HandoffsHost")); };
+      const needSignals = (!st.demoMode && (!st.wsTree || !st.notesData)) || !st.notesData;
+      ensureWorkspaceTree().then(rerender);
+      if (needSignals) refreshWorkspaceSignals().then(rerender);
       V9.HandoffsView?.render?.(document.getElementById("v9HandoffsHost"));
-      ensureWorkspaceTree().then(() => { if (st.cockpitView === "handoffs") V9.HandoffsView?.render?.(); });
-      if (!st.notesData) refreshWorkspaceSignals();
     } else if (view === "relays") refreshWorkspaceSignals();
     else if (view === "docs") V9.Workspace?.initWorkspace?.();
   }
@@ -164,7 +164,8 @@
     if (view === "billing" || view === "analytics" || nextPid !== loadedBundlePid) loadStats();
     if (view !== "billing" && view !== "analytics") {
       if (view !== "relays") initActiveView(view);
-      if (view !== "handoffs" || st.notesData) refreshWorkspaceSignals();
+      if (view === "handoffs") { if (st.wsTree && st.notesData) refreshWorkspaceSignals().then(() => { if (st.cockpitView === "handoffs") V9.HandoffsView?.render?.(document.getElementById("v9HandoffsHost")); }); }
+      else refreshWorkspaceSignals();
     }
     return view;
   }
@@ -246,16 +247,15 @@
     scheduleViewCharts(st.cockpitView || "analytics", b);
   }
   function refreshWorkspaceSignals() {
-    if (!isUnlocked()) return;
+    if (!isUnlocked()) { st.notesLoading = false; return Promise.resolve(null); }
     const panel = document.getElementById("v9RelaysHost") || document.getElementById("v9WsNotesPanel");
-    if (typeof V9.WorkspaceNotes?.loadAndRender !== "function") {
-      V9.Workspace?.updateSignals?.(st.notesData); V9.HandoffsView?.render?.(document.getElementById("v9HandoffsHost")); syncCockpitChrome(); return;
-    }
-    Promise.resolve(V9.WorkspaceNotes.loadAndRender(panel)).then((data) => {
-      if (data && data.locked !== true) st.notesData = data;
+    if (typeof V9.WorkspaceNotes?.loadAndRender !== "function") { ++notesSeq; st.notesLoading = false; st.notesAttempted = true; V9.Workspace?.updateSignals?.(st.notesData); V9.HandoffsView?.render?.(document.getElementById("v9HandoffsHost")); syncCockpitChrome(); return Promise.resolve(st.notesData || null); }
+    const seq = ++notesSeq; st.notesLoading = true;
+    return Promise.resolve(V9.WorkspaceNotes.loadAndRender(panel)).then((data) => {
+      if (seq !== notesSeq) return null; st.notesLoading = false; st.notesAttempted = true; if (data && data.locked !== true) st.notesData = data;
       V9.Workspace?.updateSignals?.(data && data.locked !== true ? data : st.notesData);
-      V9.HandoffsView?.render?.(document.getElementById("v9HandoffsHost")); syncCockpitChrome();
-    }).catch(() => {});
+      V9.HandoffsView?.render?.(document.getElementById("v9HandoffsHost")); syncCockpitChrome(); return data;
+    }).catch(() => { if (seq !== notesSeq) return null; st.notesLoading = false; st.notesAttempted = true; V9.HandoffsView?.render?.(document.getElementById("v9HandoffsHost")); return null; });
   }
   function prefetchBootAndPacer(seq, force) {
     if (!isLiveAuth() || st.demoMode || typeof V9.apiFetch !== "function") return;
@@ -339,18 +339,22 @@
     }
     function closePeriodPopover(restoreFocus) {
       const pBtn = document.getElementById("v9PeriodPickerBtn"), pPop = document.getElementById("v9PeriodPopover");
+      document.getElementById("v9Row2Bar")?.classList?.remove("is-popover-open");
       if (!pPop || pPop.classList.contains("hidden")) return;
-      pPop.classList.add("hidden"); pPop.style.removeProperty("inset-inline-start"); pPop.style.removeProperty("inset-inline-end");
+      pPop.classList.add("hidden"); pPop.style.removeProperty("inset-inline-start"); pPop.style.removeProperty("inset-inline-end"); pPop.style.removeProperty("transform");
       pBtn?.setAttribute("aria-expanded", "false"); if (restoreFocus) pBtn?.focus();
     }
     function openPeriodPopover(focusItem) {
       const pBtn = document.getElementById("v9PeriodPickerBtn"), pPop = document.getElementById("v9PeriodPopover");
       if (!pPop || !pBtn) return;
-      pPop.style.removeProperty("inset-inline-start"); pPop.style.removeProperty("inset-inline-end"); pPop.classList.remove("hidden"); pBtn.setAttribute("aria-expanded", "true");
-      const r = pPop.getBoundingClientRect(), parentLeft = pPop.parentElement ? pPop.parentElement.getBoundingClientRect().left : 0;
-      if (r.left < 12) { pPop.style.insetInlineEnd = "auto"; pPop.style.insetInlineStart = `${Math.ceil(12 - parentLeft)}px`; }
+      closeNoticePopover(false);
+      pPop.style.removeProperty("inset-inline-start"); pPop.style.removeProperty("inset-inline-end"); pPop.style.removeProperty("transform"); pPop.classList.remove("hidden"); pBtn.setAttribute("aria-expanded", "true"); document.getElementById("v9Row2Bar")?.classList?.add("is-popover-open");
+      const isFixed = typeof getComputedStyle === "function" && getComputedStyle(pPop).position === "fixed", pad = 12, vw = window.innerWidth || 1024;
+      if (isFixed) pPop.style.transform = "none";
+      const r = pPop.getBoundingClientRect(), parentLeft = isFixed || typeof pPop.parentElement?.getBoundingClientRect !== "function" ? 0 : pPop.parentElement.getBoundingClientRect().left;
+      if (r.left < pad) { pPop.style.insetInlineEnd = "auto"; pPop.style.insetInlineStart = `${isFixed ? pad : Math.ceil(pad - parentLeft)}px`; }
       const r2 = pPop.getBoundingClientRect();
-      if (r2.right > window.innerWidth - 12) pPop.style.insetInlineStart = `${parseFloat(pPop.style.insetInlineStart || "0") - Math.ceil(r2.right - (window.innerWidth - 12))}px`;
+      if (r2.right > vw - pad) { if (isFixed) pPop.style.insetInlineEnd = "auto"; pPop.style.insetInlineStart = isFixed ? `${Math.max(pad, Math.floor(r2.left - (r2.right - (vw - pad))))}px` : `${parseFloat(pPop.style.insetInlineStart || "0") - Math.ceil(r2.right - (vw - pad))}px`; }
       if (focusItem) { const enabled = Array.from(pPop.querySelectorAll(".v9-period-opt")).filter((el) => !el.disabled); (enabled.find((el) => el.getAttribute("aria-checked") === "true") || enabled[0])?.focus(); }
     }
     document.addEventListener("click", (e) => {
@@ -394,10 +398,10 @@
     document.getElementById("v9RefreshStatsBtn")?.addEventListener("click", () => loadStats({ refresh: true }));
   }
   function bindAnalyticsAndAuthEvents() {
-    bindAuthEvents();
-    const pBtn = document.getElementById("v9PeriodPickerBtn"), pPop = document.getElementById("v9PeriodPopover");
+    bindAuthEvents(); const pBtn = document.getElementById("v9PeriodPickerBtn"), pPop = document.getElementById("v9PeriodPopover");
     pBtn?.addEventListener("click", (e) => { e.stopPropagation(); if (!pPop || pPop.classList.contains("hidden")) V9._periodPopover?.openPeriodPopover(e.detail === 0); else V9._periodPopover?.closePeriodPopover(false); });
     pBtn?.addEventListener("keydown", (e) => { if (e.key === "ArrowDown") { e.preventDefault(); V9._periodPopover?.openPeriodPopover(true); } });
+    pPop?.addEventListener("click", (e) => { if (!e.target?.closest?.(".v9-period-opt")) e.stopPropagation(); });
     pPop?.addEventListener("keydown", (e) => {
       const opts = Array.from(pPop.querySelectorAll(".v9-period-opt")).filter((el) => !el.disabled), idx = opts.indexOf(document.activeElement);
       if (!opts.length) return;

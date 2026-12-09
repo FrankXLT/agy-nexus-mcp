@@ -183,7 +183,7 @@
 
   /* Model Workload Segmented Control */
   .v9-caret-seg {
-    box-sizing: border-box;
+    box-sizing: border-box; min-block-size: 30px;
     display: inline-flex; flex-wrap: nowrap; align-items: center; gap: 2px; padding: 2px;
     border: 1px solid var(--border-subtle); border-radius: var(--radius-sm);
     background: var(--bg-elevated); flex: 0 0 auto; max-inline-size: 100%;
@@ -191,10 +191,10 @@
   .v9-seg-btn {
     box-sizing: border-box;
     display: inline-flex; align-items: center; justify-content: center; gap: 0.28rem;
-    min-block-size: 22px; block-size: 22px; padding: 0 0.45rem; border: 1px solid transparent;
+    min-block-size: 26px; block-size: 26px; padding: 0 0.55rem; border: 1px solid transparent;
     border-radius: max(2px, calc(var(--radius-sm) - 2px)); background: transparent;
-    color: var(--text-secondary); font-family: var(--font-sans); font-size: var(--ts-xs);
-    font-weight: 600; line-height: 1; white-space: nowrap; cursor: pointer;
+    color: var(--text-secondary); font-family: var(--font-sans); font-size: 12px;
+    font-weight: 500; line-height: 1; white-space: nowrap; cursor: pointer;
     transition: background-color 0.14s ease, color 0.14s ease, border-color 0.14s ease;
   }
   .v9-quota-dash-ico { flex-shrink: 0; display: block; }
@@ -202,7 +202,7 @@
   .v9-seg-btn:focus-visible { outline: 2px solid var(--accent-primary); outline-offset: 2px; }
   .v9-seg-btn[aria-pressed="true"], .v9-seg-btn[data-active="true"], .v9-seg-btn.is-active {
     background: var(--bg-surface); border-color: color-mix(in oklab, var(--accent-primary) 42%, var(--border-subtle));
-    color: var(--accent-primary); box-shadow: 0 1px 2px rgba(15, 23, 42, 0.08);
+    color: var(--accent-primary); font-weight: 600; box-shadow: 0 1px 2px rgba(15, 23, 42, 0.08);
   }
   .v9-seg-btn:disabled { opacity: 0.44; cursor: not-allowed; }
 
@@ -336,7 +336,11 @@
     .v9-topbar .v9-period-wrap { min-inline-size: 0; flex: 1 1 auto; }
     .v9-topbar .va-tb-group .v9-period-trigger { padding-inline: 6px; gap: 6px; min-inline-size: 0; max-inline-size: none; flex: 0 0 auto; }
     .v9-period-trigger-txt { white-space: nowrap; }
-    .v9-seg-btn { min-block-size: 32px; padding: 0.18rem 0.45rem; }
+    .v9-seg-btn { min-block-size: 26px; block-size: 26px; padding: 0 0.55rem; font-size: 12px; }
+    .v9-auth-wrap { box-sizing: border-box; inline-size: calc(100% - 32px); margin: 1.5rem 16px; padding: 1.1rem 1rem; border: 1px solid var(--border-strong, var(--border-subtle)); border-radius: var(--radius-card); }
+    .v9-auth-wrap .v9-input-row { flex-direction: column; align-items: stretch; }
+    .v9-auth-wrap .v9-input { flex: 0 0 auto; inline-size: 100%; box-sizing: border-box; }
+    #v9UnlockBtn, #v9PasskeyUnlockBtn, #v9PreviewDemoBtn { inline-size: 100%; justify-content: center; }
   }
   @media (min-width: 680px) and (max-width: 1099px) {
     .v9-topbar { block-size: 56px; min-block-size: 56px; max-block-size: 58px; }

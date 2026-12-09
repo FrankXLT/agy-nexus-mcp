@@ -480,7 +480,7 @@ console.log(JSON.stringify({
     assert ct["foot"] == ""
     assert "1 active day" in ct["sub"] and "1 active days" not in ct["sub"] and "+ Last 24h" not in ct["sub"]
     assert ct["sNames"] == ["Active Avg"] and ct["lNames"] == ["Active Avg"] and ct["seriesTypes"] == ["line"]
-    assert "+ Last 24h" in cm["sub"] and cm["sNames"] == ["Min–Max Range", "Active Avg", "Last 24h"]
+    assert "+ Last 24h" not in cm["sub"] and "3 active days" in cm["sub"] and cm["sNames"] == ["Min–Max Range", "Active Avg", "Last 24h"]
     assert "Google AI Ultra (20x)" in out["billHtml"] and '<span class="v9-tier-cur-pill">Current</span>' in out["billHtml"]
 
     assert (out["cadTagHourly"], out["cadTagDaily"], out["cadTagWeekly"]) == ("(Hourly)", "(Daily)", "(Weekly)")
@@ -488,7 +488,7 @@ console.log(JSON.stringify({
     assert "Configured IDE MCP Servers" in out["wireClient0"] and "<table" not in out["wireClient0"]
     assert "<table" in out["wireClient0Expanded"] and "<p" not in out["wireClient0Expanded"]
     assert out["drawerHidden0"] is True and out["drawerOpen0"] is False and out["drawerAttr0"] == "" and out["drawerHidden1"] is False
-    assert 'class="v9-err-row-btn"' in out["errHtml"] and '<span class="v9-err-chev" aria-hidden="true">▸</span>' in out["errHtml"] and "v9-err-summary-strip" in out["errHtml"]
+    assert 'class="v9-err-row-btn"' in out["errHtml"] and "v9-err-chev" not in out["errHtml"] and "▸" not in out["errHtml"] and "v9-err-summary-strip" in out["errHtml"]
 
 
 def test_v471_css_contracts() -> None:

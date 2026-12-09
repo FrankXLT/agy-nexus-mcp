@@ -171,11 +171,12 @@
     return CATS.map((c, i) => {
       const r = map[c.key] || {}, cnt = num(r.count), top = (r.top_models || [])[0], lbl = humanizeSnakeCase(c.label);
       const startupTag = c.key === "auth_budget_offline" ? ` <span class="v9-err-startup-tag">Startup probes</span>` : "";
-      const catCell = c.key === "timeout_stream_drop" && (cnt > 0 || dropsTotal > 0)
-        ? `<button type="button" class="v9-err-row-btn" data-v9-open-drops="1" aria-haspopup="dialog" aria-controls="v9DropsDrawer"><span class="v9-err-chev" aria-hidden="true">\u25b8</span><span>${esc(lbl)}</span></button>`
-        : `<span class="v9-cell-main">${esc(lbl)}</span>${startupTag}`;
+      const isDropBtn = c.key === "timeout_stream_drop" && (cnt > 0 || dropsTotal > 0);
+      const firstCell = isDropBtn
+        ? `<span style="display:inline-flex;align-items:center;gap:0.35rem;"><span class="v9-swatch-dot" style="background:${COLORS[i]};margin-inline-end:0"></span><button type="button" class="v9-err-row-btn" data-v9-open-drops="1" aria-haspopup="dialog" aria-controls="v9DropsDrawer"><span>${esc(lbl)}</span></button></span>`
+        : `<span class="v9-swatch-dot" style="background:${COLORS[i]}"></span><span class="v9-cell-main">${esc(lbl)}</span>${startupTag}`;
       return `<tr>`
-        + `<td><span class="v9-swatch-dot" style="background:${COLORS[i]}"></span>${catCell}</td>`
+        + `<td>${firstCell}</td>`
         + `<td class="num v9-mono-num">${fmtN(cnt)} <span class="v9-cell-sub">(${num(r.pct_of_calls).toFixed(2)}%)</span></td>`
         + `<td class="v9-col-secondary">${esc(cnt > 0 ? sourcesText(r.sources) : "\u2014")}</td>`
         + `<td class="v9-col-secondary">${esc(cnt > 0 && top ? formatTopModelLabel(top) : "\u2014")}</td>`
