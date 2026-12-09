@@ -298,6 +298,8 @@ def test_cockpit_fleet_index_scope_and_warm_latency(tmp_path: Path) -> None:
 def test_workspace_upload_target_modes_and_project_media_resolution(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
     """Verify session vs project_scratchpad upload target modes, zero-session support, guards, and /web/media/ resolution."""
     brain_root = cfg.AGY_BRAIN_DIR
+    monkeypatch.setattr(cfg, "PASS_HASH", "")
+    monkeypatch.setattr(cfg, "PATH_SECRET", "test-v520-hermetic-media-secret-0123456789abcdef")
     monkeypatch.setattr(uploads, "authorize_web_request", lambda *a, **kw: {"method": "recovery_password"})
     monkeypatch.setattr(retirement, "is_session_retired", lambda *a, **kw: False)
     monkeypatch.setattr(session_tree, "build_project_session_tree", lambda **kw: {"projects": []})
