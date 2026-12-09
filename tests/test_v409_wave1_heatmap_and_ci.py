@@ -206,10 +206,10 @@ assert.ok(inspectEl.innerHTML.includes("Tue, Nov 24, 2026") && inspectEl.innerHT
 gridObj.dispatch("mouseleave");
 assert.ok(inspectEl.innerHTML.includes("Thu, Oct 15, 2026") && !inspectEl.innerHTML.includes("is-preview"));
 
-V9.state.metric = "cost";
+V9.state.metric = "tokens";
 HM.renderHeatmap({ period: mtdPeriod, heatmap_series: series });
 assert.strictEqual(V9.state.heatSelectedDate, "2026-10-15");
-assert.ok(inspectEl.innerHTML.includes("Thu, Oct 15, 2026") && inspectEl.innerHTML.includes("$22.50") && inspectEl.innerHTML.includes("Outside MTD"));
+assert.ok(inspectEl.innerHTML.includes("Thu, Oct 15, 2026") && inspectEl.innerHTML.includes("120,000,000 tokens") && inspectEl.innerHTML.includes("Outside MTD") && !inspectEl.innerHTML.includes("$"));
 
 const oct15Re = cells.find((c) => c.getAttribute("data-date") === "2026-10-15");
 oct15Re.focus();

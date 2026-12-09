@@ -28,7 +28,7 @@
     clockFormat: "auto",
     dateFormat: "auto",
     usdStyle: "auto",
-    creditsPurchasedUsd: 0,
+    creditsPurchasedUsd: null,
     effectivePlanCostUsd: null,
   });
 
@@ -83,7 +83,7 @@
     state.clockFormat = normalizeClock(lsGet(KEYS.clockFormat));
     state.dateFormat = normalizeDate(lsGet(KEYS.dateFormat));
     state.usdStyle = normalizeUsdStyle(lsGet(KEYS.usdStyle));
-    state.creditsPurchasedUsd = parseNonNegNumber(lsGet(KEYS.creditsPurchasedUsd), 0);
+    state.creditsPurchasedUsd = parseNonNegNumber(lsGet(KEYS.creditsPurchasedUsd), null);
     state.effectivePlanCostUsd = parseNonNegNumber(lsGet(KEYS.effectivePlanCostUsd), null);
     return getDisplayPrefs();
   }
@@ -93,7 +93,7 @@
       clockFormat: normalizeClock(state.clockFormat),
       dateFormat: normalizeDate(state.dateFormat),
       usdStyle: normalizeUsdStyle(state.usdStyle),
-      creditsPurchasedUsd: parseNonNegNumber(state.creditsPurchasedUsd, 0),
+      creditsPurchasedUsd: parseNonNegNumber(state.creditsPurchasedUsd, null),
       effectivePlanCostUsd: parseNonNegNumber(state.effectivePlanCostUsd, null),
     };
   }
@@ -113,8 +113,10 @@
       lsSet(KEYS.usdStyle, state.usdStyle);
     }
     if ("creditsPurchasedUsd" in patch) {
-      state.creditsPurchasedUsd = parseNonNegNumber(patch.creditsPurchasedUsd, 0);
-      lsSet(KEYS.creditsPurchasedUsd, state.creditsPurchasedUsd);
+      const nextCred = parseNonNegNumber(patch.creditsPurchasedUsd, null);
+      state.creditsPurchasedUsd = nextCred;
+      if (nextCred === null) lsDel(KEYS.creditsPurchasedUsd);
+      else lsSet(KEYS.creditsPurchasedUsd, nextCred);
     }
     if ("effectivePlanCostUsd" in patch) {
       const nextPlan = parseNonNegNumber(patch.effectivePlanCostUsd, null);
@@ -131,7 +133,7 @@
 
   function getBillingOverrides() {
     return {
-      creditsPurchasedUsd: parseNonNegNumber(state.creditsPurchasedUsd, 0),
+      creditsPurchasedUsd: parseNonNegNumber(state.creditsPurchasedUsd, null),
       effectivePlanCostUsd: parseNonNegNumber(state.effectivePlanCostUsd, null),
     };
   }

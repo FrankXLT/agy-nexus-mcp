@@ -1336,11 +1336,12 @@ function makeNode(tag, id, attrs = {}, byId = null) {
   const allText = (node) => [node.textContent || "", ...node.children.map(allText)].join(" ");
   const renderedTxt = allText(listEl);
 
-  // match_code, token_prefix, and countdown spans rendered
+  // match_code, lease_id, and countdown spans rendered; token_prefix masked
+  assert.ok(!renderedTxt.includes("nxl_timed123") && !renderedTxt.includes("nxl_stand456"));
   assert.ok(renderedTxt.includes("W2M9"));
-  assert.ok(renderedTxt.includes("nxl_timed123..."));
+  assert.ok(renderedTxt.includes("lease-timed1"));
   assert.ok(renderedTxt.includes("ST77"));
-  assert.ok(renderedTxt.includes("nxl_stand456..."));
+  assert.ok(renderedTxt.includes("lease-stand1"));
   const countdowns = listEl.querySelectorAll("[data-lease-countdown]");
   assert.equal(countdowns.length, 2);
   assert.ok(activeIntervals >= 1, "Expected live countdown ticker to start");

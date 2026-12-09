@@ -1,6 +1,6 @@
 # Use Cases & Core Concepts
 
-**AGY-Nexus MCP** (`v5.1.0`) is a remote observation gallery and quota-aware coordinator for **Antigravity IDE**. It lets you check live coding progress from **Google Gemini** on your phone or browser, balance weekly reasoning headroom across pools, offload bounded work and independent reviews onto metered API budget, and dispatch scoped waves without exposing a host shell to the internet.
+**AGY-Nexus MCP** (`v5.2.1`) is a remote observation gallery and quota-aware coordinator for **Antigravity IDE**. It lets you check live coding progress from **Google Gemini** on your phone or browser, balance weekly reasoning headroom across pools, offload bounded work and independent reviews onto metered API budget, and dispatch scoped waves without exposing a host shell to the internet.
 
 ---
 
@@ -20,20 +20,20 @@ With **AGY-Nexus MCP**, remote check-ins stay strictly read-and-dispatch:
      - **`Model & Mode`** — Exact model, mode (`Plan` or `Fast`), and surgeon role (`hydrogen-surgeon`, etc.) so a pre-scoped wave stays inside one clean context window.
      - **`Quota Pools`** — Live Google and Partner weekly `%` remaining, API budget eligibility, and checkout path.
      - **`Prompt`** — Copy-ready prompt (`Run handoff <id>`) alongside short (`<= 36`-char) reply chips for one-tap follow-ups.
-   - In **Overwatch Studio**, **MCP Wire Footprint** splits enabled servers cleanly into **Global MCPs** vs. **Workspace MCPs** (`Servers · Tools · KB`, dynamically filtered to Global + Workspace-Only when scoped to one workspace) with zero `~tokens`, `% turn overhead`, or schema-token threshold warnings.
+   - In **Overwatch Studio**, **Configured IDE MCP Servers** splits enabled servers cleanly into **Global MCPs** vs. **Workspace MCPs** (`Servers · Tools · KB`, dynamically filtered to Global + Workspace-Only when scoped to one workspace) with zero `~tokens`, `% turn overhead`, or schema-token threshold warnings.
 
 3. **Gate every remote chat with a `1:1:1` lease**
    - Each Gemini conversation requests its own per-chat `nxl_` lease (`unlock_sessions`) scoped strictly to one home project and approved via a 4-character match code in **Overwatch Studio**.
    - A standing `read_only` lease (active until revoked) can coexist with a timed `read_write` / `read_handoff` fallback lease so routine mobile check-ins do not hit expiry interruptions while staging a new wave or running mutating tools stays time-bounded.
 
-4. **Receive push alerts from Unified Workspaces**
-   - Rather than polling in a loop, rely on **Workspaces** `@gemini` notifications and push delivery.
+4. **Receive push alerts from `Relays` & `Handoffs`**
+   - Rather than polling in a loop, rely on **`Relays`** `@gemini` notifications and push delivery.
    - The always-visible topbar **Bell** collects wave completions, rollover cues, and `@gemini` updates while browser alerts, encrypted RFC 8291 Web Push notifications, and optional signed webhooks notify your phone the moment a wave finishes.
 
 | Surface | Auth Gate | What You Can Do |
 | :--- | :--- | :--- |
 | **Google Gemini (`/{PATH_SECRET}/mcp`)** | `PATH_SECRET` + per-chat `nxl_` lease | Inspect delta slices, diffs, galleries, `@gemini` notes, and stage waves. |
-| **Overwatch Studio (`/web`)** | WebAuthn Passkeys (`HttpOnly` cookies) | Approve 4-char leases, inspect **Analytics** & **Workspaces**, pin captures, and manage push. |
+| **Overwatch Studio (`/web`)** | WebAuthn Passkeys (`HttpOnly` cookies) | Approve 4-char leases, inspect **`Analytics`**, **`Billing Metrics`**, **`Handoffs`**, **`Relays`**, and **`Docs & Captures`**, pin captures, and manage push. |
 | **Antigravity IDE (`/praxis/`)** | Private LAN/loopback + `PRAXIS_MCP_TOKEN` | Claim compact `<repo-slug>-NN` briefs, run AST outlines, and call API review/audit/plan. |
 
 ---
@@ -51,8 +51,8 @@ Interactive coding models operate under two overlapping clocks: a rolling **5-ho
 AGY-Nexus keeps capacity, routing, and USD spend clear before rate limits strike:
 
 - **60-Second Live Quota Polling** — The local Host Companion (`:8098`) probes the Antigravity Language Server every `60s` so **Overwatch Studio** and remote Launch Cards show measured `%` remaining, reset countdowns, linear `% at reset` projections, and recorded `burn_5h` / `burn_7d` window totals (`LIVE`, `100% Standby`, or `DEMO`) bridged with up to 400 days of quota history—with zero `~` future step/token extrapolations.
-- **KPI Card 3 (`API Retail Equivalent`) & Card 4 (`Use in IDE`)** — Studio's third KPI card shows **`API Retail Equivalent`** (`API Retail Eq.`) with its subscription multiplier badge, while the fourth card displays the active **`Use in IDE`** model and pool recommendation alongside a clickable 4-line **Data-Only Launch Card** popover (**Copy Prompt** and **Copy Launch Card**).
-- **Additive Tier Billing Table (`USD`-Only)** — Under a single header **`USD`** badge and dynamic `V9.fmtClock` drift check timestamp, a 4-tile summary strip (**`Current Usage`**, **`Est API-Only Cost`**, **`Your Actual Spend`**, **`Net Savings vs API`**) pairs with a 5-column monthly-normalized table (**`Tier & Quota Load` · `Plan` · `+ Credits` · `+ API` · `Grand Total per Month`**, where `Plan + Credits + API = Grand Total per Month`). `$0` renders cleanly without `~`, non-active tiers mark estimated non-zero spillover with `~`, and unavailable pre-poller weekly quota samples render `—`.
+- **Operational `Analytics` KPIs (`Live Pool Headroom` & `Use in IDE`)** — **`Analytics`** stays `100%` operational (`Steps · Tokens`). At **`Home`**, the KPI strip highlights **`Steps & Tools`**, **`Tokens & Cache`**, **`Live Pool Headroom`**, and **`Use in IDE`** (with its clickable 4-line **Data-Only Launch Card** popover); when scoped to a project, it shifts to **`Project Throughput`**, **`Tokens & Cache`**, **`Session & Context Health`**, and **`Workspace MCPs`** alongside a compact 1-row scoped pacer bar (jumped to directly from Row 1's **`G XX% · P XX%`** pill).
+- **Dedicated `Billing Metrics` Tab (`USD`-Only)** — Isolates `100%` of financial reporting into Tab 2 at both **`Home`** and any **`Selected Project`**. At **`Home`**, four financial KPIs (**`API Retail Equivalent`** w/ `Nx Ultra`, **`Your Actual Spend`**, **`Net Savings vs API`**, **`Metered API Burn`**) pair with **`Subscription Break-Even & Tier Comparison`** (`Plan + Credits + API = Grand Total`), **`Gemini API Budget Governor & Price Book`**, clickable **`Client & Project Cost Breakdown`**, and **`Cost by Model & Subagent Role`**. When scoped to a project, four Client Billing KPIs (**`Project API Retail Value`**, **`True Allocated Project Cost`**, **`Prompt Cache Savings`**, **`Project Unit Economics`**) pair with **`Session & Wave Cost Ledger`** (**`Copy Client Summary`**) and **`Project Model Rate Card Breakdown`**.
 
 ---
 
@@ -67,8 +67,8 @@ When the same conversation that drafted a change also tests and signs off on it,
 - **Tab 1 Intra-Pool Dual-Review (`0%` Partner Quota)**
   - Separate planning, surgical implementation, and verification across Gemini tiers: scope waves on `Carbon 4`, route everyday implementation and bounded test checks to `Hydrogen 4` (`hydrogen-surgeon`, `flash-auditor`) or UI geometry to `Neon 4` (`neon-surgeon`), and audit diffs independently with read-only `carbon-sentinel` (`0%` Partner usage) under a `60`-step sentinel cap.
 
-- **Efficiency & Rework & Scheduled API Digest**
-  - Studio tracks `First-Pass Clean %`, `Edits per File per Session`, `KB Read per Edit`, and `Tool Success %` (neutral tiles with zero subjective status pills and zero red churn table coloring) alongside the timestamped **`Scheduled API Digest`** strip (`Hydrogen 4`, `Off` / `2h`–`24h Nightly` cadence selector in **Settings → Budget & System** using the unified `GEMINI_API_KEY` with `$0` idle skip) directly above `RW` / `RO` **Caliper share bars** (`▾ 5h` and `△ 7d` carets).
+- **Efficiency & Rework**
+  - Studio tracks `First-Pass Clean %`, `Edits per File per Session`, `KB Read per Edit`, and `Tool Success %` (neutral deterministic tiles with zero subjective status pills, zero churn tables, and zero automated idle digest spend) directly above `RW` / `RO` **Caliper share bars** (`▾ 5h` and `△ 7d` carets).
 
 ---
 
@@ -98,10 +98,10 @@ Running two tasks in the same checkout—or letting one chat wander across multi
 - **Background API Run** — Host-companion execution path running bounded surgical, documentation, and verification tasks directly on the metered two-window **Gemini API Budget** (`Hydrogen 4` and `Carbon 4`) at `0%` IDE pool burn.
 - **Delta Read-In Slice** — Compact check-in and git diff response returning only new steps and changed hunks since `last_seen_step` and `git_tree_hash`, paired with a 64-line Unicode terminal output sanitizer.
 - **Compact Handoff Inbox** — Header-only startup summary in `praxis_handoff_inbox` (`< 4 KB` 1-line headers), loading the full `<repo-slug>-NN` markdown brief only when claimed via `praxis_claim_handoff`.
-- **Additive Tier Billing Table** — Five-column `USD`-only monthly-normalized table (`Tier & Quota Load`, `Plan`, `+ Credits`, `+ API`, `Grand Total per Month`) under a single header `USD` badge and dynamic `V9.fmtClock` drift check timestamp, paired with a 4-tile summary strip (`Current Usage`, `Est API-Only Cost`, `Your Actual Spend`, `Net Savings vs API`), `$0` without `~`, and `—` when pre-poller weekly quota samples are unavailable.
-- **Unified Workspaces Tab** — Standalone second tab in **Overwatch Studio** (`Analytics` and `Workspaces` only) folding cross-project **Project Notes**, `@gemini` requests, and **Handoff History** cleanly beside sessions, plans, batch uploads, and screenshot galleries.
-- **IDE Recommendation KPI Card** — Topbar-row KPI card displaying the active **`Use in IDE`** model and pool recommendation (`Gemini 4 Carbon · Gemini IDE Pool`) alongside the clickable 4-line **Data-Only Launch Card** popover (**Copy Prompt** and **Copy Launch Card**).
-- **Optional-Text Image Pin** — One-tap sequential numbered marker (`#1`, `#2`, `#3`) placed at `(x_pct, y_pct)` coordinates on any screenshot in **Workspaces** without forced text entry, with optional inline notes or companion markdown descriptions.
+- **Billing Metrics Tab (`USD`-Only)** — Dedicated second tab across both **`Home`** and any **`Selected Project`**, hosting **`API Retail Equivalent`**, **`Your Actual Spend`**, **`Net Savings vs API`**, **`Metered API Burn`**, **`Subscription Break-Even & Tier Comparison`** (`Plan + Credits + API = Grand Total per Month`), **`Gemini API Budget Governor & Price Book`**, clickable **`Client & Project Cost Breakdown`**, **`Cost by Model & Subagent Role`**, and scoped **`Session & Wave Cost Ledger`** (**`Copy Client Summary`**) plus **`Project Model Rate Card Breakdown`**.
+- **Analytics-First Symmetric 5-Tab Cockpit** — Global **`Overwatch Studio`** navigation (**`Analytics` · `Billing Metrics` · `Handoffs` · `Relays` · `Docs & Captures`**, condensed to **`Analytics · Billing · Handoffs · Relays · Docs`** on phones) visible symmetrically at **`Home`** and inside any **`Selected Project`** with zero hidden tabs.
+- **IDE Recommendation KPI Card** — Topbar-row KPI card on **`Home` → `Analytics`** displaying the active **`Use in IDE`** model and pool recommendation (`Gemini 4 Carbon · Gemini IDE Pool`) alongside the clickable 4-line **Data-Only Launch Card** popover (**Copy Prompt** and **Copy Launch Card**).
+- **Optional-Text Image Pin** — One-tap sequential numbered marker (`#1`, `#2`, `#3`) placed at `(x_pct, y_pct)` coordinates on any screenshot in **`Docs & Captures`** without forced text entry, with optional inline notes or companion markdown descriptions.
 - **Per-Chat Lease (`nxl_`)** — Mandatory per-conversation token scoped to one home project and `read_only` (standing or timed) or `read_write` / `read_handoff` (timed fallback), approved via a 4-character match code in **Overwatch Studio** and automatically scrubbed from outbound tool results.
 - **Two Doorways (`/mcp` vs `/praxis/`)** — Isolates the external **Nexus Server** (`/{PATH_SECRET}/mcp`, `15` bounded tools) from local **Praxis IDE Tools** (`/praxis/{PRAXIS_MCP_TOKEN}/mcp`, `13` AST, inbox, and API review tools returning `403` on non-private requests).
 - **Local Host Companion** — Loopback-only `:8098` service (`agy-host-bridge.service`) that polls `60s` quota telemetry, inspects git/worktree state, executes **Background API Runs**, and wakes IDE sessions.
@@ -110,10 +110,10 @@ Running two tasks in the same checkout—or letting one chat wander across multi
 
 ## Next Chapters
 
-- **[01 · Overview](OVERVIEW.md)** — Executive overview, two-tab **Overwatch Studio** summary, and four design principles.
+- **[01 · Overview](OVERVIEW.md)** — Executive overview, symmetric 5-tab **Overwatch Studio** summary, and four design principles.
 - **[03 · Quickstart & IDE Setup](QUICKSTART.md)** — Five-minute container setup, Gemini pairing, first lease approval, and IDE settings.
 - **[04 · Everyday Workflows](EVERYDAY_WORKFLOWS.md)** — Remote check-ins, staged handoffs, Background API Runs, project notes, and `@gemini` requests.
-- **[05 · Reading Overwatch Studio](STUDIO_TOUR.md)** — **Analytics** (`Use in IDE`, Additive USD Billing, Heatmaps, Caliper bars) and **Workspaces** (Image Pins, batch uploads).
+- **[05 · Reading Overwatch Studio](STUDIO_TOUR.md)** — **Analytics** (`Live Quota & Burndown`, `Use in IDE`, Engineering Health), **Billing Metrics** (Tier Break-Even & Client Cost Ledger), **Handoffs**, **Relays**, and **Docs & Captures** (`Image Pins`, batch uploads).
 - **[06 · System Architecture & Security](ARCHITECTURE.md)** — Two-Doorway isolation, `nxl_` lease lifecycle, AST slicing, and telemetry collectors.
-- **[07 · Deployment & Reverse Proxy](DEPLOYMENT.md)** — Operator setup for `init_secrets.py`, systemd units, Docker Compose, Nginx Proxy Manager, and Cloudflare Tunnel.
+- **[07 · Deployment & Reverse Proxy](DEPLOYMENT.md)** — User setup for `init_secrets.py`, systemd units, Docker Compose, Nginx Proxy Manager, and Cloudflare Tunnel.
 - **[08 · Tools, Roles & Price Book](REFERENCE.md)** — Lookup for all `28` MCP tools, subagent roles, environment variables, ports, and USD Price Book.

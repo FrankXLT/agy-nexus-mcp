@@ -278,7 +278,7 @@ const HM = ctx.window.AgyV9.Heatmap;
 const AN = ctx.window.AgyV9.Analytics;
 
 const g1440 = HM.resolveGridGeometry(53, { clientWidth: 1360 });
-assert.strictEqual(g1440.cellPx, 16);
+assert.strictEqual(g1440.cellPx, 21);
 assert.strictEqual(g1440.gapPx, 3);
 const g1440Pinned = HM.resolveGridGeometry(53, { clientWidth: 1100 });
 assert.strictEqual(g1440Pinned.cellPx, 16);
@@ -286,12 +286,12 @@ assert.strictEqual(g1440Pinned.gapPx, 3);
 
 ctx.window.innerWidth = 900;
 const g900 = HM.resolveGridGeometry(53, { clientWidth: 840 });
-assert.strictEqual(g900.cellPx, 12);
+assert.strictEqual(g900.cellPx, 13);
 assert.strictEqual(g900.gapPx, 3);
 
 ctx.window.innerWidth = 390;
 const g390 = HM.resolveGridGeometry(26, { clientWidth: 360 });
-assert.strictEqual(g390.cellPx, 10);
+assert.strictEqual(g390.cellPx, 11);
 assert.strictEqual(g390.gapPx, 3);
 
 ctx.window.innerWidth = 1440;
@@ -307,7 +307,7 @@ const { cols } = HM.buildWeeksMatrix(series, 53);
 const labels = HM.buildMonthLabels(cols);
 assert.strictEqual(labels[49], "Nov");
 assert.strictEqual(labels[48], "");
-const dPath = HM.buildMonthDividerPath(cols, 16, 3);
+const dPath = HM.buildMonthDividerPath(cols, g1440.cellPx, g1440.gapPx);
 assert.ok(dPath.includes("M") && dPath.includes("L"));
 const segCoords = Array.from(dPath.matchAll(/[ML]([0-9.]+) ([0-9.]+)/g)).map((m) => [Number(m[1]), Number(m[2])]);
 assert.ok(segCoords.length >= 20, "Expected stepped month divider coordinates");
@@ -321,9 +321,9 @@ for (const [x, y] of segCoords) {
 HM.renderHeatmap({ period: { key: "current_month", start_date: "2026-11-01", end_date: "2026-11-25" }, heatmap_series: series });
 assert.ok(!heatHost.innerHTML.includes("has-month-left"));
 assert.ok(!heatHost.innerHTML.includes("Upcoming calendar day"));
-assert.ok(heatHost.innerHTML.includes(`style="inset-inline-start:${49 * 19}px">Nov</span>`));
+assert.ok(heatHost.innerHTML.includes(`style="inset-inline-start:${49 * g1440.pitch}px">Nov</span>`));
 assert.ok(heatHost.innerHTML.includes(`viewBox="0 0 ${g1440.gridW} ${g1440.gridH}"`));
-assert.ok(heatHost.innerHTML.includes("--v9-heat-cell:16px;--v9-heat-gap:3px"));
+assert.ok(heatHost.innerHTML.includes(`--v9-heat-cell:${g1440.cellPx}px;--v9-heat-gap:${g1440.gapPx}px`));
 
 const sampleModels20x = [
   { model_key: "carbon", label: "Gemini 4 Carbon", pool: "Google 20x", pool_key: "google", actual_calls: 900, actual_pct: 90.0, est_tokens: 9000000, est_cost_usd: 10.0, target_pct: 90.0, last_24h_steps: 90, last_24h_tokens: 900000, last_24h_cost_usd: 1.0 },
@@ -370,37 +370,41 @@ ctx.window.AgyV9.state.metric = "steps";
 AN.renderAnalytics(bundleCoolAndWarm, noop, {});
 LQ.render(bundleCoolAndWarm);
 assert.strictEqual((kpiGrid.innerHTML.match(/class="[^"]*v9-kpi-card[^"]*"/g) || []).length, 4, "Row 1 KPI grid must render 4 summary tiles");
-assert.ok(kpiGrid.innerHTML.includes("Steps and Tools") && kpiGrid.innerHTML.includes("Tokens and Cache") && kpiGrid.innerHTML.includes("API Retail Equivalent") && kpiGrid.innerHTML.includes("Use in IDE"), "4-tile summary headers present");
-assert.ok(!kpiGrid.innerHTML.includes("Quota &amp; Resets") && !kpiGrid.innerHTML.includes("Pool Split"), "Quota & Resets and Pool Split must not appear in Row 1 KPI grid");
-const valueTileHtml = kpiGrid.innerHTML.split('data-tile="value"')[1].split('data-tile="use_in_ide"')[0];
+assert.ok(kpiGrid.innerHTML.includes("Steps and Tools") && kpiGrid.innerHTML.includes("Tokens and Cache") && kpiGrid.innerHTML.includes("Live Pool Headroom") && kpiGrid.innerHTML.includes("Active IDE Model"), "4-tile summary headers present");
+assert.ok(!kpiGrid.innerHTML.includes("Quota &amp; Resets") && !kpiGrid.innerHTML.includes("Pool Split") && !kpiGrid.innerHTML.includes("API Retail Equivalent"), "Quota & Resets, Pool Split, and API Retail Equivalent must not appear in Analytics Row 1 KPI grid");
+const headroomTileHtml = kpiGrid.innerHTML.split('data-tile="headroom"')[1].split('data-tile="use_in_ide"')[0];
 const ideTileHtml = kpiGrid.innerHTML.split('data-tile="use_in_ide"')[1];
-assert.ok(valueTileHtml.includes("API Retail Equivalent") && (valueTileHtml.includes("2x Ultra") || valueTileHtml.includes("Ultra")));
-assert.ok(ideTileHtml.includes("Use in IDE") && ideTileHtml.includes("Launch Card") && ideTileHtml.includes("Gemini 4 Carbon") && ideTileHtml.includes("Gemini IDE Pool"));
-assert.ok(ideTileHtml.includes('id="v9UseInIdePopover" class="v9-popover v9-ide-popover hidden"'));
-QC.setIdePopoverOpen(true, false, kpiGrid);
-AN.renderKpiCards(bundleCoolAndWarm);
-assert.ok(kpiGrid.innerHTML.includes('id="v9UseInIdeBtn"') && kpiGrid.innerHTML.includes('aria-expanded="true"') && kpiGrid.innerHTML.includes('id="v9UseInIdePopover" class="v9-popover v9-ide-popover"'));
-QC.setIdePopoverOpen(false, false, kpiGrid);
-AN.renderKpiCards(bundleCoolAndWarm);
-assert.ok(kpiGrid.innerHTML.includes('aria-expanded="false"') && kpiGrid.innerHTML.includes('id="v9UseInIdePopover" class="v9-popover v9-ide-popover hidden"'));
+assert.ok(headroomTileHtml.includes("Live Pool Headroom") && headroomTileHtml.includes("Google 53%") && headroomTileHtml.includes("Partner 100%") && headroomTileHtml.includes(">OK<"));
+assert.ok(kpiGrid.innerHTML.includes('id="v9UseInIdeCard"') && ideTileHtml.includes("Active IDE Model") && ideTileHtml.includes("Gemini 4 Carbon") && ideTileHtml.includes("Gemini IDE Pool"));
+assert.ok(!ideTileHtml.includes("Launch Card") && !ideTileHtml.includes("v9UseInIdeBtn") && !ideTileHtml.includes("v9UseInIdePopover"));
 assert.ok(liveQuotaCard.innerHTML.includes("Live Quota &amp; Burndown") && liveQuotaCard.innerHTML.includes(">OK<"));
 assert.ok(!liveQuotaCard.innerHTML.includes("v9-qr-prog") && liveQuotaCard.innerHTML.includes('data-state="nominal"'));
 assert.ok(liveQuotaCard.innerHTML.includes("5-Hour Pacer") && liveQuotaCard.innerHTML.includes("7-Day Pacer"));
-assert.ok(liveQuotaCard.innerHTML.includes("Google Pool") && liveQuotaCard.innerHTML.includes("85% ·"));
-assert.ok(liveQuotaCard.innerHTML.includes("Partner Pool") && liveQuotaCard.innerHTML.includes(">100%<") && !liveQuotaCard.innerHTML.includes("Standby"));
-assert.ok(/data-col="calls"[^>]*>100</.test(modelTbody.innerHTML) && /data-col="pool"[^>]*>(?:<[^>]+>)*Partner</.test(modelTbody.innerHTML) && !modelTbody.innerHTML.includes("Partner 1x"));
+assert.ok(liveQuotaCard.innerHTML.includes("v9-pacer-legend") && liveQuotaCard.innerHTML.includes("Actual") && liveQuotaCard.innerHTML.includes("Active Avg") && liveQuotaCard.innerHTML.includes("Expected"));
+assert.ok(!liveQuotaCard.innerHTML.includes("v9-pacer-exp-chip") && !liveQuotaCard.innerHTML.includes("v9-pacer-bars") && !liveQuotaCard.innerHTML.includes("v9-pacer-track") && !liveQuotaCard.innerHTML.includes("v9PacerStatus"));
+assert.strictEqual((liveQuotaCard.innerHTML.match(/class="v9-pacer-svg"/g) || []).length, 2);
+assert.ok(!liveQuotaCard.innerHTML.includes("Standby"));
+const pacer5Cool = ctx.window.AgyV9.PacerMath.computeWindowProjection("5h", null, bundleCoolAndWarm, "steps");
+assert.strictEqual(pacer5Cool.pools.google.curRem, 85);
+assert.ok(pacer5Cool.pools.partner.curRem === 100 && pacer5Cool.pools.partner.isStandby === true);
+assert.ok(/data-col="calls"[^>]*>100</.test(modelTbody.innerHTML) && /data-col="steps"[^>]*>100</.test(modelTbody.innerHTML) && !modelTbody.innerHTML.includes('data-col="cost"') && !modelTbody.innerHTML.includes('data-col="pool"') && !modelTbody.innerHTML.includes("Partner 1x"));
+ctx.window.AgyV9.state.metric = "tokens";
+AN.renderAnalytics(bundleCoolAndWarm, noop, {});
+assert.ok(/data-col="calls"[^>]*>100</.test(modelTbody.innerHTML) && /data-col="tokens"[^>]*>1,000,000</.test(modelTbody.innerHTML));
+ctx.window.AgyV9.state.metric = "steps";
 const bStandby = JSON.parse(JSON.stringify(bundleCoolAndWarm)); bStandby.quota_and_pools.pools.claude.bucket_weekly.has_active_reset = false;
 bStandby.pool_split_recent.live = false;
 AN.renderKpiCards(bStandby);
 LQ.render(bStandby);
 assert.ok(!kpiGrid.innerHTML.includes("Pool Split") && kpiGrid.innerHTML.includes('data-tile="use_in_ide"'), "Standby render must preserve Use in IDE tile without Pool Split");
-assert.strictEqual((liveQuotaCard.innerHTML.match(/class="v9-pacer-bar-val">100%</g) || []).length, 2);
+assert.strictEqual((liveQuotaCard.innerHTML.match(/class="v9-pacer-svg"/g) || []).length, 2);
+assert.strictEqual(ctx.window.AgyV9.PacerMath.computeWindowProjection("7d", null, bStandby, "steps").pools.partner.curRem, 100);
 assert.ok(!liveQuotaCard.innerHTML.includes("Standby"), "Standby label must be removed in Checkpoint 3");
 assertNoLegacyPacing(kpiGrid.innerHTML + liveQuotaCard.innerHTML);
 
 ctx.window.AgyV9.state.metric = "cost";
 AN.renderKpiCards(bundleCoolAndWarm);
-assert.ok(kpiGrid.innerHTML.includes('data-tile="value" data-state="nominal" data-active-metric="true"') && kpiGrid.innerHTML.includes('data-tile="use_in_ide"') && !kpiGrid.innerHTML.includes("Pool Split"), "Switching metric to cost must highlight API Retail Equivalent while preserving Use in IDE");
+assert.ok(kpiGrid.innerHTML.includes('data-tile="headroom" data-state="nominal"') && kpiGrid.innerHTML.includes('data-tile="use_in_ide"') && !kpiGrid.innerHTML.includes("Pool Split") && !kpiGrid.innerHTML.includes("API Retail Equivalent"), "Cost metric must preserve Live Pool Headroom and Use in IDE without API Retail Equivalent");
 
 ctx.window.AgyV9.state.metric = "steps";
 const bundlePartnerActive = JSON.parse(JSON.stringify(bundleCoolAndWarm));
@@ -421,8 +425,10 @@ bundlePartnerActive.quota_and_pools.pools.claude.bucket_weekly.remaining_pct = 8
 AN.renderKpiCards(bundlePartnerActive);
 LQ.render(bundlePartnerActive);
 assert.ok(kpiGrid.innerHTML.includes('data-tile="use_in_ide"') && !kpiGrid.innerHTML.includes("data-schema-warn") && !kpiGrid.innerHTML.includes("&gt;50K MCP"));
-assert.ok(kpiGrid.innerHTML.includes("Claude Sonnet 5.5") && kpiGrid.innerHTML.includes("Partner IDE Pool") && kpiGrid.innerHTML.includes("Session &amp; Branch"));
-assert.ok(liveQuotaCard.innerHTML.includes(">OK<") && liveQuotaCard.innerHTML.includes("82% ·"));
+assert.ok(kpiGrid.innerHTML.includes("Claude Sonnet 5.5") && kpiGrid.innerHTML.includes("Partner IDE Pool"));
+assert.ok(QC.buildUseInIdeModel(bundlePartnerActive, false).launchCard.includes("Session & Branch"));
+assert.ok(liveQuotaCard.innerHTML.includes(">OK<") && kpiGrid.innerHTML.includes("Partner 82%"));
+assert.strictEqual(ctx.window.AgyV9.PacerMath.computeWindowProjection("7d", null, bundlePartnerActive, "steps").pools.partner.curRem, 81.5);
 assertNoLegacyPacing(kpiGrid.innerHTML + liveQuotaCard.innerHTML);
 
 const bundleLow = JSON.parse(JSON.stringify(bundleCoolAndWarm));
@@ -511,7 +517,7 @@ def test_wave5_malformed_ls_values_and_demo_sanitizer_budget() -> None:
     assert "outline: 2px solid Highlight; outline-offset: -2px;" in an_css
     assert ":is(.v9-card, .va-card):has(#v9HeatHost)" in an_css
     assert "--v9-heat-cell: 16px; --v9-heat-gap: 3px;" in an_css
-    assert "--v9-heat-cell: 10px; --v9-heat-gap: 3px;" in an_css
+    assert "--v9-heat-cell: 11px; --v9-heat-gap: 3px;" in an_css
     assert "window.innerWidth <= 560" not in (WEB_V9 / "v9_app.js").read_text(encoding="utf-8")
     assert "V9.Heatmap?.reset" in (WEB_V9 / "v9_app.js").read_text(encoding="utf-8")
     assert "function reset()" in (WEB_V9 / "v9_heatmap.js").read_text(encoding="utf-8")

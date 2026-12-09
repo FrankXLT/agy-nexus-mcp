@@ -206,7 +206,7 @@ def _resolve_terminal_status(request_id: str, status: str, match_code: str) -> d
     if status == "DENIED":
         with _WAIT_LOCK:
             _WAITERS.pop(request_id, None)
-        return _err("DENIED", "Remote lease request denied by operator.", request_id=request_id, match_code=match_code)
+        return _err("DENIED", "Remote lease request denied by user.", request_id=request_id, match_code=match_code)
     if status == "EXPIRED":
         with _WAIT_LOCK:
             _WAITERS.pop(request_id, None)
@@ -413,7 +413,7 @@ def respond_lease_request(
             )
             if eff_revisit is not None:
                 rec["revisit_seconds"] = eff_revisit
-            _wake_waiter(rid, status=new_status, expires_at=exp, error="Remote lease request denied by operator.")
+            _wake_waiter(rid, status=new_status, expires_at=exp, error="Remote lease request denied by user.")
         sanitized = _sanitize_request(rec, now_ts)
     _publish_lease_resolved_sse(rid, new_status, sanitized["match_code"])
     result: dict[str, Any] = {"ok": True, "request": sanitized}

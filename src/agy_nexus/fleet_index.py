@@ -235,7 +235,7 @@ def _refresh_conv_cache(ledger: FleetLedger) -> tuple[set[str], set[str], bool]:
     job_map, parsed, skipped = _load_headless_job_map(ledger.bg_dir), 0, 0
     for entry in entries:
         cid = entry.name
-        if cid in retired_cids and cid in ledger.conv_cache:
+        if cid in retired_cids and (rc := ledger.conv_cache.get(cid)) and rc.get("scan_v") == 2 and all(k in rc for k in ("sub_turns", "day_rework", "surviving_edited_lines", "day_file_edits", "day_mcp_calls")):
             present_cids.add(cid); skipped += 1; continue
         t_path = entry / ".system_generated" / "logs" / "transcript.jsonl"
         if t_path.is_symlink() or not t_path.is_file():
@@ -246,7 +246,7 @@ def _refresh_conv_cache(ledger: FleetLedger) -> tuple[set[str], set[str], bool]:
         except OSError:
             continue
         mtime, fsize, job_info, cached = round(st.st_mtime, 2), int(st.st_size), job_map.get(cid) or {}, ledger.conv_cache.get(cid)
-        if cached and cached.get("mtime") == mtime and int(cached.get("size") or 0) == fsize and str(cached.get("job_model") or "") == job_info.get("model", "") and "day_rework" in cached and "surviving_edited_lines" in cached:
+        if cached and cached.get("mtime") == mtime and int(cached.get("size") or 0) == fsize and str(cached.get("job_model") or "") == job_info.get("model", "") and cached.get("scan_v") == 2 and "sub_turns" in cached and "day_rework" in cached and "surviving_edited_lines" in cached and "day_file_edits" in cached and "day_mcp_calls" in cached:
             skipped += 1; continue
         try:
             ledger.conv_cache[cid] = _scan_single_transcript(t_path, mtime, fsize, ledger.main_mk, ledger.main_switch_date, ledger.bg_dir, job_info=job_info)
@@ -280,7 +280,7 @@ def _merge_cost_ledger_ram(ledger: FleetLedger, changed_cids: set[str], force_fu
         if can_pid == "ws:unassigned" and not can_ws:
             can_pid = str((convs.get(cid) or {}).get("project_id") or can_pid)
         existing, mtime, fsize = convs.get(cid), cdata.get("mtime", 0), cdata.get("size", 0)
-        if existing and existing.get("mtime") == mtime and existing.get("size") == fsize and existing.get("project_id") == can_pid and existing.get("workspace_short") == ws_short:
+        if existing and existing.get("mtime") == mtime and existing.get("size") == fsize and existing.get("project_id") == can_pid and existing.get("workspace_short") == ws_short and (not is_sub or "sub_turns" in existing or not cdata.get("sub_turns")):
             continue
         role = str(meta.get("agent_name") or "subagent")
         res_mk = resolve_subagent_model(role, root_cid, pmod, eff_main_mk, ledger.main_switch_date, max((cdata.get("day_steps") or {"": 0}).keys(), default=""), atmap)[0] if is_sub else ""
@@ -367,21 +367,24 @@ def _build_nonblocking_quota_info(ledger: FleetLedger, quota_override: dict[str,
 def _wire_telemetry_fast(bg_dir: Path, base_data: Path, *, allow_stale: bool) -> dict[str, Any]:
     with _WIRE_RING_LOCK:
         records = list(WIRE_TELEMETRY_RING)
-    if not records and not (lp := bg_dir / "mcp_telemetry_ledger.jsonl").is_symlink() and lp.is_file():
-        try: records = [json.loads(ln) for ln in lp.read_text(encoding="utf-8", errors="replace").splitlines()[-MAX_WIRE_RING:] if ln.strip().startswith("{")]
-        except Exception: records = []
+    lp = bg_dir / "mcp_telemetry_ledger.jsonl"
+    if not lp.is_symlink() and lp.is_file():
+        try:
+            l_recs = [json.loads(ln) for ln in lp.read_text(encoding="utf-8", errors="replace").splitlines()[-telemetry_scanner.MAX_WIRE_RING:] if ln.strip().startswith("{")]
+            if not records or sum(1 for x in l_recs if not _is_handshake_record(x)) > sum(1 for x in records if not _is_handshake_record(x)): records = l_recs
+        except Exception: pass
     tool_recs, hs_recs = [x for x in records if not _is_handshake_record(x)], [x for x in records if _is_handshake_record(x)]
     tl_recs = [x for x in hs_recs if str(x.get("rpc") or "").strip().lower() == "tools/list" or str(x.get("tool") or "").strip() == "[rpc:tools/list]"]
     hs = build_protocol_handshakes(hs_recs, tl_recs, resolve_schema_data_dir(bg_dir, base_data), bg_dir=bg_dir, allow_stale=allow_stale)
-    recent = [{**r, "product": _effective_record_product(r)} for r in reversed(records[-15:])]
+    recent = [{**r, "product": _effective_record_product(r)} for r in reversed(tool_recs[-max(1, min(250, telemetry_scanner.MAX_WIRE_RING)):])]
     if not tool_recs:
-        return {"total_recorded_calls": 0, "avg_kb": 0.0, "max_kb": 0.0, "total_mcp_tokens": 0, "budget_compliance_pct": 100.0, "by_product": {}, "protocol_handshakes": hs, "schema_servers": hs["schema_servers"], "recent_calls": recent}
+        return {"total_recorded_calls": 0, "avg_kb": 0.0, "max_kb": 0.0, "total_mcp_tokens": 0, "budget_compliance_pct": 100.0, "by_product": {}, "protocol_handshakes": hs, "schema_servers": hs["schema_servers"], "top_subtools": [], "recent_calls": recent, "window_calls": list(reversed(recent))}
     kb_vals, compliant = [float(x.get("kb", 0.0)) for x in tool_recs], sum(1 for x in tool_recs if x.get("under_20kb_budget", True))
     tot_tokens, by_prod = sum(int(x.get("est_tokens", 0) or round(int(x.get("bytes", 0)) / 4.0)) for x in tool_recs), {}
     for x in tool_recs:
         rec = by_prod.setdefault(_effective_record_product(x), {"calls": 0, "tokens": 0, "bytes": 0})
         rec["calls"] += 1; rec["tokens"] += int(x.get("est_tokens", 0) or round(int(x.get("bytes", 0)) / 4.0)); rec["bytes"] += int(x.get("bytes", 0))
-    return {"total_recorded_calls": len(tool_recs), "avg_kb": round(sum(kb_vals) / len(kb_vals), 2), "max_kb": round(max(kb_vals), 2), "total_mcp_tokens": tot_tokens, "budget_compliance_pct": round((compliant / len(tool_recs)) * 100.0, 1), "by_product": by_prod, "protocol_handshakes": hs, "schema_servers": hs["schema_servers"], "recent_calls": recent}
+    return {"total_recorded_calls": len(tool_recs), "avg_kb": round(sum(kb_vals) / len(kb_vals), 2), "max_kb": round(max(kb_vals), 2), "total_mcp_tokens": tot_tokens, "budget_compliance_pct": round((compliant / len(tool_recs)) * 100.0, 1), "by_product": by_prod, "protocol_handshakes": hs, "schema_servers": hs["schema_servers"], "top_subtools": telemetry_scanner._build_top_subtools(tool_recs), "recent_calls": recent, "window_calls": list(reversed(recent))}
 
 
 def slice_bundle_from_ledger(
@@ -402,20 +405,21 @@ def slice_bundle_from_ledger(
         live_sess_map = {str(s["conversation_id"]): s for tp in (tree_bundle.get("projects") or []) for s in (tp.get("sessions") or []) if s.get("conversation_id")}
         conv_cache, db_convs, fleet_idx, target_pid = full_conv_cache, full_db_convs, None, ""
         if (project_id or "").strip():
-            fleet_idx = build_fleet_project_index(full_conv_cache, full_db_convs, live_sess_map, projects_map, tree_bundle, s_iso, e_iso)
+            fleet_idx = build_fleet_project_index(full_conv_cache, full_db_convs, live_sess_map, projects_map, tree_bundle, s_iso, e_iso, bg_dir=ledger.bg_dir, brain_dir=ledger.brain_dir, ledger=ledger.cost_ledger)
             target_pid = resolve_target_project_id(project_id, fleet_idx["proj_meta"], projects_map)
             conv_cache, db_convs = filter_project_conversations(full_conv_cache, full_db_convs, live_sess_map, projects_map, target_pid)
         agg = init_agg_state()
         fold_live_conversations(agg, conv_cache, db_convs, s_iso=s_iso, e_iso=e_iso, parent_model_map=parent_model_map, main_mk=main_mk, main_switch_date=main_switch_date, agent_target_map=agent_target_map, bg_dir=ledger.bg_dir)
-        archived_convs = fold_orphaned_and_archived(agg, db_convs, conv_cache, ledger.cost_ledger, full_live_cids, s_iso=s_iso, e_iso=e_iso, target_pid=target_pid, parent_model_map=parent_model_map, main_mk=main_mk, main_switch_date=main_switch_date, agent_target_map=agent_target_map, bg_dir=ledger.bg_dir)
+        archived_convs = fold_orphaned_and_archived(agg, db_convs, conv_cache, ledger.cost_ledger, full_live_cids, s_iso=s_iso, e_iso=e_iso, target_pid=target_pid, parent_model_map=parent_model_map, main_mk=main_mk, main_switch_date=main_switch_date, agent_target_map=agent_target_map, bg_dir=ledger.bg_dir, projects_map=projects_map)
         _populate_daily_models(agg, conv_cache, db_convs, ledger.cost_ledger, full_live_cids, s_iso=s_iso, e_iso=e_iso, target_pid=target_pid)
-        tbl = _build_heatmap_and_tables(agg, start_d=start_d, end_d=end_d, today=today, now_hour=now_loc.hour, hm=hm, quota_info=quota_info, parent_model_map=parent_model_map, main_mk=main_mk, main_switch_date=main_switch_date, agent_target_map=agent_target_map, bg_dir=ledger.bg_dir, agent_role_specs=agent_role_specs)
+        target_proj_meta = ((fleet_idx.get("proj_meta") or {}).get(target_pid) or {"project_id": target_pid}) if target_pid and fleet_idx is not None else None
+        tbl = _build_heatmap_and_tables(agg, start_d=start_d, end_d=end_d, today=today, now_hour=now_loc.hour, hm=hm, quota_info=quota_info, parent_model_map=parent_model_map, main_mk=main_mk, main_switch_date=main_switch_date, agent_target_map=agent_target_map, bg_dir=ledger.bg_dir, agent_role_specs=agent_role_specs, target_proj_meta=target_proj_meta)
         _attach_pool_burn_and_shares(quota_info, full_conv_cache, full_db_convs, tbl["model_comp"], now_loc, parent_model_map, main_mk, main_switch_date, agent_target_map, ledger.bg_dir)
         chart_days = [x for x in tbl["heatmap_series"] if not x.get("future") and s_iso <= x["date"] <= e_iso]
         trimmed_days = [x["date"] for x in chart_days] if tf == "year" else [x["date"] for x in (chart_days[max(0, next((i for i, x in enumerate(chart_days) if x["steps"] > 0), 0) - 1):] if len(chart_days) > 7 else chart_days)]
         tree_for_series = {"projects": [tp for tp in (tree_bundle.get("projects") or []) if str(tp.get("project_id") or "") == target_pid]} if target_pid else tree_bundle
         cand_cids = set(agg["root_sess_stats"]) | {str(s.get("conversation_id") or "") for tp in (tree_for_series.get("projects") or []) for s in (tp.get("sessions") or [])}
-        series_pkg = build_series_and_project_hierarchy(period_key=pk, trimmed_days=trimmed_days, today_iso=today.strftime("%Y-%m-%d"), now_hour=now_loc.hour, s1_tot_steps=agg["s1_tot_steps"], s1_tot_toks=agg["s1_tot_toks"], s1_tot_cost=agg["s1_tot_cost"], s1_mod_steps=agg["s1_mod_steps"], s1_mod_toks=agg["s1_mod_toks"], s1_mod_cost=agg["s1_mod_cost"], s1_sub_steps=agg["s1_sub_steps"], s1_sub_toks=agg["s1_sub_toks"], s1_sub_cost=agg["s1_sub_cost"], s1_ws_steps=agg["s1_ws_steps"], all_ws_list=tbl["all_ws_list"], subagent_list=tbl["subagent_list"], root_sess_stats=agg["root_sess_stats"], db_convs=db_convs, projects_map=projects_map, tree_bundle=tree_for_series, l24_slots=tbl["l24_slots"], has_l24=tbl["has_last_24h"], retired_cids=(cand_cids & retired_all))
+        series_pkg = build_series_and_project_hierarchy(period_key=pk, trimmed_days=trimmed_days, today_iso=today.strftime("%Y-%m-%d"), now_hour=now_loc.hour, s1_tot_steps=agg["s1_tot_steps"], s1_tot_toks=agg["s1_tot_toks"], s1_tot_cost=agg["s1_tot_cost"], s1_mod_steps=agg["s1_mod_steps"], s1_mod_toks=agg["s1_mod_toks"], s1_mod_cost=agg["s1_mod_cost"], s1_sub_steps=agg["s1_sub_steps"], s1_sub_toks=agg["s1_sub_toks"], s1_sub_cost=agg["s1_sub_cost"], s1_ws_steps=agg["s1_ws_steps"], all_ws_list=tbl["all_ws_list"], subagent_list=tbl["subagent_list"], root_sess_stats=agg["root_sess_stats"], db_convs=db_convs, projects_map=projects_map, tree_bundle=tree_for_series, l24_slots=tbl["l24_slots"], has_l24=tbl["has_last_24h"], retired_cids=(cand_cids & retired_all), bg_dir=ledger.bg_dir, brain_dir=ledger.brain_dir, archived_projects=agg.get("archived_projects"))
         slot_groups, p_hier = series_pkg.pop("groups", []), series_pkg["project_hierarchy"]
         if target_pid and fleet_idx is not None:
             p_hier["total_sessions_count"], p_hier["latest_session_id"] = fleet_idx["total_sessions_count"], fleet_idx["latest_session_id"]
@@ -425,7 +429,8 @@ def slice_bundle_from_ledger(
         prev_err_sig = {k: (v.get("mtime"), v.get("size")) for k, v in err_convs.items() if isinstance(v, dict)}
         pre_statted = {cid: (float(cd.get("mtime") or 0.0), int(cd.get("size") or 0)) for cid, cd in full_conv_cache.items() if isinstance(cd, dict) and cd.get("mtime") is not None}
         ch_fn = getattr(code_health_mod, "get_code_health_summary_cached", code_health_mod.get_code_health_summary)
-        bundle = _assemble_stats_output(
+        bundle = _call_supported(
+            _assemble_stats_output,
             agg=agg, tbl=tbl, series_pkg=series_pkg, slot_groups=slot_groups, p_hier=p_hier, heatmap_series=tbl["heatmap_series"], tree_bundle=tree_bundle, quota_info=quota_info,
             db_convs=db_convs, projects_map=projects_map, fleet_idx=fleet_idx, target_pid=target_pid, archived_convs=archived_convs,
             sess_s1_steps={rc: rs["s1_steps"] for rc, rs in agg["root_sess_stats"].items()} if target_pid else {},
@@ -433,7 +438,8 @@ def slice_bundle_from_ledger(
             sess_s1_cost={rc: rs["s1_cost"] for rc, rs in agg["root_sess_stats"].items()} if target_pid else {},
             start_d=start_d, end_d=end_d, today=today, now_loc=now_loc, anchor=anchor, pk=pk, p_label=p_label, s_iso=s_iso, e_iso=e_iso, tf=tf, hm=hm, offset=offset,
             style=style, bg_dir=ledger.bg_dir, include_ascii=include_ascii, base_data=ledger.data_dir, config_dir=ledger.config_dir, full_conv_cache=full_conv_cache, ledger=ledger.cost_ledger,
-            recent_ctx={"conv_cache": conv_cache, "full_live_cids": full_live_cids, "parent_model_map": parent_model_map, "main_mk": main_mk, "main_switch_date": main_switch_date, "agent_target_map": agent_target_map, "brain_dir": ledger.brain_dir, "project_id": project_id, "persist_history": False, "persist_errors": False, "ram_events_cache": ledger.error_events_cache, "pre_statted": pre_statted, "allow_stale_sidecars": allow_stale_sidecars, "wire_telemetry": _wire_telemetry_fast(ledger.bg_dir, ledger.data_dir, allow_stale=allow_stale_sidecars), "code_health": _call_supported(ch_fn, bg_dir=ledger.bg_dir, max_stale_s=300.0, allow_stale=allow_stale_sidecars), "project_scope_fn": lambda *a, **kw: _call_supported(build_project_scope_payload, *a, **kw)},
+            conv_cache=conv_cache, live_sess_map=live_sess_map,
+            recent_ctx={"conv_cache": conv_cache, "full_live_cids": full_live_cids, "parent_model_map": parent_model_map, "main_mk": main_mk, "main_switch_date": main_switch_date, "agent_target_map": agent_target_map, "brain_dir": ledger.brain_dir, "project_id": project_id, "persist_history": False, "persist_errors": False, "ram_events_cache": ledger.error_events_cache, "pre_statted": pre_statted, "allow_stale_sidecars": allow_stale_sidecars, "wire_telemetry": _wire_telemetry_fast(ledger.bg_dir, ledger.data_dir, allow_stale=allow_stale_sidecars), "code_health": _call_supported(ch_fn, bg_dir=ledger.bg_dir, max_stale_s=300.0, allow_stale=allow_stale_sidecars), "project_scope_fn": lambda *a, **kw: _call_supported(build_project_scope_payload, *a, **{"bg_dir": ledger.bg_dir, "brain_dir": ledger.brain_dir, **kw})},
         )
         if bool(ledger.error_events_cache.get("dirty")) or {k: (v.get("mtime"), v.get("size")) for k, v in err_convs.items() if isinstance(v, dict)} != prev_err_sig:
             ledger.error_events_cache["dirty"] = False; ledger.error_dirty = True

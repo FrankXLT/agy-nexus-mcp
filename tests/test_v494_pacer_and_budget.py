@@ -331,6 +331,7 @@ const syncBundle = {
   quota_and_pools: { live_quota: { state: "LIVE", ls_alive: true, is_fresh: true }, pools: { google: { bucket_5h: { remaining_pct: 80, elapsed_pct: 42.5, reset_time: futureIso, has_active_reset: true } } }, pacer_summary: { generated_at: syncPacer.generated_at } },
 };
 const apiMod = PM.computeApiPacerModel("5h", syncPacer, syncBundle);
+const apiResetTxt = LQ.formatPacerResetText(apiMod);
 const card = mkEl("v9LiveQuotaCard");
 V9.state.demoMode = false; V9.state.pacerData = syncPacer;
 LQ.render(syncBundle);
@@ -344,7 +345,7 @@ console.log(JSON.stringify({
   avgPts, zeroAvgPts: zeroSkipMod.avgPts, exp35, exp36, exp37, idleProj, idleBelow: idleSplit.belowPts, descSplit,
   dangerIds: optDanger.series.map((s) => s.id), sbProj: { isStandby: sbProj.isStandby, curRem: sbProj.curRem, resetTime: sbProj.resetTime },
   projSteps: projSteps.projectedMetricValue, projTokens: projTokens.projectedMetricValue, projCost: projCost.projectedMetricValue,
-  exhaustX: projSteps.pools.google.exhaustX, apiMod, cardHtml,
+  exhaustX: projSteps.pools.google.exhaustX, apiMod, apiResetTxt, cardHtml,
   demoMonthPace: dMonth.buckets.google_weekly.period_avg_pace_pct_per_day, demoYearPace: dYear.buckets.google_weekly.period_avg_pace_pct_per_day,
   demoApiMonth: dMonth.api["7d"].period_avg_pace_pct_per_day, demoApiYear: dYear.api["7d"].period_avg_pace_pct_per_day,
 }));
@@ -359,8 +360,12 @@ console.log(JSON.stringify({
     assert res["projSteps"] == 800 and res["projTokens"] == 80000 and res["projCost"] == 4.0
     assert res["apiMod"]["clockMode"] == "synced_google" and res["apiMod"]["activePts"][-1][0] == 42.5
     assert len(res["apiMod"]["avgPts"]) >= 2 and len(res["apiMod"]["projPts"]) >= 2
-    assert "v9-pacer-track" not in res["cardHtml"] and "4w API:" not in res["cardHtml"]
-    assert re.search(r"\$5 of \$5 · (?:2h \d+m|1h 5\dm)", res["cardHtml"])
+    assert "v9-lq-head" in res["cardHtml"] and "v9-pacer-svg" in res["cardHtml"]
+    assert "5-Hour Pacer" in res["cardHtml"] and "7-Day Pacer" in res["cardHtml"]
+    for removed_tok in ("v9-pacer-track", "v9-pacer-bars", "v9-pacer-exp-chip", "4w API:"):
+        assert removed_tok not in res["cardHtml"]
+    assert res["apiMod"]["headroomUsd"] == 5 and res["apiMod"]["limitUsd"] == 5
+    assert re.search(r"^(?:2h \d+m|1h 5\dm)$", res["apiResetTxt"])
     assert res["demoMonthPace"] > res["demoYearPace"] and res["demoApiMonth"] > res["demoApiYear"]
     assert res["sbProj"] == {"isStandby": True, "curRem": 100, "resetTime": None}
 

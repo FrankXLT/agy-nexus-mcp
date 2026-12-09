@@ -170,14 +170,16 @@ const restoredPrefs = v2.getDisplayPrefs();
 const v3 = boot("?timeframe=quarter&horizon_mode=to_date");
 const urlOverrideSpan = {{ timeframe: v3.state.timeframe, mode: v3.state.mode, horizonMode: v3.state.horizonMode }};
 
-// Invalid/negative billing overrides sanitize cleanly
+// Invalid/negative billing overrides sanitize cleanly; explicit 0 remains distinguishable from unset
 v3.setDisplayPrefs({{ creditsPurchasedUsd: -10, effectivePlanCostUsd: "" }});
 const billingSanitized = v3.getBillingOverrides();
+v3.setDisplayPrefs({{ creditsPurchasedUsd: 0 }});
+const billingZero = v3.getBillingOverrides();
 
 console.log(JSON.stringify({{
   defaults, prefsSaved, billing1, fmtCents, fmtCompact, fmtAuto,
   clk12, clk24, dtDmy, dtIsoFmt, dtMdy, dtFull,
-  restoredSpan, restoredPrefs, urlOverrideSpan, billingSanitized,
+  restoredSpan, restoredPrefs, urlOverrideSpan, billingSanitized, billingZero,
   storeKeys: Object.keys(store).sort(),
   eventTypes: events.map((e) => e.type),
 }}));
@@ -187,7 +189,7 @@ console.log(JSON.stringify({{
         "clockFormat": "auto",
         "dateFormat": "auto",
         "usdStyle": "auto",
-        "creditsPurchasedUsd": 0,
+        "creditsPurchasedUsd": None,
         "effectivePlanCostUsd": None,
     }
     assert out["billing1"] == {"creditsPurchasedUsd": 42.5, "effectivePlanCostUsd": 199.99}
@@ -200,7 +202,8 @@ console.log(JSON.stringify({{
     assert out["restoredSpan"] == {"timeframe": "year", "mode": "rolling", "horizonMode": "rolling"}
     assert out["restoredPrefs"] == out["prefsSaved"]
     assert out["urlOverrideSpan"] == {"timeframe": "quarter", "mode": "to_date", "horizonMode": "to_date"}
-    assert out["billingSanitized"] == {"creditsPurchasedUsd": 0, "effectivePlanCostUsd": None}
+    assert out["billingSanitized"] == {"creditsPurchasedUsd": None, "effectivePlanCostUsd": None}
+    assert out["billingZero"] == {"creditsPurchasedUsd": 0, "effectivePlanCostUsd": None}
     for key in ("nexus_v9_timeframe", "nexus_v9_horizon_mode", "nexus_v9_clock_fmt", "nexus_v9_date_fmt", "nexus_v9_usd_style", "nexus_v9_credits_usd"):
         assert key in out["storeKeys"]
     assert "v9-display-prefs-changed" in out["eventTypes"]
@@ -477,13 +480,16 @@ function runSettingsHarness(withPreMounts) {{
     eventCount: events.filter((e) => e.type === "v9-display-prefs-changed").length,
   }};
 
-  // Negative input flagged on blur, ignored in storage
+  // Negative input flagged on blur, ignored in storage; explicit "0" persists as 0
   crInp.value = "-5";
   crInp.dispatchEvent({{ type: "blur" }});
   const invalidFlag = crInp.getAttribute("aria-invalid");
   const creditsAfterInvalid = V9.getBillingOverrides().creditsPurchasedUsd;
+  crInp.value = "0";
+  crInp.dispatchEvent({{ type: "blur" }});
+  const creditsAfterZero = V9.getBillingOverrides().creditsPurchasedUsd;
 
-  // Reset overrides button restores defaults
+  // Reset overrides button restores defaults (null / "")
   resetBtn.dispatchEvent({{ type: "click" }});
   const afterReset = {{
     billing: V9.getBillingOverrides(),
@@ -507,6 +513,7 @@ function runSettingsHarness(withPreMounts) {{
     afterEdits,
     invalidFlag,
     creditsAfterInvalid,
+    creditsAfterZero,
     afterReset,
     bundleHookCalls,
     storeKeys: Object.keys(store).sort(),
@@ -537,7 +544,8 @@ console.log(JSON.stringify({{
         assert "wsNotes" not in ed["rerenders"] and "workspace" not in ed["rerenders"]
         assert res["invalidFlag"] == "true"
         assert res["creditsAfterInvalid"] == 25.5
-        assert res["afterReset"] == {"billing": {"creditsPurchasedUsd": 0, "effectivePlanCostUsd": None}, "crVal": "0", "plVal": "", "invalidCleared": None}
+        assert res["creditsAfterZero"] == 0
+        assert res["afterReset"] == {"billing": {"creditsPurchasedUsd": None, "effectivePlanCostUsd": None}, "crVal": "", "plVal": "", "invalidCleared": None}
         assert res["bundleHookCalls"] == [True]
         assert "nexus_v9_clock_fmt" in res["storeKeys"]
         assert "nexus_v9_plan_cost_usd" not in res["storeKeys"]

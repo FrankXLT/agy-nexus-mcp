@@ -1,0 +1,271 @@
+{
+  "schema_version": "5.2.1-ui-lock-v1",
+  "chrome": {
+    "topbar_id": "v9Topbar",
+    "topbar_forbidden_ids": ["v9AboutBtn", "v9SettingsBtn", "v9LockBtn"],
+    "topbar_required_ids": ["v9ProfileBtn"],
+    "profile_drawer_id": "v9ProfileDrawer",
+    "profile_drawer_required_ids": [
+      "v9SettingsTablist",
+      "v9SettingsPanelAppearance",
+      "v9SettingsPanelSecurity",
+      "v9SettingsPanelNotifications",
+      "v9SettingsPanelBudget",
+      "v9SettingsPriceBookBtn",
+      "v9AboutHealthSection",
+      "v9HealthBody",
+      "v9HealthSummary",
+      "v9HealthDrawerTitle",
+      "v9LockBtn",
+      "v9DrawerNewsfeedSlot",
+      "v9DrawerIssueSlot"
+    ],
+    "profile_drawer_forbidden_budget_text": ["Monthly API Pacer", "28d", "28-day"],
+    "analytics_view_id": "v9AnalyticsView",
+    "health_drawer_id": "v9HealthDrawer",
+    "analytics_ordered_card_ids": [
+      "v9KpiGrid",
+      "v9HeatSection",
+      "v9LiveQuotaCard",
+      "v9DailyStack",
+      "v9WireCard",
+      "v9ErrorsCard",
+      "v9CadenceCard",
+      "v9EfficiencyCard"
+    ],
+    "daily_stack_ordered_ids": ["v9ModelCard", "v9SubCard", "v9ProjCard"],
+    "billing_view_id": "v9BillingView",
+    "billing_ordered_ids": [
+      "v9BillingKpiGrid",
+      "v9BillingDailyPoolCard",
+      "v9BillingSecondaryPair",
+      "v9ClientBillingHost"
+    ],
+    "billing_secondary_child_id": "v9BillingCard",
+    "billing_home_projects_card_id": "v9HomeProjectsCard",
+    "analytics_tile4_id": "v9UseInIdeCard",
+    "analytics_tile4_forbidden_ids": ["v9UseInIdeBtn"],
+    "analytics_tile4_forbidden_text": ["Launch Card"],
+    "billing_tile4_selector": "[data-billing-kpi=\"api_gov\"]",
+    "billing_tile4_forbidden_selectors": [
+      ".v9-api-gov-bars",
+      "[role=\"progressbar\"]",
+      "#v9ApiPriceBookBtn"
+    ],
+    "scoped_billing_forbidden_texts": [
+      "Project Unit Economics",
+      "True Allocated Project Cost",
+      "Prompt Cache Savings",
+      "Project Model Rate Card Breakdown"
+    ],
+    "scoped_billing_forbidden_ids": ["v9CopyClientSummaryBtn"],
+    "period_trigger_id": "v9PeriodPickerBtn",
+    "period_trigger_label_id": "v9PeriodTriggerLabel",
+    "period_trigger_forbidden_classes": ["v9-mono-num", "mono"],
+    "metric_group_id": "v9MetricGroup",
+    "metric_group_forbidden_short_texts": ["step", "tok"],
+    "model_caret_toggle_id": "v9ModelCaretToggle",
+    "model_caret_labels": ["Quota: Avg", "Lowest", "Off"],
+    "model_caret_forbidden_svg_path": "M0 0h7L3.5 6Z",
+    "live_quota_footer_id": "v9LiveQuotaFooter",
+    "live_quota_footer_pools": ["Gemini Pool", "Partner Pool", "Metered API"],
+    "live_quota_footer_metrics": ["5h", "7d"]
+  },
+  "tables": {
+    "model_workload": {
+      "base_headers": ["model", "share", "calls"],
+      "metric_headers": ["steps", "tokens"],
+      "share_allowed_suffix": "0-50%/75%/100%",
+      "exact_count": 4,
+      "forbidden_text": ["est $"]
+    },
+    "subagent_workload": {
+      "base_headers": ["role", "share", "runs", "avg steps", "model"],
+      "metric_headers": ["steps", "tokens"],
+      "exact_count": 6,
+      "forbidden_anywhere": ["mode / clean", "edits / read", "rw", ">cap", "inh"],
+      "require_full_gemini_prefix": true,
+      "require_other_roles_prefix": "Other Roles ("
+    },
+    "top_projects": {
+      "base_headers": ["project", "age", "sessions", "share"],
+      "metric_headers": ["steps", "tokens"],
+      "tail_headers": ["actions"],
+      "exact_count": 6,
+      "forbidden_anywhere": ["clean %", "edits/file", "g/p split prefers 5h"],
+      "require_other_projects_prefix": "Other Projects ("
+    },
+    "daily_cost_models": {
+      "exact_headers": [
+        "model",
+        "cost share",
+        "input",
+        "output",
+        "market rate",
+        "cost",
+        "market value"
+      ],
+      "exact_count": 7,
+      "cost_col_index": 5,
+      "market_value_col_index": 6,
+      "direct_api_only_cost": true,
+      "forbidden_rows": ["metered gemini api"],
+      "forbidden_rates": ["metered"],
+      "forbid_zero_call_zero_dollar": true,
+      "deprecated_summary_dot_class": "v9-swatch-dot"
+    },
+    "billing_tiers": {
+      "exact_headers": [
+        "plan tier & quota load",
+        "base monthly plan",
+        "+ top-up credits needed",
+        "+ overflow api needed",
+        "est monthly cost for your workload"
+      ],
+      "exact_count": 5,
+      "required_tier_count": 4,
+      "forbid_accordion_collapse": true
+    },
+    "billing_projects": {
+      "exact_headers": ["project", "cost share", "input", "output", "cost", "market value"],
+      "exact_count": 6,
+      "cost_col_index": 4,
+      "market_value_col_index": 5,
+      "direct_api_only_cost": true,
+      "forbidden_headers": [
+        "% cost",
+        "% cached",
+        "plan share",
+        "direct api $",
+        "api retail $"
+      ],
+      "forbidden_selectors": [".v9-pool-cost-stack", "#v9ProjectsExpandBtn"],
+      "require_other_projects_prefix": "Other Projects ("
+    },
+    "top_mcp_subtools": {
+      "required_title": "Top MCP Sub-Tools",
+      "forbidden_title": "Recent MCP Wire Calls"
+    }
+  },
+  "color_domain": {
+    "api": "V9.UiShared.resolveProjectColor",
+    "distinct_top_projects": 10,
+    "other_keys": ["__other__", "__other_projects__"]
+  },
+  "charts": {
+    "stacked_bar_charts": [
+      "model",
+      "subagent",
+      "projects",
+      "daily_cost_models",
+      "billing_projects",
+      "errors"
+    ],
+    "heatmap_desktop_width_px": 1440,
+    "heatmap_mobile_width_px": 390,
+    "heatmap_narrow_width_px": 860,
+    "heatmap_min_weeks": 52,
+    "heatmap_calendar_min_visible_cells": 365,
+    "heatmap_calendar_required_date": "2026-12-31",
+    "heatmap_desktop_geom_host_px": 1360,
+    "heatmap_desktop_min_cell_px": 20,
+    "heatmap_desktop_min_grid_w": 1200,
+    "heatmap_narrow_min_pitch_px": 11,
+    "heatmap_forbidden_char": "$",
+    "wire_scatter_x_axis_type": "log",
+    "wire_scatter_input_points": 30,
+    "wire_scatter_min_points": 16
+  },
+  "css_contracts": {
+    "analytics_css": "v9_analytics.css",
+    "forbidden_heat_scroll_justify": "flex-end",
+    "secondary_pair_selectors": [".v9-secondary-pair", "#v9BillingSecondaryPair"],
+    "billing_client_css": "v9_billing_client.css",
+    "caliper_selectors": [".v9-col-share-caliper", ".v9-bar-cell"],
+    "forbidden_caliper_widths": ["196px", "156px", "132px", "210px"],
+    "min_caliper_pct": 38,
+    "live_quota_css": "v9_live_quota.css",
+    "footer_legend_selector": ".v9-lq-footer-legend",
+    "required_footer_grid": "repeat(3, minmax(0, 1fr))",
+    "cockpit_css": "v9_cockpit.css",
+    "shell_css": "v9_shell.css",
+    "tab_badge_active_selector": ".v9-tab-badge:not([data-count=\"0\"]):not(:empty)",
+    "tab_badge_forbidden_token": "--accent-primary"
+  },
+  "math_invariants": {
+    "usd_tolerance": 0.01,
+    "subagent_expected_runs": 2,
+    "subagent_max_steps_lt": 30,
+    "wire_min_window_calls": 16
+  },
+  "wave2": {
+    "controls": {
+      "row2_min_block_size_px": 42,
+      "tb_group_range_px": [28, 28],
+      "tb_btn_range_px": [24, 24],
+      "forbidden_row2_group_sizes_px": [36, 32],
+      "forbidden_row2_mobile_btn_sizes_px": [22, 26, 30],
+      "subbar_range_px": [28, 32],
+      "forbidden_mobile_pill_px": 44,
+      "collapsed_mobile_views": ["handoffs", "relays"],
+      "mobile_collapse_max_width_px": 679,
+      "popover_open_min_z": 70
+    },
+    "profile_and_rename": {
+      "required_ui_strings": [
+        "User Profile",
+        "User Account & Sign-In",
+        "GitHub Sign-In: Local User Mode",
+        "aria-label=\"Username\""
+      ],
+      "forbidden_word": "operator",
+      "allowed_internal_id": "nexus-operator",
+      "drawer_tabs_min_pad_end_rem": 1.25,
+      "drawer_tab_range_px": [30, 34],
+      "close_btn_px": 28,
+      "lock_btn_range_px": [28, 28],
+      "settings_subtab_px": 28,
+      "compact_control_range_px": [24, 28],
+      "switch_size_px": [32, 18],
+      "palette_dot_px": 8,
+      "forbidden_about_latest": ["vunknown", "unknown"],
+      "health_headers": ["Module", "Lines", "Sym", "Status"],
+      "health_stripped_prefix": "src/agy_nexus/",
+      "lease_match_code": "M9K2",
+      "lease_secret_prefix": "nxl_secret",
+      "forbidden_stub_texts": ["feed slot", "report slot"]
+    },
+    "analytics_and_tables": {
+      "heatmap_rails_selector": ".v9-heat-rails",
+      "heatmap_left_rail_selector": ".v9-heat-dow-left",
+      "heatmap_right_rail_selector": ".v9-heat-dow-right",
+      "heatmap_months_selector": ".v9-heat-months",
+      "forbidden_adj_redirected_and_diverged": true,
+      "subtools_min_col1_px": 170,
+      "errors_forbidden_chevron": "\u25b8",
+      "cadence_forbidden_substrings": ["Min / Avg / Max", "Last 24h"],
+      "project_peak_prefix": "Peak Dec ",
+      "project_peak_forbidden_prefix": "Peak 2026-",
+      "sessions_share_max_narrow_px": 159
+    },
+    "billing_and_projects": {
+      "tablet_caliper_max_px": 150,
+      "daily_model_mobile_col1_max_px": 150,
+      "billing_sessions_compact_hdr": "MKT VALUE",
+      "billing_sessions_full_hdr": "Market Value $",
+      "mobile_billing_table_min_px": 500,
+      "other_child_indent_rem": 1.5,
+      "other_child_slate_hex": ["#64748b", "#94a3b8"],
+      "canonical_project_name": "Open Agentic Workbench",
+      "canonical_project_slug": "ws:open-agentic-workbench"
+    },
+    "handoffs_relays_docs_auth": {
+      "handoffs_empty_race_forbidden": "No handoffs recorded",
+      "notes_split_min_width_px": 860,
+      "scroll_list_min_bottom_pad_rem": 1.0,
+      "relays_proj_select_id": "v9WsNotesProjSelect",
+      "relays_forbidden_pill_class": "v9-ws-notes-gemini-pill",
+      "status_board_min_margin_rem": 0.625
+    }
+  }
+}

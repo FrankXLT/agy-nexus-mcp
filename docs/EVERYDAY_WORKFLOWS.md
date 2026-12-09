@@ -1,6 +1,6 @@
 # Everyday Workflows
 
-**AGY-Nexus MCP v5.1.0** is built for the moments you step away from your desk—checking progress from your phone, approving scoped remote access in seconds, steering an IDE wave or Background API Run without guesswork, and reviewing pinned visual results before you commit.
+**AGY-Nexus MCP v5.2.1** is built for the moments you step away from your desk—checking progress from your phone, approving scoped remote access in seconds, steering an IDE wave or Background API Run without guesswork, and reviewing pinned visual results before you commit.
 
 This chapter walks through the seven everyday developer journeys from start to finish.
 
@@ -22,11 +22,11 @@ Global shared passphrases are retired. Every remote Gemini conversation requests
    Gemini pauses up to `25` seconds while Overwatch Studio pops up an approval prompt (delivered over live Studio alerts and optional Web Push) displaying:
    - The **4-character match code**
    - The conversation's `chat_label`, target project, and session
-   - The requested scope (`Read-Only (Workspace & Notes)` or `Read + Handoff` / `Read + Write`)
+   - The requested scope (`Standing Read-Only`, `Read-Only (Workspaces & Notes)`, `Timed Write & Relay`, or `Read + Handoff`)
 
 3. **Approve as Standing Read-Only or with a bounded lifetime (or Deny)**
-   Verify that the 4-character code matches what Gemini displayed, adjust the scope if you want tighter access, and approve either a **Standing Read-Only** lease (`Active until revoked`) or a timed **`read_write` / `read_handoff`** lease (**Approve 1h**, **Approve 4h**, **Approve 8h**, or **Deny**). Both tiers can coexist cleanly per project so read check-ins fall back seamlessly without losing access when a timed write window expires.
-   - In **Settings → Security**, you can review both lease tiers, customize **Default Max Lease** (`1h` / `4h` / `8h` / `12h`) and **Default Idle Revisit** (`15m` / `30m` / `1h` / `2h`).
+   Verify that the 4-character code matches what Gemini displayed, adjust the scope if you want tighter access, and approve either a **Standing Read-Only** lease (`Active until revoked`) or a timed **`read_write` / `read_handoff`** lease using the **`2h · 4h · 8h`** timed duration pills, **`1h · 2h · 4h`** idle revisit pills, and the **Also keep Standing Read-Only active after timer expires** option (plus **Approve** or **Deny**). Both tiers can coexist cleanly per project so read check-ins fall back seamlessly without losing access when a timed write window expires.
+   - In **Settings → Security**, you can review both lease tiers, edit active leases inline between **Standing Read-Only** and **`2h · 4h · 8h`** timed windows, and customize **Default Max Lease** (**`2h · 4h · 8h`**) and **Default Idle Revisit** (**`1h · 2h · 4h`**; the backend API also supports `1h–12h` and `15m–4h` when edited via API).
    - From external networks, Overwatch Studio renders a Passkey-only login screen so lease approvals stay protected behind your device Passkey.
 
 4. **Isolated by default**
@@ -67,8 +67,8 @@ Prompt: Run handoff <id>
 Read the four lines from top to bottom before clicking **Submit** in Antigravity IDE:
 
 1. **`Session & Branch`** — Tells you whether to open a new IDE chat or resume an existing slot, whether to keep worktree off (`Local` on `develop`) or open a **`New Worktree`** (switching its branch dropdown immediately from `main` to `develop` when a parallel writer is active), and the target branch.
-2. **`Model & Mode`** — Gives the exact model, mode (`Plan` or `Fast`), and surgeon role (`hydrogen-surgeon`, etc.), matching the **`Use in IDE`** KPI card (`Gemini 4 Carbon · Gemini IDE Pool`) on the **Analytics** tab.
-3. **`Quota Pools`** — Reports measured Google and Partner weekly `%` remaining, API budget eligibility, and checkout path so you avoid mid-wave exhaustion. To inspect enabled tool overhead in **Overwatch Studio**, check **MCP Wire Footprint** (**Global MCPs** vs. **Workspace MCPs** in `Servers · Tools · KB`, dynamically filtered to Global + Workspace-Only when scoped to one workspace).
+2. **`Model & Mode`** — Gives the exact model, mode (`Plan` or `Fast`), and surgeon role (`hydrogen-surgeon`, etc.), matching the **`Use in IDE`** KPI card (`Gemini 4 Carbon · Gemini IDE Pool`) on the **`Analytics`** view.
+3. **`Quota Pools`** — Reports measured Google and Partner weekly `%` remaining, API budget eligibility, and checkout path so you avoid mid-wave exhaustion. To inspect enabled tool overhead in **Overwatch Studio**, check **MCP Wire Footprint** and expand **Configured IDE MCP Servers** (**`Server | Scope | Tools | Schema KB`**, filtered to Workspace-Only servers when scoped to one workspace).
 4. **`Prompt`** — Gives the copy-ready prompt alongside **Copy Prompt** and **Copy Launch Card** controls in Studio and quick action chips in Gemini.
 
 > **One-time IDE Setup (`Settings → General`):** For unattended pre-scoped waves, set **Queued Messages** to `Queue`, **Permission Preset** to `Turbo` (clearing any per-project overrides under `Settings → Projects`), **Plan Review Policy** to `Always Proceed`, and **Browser Javascript Execution Policy** to `Request Review`.
@@ -94,18 +94,18 @@ When delegating work from Gemini (`send_handoff_and_resume`) or dispatching a bo
 
 ---
 
-## 5. Unified Workspaces Notes & Handoffs and Compact `< 4 KB` Inbox
+## 5. Unified Scope Cockpit: `Billing Metrics`, `Handoffs`, `Relays` & Compact `< 4 KB` Inbox
 
-AGY-Nexus v5.1.0 retires the old three-tab layout into two unified views—**`Analytics`** and **`Workspaces`** (`/web#workspace`). All cross-project coordination, handoff queues, and upward requests live directly inside **`Workspaces` → `Notes & Handoffs`**, backed by a compact IDE handoff inbox:
+AGY-Nexus v5.2.1 delivers an **Analytics-First Symmetric 5-Tab Cockpit**: switch between **`Home`** (`All Projects`) and any repository via the searchable **`Projects`** modal, then navigate **`Analytics`**, **`Billing Metrics`**, **`Handoffs`**, **`Relays`**, and **`Docs & Captures`** (**`Analytics · Billing · Handoffs · Relays · Docs`** on phones) with zero tabs hidden when scoping—complete with Row 2's Calendar & Time Span selector across both **`Analytics`** and **`Billing Metrics`**, clickable **`Client & Project Cost Breakdown`** drill-downs into scoped **`Session & Wave Cost Ledger`** exports (**`Copy Client Summary`**), header-scoped **`Session ID`** filtering, and **`Project Scratchpad`** uploads:
 
 1. **Compact `< 4 KB` Handoff Inbox in the IDE (`praxis_handoff_inbox` → `praxis_claim_handoff`)**
    - At session startup, `praxis_handoff_inbox` returns **header-only summaries** (`id`, `wave_label`, `status`, `title`, and `workflow_ids`) kept strictly under `4 KB` instead of dumping multi-kilobyte specifications up front.
    - When you submit `Run handoff <id>`, the IDE calls `praxis_claim_handoff(handoff_id=...)` to load the full clean markdown specification for that single ticket, surface up to `5` matching unseen directed hints for your workspace, and flag any outdated code pointers with **`[STALE SYMBOL]`**.
-2. **Triage `Notes & Handoffs` & `Handoff Queue` in `/web#workspace`**
-   Open **Workspaces → `Notes & Handoffs`** in Overwatch Studio to review activity across your repositories:
+2. **Triage `Handoffs`, `Relays`, and `Handoff Queue` across `Home` or `Projects`**
+   Open **`Handoffs`** or **`Relays`** in Overwatch Studio (at **`Home`** for cross-repository activity, or scoped to one repository via the searchable **`Projects`** modal and optional header **`Session ID`** filter) to review active work:
    - Expand **`Project Status`** to scan live `Working:` and `Up Next:` lines per repository.
-   - Inspect the collapsible **`Handoff Queue`** strip (`STAGED`, `IN_WORK`, `COMPLETED`, or toggle **`Show History`** for `SUPERSEDED` tickets).
-   - Filter notes using **`All`**, **`@oaw`**, **`Directed`**, **`@gemini`**, **`Unread Only`**, and per-project filter chips.
+   - Inspect the collapsible **`Handoff Queue`** strip in **`Handoffs`** (`STAGED`, `IN_WORK`, `COMPLETED`, or toggle **`Show History`** for `SUPERSEDED` tickets).
+   - Filter **`Relays`** using **`All`**, **`@oaw`**, **`Directed`**, **`@gemini`**, **`Unread Only`**, and per-project filter chips.
    - Any referenced symbol whose code changed since posting displays an amber **`[STALE SYMBOL]`** badge so you do not act on outdated context.
    - Click **`Copy Technical Note`** on any card to copy a clean markdown summary with metadata and references straight to your clipboard.
 3. **Answer upward `@gemini Requests`**
@@ -114,7 +114,7 @@ AGY-Nexus v5.1.0 retires the old three-tab layout into two unified views—**`An
    - Cross-repo questions across isolated `1:1:1` lanes
    - Quota or clean-seam stop decisions
 
-   These surface automatically during Gemini check-ins, in the Studio **Bell**, and under the **`@gemini Requests`** pill inside **Workspaces → `Notes & Handoffs`** so you can reply cleanly in one turn.
+   These surface automatically during Gemini check-ins, in the Studio **Bell**, and under the **`@gemini Requests`** pill inside **`Relays`** (and **`Handoffs`**) so you can reply cleanly in one turn.
 
 ---
 
@@ -124,13 +124,13 @@ Verification passes capture desktop, tablet, and mobile screenshots so you can i
 
 1. **Open 7-day signed gallery links from Gemini**
    `load_session_into_gemini` and `inspect_visual_artifacts` return a **7-day signed gallery link** (`gallery_url`), individual **7-day signed capture links**, and deduplicated `verified_urls`. Tapping `gallery_url` opens a read-only contact sheet scoped solely to that session—no Studio unlock or raw filesystem paths required.
-2. **Drop Optional-Text Tap-to-Pin Image Markers in `Workspaces → Files & Captures`**
+2. **Drop Optional-Text Tap-to-Pin Image Markers in `Docs & Captures`**
    - Open any capture in the full-screen **Lightbox** (`Fit`, `1:1 Native`, or `2-Up Compare` via `Prev` / `Next` or swipe).
    - **Tap or click anywhere on the screenshot** to drop sequential numbered pins (**`#1`**, **`#2`**, **`#3`**) at exact `(x_pct, y_pct)` coordinates—**no text entry required**.
    - **Drag** a pin to reposition it, or **tap** a pin to remove it.
    - Optionally attach a short label to any pin or write a companion markdown description note later; coordinates persist alongside session media metadata so Antigravity agents read exact `(x_pct, y_pct)` targets on check-in.
-3. **Multi-Project Drag-and-Drop, Mobile Batch Uploads & Contact Sheets**
-   - Drag and drop multiple reference images or trigger **mobile batch uploads** directly inside **`Workspaces`** (across projects) to attach visual references to active sessions.
+3. **Header `Project Scratchpad` Uploads, Batch Drop & Contact Sheets**
+   - Drag and drop multiple reference images, attach files via header-scoped **`Project Scratchpad`** uploads, or trigger **mobile batch uploads** directly inside **`Docs & Captures`** (at **`Home`** or any repository chosen in the searchable **`Projects`** modal) to attach visual references to active sessions (optionally filtered by header-scoped **`Session ID`**).
    - Use **All**, **Compare**, **PNGs**, or **More** (**Contact Sheet** at **2 / 4 / 8** per sheet, **Download ZIP**, **Share**) with press-and-glide touch selection or `Shift+Click` on desktop.
 4. **Opt-in deeper VM visual inspection**
    By default, Gemini surfaces metadata and clickable links at zero extra image-token cost. Whenever you want Gemini to inspect pixel layout directly inside its Linux VM, confirm the explicit opt-in VM visual audit chip.
@@ -157,9 +157,10 @@ When a sprint lands cleanly, closing out takes two quick steps:
 | New remote Gemini conversation | Request an `nxl_` lease and match the 4-character code in Overwatch Studio. |
 | Checking progress on the move | Ask Gemini for the session tree, `last_seen_step` / `git_tree_hash` delta slice, or a symbol answer. |
 | Starting a new IDE wave | Read `Use in IDE` + the 4-line Data-Only Launch Card (`Session & Branch`, `Model & Mode`, `Quota Pools`, `Prompt`); switch `New Worktree` to `develop` if parallel. |
+| Checking client spend or break-even | Open **`Billing Metrics`** (`Home` for **`Client & Project Cost Breakdown`** and **`Subscription Break-Even & Tier Comparison`**, or scoped for **`Session & Wave Cost Ledger`** + **`Copy Client Summary`**). |
 | Bounded fix without IDE burn | Trigger a **Background API Run** (`manage_background_run(action='api_run')` or `execution_target='background_api_run'`). |
-| Coordinating across repositories | Open **Workspaces → `Notes & Handoffs`**, filter **`@gemini Requests`**, check **`[STALE SYMBOL]`**, or click **`Copy Technical Note`**. |
-| Reviewing UI verification passes | Open `gallery_url` or **Workspaces → `Files & Captures`**, tap to drop `#1, #2, #3` pins, batch-upload references, or stitch **2 / 4 / 8** sheets. |
+| Coordinating across repositories | Open **`Home` → `Relays`** or **`Handoffs`**, filter **`@gemini Requests`**, check **`[STALE SYMBOL]`**, or click **`Copy Technical Note`**. |
+| Reviewing UI verification passes | Open `gallery_url` or **`Docs & Captures`** (optionally scoped by header **`Session ID`**), tap to drop `#1, #2, #3` pins, batch-upload or use **`Project Scratchpad`** uploads, or stitch **2 / 4 / 8** sheets. |
 | Wrapping up a sprint | Retire the session on a clean commit and revoke the chat's lease via `lock_bridge`. |
 
 ### Quick Recoveries

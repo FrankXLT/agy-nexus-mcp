@@ -198,29 +198,57 @@ def update_notification_prefs(triggers: dict[str, Any], bg_dir: Path | str | Non
         return dict(merged)
 
 
+def _notice_dedupe_key(rec: dict[str, Any]) -> str:
+    """Return the canonical deduplication key for a notice record."""
+    dedupe = str(rec.get("dedupe_key") or "").strip()
+    if dedupe:
+        return dedupe
+    data = rec.get("data")
+    if rec.get("event") == "lease_approval" and isinstance(data, dict) and data.get("request_id"):
+        return f"lease_approval:{data['request_id']}"
+    return f"{rec.get('event', '')}:{str(rec.get('title') or '').strip()}"
+
+
 def list_notices(bg_dir: Path | str | None = None, *, include_dismissed: bool = False, limit: int = 100) -> list[dict[str, Any]]:
-    """Return notices ordered newest-first by `(seq, ts)`, clamped to `limit`."""
+    """Return deduplicated notices ordered newest-first by `(seq, ts)`, clamped to `limit`."""
     eff_limit = max(0, min(int(limit), MAX_NOTICES))
     if eff_limit == 0:
         return []
     with _locked_store(bg_dir, NOTICES_FILENAME, NOTICES_LOCK_FILENAME, _default_notices_doc, _normalize_notices_doc, write=False) as (doc, _, _):
-        items = [dict(item) for item in doc["notices"] if include_dismissed or not bool(item.get("dismissed", False))]
+        items = [
+            dict(item)
+            for item in doc["notices"]
+            if item.get("event") != "telemetry_refresh" and (include_dismissed or not bool(item.get("dismissed", False)))
+        ]
     items.sort(key=lambda n: (int(n.get("seq") or 0), float(n.get("ts") or 0.0)), reverse=True)
-    return items[:eff_limit]
+    seen_keys: set[str] = set()
+    deduped: list[dict[str, Any]] = []
+    for item in items:
+        key = _notice_dedupe_key(item)
+        if key in seen_keys:
+            continue
+        seen_keys.add(key)
+        deduped.append(item)
+        if len(deduped) >= eff_limit:
+            break
+    return deduped
 
 
 def dismiss_notice(notice_id: str, bg_dir: Path | str | None = None) -> dict[str, Any]:
-    """Mark a single notice as dismissed by ID."""
+    """Mark a notice and any undismissed duplicates with the same dedupe key as dismissed."""
     nid = str(notice_id or "").strip()
     if not nid:
         return {"ok": False, "code": "NOTICE_NOT_FOUND", "error": "notice_id is required."}
     with _locked_store(bg_dir, NOTICES_FILENAME, NOTICES_LOCK_FILENAME, _default_notices_doc, _normalize_notices_doc, write=True) as (doc, _, state):
+        target = next((rec for rec in doc["notices"] if str(rec.get("id") or "") == nid), None)
+        if target is None:
+            return {"ok": False, "code": "NOTICE_NOT_FOUND", "id": nid, "error": f"Notice '{nid}' not found."}
+        target_key = _notice_dedupe_key(target)
         for rec in doc["notices"]:
-            if str(rec.get("id") or "") == nid:
-                if not rec.get("dismissed"):
-                    rec["dismissed"], state["save"] = True, True
-                return {"ok": True, "dismissed": True, "id": nid, "notice": dict(rec)}
-    return {"ok": False, "code": "NOTICE_NOT_FOUND", "id": nid, "error": f"Notice '{nid}' not found."}
+            if not rec.get("dismissed") and (rec is target or _notice_dedupe_key(rec) == target_key):
+                rec["dismissed"] = True
+                state["save"] = True
+        return {"ok": True, "dismissed": True, "id": nid, "notice": dict(target)}
 
 
 def dismiss_all_notices(bg_dir: Path | str | None = None) -> dict[str, Any]:
@@ -370,9 +398,13 @@ def publish_event(
             "dedupe_key": eff_dedupe,
         }
         notice = scrub_nxl_tokens(notice)
-        doc["notices"].append(notice)
-        if len(doc["notices"]) > MAX_NOTICES:
-            doc["notices"] = doc["notices"][-MAX_NOTICES:]
+        canon_key = _notice_dedupe_key(notice)
+        same_undismissed = [ex for ex in doc["notices"] if not ex.get("dismissed") and _notice_dedupe_key(ex) == canon_key]
+        if same_undismissed and same_undismissed[-1].get("id"):
+            notice["id"] = str(same_undismissed[-1]["id"])
+        kept = [ex for ex in doc["notices"] if ex.get("dismissed") or _notice_dedupe_key(ex) != canon_key]
+        kept.append(notice)
+        doc["notices"] = kept[-MAX_NOTICES:]
         if eff_dedupe:
             dedupe_ts[eff_dedupe] = round(now_ts, 3)
             _prune_dedupe_ts(dedupe_ts, now_ts, eff_cooldown)

@@ -6,7 +6,7 @@
   const DEMO_THUMBS_TUPLES = [
     ["demo_thumb_desktop.png", "desktop_analytics_1440x900.png", "desktop", 1440, 900],
     ["demo_thumb_workspace.png", "workspace_split_reader.png", "desktop", 1440, 900],
-    ["demo_thumb_foldable.png", "foldable_unfolded_900x1000.png", "foldable", 820, 1080],
+    ["demo_thumb_foldable.png", "foldable_unfolded_820x1080.png", "foldable", 820, 1080],
     ["demo_thumb_mobile.png", "mobile_viewport_390x844.png", "mobile", 390, 844],
   ];
 

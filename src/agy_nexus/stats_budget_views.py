@@ -121,82 +121,75 @@ def resolve_api_metered_usd(*, bg_dir: Path, quota_info: dict[str, Any], start_d
     return 0.0
 
 
-def safe_run_advisor(
-    quota_info: dict[str, Any] | None,
-    *,
-    bg_dir: Path | None = None,
-    api_budget: dict[str, Any] | None = None,
-    schema_servers: Any = None,
-    data_dir: Path | None = None,
-) -> dict[str, Any]:
-    """Return {recommended_setup, launch_card} using already-computed quota_info and newest STAGED ticket."""
-    ticket: dict[str, Any] = {}
-    try:
-        from agy_nexus import config as cfg
-        from agy_nexus.handoff_queue import list_handoff_tickets
-
-        eff_bg = bg_dir if bg_dir is not None else Path(cfg.AGY_BG_DIR)
-        listing = list_handoff_tickets(eff_bg, status_filter="STAGED", auto_reconcile=False, limit=5)
-        staged = [t for t in (listing.get("tickets") or []) if isinstance(t, dict)]
-        ticket = staged[0] if staged else {}
-    except Exception:
-        ticket = {}
-
-    q_info = quota_info if isinstance(quota_info, dict) else {}
-    budget_ok: bool | None = None
-    if isinstance(api_budget, dict):
+def _resolve_api_budget_flag(api_budget: Any) -> bool | None:
+    """Convert a gemini_api_budget dict/bool into an explicit api_budget_ok flag."""
+    if not isinstance(api_budget, dict):
+        return None if api_budget is None else bool(api_budget)
+    if "api_budget_ok" in api_budget:
+        return bool(api_budget["api_budget_ok"])
+    if "configured" in api_budget or "windows" in api_budget:
         wins = api_budget.get("windows")
-        budget_ok = (
-            bool(api_budget.get("configured"))
-            and isinstance(wins, dict)
-            and bool(wins)
-            and all(isinstance(w, dict) and bool(w.get("headroom_ok")) for w in wins.values())
-        )
-    try:
-        from agy_nexus.run_advisor import build_handoff_launch_advice
+        return bool(api_budget.get("configured")) and isinstance(wins, dict) and bool(wins) and all(isinstance(w, dict) and bool(w.get("headroom_ok")) for w in wins.values())
+    return bool(api_budget.get("ok", False))
 
-        cid_tk = str(ticket.get("claimed_by_conversation_id") or ticket.get("target_conversation_id") or "")
-        res = build_handoff_launch_advice(
-            handoff_id=str(ticket.get("handoff_id") or ""),
-            execution_mode=str(ticket.get("execution_mode") or "plan"),
-            handoff_mode=str(ticket.get("handoff_mode") or ""),
-            quota_info=q_info,
-            api_budget_ok=budget_ok,
-            data_dir=data_dir,
-            workspace=str(ticket.get("workspace_path") or ""),
-            conv_id=cid_tk,
-            wave_label=str(ticket.get("wave_label") or ""),
-            title=str(ticket.get("title") or ""),
-            create_new_session=not bool(cid_tk),
-            schema_servers=schema_servers,
-        )
+
+def _strip_schema_warning(payload: dict[str, Any]) -> dict[str, Any]:
+    """Defensively ensure mcp_schema_warning never appears anywhere in advisor output."""
+    payload.pop("mcp_schema_warning", None)
+    if isinstance(payload.get("recommended_setup"), dict):
+        payload["recommended_setup"].pop("mcp_schema_warning", None)
+    for cand in payload.get("launch_candidates") or ():
+        if isinstance(cand, dict):
+            cand.pop("mcp_schema_warning", None)
+            if isinstance(cand.get("recommended_setup"), dict):
+                cand["recommended_setup"].pop("mcp_schema_warning", None)
+    return payload
+
+
+def safe_run_advisor(
+    quota_info: dict[str, Any] | None, *, project_id: str = "", project_name: str = "",
+    bg_dir: Path | None = None, api_budget: dict[str, Any] | None = None,
+    schema_servers: Any = None, data_dir: Path | None = None, brain_dir: Path | None = None,
+) -> dict[str, Any]:
+    """Return scope-aware {recommended_setup, launch_card, launch_candidates, scope_mode} safely."""
+    eff_pid, eff_pname = str(project_id or "").strip(), str(project_name or "").strip()
+    scope_mode, budget_ok = ("project" if eff_pid else "home"), _resolve_api_budget_flag(api_budget)
+    eff_quota = quota_info if isinstance(quota_info, dict) else ({} if quota_info is not None else None)
+    try:
+        from agy_nexus.run_advisor_scope import select_scoped_launch_context
+
+        res = select_scoped_launch_context(eff_quota, project_id=eff_pid, project_name=eff_pname, bg_dir=bg_dir, brain_dir=brain_dir, api_budget=budget_ok, schema_servers=schema_servers, data_dir=data_dir)
         if isinstance(res, dict) and isinstance(res.get("recommended_setup"), dict) and isinstance(res.get("launch_card"), str):
-            return {"recommended_setup": res["recommended_setup"], "launch_card": res["launch_card"]}
+            return _strip_schema_warning({"scope_mode": str(res.get("scope_mode") or scope_mode), "recommended_setup": dict(res["recommended_setup"]), "launch_card": res["launch_card"], "launch_candidates": list(res.get("launch_candidates") or [])})
     except Exception:
         pass
     try:
-        from agy_nexus.run_advisor import build_recommended_setup
+        from agy_nexus.run_advisor import build_launch_card, build_recommended_setup
 
-        fb = build_recommended_setup("", "", quota_info=q_info, api_budget_ok=bool(budget_ok), schema_servers=schema_servers, data_dir=data_dir)
-        return {"recommended_setup": fb["recommended_setup"], "launch_card": fb["launch_card"]}
+        q_info, lbl = (quota_info if isinstance(quota_info, dict) else {}), (eff_pname or eff_pid)
+        fb = build_recommended_setup("", "", quota_info=q_info, api_budget_ok=bool(budget_ok), execution_mode="plan", create_new_session=True, branch="develop", project_name=eff_pname, schema_servers=schema_servers, data_dir=data_dir)
+        setup = {**dict(fb.get("recommended_setup") or {}), "project_id": eff_pid, "project_name": lbl, "handoff_id": "", "path_label": "Project New IDE Session" if eff_pid else "General New IDE Session", "paste_prompt": f"Continue {lbl} in a New IDE Chat" if eff_pid else "Open a New IDE Chat"}
+        card = build_launch_card(setup, project_name=eff_pname, schema_servers=schema_servers)
+        return _strip_schema_warning({"scope_mode": scope_mode, "recommended_setup": setup, "launch_card": (f"**Project:** {lbl}\n{card}" if eff_pid and lbl else card), "launch_candidates": []})
     except Exception:
-        return {"recommended_setup": {}, "launch_card": ""}
+        return {"scope_mode": scope_mode, "recommended_setup": {}, "launch_card": "", "launch_candidates": []}
 
 
 def attach_budget_and_advisor_views(
-    bundle: dict[str, Any],
-    *,
-    quota_info: dict[str, Any] | None = None,
-    bg_dir: Path | None = None,
-    data_dir: Path | None = None,
-    persist_history: bool = True,
+    bundle: dict[str, Any], *, quota_info: dict[str, Any] | None = None, bg_dir: Path | None = None,
+    data_dir: Path | None = None, persist_history: bool = True, project_id: str = "",
+    project_name: str = "", brain_dir: Path | None = None,
 ) -> dict[str, Any]:
     """Attach gemini_api_budget, run_advisor, and pool_split_recent onto a stats bundle."""
     _ = persist_history
     budget = safe_gemini_api_budget(quota_info=quota_info, bg_dir=bg_dir)
     bundle["gemini_api_budget"] = budget
-    advisor = safe_run_advisor(quota_info, bg_dir=bg_dir, api_budget=budget, data_dir=data_dir)
-    bundle["run_advisor"] = advisor
+    sc = bundle.get("scope") if isinstance(bundle.get("scope"), dict) else {}
+    ps = bundle.get("project_scope") if isinstance(bundle.get("project_scope"), dict) else {}
+    eff_pid = str(project_id or sc.get("project_id") or ps.get("project_id") or "").strip()
+    eff_pname = str(project_name or sc.get("project_name") or ps.get("project_name") or "").strip()
+    wt = bundle.get("wire_telemetry") if isinstance(bundle.get("wire_telemetry"), dict) else {}
+    bundle["run_advisor"] = safe_run_advisor(quota_info, project_id=eff_pid, project_name=eff_pname, bg_dir=bg_dir, api_budget=budget, schema_servers=wt.get("schema_servers"), data_dir=data_dir, brain_dir=brain_dir)
     if "pool_split_recent" not in bundle:
         bundle["pool_split_recent"] = _pool_split_from_model_rows(bundle)
     return bundle

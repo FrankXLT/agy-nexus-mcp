@@ -92,7 +92,7 @@ console.log(JSON.stringify({ wireHtml: wireClient.innerHTML, wireSub: wireSub.te
     out = _run_node_v9(tmp_path, "v500_polish1_wire.cjs", ["v9_state.js", "v9_analytics_state.js", "v9_analytics.js"], body)
     html = out["wireHtml"]
     assert "Antigravity IDE: 18 (132.0 KB)" in html
-    assert "Gemini Web: 4 (20.5 KB)" in html
+    assert "Gemini Web &amp; Cloud: 4 (20.5 KB)" in html
     assert "tok)" not in html and "99,999" not in html and "99999" not in html
 
 

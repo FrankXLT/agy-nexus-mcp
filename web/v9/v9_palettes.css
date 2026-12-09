@@ -13,10 +13,12 @@
   [data-theme="paper"][data-palette="maritime"] {
     --v9-g-1: #2563EB; --v9-g-2: #0284C7; --v9-g-3: #0D9488;
     --v9-p-1: #6D28D9; --v9-p-2: #8B5CF6;
+    --v9-api-1: #B45309; --v9-api-2: #D97706;
     --v9-sunset-muted: #64748B;
     --v9-alert-ochre: #B45309; --v9-alert-terracotta: #C2410C; --v9-alert-brick: #B91C1C;
     --v9-bar-seam: var(--bg-surface, #FFFFFF);
-    --v9-pool-gemini: var(--v9-g-1); --v9-pool-partner: var(--v9-p-1); --v9-pool-api: var(--v9-g-3);
+    --v9-pool-gemini: var(--v9-g-1); --v9-pool-partner: var(--v9-p-1); --v9-pool-api: var(--v9-api-1);
+    --v9-pool-api-tint: color-mix(in oklab, var(--v9-api-1) 14%, transparent); --v9-chart-api: var(--v9-api-1);
     --v9-chart-1: var(--v9-g-1); --v9-chart-2: var(--v9-g-3); --v9-chart-3: var(--v9-p-1);
     --v9-chart-4: var(--v9-alert-ochre); --v9-chart-5: var(--v9-sunset-muted);
     --v9-accent-focus: var(--v9-g-1); --accent-primary: var(--v9-g-1); --accent-focal: var(--v9-g-1);
@@ -36,10 +38,12 @@
   [data-theme="dark-paper"][data-palette="maritime"] {
     --v9-g-1: #60A5FA; --v9-g-2: #38BDF8; --v9-g-3: #2DD4BF;
     --v9-p-1: #A78BFA; --v9-p-2: #C4B5FD;
+    --v9-api-1: #FBBF24; --v9-api-2: #F59E0B;
     --v9-sunset-muted: #94A3B8;
     --v9-alert-ochre: #FBBF24; --v9-alert-terracotta: #FB923C; --v9-alert-brick: #F87171;
     --v9-bar-seam: var(--bg-surface, #0F1624);
-    --v9-pool-gemini: var(--v9-g-1); --v9-pool-partner: var(--v9-p-1); --v9-pool-api: var(--v9-g-3);
+    --v9-pool-gemini: var(--v9-g-1); --v9-pool-partner: var(--v9-p-1); --v9-pool-api: var(--v9-api-1);
+    --v9-pool-api-tint: color-mix(in oklab, var(--v9-api-1) 18%, transparent); --v9-chart-api: var(--v9-api-1);
     --v9-chart-1: var(--v9-g-1); --v9-chart-2: var(--v9-g-3); --v9-chart-3: var(--v9-p-1);
     --v9-chart-4: var(--v9-alert-ochre); --v9-chart-5: var(--v9-sunset-muted);
     --v9-accent-focus: var(--v9-g-1); --accent-primary: var(--v9-g-1); --accent-focal: var(--v9-g-1);
@@ -56,10 +60,12 @@
   [data-theme="paper"][data-palette="fjord"] {
     --v9-g-1: #3B6EA5; --v9-g-2: #2B8CBE; --v9-g-3: #2E8B7E;
     --v9-p-1: #6E4A8E; --v9-p-2: #9568A8;
+    --v9-api-1: #9A5B13; --v9-api-2: #B87D2B;
     --v9-sunset-muted: #64748B;
     --v9-alert-ochre: #B45309; --v9-alert-terracotta: #C2410C; --v9-alert-brick: #B91C1C;
     --v9-bar-seam: var(--bg-surface, #FFFFFF);
-    --v9-pool-gemini: var(--v9-g-1); --v9-pool-partner: var(--v9-p-1); --v9-pool-api: var(--v9-g-3);
+    --v9-pool-gemini: var(--v9-g-1); --v9-pool-partner: var(--v9-p-1); --v9-pool-api: var(--v9-api-1);
+    --v9-pool-api-tint: color-mix(in oklab, var(--v9-api-1) 14%, transparent); --v9-chart-api: var(--v9-api-1);
     --v9-chart-1: var(--v9-g-1); --v9-chart-2: var(--v9-g-3); --v9-chart-3: var(--v9-p-1);
     --v9-chart-4: var(--v9-alert-ochre); --v9-chart-5: var(--v9-sunset-muted);
     --v9-accent-focus: var(--v9-g-1); --accent-primary: var(--v9-g-1); --accent-focal: var(--v9-g-1);
@@ -75,10 +81,12 @@
   [data-theme="dark-paper"][data-palette="fjord"] {
     --v9-g-1: #6CA0D6; --v9-g-2: #56B4E0; --v9-g-3: #58B4A7;
     --v9-p-1: #A67EC8; --v9-p-2: #C49AD6;
+    --v9-api-1: #E6B35A; --v9-api-2: #D49B42;
     --v9-sunset-muted: #94A3B8;
     --v9-alert-ochre: #FBBF24; --v9-alert-terracotta: #FB923C; --v9-alert-brick: #F87171;
     --v9-bar-seam: var(--bg-surface, #0F1624);
-    --v9-pool-gemini: var(--v9-g-1); --v9-pool-partner: var(--v9-p-1); --v9-pool-api: var(--v9-g-3);
+    --v9-pool-gemini: var(--v9-g-1); --v9-pool-partner: var(--v9-p-1); --v9-pool-api: var(--v9-api-1);
+    --v9-pool-api-tint: color-mix(in oklab, var(--v9-api-1) 18%, transparent); --v9-chart-api: var(--v9-api-1);
     --v9-chart-1: var(--v9-g-1); --v9-chart-2: var(--v9-g-3); --v9-chart-3: var(--v9-p-1);
     --v9-chart-4: var(--v9-alert-ochre); --v9-chart-5: var(--v9-sunset-muted);
     --v9-accent-focus: var(--v9-g-1); --accent-primary: var(--v9-g-1); --accent-focal: var(--v9-g-1);
@@ -95,10 +103,12 @@
   [data-theme="paper"][data-palette="jade"] {
     --v9-g-1: #1D4ED8; --v9-g-2: #0F766E; --v9-g-3: #15803D;
     --v9-p-1: #701A75; --v9-p-2: #9333EA;
+    --v9-api-1: #A16207; --v9-api-2: #CA8A04;
     --v9-sunset-muted: #64748B;
     --v9-alert-ochre: #B45309; --v9-alert-terracotta: #C2410C; --v9-alert-brick: #B91C1C;
     --v9-bar-seam: var(--bg-surface, #FFFFFF);
-    --v9-pool-gemini: var(--v9-g-1); --v9-pool-partner: var(--v9-p-1); --v9-pool-api: var(--v9-g-3);
+    --v9-pool-gemini: var(--v9-g-1); --v9-pool-partner: var(--v9-p-1); --v9-pool-api: var(--v9-api-1);
+    --v9-pool-api-tint: color-mix(in oklab, var(--v9-api-1) 14%, transparent); --v9-chart-api: var(--v9-api-1);
     --v9-chart-1: var(--v9-g-1); --v9-chart-2: var(--v9-g-3); --v9-chart-3: var(--v9-p-1);
     --v9-chart-4: var(--v9-alert-ochre); --v9-chart-5: var(--v9-sunset-muted);
     --v9-accent-focus: var(--v9-g-1); --accent-primary: var(--v9-g-1); --accent-focal: var(--v9-g-1);
@@ -114,10 +124,12 @@
   [data-theme="dark-paper"][data-palette="jade"] {
     --v9-g-1: #60A5FA; --v9-g-2: #2DD4BF; --v9-g-3: #4ADE80;
     --v9-p-1: #D946EF; --v9-p-2: #C084FC;
+    --v9-api-1: #FACC15; --v9-api-2: #F59E0B;
     --v9-sunset-muted: #94A3B8;
     --v9-alert-ochre: #FBBF24; --v9-alert-terracotta: #FB923C; --v9-alert-brick: #F87171;
     --v9-bar-seam: var(--bg-surface, #0F1624);
-    --v9-pool-gemini: var(--v9-g-1); --v9-pool-partner: var(--v9-p-1); --v9-pool-api: var(--v9-g-3);
+    --v9-pool-gemini: var(--v9-g-1); --v9-pool-partner: var(--v9-p-1); --v9-pool-api: var(--v9-api-1);
+    --v9-pool-api-tint: color-mix(in oklab, var(--v9-api-1) 18%, transparent); --v9-chart-api: var(--v9-api-1);
     --v9-chart-1: var(--v9-g-1); --v9-chart-2: var(--v9-g-3); --v9-chart-3: var(--v9-p-1);
     --v9-chart-4: var(--v9-alert-ochre); --v9-chart-5: var(--v9-sunset-muted);
     --v9-accent-focus: var(--v9-g-1); --accent-primary: var(--v9-g-1); --accent-focal: var(--v9-g-1);
@@ -134,10 +146,12 @@
   [data-theme="paper"][data-palette="telemetry"] {
     --v9-g-1: #0072B2; --v9-g-2: #2B8CBE; --v9-g-3: #009E73;
     --v9-p-1: #5B4B8A; --v9-p-2: #AA4499;
+    --v9-api-1: #9E5800; --v9-api-2: #D97706;
     --v9-sunset-muted: #64748B;
     --v9-alert-ochre: #B45309; --v9-alert-terracotta: #C2410C; --v9-alert-brick: #B91C1C;
     --v9-bar-seam: var(--bg-surface, #FFFFFF);
-    --v9-pool-gemini: var(--v9-g-1); --v9-pool-partner: var(--v9-p-1); --v9-pool-api: var(--v9-g-3);
+    --v9-pool-gemini: var(--v9-g-1); --v9-pool-partner: var(--v9-p-1); --v9-pool-api: var(--v9-api-1);
+    --v9-pool-api-tint: color-mix(in oklab, var(--v9-api-1) 14%, transparent); --v9-chart-api: var(--v9-api-1);
     --v9-chart-1: var(--v9-g-1); --v9-chart-2: var(--v9-g-3); --v9-chart-3: var(--v9-p-1);
     --v9-chart-4: var(--v9-alert-ochre); --v9-chart-5: var(--v9-sunset-muted);
     --v9-accent-focus: var(--v9-g-1); --accent-primary: var(--v9-g-1); --accent-focal: var(--v9-g-1);
@@ -153,10 +167,12 @@
   [data-theme="dark-paper"][data-palette="telemetry"] {
     --v9-g-1: #56B4E9; --v9-g-2: #67C6E3; --v9-g-3: #34D399;
     --v9-p-1: #9B89D9; --v9-p-2: #E07AC7;
+    --v9-api-1: #F59E0B; --v9-api-2: #E69F00;
     --v9-sunset-muted: #94A3B8;
     --v9-alert-ochre: #FBBF24; --v9-alert-terracotta: #FB923C; --v9-alert-brick: #F87171;
     --v9-bar-seam: var(--bg-surface, #0F1624);
-    --v9-pool-gemini: var(--v9-g-1); --v9-pool-partner: var(--v9-p-1); --v9-pool-api: var(--v9-g-3);
+    --v9-pool-gemini: var(--v9-g-1); --v9-pool-partner: var(--v9-p-1); --v9-pool-api: var(--v9-api-1);
+    --v9-pool-api-tint: color-mix(in oklab, var(--v9-api-1) 18%, transparent); --v9-chart-api: var(--v9-api-1);
     --v9-chart-1: var(--v9-g-1); --v9-chart-2: var(--v9-g-3); --v9-chart-3: var(--v9-p-1);
     --v9-chart-4: var(--v9-alert-ochre); --v9-chart-5: var(--v9-sunset-muted);
     --v9-accent-focus: var(--v9-g-1); --accent-primary: var(--v9-g-1); --accent-focal: var(--v9-g-1);
@@ -168,39 +184,77 @@
   }
 }
 
-/* Unlayered accent overrides: supersede unlayered vendor/quiet-ui-tokens.css (--accent-primary, --accent-focal) */
+/* Unlayered accent & three-pool overrides: supersede unlayered vendor/quiet-ui-tokens.css */
 :root, [data-theme="white"]:not([data-palette]), [data-theme="paper"]:not([data-palette]),
 [data-palette="maritime"], [data-theme="white"][data-palette="maritime"], [data-theme="paper"][data-palette="maritime"] {
   --v9-g-1: #2563EB; --v9-g-2: #0284C7; --v9-g-3: #0D9488; --v9-p-1: #6D28D9; --v9-p-2: #8B5CF6;
+  --v9-api-1: #B45309; --v9-api-2: #D97706; --v9-pool-api: var(--v9-api-1); --v9-chart-api: var(--v9-api-1);
+  --v9-pool-api-tint: color-mix(in oklab, var(--v9-api-1) 14%, transparent);
   --accent-primary: var(--v9-g-1); --accent-focal: var(--v9-g-1);
 }
 [data-theme="dark"]:not([data-palette]), [data-theme="dark-paper"]:not([data-palette]),
 [data-theme="dark"][data-palette="maritime"], [data-theme="dark-paper"][data-palette="maritime"] {
   --v9-g-1: #60A5FA; --v9-g-2: #38BDF8; --v9-g-3: #2DD4BF; --v9-p-1: #A78BFA; --v9-p-2: #C4B5FD;
+  --v9-api-1: #FBBF24; --v9-api-2: #F59E0B; --v9-pool-api: var(--v9-api-1); --v9-chart-api: var(--v9-api-1);
+  --v9-pool-api-tint: color-mix(in oklab, var(--v9-api-1) 18%, transparent);
   --accent-primary: var(--v9-g-1); --accent-focal: var(--v9-g-1);
 }
 [data-palette="fjord"], [data-theme="white"][data-palette="fjord"], [data-theme="paper"][data-palette="fjord"] {
   --v9-g-1: #3B6EA5; --v9-g-2: #2B8CBE; --v9-g-3: #2E8B7E; --v9-p-1: #6E4A8E; --v9-p-2: #9568A8;
+  --v9-api-1: #9A5B13; --v9-api-2: #B87D2B; --v9-pool-api: var(--v9-api-1); --v9-chart-api: var(--v9-api-1);
+  --v9-pool-api-tint: color-mix(in oklab, var(--v9-api-1) 14%, transparent);
   --accent-primary: var(--v9-g-1); --accent-focal: var(--v9-g-1);
 }
 [data-theme="dark"][data-palette="fjord"], [data-theme="dark-paper"][data-palette="fjord"] {
   --v9-g-1: #6CA0D6; --v9-g-2: #56B4E0; --v9-g-3: #58B4A7; --v9-p-1: #A67EC8; --v9-p-2: #C49AD6;
+  --v9-api-1: #E6B35A; --v9-api-2: #D49B42; --v9-pool-api: var(--v9-api-1); --v9-chart-api: var(--v9-api-1);
+  --v9-pool-api-tint: color-mix(in oklab, var(--v9-api-1) 18%, transparent);
   --accent-primary: var(--v9-g-1); --accent-focal: var(--v9-g-1);
 }
 [data-palette="jade"], [data-theme="white"][data-palette="jade"], [data-theme="paper"][data-palette="jade"] {
   --v9-g-1: #1D4ED8; --v9-g-2: #0F766E; --v9-g-3: #15803D; --v9-p-1: #701A75; --v9-p-2: #9333EA;
+  --v9-api-1: #A16207; --v9-api-2: #CA8A04; --v9-pool-api: var(--v9-api-1); --v9-chart-api: var(--v9-api-1);
+  --v9-pool-api-tint: color-mix(in oklab, var(--v9-api-1) 14%, transparent);
   --accent-primary: var(--v9-g-1); --accent-focal: var(--v9-g-1);
 }
 [data-theme="dark"][data-palette="jade"], [data-theme="dark-paper"][data-palette="jade"] {
   --v9-g-1: #60A5FA; --v9-g-2: #2DD4BF; --v9-g-3: #4ADE80; --v9-p-1: #D946EF; --v9-p-2: #C084FC;
+  --v9-api-1: #FACC15; --v9-api-2: #F59E0B; --v9-pool-api: var(--v9-api-1); --v9-chart-api: var(--v9-api-1);
+  --v9-pool-api-tint: color-mix(in oklab, var(--v9-api-1) 18%, transparent);
   --accent-primary: var(--v9-g-1); --accent-focal: var(--v9-g-1);
 }
 [data-palette="telemetry"], [data-theme="white"][data-palette="telemetry"], [data-theme="paper"][data-palette="telemetry"] {
   --v9-g-1: #0072B2; --v9-g-2: #2B8CBE; --v9-g-3: #009E73; --v9-p-1: #5B4B8A; --v9-p-2: #AA4499;
+  --v9-api-1: #9E5800; --v9-api-2: #D97706; --v9-pool-api: var(--v9-api-1); --v9-chart-api: var(--v9-api-1);
+  --v9-pool-api-tint: color-mix(in oklab, var(--v9-api-1) 14%, transparent);
   --accent-primary: var(--v9-g-1); --accent-focal: var(--v9-g-1);
 }
 [data-theme="dark"][data-palette="telemetry"], [data-theme="dark-paper"][data-palette="telemetry"] {
   --v9-g-1: #56B4E9; --v9-g-2: #67C6E3; --v9-g-3: #34D399; --v9-p-1: #9B89D9; --v9-p-2: #E07AC7;
+  --v9-api-1: #F59E0B; --v9-api-2: #E69F00; --v9-pool-api: var(--v9-api-1); --v9-chart-api: var(--v9-api-1);
+  --v9-pool-api-tint: color-mix(in oklab, var(--v9-api-1) 18%, transparent);
   --accent-primary: var(--v9-g-1); --accent-focal: var(--v9-g-1);
 }
 
+/* Forced Colors / accessibility-safe contrast parity (unlayered system-color override) */
+@media (forced-colors: active) {
+  :root, [data-theme], [data-palette] {
+    --v9-api-1: CanvasText; --v9-api-2: CanvasText;
+    --v9-pool-gemini: Highlight; --v9-pool-partner: LinkText; --v9-pool-api: CanvasText;
+    --v9-pool-api-tint: Canvas; --v9-chart-api: CanvasText;
+    --v9-accent-focus: Highlight; --accent-primary: Highlight; --accent-focal: Highlight;
+    --v9-bar-seam: Canvas;
+  }
+  .v9-swatch-dot, .v9-pool-dot, .v9-pal-dot {
+    forced-color-adjust: none;
+    border: 1px solid CanvasText;
+  }
+  .v9-pool-dot.is-api {
+    background: CanvasText;
+    border-color: CanvasText;
+  }
+  .v9-err-plot-bar {
+    fill: Highlight;
+    stroke: Canvas;
+  }
+}

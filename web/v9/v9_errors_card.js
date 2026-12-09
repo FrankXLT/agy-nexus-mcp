@@ -1,5 +1,5 @@
 /* SPDX-License-Identifier: Apache-2.0 */
-/* AGY-Nexus /web/v9 — Model & Connection Errors Card (daily stacked strip, 5-category table & disconnect drawer trigger) */
+/* AGY-Nexus /web/v9 -- Model & Connection Errors Card (daily stacked strip, 5-category table & disconnect drawer trigger) */
 (() => {
   const root = typeof window !== "undefined" ? window : globalThis;
   const V9 = (root.AgyV9 = root.AgyV9 || {});
@@ -12,7 +12,7 @@
   ];
   const HOP_LABELS = {
     ls_or_container_restart: "LS / Container Restart",
-    idle_stream_cliff_30_120s: "Idle Stream Cliff (30–120s)",
+    idle_stream_cliff_30_120s: "Idle Stream Cliff (30\u2013120s)",
     headless_launcher_cap_240s: "Headless Cap (240s)",
     provider_stream_reset: "Provider Stream Reset",
   };
@@ -20,7 +20,33 @@
   const esc = (s) => (V9.escHtml ? V9.escHtml(s) : String(s == null ? "" : s).replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c])));
   const num = (v) => (Number.isFinite(Number(v)) ? Number(v) : 0);
   const fmtN = (v) => (V9.fmtNum ? V9.fmtNum(v) : String(Math.round(num(v))));
+  const ERR_TOKENS = {
+    unused_mcps: "Unused MCPs", active_run_errors: "Active-Run Errors", timeout_stream_drop: "Timeout or Stream Drop",
+    provider_overload_5xx: "Provider Overload 5xx", failed_tool_steps: "Failed Tool Steps", startup_probes: "Startup Probes",
+    rate_limit_429: "Rate Limit 429", context_token_limit: "Context or Token Limit", auth_budget_offline: "Auth, Budget or Offline Gate",
+    auth_budget_gate: "Auth, Budget or Offline Gate", provider_stream_reset: "Provider Stream Reset",
+  };
+  const ERR_ACRO = new Set(["mcp", "mcps", "kb", "mb", "gb", "api", "id", "ls", "ui", "rpc", "sse", "ide"]);
   let currentBundle = null;
+
+  function humanizeSnakeCase(text) {
+    const raw = String(text == null ? "" : text);
+    if (!raw) return "";
+    return raw.replace(/(?<![./])\b([a-z0-9]+(?:_[a-z0-9]+)+)\b(?!\.[a-z0-9]{1,6}\b)/gi, (tok) => {
+      const low = tok.toLowerCase();
+      return ERR_TOKENS[low] || low.split("_").filter(Boolean).map((w) => (ERR_ACRO.has(w) ? (w === "mcps" ? "MCPs" : w.toUpperCase()) : (/^\d+(?:xx|s|ms|kb)?$/i.test(w) ? w : w[0].toUpperCase() + w.slice(1)))).join(" ");
+    });
+  }
+
+  function formatTopModelLabel(top) {
+    if (!top) return "\u2014";
+    const normFn = typeof V9.UiShared?.normalizeModelLabel === "function" ? V9.UiShared.normalizeModelLabel : null;
+    const raw = typeof top === "object" ? (top.label || top.short_label || top.model_key || top.key || "") : String(top);
+    const direct = normFn ? normFn(top) : "";
+    if (direct && direct !== String(raw).trim()) return direct;
+    const hum = humanizeSnakeCase(direct || raw);
+    return (normFn ? normFn(hum) : "") || hum || "\u2014";
+  }
 
   function sourceLabel(src) {
     const s = String(src || "").toLowerCase();
@@ -32,12 +58,12 @@
   function sourcesText(sources) {
     const set = [];
     (sources || []).forEach((s) => { const l = sourceLabel(s); if (!set.includes(l)) set.push(l); });
-    return set.length ? set.join(", ") : "—";
+    return set.length ? set.join(", ") : "\u2014";
   }
 
   function lastSeenText(ts) {
     const t = num(ts);
-    if (t <= 0) return "—";
+    if (t <= 0) return "\u2014";
     const sec = Math.max(0, Date.now() / 1000 - t);
     if (sec < 90) return "just now";
     if (sec < 3600) return `${Math.round(sec / 60)}m ago`;
@@ -48,101 +74,124 @@
   function topHopInfo(sd) {
     const byHop = sd && sd.by_hop && typeof sd.by_hop === "object" ? sd.by_hop : {};
     let best = null;
-    Object.keys(HOP_LABELS).forEach((key) => {
+    Object.keys(byHop).forEach((key) => {
       const row = byHop[key];
       const cnt = num(row && row.count);
       if (cnt > 0 && (!best || cnt > best.count)) {
-        best = { key, label: HOP_LABELS[key] || String((row && row.label) || key), count: cnt };
+        best = { key, label: HOP_LABELS[key] || humanizeSnakeCase((row && row.label) || key), count: cnt };
       }
     });
     return best;
   }
 
   function formatStripRangeLabels(rows) {
-    if (!rows.length) return { first: "", last: "", isHourly: false };
+    if (!rows.length) return { first: "", mid: "", last: "", isHourly: false };
     const sRaw = String(rows[0]?.date || ""), eRaw = String(rows[rows.length - 1]?.date || "");
+    const mRaw = rows.length >= 3 ? String(rows[Math.floor(rows.length / 2)]?.date || "") : "";
     const isHourly = sRaw.includes(" ") || eRaw.includes(" ");
     if (isHourly) {
       const [sDate, sTime = "00:00"] = sRaw.split(" ");
       const [eDate, eTime = "23:00"] = eRaw.split(" ");
+      const [mDate = "", mTime = ""] = mRaw ? mRaw.split(" ") : [];
       if (sDate === eDate) {
-        if (sTime !== eTime) return { first: sTime, last: eTime, isHourly: true };
-        return { first: `${sDate.slice(5)} ${sTime}`, last: "", isHourly: true };
+        if (sTime !== eTime) {
+          const mid = mTime && mTime !== sTime && mTime !== eTime ? mTime : "";
+          return { first: sTime, mid, last: eTime, isHourly: true };
+        }
+        return { first: `${sDate.slice(5)} ${sTime}`, mid: "", last: "", isHourly: true };
       }
-      return { first: `${sDate.slice(5)} ${sTime}`, last: `${eDate.slice(5)} ${eTime}`, isHourly: true };
+      const first = `${sDate.slice(5)} ${sTime}`, last = `${eDate.slice(5)} ${eTime}`;
+      const mLbl = mDate ? `${mDate.slice(5)} ${mTime || "00:00"}` : "";
+      const mid = mLbl && mLbl !== first && mLbl !== last ? mLbl : "";
+      return { first, mid, last, isHourly: true };
     }
     const sShort = sRaw.slice(5), eShort = eRaw.slice(5);
     if (rows.length === 1 || sShort === eShort) {
-      return { first: `${sShort} 00:00`, last: `${eShort} 23:59`, isHourly: false };
+      return { first: `${sShort} 00:00`, mid: "", last: `${eShort} 23:59`, isHourly: false };
     }
-    return { first: sShort, last: eShort, isHourly: false };
+    const mShort = mRaw ? mRaw.slice(5) : "";
+    const mid = mShort && mShort !== sShort && mShort !== eShort ? mShort : "";
+    return { first: sShort, mid, last: eShort, isHourly: false };
+  }
+
+  function formatYTick(val) {
+    const n = num(val);
+    if (n <= 0) return "0";
+    return Number.isInteger(n) ? fmtN(n) : n.toFixed(1);
+  }
+
+  function renderStripBars(rows, maxTotal, w, h, padT, padB) {
+    const bw = rows.length ? w / rows.length : w, barW = Math.min(18, Math.max(2, bw * 0.72)), ph = h - padT - padB;
+    const rawCats = CATS.map((c, ci) => ({ key: c.key, label: c.label, color: COLORS[ci], type: "bar", stack: "err", data: rows.map((r) => num(r && r[c.key])) }));
+    const orderedCats = typeof V9.UiShared?.sortStackedSeriesLargestAtBottom === "function"
+      ? V9.UiShared.sortStackedSeriesLargestAtBottom(rawCats)
+      : rawCats.slice().sort((a, b) => b.data.reduce((s, v) => s + v, 0) - a.data.reduce((s, v) => s + v, 0));
+    return rows.map((r, i) => {
+      let y = h - padB;
+      const x = (i * bw + (bw - barW) / 2).toFixed(1), total = num(r.total) || CATS.reduce((acc, c) => acc + num(r[c.key]), 0);
+      const rects = orderedCats.map((c) => {
+        const v = num(c.data[i]);
+        if (v <= 0) return "";
+        const bh = (v / maxTotal) * ph;
+        y -= bh;
+        return `<rect class="v9-err-plot-bar" x="${x}" y="${y.toFixed(1)}" width="${barW.toFixed(1)}" height="${bh.toFixed(1)}" fill="${c.color}" stroke="none" stroke-width="0" vector-effect="non-scaling-stroke"><title>${esc(r.date)} \u00b7 ${total} errors \u00b7 ${esc(c.label)}: ${v}</title></rect>`;
+      }).join("");
+      if (rects || total <= 0) return rects;
+      const bh = (total / maxTotal) * ph;
+      return `<rect class="v9-err-plot-bar" x="${x}" y="${(h - padB - bh).toFixed(1)}" width="${barW.toFixed(1)}" height="${bh.toFixed(1)}" fill="${COLORS[0]}" stroke="none" stroke-width="0" vector-effect="non-scaling-stroke"><title>${esc(r.date)} \u00b7 ${total} errors</title></rect>`;
+    }).join("");
   }
 
   function renderStrip(daily) {
     const rows = Array.isArray(daily) ? daily.slice(-60) : [];
-    const hasBars = rows.some((r) => (num(r.total) || CATS.reduce((acc, c) => acc + num(r[c.key]), 0)) > 0);
-    if (!rows.length || !hasBars) return "";
-    const max = Math.max(1, ...rows.map((r) => num(r.total)));
-    const w = 1280, h = 90, padB = 14, padT = 4;
-    const bw = rows.length ? w / rows.length : w;
-    const barW = Math.min(18, Math.max(2, bw * 0.72));
-    const ph = h - padB - padT;
-    const bars = rows.map((r, i) => {
-      let y = h - padB;
-      const x = (i * bw + (bw - barW) / 2).toFixed(1);
-      const total = num(r.total) || CATS.reduce((acc, c) => acc + num(r[c.key]), 0);
-      const rects = CATS.map((c, ci) => {
-        const v = num(r[c.key]);
-        if (v <= 0) return "";
-        const bh = (v / max) * ph;
-        y -= bh;
-        return `<rect x="${x}" y="${y.toFixed(1)}" width="${barW.toFixed(1)}" height="${bh.toFixed(1)}" style="max-inline-size:20px" fill="${COLORS[ci]}"><title>${esc(r.date)} · ${total} errors · ${esc(c.label)}: ${v}</title></rect>`;
-      }).join("");
-      if (rects || total <= 0) return rects;
-      const bh = (total / max) * ph;
-      return `<rect x="${x}" y="${(h - padB - bh).toFixed(1)}" width="${barW.toFixed(1)}" height="${bh.toFixed(1)}" style="max-inline-size:20px" fill="${COLORS[0]}"><title>${esc(r.date)} · ${total} errors</title></rect>`;
+    const rowTotal = (r) => num(r && r.total) || CATS.reduce((acc, c) => acc + num(r && r[c.key]), 0);
+    if (!rows.length || !rows.some((r) => rowTotal(r) > 0)) return "";
+    const maxTotal = Math.max(1, ...rows.map(rowTotal));
+    const midVal = (maxTotal % 2 === 1 && maxTotal < 20) ? maxTotal / 2 : Math.round(maxTotal / 2);
+    const w = 1280, h = 112, padT = 4, padB = 2, ph = h - padT - padB;
+    const gridLines = [0, 1, 2, 3].map((k) => {
+      const gy = (padT + (ph * k) / 4).toFixed(1);
+      return `<line class="v9-err-plot-grid" x1="0" y1="${gy}" x2="${w}" y2="${gy}" stroke="var(--border-hairline)" stroke-width="1" stroke-dasharray="3 3" vector-effect="non-scaling-stroke" />`;
     }).join("");
-    const { first, last, isHourly } = formatStripRangeLabels(rows);
-    const aria = `${isHourly ? "Hourly" : "Daily"} errors stacked by category, peak ${max} per ${isHourly ? "bucket" : "day"}`;
-    return `<svg class="v9-err-strip" viewBox="0 0 ${w} ${h}" preserveAspectRatio="none" role="img" aria-label="${esc(aria)}">`
-      + `<line x1="0" y1="${h - padB}" x2="${w}" y2="${h - padB}" stroke="var(--border-strong)" />${bars}`
-      + `<text x="0" y="${h - 3}" font-size="9" fill="var(--text-muted)" font-family="var(--font-mono)">${esc(first)}</text>`
-      + `<text x="${w}" y="${h - 3}" text-anchor="end" font-size="9" fill="var(--text-muted)" font-family="var(--font-mono)">${esc(last)}</text></svg>`;
+    const bars = renderStripBars(rows, maxTotal, w, h, padT, padB);
+    const { first, mid, last, isHourly } = formatStripRangeLabels(rows);
+    const aria = `${isHourly ? "Hourly" : "Daily"} errors stacked by category, peak ${maxTotal} per ${isHourly ? "bucket" : "day"}`;
+    const xItems = [`<span class="v9-err-plot-xlabel is-start">${esc(first)}</span>`, mid ? `<span class="v9-err-plot-xlabel is-mid">${esc(mid)}</span>` : "", last ? `<span class="v9-err-plot-xlabel is-end">${esc(last)}</span>` : ""].join("");
+    return `<div class="v9-err-plot-wrap"><div class="v9-err-plot-y" aria-hidden="true">`
+      + `<span class="v9-err-plot-ytick is-max">${esc(formatYTick(maxTotal))}</span><span class="v9-err-plot-ytick is-mid">${esc(formatYTick(midVal))}</span><span class="v9-err-plot-ytick is-zero">0</span></div>`
+      + `<div class="v9-err-plot-canvas"><svg class="v9-err-strip" viewBox="0 0 ${w} ${h}" preserveAspectRatio="none" role="img" aria-label="${esc(aria)}">`
+      + `${gridLines}<line class="v9-err-plot-axis" x1="0" y1="${h - padB}" x2="${w}" y2="${h - padB}" stroke="var(--border-strong)" stroke-width="1" vector-effect="non-scaling-stroke" />${bars}</svg></div>`
+      + `<div class="v9-err-plot-x" aria-hidden="true">${xItems}</div></div>`;
   }
 
   function renderRows(byCat, dropsTotal) {
     const map = {};
-    (byCat || []).forEach((c) => { map[c.key] = c; });
+    (byCat || []).forEach((c) => { if (c && c.key) map[c.key] = c; });
+    if (!map.auth_budget_offline && map.auth_budget_gate) map.auth_budget_offline = map.auth_budget_gate;
     return CATS.map((c, i) => {
-      const r = map[c.key] || {};
-      const cnt = num(r.count);
-      const top = (r.top_models || [])[0];
-      const catCell = c.key === "timeout_stream_drop" && (cnt > 0 || dropsTotal > 0)
-        ? `<button type="button" class="v9-err-row-btn" data-v9-open-drops="1" aria-haspopup="dialog" aria-controls="v9DropsDrawer"><span class="v9-err-chev" aria-hidden="true">▸</span><span>${esc(c.label)}</span></button>`
-        : `<span class="v9-cell-main">${esc(c.label)}</span>`;
-      return `<tr>
-        <td><span class="v9-swatch-dot" style="background:${COLORS[i]}"></span>${catCell}</td>
-        <td class="num v9-mono-num">${fmtN(cnt)} <span class="v9-cell-sub">(${num(r.pct_of_calls).toFixed(2)}%)</span></td>
-        <td class="v9-col-secondary">${esc(cnt > 0 ? sourcesText(r.sources) : "—")}</td>
-        <td class="v9-col-secondary">${esc(cnt > 0 && top ? top.label : "—")}</td>
-        <td class="num v9-mono-num">${esc(cnt > 0 ? lastSeenText(r.last_seen_ts) : "—")}</td>
-      </tr>`;
+      const r = map[c.key] || {}, cnt = num(r.count), top = (r.top_models || [])[0], lbl = humanizeSnakeCase(c.label);
+      const startupTag = c.key === "auth_budget_offline" ? ` <span class="v9-err-startup-tag">Startup probes</span>` : "";
+      const isDropBtn = c.key === "timeout_stream_drop" && (cnt > 0 || dropsTotal > 0);
+      const firstCell = isDropBtn
+        ? `<span style="display:inline-flex;align-items:center;gap:0.35rem;"><span class="v9-swatch-dot" style="background:${COLORS[i]};margin-inline-end:0"></span><button type="button" class="v9-err-row-btn" data-v9-open-drops="1" aria-haspopup="dialog" aria-controls="v9DropsDrawer"><span>${esc(lbl)}</span></button></span>`
+        : `<span class="v9-swatch-dot" style="background:${COLORS[i]}"></span><span class="v9-cell-main">${esc(lbl)}</span>${startupTag}`;
+      return `<tr>`
+        + `<td>${firstCell}</td>`
+        + `<td class="num v9-mono-num">${fmtN(cnt)} <span class="v9-cell-sub">(${num(r.pct_of_calls).toFixed(2)}%)</span></td>`
+        + `<td class="v9-col-secondary">${esc(cnt > 0 ? sourcesText(r.sources) : "\u2014")}</td>`
+        + `<td class="v9-col-secondary">${esc(cnt > 0 && top ? formatTopModelLabel(top) : "\u2014")}</td>`
+        + `<td class="num v9-mono-num">${esc(cnt > 0 ? lastSeenText(r.last_seen_ts) : "\u2014")}</td></tr>`;
     }).join("");
   }
 
-  function renderForensicsBar(sd, cancTotal) {
-    const dropsTotal = num(sd && sd.total);
-    const topHop = topHopInfo(sd);
-    const hopHint = topHop
-      ? `<span class="v9-adj-pill">${esc(topHop.label)}: ${fmtN(topHop.count)}</span>`
-      : `<span class="v9-cell-sub">(0 in window)</span>`;
-    const cancChip = cancTotal > 0
-      ? `<span class="v9-err-canceled-chip" title="User Stop, Send Immediately, or interrupted local tools — excluded from genuine disconnect rates">Canceled / Interrupted: <strong class="v9-mono-num">${fmtN(cancTotal)}</strong> <span class="v9-cell-sub">(excluded from error rate)</span></span>`
-      : "";
-    return `<div class="v9-err-drops-bar">
-      <button type="button" class="v9-ghost-btn v9-ghost-btn-sm v9-err-chip" data-v9-open-drops="1">Stream Drops: <strong class="v9-mono-num">${fmtN(dropsTotal)}</strong> ${hopHint}</button>
-      ${cancChip}
-    </div>`;
+  function renderSummaryStrip(activeRunCount, streamDropCount, topHop, startupProbeCount, canceledCount) {
+    const dropSub = streamDropCount > 0 && topHop ? `<span class="v9-err-kpi-sub">${esc(humanizeSnakeCase(topHop.label))}</span>` : "";
+    return `<div id="v9ErrorSummary" class="v9-err-summary-strip v9-err-stat-strip">`
+      + `<div class="v9-err-kpi v9-err-stat-cell" data-err-kpi="active"><span class="v9-err-kpi-label">Active-Run Errors</span><strong class="v9-err-kpi-val v9-mono-num">${fmtN(activeRunCount)}</strong></div>`
+      + `<button type="button" class="v9-err-kpi v9-err-kpi-btn v9-err-stat-cell" data-err-kpi="drops" data-v9-open-drops="1" aria-haspopup="dialog" aria-controls="v9DropsDrawer"><span class="v9-err-kpi-label">Stream Drops</span><strong class="v9-err-kpi-val v9-mono-num">${fmtN(streamDropCount)}</strong>${dropSub}</button>`
+      + `<div class="v9-err-kpi v9-err-stat-cell" data-err-kpi="probes"><span class="v9-err-kpi-label">Startup Auth Probes (Excluded)</span><strong class="v9-err-kpi-val v9-mono-num">${fmtN(startupProbeCount)}</strong></div>`
+      + `<div class="v9-err-kpi v9-err-stat-cell" data-err-kpi="canceled"><span class="v9-err-kpi-label">Canceled</span><strong class="v9-err-kpi-val v9-mono-num">${fmtN(canceledCount)}</strong></div>`
+      + `</div>`;
   }
 
   function bindDrawerTriggers(host) {
@@ -154,11 +203,17 @@
     });
   }
 
+  function hideErrorInsightEl() {
+    const insightEl = typeof document !== "undefined" ? document.getElementById("v9ErrorInsight") : null;
+    if (insightEl) { insightEl.innerHTML = ""; insightEl.classList?.add("hidden"); }
+  }
+
   function render(bundle) {
     const host = typeof document !== "undefined" ? document.getElementById("v9ErrorsCard") : null;
+    hideErrorInsightEl();
     if (!host) return;
     const es = bundle && bundle.error_summary;
-    if (!es || bundle.project_scope) {
+    if (!es) {
       currentBundle = null;
       host.classList.add("hidden");
       host.innerHTML = "";
@@ -170,22 +225,27 @@
     const sd = es.stream_drops && typeof es.stream_drops === "object" ? es.stream_drops : {};
     const canc = es.canceled_interrupted && typeof es.canceled_interrupted === "object" ? es.canceled_interrupted : {};
     const dropsTotal = num(sd.total), cancTotal = num(canc.total);
+    const activeInfo = es.active_run_errors && typeof es.active_run_errors === "object" ? es.active_run_errors : {};
+    const probeInfo = es.startup_probes && typeof es.startup_probes === "object" ? es.startup_probes : {};
+    const activeCnt = num(activeInfo.count ?? es.total_genuine_errors ?? es.total_errors ?? 0);
+    const probeCnt = num(probeInfo.count ?? 0);
+    const summaryHtml = renderSummaryStrip(activeCnt, dropsTotal, topHopInfo(sd), probeCnt, cancTotal);
     const showAction = total > 0 || dropsTotal > 0 || cancTotal > 0 || Boolean(es.demo);
     const btnLabel = dropsTotal > 0 ? "Disconnect Details" : `View Disconnects (${fmtN(dropsTotal)})`;
     const actionHtml = showAction
       ? `<button type="button" id="v9OpenDropsDrawerBtn" class="v9-nav-btn v9-err-drawer-btn" aria-haspopup="dialog" aria-controls="v9DropsDrawer">${btnLabel}</button>`
       : "";
     const head = `<div class="v9-card-head"><div><h2 id="v9ErrorsTitle" class="v9-card-title">Model &amp; Connection Errors</h2>`
-      + ` <span class="v9-card-sub">${fmtN(total)} errors across ${fmtN(calls)} calls · ${esc(succ)}% success</span></div>`
+      + ` <span class="v9-card-sub">${fmtN(total)} errors across ${fmtN(calls)} calls \u00b7 ${esc(succ)}% success</span></div>`
       + `<div class="v9-err-head-right">${actionHtml}</div></div>`;
     if (total === 0 && dropsTotal === 0) {
-      const bar = cancTotal > 0 ? renderForensicsBar(sd, cancTotal) : "";
-      host.innerHTML = `${head}${bar}<div class="v9-err-calm" role="status">0 model or connection errors across ${fmtN(calls)} calls in this window</div>`;
+      host.innerHTML = `${head}${summaryHtml}<div class="v9-err-calm" role="status">0 model or connection errors across ${fmtN(calls)} calls in this window</div>`;
       bindDrawerTriggers(host);
       return;
     }
-    host.innerHTML = `${head}${renderForensicsBar(sd, cancTotal)}${total > 0 ? renderStrip(es.daily_stacked) : ""}
-      <div class="va-table-wrap v9-table-scroll" tabindex="0" role="region" aria-label="Errors by category">
+    const chartHtml = total > 0 ? `<div id="v9ErrorChart">${renderStrip(es.daily_stacked)}</div>` : "";
+    host.innerHTML = `${head}${summaryHtml}${chartHtml}
+      <div id="v9ErrorList" class="va-table-wrap v9-table-scroll" tabindex="0" role="region" aria-label="Errors by category">
         <table class="v9-table booktabs">
           <thead><tr><th scope="col">Category</th><th scope="col" class="num">Count (% of calls)</th><th scope="col" class="v9-col-secondary">Source</th><th scope="col" class="v9-col-secondary">Top affected model</th><th scope="col" class="num">Last seen</th></tr></thead>
           <tbody>${renderRows(es.by_category, dropsTotal)}</tbody>
@@ -194,5 +254,5 @@
     bindDrawerTriggers(host);
   }
 
-  V9.ErrorsCard = { render, sourceLabel, lastSeenText };
+  V9.ErrorsCard = { render, sourceLabel, lastSeenText, humanizeSnakeCase };
 })();

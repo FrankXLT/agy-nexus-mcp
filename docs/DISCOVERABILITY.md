@@ -1,6 +1,6 @@
-# AGY-Nexus MCP Discoverability & Release Metadata (`v4.9.2`)
+# AGY-Nexus MCP Discoverability & Release Metadata (`v5.2.0`)
 
-This reference holds the ready-to-apply metadata for the **`v4.9.2`** release across GitHub Repository Settings, the Official MCP Registry (`server.json`), Python packaging (`pyproject.toml`), and the static project site.
+This reference holds the ready-to-apply metadata for the **`v5.2.0`** release across GitHub Repository Settings, the Official MCP Registry (`server.json`), Python packaging (`pyproject.toml`), and the static project site.
 
 ---
 
@@ -51,15 +51,15 @@ mcp model-context-protocol mcp-server gemini antigravity-ide claude-code ai-codi
 | Static Interactive Demo | `./demo/` | Relative portfolio switcher route (`https://projects.oaworkbench.org/agy-nexus-mcp/demo/`) |
 | Documentation Hub | `./docs/` | Relative portfolio switcher route (`https://projects.oaworkbench.org/agy-nexus-mcp/docs/`) |
 
-### Manifest Alignment Checklist (`v4.9.2`)
+### Manifest Alignment Checklist (`v5.2.0`)
 
-| File | Field | Target `v4.9.2` Value | Verified State |
+| File | Field | Target `v5.2.0` Value | Verified State |
 | :--- | :--- | :--- | :--- |
-| `pyproject.toml` | `project.description` | `Two-doorway MCP server to steer your IDE from Gemini, track quota % left, and route helper models.` | Aligned (`version = "4.9.2"`) |
-| `pyproject.toml` | `[project.urls].Homepage` | `https://projects.oaworkbench.org/agy-nexus-mcp/` | Aligned for `v4.9.2` |
-| `pyproject.toml` | `[project.urls].Documentation` | `https://projects.oaworkbench.org/agy-nexus-mcp/docs/` | Aligned for `v4.9.2` |
-| `server.json` | `websiteUrl` | `https://projects.oaworkbench.org/agy-nexus-mcp/` | Aligned for `v4.9.2` |
-| `server.json` | `version` & OCI tag | `4.9.2` / `ghcr.io/frankxlt/agy-nexus-mcp:4.9.2` | Aligned (`<= 100` char description) |
+| `pyproject.toml` | `project.description` | `Two-doorway MCP server to steer your IDE from Gemini, track quota % left, and route helper models.` | Aligned (`version = "5.2.0"`) |
+| `pyproject.toml` | `[project.urls].Homepage` | `https://projects.oaworkbench.org/agy-nexus-mcp/` | Aligned for `v5.2.0` |
+| `pyproject.toml` | `[project.urls].Documentation` | `https://projects.oaworkbench.org/agy-nexus-mcp/docs/` | Aligned for `v5.2.0` |
+| `server.json` | `websiteUrl` | `https://projects.oaworkbench.org/agy-nexus-mcp/` | Aligned for `v5.2.0` |
+| `server.json` | `version` & OCI tag | `5.2.0` / `ghcr.io/frankxlt/agy-nexus-mcp:5.2.0` | Aligned (`<= 100` char description) |
 
 ---
 
@@ -67,5 +67,5 @@ mcp model-context-protocol mcp-server gemini antigravity-ide claude-code ai-codi
 
 - **Expected Path**: `docs/assets/social-preview.png`
 - **Required Dimensions**: `1280x640` (`2:1` aspect ratio, PNG under `1 MB`)
-- **Current Status**: **Ready** — `docs/assets/social-preview.png` (`1280x640`) and the refreshed `docs/assets/` captures (`dashboard-desktop.png`, `dashboard-mobile.png`, `workspace-desktop.png`, `workspace-mobile.png`) are stripped of all PNG metadata chunks and synced into `build/gh-pages/assets/`.
+- **Current Status**: **Ready** — `docs/assets/social-preview.png` (`1280x640`) and the refreshed `v5.2.0` `docs/assets/` captures (`dashboard-desktop.png`, `dashboard-mobile.png`, `workspace-desktop.png`, `workspace-mobile.png`, `billing-desktop.png`, `billing-client-desktop.png`, and `billing-mobile.png`) are stripped of all PNG metadata chunks and synced into `build/gh-pages/assets/`.
 - **Release Action**: After release approval and `main` merge, upload `docs/assets/social-preview.png` under GitHub **Settings -> General -> Social preview** alongside applying the 14 topics and repository homepage URL.

@@ -56,40 +56,18 @@ const V9 = ctx.AgyV9;
 
 
 def test_v500_single_row_live_quota_header_and_interactions(tmp_path: Path) -> None:
-    """Verify single-row header DOM, legend in header right, removed toolbar/metric pill, and 5h/7d soloing."""
+    """Verify single-row header DOM, legend in header right, removed toolbar/footer bars, and pool filter interactions."""
     body = """
 const card = mkEl("v9LiveQuotaCard", "article");
-const footerRows = {};
 const syncSubs = () => {
   const html = card.innerHTML;
-  ["v9LiveQuotaHeadLeft", "v9LiveQuotaHeadRight", "v9LiveQuotaStatus", "v9PacerHead5h", "v9PacerHead7d", "v9PacerStatus5h", "v9PacerStatus7d", "v9PacerHost5h", "v9PacerHost7d"].forEach((id) => {
+  ["v9LiveQuotaHeadLeft", "v9LiveQuotaHeadRight", "v9LiveQuotaStatus", "v9PacerHead5h", "v9PacerHead7d", "v9PacerHost5h", "v9PacerHost7d"].forEach((id) => {
     const m = new RegExp(`id="${id}"[^>]*>([\\\\s\\\\S]*?)</div>`).exec(html);
     if (m) mkEl(id).innerHTML = m[1];
   });
   if (elems.v9PacerHost5h && elems.v9PacerHost7d) {
     card.contains = (el) => Boolean(el && (el.id === "v9PacerHost5h" || el.id === "v9PacerHost7d"));
   }
-};
-card.querySelectorAll = (sel) => {
-  if (sel !== "[data-v9-pool-filter]") return [];
-  const out = [];
-  [["5h", "v9PacerStatus5h"], ["7d", "v9PacerStatus7d"]].forEach(([wk, sid]) => {
-    const html = elems[sid]?.innerHTML || "";
-    const re = /class="([^"]*)"[^>]*data-v9-pool-filter="(google|partner|api)"/g;
-    let m;
-    while ((m = re.exec(html)) !== null) {
-      const pk = m[2], row = mkEl(`row_${wk}_${pk}`, "div");
-      row.attrs["data-v9-pool-filter"] = pk;
-      row.closest = (s) => (s === "[data-pacer-win]" ? { getAttribute: () => wk } : null);
-      footerRows[`${wk}:${pk}`] = row;
-      out.push(row);
-    }
-  });
-  return out;
-};
-card.querySelector = (sel) => {
-  const m = /\\[data-pacer-win="(5h|7d)"\\]\\s*\\[data-v9-pool-filter="(google|partner|api)"\\]/.exec(sel || "");
-  return m ? footerRows[`${m[1]}:${m[2]}`] || null : null;
 };
 
 V9.LiveQuota.render(null);
@@ -141,22 +119,17 @@ V9.LiveQuota.render(bundle);
 const patchedRightHtml = mkEl("v9LiveQuotaHeadRight").innerHTML;
 const patchedHead5h = mkEl("v9PacerHead5h").innerHTML;
 
-// Pool soloing via Enter / click on 5h & 7d panels
-const g5Row = footerRows["5h:google"];
-g5Row.focus();
-g5Row.dispatchEvent({ type: "keydown", key: "Enter", preventDefault() {} });
+// Pool filtering via setPoolFilter solo toggle & restoration
+V9.LiveQuota.setPoolFilter("google", true);
 const soloFilter = V9.LiveQuota.getPoolFilter();
-const focusAfterSolo = ctx.document.activeElement?.getAttribute?.("data-v9-pool-filter");
-const footer5AfterSolo = elems.v9PacerStatus5h.innerHTML;
-const footer7AfterSolo = elems.v9PacerStatus7d.innerHTML;
-
-footerRows["7d:google"].dispatchEvent({ type: "click" });
+const host5SoloHtml = elems.v9PacerHost5h.innerHTML;
+V9.LiveQuota.setPoolFilter("google", true);
 const restoredFilter = V9.LiveQuota.getPoolFilter();
 
 console.log(JSON.stringify({
   warmupHtml, initialHtml, patchedRightHtml, patchedHead5h,
   headRightInitial: elems.v9LiveQuotaHeadRight.innerHTML,
-  soloFilter, focusAfterSolo, footer5AfterSolo, footer7AfterSolo, restoredFilter,
+  soloFilter, host5SoloHtml, restoredFilter,
 }));
 """
     out = _run_node(
@@ -169,10 +142,11 @@ console.log(JSON.stringify({
     assert 'id="v9LiveQuotaHead"' in html
     assert 'id="v9LiveQuotaHeadLeft"' in html and 'id="v9LiveQuotaHeadRight"' in html
 
-    # Single-row header: no toolbar or duplicate metric pill or duplicate Use in IDE header pill
+    # Single-row header: no toolbar, metric pill, Use in IDE header pill, or removed footer track bars
     for forbidden in (
         "v9PacerToolbar", "v9-pacer-toolbar", "v9PacerMetricPill", "v9-pacer-metric-pill",
         "v9RunAdvisorWrap", "v9RunAdvisorBtn", "v9RunAdvisorPopover", "Use in IDE",
+        "v9PacerStatus5h", "v9PacerStatus7d", "v9-pacer-track", "v9-pacer-bars", "v9-pacer-exp-chip",
     ):
         assert forbidden not in html, f"{forbidden!r} must not appear in Live Quota card"
 
@@ -183,22 +157,15 @@ console.log(JSON.stringify({
         assert tok in out["patchedRightHtml"]
     assert re.search(r'id="v9LiveQuotaHeadRight"[\s\S]*?v9-pacer-legend[\s\S]*?</div>\s*</div>\s*<div class="v9-pacer-grid">', html)
 
-    # Metric switch updates panel projection chips without reintroducing metric pill
-    assert "$" in out["patchedHead5h"]
-    assert "5-Hour Pacer" in html and "7-Day Pacer" in html
-    assert "$4.88 of $5" in html
-
-    # Pool filter interactions preserved across 5h & 7d panels
-    assert out["soloFilter"] == "google" and out["focusAfterSolo"] == "google"
-    assert 'data-v9-pool-filter="google" aria-pressed="true"' in out["footer5AfterSolo"]
-    assert 'is-muted" role="button" tabindex="0" data-v9-pool-filter="partner" aria-pressed="false"' in out["footer7AfterSolo"]
-    assert out["restoredFilter"] == "all"
+    # Pure Pacer panel heads & SVG hosts preserved; pool filter toggle updates filter state cleanly
+    assert "5-Hour Pacer" in out["patchedHead5h"] and "5-Hour Pacer" in html and "7-Day Pacer" in html
+    assert "v9-pacer-svg" in out["host5SoloHtml"]
+    assert out["soloFilter"] == "google" and out["restoredFilter"] == "all"
 
 
 def test_v500_live_quota_respects_fmt_clock_and_fmt_usd(tmp_path: Path) -> None:
-    """Verify V9.fmtClock and V9.fmtUsd are respected for Live Quota reset clock tooltips and API budget USD."""
+    """Verify V9.fmtClock and V9.fmtUsd are respected for Live Quota reset clocks and scoped API budget USD."""
     body = """
-const card = mkEl("v9LiveQuotaCard", "article");
 const future5h = new Date(Date.now() + 2 * 3600e3 + 30e3).toISOString();
 const clockCalls = [], usdCalls = [];
 V9.fmtClock = (x) => { clockCalls.push(x); return "CLK@14:45"; };
@@ -220,32 +187,31 @@ const bundle = {
   },
 };
 
-V9.LiveQuota.render(bundle);
-const customHtml = card.innerHTML;
+const customClock = V9.LiveQuota.formatPacerResetClock({ resetTime: future5h, state: "ACTIVE" });
+const customScopedHtml = V9.LiveQuota.renderScopedPacerHtml(bundle);
 
 delete V9.fmtClock;
 V9.fmtUsd = (v) => `$${Number(v || 0).toFixed(2)}`;
 V9.state.usdStyle = "cents";
-V9.LiveQuota.render(bundle);
-const centsHtml = card.innerHTML;
+const fallbackClock = V9.LiveQuota.formatPacerResetClock({ resetTime: future5h, state: "ACTIVE" });
+const centsScopedHtml = V9.LiveQuota.renderScopedPacerHtml(bundle);
 
 V9.state.usdStyle = "auto";
-V9.LiveQuota.render(bundle);
-const autoHtml = card.innerHTML;
+const autoScopedHtml = V9.LiveQuota.renderScopedPacerHtml(bundle);
 
-console.log(JSON.stringify({ clockCalls, usdCalls, customHtml, centsHtml, autoHtml }));
+console.log(JSON.stringify({ clockCalls, usdCalls, customClock, fallbackClock, customScopedHtml, centsScopedHtml, autoScopedHtml }));
 """
     out = _run_node(
         tmp_path, "v500_lq_fmt.cjs",
         ["v9_state.js", "v9_quota_cards.js", "v9_pacer_math.js", "v9_burndown.js", "v9_live_quota.js"],
         body,
     )
-    assert len(out["clockCalls"]) >= 2
+    assert len(out["clockCalls"]) >= 2 and out["customClock"] == "CLK@14:45"
     assert len(out["usdCalls"]) >= 2
-    assert "CLK@14:45" in out["customHtml"]
-    assert "USD:4.88 of USD:5.00" in out["customHtml"]
-    assert "$4.88 of $5.00" in out["centsHtml"]
-    assert "$4.88 of $5" in out["autoHtml"]
+    assert out["fallbackClock"] != ""
+    assert "USD:4.88 of USD:5.00" in out["customScopedHtml"]
+    assert "$4.88 of $5.00" in out["centsScopedHtml"]
+    assert "$4.88 of $5" in out["autoScopedHtml"]
 
 
 def test_v500_live_quota_css_budgets_and_syntax() -> None:
@@ -269,8 +235,9 @@ def test_v500_live_quota_css_budgets_and_syntax() -> None:
 
     for required in (
         ".v9-lq-head", ".v9-lq-head-left", ".v9-lq-head-right", ".v9-pacer-legend",
-        ".v9-line-key", "@container (min-width: 520px)", "@container (max-width: 519px)",
-        "@media (min-width: 720px)", "@media (max-width: 719px)", "@media (max-width: 559px)",
+        ".v9-line-key", "min-block-size: 154px", "block-size: 162px",
+        "@container (min-width: 520px)", "@container (max-width: 519px)",
+        "@media (min-width: 640px)", "@media (max-width: 639px)", "@media (max-width: 559px)",
         "prefers-reduced-motion: reduce", "forced-colors: active",
     ):
         assert required in css_txt

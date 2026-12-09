@@ -172,12 +172,15 @@ for (let i = 1; i < labelCols.length; i++) {
   assert.ok(labelCols[i] - labelCols[i - 1] >= 2, `Labels too close at ${labelCols[i - 1]} and ${labelCols[i]}`);
 }
 
-// 2. Quartiles prevent spike washout across Steps, Tokens, and $ Cost
-for (const metric of ["steps", "tokens", "cost"]) {
+// 2. Quartiles prevent spike washout across Steps and Tokens (zero '$' in heatmap)
+const g52 = HM.resolveGridGeometry(52, hostEl);
+assert.ok(g52.cellPx >= 16);
+for (const metric of ["steps", "tokens"]) {
   ctx.window.AgyV9.state.metric = metric;
   HM.renderHeatmap({ heatmap_series: series });
   assert.ok(hostEl.innerHTML.includes(`v9-heat-months" style="inline-size:`));
-  assert.ok(hostEl.innerHTML.includes(`v9-heat-grid" style="grid-template-columns:repeat(52,16px)"`));
+  assert.ok(hostEl.innerHTML.includes(`v9-heat-grid" style="grid-template-columns:repeat(52,${g52.cellPx}px)"`));
+  assert.ok(!hostEl.innerHTML.includes("$"), `Heatmap HTML must not contain '$' for ${metric}`);
   const lvl3or4 = (hostEl.innerHTML.match(/data-level="(?:3|4)"/g) || []).length;
   assert.ok(lvl3or4 >= 12, `Metric ${metric} collapsed under spike day: only ${lvl3or4} level 3/4 cells`);
 }
@@ -188,14 +191,18 @@ ctx.window.AgyV9.state.metric = "cost";
 HM.renderHeatmap({ heatmap_series: sparseWinSeries });
 assert.ok(hostEl.innerHTML.includes('class="v9-heat-cell is-out"'), "Out-of-window cells must get is-out");
 assert.ok(hostEl.innerHTML.includes("(outside window)"), "Out-of-window tooltip must note outside window");
+assert.ok(!hostEl.innerHTML.includes("$"), "Sparse heatmap HTML must not contain '$'");
 // 2026-10-15 ($112) is below P75 of strip if spike is $335, should still get >= level 2 (not 0 or flattened)
 assert.strictEqual(HM.computeMetricLevel({ cost_usd: 112 }, "cost", HM.computeQuartiles([80, 88, 96, 104, 112, 120, 128, 335])), 3);
 
-// 4. Mobile 26w default
+// 4. Mobile >=52w right-scrolled strip without '$'
 ctx.window.innerWidth = 390;
 ctx.window.AgyV9.state.heatPinned = false;
 HM.renderHeatmap({ heatmap_series: series });
-assert.ok(hostEl.innerHTML.includes("grid-template-columns:repeat(26,10px)"));
+const mobileGridMatch = hostEl.innerHTML.match(/grid-template-columns:repeat\\((\\d+),11px\\)/);
+assert.ok(mobileGridMatch && Number(mobileGridMatch[1]) >= 52, `Expected >=52w mobile heatmap, got: ${mobileGridMatch && mobileGridMatch[0]}`);
+assert.ok(!hostEl.innerHTML.includes("$"), "Mobile heatmap HTML must not contain '$'");
+assert.ok(!summaryEl.textContent.includes("$"), "Heatmap summary must not contain '$'");
 console.log("V9_HEATMAP_OK");
 """,
         encoding="utf-8",
@@ -215,10 +222,10 @@ def test_v402_heatmap_css_and_workflows_contracts() -> None:
     assert "opacity: 0.28;" not in css_txt
     assert ".v9-heat-cell.is-out, .v9-heat-inspect-swatch.is-out { background: var(--v9-heat-out-0); }" in css_txt
     assert '.v9-heat-cell.is-out[data-level="4"], .v9-heat-inspect-swatch.is-out[data-level="4"] { background: var(--v9-heat-out-4); }' in css_txt
-    assert re.search(r"@media \(max-width:\s*639px\)[\s\S]*--v9-heat-cell:\s*10px;\s*--v9-heat-gap:\s*3px;", css_txt)
+    assert re.search(r"@media \(max-width:\s*639px\)[\s\S]*--v9-heat-cell:\s*11px;\s*--v9-heat-gap:\s*3px;", css_txt)
 
     wf_txt = (REPO_ROOT / "docs" / "WORKFLOWS.md").read_text(encoding="utf-8")
     assert "Workflow 6:" in wf_txt and "v4.0.8" in wf_txt
     assert "Consistent Quartile Buckets Across Metrics" in wf_txt
     assert "Clear Out-of-Window Desaturation" in wf_txt
-    assert "Full-Width Trailing 52-Week Strip & 1st-of-Month Headers" in wf_txt
+    assert "Full `Jan 1–Dec 31` (`>= 52w`) Right-Scrolled Strip & 1st-of-Month Headers" in wf_txt

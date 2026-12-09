@@ -1,7 +1,7 @@
 """tests/test_v460_checkpoint2.py — AGY-Nexus v4.6.0 Checkpoint 2 Verification Suite."""
 from __future__ import annotations
 
-import asyncio, gzip, json, re, subprocess, sys
+import asyncio, gzip, html, json, re, subprocess, sys
 from pathlib import Path
 from typing import Any
 
@@ -106,13 +106,19 @@ def test_v460_manifest_fa_sprite_relay_tab_and_clean_text_gates() -> None:
     for sym_id in ("fa-chart-line", "fa-folder-open", "fa-inbox", "fa-bell", "fa-circle-info", "fa-key", "fa-gear"):
         assert f'id="{sym_id}"' in sprite_m.group(0)
 
-    tab_strip_m = re.search(r'<div[^>]*class="[^"]*v9-tab-strip[^"]*"[^>]*>([\s\S]*?)</div>', v9_html)
-    assert tab_strip_m and len(re.findall(r'<button[^>]*role="tab"[^>]*>', tab_strip_m.group(1))) == 2
-    analytics_tab_m = re.search(r'<button[^>]*id="v9TabAnalytics"[^>]*>([\s\S]*?)</button>', v9_html)
-    workspace_tab_m = re.search(r'<button[^>]*id="v9TabWorkspace"[^>]*>([\s\S]*?)</button>', v9_html)
-    assert analytics_tab_m and ">Analytics<" in analytics_tab_m.group(1)
-    assert workspace_tab_m and ">Workspaces<" in workspace_tab_m.group(1)
-    assert "v9TabRelay" not in v9_html
+    row2_m = re.search(r'<nav[^>]*id="v9Row2Bar"[^>]*>([\s\S]*?)</nav>', v9_html)
+    assert row2_m and len(re.findall(r'<button[^>]*role="tab"[^>]*>', row2_m.group(1))) == 5
+    for tab_id, tab_label in (
+        ("v9TabAnalytics", "Analytics"),
+        ("v9TabBilling", "Billing Metrics"),
+        ("v9TabHandoffs", "Handoffs"),
+        ("v9TabRelays", "Relays"),
+        ("v9TabDocs", "Docs & Captures"),
+    ):
+        tab_m = re.search(rf'<button[^>]*id="{tab_id}"[^>]*>([\s\S]*?)</button>', row2_m.group(1))
+        assert tab_m and f">{tab_label}<" in html.unescape(tab_m.group(1))
+    assert row2_m.group(1).index('id="v9TabAnalytics"') < row2_m.group(1).index('id="v9TabBilling"')
+    assert not re.search(r"\bv9TabRelay\b", v9_html) and "v9TabWorkspace" not in v9_html and "v9TabPools" not in v9_html
 
     emoji_re = re.compile(r"[\U0001F300-\U0001FAFF]")
     pictograph_re = re.compile(r"[🔒✦⬇◀▶✓✕\U0001F300-\U0001FAFF]")
@@ -137,7 +143,7 @@ def test_v460_four_palettes_charts_seam_and_state_vm(tmp_path: Path) -> None:
         assert f'[data-theme="dark"][data-palette="{pal}"]' in pal_css
     assert pal_css.count("--v9-bar-seam:") >= 8
     charts_js = (V9_DIR / "v9_charts.js").read_text(encoding="utf-8")
-    assert "--v9-bar-seam" in charts_js and "borderWidth: 0" in charts_js
+    assert 'borderColor: "transparent"' in charts_js and "borderWidth: 0" in charts_js
 
     script = f"""
 const fs = require("fs"), vm = require("vm");
@@ -333,9 +339,12 @@ const opt5 = V9.Burndown.buildPacerChartOption("5h", pacer, bundle, {{ metric: "
 const opt7All = V9.Burndown.buildPacerChartOption("7d", pacer, bundle, {{ metric: "cost", poolFilter: "all" }});
 const optSolo = V9.Burndown.buildPacerChartOption("7d", pacer, bundle, {{ metric: "cost", poolFilter: "google" }});
 V9.LiveQuota.render(bundle);
+const initialHtml = liveCard.innerHTML;
 V9.LiveQuota.setPoolFilter("google", true);
+const filterSolo = V9.LiveQuota.getPoolFilter();
 const soloHtml = liveCard.innerHTML;
 V9.LiveQuota.setPoolFilter("google", true);
+const filterReset = V9.LiveQuota.getPoolFilter();
 const unmutedHtml = liveCard.innerHTML;
 console.log(JSON.stringify({{
   histUrls, bootSkippedForProject, projHtml, bootHtml, bundleHtml,
@@ -345,25 +354,26 @@ console.log(JSON.stringify({{
   g5State: projSteps.pools.google.state, p5State: projSteps.pools.partner.state, p7Early: projTokens.pools.partner.earlyRefill,
   opt7AllSeries: opt7All.series.length, optSoloSeries: optSolo.series.length,
   soloGoogleOnly: optSolo.series.every((s) => String(s.id || "").startsWith("google_")),
-  soloHtml, unmutedHtml,
+  initialHtml, filterSolo, filterReset, soloHtml, unmutedHtml,
 }}));
 """
     out = _run_node_script(tmp_path, "v460_tiles_pacers.cjs", script)
     assert any("?project=proj-alpha" in u for u in out["histUrls"])
     assert out["bootSkippedForProject"] is True and "Project Throughput" in out["projHtml"]
     assert out["bootCards"] == 4 and out["bundleCards"] == 4
-    for lbl in ("Steps and Tools", "Tokens and Cache", "API Retail Equivalent", "Use in IDE"):
+    for lbl in ("Steps and Tools", "Tokens and Cache", "Live Pool Headroom", "Active IDE Model"):
         assert lbl in out["bootHtml"] and lbl in out["bundleHtml"]
     assert "Pool Split" not in out["bootHtml"] and "Pool Split" not in out["bundleHtml"]
     assert "steps" in out["stepsFmt"] and "tok" in out["tokensFmt"] and out["costFmt"].startswith(("$", "~$"))
     assert out["g5State"] == "COLD_START" and out["p5State"] == "STANDBY" and out["p7Early"] is True
     assert out["opt7AllSeries"] > out["optSoloSeries"] and out["soloGoogleOnly"] is True
-    assert "520 tools" in out["bootHtml"] and "75% cached" in out["bootHtml"] and 'data-tile="use_in_ide"' in out["bootHtml"] and "Launch Card" in out["bootHtml"]
-    assert 'data-v9-pool-filter="google" aria-pressed="true"' in out["soloHtml"]
-    assert 'is-muted" role="button" tabindex="0" data-v9-pool-filter="partner" aria-pressed="false"' in out["soloHtml"]
-    assert "is-muted" not in out["unmutedHtml"]
-    assert 'data-v9-pool-filter="all"' not in out["unmutedHtml"]
-    assert 'data-v9-pool-filter="google" aria-pressed="false"' in out["unmutedHtml"]
+    assert "520 tools" in out["bootHtml"] and "75% cached" in out["bootHtml"] and 'data-tile="use_in_ide"' in out["bootHtml"]
+    assert "v9UseInIdeBtn" not in out["bootHtml"] and "Launch Card" not in out["bootHtml"] and "All pools clear" in out["bootHtml"]
+    assert out["filterSolo"] == "google" and out["filterReset"] == "all"
+    for pacer_html in (out["initialHtml"], out["soloHtml"], out["unmutedHtml"]):
+        assert "v9-pacer-legend" in pacer_html
+        for retired in ("data-v9-pool-filter", "v9-pacer-bars", "v9-pacer-bar-row", "v9-pacer-exp-chip", "v9PacerStatus"):
+            assert retired not in pacer_html
 
 
 def test_v460_sentinel_regression_fixes(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:

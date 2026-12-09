@@ -330,8 +330,9 @@ def test_dashboard_hierarchy_tree_includes_zero_session_staged_handoffs() -> Non
             assert staged["ok"] is True
             tree = build_project_session_tree(limit=20)
             proj_names = {p["project_name"]: p for p in tree["projects"]}
-            assert "brand-new-widget-repo" in proj_names
-            new_proj = proj_names["brand-new-widget-repo"]
+            assert "Brand New Widget Repo" in proj_names
+            new_proj = proj_names["Brand New Widget Repo"]
+            assert new_proj["project_id"] == "ws:brand-new-widget-repo"
             assert new_proj["staged_count"] == 1
             assert new_proj["staged_handoffs"][0]["handoff_id"] == "brand-new-widget-repo-01"
             assert "[HANDOFF brand-new-widget-repo-01]" in tree["ascii_tree"]
@@ -358,8 +359,8 @@ def test_dashboard_hierarchy_tree_includes_zero_session_staged_handoffs() -> Non
             ph = series_bundle["project_hierarchy"]
             all_h_projs = list(ph["top_projects"]) + list(ph["idle_projects"])
             by_name = {p["project_name"]: p for p in all_h_projs}
-            assert "brand-new-widget-repo" in by_name
-            assert by_name["brand-new-widget-repo"]["staged_count"] == 1
+            assert "Brand New Widget Repo" in by_name
+            assert by_name["Brand New Widget Repo"]["staged_count"] == 1
 
 
 if __name__ == "__main__":

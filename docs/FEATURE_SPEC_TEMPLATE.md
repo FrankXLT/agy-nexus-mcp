@@ -40,7 +40,7 @@
 - **Git Bounds:** Target branch `<branch>`, commit scope `<checkpoint>`, zero unrelated unstaged churn, `0` leaked secrets/LAN IPs/user paths.
 - **Gotchas / Invariants:**
   - Deadbolt (`is_unlocked()`), `/praxis/` LAN-only `403` guard, `0600` `fcntl.flock` writes, `< 20 KB` wire budget (`within_wire_budget`), `anyio.to_thread.run_sync` for sync I/O.
-  - Maintain two-tab **`Analytics` & `Workspaces`** parity, zero `!important`, zero emojis in `web/` JS/CSS, synced `PWA_ASSETS` (`src/agy_nexus/web_routes.py`) & `SHELL_ASSETS` (`web/sw.js`), and `verify_visual_contract.py --matrix` pure-CDP behavioral checks (`scrollY === 0` reset, full-column table fill, line-breakable inline `<code>`, valid chapter links).
+  - Maintain symmetric 5-tab Unified Scope Cockpit parity (Analytics, Billing Metrics, Handoffs, Relays, Docs & Captures across Home & Selected Project), zero `!important`, zero emojis in `web/` JS/CSS, synced `PWA_ASSETS` (`src/agy_nexus/web_routes.py`) & `SHELL_ASSETS` (`web/sw.js`), and `verify_visual_contract.py --matrix` pure-CDP behavioral checks (`scrollY === 0` reset, full-column table fill, line-breakable inline `<code>`, valid chapter links).
 
 ## 7. Non-Goals / Out-of-Scope
 - `<Explicitly list adjacent refactors, UI redesigns, or global ~/.gemini/config/* edits excluded from this checkpoint>`

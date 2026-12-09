@@ -133,8 +133,13 @@ def test_v500_billing_ui_budgets_css_and_mobile_columns() -> None:
         _s, _f, syms = polyglot_outline.outline_code(".js", txt.splitlines())
         assert not any(int(sym.get("lines") or 0) > 100 for sym in syms), f"Function >100L in {label}: {syms}"
 
-    assert ".v9-billing-kpis { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr));" in an_css
-    assert "@media (min-width: 720px) and (max-width: 1099px) { .v9-stage .v9-billing-kpis { grid-template-columns: repeat(4, minmax(0, 1fr)); } }" in an_css
+    bill_css = (V9_DIR / "v9_billing_client.css").read_text(encoding="utf-8")
+    assert ".v9-billing-kpis" not in an_css
+    assert ".v9-billing-status-bar" not in an_css
+    assert ".v9-plan-compare-details" in an_css
+    assert re.search(r"#v9BillingKpiGrid\s*\{[^}]*grid-template-columns:\s*repeat\(4,\s*minmax\(0,\s*1fr\)\)", bill_css)
+    assert re.search(r"@media\s*\(max-width:\s*1099px\)[\s\S]*#v9BillingKpiGrid\s*\{\s*grid-template-columns:\s*repeat\(2,\s*minmax\(0,\s*1fr\)\)", bill_css)
+    assert re.search(r"@media\s*\(max-width:\s*639px\)[\s\S]*#v9BillingKpiGrid\s*\{\s*grid-template-columns:\s*minmax\(0,\s*1fr\)", bill_css)
     assert "table.v9-table.v9-billing-table { table-layout: fixed; inline-size: 100%; }" in an_css
     assert ".v9-billing-table td:first-child { min-inline-size: 0; white-space: normal; }" in an_css
     assert "9.25rem" not in an_css
@@ -205,10 +210,13 @@ def test_v500_billing_4tile_usd_strip_and_5col_additive_table(tmp_path: Path) ->
 const billTitle = mkEl("v9BillingTitle", "h2");
 billTitle.textContent = "Tier Billing";
 const billBody = mkEl("v9BillingBody"), billSub = mkEl("v9BillingSub"), billFoot = mkEl("v9BillingFoot");
+const kpiGrid = mkEl("v9BillingKpiGrid"), clientHost = mkEl("v9ClientBillingHost");
 const clockCalls = [];
 V9.fmtClock = (raw) => {{ clockCalls.push(String(raw)); return String(raw).slice(11, 16); }};
+V9.BillingClient.render({json.dumps(bundle)});
 V9.Billing.renderBillingCard({json.dumps(bundle)});
 V9.Billing.renderBillingCard({json.dumps(bundle)});
+const kpiHtml = kpiGrid.innerHTML, clientHtml = clientHost.innerHTML;
 const titleHtml = billTitle.innerHTML, html = billBody.innerHTML, sub = billSub.innerHTML, foot = billFoot.textContent;
 V9.Billing.renderBillingCard({json.dumps(bundle_qtd)});
 const htmlQtd = billBody.innerHTML;
@@ -216,57 +224,76 @@ V9.Billing.renderBillingCard({json.dumps(bundle_unavail)});
 const htmlUnavail = billBody.innerHTML, subUnavail = billSub.innerHTML, footUnavail = billFoot.textContent;
 const zeroEstAuto = V9.Billing.renderTierRow({{ id: "pro", label: "Pro", plan_monthly_usd: 19.99, credits_per_month_usd: 0, api_overage_per_month_usd: 0, grand_total_per_month_usd: 19.99 }}, false, {{ usdStyle: "auto" }}, -1);
 const zeroEstCents = V9.Billing.renderTierRow({{ id: "pro", label: "Pro", plan_monthly_usd: 19.99, credits_per_month_usd: 0, api_overage_per_month_usd: 0, grand_total_per_month_usd: 19.99 }}, false, {{ usdStyle: "cents" }}, -1);
-console.log(JSON.stringify({{ titleHtml, html, sub, foot, clockCalls, htmlQtd, htmlUnavail, subUnavail, footUnavail, zeroEstAuto, zeroEstCents }}));
+console.log(JSON.stringify({{ kpiHtml, clientHtml, titleHtml, html, sub, foot, clockCalls, htmlQtd, htmlUnavail, subUnavail, footUnavail, zeroEstAuto, zeroEstCents }}));
 """
-    out = _run_node_v9(tmp_path, "v500_billing_4x5.cjs", ["v9_state.js", "v9_billing_math.js", "v9_billing.js"], body)
+    out = _run_node_v9(
+        tmp_path,
+        "v500_billing_4x5.cjs",
+        ["v9_state.js", "v9_billing_math.js", "v9_billing.js", "v9_billing_pool_chart.js", "v9_billing_client.js"],
+        body,
+    )
+    kpi_html = out["kpiHtml"]
     html = out["html"]
 
-    # Exactly 4 KPI tiles, Tile 4 is Net Savings vs API, single header USD badge (0 tile USD badges)
-    tiles = re.findall(r'<div class="v9-billing-kpi" data-billing-tile="([^"]+)">([\s\S]*?)</div>\s*(?=<div class="v9-billing-kpi"|</div>)', html)
-    assert [k for k, _ in tiles] == ["current_usage", "est_api_only", "actual_spend", "net_savings"]
-    for label in ("Current Usage", "Est API-Only Cost", "Your Actual Spend", "Net Savings vs API"):
-        assert label in html
+    # Top #v9BillingKpiGrid renders 4 KPI tiles matching v5.2.1 UI_LOCK + API Governance
+    kpi_tiles = re.findall(r'data-billing-kpi="([^"]+)"', kpi_html)
+    assert kpi_tiles == ["retail", "actual", "savings", "api_gov"]
+    for label in ("MTD Market Value", "MTD Actual Spend", "MTD Net Savings", "MTD Metered API"):
+        assert label in kpi_html
+    assert 'data-mult-ok="true"' in kpi_html
+    assert "40% saved" in kpi_html and "+$124.51" in kpi_html
+    assert "$312.25" in kpi_html and "$187.74" in kpi_html
+    assert "Plan $149.99 + Credits $25.50 + API $12.25" in kpi_html
+    assert kpi_html.count("v9-billing-usd-badge") == 0
+    assert not any(sym in kpi_html for sym in ("€", "£", "¥", "₹", "EUR", "GBP", "JPY"))
+
+    # #v9BillingBody omits retired .v9-billing-status-bar / .v9-billing-mult-pill & drift (drift moved to Price Book button)
+    assert "v9-billing-kpi" not in html and "v9-billing-kpis" not in html
+    assert "v9-billing-status-bar" not in html and ".v9-billing-status-bar" not in html and "v9-billing-mult-pill" not in html
     for dropped in ("Local Calibrator", "Standard Rate Value", "Token Billing Split", "Tokens / Std $", "Clean Seam Avg", "Est. API Retail"):
-        assert dropped not in html
+        assert dropped not in html and dropped not in kpi_html
     assert out["titleHtml"].count("v9-billing-usd-badge") == 1
     assert ">USD<" in out["titleHtml"]
     assert html.count("v9-billing-usd-badge") == 0
     assert not any(sym in html for sym in ("€", "£", "¥", "₹", "EUR", "GBP", "JPY"))
+    assert out["sub"] == "" and out["subUnavail"] == "" and out["footUnavail"] == ""
 
-    # Net Savings vs API percentage badge >= 0% and signed USD delta ($312.25 - $187.74 = +$124.51)
-    assert 'data-mult-ok="true"' in html
-    assert "+40%" in html and "+$124.51" in html
-    assert "$187.74" in html and "$300" in html
+    # Always-open 4-tier Subscription Break-Even renders all 4 tiers in data-v9-table="billing_tiers" (no compare details)
+    assert "v9-plan-compare-details" not in html
+    assert "Compare other plans" not in html
+    assert 'data-v9-table="billing_tiers"' in html
+    assert 'data-v9-table="billing_tiers_compare"' not in html
 
-    # V9.fmtClock timestamp on Drift badge
-    assert "2026-12-05T01:45:00Z" in out["clockCalls"]
-    assert "0 drift (01:45)" in out["sub"]
-    assert "1 drift (02:15)" in out["subUnavail"]
-    assert "02:15 check: " in out["footUnavail"]
-
-    # 5-column additive tier table headers with Grand Total per Month
+    # 5-column additive tier table headers aligned to v5.2.1 UI_LOCK
     ths_html = re.findall(r"<th[^>]*>([\s\S]*?)</th>", html)
-    assert [re.sub(r"<[^>]+>", "", h).strip() for h in ths_html[:4]] == ["Tier &amp; Quota Load", "Plan", "+ Credits", "+ API"]
-    assert "Grand Total per Month" in ths_html[4] and "Total per Mo" in ths_html[4]
+    assert len(ths_html) == 5
+    assert [re.sub(r"<[^>]+>", "", h).strip().replace("&amp;", "&").lower() for h in ths_html] == [
+        "plan tier & quota load",
+        "base monthly plan",
+        "+ top-up credits needed",
+        "+ overflow api needed",
+        "est monthly cost for your workload",
+    ]
     assert html.count("<col class=") == 5
 
-    # Active tier row: data-current="true", Current pill, NO ~ prefix
-    rows = re.findall(r"<tr\b([^>]*)>([\s\S]*?)</tr>", html)
-    body_rows = [r for r in rows if "<td" in r[1]]
-    assert len(body_rows) == 4
-    cur_rows = [r for r in body_rows if 'data-current="true"' in r[0]]
-    est_rows = [r for r in body_rows if 'data-current="false"' in r[0]]
-    assert len(cur_rows) == 1 and len(est_rows) == 3
+    # Tier table: 1 active row with data-current="true" (Current pill, 5 columns, NO ~ prefix) + 3 estimated rows
+    all_rows = [r for r in re.findall(r"<tr\b([^>]*)>([\s\S]*?)</tr>", html) if "<td" in r[1]]
+    assert len(all_rows) == 4
+    cur_rows = [r for r in all_rows if 'data-current="true"' in r[0]]
+    assert len(cur_rows) == 1
 
     cur_attrs, cur_cells = cur_rows[0]
     assert 'data-tier-id="google_ai_ultra_20x"' in cur_attrs
     assert '<span class="v9-tier-cur-pill">Current</span>' in cur_cells
     assert "~" not in cur_cells
     assert "50% load" in cur_cells
+    assert len(re.findall(r"<td[^>]*>([\s\S]*?)</td>", cur_cells)) == 5
     for exact_val in ("$149.99", "$25.50", "$12.25", "$187.74"):
         assert exact_val in cur_cells
 
-    # Non-active tiers: quota_load_pct + exact Plan + ~ prefix on non-zero Credits, API, Grand Total
+    # Estimated rows: 3 data-current="false" rows with quota_load_pct + exact Plan + ~ prefix on non-zero Credits, API, Grand Total
+    est_rows = [r for r in all_rows if 'data-current="false"' in r[0]]
+    assert len(est_rows) == 3
     est_joined = "\n".join(c for _, c in est_rows)
     for load_lbl in ("200% load", "1000% load", "5000% load"):
         assert load_lbl in est_joined
@@ -281,9 +308,9 @@ console.log(JSON.stringify({{ titleHtml, html, sub, foot, clockCalls, htmlQtd, h
     assert "~$0.00" not in out["zeroEstCents"] and ">$0.00<" in out["zeroEstCents"]
 
     # QTD (months_factor=3.0) table renders monthly-normalized columns ($199.99, ~$110, ~$209.99), not 3-mo totals
-    qtd_table = out["htmlQtd"].split("<table", 1)[1]
-    assert "$599.97" not in qtd_table and "$330" not in qtd_table
-    assert "$199.99" in qtd_table and "~$110" in qtd_table and "~$209.99" in qtd_table
+    assert "v9-plan-compare-details" not in out["htmlQtd"]
+    assert "$599.97" not in out["htmlQtd"] and "$330" not in out["htmlQtd"]
+    assert "$199.99" in out["htmlQtd"] and "~$110" in out["htmlQtd"] and "~$209.99" in out["htmlQtd"]
 
     # Unavailable spillover renders Quota N/A and — on non-active tiers without ~
     unavail_rows = [r for r in re.findall(r"<tr\b([^>]*)>([\s\S]*?)</tr>", out["htmlUnavail"]) if "<td" in r[1]]
@@ -296,7 +323,7 @@ console.log(JSON.stringify({{ titleHtml, html, sub, foot, clockCalls, htmlQtd, h
 
 
 def test_v500_billing_live_settings_overrides_usd_style_and_standalone_fallback(tmp_path: Path) -> None:
-    """Verify V9.getBillingOverrides live reactivity, explicit $0 plan, usdStyle modes, Inactive toggle, and standalone fallback."""
+    """Verify V9.getBillingOverrides live reactivity, explicit $0 plan, usdStyle modes, always-open 4-tier table, and standalone fallback."""
     bc = model_pricing.build_billing_comparison(
         150_000_000,
         150_000_000,
@@ -305,7 +332,6 @@ def test_v500_billing_live_settings_overrides_usd_style_and_standalone_fallback(
         active_profile="ultra-20x",
         api_metered_usd=10.0,
     )
-    bc["tiers"].append({"id": "legacy_tier", "label": "Legacy Plan", "monthly_usd": 9.99, "is_inactive": True})
     bundle = {
         "period": {"timeframe": "month", "horizon_mode": "to_date", "total_days": 30, "active_days": 10},
         "kpis": {"active_days": 10, "window_cost_usd": 150.0},
@@ -325,11 +351,13 @@ V9.state.bundle = bundle;
 // 1. Initial render from backend ($199.99 plan + $0 cr + $10 api = $209.99; <1.0x vs $160 API-only)
 V9.Billing.renderBillingCard(bundle);
 const initialHtml = billBody.innerHTML;
+const initialBreakEven = V9.BillingMath.computeBillingModel(bundle).isBreakEvenOrBetter;
 
 // 2. Live Settings override via event without backend reload -> $120 plan + $25 cr + $10 api = $155 (>=1.0x!)
 activeOvr = {{ creditsPurchasedUsd: 25, effectivePlanCostUsd: 120 }};
 ctx.dispatchEvent(new ctx.CustomEvent("v9-billing-overrides-changed"));
 const overriddenHtml = billBody.innerHTML;
+const overriddenBreakEven = V9.BillingMath.computeBillingModel(bundle).isBreakEvenOrBetter;
 
 // 3. Explicit 0.0 promo plan override + usdStyle='cents' & 'compact'
 activeOvr = {{ creditsPurchasedUsd: 15, effectivePlanCostUsd: 0, usdStyle: "cents" }};
@@ -341,23 +369,22 @@ const centsZero = V9.BillingMath.fmtBillingUsd(150, {{ usdStyle: "cents" }});
 delete V9.fmtUsd;
 const fallbackUsd = V9.BillingMath.fmtBillingUsd(42.5, {{ usdStyle: "auto" }});
 
-// 4. Toggle Inactive Tiers (1)
+// 4. Always-open 4-tier table: no accordion toggle button or hidden inactive rows
 const toggleBtn = billBody.querySelector(".v9-billing-toggle-btn");
-const rowsBefore = billBody.querySelectorAll("tr.v9-billing-inactive-row").map((r) => r.hidden);
-toggleBtn.click();
-const rowsAfter = billBody.querySelectorAll("tr.v9-billing-inactive-row").map((r) => r.hidden);
+const inactiveRows = billBody.querySelectorAll("tr.v9-billing-inactive-row");
 
 console.log(JSON.stringify({{
   fmtCalls, initialHtml, overriddenHtml, zeroPlanCentsHtml,
-  compactZero, centsZero, fallbackUsd, rowsBefore, rowsAfter,
-  toggleTextAfter: toggleBtn.textContent,
+  initialBreakEven, overriddenBreakEven,
+  compactZero, centsZero, fallbackUsd,
+  hasToggleBtn: Boolean(toggleBtn), inactiveRowsCount: inactiveRows.length,
 }}));
 """
     out = _run_node_v9(tmp_path, "v500_overrides.cjs", ["v9_state.js", "v9_billing_math.js", "v9_billing.js"], body)
 
     assert out["fmtCalls"] > 0
-    assert "$209.99" in out["initialHtml"] and 'data-mult-ok="false"' in out["initialHtml"]
-    assert "$155" in out["overriddenHtml"] and "$25.00" in out["overriddenHtml"] and 'data-mult-ok="true"' in out["overriddenHtml"]
+    assert "$209.99" in out["initialHtml"] and out["initialBreakEven"] is False
+    assert "$155" in out["overriddenHtml"] and "$25.00" in out["overriddenHtml"] and out["overriddenBreakEven"] is True
     assert "$209.99" not in out["overriddenHtml"]
 
     # Explicit $0.00 promo plan honored in both Your Actual Spend and CURRENT row
@@ -367,9 +394,10 @@ console.log(JSON.stringify({{
     assert out["centsZero"] == "$150.00"
     assert out["fallbackUsd"] == "$42.50"
 
-    assert out["rowsBefore"] == [True]
-    assert out["rowsAfter"] == [False]
-    assert "Inactive Tiers (1)" in out["toggleTextAfter"]
+    assert out["hasToggleBtn"] is False
+    assert out["inactiveRowsCount"] == 0
+    assert "v9-plan-compare-details" not in out["initialHtml"]
+    assert len(re.findall(r'data-tier-id="', out["initialHtml"])) == 4
 
     # 5. Standalone fallback check: v9_billing.js WITHOUT v9_billing_math.js and WITHOUT V9.fmtUsd
     standalone_body = f"""

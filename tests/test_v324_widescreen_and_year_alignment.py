@@ -165,8 +165,8 @@ def test_web_routes_no_store_headers_and_pwa_assets_parity() -> None:
     html_txt = (REPO_ROOT / "web" / "index.html").read_text(encoding="utf-8")
     manifest = json.loads((REPO_ROOT / "web" / "v9" / "dist" / "bundle_manifest.json").read_text(encoding="utf-8"))
     bundles = manifest["bundles"]
-    assert f'/web/{bundles["v9_studio_css"]["rel_path"]}?v=5.1.0' in html_txt
-    assert f'/web/{bundles["v9_studio_js"]["rel_path"]}?v=5.1.0' in html_txt
+    assert f'/web/{bundles["v9_studio_css"]["rel_path"]}?v=5.2.1' in html_txt
+    assert f'/web/{bundles["v9_studio_js"]["rel_path"]}?v=5.2.1' in html_txt
     assert "web/v9/v9_heatmap.js" in bundles["v9_studio_js"]["sources"]
     assert "web/v9/v9_workspace.js" in bundles["v9_studio_js"]["sources"]
 
@@ -190,11 +190,11 @@ const ctx = {{
 }};
 vm.runInNewContext(swCode + "; globalThis.__sw = {{ CACHE_NAME, SHELL_ASSETS, SHELL_NAMES, isCacheableShellAsset }};", ctx);
 const sw = ctx.__sw;
-assert.ok(sw.CACHE_NAME.includes("5.1.0"));
+assert.ok(sw.CACHE_NAME.includes("5.2.1"));
 assert.ok(!sw.SHELL_ASSETS.includes("/web"));
 assert.ok(!sw.SHELL_ASSETS.includes("/web/index.html"));
-assert.ok(sw.SHELL_ASSETS.includes("{studio_js}?v=5.1.0"));
-assert.ok(sw.SHELL_ASSETS.includes("{studio_css}?v=5.1.0"));
+assert.ok(sw.SHELL_ASSETS.includes("{studio_js}?v=5.2.1"));
+assert.ok(sw.SHELL_ASSETS.includes("{studio_css}?v=5.2.1"));
 const bareReq = {{ headers: new Map() }};
 assert.strictEqual(sw.isCacheableShellAsset(new URL("https://nexus.example.com/web"), bareReq), false);
 assert.strictEqual(sw.isCacheableShellAsset(new URL("https://nexus.example.com/web/index.html"), bareReq), false);
@@ -319,7 +319,7 @@ console.log("HEATMAP_OK");
 
 
 def test_workspace_resizer_clamp_drag_keyboard_and_reset(tmp_path: Path) -> None:
-    """v9_hierarchy rail pin/drawer toggles and v9_workspace responsive modes must persist and enforce mobile/desktop contracts."""
+    """V9.CockpitNav r2/n4 viewport sync and v9_workspace split-pane modes must enforce desktop/mobile contracts."""
     out = _run_node(
         tmp_path,
         """
@@ -327,6 +327,7 @@ const assert = require("assert");
 const fs = require("fs");
 const vm = require("vm");
 const store = new Map();
+const docAttrs = {};
 const mkEl = (id) => {
   const classes = new Set(), attrs = {};
   return {
@@ -341,10 +342,22 @@ const mkEl = (id) => {
     appendChild(c) { if (c) c.parentElement = this; }, contains() { return false; }, focus() {},
   };
 };
-const els = new Map(["v9AppShell", "v9NavRail", "v9WsBackdrop", "v9MenuBtn", "v9RailPinBtn", "v9WsSplit", "v9DocPane", "v9GalPane", "v9OpenCapturesBtn"].map((id) => [id, mkEl(id)]));
+const ids = [
+  "v9AppShell", "v9Row2Bar", "v9CockpitTabs", "v9MobileBottomNav", "v9ProjectsDialog",
+  "v9ProjectPickerBtn", "v9ProjectPickerDot", "v9ProjectPickerText", "v9ClearProjectBtn",
+  "v9PoolJumpBtn", "v9Row2PoolJumpBtn", "v9PeriodControlGroup", "v9MetricGroup", "v9Row2ContextPill", "v9OpenUploadBtn",
+  "v9WsSplit", "v9DocPane", "v9GalPane", "v9OpenCapturesBtn",
+];
+const els = new Map(ids.map((id) => [id, mkEl(id)]));
 const ctx = {
-  window: { location: { hostname: "localhost", pathname: "/web", search: "", hash: "" }, history: { replaceState: () => {} }, innerWidth: 1440, AgyV9: {} },
-  document: { documentElement: { setAttribute: () => {} }, getElementById: (id) => els.get(id) || null, querySelectorAll: () => [], querySelector: () => null, addEventListener: () => {} },
+  window: { location: { hostname: "localhost", pathname: "/web", search: "", hash: "" }, history: { replaceState: () => {} }, innerWidth: 1440, addEventListener() {}, AgyV9: {} },
+  document: {
+    documentElement: { setAttribute: (k, v) => { docAttrs[k] = String(v); } },
+    getElementById: (id) => els.get(id) || null,
+    querySelectorAll: () => [],
+    querySelector: () => null,
+    addEventListener: () => {},
+  },
   localStorage: { getItem: (k) => (store.has(k) ? store.get(k) : null), setItem: (k, v) => store.set(k, String(v)), removeItem: (k) => store.delete(k) },
   sessionStorage: { getItem: () => null, setItem: () => {} },
   URLSearchParams, Map, Set,
@@ -352,27 +365,47 @@ const ctx = {
 ctx.window.window = ctx.window;
 vm.runInNewContext(fs.readFileSync("web/v9/v9_state.js", "utf-8"), ctx);
 ctx.window.AgyV9.state.passphrase = "ok";
-vm.runInNewContext(fs.readFileSync("web/v9/v9_hierarchy.js", "utf-8"), ctx);
+vm.runInNewContext(fs.readFileSync("web/v9/v9_cockpit_nav.js", "utf-8"), ctx);
 vm.runInNewContext(fs.readFileSync("web/v9/v9_workspace.js", "utf-8"), ctx);
 
-const H = ctx.window.AgyV9.Hierarchy;
+const CN = ctx.window.AgyV9.CockpitNav;
 const WS = ctx.window.AgyV9.Workspace;
-H.toggleRailPin();
-assert.strictEqual(store.get("nexus_v9_rail_pinned"), "1");
-assert.strictEqual(H.isDesktopPinned(), true);
-assert.strictEqual(els.get("v9AppShell").classList.contains("is-rail-pinned"), true);
-assert.strictEqual(els.get("v9RailPinBtn").getAttribute("aria-pressed"), "true");
 
-H.applyRailVisibility(false);
-assert.strictEqual(store.get("nexus_v9_rail_pinned"), "0");
-assert.strictEqual(H.isDesktopPinned(), false);
+CN.syncChrome();
+WS.syncResponsiveMode();
+assert.strictEqual(docAttrs["data-effective-nav"], "r2");
+assert.strictEqual(els.get("v9ProjectPickerBtn").getAttribute("data-scoped"), "false");
+assert.strictEqual(els.get("v9ProjectPickerText").textContent, "All Projects (0)");
+assert.strictEqual(els.get("v9ClearProjectBtn").classList.contains("hidden"), true);
+assert.strictEqual(els.get("v9WsSplit").getAttribute("data-ws-mode"), "split");
+assert.strictEqual(els.get("v9DocPane").classList.contains("hidden"), false);
+assert.strictEqual(els.get("v9GalPane").classList.contains("hidden"), false);
+assert.strictEqual(els.get("v9OpenCapturesBtn").classList.contains("hidden"), true);
 
 ctx.window.innerWidth = 390;
+CN.syncChrome();
 WS.syncResponsiveMode();
+assert.strictEqual(docAttrs["data-effective-nav"], "n4");
 assert.strictEqual(els.get("v9WsSplit").getAttribute("data-ws-mode"), "docs");
+assert.strictEqual(els.get("v9DocPane").classList.contains("hidden"), false);
+assert.strictEqual(els.get("v9GalPane").classList.contains("hidden"), true);
+assert.strictEqual(els.get("v9OpenCapturesBtn").classList.contains("hidden"), false);
+
 ctx.window.innerWidth = 1440;
+CN.syncChrome();
 WS.syncResponsiveMode();
+assert.strictEqual(docAttrs["data-effective-nav"], "r2");
 assert.strictEqual(els.get("v9WsSplit").getAttribute("data-ws-mode"), "split");
+assert.strictEqual(els.get("v9GalPane").classList.contains("hidden"), false);
+
+CN.selectProjectScope("demo-proj");
+assert.strictEqual(els.get("v9ProjectPickerBtn").getAttribute("data-scoped"), "true");
+assert.strictEqual(els.get("v9ProjectPickerText").textContent, "demo-proj");
+assert.strictEqual(els.get("v9ClearProjectBtn").classList.contains("hidden"), false);
+CN.selectProjectScope("");
+assert.strictEqual(els.get("v9ProjectPickerBtn").getAttribute("data-scoped"), "false");
+assert.strictEqual(els.get("v9ProjectPickerText").textContent, "All Projects (0)");
+assert.strictEqual(els.get("v9ClearProjectBtn").classList.contains("hidden"), true);
 console.log("RESIZER_OK");
 """,
     )
@@ -461,6 +494,7 @@ console.log("CHARTS_OK");
     shell_css = (REPO_ROOT / "web" / "v9" / "v9_shell.css").read_text(encoding="utf-8")
     anal_css = (REPO_ROOT / "web" / "v9" / "v9_analytics.css").read_text(encoding="utf-8")
     ws_css = (REPO_ROOT / "web" / "v9" / "v9_workspace.css").read_text(encoding="utf-8")
+    cockpit_css = (REPO_ROOT / "web" / "v9" / "v9_cockpit.css").read_text(encoding="utf-8")
     index_html = (REPO_ROOT / "web" / "index.html").read_text(encoding="utf-8")
     hier_js = (REPO_ROOT / "web" / "v9" / "v9_hierarchy.js").read_text(encoding="utf-8")
     bzip_py = (REPO_ROOT / "src" / "agy_nexus" / "bucket_zip.py").read_text(encoding="utf-8")
@@ -471,7 +505,16 @@ console.log("CHARTS_OK");
     assert ".v9-btn-primary:disabled" in shell_css
     assert ".v9-ws-wrap" in ws_css and "inline-size: 100%" in ws_css
     assert "scrollbar-gutter: stable;" in ws_css
-    assert 'id="v9NavRail"' in index_html and 'id="v9WsSplit"' in index_html
+    assert "#v9Row2Bar.v9-row2-bar" in cockpit_css
+    assert "#v9MobileBottomNav.v9-bottom-nav" in cockpit_css
+    assert "dialog#v9ProjectsDialog" in cockpit_css
+    assert 'html[data-effective-nav="n4"] #v9CockpitTabs' in cockpit_css
+    assert (
+        'id="v9Row2Bar"' in index_html
+        and 'id="v9MobileBottomNav"' in index_html
+        and 'id="v9ProjectsDialog"' in index_html
+        and 'id="v9WsSplit"' in index_html
+    )
     assert 'id="v9PassInput"' in index_html
     assert "tree-session-children" not in hier_js
     assert "no-store, no-cache, private" in bzip_py

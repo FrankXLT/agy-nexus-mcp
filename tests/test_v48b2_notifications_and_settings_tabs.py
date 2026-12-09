@@ -135,13 +135,14 @@ def test_v48b2_settings_four_tabs_dom_and_css() -> None:
         assert panel["attrs"].get("role") == "tabpanel" and panel["attrs"].get("aria-labelledby") == tab["attrs"]["id"]
         assert tab["attrs"].get("aria-selected") == ("true" if idx == 0 else "false") and tab["attrs"].get("tabindex") == ("0" if idx == 0 else "-1")
         assert ("hidden" in panel["attrs"]) is (idx != 0)
-    s_idx = html_text.index('<dialog id="v9SettingsDialog"')
+    s_idx = html_text.index('<dialog id="v9ProfileDrawer"')
     dlg_slice = html_text[s_idx:html_text.index("</dialog>", s_idx)]
+    assert 'id="v9DrawerPanelSettings"' in dlg_slice and 'id="v9SettingsTablist"' in dlg_slice
     assert "v9-dialog-ftr" not in dlg_slice and "v9SettingsDoneBtn" not in dlg_slice
     assert "(d2)" not in dlg_slice and "(d3)" not in dlg_slice and "v9SettingsBudgetSaved" in by_id
-    assert "v9TabRelay" not in by_id
-    assert next(c["text"] for c in by_id["v9TabAnalytics"]["children"] if "v9-tab-text" in c["attrs"].get("class", "")).strip() == "Analytics"
-    assert next(c["text"] for c in by_id["v9TabWorkspace"]["children"] if "v9-tab-text" in c["attrs"].get("class", "")).strip() == "Workspaces"
+    assert "v9TabRelay" not in by_id and "v9TabWorkspace" not in by_id
+    for tab_id, label in (("v9TabAnalytics", "Analytics"), ("v9TabBilling", "Billing Metrics"), ("v9TabHandoffs", "Handoffs"), ("v9TabRelays", "Relays"), ("v9TabDocs", "Docs & Captures")):
+        assert next(c["text"] for c in by_id[tab_id]["children"] if "v9-tab-text" in c["attrs"].get("class", "")).strip() == label
     for css_name in ("v9_settings.css", "v9_notifications.css"):
         assert "!important" not in (V9_DIR / css_name).read_text(encoding="utf-8")
 
@@ -302,6 +303,8 @@ def test_v48b2_relay_bus_and_event_hooks(tmp_path: Path, monkeypatch: pytest.Mon
     bg, cfg_dir, pid_a, pid_b = env["bg"], env["cfg"], env["pid_a"], env["pid_b"]
     slug_b = CANONICAL_OAW_PROJECTS[pid_b]["slug"]
 
+    assert relay_bus.TRIGGER_KEYS == ("lease_approval", "build_status", "relay_mention", "quota_alert", "stream_drop_spike")
+    assert len(relay_bus.TRIGGER_KEYS) == 5
     for idx, trig in enumerate(relay_bus.TRIGGER_KEYS):
         assert relay_bus.publish_event(trig, f"Title {trig}", "body", dedupe_key=f"d_{idx}", bg_dir=bg, dispatch_async=False, now=1000.0 + idx)["skipped"] is False
     assert stat.S_IMODE((bg / "relay_notices.json").stat().st_mode) == 0o600
@@ -314,6 +317,19 @@ def test_v48b2_relay_bus_and_event_hooks(tmp_path: Path, monkeypatch: pytest.Mon
     assert relay_bus.publish_event("relay_mention", "Cool1", dedupe_key="cool", cooldown_s=30, bg_dir=bg, dispatch_async=False, now=2000.0)["skipped"] is False
     assert relay_bus.publish_event("relay_mention", "Cool2", dedupe_key="cool", cooldown_s=30, bg_dir=bg, dispatch_async=False, now=2010.0)["reason"] == "cooldown"
     assert relay_bus.publish_event("relay_mention", "Cool3", dedupe_key="cool", cooldown_s=30, bg_dir=bg, dispatch_async=False, now=2031.0)["skipped"] is False
+
+    with pytest.raises(ValueError):
+        relay_bus.publish_event("telemetry_refresh", "Retired", dedupe_key="tref", bg_dir=bg, dispatch_async=False, now=2500.0)
+    with pytest.raises(ValueError):
+        relay_bus.update_notification_prefs({"telemetry_refresh": True}, bg_dir=bg)
+
+    prefs_path = bg / "notification_prefs.json"
+    prefs_path.write_text(json.dumps({"version": 1, "triggers": {**{k: True for k in relay_bus.TRIGGER_KEYS}, "quota_alert": False, "telemetry_refresh": True}}), encoding="utf-8")
+    norm_prefs = relay_bus.get_notification_prefs(bg_dir=bg)
+    assert tuple(norm_prefs.keys()) == relay_bus.TRIGGER_KEYS and "telemetry_refresh" not in norm_prefs and norm_prefs["quota_alert"] is False
+    relay_bus.update_notification_prefs({"quota_alert": True}, bg_dir=bg)
+    persisted_triggers = json.loads(prefs_path.read_text(encoding="utf-8"))["triggers"]
+    assert tuple(persisted_triggers.keys()) == relay_bus.TRIGGER_KEYS and "telemetry_refresh" not in persisted_triggers
 
     for i in range(105):
         relay_bus.publish_event("lease_approval", f"Ring {i}", dedupe_key=f"ring_{i}", bg_dir=bg, dispatch_async=False, now=3000.0 + i)
@@ -421,7 +437,7 @@ def test_v48b2_notifications_and_lease_http_routes(tmp_path: Path, monkeypatch: 
         body=json.dumps({"triggers": {"build_status": False}, "webhook": {"url": "https://hooks.example.com/n", "enabled": True, "secret": "s1"}}).encode("utf-8"),
     )
     cfg_doc = json.loads(body_post)
-    assert st_post == 200 and cfg_doc["triggers"]["build_status"] is False and cfg_doc["webhook"]["has_secret"] is True
+    assert st_post == 200 and cfg_doc["triggers"] == {**{k: True for k in relay_bus.TRIGGER_KEYS}, "build_status": False} and cfg_doc["webhook"]["has_secret"] is True
 
     ntc = relay_bus.publish_event("quota_alert", "Low Quota", bg_dir=bg, dispatch_async=False)["notice"]
     _, st_sse, hdr_sse, body_sse = _run_web_req("/web/api/notifications/events", headers=auth_hdrs, raw_qs="once=1")

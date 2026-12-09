@@ -13,27 +13,25 @@ import re
 from typing import Any
 
 from agy_nexus.handoff_queue_store import (
-    STATE_DISPLAY_LABELS,
-    VALID_HANDOFF_STATES,
-    _attach_git_bounds_for_claim,
-    _attach_git_bounds_for_completion,
-    _check_workspace_mismatch,
-    _decorate_ticket,
-    _locked_index,
-    _other_workspaces_summary,
-    _prune_old_tickets,
-    _queue_dir,
-    _read_index_unlocked,
-    _strip_ws_uri,
-    _supersede_matching_tickets,
-    _ticket_matches_context,
-    _ticket_matches_workspace,
-    _write_mode_600,
-    canonicalize_handoff_id,
-    normalize_repo_slug,
-    resolve_caller_repo_contexts,
-    slugify_token,
+    STATE_DISPLAY_LABELS, VALID_HANDOFF_STATES, _attach_git_bounds_for_claim, _attach_git_bounds_for_completion,
+    _check_workspace_mismatch, _decorate_ticket, _locked_index, _other_workspaces_summary, _prune_old_tickets,
+    _queue_dir, _read_index_unlocked, _strip_ws_uri, _supersede_matching_tickets, _ticket_matches_context,
+    _ticket_matches_workspace, _write_mode_600, canonicalize_handoff_id, normalize_repo_slug,
+    resolve_caller_repo_contexts, slugify_token,
 )
+
+
+def _clip_words(text: str, max_len: int) -> str:
+    """Normalize whitespace and clip `text` to `max_len` chars on a word boundary with `…`."""
+    clean = " ".join(str(text or "").split())
+    if max_len <= 0 or len(clean) <= max_len:
+        return clean if max_len > 0 else ""
+    if max_len == 1:
+        return "…"
+    head = clean[: max_len - 1]
+    if clean[max_len - 1] != " " and " " in head:
+        head = head.rsplit(" ", 1)[0]
+    return f"{head.rstrip()}…"
 
 
 def _normalize_wf_id_list(workflow_ids: list[str] | tuple[str, ...] | str) -> list[str]:
@@ -61,8 +59,8 @@ def record_handoff_ticket(
     """Atomically mint `<repo-slug>-NN` (or append), auto-supersede matching unclaimed tickets, and write file."""
     ts_iso = datetime.now(timezone.utc).isoformat()
     clean_slug = slugify_token(repo_slug, "general", 36)
-    title_clean = (title or "Gemini Research Handoff").strip()[:120]
-    wave_clean = str(wave_label or "").strip()[:80]
+    title_clean = _clip_words(title or "Gemini Research Handoff", 120) or "Gemini Research Handoff"
+    wave_clean = _clip_words(wave_label or "", 120)
     topic_slug = slugify_token(title_clean, "handoff", 32)
     sup_target = canonicalize_handoff_id(supersede_handoff_id)
     eff_status = initial_status.upper() if initial_status.upper() in VALID_HANDOFF_STATES else "STAGED"
@@ -362,49 +360,48 @@ def claim_handoff_for_ide(
 def reconcile_completed_tickets(bg_dir: Path, db_file: Path | None = None, brain_dir: Path | None = None) -> list[str]:
     """Auto-transition claimed IN_WORK/STAGED tickets to COMPLETED once their session finishes running, rolls over, or is retired."""
     import agy_nexus.config as cfg
-    eff_db = db_file if db_file is not None else cfg.AGY_DB_FILE
-    eff_brain = brain_dir if brain_dir is not None else cfg.AGY_BRAIN_DIR
-    completed_ids: list[str] = []
-    completed_tickets: list[dict[str, Any]] = []
-    ts_iso = datetime.now(timezone.utc).isoformat()
+    from agy_nexus.run_advisor_scope import collect_superseded_ids, is_ticket_retired_or_superseded
+    from agy_nexus.workflow_gate import verify_workflow_doc_updated_for_completion
+    eff_db, eff_brain = (db_file if db_file is not None else cfg.AGY_DB_FILE), (brain_dir if brain_dir is not None else cfg.AGY_BRAIN_DIR)
+    completed_ids, completed_tickets, ts_iso = [], [], datetime.now(timezone.utc).isoformat()
+
+    def _complete_ticket(t: dict[str, Any]) -> None:
+        if verify_workflow_doc_updated_for_completion(t).get("ok"):
+            t.update({"status": "COMPLETED", "completed_at": ts_iso, "updated_at": ts_iso})
+            _attach_git_bounds_for_completion(t)
+            completed_ids.append(str(t.get("handoff_id")))
+            completed_tickets.append(_decorate_ticket(t))
+
     try:
         import sqlite3
         con = sqlite3.connect(f"file:{eff_db}?mode=ro", uri=True, timeout=2.0) if eff_db.is_file() else None
         try:
             with _locked_index(bg_dir) as (_, doc):
                 tickets = doc.get("tickets") or []
+                sup_ids = collect_superseded_ids(tickets)
                 newer_claimed = {
                     str(t.get("claimed_by_conversation_id") or ""): str(t.get("handoff_id") or "")
                     for t in tickets if str(t.get("status") or "").upper() in ("IN_WORK", "STAGED") and t.get("claimed_by_conversation_id")
                 }
-                from agy_nexus.workflow_gate import verify_workflow_doc_updated_for_completion
                 for t in tickets:
-                    st_val = str(t.get("status") or "").upper()
+                    st_val, hid = str(t.get("status") or "").upper(), str(t.get("handoff_id") or "")
                     if st_val not in ("IN_WORK", "STAGED"):
                         continue
+                    if is_ticket_retired_or_superseded(t, brain_dir=eff_brain, superseded_ids=sup_ids):
+                        if str(t.get("superseded_by") or "").strip() or (hid and hid in sup_ids):
+                            t.update({"status": "SUPERSEDED", "updated_at": ts_iso})
+                        else:
+                            _complete_ticket(t)
+                        continue
                     cid = str(t.get("claimed_by_conversation_id") or t.get("target_conversation_id") or "").strip()
-                    if not cid:
-                        continue
-                    if (eff_brain / cid / "RETIRED.json").is_file():
-                        if verify_workflow_doc_updated_for_completion(t).get("ok"):
-                            t.update({"status": "COMPLETED", "completed_at": ts_iso, "updated_at": ts_iso})
-                            _attach_git_bounds_for_completion(t)
-                            completed_ids.append(str(t.get("handoff_id")))
-                            completed_tickets.append(_decorate_ticket(t))
-                        continue
-                    if st_val != "IN_WORK" or not con:
+                    if st_val != "IN_WORK" or not con or not cid:
                         continue
                     row = con.execute("SELECT status, not_fully_idle FROM conversation_summaries WHERE conversation_id = ?", (cid,)).fetchone()
                     if row:
-                        raw_st = str(row[0] or "").upper()
-                        is_running = ("RUNNING" in raw_st) or bool(row[1])
+                        is_running = ("RUNNING" in str(row[0] or "").upper()) or bool(row[1])
                         newer_hid = newer_claimed.get(cid)
-                        has_newer = bool(newer_hid and newer_hid != str(t.get("handoff_id")))
-                        if (not is_running or has_newer) and verify_workflow_doc_updated_for_completion(t).get("ok"):
-                            t.update({"status": "COMPLETED", "completed_at": ts_iso, "updated_at": ts_iso})
-                            _attach_git_bounds_for_completion(t)
-                            completed_ids.append(str(t.get("handoff_id")))
-                            completed_tickets.append(_decorate_ticket(t))
+                        if not is_running or bool(newer_hid and newer_hid != hid):
+                            _complete_ticket(t)
         finally:
             if con:
                 con.close()
@@ -421,7 +418,7 @@ def _compact_ticket_header(t: dict[str, Any]) -> dict[str, Any]:
         "handoff_id": str(t.get("handoff_id") or ""),
         "wave_label": str(t.get("wave_label") or ""),
         "status": str(t.get("status") or "STAGED"),
-        "title": str(t.get("title") or "")[:100],
+        "title": _clip_words(str(t.get("title") or ""), 100),
         "workflow_ids": list(t.get("workflow_ids") or []),
         "relative_age": str(t.get("relative_age") or ""),
         "repo_slug": str(t.get("repo_slug") or ""),

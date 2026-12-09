@@ -5,7 +5,7 @@ scripts/build_github_showcase.py — Build & Privacy-Audit Public Static GitHub 
 Produces a completely self-contained, zero-backend static bundle in `build/gh-pages/`:
   - `.nojekyll` + relative `./` asset URLs + `manifest.webmanifest`
   - Quiet UI Studio (`index.html` with `window.AGY_STATIC_SHOWCASE = true`)
-  - Real-distribution depersonalized `demo_snapshot.js` across 7 windows & bundled Workspace sessions
+  - Real-distribution depersonalized `demo_snapshot.js` across 7 windows & bundled Docs & Captures sessions
   - Metadata-stripped PNG thumbnails (`tEXt`/`iTXt`/`zTXt`/`eXIf`/`tIME` chunks removed)
   - Hard fail-closed 0-leak privacy gate (`scan_showcase_privacy`)
 """
@@ -85,7 +85,7 @@ def _pick_featured_sessions(ws_tree: dict[str, Any]) -> list[tuple[dict[str, Any
 def _render_session_markdown_docs(
     proj: dict[str, Any], sess: dict[str, Any], idx: int, kpi_mtd: dict[str, Any], kpi_90d: dict[str, Any],
 ) -> dict[str, str]:
-    pname = str(proj.get("project_name") or "Workspace Project")
+    pname = str(proj.get("project_name") or "Project Scope")
     title = str(sess.get("title") or f"{pname} Architecture Session")
     ws_path = str(sess.get("workspace_path") or "/home/dev/agentic_workspace/projects/telemetry-pipeline")
     repo_slug, steps = Path(ws_path).name or "telemetry-pipeline", int(sess.get("step_count") or 180)
@@ -97,38 +97,45 @@ def _render_session_markdown_docs(
             f"- **Session Window**: {steps:,} steps · `{sess.get('relative_age', 'recent')}` · Posture `{sess.get('rollover_posture', 'FRESH')}`\n\n"
             "## Execution Checklist\n"
             "- [x] Sync Quiet UI Studio `Analytics` tokens & zero-CDN ECharts adapters\n"
-            "- [x] Reconcile `Use in IDE` capacity-aware billing & 8-model micro-USD ledger (`CACHE_VERSION = 8`)\n"
-            "- [x] Unify `Workspaces` with `Project Notes & Handoffs` and `Optional-Text Image Pins`\n"
-            "- [x] Validate responsive `Analytics` (`390px / 820px / 1440px`) and Unified `Workspaces` captures\n"
+            "- [x] Reconcile `Billing Metrics`, `Per-Project Client Billing` & `Prompt Cache Savings`\n"
+            "- [x] Ship v5.2.1 Unified Scope Cockpit (`Docs & Captures`: `Tasks · Plan · Handoff · Workflows · Captures`)\n"
+            "- [x] Validate responsive `Analytics` (`390px / 820px / 1440px`) and `Docs & Captures` views\n"
         ),
         "implementation_plan.md": (
             f"# Implementation Plan — {pname}\n\n## Architecture Summary\n"
             f"Cohesive modular rollout for `{repo_slug}` grounded in live 90-day fleet throughput "
             f"(`{d90_steps:,}` steps fleet-wide, MTD API equivalent `${mtd_cost:,.2f}`).\n\n"
             "| Module | Budget | Verification |\n| :--- | :---: | :--- |\n"
-            "| `v9_analytics.js` | <= 500L | `Analytics` capacity-aware billing & KPI parity |\n"
-            "| `v9_charts.js` | <= 500L | ECharts active-day whisker & slot scaling |\n"
-            "| `v9_workspace.js` | <= 500L | Unified Workspaces, Project Notes & Handoffs, Image Pins |\n\n"
+            "| `v9_analytics.js` | <= 500L | `Analytics`, `Billing Metrics` & `Prompt Cache Savings` parity |\n"
+            "| `v9_billing_client.js` | <= 500L | `Per-Project Client Billing` & model rate card ledger |\n"
+            "| `v9_workspace.js` | <= 500L | Unified Scope Cockpit (`Tasks · Plan · Handoff · Workflows · Captures`) |\n\n"
             "> [!NOTE]\n> All private repository identifiers, endpoints, and session UUIDs in this preview are SHA-256 aliased.\n"
+        ),
+        "workflows.md": (
+            f"# Workflow Index — {pname}\n\nUnified Scope Cockpit workflow baseline for `{repo_slug}` (`Docs & Captures` -> `Workflows`).\n\n"
+            "- **WF-03 — Overwatch Analytics**: Horizon KPIs, quota burndown, `Billing Metrics`, and `Prompt Cache Savings` across `390px / 820px / 1440px`.\n"
+            "- **WF-04 — Unified Scope Docs & Captures**: Single sub-bar (`Tasks · Plan · Handoff · Workflows · Captures`) with `Per-Project Client Billing`, handoffs, and notes.\n"
+            "- **WF-06 — Quiet UI Live Studio & Showcase**: Zero-CDN ECharts adapters, `?demo=1` snapshot parity, and 0-leak privacy gate.\n"
+            "- **WF-09 — Three-Route Site & Docs**: Relative `./`, `./demo/`, `./docs/` static routes and client search index.\n"
         ),
         "walkthrough.md": (
             f"# Verification Walkthrough — {pname}\n\n## Visual & Telemetry Verification\n"
             f"Rendered and verified clean DOM geometry without horizontal overflow.\n\n![{pname} Studio Capture](./{thumb_name})\n\n"
             "- **Modular Hygiene**: Every Python and frontend module remains `<= 500` lines.\n"
-            "- **Capacity-Aware Billing**: Tracks `Use in IDE` capacity-aware billing across Google 20x vs Partner 1x quotas.\n"
+            "- **Billing & Cache Parity**: Reconciles `Billing Metrics`, `Per-Project Client Billing`, and `Prompt Cache Savings`.\n"
         ),
     }
     if idx == 0:
         docs["scratch/gemini_research_handoff.md"] = (
             f"# Session Handoff — {repo_slug}-40\n\n- **Execution Mode**: `plan` (`stage & preview`)\n"
-            "- **Artifact Scope**: Interactive GitHub Pages bundle & Unified Workspaces docs\n"
+            "- **Artifact Scope**: Unified Scope Cockpit (`Analytics`, `Billing Metrics`, `Docs & Captures` `Tasks · Plan · Handoff · Workflows · Captures`)\n"
             "- **Status**: Passed static hygiene, JS syntax check, and 0-leak privacy gate.\n"
         )
     return docs
 
 
 def build_demo_sessions(dp: Any, ws_tree: dict[str, Any], bundles: dict[str, Any]) -> dict[str, Any]:
-    """Attach 3-4 depersonalized bundled Workspace sessions with rich artifacts and captures."""
+    """Attach 3-4 depersonalized bundled Docs & Captures sessions with rich artifacts and captures."""
     kpi_mtd, kpi_90d = ((bundles.get("current_month") or {}).get("kpis") or {}), ((bundles.get("last_90d") or {}).get("kpis") or {})
     thumb_specs = [("demo_thumb_desktop.png", "desktop_analytics_1440x900.png", "desktop", 1440, 900), ("demo_thumb_workspace.png", "workspace_split_reader.png", "desktop", 1440, 900), ("demo_thumb_foldable.png", "foldable_unfolded_820x1080.png", "foldable", 820, 1080), ("demo_thumb_mobile.png", "mobile_viewport_390x844.png", "mobile", 390, 844)]
     out: dict[str, Any] = {}

@@ -1,4 +1,4 @@
-# `agy-nexus-mcp` Setup & Deployment Guide (`v5.1.0`)
+# `agy-nexus-mcp` Setup & Deployment Guide (`v5.2.1`)
 
 Deploying `agy-nexus-mcp` places a controlled, two-doorway Model Context Protocol runtime in front of your Antigravity IDE workstation. Remote clients—such as Google Gemini on Web and Mobile—connect through an authenticated HTTPS tunnel, while local IDE tooling communicates over a private workstation endpoint or zero-port `--stdio` container. A lightweight host companion (`agy-host-bridge.service`) handles Language Server discovery, continuous `60s` quota polling, and chat wakeups without exposing the host filesystem to the internet.
 
@@ -11,7 +11,7 @@ Each deployment component binds strictly to the network boundary required for it
 | **Remote HTTPS Doorway (`ag-bridge-mcp`)** | `0.0.0.0:8765` | `/{PATH_SECRET}/mcp` (Stateless Streamable HTTP) | `PATH_SECRET` (`48` hex chars) + **100% Lease-Only MCP** (`nxl_` `1:1:1` per-chat leases, `read_only` / `read_handoff`) |
 | **Local IDE Doorway (`agy-praxis-mcp`)** | `0.0.0.0:8765` | `/praxis/{PRAXIS_MCP_TOKEN}/mcp` (+ `/polyglot/` compat) | Rejects proxy headers (`403`), browser `Origin`, and non-private IPs |
 | **Studio PWA (`/web`)** | `0.0.0.0:8765` | `/web`, `/web/api/*`, `/web/media/*`, `/web/gallery/*` | WebAuthn Passkeys (`HttpOnly; SameSite=Strict` cookies, First-Frame Cookie Gate, Passkey-only external DOM), IP-gated `AGY_RECOVERY_PASSWORD` (`403 RECOVERY_IP_NOT_ALLOWED`), 7-day HMAC links |
-| **OCI `--stdio` Mode** | `None` (0 ports) | `ghcr.io/frankxlt/agy-nexus-mcp:5.1.0 --stdio` | Zero `stdout` noise; private tools require a per-chat `nxl_` lease (safe catalog tools work immediately) |
+| **OCI `--stdio` Mode** | `None` (0 ports) | `ghcr.io/frankxlt/agy-nexus-mcp:5.2.1 --stdio` | Zero `stdout` noise; private tools require a per-chat `nxl_` lease (safe catalog tools work immediately) |
 | **Host Companion (`agy-host-bridge`)** | `127.0.0.1:8098` | `POST /agentapi`, `GET /health` | `X-Bridge-Token` + `HOST_BRIDGE_ALLOWED_CIDRS` (`127.0.0.0/8`, `::1/128`, Docker bridge); `/health` advertises `capabilities: ["background_api_run"]` |
 
 ---
@@ -43,7 +43,7 @@ python3 scripts/init_secrets.py --keep-existing-urls
 | `HOST_BRIDGE_TOKEN` | 64 hex chars | Shared secret for `X-Bridge-Token` on `:8098` `/agentapi` calls |
 | `PRAXIS_MCP_TOKEN` | `HMAC-SHA256(PATH_SECRET, "agy-praxis-mcp-v1")[:48]` | Local IDE doorway token (alongside legacy `POLYGLOT_MCP_TOKEN`) |
 | `GEMINI_API_KEY` | *(optional)* | Unified key enabling **Scheduled API Digest** (`Off` / `2h`–`24h Nightly` in **Settings → Budget & System**, `$0` idle skip), **Background API Runs**, `praxis_cloud_review`, `praxis_visual_audit`, and `praxis_cloud_plan` on Google AI Studio budget |
-| `TTL_SECONDS` | `7200` (`MIN_TTL_SECONDS=300`) | Studio Passkey/recovery cookie session lifetime in seconds (leases use configurable `1h/4h/8h/12h` max and `15m/30m/1h/2h` idle revisit defaults) |
+| `TTL_SECONDS` | `7200` (`MIN_TTL_SECONDS=300`) | Studio Passkey/recovery cookie session lifetime in seconds (leases pair **`Standing Read-Only`** with `2h · 4h · 8h` timed duration and `1h · 2h · 4h` idle revisit timers; backend allows `1h–12h` / `15m–4h`) |
 | `AGY_TRUSTED_PROXIES` | *(optional comma-separated CIDRs/IPs)* | Trusted reverse-proxy IPs for `CF-Connecting-IP` / `X-Forwarded-For` client IP resolution, recovery IP gating, and WebAuthn Passkey origin validation |
 | `BIND_HOST` / `BIND_PORT` | `0.0.0.0` / `8765` | Listen address and port for `ag-bridge-mcp` |
 | `HOST_BRIDGE_BIND_HOST` / `HOST_BRIDGE_BIND_PORT` | `127.0.0.1` / `8098` | Host companion bind address (`172.17.0.1` on Linux when `ag-bridge-mcp` uses Docker bridge networking) |
@@ -116,7 +116,7 @@ systemctl --user restart agy-host-bridge.service && docker compose up -d --force
 | **MCP Server User Service** | `systemd/ag-bridge.service` | Native Python `:8765` runtime | Sandboxed (`PrivateTmp=true`, `ProtectHome=read-only`, explicit `ReadWritePaths`) |
 | **Host Companion User Service** | `systemd/agy-host-bridge.service` | Host `:8098` daemon | Runs `host_bridge/agy_host_bridge.py` + `60s` `agy-quota-poller` thread |
 | **Nightly Drift Check Timer** | `systemd/agy-model-drift-check.{service,timer}` | Nightly local schedule (`OnCalendar` in unit) | Runs `scripts/check_model_drift.py --check-only` against `sidecar_data` (rendered dynamically via `V9.fmtClock` in Studio) |
-| **GHCR OCI `--stdio`** | `ghcr.io/frankxlt/agy-nexus-mcp:5.1.0` | Local IDE / CLI subprocess | Zero open ports; diagnostics go strictly to `stderr` |
+| **GHCR OCI `--stdio`** | `ghcr.io/frankxlt/agy-nexus-mcp:5.2.1` | Local IDE / CLI subprocess | Zero open ports; diagnostics go strictly to `stderr` |
 
 ### Option A: Docker Compose / Portainer (Recommended)
 
@@ -151,7 +151,7 @@ systemctl --user enable --now agy-model-drift-check.timer
 Run directly inside VS Code, Copilot CLI, Claude Code, or MCP Inspector over zero-stdout JSON-RPC without opening an HTTP port or configuring `PATH_SECRET`:
 
 ```bash
-docker run -i --rm ghcr.io/frankxlt/agy-nexus-mcp:5.1.0 --stdio
+docker run -i --rm ghcr.io/frankxlt/agy-nexus-mcp:5.2.1 --stdio
 ```
 
 To use private session and workspace tools with per-chat `nxl_` leases in `--stdio` mode, mount your Antigravity state directory (sharing `session_leases.json` and `lease_requests.json`) and workspace roots (or pass `-e AG_BRIDGE_ENV_FILE=/config/secrets.env`):
@@ -160,7 +160,7 @@ To use private session and workspace tools with per-chat `nxl_` leases in `--std
 docker run -i --rm \
   -v "${HOME}/.gemini/antigravity:${HOME}/.gemini/antigravity:rw" \
   -v "${HOME}/agentic_workspace:${HOME}/agentic_workspace:ro" \
-  ghcr.io/frankxlt/agy-nexus-mcp:5.1.0 --stdio
+  ghcr.io/frankxlt/agy-nexus-mcp:5.2.1 --stdio
 ```
 
 #### First-Push GHCR Visibility Recovery (`Package validation failed`)
@@ -168,7 +168,7 @@ docker run -i --rm \
 GitHub creates new `ghcr.io/<owner>/<repo>` container packages as Private on the first tagged push. If the `Publish GHCR OCI & MCP Registry` workflow fails at `./mcp-publisher publish`:
 
 1. Open **GitHub Package Settings -> Change visibility -> Public** once for the container package.
-2. Re-run **Actions -> Publish GHCR OCI & MCP Registry -> Run workflow** using `workflow_dispatch` with `release_tag` set to `v5.1.0`.
+2. Re-run **Actions -> Publish GHCR OCI & MCP Registry -> Run workflow** using `workflow_dispatch` with `release_tag` set to `v5.2.1`.
 
 ---
 
@@ -248,7 +248,7 @@ Add it to `~/.gemini/config/mcp_config.json` (and `~/.gemini/antigravity/mcp_con
 
 ### Open the `/web` Dashboard & Install as an App (PWA)
 
-- **Local Network (HTTP)**: `http://<host>.lan:8765/web` (append `?demo=1` for sample data, or `#workspace` for the 2-Pane Workspace Explorer)
+- **Local Network (HTTP)**: `http://<host>.lan:8765/web` (append `?demo=1` for sample data, or `#billing`, `#handoffs`, `#relays`, `#docs` for direct cockpit tabs)
 - **Secret Path (HTTPS)**: `https://ag-{SUBDOMAIN_HASH}.<your-domain>/{PATH_SECRET}/web`
 - **Dedicated Dashboard Hostname (HTTPS — Recommended for App Install & Deep Links)**:
   Create a second SSL proxy host in Nginx Proxy Manager (for example, `https://agy-mcp.<your-domain>`) forwarding to `http://<host>.lan:8765` with this **Advanced** snippet so `/` and `/web/*` work while `/mcp` and `/praxis/*` remain unreachable there:
@@ -269,7 +269,7 @@ Add it to `~/.gemini/config/mcp_config.json` (and `~/.gemini/antigravity/mcp_con
   - **Point Deep Links at the Dedicated Host**: Set `AG_BRIDGE_OVERWATCH_URL=https://agy-mcp.<your-domain>` (see `.env.example`) so `workspace_url` and session gallery links open the Overwatch app on this host while signed `/web/media/` links remain on the MCP host. If unset, links fall back to the public MCP origin.
 
 > [!NOTE]
-> The `/web` HTML shell is served with `Cache-Control: no-store, no-cache, must-revalidate` and `Vary: Accept-Encoding, Cookie` (First-Frame Cookie Gate, issuing `HttpOnly; SameSite=Strict` cookies and rendering a Passkey-only external DOM unless the client IP matches `AGY_RECOVERY_ALLOWED_IPS`) and bypasses the `agy-nexus-v5.1.0` Service Worker cache so Passkey sessions render without an unlock-modal flash and never leak unlocked state across cookies.
+> The `/web` HTML shell is served with `Cache-Control: no-store, no-cache, must-revalidate` and `Vary: Accept-Encoding, Cookie` (First-Frame Cookie Gate, issuing `HttpOnly; SameSite=Strict` cookies and rendering a Passkey-only external DOM unless the client IP matches `AGY_RECOVERY_ALLOWED_IPS`) and bypasses the `agy-nexus-v5.2.1` Service Worker cache so Passkey sessions render without an unlock-modal flash and never leak unlocked state across cookies.
 
 ### Recommended Safe Default: Staged IDE Kickoff
 
@@ -278,8 +278,8 @@ Keep headless resume disabled (`resume_headless=False`, the default) and let `se
 ### 7-Day Signed `/web/media/` & `/web/gallery/` Links & Screenshot Sharing
 
 - **7-Day Signed Media & Session Gallery Links**: `/web/media/{exp}/{sig}/{scope}/{filename}` (generating `%3A`-encoded `brain%3A` / `repo%3A` scopes while accepting unencoded colons), `/web/gallery/{exp}/{sig}/{conv_id}` (read-only **Signed Session Gallery Page** scoped to one session without Studio login), and `workspace_url` deep links resolve against your verified public `https://` origin, keep `PATH_SECRET` out of URLs, ignore trailing query parameters like `?hl=en-US` and `?theme=`, and reject private `.lan` or container hostnames. Both `ag-{SUBDOMAIN_HASH}.<your-domain>` and `agy-mcp.<your-domain>` serve **Signed Session Gallery Links** seamlessly.
-- **Multi-Select Gallery**: In `/web#workspace`, select captures with checkboxes, `Shift+Click`, or drag-select to share via **Web Share API v2**, copy a **`<canvas>` Contact Sheet**, or download a **`.zip` archive** (`POST /web/api/sessions/{conv_id}/download-zip`).
-- **Workspace Notes, Session Pins & Uploads**: `/web#workspace` manages Cross-Project Notes via `/web/api/workspace-notes`, per-session artifact pins via `/web/api/sessions/{id}/pins`, and authenticated workspace file uploads via `POST /web/api/workspaces/upload`.
+- **Multi-Select Gallery**: In `/web#docs` (**`Docs & Captures`**), select captures with checkboxes, `Shift+Click`, or drag-select to share via **Web Share API v2**, copy a **`<canvas>` Contact Sheet**, or download a **`.zip` archive** (`POST /web/api/sessions/{conv_id}/download-zip`).
+- **Relays, Session Pins & Uploads**: **`Relays`** (`/web#relays`) manages Cross-Project Notes via `/web/api/workspace-notes`, while **`Docs & Captures`** (`/web#docs`) manages per-session artifact pins via `/web/api/sessions/{id}/pins` and authenticated workspace file uploads via `POST /web/api/workspaces/upload`.
 - **In-Chat Visual Inspection**: `inspect_visual_artifacts(session_identifier="...", artifact_filter="...", max_images=2)` sends compact WebP previews (`max_edge=840px`) within the `< 20 KB` wire limit alongside 7-day HTTPS media links, `gallery_url`, and `verified_urls`.
 
 ---
@@ -314,7 +314,7 @@ journalctl --user -u ag-bridge.service -u agy-host-bridge.service -f
 Example output:
 
 ```text
-[*] Starting agy-nexus-mcp v5.1.0 on 0.0.0.0:8765 (stateless_http=True, json_response=True; v5.1.0 Lease-Only MCP: nxl_ per-chat leases + Studio Passkeys / IP-gated AGY_RECOVERY_PASSWORD)
+[*] Starting agy-nexus-mcp v5.2.1 on 0.0.0.0:8765 (stateless_http=True, json_response=True; v5.2.1 Lease-Only MCP: nxl_ per-chat leases + Studio Passkeys / IP-gated AGY_RECOVERY_PASSWORD)
 [agy-nexus] http=POST rpc=tools/list tool=- status=200 bytes=9420 ms=1
 [agy-nexus] http=POST rpc=tools/call tool=unlock_sessions status=200 bytes=11420 ms=34
 [agy-nexus] http=POST rpc=tools/call tool=load_session_into_gemini status=200 bytes=19374 ms=48
@@ -326,7 +326,7 @@ Example output:
 
 ---
 
-## 7. Automated Tests, Price Book Sync & Three-Route Public Project Site (`v5.1.0`)
+## 7. Automated Tests, Price Book Sync & Three-Route Public Project Site (`v5.2.1`)
 
 Run the test suite, built-in self-tests, and sync checks anytime:
 

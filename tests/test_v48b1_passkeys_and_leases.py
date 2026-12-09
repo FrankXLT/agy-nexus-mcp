@@ -513,21 +513,22 @@ ctx.AgyV9.state.showDeprecatedModels = false;
 ctx.AgyV9.state.bundle = synthB; ctx.AgyV9.WorkloadTables.renderModelSection(synthB);
 const collapsedScale = Number(thead.dataset.v9ScaleMax), collapsedHead = thead.innerHTML, collapsedHtml = elems.v9ModelTableBody.innerHTML;
 ctx.AgyV9.state.showDeprecatedModels = true; ctx.AgyV9.WorkloadTables.renderModelSection(synthB);
-console.log(JSON.stringify({{ liveHead, liveHtml, collapsedScale, collapsedHead, collapsedHtml, expandedScale: Number(thead.dataset.v9ScaleMax), expandedHead: thead.innerHTML }}));
+const expandedHtml = elems.v9ModelTableBody.innerHTML;
+console.log(JSON.stringify({{ liveHead, liveHtml, collapsedScale, collapsedHead, collapsedHtml, expandedScale: Number(thead.dataset.v9ScaleMax), expandedHead: thead.innerHTML, expandedHtml }}));
 """
     qtd_out = _run_node_cjs(tmp_path, "v48b1_qtd_scale.cjs", qtd_script)
-    assert "QTD Share" in qtd_out["liveHead"] and 'data-solo-model="hydrogen"' in qtd_out["liveHtml"]
-    assert qtd_out["collapsedScale"] == 50 and "QTD Share" in qtd_out["collapsedHead"] and "0–50%" in qtd_out["collapsedHead"]
+    assert ">Share<" in qtd_out["liveHead"] and 'data-solo-model="hydrogen"' in qtd_out["liveHtml"]
+    assert qtd_out["collapsedScale"] == 100 and ">Share<" in qtd_out["collapsedHead"] and "0–50%" not in qtd_out["collapsedHead"]
     assert 'data-solo-model="hydrogen"' in qtd_out["collapsedHtml"] and "inline-size:7.6%" in qtd_out["collapsedHtml"]
     assert "Deprecated Models (3)" in qtd_out["collapsedHtml"] and "inline-size:100.0%" in qtd_out["collapsedHtml"] and ">90.7%<" in qtd_out["collapsedHtml"]
-    assert qtd_out["expandedScale"] == 100 and "0–50%" not in qtd_out["expandedHead"]
+    assert qtd_out["expandedScale"] == 100 and "0–50%" not in qtd_out["expandedHead"] and "inline-size:3.8%" in qtd_out["expandedHtml"]
 
     pk_script = _VM_NODE_HELPER + f"""
 const byId = {{}};
 const regNode = (n) => {{ if (!n || typeof n !== "object" || n.nodeType === 3) return n; if (n.id) byId[n.id] = n; const origApp = n.append.bind(n); n.append = (...xs) => {{ xs.forEach((x) => x && typeof x === "object" && regNode(x)); return origApp(...xs); }}; return n; }};
-["v9AuthOverlay", "v9AppShell", "v9AuthErr", "v9AuthStatus", "v9SettingsDialog", "v9SettingsBtn", "v9PassInput", "v9UnlockSubmitBtn", "v9PreviewDemoBtn", "v9LockBtn", "v9WsNotesPanel", "v9WsCount"].forEach((id) => regNode(makeNode(id)));
+["v9AuthOverlay", "v9AppShell", "v9AuthErr", "v9AuthStatus", "v9SettingsDialog", "v9SettingsBtn", "v9PassInput", "v9UnlockSubmitBtn", "v9PreviewDemoBtn", "v9LockBtn", "v9TabPools", "v9TabHandoffs", "v9TabRelays", "v9PoolsView", "v9DocsView", "v9HandoffsView", "v9RelaysView", "v9RelaysHost", "v9BadgeHandoffs", "v9BadgeRelays", "v9BadgeDocs", "v9DocsHomeRollup", "v9DocsSessionCtrl", "v9DocsSessionSelect"].forEach((id) => regNode(makeNode(id)));
 const analyticsTab = regNode(makeNode("v9TabAnalytics", "button")); analyticsTab.textContent = "Analytics";
-const wsTab = regNode(makeNode("v9TabWorkspace", "button")); wsTab.textContent = "Workspaces";
+const docsTab = regNode(makeNode("v9TabDocs", "button")); docsTab.textContent = "Docs & Captures";
 const settingsBody = makeNode("v9SettingsBody"); settingsBody.className = "v9-settings-body"; byId.v9SettingsDialog.append(settingsBody);
 const fetchCalls = [], unknownCalls = [], getCalls = [];
 let nextVerifyStatus = 200, passkeysList = [{{ id: "pk_cred_one_1234", label: "Pixel Fold", transports: ["internal"], created_at: "2026-12-01T00:00:00Z" }}], leasesList = [{{ lease_id: "lease-1111", project_name: "AGY Nexus", session_id: "11111111-aaaa", duration_hours: 8, token_prefix: "nxl_abc...", remaining_revisit_s: 3500, remaining_max_s: 28000 }}];
@@ -594,7 +595,7 @@ for (const f of {json.dumps([str(V9_DIR / p) for p in ("v9_lease_ui.js", "v9_pas
   console.log(JSON.stringify({{
     btnVisibleAfterProbe, rpIdsUsed: getCalls.map((g) => g.rpId), unknownCalls, loginOk: loginRes.ok,
     hiddenInDemo, shownUnlocked, initialPkCount, initialLeaseCount, afterRegCount, afterRevPkCount, afterRevLeaseItems, leaseEmptyMsg,
-    lockedAfterKill: !ctx.AgyV9.state.sessionUnlocked, analyticsTabText: byId.v9TabAnalytics.textContent, wsTabText: byId.v9TabWorkspace.textContent,
+    lockedAfterKill: !ctx.AgyV9.state.sessionUnlocked, analyticsTabText: byId.v9TabAnalytics.textContent, docsTabText: byId.v9TabDocs.textContent,
     lockAllPosted: fetchCalls.some((c) => c.url.endsWith("/web/api/leases/lock-all") && c.method === "POST"),
   }}));
 }})();
@@ -607,7 +608,7 @@ for (const f of {json.dumps([str(V9_DIR / p) for p in ("v9_lease_ui.js", "v9_pas
     assert pk_out["initialPkCount"] == 1 and pk_out["initialLeaseCount"] == 1
     assert pk_out["afterRegCount"] == 2 and pk_out["afterRevPkCount"] == 1
     assert pk_out["afterRevLeaseItems"] == 0 and "No active scoped leases" in pk_out["leaseEmptyMsg"]
-    assert pk_out["lockedAfterKill"] is True and pk_out["lockAllPosted"] is True and pk_out["analyticsTabText"] == "Analytics" and pk_out["wsTabText"] == "Workspaces"
+    assert pk_out["lockedAfterKill"] is True and pk_out["lockAllPosted"] is True and pk_out["analyticsTabText"] == "Analytics" and pk_out["docsTabText"] == "Docs & Captures"
 
 
 # --- 5. P0/P1 Regression & Security Hardening ---
@@ -657,7 +658,7 @@ def test_v48b1_scoped_lease_confinement_and_zero_state_mutation(tmp_path: Path, 
 
 
 _HARDENING_JS_FILES = [
-    str(V9_DIR / p) for p in ("v9_state.js", "v9_analytics_state.js", "v9_workspaces_state.js", "v9_lease_ui.js", "v9_passkeys.js", "v9_settings.js", "v9_workspace_notes.js", "v9_workspace.js", "v9_analytics.js", "v9_app.js")
+    str(V9_DIR / p) for p in ("v9_state.js", "v9_analytics_state.js", "v9_workspaces_state.js", "v9_cockpit_nav.js", "v9_lease_ui.js", "v9_passkeys.js", "v9_settings.js", "v9_workspace_notes.js", "v9_workspace.js", "v9_analytics.js", "v9_app.js")
 ]
 
 _HARDENING_JS_BODY = _VM_NODE_HELPER + f"""
@@ -667,13 +668,14 @@ const regNode = (n) => {{
   n.scrollIntoView = noop;
   n.getBoundingClientRect = () => (n.id === "v9HealthCard" ? {{ top: 2000, bottom: 2400, height: 400, left: 0, right: 300 }} : {{ top: 0, bottom: 100, height: 100, left: 0, right: 300 }});
   const origSetAttr = n.setAttribute;
-  n.setAttribute = (k, v) => {{ origSetAttr(k, v); if (k === "id") {{ n.id = String(v); byId[n.id] = n; }} }};
+  n.setAttribute = (k, v) => {{ origSetAttr(k, v); if (k === "id") {{ n.id = String(v); byId[n.id] = n; }} if (k === "value") n.value = String(v); }};
   if (n.id) byId[n.id] = n;
   const origApp = n.append.bind(n);
   n.append = (...xs) => {{ xs.forEach((x) => x && typeof x === "object" && regNode(x)); return origApp(...xs); }};
   return n;
 }};
-["v9AuthOverlay","v9AppShell","v9AuthErr","v9AuthStatus","v9SettingsDialog","v9SettingsBtn","v9PassInput","v9UnlockSubmitBtn","v9PreviewDemoBtn","v9LockBtn","v9PasskeyUnlockBtn","v9PasskeyUnlockRow","v9TabAnalytics","v9TabWorkspace","v9WsCount","v9WsPaneCount","v9WsContextBar","v9WsWorkbench","v9WsNotesPanel","v9WsSubNotesBadge","v9WsSplit","v9WsTitle","v9WsShortId","v9DocTabs","v9DocContent","v9HealthCard","v9HealthBody","v9HealthSummary","v9HealthDrawerTitle","v9KpiGrid","v9PeriodTriggerLabel","v9PeriodPickerBtn"].forEach((id) => regNode(makeNode(id)));
+["v9AuthOverlay","v9AppShell","v9AuthErr","v9AuthStatus","v9SettingsDialog","v9SettingsBtn","v9PassInput","v9UnlockSubmitBtn","v9PreviewDemoBtn","v9LockBtn","v9PasskeyUnlockBtn","v9PasskeyUnlockRow","v9TabPools","v9TabAnalytics","v9TabHandoffs","v9TabRelays","v9TabDocs","v9PoolsView","v9AnalyticsView","v9HandoffsView","v9RelaysView","v9DocsView","v9RelaysHost","v9BadgeHandoffs","v9BadgeRelays","v9BadgeDocs","v9DocsHomeRollup","v9DocsSessionCtrl","v9DocsSessionSelect","v9DocsScopeSub","v9DocsSubbar","v9WsWorkbench","v9WsSplit","v9WsTitle","v9WsShortId","v9DocTabs","v9DocContent","v9HealthCard","v9HealthBody","v9HealthSummary","v9HealthDrawerTitle","v9KpiGrid","v9PeriodTriggerLabel","v9PeriodPickerBtn"].forEach((id) => regNode(makeNode(id, id === "v9DocsSessionSelect" ? "select" : "div")));
+Object.defineProperty(byId.v9DocsSessionSelect, "options", {{ get() {{ return this.children; }} }});
 const settingsBody = makeNode("v9SettingsBody"); settingsBody.className = "v9-settings-body"; byId.v9SettingsDialog.append(settingsBody);
 const fetchCalls = [], unknownCalls = [], getCalls = [], ioObs = [];
 class FakeIO {{ constructor(cb) {{ this.cb = cb; this.targets = []; ioObs.push(this); }} observe(t) {{ this.targets.push(t); }} unobserve() {{}} disconnect() {{}} }}
@@ -737,10 +739,15 @@ for (const f of {json.dumps(_HARDENING_JS_FILES[3:])}) vm.runInContext(fs.readFi
   await V9.Passkeys.syncSettingsSection();
   resolveDeferPk([{{ id: "pk_stale", label: "Stale Key", transports: ["internal"] }}]); await pStale;
   const staleIgnored = byId.v9PasskeysList.children[0]?.children[0]?.children[0]?.textContent === "Fresh Key";
+  st.soloProject = "p1";
   await V9.Workspace.initWorkspace(true);
-  const wsOk = st.bucket?.conversation_id === "11111111" && byId.v9WsCount.textContent === "1" && fetchCalls.some((c) => c.url.includes("/web/api/workspace/tree") && !c.hdrs["x-nexus-passphrase"]);
-  await V9.WorkspaceNotes.loadAndRender(byId.v9WsNotesPanel);
-  const notesOk = st.notesData?.counts?.unread_count === 5 && V9.WorkspaceNotes.countSignals(st.notesData, st.wsTree).unreadCount === 1 && byId.v9WsSubNotesBadge.textContent === "2" && !byId.v9WsSubNotesBadge.classList.contains("hidden") && fetchCalls.some((c) => c.url.includes("/web/api/workspace-notes") && c.url.includes("unread_only=0") && !c.hdrs["x-nexus-passphrase"]);
+  const wsScopedOk = st.bucket?.conversation_id === "11111111" && !byId.v9DocsSessionCtrl.classList.contains("hidden") && byId.v9DocsSessionSelect.value === "11111111" && fetchCalls.some((c) => c.url.includes("/web/api/workspace/tree") && !c.hdrs["x-nexus-passphrase"]);
+  st.soloProject = "";
+  await V9.Workspace.initWorkspace(false);
+  const wsOk = wsScopedOk && !byId.v9DocsHomeRollup.classList.contains("hidden") && byId.v9DocsHomeRollup.children.length > 0;
+  await V9.WorkspaceNotes.loadAndRender(byId.v9RelaysHost);
+  V9.CockpitNav?.syncChrome?.();
+  const notesOk = st.notesData?.counts?.unread_count === 5 && V9.WorkspaceNotes.countSignals(st.notesData, st.wsTree).unreadCount === 1 && byId.v9BadgeRelays.textContent === "5" && !byId.v9BadgeRelays.classList.contains("hidden") && byId.v9BadgeHandoffs.textContent === "1" && !byId.v9BadgeHandoffs.classList.contains("hidden") && fetchCalls.some((c) => c.url.includes("/web/api/workspace-notes") && c.url.includes("unread_only=0") && !c.hdrs["x-nexus-passphrase"]);
   V9.Analytics.renderAnalytics({{ period: {{}}, kpis: {{}}, code_health: {{ modular_hygiene: {{}} }}, routing_telemetry: {{ active_slots: 2, pinned_calls: 1, auto_resolved_calls: 0 }} }}, noop, {{}});
   ioObs.forEach((io) => io.cb(io.targets.map((target) => ({{ target, isIntersecting: true, intersectionRatio: 1 }}))));
   const analyticsOk = byId.v9HealthBody.innerHTML.includes("Pinned Slots: 2");
@@ -797,7 +804,7 @@ _COLD_RELOAD_JS_FILES = [str(V9_DIR / p) for p in ("v9_state.js", "v9_analytics_
 _COLD_RELOAD_JS_BODY = _VM_NODE_HELPER + f"""
 const byId = {{}};
 const regNode = (n) => {{ if (!n || typeof n !== "object" || n.nodeType === 3) return n; n.scrollIntoView = noop; if (n.id) byId[n.id] = n; const origApp = n.append.bind(n); n.append = (...xs) => {{ xs.forEach((x) => x && typeof x === "object" && regNode(x)); return origApp(...xs); }}; return n; }};
-["v9AuthOverlay","v9AppShell","v9AnalyticsView","v9WorkspaceView","v9AuthErr","v9AuthStatus","v9SettingsDialog","v9SettingsBtn","v9PassInput","v9UnlockSubmitBtn","v9PreviewDemoBtn","v9LockBtn","v9PasskeyUnlockBtn","v9PasskeyUnlockRow","v9TabAnalytics","v9TabWorkspace","v9WsCount","v9WsNotesPanel","v9HealthCard","v9HealthBody","v9HealthSummary","v9HealthDrawerTitle","v9KpiGrid","v9PeriodTriggerLabel","v9PeriodPickerBtn"].forEach((id) => regNode(makeNode(id)));
+["v9AuthOverlay","v9AppShell","v9PoolsView","v9AnalyticsView","v9HandoffsView","v9RelaysView","v9DocsView","v9AuthErr","v9AuthStatus","v9SettingsDialog","v9SettingsBtn","v9PassInput","v9UnlockSubmitBtn","v9PreviewDemoBtn","v9LockBtn","v9PasskeyUnlockBtn","v9PasskeyUnlockRow","v9TabPools","v9TabAnalytics","v9TabHandoffs","v9TabRelays","v9TabDocs","v9RelaysHost","v9BadgeRelays","v9BadgeDocs","v9DocsHomeRollup","v9DocsSessionCtrl","v9DocsSessionSelect","v9HealthCard","v9HealthBody","v9HealthSummary","v9HealthDrawerTitle","v9KpiGrid","v9PeriodTriggerLabel","v9PeriodPickerBtn"].forEach((id) => regNode(makeNode(id)));
 byId.v9AppShell.classList.add("hidden"); byId.v9AnalyticsView.classList.add("hidden");
 const fetchCalls = [];
 const ctx = makeBaseCtx({{

@@ -128,10 +128,18 @@ def test_v440_stats_payload_shapes_unconfigured_and_staged_advisor(tmp_path: Pat
 
     # 2. run_advisor
     advisor = b["run_advisor"]
-    assert set(advisor) == {"recommended_setup", "launch_card"}
-    assert advisor["recommended_setup"]["handoff_id"] == "demo-app-01"
-    assert "demo-app-01" in advisor["launch_card"]
+    assert {"recommended_setup", "launch_card", "scope_mode", "launch_candidates"} <= set(advisor)
+    assert advisor["scope_mode"] == "home"
+    assert advisor["recommended_setup"]["handoff_id"] == ""
+    assert "demo-app-01" in [c["handoff_id"] for c in advisor["launch_candidates"]]
     assert len(seen_quota) == 1 and isinstance(seen_quota[0], dict) and seen_quota[0] is b["quota_and_pools"]
+    scoped_adv = stats_budget_views.safe_run_advisor(
+        b["quota_and_pools"], project_id="ws:demo", project_name="Demo App",
+        bg_dir=env["bg_dir"], data_dir=env["data_dir"],
+    )
+    assert scoped_adv["scope_mode"] == "project"
+    assert scoped_adv["recommended_setup"]["handoff_id"] == "demo-app-01"
+    assert "demo-app-01" in scoped_adv["launch_card"]
 
     # 3. pool_split_recent
     psr = b["pool_split_recent"]
@@ -177,7 +185,7 @@ def test_v440_budget_and_advisor_never_raise(tmp_path: Path, monkeypatch) -> Non
 
     assert stats_budget_views.safe_gemini_api_budget() == {"state": "Not Configured", "configured": False, "windows": {}}
     adv = stats_budget_views.safe_run_advisor({"pools": {}}, bg_dir=tmp_path)
-    assert set(adv) == {"recommended_setup", "launch_card"} and isinstance(adv["launch_card"], str)
+    assert {"recommended_setup", "launch_card", "scope_mode", "launch_candidates"} <= set(adv) and isinstance(adv["launch_card"], str)
 
 
 def test_v440_mcp_stats_drops_web_views_and_keeps_session_tree_fields(tmp_path: Path, monkeypatch) -> None:

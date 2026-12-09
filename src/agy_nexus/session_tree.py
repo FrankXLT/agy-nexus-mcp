@@ -15,10 +15,13 @@ from typing import Any
 from agy_nexus import __version__
 import agy_nexus.config as cfg
 from agy_nexus.config import AGY_GITLAB_DIR, AGY_PROJECTS_DIR, SESSION_STATE
-from agy_nexus.handoff_queue import list_handoff_tickets, slugify_token
+from agy_nexus.handoff_queue import list_handoff_tickets, reconcile_completed_tickets, slugify_token
 from agy_nexus.hygiene import TTL_SECONDS
 from agy_nexus.media_discovery import format_relative_age, parse_iso_epoch
-from agy_nexus.sessions import _list_saved_sessions_internal, _load_projects_map
+from agy_nexus.retirement import is_session_retired
+from agy_nexus.run_advisor_scope import collect_superseded_ids, is_ticket_retired_or_superseded
+from .sessions import _list_saved_sessions_internal, _load_projects_map, load_active_job_cids, normalize_session_run_state
+from agy_nexus.stats_series import _is_raw_slug_or_path, friendly_project_title, resolve_canonical_project
 from agy_nexus.telemetry_scanner import normalize_workspace_name
 
 
@@ -94,44 +97,67 @@ def get_routing_telemetry() -> dict[str, Any]:
     }
 
 
+def _resolve_handoff_project(t: dict[str, Any], grouped: dict[str, dict[str, Any]], projects_map: dict[str, dict[str, Any]]) -> tuple[str, str, str, str]:
+    """Resolve canonical (eff_pid, t_pname, t_ws, t_slug) for a handoff ticket."""
+    t_pid, t_ws, t_slug = str(t.get("project_id") or "").strip(), str(t.get("workspace_path") or "").rstrip("/"), str(t.get("repo_slug") or "").strip()
+    raw_pname = str(t.get("project_name") or "").strip()
+    matched_pid = t_pid if t_pid in grouped else ""
+    if not matched_pid:
+        for cand_pid, pg in grouped.items():
+            ws_list = pg.get("workspaces") or []
+            if (t_ws and t_ws in ws_list) or cand_pid == f"ws:{t_slug}" or slugify_token(str(pg.get("project_name") or "")) == t_slug:
+                matched_pid = cand_pid; break
+            if t_slug and any(slugify_token(Path(w).name) == t_slug for w in ws_list if w):
+                matched_pid = cand_pid; break
+    if not matched_pid and (t_ws or t_slug or t_pid):
+        c_pid, _, _ = resolve_canonical_project({"project_id": t_pid or (f"ws:{t_slug}" if t_slug else ""), "workspace": t_ws}, projects_map)
+        if c_pid in projects_map:
+            matched_pid = c_pid
+        elif t_ws or t_slug:
+            for cand_id, p_info in projects_map.items():
+                p_paths = p_info.get("workspace_paths") or []
+                if (t_ws and t_ws in p_paths) or any(slugify_token(Path(w).name) == t_slug for w in p_paths if w):
+                    matched_pid = cand_id; break
+    eff_pid = matched_pid or t_pid or f"ws:{t_slug or 'general'}"
+    reg_name = str((projects_map.get(eff_pid) or {}).get("name") or "").strip()
+    if reg_name and not _is_raw_slug_or_path(reg_name, t_slug, t_ws, eff_pid, eff_pid.removeprefix("ws:")):
+        t_pname = reg_name
+    elif raw_pname and not _is_raw_slug_or_path(raw_pname, t_slug, t_ws, t_pid, eff_pid, eff_pid.removeprefix("ws:")):
+        t_pname = raw_pname
+    else:
+        cand_raw = (Path(raw_pname).name if raw_pname.startswith("/") else raw_pname) or t_slug or (Path(t_ws).name if t_ws else "") or (t_pid[3:] if t_pid.startswith("ws:") else "")
+        t_pname = friendly_project_title(cand_raw) if cand_raw else "Workspace"
+    return eff_pid, t_pname, t_ws, t_slug
+
+
 def _attach_handoffs_to_groups(
     grouped: dict[str, dict[str, Any]],
     projects_map: dict[str, dict[str, Any]],
     eff_bg: Path,
     active_only: bool,
     pf_clean: str,
+    eff_brain: Path | None = None,
 ) -> None:
     """Attach STAGED, IN_WORK, and recent SUPERSEDED handoffs onto matching project groups (creating groups for new repos)."""
-    inbox = list_handoff_tickets(eff_bg, include_superseded=True, limit=200)
-    for t in inbox.get("tickets") or []:
+    brain_dir_eff = eff_brain if eff_brain is not None else cfg.AGY_BRAIN_DIR
+    if eff_brain is not None:
+        try:
+            reconcile_completed_tickets(eff_bg, brain_dir=brain_dir_eff)
+        except Exception:
+            pass
+    inbox = list_handoff_tickets(eff_bg, include_superseded=True, auto_reconcile=(eff_brain is None), limit=200)
+    tickets = list(inbox.get("tickets") or [])
+    sup_ids = collect_superseded_ids(tickets)
+    for t in tickets:
         st = str(t.get("status") or "STAGED").upper()
         if st not in ("STAGED", "IN_WORK", "SUPERSEDED", "COMPLETED"):
             continue
+        if st in ("STAGED", "IN_WORK") and is_ticket_retired_or_superseded(t, brain_dir=brain_dir_eff, superseded_ids=sup_ids):
+            is_sup = bool(str(t.get("superseded_by") or "").strip()) or (str(t.get("handoff_id") or "") in sup_ids)
+            st = "SUPERSEDED" if is_sup else "COMPLETED"
         if active_only and st not in ("STAGED", "IN_WORK"):
             continue
-        t_pid = str(t.get("project_id") or "").strip()
-        t_ws = str(t.get("workspace_path") or "").rstrip("/")
-        t_slug = str(t.get("repo_slug") or "").strip()
-        t_pname = str(t.get("project_name") or t_slug or "Workspace")
-
-        matched_pid = t_pid if t_pid in grouped else ""
-        if not matched_pid:
-            for cand_pid, pg in grouped.items():
-                ws_list = pg.get("workspaces") or []
-                if (t_ws and t_ws in ws_list) or cand_pid == f"ws:{t_slug}" or slugify_token(str(pg.get("project_name") or "")) == t_slug:
-                    matched_pid = cand_pid
-                    break
-                if t_slug and any(slugify_token(Path(w).name) == t_slug for w in ws_list if w):
-                    matched_pid = cand_pid
-                    break
-        if not matched_pid and (t_ws or t_slug):
-            for cand_id, p_info in projects_map.items():
-                p_paths = p_info.get("workspace_paths") or []
-                if (t_ws and t_ws in p_paths) or any(slugify_token(Path(w).name) == t_slug for w in p_paths if w):
-                    matched_pid = cand_id
-                    t_pname = str(p_info.get("name") or t_pname)
-                    break
-        eff_pid = matched_pid or t_pid or f"ws:{t_slug or 'general'}"
+        eff_pid, t_pname, t_ws, t_slug = _resolve_handoff_project(t, grouped, projects_map)
         if pf_clean and pf_clean not in t_pname.lower() and pf_clean not in eff_pid.lower() and pf_clean not in t_slug.lower() and pf_clean not in str(t.get("title") or "").lower():
             continue
 
@@ -165,7 +191,7 @@ def _attach_handoffs_to_groups(
             "handoff_id": str(t.get("handoff_id") or ""), "sequence": int(t.get("sequence") or 0),
             "repo_slug": t_slug, "title": str(t.get("title") or "Gemini Research Handoff"),
             "wave_label": str(t.get("wave_label") or ""),
-            "status": st, "status_label": str(t.get("status_label") or st), "is_unclaimed": bool(st == "STAGED"),
+            "status": st, "status_label": st if st != str(t.get("status") or "").upper() else str(t.get("status_label") or st), "is_unclaimed": bool(st == "STAGED"),
             "workspace_path": t_ws, "target_conversation_id": str(t.get("target_conversation_id") or ""),
             "claimed_by_conversation_id": str(t.get("claimed_by_conversation_id") or ""),
             "rollover_from": str(t.get("rollover_from") or ""),
@@ -213,15 +239,35 @@ def _sort_and_index_tree_groups(grouped: dict[str, dict[str, Any]]) -> list[dict
     return projects_list
 
 
+def _normalize_tree_sessions(sessions: list[dict[str, Any]], eff_bg: Path, eff_brain: Path) -> None:
+    """Normalize session status and is_running in-place using active jobs, retirement, and activity age."""
+    active_job_cids = load_active_job_cids(eff_bg)
+    for s in sessions:
+        cid = str(s.get("conversation_id") or "").strip()
+        last_iso = str(s.get("last_updated") or "")
+        last_ts = float(s.get("last_updated_ts") or 0.0) or parse_iso_epoch(last_iso)
+        retired = bool(s.get("is_retired")) or (bool(cid) and is_session_retired(cid, eff_brain))
+        st, is_running = normalize_session_run_state(
+            str(s.get("status") or "IDLE"),
+            is_retired=retired,
+            last_ts=last_ts,
+            has_active_job=(cid in active_job_cids),
+        )
+        s["status"], s["is_running"], s["is_retired"], s["last_updated_ts"] = st, is_running, retired, last_ts
+
+
 def build_project_session_tree(
     active_only: bool = False,
     project_filter: str = "",
     limit: int = 25,
     bg_dir: Path | None = None,
+    brain_dir: Path | None = None,
 ) -> dict[str, Any]:
     """Build grouped Project -> Chat -> Session ID (+ Staged Handoff) hierarchy with 76-col ASCII tree."""
     eff_bg = bg_dir or cfg.AGY_BG_DIR
+    eff_brain = brain_dir or cfg.AGY_BRAIN_DIR
     sessions = _list_saved_sessions_internal(limit=max(10, min(limit, 200)), status_filter="ALL", include_subagents=False)
+    _normalize_tree_sessions(sessions, eff_bg, eff_brain)
     projects_map = _load_projects_map()
     active_contexts = SESSION_STATE.get("active_contexts") or {}
     sel_conv = str(SESSION_STATE.get("selected_session") or "")
@@ -229,23 +275,26 @@ def build_project_session_tree(
     ws_session_counts: dict[str, int] = {}
     ws_running_convs: dict[str, list[str]] = {}
     for s in sessions:
-        wpath, cid, st = str(s.get("workspace_path") or "").rstrip("/"), str(s.get("conversation_id") or ""), str(s.get("status") or "IDLE")
+        wpath, cid = str(s.get("workspace_path") or "").rstrip("/"), str(s.get("conversation_id") or "")
         if wpath:
             ws_session_counts[wpath] = ws_session_counts.get(wpath, 0) + 1
-            if st in ("RUNNING", "STALLED_WAITING_APPROVAL"):
+            if bool(s.get("is_running")):
                 ws_running_convs.setdefault(wpath, []).append(cid)
 
     pf_clean = (project_filter or "").strip().lower()
     grouped: dict[str, dict[str, Any]] = {}
     for s in sessions:
         cid, title = str(s.get("conversation_id") or ""), str(s.get("title") or "Untitled Conversation")
-        pid = str(s.get("project_id") or "")
-        wpath = str(s.get("workspace_path") or str(AGY_PROJECTS_DIR if AGY_PROJECTS_DIR.is_dir() else AGY_GITLAB_DIR)).rstrip("/")
+        raw_pid, raw_ws = str(s.get("project_id") or "").strip(), str(s.get("workspace_path") or "").rstrip("/")
+        c_pid, c_pname, c_ws = resolve_canonical_project({"project_id": raw_pid, "workspace": raw_ws}, projects_map)
+        pid = c_pid
+        wpath = (raw_ws or c_ws or str(AGY_PROJECTS_DIR if AGY_PROJECTS_DIR.is_dir() else AGY_GITLAB_DIR)).rstrip("/")
         norm_repo = normalize_workspace_name(wpath) if wpath else "unassigned"
-        pname = str(s.get("project_name") or projects_map.get(pid, {}).get("name") or norm_repo or "Unassigned Workspace")
-        pid = pid or f"ws:{norm_repo}"
+        s_pname = str(s.get("project_name") or "").strip()
+        pname = s_pname if (s_pname and not _is_raw_slug_or_path(s_pname, raw_pid, pid, wpath, norm_repo, pid.removeprefix("ws:"))) else c_pname
         st = str(s.get("status") or "IDLE")
-        is_running = st in ("RUNNING", "STALLED_WAITING_APPROVAL")
+        is_running = bool(s.get("is_running"))
+        is_retired = bool(s.get("is_retired"))
         is_pinned = (cid in active_contexts) or (cid == sel_conv)
         if active_only and not (is_running or is_pinned):
             continue
@@ -278,14 +327,14 @@ def build_project_session_tree(
         p_group["sessions"].append({
             "index": str(s.get("index") or ""), "conversation_id": cid, "title": title, "project_id": pid, "project_name": pname,
             "workspace_path": wpath, "workspace_short": Path(wpath).name if wpath else "unassigned",
-            "status": st, "is_running": is_running, "is_pinned": is_pinned, "status_badge": status_badge, "mode": mode,
+            "status": st, "is_running": is_running, "is_retired": is_retired, "is_pinned": is_pinned, "status_badge": status_badge, "mode": mode,
             "shared_repo": ws_session_counts.get(wpath, 0) >= 2, "step_count": int(s.get("step_count") or 0),
             "last_updated": last_iso, "last_updated_ts": last_ts,
             "relative_age": _format_relative_age(last_iso, ts=last_ts),
             "task_preview": str(s.get("task_preview") or ""),
         })
 
-    _attach_handoffs_to_groups(grouped, projects_map, eff_bg, active_only, pf_clean)
+    _attach_handoffs_to_groups(grouped, projects_map, eff_bg, active_only, pf_clean, eff_brain=brain_dir)
     projects_list = _sort_and_index_tree_groups(grouped)
 
     routing = get_routing_telemetry()

@@ -3,14 +3,14 @@
     "v9_auth_boot": {
       "bytes": 11360,
       "ext": "js",
-      "filename": "v9_auth_boot.30e153d8.min.js",
-      "hash": "30e153d8",
-      "rel_path": "v9/dist/v9_auth_boot.30e153d8.min.js",
-      "sha256": "30e153d8179ddb14d02fc3e4401136b31bf2de8c68857a2cf5fb2c8052e8f5ba",
+      "filename": "v9_auth_boot.3c951c4a.min.js",
+      "hash": "3c951c4a",
+      "rel_path": "v9/dist/v9_auth_boot.3c951c4a.min.js",
+      "sha256": "3c951c4a7f71b5c54f9397750fa68bf50961506671e2dca6cb145355cd29d2d6",
       "sources": [
         "web/v9/v9_auth_boot.js"
       ],
-      "web_path": "/web/v9/dist/v9_auth_boot.30e153d8.min.js"
+      "web_path": "/web/v9/dist/v9_auth_boot.3c951c4a.min.js"
     },
     "v9_gallery_tools": {
       "bytes": 29398,
@@ -26,21 +26,24 @@
       "web_path": "/web/v9/dist/v9_gallery_tools.cc494492.min.js"
     },
     "v9_studio_css": {
-      "bytes": 297467,
+      "bytes": 460350,
       "ext": "css",
-      "filename": "v9_studio_css.36b5c8f0.min.css",
-      "hash": "36b5c8f0",
-      "rel_path": "v9/dist/v9_studio_css.36b5c8f0.min.css",
-      "sha256": "36b5c8f0ad8788cb60973f1656513c9ff3f6812235e9f45c49cf16c2016e2b1c",
+      "filename": "v9_studio_css.bd726c6b.min.css",
+      "hash": "bd726c6b",
+      "rel_path": "v9/dist/v9_studio_css.bd726c6b.min.css",
+      "sha256": "bd726c6b254a5776623b6f4859daa78898f2a970ff9b4464cc729c111e3779df",
       "sources": [
         "web/v9/v9_layers.css",
         "web/v9/vendor/quiet-ui-tokens.css",
         "web/v9/vendor/quiet-evidence-bundle.css",
         "web/v9/v9_palettes.css",
         "web/v9/v9_shell.css",
+        "web/v9/v9_cockpit.css",
+        "web/v9/v9_profile_drawer.css",
         "web/v9/v9_rail.css",
         "web/v9/v9_analytics.css",
         "web/v9/v9_quota_cards.css",
+        "web/v9/v9_billing_client.css",
         "web/v9/v9_efficiency_card.css",
         "web/v9/v9_live_quota.css",
         "web/v9/v9_workspace.css",
@@ -53,19 +56,22 @@
         "web/v9/v9_notifications.css",
         "web/v9/v9_workspace_notes.css"
       ],
-      "web_path": "/web/v9/dist/v9_studio_css.36b5c8f0.min.css"
+      "web_path": "/web/v9/dist/v9_studio_css.bd726c6b.min.css"
     },
     "v9_studio_js": {
-      "bytes": 912079,
+      "bytes": 1335758,
       "ext": "js",
-      "filename": "v9_studio_js.0725ae50.min.js",
-      "hash": "0725ae50",
-      "rel_path": "v9/dist/v9_studio_js.0725ae50.min.js",
-      "sha256": "0725ae50d620b992607749689ef4c265a94e16c63ca955e35b2b881512f9c576",
+      "filename": "v9_studio_js.411eae6f.min.js",
+      "hash": "411eae6f",
+      "rel_path": "v9/dist/v9_studio_js.411eae6f.min.js",
+      "sha256": "411eae6fca330b4c781528266fe792ce5f3e9df29c11b61246629c92b440ec09",
       "sources": [
+        "web/v9/v9_ui_shared.js",
         "web/v9/v9_state.js",
         "web/v9/v9_analytics_state.js",
         "web/v9/v9_workspaces_state.js",
+        "web/v9/v9_projects_modal.js",
+        "web/v9/v9_cockpit_nav.js",
         "web/v9/v9_table_sort.js",
         "web/v9/v9_spark_bars.js",
         "web/v9/v9_caliper_bars.js",
@@ -76,13 +82,18 @@
         "web/v9/v9_catalog_banner.js",
         "web/v9/v9_billing_math.js",
         "web/v9/v9_billing.js",
+        "web/v9/v9_billing_pool_chart.js",
+        "web/v9/v9_billing_project_chart.js",
+        "web/v9/v9_billing_client.js",
         "web/v9/v9_pacer_math.js",
         "web/v9/v9_burndown.js",
         "web/v9/v9_quota_caret.js",
         "web/v9/v9_charts.js",
         "web/v9/v9_heatmap.js",
         "web/v9/v9_quota_cards.js",
+        "web/v9/v9_launch_modal.js",
         "web/v9/v9_budget_limits.js",
+        "web/v9/v9_profile_drawer.js",
         "web/v9/v9_settings.js",
         "web/v9/v9_about_modal.js",
         "web/v9/v9_errors_drawer.js",
@@ -94,6 +105,7 @@
         "web/v9/v9_analytics.js",
         "web/v9/v9_hierarchy.js",
         "web/v9/v9_markdown.js",
+        "web/v9/v9_handoffs_view.js",
         "web/v9/v9_workspace_notes.js",
         "web/v9/v9_workspace.js",
         "web/v9/v9_gallery.js",
@@ -101,10 +113,11 @@
         "web/v9/v9_lightbox.js",
         "web/v9/v9_lease_ui.js",
         "web/v9/v9_passkeys.js",
+        "web/v9/v9_toast.js",
         "web/v9/v9_notifications.js",
         "web/v9/v9_app.js"
       ],
-      "web_path": "/web/v9/dist/v9_studio_js.0725ae50.min.js"
+      "web_path": "/web/v9/dist/v9_studio_js.411eae6f.min.js"
     },
     "v9_vendor": {
       "bytes": 1160500,
@@ -123,5 +136,5 @@
     }
   },
   "partial": false,
-  "version": "5.1.0"
+  "version": "5.2.1"
 }

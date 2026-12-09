@@ -210,23 +210,29 @@ function makeBundle(g5, gw, p5, pw, gStatus = "HEALTHY", pStatus = "HEALTHY") {
 // Row 1 KPI grid omits old Quota & Resets card
 assert.strictEqual(QC.renderQuotaResetsCard(makeBundle({ used_pct: 10 }, {}, {}, {})), "");
 
-// 10% used (remaining_pct omitted) -> 90.0 progress value & OK (>=25%) + untouched Standby + Run Advisor + API Budget
-LQ.render(makeBundle(
+const PM = ctx.window.AgyV9.PacerMath;
+const bundle10 = makeBundle(
   { used_pct: 10.0, has_active_reset: true, reset_time: future5h },
   { used_pct: 0.0, remaining_pct: 100.0, has_active_reset: false },
   { used_pct: 0.0, remaining_pct: 100.0, has_active_reset: false },
   { used_pct: 0.0, remaining_pct: 100.0, has_active_reset: true, reset_time: futureWk }
-));
+);
+LQ.render(bundle10);
 const html10 = liveCard.innerHTML;
 assert.ok(html10.includes('data-state="nominal"') && !html10.includes("v9-qr-prog"), "Cells are graph-only (no progress bars)");
 assert.ok(html10.includes(">OK<"));
-assert.ok(html10.includes("90% ·"));
-assert.ok(html10.includes('class="v9-pacer-bar-val">100%<') && !html10.includes('v9-pacer-bar-val">100% left') && !html10.includes("Standby"));
-assert.ok(html10.includes("5-Hour Pacer") && html10.includes("7-Day Pacer") && html10.includes("Google Pool") && html10.includes("Partner Pool") && html10.includes("Gemini API"));
+assert.ok(html10.includes("5-Hour Pacer") && html10.includes("7-Day Pacer"));
+assert.ok(html10.includes("v9-pacer-legend") && html10.includes("Actual") && html10.includes("Active Avg") && html10.includes("Expected"));
+assert.ok(!html10.includes("v9-pacer-exp-chip") && !html10.includes("v9-pacer-bars") && !html10.includes("v9-pacer-track") && !html10.includes("v9PacerStatus"));
+assert.ok(!html10.includes("Standby"));
+const proj5_10 = PM.computeWindowProjection("5h", null, bundle10, "steps");
+assert.strictEqual(proj5_10.curRem, 90);
+assert.ok(proj5_10.pools.partner.curRem === 100 && proj5_10.pools.partner.isStandby === true);
+assert.ok(proj5_10.pools.api.headroomUsd === 4.88 && proj5_10.pools.api.limitUsd === 5);
 assert.ok(!html10.includes("v9-tether-caret"), "Row 2 must not render tether carets");
 assert.ok(!html10.includes("Idle Ghost Model"), "100% standby ghost model series must never appear");
 assert.ok(!html10.includes("Use in IDE:"));
-assert.ok(html10.includes("$4.88 of $5") && !html10.includes("4w API:") && !html10.includes("v9BudgetLimitsBtn"));
+assert.ok(!html10.includes("4w API:") && !html10.includes("v9BudgetLimitsBtn"));
 assert.ok(html10.includes("v9-pacer-svg") && html10.includes("0h") && html10.includes("5h") && html10.includes("0d") && html10.includes("7d"));
 
 // Exact 25% boundary on active Partner pool (and <20% on idle secondary Google pool) -> OK; 24.9%/20.0% -> LOW LEFT; 19.9%/9.9% and COOLDOWN_429 -> NEAR LIMIT
@@ -248,16 +254,18 @@ for (const rem of [24.9, 20.0]) {
   assert.ok(liveCard.innerHTML.includes(">LOW LEFT<") && liveCard.innerHTML.includes('data-state="warn"'));
 }
 
+let lastFastBundle = null;
 for (const rem of [19.9, 9.9]) {
-  LQ.render(makeBundle(
+  lastFastBundle = makeBundle(
     { used_pct: 0.0, remaining_pct: 100.0, has_active_reset: false },
     { used_pct: 0.0, remaining_pct: 100.0, has_active_reset: false },
     { used_pct: 100 - rem, remaining_pct: rem, has_active_reset: true, reset_time: future5h },
     { used_pct: 0.0, remaining_pct: 100.0, has_active_reset: false }
-  ));
+  );
+  LQ.render(lastFastBundle);
   assert.ok(!liveCard.innerHTML.includes("NEAR LIMIT") && !liveCard.innerHTML.includes('data-state="fault"') && liveCard.getAttribute("data-state") === "warn" && liveCard.innerHTML.includes("#B91C1C"));
 }
-assert.ok(liveCard.innerHTML.includes("0% in "), "Fast burn should trigger early 0% run-out alert");
+assert.ok(PM.computeWindowProjection("5h", null, lastFastBundle, "steps").exhaustInLabel.startsWith("0% in "), "Fast burn should trigger early 0% run-out projection");
 
 // COOLDOWN_429 with >=20% remaining stays OK/nominal; <20% triggers red tail without header NEAR LIMIT clutter
 LQ.render(makeBundle(
@@ -291,7 +299,10 @@ DQ.setLimits({ "5h": 10, "7d": 30, "28d": 100 });
 assert.strictEqual(DQ.getLimits()["28d"], undefined);
 DQ.decorate(demoBundle);
 LQ.render(demoBundle);
-assert.ok(liveCard.innerHTML.includes("$9.88 of $10") && !liveCard.innerHTML.includes("4w API:") && !liveCard.innerHTML.includes("v9BudgetLimitsBtn"));
+const apiDemo5 = PM.computeApiPacerModel("5h", demoBundle);
+assert.strictEqual(apiDemo5.headroomUsd, 9.88);
+assert.strictEqual(apiDemo5.limitUsd, 10);
+assert.ok(!liveCard.innerHTML.includes("4w API:") && !liveCard.innerHTML.includes("v9BudgetLimitsBtn"));
 assert.ok(liveCard.innerHTML.includes("v9-pacer-svg") && liveCard.innerHTML.includes('stroke-dasharray="3 3"'), "Pacer panels plot fallback SVG grid when ECharts is absent");
 console.log("V410_QUOTA_CARDS_OK");
 """
@@ -306,8 +317,8 @@ def test_v410_quota_resets_card_states_node(tmp_path: Path) -> None:
     assert "V410_QUOTA_CARDS_OK" in proc.stdout
 
     lq_css = (WEB_V9 / "v9_live_quota.css").read_text(encoding="utf-8")
-    assert "@media (min-width: 720px)" in lq_css
-    assert "@media (max-width: 719px)" in lq_css
+    assert "@media (min-width: 640px)" in lq_css
+    assert "@media (max-width: 639px)" in lq_css
     assert "@media (max-width: 559px)" in lq_css
     assert "prefers-reduced-motion: reduce" in lq_css
     assert "forced-colors: active" in lq_css
@@ -424,7 +435,7 @@ vm.runInNewContext(fs.readFileSync("web/v9/v9_workload_tables.js", "utf-8"), ctx
 vm.runInNewContext(fs.readFileSync("web/v9/v9_analytics.js", "utf-8"), ctx);
 vm.runInNewContext(fs.readFileSync("web/v9/v9_charts.js", "utf-8"), ctx);
 
-// (a) Unregistered subagent rollup + singular '1 role' + soloSubagent on child row
+// (a) Other Roles rollup + soloSubagent on child row
 const mkSub = (role, isReg, steps) => ({
   role, is_registered: isReg, runs: 2, steps, tokens: steps * 1000, est_cost_usd: 0.5,
   share_pct: 10, avg_steps_per_run: steps / 2, min_steps_per_run: 5, max_steps_per_run: steps - 5,
@@ -448,7 +459,7 @@ ctx.window.AgyV9.state.bundle = bundle3;
 let rerenders = 0;
 const rerender = () => { rerenders += 1; ctx.window.AgyV9.Analytics.renderAnalytics(bundle3, rerender, {}); };
 ctx.window.AgyV9.Analytics.renderAnalytics(bundle3, rerender, {});
-assert.ok(subBody.innerHTML.includes("Unregistered / Ad-hoc (3 roles)"));
+assert.ok(subBody.innerHTML.includes("Other Roles (3)"));
 assert.strictEqual(subBody.buttons[0].expanded, "false");
 assert.ok(!subBody.innerHTML.includes("v9-sub-unreg-child"));
 
@@ -460,13 +471,14 @@ assert.ok(childRow, "Expected clickable child row for research");
 childRow.click();
 assert.strictEqual(ctx.window.AgyV9.state.soloSubagent, "research");
 assert.strictEqual(rerenders, 1);
-assert.ok(subBody.innerHTML.includes('class="v9-row-click va-row-compact v9-sub-unreg-child is-solo" data-solo-sub="research"'));
+assert.ok(subBody.innerHTML.includes('class="v9-row-click va-row-compact v9-expand-subrow v9-sub-unreg-child is-solo" data-solo-sub="research"'));
 
+ctx.window.AgyV9.state.showOtherSubagents = false;
 ctx.window.AgyV9.state.showUnregSubagents = false;
 ctx.window.AgyV9.state.soloSubagent = "";
 const bundle1 = Object.assign({}, bundle3, { subagent_list: [mkSub("flash-surgeon", true, 60), mkSub("research", false, 20)] });
 ctx.window.AgyV9.Analytics.renderAnalytics(bundle1, () => {}, {});
-assert.ok(subBody.innerHTML.includes("Unregistered / Ad-hoc (1 role)"));
+assert.ok(subBody.innerHTML.includes("Other Roles (1)"));
 
 // (b) V9.Charts 0x0 deferral, ResizeObserver init when w>0, and syncChartsOnLayout stale width catch
 ctx.window.AgyV9.Charts.renderAllCharts(bundle3);

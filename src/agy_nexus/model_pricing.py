@@ -491,9 +491,8 @@ def build_calibrator_and_sync_billing(
         std_u = float(billing_cmp.get("standard_usd") or 0.0)
         api_m = float(billing_cmp.get("api_metered_usd") or 0.0)
         billing_cmp["est_api_only_usd"] = round(max(cur_u, std_u) + api_m, 2)
-    billing_cmp["est_api_retail_usd"] = eff_ret
-    billing_cmp["api_retail_equivalent_usd"] = eff_ret
+        billing_cmp["net_savings_usd"] = round(billing_cmp["est_api_only_usd"] - float(billing_cmp.get("actual_spend_usd") or 0.0), 2)
+    billing_cmp["est_api_retail_usd"] = billing_cmp["api_retail_equivalent_usd"] = eff_ret
     if isinstance(rate_cmp, dict):
-        rate_cmp["est_api_retail_usd"] = eff_ret
-        rate_cmp["api_retail_equivalent_usd"] = eff_ret
+        rate_cmp["est_api_retail_usd"] = rate_cmp["api_retail_equivalent_usd"] = eff_ret
     return cal_summary

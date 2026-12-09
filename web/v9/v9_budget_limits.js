@@ -1,14 +1,30 @@
 /* SPDX-License-Identifier: Apache-2.0 */
 /* AGY-Nexus /web/v9 — Gemini API Budget Limits Dialog & Save Controller */
 (() => {
-  const V9 = (window.AgyV9 = window.AgyV9 || {});
+  const root = typeof window !== "undefined" ? window : globalThis;
+  const V9 = (root.AgyV9 = root.AgyV9 || {});
   const DEFAULTS = { "5h": 5, "7d": 20 };
   let triggerRef = null;
   let onSavedCb = null;
   let bound = false;
   let saving = false;
+  let activeBudgetRef = null;
+  let activeSyncRef = null;
+  const boundBtns = typeof WeakSet === "function" ? new WeakSet() : null;
 
   const getEl = (id) => (typeof document !== "undefined" && typeof document.getElementById === "function" ? document.getElementById(id) : null);
+  const esc = (s) => (typeof V9.escHtml === "function"
+    ? V9.escHtml(s)
+    : String(s ?? "").replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;").replace(/"/g, "&quot;").replace(/'/g, "&#39;"));
+
+  function fmtUsd(val) {
+    if (typeof V9.fmtBudgetUsd === "function") return V9.fmtBudgetUsd(val);
+    if (typeof V9.fmtUsd === "function") return String(V9.fmtUsd(val) ?? "$0").replace(/^(-?\$[\d,]+)\.00$/, "$1");
+    const n = Number(val || 0);
+    if (!Number.isFinite(n)) return "$0";
+    const cents = Math.round(Math.abs(n) * 100), sign = n < 0 && cents > 0 ? "-" : "";
+    return cents % 100 === 0 ? `${sign}$${Math.round(cents / 100)}` : `${sign}$${(cents / 100).toFixed(2)}`;
+  }
 
   function readWindowLimit(budget, winKey) {
     const raw = budget && budget.windows && budget.windows[winKey] && budget.windows[winKey].limit_usd;
@@ -96,14 +112,14 @@
 
   function invalidateStatsAndPacerCaches() {
     if (V9.state) V9.state.pacerData = null;
-    window?.V9AuthBoot?.clearWarmStats?.();
+    root?.V9AuthBoot?.clearWarmStats?.();
     V9.AuthBoot?.clearWarmStats?.();
   }
 
   function dispatchBudgetChanged(budget) {
     try {
-      if (typeof window !== "undefined" && typeof window.dispatchEvent === "function" && typeof CustomEvent === "function") {
-        window.dispatchEvent(new CustomEvent("v9-budget-changed", { detail: { budget } }));
+      if (typeof root.dispatchEvent === "function" && typeof CustomEvent === "function") {
+        root.dispatchEvent(new CustomEvent("v9-budget-changed", { detail: { budget } }));
       }
     } catch (_e) {}
   }
@@ -208,6 +224,130 @@
     });
   }
 
+  function estimateWindowCalls(w, spent, pacerApi) {
+    const raw = w.call_count ?? w.calls ?? w.estimated_calls ?? w.active_calls ?? pacerApi.call_count ?? pacerApi.calls;
+    if (raw != null && Number.isFinite(Number(raw))) {
+      const c = Math.max(0, Math.round(Number(raw)));
+      return `${c} ${c === 1 ? "call" : "calls"}`;
+    }
+    if (Array.isArray(w.series) && w.series.length > 1) {
+      let drops = 0;
+      for (let i = 1; i < w.series.length; i += 1) {
+        if (Number(w.series[i]?.remaining_usd) < Number(w.series[i - 1]?.remaining_usd) - 0.0001) drops += 1;
+      }
+      if (drops > 0) return `~${drops} ${drops === 1 ? "call" : "calls"}`;
+    }
+    return spent > 0 ? "Active spend" : "0 calls";
+  }
+
+  function readWindowMetrics(b, winKey, bundle) {
+    const budget = b && typeof b === "object" ? b : {};
+    const w = (budget.windows && budget.windows[winKey]) || {};
+    const pacerApi = bundle?.quota_and_pools?.pacer_summary?.api?.[winKey] || {};
+    const limit = Number.isFinite(Number(w.limit_usd)) && Number(w.limit_usd) >= 0 ? Number(w.limit_usd) : readWindowLimit(budget, winKey);
+    const spentRaw = Number(w.spent_usd ?? pacerApi.spent_usd ?? 0);
+    const spent = Number.isFinite(spentRaw) && spentRaw >= 0 ? Math.round(spentRaw * 100) / 100 : 0;
+    const remRaw = w.headroom_usd != null ? Number(w.headroom_usd) : (w.remaining_usd != null ? Number(w.remaining_usd) : limit - spent);
+    const rem = Number.isFinite(remRaw) ? Math.max(0, Math.round(remRaw * 100) / 100) : Math.max(0, Math.round((limit - spent) * 100) / 100);
+    const over = spent > limit ? Math.round((spent - limit) * 100) / 100 : 0;
+    const pctUsed = limit > 0 ? Math.min(100, Math.max(0, Math.round((spent / limit) * 1000) / 10)) : (spent > 0 ? 100 : 0);
+    const headroomOk = w.headroom_ok !== undefined ? Boolean(w.headroom_ok) : (limit <= 0 ? spent <= 0 : spent < limit);
+    const state = (limit > 0 && spent >= limit) || (limit <= 0 && spent > 0) ? "fault" : (!headroomOk || pctUsed >= 80 ? "warn" : "nominal");
+    return { limit, spent, rem, over, pctUsed, headroomOk, state, callsText: estimateWindowCalls(w, spent, pacerApi) };
+  }
+
+  function resolveBudgetPill(b, w5, w7) {
+    const budget = b && typeof b === "object" ? b : {};
+    const m5 = w5 || {}, m7 = w7 || {};
+    const raw = String(budget.state || "").trim(), up = raw.toUpperCase();
+    const uncfg = up === "NOT CONFIGURED" || up === "UNCONFIGURED" || budget.configured === false;
+    if (up === "OVER" || up === "BLOCKED" || up === "BUDGET_LOW" || (!uncfg && (m5.over > 0 || m7.over > 0 || m5.state === "fault" || m7.state === "fault"))) {
+      return { state: "crit", label: up === "BLOCKED" ? "BLOCKED" : "OVER" };
+    }
+    if (up === "WARN" || up === "CAUTION" || up === "LOW HEADROOM" || (!uncfg && (m5.headroomOk === false || m7.headroomOk === false))) {
+      return { state: "warn", label: up === "WARN" || up === "CAUTION" ? up : "LOW HEADROOM" };
+    }
+    if (uncfg) return { state: "nominal", label: "Not Configured" };
+    return { state: "nominal", label: raw || "OK" };
+  }
+
+  function resolveCatalogMeta(bundle, b, pill) {
+    const bun = bundle && typeof bundle === "object" ? bundle : {};
+    const budget = b && typeof b === "object" ? b : {};
+    const p = pill && typeof pill === "object" ? pill : { state: "nominal", label: "OK" };
+    const pc = bun.pricing_catalog && typeof bun.pricing_catalog === "object" ? bun.pricing_catalog : {};
+    const sync = bun.catalog_sync && typeof bun.catalog_sync === "object" ? bun.catalog_sync : null;
+    const drift = (bun.model_drift_status && typeof bun.model_drift_status === "object" ? bun.model_drift_status : bun.billing_comparison?.drift_status) || {};
+    const ver = String(budget.catalog_version || pc.catalog_version || pc.version || sync?.local_version || "").trim();
+    const rev = pc.catalog_revision ?? sync?.effective_revision ?? sync?.bundled_revision ?? null;
+    const dCount = Number(drift.drift_count || 0), dStat = String(drift.status || "").trim().toUpperCase();
+    const bookTxt = ver ? `Price Book ${ver}${rev != null ? ` (rev ${rev})` : ""}` : (rev != null ? `Price Book rev ${rev}` : "Bundled Price Book");
+    const govTxt = budget.configured === false ? "API key not configured" : (budget.min_headroom_usd != null ? `Min headroom ${fmtUsd(budget.min_headroom_usd)}` : `Governor ${p.label}`);
+    const footTxt = [bookTxt, govTxt].filter(Boolean).join(" · ");
+    const btnLabel = dStat === "DRIFT_DETECTED" && dCount > 0 ? `Price Book · ${dCount} drift` : (ver ? `Price Book (${ver})` : "Price Book");
+    const syncPayload = sync || {
+      effective_revision: rev || 1, upstream_revision: rev || 1, local_version: ver || undefined,
+      diff: { revision_from: rev || 1, revision_to: rev || 1, updated_at: ver || "bundled", summary_lines: [footTxt] },
+    };
+    return { btnLabel, footTxt, syncPayload };
+  }
+
+  function renderWindowCardHtml(label, m) {
+    const pctRound = Math.round(m.pctUsed), remTxt = m.over > 0 ? `${fmtUsd(m.over)} over` : `${fmtUsd(m.rem)} left`;
+    return `<div class="v9-api-gov-cell" data-state="${esc(m.state)}"><div class="va-kpi-gauge-head"><span class="va-kpi-gauge-label">${esc(label)}</span><span class="v9-kpi-head-pill">${esc(pctRound)}% used</span></div><div class="va-kpi-gauge-val">${esc(fmtUsd(m.spent))} / ${esc(fmtUsd(m.limit))}</div><div class="va-kpi-gauge-track" role="progressbar" aria-valuenow="${pctRound}" aria-valuemin="0" aria-valuemax="100" aria-label="${esc(label)} spend"><div class="va-kpi-gauge-fill v9-api-gov-fill" data-state="${esc(m.state)}" style="inline-size:${m.pctUsed.toFixed(1)}%"></div></div><div class="va-kpi-gauge-stats v9-kpi-foot"><span>${esc(remTxt)}</span><span>${esc(m.callsText)}</span></div></div>`;
+  }
+
+  function bindBudgetCardActions(bodyEl) {
+    const onAction = (id, el) => {
+      if (id === "v9ApiEditLimitsBtn") openDialog({ budget: activeBudgetRef, triggerEl: el || null });
+      else if (id === "v9ApiPriceBookBtn") V9.CatalogBanner?.openDiffModal?.(activeSyncRef);
+    };
+    ["v9ApiEditLimitsBtn", "v9ApiPriceBookBtn"].forEach((id) => {
+      const btn = getEl(id);
+      if (btn && !boundBtns?.has(btn) && typeof btn.addEventListener === "function") {
+        boundBtns?.add(btn);
+        btn.addEventListener("click", () => onAction(id, btn));
+      }
+    });
+    if (!boundBtns?.has(bodyEl) && typeof bodyEl.addEventListener === "function") {
+      boundBtns?.add(bodyEl);
+      bodyEl.addEventListener("click", (ev) => {
+        const hit = ev?.target?.closest ? ev.target.closest("#v9ApiEditLimitsBtn, #v9ApiPriceBookBtn") : ev?.target;
+        const id = hit && hit.id;
+        if ((id === "v9ApiEditLimitsBtn" || id === "v9ApiPriceBookBtn") && !boundBtns?.has(hit)) onAction(id, hit);
+      });
+    }
+  }
+
+  function renderApiBudgetCard(bundle) {
+    const cardEl = getEl("v9ApiBudgetCard"), bodyEl = getEl("v9ApiBudgetBody");
+    if (!cardEl || !bodyEl || !bundle || typeof bundle !== "object") return;
+    const b = bundle.gemini_api_budget && typeof bundle.gemini_api_budget === "object"
+      ? bundle.gemini_api_budget
+      : (V9.state?.demoMode && typeof V9.DemoQuota?.buildDemoBudget === "function" ? V9.DemoQuota.buildDemoBudget(bundle) : {});
+    const w5 = readWindowMetrics(b, "5h", bundle), w7 = readWindowMetrics(b, "7d", bundle);
+    const pill = resolveBudgetPill(b, w5, w7), cat = resolveCatalogMeta(bundle, b, pill);
+    activeBudgetRef = b;
+    activeSyncRef = cat.syncPayload;
+    const subEl = getEl("v9ApiBudgetSub"), footEl = getEl("v9ApiBudgetFoot");
+    if (subEl) {
+      const sumTxt = `5h ${fmtUsd(w5.spent)}/${fmtUsd(w5.limit)} · 7d ${fmtUsd(w7.spent)}/${fmtUsd(w7.limit)}`;
+      subEl.innerHTML = `<span class="v9-billing-span v9-mono-num">${esc(sumTxt)}</span> <span class="va-pill" data-variant="status" data-state="${esc(pill.state)}">${esc(pill.label)}</span>`;
+    }
+    const priceBtn = typeof V9.CatalogBanner?.openDiffModal === "function"
+      ? `<button type="button" id="v9ApiPriceBookBtn" class="va-btn v9-nav-btn">${esc(cat.btnLabel)}</button>` : "";
+    bodyEl.innerHTML = `<div class="v9-api-gov-strip">${renderWindowCardHtml("5h Window", w5)}${renderWindowCardHtml("7d Weekly", w7)}</div><div class="v9-budget-actions"><button type="button" id="v9ApiEditLimitsBtn" class="va-btn v9-nav-btn">Edit Limits</button>${priceBtn}</div>`;
+    bindBudgetCardActions(bodyEl);
+    if (footEl) footEl.textContent = cat.footTxt;
+  }
+
+  if (typeof root.addEventListener === "function" && !V9._v9ApiBudgetListenersBound) {
+    V9._v9ApiBudgetListenersBound = true;
+    root.addEventListener("v9-budget-changed", () => {
+      if (V9.state?.bundle && getEl("v9ApiBudgetCard") && getEl("v9ApiBudgetBody")) renderApiBudgetCard(V9.state.bundle);
+    });
+  }
+
   V9.BudgetLimits = {
     DEFAULTS,
     openDialog,
@@ -215,5 +355,12 @@
     bindEvents,
     handleSave,
     fetchBudgetStatus,
+  };
+  V9.ApiBudget = {
+    render: renderApiBudgetCard,
+    renderApiBudgetCard,
+    readWindowMetrics,
+    resolveBudgetPill,
+    resolveCatalogMeta,
   };
 })();

@@ -260,15 +260,15 @@ const sun2023Norm = HM.normalizeHeatmapSeries([{ date: "2023-05-01", steps: 100,
   period: { timeframe: "year", horizon_mode: "to_date", start_date: "2023-01-01", end_date: "2023-12-31", anchor_date: "2023-12-31" },
 });
 
-// 4. Mobile 26w in early-year MTD keeps active March days visible instead of blank Jul-Dec
+// 4. Mobile (390px) keeps >=52w full calendar grid (53w) with March visible, hidden weeks toggle, and no '$'
 ctx.innerWidth = 390;
 V9.state.heatPinned = false;
 const marSeries = [{ date: "2026-03-10", steps: 250, tokens: 2500, cost_usd: 2.5, sessions: 1, future: false, in_window: true }];
 HM.renderHeatmap({ period: { timeframe: "month", horizon_mode: "to_date", start_date: "2026-03-01", end_date: "2026-03-15", anchor_date: "2026-03-15" }, heatmap_series: marSeries });
 const mobHtml = ctx.document.getElementById("v9HeatHost").innerHTML;
-const mobBtnTxt = ctx.document.getElementById("v9HeatWeeksBtn").textContent;
+const mobWeeksBtnHidden = Boolean(ctx.document.getElementById("v9HeatWeeksBtn").hidden);
 
-// 5. Locale formatters V9.fmtDate + V9.fmtUsd in formatCalendarDate, cell titles & inspect readout
+// 5. Locale formatter V9.fmtDate honored in formatCalendarDate, cell titles & inspect readout; '$' forbidden even if metric='cost'
 ctx.innerWidth = 1440;
 V9.state.heatPinned = false;
 V9.setDisplayPrefs({ dateFormat: "dmy", usdStyle: "cents" });
@@ -288,9 +288,10 @@ console.log(JSON.stringify({
   rollLen: rollNorm.series.length, rollFirst: rollNorm.series[0].date, rollLast: rollNorm.series[rollNorm.series.length - 1].date,
   rollSummary, rollHas52Grid: rollHtml.includes("grid-template-columns:repeat(52,"),
   sun2023First: sun2023Norm.series[0].date, sun2023Last: sun2023Norm.series[sun2023Norm.series.length - 1].date, sun2023Len: sun2023Norm.series.length,
-  mobHasMar10: mobHtml.includes('data-date="2026-03-10"'), mobHas26Grid: mobHtml.includes("grid-template-columns:repeat(26,"), mobBtnTxt,
-  dmyCalDate, dmyHasDate: dmyHtml.includes("Wed, 15 Apr 2026"), dmyHasUsd: dmyHtml.includes("$18.75"),
-  customHasDate: customHtml.includes("Wed, LOC(2026-04-15)"), customHasUsd: customHtml.includes("USD(18.75)"),
+  mobHasMar10: mobHtml.includes('data-date="2026-03-10"'), mobHas53Grid: mobHtml.includes("grid-template-columns:repeat(53,"),
+  mobWeeksBtnHidden, mobHasDollar: mobHtml.includes("$"),
+  dmyCalDate, dmyHasDate: dmyHtml.includes("Wed, 15 Apr 2026"), dmyHasSteps: dmyHtml.includes("1,500 steps"), dmyHasDollar: dmyHtml.includes("$"),
+  customHasDate: customHtml.includes("Wed, LOC(2026-04-15)"), customHasDollar: customHtml.includes("$") || customHtml.includes("USD("),
 }));
 """
     out = _run_node(tmp_path, "v500_heatmap.cjs", ["v9_state.js", "v9_analytics_state.js", "v9_heatmap.js"], body)
@@ -309,11 +310,11 @@ console.log(JSON.stringify({
     assert "Rolling 52w" in out["rollSummary"] and out["rollHas52Grid"]
 
     assert out["sun2023First"] == "2022-12-26" and out["sun2023Last"] == "2023-12-31" and out["sun2023Len"] == 371
-    assert out["mobHasMar10"] and out["mobHas26Grid"] and out["mobBtnTxt"] == "Show 53w"
+    assert out["mobHasMar10"] and out["mobHas53Grid"] and out["mobWeeksBtnHidden"] and not out["mobHasDollar"]
 
     assert out["dmyCalDate"] == "Wed, 15 Apr 2026"
-    assert out["dmyHasDate"] and out["dmyHasUsd"]
-    assert out["customHasDate"] and out["customHasUsd"]
+    assert out["dmyHasDate"] and out["dmyHasSteps"] and not out["dmyHasDollar"]
+    assert out["customHasDate"] and not out["customHasDollar"]
 
 
 def test_v500_owned_js_line_and_function_budgets() -> None:

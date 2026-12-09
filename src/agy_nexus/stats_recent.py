@@ -11,21 +11,13 @@ from pathlib import Path
 from typing import Any
 
 from agy_nexus.model_pricing import (
-    SUNSET_REPLACEMENTS,
-    classify_model_key,
-    classify_model_key_status,
-    compute_step_cost_micros,
-    get_model_specs_map,
-    is_model_sunset,
-    split_estimated_tokens,
+    SUNSET_REPLACEMENTS, classify_model_key, classify_model_key_status, compute_step_cost_micros,
+    get_model_specs_map, is_model_sunset, resolve_rate_epoch, split_estimated_tokens,
 )
 from agy_nexus.project_stats import resolve_session_project_identity
 from agy_nexus.stats_aggregator import _resolve_sub_conv_model
 from agy_nexus.stats_metrics import _slot_set_for_epoch_span
-from agy_nexus.stats_series import (
-    MODEL_SHORT_LABELS,
-    resolve_canonical_project,
-)
+from agy_nexus.stats_series import MODEL_SHORT_LABELS, resolve_canonical_project
 from agy_nexus.stats_budget_views import build_pool_split_recent
 from agy_nexus.telemetry_scanner import DISPLAY_TZ, to_1h_slot
 
@@ -220,27 +212,50 @@ def _window_obj(st: int, tk: int, cm: int, tot_st: int, tot_tk: int, tot_cm: int
     }
 
 
-def _top_models_list(
-    mod_map: dict[str, list[int]], specs: dict[str, dict[str, Any]], *, limit: int = 5, include_pool: bool = False,
-) -> list[dict[str, Any]]:
-    items = sorted(((mk, v) for mk, v in (mod_map or {}).items() if v[0] > 0 or v[1] > 0), key=lambda kv: (-kv[1][0], -kv[1][1], -kv[1][2], kv[0]))
-    tot_st, tot_tk = sum(v[0] for _, v in items), sum(v[1] for _, v in items)
-    out: list[dict[str, Any]] = []
-    for mk, (st, tk, cm) in items[:limit]:
-        pct = round((st / tot_st) * 100.0, 1) if tot_st > 0 else (round((tk / tot_tk) * 100.0, 1) if tot_tk > 0 else 0.0)
-        row: dict[str, Any] = {
-            "model_key": mk, "label": MODEL_SHORT_LABELS.get(mk, str((specs.get(mk) or {}).get("short_label") or mk)),
-            "steps": int(st), "tokens": int(tk), "cost_micros": int(cm), "pct": pct,
-        }
-        if include_pool:
-            raw_pk = str((specs.get(mk) or {}).get("pool_key") or "google").lower()
-            is_g = raw_pk == "google"
-            row["pool_key"], row["pool"] = ("google" if is_g else raw_pk), ("Google" if is_g else "Partner")
-        out.append(row)
+def _model_rate_and_pool(
+    mk: str, specs: dict[str, dict[str, Any]], *, cm: int, date_iso: str = "", bg_dir: Path | None = None, include_pool: bool = True,
+) -> dict[str, Any]:
+    """Build api_retail_usd/est_cost_usd, pool/pool_key, and per-1M rate fields for recent model rows."""
+    retail = round(max(0, int(cm)) / 1_000_000.0, 2)
+    out: dict[str, Any] = {"est_cost_usd": retail, "api_retail_usd": retail}
+    if include_pool:
+        raw_pk = str((specs.get(mk) or {}).get("pool_key") or "google").lower()
+        is_g = raw_pk == "google"
+        out["pool_key"], out["pool"] = ("google" if is_g else raw_pk), ("Google" if is_g else "Partner")
+    if specs or bg_dir is not None:
+        ep = resolve_rate_epoch(mk, date_iso, forecast=False, bg_dir=bg_dir)
+        out["input_usd_per_1m"] = round(max(0, int(ep.get("input_micros") or 0)) / 1_000_000.0, 4)
+        out["cached_usd_per_1m"] = round(max(0, int(ep.get("cache_read_micros") or 0)) / 1_000_000.0, 4)
+        out["output_usd_per_1m"] = round(max(0, int(ep.get("output_micros") or 0)) / 1_000_000.0, 4)
     return out
 
 
-def _build_pool_split_window(mod_map: dict[str, list[int]], specs: dict[str, dict[str, Any]]) -> dict[str, Any]:
+def _enrich_breakdown_items(items: list[Any], specs: dict[str, dict[str, Any]], *, date_iso: str, bg_dir: Path | None) -> None:
+    for item in items:
+        if isinstance(item, dict) and (mk := str(item.get("model_key") or "")):
+            cm = int(item.get("cost_micros") if item.get("cost_micros") is not None else (item.get("cost_usd_micros") or 0))
+            for k, v in _model_rate_and_pool(mk, specs, cm=cm, date_iso=date_iso, bg_dir=bg_dir, include_pool=True).items():
+                item.setdefault(k, v)
+
+
+def _top_models_list(
+    mod_map: dict[str, list[int]], specs: dict[str, dict[str, Any]], *,
+    limit: int = 5, include_pool: bool = True, date_iso: str = "", bg_dir: Path | None = None,
+) -> list[dict[str, Any]]:
+    items = sorted(((mk, v) for mk, v in (mod_map or {}).items() if v[0] > 0 or v[1] > 0), key=lambda kv: (-kv[1][0], -kv[1][1], -kv[1][2], kv[0]))
+    tot_st, tot_tk = sum(v[0] for _, v in items), sum(v[1] for _, v in items)
+    return [
+        {
+            "model_key": mk, "label": MODEL_SHORT_LABELS.get(mk, str((specs.get(mk) or {}).get("short_label") or mk)),
+            "steps": int(st), "tokens": int(tk), "cost_micros": int(cm),
+            "pct": round((st / tot_st) * 100.0, 1) if tot_st > 0 else (round((tk / tot_tk) * 100.0, 1) if tot_tk > 0 else 0.0),
+            **_model_rate_and_pool(mk, specs, cm=cm, date_iso=date_iso, bg_dir=bg_dir, include_pool=include_pool),
+        }
+        for mk, (st, tk, cm) in items[:limit]
+    ]
+
+
+def _build_pool_split_window(mod_map: dict[str, list[int]], specs: dict[str, dict[str, Any]], *, date_iso: str = "", bg_dir: Path | None = None) -> dict[str, Any]:
     g_st = g_tk = g_cm = p_st = p_tk = p_cm = 0
     for mk, (st, tk, cm) in (mod_map or {}).items():
         if str((specs.get(mk) or {}).get("pool_key") or "google").lower() == "google":
@@ -248,24 +263,18 @@ def _build_pool_split_window(mod_map: dict[str, list[int]], specs: dict[str, dic
         else:
             p_st, p_tk, p_cm = p_st + int(st), p_tk + int(tk), p_cm + int(cm)
     tot_st, tot_tk = g_st + p_st, g_tk + p_tk
-    if tot_st > 0:
-        g_pct = round((g_st / tot_st) * 100.0, 1)
-        p_pct = round(max(0.0, 100.0 - g_pct), 1)
-    elif tot_tk > 0:
-        g_pct = round((g_tk / tot_tk) * 100.0, 1)
-        p_pct = round(max(0.0, 100.0 - g_pct), 1)
-    else:
-        g_pct = p_pct = 0.0
+    g_pct = round((g_st / tot_st) * 100.0, 1) if tot_st > 0 else (round((g_tk / tot_tk) * 100.0, 1) if tot_tk > 0 else 0.0)
+    p_pct = round(max(0.0, 100.0 - g_pct), 1) if (tot_st > 0 or tot_tk > 0) else 0.0
     return {
-        "google_pct": g_pct, "partner_pct": p_pct,
-        "google_steps": g_st, "partner_steps": p_st,
-        "google_tokens": g_tk, "partner_tokens": p_tk,
-        "google_cost_micros": g_cm, "partner_cost_micros": p_cm,
-        "top_models": _top_models_list(mod_map, specs, include_pool=True),
+        "google_pct": g_pct, "partner_pct": p_pct, "google_steps": g_st, "partner_steps": p_st,
+        "google_tokens": g_tk, "partner_tokens": p_tk, "google_cost_micros": g_cm, "partner_cost_micros": p_cm,
+        "top_models": _top_models_list(mod_map, specs, include_pool=True, date_iso=date_iso, bg_dir=bg_dir),
     }
 
 
-def _attach_row_windows(bundle: dict[str, Any], acc: dict[str, Any], specs: dict[str, dict[str, Any]], *, is_live: bool) -> None:
+def _attach_row_windows(
+    bundle: dict[str, Any], acc: dict[str, Any], specs: dict[str, dict[str, Any]], *, is_live: bool, date_iso: str = "", bg_dir: Path | None = None,
+) -> None:
     def _tot(bucket: str) -> dict[str, list[int]]:
         return {wk: [sum(v[i] for v in acc[bucket][wk].values()) for i in range(3)] for wk in _ROLLING_WINS}
 
@@ -289,13 +298,8 @@ def _attach_row_windows(bundle: dict[str, Any], acc: dict[str, Any], specs: dict
             row.setdefault("sunset_date", None)
             row.setdefault("replacement_models", [])
         has_use = any((
-            int(row.get("actual_calls") or 0) > 0,
-            int(row.get("est_tokens") or 0) > 0,
-            int(row.get("cost_usd_micros") or 0) > 0,
-            *(
-                int((row.get(k) or {}).get("steps") or 0) > 0 or int((row.get(k) or {}).get("tokens") or 0) > 0
-                for k in ("last_5h", "prev_5h", "last_7d", "prev_7d")
-            ),
+            int(row.get("actual_calls") or 0) > 0, int(row.get("est_tokens") or 0) > 0, int(row.get("cost_usd_micros") or 0) > 0,
+            *(int((row.get(k) or {}).get("steps") or 0) > 0 or int((row.get(k) or {}).get("tokens") or 0) > 0 for k in ("last_5h", "prev_5h", "last_7d", "prev_7d")),
         ))
         if (not is_dep) or has_use:
             kept_models.append(row)
@@ -304,13 +308,19 @@ def _attach_row_windows(bundle: dict[str, Any], acc: dict[str, Any], specs: dict
     for row in bundle.get("subagent_list") or []:
         rk = str(row.get("role") or "")
         _fill(row, "sub", rk, sub_tot)
-        row["recent_models"] = {"5h": _top_models_list(acc["sub_mods"]["5h"].get(rk, {}), specs), "7d": _top_models_list(acc["sub_mods"]["7d"].get(rk, {}), specs)}
+        row["recent_models"] = {
+            "5h": _top_models_list(acc["sub_mods"]["5h"].get(rk, {}), specs, date_iso=date_iso, bg_dir=bg_dir),
+            "7d": _top_models_list(acc["sub_mods"]["7d"].get(rk, {}), specs, date_iso=date_iso, bg_dir=bg_dir),
+        }
 
     p_hier = bundle.get("project_hierarchy") or {}
     for proj in [*(p_hier.get("top_projects") or []), *(p_hier.get("idle_projects") or [])]:
         pid = str(proj.get("project_id") or "")
         _fill(proj, "proj", pid, proj_tot)
-        proj["recent_pool_split"] = {"5h": _build_pool_split_window(acc["proj_mods"]["5h"].get(pid, {}), specs), "7d": _build_pool_split_window(acc["proj_mods"]["7d"].get(pid, {}), specs)}
+        proj["recent_pool_split"] = {
+            "5h": _build_pool_split_window(acc["proj_mods"]["5h"].get(pid, {}), specs, date_iso=date_iso, bg_dir=bg_dir),
+            "7d": _build_pool_split_window(acc["proj_mods"]["7d"].get(pid, {}), specs, date_iso=date_iso, bg_dir=bg_dir),
+        }
 
 
 def enrich_bundle_with_recent_windows(
@@ -352,26 +362,35 @@ def enrich_bundle_with_recent_windows(
         parent_model_map=parent_model_map, main_mk=main_mk, main_switch_date=main_switch_date,
         agent_target_map=agent_target_map, bg_dir=bg_dir,
     )
-    specs = get_model_specs_map()
-    _attach_row_windows(bundle, acc, specs, is_live=is_live)
+    specs, date_iso = get_model_specs_map(), now_loc.date().isoformat()
+    _attach_row_windows(bundle, acc, specs, is_live=is_live, date_iso=date_iso, bg_dir=bg_dir)
     bundle["pool_split_recent"] = build_pool_split_recent(acc["mod"], specs, is_live=is_live)
 
     if target_pid:
+        rate_keys = ("pool", "pool_key", "est_cost_usd", "api_retail_usd", "input_usd_per_1m", "cached_usd_per_1m", "output_usd_per_1m")
         breakdown = [
             {
-                "model_key": r["model_key"], "label": r["label"], "short_label": r["short_label"],
-                "pool": r["pool"], "pool_key": r["pool_key"],
+                "model_key": r["model_key"], "label": r.get("label") or r["model_key"], "short_label": r.get("short_label") or r["model_key"],
                 "steps": int(r.get("actual_calls") or 0), "actual_calls": int(r.get("actual_calls") or 0),
                 "tokens": int(r.get("est_tokens") or 0), "est_tokens": int(r.get("est_tokens") or 0),
-                "cost_micros": int(r.get("cost_usd_micros") or 0), "cost_usd": float(r.get("est_cost_usd") or 0.0),
+                "cost_micros": int(r.get("cost_usd_micros") or 0),
+                "cost_usd": float(r["est_cost_usd"]) if r.get("est_cost_usd") is not None else round(int(r.get("cost_usd_micros") or 0) / 1_000_000.0, 2),
                 "steps_pct": float(r.get("actual_pct") or 0.0), "tokens_pct": float(r.get("token_share_pct") or 0.0),
                 "cost_pct": float(r.get("cost_share_pct") or 0.0), "share_pct": float(r.get("actual_pct") or 0.0),
                 "last_5h": r["last_5h"], "prev_5h": r["prev_5h"], "last_7d": r["last_7d"], "prev_7d": r["prev_7d"],
+                **{k: r[k] for k in rate_keys if r.get(k) is not None},
             }
             for r in (bundle.get("model_usage_vs_target") or [])
             if any((int(r.get("actual_calls") or 0), int(r.get("est_tokens") or 0), int(r.get("cost_usd_micros") or 0), int((r.get("last_5h") or {}).get("steps") or 0), int((r.get("last_7d") or {}).get("steps") or 0)))
         ]
+        _enrich_breakdown_items(breakdown, specs, date_iso=date_iso, bg_dir=bg_dir)
         breakdown.sort(key=lambda x: (-x["steps"], -x["tokens"], -x["cost_micros"], x["model_key"]))
         bundle["model_breakdown"] = breakdown
         if isinstance(bundle.get("project_scope"), dict):
             bundle["project_scope"]["model_breakdown"] = breakdown
+    elif isinstance(bundle.get("model_breakdown"), dict):
+        for wk in ("last_5h", "last_7d"):
+            if isinstance(bundle["model_breakdown"].get(wk), list):
+                _enrich_breakdown_items(bundle["model_breakdown"][wk], specs, date_iso=date_iso, bg_dir=bg_dir)
+    elif isinstance(bundle.get("model_breakdown"), list):
+        _enrich_breakdown_items(bundle["model_breakdown"], specs, date_iso=date_iso, bg_dir=bg_dir)

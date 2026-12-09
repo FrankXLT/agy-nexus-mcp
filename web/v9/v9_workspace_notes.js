@@ -7,7 +7,9 @@
     ? V9.isLiveAuthenticated()
     : Boolean(s && !s.demoMode && (s.sessionUnlocked || s.passphrase)));
 
-  const ns = { scope: "all", projectId: "", projectIds: [], unreadOnly: false, showHistory: false, selectedId: "", bundle: null, reqSeq: 0, hostEl: null };
+  const ns = { scope: "all", projectId: "", projectIds: [], unreadOnly: false, showHistory: false, selectedId: "", bundle: null, reqSeq: 0, hostEl: null, lastSolo: "" };
+  const getDefaultHost = () => (typeof document !== "undefined" && typeof document.getElementById === "function"
+    ? (document.getElementById("v9RelaysHost") || document.getElementById("v9WsNotesPanel")) : null);
 
   function el(tag, clsOrAttrs, text, kids) {
     const node = document.createElement(tag);
@@ -16,6 +18,7 @@
       Object.keys(clsOrAttrs).forEach((k) => {
         const v = clsOrAttrs[k];
         if (k === "class") node.className = String(v || "");
+        else if (k === "value") node.setAttribute(k, String(v ?? ""));
         else if (v !== undefined && v !== null && v !== "") node.setAttribute(k, String(v));
       });
     }
@@ -49,15 +52,15 @@
     const targets = normalizeProjectIds(projectFilter);
     if (!targets.length) return true;
     if (!msg || typeof msg !== "object") return false;
-    const senderPid = String(msg.sender_project_id || "").trim().toLowerCase();
-    const senderSlug = String(msg.sender_slug || "").trim().toLowerCase();
-    const senderTag = String(msg.sender_tag || "").trim().toLowerCase();
-    const targetPids = Array.isArray(msg.target_project_ids) ? msg.target_project_ids.map((id) => String(id || "").trim().toLowerCase()) : [];
-    const targetTags = Array.isArray(msg.target_tags) ? msg.target_tags.map((t) => String(t || "").trim().toLowerCase()) : [];
+    const vals = [
+      msg.sender_project_id, msg.sender_slug, msg.sender_tag, msg.sender_project_name,
+      ...(Array.isArray(msg.target_project_ids) ? msg.target_project_ids : []),
+      ...(Array.isArray(msg.target_tags) ? msg.target_tags : []),
+      ...(msg.target_names && typeof msg.target_names === "object" ? Object.values(msg.target_names) : []),
+    ].map((x) => String(x || "").trim().toLowerCase()).filter(Boolean);
     return targets.some((target) => {
       const bare = target.replace(/^@/, ""), tag = `@${bare}`;
-      return senderPid === target || senderSlug === bare || senderTag === tag
-        || targetPids.includes(target) || targetTags.includes(tag);
+      return vals.includes(target) || vals.includes(bare) || vals.includes(tag);
     });
   }
 
@@ -69,15 +72,18 @@
 
   function filterNotesLocally(messages, opts) {
     const o = opts && typeof opts === "object" ? opts : {};
-    const projFilter = (Array.isArray(o.project_ids) && o.project_ids.length) ? o.project_ids : o.project_id;
+    const projFilter = (Array.isArray(o.project_ids) && o.project_ids.length) ? o.project_ids : (o.project_id || o.solo_project);
     const hasProjFilter = normalizeProjectIds(projFilter).length > 0;
     return (Array.isArray(messages) ? messages : []).filter((msg) => {
       if (!msg || typeof msg !== "object" || msg.retracted) return false;
       if (!o.include_superseded && msg.superseded_by) return false;
-      if (o.scope === "oaw" && msg.scope !== "oaw") return false;
-      if (o.scope === "directed" && msg.scope !== "directed") return false;
+      const msgScope = String(msg.scope || "").toLowerCase();
+      if (o.scope === "oaw" && msgScope !== "oaw") return false;
+      if (o.scope === "directed" && msgScope !== "directed") return false;
       if (o.scope === "gemini" && !isGeminiRequest(msg)) return false;
-      if (hasProjFilter && !matchesProject(msg, projFilter)) return false;
+      if (hasProjFilter && !matchesProject(msg, projFilter)) {
+        if (!(o.include_broadcast !== false && (msgScope === "all" || msgScope === "oaw"))) return false;
+      }
       if (o.unread_only && !isUnreadNote(msg)) return false;
       return true;
     });
@@ -129,17 +135,33 @@
     return Array.from(byLabel.values());
   }
 
-  function resolveActiveProjectIds(chips) {
+  function resolveActiveScope(chips, bundle) {
     const wanted = normalizeProjectIds(ns.projectIds && ns.projectIds.length ? ns.projectIds : ns.projectId);
-    if (!wanted.length) return [];
-    const hit = (Array.isArray(chips) ? chips : []).find((c) => (c.projectIds || [c.id]).some((pid) => wanted.includes(String(pid || "").trim().toLowerCase())));
-    return hit ? (hit.projectIds || [hit.id]) : (ns.projectIds.length ? ns.projectIds : [ns.projectId]).filter(Boolean);
+    if (!wanted.length) return { ids: [], label: "" };
+    const out = new Set(wanted), wantSet = new Set(wanted);
+    let label = "";
+    const addKeys = (vals, name) => {
+      const clean = vals.map((x) => String(x || "").trim()).filter(Boolean);
+      if (clean.some((x) => wantSet.has(x.toLowerCase()))) { clean.forEach((x) => out.add(x)); if (!label && name) label = String(name); }
+    };
+    const st = V9.state || {}, h = st.bundle?.project_hierarchy || {};
+    const extraProjs = [
+      ...(typeof V9.ProjectsModal?.collectProjects === "function" ? V9.ProjectsModal.collectProjects(st.bundle, st.wsTree, bundle) : []),
+      ...(Array.isArray(bundle?.project_statuses) ? bundle.project_statuses : []),
+      ...(Array.isArray(st.wsTree?.projects) ? st.wsTree.projects : []),
+      ...(Array.isArray(h.top_projects) ? h.top_projects : []),
+      ...(Array.isArray(h.idle_projects) ? h.idle_projects : []),
+      ...(Array.isArray(h.other_projects) ? h.other_projects : (Array.isArray(h.other_projects?.projects) ? h.other_projects.projects : [])),
+    ];
+    extraProjs.forEach((p) => p && addKeys([p.project_id, p.slug, p.repo_slug, p.project_name], p.project_name || p.slug));
+    out.forEach((v) => wantSet.add(String(v).toLowerCase()));
+    (Array.isArray(chips) ? chips : []).forEach((c) => addKeys([...(c.projectIds || [c.id]), c.label], c.label));
+    return { ids: Array.from(out), label: label || String(ns.projectId || "") };
   }
 
   function formatRoute(msg) {
-    const m = msg && typeof msg === "object" ? msg : {};
+    const m = msg && typeof msg === "object" ? msg : {}, scope = String(m.scope || "").toLowerCase();
     const sender = m.sender_tag || (m.sender_slug ? `@${m.sender_slug}` : m.sender_project_name || m.sender_project_id || "—");
-    const scope = String(m.scope || "").toLowerCase();
     const n = Number(m.recipient_count) || (Array.isArray(m.target_project_ids) ? m.target_project_ids.length : 0);
     if (scope === "all") return `${sender} -> all (${n})`;
     if (scope === "oaw") return `${sender} -> @oaw (${n})`;
@@ -155,16 +177,11 @@
     return false;
   }
 
-  function buildCopyPayload(msg) {
-    return [
-      msg.header || msg.summary || "Project Note",
-      `Route: ${formatRoute(msg)}`,
-      msg.created_ts || msg.created_at ? `Time: ${fmtTs(msg.created_ts || msg.created_at, msg.age)}` : "",
-      "",
-      msg.what_and_why || "",
-      msg.technical_nugget ? `\nTechnical Note:\n${msg.technical_nugget}` : "",
-    ].filter((l, i) => l !== "" || i === 3).join("\n").trim();
-  }
+  const buildCopyPayload = (msg) => [
+    msg.header || msg.summary || "Project Note", `Route: ${formatRoute(msg)}`,
+    msg.created_ts || msg.created_at ? `Time: ${fmtTs(msg.created_ts || msg.created_at, msg.age)}` : "",
+    "", msg.what_and_why || "", msg.technical_nugget ? `\nTechnical Note:\n${msg.technical_nugget}` : "",
+  ].filter((l, i) => l !== "" || i === 3).join("\n").trim();
 
   async function markNoteRead(msg) {
     if (!msg) return;
@@ -175,78 +192,68 @@
     }
     if (ns.bundle?.counts && Number(ns.bundle.counts.unread_count || 0) > 0) ns.bundle.counts.unread_count -= 1;
     if (!V9.state?.demoMode && isLiveAuth() && typeof V9.apiFetch === "function" && msg.id) {
-      try {
-        await V9.apiFetch("/web/api/workspace-notes/read", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ note_id: msg.id, status: "read" }) });
-      } catch (_err) {}
+      const body = { note_id: msg.id, status: "read" };
+      const callerProj = String(V9.state?.soloProject || "").trim();
+      if (callerProj) body.caller_project = callerProj;
+      try { await V9.apiFetch("/web/api/workspace-notes/read", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(body) }); } catch (_err) {}
     }
     V9.showToast?.("Marked read");
     render(ns.hostEl, ns.bundle);
+    V9.CockpitNav?.syncChrome?.();
   }
 
   function renderLockedPreview(containerEl, counts) {
-    const host = containerEl || ns.hostEl || document.getElementById("v9WsNotesPanel");
+    const host = containerEl || ns.hostEl || getDefaultHost();
     if (!host || typeof document.createElement !== "function") return null;
     const c = counts && typeof counts === "object" ? counts : {};
     const stats = [["Active 30d", c.active_30d_count], ["Unread", c.unread_count], ["Directed", c.directed_count], ["Stale", c.stale_count], ["Superseded", c.superseded_count], ["Active Projects", c.active_projects_count]]
       .map(([lbl, val]) => el("div", "v9-ws-notes-locked-stat", null, [el("dt", "v9-ws-notes-locked-lbl", lbl), el("dd", "v9-ws-notes-locked-val", String(Math.max(0, Number(val) || 0)))]));
-    const card = el("section", { class: "v9-ws-notes-locked-card", "aria-label": "Project Notes and Handoffs locked summary" }, null, [
-      el("div", "v9-ws-notes-locked-hdr", null, [el("span", "va-kicker", "Project Notes & Handoffs · 30d Summary"), el("span", { class: "v9-ws-notes-badge", "data-tone": "warn" }, "Locked")]),
+    const card = el("section", { class: "v9-ws-notes-locked-card", "aria-label": "Relays locked summary" }, null, [
+      el("div", "v9-ws-notes-locked-hdr", null, [el("span", "va-kicker", "Relays · 30d Summary"), el("span", { class: "v9-ws-notes-badge", "data-tone": "warn" }, "Locked")]),
       el("dl", "v9-ws-notes-locked-grid", null, stats),
-      el("p", "v9-ws-notes-locked-prompt", "Sign in to Studio to view project notes, @gemini requests, and handoff history."),
+      el("p", "v9-ws-notes-locked-prompt", "Sign in to Studio to view relays, @gemini requests, and project status."),
     ]);
-    clearNode(host); host.appendChild(card);
-    return card;
+    clearNode(host); host.appendChild(card); return card;
   }
 
-  function buildHeaderBar(signals) {
-    const gemBtn = el("button", { type: "button", class: "va-tb-btn v9-ws-notes-gemini-pill", "aria-pressed": String(ns.scope === "gemini"), title: "Filter to @gemini Requests" }, `@gemini Requests (${signals.geminiCount})`);
-    gemBtn.addEventListener("click", () => { ns.scope = ns.scope === "gemini" ? "all" : "gemini"; loadAndRender(ns.hostEl); });
-    const refreshBtn = el("button", { type: "button", class: "v9-nav-btn v9-ws-notes-refresh" }, "Refresh");
-    refreshBtn.addEventListener("click", () => refresh());
-    return el("header", "v9-ws-notes-hdr", null, [
-      el("div", "v9-ws-notes-hdr-left", null, [el("h2", "v9-ws-notes-title", "Project Notes & Handoffs"), gemBtn]),
-      el("div", "v9-ws-notes-hdr-right", null, [refreshBtn]),
-    ]);
-  }
-
-  function buildFilterBar(bundle, visibleCount, precomputedChips, activeProjIds) {
-    const scopeBtns = [["all", "All"], ["oaw", "@oaw"], ["directed", "Directed"], ["gemini", "@gemini"]].map(([key, label]) => {
-      const btn = el("button", { type: "button", class: "va-tb-btn", "data-v9-notes-scope": key, "aria-pressed": String(ns.scope === key) }, label);
-      btn.addEventListener("click", () => { if (ns.scope !== key) { ns.scope = key; loadAndRender(ns.hostEl); } });
-      return btn;
+  function buildToolbar(bundle, unreadCount, visibleCount, precomputedChips, activeProjIds, isScoped, scopedLabel) {
+    const scopeBtns = [["all", "All"], ["oaw", "OAW"], ["directed", "Directed"], ["gemini", "Gemini"]].map(([key, label]) => {
+      const b = el("button", { type: "button", class: "va-tb-btn", "data-v9-notes-scope": key, "aria-pressed": String(ns.scope === key) }, label);
+      b.addEventListener("click", () => { if (ns.scope !== key) { ns.scope = key; loadAndRender(ns.hostEl); } });
+      return b;
     });
-    const chips = Array.isArray(precomputedChips) ? precomputedChips : collectProjectChips(bundle);
-    const activeSet = new Set(normalizeProjectIds(Array.isArray(activeProjIds) ? activeProjIds : resolveActiveProjectIds(chips)));
-    const projChips = chips.map((p) => {
-      const chipIds = Array.isArray(p.projectIds) && p.projectIds.length ? p.projectIds : [p.id];
-      const active = chipIds.some((pid) => activeSet.has(String(pid || "").trim().toLowerCase()));
-      const btn = el("button", {
-        type: "button",
-        class: "v9-ghost-btn v9-ghost-btn-sm v9-ws-notes-proj-chip",
-        "data-v9-notes-proj": p.id,
-        "data-proj-chip": chipIds.join(","),
-        "aria-pressed": String(active),
-      }, p.label);
-      btn.addEventListener("click", () => {
-        ns.projectId = active ? "" : p.id;
-        ns.projectIds = active ? [] : chipIds.slice();
+    const chips = isScoped ? [] : (Array.isArray(precomputedChips) ? precomputedChips : collectProjectChips(bundle));
+    const activeSet = new Set(normalizeProjectIds(Array.isArray(activeProjIds) ? activeProjIds : resolveActiveScope(chips, bundle).ids));
+    let projSelect = null, selectedVal = "";
+    if (!isScoped) {
+      const opts = [el("option", { value: "" }, "All Projects"), ...chips.map((p) => {
+        const ids = Array.isArray(p.projectIds) && p.projectIds.length ? p.projectIds : [p.id], opt = el("option", { value: p.id }, p.label);
+        if (ids.some((pid) => activeSet.has(String(pid || "").trim().toLowerCase()))) { opt.selected = true; selectedVal = p.id; }
+        return opt;
+      })];
+      if (!selectedVal && opts.length) opts[0].selected = true;
+      projSelect = el("select", { id: "v9WsNotesProjSelect", class: "v9-select", "aria-label": "Filter relays by project" }, null, opts);
+      projSelect.value = selectedVal;
+      projSelect.addEventListener("change", () => {
+        const val = String(projSelect.value || "").trim(), hit = val ? chips.find((c) => c.id === val) : null;
+        ns.projectId = val; ns.projectIds = hit?.projectIds?.length ? hit.projectIds.slice() : (val ? [val] : []);
         loadAndRender(ns.hostEl);
       });
-      return btn;
-    });
-    const unreadChk = el("input", { type: "checkbox", id: "v9WsNotesUnreadChk" });
-    unreadChk.checked = ns.unreadOnly;
-    unreadChk.addEventListener("change", () => { ns.unreadOnly = Boolean(unreadChk.checked); loadAndRender(ns.hostEl); });
-    const histChk = el("input", { type: "checkbox", id: "v9WsNotesHistoryChk" });
-    histChk.checked = ns.showHistory;
-    histChk.addEventListener("change", () => { ns.showHistory = Boolean(histChk.checked); loadAndRender(ns.hostEl); });
-    return el("div", "v9-ws-notes-filters", null, [
-      el("div", { class: "va-tb-group", role: "group", "aria-label": "Filter project notes" }, null, scopeBtns),
-      projChips.length ? el("div", { class: "v9-ws-notes-proj-row", role: "group", "aria-label": "Filter by project" }, null, projChips) : null,
-      el("div", "v9-ws-notes-toggles", null, [
-        el("span", "v9-meta-inline", `${visibleCount} ${visibleCount === 1 ? "note" : "notes"}`),
-        el("label", "v9-ws-notes-toggle", null, [unreadChk, el("span", "", "Unread Only")]),
-        el("label", "v9-ws-notes-toggle", null, [histChk, el("span", "", "Show History")]),
+    }
+    const mkSwitch = (id, text, checked, onChange) => {
+      const chk = el("input", { id, class: "v9-sr-only", type: "checkbox" });
+      chk.checked = Boolean(checked); if (checked) chk.setAttribute("checked", "");
+      chk.addEventListener("change", () => onChange(Boolean(chk.checked)));
+      return el("label", { class: "v9-switch-pill", for: id, "data-active": checked ? "true" : "false" }, null, [chk, el("span", "", text)]);
+    };
+    const refreshBtn = el("button", { id: "v9WsNotesRefreshBtn", type: "button", class: "v9-card-action-btn" }, "Refresh");
+    refreshBtn.addEventListener("click", () => refresh());
+    return el("div", "v9-ws-notes-toolbar", null, [
+      el("div", "v9-ws-notes-toolbar-brand", null, [el("h2", "v9-ws-notes-title", scopedLabel ? `${scopedLabel} · Relays` : "Relays"), el("span", "v9-ws-notes-count", null, [el("span", "v9-ws-notes-unread-meta", `${unreadCount} unread · `), el("span", "v9-meta-inline", `${visibleCount} ${visibleCount === 1 ? "note" : "notes"}`)])]),
+      el("div", "v9-ws-notes-toolbar-controls", null, [
+        el("div", { class: "va-tb-group", role: "group", "aria-label": "Filter project notes" }, null, scopeBtns), projSelect,
+        mkSwitch("v9WsNotesUnreadChk", "Unread Only", ns.unreadOnly, (v) => { ns.unreadOnly = v; loadAndRender(ns.hostEl); }),
+        mkSwitch("v9WsNotesHistoryChk", "History", ns.showHistory, (v) => { ns.showHistory = v; loadAndRender(ns.hostEl); }), refreshBtn,
       ]),
     ]);
   }
@@ -268,12 +275,8 @@
   function buildHandoffStrip(bundle, activeProjIds) {
     const raw = Array.isArray(bundle && bundle.handoff_tickets) ? bundle.handoff_tickets : (Array.isArray(V9.state?.wsTree?.queue?.tickets) ? V9.state.wsTree.queue.tickets : []);
     const activeSet = new Set(normalizeProjectIds(Array.isArray(activeProjIds) ? activeProjIds : (ns.projectIds.length ? ns.projectIds : ns.projectId)));
-    const filtered = raw.filter((t) => {
-      if (!t || typeof t !== "object") return false;
-      if (!ns.showHistory && String(t.status || "").toUpperCase() === "SUPERSEDED") return false;
-      const pid = String(t.project_id || t.repo_slug || "").trim().toLowerCase();
-      return !activeSet.size || !pid || activeSet.has(pid);
-    });
+    const filtered = raw.filter((t) => t && typeof t === "object" && (ns.showHistory || String(t.status || "").toUpperCase() !== "SUPERSEDED")
+      && (!activeSet.size || !String(t.project_id || t.repo_slug || "").trim() || activeSet.has(String(t.project_id || t.repo_slug || "").trim().toLowerCase())));
     const stagedCount = filtered.filter((t) => String(t.status || "").toUpperCase() === "STAGED").length;
     const list = (ns.showHistory ? filtered : filtered.slice(0, 6)).map((t) => {
       const statusTxt = String(t.status || "STAGED").toUpperCase(), titleTxt = t.title || t.summary || t.task || t.ticket_id || t.id || "Handoff Ticket";
@@ -284,8 +287,7 @@
       if (openBtn) openBtn.addEventListener("click", () => { V9.Workspace?.setSubView?.("files"); V9.Workspace?.selectSession?.(sid); });
       return el("li", "v9-ws-notes-handoff-row", null, [
         el("span", { class: "v9-ws-notes-badge", "data-tone": statusTxt === "STAGED" ? "accent" : "muted" }, statusTxt),
-        el("span", "v9-ws-notes-handoff-title", titleTxt),
-        timeTxt ? el("span", "v9-ws-notes-age", timeTxt) : null,
+        el("span", "v9-ws-notes-handoff-title", titleTxt), timeTxt ? el("span", "v9-ws-notes-age", timeTxt) : null,
         el("span", "v9-ws-notes-handoff-actions", null, [openBtn, copyBtn]),
       ]);
     });
@@ -335,19 +337,13 @@
         el("h3", "v9-ws-notes-reader-title", msg.summary || msg.header || "Project Note"),
         el("div", "v9-ws-notes-reader-meta", null, [el("span", "v9-ws-notes-route", formatRoute(msg)), el("div", "v9-ws-notes-actions", null, [markBtn, copyNoteBtn])]),
       ]),
-      el("section", "v9-ws-notes-sec", null, [
-        el("h4", "v9-ws-notes-sec-lbl", "What & Why"),
-        ...String(msg.what_and_why || "No description provided.").split(/\n{2,}/).map((p) => el("p", "v9-ws-notes-prose", p.trim())),
-      ]),
+      el("section", "v9-ws-notes-sec", null, [el("h4", "v9-ws-notes-sec-lbl", "What & Why"), ...String(msg.what_and_why || "No description provided.").split(/\n{2,}/).map((p) => el("p", "v9-ws-notes-prose", p.trim()))]),
     ];
     const nugget = String(msg.technical_nugget || "").trim();
     if (nugget) {
       const copyTechBtn = el("button", { type: "button", class: "v9-nav-btn" }, "Copy Technical Note");
       copyTechBtn.addEventListener("click", () => copyString(nugget, "Technical note copied"));
-      secs.push(el("section", "v9-ws-notes-sec", null, [
-        el("div", "v9-ws-notes-sec-hdr", null, [el("h4", "v9-ws-notes-sec-lbl", "Technical Note"), copyTechBtn]),
-        el("pre", { class: "v9-ws-notes-code", tabindex: "0" }, null, [el("code", "", nugget)]),
-      ]));
+      secs.push(el("section", "v9-ws-notes-sec", null, [el("div", "v9-ws-notes-sec-hdr", null, [el("h4", "v9-ws-notes-sec-lbl", "Technical Note"), copyTechBtn]), el("pre", { class: "v9-ws-notes-code", tabindex: "0" }, null, [el("code", "", nugget)])]));
     }
     if (Array.isArray(msg.references) && msg.references.length) secs.push(buildReferenceList(msg.references));
     return el("div", "v9-ws-notes-reader-inner", null, secs);
@@ -356,8 +352,7 @@
   function buildNotesSplit(messages) {
     if (!messages.some((m) => String(m.id || "") === ns.selectedId)) ns.selectedId = String((messages[0] && messages[0].id) || "");
     V9.WorkspacesState?.setNotesSelectedId?.(ns.selectedId);
-    const feed = el("div", "v9-ws-notes-feed");
-    const reader = el("aside", { class: "v9-ws-notes-reader", "aria-label": "Selected project note details" });
+    const feed = el("div", "v9-ws-notes-feed"), reader = el("aside", { class: "v9-ws-notes-reader", "aria-label": "Selected project note details" });
     const showReader = (msg) => { clearNode(reader); reader.appendChild(buildNoteDetail(msg)); };
     messages.forEach((msg, idx) => {
       const mid = String(msg.id || `note-${idx}`), selected = mid === ns.selectedId, tsStr = fmtTs(msg.created_ts || msg.created_at, msg.age || "");
@@ -372,8 +367,7 @@
           ]),
           tsStr ? el("span", "v9-ws-notes-age", tsStr) : null,
         ]),
-        el("span", "v9-ws-notes-summary", msg.summary || msg.header || mid),
-        el("span", "v9-ws-notes-route", formatRoute(msg)),
+        el("span", "v9-ws-notes-summary", msg.summary || msg.header || mid), el("span", "v9-ws-notes-route", formatRoute(msg)),
       ]);
       btn.addEventListener("click", () => {
         ns.selectedId = mid; V9.WorkspacesState?.setNotesSelectedId?.(mid);
@@ -387,43 +381,64 @@
     return el("div", "v9-ws-notes-split", null, [feed, reader]);
   }
 
+  function syncScopeState(opts) {
+    const o = opts && typeof opts === "object" ? opts : {};
+    if (o.scope) ns.scope = o.scope;
+    const solo = String(V9.state?.soloProject || "").trim();
+    if ("projectId" in o) {
+      ns.projectId = String(o.projectId || "");
+      ns.projectIds = Array.isArray(o.projectIds) ? o.projectIds.filter(Boolean) : (ns.projectId ? [ns.projectId] : []);
+    } else if (Array.isArray(o.projectIds)) {
+      ns.projectIds = o.projectIds.filter(Boolean);
+      ns.projectId = ns.projectIds[0] || "";
+    } else if (solo) {
+      if (ns.lastSolo !== solo || !ns.projectId) { ns.projectId = solo; ns.projectIds = []; }
+    } else if (ns.lastSolo) { ns.projectId = ""; ns.projectIds = []; }
+    ns.lastSolo = solo;
+  }
+
   function renderEmptyState(isError, errMsg) {
     const btn = el("button", { type: "button", class: "v9-nav-btn v9-btn-primary" }, isError ? "Retry" : "Reset filters");
     btn.addEventListener("click", () => {
-      if (!isError) { ns.scope = "all"; ns.projectId = ""; ns.projectIds = []; ns.unreadOnly = false; ns.showHistory = false; }
+      if (!isError) {
+        ns.scope = "all"; ns.unreadOnly = false; ns.showHistory = false;
+        if (!String(V9.state?.soloProject || "").trim()) { ns.projectId = ""; ns.projectIds = []; }
+      }
       loadAndRender(ns.hostEl);
     });
     return el("section", { class: "va-empty-state", "data-kind": isError ? "stale" : "filtered" }, null, [
-      el("h3", "va-empty-title", isError ? "Project Notes unavailable" : "No matching project notes"),
-      el("p", "va-empty-copy", isError ? (errMsg || "Could not load project notes and handoff history.") : "Adjust scope, project, or history filters to view notes."),
+      el("h3", "va-empty-title", isError ? "Relays unavailable" : "No matching relays"),
+      el("p", "va-empty-copy", isError ? (errMsg || "Could not load workspace relays.") : "Adjust scope, project, or history filters to view relays."),
       el("div", "va-empty-actions", null, [btn]),
     ]);
   }
 
   function render(containerEl, data) {
-    const host = containerEl || ns.hostEl || document.getElementById("v9WsNotesPanel");
+    const host = containerEl || ns.hostEl || getDefaultHost();
     if (!host || typeof host.appendChild !== "function" || typeof document.createElement !== "function") return;
     ns.hostEl = host;
     const bundle = data && typeof data === "object" ? data : (ns.bundle || { ok: true, project_statuses: [], messages: [], counts: {} });
     if (bundle.locked === true) { renderLockedPreview(host, bundle.counts); return; }
     ns.bundle = bundle;
     if (V9.state) V9.state.notesData = bundle;
-    const projChips = collectProjectChips(bundle);
-    const activeProjIds = resolveActiveProjectIds(projChips);
+    syncScopeState();
+    const isScoped = Boolean(String(V9.state?.soloProject || "").trim());
+    const projChips = collectProjectChips(bundle), scopeInfo = resolveActiveScope(projChips, bundle), activeProjIds = scopeInfo.ids;
     const messages = filterNotesLocally(bundle.messages, { scope: ns.scope, project_id: activeProjIds, unread_only: ns.unreadOnly, include_superseded: ns.showHistory });
     const signals = countSignals(bundle, V9.state && V9.state.wsTree);
-    const statuses = Array.isArray(bundle.project_statuses) ? bundle.project_statuses : [];
+    const unreadCount = messages.filter(isUnreadNote).length;
+    const rawStatuses = Array.isArray(bundle.project_statuses) ? bundle.project_statuses : [];
+    const activeSet = new Set(normalizeProjectIds(activeProjIds));
+    const statuses = isScoped ? rawStatuses.filter((s) => s && [s.project_id, s.slug, s.project_name].some((v) => activeSet.has(String(v || "").trim().toLowerCase()))) : rawStatuses;
     clearNode(host);
-    host.appendChild(buildHeaderBar(signals));
+    host.appendChild(buildToolbar(bundle, unreadCount, messages.length, projChips, activeProjIds, isScoped, isScoped ? scopeInfo.label : ""));
     if (statuses.length) host.appendChild(buildStatusStrip(statuses));
-    host.appendChild(buildHandoffStrip(bundle, activeProjIds));
-    host.appendChild(buildFilterBar(bundle, messages.length, projChips, activeProjIds));
+    if (host.id === "v9WsNotesPanel") host.appendChild(buildHandoffStrip(bundle, activeProjIds));
     host.appendChild(messages.length ? buildNotesSplit(messages) : renderEmptyState(false, ""));
     V9.Workspace?.updateSignals?.(bundle, signals);
   }
 
   async function fetchLiveNotes(qs) { return V9.apiFetch(`/web/api/workspace-notes?${qs}`); }
-
   async function fetchLockedPreview() {
     const base = typeof V9.getBasePath === "function" ? V9.getBasePath() : "";
     const res = await fetch(`${base}/web/api/workspace-notes`, { headers: { Accept: "application/json" } });
@@ -431,17 +446,9 @@
   }
 
   async function loadAndRender(containerEl, opts) {
-    const host = containerEl || ns.hostEl || document.getElementById("v9WsNotesPanel");
+    const host = containerEl || ns.hostEl || getDefaultHost();
     if (host) ns.hostEl = host;
-    const o = opts && typeof opts === "object" ? opts : {};
-    if (o.scope) ns.scope = o.scope;
-    if ("projectId" in o) {
-      ns.projectId = String(o.projectId || "");
-      ns.projectIds = Array.isArray(o.projectIds) ? o.projectIds.filter(Boolean) : (ns.projectId ? [ns.projectId] : []);
-    } else if (Array.isArray(o.projectIds)) {
-      ns.projectIds = o.projectIds.filter(Boolean);
-      ns.projectId = ns.projectIds[0] || "";
-    }
+    syncScopeState(opts);
     const seq = ++ns.reqSeq;
     try {
       let data = null;
@@ -459,7 +466,7 @@
       return data;
     } catch (err) {
       if (seq !== ns.reqSeq) return null;
-      if (err && (err.status === 401 || err.status === 403)) { V9.handleUnauthorized?.("Session locked — enter passphrase to view Project Notes & Handoffs."); return null; }
+      if (err && (err.status === 401 || err.status === 403)) { V9.handleUnauthorized?.("Session locked — enter passphrase to view Relays."); return null; }
       if (host) { clearNode(host); host.appendChild(renderEmptyState(true, err && err.message)); }
       return null;
     }
@@ -469,8 +476,8 @@
   const setSubView = (sub) => V9.Workspace?.setSubView?.(sub);
   function reset() {
     ns.reqSeq += 1; ns.scope = "all"; ns.projectId = ""; ns.projectIds = []; ns.unreadOnly = false; ns.showHistory = false;
-    ns.selectedId = ""; ns.bundle = null;
-    clearNode(ns.hostEl || document.getElementById("v9WsNotesPanel"));
+    ns.selectedId = ""; ns.bundle = null; ns.lastSolo = "";
+    clearNode(ns.hostEl || getDefaultHost());
   }
 
   V9.WorkspaceNotes = { loadAndRender, render, refresh, setSubView, reset, renderLockedPreview, filterNotesLocally, countSignals, collectProjectChips };

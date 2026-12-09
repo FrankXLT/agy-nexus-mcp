@@ -300,18 +300,26 @@ def test_v471_calibrator_active_pool_python_and_node(tmp_path: Path) -> None:
     assert s_p is not None and s_p["pool_key"] == "partner" and s_p["window_key"] == "partner.weekly" and s_p["rem_pct"] == 88.0 and s_p["window_label"] == "Partner weekly"
     assert s_p["quota_label"] == "Partner weekly 88% left"
 
-    out = _run_node_v9(tmp_path, "v471_calibrator.cjs", ["v9_state.js", "v9_billing.js"], """
+    out = _run_node_v9(tmp_path, "v471_calibrator.cjs", ["v9_state.js", "v9_billing.js", "v9_billing_math.js", "v9_billing_client.js"], """
 const hasResolveCalibrator = typeof V9.Billing.resolveCalibratorSummary === "function";
-V9.Billing.renderBillingCard({
+const billBundle = {
   period: { timeframe: "month", horizon_mode: "to_date" },
   kpis: { active_days: 3, window_cost_usd: 320 },
   quota_and_pools: { active_tier_profile: "ultra-20x" },
   billing_comparison: { active_profile: "ultra-20x", current_usage_usd: 320, tiers: [{ id: "google_ai_ultra_20x", label: "Google AI Ultra (20x)", monthly_usd: 199.99, is_current_plan: true }] },
-});
-console.log(JSON.stringify({ hasResolveCalibrator, billHtml: mkEl("v9BillingBody").innerHTML }));
+};
+V9.Billing.renderBillingCard(billBundle);
+V9.BillingClient.render(billBundle);
+console.log(JSON.stringify({
+  hasResolveCalibrator,
+  billHtml: mkEl("v9BillingBody").innerHTML,
+  billKpiHtml: mkEl("v9BillingKpiGrid").innerHTML,
+}));
 """)
     assert out["hasResolveCalibrator"] is False
-    assert "Net Savings vs API" in out["billHtml"] and "Your Actual Spend" in out["billHtml"]
+    assert "v9-billing-table" in out["billHtml"] and "v9-tier-cur-pill" in out["billHtml"] and "Google AI Ultra (20x)" in out["billHtml"]
+    assert "v9-billing-status-bar" not in out["billHtml"] and "Net Savings:" not in out["billHtml"]
+    assert "MTD Net Savings" in out["billKpiHtml"] and "MTD Actual Spend" in out["billKpiHtml"]
     assert "Local Calibrator" not in out["billHtml"] and "clean sess left" not in out["billHtml"]
 
 
@@ -321,13 +329,14 @@ def test_v471_node_colors_caret_halo_workload_table_and_span(tmp_path: Path) -> 
 Object.assign(cssVars, {
   "--v9-g-1": "VAR_G1", "--v9-g-2": "VAR_G2", "--v9-g-3": "VAR_G3",
   "--v9-p-1": "VAR_P1", "--v9-p-2": "VAR_P2", "--v9-sunset-muted": "VAR_SUNSET",
-  "--v9-series-3": "VAR_S3_BAD", "--v9-series-6": "VAR_S6_BAD",
+  "--v9-series-3": "VAR_S3_ARGON", "--v9-series-6": "VAR_S6_FLASH", "--v9-pool-api": "VAR_API",
 });
 const colors = {
   carbon: V9.getModelColor("carbon"), neon: V9.getModelColor("neon"), hydrogen: V9.getModelColor("hydrogen"),
   opus: V9.getModelColor("claude_opus_5_5"), sonnet: V9.getModelColor("claude_sonnet_5_5"),
   argon: V9.getModelColor("argon"), flash: V9.getModelColor("flash_3_8"), gpt: V9.getModelColor("gpt_oss_120b"),
   depObj: V9.getModelColor({ model_key: "custom_x", is_deprecated: true }),
+  depLegacy: V9.getModelColor({ key: "legacy_2_5", deprecated: true }),
 };
 const bins = { pools: { google: { "7d": { time_bins: [{ date: "2026-12-01", avg_remaining_pct: 82, min_remaining_pct: 80, sample_count: 2 }] } } } };
 docEl.dataset.theme = "white"; cssVars["--bg-surface"] = "#FAFAFA";
@@ -366,18 +375,18 @@ console.log(JSON.stringify({
     c = out["colors"]
     assert c["carbon"] == "VAR_G1" and c["neon"] == "VAR_G2" and c["hydrogen"] == "VAR_G3"
     assert c["opus"] == "VAR_P1" and c["sonnet"] == "VAR_P2"
-    assert c["argon"] == c["flash"] == c["gpt"] == c["depObj"] == "VAR_SUNSET"
-    assert "VAR_S3_BAD" not in c.values() and "VAR_S6_BAD" not in c.values()
-    assert "VAR_S3_BAD" not in out["chartCols"] and "VAR_S6_BAD" not in out["chartCols"]
+    assert c["argon"] == "VAR_S3_ARGON" and c["flash"] == "VAR_S6_FLASH" and c["gpt"] == "VAR_API"
+    assert c["depObj"] == "VAR_SUNSET" and c["depLegacy"] == "VAR_SUNSET"
+    assert "VAR_S3_ARGON" not in out["chartCols"] and "VAR_S6_FLASH" not in out["chartCols"]
     assert out["ovLight"] == {"bw": 1, "bc": "#FAFAFA", "ebw": 1, "ebc": "#FAFAFA"}
     assert out["ovDark"] == {"bw": 1, "bc": "#0F1624", "ebw": 1, "ebc": "#0F1624"}
 
     headers = re.findall(r'<span class="v9-th-lbl">(.*?)</span>', out["theadHtml"])
-    assert headers == ["Model", "QTD Share", "Calls", "Est $", "Errors", "Tokens", "Guide / Delta", "Pool", "Rate"]
-    assert "· 0–50%" in out["theadHtml"]
+    assert headers == ["Model", "Share", "Calls", "Steps"]
+    assert "· 0–50%" not in out["theadHtml"]
     dep_row = re.search(r'<tr[^>]*data-deprecated-summary="1"[^>]*>(.*?)</tr>', out["tbodyHtml"], re.S)
     assert dep_row is not None and "colspan" not in dep_row.group(1)
-    assert len(re.findall(r"<td\b", dep_row.group(1))) == 9
+    assert len(re.findall(r"<td\b", dep_row.group(1))) == 4
     assert "QTD share" in out["legendHtml"]
     assert 'title="QTD: 40.0%' in out["caliperHtml"] and "Window:" not in out["caliperHtml"]
 
@@ -428,6 +437,8 @@ const multiBundle = Object.assign({}, lqBundle, {
 const cadMulti = V9.Billing.buildCadenceWhiskerOption(multiBundle, "steps", { text: "#000", sub: "#333", muted: "#666", spine: "#ccc", grid: "#eee", surface: "#fff", elev: "#f8f8f8" }, 600);
 V9.Billing.renderBillingCard(lqBundle);
 const billHtml = mkEl("v9BillingBody").innerHTML;
+V9.BillingClient.render(lqBundle);
+const billKpiHtml = mkEl("v9BillingKpiGrid").innerHTML;
 
 const cadTagHourly = V9.Analytics.resolveCadenceTag({ period: { timeframe: "month", total_days: 1 }, model_series: { dates: ["2026-12-01 08:00", "2026-12-01 09:00"] } });
 const cadTagDaily = V9.Analytics.resolveCadenceTag({ period: { timeframe: "month" }, model_series: { dates: ["2026-12-01", "2026-12-02", "2026-12-03", "2026-12-04"] } });
@@ -436,7 +447,9 @@ const cadTagWeekly = V9.Analytics.resolveCadenceTag({ period: { timeframe: "year
 const wireDrawer = mkEl("v9WireCallsDrawer", "details");
 V9.Analytics.renderWireSection(lqBundle);
 const wireClient0 = mkEl("v9WireClientHost").innerHTML, drawerHidden0 = wireDrawer.hidden, drawerOpen0 = wireDrawer.open, drawerAttr0 = wireDrawer.getAttribute("hidden");
-V9.Analytics.renderWireSection({ wire_telemetry: { recent_calls: [{ tool: "ping", kb: 2.1, duration_ms: 8, under_20kb_budget: true }] } });
+mkEl("v9WireClientHost").dispatchEvent({ type: "click", target: { id: "v9WireShowAllBtn" } });
+const wireClient0Expanded = mkEl("v9WireClientHost").innerHTML;
+V9.Analytics.renderWireSection({ wire_telemetry: { recent_calls: [{ tool: "polyglot_search", kb: 2.1, duration_ms: 8, under_20kb_budget: true }] } });
 const drawerHidden1 = wireDrawer.hidden;
 
 V9.ErrorsCard.render(lqBundle);
@@ -445,34 +458,37 @@ console.log(JSON.stringify({
   lqHtml, kpiHtml, stInactive10, stActive22, stActive19, blend12, blendGentle,
   cadToday: { sub: cadToday.subNote, foot: cadToday.footNote, sNames: cadToday.opt.series.map((s) => s.name), lNames: cadToday.opt.legend.data.map((d) => d.name), seriesTypes: cadToday.opt.series.map((s) => s.type) },
   cadMulti: { sub: cadMulti.subNote, sNames: cadMulti.opt.series.map((s) => s.name), lNames: cadMulti.opt.legend.data.map((d) => d.name) },
-  billHtml, cadTagHourly, cadTagDaily, cadTagWeekly, wireClient0, drawerHidden0, drawerOpen0, drawerAttr0, drawerHidden1, errHtml,
+  billHtml, billKpiHtml, cadTagHourly, cadTagDaily, cadTagWeekly, wireClient0, wireClient0Expanded, drawerHidden0, drawerOpen0, drawerAttr0, drawerHidden1, errHtml,
 }));
 """
-    files = ["v9_state.js", "v9_quota_cards.js", "v9_pacer_math.js", "v9_burndown.js", "v9_live_quota.js", "v9_billing.js", "v9_analytics.js", "v9_errors_card.js"]
+    files = ["v9_state.js", "v9_quota_cards.js", "v9_pacer_math.js", "v9_burndown.js", "v9_live_quota.js", "v9_billing.js", "v9_billing_math.js", "v9_billing_client.js", "v9_analytics.js", "v9_errors_card.js"]
     out = _run_node_v9(tmp_path, "v471_polish_ui.cjs", files, body)
 
-    assert "v9-pacer-bars" in out["lqHtml"] and "v9-pacer-badge" not in out["lqHtml"] and ">100%<" in out["lqHtml"]
+    assert "v9-pacer-grid" in out["lqHtml"] and "v9-pacer-legend" in out["lqHtml"] and "v9-pacer-bars" not in out["lqHtml"] and "v9-pacer-badge" not in out["lqHtml"] and "v9-pacer-exp-chip" not in out["lqHtml"]
     assert out["blend12"]["expPct"] == 0.0 and 80.0 < out["blend12"]["exhaustX"] < 95.0
     assert 20.0 < out["blendGentle"]["expPct"] < 45.0 and out["blendGentle"]["exhaustX"] is None
-    assert "2x Ultra" in out["kpiHtml"]
+    assert "Live Pool Headroom" in out["kpiHtml"] and "Google 77% · Partner 10%" in out["kpiHtml"] and "OK" in out["kpiHtml"]
+    assert "2.0x Ultra" in out["billKpiHtml"] and "MTD Market Value" in out["billKpiHtml"]
     ide_tile = out["kpiHtml"].split('data-tile="use_in_ide"')[1]
-    assert "Use in IDE" in ide_tile and "Launch Card" in ide_tile
+    assert "Active IDE Model" in ide_tile and "Launch Card" not in ide_tile and "v9UseInIdeBtn" not in ide_tile
     assert "Gemini 4 Carbon" in ide_tile and "Gemini IDE Pool" in ide_tile
-    assert "Model &amp; Mode" in ide_tile and "Gemini 4 Carbon · Plan" in ide_tile and "Google 77% wk · Partner 10% wk" in ide_tile
+    assert "Cooldown active" in ide_tile
     assert "\n" not in ide_tile.split("v9-kpi-foot")[1]
     assert out["stInactive10"] == "OK" and out["stActive22"] == "LOW LEFT" and out["stActive19"] == "NEAR LIMIT"
 
     ct, cm = out["cadToday"], out["cadMulti"]
+    assert ct["foot"] == ""
     assert "1 active day" in ct["sub"] and "1 active days" not in ct["sub"] and "+ Last 24h" not in ct["sub"]
     assert ct["sNames"] == ["Active Avg"] and ct["lNames"] == ["Active Avg"] and ct["seriesTypes"] == ["line"]
-    assert "+ Last 24h" in cm["sub"] and cm["sNames"] == ["Min–Max Range", "Active Avg", "Last 24h"]
+    assert "+ Last 24h" not in cm["sub"] and "3 active days" in cm["sub"] and cm["sNames"] == ["Min–Max Range", "Active Avg", "Last 24h"]
     assert "Google AI Ultra (20x)" in out["billHtml"] and '<span class="v9-tier-cur-pill">Current</span>' in out["billHtml"]
 
     assert (out["cadTagHourly"], out["cadTagDaily"], out["cadTagWeekly"]) == ("(Hourly)", "(Daily)", "(Weekly)")
-    assert "v9-wire-summary-bar" in out["wireClient0"] and "v9-wire-details" in out["wireClient0"]
-    assert "<table" in out["wireClient0"] and "<p" not in out["wireClient0"]
+    assert "v9-wire-strip" in out["wireClient0"] and "v9-wire-loaded-card" in out["wireClient0"]
+    assert "Configured IDE MCP Servers" in out["wireClient0"] and "<table" not in out["wireClient0"]
+    assert "<table" in out["wireClient0Expanded"] and "<p" not in out["wireClient0Expanded"]
     assert out["drawerHidden0"] is True and out["drawerOpen0"] is False and out["drawerAttr0"] == "" and out["drawerHidden1"] is False
-    assert 'class="v9-err-row-btn"' in out["errHtml"] and '<span class="v9-err-chev" aria-hidden="true">▸</span>' in out["errHtml"]
+    assert 'class="v9-err-row-btn"' in out["errHtml"] and "v9-err-chev" not in out["errHtml"] and "▸" not in out["errHtml"] and "v9-err-summary-strip" in out["errHtml"]
 
 
 def test_v471_css_contracts() -> None:
@@ -486,7 +502,7 @@ def test_v471_css_contracts() -> None:
     assert spk_block is not None and "min-inline-size: 2.5rem" in spk_block.group(1)
 
     analytics_css = (V9_DIR / "v9_analytics.css").read_text(encoding="utf-8")
-    sec_block = re.search(r"\.v9-secondary-pair\s*>\s*\.va-card\s*\{([^}]+)\}", analytics_css)
+    sec_block = re.search(r"\.v9-secondary-pair\s*>\s*(?:\.va-card|:is\(\.va-card,\s*\.v9-card\))\s*\{([^}]+)\}", analytics_css)
     assert sec_block is not None and "subgrid" not in sec_block.group(1) and "overflow: visible" in sec_block.group(1)
     assert "#v9BillingCard, #v9BillingBody { block-size: auto; min-block-size: 0; max-block-size: none; overflow: visible; }" in analytics_css
 

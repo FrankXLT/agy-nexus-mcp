@@ -470,7 +470,8 @@ def release_hold(hold_id: str, *, bg_dir: str | Path | None = None) -> None:
 
 
 def settle_spend(
-    hold_id: str, *, model_key: str, usage: dict[str, int], kind: str = "api_code_review", bg_dir: str | Path | None = None,
+    hold_id: str, *, model_key: str, usage: dict[str, int], kind: str = "api_code_review",
+    bg_dir: str | Path | None = None, project_id: str = "", workspace: str = "",
 ) -> int:
     """Replace the hold with actual spend priced from the Price Book; returns settled micro-USD."""
     from agy_nexus.model_pricing import compute_step_cost_micros
@@ -480,15 +481,12 @@ def settle_spend(
     out_tok = max(0, int(usage.get("output_tokens") or 0)) + max(0, int(usage.get("thinking_tokens") or 0))
     eff_bg = Path(bg_dir).expanduser() if bg_dir is not None else None
     micros = compute_step_cost_micros(model_key, time.strftime("%Y-%m-%d"), prompt - cached, cached, out_tok, bg_dir=eff_bg)
+    entry: dict[str, Any] = {"ts": time.time(), "micros": int(micros), "model": model_key, "kind": kind, "in": prompt - cached, "cached": cached, "out": out_tok}
+    if pid := str(project_id or "").strip():
+        entry["project_id"] = pid
+    if ws := str(workspace or "").strip():
+        entry["workspace"] = ws
     with _locked_ledger(bg_dir=bg_dir) as (ledger, _p):
         ledger["holds"] = [h for h in ledger["holds"] if h.get("id") != hold_id]
-        ledger["entries"].append({
-            "ts": time.time(),
-            "micros": int(micros),
-            "model": model_key,
-            "kind": kind,
-            "in": prompt - cached,
-            "cached": cached,
-            "out": out_tok,
-        })
+        ledger["entries"].append(entry)
     return int(micros)

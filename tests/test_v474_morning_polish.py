@@ -83,7 +83,7 @@ const mkTbl = (bodyId, tblId) => {
   return { th, tb };
 };
 const mDom = mkTbl("v9ModelTableBody", "models"), sDom = mkTbl("v9SubagentTableBody", "subagents");
-const pWrap = mkEl("v9ProjTableWrap"), bdHost = mkEl("v9ProjModelBreakdownHost");
+const pWrap = mkEl("v9ProjTableWrap"), pTitle = mkEl("v9ProjPlotTitle");
 
 const bundle = {
   period: { timeframe: "month", horizon_mode: "to_date", label: "MTD" },
@@ -119,7 +119,7 @@ V9.ProjectView.renderProjectSessionsCard({
     { model_key: "sonnet", label: "Claude Sonnet 5.5", pool_key: "partner", steps: 38, steps_pct: 38, tokens: 400, cost_usd: 0.4, last_5h: { steps_pct: 35, live: true }, last_7d: { steps_pct: 40, live: true } },
   ],
 }, {});
-console.log(JSON.stringify({ h50, h75, h100, mHead: mDom.th.innerHTML, sHead: sDom.th.innerHTML, pHtml, bdHtml: bdHost.innerHTML }));
+console.log(JSON.stringify({ h50, h75, h100, mHead: mDom.th.innerHTML, sHead: sDom.th.innerHTML, pHtml, sessHtml: pWrap.innerHTML, sessTitle: pTitle.textContent }));
 """
     out = _run_node(
         tmp_path, "v474_hdr.cjs",
@@ -130,10 +130,10 @@ console.log(JSON.stringify({ h50, h75, h100, mHead: mDom.th.innerHTML, sHead: sD
     assert out["h75"] == '<span class="v9-th-lbl">QTD Share</span> <span class="v9-th-scale">· 0–75%</span>'
     assert out["h100"] == '<span class="v9-th-lbl">Share · 5h/7d</span>'
 
-    assert '<span class="v9-th-lbl">MTD Share</span> <span class="v9-th-scale">· 0–50%</span>' in out["mHead"]
+    assert '<span class="v9-th-lbl">Share</span>' in out["mHead"]
     assert '<span class="v9-th-lbl">Share</span> <span class="v9-th-scale">· 0–75%</span>' in out["sHead"]
     assert '<span class="v9-th-lbl">Share</span> <span class="v9-th-scale">· 0–50%</span>' in out["pHtml"]
-    assert '<span class="v9-th-lbl">Share</span> <span class="v9-th-scale">· 0–75%</span>' in out["bdHtml"]
+    assert "v9ProjModelBreakdownHost" not in out["sessHtml"] and "Project Sessions" in out["sessTitle"]
 
     rail_css = (V9_DIR / "v9_tables_and_rail.css").read_text(encoding="utf-8")
     sl_css = (V9_DIR / "v9_tables_singleline.css").read_text(encoding="utf-8")
@@ -144,8 +144,9 @@ console.log(JSON.stringify({ h50, h75, h100, mHead: mDom.th.innerHTML, sHead: sD
     assert re.search(r"\.v9-th-sort\s+\.v9-th-lbl\s*\{[^}]*min-inline-size:\s*0", rail_css, re.S)
     assert "padding-inline-end: 1rem;" in rail_css and "padding-inline-end: 1rem;" in sl_css
     assert "142px" not in sl_css and ':not([data-v9-table="models"])' not in sl_css
-    assert sl_css.count("width: 200px; min-width: 200px; max-width: 200px;") >= 2
-    assert "width: 180px; min-width: 180px; max-width: 180px;" in sl_css
+    assert sl_css.count("min-width: 220px; max-width: none;") >= 2
+    assert "width: 40%; min-width: 200px; max-width: none;" in sl_css
+    assert "width: 38%; min-width: 180px; max-width: none;" in sl_css
 
 
 def test_v474_local_clock_quota_timeline_and_weighted_carets(tmp_path: Path) -> None:
@@ -412,7 +413,7 @@ console.log(JSON.stringify({
     assert out["stExp"]["pillHtml"] != "NEAR LIMIT" and out["stExp"]["pillState"] != "fault"
     assert out["modExp"] == {"state": "STANDBY", "curRem": 100, "isStandby": True}
     assert out["modActiveInheritedExpired"] == {"state": "ACTIVE", "curRem": 70}
-    assert "100% left · Standby" in out["lqHtml"] and "Due" not in out["lqHtml"] and "76% · 0 tok" not in out["lqHtml"]
+    assert "No active cycle samples" in out["lqHtml"] and "v9-pacer-track" not in out["lqHtml"] and "100% left" not in out["lqHtml"] and "Due" not in out["lqHtml"] and "76% · 0 tok" not in out["lqHtml"]
     assert out["pActual"] == {"type": "solid", "z": 2}
     assert out["aActual"] == {"type": [7, 5], "z": 4}
     assert 'stroke-dasharray="7 5"' in out["svgHtml"]
@@ -448,7 +449,8 @@ def test_v474_topbar_flush_alignment_line_budgets_and_bundles() -> None:
     assert "block-size: 36px; min-block-size: 36px; max-block-size: 36px;" in banner_css
     assert "block-size: 30px; min-block-size: 30px; max-block-size: 30px;" in banner_css
     assert "gap: 6px;" in shell_css and "gap: 0.35rem;" in shell_css and "gap: 0.32rem;" in shell_css
-    assert "max-inline-size: 136px;" in shell_css and "max-inline-size: 150px;" in shell_css and "max-inline-size: 138px;" in shell_css
+    assert "max-inline-size: 136px" not in shell_css and "max-inline-size: 150px" not in shell_css and "max-inline-size: 138px" not in shell_css
+    assert "max-inline-size: none" in shell_css
     assert ".v9-topbar .v9-caret-down { flex-shrink: 0; }" in shell_css
 
     touched = [

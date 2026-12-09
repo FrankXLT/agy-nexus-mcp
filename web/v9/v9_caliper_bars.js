@@ -1,5 +1,5 @@
 /* SPDX-License-Identifier: Apache-2.0 */
-/* AGY-Nexus /web/v9 — Caliper 5h/7d Share Bars, Subagent Recent Models & Project Pool Split */
+/* AGY-Nexus /web/v9 -- Caliper 5h/7d Share Bars, Subagent Recent Models & Project Pool Split */
 (() => {
   const V9 = (window.AgyV9 = window.AgyV9 || {});
   const CALIPER_5H_SVG = '<svg width="8" height="6" viewBox="0 0 8 6" aria-hidden="true"><path d="M4 5.5L0.5 0.5H7.5L4 5.5Z" fill="currentColor"/></svg>';
@@ -9,7 +9,8 @@
   const fin = (v, fb = 0) => (v != null && Number.isFinite(Number(v)) ? Number(v) : fb);
   const ESC_MAP = { "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" };
   const esc = (s) => (V9.escHtml ? V9.escHtml(s) : String(s == null ? "" : s).replace(/[&<>"']/g, (c) => ESC_MAP[c]));
-  const safeCol = (c) => (typeof c === "string" && /^(#[0-9a-fA-F]{3,8}|var\(--[a-zA-Z0-9_-]+\)|rgba?\([0-9.,\s%]+\))$/.test(c.trim()) ? c.trim() : "var(--accent)");
+  const VALID_COL_RE = /^(#[0-9a-fA-F]{3,8}|var\(--[a-zA-Z0-9_-]+(?:\s*,\s*(?:#[0-9a-fA-F]{3,8}|var\(--[a-zA-Z0-9_-]+\)|rgba?\([0-9.,\s%]+\)))?\)|rgba?\([0-9.,\s%]+\)|hsla?\([0-9.,\s%]+\))$/;
+  const safeCol = (c) => (typeof c === "string" && VALID_COL_RE.test(c.trim()) ? c.trim() : "var(--accent-primary, #2563EB)");
 
   function metricPctKey(metric) {
     return metric === "cost" ? "cost_pct" : (metric === "tokens" ? "tokens_pct" : "steps_pct");
@@ -81,8 +82,74 @@
       + `<span class="v9-caliper-prev is-${kind}" style="inset-inline-start:${sp.toFixed(1)}%" role="img" aria-label="${esc(lbl)}" title="${esc(lbl)}">${svg}</span>`;
   }
 
+  const POOL_SPECS = [
+    ["gemini", "Gemini", "--v9-pool-gemini", "#2563EB"],
+    ["partner", "Partner", "--v9-pool-partner", "#6D28D9"],
+    ["api", "API", "--v9-pool-api", "#D97706"],
+  ];
+
+  function resolveProjectPoolSplit(row) {
+    if (!row || typeof row !== "object") return { hasPool: false, g: 0, p: 0, a: 0, gRound: 0, pRound: 0, aRound: 0, label: "" };
+    const pb = row.pool_breakdown && typeof row.pool_breakdown === "object" ? row.pool_breakdown : null;
+    const rps = row.recent_pool_split && typeof row.recent_pool_split === "object" ? (row.recent_pool_split["5h"] || row.recent_pool_split["7d"]) : null;
+    let g = fin(pb?.google_pct ?? row.google_pct ?? row.gemini_pct, -1);
+    let p = fin(pb?.partner_pct ?? row.partner_pct, -1);
+    let a = fin(pb?.api_pct ?? row.api_pct ?? row.direct_api_pct, -1);
+    if (g < 0 && p < 0 && a < 0 && pb) {
+      const gU = Math.max(0, fin(pb.google_usd, 0)), pU = Math.max(0, fin(pb.partner_usd, 0)), aU = Math.max(0, fin(pb.api_usd, 0));
+      if (gU + pU + aU > 0) { const s = gU + pU + aU; g = (gU / s) * 100; p = (pU / s) * 100; a = (aU / s) * 100; }
+    }
+    if (g <= 0 && p <= 0 && a <= 0 && rps) {
+      const rg = Math.max(0, fin(rps.google_pct, 0)), rp = Math.max(0, fin(rps.partner_pct, 0)), ra = Math.max(0, fin(rps.api_pct, 0));
+      if (rg + rp + ra > 0) { g = rg; p = rp; a = ra; }
+    }
+    g = Math.max(0, g); p = Math.max(0, p); a = Math.max(0, a);
+    const sum = g + p + a;
+    if (sum <= 0) return { hasPool: false, g: 0, p: 0, a: 0, gRound: 0, pRound: 0, aRound: 0, label: "" };
+    const raw = [(g / sum) * 100, (p / sum) * 100, (a / sum) * 100], fl = raw.map((v) => Math.floor(v));
+    const ord = [0, 1, 2].sort((i, j) => (raw[j] - fl[j]) - (raw[i] - fl[i]));
+    for (let k = 0; k < 100 - (fl[0] + fl[1] + fl[2]); k += 1) fl[ord[k]] += 1;
+    const [gRound, pRound, aRound] = fl;
+    return { hasPool: true, g: raw[0], p: raw[1], a: raw[2], gRound, pRound, aRound, label: `Gemini ${gRound}% \u00b7 Partner ${pRound}% \u00b7 API ${aRound}%` };
+  }
+
+  function renderPoolSplitSegmentsHtml(split) {
+    if (!split || !split.hasPool) return "";
+    const vals = [split.g, split.p, split.a], rnds = [split.gRound, split.pRound, split.aRound];
+    return POOL_SPECS.map(([key, name, cssVar, fb], i) => {
+      if (vals[i] <= 0) return "";
+      const pctStr = vals[i].toFixed(1);
+      return `<span class="v9-pool-seg is-${key}" data-pool="${key}" style="inline-size:${pctStr}%;flex:1 1 ${pctStr}%;background:var(${cssVar}, ${fb});block-size:100%" title="${esc(`${name} ${rnds[i]}%`)}"></span>`;
+    }).join("");
+  }
+
+  function renderProjectPoolSplitHtml(row, _opts) {
+    const split = resolveProjectPoolSplit(row);
+    if (!split.hasPool) return "";
+    return `<span class="v9-pool-split-bar" role="img" aria-label="${esc(split.label)}" title="${esc(split.label)}" style="display:inline-flex;align-items:stretch;gap:1px;inline-size:100%;block-size:6px;border-radius:var(--radius-pill,999px);overflow:hidden;background:var(--bg-elevated)">${renderPoolSplitSegmentsHtml(split)}</span>`;
+  }
+
+  function renderQuietRepoTag(_row) {
+    return "";
+  }
+
+  function resolveBarAccent(opts) {
+    const o = opts && typeof opts === "object" ? opts : {};
+    if (typeof o.accentColor === "string" && o.accentColor.trim()) {
+      return { barCol: safeCol(o.accentColor), explicitSingle: true };
+    }
+    if (o.singleColor === true || o.poolSplit === false) {
+      return { barCol: safeCol(o.color), explicitSingle: true };
+    }
+    if (!o.color && o.row && o.row.project_id && typeof V9.UiShared?.resolveProjectColor === "function") {
+      return { barCol: safeCol(V9.UiShared.resolveProjectColor(o.bundle || V9.state?.bundle || null, o.row)), explicitSingle: true };
+    }
+    return { barCol: safeCol(o.color), explicitSingle: false };
+  }
+
   function renderCaliperShareBar(opts = {}) {
-    const { sharePct, targetPct, last5hPct, last7dPct, prev5hPct, prev7dPct, live5h, live7d, color, guideLabel, extraTip } = opts || {};
+    const { sharePct, targetPct, last5hPct, last7dPct, prev5hPct, prev7dPct, live5h, live7d, guideLabel, extraTip, poolSplit } = opts || {};
+    const { barCol, explicitSingle } = resolveBarAccent(opts);
     const rawSpan = opts?.spanTag != null ? String(opts.spanTag).trim() : "";
     const spanTag = rawSpan || String(V9.getActiveSpanTag?.(opts?.bundle || V9.state) || "").trim() || "Span";
     const rawScale = Number(opts?.scaleMax);
@@ -91,26 +158,23 @@
       : (Number.isFinite(rawScale) && rawScale > 0 && rawScale < 100 ? (rawScale <= 50 ? 50 : rawScale <= 75 ? 75 : 100) : 100);
     const toScalePos = (pct) => Math.max(0, Math.min(100, (clampPct(fin(pct, 0)) / sMax) * 100));
     const toScaleCaretPos = (pct) => Math.max(1.5, Math.min(98.5, toScalePos(pct)));
-    const share = fin(sharePct, 0);
-    const fillPos = toScalePos(share);
-    const hasTgt = targetPct != null && targetPct !== "" && Number.isFinite(Number(targetPct));
-    const tgtPct = hasTgt ? fin(targetPct, 0) : 0;
+    const share = clampPct(fin(sharePct, 0)), fillPos = toScalePos(share);
+    const hasTgt = targetPct != null && targetPct !== "" && Number.isFinite(Number(targetPct)), tgtPct = hasTgt ? clampPct(fin(targetPct, 0)) : 0;
     const tgtPin = hasTgt ? `<span class="v9-whisk-avg v9-spk-pin" style="inset-inline-start:${toScalePos(tgtPct).toFixed(1)}%"></span>` : "";
     const optNum = (v) => (v != null && v !== "" && typeof v !== "boolean" && Number.isFinite(Number(v)) ? Number(v) : null);
     const l5 = optNum(last5hPct), l7 = optNum(last7dPct), p5Prev = optNum(prev5hPct), p7Prev = optNum(prev7dPct);
-    const p5 = l5 ?? 0, p7 = l7 ?? 0;
-    const show5 = live5h !== false && p5 > 0;
-    const show7 = live7d !== false && p7 > 0;
-    const lbl5 = `5h share ${p5.toFixed(1)}%`;
-    const lbl7 = `7d share ${p7.toFixed(1)}%`;
+    const p5 = l5 ?? 0, p7 = l7 ?? 0, show5 = live5h !== false && p5 > 0, show7 = live7d !== false && p7 > 0;
+    const lbl5 = `5h share ${p5.toFixed(1)}%`, lbl7 = `7d share ${p7.toFixed(1)}%`;
     const cal5 = show5 ? `<span class="v9-caliper-5h" style="inset-inline-start:${toScaleCaretPos(p5).toFixed(1)}%" role="img" aria-label="${esc(lbl5)}" title="${esc(lbl5)}">${CALIPER_5H_SVG}</span>` : "";
     const cal7 = show7 ? `<span class="v9-caliper-7d" style="inset-inline-start:${toScaleCaretPos(p7).toFixed(1)}%" role="img" aria-label="${esc(lbl7)}" title="${esc(lbl7)}">${CALIPER_7D_SVG}</span>` : "";
+    const split = !explicitSingle && poolSplit && poolSplit.hasPool ? poolSplit : null;
     const parts = [`${spanTag}: ${share.toFixed(1)}%`];
+    if (split) parts.push(split.label);
     if (live5h !== false) parts.push(`5h: ${p5.toFixed(1)}%`);
     if (live7d !== false) parts.push(`7d: ${p7.toFixed(1)}%`);
     if (hasTgt) parts.push(`${guideLabel || "Guide"}: ${tgtPct.toFixed(0)}%`);
     if (extraTip) parts.push(extraTip);
-    const tip = parts.join(" · ");
+    const tip = parts.join(" \u00b7 ");
     const showPrev5h = live5h !== false && l5 !== null && p5Prev !== null && !(share < 12 && Math.abs(l5 - p5Prev) < 2);
     const showPrev7d = live7d !== false && l7 !== null && p7Prev !== null && !(share < 12 && Math.abs(l7 - p7Prev) < 2);
     const prevT5 = renderPrevTether("5h", p5Prev, p5, showPrev5h, toScaleCaretPos);
@@ -118,12 +182,34 @@
     const railCls = sMax < 100 ? "v9-spk-rail is-scaled" : "v9-spk-rail";
     const railAttrs = sMax < 100 ? ` data-scale-max="${sMax}"` : "";
     const scaleTicks = sMax < 100 ? '<span class="v9-caliper-midtick" aria-hidden="true"></span><span class="v9-caliper-endcap" aria-hidden="true"></span>' : "";
-    return `<div class="v9-spk v9-spk-inline" data-caliper="1" title="${esc(tip)}"><span class="v9-spk-track" role="img" aria-label="${esc(tip)}"><span class="${railCls}"${railAttrs}><span class="v9-caret-fill v9-spk-fill" style="inline-size:${fillPos.toFixed(1)}%;background:${esc(safeCol(color))}"></span>${scaleTicks}${tgtPin}${prevT5}${prevT7}${cal5}${cal7}</span></span><span class="v9-spk-val">${share.toFixed(1)}%</span></div>`;
+    const fillHtml = split
+      ? `<span class="v9-caret-fill v9-spk-fill v9-pool-split-bar" style="inline-size:${fillPos.toFixed(1)}%;display:inline-flex;align-items:stretch;gap:1px;background:transparent;overflow:hidden" title="${esc(split.label)}" aria-label="${esc(split.label)}">${renderPoolSplitSegmentsHtml(split)}</span>`
+      : `<span class="v9-caret-fill v9-spk-fill" style="inline-size:${fillPos.toFixed(1)}%;background:${esc(barCol)}"></span>`;
+    return `<div class="v9-spk v9-spk-inline" data-caliper="1" title="${esc(tip)}"><span class="v9-spk-track" role="img" aria-label="${esc(tip)}"><span class="${railCls}"${railAttrs}>${fillHtml}${scaleTicks}${tgtPin}${prevT5}${prevT7}${cal5}${cal7}</span></span><span class="v9-spk-val v9-mono-num">${share.toFixed(1)}%</span></div>`;
+  }
+
+  function renderThreePoolShareBar(row, opts = {}) {
+    const metric = opts?.metric || "steps", isLive = opts?.isLive !== false;
+    const cal = resolveCaliperShares(row, metric, isLive);
+    const hasAccent = typeof opts?.accentColor === "string" && opts.accentColor.trim() !== "";
+    const forceSingle = hasAccent || opts?.singleColor === true || opts?.poolSplit === false;
+    const split = forceSingle ? null : resolveProjectPoolSplit(row);
+    return renderCaliperShareBar({
+      sharePct: opts?.sharePct, targetPct: opts?.targetPct ?? row?.target_pct,
+      last5hPct: opts?.last5hPct ?? cal.pct5, last7dPct: opts?.last7dPct ?? cal.pct7,
+      prev5hPct: opts?.prev5hPct ?? cal.prev5, prev7dPct: opts?.prev7dPct ?? cal.prev7,
+      live5h: opts?.live5h ?? cal.live5, live7d: opts?.live7d ?? cal.live7,
+      accentColor: hasAccent ? opts.accentColor : undefined,
+      singleColor: forceSingle,
+      color: opts?.accentColor || opts?.color || "var(--v9-pool-gemini, var(--accent-primary, #2563EB))",
+      guideLabel: opts?.guideLabel, extraTip: opts?.extraTip, scaleMax: opts?.scaleMax,
+      spanTag: opts?.spanTag, bundle: opts?.bundle, poolSplit: split,
+    });
   }
 
   function formatSubagentRecentModels(item, bundleLive) {
     const adjStatus = String((item && (item.adjudication_status || (item.model_diverged ? "diverged" : "aligned"))) || "aligned").toLowerCase();
-    const fallbackText = (item && (item.adjudication_text || item.dominant_model_label || item.dominant_model_key)) || "—";
+    const fallbackText = (item && (item.adjudication_text || item.dominant_model_label || item.dominant_model_key)) || "\u2014";
     const liveOk = bundleLive !== false && (!item || !item.last_5h || item.last_5h.live !== false);
     const rm = item && item.recent_models;
     if (!rm || typeof rm !== "object" || !liveOk) {
@@ -139,31 +225,10 @@
       return out;
     };
     const l5 = uniq(rm["5h"]), l7 = uniq(rm["7d"]);
-    const capList = (arr, mx) => (!arr.length ? "—" : (arr.length <= mx ? arr.join(", ") : `${arr.slice(0, mx).join(", ")} +${arr.length - mx}`));
-    const text = (l5.length === 0 && l7.length === 0) ? "5h: — · 7d: —" : `5h: ${capList(l5, 2)} · 7d: ${capList(l7, 2)}`;
-    const fullTip = `5h: ${l5.length ? l5.join(", ") : "—"} · 7d: ${l7.length ? l7.join(", ") : "—"}${item.adjudication_text ? ` (${item.adjudication_text})` : ""}`;
+    const capList = (arr, mx) => (!arr.length ? "\u2014" : (arr.length <= mx ? arr.join(", ") : `${arr.slice(0, mx).join(", ")} +${arr.length - mx}`));
+    const text = (l5.length === 0 && l7.length === 0) ? "5h: \u2014 \u00b7 7d: \u2014" : `5h: ${capList(l5, 2)} \u00b7 7d: ${capList(l7, 2)}`;
+    const fullTip = `5h: ${l5.length ? l5.join(", ") : "\u2014"} \u00b7 7d: ${l7.length ? l7.join(", ") : "\u2014"}${item.adjudication_text ? ` (${item.adjudication_text})` : ""}`;
     return { text, fullTip, adjStatus, hasRecent: true };
-  }
-
-  function renderProjectPoolSplitHtml(proj, bundleLive) {
-    const rps = proj && proj.recent_pool_split;
-    const liveOk = bundleLive !== false && (!proj || !proj.last_5h || proj.last_5h.live !== false);
-    if (!rps || typeof rps !== "object" || !liveOk) return "";
-    const w5 = rps["5h"], w7 = rps["7d"];
-    const hasAct = (w) => w && ((fin(w.google_steps, 0) + fin(w.partner_steps, 0)) > 0 || (fin(w.google_pct, 0) + fin(w.partner_pct, 0)) > 0 || (Array.isArray(w.top_models) && w.top_models.length > 0));
-    const use5 = hasAct(w5), use7 = !use5 && hasAct(w7);
-    if (!use5 && !use7) return "";
-    const activeW = use5 ? w5 : w7;
-    const descW = (lbl, w) => (hasAct(w) ? `${lbl}: G ${Math.round(fin(w.google_pct, 0))}% · P ${Math.round(fin(w.partner_pct, 0))}%${(w.top_models || []).length ? ` (${w.top_models.map((m) => m.label || m.model_key).join(", ")})` : ""}` : `${lbl}: idle`);
-    const tip = `${descW("5h", w5)} | ${descW("7d", w7)}`;
-    const gP = Math.round(fin(activeW.google_pct, 0)), pP = Math.round(fin(activeW.partner_pct, 0));
-    const winPrefix = use5 ? "" : '<span class="v9-pool-win-tag">7d</span> ';
-    const pill = `<span class="v9-pool-split-pill" title="${esc(tip)}">${winPrefix}G ${gP}% · P ${pP}%</span>`;
-    const tags = (activeW.top_models || []).slice(0, 3).map((m) => {
-      const pk = String(m.pool_key || m.pool || "google").toLowerCase().includes("partner") ? "partner" : "google";
-      return `<span class="v9-model-tag" data-pool="${pk}">${esc(m.label || m.model_key)}</span>`;
-    }).join("");
-    return `<div class="v9-proj-recent-strip" title="${esc(tip)}">${pill}${tags}</div>`;
   }
 
   // One clean primary model per subagent role; "+N" badge (with full tooltip) only when more than one model ran.
@@ -177,7 +242,7 @@
         if (l && !labels.includes(l)) labels.push(l);
       }));
     }
-    const primary = String((item && (item.dominant_model_label || item.dominant_model_key)) || labels[0] || "").trim() || "—";
+    const primary = String((item && (item.dominant_model_label || item.dominant_model_key)) || labels[0] || "").trim() || "\u2014";
     const extra = Math.max(0, labels.filter((l) => l !== primary).length);
     const badge = extra > 0 ? ` <span class="v9-sub-more" title="${esc(rm.fullTip)}">+${extra}</span>` : "";
     return { html: `<span class="v9-sub-primary" title="${esc(rm.fullTip)}">${esc(primary)}</span>${badge}`, text: primary, adjStatus: rm.adjStatus, fullTip: rm.fullTip };
@@ -187,27 +252,27 @@
     const n = Number(count || 0);
     if (n <= 0 && !fallbackOver) return "";
     const txt = n > 0 ? `${n} over cap` : "over cap";
-    const tip = n > 0 ? `${n} run(s) over the >120-step cap` : "A run went over the >120-step cap";
+    const tip = n > 0 ? `${n} run(s) over the step cap` : "A run went over the step cap";
     return ` <span class="v9-cap-note" title="${esc(tip)}"><svg width="10" height="10" viewBox="0 0 16 16" fill="none" aria-hidden="true"><path d="M8 2.2L14.4 13.4H1.6L8 2.2Z" stroke="currentColor" stroke-width="1.5" stroke-linejoin="round"/><path d="M8 6.6v3M8 11.6v.1" stroke="currentColor" stroke-width="1.5" stroke-linecap="round"/></svg>${esc(txt)}</span>`;
   }
 
-  // Plain muted second line for Top Projects cells: "59 sess · 63% G, 37% P · Top: Sonnet" (no bordered pills).
+  // Plain muted second line for Top Projects cells: "59 sess / Gemini 63% / Partner 37% / API 0%" (no bordered pills).
   function renderProjectSummaryLine(proj, actSess, totSess, bundleLive, avgTxt) {
     const base = `${actSess}/${totSess} sess`;
-    const rps = proj && proj.recent_pool_split;
-    const liveOk = bundleLive !== false && (!proj || !proj.last_5h || proj.last_5h.live !== false);
-    const pick = (w) => w && ((fin(w.google_pct, 0) + fin(w.partner_pct, 0)) > 0 || (Array.isArray(w.top_models) && w.top_models.length > 0));
-    const w = rps && liveOk ? (pick(rps["5h"]) ? rps["5h"] : (pick(rps["7d"]) ? rps["7d"] : null)) : null;
-    if (!w) return `${base} · ${avgTxt}/d avg`;
+    const split = resolveProjectPoolSplit(proj);
+    if (split.hasPool) return `${base} \u00b7 ${split.label}`;
+    const rps = proj && proj.recent_pool_split, liveOk = bundleLive !== false && (!proj || !proj.last_5h || proj.last_5h.live !== false);
+    const w = rps && liveOk ? (rps["5h"] || rps["7d"] || null) : null;
+    if (!w) return `${base} \u00b7 ${avgTxt}/d avg`;
     const top = (w.top_models || [])[0];
     const topLbl = top ? String(top.label || top.model_key || "").replace(/^(Claude|Gemini 4)\s+/i, "").replace(/\s+\d(\.\d)*$/, "").trim() : "";
-    const split = `${Math.round(fin(w.google_pct, 0))}% G, ${Math.round(fin(w.partner_pct, 0))}% P`;
-    return `${base} · ${split}${topLbl ? ` · Top: ${topLbl}` : ""}`;
+    return `${base} \u00b7 Gemini ${Math.round(fin(w.google_pct, 0))}% \u00b7 Partner ${Math.round(fin(w.partner_pct, 0))}%${topLbl ? ` \u00b7 Top: ${topLbl}` : ""}`;
   }
 
   const exports = {
     computeTableScaleMax, formatShareHeaderHtml, resolveCaliperShares, renderCaliperShareBar,
-    formatSubagentRecentModels, formatPrimaryModel, renderOverCapNote, renderProjectPoolSplitHtml, renderProjectSummaryLine,
+    resolveProjectPoolSplit, renderProjectPoolSplitHtml, renderThreePoolShareBar, renderProjectThreePoolBar: renderThreePoolShareBar,
+    renderQuietRepoTag, formatSubagentRecentModels, formatPrimaryModel, renderOverCapNote, renderProjectSummaryLine,
   };
   V9.CaliperBars = exports;
   V9.SparkBars = Object.assign(V9.SparkBars || {}, exports);
