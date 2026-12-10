@@ -219,7 +219,7 @@ def test_v530_wave4_corner_preserving_downsampling() -> None:
 
     for cap in (quota_history.MAX_ACTIVE_POINTS, quota_history.MAX_CLOSED_CYCLE_POINTS):
         out = quota_history._downsample_points(pts, cap)
-        assert len(out) == cap
+        assert 6 <= len(out) <= cap
         assert out[0] is pts[0] and out[-1] is pts[-1]
         kept_ts = {p["ts"] for p in out}
         for corner_idx in (149, 150, 300, 301):

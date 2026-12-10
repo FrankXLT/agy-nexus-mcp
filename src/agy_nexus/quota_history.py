@@ -11,6 +11,9 @@ from agy_nexus.quota_burndown import (
     WINDOW_SECONDS, _clamp_pct, _compute_elapsed_pct, _extract_rem_pct, _extract_reset,
     _iso_utc, _parse_utc_epoch, _resolve_obs_epoch, _resolve_pool_container, _sf,
 )
+from agy_nexus.quota_curve import (
+    append_or_compress_cycle_point, backfill_cycle_points, downsample_points,
+)
 from agy_nexus.quota_pacer_period import (
     apply_period_pacer_fields, build_api_pacer_summary, build_stitched_window_samples,
     compute_monotonic_burn_from_series, compute_trailing_pace, load_pool_hourly_steps, resolve_pacer_bounds,
@@ -18,7 +21,7 @@ from agy_nexus.quota_pacer_period import (
 
 QUOTA_HISTORY_FILENAME, LEGACY_QUOTA_HISTORY_FILENAME, RETENTION_DAYS = "quota_history_400d.json", "quota_history_35d.json", 400
 RETENTION_SECONDS, SCHEMA_VERSION = RETENTION_DAYS * 86400, 1
-MAX_HISTORY_BYTES, MAX_ACTIVE_POINTS, MAX_CLOSED_CYCLES, MAX_CLOSED_CYCLE_POINTS = 16 * 1024 * 1024, 288, 2048, 48
+MAX_HISTORY_BYTES, MAX_ACTIVE_POINTS, MAX_CLOSED_CYCLES, MAX_CLOSED_CYCLE_POINTS = 16 * 1024 * 1024, 2400, 2048, 336
 _BUCKET_DEFS: tuple[tuple[str, str, str, str], ...] = (
     ("google_5h", "google", "5h", "Gemini 5h"), ("google_weekly", "google", "7d", "Gemini 7d"),
     ("claude_5h", "claude", "5h", "Partner 5h"), ("claude_weekly", "claude", "7d", "Partner 7d"),
@@ -162,16 +165,8 @@ def _extract_snapshot_buckets(snapshot: dict[str, Any], obs_ep: float) -> dict[s
 
 
 def _downsample_points(points: list[dict[str, Any]], max_pts: int) -> list[dict[str, Any]]:
-    if len(points) <= max_pts or max_pts < 3: return points[-max_pts:]
-    n = len(points)
-    rems = [float(v if (v := _sf(pt.get("remaining_pct"))) is not None else 100.0) for pt in points]
-    corners = [(max(abs(rems[i] - rems[i - 1]), abs(rems[i + 1] - rems[i])), i) for i in range(1, n - 1) if (abs(rems[i] - rems[i - 1]) <= 1e-6) != (abs(rems[i + 1] - rems[i]) <= 1e-6)]
-    if len(corners) > max_pts - 2: corners = sorted(corners, key=lambda t: (-t[0], -t[1]))[: max_pts - 2]
-    selected = {0, n - 1, *(i for _, i in corners)}
-    if (need := max_pts - len(selected)) > 0:
-        rem_idxs = [i for i in range(1, n - 1) if i not in selected]
-        selected.update(rem_idxs if len(rem_idxs) <= need else ([rem_idxs[len(rem_idxs) // 2]] if need == 1 else (rem_idxs[int(round(k * (len(rem_idxs) - 1) / float(need - 1)))] for k in range(need))))
-    return [points[i] for i in sorted(selected)]
+    """Simplify curve points deterministically via Ramer-Douglas-Peucker."""
+    return downsample_points(points, max_pts)
 
 def _cycle_started_ts(obs_ep: float, rt_ep: float | None, win: str) -> float:
     if rt_ep is not None and (cand := rt_ep - float(WINDOW_SECONDS[win])) <= obs_ep:
@@ -265,15 +260,7 @@ def _apply_bucket_observation(b_doc: dict[str, Any], obs: dict[str, Any], obs_ep
 
     pts = act.setdefault("points", [])
     pt = _make_cycle_point(win, _sf(act.get("started_ts"), obs_ep) or obs_ep, obs_ep, obs["remaining_pct"], obs["reset_epoch"], obs["elapsed_pct"])
-    if not pts:
-        pts.append(pt)
-    else:
-        last = pts[-1]
-        last_ts, last_rem, last_el = _sf(last.get("ts"), 0.0) or 0.0, _sf(last.get("remaining_pct"), 100.0) or 0.0, _sf(last.get("elapsed_pct"), 0.0) or 0.0
-        same_obs = abs(obs_ep - last_ts) < 1e-3 and abs(obs["remaining_pct"] - last_rem) < 1e-6
-        if not same_obs and ((len(pts) < 2 and obs_ep > last_ts) or abs(obs["remaining_pct"] - last_rem) >= 0.05 or abs(pt["elapsed_pct"] - last_el) >= 0.5 or (obs_ep - last_ts) >= 300.0):
-            pts.append(pt)
-            if len(pts) > MAX_ACTIVE_POINTS: act["points"] = _downsample_points(pts, MAX_ACTIVE_POINTS)
+    act["points"] = append_or_compress_cycle_point(pts, pt, obs_ep, MAX_ACTIVE_POINTS)
 
     b_doc["last_obs"] = obs
     return boundary_hit, early_refill, alerts
@@ -357,31 +344,11 @@ def _load_telemetry_pool_hourly_steps(bg_dir: Path | None, pool: str) -> dict[fl
 
 
 def _backfill_cycle_points(pts: list[dict[str, Any]], started_ts: float | None, win_secs: float, pool: str, bg_dir: Path | None, early_refill: bool) -> tuple[list[dict[str, Any]], bool]:
-    """Prepend [0.0, 100.0] cycle-start anchor and telemetry-weighted points with flat idle plateaus."""
-    if not pts or early_refill or started_ts is None or started_ts <= 0 or win_secs <= 0 or pts[0].get("is_backfilled"): return pts, False
-    earliest_el, earliest_rem = _sf(pts[0].get("elapsed_pct")), _sf(pts[0].get("remaining_pct"))
-    if earliest_el is None or earliest_rem is None or earliest_el <= 2.0: return pts, False
-    earliest_ts = _parse_utc_epoch(pts[0].get("epoch") if pts[0].get("epoch") is not None else pts[0].get("ts"))
-    if earliest_ts is None: earliest_ts = started_ts + (earliest_el / 100.0) * win_secs
-    if earliest_ts <= started_ts: return pts, False
-    def _bf_pt(ep: float, el_p: float, rem_p: float) -> dict[str, Any]:
-        r = _clamp_pct(rem_p)
-        return {"ts": _iso_utc(ep), "epoch": round(ep, 3), "elapsed_hours": round(max(0.0, (ep - started_ts) / 3600.0), 3), "elapsed_pct": _clamp_pct(el_p), "remaining_pct": r, "used_pct": _clamp_pct(100.0 - r), "is_backfilled": True}
-    in_range = sorted((ep, cnt) for ep, cnt in _load_telemetry_pool_hourly_steps(bg_dir, pool).items() if started_ts < ep <= earliest_ts and cnt > 0)
-    prefix = [_bf_pt(started_ts, 0.0, 100.0)]
-    if total_steps := sum(cnt for _, cnt in in_range):
-        consumed, cum, prior_rem, prev_end = max(0.0, 100.0 - earliest_rem), 0, 100.0, started_ts
-        for ep, cnt in in_range:
-            h_start, h_end = max(started_ts, ep - 1800.0), ep + 1800.0
-            if h_start > prev_end + 1.0 and 0.0 < (st_el := _clamp_pct(100.0 * (h_start - started_ts) / win_secs)) < earliest_el:
-                prefix.append(_bf_pt(h_start, st_el, prior_rem))
-            cum += cnt
-            next_rem = 100.0 - consumed * (cum / float(total_steps))
-            step_ts = h_end if h_end < earliest_ts - 1.0 else ep
-            if 0.0 < (pt_el := _clamp_pct(100.0 * (step_ts - started_ts) / win_secs)) < earliest_el:
-                prefix.append(_bf_pt(step_ts, pt_el, next_rem))
-            prior_rem, prev_end = next_rem, h_end
-    return prefix + list(pts), True
+    """Bridge cycle-start prefix and >1h interior drop gaps from hourly step telemetry."""
+    return backfill_cycle_points(
+        pts, started_ts, win_secs, early_refill=early_refill,
+        hourly_steps_loader=lambda: _load_telemetry_pool_hourly_steps(bg_dir, pool),
+    )
 
 
 def _build_pacer_bucket(bid: str, b_doc: dict[str, Any], eval_ts: float, bg_dir: Path | None = None) -> dict[str, Any]:

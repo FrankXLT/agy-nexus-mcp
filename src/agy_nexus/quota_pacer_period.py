@@ -180,7 +180,12 @@ def load_pool_hourly_steps(bg_dir: Path | None, pool: str) -> dict[float, int]:
     convs = raw.get("conversations") if isinstance(raw, dict) else None
     if not isinstance(convs, dict):
         return {}
-    specs, want_google, slot_totals = get_model_specs_map(), str(pool).lower() == "google", {}
+    from agy_nexus.model_pricing import get_placeholder_map
+    from agy_nexus.quota_curve import resolve_hourly_model_pool
+
+    specs, ph_map = get_model_specs_map(), get_placeholder_map()
+    want_pool = "google" if str(pool).lower() == "google" else "claude"
+    slot_totals: dict[str, int] = {}
     for conv in convs.values():
         s1m = conv.get("slot_1h_models") if isinstance(conv, dict) else None
         if not isinstance(s1m, dict):
@@ -191,8 +196,7 @@ def load_pool_hourly_steps(bg_dir: Path | None, pool: str) -> dict[float, int]:
             for mk, cnt in models.items():
                 if isinstance(cnt, bool) or not isinstance(cnt, (int, float)) or int(cnt) <= 0:
                     continue
-                spec = specs.get(str(mk)) or specs.get(classify_model_key(str(mk)))
-                if spec is not None and (str(spec.get("pool_key") or "").lower() == "google") == want_google:
+                if resolve_hourly_model_pool(str(mk), specs=specs, placeholder_map=ph_map) == want_pool:
                     slot_totals[slot_key] = slot_totals.get(slot_key, 0) + int(cnt)
     out: dict[float, int] = {}
     tz = _display_tz()
