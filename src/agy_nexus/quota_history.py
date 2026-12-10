@@ -29,15 +29,12 @@ _BUCKET_MAP: dict[str, tuple[str, str, str]] = {bid: (pool, win, lbl) for bid, p
 def _reject_nonfinite(tok: str) -> Any: raise ValueError(f"Non-finite JSON constant: {tok}")
 def _window_hours(win: str) -> float: return float(WINDOW_SECONDS.get(win, 18000)) / 3600.0
 
-
 def _empty_bucket_doc(bid: str) -> dict[str, Any]:
     pool, win, lbl = _BUCKET_MAP[bid]
     return {"id": bid, "label": lbl, "pool": pool, "window": win, "window_seconds": WINDOW_SECONDS[win], "last_obs": None, "active_cycle": None, "closed_cycles": []}
 
-
 def _empty_history_doc() -> dict[str, Any]:
     return {"schema_version": SCHEMA_VERSION, "retention_days": RETENTION_DAYS, "updated_at": None, "updated_epoch": None, "buckets": {bid: _empty_bucket_doc(bid) for bid, *_ in _BUCKET_DEFS}}
-
 
 def _normalize_loaded_doc(raw: Any) -> dict[str, Any]:
     doc = _empty_history_doc()
@@ -53,7 +50,6 @@ def _normalize_loaded_doc(raw: Any) -> dict[str, Any]:
         if isinstance(src.get("closed_cycles"), list):
             dst["closed_cycles"] = [copy.deepcopy(c) for c in src["closed_cycles"] if isinstance(c, dict)]
     return doc
-
 
 def _atomic_write_json_600(path: Path, payload: dict[str, Any]) -> None:
     """Atomically write UTF-8 JSON with mode 0600 using a sibling temp file and os.replace."""
@@ -73,10 +69,8 @@ def _atomic_write_json_600(path: Path, payload: dict[str, Any]) -> None:
                 except OSError: pass
         raise
 
-
 def _history_path(bg_dir: Path | str | None) -> Path | None:
     return None if bg_dir is None else (Path(bg_dir).expanduser() / QUOTA_HISTORY_FILENAME)
-
 
 def _read_unlocked(base_dir: Path) -> dict[str, Any]:
     hist_path, legacy_path = _history_path(base_dir), base_dir / LEGACY_QUOTA_HISTORY_FILENAME
@@ -90,7 +84,6 @@ def _read_unlocked(base_dir: Path) -> dict[str, Any]:
         except Exception:
             pass
     return _empty_history_doc()
-
 
 @contextmanager
 def _locked_history_doc(bg_dir: Path | None, *, write: bool) -> Iterator[tuple[dict[str, Any], dict[str, bool]]]:
@@ -170,16 +163,20 @@ def _extract_snapshot_buckets(snapshot: dict[str, Any], obs_ep: float) -> dict[s
 
 def _downsample_points(points: list[dict[str, Any]], max_pts: int) -> list[dict[str, Any]]:
     if len(points) <= max_pts or max_pts < 3: return points[-max_pts:]
-    step = (len(points) - 1) / float(max_pts - 1)
-    idxs = sorted({0, len(points) - 1, *(int(round(i * step)) for i in range(max_pts))})
-    return [points[i] for i in idxs[:max_pts]]
-
+    n = len(points)
+    rems = [float(v if (v := _sf(pt.get("remaining_pct"))) is not None else 100.0) for pt in points]
+    corners = [(max(abs(rems[i] - rems[i - 1]), abs(rems[i + 1] - rems[i])), i) for i in range(1, n - 1) if (abs(rems[i] - rems[i - 1]) <= 1e-6) != (abs(rems[i + 1] - rems[i]) <= 1e-6)]
+    if len(corners) > max_pts - 2: corners = sorted(corners, key=lambda t: (-t[0], -t[1]))[: max_pts - 2]
+    selected = {0, n - 1, *(i for _, i in corners)}
+    if (need := max_pts - len(selected)) > 0:
+        rem_idxs = [i for i in range(1, n - 1) if i not in selected]
+        selected.update(rem_idxs if len(rem_idxs) <= need else ([rem_idxs[len(rem_idxs) // 2]] if need == 1 else (rem_idxs[int(round(k * (len(rem_idxs) - 1) / float(need - 1)))] for k in range(need))))
+    return [points[i] for i in sorted(selected)]
 
 def _cycle_started_ts(obs_ep: float, rt_ep: float | None, win: str) -> float:
     if rt_ep is not None and (cand := rt_ep - float(WINDOW_SECONDS[win])) <= obs_ep:
         return round(cand, 3)
     return round(obs_ep, 3)
-
 
 def _make_cycle_point(win: str, started_ts: float, obs_ep: float, rem: float, rt_ep: float | None, el_pct_fallback: Any = None) -> dict[str, Any]:
     win_h = _window_hours(win)
@@ -190,10 +187,8 @@ def _make_cycle_point(win: str, started_ts: float, obs_ep: float, rem: float, rt
         el_h = round((el_pct / 100.0) * win_h, 4)
     return {"ts": round(obs_ep, 3), "elapsed_hours": el_h, "elapsed_pct": _clamp_pct(el_pct), "remaining_pct": _clamp_pct(rem), "used_pct": _clamp_pct(100.0 - rem)}
 
-
 def _point_abs_epoch(pt: dict[str, Any]) -> float | None:
     return ep if (ep := _parse_utc_epoch(pt.get("epoch"))) is not None else _parse_utc_epoch(pt.get("ts"))
-
 
 def _compute_active_pace_pct_per_day(points: list[dict[str, Any]]) -> float | None:
     valid = [pt for pt in points if isinstance(pt, dict) and _sf(pt.get("remaining_pct")) is not None]
@@ -206,7 +201,6 @@ def _compute_active_pace_pct_per_day(points: list[dict[str, Any]]) -> float | No
     series = [(ep if (ep := _point_abs_epoch(pt)) is not None else ((eh * 3600.0) if (eh := _sf(pt.get("elapsed_hours"))) is not None else float(i)), max(0.0, min(100.0, float(_sf(pt.get("remaining_pct")))))) for i, pt in enumerate(valid)]
     return round(compute_monotonic_burn_from_series(series) / (dt_sec / 86400.0), 2)
 
-
 def _mask_curve(points: list[dict[str, Any]], max_hours: float, max_pct: float) -> list[dict[str, Any]]:
     out: list[dict[str, Any]] = []
     for pt in points:
@@ -217,7 +211,6 @@ def _mask_curve(points: list[dict[str, Any]], max_hours: float, max_pct: float) 
         out.append({**({"ts": _iso_utc(ts_val)} if ts_val is not None else {}), "elapsed_hours": round(max(0.0, eh), 3), "elapsed_pct": _clamp_pct(ep), "remaining_pct": _clamp_pct(rem), "used_pct": _clamp_pct(100.0 - rem)})
     out.sort(key=lambda x: (x["elapsed_hours"], x["elapsed_pct"]))
     return out
-
 
 def _close_cycle(cycle: dict[str, Any], win: str, close_ts: float, closed_reason: str, early_refill: bool) -> dict[str, Any] | None:
     raw_pts = [p for p in (cycle.get("points") or []) if isinstance(p, dict)]
@@ -364,7 +357,7 @@ def _load_telemetry_pool_hourly_steps(bg_dir: Path | None, pool: str) -> dict[fl
 
 
 def _backfill_cycle_points(pts: list[dict[str, Any]], started_ts: float | None, win_secs: float, pool: str, bg_dir: Path | None, early_refill: bool) -> tuple[list[dict[str, Any]], bool]:
-    """Prepend [0.0, 100.0] cycle-start anchor and telemetry-weighted points when earliest > 2% elapsed."""
+    """Prepend [0.0, 100.0] cycle-start anchor and telemetry-weighted points with flat idle plateaus."""
     if not pts or early_refill or started_ts is None or started_ts <= 0 or win_secs <= 0 or pts[0].get("is_backfilled"): return pts, False
     earliest_el, earliest_rem = _sf(pts[0].get("elapsed_pct")), _sf(pts[0].get("remaining_pct"))
     if earliest_el is None or earliest_rem is None or earliest_el <= 2.0: return pts, False
@@ -377,11 +370,17 @@ def _backfill_cycle_points(pts: list[dict[str, Any]], started_ts: float | None, 
     in_range = sorted((ep, cnt) for ep, cnt in _load_telemetry_pool_hourly_steps(bg_dir, pool).items() if started_ts < ep <= earliest_ts and cnt > 0)
     prefix = [_bf_pt(started_ts, 0.0, 100.0)]
     if total_steps := sum(cnt for _, cnt in in_range):
-        consumed, cum = max(0.0, 100.0 - earliest_rem), 0
+        consumed, cum, prior_rem, prev_end = max(0.0, 100.0 - earliest_rem), 0, 100.0, started_ts
         for ep, cnt in in_range:
+            h_start, h_end = max(started_ts, ep - 1800.0), ep + 1800.0
+            if h_start > prev_end + 1.0 and 0.0 < (st_el := _clamp_pct(100.0 * (h_start - started_ts) / win_secs)) < earliest_el:
+                prefix.append(_bf_pt(h_start, st_el, prior_rem))
             cum += cnt
-            if 0.0 < (pt_el := _clamp_pct(100.0 * (ep - started_ts) / win_secs)) < earliest_el:
-                prefix.append(_bf_pt(ep, pt_el, 100.0 - consumed * (cum / float(total_steps))))
+            next_rem = 100.0 - consumed * (cum / float(total_steps))
+            step_ts = h_end if h_end < earliest_ts - 1.0 else ep
+            if 0.0 < (pt_el := _clamp_pct(100.0 * (step_ts - started_ts) / win_secs)) < earliest_el:
+                prefix.append(_bf_pt(step_ts, pt_el, next_rem))
+            prior_rem, prev_end = next_rem, h_end
     return prefix + list(pts), True
 
 

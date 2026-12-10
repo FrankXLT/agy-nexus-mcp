@@ -60,12 +60,12 @@
       "web_path": "/web/v9/dist/v9_studio_css.00ff7660.min.css"
     },
     "v9_studio_js": {
-      "bytes": 1447331,
+      "bytes": 1447013,
       "ext": "js",
-      "filename": "v9_studio_js.3c331c40.min.js",
-      "hash": "3c331c40",
-      "rel_path": "v9/dist/v9_studio_js.3c331c40.min.js",
-      "sha256": "3c331c40aae7cf5a79ca5712f39a70faf47d211c861cde639ef487c5254113c4",
+      "filename": "v9_studio_js.3a8afa0a.min.js",
+      "hash": "3a8afa0a",
+      "rel_path": "v9/dist/v9_studio_js.3a8afa0a.min.js",
+      "sha256": "3a8afa0aadb6c194d5cdc93c088e2e82ca2976bbc408b949cfcdf3461ad0b614",
       "sources": [
         "web/v9/v9_ui_shared.js",
         "web/v9/v9_state.js",
@@ -121,7 +121,7 @@
         "web/v9/v9_notifications.js",
         "web/v9/v9_app.js"
       ],
-      "web_path": "/web/v9/dist/v9_studio_js.3c331c40.min.js"
+      "web_path": "/web/v9/dist/v9_studio_js.3a8afa0a.min.js"
     },
     "v9_vendor": {
       "bytes": 1160500,

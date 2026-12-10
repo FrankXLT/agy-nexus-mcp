@@ -125,12 +125,12 @@
     const sbTag = "Standby \u00b7 100%";
     const mapPts = (pts, kind) => pts.map(([x, y]) => ({ value: [x, y], meta: { label: lbl, kind, isStandby: isSb && kind === sbTag, x, y } }));
     const halo = t.cardBg || t.surface, danger = t.danger || (t.dark ? "#F87171" : "#B91C1C");
-    if (Array.isArray(mod.avgPts) && mod.avgPts.length >= 2) series.push({ id: `${mod.poolKey}_${winKey}_avg`, name: `${lbl} Active Avg`, type: "line", symbol: "none", lineStyle: { color, width: 1.4, type: "dotted", opacity: 0.45 }, z: 1, data: mapPts(mod.avgPts, "Active-Period Avg") });
+    if (Array.isArray(mod.avgPts) && mod.avgPts.length >= 2) series.push({ id: `${mod.poolKey}_${winKey}_avg`, name: `${lbl} Active Avg`, type: "line", smooth: false, symbol: "none", lineStyle: { color, width: 1.4, type: "dotted", opacity: 0.45 }, z: 1, data: mapPts(mod.avgPts, "Active-Period Avg") });
     if (Array.isArray(mod.projPts) && mod.projPts.length >= 2) {
       const { abovePts, belowPts } = splitProjPointsAt20(mod.projPts);
-      if (abovePts.length >= 2) series.push({ id: `${mod.poolKey}_${winKey}_proj`, name: `${lbl} Expected`, type: "line", showSymbol: false, symbol: "none", lineStyle: { color, width: 1.7, type: "dashed", opacity: 0.85 }, z: 2, data: mapPts(abovePts, "Expected at Reset") });
+      if (abovePts.length >= 2) series.push({ id: `${mod.poolKey}_${winKey}_proj`, name: `${lbl} Expected`, type: "line", smooth: false, showSymbol: false, symbol: "none", lineStyle: { color, width: 1.7, type: "dashed", opacity: 0.85 }, z: 2, data: mapPts(abovePts, "Expected at Reset") });
       if (belowPts.length >= 2) series.push({
-        id: `${mod.poolKey}_${winKey}_proj_danger`, name: `${lbl} Expected`, type: "line", showSymbol: mod.exhaustX !== null, symbol: "circle",
+        id: `${mod.poolKey}_${winKey}_proj_danger`, name: `${lbl} Expected`, type: "line", smooth: false, showSymbol: mod.exhaustX !== null, symbol: "circle",
         symbolSize: (_, p) => (p.dataIndex === belowPts.length - 1 && mod.exhaustX !== null ? 5.5 : 0),
         itemStyle: { color: danger, borderColor: halo, borderWidth: 1.2 }, lineStyle: { color: danger, width: 1.7, type: "dashed", opacity: 0.92 }, z: 2, data: mapPts(belowPts, "Expected at Reset"),
       });
@@ -144,7 +144,7 @@
       series.push({
         id: `${mod.poolKey}_${winKey}_actual`, name: isSb ? `${lbl} \u00b7 ${sbTag}` : `${lbl} Actual`, type: "line", showSymbol: true, showAllSymbol: true, symbol: "circle",
         symbolSize: (_, p) => (p.dataIndex === mod.activePts.length - 1 ? (isSb ? 5.5 : 7) : 0), itemStyle: { color, borderColor: halo, borderWidth: 1.5, opacity: rank === 0 ? 0.72 : (rank >= 1 ? 0.95 : (isSb ? 0.75 : 1)) },
-        lineStyle: ls, smooth: isSb || rank >= 0 ? false : 0.25, smoothMonotone: "x",
+        lineStyle: ls, smooth: false,
         emphasis: { focus: "series", scale: 1.3 }, z: zVal, data: mapPts(mod.activePts, isSb ? sbTag : "Actual"),
       });
     }
@@ -176,18 +176,8 @@
     };
   }
 
-  function buildSmoothSvgPath(xy, smooth) {
-    if (!smooth || xy.length < 3) return `M${xy.map(([x, y]) => `${x.toFixed(1)},${y.toFixed(1)}`).join(" L")}`;
-    const n = xy.length, d = [], m = new Array(n).fill(0);
-    for (let i = 0; i < n - 1; i++) { const dx = xy[i + 1][0] - xy[i][0]; d.push(dx > 0.05 ? (xy[i + 1][1] - xy[i][1]) / dx : 0); }
-    m[0] = d[0]; m[n - 1] = d[n - 2];
-    for (let i = 1; i < n - 1; i++) m[i] = d[i - 1] * d[i] > 0 ? (2 * d[i - 1] * d[i]) / (d[i - 1] + d[i]) : 0;
-    let out = `M${xy[0][0].toFixed(1)},${xy[0][1].toFixed(1)}`;
-    for (let i = 0; i < n - 1; i++) {
-      const [x0, y0] = xy[i], [x1, y1] = xy[i + 1], t3 = (x1 - x0) / 3;
-      out += ` C${(x0 + t3).toFixed(1)},${(y0 + t3 * m[i]).toFixed(1)} ${(x1 - t3).toFixed(1)},${(y1 - t3 * m[i + 1]).toFixed(1)} ${x1.toFixed(1)},${y1.toFixed(1)}`;
-    }
-    return out;
+  function buildPacerSvgPath(xy) {
+    return `M${xy.map(([x, y]) => `${x.toFixed(1)},${y.toFixed(1)}`).join(" L")}`;
   }
 
   function renderPacerFallbackSvg(host, winKey, opt, tokens) {
@@ -206,7 +196,7 @@
       const dashOff = numOrNull(sr.lineStyle?.dashOffset);
       const dash = `${dashArr ? ` stroke-dasharray="${esc(dashArr)}"` : ""}${dashOff !== null ? ` stroke-dashoffset="${dashOff}"` : ""}`;
       const pts = (sr.data || []).map((d) => (Array.isArray(d) ? d : d?.value)).filter((v) => Array.isArray(v) && v.length >= 2);
-      const dAttr = pts.length >= 2 ? buildSmoothSvgPath(pts.map(([x, y]) => [pxN(x), pyN(y)]), lt === "solid") : "";
+      const dAttr = pts.length >= 2 ? buildPacerSvgPath(pts.map(([x, y]) => [pxN(x), pyN(y)])) : "";
       const pathEl = dAttr ? `<path d="${dAttr}" fill="none" stroke="${col}" stroke-width="${sr.lineStyle?.width || 2}" stroke-opacity="${op}"${dash} stroke-linecap="round" stroke-linejoin="round" />` : "";
       const dotPt = (lt === "solid" || sr.showSymbol) && pts.length ? pts[pts.length - 1] : null;
       const dotCol = esc(sr.itemStyle?.color || col), dotR = lt === "solid" ? "3.5" : "2.8", dotBw = lt === "solid" ? "1.5" : "1.2";
@@ -316,7 +306,7 @@
     if (!chartInstance) { renderLegacyFallbackSvg(host, visible, t); return; }
     lastNarrow = Math.round(host.clientWidth || 640) < 460;
     const ax = { type: "value", min: 0, max: 100, interval: 25, axisLabel: { color: t.muted, formatter: (v) => `${v}%` }, splitLine: { lineStyle: { color: t.grid, type: "dashed" } } };
-    chartInstance.setOption({ animation: false, backgroundColor: "transparent", legend: { show: false }, tooltip: { extraCssText: "font-variant-numeric:tabular-nums;" }, grid: { left: 48, right: 16, top: 14, bottom: 36, containLabel: false }, xAxis: ax, yAxis: ax, series: visible.map((sr) => ({ id: sr.id, name: normalizeSeriesLabel(sr.label), type: "line", lineStyle: { color: sr.color, width: 2 }, data: sr.points.map((p) => [p.elapsed_pct, p.remaining_pct]) })) }, true);
+    chartInstance.setOption({ animation: false, backgroundColor: "transparent", legend: { show: false }, tooltip: { extraCssText: "font-variant-numeric:tabular-nums;" }, grid: { left: 48, right: 16, top: 14, bottom: 36, containLabel: false }, xAxis: ax, yAxis: ax, series: visible.map((sr) => ({ id: sr.id, name: normalizeSeriesLabel(sr.label), type: "line", smooth: false, lineStyle: { color: sr.color, width: 2 }, data: sr.points.map((p) => [p.elapsed_pct, p.remaining_pct]) })) }, true);
   }
   function setWindowFilter(win) {
     activeWin = normalizeWindowFilter(win); if (V9.state) V9.state.burndownWindow = activeWin;
