@@ -89,9 +89,11 @@ def test_step6_deployment_npm_snippet_and_relay_board() -> None:
     assert visual_matrix_main(["--spec", "{}", "--prefix", ""]) == 2
 
     ws_notes_js = (REPO_ROOT / "web" / "v9" / "v9_workspace_notes.js").read_text(encoding="utf-8")
-    assert "v9-ws-notes-status-board" in ws_notes_js and "v9-ws-notes-split" in ws_notes_js
+    assert "v9-ws-notes-status-board" in ws_notes_js and "v9-ws-notes-list" in ws_notes_js
+    assert "v9-ws-notes-split" not in ws_notes_js and "v9-ws-notes-reader" not in ws_notes_js
     ws_notes_css = (REPO_ROOT / "web" / "v9" / "v9_workspace_notes.css").read_text(encoding="utf-8")
-    assert "@media (min-width: 860px)" in ws_notes_css and "@media (max-width: 759px)" in ws_notes_css
+    assert ".v9-ws-notes-list" in ws_notes_css and "@media (max-width: 759px)" in ws_notes_css
+    assert ".v9-ws-notes-split" not in ws_notes_css and ".v9-ws-notes-reader" not in ws_notes_css
     shell = (REPO_ROOT / "web" / "v9" / "v9_shell.css").read_text(encoding="utf-8")
     assert ".v9-topbar-right:not(.hidden) { display: contents; }" in shell and ".v9-brand-text { display: none; }" in shell
     assert "!important" not in shell and "!important" not in ws_notes_css

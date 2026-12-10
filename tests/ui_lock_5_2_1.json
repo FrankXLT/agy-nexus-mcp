@@ -261,7 +261,9 @@
     },
     "handoffs_relays_docs_auth": {
       "handoffs_empty_race_forbidden": "No handoffs recorded",
-      "notes_split_min_width_px": 860,
+      "notes_inline_accordion_mode": true,
+      "notes_detached_split_forbidden": ["v9-ws-notes-split", "v9-ws-notes-reader"],
+      "relays_quiet_action_height_px": 28,
       "scroll_list_min_bottom_pad_rem": 1.0,
       "relays_proj_select_id": "v9WsNotesProjSelect",
       "relays_forbidden_pill_class": "v9-ws-notes-gemini-pill",

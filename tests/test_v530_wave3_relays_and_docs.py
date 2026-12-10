@@ -1,0 +1,265 @@
+"""Regression and Node-VM behavioral checks for Release v5.3 Wave 3 (inline Relay accordion, quiet 28px pills, Handoffs audit, and 390px Docs table containment)."""
+from __future__ import annotations
+
+import json
+import re
+import subprocess
+from pathlib import Path
+
+REPO_ROOT = Path(__file__).resolve().parents[1]
+WEB_V9 = REPO_ROOT / "web" / "v9"
+WEB_SITE = REPO_ROOT / "web" / "site"
+FORBIDDEN_OP = "oper" + "ator"
+
+
+def test_v530_wave3_module_budgets_and_css_hygiene() -> None:
+    """Enforce <= 500L module caps, zero !important, inline Relay accordion CSS, quiet 28px pills, and 390px Docs table polish."""
+    for rel in (
+        "web/v9/v9_workspace_notes.js",
+        "web/v9/v9_workspace_notes.css",
+        "web/v9/v9_handoffs_view.js",
+        "web/site/docs.css",
+    ):
+        txt = (REPO_ROOT / rel).read_text(encoding="utf-8")
+        assert len(txt.splitlines()) <= 500, f"{rel} exceeded 500-line budget ({len(txt.splitlines())} lines)"
+        assert "!important" not in txt, f"{rel} must not contain !important"
+        assert not re.search(rf"\b{FORBIDDEN_OP}\b", txt, re.I), f"{rel} contains banned term"
+
+    notes_js = (WEB_V9 / "v9_workspace_notes.js").read_text(encoding="utf-8")
+    notes_css = (WEB_V9 / "v9_workspace_notes.css").read_text(encoding="utf-8")
+    assert "innerHTML" not in notes_js
+    card_builders = notes_js.split("function buildNoteActionsBar", 1)[1].split("function syncScopeState", 1)[0]
+    assert "v9-btn-primary" not in card_builders, "Expanded Relay cards must use quiet 28px outline pills instead of solid primary button"
+    for forbidden_cls in ("v9-ws-notes-split", "v9-ws-notes-reader"):
+        assert forbidden_cls not in notes_js and forbidden_cls not in notes_css
+
+    for marker in (
+        ".v9-ws-notes-list",
+        ".v9-ws-notes-card",
+        '.v9-ws-notes-card[data-expanded="true"]',
+        ".v9-ws-notes-chevron",
+        '.v9-ws-notes-card-hdr[aria-expanded="true"] .v9-ws-notes-chevron',
+        ".v9-ws-notes-card-actions-bar",
+        ".v9-ws-notes-card-body[hidden]",
+        ".v9-ws-notes-receipt-chip",
+        '.v9-card-action-btn[data-tone="accent"]',
+        '[data-theme="dark"] .v9-card-action-btn[data-tone="accent"]',
+        '[data-theme="dark-paper"] .v9-card-action-btn[data-tone="accent"]',
+        '[data-theme="hc-light"] .v9-card-action-btn[data-tone="accent"]',
+        '[data-theme="hc-dark"] .v9-card-action-btn[data-tone="accent"]',
+        '@media (forced-colors: active)',
+        '@media (prefers-reduced-motion: no-preference)',
+        "inset: -8px -2px;",
+        '[data-form-factor="touch"] :is(.v9-ws-notes-actions, .v9-ws-notes-sec-hdr) .v9-card-action-btn::after',
+    ):
+        assert marker in notes_css, f"Missing Wave 3 CSS rule marker in v9_workspace_notes.css: {marker}"
+
+    mq_639 = notes_css.split("@media (max-width: 639px)", 1)[1].split("@media (max-width: 520px)", 1)[0]
+    assert ".v9-ws-notes-actions .v9-card-action-btn" in mq_639 and "block-size: 28px;" in mq_639
+
+    docs_css = (WEB_SITE / "docs.css").read_text(encoding="utf-8")
+    for marker in (
+        ":root { scroll-padding-top: 0; }",
+        "scroll-margin-block-start: 100px;",
+        '.doc-chapter-article[tabindex="-1"]:focus',
+        "overscroll-behavior-x: contain;",
+        "scrollbar-width: thin;",
+        "@media (max-width: 639px)",
+        "scrollbar-gutter: stable;",
+    ):
+        assert marker in docs_css, f"Missing Docs table/scroll polish marker: {marker}"
+    assert "html:has(" not in docs_css
+
+
+def test_v530_wave3_relays_and_handoffs_node_vm(tmp_path: Path) -> None:
+    """Execute v9_workspace_notes.js and v9_handoffs_view.js in Node VM to verify inline accordion, Skip/Mark Read pills, and zero detached detail."""
+    probe = tmp_path / "wave3_relays_handoffs_probe.cjs"
+    probe.write_text(
+        """
+const fs = require("fs");
+const vm = require("vm");
+const assert = require("assert");
+
+function makeNode(tag) {
+  const n = {
+    tagName: String(tag || "DIV").toUpperCase(),
+    className: "",
+    id: "",
+    hidden: false,
+    _text: "",
+    attributes: {},
+    children: [],
+    listeners: {},
+    get firstChild() { return this.children[0] || null; },
+    get textContent() { return this._text; },
+    set textContent(v) { this._text = String(v ?? ""); if (this._text === "") this.children = []; },
+    removeChild(c) { this.children = this.children.filter((x) => x !== c); return c; },
+    appendChild(c) { if (c) { c.parentNode = this; this.children.push(c); } return c; },
+    append(...kids) { kids.forEach((k) => this.appendChild(k)); },
+    setAttribute(k, v) { this.attributes[k] = String(v); if (k === "hidden") this.hidden = true; if (k === "id") this.id = String(v); },
+    getAttribute(k) { return Object.prototype.hasOwnProperty.call(this.attributes, k) ? this.attributes[k] : null; },
+    removeAttribute(k) { delete this.attributes[k]; if (k === "hidden") this.hidden = false; },
+    hasAttribute(k) { return Object.prototype.hasOwnProperty.call(this.attributes, k); },
+    addEventListener(ev, fn) { (this.listeners[ev] = this.listeners[ev] || []).push(fn); },
+    click() { (this.listeners.click || []).forEach((fn) => fn({ currentTarget: this, target: this, preventDefault() {} })); },
+    _walk(out = []) { out.push(this); (this.children || []).forEach((c) => c && typeof c._walk === "function" && c._walk(out)); return out; },
+    _matchOne(sel) {
+      const s = sel.trim();
+      if (!s) return false;
+      if (s.startsWith("#")) return this.id === s.slice(1);
+      if (s.startsWith(".")) return String(this.className || "").split(/\\s+/).includes(s.slice(1));
+      if (s === "button") return this.tagName === "BUTTON";
+      if (s === "aside") return this.tagName === "ASIDE";
+      return this.tagName === s.toUpperCase();
+    },
+    _matchDesc(sel) {
+      const tokens = sel.trim().split(/\\s+/).filter(Boolean);
+      if (!tokens.length || !this._matchOne(tokens[tokens.length - 1])) return false;
+      let cur = this.parentNode;
+      for (let i = tokens.length - 2; i >= 0; i -= 1) {
+        while (cur && !cur._matchOne(tokens[i])) cur = cur.parentNode;
+        if (!cur) return false;
+        cur = cur.parentNode;
+      }
+      return true;
+    },
+    querySelectorAll(selector) {
+      const parts = String(selector).split(",").map((x) => x.trim()).filter(Boolean);
+      return this._walk().filter((el) => parts.some((p) => el._matchDesc(p)));
+    },
+    querySelector(selector) { return this.querySelectorAll(selector)[0] || null; },
+  };
+  return n;
+}
+
+const relaysHost = makeNode("div"); relaysHost.id = "v9RelaysHost";
+const handoffsHost = makeNode("div"); handoffsHost.id = "v9HandoffsHost";
+const toasts = [], fetches = [];
+
+const ctx = {
+  console, setTimeout, clearTimeout, Date, Math, Set, Map, JSON,
+  AgyV9: {
+    state: { demoMode: false, sessionUnlocked: true, soloProject: "" },
+    isLiveAuthenticated: () => true,
+    showToast: (m) => toasts.push(m),
+    CockpitNav: { syncChrome() {} },
+    WorkspacesState: { setNotesSelectedId() {}, getSubView() { return "relays"; } },
+    apiFetch: async (url, init) => { fetches.push({ url, body: JSON.parse((init && init.body) || "{}") }); return { ok: true }; },
+  },
+  document: {
+    createElement: (t) => makeNode(t),
+    createTextNode: (t) => ({ nodeType: 3, textContent: String(t || ""), _walk() {} }),
+    getElementById: (id) => (id === "v9RelaysHost" ? relaysHost : id === "v9HandoffsHost" ? handoffsHost : null),
+  },
+  navigator: { clipboard: { writeText: async () => {} } },
+};
+ctx.window = ctx;
+ctx.globalThis = ctx;
+vm.runInNewContext(fs.readFileSync(process.argv[2], "utf8"), ctx);
+vm.runInNewContext(fs.readFileSync(process.argv[3], "utf8"), ctx);
+
+const bundle = {
+  counts: { unread_count: 2, gemini_count: 1, total_messages: 3 },
+  project_statuses: [{ project_id: "ws:p1", project_name: "AGY Nexus", working_on_now: "Wave 3", up_next: "Preview" }],
+  messages: [
+    {
+      id: "rly-1", kind: "HANDOFF", area: "relays", summary: "First unread relay note",
+      my_status: "unseen", age: "2m ago", what_and_why: "Expand inline cleanly.",
+      technical_nugget: "const inlineAccordion = true;",
+      counts: { unseen: 1, read: 0, skipped: 0, total: 1 },
+      receipt_details: { unseen: [{ project_id: "ws:p1", project_name: "AGY Nexus" }], read: [{ project_id: "ws:p2", project_name: "Quiet UI" }] },
+      references: [{ repo_commit: "agy-nexus-mcp@abc1234", path_span: "web/v9/v9_workspace_notes.js#L1-L50" }],
+    },
+    {
+      id: "rly-2", kind: "FYI", area: "docs", summary: "Second unread relay note",
+      my_status: "unseen", age: "10m ago", what_and_why: "Second card body.",
+      counts: { unseen: 1, read: 0, skipped: 0, total: 1 },
+      receipts: { "ws:p1": { status: "unseen" } },
+      references: [],
+    },
+    {
+      id: "rly-3", kind: "STYLE", area: "ui", summary: "Third read relay note",
+      my_status: "read", age: "1h ago", what_and_why: "Read body.",
+      counts: { unseen: 0, read: 1, skipped: 0, total: 1 },
+      references: [],
+    },
+  ],
+};
+
+(async () => {
+  ctx.window.AgyV9.WorkspaceNotes.render(relaysHost, bundle);
+  assert.strictEqual(relaysHost.querySelectorAll(".v9-ws-notes-split, .v9-ws-notes-reader, aside").length, 0);
+  const cards = relaysHost.querySelectorAll(".v9-ws-notes-card");
+  assert.strictEqual(cards.length, 3);
+  const hdrs = relaysHost.querySelectorAll(".v9-ws-notes-card-hdr");
+  assert.strictEqual(hdrs[0].getAttribute("aria-expanded"), "true");
+  assert.strictEqual(hdrs[1].getAttribute("aria-expanded"), "false");
+  assert.strictEqual(hdrs[2].getAttribute("aria-expanded"), "false");
+  assert.strictEqual(cards[0].querySelector(".v9-ws-notes-card-body").hidden, false);
+  assert.strictEqual(cards[1].querySelector(".v9-ws-notes-card-body").hidden, true);
+  assert.ok(cards[0].querySelectorAll(".v9-ws-notes-receipt-chip").length >= 2);
+  const actionBtns0 = cards[0].querySelectorAll(".v9-ws-notes-card-actions-bar button");
+  assert.deepStrictEqual(actionBtns0.map((b) => b.textContent), ["Mark Read", "Skip", "Copy Note"]);
+  actionBtns0.forEach((b) => assert.strictEqual(b.className, "v9-card-action-btn"));
+  assert.strictEqual(actionBtns0[0].getAttribute("data-tone"), "accent");
+  assert.strictEqual(cards[0].querySelectorAll(".v9-ws-notes-sec-hdr button")[0].className, "v9-card-action-btn");
+
+  // Toggle first card collapsed cleanly in place
+  hdrs[0].click();
+  assert.strictEqual(hdrs[0].getAttribute("aria-expanded"), "false");
+  assert.strictEqual(cards[0].getAttribute("data-expanded"), "false");
+  assert.strictEqual(cards[0].querySelector(".v9-ws-notes-card-body").hidden, true);
+  assert.strictEqual(cards[0].querySelector(".v9-ws-notes-card-actions-bar").hidden, true);
+
+  // Expand second card and Skip it
+  hdrs[1].click();
+  assert.strictEqual(hdrs[1].getAttribute("aria-expanded"), "true");
+  const skipBtn1 = cards[1].querySelectorAll("button").find((b) => b.textContent === "Skip");
+  assert.ok(skipBtn1);
+  skipBtn1.click();
+  await new Promise((r) => setTimeout(r, 15));
+  assert.strictEqual(fetches[0].url, "/web/api/workspace-notes/mark-status");
+  assert.deepStrictEqual(fetches[0].body, { note_id: "rly-2", status: "skipped" });
+  assert.strictEqual(toasts[0], "Note skipped");
+  const card1After = relaysHost.querySelectorAll(".v9-ws-notes-card")[1];
+  assert.strictEqual(card1After.getAttribute("data-expanded"), "true");
+  assert.strictEqual(card1After.querySelectorAll("button").some((b) => b.textContent === "Mark Read" || b.textContent === "Skip"), false);
+
+  // Audit Handoffs view for zero detached detail container
+  ctx.window.AgyV9.state.wsTree = {
+    queue: {
+      tickets: [{ id: "t-1", ticket_id: "agy-nexus-mcp-156", status: "IN_WORK", title: "Wave 3 inline accordion", project_name: "AGY-Nexus MCP", summary: "Inline expansion", prompt_text: "Run step", session_id: "conv-156" }],
+    },
+  };
+  ctx.window.AgyV9.HandoffsView.render(handoffsHost);
+  assert.strictEqual(handoffsHost.querySelectorAll(".v9-ws-notes-split, .v9-ws-notes-reader, aside").length, 0);
+  const hBtns = handoffsHost.querySelectorAll(".v9-handoff-actions button");
+  assert.deepStrictEqual(hBtns.map((b) => b.textContent), ["Copy Run Prompt", "Open Docs"]);
+  hBtns.forEach((b) => assert.strictEqual(b.className, "v9-card-action-btn"));
+  console.log("WAVE3_RELAYS_AND_HANDOFFS_VM_OK");
+})();
+        """.strip(),
+        encoding="utf-8",
+    )
+    proc = subprocess.run(
+        ["node", str(probe), str(WEB_V9 / "v9_workspace_notes.js"), str(WEB_V9 / "v9_handoffs_view.js")],
+        cwd=str(REPO_ROOT),
+        capture_output=True,
+        text=True,
+        check=False,
+    )
+    assert proc.returncode == 0, f"{proc.stdout}\n{proc.stderr}"
+    assert "WAVE3_RELAYS_AND_HANDOFFS_VM_OK" in proc.stdout
+
+
+def test_v530_wave3_workflows_and_site_sync() -> None:
+    """Confirm docs/WORKFLOWS.md reflects Wave 3 across WF-03, WF-06, WF-09, and WF-10 without banned terms."""
+    wf_txt = (REPO_ROOT / "docs" / "WORKFLOWS.md").read_text(encoding="utf-8")
+    assert not re.search(rf"\b{FORBIDDEN_OP}\b", wf_txt, re.I)
+    for wf_marker, expected in (
+        ("## Workflow 3: WF-03", "Wave 3 Inline `Relays` Accordion"),
+        ("## Workflow 6: WF-06", "Wave 3 Inline `Relays` Card Expansion"),
+        ("## Workflow 9: WF-09", "Wave 3 `390x844` Public Docs Wide-Table Scroll Containment"),
+        ("## Workflow 10: WF-10", "Release `v5.3` Wave 3 — Inline `Relays` Card Accordion"),
+    ):
+        assert expected in wf_txt.split(wf_marker, 1)[1].split("\n## Workflow ", 1)[0]
