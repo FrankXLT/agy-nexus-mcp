@@ -77,11 +77,21 @@
     const theme = asciiClean(docEl?.getAttribute?.("data-theme") || docEl?.dataset?.theme || st.theme || "auto", "auto");
     const density = asciiClean(docEl?.getAttribute?.("data-density") || docEl?.dataset?.density || st.density || "studio", "studio");
     const vw = Number(typeof window !== "undefined" ? window.innerWidth : 0), vh = Number(typeof window !== "undefined" ? window.innerHeight : 0);
+    const viewport = vw > 0 && vh > 0 ? `${vw}x${vh}` : "unavailable";
     const scope = asciiClean(st.bundle?.project_scope?.project_name || st.soloProject || st.selectedProjectId || st.bundle?.project || "All Workspaces", "All Workspaces");
     const mh = st.bundle?.code_health?.modular_hygiene || null;
     const health = mh ? `${Number(mh.compliant_500 ?? 0)}/${Number(mh.total_modules ?? 0)} <=500L (${Number(mh.violations_over_650 ?? 0)} >650L)` : "Awaiting telemetry";
-    const fields = [["App Version", `v${ver}`], ["Release Source", relSrc], ["Theme / Density", `${theme} / ${density}`], ["Viewport", vw > 0 && vh > 0 ? `${vw}x${vh}` : "unavailable"], ["Active Scope", scope], ["Code Health Summary", health]];
-    return { fields, text: fields.map(([k, v]) => `${k}: ${v}`).join("\n") };
+    const fields = [["App Version", `v${ver}`], ["Release Source", relSrc], ["Theme / Density", `${theme} / ${density}`], ["Viewport", viewport], ["Active Scope", scope], ["Code Health Summary", health]];
+    return { fields, viewport, text: fields.map(([k, v]) => `${k}: ${v}`).join("\n") };
+  }
+
+  function syncLiveDiagnostics() {
+    if (typeof document === "undefined") return;
+    const diag = buildDiagnostics();
+    diag.fields.forEach(([k, v]) => {
+      const key = k.toLowerCase().replace(/[^a-z0-9]+/g, "-");
+      document.querySelectorAll(`[data-diag-key="${key}"]`).forEach((el) => { el.textContent = v; });
+    });
   }
 
   function flashBtnCopied(btn, fallbackLabel) {
@@ -133,21 +143,24 @@
       : (rawNotes
         ? rawNotes.split(/\r?\n/).map((l) => asciiClean(l.replace(/^[-*+#\s]+/, ""), "")).filter((l) => l && !/^current release$/i.test(l)).slice(0, 3)
         : ["Quiet UI metrology dashboard with live 5h/7d quota pacers and burn forensics.", "Studio-density profile drawer with code health watchlist and Price Book sync."]);
+    const repo = asciiClean(d.repo || rel.repo || DEFAULT_REPO, DEFAULT_REPO), srcRaw = String(d.source || d.status || (d.live ? "github_live" : "cached")).toLowerCase();
+    const isLive = Boolean(d.live === true || d.is_live === true || srcRaw.includes("live") || (srcRaw === "github" && !d.stale));
+    const fallbackItems = [
+      { title: `v${ver} Studio Drawer & Quota Pacer`, summary: "Live 5h/7d quota burndown, scoped rate cards, and modular hygiene checks.", url: `https://github.com/${repo}/releases/tag/v${ver}`, updatedAt: "" },
+      { title: "v5.3 Roadmap: OAW GitHub Identity & Visual Issue Tagging", summary: "In-drawer GitHub identity, redacted screen capture markup, and version-scoped issue tracking.", url: `https://github.com/${repo}/releases`, updatedAt: "" },
+      { title: "v5.4 Roadmap: Live Git Tree Integration Inside Overwatch Workspaces", summary: "Native branch and linked worktree switching, commit lineage inspection, staged vs. modified and untracked file trees, and clean inline diffs alongside documents and visual captures.", url: `https://github.com/${repo}/releases`, updatedAt: "" },
+    ];
     const rawItems = d.announcements || d.items || d.pinned || d.highlights || [];
-    const items = (Array.isArray(rawItems) ? rawItems : []).map((it) => (typeof it === "string"
+    const parsedItems = (Array.isArray(rawItems) ? rawItems : []).map((it) => (typeof it === "string"
       ? { title: "Announcement", summary: asciiClean(it, ""), url: "", updatedAt: "" }
       : { title: asciiClean(it.title || it.heading || "Community Update", "Community Update"), summary: asciiClean(it.summary || it.body || it.description || "", ""), url: safeHttpsUrl(it.html_url || it.url), updatedAt: it.updated_at || it.published_at || it.created_at || "" }
     )).filter((it) => it.title || it.summary).slice(0, 5);
-    const srcRaw = String(d.source || d.status || (d.live ? "github_live" : "cached")).toLowerCase();
-    const isLive = Boolean(d.live === true || d.is_live === true || srcRaw.includes("live") || (srcRaw === "github" && !d.stale));
+    const items = parsedItems.length ? parsedItems : (!isLive ? fallbackItems : []);
     return {
-      isLive, badgeText: isLive ? "GitHub Live" : "Cached",
-      fetchedAt: d.fetched_at || d.cached_at || new Date().toISOString(),
-      repo: asciiClean(d.repo || rel.repo || DEFAULT_REPO, DEFAULT_REPO),
+      isLive, badgeText: isLive ? "GitHub Live" : "Cached", fetchedAt: d.fetched_at || d.cached_at || new Date().toISOString(), repo,
       knownIssues: Array.isArray(d.known_issues) ? d.known_issues : null,
       release: { ver, updateReady: Boolean(rel.update_available && !rel.opt_out), url: safeHttpsUrl(rel.html_url || rel.release_url || rel.url), highlights: relHighlights, sourceLabel: asciiClean(rel.source || (isLive ? "GitHub Release" : "Local Snapshot"), "Local Snapshot") },
-      catalog: d.price_book || d.catalog || st.bundle?.catalog_sync || st.catalogSync || null,
-      items,
+      catalog: d.price_book || d.catalog || st.bundle?.catalog_sync || st.catalogSync || null, items,
     };
   }
 
@@ -302,17 +315,22 @@
   }
 
   function renderReportTab(diag) {
+    const mode = stagedMarkup ? (stagedMarkup.mode === "attach" ? "attach" : "capture") : "text";
+    const mCls = (k) => `v9-card-action-btn${mode === k ? " is-active" : ""}`;
     const modeBar = '<div class="v9-capture-mode-bar">'
-      + '<button type="button" id="v9CaptureScreenBtn" class="v9-card-action-btn">Capture and Tag Current Screen</button>'
-      + '<button type="button" id="v9AttachImageBtn" class="v9-card-action-btn">Attach Existing Image</button>'
-      + `<button type="button" id="v9TextOnlyBtn" class="v9-card-action-btn" aria-pressed="${stagedMarkup ? "false" : "true"}">Submit Text Only</button>`
+      + `<button type="button" id="v9CaptureScreenBtn" class="${mCls("capture")}" aria-pressed="${mode === "capture"}">Capture and Tag Current Screen</button>`
+      + `<button type="button" id="v9AttachImageBtn" class="${mCls("attach")}" aria-pressed="${mode === "attach"}">Attach Existing Image</button>`
+      + `<button type="button" id="v9TextOnlyBtn" class="${mCls("text")}" aria-pressed="${mode === "text"}">Submit Text Only</button>`
       + '<input type="file" id="v9IssueFileInput" accept="image/png,image/jpeg,image/webp" hidden></div>';
     let stagedHtml = "";
     if (stagedMarkup?.dataUrl) {
-      const pinsHtml = stagedMarkup.pins.length ? `<ol class="v9-drawer-card-list">${stagedMarkup.pins.map((p) => `<li><span class="v9-mono-num">[${esc(p.kind)}]</span> ${esc(p.note)}</li>`).join("")}</ol>` : "";
-      stagedHtml = `<article class="v9-drawer-feed-card"><div class="v9-drawer-card-head"><img class="v9-issue-thumb-preview" src="${esc(stagedMarkup.dataUrl)}" alt="Redacted issue preview"><span class="v9-drawer-card-meta">${stagedMarkup.redactedCount} regions redacted &middot; ${stagedMarkup.pinCount} pin notes</span></div>${pinsHtml}</article>`;
+      const rTxt = `${stagedMarkup.redactedCount} ${stagedMarkup.redactedCount === 1 ? "region" : "regions"} redacted`;
+      const pTxt = `${stagedMarkup.pinCount} ${stagedMarkup.pinCount === 1 ? "pin note" : "pin notes"}`;
+      const pinsHtml = stagedMarkup.pins.length ? `<ul class="v9-markup-pin-list">${stagedMarkup.pins.map((p, i) => `<li class="v9-markup-pin-item"><span class="v9-markup-note-badge">${esc(p.kind)} ${i + 1}</span> <span>${esc(p.note)}</span></li>`).join("")}</ul>` : "";
+      const thumbActs = '<div class="v9-drawer-actions"><button type="button" id="v9IssueEditMarkupBtn" class="v9-card-action-btn">Edit Markup</button><button type="button" id="v9IssueRemoveImageBtn" class="v9-card-action-btn">Remove</button></div>';
+      stagedHtml = `<article class="v9-drawer-feed-card"><div class="v9-drawer-card-head"><img class="v9-issue-thumb-preview" src="${esc(stagedMarkup.dataUrl)}" alt="Redacted issue preview"><span class="v9-drawer-card-meta">${rTxt} &middot; ${pTxt}</span></div>${pinsHtml}${thumbActs}</article>`;
     }
-    const diagRows = diag.fields.map(([k, v]) => `<div class="v9-diag-row"><dt>${esc(k)}</dt><dd class="v9-mono-num">${esc(v)}</dd></div>`).join("");
+    const diagRows = diag.fields.map(([k, v]) => `<div class="v9-diag-row"><dt>${esc(k)}</dt><dd class="v9-mono-num" data-diag-key="${esc(k.toLowerCase().replace(/[^a-z0-9]+/g, "-"))}">${esc(v)}</dd></div>`).join("");
     const formHtml = '<article class="v9-drawer-feed-card"><div class="v9-drawer-card-head"><h3>Report New Issue</h3><span class="va-pill" data-variant="status" data-state="nominal">Diagnostics Ready</span></div>'
       + `<label class="v9-drawer-card-meta" for="v9IssueTitleInput">Title</label><input type="text" id="v9IssueTitleInput" class="v9-input" value="${esc(draftTitle)}" placeholder="Concise summary of the issue">`
       + `<label class="v9-drawer-card-meta" for="v9IssueBodyInput">Details &amp; Steps to Reproduce</label><textarea id="v9IssueBodyInput" class="v9-textarea" rows="3" placeholder="What happened and how to reproduce it...">${esc(draftBody)}</textarea>`
@@ -321,7 +339,7 @@
     return modeBar + stagedHtml + formHtml + renderSubmitOutcomeHtml();
   }
 
-  function applyStagedMarkup(res) {
+  function applyStagedMarkup(res, mode) {
     if (!res || typeof res !== "object") return;
     const rawImg = String(res.dataUrl || res.data_url || res.pngDataUrl || res.image_data_url || res.image_base64 || res.imageBase64 || res.pngBase64 || "").trim();
     if (!rawImg) return;
@@ -334,15 +352,16 @@
     });
     const redactedCount = Number(res.redactionCount ?? res.redactedCount ?? res.redacted_count ?? res.regionsRedacted ?? (Array.isArray(res.redactions) ? res.redactions.length : 0)) || 0;
     const pinCount = Number(res.pinCount ?? res.pin_count ?? pins.length) || pins.length;
-    stagedMarkup = { dataUrl, imageBase64, redactedCount, pinCount, pins };
+    const baseDataUrl = String(res.baseDataUrl || dataUrl), anns = Array.isArray(res.annotations) ? res.annotations.map((a) => ({ ...a })) : [];
+    stagedMarkup = { mode: mode === "attach" ? "attach" : "capture", dataUrl, baseDataUrl, annotations: anns, imageBase64, redactedCount, pinCount, pins };
     submitState = null; renderIssueHub();
   }
 
-  async function invokeMarkup(method, arg, unavailableMsg) {
+  async function invokeMarkup(method, arg, unavailableMsg, mode) {
     if (typeof V9.IssueMarkup?.[method] !== "function") { V9.showToast?.(unavailableMsg); return; }
     let applied = false;
     const isPayload = (r) => Boolean(r && typeof r === "object" && (r.pngDataUrl || r.dataUrl || r.data_url || r.image_data_url || r.image_base64 || r.imageBase64 || r.pngBase64));
-    const applyOnce = (res) => { if (!applied && isPayload(res)) { applied = true; applyStagedMarkup(res); } };
+    const applyOnce = (res) => { if (!applied && isPayload(res)) { applied = true; applyStagedMarkup(res, mode || stagedMarkup?.mode || "capture"); } };
     try {
       const opts = { onComplete: applyOnce };
       const res = arg !== undefined ? await V9.IssueMarkup[method](arg, opts) : await V9.IssueMarkup[method](opts);
@@ -354,18 +373,18 @@
     const parts = [];
     if (draftBody.trim()) parts.push(draftBody.trim());
     if (stagedMarkup?.pins?.length) {
-      const list = stagedMarkup.pins.map((p, idx) => `${idx + 1}. [${p.kind}] ${p.note}`).join("\n");
-      parts.push(`### Screenshot Notes (${stagedMarkup.redactedCount} redacted, ${stagedMarkup.pinCount} pins)\n${list}`);
+      const list = stagedMarkup.pins.map((p, idx) => `${idx + 1}. ${p.kind} ${idx + 1}: ${p.note}`).join("\n");
+      parts.push(`### Screenshot Notes (${stagedMarkup.redactedCount} redacted, ${stagedMarkup.pinCount} ${stagedMarkup.pinCount === 1 ? "pin" : "pins"})\n${list}`);
     }
     parts.push(`### Environment Diagnostics\n\`\`\`\n${diag.text}\n\`\`\``);
     return parts.join("\n\n");
   }
 
-  async function handleSubmitIssue(diag) {
+  async function handleSubmitIssue() {
     draftTitle = getEl("v9IssueTitleInput")?.value ?? draftTitle; draftBody = getEl("v9IssueBodyInput")?.value ?? draftBody;
     const title = draftTitle.trim();
     if (!title) { V9.showToast?.("Please enter an issue title."); getEl("v9IssueTitleInput")?.focus?.(); return; }
-    const body = buildCombinedBody(diag), payload = { title, body, image_base64: stagedMarkup?.imageBase64 || null };
+    const body = buildCombinedBody(buildDiagnostics()), payload = { title, body, image_base64: stagedMarkup?.imageBase64 || null };
     submitting = true; renderIssueHub();
     const demoSubmit = isDemoMode() ? (V9.Demo?.submitDemoIssue || V9.Demo?.submitIssue) : null;
     const res = typeof demoSubmit === "function"
@@ -393,19 +412,21 @@
     renderIssueHub();
   }
 
-  function bindTabEvents(ver, diag) {
+  function bindTabEvents(ver) {
     const on = (id, evName, fn) => getEl(id)?.addEventListener(evName, fn);
     on("v9KnownRefreshBtn", "click", async () => { await fetchKnownIssues(ver, true); renderIssueHub(); });
     on("v9MineRefreshBtn", "click", async () => { await fetchMyIssues(true); renderIssueHub(); });
     on("v9MineSignInBtn", "click", () => V9.GitHubAuth?.openSignInPrompt?.("profile"));
-    on("v9CaptureScreenBtn", "click", () => invokeMarkup("captureAndTagScreen", undefined, "Screen markup tool is unavailable."));
+    on("v9CaptureScreenBtn", "click", () => invokeMarkup("captureAndTagScreen", undefined, "Screen markup tool is unavailable.", "capture"));
     on("v9AttachImageBtn", "click", () => getEl("v9IssueFileInput")?.click?.());
-    on("v9IssueFileInput", "change", (ev) => { const f = ev.target?.files?.[0]; if (ev.target) ev.target.value = ""; if (f) invokeMarkup("attachAndTagFile", f, "Image markup tool is unavailable."); });
+    on("v9IssueFileInput", "change", (ev) => { const f = ev.target?.files?.[0]; if (ev.target) ev.target.value = ""; if (f) invokeMarkup("attachAndTagFile", f, "Image markup tool is unavailable.", "attach"); });
+    on("v9IssueEditMarkupBtn", "click", () => invokeMarkup("reopenMarkup", stagedMarkup, "Image markup tool is unavailable.", stagedMarkup?.mode || "capture"));
+    on("v9IssueRemoveImageBtn", "click", () => { stagedMarkup = null; submitState = null; renderIssueHub(); });
     on("v9TextOnlyBtn", "click", () => { stagedMarkup = null; submitState = null; renderIssueHub(); });
     on("v9IssueTitleInput", "input", (ev) => { draftTitle = ev.target?.value || ""; });
     on("v9IssueBodyInput", "input", (ev) => { draftBody = ev.target?.value || ""; });
-    on("v9IssueCopyDiagBtn", "click", (ev) => copyText(diag.text, ev.currentTarget, "Copied diagnostics summary"));
-    on("v9IssueSubmitBtn", "click", () => handleSubmitIssue(diag));
+    on("v9IssueCopyDiagBtn", "click", (ev) => copyText(buildDiagnostics().text, ev.currentTarget, "Copied diagnostics summary"));
+    on("v9IssueSubmitBtn", "click", () => handleSubmitIssue());
     on("v9FallbackDownloadBtn", "click", () => downloadStagedImage(submitState?.imageDataUrl || stagedMarkup?.dataUrl));
     on("v9FallbackCopyImgBtn", "click", (ev) => copyStagedImage(submitState?.imageDataUrl || stagedMarkup?.dataUrl, ev.currentTarget));
   }
@@ -437,7 +458,7 @@
       subnav.addEventListener("keydown", handleSubnavKeydown);
       subnav.querySelectorAll("[data-issue-tab]").forEach((b) => b.addEventListener("click", () => switchIssueTab(b.getAttribute("data-issue-tab"))));
     }
-    bindTabEvents(ver, diag);
+    bindTabEvents(ver); syncLiveDiagnostics();
     if (opts?.focusTab) getEl(activeTabId)?.focus?.();
   }
 
@@ -450,32 +471,23 @@
   }
 
   function reset() {
-    pulseCache = null; pulseLoading = false; knownCache = null; knownVersion = ""; knownLoading = false;
-    mineCache = null; mineLoading = false; authCache = null; activeTab = "known"; draftTitle = ""; draftBody = ""; stagedMarkup = null; submitState = null; submitting = false;
+    pulseCache = null; pulseLoading = false; knownCache = null; knownVersion = ""; knownLoading = false; mineCache = null; mineLoading = false; authCache = null;
+    activeTab = "known"; draftTitle = ""; draftBody = ""; stagedMarkup = null; submitState = null; submitting = false;
     ["v9DrawerNewsfeedSlot", "v9DrawerIssueSlot"].forEach((id, i) => { setSlotHtml(id, i ? "setIssueSlot" : "setNewsfeedSlot", ""); const el = getEl(id); if (el) el.innerHTML = ""; });
   }
 
   function init() {
     const refreshUnlocked = initialized && canFetchLive();
     if (!initialized && typeof document !== "undefined") {
-      initialized = true;
-      document.addEventListener("agy:github-status-changed", onGitHubStatusChanged);
-      if (typeof window !== "undefined") window.addEventListener("agy:github-status-changed", onGitHubStatusChanged);
+      initialized = true; document.addEventListener("agy:github-status-changed", onGitHubStatusChanged);
+      getEl("v9ProfileBtn")?.addEventListener?.("click", syncLiveDiagnostics);
+      if (typeof window !== "undefined") { window.addEventListener("agy:github-status-changed", onGitHubStatusChanged); window.addEventListener("resize", syncLiveDiagnostics); window.addEventListener("orientationchange", syncLiveDiagnostics); }
     }
     if (refreshUnlocked) { authCache = null; knownCache = null; mineCache = null; }
     if (getEl("v9DrawerNewsfeedSlot")) renderNewsfeed(refreshUnlocked ? { forceRefresh: true } : undefined);
     if (getEl("v9DrawerIssueSlot")) renderIssueHub(refreshUnlocked ? { refreshAuth: true } : undefined);
   }
 
-  V9.IssueTracker = {
-    init, reset, renderNewsfeed, renderIssueHub, switchIssueTab,
-    refreshPulse: () => renderNewsfeed({ forceRefresh: true }),
-    refreshKnownIssues: () => fetchKnownIssues(getInstalledVersion(), true).then(() => renderIssueHub()),
-    refreshMyIssues: () => fetchMyIssues(true).then(() => renderIssueHub()),
-    getState: () => ({ activeTab, pulseCache, knownCache, mineCache, authCache, stagedMarkup }),
-  };
-  if (typeof document !== "undefined") {
-    if (document.readyState && document.readyState !== "loading") init();
-    else if (typeof document.addEventListener === "function") document.addEventListener("DOMContentLoaded", () => init(), { once: true });
-  }
+  V9.IssueTracker = { init, reset, renderNewsfeed, renderIssueHub, switchIssueTab, syncLiveDiagnostics, refreshPulse: () => renderNewsfeed({ forceRefresh: true }), refreshKnownIssues: () => fetchKnownIssues(getInstalledVersion(), true).then(() => renderIssueHub()), refreshMyIssues: () => fetchMyIssues(true).then(() => renderIssueHub()), getState: () => ({ activeTab, pulseCache, knownCache, mineCache, authCache, stagedMarkup }) };
+  if (typeof document !== "undefined") { if (document.readyState && document.readyState !== "loading") init(); else if (typeof document.addEventListener === "function") document.addEventListener("DOMContentLoaded", () => init(), { once: true }); }
 })();

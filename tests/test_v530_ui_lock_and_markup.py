@@ -439,7 +439,15 @@ const flush = (ms = 25) => new Promise((r) => setTimeout(r, ms));
     res = _run_node_vm(script)
     assert "Updated just now" in res["epochHtml"] and "2h ago" in res["epochHtml"] and "693mo ago" not in res["epochHtml"]
     assert res["rapidStatusHits"] == 2
-    assert "v9-issue-thumb-preview" in res["stagedHtml"] and "1 regions redacted" in res["stagedHtml"] and "[Box]" in res["stagedHtml"]
+    assert (
+        "v9-issue-thumb-preview" in res["stagedHtml"]
+        and "1 region redacted" in res["stagedHtml"]
+        and "2 pin notes" in res["stagedHtml"]
+        and "Pin 1" in res["stagedHtml"]
+        and "Box 2" in res["stagedHtml"]
+        and "v9IssueEditMarkupBtn" in res["stagedHtml"]
+        and "v9IssueRemoveImageBtn" in res["stagedHtml"]
+    )
     assert res["stagedPins"] == [{"kind": "Pin", "note": "H"}, {"kind": "Box", "note": "C"}]
     assert "Issue #77" in res["submitHtml"] and "Submitted" in res["submitHtml"] and "Fallback Transfer" not in res["submitHtml"]
     assert res["pollHits"] == 1 and res["pollsAfterExpire"] == 0 and "expired" in res["expiredHtml"].lower()

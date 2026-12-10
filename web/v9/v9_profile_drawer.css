@@ -336,6 +336,19 @@
 
 @layer utilities {
   @media (max-width: 640px), (pointer: coarse) {
+    dialog#v9ProfileDrawer .v9-profile-header #v9ProfileDrawerCloseBtn,
+    dialog#v9ProfileDrawer .v9-profile-drawer-header #v9ProfileDrawerCloseBtn,
+    #v9ProfileDrawerCloseBtn {
+      position: relative;
+      box-sizing: border-box;
+      min-block-size: 28px;
+      block-size: 28px;
+      max-block-size: 28px;
+      min-height: 28px;
+      height: 28px;
+      max-height: 28px;
+    }
+
     dialog#v9ProfileDrawer .v9-profile-footer #v9LockBtn,
     dialog#v9ProfileDrawer .v9-profile-drawer-footer #v9LockBtn {
       inline-size: auto;
@@ -354,11 +367,12 @@
   }
 
   @media (pointer: coarse) {
+    #v9ProfileDrawerCloseBtn::after,
     dialog#v9ProfileDrawer .v9-profile-footer #v9LockBtn::after,
     dialog#v9ProfileDrawer .v9-profile-drawer-footer #v9LockBtn::after {
       content: "";
       position: absolute;
-      inset: -8px -4px;
+      inset: -10px -2px;
     }
   }
 }

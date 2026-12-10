@@ -336,7 +336,7 @@
       try { return V9.IssueTracker.renderIssueHub(); } catch (_err) {}
     }
     const diag = buildIssueDiagnostics(), ver = getReleaseSnapshot().ver;
-    const rowsHtml = diag.fields.map(([k, v]) => `<div class="v9-diag-row"><dt>${esc(k)}</dt><dd class="v9-mono-num">${esc(v)}</dd></div>`).join("");
+    const rowsHtml = diag.fields.map(([k, v]) => `<div class="v9-diag-row"><dt>${esc(k)}</dt><dd class="v9-mono-num" data-diag-key="${esc(k.toLowerCase().replace(/[^a-z0-9]+/g, "-"))}">${esc(v)}</dd></div>`).join("");
     const titleParam = encodeURIComponent(`[${diag.fields[0][1]}] Issue Report`);
     const bodyParam = encodeURIComponent(`### Environment Diagnostics\n\`\`\`\n${diag.text}\n\`\`\`\n\n### Steps to Reproduce\n`);
     const issueUrl = safeHttpsUrl(`https://github.com/FrankXLT/agy-nexus-mcp/issues/new?title=${titleParam}&body=${bodyParam}`);
@@ -358,7 +358,7 @@
       + '</article></div>';
     const ok = setIssueSlot(html);
     const btn = getEl("v9DrawerCopyDiagBtn") || getEl("v9DrawerIssueSlot")?.querySelector?.("#v9DrawerCopyDiagBtn");
-    bindOnce(btn, "click", () => copyDiagnosticsText(diag.text, btn));
+    bindOnce(btn, "click", () => copyDiagnosticsText(buildIssueDiagnostics().text, btn));
     return ok;
   }
 

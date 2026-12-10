@@ -9,7 +9,8 @@
   .v9-profile-avatar.hidden, #v9ProfileBtn .hidden { display: none; }
 
   #v9ProfileAvatarImg, .v9-profile-avatar-img {
-    inline-size: 20px; block-size: 20px; width: 20px; height: 20px; border-radius: 50%; object-fit: cover; flex-shrink: 0; display: block;
+    inline-size: 20px; block-size: 20px; width: 20px; height: 20px; min-inline-size: 20px; min-block-size: 20px; aspect-ratio: 1 / 1;
+    border-radius: 50%; object-fit: cover; flex-shrink: 0; display: block;
     border: 1px solid color-mix(in oklab, var(--v9-drawer-border-strong, var(--border-strong)) 75%, transparent);
   }
   #v9ProfileHandle, .v9-profile-handle {
@@ -48,8 +49,15 @@
   }
   @media (max-width: 639px) {
     html.v9-gh-signed-in #v9ProfileBtn.v9-profile-btn--signed :is(#v9ProfileHandle, .v9-profile-handle) { display: none; }
+    html.v9-gh-signed-in #v9Topbar #v9ProfileBtn.v9-profile-btn--signed,
     html.v9-gh-signed-in #v9ProfileBtn.v9-profile-btn--signed {
-      inline-size: 30px; width: 30px; min-inline-size: 30px; max-inline-size: 30px; padding: 0; gap: 0; justify-content: center; border-radius: 50%;
+      inline-size: 30px; width: 30px; min-inline-size: 30px; max-inline-size: 30px; block-size: 30px; height: 30px; min-block-size: 30px; max-block-size: 30px;
+      padding: 0; margin: 0; gap: 0; justify-content: center; align-items: center; border-radius: 50%; flex-shrink: 0;
+    }
+    html.v9-gh-signed-in #v9Topbar #v9ProfileBtn.v9-profile-btn--signed :is(#v9ProfileAvatarImg, .v9-profile-avatar-img):not(.hidden),
+    html.v9-gh-signed-in #v9ProfileBtn.v9-profile-btn--signed :is(#v9ProfileAvatarImg, .v9-profile-avatar-img):not(.hidden) {
+      inline-size: 22px; block-size: 22px; width: 22px; height: 22px; min-inline-size: 22px; max-inline-size: 22px; min-block-size: 22px; max-block-size: 22px;
+      aspect-ratio: 1 / 1; flex: 0 0 22px; flex-shrink: 0; border-radius: 50%; object-fit: cover; display: block;
     }
   }
 
@@ -91,12 +99,13 @@
   #v9GhHeaderSignInBtn:focus-visible, .v9-gh-signin-pill:focus-visible, .v9-gh-btn:focus-visible { outline: 2px solid var(--v9-drawer-accent); outline-offset: 2px; }
   #v9GhHeaderSignInBtn:disabled, .v9-gh-signin-pill:disabled, .v9-gh-btn:disabled { opacity: 0.55; cursor: not-allowed; }
   #v9GhHeaderSignInBtn.hidden, .v9-gh-signin-pill.hidden, #v9GhHeaderDisconnectBtn.hidden { display: none; }
+  dialog#v9ProfileDrawer .v9-profile-header #v9ProfileDrawerCloseBtn, #v9ProfileDrawerCloseBtn,
   dialog#v9ProfileDrawer .v9-profile-header #v9GhHeaderDisconnectBtn, #v9GhHeaderDisconnectBtn {
-    block-size: 28px; min-block-size: 28px; max-block-size: 28px; height: 28px; min-height: 28px; white-space: nowrap;
+    position: relative; box-sizing: border-box; block-size: 28px; min-block-size: 28px; max-block-size: 28px; height: 28px; min-height: 28px; white-space: nowrap; flex-shrink: 0;
   }
   @media (max-width: 420px) {
     dialog#v9ProfileDrawer > .v9-profile-header, .v9-profile-header { padding: 0.62rem 0.72rem; }
-    #v9GhHeaderSignInBtn, .v9-gh-signin-pill, dialog#v9ProfileDrawer .v9-profile-header #v9GhHeaderDisconnectBtn, #v9GhHeaderDisconnectBtn { padding: 0 8px; font-size: 10.5px; gap: 4px; }
+    #v9GhHeaderSignInBtn, .v9-gh-signin-pill, dialog#v9ProfileDrawer .v9-profile-header #v9GhHeaderDisconnectBtn, #v9GhHeaderDisconnectBtn, #v9ProfileDrawerCloseBtn { padding: 0 8px; font-size: 10.5px; gap: 4px; }
   }
 
   /* 3. Profile Tab Auth Card & Inline Connect Sheet (v9_github_auth.js) */
@@ -310,15 +319,15 @@
   .v9-capture-mode-bar :is(button, .v9-card-action-btn, .v9-capture-mode-btn):hover:not(:disabled) { border-color: var(--v9-drawer-accent); color: var(--v9-drawer-ink); }
   .v9-capture-mode-bar :is(button, .v9-card-action-btn, .v9-capture-mode-btn):focus-visible { outline: 2px solid var(--v9-drawer-accent); outline-offset: 2px; }
   .v9-capture-mode-bar :is(button, .v9-card-action-btn, .v9-capture-mode-btn):is([aria-pressed="true"], [aria-checked="true"], [aria-selected="true"], .is-active) {
-    background: color-mix(in oklab, var(--v9-drawer-accent) 12%, var(--v9-drawer-bg)); border-color: var(--v9-drawer-accent); color: var(--v9-drawer-ink); font-weight: 600;
+    background: color-mix(in oklab, var(--v9-drawer-accent) 16%, var(--v9-drawer-bg)); border-color: var(--v9-drawer-accent); color: var(--v9-drawer-ink); box-shadow: inset 0 0 0 1px color-mix(in oklab, var(--v9-drawer-accent) 45%, transparent); font-weight: 600;
   }
   [data-theme="dark"] .v9-capture-mode-bar :is(button, .v9-card-action-btn, .v9-capture-mode-btn):is([aria-pressed="true"], [aria-checked="true"], [aria-selected="true"], .is-active),
   [data-theme="dark-paper"] .v9-capture-mode-bar :is(button, .v9-card-action-btn, .v9-capture-mode-btn):is([aria-pressed="true"], [aria-checked="true"], [aria-selected="true"], .is-active) {
-    background: color-mix(in oklab, var(--v9-drawer-accent) 18%, var(--v9-drawer-bg));
+    background: color-mix(in oklab, var(--v9-drawer-accent) 24%, var(--v9-drawer-bg)); border-color: var(--v9-drawer-accent); box-shadow: inset 0 0 0 1px color-mix(in oklab, var(--v9-drawer-accent) 55%, transparent);
   }
   [data-theme="hc-light"] .v9-capture-mode-bar :is(button, .v9-card-action-btn, .v9-capture-mode-btn):is([aria-pressed="true"], [aria-checked="true"], [aria-selected="true"], .is-active),
   [data-theme="hc-dark"] .v9-capture-mode-bar :is(button, .v9-card-action-btn, .v9-capture-mode-btn):is([aria-pressed="true"], [aria-checked="true"], [aria-selected="true"], .is-active) {
-    background: var(--v9-drawer-bg); border-color: var(--v9-drawer-border-strong); color: var(--v9-drawer-ink); font-weight: 700;
+    background: var(--v9-drawer-ink); border-color: var(--v9-drawer-ink); color: var(--v9-drawer-bg); font-weight: 700;
   }
   .v9-markup-pin-list, .v9-pin-breakdown-list, #v9DrawerNewsfeedSlot .v9-pulse-list { margin: 0; padding: 0; list-style: none; display: flex; flex-direction: column; gap: 0.34rem; min-inline-size: 0; }
   .v9-markup-pin-item, .v9-pin-breakdown-item, #v9DrawerNewsfeedSlot .v9-pulse-item {
@@ -459,24 +468,26 @@
 }
 
 @layer utilities {
+  @media (min-width: 640px) {
+    html.v9-gh-signed-in #v9Topbar #v9ProfileBtn.v9-profile-btn--signed { padding: 0 10px 0 5px; block-size: 30px; min-block-size: 30px; max-block-size: 30px; min-inline-size: 30px; border-width: 1px; border-style: solid; border-radius: var(--r-pill, var(--radius-pill, 999px)); }
+    html.v9-gh-signed-in #v9Topbar #v9ProfileBtn.v9-profile-btn--signed :is(#v9ProfileAvatarImg, .v9-profile-avatar-img):not(.hidden) { inline-size: 20px; block-size: 20px; min-inline-size: 20px; min-block-size: 20px; aspect-ratio: 1 / 1; flex: 0 0 20px; border-radius: 50%; object-fit: cover; }
+  }
+  @media (max-width: 639px) {
+    html.v9-gh-signed-in #v9Topbar #v9ProfileBtn.v9-profile-btn--signed { inline-size: 30px; width: 30px; min-inline-size: 30px; max-inline-size: 30px; block-size: 30px; height: 30px; min-block-size: 30px; max-block-size: 30px; padding: 0; gap: 0; border-width: 1px; border-style: solid; border-radius: 50%; justify-content: center; }
+    html.v9-gh-signed-in #v9Topbar #v9ProfileBtn.v9-profile-btn--signed :is(#v9ProfileAvatarImg, .v9-profile-avatar-img):not(.hidden) { inline-size: 22px; width: 22px; min-inline-size: 22px; max-inline-size: 22px; block-size: 22px; height: 22px; min-block-size: 22px; max-block-size: 22px; aspect-ratio: 1 / 1; flex: 0 0 22px; flex-shrink: 0; display: block; border-radius: 50%; object-fit: cover; }
+    #v9ProfileBtn .hidden, #v9ProfileAvatarImg.hidden { display: none; }
+  }
+  .v9-drawer-actions { display: flex; flex-wrap: wrap; align-items: center; gap: 0.42rem; }
+  .v9-drawer-actions .v9-card-action-btn, #v9IssueCopyDiagBtn, #v9IssueSubmitBtn, #v9IssueEditMarkupBtn, #v9IssueRemoveImageBtn { box-sizing: border-box; height: 28px; min-height: 28px; max-height: 28px; block-size: 28px; min-block-size: 28px; max-block-size: 28px; line-height: 1; display: inline-flex; align-items: center; justify-content: center; }
   @media (pointer: coarse), (max-width: 767px) {
     .v9-issue-subnav, .v9-markup-tools { box-sizing: border-box; height: 28px; min-height: 28px; max-height: 28px; block-size: 28px; min-block-size: 28px; max-block-size: 28px; padding: 2px; border-radius: 999px; overflow: hidden; }
-    .v9-issue-subnav button, .v9-issue-subnav .v9-caret-seg-btn, .v9-issue-subnav .va-tb-btn, .v9-markup-tools .v9-markup-btn, .v9-markup-tools [data-markup-tool], .v9-markup-tools button {
-      position: relative; box-sizing: border-box; height: 24px; min-height: 24px; max-height: 24px; block-size: 24px; min-block-size: 24px; max-block-size: 24px; min-inline-size: 0; border-radius: 999px; line-height: 22px;
-    }
-    #v9GhHeaderSignInBtn, #v9GhHeaderDisconnectBtn, .v9-gh-signin-pill, .v9-markup-head .v9-markup-btn, .v9-markup-actions .v9-markup-btn, .v9-markup-note-del,
-    .v9-capture-mode-bar button, .v9-capture-mode-bar .v9-card-action-btn, .v9-issue-card .v9-card-action-btn, .v9-drawer-feed-card .v9-card-action-btn, #v9DrawerNewsfeedSlot .v9-card-action-btn {
-      position: relative; box-sizing: border-box; height: 28px; min-height: 28px; max-height: 28px; block-size: 28px; min-block-size: 28px; max-block-size: 28px;
-    }
-    #v9ProfileDrawer .v9-input, .v9-drawer-feed-card .v9-input, #v9IssueTitleInput {
-      display: block; box-sizing: border-box; inline-size: 100%; height: 32px; min-height: 32px; max-height: 36px; block-size: 32px; min-block-size: 32px; max-block-size: 36px; flex: 0 0 auto;
-    }
+    .v9-issue-subnav button, .v9-issue-subnav .v9-caret-seg-btn, .v9-issue-subnav .va-tb-btn, .v9-markup-tools .v9-markup-btn, .v9-markup-tools [data-markup-tool], .v9-markup-tools button { position: relative; box-sizing: border-box; height: 24px; min-height: 24px; max-height: 24px; block-size: 24px; min-block-size: 24px; max-block-size: 24px; min-inline-size: 0; border-radius: 999px; line-height: 22px; }
+    #v9ProfileDrawerCloseBtn, #v9GhHeaderSignInBtn, #v9GhHeaderDisconnectBtn, #v9GhProfileDisconnectBtn, .v9-gh-signin-pill, .v9-gh-btn, .v9-markup-head .v9-markup-btn, .v9-markup-actions .v9-markup-btn, #v9MarkupCloseBtn, #v9MarkupUndoBtn, #v9MarkupClearBtn, .v9-markup-note-del, .v9-capture-mode-bar button, .v9-capture-mode-bar .v9-card-action-btn, .v9-issue-card .v9-card-action-btn, .v9-drawer-feed-card .v9-card-action-btn, .v9-drawer-actions .v9-card-action-btn, #v9DrawerNewsfeedSlot .v9-card-action-btn { position: relative; box-sizing: border-box; height: 28px; min-height: 28px; max-height: 28px; block-size: 28px; min-block-size: 28px; max-block-size: 28px; }
+    #v9ProfileDrawer .v9-input, .v9-drawer-feed-card .v9-input, #v9IssueTitleInput { display: block; box-sizing: border-box; inline-size: 100%; height: 32px; min-height: 32px; max-height: 36px; block-size: 32px; min-block-size: 32px; max-block-size: 36px; flex: 0 0 auto; }
   }
+  [data-form-factor="touch"] :is(#v9ProfileDrawerCloseBtn, #v9GhHeaderSignInBtn, #v9GhHeaderDisconnectBtn, #v9GhProfileDisconnectBtn, .v9-gh-signin-pill, .v9-gh-btn, .v9-markup-head .v9-markup-btn, .v9-markup-actions .v9-markup-btn, #v9MarkupCloseBtn, #v9MarkupUndoBtn, #v9MarkupClearBtn, .v9-markup-note-del, .v9-capture-mode-bar button, .v9-capture-mode-bar .v9-card-action-btn, .v9-issue-card .v9-card-action-btn, .v9-drawer-feed-card .v9-card-action-btn, .v9-drawer-actions .v9-card-action-btn) { position: relative; box-sizing: border-box; height: 28px; min-height: 28px; max-height: 28px; block-size: 28px; min-block-size: 28px; max-block-size: 28px; }
   @media (pointer: coarse) {
-    #v9ProfileBtn::after, #v9GhHeaderSignInBtn::after, #v9GhHeaderDisconnectBtn::after, .v9-gh-signin-pill::after, .v9-gh-btn::after,
-    .v9-issue-subnav :is(button, .v9-caret-seg-btn)::after, .v9-capture-mode-bar :is(button, .v9-card-action-btn)::after,
-    .v9-issue-card .v9-card-action-btn::after, .v9-drawer-feed-card .v9-card-action-btn::after, .v9-markup-tools .v9-markup-btn::after,
-    .v9-markup-head .v9-markup-btn::after, .v9-markup-actions .v9-markup-btn::after, .v9-markup-note-del::after { content: ""; position: absolute; inset: -10px -2px; }
+    #v9ProfileBtn::after, #v9ProfileDrawerCloseBtn::after, #v9GhHeaderSignInBtn::after, #v9GhHeaderDisconnectBtn::after, .v9-gh-signin-pill::after, .v9-gh-btn::after, .v9-issue-subnav :is(button, .v9-caret-seg-btn)::after, .v9-capture-mode-bar :is(button, .v9-card-action-btn)::after, .v9-issue-card .v9-card-action-btn::after, .v9-drawer-feed-card .v9-card-action-btn::after, .v9-drawer-actions .v9-card-action-btn::after, .v9-markup-tools .v9-markup-btn::after, .v9-markup-head .v9-markup-btn::after, .v9-markup-actions .v9-markup-btn::after, #v9MarkupCloseBtn::after, #v9MarkupUndoBtn::after, #v9MarkupClearBtn::after, .v9-markup-note-del::after { content: ""; position: absolute; inset: -10px -2px; }
     .v9-markup-stage, #v9MarkupCanvas, canvas#v9IssueMarkupCanvas, .v9-markup-canvas { touch-action: none; user-select: none; -webkit-user-select: none; -webkit-touch-callout: none; }
   }
 }

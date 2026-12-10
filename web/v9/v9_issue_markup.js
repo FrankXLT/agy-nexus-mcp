@@ -23,7 +23,7 @@
     const style = document.createElement("style");
     style.id = "v9IssueMarkupStyles";
     style.textContent = "@layer views{:where(html.v9-markup-tuck #v9ProfileDrawer,#v9ProfileDrawer.is-capture-tuck){transform:translateX(110%);opacity:0;pointer-events:none;visibility:hidden;}:where(.v9-markup-dialog[open]){display:flex;flex-direction:column;gap:10px;width:min(1060px,calc(100vw - 20px));max-height:calc(100dvh - 20px);margin:auto;padding:14px;border-radius:var(--r-xl,var(--radius-card,12px));border:1px solid var(--v9-drawer-border-strong,var(--border-strong,#cbd5e1));background:var(--v9-drawer-bg,var(--v9-surface,var(--bg-surface,#ffffff)));color:var(--v9-drawer-ink,var(--text-primary,#0f172a));box-sizing:border-box;overflow:hidden;}:where(.v9-markup-dialog)::backdrop{background:var(--v9-drawer-backdrop,rgba(9,13,22,0.52));}:where(.v9-markup-head,.v9-markup-toolbar,.v9-markup-foot,.v9-markup-side-head,.v9-markup-actions){display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between;gap:8px;}:where(.v9-markup-actions){justify-content:flex-start;gap:6px;}:where(.v9-markup-tools){box-sizing:border-box;display:inline-flex;flex-wrap:nowrap;align-items:center;gap:2px;height:28px;min-height:28px;max-height:28px;min-block-size:28px;block-size:28px;max-block-size:28px;padding:2px;border-radius:999px;background:var(--v9-drawer-subtle,var(--bg-subtle,#f1f5f9));box-shadow:inset 0 0 0 1px var(--v9-drawer-border-strong,var(--border-strong,#cbd5e1));max-width:100%;overflow:hidden;flex-shrink:0;}:where(.v9-markup-title){margin:0;font-size:var(--ts-sm,14px);font-weight:700;color:var(--v9-drawer-ink,var(--text-primary,#0f172a));}:where(.v9-markup-muted,.v9-markup-live){font-size:11.5px;color:var(--v9-drawer-muted,var(--text-muted,#475569));margin:0;}:where(.v9-markup-btn){position:relative;box-sizing:border-box;display:inline-flex;align-items:center;justify-content:center;gap:4px;height:28px;min-height:28px;max-height:28px;min-block-size:28px;block-size:28px;max-block-size:28px;min-width:28px;padding:0 11px;border-radius:var(--r-pill,var(--radius-pill,999px));border:1px solid var(--v9-drawer-border-strong,var(--border-strong,#cbd5e1));background:var(--v9-drawer-bg,var(--v9-surface,var(--bg-surface,#ffffff)));color:var(--v9-drawer-ink,var(--text-primary,#0f172a));font:600 11.5px/1 inherit;white-space:nowrap;cursor:pointer;}:where(.v9-markup-tools .v9-markup-btn){box-sizing:border-box;height:24px;min-height:24px;max-height:24px;min-block-size:24px;block-size:24px;max-block-size:24px;min-width:24px;border-radius:999px;padding:0 10px;line-height:22px;border-color:transparent;background:transparent;color:var(--v9-drawer-muted,var(--text-muted,#475569));font-weight:500;}:where(.v9-markup-tools .v9-markup-btn[aria-pressed='true']){background:var(--v9-drawer-bg,var(--v9-surface,var(--bg-surface,#ffffff)));border-color:color-mix(in oklab,var(--v9-drawer-accent,var(--accent-primary,#1d4ed8)) 46%,var(--v9-drawer-border-strong,var(--border-strong,#cbd5e1)));color:var(--v9-drawer-ink,var(--text-primary,#0f172a));font-weight:600;}:where([data-theme='dark'] .v9-markup-tools .v9-markup-btn[aria-pressed='true'],[data-theme='dark-paper'] .v9-markup-tools .v9-markup-btn[aria-pressed='true']){background:color-mix(in oklab,var(--v9-drawer-accent,var(--accent-primary,#38bdf8)) 18%,var(--v9-drawer-bg,var(--v9-surface,#0f1624)));border-color:color-mix(in oklab,var(--v9-drawer-accent,var(--accent-primary,#38bdf8)) 56%,var(--v9-drawer-border-strong,var(--border-strong,#334155)));}:where(.v9-markup-btn.is-primary){background:var(--v9-drawer-accent,var(--accent-primary,#1d4ed8));color:var(--v9-drawer-accent-ink,#ffffff);border-color:var(--v9-drawer-accent,var(--accent-primary,#1d4ed8));}:where(.v9-markup-body){display:grid;grid-template-columns:minmax(0,1fr);gap:10px;min-height:0;flex:1 1 auto;overflow:auto;}@media (min-width:860px){:where(.v9-markup-body){grid-template-columns:minmax(0,1fr) 280px;}}:where(.v9-markup-stage,.v9-markup-sidebar){padding:8px;border-radius:var(--r-xl,var(--radius-card,8px));background:var(--v9-drawer-subtle,var(--bg-subtle,#f1f5f9));border:1px solid var(--v9-drawer-border,var(--border-subtle,#e2e8f0));overflow:auto;max-height:58dvh;display:flex;flex-direction:column;gap:8px;min-width:0;}:where(.v9-markup-sidebar){background:var(--v9-drawer-elevated,var(--bg-elevated,#f8fafc));}:where(.v9-markup-stage){align-items:center;justify-content:center;}:where(.v9-markup-canvas){touch-action:none;display:block;max-width:100%;max-height:55dvh;width:auto;height:auto;cursor:crosshair;user-select:none;border-radius:var(--radius-sm,6px);border:1px solid var(--v9-drawer-border-strong,var(--border-strong,#cbd5e1));background:var(--v9-drawer-bg,var(--v9-surface,var(--bg-surface,#ffffff)));}:where(.v9-markup-notes){display:flex;flex-direction:column;gap:6px;}:where(.v9-markup-note-row){display:grid;grid-template-columns:auto minmax(0,1fr) auto;align-items:center;gap:6px;}:where(.v9-markup-note-badge){padding:3px 7px;border-radius:var(--r-pill,var(--radius-pill,999px));background:var(--v9-drawer-warn-bg,#fffbeb);border:1px solid color-mix(in oklab,var(--v9-drawer-warn,#b45309) 45%,var(--v9-drawer-border,#e2e8f0));color:var(--v9-drawer-warn,#b45309);font:700 10.5px/1.1 inherit;white-space:nowrap;}:where(.v9-markup-note-input,.v9-markup-note-del){box-sizing:border-box;min-height:28px;height:28px;border-radius:var(--radius-xs,4px);border:1px solid var(--v9-drawer-border-strong,var(--border-strong,#cbd5e1));background:var(--v9-drawer-bg,var(--v9-surface,var(--bg-surface,#ffffff)));color:var(--v9-drawer-ink,var(--text-primary,#0f172a));font:400 12px/1.2 inherit;padding:0 8px;min-width:0;}:where(.v9-markup-note-del){position:relative;min-width:28px;border-radius:var(--r-pill,var(--radius-pill,999px));background:var(--v9-drawer-elevated,var(--bg-elevated,#f8fafc));color:var(--v9-drawer-muted,var(--text-muted,#475569));font-weight:600;cursor:pointer;}:where(.v9-markup-dialog button,.v9-markup-dialog input,.v9-markup-canvas):focus-visible{outline:2px solid var(--v9-drawer-accent,var(--accent-primary,#1d4ed8));outline-offset:2px;}}" +
-      "@layer utilities{@media (pointer:coarse),(max-width:767px){dialog.v9-markup-dialog .v9-markup-tools{box-sizing:border-box;height:28px;min-height:28px;max-height:28px;min-block-size:28px;block-size:28px;max-block-size:28px;padding:2px;border-radius:999px;overflow:hidden;}dialog.v9-markup-dialog .v9-markup-tools .v9-markup-btn{position:relative;box-sizing:border-box;height:24px;min-height:24px;max-height:24px;min-block-size:24px;block-size:24px;max-block-size:24px;min-width:24px;border-radius:999px;padding:0 10px;line-height:22px;}dialog.v9-markup-dialog .v9-markup-head .v9-markup-btn,dialog.v9-markup-dialog .v9-markup-actions .v9-markup-btn,dialog.v9-markup-dialog .v9-markup-note-del{position:relative;height:28px;min-height:28px;max-height:28px;min-block-size:28px;block-size:28px;max-block-size:28px;}}@media (pointer:coarse){dialog.v9-markup-dialog .v9-markup-btn::after,dialog.v9-markup-dialog .v9-markup-note-del::after{content:\"\";position:absolute;inset:-10px -2px;}}}";
+      "@layer utilities{[data-form-factor='touch'] dialog.v9-markup-dialog .v9-markup-head .v9-markup-btn,[data-form-factor='touch'] dialog.v9-markup-dialog .v9-markup-actions .v9-markup-btn,[data-form-factor='touch'] dialog.v9-markup-dialog .v9-markup-note-del{position:relative;height:28px;min-height:28px;max-height:28px;min-block-size:28px;block-size:28px;max-block-size:28px;}@media (pointer:coarse),(max-width:767px){dialog.v9-markup-dialog .v9-markup-tools{box-sizing:border-box;height:28px;min-height:28px;max-height:28px;min-block-size:28px;block-size:28px;max-block-size:28px;padding:2px;border-radius:999px;overflow:hidden;}dialog.v9-markup-dialog .v9-markup-tools .v9-markup-btn{position:relative;box-sizing:border-box;height:24px;min-height:24px;max-height:24px;min-block-size:24px;block-size:24px;max-block-size:24px;min-width:24px;border-radius:999px;padding:0 10px;line-height:22px;}dialog.v9-markup-dialog .v9-markup-head .v9-markup-btn,dialog.v9-markup-dialog .v9-markup-actions .v9-markup-btn,dialog.v9-markup-dialog .v9-markup-note-del{position:relative;height:28px;min-height:28px;max-height:28px;min-block-size:28px;block-size:28px;max-block-size:28px;}}@media (pointer:coarse){dialog.v9-markup-dialog .v9-markup-btn::after,dialog.v9-markup-dialog .v9-markup-note-del::after{content:\"\";position:absolute;inset:-10px -2px;}}}";
     (document.head || document.documentElement).appendChild(style);
   }
 
@@ -279,8 +279,8 @@
 
   function renderPinNotes(focusIdx) {
     const wrap = document.getElementById("v9MarkupPinNotes"), sum = document.getElementById("v9MarkupSummary");
-    const redacts = state.annotations.filter((a) => a.type === "redact").length;
-    if (sum) sum.textContent = `${redacts} redact, ${state.annotations.length - redacts} notes`;
+    const newRedacts = state.annotations.filter((a) => a.type === "redact").length, redacts = (Number(state.baseRedactionCount) || 0) + newRedacts, notesN = state.annotations.length - newRedacts;
+    if (sum) sum.textContent = `${redacts} ${redacts === 1 ? "redaction" : "redactions"}, ${notesN} ${notesN === 1 ? "note" : "notes"}`;
     if (!wrap) return;
     const rows = [];
     let num = 0;
@@ -357,9 +357,11 @@
   async function flattenAndExport() {
     if (state.exporting || !state.sourceCanvas) return null;
     state.exporting = true;
-    const cb = state.onComplete, anns = state.annotations.slice();
+    const cb = state.onComplete, anns = state.annotations.slice(), priorRedacts = Number(state.baseRedactionCount) || 0;
+    const newRedacts = anns.filter((a) => a.type === "redact"), editableAnns = anns.filter((a) => a.type !== "redact").map((a) => ({ ...a }));
     try {
       const exportCanvas = flattenCanvasBuffer(state.sourceCanvas, anns);
+      const preBaseUrl = newRedacts.length === anns.length ? "" : flattenCanvasBuffer(state.sourceCanvas, newRedacts).toDataURL("image/png");
       purgeSourceCanvas();
       let blob = await new Promise((res) => (typeof exportCanvas.toBlob === "function" ? exportCanvas.toBlob((b) => res(b), "image/png") : res(null)));
       const pngDataUrl = blob && typeof FileReader !== "undefined"
@@ -377,7 +379,7 @@
         num += 1; const isBox = ann.type === "box";
         pins.push({ number: num, label: (isBox ? "Box #" : "Pin #") + num, note: String(ann.note || "").trim(), x: Number((isBox ? ann.x + ann.w / 2 : ann.x).toFixed(4)), y: Number((isBox ? ann.y + ann.h / 2 : ann.y).toFixed(4)) });
       }
-      const payload = { pngBase64: pngDataUrl.replace(/^data:image\/png;base64,/, ""), pngDataUrl, width: exportCanvas.width, height: exportCanvas.height, redactionCount: anns.filter((a) => a.type === "redact").length, pins, blob };
+      const payload = { pngBase64: pngDataUrl.replace(/^data:image\/png;base64,/, ""), pngDataUrl, baseDataUrl: preBaseUrl || pngDataUrl, annotations: editableAnns, width: exportCanvas.width, height: exportCanvas.height, redactionCount: priorRedacts + newRedacts.length, pins, blob };
       closeDialog();
       if (typeof cb === "function") cb(payload);
       return payload;
@@ -416,8 +418,10 @@
     }
   }
 
-  function openWithCanvas(canvas, onCompleteOrOpts) {
-    purgeSourceCanvas(); state.sourceCanvas = canvas; state.annotations = []; state.drag = null;
+  function openWithCanvas(canvas, onCompleteOrOpts, initState) {
+    purgeSourceCanvas(); state.sourceCanvas = canvas; state.drag = null;
+    state.annotations = Array.isArray(initState?.annotations) ? initState.annotations.map((a) => ({ ...a })) : [];
+    state.baseRedactionCount = Number(initState?.baseRedactionCount) || 0;
     state.onComplete = resolveOnComplete(onCompleteOrOpts);
     ensureStyles();
     let dlg = document.getElementById("v9IssueMarkupDialog");
@@ -453,34 +457,43 @@
     return openWithCanvas(canvas, onCompleteOrOpts);
   }
 
+  function sourceToCanvas(src, natW, natH) {
+    const scale = Math.min(1, MAX_WORK_DIM / Math.max(natW || 1, natH || 1));
+    const w = Math.max(1, Math.round((natW || 1) * scale)), h = Math.max(1, Math.round((natH || 1) * scale));
+    const c = document.createElement("canvas"); c.width = w; c.height = h;
+    c.getContext("2d").drawImage(src, 0, 0, w, h); return c;
+  }
+
+  async function loadImageUrlToCanvas(url) {
+    const img = await new Promise((res, rej) => { const el = new Image(); el.onload = () => res(el); el.onerror = () => rej(new Error("Image decode failed")); el.src = url; });
+    return sourceToCanvas(img, img.naturalWidth || img.width, img.naturalHeight || img.height);
+  }
+
   async function attachAndTagFile(file, onCompleteOrOpts) {
     if (!file) return false;
     const mimeOk = ALLOWED_MIMES.has(file.type) || (!file.type && /\.(png|jpe?g|webp)$/i.test(String(file.name || "")));
     if (!mimeOk) { toast("Only PNG, JPEG, or WebP images are allowed.", "error"); return false; }
     if (file.size > MAX_FILE_BYTES) { toast("Image exceeds 8 MB maximum size.", "error"); return false; }
-    let decoded = null;
+    let bmp = null;
     try {
-      if (typeof createImageBitmap === "function") {
-        try { const bmp = await createImageBitmap(file); decoded = { src: bmp, w: bmp.width, h: bmp.height, close: () => bmp.close?.() }; } catch (_e) {}
-      }
-      if (!decoded) {
-        const url = URL.createObjectURL(file);
-        try {
-          const img = await new Promise((res, rej) => { const el = new Image(); el.onload = () => res(el); el.onerror = () => rej(new Error("Image decode failed")); el.src = url; });
-          decoded = { src: img, w: img.naturalWidth || img.width, h: img.naturalHeight || img.height, close: null };
-        } finally { URL.revokeObjectURL(url); }
-      }
-      const scale = Math.min(1, MAX_WORK_DIM / Math.max(decoded.w || 1, decoded.h || 1));
-      const w = Math.max(1, Math.round(decoded.w * scale)), h = Math.max(1, Math.round(decoded.h * scale));
-      const canvas = document.createElement("canvas");
-      canvas.width = w; canvas.height = h;
-      canvas.getContext("2d").drawImage(decoded.src, 0, 0, w, h);
-      return openWithCanvas(canvas, onCompleteOrOpts);
+      if (typeof createImageBitmap === "function") { try { bmp = await createImageBitmap(file); } catch (_e) {} }
+      if (bmp) return openWithCanvas(sourceToCanvas(bmp, bmp.width, bmp.height), onCompleteOrOpts);
+      const url = URL.createObjectURL(file);
+      try { return openWithCanvas(await loadImageUrlToCanvas(url), onCompleteOrOpts); } finally { URL.revokeObjectURL(url); }
     } catch (_err) { toast("Failed to decode image file.", "error"); return false; }
-    finally { decoded?.close?.(); }
+    finally { bmp?.close?.(); }
   }
 
-  const api = { captureAndTagScreen, attachAndTagFile, flattenAndExport, flattenCanvasBuffer, snapshotViewportToCanvas, openWithCanvas, close: closeDialog };
+  async function reopenMarkup(staged, onCompleteOrOpts) {
+    const url = String(staged?.baseDataUrl || staged?.dataUrl || "").trim();
+    if (!url) return false;
+    try {
+      const initState = staged?.baseDataUrl ? { annotations: Array.isArray(staged.annotations) ? staged.annotations : [], baseRedactionCount: Number(staged.redactedCount) || 0 } : { annotations: [], baseRedactionCount: 0 };
+      return openWithCanvas(await loadImageUrlToCanvas(url), onCompleteOrOpts, initState);
+    } catch (_err) { toast("Failed to reopen attached screenshot.", "error"); return false; }
+  }
+
+  const api = { captureAndTagScreen, attachAndTagFile, reopenMarkup, flattenAndExport, flattenCanvasBuffer, snapshotViewportToCanvas, openWithCanvas, close: closeDialog };
   V9.IssueMarkup = api;
   if (window.V9 && window.V9 !== V9) window.V9.IssueMarkup = api;
 })();

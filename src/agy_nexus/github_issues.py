@@ -361,6 +361,12 @@ def fetch_community_pulse(current_version: str = "", repo: str = "", pat_token: 
     if not items and rel_summary.get("release_notes"):
         tag = sanitize_release_text(rel_summary.get("latest_tag") or f"v{eff_ver}", max_len=40)
         items = [{"id": f"release-{tag}", "kind": "release", "badge": tag, "title": f"AGY-Nexus {tag}", "summary": sanitize_release_text(rel_summary.get("release_notes"), max_len=240), "url": _sanitize_release_url(rel_summary.get("release_url")), "published_at": sanitize_release_text(rel_summary.get("published_at"), max_len=64)}]
+    if not ann_items and not rel_items:
+        base_url = f"https://github.com/{eff_repo}"
+        items = items + [
+            {"id": "pulse-530", "kind": "roadmap", "badge": "v5.3", "title": "v5.3 Roadmap: OAW GitHub Identity & Visual Issue Tagging", "summary": "In-drawer GitHub identity, redacted screen capture markup, and version-scoped issue tracking.", "url": f"{base_url}/releases", "published_at": ""},
+            {"id": "pulse-540", "kind": "roadmap", "badge": "v5.4", "title": "v5.4 Roadmap: Live Git Tree Integration Inside Overwatch Workspaces", "summary": "Native branch and linked worktree switching, commit lineage inspection, staged vs. modified and untracked file trees, and clean inline diffs alongside documents and visual captures.", "url": f"{base_url}/releases", "published_at": ""},
+        ]
     return {"release": rel_summary, "items": items, "source": "github" if ("github" in (ann_src, rel_src)) else "cache", "stale": bool(ann_stale and rel_stale), "fetched_at": max(ts_a, ts_r)}
 
 
