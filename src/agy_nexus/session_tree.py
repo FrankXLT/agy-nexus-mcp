@@ -18,8 +18,8 @@ import agy_nexus.config as cfg
 from agy_nexus.config import AGY_GITLAB_DIR, AGY_PROJECTS_DIR, SESSION_STATE
 from agy_nexus.handoff_queue import list_handoff_tickets, reconcile_completed_tickets, slugify_token
 from agy_nexus.hygiene import TTL_SECONDS
-from agy_nexus.lane_guard import CANONICAL_OAW_PROJECTS
 from agy_nexus.media_discovery import format_relative_age, parse_iso_epoch
+from agy_nexus import project_groups
 from agy_nexus.pulse_sync import read_pulse_version_notice
 from agy_nexus.retirement import is_session_retired
 from agy_nexus.run_advisor_scope import collect_superseded_ids, is_ticket_retired_or_superseded
@@ -135,12 +135,13 @@ def _resolve_handoff_project(t: dict[str, Any], grouped: dict[str, dict[str, Any
 
 
 def _matches_project_filter(
-    pf_clean: str, *, pid: str, pname: str, wpaths: list[str], title: str = "", slug: str = ""
+    pf_clean: str, *, pid: str, pname: str, wpaths: list[str], title: str = "", slug: str = "",
+    project_overrides: dict[str, dict[str, Any]] | None = None,
 ) -> bool:
     """Match lowercase project_filter via direct substring or all-token search across project/session metadata."""
     if not pf_clean:
         return True
-    canon = CANONICAL_OAW_PROJECTS.get(pid) or {}
+    canon = (project_overrides.get(str(pid or "").strip()) or {}) if project_overrides is not None else project_groups.get_project_override(pid)
     parts = [pname, pid, title, slug, str(canon.get("slug") or ""), str(canon.get("name") or "")]
     parts.extend(str(a) for a in (canon.get("aliases") or ()))
     for p in wpaths:
@@ -165,6 +166,7 @@ def _attach_handoffs_to_groups(
     active_only: bool,
     pf_clean: str,
     eff_brain: Path | None = None,
+    project_overrides: dict[str, dict[str, Any]] | None = None,
 ) -> None:
     """Attach STAGED, IN_WORK, and recent SUPERSEDED handoffs onto matching project groups (creating groups for new repos)."""
     brain_dir_eff = eff_brain if eff_brain is not None else cfg.AGY_BRAIN_DIR
@@ -173,6 +175,8 @@ def _attach_handoffs_to_groups(
             reconcile_completed_tickets(eff_bg, brain_dir=brain_dir_eff)
         except Exception:
             pass
+    if pf_clean and project_overrides is None:
+        project_overrides = project_groups.load_project_groups().get("project_overrides") or {}
     inbox = list_handoff_tickets(eff_bg, include_superseded=True, auto_reconcile=(eff_brain is None), limit=200)
     tickets = list(inbox.get("tickets") or [])
     sup_ids = collect_superseded_ids(tickets)
@@ -187,7 +191,7 @@ def _attach_handoffs_to_groups(
             continue
         eff_pid, t_pname, t_ws, t_slug = _resolve_handoff_project(t, grouped, projects_map)
         p_wpaths = [*((projects_map.get(eff_pid) or {}).get("workspace_paths") or ()), t_ws]
-        if pf_clean and not _matches_project_filter(pf_clean, pid=eff_pid, pname=t_pname, wpaths=p_wpaths, title=str(t.get("title") or ""), slug=t_slug):
+        if pf_clean and not _matches_project_filter(pf_clean, pid=eff_pid, pname=t_pname, wpaths=p_wpaths, title=str(t.get("title") or ""), slug=t_slug, project_overrides=project_overrides):
             continue
 
         pg = grouped.setdefault(
@@ -311,6 +315,7 @@ def build_project_session_tree(
                 ws_running_convs.setdefault(wpath, []).append(cid)
 
     pf_clean = (project_filter or "").strip().lower()
+    project_overrides = (project_groups.load_project_groups().get("project_overrides") or {}) if pf_clean else None
     grouped: dict[str, dict[str, Any]] = {}
     for s in sessions:
         cid, title = str(s.get("conversation_id") or ""), str(s.get("title") or "Untitled Conversation")
@@ -328,7 +333,7 @@ def build_project_session_tree(
         if active_only and not (is_running or is_pinned):
             continue
         p_wpaths = [*((projects_map.get(pid) or {}).get("workspace_paths") or ()), wpath]
-        if pf_clean and not _matches_project_filter(pf_clean, pid=pid, pname=pname, wpaths=p_wpaths, title=title):
+        if pf_clean and not _matches_project_filter(pf_clean, pid=pid, pname=pname, wpaths=p_wpaths, title=title, project_overrides=project_overrides):
             continue
 
         other_writers = [rc for rc in ws_running_convs.get(wpath, []) if rc != cid]
@@ -364,7 +369,7 @@ def build_project_session_tree(
             "task_preview": str(s.get("task_preview") or ""),
         })
 
-    _attach_handoffs_to_groups(grouped, projects_map, eff_bg, active_only, pf_clean, eff_brain=brain_dir)
+    _attach_handoffs_to_groups(grouped, projects_map, eff_bg, active_only, pf_clean, eff_brain=brain_dir, project_overrides=project_overrides)
     projects_list = _sort_and_index_tree_groups(grouped)
 
     routing = get_routing_telemetry()

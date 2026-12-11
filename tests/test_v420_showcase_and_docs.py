@@ -1,6 +1,7 @@
 """tests/test_v420_showcase_and_docs.py — AGY-Nexus v5.0.0 Three-Route Site, Docs & Discoverability Suite."""
 from __future__ import annotations
 
+import hashlib
 import importlib.util
 import json
 import re
@@ -288,7 +289,10 @@ def test_v420_docs_data_anchors_links_and_token_svgs(tmp_path: Path) -> None:
 
     readme_txt = (REPO_ROOT / "README.md").read_text(encoding="utf-8")
     assert "https://projects.oaworkbench.org/agy-nexus-mcp/" in readme_txt
-    assert "frankxlt.github.io" not in readme_txt.lower()
+    assert not any(
+        hashlib.sha256(tok.encode("utf-8")).hexdigest()[:12] == "a88c0e9641a6"
+        for tok in re.findall(r"[a-z0-9][a-z0-9_.-]{5,63}", readme_txt.lower())
+    )
 
     for ch in chapters:
         for href in re.findall(r'href="([^"]+)"', ch["html"]):

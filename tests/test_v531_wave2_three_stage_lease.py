@@ -21,23 +21,17 @@ if str(SRC_DIR) not in sys.path:
     sys.path.insert(0, str(SRC_DIR))
 
 from agy_nexus import (
-    config as cfg,
-    lease_policy,
-    lease_requests,
-    lease_web_routes,
-    polyglot_index,
-    pulse_sync,
-    relay_bus,
-    server,
-    session_leases,
-    tools_session,
-    web_routes,
+    config as cfg, lease_policy, lease_requests, lease_web_routes, polyglot_index, project_groups,
+    pulse_sync, relay_bus, server, session_leases, tools_session, web_routes,
 )
-from agy_nexus.lane_guard import CANONICAL_OAW_PROJECTS
 
 _SECRET = "c2d3e4f5a6b708192a3b4c5d6e7f8091"
-_PID_A = "a97e4c10-2600-4a91-8b2c-1e75c90a0301"
-_PID_B = "a97e4c10-2600-4a91-8b2c-1e75c90a0303"
+_PID_A = "10000000-0000-4000-8000-000000000001"
+_PID_B = "10000000-0000-4000-8000-000000000002"
+_SYNTHETIC_PROJECTS: dict[str, dict[str, Any]] = {
+    _PID_A: {"name": "Alpha Core", "slug": "alpha-core", "aliases": ["alpha-legacy-alias"]},
+    _PID_B: {"name": "Beta Platform", "slug": "beta-platform", "aliases": ["beta-legacy-alias"]},
+}
 _CONV_A = "11111111-1111-4111-8111-111111111111"
 _CONV_A2 = "33333333-3333-4333-8333-333333333333"
 _CONV_B = "22222222-2222-4222-8222-222222222222"
@@ -63,11 +57,11 @@ def sandbox(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> dict[str, Any]:
     for d in (brain_dir, bg_dir, proj_dir, ws_dir / "workbooks", ws_dir / "configuration", cfg_dir / "projects", data_dir / "worktrees"):
         d.mkdir(parents=True, exist_ok=True)
 
-    ws_a, ws_b = proj_dir / CANONICAL_OAW_PROJECTS[_PID_A]["slug"], proj_dir / CANONICAL_OAW_PROJECTS[_PID_B]["slug"]
+    ws_a, ws_b = proj_dir / _SYNTHETIC_PROJECTS[_PID_A]["slug"], proj_dir / _SYNTHETIC_PROJECTS[_PID_B]["slug"]
     for pid, ws_p in ((_PID_A, ws_a), (_PID_B, ws_b)):
-        _init_git_repo(ws_p, CANONICAL_OAW_PROJECTS[pid]["slug"])
+        _init_git_repo(ws_p, _SYNTHETIC_PROJECTS[pid]["slug"])
         (cfg_dir / "projects" / f"{pid}.json").write_text(
-            json.dumps({"id": pid, "name": CANONICAL_OAW_PROJECTS[pid]["name"], "projectResources": {"resources": [{"gitFolder": {"folderUri": f"file://{ws_p}"}}]}}),
+            json.dumps({"id": pid, "name": _SYNTHETIC_PROJECTS[pid]["name"], "projectResources": {"resources": [{"gitFolder": {"folderUri": f"file://{ws_p}"}}]}}),
             encoding="utf-8",
         )
 
@@ -104,8 +98,14 @@ def sandbox(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> dict[str, Any]:
             for k, v in attrs.items():
                 if hasattr(mod, k):
                     monkeypatch.setattr(mod, k, v)
+    monkeypatch.delenv("AGY_PROJECT_GROUPS_FILE", raising=False)
     monkeypatch.setattr(cfg, "PASS_HASH", "")
     monkeypatch.setattr(cfg, "PATH_SECRET", _SECRET)
+    project_groups.save_project_groups({
+        "version": 1,
+        "groups": {"core": {"tag": "core", "label": "Core", "project_ids": [_PID_A, _PID_B]}},
+        "project_overrides": {pid: {"name": m["name"], "slug": m["slug"], "aliases": m["aliases"]} for pid, m in _SYNTHETIC_PROJECTS.items()},
+    }, data_dir=data_dir)
     monkeypatch.setattr(cfg, "SESSION_STATE", {
         "unlocked_at": 0.0, "selected_session": "", "selected_workspace": "", "selected_workspace_uris": [],
         "selected_project": "", "selected_project_name": "", "active_contexts": {}, "pinned_calls": 0,
@@ -164,7 +164,7 @@ def test_stage1_cold_start_discovery_and_blind_pending(sandbox: dict[str, Any], 
             {"request_lease_session": "discover", "chat_label": "Porch Chat", "reason": "Check porch lights"},
             {"request_lease_session": "pick", "chat_label": "Pick Chat", "reason": "Pick target"},
             {"request_lease_session": "Home Assistant porch lights", "chat_label": "HA Chat", "reason": "Find HA session"},
-            {"caller_project": "AGY Nexus MCP", "search_query": "porch", "chat_label": "Query Chat", "reason": "Search"},
+            {"caller_project": "Alpha Core", "search_query": "porch", "chat_label": "Query Chat", "reason": "Search"},
         ]
         pending_payloads: list[dict[str, Any]] = []
         for idx, args in enumerate(cases, start=10):
@@ -183,7 +183,7 @@ def test_stage1_cold_start_discovery_and_blind_pending(sandbox: dict[str, Any], 
         gib = _mcp(client, 20, "unlock_sessions", {"request_lease_session": "xzqv nonexistent blarg", "chat_label": "Gib", "reason": "Test oracle"})
         match_p = pending_payloads[2]
         assert set(gib.keys()) == set(match_p.keys()) and gib["status"] == match_p["status"]
-        for leaked in ("AGY Nexus MCP", "Quiet UI Skills", "Alpha Nexus Session", "Home Assistant Porch Lights", _PID_A, _PID_B, _CONV_A, _CONV_B):
+        for leaked in ("Alpha Core", "Beta Platform", "Alpha Nexus Session", "Home Assistant Porch Lights", _PID_A, _PID_B, _CONV_A, _CONV_B):
             assert leaked not in json.dumps(match_p) and leaked not in json.dumps(gib)
 
         resumed = _mcp(client, 21, "unlock_sessions", {"request_lease_session": match_p["request_id"]})
@@ -207,9 +207,9 @@ def test_stage2_discovery_browse_fail_closed_and_atomic_mount(sandbox: dict[str,
         tree_all = _mcp(client, 10, "get_session_tree", {"lease_token": disc_tok})
         assert tree_all["ok"] and tree_all["discovery_mode"] is True and tree_all["mounted"] is False
         assert {_PID_A, _PID_B}.issubset({p["project_id"] for p in tree_all["projects"]})
-        assert {p["project_id"] for p in _mcp(client, 11, "get_session_tree", {"lease_token": disc_tok, "project_filter": "Quiet UI Skills"})["projects"]} == {_PID_B}
-        assert {p["project_id"] for p in _mcp(client, 12, "get_session_tree", {"lease_token": disc_tok, "project_filter": "agy-nexus-mcp"})["projects"]} == {_PID_A}
-        assert {p["project_id"] for p in _mcp(client, 13, "get_session_tree", {"lease_token": disc_tok, "project_filter": "ag-bridge-mcp"})["projects"]} == {_PID_A}
+        assert {p["project_id"] for p in _mcp(client, 11, "get_session_tree", {"lease_token": disc_tok, "project_filter": "Beta Platform"})["projects"]} == {_PID_B}
+        assert {p["project_id"] for p in _mcp(client, 12, "get_session_tree", {"lease_token": disc_tok, "project_filter": "alpha-core"})["projects"]} == {_PID_A}
+        assert {p["project_id"] for p in _mcp(client, 13, "get_session_tree", {"lease_token": disc_tok, "project_filter": "alpha-legacy-alias"})["projects"]} == {_PID_A}
         tree_ha = _mcp(client, 14, "get_session_tree", {"lease_token": disc_tok, "project_filter": "home assistant porch lights"})
         assert [s["conversation_id"] for p in tree_ha["projects"] for s in p["sessions"]] == [_CONV_B]
 
@@ -237,10 +237,10 @@ def test_stage2_discovery_browse_fail_closed_and_atomic_mount(sandbox: dict[str,
             ("manage_background_run", {"action": "status"}),
             ("send_handoff_and_resume", {"research_markdown": "# Task"}),
             ("list_models_and_agents", {"style": "json"}),
-            ("list_relay_headers", {"caller_project": "AGY Nexus MCP"}),
-            ("read_relay_messages", {"caller_project": "AGY Nexus MCP", "ids": ["rly-0001"]}),
-            ("mark_relay_status", {"caller_project": "AGY Nexus MCP", "ids": ["rly-0001"], "status": "read"}),
-            ("post_relay_message", {"caller_project": "AGY Nexus MCP", "to": "@oaw", "kind": "FYI", "area": "t", "summary": "s", "what_and_why": "w"}),
+            ("list_relay_headers", {"caller_project": "Alpha Core"}),
+            ("read_relay_messages", {"caller_project": "Alpha Core", "ids": ["rly-0001"]}),
+            ("mark_relay_status", {"caller_project": "Alpha Core", "ids": ["rly-0001"], "status": "read"}),
+            ("post_relay_message", {"caller_project": "Alpha Core", "to": "@core", "kind": "FYI", "area": "t", "summary": "s", "what_and_why": "w"}),
         ]
         for idx, (tool, args) in enumerate(blocked, start=20):
             assert _mcp(client, idx, tool, {**args, "lease_token": disc_tok})["status"] == "LEASE_NOT_MOUNTED", tool
@@ -250,11 +250,11 @@ def test_stage2_discovery_browse_fail_closed_and_atomic_mount(sandbox: dict[str,
         assert loaded["ok"] and loaded["project_id"] == _PID_A and loaded["conversation_id"] == _CONV_A
         assert loaded["scoped_lease"]["mounted"] is True and loaded["scoped_lease"]["project_id"] == _PID_A and loaded["scoped_lease"]["session_id"] == _CONV_A
         assert _mcp(client, 41, "load_session_into_gemini", {"session_identifier": _CONV_B, "lease_token": disc_tok})["status"] == "LEASE_SCOPE_MISMATCH"
-        assert _mcp(client, 42, "unlock_sessions", {"lease_token": disc_tok, "target_project": "Quiet UI Skills"})["status"] == "LEASE_SCOPE_MISMATCH"
+        assert _mcp(client, 42, "unlock_sessions", {"lease_token": disc_tok, "target_project": "Beta Platform"})["status"] == "LEASE_SCOPE_MISMATCH"
 
         # Atomic mount via unlock_sessions(caller_project=...) and unlock_sessions(target_project=...).
         disc_tok2 = _mint_discovery(client, 50, chat_label="Stage2 B")
-        m_cp = _mcp(client, 52, "unlock_sessions", {"lease_token": disc_tok2, "caller_project": "AGY Nexus MCP"})
+        m_cp = _mcp(client, 52, "unlock_sessions", {"lease_token": disc_tok2, "caller_project": "Alpha Core"})
         assert m_cp["ok"] and m_cp["mounted"] is True and m_cp["lease"]["project_id"] == _PID_A
 
         disc_tok3 = _mint_discovery(client, 60, chat_label="Stage2 Race")
@@ -262,8 +262,8 @@ def test_stage2_discovery_browse_fail_closed_and_atomic_mount(sandbox: dict[str,
             r1, r2 = [
                 f.result()
                 for f in (
-                    pool.submit(session_leases.bind_discovery_lease, sandbox["bg"], disc_tok3, project_id=_PID_A, session_id=_CONV_A, project_name="AGY Nexus MCP"),
-                    pool.submit(session_leases.bind_discovery_lease, sandbox["bg"], disc_tok3, project_id=_PID_B, session_id=_CONV_B, project_name="Quiet UI Skills"),
+                    pool.submit(session_leases.bind_discovery_lease, sandbox["bg"], disc_tok3, project_id=_PID_A, session_id=_CONV_A, project_name="Alpha Core"),
+                    pool.submit(session_leases.bind_discovery_lease, sandbox["bg"], disc_tok3, project_id=_PID_B, session_id=_CONV_B, project_name="Beta Platform"),
                 )
             ]
         assert sum(1 for r in (r1, r2) if r.get("ok")) == 1
@@ -280,10 +280,10 @@ def test_stage3_write_upgrade_and_standing_fallback(sandbox: dict[str, Any], mon
     app = server.build_nexus_http_app(_SECRET)
     with TestClient(app, client=("127.0.0.1", 50001)) as client:
         ro_stand_tok = _mint_discovery(client, 1, standing=True, chat_label="Stage3 Stand")
-        assert _mcp(client, 3, "unlock_sessions", {"lease_token": ro_stand_tok, "target_project": "AGY Nexus MCP"})["mounted"] is True
+        assert _mcp(client, 3, "unlock_sessions", {"lease_token": ro_stand_tok, "target_project": "Alpha Core"})["mounted"] is True
 
         # Cross-project target or request_lease_session must fail closed with LEASE_SCOPE_MISMATCH.
-        assert _mcp(client, 4, "unlock_sessions", {"lease_token": ro_stand_tok, "target_project": "Quiet UI Skills", "scope": "read_handoff"})["status"] == "LEASE_SCOPE_MISMATCH"
+        assert _mcp(client, 4, "unlock_sessions", {"lease_token": ro_stand_tok, "target_project": "Beta Platform", "scope": "read_handoff"})["status"] == "LEASE_SCOPE_MISMATCH"
         assert _mcp(client, 5, "unlock_sessions", {"lease_token": ro_stand_tok, "request_lease_session": _CONV_B, "scope": "read_write"})["status"] == "LEASE_SCOPE_MISMATCH"
 
         # Step-up on standing read_only triggers write_upgrade request + push event.
@@ -319,7 +319,7 @@ def test_stage3_write_upgrade_and_standing_fallback(sandbox: dict[str, Any], mon
         assert ok_ro and fb_lease is not None and fb_lease["scope"] == "read_only" and fb_lease["standing"] is True
         ok_rw, err_rw, _ = lease_policy.require_mcp_lease(lease_token=up_tok, bg_dir=sandbox["bg"], conv_id=_CONV_A, required_scope="read_write", allow_standing_fallback=True)
         assert not ok_rw and json.loads(err_rw or "{}")["status"] in ("LEASE_EXPIRED", "LEASE_SCOPE_MISMATCH")
-        handoff_res = _mcp(client, 14, "send_handoff_and_resume", {"lease_token": up_tok, "caller_project": "AGY Nexus MCP", "research_markdown": "# Task"})
+        handoff_res = _mcp(client, 14, "send_handoff_and_resume", {"lease_token": up_tok, "caller_project": "Alpha Core", "research_markdown": "# Task"})
         assert not handoff_res["ok"]
 
 
@@ -410,7 +410,7 @@ def test_approve_html_boot_trim_under_multi_request_load(sandbox: dict[str, Any]
     app = server.build_nexus_http_app(_SECRET)
     with TestClient(app, client=("127.0.0.1", 50001)) as client:
         stand_tok = _mint_discovery(client, 1, standing=True, chat_label="Trim Stand")
-        assert _mcp(client, 3, "unlock_sessions", {"lease_token": stand_tok, "target_project": "AGY Nexus MCP"})["mounted"] is True
+        assert _mcp(client, 3, "unlock_sessions", {"lease_token": stand_tok, "target_project": "Alpha Core"})["mounted"] is True
 
         disc_rids = [
             _mcp(client, 10 + i, "unlock_sessions", {
@@ -471,7 +471,7 @@ def test_wave2_sentinel_hardening_invariants(sandbox: dict[str, Any]) -> None:
         disc_lid = session_leases.validate_lease_token_only(sandbox["bg"], disc_tok, touch=False)["lease"]["lease_id"]
         with pytest.raises(ValueError): session_leases.update_session_lease(sandbox["bg"], disc_lid, scope="read_write")
         assert _mcp(client, 3, "get_session_tree", {"lease_token": disc_tok, "include_stats": True})["status"] == "LEASE_NOT_MOUNTED"
-        mm = _mcp(client, 4, "unlock_sessions", {"lease_token": disc_tok, "caller_project": "Quiet UI Skills", "target_session": _CONV_A, "search_query": "q"})
+        mm = _mcp(client, 4, "unlock_sessions", {"lease_token": disc_tok, "caller_project": "Beta Platform", "target_session": _CONV_A, "search_query": "q"})
         disc_after = session_leases.validate_lease_token_only(sandbox["bg"], disc_tok, touch=False)["lease"]
         assert mm["status"] == "LEASE_SCOPE_MISMATCH" and disc_after["discovery"] is True and disc_after["mounted"] is False
         tok_a, tok_b = _mint_discovery(client, 10, chat_label="Tok A"), _mint_discovery(client, 20, chat_label="Tok B")

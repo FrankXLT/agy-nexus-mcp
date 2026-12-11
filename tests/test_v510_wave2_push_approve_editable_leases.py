@@ -45,11 +45,14 @@ from agy_nexus import (
     webhook_notifier,
     wire_schemas,
 )
-from agy_nexus.lane_guard import CANONICAL_OAW_PROJECTS
 
 _PHRASE = "harbor-slate-wave2-passphrase"
-_PID_A = "a97e4c10-2600-4a91-8b2c-1e75c90a0301"
-_PID_B = "195ef94f-fcdf-4238-b177-bda3dc3c36d7"
+_PID_A = "10000000-0000-4000-8000-000000000001"
+_PID_B = "10000000-0000-4000-8000-000000000002"
+_TEST_PROJECTS = {
+    _PID_A: {"name": "Alpha Core", "slug": "alpha-core"},
+    _PID_B: {"name": "Beta Platform", "slug": "beta-platform"},
+}
 
 
 def _setup_env(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> dict[str, Any]:
@@ -61,8 +64,8 @@ def _setup_env(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> dict[str, Any
     db_file = data_dir / "conversation_summaries.db"
     for d in (brain_dir, bg_dir, proj_dir, ws_dir / "workbooks", cfg_ws_dir, cfg_dir / "projects"):
         d.mkdir(parents=True, exist_ok=True)
-    ws_a = proj_dir / CANONICAL_OAW_PROJECTS[_PID_A]["slug"]
-    ws_b = proj_dir / CANONICAL_OAW_PROJECTS[_PID_B]["slug"]
+    ws_a = proj_dir / _TEST_PROJECTS[_PID_A]["slug"]
+    ws_b = proj_dir / _TEST_PROJECTS[_PID_B]["slug"]
     for pid, ws_p in ((_PID_A, ws_a), (_PID_B, ws_b)):
         ws_p.mkdir(parents=True, exist_ok=True)
         (ws_p / "README.md").write_text(f"# {pid}\n", encoding="utf-8")
@@ -70,7 +73,7 @@ def _setup_env(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> dict[str, Any
             json.dumps(
                 {
                     "id": pid,
-                    "name": CANONICAL_OAW_PROJECTS[pid]["name"],
+                    "name": _TEST_PROJECTS[pid]["name"],
                     "projectResources": {"resources": [{"gitFolder": {"folderUri": f"file://{ws_p}"}}]},
                 }
             ),
@@ -1409,7 +1412,7 @@ def test_wave2_p5_in_place_lease_mutation_preserves_same_nxl_token(
         env["bg"],
         project_id=env["pid_a"],
         session_id=env["conv_a"],
-        project_name=CANONICAL_OAW_PROJECTS[env["pid_a"]]["name"],
+        project_name=_TEST_PROJECTS[env["pid_a"]]["name"],
         duration_hours=4,
         revisit_seconds=3600,
         scope="read_only",

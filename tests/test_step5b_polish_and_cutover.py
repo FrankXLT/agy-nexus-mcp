@@ -18,8 +18,7 @@ SRC_DIR, WEB_DIR, V9_DIR = REPO_ROOT / "src", REPO_ROOT / "web", REPO_ROOT / "we
 if str(SRC_DIR) not in sys.path:
     sys.path.insert(0, str(SRC_DIR))
 
-from agy_nexus import config as cfg, inventory, lane_guard, media, quota_burndown as qb, relay_schema, relay_store, session_gallery, stats_metrics, usage_calibrator
-from agy_nexus.lane_guard import CANONICAL_OAW_PROJECTS
+from agy_nexus import config as cfg, inventory, lane_guard, media, project_groups, quota_burndown as qb, relay_schema, relay_store, session_gallery, stats_metrics, usage_calibrator
 
 _NODE_DOM_PREAMBLE = r"""
 const fs = require("fs"), vm = require("vm");
@@ -88,21 +87,30 @@ def _run_node(tmp_path: Path, name: str, script_body: str) -> dict[str, Any]:
     return json.loads(proc.stdout.strip())
 
 
+_SYNTHETIC_PROJECTS: dict[str, dict[str, str]] = {
+    "10000000-0000-4000-8000-000000000001": {"name": "Alpha Core", "slug": "alpha-core"},
+    "10000000-0000-4000-8000-000000000002": {"name": "Beta Platform", "slug": "beta-platform"},
+    "10000000-0000-4000-8000-000000000003": {"name": "Gamma Docs", "slug": "gamma-docs"},
+}
+
+
 def _setup_relay_env(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Path:
     data_dir, cfg_dir, proj_dir = tmp_path / "data", tmp_path / "cfg", tmp_path / "projects"
     for d in (data_dir, cfg_dir / "projects", proj_dir):
         d.mkdir(parents=True, exist_ok=True)
-    for mod in (cfg, lane_guard, relay_store, relay_schema):
+    for mod in (cfg, lane_guard, project_groups, relay_store, relay_schema):
         for k, v in (("AGY_DATA_DIR", data_dir), ("AGY_CONFIG_DIR", cfg_dir), ("AGY_PROJECTS_DIR", proj_dir)):
             if hasattr(mod, k):
                 monkeypatch.setattr(mod, k, v)
-    for pid, meta in CANONICAL_OAW_PROJECTS.items():
+    monkeypatch.delenv("AGY_PROJECT_GROUPS_FILE", raising=False)
+    for pid, meta in _SYNTHETIC_PROJECTS.items():
         ws = proj_dir / str(meta["slug"])
         ws.mkdir(parents=True, exist_ok=True)
         (cfg_dir / "projects" / f"{pid}.json").write_text(
             json.dumps({"id": pid, "name": meta["name"], "projectResources": {"resources": [{"gitFolder": {"folderUri": f"file://{ws}"}}]}}),
             encoding="utf-8",
         )
+    project_groups.set_project_group("core", list(_SYNTHETIC_PROJECTS), label="Core", data_dir=data_dir)
     return cfg_dir
 
 
@@ -110,24 +118,24 @@ def _setup_relay_env(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Path:
 
 
 def test_step5b_relay_broadcast_headers_and_unread_filter(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
-    """Verify @all/@oaw omit target lists while preserving recipient_count, directed keeps them, and unread_only filters accurately."""
+    """Verify @all/@core omit target lists while preserving recipient_count, directed keeps them, and unread_only filters accurately."""
     cfg_dir = _setup_relay_env(tmp_path, monkeypatch)
     t0 = 1_795_600_000.0
-    m_all = relay_store.post_relay_message(caller_project="agy-nexus-mcp", to="@all", kind="FYI", area="broadcast", summary="All-project broadcast header compaction check", affects=["mcp"], what_and_why="Verify @all broadcast omits verbose target lists in header queries.", now_ts=t0, config_dir=cfg_dir)["message"]
-    m_oaw = relay_store.post_relay_message(caller_project="agy-nexus-mcp", to="@oaw", kind="STYLE", area="tokens", summary="OAW broadcast header compaction check", affects=["css"], what_and_why="Verify @oaw broadcast omits verbose target lists in header queries.", now_ts=t0 + 10, config_dir=cfg_dir)["message"]
-    m_dir = relay_store.post_relay_message(caller_project="agy-nexus-mcp", to="@quiet-ui-skills", kind="HANDOFF", area="directed", summary="Directed header keeps target lists intact", affects=["html"], what_and_why="Verify directed messages keep target_project_ids and target_tags.", now_ts=t0 + 20, config_dir=cfg_dir)["message"]
+    m_all = relay_store.post_relay_message(caller_project="alpha-core", to="@all", kind="FYI", area="broadcast", summary="All-project broadcast header compaction check", affects=["mcp"], what_and_why="Verify @all broadcast omits verbose target lists in header queries.", now_ts=t0, config_dir=cfg_dir)["message"]
+    m_grp = relay_store.post_relay_message(caller_project="alpha-core", to="@core", kind="STYLE", area="tokens", summary="Group broadcast header compaction check", affects=["css"], what_and_why="Verify @core group broadcast omits verbose target lists in header queries.", now_ts=t0 + 10, config_dir=cfg_dir)["message"]
+    m_dir = relay_store.post_relay_message(caller_project="alpha-core", to="@beta-platform", kind="HANDOFF", area="directed", summary="Directed header keeps target lists intact", affects=["html"], what_and_why="Verify directed messages keep target_project_ids and target_tags.", now_ts=t0 + 20, config_dir=cfg_dir)["message"]
 
-    hdrs = relay_store.list_relay_headers("quiet-ui-skills", unread_only=True, now_ts=t0 + 30, config_dir=cfg_dir)["headers"]
+    hdrs = relay_store.list_relay_headers("beta-platform", unread_only=True, now_ts=t0 + 30, config_dir=cfg_dir)["headers"]
     by_id = {h["id"]: h for h in hdrs}
-    assert set(by_id) == {m_all["id"], m_oaw["id"], m_dir["id"]}
-    for b_id, src_msg in ((m_all["id"], m_all), (m_oaw["id"], m_oaw)):
+    assert set(by_id) == {m_all["id"], m_grp["id"], m_dir["id"]}
+    for b_id, src_msg in ((m_all["id"], m_all), (m_grp["id"], m_grp)):
         assert "target_project_ids" not in by_id[b_id] and "target_tags" not in by_id[b_id]
         assert by_id[b_id]["recipient_count"] == len(src_msg["target_project_ids"]) > 0
     assert by_id[m_dir["id"]]["target_project_ids"] == m_dir["target_project_ids"]
-    assert by_id[m_dir["id"]]["target_tags"] == ["@quiet-ui-skills"]
+    assert by_id[m_dir["id"]]["target_tags"] == ["@beta-platform"]
 
-    relay_store.read_relay_messages("quiet-ui-skills", m_oaw["id"], now_ts=t0 + 40, config_dir=cfg_dir)
-    unread = relay_store.list_relay_headers("quiet-ui-skills", unread_only=True, now_ts=t0 + 50, config_dir=cfg_dir)["headers"]
+    relay_store.read_relay_messages("beta-platform", m_grp["id"], now_ts=t0 + 40, config_dir=cfg_dir)
+    unread = relay_store.list_relay_headers("beta-platform", unread_only=True, now_ts=t0 + 50, config_dir=cfg_dir)["headers"]
     assert {h["id"] for h in unread} == {m_all["id"], m_dir["id"]}
 
 
@@ -159,7 +167,7 @@ const makeNoteBundle = () => ({{
   ],
   messages: [
     {{
-      id: "note-1", kind: "FYI", area: "ui", summary: "Workspace notes cutover", scope: "oaw", recipient_count: 6,
+      id: "note-1", kind: "FYI", area: "ui", summary: "Workspace notes cutover", scope: "group", group_tag: "core", recipient_count: 6,
       sender_project_id: "agy-nexus-mcp", sender_tag: "@agy-nexus-mcp", what_and_why: "Check 3.5 rem prose.\\n\\nVerify split view.",
       technical_nugget: "const notes = true;", my_status: "unseen", counts: {{ read: 1, skipped: 0, unseen: 2 }},
       references: [{{ path_span: "web/v9/v9_workspace_notes.js", symbol: "render", symbol_stale: true }}],

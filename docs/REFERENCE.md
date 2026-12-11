@@ -22,10 +22,10 @@ AGY-Nexus separates remote observation from local execution across two isolated 
 | `inspect_visual_artifacts` | Remote (/mcp) | Workspace & Media | Read | Return 7-day signed `/web/media/` and `/web/gallery/` URLs, surfaced image pin `(x_pct, y_pct)` coordinates with optional notes, and optional `< 20 KB` WebP previews (`max_edge=840px`) or region zooms. |
 | `praxis_review_bundle` | Local (/praxis/) | Workspace & Media | Read | Write a bounded `review_diff.patch` (`0600`) to scratch and return `< 18 KB` diff stats, enclosing symbol spans, and `>500L` hygiene warnings. |
 | `send_handoff_and_resume` | Remote (/mcp) | Handoffs & Notes | Write | Stage a `<repo-slug>-NN` handoff, dispatch `execution_target='background_api_run'`, or resume via host companion with a 4-step Launch Card (`read_handoff` lease required; never auto-mints leases). |
-| `list_relay_headers` | Remote (/mcp) | Handoffs & Notes | Read | List scoped 30-day cross-project note headers (`all`, `oaw`, `directed`, `gemini`, or `<project>`) alongside a compact project status strip. |
+| `list_relay_headers` | Remote (/mcp) | Handoffs & Notes | Read | List scoped 30-day cross-project note headers (`all`, `group`, `<group-tag>` (with or without `@`), `directed`, `gemini`, or `<project>`) alongside a compact project status strip. |
 | `read_relay_messages` | Remote (/mcp) | Handoffs & Notes | Write | Fetch full Project Notes entries by explicit `rly-NNNN` IDs within the `< 20 KB` wire budget and mark unseen notes as read. |
 | `mark_relay_status` | Remote (/mcp) | Handoffs & Notes | Write | Update Project Notes receipt status (`read`, `accepted`, `skipped`, or `replied`) and optionally link a `<repo-slug>-NN` handoff ID. |
-| `post_relay_message` | Remote (/mcp) | Handoffs & Notes | Write | Post, supersede, or retract a structured cross-project note (`@all`, `@oaw`, `@gemini`, role, or project) in the 30-day Project Notes feed. |
+| `post_relay_message` | Remote (/mcp) | Handoffs & Notes | Write | Post, supersede, or retract a structured cross-project note (`@all` (default), `@<group>`, `@gemini`, role, or `<project>`) in the 30-day Project Notes feed. |
 | `praxis_handoff_inbox` | Local (/praxis/) | Handoffs & Notes | Read | Return a `< 4 KB` compact 1-line header inbox summary of local `<repo-slug>-NN` handoffs filtered by workspace and status alongside pending directed Project Notes IDs. |
 | `praxis_claim_handoff` | Local (/praxis/) | Handoffs & Notes | Write | Claim a `STAGED` handoff for the active IDE chat (`IN_WORK`), running seam, stale-worktree, and `[STALE SYMBOL]` pointer checks. |
 | `praxis_update_handoff` | Local (/praxis/) | Handoffs & Notes | Write | Update handoff state; `COMPLETED` records an optional 3-line `gotchas` debrief, verifies workflow docs, and emits a `git_bounds` receipt. |
@@ -58,7 +58,7 @@ AGY-Nexus separates remote observation from local execution across two isolated 
 | `ask_workspace_readonly` (`file_subpath`) | `path/to/file.py`, `outline:<file>`, `symbol:<file>#<sym>`, `workflow:baseline`, `transcript:latest`, `brain:<artifact>`, `image:<target>` | Supports comma-separated batching up to `12` items; enforces home-project lease boundaries (`LEASE_SCOPE_MISMATCH` outside scope). |
 | `manage_background_run` (`action`) | `status`, `tail`, `stop`, `list`, `api_run`, `stats`, `telemetry`, `models`, `sessions`, `export_notebook` | `stats` supports `period` (`last_7d`, `last_30d`, `last_90d`, `mtd`, `qtd`, `ytd`) and `style` (`default`, `quick`, `rich`); `api_run`, `stop`, and `export_notebook` require `read_handoff`. |
 | `send_handoff_and_resume` (`handoff_mode`) | `feature_update`, `new_project`, `bug_or_visual_fix`, `release_closeout` | `execution_mode='auto'` selects Tier 1 fast path or Tier 2 full multi-agent plan + dual-review; supports `execution_target='background_api_run'` and `resume_headless=False` safe IDE staging. |
-| `list_relay_headers` (`scope`) | `all`, `oaw`, `directed`, `gemini`, or `<project>` | `praxis_handoff_inbox` surfaces pending directed Project Notes (`rly-NNNN`) IDs so IDE sessions read only targeted entries. |
+| `list_relay_headers` (`scope`) | `all`, `group`, `<group-tag>` (with or without `@`), `directed`, `gemini`, or `<project>` | `praxis_handoff_inbox` surfaces pending directed Project Notes (`rly-NNNN`) IDs so IDE sessions read only targeted entries. |
 
 ---
 

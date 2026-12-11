@@ -212,7 +212,7 @@ def praxis_read_relay_impl(
         return _compact_json(err or _UNRESOLVED_WORKSPACE_ERR)
     res = _safe_relay_call(
         relay_store.read_relay_messages,
-        caller_project=str(proj["project_id"]), ids=ids, config_dir=config_dir, max_bytes=17_200, allow_gemini_receipt=False, workspace=workspace,
+        caller_project=str(proj["project_id"]), ids=ids, config_dir=config_dir, max_bytes=17_200, allow_gemini_receipt=False, workspace=workspace, restrict_to_caller=True,
     )
     return _finalize_praxis_wire(res)
 

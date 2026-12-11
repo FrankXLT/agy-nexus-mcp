@@ -23,15 +23,22 @@ _parse_iso_ts = parse_iso_epoch
 _ORIG_SESS_BG_DIR = AGY_BG_DIR
 
 NEXUS_TITLE_KEYWORDS: tuple[str, ...] = ("agy-nexus", "ag-bridge", "antigravity-config", "agy_nexus", "nexus mcp", "polyglot-mcp")
-NEXUS_PROJECT_ID = "a97e4c10-2600-4a91-8b2c-1e75c90a0301"
 
 
 def pick_primary_workspace_uri(clean_uris: list[str], title: str = "", project_id: str = "") -> str:
     """Pick deterministic primary workspace path from multi-root session URIs without hijacking unrelated titles like 'Google Nexus'."""
     if not clean_uris:
         return ""
-    nexus_repo = (cfg.AGY_PROJECTS_DIR / "agy-nexus-mcp") if (cfg.AGY_PROJECTS_DIR / "agy-nexus-mcp").is_dir() else (cfg.AGY_GITLAB_DIR / "agy-nexus-mcp")
-    is_nexus_proj = project_id == NEXUS_PROJECT_ID and nexus_repo.is_dir()
+    proj_nexus = cfg.AGY_PROJECTS_DIR / "agy-nexus-mcp"
+    nexus_repo = proj_nexus if proj_nexus.is_dir() else ((getattr(cfg, "AGY_GITLAB_DIR", None) or cfg.AGY_PROJECTS_DIR) / "agy-nexus-mcp")
+    is_nexus_proj = False
+    if nexus_repo.is_dir():
+        is_nexus_proj = any("agy-nexus-mcp" in (cu or "").lower() for cu in clean_uris)
+        if not is_nexus_proj and project_id:
+            pinfo = _load_projects_map().get(project_id) or {}
+            pname_norm = re.sub(r"[-_\s]+", " ", str(pinfo.get("name") or "")).strip().lower()
+            p_uris = [*(pinfo.get("workspace_paths") or []), *(pinfo.get("folder_uris") or [])]
+            is_nexus_proj = pname_norm == "agy nexus mcp" or any("agy-nexus-mcp" in str(u).lower() for u in p_uris)
     if len(clean_uris) > 1 and (is_nexus_proj or any(k in (title or "").lower() for k in NEXUS_TITLE_KEYWORDS)):
         for suffix in ("/agy-nexus-mcp", "/antigravity-config"):
             for cu in clean_uris:

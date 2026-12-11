@@ -6,6 +6,7 @@ import hashlib, hmac, html, inspect, re, time
 from pathlib import Path
 from typing import Any
 
+from agy_nexus import project_groups
 from agy_nexus.dual_leases import (
     ALLOWED_LEASE_SCOPES, DEFAULT_REVISIT_SECONDS, bind_discovery_lease_in_place,
     is_discovery_lease, is_mounted_lease, scope_satisfies,
@@ -101,27 +102,29 @@ def _tokens_match_haystack(tokens: list[str], parts: list[str]) -> bool:
     return all(tok in hay or (len(ta := re.sub(r"[^a-z0-9]+", "", tok)) >= 2 and ta in hay_alnum) for tok in tokens)
 
 
-def match_project_aliases(query: str, pid: str, pname: str, ws_paths: list[str]) -> bool:
+def match_project_aliases(
+    query: str, pid: str, pname: str, ws_paths: list[str], *, project_overrides: dict[str, dict[str, Any]] | None = None,
+) -> bool:
     """Return True if all tokens in `query` match project_id, name, workspace paths/basenames, or aliases."""
     tokens = [t.strip().lower() for t in re.split(r"\s+", str(query or "").strip()) if t.strip()]
     if not tokens: return True
-    from agy_nexus.lane_guard import CANONICAL_OAW_PROJECTS
-
-    canon = CANONICAL_OAW_PROJECTS.get(pid, {})
+    overrides = project_overrides if project_overrides is not None else (project_groups.load_project_groups().get("project_overrides") or {})
+    canon = overrides.get(str(pid or "").strip()) or {}
     parts = [str(pid or ""), str(pname or ""), str(canon.get("name") or ""), str(canon.get("slug") or ""), *(str(a) for a in (canon.get("aliases") or ()))]
     for raw_wp in ws_paths or ():
         if (wp := str(raw_wp or "").strip()): parts.extend((wp, Path(wp.rstrip("/")).name))
     return _tokens_match_haystack(tokens, parts)
 
 
-def _session_matches_query(sess: dict[str, Any], tokens: list[str], projects_map: dict[str, dict[str, Any]]) -> bool:
+def _session_matches_query(
+    sess: dict[str, Any], tokens: list[str], projects_map: dict[str, dict[str, Any]], *, project_overrides: dict[str, dict[str, Any]] | None = None,
+) -> bool:
     """Match a session metadata dict against query tokens without reading workspace files or transcripts."""
     if not tokens: return True
-    from agy_nexus.lane_guard import CANONICAL_OAW_PROJECTS
-
+    overrides = project_overrides if project_overrides is not None else (project_groups.load_project_groups().get("project_overrides") or {})
     s_pid = str(sess.get("project_id") or "").strip()
     pinfo = projects_map.get(s_pid) or {}
-    s_pname, canon = str(sess.get("project_name") or pinfo.get("name") or "").strip(), CANONICAL_OAW_PROJECTS.get(s_pid, {})
+    s_pname, canon = str(sess.get("project_name") or pinfo.get("name") or "").strip(), (overrides.get(s_pid) or {})
     parts = [
         s_pid, s_pname, str(canon.get("name") or ""), str(canon.get("slug") or ""),
         *(str(a) for a in (canon.get("aliases") or ())), str(sess.get("conversation_id") or ""), str(sess.get("title") or ""),
@@ -145,8 +148,9 @@ def build_discovery_search_payload(
     eff_q = "" if raw_q.lower() in DISCOVERY_KEYWORDS else raw_q
     tokens = [t.strip().lower() for t in re.split(r"\s+", eff_q) if t.strip()]
     projects_map = _load_projects_map()
-    matched_projects = [p for pid, p in projects_map.items() if match_project_aliases(eff_q, pid, str(p.get("name") or ""), list(p.get("workspace_paths") or []))]
-    matched_sessions = [s for s in _list_saved_sessions_internal(limit=100, status_filter="ALL") if isinstance(s, dict) and _session_matches_query(s, tokens, projects_map)][:25]
+    project_overrides = project_groups.load_project_groups().get("project_overrides") or {}
+    matched_projects = [p for pid, p in projects_map.items() if match_project_aliases(eff_q, pid, str(p.get("name") or ""), list(p.get("workspace_paths") or []), project_overrides=project_overrides)]
+    matched_sessions = [s for s in _list_saved_sessions_internal(limit=100, status_filter="ALL") if isinstance(s, dict) and _session_matches_query(s, tokens, projects_map, project_overrides=project_overrides)][:25]
     return {
         "ok": True, "locked": False, "discovery_mode": True, "mounted": False, "lease": lease,
         "available_projects": scrub_nxl_tokens(matched_projects), "active_sessions_count": len(matched_sessions), "sessions": scrub_nxl_tokens(matched_sessions),
@@ -169,8 +173,9 @@ def _resolve_project_from_hint(proj_hint: str) -> tuple[str, str]:
     if hint in projects_map: return hint, str(projects_map[hint].get("name") or hint).strip()
     for pid, pinfo in projects_map.items():
         if canonical_project_matches(hint, pid, pname := str(pinfo.get("name") or pid).strip()): return pid, pname
+    project_overrides = project_groups.load_project_groups().get("project_overrides") or {}
     for pid, pinfo in projects_map.items():
-        if match_project_aliases(hint, pid, pname := str(pinfo.get("name") or pid).strip(), list(pinfo.get("workspace_paths") or [])): return pid, pname
+        if match_project_aliases(hint, pid, pname := str(pinfo.get("name") or pid).strip(), list(pinfo.get("workspace_paths") or []), project_overrides=project_overrides): return pid, pname
     return "", ""
 
 

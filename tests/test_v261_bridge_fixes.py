@@ -40,7 +40,6 @@ from agy_nexus.routing import _session_matches_repo_hint
 from agy_nexus.search import _run_repo_search, _search_workspaces_and_history
 from agy_nexus.server import build_nexus_http_app
 from agy_nexus.sessions import (
-    NEXUS_PROJECT_ID,
     pick_primary_workspace_uri,
     resolve_canonical_project_for_workspace,
 )
@@ -349,17 +348,41 @@ def _isolated_handoff_env(
                     store.pop(cid, None)
 
 
-def test_5a_5b_handoff_modes_unwrap_and_nexus_routing() -> None:
+def test_5a_5b_handoff_modes_unwrap_and_nexus_routing(monkeypatch: Any = None) -> None:
     # 5b: 'Google Nexus' must NEVER hijack multi-URI workspace to antigravity-config
     uris = ["/home/dev/gitlab/google-nexus-retro", "/home/dev/gitlab/antigravity-config"]
     assert pick_primary_workspace_uri(uris, "Google Nexus 5X Bootloader Study") == "/home/dev/gitlab/google-nexus-retro"
     assert pick_primary_workspace_uri(uris, "AGY Nexus MCP v2.7.0 Refactor") == "/home/dev/gitlab/antigravity-config"
 
-    if (cfg.AGY_GITLAB_DIR / "agy-nexus-mcp").is_dir():
-        assert (
-            pick_primary_workspace_uri(["/home/dev/gitlab/antigravity-config"], "Bridge Maintenance", NEXUS_PROJECT_ID)
-            == str(cfg.AGY_GITLAB_DIR / "agy-nexus-mcp")
-        )
+    nexus_dir = cfg.AGY_GITLAB_DIR / "agy-nexus-mcp"
+    if nexus_dir.is_dir():
+        synth_pid = "10000000-0000-4000-8000-000000000099"
+        with tempfile.TemporaryDirectory() as tmp_cfg_str:
+            cfg_dir = Path(tmp_cfg_str)
+            (cfg_dir / "projects").mkdir(parents=True, exist_ok=True)
+            (cfg_dir / "projects" / f"{synth_pid}.json").write_text(
+                json.dumps({
+                    "id": synth_pid,
+                    "name": "AGY Nexus MCP",
+                    "projectResources": {"resources": [{"gitFolder": {"folderUri": f"file://{nexus_dir}"}}]},
+                }),
+                encoding="utf-8",
+            )
+            orig_cfg_dir = cfg.AGY_CONFIG_DIR
+            if monkeypatch is not None:
+                monkeypatch.setattr(cfg, "AGY_CONFIG_DIR", cfg_dir)
+            else:
+                cfg.AGY_CONFIG_DIR = cfg_dir
+            try:
+                assert (
+                    pick_primary_workspace_uri(["/home/dev/gitlab/antigravity-config"], "Bridge Maintenance", synth_pid)
+                    == str(nexus_dir)
+                )
+            finally:
+                if monkeypatch is not None:
+                    monkeypatch.setattr(cfg, "AGY_CONFIG_DIR", orig_cfg_dir)
+                else:
+                    cfg.AGY_CONFIG_DIR = orig_cfg_dir
 
     fake_cid = "deadbeef-0000-1111-2222-333333333333"
     cfg.SESSION_STATE["session_title_map"][fake_cid] = "Google Nexus Phone Camera Comparison"

@@ -28,11 +28,14 @@ from agy_nexus import (  # noqa: E402
     tools_ops, tools_relay, tools_session, tools_workspace, virtual_uris,
     web_auth_routes, web_push, web_routes, webhook_notifier, workflows,
 )
-from agy_nexus.lane_guard import CANONICAL_OAW_PROJECTS  # noqa: E402
 
 _SECRET = "a1b2c3d4e5f60718293a4b5c6d7e8f90"
-_PID_A = "a97e4c10-2600-4a91-8b2c-1e75c90a0301"
-_PID_B = "195ef94f-fcdf-4238-b177-bda3dc3c36d7"
+_PID_A = "10000000-0000-4000-8000-000000000001"
+_PID_B = "10000000-0000-4000-8000-000000000002"
+_SYNTHETIC_PROJECTS: dict[str, dict[str, str]] = {
+    _PID_A: {"name": "Alpha Core", "slug": "alpha-core"},
+    _PID_B: {"name": "Beta Platform", "slug": "beta-platform"},
+}
 _CONV_A = "11111111-1111-4111-8111-111111111111"
 _CONV_B = "22222222-2222-4222-8222-222222222222"
 _CONV_SPAWN = "33333333-3333-4333-8333-333333333333"
@@ -73,11 +76,11 @@ def sandbox(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> dict[str, Any]:
     for d in (brain_dir, bg_dir, proj_dir, ws_dir / "workbooks", cfg_ws_dir, cfg_dir / "projects", data_dir / "worktrees"):
         d.mkdir(parents=True, exist_ok=True)
 
-    ws_a, ws_b = proj_dir / CANONICAL_OAW_PROJECTS[_PID_A]["slug"], proj_dir / CANONICAL_OAW_PROJECTS[_PID_B]["slug"]
+    ws_a, ws_b = proj_dir / _SYNTHETIC_PROJECTS[_PID_A]["slug"], proj_dir / _SYNTHETIC_PROJECTS[_PID_B]["slug"]
     for pid, ws_p in ((_PID_A, ws_a), (_PID_B, ws_b)):
-        _init_git_repo(ws_p, CANONICAL_OAW_PROJECTS[pid]["slug"])
+        _init_git_repo(ws_p, _SYNTHETIC_PROJECTS[pid]["slug"])
         (cfg_dir / "projects" / f"{pid}.json").write_text(
-            json.dumps({"id": pid, "name": CANONICAL_OAW_PROJECTS[pid]["name"], "projectResources": {"resources": [{"gitFolder": {"folderUri": f"file://{ws_p}"}}]}}),
+            json.dumps({"id": pid, "name": _SYNTHETIC_PROJECTS[pid]["name"], "projectResources": {"resources": [{"gitFolder": {"folderUri": f"file://{ws_p}"}}]}}),
             encoding="utf-8",
         )
 
@@ -157,10 +160,10 @@ def test_handoff_cross_project_session_and_shared_selection_isolation(
 ) -> None:
     """Verify cross-project session/ticket handoff denials leave brain/retirement/bridge/SESSION_STATE untouched."""
     tok_a = session_leases.issue_session_lease(
-        sandbox["bg"], project_id=_PID_A, project_name="AGY Nexus MCP", session_id=_CONV_A, scope="read_handoff",
+        sandbox["bg"], project_id=_PID_A, project_name="Alpha Core", session_id=_CONV_A, scope="read_handoff",
     )["token"]
     tok_b = session_leases.issue_session_lease(
-        sandbox["bg"], project_id=_PID_B, project_name="OAW Platform", session_id=_CONV_B, scope="read_handoff",
+        sandbox["bg"], project_id=_PID_B, project_name="Beta Platform", session_id=_CONV_B, scope="read_handoff",
     )["token"]
 
     brain_b = sandbox["brain"] / _CONV_B
@@ -169,7 +172,7 @@ def test_handoff_cross_project_session_and_shared_selection_isolation(
 
     def _fake_bridge(payload: dict[str, Any]) -> dict[str, Any]:
         bridge_calls.append(dict(payload))
-        return {"ok": True, "conversation_id": _CONV_SPAWN, "project_id": _PID_A, "project_name": "AGY Nexus MCP", "workspace_path": str(sandbox["ws_a"])}
+        return {"ok": True, "conversation_id": _CONV_SPAWN, "project_id": _PID_A, "project_name": "Alpha Core", "workspace_path": str(sandbox["ws_a"])}
 
     monkeypatch.setattr(handoff, "_post_bridge", _fake_bridge)
 
@@ -180,8 +183,8 @@ def test_handoff_cross_project_session_and_shared_selection_isolation(
     ):
         denied = json.loads(handoff.send_handoff_and_resume(
             research_markdown="# Cross Session\nVerify isolation.",
-            session_identifier=_CONV_B, project_name="AGY Nexus MCP", workspace_path=str(sandbox["ws_a"]),
-            caller_project="AGY Nexus MCP", lease_token=tok_a, **extra_kw,
+            session_identifier=_CONV_B, project_name="Alpha Core", workspace_path=str(sandbox["ws_a"]),
+            caller_project="Alpha Core", lease_token=tok_a, **extra_kw,
         ))
         assert denied["ok"] is False and denied["status"] == "LEASE_SCOPE_MISMATCH"
     assert _snapshot_tree(brain_b) == snap_before
@@ -191,14 +194,14 @@ def test_handoff_cross_project_session_and_shared_selection_isolation(
     # 2. Foreign staged ticket under RESUME_STAGED rejected with LEASE_SCOPE_MISMATCH
     staged_b = json.loads(handoff.send_handoff_and_resume(
         research_markdown="# Beta Task\nStage foreign ticket.",
-        caller_project="OAW Platform", project_name="OAW Platform", workspace_path=str(sandbox["ws_b"]),
+        caller_project="Beta Platform", project_name="Beta Platform", workspace_path=str(sandbox["ws_b"]),
         lease_token=tok_b,
     ))
     assert staged_b["ok"] is True and staged_b["status"] == "STAGED_ONLY"
     hid_b = staged_b["handoff_id"]
     foreign_res = json.loads(handoff.send_handoff_and_resume(
         research_markdown=f"RESUME_STAGED:{hid_b}", handoff_id=hid_b,
-        caller_project="AGY Nexus MCP", lease_token=tok_a,
+        caller_project="Alpha Core", lease_token=tok_a,
     ))
     assert foreign_res["ok"] is False and foreign_res["status"] == "LEASE_SCOPE_MISMATCH"
     assert _snapshot_tree(brain_b) == snap_before and bridge_calls == []
@@ -210,12 +213,12 @@ def test_handoff_cross_project_session_and_shared_selection_isolation(
 
     ok_a = json.loads(handoff.send_handoff_and_resume(
         research_markdown="# Alpha Work\nRun scoped handoff.",
-        session_identifier=_CONV_A, caller_project="AGY Nexus MCP", project_name="AGY Nexus MCP",
+        session_identifier=_CONV_A, caller_project="Alpha Core", project_name="Alpha Core",
         workspace_path=str(sandbox["ws_a"]), lease_token=tok_a,
     ))
     ok_b = json.loads(handoff.send_handoff_and_resume(
         research_markdown="# Beta Work\nRun scoped handoff.",
-        session_identifier=_CONV_B, caller_project="OAW Platform", project_name="OAW Platform",
+        session_identifier=_CONV_B, caller_project="Beta Platform", project_name="Beta Platform",
         workspace_path=str(sandbox["ws_b"]), lease_token=tok_b,
     ))
     assert ok_a["ok"] is True and ok_b["ok"] is True
@@ -233,7 +236,7 @@ def test_canonical_project_matches_rejects_traversal_and_polyglot_fail_closed(
     assert lease_policy.canonical_project_matches(trav, _PID_A, ws_a.name) is False
 
     tok_a = session_leases.issue_session_lease(
-        sandbox["bg"], project_id=_PID_A, project_name="AGY Nexus MCP", session_id=_CONV_A, scope="read_only",
+        sandbox["bg"], project_id=_PID_A, project_name="Alpha Core", session_id=_CONV_A, scope="read_only",
     )["token"]
     relay_err = json.loads(tools_relay.list_relay_headers(caller_project=trav, lease_token=tok_a))
     assert relay_err["ok"] is False and relay_err["status"] == "LEASE_SCOPE_MISMATCH"
@@ -261,10 +264,10 @@ def test_ops_stats_export_scope_and_readonly_mutation_guards(sandbox: dict[str, 
     """Verify stats workspace scoping, read_only stop/export denials, and export_notebook scoping + nxl_ scrubbing."""
     ws_a, ws_b = sandbox["ws_a"], sandbox["ws_b"]
     tok_ro = session_leases.issue_session_lease(
-        sandbox["bg"], project_id=_PID_A, project_name="AGY Nexus MCP", session_id=_CONV_A, scope="read_only",
+        sandbox["bg"], project_id=_PID_A, project_name="Alpha Core", session_id=_CONV_A, scope="read_only",
     )["token"]
     tok_rw = session_leases.issue_session_lease(
-        sandbox["bg"], project_id=_PID_A, project_name="AGY Nexus MCP", session_id=_CONV_A, scope="read_handoff",
+        sandbox["bg"], project_id=_PID_A, project_name="Alpha Core", session_id=_CONV_A, scope="read_handoff",
     )["token"]
 
     stats_raw = tools_ops.manage_background_run(action="stats", lease_token=tok_ro)
@@ -321,7 +324,7 @@ async def test_lease_request_and_relay_bus_nxl_scrubbing(
     try:
         req_res = await asyncio.to_thread(
             lease_requests.create_and_wait_lease_request,
-            caller_project=f"AGY Nexus MCP {leak}",
+            caller_project=f"Alpha Core {leak}",
             session_identifier=_CONV_A,
             reason=f"Audit {leak}",
             chat_label=f"Label {leak}",

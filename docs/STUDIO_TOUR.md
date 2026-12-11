@@ -152,7 +152,7 @@ Use Row 2 (desktop/tablet) or the `56px` mobile bottom dock to switch across **`
   - When scoped to a project, inspect active and recent runs inside the Project **`Session Run Inspector`**, complete with its header-scoped **`Session ID`** + **`Copy ID`**, step counts, and status badges.
 - **`Relays` (Project Status, `@gemini Requests` & Cross-Project Notes):**
   - Expand **`Project Status`** to scan each repository's live `Working:` and `Up Next:` lines.
-  - Filter notes by **`All`**, **`@oaw`**, **`Directed`**, **`@gemini`** (or the header **`@gemini Requests`** pill), **`Unread Only`**, **`Show History`**, and per-project chips.
+  - Filter notes by **`All`**, custom **`@<group>`** group pills (when configured), **`Directed`**, **`@gemini`** (or the header **`@gemini Requests`** pill), **`Unread Only`**, **`Show History`**, and per-project selector.
 
 > **Practical action when it shifts:** If an active session shows an aging handoff or approaches `220`–`300` steps, land a clean commit (`allow_chained_publish=False` keeps local staging safe), verify captures or drop `#1`–`#3` pins in **`Docs & Captures`**, and roll over to a fresh Step-0 chat for the next wave.
 

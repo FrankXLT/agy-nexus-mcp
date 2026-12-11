@@ -306,13 +306,13 @@ def _setup_lease_sandbox(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> dic
     bg_dir, brain_dir, cfg_dir, data_dir = tmp_path / "bg", tmp_path / "brain", tmp_path / "cfg", tmp_path / "data"
     for d in (bg_dir, brain_dir, cfg_dir / "projects", data_dir):
         d.mkdir(parents=True, exist_ok=True)
-    pid_a, pid_b = "195ef94f-fcdf-4238-b177-bda3dc3c36d7", "a97e4c10-2600-4a91-8b2c-1e75c90a0301"
+    pid_a, pid_b = "10000000-0000-4000-8000-000000000001", "10000000-0000-4000-8000-000000000002"
     (cfg_dir / "projects" / f"{pid_a}.json").write_text(json.dumps({
-        "id": pid_a, "name": "OAW Platform",
+        "id": pid_a, "name": "Alpha Core",
         "projectResources": {"resources": [{"gitFolder": {"folderUri": f"file://{repo_a}"}}]},
     }), encoding="utf-8")
     (cfg_dir / "projects" / f"{pid_b}.json").write_text(json.dumps({
-        "id": pid_b, "name": "AGY Nexus MCP",
+        "id": pid_b, "name": "Beta Platform",
         "projectResources": {"resources": [{"gitFolder": {"folderUri": f"file://{repo_b}"}}]},
     }), encoding="utf-8")
 
@@ -327,8 +327,8 @@ def _setup_lease_sandbox(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> dic
     monkeypatch.setattr(cfg, "AGY_GITLAB_DIR", ws_root)
     monkeypatch.setitem(cfg.SESSION_STATE, "session_workspace_map", {"conv-a": str(repo_a), "conv-b": str(repo_b)})
     monkeypatch.setitem(cfg.SESSION_STATE, "session_project_map", {"conv-a": pid_a, "conv-b": pid_b})
-    tok_ro = session_leases.issue_session_lease(bg_dir, project_id=pid_a, project_name="OAW Platform", session_id="conv-a", scope="read_only")["token"]
-    tok_rw = session_leases.issue_session_lease(bg_dir, project_id=pid_a, project_name="OAW Platform", session_id="conv-a", scope="read_handoff")["token"]
+    tok_ro = session_leases.issue_session_lease(bg_dir, project_id=pid_a, project_name="Alpha Core", session_id="conv-a", scope="read_only")["token"]
+    tok_rw = session_leases.issue_session_lease(bg_dir, project_id=pid_a, project_name="Alpha Core", session_id="conv-a", scope="read_handoff")["token"]
     return {"ws_root": ws_root, "repo_a": repo_a, "repo_b": repo_b, "bg": bg_dir, "brain": brain_dir, "cfg": cfg_dir, "pid_a": pid_a, "pid_b": pid_b, "tok_ro": tok_ro, "tok_rw": tok_rw}
 
 
@@ -459,7 +459,7 @@ def test_send_handoff_and_resume_background_api_run_target(tmp_path: Path, monke
     # 2. Cross-lane blocked even when execution_target="background_api_run"
     monkeypatch.setattr(launcher_capability, "launcher_api_capable", lambda: True)
     cross = json.loads(handoff_mod.send_handoff_and_resume(
-        research_markdown="Fix app.py", project_name="agy-nexus-mcp", caller_project="oaw-platform",
+        research_markdown="Fix app.py", project_name="beta-platform", caller_project="alpha-core",
         resume_headless=True, execution_target="background_api_run", lease_token=sb["tok_rw"],
     ))
     assert cross["ok"] is False and cross["status"] == "CROSS_LANE_EXECUTION_BLOCKED" and ide_wake_calls == []
@@ -467,7 +467,7 @@ def test_send_handoff_and_resume_background_api_run_target(tmp_path: Path, monke
     # 3. Missing capability fails cleanly without silent IDE burn
     monkeypatch.setattr(launcher_capability, "launcher_api_capable", lambda: False)
     fail_res = json.loads(handoff_mod.send_handoff_and_resume(
-        research_markdown="Fix app.py", workspace_path=str(sb["repo_a"]), caller_project="oaw-platform",
+        research_markdown="Fix app.py", workspace_path=str(sb["repo_a"]), caller_project="alpha-core",
         resume_headless=True, execution_target="background_api_run", lease_token=sb["tok_rw"],
     ))
     assert fail_res["ok"] is False and fail_res["status"] == "LAUNCHER_CAPABILITY_MISSING" and ide_wake_calls == []
@@ -480,7 +480,7 @@ def test_send_handoff_and_resume_background_api_run_target(tmp_path: Path, monke
         lambda p, **_kw: (dispatched.append(p), {"ok": True, "status": "QUEUED", "async": True, "job_id": "api-q1"})[1],
     )
     q_res = json.loads(handoff_mod.send_handoff_and_resume(
-        research_markdown="Fix app.py", workspace_path=str(sb["repo_a"]), caller_project="oaw-platform",
+        research_markdown="Fix app.py", workspace_path=str(sb["repo_a"]), caller_project="alpha-core",
         allow_chained_publish=True, resume_headless=True, execution_target="background_api_run", lease_token=sb["tok_rw"],
     ))
     assert q_res["ok"] is True and q_res["status"] == "QUEUED_API_BUDGET"
@@ -492,7 +492,7 @@ def test_send_handoff_and_resume_background_api_run_target(tmp_path: Path, monke
     )
     c_res = json.loads(handoff_mod.send_handoff_and_resume(
         research_markdown="Verify release", handoff_mode="release_closeout", workspace_path=str(sb["repo_a"]),
-        caller_project="oaw-platform", resume_headless=True, execution_target="background_api_run", lease_token=sb["tok_rw"],
+        caller_project="alpha-core", resume_headless=True, execution_target="background_api_run", lease_token=sb["tok_rw"],
     ))
     assert c_res["ok"] is True and c_res["status"] == "RESUMED_API_BUDGET"
     assert dispatched[0]["task_kind"] == "surgical" and dispatched[0]["target_files"] == ["app.py"]
@@ -501,7 +501,7 @@ def test_send_handoff_and_resume_background_api_run_target(tmp_path: Path, monke
     # 5. Non-release handoff without resolvable target files falls back safely to verify with [] targets
     v_res = json.loads(handoff_mod.send_handoff_and_resume(
         research_markdown="Audit repo health status", workspace_path=str(sb["repo_a"]),
-        caller_project="oaw-platform", resume_headless=True, execution_target="background_api_run", lease_token=sb["tok_rw"],
+        caller_project="alpha-core", resume_headless=True, execution_target="background_api_run", lease_token=sb["tok_rw"],
     ))
     assert v_res["ok"] is True and dispatched[-1]["task_kind"] == "verify" and dispatched[-1]["target_files"] == []
 

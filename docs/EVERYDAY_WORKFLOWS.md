@@ -105,7 +105,7 @@ AGY-Nexus v5.3.0 delivers an **Analytics-First Symmetric 5-Tab Cockpit**: switch
    Open **`Handoffs`** or **`Relays`** in Overwatch Studio (at **`Home`** for cross-repository activity, or scoped to one repository via the searchable **`Projects`** modal and optional header **`Session ID`** filter) to review active work:
    - Expand **`Project Status`** to scan live `Working:` and `Up Next:` lines per repository.
    - Inspect the collapsible **`Handoff Queue`** strip in **`Handoffs`** (`STAGED`, `IN_WORK`, `COMPLETED`, or toggle **`Show History`** for `SUPERSEDED` tickets).
-   - Filter **`Relays`** using **`All`**, **`@oaw`**, **`Directed`**, **`@gemini`**, **`Unread Only`**, and per-project filter chips.
+   - Filter **`Relays`** using **`All`**, configured **`@<group>`** filter pills (shown when groups exist), **`Directed`**, **`@gemini`**, **`Unread Only`**, and per-project filter dropdown.
    - Any referenced symbol whose code changed since posting displays an amber **`[STALE SYMBOL]`** badge so you do not act on outdated context.
    - Click **`Copy Technical Note`** on any card to copy a clean markdown summary with metadata and references straight to your clipboard.
 3. **Answer upward `@gemini Requests`**

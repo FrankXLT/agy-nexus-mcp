@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""agy_nexus.lane_guard — Home Lane Kickoff Guard, Canonical OAW Registry & Archived Project Filtering."""
+"""agy_nexus.lane_guard — Home Lane Kickoff Guard, Local Project Groups & Archived Project Filtering."""
 from __future__ import annotations
 
 import json
@@ -10,6 +10,7 @@ from typing import Any
 
 import agy_nexus.config as cfg
 from agy_nexus.handoff_queue_store import slugify_token
+import agy_nexus.project_groups as project_groups
 
 _ARCHIVE_DIR_NAMES = frozenset({"archive", "archived", ".archive"})
 _ARCHIVE_MARKERS = (".archived", "ARCHIVED")
@@ -18,53 +19,6 @@ _PILLAR_ATTR_MAP = {
     "workbooks": "AGY_WORKBOOKS_DIR",
     "configuration": "AGY_CONFIGURATION_DIR",
 }
-
-CANONICAL_OAW_PROJECTS: dict[str, dict[str, Any]] = {
-    "195ef94f-fcdf-4238-b177-bda3dc3c36d7": {
-        "project_id": "195ef94f-fcdf-4238-b177-bda3dc3c36d7",
-        "name": "OAW Platform",
-        "slug": "oaworkbench-platform",
-        "aliases": ("oaw-platform", "platform"),
-    },
-    "76b65c6f-aa91-4b68-bd94-8d2875323e33": {
-        "project_id": "76b65c6f-aa91-4b68-bd94-8d2875323e33",
-        "name": "OAW Learn",
-        "slug": "oaworkbench-workspace",
-        "aliases": ("open-agentic-workbench", "oaw-learn", "oaworkbench-workspace"),
-    },
-    "425b3677-b4f4-4249-ba16-5186ed697ad0": {
-        "project_id": "425b3677-b4f4-4249-ba16-5186ed697ad0",
-        "name": "OAW Research Workspace",
-        "slug": "oaworkbench-research-workspace",
-        "aliases": ("oaw-research", "oaworkbench-biblical-research"),
-    },
-    "fda07c8e-7f6a-44b9-ad8e-855dc322da2b": {
-        "project_id": "fda07c8e-7f6a-44b9-ad8e-855dc322da2b",
-        "name": "OAW Projects Hub",
-        "slug": "FrankXLT.github.io",
-        "aliases": ("oaw-projects-hub", "projects-hub"),
-    },
-    "a97e4c10-2600-4a91-8b2c-1e75c90a0301": {
-        "project_id": "a97e4c10-2600-4a91-8b2c-1e75c90a0301",
-        "name": "AGY Nexus MCP",
-        "slug": "agy-nexus-mcp",
-        "aliases": ("ag-bridge-mcp", "agy-nexus"),
-    },
-    "a97e4c10-2600-4a91-8b2c-1e75c90a0303": {
-        "project_id": "a97e4c10-2600-4a91-8b2c-1e75c90a0303",
-        "name": "Quiet UI Skills",
-        "slug": "quiet-ui-skills",
-        "aliases": ("quiet-ui",),
-    },
-    "beef54c5-681b-41fe-b6ae-488d01c1816d": {
-        "project_id": "beef54c5-681b-41fe-b6ae-488d01c1816d",
-        "name": "Advanced Network Utilities",
-        "slug": "mcp-adv-netutils",
-        "aliases": ("netutils", "adv-netutils"),
-    },
-}
-
-CANONICAL_OAW_PROJECT_IDS: tuple[str, ...] = tuple(CANONICAL_OAW_PROJECTS.keys())
 
 
 def _normalize_posix_path(path_str: str) -> str:
@@ -130,15 +84,22 @@ def _extract_raw_paths(data: dict[str, Any]) -> list[str]:
     return paths
 
 
-def _build_project_entry(pid: str, name: str, active_paths: list[str], *, require_existing_dir: bool) -> dict[str, Any]:
+def _build_project_entry(
+    pid: str,
+    name: str,
+    active_paths: list[str],
+    *,
+    require_existing_dir: bool,
+    override: dict[str, Any] | None = None,
+    groups: list[str] | None = None,
+) -> dict[str, Any]:
     """Construct standardized active project identity dictionary."""
-    oaw_meta = CANONICAL_OAW_PROJECTS.get(pid)
-    is_oaw = oaw_meta is not None
-    if is_oaw:
-        slug = str(oaw_meta["slug"])
-        aliases = list(oaw_meta["aliases"])
+    ov = override or {}
+    eff_name = str(ov.get("name") or "").strip() or name
+    ov_slug = str(ov.get("slug") or "").strip()
+    if ov_slug:
+        slug = ov_slug
     else:
-        aliases = []
         primary = ""
         if active_paths:
             if require_existing_dir:
@@ -146,15 +107,16 @@ def _build_project_entry(pid: str, name: str, active_paths: list[str], *, requir
             else:
                 primary = active_paths[0]
         base = Path(primary).name if primary else ""
-        slug = base or slugify_token(name, fallback=slugify_token(pid, "project"))
+        slug = base or slugify_token(eff_name, fallback=slugify_token(pid, "project"))
+    aliases = [str(a).strip().lstrip("@") for a in (ov.get("aliases") or []) if str(a).strip()]
     return {
         "project_id": pid,
-        "project_name": name,
+        "project_name": eff_name,
         "slug": slug,
         "tag": f"@{slug}",
         "workspace_paths": active_paths,
-        "is_oaw": is_oaw,
-        "aliases": aliases,
+        "groups": list(groups or []),
+        "aliases": list(dict.fromkeys(aliases)),
     }
 
 
@@ -163,6 +125,9 @@ def list_active_projects(config_dir: Path | None = None, *, require_existing_dir
     proj_dir = (config_dir or cfg.AGY_CONFIG_DIR) / "projects"
     if not proj_dir.is_dir():
         return []
+    groups_doc = project_groups.load_project_groups(config_dir=config_dir)
+    groups_map = groups_doc.get("groups") or {}
+    overrides_map = groups_doc.get("project_overrides") or {}
     entries: list[dict[str, Any]] = []
     for pfile in sorted(proj_dir.glob("*.json")):
         try:
@@ -172,25 +137,41 @@ def list_active_projects(config_dir: Path | None = None, *, require_existing_dir
         if not isinstance(data, dict):
             continue
         pid = str(data.get("id") or pfile.stem)
-        oaw_meta = CANONICAL_OAW_PROJECTS.get(pid)
-        name = str(data.get("name") or (oaw_meta["name"] if oaw_meta else pid))
+        ov = overrides_map.get(pid) or {}
+        name = str(data.get("name") or ov.get("name") or pid)
         raw_paths = _extract_raw_paths(data)
         if is_archived_project_record(data, raw_paths):
             continue
         active_paths = [p for p in raw_paths if not is_archived_workspace_path(p)]
         if require_existing_dir and not any(Path(p).is_dir() for p in active_paths):
             continue
-        entries.append(_build_project_entry(pid, name, active_paths, require_existing_dir=require_existing_dir))
+        proj_groups = [tag for tag, grp in groups_map.items() if pid in (grp.get("project_ids") or [])]
+        entries.append(
+            _build_project_entry(
+                pid,
+                name,
+                active_paths,
+                require_existing_dir=require_existing_dir,
+                override=ov,
+                groups=proj_groups,
+            )
+        )
     return entries
 
 
-def resolve_oaw_projects(config_dir: Path | None = None) -> list[dict[str, Any]]:
-    """Return active canonical OAW projects present on disk, preserving canonical order."""
-    active_by_id = {
-        item["project_id"]: item
-        for item in list_active_projects(config_dir=config_dir, require_existing_dir=True)
-    }
-    return [active_by_id[pid] for pid in CANONICAL_OAW_PROJECT_IDS if pid in active_by_id]
+def resolve_group_projects(
+    group_tag: str,
+    config_dir: Path | None = None,
+    *,
+    require_existing_dir: bool = True,
+) -> list[dict[str, Any]]:
+    """Return active projects belonging to a configured local project group, preserving group order."""
+    return project_groups.resolve_group_projects(
+        group_tag,
+        config_dir=config_dir,
+        active_projects=list_active_projects(config_dir=config_dir, require_existing_dir=require_existing_dir),
+        require_existing_dir=require_existing_dir,
+    )
 
 
 def _resolve_path_safe(path_str: str) -> str:
@@ -255,8 +236,12 @@ def _match_in_projects(
         if p["project_name"].lower() == ident_lower:
             return p
     for p in projects:
-        if any(a.lower() == ident_lower for a in p.get("aliases", [])):
+        if any(str(a).strip().lstrip("@").lower() == ident_lower for a in p.get("aliases", [])):
             return p
+    if "/" not in no_at and "\\" not in no_at and (ident_slug := slugify_token(no_at, fallback="")):
+        for p in projects:
+            if slugify_token(str(p.get("project_name") or ""), fallback="") == ident_slug:
+                return p
 
     if candidate_path:
         cand_norm = _normalize_posix_path(candidate_path)
@@ -311,7 +296,7 @@ def _match_pillar_directory(ident_raw: str, candidate_path: str) -> dict[str, An
                     "slug": slug,
                     "tag": f"@{slug}",
                     "workspace_paths": [d_str],
-                    "is_oaw": False,
+                    "groups": [],
                     "aliases": [],
                 }
     return None
@@ -323,7 +308,7 @@ def resolve_project_identity(
     config_dir: Path | None = None,
     require_existing_dir: bool = False,
 ) -> dict[str, Any] | None:
-    """Resolve an ID, @slug/slug, name, OAW alias, or path to an active non-archived project identity."""
+    """Resolve an ID, @slug/slug, name, alias, or path to an active non-archived project identity."""
     ident_raw = (identifier or "").strip()
     if not ident_raw:
         return None

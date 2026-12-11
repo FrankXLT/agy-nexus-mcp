@@ -148,8 +148,8 @@ def test_v421_verified_urls_github_and_showcase_expansion(tmp_path: Path, monkey
     assert gh_url == "https://github.com/Org/MyRepo"
 
     texts = [
-        "Published https://FrankXLT.github.io/my-app/ with [Demo](./demo/), ./demo/#workspace, docs/, [Overview](./), and docs/WORKFLOWS.md.",
-        "Duplicate https://frankxlt.github.io/my-app/demo/ plus PR #14, Pull Request #22, CI run #998877, run #12345, and screenshot #01.",
+        "Published https://Example.github.io/my-app/ with [Demo](./demo/), ./demo/#workspace, docs/, [Overview](./), and docs/WORKFLOWS.md.",
+        "Duplicate https://example.github.io/my-app/demo/ plus PR #14, Pull Request #22, CI run #998877, run #12345, and screenshot #01.",
         (
             f"Ignore http://plain.example.com/a https://nas.lan/x https://192.168.1.5/d https://localhost:8080/a "
             f"https://ag-test99.example.net/web/media/1/a/b/c.png https://ag-test99.example.net/web/gallery/1/a/cid "
@@ -160,19 +160,19 @@ def test_v421_verified_urls_github_and_showcase_expansion(tmp_path: Path, monkey
     urls = extract_verified_urls_from_texts(texts, repo_github_url=gh_url, max_urls=16)
     lower_urls = [u.lower() for u in urls]
     for expected in (
-        "https://FrankXLT.github.io/my-app/",
-        "https://FrankXLT.github.io/my-app/demo/#workspace",
-        "https://FrankXLT.github.io/my-app/docs/",
+        "https://Example.github.io/my-app/",
+        "https://Example.github.io/my-app/demo/#workspace",
+        "https://Example.github.io/my-app/docs/",
         "https://github.com/Org/MyRepo/pull/14",
         "https://github.com/Org/MyRepo/pull/22",
         "https://github.com/Org/MyRepo/actions/runs/998877",
         "https://github.com/Org/MyRepo/actions/runs/12345",
     ):
         assert expected in urls
-    assert "https://frankxlt.github.io/my-app/demo/" in lower_urls
+    assert "https://example.github.io/my-app/demo/" in lower_urls
     assert not any("WORKFLOWS.md" in u or u.endswith("/pull/01") or "192.168.1.5" in u or ".lan" in u for u in urls)
     assert not any(bad in u for u in urls for bad in ("http://", "localhost", "/web/media/", "/web/gallery/", "/mcp", secret, "developers.google.com/crawling/"))
-    assert len([u for u in urls if u.lower() == "https://frankxlt.github.io/my-app/demo/"]) == 1
+    assert len([u for u in urls if u.lower() == "https://example.github.io/my-app/demo/"]) == 1
     assert len(extract_verified_urls_from_texts(texts, repo_github_url=gh_url, max_urls=3)) == 3
 
 
@@ -209,9 +209,9 @@ def test_v421_verified_urls_ssrf_secrets_and_redos(tmp_path: Path, monkeypatch: 
     redos_urls = extract_verified_urls_from_texts(["CI run" + (" " * 20000) + "abc"], repo_github_url="https://github.com/Org/MyRepo")
     assert (time.monotonic() - t0) < 0.25 and redos_urls == []
 
-    html_urls = extract_verified_urls_from_texts(["Guide https://FrankXLT.github.io/my-app/guide.html and [Demo](./demo/)."])
-    assert "https://FrankXLT.github.io/my-app/guide.html" in html_urls
-    assert "https://FrankXLT.github.io/my-app/demo/" in html_urls
+    html_urls = extract_verified_urls_from_texts(["Guide https://example.github.io/my-app/guide.html and [Demo](./demo/)."])
+    assert "https://example.github.io/my-app/guide.html" in html_urls
+    assert "https://example.github.io/my-app/demo/" in html_urls
 
     ext_urls = extract_verified_urls_from_texts(["Site https://docs.example.org/app/ with bare docs/ and [Demo](./demo/)."])
     assert "https://docs.example.org/app/" in ext_urls and "https://docs.example.org/app/demo/" in ext_urls
@@ -227,7 +227,7 @@ def test_v421_gallery_http_security_deadbolt_and_empty_states(tmp_path: Path, mo
     missing_cid = "33334444-5555-4666-8777-888899990000"
 
     _make_png(brain_root / cid / "scratch" / "01_desktop.png", size=(1440, 900))
-    (brain_root / cid / "walkthrough.md").write_text("Live https://FrankXLT.github.io/my-app/ and PR #7.", encoding="utf-8")
+    (brain_root / cid / "walkthrough.md").write_text("Live https://example.github.io/my-app/ and PR #7.", encoding="utf-8")
     (brain_root / empty_cid).mkdir(parents=True)
     (brain_root / sym_cid).symlink_to(repo_dir)
 
@@ -311,7 +311,7 @@ def test_v421_compaction_preservation_mcp_tools_and_hygiene(tmp_path: Path, monk
     """Verify middle-compaction verified_urls preservation, MCP wire budgets, Rule 7, closeout, docs, and line caps."""
     brain_root, bg_dir, db_file, repo_dir, _phrase, secret = _setup_sandbox(tmp_path, monkeypatch)
     subprocess.run(["git", "init"], cwd=str(repo_dir), check=True, capture_output=True)
-    subprocess.run(["git", "remote", "add", "origin", "git@github.com:FrankXLT/demo-gallery-repo.git"], cwd=str(repo_dir), check=True, capture_output=True)
+    subprocess.run(["git", "remote", "add", "origin", "git@github.com:example/demo-gallery-repo.git"], cwd=str(repo_dir), check=True, capture_output=True)
 
     cid = "55556666-7777-4888-9999-000011112222"
     sdir = brain_root / cid
@@ -322,7 +322,7 @@ def test_v421_compaction_preservation_mcp_tools_and_hygiene(tmp_path: Path, monk
 
     pad_head = "Alpha filler line for middle compaction check. " * 70
     pad_tail = "Omega filler line for middle compaction check. " * 70
-    (sdir / "task.md").write_text(f"# Task\n{pad_head}\nMiddle https://FrankXLT.github.io/demo-site/ and ./demo/ and PR #42.\n{pad_tail}", encoding="utf-8")
+    (sdir / "task.md").write_text(f"# Task\n{pad_head}\nMiddle https://example.github.io/demo-site/ and ./demo/ and PR #42.\n{pad_tail}", encoding="utf-8")
     (sdir / "walkthrough.md").write_text(f"# Walkthrough\n{pad_head}\nMiddle [Docs](./docs/) and CI run #556677.\n{pad_tail}", encoding="utf-8")
     t_entry = json.dumps({"type": "PLANNER_RESPONSE", "created_at": "2026-11-26T10:00:00Z", "content": f"{pad_head}\nUpdated [Overview](./) and ./demo/#workspace.\n{pad_tail}"})
     (sdir / ".system_generated" / "logs" / "transcript_full.jsonl").write_text(t_entry + "\n", encoding="utf-8")
@@ -339,12 +339,12 @@ def test_v421_compaction_preservation_mcp_tools_and_hygiene(tmp_path: Path, monk
         _, load_pay, _ = _call_mcp(client, secret, 1, "load_session_into_gemini", {"session_identifier": cid, "lease_token": lease_tok})
         assert "/web/gallery/" in load_pay["gallery_url"]
         for u in (
-            "https://FrankXLT.github.io/demo-site/",
-            "https://FrankXLT.github.io/demo-site/demo/",
-            "https://FrankXLT.github.io/demo-site/demo/#workspace",
-            "https://FrankXLT.github.io/demo-site/docs/",
-            "https://github.com/FrankXLT/demo-gallery-repo/pull/42",
-            "https://github.com/FrankXLT/demo-gallery-repo/actions/runs/556677",
+            "https://example.github.io/demo-site/",
+            "https://example.github.io/demo-site/demo/",
+            "https://example.github.io/demo-site/demo/#workspace",
+            "https://example.github.io/demo-site/docs/",
+            "https://github.com/example/demo-gallery-repo/pull/42",
+            "https://github.com/example/demo-gallery-repo/actions/runs/556677",
         ):
             assert u in load_pay["verified_urls"]
         assert "556677" not in load_pay["walkthrough"] and "PR #42" not in load_pay["task_content"]
@@ -359,7 +359,7 @@ def test_v421_compaction_preservation_mcp_tools_and_hygiene(tmp_path: Path, monk
             headers={"User-Agent": "google-http-client/2.0"},
         )
         assert cloud_pay["cloud_fast_path"] is True and cloud_pay["returned_images"] == 0 and len(cloud_blocks) == 1
-        assert "/web/gallery/" in cloud_pay["gallery_url"] and "https://FrankXLT.github.io/demo-site/demo/" in cloud_pay["verified_urls"]
+        assert "/web/gallery/" in cloud_pay["gallery_url"] and "https://example.github.io/demo-site/demo/" in cloud_pay["verified_urls"]
         assert sg_mod.EMBEDDED_LINK_GUIDANCE in cloud_pay["assistant_guidance"] and cfg.REPLY_PROMPT_GUIDANCE in cloud_pay["assistant_guidance"]
 
         _, local_pay, local_blocks = _call_mcp(
