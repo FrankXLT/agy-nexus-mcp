@@ -1,6 +1,6 @@
 # Overview
 
-**AGY-Nexus MCP** (`v5.3.1`) is a lease-gated remote observation gallery and bounded coordinator connecting **Google Gemini**, **Overwatch Studio**, and your local **Antigravity IDE**. Instead of leaving workstation runs unobserved or exposing interactive shells to the public internet, it gives you a calm window into delta-sliced session updates, git diffs, pinned visual captures, and live quota headroom from any browser or mobile device while local execution remains sealed inside your private network.
+**AGY-Nexus MCP** (`v5.3.2`) is a lease-gated remote observation gallery and bounded coordinator connecting **Google Gemini**, **Overwatch Studio**, and your local **Antigravity IDE**. Instead of leaving workstation runs unobserved or exposing interactive shells to the public internet, it gives you a calm window into delta-sliced session updates, git diffs, pinned visual captures, and live quota headroom from any browser or mobile device while local execution remains sealed inside your private network.
 
 ## Why Workstation Coding Needs a Calm Remote Control
 
@@ -22,4 +22,4 @@ Four design principles keep this remote observation gallery predictable and secu
 
 Third, **Live `5h` and `7d` Quota Headroom, Financial Billing Metrics & API Offload** pairs 60-second **Host Companion** polling across **Gemini IDE Pool**, **Partner IDE Pool**, and synced **Gemini API Budget** with the **`Use in IDE`** recommendation card, **`Subscription Break-Even & Tier Comparison`** (`Plan + Credits + API = Grand Total`), and **Background API Runs** so interactive **Carbon 4**, **Neon 4**, **Hydrogen 4**, **Claude Opus**, and **Claude Sonnet** slots stay open. Fourth, **Bounded Waves & Delta Hygiene** pair `1:1:1` branch/worktree discipline with Delta Read-In Slices, Compact Handoff Inbox claims, and Clean-Seam Rollover cues.
 
-Continue in **Why & First Run** with [02 · Use Cases & Core Concepts](CONCEPTS.md) to explore everyday scenarios and v5.3.1 terminology, then follow [03 · Quickstart & IDE Setup](QUICKSTART.md) to launch the server and pair your first lease before diving into **Workflows**, **Architecture**, and **Reference**.
+Continue in **Why & First Run** with [02 · Use Cases & Core Concepts](CONCEPTS.md) to explore everyday scenarios and v5.3.2 terminology, then follow [03 · Quickstart & IDE Setup](QUICKSTART.md) to launch the server and pair your first lease before diving into **Workflows**, **Architecture**, and **Reference**.

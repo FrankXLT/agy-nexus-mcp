@@ -1,16 +1,23 @@
 # AGY-Nexus MCP — Product Roadmap (`v5.3` & `v5.4`)
 
-This roadmap outlines the **Release 5.3** capabilities shipped through `v5.3.1` and the upcoming **Release 5.4** milestone for **AGY-Nexus MCP & Overwatch Studio**, extending **Overwatch Studio** with live OAW Pulse telemetry, three-stage lease discovery, dynamic local project groups, and integrated Git workspace inspection.
+This roadmap outlines the **Release 5.3** capabilities shipped through `v5.3.2` and the upcoming **Release 5.4** milestone for **AGY-Nexus MCP & Overwatch Studio**, extending **Overwatch Studio** with live OAW Pulse telemetry, three-stage lease discovery, dynamic local project groups, and integrated Git workspace inspection.
 
 | Release | Milestone Title | Primary Focus | Status |
 | :--- | :--- | :--- | :--- |
 | **Release 5.3** | **OAW GitHub Identity, Visual Issue Tagging & Live Community Pulse** | Top-bar GitHub identity pill, redacted screen capture markup, version-scoped issue tracker, and live Newsfeed pulse | Shipped (`v5.3.0`) |
 | **Release 5.3.1** | **Live OAW Pulse Feed, Three-Stage Lease Discovery & Dynamic Project Groups** | Live Pulse feed & 6h Price Book sync, cold-start read-only discovery to project mount to write step-up, and untracked local project groups | Shipped (`v5.3.1`) |
+| **Release 5.3.2** | **Full `0h`-to-`5h` IDE Pacer Lines & Monotonic Period-Switch Timer Sync** | Continuous `0h` Gemini/Partner pre-spend plateaus, sub-hour `5h` backfill, expired-reset SWR refresh, and cross-period live timer sync | Shipped (`v5.3.2`) |
 | **Release 5.4** | **Live Git Tree Integration Inside Overwatch Workspaces** | Native branch/worktree browsing, commit lineage, staged vs. modified/untracked trees, and inline diffs | Planned |
 
 ---
 
 ## [Shipped]
+
+### NEXUS-5.3.2 — v5.3.2: Full 0h-to-5h IDE Pacer Curves & Monotonic Period-Switch Timer Sync
+- **Wave / Target:** v5.3.2 (Released)
+- **Project / Pillar:** agy-nexus-mcp | projects
+- **Visibility / Pinned:** public | pinned=true
+- **Summary:** Fixed Overwatch 5-Hour & 7-Day IDE Pacer curves so Partner Pool and Gemini Pool always render continuous `0h`-to-now actual lines across flat `100%` pre-spend plateaus and sub-hour `5h` gaps, and added monotonic live snapshot/countdown overlays across cached `7d`, `30d`, `MTD`, `QTD`, and `YTD` period switches alongside SWR expired-reset rollovers.
 
 ### NEXUS-5.3.1 — v5.3.1: Live OAW Pulse Feed, Three-Stage Lease Discovery & Dynamic Project Groups
 - **Wave / Target:** v5.3.1 (Released)
@@ -143,6 +150,6 @@ All planned Release 5.3 and Release 5.4 work preserves the established **AGY-Nex
 
 - **[01 · Overview](OVERVIEW.md)** — Core design principles and remote observation gallery model.
 - **[04 · Everyday Workflows](EVERYDAY_WORKFLOWS.md)** — Multi-agent handoffs, **Project Notes & Handoffs**, and **`Use in IDE`** flows.
-- **[05 · Reading Overwatch Studio](STUDIO_TOUR.md)** — Current `v5.3.1` **Unified Scope Cockpit** tour (`Analytics · Billing Metrics · Handoffs · Relays · Docs & Captures`).
+- **[05 · Reading Overwatch Studio](STUDIO_TOUR.md)** — Current `v5.3.2` **Unified Scope Cockpit** tour (`Analytics · Billing Metrics · Handoffs · Relays · Docs & Captures`).
 - **[06 · System Architecture & Security](ARCHITECTURE.md)** — Two-Doorway isolation, Passkeys, and `< 20 KB` wire compaction.
-- **[09 · Changelog](../CHANGELOG.md)** — Released milestones and upgrade notes through `v5.3.1`.
+- **[09 · Changelog](../CHANGELOG.md)** — Released milestones and upgrade notes through `v5.3.2`.

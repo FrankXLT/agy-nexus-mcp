@@ -210,6 +210,11 @@ def overlay_live_quota_on_bundle(bundle: dict[str, Any], *, bg_dir: Path, data_d
     if "pacer_summary" in qi:
         pm = out.get("period") if isinstance(out.get("period"), dict) else {}
         record_and_attach_pacer_summary(qi, base_snap, lq, bg_dir, period=str(pm.get("key") or "current_month"), timeframe=str(pm.get("timeframe") or ""), horizon_mode=str(pm.get("horizon_mode") or ""), offset=int(pm.get("offset") or 0), anchor_date=str(pm.get("anchor_date") or ""), persist_history=False)
+        if isinstance(ps_api := (qi.get("pacer_summary") or {}).get("api"), dict) and isinstance(ab := out.get("gemini_api_budget"), dict) and isinstance(ab_wins := ab.get("windows"), dict):
+            _skip = {"period_avg_pace_pct_per_day", "trailing_pace_pct_per_day", "trailing_window_hours", "active_windows_count"}
+            merged_wins = {**ab_wins, **{wk: {**(ab_wins[wk] if isinstance(ab_wins.get(wk), dict) else {}), **{k: v for k, v in sw.items() if k not in _skip}} for wk in ("5h", "7d") if isinstance(sw := ps_api.get(wk), dict)}}
+            ab_state = "Not Configured" if not ab.get("configured") else ("OK" if all(w.get("headroom_ok", True) for w in merged_wins.values() if isinstance(w, dict)) else "LOW HEADROOM")
+            out["gemini_api_budget"] = {**ab, "state": ab_state, "windows": merged_wins}
     cal_doc = load_calibrator_store(data_dir)
     merged_snap = merge_burndown_observations(base_snap, cal_doc)
     qi["burndown"] = build_burndown_payload(merged_snap, cal_doc)
@@ -266,6 +271,27 @@ def _schedule_bg_refresh(cache_key: tuple[Any, ...], build_fn: Callable[..., dic
             _BG_REFRESH_KEYS.discard(cache_key)
 
 
+def _bkt_expired(bkt: Any, cutoff: float, *, skip_sb: bool = False) -> bool:
+    if not isinstance(bkt, dict) or bkt.get("standby") or (skip_sb and bkt.get("cycle_state") == "STANDBY") or bkt.get("state") == "Idle":
+        return False
+    rt_raw = bkt.get("reset_epoch")
+    rt = rt_raw if isinstance(rt_raw, (int, float)) and not isinstance(rt_raw, bool) and math.isfinite(float(rt_raw)) else ls_quota_probe.parse_utc_epoch(bkt.get("reset_time"))
+    return rt is not None and float(rt) <= cutoff
+
+
+def _bundle_has_expired_reset(bundle: dict[str, Any], now_ep: float) -> bool:
+    cutoff = now_ep - 60.0
+    qp = bundle.get("quota_and_pools") if isinstance(bundle, dict) else {}
+    pools = qp.get("pools") if isinstance(qp, dict) and isinstance(qp.get("pools"), dict) else {}
+    ps_bkts = (qp.get("pacer_summary") or {}).get("buckets") if isinstance(qp, dict) and isinstance(qp.get("pacer_summary"), dict) else {}
+    ab_wins = (bundle.get("gemini_api_budget") or {}).get("windows") if isinstance(bundle, dict) and isinstance(bundle.get("gemini_api_budget"), dict) else {}
+    return (
+        any(_bkt_expired((pools.get(pk) or {}).get(bk), cutoff) for pk in ("google", "claude") if isinstance(pools.get(pk), dict) for bk in ("bucket_5h", "bucket_weekly"))
+        or (isinstance(ps_bkts, dict) and any(_bkt_expired(b, cutoff, skip_sb=True) for b in ps_bkts.values()))
+        or (isinstance(ab_wins, dict) and any(_bkt_expired(w, cutoff) for w in ab_wins.values()))
+    )
+
+
 def _refresh_cached_entry_quota(cache_key: tuple[Any, ...], entry: dict[str, Any], *, bg_dir: Path, data_dir: Path, config_dir: Path | None, cur_quota_sig: tuple[Any, ...], expected_gen: int) -> bytes:
     overlaid = overlay_live_quota_on_bundle(entry["bundle"], bg_dir=bg_dir, data_dir=data_dir, config_dir=config_dir)
     new_bytes = _serialize_bundle(overlaid)
@@ -295,10 +321,16 @@ async def get_or_serve_stats_bytes(
             elif stats_ttl > 0.0 and age < _SWR_STALE_MAX_AGE_S and is_unpatched_build_fn:
                 _SWR_CACHE.pop(cache_key, None); _SWR_CACHE[cache_key] = entry; stale_entry = entry
 
+    now_ep = time.time()
     if fresh_entry is not None:
-        return fresh_entry["json_bytes"] if cur_quota_sig == fresh_entry["quota_sig"] else _refresh_cached_entry_quota(cache_key, fresh_entry, bg_dir=bg_dir, data_dir=data_dir, config_dir=config_dir, cur_quota_sig=cur_quota_sig, expected_gen=gen_before)
+        if cur_quota_sig == fresh_entry["quota_sig"] and not _bundle_has_expired_reset(fresh_entry["bundle"], now_ep):
+            return fresh_entry["json_bytes"]
+        return _refresh_cached_entry_quota(cache_key, fresh_entry, bg_dir=bg_dir, data_dir=data_dir, config_dir=config_dir, cur_quota_sig=cur_quota_sig, expected_gen=gen_before)
     if stale_entry is not None:
-        resp_b = stale_entry["json_bytes"] if cur_quota_sig == stale_entry["quota_sig"] else _refresh_cached_entry_quota(cache_key, stale_entry, bg_dir=bg_dir, data_dir=data_dir, config_dir=config_dir, cur_quota_sig=cur_quota_sig, expected_gen=gen_before)
+        if cur_quota_sig == stale_entry["quota_sig"] and not _bundle_has_expired_reset(stale_entry["bundle"], now_ep):
+            resp_b = stale_entry["json_bytes"]
+        else:
+            resp_b = _refresh_cached_entry_quota(cache_key, stale_entry, bg_dir=bg_dir, data_dir=data_dir, config_dir=config_dir, cur_quota_sig=cur_quota_sig, expected_gen=gen_before)
         _schedule_bg_refresh(cache_key, build_fn, build_kwargs, gen_before)
         return resp_b
 
@@ -364,7 +396,7 @@ def get_cached_default_bundle(
             return None
         best_bundle, best_sig = best["bundle"], best["quota_sig"]
     cfg_path = Path(config_dir) if config_dir is not None else None
-    out = best_bundle if get_quota_signature(bg_dir, data_dir) == best_sig else overlay_live_quota_on_bundle(best_bundle, bg_dir=Path(bg_dir), data_dir=Path(data_dir), config_dir=cfg_path)
+    out = best_bundle if (get_quota_signature(bg_dir, data_dir) == best_sig and not _bundle_has_expired_reset(best_bundle, time.time())) else overlay_live_quota_on_bundle(best_bundle, bg_dir=Path(bg_dir), data_dir=Path(data_dir), config_dir=cfg_path)
     return copy.deepcopy(out)
 
 

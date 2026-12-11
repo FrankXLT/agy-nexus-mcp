@@ -4,6 +4,14 @@ All notable changes to **AGY-Nexus MCP** (`agy-nexus-mcp`) are documented in thi
 
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [5.3.2] — 2026-12-11
+
+### Fixed
+- **Full `0h`-to-Now `5-Hour` & `7-Day` IDE Pacer Curves (`src/agy_nexus/quota_curve.py`, `web/v9/{v9_pacer_math,v9_burndown,v9_demo_adapter,v9_demo_quota}.js`)**:
+  - Retired the legacy leading-`100%` curve trimmer (`sanitizeCurvePairs`) while preserving genuine `early_refill` anchor stripping, lowered cycle-start prefix anchoring in `quota_curve.backfill_cycle_points` (`first_c[1] > 0.5` or drop from `100%`) alongside `min(3600s, win_secs * 0.05)` (`15m`) sub-hour `5h` step-weighted backfill, anchored non-standby `computeIdePacerModel` and mid-window summary fallback curves cleanly from `[0, 100]` while extending flat `100%` / newer-drop tails to current `elapsed_pct`, and broadened `flat100` stroke separation to active `100%` IDE pools so Partner `5h` draws a full continuous `0h`-to-now line and late-dropping Gemini `5h` preserves its flat `100%` lead-in.
+- **Monotonic Cross-Period Live Timer & Pool Headroom Sync (`src/agy_nexus/stats_swr.py`, `web/v9/{v9_burndown,v9_live_quota,v9_app}.js`, `tests/test_v532_pacer_and_period_sync.py`)**:
+  - Added SWR expired-reset detection (`_bundle_has_expired_reset`) plus `gemini_api_budget.windows` clock syncing in `overlay_live_quota_on_bundle`, and introduced timestamp-compared monotonic `V9.state.liveQuotaSnap` / `mergePacerPeriodView` overlays so switching across `7d`, `30d`, `MTD`, `QTD`, and `YTD` preserves the newest live `5h`/`7d` reset countdowns, remaining percentages, and Pacer curves while updating each period's `period_avg_pace_pct_per_day`.
+
 ## [5.3.1] — 2026-12-11
 
 ### Added

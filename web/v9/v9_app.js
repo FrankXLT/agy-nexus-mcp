@@ -62,7 +62,7 @@
     window.V9AuthBoot?.clearWarmStats?.();
     if (typeof window !== "undefined") window.__V9_EARLY_AUTH = null;
     clearLegacyPassphrase(); try { localStorage.removeItem("nexus_demo_mode"); } catch (_e) {}
-    st.passphrase = ""; st.sessionUnlocked = false; st.authMethod = ""; st.demoMode = false; st.bundle = null; st.bootDoc = null; st.pacerData = null;
+    st.passphrase = ""; st.sessionUnlocked = false; st.authMethod = ""; st.demoMode = false; st.bundle = null; st.bootDoc = null; st.pacerData = null; st.liveQuotaSnap = null;
     if (st.authBoot && typeof st.authBoot === "object") st.authBoot = Object.assign({}, st.authBoot, { unlocked: false, session_unlocked: false, cookie_valid: false });
     st.wsTree = null; st.wsTreePending = null; st.wsTreeLoading = false; st.wsTreeAttempted = false; st.selectedSession = null; st.bucket = null;
     st.currentDocPath = ""; st.soloModel = ""; st.soloSubagent = ""; st.soloProject = ""; st.selectedProjectId = ""; st.pendingArtifact = "";
@@ -236,6 +236,7 @@
   }
   function renderBundle(b) {
     if (!b) return;
+    b = V9.Burndown?.syncLiveQuotaOnBundle?.(b, st) || V9.PacerMath?.syncLiveQuotaOnBundle?.(b, st) || b;
     st.bundle = b;
     if ((st.cockpitView || "analytics") === "analytics" && st.metric === "cost") st.metric = "steps";
     const totalSess = b.project_hierarchy && b.project_hierarchy.total_sessions_count, wsBadge = document.getElementById("v9WsCount");
@@ -304,9 +305,8 @@
       const b = await V9.apiFetch(`/web/api/stats?${q.toString()}`);
       if (seq !== statsSeq) return false;
       if (authStatus) authStatus.textContent = "";
-      storePassphrase(); loadedBundlePid = scopePid;
-      if (b && cacheKey && isLiveAuth()) boot?.writeWarmStats?.(cacheKey, b);
-      setUpdatingHint(false); resetUnlockBtn(); updateVisibility(); renderBundle(b);
+      storePassphrase(); loadedBundlePid = scopePid; setUpdatingHint(false); resetUnlockBtn(); updateVisibility(); renderBundle(b);
+      if (st.bundle && cacheKey && isLiveAuth()) boot?.writeWarmStats?.(cacheKey, st.bundle);
       if (V9.CatalogBanner?.refreshStatusOnce) V9.CatalogBanner.refreshStatusOnce(b, () => loadStats());
       refreshWorkspaceSignals();
       return true;
@@ -390,7 +390,7 @@
     document.getElementById("v9PreviewDemoBtn")?.addEventListener("click", () => {
       clearLegacyPassphrase();
       if (typeof window !== "undefined") window.__V9_EARLY_AUTH = null;
-      setUpdatingHint(false); st.passphrase = ""; st.sessionUnlocked = false; st.authMethod = ""; st.bootDoc = null; V9.CatalogBanner?.reset?.(); st.demoMode = true; st.offset = 0; st.pacerData = null; lastPacerPeriodSig = "";
+      setUpdatingHint(false); st.passphrase = ""; st.sessionUnlocked = false; st.authMethod = ""; st.bootDoc = null; V9.CatalogBanner?.reset?.(); st.demoMode = true; st.offset = 0; st.pacerData = null; st.liveQuotaSnap = null; lastPacerPeriodSig = "";
       if (!isDemoPresetAvailable(st.timeframe, st.mode)) { st.timeframe = "month"; st.mode = "to_date"; }
       try { localStorage.setItem("nexus_demo_mode", "1"); } catch (_e) {}
       if (st.cockpitView === "docs") V9.Workspace?.initWorkspace?.();
