@@ -4,6 +4,20 @@ All notable changes to **AGY-Nexus MCP** (`agy-nexus-mcp`) are documented in thi
 
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [5.3.1] — 2026-12-11
+
+### Added
+- **OAW Pulse Live Feed, 6-Hour Pricing Sync & Opt-In Heartbeat (`src/agy_nexus/pulse_sync.py`, `src/agy_nexus/{session_tree,stats,stats_swr,web_boot}.py`, `web/site/`, `web/v9/{v9_catalog_banner,v9_issue_tracker,v9_settings}.js`)**:
+  - Integrated the portable zero-token `<oaw-pulse-feed>` feed inside the Overwatch **User Profile → Newsfeed** drawer and the public `index.html` landing page (`#community-pulse`), paired with 6-hour conditional `GET /v1/pricing` catalog/version alignment (`Catalog Revision 2`, `0ms` cached version notice in `get_session_tree` and `/web` Settings drift cards) and privacy-first 6-hour opt-in boolean heartbeats (`PULSE_HEARTBEAT=0` opt-out, SHA-256 voter/tree hashes, zero counts or prompts).
+- **Three-Stage Cold-Start Lease Discovery, Project Mount & Write Step-Up (`src/agy_nexus/{lease_discovery,dual_leases,lease_policy,lease_requests,lease_web_routes,session_leases,tools_ops,tools_session,tools_relay}.py`, `web/approve.html`, `web/v9/{v9_lease_ui,v9_notifications}.js`)**:
+  - Added unauthenticated-leak-free three-stage discovery (`unlock_sessions` Cold-Start Read-Only Discovery → Project Mount → timed `read_write` / `read_handoff` Step-Up) with Studio `Standing Read-Only` + timed approval flows and Pulse catalog rate synchronization.
+- **Dynamic Untracked Local Project Groups & Generic `@all` Relay De-Hardcoding (`src/agy_nexus/project_groups.py`, `src/agy_nexus/{lane_guard,lease_discovery,praxis_relay,relay_schema,relay_store,selftest_runner,server,session_tree,sessions,tools_relay}.py`, `web/v9/{v9_workspace_notes.{js,css},v9_cockpit_nav.js,v9_demo_docs.js}`, `scripts/{showcase_digest_scrub,build_github_showcase}.py`)**:
+  - Removed all hardcoded personal project UUIDs, repository slugs, and built-in `OAW` tags from git-tracked code in favor of user-defined `0600` `AGY_DATA_DIR/project_groups.json` (auto-seeding legacy local workstation groups on first run while keeping clean installs empty), switched `post_relay_message` default recipient to `@all` with dynamic `@<group>` filter pills in **Relays**, and added personal UUID/repo-slug SHA-256[:12] leak assertions to the showcase privacy gate.
+
+### Changed
+- **Automated OAW Pulse Release & Roadmap CI Sync (`.github/workflows/publish-mcp.yml`, `docs/ROADMAP.md`)**:
+  - Added non-blocking `pulse_sync_release` and `pulse_sync_roadmap` synchronization to `.github/workflows/publish-mcp.yml` via `PULSE_RELEASE_TOKEN` on tagged releases (`v*`), and promoted `NEXUS-5.3.1` to `Shipped` in Chapter 10 (`docs/ROADMAP.md`) while keeping `NEXUS-5.4.0` (`Live Git Tree`) `Planned`.
+
 ## [5.3.0] — 2026-12-10
 
 ### Added

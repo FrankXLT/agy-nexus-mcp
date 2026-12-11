@@ -1,6 +1,6 @@
 # Quickstart & IDE Setup
 
-Get **AGY-Nexus MCP** (`v5.3.0`) running locally in five minutes over zero-port `--stdio`, then expand into the full **Overwatch Studio (`/web`)** and **`:8098` Host Companion** setup for remote **Google Gemini** steering and hands-off **Antigravity IDE** waves.
+Get **AGY-Nexus MCP** (`v5.3.1`) running locally in five minutes over zero-port `--stdio`, then expand into the full **Overwatch Studio (`/web`)** and **`:8098` Host Companion** setup for remote **Google Gemini** steering and hands-off **Antigravity IDE** waves.
 
 ---
 
@@ -9,7 +9,7 @@ Get **AGY-Nexus MCP** (`v5.3.0`) running locally in five minutes over zero-port 
 Run the public container image over zero-stdout JSON-RPC (`--stdio`) for local MCP clients such as VS Code, Claude Code, Copilot CLI, or MCP Inspector—no open HTTP ports or domain setup required:
 
 ```bash
-docker run -i --rm ghcr.io/frankxlt/agy-nexus-mcp:5.3.0 --stdio
+docker run -i --rm ghcr.io/frankxlt/agy-nexus-mcp:5.3.1 --stdio
 ```
 
 Diagnostics write strictly to `stderr`, keeping `stdout` clean for MCP messages, and safe catalog tools work immediately.
@@ -20,7 +20,7 @@ To let private session and workspace tools inspect your local state and reposito
 docker run -i --rm \
   -v "${HOME}/.gemini/antigravity:${HOME}/.gemini/antigravity:rw" \
   -v "${HOME}/agentic_workspace:${HOME}/agentic_workspace:ro" \
-  ghcr.io/frankxlt/agy-nexus-mcp:5.3.0 --stdio
+  ghcr.io/frankxlt/agy-nexus-mcp:5.3.1 --stdio
 ```
 
 Add the container directly to a local MCP client configuration (`mcpServers`):
@@ -30,7 +30,7 @@ Add the container directly to a local MCP client configuration (`mcpServers`):
   "mcpServers": {
     "agy-nexus-mcp": {
       "command": "docker",
-      "args": ["run", "-i", "--rm", "ghcr.io/frankxlt/agy-nexus-mcp:5.3.0", "--stdio"]
+      "args": ["run", "-i", "--rm", "ghcr.io/frankxlt/agy-nexus-mcp:5.3.1", "--stdio"]
     }
   }
 }

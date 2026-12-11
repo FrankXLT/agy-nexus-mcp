@@ -170,3 +170,69 @@ jobs:
 
       - name: Publish to MCP Registry
         run: ./mcp-publisher publish
+
+      - name: Sync OAW Pulse release and roadmap
+        continue-on-error: true
+        env:
+          PULSE_RELEASE_TOKEN: ${{ secrets.PULSE_RELEASE_TOKEN }}
+          RELEASE_VERSION: ${{ steps.meta.outputs.version }}
+        run: |
+          python3 - <<'PY'
+          import json, os, re, urllib.request
+          from pathlib import Path
+
+          tok = os.environ.get("PULSE_RELEASE_TOKEN", "").strip()
+          ver = os.environ.get("RELEASE_VERSION", "").strip().lstrip("v")
+          if not tok or not ver:
+              print("[i] Skipping Pulse sync (missing token or version).")
+              raise SystemExit(0)
+
+          changelog = Path("CHANGELOG.md").read_text(encoding="utf-8")
+          pat = rf"^## \[{re.escape(ver)}\][^\n]*\n(.*?)(?=^---\s*$|^## \[|\Z)"
+          m = re.search(pat, changelog, re.M | re.S)
+          body_md = m.group(1).strip() if m else f"Release v{ver}."
+          summary_lines = [ln.lstrip("-* ").strip() for ln in body_md.splitlines() if ln.strip().startswith("- ") and not ln.strip().startswith("- **")]
+          summary = " ".join(summary_lines)[:950] or f"Antigravity Nexus v{ver} release."
+          title_m = re.search(r"\*\*([^*]+)\*\*", body_md)
+          clean_title = re.sub(r"\s*\([^)]*\)", "", title_m.group(1)).strip() if title_m else ""
+          rel_title = f"Antigravity Nexus v{ver}: {clean_title}"[:220] if clean_title else f"Antigravity Nexus v{ver}"
+          roadmap_md = Path("docs/ROADMAP.md").read_text(encoding="utf-8")
+
+          def rpc_call(req_id: int, tool_name: str, arguments: dict) -> dict:
+              payload = json.dumps({"jsonrpc": "2.0", "id": req_id, "method": "tools/call", "params": {"name": tool_name, "arguments": arguments}}).encode("utf-8")
+              req = urllib.request.Request(
+                  "https://pulse.oaworkbench.org/mcp",
+                  data=payload,
+                  headers={"Authorization": f"Bearer {tok}", "Content-Type": "application/json", "User-Agent": f"agy-nexus-mcp/{ver}"},
+                  method="POST",
+              )
+              with urllib.request.urlopen(req, timeout=15) as resp:
+                  return json.loads(resp.read().decode("utf-8"))
+
+          try:
+              rel_res = rpc_call(1, "pulse_sync_release", {
+                  "project_slug": "agy-nexus-mcp",
+                  "version": f"v{ver}",
+                  "title": rel_title,
+                  "summary": summary,
+                  "body_md": body_md,
+                  "url": f"https://github.com/FrankXLT/agy-nexus-mcp/releases/tag/v{ver}",
+                  "url_label": f"Release v{ver}",
+                  "pinned": True,
+                  "visibility": "public",
+              })
+              if "error" in rel_res:
+                  raise RuntimeError(f"pulse_sync_release error: {rel_res['error']}")
+              print(f"[✓] Synced OAW Pulse release v{ver}")
+              rm_res = rpc_call(2, "pulse_sync_roadmap", {
+                  "project_slug": "agy-nexus-mcp",
+                  "roadmap_md": roadmap_md,
+                  "commit_sha": os.environ.get("GITHUB_SHA", "")[:64] or None,
+                  "repo_url": "https://github.com/FrankXLT/agy-nexus-mcp",
+              })
+              if "error" in rm_res:
+                  raise RuntimeError(f"pulse_sync_roadmap error: {rm_res['error']}")
+              print("[✓] Synced OAW Pulse roadmap")
+          except Exception as exc:
+              print(f"[!] Non-blocking OAW Pulse sync warning: {exc}")
+          PY

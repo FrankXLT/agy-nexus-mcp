@@ -1,15 +1,22 @@
 # AGY-Nexus MCP — Product Roadmap (`v5.3` & `v5.4`)
 
-This roadmap outlines the **Release 5.3** capabilities shipped in `v5.3.0` and the upcoming **Release 5.4** milestone for **AGY-Nexus MCP & Overwatch Studio**, extending **Overwatch Studio** with GitHub-native identity, privacy-first visual issue reporting, live community updates, and integrated Git workspace inspection.
+This roadmap outlines the **Release 5.3** capabilities shipped through `v5.3.1` and the upcoming **Release 5.4** milestone for **AGY-Nexus MCP & Overwatch Studio**, extending **Overwatch Studio** with live OAW Pulse telemetry, three-stage lease discovery, dynamic local project groups, and integrated Git workspace inspection.
 
 | Release | Milestone Title | Primary Focus | Status |
 | :--- | :--- | :--- | :--- |
 | **Release 5.3** | **OAW GitHub Identity, Visual Issue Tagging & Live Community Pulse** | Top-bar GitHub identity pill, redacted screen capture markup, version-scoped issue tracker, and live Newsfeed pulse | Shipped (`v5.3.0`) |
+| **Release 5.3.1** | **Live OAW Pulse Feed, Three-Stage Lease Discovery & Dynamic Project Groups** | Live Pulse feed & 6h Price Book sync, cold-start read-only discovery to project mount to write step-up, and untracked local project groups | Shipped (`v5.3.1`) |
 | **Release 5.4** | **Live Git Tree Integration Inside Overwatch Workspaces** | Native branch/worktree browsing, commit lineage, staged vs. modified/untracked trees, and inline diffs | Planned |
 
 ---
 
 ## [Shipped]
+
+### NEXUS-5.3.1 — v5.3.1: Live OAW Pulse Feed, Three-Stage Lease Discovery & Dynamic Project Groups
+- **Wave / Target:** v5.3.1 (Released)
+- **Project / Pillar:** agy-nexus-mcp | projects
+- **Visibility / Pinned:** public | pinned=true
+- **Summary:** Shipped the live OAW Pulse feed inside the Overwatch User Profile drawer and public landing page, 6-hour Price Book revision 2 sync with opt-in boolean heartbeat telemetry, three-stage cold-start read-only discovery to project mount to write step-up leases, and generic untracked local project groups with `@all` Relay routing and zero personal UUIDs in git-tracked code.
 
 ### NEXUS-5.3.0 — Release 5.3: GitHub Visual Bug Tracker, Unsmoothed Pacers & Community Pulse
 - **Wave / Target:** v5.3.0 (Released)
@@ -18,12 +25,6 @@ This roadmap outlines the **Release 5.3** capabilities shipped in `v5.3.0` and t
 - **Summary:** Shipped OAW-modeled GitHub OAuth sign-in with responsive top-bar identity pills and Profile drawer controls, a visual slide-aside screenshot capture and irreversible client-side redaction pipeline with numbered callout pins for the Issue Reporter, version-scoped Known on This Version and My Issues trackers, full-width inline Relay accordions, unsmoothed 5h and 7d quota pacers, 7-day plateau compression with interior gap recovery, and the Overwatch Community Pulse drawer foundation.
 
 ## [Planned]
-
-### NEXUS-5.3.1 — v5.3.1: Live OAW Pulse Feed, 6-Hour Pricing Sync & Opt-In Heartbeat
-- **Wave / Target:** v5.3.1 (Active Wave)
-- **Project / Pillar:** agy-nexus-mcp | projects
-- **Visibility / Pinned:** public | pinned=false
-- **Summary:** Active v5.3.1 wave integrating the live Community Pulse feed inside the Overwatch User Profile drawer and the public OAW Projects landing page, a 6-hour background pricing and version sync with a zero-wait session tree banner and Gemini key drift notice, and a privacy-first 6-hour opt-in boolean heartbeat.
 
 ### NEXUS-5.4.0 — Release 5.4: Live Git Tree & Cross-Session Evolution
 - **Wave / Target:** v5.4.0
@@ -142,6 +143,6 @@ All planned Release 5.3 and Release 5.4 work preserves the established **AGY-Nex
 
 - **[01 · Overview](OVERVIEW.md)** — Core design principles and remote observation gallery model.
 - **[04 · Everyday Workflows](EVERYDAY_WORKFLOWS.md)** — Multi-agent handoffs, **Project Notes & Handoffs**, and **`Use in IDE`** flows.
-- **[05 · Reading Overwatch Studio](STUDIO_TOUR.md)** — Current `v5.3.0` **Unified Scope Cockpit** tour (`Analytics · Billing Metrics · Handoffs · Relays · Docs & Captures`).
+- **[05 · Reading Overwatch Studio](STUDIO_TOUR.md)** — Current `v5.3.1` **Unified Scope Cockpit** tour (`Analytics · Billing Metrics · Handoffs · Relays · Docs & Captures`).
 - **[06 · System Architecture & Security](ARCHITECTURE.md)** — Two-Doorway isolation, Passkeys, and `< 20 KB` wire compaction.
-- **[09 · Changelog](../CHANGELOG.md)** — Released milestones and upgrade notes through `v5.3.0`.
+- **[09 · Changelog](../CHANGELOG.md)** — Released milestones and upgrade notes through `v5.3.1`.
