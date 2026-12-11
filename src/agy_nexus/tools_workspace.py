@@ -235,7 +235,7 @@ def ask_workspace_readonly(
     end_line: int = 0, session_identifier: str = "", workspace: str = "",
     spoken_passphrase: str = "", lease_token: str = "", symbol: str = "",
 ) -> Any:
-    """Read scoped files, symbols, transcripts, or search."""
+    """Read files, symbols, logs or search."""
     err_json, conv_id, ws, extra_uris = _authorize_workspace_lease(lease_token, spoken_passphrase, session_identifier, workspace)
     if err_json is not None:
         return scrub_nxl_tokens(err_json)
@@ -391,7 +391,7 @@ def inspect_git_diff(
     offset_chars: int = 0, start_line: int = 0, end_line: int = 0, session_identifier: str = "",
     spoken_passphrase: str = "", lease_token: str = "", git_tree_hash: str = "",
 ) -> str:
-    """Inspect leased workspace git status & diffs."""
+    """Leased git status & diffs."""
     raw_override = workspace_override.strip()
     err_json, conv_id, ws, _ = _authorize_workspace_lease(lease_token, spoken_passphrase, session_identifier, raw_override)
     if err_json is not None:

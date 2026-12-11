@@ -40,11 +40,14 @@ from agy_nexus import (
     web_routes,
     webhook_notifier,
 )
-from agy_nexus.lane_guard import CANONICAL_OAW_PROJECTS
 
 _SECRET = "a1b2c3d4e5f60718293a4b5c6d7e8f90"
-_PID_A = "a97e4c10-2600-4a91-8b2c-1e75c90a0301"
-_PID_B = "195ef94f-fcdf-4238-b177-bda3dc3c36d7"
+_PID_A = "10000000-0000-4000-8000-000000000001"
+_PID_B = "10000000-0000-4000-8000-000000000002"
+_SYNTHETIC_PROJECTS: dict[str, dict[str, str]] = {
+    _PID_A: {"name": "Alpha Core", "slug": "alpha-core"},
+    _PID_B: {"name": "Beta Platform", "slug": "beta-platform"},
+}
 _CONV_A = "11111111-1111-4111-8111-111111111111"
 _CONV_B = "22222222-2222-4222-8222-222222222222"
 _CONV_SPAWN = "33333333-3333-4333-8333-333333333333"
@@ -63,14 +66,14 @@ _PRIVATE_TOOL_ARGS: list[tuple[str, dict[str, Any]]] = [
     ("inspect_visual_artifacts", {}),
     ("send_handoff_and_resume", {"research_markdown": "# Task\nCheck"}),
     ("manage_background_run", {"action": "status"}),
-    ("list_relay_headers", {"caller_project": "AGY Nexus MCP"}),
-    ("read_relay_messages", {"caller_project": "AGY Nexus MCP", "ids": ["rly-0001"]}),
-    ("mark_relay_status", {"caller_project": "AGY Nexus MCP", "ids": ["rly-0001"], "status": "read"}),
+    ("list_relay_headers", {"caller_project": "Alpha Core"}),
+    ("read_relay_messages", {"caller_project": "Alpha Core", "ids": ["rly-0001"]}),
+    ("mark_relay_status", {"caller_project": "Alpha Core", "ids": ["rly-0001"], "status": "read"}),
     (
         "post_relay_message",
         {
-            "caller_project": "AGY Nexus MCP",
-            "to": "@oaw",
+            "caller_project": "Alpha Core",
+            "to": "@beta-platform",
             "kind": "FYI",
             "area": "tests",
             "summary": "Lease check",
@@ -107,14 +110,14 @@ def sandbox(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> dict[str, Any]:
     for d in (brain_dir, bg_dir, proj_dir, ws_dir / "workbooks", cfg_ws_dir, cfg_dir / "projects", data_dir / "worktrees"):
         d.mkdir(parents=True, exist_ok=True)
 
-    ws_a = proj_dir / CANONICAL_OAW_PROJECTS[_PID_A]["slug"]
-    ws_b = proj_dir / CANONICAL_OAW_PROJECTS[_PID_B]["slug"]
+    ws_a = proj_dir / _SYNTHETIC_PROJECTS[_PID_A]["slug"]
+    ws_b = proj_dir / _SYNTHETIC_PROJECTS[_PID_B]["slug"]
     for pid, ws_p in ((_PID_A, ws_a), (_PID_B, ws_b)):
-        _init_git_repo(ws_p, CANONICAL_OAW_PROJECTS[pid]["slug"])
+        _init_git_repo(ws_p, _SYNTHETIC_PROJECTS[pid]["slug"])
         (cfg_dir / "projects" / f"{pid}.json").write_text(
             json.dumps({
                 "id": pid,
-                "name": CANONICAL_OAW_PROJECTS[pid]["name"],
+                "name": _SYNTHETIC_PROJECTS[pid]["name"],
                 "projectResources": {"resources": [{"gitFolder": {"folderUri": f"file://{ws_p}"}}]},
             }),
             encoding="utf-8",
@@ -237,7 +240,7 @@ def test_v493_lease_only_all_14_private_tools_and_models_gate(sandbox: dict[str,
 
         t0 = 1_765_000_000.0
         issued = session_leases.issue_session_lease(
-            sandbox["bg"], project_id=_PID_A, project_name="AGY Nexus MCP", session_id=_CONV_A,
+            sandbox["bg"], project_id=_PID_A, project_name="Alpha Core", session_id=_CONV_A,
             duration_hours=4, revisit_seconds=900, now=t0,
         )
         tok = issued["token"]
@@ -297,7 +300,7 @@ def test_v493_timers_concurrent_chats_isolation_and_storage_hygiene(sandbox: dic
         def _request_via_unlock(label: str) -> dict[str, Any]:
             holder: dict[str, Any] = {}
             th = threading.Thread(
-                target=lambda: holder.update({"res": json.loads(tools_session.unlock_sessions(request_lease_session=_CONV_A, caller_project="AGY Nexus MCP", chat_label=label, reason=f"Need {label}"))}),
+                target=lambda: holder.update({"res": json.loads(tools_session.unlock_sessions(request_lease_session=_CONV_A, caller_project="Alpha Core", chat_label=label, reason=f"Need {label}"))}),
                 daemon=True,
             )
             th.start()
@@ -349,24 +352,24 @@ def test_v493_zero_auto_minting_read_handoff_and_home_project_scope(sandbox: dic
     """Verify read_handoff scope, session_ids append without TTL extension, virtual URI allow/block, and relay auth."""
     t0 = time.time()
     ro_tok = session_leases.issue_session_lease(
-        sandbox["bg"], project_id=_PID_A, project_name="AGY Nexus MCP", session_id=_CONV_A, scope="read_only", now=t0,
+        sandbox["bg"], project_id=_PID_A, project_name="Alpha Core", session_id=_CONV_A, scope="read_only", now=t0,
     )["token"]
     denied_ro = json.loads(handoff.send_handoff_and_resume(
-        research_markdown="# Blocked\nRead-only cannot handoff.", caller_project="AGY Nexus MCP", lease_token=ro_tok,
+        research_markdown="# Blocked\nRead-only cannot handoff.", caller_project="Alpha Core", lease_token=ro_tok,
     ))
     assert denied_ro["ok"] is False and denied_ro["status"] == "LEASE_SCOPE_DENIED"
 
     rh_issued = session_leases.issue_session_lease(
-        sandbox["bg"], project_id=_PID_A, project_name="AGY Nexus MCP", session_id=_CONV_A, scope="read_handoff", duration_hours=4, now=t0,
+        sandbox["bg"], project_id=_PID_A, project_name="Alpha Core", session_id=_CONV_A, scope="read_handoff", duration_hours=4, now=t0,
     )
     rh_tok, orig_exp = rh_issued["token"], rh_issued["lease"]["expires_at"]
     monkeypatch.setattr(
         handoff, "_post_bridge",
-        lambda payload: {"ok": True, "conversation_id": _CONV_SPAWN, "project_id": _PID_A, "project_name": "AGY Nexus MCP", "workspace_path": str(sandbox["ws_a"])},
+        lambda payload: {"ok": True, "conversation_id": _CONV_SPAWN, "project_id": _PID_A, "project_name": "Alpha Core", "workspace_path": str(sandbox["ws_a"])},
     )
     h_res = json.loads(handoff.send_handoff_and_resume(
         research_markdown="# Feature Update\nShip scoped handoff.", resume_headless=True, create_new_session=True,
-        caller_project="AGY Nexus MCP", project_name="AGY Nexus MCP", lease_token=rh_tok,
+        caller_project="Alpha Core", project_name="Alpha Core", lease_token=rh_tok,
     ))
     assert h_res["ok"] is True and h_res["conversation_id"] == _CONV_SPAWN and "scoped_lease" not in h_res
     after_lease = session_leases.validate_lease_token_only(sandbox["bg"], rh_tok, touch=False)["lease"]
@@ -374,7 +377,7 @@ def test_v493_zero_auto_minting_read_handoff_and_home_project_scope(sandbox: dic
     assert json.loads(tools_session.load_session_into_gemini(_CONV_SPAWN, lease_token=rh_tok))["ok"] is True
 
     cross_h = json.loads(handoff.send_handoff_and_resume(
-        research_markdown="# Cross Project", caller_project="OAW Platform", lease_token=rh_tok,
+        research_markdown="# Cross Project", caller_project="Beta Platform", lease_token=rh_tok,
     ))
     assert cross_h["ok"] is False and cross_h["status"] == "LEASE_SCOPE_MISMATCH"
 
@@ -401,23 +404,23 @@ def test_v493_zero_auto_minting_read_handoff_and_home_project_scope(sandbox: dic
 
     # Relay tools: read_only can list/read but not mutate; read_write can post/mark for matching caller_project
     rw_tok = session_leases.issue_session_lease(
-        sandbox["bg"], project_id=_PID_A, project_name="AGY Nexus MCP", session_id=_CONV_A, scope="read_write", duration_hours=4, now=t0,
+        sandbox["bg"], project_id=_PID_A, project_name="Alpha Core", session_id=_CONV_A, scope="read_write", duration_hours=4, now=t0,
     )["token"]
     denied_post = json.loads(tools_relay.post_relay_message(
-        caller_project="AGY Nexus MCP", to="@oaw", kind="FYI", area="relay", summary="Read-only blocked",
+        caller_project="Alpha Core", to="@beta-platform", kind="FYI", area="relay", summary="Read-only blocked",
         what_and_why="Read-only lease cannot post relay", lease_token=ro_tok,
     ))
     assert denied_post["ok"] is False and denied_post["status"] == "LEASE_SCOPE_DENIED"
     post_r = json.loads(tools_relay.post_relay_message(
-        caller_project="AGY Nexus MCP", to="@oaw", kind="FYI", area="relay", summary="Home lane note",
+        caller_project="Alpha Core", to="@beta-platform", kind="FYI", area="relay", summary="Home lane note",
         what_and_why="Verify relay lease project check", lease_token=rw_tok,
     ))
     assert post_r["ok"] is True
     mid = post_r["message"]["id"]
-    assert json.loads(tools_relay.list_relay_headers(caller_project="AGY Nexus MCP", unread_only=False, lease_token=ro_tok))["ok"] is True
-    assert json.loads(tools_relay.read_relay_messages(caller_project="AGY Nexus MCP", ids=[mid], lease_token=ro_tok))["ok"] is True
-    assert json.loads(tools_relay.mark_relay_status(caller_project="AGY Nexus MCP", ids=[mid], status="accepted", lease_token=rw_tok))["ok"] is True
-    assert json.loads(tools_relay.list_relay_headers(caller_project="OAW Platform", lease_token=ro_tok))["status"] == "LEASE_SCOPE_MISMATCH"
+    assert json.loads(tools_relay.list_relay_headers(caller_project="Alpha Core", unread_only=False, lease_token=ro_tok))["ok"] is True
+    assert json.loads(tools_relay.read_relay_messages(caller_project="Alpha Core", ids=[mid], lease_token=ro_tok))["ok"] is True
+    assert json.loads(tools_relay.mark_relay_status(caller_project="Alpha Core", ids=[mid], status="accepted", lease_token=rw_tok))["ok"] is True
+    assert json.loads(tools_relay.list_relay_headers(caller_project="Beta Platform", lease_token=ro_tok))["status"] == "LEASE_SCOPE_MISMATCH"
 
 
 def test_v493_nxl_token_scrubber_across_all_surfaces(sandbox: dict[str, Any]) -> None:
@@ -431,7 +434,7 @@ def test_v493_nxl_token_scrubber_across_all_surfaces(sandbox: dict[str, Any]) ->
         encoding="utf-8",
     )
     tok = session_leases.issue_session_lease(
-        sandbox["bg"], project_id=_PID_A, project_name="AGY Nexus MCP", session_id=_CONV_A, scope="read_handoff",
+        sandbox["bg"], project_id=_PID_A, project_name="Alpha Core", session_id=_CONV_A, scope="read_handoff",
     )["token"]
 
     loaded_txt = tools_session.load_session_into_gemini(_CONV_A, lease_token=tok)
@@ -441,7 +444,7 @@ def test_v493_nxl_token_scrubber_across_all_surfaces(sandbox: dict[str, Any]) ->
 
     h_txt = handoff.send_handoff_and_resume(
         research_markdown=f"# Audit\nDo not leak {leak} anywhere.", session_title=f"Audit {leak}",
-        caller_project="AGY Nexus MCP", project_name="AGY Nexus MCP", lease_token=tok,
+        caller_project="Alpha Core", project_name="Alpha Core", lease_token=tok,
     )
     assert leak not in h_txt and redacted in h_txt
     h_obj = json.loads(h_txt)
@@ -451,15 +454,15 @@ def test_v493_nxl_token_scrubber_across_all_surfaces(sandbox: dict[str, Any]) ->
     assert leak not in tickets_raw and redacted in tickets_raw
 
     r_post = relay_store.post_relay_message(
-        caller_project="AGY Nexus MCP", to="@oaw", kind="FYI", area="security",
+        caller_project="Alpha Core", to="@beta-platform", kind="FYI", area="security",
         summary=f"Scrub {leak}", what_and_why=f"Verify {leak} is scrubbed safely", technical_nugget=f"tok={leak}",
     )
     assert leak not in json.dumps(r_post) and redacted in json.dumps(r_post)
     relay_disk = (sandbox["data"] / "relay_room.json").read_text(encoding="utf-8")
     assert leak not in relay_disk and redacted in relay_disk
-    r_hdrs = tools_relay.list_relay_headers(caller_project="AGY Nexus MCP", unread_only=False, lease_token=tok)
+    r_hdrs = tools_relay.list_relay_headers(caller_project="Alpha Core", unread_only=False, lease_token=tok)
     assert leak not in r_hdrs and redacted in r_hdrs
-    r_read = tools_relay.read_relay_messages(caller_project="AGY Nexus MCP", ids=[r_post["message"]["id"]], lease_token=tok)
+    r_read = tools_relay.read_relay_messages(caller_project="Alpha Core", ids=[r_post["message"]["id"]], lease_token=tok)
     assert leak not in r_read and redacted in r_read
 
     captured_bodies: list[bytes] = []

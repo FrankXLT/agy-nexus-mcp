@@ -36,7 +36,7 @@
     })();
   </script>
   <!-- AGY_BUNDLE_CSS -->
-  <link rel="stylesheet" href="/web/v9/dist/v9_studio_css.00ff7660.min.css?v=5.3.0" />
+  <link rel="stylesheet" href="/web/v9/dist/v9_studio_css.190f965a.min.css?v=5.3.1" />
   <!-- /AGY_BUNDLE_CSS -->
 </head>
 <body>
@@ -148,7 +148,7 @@
       <div id="v9AuthStatus" class="v9-auth-status" role="status" aria-live="polite"></div>
     </section>
     <!-- AGY_BUNDLE_AUTH -->
-    <script src="/web/v9/dist/v9_auth_boot.ee92d2cf.min.js?v=5.3.0"></script>
+    <script src="/web/v9/dist/v9_auth_boot.9a88d44d.min.js?v=5.3.1"></script>
     <!-- /AGY_BUNDLE_AUTH -->
 
     <div id="v9AppShell" class="v9-app-shell hidden">
@@ -431,14 +431,14 @@
               <div class="v9-setting-row"><div class="v9-setting-meta"><span class="v9-settings-row-title">Save Thresholds</span><span class="v9-settings-hint">Apply 5-hour and 7-day API caps</span></div><div class="v9-setting-ctrl v9-budget-actions"><span id="v9SettingsBudgetSaved" class="v9-inline-saved hidden" role="status" aria-live="polite">Saved &#x2713;</span><button type="submit" id="v9SettingsBudgetSaveBtn" class="v9-nav-btn v9-btn-primary">Save Limits</button></div></div>
             </form>
             <section id="v9SettingsBillingOverridesMount" class="v9-settings-section" aria-label="Membership billing overrides"></section>
-            <section class="v9-settings-section" aria-label="Price Book and Model Catalog"><h3 class="v9-settings-label">Price Book &amp; Model Catalog</h3><div class="v9-setting-row"><div class="v9-setting-meta"><span class="v9-settings-row-title">Price Book &amp; Model Catalog</span><span class="v9-settings-hint">Bundled pricing revisions and model diffs</span></div><div class="v9-setting-ctrl"><button type="button" id="v9SettingsPriceBookBtn" class="v9-nav-btn">Price Book &amp; Model Diff</button></div></div></section>
+            <section class="v9-settings-section" aria-label="Price Book and Model Catalog"><h3 class="v9-settings-label">Price Book &amp; Model Catalog</h3><div class="v9-setting-row"><div class="v9-setting-meta"><span class="v9-settings-row-title">Price Book &amp; Model Catalog</span><span class="v9-settings-hint">Bundled pricing revisions and model diffs</span></div><div class="v9-setting-ctrl"><button type="button" id="v9SettingsPriceBookBtn" class="v9-nav-btn">Price Book &amp; Model Diff</button></div></div><div id="v9SettingsPulseDriftMount" class="v9-settings-pulse-mount" hidden></div></section>
             <section class="v9-settings-section" aria-label="Release checks"><h3 class="v9-settings-label">Updates</h3><div class="v9-setting-row"><div class="v9-setting-meta"><label class="v9-settings-row-title" for="v9SettingsUpdateCheck">Check GitHub Releases</label><span id="v9SettingsUpdateStatus" class="v9-settings-hint">Automatic GitHub release checks are enabled.</span></div><div class="v9-setting-ctrl"><input type="checkbox" id="v9SettingsUpdateCheck" class="v9-switch" checked /></div></div></section>
           </div>
         </div>
       </section>
       <section id="v9DrawerPanelAbout" class="v9-drawer-panel" role="tabpanel" aria-labelledby="v9DrawerTabAbout" data-drawer-panel="about" tabindex="0" hidden>
         <div id="v9AboutBody" class="v9-dialog-body v9-about-body">
-          <div class="v9-about-banner"><div class="v9-version-pair"><span class="v9-version-chip">Installed <span id="v9AboutInstalled">5.3.0</span></span><span class="v9-version-chip">Latest <span id="v9AboutLatest">5.3.0</span></span><span id="v9AboutBadge" class="v9-update-badge">Up to Date</span></div><button type="button" id="v9AboutRefreshBtn" class="v9-nav-btn">Check for Updates</button></div>
+          <div class="v9-about-banner"><div class="v9-version-pair"><span class="v9-version-chip">Installed <span id="v9AboutInstalled">5.3.1</span></span><span class="v9-version-chip">Latest <span id="v9AboutLatest">5.3.1</span></span><span id="v9AboutBadge" class="v9-update-badge">Up to Date</span></div><button type="button" id="v9AboutRefreshBtn" class="v9-nav-btn">Check for Updates</button></div>
           <div id="v9AboutStatus" class="v9-settings-hint" role="status" aria-live="polite"></div>
           <section id="v9AboutHealthSection" class="v9-about-section" aria-label="Workstation code health and backup"><details class="v9-card v9-audit-drawer" id="v9HealthDrawer"><summary><span id="v9HealthDrawerTitle">Workstation Code Health, Routing &amp; 3-2-1 Backup</span><span id="v9HealthSummary" class="v9-card-sub"></span></summary><div id="v9HealthBody"></div></details></section>
           <section id="v9ChangelogBody" class="v9-about-section" aria-label="Release notes"><div class="v9-pal-head"><h3 class="v9-settings-label">Release Notes</h3><span id="v9AboutNotesSource" class="v9-card-sub">Local CHANGELOG Fallback</span></div><div id="v9AboutNotes" class="v9-release-notes"></div></section>
@@ -447,7 +447,7 @@
           <section class="v9-about-section" aria-label="Visual metric glossary"><h3 class="v9-settings-label">Metric Glossary</h3><div id="v9MetricGlossary" class="v9-glossary-grid"></div></section>
         </div>
       </section>
-      <section id="v9DrawerPanelNewsfeed" class="v9-drawer-panel" role="tabpanel" aria-labelledby="v9DrawerTabNewsfeed" data-drawer-panel="newsfeed" tabindex="0" hidden><div id="v9DrawerNewsfeedSlot" class="v9-drawer-slot"><p class="v9-settings-hint">Release highlights, price book sync, and telemetry updates.</p></div></section>
+      <section id="v9DrawerPanelNewsfeed" class="v9-drawer-panel" role="tabpanel" aria-labelledby="v9DrawerTabNewsfeed" data-drawer-panel="newsfeed" tabindex="0" hidden><div id="v9OawPulseMount" class="v9-oaw-pulse-mount" hidden><oaw-pulse-feed id="v9DrawerOawPulse" project="agy-nexus-mcp" variant="drawer" theme="auto" show-filters></oaw-pulse-feed></div><div id="v9DrawerNewsfeedSlot" class="v9-drawer-slot"><p class="v9-settings-hint">Release highlights, price book sync, and telemetry updates.</p></div></section>
       <section id="v9DrawerPanelIssue" class="v9-drawer-panel" role="tabpanel" aria-labelledby="v9DrawerTabIssue" data-drawer-panel="issue" tabindex="0" hidden><div id="v9DrawerIssueSlot" class="v9-drawer-slot"><p class="v9-settings-hint">Issue diagnostics summary and GitHub issue prefill.</p></div></section>
     </div>
     <footer class="v9-profile-footer"><button type="button" id="v9LockBtn" class="v9-nav-btn v9-drawer-lock-btn hidden" aria-label="Lock Studio" title="Lock Studio"><svg class="v9-ico" width="14" height="14" aria-hidden="true"><use href="#fa-lock" /></svg><span>Lock Studio</span></button></footer>
@@ -458,10 +458,11 @@
   <div id="v9Toast" class="v9-toast hidden" role="status" aria-live="polite"></div>
 
   <!-- AGY_BUNDLE_DEFER -->
-  <script src="/web/v9/dist/v9_vendor.6e33bb74.min.js?v=5.3.0" defer></script>
-  <script src="/web/demo_snapshot.js?v=5.3.0" defer></script>
-  <script src="/web/v9/dist/v9_gallery_tools.cc494492.min.js?v=5.3.0" defer></script>
-  <script src="/web/v9/dist/v9_studio_js.e79996fd.min.js?v=5.3.0" defer></script>
+  <script src="/web/v9/dist/v9_vendor.6e33bb74.min.js?v=5.3.1" defer></script>
+  <script src="/web/demo_snapshot.js?v=5.3.1" defer></script>
+  <script src="/web/v9/dist/v9_gallery_tools.cc494492.min.js?v=5.3.1" defer></script>
+  <script src="/web/v9/dist/v9_studio_js.3e153c9f.min.js?v=5.3.1" defer></script>
   <!-- /AGY_BUNDLE_DEFER -->
+  <script type="module" src="https://pulse.oaworkbench.org/v1/pulse-feed.js"></script>
 </body>
 </html>

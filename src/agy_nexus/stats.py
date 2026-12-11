@@ -14,6 +14,7 @@ from . import __version__
 from agy_nexus.api_digest import collect_digest_evidence, get_digest_summary
 from agy_nexus import config as cfg
 from .code_health import get_code_health_summary
+from .pulse_sync import read_pulse_web_summary
 from agy_nexus.error_telemetry import attach_error_summary
 from agy_nexus.cost_ledger import compute_hourly_whiskers, load_cost_ledger, merge_and_persist_cost_ledger, read_model_drift_status
 from agy_nexus.model_pricing import build_billing_comparison, build_calibrator_and_sync_billing, compute_step_cost_micros, get_canonical_model_keys, get_model_specs_map, resolve_rate_epoch, split_estimated_tokens
@@ -407,7 +408,7 @@ def _assemble_stats_output(
         "usage_calibrator": cal_summary, "model_drift_status": drift_status,
         "wire_telemetry": rc["wire_telemetry"] if "wire_telemetry" in rc else get_wire_telemetry_summary(bg_dir, limit=250, data_dir=base_data),
         "routing_telemetry": tree_bundle.get("routing_telemetry", {}), "backup_321": tree_bundle.get("backup_321", {}),
-        "code_health": rc["code_health"] if "code_health" in rc else get_code_health_summary(bg_dir=bg_dir),
+        "code_health": rc["code_health"] if "code_health" in rc else get_code_health_summary(bg_dir=bg_dir), "pulse_pricing": read_pulse_web_summary(bg_dir),
     }
     eff_bg, eff_brain = Path(bg_dir or cfg.AGY_BG_DIR), Path(rc.get("brain_dir") or ((base_data / "brain") if base_data else cfg.AGY_BRAIN_DIR))
     eff_conv_cache = rc["conv_cache"] if "conv_cache" in rc else (full_conv_cache or {})

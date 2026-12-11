@@ -16,10 +16,10 @@ from pathlib import Path
 from typing import Any
 
 REPO_ROOT = Path(__file__).resolve().parent.parent
-if str(REPO_ROOT / "src") not in sys.path:
-    sys.path.insert(0, str(REPO_ROOT / "src"))
-
+for _p in (REPO_ROOT / "src", REPO_ROOT / "scripts"):
+    if str(_p) not in sys.path: sys.path.insert(0, str(_p))
 from agy_nexus import __version__  # noqa: E402
+from showcase_digest_scrub import find_personal_identifier_leaks, scan_repo_source_hygiene  # noqa: E402
 
 _PNG_SIG = b"\x89PNG\r\n\x1a\n"
 _PNG_META_CHUNKS = frozenset({b"tEXt", b"zTXt", b"iTXt", b"eXIf", b"tIME"})
@@ -52,7 +52,7 @@ _ALLOWED_PUBLIC_STRINGS = (
     "https://projects.oaworkbench.org/mcp-adv-netutils/", "https://projects.oaworkbench.org/search-index.json", "https://projects.oaworkbench.org/quiet-ui-skills/search-index.json",
     "https://projects.oaworkbench.org/mcp-adv-netutils/search-index.json", "https://projects.oaworkbench.org", "projects.oaworkbench.org", "https://oaworkbench.org/search-index.json",
     "https://oaworkbench.org", "oaworkbench.org", "https://learn.oaworkbench.org/search-index.json", "https://learn.oaworkbench.org", "learn.oaworkbench.org",
-    "https://research.oaworkbench.org/search-index.json", "https://research.oaworkbench.org", "research.oaworkbench.org", "https://www.oaworkbench.org", "www.oaworkbench.org",
+    "https://research.oaworkbench.org/search-index.json", "https://research.oaworkbench.org", "research.oaworkbench.org", "https://www.oaworkbench.org", "www.oaworkbench.org", "https://pulse.oaworkbench.org/v1/pulse-feed.js", "https://pulse.oaworkbench.org", "pulse.oaworkbench.org",
     "@users.noreply.github.com", "/home/dev/", "/home/dev", "selftest_runner.py", "google-nexus 27.8%", "github.com/sponsors/FrankXLT", "raw.githubusercontent.com/FrankXLT/.github", "FrankXLT Supporters Hall of Fame",
     "172.16.0.0/12", "python3 scripts/sync_agents.py --apply",
 )
@@ -98,7 +98,7 @@ def _render_session_markdown_docs(
             "## Execution Checklist\n"
             "- [x] Sync Quiet UI Studio `Analytics` tokens & zero-CDN ECharts adapters\n"
             "- [x] Reconcile `Billing Metrics`, `Per-Project Client Billing` & `Prompt Cache Savings`\n"
-            "- [x] Ship v5.3.0 Unified Scope Cockpit (`Docs & Captures`: `Tasks · Plan · Handoff · Workflows · Captures`)\n"
+            "- [x] Ship v5.3.1 Unified Scope Cockpit (`Docs & Captures`: `Tasks · Plan · Handoff · Workflows · Captures`)\n"
             "- [x] Validate responsive `Analytics` (`390px / 820px / 1440px`) and `Docs & Captures` views\n"
         ),
         "implementation_plan.md": (
@@ -351,10 +351,10 @@ def _scan_text_file_privacy(
             if _h12(part) in _BANNED_HASHES:
                 findings.append(f"{rel}: hashed private identifier matched `{part[:3]}***`")
                 break
+    findings.extend(f"{rel}: {leak}" for leak in find_personal_identifier_leaks(sanitized))
     return findings
 
-
-def scan_showcase_privacy(out_dir: Path) -> list[str]:
+def scan_showcase_privacy(out_dir: Path, *, include_repo_source: bool = True) -> list[str]:
     """Fail-closed scanner ensuring 0 leaked repos, domains, LAN IPs, UUIDs, secrets, pacing terms, or PNG metadata."""
     findings: list[str] = []
     banned_lits, relay_lits, live_uuids = _load_extra_banned_literals(), _load_live_relay_literals(), _live_brain_uuids()
@@ -365,6 +365,7 @@ def scan_showcase_privacy(out_dir: Path) -> list[str]:
         if fp.suffix.lower() == ".png": findings.extend(_inspect_png_privacy(fp, banned_lits, rel))
         elif fp.suffix.lower() in _TEXT_EXTS or fp.name == ".nojekyll":
             findings.extend(_scan_text_file_privacy(fp, rel, banned_lits, live_uuids, lan_pat, ip_pat, relay_lits))
+    if include_repo_source: findings.extend(scan_repo_source_hygiene(REPO_ROOT))
     return findings
 
 
@@ -448,7 +449,6 @@ def _rewrite_manifest_for_static(raw_manifest: str) -> str:
 
 def build_showcase(out_dir: Path, *, refresh: bool = False) -> dict[str, Any]:
     """Assemble static Three-Route Public Project Site in `out_dir` and enforce 0-leak privacy + copy gates."""
-    if str(REPO_ROOT / "scripts") not in sys.path: sys.path.insert(0, str(REPO_ROOT / "scripts"))
     if refresh:
         import export_depersonalized_showcase as eds
         eds.main()

@@ -58,15 +58,18 @@
     display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 0.45rem;
     min-block-size: 28px; min-inline-size: 0;
   }
+  .v9-ws-notes-toolbar-brand { display: flex; flex-wrap: wrap; align-items: baseline; gap: 0.35rem; min-inline-size: 0; max-inline-size: 100%; }
   .v9-ws-notes-toolbar-controls { display: flex; flex-wrap: wrap; align-items: center; gap: 0.42rem; flex: 1 1 auto; min-inline-size: 0; }
   .v9-ws-notes-toolbar-right { display: inline-flex; align-items: center; gap: 0.4rem; margin-inline-start: auto; flex: 0 0 auto; }
   .v9-ws-notes-toolbar .va-tb-group {
-    box-sizing: border-box; min-block-size: 28px; block-size: 28px; max-block-size: 28px;
-    padding: 1px; gap: 2px; align-items: center; max-inline-size: 100%; overflow-x: auto;
+    box-sizing: border-box; flex: 0 1 auto; min-inline-size: 0; max-inline-size: 100%;
+    min-block-size: 28px; block-size: auto; flex-wrap: wrap;
+    padding: 1px; gap: 2px; align-items: center; overflow: visible;
   }
   .v9-ws-notes-toolbar .va-tb-group .va-tb-btn {
     position: relative; box-sizing: border-box; min-block-size: 24px; block-size: 24px; max-block-size: 24px;
-    min-inline-size: 0; padding: 0 0.48rem; font-family: var(--font-sans); font-size: var(--ts-xs); font-weight: 500; line-height: 1; white-space: nowrap;
+    flex: 0 1 auto; min-inline-size: 0; max-inline-size: 100%; padding: 0 0.48rem;
+    font-family: var(--font-sans); font-size: var(--ts-xs); font-weight: 500; line-height: 1; white-space: nowrap;
   }
   .v9-ws-notes-toolbar .v9-ws-notes-refresh {
     flex: 0 0 auto; margin-inline-start: auto; min-block-size: 28px; block-size: 28px; padding: 0 0.58rem; white-space: nowrap;
@@ -424,7 +427,7 @@
     .v9-handoff-card { padding: 0.56rem 0.72rem; }
     .v9-ws-notes-toolbar { gap: 0.3rem; }
     .v9-ws-notes-toolbar-controls { gap: 0.3rem; }
-    .v9-ws-notes-toolbar .va-tb-group { min-block-size: 28px; block-size: 28px; max-block-size: 28px; }
+    .v9-ws-notes-toolbar .va-tb-group { min-block-size: 28px; block-size: auto; max-block-size: none; flex-wrap: wrap; max-inline-size: 100%; }
     .v9-ws-notes-toolbar .va-tb-group .va-tb-btn { min-block-size: 24px; block-size: 24px; max-block-size: 24px; padding-inline: 0.44rem; }
     #v9WsNotesProjSelect,
     .v9-ws-notes-toolbar #v9WsNotesProjSelect { min-block-size: 28px; block-size: 28px; min-inline-size: 6.2rem; max-inline-size: 7.8rem; padding: 0 0.35rem; font-size: 11px; }
@@ -440,6 +443,10 @@
     .v9-ws-notes-section-summary { position: relative; min-block-size: 32px; padding-block: 0.35rem; box-sizing: border-box; }
   }
   @media (max-width: 520px) {
+    .v9-ws-notes-toolbar { align-items: stretch; }
+    .v9-ws-notes-toolbar-controls { inline-size: 100%; max-inline-size: 100%; }
+    .v9-ws-notes-toolbar .va-tb-group { flex: 0 1 auto; inline-size: auto; max-inline-size: 100%; block-size: auto; max-block-size: none; flex-wrap: wrap; }
+    .v9-ws-notes-toolbar .va-tb-group .va-tb-btn { flex: 0 1 auto; max-inline-size: 100%; }
     .v9-handoff-top { flex-wrap: wrap; gap: 0.45rem; }
     .v9-handoff-main { flex: 1 1 100%; }
     .v9-handoff-actions { flex-wrap: wrap; justify-content: flex-end; }

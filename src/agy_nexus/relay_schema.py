@@ -12,6 +12,7 @@ import time
 from typing import Any
 
 import agy_nexus.lane_guard as lane_guard
+import agy_nexus.project_groups as project_groups
 
 VALID_KINDS = ("STYLE", "BREAKING", "HANDOFF", "FYI", "QUESTION")
 VALID_AFFECTS = ("css", "html", "js", "search-index", "worker", "mcp")
@@ -19,7 +20,7 @@ VALID_RECEIPT_STATUSES = ("unseen", "read", "skipped", "accepted", "replied")
 GEMINI_RECIPIENT_ID = "gemini"
 GEMINI_META: dict[str, Any] = {
     "project_id": GEMINI_RECIPIENT_ID, "project_name": "Google Gemini",
-    "slug": GEMINI_RECIPIENT_ID, "tag": f"@{GEMINI_RECIPIENT_ID}", "is_oaw": False,
+    "slug": GEMINI_RECIPIENT_ID, "tag": f"@{GEMINI_RECIPIENT_ID}", "groups": [],
 }
 STALE_DIRECTED_SECONDS = 72 * 3600
 MAX_SUMMARY_CHARS = 70
@@ -296,204 +297,155 @@ def is_gemini_target(msg: dict[str, Any]) -> bool:
     return GEMINI_RECIPIENT_ID in pids or f"@{GEMINI_RECIPIENT_ID}" in tags
 
 
+def default_group_label(tag: str) -> str:
+    """Return a clean human-readable fallback label for a normalized group tag."""
+    return tag.upper() if len(tag) <= 3 and tag.isalpha() else tag.replace("-", " ").replace("_", " ").title()
+
+def normalize_message_group_fields(msg: dict[str, Any]) -> tuple[str, str, list[str], str]:
+    """Normalize scope and group metadata (mapping legacy scope='oaw' to scope='group')."""
+    raw_scope = str(msg.get("scope") or "").strip()
+    low_scope = raw_scope.lower()
+    if low_scope == "oaw": return "group", "oaw", ["oaw"], "OAW"
+    if low_scope == "group":
+        raw_list = msg.get("group_tags") if isinstance(msg.get("group_tags"), list) else ([msg.get("group_tag")] if msg.get("group_tag") else [])
+        gtags = list(dict.fromkeys(t for item in raw_list if (t := project_groups.normalize_group_tag(item)) and t not in project_groups.RESERVED_GROUP_TAGS))
+        cand_gtag = project_groups.normalize_group_tag(msg.get("group_tag"))
+        gtag = (cand_gtag if cand_gtag not in project_groups.RESERVED_GROUP_TAGS else "") or (gtags[0] if gtags else "")
+        if gtag and gtag not in gtags: gtags = [gtag, *gtags]
+        glabel = str(msg.get("group_label") or "").strip() or (", ".join(default_group_label(t) for t in gtags) if gtags else "")
+        return "group", gtag, gtags, glabel
+    return raw_scope, "", [], ""
+
+def build_group_bundle_metadata(messages: list[dict[str, Any]], *, config_dir: Path | None = None) -> list[dict[str, Any]]:
+    """Merge configured project groups with any group tags present on active relay messages."""
+    by_tag: dict[str, dict[str, Any]] = {str(g["tag"]): {"tag": str(g["tag"]), "label": str(g["label"]), "project_ids": list(g.get("project_ids") or [])} for g in project_groups.list_group_definitions(config_dir=config_dir)}
+    configured = set(by_tag.keys())
+    for msg in messages:
+        if not isinstance(msg, dict): continue
+        norm_scope, _, gtags, glabel = normalize_message_group_fields(msg)
+        if norm_scope != "group": continue
+        pids = [str(p) for p in (msg.get("target_project_ids") or []) if str(p) and str(p) != GEMINI_RECIPIENT_ID]
+        for tag in gtags:
+            if tag not in by_tag:
+                by_tag[tag] = {"tag": tag, "label": glabel if (len(gtags) == 1 and glabel) else default_group_label(tag), "project_ids": list(dict.fromkeys(pids))}
+            elif tag not in configured:
+                by_tag[tag]["project_ids"].extend(p for p in pids if p not in by_tag[tag]["project_ids"])
+    return list(by_tag.values())
+
 def _parse_to_tokens(to_arg: str | list[str] | None, *, config_dir: Path | None) -> tuple[list[str] | None, str, dict[str, Any] | None]:
     """Parse recipient selector argument into normalized target tokens and raw label."""
-    if to_arg is None:
-        return ["@oaw"], "@oaw", None
+    if to_arg is None: return ["@all"], "@all", None
     if isinstance(to_arg, str):
         raw = to_arg.strip()
-        if not raw:
-            return ["@oaw"], "@oaw", None
-        if "," in raw:
-            tokens = [t.strip() for t in raw.split(",") if t.strip()]
+        if not raw: return ["@all"], "@all", None
+        if "," in raw: tokens = [t.strip() for t in raw.split(",") if t.strip()]
         elif any(ch.isspace() for ch in raw):
-            if not raw.startswith("@") and "@" not in raw and lane_guard.resolve_project_identity(raw, config_dir=config_dir, require_existing_dir=False):
+            if not raw.startswith("@") and "@" not in raw and (project_groups.resolve_group_by_token(raw, config_dir=config_dir) or lane_guard.resolve_project_identity(raw, config_dir=config_dir, require_existing_dir=False)):
                 tokens = [raw]
-            else:
-                tokens = [t.strip() for t in re.split(r"[\s,]+", raw) if t.strip()]
-        else:
-            tokens = [raw]
-        return (tokens or ["@oaw"]), raw, None
+            else: tokens = [t.strip() for t in re.split(r"[\s,]+", raw) if t.strip()]
+        else: tokens = [raw]
+        return (tokens or ["@all"]), (raw if tokens else "@all"), None
     if isinstance(to_arg, (list, tuple)):
-        tokens: list[str] = []
+        tokens = []
         for item in to_arg:
-            if not isinstance(item, str):
-                return None, "", schema_error("to", "Recipient entries must be strings")
-            if item.strip():
-                tokens.append(item.strip())
-        return (tokens, ", ".join(tokens), None) if tokens else (["@oaw"], "@oaw", None)
+            if not isinstance(item, str): return None, "", schema_error("to", "Recipient entries must be strings")
+            if item.strip(): tokens.append(item.strip())
+        return (tokens, ", ".join(tokens), None) if tokens else (["@all"], "@all", None)
     return None, "", schema_error("to", "to must be a string or list of strings")
 
-
-def resolve_relay_recipients(
-    to_arg: str | list[str] | None = "@oaw",
-    sender_pid: str = "",
-    *,
-    config_dir: Path | None = None,
-) -> tuple[dict[str, Any] | None, dict[str, Any] | None]:
-    """Resolve @all, @oaw, @gemini, or directed project targets and apply sender exclusion rules."""
+def resolve_relay_recipients(to_arg: str | list[str] | None = "@all", sender_pid: str = "", *, config_dir: Path | None = None) -> tuple[dict[str, Any] | None, dict[str, Any] | None]:
+    """Resolve @all, @gemini, configured @<group>, or directed project targets and apply sender exclusion rules."""
     tokens, to_raw, err = _parse_to_tokens(to_arg, config_dir=config_dir)
-    if err or tokens is None:
-        return None, err
+    if err or tokens is None: return None, err
     resolved_by_id: dict[str, dict[str, Any]] = {}
-    saw_all, saw_oaw, saw_gemini = False, False, False
+    saw_all, saw_gemini, group_tags, group_labels = False, False, [], {}
     for tok in tokens:
         low = tok.lower()
-        if low == "@all":
+        if low in ("@all", "all"):
             saw_all = True
-            for proj in lane_guard.list_active_projects(config_dir=config_dir, require_existing_dir=True):
-                resolved_by_id[str(proj["project_id"])] = proj
-        elif low == "@oaw":
-            saw_oaw = True
-            for proj in lane_guard.resolve_oaw_projects(config_dir=config_dir):
-                resolved_by_id[str(proj["project_id"])] = proj
-        elif low == f"@{GEMINI_RECIPIENT_ID}":
-            saw_gemini = True
-            resolved_by_id[GEMINI_RECIPIENT_ID] = dict(GEMINI_META)
+            for proj in lane_guard.list_active_projects(config_dir=config_dir, require_existing_dir=True): resolved_by_id[str(proj["project_id"])] = proj
+        elif low in (f"@{GEMINI_RECIPIENT_ID}", GEMINI_RECIPIENT_ID):
+            saw_gemini = True; resolved_by_id[GEMINI_RECIPIENT_ID] = dict(GEMINI_META)
+        elif (grp := project_groups.resolve_group_by_token(tok, config_dir=config_dir)) is not None:
+            gtag = str(grp["tag"])
+            if gtag not in group_tags: group_tags.append(gtag)
+            group_labels[gtag] = str(grp.get("label") or default_group_label(gtag))
+            for proj in project_groups.resolve_group_projects(gtag, config_dir=config_dir): resolved_by_id[str(proj["project_id"])] = proj
         else:
             ident = tok.lstrip("@").strip() if tok.startswith("@") else tok
             proj = lane_guard.resolve_project_identity(tok, config_dir=config_dir, require_existing_dir=False) if ident else None
             if proj is None or proj.get("archived") or proj.get("is_archived"):
-                return None, schema_error("to", f"Unknown or archived relay target: {tok!r}")
+                return None, {"ok": False, "status": "RELAY_RECIPIENT_UNKNOWN", "field": "to", "error": f"Unknown or archived relay target: {tok!r}. Expected @all, @gemini, configured @<group>, or <project>."}
             resolved_by_id[str(proj["project_id"])] = proj
-
     all_pids = list(resolved_by_id.keys())
-    scope = "all" if saw_all else ("oaw" if saw_oaw else (GEMINI_RECIPIENT_ID if saw_gemini and all_pids == [GEMINI_RECIPIENT_ID] else "directed"))
-    sender_self_directed = bool(sender_pid and not saw_all and not saw_oaw and not saw_gemini and all_pids == [sender_pid])
+    scope = "all" if saw_all else ("group" if group_tags else (GEMINI_RECIPIENT_ID if saw_gemini and all_pids == [GEMINI_RECIPIENT_ID] else "directed"))
+    sender_self_directed = bool(sender_pid and not saw_all and not group_tags and not saw_gemini and all_pids == [sender_pid])
     target_pids = list(all_pids) if sender_self_directed else [pid for pid in all_pids if pid == GEMINI_RECIPIENT_ID or pid != sender_pid]
     return {
-        "scope": scope,
-        "to_raw": to_raw,
-        "target_project_ids": target_pids,
-        "target_tags": [str(resolved_by_id[pid].get("tag") or f"@{resolved_by_id[pid].get('slug') or pid}") for pid in target_pids],
+        "scope": scope, "to_raw": to_raw, "group_tag": group_tags[0] if scope == "group" else "",
+        "group_tags": list(group_tags) if scope == "group" else [], "group_label": ", ".join(group_labels[t] for t in group_tags) if scope == "group" else "",
+        "target_project_ids": target_pids, "target_tags": [str(resolved_by_id[pid].get("tag") or f"@{resolved_by_id[pid].get('slug') or pid}") for pid in target_pids],
         "target_names": {pid: str(resolved_by_id[pid].get("project_name") or resolved_by_id[pid].get("slug") or pid) for pid in target_pids},
-        "sender_self_directed": sender_self_directed,
-        "is_gemini_request": saw_gemini,
+        "sender_self_directed": sender_self_directed, "is_gemini_request": saw_gemini,
     }, None
-
 
 def _iso_from_ts(ts_val: float) -> str:
     return datetime.fromtimestamp(ts_val, tz=timezone.utc).isoformat().replace("+00:00", "Z")
 
-
 def _demo_msg(spec: dict[str, Any], projects: dict[str, dict[str, Any]], now_ts: float) -> dict[str, Any]:
     """Expand a concise demo note specification into a full unlocked Project Note message."""
-    sender = projects[spec["sender"]]
-    targets = [projects[s] for s in spec["targets"]]
+    sender, targets = projects[spec["sender"]], [projects[s] for s in spec["targets"]]
     details: dict[str, list[dict[str, str]]] = {k: [] for k in ("read", "accepted", "replied", "skipped", "unseen")}
     receipts: dict[str, dict[str, Any]] = {}
     for proj in targets:
         st, offset_s = spec["receipts"][proj["slug"]]
-        upd_ts = now_ts - offset_s
-        details[st].append({"project_id": proj["project_id"], "project_name": proj["project_name"], "slug": proj["slug"], "tag": proj["tag"], "status": st, "updated_at": _iso_from_ts(upd_ts), "linked_handoff_id": ""})
-        receipts[proj["project_id"]] = {"status": st, "updated_at": _iso_from_ts(upd_ts), "linked_handoff_id": ""}
+        upd_iso = _iso_from_ts(now_ts - offset_s)
+        details[st].append({"project_id": proj["project_id"], "project_name": proj["project_name"], "slug": proj["slug"], "tag": proj["tag"], "status": st, "updated_at": upd_iso, "linked_handoff_id": ""})
+        receipts[proj["project_id"]] = {"status": st, "updated_at": upd_iso, "linked_handoff_id": ""}
     ro, acc, rep, skp, uns = (len(details[k]) for k in ("read", "accepted", "replied", "skipped", "unseen"))
-    created_ts = now_ts - spec["age_s"]
+    created_ts, is_grp = now_ts - spec["age_s"], spec["scope"] == "group"
     return {
         "id": spec["id"], "kind": spec["kind"], "area": spec["area"], "summary": spec["summary"],
         "header": f"[{spec['kind']}][{spec['area']}] {spec['summary']}", "affects": spec["affects"],
-        "scope": spec["scope"], "to_raw": spec["to_raw"], "sender_project_id": sender["project_id"],
-        "sender_project_name": sender["project_name"], "sender_slug": sender["slug"], "sender_tag": sender["tag"],
-        "target_project_ids": [p["project_id"] for p in targets], "target_tags": [p["tag"] for p in targets],
-        "target_names": {p["project_id"]: p["project_name"] for p in targets}, "what_and_why": spec["prose"],
-        "technical_nugget": spec["nugget"], "references": spec["refs"], "created_at": _iso_from_ts(created_ts),
-        "created_ts": created_ts, "age": spec["age"], "is_stale": bool(spec.get("stale")), "retracted": False,
-        "supersedes_id": spec.get("supersedes", ""), "superseded_by": spec.get("superseded_by", ""),
-        "superseded_at": _iso_from_ts(now_ts - spec["sup_age_s"]) if spec.get("sup_age_s") else "",
-        "my_status": "sent",
+        "scope": spec["scope"], "group_tag": spec.get("group_tag", "") if is_grp else "",
+        "group_tags": list(spec.get("group_tags") or []) if is_grp else [], "group_label": spec.get("group_label", "") if is_grp else "",
+        "to_raw": spec["to_raw"], "sender_project_id": sender["project_id"], "sender_project_name": sender["project_name"],
+        "sender_slug": sender["slug"], "sender_tag": sender["tag"], "target_project_ids": [p["project_id"] for p in targets],
+        "target_tags": [p["tag"] for p in targets], "target_names": {p["project_id"]: p["project_name"] for p in targets},
+        "what_and_why": spec["prose"], "technical_nugget": spec["nugget"], "references": spec["refs"],
+        "created_at": _iso_from_ts(created_ts), "created_ts": created_ts, "age": spec["age"], "is_stale": bool(spec.get("stale")),
+        "retracted": False, "supersedes_id": spec.get("supersedes", ""), "superseded_by": spec.get("superseded_by", ""),
+        "superseded_at": _iso_from_ts(now_ts - spec["sup_age_s"]) if spec.get("sup_age_s") else "", "my_status": "sent",
         "is_gemini_request": bool(spec.get("is_gemini_request") or spec["scope"] == GEMINI_RECIPIENT_ID or GEMINI_RECIPIENT_ID in receipts),
         "gemini_status": str((receipts.get(GEMINI_RECIPIENT_ID) or {}).get("status") or "unseen") if GEMINI_RECIPIENT_ID in receipts else "",
         "counts": {"read": ro + acc + rep, "read_only": ro, "accepted": acc, "replied": rep, "skipped": skp, "unseen": uns, "total": len(targets)},
         "receipts": receipts, "receipt_details": details,
     }
 
-
 def build_demo_relay_snapshot(version: str = "") -> dict[str, Any]:
-    """Return a synthetic, depersonalized Overwatch Note bundle matching unlocked /web/api/workspace-notes."""
+    """Return a synthetic, depersonalized Project Note bundle matching unlocked /web/api/relay."""
     now_ts = float(int(time.time()))
     catalog = [
-        ("demo-proj-agy-nexus-mcp", "AGY Nexus MCP", "agy-nexus-mcp", True, "Hardening cross-repo project note tools", "Publish mobile drawer polish"),
-        ("demo-proj-quiet-ui-skills", "Quiet UI Skills", "quiet-ui-skills", True, "Refining monochrome card spacing", "Audit accessible focus rings"),
-        ("demo-proj-oaw-platform", "OAW Platform", "oaw-platform", True, "Aligning top navigation search bar", "Verify worker cache headers"),
-        ("demo-proj-oaw-learn", "OAW Learn", "oaw-learn", True, "Updating lesson card typography", "Adopt shared search modal"),
-        ("demo-proj-oaw-research-workspace", "OAW Research Workspace", "oaw-research-workspace", True, "Testing dark theme contrast", "Sync header breakpoint tokens"),
-        ("demo-proj-oaw-projects-hub", "OAW Projects Hub", "oaw-projects-hub", True, "Reviewing project directory tiles", "Enable federated search query"),
-        ("demo-proj-advanced-network-utilities", "Advanced Network Utilities", "advanced-network-utilities", False, "Tuning packet trace summaries", "Export clean diagnostic tables"),
+        ("demo-proj-agy-nexus-mcp", "AGY Nexus MCP", "agy-nexus-mcp", ["core"], "Hardening cross-repo project note tools", "Publish mobile drawer polish"),
+        ("demo-proj-quiet-ui-skills", "Quiet UI Skills", "quiet-ui-skills", ["core"], "Refining monochrome card spacing", "Audit accessible focus rings"),
+        ("demo-proj-telemetry-hub", "Telemetry Hub", "telemetry-hub", ["core", "platform"], "Aligning top navigation search bar", "Verify worker cache headers"),
+        ("demo-proj-schema-registry", "Schema Registry", "schema-registry", ["platform"], "Updating schema card typography", "Adopt shared search modal"),
+        ("demo-proj-docs-portal", "Docs Portal", "docs-portal", ["platform"], "Testing dark theme contrast", "Sync header breakpoint tokens"),
+        ("demo-proj-advanced-network-utilities", "Advanced Network Utilities", "advanced-network-utilities", [], "Tuning packet trace summaries", "Export clean diagnostic tables"),
     ]
-    projects = {s: {"project_id": pid, "project_name": name, "slug": s, "tag": f"@{s}", "is_oaw": oaw} for pid, name, s, oaw, _, _ in catalog}
+    groups = [{"tag": tag, "label": label, "project_ids": [pid for pid, _, _, grps, _, _ in catalog if tag in grps]} for tag, label in (("core", "Core"), ("platform", "Platform"))]
+    projects = {s: {"project_id": pid, "project_name": name, "slug": s, "tag": f"@{s}", "groups": list(grps)} for pid, name, s, grps, _, _ in catalog}
     projects[GEMINI_RECIPIENT_ID] = dict(GEMINI_META)
-    statuses = [
-        {
-            "project_id": pid, "project_name": name, "slug": s, "tag": f"@{s}", "is_oaw": oaw,
-            "working_on_now": cur, "up_next": nxt, "updated_at": _iso_from_ts(now_ts - (i + 1) * 1800),
-            "updated_ts": now_ts - (i + 1) * 1800, "age": f"{(i + 1) * 30}m ago",
-        }
-        for i, (pid, name, s, oaw, cur, nxt) in enumerate(catalog)
-    ]
-    oaw_slugs = [s for _, _, s, oaw, _, _ in catalog if oaw]
+    statuses = [{"project_id": pid, "project_name": name, "slug": s, "tag": f"@{s}", "groups": list(grps), "working_on_now": cur, "up_next": nxt, "updated_at": _iso_from_ts(now_ts - (i + 1) * 1800), "updated_ts": now_ts - (i + 1) * 1800, "age": f"{(i + 1) * 30}m ago"} for i, (pid, name, s, grps, cur, nxt) in enumerate(catalog)]
+    core_slugs = [s for _, _, s, grps, _, _ in catalog if "core" in grps]
+    platform_slugs = [s for _, _, s, grps, _, _ in catalog if "platform" in grps]
     all_slugs = [s for _, _, s, _, _, _ in catalog]
     specs = [
-        {
-            "id": "rly-0006", "kind": "QUESTION", "area": "share-fallback", "summary": "Confirm Web Share clipboard fallback across compact desktop drawers",
-            "affects": ["js", "mcp"], "scope": "gemini", "to_raw": "@gemini", "sender": "agy-nexus-mcp",
-            "targets": ["gemini"], "age_s": 3600, "age": "1h ago", "is_gemini_request": True,
-            "prose": "Need an architectural review on whether share actions without navigator share support should copy the card link silently or open an inline toast.",
-            "nugget": "const canShare = typeof navigator.share === 'function';",
-            "refs": [{"repo_commit": "agy-nexus-mcp@4f5e6a7", "path_span": "web/v9/v9_workspace_notes.js#L45-L68", "session_id": "demo-sess-06"}],
-            "receipts": {"gemini": ("unseen", 3600)},
-        },
-        {
-            "id": "rly-0005", "kind": "FYI", "area": "nav-search", "summary": "Federated search index refreshed across OAW docs and tools",
-            "affects": ["search-index", "js"], "scope": "all", "to_raw": "@all", "sender": "oaw-platform",
-            "targets": [s for s in all_slugs if s != "oaw-platform"], "age_s": 7200, "age": "2h ago",
-            "prose": "The shared site search index now covers newly added workbench topics so readers find cross-site guides from any header bar.",
-            "nugget": "window.OAW_SEARCH_MANIFEST_VERSION = '2026.11.2';",
-            "refs": [{"repo_commit": "oaw-platform@a1b2c3d", "path_span": "web/search_index.js#L12-L40", "session_id": "demo-sess-05"}],
-            "receipts": {"agy-nexus-mcp": ("read", 3600), "quiet-ui-skills": ("read", 3000), "oaw-learn": ("unseen", 7200), "oaw-research-workspace": ("read", 2400), "oaw-projects-hub": ("accepted", 1800), "advanced-network-utilities": ("skipped", 1200)},
-        },
-        {
-            "id": "rly-0004", "kind": "BREAKING", "area": "topbar-tokens", "summary": "Header height standardized to 56px across desktop viewports",
-            "affects": ["css", "html"], "scope": "oaw", "to_raw": "@oaw", "sender": "oaw-platform",
-            "targets": [s for s in oaw_slugs if s != "oaw-platform"], "age_s": 21600, "age": "6h ago",
-            "prose": "All workbench sites now share one top bar height so switching between tabs never shifts the layout vertically.",
-            "nugget": ":root {\n  --oaw-topbar-h: 56px;\n}",
-            "refs": [{"repo_commit": "oaw-platform@d4e5f6a", "path_span": "web/topbar.css#L1-L18", "session_id": "demo-sess-04"}],
-            "receipts": {"agy-nexus-mcp": ("accepted", 14000), "quiet-ui-skills": ("replied", 12000), "oaw-learn": ("read", 9000), "oaw-research-workspace": ("unseen", 21600), "oaw-projects-hub": ("accepted", 7200)},
-        },
-        {
-            "id": "rly-0002", "kind": "STYLE", "area": "card-spacing", "summary": "Use 16px internal padding and 1px hairline border on tiles",
-            "affects": ["css"], "scope": "oaw", "to_raw": "@oaw", "sender": "quiet-ui-skills",
-            "targets": [s for s in oaw_slugs if s != "quiet-ui-skills"], "age_s": 64800, "age": "18h ago", "supersedes": "rly-0001",
-            "prose": "Updated tile spacing removes crowded margins on compact tablets and supersedes the earlier 12px density guideline.",
-            "nugget": ".oaw-card { padding: 16px; border: 1px solid var(--border-hairline); }",
-            "refs": [{"repo_commit": "quiet-ui-skills@7c8d9e0", "path_span": "styles/cards.css#L22-L35", "session_id": "demo-sess-02"}],
-            "receipts": {"agy-nexus-mcp": ("accepted", 40000), "oaw-platform": ("read", 32000), "oaw-learn": ("read", 28000), "oaw-research-workspace": ("accepted", 20000), "oaw-projects-hub": ("read", 18000)},
-        },
-        {
-            "id": "rly-0003", "kind": "HANDOFF", "area": "worker-cache", "summary": "Verify edge cache bypass rules on lesson media bundles",
-            "affects": ["worker"], "scope": "directed", "to_raw": "@oaw-learn", "sender": "agy-nexus-mcp",
-            "targets": ["oaw-learn"], "age_s": 96 * 3600, "age": "4d ago", "stale": True,
-            "prose": "Lesson media headers need a quick verification pass before weekend traffic arrives so signed gallery images refresh immediately.",
-            "nugget": "Cache-Control: private, max-age=604800",
-            "refs": [{"repo_commit": "agy-nexus-mcp@112233a", "path_span": "src/agy_nexus/web_routes.py#L170-L180", "session_id": "demo-sess-03"}],
-            "receipts": {"oaw-learn": ("unseen", 96 * 3600)},
-        },
-        {
-            "id": "rly-0001", "kind": "STYLE", "area": "card-spacing", "summary": "Initial 12px padding baseline for summary tiles",
-            "affects": ["css"], "scope": "oaw", "to_raw": "@oaw", "sender": "quiet-ui-skills",
-            "targets": [s for s in oaw_slugs if s != "quiet-ui-skills"], "age_s": 5 * 86400, "age": "5d ago", "superseded_by": "rly-0002", "sup_age_s": 64800,
-            "prose": "Earlier compact tile padding kept rows dense before tablet testing showed 16px improves visual balance.",
-            "nugget": ".oaw-card { padding: 12px; }",
-            "refs": [{"repo_commit": "quiet-ui-skills@010203b", "path_span": "styles/cards.css#L10-L18", "session_id": "demo-sess-01"}],
-            "receipts": {"agy-nexus-mcp": ("read", 4 * 86400), "oaw-platform": ("read", 4 * 86400), "oaw-learn": ("read", 4 * 86400), "oaw-research-workspace": ("read", 4 * 86400), "oaw-projects-hub": ("read", 4 * 86400)},
-        },
+        {"id": "rly-0006", "kind": "QUESTION", "area": "share-fallback", "summary": "Confirm Web Share clipboard fallback across compact desktop drawers", "affects": ["js", "mcp"], "scope": "gemini", "to_raw": "@gemini", "sender": "agy-nexus-mcp", "targets": ["gemini"], "age_s": 3600, "age": "1h ago", "is_gemini_request": True, "prose": "Need an architectural review on whether share actions without navigator share support should copy the card link silently or open an inline toast.", "nugget": "const canShare = typeof navigator.share === 'function';", "refs": [{"repo_commit": "agy-nexus-mcp@4f5e6a7", "path_span": "web/v9/v9_workspace_notes.js#L45-L68", "session_id": "demo-sess-06"}], "receipts": {"gemini": ("unseen", 3600)}},
+        {"id": "rly-0005", "kind": "FYI", "area": "nav-search", "summary": "Federated search index refreshed across workspace docs and tools", "affects": ["search-index", "js"], "scope": "all", "to_raw": "@all", "sender": "telemetry-hub", "targets": [s for s in all_slugs if s != "telemetry-hub"], "age_s": 7200, "age": "2h ago", "prose": "The shared site search index now covers newly added workbench topics so readers find cross-site guides from any header bar.", "nugget": "window.NX_SEARCH_MANIFEST_VERSION = '2026.11.2';", "refs": [{"repo_commit": "telemetry-hub@a1b2c3d", "path_span": "web/search_index.js#L12-L40", "session_id": "demo-sess-05"}], "receipts": {"agy-nexus-mcp": ("read", 3600), "quiet-ui-skills": ("read", 3000), "schema-registry": ("accepted", 1800), "docs-portal": ("unseen", 7200), "advanced-network-utilities": ("skipped", 1200)}},
+        {"id": "rly-0004", "kind": "BREAKING", "area": "topbar-tokens", "summary": "Header height standardized to 56px across desktop viewports", "affects": ["css", "html"], "scope": "group", "group_tag": "platform", "group_tags": ["platform"], "group_label": "Platform", "to_raw": "@platform", "sender": "telemetry-hub", "targets": [s for s in platform_slugs if s != "telemetry-hub"], "age_s": 21600, "age": "6h ago", "prose": "All platform portals now share one top bar height so switching between tabs never shifts the layout vertically.", "nugget": ":root {\n  --nx-topbar-h: 56px;\n}", "refs": [{"repo_commit": "telemetry-hub@d4e5f6a", "path_span": "web/topbar.css#L1-L18", "session_id": "demo-sess-04"}], "receipts": {"schema-registry": ("accepted", 7200), "docs-portal": ("unseen", 21600)}},
+        {"id": "rly-0002", "kind": "STYLE", "area": "card-spacing", "summary": "Use 16px internal padding and 1px hairline border on tiles", "affects": ["css"], "scope": "group", "group_tag": "core", "group_tags": ["core"], "group_label": "Core", "to_raw": "@core", "sender": "quiet-ui-skills", "targets": [s for s in core_slugs if s != "quiet-ui-skills"], "age_s": 64800, "age": "18h ago", "supersedes": "rly-0001", "prose": "Updated tile spacing removes crowded margins on compact tablets and supersedes the earlier 12px density guideline.", "nugget": ".nx-card { padding: 16px; border: 1px solid var(--border-hairline); }", "refs": [{"repo_commit": "quiet-ui-skills@7c8d9e0", "path_span": "styles/cards.css#L22-L35", "session_id": "demo-sess-02"}], "receipts": {"agy-nexus-mcp": ("accepted", 40000), "telemetry-hub": ("read", 32000)}},
+        {"id": "rly-0003", "kind": "HANDOFF", "area": "worker-cache", "summary": "Verify edge cache bypass rules on portal media bundles", "affects": ["worker"], "scope": "directed", "to_raw": "@docs-portal", "sender": "agy-nexus-mcp", "targets": ["docs-portal"], "age_s": 96 * 3600, "age": "4d ago", "stale": True, "prose": "Portal media headers need a quick verification pass before weekend traffic arrives so signed gallery images refresh immediately.", "nugget": "Cache-Control: private, max-age=604800", "refs": [{"repo_commit": "agy-nexus-mcp@112233a", "path_span": "src/agy_nexus/web_routes.py#L170-L180", "session_id": "demo-sess-03"}], "receipts": {"docs-portal": ("unseen", 96 * 3600)}},
+        {"id": "rly-0001", "kind": "STYLE", "area": "card-spacing", "summary": "Initial 12px padding baseline for summary tiles", "affects": ["css"], "scope": "group", "group_tag": "core", "group_tags": ["core"], "group_label": "Core", "to_raw": "@core", "sender": "quiet-ui-skills", "targets": [s for s in core_slugs if s != "quiet-ui-skills"], "age_s": 5 * 86400, "age": "5d ago", "superseded_by": "rly-0002", "sup_age_s": 64800, "prose": "Earlier compact tile padding kept rows dense before tablet testing showed 16px improves visual balance.", "nugget": ".nx-card { padding: 12px; }", "refs": [{"repo_commit": "quiet-ui-skills@010203b", "path_span": "styles/cards.css#L10-L18", "session_id": "demo-sess-01"}], "receipts": {"agy-nexus-mcp": ("read", 4 * 86400), "telemetry-hub": ("read", 4 * 86400)}},
     ]
-    return {
-        "ok": True,
-        "locked": False,
-        "demo": True,
-        "version": version,
-        "counts": {"active_30d_count": 5, "unread_count": 4, "directed_count": 1, "gemini_count": 1, "stale_count": 1, "superseded_count": 1, "active_projects_count": len(catalog)},
-        "project_statuses": statuses,
-        "messages": [_demo_msg(spec, projects, now_ts) for spec in specs],
-    }
+    return {"ok": True, "locked": False, "demo": True, "version": version, "counts": {"active_30d_count": 5, "unread_count": 4, "directed_count": 1, "gemini_count": 1, "stale_count": 1, "superseded_count": 1, "active_projects_count": len(catalog)}, "groups": groups, "project_statuses": statuses, "messages": [_demo_msg(spec, projects, now_ts) for spec in specs]}

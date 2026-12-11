@@ -23,12 +23,15 @@ from agy_nexus import (
     tools_relay, tools_session, tools_workspace, uploads, web_auth_routes,
     web_routes, wire_schemas, workspace as ws_mod,
 )
-from agy_nexus.lane_guard import CANONICAL_OAW_PROJECTS
 
 _PHRASE = "cobalt passkey lease vault"
 _SECRET = "bearer-path-secret-v48b1"
 _PNG_1X1 = base64.b64decode("iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO7Z0dcAAAAASUVORK5CYII=")
-_PID_A, _PID_B = "a97e4c10-2600-4a91-8b2c-1e75c90a0301", "195ef94f-fcdf-4238-b177-bda3dc3c36d7"
+_PID_A, _PID_B = "10000000-0000-4000-8000-000000000001", "10000000-0000-4000-8000-000000000002"
+_MOCK_PROJECTS = {
+    _PID_A: {"slug": "alpha-core", "name": "Alpha Core"},
+    _PID_B: {"slug": "beta-platform", "name": "Beta Platform"},
+}
 
 
 def _setup_isolated_env(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> dict[str, Any]:
@@ -37,7 +40,7 @@ def _setup_isolated_env(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> dict
     db_file = data_dir / "conversation_summaries.db"
     for d in (brain_dir, bg_dir, proj_dir, ws_dir / "workbooks", cfg_ws_dir, cfg_dir / "projects", data_dir / "worktrees"):
         d.mkdir(parents=True, exist_ok=True)
-    ws_a, ws_b = proj_dir / CANONICAL_OAW_PROJECTS[_PID_A]["slug"], proj_dir / CANONICAL_OAW_PROJECTS[_PID_B]["slug"]
+    ws_a, ws_b = proj_dir / _MOCK_PROJECTS[_PID_A]["slug"], proj_dir / _MOCK_PROJECTS[_PID_B]["slug"]
     for pid, ws_p in ((_PID_A, ws_a), (_PID_B, ws_b)):
         ws_p.mkdir(parents=True, exist_ok=True)
         for args in (("init",), ("config", "user.name", "Bot"), ("config", "user.email", "bot@example.com")):
@@ -47,7 +50,7 @@ def _setup_isolated_env(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> dict
         subprocess.run(["git", "-C", str(ws_p), "commit", "-m", "init"], capture_output=True, check=True)
         (ws_p / "README.md").write_text(f"# {pid}\nmodified\n", encoding="utf-8")
         (cfg_dir / "projects" / f"{pid}.json").write_text(
-            json.dumps({"id": pid, "name": CANONICAL_OAW_PROJECTS[pid]["name"], "projectResources": {"resources": [{"gitFolder": {"folderUri": f"file://{ws_p}"}}]}}),
+            json.dumps({"id": pid, "name": _MOCK_PROJECTS[pid]["name"], "projectResources": {"resources": [{"gitFolder": {"folderUri": f"file://{ws_p}"}}]}}),
             encoding="utf-8",
         )
     conv_a, conv_b = "11111111-1111-4111-8111-111111111111", "22222222-2222-4222-8222-222222222222"
@@ -405,11 +408,11 @@ def test_v48b1_scoped_leases_and_mcp_confinement(tmp_path: Path, monkeypatch: py
     cross_project_mismatches = [
         tools_ops.get_session_tree(project_filter=env["pid_b"], lease_token=tok_a),
         tools_ops.manage_background_run(action="sessions", job_id=env["pid_b"], lease_token=tok_a),
-        handoff.send_handoff_and_resume(research_markdown="x", project_name="OAW Platform", workspace_path=str(env["ws_b"]), lease_token=tok_a),
-        tools_relay.list_relay_headers(caller_project="oaw-platform", lease_token=tok_a),
-        tools_relay.read_relay_messages(caller_project="oaw-platform", ids=["r1"], lease_token=tok_a),
-        tools_relay.post_relay_message(caller_project="oaw-platform", summary="hi", lease_token=tok_a),
-        tools_relay.mark_relay_status(caller_project="oaw-platform", ids=["r1"], status="read", lease_token=tok_a),
+        handoff.send_handoff_and_resume(research_markdown="x", project_name="Beta Platform", workspace_path=str(env["ws_b"]), lease_token=tok_a),
+        tools_relay.list_relay_headers(caller_project="beta-platform", lease_token=tok_a),
+        tools_relay.read_relay_messages(caller_project="beta-platform", ids=["r1"], lease_token=tok_a),
+        tools_relay.post_relay_message(caller_project="beta-platform", summary="hi", lease_token=tok_a),
+        tools_relay.mark_relay_status(caller_project="beta-platform", ids=["r1"], status="read", lease_token=tok_a),
     ]
     for raw in cross_project_mismatches:
         assert json.loads(raw)["status"] == "LEASE_SCOPE_MISMATCH"
@@ -417,7 +420,7 @@ def test_v48b1_scoped_leases_and_mcp_confinement(tmp_path: Path, monkeypatch: py
     home_sessions = json.loads(tools_session.list_saved_sessions(lease_token=tok_a))
     assert home_sessions["ok"] is True and pid_a in json.dumps(home_sessions["available_projects"]) and env["pid_b"] not in json.dumps(home_sessions["available_projects"])
     assert conv_b not in {s.get("conversation_id") for s in home_sessions["sessions"]}
-    assert json.loads(tools_relay.list_relay_headers(caller_project="agy-nexus-mcp", lease_token=tok_a))["ok"] is True
+    assert json.loads(tools_relay.list_relay_headers(caller_project="alpha-core", lease_token=tok_a))["ok"] is True
 
     assert json.loads(tools_session.lock_bridge())["status"] == "LEASE_REQUIRED"
     passkey_store.issue_web_session(bg, headers=[(b"host", b"127.0.0.1:47200")])

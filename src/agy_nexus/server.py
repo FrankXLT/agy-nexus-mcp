@@ -19,6 +19,7 @@ from agy_nexus.config import (
 )
 import agy_nexus.handoff  # noqa: F401
 from agy_nexus.middleware import BridgeCompatMiddleware
+from agy_nexus.project_groups import init_project_groups_on_startup
 import agy_nexus.tools_media  # noqa: F401
 import agy_nexus.tools_ops  # noqa: F401
 import agy_nexus.tools_polyglot  # noqa: F401
@@ -117,6 +118,11 @@ def _is_stdio_flag_enabled(argv: list[str]) -> bool:
 def main() -> None:
     if "--self-test" in sys.argv:
         sys.exit(run_self_test())
+
+    try:
+        init_project_groups_on_startup()
+    except (OSError, ValueError) as exc:
+        print(f"[!] Warning: project_groups initialization skipped: {exc}", file=sys.stderr, flush=True)
 
     if _is_stdio_flag_enabled(sys.argv[1:]):
         print(

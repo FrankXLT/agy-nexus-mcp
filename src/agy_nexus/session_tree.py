@@ -9,6 +9,7 @@ from datetime import datetime, timezone
 import json
 import os
 from pathlib import Path
+import re
 import time
 from typing import Any
 
@@ -18,6 +19,8 @@ from agy_nexus.config import AGY_GITLAB_DIR, AGY_PROJECTS_DIR, SESSION_STATE
 from agy_nexus.handoff_queue import list_handoff_tickets, reconcile_completed_tickets, slugify_token
 from agy_nexus.hygiene import TTL_SECONDS
 from agy_nexus.media_discovery import format_relative_age, parse_iso_epoch
+from agy_nexus import project_groups
+from agy_nexus.pulse_sync import read_pulse_version_notice
 from agy_nexus.retirement import is_session_retired
 from agy_nexus.run_advisor_scope import collect_superseded_ids, is_ticket_retired_or_superseded
 from .sessions import _list_saved_sessions_internal, _load_projects_map, load_active_job_cids, normalize_session_run_state
@@ -26,6 +29,7 @@ from agy_nexus.telemetry_scanner import normalize_workspace_name
 
 
 _format_relative_age = format_relative_age
+_FILTER_NOISE_WORDS = frozenset({"the", "and", "for", "with", "from", "chat", "session", "project"})
 
 
 def read_backup_321_manifest(bg_dir: Path | None = None) -> dict[str, Any]:
@@ -130,6 +134,31 @@ def _resolve_handoff_project(t: dict[str, Any], grouped: dict[str, dict[str, Any
     return eff_pid, t_pname, t_ws, t_slug
 
 
+def _matches_project_filter(
+    pf_clean: str, *, pid: str, pname: str, wpaths: list[str], title: str = "", slug: str = "",
+    project_overrides: dict[str, dict[str, Any]] | None = None,
+) -> bool:
+    """Match lowercase project_filter via direct substring or all-token search across project/session metadata."""
+    if not pf_clean:
+        return True
+    canon = (project_overrides.get(str(pid or "").strip()) or {}) if project_overrides is not None else project_groups.get_project_override(pid)
+    parts = [pname, pid, title, slug, str(canon.get("slug") or ""), str(canon.get("name") or "")]
+    parts.extend(str(a) for a in (canon.get("aliases") or ()))
+    for p in wpaths:
+        if p:
+            ps = str(p).rstrip("/")
+            parts.extend((ps, Path(ps).name))
+    lowered = [x.lower() for x in parts if x]
+    if any(pf_clean in f for f in lowered):
+        return True
+    raw_tokens = re.findall(r"[a-z0-9_.-]{2,}", pf_clean)
+    tokens = [t for t in raw_tokens if t not in _FILTER_NOISE_WORDS] or raw_tokens
+    if not tokens:
+        return False
+    haystack = " ".join(lowered)
+    return all(tok in haystack for tok in tokens)
+
+
 def _attach_handoffs_to_groups(
     grouped: dict[str, dict[str, Any]],
     projects_map: dict[str, dict[str, Any]],
@@ -137,6 +166,7 @@ def _attach_handoffs_to_groups(
     active_only: bool,
     pf_clean: str,
     eff_brain: Path | None = None,
+    project_overrides: dict[str, dict[str, Any]] | None = None,
 ) -> None:
     """Attach STAGED, IN_WORK, and recent SUPERSEDED handoffs onto matching project groups (creating groups for new repos)."""
     brain_dir_eff = eff_brain if eff_brain is not None else cfg.AGY_BRAIN_DIR
@@ -145,6 +175,8 @@ def _attach_handoffs_to_groups(
             reconcile_completed_tickets(eff_bg, brain_dir=brain_dir_eff)
         except Exception:
             pass
+    if pf_clean and project_overrides is None:
+        project_overrides = project_groups.load_project_groups().get("project_overrides") or {}
     inbox = list_handoff_tickets(eff_bg, include_superseded=True, auto_reconcile=(eff_brain is None), limit=200)
     tickets = list(inbox.get("tickets") or [])
     sup_ids = collect_superseded_ids(tickets)
@@ -158,7 +190,8 @@ def _attach_handoffs_to_groups(
         if active_only and st not in ("STAGED", "IN_WORK"):
             continue
         eff_pid, t_pname, t_ws, t_slug = _resolve_handoff_project(t, grouped, projects_map)
-        if pf_clean and pf_clean not in t_pname.lower() and pf_clean not in eff_pid.lower() and pf_clean not in t_slug.lower() and pf_clean not in str(t.get("title") or "").lower():
+        p_wpaths = [*((projects_map.get(eff_pid) or {}).get("workspace_paths") or ()), t_ws]
+        if pf_clean and not _matches_project_filter(pf_clean, pid=eff_pid, pname=t_pname, wpaths=p_wpaths, title=str(t.get("title") or ""), slug=t_slug, project_overrides=project_overrides):
             continue
 
         pg = grouped.setdefault(
@@ -282,6 +315,7 @@ def build_project_session_tree(
                 ws_running_convs.setdefault(wpath, []).append(cid)
 
     pf_clean = (project_filter or "").strip().lower()
+    project_overrides = (project_groups.load_project_groups().get("project_overrides") or {}) if pf_clean else None
     grouped: dict[str, dict[str, Any]] = {}
     for s in sessions:
         cid, title = str(s.get("conversation_id") or ""), str(s.get("title") or "Untitled Conversation")
@@ -298,7 +332,8 @@ def build_project_session_tree(
         is_pinned = (cid in active_contexts) or (cid == sel_conv)
         if active_only and not (is_running or is_pinned):
             continue
-        if pf_clean and pf_clean not in pname.lower() and pf_clean not in pid.lower() and pf_clean not in wpath.lower() and pf_clean not in title.lower():
+        p_wpaths = [*((projects_map.get(pid) or {}).get("workspace_paths") or ()), wpath]
+        if pf_clean and not _matches_project_filter(pf_clean, pid=pid, pname=pname, wpaths=p_wpaths, title=title, project_overrides=project_overrides):
             continue
 
         other_writers = [rc for rc in ws_running_convs.get(wpath, []) if rc != cid]
@@ -334,12 +369,16 @@ def build_project_session_tree(
             "task_preview": str(s.get("task_preview") or ""),
         })
 
-    _attach_handoffs_to_groups(grouped, projects_map, eff_bg, active_only, pf_clean, eff_brain=brain_dir)
+    _attach_handoffs_to_groups(grouped, projects_map, eff_bg, active_only, pf_clean, eff_brain=brain_dir, project_overrides=project_overrides)
     projects_list = _sort_and_index_tree_groups(grouped)
 
     routing = get_routing_telemetry()
     backup_info = read_backup_321_manifest(eff_bg)
-    ascii_tree = render_ascii_session_tree(projects_list, routing, backup_info)
+    try:
+        pulse_notice = read_pulse_version_notice(eff_bg)
+    except Exception:
+        pulse_notice = {}
+    ascii_tree = render_ascii_session_tree(projects_list, routing, backup_info, pulse_notice=pulse_notice)
     return {
         "projects_count": len(projects_list),
         "sessions_count": sum(len(p["sessions"]) for p in projects_list),
@@ -347,7 +386,8 @@ def build_project_session_tree(
         "in_work_handoffs_count": sum(int(p.get("in_work_handoff_count") or 0) for p in projects_list),
         "completed_handoffs_count": sum(int(p.get("completed_count") or 0) for p in projects_list),
         "active_only": active_only, "project_filter": project_filter,
-        "projects": projects_list, "routing_telemetry": routing, "backup_321": backup_info, "ascii_tree": ascii_tree,
+        "projects": projects_list, "routing_telemetry": routing, "backup_321": backup_info,
+        "pulse_notice": pulse_notice, "ascii_tree": ascii_tree,
     }
 
 
@@ -355,13 +395,15 @@ def render_ascii_session_tree(
     projects_list: list[dict[str, Any]],
     routing: dict[str, Any],
     backup_info: dict[str, Any],
+    *,
+    pulse_notice: dict[str, Any] | None = None,
 ) -> str:
     """Render a copy-ready 76-column ASCII Project -> Chat -> Session ID (+ Handoff) tree without UUID truncation."""
     w_box = 76
     top_border, mid_border, bot_border = "╔" + ("═" * (w_box - 2)) + "╗", "╠" + ("═" * (w_box - 2)) + "╣", "╚" + ("═" * (w_box - 2)) + "╝"
 
     def _box_line(txt: str) -> str:
-        clipped = txt[: w_box - 4]
+        clipped = txt if len(txt) <= w_box - 4 else (txt[: w_box - 5].rstrip() + "…")
         return f"║ {clipped:<{w_box - 4}} ║"
 
     ttl_m, slots_n = routing.get("ttl_remaining_min", 0.0), routing.get("active_slots", 0)
@@ -370,11 +412,18 @@ def render_ascii_session_tree(
     lines = [
         top_border,
         _box_line(f"AGY-NEXUS v{__version__} // PROJECT -> CHAT -> SESSION ID HIERARCHY (COPY-READY)"),
+    ]
+    if isinstance(pulse_notice, dict):
+        if pulse_notice.get("update_available") and pulse_notice.get("latest_version"):
+            lines.append(_box_line(f"[Pulse] Update available: {pulse_notice['latest_version']} (installed {pulse_notice.get('current_version') or ''}) · {pulse_notice.get('changelog_url') or 'https://pulse.oaworkbench.org'}"))
+        if pulse_notice.get("pricing_drift_detected") and int(pulse_notice.get("drifted_count") or 0) > 0:
+            lines.append(_box_line(f"[Pulse] Pricing drift: {int(pulse_notice.get('drifted_count') or 0)} model(s) diverge from Pulse catalog -> Studio Settings"))
+    lines.extend([
         mid_border,
         _box_line(f"SLOTS: {slots_n} | STAGED: {tot_stg} | IN-WORK: {tot_inw} | PINNED: {routing.get('pinned_calls', 0)} | TTL: {ttl_m}m"),
         _box_line(f"3-2-1 BACKUP: {backup_info.get('short_sha', 'none')} ({backup_info.get('status_label', 'UNVERIFIED')} · {backup_info.get('bundle_size_kb', 0)} KB · {backup_info.get('age', '')})"),
         bot_border,
-    ]
+    ])
     if not projects_list:
         lines.append("  (No matching sessions found for current filter)")
         return "\n".join(lines)

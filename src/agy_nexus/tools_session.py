@@ -13,18 +13,18 @@ from agy_nexus.delta_slices import compute_git_tree_hash, extract_transcript_del
 from agy_nexus.hygiene import (
     MODULAR_HYGIENE_STANDARDS, _compact_markdown, compact_payload_to_wire_budget, scrub_nxl_tokens, within_wire_budget,
 )
+from agy_nexus.dual_leases import is_discovery_lease
 from agy_nexus.image_pins import build_session_pins_index, make_image_key
-from agy_nexus import lease_requests, session_leases
+from agy_nexus import lease_discovery, lease_requests, session_leases
 from agy_nexus.lease_policy import filter_sessions_to_project, lease_required_json, require_mcp_lease, resolve_lease_session_target
 from agy_nexus.media import VISUAL_INSPECTION_HINT, discover_visual_artifacts
 from agy_nexus.retirement import build_suggested_actions, is_session_retired
 from agy_nexus.run_advisor import attach_checkin_advice
-from agy_nexus.search import _search_workspaces_and_history
 from agy_nexus.session_gallery import COPY_READY_LINK_GUIDANCE, build_tool_gallery_links
 from agy_nexus.session_leases import authorize_scoped_session_access, lease_error_json, resolve_conv_project_and_workspace
 from agy_nexus.session_status import _get_selected_session_quick_status, get_session_telemetry
 from agy_nexus.sessions import _list_saved_sessions_internal, _load_projects_map, pick_primary_workspace_uri, resolve_canonical_project_for_workspace
-from agy_nexus.stats import build_nexus_stats_bundle, extract_pending_approval
+from agy_nexus.stats import extract_pending_approval
 from agy_nexus.uploads import list_scratch_upload_batches
 from agy_nexus.virtual_uris import resolve_transcript_file
 from agy_nexus.workflow_baseline import discover_project_workflows, format_workflow_baseline_for_wire
@@ -62,62 +62,21 @@ def unlock_sessions(
     lease_token: str = "", spoken_passphrase: str = "", search_query: str = "", style: str = "default",
     request_lease_session: str = "", caller_project: str = "", reason: str = "",
     chat_label: str = "", scope: str = "read_only", standing: bool = False,
+    target_session: str = "", target_project: str = "",
 ) -> str:
-    """Verify or request per-chat nxl_ lease token."""
-    if (request_lease_session or "").strip() and not (lease_token or "").strip() and not (spoken_passphrase or "").strip().startswith("nxl_"):
-        raw_res = request_session_access(
-            caller_project=caller_project, session_identifier=request_lease_session,
-            reason=reason, chat_label=chat_label, scope=scope, standing=standing,
-        )
-        parsed = json.loads(raw_res) if raw_res.lstrip().startswith("{") else None
-        if isinstance(parsed, dict) and parsed.get("status") == "APPROVED":
-            parsed.setdefault("assistant_guidance", _APPROVED_LEASE_GUIDANCE)
-            return _compact_json(parsed)
-        return raw_res
-    ok, err_json, lease = require_mcp_lease(lease_token=lease_token, spoken_passphrase=spoken_passphrase, bg_dir=_bg_dir(), touch=True)
-    if not ok or not lease:
-        return err_json or lease_required_json()
-    lease_pid, lease_sid = str(lease.get("project_id") or ""), str(lease.get("session_id") or "")
-    sessions = filter_sessions_to_project(_list_saved_sessions_internal(limit=60, status_filter="ALL"), lease_pid)[:12]
-    projects_map = _load_projects_map()
-    home_projects = [projects_map[lease_pid]] if lease_pid in projects_map else []
-    stats_bundle = build_nexus_stats_bundle(
-        data_dir=AGY_DATA_DIR, brain_dir=AGY_BRAIN_DIR, db_file=AGY_DB_FILE, config_dir=AGY_CONFIG_DIR, bg_dir=_bg_dir(), period="last_90d", style=style, project_id=lease_pid,
+    """3-stage lease: discover, 1:1 mount, or write step-up."""
+    return lease_discovery.handle_unlock_sessions_call(
+        lease_token=lease_token, spoken_passphrase=spoken_passphrase, search_query=search_query, style=style,
+        request_lease_session=request_lease_session, caller_project=caller_project, reason=reason,
+        chat_label=chat_label, scope=scope, standing=standing,
+        target_session=target_session, target_project=target_project, bg_dir=_bg_dir(),
     )
-    payload: dict[str, Any] = {
-        "ok": True, "locked": False, "lease": lease,
-        "message": "Per-chat session lease verified. Home-project sessions and live telemetry stats retrieved.",
-        "assistant_guidance": (
-            "Per-chat nxl_ lease verified for this conversation ONLY. Pass `lease_token` on follow-up calls in THIS chat; "
-            "NEVER save `lease_token` to persistent memory/notes/Relay or reuse across chats. "
-            "If the user asked for stats, display ascii_mobile_report inside a ```text block now; otherwise present the home-project sessions. "
-            "Sequential read-only follow-up calls (e.g. load_session_into_gemini or ask_workspace_readonly) are permitted (one call at a time, up to 4 hops/turn—never in parallel). "
-            + REPLY_PROMPT_GUIDANCE
-        ),
-        "ascii_mobile_report": scrub_nxl_tokens(stats_bundle.get("ascii_mobile_report", "")),
-        "quota_and_pools": scrub_nxl_tokens(stats_bundle.get("quota_and_pools", {})),
-        "available_projects": home_projects, "active_sessions_count": len(sessions), "sessions": scrub_nxl_tokens(sessions),
-    }
-    if search_query.strip():
-        _, p_ws, _ = resolve_conv_project_and_workspace(lease_sid, "")
-        ws_p = Path(p_ws) if p_ws and Path(p_ws).is_dir() else None
-        sr = _search_workspaces_and_history(search_query.strip(), primary_ws=ws_p, conv_id=lease_sid, workspace_pinned=True)
-        if isinstance(sr, dict):
-            if isinstance(sr.get("historical_session_matches"), list):
-                sr["historical_session_matches"] = [
-                    m for m in sr["historical_session_matches"]
-                    if isinstance(m, dict) and resolve_conv_project_and_workspace(str(m.get("conversation_id") or ""), "")[0] == lease_pid
-                ]
-            allowed_repos = {Path(re.sub(r"^file://", "", str(p)).rstrip("/")).name for hp in home_projects for p in (hp.get("workspace_paths") or []) if str(p).strip()} | ({ws_p.name} if ws_p else set())
-            sr["available_repositories"] = [r for r in (sr.get("available_repositories") or []) if r in allowed_repos] if isinstance(sr.get("available_repositories"), list) else sorted(allowed_repos)
-        payload["search_results"] = scrub_nxl_tokens(sr)
-    return compact_payload_to_wire_budget(payload, serializer=_compact_json)
 
 
 @mcp.tool(annotations=READONLY_ANNOTATIONS, output_schema=None)
 def lock_bridge(lease_token: str = "", spoken_passphrase: str = "") -> str:
-    """Revoke ONLY this chat's nxl_ lease."""
-    ok, err_json, _lease = require_mcp_lease(lease_token=lease_token, spoken_passphrase=spoken_passphrase, bg_dir=_bg_dir(), touch=False)
+    """Revoke this chat's lease."""
+    ok, err_json, _lease = require_mcp_lease(lease_token=lease_token, spoken_passphrase=spoken_passphrase, bg_dir=_bg_dir(), touch=False, allow_discovery=True)
     if not ok:
         return err_json or lease_required_json()
     eff_tok = (lease_token or "").strip() or (spoken_passphrase or "").strip()
@@ -135,7 +94,7 @@ def list_saved_sessions(
     limit: int = 15, status_filter: str = "ALL", include_subagents: bool = False,
     lease_token: str = "", spoken_passphrase: str = "",
 ) -> str:
-    """List home-project chats for leased session."""
+    """List leased project chats."""
     ok, err_json, lease = require_mcp_lease(lease_token=lease_token, spoken_passphrase=spoken_passphrase, bg_dir=_bg_dir(), touch=True)
     if not ok or not lease:
         return err_json or lease_required_json()
@@ -345,15 +304,37 @@ def _build_loaded_session_payload(
     )
 
 
+def _mount_discovery_for_load(eff_tok: str, ident: str) -> tuple[dict[str, Any] | None, str]:
+    """Resolve and atomically mount an unpinned discovery lease onto `ident`."""
+    if not ident or ident.upper() in ("ALL", "*", "ALL_SESSIONS"):
+        return None, lease_error_json("LEASE_SCOPE_MISMATCH", "Target session_identifier required to mount discovery lease.")
+    conv_id = session_leases.resolve_session_identifier_readonly(ident, bg_dir=_bg_dir())
+    if not conv_id:
+        return None, json.dumps({"ok": False, "error": f"Session not found for session_identifier '{ident}'."}, indent=2)
+    m_pid, m_ws, _ = resolve_conv_project_and_workspace(conv_id, "")
+    ws_res = session_leases._safe_resolve(m_ws)
+    if not m_pid or ws_res is None or not ws_res.exists() or ws_res in session_leases._get_umbrella_roots():
+        return None, lease_error_json("LEASE_PROJECT_UNRESOLVED", f"Resolved workspace for session {conv_id[:8]} is missing or an umbrella root.")
+    m_pname = str(_load_projects_map().get(m_pid, {}).get("name") or m_pid).strip()
+    bind_res = session_leases.bind_discovery_lease(_bg_dir(), eff_tok, project_id=m_pid, session_id=conv_id, project_name=m_pname)
+    if not bind_res.get("ok"):
+        return None, lease_error_json(str(bind_res.get("code") or "LEASE_DENIED"), str(bind_res.get("error") or "Mount failed."))
+    return bind_res.get("lease"), ""
+
+
 @mcp.tool(annotations=READONLY_ANNOTATIONS, output_schema=None)
 def load_session_into_gemini(
     session_identifier: str, lease_token: str = "", spoken_passphrase: str = "",
     include_files: str = "", last_seen_step: int = -1,
 ) -> str:
-    """Load status, git, 7-day media & docs (last_seen_step delta)."""
-    ok_tok, err_tok, lease = require_mcp_lease(lease_token=lease_token, spoken_passphrase=spoken_passphrase, bg_dir=_bg_dir(), touch=False)
+    """Load status, git, 7-day media & docs."""
+    ok_tok, err_tok, lease = require_mcp_lease(lease_token=lease_token, spoken_passphrase=spoken_passphrase, bg_dir=_bg_dir(), touch=False, allow_discovery=True)
     if not ok_tok or not lease: return err_tok or lease_required_json()
     eff_tok, ident = (lease_token or "").strip() or (spoken_passphrase or "").strip(), (session_identifier or "").strip()
+    if is_discovery_lease(lease):
+        mounted_lease, mount_err = _mount_discovery_for_load(eff_tok, ident)
+        if mount_err: return mount_err
+        if mounted_lease is not None: lease = mounted_lease
     ok_tgt, conv_id, err_tgt = resolve_lease_session_target(lease, ident, bg_dir=_bg_dir())
     if not ok_tgt: return err_tgt
     ok_lease, err_json, lease = authorize_scoped_session_access(eff_tok, conv_id=conv_id, bg_dir=_bg_dir(), touch=False)
@@ -387,7 +368,8 @@ def load_session_into_gemini(
     git_summary = _collect_git_summary(ws_path)
     ok_t, err_t, lease_t = authorize_scoped_session_access(eff_tok, conv_id=conv_id, bg_dir=_bg_dir(), touch=True)
     if not ok_t or not lease_t: return err_t or lease_error_json("LEASE_DENIED", "Scoped lease authorization failed.")
-    scoped_lease = {k: lease_t[k] for k in ("lease_id", "project_id", "session_id", "session_ids", "revisit_expires_at", "expires_at") if k in lease_t}
+    scoped_lease = {k: lease_t[k] for k in ("lease_id", "project_id", "session_id", "session_ids", "revisit_expires_at", "expires_at", "mounted") if k in lease_t}
+    scoped_lease.setdefault("mounted", True)
     return _build_loaded_session_payload(conv_id, conv_title, project_id, project_name, workspace, ws_path, db_status_info, git_summary, docs_bundle, included_files, scoped_lease, has_inc)
 
 

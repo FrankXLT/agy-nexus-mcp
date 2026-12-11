@@ -20,7 +20,7 @@ from agy_nexus.delta_slices import compute_git_tree_hash, extract_transcript_del
 from agy_nexus.hygiene import within_wire_budget
 
 _SECRET = "a1b2c3d4e5f60718293a4b5c6d7e8f90"
-_PID = "a97e4c10-2600-4a91-8b2c-1e75c90a0301"
+_PID = "10000000-0000-4000-8000-000000000001"
 _CONV_ID = "aaaa1111-2222-4333-8444-555566667777"
 
 

@@ -1,6 +1,6 @@
 # Everyday Workflows
 
-**AGY-Nexus MCP v5.3.0** is built for the moments you step away from your desk—checking progress from your phone, approving scoped remote access in seconds, steering an IDE wave or Background API Run without guesswork, and reviewing pinned visual results before you commit.
+**AGY-Nexus MCP v5.3.1** is built for the moments you step away from your desk—checking progress from your phone, approving scoped remote access in seconds, steering an IDE wave or Background API Run without guesswork, and reviewing pinned visual results before you commit.
 
 This chapter walks through the seven everyday developer journeys from start to finish.
 
@@ -96,7 +96,7 @@ When delegating work from Gemini (`send_handoff_and_resume`) or dispatching a bo
 
 ## 5. Unified Scope Cockpit: `Billing Metrics`, `Handoffs`, `Relays` & Compact `< 4 KB` Inbox
 
-AGY-Nexus v5.3.0 delivers an **Analytics-First Symmetric 5-Tab Cockpit**: switch between **`Home`** (`All Projects`) and any repository via the searchable **`Projects`** modal, then navigate **`Analytics`**, **`Billing Metrics`**, **`Handoffs`**, **`Relays`**, and **`Docs & Captures`** (**`Analytics · Billing · Handoffs · Relays · Docs`** on phones) with zero tabs hidden when scoping—complete with Row 2's Calendar & Time Span selector across both **`Analytics`** and **`Billing Metrics`**, clickable **`Client & Project Cost Breakdown`** drill-downs into scoped **`Session & Wave Cost Ledger`** exports (**`Copy Client Summary`**), header-scoped **`Session ID`** filtering, and **`Project Scratchpad`** uploads:
+AGY-Nexus v5.3.1 delivers an **Analytics-First Symmetric 5-Tab Cockpit**: switch between **`Home`** (`All Projects`) and any repository via the searchable **`Projects`** modal, then navigate **`Analytics`**, **`Billing Metrics`**, **`Handoffs`**, **`Relays`**, and **`Docs & Captures`** (**`Analytics · Billing · Handoffs · Relays · Docs`** on phones) with zero tabs hidden when scoping—complete with Row 2's Calendar & Time Span selector across both **`Analytics`** and **`Billing Metrics`**, clickable **`Client & Project Cost Breakdown`** drill-downs into scoped **`Session & Wave Cost Ledger`** exports (**`Copy Client Summary`**), header-scoped **`Session ID`** filtering, and **`Project Scratchpad`** uploads:
 
 1. **Compact `< 4 KB` Handoff Inbox in the IDE (`praxis_handoff_inbox` → `praxis_claim_handoff`)**
    - At session startup, `praxis_handoff_inbox` returns **header-only summaries** (`id`, `wave_label`, `status`, `title`, and `workflow_ids`) kept strictly under `4 KB` instead of dumping multi-kilobyte specifications up front.
@@ -105,7 +105,7 @@ AGY-Nexus v5.3.0 delivers an **Analytics-First Symmetric 5-Tab Cockpit**: switch
    Open **`Handoffs`** or **`Relays`** in Overwatch Studio (at **`Home`** for cross-repository activity, or scoped to one repository via the searchable **`Projects`** modal and optional header **`Session ID`** filter) to review active work:
    - Expand **`Project Status`** to scan live `Working:` and `Up Next:` lines per repository.
    - Inspect the collapsible **`Handoff Queue`** strip in **`Handoffs`** (`STAGED`, `IN_WORK`, `COMPLETED`, or toggle **`Show History`** for `SUPERSEDED` tickets).
-   - Filter **`Relays`** using **`All`**, **`@oaw`**, **`Directed`**, **`@gemini`**, **`Unread Only`**, and per-project filter chips.
+   - Filter **`Relays`** using **`All`**, configured **`@<group>`** filter pills (shown when groups exist), **`Directed`**, **`@gemini`**, **`Unread Only`**, and per-project filter dropdown.
    - Any referenced symbol whose code changed since posting displays an amber **`[STALE SYMBOL]`** badge so you do not act on outdated context.
    - Click **`Copy Technical Note`** on any card to copy a clean markdown summary with metadata and references straight to your clipboard.
 3. **Answer upward `@gemini Requests`**

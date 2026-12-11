@@ -151,7 +151,7 @@ def list_relay_headers(
     lease_token: str = "",
     spoken_passphrase: str = "",
 ) -> str:
-    """List scoped relay headers and project strip."""
+    """Relay headers & strip."""
     if auth_err := _authorize_relay_call(
         caller_project,
         lease_token,
@@ -170,7 +170,7 @@ def list_relay_headers(
     )
     if res.get("ok"):
         res["assistant_guidance"] = (
-            "Filter via scope='all'|'oaw'|'directed'|'gemini'|'<project>'. Inspect full entries via "
+            "Filter via scope='all'|'group'|'<group-tag>'|'directed'|'gemini'|'<project>'. Inspect full entries via "
             "read_relay_messages(ids=...) and acknowledge upward @gemini requests surfaced from Antigravity "
             "or update receipts via mark_relay_status(ids=..., status='accepted'|'replied'). "
             f"{REPLY_PROMPT_GUIDANCE}"
@@ -200,7 +200,10 @@ def read_relay_messages(
         allow_standing_fallback=True,
     ):
         return auth_err
-    res = _safe_relay_call(relay_store.read_relay_messages, caller_project=caller_project, ids=ids, max_bytes=WIRE_ESCAPED_CAP_BYTES - 800)
+    res = _safe_relay_call(
+        relay_store.read_relay_messages,
+        caller_project=caller_project, ids=ids, max_bytes=WIRE_ESCAPED_CAP_BYTES - 800, restrict_to_caller=True,
+    )
     if res.get("ok"):
         _compact_list_to_wire(res, "messages", "messages_truncated", "truncated_messages_count", min_keep=1)
         if not _fits_wire(res):
@@ -243,7 +246,7 @@ def mark_relay_status(
 @mcp.tool(annotations=HANDOFF_ANNOTATIONS, output_schema=None)
 def post_relay_message(
     caller_project: str,
-    to: str = "@oaw",
+    to: str = "@all",
     kind: str = "FYI",
     area: str = "",
     summary: str = "",
@@ -259,7 +262,7 @@ def post_relay_message(
     lease_token: str = "",
     spoken_passphrase: str = "",
 ) -> str:
-    """Post, supersede, or retract a relay note."""
+    """Post, supersede, or retract a relay note (to=@all|@<group>|@gemini|<project>)."""
     if auth_err := _authorize_relay_call(
         caller_project,
         lease_token,

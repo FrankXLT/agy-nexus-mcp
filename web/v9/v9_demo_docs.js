@@ -138,44 +138,56 @@
       .replace(/\brelay\b/gi, (m) => (m[0] === "R" ? "Note" : "note"));
   }
 
-  function matchesNoteScope(msg, scopeClean) {
+  const normalizeTagToken = (val) => String(val || "").trim().toLowerCase().replace(/^group:/, "").replace(/^@/, "");
+  const cloneGroupEntry = (g) => (g && typeof g === "object" ? JSON.parse(JSON.stringify(g)) : g);
+
+  function matchesNoteScope(note, scopeClean) {
     if (!scopeClean || scopeClean === "all") return true;
-    if (!msg || typeof msg !== "object") return false;
+    if (!note || typeof note !== "object") return false;
+    const msgScope = String(note.scope || "").trim().toLowerCase();
     if (scopeClean === "gemini") {
-      return Boolean(msg.is_gemini_request)
-        || String(msg.scope || "").toLowerCase() === "gemini"
-        || (Array.isArray(msg.target_project_ids) && msg.target_project_ids.some((id) => String(id).toLowerCase() === "gemini"))
-        || (Array.isArray(msg.target_tags) && msg.target_tags.some((t) => String(t).toLowerCase() === "@gemini"));
+      return Boolean(note.is_gemini_request) || msgScope === "gemini"
+        || (Array.isArray(note.target_project_ids) && note.target_project_ids.some((id) => String(id).toLowerCase() === "gemini"))
+        || (Array.isArray(note.target_tags) && note.target_tags.some((t) => String(t).toLowerCase() === "@gemini"));
     }
-    if (scopeClean === "oaw" || scopeClean === "directed") {
-      return String(msg.scope || "").toLowerCase() === scopeClean;
-    }
-    const bare = scopeClean.replace(/^@/, "");
+    if (scopeClean === "group") return msgScope === "group" || msgScope === "oaw";
+    if (scopeClean === "directed") return msgScope === "directed";
+    const bare = normalizeTagToken(scopeClean);
     const tag = `@${bare}`;
-    return (msg.target_project_ids || []).some((id) => String(id).toLowerCase() === scopeClean)
-      || (msg.target_tags || []).some((t) => String(t).toLowerCase() === tag)
-      || String(msg.sender_slug || "").toLowerCase() === bare
-      || String(msg.sender_project_id || "").toLowerCase() === scopeClean
-      || String(msg.sender_tag || "").toLowerCase() === tag;
+    if (bare && (normalizeTagToken(note.group_tag) === bare
+      || (Array.isArray(note.group_tags) && note.group_tags.some((g) => normalizeTagToken(g) === bare))
+      || (bare === "oaw" && msgScope === "oaw"))) {
+      return true;
+    }
+    const senderPid = String(note.sender_project_id || "").toLowerCase();
+    return (note.target_project_ids || []).some((id) => { const v = String(id).toLowerCase(); return v === scopeClean || v === bare; })
+      || (note.target_tags || []).some((t) => String(t).toLowerCase() === tag)
+      || String(note.sender_slug || "").toLowerCase() === bare
+      || senderPid === scopeClean || senderPid === bare
+      || String(note.sender_tag || "").toLowerCase() === tag;
   }
 
   function getDemoWorkspaceNotesBundle(opts) {
     const o = opts && typeof opts === "object" ? opts : {};
-    const raw = window.DEMO_SNAPSHOT && (window.DEMO_SNAPSHOT.workspace_notes || window.DEMO_SNAPSHOT.relay_room);
+    const snapRoot = window.DEMO_SNAPSHOT && typeof window.DEMO_SNAPSHOT === "object" ? window.DEMO_SNAPSHOT : null;
+    const raw = snapRoot && (snapRoot.workspace_notes || snapRoot.relay_room);
     if (!raw || typeof raw !== "object") {
+      const topGroups = snapRoot && Array.isArray(snapRoot.groups) ? snapRoot.groups.map(cloneGroupEntry) : [];
       return {
-        ok: true,
-        locked: false,
-        demo: true,
+        ok: true, locked: false, demo: true,
         counts: { active_30d_count: 0, unread_count: 0, directed_count: 0, stale_count: 0, superseded_count: 0, active_projects_count: 0 },
-        project_statuses: [],
-        messages: [],
+        project_statuses: [], groups: topGroups, messages: [],
       };
     }
     const bundle = JSON.parse(JSON.stringify(raw));
+    if (bundle.locked === true) {
+      return {
+        ok: bundle.ok !== false, locked: true, demo: bundle.demo !== false,
+        counts: bundle.counts && typeof bundle.counts === "object" ? bundle.counts : {},
+      };
+    }
     const scopeClean = String(o.scope || "all").trim().toLowerCase() || "all";
-    const unreadOnly = Boolean(o.unread_only);
-    const includeSuperseded = Boolean(o.include_superseded);
+    const unreadOnly = Boolean(o.unread_only), includeSuperseded = Boolean(o.include_superseded);
     if (Array.isArray(bundle.project_statuses)) {
       bundle.project_statuses.forEach((st) => {
         if (!st || typeof st !== "object") return;
@@ -183,6 +195,8 @@
         if (typeof st.up_next === "string") st.up_next = scrubNoteCopy(st.up_next);
       });
     }
+    const srcGroups = Array.isArray(bundle.groups) ? bundle.groups : (snapRoot && Array.isArray(snapRoot.groups) ? snapRoot.groups : null);
+    bundle.groups = Array.isArray(srcGroups) ? srcGroups.map(cloneGroupEntry) : [];
     const msgs = Array.isArray(bundle.messages) ? bundle.messages : [];
     bundle.messages = msgs.filter((msg) => {
       if (!msg || msg.retracted) return false;

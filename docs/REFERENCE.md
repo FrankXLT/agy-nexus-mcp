@@ -1,6 +1,6 @@
 # Tools, Roles & Price Book
 
-Complete technical reference for **AGY-Nexus MCP (`v5.3.0`)**: all **28 MCP tools** across both doorways, the **13 synced subagent roles**, runtime environment variables and state paths, HTTP/ASGI ports and endpoints, the active US subscription & API rate book, and terminal telemetry formats.
+Complete technical reference for **AGY-Nexus MCP (`v5.3.1`)**: all **28 MCP tools** across both doorways, the **13 synced subagent roles**, runtime environment variables and state paths, HTTP/ASGI ports and endpoints, the active US subscription & API rate book, and terminal telemetry formats.
 
 ---
 
@@ -22,10 +22,10 @@ AGY-Nexus separates remote observation from local execution across two isolated 
 | `inspect_visual_artifacts` | Remote (/mcp) | Workspace & Media | Read | Return 7-day signed `/web/media/` and `/web/gallery/` URLs, surfaced image pin `(x_pct, y_pct)` coordinates with optional notes, and optional `< 20 KB` WebP previews (`max_edge=840px`) or region zooms. |
 | `praxis_review_bundle` | Local (/praxis/) | Workspace & Media | Read | Write a bounded `review_diff.patch` (`0600`) to scratch and return `< 18 KB` diff stats, enclosing symbol spans, and `>500L` hygiene warnings. |
 | `send_handoff_and_resume` | Remote (/mcp) | Handoffs & Notes | Write | Stage a `<repo-slug>-NN` handoff, dispatch `execution_target='background_api_run'`, or resume via host companion with a 4-step Launch Card (`read_handoff` lease required; never auto-mints leases). |
-| `list_relay_headers` | Remote (/mcp) | Handoffs & Notes | Read | List scoped 30-day cross-project note headers (`all`, `oaw`, `directed`, `gemini`, or `<project>`) alongside a compact project status strip. |
+| `list_relay_headers` | Remote (/mcp) | Handoffs & Notes | Read | List scoped 30-day cross-project note headers (`all`, `group`, `<group-tag>` (with or without `@`), `directed`, `gemini`, or `<project>`) alongside a compact project status strip. |
 | `read_relay_messages` | Remote (/mcp) | Handoffs & Notes | Write | Fetch full Project Notes entries by explicit `rly-NNNN` IDs within the `< 20 KB` wire budget and mark unseen notes as read. |
 | `mark_relay_status` | Remote (/mcp) | Handoffs & Notes | Write | Update Project Notes receipt status (`read`, `accepted`, `skipped`, or `replied`) and optionally link a `<repo-slug>-NN` handoff ID. |
-| `post_relay_message` | Remote (/mcp) | Handoffs & Notes | Write | Post, supersede, or retract a structured cross-project note (`@all`, `@oaw`, `@gemini`, role, or project) in the 30-day Project Notes feed. |
+| `post_relay_message` | Remote (/mcp) | Handoffs & Notes | Write | Post, supersede, or retract a structured cross-project note (`@all` (default), `@<group>`, `@gemini`, role, or `<project>`) in the 30-day Project Notes feed. |
 | `praxis_handoff_inbox` | Local (/praxis/) | Handoffs & Notes | Read | Return a `< 4 KB` compact 1-line header inbox summary of local `<repo-slug>-NN` handoffs filtered by workspace and status alongside pending directed Project Notes IDs. |
 | `praxis_claim_handoff` | Local (/praxis/) | Handoffs & Notes | Write | Claim a `STAGED` handoff for the active IDE chat (`IN_WORK`), running seam, stale-worktree, and `[STALE SYMBOL]` pointer checks. |
 | `praxis_update_handoff` | Local (/praxis/) | Handoffs & Notes | Write | Update handoff state; `COMPLETED` records an optional 3-line `gotchas` debrief, verifies workflow docs, and emits a `git_bounds` receipt. |
@@ -58,7 +58,7 @@ AGY-Nexus separates remote observation from local execution across two isolated 
 | `ask_workspace_readonly` (`file_subpath`) | `path/to/file.py`, `outline:<file>`, `symbol:<file>#<sym>`, `workflow:baseline`, `transcript:latest`, `brain:<artifact>`, `image:<target>` | Supports comma-separated batching up to `12` items; enforces home-project lease boundaries (`LEASE_SCOPE_MISMATCH` outside scope). |
 | `manage_background_run` (`action`) | `status`, `tail`, `stop`, `list`, `api_run`, `stats`, `telemetry`, `models`, `sessions`, `export_notebook` | `stats` supports `period` (`last_7d`, `last_30d`, `last_90d`, `mtd`, `qtd`, `ytd`) and `style` (`default`, `quick`, `rich`); `api_run`, `stop`, and `export_notebook` require `read_handoff`. |
 | `send_handoff_and_resume` (`handoff_mode`) | `feature_update`, `new_project`, `bug_or_visual_fix`, `release_closeout` | `execution_mode='auto'` selects Tier 1 fast path or Tier 2 full multi-agent plan + dual-review; supports `execution_target='background_api_run'` and `resume_headless=False` safe IDE staging. |
-| `list_relay_headers` (`scope`) | `all`, `oaw`, `directed`, `gemini`, or `<project>` | `praxis_handoff_inbox` surfaces pending directed Project Notes (`rly-NNNN`) IDs so IDE sessions read only targeted entries. |
+| `list_relay_headers` (`scope`) | `all`, `group`, `<group-tag>` (with or without `@`), `directed`, `gemini`, or `<project>` | `praxis_handoff_inbox` surfaces pending directed Project Notes (`rly-NNNN`) IDs so IDE sessions read only targeted entries. |
 
 ---
 
@@ -148,7 +148,7 @@ All 13 canonical definitions live in [`agents/`](../agents/README.md) and sync t
 | `:8765` (HTTP/ASGI) | `/github-webhook-sync` | Webhook secret verification | Optional GitHub webhook sync proxy. |
 | Static (`web/site/` -> `/site/`) | `./`, `./demo/`, `./docs/` (`build/gh-pages/`) | Zero-leak static build (`scan_showcase_privacy`) | Three-route public project site (Overview, Interactive Demo, Docs Hub). |
 | `:8098` (Loopback) | `POST /agentapi`, `GET /health` | `X-Bridge-Token` + `HOST_BRIDGE_ALLOWED_CIDRS` | Host Companion for Language Server discovery, `60s` quota polling, and wakeups. |
-| `--stdio` (`0` ports) | `ghcr.io/frankxlt/agy-nexus-mcp:5.3.0 --stdio` | `nxl_` lease for private tools (`tools_praxis --stdio` local) | Zero-stdout JSON-RPC subprocess mode for local IDEs and MCP Inspector. |
+| `--stdio` (`0` ports) | `ghcr.io/frankxlt/agy-nexus-mcp:5.3.1 --stdio` | `nxl_` lease for private tools (`tools_praxis --stdio` local) | Zero-stdout JSON-RPC subprocess mode for local IDEs and MCP Inspector. |
 
 ### Host Companion Actions & CLI Entrypoints
 
@@ -205,7 +205,7 @@ Terminal MCP callers (`get_session_tree` and `manage_background_run`) emit fixed
 
 ```text
 ╔══════════════════════════════════════════════════════════════════════════╗
-║ AGY-NEXUS v5.3.0 // PROJECT -> CHAT -> SESSION ID HIERARCHY (COPY-READY) ║
+║ AGY-NEXUS v5.3.1 // PROJECT -> CHAT -> SESSION ID HIERARCHY (COPY-READY) ║
 ╠══════════════════════════════════════════════════════════════════════════╣
 ║ SLOTS: 3 | STAGED: 0 | IN-WORK: 3 | PINNED: 24 | TTL: 119.5m             ║
 ║ 3-2-1 BACKUP: a83e7f8 (SYNCED ✓ · 23763.1 KB · 2h ago)                   ║
@@ -234,7 +234,7 @@ Terminal MCP callers (`get_session_tree` and `manage_background_run`) emit fixed
 
 ```text
 ════════════════════════════════════════╤═══════════════════════════════
-AGY-NEXUS v5.3.0 // 91d (Dec 2 ◄── Sep  ┆ Up to Date (v5.3.0)
+AGY-NEXUS v5.3.1 // 91d (Dec 2 ◄── Sep  ┆ Up to Date (v5.3.1)
 ════════════════════════════════════════╪═══════════════════════════════
 GOOGLE 20x :  90.4% [████████┼█] HEALTHY┆ 0x 429s | Ultra-20x (T:>=90%)
 PARTNER 1x :   9.6% [░┼░░░░░░░░] OK     ┆ 88.0% Wk Left | Lim <=14.3%/d
@@ -255,7 +255,7 @@ Sonnet 5.5  [█░░░░░░░░░░░░░]  8.2%   8,232   1.4B   
 
 ```text
 ════════════════════════════════════════
-AGY-NEXUS v5.3.0 // 91d (Dec 2 ◄── Sep
+AGY-NEXUS v5.3.1 // 91d (Dec 2 ◄── Sep
 ════════════════════════════════════════
 G-20x:  90% [████████┼█] OK | 0x 429s
 P-1x :  10% [░┼░░░░░░░░] OK | 88% WkLft

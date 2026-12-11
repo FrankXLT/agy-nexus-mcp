@@ -22,10 +22,13 @@ from agy_nexus import (
     session_leases, sessions as sess_mod, tools_session, web_auth_routes,
     web_push, web_routes, webhook_notifier, wire_schemas,
 )
-from agy_nexus.lane_guard import CANONICAL_OAW_PROJECTS
 
 _PHRASE = "cobalt relay notice vault"
-_PID_A, _PID_B = "a97e4c10-2600-4a91-8b2c-1e75c90a0301", "195ef94f-fcdf-4238-b177-bda3dc3c36d7"
+_PID_A, _PID_B = "10000000-0000-4000-8000-000000000001", "10000000-0000-4000-8000-000000000002"
+_MOCK_PROJECTS = {
+    _PID_A: {"slug": "alpha-core", "name": "Alpha Core"},
+    _PID_B: {"slug": "beta-platform", "name": "Beta Platform"},
+}
 
 
 class _TagCollector(HTMLParser):
@@ -60,7 +63,7 @@ def _setup_env(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> dict[str, Any
     brain_dir, proj_dir, cfg_ws_dir, db_file = data_dir / "brain", ws_dir / "projects", ws_dir / "configuration", data_dir / "conversation_summaries.db"
     for d in (brain_dir, bg_dir, proj_dir, ws_dir / "workbooks", cfg_ws_dir, cfg_dir / "projects"):
         d.mkdir(parents=True, exist_ok=True)
-    ws_a, ws_b = proj_dir / CANONICAL_OAW_PROJECTS[_PID_A]["slug"], proj_dir / CANONICAL_OAW_PROJECTS[_PID_B]["slug"]
+    ws_a, ws_b = proj_dir / _MOCK_PROJECTS[_PID_A]["slug"], proj_dir / _MOCK_PROJECTS[_PID_B]["slug"]
     for pid, ws_p in ((_PID_A, ws_a), (_PID_B, ws_b)):
         ws_p.mkdir(parents=True, exist_ok=True)
         for args in (("init",), ("config", "user.name", "Bot"), ("config", "user.email", "bot@example.com")):
@@ -68,7 +71,7 @@ def _setup_env(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> dict[str, Any
         (ws_p / "README.md").write_text(f"# {pid}\n", encoding="utf-8")
         for args in (("add", "."), ("commit", "-m", "init")):
             subprocess.run(["git", "-C", str(ws_p), *args], capture_output=True, check=True)
-        (cfg_dir / "projects" / f"{pid}.json").write_text(json.dumps({"id": pid, "name": CANONICAL_OAW_PROJECTS[pid]["name"], "projectResources": {"resources": [{"gitFolder": {"folderUri": f"file://{ws_p}"}}]}}), encoding="utf-8")
+        (cfg_dir / "projects" / f"{pid}.json").write_text(json.dumps({"id": pid, "name": _MOCK_PROJECTS[pid]["name"], "projectResources": {"resources": [{"gitFolder": {"folderUri": f"file://{ws_p}"}}]}}), encoding="utf-8")
     conv_a = "11111111-1111-4111-8111-111111111111"
     con = sqlite3.connect(str(db_file))
     con.execute("CREATE TABLE conversation_summaries (conversation_id TEXT PRIMARY KEY, title TEXT, project_id TEXT, status TEXT, step_count INTEGER, last_modified_time TEXT, not_fully_idle INTEGER, killed INTEGER, workspace_uris TEXT)")
@@ -301,7 +304,7 @@ vm.runInContext(fs.readFileSync({json.dumps(str(WEB_DIR / "sw.js"))}, "utf8"), c
 def test_v48b2_relay_bus_and_event_hooks(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
     env = _setup_env(tmp_path, monkeypatch)
     bg, cfg_dir, pid_a, pid_b = env["bg"], env["cfg"], env["pid_a"], env["pid_b"]
-    slug_b = CANONICAL_OAW_PROJECTS[pid_b]["slug"]
+    slug_b = _MOCK_PROJECTS[pid_b]["slug"]
 
     assert relay_bus.TRIGGER_KEYS == ("lease_approval", "build_status", "relay_mention", "quota_alert", "stream_drop_spike")
     assert len(relay_bus.TRIGGER_KEYS) == 5

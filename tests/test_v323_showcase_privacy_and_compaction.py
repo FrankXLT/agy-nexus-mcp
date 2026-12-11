@@ -125,9 +125,12 @@ def test_v323_showcase_zero_private_strings_and_hash_leak_guard() -> None:
                 "https://www.oaworkbench.org",
                 "https://research.oaworkbench.org",
                 "https://projects.oaworkbench.org",
+                "https://pulse.oaworkbench.org",
                 "https://learn.oaworkbench.org",
                 "projects.oaworkbench.org",
+                "pulse.oaworkbench.org",
                 "oaworkbench.org",
+                "OAW Pulse",
             ):
                 scan_txt = scan_txt.replace(pub_url, "https://example.org")
         if fp.name != "demo_snapshot.js":
@@ -178,7 +181,7 @@ def test_v323_showcase_asset_parity_readme_and_modular_budgets() -> None:
 
     sw_js = (WEB_DIR / "sw.js").read_text(encoding="utf-8")
     index_html = (WEB_DIR / "index.html").read_text(encoding="utf-8")
-    assert 'CACHE_NAME = "agy-nexus-v5.3.0"' in sw_js
+    assert 'CACHE_NAME = "agy-nexus-v5.3.1"' in sw_js
     assert "demo_snapshot.js" in PWA_ASSETS and "demo_snapshot.js" in sw_js and "/web/demo_snapshot.js" in index_html
     for thumb in DEMO_THUMBS:
         assert thumb in PWA_ASSETS and thumb in sw_js, f"Missing showcase thumb {thumb} from PWA/SW"
@@ -194,7 +197,7 @@ def test_v323_showcase_asset_parity_readme_and_modular_budgets() -> None:
     tree_block, default_block, quick_block = blocks[0], blocks[1], blocks[2]
     for q_ln in quick_block.splitlines():
         assert len(q_ln) <= 40, f"Quick ASCII line exceeded 40 chars ({len(q_ln)}): {q_ln}"
-    assert "v5.3.0" in tree_block and "v5.3.0" in default_block and "v5.3.0" in quick_block
+    assert "v5.3.1" in tree_block and "v5.3.1" in default_block and "v5.3.1" in quick_block
     assert "v3.1.0" not in tree_block + default_block + quick_block
     snap_chk = subprocess.run(["node", "--check", str(WEB_DIR / "demo_snapshot.js")], capture_output=True, text=True, check=False)
     assert snap_chk.returncode == 0, snap_chk.stderr

@@ -333,7 +333,33 @@
   .quickstart-box-links a { font-size: var(--ts-sm); font-weight: 600; color: var(--accent-primary); }
 
   /* Sections, Payoff Cards, Screenshots & Bridge Cards (Zero Horizontal-Rule Dividers) */
-  .site-section { display: flex; flex-direction: column; gap: 1.15rem; }
+  .site-section,
+  .site-pulse-section { display: flex; flex-direction: column; gap: 1.15rem; min-inline-size: 0; }
+  .site-container--pulse {
+    inline-size: 100%;
+    max-inline-size: 1200px;
+    margin-inline: auto;
+    padding: 0 clamp(1rem, 2.5vw, 1.5rem) 3rem;
+    min-inline-size: 0;
+  }
+  oaw-pulse-feed {
+    display: block;
+    inline-size: 100%;
+    min-inline-size: 0;
+    --pulse-font-sans: var(--font-sans);
+  }
+  .site-container--pulse.is-pulse-collapsed,
+  .site-container--pulse:has(#siteOawPulse[hidden]),
+  .site-container--pulse:has(#siteOawPulse:not(:defined)),
+  .site-pulse-section.is-pulse-collapsed,
+  .site-pulse-section:has(> #siteOawPulse[hidden]),
+  .site-pulse-section:has(> #siteOawPulse:not(:defined)) {
+    display: none;
+    block-size: 0;
+    margin: 0;
+    padding: 0;
+    overflow: hidden;
+  }
   .section-header { display: flex; flex-direction: column; gap: 0.3rem; max-inline-size: 66ch; }
   .section-kicker {
     font-family: var(--font-mono);

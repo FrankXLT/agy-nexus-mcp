@@ -2,6 +2,7 @@
 """agy_nexus.lease_web_routes — Authenticated Web Lease Admin & In-Place Edit HTTP Routes."""
 from __future__ import annotations
 
+from pathlib import Path
 import time
 from typing import Any, Callable, Mapping
 import urllib.parse
@@ -11,6 +12,7 @@ from agy_nexus.session_leases import LeaseStoreError
 
 _ALLOWED_LEASE_SCOPES: tuple[str, ...] = ("read_only", "read_write", "read_handoff")
 _LEASE_CONFLICT_CODES: frozenset[str] = frozenset({"LEASE_REVOKED", "LEASE_EXPIRED", "LEASE_REVISIT_EXPIRED"})
+_APPROVE_BOOT_KEEP_FIELDS: frozenset[str] = frozenset({"request_id", "match_code", "status", "expires_at", "scope"})
 
 
 def _match_lease_route(api_path: str) -> tuple[str, str] | None:
@@ -173,3 +175,36 @@ async def _handle_lease_admin_route(
         return await _handle_lease_item_route(kind, raw_lease_id, method, receive, send, web_auth_routes)
     except LeaseStoreError as err:
         return await web_auth_routes._send_json_err(send, err.status, err.code, str(err), method=method)
+
+
+def render_approve_boot_html(
+    target_html: Path,
+    asset_tag: str,
+    boot_auth: Mapping[str, Any] | None,
+    raw_qs: str,
+    render_fn: Callable[..., bytes],
+    max_bytes: int = 15360,
+) -> bytes:
+    """Render approve.html and trim __AGY_BOOT_AUTH pending_lease_requests if output reaches max_bytes."""
+    raw = render_fn(target_html, asset_tag, boot_auth=boot_auth)
+    if len(raw) < max_bytes or not isinstance(boot_auth, Mapping) or "pending_lease_requests" not in boot_auth:
+        return raw
+    qs = urllib.parse.parse_qs(raw_qs or "", keep_blank_values=False)
+    target_id = next((v.strip() for k in ("lease_request", "request_id") for v in qs.get(k, []) if v.strip()), "")
+    reqs = [r for r in (boot_auth.get("pending_lease_requests") or []) if isinstance(r, Mapping)]
+    if reqs:
+        picked = [r for r in reqs if str(r.get("request_id") or "") == target_id][:1] if target_id else [
+            max(enumerate(reqs), key=lambda iv: (float(iv[1].get("created_at") or 0.0), iv[0]))[1]
+        ]
+        if picked:
+            compact = [
+                {k: v for k, v in r.items() if k in _APPROVE_BOOT_KEEP_FIELDS or (v is not None and v is not False and v != "")}
+                for r in picked
+            ]
+            step_a = render_fn(target_html, asset_tag, boot_auth={**boot_auth, "pending_lease_requests": compact})
+            if len(step_a) < max_bytes:
+                return step_a
+    trimmed_boot = dict(boot_auth)
+    trimmed_boot.pop("pending_lease_requests", None)
+    return render_fn(target_html, asset_tag, boot_auth=trimmed_boot)
+

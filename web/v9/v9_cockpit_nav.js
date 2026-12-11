@@ -142,7 +142,7 @@
       let relays = proj ? Number(proj.unread_relays || 0) : 0;
       if (Array.isArray(notesData?.messages)) {
         const { keys: projKeys, statusCovered } = collectProjKeys(pid, proj, ps, notesData);
-        const isBroadcast = (m) => { const sc = normKey(m?.scope); return sc === "all" || sc === "oaw"; };
+        const isBroadcast = (m) => normKey(m?.scope) === "all";
         let projHits = 0, scopedHits = 0, msgsUnread = 0;
         notesData.messages.forEach((m) => {
           if (!m || m.retracted || m.superseded_by) return;

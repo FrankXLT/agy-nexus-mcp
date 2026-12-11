@@ -372,18 +372,24 @@ LOCKED_RESPONSE = json.dumps({
     "locked": True,
     "status": "LEASE_REQUIRED",
     "assistant_guidance": (
-        "STOP IMMEDIATELY AND REPLY TO THE USER NOW: Do NOT call any more MCP tools in this turn "
-        "(Google Gemini's UI confirmation card hangs on back-to-back tool calls). "
-        "Passwords are never accepted on MCP. Ask the user to approve a per-chat lease via "
-        "unlock_sessions(request_lease_session=<session_id>, caller_project=<project>, chat_label=<label>) "
-        "or provide this conversation's active nxl_ lease_token via @Agy Nexus Mcp in the NEXT turn. "
-        "NEVER save or reuse nxl_ tokens across different chats "
-        "(and always prefix any <FollowUp> / <ElicitationsGroup> chip query with '@Agy Nexus Mcp ')."
+        "STOP IMMEDIATELY AND REPLY TO THE USER NOW: Do NOT call more MCP tools this turn "
+        "(Google Gemini's UI confirmation card hangs on back-to-back tool calls). Passwords are never accepted. "
+        "3-STAGE COLD-START: "
+        "(1) On Turn 1 without a lease, call unlock_sessions(request_lease_session='discover', "
+        "chat_label=<label>, reason=<why>) (or pass the user's natural request) to trigger a 4-char Match Code + "
+        "one-tap push approval—never ask users to paste raw nxl_ tokens or look up hex UUIDs manually. "
+        "(2) With a read-only discovery lease, browse via get_session_tree / unlock_sessions(search_query=...), "
+        "then mount 1:1 via load_session_into_gemini(session_identifier=..., lease_token=...) or "
+        "unlock_sessions(lease_token=..., target_project=...). "
+        "(3) Request unlock_sessions(lease_token=..., scope='read_write'|'read_handoff', reason=...) only when ready to "
+        "mutate or hand off. NEVER save or reuse nxl_ tokens across different chats; always prefix any "
+        "<FollowUp> / <ElicitationsGroup> chip query with '@Agy Nexus Mcp '."
     ),
     "message": (
-        "Per-Chat Lease Required (LEASE_REQUIRED). Every private MCP tool requires an active nxl_ lease_token "
-        "scoped to this conversation. Request approval via unlock_sessions(request_lease_session=..., "
-        "caller_project=..., chat_label=...) or supply this chat's active nxl_ lease_token in the next turn."
+        "Per-Chat Lease Required (LEASE_REQUIRED). Call unlock_sessions(request_lease_session='discover', "
+        "chat_label=<label>, reason=<why>) for a 4-char Match Code + one-tap approval, then mount 1:1 via "
+        "load_session_into_gemini or unlock_sessions(lease_token=..., target_project=...)—or supply this "
+        "chat's active nxl_ lease_token in the next turn."
     ),
 }, indent=2)
 
@@ -409,17 +415,17 @@ mcp = FastMCP(
     name="agy-nexus-mcp",
     instructions=(
         "AGY-NEXUS-MCP: Antigravity Mission Control, Cross-Session Memory, Quota Overwatch & Handoff Server.\n"
-        "1. PLAIN-LANGUAGE STAGE HANDOFFS & VERBATIM LAUNCH CARD (`send_handoff_and_resume`): Pass `workflow_ids` ('WF-01,WF-03'), `workflow_delta` ('unchanged'|'update_existing'|'add_new'|'bootstrap'), `user_terms`, and optional `wave_label` (e.g. 'Wave 1 of 2'). Explain what the user sees, taps, and expects. Keep opening confirmation short, render `launch_card` **verbatim** (preserving `U+2003` em-spaces, indented sub-bullets, and the fenced Copy box), show any Wave roadmap with Session IDs, and end with `suggested_actions.followup_xml`. Ask 2-3 quick questions before `new_project` (`Who & Goal`, `Common Terms`, >=2 `WF-XX` flows across 390px/900px/1440px + empty/error states) or `MISSING_BASELINE` (`workflow_delta='bootstrap'`). Modes: 'feature_update', 'new_project', 'bug_or_visual_fix', 'release_closeout'. Keep `execution_mode='auto'`. Handoff lifecycle: `STAGED->IN_WORK->COMPLETED`/`SUPERSEDED` (`git_bounds`, <=3-line `gotchas` debrief), scoping code waves Hydrogen-first (`hydrogen-surgeon`, `model: flash`, `<=500L` modules, `1-2` owned files).\n"
+        "1. STAGE HANDOFFS & VERBATIM LAUNCH CARD (`send_handoff_and_resume`): Pass `workflow_ids`, `workflow_delta` ('unchanged'|'update_existing'|'add_new'|'bootstrap'), `user_terms`, optional `wave_label`. Render `launch_card` **verbatim** (preserve `U+2003` em-spaces & Copy box), show Wave Session IDs, end with `suggested_actions.followup_xml`. Ask 2-3 questions before `new_project` (`Who & Goal`, `Common Terms`, >=2 `WF-XX` flows across 390/900/1440px + empty/error) or `MISSING_BASELINE`. Modes: 'feature_update'|'new_project'|'bug_or_visual_fix'|'release_closeout'; `execution_mode='auto'`. Lifecycle: `STAGED->IN_WORK->COMPLETED`/`SUPERSEDED`; Hydrogen-first (`hydrogen-surgeon`, `model: flash`, `<=500L`, `1-2` files).\n"
         "2. SEQUENTIAL READ-ONLY GOVERNANCE (1 CALL AT A TIME, UP TO 4 HOPS/TURN):\n"
         "- NEVER emit parallel simultaneous MCP calls in the same step (causes UI confirmation hangs).\n"
         "- You MAY issue up to 4 sequential read-only calls (`get_session_tree`, `load_session_into_gemini`, `ask_workspace_readonly`, `inspect_git_diff`, `inspect_visual_artifacts`, `list_saved_sessions`, `list_models_and_agents`) per turn (`call -> wait -> next`), with 1 sequential fallback on error.\n"
         "- 100% LEASE-ONLY MCP & HARD STOP: Every private tool requires an active per-chat `lease_token` (`nxl_...`); passwords are never accepted (`LEASE_REQUIRED`). `send_handoff_and_resume` requires a `read_handoff` lease matching `caller_project`, never auto-mints leases, and both it and `LOCKED_RESPONSE` (`LEASE_REQUIRED`) end the turn—reply immediately.\n"
-        "3. 1-CALL SUPER-CALLS & AST SYMBOL SLICING: Call `load_session_into_gemini(session_identifier='1'|'latest'|<keyword>, include_files=...)` directly for check-ins. Prefer single-symbol AST slice reads via `ask_workspace_readonly(..., symbol=...)` or `symbol:<path>#<sym>` before full-file reads; batch up to 12 files/URIs in `ask_workspace_readonly(file_subpath='a.py,outline:b.py,symbol:c.py#fn,workflow:baseline,transcript:latest')`.\n"
+        "3. 1-CALL SUPER-CALLS & AST SLICING: Use `load_session_into_gemini(session_identifier='1'|'latest'|<6+hex|handoff_id>, include_files=...)` for check-ins. Prefer AST slices (`symbol=...` or `symbol:<path>#<sym>`) before full reads; batch <=12 items in `ask_workspace_readonly(file_subpath='a.py,outline:b.py,symbol:c.py#fn,workflow:baseline,transcript:latest')`.\n"
         "4. ROUTING & CONTINUITY: Pass `session_identifier` (or `project_name` + `workspace_path` with `create_new_session=True`), `retire_session=True` on clean completed sessions, and `session_continuity='auto'|'continuation'|'closeout'|'new_topic'`.\n"
         "5. END-OF-TURN 1-TAP REPLY CHIPS (`@Agy Nexus Mcp` REQUIRED): ALWAYS end EVERY reply with <FollowUp label=\"...\" query=\"@Agy Nexus Mcp ...\" /> or <ElicitationsGroup ...> preserving `suggested_actions.followup_xml` when returned.\n"
-        "6. OPT-IN GEMINI VM VISUAL AUDIT: Share clickable `signed_url` screenshot & showcase HTML links (7-day `/web/media/` TTL; skip duplicate `inspect_visual_artifacts` calls when URLs exist) at 0 extra token cost. Gemini's VM CAN fetch them (`curl -A 'Mozilla/5.0 (compatible; Google-Agent; +https://developers.google.com/crawling/docs/crawlers-fetchers/google-agent)'` + `view_file`), but NEVER auto-fetch images unprompted—ALWAYS prompt first with `<Elicitation label=\"Have Gemini audit screenshots in VM (uses extra tokens)\" ... />`.\n"
+        "6. OPT-IN GEMINI VM VISUAL AUDIT: Share `signed_url` links (7-day `/web/media/` TTL; skip duplicate `inspect_visual_artifacts` calls) at 0 extra cost. VM CAN fetch via `curl -A 'Mozilla/5.0 (compatible; Google-Agent; +https://developers.google.com/crawling/docs/crawlers-fetchers/google-agent)'` + `view_file`, but NEVER auto-fetch unprompted—prompt first with `<Elicitation label=\"Have Gemini audit screenshots in VM (uses extra tokens)\" ... />`.\n"
         "7. EMBEDDED PLAIN-LABEL WEB LINKS: Present `gallery_url`, `workspace_url`, and `verified_urls` as tappable Markdown links with plain English labels (`[Open Session Gallery](<gallery_url>)`, `[Open in Antigravity Web](<workspace_url>)`); NEVER put raw domains/URLs in `[...]` or fenced code blocks.\n"
-        "8. PER-CHAT LEASE ISOLATION & 30-DAY RELAY (`WF-10`): Request approval via `unlock_sessions(request_lease_session=..., caller_project=..., chat_label=...)`; pass `lease_token` (`nxl_...`) strictly in this chat; **NEVER save `nxl_` tokens to memory/notes/files/Relay and NEVER reuse tokens across chats**. Pass `caller_project` on `send_handoff_and_resume`, `list_relay_headers`, `read_relay_messages`, `mark_relay_status`, and `post_relay_message`."
+        "8. 3-STAGE COLD-START, LEASE ISOLATION & RELAY (`WF-10`): (1) On Turn 1 without a lease, call `unlock_sessions(request_lease_session='discover', chat_label=<label>, reason=<why>)` (or pass the user's natural request) for a 4-char Match Code + one-tap push approval—never ask users to paste raw `nxl_` tokens or look up hex UUIDs manually. (2) With a read-only discovery lease, browse via `get_session_tree` / `unlock_sessions(search_query=...)`, then mount 1:1 via `load_session_into_gemini(session_identifier=..., lease_token=...)` or `unlock_sessions(lease_token=..., target_project=...)`. (3) Request `unlock_sessions(lease_token=..., scope='read_write'|'read_handoff', reason=...)` only when ready to mutate or hand off. NEVER save or reuse `nxl_` tokens across chats; pass `caller_project` on `send_handoff_and_resume` & relay tools."
     ),
 )
 

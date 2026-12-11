@@ -434,39 +434,46 @@ def _test_uploads_staging_and_host_bridge(app: Any, test_secret: str, rec_pw: st
     run_multimodal_media_self_test()
     print("  [+] Public Media Origin Resolution & <20 KB Multimodal WebP ImageContent MCP Endpoint: PASS")
 
-
 def _test_relay_room_and_lane_guard() -> None:
     """Verify isolated Relay Room receipt lifecycle and Home Lane kickoff guard without mutating live files."""
-    from agy_nexus.lane_guard import CANONICAL_OAW_PROJECTS, enforce_home_lane_handoff_guard, resolve_oaw_projects
+    from agy_nexus.lane_guard import enforce_home_lane_handoff_guard, resolve_group_projects
+    import agy_nexus.project_groups as project_groups
     import agy_nexus.relay_store as relay_store
-
-    orig = (cfg.AGY_DATA_DIR, cfg.AGY_CONFIG_DIR, cfg.AGY_PROJECTS_DIR, cfg.AGY_WORKBOOKS_DIR, cfg.AGY_CONFIGURATION_DIR)
+    orig = (cfg.AGY_DATA_DIR, cfg.AGY_CONFIG_DIR, cfg.AGY_PROJECTS_DIR, cfg.AGY_WORKBOOKS_DIR, cfg.AGY_CONFIGURATION_DIR, cfg.AGY_BG_DIR)
     with tempfile.TemporaryDirectory() as tmp_root:
         root = Path(tmp_root)
-        cfg_dir, data_dir, proj_root = root / "cfg", root / "data", root / "projects"
-        (cfg_dir / "projects").mkdir(parents=True)
-        data_dir.mkdir(parents=True)
-        cfg.AGY_DATA_DIR, cfg.AGY_CONFIG_DIR, cfg.AGY_PROJECTS_DIR = data_dir, cfg_dir, proj_root
-        cfg.AGY_WORKBOOKS_DIR, cfg.AGY_CONFIGURATION_DIR = root / "workbooks", root / "configuration"
+        cfg_dir, data_dir, proj_root, bg_dir = root / "cfg", root / "data", root / "projects", root / "bg"
+        for d in (cfg_dir / "projects", data_dir, bg_dir):
+            d.mkdir(parents=True)
+        cfg.AGY_DATA_DIR, cfg.AGY_CONFIG_DIR, cfg.AGY_PROJECTS_DIR, cfg.AGY_WORKBOOKS_DIR, cfg.AGY_CONFIGURATION_DIR, cfg.AGY_BG_DIR = data_dir, cfg_dir, proj_root, root / "workbooks", root / "configuration", bg_dir
         try:
-            for pid, meta in CANONICAL_OAW_PROJECTS.items():
-                ws = proj_root / meta["slug"]
+            orig_env_file = os.environ.pop("AGY_PROJECT_GROUPS_FILE", None)
+            pid_a, pid_b, pid_c = "00000000-0000-4000-8000-000000000001", "00000000-0000-4000-8000-000000000002", "00000000-0000-4000-8000-000000000003"
+            for pid, pname, slug in ((pid_a, "Proj Alpha", "proj_alpha"), (pid_b, "Proj Beta", "proj_beta"), (pid_c, "Proj Gamma", "proj_gamma")):
+                ws = proj_root / slug
                 ws.mkdir(parents=True, exist_ok=True)
-                (cfg_dir / "projects" / f"{pid}.json").write_text(json.dumps({"id": pid, "name": meta["name"], "projectResources": {"resources": [{"gitFolder": {"folderUri": f"file://{ws}"}}]}}), encoding="utf-8")
-            assert len(resolve_oaw_projects(config_dir=cfg_dir)) == 7
-            posted = relay_store.post_relay_message("agy-nexus-mcp", kind="FYI", area="selftest", summary="Isolated relay check", affects=["mcp"], what_and_why="Verify isolated cross-project receipts stay independent.", to="@oaw", config_dir=cfg_dir)
-            assert posted.get("ok") is True and posted["message"]["counts"]["unseen"] == 6
-            rid = posted["message"]["id"]
-            assert relay_store.list_relay_headers("quiet-ui-skills", config_dir=cfg_dir)["headers"][0]["my_status"] == "unseen"
-            assert relay_store.read_relay_messages("quiet-ui-skills", rid, config_dir=cfg_dir)["messages"][0]["my_status"] == "read"
-            assert relay_store.list_relay_headers("oaw-platform", config_dir=cfg_dir)["headers"][0]["my_status"] == "unseen"
-            blk = enforce_home_lane_handoff_guard("agy-nexus-mcp", "a97e4c10-2600-4a91-8b2c-1e75c90a0303", "Quiet UI Skills", "quiet-ui-skills", True, True, config_dir=cfg_dir)
+                (cfg_dir / "projects" / f"{pid}.json").write_text(json.dumps({"id": pid, "name": pname, "projectResources": {"resources": [{"gitFolder": {"folderUri": f"file://{ws}"}}]}}), encoding="utf-8")
+            project_groups.set_project_group("core", [pid_a, pid_b], config_dir=cfg_dir, data_dir=data_dir)
+            assert "core" in project_groups.load_project_groups(config_dir=cfg_dir, data_dir=data_dir)["groups"]
+            assert [p["project_id"] for p in resolve_group_projects("core", config_dir=cfg_dir)] == [pid_a, pid_b]
+            posted_all = relay_store.post_relay_message("proj_alpha", kind="FYI", area="selftest", summary="Isolated @all relay check", affects=["mcp"], what_and_why="Verify isolated cross-project receipts stay independent.", to="@all", config_dir=cfg_dir)
+            assert posted_all.get("ok") is True and posted_all["message"]["counts"]["unseen"] == 2
+            rid_all = posted_all["message"]["id"]
+            assert relay_store.list_relay_headers("proj_beta", config_dir=cfg_dir, bg_dir=bg_dir)["headers"][0]["my_status"] == "unseen"
+            assert relay_store.read_relay_messages("proj_beta", rid_all, config_dir=cfg_dir)["messages"][0]["my_status"] == "read"
+            assert relay_store.list_relay_headers("proj_gamma", config_dir=cfg_dir, bg_dir=bg_dir)["headers"][0]["my_status"] == "unseen"
+            posted_grp = relay_store.post_relay_message("proj_alpha", kind="FYI", area="selftest", summary="Isolated @core relay check", affects=["mcp"], what_and_why="Verify group-scoped relay targeting isolates non-members.", to="@core", config_dir=cfg_dir)
+            assert posted_grp.get("ok") is True and posted_grp["message"]["target_project_ids"] == [pid_b] and posted_grp["message"]["counts"]["unseen"] == 1
+            assert relay_store.list_relay_headers("proj_beta", scope="core", config_dir=cfg_dir, bg_dir=bg_dir)["headers"][0]["id"] == posted_grp["message"]["id"]
+            assert relay_store.list_relay_headers("proj_gamma", scope="core", unread_only=False, config_dir=cfg_dir, bg_dir=bg_dir)["headers"] == []
+            blk = enforce_home_lane_handoff_guard("proj_alpha", pid_b, "Proj Beta", "proj_beta", True, True, config_dir=cfg_dir)
             assert blk["ok"] is False and blk["status"] == "CROSS_LANE_EXECUTION_BLOCKED"
-            assert enforce_home_lane_handoff_guard("agy-nexus-mcp", "a97e4c10-2600-4a91-8b2c-1e75c90a0301", "AGY Nexus MCP", "agy-nexus-mcp", True, True, config_dir=cfg_dir)["ok"] is True
+            assert enforce_home_lane_handoff_guard("proj_alpha", pid_a, "Proj Alpha", "proj_alpha", True, True, config_dir=cfg_dir)["ok"] is True
         finally:
-            cfg.AGY_DATA_DIR, cfg.AGY_CONFIG_DIR, cfg.AGY_PROJECTS_DIR, cfg.AGY_WORKBOOKS_DIR, cfg.AGY_CONFIGURATION_DIR = orig
+            cfg.AGY_DATA_DIR, cfg.AGY_CONFIG_DIR, cfg.AGY_PROJECTS_DIR, cfg.AGY_WORKBOOKS_DIR, cfg.AGY_CONFIGURATION_DIR, cfg.AGY_BG_DIR = orig
+            if orig_env_file is not None:
+                os.environ["AGY_PROJECT_GROUPS_FILE"] = orig_env_file
     print("  [+] Structured Relay Room Receipt Isolation & Home Lane Kickoff Guard: PASS")
-
 
 def run_self_test() -> int:
     """Run automated verification in an isolated STATE_FILE sandbox without mutating live session_state.json."""

@@ -19,11 +19,16 @@ if str(SRC_DIR) not in sys.path:
 from agy_nexus import (
     ast_slicer, config as cfg, git_bounds, handoff_queue, handoff_queue_store, handoff_templates,
     lane_guard, lease_policy, polyglot_index, polyglot_outline, praxis_guards, praxis_relay,
-    relay_schema, relay_store, relay_symbol_check, routing as routing_mod, session_leases,
-    sessions as sess_mod, target_resolver, tools_praxis, tools_relay,
+    project_groups, relay_schema, relay_store, relay_symbol_check, routing as routing_mod,
+    session_leases, sessions as sess_mod, target_resolver, tools_praxis, tools_relay,
     tools_workspace, virtual_uris, wire_schemas, workflow_gate, workspace as ws_mod,
 )
-from agy_nexus.lane_guard import CANONICAL_OAW_PROJECTS
+
+_SYNTHETIC_PROJECTS: dict[str, dict[str, str]] = {
+    "10000000-0000-4000-8000-000000000001": {"name": "Alpha Core", "slug": "alpha-core"},
+    "10000000-0000-4000-8000-000000000002": {"name": "Beta Platform", "slug": "beta-platform"},
+    "10000000-0000-4000-8000-000000000003": {"name": "Gamma Docs", "slug": "gamma-docs"},
+}
 
 
 def _setup_isolated_env(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> dict[str, Path]:
@@ -48,7 +53,7 @@ def _setup_isolated_env(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> dict
         "STATE_FILE": tmp_path / "session_state.json",
     }
     mods = (
-        cfg, lane_guard, lease_policy, session_leases, relay_store, relay_schema, relay_symbol_check, tools_relay,
+        cfg, lane_guard, lease_policy, project_groups, session_leases, relay_store, relay_schema, relay_symbol_check, tools_relay,
         handoff_queue, handoff_queue_store, praxis_relay, praxis_guards, tools_praxis,
         target_resolver, sess_mod, routing_mod, workflow_gate, polyglot_index,
         virtual_uris, ws_mod, tools_workspace, wire_schemas,
@@ -57,13 +62,15 @@ def _setup_isolated_env(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> dict
         for k, v in attrs.items():
             if hasattr(mod, k):
                 monkeypatch.setattr(mod, k, v)
-    for pid, meta in CANONICAL_OAW_PROJECTS.items():
+    monkeypatch.delenv("AGY_PROJECT_GROUPS_FILE", raising=False)
+    for pid, meta in _SYNTHETIC_PROJECTS.items():
         p_ws = proj_dir / str(meta["slug"])
         p_ws.mkdir(parents=True, exist_ok=True)
         (cfg_dir / "projects" / f"{pid}.json").write_text(
             json.dumps({"id": pid, "name": meta["name"], "projectResources": {"resources": [{"gitFolder": {"folderUri": f"file://{p_ws}"}}]}}),
             encoding="utf-8",
         )
+    project_groups.set_project_group("core", list(_SYNTHETIC_PROJECTS), label="Core", data_dir=data_dir)
     monkeypatch.setattr(
         cfg,
         "SESSION_STATE",
@@ -207,8 +214,8 @@ def test_pillar1_polyglot_symbol_and_ask_workspace_selectors(tmp_path: Path, mon
 def test_pillar1_relay_symbol_hash_and_stale_detection(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
     """Verify post_relay_message auto-hashes symbols, tracks [STALE SYMBOL], and rejects bare path_span."""
     env = _setup_isolated_env(tmp_path, monkeypatch)
-    sender_slug, receiver_slug = "agy-nexus-mcp", "quiet-ui-skills"
-    by_slug = {str(meta["slug"]): (pid, str(meta["name"])) for pid, meta in CANONICAL_OAW_PROJECTS.items()}
+    sender_slug, receiver_slug = "alpha-core", "beta-platform"
+    by_slug = {str(meta["slug"]): (pid, str(meta["name"])) for pid, meta in _SYNTHETIC_PROJECTS.items()}
     sender_pid, sender_name = by_slug[sender_slug]
     receiver_pid, receiver_name = by_slug[receiver_slug]
     sender_tok = session_leases.issue_session_lease(

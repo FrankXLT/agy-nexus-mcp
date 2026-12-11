@@ -11,6 +11,7 @@ from typing import Any
 import agy_nexus.config as cfg
 import agy_nexus.session_leases as session_leases
 from agy_nexus import sessions as _sessions
+from agy_nexus.dual_leases import is_discovery_lease
 from agy_nexus.handoff_queue_store import _parse_workspace_uris, _strip_ws_uri
 from agy_nexus.media_discovery import parse_iso_epoch
 from agy_nexus.retirement import is_session_retired
@@ -20,11 +21,10 @@ NXL_TOKEN_RE = re.compile(r"\bnxl_[A-Za-z0-9_-]{16,}")
 REDACTED_LEASE_TOKEN = "[REDACTED_LEASE_TOKEN]"
 DEFAULT_LEASE_REQUIRED_MSG = "An active per-chat nxl_ session lease token is required."
 LEASE_REQUIRED_GUIDANCE = (
-    "STOP IMMEDIATELY AND REPLY TO THE USER OR REQUEST A PER-CHAT LEASE: "
-    "Legacy global Deadbolt passphrases are retired. Call unlock_sessions("
-    "request_lease_session=<session_id>, caller_project=<project>, chat_label=<chat_label>) "
-    "to request a 4-character Studio approval, or supply an active nxl_ lease_token for this "
-    "conversation ONLY. NEVER save or reuse nxl_ tokens across different chats."
+    "TURN-1 COLD START OR MISSING LEASE: Call unlock_sessions(request_lease_session='discover', "
+    "chat_label=<label>, reason=<why>) for a 4-char Match Code + one-tap approval—never ask "
+    "users to copy hex session UUIDs or paste raw nxl_ tokens. If a token was already issued for "
+    "this chat, pass it via lease_token; NEVER save or reuse nxl_ tokens across chats."
 )
 
 
@@ -124,6 +124,7 @@ def require_mcp_lease(
     required_scope: str = "",
     touch: bool = True,
     allow_standing_fallback: bool = True,
+    allow_discovery: bool = False,
 ) -> tuple[bool, str | None, dict[str, Any] | None]:
     """Enforce 100% lease-only MCP authorization for session-scoped or project-scoped calls."""
     lt = lease_token.strip() if isinstance(lease_token, str) else ""
@@ -143,13 +144,8 @@ def require_mcp_lease(
     cid = str(conv_id or "").strip()
     if cid:
         ok, err_json, lease = session_leases.authorize_scoped_session_access(
-            tok,
-            conv_id=cid,
-            workspace_hint=workspace_hint,
-            bg_dir=bg_dir,
-            required_scope=required_scope,
-            touch=touch,
-            allow_standing_fallback=allow_standing_fallback,
+            tok, conv_id=cid, workspace_hint=workspace_hint, bg_dir=bg_dir,
+            required_scope=required_scope, touch=touch, allow_standing_fallback=allow_standing_fallback,
         )
         if not ok:
             return False, err_json, None
@@ -158,26 +154,28 @@ def require_mcp_lease(
             bg_dir, tok, required_scope=required_scope, touch=touch, allow_standing_fallback=allow_standing_fallback,
         )
         if not res.get("ok"):
-            return (
-                False,
-                lease_error_payload(str(res.get("code") or "LEASE_DENIED"), str(res.get("error") or "Lease denied.")),
-                None,
-            )
+            return False, lease_error_payload(str(res.get("code") or "LEASE_DENIED"), str(res.get("error") or "Lease denied.")), None
         lease = res.get("lease")
+
+    if isinstance(lease, dict) and is_discovery_lease(lease):
+        if not allow_discovery:
+            msg = (
+                "Unpinned discovery lease active. Browse via get_session_tree or unlock_sessions(search_query=...), "
+                "then mount a target session with load_session_into_gemini or unlock_sessions(lease_token=..., "
+                "target_project=...) before accessing workspace files, diffs, media, relays, background runs, or handoffs."
+            )
+            return False, lease_error_payload("LEASE_NOT_MOUNTED", msg), None
+        return True, None, lease
 
     cp = str(caller_project or "").strip()
     if cp and isinstance(lease, dict):
         bound_pid = str(lease.get("project_id") or "")
         bound_pname = str(lease.get("project_name") or "")
         if not canonical_project_matches(cp, bound_pid, bound_pname):
-            return (
-                False,
-                lease_error_payload(
-                    "LEASE_SCOPE_MISMATCH",
-                    f"caller_project {cp!r} does not match lease project {bound_pname or bound_pid!r}.",
-                ),
-                None,
-            )
+            return False, lease_error_payload(
+                "LEASE_SCOPE_MISMATCH",
+                f"caller_project {cp!r} does not match lease project {bound_pname or bound_pid!r}.",
+            ), None
     return True, None, lease
 
 

@@ -3,15 +3,12 @@
 (() => {
   window.V9 = window.V9 || {};
   const V9 = window.V9;
-  const DEFAULT_REPO = "FrankXLT/agy-nexus-mcp";
-  const TAB_KEYS = ["known", "mine", "report"];
-
-  let pulseCache = null, pulseLoading = false;
-  let knownCache = null, knownVersion = "", knownLoading = false;
-  let mineCache = null, mineLoading = false;
-  let authCache = null, activeTab = "known";
+  const DEFAULT_REPO = "FrankXLT/agy-nexus-mcp", TAB_KEYS = ["known", "mine", "report"];
+  const PULSE_THEMES = new Set(["white", "paper", "dark-paper", "dark"]);
+  let pulseCache = null, pulseLoading = false, knownCache = null, knownVersion = "", knownLoading = false;
+  let mineCache = null, mineLoading = false, authCache = null, activeTab = "known";
   let draftTitle = "", draftBody = "", stagedMarkup = null, submitState = null, submitting = false;
-  let initialized = false, lastHandledEv = null;
+  let initialized = false, lastHandledEv = null, pulseThemeObserver = null, pulseFailTimer = null, boundPulseEl = null, pulseLoaded = false;
 
   const getEl = (id) => (typeof document !== "undefined" ? document.getElementById(id) : null);
   const esc = (v) => (typeof V9.escHtml === "function" ? V9.escHtml(v) : String(v ?? "").replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c] || c)));
@@ -19,19 +16,16 @@
   const isDemoMode = () => Boolean(V9.state?.demoMode || (typeof window !== "undefined" && window.AGY_STATIC_SHOWCASE));
   const canFetchLive = () => isDemoMode() || (typeof V9.isLiveAuthenticated === "function" ? Boolean(V9.isLiveAuthenticated())
     : Boolean(!V9.state?.demoMode && (V9.state?.unlocked || V9.state?.sessionUnlocked || V9.state?.passphrase || (typeof document !== "undefined" && document.documentElement?.classList?.contains("v9-unlocked")) || (typeof window !== "undefined" && window.__V9_EARLY_AUTH?.unlocked))));
-
   function safeHttpsUrl(raw) {
     const s = String(raw || "").trim();
     if (!/^https:\/\//i.test(s)) return "";
     try { const u = typeof URL === "function" ? new URL(s) : null; return !u || u.protocol === "https:" ? (u ? u.href : s) : ""; } catch (_err) { return ""; }
   }
-
   function getInstalledVersion() {
     const st = V9.state || {};
-    const raw = st.version || st.releaseInfo?.installed_version || st.bundle?.version_info?.installed_version || st.bundle?.code_health?.version?.installed || st.bundle?.version || "5.3.0";
-    return asciiClean(String(raw).replace(/^v/i, ""), "5.3.0");
+    const raw = st.version || st.releaseInfo?.installed_version || st.bundle?.version_info?.installed_version || st.bundle?.code_health?.version?.installed || st.bundle?.version || "5.3.1";
+    return asciiClean(String(raw).replace(/^v/i, ""), "5.3.1");
   }
-
   function relativeTime(isoOrMs) {
     const raw = typeof isoOrMs === "string" ? isoOrMs.trim() : isoOrMs;
     const rawTs = typeof raw === "number" ? raw : (/^-?\d+(\.\d+)?$/.test(String(raw || "")) ? Number(raw) : Date.parse(String(raw || "")));
@@ -44,7 +38,6 @@
     if (s < 86400) return `${Math.floor(s / 3600)}h ago`;
     return s < 2592000 ? `${Math.floor(s / 86400)}d ago` : `${Math.floor(s / 2592000)}mo ago`;
   }
-
   async function apiRequest(path, opts) {
     try {
       if (typeof V9.apiFetch === "function") {
@@ -59,17 +52,14 @@
       return { ok: false, status: Number(err?.status || 0), data: err?.data || (err?.message ? { error: err.message } : null), error: err?.message || "Network unavailable" };
     }
   }
-
   function setSlotHtml(slotId, drawerMethod, html) {
     if (typeof V9.ProfileDrawer?.[drawerMethod] === "function") return V9.ProfileDrawer[drawerMethod](html);
     const el = getEl(slotId);
     if (!el) return false;
     el.innerHTML = html; return true;
   }
-
   const OCTOCAT_SVG = '<svg width="14" height="14" viewBox="0 0 16 16" fill="currentColor" aria-hidden="true">'
     + '<path d="M8 0C3.58 0 0 3.58 0 8c0 3.54 2.29 6.53 5.47 7.59.4.07.55-.17.55-.38 0-.19-.01-.82-.01-1.49-2.01.37-2.53-.49-2.69-.94-.09-.23-.48-.94-.82-1.13-.28-.15-.68-.52-.01-.53.63-.01 1.08.58 1.23.82.72 1.21 1.87.87 2.33.66.07-.52.28-.87.51-1.07-1.78-.2-3.64-.89-3.64-3.95 0-.87.31-1.59.82-2.15-.08-.2-.36-1.02.08-2.12 0 0 .67-.21 2.2.82.64-.18 1.32-.27 2-.27.68 0 1.36.09 2 .27 1.53-1.04 2.2-.82 2.2-.82.44 1.1.16 1.92.08 2.12.51.56.82 1.27.82 2.15 0 3.07-1.87 3.75-3.65 3.95.29.25.54.73.54 1.48 0 1.07-.01 1.93-.01 2.2 0 .21.15.46.55.38A8.01 8.01 0 0 0 16 8c0-4.42-3.58-8-8-8Z"/></svg>';
-
   function buildDiagnostics() {
     const st = V9.state || {}, docEl = typeof document !== "undefined" ? document.documentElement : null;
     const ver = getInstalledVersion();
@@ -84,7 +74,6 @@
     const fields = [["App Version", `v${ver}`], ["Release Source", relSrc], ["Theme / Density", `${theme} / ${density}`], ["Viewport", viewport], ["Active Scope", scope], ["Code Health Summary", health]];
     return { fields, viewport, text: fields.map(([k, v]) => `${k}: ${v}`).join("\n") };
   }
-
   function syncLiveDiagnostics() {
     if (typeof document === "undefined") return;
     const diag = buildDiagnostics();
@@ -93,14 +82,12 @@
       document.querySelectorAll(`[data-diag-key="${key}"]`).forEach((el) => { el.textContent = v; });
     });
   }
-
   function flashBtnCopied(btn, fallbackLabel) {
     if (!btn) return;
     if (btn.dataset && !btn.dataset.origLabel) btn.dataset.origLabel = btn.textContent || fallbackLabel;
     btn.textContent = "Copied";
     setTimeout(() => { btn.textContent = btn.dataset?.origLabel || fallbackLabel; }, 1800);
   }
-
   async function copyText(text, btn, toastMsg) {
     let copied = false;
     try { if (navigator.clipboard?.writeText) { await navigator.clipboard.writeText(text); copied = true; } } catch (_err) {}
@@ -114,7 +101,6 @@
     if (copied) flashBtnCopied(btn, "Copy Diagnostics");
     V9.showToast?.(copied ? (toastMsg || "Copied to clipboard") : "Clipboard unavailable");
   }
-
   async function copyStagedImage(dataUrl, btn) {
     try {
       if (!navigator.clipboard?.write || typeof ClipboardItem === "undefined") throw new Error("unsupported");
@@ -124,7 +110,6 @@
       flashBtnCopied(btn, "Copy Image"); V9.showToast?.("Copied PNG image to clipboard");
     } catch (_err) { V9.showToast?.("Clipboard image copy unsupported here; use Download PNG"); }
   }
-
   function downloadStagedImage(dataUrl) {
     if (!dataUrl || typeof document === "undefined") return;
     const a = document.createElement("a");
@@ -132,7 +117,6 @@
     document.body.appendChild(a); a.click(); document.body.removeChild(a);
     V9.showToast?.("Downloading redacted PNG");
   }
-
   function normalizePulse(raw) {
     const st = V9.state || {}, d = raw && typeof raw === "object" ? raw : {};
     const rel = d.release || d.latest_release || st.releaseInfo || {};
@@ -191,28 +175,63 @@
     return '<div class="v9-drawer-feed-list">'
       + `<article class="v9-drawer-feed-card"><div class="v9-drawer-card-head"><h3>Live Release <span class="v9-mono-num">v${esc(rel.ver)}</span></h3><span class="va-pill" data-variant="status" data-state="${rel.updateReady ? "warn" : "nominal"}">${esc(rel.updateReady ? "Update Ready" : "Current")}</span></div><div class="v9-drawer-card-head"><p class="v9-drawer-card-meta">Source: ${esc(rel.sourceLabel)}</p>${relBtn}</div><ul class="v9-drawer-card-list">${rel.highlights.map((l) => `<li>${esc(l)}</li>`).join("")}</ul></article>`
       + `<article class="v9-drawer-feed-card"><div class="v9-drawer-card-head"><h3>Price Book Catalog</h3><span class="va-pill" data-variant="status" data-state="nominal">Active</span></div><div class="v9-drawer-card-head"><p class="v9-drawer-card-meta">${esc(catStatus)} &middot; ${esc(catLine)}</p>${catBtn}</div></article>`
-      + `<article class="v9-drawer-feed-card"><div class="v9-drawer-card-head"><h3>Community Pulse</h3><span class="va-pill" data-variant="status" data-state="${pulse.isLive ? "nominal" : "muted"}">${esc(pulse.badgeText)}</span></div><div class="v9-drawer-card-head"><p class="v9-drawer-card-meta">Updated ${esc(relativeTime(pulse.fetchedAt))}</p><button type="button" id="v9PulseRefreshBtn" class="v9-card-action-btn"${pulseLoading ? " disabled" : ""}>${pulseLoading ? "Refreshing..." : "Refresh"}</button></div>${pulseRows}</article></div>`;
+      + `<article class="v9-drawer-feed-card v9-drawer-pulse-fallback"><div class="v9-drawer-card-head"><h3>Community Pulse</h3><span class="va-pill" data-variant="status" data-state="${pulse.isLive ? "nominal" : "muted"}">${esc(pulse.badgeText)}</span></div><div class="v9-drawer-card-head"><p class="v9-drawer-card-meta">Updated ${esc(relativeTime(pulse.fetchedAt))}</p><button type="button" id="v9PulseRefreshBtn" class="v9-card-action-btn"${pulseLoading ? " disabled" : ""}>${pulseLoading ? "Refreshing..." : "Refresh"}</button></div>${pulseRows}</article></div>`;
   }
-
+  const clearPulseTimer = () => { if (pulseFailTimer) { clearTimeout(pulseFailTimer); pulseFailTimer = null; } };
+  function setOawPulseState(live) {
+    const mount = getEl("v9OawPulseMount"), panel = getEl("v9DrawerPanelNewsfeed");
+    if (mount) mount.hidden = !live;
+    if (panel?.classList) { live ? panel.classList.add("has-live-oaw-pulse") : panel.classList.remove("has-live-oaw-pulse"); }
+  }
+  const onPulseLoaded = () => { pulseLoaded = true; clearPulseTimer(); setOawPulseState(true); };
+  const onPulseOffline = () => { pulseLoaded = false; clearPulseTimer(); setOawPulseState(false); };
+  function syncOawPulseTheme() {
+    const pulseEl = getEl("v9DrawerOawPulse");
+    if (!pulseEl || typeof document === "undefined") return;
+    const raw = String(document.documentElement?.getAttribute?.("data-theme") || document.documentElement?.dataset?.theme || V9.state?.theme || "").trim().toLowerCase();
+    const mapped = raw === "hc-light" ? "white" : (raw === "hc-dark" ? "dark" : raw);
+    const next = PULSE_THEMES.has(mapped) ? mapped : "auto";
+    if (pulseEl.getAttribute?.("theme") !== next) pulseEl.setAttribute?.("theme", next);
+  }
+  function armOawPulseTimer() {
+    const pulseEl = getEl("v9DrawerOawPulse"), panel = getEl("v9DrawerPanelNewsfeed");
+    if (!pulseEl || (panel && panel.hidden)) return;
+    if (pulseEl.shadowRoot?.querySelector?.(".pulse-card, .pulse-empty") && !pulseEl.hidden) { onPulseLoaded(); return; }
+    if (!pulseLoaded && !pulseFailTimer) pulseFailTimer = setTimeout(onPulseOffline, 3500);
+  }
+  function initOawPulseBridge(armTimer) {
+    syncOawPulseTheme();
+    if (!pulseThemeObserver && typeof MutationObserver === "function" && typeof document !== "undefined" && document.documentElement) {
+      pulseThemeObserver = new MutationObserver(syncOawPulseTheme);
+      pulseThemeObserver.observe(document.documentElement, { attributes: true, attributeFilter: ["data-theme"] });
+    }
+    const pulseEl = getEl("v9DrawerOawPulse");
+    if (!pulseEl) return;
+    if (boundPulseEl !== pulseEl) {
+      boundPulseEl = pulseEl; pulseLoaded = false;
+      pulseEl.removeEventListener?.("pulse:loaded", onPulseLoaded); pulseEl.removeEventListener?.("pulse:offline", onPulseOffline);
+      pulseEl.addEventListener?.("pulse:loaded", onPulseLoaded); pulseEl.addEventListener?.("pulse:offline", onPulseOffline);
+      if (pulseEl.shadowRoot?.querySelector?.(".pulse-card, .pulse-empty") && !pulseEl.hidden) { onPulseLoaded(); return; }
+    }
+    if (armTimer) armOawPulseTimer();
+  }
   function paintNewsfeed(pulse) {
     setSlotHtml("v9DrawerNewsfeedSlot", "setNewsfeedSlot", renderNewsfeedHtml(pulse));
     getEl("v9PulseRefreshBtn")?.addEventListener("click", () => renderNewsfeed({ forceRefresh: true }));
-    return pulse;
+    initOawPulseBridge(true); return pulse;
   }
-
   async function renderNewsfeed(opts) {
     const force = Boolean(opts?.forceRefresh);
+    initOawPulseBridge(true);
     if (pulseCache && !force) return paintNewsfeed(pulseCache);
     pulseLoading = true; if (pulseCache) paintNewsfeed(pulseCache);
     const pulse = await fetchPulse(force);
     pulseLoading = false; return paintNewsfeed(pulse);
   }
-
   function parseAuthPayload(d) {
     const src = d && typeof d === "object" ? d : {}, uname = asciiClean(src.username || src.login || src.user?.login || "", "");
     return { signedIn: Boolean(src.authenticated || src.signed_in || src.connected || uname), username: uname, repo: asciiClean(src.repo || DEFAULT_REPO, DEFAULT_REPO) };
   }
-
   async function resolveGitHubAuth(force) {
     if (!force && authCache) return authCache;
     const local = typeof V9.GitHubAuth?.getStatus === "function" ? V9.GitHubAuth.getStatus() : V9.GitHubAuth?.status;
@@ -224,14 +243,12 @@
     if (res.ok && res.data) authCache = parseAuthPayload(res.data);
     return authCache || parseAuthPayload(local || {});
   }
-
   async function fetchIssueList(demoFn, demoArg, endpoint, fallbackList) {
     let items = isDemoMode() && typeof V9.Demo?.[demoFn] === "function" ? await Promise.resolve(demoArg !== undefined ? V9.Demo[demoFn](demoArg) : V9.Demo[demoFn]()).catch(() => null) : null;
     let ok = Boolean(items);
     if (!items) { const res = await apiRequest(endpoint); ok = Boolean(res.ok && res.data); items = ok ? res.data : (fallbackList || []); }
     return { ok, list: Array.isArray(items) ? items : (Array.isArray(items?.items) ? items.items : (Array.isArray(items?.issues) ? items.issues : [])) };
   }
-
   async function fetchKnownIssues(ver, force) {
     if (!force && knownCache && knownVersion === ver) return knownCache;
     if (!canFetchLive()) return knownCache || (Array.isArray(pulseCache?.knownIssues) ? pulseCache.knownIssues : []);
@@ -241,7 +258,6 @@
     if (r.ok) { knownCache = r.list; knownVersion = ver; return knownCache; }
     return knownCache || r.list;
   }
-
   async function fetchMyIssues(force) {
     if (!force && mineCache) return mineCache;
     if (!canFetchLive()) return mineCache || [];
@@ -250,7 +266,6 @@
     mineLoading = false;
     return r.ok ? (mineCache = r.list) : (mineCache || r.list);
   }
-
   function mapStatusPill(raw, mode) {
     const s = String(raw || "open").toLowerCase().replace(/[_-]+/g, " ").trim();
     if (mode === "known") {
@@ -262,7 +277,6 @@
     if (s.includes("triaged") || s.includes("progress")) return { label: "Triaged", state: "warn" };
     return { label: "Open", state: "muted" };
   }
-
   function renderKnownTab(ver) {
     const header = `<div class="v9-drawer-card-head"><span class="va-pill v9-mono-num" data-variant="status" data-state="nominal">v${esc(ver)}</span><button type="button" id="v9KnownRefreshBtn" class="v9-card-action-btn"${knownLoading ? " disabled" : ""}>${knownLoading ? "Refreshing..." : "Refresh"}</button></div>`;
     if (knownLoading && !knownCache) return `${header}<article class="v9-drawer-feed-card is-muted"><p class="v9-drawer-card-meta">Checking known issues for v${esc(ver)}...</p></article>`;
@@ -278,7 +292,6 @@
       return `<article class="v9-drawer-feed-card"><div class="v9-drawer-card-head"><h3>${esc(asciiClean(it.title, "Untitled Issue"))}</h3><span class="va-pill" data-variant="status" data-state="${pill.state}">${esc(pill.label)}</span></div><p class="v9-drawer-card-meta">Workaround: ${esc(asciiClean(it.workaround || "None listed yet.", "None listed yet."))}</p><div class="v9-drawer-card-head"><p class="v9-drawer-card-meta">${meta}</p>${action}</div></article>`;
     }).join("");
   }
-
   function renderMineTab(auth) {
     if (!auth?.signedIn) {
       return '<article class="v9-drawer-feed-card"><div class="v9-drawer-card-head"><h3>My Issues</h3><span class="va-pill" data-variant="status" data-state="muted">Signed Out</span></div>'
@@ -298,7 +311,6 @@
       return `<article class="v9-drawer-feed-card"><div class="v9-drawer-card-head"><h3>${numTag}${esc(asciiClean(it.title, "Untitled Issue"))}</h3><span class="va-pill" data-variant="status" data-state="${pill.state}">${esc(pill.label)}</span></div><div class="v9-drawer-card-head"><p class="v9-drawer-card-meta">${count} comments &middot; ${esc(relativeTime(it.updated_at || it.created_at))}</p>${action}</div></article>`;
     }).join("");
   }
-
   function renderSubmitOutcomeHtml() {
     if (!submitState) return "";
     if (submitState.kind === "created") {
@@ -313,7 +325,6 @@
     const openLink = prefilled ? `<a class="v9-card-action-btn v9-btn-primary" href="${esc(prefilled)}" target="_blank" rel="noopener noreferrer">Open Pre-filled GitHub Issue</a>` : "";
     return `<article class="v9-drawer-feed-card"><div class="v9-drawer-card-head"><h3>Fallback Transfer</h3><span class="va-pill" data-variant="status" data-state="warn">Manual Transfer</span></div><p class="v9-drawer-card-meta">${esc(submitState.message || "Direct upload unavailable. Transfer your redacted PNG and pre-filled report to GitHub:")}</p><div class="v9-drawer-actions">${imgBtns}${openLink}</div></article>`;
   }
-
   function renderReportTab(diag) {
     const mode = stagedMarkup ? (stagedMarkup.mode === "attach" ? "attach" : "capture") : "text";
     const mCls = (k) => `v9-card-action-btn${mode === k ? " is-active" : ""}`;
@@ -411,7 +422,6 @@
     }
     renderIssueHub();
   }
-
   function bindTabEvents(ver) {
     const on = (id, evName, fn) => getEl(id)?.addEventListener(evName, fn);
     on("v9KnownRefreshBtn", "click", async () => { await fetchKnownIssues(ver, true); renderIssueHub(); });
@@ -430,7 +440,6 @@
     on("v9FallbackDownloadBtn", "click", () => downloadStagedImage(submitState?.imageDataUrl || stagedMarkup?.dataUrl));
     on("v9FallbackCopyImgBtn", "click", (ev) => copyStagedImage(submitState?.imageDataUrl || stagedMarkup?.dataUrl, ev.currentTarget));
   }
-
   function handleSubnavKeydown(ev) {
     const key = ev?.key;
     if (!["ArrowLeft", "ArrowRight", "Home", "End"].includes(key)) return;
@@ -439,7 +448,6 @@
     const nextIdx = key === "ArrowRight" ? (idx + 1) % TAB_KEYS.length : (key === "ArrowLeft" ? (idx - 1 + TAB_KEYS.length) % TAB_KEYS.length : (key === "Home" ? 0 : TAB_KEYS.length - 1));
     switchIssueTab(TAB_KEYS[nextIdx], { focusTab: true });
   }
-
   async function renderIssueHub(opts) {
     const ver = getInstalledVersion(), auth = await resolveGitHubAuth(Boolean(opts?.refreshAuth));
     if (canFetchLive() && !opts?.skipAutoFetch) {
@@ -461,21 +469,18 @@
     bindTabEvents(ver); syncLiveDiagnostics();
     if (opts?.focusTab) getEl(activeTabId)?.focus?.();
   }
-
   function switchIssueTab(tab, opts) { const next = String(tab || "").toLowerCase(); if (TAB_KEYS.includes(next)) { activeTab = next; renderIssueHub(opts); } }
-
   function onGitHubStatusChanged(ev) {
     if (!ev || ev === lastHandledEv || (ev.currentTarget === window && ev.target === document)) return;
     lastHandledEv = ev; authCache = null; mineCache = null;
     if (getEl("v9DrawerIssueSlot")) renderIssueHub({ refreshAuth: true });
   }
-
   function reset() {
+    clearPulseTimer(); pulseLoaded = false; boundPulseEl = null; setOawPulseState(false);
     pulseCache = null; pulseLoading = false; knownCache = null; knownVersion = ""; knownLoading = false; mineCache = null; mineLoading = false; authCache = null;
     activeTab = "known"; draftTitle = ""; draftBody = ""; stagedMarkup = null; submitState = null; submitting = false;
     ["v9DrawerNewsfeedSlot", "v9DrawerIssueSlot"].forEach((id, i) => { setSlotHtml(id, i ? "setIssueSlot" : "setNewsfeedSlot", ""); const el = getEl(id); if (el) el.innerHTML = ""; });
   }
-
   function init() {
     const refreshUnlocked = initialized && canFetchLive();
     if (!initialized && typeof document !== "undefined") {
@@ -484,10 +489,10 @@
       if (typeof window !== "undefined") { window.addEventListener("agy:github-status-changed", onGitHubStatusChanged); window.addEventListener("resize", syncLiveDiagnostics); window.addEventListener("orientationchange", syncLiveDiagnostics); }
     }
     if (refreshUnlocked) { authCache = null; knownCache = null; mineCache = null; }
+    initOawPulseBridge(false);
     if (getEl("v9DrawerNewsfeedSlot")) renderNewsfeed(refreshUnlocked ? { forceRefresh: true } : undefined);
     if (getEl("v9DrawerIssueSlot")) renderIssueHub(refreshUnlocked ? { refreshAuth: true } : undefined);
   }
-
-  V9.IssueTracker = { init, reset, renderNewsfeed, renderIssueHub, switchIssueTab, syncLiveDiagnostics, refreshPulse: () => renderNewsfeed({ forceRefresh: true }), refreshKnownIssues: () => fetchKnownIssues(getInstalledVersion(), true).then(() => renderIssueHub()), refreshMyIssues: () => fetchMyIssues(true).then(() => renderIssueHub()), getState: () => ({ activeTab, pulseCache, knownCache, mineCache, authCache, stagedMarkup }) };
+  V9.IssueTracker = { init, reset, renderNewsfeed, renderIssueHub, switchIssueTab, syncLiveDiagnostics, syncOawPulseTheme, refreshPulse: () => renderNewsfeed({ forceRefresh: true }), refreshKnownIssues: () => fetchKnownIssues(getInstalledVersion(), true).then(() => renderIssueHub()), refreshMyIssues: () => fetchMyIssues(true).then(() => renderIssueHub()), getState: () => ({ activeTab, pulseCache, knownCache, mineCache, authCache, stagedMarkup }) };
   if (typeof document !== "undefined") { if (document.readyState && document.readyState !== "loading") init(); else if (typeof document.addEventListener === "function") document.addEventListener("DOMContentLoaded", () => init(), { once: true }); }
 })();

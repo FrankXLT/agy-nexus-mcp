@@ -365,7 +365,7 @@ def inspect_visual_artifacts(
     offset: int = 0, limit: int = 2, workspace: str = "", include_thumbnails: bool = False,
     lease_token: str = "", spoken_passphrase: str = "",
 ) -> list[TextContent | ImageContent]:
-    """7-day media links & thumbs (skipped if adapters strip binary)."""
+    """7-day media links & thumbs (strip binary safe)."""
     err_json, conv_id, ws_path, ws_ok = _resolve_visual_context(session_identifier, workspace, lease_token, spoken_passphrase)
     if err_json is not None: return [TextContent(type="text", text=err_json)]
     eff_limit = max(1, min(int(limit or (1 if targets.strip() and "," not in targets and "-" not in targets else 2)), 4))

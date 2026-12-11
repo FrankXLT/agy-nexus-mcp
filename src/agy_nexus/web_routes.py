@@ -8,7 +8,7 @@ from typing import Any
 
 import anyio
 
-from agy_nexus import __version__, lease_requests, passkey_auth, session_leases, stats_swr, web_boot
+from agy_nexus import __version__, lease_requests, lease_web_routes, passkey_auth, session_leases, stats_swr, web_boot
 from agy_nexus.api_digest import handle_digest_api_request
 from agy_nexus.bucket_api import handle_bucket_api_request
 from agy_nexus.budget_web_api import handle_budget_api_request
@@ -445,8 +445,8 @@ async def handle_web_request(scope: dict[str, Any], receive: Any, send: Any, web
     if method in ("GET", "HEAD"):
         target_html = next((web_dir / rel for sfxs, rel in ((("/web/v9", "/web/v9/index.html"), "v9/index.html"), (("/web/approve", "/web/approve.html"), "approve.html"), (("/web", "/web/index.html"), "index.html")) if clean_path.endswith(sfxs)), None)
         if target_html is not None:
-            boot_auth = _resolve_html_boot_auth(headers, Path(AGY_BG_DIR), scope=scope)
-            html_bytes = _render_tagged_html(target_html, _get_web_asset_tag(web_dir), boot_auth=boot_auth)
+            boot_auth, tag = _resolve_html_boot_auth(headers, Path(AGY_BG_DIR), scope=scope), _get_web_asset_tag(web_dir)
+            html_bytes = lease_web_routes.render_approve_boot_html(target_html, tag, boot_auth, raw_qs, _render_tagged_html) if target_html.name == "approve.html" else _render_tagged_html(target_html, tag, boot_auth=boot_auth)
             await _send_html_bytes(send, 200, html_bytes, extra_headers=[(b"vary", b"Accept-Encoding, Cookie")], req_headers=headers, method=method, cache_control=b"no-store, no-cache, must-revalidate")
             print(f"[agy-nexus] http={method} rpc=web_ui tool=- status=200 bytes={len(html_bytes)} ms=1", flush=True)
             return True

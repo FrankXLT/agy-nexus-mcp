@@ -165,8 +165,8 @@ def test_web_routes_no_store_headers_and_pwa_assets_parity() -> None:
     html_txt = (REPO_ROOT / "web" / "index.html").read_text(encoding="utf-8")
     manifest = json.loads((REPO_ROOT / "web" / "v9" / "dist" / "bundle_manifest.json").read_text(encoding="utf-8"))
     bundles = manifest["bundles"]
-    assert f'/web/{bundles["v9_studio_css"]["rel_path"]}?v=5.3.0' in html_txt
-    assert f'/web/{bundles["v9_studio_js"]["rel_path"]}?v=5.3.0' in html_txt
+    assert f'/web/{bundles["v9_studio_css"]["rel_path"]}?v=5.3.1' in html_txt
+    assert f'/web/{bundles["v9_studio_js"]["rel_path"]}?v=5.3.1' in html_txt
     assert "web/v9/v9_heatmap.js" in bundles["v9_studio_js"]["sources"]
     assert "web/v9/v9_workspace.js" in bundles["v9_studio_js"]["sources"]
 
@@ -190,11 +190,11 @@ const ctx = {{
 }};
 vm.runInNewContext(swCode + "; globalThis.__sw = {{ CACHE_NAME, SHELL_ASSETS, SHELL_NAMES, isCacheableShellAsset }};", ctx);
 const sw = ctx.__sw;
-assert.ok(sw.CACHE_NAME.includes("5.3.0"));
+assert.ok(sw.CACHE_NAME.includes("5.3.1"));
 assert.ok(!sw.SHELL_ASSETS.includes("/web"));
 assert.ok(!sw.SHELL_ASSETS.includes("/web/index.html"));
-assert.ok(sw.SHELL_ASSETS.includes("{studio_js}?v=5.3.0"));
-assert.ok(sw.SHELL_ASSETS.includes("{studio_css}?v=5.3.0"));
+assert.ok(sw.SHELL_ASSETS.includes("{studio_js}?v=5.3.1"));
+assert.ok(sw.SHELL_ASSETS.includes("{studio_css}?v=5.3.1"));
 const bareReq = {{ headers: new Map() }};
 assert.strictEqual(sw.isCacheableShellAsset(new URL("https://nexus.example.com/web"), bareReq), false);
 assert.strictEqual(sw.isCacheableShellAsset(new URL("https://nexus.example.com/web/index.html"), bareReq), false);

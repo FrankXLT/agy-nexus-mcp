@@ -2,9 +2,9 @@
 """Cohesive showcase depersonalization helpers for api_digest, error_probe_split, and demo_notices."""
 from __future__ import annotations
 
-import contextlib, copy, hashlib, re, sqlite3
+import contextlib, copy, hashlib, re, sqlite3, subprocess
 from pathlib import Path
-from typing import Any
+from typing import Any, Iterator
 
 try:
     from agy_nexus.digest_evidence import humanize_telemetry_identifiers as _humanize_telemetry_identifiers
@@ -339,5 +339,122 @@ def depersonalize_run_advisor(raw_ra: Any, dp: Any, scrub_dyn_ws_fn: Any, scrub_
 
 def build_demo_notices(version_str: str = "") -> list[dict[str, Any]]:
     """Return a 1-element depersonalized sample build_status notice list."""
-    ver = str(version_str or "").strip().lstrip("v") or "5.3.0"
+    ver = str(version_str or "").strip().lstrip("v") or "5.3.1"
     return [{"frame_v": 1, "id": "ntc_demo_build", "event": "build_status", "severity": "info", "title": "Overwatch Studio Ready", "body": f"Synced v{ver} demo telemetry, factual Efficiency tiles, and scoped ledger.", "url": "/web#analytics", "dismissed": False, "data": {"trigger_source": "demo"}}]
+
+
+_PERSONAL_UUID_HASHES_12: frozenset[str] = frozenset({
+    "7c8ebbddeec7", "ba60509a2ddb", "c1b89ab27da4", "0d46f372b8dc", "99579e2ece05", "597c9cf08f03", "18a8043000b0",
+})
+_PERSONAL_REPO_HASHES_12: frozenset[str] = frozenset({
+    "7bc9ba82f9d5", "b69a2bdcf5ff", "d396a96031bc", "64901a58c808", "b0f87c4ded5e", "d16752ece09b",
+})
+_PERSONAL_HOST_HASH_12: str = "a88c0e9641a6"
+_PERSONAL_UUID_SCAN_RE = re.compile(r"(?<![0-9a-f])[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}(?![0-9a-f])", re.I)
+_PERSONAL_SPAN_SCAN_RE = re.compile(r"[a-z0-9_.-]{6,}", re.I)
+_HOST_BOUNDARY_PREV_RE = re.compile(r"[a-z0-9._-]", re.I)
+_ALLOWED_HOST_SUFFIX_RE = re.compile(r"/agy-nexus-mcp(?![A-Za-z0-9_-])", re.I)
+_HYGIENE_SKIP_EXTS = frozenset({".png", ".jpg", ".jpeg", ".webp", ".ico", ".woff2", ".db", ".sqlite"})
+_HYGIENE_FALLBACK_DIRS = ("src", "web", "scripts", "docs", "agents", "skills", "tests")
+_HYGIENE_MAX_BYTES = 2 * 1024 * 1024
+
+
+def _sha12(raw: str) -> str:
+    return hashlib.sha256(raw.lower().encode("utf-8")).hexdigest()[:12]
+
+
+def _iter_delim_windows(text: str, start: int, end: int, sep: str, max_len: int = 160) -> Iterator[tuple[int, int]]:
+    parts: list[tuple[int, int]] = []
+    pos = start
+    while pos < end:
+        nxt = text.find(sep, pos, end)
+        if nxt == -1:
+            parts.append((pos, end))
+            break
+        if pos < nxt:
+            parts.append((pos, nxt))
+        pos = nxt + 1
+    for i, (s, _) in enumerate(parts):
+        for j in range(i, len(parts)):
+            e = parts[j][1]
+            if e - s > max_len:
+                break
+            yield s, e
+
+
+def find_personal_identifier_leaks(text: str) -> list[str]:
+    """Scan text for hashed personal UUIDs, repo slugs, or bare/prefixed personal Pages hosts."""
+    if not text:
+        return []
+    seen: set[str] = set()
+    leaks: list[str] = []
+
+    def _add(code: str) -> None:
+        if code not in seen:
+            seen.add(code)
+            leaks.append(code)
+
+    def _check_sub(ss: int, se: int) -> None:
+        h12 = _sha12(text[ss:se])
+        if h12 in _PERSONAL_REPO_HASHES_12:
+            _add(f"banned_personal_repo:{h12}")
+        if h12 == _PERSONAL_HOST_HASH_12:
+            prev_ok = ss == 0 or not _HOST_BOUNDARY_PREV_RE.match(text[ss - 1])
+            if not (prev_ok and _ALLOWED_HOST_SUFFIX_RE.match(text, se)):
+                _add(f"banned_personal_host:{h12}")
+
+    for m in _PERSONAL_UUID_SCAN_RE.finditer(text):
+        h12 = _sha12(m.group(0))
+        if h12 in _PERSONAL_UUID_HASHES_12:
+            _add(f"banned_personal_uuid:{h12}")
+
+    for sm in _PERSONAL_SPAN_SCAN_RE.finditer(text):
+        span_start, span_end = sm.start(), sm.end()
+        pos = span_start
+        while pos < span_end:
+            nxt = text.find("_", pos, span_end)
+            c_end = span_end if nxt == -1 else nxt
+            if pos < c_end:
+                seen_sub: set[tuple[int, int]] = set()
+                for ds, de in _iter_delim_windows(text, pos, c_end, "."):
+                    for ss, se in _iter_delim_windows(text, ds, de, "-"):
+                        if se - ss >= 6 and (ss, se) not in seen_sub:
+                            seen_sub.add((ss, se))
+                            _check_sub(ss, se)
+                if "-" in text[pos:c_end] and "." in text[pos:c_end]:
+                    for ss, se in _iter_delim_windows(text, pos, c_end, "-"):
+                        if se - ss >= 6 and (ss, se) not in seen_sub:
+                            seen_sub.add((ss, se))
+                            _check_sub(ss, se)
+            pos = (c_end + 1) if nxt != -1 else span_end
+    return leaks
+
+
+def scan_repo_source_hygiene(repo_root: Path) -> list[str]:
+    """Check git-tracked (or fallback workspace) text files for leaked personal UUIDs, repo slugs, or bare hosts."""
+    rel_paths: list[str] = []
+    try:
+        proc = subprocess.run(["git", "-C", str(repo_root), "ls-files"], capture_output=True, text=True, check=False)
+        if proc.returncode == 0:
+            rel_paths = [ln.strip() for ln in proc.stdout.splitlines() if ln.strip()]
+    except OSError:
+        pass
+    if not rel_paths:
+        for sub in _HYGIENE_FALLBACK_DIRS:
+            base = repo_root / sub
+            if base.is_dir():
+                rel_paths.extend(p.relative_to(repo_root).as_posix() for p in base.rglob("*") if p.is_file())
+    findings: list[str] = []
+    for rel in sorted(set(rel_paths)):
+        fp = repo_root / rel
+        if not fp.is_file() or fp.is_symlink() or fp.suffix.lower() in _HYGIENE_SKIP_EXTS:
+            continue
+        try:
+            if fp.stat().st_size > _HYGIENE_MAX_BYTES:
+                continue
+            txt = fp.read_text(encoding="utf-8", errors="ignore")
+        except OSError:
+            continue
+        findings.extend(f"{rel}: {leak}" for leak in find_personal_identifier_leaks(txt))
+    return sorted(findings)
+
