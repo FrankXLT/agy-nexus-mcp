@@ -13,6 +13,7 @@ from agy_nexus.api_digest import handle_digest_api_request
 from agy_nexus.bucket_api import handle_bucket_api_request
 from agy_nexus.budget_web_api import handle_budget_api_request
 from agy_nexus.config import AGY_BG_DIR, AGY_BRAIN_DIR, AGY_CONFIG_DIR, AGY_DATA_DIR, AGY_DB_FILE
+from agy_nexus.github_web_routes import handle_github_web_request
 from agy_nexus.hygiene import resolve_package_resource_dir
 from agy_nexus.media import verify_and_resolve_media
 from agy_nexus.notifications_web_api import handle_notifications_or_push_request
@@ -31,7 +32,7 @@ _DIST_ASSET_RE = re.compile(r"^v9/dist/(?:bundle_manifest\.json|[A-Za-z0-9_.-]+\
 
 PWA_ASSETS: dict[str, bytes] = {
     **{k: _CSS for k in (
-        "gallery_page.css", "v9/v9_layers.css", "v9/v9_palettes.css", "v9/v9_shell.css", "v9/v9_cockpit.css", "v9/v9_profile_drawer.css", "v9/v9_rail.css",
+        "gallery_page.css", "v9/v9_layers.css", "v9/v9_palettes.css", "v9/v9_shell.css", "v9/v9_cockpit.css", "v9/v9_profile_drawer.css", "v9/v9_profile_drawer_ext.css", "v9/v9_rail.css",
         "v9/v9_analytics.css", "v9/v9_quota_cards.css", "v9/v9_billing_client.css", "v9/v9_efficiency_card.css", "v9/v9_live_quota.css", "v9/v9_workspace.css",
         "v9/v9_tables_and_rail.css", "v9/v9_tables_singleline.css", "v9/v9_errors_drawer.css", "v9/v9_catalog_banner.css",
         "v9/v9_settings.css", "v9/v9_passkeys.css", "v9/v9_workspace_notes.css", "v9/v9_notifications.css", "v9/vendor/quiet-ui-tokens.css", "v9/vendor/quiet-evidence-bundle.css",
@@ -44,7 +45,7 @@ PWA_ASSETS: dict[str, bytes] = {
         "v9/v9_quota_cards.js", "v9/v9_launch_modal.js", "v9/v9_budget_limits.js", "v9/v9_profile_drawer.js", "v9/v9_settings.js", "v9/v9_lease_ui.js", "v9/v9_passkeys.js", "v9/v9_about_modal.js",
         "v9/v9_errors_drawer.js", "v9/v9_errors_card.js", "v9/v9_live_quota.js", "v9/v9_efficiency_card.js", "v9/v9_workload_tables.js",
         "v9/v9_analytics_state.js", "v9/v9_analytics.js", "v9/v9_project_view.js", "v9/v9_hierarchy.js", "v9/v9_markdown.js", "v9/v9_workspaces_state.js", "v9/v9_projects_modal.js", "v9/v9_cockpit_nav.js", "v9/v9_workspace.js",
-        "v9/v9_gallery.js", "v9/v9_lightbox_pins.js", "v9/v9_lightbox.js", "v9/v9_handoffs_view.js", "v9/v9_workspace_notes.js", "v9/v9_toast.js", "v9/v9_notifications.js", "v9/v9_app.js",
+        "v9/v9_gallery.js", "v9/v9_lightbox_pins.js", "v9/v9_lightbox.js", "v9/v9_handoffs_view.js", "v9/v9_workspace_notes.js", "v9/v9_toast.js", "v9/v9_notifications.js", "v9/v9_issue_markup.js", "v9/v9_github_auth.js", "v9/v9_issue_tracker.js", "v9/v9_app.js",
         "v9/vendor/echarts.min.js", "v9/vendor/quiet-evidence-bundle.js", "v9/vendor/echarts-layout-defaults.js", "v9/vendor/echarts-quiet-adapter.js",
     )},
     **{k: _PNG for k in ("icon-192.png", "icon-512.png", "demo_thumb_desktop.png", "demo_thumb_workspace.png", "demo_thumb_foldable.png", "demo_thumb_mobile.png", "demo_thumb_health.png")},
@@ -349,7 +350,6 @@ def _get_warm_stats_bundle() -> dict[str, Any] | None:
     except Exception:
         return None
 
-
 async def _handle_web_stats(headers: list[tuple[bytes, bytes]], raw_qs: str, t0: float, send: Any, method: str = "GET", scope: dict[str, Any] | None = None) -> bool:
     """Authenticate and return /web/api/stats JSON bundle via SWR cache, live quota overlay & coalescing."""
     if not _authorized_web_request(headers, scope=scope):
@@ -382,7 +382,6 @@ async def _handle_web_stats(headers: list[tuple[bytes, bytes]], raw_qs: str, t0:
     safe_period = re.sub(r"[^a-z0-9_-]", "", (timeframe_val or period_val).lower())[:24] or "current_month"
     print(f"[agy-nexus] http={method} rpc=web_stats tool={safe_period} status=200 bytes={len(ok_b)} ms={int((time.time() - t0) * 1000)}", flush=True)
     return True
-
 
 async def _handle_boot_and_quota_apis(headers: list[tuple[bytes, bytes]], receive: Any, send: Any, clean_path: str, method: str, raw_qs: str, t0: float, scope: dict[str, Any] | None = None) -> bool:
     """Dispatch auth-gated /web/api/{boot,stats/summary,quota/pacer,quota/bins,errors/drops,release/metadata} routes."""
@@ -422,7 +421,6 @@ async def _handle_boot_and_quota_apis(headers: list[tuple[bytes, bytes]], receiv
             return True
     return await handle_release_metadata_request(headers, raw_qs, AGY_BG_DIR, send, method=method, body=raw_body)
 
-
 async def _handle_gallery_request(req_path: str, method: str, send: Any, headers: list[tuple[bytes, bytes]] | None = None) -> bool:
     """Serve HMAC-signed SSR session gallery HTML without requiring recovery password unlock."""
     conv_id, status_code, msg_text = verify_and_resolve_gallery(req_path)
@@ -430,7 +428,6 @@ async def _handle_gallery_request(req_path: str, method: str, send: Any, headers
     extra = [(b"referrer-policy", b"no-referrer"), (b"content-security-policy", b"default-src 'self'; img-src 'self' data:; style-src 'self'; script-src 'self'; base-uri 'none'; frame-ancestors 'none'")]
     await _send_html_bytes(send, status_code, body_b, extra_headers=extra, req_headers=headers, method=method, cache_control=b"no-store, no-cache, private")
     return True
-
 
 async def handle_web_request(scope: dict[str, Any], receive: Any, send: Any, web_dir: Path, req_path: str, method: str, headers: list[tuple[bytes, bytes]], raw_qs: str = "") -> bool:
     """Handle /web static assets, auth verify, media endpoints, and Overwatch JSON APIs."""
@@ -464,6 +461,10 @@ async def handle_web_request(scope: dict[str, Any], receive: Any, send: Any, web
         return await _handle_auth_verify(headers, method, receive, t0, send, scope=scope)
     if "/web/api/catalog/" in clean_path:
         return await _handle_catalog_api(headers, clean_path, method, raw_qs, send, scope=scope)
+    if "/web/api/github/" in clean_path:
+        gh_path = "/web/api/github/" + clean_path.split("/web/api/github/", 1)[1]
+        if await handle_github_web_request(gh_path, scope, headers, method, receive, send, raw_qs=raw_qs):
+            return True
     if method in ("GET", "HEAD") and ("/web/gallery/" in clean_path or clean_path.endswith("/web/gallery")):
         return await _handle_gallery_request(req_path, method, send, headers=headers)
     if method in ("GET", "HEAD", "POST") and clean_path.endswith("/web/api/budget"):

@@ -216,7 +216,7 @@ console.log(JSON.stringify({{
     assert 'id="v9PacerHost5h"' in lq and 'id="v9PacerHost7d"' in lq
     for banned in ("Standby", "Paused", "Cold Start", "v9BudgetLimitsBtn", "v9-pacer-exp-chip", "v9-pacer-bars", "v9-pacer-bar-row", "v9-pacer-track", "v9PacerStatus", "data-v9-pool-filter"):
         assert banned not in lq
-    assert "C" in out["svg"] and out["svg"].count("<circle") == 1
+    assert ' L' in out["svg"] and not re.search(r'<path d="[^"]*C', out["svg"]) and out["svg"].count("<circle") == 1
     assert out["trimmedFlat"] == [[20, 100], [30, 92]] and out["keptAnchor"] == [[0, 100], [12, 95]] and out["trimmedJump"] == [[12, 95]]
     assert 0 < out["projHighExp"] < out["projLowExp"] < 95
 

@@ -2,9 +2,9 @@
 """
 scripts/site_docs_builder.py — Pure-Stdlib Markdown Compiler & Public Docs Site Builder.
 
-Compiles the Four-Layer 9-Chapter documentation (`OVERVIEW.md`, `CONCEPTS.md`, `QUICKSTART.md`,
+Compiles the Four-Layer 10-Chapter documentation (`OVERVIEW.md`, `CONCEPTS.md`, `QUICKSTART.md`,
 `EVERYDAY_WORKFLOWS.md`, `STUDIO_TOUR.md`, `ARCHITECTURE.md`, `DEPLOYMENT.md`,
-`REFERENCE.md`, and `CHANGELOG.md` + `CHANGELOG_ARCHIVE.md`) into `build/gh-pages/`
+`REFERENCE.md`, `CHANGELOG.md` + `CHANGELOG_ARCHIVE.md`, and `ROADMAP.md`) into `build/gh-pages/`
 for the Three-Route Public Project Site (`./`, `./demo/`, `./docs/`).
 """
 from __future__ import annotations
@@ -38,6 +38,7 @@ _DOC_SLUG_MAP: dict[str, str] = {
     "REFERENCE.md": "reference",
     "CHANGELOG.md": "changelog",
     "CHANGELOG_ARCHIVE.md": "changelog",
+    "ROADMAP.md": "roadmap",
     "GUIDE.md": "quickstart",
     "HOW_IT_IS_BUILT.md": "architecture",
     "WORKFLOWS.md": "everyday-workflows",
@@ -98,6 +99,11 @@ _CHAPTER_SPECS: tuple[tuple[str, int, str, str, str, str, str | tuple[str, ...],
         "doc-changelog", 9, GROUPS[3], "Changelog", "09 · Changelog", "04 · Reference",
         ("CHANGELOG.md", "docs/CHANGELOG_ARCHIVE.md"), ["changelog", "releases", "archive", "history"],
         "Full release history across CHANGELOG.md and docs/CHANGELOG_ARCHIVE.md.",
+    ),
+    (
+        "doc-roadmap", 10, GROUPS[3], "Roadmap (5.3 & 5.4)", "10 · Roadmap (5.3 & 5.4)", "04 · Reference",
+        "docs/ROADMAP.md", ["Roadmap", "5.3", "5.4", "GitHub Login", "Visual Redaction", "Git Tree"],
+        "Product roadmap detailing Release 5.3 GitHub sign-in, client-side redacted issue tagging & live Community Pulse, plus Release 5.4 Overwatch Git tree browsing.",
     ),
 )
 
@@ -437,10 +443,10 @@ def _compile_chapter(
 
 
 def build_docs_data(repo_root: Path, version: str) -> dict[str, Any]:
-    """Compile the Four-Layer 9-Chapter documentation payload into `AGY_DOCS_DATA`."""
+    """Compile the Four-Layer 10-Chapter documentation payload into `AGY_DOCS_DATA`."""
     used_ids: set[str] = {
         "doc-overview", "doc-concepts", "doc-quickstart", "doc-everyday-workflows", "doc-studio-tour",
-        "doc-architecture", "doc-deployment", "doc-reference", "doc-changelog",
+        "doc-architecture", "doc-deployment", "doc-reference", "doc-changelog", "doc-roadmap",
         "docsToolFilterBar", "docsToolFilterStatus", "docsToolGrid",
         "oawTopbar", "btnContextSwitcher", "oawContextPopover", "btnViewSwitcher", "oawViewMenu",
         "btnGlobalSearch", "oawSearchDialog", "btnPillarSwitcher", "oawPillarPopover", "btnUserMenu",

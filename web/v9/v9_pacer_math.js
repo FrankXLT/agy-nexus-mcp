@@ -209,7 +209,7 @@
     return Object.keys(out).length ? out : null;
   }
 
-  /** Build monotonic activePts for Gemini API budget curve up to elPct and curRem. */
+  /** Build monotonic activePts for Gemini API budget curve up to elPct and curRem with flat idle plateaus. */
   function buildApiActivePts(series, limitUsd, elPct, curRem) {
     const rawPts = [];
     (Array.isArray(series) ? series : []).forEach((pt) => {
@@ -222,15 +222,29 @@
         if (x !== null && y !== null && clampPct(x) <= elPct + 0.05) rawPts.push([clampPct(x), y]);
       }
     });
-    rawPts.sort((a, b) => a[0] - b[0]);
-    const pts = [];
-    rawPts.forEach(([x, y]) => { if (pts.length && Math.abs(pts[pts.length - 1][0] - x) <= 0.01) pts[pts.length - 1][1] = Math.min(pts[pts.length - 1][1], y); else pts.push([x, y]); });
-    if (!pts.length || pts[0][0] > 0.05 || pts[0][1] < 99.9) pts.unshift([0, 100]);
-    let prevY = 100;
-    const activePts = pts.map(([x, y]) => { prevY = Math.min(prevY, y); return [x, prevY]; });
-    const last = activePts[activePts.length - 1], endY = Math.min(prevY, curRem);
-    if (elPct > last[0] + 0.05 || (activePts.length === 1 && endY < last[1] - 0.05)) activePts.push([elPct, endY]);
-    else if (elPct >= last[0] - 0.05 && activePts.length > 1) activePts[activePts.length - 1] = [elPct, endY];
+    rawPts.sort((a, b) => (a[0] !== b[0] ? a[0] - b[0] : b[1] - a[1]));
+    const activePts = [[0, 100]];
+    rawPts.forEach(([x, y]) => {
+      const last = activePts[activePts.length - 1], prevY = last[1], nextY = Math.min(prevY, y);
+      const sameX = Math.abs(x - last[0]) <= 0.01;
+      if (nextY < prevY) {
+        const prev2 = activePts.length >= 2 ? activePts[activePts.length - 2] : null;
+        if (!sameX) activePts.push([x, prevY], [x, nextY]);
+        else if (prev2 && Math.abs(prev2[0] - last[0]) <= 0.01) activePts[activePts.length - 1][1] = nextY;
+        else activePts.push([last[0], nextY]);
+      } else if (!sameX) {
+        activePts.push([x, prevY]);
+      }
+    });
+    const last = activePts[activePts.length - 1], endY = Math.min(last[1], curRem);
+    if (endY < last[1]) {
+      const prev2 = activePts.length >= 2 ? activePts[activePts.length - 2] : null;
+      if (elPct > last[0] + 0.05) activePts.push([elPct, last[1]], [elPct, endY]);
+      else if (prev2 && Math.abs(prev2[0] - last[0]) <= 0.01) activePts[activePts.length - 1] = [elPct, endY];
+      else activePts.push([elPct > last[0] ? elPct : last[0], endY]);
+    } else if (elPct > last[0] + 0.05) {
+      activePts.push([elPct, endY]);
+    }
     return activePts;
   }
 

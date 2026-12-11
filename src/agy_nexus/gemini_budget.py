@@ -300,10 +300,17 @@ def _spend_series(
     pts: list[dict[str, float]] = [{"elapsed_pct": 0.0, "remaining_usd": round(max(0, lim_micros) / MICROS, 4)}]
 
     def push(pct: float, rem_usd: float) -> None:
-        clamped = min(pts[-1]["remaining_usd"], rem_usd)
-        if pts[-1]["elapsed_pct"] == pct:
-            pts[-1]["remaining_usd"] = clamped
-        else:
+        prev_rem = pts[-1]["remaining_usd"]
+        clamped = min(prev_rem, rem_usd)
+        if clamped < prev_rem:
+            if pct > pts[-1]["elapsed_pct"]:
+                pts.append({"elapsed_pct": pct, "remaining_usd": prev_rem})
+                pts.append({"elapsed_pct": pct, "remaining_usd": clamped})
+            elif len(pts) >= 2 and pts[-2]["elapsed_pct"] == pct:
+                pts[-1]["remaining_usd"] = clamped
+            else:
+                pts.append({"elapsed_pct": pct, "remaining_usd": clamped})
+        elif pct > pts[-1]["elapsed_pct"]:
             pts.append({"elapsed_pct": pct, "remaining_usd": clamped})
 
     cum_micros = 0

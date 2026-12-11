@@ -1338,11 +1338,18 @@ V9.state.soloProject = "";
         for s, _b, _ in notes_rules
     ), ".v9-ws-notes-section-summary::before chevron rule must exist"
 
+    assert w2["notes_inline_accordion_mode"] is True
+    notes_css = _read_v9("v9_workspace_notes.css")
+    for forbidden_cls in w2["notes_detached_split_forbidden"]:
+        assert forbidden_cls not in notes_js and forbidden_cls not in notes_css, (
+            f"Detached Relay class {forbidden_cls!r} must stay removed in inline accordion mode"
+        )
+    assert any(".v9-ws-notes-list" in s and "flex-direction: column" in b for s, b, _ in notes_rules)
+    assert any(".v9-ws-notes-card" in s for s, _b, _ in notes_rules)
     assert any(
-        ".v9-ws-notes-split" in s and _has_at(at, rf"min-width\s*:\s*{w2['notes_split_min_width_px']}px")
-        and re.search(r"260px\b", b) and "38fr" not in b
-        for s, b, at in notes_rules
-    ), ".v9-ws-notes-split at >=860px must use 260px rail + 1fr reader"
+        ".v9-ws-notes-actions .v9-card-action-btn" in s and f"{w2['relays_quiet_action_height_px']}px" in b
+        for s, b, _ in notes_rules
+    ), "Expanded Relay card action pills must stay 28px quiet outline pills"
     assert any(".v9-ws-notes-code" in s and "white-space: pre-wrap" in b and "overflow-wrap: anywhere" in b for s, b, _ in notes_rules)
 
     min_pad = w2["scroll_list_min_bottom_pad_rem"]

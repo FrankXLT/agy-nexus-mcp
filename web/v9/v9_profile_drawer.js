@@ -68,6 +68,9 @@
       pillEl.textContent = hasUpdate ? "Update Ready" : (ready ? "GitHub Ready" : "Standby");
       pillEl.setAttribute?.("data-state", hasUpdate ? "warn" : (ready ? "nominal" : "muted"));
     }
+    if (typeof V9.GitHubAuth?.syncUI === "function") {
+      try { V9.GitHubAuth.syncUI(); } catch (_err) {}
+    }
     renderNewsfeedCard();
     renderIssueCard();
   }
@@ -132,6 +135,7 @@
     }
     syncTriggerExpanded(true);
     focusFirstInDrawer(dlg);
+    try { const p = V9.GitHubAuth?.refreshStatus?.(); if (p && typeof p.catch === "function") p.catch(() => {}); } catch (_err) {}
     return true;
   }
 
@@ -206,7 +210,7 @@
     const mh = ch.modular_hygiene || data.modular_hygiene || data || {};
     const ph = ch.polyglot_health || data.polyglot_health || {};
     const rt = data.routing_telemetry || data.routing || {}, bk = data.backup_321 || data.backup || {};
-    const verText = asciiClean(ch.version?.status_label || ch.version?.installed || data.version || V9.state?.releaseInfo?.installed_version || "5.2.1", "5.2.1");
+    const verText = asciiClean(ch.version?.status_label || ch.version?.installed || data.version || V9.state?.releaseInfo?.installed_version || "5.3.0", "5.3.0");
     const sumText = `${Number(mh.compliant_500 ?? 0)}/${Number(mh.total_modules ?? 0)} <=500L | ${Number(mh.violations_over_650 ?? 0)} >650L | Slots ${Number(rt.active_slots ?? 0)} | Backup ${asciiClean(bk.short_sha || bk.status_label || "--", "--")}`;
     sumEls.forEach((el) => { el.textContent = sumText; });
     if (bodyEl) bodyEl.innerHTML = buildHealthMetricsHtml(mh, ph, rt, bk, verText) + buildWatchlistHtml(mh.watchlist_and_exceptions);
@@ -255,8 +259,8 @@
     const fromAbout = typeof V9.AboutModal?.resolveReleaseInfo === "function" ? V9.AboutModal.resolveReleaseInfo() : null;
     const rel = st.releaseInfo || st.bundle?.version_info || fromAbout || {};
     const ch = st.bundle?.code_health || {};
-    const verRaw = st.releaseInfo?.installed_version || st.bundle?.version_info?.installed_version || ch.version?.installed || st.bundle?.version || (fromAbout?.installed_version !== "5.0.0" ? fromAbout?.installed_version : "") || "5.2.1";
-    const ver = asciiClean(String(verRaw).replace(/^v/i, ""), "5.2.1");
+    const verRaw = st.releaseInfo?.installed_version || st.bundle?.version_info?.installed_version || ch.version?.installed || st.bundle?.version || (fromAbout?.installed_version !== "5.0.0" ? fromAbout?.installed_version : "") || st.version || "5.3.0";
+    const ver = asciiClean(String(verRaw).replace(/^v/i, ""), "5.3.0");
     const src = String(rel.source || rel.notes_source || (st.demoMode ? "demo" : "local_changelog")).toLowerCase();
     const srcLabel = src.includes("github") ? "GitHub Release" : (src.includes("demo") ? "Demo Snapshot" : "Local CHANGELOG");
     const rawNotes = String(rel.release_notes || rel.notes || fromAbout?.notes || "").trim();
@@ -267,6 +271,9 @@
   }
 
   function renderNewsfeedCard() {
+    if (typeof V9.IssueTracker?.renderNewsfeed === "function") {
+      try { return V9.IssueTracker.renderNewsfeed(); } catch (_err) {}
+    }
     const rel = getReleaseSnapshot();
     const sync = resolveCatalogSync();
     const effRev = sync?.effective_revision ?? 1, upRev = sync?.upstream_revision ?? effRev;
@@ -286,8 +293,8 @@
       + `<p class="v9-drawer-card-meta">${esc(catStatus)} &middot; ${esc(catLine)}</p>`
       + '</article>'
       + '<article class="v9-drawer-feed-card is-muted">'
-      + '<div class="v9-drawer-card-head"><h3>Community Pulse</h3><span class="va-pill" data-variant="status" data-state="muted">v5.3</span></div>'
-      + '<p class="v9-drawer-card-meta">Local release feed active. Live Community Pulse connects in v5.3.</p>'
+      + '<div class="v9-drawer-card-head"><h3>Community Pulse</h3><span class="va-pill" data-variant="status" data-state="muted">Standby</span></div>'
+      + '<p class="v9-drawer-card-meta">Local release highlights and catalog sync active. Live Community Pulse syncs when connected.</p>'
       + '</article></div>';
     return setNewsfeedSlot(html);
   }
@@ -325,22 +332,33 @@
   }
 
   function renderIssueCard() {
-    const diag = buildIssueDiagnostics();
-    const rowsHtml = diag.fields.map(([k, v]) => `<div class="v9-diag-row"><dt>${esc(k)}</dt><dd class="v9-mono-num">${esc(v)}</dd></div>`).join("");
+    if (typeof V9.IssueTracker?.renderIssueHub === "function") {
+      try { return V9.IssueTracker.renderIssueHub(); } catch (_err) {}
+    }
+    const diag = buildIssueDiagnostics(), ver = getReleaseSnapshot().ver;
+    const rowsHtml = diag.fields.map(([k, v]) => `<div class="v9-diag-row"><dt>${esc(k)}</dt><dd class="v9-mono-num" data-diag-key="${esc(k.toLowerCase().replace(/[^a-z0-9]+/g, "-"))}">${esc(v)}</dd></div>`).join("");
     const titleParam = encodeURIComponent(`[${diag.fields[0][1]}] Issue Report`);
     const bodyParam = encodeURIComponent(`### Environment Diagnostics\n\`\`\`\n${diag.text}\n\`\`\`\n\n### Steps to Reproduce\n`);
     const issueUrl = safeHttpsUrl(`https://github.com/FrankXLT/agy-nexus-mcp/issues/new?title=${titleParam}&body=${bodyParam}`);
     const html = '<div class="v9-drawer-feed-list">'
       + '<article class="v9-drawer-feed-card">'
-      + '<div class="v9-drawer-card-head"><h3>Issue Diagnostics</h3><span class="va-pill" data-variant="status" data-state="nominal">Ready</span></div>'
+      + '<div class="v9-drawer-card-head"><h3>Report New &middot; Issue Diagnostics</h3><span class="va-pill" data-variant="status" data-state="nominal">Ready</span></div>'
       + `<dl class="v9-drawer-diag-grid">${rowsHtml}</dl>`
       + '<div class="v9-drawer-actions">'
       + '<button type="button" id="v9DrawerCopyDiagBtn" class="v9-nav-btn">Copy Diagnostics</button>'
       + `<a class="v9-nav-btn v9-btn-primary" href="${esc(issueUrl)}" target="_blank" rel="noopener noreferrer">Open GitHub Issue</a>`
-      + '</div></article></div>';
+      + '</div></article>'
+      + '<article class="v9-drawer-feed-card is-muted">'
+      + `<div class="v9-drawer-card-head"><h3>Known on This Version</h3><span class="va-pill" data-variant="status" data-state="muted">v${esc(ver)}</span></div>`
+      + `<p class="v9-drawer-card-meta">Connect issue tracker to check known issues on v${esc(ver)}.</p>`
+      + '</article>'
+      + '<article class="v9-drawer-feed-card is-muted">'
+      + '<div class="v9-drawer-card-head"><h3>My Issues</h3><span class="va-pill" data-variant="status" data-state="muted">Standby</span></div>'
+      + '<p class="v9-drawer-card-meta">Sign in with GitHub to inspect your reported issues.</p>'
+      + '</article></div>';
     const ok = setIssueSlot(html);
     const btn = getEl("v9DrawerCopyDiagBtn") || getEl("v9DrawerIssueSlot")?.querySelector?.("#v9DrawerCopyDiagBtn");
-    bindOnce(btn, "click", () => copyDiagnosticsText(diag.text, btn));
+    bindOnce(btn, "click", () => copyDiagnosticsText(buildIssueDiagnostics().text, btn));
     return ok;
   }
 
@@ -429,6 +447,8 @@
     bindOnce(getEl("v9SettingsPriceBookBtn"), "click", handlePriceBookClick);
     bindOnce(getEl("v9LockBtn"), "click", () => { handleLockClick(); });
     if (typeof document !== "undefined") bindOnce(document, "keydown", (ev) => { if (ev?.key === "Escape" && isOpen() && !hasHigherOpenDialog(dlg)) { ev.preventDefault?.(); close(true); } });
+    try { V9.GitHubAuth?.init?.(); } catch (_err) {}
+    try { V9.IssueTracker?.init?.(); } catch (_err) {}
     renderNewsfeedCard();
     renderIssueCard();
     if (!opts?.skipSwitch) {

@@ -3,14 +3,14 @@
     "v9_auth_boot": {
       "bytes": 11360,
       "ext": "js",
-      "filename": "v9_auth_boot.3c951c4a.min.js",
-      "hash": "3c951c4a",
-      "rel_path": "v9/dist/v9_auth_boot.3c951c4a.min.js",
-      "sha256": "3c951c4a7f71b5c54f9397750fa68bf50961506671e2dca6cb145355cd29d2d6",
+      "filename": "v9_auth_boot.ee92d2cf.min.js",
+      "hash": "ee92d2cf",
+      "rel_path": "v9/dist/v9_auth_boot.ee92d2cf.min.js",
+      "sha256": "ee92d2cf3e8a63c19918a0211255bec2fdf849e843a3281c38804e48bc08fff3",
       "sources": [
         "web/v9/v9_auth_boot.js"
       ],
-      "web_path": "/web/v9/dist/v9_auth_boot.3c951c4a.min.js"
+      "web_path": "/web/v9/dist/v9_auth_boot.ee92d2cf.min.js"
     },
     "v9_gallery_tools": {
       "bytes": 29398,
@@ -26,12 +26,12 @@
       "web_path": "/web/v9/dist/v9_gallery_tools.cc494492.min.js"
     },
     "v9_studio_css": {
-      "bytes": 460350,
+      "bytes": 504619,
       "ext": "css",
-      "filename": "v9_studio_css.bd726c6b.min.css",
-      "hash": "bd726c6b",
-      "rel_path": "v9/dist/v9_studio_css.bd726c6b.min.css",
-      "sha256": "bd726c6b254a5776623b6f4859daa78898f2a970ff9b4464cc729c111e3779df",
+      "filename": "v9_studio_css.00ff7660.min.css",
+      "hash": "00ff7660",
+      "rel_path": "v9/dist/v9_studio_css.00ff7660.min.css",
+      "sha256": "00ff7660751fc2b6f34a2f8cadf0f9d7b758e06ddbea0946c65c7f56a17d8d58",
       "sources": [
         "web/v9/v9_layers.css",
         "web/v9/vendor/quiet-ui-tokens.css",
@@ -40,6 +40,7 @@
         "web/v9/v9_shell.css",
         "web/v9/v9_cockpit.css",
         "web/v9/v9_profile_drawer.css",
+        "web/v9/v9_profile_drawer_ext.css",
         "web/v9/v9_rail.css",
         "web/v9/v9_analytics.css",
         "web/v9/v9_quota_cards.css",
@@ -56,15 +57,15 @@
         "web/v9/v9_notifications.css",
         "web/v9/v9_workspace_notes.css"
       ],
-      "web_path": "/web/v9/dist/v9_studio_css.bd726c6b.min.css"
+      "web_path": "/web/v9/dist/v9_studio_css.00ff7660.min.css"
     },
     "v9_studio_js": {
-      "bytes": 1335758,
+      "bytes": 1447077,
       "ext": "js",
-      "filename": "v9_studio_js.411eae6f.min.js",
-      "hash": "411eae6f",
-      "rel_path": "v9/dist/v9_studio_js.411eae6f.min.js",
-      "sha256": "411eae6fca330b4c781528266fe792ce5f3e9df29c11b61246629c92b440ec09",
+      "filename": "v9_studio_js.e79996fd.min.js",
+      "hash": "e79996fd",
+      "rel_path": "v9/dist/v9_studio_js.e79996fd.min.js",
+      "sha256": "e79996fd3e053ebd59154938e976d4edd24ee3c859f676469e1e15721cc0fcb8",
       "sources": [
         "web/v9/v9_ui_shared.js",
         "web/v9/v9_state.js",
@@ -93,6 +94,9 @@
         "web/v9/v9_quota_cards.js",
         "web/v9/v9_launch_modal.js",
         "web/v9/v9_budget_limits.js",
+        "web/v9/v9_issue_markup.js",
+        "web/v9/v9_github_auth.js",
+        "web/v9/v9_issue_tracker.js",
         "web/v9/v9_profile_drawer.js",
         "web/v9/v9_settings.js",
         "web/v9/v9_about_modal.js",
@@ -117,7 +121,7 @@
         "web/v9/v9_notifications.js",
         "web/v9/v9_app.js"
       ],
-      "web_path": "/web/v9/dist/v9_studio_js.411eae6f.min.js"
+      "web_path": "/web/v9/dist/v9_studio_js.e79996fd.min.js"
     },
     "v9_vendor": {
       "bytes": 1160500,
@@ -136,5 +140,5 @@
     }
   },
   "partial": false,
-  "version": "5.2.1"
+  "version": "5.3.0"
 }
