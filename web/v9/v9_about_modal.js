@@ -338,7 +338,7 @@
     sumEls.forEach((el) => { el.textContent = sumText; });
     if (!bodyEl || typeof document === "undefined") return true;
     clearNode(bodyEl);
-    const strip = makeEl("div", "v9-health-strip"), rel = (ch.version && ch.version.status_label) || (b && b.version) || resolveReleaseInfo().installed_version || "5.2.1";
+    const strip = makeEl("div", "v9-health-strip"), rel = (ch.version && ch.version.status_label) || (b && b.version) || resolveReleaseInfo().installed_version || "5.3.0";
     [`Release: ${rel}`, `Praxis Symbols: ${(ch.polyglot_health && ch.polyglot_health.total_symbols) || 0}`, `Pinned Slots: ${rt.active_slots || 0} (${rt.pinned_calls || 0} pinned / ${rt.auto_resolved_calls || 0} auto)`, `3-2-1 Backup: ${bk.status_label || "-"} (${bk.age || "-"})`].forEach((t) => strip.appendChild(makeEl("span", "", t)));
     bodyEl.appendChild(strip);
     const watch = Array.isArray(mh.watchlist_and_exceptions) ? mh.watchlist_and_exceptions.slice(0, 12) : [];

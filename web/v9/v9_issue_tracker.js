@@ -28,8 +28,8 @@
 
   function getInstalledVersion() {
     const st = V9.state || {};
-    const raw = st.version || st.releaseInfo?.installed_version || st.bundle?.version_info?.installed_version || st.bundle?.code_health?.version?.installed || st.bundle?.version || "5.2.1";
-    return asciiClean(String(raw).replace(/^v/i, ""), "5.2.1");
+    const raw = st.version || st.releaseInfo?.installed_version || st.bundle?.version_info?.installed_version || st.bundle?.code_health?.version?.installed || st.bundle?.version || "5.3.0";
+    return asciiClean(String(raw).replace(/^v/i, ""), "5.3.0");
   }
 
   function relativeTime(isoOrMs) {

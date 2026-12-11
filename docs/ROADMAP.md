@@ -1,10 +1,10 @@
 # AGY-Nexus MCP — Product Roadmap (`v5.3` & `v5.4`)
 
-This roadmap outlines the next two planned milestones for **AGY-Nexus MCP & Overwatch Studio**, extending the current `v5.2.1` release with GitHub-native identity, privacy-first visual issue reporting, live community updates, and integrated Git workspace inspection.
+This roadmap outlines the **Release 5.3** capabilities shipped in `v5.3.0` and the upcoming **Release 5.4** milestone for **AGY-Nexus MCP & Overwatch Studio**, extending **Overwatch Studio** with GitHub-native identity, privacy-first visual issue reporting, live community updates, and integrated Git workspace inspection.
 
 | Release | Milestone Title | Primary Focus | Status |
 | :--- | :--- | :--- | :--- |
-| **Release 5.3** | **OAW GitHub Identity, Visual Issue Tagging & Live Community Pulse** | Top-bar GitHub identity pill, redacted screen capture markup, version-scoped issue tracker, and live Newsfeed pulse | Planned |
+| **Release 5.3** | **OAW GitHub Identity, Visual Issue Tagging & Live Community Pulse** | Top-bar GitHub identity pill, redacted screen capture markup, version-scoped issue tracker, and live Newsfeed pulse | Shipped (`v5.3.0`) |
 | **Release 5.4** | **Live Git Tree Integration Inside Overwatch Workspaces** | Native branch/worktree browsing, commit lineage, staged vs. modified/untracked trees, and inline diffs | Planned |
 
 ---
@@ -118,6 +118,6 @@ All planned Release 5.3 and Release 5.4 work preserves the established **AGY-Nex
 
 - **[01 · Overview](OVERVIEW.md)** — Core design principles and remote observation gallery model.
 - **[04 · Everyday Workflows](EVERYDAY_WORKFLOWS.md)** — Multi-agent handoffs, **Project Notes & Handoffs**, and **`Use in IDE`** flows.
-- **[05 · Reading Overwatch Studio](STUDIO_TOUR.md)** — Current `v5.2.1` **Unified Scope Cockpit** tour (`Analytics · Billing Metrics · Handoffs · Relays · Docs & Captures`).
+- **[05 · Reading Overwatch Studio](STUDIO_TOUR.md)** — Current `v5.3.0` **Unified Scope Cockpit** tour (`Analytics · Billing Metrics · Handoffs · Relays · Docs & Captures`).
 - **[06 · System Architecture & Security](ARCHITECTURE.md)** — Two-Doorway isolation, Passkeys, and `< 20 KB` wire compaction.
-- **[09 · Changelog](../CHANGELOG.md)** — Released milestones and upgrade notes through `v5.2.1`.
+- **[09 · Changelog](../CHANGELOG.md)** — Released milestones and upgrade notes through `v5.3.0`.

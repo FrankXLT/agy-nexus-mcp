@@ -107,9 +107,9 @@ def test_wave2_community_pulse_release_54_alignment(tmp_path: Path) -> None:
     with (
         patch.object(github_issues, "_data_dir", return_value=tmp_path),
         patch.object(github_issues, "_cache_op", return_value={}),
-        patch.object(github_issues.release_poller, "poll_release_metadata", return_value={"installed_version": "5.2.1", "remote_version": "5.2.1", "release_notes": "Shipped v5.2.1"}),
+        patch.object(github_issues.release_poller, "poll_release_metadata", return_value={"installed_version": "5.3.0", "remote_version": "5.3.0", "release_notes": "Shipped v5.3.0"}),
     ):
-        res = github_issues.fetch_community_pulse(current_version="5.2.1", repo="FrankXLT/agy-nexus-mcp", force=True, opener_fn=lambda *_a, **_kw: _FakeResp(b"[]"))
+        res = github_issues.fetch_community_pulse(current_version="5.3.0", repo="FrankXLT/agy-nexus-mcp", force=True, opener_fn=lambda *_a, **_kw: _FakeResp(b"[]"))
     titles = [it["title"] for it in res["items"]]
     assert expected_title in titles
 
@@ -175,7 +175,7 @@ const ctx = {
   window: null, innerWidth: 1440, innerHeight: 900, setTimeout, clearTimeout, URL,
   Image: class { set src(v) { loadedImgs.push(v); this.naturalWidth = 120; this.naturalHeight = 90; queueMicrotask(() => this.onload && this.onload()); } },
   navigator: { clipboard: { writeText: async (t) => { copied = t; } } },
-  V9: { state: { demoMode: true, version: "5.2.1" }, showToast() {} }, AgyV9: null,
+  V9: { state: { demoMode: true, version: "5.3.0" }, showToast() {} }, AgyV9: null,
   document: {
     documentElement: docEl, head, body, readyState: "complete",
     getElementById: (id) => byId.get(id) || null,

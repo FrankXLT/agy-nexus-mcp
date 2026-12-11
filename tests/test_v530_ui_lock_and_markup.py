@@ -192,10 +192,12 @@ def test_ui_lock_topbar_and_github_header_geometry() -> None:
 
     prof_btn = re.search(r'<button[^>]*id="v9ProfileBtn"[^>]*>[\s\S]*?</button>', topbar_html).group(0)
     assert "va-tb-btn" in prof_btn and 'id="v9ProfileAvatarImg"' in prof_btn and 'id="v9ProfileHandle"' in prof_btn
+    assert re.search(r'<img[^>]*id="v9ProfileAvatarImg"[^>]*src="data:image/png;base64,', prof_btn)
 
     drawer_html = re.search(r'<dialog id="v9ProfileDrawer"[\s\S]*?</dialog>', html).group(0)
     for req_id in lock["chrome"]["profile_drawer_required_ids"]:
         assert f'id="{req_id}"' in drawer_html
+    assert re.search(r'<img[^>]*id="v9DrawerAvatarImg"[^>]*src="data:image/png;base64,', drawer_html)
 
     header_html = re.search(r'<header class="v9-profile-header">[\s\S]*?</header>', drawer_html).group(0)
     assert 'id="v9GhHeaderSignInBtn" class="v9-gh-signin-pill"' in header_html
@@ -327,7 +329,7 @@ const vm = require("vm"), fs = require("fs");
 {_DOM_MOCK_JS}
 const {{ document }} = createMockDom();
 document.body.innerHTML = `<button id="v9ProfileBtn" class="va-tb-btn v9-profile-btn"><svg class="v9-profile-avatar"></svg><img id="v9ProfileAvatarImg" class="hidden" /><span id="v9ProfileHandle" class="hidden"></span></button><dialog id="v9ProfileDrawer" class="v9-profile-drawer"><header class="v9-profile-header"><div class="v9-profile-ident"><svg class="v9-profile-avatar-lg"></svg><img id="v9DrawerAvatarImg" class="v9-drawer-avatar-img hidden" /><span id="v9ProfileAuthStatus"></span><span id="v9ProfileReadinessPill">Local</span></div><div class="v9-profile-header-actions"><button id="v9GhHeaderSignInBtn" class="v9-gh-signin-pill"></button><button id="v9GhHeaderDisconnectBtn" class="v9-card-action-btn hidden"></button><button id="v9ProfileDrawerCloseBtn"></button></div></header><div id="v9DrawerNavTabs"><button data-drawer-tab="profile"></button><button data-drawer-tab="newsfeed"></button><button data-drawer-tab="issue"></button></div><section id="v9DrawerPanelProfile" data-drawer-panel="profile"><div id="v9GhProfileCard"></div></section><section id="v9DrawerPanelNewsfeed" data-drawer-panel="newsfeed"><div id="v9DrawerNewsfeedSlot"></div></section><section id="v9DrawerPanelIssue" data-drawer-panel="issue"><div id="v9DrawerIssueSlot"></div></section></dialog>`;
-const store = new Map(), v9 = {{ state: {{ demoMode: true, version: "5.2.1" }} }};
+const store = new Map(), v9 = {{ state: {{ demoMode: true, version: "5.3.0" }} }};
 const ctxObj = {{
   window: null, document, setTimeout, clearTimeout, URL, V9: v9, AgyV9: v9,
   CustomEvent: class CustomEvent {{ constructor(t, o) {{ this.type = t; this.detail = o?.detail; }} }},
@@ -368,7 +370,7 @@ const flush = (ms = 35) => new Promise((r) => setTimeout(r, ms));
     assert ("Triaged" in res["mineSignedInHtml"] or "Fixed" in res["mineSignedInHtml"]) and re.search(r"\d+\s+comments", res["mineSignedInHtml"])
     pulse_html = res["newsfeedHtml"]
     assert "Community Pulse" in pulse_html and ("GitHub Live" in pulse_html or "Cached" in pulse_html)
-    assert "v[object Object]" not in pulse_html and re.search(r"Live Release\s*<span[^>]*>v5\.2\.1</span>", pulse_html)
+    assert "v[object Object]" not in pulse_html and re.search(r"Live Release\s*<span[^>]*>v5\.3\.0</span>", pulse_html)
     assert ">v5.3<" not in pulse_html.lower() and "connects in v5.3" not in pulse_html.lower()
     assert FORBIDDEN_ROLE not in pulse_html.lower()
 
@@ -382,7 +384,7 @@ const {{ document }} = createMockDom();
 document.body.innerHTML = `<button id="v9ProfileBtn" class="va-tb-btn v9-profile-btn"><img id="v9ProfileAvatarImg" class="hidden" /><span id="v9ProfileHandle" class="hidden"></span></button><dialog id="v9ProfileDrawer"><header class="v9-profile-header"><span id="v9ProfileAuthStatus"></span><span id="v9ProfileReadinessPill">Local</span><button id="v9GhHeaderSignInBtn" class="v9-gh-signin-pill"></button><button id="v9GhHeaderDisconnectBtn" class="hidden"></button></header><div id="v9GhProfileCard"></div><div id="v9DrawerNewsfeedSlot"></div><div id="v9DrawerIssueSlot"></div></dialog>`;
 const pollQueue = [], nowSec = Math.floor(Date.now() / 1000);
 let statusHits = 0, pollHits = 0;
-const v9 = {{ state: {{ demoMode: false, sessionUnlocked: true, version: "5.2.1" }} }};
+const v9 = {{ state: {{ demoMode: false, sessionUnlocked: true, version: "5.3.0" }} }};
 const ctxObj = {{
   window: null, document, URL, URLSearchParams, V9: v9, AgyV9: v9,
   setTimeout: (fn, ms) => (ms >= 4000 ? (pollQueue.push(fn), pollQueue.length) : setTimeout(fn, ms)),
@@ -393,7 +395,7 @@ const ctxObj = {{
   addEventListener: (ev, fn) => document.addEventListener(ev, fn), removeEventListener: (ev, fn) => document.removeEventListener(ev, fn), dispatchEvent: (ev) => document.dispatchEvent(ev),
   fetch: async (url) => {{
     if (String(url).includes("/github/status")) {{ statusHits += 1; return {{ ok: true, status: 200, json: async () => ({{ connected: false, mode: "local", device_flow_configured: true }}) }}; }}
-    if (String(url).includes("/github/pulse")) return {{ ok: true, status: 200, json: async () => ({{ live: false, source: "cached", fetched_at: nowSec - 5, release: {{ version: "5.2.1" }}, items: [{{ title: "Epoch", summary: "Test", updated_at: nowSec - 7260 }}] }}) }};
+    if (String(url).includes("/github/pulse")) return {{ ok: true, status: 200, json: async () => ({{ live: false, source: "cached", fetched_at: nowSec - 5, release: {{ version: "5.3.0" }}, items: [{{ title: "Epoch", summary: "Test", updated_at: nowSec - 7260 }}] }}) }};
     if (String(url).includes("/github/issues/submit")) return {{ ok: true, status: 200, json: async () => ({{ submitted: true, number: 77, html_url: "https://github.com/org/repo/issues/77" }}) }};
     if (String(url).includes("/github/device/start")) return {{ ok: true, status: 200, json: async () => ({{ device_code: "dc", user_code: "UC-1", verification_uri: "https://github.com/login/device", interval: 5, expires_in: 900 }}) }};
     if (String(url).includes("/github/device/poll")) {{ pollHits += 1; return {{ ok: true, status: 200, json: async () => ({{ status: "expired_token" }}) }}; }}

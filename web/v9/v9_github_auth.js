@@ -146,6 +146,8 @@
     return getStatus();
   }
 
+  const BLANK_AVATAR_SRC = "data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNkYAAAAAYAAjCB0C8AAAAASUVORK5CYII=";
+
   function syncAvatarElement(imgId, avatarUrl, login, signedIn) {
     const img = document.getElementById(imgId);
     if (!img) return;
@@ -154,10 +156,12 @@
     const prevSvg = img.previousElementSibling?.tagName?.toLowerCase() === "svg" ? img.previousElementSibling : null;
     const fallbackSvg = wrap ? wrap.querySelector("svg") : prevSvg;
     const showFallback = () => {
-      img.classList.add("hidden"); img.removeAttribute("src");
+      img.onerror = null; img.onload = null;
+      img.classList.add("hidden");
+      if (img.getAttribute("src") !== BLANK_AVATAR_SRC) img.src = BLANK_AVATAR_SRC;
       if (fallbackSvg) fallbackSvg.classList.remove("hidden");
     };
-    if (!valid) { img.onerror = null; img.onload = null; showFallback(); return; }
+    if (!valid) { showFallback(); return; }
     img.alt = login ? `@${login}` : "GitHub avatar";
     img.onerror = showFallback;
     img.onload = () => { img.classList.remove("hidden"); if (fallbackSvg) fallbackSvg.classList.add("hidden"); };
