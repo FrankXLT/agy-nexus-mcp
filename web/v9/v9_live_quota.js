@@ -213,7 +213,17 @@
     pacerPending = V9.apiFetch(spec.url).then((res) => {
       if (activeDisposeGen !== disposeGen || myReqId !== pacerReqId || !isLiveAuth() || V9.state?.demoMode) return null;
       if (res && res.ok !== false && (res.buckets || res.windows)) {
+        const resMs = V9.Burndown?.extractQuotaObsMs ? V9.Burndown.extractQuotaObsMs(res) : 0;
+        const snapMs = Number(V9.state?.liveQuotaSnap?.obsMs || 0);
+        if (resMs > 0 && snapMs > 0 && resMs < snapMs) {
+          if (myReqId === pacerReqId) lastFetchedGenAt = "";
+          return res;
+        }
+        res._periodSig = periodSig;
         V9.state.pacerData = res; lastFetchedGenAt = sumGen || String(res.generated_at || ""); lastFetchedPeriodSig = periodSig;
+        const curB = lastBundle || V9.state?.bundle;
+        const updB = curB && V9.Burndown?.applyPacerSnapshotToBundle ? V9.Burndown.applyPacerSnapshotToBundle(res, curB, V9.state) : null;
+        if (updB) { if (V9.state) V9.state.bundle = updB; lastBundle = updB; V9.Analytics?.renderKpiCards?.(updB); V9.CockpitNav?.syncChrome?.(); V9.ApiBudget?.render?.(updB); }
         if (lastBundle) render(lastBundle);
       } else if (myReqId === pacerReqId) { lastFetchedGenAt = ""; lastFetchedPeriodSig = ""; }
       return res;
@@ -230,9 +240,13 @@
     }
     const pd = V9.state?.pacerData, sumGenAt = String(bundle?.quota_and_pools?.pacer_summary?.generated_at || "");
     const { periodSig } = buildPacerPeriodSpec(bundle);
-    const needFetch = !pd || periodSig !== lastFetchedPeriodSig || (sumGenAt && sumGenAt !== lastFetchedGenAt && sumGenAt !== String(pd.generated_at || ""));
+    const pdMs = V9.Burndown?.extractQuotaObsMs ? V9.Burndown.extractQuotaObsMs(pd) : (Date.parse(String(pd?.generated_at || "")) || 0);
+    const sumMs = Date.parse(sumGenAt);
+    const sumNewer = pdMs > 0 ? (Boolean(sumGenAt) && Number.isFinite(sumMs) && sumMs > pdMs + 1000) : Boolean(sumGenAt && sumGenAt !== lastFetchedGenAt && sumGenAt !== String(pd?.generated_at || ""));
+    const needFetch = !pd || periodSig !== lastFetchedPeriodSig || (sumNewer && sumGenAt !== lastFetchedGenAt);
     if (needFetch) ensurePacerLoaded(false, sumGenAt, periodSig, bundle);
-    return pd && typeof pd === "object" && (pd.buckets || pd.windows) ? pd : null;
+    if (!(pd && typeof pd === "object" && (pd.buckets || pd.windows))) return null;
+    return (pd._periodSig != null && pd._periodSig !== periodSig && V9.Burndown?.mergePacerPeriodView) ? V9.Burndown.mergePacerPeriodView(pd, bundle) : pd;
   }
 
   function bindGlobalListeners() {
@@ -465,7 +479,7 @@
   function dispose() {
     disposeSlotChart("5h"); disposeSlotChart("7d"); disposeGen += 1; pacerReqId += 1;
     lastBundle = null; pacerPending = null; lastFetchedGenAt = ""; lastFetchedPeriodSig = ""; poolFilter = "all"; scopedPacerExpanded = false; lastScopeId = "";
-    if (V9.state) { V9.state.pacerPoolFilter = "all"; V9.state.pacerData = null; }
+    if (V9.state) { V9.state.pacerPoolFilter = "all"; V9.state.pacerData = null; V9.state.liveQuotaSnap = null; }
     const doc = getDoc(), card = getCardEl(doc);
     if (card) card.innerHTML = "";
     doc?.getElementById?.("v9ScopedPacerBar")?.classList?.add?.("hidden");

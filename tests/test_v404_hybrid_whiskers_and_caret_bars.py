@@ -504,12 +504,12 @@ def test_v404_budgets_forced_colors_pwa_parity_and_workflows() -> None:
 
     assert "v9/v9_spark_bars.js" in web_routes.PWA_ASSETS
     sw_txt = (WEB_DIR / "sw.js").read_text(encoding="utf-8")
-    assert 'CACHE_NAME = "agy-nexus-v5.3.1"' in sw_txt
-    assert re.search(r'"/web/v9/dist/v9_studio_js\.[0-9a-f]{8}\.min\.js\?v=5\.3\.1"', sw_txt)
+    assert 'CACHE_NAME = "agy-nexus-v5.3.2"' in sw_txt
+    assert re.search(r'"/web/v9/dist/v9_studio_js\.[0-9a-f]{8}\.min\.js\?v=5\.3\.2"', sw_txt)
     assert re.search(r'"v9/dist/v9_studio_js\.[0-9a-f]{8}\.min\.js"', sw_txt)
     html_txt = (V9_DIR / "index.html").read_text(encoding="utf-8")
     assert html_txt == (WEB_DIR / "index.html").read_text(encoding="utf-8")
-    assert re.search(r'/web/v9/dist/v9_studio_js\.[0-9a-f]{8}\.min\.js\?v=5\.3\.1', html_txt)
+    assert re.search(r'/web/v9/dist/v9_studio_js\.[0-9a-f]{8}\.min\.js\?v=5\.3\.2', html_txt)
 
     wf_txt = (REPO_ROOT / "docs" / "WORKFLOWS.md").read_text(encoding="utf-8")
     assert "Workflow 6:" in wf_txt and "v4.0.8" in wf_txt

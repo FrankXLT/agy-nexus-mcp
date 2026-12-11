@@ -156,7 +156,7 @@
     const narrow = Number(opts.widthPx || 440) < 380, filter = normalizePoolFilter(opts.poolFilter);
     const proj = computeWindowProjection(normWin, pacerDoc, bundle, opts.metric || V9.state?.metric || "steps", filter), series = [];
     const visible = [filter.google ? [proj.pools.google, t.poolGemini] : null, filter.partner ? [proj.pools.partner, t.poolPartner] : null, filter.api ? [proj.pools.api, t.poolApi] : null].filter(Boolean);
-    const flat100 = visible.map(([m]) => m).filter((m) => Boolean(m && m.activePts?.length >= 2 && m.activePts.every(([, y]) => y >= 99.95) && (m.isStandby || m.poolKey === "api")));
+    const flat100 = visible.map(([m]) => m).filter((m) => Boolean(m && m.activePts?.length >= 2 && m.activePts.every(([, y]) => y >= 99.95)));
     visible.forEach(([m, col]) => pushPacerPoolSeries(series, m, col, t, normWin, flat100.length >= 2 ? flat100.indexOf(m) : -1));
     return {
       animation: false, backgroundColor: "transparent", legend: { show: false },
@@ -314,11 +314,171 @@
     if (doc?.getElementById) syncLegacyButtons(doc.getElementById("v9BurndownCard"), doc, activeWin);
     if (tb) renderBurndown(tb);
   }
+  const parseObsMs = (raw) => { if (raw == null || raw === "") return 0; const ms = Date.parse(String(raw)); return Number.isFinite(ms) ? ms : 0; };
+  const cloneJson = (v) => (v && typeof v === "object" ? JSON.parse(JSON.stringify(v)) : null);
+  const PACER_BKT_META = [["google_5h", "google", "bucket_5h"], ["google_weekly", "google", "bucket_weekly"], ["claude_5h", "claude", "bucket_5h"], ["claude_weekly", "claude", "bucket_weekly"]];
+
+  function extractQuotaObsMs(src) {
+    if (!src || typeof src !== "object") return 0;
+    if (Number.isFinite(Number(src.obsMs)) && Number(src.obsMs) > 0) return Number(src.obsMs);
+    const qp = src.quota_and_pools && typeof src.quota_and_pools === "object" ? src.quota_and_pools : null;
+    if (qp) {
+      const capMs = parseObsMs(qp.live_quota?.captured_at);
+      const genMs = Math.max(parseObsMs(qp.pacer_summary?.generated_at), (Number(qp.pacer_summary?.generated_epoch || 0) * 1000) || 0);
+      return Math.max(capMs, genMs) || parseObsMs(src.generated_at);
+    }
+    return Math.max(parseObsMs(src.live_quota?.captured_at), (Number(src.generated_epoch || 0) * 1000) || 0, parseObsMs(src.generated_at));
+  }
+
+  function buildSnapFromBundle(bundle, obsMs) {
+    const qp = bundle.quota_and_pools || {};
+    return {
+      obsMs, pools: cloneJson(qp.pools), live_quota: cloneJson(qp.live_quota), burndown: cloneJson(qp.burndown),
+      pacer_buckets: cloneJson(qp.pacer_summary?.buckets), pacer_gen_at: String(qp.pacer_summary?.generated_at || bundle.generated_at || ""),
+      api: cloneJson(qp.pacer_summary?.api || bundle.gemini_api_budget?.windows), api_budget: cloneJson(bundle.gemini_api_budget),
+    };
+  }
+
+  function applySnapFieldsToBundle(bundle, snap) {
+    const qp = bundle.quota_and_pools && typeof bundle.quota_and_pools === "object" ? { ...bundle.quota_and_pools } : {};
+    if (snap.pools) qp.pools = cloneJson(snap.pools);
+    if (snap.live_quota) qp.live_quota = cloneJson(snap.live_quota);
+    if (snap.burndown) qp.burndown = cloneJson(snap.burndown);
+    const stripKeys = (obj, keys) => {
+      const c = cloneJson(obj);
+      if (!c || typeof c !== "object") return c;
+      keys.forEach((k) => { delete c[k]; });
+      return c;
+    };
+    const bktPeriodKeys = ["period_avg_pace_pct_per_day", "period_sample_count", "cumulative_used_pct", "period_cumulative_used_pct", "active_cycle_count", "bridged_cycles_count", "closed_cycle_count", "closed_cycles"];
+    const apiPeriodKeys = ["period_avg_pace_pct_per_day", "trailing_pace_pct_per_day", "trailing_window_hours", "active_windows_count"];
+    if (qp.pacer_summary && typeof qp.pacer_summary === "object") {
+      const nextPs = { ...qp.pacer_summary };
+      if (snap.pacer_gen_at) nextPs.generated_at = snap.pacer_gen_at;
+      if (snap.pacer_buckets && nextPs.buckets && typeof nextPs.buckets === "object") {
+        const nb = {};
+        Object.keys(nextPs.buckets).forEach((bid) => {
+          const ob = nextPs.buckets[bid] || {}, sb = snap.pacer_buckets[bid];
+          nb[bid] = sb ? { ...ob, ...stripKeys(sb, bktPeriodKeys), period_avg_pace_pct_per_day: ob.period_avg_pace_pct_per_day ?? null, period_sample_count: ob.period_sample_count ?? 0, cumulative_used_pct: ob.cumulative_used_pct ?? null, period_cumulative_used_pct: ob.period_cumulative_used_pct ?? null, active_cycle_count: ob.active_cycle_count ?? 0, bridged_cycles_count: ob.bridged_cycles_count ?? 0, closed_cycle_count: ob.closed_cycle_count ?? 0, closed_cycles: Array.isArray(ob.closed_cycles) ? ob.closed_cycles : [] } : ob;
+        });
+        Object.keys(snap.pacer_buckets).forEach((bid) => { if (!(bid in nb)) nb[bid] = stripKeys(snap.pacer_buckets[bid], bktPeriodKeys); });
+        nextPs.buckets = nb;
+      } else if (snap.pacer_buckets) {
+        const nb = {};
+        Object.keys(snap.pacer_buckets).forEach((bid) => { nb[bid] = stripKeys(snap.pacer_buckets[bid], bktPeriodKeys); });
+        nextPs.buckets = nb;
+      }
+      if (snap.api && nextPs.api && typeof nextPs.api === "object") {
+        const na = {};
+        ["5h", "7d"].forEach((wk) => {
+          const oa = nextPs.api[wk], sa = snap.api[wk];
+          if (oa && sa) na[wk] = { ...oa, ...stripKeys(sa, apiPeriodKeys), period_avg_pace_pct_per_day: oa.period_avg_pace_pct_per_day ?? null, active_windows_count: oa.active_windows_count ?? 0 };
+          else if (sa || oa) na[wk] = oa ? cloneJson(oa) : stripKeys(sa, apiPeriodKeys);
+        });
+        nextPs.api = na;
+      }
+      qp.pacer_summary = nextPs;
+    }
+    const out = { ...bundle, quota_and_pools: qp };
+    const origAb = out.gemini_api_budget;
+    if (snap.api_budget && typeof snap.api_budget === "object") {
+      const nextAb = cloneJson(snap.api_budget);
+      if (nextAb && nextAb.windows && origAb?.windows) {
+        ["5h", "7d"].forEach((wk) => {
+          const ow = origAb.windows[wk], sw = nextAb.windows[wk];
+          if (ow && sw) nextAb.windows[wk] = { ...ow, ...stripKeys(sw, apiPeriodKeys), period_avg_pace_pct_per_day: ow.period_avg_pace_pct_per_day ?? null, active_windows_count: ow.active_windows_count ?? 0 };
+        });
+      }
+      out.gemini_api_budget = nextAb;
+    } else if (snap.api && origAb && origAb.windows && typeof origAb.windows === "object") {
+      const nw = { ...origAb.windows };
+      ["5h", "7d"].forEach((wk) => { if (snap.api[wk]) nw[wk] = { ...(nw[wk] || {}), ...stripKeys(snap.api[wk], apiPeriodKeys) }; });
+      out.gemini_api_budget = { ...origAb, windows: nw };
+    }
+    return out;
+  }
+
+  function syncLiveQuotaOnBundle(bundle, stateArg) {
+    const st = stateArg || V9.state;
+    if (!bundle || typeof bundle !== "object" || st?.demoMode || bundle.demo_mode || !bundle.quota_and_pools) return bundle;
+    const bndMs = extractQuotaObsMs(bundle), snap = st?.liveQuotaSnap, snapMs = Number(snap?.obsMs || 0);
+    if (snap && snapMs > bndMs) return applySnapFieldsToBundle(bundle, snap);
+    if (st && bndMs > 0 && bndMs >= snapMs) st.liveQuotaSnap = buildSnapFromBundle(bundle, bndMs);
+    return bundle;
+  }
+
+  function applyPacerSnapshotToBundle(pacerRes, bundle, stateArg) {
+    const st = stateArg || V9.state;
+    if (!pacerRes || typeof pacerRes !== "object" || st?.demoMode) return null;
+    const pMs = extractQuotaObsMs(pacerRes), snap = st?.liveQuotaSnap, prevMs = Number(snap?.obsMs || 0);
+    if (pMs > 0 && pMs < prevMs) return bundle && pMs < extractQuotaObsMs(bundle) ? bundle : syncLiveQuotaOnBundle(bundle, st);
+    const basePools = cloneJson(snap?.pools || bundle?.quota_and_pools?.pools || {}) || {};
+    PACER_BKT_META.forEach(([bid, pk, bk]) => {
+      const b = pacerRes.buckets?.[bid]; if (!b || typeof b !== "object") return;
+      const po = basePools[pk] && typeof basePools[pk] === "object" ? basePools[pk] : (basePools[pk] = {}), prev = po[bk] && typeof po[bk] === "object" ? po[bk] : {};
+      const isSb = Boolean(b.standby === true || b.cycle_state === "STANDBY"), rem = isSb ? 100 : clampPct(numOrNull(b.remaining_pct) ?? numOrNull(prev.remaining_pct) ?? 100);
+      const rt = isSb ? null : (b.reset_time || null), rtMs = parseObsMs(rt);
+      po[bk] = { ...prev, remaining_pct: rem, used_pct: Number((100 - rem).toFixed(2)), reset_time: rt, reset_epoch: rtMs > 0 ? rtMs / 1000 : null, has_active_reset: !isSb && Boolean(rt), standby: isSb, early_refill_detected: Boolean(b.early_refill_detected), elapsed_pct: clampPct(numOrNull(b.elapsed_pct) ?? 0), previous_remaining_pct: isSb ? null : prev.previous_remaining_pct };
+    });
+    const baseAb = cloneJson(snap?.api_budget || bundle?.gemini_api_budget) || null;
+    if (baseAb && baseAb.windows && typeof baseAb.windows === "object" && pacerRes.api) {
+      ["5h", "7d"].forEach((wk) => {
+        if (!pacerRes.api[wk]) return;
+        const ap = cloneJson(pacerRes.api[wk]);
+        ["period_avg_pace_pct_per_day", "trailing_pace_pct_per_day", "trailing_window_hours", "active_windows_count"].forEach((k) => { if (ap) delete ap[k]; });
+        baseAb.windows[wk] = { ...(baseAb.windows[wk] || {}), ...ap };
+      });
+    }
+    const baseLq = cloneJson(snap?.live_quota || bundle?.quota_and_pools?.live_quota) || (pacerRes.live_quota ? cloneJson(pacerRes.live_quota) : null);
+    if (baseLq && (pacerRes.live_quota?.captured_at || pacerRes.generated_at)) baseLq.captured_at = String(pacerRes.live_quota?.captured_at || pacerRes.generated_at);
+    const nextSnap = {
+      obsMs: pMs || prevMs || Date.now(), pools: Object.keys(basePools).length ? basePools : snap?.pools || null,
+      live_quota: baseLq, burndown: snap?.burndown || cloneJson(bundle?.quota_and_pools?.burndown) || null,
+      pacer_buckets: cloneJson(pacerRes.buckets) || snap?.pacer_buckets || null, pacer_gen_at: String(pacerRes.generated_at || snap?.pacer_gen_at || ""),
+      api: cloneJson(pacerRes.api) || snap?.api || null, api_budget: baseAb,
+    };
+    if (st && nextSnap.obsMs >= prevMs) st.liveQuotaSnap = nextSnap;
+    return bundle && typeof bundle === "object" && !bundle.demo_mode ? applySnapFieldsToBundle(bundle, nextSnap) : null;
+  }
+
+  function mergePacerPeriodView(pacerDoc, bundle) {
+    if (!pacerDoc || typeof pacerDoc !== "object" || !bundle?.quota_and_pools?.pacer_summary) return pacerDoc;
+    const ps = bundle.quota_and_pools.pacer_summary, out = { ...pacerDoc };
+    if (ps.period && typeof ps.period === "object") out.period = ps.period;
+    if (ps.buckets && pacerDoc.buckets && typeof pacerDoc.buckets === "object") {
+      const nb = {};
+      Object.keys(pacerDoc.buckets).forEach((bid) => {
+        const db = pacerDoc.buckets[bid], sb = ps.buckets[bid];
+        nb[bid] = (db && sb) ? { ...db, period_avg_pace_pct_per_day: sb.period_avg_pace_pct_per_day ?? null, period_sample_count: sb.period_sample_count ?? 0, cumulative_used_pct: sb.cumulative_used_pct ?? null, period_cumulative_used_pct: sb.period_cumulative_used_pct ?? null, active_cycle_count: sb.active_cycle_count ?? 0, bridged_cycles_count: sb.bridged_cycles_count ?? 0, closed_cycle_count: sb.closed_cycle_count ?? 0, closed_cycles: Array.isArray(sb.closed_cycles) ? sb.closed_cycles : [] } : db;
+      });
+      out.buckets = nb;
+      if (pacerDoc.windows && typeof pacerDoc.windows === "object") {
+        out.windows = {
+          "5h": (Array.isArray(pacerDoc.windows["5h"]) ? pacerDoc.windows["5h"] : []).map((b) => (b?.id && nb[b.id]) || b),
+          "7d": (Array.isArray(pacerDoc.windows["7d"]) ? pacerDoc.windows["7d"] : []).map((b) => (b?.id && nb[b.id]) || b),
+        };
+      }
+    }
+    if (ps.api && pacerDoc.api && typeof pacerDoc.api === "object") {
+      const na = {};
+      ["5h", "7d"].forEach((wk) => {
+        const da = pacerDoc.api[wk], sa = ps.api[wk];
+        if (da && sa) na[wk] = { ...da, period_avg_pace_pct_per_day: sa.period_avg_pace_pct_per_day ?? null, active_windows_count: sa.active_windows_count ?? 0 };
+        else if (da) na[wk] = da;
+      });
+      out.api = na;
+    }
+    return out;
+  }
+
+  const syncApis = { parseObsMs, extractQuotaObsMs, syncLiveQuotaOnBundle, applyPacerSnapshotToBundle, mergePacerPeriodView };
+  if (V9.PacerMath && typeof V9.PacerMath === "object") Object.assign(V9.PacerMath, syncApis);
   const api = {
     renderBurndown, setWindowFilter, dispose, extractBurndownWindows, collectVisibleSeries, splitProjPointsAt20,
     readThemeTokens, THEMES, POOL_HUE_ORDER, clampPct, numOrNull, normalizePoolFilter, computeApiPacerModel, computeIdePacerModel,
     sanitizeCurvePairs, projectCurveTail, buildAvgCurvePts, resolvePacerBucket, formatExhaustDuration, fmtMetricValue,
     buildPacerChartOption, computeWindowProjection, renderPacerFallbackSvg,
+    ...syncApis,
   };
   V9.Burndown = api;
   winRef.AgyV9.Burndown = api;

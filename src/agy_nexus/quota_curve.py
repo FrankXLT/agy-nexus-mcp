@@ -242,7 +242,7 @@ def backfill_cycle_points(
     hourly_steps: dict[float, int] | None = None,
     hourly_steps_loader: Callable[[], dict[float, int]] | None = None,
 ) -> tuple[list[dict[str, Any]], bool]:
-    """Bridge cycle-start prefix and any >1h interior drop gaps (>0.05%) using hourly step weights."""
+    """Bridge cycle-start prefix and interior drop gaps (>0.05%) using hourly step weights."""
     if not pts or started_ts is None or started_ts <= 0 or win_secs <= 0:
         return pts, False
 
@@ -252,15 +252,16 @@ def backfill_cycle_points(
         not early_refill
         and not pts[0].get("is_backfilled")
         and first_c is not None
-        and first_c[1] > 2.0
+        and (first_c[1] > 0.5 or (first_c[2] < 99.95 and first_c[1] > 0.05))
         and first_c[0] > started_ts
     )
+    min_gap_secs = min(3600.0, win_secs * 0.05)
     qualifying_gaps: list[int] = []
     for i in range(len(pts) - 1):
         c0, c1 = coords[i], coords[i + 1]
         if c0 is None or c1 is None or (pts[i].get("is_backfilled") and pts[i + 1].get("is_backfilled")):
             continue
-        if (c1[0] - c0[0]) > 3600.0 and (c0[2] - c1[2]) > 0.05:
+        if (c1[0] - c0[0]) > min_gap_secs and (c0[2] - c1[2]) > 0.05:
             qualifying_gaps.append(i)
 
     if not need_prefix and not qualifying_gaps:

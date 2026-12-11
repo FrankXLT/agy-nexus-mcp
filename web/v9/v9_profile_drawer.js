@@ -210,7 +210,7 @@
     const mh = ch.modular_hygiene || data.modular_hygiene || data || {};
     const ph = ch.polyglot_health || data.polyglot_health || {};
     const rt = data.routing_telemetry || data.routing || {}, bk = data.backup_321 || data.backup || {};
-    const verText = asciiClean(ch.version?.status_label || ch.version?.installed || data.version || V9.state?.releaseInfo?.installed_version || "5.3.1", "5.3.1");
+    const verText = asciiClean(ch.version?.status_label || ch.version?.installed || data.version || V9.state?.releaseInfo?.installed_version || "5.3.2", "5.3.2");
     const sumText = `${Number(mh.compliant_500 ?? 0)}/${Number(mh.total_modules ?? 0)} <=500L | ${Number(mh.violations_over_650 ?? 0)} >650L | Slots ${Number(rt.active_slots ?? 0)} | Backup ${asciiClean(bk.short_sha || bk.status_label || "--", "--")}`;
     sumEls.forEach((el) => { el.textContent = sumText; });
     if (bodyEl) bodyEl.innerHTML = buildHealthMetricsHtml(mh, ph, rt, bk, verText) + buildWatchlistHtml(mh.watchlist_and_exceptions);
@@ -259,8 +259,8 @@
     const fromAbout = typeof V9.AboutModal?.resolveReleaseInfo === "function" ? V9.AboutModal.resolveReleaseInfo() : null;
     const rel = st.releaseInfo || st.bundle?.version_info || fromAbout || {};
     const ch = st.bundle?.code_health || {};
-    const verRaw = st.releaseInfo?.installed_version || st.bundle?.version_info?.installed_version || ch.version?.installed || st.bundle?.version || (fromAbout?.installed_version !== "5.0.0" ? fromAbout?.installed_version : "") || st.version || "5.3.1";
-    const ver = asciiClean(String(verRaw).replace(/^v/i, ""), "5.3.1");
+    const verRaw = st.releaseInfo?.installed_version || st.bundle?.version_info?.installed_version || ch.version?.installed || st.bundle?.version || (fromAbout?.installed_version !== "5.0.0" ? fromAbout?.installed_version : "") || st.version || "5.3.2";
+    const ver = asciiClean(String(verRaw).replace(/^v/i, ""), "5.3.2");
     const src = String(rel.source || rel.notes_source || (st.demoMode ? "demo" : "local_changelog")).toLowerCase();
     const srcLabel = src.includes("github") ? "GitHub Release" : (src.includes("demo") ? "Demo Snapshot" : "Local CHANGELOG");
     const rawNotes = String(rel.release_notes || rel.notes || fromAbout?.notes || "").trim();
