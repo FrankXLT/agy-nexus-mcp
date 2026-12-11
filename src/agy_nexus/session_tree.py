@@ -9,6 +9,7 @@ from datetime import datetime, timezone
 import json
 import os
 from pathlib import Path
+import re
 import time
 from typing import Any
 
@@ -17,6 +18,7 @@ import agy_nexus.config as cfg
 from agy_nexus.config import AGY_GITLAB_DIR, AGY_PROJECTS_DIR, SESSION_STATE
 from agy_nexus.handoff_queue import list_handoff_tickets, reconcile_completed_tickets, slugify_token
 from agy_nexus.hygiene import TTL_SECONDS
+from agy_nexus.lane_guard import CANONICAL_OAW_PROJECTS
 from agy_nexus.media_discovery import format_relative_age, parse_iso_epoch
 from agy_nexus.pulse_sync import read_pulse_version_notice
 from agy_nexus.retirement import is_session_retired
@@ -27,6 +29,7 @@ from agy_nexus.telemetry_scanner import normalize_workspace_name
 
 
 _format_relative_age = format_relative_age
+_FILTER_NOISE_WORDS = frozenset({"the", "and", "for", "with", "from", "chat", "session", "project"})
 
 
 def read_backup_321_manifest(bg_dir: Path | None = None) -> dict[str, Any]:
@@ -131,6 +134,30 @@ def _resolve_handoff_project(t: dict[str, Any], grouped: dict[str, dict[str, Any
     return eff_pid, t_pname, t_ws, t_slug
 
 
+def _matches_project_filter(
+    pf_clean: str, *, pid: str, pname: str, wpaths: list[str], title: str = "", slug: str = ""
+) -> bool:
+    """Match lowercase project_filter via direct substring or all-token search across project/session metadata."""
+    if not pf_clean:
+        return True
+    canon = CANONICAL_OAW_PROJECTS.get(pid) or {}
+    parts = [pname, pid, title, slug, str(canon.get("slug") or ""), str(canon.get("name") or "")]
+    parts.extend(str(a) for a in (canon.get("aliases") or ()))
+    for p in wpaths:
+        if p:
+            ps = str(p).rstrip("/")
+            parts.extend((ps, Path(ps).name))
+    lowered = [x.lower() for x in parts if x]
+    if any(pf_clean in f for f in lowered):
+        return True
+    raw_tokens = re.findall(r"[a-z0-9_.-]{2,}", pf_clean)
+    tokens = [t for t in raw_tokens if t not in _FILTER_NOISE_WORDS] or raw_tokens
+    if not tokens:
+        return False
+    haystack = " ".join(lowered)
+    return all(tok in haystack for tok in tokens)
+
+
 def _attach_handoffs_to_groups(
     grouped: dict[str, dict[str, Any]],
     projects_map: dict[str, dict[str, Any]],
@@ -159,7 +186,8 @@ def _attach_handoffs_to_groups(
         if active_only and st not in ("STAGED", "IN_WORK"):
             continue
         eff_pid, t_pname, t_ws, t_slug = _resolve_handoff_project(t, grouped, projects_map)
-        if pf_clean and pf_clean not in t_pname.lower() and pf_clean not in eff_pid.lower() and pf_clean not in t_slug.lower() and pf_clean not in str(t.get("title") or "").lower():
+        p_wpaths = [*((projects_map.get(eff_pid) or {}).get("workspace_paths") or ()), t_ws]
+        if pf_clean and not _matches_project_filter(pf_clean, pid=eff_pid, pname=t_pname, wpaths=p_wpaths, title=str(t.get("title") or ""), slug=t_slug):
             continue
 
         pg = grouped.setdefault(
@@ -299,7 +327,8 @@ def build_project_session_tree(
         is_pinned = (cid in active_contexts) or (cid == sel_conv)
         if active_only and not (is_running or is_pinned):
             continue
-        if pf_clean and pf_clean not in pname.lower() and pf_clean not in pid.lower() and pf_clean not in wpath.lower() and pf_clean not in title.lower():
+        p_wpaths = [*((projects_map.get(pid) or {}).get("workspace_paths") or ()), wpath]
+        if pf_clean and not _matches_project_filter(pf_clean, pid=pid, pname=pname, wpaths=p_wpaths, title=title):
             continue
 
         other_writers = [rc for rc in ws_running_convs.get(wpath, []) if rc != cid]

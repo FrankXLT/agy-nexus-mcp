@@ -1,18 +1,14 @@
 #!/usr/bin/env python3
 """agy_nexus.tools_ops — Lease-Only Background Monitor, Telemetry Stats & 4-Layer Inventory Tools."""
 from __future__ import annotations
-import copy
+import copy, json, re, sqlite3, urllib.request
 from datetime import datetime, timezone
-import json
 from pathlib import Path
-import re
-import sqlite3
 from typing import Any
-import urllib.request
 import agy_nexus.config as cfg
 from agy_nexus.bg_api_runner import collect_background_api_jobs, dispatch_background_api_run
 from agy_nexus.config import AGY_BG_DIR, AGY_BRAIN_DIR, AGY_CONFIG_DIR, AGY_DATA_DIR, AGY_DB_FILE, AGY_GITLAB_DIR, AGY_PRESENCE_DIR, READONLY_ANNOTATIONS, REPLY_PROMPT_GUIDANCE, TTL_SECONDS, _compact_json, mcp
-from agy_nexus.dual_leases import scope_satisfies
+from agy_nexus.dual_leases import is_discovery_lease, scope_satisfies
 from agy_nexus.hygiene import MAX_DIFF_CHARS, MAX_FILE_CHARS, MAX_FILES_PER_CALL, MAX_TOTAL_FILE_CHARS, MAX_TRANSCRIPT_TURNS, MODULAR_HYGIENE_STANDARDS, _summarize_jsonl_line, compact_payload_to_wire_budget, parse_inline_line_spec, scrub_nxl_tokens, slice_file_content, within_wire_budget
 from agy_nexus.inventory import CUSTOMIZATION_SCOPE_POLICY, collect_agents_inventory, collect_plugin_bundles_summary, collect_rules_inventory, collect_skills_inventory, evaluate_session_customization_scope, resolve_customization_file
 from agy_nexus.lease_policy import canonical_project_matches, filter_tickets_to_project, lease_error_payload, lease_required_json, require_mcp_lease, resolve_job_for_lease, scope_tree_bundle
@@ -111,13 +107,18 @@ def get_session_tree(
     include_stats: bool = False, period: str = "last_90d", style: str = "default",
     lease_token: str = "", spoken_passphrase: str = "",
 ) -> str:
-    """Render scoped project session tree & stats."""
-    ok, err_json, lease = require_mcp_lease(lease_token=lease_token, spoken_passphrase=spoken_passphrase, bg_dir=_eff_bg(), caller_project=project_filter, touch=True)
-    if not ok or not lease:
-        return err_json or lease_required_json()
-    lease_pid = str(lease.get("project_id") or "")
+    """Scoped session tree & stats."""
+    ok, err_json, lease = require_mcp_lease(lease_token=lease_token, spoken_passphrase=spoken_passphrase, bg_dir=_eff_bg(), caller_project="", touch=True, allow_discovery=True)
+    if not ok or not lease: return err_json or lease_required_json()
+    is_disc = is_discovery_lease(lease)
+    if bool(include_stats) and is_disc:
+        return lease_error_payload("LEASE_NOT_MOUNTED", "Unpinned discovery lease active. Mount a target session with load_session_into_gemini or unlock_sessions(lease_token=..., target_project=...) before querying stats.")
+    lease_pid, lease_pname = ("" if is_disc else str(lease.get("project_id") or "")), str(lease.get("project_name") or "")
+    if not is_disc and project_filter.strip() and not canonical_project_matches(project_filter.strip(), lease_pid, lease_pname):
+        return lease_error_payload("LEASE_SCOPE_MISMATCH", f"caller_project {project_filter.strip()!r} does not match lease project {lease_pname or lease_pid!r}.")
     eff_lim = min(limit, 12) if include_stats else limit
-    tree_bundle = scope_tree_bundle(build_project_session_tree(active_only=active_only, project_filter=lease_pid, limit=eff_lim, bg_dir=_eff_bg()), lease_pid)
+    raw_tree = build_project_session_tree(active_only=active_only, project_filter=(project_filter if is_disc else lease_pid), limit=eff_lim, bg_dir=_eff_bg())
+    tree_bundle = raw_tree if is_disc else scope_tree_bundle(raw_tree, lease_pid)
     stats_extra: dict[str, Any] = {}
     if include_stats:
         bundle = build_nexus_stats_bundle(data_dir=AGY_DATA_DIR, brain_dir=AGY_BRAIN_DIR, db_file=AGY_DB_FILE, config_dir=AGY_CONFIG_DIR, bg_dir=_eff_bg(), period=period, style=style, project_id=lease_pid)
@@ -126,16 +127,12 @@ def get_session_tree(
             "period_key": bundle.get("period_key") or period_obj.get("key"), "ascii_mobile_report": bundle.get("ascii_mobile_report"),
             "totals": bundle.get("totals") or bundle.get("kpis") or bundle.get("summary"), "quota_and_pools": _compact_quota_for_mcp(bundle.get("quota_and_pools")),
         }
-        if isinstance(bundle.get("usage_calibrator"), dict):
-            stats_extra["usage_calibrator"] = _compact_usage_calibrator(bundle["usage_calibrator"])
+        if isinstance(bundle.get("usage_calibrator"), dict): stats_extra["usage_calibrator"] = _compact_usage_calibrator(bundle["usage_calibrator"])
     tree_msg = "Display ascii_mobile_report inside a fenced ```text block first (plus ascii_tree if session hierarchy was requested). " if include_stats else "Display ascii_tree verbatim inside a fenced ```text block so the user can copy untruncated session_id and workspace values. "
-    out_payload = {
-        "ok": True, "action": "get_session_tree_with_stats" if include_stats else "get_session_tree",
-        "assistant_guidance": tree_msg + "Sequential read-only follow-up calls (e.g. load_session_into_gemini or ask_workspace_readonly with lease_token) are permitted (one call at a time, never in parallel). " + REPLY_PROMPT_GUIDANCE,
-        **stats_extra, **tree_bundle,
-    }
-    if not include_stats:
-        attach_checkin_advice(out_payload, lease_pid)
+    follow_msg = "Discovery mode (unmounted): pick a session and call `load_session_into_gemini(session_identifier=..., lease_token=...)` or `unlock_sessions(lease_token=..., target_session=...)` to mount its 1:1 project lane. " if is_disc else "Sequential read-only follow-up calls (e.g. load_session_into_gemini or ask_workspace_readonly with lease_token) are permitted (one call at a time, never in parallel). "
+    out_payload: dict[str, Any] = {"ok": True, "action": "get_session_tree_with_stats" if include_stats else "get_session_tree", "assistant_guidance": tree_msg + follow_msg + REPLY_PROMPT_GUIDANCE, **stats_extra, **tree_bundle}
+    if is_disc: out_payload["discovery_mode"], out_payload["mounted"] = True, False
+    elif not include_stats and lease_pid: attach_checkin_advice(out_payload, lease_pid)
     return _compact_session_tree_payload(scrub_nxl_tokens(out_payload), max_bytes=17500)
 
 
@@ -452,7 +449,7 @@ def list_models_and_agents(
     include_skills: bool = True, include_rules: bool = True, skill_scope_filter: str = "core",
     inspect_name: str = "", style: str = "json", lease_token: str = "", spoken_passphrase: str = "",
 ) -> str:
-    """List agents, skills, rules, and model quota."""
+    """Agents, skills, rules & quota."""
     style_clean = (style or "json").strip().lower()
     if style_clean == "ascii" and not include_skills and not include_rules and not (inspect_name or "").strip():
         return _build_models_ascii_response()

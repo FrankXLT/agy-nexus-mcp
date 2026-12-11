@@ -160,6 +160,16 @@
     }).filter(Boolean).join("");
   }
 
+  function formatPulseModelTitle(dm) {
+    const raw = typeof dm === "string" ? dm : String(dm?.label || dm?.model || dm?.model_key || dm?.key || dm?.id || dm?.pulse_model_id || "").trim();
+    if (!raw) return "";
+    if (typeof V9.UiShared?.normalizeModelLabel === "function") {
+      const normalized = V9.UiShared.normalizeModelLabel(raw);
+      if (normalized && normalized !== raw) return normalized;
+    }
+    const norm = raw.toLowerCase().replace(/\s*\((?:inherit|inherited)\)\s*/gi, " ").trim().replace(/[\s.-]+/g, "_");
+    return MODEL_NAMES[norm] || humanizeModelKeys(raw);
+  }
   const pulseDriftNoticeKey = (pp) => `PULSE_PRICING_DRIFT:${String(pp?.catalog_sha256 || pp?.latest_version || pp?.current_version || "drift").trim()}:${(Array.isArray(pp?.drifted_models) ? pp.drifted_models : []).map((m) => String((m && (m.model || m.model_key || m.id || m.label)) || "").trim()).filter(Boolean).sort().join(",")}`;
   function renderPulseDriftBannerHtml(pp, dismissed, activeKeys) {
     if (!pp || !pp.pricing_drift_detected) return "";
@@ -168,7 +178,7 @@
     if (activeKeys) activeKeys.push(noticeKey);
     const drifted = Array.isArray(pp.drifted_models) ? pp.drifted_models : [], n = drifted.length;
     const title = n ? `Pricing drift detected on ${n} model${n === 1 ? "" : "s"}` : "OAW Pulse pricing drift detected";
-    const names = drifted.slice(0, 2).map((m) => String(m?.label || m?.model || m?.model_key || m?.id || "").trim()).filter(Boolean);
+    const names = drifted.slice(0, 2).map((m) => formatPulseModelTitle(m)).filter(Boolean);
     const detail = `${names.length ? `${names.join(", ")}${n > 2 ? ` +${n - 2} more` : ""} -- ` : ""}${pp.gemini_key_configured ? "Check Gemini API key & Price Book" : "Local rates diverge from OAW Pulse"}`;
     const openBtn = `<button type="button" class="v9-nav-btn v9-btn-warn" id="v9PulseDriftOpenBtn">Review Pricing</button>`;
     return `<div class="v9-cat-banner" data-tone="warn" data-pulse-drift="1" data-notice-key="${esc(noticeKey)}" role="status" aria-live="polite"><div class="v9-cat-banner-msg"><span class="v9-cat-tag">Pricing Drift</span><span class="v9-cat-title">${esc(title)}</span><span class="v9-cat-detail">${esc(detail)}</span></div><div class="v9-cat-actions">${openBtn}${dismissBtnHtml(noticeKey)}</div></div>`;

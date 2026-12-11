@@ -172,7 +172,7 @@
     return mkBtn(cls, text, () => { if (!disabled && !pressed) onClick?.(); }, attrs);
   }
 
-  function buildLeaseControls(lease, lid, isStanding, fmt, depsObj, triggerUpdate, onRevoke) {
+  function buildLeaseControls(lease, lid, isStanding, isDisc, fmt, depsObj, triggerUpdate, onRevoke) {
     const curScope = String(lease.scope || "read_only").trim() || "read_only";
     const curDur = Number(lease.duration_hours || 0);
     const defaultMaxH = Number(depsObj.default_max_hours || DEFAULT_META.default_max_hours || 4);
@@ -215,11 +215,11 @@
 
     const scopeGrp = el("div", "v9-lease-pill-group", null, { role: "group", "aria-label": "Lease scope" });
     LEASE_EDIT_SCOPES.forEach(([sc, lbl]) => {
-      const pressed = curScope === sc;
+      const pressed = curScope === sc, disDisc = isDisc && sc !== "read_only";
       const patch = isStanding
         ? { scope: sc, standing: false, duration_hours: Number(lease.duration_hours || defaultMaxH || 4), revisit_seconds: Number(lease.revisit_seconds || lease.revisit_window_s || 3600) }
         : { scope: sc };
-      scopeGrp.appendChild(mkPillBtn(lbl, pressed, !hasUpdate, () => triggerUpdate(patch), { "data-v9-lease-edit-scope": sc }));
+      scopeGrp.appendChild(mkPillBtn(lbl, pressed, !hasUpdate || disDisc, () => triggerUpdate(patch), disDisc ? { "data-v9-lease-edit-scope": sc, title: "Mount a target project first before enabling write/handoff scope" } : { "data-v9-lease-edit-scope": sc }));
     });
 
     const row1 = appendAll(el("div", "v9-lease-ctrl-row"), [el("span", "v9-lease-ctrl-lbl", "Max"), maxGrp]);
@@ -241,7 +241,8 @@
     const depsObj = typeof deps === "function" ? { onRevoke: deps } : (deps && typeof deps === "object" ? deps : {});
     const onRevoke = depsObj.onRevoke || depsObj.revokeLease;
     const onUpdate = depsObj.onUpdate || depsObj.updateLease;
-    const projLabel = lease.project_name || lease.project_id;
+    const isDisc = Boolean(lease.discovery && (lease.mounted === false || lease.lease_mode === "discovery") && !String(lease.project_id || "").trim());
+    const projLabel = isDisc ? "Discovery (Unpinned)" : (lease.project_name || lease.project_id);
     const titleTxt = lease.chat_label || projLabel || "Project";
     const matchCode = String(lease.match_code || "").trim();
     const sessCount = countLeaseSessions(lease);
@@ -261,7 +262,7 @@
       setCardBusy(card, true);
       Promise.resolve(onUpdate(lid, patch, card)).catch(() => {}).finally(() => setCardBusy(card, false));
     };
-    const controls = buildLeaseControls(lease, lid, isStanding, fmt, depsObj, triggerUpdate, onRevoke);
+    const controls = buildLeaseControls(lease, lid, isStanding, isDisc, fmt, depsObj, triggerUpdate, onRevoke);
     return appendAll(card, [meta, controls]);
   }
 

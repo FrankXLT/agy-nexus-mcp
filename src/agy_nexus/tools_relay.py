@@ -151,7 +151,7 @@ def list_relay_headers(
     lease_token: str = "",
     spoken_passphrase: str = "",
 ) -> str:
-    """List scoped relay headers and project strip."""
+    """Relay headers & strip."""
     if auth_err := _authorize_relay_call(
         caller_project,
         lease_token,

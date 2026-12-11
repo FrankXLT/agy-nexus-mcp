@@ -120,7 +120,7 @@
   function buildReqFromNotice(n) {
     const d = (n && n.data && typeof n.data === "object") ? n.data : {}, rid = String(d.request_id || "").trim();
     if (!rid) return null;
-    return { request_id: rid, match_code: String(d.match_code || "----"), status: "PENDING", caller_project: String(d.caller_project || ""), project_id: String(d.project_id || ""), project_name: String(d.project_name || ""), session_id: String(d.session_id || ""), short_session_id: String(d.short_session_id || ""), session_title: String(d.session_title || ""), chat_label: String(d.chat_label || ""), scope: String(d.scope || "read_only"), standing: Boolean(d.standing), reason: String(d.reason || ""), expires_at: Number(d.expires_at || 0), remaining_s: Math.max(0, Math.round(Number(d.expires_at || 0) - Date.now() / 1000)) };
+    return { request_id: rid, match_code: String(d.match_code || "----"), status: "PENDING", request_kind: String(d.request_kind || (d.discovery ? "discovery" : "direct")), discovery: Boolean(d.discovery || d.request_kind === "discovery"), requested_query: String(d.requested_query || ""), caller_project: String(d.caller_project || ""), project_id: String(d.project_id || ""), project_name: String(d.project_name || ""), session_id: String(d.session_id || ""), short_session_id: String(d.short_session_id || ""), session_title: String(d.session_title || ""), chat_label: String(d.chat_label || ""), scope: String(d.scope || "read_only"), standing: Boolean(d.standing), reason: String(d.reason || ""), expires_at: Number(d.expires_at || 0), remaining_s: Math.max(0, Math.round(Number(d.expires_at || 0) - Date.now() / 1000)) };
   }
   function openNoticeItem(n) {
     if (!n) return;
@@ -240,13 +240,13 @@
     activeModalHasExpiry = isFin(req.remaining_s) || isFin(req.expires_in_s) || (isFin(req.expires_at) && Number(req.expires_at) > 0);
     modalExpiryAtMs = activeModalHasExpiry ? Date.now() + remSec * 1000 : 0;
     const codeEl = getEl("v9ApprovalMatchCode"), projEl = getEl("v9ApprovalProject"), sessEl = getEl("v9ApprovalSession"), reasonEl = getEl("v9ApprovalReason"), statusEl = getEl("v9ApprovalStatus"), chatEl = getEl("v9ApprovalChatLabel"), scopeEl = getEl("v9ApprovalScopeSelect");
-    if (codeEl) codeEl.textContent = String(req.match_code || "----");
-    const tp = String(req.project_name || req.project_id || "").trim(), cp = String(req.caller_project || "").trim();
-    if (projEl) projEl.textContent = cp && tp && cp !== tp ? `${cp} -> ${tp}` : (tp || cp || "Unknown");
-    if (sessEl) sessEl.textContent = String(req.session_title || req.short_session_id || req.session_id || "Unknown");
-    if (chatEl) chatEl.textContent = String(req.chat_label || req.caller_project || req.short_session_id || "Chat");
+    const isDisc = Boolean(req.discovery || req.request_kind === "discovery"), isUp = req.request_kind === "write_upgrade";
+    const tp = String(req.project_name || req.project_id || "").trim(), cp = String(req.caller_project || "").trim(), sessBase = String(req.session_title || req.short_session_id || req.session_id || "Unknown");
+    if (codeEl) codeEl.textContent = String(req.match_code || "----"); if (chatEl) chatEl.textContent = String(req.chat_label || req.caller_project || req.short_session_id || "Chat");
+    if (projEl) projEl.textContent = isDisc ? (cp ? `${cp} (Discovery)` : "Discovery (All Projects)") : (cp && tp && cp !== tp ? `${cp} -> ${tp}` : (tp || cp || "Unknown"));
+    if (sessEl) sessEl.textContent = isDisc ? (req.requested_query ? `Query: ${req.requested_query}` : "Read-Only Discovery (Unpinned)") : (isUp ? `${sessBase} (Write Step-Up)` : sessBase);
     const rawSc = String(req.scope || "read_only"), coChk = getEl("v9ApprovalCoissueStanding");
-    if (scopeEl) scopeEl.value = (req.standing === true || rawSc === "standing_read_only") ? "standing_read_only" : (rawSc === "read_write" || rawSc === "read_handoff" ? rawSc : "read_only");
+    if (scopeEl) { Array.from(scopeEl.options || scopeEl.querySelectorAll?.("option") || []).forEach((opt) => { opt.disabled = isDisc && (opt.value === "read_write" || opt.value === "read_handoff"); }); scopeEl.value = (req.standing === true || rawSc === "standing_read_only") ? "standing_read_only" : (!isDisc && (rawSc === "read_write" || rawSc === "read_handoff") ? rawSc : "read_only"); }
     if (coChk) coChk.checked = false; if (reasonEl) reasonEl.textContent = String(req.reason || "No reason provided");
     if (statusEl) { statusEl.textContent = ""; statusEl.classList?.add?.("hidden"); }
     modalBusy = false; setModalButtonsDisabled(false); if (activeModalHasExpiry) updateModalCountdown(); syncApprovalCoissueRow(dlg); syncApprovalPills(dlg);
@@ -260,11 +260,11 @@
   }
   async function respondToActiveLease(action, durationHours) {
     const V9 = getV9(), rid = activeModalReqId, dlg = getEl("v9LeaseApprovalDialog"); if (!rid || modalBusy || !isLiveUnlocked()) return;
-    const scope = String(getEl("v9ApprovalScopeSelect")?.value || "read_only"); modalBusy = true; setModalButtonsDisabled(true);
+    const activeReq = pendingRequests.find((r) => String(r.request_id) === String(activeModalReqId)), isDisc = Boolean(activeReq && (activeReq.discovery || activeReq.request_kind === "discovery")), rawScope = String(getEl("v9ApprovalScopeSelect")?.value || "read_only"), scope = isDisc && rawScope !== "standing_read_only" ? "read_only" : rawScope; modalBusy = true; setModalButtonsDisabled(true);
     const statusEl = getEl("v9ApprovalStatus"); if (statusEl) { statusEl.textContent = ""; statusEl.classList?.add?.("hidden"); }
     try {
       const hasIdle = (dlg?.querySelectorAll?.("[data-v9-lease-idle]")?.length || 0) > 0, hrs = hasIdle ? selectedDurationHours : Number(durationHours || selectedDurationHours || 4);
-      const co = getEl("v9ApprovalCoissueStanding")?.checked === true && (scope === "read_write" || scope === "read_handoff");
+      const co = !isDisc && getEl("v9ApprovalCoissueStanding")?.checked === true && (scope === "read_write" || scope === "read_handoff");
       const timed = Object.assign({ action: "approve", duration_hours: hrs, scope }, hasIdle ? { revisit_seconds: selectedIdleSeconds, standing: false } : {}, co ? { also_standing_read_only: true } : {});
       const body = action !== "approve" ? { action: "deny" } : (scope === "standing_read_only" ? { action: "approve", scope: "read_only", standing: true } : timed);
       const res = await postJson(`/web/api/leases/requests/${encodeURIComponent(rid)}/respond`, body);

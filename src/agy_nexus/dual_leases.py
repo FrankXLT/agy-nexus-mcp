@@ -2,6 +2,7 @@
 """agy_nexus.dual_leases — Pure helpers for dual coexisting standing & timed per-product leases."""
 from __future__ import annotations
 
+from collections.abc import Mapping
 import hashlib
 import re
 import secrets
@@ -15,6 +16,18 @@ def normalize_lease_scope(scope: str | None) -> str:
     """Normalize a lease scope string to a valid member of `ALLOWED_LEASE_SCOPES`."""
     sc = scope.strip() if isinstance(scope, str) else ""
     return sc if sc in ALLOWED_LEASE_SCOPES else "read_only"
+
+
+def is_discovery_lease(rec: Mapping[str, Any] | None) -> bool:
+    """Return True iff `rec` is an unpinned discovery lease (not yet mounted to a project)."""
+    if not isinstance(rec, Mapping):
+        return False
+    return bool(rec.get("discovery")) and not bool(rec.get("mounted")) and not str(rec.get("project_id") or "").strip()
+
+
+def is_mounted_lease(rec: Mapping[str, Any] | None) -> bool:
+    """Return True iff `rec` is a non-empty lease bound/mounted to a target project."""
+    return isinstance(rec, Mapping) and bool(rec) and not is_discovery_lease(rec)
 
 
 def scope_satisfies(lease_scope: str, required_scope: str, *, standing: bool = False) -> bool:
@@ -99,13 +112,17 @@ def sanitize_dual_lease_fields(
     fallback_from: dict[str, Any] | None = None,
     fallback_reason: str = "",
 ) -> dict[str, Any]:
-    """Enrich sanitized lease output with dual-lease tier and optional fallback metadata."""
+    """Enrich sanitized lease output with dual-lease tier, discovery mode, and optional fallback metadata."""
     standing = bool(rec.get("standing", False))
     sc = normalize_lease_scope(rec.get("scope"))
+    is_disc = is_discovery_lease(rec)
     fields: dict[str, Any] = {
         "standing": standing,
         "tier": lease_tier(sc, standing=standing),
         "read_only_standing": standing,
+        "discovery": bool(rec.get("discovery", False)),
+        "mounted": is_mounted_lease(rec),
+        "lease_mode": "discovery" if is_disc else "pinned",
     }
     if fallback_from is not None:
         fields["fallback_used"] = True
@@ -160,7 +177,7 @@ def sanitize_lease_summary(
 
 
 def check_lease_record_usable(rec: dict[str, Any] | None, now_ts: float, required_scope: str = "") -> dict[str, Any] | None:
-    """Return error dict if lease record is missing, revoked, expired, or lacks `required_scope`."""
+    """Return error dict if lease record is missing, revoked, expired, unmounted, or lacks `required_scope`."""
     if rec is None:
         return {"ok": False, "code": "LEASE_NOT_FOUND", "error": "Session lease token not recognized."}
     if rec.get("revoked"):
@@ -172,8 +189,61 @@ def check_lease_record_usable(rec: dict[str, Any] | None, now_ts: float, require
         if not (now_ts < float(rec.get("revisit_expires_at") or 0.0)):
             return {"ok": False, "code": "LEASE_REVISIT_EXPIRED", "error": "Session lease revisit window expired."}
     req_sc, lease_sc = str(required_scope or "").strip(), normalize_lease_scope(rec.get("scope"))
+    if is_discovery_lease(rec) and req_sc not in ("", "read_only"):
+        return {
+            "ok": False,
+            "code": "LEASE_NOT_MOUNTED",
+            "error": "Unpinned discovery lease is read-only; mount a target project/session first before requesting write or handoff access.",
+        }
     if not scope_satisfies(lease_sc, req_sc, standing=is_standing):
         return {"ok": False, "code": "LEASE_SCOPE_DENIED", "error": f"Lease scope '{lease_sc}' does not satisfy required scope '{req_sc}'."}
+    return None
+
+
+def bind_discovery_lease_in_place(
+    rec: dict[str, Any],
+    *,
+    project_id: str,
+    session_id: str,
+    project_name: str,
+    now_ts: float,
+    default_revisit_s: int = DEFAULT_REVISIT_SECONDS,
+) -> dict[str, Any] | None:
+    """Mount an unpinned discovery lease in-place or verify an already-mounted lease matches target."""
+    if (err := check_lease_record_usable(rec, now_ts, "read_only")):
+        return err
+    pid, sid = str(project_id or "").strip(), str(session_id or "").strip()
+    if not pid or not sid:
+        return {"ok": False, "code": "LEASE_INVALID_ARGS", "error": "Both project_id and session_id are required."}
+    is_standing = bool(rec.get("standing"))
+    if not is_discovery_lease(rec):
+        bound_pid = str(rec.get("project_id") or "").strip()
+        if bound_pid != pid:
+            return {
+                "ok": False,
+                "code": "LEASE_SCOPE_MISMATCH",
+                "error": f"Lease already mounted to project={bound_pid!r}; cannot hop across projects.",
+            }
+        if not is_standing and sid not in _extract_session_ids(rec):
+            bound_sid = str(rec.get("session_id") or "").strip()
+            return {
+                "ok": False,
+                "code": "LEASE_SCOPE_MISMATCH",
+                "error": f"Lease already mounted to project={bound_pid!r} session={bound_sid[:8]!r}; cannot switch sessions.",
+            }
+    else:
+        rec["project_id"] = pid
+        rec["project_name"] = str(project_name or pid).strip()
+        rec["session_id"] = sid
+        rec["short_session_id"] = sid[:8]
+        rec["session_ids"] = [sid]
+        rec["scope"] = "read_only"
+        rec["mounted"] = True
+        rec["mounted_at"] = now_ts
+    rec["last_seen_at"] = now_ts
+    if not is_standing:
+        revisit_w = int(rec.get("revisit_window_s") or default_revisit_s)
+        rec["revisit_expires_at"] = min(float(rec.get("expires_at") or 0.0), now_ts + revisit_w)
     return None
 
 
@@ -190,12 +260,22 @@ def build_lease_record(
     revisit_w: int,
     now_ts: float,
     match_code: str = "",
+    discovery: bool = False,
+    mounted: bool | None = None,
 ) -> tuple[str, dict[str, Any]]:
-    """Construct `(raw_token, record_dict)` for a standing or timed session lease."""
+    """Construct `(raw_token, record_dict)` for a standing, timed, or discovery session lease."""
     raw_token, lease_id = f"nxl_{secrets.token_urlsafe(24)}", f"lease-{secrets.token_hex(6)}"
     clean_label = re.sub(r"[\r\n\t]+", " ", str(chat_label or "")).strip()[:80].strip() or f"Chat {lease_id[-6:]}"
     clean_code = re.sub(r"[\r\n\t]+", " ", str(match_code or "")).strip()[:8].strip()
+    is_disc = bool(discovery)
+    eff_pid, eff_pname, eff_sid = str(project_id or "").strip(), str(project_name or "").strip(), str(session_id or "").strip()
+    eff_mounted = bool(eff_pid and eff_sid) if (is_disc and mounted is None) else (True if mounted is None else bool(mounted))
     eff_scope = "read_only" if standing else normalize_lease_scope(scope)
+    if is_disc and not eff_mounted:
+        eff_pid, eff_pname, eff_sid, short_sid, sids, eff_scope = "", "", "", "", [], "read_only"
+    else:
+        short_sid = eff_sid[:8] if eff_sid else ""
+        sids = [eff_sid] if eff_sid else []
     max_duration_s = 0 if standing else dur_h * 3600
     eff_revisit_w = 0 if standing else max(60, min(max_duration_s, revisit_w))
     expires_at = None if standing else (now_ts + max_duration_s)
@@ -204,13 +284,15 @@ def build_lease_record(
         "lease_id": lease_id,
         "token_digest": hashlib.sha256(raw_token.encode("utf-8")).hexdigest(),
         "token_prefix": f"{raw_token[:10]}...",
-        "project_id": project_id,
-        "project_name": str(project_name or "").strip(),
-        "session_id": session_id,
-        "short_session_id": session_id[:8] if session_id else "",
-        "session_ids": [session_id] if session_id else [],
+        "project_id": eff_pid,
+        "project_name": eff_pname,
+        "session_id": eff_sid,
+        "short_session_id": short_sid,
+        "session_ids": sids,
         "scope": eff_scope,
         "standing": standing,
+        "discovery": is_disc,
+        "mounted": bool(eff_mounted),
         "chat_label": clean_label,
         "duration_hours": 0 if standing else dur_h,
         "max_duration_s": max_duration_s,
@@ -264,6 +346,8 @@ def mutate_lease_record(
     target_scope = normalize_lease_scope(rec.get("scope")) if scope is None else normalize_lease_scope(scope)
     if target_standing and target_scope != "read_only":
         raise ValueError("Standing leases only allow scope='read_only'.")
+    if is_discovery_lease(rec) and target_scope != "read_only":
+        raise ValueError("Unpinned discovery leases only allow scope='read_only' until mounted.")
     if target_standing:
         rec.update({
             "standing": True, "scope": "read_only", "duration_hours": 0, "max_duration_s": 0,

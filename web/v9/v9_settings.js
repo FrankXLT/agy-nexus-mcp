@@ -140,6 +140,8 @@
   }
 
   const hideStaleDigestMount = () => { const m = getEl("v9SettingsDigestMount"); if (m) { m.hidden = true; m.textContent = ""; } };
+  const PULSE_MODEL_TITLES = { carbon: "Gemini 4 Carbon", neon: "Gemini 4 Neon", argon: "Gemini 4 Argon", hydrogen: "Gemini 4 Hydrogen", flash_3_8: "Gemini 3.8 Flash", claude_opus_5_5: "Claude Opus 5.5", claude_sonnet_5_5: "Claude Sonnet 5.5", gpt_oss_120b: "GPT-OSS 120B" };
+  const fmtPulseModel = (dm) => { const raw = String(dm?.label || dm?.display_name || dm?.model || dm?.model_key || dm?.id || "").trim(); if (!raw) return "unknown"; const norm = V9.UiShared?.normalizeModelLabel?.(raw); return (norm && norm !== raw ? norm : "") || PULSE_MODEL_TITLES[raw.toLowerCase().replace(/-/g, "_")] || norm || raw; };
   const fmtPulseRate = (v) => {
     const n = v === null || v === undefined || v === "" ? NaN : Number(v);
     if (!Number.isFinite(n)) return "--";
@@ -172,7 +174,7 @@
         const pIn = dm.pulse_input ?? dm.pulse?.input_per_1m_usd, pOut = dm.pulse_output ?? dm.pulse?.output_per_1m_usd, pCa = dm.pulse_cache_read ?? dm.pulse?.cached_input_per_1m_usd;
         const cache = (lCa != null || pCa != null) ? ` | cache ${fmtPulseRate(lCa)} -> ${fmtPulseRate(pCa)}` : "";
         const row = makeEl("li", { class: "v9-diff-row" });
-        row.append(makeEl("span", { class: "v9-diff-model" }, dm.label || dm.model || dm.model_key || dm.id || "unknown"), makeEl("span", { class: "v9-diff-delta v9-mono-num" }, `local ${fmtPulseRate(lIn)}/${fmtPulseRate(lOut)} vs Pulse ${fmtPulseRate(pIn)}/${fmtPulseRate(pOut)}${cache} / 1M`));
+        row.append(makeEl("span", { class: "v9-diff-model" }, fmtPulseModel(dm)), makeEl("span", { class: "v9-diff-delta v9-mono-num" }, `local ${fmtPulseRate(lIn)}/${fmtPulseRate(lOut)} vs Pulse ${fmtPulseRate(pIn)}/${fmtPulseRate(pOut)}${cache} / 1M`));
         list.appendChild(row);
       });
       card.appendChild(list);

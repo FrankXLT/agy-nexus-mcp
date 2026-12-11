@@ -181,12 +181,13 @@ def evaluate_local_pricing_drift(
         catalog = load_model_catalog(Path(data_dir).expanduser() if data_dir is not None else None)
     except Exception:
         catalog = {}
-    lookup: dict[str, tuple[str, tuple[float, float, float]]] = {}
+    lookup: dict[str, tuple[str, str, tuple[float, float, float]]] = {}
     for m in catalog.get("models") or ():
         if isinstance(m, dict) and (mk := str(m.get("key") or "").strip()) and (rates := _select_local_rate(m, eff_date)) is not None:
+            label = str(m.get("label") or mk).strip() or mk
             for alias in (mk, str(m.get("label") or ""), *(m.get("model_ids") or ()), *(m.get("aliases") or ())):
                 if (norm := str(alias or "").strip().lower()) and norm not in lookup:
-                    lookup[norm] = (mk, rates)
+                    lookup[norm] = (mk, label, rates)
     drifted: list[dict[str, Any]] = []
     seen_models: set[str] = set()
     for pm in pulse_models:
@@ -198,13 +199,13 @@ def evaluate_local_pricing_drift(
         matched = next((lookup[c] for c in (pm_id.lower(), pm_id.lower().replace("-", " ").replace("_", " "), pm_id.lower().replace("-", "_").replace(".", "_"), pm_name.lower()) if c and c in lookup), None)
         if matched is None:
             continue
-        mk, (l_in, l_out, l_ca) = matched
+        mk, label, (l_in, l_out, l_ca) = matched
         if mk in seen_models:
             continue
         p_in, p_out, p_ca = p_rates
         if abs(l_in - p_in) > 1e-6 or abs(l_out - p_out) > 1e-6 or (p_ca is not None and abs(l_ca - p_ca) > 1e-6):
             seen_models.add(mk)
-            drifted.append({"model": mk, "pulse_model_id": pm_id, "local": {"input_per_1m_usd": l_in, "output_per_1m_usd": l_out, "cached_input_per_1m_usd": l_ca}, "pulse": {"input_per_1m_usd": p_in, "output_per_1m_usd": p_out, "cached_input_per_1m_usd": p_ca}})
+            drifted.append({"model": mk, "label": label, "pulse_model_id": pm_id, "local": {"input_per_1m_usd": l_in, "output_per_1m_usd": l_out, "cached_input_per_1m_usd": l_ca}, "pulse": {"input_per_1m_usd": p_in, "output_per_1m_usd": p_out, "cached_input_per_1m_usd": p_ca}})
     return {"checked": True, "gemini_key_configured": True, "pricing_drift_detected": bool(drifted), "drifted_models": drifted, "summary": f"{len(drifted)} model pricing drift(s) detected vs Pulse catalog" if drifted else "Local pricing matches Pulse catalog"}
 
 
