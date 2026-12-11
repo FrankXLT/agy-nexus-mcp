@@ -461,6 +461,17 @@
         </div>
       </section>
     </div>
+
+    <div class="site-container site-container--pulse">
+      <section id="community-pulse" class="site-pulse-section" aria-label="Community Pulse">
+        <div class="section-header">
+          <span class="section-kicker">Project Updates</span>
+          <h2 id="pulseTitle" class="section-title">Community Pulse</h2>
+          <p class="section-lead">Releases, roadmap milestones, and engineering notes from Open Agentic Workbench.</p>
+        </div>
+        <oaw-pulse-feed id="siteOawPulse" project="agy-nexus-mcp" variant="grid" theme="auto" show-filters></oaw-pulse-feed>
+      </section>
+    </div>
   </main>
 
   <footer class="site-footer">
@@ -479,5 +490,6 @@
 
   <script src="./assets/oaw_search.js?v=5.3.0" defer></script>
   <script src="./assets/site_shell.js?v=5.3.0" defer></script>
+  <script type="module" src="https://pulse.oaworkbench.org/v1/pulse-feed.js"></script>
 </body>
 </html>

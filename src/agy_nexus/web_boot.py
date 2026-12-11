@@ -14,6 +14,7 @@ from agy_nexus.error_telemetry import CACHE_VERSION as ERROR_CACHE_VERSION, CANC
 from agy_nexus.hygiene import resolve_source_repo_root
 from agy_nexus.ls_quota_probe import probe_or_read_quota_snapshot, read_quota_snapshot
 from agy_nexus.model_pricing import get_model_specs_map
+from .pulse_sync import read_pulse_web_summary
 from agy_nexus.quota_history import build_pacer_response, build_quota_bins_response
 from agy_nexus.stats_aggregator import load_db_conversations
 from agy_nexus.stream_drops import empty_stream_drops_summary
@@ -385,11 +386,12 @@ def build_boot_summary_payload(data_dir: Path | None = None, bg_dir: Path | None
         {"id": "quota", "label": "Quota Health", "value": q_val, "sublabel": q_sub, "status": "offline" if not rems else ("warn" if min(rems) <= 25.0 else "ok")},
         {"id": "errors", "label": "Stream & Errors", "value": f"{err_summary['total_errors']} err", "sublabel": f"{err_summary['timeout_stream_drop']} drops · {err_summary['canceled_interrupted_total']} canceled", "status": "warn" if (err_summary["timeout_stream_drop"] > 0 or err_summary["total_errors"] > 5) else "ok"},
     ]
-    payload: dict[str, Any] = {"ok": True, "payload_version": 1, "generated_at": datetime.now(DISPLAY_TZ).isoformat(), "top_tiles": top_tiles, "kpis_summary": kpis_summary, "active_model": active_model, "update_available": bool(version_info["update_available"]), "version_info": version_info, "quota_summary": quota_summary, "error_summary": err_summary}
+    payload: dict[str, Any] = {"ok": True, "payload_version": 1, "generated_at": datetime.now(DISPLAY_TZ).isoformat(), "top_tiles": top_tiles, "kpis_summary": kpis_summary, "active_model": active_model, "update_available": bool(version_info["update_available"]), "version_info": version_info, "quota_summary": quota_summary, "error_summary": err_summary, "pulse_pricing": read_pulse_web_summary(eff_bg)}
     if len(json.dumps(payload, separators=(",", ":")).encode("utf-8")) >= _MAX_BOOT_JSON_BYTES:
         version_info["release_notes"], version_info["notes_truncated"] = _trim_markdown_lines(str(version_info.get("release_notes") or ""), 480); version_info["contributors"] = (version_info.get("contributors") or [])[:1]
     if len(json.dumps(payload, separators=(",", ":")).encode("utf-8")) >= _MAX_BOOT_JSON_BYTES:
         version_info["notes_truncated"] = bool(version_info.get("release_notes")) or bool(version_info.get("notes_truncated")); version_info["release_notes"], version_info["contributors"] = "", []
+    if isinstance(payload.get("pulse_pricing"), dict) and len(json.dumps(payload, separators=(",", ":")).encode("utf-8")) >= _MAX_BOOT_JSON_BYTES: payload["pulse_pricing"]["drifted_models"] = []
     return payload
 
 

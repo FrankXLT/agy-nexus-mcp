@@ -273,7 +273,7 @@
           }
         }
         syncCockpitChrome();
-        const dotRes = V9.AboutModal?.syncUpdateDot?.(bootDoc);
+        V9.CatalogBanner?.syncPulsePricing?.(bootDoc.pulse_pricing); const dotRes = V9.AboutModal?.syncUpdateDot?.(bootDoc);
         const markBoot = () => { if (fromBoot && !st.bundle && seq === statsSeq && (st.releaseInfo || bootDoc.version_info || V9.Analytics?.renderBootSummary)) st.releaseInfo = { ...(st.releaseInfo || bootDoc.version_info || {}), _fromBootSummary: true }; };
         markBoot();
         if (dotRes && typeof dotRes.then === "function") dotRes.then(markBoot).catch(() => {});
@@ -390,7 +390,7 @@
     document.getElementById("v9PreviewDemoBtn")?.addEventListener("click", () => {
       clearLegacyPassphrase();
       if (typeof window !== "undefined") window.__V9_EARLY_AUTH = null;
-      setUpdatingHint(false); st.passphrase = ""; st.sessionUnlocked = false; st.authMethod = ""; st.demoMode = true; st.offset = 0; st.pacerData = null; lastPacerPeriodSig = "";
+      setUpdatingHint(false); st.passphrase = ""; st.sessionUnlocked = false; st.authMethod = ""; st.bootDoc = null; V9.CatalogBanner?.reset?.(); st.demoMode = true; st.offset = 0; st.pacerData = null; lastPacerPeriodSig = "";
       if (!isDemoPresetAvailable(st.timeframe, st.mode)) { st.timeframe = "month"; st.mode = "to_date"; }
       try { localStorage.setItem("nexus_demo_mode", "1"); } catch (_e) {}
       if (st.cockpitView === "docs") V9.Workspace?.initWorkspace?.();

@@ -1,5 +1,5 @@
 /* SPDX-License-Identifier: Apache-2.0 */
-/* AGY-Nexus /web/v9 — Topbar Notice Popover, Per-Warning Dismissal, Diff <dialog> & Unmapped M* Alert */
+/* AGY-Nexus /web/v9 -- Topbar Notice Popover, Per-Warning Dismissal, Diff <dialog> & Unmapped M* Alert */
 (() => {
   "use strict";
   const V9 = (window.AgyV9 = window.AgyV9 || {});
@@ -8,7 +8,7 @@
   const esc = (s) => (V9.escHtml ? V9.escHtml(s) : rawEsc(s));
   const DISMISS_KEY = "nexus_dismissed_notices_v1";
   const DISMISS_SVG = '<svg width="11" height="11" viewBox="0 0 12 12" fill="none" aria-hidden="true"><path d="M2.5 2.5L9.5 9.5M9.5 2.5L2.5 9.5" stroke="currentColor" stroke-width="1.6" stroke-linecap="round"/></svg>';
-  let activeBundle = null, activeSync = null, activeNoticeKeys = [], lastCheckedKey = "", reloadBundleCb = null, eventsBound = false;
+  let activeBundle = null, activeSync = null, activePulsePricing = null, activeNoticeKeys = [], lastCheckedKey = "", reloadBundleCb = null, eventsBound = false;
   let memDismissed = new Set(), catalogCount = 0, liveCount = 0;
 
   const getEl = (id) => (typeof document !== "undefined" && typeof document.getElementById === "function" ? document.getElementById(id) : null);
@@ -16,58 +16,36 @@
   function loadDismissedSet() {
     try {
       if (typeof localStorage === "undefined" || !localStorage) return new Set(memDismissed);
-      const raw = localStorage.getItem(DISMISS_KEY);
-      if (!raw) return new Set();
-      const p = JSON.parse(raw);
+      const raw = localStorage.getItem(DISMISS_KEY), p = raw ? JSON.parse(raw) : null;
       if (Array.isArray(p)) return new Set(p.map((x) => String(x || "")).filter(Boolean));
       if (p && typeof p === "object") return new Set(Object.keys(p).filter((k) => p[k]));
     } catch (_e) { return new Set(memDismissed); }
     return new Set();
   }
-
   function saveDismissedSet(set) {
-    const arr = Array.from(set).filter(Boolean);
-    memDismissed = new Set(arr);
+    const arr = Array.from(set).filter(Boolean); memDismissed = new Set(arr);
     try { if (typeof localStorage !== "undefined" && localStorage) localStorage.setItem(DISMISS_KEY, JSON.stringify(arr)); } catch (_e) {}
   }
-
   function catalogNoticeKey(sync) {
-    const status = String(sync?.status || (sync?.update_available ? "update" : (sync?.override_active ? "override" : (sync?.local_repo_dirty ? "dirty" : "")))).trim();
-    return `CATALOG_${status}:${sync?.remote_version || sync?.upstream_revision || sync?.local_version || sync?.effective_revision || status}`;
+    const st = String(sync?.status || (sync?.update_available ? "update" : (sync?.override_active ? "override" : (sync?.local_repo_dirty ? "dirty" : "")))).trim();
+    return `CATALOG_${st}:${sync?.remote_version || sync?.upstream_revision || sync?.local_version || sync?.effective_revision || st}`;
   }
-
-  function unmappedNoticeKey(list) {
-    const ids = list.map((m) => (typeof m === "string" ? m : String((m && (m.id || m.model_id || m.code || m.name)) || ""))).filter(Boolean).sort();
-    return `UNMAPPED_MODELS:${ids.join(",")}`;
-  }
-
+  const unmappedNoticeKey = (list) => `UNMAPPED_MODELS:${list.map((m) => (typeof m === "string" ? m : String((m && (m.id || m.model_id || m.code || m.name)) || ""))).filter(Boolean).sort().join(",")}`;
   const calibratorNoticeKey = (al) => `${String(al?.code || "NOTICE").trim()}:${al?.cycle_key || al?.reset_time || al?.sunset_date || al?.key || "active"}`;
   const dismissBtnHtml = (key) => `<button type="button" class="v9-notice-dismiss" data-v9-dismiss-key="${esc(key)}" aria-label="Dismiss notice" title="Dismiss notice">${DISMISS_SVG}</button>`;
   const safeGithubIssueUrl = (url) => { const u = String(url || "").trim(); return /^https:\/\/github\.com\/[A-Za-z0-9._-]+\/[A-Za-z0-9._-]+\/issues\/new\b/i.test(u) && !/[\s<>"'`]/.test(u) ? u : ""; };
   const formatRatesPair = (inM, outM) => `$${(Number(inM || 0) / 1e6).toFixed(2)}/$${(Number(outM || 0) / 1e6).toFixed(2)}`;
-
-  function hashKey(str) {
-    let h = 2166136261;
-    for (let i = 0; i < str.length; i += 1) { h ^= str.charCodeAt(i); h = Math.imul(h, 16777619); }
-    return `${str.length}:${(h >>> 0).toString(16)}`;
-  }
-
-  function isPreviewForced() {
-    try { const sp = new URLSearchParams(window.location.search || ""); return sp.get("preview_catalog") === "1" || sp.get("preview_catalog_banner") === "1"; }
-    catch (_e) { return false; }
-  }
+  const hashKey = (str) => { let h = 2166136261; for (let i = 0; i < str.length; i += 1) { h ^= str.charCodeAt(i); h = Math.imul(h, 16777619); } return `${str.length}:${(h >>> 0).toString(16)}`; };
+  const isPreviewForced = () => { try { const sp = new URLSearchParams(window.location.search || ""); return sp.get("preview_catalog") === "1" || sp.get("preview_catalog_banner") === "1"; } catch (_e) { return false; } };
 
   function renderDiffHtml(sync) {
-    const d = (sync && sync.diff) || {};
-    const ideLock = Array.isArray(d.ide_lock_violations) ? d.ide_lock_violations : [];
+    const d = (sync && sync.diff) || {}, ideLock = Array.isArray(d.ide_lock_violations) ? d.ide_lock_violations : [], rows = [];
     const metaHtml = `<div class="v9-diff-meta"><span><strong>Revision</strong> rev ${esc(d.revision_from || sync.effective_revision || "?")} to rev ${esc(d.revision_to || sync.upstream_revision || "?")}</span><span><strong>Updated</strong> ${esc(d.updated_at || "latest")}</span><span><strong>IDE Locks</strong> ${ideLock.length ? `WARN: ${esc(ideLock.join(", "))}` : "antigravity_ide preserved"}</span></div>`;
-    const rows = [];
     (Array.isArray(d.rate_changes) ? d.rate_changes : []).forEach((rc) => rows.push(`<li class="v9-diff-row"><span class="v9-diff-model">${esc(rc.label || rc.model_key)} rates (${esc(rc.effective_from || "current")})</span><span class="v9-diff-delta">${esc(formatRatesPair(rc.old_in, rc.old_out))} to ${esc(formatRatesPair(rc.new_in, rc.new_out))} / 1M</span></li>`));
     (Array.isArray(d.api_changes) ? d.api_changes : []).forEach((ac) => rows.push(`<li class="v9-diff-row"><span class="v9-diff-model">${esc(ac.label || ac.model_key)} ${esc(ac.field)}</span><span class="v9-diff-delta">${esc(ac.old)} to ${esc(ac.new)}</span></li>`));
     (Array.isArray(d.new_models) ? d.new_models : []).forEach((mk) => rows.push(`<li class="v9-diff-row"><span class="v9-diff-model">New Model: ${esc(mk)}</span><span class="v9-diff-delta">Added to catalog</span></li>`));
     if (!rows.length && Array.isArray(d.summary_lines)) d.summary_lines.forEach((ln) => rows.push(`<li class="v9-diff-row"><span class="v9-diff-model">${esc(ln)}</span></li>`));
-    const listHtml = rows.length ? `<ul class="v9-diff-list">${rows.join("")}</ul>` : `<p class="v9-cat-detail">Metadata revision increment only; no pricing delta detected.</p>`;
-    return `${metaHtml}${listHtml}`;
+    return `${metaHtml}${rows.length ? `<ul class="v9-diff-list">${rows.join("")}</ul>` : `<p class="v9-cat-detail">Metadata revision increment only; no pricing delta detected.</p>`}`;
   }
 
   function openDiffModal(sync) {
@@ -85,13 +63,11 @@
     try {
       const res = await V9.apiFetch(endpoint, { method: "POST", body: JSON.stringify({}) });
       activeSync = res.catalog_sync || activeSync;
-      if (V9.showToast) V9.showToast(endpoint.endsWith("/accept") ? `Accepted Price Book rev ${res.catalog_revision || activeSync?.effective_revision || ""}` : "Reset to repo-bundled Price Book");
-      const dlg = getEl("v9CatalogDiffDialog");
-      if (dlg && dlg.open) dlg.close();
+      V9.showToast?.(endpoint.endsWith("/accept") ? `Accepted Price Book rev ${res.catalog_revision || activeSync?.effective_revision || ""}` : "Reset to repo-bundled Price Book");
+      const dlg = getEl("v9CatalogDiffDialog"); if (dlg && dlg.open) dlg.close();
       if (typeof reloadBundleCb === "function") await reloadBundleCb();
-    } catch (err) {
-      if (V9.showToast) V9.showToast(`Catalog sync error: ${err.message || "failed"}`);
-    } finally { if (busyBtn) busyBtn.disabled = false; }
+    } catch (err) { V9.showToast?.(`Catalog sync error: ${err.message || "failed"}`); }
+    finally { if (busyBtn) busyBtn.disabled = false; }
   }
 
   function bindDialogControls() {
@@ -159,7 +135,7 @@
 
   function formatCalibratorAlertTag(al) {
     const code = String(al?.code || "").trim().toUpperCase();
-    const prefix = String(al?.severity || "").trim().toUpperCase() === "HIGH" ? "HIGH · " : "";
+    const prefix = String(al?.severity || "").trim().toUpperCase() === "HIGH" ? "HIGH \u00b7 " : "";
     if (code === "SHIFT_PARTNER") return `${prefix}CONSERVE`;
     if (code === "MODEL_SUNSET") return `${prefix}MODEL SUNSET`;
     return `${prefix}${code ? code.replace(/_/g, " ") : "NOTICE"}`;
@@ -184,17 +160,29 @@
     }).filter(Boolean).join("");
   }
 
+  const pulseDriftNoticeKey = (pp) => `PULSE_PRICING_DRIFT:${String(pp?.catalog_sha256 || pp?.latest_version || pp?.current_version || "drift").trim()}:${(Array.isArray(pp?.drifted_models) ? pp.drifted_models : []).map((m) => String((m && (m.model || m.model_key || m.id || m.label)) || "").trim()).filter(Boolean).sort().join(",")}`;
+  function renderPulseDriftBannerHtml(pp, dismissed, activeKeys) {
+    if (!pp || !pp.pricing_drift_detected) return "";
+    const noticeKey = pulseDriftNoticeKey(pp);
+    if (dismissed?.has(noticeKey)) return "";
+    if (activeKeys) activeKeys.push(noticeKey);
+    const drifted = Array.isArray(pp.drifted_models) ? pp.drifted_models : [], n = drifted.length;
+    const title = n ? `Pricing drift detected on ${n} model${n === 1 ? "" : "s"}` : "OAW Pulse pricing drift detected";
+    const names = drifted.slice(0, 2).map((m) => String(m?.label || m?.model || m?.model_key || m?.id || "").trim()).filter(Boolean);
+    const detail = `${names.length ? `${names.join(", ")}${n > 2 ? ` +${n - 2} more` : ""} -- ` : ""}${pp.gemini_key_configured ? "Check Gemini API key & Price Book" : "Local rates diverge from OAW Pulse"}`;
+    const openBtn = `<button type="button" class="v9-nav-btn v9-btn-warn" id="v9PulseDriftOpenBtn">Review Pricing</button>`;
+    return `<div class="v9-cat-banner" data-tone="warn" data-pulse-drift="1" data-notice-key="${esc(noticeKey)}" role="status" aria-live="polite"><div class="v9-cat-banner-msg"><span class="v9-cat-tag">Pricing Drift</span><span class="v9-cat-title">${esc(title)}</span><span class="v9-cat-detail">${esc(detail)}</span></div><div class="v9-cat-actions">${openBtn}${dismissBtnHtml(noticeKey)}</div></div>`;
+  }
+
   function positionPopover() {
-    const pop = getEl("v9NoticePopover");
-    if (!pop || pop.classList?.contains?.("hidden")) return;
+    const pop = getEl("v9NoticePopover"); if (!pop || pop.classList?.contains?.("hidden")) return;
     const vw = typeof window !== "undefined" && Number(window.innerWidth) > 0 ? Number(window.innerWidth) : 1024;
     const vh = typeof window !== "undefined" && Number(window.innerHeight) > 0 ? Number(window.innerHeight) : 768;
     const pad = 8, isFixed = typeof getComputedStyle === "function" && getComputedStyle(pop).position === "fixed";
     if (pop.style) {
       pop.style.removeProperty?.("inset-inline-start"); pop.style.removeProperty?.("inset-inline-end");
       if (isFixed) pop.style.transform = "none"; else pop.style.removeProperty?.("transform");
-      pop.style.maxInlineSize = `${Math.max(220, Math.min(390, vw - pad * 2))}px`;
-      pop.style.maxBlockSize = `${Math.max(160, vh - 76)}px`;
+      pop.style.maxInlineSize = `${Math.max(220, Math.min(390, vw - pad * 2))}px`; pop.style.maxBlockSize = `${Math.max(160, vh - 76)}px`;
     }
     if (typeof pop.getBoundingClientRect !== "function" || !pop.style) return;
     const r = pop.getBoundingClientRect();
@@ -215,39 +203,29 @@
   }
 
   const isAppUnlocked = () => Boolean(V9.state && (V9.state.passphrase || V9.state.sessionUnlocked || V9.state.demoMode));
-
   function openPopover() {
-    const pop = getEl("v9NoticePopover");
-    if (!pop) return;
-    V9._periodPopover?.closePeriodPopover?.(false);
-    updateNoticeChrome(); pop.classList?.remove?.("hidden"); getEl("v9NoticeBtn")?.setAttribute?.("aria-expanded", "true");
-    getEl("v9Topbar")?.classList?.add?.("is-popover-open"); positionPopover();
+    const pop = getEl("v9NoticePopover"); if (!pop) return;
+    V9._periodPopover?.closePeriodPopover?.(false); updateNoticeChrome(); pop.classList?.remove?.("hidden");
+    getEl("v9NoticeBtn")?.setAttribute?.("aria-expanded", "true"); getEl("v9Topbar")?.classList?.add?.("is-popover-open"); positionPopover();
   }
-
   function closePopover(restoreFocus) {
-    const pop = getEl("v9NoticePopover"), btn = getEl("v9NoticeBtn");
-    const wasOpen = Boolean(pop && !pop.classList?.contains?.("hidden"));
-    if (wasOpen) {
-      pop.classList?.add?.("hidden");
-      pop.style?.removeProperty?.("inset-inline-start"); pop.style?.removeProperty?.("inset-inline-end"); pop.style?.removeProperty?.("transform");
-    }
-    getEl("v9Topbar")?.classList?.remove?.("is-popover-open");
-    btn?.setAttribute?.("aria-expanded", "false");
+    const pop = getEl("v9NoticePopover"), btn = getEl("v9NoticeBtn"), wasOpen = Boolean(pop && !pop.classList?.contains?.("hidden"));
+    if (wasOpen) { pop.classList?.add?.("hidden"); pop.style?.removeProperty?.("inset-inline-start"); pop.style?.removeProperty?.("inset-inline-end"); pop.style?.removeProperty?.("transform"); }
+    getEl("v9Topbar")?.classList?.remove?.("is-popover-open"); btn?.setAttribute?.("aria-expanded", "false");
     if (wasOpen && restoreFocus && typeof btn?.focus === "function") btn.focus();
   }
-
-  function togglePopover() { const pop = getEl("v9NoticePopover"); if (pop) { if (pop.classList?.contains?.("hidden")) openPopover(); else closePopover(false); } }
-
-  function openNotificationSettings() {
+  const togglePopover = () => { const pop = getEl("v9NoticePopover"); if (pop) { if (pop.classList?.contains?.("hidden")) openPopover(); else closePopover(false); } };
+  function openSettingsTab(tab) {
     closePopover(false);
     const trigger = getEl("v9NoticeBtn") || null, fn = V9.Settings?.activateSettingsTab || V9.activateSettingsTab;
-    if (typeof fn === "function") fn("notifications", trigger); else V9.Settings?.openDialog?.("notifications", trigger);
+    if (typeof fn === "function") fn(tab, trigger); else V9.Settings?.openDialog?.(tab, trigger);
+    if (tab === "budget") getEl("v9SettingsPulseDriftMount")?.scrollIntoView?.({ block: "nearest" });
   }
+  const openNotificationSettings = () => openSettingsTab("notifications"), openBudgetSettings = () => openSettingsTab("budget");
 
   function updateNoticeChrome(count) {
     if (count !== undefined) catalogCount = Math.max(0, Number(count) || 0);
-    const wrap = getEl("v9NoticeWrap"), btn = getEl("v9NoticeBtn"), badge = getEl("v9NoticeBadge"), pop = getEl("v9NoticePopover");
-    const n = catalogCount + liveCount;
+    const wrap = getEl("v9NoticeWrap"), btn = getEl("v9NoticeBtn"), badge = getEl("v9NoticeBadge"), pop = getEl("v9NoticePopover"), n = catalogCount + liveCount;
     if (badge) { badge.textContent = n > 99 ? "99+" : String(n); badge.classList?.toggle?.("hidden", n === 0); }
     if (wrap) wrap.classList?.toggle?.("hidden", !isAppUnlocked());
     getEl("v9NoticeDismissAllBtn")?.classList?.toggle?.("hidden", n === 0);
@@ -257,9 +235,8 @@
     if (btn && pop) btn.setAttribute?.("aria-expanded", pop.classList?.contains?.("hidden") ? "false" : "true");
   }
 
-  function setLiveCount(n) { liveCount = Math.max(0, Number(n) || 0); updateNoticeChrome(); }
-  function dismissNotice(key) { if (!key) return; const set = loadDismissedSet(); set.add(String(key)); saveDismissedSet(set); refreshUi(); }
-
+  const setLiveCount = (n) => { liveCount = Math.max(0, Number(n) || 0); updateNoticeChrome(); };
+  const dismissNotice = (key) => { if (!key) return; const set = loadDismissedSet(); set.add(String(key)); saveDismissedSet(set); refreshUi(); };
   function dismissAllNotices() {
     if (activeNoticeKeys.length) { const set = loadDismissedSet(); activeNoticeKeys.forEach((k) => set.add(k)); saveDismissedSet(set); }
     liveCount = 0; const liveP = V9.Notifications?.dismissAllLive?.();
@@ -269,14 +246,10 @@
 
   function bindEvents() {
     [["v9NoticeBtn", togglePopover], ["v9NoticeDismissAllBtn", dismissAllNotices], ["v9NoticeSettingsBtn", openNotificationSettings]].forEach(([id, fn]) => {
-      const el = getEl(id);
-      if (el && el.dataset?.v9Bound !== "1") { if (el.dataset) el.dataset.v9Bound = "1"; el.addEventListener?.("click", (e) => { e?.stopPropagation?.(); fn(); }); }
+      const el = getEl(id); if (el && el.dataset?.v9Bound !== "1") { if (el.dataset) el.dataset.v9Bound = "1"; el.addEventListener?.("click", (e) => { e?.stopPropagation?.(); fn(); }); }
     });
-    const pop = getEl("v9NoticePopover");
-    if (pop && pop.dataset?.v9PopBound !== "1") { if (pop.dataset) pop.dataset.v9PopBound = "1"; pop.addEventListener?.("click", (e) => e?.stopPropagation?.()); }
-    updateNoticeChrome();
-    if (eventsBound) return;
-    eventsBound = true;
+    const pop = getEl("v9NoticePopover"); if (pop && pop.dataset?.v9PopBound !== "1") { if (pop.dataset) pop.dataset.v9PopBound = "1"; pop.addEventListener?.("click", (e) => e?.stopPropagation?.()); }
+    updateNoticeChrome(); if (eventsBound) return; eventsBound = true;
     if (typeof document !== "undefined" && typeof document.addEventListener === "function") {
       document.addEventListener("click", (e) => { const w = getEl("v9NoticeWrap"); if (w && typeof w.contains === "function" && !w.contains(e.target)) closePopover(false); });
       document.addEventListener("keydown", (e) => { if (!document.querySelector?.("dialog[open]") && e.key === "Escape") closePopover(true); });
@@ -285,8 +258,10 @@
   }
 
   function reset() {
-    activeBundle = null; activeSync = null; activeNoticeKeys = []; lastCheckedKey = ""; reloadBundleCb = null; memDismissed = new Set(); catalogCount = 0; liveCount = 0;
-    closePopover(false); updateNoticeChrome(0); const dlg = getEl("v9CatalogDiffDialog"); if (dlg && dlg.open) dlg.close();
+    activeBundle = null; activeSync = null; activePulsePricing = null; activeNoticeKeys = []; lastCheckedKey = ""; reloadBundleCb = null; memDismissed = new Set(); catalogCount = 0; liveCount = 0;
+    const host = getEl("v9CatalogAlertHost"); if (host) host.innerHTML = "";
+    V9.Settings?.renderPulsePricingDrift?.(null); closePopover(false); updateNoticeChrome(0);
+    const dlg = getEl("v9CatalogDiffDialog"); if (dlg && dlg.open) dlg.close();
   }
 
   function buildPreviewBundle(bundle) {
@@ -299,30 +274,52 @@
   function render(bundle, opts) {
     bindDialogControls(); bindEvents();
     if (opts && typeof opts.onReload === "function") reloadBundleCb = opts.onReload;
-    activeBundle = bundle || null;
-    const host = getEl("v9CatalogAlertHost");
-    if (!host) { updateNoticeChrome(0); return; }
-    const effBundle = (isPreviewForced() && (!bundle?.catalog_sync?.update_available || !(bundle?.unmapped_models || []).length)) ? buildPreviewBundle(bundle) : bundle;
+    const pulseOnly = Boolean(bundle && bundle._pulseOnly), demo = Boolean(V9.state?.demoMode);
+    if (!pulseOnly) activeBundle = bundle || null;
+    const effBundle = (!pulseOnly && isPreviewForced() && (!bundle?.catalog_sync?.update_available || !(bundle?.unmapped_models || []).length)) ? buildPreviewBundle(bundle) : bundle;
     const sync = (effBundle && effBundle.catalog_sync) || activeSync;
     if (effBundle && effBundle.catalog_sync) activeSync = effBundle.catalog_sync;
+    const hasExp = Boolean(effBundle && "pulse_pricing" in effBundle && effBundle.pulse_pricing);
+    const pp = demo ? ((!pulseOnly && hasExp) ? effBundle.pulse_pricing : null) : ((effBundle && "pulse_pricing" in effBundle) ? (effBundle.pulse_pricing || null) : (V9.state?.bootDoc?.pulse_pricing ?? activePulsePricing));
+    activePulsePricing = pp || null;
+    V9.Settings?.renderPulsePricingDrift?.(activePulsePricing);
+    const host = getEl("v9CatalogAlertHost");
+    if (!host) { updateNoticeChrome(0); return; }
     const dismissed = loadDismissedSet(), keys = [];
-    host.innerHTML = [renderPriceBookBannerHtml(sync, dismissed, keys), renderUnmappedBannerHtml(effBundle, dismissed, keys), renderCalibratorAlertsHtml(effBundle, dismissed, keys)].filter(Boolean).join("");
+    host.innerHTML = [renderPriceBookBannerHtml(sync, dismissed, keys), renderUnmappedBannerHtml(effBundle, dismissed, keys), renderCalibratorAlertsHtml(effBundle, dismissed, keys), renderPulseDriftBannerHtml(activePulsePricing, dismissed, keys)].filter(Boolean).join("");
     activeNoticeKeys = keys;
     if (host.dataset?.v9DismissBound !== "1" && typeof host.addEventListener === "function") {
       if (host.dataset) host.dataset.v9DismissBound = "1";
       host.addEventListener("click", (e) => {
         const btn = e?.target?.closest ? e.target.closest(".v9-notice-dismiss") : (e?.target?.dataset?.v9DismissKey ? e.target : null);
         const key = btn && (btn.dataset?.v9DismissKey || btn.getAttribute?.("data-v9-dismiss-key"));
-        if (key) { e?.stopPropagation?.(); dismissNotice(key); }
+        if (key) { e?.stopPropagation?.(); dismissNotice(key); return; }
+        if (e?.target?.closest?.('[data-pulse-drift="1"]') && !e?.target?.closest?.("#v9PulseDriftOpenBtn")) { e?.stopPropagation?.(); openBudgetSettings(); }
       });
     }
     getEl("v9CatPreviewBtn")?.addEventListener?.("click", () => openDiffModal(sync));
     getEl("v9CatAcceptBtn")?.addEventListener?.("click", (e) => postCatalogAction("/web/api/catalog/accept", e.currentTarget));
     getEl("v9CatResetBtn")?.addEventListener?.("click", (e) => postCatalogAction("/web/api/catalog/reset", e.currentTarget));
+    getEl("v9PulseDriftOpenBtn")?.addEventListener?.("click", (e) => { e?.stopPropagation?.(); openBudgetSettings(); });
     updateNoticeChrome(keys.length);
   }
 
-  const refreshUi = () => { if (activeBundle) render(activeBundle); else updateNoticeChrome(activeNoticeKeys.length); };
+  const refreshUi = () => {
+    if (V9.state?.demoMode) {
+      const hadPulse = Boolean(activePulsePricing); activePulsePricing = null;
+      if (activeBundle) { render(activeBundle); return; }
+      if (hadPulse) { render({ _pulseOnly: true, pulse_pricing: null }); return; }
+    }
+    if (activeBundle) render(activeBundle); else if (activePulsePricing) render({ _pulseOnly: true, pulse_pricing: activePulsePricing }); else updateNoticeChrome(activeNoticeKeys.length);
+  };
+  function syncPulsePricing(pp) {
+    if (V9.state?.demoMode) { if (activePulsePricing !== null) { activePulsePricing = null; render(activeBundle || { _pulseOnly: true, pulse_pricing: null }); } return; }
+    const next = pp || null;
+    if (next === activePulsePricing) return;
+    activePulsePricing = next;
+    if (activeBundle && "pulse_pricing" in activeBundle) activeBundle = Object.assign({}, activeBundle, { pulse_pricing: next });
+    refreshUi();
+  }
 
   async function refreshStatusOnce(bundle, rerenderCb) {
     if (V9.state?.demoMode || !isLiveAuth()) return;
@@ -339,5 +336,5 @@
     } catch (_err) { /* Fail-open when offline or unreachable */ }
   }
 
-  V9.CatalogBanner = { render, refreshStatusOnce, openDiffModal, renderDiffHtml, renderCalibratorAlertsHtml, openPopover, closePopover, togglePopover, setLiveCount, refreshUi, bindEvents, reset };
+  V9.CatalogBanner = { render, refreshStatusOnce, openDiffModal, renderDiffHtml, renderCalibratorAlertsHtml, renderPulseDriftBannerHtml, syncPulsePricing, openPopover, closePopover, togglePopover, setLiveCount, refreshUi, bindEvents, reset };
 })();

@@ -13,7 +13,7 @@
   const USD_STYLE_OPTS = [["auto", "Auto"], ["cents", "Exact Cents"], ["compact", "Compact"]];
   const PREF_KEYS = { clockFormat: "nexus_v9_clock_fmt", dateFormat: "nexus_v9_date_fmt", usdStyle: "nexus_v9_usd_style", creditsPurchasedUsd: "nexus_v9_credits_usd", effectivePlanCostUsd: "nexus_v9_plan_cost_usd" };
   const boundEvts = new WeakMap(), boundDlgs = new WeakSet();
-  let triggerRef = null, activeTab = "appearance", budgetSavedTimer = null, savingBudget = false, savingOptOut = false, openingDrawer = false;
+  let triggerRef = null, activeTab = "appearance", budgetSavedTimer = null, savingBudget = false, savingOptOut = false, openingDrawer = false, cachedPulsePricing = null;
 
   const getEl = (id) => (typeof document !== "undefined" && typeof document.getElementById === "function" ? document.getElementById(id) : null);
   const qsa = (node, sel) => (node && typeof node.querySelectorAll === "function" ? Array.from(node.querySelectorAll(sel)) : []);
@@ -120,13 +120,7 @@
     mount.textContent = "";
     const sel = makeEl("select", { id: "v9SettingsDateFmtSelect", class: "v9-select", name: "dateFormat" });
     DATE_OPTS.forEach(([val, lbl]) => { const o = makeEl("option", { value: val }, lbl); o.value = val; sel.appendChild(o); });
-    mount.append(
-      makeEl("h3", { class: "v9-settings-label" }, "Display & Locale"),
-      makeSettingRow("Clock Format", "Card & axis timestamps", buildSegGroup("v9SettingsClockSeg", "data-v9-clock-fmt", CLOCK_OPTS, "Clock format")),
-      makeSettingRow("Date Format", "Locale date order", sel, { forId: "v9SettingsDateFmtSelect" }),
-      makeSettingRow("USD Number Style", "Compact USD display", buildSegGroup("v9SettingsUsdFormatSeg", "data-v9-usd-style", USD_STYLE_OPTS, "USD number style")),
-      makeEl("p", { class: "v9-settings-hint" }, "Display-only formatting in USD ($); zero currency conversion.")
-    );
+    mount.append(makeEl("h3", { class: "v9-settings-label" }, "Display & Locale"), makeSettingRow("Clock Format", "Card & axis timestamps", buildSegGroup("v9SettingsClockSeg", "data-v9-clock-fmt", CLOCK_OPTS, "Clock format")), makeSettingRow("Date Format", "Locale date order", sel, { forId: "v9SettingsDateFmtSelect" }), makeSettingRow("USD Number Style", "Compact USD display", buildSegGroup("v9SettingsUsdFormatSeg", "data-v9-usd-style", USD_STYLE_OPTS, "USD number style")), makeEl("p", { class: "v9-settings-hint" }, "Display-only formatting in USD ($); zero currency conversion."));
     return mount;
   }
 
@@ -141,17 +135,50 @@
       wrap.append(makeEl("span", { class: "v9-usd-prefix", "aria-hidden": "true" }, "$"), makeEl("input", attrs));
       field.append(wrap); return field;
     };
-    mount.append(
-      makeEl("h3", { class: "v9-settings-label" }, "Monthly Plan & Credits Override (USD)"),
-      makeSettingRow("Credits Purchased (USD)", "Top-up credits added this month", mkUsdCtrl("v9SettingsCreditsUsdInput", "creditsPurchasedUsd", "0"), { forId: "v9SettingsCreditsUsdInput" }),
-      makeSettingRow("Monthly Plan Cost (USD)", "Optional override for monthly tier fee", mkUsdCtrl("v9SettingsPlanCostUsdInput", "effectivePlanCostUsd", "Auto (tier fee)"), { forId: "v9SettingsPlanCostUsdInput" }),
-      makeSettingRow("Reset Overrides", "Restore automatic tier fee and zero credits", makeEl("button", { type: "button", id: "v9SettingsBillingResetBtn", class: "v9-nav-btn" }, "Reset Overrides")),
-      makeEl("p", { id: "v9SettingsBillingHint", class: "v9-settings-hint" }, "USD ($) only. Adds purchased credits and optionally overrides the monthly tier fee.")
-    );
+    mount.append(makeEl("h3", { class: "v9-settings-label" }, "Monthly Plan & Credits Override (USD)"), makeSettingRow("Credits Purchased (USD)", "Top-up credits added this month", mkUsdCtrl("v9SettingsCreditsUsdInput", "creditsPurchasedUsd", "0"), { forId: "v9SettingsCreditsUsdInput" }), makeSettingRow("Monthly Plan Cost (USD)", "Optional override for monthly tier fee", mkUsdCtrl("v9SettingsPlanCostUsdInput", "effectivePlanCostUsd", "Auto (tier fee)"), { forId: "v9SettingsPlanCostUsdInput" }), makeSettingRow("Reset Overrides", "Restore automatic tier fee and zero credits", makeEl("button", { type: "button", id: "v9SettingsBillingResetBtn", class: "v9-nav-btn" }, "Reset Overrides")), makeEl("p", { id: "v9SettingsBillingHint", class: "v9-settings-hint" }, "USD ($) only. Adds purchased credits and optionally overrides the monthly tier fee."));
     return mount;
   }
 
   const hideStaleDigestMount = () => { const m = getEl("v9SettingsDigestMount"); if (m) { m.hidden = true; m.textContent = ""; } };
+  const fmtPulseRate = (v) => {
+    const n = v === null || v === undefined || v === "" ? NaN : Number(v);
+    if (!Number.isFinite(n)) return "--";
+    const u = Math.abs(n) >= 1000 ? n / 1e6 : n;
+    return `$${u >= 1 ? u.toFixed(2) : (u > 0 && Math.round(u * 1000) % 10 !== 0 ? u.toFixed(3) : u.toFixed(2))}`;
+  };
+  const resolvePulsePricing = (pp) => {
+    const st = getState();
+    if (pp !== undefined) return (cachedPulsePricing = pp || null);
+    if (st.demoMode) { cachedPulsePricing = null; return st.bundle?.pulse_pricing || null; }
+    return st.bundle?.pulse_pricing || st.bootDoc?.pulse_pricing || cachedPulsePricing || null;
+  };
+  function renderPulsePricingDrift(pulsePricing) {
+    const pp = resolvePulsePricing(pulsePricing), mount = getEl("v9SettingsPulseDriftMount");
+    if (!mount) return null;
+    const drifted = Array.isArray(pp?.drifted_models) ? pp.drifted_models : [];
+    if (!pp || !pp.pricing_drift_detected) { mount.hidden = true; mount.textContent = ""; return mount; }
+    mount.hidden = false; mount.textContent = "";
+    const card = makeEl("article", { class: "v9-drawer-feed-card", role: "status", "aria-live": "polite" });
+    const head = makeEl("div", { class: "v9-drawer-card-head" });
+    head.append(makeEl("h4", null, "OAW Pulse Catalog Sync"), makeEl("span", { class: "va-pill", "data-variant": "status", "data-state": "warn" }, "Pricing Drift Detected"));
+    const stripV = (s) => String(s || "").replace(/^v/i, ""), ver = [pp.current_version && `v${stripV(pp.current_version)}`, pp.latest_version && stripV(pp.latest_version) !== stripV(pp.current_version) && `latest v${stripV(pp.latest_version)}`].filter(Boolean).join(" -> ");
+    const hint = pp.gemini_key_configured ? " Check Gemini API key configuration and Price Book alignment." : " Review bundled Price Book against live OAW Pulse rates.";
+    card.append(head, makeEl("p", { class: "v9-drawer-card-meta" }, `Local model rates diverge from the live OAW Pulse catalog${ver ? ` (${ver})` : ""}.${hint}`));
+    if (drifted.length) {
+      const list = makeEl("ul", { class: "v9-diff-list" });
+      drifted.forEach((dm) => {
+        if (!dm || typeof dm !== "object") return;
+        const lIn = dm.local_input ?? dm.local?.input_per_1m_usd, lOut = dm.local_output ?? dm.local?.output_per_1m_usd, lCa = dm.local_cache_read ?? dm.local?.cached_input_per_1m_usd;
+        const pIn = dm.pulse_input ?? dm.pulse?.input_per_1m_usd, pOut = dm.pulse_output ?? dm.pulse?.output_per_1m_usd, pCa = dm.pulse_cache_read ?? dm.pulse?.cached_input_per_1m_usd;
+        const cache = (lCa != null || pCa != null) ? ` | cache ${fmtPulseRate(lCa)} -> ${fmtPulseRate(pCa)}` : "";
+        const row = makeEl("li", { class: "v9-diff-row" });
+        row.append(makeEl("span", { class: "v9-diff-model" }, dm.label || dm.model || dm.model_key || dm.id || "unknown"), makeEl("span", { class: "v9-diff-delta v9-mono-num" }, `local ${fmtPulseRate(lIn)}/${fmtPulseRate(lOut)} vs Pulse ${fmtPulseRate(pIn)}/${fmtPulseRate(pOut)}${cache} / 1M`));
+        list.appendChild(row);
+      });
+      card.appendChild(list);
+    }
+    mount.appendChild(card); return mount;
+  }
 
   const isLiveUnlocked = () => { const st = getState(); return Boolean(V9.isLiveAuthenticated?.() ?? (!st.demoMode && (st.sessionUnlocked || st.passphrase))); };
   const syncSecurityLockedHint = () => { const hint = getEl("v9SecurityLockedHint"), mount = getEl("v9SettingsPasskeysMount"); if (hint) hint.classList?.toggle?.("hidden", isLiveUnlocked() && (!mount || !mount.classList?.contains?.("hidden"))); };
@@ -183,7 +210,7 @@
     if (!opts || !opts.skipHooks) {
       if (next === "security") syncPasskeysSection();
       else if (next === "notifications") (root.V9?.Notifications || V9.Notifications)?.refreshConfig?.();
-      else if (next === "budget" || next === "quota") { ensureBillingOverridesSection(); hideStaleDigestMount(); prefillBudgetInputs(); syncDisplayAndBillingUI(); }
+      else if (next === "budget" || next === "quota") { ensureBillingOverridesSection(); hideStaleDigestMount(); prefillBudgetInputs(); syncDisplayAndBillingUI(); renderPulsePricingDrift(); }
     }
     return next;
   }
@@ -219,7 +246,8 @@
     const density = st.density === "d3" || readStore("nexus_v9_density") === "d3" ? "d3" : "d2";
     if (host) { setGroupActive(host, "data-v9-appearance", appearance); setGroupActive(host, "data-v9-palette", palette); setGroupActive(host, "data-v9-density", density); }
     const paperToggle = getEl("v9PaperSurfaceToggle"); if (paperToggle) paperToggle.checked = paper;
-    syncDisplayAndBillingUI(); prefillBudgetInputs();
+    if (st.demoMode) cachedPulsePricing = null;
+    syncDisplayAndBillingUI(); prefillBudgetInputs(); renderPulsePricingDrift(); V9.CatalogBanner?.syncPulsePricing?.(resolvePulsePricing());
     syncUpdateStatusUI(); syncSecurityLockedHint();
     if (!opts || !opts.skipPasskeys) syncPasskeysSection();
   }
@@ -283,20 +311,12 @@
   }
 
   const clearBudgetSaved = () => { if (budgetSavedTimer) { clearTimeout(budgetSavedTimer); budgetSavedTimer = null; } getEl("v9SettingsBudgetSaved")?.classList?.add?.("hidden"); };
-  function showBudgetSaved() {
-    clearBudgetSaved(); const savedEl = getEl("v9SettingsBudgetSaved"); if (!savedEl) return;
-    savedEl.classList?.remove?.("hidden");
-    if (typeof setTimeout === "function") budgetSavedTimer = setTimeout(() => { budgetSavedTimer = null; getEl("v9SettingsBudgetSaved")?.classList?.add?.("hidden"); }, 2800);
-  }
+  const showBudgetSaved = () => { clearBudgetSaved(); const s = getEl("v9SettingsBudgetSaved"); if (s) { s.classList?.remove?.("hidden"); if (typeof setTimeout === "function") budgetSavedTimer = setTimeout(() => { budgetSavedTimer = null; getEl("v9SettingsBudgetSaved")?.classList?.add?.("hidden"); }, 2800); } };
   const setBudgetError = (msg) => { const el = getEl("v9SettingsBudgetErr"); if (!el) return; const t = String(msg || "").trim(); el.textContent = t; el.classList?.toggle?.("hidden", !t); };
-  const setBudgetBusy = (busy) => {
-    savingBudget = Boolean(busy); const btn = getEl("v9SettingsBudgetSaveBtn"); if (!btn) return;
-    btn.disabled = savingBudget; btn.setAttribute?.("aria-busy", String(savingBudget)); btn.textContent = savingBudget ? "Saving..." : "Save Limits";
-  };
+  const setBudgetBusy = (busy) => { savingBudget = Boolean(busy); const btn = getEl("v9SettingsBudgetSaveBtn"); if (btn) { btn.disabled = savingBudget; btn.setAttribute?.("aria-busy", String(savingBudget)); btn.textContent = savingBudget ? "Saving..." : "Save Limits"; } };
   const parseLimitInput = (id, label) => {
-    const inp = getEl(id), raw = inp ? String(inp.value ?? "").trim() : "";
+    const inp = getEl(id), raw = inp ? String(inp.value ?? "").trim() : "", val = raw ? Number(raw) : NaN;
     if (!raw) return { error: `Enter a valid dollar limit for ${label}.` };
-    const val = Number(raw);
     return !Number.isFinite(val) || val < 0 ? { error: `${label} limit must be a non-negative number.` } : { value: Math.round(val * 100) / 100 };
   };
   const applyBudgetUpdate = (st, nextBudget, toastMsg) => {
@@ -364,10 +384,7 @@
 
   function closeDialog(restoreFocus) {
     setBudgetError(""); clearBudgetSaved(); setBudgetBusy(false); resetPasskeyPendingConfirm();
-    if (typeof V9.ProfileDrawer?.close === "function" && (getDrawer() || !getEl("v9SettingsDialog"))) {
-      V9.ProfileDrawer.close(restoreFocus);
-      return;
-    }
+    if (typeof V9.ProfileDrawer?.close === "function" && (getDrawer() || !getEl("v9SettingsDialog"))) { V9.ProfileDrawer.close(restoreFocus); return; }
     const dlg = getDialog(); if (!dlg) return;
     wantRestoreFocus = restoreFocus !== false;
     if (dlg.open && typeof dlg.close === "function") dlg.close();
@@ -385,10 +402,7 @@
     const tab = setActiveTab(reqTab, { skipHooks: true }); syncPasskeysSection();
     if (isLiveUnlocked() || tab === "notifications") (root.V9?.Notifications || V9.Notifications)?.refreshConfig?.();
     if ((drawer || !legacyDlg) && typeof V9.ProfileDrawer?.openSection === "function") {
-      if (!openingDrawer) {
-        openingDrawer = true;
-        try { V9.ProfileDrawer.openSection("settings", { tab, triggerEl: triggerRef }); } finally { openingDrawer = false; }
-      }
+      if (!openingDrawer) { openingDrawer = true; try { V9.ProfileDrawer.openSection("settings", { tab, triggerEl: triggerRef }); } finally { openingDrawer = false; } }
       return;
     }
     const dlg = drawer || legacyDlg; if (!dlg) return;
@@ -401,7 +415,7 @@
   const bindOnce = (el, evt, handler) => {
     if (!el || typeof el !== "object") return;
     let set = boundEvts.get(el); if (!set) { set = new Set(); boundEvts.set(el, set); }
-    if (set.has(evt)) return; set.add(evt); el.addEventListener?.(evt, handler);
+    if (!set.has(evt)) { set.add(evt); el.addEventListener?.(evt, handler); }
   };
   const bindGroupAttr = (scope, attr, fn) => qsa(scope, `[${attr}]`).forEach((btn) => bindOnce(btn, "click", () => fn(btn.getAttribute(attr))));
 
@@ -418,8 +432,7 @@
   }
 
   function bindLegacyDialogChrome(dlg) {
-    if (!dlg || boundDlgs.has(dlg)) return;
-    boundDlgs.add(dlg);
+    if (!dlg || boundDlgs.has(dlg)) return; boundDlgs.add(dlg);
     dlg.addEventListener?.("cancel", (ev) => { ev.preventDefault?.(); closeDialog(true); });
     dlg.addEventListener?.("close", () => { if (wantRestoreFocus) triggerRef?.focus?.(); wantRestoreFocus = true; setBudgetError(""); clearBudgetSaved(); resetPasskeyPendingConfirm(); });
     dlg.addEventListener?.("click", (ev) => { if (ev.target !== dlg || typeof dlg.getBoundingClientRect !== "function") return; const r = dlg.getBoundingClientRect(); if (ev.clientX < r.left || ev.clientX > r.right || ev.clientY < r.top || ev.clientY > r.bottom) closeDialog(true); });
@@ -435,8 +448,7 @@
   }
 
   function bindEvents() {
-    const openBtn = getEl("v9SettingsBtn");
-    if (openBtn) bindOnce(openBtn, "click", () => openDialog("appearance", openBtn));
+    const openBtn = getEl("v9SettingsBtn"); if (openBtn) bindOnce(openBtn, "click", () => openDialog("appearance", openBtn));
     const drawer = getDrawer(), legacyDlg = getEl("v9SettingsDialog"), host = getSettingsHost();
     if (!host) return;
     ensureDisplayLocaleSection(); ensureBillingOverridesSection(); hideStaleDigestMount();
@@ -471,8 +483,7 @@
     const drawer = getDrawer(), legacyDlg = getEl("v9SettingsDialog");
     if (drawer && drawer.open) {
       if (typeof V9.ProfileDrawer?.openSection === "function" && !openingDrawer) {
-        openingDrawer = true;
-        try { V9.ProfileDrawer.openSection("settings", { tab, triggerEl: trigger }); } finally { openingDrawer = false; }
+        openingDrawer = true; try { V9.ProfileDrawer.openSection("settings", { tab, triggerEl: trigger }); } finally { openingDrawer = false; }
       }
       return setActiveTab(tab, { focus: true });
     }
@@ -481,5 +492,5 @@
   }
 
   V9.activateSettingsTab = activateSettingsTab;
-  V9.Settings = { openDialog, open: openDialog, closeDialog, close: closeDialog, bindEvents, syncUI, setReleaseOptOut, setActiveTab, activateSettingsTab };
+  V9.Settings = { openDialog, open: openDialog, closeDialog, close: closeDialog, bindEvents, syncUI, setReleaseOptOut, setActiveTab, activateSettingsTab, renderPulsePricingDrift };
 })();

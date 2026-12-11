@@ -336,6 +336,10 @@
   }
   #v9DrawerNewsfeedSlot .v9-pulse-item { flex-direction: column; gap: 0.16rem; }
   #v9DrawerNewsfeedSlot .v9-pulse-actions { display: inline-flex; align-items: center; gap: 0.35rem; margin-inline-start: auto; flex-shrink: 0; }
+  .v9-oaw-pulse-mount { display: block; box-sizing: border-box; inline-size: 100%; max-inline-size: 100%; min-inline-size: 0; margin-block-end: 0; padding: 0.65rem 0.75rem; border: 1px solid var(--v9-drawer-border); border-radius: var(--r-xl, var(--radius-card, 8px)); background: var(--v9-drawer-elevated); overflow-x: hidden; }
+  .v9-oaw-pulse-mount[hidden], #v9DrawerOawPulse[hidden] { display: none; block-size: 0; margin: 0; padding: 0; border: 0; overflow: hidden; }
+  #v9DrawerOawPulse { display: block; box-sizing: border-box; inline-size: 100%; max-inline-size: 100%; min-inline-size: 0; --pulse-font-sans: var(--font-sans); }
+  #v9DrawerPanelNewsfeed.has-live-oaw-pulse .v9-drawer-pulse-fallback { display: none; }
 
   /* 5. Visual Markup Dialog (#v9IssueMarkupDialog / v9_issue_markup.js) */
   dialog#v9IssueMarkupDialog, dialog.v9-markup-dialog {

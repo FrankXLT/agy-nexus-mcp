@@ -52,7 +52,7 @@ _ALLOWED_PUBLIC_STRINGS = (
     "https://projects.oaworkbench.org/mcp-adv-netutils/", "https://projects.oaworkbench.org/search-index.json", "https://projects.oaworkbench.org/quiet-ui-skills/search-index.json",
     "https://projects.oaworkbench.org/mcp-adv-netutils/search-index.json", "https://projects.oaworkbench.org", "projects.oaworkbench.org", "https://oaworkbench.org/search-index.json",
     "https://oaworkbench.org", "oaworkbench.org", "https://learn.oaworkbench.org/search-index.json", "https://learn.oaworkbench.org", "learn.oaworkbench.org",
-    "https://research.oaworkbench.org/search-index.json", "https://research.oaworkbench.org", "research.oaworkbench.org", "https://www.oaworkbench.org", "www.oaworkbench.org",
+    "https://research.oaworkbench.org/search-index.json", "https://research.oaworkbench.org", "research.oaworkbench.org", "https://www.oaworkbench.org", "www.oaworkbench.org", "https://pulse.oaworkbench.org/v1/pulse-feed.js", "https://pulse.oaworkbench.org", "pulse.oaworkbench.org",
     "@users.noreply.github.com", "/home/dev/", "/home/dev", "selftest_runner.py", "google-nexus 27.8%", "github.com/sponsors/FrankXLT", "raw.githubusercontent.com/FrankXLT/.github", "FrankXLT Supporters Hall of Fame",
     "172.16.0.0/12", "python3 scripts/sync_agents.py --apply",
 )

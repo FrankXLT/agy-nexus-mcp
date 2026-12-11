@@ -18,6 +18,7 @@ from agy_nexus.config import AGY_GITLAB_DIR, AGY_PROJECTS_DIR, SESSION_STATE
 from agy_nexus.handoff_queue import list_handoff_tickets, reconcile_completed_tickets, slugify_token
 from agy_nexus.hygiene import TTL_SECONDS
 from agy_nexus.media_discovery import format_relative_age, parse_iso_epoch
+from agy_nexus.pulse_sync import read_pulse_version_notice
 from agy_nexus.retirement import is_session_retired
 from agy_nexus.run_advisor_scope import collect_superseded_ids, is_ticket_retired_or_superseded
 from .sessions import _list_saved_sessions_internal, _load_projects_map, load_active_job_cids, normalize_session_run_state
@@ -339,7 +340,11 @@ def build_project_session_tree(
 
     routing = get_routing_telemetry()
     backup_info = read_backup_321_manifest(eff_bg)
-    ascii_tree = render_ascii_session_tree(projects_list, routing, backup_info)
+    try:
+        pulse_notice = read_pulse_version_notice(eff_bg)
+    except Exception:
+        pulse_notice = {}
+    ascii_tree = render_ascii_session_tree(projects_list, routing, backup_info, pulse_notice=pulse_notice)
     return {
         "projects_count": len(projects_list),
         "sessions_count": sum(len(p["sessions"]) for p in projects_list),
@@ -347,7 +352,8 @@ def build_project_session_tree(
         "in_work_handoffs_count": sum(int(p.get("in_work_handoff_count") or 0) for p in projects_list),
         "completed_handoffs_count": sum(int(p.get("completed_count") or 0) for p in projects_list),
         "active_only": active_only, "project_filter": project_filter,
-        "projects": projects_list, "routing_telemetry": routing, "backup_321": backup_info, "ascii_tree": ascii_tree,
+        "projects": projects_list, "routing_telemetry": routing, "backup_321": backup_info,
+        "pulse_notice": pulse_notice, "ascii_tree": ascii_tree,
     }
 
 
@@ -355,13 +361,15 @@ def render_ascii_session_tree(
     projects_list: list[dict[str, Any]],
     routing: dict[str, Any],
     backup_info: dict[str, Any],
+    *,
+    pulse_notice: dict[str, Any] | None = None,
 ) -> str:
     """Render a copy-ready 76-column ASCII Project -> Chat -> Session ID (+ Handoff) tree without UUID truncation."""
     w_box = 76
     top_border, mid_border, bot_border = "╔" + ("═" * (w_box - 2)) + "╗", "╠" + ("═" * (w_box - 2)) + "╣", "╚" + ("═" * (w_box - 2)) + "╝"
 
     def _box_line(txt: str) -> str:
-        clipped = txt[: w_box - 4]
+        clipped = txt if len(txt) <= w_box - 4 else (txt[: w_box - 5].rstrip() + "…")
         return f"║ {clipped:<{w_box - 4}} ║"
 
     ttl_m, slots_n = routing.get("ttl_remaining_min", 0.0), routing.get("active_slots", 0)
@@ -370,11 +378,18 @@ def render_ascii_session_tree(
     lines = [
         top_border,
         _box_line(f"AGY-NEXUS v{__version__} // PROJECT -> CHAT -> SESSION ID HIERARCHY (COPY-READY)"),
+    ]
+    if isinstance(pulse_notice, dict):
+        if pulse_notice.get("update_available") and pulse_notice.get("latest_version"):
+            lines.append(_box_line(f"[Pulse] Update available: {pulse_notice['latest_version']} (installed {pulse_notice.get('current_version') or ''}) · {pulse_notice.get('changelog_url') or 'https://pulse.oaworkbench.org'}"))
+        if pulse_notice.get("pricing_drift_detected") and int(pulse_notice.get("drifted_count") or 0) > 0:
+            lines.append(_box_line(f"[Pulse] Pricing drift: {int(pulse_notice.get('drifted_count') or 0)} model(s) diverge from Pulse catalog -> Studio Settings"))
+    lines.extend([
         mid_border,
         _box_line(f"SLOTS: {slots_n} | STAGED: {tot_stg} | IN-WORK: {tot_inw} | PINNED: {routing.get('pinned_calls', 0)} | TTL: {ttl_m}m"),
         _box_line(f"3-2-1 BACKUP: {backup_info.get('short_sha', 'none')} ({backup_info.get('status_label', 'UNVERIFIED')} · {backup_info.get('bundle_size_kb', 0)} KB · {backup_info.get('age', '')})"),
         bot_border,
-    ]
+    ])
     if not projects_list:
         lines.append("  (No matching sessions found for current filter)")
         return "\n".join(lines)

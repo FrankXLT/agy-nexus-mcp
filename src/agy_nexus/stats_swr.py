@@ -386,10 +386,13 @@ def _run_45s_warm_cycle(data_dir: Path, brain_dir: Path, db_file: Path, config_d
 
 
 def _run_300s_sidecar_cycle(data_dir: Path, bg_dir: Path, stop_event: threading.Event) -> None:
-    from agy_nexus import catalog_sync, code_health, project_stats, wire_schemas
+    from agy_nexus import catalog_sync, code_health, project_stats, pulse_sync, wire_schemas
     for fn in (lambda: code_health.get_code_health_summary_cached(force_refresh=True, bg_dir=bg_dir), lambda: wire_schemas.refresh_workspace_mcp_cache(data_dir=data_dir, bg_dir=bg_dir), lambda: catalog_sync.detect_local_catalog_edits()):
         if stop_event.is_set(): return
         try: fn()
+        except Exception: pass
+    if not stop_event.is_set() and not os.environ.get("PYTEST_CURRENT_TEST"):
+        try: pulse_sync.run_pulse_sync_cycle(data_dir=data_dir, bg_dir=bg_dir)
         except Exception: pass
     if stop_event.is_set(): return
     try:
