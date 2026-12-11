@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import asyncio
+from datetime import datetime, timedelta, timezone
 import json
 import os
 from pathlib import Path
@@ -175,16 +176,19 @@ def test_layer1_incremental_mtime_and_retired_skipping(tmp_path: Path, monkeypat
 def test_layer2_pure_ram_window_and_project_slicing_benchmark(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
     """Layer-2 window and project switches execute purely from RAM under 100ms with zero disk/SQLite scans."""
     data_dir, brain_dir, cfg_dir, bg_dir, db_file = cfg.AGY_DATA_DIR, cfg.AGY_BRAIN_DIR, cfg.AGY_CONFIG_DIR, cfg.AGY_BG_DIR, cfg.AGY_DB_FILE
-    today_iso = time.strftime("%Y-%m-%d")
+    now_disp = datetime.now(DISPLAY_TZ)
+    day_start = now_disp.replace(hour=0, minute=0, second=0, microsecond=0)
+    ts_a = max(day_start, now_disp - timedelta(minutes=2)).astimezone(timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")
+    ts_b = max(day_start, now_disp - timedelta(minutes=1)).astimezone(timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")
     db_rows: list[tuple[str, str, int, str, str, str]] = []
     for i in range(25):
         cid = f"sess-{i:02d}"
         pid, ws = ("proj-alpha", "/tmp/ws-alpha") if i < 15 else ("proj-beta", "/tmp/ws-beta")
         _write_transcript(brain_dir, cid, [
-            {"type": "PLANNER_RESPONSE", "model": "gemini-4-hydrogen", "created_at": f"{today_iso}T09:00:00Z", "content": f"step a {i}"},
-            {"type": "PLANNER_RESPONSE", "model": "gemini-4-carbon", "created_at": f"{today_iso}T10:00:00Z", "content": f"step b {i}"},
+            {"type": "PLANNER_RESPONSE", "model": "gemini-4-hydrogen", "created_at": ts_a, "content": f"step a {i}"},
+            {"type": "PLANNER_RESPONSE", "model": "gemini-4-carbon", "created_at": ts_b, "content": f"step b {i}"},
         ])
-        db_rows.append((cid, f"Session {i}", 2, f"{today_iso}T10:00:00Z", ws, pid))
+        db_rows.append((cid, f"Session {i}", 2, ts_b, ws, pid))
     _seed_sqlite_and_projects(db_file, cfg_dir, db_rows)
     _write_snapshot(bg_dir)
 
