@@ -13,6 +13,7 @@ from agy_nexus.api_digest import handle_digest_api_request
 from agy_nexus.bucket_api import handle_bucket_api_request
 from agy_nexus.budget_web_api import handle_budget_api_request
 from agy_nexus.config import AGY_BG_DIR, AGY_BRAIN_DIR, AGY_CONFIG_DIR, AGY_DATA_DIR, AGY_DB_FILE
+from agy_nexus.git_web_routes import handle_git_web_request
 from agy_nexus.github_web_routes import handle_github_web_request
 from agy_nexus.hygiene import resolve_package_resource_dir
 from agy_nexus.media import verify_and_resolve_media
@@ -21,8 +22,7 @@ from agy_nexus.passkey_store import apply_html_boot_gate, merge_vary_headers, ve
 from agy_nexus.recovery_auth import is_password_login_allowed, verify_recovery_password
 from agy_nexus.relay_web_api import handle_relay_api_request
 from agy_nexus.session_gallery import build_session_gallery_payload, render_gallery_error_html, render_session_gallery_html, verify_and_resolve_gallery
-from agy_nexus.stats import build_nexus_stats_bundle
-_ORIG_BUILD_STATS_BUNDLE = build_nexus_stats_bundle
+from agy_nexus.stats import build_nexus_stats_bundle; _ORIG_BUILD_STATS_BUNDLE = build_nexus_stats_bundle
 from agy_nexus.uploads import handle_session_upload_request, handle_workspace_upload_request
 from agy_nexus.web_auth_routes import authorize_web_request, handle_recovery_auth_verify, handle_web_auth_or_lease_request, reject_if_cookie_csrf, reject_unapproved_password_header
 from agy_nexus.web_boot import build_boot_summary_payload, build_error_drops_payload, build_static_asset_response, handle_quota_bins_request, handle_quota_pacer_request, handle_release_metadata_request, maybe_compress_body
@@ -32,21 +32,19 @@ _DIST_ASSET_RE = re.compile(r"^v9/dist/(?:bundle_manifest\.json|[A-Za-z0-9_.-]+\
 
 PWA_ASSETS: dict[str, bytes] = {
     **{k: _CSS for k in (
-        "gallery_page.css", "v9/v9_layers.css", "v9/v9_palettes.css", "v9/v9_shell.css", "v9/v9_cockpit.css", "v9/v9_profile_drawer.css", "v9/v9_profile_drawer_ext.css", "v9/v9_rail.css",
-        "v9/v9_analytics.css", "v9/v9_quota_cards.css", "v9/v9_billing_client.css", "v9/v9_efficiency_card.css", "v9/v9_live_quota.css", "v9/v9_workspace.css",
-        "v9/v9_tables_and_rail.css", "v9/v9_tables_singleline.css", "v9/v9_errors_drawer.css", "v9/v9_catalog_banner.css",
-        "v9/v9_settings.css", "v9/v9_passkeys.css", "v9/v9_workspace_notes.css", "v9/v9_notifications.css", "v9/vendor/quiet-ui-tokens.css", "v9/vendor/quiet-evidence-bundle.css",
+        "gallery_page.css", "v9/v9_layers.css", "v9/v9_palettes.css", "v9/v9_shell.css", "v9/v9_cockpit.css", "v9/v9_profile_drawer.css", "v9/v9_profile_drawer_ext.css", "v9/v9_rail.css", "v9/v9_analytics.css",
+        "v9/v9_quota_cards.css", "v9/v9_billing_client.css", "v9/v9_efficiency_card.css", "v9/v9_live_quota.css", "v9/v9_workspace.css", "v9/v9_tables_and_rail.css", "v9/v9_tables_singleline.css", "v9/v9_errors_drawer.css",
+        "v9/v9_catalog_banner.css", "v9/v9_settings.css", "v9/v9_passkeys.css", "v9/v9_workspace_notes.css", "v9/v9_notifications.css", "v9/vendor/quiet-ui-tokens.css", "v9/vendor/quiet-evidence-bundle.css",
     )},
     **{k: _JS for k in (
-        "demo_snapshot.js", "gallery_select.js", "gallery_page.js", "sheet_builder.js", "sw.js", "v9/v9_auth_boot.js",
-        "v9/v9_ui_shared.js", "v9/v9_state.js", "v9/v9_table_sort.js", "v9/v9_spark_bars.js", "v9/v9_caliper_bars.js", "v9/v9_demo_docs.js",
-        "v9/v9_demo_quota.js", "v9/v9_demo_recent.js", "v9/v9_demo_adapter.js", "v9/v9_catalog_banner.js",
-        "v9/v9_billing_math.js", "v9/v9_billing.js", "v9/v9_billing_pool_chart.js", "v9/v9_billing_project_chart.js", "v9/v9_billing_client.js", "v9/v9_pacer_math.js", "v9/v9_burndown.js", "v9/v9_quota_caret.js", "v9/v9_charts.js", "v9/v9_heatmap.js",
-        "v9/v9_quota_cards.js", "v9/v9_launch_modal.js", "v9/v9_budget_limits.js", "v9/v9_profile_drawer.js", "v9/v9_settings.js", "v9/v9_lease_ui.js", "v9/v9_passkeys.js", "v9/v9_about_modal.js",
-        "v9/v9_errors_drawer.js", "v9/v9_errors_card.js", "v9/v9_live_quota.js", "v9/v9_efficiency_card.js", "v9/v9_workload_tables.js",
-        "v9/v9_analytics_state.js", "v9/v9_analytics.js", "v9/v9_project_view.js", "v9/v9_hierarchy.js", "v9/v9_markdown.js", "v9/v9_workspaces_state.js", "v9/v9_projects_modal.js", "v9/v9_cockpit_nav.js", "v9/v9_workspace.js",
-        "v9/v9_gallery.js", "v9/v9_lightbox_pins.js", "v9/v9_lightbox.js", "v9/v9_handoffs_view.js", "v9/v9_workspace_notes.js", "v9/v9_toast.js", "v9/v9_notifications.js", "v9/v9_issue_markup.js", "v9/v9_github_auth.js", "v9/v9_issue_tracker.js", "v9/v9_app.js",
-        "v9/vendor/echarts.min.js", "v9/vendor/quiet-evidence-bundle.js", "v9/vendor/echarts-layout-defaults.js", "v9/vendor/echarts-quiet-adapter.js",
+        "demo_snapshot.js", "gallery_select.js", "gallery_page.js", "sheet_builder.js", "sw.js", "v9/v9_auth_boot.js", "v9/v9_ui_shared.js", "v9/v9_state.js", "v9/v9_table_sort.js", "v9/v9_spark_bars.js",
+        "v9/v9_caliper_bars.js", "v9/v9_demo_docs.js", "v9/v9_demo_git.js", "v9/v9_demo_quota.js", "v9/v9_demo_recent.js", "v9/v9_demo_adapter.js", "v9/v9_catalog_banner.js", "v9/v9_billing_math.js",
+        "v9/v9_billing.js", "v9/v9_billing_pool_chart.js", "v9/v9_billing_project_chart.js", "v9/v9_billing_client.js", "v9/v9_pacer_math.js", "v9/v9_burndown.js", "v9/v9_quota_caret.js", "v9/v9_charts.js", "v9/v9_heatmap.js",
+        "v9/v9_quota_cards.js", "v9/v9_launch_modal.js", "v9/v9_budget_limits.js", "v9/v9_profile_drawer.js", "v9/v9_settings.js", "v9/v9_lease_ui.js", "v9/v9_passkeys.js", "v9/v9_about_modal.js", "v9/v9_errors_drawer.js",
+        "v9/v9_errors_card.js", "v9/v9_live_quota.js", "v9/v9_efficiency_card.js", "v9/v9_workload_tables.js", "v9/v9_analytics_state.js", "v9/v9_analytics.js", "v9/v9_project_view.js", "v9/v9_hierarchy.js",
+        "v9/v9_markdown.js", "v9/v9_workspaces_state.js", "v9/v9_projects_modal.js", "v9/v9_cockpit_nav.js", "v9/v9_workspace.js", "v9/v9_gallery.js", "v9/v9_lightbox_pins.js", "v9/v9_lightbox.js", "v9/v9_handoffs_view.js",
+        "v9/v9_workspace_notes.js", "v9/v9_toast.js", "v9/v9_notifications.js", "v9/v9_issue_markup.js", "v9/v9_github_auth.js", "v9/v9_issue_tracker.js", "v9/v9_app.js", "v9/vendor/echarts.min.js",
+        "v9/vendor/quiet-evidence-bundle.js", "v9/vendor/echarts-layout-defaults.js", "v9/vendor/echarts-quiet-adapter.js",
     )},
     **{k: _PNG for k in ("icon-192.png", "icon-512.png", "demo_thumb_desktop.png", "demo_thumb_workspace.png", "demo_thumb_foldable.png", "demo_thumb_mobile.png", "demo_thumb_health.png")},
     "v9/index.html": b"text/html; charset=utf-8", "manifest.webmanifest": b"application/manifest+json; charset=utf-8", "icon.svg": b"image/svg+xml", "v9/vendor/THIRD_PARTY_LICENSES.txt": b"text/plain; charset=utf-8",
@@ -464,6 +462,9 @@ async def handle_web_request(scope: dict[str, Any], receive: Any, send: Any, web
     if "/web/api/github/" in clean_path:
         gh_path = "/web/api/github/" + clean_path.split("/web/api/github/", 1)[1]
         if await handle_github_web_request(gh_path, scope, headers, method, receive, send, raw_qs=raw_qs):
+            return True
+    if "/web/api/git/" in clean_path:
+        if await handle_git_web_request("/web/api/git/" + clean_path.split("/web/api/git/", 1)[1], scope, headers, method, receive, send, raw_qs=raw_qs):
             return True
     if method in ("GET", "HEAD") and ("/web/gallery/" in clean_path or clean_path.endswith("/web/gallery")):
         return await _handle_gallery_request(req_path, method, send, headers=headers)

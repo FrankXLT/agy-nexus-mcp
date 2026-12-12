@@ -172,6 +172,7 @@
     enrichHierarchy(bundle.project_hierarchy, snap);
     if (bundle.home_billing && typeof bundle.home_billing === "object" && V9.DemoQuota?.buildDailyCostByProject) bundle.home_billing.daily_cost_by_project = V9.DemoQuota.buildDailyCostByProject(bundle);
     if (bundle.project_scope) normalizeDemoProject(bundle.project_scope, null, null);
+    if (V9.DemoGit?.decorateHierarchyWithGit) V9.DemoGit.decorateHierarchyWithGit(bundle.project_hierarchy, bundle.project_scope);
     return bundle;
   }
 
@@ -465,6 +466,7 @@
     const pBd = proj?.pool_breakdown || raw.project_billing.pool_breakdown || { google_usd: pCost, partner_usd: 0, api_usd: projApiUsd, google_pct: pCost + projApiUsd > 0 ? roundUsd((pCost / (pCost + projApiUsd)) * 100, 1) : 100, partner_pct: 0, api_pct: pCost + projApiUsd > 0 ? roundUsd((projApiUsd / (pCost + projApiUsd)) * 100, 1) : 0, total_usd: roundUsd(pCost + projApiUsd, 2) };
     Object.assign(raw.project_billing, { model_rate_card: cloneJson(scopedRateCard), market_value_usd: scopedMktUsd, api_retail_value_usd: scopedMktUsd, direct_api_usd: projApiUsd, pool_breakdown: cloneJson(pBd), daily_cost_by_pool: cloneJson(scopedPool), ...(scopedDcm ? { daily_cost_by_model: cloneJson(scopedDcm) } : {}) });
     Object.assign(raw.project_scope, { pool_breakdown: cloneJson(pBd), google_pct: Number(pBd.google_pct || 0), partner_pct: Number(pBd.partner_pct || 0), api_pct: Number(pBd.api_pct || 0), daily_cost_by_pool: cloneJson(scopedPool), billing: cloneJson(raw.project_billing) });
+    if (V9.DemoGit?.decorateHierarchyWithGit) V9.DemoGit.decorateHierarchyWithGit(raw.project_hierarchy, raw.project_scope);
     return raw;
   }
   const DEMO_GH_AVATAR = "https://avatars.githubusercontent.com/u/583231?v=4", DEMO_REPO_BASE = "https://github.com/FrankXLT/agy-nexus-mcp", demoIsoAgo = (h) => new Date(Date.now() - Number(h || 0) * 3600000).toISOString(); let demoGhSignedIn = false;
@@ -486,5 +488,12 @@
     const p = payload && typeof payload === "object" ? payload : {}, ver = String(p.version || demoAppVersion()).replace(/^v/i, "") || "5.3.2", title = String(p.title || `[v${ver}] Issue Report`).trim(), body = String(p.body || p.diagnostics || "Demo issue report preview.").trim(), fallback_url = `${DEMO_REPO_BASE}/issues/new?title=${encodeURIComponent(title)}&body=${encodeURIComponent(body)}`, labels = Array.isArray(p.labels) && p.labels.length ? p.labels.slice(0, 4) : ["triage"], now = new Date().toISOString();
     return (demoGhSignedIn || p.authenticated) ? { ok: true, mode: "preview", demo: true, status: "Preview Ready", fallback_url, issue: { number: 148, title, body, labels, author: "octo-demo", handle: "@octo-demo", state: "preview", url: `${DEMO_REPO_BASE}/issues/148`, created_at: now }, message: "Demo issue preview created for @octo-demo." } : { ok: true, mode: "offline_fallback", demo: true, status: "Offline Fallback", fallback_url, issue: { title, body, labels, state: "draft", url: fallback_url, created_at: now }, message: "Demo offline fallback ready. Open GitHub link to file directly." };
   }
-  const demoCommunityApi = { getGitHubStatus, toggleGitHubDemoSignIn, getKnownIssues, getMyIssues, getCommunityPulse, submitDemoIssue }; V9.DemoAdapter = Object.assign({ getDemoStatsBundle: getScopedDemoStatsBundle, getDemoBounds, isPresetAvailable, getDemoWorkspaceTree, getDemoSessionBucket, getDemoDocFile, redactDemoRepo }, demoCommunityApi); V9.Demo = Object.assign(V9.Demo || {}, demoCommunityApi);
+  const demoGitApi = {
+    getDemoGitRepos: (pid) => (V9.DemoGit ? V9.DemoGit.getDemoGitRepos(pid) : { ok: true, demo: true, repos: [] }),
+    getDemoGitTopology: (rid, opts) => (V9.DemoGit ? V9.DemoGit.getDemoGitTopology(rid, opts) : { ok: false }),
+    getDemoGitBranches: (rid, opts) => (V9.DemoGit ? V9.DemoGit.getDemoGitBranches(rid, opts) : { ok: false }),
+    getDemoGitStatus: (rid, wtId) => (V9.DemoGit ? V9.DemoGit.getDemoGitStatus(rid, wtId) : { ok: false }),
+    getDemoGitDiff: (rid, opts) => (V9.DemoGit ? V9.DemoGit.getDemoGitDiff(rid, opts) : { ok: false }),
+  };
+  const demoCommunityApi = { getGitHubStatus, toggleGitHubDemoSignIn, getKnownIssues, getMyIssues, getCommunityPulse, submitDemoIssue }; V9.DemoAdapter = Object.assign({ getDemoStatsBundle: getScopedDemoStatsBundle, getDemoBounds, isPresetAvailable, getDemoWorkspaceTree, getDemoSessionBucket, getDemoDocFile, redactDemoRepo }, demoCommunityApi, demoGitApi); V9.Demo = Object.assign(V9.Demo || {}, demoCommunityApi);
 })();

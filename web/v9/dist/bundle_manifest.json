@@ -28,10 +28,10 @@
     "v9_studio_css": {
       "bytes": 505830,
       "ext": "css",
-      "filename": "v9_studio_css.190f965a.min.css",
-      "hash": "190f965a",
-      "rel_path": "v9/dist/v9_studio_css.190f965a.min.css",
-      "sha256": "190f965af33ca8b147b7602b70d5eeaa1fb586098778ccc0dd6bb58d1d462c1b",
+      "filename": "v9_studio_css.65c207df.min.css",
+      "hash": "65c207df",
+      "rel_path": "v9/dist/v9_studio_css.65c207df.min.css",
+      "sha256": "65c207df1841a326c1d0ed14e4787e2079f2a4d089230e153760a83b104baa98",
       "sources": [
         "web/v9/v9_layers.css",
         "web/v9/vendor/quiet-ui-tokens.css",
@@ -57,15 +57,15 @@
         "web/v9/v9_notifications.css",
         "web/v9/v9_workspace_notes.css"
       ],
-      "web_path": "/web/v9/dist/v9_studio_css.190f965a.min.css"
+      "web_path": "/web/v9/dist/v9_studio_css.65c207df.min.css"
     },
     "v9_studio_js": {
-      "bytes": 1476913,
+      "bytes": 1510789,
       "ext": "js",
-      "filename": "v9_studio_js.8087857e.min.js",
-      "hash": "8087857e",
-      "rel_path": "v9/dist/v9_studio_js.8087857e.min.js",
-      "sha256": "8087857e5d439d9eadcd17fe87ac38e64fd937103cd538b944725ea9f071a0aa",
+      "filename": "v9_studio_js.7a3d7182.min.js",
+      "hash": "7a3d7182",
+      "rel_path": "v9/dist/v9_studio_js.7a3d7182.min.js",
+      "sha256": "7a3d718238fff1ad6bee9977a2e1e7c4ab72b2c6c0c8022a1263d6db786ebbf2",
       "sources": [
         "web/v9/v9_ui_shared.js",
         "web/v9/v9_state.js",
@@ -79,6 +79,7 @@
         "web/v9/v9_demo_docs.js",
         "web/v9/v9_demo_quota.js",
         "web/v9/v9_demo_recent.js",
+        "web/v9/v9_demo_git.js",
         "web/v9/v9_demo_adapter.js",
         "web/v9/v9_catalog_banner.js",
         "web/v9/v9_billing_math.js",
@@ -121,7 +122,7 @@
         "web/v9/v9_notifications.js",
         "web/v9/v9_app.js"
       ],
-      "web_path": "/web/v9/dist/v9_studio_js.8087857e.min.js"
+      "web_path": "/web/v9/dist/v9_studio_js.7a3d7182.min.js"
     },
     "v9_vendor": {
       "bytes": 1160500,

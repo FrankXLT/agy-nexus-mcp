@@ -22,6 +22,7 @@ from agy_nexus.code_health import get_code_health_summary
 import agy_nexus.config as cfg
 from agy_nexus.config import AGY_BG_DIR, AGY_BRAIN_DIR, AGY_DB_FILE, SESSION_STATE
 from agy_nexus.git_remote import count_project_captures_fast, read_project_git_remote, read_relay_cockpit_signals
+from agy_nexus.git_topology import summarize_project_git_cached
 from agy_nexus.handoff_queue import list_handoff_tickets
 from agy_nexus.hygiene import is_sensitive_filename
 import agy_nexus.image_pins as _image_pins
@@ -146,9 +147,11 @@ def _tree_project_cockpit(
             preview = "" if preview.lower() == "no active task checklist" else preview
             working_on_now = (title if title and title.lower() != "untitled conversation" and not (preview and title == str(top.get("conversation_id") or "")[:8]) else (preview or title))[:240]
     remote = read_project_git_remote(proj_workspaces, project_slug=eff_slug or p_id, project_name=p_name)
+    active_git_sess = sum(1 for s in raw_sessions if bool(s.get("is_running")) or bool(s.get("is_pinned")))
     return {
         "slug": eff_slug, "workspaces": proj_workspaces, "active_staged_handoffs": staged + in_work,
         "unread_relays": unread_relays, "capture_count": proj_capture_count, "working_on_now": working_on_now, **remote,
+        "git_summary": summarize_project_git_cached(proj_workspaces, project_slug=eff_slug or p_id, project_id=p_id, active_sessions_count=active_git_sess),
     }
 
 

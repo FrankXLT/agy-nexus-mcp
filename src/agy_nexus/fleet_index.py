@@ -479,7 +479,6 @@ def invalidate_fleet_index(bg_dir: Path | None = None) -> int:
             _PENDING_PERSISTS.pop(pk, None)
     return removed
 
-
 def get_ledger_stats() -> dict[str, Any]:
     """Return diagnostics snapshot of active RAM FleetLedgers and background persist queue."""
     with _FLEET_LOCK: items = list(_FLEET_LEDGERS.items())
@@ -489,3 +488,13 @@ def get_ledger_stats() -> dict[str, Any]:
             ledgers_out[key[4]] = {"conv_count": len(ldg.conv_cache), "retired_count": len(ldg.retired_cids), "db_conv_count": len(ldg.db_convs), "ledger_count": len(ldg.cost_ledger.get("conversations") or {}), "error_cache_count": len(ldg.error_events_cache.get("conversations") or {}), "conv_cache_dirty": ldg.conv_cache_dirty, "ledger_dirty": ldg.ledger_dirty, "error_dirty": ldg.error_dirty, "refresh_count": ldg.refresh_count, "slice_count": ldg.slice_count, "last_refresh_ms": ldg.last_refresh_ms, "last_transcripts_parsed": ldg.last_transcripts_parsed, "last_transcripts_skipped": ldg.last_transcripts_skipped}
     with _PERSIST_LOCK:
         return {"ledger_count": len(ledgers_out), "ledgers": ledgers_out, "pending_persists": len(_PENDING_PERSISTS), "in_flight_persists": len(_IN_FLIGHT_KEYS), "flush_count": _FLUSH_COUNT}
+
+def get_warm_ledger_snapshot(*, refresh_if_empty: bool = False) -> dict[str, Any]:
+    """Return an isolated shallow snapshot of the active RAM FleetLedger under its lock."""
+    key, base_data, eff_brain, eff_db, eff_cfg, eff_bg = _resolve_fleet_paths()
+    with _FLEET_LOCK: ledger = _FLEET_LEDGERS.get(key) or _FLEET_LEDGERS.setdefault(key, FleetLedger(key, base_data, eff_brain, eff_db, eff_cfg, eff_bg))
+    with ledger.lock:
+        if refresh_if_empty and not ledger.conv_cache_seeded: refresh_ledger(ledger)
+        tb = {**ledger.tree_bundle, "projects": list(ledger.tree_bundle["projects"])} if isinstance((ledger.tree_bundle or {}).get("projects"), list) else dict(ledger.tree_bundle or {})
+        cl = {**ledger.cost_ledger, "conversations": dict(ledger.cost_ledger["conversations"])} if isinstance((ledger.cost_ledger or {}).get("conversations"), dict) else dict(ledger.cost_ledger or {})
+        return {"conv_cache": dict(ledger.conv_cache), "db_convs": dict(ledger.db_convs), "retired_cids": set(ledger.retired_cids), "tree_bundle": tb, "cost_ledger": cl, "projects_map": dict(ledger.projects_map)}

@@ -10,6 +10,7 @@ from pathlib import Path
 from typing import Any
 
 from agy_nexus.git_remote import count_project_captures_fast, read_project_git_remote, read_relay_cockpit_signals
+from agy_nexus.git_topology import merge_git_summaries, summarize_project_git_cached
 from agy_nexus.media_discovery import format_relative_age, parse_iso_epoch
 from agy_nexus.model_pricing import classify_model_key, get_canonical_model_keys, load_model_catalog
 from agy_nexus.stats_budget_views import empty_rework_counters, extract_efficiency_fields, merge_rework_fields, session_epf_sample
@@ -183,10 +184,12 @@ def _cockpit_fields(pb: dict[str, Any], relay_signals: dict[str, Any], *, brain_
     unread_map, working_map = relay_signals.get("unread_by_project") or {}, relay_signals.get("working_by_project") or {}
     pslug = re.sub(r"[^a-zA-Z0-9_-]+", "-", str(pb.get("slug") or "").strip() or (Path(ws_paths[0]).parent.name if ws_paths and "/worktrees/" in ws_paths[0] else ws_slug) or pid.removeprefix("ws:")).strip("-")[:64]
     unread_val = next((int(unread_map[k]) for k in (pid, pid.lower(), pid.removeprefix("ws:").lower(), ws_slug) if k and k in unread_map), 0)
+    active_git_sess = sum(1 for s in sessions if bool(s.get("is_running")) or bool(s.get("is_pinned")))
     return {
         "active_staged_handoffs": int(pb.get("staged_count") or 0) + int(pb.get("in_work_handoff_count") or 0),
         "unread_relays": unread_val, "capture_count": count_project_captures_fast(cids, brain_dir=brain_dir, project_slug=pslug),
         "working_on_now": _pick_working_on_now(sessions, working_map, pid, pname, ws_paths),
+        "git_summary": summarize_project_git_cached(ws_paths, project_slug=pslug or pid, project_id=pid, active_sessions_count=active_git_sess),
         **read_project_git_remote(ws_paths, project_slug=pslug or pid, project_name=pname, demo_mode=False),
     }
 
@@ -403,6 +406,7 @@ def _build_other_projects_rollup(
         "running_count": o_run, "pinned_count": o_pin, "staged_count": o_stg, "in_work_handoff_count": o_inw, "superseded_count": o_sup,
         "staged_handoffs": o_handoffs, "active_staged_handoffs": o_stg + o_inw, "unread_relays": o_unread, "capture_count": o_caps,
         "working_on_now": next((p["working_on_now"] for p in ovf_summaries if p["working_on_now"]), ""),
+        "git_summary": merge_git_summaries([p.get("git_summary") for p in ovf_summaries]),
         "repo_provider": "", "repo_label": "", "repo_url": "", "window_steps": o_win_st, "window_tokens": o_win_tk, "window_cost_micros": o_win_cs,
         "window_cost_usd": round(o_win_cs / 1_000_000.0, 2), "share_pct": round((o_win_st / tot_win_steps) * 100.0, 1),
         "steps_series": _sum_slots(o_s1_st, groups, slot_idx), "tokens_series": _sum_slots(o_s1_tk, groups, slot_idx),
@@ -487,5 +491,9 @@ def build_series_and_project_hierarchy(
         "model_series": {"keys": list(m_keys), "dates": labels, "step_hours": step_h, "layers": mod_layers, "token_layers": mod_tok_layers, "cost_layers": mod_cost_layers, "resolution": res_lbl},
         "subagent_series": {"keys": sub_keys, "dates": labels, "step_hours": step_h, "layers": sub_layers, "token_layers": sub_tok_layers, "cost_layers": sub_cost_layers, "resolution": res_lbl},
         "workspace_series": {"keys": ws_keys, "dates": labels, "step_hours": step_h, "layers": ws_layers, "resolution": res_lbl},
-        "project_hierarchy": {"dates": labels, "step_hours": step_h, "resolution": res_lbl, "active_projects_count": len(active_projs), "idle_projects_count": len(idle_projs), "total_sessions_count": len(seen_cids), "latest_session_id": latest_cid, "top_projects": top_projects, "other_projects": other_projects, "idle_projects": idle_projs},
+        "project_hierarchy": {
+            "dates": labels, "step_hours": step_h, "resolution": res_lbl, "active_projects_count": len(active_projs), "idle_projects_count": len(idle_projs),
+            "total_sessions_count": len(seen_cids), "latest_session_id": latest_cid, "top_projects": top_projects, "other_projects": other_projects, "idle_projects": idle_projs,
+            "git_rollup": merge_git_summaries([p.get("git_summary") for p in [*top_projects, *([other_projects] if other_projects else []), *idle_projs]]),
+        },
     }

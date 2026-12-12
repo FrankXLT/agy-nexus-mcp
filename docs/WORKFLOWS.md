@@ -145,6 +145,10 @@ This document defines the primary user journeys, workflows, and operational ergo
 - **Issue Sub-Switcher**: Sleek `28px` outer / `24px` nested-pill sub-switcher topping `Report Issue` (`Known on This Version`, `My Issues`, `Report New`).
 - **Community Pulse**: Live release and pinned announcement feed inside `User Profile -> Newsfeed` with cached fallback.
 - **Three-Stage Cold-Start Lease (`lease_discovery.py`, `dual_leases.py`, `session_leases.py`, `lease_requests.py`, `lease_policy.py`)**: Unpinned cold-start onboarding flow pairing Stage 1 blind `Read-Only Discovery` (`discover` / natural phrase / omitted target emitting a `4-character` Match Code + RFC 8030 Web Push with zero existence oracle on `PENDING_TIMEOUT` and an `@Agy Nexus Mcp` `<FollowUp />` resume chip), Stage 2 metadata-only `get_session_tree` + `unlock_sessions` search (failing closed with `LEASE_NOT_MOUNTED` on workspace file reads, diffs, media, relays, runs, and handoffs until atomically mounted 1:1 via `load_session_into_gemini` or `unlock_sessions` `bind_discovery_lease` while blocking cross-project hops with `LEASE_SCOPE_MISMATCH`), and Stage 3 project-pinned `write_upgrade` step-up (`read_write` / `read_handoff`) minting a timed elevated lease while preserving standing `read_only` fallback on expiry.
+- **Git Cockpit Tab**: Top-level Overwatch navigation tab beside `Handoffs`, `Relays`, and `Docs & Captures` dedicated to visual branch lanes, session ownership, linked worktrees, file status trees, and inline code diffs.
+- **Live Branch Tip Node**: Uncommitted or in-flight working node at the head of any branch or linked worktree showing which active `Session ID`, staged handoff ticket, or person currently owns that branch along with live changed file counts before a commit lands.
+- **Session-to-Commit Attribution**: Three-tier join linking every branch tip and commit node to local retired commit records (`RETIRED.json`), active handoff tickets and worktree bindings, portable `Agy-Session` and `Agy-Handoff` Git commit trailers from remote collaborator machines, and standard Git author identities.
+- **Branch & Session Phase Rollup**: Per-node and whole-branch summary combining steps, `700`-step context budget bar, tool calls, tokens, cache hit percentage, model and quota pool split, and line additions or deletions across every `Session ID` and person contributing to a branch.
 
 ---
 
@@ -785,3 +789,25 @@ Offload bounded surgical, documentation, and verification tasks via **Background
 ### Empty & Error States
 - No `GEMINI_API_KEY` (CI, stdio container): `UNCONFIGURED`, budget `Not Configured`, zero spurious error logs.
 - `LAUNCHER_CAPABILITY_MISSING`, `API_ERROR`, `BUDGET_LOW`, or `Agy Launcher` errors: recorded in `error_events.jsonl` (`0600`) and folded into the five-category `error_summary` breakdown, while user stops/aborts and local tool failures accumulate strictly inside `canceled_interrupted`.
+
+---
+
+## Workflow 12: WF-12 — Top-Level Git Cockpit Tab, Three-Tier Session Attribution & Live Branch Diagnostics (`v5.4.0`)
+
+### User Goal
+Inspect multi-branch repository topology, linked worktree lanes, uncommitted working tips, three-tier session-to-commit attribution, per-branch effort rollups, file status trees, and secret-scrubbed inline code diffs from Overwatch's top-level **Git Cockpit Tab**—across both solo multi-phase Waves and multi-collaborator repositories—without leaving read-only safety boundaries or opening a desktop terminal.
+
+### Why It Matters
+When multiple Antigravity sessions, staged handoffs, and collaborators (`Maya Lin` / `ML`, `Devon Park` / `DP`) advance work concurrently across `main`, `develop`, feature branches, and linked Git worktrees, raw `git log` hides which `Session ID`, handoff ticket, quota pool, and `700`-step context budget produced each change. Surfacing live branch tip ownership, three-tier attribution, and bounded read-only diffs inside Overwatch prevents branch collisions, eliminates guesswork during handoffs and reviews, and keeps sensitive credentials and local paths strictly redacted.
+
+### End-to-End Journey
+1. **All Projects Rollup Enrichment (`git_summary` / `git_rollup`)**: `stats_series.py`, `project_stats.py`, and `bucket_api.py` enrich `project_hierarchy` (`top_projects`, `other_projects`, `idle_projects`, `git_rollup`), `project_scope`, and workspace trees with cached active branch, dirty file counts (`staged`, `modified`, `untracked`), branch/worktree counts, and active session counts at `< 50ms` warm latency while keeping `/web/api/boot` `< 8 KB`.
+2. **Read-Only Multi-Lane Git Topology & Worktree Scanner (`src/agy_nexus/git_topology.py`, `GET /web/api/git/{repos,topology}`)**: Inspects registered project repositories and linked Git worktrees (`git worktree list --porcelain`) with bounded timeouts (`<= 2.5s`), deterministic lanes (`main`, `develop`, local feature branches, linked worktrees, remote branches), parent & merge edges, ahead/behind counts, and **Live Branch Tip Nodes**—enforcing canonical root sandboxing, symlink rejection, traversal/CWE-88 guards, and `$HOME` path stripping.
+3. **Three-Tier Session Attribution & Branch Effort Rollups (`src/agy_nexus/git_attribution.py`, `GET /web/api/git/branches`)**: Joins commits and live tips across Tier 1 (`RETIRED.json` `final_commit_sha`, `handoff_queue_store` `head_sha_before`..`head_sha_after`, active worktree bindings), Tier 2 (portable `Agy-Session:` & `Agy-Handoff:` Git commit trailers), and Tier 3 (Git author names & initials), aggregating **Branch & Session Phase Rollups** (`steps`, `700`-step `context_budget`, `tool_calls`, `tokens`, `cache_hit_pct`, `dominant_model`, `quota_pool_split`, `status`, and `authored_added`/`authored_deleted`).
+4. **Safe Status Trees, Secret-Scrubbed Diffs & Demo Fixtures (`src/agy_nexus/git_diff.py`, `git_web_routes.py`, `GET /web/api/git/{status,diff}`, `web/v9/v9_demo_git.js`)**: Enforces Deadbolt/Passkey auth (`401` on locked requests or scoped `nxl_` session lease tokens, `405` on write/mutation HTTP methods), staged vs. modified vs. untracked vs. conflicted status trees, sensitive filename blocking (`.env`, `.pem`, `.key`, `credentials*`), secret & `$HOME` scrubbing, binary detection, pagination caps (`<= 800` lines / `<= 64 KB`), and rich depersonalized `?demo=1` fixtures showcasing multi-branch waves and two collaborators (`Maya Lin` / `ML`, `Devon Park` / `DP`).
+
+### Empty & Error States
+- **Locked / Unauthorized / Scoped `nxl_` Token (`401`) & Mutating Methods (`405`)**: `/web/api/git/{repos,topology,branches,status,diff}` fail closed with `401` unless authenticated via unlocked browser Passkey/Deadbolt session, and reject `POST`/`PUT`/`PATCH`/`DELETE` requests with `405`.
+- **No Git Repository / Detached or Missing Worktree**: Returns clean empty topology/branch state (`0` lanes, `git_summary` omitted or neutral) without crashing `/web/api/boot` or blocking Analytics cards; bounded `<= 2.5s` git probes fail safely on timeouts or invalid paths.
+- **Sensitive, Binary, or Oversized Diff Targets**: `.env`, `.pem`, `.key`, and `credentials*` paths are blocked from diff output, binary files report structured metadata without raw byte dumps, and diffs exceeding `800` lines or `64 KB` truncate cleanly with pagination boundaries and secret/`$HOME` redaction applied.
+

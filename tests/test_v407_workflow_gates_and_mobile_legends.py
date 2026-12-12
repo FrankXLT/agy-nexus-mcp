@@ -93,25 +93,25 @@ def _mcp_call(client: TestClient, secret: str, req_id: int, tool_name: str, argu
 
 
 def test_v407_workflows_doc_glossary_structure_and_wire_readin(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
-    """Verify WORKFLOWS.md has Common Terms + WF-01..WF-11, zero banned words, and full read-in without cutoff."""
+    """Verify WORKFLOWS.md has Common Terms + WF-01..WF-12, zero banned words, and full read-in without cutoff."""
     wf_txt = (REPO_ROOT / "docs" / "WORKFLOWS.md").read_text(encoding="utf-8")
     assert "## Common Terms Glossary" in wf_txt
-    for n in range(1, 12):
+    for n in range(1, 13):
         assert f"## Workflow {n}: WF-{n:02d}" in wf_txt
     for banned in ("diurnal", "plain-english", "posture", "surface"):
         assert banned not in wf_txt.lower(), f"Banned term '{banned}' found in docs/WORKFLOWS.md"
 
     wf_info = wb_mod.discover_project_workflows(REPO_ROOT)
     assert wf_info["workflow_status"] == "READY"
-    assert len(wf_info["workflows"]) == 11
-    assert [w["id"] for w in wf_info["workflows"]] == [f"WF-{n:02d}" for n in range(1, 12)]
+    assert len(wf_info["workflows"]) == 12
+    assert [w["id"] for w in wf_info["workflows"]] == [f"WF-{n:02d}" for n in range(1, 13)]
     assert len(wf_info["common_terms"]) >= 4
 
     wire = wb_mod.format_workflow_baseline_for_wire(wf_info, max_chars=1400)
     assert len(wire) <= 1400
     assert "**Established Workflows (`docs/WORKFLOWS.md`)**:" in wire
     assert "**Common Terms**:" in wire
-    for n in range(1, 12):
+    for n in range(1, 13):
         assert f"WF-{n:02d}" in wire
 
     # Live read-in tools expose READY vs MISSING_BASELINE accurately
@@ -144,12 +144,12 @@ def test_v407_workflows_doc_glossary_structure_and_wire_readin(tmp_path: Path, m
         txt = json.dumps(baseline_resp)
         assert "MISSING_BASELINE" in txt
 
-        # Now copy real docs/WORKFLOWS.md into brown_repo and confirm READY index returns all WF-01..WF-11
+        # Now copy real docs/WORKFLOWS.md into brown_repo and confirm READY index returns all WF-01..WF-12
         (brown_repo / "docs").mkdir()
         shutil.copy2(REPO_ROOT / "docs" / "WORKFLOWS.md", brown_repo / "docs" / "WORKFLOWS.md")
         loaded_ready = _mcp_call(client, secret, 5, "load_session_into_gemini", {"session_identifier": cid_b, "lease_token": tok_b})
         assert loaded_ready["project_workflows"]["workflow_status"] == "READY"
-        assert len(loaded_ready["project_workflows"]["workflows"]) == 11
+        assert len(loaded_ready["project_workflows"]["workflows"]) == 12
         assert len(loaded_ready["project_workflows"]["common_terms"]) >= 4
 
 
