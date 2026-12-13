@@ -1,5 +1,5 @@
 /* SPDX-License-Identifier: Apache-2.0 */
-/* AGY-Nexus /web/v9 -- Git Wave Cockpit: Quiet Header, Single Graph Card, Balanced Split, Full-Width Diff Band & Mobile Polish */
+/* AGY-Nexus /web/v9 -- Git Wave Cockpit: Rollup Grid, Quiet Header, SVG Lanes, Tree, Diff Reader & Mobile Dock */
 
 @layer views {
   /* 1. Lane Accent Tokens (4-Palette x Light/Dark Parity) */
@@ -131,8 +131,7 @@
     background: color-mix(in oklab, var(--accent-primary) 18%, var(--bg-surface)); border-color: color-mix(in oklab, var(--accent-primary) 54%, var(--border-strong));
   }
 
-  /* 4. Balanced Top-Aligned Split, Single Graph Card & Un-Nested Inspector Stack */
-  .v9-git-split { display: grid; grid-template-columns: minmax(0, 1.35fr) minmax(360px, 1fr); gap: 12px; align-items: start; min-inline-size: 0; max-inline-size: 100%; }
+  /* 4. Un-Nested Inspector Container, Graph Surface & Mobile Back Control */
   .v9-git-graph-pane {
     background: var(--bg-surface); border: 1px solid var(--border-subtle); border-radius: var(--radius-card); padding: 0;
     box-shadow: var(--v9-shadow-card); display: flex; flex-direction: column; gap: 0; min-inline-size: 0; max-inline-size: 100%; overflow: hidden;
@@ -273,7 +272,7 @@
   .v9-git-pool-item { display: inline-flex; align-items: center; gap: 0.28rem; }
   .v9-git-pool-swatch { inline-size: 8px; block-size: 8px; border-radius: var(--radius-pill); flex-shrink: 0; }
 
-  /* 7. Collapsible File Tree, Generated Disclosure & Full-Width Lower Diff Band */
+  /* 7. Collapsible File Tree, Generated Disclosure & Unified Diff Reader */
   .v9-git-file-tree { display: flex; flex-direction: column; gap: 0.5rem; min-inline-size: 0; }
   .v9-git-tree-card {
     display: flex; flex-direction: column; gap: 0.55rem; padding: 14px 16px;
@@ -316,7 +315,6 @@
   .v9-git-files-more-btn:hover:not(:disabled) { background: color-mix(in oklab, var(--accent-primary) 8%, var(--bg-surface)); }
   .v9-git-files-more-btn:focus-visible { outline: 2px solid var(--accent-primary); outline-offset: -2px; }
 
-  .v9-git-diff-band { inline-size: 100%; min-inline-size: 0; max-inline-size: 100%; display: flex; flex-direction: column; gap: 0.6rem; }
   .v9-git-diff-reader { border: 1px solid var(--border-subtle); border-radius: var(--radius-card); background: var(--bg-surface); box-shadow: var(--v9-shadow-card); overflow: hidden; display: flex; flex-direction: column; min-inline-size: 0; }
   .v9-git-diff-hdr {
     display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 0.4rem;
@@ -341,7 +339,7 @@
   .v9-git-notice-banner { padding: 0.45rem 0.68rem; border-block-end: 1px solid var(--border-hairline); background: var(--status-warn-bg); color: var(--status-warn); font-size: var(--ts-xs); font-weight: 600; }
   .v9-git-notice-banner.is-binary { background: var(--bg-elevated); color: var(--text-secondary); }
   .v9-git-notice-banner.is-sensitive { background: var(--status-err-bg); color: var(--status-danger); }
-  .v9-git-notice-banner.is-truncated { background: color-mix(in oklab, var(--accent-primary) 9%, var(--bg-surface)); color: var(--accent-primary); }
+  .v9-git-notice-banner.is-truncated { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 0.5rem; background: color-mix(in oklab, var(--accent-primary) 9%, var(--bg-surface)); color: var(--accent-primary); }
   .v9-git-diff-body { overflow-x: auto; overflow-y: visible; max-block-size: none; font-family: var(--font-mono); font-size: 12px; line-height: 1.5; background: var(--bg-surface); }
   .v9-git-diff-line { display: flex; align-items: baseline; gap: 0.55rem; padding: 0 0.65rem; border-inline-start: 3px solid transparent; white-space: pre; min-inline-size: max-content; }
   .v9-git-diff-ln { min-inline-size: 2.6rem; text-align: end; color: var(--text-muted); user-select: none; font-size: 11px; flex-shrink: 0; }
@@ -374,14 +372,12 @@
 
 @layer utilities {
   .v9-git-stage.hidden, .v9-git-stage[hidden], .v9-git-rollup-grid.hidden,
-  .v9-git-inspector-pane.hidden, .v9-git-diff-band.hidden, .v9-git-diff-band[hidden] { display: none; }
+  .v9-git-inspector-pane.hidden { display: none; }
 
   @media (min-width: 1100px) {
-    .v9-git-split { grid-template-columns: minmax(0, 1.35fr) minmax(360px, 1fr); gap: 12px; }
     .v9-git-stats-grid { grid-template-columns: repeat(3, minmax(0, 1fr)); }
   }
   @media (min-width: 768px) and (max-width: 1099px) {
-    .v9-git-split { grid-template-columns: minmax(0, 1.12fr) minmax(300px, 368px); gap: 12px; }
     .v9-git-hdr, .v9-git-filterbar { gap: 0.38rem 0.5rem; }
     .v9-git-hdr-sub { max-inline-size: 20ch; }
     .v9-git-hdr-controls, .v9-git-filter-left { flex-wrap: nowrap; min-inline-size: 0; gap: 0.28rem; }
@@ -399,27 +395,9 @@
     }
     .v9-git-reset-btn, .v9-git-outer-btn, .v9-git-collapse-btn { padding-inline: 0.48rem; }
   }
-  @media (min-width: 768px) {
-    .v9-git-split[data-inspector-collapsed="true"] { grid-template-columns: minmax(0, 1fr); }
-    .v9-git-split[data-inspector-collapsed="true"] > .v9-git-inspector-pane { display: none; }
-  }
 
-  /* Mobile <= 767px: Stack Drill-Down, Compact Filter Header & 44px Touch Expanders */
+  /* Mobile <= 767px: Compact Filter Header & 44px Touch Expanders */
   @media (max-width: 767px) {
-    .v9-git-split { grid-template-columns: minmax(0, 1fr); gap: 10px; }
-    .v9-git-stage[data-mobile-pane="inspector"] > :is(.v9-git-hdr, .v9-git-filterbar),
-    .v9-git-stage:has(> .v9-git-split[data-mobile-pane="inspector"]) > :is(.v9-git-hdr, .v9-git-filterbar) { display: none; }
-    .v9-git-stage[data-mobile-pane="graph"] > .v9-git-split > .v9-git-inspector-pane,
-    .v9-git-stage:not([data-mobile-pane="inspector"]) > .v9-git-split:not([data-mobile-pane="inspector"]) > .v9-git-inspector-pane,
-    .v9-git-split[data-mobile-pane="graph"] > .v9-git-inspector-pane,
-    .v9-git-stage[data-mobile-pane="graph"] > .v9-git-diff-band,
-    .v9-git-stage:not([data-mobile-pane="inspector"]):not(:has(> .v9-git-split[data-mobile-pane="inspector"])) > .v9-git-diff-band { display: none; }
-    .v9-git-stage[data-mobile-pane="inspector"] > .v9-git-split > .v9-git-graph-pane,
-    .v9-git-split[data-mobile-pane="inspector"] > .v9-git-graph-pane { display: none; }
-    .v9-git-stage[data-mobile-pane="inspector"] > .v9-git-split > .v9-git-inspector-pane:not(.hidden):not([hidden]),
-    .v9-git-split[data-mobile-pane="inspector"] > .v9-git-inspector-pane:not(.hidden):not([hidden]),
-    .v9-git-stage[data-mobile-pane="inspector"] > .v9-git-diff-band:not(.hidden):not([hidden]) { display: flex; }
-
     .v9-git-collapse-btn { display: none; }
     .v9-git-hdr, .v9-git-filterbar { padding: 0 0 0.42rem; gap: 0.3rem 0.4rem; }
     .v9-git-hdr-left, .v9-git-filter-left { inline-size: 100%; gap: 0.2rem 0.45rem; }
@@ -451,7 +429,6 @@
     #v9MobileBottomNav.v9-bottom-nav:not(.hidden):not([hidden]), #v9MobileBottomNav:not(.hidden):not([hidden]) {
       grid-template-columns: repeat(6, minmax(0, 1fr)); grid-auto-flow: row; padding-inline: 2px;
     }
-    #v9MobileBottomNav .v9-bnav-label { font-size: 11px; line-height: 1.1; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; max-inline-size: 100%; }
   }
   @media (pointer: coarse) {
     .v9-git-card-inspect-btn, .v9-git-inspect-btn, .v9-git-mobile-back-btn, .v9-git-action-btn, .v9-git-more-btn, .v9-git-reset-btn, .v9-git-outer-btn { position: relative; }

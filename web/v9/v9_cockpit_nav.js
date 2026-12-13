@@ -11,7 +11,8 @@
   const ALLOWED_FALLBACK_DEMO_URLS = new Set(["https://github.com/FrankXLT/agy-nexus-mcp", "https://github.com/FrankXLT/quiet-ui-skills"].map((s) => s.toLowerCase()));
   const LEGACY_RELAY_TOKEN = "re" + "lay";
   const boundEls = typeof WeakSet !== "undefined" ? new WeakSet() : null;
-  let activeActions = {}, resizeBound = false, liveGitBadge = null;
+  let activeActions = {}, resizeBound = false;
+  const liveGitBadgesByPid = new Map();
 
   const getSt = () => (V9.state = V9.state || {});
   const getEl = (id) => (typeof document !== "undefined" && typeof document.getElementById === "function" ? document.getElementById(id) : null);
@@ -126,14 +127,16 @@
     const opList = Array.isArray(op) ? op : (Array.isArray(op?.projects) ? op.projects : (op && typeof op === "object" && !op.is_rollup ? [op] : []));
     return [...(Array.isArray(h.top_projects) ? h.top_projects : []), ...opList, ...(Array.isArray(h.idle_projects) ? h.idle_projects : []), ...(Array.isArray(h.projects) ? h.projects : []), ...(Array.isArray(wsTree?.projects) ? wsTree.projects : [])];
   }
+  const countHotPrimaryRepos = (repos) => (Array.isArray(repos) ? repos : []).filter((r) => r && r.is_registered !== false && !String(r.project_id || "").startsWith("ws:") && (Number(r?.summary?.dirty_count ?? r?.dirty_count ?? 0) > 0 || Number(r?.summary?.active_sessions_count ?? r?.active_sessions_count ?? 0) > 0)).length;
   function resolveGitDirtyCount(bundle, wsTree, projects, proj, ps, pid, effId) {
     if (pid) {
       const hit = [proj, ps, ...collectRawHierarchyProjects(bundle, wsTree).filter((r) => matchesProjKey(r, pid) || matchesProjKey(r, effId))].find((r) => r?.git_summary?.dirty_branches_count != null || r?.git_summary?.active_branches_count != null || readGitDirty(r) != null);
       const gs = hit?.git_summary;
       return gs && (gs.dirty_branches_count != null || gs.active_branches_count != null) ? Math.max(0, Number(gs.dirty_branches_count ?? gs.active_branches_count ?? 0)) : (hit ? readGitDirty(hit) || 0 : 0);
     }
-    const gr = bundle?.project_hierarchy?.git_rollup;
-    if (gr?.active_repo_count != null) return Math.max(0, Number(gr.active_repo_count || 0));
+    const gr = bundle?.project_hierarchy?.git_rollup, bootGr = getSt().bootDoc?.git_rollup;
+    const primCnt = gr?.active_repo_count ?? bootGr?.active_repo_count ?? bootGr?.dirty_repo_count;
+    if (primCnt != null) return Math.max(0, Number(primCnt || 0));
     if (projects.some(hasGitSignal)) return projects.filter(isGitRepoHot).length;
     const raw = collectRawHierarchyProjects(bundle, wsTree), seen = new Map();
     if (raw.some(hasGitSignal)) {
@@ -335,11 +338,14 @@
     el.textContent = String(n); el.setAttribute("data-count", String(n)); el.classList?.toggle?.("hidden", n <= 0); keepQuietSansEl(el);
   }
   function updateGitBadgeCount(n, pidOpt) {
-    if (n == null) { liveGitBadge = null; ["v9BadgeGit", "v9BnavBadgeGit"].forEach((id) => setBadgeEl(id, 0)); return 0; }
-    const count = Math.max(0, Number(n || 0));
     const pid = pidOpt !== undefined ? String(pidOpt || "").trim() : String(getSt().soloProject || "").trim();
-    liveGitBadge = { pid, count };
-    ["v9BadgeGit", "v9BnavBadgeGit"].forEach((id) => setBadgeEl(id, count));
+    if (n == null) {
+      if (pidOpt === undefined) liveGitBadgesByPid.clear(); else liveGitBadgesByPid.delete(pid);
+      if (pidOpt === undefined || String(getSt().soloProject || "").trim() === pid) ["v9BadgeGit", "v9BnavBadgeGit"].forEach((id) => setBadgeEl(id, 0));
+      return 0;
+    }
+    const count = Math.max(0, Number(n || 0)); liveGitBadgesByPid.set(pid, count);
+    if (pidOpt === undefined || String(getSt().soloProject || "").trim() === pid) ["v9BadgeGit", "v9BnavBadgeGit"].forEach((id) => setBadgeEl(id, count));
     return count;
   }
 
@@ -361,18 +367,14 @@
   }
 
   function syncRow2RightSlot(view, scoped, activeProj, pid, repo) {
-    const showPeriod = view === "analytics" || view === "billing", showMetric = view === "analytics";
-    const showCtx = !scoped && view === "docs";
+    const showPeriod = view === "analytics" || view === "billing", showMetric = view === "analytics", showCtx = !scoped && view === "docs";
     getEl("v9Row2Right")?.setAttribute?.("data-view", view);
     getEl("v9PeriodControlGroup")?.classList?.toggle?.("hidden", !showPeriod);
     const metricGrp = getEl("v9MetricGroup");
     if (metricGrp) { metricGrp.classList?.toggle?.("hidden", !showMetric); metricGrp.setAttribute?.("aria-hidden", String(!showMetric)); }
     ["v9PeriodPickerBtn", "v9PeriodTriggerLabel"].forEach((id) => keepQuietSansEl(getEl(id)));
     const ctxEl = getEl("v9Row2ContextPill");
-    if (ctxEl) {
-      ctxEl.classList?.toggle?.("hidden", !showCtx);
-      if (showCtx) { const label = formatContextPillLabel(scoped, activeProj, pid); ctxEl.textContent = label; ctxEl.setAttribute?.("title", label); }
-    }
+    if (ctxEl) { ctxEl.classList?.toggle?.("hidden", !showCtx); if (showCtx) { const label = formatContextPillLabel(scoped, activeProj, pid); ctxEl.textContent = label; ctxEl.setAttribute?.("title", label); } }
     getEl("v9OpenUploadBtn")?.classList?.toggle?.("hidden", !scoped);
     const repoLink = getEl("v9Row2RepoLink");
     if (repoLink) {
@@ -384,10 +386,7 @@
         if (prov) repoLink.setAttribute("data-provider", prov); else repoLink.removeAttribute?.("data-provider");
         repoLink.setAttribute("aria-label", repoTitle); repoLink.setAttribute("title", repoTitle);
         setRepoSvgContent(repoLink, prov, 16);
-      } else {
-        clearElChildren(repoLink);
-        ["href", "data-provider", "title", "aria-label"].forEach((a) => repoLink.removeAttribute?.(a));
-      }
+      } else { clearElChildren(repoLink); ["href", "data-provider", "title", "aria-label"].forEach((a) => repoLink.removeAttribute?.(a)); }
     }
   }
 
@@ -413,7 +412,8 @@
     const repoProj = (activeProj && (activeProj.repo_url || activeProj.repo_provider)) ? activeProj : (ps && matchesProjKey(ps, effPid) ? ps : activeProj);
     const repo = scoped ? resolveScopedRepo(repoProj, effPid) : { show: false, url: "", provider: "", label: "" };
     const counts = computeBadgeCounts(st.bundle, st.wsTree, st.notesData, effPid);
-    if (liveGitBadge && (liveGitBadge.pid === pid || liveGitBadge.pid === effPid)) counts.git = liveGitBadge.count;
+    const liveVal = liveGitBadgesByPid.has(pid) ? liveGitBadgesByPid.get(pid) : (effPid ? liveGitBadgesByPid.get(effPid) : undefined);
+    if (liveVal !== undefined) counts.git = liveVal;
     syncRow1(projects, activeProj, effPid, scoped, st, repo);
     syncRow2AndMobileTabs(view, scoped, counts);
     syncRow2RightSlot(view, scoped, activeProj, effPid, repo);
@@ -438,7 +438,6 @@
 
   function selectProjectScope(pid, opts) {
     const st = getSt(), nextPid = String(pid || "").trim();
-    if (liveGitBadge && liveGitBadge.pid !== nextPid) liveGitBadge = null;
     setScopeFields(st, nextPid);
     const curView = normalizeCockpitView(opts?.view ?? st.cockpitView ?? st.surfaceView, Boolean(nextPid));
     st.cockpitView = curView; st.surfaceView = surfaceForView(curView);
@@ -493,6 +492,6 @@
   V9.CockpitNav = {
     VALID_VIEWS, SYMMETRIC_VIEWS,
     syncChrome, selectProjectScope, selectView, jumpToQuotaPacers, jumpToHomePools: jumpToQuotaPacers,
-    normalizeCockpitView, computeBadgeCounts, updateGitBadgeCount, setGitDirtyCount: updateGitBadgeCount, formatContextPillLabel, bindEvents,
+    normalizeCockpitView, computeBadgeCounts, updateGitBadgeCount, setGitDirtyCount: updateGitBadgeCount, countHotPrimaryRepos, formatContextPillLabel, bindEvents,
   };
 })(typeof globalThis !== "undefined" ? globalThis : (typeof window !== "undefined" ? window : {}));

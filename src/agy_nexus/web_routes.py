@@ -34,7 +34,7 @@ PWA_ASSETS: dict[str, bytes] = {
     **{k: _CSS for k in (
         "gallery_page.css", "v9/v9_layers.css", "v9/v9_palettes.css", "v9/v9_shell.css", "v9/v9_cockpit.css", "v9/v9_profile_drawer.css", "v9/v9_profile_drawer_ext.css", "v9/v9_rail.css", "v9/v9_analytics.css",
         "v9/v9_quota_cards.css", "v9/v9_billing_client.css", "v9/v9_efficiency_card.css", "v9/v9_live_quota.css", "v9/v9_workspace.css", "v9/v9_tables_and_rail.css", "v9/v9_tables_singleline.css", "v9/v9_errors_drawer.css",
-        "v9/v9_catalog_banner.css", "v9/v9_settings.css", "v9/v9_passkeys.css", "v9/v9_workspace_notes.css", "v9/v9_notifications.css", "v9/v9_git.css", "v9/vendor/quiet-ui-tokens.css", "v9/vendor/quiet-evidence-bundle.css",
+        "v9/v9_catalog_banner.css", "v9/v9_settings.css", "v9/v9_passkeys.css", "v9/v9_workspace_notes.css", "v9/v9_notifications.css", "v9/v9_git.css", "v9/v9_git_rail.css", "v9/vendor/quiet-ui-tokens.css", "v9/vendor/quiet-evidence-bundle.css",
     )},
     **{k: _JS for k in (
         "demo_snapshot.js", "gallery_select.js", "gallery_page.js", "sheet_builder.js", "sw.js", "v9/v9_auth_boot.js", "v9/v9_ui_shared.js", "v9/v9_state.js", "v9/v9_table_sort.js", "v9/v9_spark_bars.js",
@@ -44,7 +44,7 @@ PWA_ASSETS: dict[str, bytes] = {
         "v9/v9_errors_card.js", "v9/v9_live_quota.js", "v9/v9_efficiency_card.js", "v9/v9_workload_tables.js", "v9/v9_analytics_state.js", "v9/v9_analytics.js", "v9/v9_project_view.js", "v9/v9_hierarchy.js",
         "v9/v9_markdown.js", "v9/v9_workspaces_state.js", "v9/v9_projects_modal.js", "v9/v9_cockpit_nav.js", "v9/v9_workspace.js", "v9/v9_gallery.js", "v9/v9_lightbox_pins.js", "v9/v9_lightbox.js", "v9/v9_handoffs_view.js",
         "v9/v9_workspace_notes.js", "v9/v9_toast.js", "v9/v9_notifications.js", "v9/v9_issue_markup.js", "v9/v9_github_auth.js", "v9/v9_issue_tracker.js", "v9/v9_git_data.js", "v9/v9_git_graph.js", "v9/v9_git_inspector.js",
-        "v9/v9_git_view.js", "v9/v9_app.js", "v9/vendor/echarts.min.js", "v9/vendor/quiet-evidence-bundle.js", "v9/vendor/echarts-layout-defaults.js", "v9/vendor/echarts-quiet-adapter.js",
+        "v9/v9_git_rail.js", "v9/v9_git_view.js", "v9/v9_app.js", "v9/vendor/echarts.min.js", "v9/vendor/quiet-evidence-bundle.js", "v9/vendor/echarts-layout-defaults.js", "v9/vendor/echarts-quiet-adapter.js",
     )},
     **{k: _PNG for k in ("icon-192.png", "icon-512.png", "demo_thumb_desktop.png", "demo_thumb_workspace.png", "demo_thumb_foldable.png", "demo_thumb_mobile.png", "demo_thumb_health.png")},
     "v9/index.html": b"text/html; charset=utf-8", "manifest.webmanifest": b"application/manifest+json; charset=utf-8", "icon.svg": b"image/svg+xml", "v9/vendor/THIRD_PARTY_LICENSES.txt": b"text/plain; charset=utf-8",
@@ -161,7 +161,6 @@ def _stats_cache_put(cache_key: tuple[Any, ...], payload_b: bytes, expected_gen:
 
 _AUTH_REQUIRED_MSG = "Authentication required. Sign in with Passkey or approved-IP recovery password."
 
-
 def _extract_query_pass(raw_qs: str) -> str:
     """Extract optional passphrase or password query parameter from raw query string."""
     if not raw_qs:
@@ -169,11 +168,9 @@ def _extract_query_pass(raw_qs: str) -> str:
     qs_map = urllib.parse.parse_qs(raw_qs, keep_blank_values=True)
     return next((val for k in ("passphrase", "password") if (vals := qs_map.get(k)) and (val := (vals[0] or "").strip())), "")
 
-
 def _authorized_web_request(headers: list[tuple[bytes, bytes]], scope: dict[str, Any] | None = None) -> bool:
     """Verify Bearer PATH_SECRET, approved-IP recovery password, or passkey session cookie."""
     return authorize_web_request(headers, check_passphrase_fn=verify_recovery_password, scope=scope) is not None
-
 
 def _resolve_html_boot_auth(headers: Any, bg_dir: Path | str | None = None, *, scope: dict[str, Any] | None = None) -> dict[str, Any]:
     """Resolve fast first-frame boot auth state from cookie, Bearer/recovery password, and registered passkeys."""

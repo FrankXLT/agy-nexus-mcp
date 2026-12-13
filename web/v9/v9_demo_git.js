@@ -412,12 +412,13 @@
   const MERGE_KEYS = ["dirty_count", "staged_count", "modified_count", "untracked_count", "additions", "deletions", "branch_count", "worktree_count", "ahead", "behind", "active_sessions_count"];
   function mergeGitSummaries(summaries) {
     const avail = (summaries || []).filter((s) => s && typeof s === "object" && s.available !== false);
-    const out = { available: avail.length > 0, repo_count: 0, dirty_repo_count: 0, head_at: "", active_branches: [] };
+    const out = { available: avail.length > 0, repo_count: 0, dirty_repo_count: 0, active_repo_count: 0, head_at: "", active_branches: [] };
     MERGE_KEYS.forEach((k) => { out[k] = 0; });
     avail.forEach((s) => {
-      const rc = Number(s.repo_count || 0);
+      const rc = Number(s.repo_count || 0), isRollup = rc > 1 || ("repo_count" in s && "dirty_repo_count" in s && rc > 0);
       out.repo_count += rc > 0 ? rc : 1;
-      out.dirty_repo_count += (rc > 1 || ("repo_count" in s && "dirty_repo_count" in s && rc > 0)) ? Number(s.dirty_repo_count || 0) : (Number(s.dirty_count || 0) > 0 ? 1 : 0);
+      out.dirty_repo_count += isRollup ? Number(s.dirty_repo_count || 0) : (Number(s.dirty_count || 0) > 0 ? 1 : 0);
+      out.active_repo_count += isRollup ? Number(s.active_repo_count ?? s.dirty_repo_count ?? 0) : (Number(s.dirty_count || 0) > 0 || Number(s.active_sessions_count || 0) > 0 ? 1 : 0);
       MERGE_KEYS.forEach((k) => { out[k] += Number(s[k] || 0); });
       if (String(s.head_at || "") > out.head_at) out.head_at = String(s.head_at || "");
       if (s.active_branch && s.repo_id) out.active_branches.push({ repo_id: s.repo_id, branch: s.active_branch });
@@ -426,7 +427,16 @@
   }
   function decorateHierarchyWithGit(projectHierarchy, projectScope) {
     if (!projectHierarchy || typeof projectHierarchy !== "object") return projectHierarchy;
-    const fx = resolveFixtures(), seen = [];
+    const fx = resolveFixtures(), seen = [], seenKeys = new Set(), seenRepoKeys = new Set();
+    const recordSeen = (s, p) => {
+      if (!s || typeof s !== "object") return;
+      const pid = p && !String(p.project_id || "").startsWith("ws:") ? p.project_id : "";
+      const k = normSlug(s.repo_id || s.repo_slug || (p && (p.repo_slug || p.slug || pid || p.project_name || p.project_id)) || "");
+      if (k && seenKeys.has(k)) return;
+      if (k) seenKeys.add(k);
+      [s.repo_id, s.repo_slug, p && p.slug, p && p.repo_slug, pid, p && p.project_name].map(normSlug).filter(Boolean).forEach((ak) => seenRepoKeys.add(ak));
+      seen.push(s);
+    };
     const attachProj = (p) => {
       if (!p || typeof p !== "object") return;
       if (!p.git_summary) {
@@ -434,14 +444,21 @@
         const repo = fx.repos.find((r) => keys.some((k) => matchRepo(r, k)));
         if (repo) p.git_summary = summaryFromRepo(repo);
       }
-      if (p.git_summary) seen.push(p.git_summary);
+      if (p.git_summary) recordSeen(p.git_summary, p);
     };
     ["top_projects", "idle_projects", "projects"].forEach((k) => { if (Array.isArray(projectHierarchy[k])) projectHierarchy[k].forEach(attachProj); });
     const op = projectHierarchy.other_projects;
     if (Array.isArray(op)) op.forEach(attachProj);
     else if (op && typeof op === "object" && Array.isArray(op.projects)) { op.projects.forEach(attachProj); if (!op.git_summary) op.git_summary = mergeGitSummaries(op.projects.map((p) => p && p.git_summary)); }
-    const rollup = projectHierarchy.git_rollup || mergeGitSummaries(seen.length ? seen : fx.repos.map(summaryFromRepo));
-    if (!projectHierarchy.git_rollup) projectHierarchy.git_rollup = rollup;
+    if (!projectHierarchy.git_rollup) {
+      const regRepos = fx.repos.filter((r) => r && r.is_registered !== false && !String(r.project_id || "").startsWith("ws:"));
+      regRepos.forEach((r) => {
+        const keys = [r.repo_id, r.repo_slug, r.slug, r.project_id, r.name, r.project_name].map(normSlug).filter(Boolean);
+        if (!keys.some((k) => seenRepoKeys.has(k))) recordSeen(summaryFromRepo(r), r);
+      });
+      projectHierarchy.git_rollup = mergeGitSummaries(seen);
+    }
+    const rollup = projectHierarchy.git_rollup;
     [projectScope, projectHierarchy.project_scope].forEach((sc) => {
       if (!sc || typeof sc !== "object") return;
       attachProj(sc);

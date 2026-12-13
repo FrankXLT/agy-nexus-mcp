@@ -17,6 +17,7 @@ from agy_nexus.fleet_index import get_warm_ledger_snapshot
 from agy_nexus.git_attribution import attribute_commits_three_tier, build_branch_session_rollups
 from agy_nexus.git_diff import get_git_diff_payload, get_git_status_tree
 from agy_nexus.git_topology import (
+    compute_registered_git_rollup,
     discover_registered_repos,
     get_repo_topology_cached,
     resolve_safe_git_repo,
@@ -181,6 +182,10 @@ def _load_repos_sync(project_id: str) -> dict[str, Any]:
             summary["active_sessions_count"] = max(int(summary.get("active_sessions_count") or 0), len(sids))
     except Exception as exc:
         _LOG.warning("Failed to enrich active_sessions_count for git repos: %s", exc)
+    if not pid:
+        import agy_nexus.config as cfg
+        rollup = compute_registered_git_rollup(repos, bg_dir=cfg.AGY_BG_DIR, write_cache=True)
+        return {"ok": True, "demo": False, "repos": repos, "git_rollup": rollup}
     return {"ok": True, "demo": False, "repos": repos}
 
 

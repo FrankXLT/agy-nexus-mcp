@@ -14,7 +14,7 @@
   const BADGE_IDS = ["v9BadgeHandoffs", "v9BnavBadgeHandoffs", "v9BadgeRelays", "v9BnavBadgeRelays", "v9BadgeDocs", "v9BnavBadgeDocs", "v9BadgeGit", "v9BnavBadgeGit"];
   const VIEW_SECTIONS = [["analytics", "v9AnalyticsView"], ["billing", "v9BillingView"], ["handoffs", "v9HandoffsView"], ["relays", "v9RelaysView"], ["docs", "v9DocsView"], ["git", "v9GitView"]];
   const resetScrollTop = () => { window.scrollTo?.(0, 0); if (document.documentElement) document.documentElement.scrollTop = 0; };
-  let statsSeq = 0, wsTreeSeq = 0, notesSeq = 0, bootFetched = false, lastPacerPeriodSig = "", lastMobileHeat = window.innerWidth <= 639, loadedBundlePid = "__init__", activeRenderedView = "";
+  let statsSeq = 0, wsTreeSeq = 0, notesSeq = 0, bootFetched = false, gitReposBootPrefetched = false, lastPacerPeriodSig = "", lastMobileHeat = window.innerWidth <= 639, loadedBundlePid = "__init__", activeRenderedView = "";
   function normalizeView(raw, hasProject) {
     const scoped = hasProject !== undefined ? Boolean(hasProject) : Boolean(String(st.soloProject || "").trim());
     if (typeof V9.CockpitNav?.normalizeCockpitView === "function") return V9.CockpitNav.normalizeCockpitView(raw, scoped);
@@ -59,7 +59,7 @@
     else { V9.CatalogBanner?.refreshUi?.(); syncCockpitChrome({ view }); }
   }
   function lockAndReset(reasonMsg) {
-    statsSeq += 1; ++wsTreeSeq; ++notesSeq; bootFetched = false; lastPacerPeriodSig = ""; loadedBundlePid = "__init__"; activeRenderedView = ""; setUpdatingHint(false);
+    statsSeq += 1; ++wsTreeSeq; ++notesSeq; bootFetched = false; gitReposBootPrefetched = false; lastPacerPeriodSig = ""; loadedBundlePid = "__init__"; activeRenderedView = ""; setUpdatingHint(false);
     window.V9AuthBoot?.clearWarmStats?.();
     if (typeof window !== "undefined") window.__V9_EARLY_AUTH = null;
     clearLegacyPassphrase(); try { localStorage.removeItem("nexus_demo_mode"); } catch (_e) {}
@@ -86,8 +86,12 @@
     BADGE_IDS.forEach((id) => { const el = document.getElementById(id); if (el) { el.textContent = "0"; el.classList.add("hidden"); } });
     syncCockpitChrome(); V9.syncUrlState?.(); updateVisibility(); getPasskeys()?.syncPasskeyButton?.();
   }
+  function resetGitOnLiveUnlock() {
+    const wasDemo = Boolean(st.demoMode); st.demoMode = false; gitReposBootPrefetched = false; st.bootDoc = null;
+    if (wasDemo) { V9.GitView?.reset?.(); V9.CockpitNav?.updateGitBadgeCount?.(null); }
+  }
   function hydrateUnlocked(arg1, arg2) {
-    st.demoMode = false;
+    resetGitOnLiveUnlock();
     try { localStorage.removeItem("nexus_demo_mode"); } catch (_e) {}
     V9.syncUrlState?.(); updateVisibility();
     if (isLiveAuth()) { V9.Notifications?.hydrateFromBootAuth?.(); V9.Notifications?.startSSE?.(); V9.Notifications?.handlePendingDeepLink?.(); }
@@ -268,15 +272,22 @@
         const fromBoot = !st.bundle && seq === statsSeq;
         if (fromBoot) {
           V9.Analytics?.renderBootSummary?.(bootDoc);
-          if (bootDoc.code_health || bootDoc.modular_hygiene || bootDoc.routing_telemetry || bootDoc.backup_321) {
-            V9.ProfileDrawer?.renderHealthDrawer?.(bootDoc); V9.AboutModal?.renderHealth?.(bootDoc);
-          }
+          if (bootDoc.code_health || bootDoc.modular_hygiene || bootDoc.routing_telemetry || bootDoc.backup_321) { V9.ProfileDrawer?.renderHealthDrawer?.(bootDoc); V9.AboutModal?.renderHealth?.(bootDoc); }
         }
         syncCockpitChrome();
         V9.CatalogBanner?.syncPulsePricing?.(bootDoc.pulse_pricing); const dotRes = V9.AboutModal?.syncUpdateDot?.(bootDoc);
         const markBoot = () => { if (fromBoot && !st.bundle && seq === statsSeq && (st.releaseInfo || bootDoc.version_info || V9.Analytics?.renderBootSummary)) st.releaseInfo = { ...(st.releaseInfo || bootDoc.version_info || {}), _fromBootSummary: true }; };
         markBoot();
         if (dotRes && typeof dotRes.then === "function") dotRes.then(markBoot).catch(() => {});
+      }).catch(() => {});
+    }
+    if ((!gitReposBootPrefetched || force) && !st.soloProject && typeof V9.GitData?.fetchRepos === "function") {
+      gitReposBootPrefetched = true;
+      Promise.resolve(V9.GitData.fetchRepos("")).then((repoRes) => {
+        if (st.soloProject || !isLiveAuth() || st.demoMode || !Array.isArray(repoRes?.repos)) return;
+        const cnt = typeof V9.CockpitNav?.countHotPrimaryRepos === "function" ? V9.CockpitNav.countHotPrimaryRepos(repoRes.repos)
+          : repoRes.repos.filter((r) => r && r.is_registered !== false && !String(r.project_id || "").startsWith("ws:") && (Number(r?.summary?.dirty_count ?? r?.dirty_count ?? 0) > 0 || Number(r?.summary?.active_sessions_count ?? r?.active_sessions_count ?? 0) > 0)).length;
+        V9.CockpitNav?.updateGitBadgeCount?.(cnt, ""); syncCockpitChrome();
       }).catch(() => {});
     }
     const periodSig = [st.timeframe, st.mode, st.offset, st.anchorDate || ""].join("|"), periodChanged = periodSig !== lastPacerPeriodSig;
@@ -313,11 +324,7 @@
       if (seq !== statsSeq) return false;
       setUpdatingHint(false); resetUnlockBtn();
       if (err.status === 401 || err.status === 403) lockAndReset("Invalid or locked passphrase. Try again or preview Demo.");
-      else {
-        if (!st.bundle && !st.sessionUnlocked) { st.passphrase = ""; st.authMethod = ""; }
-        if (authStatus) authStatus.textContent = `Stats unavailable: ${err.message}`;
-        V9.showToast?.(`Stats unavailable: ${err.message}`); updateVisibility();
-      }
+      else { if (!st.bundle && !st.sessionUnlocked) { st.passphrase = ""; st.authMethod = ""; } if (authStatus) authStatus.textContent = `Stats unavailable: ${err.message}`; V9.showToast?.(`Stats unavailable: ${err.message}`); updateVisibility(); }
       return false;
     }
   }
@@ -329,13 +336,10 @@
   function bindHeaderEvents() {
     V9.CockpitNav?.bindEvents?.(appActions); V9.ProjectsModal?.bindEvents?.();
     document.getElementById("v9BrandLink")?.addEventListener("click", (e) => { const handled = e.defaultPrevented; e.preventDefault(); if (!handled) openProjectScope("", "analytics"); });
-    if (!V9.ProfileDrawer?.init?.()) {
-      document.getElementById("v9LockBtn")?.addEventListener("click", async () => {
-        const wasLive = isLiveAuth() && !st.demoMode;
-        if (wasLive && getPasskeys()?.logoutSession) await getPasskeys().logoutSession(true); else { lockAndReset(""); getPasskeys()?.probeAuthStatus?.(); }
-        focusAuthTarget();
-      });
-    }
+    if (!V9.ProfileDrawer?.init?.()) document.getElementById("v9LockBtn")?.addEventListener("click", async () => {
+      if (isLiveAuth() && !st.demoMode && getPasskeys()?.logoutSession) await getPasskeys().logoutSession(true); else { lockAndReset(""); getPasskeys()?.probeAuthStatus?.(); }
+      focusAuthTarget();
+    });
     function closePeriodPopover(restoreFocus) {
       const pBtn = document.getElementById("v9PeriodPickerBtn"), pPop = document.getElementById("v9PeriodPopover");
       document.getElementById("v9Row2Bar")?.classList?.remove("is-popover-open");
@@ -372,11 +376,7 @@
       const submitFallback = async (e) => {
         e?.preventDefault?.(); if (fallbackBusy) return;
         const passEl = document.getElementById("v9PassInput"), pass = passEl?.value?.trim?.() || "";
-        if (!pass) {
-          passEl?.setAttribute?.("aria-invalid", "true"); passEl?.focus?.();
-          const sEl = document.getElementById("v9AuthStatus"); if (sEl) sEl.textContent = "Enter your recovery password to sign in.";
-          return;
-        }
+        if (!pass) { passEl?.setAttribute?.("aria-invalid", "true"); passEl?.focus?.(); const sEl = document.getElementById("v9AuthStatus"); if (sEl) sEl.textContent = "Enter your recovery password to sign in."; return; }
         fallbackBusy = true;
         unlockBtns.forEach((b) => { b.disabled = true; b.setAttribute?.("aria-busy", "true"); b.textContent = "Unlocking..."; });
         st.passphrase = pass;
@@ -388,7 +388,7 @@
     document.getElementById("v9PreviewDemoBtn")?.addEventListener("click", () => {
       clearLegacyPassphrase();
       if (typeof window !== "undefined") window.__V9_EARLY_AUTH = null;
-      setUpdatingHint(false); st.passphrase = ""; st.sessionUnlocked = false; st.authMethod = ""; st.bootDoc = null; V9.CatalogBanner?.reset?.(); st.demoMode = true; st.offset = 0; st.pacerData = null; st.liveQuotaSnap = null; lastPacerPeriodSig = "";
+      setUpdatingHint(false); gitReposBootPrefetched = false; st.passphrase = ""; st.sessionUnlocked = false; st.authMethod = ""; st.bootDoc = null; V9.CatalogBanner?.reset?.(); V9.GitView?.reset?.(); V9.CockpitNav?.updateGitBadgeCount?.(null); st.demoMode = true; st.offset = 0; st.pacerData = null; st.liveQuotaSnap = null; lastPacerPeriodSig = "";
       if (!isDemoPresetAvailable(st.timeframe, st.mode)) { st.timeframe = "month"; st.mode = "to_date"; }
       try { localStorage.setItem("nexus_demo_mode", "1"); } catch (_e) {}
       if (st.cockpitView === "docs") V9.Workspace?.initWorkspace?.();

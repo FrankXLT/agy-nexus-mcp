@@ -6,12 +6,21 @@
   const V9 = (root.AgyV9 = root.AgyV9 || root.V9 || {});
   if (!root.V9) root.V9 = V9;
 
+  const lsGetDrawerPinned = () => {
+    try {
+      const vw = typeof root.innerWidth === "number" ? root.innerWidth : 0;
+      return (!vw || vw >= 1440) && typeof localStorage !== "undefined" && localStorage.getItem("nexus_v9_git_drawer_pinned") === "1";
+    } catch (_) { return false; }
+  };
+  const lsSetDrawerPinned = (val) => { try { if (typeof localStorage !== "undefined") localStorage.setItem("nexus_v9_git_drawer_pinned", val ? "1" : "0"); } catch (_) {} };
+
   const INITIAL_STATE = () => ({
     host: null, projectId: "", repos: [], selectedRepoId: "", selectedWorktreeId: "",
     model: null, branchRef: "all", ownerMode: "all", statusFilter: "all", searchQuery: "",
     commitLimit: 15, wrapDiff: false, selectedNodeId: "",
     diffScope: "unstaged", selectedPath: "", diff: null, commitFiles: null,
-    diffLoading: false, diffError: "", mobilePane: "graph", inspectorCollapsed: false,
+    diffLoading: false, diffError: "", mobilePane: "graph",
+    filesCollapsed: false, railOpen: false, drawerPinned: lsGetDrawerPinned(), railOpenSource: "",
     lastTriggerEl: null, lastTriggerNodeId: "", loadSeq: 0, diffSeq: 0, lastDirtyKey: "",
   });
   const GENERATED_FILE_RE = /^(?:.*\/)?(?:demo_snapshot\.js|bundle_manifest\.json|.*(?:\.min\.(?:js|css)|_bundle\.\w+|\.map))$|\/dist\//i;
@@ -28,6 +37,7 @@
   const clearEl = (n) => { if (!n) return; if (typeof n.replaceChildren === "function") n.replaceChildren(); else while (n.firstChild) n.removeChild(n.firstChild); };
   const getHost = (explicit) => explicit || (vs.host && vs.host.isConnected !== false ? vs.host : null) || (typeof document !== "undefined" ? document.getElementById("v9GitHost") : null);
   const setMobilePaneAttr = (host, pane) => { const h = host || getHost(); h?.querySelector?.(".v9-git-stage")?.setAttribute("data-mobile-pane", pane); h?.querySelector?.(".v9-git-split")?.setAttribute("data-mobile-pane", pane); };
+  const isVisible = (n) => { if (!n || n.isConnected === false) return false; if (typeof getComputedStyle !== "function") return true; for (let c = n; c && c.nodeType === 1; c = c.parentElement) { const s = getComputedStyle(c); if (s && (s.display === "none" || s.visibility === "hidden")) return false; } return true; };
 
   function syncDirtyBadge(count) {
     const n = Math.max(0, Number(count || 0)), key = `${vs.projectId}:${n}`;
@@ -72,6 +82,7 @@
   }
 
   function renderAuthCard(host, msg) {
+    V9.GitRail?.destroy?.();
     clearEl(host);
     const stage = el("div", "v9-git-stage"), card = el("div", "v9-git-stats-card");
     card.append(el("h3", "v9-git-stats-title", "Sign in / Unlock to view live Git repositories"), el("div", "v9-git-notice-banner", msg || "Authentication is required to inspect live Git repositories and diffs."));
@@ -101,9 +112,10 @@
       return Boolean((pid && modalIds.has(pid)) || (sl && modalSlugs.has(sl)));
     };
     const isExplicitSib = (r) => r?.is_registered === false || String(r?.project_id || "").startsWith("ws:");
+    const isExplicitReg = (r) => r?.is_registered === true && !String(r?.project_id || "").startsWith("ws:");
     const overlap = modalIds.size || modalSlugs.size ? repos.filter((r) => !isExplicitSib(r) && matchesModal(r)).length : 0;
     const filterByModal = (Array.isArray(modalProjs) && modalProjs.length > 0) && overlap >= 3;
-    const isSiblingRepo = (r) => isExplicitSib(r) || (filterByModal && !matchesModal(r));
+    const isSiblingRepo = (r) => isExplicitSib(r) || (!isExplicitReg(r) && filterByModal && !matchesModal(r));
     const primaryRepos = [], siblingRepos = [];
     repos.forEach((r) => (isSiblingRepo(r) ? siblingRepos : primaryRepos).push(r));
     return { primaryRepos, siblingRepos };
@@ -139,11 +151,12 @@
   }
 
   function renderHomeRollup(host) {
+    V9.GitRail?.destroy?.();
     clearEl(host);
     const stage = el("div", "v9-git-stage"), repos = (vs.repos = dedupeRepos(vs.repos));
     const { primaryRepos, siblingRepos } = partitionRollupRepos(repos);
     const activeDirty = primaryRepos.filter((r) => Number(r?.summary?.dirty_count || 0) > 0 || Number(r?.summary?.active_sessions_count || 0) > 0).length;
-    syncDirtyBadge(activeDirty);
+    const hotRegistered = typeof V9.CockpitNav?.countHotPrimaryRepos === "function" ? V9.CockpitNav.countHotPrimaryRepos(repos) : activeDirty; syncDirtyBadge(hotRegistered);
     const hdr = el("div", "v9-git-hdr"), hLeft = el("div", "v9-git-hdr-left");
     const repoCountTxt = `${primaryRepos.length} ${primaryRepos.length === 1 ? "repository" : "repositories"}`;
     const subTxt = primaryRepos.length ? (activeDirty > 0 ? `${repoCountTxt} \u00b7 ${activeDirty} active/dirty` : `${repoCountTxt} \u00b7 all clean`) : repoCountTxt;
@@ -192,45 +205,15 @@
     return sel;
   }
 
-  function buildFilterBar(model) {
-    const bar = el("div", "v9-git-hdr v9-git-filterbar"), left = el("div", "v9-git-hdr-left v9-git-filter-left"), controls = el("div", "v9-git-hdr-controls v9-git-filter-right");
-    const repoTitle = String(model.repo?.title || model.repo?.project_name || model.repo?.name || model.repo?.slug || model.repo_id || vs.projectId || "").trim();
-    const activeBr = String(model.head_branch || model.repo?.summary?.active_branch || model.default_branch || "").trim();
-    const subTxt = [repoTitle, activeBr].filter(Boolean).join(" \u00b7 ");
-    left.appendChild(el("h2", "v9-git-hdr-title", "Git"));
-    if (subTxt) left.appendChild(el("span", "v9-git-hdr-sub", subTxt));
-    if (vs.repos.length > 1) {
-      controls.appendChild(buildSelect(vs.repos.map((r) => {
-        const sub = r.display_path ? String(r.display_path).split("/").filter(Boolean).slice(-1)[0] : "", lbl = r.title || r.project_name || r.name || r.slug || r.repo_id;
-        return [r.repo_id, sub && String(r.repo_id).includes("::") ? `${lbl} (${sub})` : lbl];
-      }), vs.selectedRepoId || model.repo_id, "Repository", (val) => {
-        Object.assign(vs, { selectedRepoId: val, selectedWorktreeId: "", selectedNodeId: "", selectedPath: "", branchRef: "all", ownerMode: "all", statusFilter: "all", searchQuery: "", commitLimit: 15 });
-        loadScopedCockpit();
-      }));
-    }
-    const brOpts = [["all", "All Branches"], ...(model.branches || []).map((b) => [b.ref || b.name, b.tag ? `${b.name} (${b.tag})` : b.name]), ...(model.worktrees || []).map((w) => [`wt:${w.worktree_id}`, `wt: ${w.label || w.branch || w.worktree_id}`])];
-    const authOpts = [["all", "All Authors"], ...(model.collaborators || []).map((c) => [`author:${c.initials || c.name}`, `${c.name} (${c.initials})`])];
-    const statusOpts = [["all", "All Status"], ["active", "Active Only"], ["dirty", "Dirty / Working"], ...(model.sessions || []).map((s) => [`session:${s.conversation_id}`, `Session ${s.short_id || s.conversation_id.slice(0, 8)}`])];
-    const searchInput = el("input", "v9-git-search", null, { type: "search", placeholder: "Search...", "aria-label": "Search commits", value: vs.searchQuery || "" });
-    searchInput.value = vs.searchQuery || "";
-    searchInput.addEventListener("input", () => { vs.searchQuery = searchInput.value; renderGraphOnly(getHost()?.querySelector?.(".v9-git-graph-pane")); });
-    const resetBtn = el("button", "v9-git-reset-btn", "Reset", { type: "button", title: "Reset filters" });
-    resetBtn.addEventListener("click", () => { Object.assign(vs, { branchRef: "all", ownerMode: "all", statusFilter: "all", searchQuery: "", commitLimit: 15 }); renderScopedPanes(); });
-    const expanded = !vs.inspectorCollapsed, colBtn = el("button", "v9-git-collapse-btn", expanded ? "Hide Inspector" : "Show Inspector", { type: "button", "aria-expanded": String(expanded) });
-    colBtn.addEventListener("click", () => {
-      vs.inspectorCollapsed = !vs.inspectorCollapsed;
-      getHost()?.querySelector?.(".v9-git-split")?.setAttribute("data-inspector-collapsed", String(vs.inspectorCollapsed));
-      colBtn.setAttribute("aria-expanded", String(!vs.inspectorCollapsed));
-      colBtn.textContent = vs.inspectorCollapsed ? "Show Inspector" : "Hide Inspector";
+  function buildRepoSelect(model) {
+    if (!Array.isArray(vs.repos) || vs.repos.length <= 1) return null;
+    return buildSelect(vs.repos.map((r) => {
+      const sub = r.display_path ? String(r.display_path).split("/").filter(Boolean).slice(-1)[0] : "", lbl = r.title || r.project_name || r.name || r.slug || r.repo_id;
+      return [r.repo_id, sub && String(r.repo_id).includes("::") ? `${lbl} (${sub})` : lbl];
+    }), vs.selectedRepoId || model?.repo_id || "", "Repository", (val) => {
+      Object.assign(vs, { selectedRepoId: val, selectedWorktreeId: "", selectedNodeId: "", selectedPath: "", branchRef: "all", ownerMode: "all", statusFilter: "all", searchQuery: "", commitLimit: 15 });
+      loadScopedCockpit();
     });
-    controls.append(
-      buildSelect(brOpts, vs.branchRef, "Branch or worktree", (val) => { vs.branchRef = val || "all"; renderScopedPanes(); }),
-      buildSelect(authOpts, vs.ownerMode.startsWith("author:") ? vs.ownerMode : "all", "Author filter", (v) => { vs.ownerMode = v || "all"; renderScopedPanes(); }),
-      buildSelect(statusOpts, vs.statusFilter || "all", "Status filter", (v) => { vs.statusFilter = v || "all"; renderScopedPanes(); }),
-      searchInput, resetBtn, colBtn,
-    );
-    bar.append(left, controls);
-    return bar;
   }
 
   function pickDefaultTipFile(model) {
@@ -266,18 +249,27 @@
     if (!vs.model || !V9.GitData?.fetchDiff) return;
     const seq = ++vs.diffSeq, lSeq = vs.loadSeq, isAppend = typeof appendOffset === "number" && appendOffset > 0 && vs.diff;
     if (!isAppend) { vs.diffLoading = true; vs.diffError = ""; renderInspectorOnly(); }
+    const req = (path, off) => V9.GitData.fetchDiff({
+      repo: vs.model.repo_id, projectId: vs.projectId, worktree: selection?.worktree?.worktree_id || vs.model.status?.worktree_id || "",
+      scope: vs.diffScope, commit: vs.diffScope === "commit" ? (selection?.commit?.sha || vs.model.head_sha || "") : "", path, offset_lines: off,
+    });
     try {
-      const res = await V9.GitData.fetchDiff({
-        repo: vs.model.repo_id, projectId: vs.projectId,
-        worktree: selection?.worktree?.worktree_id || vs.model.status?.worktree_id || "",
-        scope: vs.diffScope, commit: vs.diffScope === "commit" ? (selection?.commit?.sha || vs.model.head_sha || "") : "",
-        path: vs.selectedPath || "", offset_lines: isAppend ? appendOffset : 0,
-      });
+      const res = await req(vs.selectedPath || "", isAppend ? appendOffset : 0);
       if (seq !== vs.diffSeq || lSeq !== vs.loadSeq) return;
       if (isAppend) {
         const prev = vs.diff.diff_text || "", joined = prev && res.diff_text ? `${prev.replace(/\n$/, "")}\n${res.diff_text}` : (prev || res.diff_text || "");
         vs.diff = Object.assign({}, res, { diff_text: joined, returned_lines: Number(vs.diff.returned_lines || 0) + Number(res.returned_lines || 0) });
-      } else { vs.diff = res; if (vs.diffScope === "commit" && !vs.selectedPath && Array.isArray(res.files)) vs.commitFiles = res.files; }
+      } else if (vs.diffScope === "commit" && !vs.selectedPath && Array.isArray(res.files) && res.files.length) {
+        vs.commitFiles = res.files;
+        const picked = res.files.find((f) => f?.path && !GENERATED_FILE_RE.test(String(f.path))) || res.files[0];
+        vs.selectedPath = String(picked?.path || "");
+        if (picked?.diff_text) vs.diff = Object.assign({}, res, { path: vs.selectedPath, files: [picked], diff_text: picked.diff_text });
+        else if (res.files.length > 1 && vs.selectedPath) {
+          const singleRes = await req(vs.selectedPath, 0);
+          if (seq !== vs.diffSeq || lSeq !== vs.loadSeq) return;
+          vs.diff = singleRes;
+        } else vs.diff = res;
+      } else vs.diff = res;
       vs.diffLoading = false; renderInspectorOnly();
     } catch (err) {
       if (seq !== vs.diffSeq || lSeq !== vs.loadSeq) return;
@@ -299,34 +291,38 @@
   }
 
   function renderInspectorOnly() {
-    const host = getHost(), inspPane = host?.querySelector?.(".v9-git-inspector-pane"), diffBand = host?.querySelector?.(".v9-git-diff-band");
+    const host = getHost(), inspPane = host?.querySelector?.(".v9-git-inspector-pane");
     if (!inspPane || !V9.GitInspector?.renderInspector) return;
-    const selection = getActiveSelection();
-    if (diffBand) diffBand.classList?.toggle?.("hidden", !selection);
     V9.GitInspector.renderInspector(inspPane, {
-      model: vs.model, selection, diff: vs.diff, commitFiles: vs.commitFiles,
+      model: vs.model, selection: getActiveSelection(), diff: vs.diff, commitFiles: vs.commitFiles,
       diffScope: vs.diffScope, selectedPath: vs.selectedPath, diffLoading: vs.diffLoading, diffError: vs.diffError,
-      diffContainer: diffBand, wrapLines: vs.wrapDiff, wrapDiff: vs.wrapDiff,
+      wrapLines: vs.wrapDiff, wrapDiff: vs.wrapDiff, filesCollapsed: Boolean(vs.filesCollapsed), repoSelectEl: buildRepoSelect(vs.model),
       onBackToGraph: handleBackToGraph, onOpenDocs: openDocsForSession,
+      onToggleFiles: () => { vs.filesCollapsed = !vs.filesCollapsed; renderInspectorOnly(); },
       onToggleWrap: (next) => { vs.wrapDiff = typeof next === "boolean" ? next : !vs.wrapDiff; renderInspectorOnly(); },
       onSelectScope: (scope) => { if (scope && vs.diffScope !== scope) { vs.diffScope = scope; vs.selectedPath = ""; loadDiffForSelection(getActiveSelection(), 0); } },
       onSelectFile: (file, groupScope) => { vs.selectedPath = String(file?.path || ""); if (groupScope) vs.diffScope = groupScope; loadDiffForSelection(getActiveSelection(), 0); },
       onLoadMoreDiff: (nextOff) => loadDiffForSelection(getActiveSelection(), nextOff),
     });
-    if (diffBand && !diffBand.children.length) {
-      const reader = inspPane.querySelector?.(".v9-git-diff-reader");
-      if (reader) { inspPane.removeChild(reader); diffBand.appendChild(reader); }
-    }
+  }
+
+  function syncShellDrawerAttrs(host) {
+    const shell = host?.querySelector?.(".v9-git-scoped-shell");
+    if (!shell) return;
+    shell.setAttribute("data-rail-open", String(Boolean(vs.railOpen || vs.drawerPinned)));
+    shell.setAttribute("data-drawer-pinned", String(Boolean(vs.drawerPinned)));
   }
 
   async function handleSelectNode(rawItem, row) {
     const sel = vs.model ? V9.GitData?.resolveNodeSelection?.(vs.model, rawItem) : null;
     if (!sel) return;
-    const seq = vs.loadSeq, act = typeof document !== "undefined" ? document.activeElement : null;
+    const host = getHost(), seq = vs.loadSeq, act = typeof document !== "undefined" ? document.activeElement : null;
+    const wasRailNode = Boolean(act?.closest?.(".v9-git-node[data-node-id]")), wasInDrawer = Boolean(act?.closest?.(".v9-git-drawer, .v9-git-drawer-host"));
     vs.lastTriggerNodeId = row?.id || sel.id;
-    vs.lastTriggerEl = act?.closest?.(".v9-git-graph-pane") ? act : (getHost()?.querySelector?.(`[data-node-id="${sel.id}"]`) || null);
+    vs.lastTriggerEl = act?.closest?.(".v9-git-rail-host, .v9-git-drawer-host, .v9-git-graph-pane") ? act : (host?.querySelector?.(`[data-node-id="${sel.id}"]`) || null);
     Object.assign(vs, { selectedNodeId: sel.id, selectedPath: "", commitFiles: null, diffScope: sel.kind === "commit" ? "commit" : "unstaged", mobilePane: "inspector" });
-    setMobilePaneAttr(getHost(), "inspector");
+    setMobilePaneAttr(host, "inspector");
+    if (!vs.drawerPinned && vs.railOpen) { vs.railOpen = false; syncShellDrawerAttrs(host); V9.GitRail?.updateDrawerOpen?.(host?.querySelector?.(".v9-git-drawer-host"), { open: false, pinned: false }); }
     if (sel.kind === "uncommitted" && sel.worktree?.worktree_id && sel.worktree.worktree_id !== vs.model.status?.worktree_id) {
       const targetWtId = sel.worktree.worktree_id;
       try {
@@ -336,18 +332,22 @@
         if (refreshed?.status) vs.model.status = refreshed.status;
       } catch (err) {
         if (seq !== vs.loadSeq) return;
-        if (err && (err.status === 401 || err.authRequired)) {
-          V9.handleUnauthorized?.(err.message);
-          if (seq === vs.loadSeq) { const h = getHost(); if (h) renderAuthCard(h, err.message); }
-          return;
-        }
+        if (err && (err.status === 401 || err.authRequired)) { V9.handleUnauthorized?.(err.message); if (seq === vs.loadSeq) { const h = getHost(); if (h) renderAuthCard(h, err.message); } return; }
       }
     }
     if (seq !== vs.loadSeq || !vs.model || vs.selectedNodeId !== sel.id) return;
-    if (sel.kind === "uncommitted" && !vs.selectedPath) {
-      const def = pickDefaultTipFile(vs.model);
-      vs.diffScope = def.scope;
-      vs.selectedPath = def.path;
+    if (sel.kind === "uncommitted" && !vs.selectedPath) { const def = pickDefaultTipFile(vs.model); vs.diffScope = def.scope; vs.selectedPath = def.path; }
+    const preAct = typeof document !== "undefined" ? document.activeElement : null;
+    const hadNavFocus = (wasRailNode || wasInDrawer) && (!preAct || preAct === document.body || preAct === act || Boolean(preAct.closest?.(".v9-git-rail-host, .v9-git-drawer-host, .v9-git-mobile-trigger-host, .v9-git-graph-pane")));
+    renderRailOnly();
+    if (hadNavFocus) {
+      const curHost = getHost(), curAct = typeof document !== "undefined" ? document.activeElement : null, closed = !(vs.railOpen || vs.drawerPinned);
+      if (!curAct || curAct === document.body || curAct.isConnected === false || (wasRailNode && closed)) {
+        const escId = String(sel.id).replace(/["\\]/g, "\\$&"), railNode = curHost?.querySelector?.(`.v9-git-rail-host .v9-git-node[data-node-id="${escId}"], .v9-git-graph-pane .v9-git-node[data-node-id="${escId}"]`), drawerNode = !closed ? curHost?.querySelector?.(`.v9-git-drawer [data-node-id="${escId}"]`) : null;
+        const railBtn = curHost?.querySelector?.(".v9-git-rail-header-btn"), mobBtn = curHost?.querySelector?.(".v9-git-mobile-timeline-btn");
+        const target = (wasRailNode ? [railNode, railBtn, mobBtn] : (closed ? [railBtn, mobBtn, railNode] : [drawerNode, railBtn, mobBtn])).find((el) => isVisible(el) && typeof el.focus === "function");
+        if (target) { target.focus({ preventScroll: true }); vs.lastTriggerEl = target; }
+      }
     }
     loadDiffForSelection(sel, 0);
   }
@@ -373,15 +373,43 @@
     return sets.length ? Array.from(sets[0]).filter((id) => sets.every((s) => s.has(id))) : null;
   }
 
-  function renderGraphOnly(graphPane) {
-    if (!graphPane || !vs.model || !V9.GitGraph?.renderGraph) return;
+  const FILTER_KEY_MAP = { branch: "branchRef", branchRef: "branchRef", owner: "ownerMode", author: "ownerMode", ownerMode: "ownerMode", status: "statusFilter", statusFilter: "statusFilter", search: "searchQuery", searchQuery: "searchQuery", query: "searchQuery" };
+  function applyFilterChange(kind, val) {
+    if (kind && typeof kind === "object") {
+      ["branchRef", "ownerMode", "statusFilter"].forEach((k) => { if (k in kind) vs[k] = kind[k] || "all"; });
+      if ("searchQuery" in kind) vs.searchQuery = String(kind.searchQuery ?? "");
+    } else if (FILTER_KEY_MAP[kind]) {
+      const k = FILTER_KEY_MAP[kind];
+      vs[k] = k === "searchQuery" ? String(val ?? "") : (val || "all");
+    }
+    renderRailOnly();
+  }
+
+  function renderRailOnly() {
+    const host = getHost();
+    if (!host || !vs.model) return;
+    const railHost = host.querySelector?.(".v9-git-rail-host"), drawerHost = host.querySelector?.(".v9-git-drawer-host"), mobileTriggerHost = host.querySelector?.(".v9-git-mobile-trigger-host");
     const selTarget = vs.branchRef.startsWith("wt:") ? vs.branchRef.slice(3) : (vs.branchRef === "all" ? "" : vs.branchRef);
-    V9.GitGraph.renderGraph(graphPane, vs.model, {
-      selectedId: vs.selectedNodeId, selectedTarget: selTarget, commitLimit: vs.commitLimit || 15, filterMatches: computeFilterMatches(vs.model),
-      onShowOlderCommits: (info) => { vs.commitLimit = Number(info?.commitLimit || 0) || ((vs.commitLimit || 15) + 15); renderGraphOnly(graphPane); },
-      onSelectBranch: ({ branch, worktree }) => { const next = branch?.ref || branch?.name || (worktree ? `wt:${worktree.worktree_id}` : "all"); vs.branchRef = vs.branchRef === next ? "all" : next; renderScopedPanes(); },
-      onSelectNode: handleSelectNode,
-    });
+    const filterMatches = computeFilterMatches(vs.model);
+    const onSelectBranch = ({ branch, worktree } = {}) => { const next = branch?.ref || branch?.name || (worktree ? `wt:${worktree.worktree_id}` : "all"); vs.branchRef = vs.branchRef === next ? "all" : next; renderRailOnly(); };
+    const onShowOlderCommits = (info) => { vs.commitLimit = Number(info?.commitLimit || 0) || ((vs.commitLimit || 15) + 15); renderRailOnly(); };
+    syncShellDrawerAttrs(host);
+    if (V9.GitRail?.renderRailAndDrawer && railHost && drawerHost) {
+      const syncOpen = (open, pinned) => { syncShellDrawerAttrs(getHost()); V9.GitRail?.updateDrawerOpen?.(Boolean(open || pinned), { drawerHost, pinned: Boolean(pinned) }); };
+      V9.GitRail.renderRailAndDrawer({ railHost, drawerHost, mobileTriggerHost }, {
+        model: vs.model, selectedId: vs.selectedNodeId, selectedTarget: selTarget, branchRef: vs.branchRef, ownerMode: vs.ownerMode,
+        statusFilter: vs.statusFilter, searchQuery: vs.searchQuery, commitLimit: vs.commitLimit || 15, filterMatches,
+        open: Boolean(vs.railOpen || vs.drawerPinned), pinned: Boolean(vs.drawerPinned), openSource: vs.railOpenSource || "",
+        onToggleOpen: (next, src) => { const open = typeof next === "boolean" ? next : !vs.railOpen; vs.railOpen = open; vs.railOpenSource = open ? String(src || "") : ""; if (!open && vs.drawerPinned) { vs.drawerPinned = false; lsSetDrawerPinned(false); } syncOpen(vs.railOpen, vs.drawerPinned); },
+        onTogglePin: (next) => { vs.drawerPinned = typeof next === "boolean" ? next : !vs.drawerPinned; vs.railOpen = true; if (!vs.drawerPinned) vs.railOpenSource = "unpin"; lsSetDrawerPinned(vs.drawerPinned); syncOpen(vs.railOpen, vs.drawerPinned); },
+        onSelectNode: handleSelectNode, onSelectBranch, onSelectFilter: applyFilterChange, onShowOlderCommits,
+        onResetFilters: () => { Object.assign(vs, { branchRef: "all", ownerMode: "all", statusFilter: "all", searchQuery: "", commitLimit: 15 }); renderRailOnly(); },
+      });
+      return;
+    }
+    if (railHost && V9.GitGraph?.renderGraph) {
+      V9.GitGraph.renderGraph(railHost, vs.model, { selectedId: vs.selectedNodeId, selectedTarget: selTarget, commitLimit: vs.commitLimit || 15, filterMatches, onShowOlderCommits, onSelectBranch, onSelectNode: handleSelectNode });
+    }
   }
 
   function renderScopedPanes() {
@@ -389,10 +417,12 @@
     if (!host || !vs.model) return;
     clearEl(host);
     const stage = el("div", "v9-git-stage", null, { "data-mobile-pane": vs.mobilePane });
-    const split = el("div", "v9-git-split", null, { "data-mobile-pane": vs.mobilePane, "data-inspector-collapsed": String(Boolean(vs.inspectorCollapsed)) });
-    const graphPane = el("div", "v9-git-graph-pane"), inspPane = el("div", "v9-git-inspector-pane"), diffBand = el("div", "v9-git-diff-band");
-    split.append(graphPane, inspPane); stage.append(buildFilterBar(vs.model), split, diffBand); host.appendChild(stage);
-    renderGraphOnly(graphPane); renderInspectorOnly();
+    const shell = el("div", "v9-git-scoped-shell", null, { "data-rail-open": String(Boolean(vs.railOpen || vs.drawerPinned)), "data-drawer-pinned": String(Boolean(vs.drawerPinned)) });
+    const mainStage = el("section", "v9-git-main-stage");
+    mainStage.appendChild(el("div", "v9-git-inspector-pane"));
+    shell.append(el("div", "v9-git-mobile-trigger-host"), mainStage, el("div", "v9-git-rail-host"), el("div", "v9-git-drawer-host"));
+    stage.appendChild(shell); host.appendChild(stage);
+    renderRailOnly(); renderInspectorOnly();
   }
 
   async function loadScopedCockpit() {
@@ -400,7 +430,7 @@
     if (!host || !V9.GitData) return;
     const seq = ++vs.loadSeq;
     vs.diffSeq += 1;
-    if (!vs.model) { clearEl(host); host.appendChild(el("div", "v9-git-graph-empty", "Loading Git topology...")); }
+    if (!vs.model) { V9.GitRail?.destroy?.(); clearEl(host); host.appendChild(el("div", "v9-git-graph-empty", "Loading Git topology...")); }
     try {
       if (!vs.repos.length) {
         const repoRes = await V9.GitData.fetchRepos(vs.projectId).catch(() => ({ repos: [] }));
@@ -419,7 +449,7 @@
     } catch (err) {
       if (seq !== vs.loadSeq) return;
       if (err && (err.status === 401 || err.authRequired)) renderAuthCard(host, err.message);
-      else { clearEl(host); host.appendChild(el("div", "v9-git-notice-banner is-sensitive", err?.message || "Failed to load Git Cockpit.")); }
+      else { V9.GitRail?.destroy?.(); clearEl(host); host.appendChild(el("div", "v9-git-notice-banner is-sensitive", err?.message || "Failed to load Git Cockpit.")); }
     }
   }
 
@@ -440,7 +470,7 @@
       } catch (err) {
         if (seq !== vs.loadSeq) return null;
         if (err && (err.status === 401 || err.authRequired)) renderAuthCard(host, err.message);
-        else { clearEl(host); host.appendChild(el("div", "v9-git-notice-banner is-sensitive", err?.message || "Failed to load Git repositories.")); }
+        else { V9.GitRail?.destroy?.(); clearEl(host); host.appendChild(el("div", "v9-git-notice-banner is-sensitive", err?.message || "Failed to load Git repositories.")); }
       }
       return host;
     }
@@ -453,6 +483,7 @@
 
   function reset() {
     const prevHost = getHost(), nextSeq = vs.loadSeq + 1, nextDiffSeq = (vs.diffSeq || 0) + 1;
+    V9.GitRail?.destroy?.();
     vs = Object.assign(INITIAL_STATE(), { loadSeq: nextSeq, diffSeq: nextDiffSeq });
     V9.GitData?.clearCache?.();
     clearEl(prevHost);

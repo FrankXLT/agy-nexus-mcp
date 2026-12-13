@@ -74,72 +74,37 @@
     return String(attr.conversation_id || node.session_id || "").trim() ? "COMPLETED" : "";
   }
 
-  function buildContextBudgetBar(effort, seamDefault) {
+  function makeRibbonCell(lbl, val) {
+    const cell = el("div", "v9-git-ribbon-cell");
+    cell.append(el("span", "v9-git-ribbon-cell-lbl", lbl), el("span", "v9-git-ribbon-cell-val", val));
+    return cell;
+  }
+
+  function buildRibbonMeter(effort, seamDefault) {
     const seam = Math.max(1, Number(effort?.context_budget?.rollover_seam_steps || seamDefault || ROLLOVER_SEAM));
     const steps = Math.max(0, Number(effort?.steps || 0));
     const pct = Math.min(100, Math.max(0, Math.round((steps / seam) * 1000) / 10));
     const atRisk = Boolean(effort?.context_budget?.at_risk ?? (pct >= 80));
     const rawHealth = String(effort?.context_budget?.health || "");
     const health = (rawHealth === "rollover_due" || steps >= seam) ? "rollover_due" : ((rawHealth === "warning" || atRisk || pct >= 80) ? "warning" : "healthy");
-    const bar = el("div", "v9-git-ctx-bar", null, { "data-health": health, "data-at-risk": String(atRisk) });
-    const statusTxt = health === "rollover_due" ? " \u00b7 Rollover Due" : (health === "warning" ? " \u00b7 At Risk" : "");
-    const head = el("div", "v9-git-ctx-head");
-    head.append(el("span", null, "700-Step Context Budget"), el("span", null, `${fmtNum(steps)} / ${fmtNum(seam)} (${pct}%)${statusTxt}`));
-    const track = el("div", "v9-git-ctx-track"), fill = el("div", "v9-git-ctx-fill");
+    const rawCtx = effort?.context_budget?.pct ?? effort?.context_budget?.used_pct ?? effort?.ctx_pct ?? effort?.context_pct;
+    const ctxTxt = rawCtx != null && rawCtx !== "" && Number.isFinite(Number(rawCtx))
+      ? ` \u00b7 ctx ${Math.round(Number(rawCtx))}%`
+      : (effort?.context_budget && steps > 0 ? ` \u00b7 ctx ${Math.round(pct)}%` : "");
+    const meter = el("div", "v9-git-ribbon-meter", null, { "data-health": health, "data-at-risk": String(atRisk) });
+    const track = el("div", "v9-git-ribbon-meter-track"), fill = el("div", "v9-git-ribbon-meter-fill");
     fill.style.setProperty("--ctx-pct", `${pct}%`);
-    fill.style.inlineSize = `${pct}%`;
-    track.append(fill, el("div", "v9-git-ctx-seam"));
-    bar.append(head, track);
-    return bar;
+    track.appendChild(fill);
+    meter.append(track, el("span", "v9-git-ribbon-meter-text", `${fmtNum(steps)}/${fmtNum(seam)} steps${ctxTxt}`));
+    return meter;
   }
 
-  function buildPoolSplitBar(split) {
+  function formatPoolSplitText(split) {
     const s = split && typeof split === "object" ? split : {};
-    const segs = [
-      ["is-google", Math.max(0, Number(s.google_pct || 0)), "var(--v9-pool-gemini, var(--accent-primary))", "Google"],
-      ["is-partner", Math.max(0, Number(s.partner_pct || 0)), "var(--v9-pool-partner, #6D28D9)", "Partner"],
-      ["is-api", Math.max(0, Number(s.api_pct || 0)), "var(--v9-pool-api, #B45309)", "API"],
-    ];
-    const total = segs.reduce((acc, x) => acc + x[1], 0);
-    const bar = el("div", "v9-git-pool-bar"), track = el("div", "v9-git-pool-track"), legend = el("div", "v9-git-pool-legend");
-    segs.forEach(([cls, val, col, name]) => {
-      const seg = el("span", `v9-git-pool-seg ${cls}`), w = total > 0 ? Math.round((val / total) * 1000) / 10 : 0;
-      seg.style.inlineSize = `${w}%`;
-      seg.style.width = `${w}%`;
-      track.appendChild(seg);
-      const item = el("span", "v9-git-pool-item"), sw = el("span", "v9-git-pool-swatch");
-      sw.style.background = col;
-      item.append(sw, el("span", null, `${name} ${Math.round(val)}%`));
-      legend.appendChild(item);
-    });
-    bar.append(track, legend);
-    return bar;
-  }
-
-  function renderEffortBlock(options) {
-    const { title, effort, showContextBudget, sessionsCount, commitsCount, seamDefault, emptyMsg } = options || {};
-    const box = el("div", "v9-git-stats-card"), head = el("div", "v9-git-stats-head");
-    head.appendChild(el("h4", "v9-git-stats-title", title || "Effort"));
-    box.appendChild(head);
-    if (!effort) {
-      box.appendChild(el("div", "v9-git-notice-banner", emptyMsg || "Tier 3 \u00b7 Git Commit \u2014 Unattributed commit (no linked agent session)."));
-      return box;
-    }
-    const grid = el("div", "v9-git-stats-grid");
-    const add = Number(effort.authored_added ?? effort.added ?? 0), del = Number(effort.authored_deleted ?? effort.deleted ?? 0);
-    const modelLbl = String(effort.dominant_model_label || effort.dominant_model || "--"), linesLbl = `+${fmtNum(add)} / -${fmtNum(del)}`;
-    const cells = showContextBudget
-      ? [["Steps", fmtNum(effort.steps || 0)], ["Tokens", fmtNum(effort.tokens || 0)], ["Model", modelLbl], ["Tool Calls", fmtNum(effort.tool_calls || 0)], ["Commits", fmtNum(commitsCount ?? effort.commits ?? 0)], ["Lines", linesLbl]]
-      : [["Sessions", fmtNum(sessionsCount ?? effort.session_count ?? 0)], ["Commits", fmtNum(commitsCount ?? effort.commits ?? 0)], ["Steps", fmtNum(effort.steps || 0)], ["Tokens", fmtNum(effort.tokens || 0)], ["Model", modelLbl], ["Lines", linesLbl]];
-    cells.forEach(([lbl, val]) => {
-      const cell = el("div", "v9-git-stat-cell");
-      cell.append(el("span", "v9-git-stat-lbl", lbl), el("span", "v9-git-stat-val", val));
-      grid.appendChild(cell);
-    });
-    box.appendChild(grid);
-    if (showContextBudget) box.appendChild(buildContextBudgetBar(effort, seamDefault));
-    box.appendChild(buildPoolSplitBar(effort.quota_pool_split));
-    return box;
+    const g = Math.round(Math.max(0, Number(s.google_pct || 0)));
+    const p = Math.round(Math.max(0, Number(s.partner_pct || 0)));
+    const h = Math.round(Math.max(0, Number(s.hosted_pct ?? s.api_pct ?? 0)));
+    return `G ${g}% \u00b7 P ${p}% \u00b7 H ${h}%`;
   }
 
   function resolveSessionEffort(model, selection) {
@@ -190,18 +155,18 @@
     const metaTxt = [relAge, branchName, wtLabel, shortSha, authorText, tierLabel(tier), sidShort ? `Session ${sidShort}` : ""].filter(Boolean).join(" \u00b7 ");
     if (metaTxt) head.appendChild(el("div", "v9-git-meta-inline", metaTxt, ts ? { title: String(ts) } : null));
 
-    const actionsRow = el("div", "v9-git-actions-row");
-    const backBtn = el("button", "v9-git-mobile-back-btn", "Back to Graph", { type: "button" });
-    backBtn.addEventListener("click", () => opts.onBackToGraph?.());
-    actionsRow.appendChild(backBtn);
-    if (sid) {
-      const copyBtn = el("button", "v9-git-action-btn", "Copy Session ID", { type: "button", "data-git-copy-sid": sid });
-      copyBtn.addEventListener("click", () => copySessionId(sid));
-      const docsBtn = el("button", "v9-git-action-btn is-primary", "Open Docs & Captures", { type: "button", "data-git-open-docs": sid, "data-tone": "accent" });
-      docsBtn.addEventListener("click", () => opts.onOpenDocs?.(sid));
-      actionsRow.append(copyBtn, docsBtn);
+    if (sid || opts.repoSelectEl) {
+      const actionsRow = el("div", "v9-git-actions-row");
+      if (opts.repoSelectEl) actionsRow.appendChild(opts.repoSelectEl);
+      if (sid) {
+        const copyBtn = el("button", "v9-git-action-btn", "Copy Session ID", { type: "button", "data-git-copy-sid": sid });
+        copyBtn.addEventListener("click", () => copySessionId(sid));
+        const docsBtn = el("button", "v9-git-action-btn is-primary", "Open Docs & Captures", { type: "button", "data-git-open-docs": sid, "data-tone": "accent" });
+        docsBtn.addEventListener("click", () => opts.onOpenDocs?.(sid));
+        actionsRow.append(copyBtn, docsBtn);
+      }
+      head.appendChild(actionsRow);
     }
-    head.appendChild(actionsRow);
     return head;
   }
 
@@ -335,7 +300,6 @@
     if (diff.is_binary) reader.appendChild(el("div", "v9-git-notice-banner is-binary", "Binary file \u2014 inline text diff unavailable."));
     if (diff.truncated) {
       const bar = el("div", "v9-git-notice-banner is-truncated");
-      Object.assign(bar.style, { display: "flex", alignItems: "center", justifyContent: "space-between", gap: "0.5rem" });
       bar.appendChild(el("span", null, `Diff truncated (${fmtNum(diff.returned_lines || 0)} of ${fmtNum(diff.total_lines || 0)} lines shown)`));
       if (diff.next_offset_lines != null && typeof onLoadMoreDiff === "function") {
         const moreBtn = el("button", "v9-git-outer-btn", "Load More Lines", { type: "button", "data-git-load-more": String(diff.next_offset_lines) });
@@ -346,10 +310,15 @@
     }
   }
 
-  function renderDiffReader(state, isWorkingTip) {
+  function renderDiffReader(state, isWorkingTip, fileCount) {
     const reader = el("div", "v9-git-diff-reader"), hdr = el("div", "v9-git-diff-hdr");
     hdr.appendChild(el("span", "v9-git-diff-path", state.selectedPath || state.diff?.path || state.diff?.files?.[0]?.path || "All Changes"));
-    const controls = el("div", "v9-git-diff-controls");
+    const controls = el("div", "v9-git-diff-controls v9-git-diff-toolbar");
+    if (state.onToggleFiles && state.filesCollapsed) {
+      const restoreBtn = el("button", "v9-git-files-restore", `Show Files (${Number(fileCount || 0)})`, { type: "button", "aria-expanded": "false" });
+      restoreBtn.addEventListener("click", () => state.onToggleFiles?.());
+      controls.appendChild(restoreBtn);
+    }
     if (isWorkingTip) {
       const scopeCtrl = el("div", "v9-git-filter-ctrl v9-git-diff-tabs", null, { role: "group", "aria-label": "Diff scope" });
       [["unstaged", "Working Tree"], ["staged", "Staged"]].forEach(([scope, label]) => {
@@ -426,27 +395,56 @@
     return merged;
   }
 
-  function renderEffortCards(container, s, sessEffort, isWorkingTip) {
-    const seamDefault = Number(s.model?.rollover_seam_steps || ROLLOVER_SEAM), branchRollup = s.selection?.branch || null, branchEff = branchRollup?.effort || null;
+  function renderEffortCards(container, s, sessEffort) {
+    const seamDefault = Number(s.model?.rollover_seam_steps || ROLLOVER_SEAM);
+    const branchRollup = s.selection?.branch || null, branchEff = branchRollup?.effort || null;
     const brSessCount = Number(branchRollup?.session_count ?? branchEff?.session_count ?? (branchRollup?.sessions?.length || 0));
-    const sameTotals = Boolean(sessEffort && branchEff && Number(sessEffort.steps || 0) === Number(branchEff.steps || 0) && Number(sessEffort.tokens || 0) === Number(branchEff.tokens || 0));
-    const hasNodeEffort = Boolean(s.selection?.node?.attribution?.effort || sessEffort);
-    if (branchRollup && branchEff && hasNodeEffort && (brSessCount <= 1 || sameTotals)) {
-      container.appendChild(renderEffortBlock({
-        title: "Session & Branch Effort", effort: sessEffort || s.selection.node.attribution.effort,
-        showContextBudget: true, commitsCount: branchRollup.commit_count ?? sessEffort?.commits ?? (isWorkingTip ? 0 : 1), seamDefault,
-      }));
-      return;
+    const brCommitCount = Number(branchRollup?.commit_count ?? branchEff?.commits ?? 0);
+    const ribbon = el("section", "v9-git-telemetry-ribbon");
+
+    const row1 = el("div", "v9-git-ribbon-row v9-git-stats-card", null, { "data-ribbon-row": "session" });
+    row1.appendChild(el("span", "v9-git-ribbon-label", "Selected Session Effort"));
+    const eff = sessEffort || s.selection?.node?.attribution?.effort || null;
+    if (eff) {
+      const add = Number(eff.authored_added ?? eff.added ?? 0), del = Number(eff.authored_deleted ?? eff.deleted ?? 0);
+      row1.append(
+        buildRibbonMeter(eff, seamDefault),
+        makeRibbonCell("Tokens", fmtNum(eff.tokens || 0)),
+        makeRibbonCell("Tool Calls", fmtNum(eff.tool_calls || 0)),
+        makeRibbonCell("Model", String(eff.dominant_model_label || eff.dominant_model || "--")),
+        makeRibbonCell("Line Delta", `+${fmtNum(add)}/-${fmtNum(del)}`),
+        makeRibbonCell("Pool Split", formatPoolSplitText(eff.quota_pool_split)),
+      );
+    } else {
+      row1.appendChild(el("span", "v9-git-ribbon-empty", "No session effort matched \u2014 unattributed commit."));
     }
-    container.appendChild(renderEffortBlock({
-      title: "Selected Session Effort", effort: sessEffort, showContextBudget: true,
-      commitsCount: sessEffort?.commits ?? (isWorkingTip ? 0 : 1), seamDefault,
-    }));
-    container.appendChild(renderEffortBlock({
-      title: `Branch Phase Total${s.selection.branch_name ? ` (${s.selection.branch_name})` : ""}`, effort: branchEff,
-      showContextBudget: false, sessionsCount: brSessCount, commitsCount: branchRollup?.commit_count ?? branchEff?.commits ?? 0,
-      seamDefault, emptyMsg: "No branch effort rollup recorded for this branch.",
-    }));
+
+    const row2 = el("div", "v9-git-ribbon-row v9-git-stats-card", null, { "data-ribbon-row": "branch" });
+    row2.appendChild(el("span", "v9-git-ribbon-label", "Branch Phase Total"));
+    if (s.selection?.branch_name) row2.appendChild(el("span", "v9-git-pill is-branch", s.selection.branch_name));
+    if (branchEff) {
+      const bAdd = Number(branchEff.authored_added ?? branchEff.added ?? 0), bDel = Number(branchEff.authored_deleted ?? branchEff.deleted ?? 0);
+      row2.append(
+        makeRibbonCell("Sessions", fmtNum(brSessCount)),
+        makeRibbonCell("Commits", fmtNum(brCommitCount)),
+        makeRibbonCell("Steps", fmtNum(branchEff.steps || 0)),
+        makeRibbonCell("Tokens", fmtNum(branchEff.tokens || 0)),
+        makeRibbonCell("Model", String(branchEff.dominant_model_label || branchEff.dominant_model || "--")),
+        makeRibbonCell("Line Delta", `+${fmtNum(bAdd)}/-${fmtNum(bDel)}`),
+      );
+    } else {
+      row2.append(
+        makeRibbonCell("Sessions", fmtNum(brSessCount)),
+        makeRibbonCell("Commits", fmtNum(brCommitCount)),
+        makeRibbonCell("Steps", "0"),
+        makeRibbonCell("Tokens", "0"),
+        makeRibbonCell("Model", "--"),
+        makeRibbonCell("Line Delta", "+0/-0"),
+        el("span", "v9-git-ribbon-empty", "No branch effort rollup recorded."),
+      );
+    }
+    ribbon.append(row1, row2);
+    container.appendChild(ribbon);
   }
 
   function renderInspector(container, nodeOrState, diffState, opts) {
@@ -455,22 +453,33 @@
     clearEl(container);
     if (diffTarget !== container) clearEl(diffTarget);
     if (!s.selection) {
-      const backBtn = el("button", "v9-git-mobile-back-btn", "Back to Graph", { type: "button" });
-      backBtn.addEventListener("click", () => s.onBackToGraph?.());
-      container.append(backBtn, el("div", "v9-git-diff-empty", "Select a commit or working tip in the graph to inspect details."));
+      container.appendChild(el("div", "v9-git-diff-empty", "Select a commit or working tip in the timeline to inspect details."));
       activeKeyHandler = null;
       return container;
     }
     const isWorkingTip = isWorkingTipSelection(s.selection), sessEffort = resolveSessionEffort(s.model, s.selection);
     container.appendChild(renderHeader(s.selection, s, sessEffort));
-    renderEffortCards(container, s, sessEffort, isWorkingTip);
+    renderEffortCards(container, s, sessEffort);
     const entries = collectActiveFileEntries(s.model, s.selection, s.diff, s.diffScope, s.commitFiles, isWorkingTip);
-    const treeCard = el("section", "v9-git-tree-card"), treeHost = el("div", "v9-git-file-tree");
+    const fileCount = entries.flat.length;
+    const workarea = el("div", "v9-git-workarea", null, { "data-files-collapsed": String(Boolean(s.filesCollapsed)) });
+    const treeCard = el("section", "v9-git-tree-card"), treeHead = el("div", "v9-git-tree-head"), treeHost = el("div", "v9-git-file-tree");
+    treeHead.appendChild(el("h4", "v9-git-tree-title", `Changed Files (${fileCount})`));
+    const hideBtn = el("button", "v9-git-files-toggle", "Hide Files", { type: "button", "aria-expanded": String(!s.filesCollapsed) });
+    hideBtn.addEventListener("click", () => s.onToggleFiles?.());
+    treeHead.appendChild(hideBtn);
     const selKey = String(s.selection.id || s.selection.node?.node_id || s.selection.node?.sha || "sel");
     renderFileTreeSection(treeHost, s, entries, selKey);
-    treeCard.appendChild(treeHost);
-    container.appendChild(treeCard);
-    diffTarget.appendChild(renderDiffReader(s, isWorkingTip));
+    treeCard.append(treeHead, treeHost);
+    const reader = renderDiffReader(s, isWorkingTip, fileCount);
+    if (diffTarget === container) {
+      workarea.append(treeCard, reader);
+      container.appendChild(workarea);
+    } else {
+      workarea.appendChild(treeCard);
+      container.appendChild(workarea);
+      diffTarget.appendChild(reader);
+    }
     bindBracketNav(container, entries.flat, s.selectedPath, s.onSelectFile);
     return container;
   }

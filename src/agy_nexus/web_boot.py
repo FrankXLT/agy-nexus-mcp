@@ -87,8 +87,7 @@ def build_static_asset_response(asset_name: str, asset_bytes: bytes, raw_qs: byt
 
 def _read_bounded_json(path: Path | None) -> Any:
     try:
-        if path and path.is_file() and not path.is_symlink() and path.stat().st_size <= _MAX_CACHE_READ_BYTES:
-            return json.loads(path.read_text(encoding="utf-8", errors="replace"))
+        if path and path.is_file() and not path.is_symlink() and path.stat().st_size <= _MAX_CACHE_READ_BYTES: return json.loads(path.read_text(encoding="utf-8", errors="replace"))
     except Exception: pass
     return None
 
@@ -194,14 +193,7 @@ def _extract_quota_summary(quota_src: dict[str, Any], *, api_budget: dict[str, A
     api_5h, api_7d = (0.0, 0.0) if is_capped else (_api_rem(b_wins.get("5h")), _api_rem(b_wins.get("7d")))
     api_rem_pct = 0.0 if is_capped else (round(min(api_vals), 1) if (api_vals := [v for v in (api_5h, api_7d) if v is not None]) else None)
     cap_fields = {"api_cap_reached": True, "api_cap_reset_time": str((eff_b.get("spend_cap_latch") or {}).get("reset_time") or "")} if is_capped else {"api_cap_reached": False}
-    return {
-        "google_5h_rem": _rem("google", "bucket_5h"), "google_7d_rem": _rem("google", "bucket_weekly"),
-        "partner_5h_rem": _rem("claude", "bucket_5h"), "partner_7d_rem": _rem("claude", "bucket_weekly"),
-        "api_5h_rem": api_5h, "api_7d_rem": api_7d, "api_rem_pct": api_rem_pct, **cap_fields,
-        "standby_google": _standby("google"), "standby_claude": _standby("claude"),
-        "active_tier_profile": str(quota_src.get("active_tier_profile") or quota_src.get("profile") or quota_src.get("active_profile") or "ultra-20x"),
-        "total_429_count": sum(max(0, int((pools.get(k) or {}).get("total_429_count") or 0)) for k in ("google", "claude")),
-    }
+    return {"google_5h_rem": _rem("google", "bucket_5h"), "google_7d_rem": _rem("google", "bucket_weekly"), "partner_5h_rem": _rem("claude", "bucket_5h"), "partner_7d_rem": _rem("claude", "bucket_weekly"), "api_5h_rem": api_5h, "api_7d_rem": api_7d, "api_rem_pct": api_rem_pct, **cap_fields, "standby_google": _standby("google"), "standby_claude": _standby("claude"), "active_tier_profile": str(quota_src.get("active_tier_profile") or quota_src.get("profile") or quota_src.get("active_profile") or "ultra-20x"), "total_429_count": sum(max(0, int((pools.get(k) or {}).get("total_429_count") or 0)) for k in ("google", "claude"))}
 
 
 def _find_stats_cache_bundle(bg_dir: Path | None) -> dict[str, Any] | None:
@@ -361,13 +353,22 @@ def _fmt_tok(n: int) -> str:
     return next((f"{n / d:.1f}{s}" for d, s in ((1_000_000_000, "B"), (1_000_000, "M"), (1_000, "K")) if n >= d), str(n))
 
 
+def _build_slim_git_rollup(warm_bundle: dict[str, Any] | None, eff_bg: Path) -> dict[str, Any] | None:
+    """Extract slim (~150B) git_rollup from warm_bundle or non-blocking disk cache."""
+    rollup = warm_bundle.get("project_hierarchy", {}).get("git_rollup") if isinstance(warm_bundle, dict) and isinstance(warm_bundle.get("project_hierarchy"), dict) else None
+    if not isinstance(rollup, dict) or not rollup.get("available"):
+        try: from agy_nexus.git_topology import read_cached_registered_git_rollup; rollup = read_cached_registered_git_rollup(eff_bg)
+        except Exception: rollup = None
+    if not isinstance(rollup, dict) or not rollup.get("available"): return None
+    return {k: (bool(rollup.get(k)) if k == "available" else int(rollup.get(k) or 0)) for k in ("available", "repo_count", "registered_repo_count", "dirty_repo_count", "active_repo_count", "dirty_count", "active_sessions_count")}
+
+
 def build_boot_summary_payload(data_dir: Path | None = None, bg_dir: Path | None = None, warm_bundle: dict[str, Any] | None = None) -> dict[str, Any]:
     """Assemble fast (<8 KB / <10 ms, 100% non-blocking) Boot Summary payload for /web/api/boot and /web/api/stats/summary."""
     from agy_nexus.config import AGY_BG_DIR, AGY_DATA_DIR
     eff_data, eff_bg = (Path(data_dir) if data_dir is not None else AGY_DATA_DIR), (Path(bg_dir) if bg_dir is not None else AGY_BG_DIR)
     if warm_bundle is None:
-        try:
-            from agy_nexus import stats_swr; warm_bundle = stats_swr.get_cached_default_bundle(data_dir=eff_data, bg_dir=eff_bg)
+        try: from agy_nexus import stats_swr; warm_bundle = stats_swr.get_cached_default_bundle(data_dir=eff_data, bg_dir=eff_bg)
         except Exception: warm_bundle = None
     quota_src = (warm_bundle.get("quota_and_pools") or {}) if isinstance(warm_bundle, dict) else _read_nonblocking_quota_snapshot(eff_bg)
     kpis_summary, err_summary = _read_fast_kpis_and_errors(eff_bg, warm_bundle, quota_src=quota_src if isinstance(quota_src, dict) else {}, data_dir=eff_data)
@@ -379,12 +380,11 @@ def build_boot_summary_payload(data_dir: Path | None = None, bg_dir: Path | None
     q_val = "Standby" if (quota_summary["standby_google"] and quota_summary["standby_claude"]) else (f"G {g5:.0f}% · P {p5:.0f}%" if (g5 is not None and p5 is not None) else "Offline")
     q_sub = f"7d G {g7:.0f}% · P {p7:.0f}%" if (g7 is not None and p7 is not None) else "Snapshot unavailable"
     top_tiles = [
-        {"id": "workload", "label": "Workload", "value": f"{kpis_summary['window_steps']:,} steps", "sublabel": f"${kpis_summary['window_cost_usd']:.2f} · {kpis_summary['active_days']}d active", "status": "ok" if kpis_summary["window_steps"] > 0 else "idle"},
-        {"id": "tokens", "label": "Token Volume", "value": _fmt_tok(kpis_summary["window_tokens"]), "sublabel": f"{kpis_summary['total_conversations']} sessions", "status": "ok" if kpis_summary["window_tokens"] > 0 else "idle"},
-        {"id": "quota", "label": "Quota Health", "value": q_val, "sublabel": q_sub, "status": "offline" if not rems else ("warn" if min(rems) <= 25.0 else "ok")},
-        {"id": "errors", "label": "Stream & Errors", "value": f"{err_summary['total_errors']} err", "sublabel": f"{err_summary['timeout_stream_drop']} drops · {err_summary['canceled_interrupted_total']} canceled", "status": "warn" if (err_summary["timeout_stream_drop"] > 0 or err_summary["total_errors"] > 5) else "ok"},
+        {"id": "workload", "label": "Workload", "value": f"{kpis_summary['window_steps']:,} steps", "sublabel": f"${kpis_summary['window_cost_usd']:.2f} · {kpis_summary['active_days']}d active", "status": "ok" if kpis_summary["window_steps"] > 0 else "idle"}, {"id": "tokens", "label": "Token Volume", "value": _fmt_tok(kpis_summary["window_tokens"]), "sublabel": f"{kpis_summary['total_conversations']} sessions", "status": "ok" if kpis_summary["window_tokens"] > 0 else "idle"},
+        {"id": "quota", "label": "Quota Health", "value": q_val, "sublabel": q_sub, "status": "offline" if not rems else ("warn" if min(rems) <= 25.0 else "ok")}, {"id": "errors", "label": "Stream & Errors", "value": f"{err_summary['total_errors']} err", "sublabel": f"{err_summary['timeout_stream_drop']} drops · {err_summary['canceled_interrupted_total']} canceled", "status": "warn" if (err_summary["timeout_stream_drop"] > 0 or err_summary["total_errors"] > 5) else "ok"},
     ]
     payload: dict[str, Any] = {"ok": True, "payload_version": 1, "generated_at": datetime.now(DISPLAY_TZ).isoformat(), "top_tiles": top_tiles, "kpis_summary": kpis_summary, "active_model": active_model, "update_available": bool(version_info["update_available"]), "version_info": version_info, "quota_summary": quota_summary, "error_summary": err_summary, "pulse_pricing": read_pulse_web_summary(eff_bg)}
+    if (slim_rollup := _build_slim_git_rollup(warm_bundle, eff_bg)) is not None: payload["git_rollup"] = slim_rollup
     if len(json.dumps(payload, separators=(",", ":")).encode("utf-8")) >= _MAX_BOOT_JSON_BYTES:
         version_info["release_notes"], version_info["notes_truncated"] = _trim_markdown_lines(str(version_info.get("release_notes") or ""), 480); version_info["contributors"] = (version_info.get("contributors") or [])[:1]
     if len(json.dumps(payload, separators=(",", ":")).encode("utf-8")) >= _MAX_BOOT_JSON_BYTES:

@@ -526,3 +526,62 @@ def test_v540_discover_registered_repos_is_registered_flag(tmp_path: Path, monke
     assert by_unreg_src["ws:pillar-unreg"]["is_registered"] is False
     assert by_unreg_src["ws:src-unreg"]["is_registered"] is False
 
+
+def test_v540_unsessioned_dirty_registered_repo_rollup_and_boot_cache(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    """Verify un-sessioned dirty registered repos enter git_rollup, persist 0o600 cache, and load non-blockingly in web_boot."""
+    proj_dir = tmp_path / "workspace" / "projects"
+    clean_repo = proj_dir / "reg-clean"
+    idle_dirty_repo = proj_dir / "reg-idle-dirty"
+    for repo in (clean_repo, idle_dirty_repo):
+        repo.mkdir(parents=True, exist_ok=True)
+        _git(repo, "init", "-b", "main")
+        _commit_file(repo, "README.md", f"# {repo.name}\n", f"Init {repo.name}", "2026-12-12T08:00:00+0000")
+    (idle_dirty_repo / "uncommitted.py").write_text("dirty = True\n", encoding="utf-8")
+
+    projects_map = {
+        "proj-clean": {"project_id": "proj-clean", "name": "Clean Repo", "workspace_paths": [str(clean_repo)]},
+        "proj-idle-dirty": {"project_id": "proj-idle-dirty", "name": "Idle Dirty Repo", "workspace_paths": [str(idle_dirty_repo)]},
+    }
+    root_sess_stats = {
+        "sess-clean": {
+            "win_steps": 40, "win_tokens": 4000, "win_cost_micros": 500,
+            "s1_steps": {"2026-12-12T10": 40}, "s1_toks": {"2026-12-12T10": 4000}, "s1_cost": {"2026-12-12T10": 500},
+            "sub_runs": 0, "win_tools": 2,
+        },
+    }
+    db_convs = {
+        "sess-clean": {"project_id": "proj-clean", "workspace": str(clean_repo), "title": "Clean Session", "status": "IDLE", "last_modified": "2026-12-12T10:00:00Z", "step_count": 40},
+    }
+    tree_bundle = {"projects": [{"project_id": "proj-clean", "project_name": "Clean Repo", "workspaces": [str(clean_repo)], "sessions": []}]}
+
+    series = stats_series.build_series_and_project_hierarchy(
+        period_key="current_month", trimmed_days=["2026-12-12"], today_iso="2026-12-12", now_hour=12,
+        s1_tot_steps={"2026-12-12T10": 40}, s1_tot_toks={"2026-12-12T10": 4000},
+        s1_mod_steps={"hydrogen": {"2026-12-12T10": 40}}, s1_mod_toks={"hydrogen": {"2026-12-12T10": 4000}},
+        s1_sub_steps={}, s1_sub_toks={}, s1_ws_steps={}, all_ws_list=[], subagent_list=[],
+        root_sess_stats=root_sess_stats, db_convs=db_convs, projects_map=projects_map, tree_bundle=tree_bundle,
+        bg_dir=cfg.AGY_BG_DIR, brain_dir=cfg.AGY_BRAIN_DIR,
+    )
+    rollup = series["project_hierarchy"]["git_rollup"]
+    assert rollup["available"] is True
+    assert rollup["registered_repo_count"] == 2
+    assert rollup["dirty_repo_count"] == 1
+    assert rollup["active_repo_count"] == 1
+    assert rollup["dirty_count"] >= 1
+
+    cache_path = cfg.AGY_BG_DIR / "git_registered_rollup_cache.json"
+    assert cache_path.is_file()
+    assert (cache_path.stat().st_mode & 0o777) == 0o600
+    cached = json.loads(cache_path.read_text(encoding="utf-8"))
+    assert cached["dirty_repo_count"] == 1 and cached["active_repo_count"] == 1
+
+    (cfg.AGY_BG_DIR / "github_release_cache.json").write_text(json.dumps({"opt_out": True}), encoding="utf-8")
+    monkeypatch.setattr(web_boot, "read_pulse_web_summary", lambda *a, **k: {"ok": False, "drifted_models": []})
+    boot = web_boot.build_boot_summary_payload(data_dir=cfg.AGY_DATA_DIR, bg_dir=cfg.AGY_BG_DIR, warm_bundle={})
+    assert boot["ok"] is True
+    assert boot["git_rollup"]["available"] is True
+    assert boot["git_rollup"]["active_repo_count"] == 1
+    assert boot["git_rollup"]["dirty_repo_count"] == 1
+    assert len(json.dumps(boot, separators=(",", ":")).encode("utf-8")) < 8192
+
+
