@@ -6,13 +6,12 @@
   const V9 = (root.AgyV9 = root.AgyV9 || root.V9 || {});
   if (!root.V9) root.V9 = V9;
 
-  const VALID_VIEWS = new Set(["analytics", "billing", "handoffs", "relays", "docs"]);
-  const SYMMETRIC_VIEWS = new Set(["analytics", "billing", "handoffs", "relays", "docs"]);
+  const VALID_VIEWS = new Set(["analytics", "billing", "handoffs", "relays", "docs", "git"]);
+  const SYMMETRIC_VIEWS = new Set(["analytics", "billing", "handoffs", "relays", "docs", "git"]);
   const ALLOWED_FALLBACK_DEMO_URLS = new Set(["https://github.com/FrankXLT/agy-nexus-mcp", "https://github.com/FrankXLT/quiet-ui-skills"].map((s) => s.toLowerCase()));
   const LEGACY_RELAY_TOKEN = "re" + "lay";
   const boundEls = typeof WeakSet !== "undefined" ? new WeakSet() : null;
-  let activeActions = {};
-  let resizeBound = false;
+  let activeActions = {}, resizeBound = false, liveGitBadge = null;
 
   const getSt = () => (V9.state = V9.state || {});
   const getEl = (id) => (typeof document !== "undefined" && typeof document.getElementById === "function" ? document.getElementById(id) : null);
@@ -23,6 +22,7 @@
     else if (v === "notes" || v === LEGACY_RELAY_TOKEN) v = "relays";
     else if (v === "handoff") v = "handoffs";
     else if (v === "pools" || v === "pools_billing" || v === "pools-billing" || v === "billing-metrics" || v === "billing_metrics") v = "billing";
+    else if (v === "git-cockpit" || v === "git_cockpit" || v === "branches") v = "git";
     return VALID_VIEWS.has(v) ? v : "analytics";
   }
 
@@ -43,20 +43,15 @@
     return Boolean(p && low && [p.project_id, p.slug, p.repo_slug].some((v) => normKey(v) === low));
   };
   function findScopedProject(projects, pid, bundle) {
-    const scopeId = bundle?.project_scope && matchesProjKey(bundle.project_scope, pid)
-      ? bundle.project_scope.project_id
-      : "";
+    const scopeId = bundle?.project_scope && matchesProjKey(bundle.project_scope, pid) ? bundle.project_scope.project_id : "";
     return (scopeId && projects.find((p) => normKey(p.project_id) === normKey(scopeId)))
       || projects.find((p) => normKey(p.project_id) === normKey(pid))
       || projects.find((p) => matchesProjKey(p, pid) && ((p.sessions?.length || 0) > 0 || Number(p.capture_count || 0) > 0 || Boolean(p.repo_url)))
-      || projects.find((p) => matchesProjKey(p, pid))
-      || null;
+      || projects.find((p) => matchesProjKey(p, pid)) || null;
   }
 
   function resolveFallbackProjects(bundle, wsTree, notesData) {
-    if (typeof V9.ProjectsModal?.collectProjects === "function") {
-      return V9.ProjectsModal.collectProjects(bundle, wsTree, notesData);
-    }
+    if (typeof V9.ProjectsModal?.collectProjects === "function") return V9.ProjectsModal.collectProjects(bundle, wsTree, notesData);
     const byId = new Map();
     const add = (src) => {
       if (!src || typeof src !== "object" || src.is_rollup || src.project_id === "__other_projects__") return;
@@ -64,17 +59,17 @@
       if (!pid) return;
       const cur = byId.get(pid) || {
         project_id: pid, project_name: src.project_name || pid, color_slot: src.color_slot ?? byId.size,
-        active_staged_handoffs: 0, unread_relays: 0, capture_count: 0,
+        active_staged_handoffs: 0, unread_relays: 0, capture_count: 0, git_dirty_count: 0, git_summary: null,
         repo_provider: "", repo_label: "", repo_url: "", sessions: [],
       };
       if (src.project_name) cur.project_name = src.project_name;
       if (src.slug && !cur.slug) cur.slug = String(src.slug);
       if (src.repo_slug && !cur.repo_slug) cur.repo_slug = String(src.repo_slug);
       if (src.color_slot != null) cur.color_slot = Number(src.color_slot);
-      if (src.staged_count != null || src.active_staged_handoffs != null) {
-        cur.active_staged_handoffs = Math.max(cur.active_staged_handoffs, Number(src.active_staged_handoffs ?? src.staged_count ?? 0));
-      }
+      if (src.staged_count != null || src.active_staged_handoffs != null) cur.active_staged_handoffs = Math.max(cur.active_staged_handoffs, Number(src.active_staged_handoffs ?? src.staged_count ?? 0));
       if (src.unread_relays != null) cur.unread_relays = Math.max(cur.unread_relays, Number(src.unread_relays || 0));
+      if (src.git_summary && !cur.git_summary) cur.git_summary = src.git_summary;
+      if (src.git_dirty_count != null) cur.git_dirty_count = Math.max(cur.git_dirty_count, Number(src.git_dirty_count || 0));
       if (src.repo_provider && !cur.repo_provider) cur.repo_provider = String(src.repo_provider);
       if (src.repo_label && !cur.repo_label) cur.repo_label = String(src.repo_label);
       if (src.repo_url && !cur.repo_url) cur.repo_url = sanitizeRepoUrl(src.repo_url);
@@ -123,26 +118,44 @@
     return keys.some((k) => { const n = normKey(k); return n && (projKeys.has(n) || projKeys.has(n.replace(/^@/, ""))); });
   }
 
-  function computeBadgeCounts(bundle, wsTree, notesData, soloProject) {
-    const projects = resolveFallbackProjects(bundle, wsTree, notesData);
-    const pid = String(soloProject || "").trim();
-    const tickets = Array.isArray(notesData?.handoff_tickets) && notesData.handoff_tickets.length
-      ? notesData.handoff_tickets
-      : (Array.isArray(wsTree?.queue?.tickets) ? wsTree.queue.tickets : []);
+  const readGitDirty = (p) => (p && (p.git_summary?.dirty_count != null || p.git_dirty_count != null) ? Math.max(0, Number(p.git_summary?.dirty_count ?? p.git_dirty_count ?? 0)) : null);
+  const isGitRepoHot = (p) => Boolean(p && ((readGitDirty(p) || 0) > 0 || Number(p.git_summary?.active_sessions_count ?? p.active_sessions_count ?? 0) > 0));
+  const hasGitSignal = (p) => Boolean(p && (readGitDirty(p) != null || p.git_summary?.active_sessions_count != null || p.active_sessions_count != null));
+  function collectRawHierarchyProjects(bundle, wsTree) {
+    const h = bundle?.project_hierarchy || {}, op = h.other_projects;
+    const opList = Array.isArray(op) ? op : (Array.isArray(op?.projects) ? op.projects : (op && typeof op === "object" && !op.is_rollup ? [op] : []));
+    return [...(Array.isArray(h.top_projects) ? h.top_projects : []), ...opList, ...(Array.isArray(h.idle_projects) ? h.idle_projects : []), ...(Array.isArray(h.projects) ? h.projects : []), ...(Array.isArray(wsTree?.projects) ? wsTree.projects : [])];
+  }
+  function resolveGitDirtyCount(bundle, wsTree, projects, proj, ps, pid, effId) {
     if (pid) {
-      const proj = findScopedProject(projects, pid, bundle);
-      const effId = proj?.project_id || pid;
+      const hit = [proj, ps, ...collectRawHierarchyProjects(bundle, wsTree).filter((r) => matchesProjKey(r, pid) || matchesProjKey(r, effId))].find((r) => r?.git_summary?.dirty_branches_count != null || r?.git_summary?.active_branches_count != null || readGitDirty(r) != null);
+      const gs = hit?.git_summary;
+      return gs && (gs.dirty_branches_count != null || gs.active_branches_count != null) ? Math.max(0, Number(gs.dirty_branches_count ?? gs.active_branches_count ?? 0)) : (hit ? readGitDirty(hit) || 0 : 0);
+    }
+    const gr = bundle?.project_hierarchy?.git_rollup;
+    if (gr?.active_repo_count != null) return Math.max(0, Number(gr.active_repo_count || 0));
+    if (projects.some(hasGitSignal)) return projects.filter(isGitRepoHot).length;
+    const raw = collectRawHierarchyProjects(bundle, wsTree), seen = new Map();
+    if (raw.some(hasGitSignal)) {
+      raw.forEach((r) => { const k = normKey(r?.project_id || r?.slug); if (k && hasGitSignal(r)) seen.set(k, Boolean(seen.get(k) || isGitRepoHot(r))); });
+      return Array.from(seen.values()).filter(Boolean).length;
+    }
+    const rCnt = gr?.dirty_repo_count ?? (bundle?.project_scope?.is_rollup ? (bundle.project_scope.git_summary?.active_repo_count ?? bundle.project_scope.git_summary?.dirty_repo_count) : null);
+    return rCnt != null ? Math.max(0, Number(rCnt || 0)) : 0;
+  }
+
+  function computeBadgeCounts(bundle, wsTree, notesData, soloProject) {
+    const projects = resolveFallbackProjects(bundle, wsTree, notesData), pid = String(soloProject || "").trim();
+    const tickets = Array.isArray(notesData?.handoff_tickets) && notesData.handoff_tickets.length ? notesData.handoff_tickets : (Array.isArray(wsTree?.queue?.tickets) ? wsTree.queue.tickets : []);
+    if (pid) {
+      const proj = findScopedProject(projects, pid, bundle), effId = proj?.project_id || pid;
       const ps = bundle?.project_scope && (matchesProjKey(bundle.project_scope, pid) || matchesProjKey(bundle.project_scope, effId)) ? bundle.project_scope : null;
       const ticketKeys = new Set([pid, effId, proj?.slug, proj?.repo_slug, ps?.project_id, ps?.slug].map(normKey).filter(Boolean));
-      const tStaged = tickets.filter((t) => {
-        const tp = normKey(t && (t.project_id || t.repo_slug));
-        return tp && ticketKeys.has(tp) && String(t.status || "").toUpperCase() === "STAGED" && !t.claimed_by_conversation_id;
-      }).length;
+      const tStaged = tickets.filter((t) => { const tp = normKey(t && (t.project_id || t.repo_slug)); return tp && ticketKeys.has(tp) && String(t.status || "").toUpperCase() === "STAGED" && !t.claimed_by_conversation_id; }).length;
       const handoffs = Math.max(Number(proj?.active_staged_handoffs || 0), Number(ps?.staged_count || 0), tStaged);
       let relays = proj ? Number(proj.unread_relays || 0) : 0;
       if (Array.isArray(notesData?.messages)) {
-        const { keys: projKeys, statusCovered } = collectProjKeys(pid, proj, ps, notesData);
-        const isBroadcast = (m) => normKey(m?.scope) === "all";
+        const { keys: projKeys, statusCovered } = collectProjKeys(pid, proj, ps, notesData), isBroadcast = (m) => normKey(m?.scope) === "all";
         let projHits = 0, scopedHits = 0, msgsUnread = 0;
         notesData.messages.forEach((m) => {
           if (!m || m.retracted || m.superseded_by) return;
@@ -152,20 +165,16 @@
         });
         if (!proj || projHits > 0 || statusCovered || (!notesData.project_statuses?.length && scopedHits > 0)) relays = msgsUnread;
       }
-      const docs = proj ? Number(proj.capture_count || 0) : 0;
-      return { handoffs, relays, docs };
+      return { handoffs, relays, docs: proj ? Number(proj.capture_count || 0) : 0, git: resolveGitDirtyCount(bundle, wsTree, projects, proj, ps, pid, effId) };
     }
     const ticketStaged = tickets.filter((t) => t && String(t.status || "").toUpperCase() === "STAGED" && !t.claimed_by_conversation_id).length;
     const projStaged = projects.reduce((s, p) => s + Number(p.active_staged_handoffs || 0), 0);
     const handoffs = Math.max(tickets.length ? ticketStaged : Number(wsTree?.queue?.staged_count || 0), projStaged);
     const explicitUnread = notesData?.counts?.unread_count;
-    const relays = explicitUnread != null
-      ? Math.max(0, Number(explicitUnread || 0))
-      : (Array.isArray(notesData?.messages) && notesData.messages.length
-        ? notesData.messages.filter(isUnreadMessage).length
-        : projects.reduce((s, p) => s + Number(p.unread_relays || 0), 0));
+    const relays = explicitUnread != null ? Math.max(0, Number(explicitUnread || 0))
+      : (Array.isArray(notesData?.messages) && notesData.messages.length ? notesData.messages.filter(isUnreadMessage).length : projects.reduce((s, p) => s + Number(p.unread_relays || 0), 0));
     const docs = projects.reduce((s, p) => s + Number(p.capture_count || 0), 0);
-    return { handoffs, relays, docs };
+    return { handoffs, relays, docs, git: resolveGitDirtyCount(bundle, wsTree, projects, null, null, "", "") };
   }
 
   function resolvePoolSummary(bundle, bootDoc) {
@@ -198,24 +207,22 @@
     };
     const apiBudget = bundle?.quota_and_pools?.gemini_api_budget || bundle?.gemini_api_budget || null;
     const apiSt = String(apiBudget?.state || "").trim().toUpperCase();
-    const apiWins = (apiBudget && typeof apiBudget === "object" && apiBudget.configured !== false && apiSt !== "NOT CONFIGURED" && apiSt !== "UNCONFIGURED")
+    const apiCfg = apiBudget && typeof apiBudget === "object" ? (apiBudget.configured !== false && apiSt !== "NOT CONFIGURED" && apiSt !== "UNCONFIGURED") : true;
+    const apiCap = apiCfg && Boolean(apiBudget?.spend_cap_reached || /cap.?reached/i.test(apiSt) || qs?.api_cap_reached);
+    const apiWins = (apiBudget && typeof apiBudget === "object" && apiCfg)
       ? ["5h", "7d"].map((k) => apiWinRem(apiBudget.windows?.[k])).filter((v) => v != null) : [];
     const qsApi = [qs?.api_rem_pct, qs?.api_5h_rem, qs?.api_7d_rem].map(numOrNull).filter((v) => v != null).map(clampPct);
     const gPct = pickPool(pools?.google, qs?.google_5h_rem, qs?.google_7d_rem);
     const pPct = pickPool(pools?.claude, qs?.partner_5h_rem, qs?.partner_7d_rem);
     const apiPct = apiWins.length ? Math.min(...apiWins) : (qsApi.length ? Math.min(...qsApi) : null);
     const fmt = (v) => (v != null && Number.isFinite(Number(v)) ? `${Math.round(Number(v))}%` : "--");
-    const nums = [gPct, pPct, apiPct].filter((v) => v != null && Number.isFinite(Number(v))).map(Number);
+    const nums = [gPct, pPct, apiCap ? 0 : apiPct].filter((v) => v != null && Number.isFinite(Number(v))).map(Number);
     const minPct = nums.length ? Math.min(...nums) : 100;
-    const tone = minPct < 20 ? "fault" : (minPct < 25 ? "warn" : "");
-    return { text: `G ${fmt(gPct)} \u00b7 P ${fmt(pPct)} \u00b7 API ${fmt(apiPct)}`, tone };
+    const tone = apiCap || minPct < 20 ? "fault" : (minPct < 25 ? "warn" : "");
+    return { text: `G ${fmt(gPct)} \u00b7 P ${fmt(pPct)} \u00b7 API ${apiCap ? "0% Cap Reached" : fmt(apiPct)}`, tone };
   }
 
-  function clearElChildren(el) {
-    if (!el) return;
-    if (typeof el.replaceChildren === "function") el.replaceChildren();
-    else while (el.firstChild) el.removeChild(el.firstChild);
-  }
+  const clearElChildren = (el) => { if (!el) return; if (typeof el.replaceChildren === "function") el.replaceChildren(); else while (el.firstChild) el.removeChild(el.firstChild); };
 
   function setRepoSvgContent(targetEl, provider, size) {
     if (!targetEl || typeof document === "undefined") return;
@@ -322,6 +329,20 @@
     if (el.style) el.style.fontVariantNumeric = "tabular-nums";
   }
 
+  function setBadgeEl(id, val) {
+    const el = getEl(id); if (!el) return;
+    const n = Math.max(0, Number(val || 0));
+    el.textContent = String(n); el.setAttribute("data-count", String(n)); el.classList?.toggle?.("hidden", n <= 0); keepQuietSansEl(el);
+  }
+  function updateGitBadgeCount(n, pidOpt) {
+    if (n == null) { liveGitBadge = null; ["v9BadgeGit", "v9BnavBadgeGit"].forEach((id) => setBadgeEl(id, 0)); return 0; }
+    const count = Math.max(0, Number(n || 0));
+    const pid = pidOpt !== undefined ? String(pidOpt || "").trim() : String(getSt().soloProject || "").trim();
+    liveGitBadge = { pid, count };
+    ["v9BadgeGit", "v9BnavBadgeGit"].forEach((id) => setBadgeEl(id, count));
+    return count;
+  }
+
   function syncRow2AndMobileTabs(view, _scoped, counts) {
     const allTabs = typeof document !== "undefined" && typeof document.querySelectorAll === "function" ? Array.from(document.querySelectorAll("[data-cockpit-tab]")) : [];
     allTabs.forEach((tab) => {
@@ -330,13 +351,8 @@
       if ("disabled" in tab) tab.disabled = false;
       tab.setAttribute("aria-selected", String(active)); tab.setAttribute("tabindex", active ? "0" : "-1"); tab.classList?.toggle?.("is-active", active);
     });
-    ["v9TabAnalytics", "v9TabBilling"].forEach((tabId) => { const tab = getEl(tabId); keepQuietSansEl(tab); keepQuietSansEl(tab?.querySelector?.(".v9-tab-badge")); });
-    const setBadge = (id, val) => {
-      const el = getEl(id); if (!el) return;
-      const n = Math.max(0, Number(val || 0));
-      el.textContent = String(n); el.setAttribute("data-count", String(n)); el.classList?.toggle?.("hidden", n <= 0); keepQuietSansEl(el);
-    };
-    [["v9BadgeHandoffs", counts.handoffs], ["v9BnavBadgeHandoffs", counts.handoffs], ["v9BadgeRelays", counts.relays], ["v9BnavBadgeRelays", counts.relays], ["v9BadgeDocs", counts.docs], ["v9BnavBadgeDocs", counts.docs]].forEach(([id, v]) => setBadge(id, v));
+    ["v9TabAnalytics", "v9TabBilling", "v9TabGit"].forEach((tabId) => { const tab = getEl(tabId); keepQuietSansEl(tab); keepQuietSansEl(tab?.querySelector?.(".v9-tab-badge")); });
+    [["v9BadgeHandoffs", counts.handoffs], ["v9BnavBadgeHandoffs", counts.handoffs], ["v9BadgeRelays", counts.relays], ["v9BnavBadgeRelays", counts.relays], ["v9BadgeDocs", counts.docs], ["v9BnavBadgeDocs", counts.docs], ["v9BadgeGit", counts.git], ["v9BnavBadgeGit", counts.git]].forEach(([id, v]) => setBadgeEl(id, v));
   }
 
   function formatContextPillLabel(scoped, activeProj, pid) {
@@ -381,10 +397,8 @@
     const view = normalizeCockpitView(rawView, scoped);
     st.cockpitView = view;
     const isMobile = typeof root.innerWidth === "number" ? root.innerWidth <= 679 : false;
-    if (typeof document !== "undefined" && document.documentElement?.setAttribute) {
-      document.documentElement.setAttribute("data-effective-nav", isMobile ? "n4" : "r2");
-    }
-    const collapseRow2 = isMobile && (view === "handoffs" || view === "relays");
+    if (typeof document !== "undefined" && document.documentElement?.setAttribute) document.documentElement.setAttribute("data-effective-nav", isMobile ? "n4" : "r2");
+    const collapseRow2 = isMobile && (view === "handoffs" || view === "relays" || view === "git");
     const row2Bar = getEl("v9Row2Bar");
     if (row2Bar) {
       row2Bar.classList?.toggle?.("is-mobile-hidden", collapseRow2);
@@ -399,6 +413,7 @@
     const repoProj = (activeProj && (activeProj.repo_url || activeProj.repo_provider)) ? activeProj : (ps && matchesProjKey(ps, effPid) ? ps : activeProj);
     const repo = scoped ? resolveScopedRepo(repoProj, effPid) : { show: false, url: "", provider: "", label: "" };
     const counts = computeBadgeCounts(st.bundle, st.wsTree, st.notesData, effPid);
+    if (liveGitBadge && (liveGitBadge.pid === pid || liveGitBadge.pid === effPid)) counts.git = liveGitBadge.count;
     syncRow1(projects, activeProj, effPid, scoped, st, repo);
     syncRow2AndMobileTabs(view, scoped, counts);
     syncRow2RightSlot(view, scoped, activeProj, effPid, repo);
@@ -423,6 +438,7 @@
 
   function selectProjectScope(pid, opts) {
     const st = getSt(), nextPid = String(pid || "").trim();
+    if (liveGitBadge && liveGitBadge.pid !== nextPid) liveGitBadge = null;
     setScopeFields(st, nextPid);
     const curView = normalizeCockpitView(opts?.view ?? st.cockpitView ?? st.surfaceView, Boolean(nextPid));
     st.cockpitView = curView; st.surfaceView = surfaceForView(curView);
@@ -442,9 +458,7 @@
     const lqCard = getEl("v9LiveQuotaCard");
     if (lqCard) lqCard.classList?.remove?.("hidden");
     getEl("v9ScopedPacerToggleBtn")?.setAttribute?.("aria-expanded", "true");
-    if (typeof root.dispatchEvent === "function" && typeof CustomEvent === "function") {
-      root.dispatchEvent(new CustomEvent("v9-expand-quota-pacers", { detail: { projectId: st.soloProject || "" } }));
-    }
+    if (typeof root.dispatchEvent === "function" && typeof CustomEvent === "function") root.dispatchEvent(new CustomEvent("v9-expand-quota-pacers", { detail: { projectId: st.soloProject || "" } }));
     const targetEl = (lqCard && !lqCard.classList?.contains?.("hidden") ? lqCard : null) || getEl("v9ScopedPacerBar") || lqCard;
     targetEl?.scrollIntoView?.({ behavior: "smooth", block: "start" });
     if (typeof activeActions.onJumpToQuotaPacers === "function") activeActions.onJumpToQuotaPacers();
@@ -454,18 +468,10 @@
   function openLaunchCard() {
     if (typeof V9.QuotaCards?.openLaunchCardPopover === "function") { V9.QuotaCards.openLaunchCardPopover(); return; }
     const dlg = getEl("v9LaunchCardDialog");
-    if (dlg) {
-      if (typeof dlg.showModal === "function" && !dlg.open) dlg.showModal();
-      else { dlg.open = true; dlg.setAttribute?.("open", ""); }
-      return;
-    }
+    if (dlg) { if (typeof dlg.showModal === "function" && !dlg.open) dlg.showModal(); else { dlg.open = true; dlg.setAttribute?.("open", ""); } return; }
     V9.QuotaCards?.setIdePopoverOpen?.(true, false);
   }
-
-  function bindOnce(el, fn) {
-    if (!el || typeof el.addEventListener !== "function" || (boundEls && boundEls.has(el))) return;
-    boundEls?.add(el); el.addEventListener("click", fn);
-  }
+  const bindOnce = (el, fn) => { if (!el || typeof el.addEventListener !== "function" || (boundEls && boundEls.has(el))) return; boundEls?.add(el); el.addEventListener("click", fn); };
 
   function bindEvents(actions) {
     if (actions && typeof actions === "object") activeActions = actions;
@@ -480,14 +486,13 @@
       V9.initTabsA11y?.(host, (tab) => selectView(tab?.getAttribute?.("data-cockpit-tab")));
       host.querySelectorAll?.("[data-cockpit-tab]")?.forEach((tab) => bindOnce(tab, () => selectView(tab.getAttribute("data-cockpit-tab"))));
     });
-    if (!resizeBound && typeof root.addEventListener === "function") {
-      resizeBound = true; root.addEventListener("resize", () => syncChrome({ reason: "resize" }));
-    }
+    if (!resizeBound && typeof root.addEventListener === "function") { resizeBound = true; root.addEventListener("resize", () => syncChrome({ reason: "resize" })); }
   }
 
+  V9.setGitDirtyCount = updateGitBadgeCount;
   V9.CockpitNav = {
     VALID_VIEWS, SYMMETRIC_VIEWS,
     syncChrome, selectProjectScope, selectView, jumpToQuotaPacers, jumpToHomePools: jumpToQuotaPacers,
-    normalizeCockpitView, computeBadgeCounts, formatContextPillLabel, bindEvents,
+    normalizeCockpitView, computeBadgeCounts, updateGitBadgeCount, setGitDirtyCount: updateGitBadgeCount, formatContextPillLabel, bindEvents,
   };
 })(typeof globalThis !== "undefined" ? globalThis : (typeof window !== "undefined" ? window : {}));

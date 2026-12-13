@@ -93,10 +93,13 @@
       const spent = w ? Math.max(0, fin(w.spent_usd, fin(w.spent, limit > 0 ? limit - fin(w.headroom_usd, fin(w.remaining_usd, limit)) : 0))) : 0;
       return { wk, limit, spent };
     });
+    const capped = Boolean(b?.spend_cap_reached || /cap.?reached/i.test(String(b?.state || "")));
     const limWins = rawWins.filter((w) => w.limit > 0);
-    if (limWins.length) return limWins.map((w) => `${fmtSpent(w.spent)}/${fmtLim(w.limit)} ${w.wk}`).join(" &middot; ");
-    if (rawWins.some((w) => w.spent > 0)) return rawWins.map((w) => `${fmtSpent(w.spent)} ${w.wk}`).join(" &middot; ");
-    return "Unconfigured";
+    const spentSummary = limWins.length
+      ? limWins.map((w) => `${fmtSpent(w.spent)}/${fmtLim(w.limit)} ${w.wk}`).join(" &middot; ")
+      : (rawWins.some((w) => w.spent > 0) ? rawWins.map((w) => `${fmtSpent(w.spent)} ${w.wk}`).join(" &middot; ") : "");
+    if (capped) return spentSummary ? `${spentSummary} &middot; 0% Cap Reached` : "0% Cap Reached";
+    return spentSummary || "Unconfigured";
   }
   const renderPacerLegendHtml = () => '<div class="v9-pacer-legend" aria-label="Pacer curve key"><span class="v9-pacer-leg-item"><span class="v9-line-key is-solid" aria-hidden="true"></span><span>Actual</span></span><span class="v9-pacer-leg-item"><span class="v9-line-key is-dotted" aria-hidden="true"></span><span>Active Avg</span></span><span class="v9-pacer-leg-item"><span class="v9-line-key is-dashed" aria-hidden="true"></span><span>Expected</span></span></div>';
   function renderPoolFooterLegendInner(bundle = lastBundle) {
@@ -294,6 +297,8 @@
     const b = bundle?.gemini_api_budget, pApi = bundle?.quota_and_pools?.pacer_summary?.api;
     const rawSt = String(b?.state || "").trim(), upSt = rawSt.toUpperCase();
     if (b ? (b.configured === false || upSt === "NOT CONFIGURED" || upSt === "UNCONFIGURED") : !pApi) return { text: "Not configured", tone: "muted", title: "Gemini API key not configured" };
+    const capped = b?.spend_cap_reached === true || /^(CAP REACHED|CAP_REACHED|SPEND_CAP_REACHED)$/i.test(rawSt);
+    if (capped) return { text: "0% Cap Reached", tone: "fault", title: "Gemini API monthly spend cap reached" };
     const fin = (v, fb) => (v != null && Number.isFinite(Number(v)) ? Number(v) : fb);
     const wins = ["5h", "7d"].map((wk) => {
       const w = b?.windows?.[wk] || pApi?.[wk], lim = fin(w?.limit_usd, 0);

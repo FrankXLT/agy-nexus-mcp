@@ -9,7 +9,7 @@ from weakref import WeakKeyDictionary
 
 import anyio
 
-from agy_nexus import config as cfg, ls_quota_probe, telemetry_scanner
+from agy_nexus import config as cfg, gemini_budget, ls_quota_probe, telemetry_scanner
 from agy_nexus.quota_burndown import build_burndown_payload, merge_burndown_observations, propagate_previous_remaining_to_pools, update_snapshot_burndown
 from agy_nexus.stats_budget_views import record_and_attach_pacer_summary
 from agy_nexus.usage_calibrator import load_calibrator_store
@@ -70,13 +70,14 @@ def build_stats_cache_key(
 
 
 def get_quota_signature(bg_dir: Path | None, data_dir: Path | None = None) -> tuple[Any, ...]:
-    """Return lightweight stat signature for live quota snapshot, calibrator, and 429 cooldown state."""
+    """Return lightweight stat signature for live quota snapshot, calibrator, budget ledger, and 429 cooldown state."""
     if ls_quota_probe.read_quota_snapshot is not _ORIG_READ_QUOTA_SNAPSHOT:
         return ("patched", id(ls_quota_probe.read_quota_snapshot), time.monotonic())
     snap_sig = _file_stat_sig(Path(bg_dir) / ls_quota_probe.SNAPSHOT_FILENAME) if bg_dir else None
     cal_sig = _file_stat_sig(Path(data_dir) / "quota_calibrator.json") if data_dir else None
+    bud_sig = _file_stat_sig(Path(bg_dir) / "gemini_api_budget.json") if bg_dir else None
     qstate_file = Path(os.getenv("QUOTA_STATE_FILE", str(Path.home() / ".cache/antigravity/quota_state.json"))).expanduser()
-    return (snap_sig, cal_sig, _file_stat_sig(qstate_file))
+    return (snap_sig, cal_sig, _file_stat_sig(qstate_file), bud_sig)
 
 
 def clear_swr_cache() -> None:
@@ -207,14 +208,21 @@ def overlay_live_quota_on_bundle(bundle: dict[str, Any], *, bg_dir: Path, data_d
     else:
         base_snap = {**qi, "ls_alive": lq.get("ls_alive", True)}
 
+    if bg_dir and (Path(bg_dir) / "gemini_api_budget.json").is_file():
+        ab_live = gemini_budget.get_budget_status(quota_info={"live_quota": lq, "pools": pools_copy}, bg_dir=bg_dir)
+        if ab_live.get("configured") or ab_live.get("spend_cap_reached") or "gemini_api_budget" not in out:
+            out["gemini_api_budget"] = ab_live
     if "pacer_summary" in qi:
         pm = out.get("period") if isinstance(out.get("period"), dict) else {}
         record_and_attach_pacer_summary(qi, base_snap, lq, bg_dir, period=str(pm.get("key") or "current_month"), timeframe=str(pm.get("timeframe") or ""), horizon_mode=str(pm.get("horizon_mode") or ""), offset=int(pm.get("offset") or 0), anchor_date=str(pm.get("anchor_date") or ""), persist_history=False)
         if isinstance(ps_api := (qi.get("pacer_summary") or {}).get("api"), dict) and isinstance(ab := out.get("gemini_api_budget"), dict) and isinstance(ab_wins := ab.get("windows"), dict):
             _skip = {"period_avg_pace_pct_per_day", "trailing_pace_pct_per_day", "trailing_window_hours", "active_windows_count"}
             merged_wins = {**ab_wins, **{wk: {**(ab_wins[wk] if isinstance(ab_wins.get(wk), dict) else {}), **{k: v for k, v in sw.items() if k not in _skip}} for wk in ("5h", "7d") if isinstance(sw := ps_api.get(wk), dict)}}
-            ab_state = "Not Configured" if not ab.get("configured") else ("OK" if all(w.get("headroom_ok", True) for w in merged_wins.values() if isinstance(w, dict)) else "LOW HEADROOM")
-            out["gemini_api_budget"] = {**ab, "state": ab_state, "windows": merged_wins}
+            is_capped = bool(ab.get("spend_cap_reached")) or str(ab.get("state") or "").strip().upper() in ("CAP REACHED", "CAP_REACHED", "SPEND_CAP_REACHED")
+            if is_capped and ab.get("configured"):
+                merged_wins = {**merged_wins, **{wk: {**w, "headroom_ok": False, "cap_reached": True, "headroom_pct": 0.0} for wk in ("5h", "7d") if isinstance(w := merged_wins.get(wk), dict)}}
+            ab_state = "Not Configured" if not ab.get("configured") else ("Cap Reached" if is_capped else ("OK" if all(w.get("headroom_ok", True) for w in merged_wins.values() if isinstance(w, dict)) else "LOW HEADROOM"))
+            out["gemini_api_budget"] = {**ab, "state": ab_state, "windows": merged_wins, **({"spend_cap_reached": True, "api_budget_ok": False} if is_capped and ab.get("configured") else {})}
     cal_doc = load_calibrator_store(data_dir)
     merged_snap = merge_burndown_observations(base_snap, cal_doc)
     qi["burndown"] = build_burndown_payload(merged_snap, cal_doc)
@@ -229,10 +237,8 @@ def _serialize_bundle(bundle: dict[str, Any]) -> bytes:
 
 def _swr_cache_put(cache_key: tuple[Any, ...], bundle: dict[str, Any], json_bytes: bytes, quota_sig: tuple[Any, ...], built_mono: float, expected_gen: int) -> None:
     with _SWR_LOCK:
-        if _SWR_CACHE_GEN != expected_gen:
-            return
-        if (cur := _SWR_CACHE.get(cache_key)) is not None and float(cur["built_mono"]) > built_mono:
-            return
+        if _SWR_CACHE_GEN != expected_gen: return
+        if (cur := _SWR_CACHE.get(cache_key)) is not None and float(cur["built_mono"]) > built_mono: return
         _SWR_CACHE.pop(cache_key, None)
         while len(_SWR_CACHE) >= _SWR_CACHE_MAX_ENTRIES:
             _SWR_CACHE.pop(next(iter(_SWR_CACHE)))
@@ -240,8 +246,7 @@ def _swr_cache_put(cache_key: tuple[Any, ...], bundle: dict[str, Any], json_byte
 
 
 def _discard_bg_task(task: asyncio.Task[Any]) -> None:
-    with _SWR_LOCK:
-        _BG_TASKS.discard(task)
+    with _SWR_LOCK: _BG_TASKS.discard(task)
 
 
 async def _run_bg_refresh(cache_key: tuple[Any, ...], build_fn: Callable[..., dict[str, Any]], build_kwargs: dict[str, Any], expected_gen: int) -> None:
@@ -249,26 +254,21 @@ async def _run_bg_refresh(cache_key: tuple[Any, ...], build_fn: Callable[..., di
         bundle = await anyio.to_thread.run_sync(functools.partial(build_fn, **build_kwargs))
         q_sig = get_quota_signature(Path(build_kwargs["bg_dir"]), Path(build_kwargs["data_dir"]))
         _swr_cache_put(cache_key, bundle, _serialize_bundle(bundle), q_sig, time.monotonic(), expected_gen)
-    except Exception:
-        pass
+    except Exception: pass
     finally:
-        with _SWR_LOCK:
-            _BG_REFRESH_KEYS.discard(cache_key)
+        with _SWR_LOCK: _BG_REFRESH_KEYS.discard(cache_key)
 
 
 def _schedule_bg_refresh(cache_key: tuple[Any, ...], build_fn: Callable[..., dict[str, Any]], build_kwargs: dict[str, Any], expected_gen: int) -> None:
     with _SWR_LOCK:
-        if cache_key in _BG_REFRESH_KEYS or _SWR_CACHE_GEN != expected_gen:
-            return
+        if cache_key in _BG_REFRESH_KEYS or _SWR_CACHE_GEN != expected_gen: return
         _BG_REFRESH_KEYS.add(cache_key)
     try:
         task = asyncio.get_running_loop().create_task(_run_bg_refresh(cache_key, build_fn, build_kwargs, expected_gen))
-        with _SWR_LOCK:
-            _BG_TASKS.add(task)
+        with _SWR_LOCK: _BG_TASKS.add(task)
         task.add_done_callback(_discard_bg_task)
     except Exception:
-        with _SWR_LOCK:
-            _BG_REFRESH_KEYS.discard(cache_key)
+        with _SWR_LOCK: _BG_REFRESH_KEYS.discard(cache_key)
 
 
 def _bkt_expired(bkt: Any, cutoff: float, *, skip_sb: bool = False) -> bool:
@@ -284,11 +284,13 @@ def _bundle_has_expired_reset(bundle: dict[str, Any], now_ep: float) -> bool:
     qp = bundle.get("quota_and_pools") if isinstance(bundle, dict) else {}
     pools = qp.get("pools") if isinstance(qp, dict) and isinstance(qp.get("pools"), dict) else {}
     ps_bkts = (qp.get("pacer_summary") or {}).get("buckets") if isinstance(qp, dict) and isinstance(qp.get("pacer_summary"), dict) else {}
-    ab_wins = (bundle.get("gemini_api_budget") or {}).get("windows") if isinstance(bundle, dict) and isinstance(bundle.get("gemini_api_budget"), dict) else {}
+    ab = bundle.get("gemini_api_budget") if isinstance(bundle, dict) and isinstance(bundle.get("gemini_api_budget"), dict) else {}
+    ab_wins, latch = ab.get("windows"), ab.get("spend_cap_latch")
     return (
         any(_bkt_expired((pools.get(pk) or {}).get(bk), cutoff) for pk in ("google", "claude") if isinstance(pools.get(pk), dict) for bk in ("bucket_5h", "bucket_weekly"))
         or (isinstance(ps_bkts, dict) and any(_bkt_expired(b, cutoff, skip_sb=True) for b in ps_bkts.values()))
         or (isinstance(ab_wins, dict) and any(_bkt_expired(w, cutoff) for w in ab_wins.values()))
+        or (isinstance(latch, dict) and bool(latch.get("active")) and _bkt_expired(latch, now_ep))
     )
 
 

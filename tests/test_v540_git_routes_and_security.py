@@ -403,6 +403,13 @@ def test_v540_p1_diff_redaction_and_bypass_hardening(
     monkeypatch.setattr(git_web_routes, "get_git_diff_payload", lambda *a, **k: (_ for _ in ()).throw(OSError("File name too long")))
     _, st_os, _, body_os = _asgi_call("/web/api/git/diff", raw_qs="repo=demo-proj&scope=unstaged&path=app.py", headers=auth)
     assert st_os == 400 and "File name too long" in body_os.get("error", "")
+    import agy_nexus.handoff_queue as hq_mod
+    hq_calls: list[dict[str, Any]] = []
+    monkeypatch.setattr(git_web_routes, "get_warm_ledger_snapshot", lambda **_k: {"tree_bundle": {"projects": [{"project_id": "other-proj", "sessions": [{"conversation_id": "s-live-1", "is_running": True, "workspace_path": str(repo)}]}]}})
+    monkeypatch.setattr(agy_handoffs_fn := hq_mod, "list_handoff_tickets", lambda *_a, **kw: hq_calls.append(kw) or {"tickets": [{"handoff_id": "demo-proj-1", "status": "IN_WORK", "project_id": "demo-proj", "claimed_by_conversation_id": "s-live-2"}]})
+    _, st_rp, _, body_rp = _asgi_call("/web/api/git/repos", headers=auth)
+    assert st_rp == 200 and body_rp["repos"][0]["summary"]["active_sessions_count"] == 2
+    assert hq_calls and hq_calls[0].get("auto_reconcile") is False and hq_calls[0].get("status_filter") == "IN_WORK"
 
 
 def test_v540_wave_hygiene_pwa_assets_and_mcp_tool_parity() -> None:

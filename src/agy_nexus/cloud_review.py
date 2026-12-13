@@ -22,6 +22,7 @@ import urllib.request
 
 from agy_nexus import config as cfg
 from agy_nexus import gemini_budget as gb
+from agy_nexus import gemini_spend_latch as gsl
 from agy_nexus.config import _compact_json
 from agy_nexus.error_telemetry import classify_error_category, record_error_event
 from agy_nexus.praxis_review_bundle import (
@@ -146,8 +147,12 @@ def _post_generate(model_id: str, prompt: str) -> dict[str, Any]:
         headers={"content-type": "application/json", "x-goog-api-key": api_key},
         method="POST",
     )
-    with urllib.request.urlopen(req, timeout=REQUEST_TIMEOUT_S) as resp:  # noqa: S310 (fixed https host)
-        return json.loads(resp.read().decode("utf-8", errors="replace"))
+    try:
+        with urllib.request.urlopen(req, timeout=REQUEST_TIMEOUT_S) as resp:  # noqa: S310 (fixed https host)
+            return json.loads(resp.read().decode("utf-8", errors="replace"))
+    except urllib.error.HTTPError as exc:
+        gsl.extract_http_error_detail(exc, api_key=api_key)
+        raise
 
 
 def _usage_from_response(resp: dict[str, Any]) -> dict[str, int]:
@@ -316,10 +321,19 @@ def _run_model_pass(
     """Run one gated generateContent pass, releasing the hold cleanly on any failure."""
     gate = gb.acquire_start_gate()
     if not gate.get("ok"):
-        return False, {
+        out: dict[str, Any] = {
             "ok": False, "status": gate.get("status"), "low_windows": gate.get("low_windows", []),
             "hint": "Gemini API Budget headroom below $1; use the standard local review.",
         }
+        if gate.get("spend_cap_reached"):
+            out.update({
+                "reason": "SPEND_CAP_REACHED",
+                "budget_state": "Cap Reached",
+                "spend_cap_reached": True,
+                "reset_time": gate.get("reset_time", ""),
+                "hint": "Gemini API spend cap reached; route immediately to Gemini IDE Pool.",
+            })
+        return False, out
     hold_id, settled = str(gate["hold_id"]), False
     try:
         resp = _post_generate(model_id, prompt)
@@ -335,10 +349,22 @@ def _run_model_pass(
         settled = True
         return True, {"micros": micros, "verdict": parse_verdict(resp)}
     except Exception as exc:
-        code = getattr(exc, "code", "")
-        cat = classify_error_category(code, str(exc))
-        record_error_event("api_code_review", cat, model_key=model_key, status_code=code, detail=str(exc), bg_dir=err_bg)
-        return False, {"ok": False, "status": "API_ERROR", "error": f"{type(exc).__name__} {code}".strip()}
+        code, detail, latched = gb.handle_api_http_error(
+            exc, source="api_code_review", model_key=model_key, kind="api_code_review", bg_dir=err_bg,
+        )
+        safe_detail = gsl.redact_error_detail(detail or f"{type(exc).__name__}: {exc}")
+        if not latched:
+            cat = classify_error_category(code, safe_detail)
+            record_error_event("api_code_review", cat, model_key=model_key, status_code=code, detail=safe_detail, bg_dir=err_bg)
+        err_out: dict[str, Any] = {"ok": False, "status": "API_ERROR", "error": f"{type(exc).__name__} {code}".strip()}
+        if latched:
+            err_out.update({
+                "spend_cap_reached": True,
+                "budget_state": "Cap Reached",
+                "status_code": code,
+                "detail": safe_detail[:180],
+            })
+        return False, err_out
     finally:
         if not settled:
             try:
@@ -414,14 +440,15 @@ def run_cloud_review(workspace: str = "", base_ref: str = "", release_closeout: 
             **base_out, "model": "carbon", "review_mode": "dual_cloud_api",
             "models_used": ["carbon", "hydrogen"], "cost_usd": total_cost, **merged,
         })
-    if ok_c:
+    if ok_c or ok_h:
+        win_key, win_res, lose_res = ("carbon", res_c, res_h) if ok_c else ("hydrogen", res_h, res_c)
+        cap_meta = (
+            {"spend_cap_reached": True, "budget_state": lose_res.get("budget_state", "Cap Reached")}
+            if lose_res.get("spend_cap_reached") else {}
+        )
         return _shrink_to_wire({
-            **base_out, "model": "carbon", "review_mode": "single_cloud_api_partial",
-            "models_used": ["carbon"], "cost_usd": round(res_c["micros"] / gb.MICROS, 4), **res_c["verdict"],
+            **base_out, "model": win_key, "review_mode": "single_cloud_api_partial",
+            "models_used": [win_key], "cost_usd": round(win_res["micros"] / gb.MICROS, 4),
+            **cap_meta, **win_res["verdict"],
         })
-    if ok_h:
-        return _shrink_to_wire({
-            **base_out, "model": "hydrogen", "review_mode": "single_cloud_api_partial",
-            "models_used": ["hydrogen"], "cost_usd": round(res_h["micros"] / gb.MICROS, 4), **res_h["verdict"],
-        })
-    return _compact_json(res_c)
+    return _compact_json(res_h if res_h.get("spend_cap_reached") and not res_c.get("spend_cap_reached") else res_c)

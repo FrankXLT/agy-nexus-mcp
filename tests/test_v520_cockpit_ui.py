@@ -133,14 +133,14 @@ const topbar = seed("header", "v9Topbar");
 ["v9ProjectPickerBtn", "v9ClearProjectBtn", "v9PoolJumpBtn", "v9LaunchCardBtn"].forEach((id) => seed("button", id, topbar));
 seed("span", "v9ProjectPickerDot", elems.v9ProjectPickerBtn); seed("span", "v9ProjectPickerText", elems.v9ProjectPickerBtn);
 const row2 = seed("nav", "v9Row2Bar"), tabs = seed("div", "v9CockpitTabs", row2), mob = seed("nav", "v9MobileBottomNav");
-["analytics", "billing", "handoffs", "relays", "docs"].forEach((k) => {
+["analytics", "billing", "handoffs", "relays", "docs", "git"].forEach((k) => {
   const cap = k[0].toUpperCase() + k.slice(1);
   seed("button", `v9Tab${cap}`, tabs, { role: "tab", "data-cockpit-tab": k });
   seed("button", `v9Bnav${cap}`, mob, { role: "tab", "data-cockpit-tab": k });
 });
-["v9BadgeHandoffs", "v9BadgeRelays", "v9BadgeDocs", "v9PeriodControlGroup", "v9MetricGroup", "v9Row2ContextPill", "v9OpenUploadBtn"].forEach((id) => seed("div", id, row2));
+["v9BadgeHandoffs", "v9BadgeRelays", "v9BadgeDocs", "v9BadgeGit", "v9PeriodControlGroup", "v9MetricGroup", "v9Row2ContextPill", "v9OpenUploadBtn"].forEach((id) => seed("div", id, row2));
 seed("a", "v9Row2RepoLink", row2);
-["v9BnavBadgeHandoffs", "v9BnavBadgeRelays", "v9BnavBadgeDocs"].forEach((id) => seed("span", id, mob));
+["v9BnavBadgeHandoffs", "v9BnavBadgeRelays", "v9BnavBadgeDocs", "v9BnavBadgeGit"].forEach((id) => seed("span", id, mob));
 const dlg = seed("dialog", "v9ProjectsDialog");
 seed("input", "v9ProjectsSearchInput", dlg, { type: "search" }); seed("div", "v9ProjectsList", dlg, { role: "listbox" }); seed("button", "v9ProjectsCloseBtn", dlg);
 [
@@ -280,11 +280,11 @@ def test_v520_cockpit_dom_hierarchy_contracts() -> None:
 
     row2 = _find_by_id(tree, "v9Row2Bar")
     tab_nodes = [n for n in _walk_nodes(_find_by_id(row2, "v9CockpitTabs")) if "data-cockpit-tab" in n["attrs"]]
-    assert [n["attrs"].get("id") for n in tab_nodes] == ["v9TabAnalytics", "v9TabBilling", "v9TabHandoffs", "v9TabRelays", "v9TabDocs"]
+    assert [n["attrs"].get("id") for n in tab_nodes] == ["v9TabAnalytics", "v9TabBilling", "v9TabHandoffs", "v9TabRelays", "v9TabDocs", "v9TabGit"]
     assert tab_nodes[0]["attrs"].get("aria-selected") == "true" and _node_text(_find_by_id(row2, "v9TabBilling")) == "Billing Metrics"
     assert {"v9PeriodControlGroup", "v9MetricGroup", "v9Row2ContextPill", "v9OpenUploadBtn", "v9Row2RepoLink"} <= _descendant_ids(row2)
     assert [n["attrs"].get("data-v9-metric") for n in _walk_nodes(_find_by_id(row2, "v9MetricGroup")) if "data-v9-metric" in n["attrs"]] == ["steps", "tokens"]
-    assert [n["attrs"].get("data-cockpit-tab") for n in _walk_nodes(_find_by_id(tree, "v9MobileBottomNav")) if "data-cockpit-tab" in n["attrs"]] == ["analytics", "billing", "handoffs", "relays", "docs"]
+    assert [n["attrs"].get("data-cockpit-tab") for n in _walk_nodes(_find_by_id(tree, "v9MobileBottomNav")) if "data-cockpit-tab" in n["attrs"]] == ["analytics", "billing", "handoffs", "relays", "docs", "git"]
 
     analytics_view = _find_by_id(tree, "v9AnalyticsView")
     assert {"v9LiveQuotaCard", "v9ScopedPacerBar", "v9WireCard", "v9ErrorsCard"} <= _descendant_ids(analytics_view)
@@ -431,7 +431,7 @@ def test_v520_handoffs_view_history_filter_and_copy_prompt(tmp_path: Path) -> No
     assert any(c["status"] == "COMPLETED" for c in out["cardsHistory"]) and len(out["cardsHistory"]) > len(out["cardsDefault"])
     assert out["filteredAgy"] and all(t["id"].startswith("agy-nexus-mcp-") and not t["id"].startswith("telemetry-ingestor-") and t["status"] not in {"COMPLETED", "SUPERSEDED"} for t in out["filteredAgy"])
     assert all(t["status"] not in {"COMPLETED", "SUPERSEDED"} and not t["id"].startswith("agy-nexus-mcp-") for t in out["filteredTelActive"])
-    assert "telemetry-ingestor-41" in out["filteredTelHistory"] and not any(tid.startswith("agy-nexus-mcp-") for tid in out["filteredTelHistory"])
+    assert out["filteredTelHistory"] and len(out["filteredTelHistory"]) > len(out["filteredTelActive"]) and all(tid.startswith("telemetry-ingestor-") for tid in out["filteredTelHistory"])
     assert len(out["clipWrites"]) == 1 and out["clipWrites"][0].startswith("Continue handoff ") and out["toast"] == "Copied run prompt"
 
 

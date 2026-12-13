@@ -860,4 +860,4 @@ def test_v403_budgets_pwa_assets_no_pictographs_and_workflows() -> None:
     wf_txt = (REPO_ROOT / "docs" / "WORKFLOWS.md").read_text(encoding="utf-8")
     assert "Workflow 6:" in wf_txt and "v4.0.8" in wf_txt
     assert "Multi-Column Table Sorting" in wf_txt
-    assert "5-tab cockpit" in wf_txt.lower() and "v9ProfileDrawer" in wf_txt
+    assert "6-tab cockpit" in wf_txt.lower() and "`Git`" in wf_txt and "v9ProfileDrawer" in wf_txt

@@ -2,7 +2,7 @@
 """agy_nexus.git_topology — Safe Git Repo Resolution, Worktree/DAG Scanning & Fast Summary Cache."""
 from __future__ import annotations
 
-import copy, hashlib, os, re, subprocess, threading, time
+import copy, hashlib, os, re, subprocess, threading, time, urllib.parse
 from datetime import datetime, timezone
 from pathlib import Path
 from typing import Any
@@ -16,11 +16,7 @@ _HOME_PREFIX_RE = re.compile(r"/(?:home/(?!dev(?:/|$))|Users/)[A-Za-z0-9_.-]+(?=
 _SINGLE_REF_RE = re.compile(r"^[A-Za-z0-9_./~^-]+$")
 _ZERO_SHA = "0" * 40
 _NO_GIT_PROMPT_ENV = {"GIT_TERMINAL_PROMPT": "0", "GIT_OPTIONAL_LOCKS": "0", "LC_ALL": "C.UTF-8", "GIT_ASKPASS": "", "SSH_ASKPASS": ""}
-_EMPTY_SUMMARY: dict[str, Any] = {
-    "available": False, "active_branch": "", "dirty_count": 0, "staged_count": 0, "modified_count": 0,
-    "untracked_count": 0, "branch_count": 0, "worktree_count": 0, "ahead": 0, "behind": 0,
-    "head_sha": "", "short_sha": "", "head_at": "", "active_sessions_count": 0,
-}
+_EMPTY_SUMMARY: dict[str, Any] = {"available": False, "unborn": False, "active_branch": "", "dirty_count": 0, "staged_count": 0, "modified_count": 0, "untracked_count": 0, "branch_count": 0, "worktree_count": 0, "ahead": 0, "behind": 0, "head_sha": "", "short_sha": "", "head_at": "", "active_sessions_count": 0}
 _CACHE_LOCK = threading.Lock()
 _TOPO_CACHE: dict[tuple[Any, ...], tuple[float, tuple[Any, ...], dict[str, Any]]] = {}
 _SUMMARY_CACHE: dict[tuple[str, str, str], tuple[float, tuple[Any, ...], dict[str, Any]]] = {}
@@ -38,12 +34,10 @@ def scrub_home_paths(text: str) -> str:
 def validate_git_ref(raw_ref: str, *, allow_range: bool = False) -> str:
     """Validate and normalize a git ref or bounded range expression."""
     def _ok(part: str) -> None:
-        if not part or part.startswith(("-", "/", ".")) or part.endswith(("/", ".")) or any(t in part for t in ("..", "//", "@{", ":")) or not _SINGLE_REF_RE.fullmatch(part):
-            raise ValueError(f"Invalid git ref: {part!r}")
+        if not part or part.startswith(("-", "/", ".")) or part.endswith(("/", ".")) or any(t in part for t in ("..", "//", "@{", ":")) or not _SINGLE_REF_RE.fullmatch(part): raise ValueError(f"Invalid git ref: {part!r}")
     if not isinstance(raw_ref, str): raise ValueError("Git ref must be a string")
     ref = raw_ref.strip()
-    if not ref or any(c.isspace() or ord(c) < 32 or ord(c) == 127 for c in ref) or ref.startswith("-") or "@{" in ref or ":" in ref:
-        raise ValueError(f"Invalid git ref: {raw_ref!r}")
+    if not ref or any(c.isspace() or ord(c) < 32 or ord(c) == 127 for c in ref) or ref.startswith("-") or "@{" in ref or ":" in ref: raise ValueError(f"Invalid git ref: {raw_ref!r}")
     for sep in ("...", ".."):
         if sep in ref:
             if not allow_range or ref.count(sep) != 1: raise ValueError(f"Invalid git ref range: {raw_ref!r}")
@@ -55,12 +49,9 @@ def validate_git_pathspec(raw_path: str, repo_root: Path, *, check_symlink: bool
     if not isinstance(raw_path, str): raise ValueError("Pathspec must be a string")
     norm = raw_path.strip().replace("\\", "/")
     while norm.startswith("./"): norm = norm[2:]
-    if not norm or any(ord(c) < 32 or ord(c) == 127 for c in norm) or norm.startswith(("-", "/", ":")):
-        raise ValueError(f"Unsafe git pathspec: {raw_path!r}")
-    clean = norm.rstrip("/")
-    parts = [p for p in clean.split("/") if p != ""]
-    if not parts or "//" in clean or any(p in (".", "..") for p in parts):
-        raise ValueError(f"Unsafe git pathspec traversal: {raw_path!r}")
+    if not norm or any(ord(c) < 32 or ord(c) == 127 for c in norm) or norm.startswith(("-", "/", ":")): raise ValueError(f"Unsafe git pathspec: {raw_path!r}")
+    clean, parts = norm.rstrip("/"), [p for p in norm.rstrip("/").split("/") if p != ""]
+    if not parts or "//" in clean or any(p in (".", "..") for p in parts): raise ValueError(f"Unsafe git pathspec traversal: {raw_path!r}")
     if check_symlink:
         if repo_root.is_symlink(): raise ValueError("Refusing symlink repo root")
         cur = repo_root
@@ -68,8 +59,7 @@ def validate_git_pathspec(raw_path: str, repo_root: Path, *, check_symlink: bool
             cur = cur / part
             if cur.is_symlink(): raise ValueError(f"Refusing symlink path component: {part}")
         root_res, cand_res = repo_root.resolve(), (repo_root / "/".join(parts)).resolve()
-        if cand_res == root_res or not cand_res.is_relative_to(root_res):
-            raise ValueError(f"Pathspec escapes repository root: {raw_path!r}")
+        if cand_res == root_res or not cand_res.is_relative_to(root_res): raise ValueError(f"Pathspec escapes repository root: {raw_path!r}")
     return "/".join(parts)
 
 def _safe_res(path: Path) -> Path | None:
@@ -88,22 +78,14 @@ def _get_projects_and_groups(projects_map: dict[str, Any] | None, groups: dict[s
     return projects_map, groups
 
 def _allowed_pillar_roots() -> list[Path]:
-    out, seen = [], set()
-    for c in (*cfg.get_workspace_pillar_roots(), cfg.AGY_GITLAB_DIR, cfg.AGY_DATA_DIR / "worktrees"):
-        if (res := _safe_res(Path(c))) is not None and res not in seen: seen.add(res); out.append(res)
-    return out
+    return list(dict.fromkeys(r for c in (*cfg.get_workspace_pillar_roots(), cfg.AGY_GITLAB_DIR, cfg.AGY_DATA_DIR / "worktrees") if (r := _safe_res(Path(c))) is not None))
 
 def _allowed_repo_roots(repo_res: Path, extra_roots: list[Path] | None = None) -> list[Path]:
-    out, seen = [], set()
     src_root = resolve_source_repo_root(__file__)
-    for r in (*_allowed_pillar_roots(), *(extra_roots or ()), repo_res, *([src_root] if src_root is not None else [])):
-        if r not in seen: seen.add(r); out.append(r)
-    return out
+    return list(dict.fromkeys((*_allowed_pillar_roots(), *(extra_roots or ()), repo_res, *([src_root] if src_root is not None else []))))
 
 def _forbidden_roots() -> set[Path]:
-    out = {Path("/"), *cfg.get_umbrella_roots()}
-    if (h := _safe_res(Path.home())) is not None: out.add(h)
-    return out
+    return {Path("/"), *cfg.get_umbrella_roots(), *([h] if (h := _safe_res(Path.home())) is not None else ())}
 
 def _read_gitdir_target(repo_root: Path, dot_git: Path) -> Path | None:
     gd = next((ln.split(":", 1)[1].strip() for ln in dot_git.read_text(encoding="utf-8", errors="replace")[:4096].splitlines() if ln.strip().lower().startswith("gitdir:")), "")
@@ -120,8 +102,7 @@ def _validate_dot_git(repo_res: Path, allowed_dirs: list[Path]) -> tuple[bool, s
     if gd_raw.is_symlink(): raise ValueError("Refusing symlink gitdir target")
     if not gd_raw.exists(): return False, "unmounted_worktree"
     gd_res = gd_raw.resolve()
-    if gd_res in forbidden or not any(gd_res == r or gd_res.is_relative_to(r) for r in allowed_dirs):
-        raise PermissionError("gitdir resolves outside allowed roots")
+    if gd_res in forbidden or not any(gd_res == r or gd_res.is_relative_to(r) for r in allowed_dirs): raise PermissionError("gitdir resolves outside allowed roots")
     commondir = gd_res / "commondir"
     if commondir.is_symlink(): raise ValueError("Refusing symlink commondir")
     if commondir.is_file() and (rel_c := commondir.read_text(encoding="utf-8", errors="replace")[:1024].strip()):
@@ -129,8 +110,7 @@ def _validate_dot_git(repo_res: Path, allowed_dirs: list[Path]) -> tuple[bool, s
         if cm_raw.is_symlink(): raise ValueError("Refusing symlink commondir target")
         if not cm_raw.exists(): return False, "unmounted_worktree"
         cm_res = cm_raw.resolve()
-        if cm_res in forbidden or not any(cm_res == r or cm_res.is_relative_to(r) for r in allowed_dirs):
-            raise PermissionError("commondir resolves outside allowed roots")
+        if cm_res in forbidden or not any(cm_res == r or cm_res.is_relative_to(r) for r in allowed_dirs): raise PermissionError("commondir resolves outside allowed roots")
     return True, "linked_worktree"
 
 def _build_registered_entries(pmap: dict[str, Any], gdoc: dict[str, Any]) -> list[dict[str, Any]]:
@@ -141,9 +121,7 @@ def _build_registered_entries(pmap: dict[str, Any], gdoc: dict[str, Any]) -> lis
         ov = overrides.get(pid) if isinstance(overrides.get(pid), dict) else {}
         pname = str(ov.get("name") or rec.get("name") or pid).strip()
         ws_list = [str(p).strip() for p in (rec.get("workspace_paths") or ()) if str(p).strip()]
-        slug = str(ov.get("slug") or "").strip() or slugify_token(Path(ws_list[0]).name if ws_list else pname, fallback=pid)
-        aliases = [str(a).strip().lower().lstrip("@") for a in (ov.get("aliases") or ()) if str(a).strip()]
-        out.append({"project_id": pid, "project_name": pname, "slug": slug, "aliases": aliases, "workspace_paths": ws_list})
+        out.append({"project_id": pid, "project_name": pname, "slug": str(ov.get("slug") or "").strip() or slugify_token(Path(ws_list[0]).name if ws_list else pname, fallback=pid), "aliases": [str(a).strip().lower().lstrip("@") for a in (ov.get("aliases") or ()) if str(a).strip()], "workspace_paths": ws_list})
     return out
 
 def resolve_safe_git_repo(repo_spec: str, *, projects_map: dict[str, Any] | None = None, groups: dict[str, Any] | None = None) -> tuple[Path, dict[str, Any]]:
@@ -156,14 +134,16 @@ def resolve_safe_git_repo(repo_spec: str, *, projects_map: dict[str, Any] | None
     reg_ws_roots = [r for ent in reg_entries for ws in ent["workspace_paths"] if not Path(ws).expanduser().is_symlink() and (r := _safe_res(Path(ws))) is not None and r not in forbidden]
     cand_path, matched_ent = None, None
     if not spec.startswith(("/", "~", "./")):
-        low = spec.lower().lstrip("@")
+        low = (spec[3:] if spec.lower().startswith("ws:") else spec).lower().lstrip("@")
+        proj_spec, sub_spec = (low.split("::", 1)[0], low.split("::", 1)[1]) if "::" in low else (low, "")
         for ent in reg_entries:
-            if spec == ent["project_id"] or low in (ent["slug"].lower(), ent["project_name"].lower(), *ent["aliases"]):
-                cand_path = next((Path(w).expanduser() for w in ent["workspace_paths"] if Path(w).expanduser().is_dir() and not Path(w).expanduser().is_symlink() and (Path(w).expanduser() / ".git").exists()), None)
+            if proj_spec in (ent["project_id"].lower(), ent["slug"].lower(), ent["project_name"].lower(), *ent["aliases"]):
+                cands = [Path(w).expanduser() for w in ent["workspace_paths"] if Path(w).expanduser().is_dir() and not Path(w).expanduser().is_symlink() and (Path(w).expanduser() / ".git").exists()]
+                cand_path = next((p for p in cands if not sub_spec or slugify_token(p.name, fallback="repo") == sub_spec), None if sub_spec else (cands[0] if cands else None))
                 if cand_path is not None: matched_ent = ent; break
         if cand_path is None and src_root and low in (src_root.name.lower(), slugify_token(src_root.name)): cand_path = src_root
         if cand_path is None:
-            cand_path = next((r / spec.lstrip("@") for r in pillar_roots if (r / spec.lstrip("@")).is_dir() and not (r / spec.lstrip("@")).is_symlink() and ((r / spec.lstrip("@")) / ".git").exists()), None)
+            cand_path = next((d for r in pillar_roots if (d := r / spec.lstrip("@")).is_dir() and not d.is_symlink() and (d / ".git").exists()), None) or next((c for r in pillar_roots if r.is_dir() for c in sorted(r.iterdir(), key=lambda x: x.name.lower()) if c.is_dir() and not c.is_symlink() and (c / ".git").exists() and slugify_token(c.name) == low), None)
     if cand_path is None:
         raw_p = Path(spec).expanduser()
         if raw_p.is_symlink(): raise ValueError("Refusing symlink repository path")
@@ -177,20 +157,25 @@ def resolve_safe_git_repo(repo_spec: str, *, projects_map: dict[str, Any] | None
     if matched_ent is None:
         matched_ent = next((ent for ent in reg_entries for ws in ent["workspace_paths"] if (wr := _safe_res(Path(ws))) is not None and (repo_res == wr or repo_res.is_relative_to(wr))), None)
     wt_accessible, parity_mode = _validate_dot_git(repo_res, _allowed_repo_roots(repo_res, reg_ws_roots))
-    slug = (matched_ent["slug"] if matched_ent else "") or slugify_token(repo_res.name, fallback="repo")
-    pid = (matched_ent["project_id"] if matched_ent else "") or f"ws:{slug}"
+    multi_ws, folder_tok = bool(matched_ent and len(matched_ent["workspace_paths"]) > 1), slugify_token(repo_res.name, fallback="repo")
+    slug = (f"{matched_ent['slug']}-{folder_tok}" if multi_ws else matched_ent["slug"]) if matched_ent else folder_tok
+    pid = matched_ent["project_id"] if matched_ent else f"ws:{slug}"
+    rid = f"{pid}::{folder_tok}" if multi_ws else pid
     pname = (matched_ent["project_name"] if matched_ent else "") or repo_res.name
-    return repo_res, {"repo_id": pid, "project_id": pid, "project_name": pname, "slug": slug, "display_path": scrub_home_paths(str(repo_res)), "worktree_accessible": wt_accessible, "parity_mode": parity_mode}
+    return repo_res, {"repo_id": rid, "project_id": pid, "project_name": pname, "slug": slug, "display_path": scrub_home_paths(str(repo_res)), "worktree_accessible": wt_accessible, "parity_mode": parity_mode}
 
 def run_git_readonly(repo_root: Path, args: list[str], *, timeout: float = 2.5) -> tuple[int, str, str, bool]:
     """Run a non-locking read-only git command with strict timeout and zero prompts."""
-    env = {**os.environ, **_NO_GIT_PROMPT_ENV}
-    cmd = ["git", "--no-optional-locks", "-c", "safe.directory=*", "-c", "core.quotePath=false", *args]
+    env, cmd = {**os.environ, **_NO_GIT_PROMPT_ENV}, ["git", "--no-optional-locks", "-c", "safe.directory=*", "-c", "core.quotePath=false", *args]
     try:
         proc = subprocess.run(cmd, cwd=str(repo_root), env=env, capture_output=True, text=False, timeout=max(0.1, float(timeout)), check=False)
         return proc.returncode, proc.stdout.decode("utf-8", errors="replace"), proc.stderr.decode("utf-8", errors="replace"), False
     except subprocess.TimeoutExpired: return 124, "", "git command timed out", True
     except (OSError, ValueError) as exc: return 1, "", scrub_home_paths(str(exc)), False
+
+def _git_line(repo_root: Path, args: list[str], *, timeout: float = 0.8) -> str:
+    rc, out, _, _ = run_git_readonly(repo_root, args, timeout=timeout)
+    return out.strip() if rc == 0 else ""
 
 def _parse_status_z(raw: str) -> dict[str, int]:
     counts = {"staged_count": 0, "modified_count": 0, "untracked_count": 0, "conflicted_count": 0, "dirty_files_total": 0}
@@ -207,23 +192,31 @@ def _parse_status_z(raw: str) -> dict[str, int]:
         else: counts["staged_count"] += int(x != " "); counts["modified_count"] += int(y != " ")
     return counts
 
+def _numstat_target_path(raw_path: str) -> str:
+    tok = (raw_path or "").strip()
+    if "{" in tok and " => " in tok:
+        pref, _, rest = tok.partition("{"); inner, _, suff = rest.partition("}")
+        return f"{pref}{inner.partition(' => ')[2]}{suff}".replace("//", "/")
+    return tok.rsplit(" => ", 1)[-1].strip() if " => " in tok else tok
+
 def _sum_numstat_lines(raw: str) -> tuple[int, int, int]:
+    from agy_nexus.git_bounds import is_excluded_git_bounds_path
     added = deleted = files = 0
     for line in raw.splitlines():
         if len(parts := line.split("\t", 2)) >= 3:
-            files += 1; added += int(parts[0]) if parts[0].isdigit() else 0; deleted += int(parts[1]) if parts[1].isdigit() else 0
+            files += 1
+            path_tok = _numstat_target_path(parts[2])
+            if is_excluded_git_bounds_path(path_tok) or path_tok.startswith(("web/v9/vendor/", "v9/vendor/")): continue
+            added += int(parts[0]) if parts[0].isdigit() else 0; deleted += int(parts[1]) if parts[1].isdigit() else 0
     return added, deleted, files
 
 def _is_worktree_accessible(wt_path: Path, allowed_dirs: list[Path] | None = None) -> bool:
     try:
         if not wt_path.is_dir() or wt_path.is_symlink(): return False
         wt_res = wt_path.resolve()
-        if wt_res in _forbidden_roots() or any(wt_res == s or wt_res.is_relative_to(s) for s in (Path("/etc"), Path("/proc"), Path("/sys"), Path("/dev"))):
-            return False
-        if (wt_res / ".git").is_dir() and allowed_dirs is not None and not any(wt_res == r or wt_res.is_relative_to(r) for r in allowed_dirs):
-            return False
-        ok, _ = _validate_dot_git(wt_res, allowed_dirs if allowed_dirs is not None else _allowed_repo_roots(wt_res))
-        return ok
+        if wt_res in _forbidden_roots() or any(wt_res == s or wt_res.is_relative_to(s) for s in (Path("/etc"), Path("/proc"), Path("/sys"), Path("/dev"))): return False
+        if (wt_res / ".git").is_dir() and allowed_dirs is not None and not any(wt_res == r or wt_res.is_relative_to(r) for r in allowed_dirs): return False
+        return _validate_dot_git(wt_res, allowed_dirs if allowed_dirs is not None else _allowed_repo_roots(wt_res))[0]
     except (ValueError, PermissionError, OSError): return False
 
 def _scan_worktrees_internal(repo_root: Path) -> tuple[list[dict[str, Any]], dict[str, Path]]:
@@ -278,8 +271,7 @@ def _collect_branches(repo_root: Path, *, base_branch: str, include_remotes: boo
         kind = "local" if refname.startswith("refs/heads/") else "remote"
         (local_names if kind == "local" else remote_names).append(short)
         rows.append({"ref": refname, "name": short, "kind": kind, "sha": sha, "short_sha": sha[:8], "upstream": upstream, "authored_at": created_at})
-    s_rc, s_out, _, _ = run_git_readonly(repo_root, ["symbolic-ref", "--short", "refs/remotes/origin/HEAD"], timeout=1.0)
-    cand_def = s_out.strip().split("/", 1)[-1] if s_rc == 0 and s_out.strip() else ""
+    cand_def = _git_line(repo_root, ["symbolic-ref", "--short", "refs/remotes/origin/HEAD"], timeout=1.0).split("/", 1)[-1]
     default_branch = cand_def if (cand_def in local_names or f"origin/{cand_def}" in remote_names) else next((c for c in ("main", "master", "develop") if c in local_names), head_branch or (local_names[0] if local_names else "main"))
     eff_base = validate_git_ref(base_branch) if base_branch else ("develop" if "develop" in local_names else default_branch)
     base_cmp = eff_base if (not unborn and (eff_base in local_names or eff_base in remote_names)) else ""
@@ -302,6 +294,12 @@ def _collect_branches(repo_root: Path, *, base_branch: str, include_remotes: boo
 def _author_initials(name: str) -> str:
     tokens = [t for t in re.split(r"[\s._-]+", (name or "").strip()) if t]
     return "??" if not tokens else (tokens[0][0] + (tokens[-1][0] if len(tokens) > 1 else (tokens[0][1] if len(tokens[0]) > 1 else ""))).upper()
+
+def _resolve_worktree_git_author(scan_root: Path, commits: list[dict[str, Any]]) -> dict[str, str]:
+    if aname := _git_line(scan_root, ["config", "--get", "user.name"], timeout=0.6):
+        email = _git_line(scan_root, ["config", "--get", "user.email"], timeout=0.6)
+        return {"name": aname, "initials": _author_initials(aname), "handle_hash": hashlib.sha256(email.lower().encode("utf-8")).hexdigest()[:12] if email else ""}
+    return dict(commits[0]["author"]) if commits and isinstance(commits[0].get("author"), dict) else {"name": "Local Worktree", "initials": "", "handle_hash": ""}
 
 def _parse_git_log_commits(repo_root: Path, *, limit: int, include_remotes: bool, branch_lanes: dict[str, int], head_branch: str) -> list[dict[str, Any]]:
     scope_args = ["--branches", "--tags", "HEAD"] + (["--remotes"] if include_remotes else [])
@@ -333,14 +331,13 @@ def scan_repo_topology(repo_root: Path, *, base_branch: str = "", include_remote
     worktrees, wt_paths = _scan_worktrees_internal(repo_root)
     if worktree_id and worktree_id not in wt_paths: raise ValueError(f"Unknown worktree_id: {worktree_id}")
     scan_root = wt_paths[worktree_id] if worktree_id else repo_root
-    h_rc, h_out, _, _ = run_git_readonly(scan_root, ["rev-parse", "--verify", "HEAD"], timeout=1.0)
-    unborn, head_sha = h_rc != 0, (h_out.strip() if h_rc == 0 else "")
-    b_rc, b_out, _, _ = run_git_readonly(scan_root, ["symbolic-ref", "--short", "HEAD"], timeout=1.0)
-    head_branch = b_out.strip() if b_rc == 0 else ""
+    head_sha = _git_line(scan_root, ["rev-parse", "--verify", "HEAD"], timeout=1.0)
+    unborn, head_branch = not head_sha, _git_line(scan_root, ["symbolic-ref", "--short", "HEAD"], timeout=1.0)
     default_branch, eff_base, branches = _collect_branches(scan_root, base_branch=base_branch, include_remotes=include_remotes, head_branch=head_branch, unborn=unborn)
     branch_lanes = {b["name"]: b["lane"] for b in branches}
     commits = [] if unborn else _parse_git_log_commits(scan_root, limit=eff_limit, include_remotes=include_remotes, branch_lanes=branch_lanes, head_branch=head_branch)
-    uncommitted_nodes = [{"node_id": f"wt_tip:{wt['worktree_id']}", "worktree_id": wt["worktree_id"], "label": wt["label"], "branch": wt["branch"], "head_sha": wt["head_sha"], "lane": branch_lanes.get(wt["branch"], 0), "dirty_files_total": dt, "uncommitted": wt["uncommitted"], "numstat": wt["numstat"], "is_dirty": dt > 0} for wt in worktrees if wt["accessible"] and ((dt := int((wt.get("uncommitted") or {}).get("dirty_files_total") or 0)) > 0 or wt["is_primary"] or (worktree_id and wt["worktree_id"] == worktree_id))]
+    wt_author = _resolve_worktree_git_author(scan_root, commits)
+    uncommitted_nodes = [{"node_id": f"wt_tip:{wt['worktree_id']}", "worktree_id": wt["worktree_id"], "label": wt["label"], "branch": wt["branch"], "head_sha": wt["head_sha"], "lane": branch_lanes.get(wt["branch"], 0), "dirty_files_total": dt, "uncommitted": wt["uncommitted"], "numstat": wt["numstat"], "is_dirty": dt > 0, "author": wt_author} for wt in worktrees if wt["accessible"] and ((dt := int((wt.get("uncommitted") or {}).get("dirty_files_total") or 0)) > 0 or wt["is_primary"] or (worktree_id and wt["worktree_id"] == worktree_id))]
     edges = [*({"from": n["node_id"], "to": n["head_sha"], "kind": "uncommitted", "lane": n["lane"]} for n in uncommitted_nodes if n["head_sha"]), *({"from": c["sha"], "to": p, "kind": "merge_parent" if idx > 0 else "parent", "lane": c["lane"]} for c in commits for idx, p in enumerate(c["parents"]))]
     slug = slugify_token(repo_root.name, fallback="repo")
     safe_meta = dict(repo_meta) if isinstance(repo_meta, dict) else {"repo_id": f"ws:{slug}", "project_id": f"ws:{slug}", "project_name": repo_root.name, "slug": slug, "display_path": scrub_home_paths(str(repo_root)), "worktree_accessible": True, "parity_mode": "primary"}
@@ -353,9 +350,7 @@ def clear_git_topology_cache() -> None:
 def _resolve_git_dir_fast(repo_root: Path, allowed_dirs: list[Path] | None = None) -> Path | None:
     try:
         if repo_root.is_symlink() or (repo_res := _safe_res(repo_root)) is None: return None
-        eff_allowed = allowed_dirs if allowed_dirs is not None else _allowed_repo_roots(repo_res)
-        ok, _ = _validate_dot_git(repo_res, eff_allowed)
-        if not ok: return None
+        if not _validate_dot_git(repo_res, allowed_dirs if allowed_dirs is not None else _allowed_repo_roots(repo_res))[0]: return None
         dg = repo_res / ".git"
         if dg.is_dir(): return dg
         p = _read_gitdir_target(repo_res, dg) if dg.is_file() else None
@@ -365,11 +360,10 @@ def _resolve_git_dir_fast(repo_root: Path, allowed_dirs: list[Path] | None = Non
 def _git_repo_signature(repo_root: Path, allowed_dirs: list[Path] | None = None) -> tuple[Any, ...]:
     """Return lightweight stat() signature across key .git metadata paths without subprocesses."""
     if (gdir := _resolve_git_dir_fast(repo_root, allowed_dirs=allowed_dirs)) is None: return ()
-    sig: list[Any] = []
-    for name in ("HEAD", "index", "packed-refs", "refs/heads", "worktrees"):
-        try: st = (gdir / name).stat(); sig.append((st.st_mtime_ns, st.st_size))
-        except OSError: sig.append(None)
-    return tuple(sig)
+    def _st(n: str) -> Any:
+        try: s = (gdir / n).stat(); return (s.st_mtime_ns, s.st_size)
+        except OSError: return None
+    return tuple(_st(n) for n in ("HEAD", "index", "packed-refs", "refs/heads", "worktrees"))
 
 def get_repo_topology_cached(repo_root: Path, *, base_branch: str = "", include_remotes: bool = True, limit: int = 60, worktree_id: str = "", repo_meta: dict[str, Any] | None = None, ttl_s: float = 5.0) -> dict[str, Any]:
     """Return cached repository topology when TTL and .git stat signature match."""
@@ -392,11 +386,9 @@ def _parse_porcelain_v2_branch(raw: str) -> dict[str, Any]:
         if not tok: continue
         if tok.startswith("# branch.oid "): oid = tok[13:].strip(); res["head_sha"] = "" if oid in ("", "(initial)") else oid
         elif tok.startswith("# branch.head "): hb = tok[14:].strip(); res["active_branch"] = "HEAD" if hb == "(detached)" else hb
-        elif tok.startswith("# branch.ab "):
-            pts = tok[12:].strip().split()
-            if len(pts) >= 2:
-                res["ahead"] = int(a) if (a := pts[0].lstrip("+")).isdigit() else 0
-                res["behind"] = int(b) if (b := pts[1].lstrip("-")).isdigit() else 0
+        elif tok.startswith("# branch.ab ") and len(pts := tok[12:].strip().split()) >= 2:
+            res["ahead"] = int(a) if (a := pts[0].lstrip("+")).isdigit() else 0
+            res["behind"] = int(b) if (b := pts[1].lstrip("-")).isdigit() else 0
         elif tok.startswith(("# ", "! ")): continue
         elif tok.startswith("? "): res["dirty_count"] += 1; res["untracked_count"] += 1
         elif tok.startswith(("1 ", "2 ", "u ")):
@@ -419,24 +411,20 @@ def summarize_project_git_cached(ws_paths: list[str] | tuple[str, ...], *, proje
     s_rc, s_out, _, _ = run_git_readonly(repo_root, ["status", "--porcelain=v2", "-z", "--branch"], timeout=1.2)
     if s_rc != 0: return {**_EMPTY_SUMMARY, "active_sessions_count": int(active_sessions_count or 0)}
     parsed = _parse_porcelain_v2_branch(s_out)
-    r_rc, r_out, _, _ = run_git_readonly(repo_root, ["for-each-ref", "--format=%(refname)%09%(authordate:iso-strict)%09%(HEAD)", "refs/heads"], timeout=1.0)
+    r_rc, r_out, _, _ = run_git_readonly(repo_root, ["for-each-ref", "--format=%(refname)%09%(authordate:iso-strict)%09%(HEAD)%09%(objectname)", "refs/heads"], timeout=1.0)
     lines = [ln for ln in (r_out.splitlines() if r_rc == 0 else ()) if ln.strip()]
     head_at = next((pts[1].strip() for ln in lines if len(pts := ln.split("\t")) >= 3 and pts[2].strip() == "*"), "")
-    if parsed["head_sha"] and not head_at:
-        h_rc, h_out, _, _ = run_git_readonly(repo_root, ["show", "-s", "--format=%aI", "HEAD"], timeout=1.0)
-        if h_rc == 0: head_at = h_out.strip()
+    head_sha = parsed["head_sha"] or _git_line(repo_root, ["rev-parse", "--verify", "HEAD"], timeout=1.0)
+    if not head_sha and lines:
+        head_sha = next((pts[3].strip() for ln in lines if len(pts := ln.split("\t")) >= 4 and pts[2].strip() == "*" and pts[3].strip()), "") or next((pts[3].strip() for ln in lines if len(pts := ln.split("\t")) >= 4 and pts[3].strip()), "")
+    if not head_sha: head_sha = next((ln.strip() for ln in _git_line(repo_root, ["show-ref", "--heads", "-s"], timeout=0.8).splitlines() if ln.strip()), "")
+    if head_sha and not head_at: head_at = _git_line(repo_root, ["show", "-s", "--format=%aI", head_sha], timeout=1.0)
     wt_dir = gdir / "worktrees"
     if (repo_root / ".git").is_dir() and not (wt_dir.is_dir() and any(wt_dir.iterdir())): worktree_count = 1
     else:
         w_rc, w_out, _, _ = run_git_readonly(repo_root, ["worktree", "list", "--porcelain"], timeout=1.0)
         worktree_count = sum(1 for ln in w_out.splitlines() if ln.startswith("worktree ")) if w_rc == 0 else 1
-    head_sha = parsed["head_sha"]
-    summary = {
-        "available": True, "active_branch": parsed["active_branch"], "dirty_count": parsed["dirty_count"],
-        "staged_count": parsed["staged_count"], "modified_count": parsed["modified_count"], "untracked_count": parsed["untracked_count"],
-        "branch_count": len(lines), "worktree_count": worktree_count, "ahead": parsed["ahead"], "behind": parsed["behind"],
-        "head_sha": head_sha, "short_sha": head_sha[:8] if head_sha else "", "head_at": head_at, "active_sessions_count": int(active_sessions_count or 0),
-    }
+    summary = {"available": True, "unborn": not bool(head_sha) and not bool(lines), "active_branch": parsed["active_branch"], "dirty_count": parsed["dirty_count"], "staged_count": parsed["staged_count"], "modified_count": parsed["modified_count"], "untracked_count": parsed["untracked_count"], "branch_count": len(lines), "worktree_count": worktree_count, "ahead": parsed["ahead"], "behind": parsed["behind"], "head_sha": head_sha, "short_sha": head_sha[:7] if head_sha else "", "head_at": head_at, "active_sessions_count": int(active_sessions_count or 0)}
     with _CACHE_LOCK:
         if len(_SUMMARY_CACHE) >= 512: _SUMMARY_CACHE.clear()
         _SUMMARY_CACHE[ck] = (now, sig, dict(summary))
@@ -446,33 +434,64 @@ def merge_git_summaries(summaries: list[dict[str, Any] | None]) -> dict[str, Any
     """Merge multiple project git summaries into an aggregate rollup summary."""
     avail = [s for s in (summaries or ()) if isinstance(s, dict) and s.get("available")]
     if not avail: return {**_EMPTY_SUMMARY, "repo_count": 0, "dirty_repo_count": 0}
-    repo_total = dirty_repos = 0
-    for s in avail:
-        rc = int(s.get("repo_count") or 0)
-        repo_total += rc if rc > 0 else 1
-        dirty_repos += int(s.get("dirty_repo_count") or 0) if (rc > 1 or ("repo_count" in s and "dirty_repo_count" in s and rc > 0)) else (1 if int(s.get("dirty_count") or 0) > 0 else 0)
-    merged = {**_EMPTY_SUMMARY, "available": True, "repo_count": repo_total, "dirty_repo_count": dirty_repos}
-    for k in ("dirty_count", "staged_count", "modified_count", "untracked_count", "branch_count", "worktree_count", "ahead", "behind", "active_sessions_count"):
-        merged[k] = sum(int(s.get(k) or 0) for s in avail)
-    merged["head_at"] = max((str(s.get("head_at") or "") for s in avail), default="")
-    return merged
+    repo_total = sum((rc if (rc := int(s.get("repo_count") or 0)) > 0 else 1) for s in avail)
+    dirty_repos = sum(int(s.get("dirty_repo_count") or 0) if (int(s.get("repo_count") or 0) > 1 or ("repo_count" in s and "dirty_repo_count" in s and int(s.get("repo_count") or 0) > 0)) else int(int(s.get("dirty_count") or 0) > 0) for s in avail)
+    return {**_EMPTY_SUMMARY, "available": True, "unborn": all(bool(s.get("unborn")) for s in avail), "repo_count": repo_total, "dirty_repo_count": dirty_repos, **{k: sum(int(s.get(k) or 0) for s in avail) for k in ("dirty_count", "staged_count", "modified_count", "untracked_count", "branch_count", "worktree_count", "ahead", "behind", "active_sessions_count")}, "head_at": max((str(s.get("head_at") or "") for s in avail), default="")}
+
+def _norm_git_url(raw: str) -> str:
+    u = (raw or "").strip().rstrip("/")
+    if not u: return ""
+    if "://" in u:
+        p = urllib.parse.urlsplit(u)
+        try: port = f":{p.port}" if p.port else ""
+        except ValueError: port = ""
+        host = f"[{p.hostname}]" if (p.hostname and ":" in p.hostname) else (p.hostname or "")
+        u = f"{host}{port}{p.path}"
+    else:
+        if "@" in u: u = u.rsplit("@", 1)[1]
+        if ":" in u.split("/", 1)[0]: u = u.replace(":", "/", 1)
+    return (u[:-4] if (u := u.rstrip("/")).lower().endswith(".git") else u).lower()
+
+def _repo_identity_key(repo_root: Path, meta: dict[str, Any]) -> tuple[str, tuple[int, int] | None, str, str, str, str]:
+    """Return lightweight identity signature (realpath, dev_ino, root_commit, origin, head_sha, branch)."""
+    real = os.path.realpath(repo_root)
+    try: st = os.stat(real); dev_ino: tuple[int, int] | None = (st.st_dev, st.st_ino)
+    except OSError: dev_ino = None
+    root_sha = ",".join(sorted(_git_line(repo_root, ["rev-list", "--max-parents=0", "HEAD"]).split()))
+    origin = _norm_git_url(_git_line(repo_root, ["config", "--get", "remote.origin.url"]))
+    summ = meta.get("summary") if isinstance(meta.get("summary"), dict) else {}
+    head_sha = str(summ.get("head_sha") or "").strip() or (_git_line(repo_root, ["rev-parse", "--verify", "HEAD"]) if root_sha else "")
+    branch = str(summ.get("active_branch") or "").strip() or _git_line(repo_root, ["symbolic-ref", "--short", "HEAD"])
+    return (real, dev_ino, root_sha, origin, head_sha, branch)
 
 def discover_registered_repos(*, projects_map: dict[str, Any] | None = None, groups: dict[str, Any] | None = None, include_summaries: bool = True) -> list[dict[str, Any]]:
     """Discover non-archived registered projects and pillar git repositories."""
     pmap, gdoc = _get_projects_and_groups(projects_map, groups)
-    reg_entries, forbidden, seen_roots, repos = _build_registered_entries(pmap, gdoc), _forbidden_roots(), set(), []
-    def _try_add(cand_path: Path, ent: dict[str, Any] | None) -> None:
-        if cand_path.is_symlink() or not cand_path.is_dir() or is_archived_workspace_path(str(cand_path)): return
-        if (res := _safe_res(cand_path)) is None or res in forbidden or res in seen_roots: return
+    reg_entries, forbidden, repos = _build_registered_entries(pmap, gdoc), _forbidden_roots(), []
+    seen_roots: set[Path] = set(); seen_reals: set[str] = set(); seen_inodes: set[tuple[int, int]] = set()
+    reg_origins: set[tuple[str, str]] = set(); reg_heads: set[tuple[str, str]] = set(); reg_full: set[tuple[str, str, str, str]] = set()
+    def _try_add(cand_path: Path, ent: dict[str, Any] | None, *, is_src_root: bool = False) -> None:
+        if cand_path.is_symlink() or not cand_path.is_dir() or is_archived_workspace_path(str(cand_path)) or (res := _safe_res(cand_path)) is None or res in forbidden or res in seen_roots: return
         try: _, meta = resolve_safe_git_repo(str(res), projects_map=pmap, groups=gdoc)
         except (ValueError, PermissionError, OSError): return
-        seen_roots.add(res)
-        if ent is not None: meta["project_id"], meta["project_name"], meta["slug"], meta["repo_id"] = ent["project_id"], ent["project_name"], ent["slug"], ent["project_id"]
+        real, dev_ino, root_sha, origin, head_sha, branch = _repo_identity_key(res, meta)
+        if real in seen_reals or (dev_ino is not None and dev_ino in seen_inodes): return
+        if str(meta.get("project_id") or "").startswith("ws:"):
+            if is_src_root and ((origin and root_sha and (origin, root_sha) in reg_origins) or (root_sha and head_sha and (root_sha, head_sha) in reg_heads)): return
+            if not is_src_root and root_sha and head_sha and (root_sha, origin, head_sha, branch) in reg_full:
+                rc, st_out, _, timed_out = run_git_readonly(res, ["status", "--porcelain=v1", "-z"], timeout=0.8)
+                if rc == 0 and not timed_out and not st_out.strip(): return
+        seen_roots.add(res); seen_reals.add(real)
+        if dev_ino is not None: seen_inodes.add(dev_ino)
+        if not str(meta.get("project_id") or "").startswith("ws:"):
+            if origin and root_sha: reg_origins.add((origin, root_sha))
+            if root_sha and head_sha: reg_heads.add((root_sha, head_sha)); reg_full.add((root_sha, origin, head_sha, branch))
         if include_summaries: meta["summary"] = summarize_project_git_cached([str(res)], project_slug=meta["slug"], project_id=meta["project_id"])
+        meta["is_registered"] = bool(not str(meta["project_id"]).startswith("ws:"))
         repos.append(meta)
     for ent in reg_entries:
         for ws in ent["workspace_paths"]: _try_add(Path(ws).expanduser(), ent)
-    if (src_root := resolve_source_repo_root(__file__)) is not None: _try_add(src_root, None)
+    if (src_root := resolve_source_repo_root(__file__)) is not None: _try_add(src_root, None, is_src_root=True)
     for pillar in _allowed_pillar_roots():
         if pillar.is_dir():
             for child in sorted(pillar.iterdir(), key=lambda p: p.name.lower()): _try_add(child, None)

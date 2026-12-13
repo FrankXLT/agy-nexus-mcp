@@ -107,13 +107,14 @@ def test_v460_manifest_fa_sprite_relay_tab_and_clean_text_gates() -> None:
         assert f'id="{sym_id}"' in sprite_m.group(0)
 
     row2_m = re.search(r'<nav[^>]*id="v9Row2Bar"[^>]*>([\s\S]*?)</nav>', v9_html)
-    assert row2_m and len(re.findall(r'<button[^>]*role="tab"[^>]*>', row2_m.group(1))) == 5
+    assert row2_m and len(re.findall(r'<button[^>]*role="tab"[^>]*>', row2_m.group(1))) == 6
     for tab_id, tab_label in (
         ("v9TabAnalytics", "Analytics"),
         ("v9TabBilling", "Billing Metrics"),
         ("v9TabHandoffs", "Handoffs"),
         ("v9TabRelays", "Relays"),
         ("v9TabDocs", "Docs & Captures"),
+        ("v9TabGit", "Git"),
     ):
         tab_m = re.search(rf'<button[^>]*id="{tab_id}"[^>]*>([\s\S]*?)</button>', row2_m.group(1))
         assert tab_m and f">{tab_label}<" in html.unescape(tab_m.group(1))

@@ -2,6 +2,7 @@
 """Cohesive depersonalization and demo git fixtures for Wave 1D showcase export."""
 from __future__ import annotations
 
+from datetime import datetime, timedelta, timezone
 import hashlib
 import re
 from typing import Any
@@ -11,6 +12,10 @@ _ROLLOVER_SEAM_STEPS = 700
 _STD_BRANCHES = frozenset({"main", "master", "develop", "dev", "staging", "release"})
 _PARITY_MODES = frozenset({"primary", "worktree", "fallback", "none"})
 _HOME_RE = re.compile(r"/(?:home|Users)/[A-Za-z0-9._-]+/")
+
+
+def _iso_ago(hours: float) -> str:
+    return (datetime.now(timezone.utc) - timedelta(hours=float(hours))).strftime("%Y-%m-%dT%H:%M:%SZ")
 
 
 def _scrub(text: Any, dp: Any) -> str:
@@ -74,16 +79,17 @@ def depersonalize_git_summary(
     ahead = raw.get("ahead") if raw.get("ahead") is not None else (raw.get("ahead_count") or 0)
     behind = raw.get("behind") if raw.get("behind") is not None else (raw.get("behind_count") or 0)
     out: dict[str, Any] = {
-        "available": avail, "repo_id": eff_slug, "repo_slug": eff_slug,
+        "available": avail, "unborn": bool(raw.get("unborn", False)), "repo_id": eff_slug, "repo_slug": eff_slug,
         "dirty_count": max(0, int(raw.get("dirty_count") or 0)), "staged_count": max(0, int(raw.get("staged_count") or 0)),
         "modified_count": max(0, int(raw.get("modified_count") or 0)), "untracked_count": max(0, int(raw.get("untracked_count") or 0)),
+        "additions": max(0, int(raw.get("additions") or 0)), "deletions": max(0, int(raw.get("deletions") or 0)),
         "branch_count": max(0, int(raw.get("branch_count") or 0)), "worktree_count": max(0, int(raw.get("worktree_count") or 0)),
         "active_sessions_count": max(0, int(active_sess)), "ahead": max(0, int(ahead)), "behind": max(0, int(behind)),
         "default_branch": _safe_branch(raw.get("default_branch"), dp, is_public=is_public, is_rollup=is_rollup),
         "active_branch": _safe_branch(raw.get("active_branch"), dp, is_public=is_public, is_rollup=is_rollup),
         "detached": bool(raw.get("detached", False)), "worktree_accessible": bool(raw.get("worktree_accessible", avail)),
         "parity_mode": parity if parity in _PARITY_MODES else "primary",
-        "head_sha": head_sha, "latest_commit_sha": latest_sha, "short_sha": head_sha[:8] if head_sha else "",
+        "head_sha": head_sha, "latest_commit_sha": latest_sha, "short_sha": head_sha[:7] if head_sha else "",
         "head_at": str(raw.get("head_at") or ""),
         "branch_chips": _clean_branch_chips(raw.get("branch_chips"), dp, is_public=is_public, is_rollup=is_rollup),
     }
@@ -205,9 +211,32 @@ def _diff_payload(repo_id: str, wt_id: str, display_path: str, diff_text: str, f
     return out
 
 
+_USERS: dict[str, dict[str, str]] = {
+    "ML": _author("Maya Lin", "ML"),
+    "DP": _author("Devon Park", "DP"),
+    "PN": _author("Priya Nair", "PN"),
+    "SP": _author("Samira Patel", "SP"),
+    "LV": _author("Leo Vance", "LV"),
+}
+
+
+def _mk_repo(slug: str, pname: str, head_sha: str, def_br: str, rel_br: str, tag: str, act_br: str, *, ahead: int = 0, behind: int = 0, dirty: int = 0, staged: int = 0, modified: int = 0, untracked: int = 0, conflicted: int = 0, add: int = 0, del_: int = 0, active_sess: int = 0, head_ago: float = 2.0, url: str = "", worktrees: list[dict[str, Any]], branches: list[dict[str, Any]]) -> dict[str, Any]:
+    return {
+        "repo_id": slug, "project_id": slug, "project_name": pname, "name": slug, "slug": slug, "repo_slug": slug,
+        "repo_url": url, "display_path": f"/home/dev/agentic_workspace/projects/{slug}",
+        "default_branch": def_br, "release_branch": rel_br, "release_tag": tag, "active_branch": act_br,
+        "available": True, "unborn": False, "ahead": ahead, "behind": behind, "dirty_count": dirty,
+        "staged_count": staged, "modified_count": modified, "untracked_count": untracked, "conflicted_count": conflicted,
+        "additions": add, "deletions": del_, "branch_count": len(branches), "worktree_count": len(worktrees),
+        "active_sessions_count": active_sess, "head_sha": head_sha, "short_sha": head_sha[:7],
+        "latest_commit_sha": head_sha, "head_at": _iso_ago(head_ago), "detached": False,
+        "worktree_accessible": True, "parity_mode": "primary", "worktrees": worktrees, "branch_chips": branches,
+    }
+
+
 def _agy_bundle(ver: str) -> dict[str, Any]:
-    ml, dp_a = _author("Maya Lin", "ML"), _author("Devon Park", "DP")
-    s60, s61, s59 = "10000000-0000-4000-8000-000000000060", "10000000-0000-4000-8000-000000000061", "10000000-0000-4000-8000-000000000204"
+    ml, dp_a = _USERS["ML"], _USERS["DP"]
+    s60, s61, s59 = "e82b4d90-51a4-4c7e-b39f-8a62d1070160", "b61d90f3-3a8c-4b21-9e4d-7c30f58a0161", "c39f72e1-64b8-4d09-a2c5-9e81b4700204"
     wt_main = {"worktree_id": "wt_develop", "path": "/home/dev/agentic_workspace/projects/agy-nexus-mcp", "branch": "develop", "is_main": True, "dirty_count": 5, "session_id": s60, "handoff_id": "agy-nexus-mcp-60", "owner_name": "Maya Lin", "owner_initials": "ML"}
     wt_lanes = {"worktree_id": "wt_feat_lanes", "path": "/home/dev/.gemini/antigravity/worktrees/agy-nexus-mcp/feat-git-lanes", "branch": "feat/git-lanes", "is_main": False, "dirty_count": 3, "session_id": s61, "handoff_id": "agy-nexus-mcp-61", "owner_name": "Maya Lin", "owner_initials": "ML"}
     branches = [
@@ -217,12 +246,12 @@ def _agy_bundle(ver: str) -> dict[str, Any]:
         {"name": "feat/collab-diff-pins", "lane": 3, "remote_ref": "origin/feat/collab-diff-pins", "is_remote": True, "ahead": 2, "behind": 1, "head_sha": "c30e71a8", "is_active": False, "is_worktree": False, "owner_name": "Devon Park", "owner_initials": "DP", "session_id": s59, "handoff_id": "agy-nexus-mcp-59"},
     ]
     commits = [
-        _mk_commit("a10c532e", 0, "main", f"release: tag v{ver} showcase baseline", "2026-12-10T18:10:00Z", ml, tag=f"v{ver}", add=38, rem=11),
-        _mk_commit("d40a11b4", 1, "develop", "feat(quota): calibrate pool rollover telemetry", "2026-12-11T09:15:00Z", ml, parents=["a10c532e"], tier=1, source="retired_sha", sid="10000000-0000-4000-8000-000000000055", hid="agy-nexus-mcp-55", steps=682, tools=94, tokens=418200, cache=84.0, model="gemini_3_1_pro", model_label="Gemini 3.1 Pro", split=(72.0, 20.0, 8.0), status="RETIRED", add=184, rem=42, wave="Wave 1"),
-        _mk_commit("d40f91e2", 1, "develop", "feat(adapter): isolate showcase git fixtures", "2026-12-12T08:05:00Z", ml, parents=["d40a11b4"], tier=1, source="handoff_bounds", sid="10000000-0000-4000-8000-000000000058", hid="agy-nexus-mcp-58", steps=415, tools=61, tokens=265400, cache=88.0, model="claude_4_6_sonnet", model_label="Claude 4.6 Sonnet", split=(24.0, 68.0, 8.0), add=142, rem=29, wave="Wave 1"),
-        _mk_commit("wt_develop_tip", 1, "develop", "wip(develop): uncommitted lease scrubber & env guard", "2026-12-12T12:10:00Z", ml, parents=["d40f91e2"], tier=1, source="active_worktree", sid=s60, hid="agy-nexus-mcp-60", steps=196, tools=28, tokens=118500, cache=91.0, model="gemini_3_1_flash", model_label="Gemini 3.1 Flash", split=(82.0, 12.0, 6.0), status="RUNNING", add=64, rem=12, files=5, wt_id="wt_develop", is_tip=True, wave="Wave 1A"),
-        _mk_commit("f20b84c1", 2, "feat/git-lanes", "feat(git): bind 700-step session budget pills to nodes", "2026-12-12T11:45:00Z", ml, parents=["d40f91e2"], tier=1, source="active_worktree", sid=s61, hid="agy-nexus-mcp-61", steps=348, tools=53, tokens=218900, cache=89.0, model="gemini_3_1_pro", model_label="Gemini 3.1 Pro", split=(80.0, 15.0, 5.0), status="RUNNING", add=128, rem=19, files=3, wt_id="wt_feat_lanes", wave="Wave 1B"),
-        _mk_commit("c30e71a8", 3, "feat/collab-diff-pins", f"feat(diff): persist collaborator pin comments\n\nAgy-Session: {s59}\nAgy-Handoff: agy-nexus-mcp-59", "2026-12-12T10:30:00Z", dp_a, parents=["d40a11b4"], tier=2, source="git_trailers", sid=s59, hid="agy-nexus-mcp-59", steps=212, tools=34, tokens=138000, cache=85.5, model="claude_4_6_sonnet", model_label="Claude 4.6 Sonnet", split=(18.0, 74.0, 8.0), add=96, rem=14, files=3, remote_ref="origin/feat/collab-diff-pins", trailers={"Agy-Session": s59, "Agy-Handoff": "agy-nexus-mcp-59"}, wave="Wave 1C"),
+        _mk_commit("a10c532e", 0, "main", f"release: tag v{ver} showcase baseline", _iso_ago(52), ml, tag=f"v{ver}", add=38, rem=11),
+        _mk_commit("d40a11b4", 1, "develop", "feat(quota): calibrate pool rollover telemetry", _iso_ago(30), ml, parents=["a10c532e"], tier=1, source="retired_sha", sid="f49e210a-7c3b-4a8e-91b2-5d04a8c30155", hid="agy-nexus-mcp-55", steps=682, tools=94, tokens=418200, cache=84.0, model="argon", model_label="Gemini 4 Argon", split=(72.0, 20.0, 8.0), status="RETIRED", add=184, rem=42, wave="Wave 1"),
+        _mk_commit("d40f91e2", 1, "develop", "feat(adapter): isolate showcase git fixtures", _iso_ago(18), ml, parents=["d40a11b4"], tier=1, source="handoff_bounds", sid="a73c8b14-2e91-4f50-8d6a-3b19c04e0158", hid="agy-nexus-mcp-58", steps=415, tools=61, tokens=265400, cache=88.0, model="claude_sonnet_5_5", model_label="Claude Sonnet 5.5", split=(24.0, 68.0, 8.0), status="COMPLETED", add=142, rem=29, wave="Wave 1"),
+        _mk_commit("wt_develop_tip", 1, "develop", "wip(develop): uncommitted lease scrubber & env guard", _iso_ago(0.25), ml, parents=["d40f91e2"], tier=1, source="active_worktree", sid=s60, hid="agy-nexus-mcp-60", steps=196, tools=28, tokens=118500, cache=91.0, model="carbon", model_label="Gemini 4 Carbon", split=(82.0, 12.0, 6.0), status="RUNNING", add=64, rem=12, files=5, wt_id="wt_develop", is_tip=True, wave="Wave 1A"),
+        _mk_commit("f20b84c1", 2, "feat/git-lanes", "feat(git): bind 700-step session budget pills to nodes", _iso_ago(1.5), ml, parents=["d40f91e2"], tier=1, source="active_worktree", sid=s61, hid="agy-nexus-mcp-61", steps=348, tools=53, tokens=218900, cache=89.0, model="hydrogen", model_label="Gemini 4 Hydrogen", split=(80.0, 15.0, 5.0), status="IDLE", add=128, rem=19, files=3, wt_id="wt_feat_lanes", wave="Wave 1B"),
+        _mk_commit("c30e71a8", 3, "feat/collab-diff-pins", f"feat(diff): persist collaborator pin comments\n\nAgy-Session: {s59}\nAgy-Handoff: agy-nexus-mcp-59", _iso_ago(3), dp_a, parents=["d40a11b4"], tier=2, source="git_trailers", sid=s59, hid="agy-nexus-mcp-59", steps=212, tools=34, tokens=138000, cache=85.5, model="claude_sonnet_5_5", model_label="Claude Sonnet 5.5", split=(18.0, 74.0, 8.0), status="COMPLETED", add=96, rem=14, files=3, remote_ref="origin/feat/collab-diff-pins", trailers={"Agy-Session": s59, "Agy-Handoff": "agy-nexus-mcp-59"}, wave="Wave 1C"),
     ]
     by_wt = {
         "wt_develop": [
@@ -239,17 +268,14 @@ def _agy_bundle(ver: str) -> dict[str, Any]:
         ],
     }
     scrub_diff = "diff --git a/src/git_lease_scrubber.py b/src/git_lease_scrubber.py\n--- a/src/git_lease_scrubber.py\n+++ b/src/git_lease_scrubber.py\n@@ -14,3 +14,5 @@ def sanitize_git_header(headers: dict) -> dict:\n-    headers['X-Lease-Token'] = 'demo_raw_token'\n+    headers['X-Lease-Token'] = '[REDACTED_LEASE_TOKEN]'\n+    headers['Authorization'] = 'Bearer [REDACTED_SECRET]'\n     return headers"
-    repo = {
-        "repo_id": "agy-nexus-mcp", "project_id": "agy-nexus-mcp", "name": "agy-nexus-mcp", "slug": "agy-nexus-mcp", "repo_slug": "agy-nexus-mcp",
-        "repo_url": "https://github.com/FrankXLT/agy-nexus-mcp", "default_branch": "develop", "release_branch": "main", "release_tag": f"v{ver}",
-        "active_branch": "develop", "available": True, "ahead": 3, "behind": 0, "dirty_count": 5, "staged_count": 1, "modified_count": 2,
-        "untracked_count": 1, "conflicted_count": 1, "branch_count": 4, "worktree_count": 2, "active_sessions_count": 2, "head_sha": "d40f91e2",
-        "short_sha": "d40f91e2", "latest_commit_sha": "d40f91e2", "head_at": "2026-12-12T12:10:00Z", "detached": False,
-        "worktree_accessible": True, "parity_mode": "primary", "worktrees": [wt_main, wt_lanes], "branch_chips": branches,
-    }
+    repo = _mk_repo(
+        "agy-nexus-mcp", "AGY Nexus MCP", "d40f91e2", "develop", "main", f"v{ver}", "develop",
+        ahead=3, dirty=5, staged=1, modified=2, untracked=1, conflicted=1, add=64, del_=12, active_sess=1, head_ago=0.25,
+        url="https://github.com/FrankXLT/agy-nexus-mcp", worktrees=[wt_main, wt_lanes], branches=branches,
+    )
     lanes = [{"id": 0, "name": "main", "label": f"main (v{ver})", "role": "release"}, {"id": 1, "name": "develop", "label": "develop", "role": "base"}, {"id": 2, "name": "feat/git-lanes", "label": "feat/git-lanes", "role": "worktree"}, {"id": 3, "name": "feat/collab-diff-pins", "label": "origin/feat/collab-diff-pins", "role": "remote"}]
     br_payload = _build_branches_payload(repo, branches, commits, "develop")
-    topo = {"ok": True, "demo": True, "repo": repo, "default_branch": "develop", "base_branch": "develop", "head_branch": "develop", "head_sha": "d40f91e2", "lanes": lanes, "branches": branches, "worktrees": [wt_main, wt_lanes], "commits": commits, "collaborators": br_payload["collaborators"], "attribution_summary": br_payload["tier_counts"]}
+    topo = {"ok": True, "demo": True, "unborn": False, "repo": repo, "default_branch": "develop", "base_branch": "develop", "head_branch": "develop", "head_sha": "d40f91e2", "lanes": lanes, "branches": branches, "worktrees": [wt_main, wt_lanes], "commits": commits, "collaborators": br_payload["collaborators"], "attribution_summary": br_payload["tier_counts"]}
     dp_root = wt_main["path"]
     scrub_file = {"path": "src/git_lease_scrubber.py", "status": "modified", "added": 2, "deleted": 1, "is_binary": False, "is_sensitive": False, "redacted": True, "secrets_scrubbed": 2, "diff_text": scrub_diff}
     diffs = {
@@ -263,40 +289,90 @@ def _agy_bundle(ver: str) -> dict[str, Any]:
     return {"repo": repo, "topology": topo, "branches": br_payload, "status": _status_payload(repo, "wt_develop", dp_root, by_wt), "diffs": diffs}
 
 
-def _quiet_bundle() -> dict[str, Any]:
-    ml, dp_a = _author("Maya Lin", "ML"), _author("Devon Park", "DP")
-    branches = [
-        {"name": "main", "lane": 0, "tag": "v1.4.0", "is_base": True, "is_active": True, "ahead": 0, "behind": 0, "head_sha": "q140a11b", "is_worktree": True, "worktree_id": "wt_quiet_main", "owner_initials": "ML"},
-        {"name": "feat/token-contrast", "lane": 1, "ahead": 1, "behind": 0, "head_sha": "q141c20e", "is_active": False, "is_worktree": False, "owner_name": "Devon Park", "owner_initials": "DP"},
-    ]
-    wt = {"worktree_id": "wt_quiet_main", "path": "/home/dev/agentic_workspace/projects/quiet-ui-skills", "branch": "main", "is_main": True, "dirty_count": 1, "owner_name": "Maya Lin", "owner_initials": "ML"}
-    commits = [
-        _mk_commit("q140a11b", 0, "main", "release: quiet-ui-skills v1.4.0", "2026-12-09T17:00:00Z", ml, tag="v1.4.0", add=18, rem=4),
-        _mk_commit("q141c20e", 1, "feat/token-contrast", "feat(tokens): refine dark surface contrast", "2026-12-11T14:20:00Z", dp_a, parents=["q140a11b"], tier=1, source="handoff_bounds", sid="10000000-0000-4000-8000-000000000301", hid="quiet-ui-skills-12", steps=180, tools=24, tokens=92400, cache=90.0, model="gemini_3_1_flash", model_label="Gemini 3.1 Flash", split=(85.0, 10.0, 5.0), add=46, rem=11, wave="Wave 1"),
-    ]
-    diff = "diff --git a/tokens/surfaces.css b/tokens/surfaces.css\n--- a/tokens/surfaces.css\n+++ b/tokens/surfaces.css\n@@ -4,2 +4,3 @@ :root {\n   --surface-card: #141821;\n+  --surface-elevated: #1b2130;\n }"
-    repo = {
-        "repo_id": "quiet-ui-skills", "project_id": "quiet-ui-skills", "name": "quiet-ui-skills", "slug": "quiet-ui-skills", "repo_slug": "quiet-ui-skills",
-        "repo_url": "https://github.com/FrankXLT/quiet-ui-skills", "default_branch": "main", "release_branch": "main", "release_tag": "v1.4.0",
-        "active_branch": "main", "available": True, "ahead": 1, "behind": 0, "dirty_count": 1, "staged_count": 0, "modified_count": 1,
-        "untracked_count": 0, "conflicted_count": 0, "branch_count": 2, "worktree_count": 1, "active_sessions_count": 1, "head_sha": "q140a11b",
-        "short_sha": "q140a11b", "latest_commit_sha": "q140a11b", "head_at": "2026-12-11T14:20:00Z", "detached": False,
-        "worktree_accessible": True, "parity_mode": "primary", "worktrees": [wt], "branch_chips": branches,
-    }
-    br_payload = _build_branches_payload(repo, branches, commits, "main")
-    topo = {"ok": True, "demo": True, "repo": repo, "default_branch": "main", "base_branch": "main", "head_branch": "main", "head_sha": "q140a11b", "lanes": [{"id": 0, "name": "main", "label": "main (v1.4.0)", "role": "release"}, {"id": 1, "name": "feat/token-contrast", "label": "feat/token-contrast", "role": "feature"}], "branches": branches, "worktrees": [wt], "commits": commits, "collaborators": br_payload["collaborators"], "attribution_summary": br_payload["tier_counts"]}
-    f_item = {"path": "tokens/surfaces.css", "status": "modified", "section": "modified", "added": 1, "deleted": 0, "diffable": True, "is_sensitive": False, "is_binary": False}
-    diffs = {"default_diff": _diff_payload("quiet-ui-skills", "wt_quiet_main", wt["path"], diff, [{**f_item, "redacted": False, "secrets_scrubbed": 0, "diff_text": diff}]), "by_path": {}}
-    return {"repo": repo, "topology": topo, "branches": br_payload, "status": _status_payload(repo, "wt_quiet_main", wt["path"], {"wt_quiet_main": [f_item]}), "diffs": diffs}
+_PROJECT_SPECS: tuple[tuple[Any, ...], ...] = (
+    ("telemetry-ingestor", "Telemetry Ingestor", "1b0117e2", "v2.4.1", "main", "feat/batch-backpressure", 2, 0, 2, 1, 1, 48, 11, 0.4, "PN", "RUNNING", "src/ingestor/ring_buffer.py", "feat(ingest): bound ring buffer backpressure", "", (
+        ("1b0117e2", 0, "main", "release: telemetry-ingestor v2.4.1", 42.0, "ML", "RETIRED", 540, 110, 28),
+        ("1b04a9c3", 1, "develop", "perf(ingest): coalesce span batch writes", 11.0, "ML", "COMPLETED", 390, 92, 21),
+        ("1b09e2d4", 2, "feat/batch-backpressure", "feat(ingest): emit queue high-watermark alerts", 2.2, "PN", "IDLE", 284, 68, 14),
+    )),
+    ("task-dispatcher", "Task Dispatcher", "6232c2ee", "v1.8.0", "main", "main", 0, 0, 0, 0, 0, 36, 9, 9.5, "SP", "COMPLETED", "src/dispatcher/lease.py", "feat(lease): enforce idempotent worker claim", "", (
+        ("6232c2ee", 0, "main", "release: task-dispatcher v1.8.0", 28.0, "ML", "RETIRED", 480, 62, 18),
+        ("6239b4a1", 1, "feat/lease-ttl", "fix(lease): align retry backoff jitter", 9.5, "SP", "COMPLETED", 210, 36, 9),
+    )),
+    ("edge-proxy-rs", "Edge Proxy", "4c489c5c", "v0.9.4", "main", "main", 1, 0, 0, 0, 0, 52, 14, 16.0, "LV", "IDLE", "src/proxy/upstream.rs", "feat(tls): rotate ALPN session tickets", "", (
+        ("4c489c5c", 0, "main", "release: edge-proxy-rs v0.9.4", 64.0, "LV", "RETIRED", 590, 88, 22),
+        ("4c4d10a2", 1, "feat/alpn-rotation", "perf(http3): zero-copy header framing", 16.0, "DP", "IDLE", 265, 52, 14),
+    )),
+    ("quiet-ui-skills", "Quiet UI Skills", "q140a11b", "v1.4.0", "main", "main", 1, 0, 0, 0, 0, 46, 11, 14.0, "DP", "COMPLETED", "tokens/surfaces.css", "feat(tokens): refine dark surface contrast", "https://github.com/FrankXLT/quiet-ui-skills", (
+        ("q140a11b", 0, "main", "release: quiet-ui-skills v1.4.0", 48.0, "ML", "COMPLETED", 120, 18, 4),
+        ("q141c20e", 1, "feat/token-contrast", "feat(tokens): refine dark surface contrast", 14.0, "DP", "COMPLETED", 180, 46, 11),
+    )),
+    ("billing-ledger", "Billing Ledger", "6486a211", "v3.1.0", "main", "develop", 2, 1, 0, 0, 0, 74, 19, 5.5, "PN", "IDLE", "src/ledger/reconcile.py", "fix(ledger): clamp micro-cent rounding drift", "", (
+        ("6486a211", 0, "main", "release: billing-ledger v3.1.0", 72.0, "ML", "RETIRED", 610, 105, 31),
+        ("6489c0e4", 1, "develop", "feat(ledger): split partner quota invoices", 22.0, "PN", "COMPLETED", 320, 74, 19),
+        ("648b77d9", 2, "feat/rounding-guard", "fix(ledger): clamp micro-cent rounding drift", 5.5, "PN", "IDLE", 195, 42, 12),
+    )),
+    ("mail-triage-ui", "Mail Triage UI", "8d915606", "v7.2.0", "main", "feat/sankey-filter", 1, 0, 1, 0, 1, 29, 7, 3.2, "SP", "IDLE", "src/views/sankey_filter.js", "feat(ui): filter vendor consolidation lanes", "", (
+        ("8d915606", 0, "main", "release: mail-triage-ui v7.2.0", 54.0, "SP", "RETIRED", 512, 82, 24),
+        ("8d94f3c1", 1, "feat/sankey-filter", "feat(ui): filter vendor consolidation lanes", 3.2, "SP", "IDLE", 164, 29, 7),
+    )),
+    ("cache-shard-kv", "Cache Shard KV", "0765943d", "v1.2.3", "main", "main", 0, 0, 0, 0, 0, 41, 8, 26.0, "LV", "COMPLETED", "src/shard/consistent_ring.go", "perf(ring): rebalance vnode weights", "", (
+        ("0765943d", 0, "main", "release: cache-shard-kv v1.2.3", 84.0, "LV", "RETIRED", 440, 58, 16),
+        ("0768a1b9", 1, "feat/vnode-balance", "perf(ring): rebalance vnode weights", 26.0, "ML", "COMPLETED", 230, 41, 8),
+    )),
+    ("sensor-fusion-py", "Sensor Fusion", "fdf21e38", "v0.6.1", "main", "main", 0, 1, 0, 0, 0, 33, 12, 38.0, "DP", "COMPLETED", "src/fusion/kalman_step.py", "fix(kalman): stabilize covariance matrix", "", (
+        ("fdf21e38", 0, "main", "release: sensor-fusion-py v0.6.1", 96.0, "DP", "RETIRED", 380, 49, 15),
+        ("fdf5c410", 1, "feat/kalman-guard", "fix(kalman): stabilize covariance matrix", 38.0, "DP", "COMPLETED", 190, 33, 12),
+    )),
+    ("auth-broker-oidc", "Auth Broker OIDC", "2c599f76", "v2.0.2", "main", "main", 1, 0, 0, 0, 0, 58, 15, 7.5, "PN", "IDLE", "src/oidc/jwks_cache.py", "feat(oidc): add JWKS key rollover grace window", "", (
+        ("2c599f76", 0, "main", "release: auth-broker-oidc v2.0.2", 58.0, "ML", "RETIRED", 495, 71, 20),
+        ("2c5c88e1", 1, "feat/jwks-grace", "feat(oidc): add JWKS key rollover grace window", 7.5, "PN", "IDLE", 248, 58, 15),
+    )),
+)
+
+
+def _project_bundle(spec: tuple[Any, ...]) -> dict[str, Any]:
+    slug, pname, head_sha, tag, def_br, act_br, ahead, behind, dirty, staged, modified, add, del_, head_ago, owner_key, tip_st, file_path, subj, url, c_specs = spec
+    owner, wt_id = _USERS[owner_key], f"wt_{slug.replace('-', '_')}_main"
+    wt_list: list[dict[str, Any]] = [{"worktree_id": wt_id, "path": f"/home/dev/agentic_workspace/projects/{slug}", "branch": def_br, "is_main": True, "dirty_count": dirty, "owner_name": owner["name"], "owner_initials": owner["initials"]}]
+    if slug == "telemetry-ingestor":
+        wt_list.append({"worktree_id": "wt_tel_bp", "path": f"/home/dev/.gemini/antigravity/worktrees/{slug}/batch-backpressure", "branch": act_br, "is_main": False, "dirty_count": dirty, "session_id": "b72e4109-4c2a-4d18-9e3f-1b09e2d40102", "handoff_id": f"{slug}-14", "owner_name": owner["name"], "owner_initials": owner["initials"]})
+    br_map: dict[str, dict[str, Any]] = {}
+    commits: list[dict[str, Any]] = []
+    for idx, (sha, lane, br, msg, hrs, uk, st, steps, ca, cd) in enumerate(c_specs):
+        u = _USERS[uk]
+        if br not in br_map:
+            is_wt = br == def_br or (slug == "telemetry-ingestor" and br == act_br)
+            br_map[br] = {"name": br, "lane": lane, "tag": tag if lane == 0 else "", "is_base": br == def_br, "is_release": lane == 0, "is_active": br == act_br, "ahead": 0 if br == def_br else ahead, "behind": 0 if br == def_br else behind, "head_sha": sha, "is_worktree": is_wt, "worktree_id": wt_id if br == def_br else ("wt_tel_bp" if slug == "telemetry-ingestor" and br == act_br else ""), "owner_name": u["name"], "owner_initials": u["initials"]}
+        else:
+            br_map[br]["head_sha"] = sha
+        tier = 3 if (idx == 0 and st == "COMPLETED") else 1
+        sid = f"{sha[:8]}-4a2c-4e17-b6d3-{sha[:4]}0301{idx}a00" if tier == 1 else ""
+        commits.append(_mk_commit(sha, lane, br, msg, _iso_ago(hrs), u, parents=[] if idx == 0 else [c_specs[idx - 1][0]], tier=tier, source="retired_sha" if st == "RETIRED" else ("handoff_bounds" if tier == 1 else "git_author"), sid=sid, hid=f"{slug}-{10 + idx}" if sid else "", steps=steps, tools=max(12, round(steps / 7)), tokens=steps * 580, cache=88.0, model="argon" if st == "RETIRED" else "hydrogen", model_label="Gemini 4 Argon" if st == "RETIRED" else "Gemini 4 Hydrogen", split=(80.0, 15.0, 5.0), status=st, add=ca, rem=cd, tag=tag if lane == 0 else "", wave=f"Wave {idx + 1}"))
+    if tip_st == "RUNNING":
+        last = c_specs[-1]
+        commits.append(_mk_commit("wt_tel_tip", last[1], act_br, f"wip({act_br}): {subj}", _iso_ago(head_ago), owner, parents=[last[0]], tier=1, source="active_worktree", sid="b72e4109-4c2a-4d18-9e3f-1b09e2d40102", hid=f"{slug}-15", steps=142, tools=22, tokens=86400, cache=91.0, model="carbon", model_label="Gemini 4 Carbon", split=(82.0, 12.0, 6.0), status="RUNNING", add=add, rem=del_, files=dirty, wt_id="wt_tel_bp", is_tip=True, wave="Wave 2A"))
+    branches = list(br_map.values())
+    repo = _mk_repo(slug, pname, head_sha, def_br, def_br, tag, act_br, ahead=ahead, behind=behind, dirty=dirty, staged=staged, modified=modified, add=add, del_=del_, active_sess=1 if tip_st == "RUNNING" else 0, head_ago=head_ago, url=url, worktrees=wt_list, branches=branches)
+    br_payload = _build_branches_payload(repo, branches, commits, def_br)
+    lanes = [{"id": b["lane"], "name": b["name"], "label": f"{b['name']} ({b['tag']})" if b.get("tag") else b["name"], "role": "release" if b.get("is_release") else ("base" if b.get("is_base") else "feature")} for b in branches]
+    topo = {"ok": True, "demo": True, "unborn": False, "repo": repo, "default_branch": def_br, "base_branch": def_br, "head_branch": act_br, "head_sha": head_sha, "lanes": lanes, "branches": branches, "worktrees": wt_list, "commits": commits, "collaborators": br_payload["collaborators"], "attribution_summary": br_payload["tier_counts"]}
+    f_item = {"path": file_path, "status": "staged" if staged else "modified", "section": "staged" if staged else "modified", "added": add, "deleted": del_, "diffable": True, "is_sensitive": False, "is_binary": False}
+    by_wt = {wt_id: [f_item] if dirty else []}
+    if slug == "telemetry-ingestor":
+        by_wt["wt_tel_bp"] = [f_item, {"path": "tests/test_backpressure.py", "status": "modified", "section": "modified", "added": 18, "deleted": 4, "diffable": True, "is_sensitive": False, "is_binary": False}]
+    diff = f"diff --git a/{file_path} b/{file_path}\n--- a/{file_path}\n+++ b/{file_path}\n@@ -4,2 +4,4 @@\n+// {subj}\n+const activeRevision = \"{head_sha[:7]}\";"
+    diffs = {"default_diff": _diff_payload(slug, wt_id, wt_list[0]["path"], diff, [{**f_item, "redacted": False, "secrets_scrubbed": 0, "diff_text": diff}]), "by_path": {}}
+    return {"repo": repo, "topology": topo, "branches": br_payload, "status": _status_payload(repo, wt_id, wt_list[0]["path"], by_wt), "diffs": diffs}
 
 
 def build_demo_git_fixtures(dp: Any = None, ws_tree: dict[str, Any] | None = None, bundles: dict[str, Any] | None = None) -> dict[str, Any]:
     """Build depersonalized git_fixtures matching /web/api/git/* and V9.DemoGit."""
     ver = str((ws_tree or {}).get("version") or ((bundles or {}).get("current_month") or {}).get("version") or "5.3.2")
-    entries = {"agy-nexus-mcp": _agy_bundle(ver), "quiet-ui-skills": _quiet_bundle()}
+    entries = {"agy-nexus-mcp": _agy_bundle(ver), **{spec[0]: _project_bundle(spec) for spec in _PROJECT_SPECS}}
     summaries = {slug: depersonalize_git_summary(ent["repo"], dp, slug=slug, is_public=True) for slug, ent in entries.items()}
-    rollup_raw = {"available": True, "repo_count": len(summaries), "dirty_repo_count": sum(1 for s in summaries.values() if s["dirty_count"] > 0), "head_at": max((str(s.get("head_at") or "") for s in summaries.values()), default="")}
-    for k in ("dirty_count", "staged_count", "modified_count", "untracked_count", "branch_count", "worktree_count", "active_sessions_count", "ahead", "behind"):
+    rollup_raw = {"available": True, "unborn": False, "repo_count": len(summaries), "dirty_repo_count": sum(1 for s in summaries.values() if s["dirty_count"] > 0), "head_at": max((str(s.get("head_at") or "") for s in summaries.values()), default="")}
+    for k in ("dirty_count", "staged_count", "modified_count", "untracked_count", "additions", "deletions", "branch_count", "worktree_count", "active_sessions_count", "ahead", "behind"):
         rollup_raw[k] = sum(s[k] for s in summaries.values())
     rollup = depersonalize_git_summary(rollup_raw, dp, is_rollup=True)
     rollup["active_branches"] = [{"repo_id": s["repo_id"], "branch": s["active_branch"]} for s in summaries.values()]
@@ -305,3 +381,4 @@ def build_demo_git_fixtures(dp: Any = None, ws_tree: dict[str, Any] | None = Non
         "branches_by_repo": {s: e["branches"] for s, e in entries.items()}, "status_by_repo": {s: e["status"] for s, e in entries.items()},
         "diffs_by_repo": {s: e["diffs"] for s, e in entries.items()}, "git_summaries_by_slug": summaries, "git_rollup": rollup,
     }
+

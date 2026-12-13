@@ -1,0 +1,469 @@
+/* SPDX-License-Identifier: Apache-2.0 */
+/* AGY-Nexus /web/v9 -- Git Wave Cockpit Controller: Home Rollup, Filters, Split Panes & Lifecycle */
+((global) => {
+  "use strict";
+  const root = global && global.window ? global.window : global;
+  const V9 = (root.AgyV9 = root.AgyV9 || root.V9 || {});
+  if (!root.V9) root.V9 = V9;
+
+  const INITIAL_STATE = () => ({
+    host: null, projectId: "", repos: [], selectedRepoId: "", selectedWorktreeId: "",
+    model: null, branchRef: "all", ownerMode: "all", statusFilter: "all", searchQuery: "",
+    commitLimit: 15, wrapDiff: false, selectedNodeId: "",
+    diffScope: "unstaged", selectedPath: "", diff: null, commitFiles: null,
+    diffLoading: false, diffError: "", mobilePane: "graph", inspectorCollapsed: false,
+    lastTriggerEl: null, lastTriggerNodeId: "", loadSeq: 0, diffSeq: 0, lastDirtyKey: "",
+  });
+  const GENERATED_FILE_RE = /^(?:.*\/)?(?:demo_snapshot\.js|bundle_manifest\.json|.*(?:\.min\.(?:js|css)|_bundle\.\w+|\.map))$|\/dist\//i;
+  let vs = INITIAL_STATE();
+
+  function el(tag, cls, text, attrs) {
+    const n = document.createElement(tag);
+    if (cls) n.className = cls;
+    if (text != null) n.textContent = String(text);
+    if (attrs) Object.keys(attrs).forEach((k) => { if (attrs[k] != null) n.setAttribute(k, String(attrs[k])); });
+    return n;
+  }
+
+  const clearEl = (n) => { if (!n) return; if (typeof n.replaceChildren === "function") n.replaceChildren(); else while (n.firstChild) n.removeChild(n.firstChild); };
+  const getHost = (explicit) => explicit || (vs.host && vs.host.isConnected !== false ? vs.host : null) || (typeof document !== "undefined" ? document.getElementById("v9GitHost") : null);
+  const setMobilePaneAttr = (host, pane) => { const h = host || getHost(); h?.querySelector?.(".v9-git-stage")?.setAttribute("data-mobile-pane", pane); h?.querySelector?.(".v9-git-split")?.setAttribute("data-mobile-pane", pane); };
+
+  function syncDirtyBadge(count) {
+    const n = Math.max(0, Number(count || 0)), key = `${vs.projectId}:${n}`;
+    if (key === vs.lastDirtyKey) return;
+    vs.lastDirtyKey = key;
+    if (typeof V9.CockpitNav?.updateGitBadgeCount === "function") V9.CockpitNav.updateGitBadgeCount(n, vs.projectId);
+    else V9.setGitDirtyCount?.(n);
+    if (typeof document === "undefined") return;
+    const targets = [...["v9BadgeGit", "v9BnavBadgeGit"].map((id) => document.getElementById(id)), ...Array.from(document.querySelectorAll?.(".v9-git-nav-badge") || [])];
+    targets.forEach((b) => { if (b) { b.textContent = String(n); b.setAttribute("data-count", String(n)); b.classList?.toggle?.("hidden", n <= 0); } });
+  }
+
+  function countActiveScopedBranches(model) {
+    if (!model) return 0;
+    const active = new Set(), isHotSt = (st) => ["RUNNING", "IN_WORK", "STAGED"].includes(String(st || "").toUpperCase());
+    (model.uncommitted_nodes || []).forEach((n) => {
+      if (Number(n?.dirty_count || 0) > 0 || isHotSt(n?.status || n?.attribution?.status)) active.add(String(n.branch || n.worktree_id || (n.lane ?? n.node_id ?? "")));
+    });
+    (model.worktrees || []).forEach((w) => {
+      if (Number(w?.dirty_count ?? w?.uncommitted?.dirty_files_total ?? 0) > 0) active.add(String(w.branch || w.worktree_id || ""));
+    });
+    (model.branches || []).forEach((b) => {
+      if ((b.sessions || []).some((s) => isHotSt(s?.status))) active.add(String(b.name || b.ref || (b.lane ?? "")));
+    });
+    (model.lanes || []).forEach((ln) => {
+      if (Number(ln?.dirty_count || 0) > 0 || isHotSt(ln?.status)) active.add(String(ln.name || (ln.id ?? "")));
+    });
+    active.delete("");
+    if (active.size > 0) return Math.min(99, active.size);
+    return Number(model?.status?.counts?.total ?? model?.repo?.summary?.dirty_count ?? 0) > 0 ? 1 : 0;
+  }
+
+  function dedupeRepos(list) {
+    const seen = new Set(), out = [];
+    (Array.isArray(list) ? list : []).forEach((r) => {
+      if (!r || typeof r !== "object") return;
+      const pid = String(r.project_id || "").trim().toLowerCase(), slug = String(r.slug || r.repo_slug || r.repo_id || "").trim().toLowerCase(), rid = String(r.repo_id || "").trim().toLowerCase();
+      const key = (pid || slug) ? `${pid}::${slug || rid}` : rid;
+      if (key && !seen.has(key)) { seen.add(key); out.push(r); }
+    });
+    return out;
+  }
+
+  function renderAuthCard(host, msg) {
+    clearEl(host);
+    const stage = el("div", "v9-git-stage"), card = el("div", "v9-git-stats-card");
+    card.append(el("h3", "v9-git-stats-title", "Sign in / Unlock to view live Git repositories"), el("div", "v9-git-notice-banner", msg || "Authentication is required to inspect live Git repositories and diffs."));
+    stage.appendChild(card); host.appendChild(stage);
+  }
+
+  function inspectProjectGit(repo) {
+    const pid = String(repo?.project_id || repo?.repo_id || "").trim();
+    if (!pid) return;
+    vs.selectedRepoId = String(repo?.repo_id || pid);
+    if (typeof V9.selectProjectScope === "function") { V9.selectProjectScope(pid, { view: "git" }); return; }
+    if (V9.CockpitNav?.VALID_VIEWS?.has?.("git") && typeof V9.CockpitNav?.selectProjectScope === "function") { V9.CockpitNav.selectProjectScope(pid, { view: "git" }); return; }
+    V9.state = Object.assign(V9.state || {}, { soloProject: pid, selectedProjectId: pid, cockpitView: "git" });
+    V9.syncUrlState?.(); init(vs.host);
+  }
+
+  function partitionRollupRepos(repos) {
+    const modalProjs = typeof V9.ProjectsModal?.collectProjects === "function" ? V9.ProjectsModal.collectProjects(V9.state?.bundle, V9.state?.wsTree, V9.state?.notesData) : [];
+    const modalIds = new Set(), modalSlugs = new Set();
+    (Array.isArray(modalProjs) ? modalProjs : []).forEach((p) => {
+      const pid = String(p?.project_id || "").trim().toLowerCase(), sl = String(p?.slug || p?.repo_slug || "").trim().toLowerCase();
+      if (pid) modalIds.add(pid);
+      if (sl) modalSlugs.add(sl);
+    });
+    const matchesModal = (r) => {
+      const pid = String(r?.project_id || "").trim().toLowerCase(), sl = String(r?.slug || r?.repo_slug || r?.repo_id || "").trim().toLowerCase();
+      return Boolean((pid && modalIds.has(pid)) || (sl && modalSlugs.has(sl)));
+    };
+    const isExplicitSib = (r) => r?.is_registered === false || String(r?.project_id || "").startsWith("ws:");
+    const overlap = modalIds.size || modalSlugs.size ? repos.filter((r) => !isExplicitSib(r) && matchesModal(r)).length : 0;
+    const filterByModal = (Array.isArray(modalProjs) && modalProjs.length > 0) && overlap >= 3;
+    const isSiblingRepo = (r) => isExplicitSib(r) || (filterByModal && !matchesModal(r));
+    const primaryRepos = [], siblingRepos = [];
+    repos.forEach((r) => (isSiblingRepo(r) ? siblingRepos : primaryRepos).push(r));
+    return { primaryRepos, siblingRepos };
+  }
+
+  function appendRepoCard(grid, repo, opts) {
+    const { titleCounts, getTitle } = opts;
+    const sum = repo.summary || {}, dirty = Number(sum.dirty_count || 0), sess = Number(sum.active_sessions_count || 0), wtCount = Number(sum.worktree_count || repo.worktrees?.length || 1);
+    const card = el("article", `v9-git-rollup-card${sess > 0 ? " is-active" : ""}`), head = el("div", "v9-git-rollup-head"), titleWrap = el("div", "v9-git-rollup-title-wrap");
+    const cardTitle = getTitle(repo), dupCount = titleCounts.get(cardTitle.toLowerCase()) || 0;
+    const folderSub = repo.display_path ? String(repo.display_path).split("/").filter(Boolean).slice(-2).join("/") : String(repo.slug || repo.repo_id || "");
+    const titleStack = el("div", "v9-git-rollup-title-stack");
+    titleStack.appendChild(el("h3", "v9-git-rollup-title", cardTitle));
+    if (dupCount > 1 && folderSub) titleStack.appendChild(el("span", "v9-git-rollup-sub", folderSub));
+    titleWrap.appendChild(titleStack);
+    const inspectBtn = el("button", "v9-git-inspect-btn", "Inspect Git", { type: "button", "data-git-inspect": String(repo.project_id || repo.repo_id || "") });
+    inspectBtn.addEventListener("click", () => inspectProjectGit(repo));
+    head.append(titleWrap, inspectBtn);
+    const meta = el("div", "v9-git-rollup-meta"), rawBr = sum.branch_count ?? repo.branch_count, brCount = rawBr != null ? Number(rawBr) : 1;
+    meta.appendChild(Boolean(sum.unborn || repo.unborn || brCount === 0) ? el("span", "v9-git-unborn", "unborn") : el("span", null, `${brCount} ${brCount === 1 ? "branch" : "branches"}`));
+    const shortSha = String(sum.short_sha || repo.short_sha || (sum.head_sha || repo.head_sha || "").slice(0, 7)).trim();
+    if (shortSha) meta.appendChild(el("span", null, shortSha));
+    const owners = Array.from(new Set((repo.worktrees || []).map((w) => w.owner_initials).filter(Boolean))), pills = el("div", "v9-git-rollup-pills");
+    pills.appendChild(el("span", "v9-git-pill is-branch", sum.active_branch || repo.default_branch || "main"));
+    const ahd = Number(sum.ahead ?? 0), beh = Number(sum.behind ?? 0), add = Number(sum.additions ?? 0), del = Number(sum.deletions ?? 0);
+    const dPlus = (ahd > 0 || beh > 0) ? ahd : add, dMinus = (ahd > 0 || beh > 0) ? beh : del;
+    if (dPlus > 0 || dMinus > 0) pills.appendChild(el("span", "v9-git-pill is-ab", `+${dPlus} / -${dMinus}`));
+    if (wtCount > 1) pills.appendChild(el("span", "v9-git-pill is-worktree", `${wtCount} worktrees`));
+    pills.appendChild(el("span", `v9-git-pill ${dirty > 0 ? "is-dirty" : "is-clean"}`, dirty > 0 ? `${dirty} dirty` : "Clean"));
+    if (sess > 0) pills.appendChild(el("span", "v9-git-pill is-collab", `${sess} ${sess === 1 ? "session" : "sessions"}${owners.length ? ` \u00b7 ${owners.join(", ")}` : ""}`));
+    card.append(head, meta, pills);
+    grid.appendChild(card);
+  }
+
+  function renderHomeRollup(host) {
+    clearEl(host);
+    const stage = el("div", "v9-git-stage"), repos = (vs.repos = dedupeRepos(vs.repos));
+    const { primaryRepos, siblingRepos } = partitionRollupRepos(repos);
+    const activeDirty = primaryRepos.filter((r) => Number(r?.summary?.dirty_count || 0) > 0 || Number(r?.summary?.active_sessions_count || 0) > 0).length;
+    syncDirtyBadge(activeDirty);
+    const hdr = el("div", "v9-git-hdr"), hLeft = el("div", "v9-git-hdr-left");
+    const repoCountTxt = `${primaryRepos.length} ${primaryRepos.length === 1 ? "repository" : "repositories"}`;
+    const subTxt = primaryRepos.length ? (activeDirty > 0 ? `${repoCountTxt} \u00b7 ${activeDirty} active/dirty` : `${repoCountTxt} \u00b7 all clean`) : repoCountTxt;
+    hLeft.append(el("h2", "v9-git-hdr-title", "Git"), el("span", "v9-git-hdr-sub", subTxt));
+    hdr.appendChild(hLeft); stage.appendChild(hdr);
+    if (!repos.length) { stage.appendChild(el("div", "v9-git-diff-empty", "No Git repositories detected for this workspace.")); host.appendChild(stage); return; }
+    const titleCounts = new Map(), getTitle = (r) => String(r.title || r.project_name || r.name || r.slug || r.repo_id || "").trim();
+    repos.forEach((r) => { const k = getTitle(r).toLowerCase(); if (k) titleCounts.set(k, (titleCounts.get(k) || 0) + 1); });
+    if (primaryRepos.length) {
+      const grid = el("div", "v9-git-rollup-grid");
+      primaryRepos.forEach((repo) => appendRepoCard(grid, repo, { titleCounts, getTitle }));
+      stage.appendChild(grid);
+    }
+    if (siblingRepos.length) {
+      const disc = el("details", "v9-git-sibling-disclosure");
+      disc.appendChild(el("summary", null, `Show ${siblingRepos.length} unregistered & sibling workspaces`));
+      const sibGrid = el("div", "v9-git-rollup-grid");
+      siblingRepos.forEach((repo) => appendRepoCard(sibGrid, repo, { titleCounts, getTitle }));
+      disc.appendChild(sibGrid);
+      stage.appendChild(disc);
+    }
+    host.appendChild(stage);
+  }
+
+  function openDocsForSession(sid) {
+    const pid = String(V9.state?.soloProject || vs.projectId || "").trim();
+    if (V9.state && sid) V9.state.selectedSession = sid;
+    if (sid && typeof V9.openSessionWorkspace === "function") return V9.openSessionWorkspace(sid);
+    if (typeof V9.openProjectWorkspace === "function") return V9.openProjectWorkspace(pid, sid);
+    const navFn = V9.openProjectScope ? () => V9.openProjectScope(pid, "docs") : (V9.switchView ? () => V9.switchView("docs") : (V9.CockpitNav?.selectView ? () => V9.CockpitNav.selectView("docs") : null));
+    if (navFn) {
+      navFn();
+      if (sid && V9.Workspace?.initWorkspace) Promise.resolve(V9.Workspace.initWorkspace()).then(() => V9.Workspace?.selectSession?.(sid));
+      else if (sid) V9.Workspace?.selectSession?.(sid);
+      return true;
+    }
+    if (typeof document !== "undefined") document.getElementById("v9TabDocs")?.click?.();
+    return false;
+  }
+
+  function buildSelect(options, currentVal, ariaLabel, onChange) {
+    const sel = el("select", "v9-git-select", null, { "aria-label": ariaLabel });
+    options.forEach(([val, label]) => { const opt = el("option", null, label, { value: val }); if (val === currentVal) opt.selected = true; sel.appendChild(opt); });
+    sel.value = currentVal;
+    sel.addEventListener("change", () => onChange(sel.value));
+    return sel;
+  }
+
+  function buildFilterBar(model) {
+    const bar = el("div", "v9-git-hdr v9-git-filterbar"), left = el("div", "v9-git-hdr-left v9-git-filter-left"), controls = el("div", "v9-git-hdr-controls v9-git-filter-right");
+    const repoTitle = String(model.repo?.title || model.repo?.project_name || model.repo?.name || model.repo?.slug || model.repo_id || vs.projectId || "").trim();
+    const activeBr = String(model.head_branch || model.repo?.summary?.active_branch || model.default_branch || "").trim();
+    const subTxt = [repoTitle, activeBr].filter(Boolean).join(" \u00b7 ");
+    left.appendChild(el("h2", "v9-git-hdr-title", "Git"));
+    if (subTxt) left.appendChild(el("span", "v9-git-hdr-sub", subTxt));
+    if (vs.repos.length > 1) {
+      controls.appendChild(buildSelect(vs.repos.map((r) => {
+        const sub = r.display_path ? String(r.display_path).split("/").filter(Boolean).slice(-1)[0] : "", lbl = r.title || r.project_name || r.name || r.slug || r.repo_id;
+        return [r.repo_id, sub && String(r.repo_id).includes("::") ? `${lbl} (${sub})` : lbl];
+      }), vs.selectedRepoId || model.repo_id, "Repository", (val) => {
+        Object.assign(vs, { selectedRepoId: val, selectedWorktreeId: "", selectedNodeId: "", selectedPath: "", branchRef: "all", ownerMode: "all", statusFilter: "all", searchQuery: "", commitLimit: 15 });
+        loadScopedCockpit();
+      }));
+    }
+    const brOpts = [["all", "All Branches"], ...(model.branches || []).map((b) => [b.ref || b.name, b.tag ? `${b.name} (${b.tag})` : b.name]), ...(model.worktrees || []).map((w) => [`wt:${w.worktree_id}`, `wt: ${w.label || w.branch || w.worktree_id}`])];
+    const authOpts = [["all", "All Authors"], ...(model.collaborators || []).map((c) => [`author:${c.initials || c.name}`, `${c.name} (${c.initials})`])];
+    const statusOpts = [["all", "All Status"], ["active", "Active Only"], ["dirty", "Dirty / Working"], ...(model.sessions || []).map((s) => [`session:${s.conversation_id}`, `Session ${s.short_id || s.conversation_id.slice(0, 8)}`])];
+    const searchInput = el("input", "v9-git-search", null, { type: "search", placeholder: "Search...", "aria-label": "Search commits", value: vs.searchQuery || "" });
+    searchInput.value = vs.searchQuery || "";
+    searchInput.addEventListener("input", () => { vs.searchQuery = searchInput.value; renderGraphOnly(getHost()?.querySelector?.(".v9-git-graph-pane")); });
+    const resetBtn = el("button", "v9-git-reset-btn", "Reset", { type: "button", title: "Reset filters" });
+    resetBtn.addEventListener("click", () => { Object.assign(vs, { branchRef: "all", ownerMode: "all", statusFilter: "all", searchQuery: "", commitLimit: 15 }); renderScopedPanes(); });
+    const expanded = !vs.inspectorCollapsed, colBtn = el("button", "v9-git-collapse-btn", expanded ? "Hide Inspector" : "Show Inspector", { type: "button", "aria-expanded": String(expanded) });
+    colBtn.addEventListener("click", () => {
+      vs.inspectorCollapsed = !vs.inspectorCollapsed;
+      getHost()?.querySelector?.(".v9-git-split")?.setAttribute("data-inspector-collapsed", String(vs.inspectorCollapsed));
+      colBtn.setAttribute("aria-expanded", String(!vs.inspectorCollapsed));
+      colBtn.textContent = vs.inspectorCollapsed ? "Show Inspector" : "Hide Inspector";
+    });
+    controls.append(
+      buildSelect(brOpts, vs.branchRef, "Branch or worktree", (val) => { vs.branchRef = val || "all"; renderScopedPanes(); }),
+      buildSelect(authOpts, vs.ownerMode.startsWith("author:") ? vs.ownerMode : "all", "Author filter", (v) => { vs.ownerMode = v || "all"; renderScopedPanes(); }),
+      buildSelect(statusOpts, vs.statusFilter || "all", "Status filter", (v) => { vs.statusFilter = v || "all"; renderScopedPanes(); }),
+      searchInput, resetBtn, colBtn,
+    );
+    bar.append(left, controls);
+    return bar;
+  }
+
+  function pickDefaultTipFile(model) {
+    const st = model?.status || {}, isSrc = (f) => f?.path && !GENERATED_FILE_RE.test(String(f.path));
+    const stagedSrc = (st.staged || []).filter(isSrc);
+    if (stagedSrc.length) return { scope: "staged", path: stagedSrc[0].path };
+    const modSrc = (st.modified || []).filter(isSrc);
+    if (modSrc.length) return { scope: "unstaged", path: modSrc[0].path };
+    const untrSrc = (st.untracked || []).filter(isSrc);
+    if (untrSrc.length) return { scope: "untracked", path: untrSrc[0].path };
+    if (st.staged?.length && st.staged[0]?.path) return { scope: "staged", path: st.staged[0].path };
+    return { scope: "unstaged", path: "" };
+  }
+
+  function getActiveSelection() {
+    if (!vs.model || !V9.GitData?.resolveNodeSelection) return null;
+    if (vs.selectedNodeId) { const sel = V9.GitData.resolveNodeSelection(vs.model, vs.selectedNodeId); if (sel) return sel; }
+    const tips = vs.model.uncommitted_nodes || [], fb = tips.find((n) => n.is_dirty) || tips[0] || (vs.model.commits || [])[0] || null;
+    const sel = fb ? V9.GitData.resolveNodeSelection(vs.model, fb) : null;
+    if (sel) {
+      vs.selectedNodeId = sel.id;
+      if (sel.kind === "commit") vs.diffScope = "commit";
+      else if (!vs.selectedPath) {
+        const def = pickDefaultTipFile(vs.model);
+        vs.diffScope = def.scope;
+        vs.selectedPath = def.path;
+      }
+    }
+    return sel;
+  }
+
+  async function loadDiffForSelection(selection, appendOffset) {
+    if (!vs.model || !V9.GitData?.fetchDiff) return;
+    const seq = ++vs.diffSeq, lSeq = vs.loadSeq, isAppend = typeof appendOffset === "number" && appendOffset > 0 && vs.diff;
+    if (!isAppend) { vs.diffLoading = true; vs.diffError = ""; renderInspectorOnly(); }
+    try {
+      const res = await V9.GitData.fetchDiff({
+        repo: vs.model.repo_id, projectId: vs.projectId,
+        worktree: selection?.worktree?.worktree_id || vs.model.status?.worktree_id || "",
+        scope: vs.diffScope, commit: vs.diffScope === "commit" ? (selection?.commit?.sha || vs.model.head_sha || "") : "",
+        path: vs.selectedPath || "", offset_lines: isAppend ? appendOffset : 0,
+      });
+      if (seq !== vs.diffSeq || lSeq !== vs.loadSeq) return;
+      if (isAppend) {
+        const prev = vs.diff.diff_text || "", joined = prev && res.diff_text ? `${prev.replace(/\n$/, "")}\n${res.diff_text}` : (prev || res.diff_text || "");
+        vs.diff = Object.assign({}, res, { diff_text: joined, returned_lines: Number(vs.diff.returned_lines || 0) + Number(res.returned_lines || 0) });
+      } else { vs.diff = res; if (vs.diffScope === "commit" && !vs.selectedPath && Array.isArray(res.files)) vs.commitFiles = res.files; }
+      vs.diffLoading = false; renderInspectorOnly();
+    } catch (err) {
+      if (seq !== vs.diffSeq || lSeq !== vs.loadSeq) return;
+      vs.diffLoading = false;
+      if (err && (err.status === 401 || err.authRequired)) { const h = getHost(); if (h) renderAuthCard(h, err.message); return; }
+      vs.diffError = err?.message || "Failed to load diff."; renderInspectorOnly();
+    }
+  }
+
+  function handleBackToGraph() {
+    vs.mobilePane = "graph";
+    const host = getHost();
+    setMobilePaneAttr(host, "graph");
+    let target = vs.lastTriggerEl;
+    if ((!target || target.isConnected === false) && vs.lastTriggerNodeId && host) {
+      target = Array.from(host.querySelectorAll?.(".v9-git-node") || []).find((n) => n.getAttribute("data-node-id") === vs.lastTriggerNodeId) || null;
+    }
+    target?.focus?.({ preventScroll: true });
+  }
+
+  function renderInspectorOnly() {
+    const host = getHost(), inspPane = host?.querySelector?.(".v9-git-inspector-pane"), diffBand = host?.querySelector?.(".v9-git-diff-band");
+    if (!inspPane || !V9.GitInspector?.renderInspector) return;
+    const selection = getActiveSelection();
+    if (diffBand) diffBand.classList?.toggle?.("hidden", !selection);
+    V9.GitInspector.renderInspector(inspPane, {
+      model: vs.model, selection, diff: vs.diff, commitFiles: vs.commitFiles,
+      diffScope: vs.diffScope, selectedPath: vs.selectedPath, diffLoading: vs.diffLoading, diffError: vs.diffError,
+      diffContainer: diffBand, wrapLines: vs.wrapDiff, wrapDiff: vs.wrapDiff,
+      onBackToGraph: handleBackToGraph, onOpenDocs: openDocsForSession,
+      onToggleWrap: (next) => { vs.wrapDiff = typeof next === "boolean" ? next : !vs.wrapDiff; renderInspectorOnly(); },
+      onSelectScope: (scope) => { if (scope && vs.diffScope !== scope) { vs.diffScope = scope; vs.selectedPath = ""; loadDiffForSelection(getActiveSelection(), 0); } },
+      onSelectFile: (file, groupScope) => { vs.selectedPath = String(file?.path || ""); if (groupScope) vs.diffScope = groupScope; loadDiffForSelection(getActiveSelection(), 0); },
+      onLoadMoreDiff: (nextOff) => loadDiffForSelection(getActiveSelection(), nextOff),
+    });
+    if (diffBand && !diffBand.children.length) {
+      const reader = inspPane.querySelector?.(".v9-git-diff-reader");
+      if (reader) { inspPane.removeChild(reader); diffBand.appendChild(reader); }
+    }
+  }
+
+  async function handleSelectNode(rawItem, row) {
+    const sel = vs.model ? V9.GitData?.resolveNodeSelection?.(vs.model, rawItem) : null;
+    if (!sel) return;
+    const seq = vs.loadSeq, act = typeof document !== "undefined" ? document.activeElement : null;
+    vs.lastTriggerNodeId = row?.id || sel.id;
+    vs.lastTriggerEl = act?.closest?.(".v9-git-graph-pane") ? act : (getHost()?.querySelector?.(`[data-node-id="${sel.id}"]`) || null);
+    Object.assign(vs, { selectedNodeId: sel.id, selectedPath: "", commitFiles: null, diffScope: sel.kind === "commit" ? "commit" : "unstaged", mobilePane: "inspector" });
+    setMobilePaneAttr(getHost(), "inspector");
+    if (sel.kind === "uncommitted" && sel.worktree?.worktree_id && sel.worktree.worktree_id !== vs.model.status?.worktree_id) {
+      const targetWtId = sel.worktree.worktree_id;
+      try {
+        const refreshed = await V9.GitData.fetchProjectCockpit({ projectId: vs.projectId, repo: vs.model.repo_id, worktree: targetWtId });
+        if (seq !== vs.loadSeq || !vs.model || vs.selectedNodeId !== sel.id) return;
+        vs.selectedWorktreeId = targetWtId;
+        if (refreshed?.status) vs.model.status = refreshed.status;
+      } catch (err) {
+        if (seq !== vs.loadSeq) return;
+        if (err && (err.status === 401 || err.authRequired)) {
+          V9.handleUnauthorized?.(err.message);
+          if (seq === vs.loadSeq) { const h = getHost(); if (h) renderAuthCard(h, err.message); }
+          return;
+        }
+      }
+    }
+    if (seq !== vs.loadSeq || !vs.model || vs.selectedNodeId !== sel.id) return;
+    if (sel.kind === "uncommitted" && !vs.selectedPath) {
+      const def = pickDefaultTipFile(vs.model);
+      vs.diffScope = def.scope;
+      vs.selectedPath = def.path;
+    }
+    loadDiffForSelection(sel, 0);
+  }
+
+  function computeFilterMatches(model) {
+    if (!model) return null;
+    const sets = [];
+    if (vs.branchRef !== "all" && V9.GitData?.filterGraphModel) sets.push(new Set(V9.GitData.filterGraphModel(model, { branchRef: vs.branchRef, ownerMode: "all" }).matched_node_ids));
+    if (vs.ownerMode !== "all" && V9.GitData?.filterGraphModel) sets.push(new Set(V9.GitData.filterGraphModel(model, { branchRef: "all", ownerMode: vs.ownerMode }).matched_node_ids));
+    if ((vs.statusFilter === "active" || vs.statusFilter.startsWith("session:")) && V9.GitData?.filterGraphModel) {
+      sets.push(new Set(V9.GitData.filterGraphModel(model, { branchRef: "all", ownerMode: vs.statusFilter }).matched_node_ids));
+    } else if (vs.statusFilter === "dirty") {
+      sets.push(new Set((model.uncommitted_nodes || []).filter((n) => n.is_dirty || Number(n.dirty_count || 0) > 0).map((n) => n.node_id)));
+    }
+    const q = String(vs.searchQuery || "").trim().toLowerCase();
+    if (q) {
+      const ids = new Set();
+      [...(model.uncommitted_nodes || []), ...(model.commits || [])].forEach((n) => {
+        if ([n.node_id, n.sha, n.short_sha, n.subject, n.message, n.branch, n.author?.name, n.author_name, n.handoff_id, n.attribution?.handoff_id, n.wave_label].filter(Boolean).join(" ").toLowerCase().includes(q)) ids.add(n.node_id || n.sha);
+      });
+      sets.push(ids);
+    }
+    return sets.length ? Array.from(sets[0]).filter((id) => sets.every((s) => s.has(id))) : null;
+  }
+
+  function renderGraphOnly(graphPane) {
+    if (!graphPane || !vs.model || !V9.GitGraph?.renderGraph) return;
+    const selTarget = vs.branchRef.startsWith("wt:") ? vs.branchRef.slice(3) : (vs.branchRef === "all" ? "" : vs.branchRef);
+    V9.GitGraph.renderGraph(graphPane, vs.model, {
+      selectedId: vs.selectedNodeId, selectedTarget: selTarget, commitLimit: vs.commitLimit || 15, filterMatches: computeFilterMatches(vs.model),
+      onShowOlderCommits: (info) => { vs.commitLimit = Number(info?.commitLimit || 0) || ((vs.commitLimit || 15) + 15); renderGraphOnly(graphPane); },
+      onSelectBranch: ({ branch, worktree }) => { const next = branch?.ref || branch?.name || (worktree ? `wt:${worktree.worktree_id}` : "all"); vs.branchRef = vs.branchRef === next ? "all" : next; renderScopedPanes(); },
+      onSelectNode: handleSelectNode,
+    });
+  }
+
+  function renderScopedPanes() {
+    const host = getHost();
+    if (!host || !vs.model) return;
+    clearEl(host);
+    const stage = el("div", "v9-git-stage", null, { "data-mobile-pane": vs.mobilePane });
+    const split = el("div", "v9-git-split", null, { "data-mobile-pane": vs.mobilePane, "data-inspector-collapsed": String(Boolean(vs.inspectorCollapsed)) });
+    const graphPane = el("div", "v9-git-graph-pane"), inspPane = el("div", "v9-git-inspector-pane"), diffBand = el("div", "v9-git-diff-band");
+    split.append(graphPane, inspPane); stage.append(buildFilterBar(vs.model), split, diffBand); host.appendChild(stage);
+    renderGraphOnly(graphPane); renderInspectorOnly();
+  }
+
+  async function loadScopedCockpit() {
+    const host = getHost();
+    if (!host || !V9.GitData) return;
+    const seq = ++vs.loadSeq;
+    vs.diffSeq += 1;
+    if (!vs.model) { clearEl(host); host.appendChild(el("div", "v9-git-graph-empty", "Loading Git topology...")); }
+    try {
+      if (!vs.repos.length) {
+        const repoRes = await V9.GitData.fetchRepos(vs.projectId).catch(() => ({ repos: [] }));
+        if (seq !== vs.loadSeq) return;
+        vs.repos = dedupeRepos(repoRes?.repos);
+      }
+      if (!vs.selectedRepoId && vs.repos.length) vs.selectedRepoId = vs.repos[0].repo_id;
+      const model = await V9.GitData.fetchProjectCockpit({ projectId: vs.projectId, repo: vs.selectedRepoId, worktree: vs.selectedWorktreeId });
+      if (seq !== vs.loadSeq) return;
+      if (!vs.selectedRepoId) vs.selectedRepoId = model?.repo_id || "";
+      vs.model = model;
+      syncDirtyBadge(countActiveScopedBranches(model));
+      const sel = getActiveSelection();
+      renderScopedPanes();
+      if (sel) loadDiffForSelection(sel, 0);
+    } catch (err) {
+      if (seq !== vs.loadSeq) return;
+      if (err && (err.status === 401 || err.authRequired)) renderAuthCard(host, err.message);
+      else { clearEl(host); host.appendChild(el("div", "v9-git-notice-banner is-sensitive", err?.message || "Failed to load Git Cockpit.")); }
+    }
+  }
+
+  async function init(container) {
+    const host = getHost(container);
+    if (!host || !V9.GitData) return null;
+    vs.host = host;
+    const pid = String(V9.state?.soloProject || "").trim();
+    if (!pid) {
+      vs.projectId = ""; vs.selectedRepoId = ""; vs.selectedWorktreeId = ""; vs.model = null; vs.commitLimit = 15;
+      vs.diffSeq += 1;
+      const seq = ++vs.loadSeq;
+      try {
+        const res = await V9.GitData.fetchRepos("");
+        if (seq !== vs.loadSeq) return null;
+        vs.repos = dedupeRepos(res?.repos);
+        renderHomeRollup(host);
+      } catch (err) {
+        if (seq !== vs.loadSeq) return null;
+        if (err && (err.status === 401 || err.authRequired)) renderAuthCard(host, err.message);
+        else { clearEl(host); host.appendChild(el("div", "v9-git-notice-banner is-sensitive", err?.message || "Failed to load Git repositories.")); }
+      }
+      return host;
+    }
+    if (vs.projectId !== pid) vs = Object.assign(INITIAL_STATE(), { host, projectId: pid, selectedRepoId: (!vs.projectId ? vs.selectedRepoId : ""), loadSeq: vs.loadSeq, diffSeq: (vs.diffSeq || 0) + 1 });
+    await loadScopedCockpit();
+    return host;
+  }
+
+  const render = (container) => init(container);
+
+  function reset() {
+    const prevHost = getHost(), nextSeq = vs.loadSeq + 1, nextDiffSeq = (vs.diffSeq || 0) + 1;
+    vs = Object.assign(INITIAL_STATE(), { loadSeq: nextSeq, diffSeq: nextDiffSeq });
+    V9.GitData?.clearCache?.();
+    clearEl(prevHost);
+  }
+
+  function onThemeChange() {
+    const host = getHost();
+    if (!host) return;
+    if (vs.projectId && vs.model) renderScopedPanes();
+    else if (!vs.projectId && vs.repos.length) renderHomeRollup(host);
+  }
+
+  V9.GitView = { init, render, reset, onThemeChange };
+})(typeof globalThis !== "undefined" ? globalThis : (typeof window !== "undefined" ? window : {}));

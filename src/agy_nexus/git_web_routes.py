@@ -2,10 +2,14 @@
 """agy_nexus.git_web_routes — Authenticated Git Topology, Attribution, Status & Diff HTTP Routes."""
 from __future__ import annotations
 
+from datetime import datetime, timezone
 import functools
 import json
+import logging
 import urllib.parse
 from typing import Any
+
+_LOG = logging.getLogger(__name__)
 
 import anyio
 
@@ -93,6 +97,73 @@ def _resolve_target_repo(repo_spec: str, project_id: str) -> tuple[Any, dict[str
     return resolve_safe_git_repo(spec)
 
 
+def _parse_session_ts(s: dict[str, Any]) -> float:
+    try:
+        ts = float(s.get("last_updated_ts") or 0.0)
+    except (TypeError, ValueError):
+        ts = 0.0
+    if ts > 0.0:
+        return ts
+    raw = str(s.get("last_updated") or "").strip()
+    if not raw:
+        return 0.0
+    try:
+        dt = datetime.fromisoformat(raw.replace("Z", "+00:00"))
+        if dt.tzinfo is None:
+            dt = dt.replace(tzinfo=timezone.utc)
+        return dt.timestamp()
+    except ValueError:
+        return 0.0
+
+
+def _count_active_sessions_by_repo() -> tuple[dict[str, set[str]], dict[str, set[str]]]:
+    import agy_nexus.config as cfg
+    from agy_nexus.git_topology import scrub_home_paths
+    from agy_nexus.handoff_queue import list_handoff_tickets
+    from agy_nexus.retirement import is_session_retired
+    from agy_nexus.sessions import load_active_job_cids, normalize_session_run_state
+    ctx = get_warm_ledger_snapshot(refresh_if_empty=True)
+    active_job_cids = load_active_job_cids(cfg.AGY_BG_DIR)
+    by_key: dict[str, set[str]] = {}; by_path: dict[str, set[str]] = {}
+    tree = ctx.get("tree_bundle") or {}
+    for p in (tree.get("projects") or ()):
+        if not isinstance(p, dict): continue
+        pid, slug = str(p.get("project_id") or "").strip(), str(p.get("slug") or "").strip().lower()
+        wlist = [scrub_home_paths(str(w or "")).rstrip("/").lower() for w in (*(p.get("workspaces") or ()), p.get("workspace_path") or "") if w]
+        for s in (p.get("sessions") or ()):
+            if not isinstance(s, dict): continue
+            cid = str(s.get("conversation_id") or "").strip()
+            if not cid: continue
+            raw_st = str(s.get("status") or "").strip().upper()
+            if bool(s.get("is_retired")) or raw_st == "RETIRED" or is_session_retired(cid, cfg.AGY_BRAIN_DIR):
+                continue
+            if raw_st == "CASCADE_RUN_STATUS_RUNNING":
+                raw_st = "RUNNING"
+            elif raw_st.startswith("CASCADE_RUN_STATUS_"):
+                raw_st = raw_st.removeprefix("CASCADE_RUN_STATUS_") or "IDLE"
+            elif not raw_st and (s.get("is_running") or s.get("not_fully_idle")):
+                raw_st = "RUNNING"
+            has_job = bool(s.get("has_active_job")) or (cid in active_job_cids)
+            _, is_run = normalize_session_run_state(
+                raw_st or "IDLE", is_retired=False, last_ts=_parse_session_ts(s), has_active_job=has_job,
+            )
+            if is_run or has_job or raw_st == "IN_WORK":
+                if pid: by_key.setdefault(pid, set()).add(cid)
+                if slug: by_key.setdefault(slug, set()).add(cid)
+                sw = [scrub_home_paths(str(s["workspace_path"])).rstrip("/").lower()] if s.get("workspace_path") else wlist
+                for wp in sw: by_path.setdefault(wp, set()).add(cid)
+    inbox = list_handoff_tickets(cfg.AGY_BG_DIR, status_filter="IN_WORK", include_superseded=False, auto_reconcile=False, limit=200)
+    for t in (inbox.get("tickets") or ()):
+        if not isinstance(t, dict) or str(t.get("status") or "").upper() != "IN_WORK": continue
+        cid = str(t.get("claimed_by_conversation_id") or "").strip()
+        if not cid or is_session_retired(cid, cfg.AGY_BRAIN_DIR): continue
+        for k in (str(t.get("project_id") or "").strip(), str(t.get("repo_slug") or "").strip().lower()):
+            if k: by_key.setdefault(k, set()).add(cid)
+        if wp := scrub_home_paths(str(t.get("claimed_workspace_path") or t.get("workspace_path") or "")).rstrip("/").lower():
+            by_path.setdefault(wp, set()).add(cid)
+    return by_key, by_path
+
+
 def _load_repos_sync(project_id: str) -> dict[str, Any]:
     repos = discover_registered_repos(include_summaries=True)
     if pid := project_id.strip():
@@ -100,6 +171,16 @@ def _load_repos_sync(project_id: str) -> dict[str, Any]:
             r for r in repos
             if pid in (str(r.get("project_id") or ""), str(r.get("repo_id") or ""), str(r.get("slug") or ""))
         ]
+    try:
+        key_sets, path_sets = _count_active_sessions_by_repo()
+        for r in repos:
+            summary = r.get("summary")
+            if not isinstance(summary, dict): continue
+            dp = str(r.get("display_path") or "").rstrip("/").lower()
+            sids = path_sets.get(dp, set()) | key_sets.get(str(r.get("project_id") or ""), set()) | key_sets.get(str(r.get("slug") or "").lower(), set())
+            summary["active_sessions_count"] = max(int(summary.get("active_sessions_count") or 0), len(sids))
+    except Exception as exc:
+        _LOG.warning("Failed to enrich active_sessions_count for git repos: %s", exc)
     return {"ok": True, "demo": False, "repos": repos}
 
 

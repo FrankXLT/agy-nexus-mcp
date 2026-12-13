@@ -29,6 +29,7 @@
     if (v === "workspaces" || v === "workspace" || v === "files" || v === "captures" || v === "docs") return "docs";
     if (v === "notes" || v === LEGACY_WS_TOKEN || v === "relays") return "relays";
     if (v === "handoffs" || v === "handoff") return "handoffs";
+    if (v === "git" || v === "git-cockpit" || v === "git_cockpit" || v === "branches") return "git";
     return v === "analytics" ? "analytics" : "";
   }
 
@@ -46,6 +47,7 @@
       return "workspace";
     }
     if (mapCockpitToken(v) === "billing" || mapCockpitToken(h) === "billing") return "billing";
+    if (mapCockpitToken(v) === "git" || mapCockpitToken(h) === "git") return "analytics";
     return rawSess ? "workspace" : "analytics";
   }
 

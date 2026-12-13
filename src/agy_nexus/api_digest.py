@@ -11,7 +11,7 @@ from datetime import date, datetime, timezone
 from pathlib import Path
 from typing import Any, Iterator
 import anyio
-from agy_nexus import cloud_http, config as cfg, gemini_budget, gemini_key
+from agy_nexus import cloud_http, config as cfg, gemini_budget, gemini_key, gemini_spend_latch
 from agy_nexus.budget_web_api import _read_body, _respond
 from agy_nexus.digest_evidence import _attribute_mcp_call, _index_sessions, _parse_ledger_ts, collect_low_cache_outliers, collect_unused_mcp_servers, collect_window_hotspots, summarize_probe_vs_active, trim_insight_copy
 from agy_nexus.digest_llm import DIGEST_MODEL_ID, DIGEST_MODEL_KEY, DIGEST_MODEL_LABEL, MAX_PROJECT_INSIGHTS, build_gemini_generate_payload, extract_gemini_text_and_usage, normalize_nullable_takeaway, parse_digest_response, sanitize_project_insights
@@ -327,8 +327,7 @@ def _is_idle_since_last(state: dict[str, Any], ev: dict[str, Any]) -> tuple[bool
     return (True, "Zero new sessions or errors since last digest ($0.00 spent).") if no_new else (False, "")
 
 def _redact_secret_error(raw_msg: str, api_key: str = "") -> str:
-    msg = str(raw_msg or "").replace(api_key, "[REDACTED]") if api_key else str(raw_msg or "")
-    return re.sub(r"AIza[A-Za-z0-9_-]+", "[REDACTED]", re.sub(r"([?&]key=)[^&\s]+", r"\1[REDACTED]", msg))
+    return gemini_spend_latch.redact_error_detail(raw_msg, api_key=api_key)
 
 def _persist_skip_status(eff_bg: Path, status: str, now_iso: str, note: str, api_key: str = "", ev: dict[str, Any] | None = None, project_id: str = "", period: str = "") -> dict[str, Any]:
     clean_note = trim_insight_copy(_redact_secret_error(note, api_key), 240)
@@ -387,7 +386,8 @@ def evaluate_digest_once(
                 p_tok, c_tok = usage["prompt_tokens"], min(usage["prompt_tokens"], usage["cached_tokens"])
                 settled_micros = compute_step_cost_micros(DIGEST_MODEL_KEY, time.strftime("%Y-%m-%d"), p_tok - c_tok, c_tok, usage["output_tokens"] + usage["thinking_tokens"], bg_dir=eff_bg)
         except Exception as exc:
-            return _persist_skip_status(eff_bg, "error", now_iso, _redact_secret_error(f"Digest evaluation failed: {exc}", eff_key), eff_key, ev=ev, project_id=project_id, period=period)
+            _, detail, _ = gemini_budget.handle_api_http_error(exc, source="api_digest", model_key=DIGEST_MODEL_KEY, kind="api_digest", bg_dir=eff_bg, api_key=eff_key)
+            return _persist_skip_status(eff_bg, "error", now_iso, _redact_secret_error(f"Digest evaluation failed: {detail or exc}", eff_key), eff_key, ev=ev, project_id=project_id, period=period)
         finally:
             if hold_id and not settled:
                 with contextlib.suppress(Exception): gemini_budget.release_hold(hold_id, bg_dir=eff_bg)

@@ -166,20 +166,28 @@
   }
 
   function readGovWindow(gab, winKey, bundle) {
-    if (typeof V9.ApiBudget?.readWindowMetrics === "function") return V9.ApiBudget.readWindowMetrics(gab, winKey, bundle);
+    const capReached = Boolean(gab?.spend_cap_reached || /cap.?reached/i.test(String(gab?.state || "")));
+    if (typeof V9.ApiBudget?.readWindowMetrics === "function") {
+      const m = V9.ApiBudget.readWindowMetrics(gab, winKey, bundle);
+      return capReached && m && typeof m === "object" ? { ...m, headroomOk: false, state: "fault" } : m;
+    }
     const w = gab?.windows?.[winKey] && typeof gab.windows[winKey] === "object" ? gab.windows[winKey] : {};
     const limit = Math.max(0, num(w.limit_usd, 0)), spent = Math.max(0, num(w.spent_usd, 0)), over = spent > limit ? round2(spent - limit) : 0;
     const pctUsed = limit > 0 ? Math.min(100, Math.max(0, round1((spent / limit) * 100))) : (spent > 0 ? 100 : 0);
-    const headroomOk = w.headroom_ok !== undefined ? Boolean(w.headroom_ok) : (limit <= 0 ? spent <= 0 : spent < limit);
-    return { limit, spent, over, pctUsed, headroomOk, state: (limit > 0 && spent >= limit) || (limit <= 0 && spent > 0) ? "fault" : (!headroomOk || pctUsed >= 80 ? "warn" : "nominal") };
+    const headroomOk = capReached ? false : (w.headroom_ok !== undefined ? Boolean(w.headroom_ok) : (limit <= 0 ? spent <= 0 : spent < limit));
+    return { limit, spent, over, pctUsed, headroomOk, state: capReached || (limit > 0 && spent >= limit) || (limit <= 0 && spent > 0) ? "fault" : (!headroomOk || pctUsed >= 80 ? "warn" : "nominal") };
   }
 
   function resolveGovPill(gab, w5, w7) {
     const raw = String(gab?.state || "").trim(), up = raw.toUpperCase(), uncfg = gab?.configured === false || up === "NOT CONFIGURED" || up === "UNCONFIGURED";
+    const capReached = Boolean(gab?.spend_cap_reached || /cap.?reached/i.test(raw));
     if (typeof V9.ApiBudget?.resolveBudgetPill === "function") {
-      const p = V9.ApiBudget.resolveBudgetPill(gab, w5, w7), lbl = uncfg || /not\s*config|unconfig/i.test(String(p?.label || "")) ? "Unconfigured" : String(p?.label || "OK");
+      const p = V9.ApiBudget.resolveBudgetPill(gab, w5, w7);
+      if (capReached || /cap.?reached/i.test(String(p?.label || ""))) return { state: "crit", label: "0% Cap Reached", configured: !uncfg };
+      const lbl = uncfg || /not\s*config|unconfig/i.test(String(p?.label || "")) ? "Unconfigured" : String(p?.label || "OK");
       return { state: uncfg ? "idle" : (p?.state || "nominal"), label: lbl, configured: !uncfg };
     }
+    if (capReached) return { state: "crit", label: "0% Cap Reached", configured: !uncfg };
     if (up === "OVER" || up === "BLOCKED" || up === "BUDGET_LOW" || (!uncfg && (w5.over > 0 || w7.over > 0 || w5.state === "fault" || w7.state === "fault"))) return { state: "crit", label: up === "BLOCKED" ? "BLOCKED" : "OVER", configured: !uncfg };
     if (up === "WARN" || up === "CAUTION" || up === "LOW HEADROOM" || (!uncfg && (!w5.headroomOk || !w7.headroomOk))) return { state: "warn", label: up === "WARN" || up === "CAUTION" ? up : "LOW HEADROOM", configured: !uncfg };
     return uncfg ? { state: "idle", label: "Unconfigured", configured: false } : { state: "nominal", label: raw || "OK", configured: true };

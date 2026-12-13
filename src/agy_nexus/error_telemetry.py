@@ -90,10 +90,12 @@ def record_error_event(
         from agy_nexus.config import AGY_BG_DIR
         eff_bg = Path(bg_dir).expanduser() if bg_dir else AGY_BG_DIR
         eff_bg.mkdir(parents=True, exist_ok=True)
-        cat = category if (category in CATEGORY_LABELS or category == CANCELED_CATEGORY) else classify_error_category(status_code, detail)
+        from agy_nexus.gemini_spend_latch import redact_error_detail
+        safe_detail = redact_error_detail(detail)
+        cat = category if (category in CATEGORY_LABELS or category == CANCELED_CATEGORY) else classify_error_category(status_code, safe_detail)
         ev = {
             "ts": round(float(ts if ts is not None else time.time()), 3), "source": (source or "unknown").strip()[:48], "category": cat,
-            "model_key": classify_model_key(model_key) if model_key else "", "status_code": str(status_code or "")[:24], "detail": (detail or "").strip()[:240],
+            "model_key": classify_model_key(model_key) if model_key else "", "status_code": str(status_code or "")[:24], "detail": safe_detail[:240],
         }
         log_path = eff_bg / "error_events.jsonl"
         with _lock_file(eff_bg / "error_events.lock"):

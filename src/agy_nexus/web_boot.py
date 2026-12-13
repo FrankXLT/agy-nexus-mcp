@@ -76,8 +76,7 @@ def build_static_asset_response(asset_name: str, asset_bytes: bytes, raw_qs: byt
         hdrs = [(b"content-type", ctype), (b"content-length", str(len(body_out)).encode("ascii")), (b"cache-control", _NO_STORE_CC), (b"x-content-type-options", b"nosniff"), *comp_hdrs]
         if is_sw: hdrs.append((b"service-worker-allowed", b"/"))
         return 200, hdrs, body_out
-    etag = f'"{hashlib.sha256(asset_tag.encode("utf-8") + b":" + asset_bytes).hexdigest()[:16]}"'
-    etag_b = etag.encode("ascii")
+    etag_b = (etag := f'"{hashlib.sha256(asset_tag.encode("utf-8") + b":" + asset_bytes).hexdigest()[:16]}"').encode("ascii")
     qs_str = raw_qs.decode("latin-1", errors="ignore") if isinstance(raw_qs, bytes) else str(raw_qs or "")
     cc_val = b"public, max-age=31536000, immutable" if _IMMUTABLE_DIST_RE.match(rel_path) else (b"public, max-age=86400, stale-while-revalidate=604800" if "v" in urllib.parse.parse_qs(qs_str, keep_blank_values=False) else b"public, max-age=300, must-revalidate")
     if _if_none_match_matches(req_headers, etag):
@@ -103,8 +102,6 @@ def _resolve_opt_out_flag(bg_dir: Path | None, cached: dict[str, Any] | None = N
     if isinstance(cached, dict) and isinstance(cached.get("opt_out"), bool): return bool(cached["opt_out"] or env_opt)
     settings_opt = any(release_poller._read_json_dict(eff_bg / n).get("opt_out") is True for n in ("settings.json", "release_settings.json")) if eff_bg else False
     return bool(settings_opt or env_opt)
-
-
 _is_release_opted_out = _resolve_opt_out_flag
 
 
@@ -157,8 +154,7 @@ def _build_active_model_meta(data_dir: Path | None, warm_bundle: dict[str, Any] 
     effort = next((t for t, ph in (spec.get("tier_placeholders") or {}).items() if str(ph) == ph_id), "")
     if not effort:
         tl = str(info.get("tier_label") or ""); effort = tl.rsplit("(", 1)[-1].rstrip(")").strip() if "(" in tl and tl.endswith(")") else "Medium"
-    sunset_spec = MODEL_SUNSET_SCHEDULE.get(mk)
-    reps = (sunset_spec or {}).get("replacements") or []
+    reps = ((sunset_spec := MODEL_SUNSET_SCHEDULE.get(mk)) or {}).get("replacements") or []
     return {"model_key": mk, "label": str(info.get("label") or spec.get("label") or mk), "vendor_family": vendor, "tier_rank": _TIER_RANKS.get(mk, "Everyday"), "effort": effort, "sunset": sunset_spec is not None, "sunset_on": sunset_spec.get("sunset_date") if sunset_spec else None, "recommended_replacement": ", ".join(str((specs.get(r) or {}).get("label") or r) for r in reps) if reps else None}
 
 
@@ -193,13 +189,15 @@ def _extract_quota_summary(quota_src: dict[str, Any], *, api_budget: dict[str, A
     if eff_b is None:
         from agy_nexus.stats_budget_views import safe_gemini_api_budget; eff_b = safe_gemini_api_budget(quota_info=quota_src, bg_dir=bg_dir)
     is_cfg = isinstance(eff_b, dict) and bool(eff_b.get("configured")) and str(eff_b.get("state") or "").strip().upper() not in ("NOT CONFIGURED", "UNCONFIGURED")
+    is_capped = is_cfg and (bool(eff_b.get("spend_cap_reached")) or str(eff_b.get("state") or "").strip().upper() in ("CAP REACHED", "CAP_REACHED", "SPEND_CAP_REACHED"))
     b_wins = (eff_b.get("windows") if isinstance(eff_b.get("windows"), dict) else {}) if is_cfg else {}
-    api_5h, api_7d = _api_rem(b_wins.get("5h")), _api_rem(b_wins.get("7d"))
-    api_vals = [v for v in (api_5h, api_7d) if v is not None]
+    api_5h, api_7d = (0.0, 0.0) if is_capped else (_api_rem(b_wins.get("5h")), _api_rem(b_wins.get("7d")))
+    api_rem_pct = 0.0 if is_capped else (round(min(api_vals), 1) if (api_vals := [v for v in (api_5h, api_7d) if v is not None]) else None)
+    cap_fields = {"api_cap_reached": True, "api_cap_reset_time": str((eff_b.get("spend_cap_latch") or {}).get("reset_time") or "")} if is_capped else {"api_cap_reached": False}
     return {
         "google_5h_rem": _rem("google", "bucket_5h"), "google_7d_rem": _rem("google", "bucket_weekly"),
         "partner_5h_rem": _rem("claude", "bucket_5h"), "partner_7d_rem": _rem("claude", "bucket_weekly"),
-        "api_5h_rem": api_5h, "api_7d_rem": api_7d, "api_rem_pct": round(min(api_vals), 1) if api_vals else None,
+        "api_5h_rem": api_5h, "api_7d_rem": api_7d, "api_rem_pct": api_rem_pct, **cap_fields,
         "standby_google": _standby("google"), "standby_claude": _standby("claude"),
         "active_tier_profile": str(quota_src.get("active_tier_profile") or quota_src.get("profile") or quota_src.get("active_profile") or "ultra-20x"),
         "total_429_count": sum(max(0, int((pools.get(k) or {}).get("total_429_count") or 0)) for k in ("google", "claude")),

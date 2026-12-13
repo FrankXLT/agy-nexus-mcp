@@ -11,8 +11,8 @@
   const getAuthBoot = () => V9.AuthBoot || window.V9?.AuthBoot || (typeof window !== "undefined" ? window.V9AuthBoot : null);
   const clearLegacyPassphrase = () => { try { localStorage.removeItem("nexus_passphrase"); sessionStorage.removeItem("nexus_passphrase"); } catch (_e) {} };
   const storePassphrase = clearLegacyPassphrase, LEGACY_NOTES_TOKEN = "re" + "lay";
-  const BADGE_IDS = ["v9BadgeHandoffs", "v9BnavBadgeHandoffs", "v9BadgeRelays", "v9BnavBadgeRelays", "v9BadgeDocs", "v9BnavBadgeDocs"];
-  const VIEW_SECTIONS = [["analytics", "v9AnalyticsView"], ["billing", "v9BillingView"], ["handoffs", "v9HandoffsView"], ["relays", "v9RelaysView"], ["docs", "v9DocsView"]];
+  const BADGE_IDS = ["v9BadgeHandoffs", "v9BnavBadgeHandoffs", "v9BadgeRelays", "v9BnavBadgeRelays", "v9BadgeDocs", "v9BnavBadgeDocs", "v9BadgeGit", "v9BnavBadgeGit"];
+  const VIEW_SECTIONS = [["analytics", "v9AnalyticsView"], ["billing", "v9BillingView"], ["handoffs", "v9HandoffsView"], ["relays", "v9RelaysView"], ["docs", "v9DocsView"], ["git", "v9GitView"]];
   const resetScrollTop = () => { window.scrollTo?.(0, 0); if (document.documentElement) document.documentElement.scrollTop = 0; };
   let statsSeq = 0, wsTreeSeq = 0, notesSeq = 0, bootFetched = false, lastPacerPeriodSig = "", lastMobileHeat = window.innerWidth <= 639, loadedBundlePid = "__init__", activeRenderedView = "";
   function normalizeView(raw, hasProject) {
@@ -23,7 +23,8 @@
     else if (v === "notes" || v === LEGACY_NOTES_TOKEN || v === "relay") v = "relays";
     else if (v === "pools" || v === "pools_billing" || v === "pools-billing" || v === "billing-metrics" || v === "billing_metrics") v = "billing";
     else if (v === "handoff") v = "handoffs";
-    return ["analytics", "billing", "handoffs", "relays", "docs"].includes(v) ? v : "analytics";
+    else if (v === "git-cockpit" || v === "git_cockpit" || v === "branches") v = "git";
+    return ["analytics", "billing", "handoffs", "relays", "docs", "git"].includes(v) ? v : "analytics";
   }
   function applyViewState(view) {
     st.cockpitView = view;
@@ -77,8 +78,8 @@
     if (V9.Heatmap?.reset) V9.Heatmap.reset();
     V9.Charts?.disposeAll?.(); V9.LiveQuota?.dispose?.(); V9.DemoQuota?.resetLimits?.(); V9.Lightbox?.reset?.(); V9.Gallery?.reset?.();
     if (window.GallerySelect) { window.GallerySelect.clearSelection(); window.GallerySelect.cleanupGestures(); }
-    V9.Workspace?.resetSensitiveState?.(); V9.WorkspaceNotes?.reset?.(); V9.GitHubAuth?.reset?.(); V9.IssueTracker?.reset?.();
-    ["v9CatalogAlertHost", "v9LiveAlertsHost", "v9CatalogDiffBody", "v9KpiGrid", "v9BillingKpiGrid", "v9ClientBillingHost", "v9ScopedPacerHost", "v9LiveQuotaCard", "v9HeatHost", "v9ModelTableBody", "v9SubagentTableBody", "v9ProjTableWrap", "v9WireClientHost", "v9WireCallsHost", "v9HealthBody", "v9HealthDrawerSummary", "v9HeatSummary", "v9ModelPlotSub", "v9SubPlotSub", "v9ProjPlotSub", "v9ProjFoot", "v9CadenceSub", "v9CadenceFoot", "v9BillingBody", "v9BillingSub", "v9BillingFoot", "v9ApiBudgetBody", "v9ApiBudgetSub", "v9ApiBudgetFoot", "v9WireSub", "v9HealthSummary", "v9PeriodTriggerLabel", "v9ErrorsCard", "v9EfficiencyCard", "v9HandoffsHost", "v9RelaysHost", "v9DocsHomeRollup", "v9LaunchCardBody"].forEach((id) => { const el = document.getElementById(id); if (el) el.innerHTML = ""; });
+    V9.Workspace?.resetSensitiveState?.(); V9.WorkspaceNotes?.reset?.(); V9.GitHubAuth?.reset?.(); V9.IssueTracker?.reset?.(); V9.GitView?.reset?.(); V9.CockpitNav?.updateGitBadgeCount?.(null);
+    ["v9CatalogAlertHost", "v9LiveAlertsHost", "v9CatalogDiffBody", "v9KpiGrid", "v9BillingKpiGrid", "v9ClientBillingHost", "v9ScopedPacerHost", "v9LiveQuotaCard", "v9HeatHost", "v9ModelTableBody", "v9SubagentTableBody", "v9ProjTableWrap", "v9WireClientHost", "v9WireCallsHost", "v9HealthBody", "v9HealthDrawerSummary", "v9HeatSummary", "v9ModelPlotSub", "v9SubPlotSub", "v9ProjPlotSub", "v9ProjFoot", "v9CadenceSub", "v9CadenceFoot", "v9BillingBody", "v9BillingSub", "v9BillingFoot", "v9ApiBudgetBody", "v9ApiBudgetSub", "v9ApiBudgetFoot", "v9WireSub", "v9HealthSummary", "v9PeriodTriggerLabel", "v9ErrorsCard", "v9EfficiencyCard", "v9HandoffsHost", "v9RelaysHost", "v9DocsHomeRollup", "v9GitHost", "v9LaunchCardBody"].forEach((id) => { const el = document.getElementById(id); if (el) el.innerHTML = ""; });
     const inp = document.getElementById("v9PassInput"); if (inp) { inp.value = ""; inp.removeAttribute?.("aria-invalid"); }
     resetUnlockBtn();
     const statusEl = document.getElementById("v9AuthStatus"); if (statusEl) statusEl.textContent = reasonMsg || "";
@@ -96,11 +97,10 @@
     V9.GitHubAuth?.refreshStatus?.(); V9.IssueTracker?.init?.(); return req;
   }
   function focusAuthTarget() {
-    const pass = document.getElementById("v9PassInput");
-    if (pass && !pass.classList?.contains("hidden") && !pass.hidden) { pass.focus?.(); return; }
-    const pk = document.getElementById("v9PasskeyUnlockBtn");
-    if (pk && !pk.classList?.contains("hidden") && !pk.hidden && pk.style?.display !== "none" && !pk.disabled) { pk.focus?.(); return; }
-    document.getElementById("v9PreviewDemoBtn")?.focus?.();
+    const pass = document.getElementById("v9PassInput"), pk = document.getElementById("v9PasskeyUnlockBtn");
+    if (pass && !pass.classList?.contains("hidden") && !pass.hidden) pass.focus?.();
+    else if (pk && !pk.classList?.contains("hidden") && !pk.hidden && pk.style?.display !== "none" && !pk.disabled) pk.focus?.();
+    else document.getElementById("v9PreviewDemoBtn")?.focus?.();
   }
   async function onEarlyUnlock(arg) {
     const isObj = Boolean(arg && typeof arg === "object"), isStr = typeof arg === "string" && Boolean(arg.trim());
@@ -132,8 +132,7 @@
     const view = targetView || st.cockpitView || "analytics", b = bundleArg || st.bundle;
     if (!b || (view !== "analytics" && view !== "billing")) return;
     requestAnimationFrame(() => {
-      const cur = bundleArg || st.bundle;
-      if (!cur || st.cockpitView !== view) return;
+      const cur = bundleArg || st.bundle; if (!cur || st.cockpitView !== view) return;
       if (view === "analytics") { V9.Heatmap?.renderHeatmap?.(cur); V9.Charts?.renderAllCharts?.(cur); V9.Charts?.syncChartsOnLayout?.(cur); V9.LiveQuota?.render?.(cur); V9.LiveQuota?.resizePacerCharts?.(); }
       else { V9.Charts?.renderWireChart?.(cur); renderBillingSurface(cur); V9.BillingClient?.resizeCharts?.(); }
     });
@@ -153,6 +152,7 @@
       V9.HandoffsView?.render?.(document.getElementById("v9HandoffsHost"));
     } else if (view === "relays") refreshWorkspaceSignals();
     else if (view === "docs") V9.Workspace?.initWorkspace?.();
+    else if (view === "git") V9.GitView?.init?.();
   }
   function openProjectScope(pid, targetView, opts) {
     const nextPid = String(pid || "").trim();
@@ -174,11 +174,9 @@
   async function openSessionWorkspace(sid) {
     if (!sid) return;
     st.selectedSession = sid; applyViewState("docs"); activeRenderedView = "docs"; V9.syncUrlState?.(); updateVisibility(); resetScrollTop();
-    if (V9.Workspace) {
-      await V9.Workspace.initWorkspace();
-      if (st.selectedSession !== sid || st.cockpitView !== "docs") return;
-      if (!st.bucket || st.bucket.conversation_id !== sid) await V9.Workspace.selectSession(sid);
-    }
+    if (!V9.Workspace) return;
+    await V9.Workspace.initWorkspace();
+    if (st.selectedSession === sid && st.cockpitView === "docs" && (!st.bucket || st.bucket.conversation_id !== sid)) await V9.Workspace.selectSession(sid);
   }
   async function openProjectWorkspace(pid, explicitSid) {
     let sid = explicitSid || "";
@@ -186,19 +184,20 @@
     if (!sid) { const tree = await ensureWorkspaceTree(false); if (tree && V9.Workspace?.pickLatestSessionId) sid = V9.Workspace.pickLatestSessionId(tree, pid); }
     return sid ? openSessionWorkspace(sid) : openProjectScope(pid || st.soloProject, "docs");
   }
-  function clearProjectScope() { if (st.soloProject || st.cockpitView !== "analytics") openProjectScope("", "analytics"); }
+  const clearProjectScope = () => { if (st.soloProject || st.cockpitView !== "analytics") openProjectScope("", "analytics"); };
   function switchView(target, opts) {
     const prevView = activeRenderedView || normalizeView(st.cockpitView || (st.surfaceView === "workspace" ? (st.wsSubView === "notes" ? "relays" : "docs") : st.surfaceView), Boolean(st.soloProject));
     const prevMetric = st.metric, next = applyViewState(normalizeView(target, Boolean(st.soloProject)));
     activeRenderedView = next;
     const keepScroll = (prevView === "analytics" || prevView === "billing") && (next === "analytics" || next === "billing");
+    V9._periodPopover?.closePeriodPopover?.(false); closeNoticePopover(false); V9.ProjectsModal?.close?.(); V9.ProfileDrawer?.close?.(false);
     const diffDlg = document.getElementById("v9CatalogDiffDialog");
-    if (next !== "billing" && diffDlg && diffDlg.open) diffDlg.close();
+    if (next !== "billing" && diffDlg?.open) diffDlg.close();
     if (next !== "billing" && next !== "analytics") {
       V9.LiveQuota?.setAdvisorOpen?.(false, false); V9.QuotaCards?.setIdePopoverOpen?.(false, false); V9.ErrorsDrawer?.close?.();
-      const limDlg = document.getElementById("v9BudgetLimitsDialog"); if (limDlg && limDlg.open) limDlg.close();
+      const limDlg = document.getElementById("v9BudgetLimitsDialog"); if (limDlg?.open) limDlg.close();
     }
-    if (next !== "docs") ["v9CapturesDialog", "v9LightboxDialog", "v9UploadDialog", "sheetExportDialog"].forEach((id) => { const d = document.getElementById(id); if (d && d.open) d.close(); });
+    if (next !== "docs") ["v9CapturesDialog", "v9LightboxDialog", "v9UploadDialog", "sheetExportDialog"].forEach((id) => { const d = document.getElementById(id); if (d?.open) d.close(); });
     if (!opts?.skipUrlSync) V9.syncUrlState?.();
     updateVisibility();
     if (!keepScroll) resetScrollTop();
@@ -216,8 +215,8 @@
   };
   function isDemoPresetAvailable(tf, hm) {
     if (!st.demoMode) return true;
-    if (V9.DemoAdapter?.isPresetAvailable) return V9.DemoAdapter.isPresetAvailable(tf, hm);
-    return (tf === "month" && hm === "to_date") || (tf === "quarter" && hm === "rolling") || (tf === "year" && (hm === "to_date" || hm === "rolling"));
+    return V9.DemoAdapter?.isPresetAvailable ? V9.DemoAdapter.isPresetAvailable(tf, hm)
+      : ((tf === "month" && hm === "to_date") || (tf === "quarter" && hm === "rolling") || (tf === "year" && (hm === "to_date" || hm === "rolling")));
   }
   function syncControlButtons() {
     document.querySelectorAll(".v9-period-opt[data-v9-tf]").forEach((btn) => {
@@ -323,8 +322,7 @@
     }
   }
   function closeNoticePopover(restoreFocus) {
-    const pop = document.getElementById("v9NoticePopover");
-    if (!pop || pop.classList.contains("hidden")) return;
+    const pop = document.getElementById("v9NoticePopover"); if (!pop || pop.classList.contains("hidden")) return;
     if (V9.CatalogBanner?.closePopover) { V9.CatalogBanner.closePopover(restoreFocus); return; }
     pop.classList.add("hidden"); const btn = document.getElementById("v9NoticeBtn"); btn?.setAttribute?.("aria-expanded", "false"); if (restoreFocus) btn?.focus?.();
   }
@@ -452,8 +450,7 @@
     if (leaseReq) V9.Notifications?.handleDeepLinkLease?.(leaseReq);
   }
   function reconcileBootAuth() {
-    const pk = getPasskeys();
-    if (typeof pk?.probeAuthStatus !== "function") return;
+    const pk = getPasskeys(); if (typeof pk?.probeAuthStatus !== "function") return;
     Promise.resolve(pk.probeAuthStatus((info) => { if (info?.authenticated) { st.sessionUnlocked = true; st.authMethod = info.auth_method || st.authMethod || "passkey_session"; } })).then((info) => {
       if (st.sessionUnlocked && info && !info.error && !info.demo && !st.demoMode && !st.passphrase && (info.unlocked === false || (info.ok === true && info.authenticated === false))) lockAndReset("Session locked -- sign in to continue.");
     }).catch(() => {});
@@ -465,8 +462,7 @@
   });
   if (window.V9 && window.V9 !== V9) Object.assign(window.V9, { lockDashboard: V9.lockDashboard, hydrateUnlocked, loadStats, reloadStats: V9.reloadStats, openProjectScope, openProjectAnalytics, switchView, switchSurface });
   if (V9.applyAppearance) V9.applyAppearance(st.appearance, st.theme === "paper" || st.theme === "dark-paper"); else V9.applyTheme(st.theme);
-  V9.applyPalette?.(st.palette); V9.applyDensity(st.density); V9.registerServiceWorker?.(); V9.bindDialogLightDismiss();
-  bindHeaderEvents(); bindAnalyticsAndAuthEvents();
+  V9.applyPalette?.(st.palette); V9.applyDensity(st.density); V9.registerServiceWorker?.(); V9.bindDialogLightDismiss(); bindHeaderEvents(); bindAnalyticsAndAuthEvents();
   V9.CatalogBanner?.bindEvents?.(); V9.BudgetLimits?.bindEvents?.(); V9.Settings?.bindEvents?.(); V9.AboutModal?.bindEvents?.(); V9.ProfileDrawer?.init?.();
   if (!V9.AuthBoot && typeof window !== "undefined" && window.V9AuthBoot) { V9.AuthBoot = window.V9AuthBoot; if (window.V9 && !window.V9.AuthBoot) window.V9.AuthBoot = V9.AuthBoot; }
   V9.AuthBoot?.purgeStaleStatsCaches?.();
@@ -479,6 +475,7 @@
     else if (st.bundle && v === "billing") { renderBillingSurface(st.bundle); V9.Charts?.renderWireChart?.(st.bundle); V9.BillingClient?.resizeCharts?.(); }
     else if (v === "docs") { V9.Workspace?.hydrateActiveDoc?.(); V9.WorkspaceNotes?.syncTheme?.(); }
     else if (v === "relays") V9.WorkspaceNotes?.syncTheme?.();
+    else if (v === "git") V9.GitView?.onThemeChange?.();
   });
   const onDisplayPrefsChange = () => { if (st.bundle) renderBundle(st.bundle); else if (st.bootDoc) V9.QuotaCards?.renderBootSummary?.(st.bootDoc, st.metric || "steps"); };
   window.addEventListener("hashchange", () => switchView(window.location.hash || "analytics"));

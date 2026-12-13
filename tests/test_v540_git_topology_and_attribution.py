@@ -448,10 +448,81 @@ def test_v540_p1_topology_and_attribution_hardening(tmp_path: Path) -> None:
     handoffs = [{"handoff_id": "ho-empty-before", "claimed_by_conversation_id": "sess-only-new", "claimed_workspace_path": str(attr_repo), "head_sha_before": "", "head_sha_after": c_new}]
     other_repo = str(tmp_path / "workspace" / "projects" / "other-unrelated-repo")
     lctx = {"conv_cache": {"sess-only-new": {"day_steps": {"2026-12-12": 10}}, "sess-other": {"day_steps": {"2026-12-12": 50}}}, "tree_bundle": {"projects": [{"project_id": "other", "sessions": [{"conversation_id": "sess-other", "workspace_path": other_repo, "branch": "develop", "is_running": True}]}]}, "db_convs": {}, "cost_ledger": {}}
+    _git(attr_repo, "config", "user.name", "Ada Lovelace")
     res_topo = git_topo.scan_repo_topology(attr_repo)
     (attr_repo / "dirty.py").write_text("d=1\n", encoding="utf-8")
-    res_attr = git_attr.attribute_commits_three_tier({**res_topo, "uncommitted_nodes": [{"branch": "develop", "head_sha": c_new, "is_dirty": True}]}, attr_repo, ledger_ctx=lctx, handoffs=handoffs, brain_dir=cfg.AGY_BRAIN_DIR)
+    res_attr = git_attr.attribute_commits_three_tier({**res_topo, "uncommitted_nodes": [{**res_topo["uncommitted_nodes"][0], "is_dirty": True}]}, attr_repo, ledger_ctx=lctx, handoffs=handoffs, brain_dir=cfg.AGY_BRAIN_DIR)
     by_s = {c["sha"]: c["attribution"] for c in res_attr["commits"]}
     assert by_s[c_new]["tier"] == 1 and by_s[c_new]["conversation_id"] == "sess-only-new"
     assert by_s[c_old]["tier"] == 3 and by_s[c_old]["source"] == "git_author"
     assert res_attr["uncommitted_nodes"][0]["attribution"]["conversation_id"] != "sess-other"
+    assert res_attr["uncommitted_nodes"][0]["attribution"]["author"]["initials"] == "AL"
+    add_n, del_n, fc_n = git_topo._sum_numstat_lines("12\t3\tsrc/app.py\n9500\t1200\tweb/v9/dist/{a.min.js => b.min.js}\n4200\t0\tsearch-index.json\n")
+    assert (add_n, del_n, fc_n) == (12, 3, 3)
+    ws_p, ws_m = git_topo.resolve_safe_git_repo("ws:scope-attr")
+    assert ws_p == attr_repo.resolve() and ws_m["repo_id"] == "ws:scope-attr"
+    second_repo = tmp_path / "workspace" / "projects" / "scope-attr-2"
+    second_repo.mkdir(parents=True, exist_ok=True); _git(second_repo, "init", "-b", "main"); _commit_file(second_repo, "m.py", "m=1\n", "Init", "2026-12-12T08:00:00+0000")
+    pmap = {"m1": {"name": "Multi", "workspace_paths": [str(attr_repo), str(second_repo)]}}
+    m_repos = [r for r in git_topo.discover_registered_repos(projects_map=pmap, groups={}, include_summaries=False) if r["project_id"] == "m1"]
+    assert {r["repo_id"] for r in m_repos} == {"m1::scope-attr", "m1::scope-attr-2"}
+    assert git_topo.resolve_safe_git_repo("m1::scope-attr-2", projects_map=pmap, groups={})[0] == second_repo.resolve()
+
+
+def test_v540_fix6_local_refs_head_resolution_and_is_registered(tmp_path: Path) -> None:
+    """Verify unborn symref HEAD fallback to local refs, genuine empty repo unborn=True, and is_registered flag."""
+    proj_dir = tmp_path / "workspace" / "projects"
+    reg_repo = proj_dir / "reg-symref"
+    reg_repo.mkdir(parents=True, exist_ok=True)
+    _git(reg_repo, "init", "-b", "develop")
+    c_dev = _commit_file(reg_repo, "app.py", "x = 1\n", "Develop commit", "2026-12-12T08:00:00+0000")
+    _git(reg_repo, "symbolic-ref", "HEAD", "refs/heads/unborn-main")
+    summ = git_topo.summarize_project_git_cached([str(reg_repo)])
+    assert summ["available"] is True
+    assert summ["unborn"] is False
+    assert summ["head_sha"] == c_dev
+    assert summ["short_sha"] == c_dev[:7]
+
+    empty_repo = proj_dir / "empty-unborn"
+    empty_repo.mkdir(parents=True, exist_ok=True)
+    _git(empty_repo, "init", "-b", "main")
+    empty_summ = git_topo.summarize_project_git_cached([str(empty_repo)])
+    assert empty_summ["available"] is True
+    assert empty_summ["unborn"] is True
+    assert empty_summ["short_sha"] == ""
+
+    pmap = {"reg-proj": {"name": "Reg Symref", "workspace_paths": [str(reg_repo)]}}
+    by_id = {r["repo_id"]: r for r in git_topo.discover_registered_repos(projects_map=pmap, groups={}, include_summaries=False)}
+    assert by_id["reg-proj"]["is_registered"] is True
+    assert by_id["ws:empty-unborn"]["is_registered"] is False
+
+
+def test_v540_discover_registered_repos_is_registered_flag(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    """Verify discover_registered_repos sets is_registered across registered, ws:* pillar, and src_root paths."""
+    proj_dir = tmp_path / "workspace" / "projects"
+    reg_repo = proj_dir / "reg-primary"
+    pillar_repo = proj_dir / "pillar-unreg"
+    reg_parent = tmp_path / "reg-parent-root"
+    nested_src = reg_parent / "nested-src"
+    unreg_src = tmp_path / "src-unreg"
+    for repo, branch in ((reg_repo, "main"), (pillar_repo, "main"), (nested_src, "develop"), (unreg_src, "main")):
+        repo.mkdir(parents=True, exist_ok=True)
+        _git(repo, "init", "-b", branch)
+        _commit_file(repo, "README.md", f"# {repo.name}\n", f"Init {repo.name}", "2026-12-12T08:00:00+0000")
+
+    pmap = {
+        "reg-primary": {"name": "Reg Primary", "workspace_paths": [str(reg_repo)]},
+        "reg-parent": {"name": "Reg Parent", "workspace_paths": [str(reg_parent)]},
+    }
+    monkeypatch.setattr(git_topo, "resolve_source_repo_root", lambda *_a, **_kw: nested_src)
+    by_reg_src = {r["repo_id"]: r for r in git_topo.discover_registered_repos(projects_map=pmap, groups={}, include_summaries=False)}
+    assert by_reg_src["reg-primary"]["is_registered"] is True
+    assert by_reg_src["reg-parent"]["is_registered"] is True
+    assert by_reg_src["ws:pillar-unreg"]["is_registered"] is False
+
+    monkeypatch.setattr(git_topo, "resolve_source_repo_root", lambda *_a, **_kw: unreg_src)
+    by_unreg_src = {r["repo_id"]: r for r in git_topo.discover_registered_repos(projects_map=pmap, groups={}, include_summaries=False)}
+    assert by_unreg_src["reg-primary"]["is_registered"] is True
+    assert by_unreg_src["ws:pillar-unreg"]["is_registered"] is False
+    assert by_unreg_src["ws:src-unreg"]["is_registered"] is False
+

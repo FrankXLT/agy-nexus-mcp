@@ -9,7 +9,9 @@ from typing import Any
 
 from agy_nexus.config import AGY_BG_DIR, AGY_BRAIN_DIR
 from agy_nexus.git_topology import _author_initials, run_git_readonly
+from agy_nexus.media_discovery import parse_iso_epoch
 from agy_nexus.model_pricing import classify_model_key, get_model_specs_map
+from agy_nexus.sessions import load_active_job_cids, normalize_session_run_state
 
 ROLLOVER_SEAM_STEPS = 700
 _TRAILER_VAL_RE = re.compile(r"\A[A-Za-z0-9_.:-]{4,80}\Z")
@@ -97,6 +99,8 @@ def _resolve_inputs(ledger_ctx: dict[str, Any] | None, handoffs: list[dict[str, 
             cl = load_cost_ledger(AGY_BG_DIR)
         except Exception: pass
         eff_ctx = {"conv_cache": cc, "db_convs": {}, "retired_cids": set(), "tree_bundle": {}, "cost_ledger": cl}
+    if eff_ctx.get("active_job_cids") is None:
+        eff_ctx["active_job_cids"] = load_active_job_cids()
     if handoffs is not None:
         eff_ho = list(handoffs)
     else:
@@ -131,6 +135,33 @@ def _scan_retired_manifests(brain_dir: Path) -> tuple[set[str], dict[str, str], 
 def _tree_session_lookup(tree_bundle: dict[str, Any]) -> dict[str, dict[str, Any]]:
     return {cid: s for p in (tree_bundle.get("projects") or ()) if isinstance(p, dict) for s in (p.get("sessions") or ()) if isinstance(s, dict) and (cid := str(s.get("conversation_id") or "").strip())}
 
+def _safe_float(val: Any) -> float:
+    try: return 0.0 if isinstance(val, bool) or val is None or val == "" else float(val)
+    except (TypeError, ValueError): return 0.0
+
+def _coerce_cascade_status(raw: Any, *, is_running: bool = False, not_fully_idle: bool = False, killed: bool = False) -> str:
+    if killed: return "KILLED"
+    st = str(raw or "").strip().upper()
+    if st.startswith("CASCADE_RUN_STATUS_"): st = st.removeprefix("CASCADE_RUN_STATUS_") or "IDLE"
+    return ("RUNNING" if (is_running or not_fully_idle) else "IDLE") if not st else st
+
+def _normalize_raw_run_state(
+    cid: str, tree_sess: dict[str, Any], db_meta: dict[str, Any], cdata: dict[str, Any],
+    *, retired_cids: set[str], active_job_cids: set[str], now_ts: float | None = None,
+) -> tuple[str, bool, bool, float, bool]:
+    """Normalize session run state via active jobs, activity age, and CASCADE_RUN_STATUS_* mapping while preserving RETIRED."""
+    ts_st, db_st = str(tree_sess.get("status") or "").strip().upper(), str(db_meta.get("status") or "").strip().upper()
+    is_ret = bool(cid in retired_cids or tree_sess.get("is_retired") or db_meta.get("is_retired") or ts_st in ("RETIRED", "CASCADE_RUN_STATUS_RETIRED") or db_st in ("RETIRED", "CASCADE_RUN_STATUS_RETIRED"))
+    last_ts = _safe_float(tree_sess.get("last_updated_ts")) or _safe_float(db_meta.get("last_updated_ts")) or parse_iso_epoch(str(tree_sess.get("last_updated") or db_meta.get("last_modified") or "")) or _safe_float(cdata.get("mtime"))
+    has_job = cid in active_job_cids
+    if is_ret: return "RETIRED", False, True, last_ts, has_job
+    if db_meta.get("killed") or tree_sess.get("killed") or ts_st in ("KILLED", "CASCADE_RUN_STATUS_KILLED") or db_st in ("KILLED", "CASCADE_RUN_STATUS_KILLED"): return "KILLED", False, False, last_ts, has_job
+    if has_job: return "RUNNING", True, False, last_ts, True
+    if ts_st or tree_sess.get("is_running") or tree_sess.get("not_fully_idle"): cand = _coerce_cascade_status(ts_st, is_running=bool(tree_sess.get("is_running")), not_fully_idle=bool(tree_sess.get("not_fully_idle")))
+    else: cand = _coerce_cascade_status(db_st, not_fully_idle=bool(db_meta.get("not_fully_idle"))) if db_meta else "IDLE"
+    norm_st, is_run = normalize_session_run_state(cand, is_retired=False, last_ts=last_ts, has_active_job=False, now_ts=now_ts)
+    return norm_st, is_run, False, last_ts, False
+
 def _extract_session_raw_stats(cid: str, ledger_ctx: dict[str, Any], tree_map: dict[str, dict[str, Any]]) -> dict[str, Any]:
     conv_cache, db_convs, cl_raw = ledger_ctx.get("conv_cache") or {}, ledger_ctx.get("db_convs") or {}, ledger_ctx.get("cost_ledger") or {}
     cost_convs = cl_raw.get("conversations") if isinstance(cl_raw.get("conversations"), dict) else cl_raw
@@ -147,31 +178,34 @@ def _extract_session_raw_stats(cid: str, ledger_ctx: dict[str, Any], tree_map: d
     sum_d = lambda m: sum(int(v or 0) for v in m.values() if not isinstance(v, bool)) if isinstance(m, dict) else 0
     ts = cdata.get("token_breakdown") if isinstance(cdata.get("token_breakdown"), (list, tuple)) else []
     u_in, c_in, out_t = (int(ts[0] or 0), int(ts[1] or 0), int(ts[2] or 0) if len(ts) >= 3 else 0) if len(ts) >= 2 else (cl_u, cl_c, 0)
-    api_map = ledger_ctx.get("direct_api_by_conv") or {}
+    api_map, active_raw = ledger_ctx.get("direct_api_by_conv") or {}, ledger_ctx.get("active_job_cids")
+    active_jobs = load_active_job_cids() if active_raw is None else set(active_raw)
+    norm_st, is_run, is_ret, last_ts, has_job = _normalize_raw_run_state(cid, tree_sess, db_meta, cdata, retired_cids=set(ledger_ctx.get("retired_cids") or ()), active_job_cids=active_jobs, now_ts=ledger_ctx.get("now_ts"))
     return {
         "steps": sum_d(cdata.get("day_steps")) or int(db_meta.get("step_count") or tree_sess.get("step_count") or cl_steps or 0),
         "tool_calls": sum_d(cdata.get("day_tools")), "tokens": sum_d(cdata.get("day_tokens")) or ((u_in + c_in + out_t) if ts else cl_tokens),
-        "uncached_in": u_in, "cached_in": c_in, "model_counts": cdata.get("model_counts") or cl_mc,
-        "model_tokens": cdata.get("model_tokens") or cl_mt, "model_cost_micros": cdata.get("model_cost_micros") or cl_mm,
-        "direct_api_micros": int(api_map.get(cid) or 0) if isinstance(api_map, dict) else 0,
-        "fallback_model": str(cdata.get("last_conv_model") or cdata.get("job_model") or db_meta.get("model") or ""),
+        "uncached_in": u_in, "cached_in": c_in, "model_counts": cdata.get("model_counts") or cl_mc, "model_tokens": cdata.get("model_tokens") or cl_mt, "model_cost_micros": cdata.get("model_cost_micros") or cl_mm,
+        "direct_api_micros": int(api_map.get(cid) or 0) if isinstance(api_map, dict) else 0, "fallback_model": str(cdata.get("last_conv_model") or cdata.get("job_model") or db_meta.get("model") or ""),
         "title": str(tree_sess.get("title") or db_meta.get("title") or cl_entry.get("title") or ""),
-        "raw_status": str(tree_sess.get("status") or db_meta.get("status") or "").strip().upper(),
-        "is_running": bool(tree_sess.get("is_running")), "is_retired": bool(tree_sess.get("is_retired") or db_meta.get("is_retired")),
+        "raw_status": norm_st, "is_running": is_run, "is_retired": is_ret, "last_ts": last_ts, "has_active_job": has_job, "now_ts": ledger_ctx.get("now_ts"),
     }
 
 def _resolve_session_status(cid: str, raw: dict[str, Any], tickets: list[dict[str, Any]], retired_cids: set[str], brain_dir: Path | None) -> str:
-    is_ret = cid in retired_cids or raw["is_retired"] or raw["raw_status"] == "RETIRED"
+    raw_st_in = str(raw.get("raw_status") or "").strip().upper()
+    is_ret = cid in retired_cids or bool(raw.get("is_retired")) or raw_st_in in ("RETIRED", "CASCADE_RUN_STATUS_RETIRED")
     if not is_ret and brain_dir is not None:
         from agy_nexus.retirement import is_session_retired
         is_ret = is_session_retired(cid, brain_dir)
     if is_ret: return "RETIRED"
-    if raw["is_running"] or raw["raw_status"] == "RUNNING": return "RUNNING"
+    cand = _coerce_cascade_status(raw_st_in, is_running=bool(raw.get("is_running")), not_fully_idle=bool(raw.get("not_fully_idle")), killed=bool(raw.get("killed")))
+    if cand != "KILLED" and bool(raw.get("has_active_job")): return "RUNNING"
+    norm_st, is_run = normalize_session_run_state(cand, is_retired=False, last_ts=_safe_float(raw.get("last_ts")), has_active_job=bool(raw.get("has_active_job")), now_ts=raw.get("now_ts"))
+    if is_run or norm_st == "RUNNING": return "RUNNING"
     t_st = {str(t.get("status") or "").strip().upper() for t in tickets}
     if "IN_WORK" in t_st: return "IN_WORK"
-    if "STAGED" in t_st and raw["raw_status"] in ("", "IDLE"): return "STAGED"
-    if "COMPLETED" in t_st and raw["raw_status"] in ("", "IDLE", "COMPLETED"): return "COMPLETED"
-    return raw["raw_status"] if raw["raw_status"] in ("RETIRED", "RUNNING", "IDLE", "COMPLETED", "IN_WORK", "STAGED") else "IDLE"
+    if "STAGED" in t_st and norm_st in ("", "IDLE"): return "STAGED"
+    if "COMPLETED" in t_st and norm_st in ("", "IDLE", "COMPLETED"): return "COMPLETED"
+    return norm_st if norm_st in ("RETIRED", "RUNNING", "IDLE", "COMPLETED", "IN_WORK", "STAGED") else "IDLE"
 
 def _build_context_budget(steps: int) -> dict[str, Any]:
     return {"steps": steps, "rollover_seam_steps": ROLLOVER_SEAM_STEPS, "budget_pct": round((steps / float(ROLLOVER_SEAM_STEPS)) * 100.0, 1), "at_risk": steps >= 560, "health": "rollover_due" if steps >= 700 else ("warning" if steps >= 560 else "healthy")}
@@ -270,11 +304,14 @@ def _index_active_worktrees(topology: dict[str, Any], repo_root: Path, ledger_ct
     cost_convs = cl_raw.get("conversations") if isinstance(cl_raw.get("conversations"), dict) else cl_raw
     tree_map = _tree_session_lookup(ledger_ctx.get("tree_bundle") or {})
     local_cids = set(conv_cache) | set(db_convs) | retired_cids | set(tree_map) | set(cost_convs)
-    active_sess = [
-        {"conversation_id": cid, "workspace_path": _norm_path(str(ts.get("workspace_path") or dm.get("workspace") or "")), "branch": str(ts.get("branch") or "")}
-        for cid in local_cids for ts, dm in ((tree_map.get(cid) or {}, db_convs.get(cid) or {}),)
-        if not (cid in retired_cids or ts.get("is_retired") or dm.get("is_retired")) and (ts.get("is_running") or str(ts.get("status") or dm.get("status") or "").upper() == "RUNNING" or ts.get("is_pinned"))
-    ]
+    active_raw, now_ts = ledger_ctx.get("active_job_cids"), ledger_ctx.get("now_ts")
+    active_jobs = load_active_job_cids() if active_raw is None else set(active_raw)
+    active_sess = []
+    for cid in local_cids:
+        ts, dm, cd = tree_map.get(cid) or {}, db_convs.get(cid) or {}, conv_cache.get(cid) or {}
+        _, is_run, is_ret, _, _ = _normalize_raw_run_state(cid, ts, dm, cd, retired_cids=retired_cids, active_job_cids=active_jobs, now_ts=now_ts)
+        if not is_ret and (is_run or ts.get("is_pinned")):
+            active_sess.append({"conversation_id": cid, "workspace_path": _norm_path(str(ts.get("workspace_path") or dm.get("workspace") or "")), "branch": str(ts.get("branch") or "")})
     wt_sha_map: dict[str, dict[str, Any]] = {}; br_map: dict[str, dict[str, Any]] = {}; repo_norm = _norm_path(str(repo_root))
     repo_paths = {repo_norm}
     try: repo_paths.add(_norm_path(str(repo_root.resolve())))
@@ -332,21 +369,24 @@ def _enrich_uncommitted_nodes(nodes: list[dict[str, Any]], br_sess: dict[str, di
     for node in nodes:
         if not isinstance(node, dict): continue
         br, h_sha = str(node.get("branch") or ""), str(node.get("head_sha") or "").strip().lower()
-        sess = br_sess.get(br)
+        sess, ns = br_sess.get(br), (node.get("numstat") or {})
+        fb_add, fb_del = int(ns.get("added") or 0), int(ns.get("deleted") or 0)
+        raw_au = node.get("author")
+        wt_au = dict(raw_au) if isinstance(raw_au, dict) and str(raw_au.get("name") or "").strip() not in ("", "Unknown") else None
         tkt = next((t for t in reversed(repo_t) if str(t.get("status") or "").upper() in ("IN_WORK", "STAGED") and (not br or not t.get("default_branch") or str(t.get("default_branch")) == br)), None)
         h_attr = attr_by_sha.get(h_sha)
         if sess is not None:
-            eff = build_session_effort_metrics(sess["conversation_id"], ledger_ctx=eff_ctx, handoffs_by_cid=by_cid, brain_dir=eff_brain)
-            node["attribution"] = _make_attr(1, "active_worktree", "local_agent", True, sess["conversation_id"], eff["handoff_id"], eff["wave_label"], status=eff["status"], title=eff["title"], effort=eff)
+            eff = build_session_effort_metrics(sess["conversation_id"], ledger_ctx=eff_ctx, handoffs_by_cid=by_cid, brain_dir=eff_brain, fallback_added=fb_add, fallback_deleted=fb_del)
+            node["attribution"] = _make_attr(1, "active_worktree", "local_agent", True, sess["conversation_id"], eff["handoff_id"], eff["wave_label"], author=wt_au, status=eff["status"], title=eff["title"], effort=eff)
         elif tkt is not None:
             cid = str(tkt.get("claimed_by_conversation_id") or tkt.get("target_conversation_id") or "").strip()
-            eff = build_session_effort_metrics(cid, ledger_ctx=eff_ctx, handoffs_by_cid=by_cid, brain_dir=eff_brain) if cid else None
-            node["attribution"] = _make_attr(1, "handoff_ticket", "local_agent" if cid else "collaborator_agent", bool(cid), cid, str(tkt.get("handoff_id") or ""), str(tkt.get("wave_label") or ""), status=str(tkt.get("status") or "STAGED").upper(), title=str(tkt.get("title") or ""), effort=eff)
+            eff = build_session_effort_metrics(cid, ledger_ctx=eff_ctx, handoffs_by_cid=by_cid, brain_dir=eff_brain, fallback_added=fb_add, fallback_deleted=fb_del) if cid else None
+            node["attribution"] = _make_attr(1, "handoff_ticket", "local_agent" if cid else "collaborator_agent", bool(cid), cid, str(tkt.get("handoff_id") or ""), str(tkt.get("wave_label") or ""), author=wt_au, status=eff["status"] if eff else str(tkt.get("status") or "STAGED").upper(), title=str(tkt.get("title") or ""), effort=eff)
         elif h_attr is not None:
             cid = h_attr.get("conversation_id") or ""
-            eff = build_session_effort_metrics(cid, ledger_ctx=eff_ctx, handoffs_by_cid=by_cid, brain_dir=eff_brain) if cid else None
-            node["attribution"] = _make_attr(h_attr["tier"], "head_commit", h_attr["actor_type"], h_attr["is_local"], cid, h_attr["handoff_id"], h_attr["wave_label"], author=h_attr.get("author"), status=eff["status"] if eff else "IDLE", title=eff["title"] if eff else str((h_attr.get("author") or {}).get("name") or ""), effort=eff)
-        else: node["attribution"] = _make_attr(3, "git_author", "human", False, status="IDLE", title=br or str(node.get("label") or ""))
+            eff = build_session_effort_metrics(cid, ledger_ctx=eff_ctx, handoffs_by_cid=by_cid, brain_dir=eff_brain, fallback_added=fb_add, fallback_deleted=fb_del) if cid else None
+            node["attribution"] = _make_attr(h_attr["tier"], "head_commit", h_attr["actor_type"], h_attr["is_local"], cid, h_attr["handoff_id"], h_attr["wave_label"], author=wt_au or h_attr.get("author"), status=eff["status"] if eff else "IDLE", title=eff["title"] if eff else str(((wt_au or h_attr.get("author")) or {}).get("name") or ""), effort=eff)
+        else: node["attribution"] = _make_attr(3, "git_author", "human", False, author=wt_au, status="IDLE", title=br or str(node.get("label") or ""))
 
 def _attribute_core(topology: dict[str, Any], repo_root: Path, ledger_ctx: dict[str, Any] | None, handoffs: list[dict[str, Any]] | None, brain_dir: Path | None) -> tuple[dict[str, Any], Path, dict[str, Any], dict[str, list[dict[str, Any]]], list[dict[str, Any]]]:
     eff_brain, eff_ctx, eff_handoffs = _resolve_inputs(ledger_ctx, handoffs, brain_dir)

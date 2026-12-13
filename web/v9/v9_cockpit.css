@@ -177,7 +177,7 @@
   /* 3. Sticky Mobile Bottom Dock (#v9MobileBottomNav.v9-bottom-nav) */
   .v9-bnav-tab {
     position: relative; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 2px;
-    min-block-size: 48px; block-size: 100%; min-inline-size: 0; padding: 4px 2px; border: 0; border-radius: 0;
+    min-block-size: 48px; block-size: 100%; min-inline-size: 0; padding: 7px 2px 3px; border: 0; border-radius: 0;
     background: transparent; color: var(--text-secondary); font-family: var(--font-sans);
     font-size: 11px; font-weight: 600; line-height: 1.1; text-decoration: none; cursor: pointer;
   }
@@ -189,13 +189,13 @@
     content: ""; position: absolute; inset-block-start: 0; inset-inline: 18%; block-size: 0; border-block-start: 2px solid var(--accent-primary); pointer-events: none;
   }
   .v9-bnav-badge {
-    position: absolute; inset-block-start: 4px; inset-inline-end: calc(50% - 18px);
+    position: absolute; inset-block-start: 1px; inset-inline-end: calc(50% - 27px);
     display: inline-flex; align-items: center; justify-content: center; min-inline-size: 16px; block-size: 16px; padding-inline: 4px;
-    border: 1.5px solid var(--bg-surface); border-radius: var(--radius-pill); background: var(--accent-primary); color: #FFFFFF;
+    border: 1px solid var(--bg-surface); border-radius: var(--radius-pill); background: var(--accent-primary); color: #FFFFFF;
     font-family: var(--font-sans); font-variant-numeric: tabular-nums; font-size: 11px; font-weight: 700; line-height: 1; pointer-events: none;
   }
   [data-theme="dark"] .v9-bnav-badge, [data-theme="dark-paper"] .v9-bnav-badge { color: #090D16; }
-  .v9-bnav-badge.is-dot { min-inline-size: 7px; inline-size: 7px; block-size: 7px; padding: 0; inset-inline-end: calc(50% - 13px); }
+  .v9-bnav-badge.is-dot { min-inline-size: 7px; inline-size: 7px; block-size: 7px; padding: 0; inset-block-start: 3px; inset-inline-end: calc(50% - 16px); }
   .v9-bnav-badge[data-count="0"], .v9-bnav-badge:empty { display: none; }
 
   /* 4. Searchable Projects Modal (dialog#v9ProjectsDialog) */
@@ -394,9 +394,9 @@
   }
   @media (max-width: 759px) { .v9-split-check { display: none; } .v9-docs-mobile-note { display: inline; } }
 
-  /* Mobile <= 679px: Single-Owner Bottom Dock (N4), Collapse Row 2 on Handoffs/Relays, 46px Row 1, Slim Row 2 Strip */
+  /* Mobile <= 679px: Single-Owner Bottom Dock (N4), Collapse Row 2 on Handoffs/Relays/Git, 46px Row 1, Slim Row 2 Strip */
   @media (max-width: 679px) {
-    #v9Row2Bar.v9-row2-bar.is-mobile-hidden, #v9Row2Bar.is-mobile-hidden, #v9Row2Bar:has(#v9Row2Right:is([data-view="handoffs"], [data-view="relays"])) { display: none; }
+    #v9Row2Bar.v9-row2-bar.is-mobile-hidden, #v9Row2Bar.is-mobile-hidden, #v9Row2Bar:has(#v9Row2Right:is([data-view="handoffs"], [data-view="relays"], [data-view="git"])) { display: none; }
     html { scroll-padding-top: 90px; }
     body { padding-block-end: 72px; }
     #v9Topbar.v9-topbar { block-size: 46px; min-block-size: 46px; max-block-size: 46px; flex-wrap: nowrap; padding: 0 8px; gap: 4px; }
@@ -443,6 +443,9 @@
       block-size: calc(56px + env(safe-area-inset-bottom, 0px)); padding-block-end: env(safe-area-inset-bottom, 0px);
       background: var(--bg-surface); border-block-start: 1px solid var(--border-subtle); display: grid; grid-auto-flow: column; grid-auto-columns: minmax(0, 1fr);
     }
+    #v9MobileBottomNav.v9-bottom-nav .v9-bnav-tab { min-height: 48px; min-block-size: 48px; padding: 7px 2px 3px; }
+    #v9MobileBottomNav.v9-bottom-nav .v9-bnav-badge { inset-block-start: 1px; inset-inline-end: calc(50% - 27px); min-inline-size: 16px; block-size: 16px; padding-inline: 4px; }
+    #v9MobileBottomNav.v9-bottom-nav .v9-bnav-badge.is-dot { inset-block-start: 3px; inset-inline-end: calc(50% - 16px); min-inline-size: 7px; inline-size: 7px; block-size: 7px; padding: 0; }
     .v9-toast { inset-block-end: 4.5rem; }
     .v9-card-head > .v9-session-ctrl, #v9DocsHeader > .v9-session-ctrl { margin-inline-start: 0; flex: 1 1 100%; flex-wrap: wrap; justify-content: space-between; }
     .v9-session-ctrl .v9-select.v9-session-select { flex: 1 1 150px; inline-size: auto; min-block-size: 38px; block-size: auto; }
