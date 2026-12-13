@@ -686,19 +686,25 @@ V9.state.bundle = bundle;
 V9.state.bootDoc = {{ quota_summary: qs }};
 V9.CockpitNav.syncChrome();
 const navText = poolBtn.textContent, navTone = poolBtn.getAttribute("data-tone");
+const navHtml = poolBtn.innerHTML, navAria = poolBtn.getAttribute("aria-label");
+const navApiCap = poolBtn.getAttribute("data-api-cap"), navIdeState = poolBtn.getAttribute("data-ide-state");
 const budgetPill = V9.ApiBudget.resolveBudgetPill(bundle.gemini_api_budget);
 V9.BillingClient.render(bundle);
 const govHtml = kpiGrid.innerHTML;
 const footerHtml = V9.LiveQuota.renderPoolFooterLegendHtml(bundle);
-console.log(JSON.stringify({{ navText, navTone, budgetPill, govHtml, footerHtml }}));
+console.log(JSON.stringify({{ navText, navTone, navHtml, navAria, navApiCap, navIdeState, budgetPill, govHtml, footerHtml }}));
 """
     res = _run_node(
         tmp_path, "cap_reached_ui.js",
         ["v9_state.js", "v9_quota_cards.js", "v9_pacer_math.js", "v9_burndown.js", "v9_live_quota.js",
-         "v9_budget_limits.js", "v9_billing_math.js", "v9_billing_client.js", "v9_cockpit_nav.js"],
+         "v9_budget_limits.js", "v9_billing_math.js", "v9_billing_client.js", "v9_pool_popover.js", "v9_cockpit_nav.js"],
         node_body,
     )
-    assert res["navText"] == "G 84% \u00b7 P 92% \u00b7 API 0% Cap Reached" and res["navTone"] == "fault"
+    assert "Gemini 84% \u00b7 Partner 92% \u00b7 API Cap" in (res["navAria"] or "")
+    assert "v9-pool-cap-dot" in res["navHtml"]
+    assert res["navApiCap"] == "true"
+    assert res["navIdeState"] == "nominal"
+    assert res["navTone"] is None
     assert res["budgetPill"] == {"state": "crit", "label": "0% Cap Reached"}
     assert 'data-gov-state="crit">0% Cap Reached</span>' in res["govHtml"]
     assert "0% Cap Reached" in res["footerHtml"]
@@ -766,7 +772,8 @@ console.log(JSON.stringify({ c1, c2, c3 }));
     )
     for k in ("c1", "c2", "c3"):
         assert 'data-pool="api" data-tone="fault"' in res[k]
-        assert "API 0% Cap Reached" in res[k]
+        assert "API Cap reached" in res[k]
+        assert "v9-pool-cap-dot" in res[k]
         assert 'title="Gemini API monthly spend cap reached"' in res[k]
 
 

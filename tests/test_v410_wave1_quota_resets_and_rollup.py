@@ -275,7 +275,7 @@ LQ.render(makeBundle(
   { used_pct: 0.0, remaining_pct: 100.0, has_active_reset: false },
   "COOLDOWN_429"
 ));
-assert.ok(!liveCard.innerHTML.includes(">NEAR LIMIT<") && liveCard.innerHTML.includes(">OK<") && liveCard.innerHTML.includes('data-state="nominal"'));
+assert.ok(!liveCard.innerHTML.includes(">NEAR LIMIT<") && liveCard.innerHTML.includes(">IDE Cooldown<") && liveCard.innerHTML.includes('data-state="warn"'));
 
 const cdLowBundle = makeBundle(
   { used_pct: 85.0, remaining_pct: 15.0, has_active_reset: true, reset_time: future5h },

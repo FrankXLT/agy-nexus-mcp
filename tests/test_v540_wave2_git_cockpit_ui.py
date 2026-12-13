@@ -23,14 +23,14 @@ GIT_ASSETS = (
 MODULAR_BUDGET_FILES = (
     V9_DIR / "v9_git.css", V9_DIR / "v9_git_rail.css",
     V9_DIR / "v9_git_data.js", V9_DIR / "v9_git_graph.js", V9_DIR / "v9_git_inspector.js",
-    V9_DIR / "v9_git_rail.js", V9_DIR / "v9_git_view.js", V9_DIR / "v9_cockpit_nav.js",
+    V9_DIR / "v9_git_rail.js", V9_DIR / "v9_git_view.js", V9_DIR / "v9_pool_popover.js", V9_DIR / "v9_cockpit_nav.js",
     V9_DIR / "v9_app.js", V9_DIR / "v9_demo_git.js",
     SRC_DIR / "web_routes.py", SRC_DIR / "git_topology.py", SRC_DIR / "git_web_routes.py",
     SRC_DIR / "stats_series.py", SRC_DIR / "web_boot.py",
 )
 VM_SCRIPTS = (
     "v9_state.js", "v9_workspaces_state.js", "v9_demo_docs.js", "v9_demo_quota.js", "v9_demo_recent.js",
-    "v9_demo_git.js", "v9_demo_adapter.js", "v9_projects_modal.js", "v9_cockpit_nav.js",
+    "v9_demo_git.js", "v9_demo_adapter.js", "v9_projects_modal.js", "v9_pool_popover.js", "v9_cockpit_nav.js",
     "v9_git_data.js", "v9_git_graph.js", "v9_git_inspector.js", "v9_git_rail.js", "v9_git_view.js",
 )
 
@@ -532,7 +532,7 @@ console.log(JSON.stringify({
     dev_r = out["devRibbon"]
     assert dev_r["hasRibbon"] is True
     assert dev_r["sessLabel"] == "Selected Session Effort" and "/700 steps" in dev_r["meterText"]
-    assert re.search(r"G \d+% \u00b7 P \d+% \u00b7 API \d+%", dev_r["sessText"])
+    assert re.search(r"Gemini \d+% \u00b7 Partner \d+% \u00b7 API \d+%", dev_r["sessText"])
     assert dev_r["branchLabel"] == "Branch Phase Total" and dev_r["branchPill"] == "develop"
     assert dev_r["ribbonBadges"] == 0 and dev_r["paneBadges"] == 1
     assert "Changed Files (5)" in out["treeHeadText"] and out["hideBtnText"] == "Hide Files" and out["toggleFilesClicks"] == 1
@@ -868,7 +868,7 @@ console.log(JSON.stringify({
     out = _run_git_vm(tmp_path, "v540_view_p1_contracts.cjs", body)
     assert out["nrTop"]["unborn"] is True and out["nrTop"]["summary"]["unborn"] is True and out["nrTop"]["summary"]["additions"] == 42 and out["nrTop"]["summary"]["deletions"] == 7 and out["nrTop"]["summary"]["short_sha"] == "abc1234"
     assert out["nrSum"]["unborn"] is False and out["nrSum"]["summary"]["additions"] == 120 and out["nrSum"]["summary"]["deletions"] == 18 and out["nrSum"]["summary"]["short_sha"] == "def5678"
-    assert out["mockActiveFlags"] == [True, False, False] and out["unbornCardMeta"] == "unborn" and out["hasSingleBranch"] is True and out["dupSubs"] == ["devops/infra-a", "devops/infra-b"]
+    assert out["mockActiveFlags"] == [True, False, False] and out["unbornCardMeta"] == "No commits yet" and out["hasSingleBranch"] is True and out["dupSubs"] == ["devops/infra-a", "devops/infra-b"]
     assert out["hunkMetaCount"] == 0 and "--- comment" in out["hunkCodes"] and "+++ expr" in out["hunkCodes"]
     assert out["untrackedTabActive"] is True and out["pickedUntrackedScope"] == "untracked" and out["genOpenPersisted"] is True
     assert out["switchedRepoClean"] is True and out["staleSwitchBlocked"] is True and out["staleHomeBlocked"] is True

@@ -97,8 +97,13 @@
 
   function resolveModelMeta(bundle, mk) {
     const lists = [bundle?.project_scope?.billing?.model_rate_card, bundle?.project_billing?.model_rate_card, bundle?.home_billing?.model_rate_card, bundle?.model_rate_card, bundle?.project_scope?.model_usage_vs_target, bundle?.model_usage_vs_target, bundle?.model_balance, bundle?.model_breakdown, bundle?.project_scope?.model_breakdown];
-    for (let i = 0; i < lists.length; i += 1) { const hit = Array.isArray(lists[i]) ? lists[i].find((r) => r && (r.model_key === mk || r.key === mk)) : null; if (hit) return hit; }
-    return null;
+    let merged = null, dep = false;
+    for (let i = lists.length - 1; i >= 0; i -= 1) {
+      const hit = Array.isArray(lists[i]) ? lists[i].find((r) => r && (r.model_key === mk || r.key === mk)) : null;
+      if (hit) { merged = Object.assign(merged || {}, hit); if (isModelDeprecated(hit)) dep = true; }
+    }
+    if (merged && dep) merged.deprecated = true;
+    return merged;
   }
 
   function resolveModelSeries(bundle) {

@@ -360,7 +360,7 @@ console.log(JSON.stringify({{
 """
     out = _run_node_script(tmp_path, "v460_tiles_pacers.cjs", script)
     assert any("?project=proj-alpha" in u for u in out["histUrls"])
-    assert out["bootSkippedForProject"] is True and "Project Throughput" in out["projHtml"]
+    assert out["bootSkippedForProject"] is True and "Steps and Tools" in out["projHtml"]
     assert out["bootCards"] == 4 and out["bundleCards"] == 4
     for lbl in ("Steps and Tools", "Tokens and Cache", "Live Pool Headroom", "Active IDE Model"):
         assert lbl in out["bootHtml"] and lbl in out["bundleHtml"]

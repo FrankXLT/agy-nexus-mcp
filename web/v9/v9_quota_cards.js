@@ -114,7 +114,7 @@
     const items = [["5h", "5h", psr["5h"]], ["7d", "7d", psr["7d"]]].map(([winKey, badge, winObj]) => {
       const slot = winObj && typeof winObj === "object" ? winObj[mKey] : null, g = slot ? numOrNull(slot.google_pct) : null, p = slot ? numOrNull(slot.partner_pct) : null;
       if (g === null || p === null) return null;
-      const splitTxt = `G ${fmtRecentPct(g)}% \u00b7 P ${fmtRecentPct(p)}%`;
+      const splitTxt = `Gemini ${fmtRecentPct(g)}% \u00b7 Partner ${fmtRecentPct(p)}%`;
       return { tip: `${badge} ${splitTxt}`, html: `<span class="v9-split-recent-item" data-split-win="${winKey}"><span class="v9-split-win-lbl">${badge}</span> <span class="v9-split-win-val">${V9.escHtml(splitTxt)}</span></span>` };
     }).filter(Boolean);
     return items.length ? { html: `<div class="v9-split-recent" data-live="true">${items.map((x) => x.html).join("")}</div>`, tipPart: ` \u00b7 ${items.map((x) => x.tip).join(" \u00b7 ")}` } : { html: "", tipPart: "" };
@@ -165,21 +165,29 @@
     if (s >= 3600) { const h = Math.floor(s / 3600), m = Math.floor((s % 3600) / 60); return m > 0 ? `${h}h ${m}m` : `${h}h`; }
     return s >= 60 ? `${Math.ceil(s / 60)}m` : `${s}s`;
   }
+  function parseTsMs(tsRaw) {
+    const n = numOrNull(tsRaw);
+    if (n !== null && n > 0) return n > 1e12 ? n : n * 1000;
+    const ms = typeof tsRaw === "string" && tsRaw.trim() ? Date.parse(tsRaw.trim()) : NaN;
+    return Number.isFinite(ms) && ms > 0 ? ms : null;
+  }
   function fmtRelativeAge(tsRaw) {
-    const n = numOrNull(tsRaw); if (n === null || n <= 0) return "";
-    const diffSec = Math.max(0, Math.floor((Date.now() - (n > 1e12 ? n : n * 1000)) / 1000));
+    const ms = parseTsMs(tsRaw); if (ms === null) return "";
+    const diffSec = Math.max(0, Math.floor((Date.now() - ms) / 1000));
     return diffSec < 60 ? "just now" : (diffSec < 3600 ? `${Math.round(diffSec / 60)}m ago` : (diffSec < 86400 ? `${Math.round(diffSec / 3600)}h ago` : `${Math.round(diffSec / 86400)}d ago`));
   }
   function buildRateLimitInfo(doc, gPool, pPool) {
+    const pools = doc?.quota_and_pools?.pools || {}, gp = gPool || pools.google || {}, pp = pPool || pools.claude || {};
     const qs = doc?.quota_summary && typeof doc.quota_summary === "object" ? doc.quota_summary : {};
     const cat = (Array.isArray(doc?.error_summary?.by_category) ? doc.error_summary.by_category : []).find((c) => c && c.key === "rate_limit_429");
-    const maxCd = Math.max(numOrNull(gPool?.cooldown_remaining_seconds) || 0, numOrNull(pPool?.cooldown_remaining_seconds) || 0);
-    const isCd = maxCd > 0 || String(gPool?.status || "").toUpperCase() === "COOLDOWN_429" || String(pPool?.status || "").toUpperCase() === "COOLDOWN_429";
-    const count = Math.max(0, Number(cat?.count ?? qs.total_429_count ?? ((Number(gPool?.total_429_count || 0)) + (Number(pPool?.total_429_count || 0)))) || 0);
-    const lastTs = cat?.last_seen_ts ?? gPool?.last_429_ts ?? pPool?.last_429_ts ?? qs.last_429_ts ?? null;
-    if (isCd) return { count429: count, rateState: "cooldown", rateText: maxCd > 0 ? `Cooldown active \u00b7 clears in ${fmtCompactDuration(maxCd)}` : "Cooldown active \u00b7 clears soon", state: "warn" };
-    const age = fmtRelativeAge(lastTs);
-    return (count > 0 || age) ? { count429: count, rateState: "recent", rateText: `Recent rate limit: ${age || `${count} in window`}`, state: "nominal" } : { count429: 0, rateState: "clear", rateText: "All pools clear", state: "nominal" };
+    const maxCd = Math.max(numOrNull(gp?.cooldown_remaining_seconds) || 0, numOrNull(pp?.cooldown_remaining_seconds) || 0, numOrNull(qs.cooldown_remaining_seconds) || 0);
+    const isCd = maxCd > 0 || String(gp?.status || "").toUpperCase() === "COOLDOWN_429" || String(pp?.status || "").toUpperCase() === "COOLDOWN_429";
+    const count = Math.max(0, Number(cat?.count ?? qs.total_429_count ?? ((Number(gp?.total_429_count || 0)) + (Number(pp?.total_429_count || 0)))) || 0);
+    let lastTs = null, lastMs = -1;
+    [cat?.last_seen_ts, gp?.last_429_ts, pp?.last_429_ts, qs.last_429_ts].forEach((c) => { const m = parseTsMs(c); if (m !== null && m > lastMs) { lastMs = m; lastTs = c; } });
+    const recentMs = lastMs >= 0 ? Math.max(0, Date.now() - lastMs) : null, recent = Boolean(count > 0 || recentMs !== null), age = fmtRelativeAge(lastTs);
+    if (isCd) return { count429: count, cooldown: maxCd, recent, recentMs, rateState: "cooldown", rateText: maxCd > 0 ? `Cooldown active \u00b7 clears in ${fmtCompactDuration(maxCd)}` : "Cooldown active \u00b7 clears soon", state: "warn" };
+    return recent ? { count429: count, cooldown: 0, recent: true, recentMs, rateState: "recent", rateText: `Recent rate limit: ${age || `${count} in window`}`, state: "nominal" } : { count429: 0, cooldown: 0, recent: false, recentMs: null, rateState: "clear", rateText: "All pools clear", state: "nominal" };
   }
 
   function buildUseInIdeModel(source, isBoot) {
@@ -239,16 +247,17 @@
     let bundleLike = doc;
     if (isBoot && !doc.quota_and_pools) {
       const qs = doc.quota_summary && typeof doc.quota_summary === "object" ? doc.quota_summary : {};
-      const mkB = (v, sb) => { const n = numOrNull(v); return n !== null ? { remaining_pct: n, has_active_reset: n < 99.95 && !sb } : null; };
-      const g5 = mkB(qs.google_5h_rem, qs.standby_google), gw = mkB(qs.google_7d_rem, false), p5 = mkB(qs.partner_5h_rem, qs.standby_claude), pw = mkB(qs.partner_7d_rem, false);
-      const alive = Boolean(g5 || gw || p5 || pw);
-      bundleLike = { quota_and_pools: { pools: { google: { bucket_5h: g5, bucket_weekly: gw }, claude: { bucket_5h: p5, bucket_weekly: pw } }, live_quota: { state: alive ? "LIVE" : "IDE_OFFLINE", ls_alive: alive, is_fresh: alive } } };
+      const mkB = (v, sb, rt) => { const n = numOrNull(v); return n !== null ? { remaining_pct: n, has_active_reset: n < 99.95 && !sb, ...(rt ? { reset_time: rt } : {}) } : null; };
+      const g5 = mkB(qs.google_5h_rem, qs.standby_google, qs.google_5h_reset_time), gw = mkB(qs.google_7d_rem, false), p5 = mkB(qs.partner_5h_rem, qs.standby_claude, qs.partner_5h_reset_time), pw = mkB(qs.partner_7d_rem, false);
+      const alive = Boolean(g5 || gw || p5 || pw), cd = numOrNull(qs.cooldown_remaining_seconds ?? doc.cooldown_remaining_seconds) || 0, l429 = qs.last_429_ts ?? doc.last_429_ts ?? null, c429 = numOrNull(qs.total_429_count ?? doc.total_429_count) || 0;
+      const apiCap = Boolean(qs.api_cap_reached || doc.api_cap_reached || doc.gemini_api_budget?.spend_cap_latch?.is_capped), apiRst = qs.api_cap_reset_time || doc.api_cap_reset_time || doc.gemini_api_budget?.spend_cap_latch?.reset_time || "";
+      bundleLike = { quota_summary: qs, api_cap_reached: apiCap, gemini_api_budget: doc.gemini_api_budget || (apiCap ? { spend_cap_latch: { is_capped: true, reset_time: apiRst }, spend_cap_reached: true } : undefined), quota_and_pools: { pools: { google: { bucket_5h: g5, bucket_weekly: gw, cooldown_remaining_seconds: cd, last_429_ts: l429, total_429_count: c429 }, claude: { bucket_5h: p5, bucket_weekly: pw } }, live_quota: { state: alive ? "LIVE" : "IDE_OFFLINE", ls_alive: alive, is_fresh: alive } } };
     }
     const st = computeOverallQuotaStatus(bundleLike), g5r = resolveActualRemainingPct(st.gPool.bucket_5h), gwr = resolveActualRemainingPct(st.gPool.bucket_weekly), p5r = resolveActualRemainingPct(st.pPool.bucket_5h), pwr = resolveActualRemainingPct(st.pPool.bucket_weekly);
     const minRem = (a, b) => { const vs = [a, b].filter((x) => x !== null); return vs.length ? Math.min(...vs) : null; };
     const gRem = minRem(g5r, gwr), pRem = minRem(p5r, pwr), fmtP = (lbl, r) => `${lbl} ${r !== null ? `${fmtRemText(r)}%` : "--"}`, isOff = gRem === null && pRem === null;
-    const valText = isOff ? "IDE Offline" : `${fmtP("Google", gRem)} \u00b7 ${fmtP("Partner", pRem)}`, shortValText = isOff ? "IDE Offline" : `${fmtP("G", gRem)} \u00b7 ${fmtP("P", pRem)}`;
-    const pillText = st.pillState === "demo" ? "DEMO" : (!st.hasG || (st.isOff && !st.lq?.is_fresh) ? "IDE OFFLINE" : (st.isStale ? "STALE" : (st.pillState === "fault" ? "NEAR LIMIT" : (st.pillState === "warn" ? "LOW LEFT" : "OK"))));
+    const valText = isOff ? "IDE Offline" : `${fmtP("Google", gRem)} \u00b7 ${fmtP("Partner", pRem)}`, shortValText = isOff ? "IDE Offline" : `${fmtP("Gemini", gRem)} \u00b7 ${fmtP("Partner", pRem)}`;
+    const pillText = st.pillState === "demo" ? "DEMO" : (!st.hasG || (st.isOff && !st.lq?.is_fresh) ? "IDE OFFLINE" : (st.isStale ? "STALE" : (st.pillHtml || "OK")));
     const nowMs = Date.now();
     let earliest = null;
     [["5h", st.g5], ["7d", st.gw], ["5h", st.p5], ["7d", st.pw]].forEach(([win, b]) => {
@@ -259,9 +268,10 @@
     const anyUsed = [g5r, gwr, p5r, pwr].some((x) => x !== null && x < 99.95);
     let subtext = "Waiting for IDE telemetry";
     if (earliest) { const rst = formatCompactReset(earliest.b); subtext = rst.short === "soon" ? `Resets soon \u00b7 ${earliest.win}` : `Resets in ${rst.short} \u00b7 ${earliest.win}`; }
-    else if (anyUsed) subtext = `5h: G ${g5r !== null ? `${fmtRemText(g5r)}%` : "--"}/P ${p5r !== null ? `${fmtRemText(p5r)}%` : "--"} \u00b7 7d: G ${gwr !== null ? `${fmtRemText(gwr)}%` : "--"}/P ${pwr !== null ? `${fmtRemText(pwr)}%` : "--"}`;
+    else if (anyUsed) subtext = `5h: Gemini ${g5r !== null ? `${fmtRemText(g5r)}%` : "--"}/Partner ${p5r !== null ? `${fmtRemText(p5r)}%` : "--"} \u00b7 7d: Gemini ${gwr !== null ? `${fmtRemText(gwr)}%` : "--"}/Partner ${pwr !== null ? `${fmtRemText(pwr)}%` : "--"}`;
     else if (gRem !== null || pRem !== null) subtext = "All windows 100% standby";
-    const tip = `Live Pool Headroom \u00b7 Google 5h ${g5r !== null ? `${fmtRemText(g5r)}%` : "--"}, 7d ${gwr !== null ? `${fmtRemText(gwr)}%` : "--"} \u00b7 Partner 5h ${p5r !== null ? `${fmtRemText(p5r)}%` : "--"}, 7d ${pwr !== null ? `${fmtRemText(pwr)}%` : "--"}`;
+    const capNote = st.pillAria || (pillText && pillText !== "OK" ? pillText : "");
+    const tip = `Live Pool Headroom \u00b7 Google 5h ${g5r !== null ? `${fmtRemText(g5r)}%` : "--"}, 7d ${gwr !== null ? `${fmtRemText(gwr)}%` : "--"} \u00b7 Partner 5h ${p5r !== null ? `${fmtRemText(p5r)}%` : "--"}, 7d ${pwr !== null ? `${fmtRemText(pwr)}%` : "--"}${capNote ? ` \u00b7 ${capNote}` : ""}`;
     return { valText, shortValText, pillText, pillState: st.pillState, state: st.cardState, subtext, tip };
   }
 
@@ -374,8 +384,8 @@
   function renderScopedProjectTiles(grid, sc) {
     const active = V9.state && V9.state.analyticsKpiActive;
     grid.innerHTML = [
-      `<div class="va-kpi-gauge-card v9-kpi-card" data-tile="steps" data-state="${sc.steps > 0 ? "nominal" : "idle"}" data-active-metric="${active === "steps"}"><div class="va-kpi-gauge-head"><span class="va-kpi-gauge-label">Steps</span></div><div class="va-kpi-gauge-val">${V9.fmtNum(sc.steps)} steps</div><div class="va-kpi-gauge-stats v9-kpi-foot"><span>${V9.fmtNum(sc.tools)} tools \u00b7 ${V9.escHtml(sc.daysLabel)}</span></div></div>`,
-      `<div class="va-kpi-gauge-card v9-kpi-card" data-tile="tokens" data-state="${sc.tokens > 0 ? "nominal" : "idle"}" data-active-metric="${active === "tokens"}"><div class="va-kpi-gauge-head"><span class="va-kpi-gauge-label">Tokens</span></div><div class="va-kpi-gauge-val">${V9.escHtml(fmtTok(sc.tokens))}</div><div class="va-kpi-gauge-stats v9-kpi-foot"><span>${V9.escHtml(sc.tokSub)}</span></div></div>`,
+      `<div class="va-kpi-gauge-card v9-kpi-card" data-tile="steps" data-state="${sc.steps > 0 ? "nominal" : "idle"}" data-active-metric="${active === "steps"}"><div class="va-kpi-gauge-head"><span class="va-kpi-gauge-label">Steps and Tools</span></div><div class="va-kpi-gauge-val">${V9.fmtNum(sc.steps)} steps</div><div class="va-kpi-gauge-stats v9-kpi-foot"><span>${V9.fmtNum(sc.tools)} tools \u00b7 ${V9.escHtml(sc.daysLabel)}</span></div></div>`,
+      `<div class="va-kpi-gauge-card v9-kpi-card" data-tile="tokens" data-state="${sc.tokens > 0 ? "nominal" : "idle"}" data-active-metric="${active === "tokens"}"><div class="va-kpi-gauge-head"><span class="va-kpi-gauge-label">Tokens and Cache</span></div><div class="va-kpi-gauge-val">${V9.escHtml(fmtTok(sc.tokens))}</div><div class="va-kpi-gauge-stats v9-kpi-foot"><span>${V9.escHtml(sc.tokSub)}</span></div></div>`,
       `<div class="va-kpi-gauge-card v9-kpi-card" data-tile="sessions" data-state="${sc.activeSess > 0 ? "nominal" : "idle"}"><div class="va-kpi-gauge-head"><span class="va-kpi-gauge-label"><span class="v9-kpi-lbl-full">Active Sessions</span><span class="v9-kpi-lbl-short" aria-hidden="true">Sessions</span></span></div><div class="va-kpi-gauge-val">${V9.fmtNum(sc.activeSess)} / ${V9.fmtNum(sc.totalSess)}</div><div class="va-kpi-gauge-stats v9-kpi-foot"><span>${V9.fmtNum(sc.runningCnt)} running \u00b7 ${V9.fmtNum(sc.idleCnt)} idle</span></div></div>`,
       `<div class="va-kpi-gauge-card v9-kpi-card" data-tile="window_share" data-state="${sc.sharePct > 0 ? "nominal" : "idle"}"><div class="va-kpi-gauge-head"><span class="va-kpi-gauge-label">Window Share</span></div><div class="va-kpi-gauge-val">${sc.sharePct.toFixed(1)}%</div><div class="va-kpi-gauge-stats v9-kpi-foot"><span>Last activity: ${V9.escHtml(sc.lastActivity)}</span></div></div>`,
     ].join("");
@@ -394,30 +404,20 @@
     ].join("");
     bindUseInIdeEvents(grid);
   }
-
   function renderBootSummary(bootDoc, metric) { const grid = typeof document !== "undefined" ? document.getElementById("v9KpiGrid") : null; if (!grid || !bootDoc) return; const model = buildModelFromBoot(bootDoc); if (metric) model.metric = metric; renderFourTileStrip(grid, model); }
   function renderFourTileSummaryStrip(bundle, metric) { const grid = typeof document !== "undefined" ? document.getElementById("v9KpiGrid") : null; if (grid && bundle) renderFourTileStrip(grid, buildModelFromBundle(bundle, metric)); }
-
   function renderPoolSplitCard(bundle, metric) {
-    const qp = bundle.quota_and_pools || {}, sp = derivePoolSplit(bundle, metric);
-    const tier = String(qp.active_tier_profile || "ultra-20x"), mainShort = shortModelName(qp.active_mainchat_model);
-    const tierHtml = tier.startsWith("ultra-") ? `Ultra ${V9.escHtml(tier.slice(6))}` : V9.escHtml(tier);
-    const recent = renderRecentPoolSplit(bundle, metric), mLbl = metric === "cost" ? "$ Cost" : (metric === "tokens" ? "Tokens" : "Steps");
+    const qp = bundle.quota_and_pools || {}, sp = derivePoolSplit(bundle, metric), tier = String(qp.active_tier_profile || "ultra-20x"), mainShort = shortModelName(qp.active_mainchat_model);
+    const tierHtml = tier.startsWith("ultra-") ? `Ultra ${V9.escHtml(tier.slice(6))}` : V9.escHtml(tier), recent = renderRecentPoolSplit(bundle, metric), mLbl = metric === "cost" ? "$ Cost" : (metric === "tokens" ? "Tokens" : "Steps");
     const tip = `${mLbl} Pool Split: ${sp.gPct.toFixed(1)}% Gemini / ${sp.pPct.toFixed(1)}% Partner \u00b7 Target ${sp.targetLabel} (${tier})${recent.tipPart}`;
     let fillsHtml = "";
-    if (!sp.isZero) {
-      if (sp.gPct > 0.01 && sp.pPct > 0.01) fillsHtml = `<span class="v9-split-fill-g" style="flex:${sp.gPct.toFixed(2)} 1 0;min-inline-size:3px"></span><span class="v9-split-fill-p" style="flex:${sp.pPct.toFixed(2)} 1 0;min-inline-size:3px"></span>`;
-      else if (sp.gPct > 0.01) fillsHtml = `<span class="v9-split-fill-g" style="inline-size:${sp.gPct.toFixed(2)}%"></span>`;
-      else fillsHtml = `<span class="v9-split-fill-p" style="inline-size:${sp.pPct.toFixed(2)}%"></span>`;
-    }
+    if (!sp.isZero) fillsHtml = sp.gPct > 0.01 && sp.pPct > 0.01 ? `<span class="v9-split-fill-g" style="flex:${sp.gPct.toFixed(2)} 1 0;min-inline-size:3px"></span><span class="v9-split-fill-p" style="flex:${sp.pPct.toFixed(2)} 1 0;min-inline-size:3px"></span>` : (sp.gPct > 0.01 ? `<span class="v9-split-fill-g" style="inline-size:${sp.gPct.toFixed(2)}%"></span>` : `<span class="v9-split-fill-p" style="inline-size:${sp.pPct.toFixed(2)}%"></span>`);
     return `<div class="va-kpi-gauge-card" data-state="nominal" title="${V9.escHtml(tip)}"><div class="va-kpi-gauge-head"><span class="va-kpi-gauge-label">Pool Split</span><span class="va-meta-inline v9-mono-num">Target ${V9.escHtml(sp.targetLabel)}</span></div><div class="v9-split-hero"><span class="v9-split-side is-gemini"><strong class="v9-split-pct">${sp.gPct.toFixed(1)}%</strong> <span class="v9-split-lbl">Gemini</span></span><span class="v9-split-side is-partner"><strong class="v9-split-pct">${sp.pPct.toFixed(1)}%</strong> <span class="v9-split-lbl">Partner</span></span></div><div class="v9-split-bar-wrap" role="img" aria-label="${V9.escHtml(tip)}"><div class="v9-split-track">${fillsHtml}</div><span class="v9-split-guide" style="inset-inline-start:${sp.gTgt.toFixed(1)}%"></span></div>${recent.html}<div class="va-kpi-gauge-stats v9-kpi-foot"><span>Active in IDE: ${V9.escHtml(mainShort)} \u00b7 Plan: ${tierHtml}</span></div></div>`;
   }
-
   function renderTetherTrackHtml(winKind, rem, bucket) {
     const hasQuotaVal = Boolean(bucket && (numOrNull(bucket.remaining_pct) !== null || numOrNull(bucket.used_pct) !== null));
     if (!hasQuotaVal) return { html: "", hasDelta: false, prevPct: null };
-    const rawPrev = numOrNull(bucket.previous_remaining_pct), prevPct = rawPrev !== null ? clampPct(rawPrev) : null;
-    const hasDelta = prevPct !== null && Math.abs(prevPct - rem) >= 0.1;
+    const rawPrev = numOrNull(bucket.previous_remaining_pct), prevPct = rawPrev !== null ? clampPct(rawPrev) : null, hasDelta = prevPct !== null && Math.abs(prevPct - rem) >= 0.1;
     const caretSvg = winKind === "wk" ? TETHER_CARET_HOLLOW_SVG : TETHER_CARET_FILLED_SVG, currPos = clampCaretPct(rem);
     let lineHtml = "", prevHtml = "";
     if (hasDelta) {
@@ -427,33 +427,25 @@
     }
     return { html: `${lineHtml}${prevHtml}<span class="v9-tether-caret" data-caret="curr" style="inset-inline-start:${currPos.toFixed(1)}%">${caretSvg}</span>`, hasDelta, prevPct };
   }
-
   function renderQuotaWindowRow({ fullPrefix, shortPrefix, fullName, bucket, defaultWinSec, burn, isCooldown, winType, omitTether }) {
     const exp = isExpiredResetBucket(bucket), rem = exp ? 100 : resolveRemainingPct(bucket), hasReset = !exp && Boolean(bucket && bucket.has_active_reset);
     const standby = (exp || (!hasReset && rem >= 99.95)) && !isCooldown, level = classifyRemainingLevel(rem, isCooldown);
     const rst = formatCompactReset(bucket), winKind = resolveWindowKind(bucket, defaultWinSec, shortPrefix, fullPrefix, winType);
     const tether = omitTether ? { html: "", hasDelta: false, prevPct: null } : renderTetherTrackHtml(winKind, rem, (exp || standby) ? { ...bucket, previous_remaining_pct: null } : bucket);
-    const elapsedPct = exp ? 0 : numOrNull(bucket && bucket.elapsed_pct), guidePct = elapsedPct !== null ? clampPct(100 - elapsedPct) : null;
-    const showGuide = !omitTether && guidePct !== null && (!standby || elapsedPct > 0);
+    const elapsedPct = exp ? 0 : numOrNull(bucket && bucket.elapsed_pct), guidePct = elapsedPct !== null ? clampPct(100 - elapsedPct) : null, showGuide = !omitTether && guidePct !== null && (!standby || elapsedPct > 0);
     const guideHtml = showGuide ? `<span class="v9-qr-guide" style="inset-inline-start:${guidePct.toFixed(1)}%" aria-hidden="true"></span>` : "";
     const burnTxt = burn && Number(burn.steps || 0) > 0 ? ` \u00b7 Burn: ${V9.fmtNum(burn.steps)}s \u00b7 ${V9.fmtUsd(burn.cost_usd || 0)}` : "";
     const reason = standby ? "100%" : (hasReset ? `Resets in ${rst.short}${rst.clock ? ` (${rst.clock})` : ""}` : (isCooldown ? "Cooldown active" : "Active window"));
-    const tip = `${fullName}: ${rem.toFixed(1)}% remaining (${(100 - rem).toFixed(1)}% used) \u00b7 ${reason}${burnTxt}`;
-    const deltaNote = tether.hasDelta ? ` \u00b7 ${tether.prevPct.toFixed(1)}% -> ${rem.toFixed(1)}%` : "";
+    const tip = `${fullName}: ${rem.toFixed(1)}% remaining (${(100 - rem).toFixed(1)}% used) \u00b7 ${reason}${burnTxt}`, deltaNote = tether.hasDelta ? ` \u00b7 ${tether.prevPct.toFixed(1)}% -> ${rem.toFixed(1)}%` : "";
     const wrapTip = showGuide ? `Quota guide: ${guidePct.toFixed(1)}% target remaining (${elapsedPct.toFixed(1)}% elapsed)${deltaNote}` : `Quota guide: ${rem.toFixed(1)}% remaining${deltaNote}`;
     const prefixHtml = `<span class="v9-qr-prefix-full">${V9.escHtml(fullPrefix)}</span><span class="v9-qr-prefix-short">${V9.escHtml(shortPrefix)}</span>`;
     const lblHtml = standby ? `<strong>${prefixHtml}</strong>` : `<strong>${prefixHtml}</strong> \u00b7 ${V9.escHtml(fmtRemText(rem))}% left`;
     const rstHtml = standby ? "100%" : (!hasReset && isCooldown ? "Cooldown" : (hasReset && rst.short !== "Active" && rst.short !== "100%" ? `<span class="v9-qr-rst-pfx">resets in </span>${V9.escHtml(rst.short)}` : "Active"));
-    const wrapCls = omitTether ? "v9-qr-prog-wrap is-clean" : "v9-qr-prog-wrap";
-    const tetherHtml = omitTether ? "" : `<div class="v9-tether-track" data-window="${winKind}" aria-hidden="true">${tether.html}</div>`;
+    const wrapCls = omitTether ? "v9-qr-prog-wrap is-clean" : "v9-qr-prog-wrap", tetherHtml = omitTether ? "" : `<div class="v9-tether-track" data-window="${winKind}" aria-hidden="true">${tether.html}</div>`;
     return `<div class="v9-qr-row" title="${V9.escHtml(tip)}"><div class="v9-qr-lbl-row"><span class="v9-qr-lbl">${lblHtml}</span><span class="v9-qr-rst">${rstHtml}</span></div><div class="${wrapCls}" data-window="${winKind}" title="${V9.escHtml(wrapTip)}">${tetherHtml}<progress class="v9-qr-prog" data-level="${level}" value="${rem.toFixed(1)}" max="100" aria-label="${V9.escHtml(tip)}"></progress>${guideHtml}</div></div>`;
   }
-
   function resolvePoolKeyFromToken(raw) {
-    if (raw && typeof raw === "object") {
-      if (raw.active === false || raw.is_active === false) return null;
-      return resolvePoolKeyFromToken(raw.pool_key || raw.pool || raw.id || raw.key || raw.name || raw.model_key || raw.label || raw.short_label);
-    }
+    if (raw && typeof raw === "object") return (raw.active === false || raw.is_active === false) ? null : resolvePoolKeyFromToken(raw.pool_key || raw.pool || raw.id || raw.key || raw.name || raw.model_key || raw.label || raw.short_label);
     const s = String(raw || "").toLowerCase();
     if (!s) return null;
     if (s.includes("claude") || s.includes("partner") || s.includes("opus") || s.includes("sonnet") || s.includes("gpt") || s.includes("anthropic")) return "claude";
@@ -481,11 +473,17 @@
     const below = (pk, thr) => Boolean(poolMap[pk] && typeof poolMap[pk] === "object" && [poolMap[pk].bucket_5h, poolMap[pk].bucket_weekly].some((b) => { const rem = resolveActualRemainingPct(b); return rem !== null && rem < thr; }));
     const isNear = inspectPools.some((pk) => below(pk, 20)), isLow = !isNear && inspectPools.some((pk) => below(pk, 25));
     const isDemo = Boolean(V9.state?.demoMode), isStale = !isDemo && stateCode === "STALE", isOff = !isDemo && (stateCode === "IDE_OFFLINE" || lq.ls_alive === false);
+    const bApi = bundle?.gemini_api_budget, apiCap = Boolean(bApi?.spend_cap_latch?.is_capped || bApi?.spend_cap_latch?.active || bApi?.spend_cap_reached || /^(CAP REACHED|CAP_REACHED|SPEND_CAP_REACHED)$/i.test(String(bApi?.state || "").trim()) || bundle?.quota_summary?.api_cap_reached || bundle?.api_cap_reached);
+    const rl = buildRateLimitInfo(bundle, gPool, pPool), isCd = rl?.rateState === "cooldown" || (rl?.cooldown || 0) > 0, recent = Boolean(rl?.recent && (rl.recentMs != null ? rl.recentMs <= 4 * 3600000 : rl.count429 > 0));
     let pillHtml = isDemo ? "DEMO" : "OK", pillAria = isDemo ? "Demo snapshot preview" : "", pillState = isDemo ? "demo" : "nominal", pillCls = isDemo ? "v9-qr-pill is-demo" : "v9-qr-pill is-ok", cardState = "nominal";
     if (!isDemo && (!hasG || (isOff && !lq.is_fresh))) { pillAria = ageShort ? `IDE OFFLINE \u00b7 ${ageShort}` : "IDE OFFLINE"; pillHtml = ageShort ? `<span class="v9-off-pfx">IDE </span>OFFLINE \u00b7 ${V9.escHtml(ageShort)}` : `<span class="v9-off-pfx">IDE </span>OFFLINE`; pillState = "muted"; pillCls = "v9-qr-pill"; }
     else if (isStale) { pillHtml = ageShort ? `STALE \u00b7 ${V9.escHtml(ageShort)}` : "STALE"; pillState = "warn"; pillCls = "v9-qr-pill"; cardState = "warn"; }
     else if (isNear) { pillHtml = "NEAR LIMIT"; pillState = "fault"; pillCls = "v9-qr-pill"; cardState = "warn"; }
     else if (isLow) { pillHtml = "LOW LEFT"; pillState = "warn"; pillCls = "v9-qr-pill"; cardState = "warn"; }
+    else if (!isDemo && isCd && apiCap) { pillHtml = "IDE Cooldown \u00b7 API Capped"; pillAria = `${rl.rateText} \u00b7 Gemini API monthly cap reached`; pillState = "warn"; pillCls = "v9-qr-pill"; cardState = "warn"; }
+    else if (!isDemo && isCd) { pillHtml = "IDE Cooldown"; pillAria = rl.rateText; pillState = "warn"; pillCls = "v9-qr-pill"; cardState = "warn"; }
+    else if (!isDemo && apiCap) { pillHtml = "IDE Healthy \u00b7 API Capped"; pillAria = recent ? `IDE healthy \u00b7 Gemini API monthly cap reached \u00b7 ${rl.rateText}` : "IDE healthy \u00b7 Gemini API monthly cap reached"; pillState = "warn"; pillCls = "v9-qr-pill"; cardState = recent ? "warn" : "nominal"; }
+    else if (!isDemo && recent) { pillHtml = "Recent Rate Limit"; pillAria = rl.rateText; pillState = "warn"; pillCls = "v9-qr-pill"; cardState = "warn"; }
     return { hasG, gPool, pPool, g5, gw, p5, pw, lq, activePools, isStale, isOff, isDimmed: Boolean(hasG && (isStale || (isOff && !lq.is_fresh))), pillHtml, pillAria, pillState, pillCls, cardState };
   }
   function renderQuotaResetsCard() { return ""; }

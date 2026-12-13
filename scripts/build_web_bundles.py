@@ -30,7 +30,7 @@ BUNDLE_SPECS: tuple[tuple[str, str, tuple[str, ...]], ...] = (
     )),
     ("v9_studio_js", "js", (
         "web/v9/v9_ui_shared.js", "web/v9/v9_state.js", "web/v9/v9_analytics_state.js", "web/v9/v9_workspaces_state.js",
-        "web/v9/v9_projects_modal.js", "web/v9/v9_cockpit_nav.js",
+        "web/v9/v9_projects_modal.js", "web/v9/v9_pool_popover.js", "web/v9/v9_cockpit_nav.js",
         "web/v9/v9_table_sort.js", "web/v9/v9_spark_bars.js",
         "web/v9/v9_caliper_bars.js", "web/v9/v9_demo_docs.js", "web/v9/v9_demo_quota.js",
         "web/v9/v9_demo_recent.js", "web/v9/v9_demo_git.js", "web/v9/v9_demo_adapter.js", "web/v9/v9_catalog_banner.js",

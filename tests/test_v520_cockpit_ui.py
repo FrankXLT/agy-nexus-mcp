@@ -17,7 +17,7 @@ V9_DIR = WEB_DIR / "v9"
 PICTOGRAPH_RE = re.compile(r"[🔒✦⬇◀▶✓✕\U0001F300-\U0001FAFF]")
 VM_FILES = [
     "v9_state.js", "v9_workspaces_state.js", "v9_demo_docs.js", "v9_demo_quota.js", "v9_demo_recent.js",
-    "v9_demo_adapter.js", "v9_projects_modal.js", "v9_cockpit_nav.js", "v9_handoffs_view.js", "v9_budget_limits.js",
+    "v9_demo_adapter.js", "v9_projects_modal.js", "v9_pool_popover.js", "v9_cockpit_nav.js", "v9_handoffs_view.js", "v9_budget_limits.js",
 ]
 WAVE2_VM_FILES = [
     "v9_table_sort.js", "v9_spark_bars.js", "v9_caliper_bars.js", "v9_billing_math.js", "v9_billing_client.js",
@@ -372,7 +372,7 @@ console.log(JSON.stringify({ agyId: agy.project_id, afterAgy, afterPacerJump, af
     assert out["afterPacerJump"] == {"pacerView": "analytics", "soloProject": out["agyId"], "cockpitView": "analytics", "lqHidden": False, "toggleExp": "true"}
     assert out["afterPriv"] == {"repoHidden": True, "repoHref": None}
     assert out["afterClearPid"] == ""
-    assert out["afterHomeBilling"] == {"billView": "billing", "soloProject": "", "cockpitView": "billing", "tabBillingHidden": False, "tabBillingSelected": "true", "poolPillHidden": True}
+    assert out["afterHomeBilling"] == {"billView": "billing", "soloProject": "", "cockpitView": "billing", "tabBillingHidden": False, "tabBillingSelected": "true", "poolPillHidden": False}
 
 
 def test_v520_home_only_pools_clamping_budget_render_and_viewport_nav(tmp_path: Path) -> None:

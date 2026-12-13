@@ -58,8 +58,6 @@
     else root.navigator?.clipboard?.writeText?.(sid);
   }
 
-  const tierLabel = (tier) => (Number(tier || 3) === 1 ? "Tier 1 \u00b7 Local Session" : (Number(tier || 3) === 2 ? "Tier 2 \u00b7 Cross-Repo" : "Tier 3 \u00b7 Git Commit"));
-
   const isWorkingTipSelection = (selection) => Boolean(selection?.kind === "uncommitted" || selection?.node?.kind === "uncommitted_tip" || selection?.node?.is_working_tip);
 
   function resolveNodeStatus(selection, sessionEffort, model, isWorkingTip) {
@@ -89,8 +87,8 @@
     const health = (rawHealth === "rollover_due" || steps >= seam) ? "rollover_due" : ((rawHealth === "warning" || atRisk || pct >= 80) ? "warning" : "healthy");
     const rawCtx = effort?.context_budget?.pct ?? effort?.context_budget?.used_pct ?? effort?.ctx_pct ?? effort?.context_pct;
     const ctxTxt = rawCtx != null && rawCtx !== "" && Number.isFinite(Number(rawCtx))
-      ? ` \u00b7 ctx ${Math.round(Number(rawCtx))}%`
-      : (effort?.context_budget && steps > 0 ? ` \u00b7 ctx ${Math.round(pct)}%` : "");
+      ? ` \u00b7 Context ${Math.round(Number(rawCtx))}%`
+      : (effort?.context_budget && steps > 0 ? ` \u00b7 Context ${Math.round(pct)}%` : "");
     const meter = el("div", "v9-git-ribbon-meter", null, { "data-health": health, "data-at-risk": String(atRisk) });
     const track = el("div", "v9-git-ribbon-meter-track"), fill = el("div", "v9-git-ribbon-meter-fill");
     fill.style.setProperty("--ctx-pct", `${pct}%`);
@@ -104,7 +102,7 @@
     const g = Math.round(Math.max(0, Number(s.google_pct || 0)));
     const p = Math.round(Math.max(0, Number(s.partner_pct || 0)));
     const h = Math.round(Math.max(0, Number(s.hosted_pct ?? s.api_pct ?? 0)));
-    return `G ${g}% \u00b7 P ${p}% \u00b7 API ${h}%`;
+    return `Gemini ${g}% \u00b7 Partner ${p}% \u00b7 API ${h}%`;
   }
 
   function resolveSessionEffort(model, selection) {
@@ -128,7 +126,7 @@
   function renderHeader(selection, opts, sessionEffort) {
     const node = selection.node || {}, attr = node.attribution || {}, isWorkingTip = isWorkingTipSelection(selection);
     const sid = String(attr.conversation_id || node.session_id || "").trim(), author = node.author || attr.author || {};
-    const tier = Number(node.attribution_tier ?? attr.tier ?? (isWorkingTip ? 1 : 3)), head = el("div", "v9-git-insp-head");
+    const head = el("div", "v9-git-insp-head");
     const waveLabel = String(attr.wave_label || node.wave_label || "").trim();
     const subject = String(node.subject || String(node.message || "").split("\n")[0] || "").trim();
     const attrTitle = String(attr.title || node.title || node.label || selection.branch_name || (isWorkingTip ? "Working Tree" : "")).trim();
@@ -152,7 +150,7 @@
       authorText = author.initials ? `${author.initials} ${author.name}` : String(author.name);
     } else if (isWorkingTip) authorText = "Local Worktree";
     const sidShort = sid ? sid.slice(0, 8) : "";
-    const metaTxt = [relAge, branchName, wtLabel, shortSha, authorText, tierLabel(tier), sidShort ? `Session ${sidShort}` : ""].filter(Boolean).join(" \u00b7 ");
+    const metaTxt = [relAge, branchName, wtLabel, shortSha, authorText, sidShort ? `Session ${sidShort}` : (isWorkingTip ? "Working tree" : "Unlinked commit")].filter(Boolean).join(" \u00b7 ");
     if (metaTxt) head.appendChild(el("div", "v9-git-meta-inline", metaTxt, ts ? { title: String(ts) } : null));
 
     if (sid || opts.repoSelectEl) {

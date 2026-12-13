@@ -43,14 +43,15 @@
 
   .v9-pool-jump-pill {
     position: relative; display: inline-flex; align-items: center; gap: 0.28rem; min-block-size: 30px; block-size: 30px; padding: 0 0.58rem;
-    border: 1px solid color-mix(in oklab, var(--v9-pool-gemini, var(--accent-primary)) 34%, var(--border-subtle)); border-radius: var(--radius-pill);
-    background: color-mix(in oklab, var(--v9-pool-gemini, var(--accent-primary)) 9%, var(--bg-elevated)); color: var(--text-primary);
+    border: 1px solid var(--border-subtle); border-radius: var(--radius-pill);
+    background: var(--bg-surface); color: var(--text-primary);
     font-family: var(--font-mono); font-variant-numeric: var(--font-nums); font-size: var(--ts-xs); font-weight: 600; line-height: 1; white-space: nowrap; cursor: pointer; flex-shrink: 0;
   }
-  .v9-pool-jump-pill:hover { border-color: var(--accent-primary); background: color-mix(in oklab, var(--accent-primary) 14%, var(--bg-surface)); }
+  .v9-pool-jump-pill:hover { border-color: var(--accent-primary); background: var(--bg-elevated); }
   .v9-pool-jump-pill:focus-visible { outline: 2px solid var(--accent-primary); outline-offset: 2px; }
-  .v9-pool-jump-pill[data-tone="warn"] { border-color: color-mix(in oklab, var(--status-warn) 50%, var(--border-subtle)); background: var(--status-warn-bg); color: var(--status-warn); }
-  .v9-pool-jump-pill[data-tone="fault"] { border-color: color-mix(in oklab, var(--status-danger) 50%, var(--border-subtle)); background: var(--status-err-bg); color: var(--status-danger); }
+  .v9-pool-jump-pill[aria-expanded="true"] { border-color: var(--accent-primary); background: color-mix(in oklab, var(--accent-primary) 10%, var(--bg-surface)); }
+  .v9-pool-jump-pill[data-tone="fault"] { border-color: var(--border-subtle); background: var(--bg-surface); color: var(--text-primary); }
+  .v9-pool-jump-pill[data-ide-state="warn"] { border-color: color-mix(in oklab, var(--status-warn) 50%, var(--border-subtle)); }
 
   .v9-launch-btn {
     position: relative; display: inline-flex; align-items: center; justify-content: center; gap: 0.3rem; min-block-size: 30px; block-size: 30px; padding: 0 0.65rem;
@@ -78,7 +79,7 @@
     justify-content: space-between; row-gap: 2px; column-gap: 0.45rem; min-inline-size: 0; overflow: visible;
   }
   #v9ShowcaseBar:not(.hidden) ~ #v9Row2Bar.v9-row2-bar { inset-block-start: 0; }
-  #v9Topbar:has(#v9NoticePopover:not(.hidden)), #v9Topbar:has(.v9-popover:not(.hidden)), #v9Topbar.v9-topbar.is-popover-open { z-index: 80; }
+  #v9Topbar:has(#v9NoticePopover:not(.hidden)), #v9Topbar:has(#v9PoolPopover:not(.hidden)), #v9Topbar:has(.v9-popover:not(.hidden)), #v9Topbar.v9-topbar.is-popover-open { z-index: 80; }
   #v9Row2Bar:has(#v9PeriodPopover:not(.hidden)), #v9Row2Bar:has(.v9-popover:not(.hidden)), #v9Row2Bar.v9-row2-bar.is-popover-open { z-index: 75; }
   .is-popover-open { z-index: 80; }
   #v9CockpitTabs.v9-cockpit-tabs { display: flex; flex-wrap: nowrap; overflow-x: auto; scrollbar-width: none; align-items: stretch; gap: 0.15rem; min-inline-size: 0; flex: 0 1 auto; }
@@ -347,7 +348,6 @@
     #v9Topbar .v9-brand-text, #v9Topbar .v9-brand-full { position: static; inline-size: auto; block-size: auto; overflow: visible; clip-path: none; display: inline; }
     #v9MobileBottomNav, .v9-bottom-nav { display: none; }
   }
-  @media (min-width: 521px) { #v9Row2Bar .v9-pool-jump-pill { display: none; } }
 
   /* Compact Fit at 680px-1020px (860px Foldable 5-Tab Bar Geometry, Clean Wrap when Scoped) */
   @media (min-width: 680px) and (max-width: 1020px) {
@@ -445,28 +445,40 @@
   }
 
   @media (max-width: 639px) { .v9-cockpit-stage, #v9BillingView, #v9BillingView.v9-stage { inline-size: calc(100% - 0.5rem); } #v9BillingView .v9-card { padding: 0.65rem; } }
+  @media (max-width: 580px) {
+    #v9Topbar .v9-launch-long, #v9Topbar .v9-launch-full { display: none; }
+    #v9Topbar .v9-launch-short { display: inline; }
+    #v9Topbar .v9-launch-btn { padding-inline: 6px; gap: 3px; }
+    #v9Topbar .v9-pool-jump-pill { padding-inline: 6px; font-size: 11px; }
+    #v9Topbar .v9-proj-picker { max-inline-size: clamp(92px, 32vw, 160px); }
+  }
   @media (max-width: 520px) {
-    #v9Topbar .v9-pool-jump-pill { display: none; }
-    #v9Row2Bar .v9-pool-jump-pill { display: inline-flex; min-block-size: 28px; block-size: 28px; padding-inline: 7px; font-size: 11px; }
+    #v9Topbar .v9-proj-picker { max-inline-size: clamp(88px, 30vw, 148px); padding-inline: 6px; gap: 3px; }
     .v9-proj-row { flex-wrap: wrap; align-items: center; }
     .v9-proj-row-stats, .v9-proj-row-right, .v9-proj-row-pills { justify-content: flex-start; margin-inline-start: 0; }
     .v9-launch-grid { grid-template-columns: minmax(0, 1fr); }
     .v9-proj-search-bar .v9-kbd, .v9-proj-search-wrap .v9-kbd { display: none; }
   }
   @media (max-width: 430px) {
-    #v9Topbar.v9-topbar { padding-inline: 6px; gap: 3px; }
-    #v9Topbar .v9-proj-picker { max-inline-size: clamp(112px, 36vw, 152px); }
-    #v9Topbar .v9-launch-long, #v9Topbar .v9-launch-full { display: none; }
-    #v9Topbar .v9-launch-short { display: inline; }
-    #v9Topbar .v9-launch-btn { padding-inline: 6px; gap: 3px; }
+    #v9Topbar.v9-topbar { padding-inline: 4px; gap: 2px; }
+    #v9Topbar .v9-topbar-left, #v9Topbar .v9-scope-crumb, #v9Topbar .v9-topbar-right:not(.hidden), #v9Topbar .v9-topbar-utility { gap: 2px; }
+    #v9Topbar .v9-brand-link { padding-inline: 1px; gap: 2px; }
+    #v9Topbar .v9-brand-mark { inline-size: 16px; block-size: 16px; }
+    #v9Topbar .v9-proj-picker { max-inline-size: clamp(92px, 33vw, 142px); padding-inline: 5px; gap: 3px; }
+    #v9Topbar button.v9-scope-clear { inline-size: 20px; block-size: 20px; min-inline-size: 20px; min-block-size: 20px; }
+    #v9Topbar .v9-pool-jump-pill { padding-inline: 4px; font-size: 9.5px; letter-spacing: -0.025em; }
+    #v9Topbar .v9-pool-cap-wrap { gap: 3px; }
+    #v9Topbar .v9-launch-btn { padding-inline: 5px; gap: 2px; font-size: 10px; }
+    #v9Topbar .v9-util-btn, #v9Topbar .v9-topbar-right .v9-notice-btn { min-inline-size: 24px; inline-size: 24px; padding: 0; }
+    #v9Topbar #v9ProfileBtn.v9-profile-btn { inline-size: 26px; min-inline-size: 26px; }
     #v9Topbar .v9-notice-badge { position: absolute; inset-block-start: -2px; inset-inline-end: -2px; min-inline-size: 16px; block-size: 16px; padding-inline: 4px; font-size: 11px; }
     #v9Row2Right .va-tb-group .v9-period-trigger, #v9PeriodPickerBtn { padding-inline: 5px; gap: 3px; min-inline-size: 0; max-inline-size: none; flex: 0 0 auto; justify-content: center; }
     #v9Row2Right .v9-period-trigger-txt, #v9PeriodTriggerLabel { display: inline; max-inline-size: none; overflow: visible; text-overflow: clip; white-space: nowrap; }
     #v9DocsInspectLatestBtn { padding: 0 0.46rem; font-size: 11px; }
   }
   @media (max-width: 410px) {
-    #v9Topbar .v9-brand-link:has(.v9-brand-xs) .v9-brand-short { display: none; }
-    #v9Topbar .v9-brand-xs { display: inline; }
+    #v9Topbar .v9-brand-link { gap: 0; padding-inline: 2px; }
+    #v9Topbar .v9-brand-link .v9-brand-text { position: absolute; inline-size: 1px; block-size: 1px; overflow: hidden; clip-path: inset(50%); }
   }
   @media (max-width: 699px), (pointer: coarse) {
     #v9Row2Right .va-tb-group, #v9Row2Right #v9MetricGroup, #v9Row2Right .v9-nav-btn, #v9Row2Right .v9-ghost-btn, #v9Row2Right .v9-repo-ext-link { block-size: 28px; min-block-size: 28px; max-block-size: 28px; }

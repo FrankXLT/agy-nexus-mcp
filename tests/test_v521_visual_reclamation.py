@@ -22,6 +22,7 @@ from test_v520_cockpit_ui import PICTOGRAPH_RE, V9_DIR, WAVE2_VM_FILES, WEB_DIR,
 
 RECLAMATION_VM_FILES = [
     "v9_ui_shared.js",
+    "v9_pool_popover.js",
     *WAVE2_VM_FILES,
     "v9_charts.js", "v9_workload_tables.js", "v9_efficiency_card.js", "v9_errors_card.js",
     "v9_burndown.js", "v9_live_quota.js", "v9_billing_pool_chart.js", "v9_billing_project_chart.js", "v9_billing.js",
@@ -565,8 +566,8 @@ console.log(JSON.stringify({
     res = _run_cockpit_vm(tmp_path, "v521_p4.js", probe, extra_files=RECLAMATION_VM_FILES)
     assert not res["hasPacerStatus5h"] and not res["hasPacerStatus7d"]
     assert res["pacerBarsCount"] == 0 and res["pacerExpChipCount"] == 0 and res["pacerPanels"] == ["5h", "7d"]
-    assert "G 5h" in res["scopedPillHtml"] and "P 5h" in res["scopedPillHtml"] and "API " in res["scopedPillHtml"]
-    assert "G " in res["navPoolText"] and "P " in res["navPoolText"] and "API " in res["navPoolText"]
+    assert "Gemini 5h" in res["scopedPillHtml"] and "Partner 5h" in res["scopedPillHtml"] and "API " in res["scopedPillHtml"]
+    assert "Gemini " in res["navPoolText"] and "Partner " in res["navPoolText"] and ("API " in res["navPoolText"] or "Cap" in res["navPoolText"])
     assert res["errWrap"] and res["errYticks"] == 3 and res["errGrids"] == 4 and res["errXlabels"] >= 2 and not res["errBarSeam"] and res["errStrokeNone"]
     assert len(res["wireRows"]) == 1 and "get_nexus_stats" in res["wireRows"][0]
     assert len(res["modelSeriesNames"]) >= 1

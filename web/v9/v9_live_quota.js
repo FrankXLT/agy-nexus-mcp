@@ -292,13 +292,18 @@
       else slot.chart.resize?.();
     });
   }
-
+  function fmtCapResetShort(iso) {
+    const s = String(iso || "").trim(), ms = s ? Date.parse(s) : NaN;
+    if (!Number.isFinite(ms)) return "";
+    try { return new Intl.DateTimeFormat("en-US", { timeZone: "America/Los_Angeles", month: "short", day: "numeric" }).format(new Date(ms)); } catch (_e) { return ""; }
+  }
   function resolveScopedApiMeta(bundle) {
     const b = bundle?.gemini_api_budget, pApi = bundle?.quota_and_pools?.pacer_summary?.api;
     const rawSt = String(b?.state || "").trim(), upSt = rawSt.toUpperCase();
     if (b ? (b.configured === false || upSt === "NOT CONFIGURED" || upSt === "UNCONFIGURED") : !pApi) return { text: "Not configured", tone: "muted", title: "Gemini API key not configured" };
-    const capped = b?.spend_cap_reached === true || /^(CAP REACHED|CAP_REACHED|SPEND_CAP_REACHED)$/i.test(rawSt);
-    if (capped) return { text: "0% Cap Reached", tone: "fault", capped: true, title: "Gemini API monthly spend cap reached" };
+    const capped = b?.spend_cap_reached === true || b?.spend_cap_latch?.is_capped === true || /^(CAP REACHED|CAP_REACHED|SPEND_CAP_REACHED)$/i.test(rawSt) || bundle?.quota_summary?.api_cap_reached === true;
+    const capResetShort = capped ? fmtCapResetShort(b?.spend_cap_latch?.reset_time || b?.reset_time || bundle?.quota_summary?.api_cap_reset_time || bundle?.api_cap_reset_time) : "";
+    if (capped) return { text: "0% Cap Reached", tone: "fault", capped: true, capResetShort, title: `Gemini API monthly spend cap reached${capResetShort ? ` \u00b7 resets ${capResetShort}` : ""}` };
     const fin = (v, fb) => (v != null && Number.isFinite(Number(v)) ? Number(v) : fb);
     const wins = ["5h", "7d"].map((wk) => {
       const w = b?.windows?.[wk] || pApi?.[wk], lim = fin(w?.limit_usd, 0);
@@ -314,20 +319,19 @@
     const warn = /^(WARN|CAUTION|LOW HEADROOM)$/.test(upSt) || wins.some((w) => w.low);
     return { text, tone: fault ? "fault" : (warn ? "warn" : "nominal"), title };
   }
-
   function renderScopedPacerHtml(bundle) {
     const pools = bundle?.quota_and_pools?.pools || {}, now = Date.now();
     const toneOf = (vals) => { const n = vals.filter((v) => v != null && Number.isFinite(Number(v))).map(Number), mn = n.length ? Math.min(...n) : 100; return mn < 10 ? "fault" : (mn < 25 ? "warn" : "nominal"); };
     const pill = (pool, dotCls, tone, txt, tip, extraCls) => `<span class="v9-spb-pill${extraCls ? ` ${extraCls}` : ""}" data-pool="${pool}" data-tone="${esc(tone)}"${tip ? ` title="${esc(tip)}"` : ""}><span class="v9-pool-dot ${dotCls}" aria-hidden="true"></span><span>${esc(txt)}</span></span>`;
-    let bestBk = null, bestMs = Infinity;
-    const parts = [["google", "is-gemini", "G", pools.google], ["partner", "is-partner", "P", pools.claude || pools.partner]].map(([pk, dot, tag, po]) => {
+    let bestBk = null, bestMs = Infinity, bestWin = "5h";
+    const parts = [["google", "is-gemini", "Gemini", pools.google], ["partner", "is-partner", "Partner", pools.claude || pools.partner]].map(([pk, dot, tag, po]) => {
       const b5 = po?.bucket_5h, b7 = po?.bucket_weekly || po?.bucket_7d, r5 = resolveBucketRemPct(b5), r7 = resolveBucketRemPct(b7);
-      [b5, b7].forEach((bk) => { const ms = bk && bk.has_active_reset !== false && bk.reset_time ? Date.parse(String(bk.reset_time)) : NaN; if (Number.isFinite(ms) && ms > now - 60000 && ms < bestMs) { bestMs = ms; bestBk = bk; } });
+      [["5h", b5], ["7d", b7]].forEach(([wk, bk]) => { const ms = bk && bk.has_active_reset !== false && bk.reset_time ? Date.parse(String(bk.reset_time)) : NaN; if (Number.isFinite(ms) && ms > now - 60000 && ms < bestMs) { bestMs = ms; bestBk = bk; bestWin = wk; } });
       return pill(pk, dot, toneOf([r5, r7]), `${tag} 5h ${formatBucketPct(b5)} \u00b7 7d ${formatBucketPct(b7)}`);
     });
-    const rstShort = bestBk ? formatPacerResetText({ resetTime: bestBk.reset_time, curRem: resolveBucketRemPct(bestBk), state: "ACTIVE" }) : "", api = resolveScopedApiMeta(bundle);
-    parts.push(pill("api", "is-api", api.tone, `API ${api.text}`, api.title, (api.tone === "fault" || api.capped) ? "is-quiet-cap" : ""));
-    if (rstShort) parts.push(`<span class="v9-spb-reset">Reset ${esc(rstShort)}</span>`);
+    const rstShort = bestBk ? formatPacerResetText({ resetTime: bestBk.reset_time, curRem: resolveBucketRemPct(bestBk), state: "ACTIVE" }) : "", apiMeta = resolveScopedApiMeta(bundle);
+    if (rstShort) parts.push(`<span class="v9-spb-reset">${bestWin} reset in ${esc(rstShort)}</span>`);
+    parts.push(apiMeta.capped ? `<span class="v9-pacer-api-chip is-capped" data-pool="api" data-tone="fault" title="${esc(apiMeta.title)}"><span class="v9-pool-cap-dot" aria-hidden="true"></span>${apiMeta.capResetShort ? `API Cap resets ${esc(apiMeta.capResetShort)}` : "API Cap reached"}</span>` : pill("api", "is-api", apiMeta.tone, `API ${apiMeta.text}`, apiMeta.title, apiMeta.tone === "fault" ? "is-quiet-cap" : ""));
     return parts.join("");
   }
   function bindScopedToggleBtn(btn) {
@@ -358,7 +362,6 @@
     }
     if (hasCl(card)) card.classList.toggle("hidden", !scopedPacerExpanded);
   }
-
   function expandScopedPacer() {
     const doc = getDoc(), card = doc?.getElementById?.("v9LiveQuotaCard") || null;
     scopedPacerExpanded = true;
@@ -367,7 +370,6 @@
     resizePacerCharts();
     return card;
   }
-
   const getCardEl = (doc) => doc?.getElementById?.("v9LiveQuotaCard") || doc?.getElementById?.("v9LiveQuotaHost") || null;
   const isDarkTheme = (doc) => String(doc?.documentElement?.getAttribute?.("data-theme") || doc?.documentElement?.dataset?.theme || V9.state?.theme || "").trim().toLowerCase().startsWith("dark");
   const readCssVar = (doc, name, fb) => {
@@ -491,8 +493,7 @@
   }
   V9.LiveQuota = {
     render, dispose, ensurePacerLoaded, resolvePacerDoc, buildPacerPeriodSpec, setAdvisorOpen, setPoolFilter, expandScopedPacer,
-    getPoolFilter: () => poolFilter, isPoolActive, selectCellSeries, computeVelocityProjection, formatRunAdvisorModel,
-    formatPacerResetText, formatPacerResetClock, renderFooterRowHtml, renderPanelFooterHtml, renderPoolFooterLegendHtml,
-    renderScopedPacerHtml, tunePacerOption, getLastBundle: () => lastBundle,
+    getPoolFilter: () => poolFilter, isPoolActive, selectCellSeries, computeVelocityProjection, formatRunAdvisorModel, formatPacerResetText,
+    formatPacerResetClock, renderFooterRowHtml, renderPanelFooterHtml, renderPoolFooterLegendHtml, renderScopedPacerHtml, tunePacerOption, getLastBundle: () => lastBundle,
   };
 })();

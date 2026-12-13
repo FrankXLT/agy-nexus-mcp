@@ -289,7 +289,7 @@
     host.replaceChildren();
     const bar = htmlEl("div", "v9-git-mobile-triggerbar"), active = rows.find((r) => r.id === selectedId || r.shortSha === selectedId) || rows[0] || null;
     const br = active?.branch || model?.head_branch || model?.default_branch || "main";
-    const sha = active?.isWorkingTip ? (active.dirtyCount > 0 ? `${active.dirtyCount} dirty` : "working") : (active?.shortSha || String(model?.head_sha || "").slice(0, 7) || "HEAD");
+    const sha = active?.isWorkingTip ? (active.dirtyCount > 0 ? `${active.dirtyCount} uncommitted` : "working") : (active?.shortSha || String(model?.head_sha || "").slice(0, 7) || "HEAD");
     const btn = htmlEl("button", "v9-git-mobile-timeline-btn", null, { type: "button", "aria-expanded": String(isOpen), "aria-label": `Timeline on ${br}` });
     btn.append(htmlEl("span", "v9-git-mobile-trigger-title", "Timeline"), htmlEl("span", "v9-git-pill is-branch", br), htmlEl("span", `v9-git-pill${active?.isWorkingTip && active.dirtyCount > 0 ? " is-dirty" : ""}`, sha), htmlEl("span", "v9-git-mobile-trigger-count", `${rows.length}`));
     btn.addEventListener("click", () => { rs.lastTriggerEl = btn; triggerToggleOpen(!rs.open, "mobile-btn"); });
@@ -324,9 +324,9 @@
   }
   function buildDrawerFilters(model) {
     const row = htmlEl("div", "v9-git-drawer-filters");
-    const brOpts = [["all", "All Branches"], ...(model?.branches || []).map((b) => [b.ref || b.name, b.tag ? `${b.name} (${b.tag})` : b.name]), ...(model?.worktrees || []).map((w) => [`wt:${w.worktree_id}`, `wt: ${w.label || w.branch || w.worktree_id}`])];
+    const brOpts = [["all", "All Branches"], ...(model?.branches || []).map((b) => [b.ref || b.name, b.tag ? `${b.name} (${b.tag})` : b.name]), ...(model?.worktrees || []).map((w) => [`wt:${w.worktree_id}`, `worktree: ${w.branch || w.label || w.worktree_id}`])];
     const auOpts = [["all", "All Authors"], ...(model?.collaborators || []).map((c) => [`author:${c.initials || c.name}`, `${c.name} (${c.initials})`])];
-    const stOpts = [["all", "All Status"], ["active", "Active Only"], ["dirty", "Dirty / Working"], ...(model?.sessions || []).map((s) => [`session:${s.conversation_id}`, `Session ${s.short_id || s.conversation_id.slice(0, 8)}`])];
+    const stOpts = [["all", "All Status"], ["active", "Active Only"], ["dirty", "Uncommitted / Working"], ...(model?.sessions || []).map((s) => [`session:${s.conversation_id}`, `Session ${s.short_id || s.conversation_id.slice(0, 8)}`])];
     const brSel = makeSelect(brOpts, rs.branchRef, "Branch or worktree", (v) => { rs.branchRef = v || "all"; rs.selectedTarget = rs.branchRef === "all" ? "" : rs.branchRef; emitFilter("branchRef", rs.branchRef); });
     const auSel = makeSelect(auOpts, rs.ownerMode.startsWith("author:") ? rs.ownerMode : "all", "Author filter", (v) => { rs.ownerMode = v || "all"; emitFilter("ownerMode", rs.ownerMode); });
     const stSel = makeSelect(stOpts, rs.statusFilter, "Status filter", (v) => { rs.statusFilter = v || "all"; emitFilter("statusFilter", rs.statusFilter); });
@@ -346,7 +346,7 @@
     btn.append(htmlEl("span", "v9-git-lane-dot"), htmlEl("span", "v9-git-lane-name", b.name));
     if (b.ahead > 0 || b.behind > 0) btn.appendChild(htmlEl("span", "v9-git-ab-pill", `+${b.ahead}/-${b.behind}`));
     else if (b.tag) btn.appendChild(htmlEl("span", "v9-git-ab-pill", b.tag));
-    if (b.isWorktree) btn.appendChild(htmlEl("span", "v9-git-wt-tag", "wt"));
+    if (b.isWorktree) btn.appendChild(htmlEl("span", "v9-git-wt-tag", "worktree"));
     if (b.dirtyCount > 0) btn.appendChild(htmlEl("span", "v9-git-dirty-dot"));
     btn.addEventListener("click", () => {
       const next = b.ref || b.name || (b.worktree ? `wt:${b.worktree.worktree_id}` : "all"), toggled = rs.branchRef === next ? "all" : next;
@@ -383,7 +383,7 @@
     const btn = htmlEl("button", `v9-git-commit-row${row.isWorkingTip ? " is-tip" : ""}${sel ? " is-selected" : ""}`, null, { type: "button", "data-node-id": row.id, "aria-pressed": String(sel) });
     const body = htmlEl("span", "v9-git-commit-body"), meta = htmlEl("span", "v9-git-commit-meta");
     meta.appendChild(htmlEl("span", "v9-git-node-sha", row.isWorkingTip ? "working" : row.shortSha));
-    if (row.isWorkingTip) meta.appendChild(htmlEl("span", `v9-git-pill${row.dirtyCount > 0 ? " is-dirty" : " is-clean"}`, row.dirtyCount > 0 ? `${row.dirtyCount} dirty` : "clean"));
+    if (row.isWorkingTip) meta.appendChild(htmlEl("span", `v9-git-pill${row.dirtyCount > 0 ? " is-dirty" : " is-clean"}`, row.dirtyCount > 0 ? `${row.dirtyCount} uncommitted` : "clean"));
     if (row.waveLabel || row.handoffId) meta.appendChild(htmlEl("span", "v9-git-pill is-wave", row.waveLabel || row.handoffId));
     if (row.shortSession) meta.appendChild(htmlEl("span", "v9-git-pill is-session", row.shortSession));
     if (row.tag) meta.appendChild(htmlEl("span", "v9-git-pill", row.tag));

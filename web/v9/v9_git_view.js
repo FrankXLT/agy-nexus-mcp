@@ -133,7 +133,7 @@
     inspectBtn.addEventListener("click", () => inspectProjectGit(repo));
     head.append(titleWrap, inspectBtn);
     const meta = el("div", "v9-git-rollup-meta"), rawBr = sum.branch_count ?? repo.branch_count, brCount = rawBr != null ? Number(rawBr) : 1;
-    meta.appendChild(Boolean(sum.unborn || repo.unborn || brCount === 0) ? el("span", "v9-git-unborn", "unborn") : el("span", null, `${brCount} ${brCount === 1 ? "branch" : "branches"}`));
+    meta.appendChild(Boolean(sum.unborn || repo.unborn || brCount === 0) ? el("span", "v9-git-unborn", "No commits yet") : el("span", null, `${brCount} ${brCount === 1 ? "branch" : "branches"}`));
     const shortSha = String(sum.short_sha || repo.short_sha || (sum.head_sha || repo.head_sha || "").slice(0, 7)).trim();
     if (shortSha) meta.appendChild(el("span", null, shortSha));
     const owners = Array.from(new Set((repo.worktrees || []).map((w) => w.owner_initials).filter(Boolean))), pills = el("div", "v9-git-rollup-pills v9-git-rollup-inline");
@@ -143,7 +143,7 @@
     const segs = [tok(sum.active_branch || repo.default_branch || "main")];
     if (dPlus > 0 || dMinus > 0) segs.push(tok(`+${dPlus} / -${dMinus}`));
     if (wtCount > 1) segs.push(tok(`${wtCount} worktrees`));
-    segs.push(dirty > 0 ? el("span", "v9-git-pill is-dirty", `${dirty} dirty`) : tok("Clean"));
+    segs.push(dirty > 0 ? el("span", "v9-git-pill is-dirty", `${dirty} uncommitted`) : tok("Clean"));
     if (sess > 0) segs.push(tok(`${sess} ${sess === 1 ? "session" : "sessions"}${owners.length ? ` \u00b7 ${owners.join(", ")}` : ""}`));
     segs.forEach((s, i) => { if (i > 0) pills.appendChild(document.createTextNode(" \u00b7 ")); pills.appendChild(s); });
     card.append(head, meta, pills);
@@ -159,7 +159,7 @@
     const hotRegistered = typeof V9.CockpitNav?.countHotPrimaryRepos === "function" ? V9.CockpitNav.countHotPrimaryRepos(repos) : activeDirty; syncDirtyBadge(hotRegistered);
     const hdr = el("div", "v9-git-hdr"), hLeft = el("div", "v9-git-hdr-left");
     const repoCountTxt = `${primaryRepos.length} ${primaryRepos.length === 1 ? "repository" : "repositories"}`;
-    const subTxt = primaryRepos.length ? (activeDirty > 0 ? `${repoCountTxt} \u00b7 ${activeDirty} active/dirty` : `${repoCountTxt} \u00b7 all clean`) : repoCountTxt;
+    const subTxt = primaryRepos.length ? (activeDirty > 0 ? `${repoCountTxt} \u00b7 ${activeDirty} with local changes` : `${repoCountTxt} \u00b7 all clean`) : repoCountTxt;
     hLeft.append(el("h2", "v9-git-hdr-title", "Git"), el("span", "v9-git-hdr-sub", subTxt));
     hdr.appendChild(hLeft); stage.appendChild(hdr);
     if (!repos.length) { stage.appendChild(el("div", "v9-git-diff-empty", "No Git repositories detected for this workspace.")); host.appendChild(stage); return; }
@@ -317,7 +317,8 @@
     const host = getHost(), seq = vs.loadSeq, act = typeof document !== "undefined" ? document.activeElement : null;
     const wasRailNode = Boolean(act?.closest?.(".v9-git-node[data-node-id]")), wasInDrawer = Boolean(act?.closest?.(".v9-git-drawer, .v9-git-drawer-host"));
     vs.lastTriggerNodeId = row?.id || sel.id;
-    vs.lastTriggerEl = act?.closest?.(".v9-git-rail-host, .v9-git-drawer-host, .v9-git-graph-pane") ? act : (host?.querySelector?.(`[data-node-id="${sel.id}"]`) || null);
+    const escNodeId = String(sel.id).replace(/["\\]/g, "\\$&");
+    vs.lastTriggerEl = act?.closest?.(".v9-git-rail-host, .v9-git-drawer-host, .v9-git-graph-pane") ? act : (host?.querySelector?.(`[data-node-id="${escNodeId}"]`) || null);
     Object.assign(vs, { selectedNodeId: sel.id, selectedPath: "", commitFiles: null, diffScope: sel.kind === "commit" ? "commit" : "unstaged", mobilePane: "inspector" });
     setMobilePaneAttr(host, "inspector");
     if (!vs.drawerPinned && vs.railOpen) { vs.railOpen = false; syncShellDrawerAttrs(host); V9.GitRail?.updateDrawerOpen?.(host?.querySelector?.(".v9-git-drawer-host"), { open: false, pinned: false }); }

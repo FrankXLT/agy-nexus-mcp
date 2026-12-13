@@ -232,11 +232,11 @@
       btn.type = "button";
       btn.setAttribute("data-lane", String(Math.abs(Math.trunc(Number(lane.id || 0))) % 6));
       btn.setAttribute("aria-pressed", selected ? "true" : "false");
-      btn.setAttribute("aria-label", `${br.name}${ahead || behind ? `, +${ahead}/-${behind}` : ""}${wt ? `, worktree ${wt.label || wt.worktree_id}` : ""}${dirty > 0 ? `, ${dirty} dirty` : ""}`);
+      btn.setAttribute("aria-label", `${br.name}${ahead || behind ? `, +${ahead}/-${behind}` : ""}${wt ? `, worktree ${wt.label || wt.worktree_id}` : ""}${dirty > 0 ? `, ${dirty} uncommitted` : ""}`);
       btn.append(htmlEl("span", "v9-git-lane-dot"), htmlEl("span", "v9-git-lane-name", br.name));
       if (ahead > 0 || behind > 0) btn.appendChild(htmlEl("span", "v9-git-ab-pill", `+${ahead}/-${behind}`));
       else if (br.tag) btn.appendChild(htmlEl("span", "v9-git-ab-pill", br.tag));
-      if (wt) btn.appendChild(htmlEl("span", "v9-git-wt-tag", wt.is_main || wt.is_primary ? "main wt" : "wt"));
+      if (wt) btn.appendChild(htmlEl("span", "v9-git-wt-tag", wt.is_main || wt.is_primary ? "main worktree" : "worktree"));
       if (dirty > 0) {
         const dot = htmlEl("span", "v9-git-dirty-dot");
         dot.setAttribute("title", `${dirty} uncommitted changes`);
@@ -282,8 +282,8 @@
     const parts = [row.isWorkingTip ? "Working tip" : `Commit ${row.shortSha}`];
     if (row.branch) parts.push(`on ${row.branch}`);
     if (row.ageText) parts.push(row.ageText);
-    parts.push(row.subject, row.isWorkingTip ? (row.dirtyCount > 0 ? `${row.dirtyCount} dirty files` : "clean") : `Tier ${row.tier}`);
-    if (row.shortSession) parts.push(`session ${row.shortSession}`);
+    parts.push(row.subject, row.isWorkingTip ? (row.dirtyCount > 0 ? `${row.dirtyCount} uncommitted files` : "clean") : (row.shortSession ? `session ${row.shortSession}` : "unlinked commit"));
+    if (row.isWorkingTip && row.shortSession) parts.push(`session ${row.shortSession}`);
     if (row.waveLabel || row.handoffId) parts.push(row.waveLabel || row.handoffId);
     if (row.authorName) parts.push(`by ${row.authorName}`);
     return parts.join(", ");
@@ -312,7 +312,7 @@
     g.appendChild(svgEl("text", { class: "v9-git-node-sha", x: railsEndX, y: row.y + 13 }, row.shortSha));
     let px = railsEndX + Math.max(46, Math.ceil(row.shortSha.length * 6.8 + 10));
     const pillFits = (txt) => Boolean(txt) && (px + Math.max(24, Math.ceil(String(txt).length * 6.7 + 12)) + 4 <= svgW - 4);
-    if (row.isWorkingTip && pillFits(row.dirtyCount > 0 ? `${row.dirtyCount} dirty` : "clean")) px = drawSvgPill(g, px, row.y + 9.5, row.dirtyCount > 0 ? `${row.dirtyCount} dirty` : "clean", row.dirtyCount > 0 ? "is-dirty" : "");
+    if (row.isWorkingTip && pillFits(row.dirtyCount > 0 ? `${row.dirtyCount} uncommitted` : "clean")) px = drawSvgPill(g, px, row.y + 9.5, row.dirtyCount > 0 ? `${row.dirtyCount} uncommitted` : "clean", row.dirtyCount > 0 ? "is-dirty" : "");
     if (row.tag && pillFits(row.tag)) px = drawSvgPill(g, px, row.y + 9.5, row.tag, "");
     if (row.shortSession && (row.tier <= 2 || row.isWorkingTip) && pillFits(row.shortSession)) px = drawSvgPill(g, px, row.y + 9.5, row.shortSession, "is-session");
     if ((row.waveLabel || row.handoffId) && row.tier <= 2 && pillFits(row.waveLabel || row.handoffId)) px = drawSvgPill(g, px, row.y + 9.5, row.waveLabel || row.handoffId, "is-wave");

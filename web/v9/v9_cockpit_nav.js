@@ -181,6 +181,7 @@
   }
 
   function resolvePoolSummary(bundle, bootDoc) {
+    if (typeof V9.PoolPopover?.resolvePoolSummary === "function") return V9.PoolPopover.resolvePoolSummary(bundle, bootDoc);
     const resRem = typeof V9.QuotaCards?.resolveRemainingPct === "function"
       ? V9.QuotaCards.resolveRemainingPct
       : ((b) => (b && b.remaining_pct != null ? Number(b.remaining_pct) : (b && b.used_pct != null ? 100 - Number(b.used_pct) : 100)));
@@ -315,15 +316,15 @@
     if (pickerTxt) pickerTxt.textContent = scoped ? projName : `All Projects (${projects.length})`;
     syncPickerRepoBadge(pickerBtn, pickerTxt, scoped, repo);
     clearBtn?.classList?.toggle?.("hidden", !scoped);
-    const poolMeta = scoped ? resolvePoolSummary(st.bundle, st.bootDoc) : null;
-    ["v9PoolJumpBtn", "v9Row2PoolJumpBtn"].forEach((btnId) => {
-      const poolBtn = getEl(btnId); if (!poolBtn) return;
-      poolBtn.classList?.toggle?.("hidden", !scoped); poolBtn.setAttribute?.("title", "Jump to 5h & 7d Quota Pacers");
-      if (scoped && poolMeta) {
-        poolBtn.textContent = poolMeta.text;
-        if (poolMeta.tone) poolBtn.setAttribute("data-tone", poolMeta.tone); else poolBtn.removeAttribute?.("data-tone");
+    const unlocked = Boolean(st.passphrase || st.sessionUnlocked || st.demoMode || st.bundle || st.bootDoc);
+    if (typeof V9.PoolPopover?.syncPill === "function") V9.PoolPopover.syncPill(st.bundle, st.bootDoc, { unlocked });
+    else {
+      const poolMeta = resolvePoolSummary(st.bundle, st.bootDoc), poolBtn = getEl("v9PoolJumpBtn");
+      if (poolBtn) {
+        poolBtn.classList?.toggle?.("hidden", !unlocked); poolBtn.setAttribute?.("title", "Jump to 5h & 7d Quota Pacers");
+        if (poolMeta) { poolBtn.textContent = poolMeta.text; if (poolMeta.tone) poolBtn.setAttribute("data-tone", poolMeta.tone); else poolBtn.removeAttribute?.("data-tone"); }
       }
-    });
+    }
   }
 
   function keepQuietSansEl(el) {
@@ -477,8 +478,8 @@
     bindOnce(getEl("v9BrandLink"), (ev) => { if (V9.state?.soloProject) { ev?.preventDefault?.(); selectProjectScope(""); } });
     bindOnce(getEl("v9ProjectPickerBtn"), () => V9.ProjectsModal?.open?.());
     bindOnce(getEl("v9ClearProjectBtn"), () => selectProjectScope(""));
-    bindOnce(getEl("v9PoolJumpBtn"), () => jumpToQuotaPacers());
-    bindOnce(getEl("v9Row2PoolJumpBtn"), () => jumpToQuotaPacers());
+    bindOnce(getEl("v9PoolJumpBtn"), (ev) => (typeof V9.PoolPopover?.togglePopover === "function" ? V9.PoolPopover.togglePopover(ev) : jumpToQuotaPacers()));
+    V9.PoolPopover?.bindEvents?.();
     bindOnce(getEl("v9LaunchCardBtn"), () => openLaunchCard());
     bindOnce(getEl("v9OpenUploadBtn"), () => { if (!getEl("v9UploadDialog")?.open) V9.Workspace?.openUploadWithFiles?.([]); });
     [getEl("v9CockpitTabs"), getEl("v9MobileBottomNav")].filter(Boolean).forEach((host) => {

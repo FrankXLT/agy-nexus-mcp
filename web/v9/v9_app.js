@@ -56,7 +56,7 @@
     if (authOverlay) { if (unlocked) authOverlay.setAttribute?.("aria-hidden", "true"); else authOverlay.removeAttribute?.("aria-hidden"); }
     [["v9AuthOverlay", unlocked], ["v9AppShell", !unlocked], ["v9ProjectPickerBtn", !unlocked], ["v9LaunchCardBtn", !unlocked], ["v9Row2Bar", !unlocked], ["v9MobileBottomNav", !unlocked], ["v9NoticeWrap", !unlocked], ["v9LockBtn", !unlocked || isStatic], ...VIEW_SECTIONS.map(([key, id]) => [id, !(unlocked && view === key)])].forEach(([id, hide]) => document.getElementById(id)?.classList.toggle("hidden", hide));
     if (!unlocked) ["v9ClearProjectBtn", "v9PoolJumpBtn", "v9OpenUploadBtn", "v9Row2RepoLink"].forEach((id) => document.getElementById(id)?.classList.add("hidden"));
-    else { V9.CatalogBanner?.refreshUi?.(); syncCockpitChrome({ view }); }
+    else { V9.CatalogBanner?.refreshUi?.(); syncCockpitChrome({ view }); if (V9.PoolPopover?.syncPill) V9.PoolPopover.syncPill(st.bundle, st.bootDoc, { unlocked }); else document.getElementById("v9PoolJumpBtn")?.classList.remove("hidden"); }
   }
   function lockAndReset(reasonMsg) {
     statsSeq += 1; ++wsTreeSeq; ++notesSeq; bootFetched = false; gitReposBootPrefetched = false; lastPacerPeriodSig = ""; loadedBundlePid = "__init__"; activeRenderedView = ""; setUpdatingHint(false);
@@ -70,7 +70,7 @@
     st.cockpitView = "analytics"; st.surfaceView = "analytics"; st.wsSubView = "docs";
     st.heatPinned = false; st.heatSelectedDate = ""; st.heatPeriodKey = ""; st.projectCaptureCounts = {}; st.notesData = null; st.notesLoading = false; st.notesAttempted = false; st.notesSelectedId = ""; st.releaseInfo = null;
     ["openProjects", "showAllSessionsForProject", "projectCapturesLoaded", "projectCapturesPending"].forEach((k) => { if (st[k] instanceof Set) st[k].clear(); });
-    V9.ProfileDrawer?.close?.(false); V9.IssueMarkup?.close?.(); V9.Settings?.closeDialog?.(false); V9.AboutModal?.closeDialog?.(false); V9.QuotaCards?.setIdePopoverOpen?.(false, false); V9.ErrorsDrawer?.close?.();
+    V9.ProfileDrawer?.close?.(false); V9.IssueMarkup?.close?.(); V9.Settings?.closeDialog?.(false); V9.AboutModal?.closeDialog?.(false); V9.QuotaCards?.setIdePopoverOpen?.(false, false); V9.PoolPopover?.reset?.(); document.getElementById("v9PoolJumpBtn")?.classList.add("hidden"); V9.ErrorsDrawer?.close?.();
     const dd = document.getElementById("v9DropsDrawer"); if (dd) dd.innerHTML = "";
     ["v9ProjectsDialog", "v9LaunchCardDialog", "v9LightboxDialog", "sheetExportDialog", "v9UploadDialog", "v9CatalogDiffDialog", "v9BudgetLimitsDialog", "v9CapturesDialog", "v9SettingsDialog", "v9AboutDialog", "v9LeaseApprovalDialog"].forEach((id) => { const dlg = document.getElementById(id); if (dlg && dlg.open) dlg.close(); });
     V9.Notifications?.stopSSE?.(); V9.Notifications?.reset?.(); V9.CatalogBanner?.reset?.(); V9.Analytics?.resetHydration?.(); V9.QuotaCaret?.clearCache?.(); V9.ErrorsCard?.render?.(null);
@@ -79,7 +79,7 @@
     V9.Charts?.disposeAll?.(); V9.LiveQuota?.dispose?.(); V9.DemoQuota?.resetLimits?.(); V9.Lightbox?.reset?.(); V9.Gallery?.reset?.();
     if (window.GallerySelect) { window.GallerySelect.clearSelection(); window.GallerySelect.cleanupGestures(); }
     V9.Workspace?.resetSensitiveState?.(); V9.WorkspaceNotes?.reset?.(); V9.GitHubAuth?.reset?.(); V9.IssueTracker?.reset?.(); V9.GitView?.reset?.(); V9.CockpitNav?.updateGitBadgeCount?.(null);
-    ["v9CatalogAlertHost", "v9LiveAlertsHost", "v9CatalogDiffBody", "v9KpiGrid", "v9BillingKpiGrid", "v9ClientBillingHost", "v9ScopedPacerHost", "v9LiveQuotaCard", "v9HeatHost", "v9ModelTableBody", "v9SubagentTableBody", "v9ProjTableWrap", "v9WireClientHost", "v9WireCallsHost", "v9HealthBody", "v9HealthDrawerSummary", "v9HeatSummary", "v9ModelPlotSub", "v9SubPlotSub", "v9ProjPlotSub", "v9ProjFoot", "v9CadenceSub", "v9CadenceFoot", "v9BillingBody", "v9BillingSub", "v9BillingFoot", "v9ApiBudgetBody", "v9ApiBudgetSub", "v9ApiBudgetFoot", "v9WireSub", "v9HealthSummary", "v9PeriodTriggerLabel", "v9ErrorsCard", "v9EfficiencyCard", "v9HandoffsHost", "v9RelaysHost", "v9DocsHomeRollup", "v9GitHost", "v9LaunchCardBody"].forEach((id) => { const el = document.getElementById(id); if (el) el.innerHTML = ""; });
+    ["v9CatalogAlertHost", "v9LiveAlertsHost", "v9CatalogDiffBody", "v9KpiGrid", "v9BillingKpiGrid", "v9ClientBillingHost", "v9ScopedPacerHost", "v9LiveQuotaCard", "v9HeatHost", "v9ModelTableBody", "v9SubagentTableBody", "v9ProjTableWrap", "v9WireClientHost", "v9WireCallsHost", "v9HealthBody", "v9HealthDrawerSummary", "v9HeatSummary", "v9ModelPlotSub", "v9SubPlotSub", "v9ProjPlotSub", "v9ProjFoot", "v9CadenceSub", "v9CadenceFoot", "v9BillingBody", "v9BillingSub", "v9BillingFoot", "v9ApiBudgetBody", "v9ApiBudgetSub", "v9ApiBudgetFoot", "v9WireSub", "v9HealthSummary", "v9PeriodTriggerLabel", "v9ErrorsCard", "v9EfficiencyCard", "v9HandoffsHost", "v9RelaysHost", "v9DocsHomeRollup", "v9GitHost", "v9LaunchCardBody", "v9PoolPopover"].forEach((id) => { const el = document.getElementById(id); if (el) el.innerHTML = ""; });
     const inp = document.getElementById("v9PassInput"); if (inp) { inp.value = ""; inp.removeAttribute?.("aria-invalid"); }
     resetUnlockBtn();
     const statusEl = document.getElementById("v9AuthStatus"); if (statusEl) statusEl.textContent = reasonMsg || "";
@@ -194,7 +194,7 @@
     const prevMetric = st.metric, next = applyViewState(normalizeView(target, Boolean(st.soloProject)));
     activeRenderedView = next;
     const keepScroll = (prevView === "analytics" || prevView === "billing") && (next === "analytics" || next === "billing");
-    V9._periodPopover?.closePeriodPopover?.(false); closeNoticePopover(false); V9.ProjectsModal?.close?.(); V9.ProfileDrawer?.close?.(false);
+    V9._periodPopover?.closePeriodPopover?.(false); closeNoticePopover(false); V9.PoolPopover?.closePopover?.(false); V9.ProjectsModal?.close?.(); V9.ProfileDrawer?.close?.(false);
     const diffDlg = document.getElementById("v9CatalogDiffDialog");
     if (next !== "billing" && diffDlg?.open) diffDlg.close();
     if (next !== "billing" && next !== "analytics") {
@@ -351,7 +351,7 @@
     function openPeriodPopover(focusItem) {
       const pBtn = document.getElementById("v9PeriodPickerBtn"), pPop = document.getElementById("v9PeriodPopover");
       if (!pPop || !pBtn) return;
-      closeNoticePopover(false);
+      closeNoticePopover(false); V9.PoolPopover?.closePopover?.(false);
       pPop.style.removeProperty("inset-inline-start"); pPop.style.removeProperty("inset-inline-end"); pPop.style.removeProperty("transform"); pPop.classList.remove("hidden"); pBtn.setAttribute("aria-expanded", "true"); document.getElementById("v9Row2Bar")?.classList?.add("is-popover-open");
       const isFixed = typeof getComputedStyle === "function" && getComputedStyle(pPop).position === "fixed", pad = 12, vw = window.innerWidth || 1024;
       if (isFixed) pPop.style.transform = "none";
@@ -362,11 +362,12 @@
       if (focusItem) { const enabled = Array.from(pPop.querySelectorAll(".v9-period-opt")).filter((el) => !el.disabled); (enabled.find((el) => el.getAttribute("aria-checked") === "true") || enabled[0])?.focus(); }
     }
     document.addEventListener("click", (e) => {
-      const pWrap = document.getElementById("v9PeriodWrap"), nWrap = document.getElementById("v9NoticeWrap");
+      const pWrap = document.getElementById("v9PeriodWrap"), nWrap = document.getElementById("v9NoticeWrap"), poolWrap = document.getElementById("v9PoolWrap");
       if (pWrap && typeof pWrap.contains === "function" && !pWrap.contains(e.target)) closePeriodPopover(false);
       if (nWrap && typeof nWrap.contains === "function" && !nWrap.contains(e.target)) closeNoticePopover(false);
+      if (poolWrap && typeof poolWrap.contains === "function" && !poolWrap.contains(e.target)) V9.PoolPopover?.closePopover?.(false);
     });
-    document.addEventListener("keydown", (e) => { if (!document.querySelector("dialog[open]") && e.key === "Escape") { closePeriodPopover(true); closeNoticePopover(true); } });
+    document.addEventListener("keydown", (e) => { if (!document.querySelector("dialog[open]") && e.key === "Escape") { closePeriodPopover(true); closeNoticePopover(true); const pp = document.getElementById("v9PoolPopover"); if (pp && !pp.classList.contains("hidden")) V9.PoolPopover?.closePopover?.(true); } });
     V9._periodPopover = { openPeriodPopover, closePeriodPopover };
   }
   function bindAuthEvents() {
@@ -427,7 +428,7 @@
       if (nowMob !== lastMobileHeat) { lastMobileHeat = nowMob; if (!st.heatPinned) st.heatWeeks = nowMob ? 26 : 53; if (st.bundle) V9.Heatmap?.renderHeatmap?.(st.bundle); }
       if (st.bundle && st.cockpitView === "analytics") { V9.Charts?.scheduleRealign?.(); V9.LiveQuota?.resizePacerCharts?.(); }
       else if (st.bundle && st.cockpitView === "billing") { V9.Charts?.renderWireChart?.(st.bundle); V9.BillingClient?.resizeCharts?.(); }
-      syncCockpitChrome();
+      if (isUnlocked()) syncCockpitChrome();
       if (isUnlocked() && V9.Workspace?.syncResponsiveMode) V9.Workspace.syncResponsiveMode();
     });
   }

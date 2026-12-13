@@ -122,20 +122,19 @@
     const ps = b.project_scope, k = b.kpis || {}, p = b.period || {}, cb = ps.context_budget || {}, activeTile = (V9.state && V9.state.projectKpiTile) || "";
     const seam = Math.max(1, Number(cb.rollover_seam_steps || cb.seam_steps || 700)), maxSteps = Math.max(0, Number(cb.max_session_steps ?? cb.max_steps ?? 0));
     const headroomPct = Math.max(0, 100 - Math.min(100, Math.max(0, Math.round((maxSteps / seam) * 100))));
-    const healthState = (maxSteps >= seam || headroomPct <= 5) ? "fault" : (headroomPct < 20 ? "warn" : "nominal"), healthPill = maxSteps >= seam ? "Over Seam" : (headroomPct < 20 ? "Seam Watch" : `Ctx ${headroomPct}% left`);
+    const healthState = (maxSteps >= seam || headroomPct <= 5) ? "fault" : (headroomPct < 20 ? "warn" : "nominal"), healthPill = maxSteps >= seam ? `${V9.fmtNum(seam)}+ Steps` : (headroomPct < 20 ? "Seam Watch" : `Context ${headroomPct}% left`);
     const totalSess = Number(ps.total_sessions || 0), activeSess = Number(ps.active_sessions_count || 0), actDays = Number(ps.active_days || k.active_days || 0);
     const runningCount = Number(ps.running_count ?? cb.running_count ?? 0), idleCount = Number(ps.idle_count ?? cb.idle_count ?? Math.max(0, totalSess - runningCount));
-    const seamCue = maxSteps >= seam ? "Rollover due" : (headroomPct < 20 ? "Near seam" : "Within seam"), sharePct = Number(ps.share_of_workstation_pct ?? ps.share_of_fleet_pct ?? 0).toFixed(1), peak = k.peak_day || {};
+    const seamCue = maxSteps >= seam ? "New chat suggested" : (headroomPct < 20 ? "Near limit" : "Healthy"), sharePct = Number(ps.share_of_workstation_pct ?? ps.share_of_fleet_pct ?? 0).toFixed(1), peak = k.peak_day || {};
     const tools = Number(k.window_tool_calls ?? k.period_tool_calls ?? ps.window_tool_calls ?? 0), cachedRaw = k.cached_pct ?? k.cache_hit_pct;
     const tokMeta = [cachedRaw != null && Number.isFinite(Number(cachedRaw)) ? `${Math.round(Number(cachedRaw))}% cached` : null, `${fmtTok(ps.avg_tokens_per_session || 0)}/sess`, `${V9.fmtNum(tools)} tools`].filter(Boolean).slice(0, 2);
-    const mcp = summarizeProjectMcps(b, ps), mcpMeta = mcp.wsCount > 0 ? [`${V9.fmtNum(mcp.wsTools)} ws`, `${V9.fmtNum(mcp.glTools)} global tools`] : [`${V9.fmtNum(mcp.tools)} tools`, `${mcp.kb.toFixed(1)} KB`];
-    const mcpVal = (mcp.wsCount > 0 || mcp.glCount > 0) ? (mcp.glCount > 0 ? `${mcp.wsCount} Workspace \u00b7 ${mcp.glCount} Global` : `${mcp.wsCount} Workspace`) : "0 Workspace";
-    const mcpShort = (mcp.wsCount > 0 || mcp.glCount > 0) ? (mcp.glCount > 0 ? `${mcp.wsCount} WS \u00b7 ${mcp.glCount} Glb` : `${mcp.wsCount} WS`) : "0 WS";
+    const mcp = summarizeProjectMcps(b, ps), mcpMeta = mcp.wsCount > 0 ? [`${V9.fmtNum(mcp.wsTools)} project`, `${V9.fmtNum(mcp.glTools)} global tools`] : (mcp.glCount > 0 ? [`${V9.fmtNum(mcp.glTools)} global tools`] : ["No active servers"]);
+    const mcpText = (mcp.wsCount > 0 || mcp.glCount > 0) ? (mcp.glCount > 0 ? `${mcp.wsCount} Project \u00b7 ${mcp.glCount} Global` : `${mcp.wsCount} Project`) : "0 Project";
     grid.innerHTML = [
-      kpiCardMarkup({ tile: "steps", activeMetric: activeTile === "steps", label: "Project Throughput", value: `${V9.fmtNum(k.window_steps || 0)} steps`, badge: `${actDays}/${Number(p.total_days || 0)}d`, meta: [`${sharePct}%`, `${V9.fmtNum(k.avg_daily_steps || 0)}/d`, `Peak ${fmtPeakDate(peak.date)}`] }),
+      kpiCardMarkup({ tile: "steps", activeMetric: activeTile === "steps", label: "Steps and Tools", value: `${V9.fmtNum(k.window_steps || 0)} steps`, badge: `${actDays}/${Number(p.total_days || 0)}d`, meta: [`${sharePct}%`, `${V9.fmtNum(k.avg_daily_steps || 0)}/d`, `Peak ${fmtPeakDate(peak.date)}`] }),
       kpiCardMarkup({ tile: "tokens", activeMetric: activeTile === "tokens", label: "Tokens and Cache", value: fmtTok(k.window_tokens || 0), badge: `${activeSess}/${totalSess} sess`, meta: tokMeta }),
       kpiCardMarkup({ tile: "session_health", activeMetric: false, label: "Session & Context Health", labelHtml: '<span class="v9-kpi-lbl-full">Session &amp; Context Health</span><span class="v9-kpi-lbl-short" aria-hidden="true">Sessions</span>', value: `${runningCount} running \u00b7 ${idleCount} idle`, valueHtml: `<span class="v9-kpi-val-full">${runningCount} running \u00b7 ${idleCount} idle</span><span class="v9-kpi-val-short" aria-hidden="true">${runningCount} run \u00b7 ${idleCount} idle</span>`, state: healthState, pill: healthPill, meta: [`Max ${V9.fmtNum(maxSteps)}/${V9.fmtNum(seam)}`, seamCue] }),
-      kpiCardMarkup({ tile: "workspace_mcps", activeMetric: false, label: "Workspace MCPs", value: mcpVal, valueHtml: `<span class="v9-kpi-val-full">${esc(mcpVal)}</span><span class="v9-kpi-val-short" aria-hidden="true">${esc(mcpShort)}</span>`, badge: mcp.kb > 0 ? `${mcp.kb.toFixed(1)} KB` : "0.0 KB", meta: mcpMeta }),
+      kpiCardMarkup({ tile: "workspace_mcps", activeMetric: false, label: "Workspace MCPs", value: mcpText, valueHtml: `<span class="v9-kpi-val-full">${esc(mcpText)}</span><span class="v9-kpi-val-short" aria-hidden="true">${esc(mcpText)}</span>`, badge: mcp.kb > 0 ? `${mcp.kb.toFixed(1)} KB` : "0.0 KB", meta: mcpMeta }),
     ].join("");
     bindProjectKpiClicks(grid);
     return true;
@@ -433,10 +432,10 @@
     const mh = ps.code_health || {}, wire = b.wire_telemetry || {};
     if (titleEl) titleEl.textContent = "Project Code Health & Modular Hygiene";
     if (!mh.available) { if (summaryEl) summaryEl.textContent = "Workspace path unavailable"; bodyEl.innerHTML = `<div class="v9-empty">No local workspace directory mapped for ${esc(ps.project_name || "this project")}.</div>`; return true; }
-    const mods = mh.modules || [], target = mh.target_lines || 500, ceiling = mh.ceiling_lines || 650;
-    if (summaryEl) summaryEl.textContent = `${mh.compliant_500 || 0}/${mh.total_modules || 0} <= ${target}L \u00b7 ${mh.violations_over_650 || 0} > ${ceiling}L`;
-    const rows = mods.slice(0, 14).map((m) => `<tr><td><span class="v9-wrap-anywhere">${esc(m.name)}</span></td><td class="num">${V9.fmtNum(m.lines || 0)}</td><td><span class="v9-status-tag" data-tone="${m.status === "compliant" ? "idle" : "warn"}">${esc(m.status || "compliant")}</span></td></tr>`).join("");
-    bodyEl.innerHTML = `<div class="v9-health-strip"><span><strong>Workspace</strong> ${esc(mh.workspace_path || ps.workspace_path || "\u2014")}</span><span><strong>Modules</strong> ${mh.total_modules || 0} (${V9.fmtNum(mh.total_lines || 0)}L)</span><span><strong>&lt;= ${target}L</strong> ${mh.compliant_500 || 0}</span><span><strong>${target + 1}-${ceiling}L Warn</strong> ${mh.warning_501_650 || 0}</span><span><strong>&gt; ${ceiling}L Over</strong> ${mh.violations_over_650 || 0}</span><span><strong>Wire Max</strong> ${wire.max_kb || 0} KB / ${wire.ceiling_kb || 20} KB</span></div>`
+    const mods = mh.modules || [], target = Number(mh.target_lines || 500), ceiling = Number(mh.ceiling_lines || 650);
+    if (summaryEl) summaryEl.textContent = `${Number(mh.compliant_500 || 0)}/${Number(mh.total_modules || 0)} <= ${target}L \u00b7 ${Number(mh.violations_over_650 || 0)} > ${ceiling}L`;
+    const rows = mods.slice(0, 14).map((m) => `<tr><td><span class="v9-wrap-anywhere">${esc(m.name)}</span></td><td class="num">${V9.fmtNum(Number(m.lines || 0))}</td><td><span class="v9-status-tag" data-tone="${m.status === "compliant" ? "idle" : "warn"}">${esc(m.status || "compliant")}</span></td></tr>`).join("");
+    bodyEl.innerHTML = `<div class="v9-health-strip"><span><strong>Workspace</strong> ${esc(mh.workspace_path || ps.workspace_path || "\u2014")}</span><span><strong>Modules</strong> ${Number(mh.total_modules || 0)} (${V9.fmtNum(Number(mh.total_lines || 0))}L)</span><span><strong>&lt;= ${target}L</strong> ${Number(mh.compliant_500 || 0)}</span><span><strong>${target + 1}-${ceiling}L Warn</strong> ${Number(mh.warning_501_650 || 0)}</span><span><strong>&gt; ${ceiling}L Over</strong> ${Number(mh.violations_over_650 || 0)}</span><span><strong>Wire Max</strong> ${Number(wire.max_kb || 0)} KB / ${Number(wire.ceiling_kb || 20)} KB</span></div>`
       + (rows ? `<div class="va-table-wrap v9-table-scroll"><table class="v9-table booktabs"><thead><tr><th>Module</th><th class="num">Lines</th><th>Budget</th></tr></thead><tbody>${rows}</tbody></table></div>` : "");
     return true;
   }

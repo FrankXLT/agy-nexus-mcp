@@ -36,7 +36,7 @@
     })();
   </script>
   <!-- AGY_BUNDLE_CSS -->
-  <link rel="stylesheet" href="/web/v9/dist/v9_studio_css.43198eb1.min.css?v=5.3.2" />
+  <link rel="stylesheet" href="/web/v9/dist/v9_studio_css.bfc38b4d.min.css?v=5.3.2" />
   <!-- /AGY_BUNDLE_CSS -->
 </head>
 <body>
@@ -74,7 +74,10 @@
       </div>
     </div>
     <div id="v9TopbarRight" class="v9-topbar-right">
-      <button type="button" id="v9PoolJumpBtn" class="v9-pool-jump-pill hidden" title="Jump to 5h &amp; 7d Quota Pacers">G -- &middot; P --</button>
+      <div id="v9PoolWrap" class="v9-pool-wrap">
+        <button type="button" id="v9PoolJumpBtn" class="v9-pool-jump-pill hidden" title="Quota pool status &amp; reset timers" aria-haspopup="dialog" aria-expanded="false" aria-controls="v9PoolPopover">Gemini -- &middot; Partner --</button>
+        <div id="v9PoolPopover" class="v9-pool-popover hidden" role="dialog" aria-label="Quota pool resets"></div>
+      </div>
       <button type="button" id="v9LaunchCardBtn" class="v9-launch-btn hidden" title="Open Launch Card"><span class="v9-launch-long">Launch Card</span><span class="v9-launch-short" aria-hidden="true">Launch</span></button>
       <span id="v9UpdatingHint" class="v9-warm-pill hidden" role="status" aria-live="polite">Updating...</span>
       <div class="v9-topbar-utility">
@@ -465,7 +468,7 @@
   <script src="/web/v9/dist/v9_vendor.6e33bb74.min.js?v=5.3.2" defer></script>
   <script src="/web/demo_snapshot.js?v=5.3.2" defer></script>
   <script src="/web/v9/dist/v9_gallery_tools.cc494492.min.js?v=5.3.2" defer></script>
-  <script src="/web/v9/dist/v9_studio_js.a76d0ce3.min.js?v=5.3.2" defer></script>
+  <script src="/web/v9/dist/v9_studio_js.d0bdddb8.min.js?v=5.3.2" defer></script>
   <!-- /AGY_BUNDLE_DEFER -->
   <script type="module" src="https://pulse.oaworkbench.org/v1/pulse-feed.js"></script>
 </body>
