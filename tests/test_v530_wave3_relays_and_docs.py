@@ -41,6 +41,9 @@ def test_v530_wave3_module_budgets_and_css_hygiene() -> None:
         '.v9-ws-notes-card-hdr[aria-expanded="true"] .v9-ws-notes-chevron',
         ".v9-ws-notes-card-actions-bar",
         ".v9-ws-notes-card-body[hidden]",
+        ".v9-ws-notes-unread-dot",
+        ".v9-ws-notes-receipts-disc",
+        "summary.v9-ws-notes-receipts-summary",
         ".v9-ws-notes-receipt-chip",
         '.v9-card-action-btn[data-tone="accent"]',
         '[data-theme="dark"] .v9-card-action-btn[data-tone="accent"]',
@@ -53,6 +56,24 @@ def test_v530_wave3_module_budgets_and_css_hygiene() -> None:
         '[data-form-factor="touch"] :is(.v9-ws-notes-actions, .v9-ws-notes-sec-hdr) .v9-card-action-btn::after',
     ):
         assert marker in notes_css, f"Missing Wave 3 CSS rule marker in v9_workspace_notes.css: {marker}"
+
+    expanded_rule = re.search(r'\.v9-ws-notes-card\[data-expanded="true"\]\s*\{([^}]*)\}', notes_css)
+    assert expanded_rule and "inset 2px 0 0 var(--border-strong)" in expanded_rule.group(1)
+    assert "accent-primary" not in expanded_rule.group(1)
+
+    neutral_btn_rule = re.search(
+        r'\.v9-card-action-btn\[data-tone="accent"\][^{]*\{([^}]*)\}',
+        notes_css,
+    )
+    assert neutral_btn_rule
+    for token in ("border-color: var(--border-strong);", "background: var(--bg-surface);", "color: var(--text-primary);"):
+        assert token in neutral_btn_rule.group(1)
+    assert "accent-primary" not in neutral_btn_rule.group(1)
+
+    receipt_rules = "\n".join(re.findall(r'\.v9-ws-notes-receipt-chip[^{]*\{[^}]*\}', notes_css))
+    assert receipt_rules and all(
+        tok not in receipt_rules for tok in ("accent-primary", "status-ok", "status-warn", "status-danger", "tint-")
+    ), f"Receipt chips must remain calm monochrome: {receipt_rules}"
 
     mq_639 = notes_css.split("@media (max-width: 639px)", 1)[1].split("@media (max-width: 520px)", 1)[0]
     assert ".v9-ws-notes-actions .v9-card-action-btn" in mq_639 and "block-size: 28px;" in mq_639
@@ -197,11 +218,27 @@ const bundle = {
   assert.strictEqual(hdrs[2].getAttribute("aria-expanded"), "false");
   assert.strictEqual(cards[0].querySelector(".v9-ws-notes-card-body").hidden, false);
   assert.strictEqual(cards[1].querySelector(".v9-ws-notes-card-body").hidden, true);
-  assert.ok(cards[0].querySelectorAll(".v9-ws-notes-receipt-chip").length >= 2);
+  assert.ok(cards[0].querySelector(".v9-ws-notes-unread-dot"));
+  assert.strictEqual(cards[0].querySelector(".sr-only")?.textContent, "Unread");
+  assert.ok(cards[1].querySelector(".v9-ws-notes-unread-dot"));
+  assert.strictEqual(cards[2].querySelector(".v9-ws-notes-unread-dot"), null);
+  assert.strictEqual(cards[0].querySelectorAll(".v9-ws-notes-badge").some((b) => b.getAttribute("data-tone") === "accent"), false);
+  const receiptsDisc = cards[0].querySelector(".v9-ws-notes-receipts-disc");
+  assert.ok(receiptsDisc);
+  assert.strictEqual(receiptsDisc.tagName, "DETAILS");
+  assert.strictEqual(receiptsDisc.open, false);
+  const receiptsSummary = receiptsDisc.querySelector(".v9-ws-notes-receipts-summary");
+  assert.ok(receiptsSummary);
+  assert.strictEqual(receiptsSummary.tagName, "SUMMARY");
+  assert.strictEqual(receiptsSummary.textContent, "Project Receipts (2): 1 read · 0 skipped · 1 unseen");
+  assert.ok(receiptsDisc.querySelectorAll(".v9-ws-notes-receipt-chip").length >= 2);
   const actionBtns0 = cards[0].querySelectorAll(".v9-ws-notes-card-actions-bar button");
   assert.deepStrictEqual(actionBtns0.map((b) => b.textContent), ["Mark Read", "Skip", "Copy Note"]);
-  actionBtns0.forEach((b) => assert.strictEqual(b.className, "v9-card-action-btn"));
-  assert.strictEqual(actionBtns0[0].getAttribute("data-tone"), "accent");
+  actionBtns0.forEach((b) => {
+    assert.strictEqual(b.className, "v9-card-action-btn");
+    assert.strictEqual(b.getAttribute("data-tone"), null);
+  });
+  assert.strictEqual(actionBtns0[0].getAttribute("data-tone"), null);
   assert.strictEqual(cards[0].querySelectorAll(".v9-ws-notes-sec-hdr button")[0].className, "v9-card-action-btn");
 
   // Toggle first card collapsed cleanly in place

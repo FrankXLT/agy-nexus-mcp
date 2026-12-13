@@ -152,11 +152,22 @@
   }
 
   function isDuplicatePreview(preview, title) {
-    const norm = (s) => String(s || "").toLowerCase().replace(/\s+/g, " ").trim().replace(/[\s.,;:!?\-—–'"…]+$/g, "");
-    const normPreview = norm(preview), normTitle = norm(title);
-    if (!normPreview) return true;
-    if (!normTitle) return false;
-    return normPreview === normTitle || normTitle.startsWith(normPreview) || normPreview.startsWith(normTitle);
+    const norm = (s) => String(s || "").toLowerCase().replace(/[\s\-.:/\\—–_,;!?'"`()[\]{}…|+&]+/g, " ").trim();
+    const normA = norm(preview), normB = norm(title);
+    if (!normA) return true;
+    if (!normB) return false;
+    if (normA === normB) return true;
+    if (normA.includes(normB) || normB.includes(normA)) {
+      const [longer, shorter] = normA.length >= normB.length ? [normA, normB] : [normB, normA];
+      const extra = longer.replace(shorter, " ").trim();
+      if ((extra ? extra.split(/\s+/).filter(Boolean).length : 0) < 2) return true;
+    }
+    const toksA = normA.split(/\s+/).filter(Boolean), toksB = normB.split(/\s+/).filter(Boolean);
+    const maxLen = Math.max(toksA.length, toksB.length);
+    const setA = new Set(toksA), setB = new Set(toksB);
+    let shared = 0;
+    setA.forEach((t) => { if (setB.has(t)) shared += 1; });
+    return maxLen > 0 && (shared / maxLen) >= 0.78;
   }
 
   function truncateSummary(text, maxLen = 170) {
@@ -190,10 +201,8 @@
         refreshBtn,
       ]),
       el("div", "v9-handoffs-controls-row", null, [
-        el("div", "v9-ws-notes-badges v9-handoffs-counts", null, [
-          el("span", { class: "v9-ws-notes-badge", "data-tone": "accent" }, `${counts.staged} Staged`),
-          el("span", { class: "v9-ws-notes-badge", "data-tone": "gemini" }, `${counts.inWork} In Work`),
-          el("span", { class: "v9-ws-notes-badge", "data-tone": "muted" }, `${counts.shown} Shown`),
+        el("div", "v9-handoffs-counts", null, [
+          el("span", "v9-ws-notes-age", `${counts.staged} staged \u00b7 ${counts.inWork} in work \u00b7 ${counts.shown} shown`),
         ]),
         el("label", { class: "v9-ws-notes-toggle v9-switch-pill", for: "v9HandoffsHistoryChk" }, null, [
           histChk,
@@ -206,13 +215,14 @@
 
   function buildTicketCard(host, t, isScoped) {
     const status = String(t.status || "STAGED").toUpperCase();
-    const toneAttr = status === "STAGED" ? { "data-tone": "accent" } : (status === "IN_WORK" || status === "CLAIMED"
-      ? { "data-tone": "gemini" } : (status === "COMPLETED" ? { "data-kind": "handoff" } : { "data-tone": "muted" }));
+    const toneAttr = status === "COMPLETED"
+      ? { "data-kind": "handoff", "data-status-tone": "neutral" }
+      : { "data-status-tone": "neutral", "data-tone": "muted" };
     const hid = String(t.handoff_id || t.ticket_id || t.id || "").trim(), targetPid = resolveTargetPid(t);
     const projName = String(t.project_name || t.repo_slug || t.project_id || "").trim();
     let projPill = null;
-    if (projName) {
-      if (!isScoped && targetPid) {
+    if (projName && !isScoped) {
+      if (targetPid) {
         projPill = el("button", { type: "button", class: "v9-ghost-btn v9-ghost-btn-sm v9-handoff-proj-btn", title: `Scope to ${projName}` }, projName);
         projPill.addEventListener("click", () => {
           if (typeof V9.CockpitNav?.selectProjectScope === "function") V9.CockpitNav.selectProjectScope(targetPid);
@@ -225,8 +235,9 @@
     const tsStr = fmtTs(t.updated_ts || t.updated_at || t.created_at || t.ts, t.relative_age || t.age || "");
     const wfBadges = (Array.isArray(t.workflow_ids) ? t.workflow_ids : []).map((wf) => el("span", { class: "v9-ws-notes-badge", "data-tone": "muted" }, wf));
     const titleTxt = String(t.title || hid || "Handoff Ticket").trim();
-    const summaryTxt = String(t.summary || t.notes || t.wave_label || t.task || t.gotchas || "").trim().replace(/\s+/g, " ");
-    const showSummary = !isDuplicatePreview(summaryTxt, titleTxt);
+    const cleanStr = (v) => String(v || "").trim().replace(/\s+/g, " ");
+    const summaryTxt = [t.summary, t.notes, t.wave_label, t.task, t.gotchas].map((x) => cleanStr(x)).find((c) => c && !isDuplicatePreview(c, titleTxt)) || "";
+    const showSummary = Boolean(summaryTxt);
     const sid = String(t.claimed_by_conversation_id || t.conversation_id || t.session_id || "").trim();
     const copyBtn = el("button", { type: "button", class: "v9-card-action-btn" }, "Copy Run Prompt");
     copyBtn.addEventListener("click", () => copyRunPrompt(t));
@@ -269,7 +280,7 @@
         return host;
       }
       const hiddenHist = !hv.showHistory && scopedAll.length > 0;
-      const showHistBtn = hiddenHist ? el("button", { type: "button", class: "v9-nav-btn v9-btn-primary" }, "Show Completed History") : null;
+      const showHistBtn = hiddenHist ? el("button", { type: "button", class: "v9-nav-btn" }, "Show Completed History") : null;
       if (showHistBtn) showHistBtn.addEventListener("click", () => { hv.showHistory = true; render(host); });
       host.appendChild(el("section", { class: "va-empty-state", "data-kind": hiddenHist ? "filtered" : "empty" }, null, [
         el("h3", "va-empty-title", hiddenHist ? "No active handoffs" : "No handoffs recorded"),
@@ -279,7 +290,6 @@
       return host;
     }
     const list = el("div", "v9-handoff-cards", null, shown.map((t) => buildTicketCard(host, t, matcher.scoped)));
-    if (list.style) { list.style.display = "grid"; list.style.gap = "0.75rem"; }
     host.appendChild(list);
     return host;
   }

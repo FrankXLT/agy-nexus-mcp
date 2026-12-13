@@ -10,14 +10,15 @@
   }
 
   /* 2. Option A Scoped Shell & Mobile Timeline Trigger Bar */
-  .v9-git-scoped-shell { display: grid; grid-template-columns: minmax(0, 1fr); gap: 8px; inline-size: 100%; min-inline-size: 0; max-inline-size: 100%; }
-  .v9-git-main-stage { display: flex; flex-direction: column; gap: 10px; min-inline-size: 0; min-width: 0; max-inline-size: 100%; }
+  .v9-git-scoped-shell { display: grid; grid-template-columns: minmax(0, 1fr); gap: 0; inline-size: 100%; min-inline-size: 0; max-inline-size: 100%; }
+  .v9-git-main-stage { display: flex; flex-direction: column; gap: 0; min-inline-size: 0; min-width: 0; max-inline-size: 100%; }
   .v9-git-mobile-trigger-host { display: block; min-inline-size: 0; max-inline-size: 100%; }
-  .v9-git-rail-host { display: none; min-inline-size: 0; }
+  .v9-git-rail-host { display: none; min-inline-size: 0; overflow: visible; }
+  .v9-git-drawer-host { overflow: visible; min-inline-size: 0; }
   .v9-git-mobile-triggerbar {
     display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 6px 10px;
-    padding: 6px 8px; border: 1px solid var(--v9-border, var(--border-subtle)); border-radius: 10px;
-    background: var(--v9-surface-1, var(--bg-surface)); box-shadow: var(--v9-shadow-card); min-inline-size: 0;
+    padding: 6px 10px; border: 0; border-block-end: 1px solid var(--v9-border, var(--border-subtle)); border-radius: 0;
+    background: var(--v9-surface-1, var(--bg-surface)); box-shadow: none; min-inline-size: 0;
   }
   .v9-git-mobile-trigger-meta, .v9-git-mobile-trigger-info {
     font-size: 11px; font-weight: 600; color: var(--v9-text-muted, var(--text-muted));
@@ -25,10 +26,10 @@
   }
   .v9-git-mobile-timeline-btn {
     position: relative; box-sizing: border-box; display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 6px;
-    width: 100%; min-width: 0; min-height: 36px; padding: 4px 10px; border-radius: 10px;
-    border: 1px solid color-mix(in oklab, var(--v9-accent, var(--accent-primary)) 40%, var(--border-strong));
-    background: color-mix(in oklab, var(--v9-accent, var(--accent-primary)) 8%, var(--v9-surface-1, var(--bg-surface)));
-    color: var(--v9-accent, var(--accent-primary)); font-family: var(--font-sans); font-size: 12px; font-weight: 600; line-height: 1.25; cursor: pointer;
+    width: 100%; min-width: 0; min-height: 36px; padding: 4px 10px; border-radius: var(--radius-sm, 6px);
+    border: 1px solid var(--v9-border, var(--border-subtle));
+    background: var(--bg-elevated); color: var(--text-primary);
+    font-family: var(--font-sans); font-size: 12px; font-weight: 600; line-height: 1.25; cursor: pointer;
   }
   .v9-git-mobile-timeline-btn::after { content: ""; position: absolute; inset: -6px 0; }
   .v9-git-mobile-timeline-btn .v9-git-pill { min-width: 0; max-width: 100%; overflow: hidden; text-overflow: ellipsis; }
@@ -37,33 +38,39 @@
     font-family: var(--font-mono); font-size: 11px; font-weight: 600; font-variant-numeric: tabular-nums;
     color: var(--v9-text-muted, var(--text-muted)); margin-inline-start: auto; white-space: nowrap;
   }
-  .v9-git-mobile-timeline-btn:hover:not(:disabled), .v9-git-mobile-timeline-btn[aria-expanded="true"] {
-    border-color: var(--v9-accent, var(--accent-primary)); background: color-mix(in oklab, var(--v9-accent, var(--accent-primary)) 14%, var(--v9-surface-1, var(--bg-surface)));
+  .v9-git-mobile-timeline-btn:hover:not(:disabled) {
+    border-color: var(--border-strong); background: var(--v9-surface-1, var(--bg-surface));
+  }
+  .v9-git-mobile-timeline-btn[aria-expanded="true"] {
+    border-color: var(--v9-accent, var(--accent-primary));
+    background: color-mix(in oklab, var(--v9-accent, var(--accent-primary)) 12%, var(--v9-surface-1, var(--bg-surface)));
+    color: var(--v9-accent, var(--accent-primary));
   }
   .v9-git-mobile-timeline-btn:focus-visible { outline: 2px solid var(--v9-accent, var(--accent-primary)); outline-offset: 2px; }
-  [data-theme="dark"] .v9-git-mobile-timeline-btn, [data-theme="dark-paper"] .v9-git-mobile-timeline-btn {
-    background: color-mix(in oklab, var(--v9-accent, var(--accent-primary)) 15%, var(--v9-surface-1, var(--bg-surface)));
+  [data-theme="dark"] .v9-git-mobile-timeline-btn[aria-expanded="true"],
+  [data-theme="dark-paper"] .v9-git-mobile-timeline-btn[aria-expanded="true"] {
+    background: color-mix(in oklab, var(--v9-accent, var(--accent-primary)) 18%, var(--v9-surface-1, var(--bg-surface)));
     border-color: color-mix(in oklab, var(--v9-accent, var(--accent-primary)) 52%, var(--border-strong));
   }
 
-  /* 3. Inspector Header Wave Pill Wrapping */
+  /* 3. Inspector Header Wave Pill Wrapping (Calm Neutral Monochrome) */
   .v9-git-insp-head { min-width: 0; max-width: 100%; }
   .v9-git-meta-row { display: flex; flex-wrap: wrap; align-items: flex-start; gap: 6px; min-width: 0; max-width: 100%; }
   .v9-git-insp-head .v9-git-pill.is-wave {
     white-space: normal; overflow-wrap: anywhere; overflow: visible; text-overflow: clip; max-width: 100%;
-    height: auto; min-height: 22px; padding: 3px 8px; line-height: 1.35; text-align: left; border-radius: 10px;
-    background: var(--tint-emerald-bg); border-color: color-mix(in oklab, var(--status-ok) 36%, var(--v9-border, var(--border-subtle))); color: var(--tint-emerald-fg);
+    height: auto; min-height: 22px; padding: 3px 8px; line-height: 1.35; text-align: left; border-radius: var(--radius-sm, 6px);
+    background: var(--bg-elevated); border-color: var(--v9-border, var(--border-subtle)); color: var(--text-secondary);
   }
 
-  /* 4. Compact Two-Row Telemetry Ribbon (88px-104px on >=768px) */
+  /* 4. Compact Two-Row Telemetry Ribbon (Flush 1px Hairline Band) */
   .v9-git-telemetry-ribbon {
-    box-sizing: border-box; border: 1px solid var(--v9-border, var(--border-subtle)); border-radius: 10px;
-    background: var(--v9-surface-1, var(--bg-surface)); box-shadow: var(--v9-shadow-card); padding: 6px 10px;
+    box-sizing: border-box; border: 0; border-block-end: 1px solid var(--v9-border, var(--border-subtle)); border-radius: 0;
+    background: var(--v9-surface-1, var(--bg-surface)); box-shadow: none; padding: 6px 14px;
     display: flex; flex-direction: column; gap: 6px; min-width: 0; max-width: 100%;
   }
   .v9-git-telemetry-ribbon .v9-git-ribbon-row {
     display: flex; flex-direction: row; flex-wrap: wrap; align-items: center; gap: 6px 12px; padding: 0; border: 0; border-radius: 0;
-    background: transparent; box-shadow: none; min-height: 36px; min-width: 0;
+    background: transparent; box-shadow: none; min-height: 34px; min-width: 0;
   }
   .v9-git-telemetry-ribbon .v9-git-ribbon-row + .v9-git-ribbon-row { border-top: 1px solid var(--v9-border, var(--border-subtle)); padding-top: 6px; }
   .v9-git-ribbon-label, .v9-git-ribbon-title { font-size: 11px; font-weight: 700; color: var(--v9-text-muted, var(--text-muted)); white-space: nowrap; flex-shrink: 0; }
@@ -93,47 +100,51 @@
   }
   .v9-git-ribbon-empty { font-size: 11px; color: var(--v9-text-muted, var(--text-muted)); }
 
-  /* 5. Side-by-Side Workarea (.v9-git-workarea) */
-  .v9-git-workarea { display: grid; grid-template-columns: minmax(0, 1fr); gap: 10px; min-width: 0; max-width: 100%; }
+  /* 5. Side-by-Side Workarea (.v9-git-workarea) Flush Hairline Split */
+  .v9-git-workarea {
+    display: grid; grid-template-columns: minmax(0, 1fr); gap: 0; min-width: 0; max-width: 100%;
+    border-block-end: 1px solid var(--v9-border, var(--border-subtle)); background: var(--v9-surface-1, var(--bg-surface));
+  }
   .v9-git-tree-head {
     position: sticky; top: 0; z-index: 2; display: flex; align-items: center; justify-content: space-between; gap: 6px;
-    padding: 0 0 6px; border-bottom: 1px solid var(--v9-border, var(--border-subtle)); background: var(--v9-surface-1, var(--bg-surface));
+    padding: 0.45rem 0.68rem; min-block-size: 38px; box-sizing: border-box;
+    border-bottom: 1px solid var(--v9-border, var(--border-subtle)); background: var(--bg-elevated);
     font-size: 11px; font-weight: 700; color: var(--v9-text-muted, var(--text-muted));
   }
   .v9-git-tree-title { margin: 0; font-size: 11px; font-weight: 700; color: var(--v9-text-muted, var(--text-muted)); }
   .v9-git-files-toggle, .v9-git-files-restore, .v9-git-files-toggle-btn, .v9-git-tree-toggle-btn {
     position: relative; box-sizing: border-box; display: inline-flex; align-items: center; justify-content: center; gap: 4px;
-    min-block-size: 26px; padding: 0 9px; border: 1px solid var(--border-strong); border-radius: var(--radius-pill, 999px);
-    background: var(--bg-elevated); color: var(--text-secondary); font-family: var(--font-sans); font-size: 11px; font-weight: 600; line-height: 1; white-space: nowrap; cursor: pointer;
+    min-block-size: 26px; padding: 0 9px; border: 1px solid var(--border-subtle); border-radius: var(--radius-sm, 6px);
+    background: var(--v9-surface-1, var(--bg-surface)); color: var(--text-secondary); font-family: var(--font-sans); font-size: 11px; font-weight: 600; line-height: 1; white-space: nowrap; cursor: pointer;
   }
-  .v9-git-files-toggle:hover, .v9-git-files-restore:hover, .v9-git-files-toggle-btn:hover, .v9-git-tree-toggle-btn:hover { border-color: var(--v9-accent, var(--accent-primary)); color: var(--text-primary); }
+  .v9-git-files-toggle:hover, .v9-git-files-restore:hover, .v9-git-files-toggle-btn:hover, .v9-git-tree-toggle-btn:hover { border-color: var(--border-strong); color: var(--text-primary); background: var(--bg-elevated); }
   .v9-git-files-toggle:focus-visible, .v9-git-files-restore:focus-visible, .v9-git-files-toggle-btn:focus-visible, .v9-git-tree-toggle-btn:focus-visible { outline: 2px solid var(--v9-accent, var(--accent-primary)); outline-offset: 2px; }
-  .v9-git-workarea .v9-git-tree-card { min-width: 0; max-width: 100%; max-height: 280px; overflow-y: auto; overscroll-behavior: contain; padding: 10px 12px; }
-  .v9-git-workarea .v9-git-diff-reader { min-width: 0; max-width: 100%; overflow: hidden; }
+  .v9-git-workarea .v9-git-tree-card {
+    min-width: 0; max-width: 100%; max-height: 280px; overflow-y: auto; overscroll-behavior: contain;
+    padding: 0; border: 0; border-block-end: 1px solid var(--v9-border, var(--border-subtle)); border-radius: 0; box-shadow: none;
+  }
+  .v9-git-workarea .v9-git-diff-reader { min-width: 0; max-width: 100%; overflow: hidden; border: 0; border-radius: 0; box-shadow: none; }
   .v9-git-workarea .v9-git-diff-body { max-height: clamp(280px, 64dvh, 740px); overflow-x: auto; overflow-y: auto; overscroll-behavior: contain; }
   .v9-git-workarea .v9-git-diff-body.is-wrapped { overflow-x: hidden; }
   .v9-git-workarea .v9-git-file-btn { flex-wrap: wrap; row-gap: 3px; align-items: center; }
   .v9-git-workarea .v9-git-file-path { flex: 1 1 130px; }
   .v9-git-workarea .v9-git-file-meta { margin-inline-start: auto; }
 
-  /* 6. Resting Right-Edge Rail (.v9-git-rail-panel) */
+  /* 6. Resting Right-Edge Rail (.v9-git-rail-panel, No Secondary Scrollbar) */
   .v9-git-rail-panel {
-    box-sizing: border-box; width: 100%; min-width: 0; position: sticky; top: 12px; max-height: calc(100dvh - 24px);
+    box-sizing: border-box; width: 100%; min-width: 0; position: sticky; top: 52px; max-height: calc(100dvh - 60px);
     display: flex; flex-direction: column; align-items: stretch; gap: 4px;
-    border: 1px solid var(--v9-border, var(--border-subtle)); border-radius: 10px; background: var(--v9-surface-1, var(--bg-surface));
-    box-shadow: var(--v9-shadow-card); padding: 6px 4px; overflow-y: auto; overflow-x: hidden;
-    transition: border-color 140ms ease, box-shadow 140ms ease;
+    border: 0; border-block-end: 1px solid var(--v9-border, var(--border-subtle)); border-radius: 0;
+    background: var(--v9-surface-1, var(--bg-surface)); box-shadow: none; padding: 6px 4px;
+    overflow-y: clip; overflow-x: hidden; transition: background-color 140ms ease, border-color 140ms ease;
   }
-  .v9-git-rail-panel:hover {
-    border-color: color-mix(in oklab, var(--v9-accent, var(--accent-primary)) 45%, var(--border-strong));
-    box-shadow: 0 0 0 2px color-mix(in oklab, var(--v9-accent, var(--accent-primary)) 12%, transparent);
-  }
+  .v9-git-rail-panel:hover { background: var(--bg-elevated); }
   .v9-git-rail-header-btn {
     box-sizing: border-box; width: 100%; min-height: 28px; padding: 4px 3px; border: 1px solid var(--v9-border, var(--border-subtle));
-    border-radius: 7px; background: var(--bg-elevated); color: var(--text-primary); font-family: var(--font-sans); font-size: 11px;
+    border-radius: var(--radius-sm, 6px); background: var(--bg-elevated); color: var(--text-primary); font-family: var(--font-sans); font-size: 11px;
     font-weight: 600; line-height: 1.15; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 2px; text-align: center; cursor: pointer;
   }
-  .v9-git-rail-header-btn:hover { border-color: var(--v9-accent, var(--accent-primary)); color: var(--v9-accent, var(--accent-primary)); }
+  .v9-git-rail-header-btn:hover { border-color: var(--border-strong); color: var(--text-primary); background: var(--v9-surface-1, var(--bg-surface)); }
   .v9-git-rail-header-btn:focus-visible { outline: 2px solid var(--v9-accent, var(--accent-primary)); outline-offset: 1px; }
   .v9-git-rail-svg-wrap { width: 100%; min-width: 0; display: flex; justify-content: center; overflow: hidden; }
   .v9-git-rail-svg { display: block; width: 100%; max-width: 100%; height: auto; overflow: visible; }
@@ -159,7 +170,9 @@
   .v9-git-rail-svg .v9-git-edge.is-dimmed, .v9-git-rail-svg .v9-git-node.is-dimmed { opacity: 0.35; }
   .v9-git-rail-count { font-family: var(--font-mono); font-size: 11px; font-weight: 600; font-variant-numeric: tabular-nums; color: var(--v9-text-muted, var(--text-muted)); text-align: center; }
 
-  /* 7. Fixed Right-Anchored Slide-Out Drawer & Scrim */
+  /* 7. Fixed Right-Anchored Slide-Out Drawer, Single Scrollbar & Scrim */
+  body:has(#v9GitView:not(.hidden) .v9-git-drawer[data-open="true"]:not([data-pinned="true"])) { overflow: hidden; }
+  html:has(#v9GitView:not(.hidden) .v9-git-drawer[data-open="true"]:not([data-pinned="true"])) { overflow-y: hidden; }
   .v9-git-drawer-scrim {
     position: fixed; inset: 0; background: color-mix(in oklab, var(--v9-bg, #090d16) 44%, transparent);
     opacity: 0; pointer-events: none; z-index: 59; transition: opacity 160ms ease;
@@ -168,7 +181,8 @@
   .v9-git-drawer-scrim[data-active="false"] { pointer-events: none; opacity: 0; }
   .v9-git-drawer-scrim[data-pinned="true"], .v9-git-drawer-scrim.is-pinned { display: none; }
   .v9-git-drawer {
-    position: fixed; inset-block: 0; inset-inline-end: 0; width: min(440px, calc(100vw - 12px)); max-width: 100vw; z-index: 60;
+    position: fixed; inset-block: 0; inset-inline-end: 0; width: min(440px, calc(100vw - 12px)); max-width: 100vw;
+    block-size: 100dvh; max-block-size: 100dvh; overflow: hidden; z-index: 60;
     background: var(--v9-surface-1, var(--bg-surface)); color: var(--text-primary); border-left: 1px solid var(--v9-border, var(--border-subtle));
     box-shadow: -12px 0 32px color-mix(in oklab, #000 18%, transparent); display: flex; flex-direction: column;
     transform: translateX(102%); visibility: hidden; overscroll-behavior: contain;
@@ -189,13 +203,13 @@
   .v9-git-drawer-actions { display: inline-flex; align-items: center; gap: 6px; flex-shrink: 0; }
   .v9-git-drawer-pin, .v9-git-drawer-close, .v9-git-drawer-btn, .v9-git-more-btn {
     position: relative; box-sizing: border-box; align-items: center; justify-content: center; gap: 4px;
-    min-block-size: 28px; block-size: 28px; padding: 0 9px; border: 1px solid var(--border-strong); border-radius: var(--radius-pill, 999px);
+    min-block-size: 28px; block-size: 28px; padding: 0 9px; border: 1px solid var(--border-subtle); border-radius: var(--radius-sm, 6px);
     background: var(--bg-elevated); color: var(--text-secondary); font-family: var(--font-sans); font-size: 11px; font-weight: 600; line-height: 1; white-space: nowrap; cursor: pointer;
   }
   .v9-git-drawer-close, .v9-git-drawer-btn, .v9-git-more-btn { display: inline-flex; }
   .v9-git-drawer-close-lbl { font-size: 11px; }
   .v9-git-drawer-pin { display: none; }
-  .v9-git-drawer-pin:hover, .v9-git-drawer-close:hover, .v9-git-drawer-btn:hover, .v9-git-more-btn:hover { border-color: var(--v9-accent, var(--accent-primary)); color: var(--text-primary); }
+  .v9-git-drawer-pin:hover, .v9-git-drawer-close:hover, .v9-git-drawer-btn:hover, .v9-git-more-btn:hover { border-color: var(--border-strong); color: var(--text-primary); background: var(--v9-surface-1, var(--bg-surface)); }
   .v9-git-drawer-pin:focus-visible, .v9-git-drawer-close:focus-visible, .v9-git-drawer-btn:focus-visible, .v9-git-more-btn:focus-visible { outline: 2px solid var(--v9-accent, var(--accent-primary)); outline-offset: 2px; }
   .v9-git-drawer-pin:is(.is-pinned, [aria-pressed="true"]) {
     border-color: var(--v9-accent, var(--accent-primary)); color: var(--v9-accent, var(--accent-primary)); font-weight: 700;
@@ -218,7 +232,7 @@
     box-sizing: border-box; height: 28px; min-block-size: 28px; padding: 0 9px; border: 1px solid var(--border-strong); border-radius: var(--radius-sm, 6px);
     background: var(--bg-elevated); color: var(--text-secondary); font-family: var(--font-sans); font-size: 11px; font-weight: 600; line-height: 1; white-space: nowrap; cursor: pointer; flex-shrink: 0;
   }
-  .v9-git-drawer-filters .v9-git-reset-btn:hover { border-color: var(--v9-accent, var(--accent-primary)); color: var(--text-primary); }
+  .v9-git-drawer-filters .v9-git-reset-btn:hover { border-color: var(--border-strong); color: var(--text-primary); background: var(--v9-surface-1, var(--bg-surface)); }
   .v9-git-drawer-filters :is(select, input, .v9-git-reset-btn):focus-visible { outline: 2px solid var(--v9-accent, var(--accent-primary)); outline-offset: 2px; }
   .v9-git-drawer-legend, .v9-git-legend-row {
     display: flex; flex-wrap: wrap; align-items: center; gap: 4px 6px; padding: 8px 14px;
@@ -229,11 +243,15 @@
     border: 1px solid var(--v9-border, var(--border-subtle)); border-radius: 999px; background: var(--v9-surface-1, var(--bg-surface));
     color: var(--text-primary); font-family: var(--font-sans); font-size: 11px; font-weight: 600; line-height: 1.2; max-width: 100%; min-width: 0; cursor: pointer;
   }
-  .v9-git-lane-chip:hover { border-color: var(--v9-accent, var(--accent-primary)); }
+  .v9-git-lane-chip:hover { border-color: var(--border-strong); background: var(--bg-elevated); }
   .v9-git-lane-chip:focus-visible { outline: 2px solid var(--v9-accent, var(--accent-primary)); outline-offset: 1px; }
   .v9-git-lane-chip:is(.is-selected, [aria-pressed="true"]) {
     border-color: var(--v9-accent, var(--accent-primary));
     background: color-mix(in oklab, var(--v9-accent, var(--accent-primary)) 12%, var(--v9-surface-1, var(--bg-surface)));
+  }
+  [data-theme="dark"] .v9-git-lane-chip:is(.is-selected, [aria-pressed="true"]),
+  [data-theme="dark-paper"] .v9-git-lane-chip:is(.is-selected, [aria-pressed="true"]) {
+    background: color-mix(in oklab, var(--v9-accent, var(--accent-primary)) 18%, var(--v9-surface-1, var(--bg-surface)));
   }
   .v9-git-lane-dot { inline-size: 8px; block-size: 8px; border-radius: 999px; flex-shrink: 0; background: var(--v9-lane-0); }
   .v9-git-lane-chip[data-lane="0"] .v9-git-lane-dot { background: var(--v9-lane-0); }
@@ -249,12 +267,14 @@
     display: inline-flex; align-items: center; min-block-size: 24px; padding: 2px 8px; border: 1px dashed var(--border-strong);
     border-radius: 999px; background: transparent; color: var(--v9-text-muted, var(--text-muted)); font-family: var(--font-sans); font-size: 11px; font-weight: 600; cursor: pointer;
   }
-  .v9-git-legend-more:hover { border-color: var(--v9-accent, var(--accent-primary)); color: var(--text-primary); }
+  .v9-git-legend-more:hover { border-color: var(--border-strong); color: var(--text-primary); }
   .v9-git-legend-more:focus-visible { outline: 2px solid var(--v9-accent, var(--accent-primary)); outline-offset: 1px; }
-  .v9-git-drawer-timeline, .v9-git-drawer-body {
-    flex: 1 1 auto; min-height: 0; overflow-y: auto; overflow-x: hidden; overscroll-behavior: contain;
+  .v9-git-drawer-scroll, .v9-git-drawer-timeline, .v9-git-drawer-body {
+    flex: 1 1 auto; min-height: 0; overflow-y: auto; overflow-x: hidden; overscroll-behavior: contain; scrollbar-gutter: stable;
     padding: 8px 14px 16px; display: flex; flex-direction: column; gap: 6px;
   }
+  .v9-git-drawer-scroll .v9-git-drawer-timeline,
+  .v9-git-drawer-scroll .v9-git-drawer-body { flex: 0 0 auto; overflow: visible; padding: 0; }
   .v9-git-time-group { display: flex; flex-direction: column; gap: 2px; min-width: 0; }
   .v9-git-time-divider {
     position: sticky; top: 0; z-index: 1; display: flex; align-items: center; gap: 8px; padding: 6px 0 4px; margin-top: 4px;
@@ -267,7 +287,7 @@
   .v9-git-commit-list { display: flex; flex-direction: column; gap: 2px; list-style: none; margin: 0; padding: 0; min-width: 0; }
   .v9-git-commit-row {
     box-sizing: border-box; display: grid; grid-template-columns: auto minmax(0, 1fr); align-items: stretch; gap: 8px; width: 100%;
-    padding: 7px 8px; border: 1px solid transparent; border-radius: 8px; background: transparent; color: var(--text-primary); text-align: left; cursor: pointer; min-width: 0;
+    padding: 7px 8px; border: 1px solid transparent; border-radius: 6px; background: transparent; color: var(--text-primary); text-align: left; cursor: pointer; min-width: 0;
   }
   .v9-git-commit-row:hover { background: var(--bg-elevated); border-color: var(--v9-border, var(--border-subtle)); }
   .v9-git-commit-row:focus-visible { outline: 2px solid var(--v9-accent, var(--accent-primary)); outline-offset: -2px; }
@@ -284,12 +304,18 @@
   .v9-git-commit-row.is-tip .v9-git-commit-subj, .v9-git-commit-row.is-tip .v9-git-commit-title { font-weight: 700; }
   .v9-git-commit-meta { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 6px; min-width: 0; font-size: 11px; color: var(--v9-text-muted, var(--text-muted)); }
   .v9-git-node-sha, .v9-git-commit-sha { font-family: var(--font-mono); font-size: 11px; font-weight: 600; font-variant-numeric: tabular-nums; color: var(--v9-text-muted, var(--text-muted)); }
-  .v9-git-drawer .v9-git-pill.is-wave {
-    white-space: normal; overflow-wrap: anywhere; overflow: visible; max-width: 100%; height: auto; min-height: 20px; padding: 2px 7px; line-height: 1.3;
-    border-radius: 10px; background: var(--tint-emerald-bg); border-color: color-mix(in oklab, var(--status-ok) 36%, var(--v9-border, var(--border-subtle))); color: var(--tint-emerald-fg);
-  }
+  .v9-git-drawer .v9-git-pill:not(.is-dirty),
+  .v9-git-drawer .v9-git-pill.is-wave,
   .v9-git-drawer .v9-git-pill.is-session {
-    background: var(--tint-indigo-bg); border-color: color-mix(in oklab, var(--v9-accent, var(--accent-primary)) 40%, var(--v9-border, var(--border-subtle))); color: var(--tint-indigo-fg);
+    background: var(--bg-elevated); border-color: var(--v9-border, var(--border-subtle)); color: var(--text-secondary);
+  }
+  .v9-git-drawer .v9-git-pill.is-wave {
+    white-space: normal; overflow-wrap: anywhere; overflow: visible; max-width: 100%; height: auto; min-height: 20px; padding: 2px 7px; line-height: 1.3; border-radius: 6px;
+  }
+  .v9-git-drawer .v9-git-pill.is-dirty {
+    background: color-mix(in oklab, var(--status-warn-bg) 72%, var(--bg-surface));
+    border-color: color-mix(in oklab, var(--status-warn) 38%, var(--border-subtle));
+    color: var(--status-warn);
   }
   .v9-git-drawer .v9-git-pill.is-author, .v9-git-pill.is-author, .v9-git-author-badge {
     display: inline-flex; align-items: center; justify-content: center; min-inline-size: 22px; block-size: 20px; padding: 0 5px;
@@ -315,25 +341,31 @@
 
 @layer utilities {
   @media (min-width: 768px) {
-    .v9-git-scoped-shell { grid-template-columns: minmax(0, 1fr) 72px; gap: 10px; align-items: start; }
+    .v9-git-scoped-shell { grid-template-columns: minmax(0, 1fr) 72px; gap: 0; align-items: stretch; }
     .v9-git-mobile-trigger-host { display: none; }
-    .v9-git-rail-host { display: block; inline-size: 72px; min-inline-size: 72px; }
-    .v9-git-workarea { grid-template-columns: minmax(240px, 260px) minmax(0, 1fr); gap: 12px; align-items: start; }
-    .v9-git-workarea .v9-git-tree-card { max-height: clamp(320px, 68dvh, 740px); }
+    .v9-git-rail-host {
+      display: block; inline-size: 72px; min-inline-size: 72px; overflow: visible;
+      border-inline-start: 1px solid var(--v9-border, var(--border-subtle)); background: var(--v9-surface-1, var(--bg-surface));
+    }
+    .v9-git-workarea { grid-template-columns: minmax(240px, 260px) minmax(0, 1fr); gap: 0; align-items: stretch; }
+    .v9-git-workarea .v9-git-tree-card { border-block-end: 0; max-height: clamp(320px, 68dvh, 740px); }
+    .v9-git-workarea .v9-git-diff-reader { border-inline-start: 1px solid var(--v9-border, var(--border-subtle)); }
   }
   @media (min-width: 1025px) {
-    .v9-git-scoped-shell { grid-template-columns: minmax(0, 1fr) 76px; gap: 12px; align-items: start; }
+    .v9-git-scoped-shell { grid-template-columns: minmax(0, 1fr) 76px; gap: 0; align-items: stretch; }
     .v9-git-rail-host { display: block; inline-size: 76px; min-inline-size: 76px; }
     .v9-git-drawer { width: 480px; }
   }
   @media (min-width: 1440px) {
     .v9-git-drawer-pin { display: inline-flex; }
-    .v9-git-scoped-shell[data-drawer-pinned="true"] { padding-inline-end: 492px; }
+    .v9-git-scoped-shell[data-drawer-pinned="true"] { padding-inline-end: 480px; }
   }
   .v9-git-workarea[data-files-collapsed="true"],
   .v9-git-stage[data-files-collapsed="true"] .v9-git-workarea { grid-template-columns: minmax(0, 1fr); }
   .v9-git-workarea[data-files-collapsed="true"] .v9-git-tree-card,
   .v9-git-stage[data-files-collapsed="true"] .v9-git-workarea .v9-git-tree-card { display: none; }
+  .v9-git-workarea[data-files-collapsed="true"] .v9-git-diff-reader,
+  .v9-git-stage[data-files-collapsed="true"] .v9-git-workarea .v9-git-diff-reader { border-inline-start: 0; }
   @media (pointer: coarse) {
     .v9-git-drawer-close::after, .v9-git-drawer-btn::after, .v9-git-files-toggle::after,
     .v9-git-files-restore::after, .v9-git-files-toggle-btn::after, .v9-git-tree-toggle-btn::after {

@@ -298,7 +298,7 @@
     const rawSt = String(b?.state || "").trim(), upSt = rawSt.toUpperCase();
     if (b ? (b.configured === false || upSt === "NOT CONFIGURED" || upSt === "UNCONFIGURED") : !pApi) return { text: "Not configured", tone: "muted", title: "Gemini API key not configured" };
     const capped = b?.spend_cap_reached === true || /^(CAP REACHED|CAP_REACHED|SPEND_CAP_REACHED)$/i.test(rawSt);
-    if (capped) return { text: "0% Cap Reached", tone: "fault", title: "Gemini API monthly spend cap reached" };
+    if (capped) return { text: "0% Cap Reached", tone: "fault", capped: true, title: "Gemini API monthly spend cap reached" };
     const fin = (v, fb) => (v != null && Number.isFinite(Number(v)) ? Number(v) : fb);
     const wins = ["5h", "7d"].map((wk) => {
       const w = b?.windows?.[wk] || pApi?.[wk], lim = fin(w?.limit_usd, 0);
@@ -318,18 +318,18 @@
   function renderScopedPacerHtml(bundle) {
     const pools = bundle?.quota_and_pools?.pools || {}, now = Date.now();
     const toneOf = (vals) => { const n = vals.filter((v) => v != null && Number.isFinite(Number(v))).map(Number), mn = n.length ? Math.min(...n) : 100; return mn < 10 ? "fault" : (mn < 25 ? "warn" : "nominal"); };
-    const pill = (pool, dotCls, tone, txt, tip) => `<span class="v9-spb-pill" data-pool="${pool}" data-tone="${esc(tone)}"${tip ? ` title="${esc(tip)}"` : ""}><span class="v9-scoped-pool-item"><span class="v9-pool-dot ${dotCls}" aria-hidden="true"></span><span>${esc(txt)}</span></span></span>`;
+    const pill = (pool, dotCls, tone, txt, tip, extraCls) => `<span class="v9-spb-pill${extraCls ? ` ${extraCls}` : ""}" data-pool="${pool}" data-tone="${esc(tone)}"${tip ? ` title="${esc(tip)}"` : ""}><span class="v9-pool-dot ${dotCls}" aria-hidden="true"></span><span>${esc(txt)}</span></span>`;
     let bestBk = null, bestMs = Infinity;
-    const idePills = [["google", "is-gemini", "G", pools.google], ["partner", "is-partner", "P", pools.claude || pools.partner]].map(([pk, dot, tag, po]) => {
+    const parts = [["google", "is-gemini", "G", pools.google], ["partner", "is-partner", "P", pools.claude || pools.partner]].map(([pk, dot, tag, po]) => {
       const b5 = po?.bucket_5h, b7 = po?.bucket_weekly || po?.bucket_7d, r5 = resolveBucketRemPct(b5), r7 = resolveBucketRemPct(b7);
       [b5, b7].forEach((bk) => { const ms = bk && bk.has_active_reset !== false && bk.reset_time ? Date.parse(String(bk.reset_time)) : NaN; if (Number.isFinite(ms) && ms > now - 60000 && ms < bestMs) { bestMs = ms; bestBk = bk; } });
       return pill(pk, dot, toneOf([r5, r7]), `${tag} 5h ${formatBucketPct(b5)} \u00b7 7d ${formatBucketPct(b7)}`);
     });
-    const rstShort = bestBk ? formatPacerResetText({ resetTime: bestBk.reset_time, curRem: resolveBucketRemPct(bestBk), state: "ACTIVE" }) : "";
-    const api = resolveScopedApiMeta(bundle);
-    return idePills.join("") + pill("api", "is-api", api.tone, `API ${api.text}`, api.title) + (rstShort ? `<span class="v9-spb-reset">Reset ${esc(rstShort)}</span>` : "");
+    const rstShort = bestBk ? formatPacerResetText({ resetTime: bestBk.reset_time, curRem: resolveBucketRemPct(bestBk), state: "ACTIVE" }) : "", api = resolveScopedApiMeta(bundle);
+    parts.push(pill("api", "is-api", api.tone, `API ${api.text}`, api.title, (api.tone === "fault" || api.capped) ? "is-quiet-cap" : ""));
+    if (rstShort) parts.push(`<span class="v9-spb-reset">Reset ${esc(rstShort)}</span>`);
+    return parts.join("");
   }
-
   function bindScopedToggleBtn(btn) {
     if (!btn || typeof btn.addEventListener !== "function" || boundCtrl?.has(btn)) return;
     boundCtrl?.add(btn);
@@ -340,7 +340,6 @@
       if (scopedPacerExpanded) resizePacerCharts();
     });
   }
-
   function syncScopedPacerUi(doc, bundle) {
     const bar = doc?.getElementById?.("v9ScopedPacerBar"), host = doc?.getElementById?.("v9ScopedPacerHost");
     const btn = doc?.getElementById?.("v9ScopedPacerToggleBtn"), card = doc?.getElementById?.("v9LiveQuotaCard");
@@ -350,7 +349,7 @@
       if (hasCl(bar)) bar.classList.add("hidden");
       return;
     }
-    if (hasCl(bar)) bar.classList.remove("hidden");
+    if (hasCl(bar)) { bar.classList.remove("hidden"); bar.classList.remove("v9-card"); bar.classList.add("is-flat"); }
     if (host) host.innerHTML = renderScopedPacerHtml(bundle);
     if (btn) {
       btn.setAttribute?.("aria-expanded", scopedPacerExpanded ? "true" : "false");

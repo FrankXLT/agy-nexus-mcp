@@ -7,10 +7,8 @@
   if (!root.V9) root.V9 = V9;
 
   const lsGetDrawerPinned = () => {
-    try {
-      const vw = typeof root.innerWidth === "number" ? root.innerWidth : 0;
-      return (!vw || vw >= 1440) && typeof localStorage !== "undefined" && localStorage.getItem("nexus_v9_git_drawer_pinned") === "1";
-    } catch (_) { return false; }
+    try { const vw = typeof root.innerWidth === "number" ? root.innerWidth : 0; return (!vw || vw >= 1440) && typeof localStorage !== "undefined" && localStorage.getItem("nexus_v9_git_drawer_pinned") === "1"; }
+    catch (_) { return false; }
   };
   const lsSetDrawerPinned = (val) => { try { if (typeof localStorage !== "undefined") localStorage.setItem("nexus_v9_git_drawer_pinned", val ? "1" : "0"); } catch (_) {} };
 
@@ -131,21 +129,23 @@
     titleStack.appendChild(el("h3", "v9-git-rollup-title", cardTitle));
     if (dupCount > 1 && folderSub) titleStack.appendChild(el("span", "v9-git-rollup-sub", folderSub));
     titleWrap.appendChild(titleStack);
-    const inspectBtn = el("button", "v9-git-inspect-btn", "Inspect Git", { type: "button", "data-git-inspect": String(repo.project_id || repo.repo_id || "") });
+    const inspectBtn = el("button", "v9-git-inspect-btn", "Inspect", { type: "button", "data-git-inspect": String(repo.project_id || repo.repo_id || "") });
     inspectBtn.addEventListener("click", () => inspectProjectGit(repo));
     head.append(titleWrap, inspectBtn);
     const meta = el("div", "v9-git-rollup-meta"), rawBr = sum.branch_count ?? repo.branch_count, brCount = rawBr != null ? Number(rawBr) : 1;
     meta.appendChild(Boolean(sum.unborn || repo.unborn || brCount === 0) ? el("span", "v9-git-unborn", "unborn") : el("span", null, `${brCount} ${brCount === 1 ? "branch" : "branches"}`));
     const shortSha = String(sum.short_sha || repo.short_sha || (sum.head_sha || repo.head_sha || "").slice(0, 7)).trim();
     if (shortSha) meta.appendChild(el("span", null, shortSha));
-    const owners = Array.from(new Set((repo.worktrees || []).map((w) => w.owner_initials).filter(Boolean))), pills = el("div", "v9-git-rollup-pills");
-    pills.appendChild(el("span", "v9-git-pill is-branch", sum.active_branch || repo.default_branch || "main"));
+    const owners = Array.from(new Set((repo.worktrees || []).map((w) => w.owner_initials).filter(Boolean))), pills = el("div", "v9-git-rollup-pills v9-git-rollup-inline");
     const ahd = Number(sum.ahead ?? 0), beh = Number(sum.behind ?? 0), add = Number(sum.additions ?? 0), del = Number(sum.deletions ?? 0);
     const dPlus = (ahd > 0 || beh > 0) ? ahd : add, dMinus = (ahd > 0 || beh > 0) ? beh : del;
-    if (dPlus > 0 || dMinus > 0) pills.appendChild(el("span", "v9-git-pill is-ab", `+${dPlus} / -${dMinus}`));
-    if (wtCount > 1) pills.appendChild(el("span", "v9-git-pill is-worktree", `${wtCount} worktrees`));
-    pills.appendChild(el("span", `v9-git-pill ${dirty > 0 ? "is-dirty" : "is-clean"}`, dirty > 0 ? `${dirty} dirty` : "Clean"));
-    if (sess > 0) pills.appendChild(el("span", "v9-git-pill is-collab", `${sess} ${sess === 1 ? "session" : "sessions"}${owners.length ? ` \u00b7 ${owners.join(", ")}` : ""}`));
+    const tok = (t) => el("span", "v9-git-rollup-meta-token", t);
+    const segs = [tok(sum.active_branch || repo.default_branch || "main")];
+    if (dPlus > 0 || dMinus > 0) segs.push(tok(`+${dPlus} / -${dMinus}`));
+    if (wtCount > 1) segs.push(tok(`${wtCount} worktrees`));
+    segs.push(dirty > 0 ? el("span", "v9-git-pill is-dirty", `${dirty} dirty`) : tok("Clean"));
+    if (sess > 0) segs.push(tok(`${sess} ${sess === 1 ? "session" : "sessions"}${owners.length ? ` \u00b7 ${owners.join(", ")}` : ""}`));
+    segs.forEach((s, i) => { if (i > 0) pills.appendChild(document.createTextNode(" \u00b7 ")); pills.appendChild(s); });
     card.append(head, meta, pills);
     grid.appendChild(card);
   }
@@ -171,11 +171,9 @@
       stage.appendChild(grid);
     }
     if (siblingRepos.length) {
-      const disc = el("details", "v9-git-sibling-disclosure");
-      disc.appendChild(el("summary", null, `Show ${siblingRepos.length} unregistered & sibling workspaces`));
-      const sibGrid = el("div", "v9-git-rollup-grid");
+      const disc = el("details", "v9-git-sibling-disclosure"), sibGrid = el("div", "v9-git-rollup-grid");
       siblingRepos.forEach((repo) => appendRepoCard(sibGrid, repo, { titleCounts, getTitle }));
-      disc.appendChild(sibGrid);
+      disc.append(el("summary", null, `Show ${siblingRepos.length} unregistered & sibling workspaces`), sibGrid);
       stage.appendChild(disc);
     }
     host.appendChild(stage);
@@ -331,8 +329,11 @@
         vs.selectedWorktreeId = targetWtId;
         if (refreshed?.status) vs.model.status = refreshed.status;
       } catch (err) {
-        if (seq !== vs.loadSeq) return;
+        if (seq !== vs.loadSeq || vs.selectedNodeId !== sel.id) return;
         if (err && (err.status === 401 || err.authRequired)) { V9.handleUnauthorized?.(err.message); if (seq === vs.loadSeq) { const h = getHost(); if (h) renderAuthCard(h, err.message); } return; }
+        if (vs.model) vs.model.status = null;
+        vs.diff = null; vs.diffLoading = false; vs.diffError = err?.message || "Failed to load worktree status";
+        renderRailOnly(); renderInspectorOnly(); return;
       }
     }
     if (seq !== vs.loadSeq || !vs.model || vs.selectedNodeId !== sel.id) return;
@@ -483,17 +484,15 @@
 
   function reset() {
     const prevHost = getHost(), nextSeq = vs.loadSeq + 1, nextDiffSeq = (vs.diffSeq || 0) + 1;
-    V9.GitRail?.destroy?.();
+    V9.GitRail?.destroy?.(); V9.GitInspector?.unbindBracketNav?.();
     vs = Object.assign(INITIAL_STATE(), { loadSeq: nextSeq, diffSeq: nextDiffSeq });
-    V9.GitData?.clearCache?.();
-    clearEl(prevHost);
+    V9.GitData?.clearCache?.(); clearEl(prevHost);
   }
 
   function onThemeChange() {
     const host = getHost();
-    if (!host) return;
-    if (vs.projectId && vs.model) renderScopedPanes();
-    else if (!vs.projectId && vs.repos.length) renderHomeRollup(host);
+    if (host && vs.projectId && vs.model) renderScopedPanes();
+    else if (host && !vs.projectId && vs.repos.length) renderHomeRollup(host);
   }
 
   V9.GitView = { init, render, reset, onThemeChange };

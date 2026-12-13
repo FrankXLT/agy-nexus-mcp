@@ -507,11 +507,13 @@ V9.GitInspector.renderInspector(pane, {
 diffBand.querySelector("[data-git-load-more]").click();
 const genDisc = pane.querySelector("details.v9-git-gen-disclosure");
 const unattrEmptyText = pane.querySelector('.v9-git-ribbon-row[data-ribbon-row="session"]')?.querySelector(".v9-git-ribbon-empty")?.textContent || "";
+const treeBody = pane.querySelector(".v9-git-tree-body");
+const commitFlatFiles = treeBody ? treeBody.children.filter((c) => c.classList.contains("v9-git-tree-list")).flatMap((l) => l.children.filter((b) => b.classList.contains("v9-git-file-btn")).map((b) => b.getAttribute("data-file-path"))) : [];
 console.log(JSON.stringify({
   clipWrites, openedDocsSid, switchedScope, treeGroups, toggleFilesClicks, bracketPicked, loadedOffset,
   diffInPane, diffInBand, hunkTexts, hunkGutters, singleFileMetaCount, wrapBefore, wrapAfterOn, wrapAfterOff,
   devRibbon, treeHeadText, hideBtnText, sideOpenHasBoth, sideRestoreOpen, sideCollapsedAttr, sideRestoreText,
-  singleRibbon, unattrEmptyText, stagedPillText, allFilePills,
+  singleRibbon, unattrEmptyText, stagedPillText, allFilePills, commitFlatFiles,
   commitGroupTitles: pane.querySelectorAll("details.v9-git-tree-group").map((d) => d.querySelector("summary")?.textContent || ""),
   commitDiffScopes: diffBand.querySelectorAll("[data-diff-scope]").map((b) => b.getAttribute("data-diff-scope")),
   genOpen: genDisc?.open, genText: genDisc?.textContent || "",
@@ -530,7 +532,7 @@ console.log(JSON.stringify({
     dev_r = out["devRibbon"]
     assert dev_r["hasRibbon"] is True
     assert dev_r["sessLabel"] == "Selected Session Effort" and "/700 steps" in dev_r["meterText"]
-    assert re.search(r"G \d+% \u00b7 P \d+% \u00b7 H \d+%", dev_r["sessText"])
+    assert re.search(r"G \d+% \u00b7 P \d+% \u00b7 API \d+%", dev_r["sessText"])
     assert dev_r["branchLabel"] == "Branch Phase Total" and dev_r["branchPill"] == "develop"
     assert dev_r["ribbonBadges"] == 0 and dev_r["paneBadges"] == 1
     assert "Changed Files (5)" in out["treeHeadText"] and out["hideBtnText"] == "Hide Files" and out["toggleFilesClicks"] == 1
@@ -539,7 +541,7 @@ console.log(JSON.stringify({
     assert out["singleRibbon"] == {"sessLabel": "Selected Session Effort", "branchLabel": "Branch Phase Total", "ribbonBadges": 0}
     assert "unattributed commit" in out["unattrEmptyText"].lower()
     assert out["stagedPillText"] == "A" and "S" not in out["allFilePills"] and set(out["allFilePills"]) <= {"M", "A", "D", "R", "U", "C"}
-    assert out["commitGroupTitles"] == ["Commit Files1"] and out["commitDiffScopes"] == []
+    assert out["commitGroupTitles"] == [] and out["commitFlatFiles"] == ["CHANGELOG.md"] and out["commitDiffScopes"] == []
     assert out["genOpen"] is False and "demo_snapshot.js" in out["genText"] and "app.min.js" in out["genText"]
     assert out["clipWrites"] == ["e82b4d90-51a4-4c7e-b39f-8a62d1070160"] and out["openedDocsSid"] == "e82b4d90-51a4-4c7e-b39f-8a62d1070160"
     assert out["switchedScope"] == "staged" and out["treeGroups"] >= 3
@@ -562,6 +564,8 @@ const rollupCards = cardEls.length;
 const allHaveShortSha = demoRepos.every((r, i) => Boolean(r.summary?.unborn) || (cardEls[i]?.querySelector(".v9-git-rollup-meta")?.textContent || "").includes(r.summary.short_sha));
 const zeroSignalOmitted = !/(?:\b0 sessions|\+0 \/ -0|\b1 worktrees?\b)/.test(elems.v9GitHost.textContent);
 const activeClassAccurate = demoRepos.every((r, i) => cardEls[i]?.classList.contains("is-active") === (Number(r.summary?.active_sessions_count || 0) > 0));
+const inspectBtnLabelsOk = cardEls.every((c) => c.querySelector(".v9-git-inspect-btn")?.textContent === "Inspect");
+const inlineRollupMetaOk = cardEls.every((c) => Boolean(c.querySelector(".v9-git-rollup-inline")) && c.querySelectorAll(".v9-git-pill.is-clean").length === 0 && (c.querySelector(".v9-git-rollup-inline")?.textContent || "").includes(" \u00b7 "));
 const demoHomeGitBadge = V9.CockpitNav.computeBadgeCounts(V9.state.bundle, V9.state.wsTree, null, "").git;
 const demoDirtySum = Number(V9.state.bundle?.project_hierarchy?.git_rollup?.dirty_count || 0);
 const synthGitBadge = V9.CockpitNav.computeBadgeCounts({ project_hierarchy: { top_projects: [
@@ -634,7 +638,7 @@ V9.GitView.onThemeChange();
 const childrenBeforeReset = elems.v9GitHost.children.length;
 V9.GitView.reset();
 console.log(JSON.stringify({
-  rollupCards, allHaveShortSha, zeroSignalOmitted, activeClassAccurate, demoHomeGitBadge, demoDirtySum, synthGitBadge,
+  rollupCards, allHaveShortSha, zeroSignalOmitted, activeClassAccurate, inspectBtnLabelsOk, inlineRollupMetaOk, demoHomeGitBadge, demoDirtySum, synthGitBadge,
   scopedProject, shellStructure, totalNodesBefore, dimmedAfterActive, dimmedAfterAll,
   waAfterCollapse, restoreText, waAfterRestore, mobOpenState, mobAfterSelect, lanePressed, fit340, fit780, unkText: unkOut.svg.textContent || "",
   childrenBeforeReset, childrenAfterReset: elems.v9GitHost.children.length,
@@ -642,6 +646,7 @@ console.log(JSON.stringify({
 """
     out = _run_git_vm(tmp_path, "v540_view_lifecycle.cjs", body)
     assert out["rollupCards"] == 10 and out["allHaveShortSha"] is True and out["zeroSignalOmitted"] is True and out["activeClassAccurate"] is True
+    assert out["inspectBtnLabelsOk"] is True and out["inlineRollupMetaOk"] is True
     assert out["synthGitBadge"] == 2 and 1 <= out["demoHomeGitBadge"] < out["demoDirtySum"]
     assert out["scopedProject"] == "agy-nexus-mcp"
     sh = out["shellStructure"]

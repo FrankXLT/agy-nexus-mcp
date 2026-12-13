@@ -11,7 +11,7 @@
   const GENERATED_FILE_RE = /(?:^|\/)(?:demo_snapshot\.js|bundle_manifest\.json|.*(?:\.min\.(?:js|css)|_bundle\.\w+|\.map))$|\/dist\//i;
   const RAW_GIT_HDR_RE = /^(diff --(?:git|cc|combined) |index |--- |\+\+\+ |new file mode |deleted file mode |old mode |new mode |similarity index |rename from |rename to )/;
   const expandedFileLimits = new Map(), expandedGenKeys = new Set();
-  let activeKeyHandler = null, keyListenerBound = false, wrapLinesPref = false;
+  let activeKeyHandler = null, docKeyListener = null, wrapLinesPref = false;
 
   const fmtNum = (n) => (typeof V9.fmtNum === "function" ? V9.fmtNum(n) : String(Math.round(Number(n || 0))));
 
@@ -104,7 +104,7 @@
     const g = Math.round(Math.max(0, Number(s.google_pct || 0)));
     const p = Math.round(Math.max(0, Number(s.partner_pct || 0)));
     const h = Math.round(Math.max(0, Number(s.hosted_pct ?? s.api_pct ?? 0)));
-    return `G ${g}% \u00b7 P ${p}% \u00b7 H ${h}%`;
+    return `G ${g}% \u00b7 P ${p}% \u00b7 API ${h}%`;
   }
 
   function resolveSessionEffort(model, selection) {
@@ -139,7 +139,7 @@
     if (st || waveLabel) {
       const badgeRow = el("div", "v9-git-meta-row");
       if (st) badgeRow.appendChild(el("span", "v9-git-status-badge", st, { "data-status": st }));
-      if (waveLabel) badgeRow.appendChild(el("span", "v9-git-pill is-wave", waveLabel));
+      if (waveLabel) badgeRow.appendChild(el("span", "v9-git-pill is-wave", waveLabel, { "data-tone": "neutral" }));
       head.appendChild(badgeRow);
     }
 
@@ -161,7 +161,7 @@
       if (sid) {
         const copyBtn = el("button", "v9-git-action-btn", "Copy Session ID", { type: "button", "data-git-copy-sid": sid });
         copyBtn.addEventListener("click", () => copySessionId(sid));
-        const docsBtn = el("button", "v9-git-action-btn is-primary", "Open Docs & Captures", { type: "button", "data-git-open-docs": sid, "data-tone": "accent" });
+        const docsBtn = el("button", "v9-git-action-btn", "Open Docs & Captures", { type: "button", "data-git-open-docs": sid });
         docsBtn.addEventListener("click", () => opts.onOpenDocs?.(sid));
         actionsRow.append(copyBtn, docsBtn);
       }
@@ -197,15 +197,16 @@
     return btn;
   }
 
-  function renderFileGroup(label, files, totalCount, groupScope, fallbackCode, selectedPath, activeScope, openByDefault, onSelectFile, moreBtn) {
+  function renderFileGroup(label, files, totalCount, groupScope, fallbackCode, selectedPath, activeScope, openByDefault, onSelectFile, moreBtn, flat) {
     if (!Array.isArray(files) || !files.length) return null;
+    const list = el("div", "v9-git-tree-list");
+    files.forEach((file) => list.appendChild(buildFileButton(file, groupScope, fallbackCode, selectedPath, activeScope, onSelectFile)));
+    if (moreBtn) list.appendChild(moreBtn);
+    if (flat) return list;
     const details = el("details", "v9-git-tree-group");
     if (openByDefault) details.open = true;
     const summary = el("summary", "v9-git-tree-summary");
     summary.append(el("span", null, label), el("span", "v9-git-pill", String(totalCount ?? files.length)));
-    const list = el("div", "v9-git-tree-list");
-    files.forEach((file) => list.appendChild(buildFileButton(file, groupScope, fallbackCode, selectedPath, activeScope, onSelectFile)));
-    if (moreBtn) list.appendChild(moreBtn);
     details.append(summary, list);
     return details;
   }
@@ -214,7 +215,7 @@
     const st = model?.status || {}, rawGroups = [];
     if (!isWorkingTip) {
       const cFiles = Array.isArray(commitFiles) && commitFiles.length ? commitFiles : (diffScope === "commit" && Array.isArray(diff?.files) ? diff.files : []);
-      if (cFiles.length) rawGroups.push({ label: "Commit Files", files: cFiles, scope: "commit", code: "M", open: true });
+      if (cFiles.length) rawGroups.push({ label: "Commit Files", files: cFiles, scope: "commit", code: "M", open: true, flat: true });
     } else {
       rawGroups.push(
         { label: "Staged", files: st.staged || [], scope: "staged", code: "A", open: true },
@@ -230,7 +231,7 @@
         if (GENERATED_FILE_RE.test(String(f?.path || ""))) generated.push({ file: f, scope: g.scope, code: g.code });
         else { src.push(f); flat.push({ file: f, scope: g.scope }); }
       });
-      if (src.length) sourceGroups.push({ label: g.label, files: src, scope: g.scope, code: g.code, open: g.open });
+      if (src.length) sourceGroups.push({ label: g.label, files: src, scope: g.scope, code: g.code, open: g.open, flat: Boolean(g.flat) });
     });
     generated.forEach((e) => flat.push({ file: e.file, scope: e.scope }));
     return { sourceGroups, generated, flat };
@@ -252,7 +253,7 @@
           renderFileTreeSection(treeHost, state, entries, selKey);
         });
       }
-      const grp = renderFileGroup(g.label, slice, g.files.length, g.scope, g.code, state.selectedPath, state.diffScope, g.open, state.onSelectFile, moreBtn);
+      const grp = renderFileGroup(g.label, slice, g.files.length, g.scope, g.code, state.selectedPath, state.diffScope, g.open, state.onSelectFile, moreBtn, g.flat);
       if (grp) treeHost.appendChild(grp);
     });
     if (!sourceGroups.length && !generated.length) treeHost.appendChild(el("div", "v9-git-meta-inline", "No changed files."));
@@ -355,20 +356,26 @@
     return reader;
   }
 
+  function unbindBracketNav() {
+    activeKeyHandler = null;
+    if (docKeyListener && typeof document !== "undefined" && typeof document.removeEventListener === "function") document.removeEventListener("keydown", docKeyListener);
+    docKeyListener = null;
+  }
+
   function bindBracketNav(container, flatFiles, selectedPath, onSelectFile) {
     activeKeyHandler = (ev) => {
       if (!ev || ev.ctrlKey || ev.metaKey || ev.altKey || (ev.key !== "[" && ev.key !== "]")) return;
       const t = ev.target, tag = String(t?.tagName || "").toUpperCase();
       if (tag === "INPUT" || tag === "SELECT" || tag === "TEXTAREA" || t?.isContentEditable) return;
-      if (container.isConnected === false || !flatFiles.length) return;
+      if (!container.isConnected || container.closest?.('.hidden, [hidden], [aria-hidden="true"], [inert]') || !flatFiles.length) return;
       ev.preventDefault?.();
       const idx = flatFiles.findIndex((e) => e.file?.path === selectedPath), step = ev.key === "]" ? 1 : -1;
       const target = flatFiles[idx < 0 ? (step > 0 ? 0 : flatFiles.length - 1) : (idx + step + flatFiles.length) % flatFiles.length];
       if (target) onSelectFile?.(target.file, target.scope);
     };
-    if (!keyListenerBound && typeof document !== "undefined" && typeof document.addEventListener === "function") {
-      keyListenerBound = true;
-      document.addEventListener("keydown", (ev) => { if (typeof activeKeyHandler === "function") activeKeyHandler(ev); });
+    if (!docKeyListener && typeof document !== "undefined" && typeof document.addEventListener === "function") {
+      docKeyListener = (ev) => { if (typeof activeKeyHandler === "function") activeKeyHandler(ev); };
+      document.addEventListener("keydown", docKeyListener);
     }
   }
 
@@ -454,7 +461,7 @@
     if (diffTarget !== container) clearEl(diffTarget);
     if (!s.selection) {
       container.appendChild(el("div", "v9-git-diff-empty", "Select a commit or working tip in the timeline to inspect details."));
-      activeKeyHandler = null;
+      unbindBracketNav();
       return container;
     }
     const isWorkingTip = isWorkingTipSelection(s.selection), sessEffort = resolveSessionEffort(s.model, s.selection);
@@ -463,7 +470,7 @@
     const entries = collectActiveFileEntries(s.model, s.selection, s.diff, s.diffScope, s.commitFiles, isWorkingTip);
     const fileCount = entries.flat.length;
     const workarea = el("div", "v9-git-workarea", null, { "data-files-collapsed": String(Boolean(s.filesCollapsed)) });
-    const treeCard = el("section", "v9-git-tree-card"), treeHead = el("div", "v9-git-tree-head"), treeHost = el("div", "v9-git-file-tree");
+    const treeCard = el("section", "v9-git-tree-card"), treeHead = el("div", "v9-git-tree-head"), treeHost = el("div", "v9-git-file-tree v9-git-tree-body");
     treeHead.appendChild(el("h4", "v9-git-tree-title", `Changed Files (${fileCount})`));
     const hideBtn = el("button", "v9-git-files-toggle", "Hide Files", { type: "button", "aria-expanded": String(!s.filesCollapsed) });
     hideBtn.addEventListener("click", () => s.onToggleFiles?.());
@@ -484,5 +491,5 @@
     return container;
   }
 
-  V9.GitInspector = { renderInspector };
+  V9.GitInspector = { renderInspector, unbindBracketNav, destroy: unbindBracketNav };
 })(typeof globalThis !== "undefined" ? globalThis : (typeof window !== "undefined" ? window : {}));

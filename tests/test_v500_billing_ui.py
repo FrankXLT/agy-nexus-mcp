@@ -134,12 +134,14 @@ def test_v500_billing_ui_budgets_css_and_mobile_columns() -> None:
         assert not any(int(sym.get("lines") or 0) > 100 for sym in syms), f"Function >100L in {label}: {syms}"
 
     bill_css = (V9_DIR / "v9_billing_client.css").read_text(encoding="utf-8")
+    chrome_css = (V9_DIR / "v9_workbench_chrome.css").read_text(encoding="utf-8")
     assert ".v9-billing-kpis" not in an_css
     assert ".v9-billing-status-bar" not in an_css
     assert ".v9-plan-compare-details" in an_css
-    assert re.search(r"#v9BillingKpiGrid\s*\{[^}]*grid-template-columns:\s*repeat\(4,\s*minmax\(0,\s*1fr\)\)", bill_css)
-    assert re.search(r"@media\s*\(max-width:\s*1099px\)[\s\S]*#v9BillingKpiGrid\s*\{\s*grid-template-columns:\s*repeat\(2,\s*minmax\(0,\s*1fr\)\)", bill_css)
-    assert re.search(r"@media\s*\(max-width:\s*639px\)[\s\S]*#v9BillingKpiGrid\s*\{\s*grid-template-columns:\s*minmax\(0,\s*1fr\)", bill_css)
+    for css_txt in (bill_css, chrome_css):
+        assert re.search(r"[^{}]*#v9BillingKpiGrid[^{}]*\{[^}]*grid-template-columns:\s*repeat\(4,\s*minmax\(0,\s*1fr\)\);\s*gap:\s*0", css_txt)
+        assert re.search(r"@media\s*\(max-width:\s*759px\)\s*\{\s*(?:[^{}]|\{[^{}]*\})*#v9BillingKpiGrid[^{}]*\{[^}]*grid-template-columns:\s*repeat\(2,\s*minmax\(0,\s*1fr\)\);\s*gap:\s*0", css_txt)
+    assert re.search(r"@media\s*\(max-width:\s*1099px\)\s*\{\s*(?:[^{}]|\{[^{}]*\})*#v9BillingKpiGrid[^{}]*\{[^}]*grid-template-columns:\s*repeat\(4,\s*minmax\(0,\s*1fr\)\);\s*gap:\s*0", chrome_css)
     assert "table.v9-table.v9-billing-table { table-layout: fixed; inline-size: 100%; }" in an_css
     assert ".v9-billing-table td:first-child { min-inline-size: 0; white-space: normal; }" in an_css
     assert "9.25rem" not in an_css

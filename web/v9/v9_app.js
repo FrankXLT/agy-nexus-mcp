@@ -202,6 +202,7 @@
       const limDlg = document.getElementById("v9BudgetLimitsDialog"); if (limDlg?.open) limDlg.close();
     }
     if (next !== "docs") ["v9CapturesDialog", "v9LightboxDialog", "v9UploadDialog", "sheetExportDialog"].forEach((id) => { const d = document.getElementById(id); if (d?.open) d.close(); });
+    if (next !== "git") { const gd = document.querySelector("#v9GitView aside.v9-git-drawer[data-open='true']:not([data-pinned='true'])"); if (gd) V9.GitRail?.updateDrawerOpen?.(false, { pinned: false, source: "tab_switch", restoreFocus: false }); V9.GitInspector?.unbindBracketNav?.(); }
     if (!opts?.skipUrlSync) V9.syncUrlState?.();
     updateVisibility();
     if (!keepScroll) resetScrollTop();
