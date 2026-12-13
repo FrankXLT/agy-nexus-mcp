@@ -44,7 +44,6 @@
     const pts = Array.isArray(sr?.points) && sr.points.length ? sr.points.slice() : [{ elapsed_pct: nowEl, remaining_pct: nowRem }];
     return { pts, nowEl, nowRem, status: nowEl >= 99.9 ? "reset" : "projecting", tailEndEl: 100, tailEndRem: nowRem, etaSec: null };
   }
-  const fuelGaugeIcon = (state) => (state !== "warn" ? "" : '<svg class="v9-lq-gauge" width="14" height="14" viewBox="0 0 16 16" role="img" aria-label="Quota running low" fill="none" stroke="var(--v9-quota-low)" stroke-width="1.6" stroke-linecap="round"><path d="M2 12a6 6 0 1 1 12 0"/><path d="M8 12l3-4"/></svg>');
   const setAdvisorOpen = () => {};
   function normalizeSelectedPool(next) {
     if (next && typeof next === "object") return { google: Boolean(next.google), partner: Boolean(next.partner), api: Boolean(next.api) };
@@ -323,15 +322,24 @@
     const pools = bundle?.quota_and_pools?.pools || {}, now = Date.now();
     const toneOf = (vals) => { const n = vals.filter((v) => v != null && Number.isFinite(Number(v))).map(Number), mn = n.length ? Math.min(...n) : 100; return mn < 10 ? "fault" : (mn < 25 ? "warn" : "nominal"); };
     const pill = (pool, dotCls, tone, txt, tip, extraCls) => `<span class="v9-spb-pill${extraCls ? ` ${extraCls}` : ""}" data-pool="${pool}" data-tone="${esc(tone)}"${tip ? ` title="${esc(tip)}"` : ""}><span class="v9-pool-dot ${dotCls}" aria-hidden="true"></span><span>${esc(txt)}</span></span>`;
-    let bestBk = null, bestMs = Infinity, bestWin = "5h";
+    let best5h = null, best5hMs = Infinity, best7d = null, best7dMs = Infinity;
+    const pickFuture = (bk, curMs) => {
+      if (!bk || bk.has_active_reset === false || !bk.reset_time) return null;
+      const ms = Date.parse(String(bk.reset_time));
+      return Number.isFinite(ms) && ms > now - 60000 && ms < curMs ? ms : null;
+    };
     const parts = [["google", "is-gemini", "Gemini", pools.google], ["partner", "is-partner", "Partner", pools.claude || pools.partner]].map(([pk, dot, tag, po]) => {
       const b5 = po?.bucket_5h, b7 = po?.bucket_weekly || po?.bucket_7d, r5 = resolveBucketRemPct(b5), r7 = resolveBucketRemPct(b7);
-      [["5h", b5], ["7d", b7]].forEach(([wk, bk]) => { const ms = bk && bk.has_active_reset !== false && bk.reset_time ? Date.parse(String(bk.reset_time)) : NaN; if (Number.isFinite(ms) && ms > now - 60000 && ms < bestMs) { bestMs = ms; bestBk = bk; bestWin = wk; } });
+      const ms5 = pickFuture(b5, best5hMs), ms7 = pickFuture(b7, best7dMs);
+      if (ms5 !== null) { best5hMs = ms5; best5h = b5; }
+      if (ms7 !== null) { best7dMs = ms7; best7d = b7; }
       return pill(pk, dot, toneOf([r5, r7]), `${tag} 5h ${formatBucketPct(b5)} \u00b7 7d ${formatBucketPct(b7)}`);
     });
-    const rstShort = bestBk ? formatPacerResetText({ resetTime: bestBk.reset_time, curRem: resolveBucketRemPct(bestBk), state: "ACTIVE" }) : "", apiMeta = resolveScopedApiMeta(bundle);
-    if (rstShort) parts.push(`<span class="v9-spb-reset">${bestWin} reset in ${esc(rstShort)}</span>`);
-    parts.push(apiMeta.capped ? `<span class="v9-pacer-api-chip is-capped" data-pool="api" data-tone="fault" title="${esc(apiMeta.title)}"><span class="v9-pool-cap-dot" aria-hidden="true"></span>${apiMeta.capResetShort ? `API Cap resets ${esc(apiMeta.capResetShort)}` : "API Cap reached"}</span>` : pill("api", "is-api", apiMeta.tone, `API ${apiMeta.text}`, apiMeta.title, apiMeta.tone === "fault" ? "is-quiet-cap" : ""));
+    const r5h = best5h ? formatPacerResetText({ resetTime: best5h.reset_time, curRem: resolveBucketRemPct(best5h), state: "ACTIVE" }) : "";
+    const r7d = !r5h && best7d ? formatPacerResetText({ resetTime: best7d.reset_time, curRem: resolveBucketRemPct(best7d), state: "ACTIVE" }) : "";
+    const bestWin = r5h ? "5h" : "7d", rstShort = r5h || r7d, apiMeta = resolveScopedApiMeta(bundle);
+    if (rstShort) parts.push(`<span class="v9-spb-reset">${rstShort === "soon" ? `${bestWin} resetting soon` : `${bestWin} reset in ${esc(rstShort)}`}</span>`);
+    parts.push(apiMeta.capped ? `<span class="v9-spb-pill is-api-cap" data-pool="api" data-tone="fault" title="${esc(apiMeta.title)}"><span class="v9-pool-cap-dot" aria-hidden="true"></span><span>${apiMeta.capResetShort ? `API Cap resets ${esc(apiMeta.capResetShort)}` : "API Cap reached"}</span></span>` : pill("api", "is-api", apiMeta.tone, `API ${apiMeta.text}`, apiMeta.title));
     return parts.join("");
   }
   function bindScopedToggleBtn(btn) {
@@ -409,20 +417,11 @@
     const BD = V9.Burndown || {};
     return tunePacerOption(BD.buildPacerChartOption ? BD.buildPacerChartOption(winKey, pacerDoc, bundle, { metric, poolFilter, widthPx, themeDoc: doc }) : { series: [] }, widthPx, doc, tokens);
   };
-  function renderHeadLeftHtml(status) {
-    const show = Boolean(status.pillHtml && status.pillHtml !== "NEAR LIMIT" && status.pillState !== "fault");
-    const span = show ? `<span id="v9LiveQuotaStatus" class="v9-lq-status" data-state="${esc(status.pillState)}"${status.pillAria ? ` aria-label="${esc(status.pillAria)}"` : ""}>${status.pillHtml}</span>` : '<span id="v9LiveQuotaStatus" class="v9-lq-status hidden" data-state="nominal"></span>';
-    return `${fuelGaugeIcon(status.pillState)}<h2 id="v9LiveQuotaTitle" class="v9-card-title">Live Quota &amp; Burndown</h2>${span}`;
-  }
+  const renderHeadLeftHtml = () => '<h2 id="v9LiveQuotaTitle" class="v9-card-title">Live Quota &amp; Burndown</h2>';
   function syncExistingDom(doc, status, opt5, opt7, tokens, card, bundle = lastBundle) {
-    const leftEl = doc.getElementById("v9LiveQuotaHeadLeft"), stEl = !leftEl ? doc.getElementById("v9LiveQuotaStatus") : null;
-    if (leftEl) leftEl.innerHTML = renderHeadLeftHtml(status);
-    else if (stEl) {
-      const show = Boolean(status.pillHtml && status.pillHtml !== "NEAR LIMIT" && status.pillState !== "fault");
-      stEl.classList?.toggle?.("hidden", !show); stEl.setAttribute("data-state", show ? status.pillState : "nominal");
-      if (show && status.pillAria) stEl.setAttribute("aria-label", status.pillAria); else stEl.removeAttribute("aria-label");
-      stEl.innerHTML = show ? status.pillHtml : "";
-    }
+    const leftEl = doc.getElementById("v9LiveQuotaHeadLeft"), stEl = doc.getElementById("v9LiveQuotaStatus");
+    if (leftEl) leftEl.innerHTML = renderHeadLeftHtml();
+    else if (stEl) stEl.remove?.();
     const rightEl = doc.getElementById("v9LiveQuotaHeadRight");
     if (rightEl) rightEl.innerHTML = renderPacerLegendHtml();
     [["5h", opt5], ["7d", opt7]].forEach(([wk, opt]) => {
@@ -447,7 +446,7 @@
     if (!bundle || typeof bundle !== "object") {
       disposeSlotChart("5h"); disposeSlotChart("7d"); lastBundle = null; lastScopeId = "";
       doc.getElementById?.("v9ScopedPacerBar")?.classList?.add?.("hidden");
-      card.innerHTML = '<div class="v9-lq-head" id="v9LiveQuotaHead"><div class="v9-lq-head-left" id="v9LiveQuotaHeadLeft"><h2 id="v9LiveQuotaTitle" class="v9-card-title">Live Quota &amp; Burndown</h2></div></div><div class="v9-warmup-box">Waiting for quota telemetry</div>';
+      card.innerHTML = `<div class="v9-lq-head" id="v9LiveQuotaHead"><div class="v9-lq-head-left" id="v9LiveQuotaHeadLeft">${renderHeadLeftHtml()}</div></div><div class="v9-warmup-box">Waiting for quota telemetry</div>`;
       return;
     }
     const nextScopeId = bundle.project_scope ? String(bundle.project_scope.project_id || bundle.project_scope.slug || "__scoped__").trim() : "";
@@ -467,7 +466,7 @@
     }
     disposeSlotChart("5h"); disposeSlotChart("7d");
     const dimCls = status.isDimmed ? " is-dimmed" : "";
-    card.innerHTML = `<div class="v9-lq-head" id="v9LiveQuotaHead"><div class="v9-lq-head-left" id="v9LiveQuotaHeadLeft">${renderHeadLeftHtml(status)}</div><div class="v9-lq-head-right" id="v9LiveQuotaHeadRight">${renderPacerLegendHtml()}</div></div>
+    card.innerHTML = `<div class="v9-lq-head" id="v9LiveQuotaHead"><div class="v9-lq-head-left" id="v9LiveQuotaHeadLeft">${renderHeadLeftHtml()}</div><div class="v9-lq-head-right" id="v9LiveQuotaHeadRight">${renderPacerLegendHtml()}</div></div>
       <div class="v9-pacer-grid"><section class="v9-pacer-panel${dimCls}" data-pacer-win="5h" aria-labelledby="v9PacerHead5h"><div id="v9PacerHead5h" class="v9-pacer-panel-head">${renderPanelHeadHtml("5h")}</div><div id="v9PacerHost5h" class="v9-pacer-host"></div></section><section class="v9-pacer-panel${dimCls}" data-pacer-win="7d" aria-labelledby="v9PacerHead7d"><div id="v9PacerHead7d" class="v9-pacer-panel-head">${renderPanelHeadHtml("7d")}</div><div id="v9PacerHost7d" class="v9-pacer-host"></div></section></div>
       ${renderPoolFooterLegendHtml(bundle)}`;
     const m5 = doc.getElementById("v9PacerHost5h"), m7 = doc.getElementById("v9PacerHost7d");

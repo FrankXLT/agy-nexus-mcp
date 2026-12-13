@@ -115,6 +115,20 @@
     return { primary, collapsed };
   }
 
+  function cleanSubject(raw, waveLabel, handoffId) {
+    let s = String(raw || "").replace(/\s+/g, " ").trim();
+    if (!s) return "";
+    const esc = (v) => v.replace(/[.*+?^${}()|[\]\\]/g, "\\$&"), wm = s.match(/\b(Wave\s+[0-9A-Za-z._-]+)\b/i);
+    const joinSep = (a, b) => (!b ? "" : (/[:\-—–|]/.test(a) ? a : b));
+    [...new Set([waveLabel, handoffId, wm?.[1]].map((v) => String(v || "").trim()).filter(Boolean))].forEach((lbl) => {
+      const e = esc(lbl), dup = new RegExp(`^\\[?${e}\\]?(\\s*[:\\-—–|]\\s*|\\s+)\\[?${e}\\]?(\\s*[:\\-—–|]\\s*|\\s+|$)`, "i");
+      while (dup.test(s)) s = s.replace(dup, (_, a, b) => `${lbl}${joinSep(a, b)}`);
+      const trail = s.replace(new RegExp(`(?:\\s*[\\[(]${e}[\\])]|\\s*[:—–\\-|]\\s*${e})\\s*$`, "i"), "").trim();
+      if (trail && new RegExp(`(?:^|[^A-Za-z0-9])${e}(?:$|[^A-Za-z0-9])`, "i").test(trail)) s = trail;
+    });
+    return s;
+  }
+
   function buildRailData(model) {
     const branches = Array.isArray(model?.branches) ? model.branches : [], worktrees = Array.isArray(model?.worktrees) ? model.worktrees : [];
     const rawCommits = Array.isArray(model?.commits) ? model.commits : [], rawTips = Array.isArray(model?.uncommitted_nodes) ? model.uncommitted_nodes : [];
@@ -132,13 +146,14 @@
       const authorName = String(item.author_name || item.author?.name || attr.author?.name || ""), sid = String(item.session_id || attr.conversation_id || "");
       const explicitInit = item.author_initials || item.author?.initials || attr.author?.initials || "", tsMs = parseTsMs(item.authored_at || item.timestamp || item.committed_at || item.created_at || "");
       const unk = !authorName || /^unknown$/i.test(authorName) || authorName === "Local Worktree";
+      const handoffId = String(item.handoff_id || attr.handoff_id || ""), waveLabel = String(item.wave_label || attr.wave_label || "");
+      const rawSubj = isTip ? (attr.title || item.subject || String(item.message || "").split("\n")[0] || (branch ? `Working tip (${branch})` : "Working tip")) : (item.subject || String(item.message || "").split("\n")[0] || id.slice(0, 8));
       return {
         id, shortSha: String(item.short_sha || (isTip ? "working" : id.slice(0, 8))), isWorkingTip: Boolean(isTip), worktreeId: String(item.worktree_id || ""),
         lane, branch, parents: isTip && (!Array.isArray(item.parents) || !item.parents.length) ? (item.head_sha ? [String(item.head_sha)] : []) : (Array.isArray(item.parents) ? item.parents.map(String) : []),
         tier: Number(item.attribution_tier ?? attr.tier ?? 3), sessionId: sid, shortSession: String(attr.short_id || (sid ? sid.slice(0, 8) : "")),
-        handoffId: String(item.handoff_id || attr.handoff_id || ""), waveLabel: String(item.wave_label || attr.wave_label || ""),
-        authorName, authorInitials: String(explicitInit || (unk ? "" : authorInitials(authorName))), tag: String(item.tag || ""),
-        subject: String(isTip ? (attr.title || item.subject || String(item.message || "").split("\n")[0] || (branch ? `Working tip (${branch})` : "Working tip")) : (item.subject || String(item.message || "").split("\n")[0] || id.slice(0, 8))),
+        handoffId, waveLabel, authorName, authorInitials: String(explicitInit || (unk ? "" : authorInitials(authorName))), tag: String(item.tag || ""),
+        subject: cleanSubject(rawSubj, waveLabel, handoffId),
         dirtyCount: Number(item.dirty_files_total ?? (isTip ? (wtDirty.get(item.worktree_id) ?? item.files_changed ?? 0) : 0)), tsMs, ageText: relAge(tsMs), ord, raw: item,
       };
     };
@@ -225,14 +240,8 @@
     return svg;
   }
 
-  function clearHoverTimers() {
-    if (rs.hoverOpenTimer) { clearTimeout(rs.hoverOpenTimer); rs.hoverOpenTimer = 0; }
-    if (rs.hoverCloseTimer) { clearTimeout(rs.hoverCloseTimer); rs.hoverCloseTimer = 0; }
-  }
-  function scheduleHoverClose() {
-    clearHoverTimers();
-    if (rs.open && !rs.pinned && rs.openSource === "hover") rs.hoverCloseTimer = setTimeout(() => { rs.hoverCloseTimer = 0; if (rs.open && !rs.pinned && rs.openSource === "hover") triggerToggleOpen(false, "hover-leave"); }, 220);
-  }
+  function clearHoverTimers() { if (rs.hoverOpenTimer) { clearTimeout(rs.hoverOpenTimer); rs.hoverOpenTimer = 0; } if (rs.hoverCloseTimer) { clearTimeout(rs.hoverCloseTimer); rs.hoverCloseTimer = 0; } }
+  function scheduleHoverClose() { clearHoverTimers(); if (rs.open && !rs.pinned && rs.openSource === "hover") rs.hoverCloseTimer = setTimeout(() => { rs.hoverCloseTimer = 0; if (rs.open && !rs.pinned && rs.openSource === "hover") triggerToggleOpen(false, "hover-leave"); }, 220); }
   function triggerToggleOpen(nextOpen, source) {
     clearHoverTimers();
     const isOpen = Boolean(nextOpen), src = source || (isOpen ? "tap" : "close");
@@ -318,10 +327,7 @@
     sel.value = val; sel.addEventListener("change", () => onChange(sel.value));
     return sel;
   }
-  function emitFilter(kind, value) {
-    rs.dirtyLocalFilter = true; updateFilterResults();
-    if (typeof rs.opts?.onSelectFilter === "function") rs.opts.onSelectFilter({ kind, value, branchRef: rs.branchRef, ownerMode: rs.ownerMode, statusFilter: rs.statusFilter, searchQuery: rs.searchQuery });
-  }
+  function emitFilter(kind, value) { rs.dirtyLocalFilter = true; updateFilterResults(); if (typeof rs.opts?.onSelectFilter === "function") rs.opts.onSelectFilter({ kind, value, branchRef: rs.branchRef, ownerMode: rs.ownerMode, statusFilter: rs.statusFilter, searchQuery: rs.searchQuery }); }
   function buildDrawerFilters(model) {
     const row = htmlEl("div", "v9-git-drawer-filters");
     const brOpts = [["all", "All Branches"], ...(model?.branches || []).map((b) => [b.ref || b.name, b.tag ? `${b.name} (${b.tag})` : b.name]), ...(model?.worktrees || []).map((w) => [`wt:${w.worktree_id}`, `worktree: ${w.branch || w.label || w.worktree_id}`])];
@@ -378,18 +384,15 @@
       if (hasBot) extSvg.appendChild(svgEl("line", { class: "v9-git-rail", x1: x, y1: 0, x2: x, y2: 10, stroke }));
     });
     const sel = Boolean(rs.selectedId && (rs.selectedId === row.id || rs.selectedId === row.shortSha));
-    drawDotGlyph(topSvg, row, laneX.get(row.lane) ?? (trackW / 2), 14, sel);
-    col.append(topSvg, extSvg);
+    drawDotGlyph(topSvg, row, laneX.get(row.lane) ?? (trackW / 2), 14, sel); col.append(topSvg, extSvg);
     const btn = htmlEl("button", `v9-git-commit-row${row.isWorkingTip ? " is-tip" : ""}${sel ? " is-selected" : ""}`, null, { type: "button", "data-node-id": row.id, "aria-pressed": String(sel) });
     const body = htmlEl("span", "v9-git-commit-body"), meta = htmlEl("span", "v9-git-commit-meta");
-    meta.appendChild(htmlEl("span", "v9-git-node-sha", row.isWorkingTip ? "working" : row.shortSha));
-    if (row.isWorkingTip) meta.appendChild(htmlEl("span", `v9-git-pill${row.dirtyCount > 0 ? " is-dirty" : " is-clean"}`, row.dirtyCount > 0 ? `${row.dirtyCount} uncommitted` : "clean"));
-    if (row.waveLabel || row.handoffId) meta.appendChild(htmlEl("span", "v9-git-pill is-wave", row.waveLabel || row.handoffId));
-    if (row.shortSession) meta.appendChild(htmlEl("span", "v9-git-pill is-session", row.shortSession));
-    if (row.tag) meta.appendChild(htmlEl("span", "v9-git-pill", row.tag));
-    if (row.ageText) meta.appendChild(htmlEl("span", "v9-git-commit-age", row.ageText));
-    if (row.authorInitials) meta.appendChild(htmlEl("span", "v9-git-pill is-author", row.authorInitials, row.authorName ? { title: row.authorName } : null));
-    body.append(htmlEl("span", "v9-git-commit-subj", row.subject), meta);
+    const sep = () => (typeof document !== "undefined" && typeof document.createTextNode === "function" ? document.createTextNode(" \u00b7 ") : htmlEl("span", "v9-git-commit-meta-sep", " \u00b7 ", { "aria-hidden": "true" }));
+    const unkAuthor = !row.authorName || /^unknown$/i.test(row.authorName) || row.authorName === "Local Worktree";
+    const metaItems = [row.isWorkingTip ? "working" : row.shortSha, row.shortSession, row.ageText, !unkAuthor ? row.authorName : row.authorInitials].filter(Boolean);
+    metaItems.forEach((txt, i) => { if (i > 0) meta.appendChild(sep()); meta.appendChild(htmlEl("span", "v9-git-commit-meta-text", txt)); });
+    if (row.isWorkingTip && row.dirtyCount > 0) { if (metaItems.length) meta.appendChild(sep()); meta.appendChild(htmlEl("span", "v9-git-commit-dirty", `${row.dirtyCount} uncommitted`)); }
+    body.append(htmlEl("span", "v9-git-commit-subj", cleanSubject(row.subject, row.waveLabel, row.handoffId)), meta);
     btn.append(col, body); btn.addEventListener("click", () => selectRowNode(row, btn, true));
     return btn;
   }
@@ -445,11 +448,7 @@
     const pinEl = (isEl ? drawerEl?.querySelector?.(".v9-git-drawer-pin") : rs.pinBtnEl) || rs.pinBtnEl || drawerEl?.querySelector?.(".v9-git-drawer-pin");
     if (pinEl) { pinEl.setAttribute("aria-pressed", String(rs.pinned)); pinEl.textContent = rs.pinned ? "Pinned" : "Pin"; }
   }
-  function destroy() {
-    clearHoverTimers();
-    if (rs.keydownHandler && typeof document !== "undefined") document.removeEventListener("keydown", rs.keydownHandler);
-    DOM_REFS.forEach((k) => { rs[k] = null; });
-  }
+  function destroy() { clearHoverTimers(); if (rs.keydownHandler && typeof document !== "undefined") document.removeEventListener("keydown", rs.keydownHandler); DOM_REFS.forEach((k) => { rs[k] = null; }); }
   function renderRailAndDrawer(hosts, opts) {
     const h = hosts && typeof hosts === "object" ? hosts : {}, o = opts && typeof opts === "object" ? opts : {};
     const prevHover = rs.open && rs.openSource === "hover", prevLeg = rs.legendExpanded && rs.repoId === String(o.model?.repo_id || "");

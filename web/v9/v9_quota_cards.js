@@ -31,9 +31,11 @@
     return (raw.includes("wk") || raw.includes("week") || raw.includes("7d")) ? "wk" : (raw.includes("5h") ? "5h" : (Number(defaultWinSec) >= 86400 ? "wk" : "5h"));
   }
   function isExpiredResetBucket(bucket, nowMs) {
-    if (!bucket || typeof bucket !== "object" || !bucket.has_active_reset) return false;
-    const rtMs = bucket.reset_time ? Date.parse(String(bucket.reset_time)) : (numOrNull(bucket.reset_epoch) !== null ? Number(bucket.reset_epoch) * 1000 : NaN);
-    return Number.isFinite(rtMs) && (rtMs + 60000) <= (nowMs ?? Date.now());
+    if (!bucket || typeof bucket !== "object" || bucket.standby === true || bucket.cycle_state === "STANDBY") return false;
+    const rtRaw = bucket.reset_time ?? bucket.resetTime, rtMs = rtRaw ? Date.parse(String(rtRaw)) : (numOrNull(bucket.reset_epoch) !== null ? Number(bucket.reset_epoch) * 1000 : NaN);
+    if (!Number.isFinite(rtMs) || (rtMs + 60000) > (nowMs ?? Date.now())) return false;
+    const rem = numOrNull(bucket.remaining_pct) ?? (numOrNull(bucket.used_pct) !== null ? 100 - numOrNull(bucket.used_pct) : null);
+    return Boolean(bucket.has_active_reset) || rem === null || rem < 99.95;
   }
   const resolveRemainingPct = (bucket) => { const actual = resolveActualRemainingPct(bucket); return actual !== null ? actual : 100; };
   function resolveActualRemainingPct(bucket) {
@@ -256,7 +258,7 @@
     const st = computeOverallQuotaStatus(bundleLike), g5r = resolveActualRemainingPct(st.gPool.bucket_5h), gwr = resolveActualRemainingPct(st.gPool.bucket_weekly), p5r = resolveActualRemainingPct(st.pPool.bucket_5h), pwr = resolveActualRemainingPct(st.pPool.bucket_weekly);
     const minRem = (a, b) => { const vs = [a, b].filter((x) => x !== null); return vs.length ? Math.min(...vs) : null; };
     const gRem = minRem(g5r, gwr), pRem = minRem(p5r, pwr), fmtP = (lbl, r) => `${lbl} ${r !== null ? `${fmtRemText(r)}%` : "--"}`, isOff = gRem === null && pRem === null;
-    const valText = isOff ? "IDE Offline" : `${fmtP("Google", gRem)} \u00b7 ${fmtP("Partner", pRem)}`, shortValText = isOff ? "IDE Offline" : `${fmtP("Gemini", gRem)} \u00b7 ${fmtP("Partner", pRem)}`;
+    const valText = isOff ? "IDE Offline" : `${fmtP("Gemini", gRem)} \u00b7 ${fmtP("Partner", pRem)}`, shortValText = valText;
     const pillText = st.pillState === "demo" ? "DEMO" : (!st.hasG || (st.isOff && !st.lq?.is_fresh) ? "IDE OFFLINE" : (st.isStale ? "STALE" : (st.pillHtml || "OK")));
     const nowMs = Date.now();
     let earliest = null;
@@ -271,8 +273,8 @@
     else if (anyUsed) subtext = `5h: Gemini ${g5r !== null ? `${fmtRemText(g5r)}%` : "--"}/Partner ${p5r !== null ? `${fmtRemText(p5r)}%` : "--"} \u00b7 7d: Gemini ${gwr !== null ? `${fmtRemText(gwr)}%` : "--"}/Partner ${pwr !== null ? `${fmtRemText(pwr)}%` : "--"}`;
     else if (gRem !== null || pRem !== null) subtext = "All windows 100% standby";
     const capNote = st.pillAria || (pillText && pillText !== "OK" ? pillText : "");
-    const tip = `Live Pool Headroom \u00b7 Google 5h ${g5r !== null ? `${fmtRemText(g5r)}%` : "--"}, 7d ${gwr !== null ? `${fmtRemText(gwr)}%` : "--"} \u00b7 Partner 5h ${p5r !== null ? `${fmtRemText(p5r)}%` : "--"}, 7d ${pwr !== null ? `${fmtRemText(pwr)}%` : "--"}${capNote ? ` \u00b7 ${capNote}` : ""}`;
-    return { valText, shortValText, pillText, pillState: st.pillState, state: st.cardState, subtext, tip };
+    const tip = `Live Pool Headroom \u00b7 Gemini 5h ${g5r !== null ? `${fmtRemText(g5r)}%` : "--"}, 7d ${gwr !== null ? `${fmtRemText(gwr)}%` : "--"} \u00b7 Partner 5h ${p5r !== null ? `${fmtRemText(p5r)}%` : "--"}, 7d ${pwr !== null ? `${fmtRemText(pwr)}%` : "--"}${capNote ? ` \u00b7 ${capNote}` : ""}`;
+    return { valText, shortValText, pillText, pillAria: st.pillAria || "", pillState: st.pillState, state: st.cardState, subtext, tip };
   }
 
   function buildModelFromBoot(bootDoc) {
@@ -384,7 +386,7 @@
   function renderScopedProjectTiles(grid, sc) {
     const active = V9.state && V9.state.analyticsKpiActive;
     grid.innerHTML = [
-      `<div class="va-kpi-gauge-card v9-kpi-card" data-tile="steps" data-state="${sc.steps > 0 ? "nominal" : "idle"}" data-active-metric="${active === "steps"}"><div class="va-kpi-gauge-head"><span class="va-kpi-gauge-label">Steps and Tools</span></div><div class="va-kpi-gauge-val">${V9.fmtNum(sc.steps)} steps</div><div class="va-kpi-gauge-stats v9-kpi-foot"><span>${V9.fmtNum(sc.tools)} tools \u00b7 ${V9.escHtml(sc.daysLabel)}</span></div></div>`,
+      `<div class="va-kpi-gauge-card v9-kpi-card" data-tile="steps" data-state="${sc.steps > 0 ? "nominal" : "idle"}" data-active-metric="${active === "steps"}"><div class="va-kpi-gauge-head"><span class="va-kpi-gauge-label">Project Throughput</span></div><div class="va-kpi-gauge-val">${V9.fmtNum(sc.steps)} steps</div><div class="va-kpi-gauge-stats v9-kpi-foot"><span>${V9.fmtNum(sc.tools)} tools \u00b7 ${V9.escHtml(sc.daysLabel)}</span></div></div>`,
       `<div class="va-kpi-gauge-card v9-kpi-card" data-tile="tokens" data-state="${sc.tokens > 0 ? "nominal" : "idle"}" data-active-metric="${active === "tokens"}"><div class="va-kpi-gauge-head"><span class="va-kpi-gauge-label">Tokens and Cache</span></div><div class="va-kpi-gauge-val">${V9.escHtml(fmtTok(sc.tokens))}</div><div class="va-kpi-gauge-stats v9-kpi-foot"><span>${V9.escHtml(sc.tokSub)}</span></div></div>`,
       `<div class="va-kpi-gauge-card v9-kpi-card" data-tile="sessions" data-state="${sc.activeSess > 0 ? "nominal" : "idle"}"><div class="va-kpi-gauge-head"><span class="va-kpi-gauge-label"><span class="v9-kpi-lbl-full">Active Sessions</span><span class="v9-kpi-lbl-short" aria-hidden="true">Sessions</span></span></div><div class="va-kpi-gauge-val">${V9.fmtNum(sc.activeSess)} / ${V9.fmtNum(sc.totalSess)}</div><div class="va-kpi-gauge-stats v9-kpi-foot"><span>${V9.fmtNum(sc.runningCnt)} running \u00b7 ${V9.fmtNum(sc.idleCnt)} idle</span></div></div>`,
       `<div class="va-kpi-gauge-card v9-kpi-card" data-tile="window_share" data-state="${sc.sharePct > 0 ? "nominal" : "idle"}"><div class="va-kpi-gauge-head"><span class="va-kpi-gauge-label">Window Share</span></div><div class="va-kpi-gauge-val">${sc.sharePct.toFixed(1)}%</div><div class="va-kpi-gauge-stats v9-kpi-foot"><span>Last activity: ${V9.escHtml(sc.lastActivity)}</span></div></div>`,
@@ -399,7 +401,7 @@
     grid.innerHTML = [
       `<div class="va-kpi-gauge-card v9-kpi-card" data-tile="steps" data-state="${V9.escHtml(s.state)}" data-active-metric="${Boolean(V9.state && V9.state.analyticsKpiActive === "steps")}"><div class="va-kpi-gauge-head"><span class="va-kpi-gauge-label">Steps and Tools</span></div><div class="va-kpi-gauge-val">${V9.fmtNum(s.value)} steps</div><div class="va-kpi-gauge-stats v9-kpi-foot"><span>${V9.escHtml(s.subtext)}</span></div></div>`,
       `<div class="va-kpi-gauge-card v9-kpi-card" data-tile="tokens" data-state="${V9.escHtml(t.state)}" data-active-metric="${Boolean(V9.state && V9.state.analyticsKpiActive === "tokens")}"><div class="va-kpi-gauge-head"><span class="va-kpi-gauge-label">Tokens and Cache</span></div><div class="va-kpi-gauge-val">${V9.escHtml(fmtTok(t.value))}</div><div class="va-kpi-gauge-stats v9-kpi-foot"><span>${V9.escHtml(t.subtext)}</span></div></div>`,
-      `<div class="va-kpi-gauge-card v9-kpi-card" data-tile="headroom" data-state="${V9.escHtml(h.state)}" title="${V9.escHtml(h.tip)}"><div class="va-kpi-gauge-head"><span class="va-kpi-gauge-label"><span class="v9-kpi-lbl-full">Live Pool Headroom</span><span class="v9-kpi-lbl-short" aria-hidden="true">Pool Headroom</span></span><span class="${pillCls}" data-state="${V9.escHtml(h.pillState)}" data-mult-ok="${h.pillState === "nominal" ? "true" : "false"}" title="${V9.escHtml(h.tip)}">${V9.escHtml(h.pillText)}</span></div><div class="va-kpi-gauge-val">${h.shortValText && h.shortValText !== h.valText ? `<span class="v9-kpi-val-full">${V9.escHtml(h.valText)}</span><span class="v9-kpi-val-short" aria-hidden="true">${V9.escHtml(h.shortValText)}</span>` : V9.escHtml(h.valText)}</div><div class="va-kpi-gauge-stats v9-kpi-foot"><span>${V9.escHtml(h.subtext)}</span></div></div>`,
+      `<div class="va-kpi-gauge-card v9-kpi-card" data-tile="headroom" data-state="${V9.escHtml(h.state)}" title="${V9.escHtml(h.tip)}"><div class="va-kpi-gauge-head"><span class="va-kpi-gauge-label"><span class="v9-kpi-lbl-full">Live Pool Headroom</span><span class="v9-kpi-lbl-short" aria-hidden="true">Pool Headroom</span></span><span class="${pillCls}" data-state="${V9.escHtml(h.pillState)}" data-mult-ok="${h.pillState === "nominal" ? "true" : "false"}"${h.pillAria ? ` aria-label="${V9.escHtml(h.pillAria)}"` : ""} title="${V9.escHtml(h.tip)}">${V9.escHtml(h.pillText)}</span></div><div class="va-kpi-gauge-val">${h.shortValText && h.shortValText !== h.valText ? `<span class="v9-kpi-val-full">${V9.escHtml(h.valText)}</span><span class="v9-kpi-val-short" aria-hidden="true">${V9.escHtml(h.shortValText)}</span>` : V9.escHtml(h.valText)}</div><div class="va-kpi-gauge-stats v9-kpi-foot"><span>${V9.escHtml(h.subtext)}</span></div></div>`,
       renderUseInIdeTile(ide),
     ].join("");
     bindUseInIdeEvents(grid);
@@ -480,10 +482,10 @@
     else if (isStale) { pillHtml = ageShort ? `STALE \u00b7 ${V9.escHtml(ageShort)}` : "STALE"; pillState = "warn"; pillCls = "v9-qr-pill"; cardState = "warn"; }
     else if (isNear) { pillHtml = "NEAR LIMIT"; pillState = "fault"; pillCls = "v9-qr-pill"; cardState = "warn"; }
     else if (isLow) { pillHtml = "LOW LEFT"; pillState = "warn"; pillCls = "v9-qr-pill"; cardState = "warn"; }
-    else if (!isDemo && isCd && apiCap) { pillHtml = "IDE Cooldown \u00b7 API Capped"; pillAria = `${rl.rateText} \u00b7 Gemini API monthly cap reached`; pillState = "warn"; pillCls = "v9-qr-pill"; cardState = "warn"; }
-    else if (!isDemo && isCd) { pillHtml = "IDE Cooldown"; pillAria = rl.rateText; pillState = "warn"; pillCls = "v9-qr-pill"; cardState = "warn"; }
-    else if (!isDemo && apiCap) { pillHtml = "IDE Healthy \u00b7 API Capped"; pillAria = recent ? `IDE healthy \u00b7 Gemini API monthly cap reached \u00b7 ${rl.rateText}` : "IDE healthy \u00b7 Gemini API monthly cap reached"; pillState = "warn"; pillCls = "v9-qr-pill"; cardState = recent ? "warn" : "nominal"; }
-    else if (!isDemo && recent) { pillHtml = "Recent Rate Limit"; pillAria = rl.rateText; pillState = "warn"; pillCls = "v9-qr-pill"; cardState = "warn"; }
+    else if (!isDemo && isCd && apiCap) { pillHtml = "Cooldown"; pillAria = `IDE Cooldown \u00b7 ${rl.rateText} \u00b7 Gemini API monthly cap reached`; pillState = "warn"; pillCls = "v9-qr-pill"; cardState = "warn"; }
+    else if (!isDemo && isCd) { pillHtml = "Cooldown"; pillAria = `IDE Cooldown \u00b7 ${rl.rateText}`; pillState = "warn"; pillCls = "v9-qr-pill"; cardState = "warn"; }
+    else if (!isDemo && apiCap) { pillHtml = "API Cap"; pillAria = recent ? `IDE healthy \u00b7 Gemini API monthly cap reached \u00b7 ${rl.rateText}` : "IDE healthy \u00b7 Gemini API monthly cap reached"; pillState = "warn"; pillCls = "v9-qr-pill"; cardState = recent ? "warn" : "nominal"; }
+    else if (!isDemo && recent) { pillHtml = "Rate Limit"; pillAria = `Recent rate limit \u00b7 ${rl.rateText}`; pillState = "warn"; pillCls = "v9-qr-pill"; cardState = "warn"; }
     return { hasG, gPool, pPool, g5, gw, p5, pw, lq, activePools, isStale, isOff, isDimmed: Boolean(hasG && (isStale || (isOff && !lq.is_fresh))), pillHtml, pillAria, pillState, pillCls, cardState };
   }
   function renderQuotaResetsCard() { return ""; }

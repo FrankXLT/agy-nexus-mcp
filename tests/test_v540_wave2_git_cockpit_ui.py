@@ -272,6 +272,8 @@ def test_v540_quiet_ui_css_and_modular_budgets() -> None:
                 assert float(m.group(1)) >= 11.0, f"Font size below 11px floor in {css_name}: {val}"
             elif m := re.fullmatch(r"([0-9]+(?:\.[0-9]+)?)rem", val):
                 assert float(m.group(1)) >= 0.6875, f"Font size below 11px rem floor in {css_name}: {val}"
+            elif m := re.fullmatch(r"clamp\(\s*([0-9]+(?:\.[0-9]+)?)rem\b[^)]*\)", val):
+                assert float(m.group(1)) >= 0.6875, f"Font size below 11px rem floor in {css_name}: {val}"
             else:
                 assert val.startswith("var(--ts-"), f"Unexpected font-size token in {css_name}: {val}"
 
@@ -413,7 +415,7 @@ console.log(JSON.stringify({
 
 
 def test_v540_vm_git_inspector_effort_diff_security(tmp_path: Path) -> None:
-    """Verify Option A telemetry ribbon, side-by-side workarea, diffContainer support, @@/header cleanup, Wrap Lines, file badges, generated disclosure, and XSS safety."""
+    """Verify #v9GitKpiGrid 4-col KPI band, inline header actions, side-by-side workarea, diffContainer support, Wrap Lines, file badges, generated disclosure, and XSS safety."""
     body = r"""
 const model = await V9.GitData.fetchProjectCockpit("agy-nexus-mcp");
 const pane = document.createElement("div"), diffBand = document.createElement("div");
@@ -438,19 +440,34 @@ wrapBtn.click();
 const wrapAfterOn = diffBand.querySelector(".v9-git-diff-body").classList.contains("is-wrapped");
 wrapBtn.click();
 const wrapAfterOff = diffBand.querySelector(".v9-git-diff-body").classList.contains("is-wrapped");
-const ribbon = pane.querySelector("section.v9-git-telemetry-ribbon");
-const sessRow = ribbon?.querySelector('.v9-git-ribbon-row[data-ribbon-row="session"]');
-const branchRow = ribbon?.querySelector('.v9-git-ribbon-row[data-ribbon-row="branch"]');
-const devRibbon = {
-  hasRibbon: Boolean(ribbon),
-  sessLabel: sessRow?.querySelector(".v9-git-ribbon-label")?.textContent || "",
-  meterText: sessRow?.querySelector(".v9-git-ribbon-meter")?.textContent || "",
-  sessText: sessRow?.textContent || "",
-  branchLabel: branchRow?.querySelector(".v9-git-ribbon-label")?.textContent || "",
-  branchPill: branchRow?.querySelector(".v9-git-pill.is-branch")?.textContent || "",
-  ribbonBadges: ribbon ? ribbon.querySelectorAll(".v9-git-status-badge").length : -1,
-  paneBadges: pane.querySelectorAll(".v9-git-status-badge").length,
+const snapKpiGrid = (root) => {
+  const grid = root.querySelector("section#v9GitKpiGrid.v9-git-kpi-grid");
+  const tile = (k) => grid?.querySelector(`[data-tile="${k}"]`);
+  const readTile = (k) => {
+    const el = tile(k);
+    return {
+      label: el?.querySelector(".va-kpi-gauge-label")?.textContent || "",
+      pill: el?.querySelector(".v9-kpi-head-pill")?.textContent || "",
+      val: el?.querySelector(".va-kpi-gauge-val")?.textContent || "",
+      sub: el?.querySelector(".v9-kpi-foot")?.textContent || "",
+      state: el?.getAttribute("data-state") || "",
+    };
+  };
+  return {
+    hasGrid: Boolean(grid),
+    hasLegacyRibbon: Boolean(root.querySelector("section.v9-git-telemetry-ribbon")),
+    tileCount: grid ? grid.children.length : 0,
+    effort: readTile("session_effort"),
+    tokens: readTile("session_tokens"),
+    activity: readTile("branch_activity"),
+    volume: readTile("branch_volume"),
+    kpiBadges: grid ? grid.querySelectorAll(".v9-git-status-badge").length : -1,
+    paneBadges: root.querySelectorAll(".v9-git-status-badge").length,
+    inlineCopyBtn: Boolean(root.querySelector(".v9-git-insp-top-row")?.querySelector(".v9-git-actions-row")?.querySelector("[data-git-copy-sid]")),
+    inlineDocsBtn: Boolean(root.querySelector(".v9-git-insp-top-row")?.querySelector(".v9-git-actions-row")?.querySelector("[data-git-open-docs]")),
+  };
 };
+const devKpi = snapKpiGrid(pane);
 const waWithBand = pane.querySelector(".v9-git-workarea");
 const treeHeadText = waWithBand?.querySelector(".v9-git-tree-card")?.querySelector(".v9-git-tree-head")?.textContent || "";
 const hideBtnText = waWithBand?.querySelector(".v9-git-files-toggle")?.textContent || "";
@@ -484,12 +501,7 @@ const sideRestoreText = sidePane.querySelector(".v9-git-files-restore")?.textCon
 
 const selSingle = V9.GitData.resolveNodeSelection(model, "f20b84c1");
 V9.GitInspector.renderInspector(pane, { model, selection: selSingle, diffScope: "commit", diffContainer: diffBand });
-const singleRib = pane.querySelector("section.v9-git-telemetry-ribbon");
-const singleRibbon = {
-  sessLabel: singleRib?.querySelector('.v9-git-ribbon-row[data-ribbon-row="session"]')?.querySelector(".v9-git-ribbon-label")?.textContent || "",
-  branchLabel: singleRib?.querySelector('.v9-git-ribbon-row[data-ribbon-row="branch"]')?.querySelector(".v9-git-ribbon-label")?.textContent || "",
-  ribbonBadges: singleRib ? singleRib.querySelectorAll(".v9-git-status-badge").length : -1,
-};
+const singleKpi = snapKpiGrid(pane);
 
 const selT3 = V9.GitData.resolveNodeSelection(model, "a10c532e");
 const xssStr = '<script>alert(1)</script><img src=x onerror=alert(2)>';
@@ -506,14 +518,15 @@ V9.GitInspector.renderInspector(pane, {
 });
 diffBand.querySelector("[data-git-load-more]").click();
 const genDisc = pane.querySelector("details.v9-git-gen-disclosure");
-const unattrEmptyText = pane.querySelector('.v9-git-ribbon-row[data-ribbon-row="session"]')?.querySelector(".v9-git-ribbon-empty")?.textContent || "";
+const unattrKpi = snapKpiGrid(pane);
+const unattrMetaInline = pane.querySelector(".v9-git-meta-inline")?.textContent || "";
 const treeBody = pane.querySelector(".v9-git-tree-body");
 const commitFlatFiles = treeBody ? treeBody.children.filter((c) => c.classList.contains("v9-git-tree-list")).flatMap((l) => l.children.filter((b) => b.classList.contains("v9-git-file-btn")).map((b) => b.getAttribute("data-file-path"))) : [];
 console.log(JSON.stringify({
   clipWrites, openedDocsSid, switchedScope, treeGroups, toggleFilesClicks, bracketPicked, loadedOffset,
   diffInPane, diffInBand, hunkTexts, hunkGutters, singleFileMetaCount, wrapBefore, wrapAfterOn, wrapAfterOff,
-  devRibbon, treeHeadText, hideBtnText, sideOpenHasBoth, sideRestoreOpen, sideCollapsedAttr, sideRestoreText,
-  singleRibbon, unattrEmptyText, stagedPillText, allFilePills, commitFlatFiles,
+  devKpi, treeHeadText, hideBtnText, sideOpenHasBoth, sideRestoreOpen, sideCollapsedAttr, sideRestoreText,
+  singleKpi, unattrKpi, unattrMetaInline, stagedPillText, allFilePills, commitFlatFiles,
   commitGroupTitles: pane.querySelectorAll("details.v9-git-tree-group").map((d) => d.querySelector("summary")?.textContent || ""),
   commitDiffScopes: diffBand.querySelectorAll("[data-diff-scope]").map((b) => b.getAttribute("data-diff-scope")),
   genOpen: genDisc?.open, genText: genDisc?.textContent || "",
@@ -529,17 +542,24 @@ console.log(JSON.stringify({
     assert out["hunkTexts"] and all(h.startswith("@@") and "@@" in h[2:] for h in out["hunkTexts"])
     assert out["hunkGutters"] == [""] * len(out["hunkTexts"])
     assert out["wrapBefore"] is False and out["wrapAfterOn"] is True and out["wrapAfterOff"] is False
-    dev_r = out["devRibbon"]
-    assert dev_r["hasRibbon"] is True
-    assert dev_r["sessLabel"] == "Selected Session Effort" and "/700 steps" in dev_r["meterText"]
-    assert re.search(r"Gemini \d+% \u00b7 Partner \d+% \u00b7 API \d+%", dev_r["sessText"])
-    assert dev_r["branchLabel"] == "Branch Phase Total" and dev_r["branchPill"] == "develop"
-    assert dev_r["ribbonBadges"] == 0 and dev_r["paneBadges"] == 1
+    dev_k = out["devKpi"]
+    assert dev_k["hasGrid"] is True and dev_k["hasLegacyRibbon"] is False and dev_k["tileCount"] == 4
+    assert dev_k["effort"]["label"] == "Session Effort" and " of 700 steps" in dev_k["effort"]["val"]
+    assert re.fullmatch(r"Context \d+%", dev_k["effort"]["pill"])
+    assert dev_k["tokens"]["label"] == "Session Tokens" and re.search(r"Gemini \d+% \u00b7 Partner \d+% \u00b7 API \d+%", dev_k["tokens"]["sub"])
+    assert dev_k["activity"]["label"] == "Branch Activity" and dev_k["activity"]["pill"] == "develop"
+    assert re.search(r"\d+ sessions \u00b7 \d+ commits", dev_k["activity"]["val"])
+    assert dev_k["volume"]["label"] == "Branch Volume" and re.search(r"\+[\d,]+ and -[\d,]+ total lines", dev_k["volume"]["sub"])
+    assert dev_k["kpiBadges"] == 0 and dev_k["paneBadges"] == 1
+    assert dev_k["inlineCopyBtn"] is True and dev_k["inlineDocsBtn"] is True
     assert "Changed Files (5)" in out["treeHeadText"] and out["hideBtnText"] == "Hide Files" and out["toggleFilesClicks"] == 1
     assert out["sideOpenHasBoth"] is True and out["sideRestoreOpen"] == 0
     assert out["sideCollapsedAttr"] == "true" and out["sideRestoreText"] == "Show Files (5)"
-    assert out["singleRibbon"] == {"sessLabel": "Selected Session Effort", "branchLabel": "Branch Phase Total", "ribbonBadges": 0}
-    assert "unattributed commit" in out["unattrEmptyText"].lower()
+    single_k = out["singleKpi"]
+    assert single_k["hasGrid"] is True and single_k["kpiBadges"] == 0
+    assert [single_k[k]["label"] for k in ("effort", "tokens", "activity", "volume")] == ["Session Effort", "Session Tokens", "Branch Activity", "Branch Volume"]
+    assert out["unattrKpi"]["effort"]["state"] == "idle" and out["unattrKpi"]["effort"]["pill"] == "Unlinked"
+    assert out["unattrKpi"]["effort"]["val"] == "0 of 700 steps" and "unlinked commit" in out["unattrMetaInline"].lower()
     assert out["stagedPillText"] == "A" and "S" not in out["allFilePills"] and set(out["allFilePills"]) <= {"M", "A", "D", "R", "U", "C"}
     assert out["commitGroupTitles"] == [] and out["commitFlatFiles"] == ["CHANGELOG.md"] and out["commitDiffScopes"] == []
     assert out["genOpen"] is False and "demo_snapshot.js" in out["genText"] and "app.min.js" in out["genText"]
@@ -736,6 +756,9 @@ const openAfterUnpinEsc = drawer.getAttribute("data-open");
 
 const bucketLabels = drawer.querySelectorAll(".v9-git-time-label").map((n) => n.textContent);
 const subjTexts = drawer.querySelectorAll(".v9-git-commit-subj").map((n) => n.textContent);
+const rowPills = drawer.querySelectorAll(".v9-git-commit-row").reduce((acc, r) => acc + r.querySelectorAll(".v9-git-pill").length, 0);
+const dirtyRowText = drawer.querySelector('.v9-git-commit-row[data-node-id="wt_tip:wt_dev"]')?.querySelector(".v9-git-commit-dirty")?.textContent || "";
+const cleanCommitDirty = drawer.querySelector('.v9-git-commit-row[data-node-id="c_today_01"]')?.querySelector(".v9-git-commit-dirty");
 const moreLegBtn = drawer.querySelector(".v9-git-legend-more");
 const moreBefore = { text: moreLegBtn?.textContent || "", collapsedChips: drawer.querySelectorAll(".v9-git-lane-chip.is-collapsed-item").length };
 moreLegBtn.click();
@@ -752,7 +775,7 @@ console.log(JSON.stringify({
   initialClosed, openAt0ms, openAt170ms, inertAt170ms, openAfterLeave, inertAfterLeave,
   openAfterTap, openAfterScrim, openAfterEsc, openAfterUnpinnedSelect,
   pinnedState, openAfterPinnedSelect, openAfterPinnedEsc, openAfterUnpinEsc,
-  bucketLabels, hasFullLongSubj: subjTexts.includes(longSubj), moreBefore, moreAfter,
+  bucketLabels, hasFullLongSubj: subjTexts.includes(longSubj), rowPills, dirtyRowText, hasCleanCommitDirty: Boolean(cleanCommitDirty), moreBefore, moreAfter,
   selectedLog, destroyIgnoredEsc: toggleCountBeforeDestroy === toggleCountAfterDestroy,
 }));
 """
@@ -769,6 +792,7 @@ console.log(JSON.stringify({
     assert out["openAfterPinnedSelect"] == "true" and out["openAfterPinnedEsc"] == "true" and out["openAfterUnpinEsc"] == "false"
     assert out["bucketLabels"] == ["Today", "Yesterday", "Last Week", "Last Month", "Older"]
     assert out["hasFullLongSubj"] is True
+    assert out["rowPills"] == 0 and out["dirtyRowText"] == "1 uncommitted" and out["hasCleanCommitDirty"] is False
     assert out["moreBefore"] == {"text": "+3", "collapsedChips": 0}
     assert out["moreAfter"] == {"text": "Less", "expanded": "true", "collapsedChips": 3}
     assert out["selectedLog"] == ["c_today_01", "c_yest_01"] and out["destroyIgnoredEsc"] is True
@@ -896,10 +920,10 @@ const pane = document.createElement("div"), diffBand = document.createElement("d
 V9.GitInspector.renderInspector(pane, { model, selection: V9.GitData.resolveNodeSelection(model, "c30e71a8"), diffScope: "commit", diffContainer: diffBand });
 const inspTitle = pane.querySelector(".v9-git-insp-title")?.textContent || "";
 const badgeCount = pane.querySelectorAll(".v9-git-status-badge").length;
-const effortBadges = pane.querySelectorAll(".v9-git-ribbon-row").flatMap((c) => c.querySelectorAll(".v9-git-status-badge")).length;
+const effortBadges = pane.querySelector("#v9GitKpiGrid")?.querySelectorAll(".v9-git-status-badge").length || 0;
 const metaInline = pane.querySelector(".v9-git-meta-inline")?.textContent || "";
 const treeSibling = Boolean(pane.querySelector(".v9-git-workarea")?.children.some((c) => c.classList.contains("v9-git-tree-card")))
-  && !pane.querySelector(".v9-git-telemetry-ribbon")?.querySelector(".v9-git-tree-card");
+  && !pane.querySelector("#v9GitKpiGrid")?.querySelector(".v9-git-tree-card");
 const commitTabs = diffBand.querySelectorAll("[data-diff-scope]").map((b) => b.getAttribute("data-diff-scope"));
 const tipModel = Object.assign({}, model, { status: {
   worktree_id: "wt_develop", staged: Array.from({ length: 28 }, (_, i) => ({ path: `src/f${i}.py`, status: "added", added: 1, deleted: 0 })),

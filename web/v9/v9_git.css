@@ -21,8 +21,8 @@
   .v9-git-stage > .v9-git-rollup-grid { border-block-start: 0; }
   .v9-git-rollup-card {
     background: var(--bg-surface); border: 0; border-block-start: 1px solid var(--border-subtle); border-radius: 0;
-    padding: 0.38rem 0.56rem; box-shadow: none; display: flex; flex-direction: column; justify-content: center;
-    gap: 0.18rem; min-inline-size: 0; transition: background-color 0.14s ease;
+    padding: 0.44rem 0.6rem 0.56rem; box-shadow: none; display: flex; flex-direction: column; justify-content: center;
+    gap: 0.2rem; min-inline-size: 0; transition: background-color 0.14s ease;
   }
   .v9-git-rollup-card:first-child { border-block-start: 0; }
   .v9-git-rollup-card:hover { background: var(--bg-elevated); }
@@ -42,11 +42,10 @@
     display: flex; flex-wrap: nowrap; align-items: center; gap: 0.24rem 0.45rem; min-inline-size: 0; overflow: hidden; white-space: nowrap;
     font-family: var(--font-mono); font-variant-numeric: var(--font-nums); font-size: 11px; line-height: 1.25; color: var(--text-muted);
   }
-  .v9-git-rollup-pills { display: flex; flex-wrap: wrap; align-items: center; gap: 0.22rem; min-inline-size: 0; max-block-size: 2.75rem; overflow: hidden; }
+  .v9-git-rollup-pills { display: flex; flex-wrap: wrap; align-items: center; gap: 0.22rem; min-inline-size: 0; max-block-size: none; overflow: visible; }
   .v9-git-rollup-inline {
-    display: flex; flex-wrap: wrap; align-items: center; gap: 0.14rem 0.28rem; min-inline-size: 0;
-    max-block-size: 2.75em; overflow: hidden;
-    font-family: var(--font-mono); font-variant-numeric: var(--font-nums); font-size: 11px; line-height: 1.25; color: var(--text-muted);
+    display: flex; flex-wrap: wrap; align-items: center; gap: 0.16rem 0.28rem; min-inline-size: 0; max-block-size: none; overflow: visible;
+    font-family: var(--font-mono); font-variant-numeric: var(--font-nums); font-size: 11px; line-height: 1.32; color: var(--text-muted);
   }
   .v9-git-rollup-sep, .v9-git-rollup-dot { color: var(--text-muted); flex-shrink: 0; user-select: none; }
   .v9-git-rollup-meta-token, .v9-git-rollup-tok, .v9-git-rollup-token {
@@ -233,16 +232,27 @@
 
   /* 6. Inspector Header, Meta/Action Rows, Status Badges & 2x3/3x2 Phase Stats Grid */
   .v9-git-insp-head {
-    display: flex; flex-direction: column; gap: 0.42rem; padding: 10px 14px;
+    display: flex; flex-direction: column; gap: 0.38rem; padding: 0.5rem 0.75rem;
     border: 0; border-block-end: 1px solid var(--border-subtle); border-radius: 0;
-    background: var(--bg-surface); box-shadow: none; min-inline-size: 0;
+    background: var(--bg-surface); box-shadow: none; min-inline-size: 0; max-inline-size: 100%;
+  }
+  .v9-git-insp-top-row {
+    display: flex; flex-wrap: nowrap; align-items: flex-start; justify-content: space-between;
+    gap: 0.75rem; min-inline-size: 0; max-inline-size: 100%;
+  }
+  .v9-git-insp-head-left, .v9-git-insp-top-row > :not(.v9-git-actions-row) {
+    display: flex; flex-direction: column; gap: 0.25rem; flex: 1 1 0%; min-inline-size: 0;
   }
   .v9-git-stats-card .v9-git-insp-head { padding: 0; border: 0; border-radius: 0; background: transparent; box-shadow: none; }
-  .v9-git-insp-title { margin: 0; font-size: var(--ts-sm); font-weight: 700; line-height: 1.35; color: var(--text-primary); overflow-wrap: anywhere; }
+  .v9-git-insp-title { margin: 0; font-size: var(--ts-sm); font-weight: 700; line-height: 1.35; color: var(--text-primary); overflow-wrap: anywhere; min-inline-size: 0; }
   .v9-git-meta-inline { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; min-inline-size: 0; font-size: 12px; color: var(--text-secondary); line-height: 1.45; }
   .v9-git-meta-row { display: flex; flex-wrap: wrap; align-items: center; gap: 0.3rem 0.45rem; min-inline-size: 0; }
   .v9-git-commit-age { font-family: var(--font-mono); font-variant-numeric: var(--font-nums); font-size: 11px; font-weight: 500; color: var(--text-muted); white-space: nowrap; }
   .v9-git-actions-row { display: flex; flex-wrap: wrap; align-items: center; gap: 0.38rem; padding-block-start: 0.1rem; min-inline-size: 0; }
+  .v9-git-insp-top-row .v9-git-actions-row {
+    flex: 0 1 auto; justify-content: flex-end; margin-inline-start: auto; padding-block-start: 0; max-inline-size: 100%;
+  }
+  .v9-git-insp-top-row .v9-git-actions-row .v9-git-select { flex: 0 1 auto; max-inline-size: min(190px, 100%); }
   .v9-git-action-btn,
   .v9-git-action-btn:is(.is-primary, [data-tone="accent"]) {
     position: relative; box-sizing: border-box; display: inline-flex; align-items: center; justify-content: center; gap: 0.28rem;
@@ -419,8 +429,13 @@
     }
     .v9-git-collapse-btn, .v9-git-filter-right { flex: 0 0 auto; flex-shrink: 0; }
   }
+  #v9GitView .v9-git-rollup-grid .v9-git-rollup-card { padding: 0.44rem 0.6rem 0.56rem; }
+  #v9GitView :is(.v9-git-rollup-pills, .v9-git-rollup-inline) { max-block-size: none; overflow: visible; }
+  [data-form-factor="touch"] #v9GitView .v9-git-actions-row .v9-git-action-btn { position: relative; min-block-size: 28px; block-size: 28px; padding: 0 9px; }
+  [data-form-factor="touch"] #v9GitView .v9-git-actions-row .v9-git-select { height: 28px; min-block-size: 28px; block-size: 28px; }
   @media (min-width: 768px) and (max-width: 960px) {
     .v9-git-select { max-inline-size: 108px; flex: 0 1 108px; padding-inline: 0.4rem; }
+    .v9-git-insp-top-row .v9-git-actions-row .v9-git-select { max-inline-size: min(156px, 100%); flex: 0 1 auto; }
     .v9-git-search, .v9-git-search-input, .v9-git-hdr-controls :is(input[type="search"], input[type="text"], .v9-input) {
       inline-size: clamp(92px, 13vw, 128px); flex: 1 1 92px; min-inline-size: 92px;
     }
@@ -441,6 +456,7 @@
     #v9GitView :is(.v9-git-reset-btn, .v9-git-outer-btn) { height: 28px; min-block-size: 28px; block-size: 28px; padding: 0 0.5rem; font-size: 12px; }
     #v9GitView .v9-git-filter-ctrl { height: 28px; min-block-size: 28px; padding: 1px; flex-wrap: nowrap; }
     #v9GitView .v9-git-filter-pill:not(.v9-git-wrap-btn) { height: 24px; min-block-size: 24px; max-block-size: 24px; }
+    #v9GitView .v9-git-rollup-grid .v9-git-rollup-card { padding: 0.44rem 0.58rem 0.58rem; }
     .v9-git-lane-strip, .v9-git-graph-pane > .v9-git-lane-headers { padding: 0.45rem 0.55rem; }
     .v9-git-lane-pill { min-block-size: 26px; padding: 0.12rem 0.48rem; font-size: 11px; }
     .v9-git-graph-wrap { padding: 0.2rem 0.25rem; }
@@ -454,6 +470,12 @@
       content: ""; position: absolute; inset: -7px -4px;
     }
     .v9-git-file-btn { min-block-size: 44px; }
+  }
+  @media (max-width: 639px) {
+    .v9-git-insp-head { padding: 0.48rem 0.55rem; }
+    .v9-git-insp-top-row { flex-wrap: wrap; gap: 0.42rem 0.75rem; }
+    .v9-git-insp-top-row > :not(.v9-git-actions-row) { flex: 1 1 100%; }
+    .v9-git-insp-top-row .v9-git-actions-row { flex: 1 1 100%; inline-size: 100%; justify-content: flex-start; margin-inline-start: 0; }
   }
 
   /* Mobile <= 679px: 6-Tab Bottom Dock Override */

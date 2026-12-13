@@ -150,6 +150,19 @@ bundleCooldown.quota_and_pools.pools.google.cooldown_remaining_seconds = 125;
 V9.QuotaCards.renderFourTileSummaryStrip(bundleCooldown, "steps");
 const htmlCooldown = grid.innerHTML;
 
+const mkLive = (mut) => {{
+  const b = JSON.parse(JSON.stringify(bundleMain));
+  b.quota_and_pools.live_quota = {{ state: "LIVE", ls_alive: true, is_fresh: true, snapshot_age_seconds: 5 }};
+  if (mut) mut(b);
+  return V9.QuotaCards.computeOverallQuotaStatus(b).pillHtml;
+}};
+const liveHeadroomPills = [
+  mkLive(),
+  mkLive((b) => {{ b.error_summary = {{ by_category: [{{ key: "rate_limit_429", count: 3 }}] }}; }}),
+  mkLive((b) => {{ b.quota_and_pools.pools.google.cooldown_remaining_seconds = 125; }}),
+  mkLive((b) => {{ b.api_cap_reached = true; }}),
+];
+
 // 2. Settings override on Billing Metrics Card 1 (effectivePlanCostUsd=100 -> 4.2x Ultra; activeProfile="pro" -> 21.0x Pro)
 V9.BillingClient.render(bundleMain);
 const billMain = billingKpiGrid.innerHTML;
@@ -188,7 +201,7 @@ V9.QuotaCards.renderBootSummary({{
 const htmlBoot = grid.innerHTML;
 
 console.log(JSON.stringify({{
-  htmlMain, htmlRecent429, htmlCooldown, billMain, billOvrPlan, billOvrPro,
+  htmlMain, htmlRecent429, htmlCooldown, liveHeadroomPills, billMain, billOvrPlan, billOvrPro,
   openedDlg, dlgOpenAfterShow, dlgRows, dlgOpenAfterClose,
   copiedCalls, fmtUsdArgs,
   htmlPartner, partnerIde, htmlNoAdvisor, htmlBoot,
@@ -207,9 +220,10 @@ console.log(JSON.stringify({{
     assert 'data-rate-state="recent"' in out["htmlRecent429"] and "Recent rate limit: 3 in window" in out["htmlRecent429"]
     assert 'data-rate-state="cooldown"' in out["htmlCooldown"] and 'data-state="warn"' in out["htmlCooldown"]
     assert "Cooldown active · clears in 3m" in out["htmlCooldown"]
+    assert out["liveHeadroomPills"] == ["OK", "Rate Limit", "Cooldown", "API Cap"]
 
     # Analytics Cards 1-3 intact; Card 3 is Live Pool Headroom (operational), while API Retail Equivalent lives on Billing Metrics
-    for lbl in ("Steps and Tools", "Tokens and Cache", "Live Pool Headroom", "Pool Headroom", "Google 74% · Partner 85%"):
+    for lbl in ("Steps and Tools", "Tokens and Cache", "Live Pool Headroom", "Pool Headroom", "Gemini 74% · Partner 85%"):
         assert lbl in hm
     assert "API Retail Equivalent" not in hm and "Estimated API Value" not in hm
     assert "MTD Market Value" in bm and "2.1x Ultra" in bm and "MTD Net Savings" in bm

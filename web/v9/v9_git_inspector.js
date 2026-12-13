@@ -14,14 +14,23 @@
   let activeKeyHandler = null, docKeyListener = null, wrapLinesPref = false;
 
   const fmtNum = (n) => (typeof V9.fmtNum === "function" ? V9.fmtNum(n) : String(Math.round(Number(n || 0))));
+  const int0 = (v) => Math.max(0, Math.round(Number(v || 0)));
+  const MODEL_SHORT_MAP = { carbon: "Carbon 4", neon: "Neon 4", argon: "Argon 4", hydrogen: "Hydrogen 4", flash_3_8: "Flash 3.8", claude_opus_5_5: "Opus 5.5", claude_sonnet_5_5: "Sonnet 5.5", gpt_oss_120b: "GPT-OSS 120B" };
+  const STATUS_BADGE_MAP = { added: "A", a: "A", staged: "A", deleted: "D", d: "D", renamed: "R", r: "R", untracked: "U", u: "U", "??": "U", conflicted: "C", c: "C", uu: "C", modified: "M", m: "M" };
+
+  function fmtTok(val) {
+    if (typeof V9.fmtTok === "function") return V9.fmtTok(val);
+    const n = Number(val || 0);
+    if (!Number.isFinite(n) || n === 0) return "0";
+    if (Math.abs(n) >= 1e9) return `${(n / 1e9).toFixed(2).replace(/\.00$/, "")}B`;
+    return Math.abs(n) >= 1e6 ? `${(n / 1e6).toFixed(1).replace(/\.0$/, "")}M` : (Math.abs(n) >= 1e3 ? `${(n / 1e3).toFixed(1).replace(/\.0$/, "")}K` : String(Math.round(n)));
+  }
 
   function el(tag, cls, text, attrs) {
     const node = document.createElement(tag);
     if (cls) node.className = cls;
     if (text != null) node.textContent = String(text);
-    if (attrs && typeof attrs === "object") {
-      Object.keys(attrs).forEach((k) => { if (attrs[k] !== undefined && attrs[k] !== null) node.setAttribute(k, String(attrs[k])); });
-    }
+    if (attrs && typeof attrs === "object") Object.keys(attrs).forEach((k) => { if (attrs[k] !== undefined && attrs[k] !== null) node.setAttribute(k, String(attrs[k])); });
     return node;
   }
 
@@ -36,10 +45,7 @@
     let ms = 0;
     if (typeof ts === "number") ms = Number.isFinite(ts) && ts > 0 ? (ts < 1e11 ? ts * 1000 : ts) : 0;
     else if (ts instanceof Date) ms = Number.isFinite(ts.getTime()) ? ts.getTime() : 0;
-    else {
-      const s = String(ts).trim();
-      ms = /^\d+(?:\.\d+)?$/.test(s) ? (Number(s) < 1e11 ? Number(s) * 1000 : Number(s)) : Date.parse(s);
-    }
+    else { const s = String(ts).trim(); ms = /^\d+(?:\.\d+)?$/.test(s) ? (Number(s) < 1e11 ? Number(s) * 1000 : Number(s)) : Date.parse(s); }
     if (!Number.isFinite(ms) || ms <= 0) return "";
     const sec = Math.floor((Date.now() - ms) / 1000);
     if (sec > -60 && sec < 60) return "just now";
@@ -72,37 +78,37 @@
     return String(attr.conversation_id || node.session_id || "").trim() ? "COMPLETED" : "";
   }
 
-  function makeRibbonCell(lbl, val) {
-    const cell = el("div", "v9-git-ribbon-cell");
-    cell.append(el("span", "v9-git-ribbon-cell-lbl", lbl), el("span", "v9-git-ribbon-cell-val", val));
-    return cell;
-  }
-
-  function buildRibbonMeter(effort, seamDefault) {
-    const seam = Math.max(1, Number(effort?.context_budget?.rollover_seam_steps || seamDefault || ROLLOVER_SEAM));
-    const steps = Math.max(0, Number(effort?.steps || 0));
-    const pct = Math.min(100, Math.max(0, Math.round((steps / seam) * 1000) / 10));
-    const atRisk = Boolean(effort?.context_budget?.at_risk ?? (pct >= 80));
-    const rawHealth = String(effort?.context_budget?.health || "");
-    const health = (rawHealth === "rollover_due" || steps >= seam) ? "rollover_due" : ((rawHealth === "warning" || atRisk || pct >= 80) ? "warning" : "healthy");
-    const rawCtx = effort?.context_budget?.pct ?? effort?.context_budget?.used_pct ?? effort?.ctx_pct ?? effort?.context_pct;
-    const ctxTxt = rawCtx != null && rawCtx !== "" && Number.isFinite(Number(rawCtx))
-      ? ` \u00b7 Context ${Math.round(Number(rawCtx))}%`
-      : (effort?.context_budget && steps > 0 ? ` \u00b7 Context ${Math.round(pct)}%` : "");
-    const meter = el("div", "v9-git-ribbon-meter", null, { "data-health": health, "data-at-risk": String(atRisk) });
-    const track = el("div", "v9-git-ribbon-meter-track"), fill = el("div", "v9-git-ribbon-meter-fill");
-    fill.style.setProperty("--ctx-pct", `${pct}%`);
-    track.appendChild(fill);
-    meter.append(track, el("span", "v9-git-ribbon-meter-text", `${fmtNum(steps)}/${fmtNum(seam)} steps${ctxTxt}`));
-    return meter;
+  function shortModelLabel(obj, fallback) {
+    if (!obj || typeof obj !== "object") return fallback;
+    const rawKey = String(obj.dominant_model || obj.model_key || "").trim();
+    const rawLbl = String(obj.dominant_model_label || obj.model_label || rawKey).trim();
+    if (!rawKey && !rawLbl) return fallback;
+    const norm = (typeof V9.UiShared?.normalizeModelLabel === "function" ? V9.UiShared.normalizeModelLabel(rawLbl) : "") || rawLbl;
+    const g4 = /^Gemini\s+4\s+([A-Za-z]+)/i.exec(norm), gf = /^Gemini\s+([\d.]+)\s+Flash/i.exec(norm), cl = /^Claude\s+(Opus|Sonnet|Haiku)\s+([\d.]+)/i.exec(norm);
+    if (g4) return `${g4[1]} 4`;
+    if (gf) return `Flash ${gf[1]}`;
+    if (cl) return `${cl[1]} ${cl[2]}`;
+    return MODEL_SHORT_MAP[rawKey.toLowerCase().replace(/-/g, "_")] || norm || rawLbl || rawKey || fallback;
   }
 
   function formatPoolSplitText(split) {
     const s = split && typeof split === "object" ? split : {};
-    const g = Math.round(Math.max(0, Number(s.google_pct || 0)));
-    const p = Math.round(Math.max(0, Number(s.partner_pct || 0)));
-    const h = Math.round(Math.max(0, Number(s.hosted_pct ?? s.api_pct ?? 0)));
-    return `Gemini ${g}% \u00b7 Partner ${p}% \u00b7 API ${h}%`;
+    let g = Math.max(0, Number(s.google_pct ?? s.gemini_pct ?? 0)) || 0;
+    let p = Math.max(0, Number(s.partner_pct ?? 0)) || 0;
+    let a = Math.max(0, Number(s.hosted_pct ?? s.api_pct ?? s.direct_api_pct ?? 0)) || 0;
+    if (g + p + a <= 0) {
+      const gt = Math.max(0, Number(s.google_tokens ?? s.google_steps ?? s.google_usd ?? s.google ?? 0)) || 0;
+      const pt = Math.max(0, Number(s.partner_tokens ?? s.partner_steps ?? s.partner_usd ?? s.partner ?? 0)) || 0;
+      const at = Math.max(0, Number(s.api_tokens ?? s.hosted_tokens ?? s.api_steps ?? s.api_usd ?? s.api ?? 0)) || 0;
+      const sumT = gt + pt + at;
+      if (sumT > 0) { g = (gt / sumT) * 100; p = (pt / sumT) * 100; a = (at / sumT) * 100; }
+    }
+    const tot = g + p + a;
+    if (tot <= 0) return "Gemini 0% \u00b7 Partner 0% \u00b7 API 0%";
+    const raw = [g, p, a].map((v) => (v / tot) * 100), floored = raw.map((v) => Math.floor(v));
+    let rem = 100 - floored.reduce((acc, v) => acc + v, 0);
+    raw.map((v, i) => [v - floored[i], i]).sort((x, y) => y[0] - x[0]).forEach(([, i]) => { if (rem > 0) { floored[i] += 1; rem -= 1; } });
+    return `Gemini ${floored[0]}% \u00b7 Partner ${floored[1]}% \u00b7 API ${floored[2]}%`;
   }
 
   function resolveSessionEffort(model, selection) {
@@ -112,13 +118,14 @@
     const modSess = sid ? (model?.sessions || []).find((s) => s.conversation_id === sid) : null;
     const base = Object.assign({}, modSess || {}, brSess || {}, attr.effort || {});
     const pick = (k, fb) => (node[k] !== undefined && node[k] !== null && node[k] !== "" ? node[k] : (base[k] !== undefined ? base[k] : fb));
+    const numAdd = Number(node.numstat?.added || 0), numDel = Number(node.numstat?.deleted || 0), hasNum = (numAdd + numDel) > 0;
     return {
       steps: Number(pick("steps", 0)), context_budget: node.context_budget || base.context_budget || null,
       tool_calls: Number(pick("tool_calls", 0)), tokens: Number(pick("tokens", 0)), cache_hit_pct: Number(pick("cache_hit_pct", 0)),
       dominant_model: pick("dominant_model", ""), dominant_model_label: pick("dominant_model_label", pick("dominant_model", "")),
-      quota_pool_split: node.quota_pool_split || base.quota_pool_split || null,
-      authored_added: Number(node.authored_added ?? node.added ?? node.numstat?.added ?? base.authored_added ?? base.added ?? 0),
-      authored_deleted: Number(node.authored_deleted ?? node.deleted ?? node.numstat?.deleted ?? base.authored_deleted ?? base.deleted ?? 0),
+      quota_pool_split: node.quota_pool_split || attr.quota_pool_split || base.quota_pool_split || node.pool_breakdown || base.pool_breakdown || null,
+      authored_added: Number(node.authored_added ?? node.added ?? (hasNum ? numAdd : null) ?? base.authored_added ?? base.added ?? 0),
+      authored_deleted: Number(node.authored_deleted ?? node.deleted ?? (hasNum ? numDel : null) ?? base.authored_deleted ?? base.deleted ?? 0),
       commits: base.commits ?? (isWorkingTipSelection(selection) ? 0 : 1), status: String(node.status || attr.status || base.status || ""),
     };
   }
@@ -126,32 +133,21 @@
   function renderHeader(selection, opts, sessionEffort) {
     const node = selection.node || {}, attr = node.attribution || {}, isWorkingTip = isWorkingTipSelection(selection);
     const sid = String(attr.conversation_id || node.session_id || "").trim(), author = node.author || attr.author || {};
-    const head = el("div", "v9-git-insp-head");
+    const head = el("div", "v9-git-insp-head"), topRow = el("div", "v9-git-insp-top-row"), headLeft = el("div", "v9-git-insp-head-left");
     const waveLabel = String(attr.wave_label || node.wave_label || "").trim();
     const subject = String(node.subject || String(node.message || "").split("\n")[0] || "").trim();
     const attrTitle = String(attr.title || node.title || node.label || selection.branch_name || (isWorkingTip ? "Working Tree" : "")).trim();
     const shortSha = isWorkingTip ? "working" : String(node.short_sha || String(node.sha || "").slice(0, 8)).trim();
-    head.appendChild(el("h3", "v9-git-insp-title", subject || attrTitle || waveLabel || shortSha || "Commit"));
+    headLeft.appendChild(el("h3", "v9-git-insp-title", subject || attrTitle || waveLabel || shortSha || "Commit"));
 
     const st = resolveNodeStatus(selection, sessionEffort, opts.model, isWorkingTip);
     if (st || waveLabel) {
       const badgeRow = el("div", "v9-git-meta-row");
       if (st) badgeRow.appendChild(el("span", "v9-git-status-badge", st, { "data-status": st }));
       if (waveLabel) badgeRow.appendChild(el("span", "v9-git-pill is-wave", waveLabel, { "data-tone": "neutral" }));
-      head.appendChild(badgeRow);
+      headLeft.appendChild(badgeRow);
     }
-
-    const ts = node.authored_at || node.timestamp || node.created_at || "", relAge = formatRelativeAge(ts);
-    const branchName = String(selection.branch_name || "").trim();
-    const rawWt = selection.worktree ? String(selection.worktree.label || selection.worktree.worktree_id || "").trim() : "";
-    const wtLabel = rawWt && rawWt !== branchName ? rawWt : "";
-    let authorText = "";
-    if (author.name && !/^unknown$/i.test(String(author.name)) && author.name !== "Local Worktree") {
-      authorText = author.initials ? `${author.initials} ${author.name}` : String(author.name);
-    } else if (isWorkingTip) authorText = "Local Worktree";
-    const sidShort = sid ? sid.slice(0, 8) : "";
-    const metaTxt = [relAge, branchName, wtLabel, shortSha, authorText, sidShort ? `Session ${sidShort}` : (isWorkingTip ? "Working tree" : "Unlinked commit")].filter(Boolean).join(" \u00b7 ");
-    if (metaTxt) head.appendChild(el("div", "v9-git-meta-inline", metaTxt, ts ? { title: String(ts) } : null));
+    topRow.appendChild(headLeft);
 
     if (sid || opts.repoSelectEl) {
       const actionsRow = el("div", "v9-git-actions-row");
@@ -163,20 +159,26 @@
         docsBtn.addEventListener("click", () => opts.onOpenDocs?.(sid));
         actionsRow.append(copyBtn, docsBtn);
       }
-      head.appendChild(actionsRow);
+      topRow.appendChild(actionsRow);
     }
+    head.appendChild(topRow);
+
+    const ts = node.authored_at || node.timestamp || node.created_at || "", relAge = formatRelativeAge(ts);
+    const branchName = String(selection.branch_name || "").trim();
+    const rawWt = selection.worktree ? String(selection.worktree.label || selection.worktree.worktree_id || "").trim() : "";
+    const wtLabel = rawWt && rawWt !== branchName ? rawWt : "";
+    let authorText = "";
+    if (author.name && !/^unknown$/i.test(String(author.name)) && author.name !== "Local Worktree") authorText = author.initials ? `${author.initials} ${author.name}` : String(author.name);
+    else if (isWorkingTip) authorText = "Local Worktree";
+    const sidShort = sid ? sid.slice(0, 8) : "";
+    const metaTxt = [relAge, branchName, wtLabel, shortSha, authorText, sidShort ? `Session ${sidShort}` : (isWorkingTip ? "Working tree" : "Unlinked commit")].filter(Boolean).join(" \u00b7 ");
+    if (metaTxt) head.appendChild(el("div", "v9-git-meta-inline", metaTxt, ts ? { title: String(ts) } : null));
     return head;
   }
 
   function statusCodeBadge(file, fallbackCode) {
     const st = String(file?.status || "").trim().toLowerCase();
-    if (st === "added" || st === "a" || st === "staged") return "A";
-    if (st === "deleted" || st === "d") return "D";
-    if (st === "renamed" || st === "r") return "R";
-    if (st === "untracked" || st === "u" || st === "??") return "U";
-    if (st === "conflicted" || st === "c" || st === "uu") return "C";
-    if (st === "modified" || st === "m") return "M";
-    return fallbackCode && fallbackCode !== "S" ? fallbackCode : "M";
+    return STATUS_BADGE_MAP[st] || (fallbackCode && fallbackCode !== "S" ? fallbackCode : "M");
   }
 
   function buildFileButton(file, groupScope, fallbackCode, selectedPath, activeScope, onSelectFile) {
@@ -400,56 +402,52 @@
     return merged;
   }
 
+  function buildKpiCard(opts) {
+    const state = opts.state || "nominal";
+    const card = el("div", "va-kpi-gauge-card v9-kpi-card va-kpi-card", null, { "data-tile": opts.tile, "data-state": state, "data-kpi-state": state === "fault" ? "warn" : state });
+    const head = el("div", "va-kpi-gauge-head");
+    head.appendChild(el("span", "va-kpi-gauge-label", opts.label));
+    if (opts.pill != null && opts.pill !== "") {
+      head.appendChild(el("span", `va-meta-inline v9-mono-num v9-kpi-head-pill${opts.pillOk ? " is-ok" : ""}`, opts.pill, {
+        "data-state": opts.pillState || state, "data-mult-ok": opts.pillOk ? "true" : "false", title: opts.pillTitle || opts.pill,
+      }));
+    }
+    const val = el("div", "va-kpi-gauge-val v9-mono-num", opts.value), foot = el("div", "va-kpi-gauge-stats v9-kpi-foot", null, { title: opts.sub });
+    foot.appendChild(el("span", null, opts.sub));
+    card.append(head, val, foot);
+    return card;
+  }
+
   function renderEffortCards(container, s, sessEffort) {
-    const seamDefault = Number(s.model?.rollover_seam_steps || ROLLOVER_SEAM);
-    const branchRollup = s.selection?.branch || null, branchEff = branchRollup?.effort || null;
-    const brSessCount = Number(branchRollup?.session_count ?? branchEff?.session_count ?? (branchRollup?.sessions?.length || 0));
-    const brCommitCount = Number(branchRollup?.commit_count ?? branchEff?.commits ?? 0);
-    const ribbon = el("section", "v9-git-telemetry-ribbon");
+    const node = s.selection?.node || null, eff = sessEffort || node?.attribution?.effort || s.stats?.session || null;
+    const seam = Math.max(1, int0(eff?.context_budget?.rollover_seam_steps || s.model?.rollover_seam_steps || ROLLOVER_SEAM));
+    const steps = eff ? int0(eff.steps) : 0, tools = eff ? int0(eff.tool_calls) : 0;
+    const add = eff ? int0(eff.authored_added ?? eff.added) : int0(Number(node?.authored_added ?? node?.added ?? 0));
+    const del = eff ? int0(eff.authored_deleted ?? eff.deleted) : int0(Number(node?.authored_deleted ?? node?.deleted ?? 0));
+    const rawCtx = eff?.context_budget?.budget_pct ?? eff?.context_budget?.pct ?? eff?.context_budget?.used_pct ?? eff?.ctx_pct ?? eff?.context_pct;
+    const hasCtx = Boolean(eff && ((rawCtx != null && rawCtx !== "" && Number.isFinite(Number(rawCtx))) || eff.context_budget || steps > 0));
+    const ctxPct = hasCtx ? Math.min(100, int0(rawCtx != null && rawCtx !== "" && Number.isFinite(Number(rawCtx)) ? Number(rawCtx) : (steps / seam) * 100)) : 0;
+    const rawHealth = String(eff?.context_budget?.health || ""), atRisk = Boolean(eff?.context_budget?.at_risk ?? (ctxPct >= 80));
+    const ctxState = !hasCtx ? "idle" : ((rawHealth === "rollover_due" || steps >= seam || ctxPct >= 100) ? "fault" : ((rawHealth === "warning" || atRisk || ctxPct >= 80) ? "warn" : "nominal"));
 
-    const row1 = el("div", "v9-git-ribbon-row v9-git-stats-card", null, { "data-ribbon-row": "session" });
-    row1.appendChild(el("span", "v9-git-ribbon-label", "Selected Session Effort"));
-    const eff = sessEffort || s.selection?.node?.attribution?.effort || null;
-    if (eff) {
-      const add = Number(eff.authored_added ?? eff.added ?? 0), del = Number(eff.authored_deleted ?? eff.deleted ?? 0);
-      row1.append(
-        buildRibbonMeter(eff, seamDefault),
-        makeRibbonCell("Tokens", fmtNum(eff.tokens || 0)),
-        makeRibbonCell("Tool Calls", fmtNum(eff.tool_calls || 0)),
-        makeRibbonCell("Model", String(eff.dominant_model_label || eff.dominant_model || "--")),
-        makeRibbonCell("Line Delta", `+${fmtNum(add)}/-${fmtNum(del)}`),
-        makeRibbonCell("Pool Split", formatPoolSplitText(eff.quota_pool_split)),
-      );
-    } else {
-      row1.appendChild(el("span", "v9-git-ribbon-empty", "No session effort matched \u2014 unattributed commit."));
-    }
+    const sessionTok = eff ? Math.max(0, Number(eff.tokens || 0)) : 0, sessModel = shortModelLabel(eff, "Unlinked");
+    const splitTxt = formatPoolSplitText(eff?.quota_pool_split || eff?.pool_breakdown || s.selection?.node?.attribution?.quota_pool_split);
+    const branchRollup = s.selection?.branch || s.branch || null, branchEff = branchRollup?.effort || branchRollup?.totals || s.branchTotals || s.stats?.branch || null;
+    const brName = String(s.selection?.branch_name || branchRollup?.name || s.selection?.node?.branch || s.model?.head_branch || "--").trim() || "--";
+    const brSessCount = int0(branchRollup?.session_count ?? branchEff?.session_count ?? (branchRollup?.sessions?.length || 0));
+    const brCommitCount = int0(branchRollup?.commit_count ?? branchEff?.commits), brSteps = int0(branchEff?.steps ?? branchRollup?.steps);
+    const brTokens = Math.max(0, Number(branchEff?.tokens ?? branchRollup?.tokens ?? 0)), brModel = shortModelLabel(branchEff || branchRollup, "--");
+    const bAdd = int0(branchEff?.authored_added ?? branchEff?.added ?? branchRollup?.authored_added ?? branchRollup?.added);
+    const bDel = int0(branchEff?.authored_deleted ?? branchEff?.deleted ?? branchRollup?.authored_deleted ?? branchRollup?.deleted);
 
-    const row2 = el("div", "v9-git-ribbon-row v9-git-stats-card", null, { "data-ribbon-row": "branch" });
-    row2.appendChild(el("span", "v9-git-ribbon-label", "Branch Phase Total"));
-    if (s.selection?.branch_name) row2.appendChild(el("span", "v9-git-pill is-branch", s.selection.branch_name));
-    if (branchEff) {
-      const bAdd = Number(branchEff.authored_added ?? branchEff.added ?? 0), bDel = Number(branchEff.authored_deleted ?? branchEff.deleted ?? 0);
-      row2.append(
-        makeRibbonCell("Sessions", fmtNum(brSessCount)),
-        makeRibbonCell("Commits", fmtNum(brCommitCount)),
-        makeRibbonCell("Steps", fmtNum(branchEff.steps || 0)),
-        makeRibbonCell("Tokens", fmtNum(branchEff.tokens || 0)),
-        makeRibbonCell("Model", String(branchEff.dominant_model_label || branchEff.dominant_model || "--")),
-        makeRibbonCell("Line Delta", `+${fmtNum(bAdd)}/-${fmtNum(bDel)}`),
-      );
-    } else {
-      row2.append(
-        makeRibbonCell("Sessions", fmtNum(brSessCount)),
-        makeRibbonCell("Commits", fmtNum(brCommitCount)),
-        makeRibbonCell("Steps", "0"),
-        makeRibbonCell("Tokens", "0"),
-        makeRibbonCell("Model", "--"),
-        makeRibbonCell("Line Delta", "+0/-0"),
-        el("span", "v9-git-ribbon-empty", "No branch effort rollup recorded."),
-      );
-    }
-    ribbon.append(row1, row2);
-    container.appendChild(ribbon);
+    const grid = el("section", "va-kpi-gauge-grid v9-kpi-four-up v9-git-kpi-grid", null, { id: "v9GitKpiGrid", "aria-label": "Git session and branch telemetry" });
+    grid.append(
+      buildKpiCard({ tile: "session_effort", label: "Session Effort", state: eff ? ctxState : "idle", pill: hasCtx ? `Context ${ctxPct}%` : "Unlinked", pillState: ctxState, pillOk: ctxState === "nominal", value: `${fmtNum(steps)} of ${fmtNum(seam)} steps`, sub: `${fmtNum(tools)} tool calls and +${fmtNum(add)} and -${fmtNum(del)} lines` }),
+      buildKpiCard({ tile: "session_tokens", label: "Session Tokens", state: eff ? "nominal" : "idle", pill: sessModel, pillState: sessModel === "Unlinked" ? "idle" : "nominal", pillOk: false, value: fmtTok(sessionTok), sub: splitTxt }),
+      buildKpiCard({ tile: "branch_activity", label: "Branch Activity", state: (brSessCount || brCommitCount) ? "nominal" : "idle", pill: brName, pillState: "nominal", pillOk: false, value: `${fmtNum(brSessCount)} sessions \u00b7 ${fmtNum(brCommitCount)} commits`, sub: `${fmtNum(brSteps)} total steps` }),
+      buildKpiCard({ tile: "branch_volume", label: "Branch Volume", state: (brTokens || bAdd || bDel) ? "nominal" : "idle", pill: brModel, pillState: brModel === "--" ? "idle" : "nominal", pillOk: false, value: fmtTok(brTokens), sub: `+${fmtNum(bAdd)} and -${fmtNum(bDel)} total lines` }),
+    );
+    container.appendChild(grid);
   }
 
   function renderInspector(container, nodeOrState, diffState, opts) {

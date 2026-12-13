@@ -467,14 +467,14 @@ console.log(JSON.stringify({
     assert "v9-pacer-grid" in out["lqHtml"] and "v9-pacer-legend" in out["lqHtml"] and "v9-pacer-bars" not in out["lqHtml"] and "v9-pacer-badge" not in out["lqHtml"] and "v9-pacer-exp-chip" not in out["lqHtml"]
     assert out["blend12"]["expPct"] == 0.0 and 80.0 < out["blend12"]["exhaustX"] < 95.0
     assert 20.0 < out["blendGentle"]["expPct"] < 45.0 and out["blendGentle"]["exhaustX"] is None
-    assert "Live Pool Headroom" in out["kpiHtml"] and "Google 77% · Partner 10%" in out["kpiHtml"] and "IDE Cooldown" in out["kpiHtml"]
+    assert "Live Pool Headroom" in out["kpiHtml"] and "Gemini 77% · Partner 10%" in out["kpiHtml"] and ">Cooldown<" in out["kpiHtml"] and "IDE Cooldown" in out["kpiHtml"]
     assert "2.0x Ultra" in out["billKpiHtml"] and "MTD Market Value" in out["billKpiHtml"]
     ide_tile = out["kpiHtml"].split('data-tile="use_in_ide"')[1]
     assert "Active IDE Model" in ide_tile and "Launch Card" not in ide_tile and "v9UseInIdeBtn" not in ide_tile
     assert "Gemini 4 Carbon" in ide_tile and "Gemini IDE Pool" in ide_tile
     assert "Cooldown active" in ide_tile
     assert "\n" not in ide_tile.split("v9-kpi-foot")[1]
-    assert out["stInactive10"] == "IDE Cooldown" and out["stActive22"] == "LOW LEFT" and out["stActive19"] == "NEAR LIMIT"
+    assert out["stInactive10"] == "Cooldown" and out["stActive22"] == "LOW LEFT" and out["stActive19"] == "NEAR LIMIT"
 
     ct, cm = out["cadToday"], out["cadMulti"]
     assert ct["foot"] == ""

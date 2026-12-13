@@ -152,6 +152,7 @@ const doc = {{
   createElement: (t) => makeDomEl(t), createTextNode: (t) => ({{ textContent: String(t ?? "") }}),
   getElementById: (id) => byId[id] || null,
   querySelector: (s) => bodyEl.querySelector(s), querySelectorAll: (s) => bodyEl.querySelectorAll(s),
+  addEventListener() {{}}, removeEventListener() {{}},
 }};
 const fetchCalls = [];
 const nowTs = 1795600000;
@@ -200,6 +201,7 @@ ctx.window = ctx.globalThis = ctx;
 vm.runInNewContext(fs.readFileSync({json.dumps(str(V9_DIR / "v9_state.js"))}, "utf8"), ctx);
 vm.runInNewContext(fs.readFileSync({json.dumps(str(V9_DIR / "v9_analytics_state.js"))}, "utf8"), ctx);
 vm.runInNewContext(fs.readFileSync({json.dumps(str(V9_DIR / "v9_workspaces_state.js"))}, "utf8"), ctx);
+vm.runInNewContext(fs.readFileSync({json.dumps(str(V9_DIR / "v9_relay_drawer.js"))}, "utf8"), ctx);
 vm.runInNewContext(fs.readFileSync({json.dumps(str(V9_DIR / "v9_workspace_notes.js"))}, "utf8"), ctx);
 
 const V9 = ctx.AgyV9;
@@ -223,6 +225,7 @@ V9.Workspace = {{
   const handoffOpenInitial = handoffDetails.open;
   const handoffSummaryInitial = handoffDetails.querySelector("summary").textContent;
   const initialRows = panelEl.querySelectorAll(".v9-ws-notes-row").length;
+  panelEl.querySelector(".v9-ws-notes-row").click();
   const panelHasStaleRef = panelEl.innerHTML.includes("[STALE SYMBOL]");
   const markBtn = panelEl.querySelectorAll("button").find((b) => b.textContent === "Mark Read");
   markBtn.click();
