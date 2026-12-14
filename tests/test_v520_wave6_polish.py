@@ -220,7 +220,7 @@ def test_wave6_f2_f3_clip_words_handoffs_switch_dedup_and_css(tmp_path: Path) ->
     assert clipped.removesuffix("…") in long_wave and handoff_queue._clip_words("short text", 120) == "short text"
 
     res = _run_v9_vm(tmp_path, "wave6_f2.js", [
-        "v9_state.js", "v9_workspaces_state.js", "v9_demo_docs.js", "v9_demo_quota.js", "v9_demo_recent.js", "v9_demo_adapter.js", "v9_handoffs_view.js",
+        "v9_state.js", "v9_workspaces_state.js", "v9_demo_docs.js", "v9_demo_quota.js", "v9_demo_recent.js", "v9_demo_adapter.js", "v9_handoff_drawer.js", "v9_handoffs_view.js",
     ], """
 const dupTrunc = V9.HandoffsView.isDuplicatePreview("Wave 6 Polish — ASCII Catalo", "Wave 6 Polish — ASCII Catalog");
 const dupExact = V9.HandoffsView.isDuplicatePreview("Exact Same Title!", "exact same title");
@@ -234,17 +234,34 @@ V9.state.notesData = { handoff_tickets: [
 ] };
 V9.HandoffsView.render(elems.v9HandoffsHost);
 const switchPill = elems.v9HandoffsHost.querySelector(".v9-switch-pill"), chk = document.getElementById("v9HandoffsHistoryChk");
-const beforeSummaries = elems.v9HandoffsHost.querySelectorAll(".v9-handoff-summary").map((n) => n.textContent), beforeCards = elems.v9HandoffsHost.querySelectorAll(".v9-handoff-card").length;
+const readRowMeta = (r) => ({
+  id: r.getAttribute("data-handoff-id"),
+  statusTag: r.querySelector(".v9-ho-status-tag")?.textContent || "",
+  route: r.querySelector(".v9-ws-notes-route")?.textContent || "",
+});
+const beforeRows = elems.v9HandoffsHost.querySelectorAll(".v9-ho-row"), beforeCards = beforeRows.length;
+const beforeLegacyCards = elems.v9HandoffsHost.querySelectorAll(".v9-handoff-card").length, beforeMeta = beforeRows.map(readRowMeta);
 chk.checked = true; chk.dispatchEvent({ type: "change", target: chk });
+const afterRows = elems.v9HandoffsHost.querySelectorAll(".v9-ho-row");
 console.log(JSON.stringify({
   dupTrunc, dupExact, distinct, hasTopRow: Boolean(elems.v9HandoffsHost.querySelector(".v9-handoffs-top-row")), hasCtrlRow: Boolean(elems.v9HandoffsHost.querySelector(".v9-handoffs-controls-row")),
   switchRole: chk.getAttribute("role"), inSwitchPill: Boolean(switchPill && switchPill.querySelector("#v9HandoffsHistoryChk")),
-  beforeSummaries, beforeCards, afterCards: elems.v9HandoffsHost.querySelectorAll(".v9-handoff-card").length, ariaCheckedAfter: document.getElementById("v9HandoffsHistoryChk").getAttribute("aria-checked"),
+  beforeCards, afterCards: afterRows.length, beforeLegacyCards, afterLegacyCards: elems.v9HandoffsHost.querySelectorAll(".v9-handoff-card").length,
+  beforeMeta, afterMeta: afterRows.map(readRowMeta), ariaCheckedAfter: document.getElementById("v9HandoffsHistoryChk").getAttribute("aria-checked"),
 }));
 """)
     assert res["dupTrunc"] is True and res["dupExact"] is True and res["distinct"] is False
     assert res["hasTopRow"] and res["hasCtrlRow"] and res["inSwitchPill"] and res["switchRole"] == "switch" and res["ariaCheckedAfter"] == "true"
-    assert res["beforeSummaries"] == ["Adds compact mobile billing headers and inspector."] and res["beforeCards"] == 2 and res["afterCards"] == 3
+    assert res["beforeCards"] == 2 and res["afterCards"] == 3 and res["beforeLegacyCards"] == 0 and res["afterLegacyCards"] == 0
+    assert res["beforeMeta"] == [
+        {"id": "h-dup", "statusTag": "STAGED", "route": "Alpha · h-dup"},
+        {"id": "h-dist", "statusTag": "STAGED", "route": "Alpha · h-dist"},
+    ]
+    assert res["afterMeta"] == [
+        {"id": "h-dup", "statusTag": "STAGED", "route": "Alpha · h-dup"},
+        {"id": "h-dist", "statusTag": "STAGED", "route": "Alpha · h-dist"},
+        {"id": "h-done", "statusTag": "COMPLETED", "route": "Alpha · h-done"},
+    ]
 
     cockpit_css = (V9_DIR / "v9_cockpit.css").read_text(encoding="utf-8")
     assert "144px" not in cockpit_css and re.search(r"#v9Row2Right\s+\.v9-context-quiet-pill\s*\{[^}]*max-inline-size:\s*100%", cockpit_css)

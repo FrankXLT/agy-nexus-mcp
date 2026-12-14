@@ -427,22 +427,25 @@
   }
   function updateDrawerOpen(openOrHost, opts) {
     const isEl = Boolean(openOrHost && typeof openOrHost === "object" && openOrHost.nodeType === 1), o = opts && typeof opts === "object" ? opts : {}, hostEl = isEl ? openOrHost : o.drawerHost;
+    if (o.triggerEl) rs.lastTriggerEl = o.triggerEl;
     if (o.pinned !== undefined) rs.pinned = Boolean(o.pinned);
     rs.open = isEl ? Boolean(o.open) : Boolean(openOrHost);
     if (o.source !== undefined) rs.openSource = String(o.source || "");
     const findEl = (sel, cached) => (isEl ? (hostEl.classList?.contains?.(sel.slice(1)) ? hostEl : hostEl.querySelector?.(sel)) : cached) || hostEl?.querySelector?.(sel) || cached || (typeof document !== "undefined" ? document.querySelector(sel) : null);
     const drawerEl = findEl(".v9-git-drawer", rs.drawerEl), scrimEl = findEl(".v9-git-drawer-scrim", rs.scrimEl);
     const act = typeof document !== "undefined" ? document.activeElement : null;
-    if (!rs.open && act && drawerEl && drawerEl.contains(act)) {
+    if (!rs.open && ((act && drawerEl && drawerEl.contains(act)) || ((o.source === "escape" || o.source === "close" || o.source === "scrim") && (!act || act === document.body || act.isConnected === false)))) {
       const extTrig = rs.lastTriggerEl && (!drawerEl || !drawerEl.contains(rs.lastTriggerEl)) && isElVisible(rs.lastTriggerEl) ? rs.lastTriggerEl : null;
-      const target = o.restoreFocus !== false ? (extTrig || (isElVisible(rs.railHeaderBtnEl) ? rs.railHeaderBtnEl : (isElVisible(rs.mobileBtnEl) ? rs.mobileBtnEl : null))) : null;
-      if (typeof target?.focus === "function") target.focus(); else act.blur?.();
+      const fallbackTrig = typeof document !== "undefined" ? document.querySelector("#v9GitView [data-git-toggle-timeline], [data-git-toggle-timeline]") : null;
+      const target = o.restoreFocus !== false ? (extTrig || (isElVisible(rs.railHeaderBtnEl) ? rs.railHeaderBtnEl : (isElVisible(rs.mobileBtnEl) ? rs.mobileBtnEl : fallbackTrig))) : null;
+      if (typeof target?.focus === "function") target.focus(); else act?.blur?.();
     }
     if (drawerEl) {
       drawerEl.setAttribute("data-open", String(rs.open)); drawerEl.setAttribute("data-pinned", String(rs.pinned));
       drawerEl.setAttribute("aria-hidden", String(!rs.open)); drawerEl.inert = !rs.open;
       if (!rs.open) drawerEl.setAttribute("inert", ""); else drawerEl.removeAttribute("inert");
     }
+    if (rs.open && o.triggerEl && typeof rs.closeBtnEl?.focus === "function") rs.closeBtnEl.focus();
     if (scrimEl) { const actScrim = rs.open && !rs.pinned; scrimEl.setAttribute("data-active", String(actScrim)); scrimEl.setAttribute("aria-hidden", String(!actScrim)); }
     if (rs.railHeaderBtnEl) rs.railHeaderBtnEl.setAttribute("aria-expanded", String(rs.open)); if (rs.mobileBtnEl) rs.mobileBtnEl.setAttribute("aria-expanded", String(rs.open));
     const pinEl = (isEl ? drawerEl?.querySelector?.(".v9-git-drawer-pin") : rs.pinBtnEl) || rs.pinBtnEl || drawerEl?.querySelector?.(".v9-git-drawer-pin");
@@ -451,16 +454,15 @@
   function destroy() { clearHoverTimers(); if (rs.keydownHandler && typeof document !== "undefined") document.removeEventListener("keydown", rs.keydownHandler); DOM_REFS.forEach((k) => { rs[k] = null; }); }
   function renderRailAndDrawer(hosts, opts) {
     const h = hosts && typeof hosts === "object" ? hosts : {}, o = opts && typeof opts === "object" ? opts : {};
-    const prevHover = rs.open && rs.openSource === "hover", prevLeg = rs.legendExpanded && rs.repoId === String(o.model?.repo_id || "");
+    const prevHover = rs.open && rs.openSource === "hover", prevLeg = rs.legendExpanded && rs.repoId === String(o.model?.repo_id || ""), prevTrig = o.triggerEl || rs.lastTriggerEl || null;
     destroy();
     const { rows, lanes, rawEdges } = buildRailData(o.model || {}), bRef = String(o.branchRef || "all");
     const sTgt = String(o.selectedTarget ?? (bRef.startsWith("wt:") ? bRef.slice(3) : (bRef === "all" ? "" : bRef)));
     Object.assign(rs, {
-      railHost: h.railHost || null, drawerHost: h.drawerHost || null, mobileTriggerHost: h.mobileTriggerHost || null,
-      model: o.model || {}, allRows: rows, lanes, rawEdges, repoId: String(o.model?.repo_id || ""),
-      selectedId: String(o.selectedId || ""), selectedTarget: sTgt, branchRef: bRef, ownerMode: String(o.ownerMode || "all"),
-      statusFilter: String(o.statusFilter || "all"), searchQuery: String(o.searchQuery || ""), commitLimit: o.commitLimit ?? 15,
-      filterMatches: o.filterMatches ?? null, dirtyLocalFilter: false, pinned: Boolean(o.pinned), open: Boolean(o.open ?? o.pinned),
+      railHost: h.railHost || null, drawerHost: h.drawerHost || null, mobileTriggerHost: h.mobileTriggerHost || null, lastTriggerEl: prevTrig,
+      model: o.model || {}, allRows: rows, lanes, rawEdges, repoId: String(o.model?.repo_id || ""), selectedId: String(o.selectedId || ""), selectedTarget: sTgt,
+      branchRef: bRef, ownerMode: String(o.ownerMode || "all"), statusFilter: String(o.statusFilter || "all"), searchQuery: String(o.searchQuery || ""),
+      commitLimit: o.commitLimit ?? 15, filterMatches: o.filterMatches ?? null, dirtyLocalFilter: false, pinned: Boolean(o.pinned), open: Boolean(o.open ?? o.pinned),
       legendExpanded: prevLeg, openSource: o.openSource || (Boolean(o.open) && prevHover ? "hover" : ""), opts: o,
     });
     const matchedSet = evaluateMatches(rs.model, rows, rs.filterMatches), { visible, remaining } = paginateRows(rows, rs.commitLimit, rs.selectedId, matchedSet);

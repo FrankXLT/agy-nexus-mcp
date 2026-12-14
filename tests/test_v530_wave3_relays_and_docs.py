@@ -17,6 +17,7 @@ def test_v530_wave3_module_budgets_and_css_hygiene() -> None:
         "web/v9/v9_workspace_notes.js",
         "web/v9/v9_relay_drawer.js",
         "web/v9/v9_workspace_notes.css",
+        "web/v9/v9_handoff_drawer.js",
         "web/v9/v9_handoffs_view.js",
         "web/site/docs.css",
     ):
@@ -145,7 +146,7 @@ function makeNode(tag) {
     get textContent() { return this._text || this.children.map((c) => c.textContent || "").join(""); },
     set textContent(v) { this._text = String(v ?? ""); if (this._text === "") this.children = []; },
     removeChild(c) { this.children = this.children.filter((x) => x !== c); if (c) { c.parentNode = null; c.parentElement = null; } return c; },
-    appendChild(c) { if (c) { c.parentNode = this; c.parentElement = this; this.children.push(c); } return c; },
+    appendChild(c) { if (c && c.nodeType === 11) { (c.children || []).forEach((k) => this.appendChild(k)); return c; } if (c) { c.parentNode = this; c.parentElement = this; this.children.push(c); } return c; },
     append(...kids) { kids.forEach((k) => this.appendChild(k)); },
     setAttribute(k, v) {
       this.attributes[k] = String(v);
@@ -212,6 +213,7 @@ ctx.document = {
   documentElement: { clientWidth: 1280 },
   activeElement: null,
   createElement: (t) => makeNode(t),
+  createDocumentFragment: () => ({ nodeType: 11, children: [], appendChild(c) { if (c) this.children.push(c); return c; } }),
   createTextNode: (t) => ({ nodeType: 3, textContent: String(t || ""), _walk() {} }),
   getElementById: (id) => (id === "v9RelaysHost" ? relaysHost : id === "v9HandoffsHost" ? handoffsHost : null),
   querySelector: (sel) => relaysHost.querySelector(sel) || handoffsHost.querySelector(sel),
@@ -233,6 +235,7 @@ ctx.globalThis = ctx;
 vm.runInNewContext(fs.readFileSync(process.argv[2], "utf8"), ctx);
 vm.runInNewContext(fs.readFileSync(process.argv[3], "utf8"), ctx);
 vm.runInNewContext(fs.readFileSync(process.argv[4], "utf8"), ctx);
+vm.runInNewContext(fs.readFileSync(process.argv[5], "utf8"), ctx);
 
 const bundle = {
   counts: { unread_count: 2, gemini_count: 1, total_messages: 3 },
@@ -364,24 +367,35 @@ const bundle = {
   assert.strictEqual(drawer.hidden, true);
   assert.strictEqual(ctx.document.activeElement, relaysHost.querySelectorAll(".v9-ws-notes-row")[1]);
 
-  // 7. Audit Handoffs view for zero detached detail container
+  // 7. Click rendered .v9-ho-row inside handoffsHost -> opens #v9HandoffDrawer cleanly without .v9-ws-notes-split or .v9-ws-notes-reader
   V9.state.wsTree = {
     queue: {
-      tickets: [{ id: "t-1", ticket_id: "agy-nexus-mcp-156", status: "IN_WORK", title: "Wave 3C Handoffs", project_name: "AGY-Nexus MCP", summary: "Flat cards", prompt_text: "Run step", session_id: "conv-156" }],
+      tickets: [{ id: "t-1", ticket_id: "agy-nexus-mcp-156", status: "IN_WORK", title: "Wave 3D Handoffs", project_name: "AGY-Nexus MCP", summary: "Flat rows", prompt_text: "Run step", session_id: "conv-156" }],
     },
   };
   V9.HandoffsView.render(handoffsHost);
-  assert.strictEqual(handoffsHost.querySelectorAll(".v9-ws-notes-split, .v9-ws-notes-reader, aside").length, 0);
-  const hBtns = handoffsHost.querySelectorAll(".v9-handoff-actions button");
-  assert.deepStrictEqual(hBtns.map((b) => b.textContent), ["Copy Run Prompt", "Open Docs"]);
+  assert.strictEqual(handoffsHost.querySelectorAll(".v9-ws-notes-split, .v9-ws-notes-reader").length, 0);
+  const hoRow = handoffsHost.querySelector(".v9-ho-row");
+  assert.ok(hoRow);
+  hoRow.click();
+  assert.strictEqual(V9.HandoffDrawer.isOpen(), true);
+  const hDrawer = handoffsHost.querySelector("#v9HandoffDrawer");
+  assert.ok(hDrawer && hDrawer.hidden === false);
+  assert.strictEqual(handoffsHost.querySelectorAll(".v9-ws-notes-split, .v9-ws-notes-reader").length, 0);
+  const hBtns = hDrawer.querySelectorAll(".v9-ws-relay-actions button");
+  assert.deepStrictEqual(hBtns.map((b) => b.textContent), ["Copy Run Prompt", "Copy Brief", "Open Docs"]);
   hBtns.forEach((b) => assert.strictEqual(b.className, "v9-card-action-btn"));
+  hDrawer.querySelector("[data-handoff-close]").click();
+  assert.strictEqual(V9.HandoffDrawer.isOpen(), false);
+  assert.strictEqual(hDrawer.hidden, true);
+  assert.strictEqual(ctx.document.activeElement, hoRow);
   console.log("WAVE3_RELAYS_AND_HANDOFFS_VM_OK");
 })().catch((err) => { console.error(err); process.exit(1); });
         """.strip(),
         encoding="utf-8",
     )
     proc = subprocess.run(
-        ["node", str(probe), str(WEB_V9 / "v9_relay_drawer.js"), str(WEB_V9 / "v9_workspace_notes.js"), str(WEB_V9 / "v9_handoffs_view.js")],
+        ["node", str(probe), str(WEB_V9 / "v9_relay_drawer.js"), str(WEB_V9 / "v9_workspace_notes.js"), str(WEB_V9 / "v9_handoff_drawer.js"), str(WEB_V9 / "v9_handoffs_view.js")],
         cwd=str(REPO_ROOT),
         capture_output=True,
         text=True,

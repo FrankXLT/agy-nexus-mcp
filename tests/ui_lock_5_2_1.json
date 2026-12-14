@@ -69,7 +69,8 @@
     "model_caret_forbidden_svg_path": "M0 0h7L3.5 6Z",
     "live_quota_footer_id": "v9LiveQuotaFooter",
     "live_quota_footer_pools": ["Gemini Pool", "Partner Pool", "Metered API"],
-    "live_quota_footer_metrics": ["5h", "7d"]
+    "live_quota_footer_metrics": [],
+    "live_quota_footer_forbidden_tokens": ["$", "%", "Cap"]
   },
   "tables": {
     "model_workload": {
@@ -261,6 +262,13 @@
     },
     "handoffs_relays_docs_auth": {
       "handoffs_empty_race_forbidden": "No handoffs recorded",
+      "handoffs_drawer_id": "v9HandoffDrawer",
+      "handoffs_inbox_row_class": "v9-ho-row",
+      "handoffs_forbidden_legacy_classes": [
+        "v9-handoff-card",
+        "v9-handoff-summary",
+        "v9-handoff-actions"
+      ],
       "relays_slide_out_drawer_mode": true,
       "relays_forbidden_legacy_classes": [
         "v9-ws-notes-split",

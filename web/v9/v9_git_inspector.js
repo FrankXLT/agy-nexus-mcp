@@ -33,6 +33,7 @@
     if (attrs && typeof attrs === "object") Object.keys(attrs).forEach((k) => { if (attrs[k] !== undefined && attrs[k] !== null) node.setAttribute(k, String(attrs[k])); });
     return node;
   }
+  const btnEl = (cls, text, attrs, fn) => { const b = el("button", cls, text, Object.assign({ type: "button" }, attrs || {})); if (fn) b.addEventListener("click", fn); return b; };
 
   function clearEl(node) {
     if (!node) return;
@@ -138,29 +139,23 @@
     const subject = String(node.subject || String(node.message || "").split("\n")[0] || "").trim();
     const attrTitle = String(attr.title || node.title || node.label || selection.branch_name || (isWorkingTip ? "Working Tree" : "")).trim();
     const shortSha = isWorkingTip ? "working" : String(node.short_sha || String(node.sha || "").slice(0, 8)).trim();
-    headLeft.appendChild(el("h3", "v9-git-insp-title", subject || attrTitle || waveLabel || shortSha || "Commit"));
-
     const st = resolveNodeStatus(selection, sessionEffort, opts.model, isWorkingTip);
-    if (st || waveLabel) {
-      const badgeRow = el("div", "v9-git-meta-row");
-      if (st) badgeRow.appendChild(el("span", "v9-git-status-badge", st, { "data-status": st }));
-      if (waveLabel) badgeRow.appendChild(el("span", "v9-git-pill is-wave", waveLabel, { "data-tone": "neutral" }));
-      headLeft.appendChild(badgeRow);
-    }
+    if (st) headLeft.appendChild(el("span", "v9-git-status-badge", st, { "data-status": st }));
+    headLeft.appendChild(el("h3", "v9-git-insp-title", subject || attrTitle || waveLabel || shortSha || "Commit"));
     topRow.appendChild(headLeft);
 
-    if (sid || opts.repoSelectEl) {
-      const actionsRow = el("div", "v9-git-actions-row");
-      if (opts.repoSelectEl) actionsRow.appendChild(opts.repoSelectEl);
-      if (sid) {
-        const copyBtn = el("button", "v9-git-action-btn", "Copy Session ID", { type: "button", "data-git-copy-sid": sid });
-        copyBtn.addEventListener("click", () => copySessionId(sid));
-        const docsBtn = el("button", "v9-git-action-btn", "Open Docs & Captures", { type: "button", "data-git-open-docs": sid });
-        docsBtn.addEventListener("click", () => opts.onOpenDocs?.(sid));
-        actionsRow.append(copyBtn, docsBtn);
-      }
-      topRow.appendChild(actionsRow);
+    const actionsRow = el("div", "v9-git-actions-row");
+    if (opts.repoSelectEl) actionsRow.appendChild(opts.repoSelectEl);
+    if (sid) {
+      actionsRow.append(
+        btnEl("v9-git-action-btn", "Copy ID", { "data-git-copy-sid": sid }, () => copySessionId(sid)),
+        btnEl("v9-git-action-btn", "Docs", { "data-git-open-docs": sid }, () => opts.onOpenDocs?.(sid)),
+      );
     }
+    const commitCount = Number(opts.commitCount ?? ((opts.model?.commits?.length || 0) + (opts.model?.uncommitted_nodes?.length || 0)));
+    const timelineBtn = btnEl("v9-git-action-btn", `Timeline (${commitCount})`, { "data-git-toggle-timeline": "true", "aria-expanded": String(Boolean(opts.timelineOpen)) }, () => opts.onToggleTimeline?.(timelineBtn));
+    actionsRow.appendChild(timelineBtn);
+    topRow.appendChild(actionsRow);
     head.appendChild(topRow);
 
     const ts = node.authored_at || node.timestamp || node.created_at || "", relAge = formatRelativeAge(ts);
@@ -170,8 +165,12 @@
     let authorText = "";
     if (author.name && !/^unknown$/i.test(String(author.name)) && author.name !== "Local Worktree") authorText = author.initials ? `${author.initials} ${author.name}` : String(author.name);
     else if (isWorkingTip) authorText = "Local Worktree";
+    const cnt = opts.model?.status?.counts || {};
+    const dirtyCnt = int0(cnt.total ?? (int0(cnt.staged) + int0(cnt.modified) + int0(cnt.untracked) + int0(cnt.conflicted) || node.dirty_count || node.uncommitted_count || 0));
+    const add = sessionEffort ? int0(sessionEffort.authored_added ?? sessionEffort.added) : int0(node.authored_added ?? node.added ?? node.numstat?.added ?? 0);
+    const del = sessionEffort ? int0(sessionEffort.authored_deleted ?? sessionEffort.deleted) : int0(node.authored_deleted ?? node.deleted ?? node.numstat?.deleted ?? 0);
     const sidShort = sid ? sid.slice(0, 8) : "";
-    const metaTxt = [relAge, branchName, wtLabel, shortSha, authorText, sidShort ? `Session ${sidShort}` : (isWorkingTip ? "Working tree" : "Unlinked commit")].filter(Boolean).join(" \u00b7 ");
+    const metaTxt = [branchName, wtLabel, authorText, (isWorkingTip && dirtyCnt > 0) ? `${dirtyCnt} uncommitted` : "", (add > 0 || del > 0) ? `+${add}/-${del}` : "", sidShort ? `Session ${sidShort}` : (isWorkingTip ? "Working tree" : "Unlinked commit"), relAge].filter(Boolean).join(" \u00b7 ");
     if (metaTxt) head.appendChild(el("div", "v9-git-meta-inline", metaTxt, ts ? { title: String(ts) } : null));
     return head;
   }
@@ -183,17 +182,16 @@
 
   function buildFileButton(file, groupScope, fallbackCode, selectedPath, activeScope, onSelectFile) {
     const p = String(file?.path || ""), isActive = Boolean(selectedPath && p === selectedPath && (!activeScope || activeScope === groupScope));
-    const btn = el("button", `v9-git-file-btn${isActive ? " is-active" : ""}`, null, {
-      type: "button", "aria-pressed": String(isActive), "data-file-path": p, "data-file-scope": groupScope,
-    });
+    const btn = btnEl(`v9-git-file-btn${isActive ? " is-active" : ""}`, null, { "aria-pressed": String(isActive), "data-file-path": p, "data-file-scope": groupScope }, () => onSelectFile?.(file, groupScope));
     btn.appendChild(el("span", "v9-git-file-path", p));
-    const meta = el("span", "v9-git-file-meta");
-    meta.appendChild(el("span", "v9-git-pill", statusCodeBadge(file, fallbackCode)));
-    if (file?.is_binary) meta.appendChild(el("span", "v9-git-pill", "[Binary]"));
-    else if (file?.is_sensitive || (file?.redacted && file?.diffable === false)) meta.appendChild(el("span", "v9-git-pill is-dirty", "[Sensitive Redacted]"));
-    else meta.appendChild(el("span", null, `+${Number(file?.added || 0)}/-${Number(file?.deleted || 0)}`));
+    const meta = el("span", "v9-git-file-meta"), code = statusCodeBadge(file, fallbackCode);
+    const add = Number(file?.added || 0), del = Number(file?.deleted || 0);
+    const omitZero = (groupScope === "untracked" || code === "U") && add === 0 && del === 0;
+    meta.appendChild(el("span", "v9-git-status-letter", code, { "data-code": code }));
+    if (file?.is_binary) meta.appendChild(el("span", "v9-git-file-flag", "[Binary]"));
+    else if (file?.is_sensitive || (file?.redacted && file?.diffable === false)) meta.appendChild(el("span", "v9-git-file-flag is-dirty", "[Sensitive Redacted]"));
+    else if (!omitZero) meta.appendChild(el("span", "v9-git-file-delta", `+${add}/-${del}`));
     btn.appendChild(meta);
-    btn.addEventListener("click", () => onSelectFile?.(file, groupScope));
     return btn;
   }
 
@@ -293,40 +291,30 @@
     });
   }
 
-  function renderDiffBanners(reader, diff, onLoadMoreDiff) {
-    if (diff.redacted && (diff.is_sensitive || diff.redaction_reason)) {
-      reader.appendChild(el("div", "v9-git-notice-banner is-sensitive", `Sensitive file content redacted${diff.redaction_reason ? `: ${diff.redaction_reason}` : ""}`));
-    }
+  function renderDiffBanners(reader, diff, _onLoadMoreDiff) {
+    if (diff.redacted && (diff.is_sensitive || diff.redaction_reason)) reader.appendChild(el("div", "v9-git-notice-banner is-sensitive", `Sensitive file content redacted${diff.redaction_reason ? `: ${diff.redaction_reason}` : ""}`));
     if (Number(diff.secrets_scrubbed || 0) > 0) reader.appendChild(el("div", "v9-git-notice-banner", `Sensitive patterns scrubbed (${diff.secrets_scrubbed})`));
     if (diff.is_binary) reader.appendChild(el("div", "v9-git-notice-banner is-binary", "Binary file \u2014 inline text diff unavailable."));
-    if (diff.truncated) {
-      const bar = el("div", "v9-git-notice-banner is-truncated");
-      bar.appendChild(el("span", null, `Diff truncated (${fmtNum(diff.returned_lines || 0)} of ${fmtNum(diff.total_lines || 0)} lines shown)`));
-      if (diff.next_offset_lines != null && typeof onLoadMoreDiff === "function") {
-        const moreBtn = el("button", "v9-git-outer-btn", "Load More Lines", { type: "button", "data-git-load-more": String(diff.next_offset_lines) });
-        moreBtn.addEventListener("click", () => onLoadMoreDiff(diff.next_offset_lines));
-        bar.appendChild(moreBtn);
-      }
-      reader.appendChild(bar);
-    }
+  }
+
+  function renderDiffFooter(reader, diff, onLoadMoreDiff) {
+    if (!diff?.truncated) return;
+    const bar = el("div", "v9-git-diff-footer is-truncated");
+    bar.appendChild(el("span", null, `Diff truncated (${fmtNum(diff.returned_lines || 0)} of ${fmtNum(diff.total_lines || 0)} lines shown)`));
+    if (diff.next_offset_lines != null && typeof onLoadMoreDiff === "function") bar.appendChild(btnEl("v9-git-outer-btn", "Load More Lines", { "data-git-load-more": String(diff.next_offset_lines) }, () => onLoadMoreDiff(diff.next_offset_lines)));
+    reader.appendChild(bar);
   }
 
   function renderDiffReader(state, isWorkingTip, fileCount) {
     const reader = el("div", "v9-git-diff-reader"), hdr = el("div", "v9-git-diff-hdr");
     hdr.appendChild(el("span", "v9-git-diff-path", state.selectedPath || state.diff?.path || state.diff?.files?.[0]?.path || "All Changes"));
     const controls = el("div", "v9-git-diff-controls v9-git-diff-toolbar");
-    if (state.onToggleFiles && state.filesCollapsed) {
-      const restoreBtn = el("button", "v9-git-files-restore", `Show Files (${Number(fileCount || 0)})`, { type: "button", "aria-expanded": "false" });
-      restoreBtn.addEventListener("click", () => state.onToggleFiles?.());
-      controls.appendChild(restoreBtn);
-    }
+    if (state.onToggleFiles && state.filesCollapsed) controls.appendChild(btnEl("v9-git-files-restore", `Show Files (${Number(fileCount || 0)})`, { "aria-expanded": "false" }, () => state.onToggleFiles?.()));
     if (isWorkingTip) {
       const scopeCtrl = el("div", "v9-git-filter-ctrl v9-git-diff-tabs", null, { role: "group", "aria-label": "Diff scope" });
       [["unstaged", "Working Tree"], ["staged", "Staged"]].forEach(([scope, label]) => {
         const active = state.diffScope === scope || (scope === "unstaged" && state.diffScope === "untracked");
-        const btn = el("button", `v9-git-filter-pill${active ? " is-active" : ""}`, label, { type: "button", "aria-pressed": String(active), "data-diff-scope": scope });
-        btn.addEventListener("click", () => state.onSelectScope?.(scope));
-        scopeCtrl.appendChild(btn);
+        scopeCtrl.appendChild(btnEl(`v9-git-filter-pill${active ? " is-active" : ""}`, label, { "aria-pressed": String(active), "data-diff-scope": scope }, () => state.onSelectScope?.(scope)));
       });
       controls.appendChild(scopeCtrl);
     }
@@ -347,12 +335,14 @@
     renderDiffBanners(reader, diff, state.onLoadMoreDiff);
     if (!diff.diff_text) {
       if (!diff.is_binary && !(diff.redacted && diff.is_sensitive)) reader.appendChild(el("div", "v9-git-diff-empty", "No textual diff lines in this scope."));
+      renderDiffFooter(reader, diff, state.onLoadMoreDiff);
       return reader;
     }
     bodyEl = el("div", `v9-git-diff-body${isWrapped ? " is-wrapped" : ""}`);
     const gitHdrCount = (String(diff.diff_text).match(/^diff --(?:git|cc|combined) /gm) || []).length;
     renderDiffLines(bodyEl, diff.diff_text, Boolean(state.selectedPath || diff.path || (Array.isArray(diff.files) && diff.files.length <= 1) || gitHdrCount <= 1));
     reader.appendChild(bodyEl);
+    renderDiffFooter(reader, diff, state.onLoadMoreDiff);
     return reader;
   }
 
@@ -432,22 +422,34 @@
 
     const sessionTok = eff ? Math.max(0, Number(eff.tokens || 0)) : 0, sessModel = shortModelLabel(eff, "Unlinked");
     const splitTxt = formatPoolSplitText(eff?.quota_pool_split || eff?.pool_breakdown || s.selection?.node?.attribution?.quota_pool_split);
-    const branchRollup = s.selection?.branch || s.branch || null, branchEff = branchRollup?.effort || branchRollup?.totals || s.branchTotals || s.stats?.branch || null;
-    const brName = String(s.selection?.branch_name || branchRollup?.name || s.selection?.node?.branch || s.model?.head_branch || "--").trim() || "--";
-    const brSessCount = int0(branchRollup?.session_count ?? branchEff?.session_count ?? (branchRollup?.sessions?.length || 0));
-    const brCommitCount = int0(branchRollup?.commit_count ?? branchEff?.commits), brSteps = int0(branchEff?.steps ?? branchRollup?.steps);
-    const brTokens = Math.max(0, Number(branchEff?.tokens ?? branchRollup?.tokens ?? 0)), brModel = shortModelLabel(branchEff || branchRollup, "--");
-    const bAdd = int0(branchEff?.authored_added ?? branchEff?.added ?? branchRollup?.authored_added ?? branchRollup?.added);
-    const bDel = int0(branchEff?.authored_deleted ?? branchEff?.deleted ?? branchRollup?.authored_deleted ?? branchRollup?.deleted);
+    const br = s.selection?.branch || s.branch || null, brEff = br?.effort || br?.totals || s.branchTotals || s.stats?.branch || null;
+    const brName = String(s.selection?.branch_name || br?.name || s.selection?.node?.branch || s.model?.head_branch || "--").trim() || "--";
+    const brSessCount = int0(br?.session_count ?? brEff?.session_count ?? (br?.sessions?.length || 0)), brCommitCount = int0(br?.commit_count ?? brEff?.commits);
+    const brSteps = int0(brEff?.steps ?? br?.steps), brTokens = Math.max(0, Number(brEff?.tokens ?? br?.tokens ?? 0)), brModel = shortModelLabel(brEff || br, "--");
+    const bAdd = int0(brEff?.authored_added ?? brEff?.added ?? br?.authored_added ?? br?.added), bDel = int0(brEff?.authored_deleted ?? brEff?.deleted ?? br?.authored_deleted ?? br?.deleted);
 
-    const grid = el("section", "va-kpi-gauge-grid v9-kpi-four-up v9-git-kpi-grid", null, { id: "v9GitKpiGrid", "aria-label": "Git session and branch telemetry" });
+    let expanded = Boolean(s.metricsExpanded ?? s.opts?.metricsExpanded);
+    const wrap = el("div", "v9-git-metrics-wrap"), strip = el("div", "v9-git-metrics-strip");
+    strip.appendChild(el("span", "v9-git-metrics-summary", `${fmtNum(steps)} steps \u00b7 ${fmtTok(sessionTok)} tokens \u00b7 ${fmtNum(brSessCount)} ${brSessCount === 1 ? "session" : "sessions"} \u00b7 ${fmtNum(brCommitCount)} ${brCommitCount === 1 ? "commit" : "commits"}`));
+    const toggleBtn = el("button", "v9-git-action-btn v9-git-metrics-toggle", "Metrics", { type: "button", "aria-expanded": String(expanded), "aria-controls": "v9GitKpiGrid" });
+    const grid = el("section", `va-kpi-gauge-grid v9-kpi-four-up v9-git-kpi-grid${expanded ? "" : " hidden"}`, null, { id: "v9GitKpiGrid", "aria-label": "Git session and branch telemetry", hidden: expanded ? undefined : "" });
+    grid.hidden = !expanded;
+    toggleBtn.addEventListener("click", () => {
+      expanded = !expanded;
+      toggleBtn.setAttribute("aria-expanded", String(expanded));
+      grid.hidden = !expanded;
+      grid.classList.toggle("hidden", !expanded);
+      s.onToggleMetrics?.(expanded);
+    });
+    strip.appendChild(toggleBtn);
     grid.append(
-      buildKpiCard({ tile: "session_effort", label: "Session Effort", state: eff ? ctxState : "idle", pill: hasCtx ? `Context ${ctxPct}%` : "Unlinked", pillState: ctxState, pillOk: ctxState === "nominal", value: `${fmtNum(steps)} of ${fmtNum(seam)} steps`, sub: `${fmtNum(tools)} tool calls and +${fmtNum(add)} and -${fmtNum(del)} lines` }),
+      buildKpiCard({ tile: "session_effort", label: "Session Effort", state: eff ? ctxState : "idle", pill: hasCtx ? `Context ${ctxPct}%` : "Unlinked", pillState: ctxState, pillOk: ctxState === "nominal", value: `${fmtNum(steps)} steps`, sub: `${fmtNum(tools)} tool calls and +${fmtNum(add)} and -${fmtNum(del)} lines` }),
       buildKpiCard({ tile: "session_tokens", label: "Session Tokens", state: eff ? "nominal" : "idle", pill: sessModel, pillState: sessModel === "Unlinked" ? "idle" : "nominal", pillOk: false, value: fmtTok(sessionTok), sub: splitTxt }),
-      buildKpiCard({ tile: "branch_activity", label: "Branch Activity", state: (brSessCount || brCommitCount) ? "nominal" : "idle", pill: brName, pillState: "nominal", pillOk: false, value: `${fmtNum(brSessCount)} sessions \u00b7 ${fmtNum(brCommitCount)} commits`, sub: `${fmtNum(brSteps)} total steps` }),
+      buildKpiCard({ tile: "branch_activity", label: "Branch Activity", state: (brSessCount || brCommitCount) ? "nominal" : "idle", pill: brName, pillState: "nominal", pillOk: false, value: `${fmtNum(brSessCount)} sess \u00b7 ${fmtNum(brCommitCount)} commits`, sub: `${fmtNum(brSteps)} total steps` }),
       buildKpiCard({ tile: "branch_volume", label: "Branch Volume", state: (brTokens || bAdd || bDel) ? "nominal" : "idle", pill: brModel, pillState: brModel === "--" ? "idle" : "nominal", pillOk: false, value: fmtTok(brTokens), sub: `+${fmtNum(bAdd)} and -${fmtNum(bDel)} total lines` }),
     );
-    container.appendChild(grid);
+    wrap.append(strip, grid);
+    container.appendChild(wrap);
   }
 
   function renderInspector(container, nodeOrState, diffState, opts) {
@@ -475,14 +477,10 @@
     renderFileTreeSection(treeHost, s, entries, selKey);
     treeCard.append(treeHead, treeHost);
     const reader = renderDiffReader(s, isWorkingTip, fileCount);
-    if (diffTarget === container) {
-      workarea.append(treeCard, reader);
-      container.appendChild(workarea);
-    } else {
-      workarea.appendChild(treeCard);
-      container.appendChild(workarea);
-      diffTarget.appendChild(reader);
-    }
+    workarea.append(treeCard);
+    if (diffTarget === container) workarea.appendChild(reader);
+    else diffTarget.appendChild(reader);
+    container.appendChild(workarea);
     bindBracketNav(container, entries.flat, s.selectedPath, s.onSelectFile);
     return container;
   }

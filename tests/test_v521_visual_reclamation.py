@@ -566,7 +566,8 @@ console.log(JSON.stringify({
     res = _run_cockpit_vm(tmp_path, "v521_p4.js", probe, extra_files=RECLAMATION_VM_FILES)
     assert not res["hasPacerStatus5h"] and not res["hasPacerStatus7d"]
     assert res["pacerBarsCount"] == 0 and res["pacerExpChipCount"] == 0 and res["pacerPanels"] == ["5h", "7d"]
-    assert "Gemini 5h" in res["scopedPillHtml"] and "Partner 5h" in res["scopedPillHtml"] and "API " in res["scopedPillHtml"]
+    assert all(lbl in res["scopedPillHtml"] for lbl in ("Gemini Pool", "Partner Pool", "Metered API"))
+    assert all(bad not in res["scopedPillHtml"] for bad in ("%", "$", "5h"))
     assert "Gemini " in res["navPoolText"] and "Partner " in res["navPoolText"] and ("API " in res["navPoolText"] or "Cap" in res["navPoolText"])
     assert res["errWrap"] and res["errYticks"] == 3 and res["errGrids"] == 4 and res["errXlabels"] >= 2 and not res["errBarSeam"] and res["errStrokeNone"]
     assert len(res["wireRows"]) == 1 and "get_nexus_stats" in res["wireRows"][0]

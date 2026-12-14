@@ -472,8 +472,8 @@ const waWithBand = pane.querySelector(".v9-git-workarea");
 const treeHeadText = waWithBand?.querySelector(".v9-git-tree-card")?.querySelector(".v9-git-tree-head")?.textContent || "";
 const hideBtnText = waWithBand?.querySelector(".v9-git-files-toggle")?.textContent || "";
 waWithBand?.querySelector(".v9-git-files-toggle")?.click();
-const stagedPillText = pane.querySelector('[data-file-scope="staged"]')?.querySelector(".v9-git-file-meta")?.querySelector(".v9-git-pill")?.textContent || "";
-const allFilePills = pane.querySelectorAll(".v9-git-file-meta").flatMap((m) => m.querySelectorAll(".v9-git-pill").map((p) => p.textContent)).filter((t) => t.length === 1);
+const stagedPillText = pane.querySelector('[data-file-scope="staged"]')?.querySelector(".v9-git-file-meta")?.querySelector(".v9-git-status-letter")?.textContent || "";
+const allFilePills = pane.querySelectorAll(".v9-git-file-meta").flatMap((m) => m.querySelectorAll(".v9-git-status-letter").map((p) => p.textContent)).filter((t) => t.length === 1);
 pane.querySelector("[data-git-copy-sid]").click();
 await Promise.resolve();
 pane.querySelector("[data-git-open-docs]").click();
@@ -517,6 +517,10 @@ V9.GitInspector.renderInspector(pane, {
   onLoadMoreDiff: (off) => { loadedOffset = off; },
 });
 diffBand.querySelector("[data-git-load-more]").click();
+const readerKids = diffBand.querySelector(".v9-git-diff-reader")?.children || [];
+const bodyIdx = readerKids.findIndex((c) => c.classList.contains("v9-git-diff-body"));
+const footerIdx = readerKids.findIndex((c) => c.classList.contains("v9-git-diff-footer") && c.classList.contains("is-truncated"));
+const footerEl = diffBand.querySelector(".v9-git-diff-footer.is-truncated");
 const genDisc = pane.querySelector("details.v9-git-gen-disclosure");
 const unattrKpi = snapKpiGrid(pane);
 const unattrMetaInline = pane.querySelector(".v9-git-meta-inline")?.textContent || "";
@@ -531,6 +535,9 @@ console.log(JSON.stringify({
   commitDiffScopes: diffBand.querySelectorAll("[data-diff-scope]").map((b) => b.getAttribute("data-diff-scope")),
   genOpen: genDisc?.open, genText: genDisc?.textContent || "",
   banners: [...pane.querySelectorAll(".v9-git-notice-banner"), ...diffBand.querySelectorAll(".v9-git-notice-banner")].map((b) => b.textContent),
+  footerText: footerEl?.textContent || "",
+  footerHasLoadMore: Boolean(footerEl?.querySelector("[data-git-load-more]")),
+  footerAfterBody: bodyIdx >= 0 && footerIdx > bodyIdx,
   scriptCount: pane.querySelectorAll("script").length + diffBand.querySelectorAll("script").length,
   imgCount: pane.querySelectorAll("img").length + diffBand.querySelectorAll("img").length,
   hasLiteralXssTitle: pane.textContent.includes(xssStr),
@@ -544,11 +551,11 @@ console.log(JSON.stringify({
     assert out["wrapBefore"] is False and out["wrapAfterOn"] is True and out["wrapAfterOff"] is False
     dev_k = out["devKpi"]
     assert dev_k["hasGrid"] is True and dev_k["hasLegacyRibbon"] is False and dev_k["tileCount"] == 4
-    assert dev_k["effort"]["label"] == "Session Effort" and " of 700 steps" in dev_k["effort"]["val"]
+    assert dev_k["effort"]["label"] == "Session Effort" and dev_k["effort"]["val"] == "196 steps"
     assert re.fullmatch(r"Context \d+%", dev_k["effort"]["pill"])
     assert dev_k["tokens"]["label"] == "Session Tokens" and re.search(r"Gemini \d+% \u00b7 Partner \d+% \u00b7 API \d+%", dev_k["tokens"]["sub"])
     assert dev_k["activity"]["label"] == "Branch Activity" and dev_k["activity"]["pill"] == "develop"
-    assert re.search(r"\d+ sessions \u00b7 \d+ commits", dev_k["activity"]["val"])
+    assert re.search(r"\d+ sess \u00b7 \d+ commits", dev_k["activity"]["val"])
     assert dev_k["volume"]["label"] == "Branch Volume" and re.search(r"\+[\d,]+ and -[\d,]+ total lines", dev_k["volume"]["sub"])
     assert dev_k["kpiBadges"] == 0 and dev_k["paneBadges"] == 1
     assert dev_k["inlineCopyBtn"] is True and dev_k["inlineDocsBtn"] is True
@@ -559,14 +566,16 @@ console.log(JSON.stringify({
     assert single_k["hasGrid"] is True and single_k["kpiBadges"] == 0
     assert [single_k[k]["label"] for k in ("effort", "tokens", "activity", "volume")] == ["Session Effort", "Session Tokens", "Branch Activity", "Branch Volume"]
     assert out["unattrKpi"]["effort"]["state"] == "idle" and out["unattrKpi"]["effort"]["pill"] == "Unlinked"
-    assert out["unattrKpi"]["effort"]["val"] == "0 of 700 steps" and "unlinked commit" in out["unattrMetaInline"].lower()
+    assert out["unattrKpi"]["effort"]["val"] == "0 steps" and "unlinked commit" in out["unattrMetaInline"].lower()
     assert out["stagedPillText"] == "A" and "S" not in out["allFilePills"] and set(out["allFilePills"]) <= {"M", "A", "D", "R", "U", "C"}
     assert out["commitGroupTitles"] == [] and out["commitFlatFiles"] == ["CHANGELOG.md"] and out["commitDiffScopes"] == []
     assert out["genOpen"] is False and "demo_snapshot.js" in out["genText"] and "app.min.js" in out["genText"]
     assert out["clipWrites"] == ["e82b4d90-51a4-4c7e-b39f-8a62d1070160"] and out["openedDocsSid"] == "e82b4d90-51a4-4c7e-b39f-8a62d1070160"
     assert out["switchedScope"] == "staged" and out["treeGroups"] >= 3
     assert len(out["bracketPicked"]) == 2 and out["loadedOffset"] == 50
-    joined_banners = "\n".join(out["banners"])
+    assert out["footerAfterBody"] is True and out["footerHasLoadMore"] is True
+    assert "Diff truncated (50 of 120 lines shown)" in out["footerText"]
+    joined_banners = "\n".join([*out["banners"], out["footerText"]])
     for expected in ("Sensitive file content redacted: sensitive_filename", "Sensitive patterns scrubbed (2)", "Binary file", "Diff truncated (50 of 120 lines shown)"):
         assert expected in joined_banners
     assert out["scriptCount"] == 0 and out["imgCount"] == 0
@@ -579,13 +588,16 @@ def test_v540_vm_git_view_rollup_filters_mobile_lifecycle(tmp_path: Path) -> Non
 V9.CockpitNav.bindEvents({ onSelectProject: () => V9.GitView.init() });
 V9.state.soloProject = "";
 await V9.GitView.init(elems.v9GitHost);
-const demoRepos = (await V9.GitData.fetchRepos("")).repos, cardEls = elems.v9GitHost.querySelectorAll(".v9-git-rollup-card");
-const rollupCards = cardEls.length;
-const allHaveShortSha = demoRepos.every((r, i) => Boolean(r.summary?.unborn) || (cardEls[i]?.querySelector(".v9-git-rollup-meta")?.textContent || "").includes(r.summary.short_sha));
+const demoRepos = (await V9.GitData.fetchRepos("")).repos, rowEls = elems.v9GitHost.querySelectorAll(".v9-git-repo-row");
+const rollupRows = rowEls.length;
+const repoById = new Map(demoRepos.map((r) => [String(r.project_id || r.repo_id || ""), r]));
+const hotFlags = rowEls.map((el) => el.classList.contains("is-active") || el.classList.contains("is-dirty"));
+const sortedHotFirst = !hotFlags.some((v, i) => i > 0 && v && !hotFlags[i - 1]);
+const noInspectBtns = elems.v9GitHost.querySelectorAll(".v9-git-inspect-btn").length === 0;
+const noShortShaOnRows = rowEls.every((el) => { const r = repoById.get(el.getAttribute("data-git-inspect")); const sha = r?.summary?.short_sha; return !sha || !el.textContent.includes(sha); });
 const zeroSignalOmitted = !/(?:\b0 sessions|\+0 \/ -0|\b1 worktrees?\b)/.test(elems.v9GitHost.textContent);
-const activeClassAccurate = demoRepos.every((r, i) => cardEls[i]?.classList.contains("is-active") === (Number(r.summary?.active_sessions_count || 0) > 0));
-const inspectBtnLabelsOk = cardEls.every((c) => c.querySelector(".v9-git-inspect-btn")?.textContent === "Inspect");
-const inlineRollupMetaOk = cardEls.every((c) => Boolean(c.querySelector(".v9-git-rollup-inline")) && c.querySelectorAll(".v9-git-pill.is-clean").length === 0 && (c.querySelector(".v9-git-rollup-inline")?.textContent || "").includes(" \u00b7 "));
+const activeClassAccurate = rowEls.every((el) => { const r = repoById.get(el.getAttribute("data-git-inspect")); return el.classList.contains("is-active") === (Number(r?.summary?.active_sessions_count || 0) > 0); });
+const inlineRollupMetaOk = rowEls.every((el) => Boolean(el.querySelector(".v9-git-repo-left")) && Boolean(el.querySelector(".v9-git-repo-right")) && el.querySelectorAll(".v9-git-pill.is-clean").length === 0);
 const demoHomeGitBadge = V9.CockpitNav.computeBadgeCounts(V9.state.bundle, V9.state.wsTree, null, "").git;
 const demoDirtySum = Number(V9.state.bundle?.project_hierarchy?.git_rollup?.dirty_count || 0);
 const synthGitBadge = V9.CockpitNav.computeBadgeCounts({ project_hierarchy: { top_projects: [
@@ -603,23 +615,21 @@ const drawerHost = shell?.querySelector(".v9-git-drawer-host");
 const mobTrigHost = shell?.querySelector(".v9-git-mobile-trigger-host");
 const drawerEl = drawerHost?.querySelector("aside.v9-git-drawer");
 const shellStructure = {
-  hasShell: Boolean(shell), hasMobHost: Boolean(mobTrigHost), hasMainStage: Boolean(mainStage),
+  hasShell: Boolean(shell), childCount: shell ? shell.children.length : 0,
+  hasRailHost: Boolean(railHost), hasMobHost: Boolean(mobTrigHost),
+  hasMainStage: Boolean(mainStage), hasDrawerHost: Boolean(drawerHost),
   hasInspectorWorkarea: Boolean(mainStage?.querySelector(".v9-git-workarea")?.querySelector(".v9-git-diff-reader")),
-  hasRailPanel: Boolean(railHost?.querySelector(".v9-git-rail-panel")),
-  hasRailSvg: Boolean(railHost?.querySelector(".v9-git-rail-svg")),
-  activeHalos: railHost ? railHost.querySelectorAll(".v9-git-node-halo.is-active").length : 0,
-  dividerLabels: railHost ? railHost.querySelectorAll(".v9-git-rail-divider-label").map((n) => n.textContent) : [],
   hasScrim: Boolean(drawerHost?.querySelector(".v9-git-drawer-scrim")),
   hasDrawer: Boolean(drawerEl),
   drawerClosedInert: Boolean(drawerEl?.hasAttribute("inert")) && drawerEl?.getAttribute("data-open") === "false",
 };
-const totalNodesBefore = railHost.querySelectorAll(".v9-git-node").length;
+const totalRowsBefore = drawerHost.querySelectorAll(".v9-git-commit-row").length;
 const statusSel = elems.v9GitHost.querySelector('select[aria-label="Status filter"]');
 statusSel.value = "active"; statusSel.dispatchEvent(new ctx.Event("change"));
-const dimmedAfterActive = railHost.querySelectorAll(".v9-git-node.is-dimmed").length;
+const rowsAfterActive = drawerHost.querySelectorAll(".v9-git-commit-row").length;
 const statusSel2 = elems.v9GitHost.querySelector('select[aria-label="Status filter"]');
 statusSel2.value = "all"; statusSel2.dispatchEvent(new ctx.Event("change"));
-const dimmedAfterAll = railHost.querySelectorAll(".v9-git-node.is-dimmed").length;
+const rowsAfterAll = drawerHost.querySelectorAll(".v9-git-commit-row").length;
 
 elems.v9GitHost.querySelector(".v9-git-files-toggle").click();
 const waAfterCollapse = elems.v9GitHost.querySelector(".v9-git-workarea").getAttribute("data-files-collapsed");
@@ -628,14 +638,31 @@ const restoreText = restoreBtn?.textContent || "";
 restoreBtn.click();
 const waAfterRestore = elems.v9GitHost.querySelector(".v9-git-workarea").getAttribute("data-files-collapsed");
 
+ctx.innerWidth = 1280;
+const deskBtn = elems.v9GitHost.querySelector("[data-git-toggle-timeline]");
+const timelineBtnText = deskBtn?.textContent || "";
+deskBtn.click();
+const deskDrawer = elems.v9GitHost.querySelector("aside.v9-git-drawer");
+const deskOpenState = {
+  open: deskDrawer.getAttribute("data-open"),
+  inert: deskDrawer.hasAttribute("inert"),
+  expanded: elems.v9GitHost.querySelector("[data-git-toggle-timeline]")?.getAttribute("aria-expanded"),
+};
+elems.v9GitHost.querySelector("[data-git-toggle-timeline]").click();
+const deskClosedState = {
+  open: elems.v9GitHost.querySelector("aside.v9-git-drawer").getAttribute("data-open"),
+  inert: elems.v9GitHost.querySelector("aside.v9-git-drawer").hasAttribute("inert"),
+  expanded: elems.v9GitHost.querySelector("[data-git-toggle-timeline]")?.getAttribute("aria-expanded"),
+};
+
 ctx.innerWidth = 390;
-const mobBtn = elems.v9GitHost.querySelector(".v9-git-mobile-timeline-btn");
+const mobBtn = elems.v9GitHost.querySelector("[data-git-toggle-timeline]");
 mobBtn.click();
 const curDrawer = elems.v9GitHost.querySelector("aside.v9-git-drawer");
 const mobOpenState = {
   open: curDrawer.getAttribute("data-open"),
   inert: curDrawer.hasAttribute("inert"),
-  expanded: mobBtn.getAttribute("aria-expanded"),
+  expanded: elems.v9GitHost.querySelector("[data-git-toggle-timeline]")?.getAttribute("aria-expanded"),
 };
 const commitRow = curDrawer.querySelector('.v9-git-commit-row[data-node-id="c30e71a8"]');
 commitRow.focus(); commitRow.click();
@@ -658,23 +685,26 @@ V9.GitView.onThemeChange();
 const childrenBeforeReset = elems.v9GitHost.children.length;
 V9.GitView.reset();
 console.log(JSON.stringify({
-  rollupCards, allHaveShortSha, zeroSignalOmitted, activeClassAccurate, inspectBtnLabelsOk, inlineRollupMetaOk, demoHomeGitBadge, demoDirtySum, synthGitBadge,
-  scopedProject, shellStructure, totalNodesBefore, dimmedAfterActive, dimmedAfterAll,
-  waAfterCollapse, restoreText, waAfterRestore, mobOpenState, mobAfterSelect, lanePressed, fit340, fit780, unkText: unkOut.svg.textContent || "",
+  rollupRows, sortedHotFirst, noInspectBtns, noShortShaOnRows, zeroSignalOmitted, activeClassAccurate, inlineRollupMetaOk, demoHomeGitBadge, demoDirtySum, synthGitBadge,
+  scopedProject, shellStructure, totalRowsBefore, rowsAfterActive, rowsAfterAll,
+  waAfterCollapse, restoreText, waAfterRestore, timelineBtnText, deskOpenState, deskClosedState, mobOpenState, mobAfterSelect, lanePressed, fit340, fit780, unkText: unkOut.svg.textContent || "",
   childrenBeforeReset, childrenAfterReset: elems.v9GitHost.children.length,
 }));
 """
     out = _run_git_vm(tmp_path, "v540_view_lifecycle.cjs", body)
-    assert out["rollupCards"] == 10 and out["allHaveShortSha"] is True and out["zeroSignalOmitted"] is True and out["activeClassAccurate"] is True
-    assert out["inspectBtnLabelsOk"] is True and out["inlineRollupMetaOk"] is True
+    assert out["rollupRows"] == 10 and out["sortedHotFirst"] is True and out["noInspectBtns"] is True and out["noShortShaOnRows"] is True
+    assert out["zeroSignalOmitted"] is True and out["activeClassAccurate"] is True and out["inlineRollupMetaOk"] is True
     assert out["synthGitBadge"] == 2 and 1 <= out["demoHomeGitBadge"] < out["demoDirtySum"]
     assert out["scopedProject"] == "agy-nexus-mcp"
     sh = out["shellStructure"]
-    assert sh["hasShell"] and sh["hasMobHost"] and sh["hasMainStage"] and sh["hasInspectorWorkarea"]
-    assert sh["hasRailPanel"] and sh["hasRailSvg"] and sh["activeHalos"] == 1 and sh["dividerLabels"]
+    assert sh["hasShell"] and sh["childCount"] == 2 and sh["hasMainStage"] and sh["hasDrawerHost"]
+    assert sh["hasRailHost"] is False and sh["hasMobHost"] is False and sh["hasInspectorWorkarea"]
     assert sh["hasScrim"] and sh["hasDrawer"] and sh["drawerClosedInert"] is True
-    assert 0 < out["dimmedAfterActive"] < out["totalNodesBefore"] and out["dimmedAfterAll"] == 0
+    assert 0 < out["rowsAfterActive"] < out["totalRowsBefore"] and out["rowsAfterAll"] == out["totalRowsBefore"]
     assert out["waAfterCollapse"] == "true" and out["restoreText"].startswith("Show Files (") and out["waAfterRestore"] == "false"
+    assert re.fullmatch(r"Timeline \(\d+\)", out["timelineBtnText"])
+    assert out["deskOpenState"] == {"open": "true", "inert": False, "expanded": "true"}
+    assert out["deskClosedState"] == {"open": "false", "inert": True, "expanded": "false"}
     assert out["mobOpenState"] == {"open": "true", "inert": False, "expanded": "true"}
     assert out["mobAfterSelect"]["open"] == "false" and out["mobAfterSelect"]["inert"] is True
     assert "persist collaborator pin comments" in out["mobAfterSelect"]["inspTitle"]
@@ -843,9 +873,9 @@ V9.GitData.fetchRepos = async () => ({ repos: [
   { project_id: "p2", repo_id: "p2::unborn", project_name: "Fresh Init", slug: "p2-unborn", display_path: "/ws/devops/fresh", summary: { available: true, unborn: true, active_branch: "main", branch_count: 1, worktree_count: 1, active_sessions_count: 0 } },
 ] });
 await V9.GitView.init(elems.v9GitHost);
-const mockCards = elems.v9GitHost.querySelectorAll(".v9-git-rollup-card"), mockActiveFlags = mockCards.map((c) => c.classList.contains("is-active"));
-const unbornCardMeta = mockCards[2]?.querySelector(".v9-git-rollup-meta")?.textContent || "", dupSubs = elems.v9GitHost.querySelectorAll(".v9-git-rollup-sub").map((n) => n.textContent);
-const hasSingleBranch = elems.v9GitHost.textContent.includes("1 branch") && !elems.v9GitHost.textContent.includes("1 branches");
+const mockCards = elems.v9GitHost.querySelectorAll(".v9-git-repo-row"), mockActiveFlags = mockCards.map((c) => c.classList.contains("is-active"));
+const unbornCardMeta = mockCards[1]?.querySelector(".v9-git-unborn")?.textContent || "", dupSubs = elems.v9GitHost.querySelectorAll(".v9-git-repo-sub").map((n) => n.textContent);
+const hasHomeCounts = elems.v9GitHost.textContent.includes("3 repositories") && elems.v9GitHost.textContent.includes("2 worktrees") && !elems.v9GitHost.textContent.includes("1 branches");
 V9.GitData.fetchRepos = origFetchRepos;
 const cockpit = await V9.GitData.fetchProjectCockpit("agy-nexus-mcp"), selTip = V9.GitData.resolveNodeSelection(cockpit, cockpit.uncommitted_nodes[0]);
 cockpit.status = { worktree_id: cockpit.status?.worktree_id || "wt_main", staged: [], modified: [{ path: "web/v9/dist/app.min.js", status: "modified", added: 1, deleted: 0 }], untracked: [{ path: "notes.txt", status: "untracked", added: 3, deleted: 0 }], conflicted: [] };
@@ -870,7 +900,7 @@ V9.GitData.fetchDiff = () => new Promise((r) => { resolveStaleHome = r; });
 V9.state.soloProject = "agy-nexus-mcp"; await V9.GitView.init(elems.v9GitHost);
 V9.state.soloProject = ""; await V9.GitView.init(elems.v9GitHost);
 resolveStaleHome({ diff_text: "@@ -1,1 +1,1 @@\n+STALE_HOME_SENTINEL" }); await new Promise((r) => setTimeout(r, 15));
-const staleHomeBlocked = !elems.v9GitHost.textContent.includes("STALE_HOME_SENTINEL") && elems.v9GitHost.querySelectorAll(".v9-git-rollup-card").length === 10;
+const staleHomeBlocked = !elems.v9GitHost.textContent.includes("STALE_HOME_SENTINEL") && elems.v9GitHost.querySelectorAll(".v9-git-repo-row").length === 10;
 V9.GitData.fetchDiff = origFetchDiff;
 ctx.innerWidth = 390; V9.state.soloProject = ""; V9.CockpitNav.syncChrome({ view: "git" });
 const mobHomeHidden = elems.v9Row2Bar.classList.contains("is-mobile-hidden") && elems.v9Row2Bar.getAttribute("aria-hidden") === "true" && elems.v9Row2Bar.hidden === true;
@@ -885,14 +915,14 @@ elems.v9GitHost.querySelector('[data-node-id="wt_tip:wt_b"]').click(); await new
 const authCards403 = elems.v9GitHost.textContent.includes("Sign in / Unlock to view live Git repositories");
 V9.GitData.fetchProjectCockpit = origFetchCockpit; V9.GitView.reset();
 console.log(JSON.stringify({
-  nrTop, nrSum, mockActiveFlags, unbornCardMeta, dupSubs, hasSingleBranch, hunkMetaCount, hunkCodes, untrackedTabActive, pickedUntrackedScope,
+  nrTop, nrSum, mockActiveFlags, unbornCardMeta, dupSubs, hasHomeCounts, hunkMetaCount, hunkCodes, untrackedTabActive, pickedUntrackedScope,
   genOpenPersisted, switchedRepoClean, staleSwitchBlocked, staleHomeBlocked, mobHomeHidden, mobScopedHidden, deskVisible, authCards403,
 }));
 """
     out = _run_git_vm(tmp_path, "v540_view_p1_contracts.cjs", body)
     assert out["nrTop"]["unborn"] is True and out["nrTop"]["summary"]["unborn"] is True and out["nrTop"]["summary"]["additions"] == 42 and out["nrTop"]["summary"]["deletions"] == 7 and out["nrTop"]["summary"]["short_sha"] == "abc1234"
     assert out["nrSum"]["unborn"] is False and out["nrSum"]["summary"]["additions"] == 120 and out["nrSum"]["summary"]["deletions"] == 18 and out["nrSum"]["summary"]["short_sha"] == "def5678"
-    assert out["mockActiveFlags"] == [True, False, False] and out["unbornCardMeta"] == "No commits yet" and out["hasSingleBranch"] is True and out["dupSubs"] == ["devops/infra-a", "devops/infra-b"]
+    assert out["mockActiveFlags"] == [True, False, False] and out["unbornCardMeta"] == "No commits yet" and out["hasHomeCounts"] is True and out["dupSubs"] == ["devops/infra-a", "devops/infra-b"]
     assert out["hunkMetaCount"] == 0 and "--- comment" in out["hunkCodes"] and "+++ expr" in out["hunkCodes"]
     assert out["untrackedTabActive"] is True and out["pickedUntrackedScope"] == "untracked" and out["genOpenPersisted"] is True
     assert out["switchedRepoClean"] is True and out["staleSwitchBlocked"] is True and out["staleHomeBlocked"] is True
@@ -960,9 +990,9 @@ V9.GitData.fetchDiff = async (args) => {
   return { diff_text: "@@ -1,1 +1,1 @@\n+staged" };
 };
 V9.state.soloProject = ""; await V9.GitView.init(elems.v9GitHost);
-const primaryCards = elems.v9GitHost.querySelector(".v9-git-stage").children.find((c) => c.classList.contains("v9-git-rollup-grid")).querySelectorAll(".v9-git-rollup-card").length;
+const primaryCards = elems.v9GitHost.querySelector(".v9-git-stage").children.find((c) => c.classList.contains("v9-git-repo-list")).querySelectorAll(".v9-git-repo-row").length;
 const sibDisc = elems.v9GitHost.querySelector("details.v9-git-sibling-disclosure");
-const sibOpen = sibDisc?.open, sibCards = sibDisc ? sibDisc.querySelectorAll(".v9-git-rollup-card").length : 0;
+const sibOpen = sibDisc?.open, sibCards = sibDisc ? sibDisc.querySelectorAll(".v9-git-repo-row").length : 0;
 V9.state.soloProject = "agy-nexus-mcp"; await V9.GitView.init(elems.v9GitHost);
 const autoStagedActive = elems.v9GitHost.querySelector('[data-diff-scope="staged"]')?.classList.contains("is-active") === true;
 const autoDiffPath = elems.v9GitHost.querySelector(".v9-git-diff-path")?.textContent || "";
@@ -993,15 +1023,16 @@ console.log(JSON.stringify({
     rail_css = (V9_DIR / "v9_git_rail.css").read_text(encoding="utf-8")
     assert re.search(r"\.v9-git-inspector-pane\s*\{[^}]*border:\s*none[^}]*background:\s*transparent", git_css, re.S)
     assert re.search(r"\.v9-git-wrap-btn\s*\{[^}]*block-size:\s*28px", git_css, re.S) and re.search(r"\.v9-git-filter-ctrl\s*\{[^}]*block-size:\s*28px", git_css, re.S)
-    assert re.search(r"\.v9-git-stats-grid\s*\{[^}]*repeat\(2,\s*minmax\(0,\s*1fr\)\)", git_css, re.S)
-    assert re.search(r"@media\s*\(min-width:\s*1100px\)\s*\{(?:[^{}]|\{[^{}]*\})*\.v9-git-stats-grid\s*\{\s*grid-template-columns:\s*repeat\(3,\s*minmax\(0,\s*1fr\)\)", git_css, re.S)
+    assert ".v9-git-repo-list" in git_css and "button.v9-git-repo-row" in git_css
+    assert re.search(r"#v9GitKpiGrid\.v9-git-kpi-grid\s*\{[^}]*repeat\(4,\s*minmax\(0,\s*1fr\)\)", rail_css, re.S)
+    assert re.search(r"@media\s*\(max-width:\s*759px\)\s*\{(?:[^{}]|\{[^{}]*\})*#v9GitKpiGrid\.v9-git-kpi-grid[^{]*\{\s*grid-template-columns:\s*repeat\(2,\s*minmax\(0,\s*1fr\)\)", rail_css, re.S)
     for css_txt in (git_css, rail_css):
         assert not re.search(r"#v9MobileBottomNav[^{]*\.v9-bnav-(?:badge|tab)\b", css_txt)
         assert ".v9-bnav-badge" not in css_txt and ".v9-bnav-tab" not in css_txt
-    m768 = re.search(r"@media\s*\(min-width:\s*768px\)\s*\{.*?(?=@media\s*\(min-width:\s*1025px\))", rail_css, re.S)
-    assert m768 and "72px" in m768.group(0)
-    m1025 = re.search(r"@media\s*\(min-width:\s*1025px\)\s*\{.*?(?=@media\s*\(min-width:\s*1440px\))", rail_css, re.S)
-    assert m1025 and "76px" in m1025.group(0) and "480px" in m1025.group(0)
+    assert not re.search(r"grid-template-columns:[^;]*\b7[26]px\b", rail_css)
+    assert re.search(r"@media\s*\(min-width:\s*768px\)\s*\{(?:[^{}]|\{[^{}]*\})*\.v9-git-workarea\s*\{[^}]*minmax\(240px,\s*260px\)", rail_css, re.S)
+    assert re.search(r"@media\s*\(min-width:\s*820px\)\s*\{\s*\.v9-git-drawer\s*\{\s*width:\s*480px", rail_css, re.S)
+    assert re.search(r"@media\s*\(min-width:\s*1025px\)\s*\{\s*\.v9-git-drawer\s*\{\s*width:\s*480px", rail_css, re.S)
     assert re.search(r"@media\s*\(min-width:\s*1440px\)\s*\{.*?\.v9-git-drawer-pin", rail_css, re.S)
     assert re.search(r"\.v9-git-insp-head\s+\.v9-git-pill\.is-wave\s*\{[^}]*overflow-wrap:\s*anywhere", rail_css, re.S)
     cockpit_css = (V9_DIR / "v9_cockpit.css").read_text(encoding="utf-8")
@@ -1150,7 +1181,7 @@ V9.GitData.fetchRepos = async () => ({
   ],
 });
 await V9.GitView.init(elems.v9GitHost);
-const primaryGrid = elems.v9GitHost.querySelector(".v9-git-stage").children.find((c) => c.classList.contains("v9-git-rollup-grid"));
+const primaryGrid = elems.v9GitHost.querySelector(".v9-git-stage").children.find((c) => c.classList.contains("v9-git-repo-list"));
 const primaryInspectIds = primaryGrid.querySelectorAll("[data-git-inspect]").map((b) => b.getAttribute("data-git-inspect"));
 const sibDisc = elems.v9GitHost.querySelector("details.v9-git-sibling-disclosure");
 const sibInspectIds = sibDisc ? sibDisc.querySelectorAll("[data-git-inspect]").map((b) => b.getAttribute("data-git-inspect")) : [];
@@ -1193,7 +1224,7 @@ console.log(JSON.stringify({
     assert out["reloadedPinnedState"] == {"open": "true", "pinned": "true", "inert": False}
     assert out["afterUnpinState"] == {"open": "true", "pinned": "false", "inert": False, "stored": "0"}
     assert out["afterDismissState"] == {"open": "false", "pinned": "false", "inert": True}
-    assert out["primaryInspectIds"] == ["sess-a", "sess-b", "sess-c", "reg-unsess"]
+    assert out["primaryInspectIds"] == ["sess-a", "reg-unsess", "sess-b", "sess-c"]
     assert out["sibInspectIds"] == ["ws:sib-unreg"]
     assert out["badgeBeforeClear"] == "2" and out["badgeScopedAfterNull"] == "0"
     assert out["homeBadgeAfterNull"] == {"count": 0, "tab": "0", "bnav": "0"}

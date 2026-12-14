@@ -683,7 +683,7 @@ def test_ui_lock_cat1_wide_caliper_tracks() -> None:
 
 
 def test_ui_lock_cat1_live_quota_3col_pacer_legend(tmp_path: Path) -> None:
-    """Enforce 3-col pool legend (Gemini Pool, Partner Pool, Metered API with 5h/7d) in JS & CSS."""
+    """Enforce color-only 3-col pool legend (Gemini Pool, Partner Pool, Metered API; no $, %, Cap) in JS & CSS."""
     css_cfg, ch = UI_LOCK["css_contracts"], UI_LOCK["chrome"]
     lq_rules = _extract_css_rules((V9_DIR / css_cfg["live_quota_css"]).read_text(encoding="utf-8"))
     has_grid = any(
@@ -704,6 +704,10 @@ console.log(JSON.stringify({ cls: f?.className || "", text: (f?.textContent || "
     assert "v9-lq-footer-legend" in lq_res["cls"] and lq_res["cols"] >= 3
     for token in [*ch["live_quota_footer_pools"], *ch["live_quota_footer_metrics"]]:
         assert token in lq_res["text"], f"Missing {token!r} in #v9LiveQuotaFooter: {lq_res['text']!r}"
+    for forbidden in ch["live_quota_footer_forbidden_tokens"]:
+        assert forbidden not in lq_res["text"], (
+            f"Color-Only #v9LiveQuotaFooter must NOT contain {forbidden!r}: {lq_res['text']!r}"
+        )
 
 
 def test_ui_lock_cat1_quiet_row2_chrome() -> None:
@@ -1223,20 +1227,50 @@ def test_ui_lock_wave2_handoffs_relays_docs_and_auth(tmp_path: Path) -> None:
     shell_rules = _extract_css_rules(_read_v9("v9_shell.css"))
 
     probe = r"""
+ctx.document.removeEventListener = ctx.document.removeEventListener || (() => {});
+ctx.matchMedia = (q) => ({ matches: String(q || "").includes("819") && Number(ctx.innerWidth || 0) < 820, addEventListener() {}, removeEventListener() {}, addListener() {}, removeListener() {} });
+
 const host = seed("div", "v9HandoffsHost");
 V9.state.demoMode = false; V9.state.sessionUnlocked = true;
 V9.state.notesData = null; V9.state.wsTree = null; V9.state.wsTreeLoading = true;
 V9.HandoffsView.render(host);
 const loadingText = host.textContent || "";
 V9.state.wsTreeLoading = false;
-const longSummary = Array.from({ length: 30 }, () => "wordalpha").join(" ");
-V9.state.notesData = { handoff_tickets: [{ handoff_id: "h-1", title: "Short Title", status: "STAGED", summary: longSummary }] };
+const longTitle = Array.from({ length: 30 }, () => "wordalpha").join(" ");
+V9.state.notesData = {
+  handoff_tickets: [
+    { handoff_id: "h-1", title: longTitle, status: "STAGED", summary: "Brief summary" },
+    { handoff_id: "h-2", title: "Second Handoff", status: "IN_WORK" },
+  ],
+};
 V9.HandoffsView.render(host);
-const renderedSum = host.querySelector(".v9-handoff-summary")?.textContent || "";
-const cardBtns = (host.querySelectorAll(".v9-handoff-actions") || []).flatMap((a) => a.querySelectorAll("button") || []).map((b) => b.className || "");
+const legacyHoCards = (host.querySelectorAll(".v9-handoff-card") || []).length;
+const hoRows = host.querySelectorAll(".v9-ho-row") || [];
+const hoRowClasses = hoRows.map((r) => r.className || "");
+const renderedSum = hoRows[0]?.querySelector(".v9-ws-notes-summary")?.textContent || "";
 
-ctx.document.removeEventListener = ctx.document.removeEventListener || (() => {});
-ctx.matchMedia = (q) => ({ matches: String(q || "").includes("819") && Number(ctx.innerWidth || 0) < 820, addEventListener() {}, removeEventListener() {}, addListener() {}, removeListener() {} });
+ctx.innerWidth = 860;
+hoRows[0]?.click();
+const hoDrawer = host.querySelector("#v9HandoffDrawer");
+const hoMain = host.querySelector(".v9-handoffs-main");
+const hoScrim = host.querySelector(".v9-ho-scrim");
+const hoDeskOpen = Boolean(V9.HandoffDrawer?.isOpen?.());
+const hoDeskAriaModal = hoDrawer?.getAttribute("aria-modal") || "";
+const hoDeskMainInert = Boolean(hoMain && (hoMain.inert || hoMain.getAttribute("inert") !== null));
+const hoDeskScrimOpen = Boolean(hoScrim && hoScrim.classList.contains("is-open") && !hoScrim.hidden);
+const hoDeskTitle = hoDrawer?.querySelector("#v9HandoffDrawerTitle")?.textContent || "";
+const hoActionBtns = (hoDrawer?.querySelector(".v9-ws-relay-actions")?.querySelectorAll("button") || []).map((b) => b.className || "");
+
+hoRows[1]?.click();
+const hoDeskTitleSecond = hoDrawer?.querySelector("#v9HandoffDrawerTitle")?.textContent || "";
+
+ctx.innerWidth = 390;
+ctx.dispatchEvent({ type: "resize" });
+const hoMobAriaModal = hoDrawer?.getAttribute("aria-modal") || "";
+const hoMobMainInert = Boolean(hoMain && (hoMain.inert || hoMain.getAttribute("inert") !== null));
+const hoMobScrimOpen = Boolean(hoScrim && hoScrim.classList.contains("is-open") && !hoScrim.hidden);
+V9.HandoffDrawer?.close?.({ restoreFocus: false });
+const hoClosedAfter = !V9.HandoffDrawer?.isOpen?.();
 
 const relaysHost = seed("div", "v9RelaysHost", elems.v9RelaysView);
 const noteBundle = {
@@ -1301,7 +1335,9 @@ V9.state.soloProject = "";
   const scopedHasProjSelect = Boolean(relaysHost.querySelector("#v9WsNotesProjSelect"));
 
   console.log(JSON.stringify({
-    loadingText, renderedSum, fullLen: longSummary.length, cardBtns,
+    loadingText, legacyHoCards, hoRowClasses, renderedSum, fullLen: longTitle.length,
+    hoDeskOpen, hoDeskAriaModal, hoDeskMainInert, hoDeskScrimOpen, hoDeskTitle, hoDeskTitleSecond,
+    hoActionBtns, hoMobAriaModal, hoMobMainInert, hoMobScrimOpen, hoClosedAfter,
     relaysHtml: relaysHost.innerHTML || "",
     hasProjSelect: Boolean(sel),
     hasProjChip, unreadInSwitch, historyInSwitch,
@@ -1312,34 +1348,54 @@ V9.state.soloProject = "";
   }));
 })().catch((e) => { console.error(e); process.exit(1); });
 """
-    res = _run_lock_vm(tmp_path, "wave2_handoffs.cjs", probe, extra_files=["v9_relay_drawer.js", "v9_workspace_notes.js"])
+    res = _run_lock_vm(tmp_path, "wave2_handoffs.cjs", probe, extra_files=["v9_handoff_drawer.js", "v9_relay_drawer.js", "v9_workspace_notes.js"])
     assert w2["handoffs_empty_race_forbidden"] not in res["loadingText"]
     assert "loading" in res["loadingText"].lower()
+    assert res["legacyHoCards"] == 0, f"Deleted .v9-handoff-card must stay removed: {res['legacyHoCards']}"
+    assert len(res["hoRowClasses"]) == 2 and all(
+        w2["handoffs_inbox_row_class"] in c and "v9-ws-notes-row" in c for c in res["hoRowClasses"]
+    ), f"Expected 2 Wave 3D .{w2['handoffs_inbox_row_class']} (.v9-ws-notes-row) rows: {res['hoRowClasses']}"
     r_sum = " ".join(res["renderedSum"].split())
     assert len(r_sum) == res["fullLen"] and not r_sum.endswith("..."), (
-        f"Handoff summary must preserve full text in DOM for CSS ellipsis: len={len(r_sum)} vs {res['fullLen']}: {r_sum!r}"
+        f"Handoff title in .v9-ws-notes-summary must preserve full text in DOM for CSS ellipsis: len={len(r_sum)} vs {res['fullLen']}: {r_sum!r}"
     )
-    assert res["cardBtns"], "Handoffs card must render action buttons in .v9-handoff-actions"
-    assert all("v9-card-action-btn" in cls and "v9-btn-primary" not in cls for cls in res["cardBtns"]), (
-        f"Handoffs card buttons must use .v9-card-action-btn (not .v9-btn-primary): {res['cardBtns']}"
+    assert res["hoDeskOpen"] and res["hoDeskAriaModal"] == "false" and not res["hoDeskMainInert"] and not res["hoDeskScrimOpen"], (
+        f"At >=820px, #{w2['handoffs_drawer_id']} must open non-modal leaving left inbox clickable: {res}"
+    )
+    assert " ".join(res["hoDeskTitle"].split()) == r_sum and res["hoDeskTitleSecond"] == "Second Handoff", (
+        f"Clicking .{w2['handoffs_inbox_row_class']} at >=820px must open/update #{w2['handoffs_drawer_id']}: {res}"
+    )
+    assert res["hoMobAriaModal"] == "true" and res["hoMobMainInert"] and res["hoMobScrimOpen"] and res["hoClosedAfter"], (
+        f"At <820px, #{w2['handoffs_drawer_id']} must switch to modal sheet with scrim & inert main: {res}"
+    )
+    assert res["hoActionBtns"], f"#{w2['handoffs_drawer_id']} must render action buttons in .v9-ws-relay-actions"
+    assert all("v9-card-action-btn" in cls and "v9-btn-primary" not in cls for cls in res["hoActionBtns"]), (
+        f"#{w2['handoffs_drawer_id']} .v9-ws-relay-actions buttons must use .v9-card-action-btn (not .v9-btn-primary): {res['hoActionBtns']}"
     )
 
     assert any(
-        ".v9-handoff-summary" in s
+        ".v9-ws-notes-summary" in s
         and re.search(r"white-space\s*:\s*nowrap", b)
         and re.search(r"overflow\s*:\s*hidden", b)
         and re.search(r"text-overflow\s*:\s*ellipsis", b)
         for s, b, _ in notes_rules
-    ), ".v9-handoff-summary must apply nowrap + overflow:hidden + text-overflow:ellipsis"
+    ), ".v9-ws-notes-summary must apply nowrap + overflow:hidden + text-overflow:ellipsis"
     assert any(
-        ".v9-handoff-actions" in s
-        and (re.search(r"margin-inline-start\s*:\s*auto", b) or re.search(r"justify-content\s*:\s*flex-end", b))
+        ".v9-ws-relay-actions" in s
+        and re.search(r"display\s*:\s*flex", b)
+        and re.search(r"align-items\s*:\s*center", b)
         for s, b, _ in notes_rules
-    ), ".v9-handoff-actions must align right via margin-inline-start: auto or justify-content: flex-end"
+    ), ".v9-ws-relay-actions must define flex action bar layout in slide-out drawer"
 
+    handoffs_js = _read_v9("v9_handoffs_view.js")
+    handoff_drawer_js = _read_v9("v9_handoff_drawer.js")
     notes_js = _read_v9("v9_workspace_notes.js")
     drawer_js = _read_v9("v9_relay_drawer.js")
     notes_css = _read_v9("v9_workspace_notes.css")
+    for forbidden_ho in w2["handoffs_forbidden_legacy_classes"]:
+        assert forbidden_ho not in handoffs_js and forbidden_ho not in handoff_drawer_js and forbidden_ho not in notes_css, (
+            f"Deleted Handoffs class {forbidden_ho!r} must stay removed in Wave 3D 2-line + drawer mode"
+        )
     assert "v9-ws-notes-toolbar" in notes_js and any(".v9-ws-notes-toolbar" in s for s, _b, _ in notes_rules), (
         ".v9-ws-notes-toolbar must exist in v9_workspace_notes.js and v9_workspace_notes.css"
     )

@@ -1,17 +1,18 @@
 /* SPDX-License-Identifier: Apache-2.0 */
-/* AGY-Nexus /web/v9 — Scoped & Fleet Handoffs Queue View */
+/* AGY-Nexus /web/v9 — Scoped & Fleet Handoffs 2-Line Inbox + Reader Shell */
 ((global) => {
   "use strict";
   const root = global && global.window ? global.window : global;
   const V9 = (root.AgyV9 = root.AgyV9 || root.V9 || {});
   if (!root.V9) root.V9 = V9;
 
-  const hv = { showHistory: false, hostEl: null, reqSeq: 0 };
+  const hv = { showHistory: false, selectedId: "", visibleTickets: [], rowById: new Map(), hostEl: null, shellEl: null, mainEl: null, reqSeq: 0 };
   const getSt = () => (V9.state = V9.state || {});
   const isLiveAuth = (st = getSt()) => (typeof V9.isLiveAuthenticated === "function"
     ? V9.isLiveAuthenticated() : Boolean(st && !st.demoMode && (st.sessionUnlocked || st.passphrase)));
   const slugify = (s) => String(s || "").trim().toLowerCase().replace(/[^a-z0-9]+/g, "-").replace(/^-|-$/g, "");
   const clearNode = (n) => { if (!n) return; if (typeof n.replaceChildren === "function") n.replaceChildren(); else while (n.firstChild) n.removeChild(n.firstChild); };
+  const ticketId = (t, idx = 0) => String((t && (t.handoff_id || t.ticket_id || t.id)) || `handoff-${idx}`).trim();
 
   function el(tag, clsOrAttrs, text, kids) {
     const node = document.createElement(tag);
@@ -108,47 +109,39 @@
       .sort((a, b) => ((rank[String(a.status || "STAGED").toUpperCase()] ?? 4) - (rank[String(b.status || "STAGED").toUpperCase()] ?? 4)) || (toSortEpoch(b) - toSortEpoch(a)));
   }
 
-  function renderLockedSummary(host, st) {
-    const c = st.notesData?.counts || {}, q = st.wsTree?.queue || {};
-    const stats = [["Staged", c.staged_count ?? q.staged_count ?? 0], ["In Work", c.in_work_count ?? 0], ["Active Projects", c.active_projects_count ?? 0]]
-      .map(([lbl, val]) => el("div", "v9-ws-notes-locked-stat", null, [el("dt", "v9-ws-notes-locked-lbl", lbl), el("dd", "v9-ws-notes-locked-val", String(Math.max(0, Number(val) || 0)))]));
-    const card = el("section", { class: "v9-ws-notes-locked-card", "aria-label": "Handoffs locked summary" }, null, [
-      el("div", "v9-ws-notes-locked-hdr", null, [el("span", "va-kicker", "Handoffs · Queue Summary"), el("span", { class: "v9-ws-notes-badge", "data-tone": "warn" }, "Locked")]),
-      el("dl", "v9-ws-notes-locked-grid", null, stats),
-      el("p", "v9-ws-notes-locked-prompt", "Sign in to Studio to view staged handoffs, run prompts, and session docs."),
-    ]);
-    clearNode(host); host.appendChild(card);
-    return card;
+  async function copyString(text, label) {
+    const val = String(text || "");
+    if (!val) return false;
+    if (typeof V9.copyText === "function" && await V9.copyText(val, label || "Copied")) return true;
+    try { await root.navigator?.clipboard?.writeText?.(val); V9.showToast?.(label || "Copied"); return true; } catch (_e) { return false; }
   }
 
   async function copyRunPrompt(ticket) {
-    const hid = String(ticket.handoff_id || ticket.ticket_id || ticket.id || "handoff").trim();
-    const title = String(ticket.title || hid).trim(), status = String(ticket.status || "STAGED").toUpperCase();
-    const ws = String(ticket.project_name || ticket.repo_slug || ticket.project_id || "workspace").trim();
-    const summary = String(ticket.summary || ticket.notes || ticket.wave_label || ticket.task || ticket.gotchas || "").trim();
-    const prompt = `Continue handoff ${hid}: ${title} (workspace: ${ws})\nStatus: ${status}${summary ? `\n\n${summary}` : ""}`;
-    if (typeof V9.copyText === "function" && await V9.copyText(prompt, "Copied run prompt")) return true;
-    try { await navigator.clipboard?.writeText?.(prompt); V9.showToast?.("Copied run prompt"); return true; } catch (_e) { return false; }
+    const hid = ticketId(ticket, 0), title = String(ticket?.title || hid).trim(), status = String(ticket?.status || "STAGED").toUpperCase();
+    const ws = String(ticket?.project_name || ticket?.repo_slug || ticket?.project_id || "workspace").trim();
+    const summary = String(ticket?.summary || ticket?.notes || ticket?.wave_label || ticket?.task || ticket?.gotchas || "").trim();
+    const prompt = String(ticket?.run_prompt || "").trim() || `Continue handoff ${hid}: ${title} (workspace: ${ws})\nStatus: ${status}${summary ? `\n\n${summary}` : ""}`;
+    return copyString(prompt, "Copied run prompt");
   }
 
   function resolveTargetPid(t) {
-    const raw = String(t.project_id || t.repo_slug || "").trim();
-    if (t.project_id) return raw;
-    const low = String(t.repo_slug || t.project_name || "").trim().toLowerCase();
+    const raw = String(t?.project_id || t?.repo_slug || "").trim();
+    if (t?.project_id) return raw;
+    const low = String(t?.repo_slug || t?.project_name || "").trim().toLowerCase();
     const hit = low ? collectProjectCatalog().find((p) => [p.project_id, p.slug, p.repo_slug, p.project_name].some((v) => String(v || "").trim().toLowerCase() === low)) : null;
     return String(hit?.project_id || raw || "").trim();
   }
 
   function openTicketDocs(ticket, sid) {
     const st = getSt(), targetPid = resolveTargetPid(ticket);
-    st.selectedSession = sid;
+    st.selectedSession = sid || "";
     if (!st.soloProject && targetPid) {
       if (typeof V9.CockpitNav?.selectProjectScope === "function") V9.CockpitNav.selectProjectScope(targetPid);
       else { st.soloProject = targetPid; st.selectedProjectId = targetPid; }
-      st.selectedSession = sid;
+      st.selectedSession = sid || "";
     }
     if (typeof V9.CockpitNav?.selectView === "function") V9.CockpitNav.selectView("docs");
-    else { V9.Workspace?.setSubView?.("docs"); V9.Workspace?.selectSession?.(sid); }
+    else { V9.Workspace?.setSubView?.("docs"); if (sid) V9.Workspace?.selectSession?.(sid); }
   }
 
   function isDuplicatePreview(preview, title) {
@@ -163,99 +156,101 @@
       if ((extra ? extra.split(/\s+/).filter(Boolean).length : 0) < 2) return true;
     }
     const toksA = normA.split(/\s+/).filter(Boolean), toksB = normB.split(/\s+/).filter(Boolean);
-    const maxLen = Math.max(toksA.length, toksB.length);
-    const setA = new Set(toksA), setB = new Set(toksB);
-    let shared = 0;
-    setA.forEach((t) => { if (setB.has(t)) shared += 1; });
+    const maxLen = Math.max(toksA.length, toksB.length), setA = new Set(toksA), setB = new Set(toksB);
+    let shared = 0; setA.forEach((t) => { if (setB.has(t)) shared += 1; });
     return maxLen > 0 && (shared / maxLen) >= 0.78;
   }
 
   function truncateSummary(text, maxLen = 170) {
     const clean = String(text || "").trim().replace(/\s+/g, " ");
     if (!clean || clean.length <= maxLen) return clean;
-    const sliced = clean.slice(0, maxLen + 1);
-    const trimmed = /\s/.test(sliced) ? sliced.replace(/\s+\S*$/, "") : clean.slice(0, maxLen);
-    const stripped = trimmed.replace(/[\s.,;:!?\-—–…]+$/, "");
-    return `${stripped || clean.slice(0, maxLen).trim()}...`;
+    const sliced = clean.slice(0, maxLen + 1), trimmed = /\s/.test(sliced) ? sliced.replace(/\s+\S*$/, "") : clean.slice(0, maxLen);
+    return `${trimmed.replace(/[\s.,;:!?\-—–…]+$/, "") || clean.slice(0, maxLen).trim()}...`;
+  }
+
+  function renderLockedSummary(host, st) {
+    V9.HandoffDrawer?.close?.({ restoreFocus: false });
+    hv.shellEl = null; hv.mainEl = null; hv.rowById.clear();
+    const c = st.notesData?.counts || {}, q = st.wsTree?.queue || {};
+    const stats = [["Staged", c.staged_count ?? q.staged_count ?? 0], ["In Work", c.in_work_count ?? 0], ["Active Projects", c.active_projects_count ?? 0]]
+      .map(([lbl, val]) => el("div", "v9-ws-notes-locked-stat", null, [el("dt", "v9-ws-notes-locked-lbl", lbl), el("dd", "v9-ws-notes-locked-val", String(Math.max(0, Number(val) || 0)))]));
+    const card = el("section", { class: "v9-ws-notes-locked-card", "aria-label": "Handoffs locked summary" }, null, [
+      el("div", "v9-ws-notes-locked-hdr", null, [el("span", "va-kicker", "Handoffs · Queue Summary"), el("span", { class: "v9-ws-notes-badge", "data-tone": "warn" }, "Locked")]),
+      el("dl", "v9-ws-notes-locked-grid", null, stats),
+      el("p", "v9-ws-notes-locked-prompt", "Sign in to Studio to view staged handoffs, run prompts, and session docs."),
+    ]);
+    clearNode(host); host.appendChild(card); return card;
   }
 
   function buildControlsBar(host, scopedName, counts) {
-    const histChk = el("input", {
-      type: "checkbox",
-      id: "v9HandoffsHistoryChk",
-      class: "v9-switch-input",
-      role: "switch",
-      "aria-checked": hv.showHistory ? "true" : "false",
-    });
+    const histChk = el("input", { type: "checkbox", id: "v9HandoffsHistoryChk", class: "v9-switch-input", role: "switch", "aria-checked": hv.showHistory ? "true" : "false" });
     histChk.checked = hv.showHistory;
-    histChk.addEventListener("change", () => {
-      hv.showHistory = Boolean(histChk.checked);
-      histChk.setAttribute("aria-checked", hv.showHistory ? "true" : "false");
-      render(host);
-    });
+    histChk.addEventListener("change", () => { hv.showHistory = Boolean(histChk.checked); histChk.setAttribute("aria-checked", hv.showHistory ? "true" : "false"); render(host); });
     const refreshBtn = el("button", { type: "button", class: "v9-nav-btn v9-ws-notes-refresh v9-handoffs-refresh" }, "Refresh");
     refreshBtn.addEventListener("click", () => refresh());
     return el("header", "v9-ws-notes-hdr v9-handoffs-hdr", null, [
-      el("div", "v9-handoffs-top-row", null, [
-        el("h2", "v9-ws-notes-title v9-handoffs-title", scopedName ? `${scopedName} · Handoffs` : "Handoffs"),
-        refreshBtn,
-      ]),
+      el("div", "v9-handoffs-top-row", null, [el("h2", "v9-ws-notes-title v9-handoffs-title", scopedName ? `${scopedName} · Handoffs` : "Handoffs"), refreshBtn]),
       el("div", "v9-handoffs-controls-row", null, [
-        el("div", "v9-handoffs-counts", null, [
-          el("span", "v9-ws-notes-age", `${counts.staged} staged \u00b7 ${counts.inWork} in work \u00b7 ${counts.shown} shown`),
-        ]),
+        el("div", "v9-handoffs-counts", null, [el("span", "v9-ws-notes-age", `${counts.staged} staged \u00b7 ${counts.inWork} in work \u00b7 ${counts.shown} shown`)]),
         el("label", { class: "v9-ws-notes-toggle v9-switch-pill", for: "v9HandoffsHistoryChk" }, null, [
-          histChk,
-          el("span", { class: "v9-switch-track", "aria-hidden": "true" }, null, [el("span", "v9-switch-thumb")]),
-          el("span", "", "Completed History"),
+          histChk, el("span", { class: "v9-switch-track", "aria-hidden": "true" }, null, [el("span", "v9-switch-thumb")]), el("span", "", "Completed History"),
         ]),
       ]),
     ]);
   }
 
-  function buildTicketCard(host, t, isScoped) {
-    const status = String(t.status || "STAGED").toUpperCase();
-    const toneAttr = status === "COMPLETED"
-      ? { "data-kind": "handoff", "data-status-tone": "neutral" }
-      : { "data-status-tone": "neutral", "data-tone": "muted" };
-    const hid = String(t.handoff_id || t.ticket_id || t.id || "").trim(), targetPid = resolveTargetPid(t);
-    const projName = String(t.project_name || t.repo_slug || t.project_id || "").trim();
-    let projPill = null;
-    if (projName && !isScoped) {
-      if (targetPid) {
-        projPill = el("button", { type: "button", class: "v9-ghost-btn v9-ghost-btn-sm v9-handoff-proj-btn", title: `Scope to ${projName}` }, projName);
-        projPill.addEventListener("click", () => {
-          if (typeof V9.CockpitNav?.selectProjectScope === "function") V9.CockpitNav.selectProjectScope(targetPid);
-          else { getSt().soloProject = targetPid; getSt().selectedProjectId = targetPid; render(host); }
-        });
-      } else projPill = el("span", "v9-ws-notes-badge", projName);
-    }
-    const prio = String(t.priority || "").trim().toUpperCase();
-    const prioBadge = prio ? el("span", { class: "v9-ws-notes-badge", "data-tone": /^(HIGH|P0|P1|URGENT)$/.test(prio) ? "warn" : "muted" }, prio) : null;
-    const tsStr = fmtTs(t.updated_ts || t.updated_at || t.created_at || t.ts, t.relative_age || t.age || "");
-    const wfBadges = (Array.isArray(t.workflow_ids) ? t.workflow_ids : []).map((wf) => el("span", { class: "v9-ws-notes-badge", "data-tone": "muted" }, wf));
-    const titleTxt = String(t.title || hid || "Handoff Ticket").trim();
-    const cleanStr = (v) => String(v || "").trim().replace(/\s+/g, " ");
-    const summaryTxt = [t.summary, t.notes, t.wave_label, t.task, t.gotchas].map((x) => cleanStr(x)).find((c) => c && !isDuplicatePreview(c, titleTxt)) || "";
-    const showSummary = Boolean(summaryTxt);
-    const sid = String(t.claimed_by_conversation_id || t.conversation_id || t.session_id || "").trim();
-    const copyBtn = el("button", { type: "button", class: "v9-card-action-btn" }, "Copy Run Prompt");
-    copyBtn.addEventListener("click", () => copyRunPrompt(t));
-    const openBtn = sid ? el("button", { type: "button", class: "v9-card-action-btn" }, "Open Docs") : null;
-    if (openBtn) openBtn.addEventListener("click", () => openTicketDocs(t, sid));
-    const metaKids = [hid ? el("code", "v9-ws-notes-code-chip", hid) : null, ...wfBadges, tsStr ? el("span", "v9-ws-notes-age", tsStr) : null].filter(Boolean);
-    const mainCol = el("div", "v9-handoff-main", null, [
-      el("div", "v9-card-head v9-handoff-card-head", null, [
-        el("h3", "v9-card-title v9-handoff-title", titleTxt),
-        el("div", "v9-ws-notes-badges", null, [el("span", Object.assign({ class: "v9-ws-notes-badge" }, toneAttr), status), prioBadge, projPill]),
-      ]),
-      showSummary ? el("p", { class: "v9-ws-notes-prose v9-handoff-summary", title: summaryTxt }, summaryTxt) : null,
-      metaKids.length ? el("div", "v9-handoff-meta", null, metaKids) : null,
-    ]);
-    const actionsCol = el("div", "v9-ws-notes-actions v9-handoff-actions", null, [copyBtn, openBtn]);
-    return el("article", { class: "v9-card v9-handoff-card", "data-handoff-id": hid, "data-status": status }, null, [
-      el("div", "v9-handoff-top", null, [mainCol, actionsCol]),
-    ]);
+  function selectTicketInPlace(targetId) {
+    const nextId = String(targetId || "");
+    hv.selectedId = nextId;
+    let hit = null;
+    hv.rowById.forEach((btn, id) => {
+      const active = Boolean(nextId && id === nextId);
+      btn.classList?.toggle?.("is-selected", active);
+      if (active) { btn.setAttribute("aria-current", "true"); hit = btn; } else btn.removeAttribute?.("aria-current");
+    });
+    return hit;
+  }
+
+  const buildDrawerOpts = (ticket, tickets, idx, triggerEl) => ({
+    ticket, tickets, index: idx, selectedId: ticketId(ticket, idx), hostEl: hv.hostEl, shellEl: hv.shellEl, mainEl: hv.mainEl, triggerEl,
+    onSelect: (_t, nextId) => selectTicketInPlace(nextId), onCopyPrompt: (t) => copyRunPrompt(t),
+    onCopyBrief: (txt) => copyString(txt, "Copied brief"), onOpenDocs: (t, sid) => openTicketDocs(t, sid), fmtTs,
+  });
+
+  const selectAndOpenTicket = (ticket, hid, idx, triggerEl) => V9.HandoffDrawer?.open?.(buildDrawerOpts(ticket, hv.visibleTickets, idx, selectTicketInPlace(hid) || triggerEl));
+
+  function buildHandoffsList(tickets) {
+    hv.rowById.clear();
+    const list = el("div", { class: "v9-ws-notes-list v9-ho-list", role: "list", "aria-label": "Handoffs inbox" });
+    tickets.forEach((t, idx) => {
+      const hid = ticketId(t, idx), status = String(t.status || "STAGED").trim().toUpperCase(), selected = Boolean(hv.selectedId && hid === hv.selectedId);
+      const projName = String(t.project_name || t.repo_slug || t.project_id || "").trim(), titleTxt = String(t.title || hid || "Handoff Ticket").trim();
+      const tsStr = fmtTs(t.updated_ts || t.updated_at || t.created_at || t.ts, t.relative_age || t.age || "");
+      const metaText = [projName, hid].filter(Boolean).join(" \u00b7 ");
+      const rowAttrs = { type: "button", class: selected ? "v9-ws-notes-row v9-ho-row is-selected" : "v9-ws-notes-row v9-ho-row", "data-handoff-id": hid, "data-status": status };
+      if (selected) rowAttrs["aria-current"] = "true";
+      const rowBtn = el("button", rowAttrs, null, [
+        el("div", "v9-ws-notes-row-top", null, [
+          el("div", "v9-ws-notes-row-main", null, [el("span", { class: "v9-ho-status-dot", "data-status": status, "aria-hidden": "true" }), el("span", "v9-ws-notes-summary", titleTxt)]),
+          tsStr ? el("span", "v9-ws-notes-age", tsStr) : null,
+        ]),
+        el("div", "v9-ws-notes-row-meta", null, [
+          el("span", { class: "v9-ws-notes-badge v9-ho-status-tag", "data-status": status, "data-tone": /^(COMPLETED|SUPERSEDED)$/.test(status) ? "muted" : "neutral" }, status.replace(/_/g, " ")),
+          metaText ? el("span", "v9-ws-notes-route", metaText) : null,
+        ]),
+      ]);
+      rowBtn.addEventListener("click", () => selectAndOpenTicket(t, hid, idx, rowBtn));
+      rowBtn.addEventListener("keydown", (ev) => { if (ev && (ev.key === "Enter" || ev.key === " ")) { ev.preventDefault(); selectAndOpenTicket(t, hid, idx, rowBtn); } });
+      hv.rowById.set(hid, rowBtn);
+      list.appendChild(rowBtn);
+    });
+    return list;
+  }
+
+  function ensureHandoffsShell(host) {
+    if (hv.shellEl && hv.mainEl && hv.shellEl.parentNode === host && hv.mainEl.parentNode === hv.shellEl) { clearNode(hv.mainEl); return { shell: hv.shellEl, main: hv.mainEl }; }
+    clearNode(host); hv.shellEl = el("div", "v9-ws-relays-shell v9-handoffs-shell"); hv.mainEl = el("div", "v9-ws-relays-main v9-handoffs-main");
+    hv.shellEl.appendChild(hv.mainEl); host.appendChild(hv.shellEl); return { shell: hv.shellEl, main: hv.mainEl };
   }
 
   function render(containerEl) {
@@ -267,34 +262,37 @@
     const matcher = buildScopeMatcher(st.soloProject, st);
     const scopedAll = filterTickets(rawTickets, { soloProject: st.soloProject, showHistory: true });
     const shown = filterTickets(rawTickets, { soloProject: st.soloProject, showHistory: hv.showHistory });
+    hv.visibleTickets = shown;
+    const selectedIdx = hv.selectedId ? shown.findIndex((t, i) => ticketId(t, i) === hv.selectedId) : -1;
+    if (selectedIdx < 0 && hv.selectedId) hv.selectedId = "";
     const staged = scopedAll.filter((t) => String(t.status || "").toUpperCase() === "STAGED").length;
     const inWork = scopedAll.filter((t) => /^(IN_WORK|CLAIMED)$/.test(String(t.status || "").toUpperCase())).length;
-    clearNode(host);
-    host.appendChild(buildControlsBar(host, matcher.scoped ? matcher.label : "", { staged, inWork, shown: shown.length }));
+    const { main } = ensureHandoffsShell(host);
+    main.appendChild(buildControlsBar(host, matcher.scoped ? matcher.label : "", { staged, inWork, shown: shown.length }));
     if (!shown.length) {
+      hv.rowById.clear(); V9.HandoffDrawer?.close?.({ restoreFocus: false });
       const isLoading = Boolean(st.wsTreeLoading || st.notesLoading || (isLiveAuth(st) && !(st.notesData || st.wsTree) && !(st.wsTreeAttempted && st.notesAttempted)));
-      if (isLoading) {
-        host.appendChild(el("div", "va-empty-state v9-handoffs-loading", null, [
-          el("p", "va-empty-title", "Loading handoffs\u2026"),
-        ]));
-        return host;
-      }
+      if (isLoading) { main.appendChild(el("div", "va-empty-state v9-handoffs-loading", null, [el("p", "va-empty-title", "Loading handoffs\u2026")])); return host; }
       const hiddenHist = !hv.showHistory && scopedAll.length > 0;
       const showHistBtn = hiddenHist ? el("button", { type: "button", class: "v9-nav-btn" }, "Show Completed History") : null;
       if (showHistBtn) showHistBtn.addEventListener("click", () => { hv.showHistory = true; render(host); });
-      host.appendChild(el("section", { class: "va-empty-state", "data-kind": hiddenHist ? "filtered" : "empty" }, null, [
+      main.appendChild(el("section", { class: "va-empty-state", "data-kind": hiddenHist ? "filtered" : "empty" }, null, [
         el("h3", "va-empty-title", hiddenHist ? "No active handoffs" : "No handoffs recorded"),
         el("p", "va-empty-copy", hiddenHist ? "Completed and superseded handoffs are hidden until Show Completed History is checked." : "Staged and in-work handoff tickets for this scope will appear here."),
         showHistBtn ? el("div", "va-empty-actions", null, [showHistBtn]) : null,
       ]));
       return host;
     }
-    const list = el("div", "v9-handoff-cards", null, shown.map((t) => buildTicketCard(host, t, matcher.scoped)));
-    host.appendChild(list);
+    main.appendChild(buildHandoffsList(shown));
+    if (V9.HandoffDrawer?.isOpen?.()) {
+      if (selectedIdx >= 0) V9.HandoffDrawer.render(buildDrawerOpts(shown[selectedIdx], shown, selectedIdx, hv.rowById.get(hv.selectedId) || null));
+      else V9.HandoffDrawer.close({ restoreFocus: false });
+    }
     return host;
   }
 
   async function refresh() {
+    V9.HandoffDrawer?.clearFailed?.();
     const seq = ++hv.reqSeq, st = getSt();
     const treeTask = typeof V9.ensureWorkspaceTree === "function" ? V9.ensureWorkspaceTree(true)
       : (typeof V9.Workspace?.initWorkspace === "function" ? V9.Workspace.initWorkspace(true)
@@ -302,10 +300,17 @@
     const notesTask = typeof V9.WorkspaceNotes?.refresh === "function" ? V9.WorkspaceNotes.refresh() : null;
     await Promise.allSettled([treeTask, notesTask].filter(Boolean));
     if (seq !== hv.reqSeq) return null;
-    const out = render(hv.hostEl);
-    V9.CockpitNav?.syncChrome?.();
-    return out;
+    const out = render(hv.hostEl); V9.CockpitNav?.syncChrome?.(); return out;
   }
 
-  V9.HandoffsView = { render, refresh, filterTickets, isDuplicatePreview, truncateSummary };
+  function reset() {
+    hv.reqSeq += 1; hv.showHistory = false; hv.selectedId = ""; hv.visibleTickets = []; hv.rowById.clear();
+    V9.HandoffDrawer?.destroy?.(); hv.shellEl = null; hv.mainEl = null;
+    clearNode(hv.hostEl || (typeof document !== "undefined" ? document.getElementById("v9HandoffsHost") : null));
+  }
+
+  V9.HandoffsView = {
+    collectRawTickets, collectProjectCatalog, buildScopeMatcher, filterTickets,
+    render, refresh, openTicketDocs, copyRunPrompt, reset, isDuplicatePreview, truncateSummary,
+  };
 })(typeof globalThis !== "undefined" ? globalThis : (typeof window !== "undefined" ? window : {}));

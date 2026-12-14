@@ -60,7 +60,7 @@
     st.cockpitView = "analytics"; st.surfaceView = "analytics"; st.wsSubView = "docs";
     st.heatPinned = false; st.heatSelectedDate = ""; st.heatPeriodKey = ""; st.projectCaptureCounts = {}; st.notesData = null; st.notesLoading = false; st.notesAttempted = false; st.notesSelectedId = ""; st.releaseInfo = null;
     ["openProjects", "showAllSessionsForProject", "projectCapturesLoaded", "projectCapturesPending"].forEach((k) => { if (st[k] instanceof Set) st[k].clear(); });
-    V9.ProfileDrawer?.close?.(false); V9.IssueMarkup?.close?.(); V9.Settings?.closeDialog?.(false); V9.AboutModal?.closeDialog?.(false); V9.QuotaCards?.setIdePopoverOpen?.(false, false); V9.PoolPopover?.reset?.(); document.getElementById("v9PoolJumpBtn")?.classList.add("hidden"); V9.ErrorsDrawer?.close?.(); V9.RelayDrawer?.close?.({ restoreFocus: false });
+    V9.ProfileDrawer?.close?.(false); V9.IssueMarkup?.close?.(); V9.Settings?.closeDialog?.(false); V9.AboutModal?.closeDialog?.(false); V9.QuotaCards?.setIdePopoverOpen?.(false, false); V9.PoolPopover?.reset?.(); document.getElementById("v9PoolJumpBtn")?.classList.add("hidden"); V9.ErrorsDrawer?.close?.(); V9.RelayDrawer?.close?.({ restoreFocus: false }); V9.HandoffDrawer?.destroy?.();
     const dd = document.getElementById("v9DropsDrawer"); if (dd) dd.innerHTML = "";
     ["v9ProjectsDialog", "v9LaunchCardDialog", "v9LightboxDialog", "sheetExportDialog", "v9UploadDialog", "v9CatalogDiffDialog", "v9BudgetLimitsDialog", "v9CapturesDialog", "v9SettingsDialog", "v9AboutDialog", "v9LeaseApprovalDialog"].forEach((id) => { const dlg = document.getElementById(id); if (dlg && dlg.open) dlg.close(); });
     V9.Notifications?.stopSSE?.(); V9.Notifications?.reset?.(); V9.CatalogBanner?.reset?.(); V9.Analytics?.resetHydration?.(); V9.QuotaCaret?.clearCache?.(); V9.ErrorsCard?.render?.(null);
@@ -68,7 +68,7 @@
     if (V9.Heatmap?.reset) V9.Heatmap.reset();
     V9.Charts?.disposeAll?.(); V9.LiveQuota?.dispose?.(); V9.DemoQuota?.resetLimits?.(); V9.Lightbox?.reset?.(); V9.Gallery?.reset?.();
     if (window.GallerySelect) { window.GallerySelect.clearSelection(); window.GallerySelect.cleanupGestures(); }
-    V9.Workspace?.resetSensitiveState?.(); V9.WorkspaceNotes?.reset?.(); V9.GitHubAuth?.reset?.(); V9.IssueTracker?.reset?.(); V9.GitView?.reset?.(); V9.CockpitNav?.updateGitBadgeCount?.(null);
+    V9.Workspace?.resetSensitiveState?.(); V9.WorkspaceNotes?.reset?.(); V9.HandoffsView?.reset?.(); V9.GitHubAuth?.reset?.(); V9.IssueTracker?.reset?.(); V9.GitView?.reset?.(); V9.CockpitNav?.updateGitBadgeCount?.(null);
     ["v9CatalogAlertHost", "v9LiveAlertsHost", "v9CatalogDiffBody", "v9KpiGrid", "v9BillingKpiGrid", "v9ClientBillingHost", "v9ScopedPacerHost", "v9LiveQuotaCard", "v9HeatHost", "v9ModelTableBody", "v9SubagentTableBody", "v9ProjTableWrap", "v9WireClientHost", "v9WireCallsHost", "v9HealthBody", "v9HealthDrawerSummary", "v9HeatSummary", "v9ModelPlotSub", "v9SubPlotSub", "v9ProjPlotSub", "v9ProjFoot", "v9CadenceSub", "v9CadenceFoot", "v9BillingBody", "v9BillingSub", "v9BillingFoot", "v9ApiBudgetBody", "v9ApiBudgetSub", "v9ApiBudgetFoot", "v9WireSub", "v9HealthSummary", "v9PeriodTriggerLabel", "v9ErrorsCard", "v9EfficiencyCard", "v9HandoffsHost", "v9RelaysHost", "v9DocsHomeRollup", "v9GitHost", "v9LaunchCardBody", "v9PoolPopover"].forEach((id) => { const el = document.getElementById(id); if (el) el.innerHTML = ""; });
     const inp = document.getElementById("v9PassInput"); if (inp) { inp.value = ""; inp.removeAttribute?.("aria-invalid"); }
     resetUnlockBtn();
@@ -78,7 +78,7 @@
   }
   function resetGitOnLiveUnlock() {
     const wasDemo = Boolean(st.demoMode); st.demoMode = false; gitReposBootPrefetched = false; st.bootDoc = null;
-    if (wasDemo) { V9.GitView?.reset?.(); V9.CockpitNav?.updateGitBadgeCount?.(null); }
+    if (wasDemo) { V9.GitView?.reset?.(); V9.HandoffsView?.reset?.(); V9.HandoffDrawer?.destroy?.(); V9.CockpitNav?.updateGitBadgeCount?.(null); }
   }
   function hydrateUnlocked(arg1, arg2) {
     resetGitOnLiveUnlock();
@@ -154,6 +154,8 @@
     const view = applyViewState(normalizeView(targetView || st.cockpitView || st.surfaceView, Boolean(nextPid)));
     activeRenderedView = view;
     if (view !== "relays" || nextPid !== prevPid) V9.RelayDrawer?.close?.({ restoreFocus: false });
+    if (view !== "handoffs" || nextPid !== prevPid) V9.HandoffDrawer?.close?.({ restoreFocus: false });
+    if (nextPid !== prevPid) V9.GitView?.closeDrawer?.({ restoreFocus: false, source: "scope_switch" }); else if (view !== "git") { const gd = document.querySelector("#v9GitView aside.v9-git-drawer[data-open='true']:not([data-pinned='true'])"); if (gd) V9.GitView?.closeDrawer?.({ restoreFocus: false, source: "tab_switch" }); }
     if (!opts?.skipUrlSync) V9.syncUrlState?.();
     updateVisibility(); resetScrollTop();
     if (!isUnlocked()) return view;
@@ -168,7 +170,7 @@
   const openProjectAnalytics = (pid) => openProjectScope(pid, "analytics");
   async function openSessionWorkspace(sid) {
     if (!sid) return;
-    V9.RelayDrawer?.close?.({ restoreFocus: false });
+    V9.RelayDrawer?.close?.({ restoreFocus: false }); V9.HandoffDrawer?.close?.({ restoreFocus: false });
     st.selectedSession = sid; applyViewState("docs"); activeRenderedView = "docs"; V9.syncUrlState?.(); updateVisibility(); resetScrollTop();
     if (!V9.Workspace) return;
     await V9.Workspace.initWorkspace();
@@ -193,8 +195,8 @@
       const limDlg = document.getElementById("v9BudgetLimitsDialog"); if (limDlg?.open) limDlg.close();
     }
     if (next !== "docs") ["v9CapturesDialog", "v9LightboxDialog", "v9UploadDialog", "sheetExportDialog"].forEach((id) => { const d = document.getElementById(id); if (d?.open) d.close(); });
-    if (next !== "git") { const gd = document.querySelector("#v9GitView aside.v9-git-drawer[data-open='true']:not([data-pinned='true'])"); if (gd) V9.GitRail?.updateDrawerOpen?.(false, { pinned: false, source: "tab_switch", restoreFocus: false }); V9.GitInspector?.unbindBracketNav?.(); }
-    if (next !== "relays") V9.RelayDrawer?.close?.({ restoreFocus: false });
+    if (next !== "git") { const gd = document.querySelector("#v9GitView aside.v9-git-drawer[data-open='true']:not([data-pinned='true'])"); if (gd) V9.GitView?.closeDrawer?.({ restoreFocus: false, source: "tab_switch" }); V9.GitInspector?.unbindBracketNav?.(); }
+    if (next !== "relays") V9.RelayDrawer?.close?.({ restoreFocus: false }); if (next !== "handoffs") V9.HandoffDrawer?.close?.({ restoreFocus: false });
     if (!opts?.skipUrlSync) V9.syncUrlState?.();
     updateVisibility();
     if (!keepScroll) resetScrollTop();
@@ -390,7 +392,7 @@
     document.getElementById("v9PreviewDemoBtn")?.addEventListener("click", () => {
       clearLegacyPassphrase();
       if (typeof window !== "undefined") window.__V9_EARLY_AUTH = null;
-      setUpdatingHint(false); gitReposBootPrefetched = false; st.passphrase = ""; st.sessionUnlocked = false; st.authMethod = ""; st.bootDoc = null; V9.CatalogBanner?.reset?.(); V9.GitView?.reset?.(); V9.CockpitNav?.updateGitBadgeCount?.(null); st.demoMode = true; st.offset = 0; st.pacerData = null; st.liveQuotaSnap = null; lastPacerPeriodSig = "";
+      setUpdatingHint(false); gitReposBootPrefetched = false; st.passphrase = ""; st.sessionUnlocked = false; st.authMethod = ""; st.bootDoc = null; V9.CatalogBanner?.reset?.(); V9.GitView?.reset?.(); V9.HandoffsView?.reset?.(); V9.HandoffDrawer?.destroy?.(); V9.CockpitNav?.updateGitBadgeCount?.(null); st.demoMode = true; st.offset = 0; st.pacerData = null; st.liveQuotaSnap = null; lastPacerPeriodSig = "";
       if (!isDemoPresetAvailable(st.timeframe, st.mode)) { st.timeframe = "month"; st.mode = "to_date"; }
       try { localStorage.setItem("nexus_demo_mode", "1"); } catch (_e) {}
       if (st.cockpitView === "docs") V9.Workspace?.initWorkspace?.();

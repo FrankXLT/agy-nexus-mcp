@@ -169,10 +169,16 @@ const readTiles = (root) => {
   };
   return { hasGrid: Boolean(g && g.classList.contains("v9-git-kpi-grid")), count: g ? g.children.length : 0, effort: get("session_effort"), tokens: get("session_tokens"), activity: get("branch_activity"), volume: get("branch_volume") };
 };
+const kpiGridEl = inspHost.querySelector("#v9GitKpiGrid");
+const metricsBtn = inspHost.querySelector(".v9-git-metrics-toggle");
+const kpiStartHidden = Boolean(kpiGridEl?.hidden) && kpiGridEl?.classList.contains("hidden") && metricsBtn?.getAttribute("aria-expanded") === "false";
+metricsBtn.click();
+const kpiOpened = Boolean(kpiGridEl && !kpiGridEl.hidden && !kpiGridEl.classList.contains("hidden") && metricsBtn?.getAttribute("aria-expanded") === "true");
 const linkedTiles = readTiles(inspHost);
 const topRow = inspHost.querySelector(".v9-git-insp-top-row");
 const actionsRow = topRow?.querySelector(".v9-git-actions-row");
-const inlineHeaderOk = Boolean(actionsRow?.querySelector("select.v9-git-select")) && Boolean(actionsRow?.querySelector("[data-git-copy-sid]")) && Boolean(actionsRow?.querySelector("[data-git-open-docs]"));
+const actionBtnLabels = actionsRow ? actionsRow.querySelectorAll("button.v9-git-action-btn").map((b) => b.textContent) : [];
+const inlineHeaderOk = Boolean(topRow?.querySelector(".v9-git-status-badge")) && Boolean(topRow?.querySelector(".v9-git-insp-title")) && inspHost.querySelectorAll(".v9-git-pill.is-wave").length === 0 && Boolean(actionsRow?.querySelector("select.v9-git-select")) && Boolean(actionsRow?.querySelector("[data-git-copy-sid]")) && Boolean(actionsRow?.querySelector("[data-git-open-docs]")) && Boolean(actionsRow?.querySelector("[data-git-toggle-timeline]"));
 
 V9.GitInspector.renderInspector(inspHost, {
   model: { rollover_seam_steps: 700, status: {} },
@@ -210,18 +216,20 @@ const rowSummary = rows.map((r) => {
   };
 });
 V9.GitRail.destroy();
-console.log(JSON.stringify({ linkedTiles, inlineHeaderOk, unlinkedTiles, rowSummary }));
+console.log(JSON.stringify({ kpiStartHidden, kpiOpened, linkedTiles, actionBtnLabels, inlineHeaderOk, unlinkedTiles, rowSummary }));
 """
     out = _run_wave3c_vm(tmp_path, "wave3c_git_probe.cjs", body)
     lt = out["linkedTiles"]
+    assert out["kpiStartHidden"] is True and out["kpiOpened"] is True
     assert lt["hasGrid"] and lt["count"] == 4 and out["inlineHeaderOk"]
-    assert lt["effort"]["label"] == "Session Effort" and lt["effort"]["pill"] == "Context 45%" and lt["effort"]["val"] == "315 of 700 steps"
+    assert out["actionBtnLabels"] == ["Copy ID", "Docs", "Timeline (0)"]
+    assert lt["effort"]["label"] == "Session Effort" and lt["effort"]["pill"] == "Context 45%" and lt["effort"]["val"] == "315 steps"
     assert lt["tokens"]["label"] == "Session Tokens" and lt["tokens"]["pill"] == "Neon 4" and lt["tokens"]["val"] == "42K"
     assert lt["tokens"]["sub"] == "Gemini 60% \u00b7 Partner 25% \u00b7 API 15%"
-    assert lt["activity"]["label"] == "Branch Activity" and lt["activity"]["pill"] == "develop" and lt["activity"]["val"] == "3 sessions \u00b7 14 commits"
+    assert lt["activity"]["label"] == "Branch Activity" and lt["activity"]["pill"] == "develop" and lt["activity"]["val"] == "3 sess \u00b7 14 commits"
     assert lt["volume"]["label"] == "Branch Volume" and lt["volume"]["val"] == "1.3M" and lt["volume"]["sub"] == "+410 and -95 total lines"
     ut = out["unlinkedTiles"]
-    assert ut["effort"]["pill"] == "Unlinked" and ut["effort"]["val"] == "0 of 700 steps" and ut["effort"]["state"] == "idle"
+    assert ut["effort"]["pill"] == "Unlinked" and ut["effort"]["val"] == "0 steps" and ut["effort"]["state"] == "idle"
     rs = {r["id"]: r for r in out["rowSummary"]}
     assert all(r["badPills"] == 0 and r["hasMiddot"] for r in out["rowSummary"])
     assert rs["wt_tip:wt_dev"]["dirtyText"] == "3 uncommitted"
@@ -391,6 +399,7 @@ console.log(JSON.stringify({ okHtml, capHtml, coolHtml, rateHtml, syncLqHtml, ha
     assert "Project Throughput" in out["pvHtml"] and "Project Throughput" in out["qcHtml"]
     p5 = out["pacer5h"]
     assert p5["isFlat"] is True and p5["hasCard"] is False
-    assert "v9-pacer-api-chip" not in p5["html"] and "is-capped" not in p5["html"] and "v9-spb-pill is-api-cap" in p5["html"]
-    assert "5h reset in " in p5["html"] and "7d reset in " not in p5["html"]
-    assert "7d reset in " in out["pacer7dHtml"] and "5h reset in " not in out["pacer7dHtml"]
+    for html in (p5["html"], out["pacer7dHtml"]):
+        assert "v9-spb-pill" in html
+        assert all(lbl in html for lbl in ("Gemini Pool", "Partner Pool", "Metered API"))
+        assert all(bad not in html for bad in ("v9-pacer-api-chip", "is-capped", "is-api-cap", "%", "$", "reset in"))

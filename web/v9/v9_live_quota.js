@@ -18,18 +18,6 @@
   const getDoc = () => (typeof document !== "undefined" ? document : (winRef.document || gRef.document || null));
   const esc = (s) => (V9.escHtml ? V9.escHtml(s) : String(s ?? "").replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;").replace(/"/g, "&quot;").replace(/'/g, "&#39;"));
   const clampPct = (v) => (Number.isFinite(Number(v)) ? Math.round(Math.max(0, Math.min(100, Number(v))) * 100) / 100 : 0);
-  const fmtBudgetUsd = (v) => {
-    if (typeof V9.fmtUsd === "function") {
-      const s = String(V9.fmtUsd(v) ?? "");
-      return (!V9.state?.usdStyle || V9.state.usdStyle === "auto") ? s.replace(/^(-?\$[\d,]+)\.00$/, "$1") : s;
-    }
-    if (typeof V9.fmtBudgetUsd === "function") return V9.fmtBudgetUsd(v);
-    const n = Number(v || 0), cents = Number.isFinite(n) ? Math.round(n * 100) : 0;
-    if (!Number.isFinite(n) || cents === 0) return "$0";
-    const sign = cents < 0 ? "-" : "", abs = Math.abs(cents) / 100;
-    return Math.abs(cents) % 100 === 0 ? `${sign}$${Math.round(abs)}` : `${sign}$${abs.toFixed(2)}`;
-  };
-  const fmtRem = (r) => (r > 0 && r < 10 ? clampPct(r).toFixed(1).replace(/\.0$/, "") : String(Math.round(clampPct(r))));
   const formatRunAdvisorModel = (rawModel) => {
     const s = String(rawModel || "").trim();
     return !s ? "Gemini 4 Carbon" : (MODEL_LABEL_MAP[s.toLowerCase()] || s.replace(/(\d)_(\d)/g, "$1.$2"));
@@ -60,60 +48,15 @@
     if (V9.state) V9.state.pacerPoolFilter = poolFilter;
     if (lastBundle) render(lastBundle);
   }
-  function resolveBucketRemPct(bk) {
-    if (!bk || typeof bk !== "object") return null;
-    const QC = V9.QuotaCards || {};
-    if (typeof QC.resolveRemainingPct === "function" && (bk.remaining_pct != null || bk.used_pct != null)) {
-      const val = QC.resolveRemainingPct(bk);
-      return val != null && Number.isFinite(Number(val)) ? Number(val) : null;
-    }
-    if (bk.remaining_pct != null && Number.isFinite(Number(bk.remaining_pct))) return clampPct(bk.remaining_pct);
-    if (bk.used_pct != null && Number.isFinite(Number(bk.used_pct))) return clampPct(100 - Number(bk.used_pct));
-    return null;
-  }
-  const formatBucketPct = (bk) => {
-    const v = resolveBucketRemPct(bk);
-    return v != null && Number.isFinite(Number(v)) ? `${fmtRem(v)}%` : "--";
-  };
-  function formatApiFooterSummary(bundle) {
-    const fin = (v, fb) => (v != null && Number.isFinite(Number(v)) ? Number(v) : fb);
-    const fmtSpent = (v) => `$${Math.max(0, fin(v, 0)).toFixed(2)}`;
-    const fmtLim = (v) => {
-      const cents = Math.round(Math.max(0, fin(v, 0)) * 100);
-      return cents % 100 === 0 ? `$${Math.round(cents / 100)}` : `$${(cents / 100).toFixed(2)}`;
-    };
-    const b = bundle?.gemini_api_budget, pApi = bundle?.quota_and_pools?.pacer_summary?.api;
-    const poolApi = bundle?.quota_and_pools?.pools?.api;
-    const rawWins = [
-      ["5h", b?.windows?.["5h"] || pApi?.["5h"] || poolApi?.bucket_5h],
-      ["7d", b?.windows?.["7d"] || pApi?.["7d"] || poolApi?.bucket_weekly || poolApi?.bucket_7d],
-    ].map(([wk, w]) => {
-      const limit = w ? Math.max(0, fin(w.limit_usd, fin(w.limit, 0))) : 0;
-      const spent = w ? Math.max(0, fin(w.spent_usd, fin(w.spent, limit > 0 ? limit - fin(w.headroom_usd, fin(w.remaining_usd, limit)) : 0))) : 0;
-      return { wk, limit, spent };
-    });
-    const capped = Boolean(b?.spend_cap_reached || /cap.?reached/i.test(String(b?.state || "")));
-    const limWins = rawWins.filter((w) => w.limit > 0);
-    const spentSummary = limWins.length
-      ? limWins.map((w) => `${fmtSpent(w.spent)}/${fmtLim(w.limit)} ${w.wk}`).join(" &middot; ")
-      : (rawWins.some((w) => w.spent > 0) ? rawWins.map((w) => `${fmtSpent(w.spent)} ${w.wk}`).join(" &middot; ") : "");
-    if (capped) return spentSummary ? `${spentSummary} &middot; 0% Cap Reached` : "0% Cap Reached";
-    return spentSummary || "Unconfigured";
-  }
   const renderPacerLegendHtml = () => '<div class="v9-pacer-legend" aria-label="Pacer curve key"><span class="v9-pacer-leg-item"><span class="v9-line-key is-solid" aria-hidden="true"></span><span>Actual</span></span><span class="v9-pacer-leg-item"><span class="v9-line-key is-dotted" aria-hidden="true"></span><span>Active Avg</span></span><span class="v9-pacer-leg-item"><span class="v9-line-key is-dashed" aria-hidden="true"></span><span>Expected</span></span></div>';
-  function renderPoolFooterLegendInner(bundle = lastBundle) {
-    const pools = bundle?.quota_and_pools?.pools || {};
-    const items = [
-      ["google", "is-gemini", "Gemini Pool", pools.google],
-      ["partner", "is-partner", "Partner Pool", pools.claude || pools.partner],
-    ].map(([poolKey, dotCls, label, pool]) => {
-      const r5 = formatBucketPct(pool?.bucket_5h), r7 = formatBucketPct(pool?.bucket_weekly || pool?.bucket_7d);
-      return `<span class="v9-lg-item v9-lq-pool-item" data-pool="${poolKey}"><span class="v9-pool-dot ${dotCls}" aria-hidden="true"></span><span>${label} &middot; ${r5} 5h &middot; ${r7} 7d</span></span>`;
-    });
-    items.push(`<span class="v9-lg-item v9-lq-pool-item" data-pool="api"><span class="v9-pool-dot is-api" aria-hidden="true"></span><span>Metered API &middot; ${formatApiFooterSummary(bundle)}</span></span>`);
-    return items.join("");
+  function renderPoolFooterLegendInner() {
+    return [
+      ["google", "is-gemini", "Gemini Pool"],
+      ["partner", "is-partner", "Partner Pool"],
+      ["api", "is-api", "Metered API"],
+    ].map(([poolKey, dotCls, label]) => `<span class="v9-lg-item v9-lq-pool-item" data-pool="${poolKey}"><span class="v9-pool-dot ${dotCls}" aria-hidden="true"></span><span>${label}</span></span>`).join("");
   }
-  const renderPoolFooterLegendHtml = (bundle = lastBundle) => `<div id="v9LiveQuotaFooter" class="v9-lq-footer-legend v9-table-footer-legend" role="note" aria-label="Live quota 3-pool key">${renderPoolFooterLegendInner(bundle)}</div>`;
+  const renderPoolFooterLegendHtml = () => `<div id="v9LiveQuotaFooter" class="v9-lq-footer-legend v9-table-footer-legend" role="note" aria-label="Live quota 3-pool key">${renderPoolFooterLegendInner()}</div>`;
   const renderPanelHeadHtml = (winKey) => `<h3 class="v9-pacer-title">${esc(winKey === "7d" ? "7-Day Pacer" : "5-Hour Pacer")}</h3>`;
 
   function formatPacerResetText(mod) {
@@ -271,10 +214,10 @@
 
   function bindCardEvents(card) {
     if (!getDoc() || !card?.querySelectorAll) return;
-    Array.from(card.querySelectorAll("[data-v9-pool-filter]")).forEach((el) => {
+    Array.from(card.querySelectorAll("[data-v9-pool-filter], .v9-lq-pool-item[data-pool]")).forEach((el) => {
       if (!el || typeof el.addEventListener !== "function" || boundCtrl?.has(el)) return;
       boundCtrl?.add(el);
-      const act = () => setPoolFilter(el.getAttribute?.("data-v9-pool-filter") || "all", true);
+      const act = () => setPoolFilter(el.getAttribute?.("data-v9-pool-filter") || el.getAttribute?.("data-pool") || "all", true);
       el.addEventListener("click", act);
       el.addEventListener("keydown", (e) => { if (e.key === "Enter" || e.key === " ") { e.preventDefault?.(); if (e.key === "Enter") act(); } });
       el.addEventListener("keyup", (e) => { if (e.key === " ") { e.preventDefault?.(); act(); } });
@@ -291,56 +234,12 @@
       else slot.chart.resize?.();
     });
   }
-  function fmtCapResetShort(iso) {
-    const s = String(iso || "").trim(), ms = s ? Date.parse(s) : NaN;
-    if (!Number.isFinite(ms)) return "";
-    try { return new Intl.DateTimeFormat("en-US", { timeZone: "America/Los_Angeles", month: "short", day: "numeric" }).format(new Date(ms)); } catch (_e) { return ""; }
-  }
-  function resolveScopedApiMeta(bundle) {
-    const b = bundle?.gemini_api_budget, pApi = bundle?.quota_and_pools?.pacer_summary?.api;
-    const rawSt = String(b?.state || "").trim(), upSt = rawSt.toUpperCase();
-    if (b ? (b.configured === false || upSt === "NOT CONFIGURED" || upSt === "UNCONFIGURED") : !pApi) return { text: "Not configured", tone: "muted", title: "Gemini API key not configured" };
-    const capped = b?.spend_cap_reached === true || b?.spend_cap_latch?.is_capped === true || /^(CAP REACHED|CAP_REACHED|SPEND_CAP_REACHED)$/i.test(rawSt) || bundle?.quota_summary?.api_cap_reached === true;
-    const capResetShort = capped ? fmtCapResetShort(b?.spend_cap_latch?.reset_time || b?.reset_time || bundle?.quota_summary?.api_cap_reset_time || bundle?.api_cap_reset_time) : "";
-    if (capped) return { text: "0% Cap Reached", tone: "fault", capped: true, capResetShort, title: `Gemini API monthly spend cap reached${capResetShort ? ` \u00b7 resets ${capResetShort}` : ""}` };
-    const fin = (v, fb) => (v != null && Number.isFinite(Number(v)) ? Number(v) : fb);
-    const wins = ["5h", "7d"].map((wk) => {
-      const w = b?.windows?.[wk] || pApi?.[wk], lim = fin(w?.limit_usd, 0);
-      if (!w || lim <= 0) return null;
-      const spent = Math.max(0, fin(w.spent_usd, lim - fin(w.headroom_usd, lim)));
-      const remUsd = Math.max(0, fin(w.headroom_usd, fin(w.remaining_usd, lim - spent))), remPct = clampPct((remUsd / lim) * 100);
-      return { wk, lim, spent, remUsd, remPct, over: spent >= lim || remUsd <= 0, low: w.headroom_ok === false || remPct < 25 };
-    }).filter(Boolean);
-    if (!wins.length) return { text: rawSt || "Not configured", tone: "muted", title: "Gemini API budget telemetry unavailable" };
-    const text = wins.map((w) => `${w.wk} ${fmtBudgetUsd(w.spent)}/${fmtBudgetUsd(w.lim)}`).join(" \u00b7 ");
-    const title = `Gemini API Budget \u00b7 ${wins.map((w) => `${w.wk} ${fmtBudgetUsd(w.remUsd)} of ${fmtBudgetUsd(w.lim)} left (${fmtRem(w.remPct)}%)`).join(" \u00b7 ")}`;
-    const fault = /^(OVER|BLOCKED|BUDGET_LOW)$/.test(upSt) || wins.some((w) => w.over || w.remPct < 10);
-    const warn = /^(WARN|CAUTION|LOW HEADROOM)$/.test(upSt) || wins.some((w) => w.low);
-    return { text, tone: fault ? "fault" : (warn ? "warn" : "nominal"), title };
-  }
-  function renderScopedPacerHtml(bundle) {
-    const pools = bundle?.quota_and_pools?.pools || {}, now = Date.now();
-    const toneOf = (vals) => { const n = vals.filter((v) => v != null && Number.isFinite(Number(v))).map(Number), mn = n.length ? Math.min(...n) : 100; return mn < 10 ? "fault" : (mn < 25 ? "warn" : "nominal"); };
-    const pill = (pool, dotCls, tone, txt, tip, extraCls) => `<span class="v9-spb-pill${extraCls ? ` ${extraCls}` : ""}" data-pool="${pool}" data-tone="${esc(tone)}"${tip ? ` title="${esc(tip)}"` : ""}><span class="v9-pool-dot ${dotCls}" aria-hidden="true"></span><span>${esc(txt)}</span></span>`;
-    let best5h = null, best5hMs = Infinity, best7d = null, best7dMs = Infinity;
-    const pickFuture = (bk, curMs) => {
-      if (!bk || bk.has_active_reset === false || !bk.reset_time) return null;
-      const ms = Date.parse(String(bk.reset_time));
-      return Number.isFinite(ms) && ms > now - 60000 && ms < curMs ? ms : null;
-    };
-    const parts = [["google", "is-gemini", "Gemini", pools.google], ["partner", "is-partner", "Partner", pools.claude || pools.partner]].map(([pk, dot, tag, po]) => {
-      const b5 = po?.bucket_5h, b7 = po?.bucket_weekly || po?.bucket_7d, r5 = resolveBucketRemPct(b5), r7 = resolveBucketRemPct(b7);
-      const ms5 = pickFuture(b5, best5hMs), ms7 = pickFuture(b7, best7dMs);
-      if (ms5 !== null) { best5hMs = ms5; best5h = b5; }
-      if (ms7 !== null) { best7dMs = ms7; best7d = b7; }
-      return pill(pk, dot, toneOf([r5, r7]), `${tag} 5h ${formatBucketPct(b5)} \u00b7 7d ${formatBucketPct(b7)}`);
-    });
-    const r5h = best5h ? formatPacerResetText({ resetTime: best5h.reset_time, curRem: resolveBucketRemPct(best5h), state: "ACTIVE" }) : "";
-    const r7d = !r5h && best7d ? formatPacerResetText({ resetTime: best7d.reset_time, curRem: resolveBucketRemPct(best7d), state: "ACTIVE" }) : "";
-    const bestWin = r5h ? "5h" : "7d", rstShort = r5h || r7d, apiMeta = resolveScopedApiMeta(bundle);
-    if (rstShort) parts.push(`<span class="v9-spb-reset">${rstShort === "soon" ? `${bestWin} resetting soon` : `${bestWin} reset in ${esc(rstShort)}`}</span>`);
-    parts.push(apiMeta.capped ? `<span class="v9-spb-pill is-api-cap" data-pool="api" data-tone="fault" title="${esc(apiMeta.title)}"><span class="v9-pool-cap-dot" aria-hidden="true"></span><span>${apiMeta.capResetShort ? `API Cap resets ${esc(apiMeta.capResetShort)}` : "API Cap reached"}</span></span>` : pill("api", "is-api", apiMeta.tone, `API ${apiMeta.text}`, apiMeta.title));
-    return parts.join("");
+  function renderScopedPacerHtml() {
+    return [
+      ["google", "is-gemini", "Gemini Pool"],
+      ["partner", "is-partner", "Partner Pool"],
+      ["api", "is-api", "Metered API"],
+    ].map(([pool, dotCls, label]) => `<span class="v9-spb-pill" data-pool="${pool}"><span class="v9-pool-dot ${dotCls}" aria-hidden="true"></span><span>${label}</span></span>`).join("");
   }
   function bindScopedToggleBtn(btn) {
     if (!btn || typeof btn.addEventListener !== "function" || boundCtrl?.has(btn)) return;
@@ -362,7 +261,7 @@
       return;
     }
     if (hasCl(bar)) { bar.classList.remove("hidden"); bar.classList.remove("v9-card"); bar.classList.add("is-flat"); }
-    if (host) host.innerHTML = renderScopedPacerHtml(bundle);
+    if (host) host.innerHTML = renderScopedPacerHtml();
     if (btn) {
       btn.setAttribute?.("aria-expanded", scopedPacerExpanded ? "true" : "false");
       btn.textContent = scopedPacerExpanded ? "Hide Pacers" : "5h & 7d Pacers";
@@ -418,7 +317,7 @@
     return tunePacerOption(BD.buildPacerChartOption ? BD.buildPacerChartOption(winKey, pacerDoc, bundle, { metric, poolFilter, widthPx, themeDoc: doc }) : { series: [] }, widthPx, doc, tokens);
   };
   const renderHeadLeftHtml = () => '<h2 id="v9LiveQuotaTitle" class="v9-card-title">Live Quota &amp; Burndown</h2>';
-  function syncExistingDom(doc, status, opt5, opt7, tokens, card, bundle = lastBundle) {
+  function syncExistingDom(doc, status, opt5, opt7, tokens, card) {
     const leftEl = doc.getElementById("v9LiveQuotaHeadLeft"), stEl = doc.getElementById("v9LiveQuotaStatus");
     if (leftEl) leftEl.innerHTML = renderHeadLeftHtml();
     else if (stEl) stEl.remove?.();
@@ -432,11 +331,11 @@
       mountPacerChart(wk, host, opt, tokens);
     });
     const footEl = doc.getElementById("v9LiveQuotaFooter") || card?.querySelector?.(".v9-lq-footer-legend");
-    if (footEl) footEl.innerHTML = renderPoolFooterLegendInner(bundle);
+    if (footEl) footEl.innerHTML = renderPoolFooterLegendInner();
     else if (card?.appendChild && typeof doc.createElement === "function") {
       const f = doc.createElement("div"); f.id = "v9LiveQuotaFooter"; f.className = "v9-lq-footer-legend v9-table-footer-legend";
       f.setAttribute?.("role", "note"); f.setAttribute?.("aria-label", "Live quota 3-pool key");
-      f.innerHTML = renderPoolFooterLegendInner(bundle); card.appendChild(f);
+      f.innerHTML = renderPoolFooterLegendInner(); card.appendChild(f);
     }
   }
   function render(bundle) {
@@ -462,13 +361,13 @@
     let t5 = buildTunedOpt("5h", pacerDoc, bundle, metric, w5, doc, tokens), t7 = buildTunedOpt("7d", pacerDoc, bundle, metric, w7, doc, tokens);
     card.setAttribute?.("data-state", status.cardState || "nominal");
     if (host5El && host7El && doc.getElementById("v9PacerHead5h") && doc.getElementById("v9PacerHead7d") && (!card.contains || (card.contains(host5El) && card.contains(host7El)))) {
-      syncExistingDom(doc, status, t5.opt, t7.opt, t5.tokens, card, bundle); bindCardEvents(card); return;
+      syncExistingDom(doc, status, t5.opt, t7.opt, t5.tokens, card); bindCardEvents(card); return;
     }
     disposeSlotChart("5h"); disposeSlotChart("7d");
     const dimCls = status.isDimmed ? " is-dimmed" : "";
     card.innerHTML = `<div class="v9-lq-head" id="v9LiveQuotaHead"><div class="v9-lq-head-left" id="v9LiveQuotaHeadLeft">${renderHeadLeftHtml()}</div><div class="v9-lq-head-right" id="v9LiveQuotaHeadRight">${renderPacerLegendHtml()}</div></div>
       <div class="v9-pacer-grid"><section class="v9-pacer-panel${dimCls}" data-pacer-win="5h" aria-labelledby="v9PacerHead5h"><div id="v9PacerHead5h" class="v9-pacer-panel-head">${renderPanelHeadHtml("5h")}</div><div id="v9PacerHost5h" class="v9-pacer-host"></div></section><section class="v9-pacer-panel${dimCls}" data-pacer-win="7d" aria-labelledby="v9PacerHead7d"><div id="v9PacerHead7d" class="v9-pacer-panel-head">${renderPanelHeadHtml("7d")}</div><div id="v9PacerHost7d" class="v9-pacer-host"></div></section></div>
-      ${renderPoolFooterLegendHtml(bundle)}`;
+      ${renderPoolFooterLegendHtml()}`;
     const m5 = doc.getElementById("v9PacerHost5h"), m7 = doc.getElementById("v9PacerHost7d");
     if (m5 && m7) {
       if (m5.clientWidth > 0 && (m5.clientWidth < 380) !== (w5 < 380)) t5 = buildTunedOpt("5h", pacerDoc, bundle, metric, m5.clientWidth, doc, tokens);

@@ -62,7 +62,7 @@ function mkEl(tag = "div", id = "") {
     getAttribute(k) { return k === "id" ? (node.id || null) : (k === "class" ? (node.className || null) : (k in attrs ? attrs[k] : null)); },
     hasAttribute(k) { return k === "open" ? Boolean(node.open || "open" in attrs) : (k === "hidden" ? Boolean(node.hidden || "hidden" in attrs) : (k === "inert" ? Boolean(node.inert || "inert" in attrs) : k in attrs)); },
     removeAttribute(k) { delete attrs[k]; if (k === "open") node.open = false; if (k === "hidden") node.hidden = false; if (k === "inert") node.inert = false; if (k === "disabled") node.disabled = false; },
-    appendChild(c) { if (!c) return c; if (typeof c === "string") c = { nodeType: 3, textContent: c, children: [] }; c.parentElement = node; node.children.push(c); return c; },
+    appendChild(c) { if (c && c.nodeType === 11) { (c.children || []).forEach((k) => node.appendChild(k)); return c; } if (!c) return c; if (typeof c === "string") c = { nodeType: 3, textContent: c, children: [] }; c.parentElement = node; node.children.push(c); return c; },
     append(...items) { items.forEach((c) => node.appendChild(c)); },
     removeChild(c) { node.children = node.children.filter((x) => x !== c); if (c) c.parentElement = null; return c; },
     remove() { if (node.parentElement) node.parentElement.removeChild(node); if (node.id && elems[node.id] === node) delete elems[node.id]; },
@@ -85,6 +85,7 @@ const body = mkEl("body", "v9Body"), docEl = mkEl("html", "");
 const document = {
   documentElement: docEl, body, readyState: "complete", activeElement: body,
   getElementById: (id) => elems[id] || null, createElement: (t) => mkEl(t, ""), createElementNS: (_ns, t) => mkEl(t, ""),
+  createDocumentFragment: () => ({ nodeType: 11, children: [], appendChild(c) { if (c) this.children.push(c); return c; } }),
   createTextNode: (t) => ({ nodeType: 3, textContent: String(t ?? ""), children: [] }),
   querySelectorAll: (s) => walk(body).filter((c) => matchesSel(c, s)), querySelector: (s) => document.querySelectorAll(s)[0] || null,
   addEventListener(t, fn) { (docEv[t] = docEv[t] || []).push(fn); }, removeEventListener(t, fn) { docEv[t] = (docEv[t] || []).filter((f) => f !== fn); },
@@ -117,7 +118,7 @@ VM_SCRIPTS = (
     "v9_ui_shared.js", "v9_state.js", "v9_workspaces_state.js", "v9_demo_docs.js", "v9_demo_quota.js", "v9_demo_recent.js",
     "v9_demo_git.js", "v9_demo_adapter.js", "v9_projects_modal.js", "v9_pool_popover.js", "v9_cockpit_nav.js", "v9_table_sort.js", "v9_spark_bars.js",
     "v9_caliper_bars.js", "v9_pacer_math.js", "v9_burndown.js", "v9_quota_cards.js", "v9_live_quota.js", "v9_project_view.js",
-    "v9_relay_drawer.js", "v9_workspace_notes.js", "v9_handoffs_view.js", "v9_git_data.js", "v9_git_graph.js", "v9_git_inspector.js", "v9_git_rail.js", "v9_git_view.js",
+    "v9_relay_drawer.js", "v9_workspace_notes.js", "v9_handoff_drawer.js", "v9_handoffs_view.js", "v9_git_data.js", "v9_git_graph.js", "v9_git_inspector.js", "v9_git_rail.js", "v9_git_view.js",
 )
 
 
@@ -152,7 +153,7 @@ def _run_wave3_vm(tmp_path: Path, name: str, body: str) -> dict[str, Any]:
 def test_v540_wave3_hygiene_and_size_budget() -> None:
     """Verify <=500 non-trailing line budgets, zero !important, zero pictographs, and asset registration."""
     budget_files = sorted([*V9_DIR.glob("*.js"), *V9_DIR.glob("*.css"), *V9_DIR.glob("*.html"), SRC_WEB_ROUTES])
-    assert {V9_DIR / "v9_pool_popover.js", V9_DIR / "v9_relay_drawer.js", V9_DIR / "v9_workbench_chrome.css", V9_DIR / "v9_cockpit.css"}.issubset(set(budget_files))
+    assert {V9_DIR / "v9_pool_popover.js", V9_DIR / "v9_relay_drawer.js", V9_DIR / "v9_handoff_drawer.js", V9_DIR / "v9_workbench_chrome.css", V9_DIR / "v9_cockpit.css"}.issubset(set(budget_files))
     for path in budget_files:
         text = path.read_text(encoding="utf-8")
         lines = text.splitlines()
@@ -161,19 +162,19 @@ def test_v540_wave3_hygiene_and_size_budget() -> None:
             assert "!important" not in text, f"!important found in {path.relative_to(REPO_ROOT)}"
             assert not PICTOGRAPH_RE.search(text), f"Pictograph/emoji found in {path.relative_to(REPO_ROOT)}"
 
-    assert "v9/v9_workbench_chrome.css" in PWA_ASSETS and "v9/v9_relay_drawer.js" in PWA_ASSETS
+    assert "v9/v9_workbench_chrome.css" in PWA_ASSETS and "v9/v9_relay_drawer.js" in PWA_ASSETS and "v9/v9_handoff_drawer.js" in PWA_ASSETS
     specs = _load_bundle_specs()
-    assert "web/v9/v9_workbench_chrome.css" in specs["v9_studio_css"] and "web/v9/v9_relay_drawer.js" in specs["v9_studio_js"]
+    assert "web/v9/v9_workbench_chrome.css" in specs["v9_studio_css"] and "web/v9/v9_relay_drawer.js" in specs["v9_studio_js"] and "web/v9/v9_handoff_drawer.js" in specs["v9_studio_js"]
     manifest = json.loads((V9_DIR / "dist" / "bundle_manifest.json").read_text(encoding="utf-8"))
     css_bundle, js_bundle = manifest["bundles"]["v9_studio_css"], manifest["bundles"]["v9_studio_js"]
     assert "web/v9/v9_workbench_chrome.css" in css_bundle.get("sources", [])
-    assert "web/v9/v9_relay_drawer.js" in js_bundle.get("sources", [])
+    assert "web/v9/v9_relay_drawer.js" in js_bundle.get("sources", []) and "web/v9/v9_handoff_drawer.js" in js_bundle.get("sources", [])
     idx_v9 = (V9_DIR / "index.html").read_text(encoding="utf-8")
     assert css_bundle["filename"] in idx_v9 and idx_v9 == (REPO_ROOT / "web" / "index.html").read_text(encoding="utf-8")
 
 
 def test_v540_wave3_css_workbench_contracts() -> None:
-    """Verify Wave 3/3C CSS rules for KPI grids, pacer bar, Relays drawer, and Git view/drawer."""
+    """Verify Wave 3/3D CSS rules for KPI grids, pacer bar, Relays/Handoffs drawer, and Git declutter."""
     chrome, quota, billing = _read_css("v9_workbench_chrome.css"), _read_css("v9_quota_cards.css"), _read_css("v9_billing_client.css")
     cockpit, git_css, git_rail = _read_css("v9_cockpit.css"), _read_css("v9_git.css"), _read_css("v9_git_rail.css")
     notes_css = _read_css("v9_workspace_notes.css")
@@ -186,25 +187,27 @@ def test_v540_wave3_css_workbench_contracts() -> None:
 
     assert '#v9PeriodPickerBtn:not([aria-expanded="true"])' in chrome and '#v9PeriodPickerBtn[aria-expanded="true"]' in chrome
     assert "#v9ScopedPacerBar :is(.v9-spb-pill, .v9-scoped-pacer-pill)" in chrome and "border: 0; border-radius: 0; background: transparent;" in chrome
-    assert '#v9ScopedPacerBar .v9-spb-pill:is(.is-api-cap, .is-quiet-cap)' in chrome
-    assert '#v9ScopedPacerBar .v9-spb-pill:not(.is-api-cap):not(.is-quiet-cap):is([data-tone="fault"], [data-tone="near"], [data-state="fault"])' in chrome
-    assert "#v9ScopedPacerBar .v9-spb-pill.is-api-cap" in chrome and "#v9ScopedPacerBar :is(.v9-pacer-api-chip, .v9-spb-pill.is-api-cap[data-tone=\"fault\"])" in chrome
-    assert re.search(r"#v9ScopedPacerBar\s+\.v9-spb-pill\.is-api-cap.*?border:\s*0;\s*border-radius:\s*0;\s*background:\s*transparent;\s*box-shadow:\s*none;", chrome, re.S)
+    assert "#v9ScopedPacerBar.v9-scoped-pacer-bar" in chrome and "color: var(--text-secondary); font-weight: 500;" in chrome
     assert "color: var(--status-warn)" in chrome and "color: var(--status-danger)" in chrome
     assert "#v9ScopedPacerToggleBtn" in chrome and "min-block-size: 28px; block-size: 28px;" in chrome
-    assert '#v9ScopedPacerBar .v9-spb-pill[data-pool="api"][data-tone="fault"]' in cockpit
+    assert ".v9-pacer-api-chip" not in chrome
+    assert "#v9ScopedPacerBar :is(.v9-spb-pill, .v9-scoped-pacer-pill)" in cockpit and "border: 0; border-radius: 0; background: transparent;" in cockpit
 
-    assert ".v9-git-inspect-btn" in git_css and "background: var(--bg-surface); color: var(--text-primary);" in git_css
+    assert ".v9-git-repo-row" in git_css and ".v9-git-repo-row" in chrome
+    assert ".v9-git-inspect-btn" not in git_css and ".v9-git-rollup-inline" not in git_css
     assert ".v9-git-hdr-sub" in git_css and "max-inline-size: none; overflow: visible; text-overflow: clip;" in git_css
     assert "20ch" not in git_css and "14ch" not in git_css
-    assert re.search(r"\.v9-git-rollup-inline\s*\{[^}]*max-block-size:\s*none;\s*overflow:\s*visible;", git_css, re.S)
-    assert "@media (min-width: 620px) and (max-width: 1019px)" in git_css and "@media (min-width: 1020px)" in git_css
-    assert "grid-template-columns: repeat(3, minmax(0, 1fr))" in git_css
+    assert ".v9-git-status-letter" in git_css and "border: 0; border-radius: 0;" in git_css and "background: transparent;" in git_css
+    assert ".v9-git-diff-footer" in git_css and ".v9-git-diff-footer" in chrome
+    assert ".v9-git-metrics-strip" in git_rail and ".v9-git-metrics-strip" in chrome and "min-block-size: 34px;" in git_rail
+    assert "#v9GitView #v9GitKpiGrid.v9-git-kpi-grid.hidden" in git_rail and "display: none;" in git_rail
     assert 'body:has(#v9GitView:not(.hidden) .v9-git-drawer[data-open="true"]:not([data-pinned="true"])) { overflow: hidden; }' in git_rail
     assert re.search(r"\.v9-git-tree-head\s*\{[^}]*min-block-size:\s*40px;", git_rail, re.S)
     assert re.search(r"\.v9-git-files-toggle[^{]*\{[^}]*block-size:\s*26px;\s*min-block-size:\s*26px;", git_rail, re.S)
-    assert re.search(r"@media\s*\(max-width:\s*759px\)\s*\{(?:[^{}]|\{[^{}]*\})*#v9GitKpiGrid\.v9-git-kpi-grid\s*\{\s*grid-template-columns:\s*repeat\(2,\s*minmax\(0,\s*1fr\)\);", git_rail, re.S)
+    assert re.search(r"@media\s*\(max-width:\s*759px\)\s*\{(?:[^{}]|\{[^{}]*\})*#v9GitKpiGrid\.v9-git-kpi-grid[^{]*\{\s*grid-template-columns:\s*repeat\(2,\s*minmax\(0,\s*1fr\)\);", git_rail, re.S)
     assert "@media (min-width: 820px)" in notes_css and "@media (max-width: 819px)" in notes_css
+    assert "@container relays-main" in notes_css
+    assert re.search(r"\.v9-ws-notes-ref-main[^{]*\{[^}]*border:\s*0;", notes_css, re.S)
     assert ".v9-ws-relay-drawer" in notes_css and "min-block-size: 46px;" in notes_css
 
 
@@ -230,7 +233,7 @@ const relaysRes = {
   discSummary: relayDisc ? (relayDisc.querySelector("summary")?.textContent || "") : "", receiptChips: relaysHost.querySelectorAll(".v9-ws-notes-receipt-chip").length,
 };
 
-// 2. Handoffs (v9_handoffs_view.js)
+// 2. Handoffs (v9_handoffs_view.js + v9_handoff_drawer.js)
 const handoffsHost = document.getElementById("v9HandoffsHost");
 V9.state.notesData = { handoff_tickets: [
   { handoff_id: "h-dup", project_id: "alpha", project_name: "Alpha", status: "STAGED", title: "v5-4-0 Wave 3: Cross-Tab Quiet Workbench", summary: "v5.4.0 Wave 3 Cross-Tab Quiet Workbench" },
@@ -239,21 +242,30 @@ V9.state.notesData = { handoff_tickets: [
 V9.state.soloProject = ""; V9.HandoffsView.render(handoffsHost);
 const countsEl = handoffsHost.querySelector(".v9-handoffs-counts");
 const countsText = countsEl?.textContent || "", countsBadges = countsEl ? countsEl.querySelectorAll(".v9-ws-notes-badge").length : -1;
-const listGap = handoffsHost.querySelector(".v9-handoff-cards")?.style?.gap ?? null;
-const dupCardSum = Boolean(handoffsHost.querySelector('[data-handoff-id="h-dup"]')?.querySelector(".v9-handoff-summary"));
-const keepCardSum = Boolean(handoffsHost.querySelector('[data-handoff-id="h-keep"]')?.querySelector(".v9-handoff-summary"));
-const unscopedProjBtn = Boolean(handoffsHost.querySelector(".v9-handoff-proj-btn"));
+const hasList = Boolean(handoffsHost.querySelector(".v9-ws-notes-list"));
+const hoRows = handoffsHost.querySelectorAll(".v9-ho-row");
+const alphaRow = handoffsHost.querySelector('[data-handoff-id="h-dup"]');
+const unscopedRowHasAlpha = (alphaRow?.textContent || "").includes("Alpha");
+alphaRow?.click();
+const drawerEl = handoffsHost.querySelector("#v9HandoffDrawer");
+const drawerOpen = Boolean(V9.HandoffDrawer.isOpen() && drawerEl && !drawerEl.hidden);
+const drawerActionLabels = drawerEl ? drawerEl.querySelectorAll("[data-handoff-action]").map((b) => b.textContent) : [];
+drawerEl?.querySelector("[data-handoff-close]")?.click();
 V9.state.soloProject = "alpha"; V9.HandoffsView.render(handoffsHost);
-const scopedProjBadge = Boolean(handoffsHost.querySelector(".v9-handoff-proj-btn")) || handoffsHost.querySelectorAll(".v9-ws-notes-badge").some((b) => b.textContent === "Alpha");
+const scopedTitle = handoffsHost.querySelector(".v9-handoffs-title")?.textContent || "";
 
 // 3. Git (v9_git_view.js, v9_git_inspector.js) & 4. Analytics (v9_project_view.js, v9_live_quota.js)
 (async () => {
   V9.state.soloProject = ""; const gitHost = document.getElementById("v9GitHost");
   await V9.GitView.init(gitHost);
-  const inspectTexts = gitHost.querySelectorAll(".v9-git-inspect-btn").map((b) => b.textContent);
-  const hasMiddot = gitHost.querySelectorAll(".v9-git-rollup-inline").some((el) => el.children.some((c) => c.nodeType === 3 && c.textContent.includes("\u00b7")));
+  const repoRows = gitHost.querySelectorAll(".v9-git-repo-row");
+  const repoRowCount = repoRows.length, inspectBtnCount = gitHost.querySelectorAll(".v9-git-inspect-btn").length;
   const dirtyPills = gitHost.querySelectorAll(".v9-git-pill.is-dirty").map((p) => p.textContent);
-  const cleanTokens = gitHost.querySelectorAll(".v9-git-rollup-meta-token").filter((t) => t.textContent === "Clean").length;
+  const cleanTokens = gitHost.querySelectorAll(".v9-git-clean-lbl").filter((t) => t.textContent === "Clean").length;
+  const clickedPid = repoRows[0]?.getAttribute("data-git-inspect") || "";
+  repoRows[0]?.click();
+  const clickedScope = V9.state.soloProject || "";
+  V9.state.soloProject = "";
   const inspHost = document.getElementById("v9GitInspHost");
   V9.GitInspector.renderInspector(inspHost, {
     selection: { kind: "commit", id: "abc1234", branch_name: "main", branch: { name: "main", sessions: [] },
@@ -261,10 +273,17 @@ const scopedProjBadge = Boolean(handoffsHost.querySelector(".v9-handoff-proj-btn
     model: { rollover_seam_steps: 700, status: {} }, commitFiles: [{ path: "web/v9/v9_git.css", status: "modified", added: 8, deleted: 3 }],
     diffScope: "commit", diff: { diff_text: "@@ -1 +1 @@\n+ok\n", files: [{ path: "web/v9/v9_git.css" }] },
   });
-  const poolSplit = inspHost.querySelector("#v9GitKpiGrid")?.querySelector('[data-tile="session_tokens"]')?.querySelector(".v9-kpi-foot")?.textContent || "";
-  const kpiLabels = inspHost.querySelector("#v9GitKpiGrid")?.querySelectorAll(".va-kpi-gauge-label").map((n) => n.textContent) || [];
+  const metaInline = inspHost.querySelector(".v9-git-meta-inline")?.textContent || "";
+  const gitKpi = inspHost.querySelector("#v9GitKpiGrid");
+  const kpiHiddenInitially = Boolean(gitKpi && gitKpi.hidden && gitKpi.classList.contains("hidden"));
+  inspHost.querySelector(".v9-git-metrics-toggle")?.click();
+  const kpiVisibleAfterToggle = Boolean(gitKpi && !gitKpi.hidden && !gitKpi.classList.contains("hidden"));
+  const kpiTileCount = gitKpi ? gitKpi.children.length : 0;
+  const poolSplit = gitKpi?.querySelector('[data-tile="session_tokens"]')?.querySelector(".v9-kpi-foot")?.textContent || "";
+  const kpiLabels = gitKpi?.querySelectorAll(".va-kpi-gauge-label").map((n) => n.textContent) || [];
   const treeDetails = (inspHost.querySelector(".v9-git-tree-body")?.querySelectorAll("details") || []).filter((d) => d.classList.contains("v9-git-tree-group")).length;
   const openDocsBtn = inspHost.querySelector("[data-git-open-docs]");
+  const timelineBtn = inspHost.querySelector("[data-git-toggle-timeline]");
 
   const scopedBundle = Object.assign({}, bundle, { project_scope: { project_id: "alpha", project_name: "Alpha", total_sessions: 2, active_sessions_count: 1, context_budget: { rollover_seam_steps: 700, max_session_steps: 850 }, share_of_workstation_pct: 42 } });
   V9.ProjectView.renderProjectKpis(scopedBundle);
@@ -272,8 +291,8 @@ const scopedProjBadge = Boolean(handoffsHost.querySelector(".v9-handoff-proj-btn
   V9.LiveQuota.render(scopedBundle);
   const bar = document.getElementById("v9ScopedPacerBar");
   console.log(JSON.stringify({
-    relaysRes, handoffsRes: { countsText, countsBadges, listGap, dupCardSum, keepCardSum, unscopedProjBtn, scopedProjBadge },
-    gitRes: { inspectTexts, hasMiddot, dirtyPills, cleanTokens, poolSplit, kpiLabels, treeDetails, openDocsText: openDocsBtn?.textContent || "", openDocsCls: openDocsBtn?.className || "", openDocsTone: openDocsBtn?.getAttribute("data-tone") || "" },
+    relaysRes, handoffsRes: { countsText, countsBadges, hasList, rowCount: hoRows.length, unscopedRowHasAlpha, drawerOpen, drawerActionLabels, scopedTitle },
+    gitRes: { repoRowCount, inspectBtnCount, dirtyPills, cleanTokens, clickedPid, clickedScope, metaInline, kpiHiddenInitially, kpiVisibleAfterToggle, kpiTileCount, poolSplit, kpiLabels, treeDetails, openDocsText: openDocsBtn?.textContent || "", openDocsCls: openDocsBtn?.className || "", openDocsTone: openDocsBtn?.getAttribute("data-tone") || "", timelineText: timelineBtn?.textContent || "" },
     analyticsRes: { kpiHtml, barFlat: bar.classList.contains("is-flat"), barHasCard: bar.classList.contains("v9-card"), barHidden: bar.classList.contains("hidden") },
   }));
 })().catch((e) => { console.error(e && e.stack ? e.stack : e); process.exit(1); });
@@ -286,13 +305,16 @@ const scopedProjBadge = Boolean(handoffsHost.querySelector(".v9-handoff-proj-btn
     assert "1 read" in r["discSummary"] and "1 skipped" in r["discSummary"] and "1 unseen" in r["discSummary"]
     h = res["handoffsRes"]
     assert re.fullmatch(r"\d+ staged \u00b7 \d+ in work \u00b7 \d+ shown", h["countsText"]) and h["countsBadges"] == 0
-    assert h["listGap"] == "" and not h["dupCardSum"] and h["keepCardSum"] and h["unscopedProjBtn"] and not h["scopedProjBadge"]
+    assert h["hasList"] and h["rowCount"] >= 2 and h["unscopedRowHasAlpha"] and h["drawerOpen"]
+    assert h["drawerActionLabels"] == ["Copy Run Prompt", "Copy Brief", "Open Docs"] and h["scopedTitle"] == "alpha \u00b7 Handoffs"
     g = res["gitRes"]
-    assert g["inspectTexts"] and all(t == "Inspect" for t in g["inspectTexts"]) and g["hasMiddot"]
-    assert g["dirtyPills"] and all(int(p.split()[0]) > 0 for p in g["dirtyPills"]) and g["cleanTokens"] >= 1
+    assert g["repoRowCount"] >= 1 and g["inspectBtnCount"] == 0 and g["clickedPid"] and g["clickedScope"] == g["clickedPid"]
+    assert "\u00b7" in g["metaInline"] and g["dirtyPills"] and all(int(p.split()[0]) > 0 for p in g["dirtyPills"]) and g["cleanTokens"] >= 1
+    assert g["kpiHiddenInitially"] and g["kpiVisibleAfterToggle"] and g["kpiTileCount"] == 4
     assert g["kpiLabels"] == ["Session Effort", "Session Tokens", "Branch Activity", "Branch Volume"]
     assert "Gemini 55% \u00b7 Partner 30% \u00b7 API 15%" in g["poolSplit"] and g["treeDetails"] == 0
-    assert g["openDocsText"] == "Open Docs & Captures" and "is-primary" not in g["openDocsCls"] and g["openDocsTone"] != "accent"
+    assert g["openDocsText"] == "Docs" and "is-primary" not in g["openDocsCls"] and g["openDocsTone"] != "accent"
+    assert g["timelineText"].startswith("Timeline (")
     a = res["analyticsRes"]
     assert "is-calm-border" in a["kpiHtml"] and 'data-state="nominal"' in a["kpiHtml"] and "700+ Steps" in a["kpiHtml"] and "New chat suggested" in a["kpiHtml"] and "Project Throughput" in a["kpiHtml"] and "v9-kpi-head-pill" in a["kpiHtml"]
     assert a["barFlat"] and not a["barHasCard"] and not a["barHidden"]
@@ -303,7 +325,7 @@ def test_v540_wave3b_dark_dividers_and_boot_reset_summary() -> None:
     from agy_nexus.web_boot import _extract_quota_summary
 
     chrome, cockpit = _read_css("v9_workbench_chrome.css"), _read_css("v9_cockpit.css")
-    for tok in ('[data-theme="dark"]', '[data-theme="dark-paper"]', "--v9-git-divider", "#v9Row2Bar", ".v9-git-insp-head", "#v9GitKpiGrid", ".v9-git-kpi-grid", ".v9-git-tree-card", ".v9-git-diff-hdr", ".v9-git-rail-host", ".v9-git-mobile-triggerbar"):
+    for tok in ('[data-theme="dark"]', '[data-theme="dark-paper"]', "--v9-git-divider", "#v9Row2Bar", ".v9-git-insp-head", "#v9GitKpiGrid", ".v9-git-kpi-grid", ".v9-git-tree-card", ".v9-git-diff-hdr", ".v9-git-metrics-strip", ".v9-git-diff-footer", ".v9-git-repo-row"):
         assert tok in chrome
     assert ':root:is([data-theme="dark"], [data-theme="dark-paper"])' in chrome and "color-scheme: dark;" in chrome and "scrollbar-width: thin;" in chrome
     assert ".v9-heat-scroll" in chrome and ".v9-git-drawer-timeline" in chrome and "@supports not (scrollbar-color: auto)" in chrome
@@ -372,6 +394,7 @@ V9.ProjectView.renderProjectKpis(scOk); const pvOkHtml = elems.v9KpiGrid.innerHT
       node: { sha: "abc1234", short_sha: "abc1234", subject: "Wave 3B", attribution: { conversation_id: "sess-12345678", effort: { steps: 120, context_budget: { rollover_seam_steps: 700, pct: 17 }, tokens: 5000, tool_calls: 9, quota_pool_split: { google_pct: 55, partner_pct: 30, hosted_pct: 15 } } } } },
     model: { rollover_seam_steps: 700, status: {} }, commitFiles: [{ path: "web/v9/v9_pool_popover.js", status: "modified", added: 8, deleted: 3 }],
     diffScope: "commit", diff: { diff_text: "@@ -1 +1 @@\n+ok\n", files: [{ path: "web/v9/v9_pool_popover.js" }] },
+    timelineOpen: false, onToggleTimeline: () => {},
   });
   const gModel = {
     repo_id: "alpha", branches: [{ name: "main", lane: 0 }, { name: "feat/x", lane: 1 }],
@@ -379,12 +402,12 @@ V9.ProjectView.renderProjectKpis(scOk); const pvOkHtml = elems.v9KpiGrid.innerHT
     uncommitted_nodes: [{ node_id: "wt_tip:wt_main", worktree_id: "wt_main", branch: "main", lane: 0, is_working_tip: true, is_dirty: true, dirty_count: 2, parents: ["abc1234"] }],
     commits: [{ sha: "abc1234", short_sha: "abc1234", branch: "main", lane: 0, subject: "Wave 3B", parents: [] }],
   };
-  V9.GitRail.renderRailAndDrawer({ railHost, drawerHost, mobileTriggerHost: mobHost }, { model: gModel }); V9.GitGraph.renderGraph(graphHost, gModel, {});
+  V9.GitRail.renderRailAndDrawer({ drawerHost }, { model: gModel }); V9.GitGraph.renderGraph(graphHost, gModel, {});
   const textOf = (el) => el.innerHTML || el.textContent || "";
   console.log(JSON.stringify({
     homePill, scopedPill, popOpenHtml, popWasOpen, sibsClosed, jumpCalls, popClosedAfterJump,
     homeKpiHtml, coolKpiHtml, pvOverHtml, pvOkHtml, pacerBarHtml,
-    gitHtml: [textOf(elems.v9GitHost), textOf(elems.v9GitInspHost), textOf(railHost), textOf(drawerHost), textOf(mobHost), textOf(graphHost)].join("\n"),
+    gitHtml: [textOf(elems.v9GitHost), textOf(elems.v9GitInspHost), textOf(drawerHost), textOf(graphHost)].join("\n"),
   }));
 })().catch((e) => { console.error(e && e.stack ? e.stack : e); process.exit(1); });
 """
@@ -406,8 +429,9 @@ def test_v540_wave3b_calm_pool_popover_and_everyday_wording(tmp_path: Path) -> N
     assert "Steps and Tools" in res["homeKpiHtml"] and "Tokens and Cache" in res["homeKpiHtml"]
     assert "Project Throughput" in res["pvOverHtml"] and "Tokens and Cache" in res["pvOverHtml"]
     pb = res["pacerBarHtml"]
-    assert "Gemini" in pb and "Partner" in pb and "5h reset in " in pb and "API Cap resets Jan 1" in pb
-    assert pb.index("5h reset in ") < pb.index("API Cap resets Jan 1")
+    assert "Gemini Pool" in pb and "Partner Pool" in pb and "Metered API" in pb
+    assert "%" not in pb and "$" not in pb and "API Cap resets" not in pb
+    assert pb.index("Gemini Pool") < pb.index("Partner Pool") < pb.index("Metered API")
 
     pv_all = res["pvOverHtml"] + "\n" + res["pvOkHtml"]
     for s in ("700+ Steps", "New chat suggested", "Project Throughput", "Context ", "Project", "Global", "project", "global tools"):
@@ -416,8 +440,9 @@ def test_v540_wave3b_calm_pool_popover_and_everyday_wording(tmp_path: Path) -> N
         assert bad not in pv_all
 
     gh = res["gitHtml"]
-    for s in ("uncommitted", "with local changes", "No commits yet", "worktree", "main worktree", "Context ", "Gemini ", "Partner "):
+    for s in ("uncommitted", "with local changes", "No commits yet", "worktree", "main worktree", "Timeline (", "Context ", "Gemini ", "Partner "):
         assert s in gh
     for bad in (" dirty", "active/dirty", "unborn", "Tier 1", "Tier 2", "Tier 3", "ctx "):
         assert bad not in gh
+
 

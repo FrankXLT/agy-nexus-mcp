@@ -707,11 +707,12 @@ console.log(JSON.stringify({{ navText, navTone, navHtml, navAria, navApiCap, nav
     assert res["navTone"] is None
     assert res["budgetPill"] == {"state": "crit", "label": "0% Cap Reached"}
     assert 'data-gov-state="crit">0% Cap Reached</span>' in res["govHtml"]
-    assert "0% Cap Reached" in res["footerHtml"]
+    assert all(lbl in res["footerHtml"] for lbl in ("Gemini Pool", "Partner Pool", "Metered API"))
+    assert all(tok not in res["footerHtml"] for tok in ("$", "%", "Cap Reached"))
 
 
 def test_swr_budget_signature_and_scoped_pill_cap_reached(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
-    """Verify SWR quota signature invalidation, cached bundle overlay + reset expiry, and scoped API pill Cap Reached."""
+    """Verify SWR quota signature invalidation, cached bundle overlay + reset expiry, and color-only scoped pacer legend."""
     from agy_nexus import gemini_spend_latch
 
     bg_dir, data_dir, brain_dir, config_dir = tmp_path / "bg", tmp_path / "data", tmp_path / "brain", tmp_path / "cfg"
@@ -771,10 +772,9 @@ console.log(JSON.stringify({ c1, c2, c3 }));
         node_body,
     )
     for k in ("c1", "c2", "c3"):
-        assert 'data-pool="api" data-tone="fault"' in res[k]
-        assert "API Cap reached" in res[k]
-        assert "v9-pool-cap-dot" in res[k]
-        assert 'title="Gemini API monthly spend cap reached"' in res[k]
+        assert all(p in res[k] for p in ('data-pool="google"', 'data-pool="partner"', 'data-pool="api"'))
+        assert all(lbl in res[k] for lbl in ("Gemini Pool", "Partner Pool", "Metered API"))
+        assert all(bad not in res[k] for bad in ('data-tone="fault"', "API Cap reached", "v9-pool-cap-dot", "$", "%"))
 
 
 
