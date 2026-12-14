@@ -77,8 +77,9 @@
     font-family: var(--font-mono); font-variant-numeric: var(--font-nums, tabular-nums); font-size: 11px; color: var(--text-secondary);
     overflow: hidden; text-overflow: ellipsis; white-space: nowrap; min-inline-size: 0; flex: 1 1 auto;
   }
+  .v9-git-metrics-strip.is-expanded .v9-git-metrics-summary { display: none; }
   .v9-git-metrics-toggle {
-    position: relative; box-sizing: border-box; display: inline-flex; align-items: center; justify-content: center; gap: 4px;
+    position: relative; box-sizing: border-box; display: inline-flex; align-items: center; justify-content: center; gap: 4px; margin-inline-start: auto;
     block-size: 26px; min-block-size: 26px; padding: 0 0.55rem; border: 1px solid var(--border-subtle); border-radius: var(--radius-sm, 6px);
     background: var(--bg-surface); color: var(--text-secondary); font-family: var(--font-sans); font-size: 11px; font-weight: 600; line-height: 1; white-space: nowrap; cursor: pointer; flex-shrink: 0;
   }
@@ -174,9 +175,9 @@
   .v9-git-workarea .v9-git-diff-reader { min-width: 0; max-width: 100%; overflow: hidden; border: 0; border-radius: 0; box-shadow: none; }
   .v9-git-workarea .v9-git-diff-body { max-height: clamp(280px, 64dvh, 740px); overflow-x: auto; overflow-y: auto; overscroll-behavior: contain; }
   .v9-git-workarea .v9-git-diff-body.is-wrapped { overflow-x: hidden; }
-  .v9-git-workarea .v9-git-file-btn { flex-wrap: wrap; row-gap: 3px; align-items: center; }
-  .v9-git-workarea .v9-git-file-path { flex: 1 1 130px; }
-  .v9-git-workarea .v9-git-file-meta { margin-inline-start: auto; }
+  .v9-git-workarea .v9-git-file-btn { flex-wrap: nowrap; align-items: center; gap: 6px; min-block-size: 32px; padding-block: 4px; }
+  .v9-git-workarea .v9-git-file-path { flex: 1 1 0%; min-inline-size: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .v9-git-workarea .v9-git-file-meta { flex-shrink: 0; margin-inline-start: auto; white-space: nowrap; }
 
   /* 6. Resting Right-Edge Rail (.v9-git-rail-panel, No Secondary Scrollbar) */
   .v9-git-rail-panel {
@@ -229,9 +230,9 @@
   .v9-git-drawer-scrim[data-active="false"] { pointer-events: none; opacity: 0; }
   .v9-git-drawer-scrim[data-pinned="true"], .v9-git-drawer-scrim.is-pinned { display: none; }
   .v9-git-drawer {
-    position: fixed; inset-block: 0; inset-inline-end: 0; width: min(440px, calc(100vw - 12px)); max-width: 100vw;
+    position: fixed; inset: 0; inline-size: 100%; width: 100%; max-inline-size: 100%; max-width: 100%; box-sizing: border-box;
     block-size: 100dvh; max-block-size: 100dvh; overflow: hidden; z-index: 60;
-    background: var(--v9-surface-1, var(--bg-surface)); color: var(--text-primary); border-left: 1px solid var(--v9-border, var(--border-subtle));
+    background: var(--v9-surface-1, var(--bg-surface)); color: var(--text-primary); border-left: 0;
     box-shadow: -12px 0 32px color-mix(in oklab, #000 18%, transparent); display: flex; flex-direction: column;
     transform: translateX(102%); visibility: hidden; overscroll-behavior: contain;
     transition: transform 180ms cubic-bezier(0.22, 1, 0.36, 1), visibility 0s linear 180ms;
@@ -263,10 +264,7 @@
     border-color: var(--v9-accent, var(--accent-primary)); color: var(--v9-accent, var(--accent-primary)); font-weight: 700;
     background: color-mix(in oklab, var(--v9-accent, var(--accent-primary)) 12%, var(--v9-surface-1, var(--bg-surface)));
   }
-  [data-theme="dark"] .v9-git-drawer-pin:is(.is-pinned, [aria-pressed="true"]),
-  [data-theme="dark-paper"] .v9-git-drawer-pin:is(.is-pinned, [aria-pressed="true"]) {
-    background: color-mix(in oklab, var(--v9-accent, var(--accent-primary)) 18%, var(--v9-surface-1, var(--bg-surface)));
-  }
+  :is([data-theme="dark"], [data-theme="dark-paper"]) .v9-git-drawer-pin:is(.is-pinned, [aria-pressed="true"]) { background: color-mix(in oklab, var(--v9-accent, var(--accent-primary)) 18%, var(--v9-surface-1, var(--bg-surface))); }
   .v9-git-drawer-filters {
     display: flex; flex-wrap: wrap; align-items: center; gap: 6px; min-width: 0; padding: 8px 14px;
     border-bottom: 1px solid var(--v9-border, var(--border-subtle)); background: var(--v9-surface-1, var(--bg-surface)); flex-shrink: 0;
@@ -276,9 +274,11 @@
     border: 1px solid var(--border-strong); border-radius: var(--radius-sm, 6px); background: var(--v9-surface-1, var(--bg-surface));
     color: var(--text-primary); font-family: var(--font-sans); font-size: 12px; font-weight: 500; line-height: 1.2; min-width: 0; max-width: 100%; flex: 1 1 112px;
   }
+  .v9-git-drawer-filters :is(select, .v9-git-select) { flex: 1 1 calc(33.33% - 6px); min-width: 92px; }
+  .v9-git-drawer-filters :is(input[type="search"], input[type="text"], .v9-git-search) { flex: 1 1 180px; min-width: 140px; }
   .v9-git-drawer-filters .v9-git-reset-btn {
     box-sizing: border-box; height: 28px; min-block-size: 28px; padding: 0 9px; border: 1px solid var(--border-strong); border-radius: var(--radius-sm, 6px);
-    background: var(--bg-elevated); color: var(--text-secondary); font-family: var(--font-sans); font-size: 11px; font-weight: 600; line-height: 1; white-space: nowrap; cursor: pointer; flex-shrink: 0;
+    background: var(--bg-elevated); color: var(--text-secondary); font-family: var(--font-sans); font-size: 11px; font-weight: 600; line-height: 1; white-space: nowrap; cursor: pointer; flex: 0 0 auto;
   }
   .v9-git-drawer-filters .v9-git-reset-btn:hover { border-color: var(--border-strong); color: var(--text-primary); background: var(--v9-surface-1, var(--bg-surface)); }
   .v9-git-drawer-filters :is(select, input, .v9-git-reset-btn):focus-visible { outline: 2px solid var(--v9-accent, var(--accent-primary)); outline-offset: 2px; }
@@ -475,21 +475,20 @@
     .v9-git-workarea .v9-git-tree-card { border-block-end: 0; max-height: clamp(320px, 68dvh, 740px); }
     .v9-git-workarea .v9-git-diff-reader { border-inline-start: 1px solid var(--v9-border, var(--border-subtle)); }
   }
-  @media (min-width: 820px) { .v9-git-drawer { width: 480px; } }
+  @media (min-width: 820px) { .v9-git-drawer { width: 480px; inset-inline-start: auto; inline-size: 480px; border-left: 1px solid var(--v9-border, var(--border-subtle)); } }
   @media (min-width: 1025px) { .v9-git-drawer { width: 480px; } }
   @media (min-width: 1440px) {
     .v9-git-drawer-pin { display: inline-flex; }
     .v9-git-scoped-shell[data-drawer-pinned="true"] { padding-inline-end: 480px; }
   }
-  .v9-git-workarea[data-files-collapsed="true"],
-  .v9-git-stage[data-files-collapsed="true"] .v9-git-workarea { grid-template-columns: minmax(0, 1fr); }
-  .v9-git-workarea[data-files-collapsed="true"] .v9-git-tree-card,
-  .v9-git-stage[data-files-collapsed="true"] .v9-git-workarea .v9-git-tree-card { display: none; }
-  .v9-git-workarea[data-files-collapsed="true"] .v9-git-diff-reader,
-  .v9-git-stage[data-files-collapsed="true"] .v9-git-workarea .v9-git-diff-reader { border-inline-start: 0; }
+  :is(#v9GitView, body) .v9-git-drawer-filters :is(select, .v9-git-select) { flex: 1 1 calc(33.33% - 6px); min-width: 92px; min-inline-size: 92px; max-inline-size: 100%; inline-size: auto; padding: 0 8px; }
+  :is(#v9GitView, body) .v9-git-drawer-filters :is(input[type="search"], input[type="text"], .v9-git-search) { flex: 1 1 180px; min-width: 140px; min-inline-size: 140px; max-inline-size: 100%; inline-size: auto; padding: 0 8px; }
+  :is(#v9GitView, body) .v9-git-drawer-filters .v9-git-reset-btn { flex: 0 0 auto; }
+  .v9-git-workarea[data-files-collapsed="true"], .v9-git-stage[data-files-collapsed="true"] .v9-git-workarea { grid-template-columns: minmax(0, 1fr); }
+  .v9-git-workarea[data-files-collapsed="true"] .v9-git-tree-card, .v9-git-stage[data-files-collapsed="true"] .v9-git-workarea .v9-git-tree-card { display: none; }
+  .v9-git-workarea[data-files-collapsed="true"] .v9-git-diff-reader, .v9-git-stage[data-files-collapsed="true"] .v9-git-workarea .v9-git-diff-reader { border-inline-start: 0; }
   @media (pointer: coarse) {
-    .v9-git-drawer-close::after, .v9-git-drawer-btn::after, .v9-git-files-restore::after,
-    .v9-git-files-toggle-btn::after, .v9-git-tree-toggle-btn::after { content: ""; position: absolute; inset: -8px -4px; }
+    .v9-git-drawer-close::after, .v9-git-drawer-btn::after, .v9-git-files-restore::after, .v9-git-files-toggle-btn::after, .v9-git-tree-toggle-btn::after { content: ""; position: absolute; inset: -8px -4px; }
     .v9-git-files-toggle::after { content: ""; position: absolute; inset: -7px -4px; }
     .v9-git-metrics-toggle::after { content: ""; position: absolute; inset: -9px -4px; }
   }

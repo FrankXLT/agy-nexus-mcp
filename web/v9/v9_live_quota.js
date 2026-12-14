@@ -106,7 +106,7 @@
       if (w <= 0 || h <= 0) return;
       const cw = chart.getWidth ? Math.round(chart.getWidth() || 0) : 0, ch = chart.getHeight ? Math.round(chart.getHeight() || 0) : 0;
       if (Math.abs(cw - w) > 1 || Math.abs(ch - h) > 1) chart.resize?.({ width: w, height: h });
-      if ((w < 380) !== slot.lastNarrow && lastBundle) render(lastBundle);
+      if ((w < 420) !== slot.lastNarrow && lastBundle) render(lastBundle);
     };
     slot.roCleanup = defaults?.observeChartResize ? defaults.observeChartResize(host, chart, { onResize }) : bindSlotRo(host, onResize);
   }
@@ -130,7 +130,7 @@
     const w = Math.round(host.clientWidth || winRef.innerWidth || 440), h = Math.round(host.clientHeight || 162);
     const cw = slot.chart.getWidth ? Math.round(slot.chart.getWidth() || 0) : w, ch = slot.chart.getHeight ? Math.round(slot.chart.getHeight() || 0) : h;
     if (host.clientWidth && host.clientHeight && (Math.abs(cw - w) > 1 || Math.abs(ch - h) > 1)) slot.chart.resize?.({ width: w, height: h });
-    slot.lastNarrow = w < 380;
+    slot.lastNarrow = w < 420;
     slot.chart.setOption(opt, true);
     if (!slot.roCleanup) attachSlotResize(winKey, host, slot.chart);
   }
@@ -260,8 +260,12 @@
       if (hasCl(bar)) bar.classList.add("hidden");
       return;
     }
-    if (hasCl(bar)) { bar.classList.remove("hidden"); bar.classList.remove("v9-card"); bar.classList.add("is-flat"); }
-    if (host) host.innerHTML = renderScopedPacerHtml();
+    if (hasCl(bar)) { bar.classList.remove("hidden"); bar.classList.remove("v9-card"); bar.classList.add("is-flat"); bar.classList.toggle("is-expanded", scopedPacerExpanded); }
+    if (host) {
+      host.innerHTML = scopedPacerExpanded ? "" : renderScopedPacerHtml();
+      if (hasCl(host)) host.classList.toggle("hidden", scopedPacerExpanded);
+      host.hidden = scopedPacerExpanded;
+    }
     if (btn) {
       btn.setAttribute?.("aria-expanded", scopedPacerExpanded ? "true" : "false");
       btn.textContent = scopedPacerExpanded ? "Hide Pacers" : "5h & 7d Pacers";
@@ -292,10 +296,10 @@
   }
   function tunePacerOption(opt, hostWidth, doc, tokens) {
     if (!opt || typeof opt !== "object") return { opt, tokens };
-    const cols = resolveThreePoolColors(doc, tokens), narrow = Number(hostWidth || 440) < 380, fs = narrow ? 10 : 10.5;
-    const nextGrid = Object.assign({}, opt.grid || {}, { left: narrow ? 47 : 50, right: narrow ? 10 : 12, top: 10, bottom: narrow ? 28 : 30, containLabel: false });
+    const cols = resolveThreePoolColors(doc, tokens), narrow = Number(hostWidth || 440) < 420, fs = narrow ? 10 : 10.5;
+    const nextGrid = Object.assign({}, opt.grid || {}, { left: narrow ? 54 : 56, right: 16, top: 12, bottom: narrow ? 34 : 36, containLabel: false });
     const tuneAx = (ax, isX) => (Array.isArray(ax) ? ax.map((a) => tuneAx(a, isX)) : (!ax || typeof ax !== "object" ? ax : Object.assign({}, ax, {
-      nameGap: isX ? (narrow ? 17 : 18) : (narrow ? 32 : 34), nameTextStyle: Object.assign({}, ax.nameTextStyle || {}, { fontSize: fs }), axisLabel: Object.assign({}, ax.axisLabel || {}, { fontSize: fs, margin: 4 }),
+      nameGap: isX ? (narrow ? 20 : 21) : (narrow ? 39 : 41), nameTextStyle: Object.assign({}, ax.nameTextStyle || {}, { fontSize: fs }), axisLabel: Object.assign({}, ax.axisLabel || {}, isX ? { fontSize: fs, margin: 8, alignMinLabel: ax.axisLabel?.alignMinLabel ?? "left", alignMaxLabel: ax.axisLabel?.alignMaxLabel ?? "right" } : { fontSize: fs, margin: 8 }),
     })));
     const series = Array.isArray(opt.series) ? opt.series.map((sr) => {
       if (!sr || typeof sr !== "object") return sr;
@@ -370,8 +374,8 @@
       ${renderPoolFooterLegendHtml()}`;
     const m5 = doc.getElementById("v9PacerHost5h"), m7 = doc.getElementById("v9PacerHost7d");
     if (m5 && m7) {
-      if (m5.clientWidth > 0 && (m5.clientWidth < 380) !== (w5 < 380)) t5 = buildTunedOpt("5h", pacerDoc, bundle, metric, m5.clientWidth, doc, tokens);
-      if (m7.clientWidth > 0 && (m7.clientWidth < 380) !== (w7 < 380)) t7 = buildTunedOpt("7d", pacerDoc, bundle, metric, m7.clientWidth, doc, tokens);
+      if (m5.clientWidth > 0 && (m5.clientWidth < 420) !== (w5 < 420)) t5 = buildTunedOpt("5h", pacerDoc, bundle, metric, m5.clientWidth, doc, tokens);
+      if (m7.clientWidth > 0 && (m7.clientWidth < 420) !== (w7 < 420)) t7 = buildTunedOpt("7d", pacerDoc, bundle, metric, m7.clientWidth, doc, tokens);
       mountPacerChart("5h", m5, t5.opt, t5.tokens); mountPacerChart("7d", m7, t7.opt, t7.tokens);
     } else if (BD.renderPacerFallbackSvg) {
       const tmp5 = { innerHTML: "" }, tmp7 = { innerHTML: "" };

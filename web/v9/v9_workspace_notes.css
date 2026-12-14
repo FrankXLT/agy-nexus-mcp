@@ -228,9 +228,10 @@
   :is(.v9-ho-md h3, .v9-ho-md h4, .v9-ho-md-h) { margin: 0.35rem 0 0; font-size: var(--ts-sm); font-weight: 700; line-height: 1.35; color: var(--text-primary); overflow-wrap: anywhere; }
   :is(.v9-ho-md h3:first-child, .v9-ho-md h4:first-child, .v9-ho-sec > .v9-ws-notes-sec-lbl + .v9-ho-md-h) { margin-block-start: 0; }
   .v9-ho-md p { margin: 0; font-size: var(--ts-base); line-height: 1.58; color: var(--text-primary); max-inline-size: var(--measure-prose, 72ch); overflow-wrap: anywhere; }
-  :is(.v9-ho-md :is(ul, ol), .v9-ho-md-list) { margin: 0; padding-inline-start: 1.2rem; display: flex; flex-direction: column; gap: 0.26rem; max-inline-size: var(--measure-prose, 72ch); font-size: var(--ts-base); line-height: 1.54; color: var(--text-primary); }
+  :is(.v9-ho-md :is(ul, ol), .v9-ho-md-list) { margin: 0; padding-inline-start: 0; list-style: none; display: flex; flex-direction: column; gap: 0.26rem; max-inline-size: var(--measure-prose, 72ch); font-size: var(--ts-base); line-height: 1.54; color: var(--text-primary); }
+  :is(.v9-ho-md li, .v9-ho-md-li) :is(ul, ol, .v9-ho-md-list) { padding-inline-start: 1rem; margin-block-start: 0.2rem; }
   :is(.v9-ho-md li, .v9-ho-md-li) { min-inline-size: 0; overflow-wrap: anywhere; }
-  :is(.v9-ho-md code:not(pre code), .v9-ho-inline-code) { display: inline; padding: 0.04rem 0.3rem; border: 1px solid var(--border-hairline); border-radius: var(--radius-xs); background: var(--bg-elevated); font-family: var(--font-mono); font-size: 0.88em; color: var(--text-primary); overflow-wrap: anywhere; }
+  :is(.v9-ho-md code:not(pre code), .v9-ho-inline-code) { display: inline; padding: 0.04rem 0.3rem; border: 1px solid var(--border-hairline); border-radius: var(--radius-xs); background: var(--bg-elevated); font-family: var(--font-mono); font-size: 0.88em; color: var(--text-primary); overflow-wrap: anywhere; box-decoration-break: clone; -webkit-box-decoration-break: clone; }
   :is(.v9-ho-md, .v9-ho-sec) strong { font-weight: 700; color: var(--text-primary); }
   .v9-ho-wf-footer { margin-block-start: 0.15rem; padding-block-start: 0.65rem; border-block-start: 1px solid var(--border-hairline); }
   :is([data-theme="dark"], [data-theme="dark-paper"]) .v9-ws-relay-drawer :is(.v9-ho-launch-card, .v9-ho-wf-footer, .v9-ho-inline-code, .v9-ho-md code:not(pre code)) { border-color: var(--v9-git-divider, var(--border-hairline)); }

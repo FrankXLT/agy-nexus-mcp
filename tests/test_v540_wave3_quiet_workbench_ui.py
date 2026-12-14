@@ -379,7 +379,9 @@ V9.QuotaCards.renderFourTileSummaryStrip(bCool); const coolKpiHtml = elems.v9Kpi
 const mcpWire = { protocol_handshakes: { mcp_servers: [{ scope: "workspace", project_ids: ["alpha"], tool_count: 5, schema_kb: 1.2 }, { scope: "global", tool_count: 10, schema_kb: 2.5 }] } };
 const scOver = Object.assign({}, b, { wire_telemetry: mcpWire, project_scope: { project_id: "alpha", project_name: "Alpha", total_sessions: 2, active_sessions_count: 1, context_budget: { rollover_seam_steps: 700, max_session_steps: 850 }, share_of_workstation_pct: 42 } });
 V9.ProjectView.renderProjectKpis(scOver); const pvOverHtml = elems.v9KpiGrid.innerHTML;
-V9.LiveQuota.render(scOver); const pacerBarHtml = document.getElementById("v9ScopedPacerBar").innerHTML + elems.v9ScopedPacerHost.innerHTML;
+V9.LiveQuota.render(scOver); if (elems.v9ScopedPacerHost.innerHTML !== "") throw new Error("Expected expanded pacer legend to stay hidden");
+document.getElementById("v9ScopedPacerToggleBtn").click();
+const pacerBarHtml = document.getElementById("v9ScopedPacerBar").innerHTML + elems.v9ScopedPacerHost.innerHTML;
 const scOk = Object.assign({}, scOver, { project_scope: Object.assign({}, scOver.project_scope, { context_budget: { rollover_seam_steps: 700, max_session_steps: 350 } }) });
 V9.ProjectView.renderProjectKpis(scOk); const pvOkHtml = elems.v9KpiGrid.innerHTML;
 (async () => {

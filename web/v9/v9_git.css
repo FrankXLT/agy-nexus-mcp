@@ -463,4 +463,10 @@
     .v9-git-mobile-back-btn::after, .v9-git-action-btn::after, .v9-git-more-btn::after, .v9-git-reset-btn::after, .v9-git-outer-btn::after { content: ""; position: absolute; inset: -7px -4px; }
     .v9-git-home-filter .va-tb-btn::after { content: ""; position: absolute; inset: -9px -2px; }
   }
+  @media (max-width: 767px), (pointer: coarse) {
+    #v9GitView .v9-git-home-filter { box-sizing: border-box; block-size: 28px; min-block-size: 28px; max-block-size: 28px; padding: 2px; gap: 2px; align-self: center; flex: 0 0 auto; }
+    #v9GitView .v9-git-home-filter .va-tb-btn { position: relative; box-sizing: border-box; block-size: 24px; min-block-size: 24px; max-block-size: 24px; min-inline-size: 0; padding: 0 0.55rem; line-height: 1; }
+    .v9-git-home-filter .va-tb-btn::after { content: ""; position: absolute; inset: -9px -2px; }
+    #v9GitView .v9-git-workarea .v9-git-file-btn { min-block-size: 32px; block-size: auto; }
+  }
 }

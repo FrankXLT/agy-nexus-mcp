@@ -412,6 +412,52 @@ def test_v540_p1_diff_redaction_and_bypass_hardening(
     assert hq_calls and hq_calls[0].get("auto_reconcile") is False and hq_calls[0].get("status_filter") == "IN_WORK"
 
 
+def test_v540_large_diff_pagination_giant_line_and_non_ascii() -> None:
+    """Verify zero-copy _sanitize_multifile_diff and bounded pagination on multi-MB diffs with giant non-ASCII lines."""
+    hdr = "diff --git a/big.js b/big.js\nindex 111..222 100644\n--- a/big.js\n+++ b/big.js\n@@ -1,2 +1,3 @@\n"
+    tok_ln = '+var token = "sk-liveSecretToken1234567890";\n'
+    giant_ln = '+var art = "' + ("░▒▓█" * 1_100_000) + '";\n'
+    big_diff = hdr + tok_ln + giant_ln
+    san, files_b, red_b, _ = git_diff._sanitize_multifile_diff(big_diff)
+    assert san is big_diff and red_b is False and files_b[0]["added"] == 2 and files_b[0]["deleted"] == 0
+
+    p0 = git_diff._paginate_and_scrub_diff(big_diff, 0, 50, 4096)
+    assert "sk-liveSecretToken" not in p0["diff_text"] and git_diff.REDACTED_SECRET in p0["diff_text"]
+    assert p0["secrets_scrubbed"] >= 1 and p0["truncated"] is True and p0["byte_length"] <= 4096 and p0["next_offset_lines"] == 6
+
+    p1 = git_diff._paginate_and_scrub_diff(big_diff, 6, 50, 4096)
+    assert p1["returned_lines"] == 1 and p1["byte_length"] <= 4096 and "░" in p1["diff_text"]
+    assert p1["truncated"] is True and p1["total_lines"] == 7
+
+    p_end = git_diff._paginate_and_scrub_diff(big_diff, 99, 50, 4096)
+    assert p_end["diff_text"] == "" and p_end["returned_lines"] == 0 and p_end["truncated"] is False and p_end["total_lines"] == 7
+
+
+def test_v540_large_diff_multiline_pem_lookback() -> None:
+    """Verify >64L PEM active-state tracking, mid-diff/EOF next_offset_lines, and LF-only alignment with \\u2028/\\r."""
+    pad_lines = [f"+pad_{i:04d} = '{'a' * 100}'\n" for i in range(1600)]
+    pem_hdr, pem_end = "+-----BEGIN RSA PRIVATE KEY-----\n", "+-----END RSA PRIVATE KEY-----\n"
+    pem_body = [f"+MIIEpAIBAAKCAQEA_BODY_{i:02d}\n" for i in range(73)]
+    pem_eof_diff = "".join(["diff --git a/a.py b/a.py\n", "@@ -1,1 +1,1675 @@\n", *pad_lines, pem_hdr, *pem_body, pem_end])
+    pem_start = 2 + len(pad_lines)
+    p_eof = git_diff._paginate_and_scrub_diff(pem_eof_diff, pem_start + 70, 20, 32768)
+    assert "MIIEpAIBAAKCAQEA_BODY_" not in p_eof["diff_text"] and git_diff.REDACTED_SECRET in p_eof["diff_text"]
+    assert p_eof["truncated"] is False and p_eof["next_offset_lines"] is None and p_eof["secrets_scrubbed"] >= 1
+
+    tail_lines = [f"+SAFE_AFTER_PEM_{i} = {i}\n" for i in range(3)]
+    pem_mid_diff = pem_eof_diff + "".join(tail_lines)
+    p1 = git_diff._paginate_and_scrub_diff(pem_mid_diff, pem_start + 70, 6, 32768)
+    assert "MIIEpAIBAAKCAQEA_BODY_" not in p1["diff_text"] and "SAFE_AFTER_PEM_0 = 0" in p1["diff_text"]
+    assert p1["truncated"] is True and p1["next_offset_lines"] == pem_start + 76
+    p2 = git_diff._paginate_and_scrub_diff(pem_mid_diff, p1["next_offset_lines"], 10, 32768)
+    assert p2["diff_text"].startswith("+SAFE_AFTER_PEM_1 = 1") and git_diff.REDACTED_SECRET not in p2["diff_text"]
+
+    uni_diff = "".join(["diff --git a/u.js b/u.js\n", "@@ -1,1 +1,1602 @@\n", *pad_lines, "+s = 'a\u2028b\rc';\n", "+NEXT_UNI = 1\n"])
+    pu = git_diff._paginate_and_scrub_diff(uni_diff, 2 + len(pad_lines), 1, 32768)
+    assert pu["returned_lines"] == 1 and pu["next_offset_lines"] == 2 + len(pad_lines) + 1
+    assert git_diff._paginate_and_scrub_diff(uni_diff, pu["next_offset_lines"], 1, 32768)["diff_text"] == "+NEXT_UNI = 1\n"
+
+
 def test_v540_wave_hygiene_pwa_assets_and_mcp_tool_parity() -> None:
     """Enforce <=500L/<=100L budgets, v9_demo_git.js in PWA_ASSETS, and unchanged 15/13 MCP tool counts."""
     wave_py = [

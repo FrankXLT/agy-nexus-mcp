@@ -108,10 +108,11 @@
     const name = isX ? (winKey === "7d" ? "Elapsed (0d .. 7d)" : "Elapsed (0h .. 5h)") : "Remaining %";
     return {
       type: "value", min: 0, max: 100, interval: isX ? (narrow ? 50 : (winKey === "7d" ? 25 : 20)) : 25,
-      name, nameLocation: "middle", nameGap: isX ? 21 : (narrow ? 31 : 35), nameTextStyle: { color: t.muted, fontSize: 11, fontFamily: t.fontMono },
+      name, nameLocation: "middle", nameGap: isX ? (narrow ? 20 : 21) : (narrow ? 39 : 41), nameTextStyle: { color: t.muted, fontSize: 11, fontFamily: t.fontMono },
       axisLine: isX ? { lineStyle: { color: t.spine } } : { show: false }, axisTick: { show: false },
       axisLabel: {
-        color: t.muted, fontSize: narrow ? 10 : 11, fontFamily: t.fontMono, margin: 6,
+        color: t.muted, fontSize: narrow ? 10 : 10.5, fontFamily: t.fontMono, margin: 8,
+        ...(isX ? { alignMinLabel: "left", alignMaxLabel: "right" } : {}),
         formatter: (v) => (!isX ? `${v}%` : (winKey === "7d" ? (v === 0 ? "0d" : (v === 100 ? "7d" : `${((v * 7) / 100).toFixed(1)}d`)) : `${Math.round((v * 5) / 10) / 10}h`)),
       },
       splitLine: { lineStyle: { color: t.grid, type: "dashed" } },
@@ -153,7 +154,7 @@
   function buildPacerChartOption(winKey, pacerDoc, bundle, stateOpts) {
     const opts = stateOpts && typeof stateOpts === "object" ? stateOpts : {};
     const normWin = normalizeWindowFilter(winKey) === "7d" ? "7d" : "5h", t = readThemeTokens(opts.themeDoc || getDoc());
-    const narrow = Number(opts.widthPx || 440) < 380, filter = normalizePoolFilter(opts.poolFilter);
+    const narrow = Number(opts.widthPx || 440) < 420, filter = normalizePoolFilter(opts.poolFilter);
     const proj = computeWindowProjection(normWin, pacerDoc, bundle, opts.metric || V9.state?.metric || "steps", filter), series = [];
     const visible = [filter.google ? [proj.pools.google, t.poolGemini] : null, filter.partner ? [proj.pools.partner, t.poolPartner] : null, filter.api ? [proj.pools.api, t.poolApi] : null].filter(Boolean);
     const flat100 = visible.map(([m]) => m).filter((m) => Boolean(m && m.activePts?.length >= 2 && m.activePts.every(([, y]) => y >= 99.95)));
@@ -171,7 +172,7 @@
           return `<strong>${esc(lbl)}</strong> \u00b7 ${esc(m.kind)}<br>Remaining: <strong>${fmtPct(m.y)}%</strong><br>Elapsed: ${esc(sp)} (${fmtPct(m.x)}%)`;
         },
       },
-      grid: { left: narrow ? 40 : 46, right: 14, top: 14, bottom: narrow ? 32 : 34, containLabel: false },
+      grid: { left: narrow ? 54 : 56, right: 16, top: 12, bottom: narrow ? 34 : 36, containLabel: false },
       xAxis: buildPacerAxis(true, normWin, t, narrow), yAxis: buildPacerAxis(false, normWin, t, narrow), series,
     };
   }
@@ -183,12 +184,12 @@
   function renderPacerFallbackSvg(host, winKey, opt, tokens) {
     if (!host) return;
     const t = tokens || readThemeTokens(getDoc()), normWin = normalizeWindowFilter(winKey) === "7d" ? "7d" : "5h";
-    const w = 480, h = 208, padL = 44, padR = 14, padT = 14, padB = 34, pw = w - padL - padR, ph = h - padT - padB;
+    const w = 480, h = 208, padL = 54, padR = 16, padT = 14, padB = 36, pw = w - padL - padR, ph = h - padT - padB;
     const pxN = (x) => padL + (clampPct(x) / 100) * pw, pyN = (y) => padT + ((100 - clampPct(y)) / 100) * ph;
     const px = (x) => pxN(x).toFixed(1), py = (y) => pyN(y).toFixed(1);
     const xTicks = normWin === "7d" ? [0, 25, 50, 75, 100] : [0, 20, 40, 60, 80, 100];
-    const xGrid = xTicks.map((tk) => `<line x1="${px(tk)}" y1="${padT}" x2="${px(tk)}" y2="${padT + ph}" stroke="${t.grid}" stroke-dasharray="3 3" /><text x="${px(tk)}" y="${padT + ph + 14}" text-anchor="middle" fill="${t.muted}" font-size="10" font-family="${esc(t.fontMono)}">${normWin === "7d" ? (tk === 0 ? "0d" : (tk === 100 ? "7d" : `${((tk * 7) / 100).toFixed(1)}d`)) : `${Math.round((tk * 5) / 100)}h`}</text>`).join("");
-    const yGrid = [0, 25, 50, 75, 100].map((tk) => `<line x1="${padL}" y1="${py(tk)}" x2="${padL + pw}" y2="${py(tk)}" stroke="${t.grid}" stroke-dasharray="3 3" /><text x="${padL - 6}" y="${Number(py(tk)) + 3}" text-anchor="end" fill="${t.muted}" font-size="10" font-family="${esc(t.fontMono)}">${tk}%</text>`).join("");
+    const xGrid = xTicks.map((tk) => `<line x1="${px(tk)}" y1="${padT}" x2="${px(tk)}" y2="${padT + ph}" stroke="${t.grid}" stroke-dasharray="3 3" /><text x="${px(tk)}" y="${padT + ph + 16}" text-anchor="${tk === 0 ? "start" : (tk === 100 ? "end" : "middle")}" fill="${t.muted}" font-size="10" font-family="${esc(t.fontMono)}">${normWin === "7d" ? (tk === 0 ? "0d" : (tk === 100 ? "7d" : `${((tk * 7) / 100).toFixed(1)}d`)) : `${Math.round((tk * 5) / 100)}h`}</text>`).join("");
+    const yGrid = [0, 25, 50, 75, 100].map((tk) => `<line x1="${padL}" y1="${py(tk)}" x2="${padL + pw}" y2="${py(tk)}" stroke="${t.grid}" stroke-dasharray="3 3" /><text x="${padL - 8}" y="${Number(py(tk)) + 3}" text-anchor="end" fill="${t.muted}" font-size="10" font-family="${esc(t.fontMono)}">${tk}%</text>`).join("");
     const ordered = (opt?.series || []).slice().sort((a, b) => (a.z ?? 0) - (b.z ?? 0));
     const sHtml = ordered.map((sr) => {
       const col = esc(sr.lineStyle?.color || t.poolGemini), lt = sr.lineStyle?.type || "solid", op = sr.lineStyle?.opacity ?? 1;

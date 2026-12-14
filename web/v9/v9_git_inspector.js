@@ -430,18 +430,25 @@
 
     let expanded = Boolean(s.metricsExpanded ?? s.opts?.metricsExpanded);
     const wrap = el("div", "v9-git-metrics-wrap"), strip = el("div", "v9-git-metrics-strip");
-    strip.appendChild(el("span", "v9-git-metrics-summary", `${fmtNum(steps)} steps \u00b7 ${fmtTok(sessionTok)} tokens \u00b7 ${fmtNum(brSessCount)} ${brSessCount === 1 ? "session" : "sessions"} \u00b7 ${fmtNum(brCommitCount)} ${brCommitCount === 1 ? "commit" : "commits"}`));
-    const toggleBtn = el("button", "v9-git-action-btn v9-git-metrics-toggle", "Metrics", { type: "button", "aria-expanded": String(expanded), "aria-controls": "v9GitKpiGrid" });
-    const grid = el("section", `va-kpi-gauge-grid v9-kpi-four-up v9-git-kpi-grid${expanded ? "" : " hidden"}`, null, { id: "v9GitKpiGrid", "aria-label": "Git session and branch telemetry", hidden: expanded ? undefined : "" });
-    grid.hidden = !expanded;
-    toggleBtn.addEventListener("click", () => {
-      expanded = !expanded;
+    const summaryEl = el("span", "v9-git-metrics-summary", `${fmtNum(steps)} steps \u00b7 ${fmtTok(sessionTok)} tokens \u00b7 ${fmtNum(brSessCount)} ${brSessCount === 1 ? "session" : "sessions"} \u00b7 ${fmtNum(brCommitCount)} ${brCommitCount === 1 ? "commit" : "commits"}`);
+    const toggleBtn = el("button", "v9-git-action-btn v9-git-metrics-toggle", null, { type: "button", "aria-expanded": String(expanded), "aria-controls": "v9GitKpiGrid" });
+    toggleBtn.appendChild(el("span", "v9-git-metrics-lbl", "Metrics"));
+    if (typeof document.createElementNS === "function") {
+      const svgNs = "http://www.w3.org/2000/svg", caret = document.createElementNS(svgNs, "svg"), path = document.createElementNS(svgNs, "path");
+      [["class", "v9-git-metrics-caret"], ["width", "10"], ["height", "10"], ["viewBox", "0 0 16 16"], ["fill", "none"], ["aria-hidden", "true"]].forEach(([k, v]) => caret.setAttribute(k, v));
+      [["d", "M4 6l4 4 4-4"], ["stroke", "currentColor"], ["stroke-width", "1.8"], ["stroke-linecap", "round"], ["stroke-linejoin", "round"]].forEach(([k, v]) => path.setAttribute(k, v));
+      caret.appendChild(path); toggleBtn.appendChild(caret);
+    }
+    const grid = el("section", "va-kpi-gauge-grid v9-kpi-four-up v9-git-kpi-grid", null, { id: "v9GitKpiGrid", "aria-label": "Git session and branch telemetry", hidden: expanded ? undefined : "" });
+    const syncOpen = () => {
       toggleBtn.setAttribute("aria-expanded", String(expanded));
-      grid.hidden = !expanded;
-      grid.classList.toggle("hidden", !expanded);
-      s.onToggleMetrics?.(expanded);
-    });
-    strip.appendChild(toggleBtn);
+      grid.hidden = !expanded; grid.classList.toggle("hidden", !expanded);
+      summaryEl.hidden = expanded; summaryEl.classList.toggle("hidden", expanded);
+      strip.classList.toggle("is-expanded", expanded);
+    };
+    syncOpen();
+    toggleBtn.addEventListener("click", () => { expanded = !expanded; syncOpen(); s.onToggleMetrics?.(expanded); });
+    strip.append(summaryEl, toggleBtn);
     grid.append(
       buildKpiCard({ tile: "session_effort", label: "Session Effort", state: eff ? ctxState : "idle", pill: hasCtx ? `Context ${ctxPct}%` : "Unlinked", pillState: ctxState, pillOk: ctxState === "nominal", value: `${fmtNum(steps)} steps`, sub: `${fmtNum(tools)} tool calls and +${fmtNum(add)} and -${fmtNum(del)} lines` }),
       buildKpiCard({ tile: "session_tokens", label: "Session Tokens", state: eff ? "nominal" : "idle", pill: sessModel, pillState: sessModel === "Unlinked" ? "idle" : "nominal", pillOk: false, value: fmtTok(sessionTok), sub: splitTxt }),

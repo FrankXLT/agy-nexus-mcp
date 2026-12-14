@@ -380,7 +380,7 @@
   @media (max-width: 679px) {
     #v9Row2Bar.v9-row2-bar.is-mobile-hidden, #v9Row2Bar.is-mobile-hidden, #v9Row2Bar:has(#v9Row2Right:is([data-view="handoffs"], [data-view="relays"], [data-view="git"])) { display: none; }
     html { scroll-padding-top: 90px; }
-    body { padding-block-end: 72px; }
+    body { padding-block-end: calc(88px + env(safe-area-inset-bottom, 0px)); }
     #v9Topbar.v9-topbar { block-size: 46px; min-block-size: 46px; max-block-size: 46px; flex-wrap: nowrap; padding: 0 8px; gap: 4px; }
     #v9Topbar .v9-topbar-left, #v9Topbar .v9-scope-crumb { gap: 4px; min-inline-size: 0; flex: 1 1 auto; }
     #v9Topbar .v9-topbar-right:not(.hidden) { display: flex; flex-wrap: nowrap; align-items: center; justify-content: flex-end; gap: 4px; flex: 0 0 auto; min-inline-size: 0; }

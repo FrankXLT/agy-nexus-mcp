@@ -23,6 +23,7 @@ _PEM_KEY_RE = re.compile(
     r"-----BEGIN [A-Z0-9 ]*PRIVATE KEY-----(?:(?!\n(?:diff --|@@ ))[\s\S])*?"
     r"(?:-----END [A-Z0-9 ]*PRIVATE KEY-----|(?=\n(?:diff --|@@ )|\Z))"
 )
+_PEM_BEGIN_RE = re.compile(r"-----BEGIN [A-Z0-9 ]*PRIVATE KEY-----")
 _TOKEN_RES = (
     re.compile(r"\bAIza[0-9A-Za-z_-]{20,}"), re.compile(r"\bsk-[A-Za-z0-9_-]{16,}"),
     re.compile(r"\bgh[pou]_[A-Za-z0-9]{16,}"), re.compile(r"\bgithub_pat_[A-Za-z0-9_]{20,}"),
@@ -258,32 +259,69 @@ def _extract_section_paths(lines: list[str]) -> tuple[str, list[str]]:
     return (clean[0] if clean else ""), clean
 
 
+def _is_blank_span(text: str, s: int, e: int) -> bool:
+    return True if e <= s else (not text[s:e].strip() if e - s <= 4096 else (False if text[s : s + 4096].strip() else not text[s:e].strip()))
+
+def _next_diff_boundary(text: str, start: int, end: int) -> int:
+    pos = start
+    while pos < end:
+        nl = text.find("\ndiff --", pos, end)
+        if nl < 0: return end
+        cand = nl + 1
+        if text.startswith(("diff --git ", "diff --cc ", "diff --combined "), cand): return cand
+        pos = cand
+    return end
+
+def _extract_header_lines(raw_diff: str, s: int, e: int, limit: int = 14) -> list[str]:
+    lines, pos = [], s
+    while pos < e and len(lines) < limit:
+        nl = raw_diff.find("\n", pos, e); le = (nl + 1) if nl >= 0 else e
+        lines.append(raw_diff[pos:le]); pos = le
+    return lines
+
+def _scan_section_body(raw_diff: str, s: int, e: int) -> tuple[int, int, int, int]:
+    pos, added, deleted = s, 0, 0
+    while pos < e:
+        nl = raw_diff.find("\n", pos, e); le = (nl + 1) if nl >= 0 else e
+        if (raw_diff.find("GIT binary patch", pos, le) >= 0 and raw_diff[pos:le].strip() == "GIT binary patch") or (raw_diff.startswith("Binary files ", pos) and raw_diff[pos:le].rstrip().endswith(" differ")):
+            return pos, le, added, deleted
+        c0 = raw_diff[pos]
+        if c0 == "+" and not raw_diff.startswith("+++ ", pos): added += 1
+        elif c0 == "-" and not raw_diff.startswith("--- ", pos): deleted += 1
+        pos = le
+    return -1, -1, added, deleted
+
 def _sanitize_multifile_diff(raw_diff: str) -> tuple[str, list[dict[str, Any]], bool, str]:
-    if not raw_diff.strip(): return "", [], False, ""
-    out_chunks, files, any_redacted, redaction_reason = [], [], False, ""
-    for chunk in re.split(r"(?m)^(?=diff --(?:git|cc|combined) )", raw_diff):
-        if not chunk.strip(): continue
-        lines = chunk.splitlines(keepends=True)
-        primary, all_cands = _extract_section_paths(lines)
+    n = len(raw_diff)
+    if _is_blank_span(raw_diff, 0, n): return "", [], False, ""
+    out_entries: list[tuple[int, int] | str] = []
+    files: list[dict[str, Any]] = []
+    any_redacted, redaction_reason, rewritten, s = False, "", False, 0
+    while s < n:
+        e = _next_diff_boundary(raw_diff, s, n)
+        if _is_blank_span(raw_diff, s, e):
+            rewritten = True; s = e; continue
+        primary, all_cands = _extract_section_paths(_extract_header_lines(raw_diff, s, e))
         blocked_res = next(((True, b[1]) for p in all_cands if (b := is_blocked_git_diff_path(p))[0]), (False, ""))
         if blocked_res[0]:
-            any_redacted, redaction_reason = True, redaction_reason or blocked_res[1]
+            any_redacted, redaction_reason, rewritten = True, redaction_reason or blocked_res[1], True
             safe_p = scrub_home_paths(primary or "redacted")
-            out_chunks.append(f"diff --git a/{safe_p} b/{safe_p}\n# [REDACTED: {blocked_res[1]}]\n")
+            out_entries.append(f"diff --git a/{safe_p} b/{safe_p}\n# [REDACTED: {blocked_res[1]}]\n")
             files.append({"path": safe_p, "is_sensitive": True, "redacted": True, "is_binary": False, "added": 0, "deleted": 0})
-            continue
-        bin_idx = next((idx for idx, ln in enumerate(lines) if ln.strip() == "GIT binary patch" or (ln.startswith("Binary files ") and ln.rstrip().endswith(" differ"))), -1)
-        if bin_idx >= 0:
-            header = [ln for ln in lines[:bin_idx] if not ln.startswith(("GIT binary patch", "literal ", "delta "))]
-            marker = lines[bin_idx] if lines[bin_idx].startswith("Binary files ") else f"Binary files a/{primary} and b/{primary} differ\n"
-            out_chunks.append("".join([*header, marker]))
+            s = e; continue
+        bin_s, bin_e, added, deleted = _scan_section_body(raw_diff, s, e)
+        if bin_s >= 0:
+            rewritten = True
+            header = [ln for ln in raw_diff[s:bin_s].splitlines(keepends=True) if not ln.startswith(("GIT binary patch", "literal ", "delta "))]
+            marker = raw_diff[bin_s:bin_e] if raw_diff.startswith("Binary files ", bin_s) else f"Binary files a/{primary} and b/{primary} differ\n"
+            out_entries.append("".join([*header, marker]))
             files.append({"path": scrub_home_paths(primary), "is_sensitive": False, "redacted": False, "is_binary": True, "added": 0, "deleted": 0})
-            continue
-        added = sum(1 for ln in lines if ln.startswith("+") and not ln.startswith("+++ "))
-        deleted = sum(1 for ln in lines if ln.startswith("-") and not ln.startswith("--- "))
-        out_chunks.append(chunk)
+            s = e; continue
+        out_entries.append((s, e))
         files.append({"path": scrub_home_paths(primary), "is_sensitive": False, "redacted": False, "is_binary": False, "added": added, "deleted": deleted})
-    return "".join(out_chunks), files, any_redacted, redaction_reason
+        s = e
+    out_text = "".join(ent if isinstance(ent, str) else raw_diff[ent[0]:ent[1]] for ent in out_entries) if rewritten else raw_diff
+    return out_text, files, any_redacted, redaction_reason
 
 
 def _build_untracked_diff(scan_root: Path, clean_path: str) -> tuple[str, list[dict[str, Any]], bool, str]:
@@ -328,27 +366,78 @@ def _build_untracked_diff(scan_root: Path, clean_path: str) -> tuple[str, list[d
     return "".join(chunks), files, any_redacted, redaction_reason
 
 
-def _paginate_and_scrub_diff(raw_diff: str, offset_lines: int, max_lines: int, max_bytes: int) -> dict[str, Any]:
-    scrubbed, secrets_scrubbed = scrub_git_secrets(raw_diff)
-    if not scrubbed:
-        return {"diff_text": "", "total_lines": 0, "returned_lines": 0, "byte_length": 0, "truncated": False, "next_offset_lines": None, "secrets_scrubbed": secrets_scrubbed}
-    lines = scrubbed.splitlines(keepends=True)
-    total_lines, kept, used_bytes, byte_truncated = len(lines), [], 0, False
-    for idx, ln in enumerate(lines[offset_lines : offset_lines + max_lines]):
+def _split_lf_keepends(text: str) -> list[str]:
+    if not text: return []
+    parts = text.split("\n"); return [f"{p}\n" for p in parts[:-1]] + ([parts[-1]] if parts[-1] else [])
+
+def _step_pem_state(raw_diff: str, pos: int, le: int, active_pem: str) -> str:
+    if raw_diff.startswith(("diff --", "@@ "), pos): return ""
+    if (le - pos) > 65536: return active_pem
+    hi = min(le, pos + 4096); end_pos = raw_diff.find("-----END ", pos, hi)
+    if beg_m := _PEM_BEGIN_RE.search(raw_diff, pos, hi): return "" if (end_pos >= 0 and end_pos > beg_m.end()) else f"{beg_m.group(0)}\n"
+    return "" if (active_pem and end_pos >= 0) else active_pem
+
+def _scrub_bounded_units(target_parts: list[str], entry_pem: str) -> tuple[list[tuple[str, int]], int]:
+    if not entry_pem and not any("-----BEGIN " in p for p in target_parts):
+        scrubbed, n_sc = scrub_git_secrets("".join(target_parts))
+        return [(ln, 1) for ln in _split_lf_keepends(scrubbed)], n_sc
+    units, pem_buf, cur_pem, hdr_pending, total_sc = [], [], entry_pem, bool(entry_pem), 0
+    def _flush() -> None:
+        nonlocal hdr_pending, total_sc
+        if not pem_buf: return
+        prefix = entry_pem if hdr_pending else ""; hdr_pending = False
+        k, had_nl = len(pem_buf), pem_buf[-1].endswith("\n"); sc, n_sc = scrub_git_secrets(f"{prefix}{''.join(pem_buf)}"); total_sc += n_sc; pem_buf.clear()
+        sc = f"{sc}\n" if (had_nl and not sc.endswith("\n")) else sc; sc_lines = _split_lf_keepends(sc) or [""]
+        units.append((sc_lines[0], max(1, k - len(sc_lines) + 1))); units.extend((ln, 1) for ln in sc_lines[1:])
+    for part in target_parts:
+        if part.startswith(("diff --", "@@ ")): _flush(); cur_pem = ""
+        elif len(part) <= 65536 and (beg_m := _PEM_BEGIN_RE.search(part, 0, 4096)):
+            _flush()
+            if part.find("-----END ", beg_m.end(), 4096) < 0: cur_pem = f"{beg_m.group(0)}\n"; hdr_pending = False; pem_buf.append(part); continue
+            cur_pem = ""
+        elif cur_pem:
+            pem_buf.append(part)
+            if len(part) <= 65536 and "-----END " in part[:4096]: _flush(); cur_pem = ""
+            continue
+        sc, n_sc = scrub_git_secrets(part); total_sc += n_sc; units.extend((ln, 1) for ln in _split_lf_keepends(sc))
+    _flush(); return units, total_sc
+
+def _slice_page_bytes(units: list[tuple[str, int]], total_lines: int, offset_lines: int, max_bytes: int, secrets_scrubbed: int, pre_truncated: bool) -> dict[str, Any]:
+    kept, used_bytes, raw_consumed, byte_truncated = [], 0, 0, False
+    for idx, (ln, raw_span) in enumerate(units):
         ln_bytes = len(ln.encode("utf-8"))
-        if used_bytes + ln_bytes <= max_bytes:
-            kept.append(ln); used_bytes += ln_bytes
+        if used_bytes + ln_bytes <= max_bytes: kept.append(ln); used_bytes += ln_bytes; raw_consumed += raw_span
         else:
-            if idx == 0: kept.append(ln.encode("utf-8")[:max_bytes].decode("utf-8", errors="ignore"))
+            if idx == 0: kept.append(ln.encode("utf-8")[:max_bytes].decode("utf-8", errors="ignore")); raw_consumed += raw_span
             byte_truncated = True; break
-    diff_text = "".join(kept)
-    returned_lines = len(kept)
-    truncated = byte_truncated or (offset_lines + returned_lines < total_lines)
-    return {
-        "diff_text": diff_text, "total_lines": total_lines, "returned_lines": returned_lines,
-        "byte_length": len(diff_text.encode("utf-8")), "truncated": truncated,
-        "next_offset_lines": (offset_lines + returned_lines) if truncated else None, "secrets_scrubbed": secrets_scrubbed,
-    }
+    diff_text = "".join(kept); returned_lines = len(kept)
+    truncated = byte_truncated or pre_truncated or (offset_lines + raw_consumed < total_lines)
+    return {"diff_text": diff_text, "total_lines": total_lines, "returned_lines": returned_lines, "byte_length": len(diff_text.encode("utf-8")), "truncated": truncated, "next_offset_lines": (offset_lines + raw_consumed) if truncated else None, "secrets_scrubbed": secrets_scrubbed}
+
+def _paginate_and_scrub_diff(raw_diff: str, offset_lines: int, max_lines: int, max_bytes: int) -> dict[str, Any]:
+    offset_lines = max(0, int(offset_lines or 0))
+    if not raw_diff: return _slice_page_bytes([], 0, offset_lines, max_bytes, 0, False)
+    if len(raw_diff) <= max(max_bytes * 2, 131072):
+        scrubbed, secrets_scrubbed = scrub_git_secrets(raw_diff)
+        if not scrubbed: return _slice_page_bytes([], 0, offset_lines, max_bytes, secrets_scrubbed, False)
+        lines = scrubbed.splitlines(keepends=True)
+        return _slice_page_bytes([(ln, 1) for ln in lines[offset_lines : offset_lines + max_lines]] if max_lines > 0 else [], len(lines), offset_lines, max_bytes, secrets_scrubbed, False)
+    n, target_end = len(raw_diff), offset_lines + max(0, max_lines)
+    target_spans, total_lines, pos, active_pem, entry_pem = [], 0, 0, "", ""
+    while pos < n:
+        nl = raw_diff.find("\n", pos); le = (nl + 1) if nl >= 0 else n
+        if total_lines < offset_lines: active_pem = _step_pem_state(raw_diff, pos, le, active_pem)
+        elif total_lines == offset_lines: entry_pem = "" if raw_diff.startswith(("diff --", "@@ "), pos) else active_pem
+        if offset_lines <= total_lines < target_end: target_spans.append((pos, le))
+        total_lines += 1; pos = le
+    if max_lines <= 0 or offset_lines >= total_lines or not target_spans: return _slice_page_bytes([], total_lines, offset_lines, max_bytes, 0, False)
+    char_cap, target_parts, collected_chars, pre_truncated = max(max_bytes * 4, 32768) + 4096, [], 0, False
+    for idx, (a, b) in enumerate(target_spans):
+        if idx == 0 and (b - a) > char_cap: target_parts.append(raw_diff[a : a + char_cap]); pre_truncated = True; break
+        if idx > 0 and ((b - a) > char_cap or collected_chars >= char_cap): pre_truncated = True; break
+        target_parts.append(raw_diff[a:b]); collected_chars += (b - a)
+    units, secrets_scrubbed = _scrub_bounded_units(target_parts, entry_pem)
+    return _slice_page_bytes(units, total_lines, offset_lines, max_bytes, secrets_scrubbed, pre_truncated)
 
 
 def _run_scoped_git_diff(scan_root: Path, eff_scope: str, clean_path: str, clean_commit: str, clean_base: str) -> tuple[int, str, str]:
