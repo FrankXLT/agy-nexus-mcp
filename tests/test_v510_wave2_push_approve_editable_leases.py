@@ -667,7 +667,7 @@ function buildApproveEnv({ search = "", pathname = "/web/approve", bootAuth = nu
     const cls = new Set((attrs.class || "").split(/\s+/).filter(Boolean));
     const listeners = {};
     const nodeAttrs = Object.assign({}, attrs);
-    const dataset = {};
+    const dataset = new Proxy({}, { set: (t, k, v) => { t[k] = String(v); return true; } });
     for (const [k, v] of Object.entries(attrs)) {
       if (k.startsWith("data-")) {
         dataset[k.slice(5).replace(/-([a-z0-9])/g, (_, c) => c.toUpperCase())] = String(v);
@@ -863,7 +863,7 @@ function buildApproveEnv({ search = "", pathname = "/web/approve", bootAuth = nu
   // Timer stopped cleanly on done()
   assert.ok(e3.intervals.every((h) => h.cleared));
 
-  // 4. Standing scope hides durR / idlR and sends standing payload
+  // 4. Standing scope keeps durR visible with "No Expiry" pill active, disables idlR/idlePills, and sends standing payload
   const e4 = buildApproveEnv({
     bootAuth: {
       unlocked: true,
@@ -872,8 +872,34 @@ function buildApproveEnv({ search = "", pathname = "/web/approve", bootAuth = nu
   });
   e4.byId.scopeS.value = "standing_read_only";
   e4.byId.scopeS.dispatchEvent({ type: "change" });
-  assert.equal(e4.byId.durR.classList.contains("hidden"), true);
-  assert.equal(e4.byId.idlR.classList.contains("hidden"), true);
+  assert.equal(e4.byId.durR.classList.contains("hidden"), false);
+  assert.equal(e4.durPills[3].disabled, false);
+  assert.equal(e4.durPills[3].getAttribute("aria-disabled"), "false");
+  assert.equal(e4.durPills[3].getAttribute("aria-pressed"), "true");
+  assert.equal(e4.byId.idlR.classList.contains("hidden"), false);
+  assert.equal(e4.byId.idlR.classList.contains("off"), true);
+  assert.ok(e4.idlePills.every((p) => p.disabled === true && p.getAttribute("aria-disabled") === "true" && p.getAttribute("aria-pressed") === "false"));
+
+  // Switching to read_write / read_handoff disables the "No Expiry" pill
+  for (const timedScope of ["read_write", "read_handoff"]) {
+    e4.byId.scopeS.value = timedScope;
+    e4.byId.scopeS.dispatchEvent({ type: "change" });
+    assert.equal(e4.durPills[3].disabled, true);
+    assert.equal(e4.durPills[3].getAttribute("aria-disabled"), "true");
+  }
+
+  // Switching back to read_only and tapping "No Expiry" (durPills[3]) activates standing_read_only and sends standing payload
+  e4.byId.scopeS.value = "read_only";
+  e4.byId.scopeS.dispatchEvent({ type: "change" });
+  assert.equal(e4.durPills[3].disabled, false);
+  e4.byId.reqP.dispatchEvent({ type: "click", target: e4.durPills[3] });
+  assert.equal(e4.byId.scopeS.value, "standing_read_only");
+  assert.equal(e4.byId.durR.classList.contains("hidden"), false);
+  assert.equal(e4.durPills[3].disabled, false);
+  assert.equal(e4.durPills[3].getAttribute("aria-pressed"), "true");
+  assert.equal(e4.byId.idlR.classList.contains("off"), true);
+  assert.ok(e4.idlePills.every((p) => p.disabled === true && p.getAttribute("aria-disabled") === "true" && p.getAttribute("aria-pressed") === "false"));
+
   e4.byId.appB.dispatchEvent({ type: "click" });
   await new Promise((r) => setTimeout(r, 10));
   assert.deepEqual(e4.fetchCalls[0].body, { action: "approve", scope: "read_only", standing: true });
@@ -998,7 +1024,7 @@ function makeNode(tag, id, attrs = {}, byId = null) {
   }
   const scopeSel = makeNode("select", "v9ApprovalScopeSelect", { value: "read_only" }, byId);
   dlg.appendChild(scopeSel);
-  const durPills = [2, 4, 8].map((h) => dlg.appendChild(makeNode("button", "", { "data-v9-lease-duration": String(h) })));
+  const durPills = [2, 4, 8, 0].map((h) => dlg.appendChild(makeNode("button", "", { "data-v9-lease-duration": String(h) })));
   const idlePills = [3600, 7200, 14400].map((s) => dlg.appendChild(makeNode("button", "", { "data-v9-lease-idle": String(s) })));
   const denyBtn = dlg.appendChild(makeNode("button", "v9ApprovalDenyBtn", { "data-v9-lease-action": "deny" }, byId));
   const appBtn = dlg.appendChild(makeNode("button", "v9ApprovalApproveBtn", { "data-v9-lease-action": "approve", "data-v9-lease-hours": "4" }, byId));
@@ -1074,19 +1100,32 @@ function makeNode(tag, id, attrs = {}, byId = null) {
   assert.equal(idlePills[2].disabled, true);
   assert.equal(idlePills[2].getAttribute("aria-disabled"), "true");
 
-  // Switch to standing_read_only -> hides duration & idle rows, updates expiry text
+  // Switch to standing_read_only -> keeps duration & idle rows visible, disables idle row/pills, presses No Expiry pill, updates expiry text
   scopeSel.value = "standing_read_only";
   scopeSel.dispatchEvent({ type: "change" });
-  assert.equal(byId.v9ApprovalDurationRow.classList.contains("hidden"), true);
-  assert.equal(byId.v9ApprovalIdleRow.classList.contains("hidden"), true);
+  assert.equal(byId.v9ApprovalDurationRow.classList.contains("hidden"), false);
+  assert.equal(byId.v9ApprovalIdleRow.classList.contains("hidden"), false);
+  assert.equal(byId.v9ApprovalIdleRow.classList.contains("is-disabled"), true);
+  assert.ok(idlePills.every((p) => p.disabled === true && p.getAttribute("aria-disabled") === "true" && p.getAttribute("aria-pressed") === "false"));
+  assert.equal(durPills[3].disabled, false);
+  assert.equal(durPills[3].getAttribute("aria-disabled"), "false");
+  assert.equal(durPills[3].getAttribute("aria-pressed"), "true");
   assert.equal(byId.v9ApprovalExpiry.textContent, "Until revoked");
   assert.equal(appBtn.textContent, "Approve Standing");
 
-  // Switch back to read_write -> rows unhide and approve sends {action:"approve", duration_hours:2, scope:"read_write", revisit_seconds:7200}
+  // Switch back to read_write -> removes is-disabled, re-enables idle pills (within 2h), disables No Expiry pill, and restores timed approval
   scopeSel.value = "read_write";
   scopeSel.dispatchEvent({ type: "change" });
   assert.equal(byId.v9ApprovalDurationRow.classList.contains("hidden"), false);
   assert.equal(byId.v9ApprovalIdleRow.classList.contains("hidden"), false);
+  assert.equal(byId.v9ApprovalIdleRow.classList.contains("is-disabled"), false);
+  assert.equal(idlePills[0].disabled, false);
+  assert.equal(idlePills[1].disabled, false);
+  assert.equal(idlePills[1].getAttribute("aria-pressed"), "true");
+  assert.equal(durPills[3].disabled, true);
+  assert.equal(durPills[3].getAttribute("aria-disabled"), "true");
+  assert.equal(durPills[3].getAttribute("aria-pressed"), "false");
+  assert.equal(appBtn.textContent, "Approve");
 
   appBtn.dispatchEvent({ type: "click" });
   await new Promise((r) => setTimeout(r, 10));

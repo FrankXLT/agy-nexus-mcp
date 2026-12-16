@@ -69,21 +69,13 @@ def _load_projects_map() -> dict[str, dict[str, Any]]:
                 if not isinstance(res, dict):
                     continue
                 git_folder = res.get("gitFolder") or {}
-                uri = (
-                    (git_folder.get("folderUri") if isinstance(git_folder, dict) else "")
-                    or res.get("folderUri")
-                    or ""
-                )
+                uri = (git_folder.get("folderUri") if isinstance(git_folder, dict) else "") or res.get("folderUri") or ""
                 if uri:
                     raw_paths.append(str(uri).replace("file://", "").rstrip("/"))
             if is_archived_project_record(data, raw_paths):
                 continue
             paths = [p for p in raw_paths if not is_archived_workspace_path(p)]
-            proj_map[pid] = {
-                "project_id": pid,
-                "name": name,
-                "workspace_paths": paths,
-            }
+            proj_map[pid] = {"project_id": pid, "name": name, "workspace_paths": paths}
         except Exception:
             continue
     return proj_map
@@ -164,7 +156,7 @@ def _parse_task_checklist(task_path: Path) -> tuple[str, dict[str, int]]:
         if not task_preview and task_text:
             content_lines = [l.strip() for l in task_text.splitlines() if l.strip() and not l.strip().startswith("#")]
             task_preview = " | ".join(content_lines[:2])
-    except Exception:
+    except OSError:
         pass
     return clean_truncated_backticks(task_preview), task_counts
 
@@ -323,7 +315,7 @@ def _compute_session_activity_ts(conv_id: str, db_iso: str = "") -> tuple[float,
     return effective_ts, eff_iso, transcript_path
 
 
-def _scan_fallback_brain_sessions(limit: int) -> list[dict[str, Any]]:
+def _scan_fallback_brain_sessions(limit: int, include_details: bool = True) -> list[dict[str, Any]]:
     """Fallback brain directory scan ONLY if SQLite DB could not be queried."""
     candidates: list[dict[str, Any]] = []
     if not cfg.AGY_BRAIN_DIR.is_dir():
@@ -337,8 +329,7 @@ def _scan_fallback_brain_sessions(limit: int) -> list[dict[str, Any]]:
         if sess_dir is None:
             continue
         eff_ts, eff_iso, _ = _compute_session_activity_ts(conv_id)
-        task_preview, _ = _parse_task_checklist(sess_dir / "task.md")
-        candidates.append({
+        entry: dict[str, Any] = {
             "index": "0",
             "conversation_id": conv_id,
             "title": conv_id,
@@ -349,8 +340,11 @@ def _scan_fallback_brain_sessions(limit: int) -> list[dict[str, Any]]:
             "last_updated": eff_iso,
             "last_updated_ts": eff_ts,
             "has_gui_lock": False,
-            "task_preview": clean_truncated_backticks(task_preview, 200) if task_preview else "",
-        })
+        }
+        if include_details:
+            task_preview, _ = _parse_task_checklist(sess_dir / "task.md")
+            entry["task_preview"] = clean_truncated_backticks(task_preview, 200) if task_preview else ""
+        candidates.append(entry)
     candidates.sort(key=lambda s: float(s.get("last_updated_ts") or 0.0), reverse=True)
     results = candidates[:limit]
     for idx_counter, s in enumerate(results, 1):
@@ -364,6 +358,7 @@ def _build_session_entry(
     row: tuple[Any, ...],
     projects_map: dict[str, dict[str, Any]],
     active_job_cids: set[str] | None = None,
+    include_details: bool = True,
 ) -> dict[str, Any]:
     """Assemble one normalized session dict from a SQLite row plus filesystem activity timestamps."""
     conv_id, title = str(row[0] or "").strip(), str(row[1] or "Untitled Conversation")
@@ -391,9 +386,12 @@ def _build_session_entry(
     SESSION_STATE["session_title_map"][conv_id] = title
 
     eff_ts, eff_iso, transcript_path = _compute_session_activity_ts(conv_id, last_modified)
-    sess_dir = _safe_conv_subdir(cfg.AGY_BRAIN_DIR, conv_id)
-    task_md = (sess_dir / "task.md") if sess_dir is not None else (cfg.AGY_BRAIN_DIR / "__invalid_task__")
-    task_preview, task_counts = _parse_task_checklist(task_md)
+    if include_details:
+        sess_dir = _safe_conv_subdir(cfg.AGY_BRAIN_DIR, conv_id)
+        task_md = (sess_dir / "task.md") if sess_dir is not None else (cfg.AGY_BRAIN_DIR / "__invalid_task__")
+        task_preview, task_counts = _parse_task_checklist(task_md)
+    else:
+        task_preview, task_counts = "", {"unchecked": 0, "in_progress": 0, "completed": 0}
     is_retired = is_session_retired(conv_id, cfg.AGY_BRAIN_DIR)
     job_cids = active_job_cids if active_job_cids is not None else load_active_job_cids()
     live_status = _derive_session_live_status(
@@ -416,11 +414,12 @@ def _build_session_entry(
         "last_updated": eff_iso,
         "last_updated_ts": eff_ts,
         "has_gui_lock": bool(lock_path and not lock_path.is_symlink() and lock_path.exists()),
-        "task_preview": clean_truncated_backticks(task_preview, 200) if task_preview else "No active task checklist",
     }
+    if include_details:
+        sess_obj["task_preview"] = clean_truncated_backticks(task_preview, 200) if task_preview else "No active task checklist"
     if step_count > 1500:
         sess_obj["session_health_warning"] = f"SESSION HEALTH WARNING: step_count={step_count} (>1,500). Consider rotating via create_new_session=True."
-    if live_status in ("STALLED_WAITING_APPROVAL", "RUNNING") and transcript_path.is_file():
+    if include_details and live_status in ("STALLED_WAITING_APPROVAL", "RUNNING") and transcript_path.is_file():
         pending = extract_pending_approval(transcript_path)
         if pending:
             sess_obj["pending_approval"] = pending
@@ -431,6 +430,7 @@ def _list_saved_sessions_internal(
     limit: int = 15,
     status_filter: str = "ALL",
     include_subagents: bool = False,
+    include_details: bool = True,
 ) -> list[dict[str, Any]]:
     """Scan SQLite conversation_summaries.db and return live sessions sorted strictly by last_updated_ts descending."""
     results: list[dict[str, Any]] = []
@@ -477,7 +477,7 @@ def _list_saved_sessions_internal(
             to_build = scored[:limit] if is_unfiltered else scored
             active_job_cids = load_active_job_cids()
             for _, row in to_build:
-                sess_obj = _build_session_entry(row, projects_map, active_job_cids=active_job_cids)
+                sess_obj = _build_session_entry(row, projects_map, active_job_cids=active_job_cids, include_details=include_details)
                 if not is_unfiltered and not _matches_status_filter(sf, str(sess_obj.get("status") or "")):
                     continue
                 results.append(sess_obj)
@@ -492,7 +492,7 @@ def _list_saved_sessions_internal(
         except Exception as e:
             results.append({"error": f"Failed to query conversation_summaries.db: {e}"})
     if not db_queried_ok and not results:
-        return _scan_fallback_brain_sessions(limit)
+        return _scan_fallback_brain_sessions(limit, include_details=include_details)
     return results
 
 from agy_nexus.session_status import _get_selected_session_quick_status  # noqa: E402

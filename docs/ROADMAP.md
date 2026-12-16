@@ -1,6 +1,6 @@
 # AGY-Nexus MCP — Product Roadmap (`v5.3` & `v5.4`)
 
-This roadmap outlines the **Release 5.3** and **Release 5.4** capabilities shipped through `v5.4.0` alongside upcoming **Release 5.5** plans for **AGY-Nexus MCP & Overwatch Studio**, highlighting the 6-tab **Git Cockpit**, 3-stop Corners & 4-palette Heatmaps, Two-Speed Mobile-First Replies, and the 30-minute configurable Pending Approval Window.
+This roadmap outlines the **Release 5.3** and **Release 5.4** capabilities shipped through `v5.4.1` alongside upcoming **Release 5.5** plans for **AGY-Nexus MCP & Overwatch Studio**, highlighting the 6-tab **Git Cockpit**, 3-stop Corners & 4-palette Heatmaps, Two-Speed Mobile-First Replies, the 30-minute configurable Pending Approval Window, and Greenfield Cold-Start Bootstrap.
 
 | Release | Milestone Title | Primary Focus | Status |
 | :--- | :--- | :--- | :--- |
@@ -8,11 +8,18 @@ This roadmap outlines the **Release 5.3** and **Release 5.4** capabilities shipp
 | **Release 5.3.1** | **Live OAW Pulse Feed, Three-Stage Lease Discovery & Dynamic Project Groups** | Live Pulse feed & 6h Price Book sync, cold-start read-only discovery to project mount to write step-up, and untracked local project groups | Shipped (`v5.3.1`) |
 | **Release 5.3.2** | **Full `0h`-to-`5h` IDE Pacer Lines & Monotonic Period-Switch Timer Sync** | Continuous `0h` Gemini/Partner pre-spend plateaus, sub-hour `5h` backfill, expired-reset SWR refresh, and cross-period live timer sync | Shipped (`v5.3.2`) |
 | **Release 5.4.0** | **Top-Level Git Cockpit, 4-Palette Heatmap & Two-Speed Mobile Stewardship** | 6-tab Git Cockpit & timeline rail, 3-stop Corners, 4-palette Heatmap ramps, 4-col Scoped Billing, mobile polish, Two-Speed Replies, and 30m lease window | Shipped (`v5.4.0`) |
+| **Release 5.4.1** | **Greenfield Cold-Start Bootstrap, Plain-Prose IDs & Modular Workflow Baseline** | `new_project:<slug>` match-code approval, zero-session mount & bridge creation, mobile plain-prose identifier translation, and `< 500L` workflow baseline | Shipped (`v5.4.1`) |
 | **Release 5.5.0** | **Multi-Host Federation & Automated Relay Routing Rules** | Multi-workstation peer federation, saved relay rules, and extended CI release checks | Planned |
 
 ---
 
 ## [Shipped]
+
+### NEXUS-5.4.1 — Release 5.4.1: Greenfield Cold-Start Bootstrap, Plain-Prose IDs & Modular Workflow Baseline
+- **Wave / Target:** v5.4.1 (Released)
+- **Project / Pillar:** agy-nexus-mcp | projects
+- **Visibility / Pinned:** public | pinned=true
+- **Summary:** Shipped Greenfield Cold-Start Bootstrap and Zero-Session Project Mount (`new_project:<slug>` match-code approval, post-approval host bridge creation, zero-session mount and write-upgrade, and first-session lease attachment), Mobile Anti-Grey-Pill Plain-Prose Identifier Translation across read-only search and lease error responses (`<= 4200B` instructions, `<= 11500B` tools/list), and Workflow Baseline Modularization (`< 500L` `docs/WORKFLOWS.md` index + `docs/workflows/*.md` companions) with synchronous 9-second foreground command polling and 450–500-step rotation.
 
 ### NEXUS-5.4.0 — Release 5.4: Top-Level Git Cockpit, 4-Palette Heatmap & Two-Speed Mobile Stewardship
 - **Wave / Target:** v5.4.0 (Released)
@@ -157,6 +164,6 @@ All planned Release 5.3 and Release 5.4 work preserves the established **AGY-Nex
 
 - **[01 · Overview](OVERVIEW.md)** — Core design principles and remote observation gallery model.
 - **[04 · Everyday Workflows](EVERYDAY_WORKFLOWS.md)** — Multi-agent handoffs, **Project Notes & Handoffs**, and **`Use in IDE`** flows.
-- **[05 · Reading Overwatch Studio](STUDIO_TOUR.md)** — Current `v5.4.0` **6-Tab Unified Scope Cockpit** tour (`Analytics · Billing Metrics · Handoffs · Relays · Docs & Captures · Git`).
+- **[05 · Reading Overwatch Studio](STUDIO_TOUR.md)** — Current `v5.4.1` **6-Tab Unified Scope Cockpit** tour (`Analytics · Billing Metrics · Handoffs · Relays · Docs & Captures · Git`).
 - **[06 · System Architecture & Security](ARCHITECTURE.md)** — Two-Doorway isolation, Passkeys, and `< 20 KB` wire compaction.
-- **[09 · Changelog](../CHANGELOG.md)** — Released milestones and upgrade notes through `v5.4.0`.
+- **[09 · Changelog](../CHANGELOG.md)** — Released milestones and upgrade notes through `v5.4.1`.

@@ -2,6 +2,7 @@
 from __future__ import annotations
 
 import json
+import time
 from typing import Any
 
 MAX_CHECK_FAILURES = 8
@@ -189,3 +190,50 @@ def run_behavioral_dom_checks(cdp: Any, entry: dict[str, Any], vp_label: str) ->
     failures.extend(_check_inline_code(cdp, vp_label))
     failures.extend(_check_chapter_links(cdp, vp_label))
     return failures
+
+
+def wait_for_studio_hydration(
+    cdp: Any, entry: dict[str, Any], spec: dict[str, Any], vp_label: str,
+    *, timeout_s: float = 8.0, poll_s: float = 0.15, settle_s: float = 0.25,
+) -> list[dict[str, str]]:
+    """Wait for post-deadbolt Studio hydration and fail closed if still unhydrated."""
+    cfg = entry or {}
+    if cfg.get("check_studio_hydration") is False or (not cfg.get("check_studio_hydration") and not (spec or {}).get("deadbolt_auth")):
+        return []
+    raw_to = cfg.get("hydration_timeout_s")
+    dl = time.monotonic() + max(0.01, float(timeout_s if raw_to is None else raw_to))
+    js = r"""(() => {
+  const q = (id) => document.getElementById(id);
+  const isHid = (el) => !el || el.classList.contains("hidden") || getComputedStyle(el).display === "none" || getComputedStyle(el).visibility === "hidden";
+  const ov = q("v9AuthOverlay"), authHidden = !ov || ov.classList.contains("hidden") || getComputedStyle(ov).display === "none";
+  if (ov && !authHidden) return {studio: true, ready: false, why: ["auth_overlay"]};
+  const pk = q("v9ProjectPickerText"), pool = q("v9PoolJumpBtn"), mod = q("v9ModelTableBody"), shell = q("v9AppShell");
+  if (!pk || !pool || !mod || !shell) return {studio: false};
+  const V9 = window.AgyV9 || window.V9 || {}, demoOn = Boolean(V9.state && V9.state.demoMode);
+  const shellVis = !isHid(shell), b = V9.state && V9.state.bundle, ph = b && b.project_hierarchy;
+  const projKnown = ph ? (Number(ph.active_projects_count || 0) + Number(ph.idle_projects_count || 0) + (Array.isArray(ph.top_projects) ? ph.top_projects.length : 0)) : null;
+  const pkTxt = (pk.textContent || "").trim();
+  const pkCnt = Number((q("v9ProjectPickerBtn") && q("v9ProjectPickerBtn").getAttribute("data-projects-count")) || 0);
+  const pkOk = projKnown === 0 ? true : (Boolean(pkTxt) && !/\(\s*0\s*\)$/.test(pkTxt) && (pkCnt > 0 || /\(\s*[1-9]\d*\s*\)$/.test(pkTxt) || !/\bAll Projects\b/i.test(pkTxt)));
+  const poolTxt = (pool.textContent || "").trim(), poolOk = !isHid(pool) && Boolean(poolTxt) && !poolTxt.includes("--");
+  const modRows = mod.querySelectorAll("tr").length, sub = q("v9SubagentTableBody"), subRows = sub ? sub.querySelectorAll("tr").length : 0;
+  const hasModels = b ? (Array.isArray(b.model_usage_vs_target) && b.model_usage_vs_target.length > 0) : true;
+  const rowsOk = !hasModels || modRows > 0 || subRows > 0, heat = q("v9HeatHost");
+  const heatOk = !(b && Array.isArray(b.heatmap_series) && b.heatmap_series.length > 0 && heat) || heat.querySelectorAll(".v9-heat-cell").length > 0;
+  const why = [!authHidden && "auth_overlay", demoOn && "demo_mode", !shellVis && "shell_hidden", !pkOk && ("projects=" + pkTxt.slice(0, 24)), !poolOk && ("pool=" + (poolTxt || "empty").slice(0, 24)), !rowsOk && "rows=0", !heatOk && "heat=0"].filter(Boolean);
+  return {studio: true, ready: !demoOn && authHidden && shellVis && pkOk && poolOk && rowsOk && heatOk, why};
+})()"""
+    last_why = "timeout"
+    while True:
+        res = cdp.eval_js(js)
+        if isinstance(res, dict):
+            if res.get("studio") is False: return []
+            if res.get("studio") is True and res.get("ready") is True:
+                if settle_s > 0: time.sleep(settle_s)
+                return []
+            if res.get("studio") is True:
+                raw_why = res.get("why")
+                last_why = (", ".join(map(str, raw_why)) if isinstance(raw_why, list) else str(raw_why or "")) or "unhydrated"
+        if time.monotonic() >= dl: break
+        if poll_s > 0: time.sleep(min(poll_s, max(0.0, dl - time.monotonic())))
+    return [{"check": "unhydrated_studio", "viewport": vp_label, "measured": (last_why or "timeout")[:140]}]

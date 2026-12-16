@@ -368,7 +368,7 @@ def _project_bundle(spec: tuple[Any, ...]) -> dict[str, Any]:
 
 def build_demo_git_fixtures(dp: Any = None, ws_tree: dict[str, Any] | None = None, bundles: dict[str, Any] | None = None) -> dict[str, Any]:
     """Build depersonalized git_fixtures matching /web/api/git/* and V9.DemoGit."""
-    ver = str((ws_tree or {}).get("version") or ((bundles or {}).get("current_month") or {}).get("version") or "5.4.0")
+    ver = str((ws_tree or {}).get("version") or ((bundles or {}).get("current_month") or {}).get("version") or "5.4.1")
     entries = {"agy-nexus-mcp": _agy_bundle(ver), **{spec[0]: _project_bundle(spec) for spec in _PROJECT_SPECS}}
     summaries = {slug: depersonalize_git_summary(ent["repo"], dp, slug=slug, is_public=True) for slug, ent in entries.items()}
     rollup_raw = {"available": True, "unborn": False, "repo_count": len(summaries), "dirty_repo_count": sum(1 for s in summaries.values() if s["dirty_count"] > 0), "head_at": max((str(s.get("head_at") or "") for s in summaries.values()), default="")}

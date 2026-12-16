@@ -17,7 +17,8 @@ from agy_nexus.hygiene import (
     scrub_nxl_tokens,
     within_wire_budget,
 )
-from agy_nexus.lease_policy import require_mcp_lease
+from agy_nexus.dual_leases import is_discovery_lease
+from agy_nexus.lease_policy import canonical_project_matches, require_mcp_lease
 import agy_nexus.relay_store as relay_store
 from agy_nexus.reply_guidance import build_mode_guidance
 from agy_nexus.session_leases import lease_error_json
@@ -116,20 +117,32 @@ def _authorize_relay_call(
     *,
     required_scope: str = "read_only",
     allow_standing_fallback: bool = True,
-) -> str | None:
-    """Enforce active nxl_ lease with required_scope and non-empty matching caller_project (fail closed)."""
-    ok_lease, err_json, _ = require_mcp_lease(
+    allow_discovery: bool = False,
+) -> tuple[str | None, bool]:
+    """Enforce active nxl_ lease with required_scope; allow discovery only when explicitly enabled."""
+    ok_lease, err_json, lease = require_mcp_lease(
         lease_token=lease_token,
         spoken_passphrase=spoken_passphrase,
-        caller_project=caller_project,
+        caller_project=("" if allow_discovery else caller_project),
         required_scope=required_scope,
         allow_standing_fallback=allow_standing_fallback,
+        allow_discovery=allow_discovery,
     )
-    if not ok_lease and err_json:
-        return err_json
-    if not str(caller_project or "").strip():
-        return lease_error_json("LEASE_SCOPE_MISMATCH", "caller_project matching the active lease project is required.")
-    return None
+    if not ok_lease:
+        return (err_json or lease_error_json("LEASE_DENIED", "Lease authorization failed.")), False
+    if allow_discovery and is_discovery_lease(lease):
+        return None, True
+    cp = str(caller_project or "").strip()
+    if not cp:
+        return lease_error_json("LEASE_SCOPE_MISMATCH", "caller_project matching the active lease project is required."), False
+    if allow_discovery and isinstance(lease, dict) and (bound_pid := str(lease.get("project_id") or "").strip()):
+        bound_pname = str(lease.get("project_name") or "")
+        if not canonical_project_matches(cp, bound_pid, bound_pname):
+            return lease_error_json(
+                "LEASE_SCOPE_MISMATCH",
+                f"caller_project {cp!r} does not match lease project {bound_pname or bound_pid!r}.",
+            ), False
+    return None, False
 
 
 def _finalize_wire(payload: dict[str, Any]) -> str:
@@ -143,7 +156,7 @@ def _finalize_wire(payload: dict[str, Any]) -> str:
 
 @mcp.tool(annotations=READONLY_ANNOTATIONS, output_schema=None)
 def list_relay_headers(
-    caller_project: str,
+    caller_project: str = "",
     scope: str = "all",
     unread_only: bool = True,
     days: int = 30,
@@ -152,13 +165,15 @@ def list_relay_headers(
     spoken_passphrase: str = "",
 ) -> str:
     """Relay headers & strip."""
-    if auth_err := _authorize_relay_call(
+    auth_err, is_disc = _authorize_relay_call(
         caller_project,
         lease_token,
         spoken_passphrase,
         required_scope="read_only",
         allow_standing_fallback=True,
-    ):
+        allow_discovery=True,
+    )
+    if auth_err:
         return auth_err
     res = _safe_relay_call(
         relay_store.list_relay_headers,
@@ -167,15 +182,24 @@ def list_relay_headers(
         unread_only=unread_only,
         days=days,
         include_superseded=include_superseded,
+        allow_monitor_caller=is_disc,
     )
     if res.get("ok"):
-        res["assistant_guidance"] = build_mode_guidance(
-            "status_checkin",
-            "Filter via scope='all'|'group'|'<group-tag>'|'directed'|'gemini'|'<project>'. Inspect full entries via "
-            "read_relay_messages(ids=...) (sequential read-only follow-up calls are permitted, one call at a time, "
-            "never in parallel) and acknowledge upward @gemini requests surfaced from Antigravity or update receipts "
-            "via mark_relay_status(ids=..., status='accepted'|'replied').",
-        )
+        if is_disc:
+            res["discovery_mode"] = True
+            res["mounted"] = False
+            guide = (
+                "Discovery mode (unmounted): mount a target session with load_session_into_gemini or "
+                "unlock_sessions(lease_token=..., target_project=...) before calling read_relay_messages or mark_relay_status."
+            )
+        else:
+            guide = (
+                "Filter via scope='all'|'group'|'<group-tag>'|'directed'|'gemini'|'<project>'. Inspect full entries via "
+                "read_relay_messages(ids=...) (sequential read-only follow-up calls are permitted, one call at a time, "
+                "never in parallel) and acknowledge upward @gemini requests surfaced from Antigravity or update receipts "
+                "via mark_relay_status(ids=..., status='accepted'|'replied')."
+            )
+        res["assistant_guidance"] = build_mode_guidance("status_checkin", guide)
         _compact_list_to_wire(res, "headers", "headers_truncated", "truncated_headers_count", min_keep=0)
         if not _fits_wire(res) and isinstance(res.get("project_statuses"), list):
             statuses = res["project_statuses"]
@@ -193,13 +217,15 @@ def read_relay_messages(
     spoken_passphrase: str = "",
 ) -> str:
     """Read relay messages and mark unseen read."""
-    if auth_err := _authorize_relay_call(
+    auth_err, _ = _authorize_relay_call(
         caller_project,
         lease_token,
         spoken_passphrase,
         required_scope="read_only",
         allow_standing_fallback=True,
-    ):
+        allow_discovery=False,
+    )
+    if auth_err:
         return auth_err
     res = _safe_relay_call(
         relay_store.read_relay_messages,
@@ -228,13 +254,15 @@ def mark_relay_status(
     spoken_passphrase: str = "",
 ) -> str:
     """Update relay message receipt status."""
-    if auth_err := _authorize_relay_call(
+    auth_err, _ = _authorize_relay_call(
         caller_project,
         lease_token,
         spoken_passphrase,
         required_scope="mutating_timed",
         allow_standing_fallback=False,
-    ):
+        allow_discovery=False,
+    )
+    if auth_err:
         return auth_err
     res = _safe_relay_call(
         relay_store.mark_relay_status,
@@ -277,13 +305,15 @@ def post_relay_message(
     spoken_passphrase: str = "",
 ) -> str:
     """Post, supersede, or retract a relay note (to=@all|@<group>|@gemini|<project>)."""
-    if auth_err := _authorize_relay_call(
+    auth_err, _ = _authorize_relay_call(
         caller_project,
         lease_token,
         spoken_passphrase,
         required_scope="mutating_timed",
         allow_standing_fallback=False,
-    ):
+        allow_discovery=False,
+    )
+    if auth_err:
         return auth_err
     eff_affects: list[str] | str | None = (
         list(affects) if isinstance(affects, (list, tuple)) else (affects if isinstance(affects, str) and affects.strip() else None)

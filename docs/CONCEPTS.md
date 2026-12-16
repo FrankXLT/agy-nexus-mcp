@@ -1,6 +1,6 @@
 # Use Cases & Core Concepts
 
-**AGY-Nexus MCP** (`v5.4.0`) is a remote observation gallery and quota-aware coordinator for **Antigravity IDE**. It lets you check live coding progress from **Google Gemini** on your phone or browser, balance weekly reasoning headroom across pools, offload bounded work and independent reviews onto metered API budget, and dispatch scoped waves without exposing a host shell to the internet.
+**AGY-Nexus MCP** (`v5.4.1`) is a remote observation gallery and quota-aware coordinator for **Antigravity IDE**. It lets you check live coding progress from **Google Gemini** on your phone or browser, balance weekly reasoning headroom across pools, offload bounded work and independent reviews onto metered API budget, and dispatch scoped waves without exposing a host shell to the internet.
 
 ---
 
@@ -14,16 +14,18 @@ With **AGY-Nexus MCP**, remote check-ins stay strictly read-and-dispatch:
    - Query the **Nexus Server** (`15` bounded remote tools) to inspect the active session tree (`get_session_tree`), see which workspaces are actively running versus pinned or idle, and fetch **Delta Read-In Slices** keyed by `last_seen_step` and `git_tree_hash` with a 64-line Unicode terminal sanitizer (`ask_workspace_readonly`, `inspect_git_diff`), while **Overwatch Studio** delivers sub-second span switching across reporting periods.
    - Open 7-day signed screenshot galleries (`inspect_visual_artifacts`) with **Optional-Text Image Pins** (`#1`, `#2`, `#3` at `(x_pct, y_pct)`) directly from your phone without raw filesystem paths or open port forwarding.
 
-2. **Read the deterministic 4-line Data-Only Launch Card**
+2. **Read the deterministic 4-line Data-Only Launch Card & Plain-Prose Mobile Replies**
    - Every check-in, session tree, and **Use in IDE** recommendation returns a crisp 4-line **Data-Only Launch Card** (zero emojis or tutorial prose) tuned to live pool headroom and local git state:
      - **`Session & Branch`** — Whether to open a new IDE chat or resume an active slot, worktree posture (`Keep Worktree OFF` vs. `New Worktree` on `develop`), and target branch.
      - **`Model & Mode`** — Exact model, mode (`Plan` or `Fast`), and surgeon role (`hydrogen-surgeon`, etc.) so a pre-scoped wave stays inside one clean context window.
      - **`Quota Pools`** — Live Google and Partner weekly `%` remaining, API budget eligibility, and checkout path.
      - **`Prompt`** — Copy-ready prompt (`Run handoff <id>`) alongside short (`<= 36`-char) reply chips for one-tap follow-ups.
+   - **Plain-Prose Mobile Translation** keeps mobile replies crisp on `390px` screens: internal identifiers, parameter flags, error codes, and file paths are translated into everyday prose without grey inline backtick pills, reserving inline backticks strictly for copy-paste runnable commands.
    - In **Overwatch Studio**, **Configured IDE MCP Servers** splits enabled servers cleanly into **Global MCPs** vs. **Workspace MCPs** (`Servers · Tools · KB`, dynamically filtered to Global + Workspace-Only when scoped to one workspace) with zero `~tokens`, `% turn overhead`, or schema-token threshold warnings.
 
-3. **Gate every remote chat with a `1:1:1` lease**
+3. **Gate every remote chat with a `1:1:1` lease (including Greenfield & Zero-Session Mounts)**
    - Each Gemini conversation requests its own per-chat `nxl_` lease (`unlock_sessions`) scoped strictly to one home project and approved via a 4-character match code in **Overwatch Studio**.
+   - Starting a brand-new repository uses **Greenfield Cold-Start Lease & Zero-Session Project Mount**: passing `new_project:<slug>` (or `create_new_project=True`) holds a 4-character match-code approval, runs the host bridge `ensure-project` bootstrap strictly on approval, and mounts a zero-session project lease (`allow_zero_session_project`) for reading repo files, git diffs, and `docs/WORKFLOWS.md` with automatic first-session binding once an IDE chat starts.
    - A standing `read_only` lease (active until revoked) can coexist with a timed `read_write` / `read_handoff` fallback lease so routine mobile check-ins do not hit expiry interruptions while staging a new wave or running mutating tools stays time-bounded.
 
 4. **Receive push alerts from `Relays` & `Handoffs`**
@@ -103,6 +105,9 @@ Running two tasks in the same checkout—or letting one chat wander across multi
 - **IDE Recommendation KPI Card** — Topbar-row KPI card on **`Home` → `Analytics`** displaying the active **`Use in IDE`** model and pool recommendation (`Gemini 4 Carbon · Gemini IDE Pool`) alongside the clickable 4-line **Data-Only Launch Card** popover (**Copy Prompt** and **Copy Launch Card**).
 - **Optional-Text Image Pin** — One-tap sequential numbered marker (`#1`, `#2`, `#3`) placed at `(x_pct, y_pct)` coordinates on any screenshot in **`Docs & Captures`** without forced text entry, with optional inline notes or companion markdown descriptions.
 - **Per-Chat Lease (`nxl_`)** — Mandatory per-conversation token scoped to one home project and `read_only` (standing or timed) or `read_write` / `read_handoff` (timed fallback), approved via a 4-character match code in **Overwatch Studio** and automatically scrubbed from outbound tool results.
+- **Greenfield Cold-Start Lease & Zero-Session Project Mount** — Onboarding path (`new_project:<slug>` or `create_new_project=True`) that holds a 4-character match-code approval, invokes host bridge `ensure-project` strictly upon approval, and mounts a zero-session project lease (`allow_zero_session_project`) with automatic first-session binding once an IDE chat starts.
+- **Plain-Prose Mobile Translation** — Reply guardrail keeping `390px` mobile responses free of grey inline backtick pills for internal identifiers, parameter flags, error codes, and file paths—reserving inline backticks strictly for copy-paste runnable commands.
+- **Modular Workflow Index** — Split baseline pairing `docs/WORKFLOWS.md` (`<= 500` lines) with companion runbooks in `docs/workflows/*.md` (`<= 500` lines each) so agents load complete `WF-01..WF-12` guidance without truncation.
 - **Two Doorways (`/mcp` vs `/praxis/`)** — Isolates the external **Nexus Server** (`/{PATH_SECRET}/mcp`, `15` bounded tools) from local **Praxis IDE Tools** (`/praxis/{PRAXIS_MCP_TOKEN}/mcp`, `13` AST, inbox, and API review tools returning `403` on non-private requests).
 - **Local Host Companion** — Loopback-only `:8098` service (`agy-host-bridge.service`) that polls `60s` quota telemetry, inspects git/worktree state, executes **Background API Runs**, and wakes IDE sessions.
 

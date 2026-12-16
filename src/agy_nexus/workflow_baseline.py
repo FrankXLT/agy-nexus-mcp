@@ -35,7 +35,7 @@ def _clean_md_inline(text: str) -> str:
     return re.sub(r"[*_]+", "", (text or "")).strip()
 
 
-def _parse_common_terms(text: str) -> list[dict[str, str]]:
+def _parse_common_terms(text: str, limit: int = 48) -> list[dict[str, str]]:
     """Extract term->meaning pairs from Common Terms sections."""
     lines = text.splitlines()
     terms: list[dict[str, str]] = []
@@ -55,7 +55,7 @@ def _parse_common_terms(text: str) -> list[dict[str, str]]:
             meaning = _clean_md_inline(m.group(2))[:180]
             if term and meaning:
                 terms.append({"term": term, "meaning": meaning})
-    return terms[:16]
+    return terms[:limit]
 
 
 def _summarize_section(body_lines: list[str]) -> str:
@@ -114,7 +114,7 @@ def _parse_workflow_sections(text: str) -> tuple[list[dict[str, str]], dict[str,
 
     workflows: list[dict[str, str]] = []
     sections: dict[str, str] = {}
-    for wid, title, buf in entries[:20]:
+    for wid, title, buf in entries[:32]:
         body = "\n".join(buf).strip()
         sections[wid] = body
         workflows.append({
@@ -127,7 +127,8 @@ def _parse_workflow_sections(text: str) -> tuple[list[dict[str, str]], dict[str,
 
 def _extract_legacy_titles(text: str, workflows: list[dict[str, str]]) -> list[str]:
     if workflows:
-        return [f"{w['id']} — {w['title']}" if w["id"] not in w["title"] else w["title"] for w in workflows][:12]
+        raw = [f"{w['id']} — {w['title']}" if w["id"] not in w["title"] else w["title"] for w in workflows]
+        return list(dict.fromkeys(raw))[:32]
     titles = [
         re.sub(r"^[#\s\d.-]+", "", ln).strip()
         for ln in text.splitlines()
@@ -140,11 +141,85 @@ def _extract_legacy_titles(text: str, workflows: list[dict[str, str]]) -> list[s
             for ln in text.splitlines()
             if ln.startswith("## ") and not ln.startswith("###")
         ][:8]
-    return titles[:12]
+    return list(dict.fromkeys(titles))[:12]
+
+
+def _list_companion_workflow_files(ws_root: Path) -> list[Path]:
+    """Return sorted regular non-symlink *.md files strictly inside ws_root/docs/workflows."""
+    from agy_nexus.hygiene import is_sensitive_filename
+
+    try:
+        ws_res = ws_root.resolve()
+        docs_dir, comp_dir = ws_root / "docs", ws_root / "docs" / "workflows"
+        if docs_dir.is_symlink() or not comp_dir.exists() or comp_dir.is_symlink() or not comp_dir.is_dir():
+            return []
+        comp_res = comp_dir.resolve()
+        if not comp_res.is_relative_to(ws_res) or comp_res == ws_res:
+            return []
+    except OSError:
+        return []
+    files: list[Path] = []
+    for p in sorted(comp_dir.glob("*.md"), key=lambda item: item.name):
+        try:
+            if p.name.startswith(".") or p.is_symlink() or not p.is_file() or is_sensitive_filename(p.name):
+                continue
+            p_res = p.resolve()
+            if p_res.is_relative_to(comp_res) and p_res != comp_res and not is_sensitive_filename(p_res.name):
+                files.append(p)
+        except OSError:
+            continue
+    return files
+
+
+def _merge_common_terms(term_lists: list[list[dict[str, str]]], limit: int = 48) -> list[dict[str, str]]:
+    """Merge Common Terms case-insensitively while preserving primary order first."""
+    merged, seen = [], set()
+    for item in (it for items in term_lists for it in items):
+        key = item["term"].strip().lower()
+        if key and key not in seen:
+            seen.add(key)
+            merged.append(item)
+            if len(merged) >= limit:
+                break
+    return merged
+
+
+def _merge_workflow_collections(
+    primary_wfs: list[dict[str, str]],
+    primary_secs: dict[str, str],
+    companion_parsed: list[tuple[list[dict[str, str]], dict[str, str]]],
+) -> tuple[list[dict[str, str]], dict[str, str]]:
+    """Merge workflow indexes and sections by WF-XX ID across primary and companion files."""
+    merged_wfs, merged_secs = [dict(w) for w in primary_wfs], dict(primary_secs)
+    idx_by_id = {w["id"]: i for i, w in enumerate(merged_wfs) if w.get("id")}
+    for c_wfs, c_secs in companion_parsed:
+        for cw in c_wfs:
+            wid = cw.get("id") or ""
+            if not wid:
+                continue
+            c_body, c_sum = c_secs.get(wid, ""), cw.get("summary", "")
+            if wid not in idx_by_id:
+                idx_by_id[wid] = len(merged_wfs)
+                merged_wfs.append(dict(cw))
+                if c_body:
+                    merged_secs[wid] = c_body
+                continue
+            ex = merged_wfs[idx_by_id[wid]]
+            ex["title"] = ex.get("title") or cw.get("title", "")
+            p_sum = ex.get("summary", "")
+            if c_sum and (not p_sum or p_sum.lower() in c_sum.lower()):
+                ex["summary"] = c_sum
+            elif c_sum and c_sum.lower() not in p_sum.lower():
+                joined = f"{p_sum.rstrip(' .;:-')}; {c_sum}".strip()
+                ex["summary"] = joined[:220].rstrip(" ,;:-") + ("..." if len(joined) > 220 else "")
+            p_body = merged_secs.get(wid, "")
+            if c_body and c_body not in p_body:
+                merged_secs[wid] = f"{p_body}\n\n{c_body}".strip() if p_body else c_body
+    return merged_wfs, merged_secs
 
 
 def discover_project_workflows(workspace_path: Path | str, max_chars: int = 3500) -> dict[str, Any]:
-    """Inspect workspace for docs/WORKFLOWS.md, returning workflow_status, WF-XX index, and Common Terms."""
+    """Inspect workspace for docs/WORKFLOWS.md (+ companions), returning workflow_status, WF-XX index, and Common Terms."""
     empty = {
         "found": False, "has_workflows_doc": False, "workflow_status": "MISSING_BASELINE",
         "source_file": "", "raw_content": "", "workflow_titles": [], "workflows": [],
@@ -174,18 +249,30 @@ def discover_project_workflows(workspace_path: Path | str, max_chars: int = 3500
         workflows, sections = _parse_workflow_sections(text)
         terms = _parse_common_terms(text)
         has_wf_doc = rel in PRIMARY_WORKFLOW_FILES
-        titles = _extract_legacy_titles(text, workflows)
+        combined_text = text
+        if has_wf_doc:
+            comp_texts, comp_parsed, comp_term_lists = [], [], [terms]
+            for c_path in _list_companion_workflow_files(ws):
+                try:
+                    c_text = c_path.read_text(encoding="utf-8", errors="replace").strip()
+                except Exception:
+                    continue
+                if c_text:
+                    comp_texts.append(c_text)
+                    comp_parsed.append(_parse_workflow_sections(c_text))
+                    comp_term_lists.append(_parse_common_terms(c_text))
+            if comp_parsed:
+                workflows, sections = _merge_workflow_collections(workflows, sections, comp_parsed)
+                terms = _merge_common_terms(comp_term_lists)
+                combined_text = "\n\n".join([text, *comp_texts])
         return {
-            "found": True,
-            "has_workflows_doc": has_wf_doc,
+            "found": True, "has_workflows_doc": has_wf_doc,
             "workflow_status": "READY" if (has_wf_doc and (workflows or text)) else "MISSING_BASELINE",
             "source_file": rel,
-            "raw_content": text[:max_chars] if len(text) > max_chars else text,
-            "is_truncated": len(text) > max_chars,
-            "workflow_titles": titles,
-            "workflows": workflows,
-            "common_terms": terms,
-            "sections": sections,
+            "raw_content": combined_text[:max_chars] if len(combined_text) > max_chars else combined_text,
+            "is_truncated": len(combined_text) > max_chars,
+            "workflow_titles": _extract_legacy_titles(combined_text, workflows),
+            "workflows": workflows, "common_terms": terms, "sections": sections,
         }
 
     readme = ws / "README.md"

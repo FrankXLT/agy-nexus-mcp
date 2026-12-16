@@ -4,10 +4,12 @@ agy_nexus.target_resolver — Fail-Closed Workspace/Project Resolution & Greenfi
 """
 from __future__ import annotations
 
+from contextlib import closing
 import json
 import os
 from pathlib import Path
 import re
+import sqlite3
 from typing import Any
 import urllib.request
 
@@ -15,6 +17,7 @@ import agy_nexus.config as cfg
 from agy_nexus.config import get_antigravity_config_repo
 from agy_nexus.handoff_queue import normalize_repo_slug, slugify_token
 from agy_nexus.inventory import evaluate_session_customization_scope
+from agy_nexus.reply_guidance import build_error_guidance
 from agy_nexus.routing import _extract_handoff_repo_hint, _resolve_target_session_for_handoff, _session_matches_repo_hint
 from agy_nexus.session_status import _get_selected_session_quick_status
 from agy_nexus.sessions import _load_projects_map, resolve_canonical_project_for_workspace
@@ -131,6 +134,12 @@ def infer_workspace_and_project(
     resolved_pid, resolved_pname = resolve_canonical_project_for_workspace(ws_for_lookup, eff_pname or inferred_hint)
     if not eff_pid and resolved_pid:
         eff_pid = resolved_pid
+    if not eff_ws and eff_pid:
+        for wp in (_load_projects_map().get(eff_pid, {}).get("workspace_paths") or []):
+            wp_clean = str(wp or "").strip()
+            if wp_clean and Path(wp_clean).is_dir():
+                eff_ws = wp_clean
+                break
     if resolved_pname and not eff_pname:
         eff_pname = resolved_pname
     repo_slug = normalize_repo_slug(eff_ws, eff_pname, inferred_hint, umbrella_roots=cfg.get_umbrella_roots())
@@ -168,13 +177,104 @@ def _build_project_not_found_error(
             f"Target project/repository '{requested_pname or requested_ws or repo_slug}' does not exist on disk or in Antigravity projects, "
             "and create_new_project=False (fail-closed guardrail prevented silent fallback to another project)."
         ),
-        "assistant_guidance": (
-            f"Target project `{disp_name}` (`{suggested_ws}`) does not exist yet. "
-            f"If this is intentionally a brand-new greenfield repository/project, re-call `send_handoff_and_resume` with "
-            f"`create_new_project=True`, `project_name=\"{disp_name}\"`, `workspace_path=\"{suggested_ws}\"`, and `default_branch=\"{default_branch}\"`. "
-            "If you meant an existing project, pass one of `available_projects`."
+        "assistant_guidance": build_error_guidance(
+            f"Target project '{disp_name}' ({suggested_ws}) does not exist yet. "
+            "If this is intentionally a brand-new greenfield repository or project, re-run the handoff with new-project creation enabled "
+            f"for project name '{disp_name}', workspace '{suggested_ws}', and default branch '{default_branch}'. "
+            "If you meant an existing project, choose one of the listed available projects."
         ),
     }
+
+
+def _sync_registered_new_project_identity(
+    eff_ws: str, eff_pid: str, eff_pname: str, raw_pname: str, repo_slug: str,
+) -> tuple[str, str]:
+    """Ensure an existing directory inside AGY_PROJECTS_DIR resolves its canonical project_id and name."""
+    if not eff_ws:
+        return eff_pid, eff_pname
+    try:
+        ws_res = Path(eff_ws).resolve()
+        proj_root = cfg.AGY_PROJECTS_DIR.resolve()
+        if ws_res.is_dir() and ws_res != proj_root and ws_res.is_relative_to(proj_root):
+            canon_pid, canon_pname = resolve_canonical_project_for_workspace(eff_ws, eff_pname or repo_slug)
+            if canon_pid:
+                eff_pid = canon_pid
+            if canon_pname and not raw_pname:
+                eff_pname = canon_pname
+    except OSError:
+        pass
+    return eff_pid, eff_pname
+
+
+def _has_project_conversations(eff_pid: str, eff_ws: str) -> bool:
+    """Return True if any non-subagent conversation exists for `eff_pid` or `eff_ws`."""
+    pid_clean, ws_clean = str(eff_pid or "").strip(), re.sub(r"^file://", "", str(eff_ws or "").strip()).rstrip("/")
+    ws_res: Path | None = None
+    if ws_clean:
+        try:
+            cand = Path(os.path.expanduser(ws_clean)).resolve()
+            if cand not in {u.resolve() for u in cfg.get_umbrella_roots()}:
+                ws_res = cand
+        except OSError:
+            ws_res = None
+
+    def _ws_match(raw_path: str) -> bool:
+        cleaned = re.sub(r"^file://", "", str(raw_path or "").strip()).rstrip("/")
+        if ws_res is None or not cleaned:
+            return False
+        try:
+            cand = Path(os.path.expanduser(cleaned)).resolve()
+            return cand == ws_res or cand.is_relative_to(ws_res)
+        except OSError:
+            return cleaned == ws_clean
+
+    active_ctx, ws_map, pid_map = cfg.SESSION_STATE.get("active_contexts") or {}, cfg.SESSION_STATE.get("session_workspace_map") or {}, cfg.SESSION_STATE.get("session_project_map") or {}
+    for cid in {*active_ctx.keys(), *ws_map.keys(), *pid_map.keys()}:
+        if not cid or not (cfg.AGY_BRAIN_DIR / str(cid)).is_dir():
+            continue
+        slot = active_ctx.get(cid) if isinstance(active_ctx.get(cid), dict) else {}
+        c_pid = str(slot.get("project_id") or pid_map.get(cid) or "").strip()
+        if pid_clean and c_pid == pid_clean:
+            return True
+        if (not c_pid or c_pid == pid_clean) and _ws_match(str(slot.get("workspace") or ws_map.get(cid) or "")):
+            return True
+
+    db_file = Path(cfg.AGY_DB_FILE).expanduser()
+    if db_file.is_file():
+        try:
+            with closing(sqlite3.connect(f"file:{db_file}?mode=ro", uri=True, timeout=2.0)) as con:
+                cols = {str(r[1]) for r in con.execute("PRAGMA table_info(conversation_summaries)").fetchall()}
+                where = "WHERE (parent_conversation_id IS NULL OR parent_conversation_id = '')" if "parent_conversation_id" in cols else ""
+                rows = con.execute(f"SELECT project_id, workspace_uris FROM conversation_summaries {where}").fetchall()
+            for row_pid_raw, row_uris_raw in rows:
+                rpid = str(row_pid_raw or "").strip()
+                if pid_clean and rpid == pid_clean:
+                    return True
+                if not (rpid and pid_clean and rpid != pid_clean):
+                    uris = json.loads(str(row_uris_raw or "[]")) if row_uris_raw else []
+                    if isinstance(uris, list) and any(_ws_match(str(u or "")) for u in uris):
+                        return True
+        except Exception:
+            pass
+    return False
+
+
+def _guard_outside_allowed_roots(raw_ws: str, edit_scope: str) -> dict[str, Any] | None:
+    """Return OUTSIDE_ALLOWED_ROOTS guard payload if `raw_ws` violates 3-pillar containment."""
+    if not raw_ws:
+        return None
+    norm_ws, _, _ = normalize_pillar_target_path(raw_ws)
+    exp_ws = Path(os.path.expanduser(re.sub(r"^file://", "", raw_ws)))
+    is_exact_cfg = edit_scope == "global" and exp_ws.is_absolute() and exp_ws.resolve() == cfg.AGY_CONFIG_DIR.resolve()
+    if not norm_ws and not is_exact_cfg and (exp_ws.is_absolute() or any(pt in (".", "..") for pt in raw_ws.split("/")) or "/" in raw_ws):
+        return {
+            "guard_error": {
+                "ok": False, "status": "OUTSIDE_ALLOWED_ROOTS", "requested_workspace_path": raw_ws,
+                "error": f"Workspace path '{raw_ws}' is outside allowed Antigravity 3-pillar workspace roots.",
+                "assistant_guidance": "Pass a canonical 3-pillar workspace path such as 'projects/<repo-slug>', 'workbooks/<slug>', or 'configuration/<slug>'.",
+            }
+        }
+    return None
 
 
 def resolve_handoff_target(
@@ -193,32 +293,18 @@ def resolve_handoff_target(
     explicit_caller_ws: bool = True,
 ) -> dict[str, Any]:
     """Resolve and validate handoff workspace/project target with Option 1A fail-closed greenfield guardrail."""
-    raw_ws = (workspace_path or "").strip()
-    raw_pname = (project_name or "").strip()
-    raw_rhint = (repo_hint or "").strip()
-    eff_project_arg = raw_pname or raw_rhint
-    edit_scope = (customization_edit_scope or "none").strip().lower()
+    raw_ws, raw_pname, raw_rhint = (workspace_path or "").strip(), (project_name or "").strip(), (repo_hint or "").strip()
+    eff_project_arg, edit_scope = raw_pname or raw_rhint, (customization_edit_scope or "none").strip().lower()
     eff_branch = extract_default_branch(default_branch, body_clean)
-
-    if raw_ws:
-        norm_ws, _, _ = normalize_pillar_target_path(raw_ws)
-        exp_ws = Path(os.path.expanduser(re.sub(r"^file://", "", raw_ws)))
-        is_exact_cfg = edit_scope == "global" and exp_ws.is_absolute() and exp_ws.resolve() == cfg.AGY_CONFIG_DIR.resolve()
-        if not norm_ws and not is_exact_cfg and (exp_ws.is_absolute() or any(pt in (".", "..") for pt in raw_ws.split("/")) or "/" in raw_ws):
-            return {
-                "guard_error": {
-                    "ok": False,
-                    "status": "OUTSIDE_ALLOWED_ROOTS",
-                    "requested_workspace_path": raw_ws,
-                    "error": f"Workspace path '{raw_ws}' is outside allowed Antigravity 3-pillar workspace roots.",
-                    "assistant_guidance": "Pass a canonical 3-pillar workspace path such as 'projects/<repo-slug>', 'workbooks/<slug>', or 'configuration/<slug>'.",
-                }
-            }
+    if (root_guard := _guard_outside_allowed_roots(raw_ws, edit_scope)):
+        return root_guard
 
     md_path = extract_markdown_target_path(body_clean) if (not raw_ws and (create_new_project or not conv_id)) else ""
     eff_ws, eff_pid, eff_pname, repo_slug = infer_workspace_and_project(
         raw_ws, eff_project_arg, session_title, activate_skills, body_clean, conv_id
     )
+    if create_new_project and eff_ws:
+        eff_pid, eff_pname = _sync_registered_new_project_identity(eff_ws, eff_pid, eff_pname, raw_pname, repo_slug)
     inferred_hint = _extract_handoff_repo_hint(raw_ws, eff_project_arg, session_title, activate_skills, body_clean)
     has_target_spec = bool(raw_ws or raw_pname or raw_rhint or md_path or inferred_hint)
     caller_override = bool((raw_ws and explicit_caller_ws) or raw_pname or md_path)
@@ -227,43 +313,30 @@ def resolve_handoff_target(
 
     cand_norm_ws, _, _ = normalize_pillar_target_path(raw_ws or md_path or slugify_token(repo_slug, "new-project", 36))
     suggested_ws = cand_norm_ws or str(cfg.AGY_PROJECTS_DIR / slugify_token(repo_slug, "new-project", 36))
-
-    strict_gate = (
-        not target_exists
-        and has_target_spec
-        and not create_new_project
-        and edit_scope != "global"
-        and (resume_headless or caller_override)
-    )
-    if strict_gate:
+    if not target_exists and has_target_spec and not create_new_project and edit_scope != "global" and (resume_headless or caller_override):
         return {
             "guard_error": _build_project_not_found_error(
-                repo_slug=repo_slug,
-                requested_ws=raw_ws or md_path,
-                requested_pname=raw_pname or raw_rhint,
-                suggested_ws=suggested_ws,
-                default_branch=eff_branch,
+                repo_slug=repo_slug, requested_ws=raw_ws or md_path,
+                requested_pname=raw_pname or raw_rhint, suggested_ws=suggested_ws, default_branch=eff_branch,
             )
         }
 
     force_new_session = False
+    routing_reason = "existing_session" if conv_exists else "create_new_session"
+    out_conv_id = conv_id if conv_exists else ""
     if not target_exists and create_new_project:
-        eff_ws = suggested_ws
-        eff_pid = ""
+        eff_ws, eff_pid = suggested_ws, ""
         eff_pname = raw_pname or (humanize_repo_slug(repo_slug) if repo_slug and repo_slug != "general" else raw_rhint or "New Project")
         repo_slug = normalize_repo_slug(eff_ws, eff_pname, raw_rhint or inferred_hint, umbrella_roots=cfg.get_umbrella_roots())
-        force_new_session = True
+        force_new_session, routing_reason, out_conv_id = True, "create_new_project_initial_session", ""
+    elif target_exists and eff_ws and Path(eff_ws).is_dir() and eff_pid and not conv_exists and not _has_project_conversations(eff_pid, eff_ws):
+        force_new_session, routing_reason, out_conv_id = True, "zero_session_project_initial_session", ""
 
     return {
-        "guard_error": None,
-        "eff_ws": eff_ws,
-        "eff_pid": eff_pid,
-        "eff_pname": eff_pname,
-        "repo_slug": repo_slug,
-        "target_exists": target_exists,
-        "has_target_spec": has_target_spec,
-        "default_branch": eff_branch,
-        "force_new_session": force_new_session,
+        "guard_error": None, "eff_ws": eff_ws, "eff_pid": eff_pid, "eff_pname": eff_pname, "repo_slug": repo_slug,
+        "target_exists": target_exists, "has_target_spec": has_target_spec, "default_branch": eff_branch,
+        "force_new_session": force_new_session, "create_new_session": force_new_session,
+        "conv_id": out_conv_id, "routing_reason": routing_reason,
     }
 
 
@@ -310,15 +383,8 @@ _USER_BODY_END = "<!-- END_USER_HANDOFF_BODY -->"
 
 
 _GENERIC_HEADINGS = frozenset({
-    "user goal & why",
-    "user goal",
-    "who & goal",
-    "why it matters",
-    "common terms",
-    "common terms glossary",
-    "what the user sees, taps & expects",
-    "overview",
-    "summary",
+    "user goal & why", "user goal", "who & goal", "why it matters",
+    "common terms", "common terms glossary", "what the user sees, taps & expects", "overview", "summary",
 })
 
 

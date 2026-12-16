@@ -61,7 +61,7 @@ def unlock_sessions(
     chat_label: str = "", scope: str = "read_only", standing: bool = False,
     target_session: str = "", target_project: str = "",
 ) -> str:
-    """3-stage lease: discover, 1:1 mount, or write step-up."""
+    """Lease: discover, mount target_project or new_project:<slug> (new/empty), or step-up."""
     return lease_discovery.handle_unlock_sessions_call(
         lease_token=lease_token, spoken_passphrase=spoken_passphrase, search_query=search_query, style=style,
         request_lease_session=request_lease_session, caller_project=caller_project, reason=reason,
@@ -93,15 +93,20 @@ def list_saved_sessions(
     lease_token: str = "", spoken_passphrase: str = "",
 ) -> str:
     """List leased project chats."""
-    ok, err_json, lease = require_mcp_lease(lease_token=lease_token, spoken_passphrase=spoken_passphrase, bg_dir=_bg_dir(), touch=True)
+    ok, err_json, lease = require_mcp_lease(lease_token=lease_token, spoken_passphrase=spoken_passphrase, bg_dir=_bg_dir(), touch=True, allow_discovery=True)
     if not ok or not lease:
         return err_json or lease_required_json()
-    lease_pid, eff_lim = str(lease.get("project_id") or ""), max(1, min(limit, 30))
-    sessions = filter_sessions_to_project(_list_saved_sessions_internal(limit=max(60, eff_lim * 3), status_filter=status_filter, include_subagents=include_subagents), lease_pid)[:eff_lim]
+    is_disc = is_discovery_lease(lease)
+    lease_pid, eff_lim = ("" if is_disc else str(lease.get("project_id") or "")), max(1, min(limit, 30))
+    raw_sessions = _list_saved_sessions_internal(limit=max(60, eff_lim * 3), status_filter=status_filter, include_subagents=include_subagents, include_details=(not is_disc))
+    sessions = (
+        [{k: v for k, v in s.items() if k not in ("task_preview", "pending_approval")} for s in raw_sessions[:eff_lim]]
+        if is_disc else filter_sessions_to_project(raw_sessions, lease_pid)[:eff_lim]
+    )
     projects_map = _load_projects_map()
-    home_projects = [projects_map[lease_pid]] if lease_pid in projects_map else []
+    home_projects = list(projects_map.values()) if is_disc else ([projects_map[lease_pid]] if lease_pid in projects_map else [])
     top_detail: dict[str, Any] = {}
-    if sessions:
+    if sessions and not is_disc:
         top_s = sessions[0]
         top_cid = str(top_s.get("conversation_id") or "")
         s_dir = AGY_BRAIN_DIR / top_cid if top_cid else None
@@ -115,16 +120,27 @@ def list_saved_sessions(
                 "walkthrough_preview": _compact_markdown(w_md, max_chars=1200) if w_md else "",
             }
             top_detail.update(get_session_telemetry(top_cid, AGY_BRAIN_DIR, step_count=int(top_s.get("step_count") or 0)))
-    out_obj: dict[str, Any] = {
-        "ok": True, "lease": lease,
-        "assistant_guidance": build_mode_guidance(
-            "status_checkin",
+    if is_disc:
+        guidance_msg = (
+            "Cross-project sessions listed above (operational metadata only; brain files omitted while unmounted). "
+            "Present sessions by project name + short #ticket in prose (keep 36-char UUIDs inside hidden query attrs) and ask which project/session to mount."
+        ) if sessions else "Zero saved sessions found across projects."
+    else:
+        guidance_msg = (
             "Home-project sessions listed above (task previews and top_session_detail included). "
             "Present sessions by project name + short #ticket in prose (keep 36-char UUIDs inside hidden query attrs) and ask which to inspect or resume. "
-            "Sequential read-only follow-up calls are permitted (e.g. load_session_into_gemini with lease_token, one call at a time, never in parallel).",
-        ),
+            "Sequential read-only follow-up calls are permitted (e.g. load_session_into_gemini with lease_token, one call at a time, never in parallel)."
+        ) if sessions else (
+            "This mounted project currently has zero saved sessions. "
+            "Inspect workspace files or git status with workspace tools, or stage a handoff when ready to start a new session."
+        )
+    out_obj: dict[str, Any] = {
+        "ok": True, "lease": lease,
+        "assistant_guidance": build_mode_guidance("status_checkin", guidance_msg),
         "count": len(sessions), "available_projects": home_projects, "top_session_detail": top_detail, "sessions": sessions,
     }
+    if is_disc:
+        out_obj["discovery_mode"], out_obj["mounted"] = True, False
     return compact_payload_to_wire_budget(scrub_nxl_tokens(out_obj), serializer=_compact_json)
 
 
@@ -310,7 +326,7 @@ def _mount_discovery_for_load(eff_tok: str, ident: str) -> tuple[dict[str, Any] 
         return None, lease_error_json("LEASE_SCOPE_MISMATCH", "Target session_identifier required to mount discovery lease.")
     conv_id = session_leases.resolve_session_identifier_readonly(ident, bg_dir=_bg_dir())
     if not conv_id:
-        return None, json.dumps({"ok": False, "error": f"Session not found for session_identifier '{ident}'."}, indent=2)
+        return None, lease_error_json("SESSION_NOT_FOUND", f"Session not found for session_identifier '{ident}'.")
     m_pid, m_ws, _ = resolve_conv_project_and_workspace(conv_id, "")
     ws_res = session_leases._safe_resolve(m_ws)
     if not m_pid or ws_res is None or not ws_res.exists() or ws_res in session_leases._get_umbrella_roots():
@@ -332,6 +348,8 @@ def load_session_into_gemini(
     if not ok_tok or not lease: return err_tok or lease_required_json()
     eff_tok, ident = (lease_token or "").strip() or (spoken_passphrase or "").strip(), (session_identifier or "").strip()
     if is_discovery_lease(lease):
+        if bool(lease.get("standing")):
+            return lease_error_json("LEASE_NOT_MOUNTED", "Unpinned Standing Read-Only Monitor lease cannot load full session transcripts/files or auto-mount; call unlock_sessions(target_project=...) or request a project-pinned lease.")
         mounted_lease, mount_err = _mount_discovery_for_load(eff_tok, ident)
         if mount_err: return mount_err
         if mounted_lease is not None: lease = mounted_lease
@@ -340,7 +358,7 @@ def load_session_into_gemini(
     ok_lease, err_json, lease = authorize_scoped_session_access(eff_tok, conv_id=conv_id, bg_dir=_bg_dir(), touch=False)
     if not ok_lease or not lease: return err_json or lease_error_json("LEASE_DENIED", "Scoped lease authorization failed.")
     session_dir = AGY_BRAIN_DIR / conv_id if conv_id else AGY_BRAIN_DIR / "__missing__"
-    if not conv_id or not session_dir.is_dir(): return json.dumps({"ok": False, "error": f"Session directory not found for session_identifier '{ident}'."}, indent=2)
+    if not conv_id or not session_dir.is_dir(): return lease_error_json("SESSION_NOT_FOUND", f"Session directory not found for session_identifier '{ident}'.")
     workspace, workspace_uris, project_id, conv_title, db_status_info = _load_session_db_metadata(conv_id, lease)
     projects_map = _load_projects_map()
     if not workspace and project_id in projects_map:

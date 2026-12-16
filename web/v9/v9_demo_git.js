@@ -76,21 +76,21 @@
     const wtMain = { worktree_id: "wt_develop", path: "/home/dev/agentic_workspace/projects/agy-nexus-mcp", branch: "develop", is_main: true, dirty_count: 5, session_id: s60, handoff_id: "agy-nexus-mcp-60", owner_name: "Maya Lin", owner_initials: "ML" };
     const wtLanes = { worktree_id: "wt_feat_lanes", path: "/home/dev/.gemini/antigravity/worktrees/agy-nexus-mcp/feat-git-lanes", branch: "feat/git-lanes", is_main: false, dirty_count: 3, session_id: s61, session_label: "Session ID", handoff_id: "agy-nexus-mcp-61", owner_name: "Maya Lin", owner_initials: "ML" };
     const branches = [
-      { name: "main", lane: 0, tag: "v5.4.0", is_release: true, ahead: 0, behind: 0, head_sha: "a10c532e", is_active: false, is_worktree: false, owner_initials: "ML" },
+      { name: "main", lane: 0, tag: "v5.4.1", is_release: true, ahead: 0, behind: 0, head_sha: "a10c532e", is_active: false, is_worktree: false, owner_initials: "ML" },
       { name: "develop", lane: 1, is_base: true, is_active: true, ahead: 3, behind: 0, head_sha: "d40f91e2", is_worktree: true, worktree_id: "wt_develop", has_working_tip: true, owner_initials: "ML" },
       { name: "feat/git-lanes", lane: 2, ahead: 2, behind: 0, head_sha: "f20b84c1", is_active: false, is_worktree: true, worktree_id: "wt_feat_lanes", worktree_path: wtLanes.path, session_id: s61, session_label: "Session ID", handoff_id: "agy-nexus-mcp-61", owner_name: "Maya Lin", owner_initials: "ML" },
       { name: "feat/collab-diff-pins", lane: 3, remote_ref: "origin/feat/collab-diff-pins", is_remote: true, ahead: 2, behind: 1, head_sha: "c30e71a8", is_active: false, is_worktree: false, owner_name: "Devon Park", owner_initials: "DP", session_id: s59, handoff_id: "agy-nexus-mcp-59" },
     ];
     const repo = mkRepo({
       slug: "agy-nexus-mcp", project_name: "AGY Nexus MCP", url: "https://github.com/FrankXLT/agy-nexus-mcp",
-      defBr: "develop", relBr: "main", tag: "v5.4.0", actBr: "develop", ahead: 3, dirty: 5, staged: 1, modified: 2, untracked: 1, conflicted: 1,
+      defBr: "develop", relBr: "main", tag: "v5.4.1", actBr: "develop", ahead: 3, dirty: 5, staged: 1, modified: 2, untracked: 1, conflicted: 1,
       add: 64, del: 12, activeSess: 1, head_sha: "d40f91e2", headAgo: 0.25, worktrees: [wtMain, wtLanes], branches,
     });
     const commits = [
-      mkNode("a10c532e", 0, "main", "release: tag v5.4.0 showcase baseline", 52, "ML", { tag: "v5.4.0", add: 38, del: 11 }),
+      mkNode("a10c532e", 0, "main", "release: tag v5.4.1 showcase baseline", 52, "ML", { tag: "v5.4.1", add: 38, del: 11 }),
       mkNode("d40a11b4", 1, "develop", "feat(quota): calibrate pool rollover telemetry", 30, "ML", { parents: ["a10c532e"], t1: ["retired_sha", "f49e210a-7c3b-4a8e-91b2-5d04a8c30155", "agy-nexus-mcp-55", 682, 94, 418200, 84, "argon", "Gemini 4 Argon", [72, 20, 8], "RETIRED", 184, 42, "Wave 1"] }),
       mkNode("d40d44c9", 1, "develop", "feat(adapter): isolate showcase git fixtures", 18, "ML", { parents: ["d40a11b4"], t1: ["handoff_bounds", "a73c8b14-2e91-4f50-8d6a-3b19c04e0158", "agy-nexus-mcp-58", 415, 61, 265400, 88, "claude_sonnet_5_5", "Claude Sonnet 5.5", [24, 68, 8], "COMPLETED", 142, 29, "Wave 1"] }),
-      mkNode("d40f91e2", 1, "develop", "chore(demo): refresh v5.4.0 snapshot manifest", 6, "ML", { parents: ["d40d44c9"], add: 24, del: 8 }),
+      mkNode("d40f91e2", 1, "develop", "chore(demo): refresh v5.4.1 snapshot manifest", 6, "ML", { parents: ["d40d44c9"], add: 24, del: 8 }),
       mkNode("wt_develop_tip", 1, "develop", "wip(develop): uncommitted lease scrubber & env guard", 0.25, "ML", { is_working_tip: true, worktree_id: "wt_develop", parents: ["d40f91e2"], files: 5, t1: ["active_worktree", s60, "agy-nexus-mcp-60", 196, 28, 118500, 91, "carbon", "Gemini 4 Carbon", [82, 12, 6], "RUNNING", 64, 12, "Wave 1A"] }),
       mkNode("f20a31b7", 2, "feat/git-lanes", "feat(git): render wave lane topology rails", 4.5, "ML", { worktree_id: "wt_feat_lanes", parents: ["d40f91e2"], files: 4, t1: ["handoff_bounds", s61, "agy-nexus-mcp-61", 310, 47, 194000, 86, "hydrogen", "Gemini 4 Hydrogen", [78, 18, 4], "COMPLETED", 215, 31, "Wave 1B"] }),
       mkNode("f20b84c1", 2, "feat/git-lanes", "feat(git): bind session step budget pills to nodes", 1.5, "ML", { worktree_id: "wt_feat_lanes", parents: ["f20a31b7"], files: 3, t1: ["active_worktree", s61, "agy-nexus-mcp-61", 348, 53, 218900, 89, "hydrogen", "Gemini 4 Hydrogen", [80, 15, 5], "IDLE", 128, 19, "Wave 1B"] }),
@@ -140,7 +140,7 @@
         "docs/assets/code-health-watchlist.png": { diff_text: "", secrets_scrubbed: 0, is_binary: true, redacted: false, redaction_reason: "", diffable: false, files: [{ path: "docs/assets/code-health-watchlist.png", status: "modified", added: 0, deleted: 0, is_binary: true, is_sensitive: false, redacted: false, diffable: false, diff_text: "" }] },
       },
     };
-    const lanes = [{ id: 0, name: "main", label: "main (v5.4.0)", role: "release" }, { id: 1, name: "develop", label: "develop", role: "base" }, { id: 2, name: "feat/git-lanes", label: "feat/git-lanes", role: "worktree" }, { id: 3, name: "feat/collab-diff-pins", label: "origin/feat/collab-diff-pins", role: "remote" }];
+    const lanes = [{ id: 0, name: "main", label: "main (v5.4.1)", role: "release" }, { id: 1, name: "develop", label: "develop", role: "base" }, { id: 2, name: "feat/git-lanes", label: "feat/git-lanes", role: "worktree" }, { id: 3, name: "feat/collab-diff-pins", label: "origin/feat/collab-diff-pins", role: "remote" }];
     return { repo, topology: { unborn: false, lanes, branches, commits }, status_by_worktree: statusByWt, diffs };
   }
 
@@ -360,8 +360,8 @@
     c30e71a8: [false, 0, [["web/v9/v9_diff_pins.js", "modified", 62, 8, false, 0, "@@ -41,4 +41,8 @@ export function createCollabPin(anchor, author) {\n   // Devon Park (Tier 2 trailer attribution)\n+  return { anchor, author: author || 'Devon Park', handoff_id: 'agy-nexus-mcp-59', persisted: true };\n }"], ["src/agy_nexus/git_attribution.py", "modified", 34, 6, false, 0, "@@ -323,4 +323,6 @@ def _resolve_commit_attribution(c, ...):\n     if t_cid or t_hid:\n+        # Tier 2 collaborator trailer attribution\n         return _make_attr(2, 'git_trailers', 'collaborator_agent', False, eff_cid, t_hid)\n     return _make_attr(3, 'git_author', 'human', False)"]]],
     d40d44c9: [true, 1, [["web/v9/v9_demo_git.js", "modified", 86, 18, true, 1, "@@ -118,4 +118,6 @@ function buildAgyNexusDiffs() {\n-  const token = 'demo_raw_token';\n+  // Wave 1 fixture isolation (Maya Lin)\n+  const token = '[REDACTED_TOKEN]';\n   return { default_diff: { redacted: true, secrets_scrubbed: 1 } };"], ["web/v9/v9_demo_adapter.js", "modified", 56, 11, false, 0, "@@ -491,3 +491,5 @@\n const demoGitApi = {\n+  getDemoGitDiff: (rid, opts) => V9.DemoGit.getDemoGitDiff(rid, opts),\n };"]]],
     d40a11b4: [true, 1, [["src/agy_nexus/quota_telemetry.py", "modified", 120, 28, true, 1, "@@ -88,4 +88,6 @@ def calibrate_pool_rollover(sample):\n-    api_key = 'sk-live-raw-demo'\n+    api_key = '[REDACTED_API_KEY]'\n+    return {'seam_steps': 700, 'sample': sample}"], ["src/agy_nexus/git_attribution.py", "modified", 64, 14, false, 0, "@@ -109,3 +109,5 @@ def _scan_retired_manifests(brain_dir):\n+    # Match RETIRED.json final_commit_sha for Wave 1 Tier 1 attribution\n     return retired_cids, exact, prefix"]]],
-    d40f91e2: [false, 0, [["web/demo_snapshot.js", "modified", 18, 6, false, 0, "@@ -1,3 +1,4 @@\n+// Refreshed v5.4.0 snapshot manifest (Maya Lin)\n window.DEMO_SNAPSHOT_META = { version: '5.4.0' };"], ["web/v9/v9_demo_git.js", "modified", 6, 2, false, 0, "@@ -62,2 +62,2 @@\n-  release_tag: 'v5.3.1'\n+  release_tag: 'v5.4.0'"]]],
-    a10c532e: [false, 0, [["CHANGELOG.md", "modified", 26, 4, false, 0, "@@ -1,2 +1,5 @@\n+## v5.4.0 Showcase Baseline\n+- Git wave topology baseline tag"], ["pyproject.toml", "modified", 12, 7, false, 0, "@@ -3,2 +3,2 @@\n-version = \"5.3.1\"\n+version = \"5.4.0\""]]],
+    d40f91e2: [false, 0, [["web/demo_snapshot.js", "modified", 18, 6, false, 0, "@@ -1,3 +1,4 @@\n+// Refreshed v5.4.1 snapshot manifest (Maya Lin)\n window.DEMO_SNAPSHOT_META = { version: '5.4.1' };"], ["web/v9/v9_demo_git.js", "modified", 6, 2, false, 0, "@@ -62,2 +62,2 @@\n-  release_tag: 'v5.3.1'\n+  release_tag: 'v5.4.1'"]]],
+    a10c532e: [false, 0, [["CHANGELOG.md", "modified", 26, 4, false, 0, "@@ -1,2 +1,5 @@\n+## v5.4.1 Showcase Baseline\n+- Git wave topology baseline tag"], ["pyproject.toml", "modified", 12, 7, false, 0, "@@ -3,2 +3,2 @@\n-version = \"5.3.1\"\n+version = \"5.4.1\""]]],
     q141c20e: [false, 0, [["tokens/surfaces.css", "modified", 46, 11, false, 0, "@@ -4,3 +4,5 @@ :root {\n   --surface-card: #141821;\n+  /* Devon Park surface contrast refinement */\n+  --surface-elevated: #1b2130;\n }"]]],
   };
   COMMIT_DIFF_SPECS.f20a31b7 = COMMIT_DIFF_SPECS.f20b84c1; COMMIT_DIFF_SPECS.c30a19d5 = COMMIT_DIFF_SPECS.c30e71a8; COMMIT_DIFF_SPECS.q140a11b = COMMIT_DIFF_SPECS.a10c532e;

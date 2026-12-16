@@ -14,7 +14,8 @@ _ALLOWED_LEASE_SCOPES: tuple[str, ...] = ("read_only", "read_write", "read_hando
 _LEASE_CONFLICT_CODES: frozenset[str] = frozenset({"LEASE_REVOKED", "LEASE_EXPIRED", "LEASE_REVISIT_EXPIRED"})
 _APPROVE_BOOT_KEEP_FIELDS: frozenset[str] = frozenset({
     "request_id", "match_code", "status", "expires_at", "scope", "reason", "chat_label",
-    "caller_project", "project_name", "session_title", "short_session_id", "request_kind", "remaining_s", "discovery", "standing",
+    "caller_project", "project_name", "session_title", "short_session_id", "request_kind",
+    "remaining_s", "discovery", "standing", "requested_slug", "create_new_project",
 })
 
 

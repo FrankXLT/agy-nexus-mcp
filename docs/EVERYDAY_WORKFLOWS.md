@@ -1,6 +1,6 @@
 # Everyday Workflows
 
-**AGY-Nexus MCP v5.4.0** is built for the moments you step away from your desk—checking progress from your phone, approving scoped remote access in seconds (now with a configurable 30-minute pending window and Two-Speed Mobile-First replies), steering an IDE wave or Background API Run without guesswork, and reviewing pinned visual results or live Git diffs before you commit.
+**AGY-Nexus MCP v5.4.1** is built for the moments you step away from your desk—checking progress from your phone, approving scoped remote access in seconds (now with a configurable 30-minute pending window and Two-Speed Mobile-First replies), steering an IDE wave or Background API Run without guesswork, and reviewing pinned visual results or live Git diffs before you commit.
 
 This chapter walks through the seven everyday developer journeys from start to finish.
 
@@ -11,7 +11,7 @@ This chapter walks through the seven everyday developer journeys from start to f
 Global shared passphrases are retired. Every remote Gemini conversation requests its own isolated `nxl_` lease bound strictly to **one conversation, one project, and one session** (`1:1:1`).
 
 1. **Start a remote request from Gemini**
-   When you ask Gemini on your phone or browser to check a workspace, it calls `unlock_sessions` with a friendly `chat_label`, your home project name, and the requested access scope:
+   When you ask Gemini on your phone or browser to check a workspace, it calls `unlock_sessions` with a friendly `chat_label`, your home project name, and the requested access scope (or `new_project:<slug>` / `create_new_project=True` when starting a brand-new repository):
 
    | Scope | What the Chat Can Do | When to Choose It |
    | :--- | :--- | :--- |
@@ -29,7 +29,10 @@ Global shared passphrases are retired. Every remote Gemini conversation requests
    - In **Settings → Security**, you can review both lease tiers, edit active leases inline between **Standing Read-Only** and **`2h · 4h · 8h`** timed windows, and customize **Default Max Lease** (**`2h · 4h · 8h`**) and **Default Idle Revisit** (**`1h · 2h · 4h`**; the backend API also supports `1h–12h` and `15m–4h` when edited via API).
    - From external networks, Overwatch Studio renders a Passkey-only login screen so lease approvals stay protected behind your device Passkey.
 
-4. **Isolated by default**
+4. **Greenfield Cold-Start Lease & Zero-Session Project Mount (`new_project:<slug>`)**
+   When starting a brand-new repository from mobile or web, passing `new_project:<slug>` holds a `4`-character match-code approval without touching disk first. Strictly upon approval, the `:8098` host bridge executes `ensure-project` to create the workspace directory and mounts a **Zero-Session Project Mount** (`nxl_` lease) so you can inspect repo files, git diffs, and `docs/WORKFLOWS.md` immediately—while automatically binding the first IDE session once created.
+
+5. **Isolated by default**
    Approved `nxl_` tokens are never auto-minted by handoffs, scrubbed automatically from tool outputs and saved handoffs, and restricted strictly to their assigned project.
 
 ---
@@ -49,7 +52,7 @@ Once a chat holds an active `nxl_` lease, you can check on builds from Mobile Ge
   - Pass `git_tree_hash` to `inspect_git_diff`; when the repository tree hash matches, AGY-Nexus returns a compact `< 1 KB` unchanged delta slice instead of re-sending untouched hunks.
   - Terminal and command output inside transcript turns passes through a **64-line Unicode terminal output sanitizer** (`sanitize_terminal_output`) that strips ANSI escape codes, carriage-return progress frames, and C0 control bytes while preserving UTF-8 symbols and capping long logs to a clean `24`-line head + `39`-line tail summary.
 - **Inspect targeted symbols** — Ask a specific question about a function or module with `ask_workspace_readonly(symbol=<name>)` to read just that symbol slice cleanly, keeping mobile replies fast and focused.
-- **Tap 1-tap reply chips** — Every response includes short `@Agy Nexus Mcp` follow-up chips (such as checking on a build, viewing a diff, or revoking the lease) so you can steer from your phone with single taps. Routine read-only checks never touch files or alter other projects' note receipts.
+- **Plain-Prose Mobile Translation & 1-tap reply chips** — Every mobile reply translates internal identifiers, parameter flags, error codes, and file paths into everyday prose with zero grey inline backtick pills—reserving backticks strictly for copy-paste runnable commands—and pairs concise answers with short `@Agy Nexus Mcp` follow-up chips (such as checking on a build, viewing a diff, or revoking the lease). Routine read-only checks never touch files or alter other projects' note receipts.
 
 ---
 
@@ -84,6 +87,7 @@ When delegating work from Gemini (`send_handoff_and_resume`) or dispatching a bo
 | **Staged Handoff (`STAGED`)** | Multi-file features (`feature_update`), new projects (`new_project`), UI/visual fixes (`bug_or_visual_fix`), or interactive IDE supervision. | Saves a structured ticket locally with `workflow_ids`, goal/why context, and **`allow_chained_publish=False`** by default (stage and local preview only—halting before `git push` or remote production deploys); launches when you open the IDE and run the Launch Card prompt. |
 | **Background API Run** | Bounded surgical, documentation, and verification tasks when your host companion advertises API-run support and **Gemini API Budget** has headroom. | Trigger via `manage_background_run(action='api_run', ...)` or `send_handoff_and_resume(execution_target='background_api_run', ...)`. Executes via the host companion on **`Hydrogen 4`** or **`Carbon 4`** against the metered **Gemini API Budget** (`0%` IDE pool burn), even when the IDE window is closed, enforcing clean git bounds. |
 
+- **Modular Workflow Index (`docs/WORKFLOWS.md` + `docs/workflows/*.md`):** Staged handoffs bind `workflow_ids` (`WF-01..WF-12`) against a modular index (`<= 500` lines per file) so both headless agents and IDE sessions load the full baseline without truncation.
 - **Home Lane Isolation:** A remote chat scoped to Project A can stage a non-executing `STAGED` ticket (`allow_chained_publish=False`) for Project B if needed, but cross-project background execution is blocked automatically so one chat never runs background edits in another project's lane.
 - **Automatic `5h` and `7d` Window Rollover:** Whenever an expired `5h` or `7d` reset clock passes with zero post-reset usage, both **Gemini IDE Pool** and **Partner IDE Pool** roll back to **`100%` (`Standby`)**. Both **Gemini API Budget** windows (`5h` `$5` / `7d` `$20` defaults) stay synchronized to your Google IDE Pool reset clocks (falling back to rolling windows during `Standby`).
 - **Dual-Pool Pacing in Practice:**
@@ -96,7 +100,7 @@ When delegating work from Gemini (`send_handoff_and_resume`) or dispatching a bo
 
 ## 5. Unified Scope Cockpit: `Billing Metrics`, `Handoffs`, `Relays` & Compact `< 4 KB` Inbox
 
-AGY-Nexus v5.4.0 delivers an **Analytics-First Symmetric 6-Tab Cockpit**: switch between **`Home`** (`All Projects`) and any repository via the searchable **`Projects`** modal, then navigate **`Analytics`**, **`Billing Metrics`**, **`Handoffs`**, **`Relays`**, **`Docs & Captures`**, and **`Git`** (**`Analytics · Billing · Handoffs · Relays · Docs · Git`** on phones) with zero tabs hidden when scoping—complete with Row 2's Calendar & Time Span selector across both **`Analytics`** and **`Billing Metrics`**, clickable **`Client & Project Cost Breakdown`** drill-downs into scoped **`Session & Wave Cost Ledger`** exports (**`Copy Client Summary`**), header-scoped **`Session ID`** filtering, and **`Project Scratchpad`** uploads:
+AGY-Nexus v5.4.1 delivers an **Analytics-First Symmetric 6-Tab Cockpit**: switch between **`Home`** (`All Projects`) and any repository via the searchable **`Projects`** modal, then navigate **`Analytics`**, **`Billing Metrics`**, **`Handoffs`**, **`Relays`**, **`Docs & Captures`**, and **`Git`** (**`Analytics · Billing · Handoffs · Relays · Docs · Git`** on phones) with zero tabs hidden when scoping—complete with Row 2's Calendar & Time Span selector across both **`Analytics`** and **`Billing Metrics`**, clickable **`Client & Project Cost Breakdown`** drill-downs into scoped **`Session & Wave Cost Ledger`** exports (**`Copy Client Summary`**), header-scoped **`Session ID`** filtering, and **`Project Scratchpad`** uploads:
 
 1. **Compact `< 4 KB` Handoff Inbox in the IDE (`praxis_handoff_inbox` → `praxis_claim_handoff`)**
    - At session startup, `praxis_handoff_inbox` returns **header-only summaries** (`id`, `wave_label`, `status`, `title`, and `workflow_ids`) kept strictly under `4 KB` instead of dumping multi-kilobyte specifications up front.

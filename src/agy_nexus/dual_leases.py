@@ -173,10 +173,18 @@ def sanitize_lease_summary(
         "revoked": revoked,
     }
     out.update(sanitize_dual_lease_fields(rec, fallback_from=fallback_from, fallback_reason=fallback_reason))
+    if (ws_path := str(rec.get("workspace_path") or "").strip()):
+        out["workspace_path"] = ws_path
     return out
 
 
-def check_lease_record_usable(rec: dict[str, Any] | None, now_ts: float, required_scope: str = "") -> dict[str, Any] | None:
+def check_lease_record_usable(
+    rec: dict[str, Any] | None,
+    now_ts: float,
+    required_scope: str = "",
+    *,
+    require_session: bool = False,
+) -> dict[str, Any] | None:
     """Return error dict if lease record is missing, revoked, expired, unmounted, or lacks `required_scope`."""
     if rec is None:
         return {"ok": False, "code": "LEASE_NOT_FOUND", "error": "Session lease token not recognized."}
@@ -195,6 +203,8 @@ def check_lease_record_usable(rec: dict[str, Any] | None, now_ts: float, require
             "code": "LEASE_NOT_MOUNTED",
             "error": "Unpinned discovery lease is read-only; mount a target project/session first before requesting write or handoff access.",
         }
+    if require_session and not is_standing and not is_discovery_lease(rec) and not _extract_session_ids(rec):
+        return {"ok": False, "code": "LEASE_SCOPE_MISMATCH", "error": "Mounted project lease has no bound session_id."}
     if not scope_satisfies(lease_sc, req_sc, standing=is_standing):
         return {"ok": False, "code": "LEASE_SCOPE_DENIED", "error": f"Lease scope '{lease_sc}' does not satisfy required scope '{req_sc}'."}
     return None
@@ -204,17 +214,18 @@ def bind_discovery_lease_in_place(
     rec: dict[str, Any],
     *,
     project_id: str,
-    session_id: str,
-    project_name: str,
+    session_id: str = "",
+    project_name: str = "",
+    workspace_path: str = "",
     now_ts: float,
     default_revisit_s: int = DEFAULT_REVISIT_SECONDS,
 ) -> dict[str, Any] | None:
     """Mount an unpinned discovery lease in-place or verify an already-mounted lease matches target."""
     if (err := check_lease_record_usable(rec, now_ts, "read_only")):
         return err
-    pid, sid = str(project_id or "").strip(), str(session_id or "").strip()
-    if not pid or not sid:
-        return {"ok": False, "code": "LEASE_INVALID_ARGS", "error": "Both project_id and session_id are required."}
+    pid, sid, clean_ws = str(project_id or "").strip(), str(session_id or "").strip(), str(workspace_path or "").strip()
+    if not pid:
+        return {"ok": False, "code": "LEASE_INVALID_ARGS", "error": "project_id is required."}
     is_standing = bool(rec.get("standing"))
     if not is_discovery_lease(rec):
         bound_pid = str(rec.get("project_id") or "").strip()
@@ -224,7 +235,8 @@ def bind_discovery_lease_in_place(
                 "code": "LEASE_SCOPE_MISMATCH",
                 "error": f"Lease already mounted to project={bound_pid!r}; cannot hop across projects.",
             }
-        if not is_standing and sid not in _extract_session_ids(rec):
+        bound_sids = _extract_session_ids(rec)
+        if not is_standing and (sid or bound_sids) and sid not in bound_sids:
             bound_sid = str(rec.get("session_id") or "").strip()
             return {
                 "ok": False,
@@ -235,11 +247,13 @@ def bind_discovery_lease_in_place(
         rec["project_id"] = pid
         rec["project_name"] = str(project_name or pid).strip()
         rec["session_id"] = sid
-        rec["short_session_id"] = sid[:8]
-        rec["session_ids"] = [sid]
+        rec["short_session_id"] = sid[:8] if sid else ""
+        rec["session_ids"] = [sid] if sid else []
         rec["scope"] = "read_only"
         rec["mounted"] = True
         rec["mounted_at"] = now_ts
+        if clean_ws:
+            rec["workspace_path"] = clean_ws
     rec["last_seen_at"] = now_ts
     if not is_standing:
         revisit_w = int(rec.get("revisit_window_s") or default_revisit_s)
@@ -262,6 +276,7 @@ def build_lease_record(
     match_code: str = "",
     discovery: bool = False,
     mounted: bool | None = None,
+    workspace_path: str = "",
 ) -> tuple[str, dict[str, Any]]:
     """Construct `(raw_token, record_dict)` for a standing, timed, or discovery session lease."""
     raw_token, lease_id = f"nxl_{secrets.token_urlsafe(24)}", f"lease-{secrets.token_hex(6)}"
@@ -269,10 +284,11 @@ def build_lease_record(
     clean_code = re.sub(r"[\r\n\t]+", " ", str(match_code or "")).strip()[:8].strip()
     is_disc = bool(discovery)
     eff_pid, eff_pname, eff_sid = str(project_id or "").strip(), str(project_name or "").strip(), str(session_id or "").strip()
-    eff_mounted = bool(eff_pid and eff_sid) if (is_disc and mounted is None) else (True if mounted is None else bool(mounted))
+    clean_ws = str(workspace_path or "").strip()
+    eff_mounted = (not is_disc) if mounted is None else bool(mounted)
     eff_scope = "read_only" if standing else normalize_lease_scope(scope)
     if is_disc and not eff_mounted:
-        eff_pid, eff_pname, eff_sid, short_sid, sids, eff_scope = "", "", "", "", [], "read_only"
+        eff_pid, eff_pname, eff_sid, short_sid, sids, eff_scope, clean_ws = "", "", "", "", [], "read_only", ""
     else:
         short_sid = eff_sid[:8] if eff_sid else ""
         sids = [eff_sid] if eff_sid else []
@@ -307,6 +323,8 @@ def build_lease_record(
         "revoked_at": None,
         "revoked_reason": "",
     }
+    if clean_ws:
+        record["workspace_path"] = clean_ws
     return raw_token, record
 
 
