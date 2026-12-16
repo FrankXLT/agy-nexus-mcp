@@ -16,6 +16,7 @@ import subprocess
 from typing import Any
 
 import agy_nexus.config as cfg
+from agy_nexus.reply_guidance import build_mode_guidance
 from agy_nexus.retirement import build_suggested_actions
 from agy_nexus.workflow_baseline import (
     PRIMARY_WORKFLOW_FILES,
@@ -141,7 +142,7 @@ def _gate_error(
         "status": status,
         "error": error,
         "suggested_actions": sa,
-        "assistant_guidance": f"{guidance}\n\n{cfg.REPLY_PROMPT_GUIDANCE}",
+        "assistant_guidance": build_mode_guidance("brainstorming" if "QUESTION" in status else "handoff_launch", guidance),
     }
     if extra:
         out.update(extra)

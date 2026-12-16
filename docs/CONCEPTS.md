@@ -1,6 +1,6 @@
 # Use Cases & Core Concepts
 
-**AGY-Nexus MCP** (`v5.3.2`) is a remote observation gallery and quota-aware coordinator for **Antigravity IDE**. It lets you check live coding progress from **Google Gemini** on your phone or browser, balance weekly reasoning headroom across pools, offload bounded work and independent reviews onto metered API budget, and dispatch scoped waves without exposing a host shell to the internet.
+**AGY-Nexus MCP** (`v5.4.0`) is a remote observation gallery and quota-aware coordinator for **Antigravity IDE**. It lets you check live coding progress from **Google Gemini** on your phone or browser, balance weekly reasoning headroom across pools, offload bounded work and independent reviews onto metered API budget, and dispatch scoped waves without exposing a host shell to the internet.
 
 ---
 
@@ -110,10 +110,10 @@ Running two tasks in the same checkout—or letting one chat wander across multi
 
 ## Next Chapters
 
-- **[01 · Overview](OVERVIEW.md)** — Executive overview, symmetric 5-tab **Overwatch Studio** summary, and four design principles.
+- **[01 · Overview](OVERVIEW.md)** — Executive overview, symmetric 6-tab **Overwatch Studio** summary, and four design principles.
 - **[03 · Quickstart & IDE Setup](QUICKSTART.md)** — Five-minute container setup, Gemini pairing, first lease approval, and IDE settings.
 - **[04 · Everyday Workflows](EVERYDAY_WORKFLOWS.md)** — Remote check-ins, staged handoffs, Background API Runs, project notes, and `@gemini` requests.
-- **[05 · Reading Overwatch Studio](STUDIO_TOUR.md)** — **Analytics** (`Live Quota & Burndown`, `Use in IDE`, Engineering Health), **Billing Metrics** (Tier Break-Even & Client Cost Ledger), **Handoffs**, **Relays**, and **Docs & Captures** (`Image Pins`, batch uploads).
+- **[05 · Reading Overwatch Studio](STUDIO_TOUR.md)** — **Analytics** (`Live Quota & Burndown`, `Use in IDE`, Engineering Health), **Billing Metrics** (Tier Break-Even & Client Cost Ledger), **Handoffs**, **Relays**, **Docs & Captures** (`Image Pins`, batch uploads), and **Git** (`Git Cockpit`).
 - **[06 · System Architecture & Security](ARCHITECTURE.md)** — Two-Doorway isolation, `nxl_` lease lifecycle, AST slicing, and telemetry collectors.
 - **[07 · Deployment & Reverse Proxy](DEPLOYMENT.md)** — User setup for `init_secrets.py`, systemd units, Docker Compose, Nginx Proxy Manager, and Cloudflare Tunnel.
 - **[08 · Tools, Roles & Price Book](REFERENCE.md)** — Lookup for all `28` MCP tools, subagent roles, environment variables, ports, and USD Price Book.

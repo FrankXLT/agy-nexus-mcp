@@ -7,7 +7,6 @@ from typing import Any
 from agy_nexus.config import (
     HANDOFF_ANNOTATIONS,
     READONLY_ANNOTATIONS,
-    REPLY_PROMPT_GUIDANCE,
     _compact_json,
     mcp,
 )
@@ -20,6 +19,7 @@ from agy_nexus.hygiene import (
 )
 from agy_nexus.lease_policy import require_mcp_lease
 import agy_nexus.relay_store as relay_store
+from agy_nexus.reply_guidance import build_mode_guidance
 from agy_nexus.session_leases import lease_error_json
 
 _MAX_REMAINING_IDS = 40
@@ -169,11 +169,12 @@ def list_relay_headers(
         include_superseded=include_superseded,
     )
     if res.get("ok"):
-        res["assistant_guidance"] = (
+        res["assistant_guidance"] = build_mode_guidance(
+            "status_checkin",
             "Filter via scope='all'|'group'|'<group-tag>'|'directed'|'gemini'|'<project>'. Inspect full entries via "
-            "read_relay_messages(ids=...) and acknowledge upward @gemini requests surfaced from Antigravity "
-            "or update receipts via mark_relay_status(ids=..., status='accepted'|'replied'). "
-            f"{REPLY_PROMPT_GUIDANCE}"
+            "read_relay_messages(ids=...) (sequential read-only follow-up calls are permitted, one call at a time, "
+            "never in parallel) and acknowledge upward @gemini requests surfaced from Antigravity or update receipts "
+            "via mark_relay_status(ids=..., status='accepted'|'replied').",
         )
         _compact_list_to_wire(res, "headers", "headers_truncated", "truncated_headers_count", min_keep=0)
         if not _fits_wire(res) and isinstance(res.get("project_statuses"), list):
@@ -202,9 +203,15 @@ def read_relay_messages(
         return auth_err
     res = _safe_relay_call(
         relay_store.read_relay_messages,
-        caller_project=caller_project, ids=ids, max_bytes=WIRE_ESCAPED_CAP_BYTES - 800, restrict_to_caller=True,
+        caller_project=caller_project, ids=ids, max_bytes=WIRE_INNER_CAP_BYTES - 1500, restrict_to_caller=True,
     )
     if res.get("ok"):
+        res["assistant_guidance"] = build_mode_guidance(
+            "status_checkin",
+            "Relay messages retrieved below. Sequential read-only follow-up calls are permitted (one call at a time, "
+            "never in parallel); acknowledge upward @gemini requests or update receipts via "
+            "mark_relay_status(ids=..., status='accepted'|'replied').",
+        )
         _compact_list_to_wire(res, "messages", "messages_truncated", "truncated_messages_count", min_keep=1)
         if not _fits_wire(res):
             _shrink_single_message_fields(res)
@@ -236,6 +243,13 @@ def mark_relay_status(
         status=status,
         linked_handoff_id=linked_handoff_id,
     )
+    if res.get("ok"):
+        res["assistant_guidance"] = build_mode_guidance("status_checkin", "Relay status updated.")
+    elif not res.get("assistant_guidance"):
+        res["assistant_guidance"] = build_mode_guidance(
+            "troubleshooting",
+            str(res.get("error") or "Relay status update failed."),
+        )
     if not _fits_wire(res):
         for list_k in ("missing_ids", "ignored_ids", "not_recipient_ids", "updated_ids"):
             if isinstance(res.get(list_k), list) and len(res[list_k]) > 10:
@@ -295,6 +309,16 @@ def post_relay_message(
         retract_id=retract_id,
         session_id=session_id,
     )
-    if res.get("ok") and not _fits_wire(res):
-        _shrink_single_message_fields(res)
+    if res.get("ok"):
+        res["assistant_guidance"] = build_mode_guidance(
+            "handoff_launch" if str(to).strip().lower() == "@gemini" else "status_checkin",
+            "Relay message saved.",
+        )
+        if not _fits_wire(res):
+            _shrink_single_message_fields(res)
+    elif not res.get("assistant_guidance"):
+        res["assistant_guidance"] = build_mode_guidance(
+            "troubleshooting",
+            str(res.get("error") or "Relay message request failed."),
+        )
     return _finalize_wire(res)

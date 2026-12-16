@@ -2,7 +2,7 @@
 /* AGY-Nexus /web/v9 — Slim Core Utilities, Shared State & Standalone VM Fallback */
 ((global) => {
   const lsGet = (k) => { try { return localStorage.getItem(k); } catch (_e) { return null; } }, lsSet = (k, v) => { try { localStorage.setItem(k, String(v)); } catch (_e) {} }, lsDel = (k) => { try { localStorage.removeItem(k); } catch (_e) {} };
-  const VALID_PALETTES = new Set(["maritime", "fjord", "jade", "telemetry"]), VALID_APPEARANCES = new Set(["light", "dark", "auto"]), VALID_CARET_MODES = new Set(["avg", "lowest", "off"]);
+  const VALID_PALETTES = new Set(["maritime", "fjord", "jade", "telemetry"]), VALID_APPEARANCES = new Set(["light", "dark", "auto"]), VALID_CARET_MODES = new Set(["avg", "lowest", "off"]), VALID_CORNERS = new Set(["sharp", "subtle", "rounded"]);
   const MARITIME_LIGHT = ["#2563EB", "#0D9488", "#6D28D9", "#4F46E5", "#0284C7", "#059669", "#0891B2", "#8B5CF6"], MARITIME_DARK = ["#60A5FA", "#2DD4BF", "#A78BFA", "#818CF8", "#38BDF8", "#34D399", "#22D3EE", "#C4B5FD"], GEMINI_SESSION_LIGHT = ["#2563EB", "#0284C7", "#0D9488", "#3B82F6", "#64748B"], GEMINI_SESSION_DARK = ["#60A5FA", "#38BDF8", "#2DD4BF", "#93C5FD", "#94A3B8"];
   const THEME_COLORS = { white: "#FFFFFF", paper: "#F6F4EF", "dark-paper": "#161513", dark: "#090D16" };
   const rawParams = new URLSearchParams(window.location.search), urlDemo = rawParams.get("demo") === "1", urlPass = rawParams.get("pass") || "";
@@ -22,7 +22,7 @@
     theme: lsGet("nexus_v9_theme") || "white",
     palette: VALID_PALETTES.has(lsGet("nexus_v9_palette")) ? lsGet("nexus_v9_palette") : "maritime",
     appearance: VALID_APPEARANCES.has(lsGet("nexus_v9_appearance")) ? lsGet("nexus_v9_appearance") : "light",
-    density: (lsGet("nexus_v9_density") === "d3" || lsGet("nexus_v9_density") === "d4") ? "d3" : "d2",
+    density: (lsGet("nexus_v9_density") === "d3" || lsGet("nexus_v9_density") === "d4") ? "d3" : "d2", corners: VALID_CORNERS.has(lsGet("nexus_v9_corners")) ? lsGet("nexus_v9_corners") : "sharp",
     cockpitView: initCockpit, surfaceView: initSurface, wsSubView: initCockpit === "relays" ? "notes" : "docs",
     metric: "steps", timeframe: "month", mode: "to_date", horizonMode: "to_date", offset: 0, anchorDate: (urlParams.get("anchor_date") || "").trim(),
     clockFormat: "auto", dateFormat: "auto", usdStyle: "auto", creditsPurchasedUsd: null, effectivePlanCostUsd: null,
@@ -103,7 +103,7 @@
     const isObj = Boolean(sessOrPool && typeof sessOrPool === "object");
     if (sessOrPool === "__other_sessions__" || (isObj && (sessOrPool.dominant_pool === "other" || sessOrPool.color_slot === -1 || Number(sessOrPool.window_steps ?? sessOrPool.step_count ?? 1) <= 0))) return mutedColor();
     const mHint = isObj ? (sessOrPool.dominant_model_key || sessOrPool.model_key || "") : "", pk = resolvePoolKey(isObj ? (sessOrPool.dominant_pool || "") : "") || resolvePoolKey(mHint || (isObj ? (sessOrPool.pool_key || sessOrPool.pool || "") : sessOrPool)) || (/(^|_)(opus|sonnet|haiku)($|_)/.test(normTok(isObj ? mHint : sessOrPool)) ? "partner" : "");
-    return (pk === "partner" || pk === "api") ? getPoolColor(pk) : (isDarkActive() ? GEMINI_SESSION_DARK : GEMINI_SESSION_LIGHT)[Number.isFinite(Number(idx || 0)) ? Math.abs(Math.trunc(Number(idx || 0))) % 5 : 0];
+    if (pk === "partner" || pk === "api") return getPoolColor(pk); const si = Number.isFinite(Number(idx || 0)) ? Math.abs(Math.trunc(Number(idx || 0))) % 5 : 0; return cssVar(["--v9-g-1", "--v9-g-2", "--v9-g-3", "--v9-series-6", "--v9-series-3"][si], (isDarkActive() ? GEMINI_SESSION_DARK : GEMINI_SESSION_LIGHT)[si]);
   }
   const SPAN_TOK = { wtd: "WTD", mtd: "MTD", qtd: "QTD", ytd: "YTD", "7d": "7d", "last 7d": "7d", "30d": "30d", "last 30d": "30d", "90d": "90d", "last 90d": "90d", "1d": "Today", today: "Today" };
   function getActiveSpanTag(bundleOrPeriod) {
@@ -146,7 +146,7 @@
     }
     applyTheme(isDark ? (isPaper ? "dark-paper" : "dark") : (isPaper ? "paper" : "white"));
   }
-  function applyDensity(d) { const next = (d === "d3" || d === "d4") ? "d3" : "d2"; state.density = next; setRootAttr("data-density", next); lsSet("nexus_v9_density", next); syncPressed("data-v9-density", next); }
+  function applyDensity(d) { const next = (d === "d3" || d === "d4") ? "d3" : "d2"; state.density = next; setRootAttr("data-density", next); lsSet("nexus_v9_density", next); syncPressed("data-v9-density", next); dispatchEv("v9-density-changed", { density: next }); } function applyCorners(c) { const next = VALID_CORNERS.has(c) ? c : "sharp"; state.corners = next; setRootAttr("data-corners", next); lsSet("nexus_v9_corners", next); syncPressed("data-v9-corners", next); dispatchEv("v9-corners-changed", { corners: next }); }
   function setPacerPoolState(poolOrPatch, enabled) {
     const next = Object.assign({}, state.pacerPools || { google: true, partner: true, api: false });
     if (poolOrPatch && typeof poolOrPatch === "object") ["google", "partner", "api"].forEach((k) => { if (typeof poolOrPatch[k] === "boolean") next[k] = poolOrPatch[k]; });
@@ -187,14 +187,14 @@
     if (isStaticShowcase() || !("serviceWorker" in navigator)) return;
     const hadController = Boolean(navigator.serviceWorker.controller);
     navigator.serviceWorker.register(`${getBasePath()}/web/sw.js`, { scope: `${getBasePath() || ""}/` }).catch(() => {});
-    const tag = document.querySelector('meta[name="agy-asset-tag"]')?.getAttribute("content") || "5.3.2"; let swReload = false;
+    const tag = document.querySelector('meta[name="agy-asset-tag"]')?.getAttribute("content") || "5.4.0"; let swReload = false;
     navigator.serviceWorker.addEventListener("controllerchange", () => { if (!hadController || swReload || sessionStorage.getItem("nexus_sw_reloaded") === tag) return; swReload = true; sessionStorage.setItem("nexus_sw_reloaded", tag); window.location.reload(); });
   }
   function syncShowcaseBar() { const el = typeof document !== "undefined" && document.getElementById ? document.getElementById("v9ShowcaseBar") : null; el?.classList?.toggle?.("hidden", !isStaticShowcase()); } const isLiveAuthenticated = () => Boolean(!state.demoMode && (state.sessionUnlocked || state.passphrase));
   const V9 = Object.assign(window.AgyV9 || window.V9 || {}, {
     state, urlParams, isStaticShowcase, isLiveAuthenticated, syncShowcaseBar, syncUrlState, normalizeCockpitHash, getBasePath, toAssetUrl, toAbsUrl, escHtml, fmtNum, fmtUsd, fmtBudgetUsd, fmtBytes, fmtClock, fmtDate, fmtDateTime,
     cssVar, getPalette, getRampColors, getSeriesColor, getPoolColor, getModelColor, getRolePoolColor, getProjectPoolColor, getSessionPoolColor, getActiveSpanTag, formatActiveDaysText,
-    applyTheme, applyPalette, applyAppearance, applyDensity, setPacerPoolState, loadModelCaretMode, saveModelCaretMode, showToast, copyText, authHeaders, apiFetch, registerServiceWorker, bindDialogLightDismiss, initTabsA11y,
+    applyTheme, applyPalette, applyAppearance, applyDensity, applyCorners, setPacerPoolState, loadModelCaretMode, saveModelCaretMode, showToast, copyText, authHeaders, apiFetch, registerServiceWorker, bindDialogLightDismiss, initTabsA11y,
   });
-  window.AgyV9 = V9; window.V9 = V9; setRootAttr("data-palette", state.palette); if (state.appearance === "auto" && typeof window.matchMedia === "function") applyAppearance("auto"); syncShowcaseBar(); if (typeof document !== "undefined" && document.readyState === "loading" && document.addEventListener) document.addEventListener("DOMContentLoaded", syncShowcaseBar, { once: true });
+  window.AgyV9 = V9; window.V9 = V9; setRootAttr("data-palette", state.palette); setRootAttr("data-corners", state.corners); if (state.appearance === "auto" && typeof window.matchMedia === "function") applyAppearance("auto"); syncShowcaseBar(); if (typeof document !== "undefined" && document.readyState === "loading" && document.addEventListener) document.addEventListener("DOMContentLoaded", syncShowcaseBar, { once: true });
 })(typeof globalThis !== "undefined" ? globalThis : (typeof window !== "undefined" ? window : {}));

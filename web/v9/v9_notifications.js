@@ -14,7 +14,7 @@
   let sseWanted = false, sseAbort = null, sseTimer = null, sseBackoffMs = 2000;
   let activeModalReqId = "", modalExpiryAtMs = 0, activeModalHasExpiry = false, modalTimer = null, pendingDeepLinkId = "";
   let selectedDurationHours = 4, selectedIdleSeconds = 3600, controlsWired = false, lastVisCheckMs = 0, visListenerBound = false, pendingPollInFlight = null;
-  let modalBusy = false, webhookBusy = false, pushBusy = false, swListenerBound = false;
+  let modalBusy = false, webhookBusy = false, pushBusy = false, swListenerBound = false, syncInFlight = null;
 
   const getV9 = () => { const v9 = root.AgyV9 || root.V9 || {}; if (!root.AgyV9) root.AgyV9 = v9; if (!root.V9) root.V9 = v9; return v9; };
   const getState = () => { const V9 = getV9(); return (V9.state = V9.state || {}); };
@@ -191,7 +191,8 @@
   function updateModalCountdown() {
     const expEl = getEl("v9ApprovalExpiry"), dlg = getEl("v9LeaseApprovalDialog"); if (!expEl || !dlg) return;
     const rem = Math.max(0, Math.ceil((modalExpiryAtMs - Date.now()) / 1000)), isSt = String(getEl("v9ApprovalScopeSelect")?.value || "") === "standing_read_only";
-    expEl.textContent = rem > 0 ? (isSt ? "Until revoked" : `Expires in ${rem}s`) : "Expired";
+    const formatted = rem > 0 && !isSt ? (getV9().LeaseUi?.formatApprovalCountdown?.(rem) || (rem < 60 ? `${rem}s` : rem < 3600 ? (rem % 60 ? `${Math.floor(rem / 60)}m ${rem % 60}s` : `${Math.floor(rem / 60)}m`) : `${Math.floor(rem / 3600)}h${Math.floor((rem % 3600) / 60) ? ` ${Math.floor((rem % 3600) / 60)}m` : ""}`)) : "";
+    expEl.textContent = rem > 0 ? (isSt ? "Until revoked" : `Expires in ${formatted}`) : "Expired";
     if (rem <= 0) { if (modalTimer) { clearInterval(modalTimer); modalTimer = null; } dlg.querySelectorAll?.('[data-v9-lease-action="approve"]')?.forEach((b) => { b.disabled = true; }); }
   }
   function closeApprovalModal(markDismissed = true) {
@@ -222,7 +223,6 @@
     const isOut = (ev) => typeof dlg.getBoundingClientRect === "function" && (() => { const r = dlg.getBoundingClientRect(); return ev.clientX < r.left || ev.clientX > r.right || ev.clientY < r.top || ev.clientY > r.bottom; })();
     dlg.addEventListener?.("pointerdown", (ev) => { downOut = ev.target === dlg && isOut(ev); });
     dlg.addEventListener?.("pointerup", (ev) => { if (downOut && ev.target === dlg && isOut(ev)) closeApprovalModal(true); downOut = false; });
-    dlg.addEventListener?.("click", (ev) => { if (dlg.open && ev.target === dlg && isOut(ev)) closeApprovalModal(true); });
   }
   const setModalButtonsDisabled = (disabled) => {
     const off = Boolean(disabled), dlg = getEl("v9LeaseApprovalDialog"), scopeEl = getEl("v9ApprovalScopeSelect");
@@ -469,7 +469,8 @@
   }
   function renderSettingsPanel() { const mount = getEl("v9SettingsNotificationsMount"); if (!mount) return; mount.textContent = ""; const u = isLiveUnlocked(), g = el("div", "v9-notif-grid"); g.append(buildTriggersCard(u), buildPushCard(u), buildWebhookCard(u)); mount.appendChild(g); }
   async function loadConfig() { if (!isLiveUnlocked()) { config = null; return null; } try { const res = await apiJson("/web/api/notifications/config"); if (res?.ok) config = res; } catch (_e) {} return config; }
-  async function syncSettingsSection() { renderSettingsPanel(); if (!isLiveUnlocked()) return; await Promise.all([loadConfig(), detectCurrentPushSub()]); renderSettingsPanel(); }
+  function syncSettingsSection() {
+    if (syncInFlight) return syncInFlight; if (!getEl("v9SettingsNotificationsMount")?.children?.length) renderSettingsPanel(); if (!isLiveUnlocked()) return Promise.resolve(null); const p = (async () => { try { await Promise.all([loadConfig(), detectCurrentPushSub()]); const ae = typeof document !== "undefined" ? document.activeElement : null; if (ae && (ae.id === "v9WebhookUrl" || ae.id === "v9WebhookSecret")) return config; renderSettingsPanel(); return config; } finally { if (syncInFlight === p) syncInFlight = null; } })(); return (syncInFlight = p); }
   function bindSwMessages() {
     if (swListenerBound || typeof navigator === "undefined" || !navigator.serviceWorker?.addEventListener) return;
     swListenerBound = true;
@@ -489,7 +490,7 @@
     document.addEventListener("visibilitychange", () => { if (document.visibilityState === "hidden" || document.hidden) return; const now = Date.now(); if (now - lastVisCheckMs >= 2000) { lastVisCheckMs = now; if (isLiveUnlocked()) checkPendingRequestsNow(); } });
   }
   function reset() {
-    stopSSE(); notices = []; pendingRequests = []; config = null; activePushSub = null; dismissedReqIds.clear(); selectedDurationHours = 4; selectedIdleSeconds = 3600; lastVisCheckMs = 0; pendingPollInFlight = null;
+    stopSSE(); notices = []; pendingRequests = []; config = null; activePushSub = null; dismissedReqIds.clear(); selectedDurationHours = 4; selectedIdleSeconds = 3600; lastVisCheckMs = 0; pendingPollInFlight = null; syncInFlight = null;
     closeApprovalModal(false); const host = getEl("v9LiveAlertsHost"); if (host) host.textContent = ""; syncLiveCount(); renderSettingsPanel();
   }
   function initDomBindings() { bindSwMessages(); bindApprovalModalEvents(); bindVisibilityCheck(); hydrateFromBootAuth(); bindOnce(getEl("v9SettingsBtn"), "click", () => syncSettingsSection()); bindOnce(getEl("v9DrawerTabSettings"), "click", () => syncSettingsSection()); bindOnce(getEl("v9ProfileBtn"), "click", () => { if (!getEl("v9DrawerPanelSettings")?.hidden) syncSettingsSection(); }); bindOnce(getEl("v9SettingsTabNotifications"), "click", () => syncSettingsSection()); }

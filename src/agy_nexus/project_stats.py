@@ -9,7 +9,7 @@ from typing import Any
 from agy_nexus.git_remote import count_project_captures_fast, read_project_git_remote, read_relay_cockpit_signals
 from agy_nexus.git_topology import summarize_project_git_cached
 from agy_nexus.hygiene import is_sensitive_filename, resolve_source_repo_root
-from agy_nexus.media_discovery import format_relative_age, parse_iso_epoch
+from agy_nexus.media_discovery import clean_truncated_backticks, format_relative_age, parse_iso_epoch
 from agy_nexus.model_pricing import classify_model_key, get_model_specs_map
 from agy_nexus.stats_series import _sum_slots, _sum_slots_usd, resolve_canonical_project, resolve_root_conversation
 from agy_nexus.telemetry_scanner import normalize_workspace_name, to_1h_slot
@@ -40,14 +40,14 @@ def _project_signal_keys(pid: str, pslug: str, pname: str, eff_ws: list[str]) ->
 def _pick_working_on_now(entry: dict[str, Any], working_map: dict[str, str], pid: str, pslug: str, pname: str, eff_ws: list[str]) -> str:
     """Resolve working_on_now from relay status board or latest non-retired session."""
     for key in _project_signal_keys(pid, pslug, pname, eff_ws):
-        if val := str(working_map.get(key) or "").strip(): return val[:240]
+        if val := str(working_map.get(key) or "").strip(): return clean_truncated_backticks(val, 240)
     sessions = [s for s in (entry.get("sessions") or ()) if isinstance(s, dict) and not s.get("is_retired") and str(s.get("status") or "").upper() != "RETIRED"]
     if not sessions: return ""
     top = max(sessions, key=lambda s: (bool(s.get("is_running")), float(s.get("last_updated_ts") or 0.0), int(s.get("step_count") or 0)))
     title, preview = str(top.get("title") or "").strip(), str(top.get("task_preview") or "").strip()
     if preview.lower() == "no active task checklist": preview = ""
-    if title and title.lower() != "untitled conversation" and not (preview and title == str(top.get("conversation_id") or "")[:8]): return title[:240]
-    return (preview or title)[:240]
+    if title and title.lower() != "untitled conversation" and not (preview and title == str(top.get("conversation_id") or "")[:8]): return clean_truncated_backticks(title, 240)
+    return clean_truncated_backticks(preview or title, 240)
 
 
 def enrich_cockpit_project_entry(

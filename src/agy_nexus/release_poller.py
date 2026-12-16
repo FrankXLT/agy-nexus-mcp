@@ -7,6 +7,8 @@ from pathlib import Path
 from typing import Any
 import urllib.error, urllib.parse, urllib.request
 
+from agy_nexus.media_discovery import clean_truncated_backticks
+
 from .hygiene import resolve_source_repo_root
 
 RELEASE_POLL_INTERVAL_SECONDS = 6 * 3600  # 21600s (6 hours)
@@ -54,7 +56,7 @@ def sanitize_release_text(raw: Any, max_len: int = 1200) -> str:
     text = re.sub(r"\n{3,}", "\n\n", "\n".join(ln.rstrip() for ln in text.split("\n"))).strip()
     if max_len <= 0:
         return ""
-    return (text[: max_len - 3].rstrip() + "...") if len(text) > max_len and max_len > 3 else text[:max_len]
+    return clean_truncated_backticks(text, max_len=max_len, ellipsis="...")
 
 
 def _sanitize_release_url(raw: Any) -> str:

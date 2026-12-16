@@ -12,7 +12,7 @@
   const BADGE_IDS = ["v9BadgeHandoffs", "v9BnavBadgeHandoffs", "v9BadgeRelays", "v9BnavBadgeRelays", "v9BadgeDocs", "v9BnavBadgeDocs", "v9BadgeGit", "v9BnavBadgeGit"];
   const VIEW_SECTIONS = [["analytics", "v9AnalyticsView"], ["billing", "v9BillingView"], ["handoffs", "v9HandoffsView"], ["relays", "v9RelaysView"], ["docs", "v9DocsView"], ["git", "v9GitView"]];
   const resetScrollTop = () => { window.scrollTo?.(0, 0); if (document.documentElement) document.documentElement.scrollTop = 0; };
-  let statsSeq = 0, wsTreeSeq = 0, notesSeq = 0, bootFetched = false, gitReposBootPrefetched = false, lastPacerPeriodSig = "", lastMobileHeat = window.innerWidth <= 639, loadedBundlePid = "__init__", activeRenderedView = "";
+  let statsSeq = 0, wsTreeSeq = 0, notesSeq = 0, bootFetched = false, gitReposBootPrefetched = false, lastPacerPeriodSig = "", lastMobileHeat = window.innerWidth <= 639, loadedBundlePid = "__init__", lastScopePid = "", activeRenderedView = "", visualDirty = false;
   function normalizeView(raw, hasProject) {
     const scoped = hasProject !== undefined ? Boolean(hasProject) : Boolean(String(st.soloProject || "").trim());
     if (typeof V9.CockpitNav?.normalizeCockpitView === "function") return V9.CockpitNav.normalizeCockpitView(raw, scoped);
@@ -49,8 +49,8 @@
     else { V9.CatalogBanner?.refreshUi?.(); syncCockpitChrome({ view }); if (V9.PoolPopover?.syncPill) V9.PoolPopover.syncPill(st.bundle, st.bootDoc, { unlocked }); else document.getElementById("v9PoolJumpBtn")?.classList.remove("hidden"); }
   }
   function lockAndReset(reasonMsg) {
-    statsSeq += 1; ++wsTreeSeq; ++notesSeq; bootFetched = false; gitReposBootPrefetched = false; lastPacerPeriodSig = ""; loadedBundlePid = "__init__"; activeRenderedView = ""; setUpdatingHint(false);
-    window.V9AuthBoot?.clearWarmStats?.();
+    statsSeq += 1; ++wsTreeSeq; ++notesSeq; bootFetched = false; gitReposBootPrefetched = false; lastPacerPeriodSig = ""; loadedBundlePid = "__init__"; lastScopePid = ""; activeRenderedView = ""; visualDirty = false; setUpdatingHint(false);
+    window.V9AuthBoot?.clearWarmStats?.(); V9.CockpitNav?.clearProjNameCache?.();
     if (typeof window !== "undefined") window.__V9_EARLY_AUTH = null;
     clearLegacyPassphrase(); try { localStorage.removeItem("nexus_demo_mode"); } catch (_e) {}
     st.passphrase = ""; st.sessionUnlocked = false; st.authMethod = ""; st.demoMode = false; st.bundle = null; st.bootDoc = null; st.pacerData = null; st.liveQuotaSnap = null;
@@ -149,13 +149,13 @@
     else if (view === "git") V9.GitView?.init?.();
   }
   function openProjectScope(pid, targetView, opts) {
-    const prevPid = String(st.soloProject || "").trim(), nextPid = String(pid || "").trim();
-    st.soloProject = nextPid; st.selectedProjectId = nextPid; st.soloModel = ""; st.soloSubagent = "";
+    const nextPid = String(pid || "").trim(), prevPid = lastScopePid !== nextPid ? lastScopePid : String(st.soloProject || "").trim();
+    st.soloProject = nextPid; st.selectedProjectId = nextPid; st.soloModel = ""; st.soloSubagent = ""; lastScopePid = nextPid;
     const view = applyViewState(normalizeView(targetView || st.cockpitView || st.surfaceView, Boolean(nextPid)));
     activeRenderedView = view;
     if (view !== "relays" || nextPid !== prevPid) V9.RelayDrawer?.close?.({ restoreFocus: false });
     if (view !== "handoffs" || nextPid !== prevPid) V9.HandoffDrawer?.close?.({ restoreFocus: false });
-    if (nextPid !== prevPid) V9.GitView?.closeDrawer?.({ restoreFocus: false, source: "scope_switch" }); else if (view !== "git") { const gd = document.querySelector("#v9GitView aside.v9-git-drawer[data-open='true']:not([data-pinned='true'])"); if (gd) V9.GitView?.closeDrawer?.({ restoreFocus: false, source: "tab_switch" }); }
+    if (nextPid !== prevPid) { V9.Workspace?.clearHomeInspect?.(); V9.GitView?.closeDrawer?.({ restoreFocus: false, source: "scope_switch" }); } else if (view !== "git") { const gd = document.querySelector("#v9GitView aside.v9-git-drawer[data-open='true']:not([data-pinned='true'])"); if (gd) V9.GitView?.closeDrawer?.({ restoreFocus: false, source: "tab_switch" }); }
     if (!opts?.skipUrlSync) V9.syncUrlState?.();
     updateVisibility(); resetScrollTop();
     if (!isUnlocked()) return view;
@@ -174,7 +174,7 @@
     st.selectedSession = sid; applyViewState("docs"); activeRenderedView = "docs"; V9.syncUrlState?.(); updateVisibility(); resetScrollTop();
     if (!V9.Workspace) return;
     await V9.Workspace.initWorkspace();
-    if (st.selectedSession === sid && st.cockpitView === "docs" && (!st.bucket || st.bucket.conversation_id !== sid)) await V9.Workspace.selectSession(sid);
+    if (st.selectedSession === sid && st.cockpitView === "docs" && (!st.bucket || st.bucket.conversation_id !== sid || !String(st.soloProject || "").trim())) await V9.Workspace.selectSession(sid);
   }
   async function openProjectWorkspace(pid, explicitSid) {
     let sid = explicitSid || "";
@@ -200,7 +200,7 @@
     if (!opts?.skipUrlSync) V9.syncUrlState?.();
     updateVisibility();
     if (!keepScroll) resetScrollTop();
-    if (next === "analytics" && prevMetric === "cost" && st.bundle && loadedBundlePid === String(st.soloProject || "")) renderBundle(st.bundle); else initActiveView(next);
+    if (next === "analytics" && (prevMetric === "cost" || visualDirty) && st.bundle && loadedBundlePid === String(st.soloProject || "")) { visualDirty = false; renderBundle(st.bundle); } else initActiveView(next);
     return next;
   }
   const switchSurface = (target, opts) => switchView(target, opts);
@@ -233,7 +233,7 @@
     if (nextBtn) nextBtn.disabled = bounds ? !bounds.canNext : st.offset >= 0;
   }
   function renderBundle(b) {
-    if (!b) return;
+    if (!b) return; visualDirty = false;
     b = V9.Burndown?.syncLiveQuotaOnBundle?.(b, st) || V9.PacerMath?.syncLiveQuotaOnBundle?.(b, st) || b;
     st.bundle = b;
     if ((st.cockpitView || "analytics") === "analytics" && st.metric === "cost") st.metric = "steps";
@@ -392,7 +392,7 @@
     document.getElementById("v9PreviewDemoBtn")?.addEventListener("click", () => {
       clearLegacyPassphrase();
       if (typeof window !== "undefined") window.__V9_EARLY_AUTH = null;
-      setUpdatingHint(false); gitReposBootPrefetched = false; st.passphrase = ""; st.sessionUnlocked = false; st.authMethod = ""; st.bootDoc = null; V9.CatalogBanner?.reset?.(); V9.GitView?.reset?.(); V9.HandoffsView?.reset?.(); V9.HandoffDrawer?.destroy?.(); V9.CockpitNav?.updateGitBadgeCount?.(null); st.demoMode = true; st.offset = 0; st.pacerData = null; st.liveQuotaSnap = null; lastPacerPeriodSig = "";
+      setUpdatingHint(false); gitReposBootPrefetched = false; st.passphrase = ""; st.sessionUnlocked = false; st.authMethod = ""; st.bootDoc = null; V9.CockpitNav?.clearProjNameCache?.(); V9.CatalogBanner?.reset?.(); V9.GitView?.reset?.(); V9.HandoffsView?.reset?.(); V9.HandoffDrawer?.destroy?.(); V9.CockpitNav?.updateGitBadgeCount?.(null); st.demoMode = true; st.offset = 0; st.pacerData = null; st.liveQuotaSnap = null; lastPacerPeriodSig = "";
       if (!isDemoPresetAvailable(st.timeframe, st.mode)) { st.timeframe = "month"; st.mode = "to_date"; }
       try { localStorage.setItem("nexus_demo_mode", "1"); } catch (_e) {}
       if (st.cockpitView === "docs") V9.Workspace?.initWorkspace?.();
@@ -439,10 +439,10 @@
     const sub = (p.get("subview") || p.get("sub") || p.get("tab") || "").trim().toLowerCase(), hash = String(window.location.hash || "").trim().toLowerCase();
     const sess = /^[a-zA-Z0-9_-]{1,64}$/.test(p.get("session") || "") ? p.get("session") : "";
     const proj = /^[a-zA-Z0-9._-]{1,96}$/.test(p.get("project") || "") ? p.get("project") : "";
-    if (proj) { st.soloProject = proj; st.selectedProjectId = proj; }
+    if (proj) { st.soloProject = proj; st.selectedProjectId = proj; lastScopePid = proj; }
     if (sess) st.selectedSession = sess;
     const wantsRelaySub = sub === "notes" || sub === LEGACY_NOTES_TOKEN || sub === "relays" || sub === "relay";
-    applyViewState(normalizeView(wantsRelaySub ? "relays" : (rawView || hash || (sess ? "docs" : st.cockpitView || "analytics")), Boolean(st.soloProject)));
+    activeRenderedView = applyViewState(normalizeView(wantsRelaySub ? "relays" : (rawView || hash || (sess ? "docs" : st.cockpitView || "analytics")), Boolean(st.soloProject)));
     const artifact = p.get("artifact") || "", t = p.get("t"), sig = p.get("sig"), scopeParam = p.get("scope") || (sess ? ["brain", sess].join(":") : "");
     if (artifact) {
       if (!isUnlocked() && t && sig && scopeParam && V9.Lightbox) {
@@ -466,24 +466,24 @@
   });
   if (window.V9 && window.V9 !== V9) Object.assign(window.V9, { lockDashboard: V9.lockDashboard, hydrateUnlocked, loadStats, reloadStats: V9.reloadStats, openProjectScope, openProjectAnalytics, switchView, switchSurface });
   if (V9.applyAppearance) V9.applyAppearance(st.appearance, st.theme === "paper" || st.theme === "dark-paper"); else V9.applyTheme(st.theme);
-  V9.applyPalette?.(st.palette); V9.applyDensity(st.density); V9.registerServiceWorker?.(); V9.bindDialogLightDismiss(); bindHeaderEvents(); bindAnalyticsAndAuthEvents();
+  V9.applyPalette?.(st.palette); V9.applyDensity(st.density); V9.applyCorners?.(st.corners); V9.registerServiceWorker?.(); V9.bindDialogLightDismiss(); bindHeaderEvents(); bindAnalyticsAndAuthEvents();
   V9.CatalogBanner?.bindEvents?.(); V9.BudgetLimits?.bindEvents?.(); V9.Settings?.bindEvents?.(); V9.AboutModal?.bindEvents?.(); V9.ProfileDrawer?.init?.();
   if (!V9.AuthBoot && typeof window !== "undefined" && window.V9AuthBoot) { V9.AuthBoot = window.V9AuthBoot; if (window.V9 && !window.V9.AuthBoot) window.V9.AuthBoot = V9.AuthBoot; }
   V9.AuthBoot?.purgeStaleStatsCaches?.();
   const earlyAuth = typeof window !== "undefined" ? window.__V9_EARLY_AUTH : null;
   if (earlyAuth?.unlocked && earlyAuth.passphrase) { st.passphrase = earlyAuth.passphrase; st.demoMode = false; localStorage.removeItem("nexus_demo_mode"); V9.syncUrlState?.(); }
   handleDeepLink();
-  const onVisualChange = () => requestAnimationFrame(() => {
+  const onVisualChange = () => { if ((st.cockpitView || "analytics") !== "analytics") visualDirty = true; requestAnimationFrame(() => {
     const v = st.cockpitView || "analytics";
     if (st.bundle && v === "analytics") renderBundle(st.bundle);
     else if (st.bundle && v === "billing") { renderBillingSurface(st.bundle); V9.Charts?.renderWireChart?.(st.bundle); V9.BillingClient?.resizeCharts?.(); }
-    else if (v === "docs") { V9.Workspace?.hydrateActiveDoc?.(); V9.WorkspaceNotes?.syncTheme?.(); }
-    else if (v === "relays") V9.WorkspaceNotes?.syncTheme?.();
-    else if (v === "git") V9.GitView?.onThemeChange?.();
-  });
+    else if (v === "docs") { V9.Workspace?.hydrateActiveDoc?.(); V9.WorkspaceNotes?.syncTheme?.(); } else if (v === "relays") V9.WorkspaceNotes?.syncTheme?.(); else if (v === "git") V9.GitView?.onThemeChange?.(); }); };
   const onDisplayPrefsChange = () => { if (st.bundle) renderBundle(st.bundle); else if (st.bootDoc) V9.QuotaCards?.renderBootSummary?.(st.bootDoc, st.metric || "steps"); };
-  window.addEventListener("hashchange", () => switchView(window.location.hash || "analytics"));
-  window.addEventListener("v9-theme-changed", onVisualChange); window.addEventListener("v9-palette-changed", onVisualChange); window.addEventListener("v9-display-prefs-changed", onDisplayPrefsChange);
+  const safeCall = (fn) => { try { fn?.(); } catch (_e) {} }; let densityRaf = 0; const onDensityChange = () => { if (densityRaf) return; let ran = false; try { densityRaf = requestAnimationFrame(() => { ran = true; densityRaf = 0; const v = st.cockpitView, sv = st.surfaceView;
+    if ((!v || v === "analytics") && (!sv || sv === "analytics")) { if (st.bundle) { safeCall(() => V9.Heatmap?.renderHeatmap?.(st.bundle)); safeCall(() => V9.Charts?.syncChartsOnLayout?.(st.bundle)); } safeCall(() => V9.Charts?.scheduleRealign?.()); safeCall(() => V9.LiveQuota?.resizePacerCharts?.()); }
+    else if (v === "billing" || sv === "billing") { if (st.bundle) safeCall(() => V9.Charts?.renderWireChart?.(st.bundle)); safeCall(() => V9.BillingClient?.resizeCharts?.()); } }); } catch (_e) { densityRaf = 0; } if (ran) densityRaf = 0; };
+  if (V9._v9AppListenersWin !== window) { V9._v9AppListenersWin = window; window.addEventListener("hashchange", () => switchView(window.location.hash || "analytics"));
+    window.addEventListener("v9-theme-changed", onVisualChange); window.addEventListener("v9-palette-changed", onVisualChange); window.addEventListener("v9-display-prefs-changed", onDisplayPrefsChange); window.addEventListener("v9-density-changed", onDensityChange); window.addEventListener("v9-corners-changed", onDensityChange); }
   updateVisibility();
   if (isUnlocked()) {
     if (isLiveAuth()) {

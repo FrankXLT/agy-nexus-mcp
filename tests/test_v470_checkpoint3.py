@@ -355,7 +355,7 @@ def test_v470_css_html_pwa_parity_and_budgets() -> None:
     assert ".v9-pacer-track" not in all_v9_css and ".v9-ytd-trim-btn" not in all_v9_css
     assert ".v9-pacer-track" not in v9_html and ".v9-ytd-trim-btn" not in v9_html
     tbl_css = (V9_DIR / "v9_tables_singleline.css").read_text(encoding="utf-8")
-    for frag in ("height: 40px", "220px", "inline-size: 64px", "border-collapse: separate"):
+    for frag in ("--density-row-py", "220px", "inline-size: 64px", "border-collapse: separate"):
         assert frag in tbl_css
     ed_css = (V9_DIR / "v9_errors_drawer.css").read_text(encoding="utf-8")
     ed_js = (V9_DIR / "v9_errors_drawer.js").read_text(encoding="utf-8")

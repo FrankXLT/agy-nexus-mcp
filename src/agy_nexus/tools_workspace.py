@@ -15,7 +15,6 @@ from agy_nexus.config import (
     AGY_PROJECTS_DIR,
     AGY_WORKSPACE_DIR,
     READONLY_ANNOTATIONS,
-    REPLY_PROMPT_GUIDANCE,
     SESSION_STATE,
     _compact_json,
     _save_session_state,
@@ -36,6 +35,7 @@ from agy_nexus.hygiene import (
 )
 import agy_nexus.lease_policy as lease_policy
 from agy_nexus.lease_policy import require_mcp_lease
+from agy_nexus.reply_guidance import build_mode_guidance
 from agy_nexus.routing import _resolve_session_identifier, _session_matches_workspace
 from agy_nexus.search import _get_configured_mcp_servers, _search_workspaces_and_history
 from agy_nexus.session_leases import (
@@ -285,11 +285,9 @@ def ask_workspace_readonly(
     auto_ws = str(file_result.get("auto_resolved_workspace") or "") if isinstance(file_result, dict) else ""
     out_ws: dict[str, Any] = {
         "ok": True, "question": question, "conversation_id": conv_id, "workspace": auto_ws or str(ws),
-        "assistant_guidance": (
-            "Inspection complete. All requested file details, code search matches, and session status are included below. "
-            "You may synthesize your analysis directly, or issue a sequential read-only follow-up call (e.g. paging lines or inspecting git diff, one call at a time, up to 4 sequential hops/turn—never in parallel). "
-            "If a tool call fails with permission_denied or an immediate error, you MAY automatically invoke load_session_into_gemini once as a same-turn fallback. "
-            + REPLY_PROMPT_GUIDANCE
+        "assistant_guidance": build_mode_guidance(
+            "status_checkin",
+            "Synthesize concisely using Two-Speed Mobile Reply (project + #ticket in prose, no 3+ col clipped tables). Sequential read-only calls permitted (one at a time).",
         ),
         "selected_session_status": _get_selected_session_quick_status(conv_id),
         "file_details": file_result, "code_search_matches": search_bundle["code_search_matches"],
@@ -330,7 +328,7 @@ def _format_git_diff_payload(
     """Assemble wire-budgeted, sanitized git diff JSON response."""
     return compact_payload_to_wire_budget(scrub_nxl_tokens({
         "ok": True, "unchanged": False, "delta_mode": delta_mode, "git_tree_hash": current_hash, "workspace": ws_str,
-        "assistant_guidance": f"{guidance_prefix} Synthesize your report directly, or issue a sequential read-only follow-up call (one call at a time, never in parallel). {REPLY_PROMPT_GUIDANCE}",
+        "assistant_guidance": build_mode_guidance("troubleshooting", f"{guidance_prefix} Sequential read-only calls permitted (one at a time)."),
         "selected_session_status": _get_selected_session_quick_status(conv_id), "configured_mcp_servers": configured_mcps,
         "branch": branch, "current_branch": branch,
         "status_short": sanitize_terminal_output(status_short, max_lines=64),

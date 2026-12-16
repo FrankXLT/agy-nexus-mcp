@@ -13,9 +13,9 @@
   const BOT_RE = /(?:^|\/)(?:dependabot|renovate|bot)\//i;
   const CORE_RE = /^(?:main|master|develop|HEAD)$/i;
   const BUCKETS = [["today", "Today"], ["yesterday", "Yesterday"], ["last_week", "Last Week"], ["last_month", "Last Month"], ["older", "Older"]];
-  const DOM_REFS = ["keydownHandler", "railHost", "drawerHost", "mobileTriggerHost", "railPanelEl", "railHeaderBtnEl", "mobileBtnEl", "scrimEl", "drawerEl", "pinBtnEl", "closeBtnEl", "countPillEl", "legendWrapEl", "listWrapEl", "searchInputEl", "branchSelectEl", "lastTriggerEl"];
+  const DOM_REFS = ["keydownHandler", "docClickHandler", "resizeHandler", "insideClickEv", "railHost", "drawerHost", "mobileTriggerHost", "railPanelEl", "railHeaderBtnEl", "railCountEl", "mobileBtnEl", "scrimEl", "drawerEl", "pinBtnEl", "closeBtnEl", "countPillEl", "legendWrapEl", "listWrapEl", "searchInputEl", "branchSelectEl", "lastTriggerEl", "rowById"];
   const rs = {
-    open: false, pinned: false, openSource: "", legendExpanded: false, hoverOpenTimer: 0, hoverCloseTimer: 0, lastTouchAt: 0,
+    open: false, pinned: false, openSource: "", legendExpanded: false, hoverOpenTimer: 0, hoverCloseTimer: 0, lastTouchAt: 0, openedAt: 0,
     model: null, allRows: [], lanes: [], rawEdges: [], repoId: "", selectedId: "", selectedTarget: "",
     branchRef: "all", ownerMode: "all", statusFilter: "all", searchQuery: "", commitLimit: 15, filterMatches: null, dirtyLocalFilter: false, opts: {},
   };
@@ -26,19 +26,15 @@
   function isElVisible(el) {
     if (!el || el.isConnected === false) return false;
     if (typeof getComputedStyle !== "function") return true;
-    for (let cur = el; cur && cur.nodeType === 1; cur = cur.parentElement) {
-      const st = getComputedStyle(cur);
-      if (st && (st.display === "none" || st.visibility === "hidden")) return false;
-    }
+    for (let c = el; c && c.nodeType === 1; c = c.parentElement) { const s = getComputedStyle(c); if (s && (s.display === "none" || s.visibility === "hidden")) return false; }
     return true;
   }
-
   function parseTsMs(ts) {
     if (typeof V9.GitGraph?.parseTimestampMs === "function") return V9.GitGraph.parseTimestampMs(ts);
     if (ts == null || ts === "") return 0;
     if (typeof ts === "number") return Number.isFinite(ts) && ts > 0 ? (ts < 1e11 ? ts * 1000 : ts) : 0;
     if (ts instanceof Date) return Number.isFinite(ts.getTime()) ? ts.getTime() : 0;
-    const s = String(ts).trim(), num = /^\d+(?:\.\d+)?$/.test(s) ? Number(s) : NaN, ms = Number.isFinite(num) && num > 0 ? (num < 1e11 ? num * 1000 : num) : Date.parse(s);
+    const s = String(ts).trim(), n = /^\d+(?:\.\d+)?$/.test(s) ? Number(s) : NaN, ms = Number.isFinite(n) && n > 0 ? (n < 1e11 ? n * 1000 : n) : Date.parse(s);
     return Number.isFinite(ms) ? ms : 0;
   }
   function relAge(ts) {
@@ -72,8 +68,7 @@
       if (!item || typeof item !== "object") return;
       const isTip = Boolean(item.isWorkingTip ?? item.is_working_tip ?? item.raw?.is_working_tip);
       const ts = item.tsMs > 0 ? item.tsMs : parseTsMs(item.authored_at || item.timestamp || item.committed_at || item.created_at || item.raw?.authored_at || item.raw?.timestamp || "");
-      const key = !ts ? (isTip ? "today" : "older") : (ts >= t0 ? "today" : (ts >= t1 ? "yesterday" : (ts >= t7 ? "last_week" : (ts >= t30 ? "last_month" : "older"))));
-      byKey.get(key).items.push(item);
+      byKey.get(!ts ? (isTip ? "today" : "older") : (ts >= t0 ? "today" : (ts >= t1 ? "yesterday" : (ts >= t7 ? "last_week" : (ts >= t30 ? "last_month" : "older"))))).items.push(item);
     });
     return groups.filter((g) => g.items.length > 0);
   }
@@ -81,8 +76,7 @@
     if (!tgt) return false;
     const s = typeof tgt === "object" ? (tgt.ref || tgt.branch || tgt.name || tgt.worktree_id || "") : String(tgt);
     if (!s) return false;
-    if (s.startsWith("wt:")) return Boolean((wt && wt.worktree_id === s.slice(3)) || br.worktree_id === s.slice(3));
-    return s === br.name || Boolean(br.ref && s === br.ref) || Boolean(br.remote_ref && s === br.remote_ref) || Boolean(wt && s === wt.worktree_id);
+    return s.startsWith("wt:") ? Boolean((wt && wt.worktree_id === s.slice(3)) || br.worktree_id === s.slice(3)) : (s === br.name || Boolean(br.ref && s === br.ref) || Boolean(br.remote_ref && s === br.remote_ref) || Boolean(wt && s === wt.worktree_id));
   }
   function partitionBranchesForLegend(model, opts) {
     const rawBr = Array.isArray(model?.branches) ? model.branches : [], wts = Array.isArray(model?.worktrees) ? model.worktrees : [];
@@ -92,12 +86,7 @@
       const k = String(br.ref || br.name); if (seen.has(k)) return; seen.add(k);
       const isRemote = Boolean(br.is_remote || br.kind === "remote" || /^(?:refs\/remotes\/|origin\/)/i.test(br.ref || br.name));
       const wt = (!isRemote && wts.find((w) => (br.worktree_id && w.worktree_id === br.worktree_id) || (w.branch && w.branch === br.name))) || null;
-      items.push(Object.assign({}, br, {
-        isRemote, worktree: wt, isWorktree: Boolean(br.is_worktree || br.worktree_id || wt),
-        dirtyCount: Number(wt ? (wt.dirty_count ?? wt.uncommitted?.dirty_files_total ?? 0) : 0),
-        ahead: Number(br.ahead ?? br.ahead_vs_base ?? br.ahead_vs_upstream ?? 0),
-        behind: Number(br.behind ?? br.behind_vs_base ?? br.behind_vs_upstream ?? 0), selected: isTargetMatch(tgt, br, wt),
-      }));
+      items.push(Object.assign({}, br, { isRemote, worktree: wt, isWorktree: Boolean(br.is_worktree || br.worktree_id || wt), dirtyCount: Number(wt ? (wt.dirty_count ?? wt.uncommitted?.dirty_files_total ?? 0) : 0), ahead: Number(br.ahead ?? br.ahead_vs_base ?? br.ahead_vs_upstream ?? 0), behind: Number(br.behind ?? br.behind_vs_base ?? br.behind_vs_upstream ?? 0), selected: isTargetMatch(tgt, br, wt) }));
     };
     rawBr.forEach(pushItem);
     wts.forEach((w) => { if (w?.branch && !items.some((b) => b.name === w.branch || b.worktree_id === w.worktree_id)) pushItem({ name: w.branch, lane: 0, is_worktree: true, worktree_id: w.worktree_id, is_active: Boolean(w.is_main) }); });
@@ -105,13 +94,11 @@
     items.forEach((b) => {
       const isBot = BOT_RE.test(b.name) || BOT_RE.test(b.remote_ref || "") || BOT_RE.test(b.ref || "");
       const isCore = Boolean(b.is_base || b.is_release || b.is_active || b.is_head || b.is_default || b.isWorktree || CORE_RE.test(b.name) || (headBr && b.name === headBr) || (baseBr && b.name === baseBr));
-      if (b.selected) primary.push(b);
-      else if (isBot) collapsed.push(b);
-      else if (isCore && (!b.isRemote || b.is_active || b.is_head)) primary.push(b);
-      else if (!b.isRemote) localExtra.push(b);
+      if (b.selected || (!isBot && isCore && (!b.isRemote || b.is_active || b.is_head))) primary.push(b);
+      else if (!isBot && !b.isRemote) localExtra.push(b);
       else collapsed.push(b);
     });
-    localExtra.forEach((b) => { if (primary.length < 4) primary.push(b); else collapsed.push(b); });
+    localExtra.forEach((b) => (primary.length < 4 ? primary : collapsed).push(b));
     return { primary, collapsed };
   }
 
@@ -145,17 +132,9 @@
       ensureLane(lane, branch);
       const authorName = String(item.author_name || item.author?.name || attr.author?.name || ""), sid = String(item.session_id || attr.conversation_id || "");
       const explicitInit = item.author_initials || item.author?.initials || attr.author?.initials || "", tsMs = parseTsMs(item.authored_at || item.timestamp || item.committed_at || item.created_at || "");
-      const unk = !authorName || /^unknown$/i.test(authorName) || authorName === "Local Worktree";
-      const handoffId = String(item.handoff_id || attr.handoff_id || ""), waveLabel = String(item.wave_label || attr.wave_label || "");
+      const unk = !authorName || /^unknown$/i.test(authorName) || authorName === "Local Worktree", handoffId = String(item.handoff_id || attr.handoff_id || ""), waveLabel = String(item.wave_label || attr.wave_label || "");
       const rawSubj = isTip ? (attr.title || item.subject || String(item.message || "").split("\n")[0] || (branch ? `Working tip (${branch})` : "Working tip")) : (item.subject || String(item.message || "").split("\n")[0] || id.slice(0, 8));
-      return {
-        id, shortSha: String(item.short_sha || (isTip ? "working" : id.slice(0, 8))), isWorkingTip: Boolean(isTip), worktreeId: String(item.worktree_id || ""),
-        lane, branch, parents: isTip && (!Array.isArray(item.parents) || !item.parents.length) ? (item.head_sha ? [String(item.head_sha)] : []) : (Array.isArray(item.parents) ? item.parents.map(String) : []),
-        tier: Number(item.attribution_tier ?? attr.tier ?? 3), sessionId: sid, shortSession: String(attr.short_id || (sid ? sid.slice(0, 8) : "")),
-        handoffId, waveLabel, authorName, authorInitials: String(explicitInit || (unk ? "" : authorInitials(authorName))), tag: String(item.tag || ""),
-        subject: cleanSubject(rawSubj, waveLabel, handoffId),
-        dirtyCount: Number(item.dirty_files_total ?? (isTip ? (wtDirty.get(item.worktree_id) ?? item.files_changed ?? 0) : 0)), tsMs, ageText: relAge(tsMs), ord, raw: item,
-      };
+      return { id, shortSha: String(item.short_sha || (isTip ? "working" : id.slice(0, 8))), isWorkingTip: Boolean(isTip), worktreeId: String(item.worktree_id || ""), lane, branch, parents: isTip && (!Array.isArray(item.parents) || !item.parents.length) ? (item.head_sha ? [String(item.head_sha)] : []) : (Array.isArray(item.parents) ? item.parents.map(String) : []), tier: Number(item.attribution_tier ?? attr.tier ?? 3), sessionId: sid, shortSession: String(attr.short_id || (sid ? sid.slice(0, 8) : "")), handoffId, waveLabel, authorName, authorInitials: String(explicitInit || (unk ? "" : authorInitials(authorName))), tag: String(item.tag || ""), subject: cleanSubject(rawSubj, waveLabel, handoffId), dirtyCount: Number(item.dirty_files_total ?? (isTip ? (wtDirty.get(item.worktree_id) ?? item.files_changed ?? 0) : 0)), tsMs, ageText: relAge(tsMs), ord, raw: item };
     };
     const seen = new Set(), seenWt = new Set(), rows = [];
     rawTips.forEach((t, i) => { const r = norm(t, true, i); seen.add(r.id.toLowerCase()); if (r.worktreeId) seenWt.add(r.worktreeId); rows.push(r); });
@@ -164,7 +143,6 @@
     if (!laneMap.size) ensureLane(0, model?.default_branch || "main");
     return { rows, lanes: Array.from(laneMap.values()).sort((a, b) => a.id - b.id), rawEdges: Array.isArray(model?.edges) ? model.edges : [] };
   }
-
   function evaluateMatches(model, rows, explicit) {
     if (!rs.dirtyLocalFilter && explicit != null) {
       const s = new Set();
@@ -174,16 +152,15 @@
       else if (typeof explicit === "object") rows.forEach((r) => { if (explicit[r.id] || explicit[r.shortSha]) s.add(r.id); });
       return s;
     }
-    const sets = [];
-    if (rs.branchRef !== "all" && V9.GitData?.filterGraphModel) sets.push(new Set(V9.GitData.filterGraphModel(model, { branchRef: rs.branchRef, ownerMode: "all" }).matched_node_ids));
-    if (rs.ownerMode !== "all" && V9.GitData?.filterGraphModel) sets.push(new Set(V9.GitData.filterGraphModel(model, { branchRef: "all", ownerMode: rs.ownerMode }).matched_node_ids));
-    if ((rs.statusFilter === "active" || rs.statusFilter.startsWith("session:")) && V9.GitData?.filterGraphModel) sets.push(new Set(V9.GitData.filterGraphModel(model, { branchRef: "all", ownerMode: rs.statusFilter }).matched_node_ids));
+    const sets = [], fg = V9.GitData?.filterGraphModel;
+    if (rs.branchRef !== "all" && fg) sets.push(new Set(fg(model, { branchRef: rs.branchRef, ownerMode: "all" }).matched_node_ids));
+    if (rs.ownerMode !== "all" && fg) sets.push(new Set(fg(model, { branchRef: "all", ownerMode: rs.ownerMode }).matched_node_ids));
+    if ((rs.statusFilter === "active" || rs.statusFilter.startsWith("session:")) && fg) sets.push(new Set(fg(model, { branchRef: "all", ownerMode: rs.statusFilter }).matched_node_ids));
     else if (rs.statusFilter === "dirty") sets.push(new Set(rows.filter((r) => r.isWorkingTip && r.dirtyCount > 0).map((r) => r.id)));
     const q = String(rs.searchQuery || "").trim().toLowerCase();
     if (q) sets.push(new Set(rows.filter((r) => [r.id, r.shortSha, r.subject, r.branch, r.authorName, r.handoffId, r.waveLabel, r.shortSession, r.raw?.message].filter(Boolean).join(" ").toLowerCase().includes(q)).map((r) => r.id)));
     return sets.length ? new Set(rows.filter((r) => sets.every((st) => st.has(r.id))).map((r) => r.id)) : null;
   }
-
   function paginateRows(rows, limitVal, selectedId, matchedSet) {
     const lim = limitVal === Infinity || limitVal === 0 ? Infinity : (Number.isFinite(Number(limitVal)) && Number(limitVal) > 0 ? Math.trunc(Number(limitVal)) : 15);
     if (rows.length <= lim) return { visible: rows, remaining: 0 };
@@ -194,7 +171,6 @@
     const visible = rows.filter((r) => picked.has(r.id));
     return { visible, remaining: Math.max(0, rows.length - visible.length) };
   }
-
   function drawDotGlyph(g, row, cx, cy, sel) {
     const color = laneColor(row.lane);
     g.appendChild(svgEl("circle", { class: `v9-git-node-halo${sel ? " is-active" : ""}`, cx, cy, r: sel ? 9 : 6, stroke: sel ? color : "" }));
@@ -203,12 +179,10 @@
       g.appendChild(svgEl("circle", { cx, cy, r: 4.5, fill: row.dirtyCount > 0 ? color : "var(--bg-surface, #FFFFFF)", stroke: color, "stroke-width": 1.8 }));
     } else g.appendChild(svgEl("circle", { cx, cy, r: row.tier === 1 ? 4.5 : (row.tier === 2 ? 4 : 3.5), fill: row.tier === 3 ? "var(--v9-sunset-muted, #64748B)" : color }));
   }
-
   function buildRailSvg(rows, lanes, buckets, selectedId, matchedSet, rawEdges) {
     const laneX = new Map(), n = Math.max(1, lanes.length), step = Math.max(6, Math.min(14, 48 / Math.max(1, n - 1)));
     lanes.forEach((l, i) => laneX.set(l.id, n === 1 ? 38 : Math.round(((76 - step * (n - 1)) / 2 + i * step) * 10) / 10));
-    const divList = [], bounds = new Map(), exact = new Map(), shaList = [];
-    let curY = 8;
+    const divList = [], bounds = new Map(), exact = new Map(), shaList = []; let curY = 8;
     buckets.forEach((b) => { divList.push({ label: b.label, y: curY }); curY += 24; b.items.forEach((r) => { r.railY = curY + 13; curY += 26; }); });
     rows.forEach((r) => {
       const low = r.id.toLowerCase(); exact.set(low, r); if (!r.isWorkingTip && low.length >= 7) shaList.push([low, r]);
@@ -216,8 +190,7 @@
     });
     const findRow = (t) => { const k = String(t || "").trim().toLowerCase(); return !k ? null : (exact.get(k) || (k.length >= 7 ? (shaList.find(([s]) => s.startsWith(k) || k.startsWith(s))?.[1] || null) : null)); };
     const svgH = Math.max(120, curY + 8), svg = svgEl("svg", { class: "v9-git-rail-svg", width: 76, height: svgH, viewBox: `0 0 76 ${svgH}`, role: "group", "aria-label": "Git commit topology rail" });
-    const divLayer = svgEl("g", { class: "v9-git-rail-dividers", "aria-hidden": "true" }), railLayer = svgEl("g", { class: "v9-git-rails", "aria-hidden": "true" });
-    const edgeLayer = svgEl("g", { class: "v9-git-edges", "aria-hidden": "true" }), nodeLayer = svgEl("g", { class: "v9-git-nodes" }), seenE = new Set();
+    const divLayer = svgEl("g", { class: "v9-git-rail-dividers", "aria-hidden": "true" }), railLayer = svgEl("g", { class: "v9-git-rails", "aria-hidden": "true" }), edgeLayer = svgEl("g", { class: "v9-git-edges", "aria-hidden": "true" }), nodeLayer = svgEl("g", { class: "v9-git-nodes" }), seenE = new Set();
     divList.forEach((d) => divLayer.append(svgEl("line", { class: "v9-git-rail-divider-line", x1: 2, y1: d.y + 11, x2: 74, y2: d.y + 11 }), svgEl("rect", { class: "v9-git-rail-divider-bg", x: 3, y: d.y + 3, width: 70, height: 16, rx: 5 }), svgEl("text", { class: "v9-git-rail-divider-label", x: 38, y: d.y + 14, "text-anchor": "middle" }, d.label)));
     lanes.forEach((l) => { const b = bounds.get(l.id); if (b) railLayer.appendChild(svgEl("line", { class: "v9-git-rail", x1: laneX.get(l.id) ?? 38, y1: b.minY, x2: laneX.get(l.id) ?? 38, y2: b.maxY, stroke: laneColor(l.id) })); });
     const emitEdge = (f, t, kind, laneHint, isCont) => {
@@ -239,56 +212,48 @@
     svg.append(railLayer, edgeLayer, divLayer, nodeLayer);
     return svg;
   }
-
   function clearHoverTimers() { if (rs.hoverOpenTimer) { clearTimeout(rs.hoverOpenTimer); rs.hoverOpenTimer = 0; } if (rs.hoverCloseTimer) { clearTimeout(rs.hoverCloseTimer); rs.hoverCloseTimer = 0; } }
   function scheduleHoverClose() { clearHoverTimers(); if (rs.open && !rs.pinned && rs.openSource === "hover") rs.hoverCloseTimer = setTimeout(() => { rs.hoverCloseTimer = 0; if (rs.open && !rs.pinned && rs.openSource === "hover") triggerToggleOpen(false, "hover-leave"); }, 220); }
-  function triggerToggleOpen(nextOpen, source) {
-    clearHoverTimers();
-    const isOpen = Boolean(nextOpen), src = source || (isOpen ? "tap" : "close");
-    updateDrawerOpen(isOpen, { source: src });
-    if (typeof rs.opts?.onToggleOpen === "function") rs.opts.onToggleOpen(isOpen, src);
+  function triggerToggleOpen(nextOpen, source, extraOpts) {
+    clearHoverTimers(); const isOpen = Boolean(nextOpen), src = source || (isOpen ? "tap" : "close"), uOpts = { source: src, ...(extraOpts && typeof extraOpts === "object" ? extraOpts : {}) };
+    if (!isOpen && rs.pinned && (src === "close" || src === "tap" || src === "mobile-btn" || src === "escape")) { rs.pinned = false; uOpts.pinned = false; }
+    if (isOpen && src !== "hover") { const trig = extraOpts?.triggerEl || rs.lastTriggerEl; if (trig) uOpts.triggerEl = trig; }
+    updateDrawerOpen(isOpen, uOpts); if (typeof rs.opts?.onToggleOpen === "function") rs.opts.onToggleOpen(isOpen, src);
   }
-
   function selectRowNode(row, triggerEl, fromDrawer) {
     if (!row) return;
     if (!fromDrawer && triggerEl) rs.lastTriggerEl = triggerEl; rs.selectedId = row.id;
-    const syncHalo = (el, hit) => {
-      const halo = el.querySelector(".v9-git-node-halo");
-      if (!halo) return;
-      halo.classList.toggle("is-active", hit); halo.setAttribute("r", hit ? "9" : "6");
-      if (hit) halo.setAttribute("stroke", laneColor(row.lane)); else halo.removeAttribute("stroke");
-    };
+    const syncHalo = (el, hit) => { const halo = el.querySelector(".v9-git-node-halo"); if (!halo) return; halo.classList.toggle("is-active", hit); halo.setAttribute("r", hit ? "9" : "6"); if (hit) halo.setAttribute("stroke", laneColor(row.lane)); else halo.removeAttribute("stroke"); };
     rs.railHost?.querySelectorAll?.(".v9-git-node").forEach((g) => { const hit = g.getAttribute("data-node-id") === row.id; g.classList.toggle("is-selected", hit); g.setAttribute("aria-pressed", String(hit)); syncHalo(g, hit); });
     rs.listWrapEl?.querySelectorAll?.(".v9-git-commit-row").forEach((b) => { const hit = b.getAttribute("data-node-id") === row.id; b.classList.toggle("is-selected", hit); b.setAttribute("aria-pressed", String(hit)); syncHalo(b, hit); });
     if (typeof rs.opts?.onSelectNode === "function") rs.opts.onSelectNode(row.raw, row);
-    if (fromDrawer && !rs.pinned) triggerToggleOpen(false, "select");
-    else if (!fromDrawer && !rs.open) triggerToggleOpen(true, "tap");
+    if (fromDrawer && !rs.pinned) triggerToggleOpen(false, "select"); else if (!fromDrawer && !rs.open) triggerToggleOpen(true, "tap");
   }
 
-  function bindRailEvents(panel, svg, headerBtn, rows) {
-    const byId = new Map(rows.map((r) => [r.id, r]));
-    panel.addEventListener("pointerenter", (ev) => {
-      clearHoverTimers();
-      if (ev.pointerType === "mouse" && (root.innerWidth || 1024) >= 768 && !rs.open) rs.hoverOpenTimer = setTimeout(() => { rs.hoverOpenTimer = 0; if (!rs.open) triggerToggleOpen(true, "hover"); }, 140);
+  function bindRailEvents(panel, headerBtn) {
+    const findRow = (el) => rs.rowById?.get(el?.getAttribute?.("data-node-id") || "") || null;
+    panel.addEventListener("pointerenter", (ev) => { clearHoverTimers(); if (ev.pointerType === "mouse" && (root.innerWidth || 1024) >= 768 && !rs.open) rs.hoverOpenTimer = setTimeout(() => { rs.hoverOpenTimer = 0; if (!rs.open) triggerToggleOpen(true, "hover"); }, 140); });
+    panel.addEventListener("pointerleave", (ev) => {
+      clearHoverTimers(); if ((ev.pointerType && ev.pointerType !== "mouse") || !rs.open || rs.pinned || rs.openSource !== "hover") return;
+      if (ev.relatedTarget && (rs.drawerEl?.contains?.(ev.relatedTarget) || rs.railHost?.contains?.(ev.relatedTarget))) return;
+      const pr = typeof panel.getBoundingClientRect === "function" ? panel.getBoundingClientRect() : null;
+      if (pr && pr.width > 0 && typeof ev.clientX === "number" && typeof ev.clientY === "number" && ev.clientX >= pr.left && ev.clientX <= pr.right && ev.clientY >= pr.top && ev.clientY <= pr.bottom) return;
+      scheduleHoverClose();
     });
-    panel.addEventListener("pointerleave", (ev) => { clearHoverTimers(); if ((!ev.pointerType || ev.pointerType === "mouse") && rs.open && !rs.pinned && rs.openSource === "hover") scheduleHoverClose(); });
-    panel.addEventListener("pointerup", (ev) => {
-      if (ev.pointerType && ev.pointerType !== "mouse" && !ev.target?.closest?.(".v9-git-node")) { rs.lastTouchAt = Date.now(); rs.lastTriggerEl = headerBtn; triggerToggleOpen(true, "tap"); }
-    });
-    headerBtn.addEventListener("click", (ev) => {
-      ev.stopPropagation(); if (Date.now() - rs.lastTouchAt < 250 && rs.open) return;
-      rs.lastTriggerEl = headerBtn; triggerToggleOpen(!(rs.open && rs.openSource !== "hover"), "tap");
-    });
+    panel.addEventListener("pointerup", (ev) => { if (ev.pointerType && ev.pointerType !== "mouse" && !ev.target?.closest?.(".v9-git-node, .v9-git-rail-header-btn")) { rs.lastTouchAt = Date.now(); rs.lastTriggerEl = headerBtn; triggerToggleOpen(true, "tap"); } });
+    headerBtn.addEventListener("click", (ev) => { ev.stopPropagation(); if (Date.now() - rs.lastTouchAt < 250 && rs.open) return; rs.lastTriggerEl = headerBtn; triggerToggleOpen(!(rs.open && rs.openSource !== "hover"), "tap"); });
     panel.addEventListener("click", (ev) => {
+      if (ev) rs.insideClickEv = ev;
       if (Date.now() - rs.lastTouchAt < 250 && rs.open) return;
       const nodeEl = ev.target?.closest?.(".v9-git-node");
-      if (nodeEl) { ev.stopPropagation(); selectRowNode(byId.get(nodeEl.getAttribute("data-node-id") || ""), nodeEl, false); return; }
+      if (nodeEl) { ev.stopPropagation(); selectRowNode(findRow(nodeEl), nodeEl, false); return; }
       rs.lastTriggerEl = headerBtn; triggerToggleOpen(true, "tap");
     });
-    svg.addEventListener("keydown", (ev) => {
+    panel.addEventListener("keydown", (ev) => {
       const nodeEl = ev.target?.closest?.(".v9-git-node"); if (!nodeEl) return;
-      if (ev.key === "Enter" || ev.key === " ") { ev.preventDefault(); selectRowNode(byId.get(nodeEl.getAttribute("data-node-id") || ""), nodeEl, false); return; }
-      const nodes = Array.from(svg.querySelectorAll(".v9-git-node")), idx = nodes.indexOf(nodeEl);
+      if (ev.key === "Enter" || ev.key === " ") { ev.preventDefault(); selectRowNode(findRow(nodeEl), nodeEl, false); return; }
+      const svgEl = panel.querySelector?.(".v9-git-rail-svg") || panel;
+      const nodes = Array.from(svgEl.querySelectorAll(".v9-git-node")), idx = nodes.indexOf(nodeEl);
       const next = ev.key === "ArrowDown" ? Math.min(nodes.length - 1, idx + 1) : (ev.key === "ArrowUp" ? Math.max(0, idx - 1) : (ev.key === "Home" ? 0 : (ev.key === "End" ? nodes.length - 1 : -1)));
       if (idx >= 0 && next >= 0 && next !== idx) { ev.preventDefault(); nodes[next].focus(); }
     });
@@ -304,7 +269,6 @@
     btn.addEventListener("click", () => { rs.lastTriggerEl = btn; triggerToggleOpen(!rs.open, "mobile-btn"); });
     bar.appendChild(btn); host.appendChild(bar); rs.mobileBtnEl = btn;
   }
-
   function buildDrawerHeader(visibleCount, totalCount, isPinned, opts) {
     const head = htmlEl("div", "v9-git-drawer-head"), left = htmlEl("div", "v9-git-drawer-title-wrap"), right = htmlEl("div", "v9-git-drawer-actions");
     const countPill = htmlEl("span", "v9-git-pill v9-git-drawer-count", visibleCount !== totalCount ? `${visibleCount} / ${totalCount}` : `${totalCount}`);
@@ -318,14 +282,12 @@
     closeBtn.append(xSvg, htmlEl("span", "v9-git-drawer-close-lbl", "Close"));
     closeBtn.addEventListener("click", () => triggerToggleOpen(false, "close"));
     right.append(pinBtn, closeBtn); head.append(left, right);
-    rs.countPillEl = countPill; rs.pinBtnEl = pinBtn; rs.closeBtnEl = closeBtn;
-    return head;
+    rs.countPillEl = countPill; rs.pinBtnEl = pinBtn; rs.closeBtnEl = closeBtn; return head;
   }
   function makeSelect(options, val, ariaLabel, onChange) {
     const sel = htmlEl("select", "v9-git-select", null, { "aria-label": ariaLabel });
     options.forEach(([v, lbl]) => { const o = htmlEl("option", null, lbl, { value: v }); if (v === val) o.selected = true; sel.appendChild(o); });
-    sel.value = val; sel.addEventListener("change", () => onChange(sel.value));
-    return sel;
+    sel.value = val; sel.addEventListener("change", () => onChange(sel.value)); return sel;
   }
   function emitFilter(kind, value) { rs.dirtyLocalFilter = true; updateFilterResults(); if (typeof rs.opts?.onSelectFilter === "function") rs.opts.onSelectFilter({ kind, value, branchRef: rs.branchRef, ownerMode: rs.ownerMode, statusFilter: rs.statusFilter, searchQuery: rs.searchQuery }); }
   function buildDrawerFilters(model) {
@@ -344,8 +306,7 @@
       brSel.value = "all"; auSel.value = "all"; stSel.value = "all"; search.value = "";
       updateFilterResults(); if (typeof rs.opts?.onResetFilters === "function") rs.opts.onResetFilters();
     });
-    row.append(brSel, auSel, stSel, search, resetBtn); rs.branchSelectEl = brSel; rs.searchInputEl = search;
-    return row;
+    row.append(brSel, auSel, stSel, search, resetBtn); rs.branchSelectEl = brSel; rs.searchInputEl = search; return row;
   }
   function makeLaneChip(b, extraCls) {
     const btn = htmlEl("button", `v9-git-lane-chip${b.selected ? " is-selected" : ""}${extraCls ? ` ${extraCls}` : ""}`, null, { type: "button", "data-lane": String(Math.abs(Math.trunc(Number(b.lane || 0))) % 6), "aria-pressed": String(Boolean(b.selected)) });
@@ -374,9 +335,7 @@
     }
   }
   function buildCommitRowButton(row, idx, bounds, laneX, trackW) {
-    const col = htmlEl("span", "v9-git-commit-track", null, { "aria-hidden": "true" });
-    const topSvg = svgEl("svg", { class: "v9-git-row-track-svg", width: trackW, height: 28, viewBox: `0 0 ${trackW} 28` });
-    const extSvg = svgEl("svg", { class: "v9-git-row-track-ext", width: trackW, viewBox: `0 0 ${trackW} 10`, preserveAspectRatio: "none" });
+    const col = htmlEl("span", "v9-git-commit-track", null, { "aria-hidden": "true" }), topSvg = svgEl("svg", { class: "v9-git-row-track-svg", width: trackW, height: 28, viewBox: `0 0 ${trackW} 28` }), extSvg = svgEl("svg", { class: "v9-git-row-track-ext", width: trackW, viewBox: `0 0 ${trackW} 10`, preserveAspectRatio: "none" });
     laneX.forEach((x, lid) => {
       const b = bounds.get(lid); if (!b) return;
       const stroke = laneColor(lid), hasTop = idx > b.first, hasBot = idx < b.last;
@@ -386,17 +345,13 @@
     const sel = Boolean(rs.selectedId && (rs.selectedId === row.id || rs.selectedId === row.shortSha));
     drawDotGlyph(topSvg, row, laneX.get(row.lane) ?? (trackW / 2), 14, sel); col.append(topSvg, extSvg);
     const btn = htmlEl("button", `v9-git-commit-row${row.isWorkingTip ? " is-tip" : ""}${sel ? " is-selected" : ""}`, null, { type: "button", "data-node-id": row.id, "aria-pressed": String(sel) });
-    const body = htmlEl("span", "v9-git-commit-body"), meta = htmlEl("span", "v9-git-commit-meta");
-    const sep = () => (typeof document !== "undefined" && typeof document.createTextNode === "function" ? document.createTextNode(" \u00b7 ") : htmlEl("span", "v9-git-commit-meta-sep", " \u00b7 ", { "aria-hidden": "true" }));
-    const unkAuthor = !row.authorName || /^unknown$/i.test(row.authorName) || row.authorName === "Local Worktree";
-    const metaItems = [row.isWorkingTip ? "working" : row.shortSha, row.shortSession, row.ageText, !unkAuthor ? row.authorName : row.authorInitials].filter(Boolean);
+    const body = htmlEl("span", "v9-git-commit-body"), meta = htmlEl("span", "v9-git-commit-meta"), sep = () => (typeof document !== "undefined" && typeof document.createTextNode === "function" ? document.createTextNode(" \u00b7 ") : htmlEl("span", "v9-git-commit-meta-sep", " \u00b7 ", { "aria-hidden": "true" }));
+    const unkAuthor = !row.authorName || /^unknown$/i.test(row.authorName) || row.authorName === "Local Worktree", metaItems = [row.isWorkingTip ? "working" : row.shortSha, row.shortSession, row.ageText, !unkAuthor ? row.authorName : row.authorInitials].filter(Boolean);
     metaItems.forEach((txt, i) => { if (i > 0) meta.appendChild(sep()); meta.appendChild(htmlEl("span", "v9-git-commit-meta-text", txt)); });
     if (row.isWorkingTip && row.dirtyCount > 0) { if (metaItems.length) meta.appendChild(sep()); meta.appendChild(htmlEl("span", "v9-git-commit-dirty", `${row.dirtyCount} uncommitted`)); }
     body.append(htmlEl("span", "v9-git-commit-subj", cleanSubject(row.subject, row.waveLabel, row.handoffId)), meta);
-    btn.append(col, body); btn.addEventListener("click", () => selectRowNode(row, btn, true));
-    return btn;
+    btn.append(col, body); btn.addEventListener("click", () => selectRowNode(row, btn, true)); return btn;
   }
-
   function renderDrawerList(wrap, rows, totalCount, remainingCount, lanes) {
     wrap.replaceChildren();
     if (!rows.length) { wrap.appendChild(htmlEl("div", "v9-git-graph-empty", totalCount ? "No commits match the active filters." : "No commits or active worktrees available.")); return; }
@@ -407,8 +362,7 @@
     buckets.forEach((bucket) => {
       const grp = htmlEl("div", "v9-git-time-group"), div = htmlEl("div", "v9-git-time-divider", null, { "data-bucket": bucket.key });
       div.append(htmlEl("span", "v9-git-time-label", bucket.label), htmlEl("span", "v9-git-time-count", String(bucket.items.length)));
-      grp.appendChild(div); bucket.items.forEach((r) => grp.appendChild(buildCommitRowButton(r, idxMap.get(r.id) ?? 0, bounds, laneX, trackW)));
-      wrap.appendChild(grp);
+      grp.appendChild(div); bucket.items.forEach((r) => grp.appendChild(buildCommitRowButton(r, idxMap.get(r.id) ?? 0, bounds, laneX, trackW))); wrap.appendChild(grp);
     });
     if (Boolean(rs.opts?.hasMore || remainingCount > 0)) {
       const footer = htmlEl("div", "v9-git-graph-footer"), moreBtn = htmlEl("button", "v9-git-more-btn", remainingCount > 0 ? `Show older commits (${remainingCount} more)` : "Show older commits", { type: "button" });
@@ -416,42 +370,79 @@
       footer.appendChild(moreBtn); wrap.appendChild(footer);
     }
   }
+  function syncLayoutGeometry() {
+    if (typeof document === "undefined") return;
+    const shell = (rs.drawerHost || rs.railHost)?.closest?.(".v9-git-scoped-shell") || document.querySelector?.(".v9-git-scoped-shell");
+    if (!shell || typeof shell.style?.setProperty !== "function") return;
+    const rectOf = (el) => (el && typeof el.getBoundingClientRect === "function" ? el.getBoundingClientRect() : null);
+    const row2 = document.getElementById?.("v9Row2Bar"), r2 = row2 && isElVisible(row2) ? rectOf(row2) : null, tb = rectOf(document.getElementById?.("v9Topbar"));
+    const hdrRect = r2 && r2.height > 0 ? r2 : (tb && tb.height > 0 ? tb : null), stickyTop = hdrRect ? Math.max(0, Math.round(hdrRect.bottom)) : 0;
+    if (hdrRect) shell.style.setProperty("--v9-git-sticky-top", `${stickyTop}px`);
+    const dcw = document.documentElement?.clientWidth || 0, bcw = document.body?.clientWidth || 0;
+    const sr = rectOf(shell), cw = (dcw > 0 && bcw > 0) ? Math.min(dcw, bcw) : (bcw || dcw || root.innerWidth || 0);
+    if (sr && sr.width > 0 && cw > 0) shell.style.setProperty("--v9-git-drawer-right", `${Math.max(0, Math.round(cw - sr.right))}px`);
+    const workarea = shell.querySelector?.(".v9-git-workarea"), wr = rectOf(workarea), vh = root.innerHeight || 0;
+    if ((root.innerWidth || 0) >= 768 && wr && wr.height > 0 && vh > 0 && typeof workarea.style?.setProperty === "function") {
+      const docTop = Math.max(stickyTop, Math.round(wr.top + (root.scrollY || root.pageYOffset || 0)));
+      workarea.style.setProperty("--v9-git-workarea-h", `${Math.max(320, Math.round(vh - docTop - 1))}px`);
+    } else if ((root.innerWidth || 0) < 768 && typeof workarea?.style?.removeProperty === "function") workarea.style.removeProperty("--v9-git-workarea-h");
+  }
   function updateFilterResults() {
     if (!rs.model) return;
     const matchedSet = evaluateMatches(rs.model, rs.allRows, rs.filterMatches), { visible, remaining } = paginateRows(rs.allRows, rs.commitLimit, rs.selectedId, matchedSet);
-    const drawerRows = matchedSet ? visible.filter((r) => matchedSet.has(r.id)) : visible;
+    const drawerRows = matchedSet ? visible.filter((r) => matchedSet.has(r.id)) : visible, filtered = Boolean(matchedSet && drawerRows.length !== rs.allRows.length);
     if (rs.countPillEl) rs.countPillEl.textContent = drawerRows.length !== rs.allRows.length ? `${drawerRows.length} / ${rs.allRows.length}` : `${rs.allRows.length}`;
+    if (rs.railCountEl) rs.railCountEl.textContent = filtered ? `${drawerRows.length}/${rs.allRows.length}` : String(rs.allRows.length);
     if (rs.legendWrapEl) renderDrawerLegend(rs.legendWrapEl, rs.model);
     if (rs.listWrapEl) renderDrawerList(rs.listWrapEl, drawerRows, rs.allRows.length, remaining, rs.lanes);
-    rs.railHost?.querySelectorAll?.(".v9-git-node").forEach((g) => g.classList.toggle("is-dimmed", Boolean(matchedSet && !matchedSet.has(g.getAttribute("data-node-id") || ""))));
+    if (rs.railPanelEl) {
+      const nextSvg = buildRailSvg(drawerRows, rs.lanes, groupEntriesByTimeBucket(drawerRows), rs.selectedId, matchedSet, rs.rawEdges);
+      const oldSvg = rs.railPanelEl.querySelector?.(".v9-git-rail-svg");
+      if (oldSvg) {
+        if (typeof oldSvg.replaceWith === "function") oldSvg.replaceWith(nextSvg);
+        else { rs.railPanelEl.removeChild(oldSvg); rs.railPanelEl.appendChild(nextSvg); }
+      } else rs.railPanelEl.appendChild(nextSvg);
+    } else rs.railHost?.querySelectorAll?.(".v9-git-node").forEach((g) => g.classList.toggle("is-dimmed", Boolean(matchedSet && !matchedSet.has(g.getAttribute("data-node-id") || ""))));
   }
   function updateDrawerOpen(openOrHost, opts) {
     const isEl = Boolean(openOrHost && typeof openOrHost === "object" && openOrHost.nodeType === 1), o = opts && typeof opts === "object" ? opts : {}, hostEl = isEl ? openOrHost : o.drawerHost;
-    if (o.triggerEl) rs.lastTriggerEl = o.triggerEl;
-    if (o.pinned !== undefined) rs.pinned = Boolean(o.pinned);
-    rs.open = isEl ? Boolean(o.open) : Boolean(openOrHost);
-    if (o.source !== undefined) rs.openSource = String(o.source || "");
+    if (o.triggerEl) rs.lastTriggerEl = o.triggerEl; if (o.pinned !== undefined) rs.pinned = Boolean(o.pinned);
+    const wasOpen = rs.open; rs.open = isEl ? Boolean(o.open) : Boolean(openOrHost);
+    if (o.pinned === undefined && !rs.open && rs.pinned && (o.source === "close" || o.source === "tap" || o.source === "mobile-btn" || o.source === "escape")) rs.pinned = false;
+    if (rs.open && !wasOpen) rs.openedAt = Date.now(); if (o.source !== undefined) rs.openSource = String(o.source || "");
     const findEl = (sel, cached) => (isEl ? (hostEl.classList?.contains?.(sel.slice(1)) ? hostEl : hostEl.querySelector?.(sel)) : cached) || hostEl?.querySelector?.(sel) || cached || (typeof document !== "undefined" ? document.querySelector(sel) : null);
     const drawerEl = findEl(".v9-git-drawer", rs.drawerEl), scrimEl = findEl(".v9-git-drawer-scrim", rs.scrimEl);
-    const act = typeof document !== "undefined" ? document.activeElement : null;
-    if (!rs.open && ((act && drawerEl && drawerEl.contains(act)) || ((o.source === "escape" || o.source === "close" || o.source === "scrim") && (!act || act === document.body || act.isConnected === false)))) {
-      const extTrig = rs.lastTriggerEl && (!drawerEl || !drawerEl.contains(rs.lastTriggerEl)) && isElVisible(rs.lastTriggerEl) ? rs.lastTriggerEl : null;
-      const fallbackTrig = typeof document !== "undefined" ? document.querySelector("#v9GitView [data-git-toggle-timeline], [data-git-toggle-timeline]") : null;
-      const target = o.restoreFocus !== false ? (extTrig || (isElVisible(rs.railHeaderBtnEl) ? rs.railHeaderBtnEl : (isElVisible(rs.mobileBtnEl) ? rs.mobileBtnEl : fallbackTrig))) : null;
-      if (typeof target?.focus === "function") target.focus(); else act?.blur?.();
+    const act = typeof document !== "undefined" ? document.activeElement : null, shellEl = (drawerEl || hostEl || rs.railHost)?.closest?.(".v9-git-scoped-shell") || null;
+    if (drawerEl) { drawerEl.setAttribute("data-open", String(rs.open)); drawerEl.setAttribute("data-pinned", String(rs.pinned)); }
+    if (shellEl) { shellEl.setAttribute("data-rail-open", String(Boolean(rs.open))); shellEl.setAttribute("data-drawer-pinned", String(Boolean(rs.pinned))); }
+    if (rs.open) {
+      if (drawerEl) { drawerEl.setAttribute("aria-hidden", "false"); drawerEl.inert = false; drawerEl.removeAttribute("inert"); }
+      if (o.triggerEl && typeof rs.closeBtnEl?.focus === "function") rs.closeBtnEl.focus(); else if (rs.openSource === "hover" && act && rs.railPanelEl?.contains?.(act)) act?.blur?.();
+    } else {
+      if ((act && drawerEl && drawerEl.contains(act)) || ((o.source === "escape" || o.source === "close" || o.source === "scrim" || o.source === "tap" || o.source === "mobile-btn" || o.source === "select") && (!act || act === document.body || act.isConnected === false))) {
+        const extTrig = rs.lastTriggerEl && (!drawerEl || !drawerEl.contains(rs.lastTriggerEl)) && isElVisible(rs.lastTriggerEl) ? rs.lastTriggerEl : null;
+        const rawFb = typeof document !== "undefined" ? (typeof document.querySelectorAll === "function" ? Array.from(document.querySelectorAll("#v9GitView [data-git-toggle-timeline], [data-git-toggle-timeline]")).find(isElVisible) : document.querySelector?.("#v9GitView [data-git-toggle-timeline], [data-git-toggle-timeline]")) : null;
+        const fallbackTrig = rawFb && isElVisible(rawFb) ? rawFb : null;
+        const target = o.restoreFocus !== false ? (extTrig || (isElVisible(rs.railHeaderBtnEl) ? rs.railHeaderBtnEl : (isElVisible(rs.mobileBtnEl) ? rs.mobileBtnEl : fallbackTrig))) : null;
+        if (typeof target?.focus === "function") target.focus(); else act?.blur?.();
+      }
+      if (drawerEl) { drawerEl.setAttribute("aria-hidden", "true"); drawerEl.inert = true; drawerEl.setAttribute("inert", ""); }
     }
-    if (drawerEl) {
-      drawerEl.setAttribute("data-open", String(rs.open)); drawerEl.setAttribute("data-pinned", String(rs.pinned));
-      drawerEl.setAttribute("aria-hidden", String(!rs.open)); drawerEl.inert = !rs.open;
-      if (!rs.open) drawerEl.setAttribute("inert", ""); else drawerEl.removeAttribute("inert");
-    }
-    if (rs.open && o.triggerEl && typeof rs.closeBtnEl?.focus === "function") rs.closeBtnEl.focus();
     if (scrimEl) { const actScrim = rs.open && !rs.pinned; scrimEl.setAttribute("data-active", String(actScrim)); scrimEl.setAttribute("aria-hidden", String(!actScrim)); }
     if (rs.railHeaderBtnEl) rs.railHeaderBtnEl.setAttribute("aria-expanded", String(rs.open)); if (rs.mobileBtnEl) rs.mobileBtnEl.setAttribute("aria-expanded", String(rs.open));
     const pinEl = (isEl ? drawerEl?.querySelector?.(".v9-git-drawer-pin") : rs.pinBtnEl) || rs.pinBtnEl || drawerEl?.querySelector?.(".v9-git-drawer-pin");
     if (pinEl) { pinEl.setAttribute("aria-pressed", String(rs.pinned)); pinEl.textContent = rs.pinned ? "Pinned" : "Pin"; }
+    syncLayoutGeometry();
   }
-  function destroy() { clearHoverTimers(); if (rs.keydownHandler && typeof document !== "undefined") document.removeEventListener("keydown", rs.keydownHandler); DOM_REFS.forEach((k) => { rs[k] = null; }); }
+  function destroy() {
+    clearHoverTimers();
+    if (typeof document !== "undefined") {
+      if (rs.keydownHandler) document.removeEventListener("keydown", rs.keydownHandler);
+      if (rs.docClickHandler) document.removeEventListener("click", rs.docClickHandler);
+    }
+    if (rs.resizeHandler && typeof root?.removeEventListener === "function") root.removeEventListener("resize", rs.resizeHandler);
+    DOM_REFS.forEach((k) => { rs[k] = null; });
+  }
   function renderRailAndDrawer(hosts, opts) {
     const h = hosts && typeof hosts === "object" ? hosts : {}, o = opts && typeof opts === "object" ? opts : {};
     const prevHover = rs.open && rs.openSource === "hover", prevLeg = rs.legendExpanded && rs.repoId === String(o.model?.repo_id || ""), prevTrig = o.triggerEl || rs.lastTriggerEl || null;
@@ -460,27 +451,29 @@
     const sTgt = String(o.selectedTarget ?? (bRef.startsWith("wt:") ? bRef.slice(3) : (bRef === "all" ? "" : bRef)));
     Object.assign(rs, {
       railHost: h.railHost || null, drawerHost: h.drawerHost || null, mobileTriggerHost: h.mobileTriggerHost || null, lastTriggerEl: prevTrig,
-      model: o.model || {}, allRows: rows, lanes, rawEdges, repoId: String(o.model?.repo_id || ""), selectedId: String(o.selectedId || ""), selectedTarget: sTgt,
-      branchRef: bRef, ownerMode: String(o.ownerMode || "all"), statusFilter: String(o.statusFilter || "all"), searchQuery: String(o.searchQuery || ""),
-      commitLimit: o.commitLimit ?? 15, filterMatches: o.filterMatches ?? null, dirtyLocalFilter: false, pinned: Boolean(o.pinned), open: Boolean(o.open ?? o.pinned),
-      legendExpanded: prevLeg, openSource: o.openSource || (Boolean(o.open) && prevHover ? "hover" : ""), opts: o,
+      model: o.model || {}, allRows: rows, lanes, rawEdges, rowById: new Map(rows.map((r) => [r.id, r])), repoId: String(o.model?.repo_id || ""),
+      selectedId: String(o.selectedId || ""), selectedTarget: sTgt, branchRef: bRef, ownerMode: String(o.ownerMode || "all"),
+      statusFilter: String(o.statusFilter || "all"), searchQuery: String(o.searchQuery || ""), commitLimit: o.commitLimit ?? 15,
+      filterMatches: o.filterMatches ?? null, dirtyLocalFilter: false, pinned: Boolean(o.pinned), open: Boolean(o.open ?? o.pinned),
+      openedAt: Boolean(o.open ?? o.pinned) ? Date.now() : 0, legendExpanded: prevLeg, openSource: o.openSource || (Boolean(o.open) && prevHover ? "hover" : ""), opts: o,
     });
     const matchedSet = evaluateMatches(rs.model, rows, rs.filterMatches), { visible, remaining } = paginateRows(rows, rs.commitLimit, rs.selectedId, matchedSet);
     const drawerRows = matchedSet ? visible.filter((r) => matchedSet.has(r.id)) : visible;
     if (rs.mobileTriggerHost) renderMobileTrigger(rs.mobileTriggerHost, rs.model, rows, rs.selectedId, rs.open);
     if (rs.railHost) {
       rs.railHost.replaceChildren();
-      const panel = htmlEl("div", "v9-git-rail-panel"), hdrBtn = htmlEl("button", "v9-git-rail-header-btn", "Timeline", { type: "button", "aria-expanded": String(rs.open), "aria-label": "Toggle Timeline drawer" });
-      const svg = buildRailSvg(visible, lanes, groupEntriesByTimeBucket(visible), rs.selectedId, matchedSet, rawEdges);
-      bindRailEvents(panel, svg, hdrBtn, visible); panel.append(hdrBtn, svg); rs.railHost.appendChild(panel);
-      rs.railPanelEl = panel; rs.railHeaderBtnEl = hdrBtn;
+      const panel = htmlEl("div", "v9-git-rail-panel"), hdrBtn = htmlEl("button", "v9-git-rail-header-btn", null, { type: "button", "aria-expanded": String(rs.open), "aria-label": `Toggle Timeline drawer (${rows.length} commits)` });
+      const railRows = matchedSet ? drawerRows : visible, railFiltered = Boolean(matchedSet && drawerRows.length !== rows.length), railCountTxt = railFiltered ? `${drawerRows.length}/${rows.length}` : String(rows.length);
+      const railCount = htmlEl("span", "v9-git-rail-count", railCountTxt); hdrBtn.append(htmlEl("span", "v9-git-rail-header-lbl", "Timeline"), railCount);
+      const svg = buildRailSvg(railRows, lanes, groupEntriesByTimeBucket(railRows), rs.selectedId, matchedSet, rawEdges);
+      bindRailEvents(panel, hdrBtn); panel.append(hdrBtn, svg); rs.railHost.appendChild(panel); rs.railPanelEl = panel; rs.railHeaderBtnEl = hdrBtn; rs.railCountEl = railCount;
     }
     if (rs.drawerHost) {
       rs.drawerHost.replaceChildren();
       const scrim = htmlEl("div", "v9-git-drawer-scrim", null, { "data-active": String(rs.open && !rs.pinned), "aria-hidden": String(!(rs.open && !rs.pinned)) });
       scrim.addEventListener("click", () => { if (rs.open && !rs.pinned) triggerToggleOpen(false, "scrim"); });
       const aside = htmlEl("aside", "v9-git-drawer", null, { "aria-label": "Git Timeline" });
-      aside.addEventListener("pointerenter", () => clearHoverTimers());
+      aside.addEventListener("pointerenter", () => clearHoverTimers()); aside.addEventListener("click", (ev) => { if (ev) rs.insideClickEv = ev; });
       aside.addEventListener("pointerleave", (ev) => { if ((!ev.pointerType || ev.pointerType === "mouse") && rs.open && !rs.pinned && rs.openSource === "hover") scheduleHoverClose(); });
       const legendWrap = htmlEl("div", "v9-git-drawer-legend"), listWrap = htmlEl("div", "v9-git-drawer-timeline");
       aside.append(buildDrawerHeader(drawerRows.length, rows.length, rs.pinned, o), buildDrawerFilters(rs.model), legendWrap, listWrap);
@@ -488,12 +481,19 @@
       renderDrawerLegend(legendWrap, rs.model); renderDrawerList(listWrap, drawerRows, rows.length, remaining, lanes);
       updateDrawerOpen(rs.open, { pinned: rs.pinned, source: rs.openSource, restoreFocus: false });
     }
+    const isHostHidden = () => Boolean((rs.drawerHost || rs.railHost)?.closest?.('.hidden, [hidden], [aria-hidden="true"], [inert]'));
     if (typeof document !== "undefined") {
-      rs.keydownHandler = (ev) => { if (ev.key === "Escape" && rs.open && !rs.pinned) { ev.preventDefault(); triggerToggleOpen(false, "escape"); } };
-      document.addEventListener("keydown", rs.keydownHandler);
-    }
-    return { railEl: rs.railPanelEl, drawerEl: rs.drawerEl, rows: drawerRows, totalCount: rows.length, remainingCount: remaining };
+      rs.keydownHandler = (ev) => { if (isHostHidden()) return; if (ev.key === "Escape" && rs.open && !rs.pinned) { ev.preventDefault(); triggerToggleOpen(false, "escape"); } };
+      rs.docClickHandler = (ev) => {
+        const wasInsideEv = Boolean(ev && ev === rs.insideClickEv); rs.insideClickEv = null;
+        if (isHostHidden() || !rs.open || rs.pinned || (root.innerWidth || 1024) < 860 || Date.now() - (rs.openedAt || 0) <= 80 || wasInsideEv) return;
+        if (typeof ev?.composedPath === "function" && ev.composedPath().some((n) => n?.matches?.(".v9-git-drawer, .v9-git-rail-panel, [data-git-toggle-timeline]"))) return;
+        const t = ev?.target, el = t && t.nodeType === 1 ? t : t?.parentElement;
+        if (!el?.closest?.(".v9-git-drawer, .v9-git-rail-panel, [data-git-toggle-timeline]")) triggerToggleOpen(false, "outside"); };
+      document.addEventListener("keydown", rs.keydownHandler); document.addEventListener("click", rs.docClickHandler); }
+    if (typeof root?.addEventListener === "function") { rs.resizeHandler = () => { if (!isHostHidden()) syncLayoutGeometry(); }; root.addEventListener("resize", rs.resizeHandler); }
+    syncLayoutGeometry(); return { railEl: rs.railPanelEl, drawerEl: rs.drawerEl, rows: drawerRows, totalCount: rows.length, remainingCount: remaining };
   }
 
-  V9.GitRail = { renderRailAndDrawer, updateDrawerOpen, groupEntriesByTimeBucket, partitionBranchesForLegend, destroy };
+  V9.GitRail = { renderRailAndDrawer, updateDrawerOpen, syncLayoutGeometry, groupEntriesByTimeBucket, partitionBranchesForLegend, destroy };
 })(typeof globalThis !== "undefined" ? globalThis : (typeof window !== "undefined" ? window : {}));

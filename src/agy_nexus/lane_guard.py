@@ -11,6 +11,7 @@ from typing import Any
 import agy_nexus.config as cfg
 from agy_nexus.handoff_queue_store import slugify_token
 import agy_nexus.project_groups as project_groups
+from agy_nexus.reply_guidance import build_mode_guidance
 
 _ARCHIVE_DIR_NAMES = frozenset({"archive", "archived", ".archive"})
 _ARCHIVE_MARKERS = (".archived", "ARCHIVED")
@@ -431,9 +432,10 @@ def enforce_home_lane_handoff_guard(
                 f"({caller_pid_val}) cannot start headless execution in target project "
                 f"'{target_name_val}' ({target_pid_val})."
             ),
-            "assistant_guidance": (
-                f"Stage this handoff for '{target_name_val}' with resume_headless=False "
-                f"(and allow_chained_publish=False) rather than executing cross-lane from '{caller_name_val}'."
+            "assistant_guidance": build_mode_guidance(
+                "troubleshooting",
+                f"CROSS_LANE_EXECUTION_BLOCKED: Stage this handoff for '{target_name_val}' with resume_headless=False "
+                f"(and allow_chained_publish=False) rather than executing cross-lane from '{caller_name_val}'.",
             ),
         }
 

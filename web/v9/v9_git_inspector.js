@@ -153,7 +153,7 @@
       );
     }
     const commitCount = Number(opts.commitCount ?? ((opts.model?.commits?.length || 0) + (opts.model?.uncommitted_nodes?.length || 0)));
-    const timelineBtn = btnEl("v9-git-action-btn", `Timeline (${commitCount})`, { "data-git-toggle-timeline": "true", "aria-expanded": String(Boolean(opts.timelineOpen)) }, () => opts.onToggleTimeline?.(timelineBtn));
+    const timelineBtn = btnEl("v9-git-action-btn v9-git-timeline-btn", `Timeline (${commitCount})`, { "data-git-toggle-timeline": "true", "aria-expanded": String(Boolean(opts.timelineOpen)) }, () => opts.onToggleTimeline?.(timelineBtn));
     actionsRow.appendChild(timelineBtn);
     topRow.appendChild(actionsRow);
     head.appendChild(topRow);
@@ -244,7 +244,8 @@
       const slice = g.files.slice(0, gLimit);
       let moreBtn = null;
       if (g.files.length > gLimit) {
-        moreBtn = el("button", "v9-git-files-more-btn", `Show ${g.files.length - slice.length} more ${g.label.toLowerCase()} files`, { type: "button" });
+        const rem = g.files.length - slice.length, lbl = g.label.toLowerCase().replace(/\s+files?$/i, "");
+        moreBtn = el("button", "v9-git-files-more-btn", `Show ${rem} more ${lbl} ${rem === 1 ? "file" : "files"}`, { type: "button" });
         moreBtn.addEventListener("click", () => {
           expandedFileLimits.set(gKey, g.files.length);
           state.onShowMoreFiles?.(g.files.length, g.label);
@@ -402,7 +403,9 @@
         "data-state": opts.pillState || state, "data-mult-ok": opts.pillOk ? "true" : "false", title: opts.pillTitle || opts.pill,
       }));
     }
-    const val = el("div", "va-kpi-gauge-val v9-mono-num", opts.value), foot = el("div", "va-kpi-gauge-stats v9-kpi-foot", null, { title: opts.sub });
+    const parts = Array.isArray(opts.value) ? opts.value : (Array.isArray(opts.valueParts) ? opts.valueParts : null);
+    const val = el("div", "va-kpi-gauge-val v9-mono-num", parts ? null : opts.value), foot = el("div", "va-kpi-gauge-stats v9-kpi-foot", null, { title: opts.sub });
+    if (parts) parts.forEach((p) => { if (p != null) val.appendChild(typeof p === "string" ? document.createTextNode(p) : p); });
     foot.appendChild(el("span", null, opts.sub));
     card.append(head, val, foot);
     return card;
@@ -428,35 +431,14 @@
     const brSteps = int0(brEff?.steps ?? br?.steps), brTokens = Math.max(0, Number(brEff?.tokens ?? br?.tokens ?? 0)), brModel = shortModelLabel(brEff || br, "--");
     const bAdd = int0(brEff?.authored_added ?? brEff?.added ?? br?.authored_added ?? br?.added), bDel = int0(brEff?.authored_deleted ?? brEff?.deleted ?? br?.authored_deleted ?? br?.deleted);
 
-    let expanded = Boolean(s.metricsExpanded ?? s.opts?.metricsExpanded);
-    const wrap = el("div", "v9-git-metrics-wrap"), strip = el("div", "v9-git-metrics-strip");
-    const summaryEl = el("span", "v9-git-metrics-summary", `${fmtNum(steps)} steps \u00b7 ${fmtTok(sessionTok)} tokens \u00b7 ${fmtNum(brSessCount)} ${brSessCount === 1 ? "session" : "sessions"} \u00b7 ${fmtNum(brCommitCount)} ${brCommitCount === 1 ? "commit" : "commits"}`);
-    const toggleBtn = el("button", "v9-git-action-btn v9-git-metrics-toggle", null, { type: "button", "aria-expanded": String(expanded), "aria-controls": "v9GitKpiGrid" });
-    toggleBtn.appendChild(el("span", "v9-git-metrics-lbl", "Metrics"));
-    if (typeof document.createElementNS === "function") {
-      const svgNs = "http://www.w3.org/2000/svg", caret = document.createElementNS(svgNs, "svg"), path = document.createElementNS(svgNs, "path");
-      [["class", "v9-git-metrics-caret"], ["width", "10"], ["height", "10"], ["viewBox", "0 0 16 16"], ["fill", "none"], ["aria-hidden", "true"]].forEach(([k, v]) => caret.setAttribute(k, v));
-      [["d", "M4 6l4 4 4-4"], ["stroke", "currentColor"], ["stroke-width", "1.8"], ["stroke-linecap", "round"], ["stroke-linejoin", "round"]].forEach(([k, v]) => path.setAttribute(k, v));
-      caret.appendChild(path); toggleBtn.appendChild(caret);
-    }
-    const grid = el("section", "va-kpi-gauge-grid v9-kpi-four-up v9-git-kpi-grid", null, { id: "v9GitKpiGrid", "aria-label": "Git session and branch telemetry", hidden: expanded ? undefined : "" });
-    const syncOpen = () => {
-      toggleBtn.setAttribute("aria-expanded", String(expanded));
-      grid.hidden = !expanded; grid.classList.toggle("hidden", !expanded);
-      summaryEl.hidden = expanded; summaryEl.classList.toggle("hidden", expanded);
-      strip.classList.toggle("is-expanded", expanded);
-    };
-    syncOpen();
-    toggleBtn.addEventListener("click", () => { expanded = !expanded; syncOpen(); s.onToggleMetrics?.(expanded); });
-    strip.append(summaryEl, toggleBtn);
+    const grid = el("section", "va-kpi-gauge-grid v9-kpi-four-up v9-git-kpi-grid", null, { id: "v9GitKpiGrid", "aria-label": "Git session and branch telemetry" });
     grid.append(
       buildKpiCard({ tile: "session_effort", label: "Session Effort", state: eff ? ctxState : "idle", pill: hasCtx ? `Context ${ctxPct}%` : "Unlinked", pillState: ctxState, pillOk: ctxState === "nominal", value: `${fmtNum(steps)} steps`, sub: `${fmtNum(tools)} tool calls and +${fmtNum(add)} and -${fmtNum(del)} lines` }),
       buildKpiCard({ tile: "session_tokens", label: "Session Tokens", state: eff ? "nominal" : "idle", pill: sessModel, pillState: sessModel === "Unlinked" ? "idle" : "nominal", pillOk: false, value: fmtTok(sessionTok), sub: splitTxt }),
-      buildKpiCard({ tile: "branch_activity", label: "Branch Activity", state: (brSessCount || brCommitCount) ? "nominal" : "idle", pill: brName, pillState: "nominal", pillOk: false, value: `${fmtNum(brSessCount)} sess \u00b7 ${fmtNum(brCommitCount)} commits`, sub: `${fmtNum(brSteps)} total steps` }),
+      buildKpiCard({ tile: "branch_activity", label: "Branch Activity", state: (brSessCount || brCommitCount) ? "nominal" : "idle", pill: brName, pillState: "nominal", pillOk: false, value: [el("span", "v9-git-kpi-tok", `${fmtNum(brSessCount)} sess`), " \u00b7 ", el("span", "v9-git-kpi-tok", `${fmtNum(brCommitCount)} commits`)], sub: `${fmtNum(brSteps)} total steps` }),
       buildKpiCard({ tile: "branch_volume", label: "Branch Volume", state: (brTokens || bAdd || bDel) ? "nominal" : "idle", pill: brModel, pillState: brModel === "--" ? "idle" : "nominal", pillOk: false, value: fmtTok(brTokens), sub: `+${fmtNum(bAdd)} and -${fmtNum(bDel)} total lines` }),
     );
-    wrap.append(strip, grid);
-    container.appendChild(wrap);
+    container.appendChild(grid);
   }
 
   function renderInspector(container, nodeOrState, diffState, opts) {

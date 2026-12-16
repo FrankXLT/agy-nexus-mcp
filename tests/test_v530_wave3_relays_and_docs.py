@@ -278,7 +278,7 @@ const bundle = {
   V9.WorkspaceNotes.render(relaysHost, bundle);
   assert.strictEqual(relaysHost.querySelector("#v9WsNotesProjSelect"), null);
   assert.strictEqual(relaysHost.querySelector(".v9-ws-notes-title").textContent, "AGY Nexus · Relays");
-  assert.strictEqual(relaysHost.querySelectorAll(".v9-ws-notes-status-card").length, 1);
+  assert.strictEqual(relaysHost.querySelectorAll(".v9-ws-notes-status-card").length, 0);
 
   V9.state.soloProject = "";
   V9.WorkspaceNotes.render(relaysHost, bundle);
@@ -286,10 +286,9 @@ const bundle = {
   assert.strictEqual(relaysHost.querySelector(".v9-ws-notes-title").textContent, "Relays");
   assert.strictEqual(relaysHost.querySelectorAll(".v9-ws-notes-split, .v9-ws-notes-reader, .v9-ws-notes-card-body, .v9-ws-notes-card-actions-bar").length, 0);
 
-  // 2. Collapsed-by-default flush Project Status & dense .v9-ws-notes-row inbox list
-  const statusBoard = relaysHost.querySelector(".v9-ws-notes-status-board");
-  assert.ok(statusBoard && statusBoard.tagName === "DETAILS");
-  assert.strictEqual(statusBoard.open, false);
+  // 2. Removed Project Status accordion & dense .v9-ws-notes-row inbox list
+  assert.strictEqual(relaysHost.querySelector(".v9-ws-notes-status-board"), null);
+  assert.strictEqual(relaysHost.querySelectorAll(".v9-ws-notes-status-card").length, 0);
   const rows = relaysHost.querySelectorAll(".v9-ws-notes-row");
   assert.strictEqual(rows.length, 3);
   assert.ok(rows[0].querySelector(".v9-ws-notes-unread-dot"));

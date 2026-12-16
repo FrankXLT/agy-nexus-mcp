@@ -17,7 +17,7 @@ except ImportError:
 
 import agy_nexus.config as cfg
 from agy_nexus.config import (
-    AGY_BRAIN_DIR, AGY_DATA_DIR, READONLY_ANNOTATIONS, REPLY_PROMPT_GUIDANCE,
+    AGY_BRAIN_DIR, AGY_DATA_DIR, READONLY_ANNOTATIONS,
     _compact_json, get_umbrella_roots, get_workspace_pillar_roots, mcp,
 )
 from agy_nexus.hygiene import scrub_nxl_tokens
@@ -30,6 +30,7 @@ from agy_nexus.media import (
     record_verified_public_origin, sign_media_url,
 )
 from agy_nexus.media_discovery import read_image_dimensions_fast
+from agy_nexus.reply_guidance import build_mode_guidance
 from agy_nexus.retirement import build_suggested_actions
 from agy_nexus.session_gallery import COPY_READY_LINK_GUIDANCE, build_tool_gallery_links, sign_gallery_url
 from agy_nexus.session_leases import (
@@ -372,7 +373,7 @@ def inspect_visual_artifacts(
     catalog = _build_visual_catalog(conv_id, ws_path, batch_folder=batch_folder)
     selected = _select_targets(catalog, targets, conv_id, ws_path, offset=offset, limit=eff_limit)
     gallery_links = build_tool_gallery_links(conv_id, str(ws_path) if ws_ok else "", max_urls=10)
-    guidance = f"{COPY_READY_LINK_GUIDANCE} {REPLY_PROMPT_GUIDANCE}"
+    guidance = build_mode_guidance("troubleshooting", COPY_READY_LINK_GUIDANCE)
     if not selected:
         miss_payload = scrub_nxl_tokens({
             "ok": False, "conversation_id": conv_id, "total_available": len(catalog),
@@ -416,8 +417,9 @@ def inspect_visual_artifacts(
         if img_block is not None: image_blocks.append(img_block)
     summary_payload["returned_images"], summary_payload["items"] = len(image_blocks), items_meta
     if skip_webp and any(isinstance(m, dict) and m.get("thumbnail_skipped") for m in items_meta):
-        for k in ("zoom_tip", "zoom_warning"): summary_payload.pop(k, None)
+        for k in ("zoom_tip", "zoom_warning", "visual_inspection_hint"): summary_payload.pop(k, None)
         summary_payload.update({"cloud_fast_path": True, "client_product": client_product, "note": "Cloud MCP strips binary ImageContent on ingress; WebP encoding skipped (<2ms header metadata + 7-day signed_url links). Pass include_thumbnails=True if thumbnails are needed."})
+        if len(_compact_json(summary_payload).encode("utf-8")) > 3750: summary_payload.pop("suggested_actions", None)
     elif not image_blocks:
         for k in ("zoom_tip", "zoom_warning"): summary_payload.pop(k, None)
     summary_payload = scrub_nxl_tokens(summary_payload)

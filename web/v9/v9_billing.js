@@ -5,6 +5,7 @@
   const V9 = (root.AgyV9 = root.AgyV9 || {});
   const rawEsc = (s) => String(s ?? "").replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;").replace(/"/g, "&quot;").replace(/'/g, "&#39;");
   const esc = (s) => (V9.escHtml ? V9.escHtml(s) : rawEsc(s));
+  const sfs = (px) => (V9.UiShared?.scaleFontPx ? V9.UiShared.scaleFontPx(px, 11) : Math.max(11, Math.round(px)));
   const SORT_SVG = '<svg class="v9-sort-ind" width="10" height="10" viewBox="0 0 12 12" fill="none" aria-hidden="true"><path class="v9-sort-up" d="M3 4.8L6 2L9 4.8" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"/><path class="v9-sort-dn" d="M3 7.2L6 10L9 7.2" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"/></svg>';
   const tierSort = { key: null, dir: "asc" };
   let lastBillingBundle = null;
@@ -72,10 +73,10 @@
       subNote: `${spanPrefix ? `${spanPrefix} \u00b7 ` : ""}Weekday summary`, footNote: "",
       opt: {
         animation: false, independentXSpan: true, yUnit: `cadence_${metric}`, backgroundColor: "transparent",
-        tooltip: { trigger: "axis", confine: true, backgroundColor: t.elev, borderColor: t.spine, textStyle: { color: t.text, fontSize: 12 } },
+        tooltip: { trigger: "axis", confine: true, backgroundColor: t.elev, borderColor: t.spine, textStyle: { color: t.text, fontSize: sfs(12) } },
         grid: { left: 54, right: 16, top: 32, bottom: 28, containLabel: false },
-        xAxis: { type: "category", data: dowNames, axisLine: { lineStyle: { color: t.spine } }, axisTick: { show: false }, axisLabel: { color: t.muted, fontSize: 11, fontFamily: axisFont } },
-        yAxis: { type: "value", name: yName, splitNumber: 4, axisLine: { show: false }, axisLabel: { color: t.muted, fontSize: 11, fontFamily: axisFont, formatter: (v) => formatWhiskerVal(v, metric) }, splitLine: { lineStyle: { color: t.grid, type: "dashed" } } },
+        xAxis: { type: "category", data: dowNames, axisLine: { lineStyle: { color: t.spine } }, axisTick: { show: false }, axisLabel: { color: t.muted, fontSize: sfs(11), fontFamily: axisFont } },
+        yAxis: { type: "value", name: yName, splitNumber: 4, axisLine: { show: false }, axisLabel: { color: t.muted, fontSize: sfs(11), fontFamily: axisFont, formatter: (v) => formatWhiskerVal(v, metric) }, splitLine: { lineStyle: { color: t.grid, type: "dashed" } } },
         series: [{ name: "Weekday", type: "bar", barMaxWidth: 20, itemStyle: { color: V9.getSeriesColor(1) }, data: dowTotals }],
       },
     };
@@ -133,9 +134,9 @@
     const metricLbl = opM === "tokens" ? "Tokens" : "Steps";
     const opt = {
       color: colors, animation: false, independentXSpan: true, yUnit: `whiskers_${opM}`, backgroundColor: "transparent",
-      legend: { show: true, top: 2, right: 8, itemWidth: 11, itemHeight: 11, data: legendData, textStyle: { color: t.sub, fontSize: 10, fontFamily: axisFont } },
+      legend: { show: true, top: 2, right: 8, itemWidth: 11, itemHeight: 11, data: legendData, textStyle: { color: t.sub, fontSize: sfs(10), fontFamily: axisFont } },
       tooltip: {
-        trigger: "axis", confine: true, backgroundColor: t.elev, borderColor: t.spine, textStyle: { color: t.text, fontSize: 12, fontFamily: axisFont },
+        trigger: "axis", confine: true, backgroundColor: t.elev, borderColor: t.spine, textStyle: { color: t.text, fontSize: sfs(12), fontFamily: axisFont },
         formatter: (params) => {
           const first = Array.isArray(params) ? params[0] : params, idx = first ? first.dataIndex : 0;
           const row = rows[idx] || {}, hLbl = hw.hours[idx] || `${String(idx).padStart(2, "0")}h`;
@@ -146,10 +147,10 @@
         },
       },
       grid: { left: 54, right: 16, top: 34, bottom: 28, containLabel: false },
-      xAxis: { type: "category", data: hw.hours, axisLine: { lineStyle: { color: t.spine } }, axisTick: { show: false }, axisLabel: { color: t.muted, fontSize: 11, fontFamily: axisFont, interval: cardW < 480 ? 3 : 1, hideOverlap: true } },
+      xAxis: { type: "category", data: hw.hours, axisLine: { lineStyle: { color: t.spine } }, axisTick: { show: false }, axisLabel: { color: t.muted, fontSize: sfs(11), fontFamily: axisFont, interval: cardW < 480 ? 3 : 1, hideOverlap: true } },
       yAxis: {
-        type: "value", name: yName, nameGap: 10, nameTextStyle: { color: t.muted, fontSize: 11, fontFamily: axisFont }, splitNumber: 4,
-        axisLine: { show: false }, axisLabel: { color: t.muted, fontSize: 11, fontFamily: axisFont, margin: 8, formatter: (v) => formatWhiskerVal(v, opM) },
+        type: "value", name: yName, nameGap: 10, nameTextStyle: { color: t.muted, fontSize: sfs(11), fontFamily: axisFont }, splitNumber: 4,
+        axisLine: { show: false }, axisLabel: { color: t.muted, fontSize: sfs(11), fontFamily: axisFont, margin: 8, formatter: (v) => formatWhiskerVal(v, opM) },
         splitLine: { lineStyle: { color: t.grid, type: "dashed" } },
       },
       series,

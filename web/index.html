@@ -1,5 +1,5 @@
 <!doctype html>
-<html lang="en" data-theme="white" data-density="d2" data-medium="m3">
+<html lang="en" data-theme="white" data-density="d2" data-medium="m3" data-corners="sharp">
 <head>
   <meta charset="utf-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover" />
@@ -19,7 +19,7 @@
       try {
         const ls = localStorage, doc = document.documentElement;
         const rawApp = ls.getItem("nexus_v9_appearance"), rawTheme = ls.getItem("nexus_v9_theme");
-        const rawPal = ls.getItem("nexus_v9_palette"), rawDen = ls.getItem("nexus_v9_density");
+        const rawPal = ls.getItem("nexus_v9_palette"), rawDen = ls.getItem("nexus_v9_density"), rawCor = ls.getItem("nexus_v9_corners");
         const paper = rawTheme === "paper" || rawTheme === "dark-paper" || (rawApp === "auto" && ls.getItem("nexus_v9_paper") === "1");
         const darkSys = typeof matchMedia === "function" && matchMedia("(prefers-color-scheme: dark)").matches;
         let th = ["white", "paper", "dark", "dark-paper"].includes(rawTheme) ? rawTheme : "white";
@@ -28,15 +28,16 @@
         else if (rawApp === "light") th = paper ? "paper" : "white";
         const pal = ["maritime", "fjord", "jade", "telemetry"].includes(rawPal) ? rawPal : "maritime";
         const den = rawDen === "d3" || rawDen === "d4" ? "d3" : "d2";
+        const cor = (rawCor === "subtle" || rawCor === "rounded") ? rawCor : "sharp";
         const tc = { white: "#FFFFFF", paper: "#F6F4EF", "dark-paper": "#161513", dark: "#090D16" };
-        doc.setAttribute("data-theme", th); doc.setAttribute("data-palette", pal); doc.setAttribute("data-density", den);
+        doc.setAttribute("data-theme", th); doc.setAttribute("data-palette", pal); doc.setAttribute("data-density", den); doc.setAttribute("data-corners", cor);
         document.querySelector('meta[name="theme-color"]')?.setAttribute("content", tc[th] || "#FFFFFF");
         document.querySelector('meta[name="color-scheme"]')?.setAttribute("content", th.startsWith("dark") ? "dark" : "light");
       } catch (_e) {}
     })();
   </script>
   <!-- AGY_BUNDLE_CSS -->
-  <link rel="stylesheet" href="/web/v9/dist/v9_studio_css.3eef85d4.min.css?v=5.3.2" />
+  <link rel="stylesheet" href="/web/v9/dist/v9_studio_css.888e4406.min.css?v=5.4.0" />
   <!-- /AGY_BUNDLE_CSS -->
 </head>
 <body>
@@ -134,7 +135,7 @@
         <button type="button" class="va-tb-btn" data-v9-metric="tokens" aria-pressed="false" aria-label="Tokens" title="Tokens"><svg class="v9-ico v9-metric-ico" width="13" height="13" viewBox="0 0 16 16" fill="none" aria-hidden="true"><circle cx="8" cy="8" r="5.5" stroke="currentColor" stroke-width="1.5"/><path d="M8 5.2v5.6M6.3 6.6h3.4" stroke="currentColor" stroke-width="1.4" stroke-linecap="round"/></svg><span class="v9-metric-full">Tokens</span></button>
       </div>
       <span id="v9Row2ContextPill" class="v9-context-quiet-pill hidden">All Projects &middot; 30d Active</span>
-      <button type="button" id="v9OpenUploadBtn" class="v9-nav-btn hidden"><svg width="12" height="12" viewBox="0 0 16 16" fill="none" aria-hidden="true"><path d="M8 10V2.5M5 5.5L8 2.5L11 5.5M2.5 11.5V13.5H13.5V11.5" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"/></svg><span>Upload</span></button>
+      <button type="button" id="v9OpenUploadBtn" class="v9-nav-btn hidden" aria-label="Upload" title="Upload"><svg width="12" height="12" viewBox="0 0 16 16" fill="none" aria-hidden="true"><path d="M8 10V2.5M5 5.5L8 2.5L11 5.5M2.5 11.5V13.5H13.5V11.5" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"/></svg><span>Upload</span></button>
       <a id="v9Row2RepoLink" class="v9-repo-ext-link hidden" target="_blank" rel="noopener noreferrer">GitHub</a>
     </div>
   </nav>
@@ -153,7 +154,7 @@
       <div id="v9AuthStatus" class="v9-auth-status" role="status" aria-live="polite"></div>
     </section>
     <!-- AGY_BUNDLE_AUTH -->
-    <script src="/web/v9/dist/v9_auth_boot.68e4e581.min.js?v=5.3.2"></script>
+    <script src="/web/v9/dist/v9_auth_boot.e656d7f2.min.js?v=5.4.0"></script>
     <!-- /AGY_BUNDLE_AUTH -->
 
     <div id="v9AppShell" class="v9-app-shell hidden">
@@ -239,7 +240,7 @@
             <div class="v9-ws-hdr-left"><h1 id="v9DocsHeading" class="v9-ws-title">Docs &amp; Captures</h1><span id="v9DocsScopeSub" class="v9-card-sub"></span></div>
             <div id="v9DocsSessionCtrl" class="v9-session-ctrl hidden"><label for="v9DocsSessionSelect">Session ID</label><select id="v9DocsSessionSelect" class="v9-select v9-session-select"></select><button type="button" id="v9CopySessBtn" class="v9-ghost-btn v9-ghost-btn-sm" title="Copy full session ID">Copy ID</button></div>
           </header>
-          <div id="v9DocsSubbar">
+          <div id="v9DocsSubbar" class="hidden">
             <div id="v9DocsSubTabs" class="va-tb-group" role="tablist" aria-label="Document categories">
               <button type="button" role="tab" class="va-tb-btn" data-v9-doc-pill="tasks" aria-selected="true" tabindex="0">Tasks</button>
               <button type="button" role="tab" class="va-tb-btn hidden" data-v9-doc-pill="plan" aria-selected="false" tabindex="-1">Plan</button>
@@ -256,7 +257,7 @@
             <span class="v9-docs-mobile-note">Captures available in pill</span>
           </div>
           <div id="v9DocsHomeRollup" class="hidden"></div>
-          <div class="v9-workbench-shell" id="v9WsWorkbench">
+          <div class="v9-workbench-shell hidden" id="v9WsWorkbench">
             <div id="v9WsSplit" class="v9-ws-split" data-ws-mode="split">
               <article id="v9DocPane" class="va-pane v9-doc-pane" aria-label="Markdown document reader">
                 <div class="va-pane-body v9-doc-body"><div id="v9DocContent" class="v9-md-prose"></div><div id="v9DocMeta" class="va-meta-inline v9-doc-foot"></div></div>
@@ -417,13 +418,14 @@
             </section>
             <section class="v9-settings-section" aria-label="Color palette"><h3 class="v9-settings-label">Palette</h3><div class="v9-pal-grid" role="group" aria-label="Studio color palette">
               <button type="button" class="v9-pal-card" data-v9-palette="maritime" aria-pressed="true"><span class="v9-pal-head"><span class="v9-pal-name">Quiet Maritime</span><span class="v9-pal-tag">Default</span></span><span class="v9-pal-dots" aria-hidden="true"><span class="v9-pal-dot" style="background:#2563EB"></span><span class="v9-pal-dot" style="background:#0284C7"></span><span class="v9-pal-dot" style="background:#0D9488"></span><span class="v9-pal-dots-sep"></span><span class="v9-pal-dot" style="background:#6D28D9"></span><span class="v9-pal-dot" style="background:#8B5CF6"></span><span class="v9-pal-dots-sep"></span><span class="v9-pal-dot" style="background:#B45309"></span></span></button>
-              <button type="button" class="v9-pal-card" data-v9-palette="fjord" aria-pressed="false"><span class="v9-pal-head"><span class="v9-pal-name">Nordic Fjord</span><span class="v9-pal-tag">Low-Glare</span></span><span class="v9-pal-dots" aria-hidden="true"><span class="v9-pal-dot" style="background:#3B6EA5"></span><span class="v9-pal-dot" style="background:#2B8CBE"></span><span class="v9-pal-dot" style="background:#2E8B7E"></span><span class="v9-pal-dots-sep"></span><span class="v9-pal-dot" style="background:#6E4A8E"></span><span class="v9-pal-dot" style="background:#9568A8"></span><span class="v9-pal-dots-sep"></span><span class="v9-pal-dot" style="background:#9A5B13"></span></span></button>
-              <button type="button" class="v9-pal-card" data-v9-palette="jade" aria-pressed="false"><span class="v9-pal-head"><span class="v9-pal-name">Editorial Jade</span><span class="v9-pal-tag">Journal</span></span><span class="v9-pal-dots" aria-hidden="true"><span class="v9-pal-dot" style="background:#1D4ED8"></span><span class="v9-pal-dot" style="background:#0F766E"></span><span class="v9-pal-dot" style="background:#15803D"></span><span class="v9-pal-dots-sep"></span><span class="v9-pal-dot" style="background:#701A75"></span><span class="v9-pal-dot" style="background:#9333EA"></span><span class="v9-pal-dots-sep"></span><span class="v9-pal-dot" style="background:#A16207"></span></span></button>
-              <button type="button" class="v9-pal-card" data-v9-palette="telemetry" aria-pressed="false"><span class="v9-pal-head"><span class="v9-pal-name">Crisp Telemetry</span><span class="v9-pal-tag">High-Contrast</span></span><span class="v9-pal-dots" aria-hidden="true"><span class="v9-pal-dot" style="background:#0072B2"></span><span class="v9-pal-dot" style="background:#2B8CBE"></span><span class="v9-pal-dot" style="background:#009E73"></span><span class="v9-pal-dots-sep"></span><span class="v9-pal-dot" style="background:#5B4B8A"></span><span class="v9-pal-dot" style="background:#AA4499"></span><span class="v9-pal-dots-sep"></span><span class="v9-pal-dot" style="background:#9E5800"></span></span></button>
+              <button type="button" class="v9-pal-card" data-v9-palette="fjord" aria-pressed="false"><span class="v9-pal-head"><span class="v9-pal-name">Nordic Fjord</span><span class="v9-pal-tag">Low-Glare</span></span><span class="v9-pal-dots" aria-hidden="true"><span class="v9-pal-dot" style="background:#355C7D"></span><span class="v9-pal-dot" style="background:#5E7599"></span><span class="v9-pal-dot" style="background:#2E7D6B"></span><span class="v9-pal-dots-sep"></span><span class="v9-pal-dot" style="background:#6E4A8E"></span><span class="v9-pal-dot" style="background:#9568A8"></span><span class="v9-pal-dots-sep"></span><span class="v9-pal-dot" style="background:#9A5B13"></span></span></button>
+              <button type="button" class="v9-pal-card" data-v9-palette="jade" aria-pressed="false"><span class="v9-pal-head"><span class="v9-pal-name">Editorial Jade</span><span class="v9-pal-tag">Journal</span></span><span class="v9-pal-dots" aria-hidden="true"><span class="v9-pal-dot" style="background:#047857"></span><span class="v9-pal-dot" style="background:#0D9488"></span><span class="v9-pal-dot" style="background:#4D7C0F"></span><span class="v9-pal-dots-sep"></span><span class="v9-pal-dot" style="background:#701A75"></span><span class="v9-pal-dot" style="background:#9333EA"></span><span class="v9-pal-dots-sep"></span><span class="v9-pal-dot" style="background:#A16207"></span></span></button>
+              <button type="button" class="v9-pal-card" data-v9-palette="telemetry" aria-pressed="false"><span class="v9-pal-head"><span class="v9-pal-name">Crisp Telemetry</span><span class="v9-pal-tag">High-Contrast</span></span><span class="v9-pal-dots" aria-hidden="true"><span class="v9-pal-dot" style="background:#0072B2"></span><span class="v9-pal-dot" style="background:#D55E00"></span><span class="v9-pal-dot" style="background:#008A64"></span><span class="v9-pal-dots-sep"></span><span class="v9-pal-dot" style="background:#5B4B8A"></span><span class="v9-pal-dot" style="background:#AA4499"></span><span class="v9-pal-dots-sep"></span><span class="v9-pal-dot" style="background:#9E5800"></span></span></button>
             </div></section>
             <section class="v9-settings-section" aria-label="Layout density">
               <h3 class="v9-settings-label">Density</h3>
               <div class="v9-setting-row"><div class="v9-setting-meta"><span class="v9-settings-row-title">Density</span><span class="v9-settings-hint">Card &amp; table spacing</span></div><div class="v9-setting-ctrl"><div id="v9DensityGroup" class="v9-app-seg v9-app-seg-2col" role="group" aria-label="Density"><button type="button" class="v9-app-btn" data-v9-density="d2" aria-pressed="true">Balanced</button><button type="button" class="v9-app-btn" data-v9-density="d3" aria-pressed="false">Compact</button></div></div></div>
+              <div class="v9-setting-row"><div class="v9-setting-meta"><span class="v9-settings-row-title">Corners</span><span class="v9-settings-hint">Card &amp; control radius</span></div><div class="v9-setting-ctrl"><div id="v9CornersGroup" class="v9-app-seg" role="group" aria-label="Corners"><button type="button" class="v9-app-btn" data-v9-corners="sharp" aria-pressed="true">Sharp</button><button type="button" class="v9-app-btn" data-v9-corners="subtle" aria-pressed="false">Subtle</button><button type="button" class="v9-app-btn" data-v9-corners="rounded" aria-pressed="false">Rounded</button></div></div></div>
             </section>
             <section id="v9SettingsDisplayLocaleMount" class="v9-settings-section" aria-label="Display and locale formatting"></section>
           </div>
@@ -445,7 +447,7 @@
       </section>
       <section id="v9DrawerPanelAbout" class="v9-drawer-panel" role="tabpanel" aria-labelledby="v9DrawerTabAbout" data-drawer-panel="about" tabindex="0" hidden>
         <div id="v9AboutBody" class="v9-dialog-body v9-about-body">
-          <div class="v9-about-banner"><div class="v9-version-pair"><span class="v9-version-chip">Installed <span id="v9AboutInstalled">5.3.2</span></span><span class="v9-version-chip">Latest <span id="v9AboutLatest">5.3.2</span></span><span id="v9AboutBadge" class="v9-update-badge">Up to Date</span></div><button type="button" id="v9AboutRefreshBtn" class="v9-nav-btn">Check for Updates</button></div>
+          <div class="v9-about-banner"><div class="v9-version-pair"><span class="v9-version-chip">Installed <span id="v9AboutInstalled">5.4.0</span></span><span class="v9-version-chip">Latest <span id="v9AboutLatest">5.4.0</span></span><span id="v9AboutBadge" class="v9-update-badge">Up to Date</span></div><button type="button" id="v9AboutRefreshBtn" class="v9-nav-btn">Check for Updates</button></div>
           <div id="v9AboutStatus" class="v9-settings-hint" role="status" aria-live="polite"></div>
           <section id="v9AboutHealthSection" class="v9-about-section" aria-label="Workstation code health and backup"><details class="v9-card v9-audit-drawer" id="v9HealthDrawer"><summary><span id="v9HealthDrawerTitle">Workstation Code Health, Routing &amp; 3-2-1 Backup</span><span id="v9HealthSummary" class="v9-card-sub"></span></summary><div id="v9HealthBody"></div></details></section>
           <section id="v9ChangelogBody" class="v9-about-section" aria-label="Release notes"><div class="v9-pal-head"><h3 class="v9-settings-label">Release Notes</h3><span id="v9AboutNotesSource" class="v9-card-sub">Local CHANGELOG Fallback</span></div><div id="v9AboutNotes" class="v9-release-notes"></div></section>
@@ -465,10 +467,10 @@
   <div id="v9Toast" class="v9-toast hidden" role="status" aria-live="polite"></div>
 
   <!-- AGY_BUNDLE_DEFER -->
-  <script src="/web/v9/dist/v9_vendor.6e33bb74.min.js?v=5.3.2" defer></script>
-  <script src="/web/demo_snapshot.js?v=5.3.2" defer></script>
-  <script src="/web/v9/dist/v9_gallery_tools.cc494492.min.js?v=5.3.2" defer></script>
-  <script src="/web/v9/dist/v9_studio_js.adb50b04.min.js?v=5.3.2" defer></script>
+  <script src="/web/v9/dist/v9_vendor.6e33bb74.min.js?v=5.4.0" defer></script>
+  <script src="/web/demo_snapshot.js?v=5.4.0" defer></script>
+  <script src="/web/v9/dist/v9_gallery_tools.cc494492.min.js?v=5.4.0" defer></script>
+  <script src="/web/v9/dist/v9_studio_js.d1096eb7.min.js?v=5.4.0" defer></script>
   <!-- /AGY_BUNDLE_DEFER -->
   <script type="module" src="https://pulse.oaworkbench.org/v1/pulse-feed.js"></script>
 </body>

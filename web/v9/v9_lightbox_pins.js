@@ -56,15 +56,14 @@
     }
     return null;
   }
+  const isLiveAuth = () => Boolean(!V9.state?.demoMode && !V9.isStaticShowcase?.() && (typeof V9.isLiveAuthenticated === "function" ? V9.isLiveAuthenticated() : (V9.state?.sessionUnlocked || V9.state?.passphrase)));
   function resolveIdentity(item) {
-    const isDemo = Boolean(V9.state?.demoMode || V9.isStaticShowcase?.());
-    const liveAuth = typeof V9.isLiveAuthenticated === "function" ? V9.isLiveAuthenticated() : Boolean(V9.state && !V9.state.demoMode && (V9.state.sessionUnlocked || V9.state.passphrase));
-    const cid = String(V9.state?.selectedSession || "").trim();
+    const liveAuth = isLiveAuth(), cid = String(V9.state?.selectedSession || "").trim();
     let scope = String(item?.scope || "").trim(), relPath = String(item?.rel_path || "").trim();
     const isMediaOrHttp = (v) => /^https?:|^\/web\/media\//i.test(v);
     if (!scope || isMediaOrHttp(relPath)) { const p = parseMediaUrl(item?.signed_url || item?.url || relPath); if (p) { scope = scope || p.scope; relPath = p.relPath; } }
     relPath = normRel(relPath);
-    const persistent = Boolean(!isDemo && liveAuth && cid && SCOPE_RE.test(scope) && relPath && !/^https?:/i.test(relPath));
+    const persistent = Boolean(liveAuth && cid && SCOPE_RE.test(scope) && relPath && !/^https?:/i.test(relPath));
     return { persistent, cid, scope, relPath, storeKey: scope && relPath ? `${scope}::${relPath}` : String(item?.signed_url || item?.url || item?.name || "preview") };
   }
   function findBucketPeers(item, scope, relPath) {
@@ -263,6 +262,13 @@
     updateTrayControls();
   }
 
+  const setPanelVis = (el, open) => {
+    if (!el) return;
+    el.classList?.toggle?.("hidden", !open);
+    el.hidden = !open;
+    if (el.style) el.style.display = open ? "flex" : "none";
+  };
+
   function updateTrayControls() {
     if (!st.trayEl) return;
     const modeBtn = $id("v9PinModeBtn"), hintEl = $id("v9PinScopeHint"), chipsEl = $id("v9PinChipList");
@@ -273,7 +279,11 @@
       styleEl(modeBtn, { borderColor: st.pinMode ? "var(--accent-primary, #1D4ED8)" : "", color: st.pinMode ? "var(--accent-primary, #1D4ED8)" : "" });
     }
     if (st.imgEl) styleEl(st.imgEl, { cursor: st.pinMode ? "crosshair" : "auto" });
-    if (hintEl) { const c = st.pins.length ? `${st.pins.length} ${st.pins.length === 1 ? "pin" : "pins"}` : "No pins"; hintEl.textContent = st.persistent ? `${c} · Saved to session` : `${c} · Demo preview pins (sign in to persist)`; }
+    if (hintEl) {
+      const c = st.pins.length ? `${st.pins.length} ${st.pins.length === 1 ? "pin" : "pins"}` : "No pins";
+      const liveAuth = isLiveAuth();
+      hintEl.textContent = st.persistent ? `${c} · Saved to session` : (liveAuth ? c : `${c} · Demo preview pins (sign in to persist)`);
+    }
     if (chipsEl) {
       clearNode(chipsEl);
       st.pins.forEach((p) => {
@@ -282,14 +292,14 @@
       });
     }
     const sel = st.selectedId ? findPin(st.selectedId) : null;
-    $id("v9PinInspector")?.classList.toggle("hidden", !sel);
+    setPanelVis($id("v9PinInspector"), Boolean(sel));
     if (sel && badgeEl && noteInp && rmBtn) {
       badgeEl.textContent = `#${sel.num} (${sel.x_pct}%, ${sel.y_pct}%)`; noteInp.placeholder = `Optional note for #${sel.num}...`;
       if (document?.activeElement !== noteInp) noteInp.value = sel.note || "";
       rmBtn.textContent = `Remove Pin #${sel.num}`;
     }
     if (compBtn) { compBtn.setAttribute("aria-expanded", String(st.companionOpen)); compBtn.textContent = st.companionNote ? "Companion Markdown Note (1)" : "Companion Markdown Note"; }
-    $id("v9PinCompanionBody")?.classList.toggle("hidden", !st.companionOpen);
+    setPanelVis($id("v9PinCompanionBody"), Boolean(st.companionOpen));
     if (compInp && document?.activeElement !== compInp) compInp.value = st.companionNote || "";
   }
 
@@ -302,12 +312,14 @@
     right.append(mk("div", "v9-pin-chips", { id: "v9PinChipList" }, null, { display: "inline-flex", flexWrap: "wrap", alignItems: "center", gap: "0.25rem" }), mkBtn("v9PinCompanionToggleBtn", "v9-nav-btn", "Companion Markdown Note", () => { st.companionOpen = !st.companionOpen; updateTrayControls(); if (st.companionOpen) $id("v9PinCompanionInput")?.focus?.(); }, { "aria-expanded": "false", "aria-controls": "v9PinCompanionBody" }));
     bar.append(left, right);
 
-    const insp = mk("div", "v9-pin-inspector hidden", { id: "v9PinInspector" }, null, SEP_ST);
+    const insp = mk("div", "v9-pin-inspector hidden", { id: "v9PinInspector", hidden: true }, null, Object.assign({}, SEP_ST, { display: "none" }));
+    insp.hidden = true;
     const noteInp = mk("input", "v9-input", { id: "v9PinNoteInput", type: "text", maxlength: String(MAX_NOTE), placeholder: "Optional note for #1..." }, null, { flex: "1 1 160px", minInlineSize: "0", minBlockSize: "34px", padding: "0.3rem 0.55rem" });
     noteInp.addEventListener("keydown", (e) => { if (e.key === "Enter" && st.selectedId) { e.preventDefault(); savePinNote(st.selectedId, noteInp.value); } });
     insp.append(mk("span", "v9-warm-pill v9-mono-num", { id: "v9PinBadge" }), mk("label", "v9-sr-only", { for: "v9PinNoteInput" }, "Optional note for selected pin"), noteInp, mkBtn("v9PinNoteSaveBtn", "v9-nav-btn v9-btn-primary", "Save", () => { if (st.selectedId) savePinNote(st.selectedId, noteInp.value); }), mkBtn("v9PinRemoveBtn", "v9-nav-btn v9-btn-danger", "Remove Pin #1", () => { if (st.selectedId) removePin(st.selectedId); }));
 
-    const compBody = mk("div", "v9-pin-companion hidden", { id: "v9PinCompanionBody" }, null, Object.assign({}, SEP_ST, { alignItems: "flex-end" }));
+    const compBody = mk("div", "v9-pin-companion hidden", { id: "v9PinCompanionBody", hidden: true }, null, Object.assign({}, SEP_ST, { alignItems: "flex-end", display: "none" }));
+    compBody.hidden = true;
     const compInp = mk("textarea", "v9-input", { id: "v9PinCompanionInput", rows: "2", maxlength: String(MAX_COMP), placeholder: "Optional companion markdown note for this image..." }, null, { flex: "1 1 220px", minInlineSize: "0", minBlockSize: "48px", padding: "0.35rem 0.55rem", resize: "vertical" });
     compInp.addEventListener("keydown", (e) => { if (e.key === "Enter" && (e.ctrlKey || e.metaKey)) { e.preventDefault(); saveCompanionNote(compInp.value); } });
     compBody.append(mk("label", "v9-sr-only", { for: "v9PinCompanionInput" }, "Companion Markdown Note"), compInp, mkBtn("v9PinCompanionSaveBtn", "v9-nav-btn v9-btn-primary", "Save Note", () => saveCompanionNote(compInp.value)));

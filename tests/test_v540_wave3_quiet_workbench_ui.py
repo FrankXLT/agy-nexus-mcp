@@ -199,12 +199,21 @@ def test_v540_wave3_css_workbench_contracts() -> None:
     assert "20ch" not in git_css and "14ch" not in git_css
     assert ".v9-git-status-letter" in git_css and "border: 0; border-radius: 0;" in git_css and "background: transparent;" in git_css
     assert ".v9-git-diff-footer" in git_css and ".v9-git-diff-footer" in chrome
-    assert ".v9-git-metrics-strip" in git_rail and ".v9-git-metrics-strip" in chrome and "min-block-size: 34px;" in git_rail
-    assert "#v9GitView #v9GitKpiGrid.v9-git-kpi-grid.hidden" in git_rail and "display: none;" in git_rail
-    assert 'body:has(#v9GitView:not(.hidden) .v9-git-drawer[data-open="true"]:not([data-pinned="true"])) { overflow: hidden; }' in git_rail
+    for dead_tok in (".v9-git-metrics-strip", ".v9-git-metrics-toggle", ".v9-git-metrics-summary", ".v9-git-metrics-caret"):
+        assert dead_tok not in git_rail and dead_tok not in chrome
+    assert "#v9GitView .v9-git-insp-head + #v9GitKpiGrid.v9-git-kpi-grid" in chrome and "border-block-start: 0;" in chrome
+    assert "#v9GitView .v9-git-insp-head + #v9GitKpiGrid.v9-git-kpi-grid" in git_rail and "border-block-start: 0;" in git_rail
+    assert re.search(r"@media\s*\(max-width:\s*859px\)\s*\{(?:[^{}]|\{[^{}]*\})*body:has\(#v9GitView:not\(\.hidden\)\s*\.v9-git-drawer\[data-open=\"true\"\]:not\(\[data-pinned=\"true\"\]\)\)\s*\{\s*overflow:\s*hidden;\s*\}", git_rail, re.S)
+    assert re.search(r"@media\s*\(min-width:\s*768px\)\s*\{(?:[^{}]|\{[^{}]*\})*\.v9-git-diff-body\s*\{[^}]*max-height:\s*none;\s*max-block-size:\s*none;", git_rail, re.S)
+    assert re.search(r"@media\s*\(max-width:\s*759px\)\s*\{(?:[^{}]|\{[^{}]*\})*\.v9-git-kpi-tok\s*\{\s*white-space:\s*nowrap;\s*\}", git_rail, re.S)
+    assert re.search(r"@media\s*\(max-width:\s*759px\)\s*\{(?:[^{}]|\{[^{}]*\})*\.v9-git-kpi-tok\s*\{\s*white-space:\s*nowrap;\s*\}", chrome, re.S)
     assert re.search(r"\.v9-git-tree-head\s*\{[^}]*min-block-size:\s*40px;", git_rail, re.S)
     assert re.search(r"\.v9-git-files-toggle[^{]*\{[^}]*block-size:\s*26px;\s*min-block-size:\s*26px;", git_rail, re.S)
     assert re.search(r"@media\s*\(max-width:\s*759px\)\s*\{(?:[^{}]|\{[^{}]*\})*#v9GitKpiGrid\.v9-git-kpi-grid[^{]*\{\s*grid-template-columns:\s*repeat\(2,\s*minmax\(0,\s*1fr\)\);", git_rail, re.S)
+    assert re.search(r"#v9GitView\.v9-cockpit-stage:has\(\.v9-git-scoped-shell\)\s*\{[^}]*max-inline-size:\s*none;", chrome, re.S)
+    assert re.search(r"#v9GitView\.v9-cockpit-stage:has\(\.v9-git-scoped-shell\)\s*\{[^}]*max-inline-size:\s*none;", git_rail, re.S)
+    assert re.search(r"@media\s*\(max-width:\s*920px\)\s*\{(?:[^{}]|\{[^{}]*\})*#v9GitKpiGrid\.v9-git-kpi-grid[^{]*\{\s*grid-template-columns:\s*repeat\(2,\s*minmax\(0,\s*1fr\)\);", git_rail, re.S)
+    assert re.search(r'@media\s*\(min-width:\s*860px\)\s*\{(?:[^{}]|\{[^{}]*\})*\[data-rail-open="true"\]\s+\.v9-git-rail-panel[^{]*\{\s*visibility:\s*hidden;\s*pointer-events:\s*none;\s*\}', git_rail, re.S)
     assert "@media (min-width: 820px)" in notes_css and "@media (max-width: 819px)" in notes_css
     assert "@container relays-main" in notes_css
     assert re.search(r"\.v9-ws-notes-ref-main[^{]*\{[^}]*border:\s*0;", notes_css, re.S)
@@ -274,11 +283,12 @@ const scopedTitle = handoffsHost.querySelector(".v9-handoffs-title")?.textConten
     diffScope: "commit", diff: { diff_text: "@@ -1 +1 @@\n+ok\n", files: [{ path: "web/v9/v9_git.css" }] },
   });
   const metaInline = inspHost.querySelector(".v9-git-meta-inline")?.textContent || "";
+  const metricsToggleCount = inspHost.querySelectorAll(".v9-git-metrics-toggle").length;
+  const metricsStripCount = inspHost.querySelectorAll(".v9-git-metrics-strip").length;
   const gitKpi = inspHost.querySelector("#v9GitKpiGrid");
-  const kpiHiddenInitially = Boolean(gitKpi && gitKpi.hidden && gitKpi.classList.contains("hidden"));
-  inspHost.querySelector(".v9-git-metrics-toggle")?.click();
-  const kpiVisibleAfterToggle = Boolean(gitKpi && !gitKpi.hidden && !gitKpi.classList.contains("hidden"));
+  const kpiVisibleImmediately = Boolean(gitKpi && !gitKpi.hidden && !gitKpi.classList.contains("hidden"));
   const kpiTileCount = gitKpi ? gitKpi.children.length : 0;
+  const branchActTokTexts = (gitKpi?.querySelector('[data-tile="branch_activity"]')?.querySelectorAll(".v9-git-kpi-tok") || []).map((n) => n.textContent);
   const poolSplit = gitKpi?.querySelector('[data-tile="session_tokens"]')?.querySelector(".v9-kpi-foot")?.textContent || "";
   const kpiLabels = gitKpi?.querySelectorAll(".va-kpi-gauge-label").map((n) => n.textContent) || [];
   const treeDetails = (inspHost.querySelector(".v9-git-tree-body")?.querySelectorAll("details") || []).filter((d) => d.classList.contains("v9-git-tree-group")).length;
@@ -292,7 +302,7 @@ const scopedTitle = handoffsHost.querySelector(".v9-handoffs-title")?.textConten
   const bar = document.getElementById("v9ScopedPacerBar");
   console.log(JSON.stringify({
     relaysRes, handoffsRes: { countsText, countsBadges, hasList, rowCount: hoRows.length, unscopedRowHasAlpha, drawerOpen, drawerActionLabels, scopedTitle },
-    gitRes: { repoRowCount, inspectBtnCount, dirtyPills, cleanTokens, clickedPid, clickedScope, metaInline, kpiHiddenInitially, kpiVisibleAfterToggle, kpiTileCount, poolSplit, kpiLabels, treeDetails, openDocsText: openDocsBtn?.textContent || "", openDocsCls: openDocsBtn?.className || "", openDocsTone: openDocsBtn?.getAttribute("data-tone") || "", timelineText: timelineBtn?.textContent || "" },
+    gitRes: { repoRowCount, inspectBtnCount, dirtyPills, cleanTokens, clickedPid, clickedScope, metaInline, metricsToggleCount, metricsStripCount, kpiVisibleImmediately, kpiTileCount, branchActTokTexts, poolSplit, kpiLabels, treeDetails, openDocsText: openDocsBtn?.textContent || "", openDocsCls: openDocsBtn?.className || "", openDocsTone: openDocsBtn?.getAttribute("data-tone") || "", timelineText: timelineBtn?.textContent || "" },
     analyticsRes: { kpiHtml, barFlat: bar.classList.contains("is-flat"), barHasCard: bar.classList.contains("v9-card"), barHidden: bar.classList.contains("hidden") },
   }));
 })().catch((e) => { console.error(e && e.stack ? e.stack : e); process.exit(1); });
@@ -310,7 +320,9 @@ const scopedTitle = handoffsHost.querySelector(".v9-handoffs-title")?.textConten
     g = res["gitRes"]
     assert g["repoRowCount"] >= 1 and g["inspectBtnCount"] == 0 and g["clickedPid"] and g["clickedScope"] == g["clickedPid"]
     assert "\u00b7" in g["metaInline"] and g["dirtyPills"] and all(int(p.split()[0]) > 0 for p in g["dirtyPills"]) and g["cleanTokens"] >= 1
-    assert g["kpiHiddenInitially"] and g["kpiVisibleAfterToggle"] and g["kpiTileCount"] == 4
+    assert g["metricsToggleCount"] == 0 and g["metricsStripCount"] == 0
+    assert g["kpiVisibleImmediately"] and g["kpiTileCount"] == 4
+    assert len(g["branchActTokTexts"]) == 2 and g["branchActTokTexts"][0].endswith("sess") and g["branchActTokTexts"][1].endswith("commits")
     assert g["kpiLabels"] == ["Session Effort", "Session Tokens", "Branch Activity", "Branch Volume"]
     assert "Gemini 55% \u00b7 Partner 30% \u00b7 API 15%" in g["poolSplit"] and g["treeDetails"] == 0
     assert g["openDocsText"] == "Docs" and "is-primary" not in g["openDocsCls"] and g["openDocsTone"] != "accent"
@@ -325,7 +337,7 @@ def test_v540_wave3b_dark_dividers_and_boot_reset_summary() -> None:
     from agy_nexus.web_boot import _extract_quota_summary
 
     chrome, cockpit = _read_css("v9_workbench_chrome.css"), _read_css("v9_cockpit.css")
-    for tok in ('[data-theme="dark"]', '[data-theme="dark-paper"]', "--v9-git-divider", "#v9Row2Bar", ".v9-git-insp-head", "#v9GitKpiGrid", ".v9-git-kpi-grid", ".v9-git-tree-card", ".v9-git-diff-hdr", ".v9-git-metrics-strip", ".v9-git-diff-footer", ".v9-git-repo-row"):
+    for tok in ('[data-theme="dark"]', '[data-theme="dark-paper"]', "--v9-git-divider", "#v9Row2Bar", ".v9-git-insp-head", "#v9GitKpiGrid", ".v9-git-kpi-grid", ".v9-git-tree-card", ".v9-git-diff-hdr", ".v9-git-rail-panel", ".v9-git-rail-header-btn", ".v9-git-diff-footer", ".v9-git-repo-row"):
         assert tok in chrome
     assert ':root:is([data-theme="dark"], [data-theme="dark-paper"])' in chrome and "color-scheme: dark;" in chrome and "scrollbar-width: thin;" in chrome
     assert ".v9-heat-scroll" in chrome and ".v9-git-drawer-timeline" in chrome and "@supports not (scrollbar-color: auto)" in chrome

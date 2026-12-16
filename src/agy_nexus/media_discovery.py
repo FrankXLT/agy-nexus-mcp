@@ -418,3 +418,57 @@ def read_image_dimensions_fast(file_path: Path) -> tuple[int, int] | None:
     except Exception:
         return None
 
+
+def _strip_unmatched_backticks(s: str) -> str:
+    """Remove unmatched or isolated empty backtick runs while preserving paired code spans."""
+    runs = [(m.start(), m.end()) for m in re.finditer(r"`+", s)]
+    if not runs:
+        return s
+    keep: set[int] = set()
+    i = 0
+    while i < len(runs):
+        o_start, o_end = runs[i]
+        o_len = o_end - o_start
+        match_idx = -1
+        empty_idx = -1
+        for j in range(i + 1, len(runs)):
+            c_start, c_end = runs[j]
+            if (c_end - c_start) == o_len:
+                if s[o_end:c_start].strip():
+                    match_idx = j
+                else:
+                    empty_idx = j
+                break
+        if match_idx != -1:
+            keep.update(range(i, match_idx + 1))
+            i = match_idx + 1
+        elif empty_idx != -1:
+            i = empty_idx + 1
+        else:
+            i += 1
+    if len(keep) == len(runs):
+        return s
+    out = ""
+    pos = 0
+    for idx, (start, end) in enumerate(runs):
+        if idx not in keep:
+            out += s[pos:start]
+            pos = end + 1 if out.endswith(" ") and end < len(s) and s[end] == " " else end
+    out += s[pos:]
+    return out
+
+
+def clean_truncated_backticks(raw: Any, max_len: int = 0, *, ellipsis: str = "") -> str:
+    """Truncate text if max_len > 0 and strip unmatched or isolated empty backtick runs."""
+    if raw is None or raw == "":
+        return ""
+    text = str(raw)
+    if not text:
+        return ""
+    if max_len > 0 and len(text) > max_len:
+        if ellipsis and max_len > len(ellipsis):
+            prefix = text[: max_len - len(ellipsis)].rstrip()
+            cleaned = _strip_unmatched_backticks(prefix).rstrip()
+            return f"{cleaned}{ellipsis}"
+        return _strip_unmatched_backticks(text[:max_len])
+    return _strip_unmatched_backticks(text)

@@ -576,4 +576,4 @@ console.log(JSON.stringify({
     assert not res["hasModeGroup"] and not res["hasSetCostChartMode"] and res["legendHiddenEmpty"] and res["modelTableRowsCount"] >= 1
     assert res["billChildren"].index("v9BillingDailyPoolCard") > res["billChildren"].index("v9BillingKpiGrid")
     for bws in (res["bw900"], res["bw390"], res["bw60d"]):
-        assert bws == [{"w": 0, "c": "transparent"}, {"w": 0, "c": "transparent"}]
+        assert bws == [{"w": 1, "c": "#ffffff"}, {"w": 1, "c": "#ffffff"}]

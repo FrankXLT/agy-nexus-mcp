@@ -14,7 +14,7 @@ from agy_nexus.config import (
     AGY_PRESENCE_DIR, AGY_PROJECTS_DIR, SESSION_STATE, get_antigravity_config_repo, get_workspace_pillar_roots,
 )
 from agy_nexus.lane_guard import is_archived_project_record, is_archived_workspace_path
-from agy_nexus.media_discovery import parse_iso_epoch
+from agy_nexus.media_discovery import clean_truncated_backticks, parse_iso_epoch
 from agy_nexus.retirement import is_session_retired
 from agy_nexus.stats import extract_pending_approval
 from agy_nexus.uploads import validate_conv_id
@@ -166,7 +166,7 @@ def _parse_task_checklist(task_path: Path) -> tuple[str, dict[str, int]]:
             task_preview = " | ".join(content_lines[:2])
     except Exception:
         pass
-    return task_preview, task_counts
+    return clean_truncated_backticks(task_preview), task_counts
 
 
 def _resolve_bg_dir(bg_dir: Path | None = None) -> Path:
@@ -349,7 +349,7 @@ def _scan_fallback_brain_sessions(limit: int) -> list[dict[str, Any]]:
             "last_updated": eff_iso,
             "last_updated_ts": eff_ts,
             "has_gui_lock": False,
-            "task_preview": task_preview[:200] if task_preview else "",
+            "task_preview": clean_truncated_backticks(task_preview, 200) if task_preview else "",
         })
     candidates.sort(key=lambda s: float(s.get("last_updated_ts") or 0.0), reverse=True)
     results = candidates[:limit]
@@ -416,7 +416,7 @@ def _build_session_entry(
         "last_updated": eff_iso,
         "last_updated_ts": eff_ts,
         "has_gui_lock": bool(lock_path and not lock_path.is_symlink() and lock_path.exists()),
-        "task_preview": task_preview[:200] if task_preview else "No active task checklist",
+        "task_preview": clean_truncated_backticks(task_preview, 200) if task_preview else "No active task checklist",
     }
     if step_count > 1500:
         sess_obj["session_health_warning"] = f"SESSION HEALTH WARNING: step_count={step_count} (>1,500). Consider rotating via create_new_session=True."

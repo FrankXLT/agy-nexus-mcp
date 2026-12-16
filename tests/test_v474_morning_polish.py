@@ -139,7 +139,9 @@ console.log(JSON.stringify({ h50, h75, h100, mHead: mDom.th.innerHTML, sHead: sD
     sl_css = (V9_DIR / "v9_tables_singleline.css").read_text(encoding="utf-8")
     assert len(rail_css.splitlines()) <= 500 and len(sl_css.splitlines()) <= 500
     assert "!important" not in rail_css and "!important" not in sl_css
-    assert re.search(r"\.v9-th-scale\s*\{[^}]*font-size:\s*11px", rail_css, re.S)
+    tokens_css = (V9_DIR / "vendor" / "quiet-ui-tokens.css").read_text(encoding="utf-8")
+    assert re.search(r"--ts-xs:\s*max\(11px,", tokens_css)
+    assert re.search(r"\.v9-th-scale\s*\{[^}]*font-size:\s*var\(--ts-xs\)", rail_css, re.S)
     assert re.search(r"\.v9-th-sort\s*\{[^}]*overflow:\s*hidden;\s*text-overflow:\s*ellipsis", rail_css, re.S)
     assert re.search(r"\.v9-th-sort\s+\.v9-th-lbl\s*\{[^}]*min-inline-size:\s*0", rail_css, re.S)
     assert "padding-inline-end: 1rem;" in rail_css and "padding-inline-end: 1rem;" in sl_css
@@ -418,7 +420,7 @@ console.log(JSON.stringify({
     assert out["pActual"] == {"type": "solid", "z": 2}
     assert out["aActual"] == {"type": [7, 5], "z": 4}
     assert 'stroke-dasharray="7 5"' in out["svgHtml"]
-    assert re.search(r'<path d="M[^"]+" fill="none" stroke="[^"]+" stroke-width="2\.2" stroke-opacity="0\.72" stroke-linecap="round"', out["svgHtml"])
+    assert re.search(r'<path d="M[^"]+" fill="none" stroke="[^"]+" stroke-width="2\.3" stroke-opacity="0\.92" stroke-linecap="round"', out["svgHtml"])
 
     # Stale snapshot must not write pre-reset closure into quota_history_35d.json and rolls pacer_summary to STANDBY
     from agy_nexus import stats_budget_views  # local check

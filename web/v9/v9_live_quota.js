@@ -11,7 +11,10 @@
     flash_3_8: "Gemini 3.8 Flash", claude_opus_5_5: "Claude Opus 5.5", claude_sonnet_5_5: "Claude Sonnet 5.5", gpt_oss_120b: "GPT-OSS 120B",
   };
   let globalBound = false, lastBundle = null, scopedPacerExpanded = false, lastScopeId = "";
-  let poolFilter = "all", pacerPending = null, lastFetchedGenAt = "", lastFetchedPeriodSig = "", disposeGen = 0, pacerReqId = 0;
+  let poolFilter = "all", pacerPending = null, lastFetchedGenAt = "", lastFetchedPeriodSig = "", disposeGen = 0, pacerReqId = 0, densityRaf = 0;
+  if (V9.state && V9.state.scopedPacerExpanded === undefined) V9.state.scopedPacerExpanded = false;
+  const isScopedExp = () => Boolean(V9.state && V9.state.scopedPacerExpanded !== undefined ? V9.state.scopedPacerExpanded : scopedPacerExpanded);
+  const setScopedExp = (v) => { scopedPacerExpanded = Boolean(v); if (V9.state) V9.state.scopedPacerExpanded = scopedPacerExpanded; };
   const boundCtrl = typeof WeakSet === "function" ? new WeakSet() : null;
   const chartSlots = { "5h": { chart: null, roCleanup: null, pendingCleanup: null, lastNarrow: null }, "7d": { chart: null, roCleanup: null, pendingCleanup: null, lastNarrow: null } };
 
@@ -225,13 +228,14 @@
   }
 
   function resizePacerCharts() {
+    if (!isPacerHostVisible()) return;
     const doc = getDoc();
     ["5h", "7d"].forEach((wk) => {
       const slot = chartSlots[wk], host = doc?.getElementById?.(`v9PacerHost${wk}`);
-      if (!slot?.chart || slot.chart.isDisposed?.() || !host) return;
+      if (!slot?.chart || slot.chart.isDisposed?.() || !host || host.isConnected === false) return;
+      if (slot.chart.getDom && slot.chart.getDom() !== host) return;
       const w = Math.round(host.clientWidth || 0), h = Math.round(host.clientHeight || 0);
-      if (w > 0 && h > 0) slot.chart.resize?.({ width: w, height: h });
-      else slot.chart.resize?.();
+      if (w > 0 && h > 0) { try { slot.chart.resize?.({ width: w, height: h }); } catch (_e) {} }
     });
   }
   function renderScopedPacerHtml() {
@@ -241,41 +245,63 @@
       ["api", "is-api", "Metered API"],
     ].map(([pool, dotCls, label]) => `<span class="v9-spb-pill" data-pool="${pool}"><span class="v9-pool-dot ${dotCls}" aria-hidden="true"></span><span>${label}</span></span>`).join("");
   }
+  function rescueScopedToggleBtn(doc) {
+    const bar = doc?.getElementById?.("v9ScopedPacerBar"), btn = doc?.getElementById?.("v9ScopedPacerToggleBtn");
+    if (!bar || !btn || btn.parentElement === bar) return;
+    if (btn.parentElement && typeof btn.parentElement.removeChild === "function") btn.parentElement.removeChild(btn);
+    if (typeof bar.appendChild === "function") bar.appendChild(btn);
+  }
   function bindScopedToggleBtn(btn) {
     if (!btn || typeof btn.addEventListener !== "function" || boundCtrl?.has(btn)) return;
     boundCtrl?.add(btn);
     btn.addEventListener("click", () => {
-      scopedPacerExpanded = !scopedPacerExpanded;
+      setScopedExp(!isScopedExp());
       if (lastBundle) render(lastBundle);
       else syncScopedPacerUi(getDoc(), { project_scope: true });
-      if (scopedPacerExpanded) resizePacerCharts();
+      if (isScopedExp()) resizePacerCharts();
     });
   }
-  function syncScopedPacerUi(doc, bundle) {
+  function syncScopedPacerUi(doc, bundle, dockBtn = true) {
     const bar = doc?.getElementById?.("v9ScopedPacerBar"), host = doc?.getElementById?.("v9ScopedPacerHost");
     const btn = doc?.getElementById?.("v9ScopedPacerToggleBtn"), card = doc?.getElementById?.("v9LiveQuotaCard");
-    const hasCl = (el) => typeof el?.classList?.contains === "function";
-    if (!bundle?.project_scope) {
+    const headRight = doc?.getElementById?.("v9LiveQuotaHeadRight"), hasCl = (el) => typeof el?.classList?.contains === "function";
+    const scoped = Boolean(bundle?.project_scope), exp = isScopedExp();
+    if (!scoped) {
+      rescueScopedToggleBtn(doc);
+      if (hasCl(bar)) { bar.classList.add("hidden"); bar.classList.remove("is-expanded"); }
+      if (bar) bar.hidden = true;
+      if (host) { host.innerHTML = ""; if (hasCl(host)) host.classList.add("hidden"); host.hidden = true; }
+      if (btn) { btn.setAttribute?.("aria-expanded", "false"); btn.textContent = "5h & 7d Pacers"; }
       if (hasCl(card)) card.classList.remove("hidden");
-      if (hasCl(bar)) bar.classList.add("hidden");
+      if (card) card.hidden = false;
       return;
     }
-    if (hasCl(bar)) { bar.classList.remove("hidden"); bar.classList.remove("v9-card"); bar.classList.add("is-flat"); bar.classList.toggle("is-expanded", scopedPacerExpanded); }
-    if (host) {
-      host.innerHTML = scopedPacerExpanded ? "" : renderScopedPacerHtml();
-      if (hasCl(host)) host.classList.toggle("hidden", scopedPacerExpanded);
-      host.hidden = scopedPacerExpanded;
+    if (exp) {
+      if (host) { host.innerHTML = ""; if (hasCl(host)) host.classList.add("hidden"); host.hidden = true; }
+      if (hasCl(bar)) { bar.classList.add("hidden"); bar.classList.remove("v9-card"); bar.classList.add("is-flat", "is-expanded"); }
+      if (bar) bar.hidden = true;
+      if (hasCl(card)) card.classList.remove("hidden");
+      if (card) card.hidden = false;
+      if (btn) {
+        btn.setAttribute?.("aria-expanded", "true"); btn.textContent = "Hide Pacers"; bindScopedToggleBtn(btn);
+        if (dockBtn && headRight && btn.parentElement !== headRight && typeof headRight.appendChild === "function") {
+          if (btn.parentElement && typeof btn.parentElement.removeChild === "function") btn.parentElement.removeChild(btn);
+          headRight.appendChild(btn);
+        }
+      }
+      return;
     }
-    if (btn) {
-      btn.setAttribute?.("aria-expanded", scopedPacerExpanded ? "true" : "false");
-      btn.textContent = scopedPacerExpanded ? "Hide Pacers" : "5h & 7d Pacers";
-      bindScopedToggleBtn(btn);
-    }
-    if (hasCl(card)) card.classList.toggle("hidden", !scopedPacerExpanded);
+    rescueScopedToggleBtn(doc);
+    if (hasCl(bar)) { bar.classList.remove("hidden", "v9-card", "is-expanded"); bar.classList.add("is-flat"); }
+    if (bar) bar.hidden = false;
+    if (host) { host.innerHTML = renderScopedPacerHtml(); if (hasCl(host)) host.classList.remove("hidden"); host.hidden = false; }
+    if (btn) { btn.setAttribute?.("aria-expanded", "false"); btn.textContent = "5h & 7d Pacers"; bindScopedToggleBtn(btn); }
+    if (hasCl(card)) card.classList.add("hidden");
+    if (card) card.hidden = true;
   }
   function expandScopedPacer() {
     const doc = getDoc(), card = doc?.getElementById?.("v9LiveQuotaCard") || null;
-    scopedPacerExpanded = true;
+    setScopedExp(true);
     if (lastBundle) render(lastBundle);
     else if (doc) syncScopedPacerUi(doc, { project_scope: true });
     resizePacerCharts();
@@ -288,15 +314,19 @@
     try { const v = doc?.documentElement && typeof getComputedStyle === "function" ? getComputedStyle(doc.documentElement).getPropertyValue(name).trim() : ""; if (v) return v; } catch (_e) {}
     return fb;
   };
+  const SAFE_COL_RE = /^(#[0-9a-fA-F]{3,8}|var\(--[a-zA-Z0-9_-]+\)|rgba?\([0-9.,\s%]+\)|hsl\([0-9.,\s%]+\))$/;
   function resolveThreePoolColors(doc, tokens) {
-    const dark = isDarkTheme(doc), gFb = dark ? "#60A5FA" : "#2563EB", pFb = dark ? "#A78BFA" : "#6D28D9", aFb = dark ? "#F59E0B" : "#D97706";
-    const rawG = readCssVar(doc, "--v9-pool-gemini", "") || (tokens?.poolGemini || ""), rawP = readCssVar(doc, "--v9-pool-partner", "") || (tokens?.poolPartner || "");
-    const badG = !rawG || /^(#0d9488|#059669|#10b981|#34d399|#b91c1c|#dc2626|#f87171)$/i.test(rawG.trim()), orangeP = !rawP || /^(#c2410c|#fb923c|#ea580c|#f97316)$/i.test(rawP.trim());
-    return { google: badG ? gFb : rawG, partner: orangeP ? pFb : rawP, api: aFb };
+    const dark = isDarkTheme(doc), gFb = dark ? "#60A5FA" : "#2563EB", pFb = dark ? "#A78BFA" : "#6D28D9", aFb = dark ? "#F59E0B" : "#B45309";
+    const safePool = (raw, fb) => (typeof raw === "string" && SAFE_COL_RE.test(raw.trim()) ? raw.trim() : fb);
+    const rawG = safePool(readCssVar(doc, "--v9-pool-gemini", "") || (tokens?.poolGemini || ""), gFb);
+    const rawP = safePool(readCssVar(doc, "--v9-pool-partner", "") || (tokens?.poolPartner || ""), pFb);
+    const rawA = safePool(readCssVar(doc, "--v9-pool-api", "") || (tokens?.poolApi || ""), aFb);
+    const badG = !rawG || /^(#b91c1c|#dc2626|#f87171)$/i.test(rawG), orangeP = !rawP || /^(#c2410c|#fb923c|#ea580c|#f97316)$/i.test(rawP);
+    return { google: badG ? gFb : rawG, partner: orangeP ? pFb : rawP, api: rawA || aFb };
   }
   function tunePacerOption(opt, hostWidth, doc, tokens) {
     if (!opt || typeof opt !== "object") return { opt, tokens };
-    const cols = resolveThreePoolColors(doc, tokens), narrow = Number(hostWidth || 440) < 420, fs = narrow ? 10 : 10.5;
+    const cols = resolveThreePoolColors(doc, tokens), narrow = Number(hostWidth || 440) < 420, fs = V9.UiShared?.scaleFontPx ? V9.UiShared.scaleFontPx(narrow ? 10 : 10.5, 11) : 11;
     const nextGrid = Object.assign({}, opt.grid || {}, { left: narrow ? 54 : 56, right: 16, top: 12, bottom: narrow ? 34 : 36, containLabel: false });
     const tuneAx = (ax, isX) => (Array.isArray(ax) ? ax.map((a) => tuneAx(a, isX)) : (!ax || typeof ax !== "object" ? ax : Object.assign({}, ax, {
       nameGap: isX ? (narrow ? 20 : 21) : (narrow ? 39 : 41), nameTextStyle: Object.assign({}, ax.nameTextStyle || {}, { fontSize: fs }), axisLabel: Object.assign({}, ax.axisLabel || {}, isX ? { fontSize: fs, margin: 8, alignMinLabel: ax.axisLabel?.alignMinLabel ?? "left", alignMaxLabel: ax.axisLabel?.alignMaxLabel ?? "right" } : { fontSize: fs, margin: 8 }),
@@ -306,7 +336,7 @@
       const id = String(sr.id || "").toLowerCase(), nm = String(sr.name || "").toLowerCase();
       const isApi = id.startsWith("api_") || /\bapi\b/.test(nm), isDanger = id.endsWith("_proj_danger");
       const isPartner = id.startsWith("partner_") || id.startsWith("claude_") || /\bpartner\b|\bclaude\b/.test(nm);
-      const col = isApi ? cols.api : (isDanger ? null : (isPartner ? cols.partner : (id.startsWith("google_") || /\bgoogle\b|\bgemini\b/.test(nm) ? cols.google : null)));
+      const col = isDanger ? null : (isApi ? cols.api : (isPartner ? cols.partner : (id.startsWith("google_") || /\bgoogle\b|\bgemini\b/.test(nm) ? cols.google : null)));
       if (!col) return sr;
       const next = Object.assign({}, sr, { lineStyle: sr.lineStyle ? Object.assign({}, sr.lineStyle, { color: col }) : sr.lineStyle, itemStyle: sr.itemStyle ? Object.assign({}, sr.itemStyle, { color: col }) : (isApi ? { color: col } : sr.itemStyle) });
       if (isApi && sr.markLine?.lineStyle) next.markLine = Object.assign({}, sr.markLine, { lineStyle: Object.assign({}, sr.markLine.lineStyle, { color: col }) });
@@ -347,16 +377,19 @@
     const doc = getDoc(), card = getCardEl(doc);
     if (!card) return;
     if (!bundle || typeof bundle !== "object") {
+      rescueScopedToggleBtn(doc); setScopedExp(false);
       disposeSlotChart("5h"); disposeSlotChart("7d"); lastBundle = null; lastScopeId = "";
-      doc.getElementById?.("v9ScopedPacerBar")?.classList?.add?.("hidden");
+      const bar = doc.getElementById?.("v9ScopedPacerBar");
+      if (bar) { bar.classList?.add?.("hidden"); bar.classList?.remove?.("is-expanded"); bar.hidden = true; }
       card.innerHTML = `<div class="v9-lq-head" id="v9LiveQuotaHead"><div class="v9-lq-head-left" id="v9LiveQuotaHeadLeft">${renderHeadLeftHtml()}</div></div><div class="v9-warmup-box">Waiting for quota telemetry</div>`;
       return;
     }
     const nextScopeId = bundle.project_scope ? String(bundle.project_scope.project_id || bundle.project_scope.slug || "__scoped__").trim() : "";
-    if (!nextScopeId || (lastScopeId && nextScopeId !== lastScopeId)) scopedPacerExpanded = false;
+    if (!nextScopeId || (lastScopeId && nextScopeId !== lastScopeId)) setScopedExp(false);
     lastScopeId = nextScopeId; lastBundle = bundle;
     if (V9.state?.pacerPoolFilter) poolFilter = normalizeSelectedPool(V9.state.pacerPoolFilter);
-    syncScopedPacerUi(doc, bundle);
+    rescueScopedToggleBtn(doc);
+    syncScopedPacerUi(doc, bundle, false);
     const BD = V9.Burndown || {}, QC = V9.QuotaCards || {}, metric = V9.state?.metric || "steps";
     let status = QC.computeOverallQuotaStatus ? QC.computeOverallQuotaStatus(bundle) : { gPool: {}, pPool: {}, isDimmed: false, isOff: false, hasG: false, pillHtml: "OK", pillAria: "", pillState: "nominal", cardState: "nominal" };
     if (V9.state?.demoMode) status = Object.assign({}, status, { isStale: false, isOff: false, isDimmed: false, pillHtml: "DEMO", pillAria: "Demo snapshot preview", pillState: "demo", cardState: "nominal" });
@@ -365,7 +398,9 @@
     let t5 = buildTunedOpt("5h", pacerDoc, bundle, metric, w5, doc, tokens), t7 = buildTunedOpt("7d", pacerDoc, bundle, metric, w7, doc, tokens);
     card.setAttribute?.("data-state", status.cardState || "nominal");
     if (host5El && host7El && doc.getElementById("v9PacerHead5h") && doc.getElementById("v9PacerHead7d") && (!card.contains || (card.contains(host5El) && card.contains(host7El)))) {
-      syncExistingDom(doc, status, t5.opt, t7.opt, t5.tokens, card); bindCardEvents(card); return;
+      syncExistingDom(doc, status, t5.opt, t7.opt, t5.tokens, card);
+      if (bundle.project_scope && isScopedExp()) syncScopedPacerUi(doc, bundle);
+      bindCardEvents(card); return;
     }
     disposeSlotChart("5h"); disposeSlotChart("7d");
     const dimCls = status.isDimmed ? " is-dimmed" : "";
@@ -382,19 +417,47 @@
       BD.renderPacerFallbackSvg(tmp5, "5h", t5.opt, t5.tokens); BD.renderPacerFallbackSvg(tmp7, "7d", t7.opt, t7.tokens);
       card.innerHTML = card.innerHTML.replace('<div id="v9PacerHost5h" class="v9-pacer-host"></div>', `<div id="v9PacerHost5h" class="v9-pacer-host">${tmp5.innerHTML}</div>`).replace('<div id="v9PacerHost7d" class="v9-pacer-host"></div>', `<div id="v9PacerHost7d" class="v9-pacer-host">${tmp7.innerHTML}</div>`);
     }
+    if (bundle.project_scope && isScopedExp()) syncScopedPacerUi(doc, bundle);
     bindCardEvents(card);
   }
   function dispose() {
     disposeSlotChart("5h"); disposeSlotChart("7d"); disposeGen += 1; pacerReqId += 1;
-    lastBundle = null; pacerPending = null; lastFetchedGenAt = ""; lastFetchedPeriodSig = ""; poolFilter = "all"; scopedPacerExpanded = false; lastScopeId = "";
+    lastBundle = null; pacerPending = null; lastFetchedGenAt = ""; lastFetchedPeriodSig = ""; poolFilter = "all"; lastScopeId = "";
+    setScopedExp(false);
     if (V9.state) { V9.state.pacerPoolFilter = "all"; V9.state.pacerData = null; V9.state.liveQuotaSnap = null; }
     const doc = getDoc(), card = getCardEl(doc);
+    rescueScopedToggleBtn(doc);
     if (card) card.innerHTML = "";
-    doc?.getElementById?.("v9ScopedPacerBar")?.classList?.add?.("hidden");
+    const bar = doc?.getElementById?.("v9ScopedPacerBar");
+    if (bar) { bar.classList?.add?.("hidden"); bar.classList?.remove?.("is-expanded"); bar.hidden = true; }
     V9.BudgetLimits?.closeDialog?.(false);
   }
+  function isPacerHostVisible() {
+    const doc = getDoc(), card = getCardEl(doc);
+    if (!card || card.isConnected === false) return false;
+    const h5 = doc?.getElementById?.("v9PacerHost5h"), h7 = doc?.getElementById?.("v9PacerHost7d");
+    if (!h5 && !h7) return false;
+    const isHiddenEl = (el) => {
+      if (!el) return false;
+      if (el.hidden || el.style?.display === "none" || el.classList?.contains?.("hidden") || el.closest?.(".hidden, [hidden]")) return true;
+      try { return typeof winRef.getComputedStyle === "function" && winRef.getComputedStyle(el)?.display === "none"; } catch (_e) { return false; }
+    };
+    return !isHiddenEl(card) && !isHiddenEl(doc?.getElementById?.("v9AnalyticsView")) && !((!h5 || isHiddenEl(h5)) && (!h7 || isHiddenEl(h7)));
+  }
+  const scheduleDensityResize = () => {
+    if (densityRaf) return;
+    let ran = false;
+    const run = () => { ran = true; densityRaf = 0; if (isPacerHostVisible()) resizePacerCharts(); };
+    const raf = typeof winRef.requestAnimationFrame === "function" ? winRef.requestAnimationFrame.bind(winRef) : (typeof requestAnimationFrame === "function" ? requestAnimationFrame : null);
+    if (!raf) { run(); return; }
+    try { densityRaf = raf(run); if (ran) densityRaf = 0; } catch (_e) { densityRaf = 0; }
+  };
+  if (winRef && typeof winRef.addEventListener === "function" && V9._v9LiveQuotaDensityWin !== winRef) {
+    V9._v9LiveQuotaDensityWin = winRef;
+    winRef.addEventListener("v9-density-changed", scheduleDensityResize);
+  }
   V9.LiveQuota = {
-    render, dispose, ensurePacerLoaded, resolvePacerDoc, buildPacerPeriodSpec, setAdvisorOpen, setPoolFilter, expandScopedPacer,
+    render, dispose, resizePacerCharts, ensurePacerLoaded, resolvePacerDoc, buildPacerPeriodSpec, setAdvisorOpen, setPoolFilter, expandScopedPacer,
     getPoolFilter: () => poolFilter, isPoolActive, selectCellSeries, computeVelocityProjection, formatRunAdvisorModel, formatPacerResetText,
     formatPacerResetClock, renderFooterRowHtml, renderPanelFooterHtml, renderPoolFooterLegendHtml, renderScopedPacerHtml, tunePacerOption, getLastBundle: () => lastBundle,
   };

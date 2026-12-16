@@ -11,7 +11,7 @@ from typing import Any
 
 from agy_nexus.git_remote import count_project_captures_fast, read_project_git_remote, read_relay_cockpit_signals
 from agy_nexus.git_topology import compute_registered_git_rollup, discover_registered_repos, merge_git_summaries, summarize_project_git_cached
-from agy_nexus.media_discovery import format_relative_age, parse_iso_epoch
+from agy_nexus.media_discovery import clean_truncated_backticks, format_relative_age, parse_iso_epoch
 from agy_nexus.model_pricing import classify_model_key, get_canonical_model_keys, load_model_catalog
 from agy_nexus.stats_budget_views import empty_rework_counters, extract_efficiency_fields, merge_rework_fields, session_epf_sample
 from agy_nexus.stats_metrics import compute_daily_range_metrics, sum_slots_in_set
@@ -163,15 +163,15 @@ def _pick_working_on_now(sessions: list[dict[str, Any]], working_map: dict[str, 
     """Resolve working_on_now from relay status board or most recent active session."""
     ws_slug, p_norm = (Path(ws_paths[0]).name.lower() if ws_paths else ""), re.sub(r"[^a-z0-9]+", "-", pname.lower()).strip("-")
     for key in (pid, pid.lower(), pid.removeprefix("ws:").lower(), ws_slug, p_norm):
-        if key and (val := str(working_map.get(key) or "").strip()): return val[:240]
+        if key and (val := str(working_map.get(key) or "").strip()): return clean_truncated_backticks(val, 240)
     live = [s for s in sessions if not s.get("is_retired") and str(s.get("status") or "").upper() != "RETIRED"]
     if not live: return ""
     top = max(live, key=lambda s: (bool(s.get("is_running")), float(s.get("last_updated_ts") or 0.0), int(s.get("step_count") or 0)))
     title, preview = str(top.get("title") or "").strip(), str(top.get("_task_preview") or top.get("task_preview") or "").strip()
     if preview.lower() == "no active task checklist": preview = ""
     if title and title.lower() != "untitled conversation" and not (preview and title == str(top.get("conversation_id") or "")[:8]):
-        return title[:240]
-    return (preview or title)[:240]
+        return clean_truncated_backticks(title, 240)
+    return clean_truncated_backticks(preview or title, 240)
 
 
 def _cockpit_fields(pb: dict[str, Any], relay_signals: dict[str, Any], *, brain_dir: Path | None = None) -> dict[str, Any]:

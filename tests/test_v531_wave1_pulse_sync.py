@@ -392,10 +392,10 @@ def test_pulse_ui_html_css_roadmap_and_line_ceilings() -> None:
     roadmap = ROADMAP_MD.read_text(encoding="utf-8")
     shipped_blk = roadmap.split("## [Shipped]", 1)[1].split("## [Planned]", 1)[0]
     planned_blk = roadmap.split("## [Planned]", 1)[1].split("---", 1)[0]
-    assert "### NEXUS-5.3.1" in shipped_blk and "### NEXUS-5.3.0" in shipped_blk and "- **Wave / Target:**" in shipped_blk and "- **Summary:**" in shipped_blk
-    assert "### NEXUS-5.4.0" in planned_blk and "### NEXUS-5.3.1" not in planned_blk
+    assert "### NEXUS-5.4.0" in shipped_blk and "### NEXUS-5.3.1" in shipped_blk and "### NEXUS-5.3.0" in shipped_blk and "- **Wave / Target:**" in shipped_blk and "- **Summary:**" in shipped_blk
+    assert "### NEXUS-5.5.0" in planned_blk and "### NEXUS-5.4.0" not in planned_blk and "### NEXUS-5.3.1" not in planned_blk
     assert "- **Project / Pillar:** agy-nexus-mcp | projects" in planned_blk and "- **Visibility / Pinned:**" in planned_blk
-    assert "v5.3.1" in WORKFLOWS_MD.read_text(encoding="utf-8")
+    assert "v5.4.0" in WORKFLOWS_MD.read_text(encoding="utf-8")
 
     for mod in WAVE1_MODIFIED_FILES:
         lines = len(mod.read_text(encoding="utf-8").splitlines())

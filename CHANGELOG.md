@@ -4,6 +4,22 @@ All notable changes to **AGY-Nexus MCP** (`agy-nexus-mcp`) are documented in thi
 
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [5.4.0] — 2026-12-16
+
+### Added
+- **Top-Level Git Cockpit, Interactive Commit Rail & Wide-Screen Stage Tiers (`src/agy_nexus/{git_prober,git_web_routes}.py`, `web/v9/{v9_git_view,v9_git_inspector,v9_git_rail,v9_demo_git}.js`, `web/v9/{v9_git,v9_git_rail}.css`)**:
+  - Added **Git** as the 6th symmetric top-level Overwatch Cockpit tab across desktop, foldable, and phone views (`Analytics · Billing Metrics · Handoffs · Relays · Docs & Captures · Git`), pairing multi-repository rollout status, branch & linked-worktree selection, a collapsible docked SVG Commit Timeline rail and slide-out drawer, always-open 4-column Git KPI metrics, unified staged/modified/untracked file trees, inline diff previewing with path traversal and sensitive-file fail-closed guards, and full-width scoped stage tiers (`1080p` / `1440p` / `4K`).
+- **3-Stop Concentric Corners, Four-Palette Activity Heatmap Ramps & 4-Column Scoped Billing Symmetry (`web/v9/{v9_corners,v9_palettes,v9_billing_client,v9_workbench_chrome}.css`, `web/v9/{v9_settings,v9_state,v9_charts,v9_live_quota}.js`)**:
+  - Reconnected `Balanced` (`d2`) vs. `Compact` (`d3`) density spacing and the 3-stop Concentric Corners dial (`Sharp` / `Subtle` / `Rounded`) across all 6 Cockpit tabs, aligned 4-palette light/dark Activity Heatmap color stops (`Quiet Maritime`, `Nordic Fjord`, `Editorial Jade`, `Crisp Telemetry`), unified wide-screen/foldable 4-column Scoped Billing symmetry, and refined Relays & Handoffs flush rows with right-edge slide-out readers.
+- **Two-Speed Mobile-First Reply Modes & 3-Bullet `Roadmap` Tally (`src/agy_nexus/reply_guidance.py`, `src/agy_nexus/config.py`, all 15 Nexus tools, `docs/WORKFLOWS.md`)**:
+  - Baked Two-Speed Mobile-First reply formatting (Fast Scan headline + 3-bullet `Roadmap` [`Just finished`, `Now`, `Up next`] above concise `Key Details and Notes` + 1-line `Receipt` + 1-tap `@Agy Nexus Mcp` chip), all 4 Conversation Mode Shapes, and anti-fatigue rules (`390px`-clean prose without mid-prose UUID dumps) into `FastMCP.instructions`, shared guidance, and all 15 Nexus tools within `< 20 KB` wire budgets.
+- **Configurable `30-Minute` Pending Approval Window (`1800s`) & Settings Security Status Bar (`src/agy_nexus/{lease_requests,session_leases,lease_web_routes,notifications_web_api}.py`, `web/v9/{v9_lease_ui,v9_notifications}.js`, `web/approve.html`)**:
+  - Extended default Match Code approval expiry to **30 minutes** (`1800s`, configurable `15m | 30m | 1h` in **Settings → Security**), added `#v9LeaseRequestStatus` empty/active/expired live bars and humanized `29m 45s` / `45s` approval countdowns across Studio modals and `/web/approve`.
+
+### Fixed & Changed
+- **Seamless Write-Upgrade Claims on Pinned Chats & `1g` Container Memory Headroom (`src/agy_nexus/lease_discovery.py`, `docker-compose.yml`, `tests/test_v540_release_closeout.py`)**:
+  - Enabled `allow_standing_fallback=True` and `fallback_from_lease_id` matching inside `_handle_lreq_resume_with_token` / `_validate_lease_matches_lreq` so long-lived pinned chats whose timed lease fell back to a standing read-only lease claim approved `lreq_*` `write_upgrade` grants 15–25+ minutes later cleanly with zero `LEASE_SCOPE_MISMATCH`, preserved `lreq_*` claim priority over active/expired tokens, completed mobile portrait/landscape polish across all 6 tabs, and raised the Nexus service `mem_limit` from `512m` to `1g`.
+
 ## [5.3.2] — 2026-12-11
 
 ### Fixed

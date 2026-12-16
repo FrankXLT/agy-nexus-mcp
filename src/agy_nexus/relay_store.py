@@ -16,6 +16,7 @@ import agy_nexus.config as cfg
 from agy_nexus.handoff_queue_store import _write_mode_600
 from agy_nexus.hygiene import scrub_nxl_text, scrub_nxl_tokens
 import agy_nexus.lane_guard as lane_guard
+from agy_nexus.media_discovery import clean_truncated_backticks
 import agy_nexus.project_groups as project_groups
 from agy_nexus.relay_schema import (
     GEMINI_META, GEMINI_RECIPIENT_ID, STALE_DIRECTED_SECONDS, VALID_RECEIPT_STATUSES, _iso_from_ts,
@@ -239,7 +240,7 @@ def _ticket_to_status_entry(pid: str, t: dict[str, Any], next_staged: dict[str, 
     pname = str(meta.get("project_name") or stored.get("project_name") or t.get("project_name") or t.get("repo_name") or slug or pid)
     updated_at = str(t.get("updated_at") or t.get("claimed_at") or t.get("completed_at") or t.get("created_at") or "") or (_iso_from_ts(ticket_ts) if ticket_ts > 0 else "")
     session_id = str(t.get("claimed_by_conversation_id") or t.get("target_conversation_id") or stored.get("session_id") or "").strip()
-    return {"project_id": pid, "project_name": pname, "slug": slug, "tag": str(meta.get("tag") or stored.get("tag") or (f"@{slug}" if slug else "")), "groups": list(meta.get("groups") if meta.get("groups") is not None else (stored.get("groups") or [])), "working_on_now": working[:240], "up_next": up_next[:240], "session_id": session_id, "handoff_id": hid, "updated_at": updated_at, "updated_ts": ticket_ts, "age": _format_age(ticket_ts, eff_now) if ticket_ts > 0 else ""}
+    return {"project_id": pid, "project_name": pname, "slug": slug, "tag": str(meta.get("tag") or stored.get("tag") or (f"@{slug}" if slug else "")), "groups": list(meta.get("groups") if meta.get("groups") is not None else (stored.get("groups") or [])), "working_on_now": clean_truncated_backticks(working, 240), "up_next": clean_truncated_backticks(up_next, 240), "session_id": session_id, "handoff_id": hid, "updated_at": updated_at, "updated_ts": ticket_ts, "age": _format_age(ticket_ts, eff_now) if ticket_ts > 0 else ""}
 
 def _build_project_statuses_list(doc: dict[str, Any], eff_now: float, project_index: dict[str, dict[str, Any]] | None = None, config_dir: Path | None = None, bg_dir: Path | None = None, max_items: int = 24) -> list[dict[str, Any]]:
     """Build Relay project status strip, preferring fresher live handoff tickets over stale manual entries."""
@@ -248,7 +249,7 @@ def _build_project_statuses_list(doc: dict[str, Any], eff_now: float, project_in
     tickets = _load_live_tickets(bg_dir)
     primary, staged_by_pid, combined = _group_tickets_by_project(tickets, p_index, raw) if tickets else ({}, {}, {})
     entries_by_pid = {
-        str(pid): {**{k: v for k, v in e.items() if k != "is_oaw"}, "groups": list(p_index[pid]["groups"]) if pid in p_index else list(e.get("groups") or (["oaw"] if e.get("is_oaw") else [])), "age": _format_age(_safe_ts(e.get("updated_ts")), eff_now) if _safe_ts(e.get("updated_ts")) > 0 else ""}
+        str(pid): {**{k: (clean_truncated_backticks(v, 240) if k in ("working_on_now", "up_next") else v) for k, v in e.items() if k != "is_oaw"}, "groups": list(p_index[pid]["groups"]) if pid in p_index else list(e.get("groups") or (["oaw"] if e.get("is_oaw") else [])), "age": _format_age(_safe_ts(e.get("updated_ts")), eff_now) if _safe_ts(e.get("updated_ts")) > 0 else ""}
         for pid, e in raw.items() if isinstance(e, dict)
     }
     for pid, (_, t_ts, ticket) in primary.items():

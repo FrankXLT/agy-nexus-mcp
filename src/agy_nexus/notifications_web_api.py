@@ -288,9 +288,17 @@ async def _handle_lease_requests_routes(api_path: str, method: str, receive: Any
     if api_path == "/web/api/leases/requests":
         if method not in ("GET", "HEAD"):
             return await _reject_method(send, ("GET", "HEAD"), method=method)
-        reqs = await anyio.to_thread.run_sync(lease_requests.list_pending_lease_requests)
+        summary = await anyio.to_thread.run_sync(lease_requests.list_lease_request_status_summary)
         defs = await anyio.to_thread.run_sync(session_leases.get_lease_defaults)
-        await _send_json(send, 200, {"ok": True, "requests": reqs, "lease_defaults": defs}, method=method)
+        payload = {
+            "ok": True,
+            "requests": summary["pending"],
+            "lease_defaults": defs,
+            "approval_window_seconds": summary["approval_window_seconds"],
+            "allowed_approval_window_seconds": list(session_leases.ALLOWED_APPROVAL_WINDOW_SECONDS),
+            "request_summary": summary,
+        }
+        await _send_json(send, 200, payload, method=method)
         return True
     prefix, suffix = "/web/api/leases/requests/", "/respond"
     if api_path.startswith(prefix) and api_path.endswith(suffix):

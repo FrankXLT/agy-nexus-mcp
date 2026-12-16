@@ -317,17 +317,6 @@
       el("div", "v9-ws-notes-toolbar-controls", null, [el("div", { class: "va-tb-group", role: "group", "aria-label": "Filter notes by scope" }, null, scopeBtns), mkSwitch("v9WsNotesUnreadChk", "Unread Only", ns.unreadOnly, (v) => { ns.unreadOnly = v; loadAndRender(ns.hostEl); }), mkSwitch("v9WsNotesHistoryChk", "History", ns.showHistory, (v) => { ns.showHistory = v; loadAndRender(ns.hostEl); }), refreshBtn]),
     ]);
   }
-  function buildStatusStrip(statuses) {
-    const cards = (Array.isArray(statuses) ? statuses : []).filter((s) => s && typeof s === "object").map((item) => {
-      const tsStr = fmtTs(item.updated_ts || item.updated_at, item.age);
-      return el("article", { class: item.is_stale ? "v9-ws-notes-status-card is-stale" : "v9-ws-notes-status-card" }, null, [
-        el("div", "v9-ws-notes-status-top", null, [el("span", "v9-ws-notes-status-name", item.project_name || item.slug || item.project_id || "Project"), tsStr ? el("span", "v9-ws-notes-age", tsStr) : null]),
-        el("div", "v9-ws-notes-status-line", `Working: ${item.working_on_now || "—"}`), el("div", "v9-ws-notes-status-line", `Up Next: ${item.up_next || "—"}`),
-      ]);
-    });
-    const board = el("details", "v9-ws-notes-status-board", null, [el("summary", "v9-ws-notes-section-summary", `Project Status (${cards.length})`), el("div", "v9-ws-notes-status-strip", null, cards)]);
-    board.open = false; return board;
-  }
 
   function buildHandoffStrip(bundle, activeProjIds) {
     const raw = Array.isArray(bundle?.handoff_tickets) ? bundle.handoff_tickets : (Array.isArray(V9.state?.wsTree?.queue?.tickets) ? V9.state.wsTree.queue.tickets : []);
@@ -441,11 +430,8 @@
     ns.visibleMessages = messages;
     const selectedIdx = reconcileSelection(messages);
     const signals = countSignals(bundle, V9.state && V9.state.wsTree), unreadCount = messages.filter(isUnreadNote).length;
-    const rawStatuses = Array.isArray(bundle.project_statuses) ? bundle.project_statuses : [], activeSet = new Set(normalizeProjectIds(activeProjIds));
-    const statuses = isScoped ? rawStatuses.filter((s) => s && [s.project_id, s.slug, s.project_name].some((v) => activeSet.has(String(v || "").trim().toLowerCase()))) : rawStatuses;
     const { shell, main } = ensureRelaysShell(host);
     main.appendChild(buildToolbar(bundle, unreadCount, messages.length, isScoped ? scopeInfo.label : ""));
-    if (statuses.length) main.appendChild(buildStatusStrip(statuses));
     if (host.id === "v9WsNotesPanel") main.appendChild(buildHandoffStrip(bundle, activeProjIds));
     if (messages.length) main.appendChild(buildNotesList(messages));
     else { ns.rowById.clear(); main.appendChild(renderEmptyState(false, "")); }

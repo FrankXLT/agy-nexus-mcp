@@ -249,7 +249,10 @@
     const dot = el("span", { class: "v9-swatch-dot", style: `background:${col}` });
     dot.style.background = col;
     const provBadge = p.repo_provider ? el("span", { class: "v9-proj-provider-badge", "data-provider": p.repo_provider }, p.repo_provider === "gitlab" ? "GitLab" : "GitHub") : null;
-    const taskTxt = p.working_on_now || (p.sessions && p.sessions[0] && p.sessions[0].title) || "";
+    const rawTask = p.working_on_now || (p.sessions && p.sessions[0] && p.sessions[0].title) || "";
+    const taskTxt = typeof V9.UiShared?.cleanInlineCodeText === "function"
+      ? V9.UiShared.cleanInlineCodeText(rawTask)
+      : String(rawTask == null ? "" : rawTask).replace(/`([^`]*)`/g, "$1").replace(/`/g, "");
     return el("button", { type: "button", role: "option", class: "v9-proj-row", "data-proj-pick": p.project_id, "data-proj-id": p.project_id, "aria-current": String(p.project_id === activePid), "aria-selected": "false" }, null, [
       el("div", "v9-proj-row-main", null, [
         el("span", "v9-proj-row-head", null, [el("span", { class: "v9-proj-status-pill", "data-status": statusTxt.toLowerCase() }, statusTxt), dot, el("span", "v9-proj-row-name", p.project_name), provBadge]),

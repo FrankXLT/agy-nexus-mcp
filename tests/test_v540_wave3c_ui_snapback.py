@@ -170,10 +170,8 @@ const readTiles = (root) => {
   return { hasGrid: Boolean(g && g.classList.contains("v9-git-kpi-grid")), count: g ? g.children.length : 0, effort: get("session_effort"), tokens: get("session_tokens"), activity: get("branch_activity"), volume: get("branch_volume") };
 };
 const kpiGridEl = inspHost.querySelector("#v9GitKpiGrid");
-const metricsBtn = inspHost.querySelector(".v9-git-metrics-toggle");
-const kpiStartHidden = Boolean(kpiGridEl?.hidden) && kpiGridEl?.classList.contains("hidden") && metricsBtn?.getAttribute("aria-expanded") === "false";
-metricsBtn.click();
-const kpiOpened = Boolean(kpiGridEl && !kpiGridEl.hidden && !kpiGridEl.classList.contains("hidden") && metricsBtn?.getAttribute("aria-expanded") === "true");
+const metricsToggleCnt = inspHost.querySelectorAll(".v9-git-metrics-toggle").length;
+const kpiVisibleInit = Boolean(kpiGridEl && !kpiGridEl.hidden && !kpiGridEl.classList.contains("hidden"));
 const linkedTiles = readTiles(inspHost);
 const topRow = inspHost.querySelector(".v9-git-insp-top-row");
 const actionsRow = topRow?.querySelector(".v9-git-actions-row");
@@ -190,21 +188,33 @@ const unlinkedTiles = readTiles(inspHost);
 const railHost = document.createElement("div"), drawerHost = document.createElement("div"), mobHost = document.createElement("div");
 document.body.append(railHost, drawerHost, mobHost);
 const now = Date.now();
-V9.GitRail.renderRailAndDrawer({ railHost, drawerHost, mobileTriggerHost: mobHost }, {
-  model: {
-    repo_id: "agy-nexus-mcp", default_branch: "main", head_branch: "develop",
-    branches: [{ name: "main", lane: 0 }, { name: "develop", lane: 1, worktree_id: "wt_dev" }],
-    worktrees: [{ worktree_id: "wt_dev", branch: "develop", dirty_count: 3 }, { worktree_id: "wt_clean", branch: "main", dirty_count: 0 }],
-    uncommitted_nodes: [
-      { node_id: "wt_tip:wt_dev", worktree_id: "wt_dev", branch: "develop", lane: 1, is_working_tip: true, dirty_files_total: 3, subject: "Active dirty tip", session_id: "sid-11112222", author_name: "Maya Lin", authored_at: new Date(now - 60000).toISOString() },
-      { node_id: "wt_tip:wt_clean", worktree_id: "wt_clean", branch: "main", lane: 0, is_working_tip: true, dirty_files_total: 0, subject: "Clean working tip", author_name: "Devon Park", authored_at: new Date(now - 120000).toISOString() },
-    ],
-    commits: [
-      { sha: "c1000001", branch: "develop", lane: 1, subject: "Normal commit", wave_label: "Wave 3C", session_id: "sid-33334444", author_name: "Maya Lin", authored_at: new Date(now - 300000).toISOString(), parents: [] },
-    ],
-  },
-  open: true,
-});
+const railModel = {
+  repo_id: "agy-nexus-mcp", default_branch: "main", head_branch: "develop",
+  branches: [{ name: "main", lane: 0 }, { name: "develop", lane: 1, worktree_id: "wt_dev" }],
+  worktrees: [{ worktree_id: "wt_dev", branch: "develop", dirty_count: 3 }, { worktree_id: "wt_clean", branch: "main", dirty_count: 0 }],
+  uncommitted_nodes: [
+    { node_id: "wt_tip:wt_dev", worktree_id: "wt_dev", branch: "develop", lane: 1, is_working_tip: true, dirty_files_total: 3, subject: "Active dirty tip", session_id: "sid-11112222", author_name: "Maya Lin", authored_at: new Date(now - 60000).toISOString() },
+    { node_id: "wt_tip:wt_clean", worktree_id: "wt_clean", branch: "main", lane: 0, is_working_tip: true, dirty_files_total: 0, subject: "Clean working tip", author_name: "Devon Park", authored_at: new Date(now - 120000).toISOString() },
+  ],
+  commits: [
+    { sha: "c1000001", branch: "develop", lane: 1, subject: "Normal commit", wave_label: "Wave 3C", session_id: "sid-33334444", author_name: "Maya Lin", authored_at: new Date(now - 300000).toISOString(), parents: [] },
+  ],
+};
+let railDrawerOpen = false;
+const renderRail = (openState) => {
+  railDrawerOpen = Boolean(openState);
+  V9.GitRail.renderRailAndDrawer({ railHost, drawerHost, mobileTriggerHost: mobHost }, {
+    model: railModel,
+    open: railDrawerOpen,
+    onToggleDrawer: (next) => renderRail(next === undefined ? !railDrawerOpen : Boolean(next)),
+  });
+};
+renderRail(false);
+const railHeaderBtn = railHost.querySelector(".v9-git-rail-header-btn");
+const railHeaderBtnPresent = Boolean(railHeaderBtn);
+const drawerClosedInitially = drawerHost.querySelector(".v9-git-drawer")?.getAttribute("data-open") === "false";
+railHeaderBtn.click();
+const drawerOpenedByRailBtn = drawerHost.querySelector(".v9-git-drawer")?.getAttribute("data-open") === "true";
 const rows = drawerHost.querySelectorAll(".v9-git-commit-row");
 const rowSummary = rows.map((r) => {
   const meta = r.querySelector(".v9-git-commit-meta");
@@ -216,11 +226,12 @@ const rowSummary = rows.map((r) => {
   };
 });
 V9.GitRail.destroy();
-console.log(JSON.stringify({ kpiStartHidden, kpiOpened, linkedTiles, actionBtnLabels, inlineHeaderOk, unlinkedTiles, rowSummary }));
+console.log(JSON.stringify({ kpiVisibleInit, metricsToggleCnt, railHeaderBtnPresent, drawerClosedInitially, drawerOpenedByRailBtn, linkedTiles, actionBtnLabels, inlineHeaderOk, unlinkedTiles, rowSummary }));
 """
     out = _run_wave3c_vm(tmp_path, "wave3c_git_probe.cjs", body)
     lt = out["linkedTiles"]
-    assert out["kpiStartHidden"] is True and out["kpiOpened"] is True
+    assert out["kpiVisibleInit"] is True and out["metricsToggleCnt"] == 0
+    assert out["railHeaderBtnPresent"] is True and out["drawerClosedInitially"] is True and out["drawerOpenedByRailBtn"] is True
     assert lt["hasGrid"] and lt["count"] == 4 and out["inlineHeaderOk"]
     assert out["actionBtnLabels"] == ["Copy ID", "Docs", "Timeline (0)"]
     assert lt["effort"]["label"] == "Session Effort" and lt["effort"]["pill"] == "Context 45%" and lt["effort"]["val"] == "315 steps"
@@ -237,7 +248,7 @@ console.log(JSON.stringify({ kpiStartHidden, kpiOpened, linkedTiles, actionBtnLa
 
 
 def test_v540_wave3c_relays_single_scope_and_inbox(tmp_path: Path) -> None:
-    """Verify Wave 3C Relays single top-bar scope, collapsed status strip, dense list, and copy actions."""
+    """Verify Wave 3C Relays single top-bar scope, removed status strip, dense list, and copy actions."""
     body = r"""
 V9.state.demoMode = true; V9.state.soloProject = "alpha";
 const relaysHost = document.getElementById("v9RelaysHost");
@@ -256,8 +267,8 @@ V9.WorkspaceNotes.render(relaysHost, { ok: true, project_statuses: statuses, mes
 const hasProjSelect = Boolean(relaysHost.querySelector("#v9WsNotesProjSelect"));
 const titleText = relaysHost.querySelector(".v9-ws-notes-title")?.textContent || "";
 const statusBoard = relaysHost.querySelector("details.v9-ws-notes-status-board");
-const statusStripInBoard = Boolean(statusBoard?.querySelector(".v9-ws-notes-status-strip"));
-const statusBoardOpen = Boolean(statusBoard?.open), statusSummary = statusBoard?.querySelector("summary")?.textContent || "";
+const hasStatusBoard = statusBoard !== null;
+const statusCardCount = relaysHost.querySelectorAll(".v9-ws-notes-status-card").length;
 const rows = relaysHost.querySelectorAll(".v9-ws-notes-row"), mainEl = relaysHost.querySelector(".v9-ws-relays-main"), shellEl = relaysHost.querySelector(".v9-ws-relays-shell");
 rows[0].click();
 const drawer = document.getElementById("v9RelayDrawer"), scrim = relaysHost.querySelector(".v9-ws-relay-scrim");
@@ -273,11 +284,11 @@ const deskState = {
 drawer.querySelector('[data-relay-action="copy-tech"]').click();
 drawer.querySelector('[data-relay-action="copy-note"]').click();
 V9.WorkspaceNotes.reset();
-console.log(JSON.stringify({ hasProjSelect, titleText, statusStripInBoard, statusBoardOpen, statusSummary, rowCount: rows.length, deskState, clipWrites }));
+console.log(JSON.stringify({ hasProjSelect, titleText, statusBoardNull: statusBoard === null, hasStatusBoard, statusCardCount, rowCount: rows.length, deskState, clipWrites }));
 """
     out = _run_wave3c_vm(tmp_path, "wave3c_relays_inbox_probe.cjs", body)
     assert out["hasProjSelect"] is False and out["titleText"] == "Alpha \u00b7 Relays"
-    assert out["statusStripInBoard"] is True and out["statusBoardOpen"] is False and out["statusSummary"] == "Project Status (1)"
+    assert out["statusBoardNull"] is True and out["hasStatusBoard"] is False and out["statusCardCount"] == 0
     assert out["rowCount"] == 2
     ds = out["deskState"]
     assert ds["open"] is True and ds["hasDrawerInShell"] is True and ds["ariaModal"] == "false"

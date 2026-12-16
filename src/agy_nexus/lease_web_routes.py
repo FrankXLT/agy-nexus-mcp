@@ -12,7 +12,10 @@ from agy_nexus.session_leases import LeaseStoreError
 
 _ALLOWED_LEASE_SCOPES: tuple[str, ...] = ("read_only", "read_write", "read_handoff")
 _LEASE_CONFLICT_CODES: frozenset[str] = frozenset({"LEASE_REVOKED", "LEASE_EXPIRED", "LEASE_REVISIT_EXPIRED"})
-_APPROVE_BOOT_KEEP_FIELDS: frozenset[str] = frozenset({"request_id", "match_code", "status", "expires_at", "scope"})
+_APPROVE_BOOT_KEEP_FIELDS: frozenset[str] = frozenset({
+    "request_id", "match_code", "status", "expires_at", "scope", "reason", "chat_label",
+    "caller_project", "project_name", "session_title", "short_session_id", "request_kind", "remaining_s", "discovery", "standing",
+})
 
 
 def _match_lease_route(api_path: str) -> tuple[str, str] | None:
@@ -95,7 +98,15 @@ async def _handle_lease_collection_route(kind: str, headers: list[tuple[bytes, b
         if method in ("GET", "HEAD"):
             defaults, leases = session_leases.get_lease_defaults(), session_leases.list_active_leases()
             standing_cnt = sum(1 for item in leases if bool(item.get("standing")))
-            await web_auth._send_json(send, 200, {"ok": True, "leases": leases, "standing_count": standing_cnt, "timed_count": len(leases) - standing_cnt, "default_max_hours": defaults["max_duration_hours"], "default_revisit_seconds": defaults["revisit_seconds"], "allowed_hours": list(session_leases.ALLOWED_LEASE_HOURS), "allowed_revisit_seconds": list(session_leases.ALLOWED_REVISIT_SECONDS)}, method=method)
+            payload = {
+                "ok": True, "leases": leases, "standing_count": standing_cnt, "timed_count": len(leases) - standing_cnt,
+                "default_max_hours": defaults["max_duration_hours"], "default_revisit_seconds": defaults["revisit_seconds"],
+                "approval_window_seconds": session_leases.get_approval_window_seconds(),
+                "allowed_hours": list(session_leases.ALLOWED_LEASE_HOURS),
+                "allowed_revisit_seconds": list(session_leases.ALLOWED_REVISIT_SECONDS),
+                "allowed_approval_window_seconds": list(session_leases.ALLOWED_APPROVAL_WINDOW_SECONDS),
+            }
+            await web_auth._send_json(send, 200, payload, method=method)
             return True
         if method != "POST":
             return await web_auth._reject_method(send, ("GET", "HEAD", "POST"), method=method)
@@ -107,19 +118,42 @@ async def _handle_lease_collection_route(kind: str, headers: list[tuple[bytes, b
             await web_auth._send_json(send, 400, {"ok": False, "error": str(exc)}, method=method)
         return True
     if kind == "/web/api/leases/defaults":
-        choices = {"allowed_hours": list(session_leases.ALLOWED_LEASE_HOURS), "allowed_revisit_seconds": list(session_leases.ALLOWED_REVISIT_SECONDS)}
+        choices = {
+            "allowed_hours": list(session_leases.ALLOWED_LEASE_HOURS),
+            "allowed_revisit_seconds": list(session_leases.ALLOWED_REVISIT_SECONDS),
+            "allowed_approval_window_seconds": list(session_leases.ALLOWED_APPROVAL_WINDOW_SECONDS),
+        }
         if method in ("GET", "HEAD"):
-            await web_auth._send_json(send, 200, {"ok": True, **session_leases.get_lease_defaults(), **choices}, method=method)
+            aw = session_leases.get_approval_window_seconds()
+            await web_auth._send_json(send, 200, {"ok": True, **session_leases.get_lease_defaults(), "approval_window_seconds": aw, **choices}, method=method)
             return True
         if method != "POST":
             return await web_auth._reject_method(send, ("GET", "HEAD", "POST"), method=method)
         if (body := await web_auth._read_json_or_error(receive, send, method)) is None:
             return True
         try:
-            updated = session_leases.set_lease_defaults(None, max_duration_hours=body.get("max_duration_hours"), revisit_seconds=body.get("revisit_seconds"))
-            await web_auth._send_json(send, 200, {"ok": True, **updated, **choices}, method=method)
+            max_h, rev_s, aw_raw = body.get("max_duration_hours"), body.get("revisit_seconds"), body.get("approval_window_seconds")
+            if max_h is not None:
+                max_h = session_leases._parse_allowed_int(max_h, session_leases.ALLOWED_LEASE_HOURS, "max_duration_hours")
+            if rev_s is not None:
+                rev_s = session_leases._parse_allowed_int(rev_s, session_leases.ALLOWED_REVISIT_SECONDS, "revisit_seconds")
+            if aw_raw is not None:
+                aw_raw = session_leases._parse_allowed_int(aw_raw, session_leases.ALLOWED_APPROVAL_WINDOW_SECONDS, "approval_window_seconds")
+            updated = (
+                session_leases.set_lease_defaults(None, max_duration_hours=max_h, revisit_seconds=rev_s)
+                if (max_h is not None or rev_s is not None)
+                else session_leases.get_lease_defaults()
+            )
+            aw = (
+                session_leases.set_approval_window_seconds(None, aw_raw)
+                if aw_raw is not None
+                else session_leases.get_approval_window_seconds()
+            )
+            await web_auth._send_json(send, 200, {"ok": True, **updated, "approval_window_seconds": aw, **choices}, method=method)
         except (ValueError, TypeError, OverflowError) as exc:
             await web_auth._send_json(send, 400, {"ok": False, "error": str(exc)}, method=method)
+        except LeaseStoreError as err:
+            await web_auth._send_json_err(send, err.status, err.code, str(err), method=method)
         return True
     if method != "POST":
         return await web_auth._reject_method(send, ("POST",), method=method)
@@ -186,25 +220,26 @@ def render_approve_boot_html(
     max_bytes: int = 15360,
 ) -> bytes:
     """Render approve.html and trim __AGY_BOOT_AUTH pending_lease_requests if output reaches max_bytes."""
-    raw = render_fn(target_html, asset_tag, boot_auth=boot_auth)
-    if len(raw) < max_bytes or not isinstance(boot_auth, Mapping) or "pending_lease_requests" not in boot_auth:
+    eff_boot: Mapping[str, Any] | None = boot_auth
+    raw = render_fn(target_html, asset_tag, boot_auth=eff_boot)
+    if len(raw) < max_bytes or not isinstance(eff_boot, Mapping) or "pending_lease_requests" not in eff_boot:
         return raw
     qs = urllib.parse.parse_qs(raw_qs or "", keep_blank_values=False)
     target_id = next((v.strip() for k in ("lease_request", "request_id") for v in qs.get(k, []) if v.strip()), "")
-    reqs = [r for r in (boot_auth.get("pending_lease_requests") or []) if isinstance(r, Mapping)]
+    reqs = [r for r in (eff_boot.get("pending_lease_requests") or []) if isinstance(r, Mapping)]
     if reqs:
         picked = [r for r in reqs if str(r.get("request_id") or "") == target_id][:1] if target_id else [
             max(enumerate(reqs), key=lambda iv: (float(iv[1].get("created_at") or 0.0), iv[0]))[1]
         ]
         if picked:
             compact = [
-                {k: v for k, v in r.items() if k in _APPROVE_BOOT_KEEP_FIELDS or (v is not None and v is not False and v != "")}
+                {k: v for k, v in r.items() if k in _APPROVE_BOOT_KEEP_FIELDS and v is not None and v != "" and v is not False}
                 for r in picked
             ]
-            step_a = render_fn(target_html, asset_tag, boot_auth={**boot_auth, "pending_lease_requests": compact})
+            step_a = render_fn(target_html, asset_tag, boot_auth={**eff_boot, "pending_lease_requests": compact})
             if len(step_a) < max_bytes:
                 return step_a
-    trimmed_boot = dict(boot_auth)
+    trimmed_boot = dict(eff_boot)
     trimmed_boot.pop("pending_lease_requests", None)
     return render_fn(target_html, asset_tag, boot_auth=trimmed_boot)
 

@@ -6,7 +6,8 @@
   const V9 = (root.AgyV9 = root.AgyV9 || root.V9 || {});
   if (!root.V9) root.V9 = V9;
 
-  let lastBundle = null, lastBootDoc = null, eventsBound = false;
+  let lastBundle = null, lastBootDoc = null, eventsBound = false, resizeBound = false, hasSynced = false, lastCompact = null, resizeRaf = 0, resizeTimer = 0;
+  const isNarrowViewport = () => typeof root !== "undefined" && typeof root.innerWidth === "number" && root.innerWidth > 0 && root.innerWidth <= 430;
   const getEl = (id) => (typeof document !== "undefined" && typeof document.getElementById === "function" ? document.getElementById(id) : null);
   const esc = (s) => (typeof V9.escHtml === "function" ? V9.escHtml(s)
     : String(s ?? "").replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;").replace(/"/g, "&quot;").replace(/'/g, "&#39;"));
@@ -128,11 +129,11 @@
 
     const ideNums = [gPct, pPct].filter((v) => v != null && Number.isFinite(Number(v)));
     const ideState = (isCooldown || (ideNums.length ? Math.min(...ideNums) : 100) <= 10) ? "warn" : "nominal";
-    const fullIdeText = `Gemini ${gTxt} \u00b7 Partner ${pTxt}`, shortIdeText = `Gem ${gTxt} \u00b7 Prt ${pTxt}`;
+    const fullIdeText = `Gemini ${gTxt} \u00b7 Partner ${pTxt}`, shortIdeText = `Gem ${gTxt} \u00b7 Prt ${pTxt}`, microIdeText = `G ${gTxt} \u00b7 P ${pTxt}`;
     const showApiRem = !apiCap && apiRemPct != null && apiRemPct < 100, apiRemTxt = showApiRem ? `API ${Math.round(apiRemPct)}%` : "";
     const fullText = apiCap ? `${fullIdeText} \u00b7 API Cap` : (showApiRem ? `${fullIdeText} \u00b7 ${apiRemTxt}` : fullIdeText);
     const shortText = apiCap ? `${shortIdeText} \u00b7 Cap` : (showApiRem ? `${shortIdeText} \u00b7 ${apiRemTxt}` : shortIdeText);
-    return { gPct, pPct, g5hRem, g7dRem, p5hRem, p7dRem, gTxt, pTxt, g5Txt, g7Txt, p5Txt, p7Txt, apiCap, apiCfg, apiRemPct, g5hReset, p5hReset, apiCapReset, cooldownSec, isCooldown, last429Ts, total429Count, ideState, fullIdeText, shortIdeText, apiRemTxt, fullText, shortText, text: fullText };
+    return { gPct, pPct, g5hRem, g7dRem, p5hRem, p7dRem, gTxt, pTxt, g5Txt, g7Txt, p5Txt, p7Txt, apiCap, apiCfg, apiRemPct, g5hReset, p5hReset, apiCapReset, cooldownSec, isCooldown, last429Ts, total429Count, ideState, fullIdeText, shortIdeText, microIdeText, apiRemTxt, fullText, shortText, text: fullText };
   }
 
   function renderPopoverHtml(bundle, bootDoc) {
@@ -213,7 +214,10 @@
   }
 
   function reset() {
-    lastBundle = null; lastBootDoc = null; closePopover(false);
+    lastBundle = null; lastBootDoc = null; hasSynced = false; lastCompact = null;
+    if (resizeTimer) { clearTimeout(resizeTimer); resizeTimer = 0; }
+    if (resizeRaf && typeof root.cancelAnimationFrame === "function") { root.cancelAnimationFrame(resizeRaf); resizeRaf = 0; }
+    closePopover(false);
     const pop = getEl("v9PoolPopover"), btn = getEl("v9PoolJumpBtn");
     if (pop) { pop.classList?.add?.("hidden"); pop.innerHTML = ""; }
     if (btn) {
@@ -257,19 +261,26 @@
     if (opts?.unlocked === false || (opts?.unlocked === undefined && !isAppUnlocked())) { reset(); return null; }
     lastBundle = bundle !== undefined ? bundle : lastBundle;
     lastBootDoc = bootDoc !== undefined ? bootDoc : lastBootDoc;
+    hasSynced = true;
+    const compact = isNarrowViewport();
+    lastCompact = compact;
+    bindResize();
     const summary = resolvePoolSummary(lastBundle, lastBootDoc), btn = getEl("v9PoolJumpBtn");
     if (btn) {
       btn.classList?.remove?.("hidden");
       const capFull = ` \u00b7 <span class="v9-pool-cap-wrap"><span class="v9-pool-cap-dot" aria-hidden="true"></span>API Cap</span>`;
       const capShort = ` \u00b7 <span class="v9-pool-cap-wrap"><span class="v9-pool-cap-dot" aria-hidden="true"></span>Cap</span>`;
       const remSuffix = summary.apiRemTxt ? ` \u00b7 ${esc(summary.apiRemTxt)}` : "";
-      btn.innerHTML = `<span class="v9-pool-pill-full">${esc(summary.fullIdeText)}${summary.apiCap ? capFull : remSuffix}</span>`
-        + `<span class="v9-pool-pill-short" aria-hidden="true">${esc(summary.shortIdeText)}${summary.apiCap ? capShort : remSuffix}</span>`;
+      btn.innerHTML = compact
+        ? `<span class="v9-pool-pill-short">${esc(summary.microIdeText)}</span>`
+        : `<span class="v9-pool-pill-full">${esc(summary.fullIdeText)}${summary.apiCap ? capFull : remSuffix}</span>`
+          + `<span class="v9-pool-pill-short" aria-hidden="true">${esc(summary.shortIdeText)}${summary.apiCap ? capShort : remSuffix}</span>`;
+      const fullLabel = `${summary.fullText} \u2014 Pool status and resets`;
       btn.setAttribute?.("data-ide-state", summary.ideState);
       btn.setAttribute?.("data-api-cap", summary.apiCap ? "true" : "false");
       btn.removeAttribute?.("data-tone");
-      btn.setAttribute?.("aria-label", `${summary.fullText} \u2014 Pool status and resets`);
-      btn.setAttribute?.("title", "Pool status & resets");
+      btn.setAttribute?.("aria-label", fullLabel);
+      btn.setAttribute?.("title", fullLabel);
       btn.setAttribute?.("aria-haspopup", "dialog");
       btn.setAttribute?.("aria-controls", "v9PoolPopover");
       const pop = getEl("v9PoolPopover");
@@ -280,9 +291,32 @@
     return summary;
   }
 
+  function onViewportResize() {
+    positionPopover();
+    const compact = isNarrowViewport();
+    if (compact !== lastCompact && hasSynced && isAppUnlocked()) syncPill(lastBundle, lastBootDoc);
+  }
+
+  function scheduleResizeSync() {
+    if (typeof root.requestAnimationFrame === "function") {
+      if (resizeRaf) return;
+      resizeRaf = root.requestAnimationFrame(() => { resizeRaf = 0; onViewportResize(); });
+      return;
+    }
+    if (resizeTimer) clearTimeout(resizeTimer);
+    resizeTimer = setTimeout(() => { resizeTimer = 0; onViewportResize(); }, 80);
+  }
+
+  function bindResize() {
+    if (resizeBound || typeof root.addEventListener !== "function") return;
+    resizeBound = true;
+    root.addEventListener("resize", scheduleResizeSync, { passive: true });
+  }
+
   function bindEvents() {
     const pop = getEl("v9PoolPopover");
     if (pop) bindPopoverHandlers(pop);
+    bindResize();
     if (eventsBound) return;
     eventsBound = true;
     if (typeof document !== "undefined" && typeof document.addEventListener === "function") {
@@ -295,7 +329,6 @@
       });
       document.addEventListener("keydown", (e) => { if (!document.querySelector?.("dialog[open]") && e?.key === "Escape") closePopover(true); });
     }
-    if (typeof root.addEventListener === "function") root.addEventListener("resize", () => positionPopover());
   }
 
   V9.PoolPopover = { resolvePoolSummary, syncPill, renderPopoverHtml, togglePopover, openPopover, closePopover, reset, bindEvents };

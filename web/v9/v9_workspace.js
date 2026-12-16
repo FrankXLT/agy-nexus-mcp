@@ -146,8 +146,9 @@
     else V9.Markdown?.renderDocument?.(null, bucket);
   }
   async function hydrateActiveDoc() {
+    if (!String(V9.state.soloProject || "").trim() && !homeInspectSid) return;
     const bucket = V9.state.bucket;
-    if (!bucket) { if (V9.state.selectedSession) await selectSession(V9.state.selectedSession); return; }
+    if (!bucket) { if (V9.state.selectedSession && (String(V9.state.soloProject || "").trim() || homeInspectSid)) await selectSession(V9.state.selectedSession); return; }
     if (bucket.conversation_id) { V9.state.selectedSession = bucket.conversation_id; syncSessionSelectValues(bucket.conversation_id); }
     applyWorkspaceMode(activeDocPill === "captures" && V9.state.wsMode === "captures" ? "captures" : V9.state.wsMode);
     if (V9.Gallery && !$("v9GalGrid")?.children?.length) V9.Gallery.renderBucketGallery(bucket);
@@ -220,12 +221,13 @@
     return (Array.isArray(col) && col.length) ? col : (V9.state.tree?.projects || tree?.projects || V9.state.wsTree?.projects || []);
   }
   const findProj = (projects, pid) => projects.find((p) => p && (p.project_id === pid || p.slug === pid || String(p.project_id || "").toLowerCase() === String(pid || "").trim().toLowerCase())) || null;
+  const cleanTaskPreview = (v) => (typeof V9.UiShared?.cleanInlineCodeText === "function" ? V9.UiShared.cleanInlineCodeText(v) : String(v == null ? "" : v).replace(/`([^`]*)`/g, "$1").replace(/`/g, ""));
   function populateDocsSessionSelect(sessions, selectedCid) {
     const sel = $("v9DocsSessionSelect"); if (!sel) return "";
     sel.innerHTML = "";
     (Array.isArray(sessions) ? sessions : []).forEach((s) => {
       const cid = String(s?.conversation_id || s?.session_id || ""); if (!cid) return;
-      const shortId = cid.slice(0, 8), title = String(s.title || shortId), steps = Number(s.step_count ?? s.window_steps ?? s.steps ?? 0);
+      const shortId = cid.slice(0, 8), title = cleanTaskPreview(s.title || shortId) || shortId, steps = Number(s.step_count ?? s.window_steps ?? s.steps ?? 0);
       sel.appendChild(mkEl("option", { value: cid }, `${title} · ${shortId} (${steps}s)`));
     });
     const hasMatch = selectedCid && Array.from(sel.options).some((o) => o.value === selectedCid);
@@ -258,7 +260,7 @@
       const row = mkEl("button", { type: "button", class: "v9-proj-row", "data-v9-docs-proj": pid }), main = mkEl("div", { class: "v9-proj-row-main" }), head = mkEl("span", { class: "v9-proj-row-head" });
       const dot = mkEl("span", { class: "v9-swatch-dot" }); dot.style.background = V9.getSeriesColor ? V9.getSeriesColor(p.color_slot ?? idx) : "var(--accent-primary)";
       head.appendChild(dot); head.appendChild(mkEl("span", { class: "v9-proj-row-name" }, p.project_name || pid));
-      main.appendChild(head); main.appendChild(mkEl("span", { class: "v9-proj-row-task" }, sess[0]?.title || p.working_on_now || "Open project docs & captures"));
+      main.appendChild(head); main.appendChild(mkEl("span", { class: "v9-proj-row-task" }, cleanTaskPreview(sess[0]?.title || p.working_on_now || "Open project docs & captures")));
       const stats = mkEl("span", { class: "v9-proj-row-stats" });
       stats.appendChild(mkEl("span", { class: "v9-proj-stat-badge" }, `${sessCnt} sess`));
       stats.appendChild(mkEl("span", { class: "v9-proj-stat-badge" }, `${capCnt} captures`));
@@ -273,37 +275,39 @@
     });
     host.appendChild(listWrap);
   }
+  const syncScopePid = () => { const pid = String(V9.state.soloProject || "").trim(); if (lastScopedPid && !pid) homeInspectSid = ""; lastScopedPid = pid; return pid; };
+  function applyDocsScopeContainers(opts) {
+    const showBench = Boolean(opts.scoped || opts.showBench);
+    if (!showBench) closeCapturesModal();
+    if (typeof opts.showSessCtrl === "boolean") $("v9DocsSessionCtrl")?.classList?.toggle("hidden", !opts.showSessCtrl);
+    [["v9DocsSubbar", !showBench], ["v9WsWorkbench", !showBench], ["v9DocsHomeRollup", Boolean(opts.scoped)]].forEach(([id, h]) => $(id)?.classList?.toggle("hidden", h));
+    if (opts.scopeSub != null && $("v9DocsScopeSub")) $("v9DocsScopeSub").textContent = opts.scopeSub;
+  }
+  const setRollupMessage = (txt, loading) => { const r = $("v9DocsHomeRollup"); if (r) { r.innerHTML = ""; r.appendChild(mkEl("div", loading ? { class: "v9-proj-empty v9-docs-loading", role: "status", "aria-live": "polite" } : { class: "v9-proj-empty" }, txt)); } };
+  function syncPreFetchDocsScopeUi(willFetch) {
+    const pid = syncScopePid(), showBench = Boolean(pid || homeInspectSid);
+    applyDocsScopeContainers({ scoped: Boolean(pid), showBench, showSessCtrl: pid ? (willFetch && !V9.state.wsTree ? false : undefined) : false, scopeSub: pid ? undefined : "All Projects Rollup" });
+    if (!pid && !showBench && willFetch && !$("v9DocsHomeRollup")?.querySelector?.(".v9-proj-list")) setRollupMessage("Loading project docs & captures...", true);
+  }
   function syncDocsScopeUi(tree) {
-    const pid = String(V9.state.soloProject || "").trim(), scoped = Boolean(pid);
-    if (lastScopedPid && !scoped) homeInspectSid = "";
-    lastScopedPid = pid;
-    const projects = getDocProjects(tree), proj = scoped ? findProj(projects, pid) : null, sessions = scoped ? (Array.isArray(proj?.sessions) ? proj.sessions : []) : [];
-    const scopeSub = $("v9DocsScopeSub"), sessCtrl = $("v9DocsSessionCtrl"), rollup = $("v9DocsHomeRollup"), subbar = $("v9DocsSubbar"), bench = $("v9WsWorkbench");
-    if (!scoped) {
-      if (sessCtrl) sessCtrl.classList.add("hidden");
-      if (scopeSub) scopeSub.textContent = "All Projects Rollup";
-      if (rollup) { rollup.classList.remove("hidden"); renderHomeRollup(projects, tree); }
-      const showBench = Boolean(homeInspectSid);
-      if (subbar) subbar.classList.toggle("hidden", !showBench);
-      if (bench) bench.classList.toggle("hidden", !showBench);
+    const pid = syncScopePid(), projects = getDocProjects(tree), proj = pid ? findProj(projects, pid) : null, sessions = pid ? (Array.isArray(proj?.sessions) ? proj.sessions : []) : [];
+    if (!pid) {
+      applyDocsScopeContainers({ scoped: false, showBench: Boolean(homeInspectSid), showSessCtrl: false, scopeSub: "All Projects Rollup" });
+      if ($("v9DocsHomeRollup")) renderHomeRollup(projects, tree);
       return { scoped: false, firstSid: homeInspectSid };
     }
-    if (rollup) rollup.classList.add("hidden");
-    if (sessCtrl) sessCtrl.classList.toggle("hidden", sessions.length === 0);
-    if (subbar) subbar.classList.remove("hidden");
-    if (bench) bench.classList.remove("hidden");
     const pName = proj?.project_name || V9.ProjectView?.findProjectInBundle?.(V9.state.bundle, pid)?.project_name || pid;
-    if (scopeSub) scopeSub.textContent = `${pName} · ${sessions.length} session${sessions.length === 1 ? "" : "s"}`;
-    const curSid = V9.state.selectedSession || "", inScope = sessions.some((s) => (s.conversation_id || s.session_id) === curSid);
-    const targetSid = inScope ? curSid : (pickLatestSessionId(tree, pid) || String(sessions[0]?.conversation_id || sessions[0]?.session_id || ""));
+    applyDocsScopeContainers({ scoped: true, showBench: true, showSessCtrl: sessions.length > 0, scopeSub: `${pName} · ${sessions.length} session${sessions.length === 1 ? "" : "s"}` });
+    const curSid = V9.state.selectedSession || "", inScope = sessions.some((s) => (s.conversation_id || s.session_id) === curSid), targetSid = inScope ? curSid : (pickLatestSessionId(tree, pid) || String(sessions[0]?.conversation_id || sessions[0]?.session_id || ""));
     return { scoped: true, firstSid: populateDocsSessionSelect(sessions, targetSid) || targetSid };
   }
   async function initWorkspace(forceRefresh) {
     const seq = ++initSeq, expectedDemo = Boolean(V9.state.demoMode);
     if (!expectedDemo && !isLiveAuth()) return;
     try {
-      let tree = V9.state.wsTree;
-      if (!tree || forceRefresh) {
+      let tree = V9.state.wsTree, willFetch = !tree || Boolean(forceRefresh);
+      syncPreFetchDocsScopeUi(willFetch);
+      if (willFetch) {
         tree = expectedDemo ? V9.DemoAdapter.getDemoWorkspaceTree() : await V9.apiFetch("/web/api/workspace/tree?include_captures=0");
         if (seq !== initSeq || Boolean(V9.state.demoMode) !== expectedDemo) return;
         if (!expectedDemo && !isLiveAuth()) return;
@@ -315,7 +319,7 @@
       syncPlanPillVisibility(V9.state.bucket); syncDocPillButtons(activeDocPill);
       applyWorkspaceMode(activeDocPill === "captures" ? "captures" : V9.state.wsMode); updateSignals();
       const { scoped, firstSid } = syncDocsScopeUi(tree);
-      if (!firstSid) {
+      if (!firstSid) { bucketSeq += 1; docSeq += 1;
         if (scoped) {
           V9.state.selectedSession = null; V9.state.bucket = null; V9.state.currentDocPath = "";
           syncPlanPillVisibility([]); syncDocPillButtons(activeDocPill); V9.Gallery?.reset?.(); V9.syncUrlState?.();
@@ -324,22 +328,23 @@
         return;
       }
       if (!V9.state.bucket || V9.state.bucket.conversation_id !== firstSid) await selectSession(firstSid);
-      else await hydrateActiveDoc();
+      else { bucketSeq += 1; await hydrateActiveDoc(); }
       if (seq !== initSeq || Boolean(V9.state.demoMode) !== expectedDemo) return;
       V9.syncUrlState?.();
     } catch (err) {
       if (seq !== initSeq) return;
       if (err.status === 401 || err.status === 403) { V9.handleUnauthorized?.("Session locked (401) — enter passphrase to continue."); return; }
+      if (!String(V9.state.soloProject || "").trim() && !homeInspectSid) setRollupMessage(err.message || "Could not load workspace docs.", false);
       const host = $("v9DocContent"); if (host) host.innerHTML = `<div class="v9-empty">${V9.escHtml(err.message)}</div>`;
     }
   }
   function resetSensitiveState() {
     initSeq += 1; bucketSeq += 1; docSeq += 1; queuedFiles = []; homeInspectSid = ""; lastScopedPid = "";
     activeDocPill = "tasks"; uploadTargetMode = "session"; V9.state.docMode = "rendered";
-    $("v9DocRawBtn")?.setAttribute("aria-pressed", "false"); $("v9DocsSessionCtrl")?.classList.add("hidden"); $("v9UploadRefBar")?.classList.add("hidden");
-    const dlg = $("v9UploadDialog"); if (dlg && dlg.open) dlg.close();
-    closeCapturesModal();
-    const inp = $("v9UploadInput"); if (inp) inp.value = "";
+    $("v9DocRawBtn")?.setAttribute("aria-pressed", "false");
+    ["v9DocsSessionCtrl", "v9UploadRefBar", "v9DocsSubbar", "v9WsWorkbench", "v9DocsHomeRollup"].forEach((id) => $(id)?.classList?.add("hidden"));
+    const dlg = $("v9UploadDialog"), inp = $("v9UploadInput");
+    if (dlg && dlg.open) dlg.close(); closeCapturesModal(); if (inp) inp.value = "";
     ["v9DocContent", "v9DocMeta", "v9DocsScopeSub", "v9DocsHomeRollup", "v9DocsSessionSelect", "v9UploadList", "v9UploadResult", "v9UploadRefCode"].forEach((id) => { const el = $(id); if (el) el.innerHTML = ""; });
     ["v9WsCount", "v9WsPaneCount"].forEach((id) => { const el = $(id); if (el) el.textContent = "0"; });
     syncPlanPillVisibility([]); syncDocPillButtons("tasks"); setUploadTargetMode("session"); setSubView("docs", { skipUrlSync: true });
@@ -485,11 +490,11 @@
     window.addEventListener("v9-theme-changed", () => { if (V9.state.cockpitView === "docs" && (V9.state.bucket || V9.state.selectedSession)) hydrateActiveDoc(); });
     bindUploadModal();
   }
-
   bindWorkspaceControls();
   V9.Workspace = {
-    initWorkspace, selectSession, updateSessionCountBadges, resetSensitiveState, pickLatestSessionId,
-    setSubView, updateSignals, openUploadWithFiles, selectDocPill, findDocForCategory, hydrateActiveDoc,
+    initWorkspace, selectSession, updateSessionCountBadges, resetSensitiveState, pickLatestSessionId, setSubView, updateSignals,
+    openUploadWithFiles, selectDocPill, findDocForCategory, hydrateActiveDoc,
+    clearHomeInspect: () => { homeInspectSid = ""; lastScopedPid = String(V9.state.soloProject || "").trim(); },
     syncResponsiveMode: () => (V9.state.cockpitView === "relays" ? closeCapturesModal() : applyWorkspaceMode(V9.state.wsMode)),
   };
 })();

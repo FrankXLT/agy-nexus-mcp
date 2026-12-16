@@ -10,13 +10,13 @@
   const SYMMETRIC_VIEWS = new Set(["analytics", "billing", "handoffs", "relays", "docs", "git"]);
   const ALLOWED_FALLBACK_DEMO_URLS = new Set(["https://github.com/FrankXLT/agy-nexus-mcp", "https://github.com/FrankXLT/quiet-ui-skills"].map((s) => s.toLowerCase()));
   const LEGACY_RELAY_TOKEN = "re" + "lay";
+  const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+  const PROJ_NAME_CACHE_KEY = "nexus_v9_proj_names_v1", SAFE_CACHE_KEY_RE = /^[a-z0-9][a-z0-9._:-]{0,127}$/, BAD_CACHE_KEYS = new Set(["__proto__", "constructor", "prototype", "tostring", "valueof", "hasownproperty"]);
   const boundEls = typeof WeakSet !== "undefined" ? new WeakSet() : null;
-  let activeActions = {}, resizeBound = false;
+  let activeActions = {}, resizeBound = false, hashBound = false, lastHashView = "";
   const liveGitBadgesByPid = new Map();
-
   const getSt = () => (V9.state = V9.state || {});
   const getEl = (id) => (typeof document !== "undefined" && typeof document.getElementById === "function" ? document.getElementById(id) : null);
-
   function normalizeCockpitView(raw, _hasProject) {
     let v = String(raw || "").trim().toLowerCase().replace(/^#/, "");
     if (v === "workspaces" || v === "workspace" || v === "files" || v === "captures") v = "docs";
@@ -26,7 +26,6 @@
     else if (v === "git-cockpit" || v === "git_cockpit" || v === "branches") v = "git";
     return VALID_VIEWS.has(v) ? v : "analytics";
   }
-
   function sanitizeRepoUrl(raw) {
     const s = String(raw || "").replace(/[\u0000-\u0020\u007f]+/g, "").trim();
     if (!/^https?:\/\//i.test(s) || s.includes("\\") || typeof URL !== "function") return "";
@@ -37,12 +36,48 @@
       return u.href;
     } catch (_e) { return ""; }
   }
-
   const normKey = (v) => String(v || "").trim().toLowerCase();
   const matchesProjKey = (p, key) => {
     const low = normKey(key);
     return Boolean(p && low && [p.project_id, p.slug, p.repo_slug].some((v) => normKey(v) === low));
   };
+  const getStorage = () => { try { return root.sessionStorage || (typeof sessionStorage !== "undefined" ? sessionStorage : null); } catch (_e) { return null; } };
+  const cleanCacheName = (v) => (typeof v === "string" ? v.replace(/[\u0000-\u001f\u007f]+/g, " ").trim().slice(0, 120) : "");
+  const isSafeCacheKey = (k) => Boolean(k && SAFE_CACHE_KEY_RE.test(k) && !BAD_CACHE_KEYS.has(k));
+  const clearProjNameCache = () => { try { getStorage()?.removeItem?.(PROJ_NAME_CACHE_KEY); } catch (_e) {} };
+  function readProjNameCache() {
+    const out = Object.create(null);
+    try {
+      const raw = getStorage()?.getItem?.(PROJ_NAME_CACHE_KEY), obj = raw ? JSON.parse(raw) : null;
+      if (!obj || typeof obj !== "object" || Array.isArray(obj)) return out;
+      for (const [rk, rv] of Object.entries(obj)) {
+        const k = normKey(rk), n = cleanCacheName(rv);
+        if (isSafeCacheKey(k) && n && !UUID_RE.test(n)) out[k] = n;
+      }
+    } catch (_e) {}
+    return out;
+  }
+  const readCachedProjName = (pid) => { const k = normKey(pid); if (!isSafeCacheKey(k)) return ""; const c = readProjNameCache(); return typeof c[k] === "string" ? c[k] : ""; };
+  function cacheProjNames(list) {
+    if (getSt().demoMode || !Array.isArray(list) || !list.length) return;
+    try {
+      const ss = getStorage(); if (!ss || typeof ss.setItem !== "function") return;
+      const cache = readProjNameCache(); let changed = false;
+      list.forEach((p) => { const k = normKey(p?.project_id), n = cleanCacheName(p?.project_name); if (isSafeCacheKey(k) && n && !UUID_RE.test(n) && cache[k] !== n) { cache[k] = n; changed = true; } });
+      if (!changed) return;
+      const keys = Object.keys(cache);
+      if (keys.length > 64) keys.slice(0, keys.length - 64).forEach((oldK) => delete cache[oldK]);
+      ss.setItem(PROJ_NAME_CACHE_KEY, JSON.stringify(cache));
+    } catch (_e) {}
+  }
+  function resolveScopeDisplayName(pid, activeProj, st) {
+    const cleanPid = String(pid || "").trim(), s = st || getSt();
+    const psHit = s?.bundle?.project_scope && (matchesProjKey(s.bundle.project_scope, cleanPid) || matchesProjKey(s.bundle.project_scope, s.soloProject));
+    const resolved = [activeProj?.project_name, V9.ProjectView?.findProjectInBundle?.(s?.bundle, cleanPid)?.project_name, psHit ? s.bundle.project_scope.project_name : "", s?.demoMode ? "" : readCachedProjName(cleanPid)]
+      .map((v) => String(v || "").trim()).find((v) => v && !UUID_RE.test(v));
+    if (resolved) return resolved;
+    return UUID_RE.test(cleanPid) ? "Loading project..." : cleanPid;
+  }
   function findScopedProject(projects, pid, bundle) {
     const scopeId = bundle?.project_scope && matchesProjKey(bundle.project_scope, pid) ? bundle.project_scope.project_id : "";
     return (scopeId && projects.find((p) => normKey(p.project_id) === normKey(scopeId)))
@@ -91,12 +126,10 @@
     (Array.isArray(notesData?.project_statuses) ? notesData.project_statuses : []).forEach(add);
     return Array.from(byId.values());
   }
-
   function isUnreadMessage(m) {
     if (!m || m.retracted || m.superseded_by) return false;
     return m.my_status === "unseen" || (Number(m.counts?.unseen || 0) > 0 && m.my_status !== "read");
   }
-
   function collectProjKeys(pid, proj, ps, notesData) {
     const keys = new Set();
     const add = (v) => { const k = normKey(v); if (k) { keys.add(k); keys.add(k.replace(/^@/, "")); } };
@@ -109,16 +142,11 @@
     });
     return { keys, statusCovered };
   }
-
   function matchesMsgProject(m, projKeys) {
     if (!m || !projKeys || !projKeys.size) return false;
-    const keys = [m.sender_project_id, m.sender_slug, m.sender_tag, m.sender_project_name,
-      ...(Array.isArray(m.target_project_ids) ? m.target_project_ids : []),
-      ...(Array.isArray(m.target_tags) ? m.target_tags : []),
-      ...(m.target_names && typeof m.target_names === "object" ? Object.values(m.target_names) : [])];
+    const keys = [m.sender_project_id, m.sender_slug, m.sender_tag, m.sender_project_name, ...(Array.isArray(m.target_project_ids) ? m.target_project_ids : []), ...(Array.isArray(m.target_tags) ? m.target_tags : []), ...(m.target_names && typeof m.target_names === "object" ? Object.values(m.target_names) : [])];
     return keys.some((k) => { const n = normKey(k); return n && (projKeys.has(n) || projKeys.has(n.replace(/^@/, ""))); });
   }
-
   const readGitDirty = (p) => (p && (p.git_summary?.dirty_count != null || p.git_dirty_count != null) ? Math.max(0, Number(p.git_summary?.dirty_count ?? p.git_dirty_count ?? 0)) : null);
   const isGitRepoHot = (p) => Boolean(p && ((readGitDirty(p) || 0) > 0 || Number(p.git_summary?.active_sessions_count ?? p.active_sessions_count ?? 0) > 0));
   const hasGitSignal = (p) => Boolean(p && (readGitDirty(p) != null || p.git_summary?.active_sessions_count != null || p.active_sessions_count != null));
@@ -146,7 +174,6 @@
     const rCnt = gr?.dirty_repo_count ?? (bundle?.project_scope?.is_rollup ? (bundle.project_scope.git_summary?.active_repo_count ?? bundle.project_scope.git_summary?.dirty_repo_count) : null);
     return rCnt != null ? Math.max(0, Number(rCnt || 0)) : 0;
   }
-
   function computeBadgeCounts(bundle, wsTree, notesData, soloProject) {
     const projects = resolveFallbackProjects(bundle, wsTree, notesData), pid = String(soloProject || "").trim();
     const tickets = Array.isArray(notesData?.handoff_tickets) && notesData.handoff_tickets.length ? notesData.handoff_tickets : (Array.isArray(wsTree?.queue?.tickets) ? wsTree.queue.tickets : []);
@@ -174,23 +201,18 @@
     const projStaged = projects.reduce((s, p) => s + Number(p.active_staged_handoffs || 0), 0);
     const handoffs = Math.max(tickets.length ? ticketStaged : Number(wsTree?.queue?.staged_count || 0), projStaged);
     const explicitUnread = notesData?.counts?.unread_count;
-    const relays = explicitUnread != null ? Math.max(0, Number(explicitUnread || 0))
-      : (Array.isArray(notesData?.messages) && notesData.messages.length ? notesData.messages.filter(isUnreadMessage).length : projects.reduce((s, p) => s + Number(p.unread_relays || 0), 0));
+    const relays = explicitUnread != null ? Math.max(0, Number(explicitUnread || 0)) : (Array.isArray(notesData?.messages) && notesData.messages.length ? notesData.messages.filter(isUnreadMessage).length : projects.reduce((s, p) => s + Number(p.unread_relays || 0), 0));
     const docs = projects.reduce((s, p) => s + Number(p.capture_count || 0), 0);
     return { handoffs, relays, docs, git: resolveGitDirtyCount(bundle, wsTree, projects, null, null, "", "") };
   }
-
   function resolvePoolSummary(bundle, bootDoc) {
     if (typeof V9.PoolPopover?.resolvePoolSummary === "function") return V9.PoolPopover.resolvePoolSummary(bundle, bootDoc);
-    const resRem = typeof V9.QuotaCards?.resolveRemainingPct === "function"
-      ? V9.QuotaCards.resolveRemainingPct
-      : ((b) => (b && b.remaining_pct != null ? Number(b.remaining_pct) : (b && b.used_pct != null ? 100 - Number(b.used_pct) : 100)));
+    const resRem = typeof V9.QuotaCards?.resolveRemainingPct === "function" ? V9.QuotaCards.resolveRemainingPct : ((b) => (b && b.remaining_pct != null ? Number(b.remaining_pct) : (b && b.used_pct != null ? 100 - Number(b.used_pct) : 100)));
     const pools = bundle?.quota_and_pools?.pools || null, qs = bootDoc?.quota_summary || null;
     const pickPool = (poolObj, rem5, rem7) => {
       if (poolObj && typeof poolObj === "object") {
         const b5 = poolObj.bucket_5h, bw = poolObj.bucket_weekly;
-        const has5 = Boolean(b5 && (b5.remaining_pct != null || b5.used_pct != null));
-        const hasW = Boolean(bw && (bw.remaining_pct != null || bw.used_pct != null));
+        const has5 = Boolean(b5 && (b5.remaining_pct != null || b5.used_pct != null)), hasW = Boolean(bw && (bw.remaining_pct != null || bw.used_pct != null));
         if (has5 || hasW) return resRem(has5 ? b5 : bw);
       }
       if (rem5 != null) return resRem({ remaining_pct: rem5 });
@@ -204,17 +226,14 @@
       const dir = numOrNull(w.headroom_pct) ?? numOrNull(w.remaining_pct), used = numOrNull(w.pct_used) ?? numOrNull(w.used_pct);
       if (dir != null || used != null) return clampPct(dir != null ? dir : 100 - used);
       const lim = numOrNull(w.limit_usd), remUsd = numOrNull(w.headroom_usd) ?? numOrNull(w.remaining_usd), spent = numOrNull(w.spent_usd);
-      if (lim != null && lim > 0 && (remUsd != null || spent != null)) {
-        return clampPct((Math.max(0, remUsd != null ? remUsd : lim - Math.max(0, spent)) / lim) * 100);
-      }
+      if (lim != null && lim > 0 && (remUsd != null || spent != null)) return clampPct((Math.max(0, remUsd != null ? remUsd : lim - Math.max(0, spent)) / lim) * 100);
       return null;
     };
     const apiBudget = bundle?.quota_and_pools?.gemini_api_budget || bundle?.gemini_api_budget || null;
     const apiSt = String(apiBudget?.state || "").trim().toUpperCase();
     const apiCfg = apiBudget && typeof apiBudget === "object" ? (apiBudget.configured !== false && apiSt !== "NOT CONFIGURED" && apiSt !== "UNCONFIGURED") : true;
     const apiCap = apiCfg && Boolean(apiBudget?.spend_cap_reached || /cap.?reached/i.test(apiSt) || qs?.api_cap_reached);
-    const apiWins = (apiBudget && typeof apiBudget === "object" && apiCfg)
-      ? ["5h", "7d"].map((k) => apiWinRem(apiBudget.windows?.[k])).filter((v) => v != null) : [];
+    const apiWins = (apiBudget && typeof apiBudget === "object" && apiCfg) ? ["5h", "7d"].map((k) => apiWinRem(apiBudget.windows?.[k])).filter((v) => v != null) : [];
     const qsApi = [qs?.api_rem_pct, qs?.api_5h_rem, qs?.api_7d_rem].map(numOrNull).filter((v) => v != null).map(clampPct);
     const gPct = pickPool(pools?.google, qs?.google_5h_rem, qs?.google_7d_rem);
     const pPct = pickPool(pools?.claude, qs?.partner_5h_rem, qs?.partner_7d_rem);
@@ -225,9 +244,7 @@
     const tone = apiCap || minPct < 20 ? "fault" : (minPct < 25 ? "warn" : "");
     return { text: `G ${fmt(gPct)} \u00b7 P ${fmt(pPct)} \u00b7 API ${apiCap ? "0% Cap Reached" : fmt(apiPct)}`, tone };
   }
-
   const clearElChildren = (el) => { if (!el) return; if (typeof el.replaceChildren === "function") el.replaceChildren(); else while (el.firstChild) el.removeChild(el.firstChild); };
-
   function setRepoSvgContent(targetEl, provider, size) {
     if (!targetEl || typeof document === "undefined") return;
     clearElChildren(targetEl);
@@ -250,7 +267,6 @@
     }
     svg.appendChild(path); targetEl.appendChild(svg);
   }
-
   function resolveScopedRepo(proj, pid) {
     const hidden = { show: false, url: "", provider: "", label: "" };
     if (!pid || !proj) return hidden;
@@ -278,7 +294,6 @@
     if (!label) label = provider === "gitlab" ? "GitLab" : (provider === "github" ? "GitHub" : "Repo");
     return { show: true, url, provider, label };
   }
-
   function syncPickerRepoBadge(pickerBtn, pickerTxt, scoped, repo) {
     if (!pickerBtn || typeof document === "undefined") return;
     let badge = getEl("v9ProjectPickerRepoBadge") || pickerBtn.querySelector?.(".v9-proj-picker-repo") || null;
@@ -299,21 +314,14 @@
     pickerBtn.setAttribute?.("data-provider", prov);
     setRepoSvgContent(badge, repo.provider, 12);
   }
-
   function syncRow1(projects, activeProj, pid, scoped, st, repo) {
     const pickerBtn = getEl("v9ProjectPickerBtn"), pickerDot = getEl("v9ProjectPickerDot");
     const pickerTxt = getEl("v9ProjectPickerText"), clearBtn = getEl("v9ClearProjectBtn");
-    const psHit = st.bundle?.project_scope && (matchesProjKey(st.bundle.project_scope, pid) || matchesProjKey(st.bundle.project_scope, st.soloProject));
-    const projName = activeProj?.project_name || V9.ProjectView?.findProjectInBundle?.(st.bundle, pid)?.project_name || (psHit ? st.bundle.project_scope.project_name : "") || pid;
-    if (pickerBtn) {
-      pickerBtn.setAttribute("aria-pressed", String(scoped)); pickerBtn.setAttribute("data-scoped", String(scoped));
-      pickerBtn.setAttribute("data-projects-count", String(projects.length));
-    }
-    if (pickerDot) {
-      pickerDot.classList?.toggle?.("hidden", !scoped);
-      if (scoped) pickerDot.style.background = typeof V9.getProjectPoolColor === "function" ? V9.getProjectPoolColor(activeProj || { project_id: pid }) : "var(--v9-pool-gemini, #2563EB)";
-    }
-    if (pickerTxt) pickerTxt.textContent = scoped ? projName : `All Projects (${projects.length})`;
+    if (!st?.demoMode) cacheProjNames(st?.bundle?.project_scope ? [...(Array.isArray(projects) ? projects : []), st.bundle.project_scope] : projects);
+    const projName = scoped ? resolveScopeDisplayName(pid, activeProj, st) : "";
+    if (pickerBtn) { pickerBtn.setAttribute("aria-pressed", String(scoped)); pickerBtn.setAttribute("data-scoped", String(scoped)); pickerBtn.setAttribute("data-projects-count", String(projects.length)); }
+    if (pickerDot) { pickerDot.classList?.toggle?.("hidden", !scoped); if (scoped) pickerDot.style.background = typeof V9.getProjectPoolColor === "function" ? V9.getProjectPoolColor(activeProj || { project_id: pid }) : "var(--v9-pool-gemini, #2563EB)"; }
+    if (pickerTxt) pickerTxt.textContent = scoped ? (projName || "Project") : `All Projects (${projects.length})`;
     syncPickerRepoBadge(pickerBtn, pickerTxt, scoped, repo);
     clearBtn?.classList?.toggle?.("hidden", !scoped);
     const unlocked = Boolean(st.passphrase || st.sessionUnlocked || st.demoMode || st.bundle || st.bootDoc);
@@ -326,18 +334,8 @@
       }
     }
   }
-
-  function keepQuietSansEl(el) {
-    if (!el) return;
-    el.classList?.remove?.("mono", "v9-mono", "v9-mono-num");
-    if (el.style) el.style.fontVariantNumeric = "tabular-nums";
-  }
-
-  function setBadgeEl(id, val) {
-    const el = getEl(id); if (!el) return;
-    const n = Math.max(0, Number(val || 0));
-    el.textContent = String(n); el.setAttribute("data-count", String(n)); el.classList?.toggle?.("hidden", n <= 0); keepQuietSansEl(el);
-  }
+  const keepQuietSansEl = (el) => { if (!el) return; el.classList?.remove?.("mono", "v9-mono", "v9-mono-num"); if (el.style) el.style.fontVariantNumeric = "tabular-nums"; };
+  const setBadgeEl = (id, val) => { const el = getEl(id); if (!el) return; const n = Math.max(0, Number(val || 0)); el.textContent = String(n); el.setAttribute("data-count", String(n)); el.classList?.toggle?.("hidden", n <= 0); keepQuietSansEl(el); };
   function updateGitBadgeCount(n, pidOpt) {
     const pid = pidOpt !== undefined ? String(pidOpt || "").trim() : String(getSt().soloProject || "").trim();
     if (n == null) {
@@ -349,7 +347,6 @@
     if (pidOpt === undefined || String(getSt().soloProject || "").trim() === pid) ["v9BadgeGit", "v9BnavBadgeGit"].forEach((id) => setBadgeEl(id, count));
     return count;
   }
-
   function syncRow2AndMobileTabs(view, _scoped, counts) {
     const allTabs = typeof document !== "undefined" && typeof document.querySelectorAll === "function" ? Array.from(document.querySelectorAll("[data-cockpit-tab]")) : [];
     allTabs.forEach((tab) => {
@@ -361,12 +358,7 @@
     ["v9TabAnalytics", "v9TabBilling", "v9TabGit"].forEach((tabId) => { const tab = getEl(tabId); keepQuietSansEl(tab); keepQuietSansEl(tab?.querySelector?.(".v9-tab-badge")); });
     [["v9BadgeHandoffs", counts.handoffs], ["v9BnavBadgeHandoffs", counts.handoffs], ["v9BadgeRelays", counts.relays], ["v9BnavBadgeRelays", counts.relays], ["v9BadgeDocs", counts.docs], ["v9BnavBadgeDocs", counts.docs], ["v9BadgeGit", counts.git], ["v9BnavBadgeGit", counts.git]].forEach(([id, v]) => setBadgeEl(id, v));
   }
-
-  function formatContextPillLabel(scoped, activeProj, pid) {
-    const scopeLabel = scoped ? String(activeProj?.project_name || pid || "Project").trim() : "All Projects";
-    return `${scopeLabel} \u00b7 30d Active`;
-  }
-
+  const formatContextPillLabel = (scoped, activeProj, pid) => (!scoped ? "All Projects \u00b7 30d Active" : `${resolveScopeDisplayName(pid, activeProj, getSt()) || "Project"} \u00b7 30d Active`);
   function syncRow2RightSlot(view, scoped, activeProj, pid, repo) {
     const showPeriod = view === "analytics" || view === "billing", showMetric = view === "analytics", showCtx = !scoped && view === "docs";
     getEl("v9Row2Right")?.setAttribute?.("data-view", view);
@@ -390,9 +382,14 @@
       } else { clearElChildren(repoLink); ["href", "data-provider", "title", "aria-label"].forEach((a) => repoLink.removeAttribute?.(a)); }
     }
   }
-
+  const isAnalyticBillingPair = (a, b) => (a === "analytics" || a === "billing") && (b === "analytics" || b === "billing");
+  const isTopViewHash = (h, allowEmpty) => { const k = String(h || "").trim().toLowerCase().replace(/^#/, ""); return k ? VALID_VIEWS.has(k) : Boolean(allowEmpty); };
+  const resetTopScroll = (defer) => {
+    if (typeof root.scrollTo === "function" && Number(root.scrollY || 0) > 0) root.scrollTo(0, 0);
+    if (defer && typeof root.requestAnimationFrame === "function") root.requestAnimationFrame(() => { if (isTopViewHash(root.location?.hash, false) && Number(root.scrollY || 0) > 0) root.scrollTo?.(0, 0); });
+  };
   function syncChrome(opts) {
-    const st = getSt(), pid = String(st.soloProject || "").trim(), scoped = Boolean(pid);
+    const st = getSt(), prevView = st.cockpitView, pid = String(st.soloProject || "").trim(), scoped = Boolean(pid);
     const rawView = opts?.view ?? st.cockpitView ?? (st.surfaceView === "workspace" ? (st.wsSubView === "notes" ? "relays" : "docs") : st.surfaceView);
     const view = normalizeCockpitView(rawView, scoped);
     st.cockpitView = view;
@@ -419,27 +416,29 @@
     syncRow2AndMobileTabs(view, scoped, counts);
     syncRow2RightSlot(view, scoped, activeProj, effPid, repo);
     if (getEl("v9ProjectsDialog")?.open && !opts?.skipModalRefresh) V9.ProjectsModal?.renderProjectRows?.();
+    const keepPairScroll = Boolean(prevView) && isAnalyticBillingPair(prevView, view);
+    if (prevView !== view && !opts?.preserveScroll && !keepPairScroll && isTopViewHash(root.location?.hash, true)) resetTopScroll(false);
     return { view, scoped, counts, project_id: effPid };
   }
-
   const surfaceForView = (v) => (v === "billing" ? "billing" : ((v === "docs" || v === "relays") ? "workspace" : "analytics"));
   const setScopeFields = (st, pid) => { st.soloProject = pid; st.selectedProjectId = pid; st.soloModel = ""; st.soloSubagent = ""; };
-
   function selectView(view, opts) {
-    const st = getSt(), next = normalizeCockpitView(view, Boolean(String(st.soloProject || "").trim()));
+    const st = getSt(), prevView = st.cockpitView, next = normalizeCockpitView(view, Boolean(String(st.soloProject || "").trim()));
+    const preserve = opts?.preserveScroll ?? isAnalyticBillingPair(prevView, next);
     st.cockpitView = next; st.surfaceView = surfaceForView(next);
     if (next === "docs" || next === "relays") st.wsSubView = next === "relays" ? "notes" : "docs";
-    syncChrome({ view: next });
-    if (!opts?.skipUrlSync) V9.syncUrlState?.();
+    syncChrome({ view: next, preserveScroll: preserve });
+    if (!opts?.skipUrlSync) V9.syncUrlState?.(); lastHashView = next;
     if (typeof activeActions.onSelectView === "function") activeActions.onSelectView(next, opts);
     else if (typeof activeActions.switchView === "function") activeActions.switchView(next, opts);
     else if (typeof activeActions.switchSurface === "function") activeActions.switchSurface(next, opts);
+    if (!preserve && isTopViewHash(root.location?.hash, true)) resetTopScroll(false);
     return next;
   }
-
   function selectProjectScope(pid, opts) {
-    const st = getSt(), nextPid = String(pid || "").trim();
+    const st = getSt(), prevPid = String(st.soloProject || "").trim(), nextPid = String(pid || "").trim();
     setScopeFields(st, nextPid);
+    if (nextPid !== prevPid) V9.Workspace?.clearHomeInspect?.();
     const curView = normalizeCockpitView(opts?.view ?? st.cockpitView ?? st.surfaceView, Boolean(nextPid));
     st.cockpitView = curView; st.surfaceView = surfaceForView(curView);
     syncChrome({ view: curView });
@@ -451,9 +450,8 @@
     else if (curView === "analytics" && typeof V9.openProjectAnalytics === "function") V9.openProjectAnalytics(nextPid);
     return nextPid;
   }
-
   function jumpToQuotaPacers() {
-    const st = getSt(), next = selectView("analytics");
+    const st = getSt(), next = selectView("analytics", { preserveScroll: true });
     V9.LiveQuota?.expandScopedPacer?.();
     const lqCard = getEl("v9LiveQuotaCard");
     if (lqCard) lqCard.classList?.remove?.("hidden");
@@ -464,7 +462,6 @@
     if (typeof activeActions.onJumpToQuotaPacers === "function") activeActions.onJumpToQuotaPacers();
     return next;
   }
-
   function openLaunchCard() {
     if (typeof V9.QuotaCards?.openLaunchCardPopover === "function") { V9.QuotaCards.openLaunchCardPopover(); return; }
     const dlg = getEl("v9LaunchCardDialog");
@@ -472,7 +469,6 @@
     V9.QuotaCards?.setIdePopoverOpen?.(true, false);
   }
   const bindOnce = (el, fn) => { if (!el || typeof el.addEventListener !== "function" || (boundEls && boundEls.has(el))) return; boundEls?.add(el); el.addEventListener("click", fn); };
-
   function bindEvents(actions) {
     if (actions && typeof actions === "object") activeActions = actions;
     bindOnce(getEl("v9BrandLink"), (ev) => { if (V9.state?.soloProject) { ev?.preventDefault?.(); selectProjectScope(""); } });
@@ -487,12 +483,15 @@
       host.querySelectorAll?.("[data-cockpit-tab]")?.forEach((tab) => bindOnce(tab, () => selectView(tab.getAttribute("data-cockpit-tab"))));
     });
     if (!resizeBound && typeof root.addEventListener === "function") { resizeBound = true; root.addEventListener("resize", () => syncChrome({ reason: "resize" })); }
+    if (!hashBound && typeof root.addEventListener === "function") {
+      hashBound = true; lastHashView = normalizeCockpitView(root.location?.hash, Boolean(String(getSt().soloProject || "").trim()));
+      root.addEventListener("hashchange", () => { const hv = normalizeCockpitView(root.location?.hash, Boolean(String(getSt().soloProject || "").trim())), keep = isAnalyticBillingPair(lastHashView, hv); lastHashView = hv; if (!keep && isTopViewHash(root.location?.hash, false)) resetTopScroll(true); });
+    }
+    if (isTopViewHash(root.location?.hash, false)) resetTopScroll(true);
   }
-
   V9.setGitDirtyCount = updateGitBadgeCount;
   V9.CockpitNav = {
-    VALID_VIEWS, SYMMETRIC_VIEWS,
-    syncChrome, selectProjectScope, selectView, jumpToQuotaPacers, jumpToHomePools: jumpToQuotaPacers,
-    normalizeCockpitView, computeBadgeCounts, updateGitBadgeCount, setGitDirtyCount: updateGitBadgeCount, countHotPrimaryRepos, formatContextPillLabel, bindEvents,
+    VALID_VIEWS, SYMMETRIC_VIEWS, syncChrome, selectProjectScope, selectView, jumpToQuotaPacers, jumpToHomePools: jumpToQuotaPacers,
+    normalizeCockpitView, computeBadgeCounts, updateGitBadgeCount, setGitDirtyCount: updateGitBadgeCount, countHotPrimaryRepos, formatContextPillLabel, resolveScopeDisplayName, clearProjNameCache, bindEvents,
   };
 })(typeof globalThis !== "undefined" ? globalThis : (typeof window !== "undefined" ? window : {}));

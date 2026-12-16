@@ -326,7 +326,7 @@ console.log(JSON.stringify({
 
 
 def test_ui_lock_cat4_stacking_seams_heatmap_and_wire_scatter(tmp_path: Path) -> None:
-    """Verify bottom-up largest-first stacking, borderWidth:0, 52w mobile heatmap w/o $, and log wire scatter."""
+    """Verify bottom-up largest-first stacking, 1px card-surface seam border, 52w mobile heatmap w/o $, and log wire scatter."""
     probe = r"""
 const homeB = V9.DemoAdapter.getDemoStatsBundle("month", "to_date", 0), t = V9.Charts.readThemeTokens();
 const [mOpt, sOpt, pOpt] = V9.Charts.buildPrimaryDailyOptions(homeB, "steps", t, 900);
@@ -335,7 +335,7 @@ const bpOpt = V9.BillingProjectChart.buildProjectCostOption(homeB, null, { width
 const sumArr = (a) => (Array.isArray(a) ? a.reduce((s, v) => s + Number(v || 0), 0) : 0);
 const checkStack = (opt) => {
   const bars = (opt?.series || []).filter((s) => s.type === "bar"), totals = bars.map((s) => sumArr(s.data));
-  return { count: bars.length, desc: totals.every((v, i) => i === 0 || totals[i - 1] >= v - 1e-6), zeroBorder: bars.every((s) => s.itemStyle?.borderWidth === 0), totals };
+  return { count: bars.length, desc: totals.every((v, i) => i === 0 || totals[i - 1] >= v - 1e-6), seamBorder: bars.every((s) => s.itemStyle?.borderWidth === 1 && Boolean(s.itemStyle?.borderColor) && s.itemStyle.borderColor !== "transparent"), totals };
 };
 V9.ErrorsCard.render(homeB);
 const errRects = elems.v9ErrorsCard.querySelectorAll(".v9-err-plot-bar");
@@ -365,7 +365,7 @@ console.log(JSON.stringify({
 """
     res = _run_lock_vm(tmp_path, "cat4_charts.cjs", probe)
     for k, st in res["stacks"].items():
-        assert st["count"] > 0 and st["zeroBorder"], f"Zero-border check failed for {k}: {st}"
+        assert st["count"] > 0 and st["seamBorder"], f"1px seam-border check failed for {k}: {st}"
         assert st["desc"], f"Bottom-up largest-first stacking failed for {k}: {st['totals']}"
     assert res["errClean"]
     ch_cfg = UI_LOCK["charts"]
@@ -1413,12 +1413,11 @@ V9.state.soloProject = "";
         "Relays #v9WsNotesUnreadChk and #v9WsNotesHistoryChk must sit inside <label class='...v9-switch-pill...'>"
     )
 
-    assert w2["relays_status_board_flush_collapsed"] is True
-    assert res["hasStatusBoard"] and not res["statusBoardOpen"], "Project Status board must render collapsed by default"
-    assert any(
-        ".v9-ws-notes-status-board" in s and re.search(r"(?:^|[;\s])margin\s*:\s*0(?:\s|;|$)", b) and re.search(r"border-radius\s*:\s*0", b)
-        for s, b, _ in notes_rules
-    ), ".v9-ws-notes-status-board must be flush (margin: 0, border-radius: 0)"
+    assert w2["relays_status_board_removed"] is True
+    assert not res["hasStatusBoard"], "Superseded Relays Project Status board must stay removed"
+    assert not any(".v9-ws-notes-status-board" in s for s, _b, _ in notes_rules) and "v9-ws-notes-status-board" not in notes_js, (
+        "Superseded .v9-ws-notes-status-board CSS and JS must stay removed"
+    )
     assert any(
         ".v9-ws-notes-section-summary" in s and re.search(r"list-style\s*:\s*none", b)
         for s, b, _ in notes_rules

@@ -187,7 +187,9 @@ def test_wave3e_css_responsive_rules() -> None:
     assert m_drawer is not None, "Missing standalone .v9-git-drawer rule"
     drawer_base = m_drawer.group(0)
     assert ("width: 100%" in drawer_base or "inline-size: 100%" in drawer_base) and "border-left: 0" in drawer_base
-    assert "480px" in _extract_block(rail, "@media (min-width: 820px)")
+    assert "440px" in _extract_block(rail, "@media (min-width: 860px)")
+    assert "480px" in _extract_block(rail, "@media (min-width: 1025px)")
+    assert "max-height: none" in _extract_block(rail, "@media (min-width: 768px)")
     filters_blk = _extract_block(rail, ":is(#v9GitView, body) .v9-git-drawer-filters")
     assert "calc(33.33% - 6px)" in rail and "180px" in rail and "flex: 0 0 auto" in rail
     assert "calc(33.33% - 6px)" in filters_blk and "180px" in _extract_block(rail, ":is(#v9GitView, body) .v9-git-drawer-filters :is(input")
@@ -219,7 +221,8 @@ def test_wave3e_css_responsive_rules() -> None:
     chrome_css = _read_css("v9_workbench_chrome.css")
     chrome_utils = chrome_css[chrome_css.index("@layer utilities") :]
     cockpit_css = _read_css("v9_cockpit.css")
-    assert '.v9-git-metrics-toggle[aria-expanded="true"]' in chrome_css
+    assert ".v9-git-rail-header-btn" in chrome_css
+    assert "v9-git-metrics" not in rail and "v9-git-metrics" not in chrome_css
     assert "#v9ScopedPacerHost[hidden], #v9ScopedPacerHost.hidden" in chrome_utils
     assert "display: none" in _extract_block(chrome_utils, "#v9ScopedPacerHost[hidden]")
     assert "calc(88px + env(safe-area-inset-bottom, 0px))" in _extract_block(cockpit_css, "@media (max-width: 679px)")
@@ -230,45 +233,47 @@ def test_wave3e_css_responsive_rules() -> None:
     assert "var(--font-sans)" in _extract_block(chrome_utils, "@media (max-width: 430px)")
 
 
-def test_wave3e_git_metrics_strip_toggle_and_summary(tmp_path: Path) -> None:
-    """Verify Git Metrics strip starts collapsed with caret/summary, expands on click, and restores summary on collapse."""
+def test_wave3e_git_always_open_kpis_and_token_wrapping(tmp_path: Path) -> None:
+    """Verify always-open 4-tile #v9GitKpiGrid, Branch Activity .v9-git-kpi-tok spans, and commit file Show N more wording."""
     body = r"""
 const host = document.getElementById("v9GitHost");
 const node = {
-  node_id: "wt_tip:wt1", worktree_id: "wt1", branch: "main", is_working_tip: true, is_dirty: true, subject: "Polish",
+  node_id: "commit:abc1234", sha: "abc1234", branch: "main", is_working_tip: false, is_dirty: false, subject: "Polish",
   attribution: { conversation_id: "sid-1234", effort: { steps: 42, tool_calls: 7, tokens: 12500, context_budget: { pct: 12 } } },
 };
-const branch = { name: "main", session_count: 2, commit_count: 5, steps: 90, tokens: 24000, sessions: [{ conversation_id: "sid-1234" }] };
-const model = { head_branch: "main", rollover_seam_steps: 700, status: { counts: { total: 1, modified: 1 }, staged: [], modified: [{ path: "a.py", status: "modified", added: 3, deleted: 1 }], untracked: [], conflicted: [] } };
-V9.GitInspector.renderInspector(host, { selection: { kind: "uncommitted", id: "wt_tip:wt1", node, branch, branch_name: "main" }, model, selectedPath: "a.py", diff: { ok: true, path: "a.py", diff_text: "@@ -1 +1 @@\n-a\n+b\n" } });
-const snap = () => {
-  const btn = host.querySelector(".v9-git-metrics-toggle"), strip = host.querySelector(".v9-git-metrics-strip");
-  const sum = host.querySelector(".v9-git-metrics-summary"), grid = document.getElementById("v9GitKpiGrid");
-  return {
-    hasCaret: Boolean(btn?.querySelector(".v9-git-metrics-caret")), expandedAttr: btn?.getAttribute("aria-expanded"),
-    stripExpanded: Boolean(strip?.classList.contains("is-expanded")),
-    sumHidden: Boolean(sum?.hidden), sumClsHidden: Boolean(sum?.classList.contains("hidden")), sumText: sum?.textContent || "",
-    gridHidden: Boolean(grid?.hidden), gridClsHidden: Boolean(grid?.classList.contains("hidden")),
-  };
-};
-const init = snap();
-host.querySelector(".v9-git-metrics-toggle").click();
-const expanded = snap();
-host.querySelector(".v9-git-metrics-toggle").click();
-const collapsed = snap();
-console.log(JSON.stringify({ init, expanded, collapsed }));
+const branch = { name: "main", session_count: 40, commit_count: 58, steps: 90, tokens: 24000, sessions: [{ conversation_id: "sid-1234" }] };
+const commitFiles = Array.from({ length: 18 }, (_, idx) => ({
+  path: `src/mod_${String(idx + 1).padStart(2, "0")}.py`, status: "modified", added: 2, deleted: 1,
+}));
+const model = { head_branch: "main", rollover_seam_steps: 700, status: { counts: { total: 0 }, staged: [], modified: [], untracked: [], conflicted: [] } };
+V9.GitInspector.renderInspector(host, {
+  selection: { kind: "commit", id: "commit:abc1234", node, commit: node, branch, branch_name: "main" },
+  model, commitFiles, selectedPath: commitFiles[0].path, diffScope: "commit",
+  diff: { ok: true, path: commitFiles[0].path, diff_text: "@@ -1 +1 @@\n-a\n+b\n" },
+});
+const grid = document.getElementById("v9GitKpiGrid");
+const branchCard = host.querySelector('[data-tile="branch_activity"]');
+const branchVal = branchCard?.querySelector(".va-kpi-gauge-val");
+const tokens = Array.from(branchCard?.querySelectorAll(".v9-git-kpi-tok") || []).map((n) => n.textContent);
+const moreBtn = host.querySelector(".v9-git-files-more-btn");
+console.log(JSON.stringify({
+  stripCount: host.querySelectorAll(".v9-git-metrics-strip").length,
+  toggleCount: host.querySelectorAll(".v9-git-metrics-toggle").length,
+  hasGrid: Boolean(grid),
+  gridHidden: Boolean(grid?.hidden || grid?.classList.contains("hidden")),
+  tileCount: grid ? grid.querySelectorAll(".va-kpi-card").length : 0,
+  branchValText: branchVal?.textContent || "",
+  tokens,
+  moreText: moreBtn?.textContent || "",
+}));
 """
-    out = _run_wave3e_vm(tmp_path, "wave3e_metrics.cjs", body)
-    i, e, c = out["init"], out["expanded"], out["collapsed"]
-    assert i["hasCaret"] and i["expandedAttr"] == "false" and i["stripExpanded"] is False
-    assert i["sumHidden"] is False and i["sumClsHidden"] is False and "42 steps" in i["sumText"]
-    assert i["gridHidden"] is True and i["gridClsHidden"] is True
-    assert e["expandedAttr"] == "true" and e["stripExpanded"] is True
-    assert e["sumHidden"] is True and e["sumClsHidden"] is True
-    assert e["gridHidden"] is False and e["gridClsHidden"] is False
-    assert c["expandedAttr"] == "false" and c["stripExpanded"] is False
-    assert c["sumHidden"] is False and c["sumClsHidden"] is False and c["sumText"] == i["sumText"]
-    assert c["gridHidden"] is True and c["gridClsHidden"] is True
+    out = _run_wave3e_vm(tmp_path, "wave3e_kpis.cjs", body)
+    assert out["stripCount"] == 0 and out["toggleCount"] == 0
+    assert out["hasGrid"] is True and out["gridHidden"] is False and out["tileCount"] == 4
+    assert out["tokens"] == ["40 sess", "58 commits"]
+    assert out["branchValText"] == "40 sess · 58 commits"
+    assert out["moreText"] == "Show 8 more commit files"
+    assert "commit files files" not in out["moreText"]
 
 
 def test_wave3e_scoped_pacer_legend_dedup(tmp_path: Path) -> None:

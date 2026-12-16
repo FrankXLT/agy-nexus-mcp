@@ -4,7 +4,7 @@
   const root = typeof window !== "undefined" ? window : globalThis;
   const V9 = (root.AgyV9 = root.AgyV9 || root.V9 || {});
   root.V9 = root.V9 || V9;
-  const PALETTES = ["maritime", "fjord", "jade", "telemetry"];
+  const PALETTES = ["maritime", "fjord", "jade", "telemetry"], CORNERS = ["sharp", "subtle", "rounded"];
   const SETTINGS_TABS = ["appearance", "security", "notifications", "budget"];
   const PANEL_IDS = { appearance: "v9SettingsPanelAppearance", security: "v9SettingsPanelSecurity", notifications: "v9SettingsPanelNotifications", budget: "v9SettingsPanelBudget", quota: "v9SettingsPanelQuota" };
   const DEMO_OPT_OUT_KEY = "nexus_v9_demo_opt_out";
@@ -202,7 +202,10 @@
     buttons.forEach((btn) => {
       const tName = btn.getAttribute?.("data-v9-settings-tab"), isSel = tName === next;
       btn.setAttribute?.("aria-selected", String(isSel)); btn.setAttribute?.("tabindex", isSel ? "0" : "-1"); btn.classList?.toggle?.("active", isSel);
-      if (isSel) { activeBtn = btn; btn.scrollIntoView?.({ block: "nearest", inline: "nearest" }); }
+      if (isSel) {
+        activeBtn = btn; const p = btn.parentNode;
+        if (p && typeof p.scrollLeft === "number" && p.scrollWidth > p.clientWidth && typeof btn.offsetLeft === "number") { const l = btn.offsetLeft - 16, r = btn.offsetLeft + (btn.offsetWidth || 0) + 16; if (l < p.scrollLeft) p.scrollLeft = Math.max(0, l); else if (r > p.scrollLeft + p.clientWidth) p.scrollLeft = Math.max(0, r - p.clientWidth); }
+      }
       const ctrlId = btn.getAttribute?.("aria-controls") || PANEL_IDS[tName];
       const panel = ctrlId ? getEl(ctrlId) : null;
       if (panel) { panel.hidden = !isSel; toggled.add(ctrlId); }
@@ -245,8 +248,9 @@
     const host = getSettingsHost(), st = getState(), { appearance, paper } = resolveAppearanceState();
     const docPal = typeof document !== "undefined" ? document.documentElement?.getAttribute?.("data-palette") : "";
     const palette = PALETTES.find((p) => p === st.palette || p === readStore("nexus_v9_palette") || p === docPal) || "maritime";
-    const density = st.density === "d3" || readStore("nexus_v9_density") === "d3" ? "d3" : "d2";
-    if (host) { setGroupActive(host, "data-v9-appearance", appearance); setGroupActive(host, "data-v9-palette", palette); setGroupActive(host, "data-v9-density", density); }
+    const rawDensity = st.density === "d2" || st.density === "d3" || st.density === "d4" ? st.density : readStore("nexus_v9_density"), density = rawDensity === "d3" || rawDensity === "d4" ? "d3" : "d2";
+    const rawCorners = CORNERS.includes(st.corners) ? st.corners : readStore("nexus_v9_corners"), corners = CORNERS.includes(rawCorners) ? rawCorners : "sharp";
+    if (host) { setGroupActive(host, "data-v9-appearance", appearance); setGroupActive(host, "data-v9-palette", palette); setGroupActive(host, "data-v9-density", density); setGroupActive(host, "data-v9-corners", corners); }
     const paperToggle = getEl("v9PaperSurfaceToggle"); if (paperToggle) paperToggle.checked = paper;
     if (st.demoMode) cachedPulsePricing = null;
     syncDisplayAndBillingUI(); prefillBudgetInputs(); renderPulsePricingDrift(); V9.CatalogBanner?.syncPulsePricing?.(resolvePulsePricing());
@@ -255,8 +259,8 @@
   }
 
   function refreshVisualSurfaces(eventName, detail) {
-    if (typeof V9.renderCharts === "function") V9.renderCharts();
-    if (typeof V9.LiveQuota?.render === "function" && getState().bundle) V9.LiveQuota.render(getState().bundle);
+    if (typeof V9.renderCharts === "function") { try { V9.renderCharts(); } catch (_e) {} }
+    const st = getState(); if (typeof V9.LiveQuota?.render === "function" && st.bundle && (!st.cockpitView || st.cockpitView === "analytics")) { try { V9.LiveQuota.render(st.bundle); } catch (_e) {} }
     if (eventName) dispatchEvt(eventName, detail);
   }
 
@@ -290,26 +294,27 @@
     const next = writeDisplayPrefsSafe(patch); syncDisplayAndBillingUI({ skipOverrideInputs: !syncInputs }); triggerDisplayPrefsRerender(next); return next;
   }
 
+  function withTrackedEvt(evtName, active, fn) {
+    const track = Boolean(evtName && active && typeof root.addEventListener === "function"); let sawEvt = false; const onEvt = () => { sawEvt = true; };
+    if (track) root.addEventListener(evtName, onEvt); try { fn(); } finally { if (track) root.removeEventListener?.(evtName, onEvt); } return sawEvt;
+  }
   function commitTheme(mode, paper, preferThemeApi) {
     const st = getState(), isDarkPref = typeof root.matchMedia === "function" && root.matchMedia("(prefers-color-scheme: dark)").matches;
     const effective = mode === "auto" ? (isDarkPref ? "dark" : "light") : mode;
     const targetTheme = mode === "auto" && !preferThemeApi ? "auto" : (effective === "dark" ? (paper ? "dark-paper" : "dark") : (paper ? "paper" : "white"));
-    st.appearance = mode; st.paperSurface = Boolean(paper);
-    writeStore("nexus_v9_appearance", mode); writeStore("nexus_v9_paper", paper ? "1" : "0");
-    if (preferThemeApi && mode !== "auto" && typeof V9.applyTheme === "function") V9.applyTheme(targetTheme);
-    else if (typeof V9.applyAppearance === "function") {
-      V9.applyAppearance(mode, Boolean(paper));
-      if (paper && mode !== "auto" && st.theme !== targetTheme && typeof V9.applyTheme === "function") V9.applyTheme(targetTheme);
-    } else if (typeof V9.applyTheme === "function") V9.applyTheme(targetTheme);
-    else { st.theme = targetTheme; writeStore("nexus_v9_theme", targetTheme); if (typeof document !== "undefined") document.documentElement?.setAttribute?.("data-theme", targetTheme); }
-    syncUI(); refreshVisualSurfaces("v9-theme-changed", { appearance: mode, paper: Boolean(paper), theme: st.theme || targetTheme });
+    st.appearance = mode; st.paperSurface = Boolean(paper); writeStore("nexus_v9_appearance", mode); writeStore("nexus_v9_paper", paper ? "1" : "0");
+    const hasApp = typeof V9.applyAppearance === "function", hasThm = typeof V9.applyTheme === "function";
+    const sawEvt = withTrackedEvt("v9-theme-changed", hasApp || hasThm, () => {
+      if (preferThemeApi && mode !== "auto" && hasThm) V9.applyTheme(targetTheme);
+      else if (hasApp) { V9.applyAppearance(mode, Boolean(paper)); if (paper && mode !== "auto" && st.theme !== targetTheme && hasThm) V9.applyTheme(targetTheme); }
+      else if (hasThm) V9.applyTheme(targetTheme);
+      else { st.theme = targetTheme; writeStore("nexus_v9_theme", targetTheme); if (typeof document !== "undefined") document.documentElement?.setAttribute?.("data-theme", targetTheme); }
+    }); syncUI(); refreshVisualSurfaces(sawEvt ? "" : "v9-theme-changed", { appearance: mode, paper: Boolean(paper), theme: st.theme || targetTheme });
   }
-
   function commitAttrChoice(apiFn, stateKey, storeKey, domAttr, val, evtName) {
-    const st = getState();
-    if (typeof apiFn === "function") apiFn(val);
-    else { st[stateKey] = val; writeStore(storeKey, val); if (typeof document !== "undefined") document.documentElement?.setAttribute?.(domAttr, val); }
-    syncUI(); refreshVisualSurfaces(evtName, { [stateKey]: val });
+    const st = getState(), hasApi = typeof apiFn === "function", sawEvt = withTrackedEvt(evtName, hasApi, () => {
+      if (hasApi) apiFn(val); else { st[stateKey] = val; writeStore(storeKey, val); if (typeof document !== "undefined") document.documentElement?.setAttribute?.(domAttr, val); }
+    }); syncUI({ skipPasskeys: true }); refreshVisualSurfaces(sawEvt ? "" : evtName, { [stateKey]: val });
   }
 
   const clearBudgetSaved = () => { if (budgetSavedTimer) { clearTimeout(budgetSavedTimer); budgetSavedTimer = null; } getEl("v9SettingsBudgetSaved")?.classList?.add?.("hidden"); };
@@ -451,8 +456,7 @@
 
   function bindEvents() {
     const openBtn = getEl("v9SettingsBtn"); if (openBtn) bindOnce(openBtn, "click", () => openDialog("appearance", openBtn));
-    const drawer = getDrawer(), legacyDlg = getEl("v9SettingsDialog"), host = getSettingsHost();
-    if (!host) return;
+    const drawer = getDrawer(), legacyDlg = getEl("v9SettingsDialog"), host = getSettingsHost(); if (!host) return;
     ensureDisplayLocaleSection(); ensureBillingOverridesSection(); hideStaleDigestMount();
     if (drawer) {
       qsa(host, "[data-v9-close-settings]").forEach((b) => bindOnce(b, "click", () => closeDialog(true)));
@@ -467,7 +471,8 @@
     bindGroupAttr(host, "data-v9-appearance", (m) => { if (["light", "dark", "auto"].includes(m)) commitTheme(m, Boolean(getEl("v9PaperSurfaceToggle")?.checked), false); });
     bindOnce(getEl("v9PaperSurfaceToggle"), "change", (ev) => commitTheme(resolveAppearanceState().appearance, Boolean(ev?.target?.checked), true));
     bindGroupAttr(host, "data-v9-palette", (p) => { if (PALETTES.includes(p)) commitAttrChoice(V9.applyPalette, "palette", "nexus_v9_palette", "data-palette", p, "v9-palette-changed"); });
-    bindGroupAttr(host, "data-v9-density", (d) => commitAttrChoice(V9.applyDensity, "density", "nexus_v9_density", "data-density", d === "d3" ? "d3" : "d2", "v9-density-changed"));
+    bindGroupAttr(host, "data-v9-density", (d) => commitAttrChoice(V9.applyDensity, "density", "nexus_v9_density", "data-density", d === "d3" || d === "d4" ? "d3" : "d2", "v9-density-changed"));
+    bindGroupAttr(host, "data-v9-corners", (c) => commitAttrChoice(V9.applyCorners, "corners", "nexus_v9_corners", "data-corners", CORNERS.includes(c) ? c : "sharp", "v9-corners-changed"));
     const localeMount = getEl("v9SettingsDisplayLocaleMount") || host;
     bindGroupAttr(localeMount, "data-v9-clock-fmt", (v) => commitDisplayPrefs({ clockFormat: v }, false));
     bindOnce(getEl("v9SettingsDateFmtSelect"), "change", (ev) => commitDisplayPrefs({ dateFormat: ev?.target?.value || "auto" }, false));
@@ -478,21 +483,18 @@
     ["v9SettingsLimit5h", "v9SettingsLimit7d"].forEach((id) => bindOnce(getEl(id), "input", () => { setBudgetError(""); clearBudgetSaved(); }));
     bindOnce(getEl("v9SettingsBudgetForm"), "submit", handleBudgetSubmit);
     bindOnce(getEl("v9SettingsUpdateCheck"), "change", (ev) => setReleaseOptOut(!Boolean(ev?.target?.checked)));
+    bindOnce(host, "click", (ev) => { const t = ev?.target; if (!t || typeof t.closest !== "function" || t.closest("label, button, a, input, select, .v9-app-seg")) return; t.closest(".v9-setting-row")?.querySelector?.("input.v9-switch:not(:disabled)")?.click?.(); });
     syncUI({ skipPasskeys: true });
   }
-
   function activateSettingsTab(tab, trigger) {
     const drawer = getDrawer(), legacyDlg = getEl("v9SettingsDialog");
     if (drawer && drawer.open) {
-      if (typeof V9.ProfileDrawer?.openSection === "function" && !openingDrawer) {
-        openingDrawer = true; try { V9.ProfileDrawer.openSection("settings", { tab, triggerEl: trigger }); } finally { openingDrawer = false; }
-      }
+      if (typeof V9.ProfileDrawer?.openSection === "function" && !openingDrawer) { openingDrawer = true; try { V9.ProfileDrawer.openSection("settings", { tab, triggerEl: trigger }); } finally { openingDrawer = false; } }
       return setActiveTab(tab, { focus: true });
     }
     if (legacyDlg && legacyDlg.open) return setActiveTab(tab, { focus: true });
     openDialog(tab, trigger); return tab;
   }
-
   V9.activateSettingsTab = activateSettingsTab;
   V9.Settings = { openDialog, open: openDialog, closeDialog, close: closeDialog, bindEvents, syncUI, setReleaseOptOut, setActiveTab, activateSettingsTab, renderPulsePricingDrift };
 })();

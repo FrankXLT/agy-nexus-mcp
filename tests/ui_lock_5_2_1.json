@@ -284,7 +284,7 @@
       "relays_quiet_action_height_px": 28,
       "scroll_list_min_bottom_pad_rem": 1.0,
       "relays_forbidden_pill_class": "v9-ws-notes-gemini-pill",
-      "relays_status_board_flush_collapsed": true
+      "relays_status_board_removed": true
     }
   }
 }

@@ -37,6 +37,48 @@
     return direct;
   }
 
+  function stripUnpairedBackticks(raw) {
+    const str = String(raw || "");
+    if (!str.includes("`")) return str;
+    const runs = [];
+    for (let i = 0; i < str.length; ) {
+      if (str[i] === "`") {
+        let j = i;
+        while (j < str.length && str[j] === "`") j += 1;
+        runs.push({ start: i, end: j, len: j - i });
+        i = j;
+      } else {
+        i += 1;
+      }
+    }
+    const keep = new Array(runs.length).fill(false);
+    for (let i = 0; i < runs.length; i += 1) {
+      let matchIdx = -1;
+      let emptyCloseIdx = -1;
+      for (let j = i + 1; j < runs.length; j += 1) {
+        if (runs[j].len === runs[i].len) {
+          if (str.slice(runs[i].end, runs[j].start).trim().length > 0) matchIdx = j;
+          else emptyCloseIdx = j;
+          break;
+        }
+      }
+      if (matchIdx !== -1) {
+        for (let k = i; k <= matchIdx; k += 1) keep[k] = true;
+        i = matchIdx;
+      } else if (emptyCloseIdx !== -1) {
+        i = emptyCloseIdx;
+      }
+    }
+    let out = "";
+    let cursor = 0;
+    for (let i = 0; i < runs.length; i += 1) {
+      out += str.slice(cursor, runs[i].start);
+      if (keep[i]) out += str.slice(runs[i].start, runs[i].end);
+      cursor = runs[i].end;
+    }
+    return out + str.slice(cursor);
+  }
+
   function renderInline(raw, bucket) {
     const tokens = [];
     const stash = (html) => {
@@ -44,8 +86,12 @@
       tokens.push(html);
       return `\u0000TOK${idx}\u0000`;
     };
-    let s = String(raw || "");
-    s = s.replace(/`([^`]+)`/g, (_m, c) => stash(`<code>${V9.escHtml(c)}</code>`));
+    const rawStr = String(raw || "");
+    let s = typeof V9.UiShared?.stripUnpairedBackticks === "function"
+      ? V9.UiShared.stripUnpairedBackticks(rawStr)
+      : stripUnpairedBackticks(rawStr);
+    s = s.replace(/(?<!`)(`+)(?!`)([\s\S]+?)(?<!`)\1(?!`)/g, (_m, _ticks, c) => stash(`<code>${V9.escHtml(c)}</code>`));
+    s = s.replace(/`+/g, "");
     s = s.replace(/!\[([^\]]*)\]\(([^)\s]+)\)/g, (_m, alt, url) => {
       const safe = resolveImageUrl(url, bucket);
       if (!safe) return V9.escHtml(alt || "");

@@ -21,7 +21,7 @@
     const n = num(v, 0), a = Math.abs(n);
     return a === 0 ? "0" : (a >= 1e9 ? `${(n / 1e9).toFixed(2).replace(/\.00$/, "")}B` : (a >= 1e6 ? `${(n / 1e6).toFixed(1).replace(/\.0$/, "")}M` : (a >= 1e3 ? `${(n / 1e3).toFixed(1).replace(/\.0$/, "")}K` : String(Math.round(n)))));
   };
-  const fmtUsd2 = (v) => `$${round2(v).toLocaleString("en-US", { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`;
+  const fmtUsd2 = (v) => `$${round2(v).toLocaleString("en-US", { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`, fmtPct = (v) => round1(v).toFixed(1);
   const fmtSignedUsd2 = (v) => { const n = round2(v); return Math.abs(n) < 0.005 ? fmtUsd2(0) : `${n >= 0 ? "+" : "-"}${fmtUsd2(Math.abs(n))}`; };
   const fmtBudgetCap = (v) => (typeof V9.fmtBudgetUsd === "function" ? V9.fmtBudgetUsd(v) : (Math.round(num(v) * 100) % 100 === 0 ? `$${Math.round(num(v))}` : fmtUsd2(v)));
   const fmtRate = (v) => { const n = num(v, 0); return `$${n.toFixed(n > 0 && n < 0.1 ? 3 : 2)}`; };
@@ -41,9 +41,7 @@
 
   function resolvePlanInfo(bundle, bm) {
     const bc = bundle?.billing_comparison || {};
-    const ovr = typeof V9.QuotaCards?.resolvePlanOverride === "function"
-      ? V9.QuotaCards.resolvePlanOverride(bc)
-      : (V9.BillingMath?.resolveBillingOverrides ? V9.BillingMath.resolveBillingOverrides(null, bc.credits_purchased_usd) : {});
+    const ovr = typeof V9.QuotaCards?.resolvePlanOverride === "function" ? V9.QuotaCards.resolvePlanOverride(bc) : (V9.BillingMath?.resolveBillingOverrides ? V9.BillingMath.resolveBillingOverrides(null, bc.credits_purchased_usd) : {});
     const rawProf = ovr?.profile || ovr?.activeProfile || bm?.activeProfile || bc.active_profile || bundle?.quota_and_pools?.active_tier_profile || "ultra-20x";
     if (typeof V9.QuotaCards?.resolvePlanMeta === "function") {
       const meta = V9.QuotaCards.resolvePlanMeta(rawProf, bc.tiers), low = String(meta.planLabel || "").toLowerCase();
@@ -80,14 +78,17 @@
 
   function normalizeRateRow(r) {
     const u = num(r?.uncached_input_tokens), c = num(r?.cached_input_tokens), o = num(r?.output_tokens), tot = num(r?.est_tokens ?? r?.tokens, u + c + o);
+    const hasSplit = r?.uncached_input_tokens != null || r?.cached_input_tokens != null || r?.output_tokens != null;
     const inTok = u || c || o ? u : Math.round(tot * 0.6), caTok = u || c || o ? c : Math.round(tot * 0.25), outTok = u || c || o ? o : Math.max(0, tot - inTok - caTok);
     const inR = num(r?.input_usd_per_1m, 1.25), caR = num(r?.cached_usd_per_1m, inR * 0.25), outR = num(r?.output_usd_per_1m, 5.0);
+    const ideUsd = round2(r?.ide_retail_usd ?? r?.api_retail_usd ?? r?.est_cost_usd ?? r?.window_cost_usd ?? 0);
     return {
       model_key: String(r?.model_key || r?.key || "unknown"), label: String(r?.label || r?.short_label || r?.model_key || "Model"),
       pool: String(r?.pool || r?.pool_key || r?.vendor_family || ""), pool_key: String(r?.pool_key || (/partner|claude/i.test(String(r?.pool || r?.model_key || "")) ? "partner" : "google")),
       uncached_input_tokens: inTok, cached_input_tokens: caTok, output_tokens: outTok, input_usd_per_1m: inR, cached_usd_per_1m: caR, output_usd_per_1m: outR,
-      cache_savings_usd: r?.cache_savings_usd != null ? num(r.cache_savings_usd) : round2((caTok * Math.max(0, inR - caR)) / 1e6),
-      api_retail_usd: round2(r?.market_value_usd ?? r?.api_retail_usd ?? r?.est_cost_usd ?? r?.window_cost_usd ?? 0), deprecated: Boolean(r?.deprecated || r?.is_deprecated),
+      has_split: hasSplit, cache_savings_usd: r?.cache_savings_usd != null ? num(r.cache_savings_usd) : round2((caTok * Math.max(0, inR - caR)) / 1e6),
+      ide_retail_usd: ideUsd, api_retail_usd: ideUsd, direct_api_usd: round2(r?.direct_api_usd ?? 0),
+      market_value_usd: r?.market_value_usd != null ? round2(r.market_value_usd) : null, deprecated: Boolean(r?.deprecated || r?.is_deprecated),
     };
   }
 
@@ -105,21 +106,31 @@
         wave_label: String(s.wave_label || s.mode || (String(s.workspace_path || "").includes("/worktrees/") ? "WORKTREE" : "MAIN TREE")),
         updated_at: String(s.last_updated || s.updated_at || ""), last_updated_ts: num(s.last_updated_ts), relative_age: String(s.relative_age || ""),
         steps: num(s.window_steps ?? s.steps), tokens: tok, uncached_input_tokens: u, cached_input_tokens: c, output_tokens: num(s.output_tokens, Math.max(0, tok - u - c)),
+        has_split: s.uncached_input_tokens != null || s.cached_input_tokens != null,
         cache_hit_pct: u + c > 0 ? round1((c / (u + c)) * 100) : 0, direct_api_usd: round2(s.direct_api_usd),
-        api_retail_value_usd: round2(s.market_value_usd ?? s.api_retail_value_usd ?? s.window_cost_usd ?? s.cost_usd), cache_savings_usd: round2(s.cache_savings_usd ?? ((c * 1.5) / 1e6)),
+        api_retail_value_usd: round2(s.api_retail_value_usd ?? s.ide_retail_usd ?? s.window_cost_usd ?? s.cost_usd),
+        market_value_usd: s.market_value_usd != null ? round2(s.market_value_usd) : null, cache_savings_usd: round2(s.cache_savings_usd ?? ((c * 1.5) / 1e6)),
       };
     });
     const steps = ledger.reduce((a, r) => a + r.steps, 0) || num(ps.window_steps ?? b.kpis?.window_steps) || rawModels.reduce((a, r) => a + num(r.actual_calls), 0);
-    const tokens = ledger.reduce((a, r) => a + r.tokens, 0) || num(ps.window_tokens ?? b.kpis?.window_tokens) || modelRateCard.reduce((a, r) => a + r.uncached_input_tokens + r.cached_input_tokens + r.output_tokens, 0);
-    const retail = round2(idxAlloc.market_value_usd ?? idxAlloc.api_retail_value_usd ?? (modelRateCard.reduce((a, r) => a + r.api_retail_usd, 0) || ledger.reduce((a, r) => a + r.api_retail_value_usd, 0) || ps.window_cost_usd || b.kpis?.window_cost_usd));
+    const modelTok = modelRateCard.reduce((a, r) => a + r.uncached_input_tokens + r.cached_input_tokens + r.output_tokens, 0);
+    const tokens = ledger.reduce((a, r) => a + r.tokens, 0) || modelTok || num(ps.window_tokens ?? ps.tokens ?? b.kpis?.window_tokens);
+    const savSrc = modelRateCard.length ? modelRateCard : ledger, cacheSrc = savSrc.filter((r) => r.has_split);
+    const uSum = cacheSrc.reduce((a, r) => a + num(r.uncached_input_tokens), 0), cacheRd = cacheSrc.reduce((a, r) => a + num(r.cached_input_tokens), 0), totIn = uSum + cacheRd;
+    const cacheHitPct = totIn > 0 ? Number(((cacheRd / totIn) * 100).toFixed(1)) : round1(idxAlloc.cache_hit_pct ?? ps.cache_hit_pct ?? 0);
+    const cacheSav = round2((num(idxAlloc.cache_savings_usd) > 0 ? idxAlloc.cache_savings_usd : null) ?? (savSrc.reduce((a, r) => a + num(r.cache_savings_usd), 0) || ps.cache_savings_usd));
+    const retail = round2(idxAlloc.ide_retail_usd ?? idxAlloc.api_retail_value_usd ?? (modelRateCard.reduce((a, r) => a + r.ide_retail_usd, 0) || ledger.reduce((a, r) => a + r.api_retail_value_usd, 0) || ps.window_cost_usd || b.kpis?.window_cost_usd));
     const sharePct = round1(idxAlloc.pool_share_pct ?? (hb.summary?.api_retail_value_usd > 0 ? Math.min(100, (retail / hb.summary.api_retail_value_usd) * 100) : (retail > 0 || steps > 0 ? 100 : 0)));
     const allocPlan = round2(idxAlloc.allocated_plan_usd ?? ((bm?.activePlanUsd ?? 0) * (sharePct / 100))), allocCred = round2(idxAlloc.allocated_credits_usd ?? ((bm?.creditsPurchasedUsd ?? 0) * (sharePct / 100)));
     const allocShare = round2(idxAlloc.allocated_plan_share_usd ?? (allocPlan + allocCred)), directApi = round2(idxAlloc.direct_api_usd ?? ledger.reduce((a, r) => a + r.direct_api_usd, 0));
-    const trueCost = round2(allocShare + directApi), sessCount = ledger.length || num(ps.session_count);
+    const mktFromModels = modelRateCard.some((r) => r.market_value_usd != null) ? round2(modelRateCard.reduce((a, r) => a + (r.market_value_usd ?? round2(r.ide_retail_usd + r.direct_api_usd)), 0)) : null;
+    const mktFromLedger = ledger.some((r) => r.market_value_usd != null) ? round2(ledger.reduce((a, r) => a + (r.market_value_usd ?? round2(r.api_retail_value_usd + r.direct_api_usd)), 0)) : null;
+    const marketVal = round2(idxAlloc.market_value_usd ?? mktFromModels ?? mktFromLedger ?? (retail + directApi));
+    const trueCost = round2(allocShare + directApi), sessCount = ledger.length || num(ps.session_count ?? idxAlloc.session_count);
     return {
-      project_id: pid, project_name: pname, slug: String(ps.slug || pid), pool_share_pct: sharePct, api_retail_value_usd: retail, market_value_usd: round2(retail + directApi),
+      project_id: pid, project_name: pname, slug: String(ps.slug || pid), pool_share_pct: sharePct, api_retail_value_usd: retail, market_value_usd: marketVal,
       allocated_plan_usd: allocPlan, allocated_credits_usd: allocCred, allocated_plan_share_usd: allocShare, direct_api_usd: directApi,
-      true_allocated_cost_usd: trueCost, cache_savings_usd: round2(idxAlloc.cache_savings_usd), cache_hit_pct: 0, tokens, session_count: sessCount, steps,
+      true_allocated_cost_usd: trueCost, cache_savings_usd: cacheSav, cache_hit_pct: cacheHitPct, tokens, session_count: sessCount, steps,
       cost_per_session_usd: sessCount > 0 ? round2(trueCost / sessCount) : 0, cost_per_1k_steps_usd: steps > 0 ? round2((trueCost / steps) * 1000) : 0,
       session_cost_ledger: ledger, model_rate_card: modelRateCard,
     };
@@ -139,7 +150,7 @@
   }
 
   function dispose() { V9.BillingPoolChart?.dispose?.(); V9.BillingProjectChart?.dispose?.(); lastBundle = null; }
-  function resizeCharts() { V9.BillingPoolChart?.resize?.(); V9.BillingProjectChart?.resize?.(); }
+  function resizeCharts() { try { V9.BillingPoolChart?.resize?.(); } catch (_e) {} try { V9.BillingProjectChart?.resize?.(); } catch (_e) {} }
 
   function kpiCardHtml(opts) {
     const badge = opts.badge ? `<span class="v9-kpi-head-pill v9-bill-kpi-pill" data-mult-ok="${opts.badgeOk ? "true" : "false"}">${esc(opts.badge)}</span>` : "";
@@ -193,15 +204,15 @@
     return uncfg ? { state: "idle", label: "Unconfigured", configured: false } : { state: "nominal", label: raw || "OK", configured: true };
   }
 
-  function renderApiGovCard(bundle, m, spanTagArg) {
+  function renderApiGovCard(bundle, m, spanTagArg, pb) {
     const spanTag = spanTagArg || resolveSpanTag(bundle), gab = bundle?.gemini_api_budget && typeof bundle.gemini_api_budget === "object" ? bundle.gemini_api_budget : {};
     const w5 = readGovWindow(gab, "5h", bundle), w7 = readGovWindow(gab, "7d", bundle), pill = resolveGovPill(gab, w5, w7);
     const raw7dSpent = gab.windows?.["7d"]?.spent_usd, hasMetered = m.apiUsd > 0 || bundle?.home_billing?.summary?.direct_api_usd != null || bundle?.billing_comparison?.api_metered_usd != null;
-    const apiSpend = round2(hasMetered ? m.apiUsd : (raw7dSpent != null ? w7.spent : 0));
+    const apiSpend = round2(pb ? pb.direct_api_usd : (hasMetered ? m.apiUsd : (raw7dSpent != null ? w7.spent : 0)));
     const capStr = (w) => (w.limit > 0 ? `${fmtUsd2(w.spent)}/${fmtBudgetCap(w.limit)}` : fmtUsd2(w.spent));
     const subTxt = pill.configured || w5.limit > 0 || w7.limit > 0 ? `5h ${capStr(w5)} \u00b7 7d ${capStr(w7)}` : "No budget caps configured";
     const pillHtml = `<span class="v9-kpi-head-pill v9-bill-kpi-pill" data-mult-ok="${pill.configured && pill.state === "nominal" ? "true" : "false"}" data-gov-state="${esc(pill.state)}">${esc(pill.label)}</span>`;
-    return `<div class="va-kpi-gauge-card v9-kpi-card v9-bill-kpi-card" data-billing-kpi="api_gov" data-state="${esc(pill.state)}"><div class="va-kpi-gauge-head v9-bill-kpi-head"><span class="va-kpi-gauge-label v9-bill-kpi-label">${esc(`${spanTag} Metered API`)}</span>${pillHtml}</div><div class="va-kpi-gauge-val v9-bill-kpi-val v9-mono-num">${esc(fmtUsd2(apiSpend))}</div><div class="va-kpi-gauge-stats v9-kpi-foot v9-bill-kpi-sub"><span>${esc(subTxt)}</span></div></div>`;
+    return `<div class="va-kpi-gauge-card v9-kpi-card v9-bill-kpi-card" data-billing-kpi="api_gov" data-state="${esc(pill.state)}"><div class="va-kpi-gauge-head v9-bill-kpi-head"><span class="va-kpi-gauge-label v9-bill-kpi-label">${esc(`${spanTag} ${pb ? "Project Metered API" : "Metered API"}`)}</span>${pillHtml}</div><div class="va-kpi-gauge-val v9-bill-kpi-val v9-mono-num">${esc(fmtUsd2(apiSpend))}</div><div class="va-kpi-gauge-stats v9-kpi-foot v9-bill-kpi-sub"><span>${esc(subTxt)}</span></div></div>`;
   }
 
   function renderHomeKpis(bundle, bmArg) {
@@ -368,12 +379,14 @@
   }
 
   function renderScopedKpis(bundle, pb) {
-    const spanTag = resolveSpanTag(bundle), tok = num(pb.tokens ?? (pb.session_cost_ledger || []).reduce((a, r) => a + num(r.tokens), 0));
-    const sessLbl = pb.session_count === 1 ? "session" : "sessions", mktVal = round2(pb.market_value_usd ?? pb.api_retail_value_usd);
-    return kpiCardHtml({
-      key: "proj_retail", label: `${spanTag} Project Market Value`, badge: `${num(pb.pool_share_pct).toFixed(1)}% share`, badgeOk: true,
-      value: fmtUsd2(mktVal), sub: `${fmtTok(tok)} tokens \u00b7 ${fmtNum(pb.session_count)} ${sessLbl} \u00b7 ${fmtNum(pb.steps)} steps`,
-    });
+    const span = resolveSpanTag(bundle), tok = num(pb.tokens ?? (pb.session_cost_ledger || []).reduce((a, r) => a + num(r.tokens), 0));
+    const proj = String(pb.project_name || pb.project_id || bundle?.project_scope?.project_name || bundle?.project_scope?.project_id || "Project"), directApi = round2(pb.direct_api_usd);
+    return [
+      kpiCardHtml({ key: "proj_retail", label: `${span} Project Market Value`, badge: `${fmtPct(pb.pool_share_pct)}% share`, badgeOk: true, value: fmtUsd2(pb.market_value_usd ?? pb.api_retail_value_usd), sub: `${proj} \u00b7 List equiv` }),
+      kpiCardHtml({ key: "proj_actual", label: `${span} Allocated True Cost`, badge: `${fmtUsd2(pb.allocated_plan_share_usd)} plan`, badgeOk: true, value: fmtUsd2(pb.true_allocated_cost_usd), sub: `Plan share + ${fmtUsd2(directApi)} direct API` }),
+      kpiCardHtml({ key: "proj_tokens", label: `${span} Project Tokens & Cache`, badge: `${fmtPct(pb.cache_hit_pct)}% cache`, badgeOk: num(pb.cache_hit_pct) > 0, value: fmtTok(tok), sub: `${fmtNum(pb.session_count || 0)} sessions \u00b7 ${fmtUsd2(pb.cache_savings_usd)} saved` }),
+      renderApiGovCard(bundle, { apiUsd: directApi }, span, pb),
+    ].join("");
   }
 
   function renderScopedLedgerCard(pb) {
@@ -391,7 +404,7 @@
     }).join("") : `<tr><td colspan="6" class="v9-cell-sub">No session billing records in this window.</td></tr>`;
     const sub = `${esc(pb.project_name || pb.project_id || "Project")} \u00b7 ${fmtNum(pb.session_count)} ${pb.session_count === 1 ? "session" : "sessions"}`;
     const head = `<tr>${sortTh("billing_sessions", "updated", "Updated")}${sortTh("billing_sessions", "title", "Session Title & Short ID", { type: "text" })}${sortTh("billing_sessions", "steps", "Steps", { cls: "num" })}${sortTh("billing_sessions", "tokens", "Tokens", { cls: "num" })}${sortTh("billing_sessions", "api", "Direct API $", { cls: "num" })}${sortTh("billing_sessions", "retail", "Market Value $", { cls: "num", html: '<span class="v9-hide-sm">Market Value $</span><span class="v9-show-sm">MKT VALUE</span>' })}</tr>`;
-    return `<article class="va-card v9-card v9-bill-card" aria-labelledby="v9BillLedgerTitle"><div class="v9-card-head"><h2 id="v9BillLedgerTitle" class="v9-card-title">Session &amp; Wave Cost Ledger</h2><span class="v9-card-sub">${sub}</span></div><div class="v9-bill-table-scroll" role="region" tabindex="0" aria-label="Session and wave cost ledger"><table class="v9-table booktabs v9-bill-table" data-v9-table="billing_sessions"><thead>${head}</thead><tbody>${body}</tbody></table></div></article>`;
+    return `<section id="v9ScopedLedgerCard" class="va-card v9-card v9-bill-card" aria-labelledby="v9BillLedgerTitle"><div class="v9-card-head"><h2 id="v9BillLedgerTitle" class="v9-card-title">Session &amp; Wave Cost Ledger</h2><span class="v9-card-sub">${sub}</span></div><div class="v9-bill-table-scroll" role="region" tabindex="0" aria-label="Session and wave cost ledger"><table class="v9-table booktabs v9-bill-table" data-v9-table="billing_sessions"><thead>${head}</thead><tbody>${body}</tbody></table></div></section>`;
   }
 
   function bindHostEvents(host) {
@@ -458,20 +471,27 @@
       const bm = V9.BillingMath?.computeBillingModel ? V9.BillingMath.computeBillingModel(bundle) : null;
       if (kpiGrid) kpiGrid.innerHTML = renderHomeKpis(bundle, bm);
       if (host) { host.innerHTML = `${poolPfx}${renderHomeProjectsCard(bundle)}`; bindHostEvents(host); }
-      V9.BillingProjectChart?.render?.(bundle, {
-        cardEl: getEl("v9HomeProjectsCard") || host?.querySelector?.("#v9HomeProjectsCard") || null,
-        hostEl: getEl("v9ProjectCostOverTimeChart") || host?.querySelector?.("#v9ProjectCostOverTimeChart") || null,
-      });
+      V9.BillingProjectChart?.render?.(bundle, { cardEl: getEl("v9HomeProjectsCard") || host?.querySelector?.("#v9HomeProjectsCard") || null, hostEl: getEl("v9ProjectCostOverTimeChart") || host?.querySelector?.("#v9ProjectCostOverTimeChart") || null });
     }
     const poolOpts = extTarget ? (extTarget.id === "v9DailyPoolCostChart" ? { hostEl: extTarget } : { cardEl: extTarget })
       : { cardEl: getEl("v9BillingDailyPoolCard") || host?.querySelector?.("#v9BillingDailyPoolCard") || null, hostEl: getEl("v9DailyPoolCostChart") || host?.querySelector?.("#v9DailyPoolCostChart") || null };
     V9.BillingPoolChart?.renderDailyPoolCostChart?.(bundle, poolOpts);
   }
 
-  if (typeof root.addEventListener === "function" && !V9._v9BillingClientListenersBound) {
+  if (typeof root.addEventListener === "function" && (!V9._v9BillingClientListenersBound || V9._v9BillingClientWin !== root)) {
     V9._v9BillingClientListenersBound = true;
+    V9._v9BillingClientWin = root;
     const onBillingChange = () => { const b = lastBundle || V9.state?.bundle; if (b && (getEl("v9BillingKpiGrid") || getEl("v9ClientBillingHost"))) render(b, lastActions); };
     ["v9-billing-overrides-changed", "v9-billing-changed", "v9-usd-style-changed", "v9-settings-changed", "v9-display-prefs-changed", "v9-budget-changed", "v9-theme-changed", "v9-palette-changed"].forEach((ev) => root.addEventListener(ev, onBillingChange));
+    let densityPending = false;
+    const onDensity = () => {
+      const raf = typeof root.requestAnimationFrame === "function" ? root.requestAnimationFrame.bind(root) : (typeof requestAnimationFrame === "function" ? requestAnimationFrame : null);
+      if (!raf) { resizeCharts(); return; }
+      if (densityPending) return;
+      densityPending = true;
+      try { raf(() => { densityPending = false; try { resizeCharts(); } catch (_e) {} }); } catch (_e) { densityPending = false; }
+    };
+    root.addEventListener("v9-density-changed", onDensity);
   }
 
   V9.BillingClient = { render, buildScopedFallback, formatClientSummaryMarkdown, resizeCharts, dispose };

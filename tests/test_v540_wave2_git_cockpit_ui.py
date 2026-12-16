@@ -623,10 +623,13 @@ const shellStructure = {
   hasDrawer: Boolean(drawerEl),
   drawerClosedInert: Boolean(drawerEl?.hasAttribute("inert")) && drawerEl?.getAttribute("data-open") === "false",
 };
+const railCountInit = railHost?.querySelector(".v9-git-rail-count")?.textContent || "";
+const railHdrLbl = railHost?.querySelector(".v9-git-rail-header-lbl")?.textContent || "";
 const totalRowsBefore = drawerHost.querySelectorAll(".v9-git-commit-row").length;
 const statusSel = elems.v9GitHost.querySelector('select[aria-label="Status filter"]');
 statusSel.value = "active"; statusSel.dispatchEvent(new ctx.Event("change"));
 const rowsAfterActive = drawerHost.querySelectorAll(".v9-git-commit-row").length;
+const railCountActive = railHost?.querySelector(".v9-git-rail-count")?.textContent || "";
 const statusSel2 = elems.v9GitHost.querySelector('select[aria-label="Status filter"]');
 statusSel2.value = "all"; statusSel2.dispatchEvent(new ctx.Event("change"));
 const rowsAfterAll = drawerHost.querySelectorAll(".v9-git-commit-row").length;
@@ -639,6 +642,19 @@ restoreBtn.click();
 const waAfterRestore = elems.v9GitHost.querySelector(".v9-git-workarea").getAttribute("data-files-collapsed");
 
 ctx.innerWidth = 1280;
+const railHdrBtn = elems.v9GitHost.querySelector(".v9-git-rail-header-btn");
+railHdrBtn.click();
+const railOpenState = {
+  open: elems.v9GitHost.querySelector("aside.v9-git-drawer").getAttribute("data-open"),
+  inert: elems.v9GitHost.querySelector("aside.v9-git-drawer").hasAttribute("inert"),
+  expanded: elems.v9GitHost.querySelector(".v9-git-rail-header-btn")?.getAttribute("aria-expanded"),
+};
+elems.v9GitHost.querySelector(".v9-git-rail-header-btn").click();
+const railClosedState = {
+  open: elems.v9GitHost.querySelector("aside.v9-git-drawer").getAttribute("data-open"),
+  inert: elems.v9GitHost.querySelector("aside.v9-git-drawer").hasAttribute("inert"),
+  expanded: elems.v9GitHost.querySelector(".v9-git-rail-header-btn")?.getAttribute("aria-expanded"),
+};
 const deskBtn = elems.v9GitHost.querySelector("[data-git-toggle-timeline]");
 const timelineBtnText = deskBtn?.textContent || "";
 deskBtn.click();
@@ -686,7 +702,7 @@ const childrenBeforeReset = elems.v9GitHost.children.length;
 V9.GitView.reset();
 console.log(JSON.stringify({
   rollupRows, sortedHotFirst, noInspectBtns, noShortShaOnRows, zeroSignalOmitted, activeClassAccurate, inlineRollupMetaOk, demoHomeGitBadge, demoDirtySum, synthGitBadge,
-  scopedProject, shellStructure, totalRowsBefore, rowsAfterActive, rowsAfterAll,
+  scopedProject, shellStructure, railCountInit, railHdrLbl, railCountActive, railOpenState, railClosedState, totalRowsBefore, rowsAfterActive, rowsAfterAll,
   waAfterCollapse, restoreText, waAfterRestore, timelineBtnText, deskOpenState, deskClosedState, mobOpenState, mobAfterSelect, lanePressed, fit340, fit780, unkText: unkOut.svg.textContent || "",
   childrenBeforeReset, childrenAfterReset: elems.v9GitHost.children.length,
 }));
@@ -697,9 +713,13 @@ console.log(JSON.stringify({
     assert out["synthGitBadge"] == 2 and 1 <= out["demoHomeGitBadge"] < out["demoDirtySum"]
     assert out["scopedProject"] == "agy-nexus-mcp"
     sh = out["shellStructure"]
-    assert sh["hasShell"] and sh["childCount"] == 2 and sh["hasMainStage"] and sh["hasDrawerHost"]
-    assert sh["hasRailHost"] is False and sh["hasMobHost"] is False and sh["hasInspectorWorkarea"]
+    assert sh["hasShell"] and sh["childCount"] == 3 and sh["hasMainStage"] and sh["hasDrawerHost"]
+    assert sh["hasRailHost"] is True and sh["hasMobHost"] is False and sh["hasInspectorWorkarea"]
     assert sh["hasScrim"] and sh["hasDrawer"] and sh["drawerClosedInert"] is True
+    assert out["railHdrLbl"] == "Timeline" and re.fullmatch(r"\d+", out["railCountInit"])
+    assert re.fullmatch(rf"{out['rowsAfterActive']}/\d+", out["railCountActive"])
+    assert out["railOpenState"] == {"open": "true", "inert": False, "expanded": "true"}
+    assert out["railClosedState"] == {"open": "false", "inert": True, "expanded": "false"}
     assert 0 < out["rowsAfterActive"] < out["totalRowsBefore"] and out["rowsAfterAll"] == out["totalRowsBefore"]
     assert out["waAfterCollapse"] == "true" and out["restoreText"].startswith("Show Files (") and out["waAfterRestore"] == "false"
     assert re.fullmatch(r"Timeline \(\d+\)", out["timelineBtnText"])
@@ -965,6 +985,12 @@ const tipTabs = diffBand.querySelectorAll("[data-diff-scope]").map((b) => b.getA
 const moreFilesText = pane.querySelector(".v9-git-files-more-btn")?.textContent || "";
 pane.querySelector(".v9-git-files-more-btn").click();
 const stagedAfterExpand = pane.querySelectorAll('[data-file-scope="staged"]').length;
+V9.GitInspector.renderInspector(pane, {
+  model, selection: V9.GitData.resolveNodeSelection(model, "c30e71a8"), diffScope: "commit",
+  commitFiles: Array.from({ length: 18 }, (_, i) => ({ path: `src/cf${i}.py`, status: "modified", added: 2, deleted: 1 })),
+  diffContainer: diffBand,
+});
+const moreCommitFilesText = pane.querySelector(".v9-git-files-more-btn")?.textContent || "";
 const origRepos = V9.GitData.fetchRepos, origCockpit = V9.GitData.fetchProjectCockpit, origDiff = V9.GitData.fetchDiff;
 let autoDiffArgs = null, commitAutoArgs = null;
 V9.GitData.fetchRepos = async () => ({ repos: [
@@ -1002,11 +1028,33 @@ await new Promise((r) => setTimeout(r, 20));
 const commitAutoDiffPath = elems.v9GitHost.querySelector(".v9-git-diff-path")?.textContent || "";
 const commitAutoActiveFile = elems.v9GitHost.querySelector(".v9-git-file-btn.is-active")?.getAttribute("data-file-path") || "";
 
+const shellEl = elems.v9GitHost.querySelector(".v9-git-scoped-shell");
+const waEl = shellEl?.querySelector(".v9-git-workarea");
+if (waEl && typeof waEl.style.removeProperty !== "function") waEl.style.removeProperty = (k) => { delete waEl.style[k]; };
+elems.v9Row2Bar.getBoundingClientRect = () => ({ top: 44, bottom: 97, height: 53, left: 0, right: 1280, width: 1280 });
+if (shellEl) shellEl.getBoundingClientRect = () => ({ top: 97, bottom: 890, height: 793, left: 20, right: 1240, width: 1220 });
+if (waEl) waEl.getBoundingClientRect = () => ({ top: 245, bottom: 890, height: 645, left: 20, right: 1164, width: 1144 });
+ctx.innerWidth = 1280; ctx.innerHeight = 900; ctx.scrollY = 0;
+V9.GitRail.syncLayoutGeometry();
+const geomDesk = {
+  stickyTop: shellEl?.style.getPropertyValue("--v9-git-sticky-top") || "",
+  drawerRight: shellEl?.style.getPropertyValue("--v9-git-drawer-right") || "",
+  workareaH: waEl?.style.getPropertyValue("--v9-git-workarea-h") || "",
+};
+ctx.innerHeight = 400;
+V9.GitRail.syncLayoutGeometry();
+const geomMinWorkareaH = waEl?.style.getPropertyValue("--v9-git-workarea-h") || "";
+ctx.innerWidth = 390; ctx.innerHeight = 900;
+V9.GitRail.syncLayoutGeometry();
+const geomMobWorkareaH = waEl?.style.getPropertyValue("--v9-git-workarea-h") || "";
+ctx.innerWidth = 1440; delete elems.v9Row2Bar.getBoundingClientRect;
+
 V9.GitData.fetchRepos = origRepos; V9.GitData.fetchProjectCockpit = origCockpit; V9.GitData.fetchDiff = origDiff; V9.GitView.reset();
 console.log(JSON.stringify({
   stubDx: stubM ? Number(stubM[3]) - Number(stubM[1]) : -1, stubDy: stubM ? Number(stubM[4]) - Number(stubM[2]) : -1, stubDash: stubEdge?.dash || "",
-  inspTitle, badgeCount, effortBadges, metaInline, treeSibling, commitTabs, wrapNoPill, tipTabs, moreFilesText, stagedAfterExpand,
+  inspTitle, badgeCount, effortBadges, metaInline, treeSibling, commitTabs, wrapNoPill, tipTabs, moreFilesText, stagedAfterExpand, moreCommitFilesText,
   autoDiffArgs, autoStagedActive, autoDiffPath, commitAutoArgs, commitAutoDiffPath, commitAutoActiveFile, primaryCards, sibOpen, sibCards,
+  geomDesk, geomMinWorkareaH, geomMobWorkareaH,
 }));
 """
     out = _run_git_vm(tmp_path, "v540_wave2c_fixes.cjs", body)
@@ -1015,10 +1063,13 @@ console.log(JSON.stringify({
     assert "\u00b7" in out["metaInline"] and out["treeSibling"] is True and out["commitTabs"] == []
     assert out["wrapNoPill"] is True and out["tipTabs"] == ["unstaged", "staged"]
     assert out["moreFilesText"] == "Show 18 more staged files" and out["stagedAfterExpand"] == 28
+    assert out["moreCommitFilesText"] == "Show 8 more commit files" and "files files" not in out["moreCommitFilesText"]
     assert out["autoDiffArgs"] == {"scope": "staged", "path": "src/staged_src.py"} and out["autoStagedActive"] is True and out["autoDiffPath"] == "src/staged_src.py"
     assert out["commitAutoArgs"] == {"scope": "commit", "commit": "c30e71a8", "path": ""}
     assert out["commitAutoDiffPath"] == "src/authored_commit.py" and out["commitAutoActiveFile"] == "src/authored_commit.py"
     assert out["primaryCards"] == 2 and out["sibOpen"] is False and out["sibCards"] == 1
+    assert out["geomDesk"] == {"stickyTop": "97px", "drawerRight": "40px", "workareaH": "654px"}
+    assert out["geomMinWorkareaH"] == "320px" and out["geomMobWorkareaH"] == ""
     git_css = (V9_DIR / "v9_git.css").read_text(encoding="utf-8")
     rail_css = (V9_DIR / "v9_git_rail.css").read_text(encoding="utf-8")
     assert re.search(r"\.v9-git-inspector-pane\s*\{[^}]*border:\s*none[^}]*background:\s*transparent", git_css, re.S)
@@ -1029,14 +1080,24 @@ console.log(JSON.stringify({
     for css_txt in (git_css, rail_css):
         assert not re.search(r"#v9MobileBottomNav[^{]*\.v9-bnav-(?:badge|tab)\b", css_txt)
         assert ".v9-bnav-badge" not in css_txt and ".v9-bnav-tab" not in css_txt
-    assert not re.search(r"grid-template-columns:[^;]*\b7[26]px\b", rail_css)
-    assert re.search(r"@media\s*\(min-width:\s*768px\)\s*\{(?:[^{}]|\{[^{}]*\})*\.v9-git-workarea\s*\{[^}]*minmax\(240px,\s*260px\)", rail_css, re.S)
-    assert re.search(r"@media\s*\(min-width:\s*820px\)\s*\{\s*\.v9-git-drawer\s*\{\s*width:\s*480px", rail_css, re.S)
-    assert re.search(r"@media\s*\(min-width:\s*1025px\)\s*\{\s*\.v9-git-drawer\s*\{\s*width:\s*480px", rail_css, re.S)
+    assert re.search(r"@media\s*\(min-width:\s*768px\)\s*\{(?:[^{}]|\{[^{}]*\})*\.v9-git-workarea\s*\{[^}]*minmax\(240px,\s*260px\)[^}]*var\(--v9-git-workarea-h,\s*calc\(100dvh\s*-\s*245px\)\)", rail_css, re.S)
+    m_860 = re.search(r"@media\s*\(min-width:\s*860px\)\s*\{((?:[^{}]|\{[^{}]*\})*)\}", rail_css, re.S)
+    assert m_860 is not None
+    blk_860 = m_860.group(1)
+    assert re.search(r"\.v9-git-scoped-shell\s*\{[^}]*grid-template-columns:\s*minmax\(0,\s*1fr\)\s*72px;", blk_860, re.S)
+    assert re.search(r"\.v9-git-insp-head\s+\[data-git-toggle-timeline\],\s*\.v9-git-insp-head\s+\.v9-git-timeline-btn\s*\{\s*display:\s*none;\s*\}", blk_860, re.S)
+    assert re.search(r"\.v9-git-drawer-scrim\s*\{\s*display:\s*none;\s*\}", blk_860, re.S)
+    assert re.search(r"\.v9-git-rail-panel\s*\{[^}]*inset-block-start:\s*var\(--v9-git-sticky-top,\s*97px\);", blk_860, re.S)
+    assert re.search(r"\.v9-git-drawer\s*\{[^}]*inset-block-start:\s*var\(--v9-git-sticky-top,\s*97px\);[^}]*min\(440px,\s*calc\(100vw\s*-\s*24px\)\)[^}]*z-index:\s*35;", blk_860, re.S)
+    m_1025 = re.search(r"@media\s*\(min-width:\s*1025px\)\s*\{((?:[^{}]|\{[^{}]*\})*)\}", rail_css, re.S)
+    assert m_1025 is not None
+    blk_1025 = m_1025.group(1)
+    assert re.search(r"\.v9-git-scoped-shell\s*\{[^}]*grid-template-columns:\s*minmax\(0,\s*1fr\)\s*76px;", blk_1025, re.S)
+    assert re.search(r"\.v9-git-drawer\s*\{[^}]*inline-size:\s*480px;\s*width:\s*480px;", blk_1025, re.S)
     assert re.search(r"@media\s*\(min-width:\s*1440px\)\s*\{.*?\.v9-git-drawer-pin", rail_css, re.S)
     assert re.search(r"\.v9-git-insp-head\s+\.v9-git-pill\.is-wave\s*\{[^}]*overflow-wrap:\s*anywhere", rail_css, re.S)
     cockpit_css = (V9_DIR / "v9_cockpit.css").read_text(encoding="utf-8")
-    assert re.search(r"#v9MobileBottomNav\.v9-bottom-nav\s+\.v9-bnav-badge\s*\{[^}]*inset-block-start:\s*1px;[^}]*calc\(50%\s*-\s*27px\)", cockpit_css, re.S)
+    assert re.search(r"#v9MobileBottomNav\.v9-bottom-nav\s+\.v9-bnav-badge\s*\{[^}]*inset-block-start:\s*2px;[^}]*inset-inline-start:\s*calc\(50%\s*\+\s*8px\);[^}]*inset-inline-end:\s*auto;", cockpit_css, re.S)
 
 
 def test_v540_wave2c_normalize_repo_is_registered_and_css_dock(tmp_path: Path) -> None:
@@ -1229,3 +1290,407 @@ console.log(JSON.stringify({
     assert out["badgeBeforeClear"] == "2" and out["badgeScopedAfterNull"] == "0"
     assert out["homeBadgeAfterNull"] == {"count": 0, "tab": "0", "bnav": "0"}
     assert out["scopedAfterExplicitNull"] == "0" and out["homeBadgeAfterExplicit"] == {"count": 9, "tab": "9"}
+
+
+def test_v540_vm_wave2e_dual_review_regressions(tmp_path: Path) -> None:
+    """Verify detached-child outside-click, filtered rail re-render counts/SVG, touch pointerup+click, desktop focus preservation, and singular 1-file label."""
+    body = r"""
+const origCockpit = V9.GitData.fetchProjectCockpit, origDiff = V9.GitData.fetchDiff, origGCS = ctx.getComputedStyle;
+const now = Date.now();
+const commits35 = Array.from({ length: 35 }, (_, i) => ({
+  sha: `d${String(i).padStart(7, "0")}`,
+  branch: i < 5 ? "feat/a" : "main",
+  lane: i < 5 ? 2 : 0,
+  subject: i < 5 ? `target match ${i}` : `base commit ${i}`,
+  authored_at: new Date(now - (i + 1) * 60000).toISOString(),
+  parents: i < 34 ? [`d${String(i + 1).padStart(7, "0")}`] : [],
+}));
+const regModel = {
+  repo_id: "agy-nexus-mcp", default_branch: "main", head_branch: "main",
+  branches: [
+    { name: "main", lane: 0, is_base: true },
+    { name: "develop", lane: 1 },
+    { name: "feat/a", lane: 2 },
+    { name: "origin/dependabot/pkg-1", lane: 0, is_remote: true },
+    { name: "origin/dependabot/pkg-2", lane: 0, is_remote: true },
+    { name: "origin/feat/remote-x", lane: 3, is_remote: true },
+  ],
+  uncommitted_nodes: [],
+  commits: commits35,
+};
+
+// 1. Desktop >= 860px outside-click on detached re-rendered child inside open unpinned drawer stays OPEN; stage closes
+ctx.innerWidth = 1280;
+V9.GitData.fetchProjectCockpit = async () => regModel;
+V9.GitData.fetchDiff = async () => ({ diff_text: "" });
+V9.state.soloProject = "agy-nexus-mcp";
+await V9.GitView.init(elems.v9GitHost);
+const stage = elems.v9GitHost.querySelector(".v9-git-stage");
+const hdrBtn = elems.v9GitHost.querySelector(".v9-git-rail-header-btn");
+const drawer = elems.v9GitHost.querySelector("aside.v9-git-drawer");
+const realClick = (el) => {
+  const path = [];
+  for (let p = el; p; p = p.parentElement) {
+    if (p.nodeType === 1 && typeof p.matches !== "function") p.matches = (s) => p.closest(s) === p;
+    path.push(p);
+  }
+  const ev = { type: "click", target: el, bubbles: true, preventDefault() {}, stopPropagation() { ev._stop = true; }, composedPath: () => path.slice() };
+  for (const node of path) {
+    if (ev._stop) break;
+    ev.currentTarget = node;
+    ((node._ev && node._ev.click) || []).slice().forEach((fn) => fn(ev));
+  }
+  if (!ev._stop) document.dispatchEvent(ev);
+};
+hdrBtn.click();
+await new Promise((r) => setTimeout(r, 100));
+const legMore = drawer.querySelector(".v9-git-legend-more");
+realClick(legMore);
+const openAfterLegMore = drawer.getAttribute("data-open");
+const laneChip = drawer.querySelector('.v9-git-lane-chip[data-lane="2"]');
+realClick(laneChip);
+const openAfterLaneChip = drawer.getAttribute("data-open");
+const laneChipReset = drawer.querySelector('.v9-git-lane-chip[data-lane="2"]');
+realClick(laneChipReset);
+const moreBtn = drawer.querySelector(".v9-git-more-btn");
+realClick(moreBtn);
+const openAfterMoreBtn = drawer.getAttribute("data-open");
+realClick(stage);
+const openAfterStage = drawer.getAttribute("data-open");
+
+// 4. Desktop >= 860px commit selection from open unpinned drawer preserves focus on .v9-git-rail-header-btn when [data-git-toggle-timeline] is display:none
+ctx.getComputedStyle = (el) => {
+  const isHiddenToggle = Boolean(el && ((el.hasAttribute && el.hasAttribute("data-git-toggle-timeline")) || (el.classList && (el.classList.contains("v9-git-mobile-timeline-btn") || el.classList.contains("v9-git-mobile-trigger-host")))));
+  return { display: isHiddenToggle ? "none" : "block", visibility: "visible", getPropertyValue: () => "" };
+};
+elems.v9GitHost.querySelector(".v9-git-rail-header-btn").click();
+const rowToSel = elems.v9GitHost.querySelector('.v9-git-commit-row[data-node-id="d0000001"]');
+rowToSel.focus();
+rowToSel.click();
+await new Promise((r) => setTimeout(r, 20));
+const deskFocusAfterSelect = {
+  open: elems.v9GitHost.querySelector("aside.v9-git-drawer").getAttribute("data-open"),
+  activeIsRailHdr: document.activeElement === elems.v9GitHost.querySelector(".v9-git-rail-header-btn"),
+  notInDrawer: !elems.v9GitHost.querySelector("aside.v9-git-drawer").contains(document.activeElement),
+};
+ctx.getComputedStyle = origGCS;
+V9.GitView.reset();
+
+// 2. V9.GitRail.renderRailAndDrawer preserves matchedSet filtered .v9-git-rail-count (N/M) and filtered SVG nodes across re-renders
+const rH = document.createElement("div"), dH = document.createElement("div"), mH = document.createElement("div");
+document.body.append(rH, dH, mH);
+const renderFilt = (selId) => V9.GitRail.renderRailAndDrawer(
+  { railHost: rH, drawerHost: dH, mobileTriggerHost: mH },
+  { model: regModel, selectedId: selId, searchQuery: "target match", onSelectNode: (_raw, row) => renderFilt(row.id) }
+);
+renderFilt("d0000000");
+const railCountBefore = rH.querySelector(".v9-git-rail-count")?.textContent || "";
+const svgNodesBefore = rH.querySelector("svg")?.querySelectorAll(".v9-git-node").length || 0;
+const svgDotsBefore = rH.querySelector("svg")?.querySelectorAll("circle").length || 0;
+dH.querySelector('.v9-git-commit-row[data-node-id="d0000002"]').click();
+const railCountAfter = rH.querySelector(".v9-git-rail-count")?.textContent || "";
+const svgNodesAfter = rH.querySelector("svg")?.querySelectorAll(".v9-git-node").length || 0;
+const svgDotsAfter = rH.querySelector("svg")?.querySelectorAll("circle").length || 0;
+const filteredRowsAfter = dH.querySelectorAll(".v9-git-commit-row").length;
+
+// 3. Touch pointerup followed by click on .v9-git-rail-header-btn opens then closes drawer cleanly
+const rH3 = document.createElement("div"), dH3 = document.createElement("div"), mH3 = document.createElement("div");
+document.body.append(rH3, dH3, mH3);
+V9.GitRail.renderRailAndDrawer({ railHost: rH3, drawerHost: dH3, mobileTriggerHost: mH3 }, { model: regModel, selectedId: "d0000000" });
+const hdrBtn3 = rH3.querySelector(".v9-git-rail-header-btn"), drawer3 = dH3.querySelector("aside.v9-git-drawer");
+hdrBtn3.dispatchEvent({ type: "pointerup", pointerType: "touch" });
+hdrBtn3.click();
+const touchOpen = { open: drawer3.getAttribute("data-open"), inert: drawer3.hasAttribute("inert") };
+hdrBtn3.dispatchEvent({ type: "pointerup", pointerType: "touch" });
+hdrBtn3.click();
+const touchClosed = { open: drawer3.getAttribute("data-open"), inert: drawer3.hasAttribute("inert") };
+V9.GitRail.destroy();
+
+// 5. Singular "Show 1 more commit file" when a commit has 11 changed files
+const pane11 = document.createElement("div"), diff11 = document.createElement("div");
+V9.GitInspector.renderInspector(pane11, {
+  model: regModel,
+  selection: V9.GitData.resolveNodeSelection(regModel, "d0000000"),
+  diffScope: "commit",
+  commitFiles: Array.from({ length: 11 }, (_, i) => ({ path: `src/sf${i}.py`, status: "modified", added: 1, deleted: 0 })),
+  diffContainer: diff11,
+});
+const singularMoreText = pane11.querySelector(".v9-git-files-more-btn")?.textContent || "";
+
+V9.GitData.fetchProjectCockpit = origCockpit;
+V9.GitData.fetchDiff = origDiff;
+ctx.innerWidth = 1440;
+console.log(JSON.stringify({
+  hasTargets: Boolean(legMore && laneChip && moreBtn),
+  openAfterLegMore, openAfterLaneChip, openAfterMoreBtn, openAfterStage,
+  deskFocusAfterSelect,
+  railCountBefore, railCountAfter, svgNodesBefore, svgNodesAfter, svgDotsBefore, svgDotsAfter, filteredRowsAfter,
+  touchOpen, touchClosed, singularMoreText,
+}));
+"""
+    out = _run_git_vm(tmp_path, "v540_wave2e_dual_review.cjs", body)
+    assert out["hasTargets"] is True
+    assert out["openAfterLegMore"] == "true" and out["openAfterLaneChip"] == "true" and out["openAfterMoreBtn"] == "true"
+    assert out["openAfterStage"] == "false"
+    assert out["deskFocusAfterSelect"] == {"open": "false", "activeIsRailHdr": True, "notInDrawer": True}
+    assert out["railCountBefore"] == "5/35" and out["railCountAfter"] == "5/35"
+    assert out["svgNodesBefore"] == 5 and out["svgNodesAfter"] == 5 and out["svgDotsBefore"] == 15 and out["svgDotsAfter"] == 15
+    assert out["filteredRowsAfter"] == 5
+    assert out["touchOpen"] == {"open": "true", "inert": False}
+    assert out["touchClosed"] == {"open": "false", "inert": True}
+    assert out["singularMoreText"] == "Show 1 more commit file"
+
+
+def test_v540_pass1b_full_width_flush_drawer_and_860px_kpi(tmp_path: Path) -> None:
+    """Verify full-width Git cockpit stage, 860px rail hiding, 920px KPI 2x2 layout, 0px drawer offset, and Escape/Close focus restoration."""
+    chrome_css = (V9_DIR / "v9_workbench_chrome.css").read_text(encoding="utf-8")
+    rail_css = (V9_DIR / "v9_git_rail.css").read_text(encoding="utf-8")
+
+    # a) Uncap #v9GitView with .v9-git-scoped-shell while keeping other cockpit stages at 1480px
+    assert re.search(
+        r"\.v9-cockpit-stage:is\(#v9AnalyticsView,\s*#v9BillingView,\s*#v9HandoffsView,\s*#v9RelaysView,\s*(?:#v9DocsView,\s*)?#v9GitView\)\s*\{[^}]*max-inline-size:\s*var\(--v9-stage-max,\s*1480px\);",
+        chrome_css,
+        re.S,
+    )
+    for css_txt in (chrome_css, rail_css):
+        assert re.search(
+            r"#v9GitView\.v9-cockpit-stage:has\(\.v9-git-scoped-shell\)\s*\{[^}]*inline-size:\s*100%;[^}]*max-inline-size:\s*none;[^}]*margin-inline:\s*0;",
+            css_txt,
+            re.S,
+        )
+
+    # b) @media (min-width: 860px) hides .v9-git-rail-panel when open while keeping .v9-git-rail-host display: block
+    m_860 = re.search(r"@media\s*\(min-width:\s*860px\)\s*\{((?:[^{}]|\{[^{}]*\})*)\}", rail_css, re.S)
+    assert m_860 is not None
+    blk_860 = m_860.group(1)
+    assert re.search(r"\.v9-git-rail-host\s*\{[^}]*display:\s*block;", blk_860, re.S)
+    assert re.search(
+        r'\.v9-git-scoped-shell\[data-rail-open="true"\]\s+\.v9-git-rail-panel,\s*'
+        r'\.v9-git-scoped-shell:has\(>\s*\.v9-git-drawer-host\s+\.v9-git-drawer\[data-open="true"\]\)\s+\.v9-git-rail-panel\s*\{'
+        r"\s*visibility:\s*hidden;\s*pointer-events:\s*none;\s*\}",
+        blk_860,
+        re.S,
+    )
+
+    # c) @media (max-width: 920px) sets #v9GitKpiGrid to 2 columns and keeps .v9-git-kpi-tok nowrap
+    for css_txt in (rail_css, chrome_css):
+        m_920 = re.search(r"@media\s*\(max-width:\s*920px\)\s*\{((?:[^{}]|\{[^{}]*\})*)\}", css_txt, re.S)
+        assert m_920 is not None
+        blk_920 = m_920.group(1)
+        assert re.search(r"#v9GitKpiGrid[^{]*\{\s*grid-template-columns:\s*repeat\(2,\s*minmax\(0,\s*1fr\)\);", blk_920, re.S)
+        assert re.search(r"\.v9-git-kpi-tok\s*\{\s*white-space:\s*nowrap;\s*\}", blk_920, re.S)
+
+    # d) Node VM: 0px scrollbar-gutter drawer offset + data-rail-open reset before Escape/Close focus restoration
+    body = r"""
+const origCockpit = V9.GitData.fetchProjectCockpit, origDiff = V9.GitData.fetchDiff, origGCS = ctx.getComputedStyle;
+const now = Date.now();
+const sampleModel = {
+  repo_id: "sample-repo", default_branch: "main", head_branch: "main",
+  branches: [{ name: "main", lane: 0, is_base: true }, { name: "feat/ui", lane: 1 }],
+  uncommitted_nodes: [],
+  commits: [
+    { sha: "c0000001", branch: "feat/ui", lane: 1, subject: "feat commit", authored_at: new Date(now - 60000).toISOString(), parents: ["c0000000"] },
+    { sha: "c0000000", branch: "main", lane: 0, subject: "init commit", authored_at: new Date(now - 120000).toISOString(), parents: [] },
+  ],
+};
+ctx.innerWidth = 1905;
+V9.GitData.fetchProjectCockpit = async () => sampleModel;
+V9.GitData.fetchDiff = async () => ({ diff_text: "" });
+V9.state.soloProject = "sample-repo";
+await V9.GitView.init(elems.v9GitHost);
+
+const shell = elems.v9GitHost.querySelector(".v9-git-scoped-shell");
+const hdrBtn = elems.v9GitHost.querySelector(".v9-git-rail-header-btn");
+const drawer = elems.v9GitHost.querySelector("aside.v9-git-drawer");
+const closeBtn = elems.v9GitHost.querySelector(".v9-git-drawer-close");
+
+document.documentElement.clientWidth = 1920;
+document.body.clientWidth = 1905;
+shell.getBoundingClientRect = () => ({ left: 0, right: 1905, width: 1905, top: 97, bottom: 1080, height: 983 });
+V9.GitRail.syncLayoutGeometry();
+const drawerRightZeroGutter = shell.style.getPropertyValue("--v9-git-drawer-right");
+document.documentElement.clientWidth = 0;
+document.body.clientWidth = 0;
+delete shell.getBoundingClientRect;
+
+ctx.getComputedStyle = (el) => {
+  const isHiddenToggle = Boolean(el && ((el.hasAttribute && el.hasAttribute("data-git-toggle-timeline")) || (el.classList && (el.classList.contains("v9-git-mobile-timeline-btn") || el.classList.contains("v9-git-mobile-trigger-host")))));
+  const railHidden = Boolean(
+    el && el.classList && el.classList.contains("v9-git-rail-panel")
+    && el.closest?.(".v9-git-scoped-shell")?.getAttribute("data-rail-open") === "true"
+  );
+  return { display: isHiddenToggle ? "none" : "block", visibility: railHidden ? "hidden" : "visible", getPropertyValue: () => "" };
+};
+
+const origHdrFocus = hdrBtn.focus.bind(hdrBtn);
+let railOpenAtEscapeFocus = null;
+let railOpenAtCloseFocus = null;
+hdrBtn.focus = (opts) => {
+  if (railOpenAtEscapeFocus === null) railOpenAtEscapeFocus = shell.getAttribute("data-rail-open");
+  else if (railOpenAtCloseFocus === null) railOpenAtCloseFocus = shell.getAttribute("data-rail-open");
+  return origHdrFocus(opts);
+};
+
+hdrBtn.click();
+const railOpenAfterOpen1 = shell.getAttribute("data-rail-open");
+closeBtn.focus();
+document.dispatchEvent({ type: "keydown", key: "Escape" });
+const afterEscape = {
+  railOpenAttr: shell.getAttribute("data-rail-open"),
+  drawerOpen: drawer.getAttribute("data-open"),
+  activeIsRailHdr: document.activeElement === hdrBtn,
+  railOpenAtFocus: railOpenAtEscapeFocus,
+};
+
+hdrBtn.click();
+const railOpenAfterOpen2 = shell.getAttribute("data-rail-open");
+closeBtn.focus();
+closeBtn.click();
+const afterCloseBtn = {
+  railOpenAttr: shell.getAttribute("data-rail-open"),
+  drawerOpen: drawer.getAttribute("data-open"),
+  activeIsRailHdr: document.activeElement === hdrBtn,
+  railOpenAtFocus: railOpenAtCloseFocus,
+};
+
+hdrBtn.focus = origHdrFocus;
+ctx.getComputedStyle = origGCS;
+V9.GitView.reset();
+V9.GitData.fetchProjectCockpit = origCockpit;
+V9.GitData.fetchDiff = origDiff;
+ctx.innerWidth = 1440;
+console.log(JSON.stringify({
+  drawerRightZeroGutter,
+  railOpenAfterOpen1,
+  afterEscape,
+  railOpenAfterOpen2,
+  afterCloseBtn,
+}));
+"""
+    out = _run_git_vm(tmp_path, "v540_pass1b_flush_drawer.cjs", body)
+    assert out["drawerRightZeroGutter"] == "0px"
+    assert out["railOpenAfterOpen1"] == "true"
+    assert out["afterEscape"] == {"railOpenAttr": "false", "drawerOpen": "false", "activeIsRailHdr": True, "railOpenAtFocus": "false"}
+    assert out["railOpenAfterOpen2"] == "true"
+    assert out["afterCloseBtn"] == {"railOpenAttr": "false", "drawerOpen": "false", "activeIsRailHdr": True, "railOpenAtFocus": "false"}
+
+
+def test_v540_pass1b_pinned_close_focus_aria_and_hover_guard(tmp_path: Path) -> None:
+    """Verify open focus moves to closeBtn, pinned close unpins & restores focus, focus exits before aria-hidden, and in-bounds pointerleave guard."""
+    body = r"""
+const origGCS = ctx.getComputedStyle;
+const now = Date.now();
+const sampleModel = {
+  repo_id: "sample-repo", default_branch: "main", head_branch: "main",
+  branches: [{ name: "main", lane: 0, is_base: true }, { name: "feat/ui", lane: 1 }],
+  uncommitted_nodes: [],
+  commits: [
+    { sha: "c0000001", branch: "feat/ui", lane: 1, subject: "feat commit", authored_at: new Date(now - 60000).toISOString(), parents: ["c0000000"] },
+    { sha: "c0000000", branch: "main", lane: 0, subject: "init commit", authored_at: new Date(now - 120000).toISOString(), parents: [] },
+  ],
+};
+const shell = document.createElement("div");
+shell.className = "v9-git-scoped-shell";
+const railHost = document.createElement("div"); railHost.className = "v9-git-rail-host";
+const drawerHost = document.createElement("div"); drawerHost.className = "v9-git-drawer-host";
+const mobHost = document.createElement("div"); mobHost.className = "v9-git-mobile-trigger-host";
+shell.append(railHost, drawerHost, mobHost);
+document.body.appendChild(shell);
+
+ctx.getComputedStyle = (el) => {
+  const isDesk = (ctx.innerWidth || 1024) >= 860;
+  const isMob = Boolean(el?.classList && (el.classList.contains("v9-git-mobile-timeline-btn") || el.classList.contains("v9-git-mobile-trigger-host")));
+  const isRailHost = Boolean(el?.classList && el.classList.contains("v9-git-rail-host"));
+  const railHidden = Boolean(isDesk && el?.classList?.contains("v9-git-rail-panel") && shell.getAttribute("data-rail-open") === "true");
+  const hiddenDisplay = (isDesk && isMob) || (!isDesk && isRailHost);
+  return { display: hiddenDisplay ? "none" : "block", visibility: railHidden ? "hidden" : "visible", getPropertyValue: () => "" };
+};
+
+ctx.innerWidth = 1440;
+V9.GitRail.renderRailAndDrawer({ railHost, drawerHost, mobileTriggerHost: mobHost }, { model: sampleModel, selectedId: "c0000001" });
+const panel = railHost.querySelector(".v9-git-rail-panel");
+const hdrBtn = railHost.querySelector(".v9-git-rail-header-btn");
+const drawer = drawerHost.querySelector("aside.v9-git-drawer");
+const pinBtn = drawerHost.querySelector(".v9-git-drawer-pin");
+const closeBtn = drawerHost.querySelector(".v9-git-drawer-close");
+const mobBtn = mobHost.querySelector(".v9-git-mobile-timeline-btn");
+
+// 1. Opening via hdrBtn, .v9-git-node, and .v9-git-mobile-timeline-btn moves focus to closeBtn
+hdrBtn.focus(); hdrBtn.click();
+const focusAfterHdrOpen = document.activeElement === closeBtn;
+closeBtn.click();
+
+const nodeEl = panel.querySelector('.v9-git-node[data-node-id="c0000000"]');
+nodeEl.focus(); nodeEl.click();
+const focusAfterNodeOpen = document.activeElement === closeBtn;
+closeBtn.click();
+
+ctx.innerWidth = 390;
+mobBtn.focus(); mobBtn.click();
+const focusAfterMobOpen = document.activeElement === closeBtn;
+closeBtn.click();
+const focusAfterMobClose = document.activeElement === mobBtn;
+
+// 2. Closing a pinned drawer via closeBtn unpins & restores focus to hdrBtn
+ctx.innerWidth = 1440;
+hdrBtn.click();
+pinBtn.click();
+const pinnedAttrs = { drawer: drawer.getAttribute("data-pinned"), shell: shell.getAttribute("data-drawer-pinned") };
+closeBtn.click();
+const afterPinnedClose = {
+  drawerOpen: drawer.getAttribute("data-open"), drawerPinned: drawer.getAttribute("data-pinned"),
+  shellRailOpen: shell.getAttribute("data-rail-open"), shellDrawerPinned: shell.getAttribute("data-drawer-pinned"),
+  activeIsHdr: document.activeElement === hdrBtn,
+};
+
+// 3. Focus leaves drawer BEFORE aria-hidden="true" / inert is applied on Escape & Close
+const origDrawerSetAttr = drawer.setAttribute.bind(drawer);
+const focusInsideAtAriaHidden = [];
+drawer.setAttribute = (k, v) => {
+  if (k === "aria-hidden" && String(v) === "true") focusInsideAtAriaHidden.push(drawer.contains(document.activeElement));
+  return origDrawerSetAttr(k, v);
+};
+hdrBtn.click();
+const escHadFocusInside = drawer.contains(document.activeElement);
+document.dispatchEvent({ type: "keydown", key: "Escape" });
+hdrBtn.click();
+const closeHadFocusInside = drawer.contains(document.activeElement);
+closeBtn.click();
+drawer.setAttribute = origDrawerSetAttr;
+
+// 4. Hover-open synthetic in-bounds pointerleave stays open; out-of-bounds closes
+panel.getBoundingClientRect = () => ({ left: 1829, right: 1905, top: 100, bottom: 900, width: 76, height: 800 });
+panel.dispatchEvent({ type: "pointerenter", pointerType: "mouse", bubbles: false });
+await new Promise((r) => setTimeout(r, 170));
+const hoverOpenAt170ms = drawer.getAttribute("data-open");
+panel.dispatchEvent({ type: "pointerleave", pointerType: "mouse", clientX: 1870, clientY: 300, bubbles: false });
+await new Promise((r) => setTimeout(r, 260));
+const hoverAfterInBoundsLeave = drawer.getAttribute("data-open");
+panel.dispatchEvent({ type: "pointerleave", pointerType: "mouse", clientX: 1400, clientY: 300, bubbles: false });
+await new Promise((r) => setTimeout(r, 260));
+const hoverAfterOutBoundsLeave = drawer.getAttribute("data-open");
+
+delete panel.getBoundingClientRect;
+V9.GitRail.destroy();
+document.body.removeChild(shell);
+ctx.getComputedStyle = origGCS;
+ctx.innerWidth = 1440;
+V9.GitView.reset();
+console.log(JSON.stringify({
+  focusAfterHdrOpen, focusAfterNodeOpen, focusAfterMobOpen, focusAfterMobClose,
+  pinnedAttrs, afterPinnedClose,
+  escHadFocusInside, closeHadFocusInside, focusInsideAtAriaHidden,
+  hoverOpenAt170ms, hoverAfterInBoundsLeave, hoverAfterOutBoundsLeave,
+}));
+"""
+    out = _run_git_vm(tmp_path, "v540_pass1b_pinned_close_hover.cjs", body)
+    assert out["focusAfterHdrOpen"] is True and out["focusAfterNodeOpen"] is True
+    assert out["focusAfterMobOpen"] is True and out["focusAfterMobClose"] is True
+    assert out["pinnedAttrs"] == {"drawer": "true", "shell": "true"}
+    assert out["afterPinnedClose"] == {"drawerOpen": "false", "drawerPinned": "false", "shellRailOpen": "false", "shellDrawerPinned": "false", "activeIsHdr": True}
+    assert out["escHadFocusInside"] is True and out["closeHadFocusInside"] is True
+    assert out["focusInsideAtAriaHidden"] == [False, False]
+    assert out["hoverOpenAt170ms"] == "true"
+    assert out["hoverAfterInBoundsLeave"] == "true"
+    assert out["hoverAfterOutBoundsLeave"] == "false"
+

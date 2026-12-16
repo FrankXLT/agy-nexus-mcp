@@ -14,6 +14,7 @@
   const round2 = (v) => Math.round(Number(v) * 100) / 100;
   const getDoc = () => (typeof document !== "undefined" ? document : (winRef.document || null));
   const isLiveAuth = (st = V9.state) => V9.isLiveAuthenticated?.() ?? Boolean(st && !st.demoMode && (st.sessionUnlocked || st.passphrase));
+  const sfs = (px) => (V9.UiShared?.scaleFontPx ? V9.UiShared.scaleFontPx(px, 11) : Math.max(11, Math.round(px)));
 
   function isDarkTheme() {
     const root = getDoc()?.documentElement;
@@ -344,7 +345,7 @@
       rightYAxis: {
         type: "value", min: 0, max: 100, interval: 25, position: "right", name: "",
         axisLine: { show: false }, axisTick: { show: false }, splitLine: { show: false },
-        axisLabel: { formatter: "{value}%", fontSize: 10, color: axisColor, fontFamily: axisFont, margin: 8 },
+        axisLabel: { formatter: "{value}%", fontSize: sfs(10), color: axisColor, fontFamily: axisFont, margin: 8 },
       },
       scatterSeries: {
         id: "v9ModelQuotaCaret", name: modeLabel, type: "line", yAxisIndex: 1,

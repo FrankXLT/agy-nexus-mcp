@@ -19,7 +19,7 @@
     diffScope: "unstaged", selectedPath: "", diff: null, commitFiles: null,
     diffLoading: false, diffError: "", mobilePane: "graph",
     filesCollapsed: false, railOpen: false, drawerPinned: lsGetDrawerPinned(), railOpenSource: "",
-    homeFilter: "all", metricsExpanded: false,
+    homeFilter: "all",
     lastTriggerEl: null, lastTriggerNodeId: "", loadSeq: 0, diffSeq: 0, lastDirtyKey: "",
   });
   const GENERATED_FILE_RE = /^(?:.*\/)?(?:demo_snapshot\.js|bundle_manifest\.json|.*(?:\.min\.(?:js|css)|_bundle\.\w+|\.map))$|\/dist\//i;
@@ -306,8 +306,7 @@
       model: vs.model, selection: getActiveSelection(), diff: vs.diff, commitFiles: vs.commitFiles,
       diffScope: vs.diffScope, selectedPath: vs.selectedPath, diffLoading: vs.diffLoading, diffError: vs.diffError,
       wrapLines: vs.wrapDiff, wrapDiff: vs.wrapDiff, filesCollapsed: Boolean(vs.filesCollapsed), repoSelectEl: buildRepoSelect(vs.model),
-      commitCount, timelineOpen: Boolean(vs.railOpen || vs.drawerPinned), metricsExpanded: Boolean(vs.metricsExpanded),
-      onToggleMetrics: (next) => { vs.metricsExpanded = Boolean(next); },
+      commitCount, timelineOpen: Boolean(vs.railOpen || vs.drawerPinned),
       onToggleTimeline: handleToggleTimeline,
       onBackToGraph: handleBackToGraph, onOpenDocs: openDocsForSession,
       onToggleFiles: () => { vs.filesCollapsed = !vs.filesCollapsed; renderInspectorOnly(); },
@@ -316,6 +315,7 @@
       onSelectFile: (file, groupScope) => { vs.selectedPath = String(file?.path || ""); if (groupScope) vs.diffScope = groupScope; loadDiffForSelection(getActiveSelection(), 0); },
       onLoadMoreDiff: (nextOff) => loadDiffForSelection(getActiveSelection(), nextOff),
     });
+    V9.GitRail?.syncLayoutGeometry?.();
     if (hadToggleFocus) inspPane.querySelector?.("[data-git-toggle-timeline]")?.focus?.({ preventScroll: true });
   }
 
@@ -325,8 +325,9 @@
     const host = getHost(), seq = vs.loadSeq, act = typeof document !== "undefined" ? document.activeElement : null;
     const wasInDrawer = Boolean(act?.closest?.(".v9-git-drawer, .v9-git-drawer-host")), escId = String(sel.id).replace(/["\\]/g, "\\$&");
     vs.lastTriggerNodeId = row?.id || sel.id;
-    const toggleBtn = host?.querySelector?.("[data-git-toggle-timeline]") || null;
-    vs.lastTriggerEl = wasInDrawer ? (toggleBtn || vs.lastTriggerEl) : (act?.matches?.("[data-git-toggle-timeline]") ? act : (host?.querySelector?.(`[data-node-id="${escId}"]`) || toggleBtn));
+    const railBtn = host?.querySelector?.(".v9-git-rail-header-btn") || null, toggleBtn = host?.querySelector?.("[data-git-toggle-timeline]") || null;
+    const visTrig = [railBtn, toggleBtn].find(isVisible) || toggleBtn || railBtn;
+    vs.lastTriggerEl = wasInDrawer ? (visTrig || vs.lastTriggerEl) : (act?.matches?.("[data-git-toggle-timeline], .v9-git-rail-header-btn") ? act : (host?.querySelector?.(`[data-node-id="${escId}"]`) || visTrig));
     Object.assign(vs, { selectedNodeId: sel.id, selectedPath: "", commitFiles: null, diffScope: sel.kind === "commit" ? "commit" : "unstaged", mobilePane: "inspector" });
     setMobilePaneAttr(host, "inspector");
     if (!vs.drawerPinned && vs.railOpen) { vs.railOpen = false; syncShellDrawerAttrs(host); V9.GitRail?.updateDrawerOpen?.(host?.querySelector?.(".v9-git-drawer-host"), { open: false, pinned: false }); }
@@ -346,13 +347,14 @@
     if (seq !== vs.loadSeq || !vs.model || vs.selectedNodeId !== sel.id) return;
     if (sel.kind === "uncommitted" && !vs.selectedPath) { const def = pickDefaultTipFile(vs.model); vs.diffScope = def.scope; vs.selectedPath = def.path; }
     const preAct = typeof document !== "undefined" ? document.activeElement : null;
-    const hadNavFocus = wasInDrawer && (!preAct || preAct === document.body || preAct === act || Boolean(preAct.closest?.(".v9-git-drawer-host")));
+    const wasInNav = wasInDrawer || Boolean(act?.closest?.(".v9-git-rail-host"));
+    const hadNavFocus = wasInNav && (!preAct || preAct === document.body || preAct === act || Boolean(preAct.closest?.(".v9-git-drawer-host, .v9-git-rail-host")));
     renderRailOnly();
     if (hadNavFocus) {
       const curHost = getHost(), curAct = typeof document !== "undefined" ? document.activeElement : null, closed = !(vs.railOpen || vs.drawerPinned);
       if (!curAct || curAct === document.body || curAct.isConnected === false) {
-        const drawerNode = !closed ? curHost?.querySelector?.(`.v9-git-drawer [data-node-id="${escId}"]`) : null, timelineBtn = curHost?.querySelector?.("[data-git-toggle-timeline]");
-        const target = (closed ? [timelineBtn] : [drawerNode, timelineBtn]).find((n) => isVisible(n) && typeof n.focus === "function");
+        const drawerNode = !closed ? curHost?.querySelector?.(`.v9-git-drawer [data-node-id="${escId}"]`) : null, railHdr = curHost?.querySelector?.(".v9-git-rail-header-btn"), timelineBtn = curHost?.querySelector?.("[data-git-toggle-timeline]");
+        const target = (closed ? [railHdr, timelineBtn] : [drawerNode, railHdr, timelineBtn]).find((n) => isVisible(n) && typeof n.focus === "function");
         if (target) { target.focus({ preventScroll: true }); vs.lastTriggerEl = target; }
       }
     }
@@ -405,7 +407,7 @@
     syncShellDrawerAttrs(host);
     if (V9.GitRail?.renderRailAndDrawer && drawerHost) {
       const syncOpen = (open, pinned) => { syncShellDrawerAttrs(getHost()); V9.GitRail?.updateDrawerOpen?.(Boolean(open || pinned), { drawerHost, pinned: Boolean(pinned) }); };
-      V9.GitRail.renderRailAndDrawer({ railHost: null, drawerHost, mobileTriggerHost: null }, {
+      V9.GitRail.renderRailAndDrawer({ railHost: host.querySelector?.(".v9-git-rail-host") || null, drawerHost, mobileTriggerHost: null }, {
         model: vs.model, selectedId: vs.selectedNodeId, selectedTarget: selTarget, branchRef: vs.branchRef, ownerMode: vs.ownerMode,
         statusFilter: vs.statusFilter, searchQuery: vs.searchQuery, commitLimit: vs.commitLimit || 15, filterMatches,
         open: Boolean(vs.railOpen || vs.drawerPinned), pinned: Boolean(vs.drawerPinned), openSource: vs.railOpenSource || "",
@@ -425,7 +427,7 @@
     const shell = el("div", "v9-git-scoped-shell", null, { "data-rail-open": String(Boolean(vs.railOpen || vs.drawerPinned)), "data-drawer-pinned": String(Boolean(vs.drawerPinned)) });
     const mainStage = el("section", "v9-git-main-stage");
     mainStage.appendChild(el("div", "v9-git-inspector-pane"));
-    shell.append(mainStage, el("div", "v9-git-drawer-host"));
+    shell.append(mainStage, el("div", "v9-git-rail-host"), el("div", "v9-git-drawer-host"));
     stage.appendChild(shell); host.appendChild(stage);
     renderRailOnly(); renderInspectorOnly();
   }

@@ -451,21 +451,23 @@ await new Promise((r) => setTimeout(r, 0));
 const grid0 = document.getElementById("v9GitKpiGrid");
 const scopedInit = {
   railHostCnt: gitHost.querySelectorAll(".v9-git-rail-host").length, mobHostCnt: gitHost.querySelectorAll(".v9-git-mobile-trigger-host").length,
+  metricsToggleCnt: gitHost.querySelectorAll(".v9-git-metrics-toggle").length, metricsStripCnt: gitHost.querySelectorAll(".v9-git-metrics-strip").length,
   hasCopyId: Boolean(gitHost.querySelector("[data-git-copy-sid]")), hasDocs: Boolean(gitHost.querySelector("[data-git-open-docs]")),
   timelineTxt: gitHost.querySelector("[data-git-toggle-timeline]")?.textContent || "", plainTitle: gitHost.querySelector(".v9-git-insp-title")?.textContent || "",
-  wavePills: gitHost.querySelectorAll(".v9-git-pill.is-wave").length, kpiHidden0: Boolean(grid0?.hidden && grid0?.classList.contains("hidden")),
+  wavePills: gitHost.querySelectorAll(".v9-git-pill.is-wave").length, kpiOpen0: Boolean(grid0 && !grid0.hidden && !grid0.classList.contains("hidden")),
 };
-const tlBtn = gitHost.querySelector("[data-git-toggle-timeline]");
-tlBtn.click();
+const railBtn = gitHost.querySelector(".v9-git-rail-header-btn");
+railBtn.focus();
+railBtn.click();
 const drawerOpen = gitHost.querySelector(".v9-git-drawer")?.getAttribute("data-open") === "true";
 document.dispatchEvent({ type: "keydown", key: "Escape" });
-const afterEsc = { drawerOpen: gitHost.querySelector(".v9-git-drawer")?.getAttribute("data-open"), focusReturned: document.activeElement === tlBtn };
-tlBtn.click();
+const afterEsc = { drawerOpen: gitHost.querySelector(".v9-git-drawer")?.getAttribute("data-open"), focusReturned: document.activeElement === gitHost.querySelector(".v9-git-rail-header-btn") };
+const railBtn2 = gitHost.querySelector(".v9-git-rail-header-btn");
+railBtn2.focus();
+railBtn2.click();
 gitHost.querySelector(".v9-git-drawer-close").click();
-const afterCloseBtn = { drawerOpen: gitHost.querySelector(".v9-git-drawer")?.getAttribute("data-open"), focusReturned: document.activeElement === tlBtn };
+const afterCloseBtn = { drawerOpen: gitHost.querySelector(".v9-git-drawer")?.getAttribute("data-open"), focusReturned: document.activeElement === gitHost.querySelector(".v9-git-rail-header-btn") };
 
-gitHost.querySelector(".v9-git-metrics-toggle").click();
-const kpiExpandedAfterClick = !document.getElementById("v9GitKpiGrid")?.hidden && !document.getElementById("v9GitKpiGrid")?.classList.contains("hidden");
 gitHost.querySelector('[data-file-path="src/new_file.py"]').click();
 await new Promise((r) => setTimeout(r, 0));
 const kpiPersisted = !document.getElementById("v9GitKpiGrid")?.hidden && !document.getElementById("v9GitKpiGrid")?.classList.contains("hidden");
@@ -473,7 +475,7 @@ const kpiPersisted = !document.getElementById("v9GitKpiGrid")?.hidden && !docume
 const modBtn = gitHost.querySelector('[data-file-path="src/mod.py"]'), untrBtn = gitHost.querySelector('[data-file-path="src/new_file.py"]');
 const reader = gitHost.querySelector(".v9-git-diff-reader"), bodyIdx = reader.children.indexOf(reader.querySelector(".v9-git-diff-body")), footIdx = reader.children.indexOf(reader.querySelector(".v9-git-diff-footer.is-truncated"));
 console.log(JSON.stringify({
-  homeSnap, filteredCount, emptyChangesMsg, scopedInit, drawerOpen, afterEsc, afterCloseBtn, kpiExpandedAfterClick, kpiPersisted,
+  homeSnap, filteredCount, emptyChangesMsg, scopedInit, drawerOpen, afterEsc, afterCloseBtn, kpiPersisted,
   modCode: modBtn.querySelector(".v9-git-status-letter")?.getAttribute("data-code"), modDelta: modBtn.querySelector(".v9-git-file-delta")?.textContent || "",
   untrCode: untrBtn.querySelector(".v9-git-status-letter")?.getAttribute("data-code"), untrDeltaCnt: untrBtn.querySelectorAll(".v9-git-file-delta").length,
   bodyIdx, footIdx,
@@ -486,11 +488,13 @@ console.log(JSON.stringify({
     assert hs["inspectBtns"] == 0 and hs["hasRawSha"] is False
     assert out["filteredCount"] == 1 and out["emptyChangesMsg"] == "No repositories with uncommitted changes or active sessions."
     si = out["scopedInit"]
-    assert si["railHostCnt"] == 0 and si["mobHostCnt"] == 0 and si["hasCopyId"] is True and si["hasDocs"] is True
-    assert si["timelineTxt"] == "Timeline (2)" and si["plainTitle"] == "Working Tip" and si["wavePills"] == 0 and si["kpiHidden0"] is True
+    assert si["railHostCnt"] == 1 and si["mobHostCnt"] == 0
+    assert si["metricsToggleCnt"] == 0 and si["metricsStripCnt"] == 0
+    assert si["hasCopyId"] is True and si["hasDocs"] is True
+    assert si["timelineTxt"] == "Timeline (2)" and si["plainTitle"] == "Working Tip" and si["wavePills"] == 0 and si["kpiOpen0"] is True
     assert out["drawerOpen"] is True and out["afterEsc"] == {"drawerOpen": "false", "focusReturned": True}
     assert out["afterCloseBtn"] == {"drawerOpen": "false", "focusReturned": True}
-    assert out["kpiExpandedAfterClick"] is True and out["kpiPersisted"] is True
+    assert out["kpiPersisted"] is True
     assert out["modCode"] == "M" and out["modDelta"] == "+9/-2"
     assert out["untrCode"] == "U" and out["untrDeltaCnt"] == 0
     assert out["bodyIdx"] >= 0 and out["footIdx"] > out["bodyIdx"]
