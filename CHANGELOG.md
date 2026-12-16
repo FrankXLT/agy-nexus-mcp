@@ -13,6 +13,10 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
   - Added plain-prose identifier translation across read-only search and lease error responses (`<= 4200B` instructions, `<= 11500B` tools/list).
 - **Workflow Baseline Modularization & Synchronous Polling (`docs/WORKFLOWS.md`, `docs/workflows/*.md`, `src/agy_nexus/workflow_baseline.py`, `src/agy_nexus/workflow_gate.py`)**:
   - Modularized the workflow baseline into a `< 500L` `docs/WORKFLOWS.md` index plus `docs/workflows/*.md` companions, enforcing synchronous 9-second foreground command polling and 450–500-step rotation.
+- **Non-Expiring Cross-Project Session Monitor Leases & `No Expiry` Approval Pill (`src/agy_nexus/lease_discovery.py`, `src/agy_nexus/tools_ops.py`, `web/v9/v9_lease_ui.js`, `web/v9/v9_notifications.js`, `web/approve.html`)**:
+  - Added non-expiring cross-project `Standing Monitor` discovery leases, the `No Expiry` approval duration pill in Studio and `/web/approve`, Settings Security `Standing Monitor` and `All Projects` badges, and project-wide standing-fallback `write_upgrade` claims across newer project sessions.
+- **Post-Deadbolt Studio Visual Hydration Gate & Standalone Approval Flash Fix (`src/agy_nexus/visual_matrix_checks.py`, `src/agy_nexus/visual_matrix.py`, `web/approve.html`)**:
+  - Added an 8-second fail-closed post-Deadbolt Studio visual hydration gate verifying auth dismissal, populated project picker, live quota header, and workload rows before capture, and suppressed the standalone `/web/approve` placeholder panel flash until lease payloads load.
 
 ## [5.4.0] — 2026-12-16
 
