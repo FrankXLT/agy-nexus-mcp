@@ -19,6 +19,7 @@ import urllib.request
 from urllib.parse import urlsplit
 
 from agy_nexus.gemini_key import read_gemini_api_key
+from agy_nexus.gemini_spend_latch import extract_http_error_detail
 
 API_HOST = "https://generativelanguage.googleapis.com"
 API_HOSTNAME = "generativelanguage.googleapis.com"
@@ -119,8 +120,12 @@ def post_gemini_generate(
     opener = urllib.request.build_opener(
         _NoRedirectHandler(), urllib.request.ProxyHandler({}), _make_pinned_https_handler(API_HOSTNAME, pinned_ips),
     )
-    with opener.open(req, timeout=timeout_s) as resp:  # noqa: S310 (fixed https host + pinned public IPs)
-        data = json.loads(resp.read().decode("utf-8", errors="replace"))
+    try:
+        with opener.open(req, timeout=timeout_s) as resp:  # noqa: S310 (fixed https host + pinned public IPs)
+            data = json.loads(resp.read().decode("utf-8", errors="replace"))
+    except urllib.error.HTTPError as exc:
+        extract_http_error_detail(exc, api_key=api_key)
+        raise
     if not isinstance(data, dict):
         raise ValueError("Invalid non-object generateContent response.")
     return data

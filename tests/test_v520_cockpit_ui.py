@@ -17,7 +17,7 @@ V9_DIR = WEB_DIR / "v9"
 PICTOGRAPH_RE = re.compile(r"[🔒✦⬇◀▶✓✕\U0001F300-\U0001FAFF]")
 VM_FILES = [
     "v9_state.js", "v9_workspaces_state.js", "v9_demo_docs.js", "v9_demo_quota.js", "v9_demo_recent.js",
-    "v9_demo_adapter.js", "v9_projects_modal.js", "v9_cockpit_nav.js", "v9_handoffs_view.js", "v9_budget_limits.js",
+    "v9_demo_adapter.js", "v9_projects_modal.js", "v9_pool_popover.js", "v9_cockpit_nav.js", "v9_handoff_drawer.js", "v9_handoffs_view.js", "v9_budget_limits.js",
 ]
 WAVE2_VM_FILES = [
     "v9_table_sort.js", "v9_spark_bars.js", "v9_caliper_bars.js", "v9_billing_math.js", "v9_billing_client.js",
@@ -62,7 +62,7 @@ function mkEl(tag = "div", id = "") {
   const node = {
     nodeType: 1, tagName: String(tag).toUpperCase(), id: id || "", parentElement: null, children: [], _ev: ev,
     style: {}, dataset: {}, value: "", checked: false, open: false, hidden: false, disabled: false, _text: "", _html: "",
-    get firstChild() { return this.children[0] || null; },
+    get parentNode() { return this.parentElement; }, get firstChild() { return this.children[0] || null; },
     get options() { return this.children.filter((c) => c.tagName === "OPTION"); },
     get className() { return Array.from(cls).join(" "); },
     set className(v) { cls.clear(); String(v || "").split(/\s+/).filter(Boolean).forEach((c) => cls.add(c)); },
@@ -85,7 +85,7 @@ function mkEl(tag = "div", id = "") {
     },
     getAttribute(k) { return k === "id" ? (node.id || null) : (k === "class" ? (node.className || null) : (k in attrs ? attrs[k] : null)); },
     removeAttribute(k) { delete attrs[k]; if (k === "open") node.open = false; if (k === "hidden") node.hidden = false; if (k === "disabled") node.disabled = false; },
-    appendChild(c) { if (!c) return c; c.parentElement = node; node.children.push(c); return c; },
+    appendChild(c) { if (!c) return c; if (c.nodeType === 11) { c.children.forEach((k) => node.appendChild(k)); c.children = []; return c; } c.parentElement = node; node.children.push(c); return c; },
     removeChild(c) { node.children = node.children.filter((x) => x !== c); if (c) c.parentElement = null; return c; },
     replaceChildren(...a) { node.children = []; node._text = ""; a.forEach((c) => node.appendChild(c)); },
     addEventListener(t, fn) { (ev[t] = ev[t] || []).push(fn); },
@@ -109,9 +109,10 @@ const body = mkEl("body", "v9Body"), docEl = mkEl("html", "");
 const document = {
   documentElement: docEl, body, readyState: "complete", activeElement: body,
   getElementById: (id) => elems[id] || null, createElement: (t) => mkEl(t, ""), createElementNS: (_ns, t) => mkEl(t, ""),
+  createDocumentFragment: () => ({ nodeType: 11, children: [], appendChild(c) { if (c) this.children.push(c); return c; } }),
   createTextNode: (t) => ({ nodeType: 3, textContent: String(t ?? ""), children: [] }),
   querySelectorAll: (s) => walk(body).filter((c) => matchesSel(c, s)), querySelector: (s) => document.querySelectorAll(s)[0] || null,
-  addEventListener: (t, fn) => { (docEv[t] = docEv[t] || []).push(fn); },
+  addEventListener: (t, fn) => { (docEv[t] = docEv[t] || []).push(fn); }, removeEventListener: () => {},
   dispatchEvent: (e) => { const o = Object.assign({ target: document.activeElement || body, preventDefault() {} }, e || {}); (docEv[o.type] || []).forEach((f) => f(o)); },
 };
 const ctx = {
@@ -133,14 +134,14 @@ const topbar = seed("header", "v9Topbar");
 ["v9ProjectPickerBtn", "v9ClearProjectBtn", "v9PoolJumpBtn", "v9LaunchCardBtn"].forEach((id) => seed("button", id, topbar));
 seed("span", "v9ProjectPickerDot", elems.v9ProjectPickerBtn); seed("span", "v9ProjectPickerText", elems.v9ProjectPickerBtn);
 const row2 = seed("nav", "v9Row2Bar"), tabs = seed("div", "v9CockpitTabs", row2), mob = seed("nav", "v9MobileBottomNav");
-["analytics", "billing", "handoffs", "relays", "docs"].forEach((k) => {
+["analytics", "billing", "handoffs", "relays", "docs", "git"].forEach((k) => {
   const cap = k[0].toUpperCase() + k.slice(1);
   seed("button", `v9Tab${cap}`, tabs, { role: "tab", "data-cockpit-tab": k });
   seed("button", `v9Bnav${cap}`, mob, { role: "tab", "data-cockpit-tab": k });
 });
-["v9BadgeHandoffs", "v9BadgeRelays", "v9BadgeDocs", "v9PeriodControlGroup", "v9MetricGroup", "v9Row2ContextPill", "v9OpenUploadBtn"].forEach((id) => seed("div", id, row2));
+["v9BadgeHandoffs", "v9BadgeRelays", "v9BadgeDocs", "v9BadgeGit", "v9PeriodControlGroup", "v9MetricGroup", "v9Row2ContextPill", "v9OpenUploadBtn"].forEach((id) => seed("div", id, row2));
 seed("a", "v9Row2RepoLink", row2);
-["v9BnavBadgeHandoffs", "v9BnavBadgeRelays", "v9BnavBadgeDocs"].forEach((id) => seed("span", id, mob));
+["v9BnavBadgeHandoffs", "v9BnavBadgeRelays", "v9BnavBadgeDocs", "v9BnavBadgeGit"].forEach((id) => seed("span", id, mob));
 const dlg = seed("dialog", "v9ProjectsDialog");
 seed("input", "v9ProjectsSearchInput", dlg, { type: "search" }); seed("div", "v9ProjectsList", dlg, { role: "listbox" }); seed("button", "v9ProjectsCloseBtn", dlg);
 [
@@ -280,11 +281,11 @@ def test_v520_cockpit_dom_hierarchy_contracts() -> None:
 
     row2 = _find_by_id(tree, "v9Row2Bar")
     tab_nodes = [n for n in _walk_nodes(_find_by_id(row2, "v9CockpitTabs")) if "data-cockpit-tab" in n["attrs"]]
-    assert [n["attrs"].get("id") for n in tab_nodes] == ["v9TabAnalytics", "v9TabBilling", "v9TabHandoffs", "v9TabRelays", "v9TabDocs"]
+    assert [n["attrs"].get("id") for n in tab_nodes] == ["v9TabAnalytics", "v9TabBilling", "v9TabHandoffs", "v9TabRelays", "v9TabDocs", "v9TabGit"]
     assert tab_nodes[0]["attrs"].get("aria-selected") == "true" and _node_text(_find_by_id(row2, "v9TabBilling")) == "Billing Metrics"
     assert {"v9PeriodControlGroup", "v9MetricGroup", "v9Row2ContextPill", "v9OpenUploadBtn", "v9Row2RepoLink"} <= _descendant_ids(row2)
     assert [n["attrs"].get("data-v9-metric") for n in _walk_nodes(_find_by_id(row2, "v9MetricGroup")) if "data-v9-metric" in n["attrs"]] == ["steps", "tokens"]
-    assert [n["attrs"].get("data-cockpit-tab") for n in _walk_nodes(_find_by_id(tree, "v9MobileBottomNav")) if "data-cockpit-tab" in n["attrs"]] == ["analytics", "billing", "handoffs", "relays", "docs"]
+    assert [n["attrs"].get("data-cockpit-tab") for n in _walk_nodes(_find_by_id(tree, "v9MobileBottomNav")) if "data-cockpit-tab" in n["attrs"]] == ["analytics", "billing", "handoffs", "relays", "docs", "git"]
 
     analytics_view = _find_by_id(tree, "v9AnalyticsView")
     assert {"v9LiveQuotaCard", "v9ScopedPacerBar", "v9WireCard", "v9ErrorsCard"} <= _descendant_ids(analytics_view)
@@ -372,7 +373,7 @@ console.log(JSON.stringify({ agyId: agy.project_id, afterAgy, afterPacerJump, af
     assert out["afterPacerJump"] == {"pacerView": "analytics", "soloProject": out["agyId"], "cockpitView": "analytics", "lqHidden": False, "toggleExp": "true"}
     assert out["afterPriv"] == {"repoHidden": True, "repoHref": None}
     assert out["afterClearPid"] == ""
-    assert out["afterHomeBilling"] == {"billView": "billing", "soloProject": "", "cockpitView": "billing", "tabBillingHidden": False, "tabBillingSelected": "true", "poolPillHidden": True}
+    assert out["afterHomeBilling"] == {"billView": "billing", "soloProject": "", "cockpitView": "billing", "tabBillingHidden": False, "tabBillingSelected": "true", "poolPillHidden": False}
 
 
 def test_v520_home_only_pools_clamping_budget_render_and_viewport_nav(tmp_path: Path) -> None:
@@ -405,9 +406,9 @@ def test_v520_handoffs_view_history_filter_and_copy_prompt(tmp_path: Path) -> No
     body = r"""
 (async () => {
   const host = elems.v9HandoffsHost; V9.state.soloProject = ""; V9.HandoffsView.render(host);
-  const cardsDefault = host.querySelectorAll(".v9-handoff-card").map((c) => ({ id: c.getAttribute("data-handoff-id"), status: c.getAttribute("data-status") }));
+  const cardsDefault = host.querySelectorAll(".v9-ho-row").map((c) => ({ id: c.getAttribute("data-handoff-id"), status: c.getAttribute("data-status") }));
   const chk = elems.v9HandoffsHistoryChk; chk.checked = true; chk.dispatchEvent({ type: "change" });
-  const cardsHistory = host.querySelectorAll(".v9-handoff-card").map((c) => ({ id: c.getAttribute("data-handoff-id"), status: c.getAttribute("data-status") }));
+  const cardsHistory = host.querySelectorAll(".v9-ho-row").map((c) => ({ id: c.getAttribute("data-handoff-id"), status: c.getAttribute("data-status") }));
   const rawMap = new Map();
   for (const t of (V9.state.wsTree.queue.tickets || [])) rawMap.set(t.handoff_id, t);
   for (const p of (V9.state.wsTree.projects || [])) {
@@ -421,9 +422,13 @@ def test_v520_handoffs_view_history_filter_and_copy_prompt(tmp_path: Path) -> No
   const filteredAgy = V9.HandoffsView.filterTickets(allTickets, { soloProject: agyProj.project_id, showHistory: false }).map((t) => ({ id: t.handoff_id, status: t.status }));
   const filteredTelActive = V9.HandoffsView.filterTickets(allTickets, { soloProject: telProj.project_id, showHistory: false }).map((t) => ({ id: t.handoff_id, status: t.status }));
   const filteredTelHistory = V9.HandoffsView.filterTickets(allTickets, { soloProject: telProj.project_id, showHistory: true }).map((t) => t.handoff_id);
-  host.querySelectorAll("button").find((b) => b.textContent === "Copy Run Prompt").click();
+  host.querySelector(".v9-ho-row").click();
+  const drawer = document.getElementById("v9HandoffDrawer");
+  const drawerOpen = Boolean(drawer && !drawer.hidden && drawer.classList.contains("is-open"));
+  const copyPromptBtn = drawer ? (drawer.querySelector('[data-handoff-action="copy-prompt"]') || drawer.querySelectorAll("button").find((b) => b.textContent === "Copy Run Prompt")) : null;
+  copyPromptBtn.click();
   await new Promise((r) => setTimeout(r, 0));
-  console.log(JSON.stringify({ cardsDefault, cardsHistory, filteredAgy, filteredTelActive, filteredTelHistory, clipWrites, toast: elems.v9Toast.textContent }));
+  console.log(JSON.stringify({ cardsDefault, cardsHistory, filteredAgy, filteredTelActive, filteredTelHistory, drawerOpen, clipWrites, toast: elems.v9Toast.textContent }));
 })();
 """
     out = _run_cockpit_vm(tmp_path, "v520_handoffs_view.cjs", body)
@@ -431,8 +436,8 @@ def test_v520_handoffs_view_history_filter_and_copy_prompt(tmp_path: Path) -> No
     assert any(c["status"] == "COMPLETED" for c in out["cardsHistory"]) and len(out["cardsHistory"]) > len(out["cardsDefault"])
     assert out["filteredAgy"] and all(t["id"].startswith("agy-nexus-mcp-") and not t["id"].startswith("telemetry-ingestor-") and t["status"] not in {"COMPLETED", "SUPERSEDED"} for t in out["filteredAgy"])
     assert all(t["status"] not in {"COMPLETED", "SUPERSEDED"} and not t["id"].startswith("agy-nexus-mcp-") for t in out["filteredTelActive"])
-    assert "telemetry-ingestor-41" in out["filteredTelHistory"] and not any(tid.startswith("agy-nexus-mcp-") for tid in out["filteredTelHistory"])
-    assert len(out["clipWrites"]) == 1 and out["clipWrites"][0].startswith("Continue handoff ") and out["toast"] == "Copied run prompt"
+    assert out["filteredTelHistory"] and len(out["filteredTelHistory"]) > len(out["filteredTelActive"]) and all(tid.startswith("telemetry-ingestor-") for tid in out["filteredTelHistory"])
+    assert out["drawerOpen"] and len(out["clipWrites"]) == 1 and out["clipWrites"][0].startswith("Continue handoff ") and out["toast"] == "Copied run prompt"
 
 
 def test_v520_wave2_billing_client_and_analytics_split(tmp_path: Path) -> None:

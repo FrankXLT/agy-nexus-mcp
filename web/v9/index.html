@@ -1,5 +1,5 @@
 <!doctype html>
-<html lang="en" data-theme="white" data-density="d2" data-medium="m3">
+<html lang="en" data-theme="white" data-density="d2" data-medium="m3" data-corners="sharp">
 <head>
   <meta charset="utf-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover" />
@@ -19,7 +19,7 @@
       try {
         const ls = localStorage, doc = document.documentElement;
         const rawApp = ls.getItem("nexus_v9_appearance"), rawTheme = ls.getItem("nexus_v9_theme");
-        const rawPal = ls.getItem("nexus_v9_palette"), rawDen = ls.getItem("nexus_v9_density");
+        const rawPal = ls.getItem("nexus_v9_palette"), rawDen = ls.getItem("nexus_v9_density"), rawCor = ls.getItem("nexus_v9_corners");
         const paper = rawTheme === "paper" || rawTheme === "dark-paper" || (rawApp === "auto" && ls.getItem("nexus_v9_paper") === "1");
         const darkSys = typeof matchMedia === "function" && matchMedia("(prefers-color-scheme: dark)").matches;
         let th = ["white", "paper", "dark", "dark-paper"].includes(rawTheme) ? rawTheme : "white";
@@ -28,30 +28,32 @@
         else if (rawApp === "light") th = paper ? "paper" : "white";
         const pal = ["maritime", "fjord", "jade", "telemetry"].includes(rawPal) ? rawPal : "maritime";
         const den = rawDen === "d3" || rawDen === "d4" ? "d3" : "d2";
+        const cor = (rawCor === "subtle" || rawCor === "rounded") ? rawCor : "sharp";
         const tc = { white: "#FFFFFF", paper: "#F6F4EF", "dark-paper": "#161513", dark: "#090D16" };
-        doc.setAttribute("data-theme", th); doc.setAttribute("data-palette", pal); doc.setAttribute("data-density", den);
+        doc.setAttribute("data-theme", th); doc.setAttribute("data-palette", pal); doc.setAttribute("data-density", den); doc.setAttribute("data-corners", cor);
         document.querySelector('meta[name="theme-color"]')?.setAttribute("content", tc[th] || "#FFFFFF");
         document.querySelector('meta[name="color-scheme"]')?.setAttribute("content", th.startsWith("dark") ? "dark" : "light");
       } catch (_e) {}
     })();
   </script>
   <!-- AGY_BUNDLE_CSS -->
-  <link rel="stylesheet" href="/web/v9/dist/v9_studio_css.190f965a.min.css?v=5.3.2" />
+  <link rel="stylesheet" href="/web/v9/dist/v9_studio_css.888e4406.min.css?v=5.4.0" />
   <!-- /AGY_BUNDLE_CSS -->
 </head>
 <body>
-  <svg class="v9-icon-sprite" hidden aria-hidden="true" xmlns="http://www.w3.org/2000/svg">
-  <symbol id="fa-chart-line" viewBox="0 0 24 24"><path fill="currentColor" d="M3 4a1 1 0 0 1 1 1v13h16a1 1 0 1 1 0 2H4a2 2 0 0 1-2-2V5a1 1 0 0 1 1-1zm17.7 4.3a1 1 0 0 1 0 1.4l-5.5 5.5a1 1 0 0 1-1.4 0L11 12.4l-3.8 3.8a1 1 0 1 1-1.4-1.4l4.5-4.5a1 1 0 0 1 1.4 0l2.8 2.8 4.8-4.8a1 1 0 0 1 1.4 0z"/></symbol>
-  <symbol id="fa-folder-open" viewBox="0 0 24 24"><path fill="currentColor" d="M3 5a2 2 0 0 1 2-2h4.2a2 2 0 0 1 1.4.6L12 5h7a2 2 0 0 1 2 2v2H7.6a2.5 2.5 0 0 0-2.3 1.5L2 18V5zm3.3 6H21a1 1 0 0 1 .9 1.4l-2.6 6.4A2 2 0 0 1 17.5 20H3.5a1 1 0 0 1-.9-1.4l2.8-6.4A2 2 0 0 1 6.3 11z"/></symbol>
-  <symbol id="fa-inbox" viewBox="0 0 24 24"><path fill="currentColor" d="M5.5 3A2.5 2.5 0 0 0 3.1 4.9L1 13.4V19a2 2 0 0 0 2 2h18a2 2 0 0 0 2-2v-5.6L20.9 4.9A2.5 2.5 0 0 0 18.5 3h-13zm0 2h13a.5.5 0 0 1 .5.4L20.8 13H16l-1.3 2.5a1 1 0 0 1-.9.5h-3.6a1 1 0 0 1-.9-.5L8 13H3.2L5 5.4a.5.5 0 0 1 .5-.4z"/></symbol>
-  <symbol id="fa-bell" viewBox="0 0 24 24"><path fill="currentColor" d="M12 2a1 1 0 0 1 1 1v1.1A6 6 0 0 1 18 10v3.8l1.7 2.6A1 1 0 0 1 18.9 18H5.1a1 1 0 0 1-.8-1.6L6 13.8V10a6 6 0 0 1 5-5.9V3a1 1 0 0 1 1-1zm2.8 17.5a3 3 0 0 1-5.6 0h5.6z"/></symbol>
-  <symbol id="fa-circle-info" viewBox="0 0 24 24"><path fill="currentColor" d="M12 2a10 10 0 1 0 0 20 10 10 0 0 0 0-20zm0 4.8a1.2 1.2 0 1 1 0 2.4 1.2 1.2 0 0 1 0-2.4zm1.5 10.2h-3a1 1 0 1 1 0-2h.5v-3h-.5a1 1 0 1 1 0-2H12a1 1 0 0 1 1 1v4h.5a1 1 0 1 1 0 2z"/></symbol>
-  <symbol id="fa-key" viewBox="0 0 24 24"><path fill="currentColor" d="M15 3a6 6 0 0 0-5.7 7.8L2 18v3a1 1 0 0 0 1 1h3v-2h2v-2h2v-1.7l2.2-2.2A6 6 0 1 0 15 3zm1.5 4.5a1.5 1.5 0 1 1 0 3 1.5 1.5 0 0 1 0-3z"/></symbol>
-  <symbol id="fa-lock" viewBox="0 0 24 24"><path fill="currentColor" fill-rule="evenodd" d="M7 10V7a5 5 0 0 1 10 0v3h1a2 2 0 0 1 2 2v8a2 2 0 0 1-2 2H6a2 2 0 0 1-2-2v-8a2 2 0 0 1 2-2h1zm2 0h6V7a3 3 0 0 0-6 0v3zm3 4a1.5 1.5 0 1 0 0 3 1.5 1.5 0 0 0 0-3z"/></symbol>
-  <symbol id="fa-gear" viewBox="0 0 24 24"><path fill="currentColor" d="M10.4 2.2a1 1 0 0 1 1-.7h1.2a1 1 0 0 1 1 .7l.5 1.8a7 7 0 0 1 1.9.8l1.6-.9a1 1 0 0 1 1.2.2l.8.8a1 1 0 0 1 .2 1.2l-.9 1.6a7 7 0 0 1 .8 1.9l1.8.5a1 1 0 0 1 .7 1v1.2a1 1 0 0 1-.7 1l-1.8.5a7 7 0 0 1-.8 1.9l.9 1.6a1 1 0 0 1-.2 1.2l-.8.8a1 1 0 0 1-1.2.2l-1.6-.9a7 7 0 0 1-1.9.8l-.5 1.8a1 1 0 0 1-1 .7h-1.2a1 1 0 0 1-1-.7l-.5-1.8a7 7 0 0 1-1.9-.8l-1.6.9a1 1 0 0 1-1.2-.2l-.8-.8a1 1 0 0 1-.2-1.2l.9-1.6a7 7 0 0 1-.8-1.9l-1.8-.5a1 1 0 0 1-.7-1v-1.2a1 1 0 0 1 .7-1l1.8-.5a7 7 0 0 1 .8-1.9l-.9-1.6a1 1 0 0 1 .2-1.2l.8-.8a1 1 0 0 1 1.2-.2l1.6.9a7 7 0 0 1 1.9-.8l.5-1.8zM12 8.5a3.5 3.5 0 1 0 0 7 3.5 3.5 0 0 0 0-7z"/></symbol>
-  <symbol id="fa-layers" viewBox="0 0 24 24"><path fill="currentColor" d="M12 3L2 8l10 5 10-5zm0 12.6L4.5 12 2 13.2 12 18l10-4.8L19.5 12zm0 4L4.5 16 2 17.2 12 22l10-4.8L19.5 16z"/></symbol>
-  <symbol id="fa-relay" viewBox="0 0 24 24"><path fill="currentColor" d="M4 4h16a2 2 0 0 1 2 2v9a2 2 0 0 1-2 2H9l-5 4v-4a2 2 0 0 1-2-2V6a2 2 0 0 1 2-2zm3 5v2h10V9zm0 4v2h6v-2z"/></symbol>
-  </svg>
+  <svg class="v9-icon-sprite" hidden aria-hidden="true">
+<symbol id="fa-chart-line" viewBox="0 0 24 24"><path fill="currentColor" d="M3 4a1 1 0 0 1 1 1v13h16a1 1 0 1 1 0 2H4a2 2 0 0 1-2-2V5a1 1 0 0 1 1-1zm17.7 4.3a1 1 0 0 1 0 1.4l-5.5 5.5a1 1 0 0 1-1.4 0L11 12.4l-3.8 3.8a1 1 0 1 1-1.4-1.4l4.5-4.5a1 1 0 0 1 1.4 0l2.8 2.8 4.8-4.8a1 1 0 0 1 1.4 0z"/></symbol>
+<symbol id="fa-folder-open" viewBox="0 0 24 24"><path fill="currentColor" d="M3 5a2 2 0 0 1 2-2h4.2a2 2 0 0 1 1.4.6L12 5h7a2 2 0 0 1 2 2v2H7.6a2.5 2.5 0 0 0-2.3 1.5L2 18V5zm3.3 6H21a1 1 0 0 1 .9 1.4l-2.6 6.4A2 2 0 0 1 17.5 20H3.5a1 1 0 0 1-.9-1.4l2.8-6.4A2 2 0 0 1 6.3 11z"/></symbol>
+<symbol id="fa-inbox" viewBox="0 0 24 24"><path fill="currentColor" d="M5.5 3A2.5 2.5 0 0 0 3.1 4.9L1 13.4V19a2 2 0 0 0 2 2h18a2 2 0 0 0 2-2v-5.6L20.9 4.9A2.5 2.5 0 0 0 18.5 3h-13zm0 2h13a.5.5 0 0 1 .5.4L20.8 13H16l-1.3 2.5a1 1 0 0 1-.9.5h-3.6a1 1 0 0 1-.9-.5L8 13H3.2L5 5.4a.5.5 0 0 1 .5-.4z"/></symbol>
+<symbol id="fa-bell" viewBox="0 0 24 24"><path fill="currentColor" d="M12 2a1 1 0 0 1 1 1v1.1A6 6 0 0 1 18 10v3.8l1.7 2.6A1 1 0 0 1 18.9 18H5.1a1 1 0 0 1-.8-1.6L6 13.8V10a6 6 0 0 1 5-5.9V3a1 1 0 0 1 1-1zm2.8 17.5a3 3 0 0 1-5.6 0h5.6z"/></symbol>
+<symbol id="fa-circle-info" viewBox="0 0 24 24"><path fill="currentColor" d="M12 2a10 10 0 1 0 0 20 10 10 0 0 0 0-20zm0 4.8a1.2 1.2 0 1 1 0 2.4 1.2 1.2 0 0 1 0-2.4zm1.5 10.2h-3a1 1 0 1 1 0-2h.5v-3h-.5a1 1 0 1 1 0-2H12a1 1 0 0 1 1 1v4h.5a1 1 0 1 1 0 2z"/></symbol>
+<symbol id="fa-key" viewBox="0 0 24 24"><path fill="currentColor" d="M15 3a6 6 0 0 0-5.7 7.8L2 18v3a1 1 0 0 0 1 1h3v-2h2v-2h2v-1.7l2.2-2.2A6 6 0 1 0 15 3zm1.5 4.5a1.5 1.5 0 1 1 0 3 1.5 1.5 0 0 1 0-3z"/></symbol>
+<symbol id="fa-lock" viewBox="0 0 24 24"><path fill="currentColor" fill-rule="evenodd" d="M7 10V7a5 5 0 0 1 10 0v3h1a2 2 0 0 1 2 2v8a2 2 0 0 1-2 2H6a2 2 0 0 1-2-2v-8a2 2 0 0 1 2-2h1zm2 0h6V7a3 3 0 0 0-6 0v3zm3 4a1.5 1.5 0 1 0 0 3 1.5 1.5 0 0 0 0-3z"/></symbol>
+<symbol id="fa-gear" viewBox="0 0 24 24"><path fill="currentColor" d="M12 8.5a3.5 3.5 0 1 0 0 7 3.5 3.5 0 0 0 0-7zm7.4 4.5a7.7 7.7 0 0 0 0-2l2-1.6-2.2-3.8-2.4 1a7.4 7.4 0 0 0-1.7-1l-.4-2.6H9.3l-.4 2.6a7.4 7.4 0 0 0-1.7 1l-2.4-1-2.2 3.8 2 1.6a7.7 7.7 0 0 0 0 2l-2 1.6 2.2 3.8 2.4-1a7.4 7.4 0 0 0 1.7 1l.4 2.6h5.4l.4-2.6a7.4 7.4 0 0 0 1.7-1l2.4 1 2.2-3.8z"/></symbol>
+<symbol id="fa-layers" viewBox="0 0 24 24"><path fill="currentColor" d="M12 3L2 8l10 5 10-5zm0 12.6L4.5 12 2 13.2 12 18l10-4.8L19.5 12zm0 4L4.5 16 2 17.2 12 22l10-4.8L19.5 16z"/></symbol>
+<symbol id="fa-relay" viewBox="0 0 24 24"><path fill="currentColor" d="M4 4h16a2 2 0 0 1 2 2v9a2 2 0 0 1-2 2H9l-5 4v-4a2 2 0 0 1-2-2V6a2 2 0 0 1 2-2zm3 5v2h10V9zm0 4v2h6v-2z"/></symbol>
+<symbol id="fa-git-branch" viewBox="0 0 24 24"><path fill="currentColor" d="M6 2a3 3 0 1 0 0 6 3 3 0 0 0 0-6zm0 14a3 3 0 1 0 0 6 3 3 0 0 0 0-6zm12-12a3 3 0 1 0 0 6 3 3 0 0 0 0-6zM5 7h2v10H5zm12 2v1a4 4 0 0 1-4 4H7v2h6a6 6 0 0 0 6-6V9z"/></symbol>
+</svg>
   <nav id="v9ShowcaseBar" class="v9-showcase-bar hidden" aria-label="Project site navigation">
     <div class="v9-sc-links">
       <a href="../" class="v9-sc-link v9-sc-home"><svg width="14" height="14" viewBox="0 0 16 16" fill="none" aria-hidden="true"><path d="M12.5 8H3.5M7.5 4L3.5 8L7.5 12" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"/></svg><span><span class="v9-sc-wide">Project </span>Overview</span></a>
@@ -73,7 +75,10 @@
       </div>
     </div>
     <div id="v9TopbarRight" class="v9-topbar-right">
-      <button type="button" id="v9PoolJumpBtn" class="v9-pool-jump-pill hidden" title="Jump to 5h &amp; 7d Quota Pacers">G -- &middot; P --</button>
+      <div id="v9PoolWrap" class="v9-pool-wrap">
+        <button type="button" id="v9PoolJumpBtn" class="v9-pool-jump-pill hidden" title="Quota pool status &amp; reset timers" aria-haspopup="dialog" aria-expanded="false" aria-controls="v9PoolPopover">Gemini -- &middot; Partner --</button>
+        <div id="v9PoolPopover" class="v9-pool-popover hidden" role="dialog" aria-label="Quota pool resets"></div>
+      </div>
       <button type="button" id="v9LaunchCardBtn" class="v9-launch-btn hidden" title="Open Launch Card"><span class="v9-launch-long">Launch Card</span><span class="v9-launch-short" aria-hidden="true">Launch</span></button>
       <span id="v9UpdatingHint" class="v9-warm-pill hidden" role="status" aria-live="polite">Updating...</span>
       <div class="v9-topbar-utility">
@@ -97,6 +102,7 @@
       <button type="button" id="v9TabHandoffs" class="v9-cockpit-tab" role="tab" data-cockpit-tab="handoffs" aria-controls="v9HandoffsView" aria-selected="false" tabindex="-1"><span class="v9-tab-text">Handoffs</span> <span id="v9BadgeHandoffs" class="v9-tab-badge hidden" data-count="0">0</span></button>
       <button type="button" id="v9TabRelays" class="v9-cockpit-tab" role="tab" data-cockpit-tab="relays" aria-controls="v9RelaysView" aria-selected="false" tabindex="-1"><span class="v9-tab-text">Relays</span> <span id="v9BadgeRelays" class="v9-tab-badge hidden" data-count="0">0</span></button>
       <button type="button" id="v9TabDocs" class="v9-cockpit-tab" role="tab" data-cockpit-tab="docs" aria-controls="v9DocsView" aria-selected="false" tabindex="-1"><span class="v9-tab-text">Docs &amp; Captures</span> <span id="v9BadgeDocs" class="v9-tab-badge hidden" data-count="0">0</span></button>
+      <button type="button" id="v9TabGit" class="v9-cockpit-tab" role="tab" data-cockpit-tab="git" aria-controls="v9GitView" aria-selected="false" tabindex="-1"><span class="v9-tab-text">Git</span> <span id="v9BadgeGit" class="v9-tab-badge hidden" data-count="0">0</span></button>
     </div>
     <div id="v9Row2Right" class="v9-row2-right">
       <div id="v9PeriodControlGroup" class="v9-analytics-bar-grp">
@@ -129,7 +135,7 @@
         <button type="button" class="va-tb-btn" data-v9-metric="tokens" aria-pressed="false" aria-label="Tokens" title="Tokens"><svg class="v9-ico v9-metric-ico" width="13" height="13" viewBox="0 0 16 16" fill="none" aria-hidden="true"><circle cx="8" cy="8" r="5.5" stroke="currentColor" stroke-width="1.5"/><path d="M8 5.2v5.6M6.3 6.6h3.4" stroke="currentColor" stroke-width="1.4" stroke-linecap="round"/></svg><span class="v9-metric-full">Tokens</span></button>
       </div>
       <span id="v9Row2ContextPill" class="v9-context-quiet-pill hidden">All Projects &middot; 30d Active</span>
-      <button type="button" id="v9OpenUploadBtn" class="v9-nav-btn hidden"><svg width="12" height="12" viewBox="0 0 16 16" fill="none" aria-hidden="true"><path d="M8 10V2.5M5 5.5L8 2.5L11 5.5M2.5 11.5V13.5H13.5V11.5" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"/></svg><span>Upload</span></button>
+      <button type="button" id="v9OpenUploadBtn" class="v9-nav-btn hidden" aria-label="Upload" title="Upload"><svg width="12" height="12" viewBox="0 0 16 16" fill="none" aria-hidden="true"><path d="M8 10V2.5M5 5.5L8 2.5L11 5.5M2.5 11.5V13.5H13.5V11.5" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"/></svg><span>Upload</span></button>
       <a id="v9Row2RepoLink" class="v9-repo-ext-link hidden" target="_blank" rel="noopener noreferrer">GitHub</a>
     </div>
   </nav>
@@ -148,7 +154,7 @@
       <div id="v9AuthStatus" class="v9-auth-status" role="status" aria-live="polite"></div>
     </section>
     <!-- AGY_BUNDLE_AUTH -->
-    <script src="/web/v9/dist/v9_auth_boot.68e4e581.min.js?v=5.3.2"></script>
+    <script src="/web/v9/dist/v9_auth_boot.e656d7f2.min.js?v=5.4.0"></script>
     <!-- /AGY_BUNDLE_AUTH -->
 
     <div id="v9AppShell" class="v9-app-shell hidden">
@@ -234,7 +240,7 @@
             <div class="v9-ws-hdr-left"><h1 id="v9DocsHeading" class="v9-ws-title">Docs &amp; Captures</h1><span id="v9DocsScopeSub" class="v9-card-sub"></span></div>
             <div id="v9DocsSessionCtrl" class="v9-session-ctrl hidden"><label for="v9DocsSessionSelect">Session ID</label><select id="v9DocsSessionSelect" class="v9-select v9-session-select"></select><button type="button" id="v9CopySessBtn" class="v9-ghost-btn v9-ghost-btn-sm" title="Copy full session ID">Copy ID</button></div>
           </header>
-          <div id="v9DocsSubbar">
+          <div id="v9DocsSubbar" class="hidden">
             <div id="v9DocsSubTabs" class="va-tb-group" role="tablist" aria-label="Document categories">
               <button type="button" role="tab" class="va-tb-btn" data-v9-doc-pill="tasks" aria-selected="true" tabindex="0">Tasks</button>
               <button type="button" role="tab" class="va-tb-btn hidden" data-v9-doc-pill="plan" aria-selected="false" tabindex="-1">Plan</button>
@@ -251,7 +257,7 @@
             <span class="v9-docs-mobile-note">Captures available in pill</span>
           </div>
           <div id="v9DocsHomeRollup" class="hidden"></div>
-          <div class="v9-workbench-shell" id="v9WsWorkbench">
+          <div class="v9-workbench-shell hidden" id="v9WsWorkbench">
             <div id="v9WsSplit" class="v9-ws-split" data-ws-mode="split">
               <article id="v9DocPane" class="va-pane v9-doc-pane" aria-label="Markdown document reader">
                 <div class="va-pane-body v9-doc-body"><div id="v9DocContent" class="v9-md-prose"></div><div id="v9DocMeta" class="va-meta-inline v9-doc-foot"></div></div>
@@ -263,6 +269,7 @@
             </div>
           </div>
         </section>
+        <section id="v9GitView" class="v9-stage v9-cockpit-stage hidden" role="tabpanel" aria-labelledby="v9TabGit"><div id="v9GitHost"></div></section>
       </div>
     </div>
     <div id="v9WsBackdrop" class="v9-ws-backdrop hidden"></div>
@@ -274,6 +281,7 @@
     <button type="button" id="v9BnavHandoffs" role="tab" class="v9-bnav-tab" data-cockpit-tab="handoffs" aria-controls="v9HandoffsView" aria-selected="false" tabindex="-1"><svg width="16" height="16" class="v9-bnav-ico" aria-hidden="true"><use href="#fa-inbox" /></svg><span class="v9-bnav-label">Handoffs</span><span id="v9BnavBadgeHandoffs" class="v9-bnav-badge hidden" data-count="0">0</span></button>
     <button type="button" id="v9BnavRelays" role="tab" class="v9-bnav-tab" data-cockpit-tab="relays" aria-controls="v9RelaysView" aria-selected="false" tabindex="-1"><svg width="16" height="16" class="v9-bnav-ico" aria-hidden="true"><use href="#fa-relay" /></svg><span class="v9-bnav-label">Relays</span><span id="v9BnavBadgeRelays" class="v9-bnav-badge hidden" data-count="0">0</span></button>
     <button type="button" id="v9BnavDocs" role="tab" class="v9-bnav-tab" data-cockpit-tab="docs" aria-controls="v9DocsView" aria-selected="false" tabindex="-1"><svg width="16" height="16" class="v9-bnav-ico" aria-hidden="true"><use href="#fa-folder-open" /></svg><span class="v9-bnav-label">Docs</span><span id="v9BnavBadgeDocs" class="v9-bnav-badge hidden" data-count="0">0</span></button>
+    <button type="button" id="v9BnavGit" role="tab" class="v9-bnav-tab" data-cockpit-tab="git" aria-controls="v9GitView" aria-selected="false" tabindex="-1"><svg width="16" height="16" class="v9-bnav-ico" aria-hidden="true"><use href="#fa-git-branch" /></svg><span class="v9-bnav-label">Git</span><span id="v9BnavBadgeGit" class="v9-bnav-badge hidden" data-count="0">0</span></button>
   </nav>
 
   <dialog id="v9ProjectsDialog" class="v9-dialog v9-projects-dialog" closedby="any" aria-labelledby="v9ProjectsTitle">
@@ -410,13 +418,14 @@
             </section>
             <section class="v9-settings-section" aria-label="Color palette"><h3 class="v9-settings-label">Palette</h3><div class="v9-pal-grid" role="group" aria-label="Studio color palette">
               <button type="button" class="v9-pal-card" data-v9-palette="maritime" aria-pressed="true"><span class="v9-pal-head"><span class="v9-pal-name">Quiet Maritime</span><span class="v9-pal-tag">Default</span></span><span class="v9-pal-dots" aria-hidden="true"><span class="v9-pal-dot" style="background:#2563EB"></span><span class="v9-pal-dot" style="background:#0284C7"></span><span class="v9-pal-dot" style="background:#0D9488"></span><span class="v9-pal-dots-sep"></span><span class="v9-pal-dot" style="background:#6D28D9"></span><span class="v9-pal-dot" style="background:#8B5CF6"></span><span class="v9-pal-dots-sep"></span><span class="v9-pal-dot" style="background:#B45309"></span></span></button>
-              <button type="button" class="v9-pal-card" data-v9-palette="fjord" aria-pressed="false"><span class="v9-pal-head"><span class="v9-pal-name">Nordic Fjord</span><span class="v9-pal-tag">Low-Glare</span></span><span class="v9-pal-dots" aria-hidden="true"><span class="v9-pal-dot" style="background:#3B6EA5"></span><span class="v9-pal-dot" style="background:#2B8CBE"></span><span class="v9-pal-dot" style="background:#2E8B7E"></span><span class="v9-pal-dots-sep"></span><span class="v9-pal-dot" style="background:#6E4A8E"></span><span class="v9-pal-dot" style="background:#9568A8"></span><span class="v9-pal-dots-sep"></span><span class="v9-pal-dot" style="background:#9A5B13"></span></span></button>
-              <button type="button" class="v9-pal-card" data-v9-palette="jade" aria-pressed="false"><span class="v9-pal-head"><span class="v9-pal-name">Editorial Jade</span><span class="v9-pal-tag">Journal</span></span><span class="v9-pal-dots" aria-hidden="true"><span class="v9-pal-dot" style="background:#1D4ED8"></span><span class="v9-pal-dot" style="background:#0F766E"></span><span class="v9-pal-dot" style="background:#15803D"></span><span class="v9-pal-dots-sep"></span><span class="v9-pal-dot" style="background:#701A75"></span><span class="v9-pal-dot" style="background:#9333EA"></span><span class="v9-pal-dots-sep"></span><span class="v9-pal-dot" style="background:#A16207"></span></span></button>
-              <button type="button" class="v9-pal-card" data-v9-palette="telemetry" aria-pressed="false"><span class="v9-pal-head"><span class="v9-pal-name">Crisp Telemetry</span><span class="v9-pal-tag">High-Contrast</span></span><span class="v9-pal-dots" aria-hidden="true"><span class="v9-pal-dot" style="background:#0072B2"></span><span class="v9-pal-dot" style="background:#2B8CBE"></span><span class="v9-pal-dot" style="background:#009E73"></span><span class="v9-pal-dots-sep"></span><span class="v9-pal-dot" style="background:#5B4B8A"></span><span class="v9-pal-dot" style="background:#AA4499"></span><span class="v9-pal-dots-sep"></span><span class="v9-pal-dot" style="background:#9E5800"></span></span></button>
+              <button type="button" class="v9-pal-card" data-v9-palette="fjord" aria-pressed="false"><span class="v9-pal-head"><span class="v9-pal-name">Nordic Fjord</span><span class="v9-pal-tag">Low-Glare</span></span><span class="v9-pal-dots" aria-hidden="true"><span class="v9-pal-dot" style="background:#355C7D"></span><span class="v9-pal-dot" style="background:#5E7599"></span><span class="v9-pal-dot" style="background:#2E7D6B"></span><span class="v9-pal-dots-sep"></span><span class="v9-pal-dot" style="background:#6E4A8E"></span><span class="v9-pal-dot" style="background:#9568A8"></span><span class="v9-pal-dots-sep"></span><span class="v9-pal-dot" style="background:#9A5B13"></span></span></button>
+              <button type="button" class="v9-pal-card" data-v9-palette="jade" aria-pressed="false"><span class="v9-pal-head"><span class="v9-pal-name">Editorial Jade</span><span class="v9-pal-tag">Journal</span></span><span class="v9-pal-dots" aria-hidden="true"><span class="v9-pal-dot" style="background:#047857"></span><span class="v9-pal-dot" style="background:#0D9488"></span><span class="v9-pal-dot" style="background:#4D7C0F"></span><span class="v9-pal-dots-sep"></span><span class="v9-pal-dot" style="background:#701A75"></span><span class="v9-pal-dot" style="background:#9333EA"></span><span class="v9-pal-dots-sep"></span><span class="v9-pal-dot" style="background:#A16207"></span></span></button>
+              <button type="button" class="v9-pal-card" data-v9-palette="telemetry" aria-pressed="false"><span class="v9-pal-head"><span class="v9-pal-name">Crisp Telemetry</span><span class="v9-pal-tag">High-Contrast</span></span><span class="v9-pal-dots" aria-hidden="true"><span class="v9-pal-dot" style="background:#0072B2"></span><span class="v9-pal-dot" style="background:#D55E00"></span><span class="v9-pal-dot" style="background:#008A64"></span><span class="v9-pal-dots-sep"></span><span class="v9-pal-dot" style="background:#5B4B8A"></span><span class="v9-pal-dot" style="background:#AA4499"></span><span class="v9-pal-dots-sep"></span><span class="v9-pal-dot" style="background:#9E5800"></span></span></button>
             </div></section>
             <section class="v9-settings-section" aria-label="Layout density">
               <h3 class="v9-settings-label">Density</h3>
               <div class="v9-setting-row"><div class="v9-setting-meta"><span class="v9-settings-row-title">Density</span><span class="v9-settings-hint">Card &amp; table spacing</span></div><div class="v9-setting-ctrl"><div id="v9DensityGroup" class="v9-app-seg v9-app-seg-2col" role="group" aria-label="Density"><button type="button" class="v9-app-btn" data-v9-density="d2" aria-pressed="true">Balanced</button><button type="button" class="v9-app-btn" data-v9-density="d3" aria-pressed="false">Compact</button></div></div></div>
+              <div class="v9-setting-row"><div class="v9-setting-meta"><span class="v9-settings-row-title">Corners</span><span class="v9-settings-hint">Card &amp; control radius</span></div><div class="v9-setting-ctrl"><div id="v9CornersGroup" class="v9-app-seg" role="group" aria-label="Corners"><button type="button" class="v9-app-btn" data-v9-corners="sharp" aria-pressed="true">Sharp</button><button type="button" class="v9-app-btn" data-v9-corners="subtle" aria-pressed="false">Subtle</button><button type="button" class="v9-app-btn" data-v9-corners="rounded" aria-pressed="false">Rounded</button></div></div></div>
             </section>
             <section id="v9SettingsDisplayLocaleMount" class="v9-settings-section" aria-label="Display and locale formatting"></section>
           </div>
@@ -438,7 +447,7 @@
       </section>
       <section id="v9DrawerPanelAbout" class="v9-drawer-panel" role="tabpanel" aria-labelledby="v9DrawerTabAbout" data-drawer-panel="about" tabindex="0" hidden>
         <div id="v9AboutBody" class="v9-dialog-body v9-about-body">
-          <div class="v9-about-banner"><div class="v9-version-pair"><span class="v9-version-chip">Installed <span id="v9AboutInstalled">5.3.2</span></span><span class="v9-version-chip">Latest <span id="v9AboutLatest">5.3.2</span></span><span id="v9AboutBadge" class="v9-update-badge">Up to Date</span></div><button type="button" id="v9AboutRefreshBtn" class="v9-nav-btn">Check for Updates</button></div>
+          <div class="v9-about-banner"><div class="v9-version-pair"><span class="v9-version-chip">Installed <span id="v9AboutInstalled">5.4.0</span></span><span class="v9-version-chip">Latest <span id="v9AboutLatest">5.4.0</span></span><span id="v9AboutBadge" class="v9-update-badge">Up to Date</span></div><button type="button" id="v9AboutRefreshBtn" class="v9-nav-btn">Check for Updates</button></div>
           <div id="v9AboutStatus" class="v9-settings-hint" role="status" aria-live="polite"></div>
           <section id="v9AboutHealthSection" class="v9-about-section" aria-label="Workstation code health and backup"><details class="v9-card v9-audit-drawer" id="v9HealthDrawer"><summary><span id="v9HealthDrawerTitle">Workstation Code Health, Routing &amp; 3-2-1 Backup</span><span id="v9HealthSummary" class="v9-card-sub"></span></summary><div id="v9HealthBody"></div></details></section>
           <section id="v9ChangelogBody" class="v9-about-section" aria-label="Release notes"><div class="v9-pal-head"><h3 class="v9-settings-label">Release Notes</h3><span id="v9AboutNotesSource" class="v9-card-sub">Local CHANGELOG Fallback</span></div><div id="v9AboutNotes" class="v9-release-notes"></div></section>
@@ -458,10 +467,10 @@
   <div id="v9Toast" class="v9-toast hidden" role="status" aria-live="polite"></div>
 
   <!-- AGY_BUNDLE_DEFER -->
-  <script src="/web/v9/dist/v9_vendor.6e33bb74.min.js?v=5.3.2" defer></script>
-  <script src="/web/demo_snapshot.js?v=5.3.2" defer></script>
-  <script src="/web/v9/dist/v9_gallery_tools.cc494492.min.js?v=5.3.2" defer></script>
-  <script src="/web/v9/dist/v9_studio_js.8087857e.min.js?v=5.3.2" defer></script>
+  <script src="/web/v9/dist/v9_vendor.6e33bb74.min.js?v=5.4.0" defer></script>
+  <script src="/web/demo_snapshot.js?v=5.4.0" defer></script>
+  <script src="/web/v9/dist/v9_gallery_tools.cc494492.min.js?v=5.4.0" defer></script>
+  <script src="/web/v9/dist/v9_studio_js.d1096eb7.min.js?v=5.4.0" defer></script>
   <!-- /AGY_BUNDLE_DEFER -->
   <script type="module" src="https://pulse.oaworkbench.org/v1/pulse-feed.js"></script>
 </body>

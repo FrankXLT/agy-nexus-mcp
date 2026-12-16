@@ -92,7 +92,8 @@
   function resolveGridGeometry(colsCount, host) {
     const count = Math.max(1, Number(colsCount || 52)), vw = Number(window.innerWidth || 1280), isNarrow = vw <= 639;
     const dowReserve = vw < 768 ? 24 : 74, rawHostW = host && Number(host.clientWidth) > 0 ? Number(host.clientWidth) : 0;
-    const fallbackW = isNarrow ? Math.max(280, vw - 26) : Math.min(1380, Math.max(320, vw - 56));
+    const stageMaxW = vw >= 3200 ? 2180 : vw >= 2200 ? 1860 : 1380;
+    const fallbackW = isNarrow ? Math.max(280, vw - 26) : Math.min(stageMaxW, Math.max(320, vw - 56));
     const availGridW = Math.max(160, (rawHostW || fallbackW) - dowReserve), isWide = vw >= 1100 || availGridW >= 1040;
     let gapPx = 3, cellPx = isNarrow ? 11 : 13;
     if (isWide) {
@@ -372,28 +373,41 @@
 
   let lastHeatBundle = null;
   let lastHeatWidth = 0;
+  let lastHeatVw = 0;
   let heatResizeTimer = null;
+  let heatWinResizeBound = false;
+
+  function scheduleHeatResize(host, entryW) {
+    const activeBundle = (V9.state && V9.state.bundle) || lastHeatBundle;
+    if (!activeBundle) return;
+    const curW = Number((host && host.clientWidth) || entryW || 0), curVw = Number(window.innerWidth || 0);
+    if ((!curW && !curVw) || (Math.abs(curW - lastHeatWidth) < 2 && Math.abs(curVw - lastHeatVw) < 2)) return;
+    clearTimeout(heatResizeTimer);
+    heatResizeTimer = setTimeout(() => {
+      const targetHost = document.getElementById("v9HeatHost") || host;
+      const nextBundle = (V9.state && V9.state.bundle) || lastHeatBundle;
+      if (nextBundle && targetHost && (targetHost.clientWidth || curVw)) renderHeatmap(nextBundle);
+    }, 80);
+  }
 
   function ensureHeatResizeHook(host) {
-    if (!host || !host.dataset || host.dataset.v9HeatResizeBound) return;
-    host.dataset.v9HeatResizeBound = "1";
-    const onResize = () => {
-      if (!lastHeatBundle || !V9.state.bundle || !host.clientWidth) return;
-      const curW = Number(host.clientWidth);
-      if (Math.abs(curW - lastHeatWidth) < 2) return;
-      clearTimeout(heatResizeTimer);
-      heatResizeTimer = setTimeout(() => {
-        if (lastHeatBundle && V9.state.bundle && host.clientWidth) renderHeatmap(lastHeatBundle);
-      }, 80);
-    };
-    if (typeof ResizeObserver === "function") {
-      new ResizeObserver(onResize).observe(host);
-    } else if (typeof window.addEventListener === "function") {
-      window.addEventListener("resize", onResize);
+    if (!host || !host.dataset) return;
+    if (!host.dataset.v9HeatResizeBound) {
+      host.dataset.v9HeatResizeBound = "1";
+      if (typeof ResizeObserver === "function") {
+        new ResizeObserver((entries) => {
+          const ew = entries && entries[0] && entries[0].contentRect ? Number(entries[0].contentRect.width || 0) : 0;
+          scheduleHeatResize(host, ew);
+        }).observe(host);
+      }
+    }
+    if (!heatWinResizeBound && typeof window.addEventListener === "function") {
+      heatWinResizeBound = true;
+      window.addEventListener("resize", () => scheduleHeatResize(document.getElementById("v9HeatHost") || host, 0));
     }
   }
 
-  function reset() { clearTimeout(heatResizeTimer); heatResizeTimer = null; lastHeatBundle = null; lastHeatWidth = 0; }
+  function reset() { clearTimeout(heatResizeTimer); heatResizeTimer = null; lastHeatBundle = null; lastHeatWidth = 0; lastHeatVw = 0; }
 
   function syncMonthClip(host) {
     const scroll = !host ? null : ((typeof host.querySelector === "function" && host.querySelector(".v9-heat-scroll")) || (host.classList?.contains?.("v9-heat-scroll") ? host : null));
@@ -431,7 +445,7 @@
     const host = document.getElementById("v9HeatHost"), summaryEl = document.getElementById("v9HeatSummary"), weeksBtn = document.getElementById("v9HeatWeeksBtn");
     if (!host) return;
     lastHeatBundle = b;
-    lastHeatWidth = Number(host.clientWidth || 0) || Number(window.innerWidth || 0);
+    lastHeatWidth = Number(host.clientWidth || 0); lastHeatVw = Number(window.innerWidth || 0);
     ensureHeatResizeHook(host);
     const raw = Array.isArray(b && b.heatmap_series) ? b.heatmap_series : [];
     if (!raw.length) {
@@ -470,7 +484,7 @@
         <div class="v9-heat-grid" style="grid-template-columns:repeat(${keepCols},${cellPx}px)" role="grid" aria-label="Activity heatmap calendar">${gridHtml}</div>
         <svg class="v9-heat-divider-svg" viewBox="0 0 ${gridW} ${gridH}" width="${gridW}" height="${gridH}" aria-hidden="true">${svgPath}</svg>
       </div></div></div></div><div class="v9-heat-dow v9-heat-dow-right" aria-hidden="true">${dowSpans}</div></div>
-      <div class="v9-heat-foot"><span id="v9HeatInspect" class="v9-heat-inspect">${V9.escHtml(IDLE_INSPECT_TEXT)}</span><span class="v9-heat-scale" style="color:var(--text-muted);opacity:0.88;font-size:11px;gap:4px">Less${keysHtml}More</span></div>`;
+      <div class="v9-heat-foot"><span id="v9HeatInspect" class="v9-heat-inspect">${V9.escHtml(IDLE_INSPECT_TEXT)}</span><span class="v9-heat-scale" style="color:var(--text-muted);opacity:0.88;font-size:var(--ts-xs);gap:4px">Less${keysHtml}More</span></div>`;
 
     const gridEl = typeof host.querySelector === "function" ? host.querySelector(".v9-heat-grid") : null, inspectEl = document.getElementById("v9HeatInspect");
     updateInspectReadout(inspectEl, gridEl ? gridEl.querySelector("button.v9-heat-cell.is-selected") : null, false);

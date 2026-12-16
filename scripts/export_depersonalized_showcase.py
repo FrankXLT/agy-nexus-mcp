@@ -1,17 +1,15 @@
 #!/usr/bin/env python3
 """
-scripts/export_depersonalized_showcase.py — Export Live Telemetry to Public v5.3.2 Showcases.
+scripts/export_depersonalized_showcase.py — Export Live Telemetry to Public v5.4.0 Showcases.
 
 Reads live workstation bundles (current_month, last_month, qtd, ytd, last_30d, last_90d, last_year),
 Workspace Explorer tree, bundled demo docs, and Code Health, applies deterministic 1-to-1 SHA-256-keyed
 aliasing, writes `web/demo_snapshot.js`, and regenerates the four `README.md` ASCII showcase blocks.
 """
 from __future__ import annotations
-
 import copy, hashlib, hmac, json, os, re, sys
 from pathlib import Path
 from typing import Any
-
 REPO_ROOT = Path(__file__).resolve().parent.parent
 for _p in (str(REPO_ROOT / "src"), str(REPO_ROOT / "scripts")): sys.path.insert(0, _p) if _p not in sys.path else None
 from agy_nexus import __version__
@@ -25,9 +23,9 @@ from agy_nexus.relay_schema import build_demo_relay_snapshot
 from agy_nexus.session_tree import build_project_session_tree, render_ascii_session_tree
 from agy_nexus.stats import build_nexus_stats_bundle
 from showcase_digest_scrub import build_demo_notices, collect_short_id_map, depersonalize_api_digest, depersonalize_error_summary_probes, depersonalize_run_advisor
+from showcase_git_fixtures import build_demo_git_fixtures, depersonalize_git_summary
 SHOWCASE_SALT = b"agy-nexus-v323-public-showcase"
 _PUBLIC_MCP_SERVERS: frozenset[str] = frozenset({"chrome-devtools", "puppeteer", "searxng", "playwright", "serena", "gitlab", "agy-praxis-mcp", "agy-nexus-mcp", "n8n", "npm", "portainer", "nginx-proxy-manager", "uptime-kuma", "mqtt", "snmp", "firewalla", "netutils", "github", "filesystem", "fetch", "sqlite", "postgres", "memory", "sequential-thinking", "context7", "gemini-api_gemini-api-docs"})
-
 # SHA-256[:12] hashes of private slugs/project names -> clean public open-source aliases.
 _WS_HASH_ALIASES: dict[str, tuple[str, str]] = {
     "d3b2fffdf371": ("cloud-gitops-stack", "Cloud GitOps Stack"), "7e4712893a83": ("container-gitops", "Container & Edge GitOps"),
@@ -200,6 +198,7 @@ def _sanitize_project_cockpit(out: dict[str, Any], dp: ShowcaseDepersonalizer, f
     out["unread_relays"] = max(0, int(out.get("unread_relays") or 0))
     sess_caps = sum(max(0, int(s.get("capture_count") or 0)) for s in (out.get("sessions") or []) if isinstance(s, dict))
     out["capture_count"] = max(0, int(out.get("capture_count") or 0), sess_caps)
+    if "git_summary" in out or isinstance(out.get("git_summary"), dict): out["git_summary"] = depersonalize_git_summary(out.get("git_summary"), dp, slug=slug, is_public=(slug in PUBLIC_REPOS), is_rollup=is_rollup)
     return slug
 def _depersonalize_project_group(pg: dict[str, Any], dp: ShowcaseDepersonalizer) -> dict[str, Any]:
     out = copy.deepcopy(pg)
@@ -361,6 +360,7 @@ def depersonalize_stats_bundle(raw_bundle: dict[str, Any], dp: ShowcaseDepersona
     if ph.get("latest_session_id"): ph["latest_session_id"] = dp.uuid_alias(str(ph["latest_session_id"]))
     for pk in ("top_projects", "idle_projects"): ph[pk] = _dedupe_project_list(ph.get(pk) or [], dp, by_name=by_ph_name, sum_metrics=True)
     if isinstance(ph.get("other_projects"), dict): ph["other_projects"] = _depersonalize_project_group(ph["other_projects"], dp)
+    if isinstance(ph.get("git_rollup"), dict): ph["git_rollup"] = depersonalize_git_summary(ph["git_rollup"], dp, is_rollup=True)
     if isinstance(b.get("project_scope"), dict): b["project_scope"] = _depersonalize_project_group(b["project_scope"], dp)
     ch = b.get("code_health") or {}
     if isinstance(ch.get("version"), dict): ch["version"] = {"installed": __version__, "remote": f"v{__version__}", "status": "up_to_date", "status_label": f"Up to Date (v{__version__})", "status_dot": "#10b981", "repo": "github.com/FrankXLT/agy-nexus-mcp"}
@@ -493,8 +493,8 @@ def main() -> None:
     bundles = {pk: _trim_bundle_for_snapshot(depersonalize_stats_bundle(raw_90 if pk == "last_90d" else build_nexus_stats_bundle(**dirs, timeframe=tf, horizon_mode=hm, offset=off, style="default"), dp), tree_ascii) for pk, tf, hm, off in export_specs}
     date_vars, ws_tree = _collect_shared_dates(bundles), build_depersonalized_workspace_tree(dp, dep_90)
     from build_github_showcase import build_demo_sessions
-    demo_sessions, _jd = build_demo_sessions(dp, ws_tree, bundles), lambda v: json.dumps(v, separators=(",", ":"), ensure_ascii=False)
-    snap_lines = [f"// Auto-generated depersonalized live showcase snapshot (v{__version__})", "(() => {", "  const _z = (n, p) => { const a = new Array(n).fill(0); for (let i = 0; i < p.length; i += 2) a[p[i]] = p[i + 1]; return a; };", *[f"  const {var_n} = {_jd(list(dt_tup))};" for dt_tup, var_n in date_vars.items()], '  window.DEMO_SNAPSHOT = {', f'    version: "{__version__}",', *[f"    {k}: {_jd(v)}," for k, v in (("code_health", dep_90["code_health"]), ("workspace_tree", ws_tree), ("demo_sessions", demo_sessions), ("relay_room", build_demo_relay_snapshot(__version__)), ("demo_notices", build_demo_notices(__version__)))], '    bundles: {', *[f'      "{pk}": {_to_compact_js(bundles[pk], date_vars)},' for pk, _, _, _ in export_specs], "    }, }; })();", ""]
+    demo_sessions, git_fixtures, _jd = build_demo_sessions(dp, ws_tree, bundles), build_demo_git_fixtures(dp, ws_tree, bundles), lambda v: json.dumps(v, separators=(",", ":"), ensure_ascii=False)
+    snap_lines = [f"// Auto-generated depersonalized live showcase snapshot (v{__version__})", "(() => {", "  const _z = (n, p) => { const a = new Array(n).fill(0); for (let i = 0; i < p.length; i += 2) a[p[i]] = p[i + 1]; return a; };", *[f"  const {var_n} = {_jd(list(dt_tup))};" for dt_tup, var_n in date_vars.items()], '  window.DEMO_SNAPSHOT = {', f'    version: "{__version__}",', *[f"    {k}: {_jd(v)}," for k, v in (("code_health", dep_90["code_health"]), ("workspace_tree", ws_tree), ("demo_sessions", demo_sessions), ("relay_room", build_demo_relay_snapshot(__version__)), ("demo_notices", build_demo_notices(__version__)), ("git_fixtures", git_fixtures))], '    bundles: {', *[f'      "{pk}": {_to_compact_js(bundles[pk], date_vars)},' for pk, _, _, _ in export_specs], "    }, }; })();", ""]
     (snap_path := REPO_ROOT / "web" / "demo_snapshot.js").write_text("\n".join(snap_lines), encoding="utf-8")
     print(f"Wrote {snap_path.name} ({len(snap_lines)}L, {snap_path.stat().st_size} B) " + ("and updated README.md (4 ASCII blocks)" if _update_readme_blocks(tree_ascii, def_ascii, qck_ascii, rich_ascii) else "(README.md has <4 ASCII blocks; skipped)") + ".")
 if __name__ == "__main__": main()

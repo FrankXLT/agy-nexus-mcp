@@ -7,11 +7,12 @@ from pathlib import Path
 from typing import Any
 import agy_nexus.config as cfg
 from agy_nexus.bg_api_runner import collect_background_api_jobs, dispatch_background_api_run
-from agy_nexus.config import AGY_BG_DIR, AGY_BRAIN_DIR, AGY_CONFIG_DIR, AGY_DATA_DIR, AGY_DB_FILE, AGY_GITLAB_DIR, AGY_PRESENCE_DIR, READONLY_ANNOTATIONS, REPLY_PROMPT_GUIDANCE, TTL_SECONDS, _compact_json, mcp
+from agy_nexus.config import AGY_BG_DIR, AGY_BRAIN_DIR, AGY_CONFIG_DIR, AGY_DATA_DIR, AGY_DB_FILE, AGY_GITLAB_DIR, AGY_PRESENCE_DIR, READONLY_ANNOTATIONS, TTL_SECONDS, _compact_json, mcp
 from agy_nexus.dual_leases import is_discovery_lease, scope_satisfies
 from agy_nexus.hygiene import MAX_DIFF_CHARS, MAX_FILE_CHARS, MAX_FILES_PER_CALL, MAX_TOTAL_FILE_CHARS, MAX_TRANSCRIPT_TURNS, MODULAR_HYGIENE_STANDARDS, _summarize_jsonl_line, compact_payload_to_wire_budget, parse_inline_line_spec, scrub_nxl_tokens, slice_file_content, within_wire_budget
 from agy_nexus.inventory import CUSTOMIZATION_SCOPE_POLICY, collect_agents_inventory, collect_plugin_bundles_summary, collect_rules_inventory, collect_skills_inventory, evaluate_session_customization_scope, resolve_customization_file
 from agy_nexus.lease_policy import canonical_project_matches, filter_tickets_to_project, lease_error_payload, lease_required_json, require_mcp_lease, resolve_job_for_lease, scope_tree_bundle
+from agy_nexus.reply_guidance import build_mode_guidance
 from agy_nexus.run_advisor import attach_checkin_advice
 from agy_nexus.search import _get_configured_mcp_servers
 from agy_nexus.session_leases import resolve_conv_project_and_workspace, resolve_session_identifier_readonly
@@ -128,9 +129,9 @@ def get_session_tree(
             "totals": bundle.get("totals") or bundle.get("kpis") or bundle.get("summary"), "quota_and_pools": _compact_quota_for_mcp(bundle.get("quota_and_pools")),
         }
         if isinstance(bundle.get("usage_calibrator"), dict): stats_extra["usage_calibrator"] = _compact_usage_calibrator(bundle["usage_calibrator"])
-    tree_msg = "Display ascii_mobile_report inside a fenced ```text block first (plus ascii_tree if session hierarchy was requested). " if include_stats else "Display ascii_tree verbatim inside a fenced ```text block so the user can copy untruncated session_id and workspace values. "
-    follow_msg = "Discovery mode (unmounted): pick a session and call `load_session_into_gemini(session_identifier=..., lease_token=...)` or `unlock_sessions(lease_token=..., target_session=...)` to mount its 1:1 project lane. " if is_disc else "Sequential read-only follow-up calls (e.g. load_session_into_gemini or ask_workspace_readonly with lease_token) are permitted (one call at a time, never in parallel). "
-    out_payload: dict[str, Any] = {"ok": True, "action": "get_session_tree_with_stats" if include_stats else "get_session_tree", "assistant_guidance": tree_msg + follow_msg + REPLY_PROMPT_GUIDANCE, **stats_extra, **tree_bundle}
+    tree_msg = "Display ascii_mobile_report inside a fenced ```text block first (plus ascii_tree if hierarchy was requested). " if include_stats else "Display ascii_tree inside a fenced ```text block; refer to sessions by project name + short #ticket in prose (keep 36-char UUIDs strictly inside hidden query attrs). "
+    follow_msg = "Discovery mode (unmounted): pick a session and call `load_session_into_gemini(session_identifier=..., lease_token=...)` or `unlock_sessions(lease_token=..., target_session=...)` to mount its 1:1 project lane." if is_disc else "Sequential read-only follow-up calls (e.g. load_session_into_gemini or ask_workspace_readonly with lease_token) are permitted (one call at a time, never in parallel)."
+    out_payload: dict[str, Any] = {"ok": True, "action": "get_session_tree_with_stats" if include_stats else "get_session_tree", "assistant_guidance": build_mode_guidance("status_checkin", tree_msg + follow_msg), **stats_extra, **tree_bundle}
     if is_disc: out_payload["discovery_mode"], out_payload["mounted"] = True, False
     elif not include_stats and lease_pid: attach_checkin_advice(out_payload, lease_pid)
     return _compact_session_tree_payload(scrub_nxl_tokens(out_payload), max_bytes=17500)
@@ -149,7 +150,7 @@ def _dispatch_models_action(style_clean: str) -> str:
     quota_status = get_live_quota_and_pool_status(AGY_DATA_DIR, AGY_CONFIG_DIR, bg_dir=_eff_bg())
     payload: dict[str, Any] = {
         "ok": True, "action": "models", "style": style_clean,
-        "assistant_guidance": "Structured 8-model pricing catalog and latest drift check retrieved below. Sequential read-only follow-up calls are permitted (one call at a time, never in parallel). " + REPLY_PROMPT_GUIDANCE,
+        "assistant_guidance": build_mode_guidance("status_checkin", "Structured 8-model pricing catalog and latest drift check retrieved. Sequential read-only follow-up calls are permitted (one call at a time, never in parallel)."),
         "quota_and_pools": quota_status, "model_drift_status": drift,
         "catalog_sync": get_catalog_sync_status(data_dir=AGY_DATA_DIR, bg_dir=_eff_bg(), allow_network=False),
         "unmapped_models": unmapped, "unmapped_issue_url": build_unmapped_issue_url(unmapped), "models": load_model_catalog().get("models") or [],
@@ -201,7 +202,7 @@ def _handle_api_run_action(
         "async": bool(run_async) and style_clean != "sync", "project_id": lease_pid,
     }, bg_dir=bg_dir)
     return compact_payload_to_wire_budget(scrub_nxl_tokens({
-        "action": "api_run", "assistant_guidance": f"STOP AND REPLY TO USER NOW. {REPLY_PROMPT_GUIDANCE}", **res,
+        "action": "api_run", "assistant_guidance": build_mode_guidance("status_checkin", "STOP AND REPLY TO USER NOW."), **res,
     }), serializer=_compact_json)
 
 
@@ -232,7 +233,7 @@ def _resolve_bg_api_status(raw_jid: str, bg_dir: Path, lease: dict[str, Any]) ->
         return lease_error_payload("LEASE_SCOPE_MISMATCH", f"Job {raw_jid!r} is outside this chat's scoped lease.")
     return compact_payload_to_wire_budget(scrub_nxl_tokens({
         "ok": True, "action": "status", "job_id": clean_jid, "job_metadata": matched[0],
-        "background_api_jobs": matched, "assistant_guidance": f"Background API job status retrieved below. {REPLY_PROMPT_GUIDANCE}",
+        "background_api_jobs": matched, "assistant_guidance": build_mode_guidance("status_checkin", "Background API job status retrieved. Sequential read-only follow-up calls are permitted (one call at a time, never in parallel)."),
     }), serializer=_compact_json)
 
 
@@ -248,7 +249,7 @@ def _handle_job_status_or_tail(
         return compact_payload_to_wire_budget(scrub_nxl_tokens({
             "ok": True, "action": "list",
             "background_api_jobs": _scoped_bg_api_jobs(bg_dir, lease, limit=max(5, min(tail_lines, 50)), job_id=job_id, compact=True),
-            "assistant_guidance": f"Background API jobs retrieved below. {REPLY_PROMPT_GUIDANCE}",
+            "assistant_guidance": build_mode_guidance("status_checkin", "Background API jobs retrieved. Sequential read-only follow-up calls are permitted (one call at a time, never in parallel)."),
         }), serializer=_compact_json)
     raw_jid = job_id.strip()
     if action_clean in ("", "status", "job_status", "check") and raw_jid:
@@ -279,19 +280,19 @@ def _handle_job_status_or_tail(
     if action_clean == "tail":
         return compact_payload_to_wire_budget(scrub_nxl_tokens({
             "ok": True, "conversation_id": conv_id, "job_id": safe_job_id,
-            "assistant_guidance": f"Transcript tail retrieved below. Sequential read-only follow-up calls are permitted (one call at a time, never in parallel). {REPLY_PROMPT_GUIDANCE}",
+            "assistant_guidance": build_mode_guidance("status_checkin", "Transcript tail retrieved. Sequential read-only follow-up calls are permitted (one call at a time, never in parallel)."),
             "pending_approval": pending_app, "tail_lines_count": len(parsed_tail), "transcript_tail": parsed_tail,
         }), serializer=_compact_json)
     if action_clean == "stop":
         if job_file and job_file.is_file():
             job_data["stopped_at"] = datetime.now(timezone.utc).isoformat()
             job_file.write_text(json.dumps(job_data, indent=2) + "\n", encoding="utf-8")
-        return json.dumps(scrub_nxl_tokens({"ok": True, "action": "stop", "conversation_id": conv_id, "job_id": safe_job_id, "assistant_guidance": "STOP AND REPLY TO USER NOW.", "message": "Job status marked as stopped."}), indent=2)
+        return json.dumps(scrub_nxl_tokens({"ok": True, "action": "stop", "conversation_id": conv_id, "job_id": safe_job_id, "assistant_guidance": build_mode_guidance("status_checkin", "STOP AND REPLY TO USER NOW."), "message": "Job status marked as stopped."}), indent=2)
     eff_pid = lease_pid or str(lease.get("project_id") or "")
     stats_fallback = build_nexus_stats_bundle(data_dir=AGY_DATA_DIR, brain_dir=AGY_BRAIN_DIR, db_file=AGY_DB_FILE, config_dir=AGY_CONFIG_DIR, bg_dir=bg_dir, period=period or "last_90d", project_id=eff_pid)
     return compact_payload_to_wire_budget(scrub_nxl_tokens({
         "ok": True, "action": "status", "conversation_id": conv_id, "job_id": safe_job_id,
-        "assistant_guidance": f"Job and session status retrieved below. If the user asked for stats, display ascii_mobile_report inside a ```text block now; otherwise report the job/session status. Sequential read-only follow-up calls are permitted (one call at a time, never in parallel). {REPLY_PROMPT_GUIDANCE}",
+        "assistant_guidance": build_mode_guidance("status_checkin", "Job and session status retrieved. If stats were requested, display ascii_mobile_report inside a ```text block; otherwise report job/session status. Sequential read-only follow-up calls are permitted (one call at a time, never in parallel)."),
         "ascii_mobile_report": stats_fallback.get("ascii_mobile_report", ""),
         "quota_and_pools": _compact_quota_for_mcp(stats_fallback.get("quota_and_pools", {})),
         "job_metadata": job_data, "db_info": db_info, "pending_approval": pending_app,
@@ -330,7 +331,7 @@ def manage_background_run(
         tree_bundle = scope_tree_bundle(build_project_session_tree(active_only=(style_clean == "active"), project_filter=lease_pid, limit=max(5, min(tail_lines, 40)), bg_dir=bg_dir), lease_pid)
         return compact_payload_to_wire_budget(scrub_nxl_tokens({
             "ok": True, "action": action_clean,
-            "assistant_guidance": f"Display ascii_tree verbatim inside a fenced ```text code block first so the user can copy untruncated session_id and workspace values. Sequential read-only follow-up calls are permitted (one call at a time, never in parallel). {REPLY_PROMPT_GUIDANCE}",
+            "assistant_guidance": build_mode_guidance("status_checkin", "Display ascii_tree inside a fenced ```text block; refer to sessions by project name + short #ticket in prose (keep 36-char UUIDs strictly inside hidden query attrs). Sequential read-only follow-up calls are permitted (one call at a time, never in parallel)."),
             **tree_bundle,
         }), serializer=_compact_json)
     if action_clean in ("export_notebook", "notebook", "sync_notebook"):
@@ -339,7 +340,7 @@ def manage_background_run(
         export_res = export_notebook_bundle(brain_dir=AGY_BRAIN_DIR, db_file=AGY_DB_FILE, bg_dir=bg_dir, projects_map=_load_projects_map(), project_id=lease_pid)
         return compact_payload_to_wire_budget(scrub_nxl_tokens({
             "ok": True, "action": "export_notebook",
-            "assistant_guidance": f"Session walkthrough.md and implementation_plan.md artifacts have been exported with SHA-256 deduplication. Sequential read-only follow-up calls are permitted (one call at a time, never in parallel). {REPLY_PROMPT_GUIDANCE}",
+            "assistant_guidance": build_mode_guidance("status_checkin", "Session walkthrough.md and implementation_plan.md artifacts exported with SHA-256 deduplication. Sequential read-only follow-up calls are permitted (one call at a time, never in parallel)."),
             **export_res,
         }), serializer=_compact_json)
     if action_clean in ("stats", "dashboard", "quota", "heatmap"):
@@ -358,13 +359,13 @@ def manage_background_run(
         compact_bundle["background_api_jobs"] = _scoped_bg_api_jobs(bg_dir, lease, limit=10, compact=True)
         return compact_payload_to_wire_budget(scrub_nxl_tokens({
             "ok": True, "action": "stats",
-            "assistant_guidance": f"Display ascii_mobile_report inside a fenced ```text code block first followed by a concise 3-bullet summary of Google 20x Pool share, Dual-Pool Quota & Resets, and Top Projects. Sequential read-only follow-up calls are permitted (one call at a time, never in parallel). {REPLY_PROMPT_GUIDANCE}",
+            "assistant_guidance": build_mode_guidance("status_checkin", "Display ascii_mobile_report inside a fenced ```text code block first followed by a concise 3-bullet summary of Google 20x Pool share, Dual-Pool Quota & Resets, and Top Projects. Sequential read-only follow-up calls are permitted (one call at a time, never in parallel)."),
             **compact_bundle,
         }), serializer=_compact_json)
     if action_clean in ("telemetry", "wire", "logs"):
         return compact_payload_to_wire_budget(scrub_nxl_tokens({
             "ok": True, "action": "telemetry",
-            "assistant_guidance": f"Wire telemetry and quota summary retrieved below. Sequential read-only follow-up calls are permitted (one call at a time, never in parallel). {REPLY_PROMPT_GUIDANCE}",
+            "assistant_guidance": build_mode_guidance("status_checkin", "Wire telemetry and quota summary retrieved. Sequential read-only follow-up calls are permitted (one call at a time, never in parallel)."),
             "wire_telemetry": get_wire_telemetry_summary(bg_dir, limit=25),
             "quota_and_pools": get_live_quota_and_pool_status(AGY_DATA_DIR, AGY_CONFIG_DIR, bg_dir=bg_dir),
         }), serializer=_compact_json)
@@ -379,7 +380,7 @@ def _build_models_ascii_response(action: str = "") -> str:
     quota_status = get_live_quota_and_pool_status(AGY_DATA_DIR, AGY_CONFIG_DIR, bg_dir=bg_dir)
     payload: dict[str, Any] = {
         "ok": True, "style": "ascii",
-        "assistant_guidance": f"Display ascii_models_report verbatim inside a fenced ```text code block. Sequential read-only follow-up calls are permitted (one call at a time, never in parallel). {REPLY_PROMPT_GUIDANCE}",
+        "assistant_guidance": build_mode_guidance("status_checkin", "Display ascii_models_report verbatim inside a fenced ```text code block. Sequential read-only follow-up calls are permitted (one call at a time, never in parallel)."),
         "ascii_models_report": render_ascii_models_status(data_dir=AGY_DATA_DIR, agy_config_dir=AGY_CONFIG_DIR, bg_dir=bg_dir),
     }
     if action:
@@ -471,7 +472,7 @@ def list_models_and_agents(
     runtime_audit = _collect_runtime_model_audit(quota_status)
     out_payload: dict[str, Any] = {
         "ok": True, "status": "OK",
-        "assistant_guidance": "Agents, skills, rules, and model quota inventory retrieved successfully. You may synthesize your response directly, or issue a sequential read-only follow-up call (e.g. inspect_name or ask_workspace_readonly with lease_token, one call at a time, up to 4 sequential hops/turn—never in parallel). " + REPLY_PROMPT_GUIDANCE,
+        "assistant_guidance": build_mode_guidance("status_checkin", "Agents, skills, rules, and model quota inventory retrieved. Synthesize directly or issue a sequential read-only follow-up call (e.g. inspect_name or ask_workspace_readonly with lease_token, one call at a time, up to 4 sequential hops/turn—never in parallel)."),
         "active_profile": active_profile, "quota_and_pools": quota_status,
         "customization_scope_policy": CUSTOMIZATION_SCOPE_POLICY, "session_customization_scope": session_scope,
         "agents_count": len(agents_list), "agents": agents_list, "skills_count": len(skills_list), "skills": skills_list,

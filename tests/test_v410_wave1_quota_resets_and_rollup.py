@@ -219,8 +219,8 @@ const bundle10 = makeBundle(
 );
 LQ.render(bundle10);
 const html10 = liveCard.innerHTML;
-assert.ok(html10.includes('data-state="nominal"') && !html10.includes("v9-qr-prog"), "Cells are graph-only (no progress bars)");
-assert.ok(html10.includes(">OK<"));
+assert.ok(liveCard.getAttribute("data-state") === "nominal" && !html10.includes("v9-qr-prog"), "Cells are graph-only (no progress bars)");
+assert.strictEqual(QC.computeOverallQuotaStatus(bundle10).pillHtml, "OK");
 assert.ok(html10.includes("5-Hour Pacer") && html10.includes("7-Day Pacer"));
 assert.ok(html10.includes("v9-pacer-legend") && html10.includes("Actual") && html10.includes("Active Avg") && html10.includes("Expected"));
 assert.ok(!html10.includes("v9-pacer-exp-chip") && !html10.includes("v9-pacer-bars") && !html10.includes("v9-pacer-track") && !html10.includes("v9PacerStatus"));
@@ -236,22 +236,24 @@ assert.ok(!html10.includes("4w API:") && !html10.includes("v9BudgetLimitsBtn"));
 assert.ok(html10.includes("v9-pacer-svg") && html10.includes("0h") && html10.includes("5h") && html10.includes("0d") && html10.includes("7d"));
 
 // Exact 25% boundary on active Partner pool (and <20% on idle secondary Google pool) -> OK; 24.9%/20.0% -> LOW LEFT; 19.9%/9.9% and COOLDOWN_429 -> NEAR LIMIT
-LQ.render(makeBundle(
+const okBnd = makeBundle(
   { used_pct: 90.0, remaining_pct: 10.0, has_active_reset: true, reset_time: future5h },
   { used_pct: 0.0, remaining_pct: 100.0, has_active_reset: false },
   { used_pct: 75.0, remaining_pct: 25.0, has_active_reset: true, reset_time: future5h },
   { used_pct: 0.0, remaining_pct: 100.0, has_active_reset: false }
-));
-assert.ok(liveCard.innerHTML.includes(">OK<") && liveCard.innerHTML.includes('data-state="nominal"'));
+);
+LQ.render(okBnd);
+assert.ok(QC.computeOverallQuotaStatus(okBnd).pillHtml === "OK" && liveCard.getAttribute("data-state") === "nominal");
 
 for (const rem of [24.9, 20.0]) {
-  LQ.render(makeBundle(
+  const lowBnd = makeBundle(
     { used_pct: 0.0, remaining_pct: 100.0, has_active_reset: false },
     { used_pct: 0.0, remaining_pct: 100.0, has_active_reset: false },
     { used_pct: 100 - rem, remaining_pct: rem, has_active_reset: true, reset_time: future5h },
     { used_pct: 0.0, remaining_pct: 100.0, has_active_reset: false }
-  ));
-  assert.ok(liveCard.innerHTML.includes(">LOW LEFT<") && liveCard.innerHTML.includes('data-state="warn"'));
+  );
+  LQ.render(lowBnd);
+  assert.ok(QC.computeOverallQuotaStatus(lowBnd).pillHtml === "LOW LEFT" && liveCard.getAttribute("data-state") === "warn");
 }
 
 let lastFastBundle = null;
@@ -267,15 +269,16 @@ for (const rem of [19.9, 9.9]) {
 }
 assert.ok(PM.computeWindowProjection("5h", null, lastFastBundle, "steps").exhaustInLabel.startsWith("0% in "), "Fast burn should trigger early 0% run-out projection");
 
-// COOLDOWN_429 with >=20% remaining stays OK/nominal; <20% triggers red tail without header NEAR LIMIT clutter
-LQ.render(makeBundle(
+// COOLDOWN_429 with >=20% remaining stays Cooldown/warn; <20% triggers red tail without header NEAR LIMIT clutter
+const cdBnd = makeBundle(
   { used_pct: 40.0, remaining_pct: 60.0, has_active_reset: true, reset_time: future5h },
   { used_pct: 0.0, remaining_pct: 100.0, has_active_reset: false },
   { used_pct: 0.0, remaining_pct: 100.0, has_active_reset: false },
   { used_pct: 0.0, remaining_pct: 100.0, has_active_reset: false },
   "COOLDOWN_429"
-));
-assert.ok(!liveCard.innerHTML.includes(">NEAR LIMIT<") && liveCard.innerHTML.includes(">OK<") && liveCard.innerHTML.includes('data-state="nominal"'));
+);
+LQ.render(cdBnd);
+assert.ok(!liveCard.innerHTML.includes(">NEAR LIMIT<") && QC.computeOverallQuotaStatus(cdBnd).pillHtml === "Cooldown" && liveCard.getAttribute("data-state") === "warn");
 
 const cdLowBundle = makeBundle(
   { used_pct: 85.0, remaining_pct: 15.0, has_active_reset: true, reset_time: future5h },

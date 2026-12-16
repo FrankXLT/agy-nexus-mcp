@@ -202,7 +202,7 @@ console.log(JSON.stringify({{
     assert out["shortSpan"] == "Dec 1"
     assert "1 active day in window" in out["heat1"] and "2 active days in window" in out["heat2"]
     assert out["usd"] == ["$150", "$150.40", "$1,234.50", "$4.20"] and out["bud"] == ["$4", "$4.29"]
-    assert "Live Pool Headroom" in out["kpiHtml"] and "Google 22% · Partner 10%" in out["kpiHtml"] and "Resets in " in out["kpiHtml"]
+    assert "Live Pool Headroom" in out["kpiHtml"] and "Gemini 22% · Partner 10%" in out["kpiHtml"] and "Resets in " in out["kpiHtml"]
     assert "API Retail Equivalent" not in out["kpiHtml"]
     ide_tile = out["kpiHtml"].split('data-tile="use_in_ide"')[1]
     assert "Active IDE Model" in ide_tile and "Launch Card" not in ide_tile and "v9UseInIdeBtn" not in ide_tile
@@ -355,7 +355,7 @@ def test_v470_css_html_pwa_parity_and_budgets() -> None:
     assert ".v9-pacer-track" not in all_v9_css and ".v9-ytd-trim-btn" not in all_v9_css
     assert ".v9-pacer-track" not in v9_html and ".v9-ytd-trim-btn" not in v9_html
     tbl_css = (V9_DIR / "v9_tables_singleline.css").read_text(encoding="utf-8")
-    for frag in ("height: 40px", "220px", "inline-size: 64px", "border-collapse: separate"):
+    for frag in ("--density-row-py", "220px", "inline-size: 64px", "border-collapse: separate"):
         assert frag in tbl_css
     ed_css = (V9_DIR / "v9_errors_drawer.css").read_text(encoding="utf-8")
     ed_js = (V9_DIR / "v9_errors_drawer.js").read_text(encoding="utf-8")

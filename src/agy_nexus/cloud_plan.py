@@ -19,6 +19,7 @@ import stat
 from typing import Any
 
 from agy_nexus import gemini_budget as gb
+from agy_nexus import gemini_spend_latch as gsl
 from agy_nexus.cloud_review import _resolve_project_id, _usage_from_response, is_excluded_review_path
 from agy_nexus.config import _compact_json
 from agy_nexus.error_telemetry import classify_error_category, record_error_event
@@ -279,7 +280,15 @@ def run_cloud_plan(goal: str, workspace: str = "", target_files: list[str] | str
     prompt, prompt_truncated = _build_plan_prompt(clean_goal, contexts, skipped)
     gate = gb.acquire_start_gate()
     if not gate.get("ok"):
-        return _error_payload("BUDGET_LOW", low_windows=gate.get("low_windows", []))
+        extra: dict[str, Any] = {"low_windows": gate.get("low_windows", [])}
+        if gate.get("spend_cap_reached"):
+            extra.update({
+                "reason": "SPEND_CAP_REACHED",
+                "budget_state": "Cap Reached",
+                "spend_cap_reached": True,
+                "reset_time": gate.get("reset_time", ""),
+            })
+        return _error_payload("BUDGET_LOW", **extra)
     hold_id, settled = str(gate["hold_id"]), False
     model_id = (os.getenv("AGY_CLOUD_PLAN_MODEL") or os.getenv("AGY_CLOUD_REVIEW_MODEL_CARBON") or _DEFAULT_PLAN_MODEL).strip()
     payload = {
@@ -301,9 +310,17 @@ def run_cloud_plan(goal: str, workspace: str = "", target_files: list[str] | str
         )
         settled = True
     except Exception as exc:
-        code = getattr(exc, "code", "")
-        record_error_event("api_cloud_plan", classify_error_category(code, str(exc)), model_key="carbon", status_code=code, detail=str(exc), bg_dir=err_bg)
-        return _error_payload("API_ERROR", f"{type(exc).__name__} {code}".strip())
+        code, detail, latched = gb.handle_api_http_error(
+            exc, source="api_cloud_plan", model_key="carbon", kind="api_cloud_plan", bg_dir=err_bg,
+        )
+        safe_detail = gsl.redact_error_detail(detail or f"{type(exc).__name__}: {exc}")
+        if not latched:
+            record_error_event(
+                "api_cloud_plan", classify_error_category(code, safe_detail),
+                model_key="carbon", status_code=code, detail=safe_detail, bg_dir=err_bg,
+            )
+        err_extra = {"reason": "SPEND_CAP_REACHED", "budget_state": "Cap Reached", "spend_cap_reached": True} if latched else {}
+        return _error_payload("API_ERROR", f"{type(exc).__name__} {code}".strip(), **err_extra)
     finally:
         if not settled:
             with contextlib.suppress(Exception):

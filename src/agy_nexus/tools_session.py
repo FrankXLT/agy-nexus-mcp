@@ -7,7 +7,7 @@ from typing import Any
 import agy_nexus.config as cfg
 from agy_nexus.config import (
     AGY_BG_DIR, AGY_BRAIN_DIR, AGY_CONFIG_DIR, AGY_DATA_DIR, AGY_DB_FILE,
-    READONLY_ANNOTATIONS, REPLY_PROMPT_GUIDANCE, SESSION_STATE, _compact_json, get_umbrella_roots, mcp,
+    READONLY_ANNOTATIONS, SESSION_STATE, _compact_json, get_umbrella_roots, mcp,
 )
 from agy_nexus.delta_slices import compute_git_tree_hash, extract_transcript_delta, sanitize_terminal_output
 from agy_nexus.hygiene import (
@@ -16,8 +16,10 @@ from agy_nexus.hygiene import (
 from agy_nexus.dual_leases import is_discovery_lease
 from agy_nexus.image_pins import build_session_pins_index, make_image_key
 from agy_nexus import lease_discovery, lease_requests, session_leases
+from agy_nexus.lease_discovery import _APPROVED_LEASE_GUIDANCE
 from agy_nexus.lease_policy import filter_sessions_to_project, lease_required_json, require_mcp_lease, resolve_lease_session_target
 from agy_nexus.media import VISUAL_INSPECTION_HINT, discover_visual_artifacts
+from agy_nexus.reply_guidance import build_mode_guidance
 from agy_nexus.retirement import build_suggested_actions, is_session_retired
 from agy_nexus.run_advisor import attach_checkin_advice
 from agy_nexus.session_gallery import COPY_READY_LINK_GUIDANCE, build_tool_gallery_links
@@ -31,11 +33,6 @@ from agy_nexus.workflow_baseline import discover_project_workflows, format_workf
 from agy_nexus.workspace import _collect_git_summary, _resolve_and_read_files
 
 _ORIG_AGY_BG_DIR = AGY_BG_DIR
-_APPROVED_LEASE_GUIDANCE = (
-    "Lease APPROVED. Keep `token` strictly in memory for THIS conversation ONLY; "
-    "pass it as `lease_token` on follow-up calls in this chat. "
-    "NEVER save `token` to persistent memory, notes, files, or Relay, and NEVER reuse it across chats."
-)
 
 
 def _bg_dir() -> Path: return AGY_BG_DIR if AGY_BG_DIR != _ORIG_AGY_BG_DIR else cfg.AGY_BG_DIR
@@ -86,6 +83,7 @@ def lock_bridge(lease_token: str = "", spoken_passphrase: str = "") -> str:
     return _compact_json({
         "ok": True, "locked": True, "scope": "chat_lease", "revoked_lease_id": rev.get("lease_id", ""),
         "lease": rev.get("lease"), "message": "This chat's nxl_ session lease has been revoked. Unrelated concurrent chats remain untouched.",
+        "assistant_guidance": build_mode_guidance("status_checkin", "Chat lease locked."),
     })
 
 
@@ -119,10 +117,11 @@ def list_saved_sessions(
             top_detail.update(get_session_telemetry(top_cid, AGY_BRAIN_DIR, step_count=int(top_s.get("step_count") or 0)))
     out_obj: dict[str, Any] = {
         "ok": True, "lease": lease,
-        "assistant_guidance": (
-            "Home-project sessions listed above (task previews and top_session_detail included below). "
-            "Present the conversations and ask the user which session to inspect or resume, or issue a sequential read-only follow-up call (e.g. load_session_into_gemini with lease_token, one call at a time, never in parallel) if further inspection is needed. "
-            + REPLY_PROMPT_GUIDANCE
+        "assistant_guidance": build_mode_guidance(
+            "status_checkin",
+            "Home-project sessions listed above (task previews and top_session_detail included). "
+            "Present sessions by project name + short #ticket in prose (keep 36-char UUIDs inside hidden query attrs) and ask which to inspect or resume. "
+            "Sequential read-only follow-up calls are permitted (e.g. load_session_into_gemini with lease_token, one call at a time, never in parallel).",
         ),
         "count": len(sessions), "available_projects": home_projects, "top_session_detail": top_detail, "sessions": sessions,
     }
@@ -263,11 +262,12 @@ def _build_loaded_session_payload(
         "delta_mode": delta_mode, "latest_step": int(docs_bundle.get("latest_step", -1)),
         "git_tree_hash": git_tree_hash,
         "gallery_url": gallery_links["gallery_url"], "verified_urls": gallery_links["verified_urls"],
-        "assistant_guidance": (
-            "Session context loaded successfully. "
-            "Synthesize your analysis or proceed with sequential read-only follow-up calls (e.g. paging a truncated transcript via ask_workspace_readonly(file_subpath='transcript:latest', start_line=..., end_line=...) or exploring code, one call at a time, never in parallel). "
-            "Note: Hosted Gemini Web/Mobile strips binary MCP ImageContent blocks; share signed_url links with the user or let Antigravity inspect images locally. "
-            + COPY_READY_LINK_GUIDANCE + " " + REPLY_PROMPT_GUIDANCE
+        "assistant_guidance": build_mode_guidance(
+            "status_checkin",
+            "Session context loaded. Refer to sessions by project name + short #ticket in prose (UUIDs strictly in hidden query attrs). "
+            "Sequential read-only follow-up calls are permitted (e.g. ask_workspace_readonly(file_subpath='transcript:latest', start_line=..., end_line=...) one call at a time, never in parallel). "
+            "Hosted Gemini Web/Mobile strips binary MCP ImageContent blocks; share signed_url links or let Antigravity inspect images locally. "
+            + COPY_READY_LINK_GUIDANCE,
         ),
         "suggested_actions": build_suggested_actions(
             sess_phase, target=project_name or Path(workspace).name or "project",

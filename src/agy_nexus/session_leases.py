@@ -17,31 +17,28 @@ from agy_nexus.handoff_queue_store import _parse_workspace_uris, _read_index_unl
 
 DEFAULT_LEASE_MAX_SECONDS = 14400
 DEFAULT_LEASE_REVISIT_SECONDS = 3600
+DEFAULT_APPROVAL_WINDOW_SECONDS = 1800
 ALLOWED_LEASE_HOURS: tuple[int, ...] = (1, 2, 4, 8, 12)
 ALLOWED_REVISIT_SECONDS: tuple[int, ...] = (900, 1800, 3600, 7200, 14400)  # 15m, 30m, 1h, 2h, 4h
+ALLOWED_APPROVAL_WINDOW_SECONDS: tuple[int, ...] = (900, 1800, 3600)  # 15m, 30m, 1h
 ALLOWED_LEASE_SCOPES: tuple[str, ...] = ("read_only", "read_write", "read_handoff")
 LEASES_FILENAME, LEASES_LOCK_FILENAME, MAX_CLOSED_LEASES = "session_leases.json", "session_leases.lock", 200
-
 
 class LeaseStoreError(RuntimeError):
     """Raised when session lease store files violate symlink or safety invariants."""
     status, code = 500, "STORE_SYMLINK_REJECTED"
 
-
 def is_lease_token(token: str) -> bool:
     """Return True iff `token` is a string starting with the `nxl_` lease prefix."""
     return isinstance(token, str) and token.strip().startswith("nxl_")
-
 
 def lease_error_json(code: str, message: str) -> str:
     """Return compact JSON error payload for scoped session lease denial."""
     return json.dumps({"ok": False, "locked": True, "status": code, "error": message}, separators=(",", ":"), ensure_ascii=False)
 
-
 def _resolve_bg_dir(bg_dir: Path | str | None = None) -> Path:
     """Resolve background state directory dynamically from `cfg.AGY_BG_DIR` when omitted."""
     return Path(bg_dir).expanduser() if bg_dir is not None else Path(cfg.AGY_BG_DIR).expanduser()
-
 
 def _ensure_bg_dir(bg_path: Path) -> Path:
     """Ensure `bg_path` exists with strict 0700 permissions (preserving symlinks untouched)."""
@@ -49,7 +46,6 @@ def _ensure_bg_dir(bg_path: Path) -> Path:
     if not bg_path.is_symlink():
         with suppress(OSError): os.chmod(bg_path, 0o700)
     return bg_path
-
 
 def _write_mode_600(path: Path, text: str) -> None:
     """Atomically write UTF-8 text via mkstemp, fchmod 0600, fsync, and os.replace."""
@@ -68,7 +64,6 @@ def _write_mode_600(path: Path, text: str) -> None:
         with suppress(OSError): tmp_path.unlink()
         raise
 
-
 def _normalize_defaults(raw: Any) -> dict[str, int]:
     """Normalize persisted global lease defaults to allowed duration/revisit values."""
     d = raw if isinstance(raw, dict) else {}
@@ -78,6 +73,9 @@ def _normalize_defaults(raw: Any) -> dict[str, int]:
         "revisit_seconds": int(rs) if not isinstance(rs, bool) and isinstance(rs, int) and rs in ALLOWED_REVISIT_SECONDS else DEFAULT_LEASE_REVISIT_SECONDS,
     }
 
+def _normalize_approval_window(raw: Any) -> int:
+    """Normalize persisted approval request window to an allowed TTL in seconds."""
+    return int(raw) if not isinstance(raw, bool) and isinstance(raw, int) and raw in ALLOWED_APPROVAL_WINDOW_SECONDS else DEFAULT_APPROVAL_WINDOW_SECONDS
 
 def _parse_allowed_int(val: Any, allowed: tuple[int, ...], name: str) -> int:
     """Validate an integer parameter against an explicit allowlist, rejecting booleans."""
@@ -86,21 +84,21 @@ def _parse_allowed_int(val: Any, allowed: tuple[int, ...], name: str) -> int:
     if (num := int(val)) not in allowed: raise ValueError(f"{name} must be one of {allowed}, got {num!r}.")
     return num
 
-
 def _load_leases_doc(leases_path: Path) -> dict[str, Any]:
     """Load session_leases.json safely without following symlinks."""
-    doc: dict[str, Any] = {"version": 1, "defaults": _normalize_defaults(None), "leases": []}
+    doc: dict[str, Any] = {"version": 1, "defaults": _normalize_defaults(None), "approval_window_seconds": DEFAULT_APPROVAL_WINDOW_SECONDS, "leases": []}
     if not leases_path.is_file() or leases_path.is_symlink(): return doc
     try:
         loaded = json.loads(leases_path.read_text(encoding="utf-8", errors="replace"))
         if isinstance(loaded, dict) and isinstance(loaded.get("leases"), list):
-            return {"version": 1, "defaults": _normalize_defaults(loaded.get("defaults")), "leases": [dict(x) for x in loaded["leases"] if isinstance(x, dict)]}
+            raw_aw = loaded.get("approval_window_seconds")
+            if raw_aw is None and isinstance(loaded.get("defaults"), dict): raw_aw = loaded["defaults"].get("approval_window_seconds")
+            return {"version": 1, "defaults": _normalize_defaults(loaded.get("defaults")), "approval_window_seconds": _normalize_approval_window(raw_aw), "leases": [dict(x) for x in loaded["leases"] if isinstance(x, dict)]}
     except Exception:
         with suppress(OSError):
             if leases_path.stat().st_size > 0:
                 shutil.copy2(leases_path, leases_path.with_name(f"session_leases.corrupt.{int(datetime.now(timezone.utc).timestamp())}.json"))
     return doc
-
 
 @contextmanager
 def _locked_leases(bg_dir: Path | str | None = None, *, write: bool = True) -> Iterator[tuple[dict[str, Any], Path, dict[str, bool]]]:
@@ -109,7 +107,7 @@ def _locked_leases(bg_dir: Path | str | None = None, *, write: bool = True) -> I
     leases_path, lock_path, state = bg_path / LEASES_FILENAME, bg_path / LEASES_LOCK_FILENAME, {"save": False}
     if leases_path.is_symlink() or lock_path.is_symlink(): raise LeaseStoreError(f"Refusing to access symlinked store file: {leases_path.name}")
     if not write and not leases_path.is_file():
-        yield {"version": 1, "defaults": _normalize_defaults(None), "leases": []}, leases_path, state; return
+        yield {"version": 1, "defaults": _normalize_defaults(None), "approval_window_seconds": DEFAULT_APPROVAL_WINDOW_SECONDS, "leases": []}, leases_path, state; return
     _ensure_bg_dir(bg_path)
     try: fd = os.open(str(lock_path), os.O_RDWR | os.O_CREAT | getattr(os, "O_NOFOLLOW", 0), 0o600)
     except OSError as exc:
@@ -124,11 +122,9 @@ def _locked_leases(bg_dir: Path | str | None = None, *, write: bool = True) -> I
             if write and state["save"]: _write_mode_600(leases_path, json.dumps(doc, indent=2, ensure_ascii=False) + "\n")
         finally: fcntl.flock(lf.fileno(), fcntl.LOCK_UN)
 
-
 def get_lease_defaults(bg_dir: Path | str | None = None) -> dict[str, int]:
     """Return persisted global lease defaults (`max_duration_hours`, `revisit_seconds`)."""
     with _locked_leases(bg_dir, write=False) as (doc, _, _): return _normalize_defaults(doc.get("defaults"))
-
 
 def set_lease_defaults(bg_dir: Path | str | None = None, *, max_duration_hours: int | None = None, revisit_seconds: int | None = None) -> dict[str, int]:
     """Validate and persist global lease defaults (`0600` under `flock`)."""
@@ -140,6 +136,19 @@ def set_lease_defaults(bg_dir: Path | str | None = None, *, max_duration_hours: 
         cur["revisit_seconds"] = new_r if new_r is not None else cur["revisit_seconds"]
         doc["defaults"], state["save"] = cur, True
     return dict(cur)
+
+def get_approval_window_seconds(bg_dir: Path | str | None = None) -> int:
+    """Return persisted remote lease approval request window in seconds."""
+    with _locked_leases(bg_dir, write=False) as (doc, _, _):
+        raw = doc.get("approval_window_seconds")
+        if raw is None and isinstance(doc.get("defaults"), dict): raw = doc["defaults"].get("approval_window_seconds")
+        return _normalize_approval_window(raw)
+
+def set_approval_window_seconds(bg_dir: Path | str | None = None, approval_window_seconds: int = DEFAULT_APPROVAL_WINDOW_SECONDS) -> int:
+    """Validate and persist remote lease approval request window (`0600` under `flock`)."""
+    val = _parse_allowed_int(approval_window_seconds, ALLOWED_APPROVAL_WINDOW_SECONDS, "approval_window_seconds")
+    with _locked_leases(bg_dir, write=True) as (doc, _, state): doc["approval_window_seconds"], state["save"] = val, True
+    return val
 
 
 def _is_lease_active(rec: dict[str, Any], now_ts: float) -> bool:

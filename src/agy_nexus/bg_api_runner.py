@@ -21,7 +21,7 @@ from typing import Any, Callable, Iterator
 import urllib.request
 import uuid
 
-from agy_nexus import cloud_http, config as cfg, gemini_budget as gb, gemini_key, git_bounds, launcher_capability as lc
+from agy_nexus import cloud_http, config as cfg, gemini_budget as gb, gemini_key, gemini_spend_latch as gsl, git_bounds, launcher_capability as lc
 from agy_nexus.error_telemetry import classify_error_category, record_error_event
 from agy_nexus.handoff_queue_store import extract_worktree_repo_segment
 from agy_nexus.hygiene import is_sensitive_filename, scrub_nxl_tokens
@@ -372,11 +372,19 @@ def execute_background_api_run(
     with _in_memory_gemini_env(api_key, from_env):
         gate = gb.acquire_start_gate(quota_info=ctx["quota_info"], bg_dir=eff_bg)
         if not gate.get("ok"):
-            return _persist_early_failure(eff_bg, job_id, created_at, payload, {"ok": False, "status": str(gate.get("status") or "BUDGET_LOW"), "low_windows": gate.get("low_windows", []), "windows": gate.get("windows", {}), "error": "Gemini API Budget headroom below $1.00 or unconfigured."})
+            cap = bool(gate.get("spend_cap_reached"))
+            gate_err: dict[str, Any] = {
+                "ok": False, "status": str(gate.get("status") or "BUDGET_LOW"),
+                "low_windows": gate.get("low_windows", []), "windows": gate.get("windows", {}),
+                "error": "Gemini API monthly spend cap reached; route to Gemini IDE Pool." if cap else "Gemini API Budget headroom below $1.00 or unconfigured.",
+            }
+            if cap:
+                gate_err.update({"spend_cap_reached": True, "budget_state": str(gate.get("budget_state") or "Cap Reached"), "reason": str(gate.get("reason") or "SPEND_CAP_REACHED")})
+            return _persist_early_failure(eff_bg, job_id, created_at, payload, gate_err)
         hold_id, settled, micros = str(gate["hold_id"]), False, 0
         usage: dict[str, int] = {"prompt_tokens": 0, "cached_tokens": 0, "output_tokens": 0, "thinking_tokens": 0}
         summary, findings, applied_files, patch_bytes = "", [], [], 0
-        status, ok, err_msg = "COMPLETED", True, ""
+        status, ok, err_msg, latched = "COMPLETED", True, "", False
         try:
             resp = caller(ctx["model_id"], _build_api_payload(ctx))
             if not isinstance(resp, dict):
@@ -397,11 +405,12 @@ def execute_background_api_run(
                 if edit_err:
                     ok, status, err_msg = False, str(edit_err["status"]), str(edit_err["error"])
         except Exception as exc:
-            code = getattr(exc, "code", "")
-            raw_err = f"{type(exc).__name__}: {exc}".replace(api_key, "[REDACTED]")[:240]
+            code, detail, latched = gb.handle_api_http_error(exc, source="bg_api_run", model_key=ctx["model_key"], kind=f"bg_api_{ctx['task_kind']}", bg_dir=eff_bg, api_key=api_key)
+            raw_err = gsl.redact_error_detail(detail or f"{type(exc).__name__}: {exc}", api_key=api_key)[:240]
             ok, status, err_msg = False, "API_ERROR", raw_err
-            with contextlib.suppress(Exception):
-                record_error_event("bg_api_run", classify_error_category(code, raw_err), model_key=ctx["model_key"], status_code=code, detail=raw_err, bg_dir=eff_bg)
+            if not latched:
+                with contextlib.suppress(Exception):
+                    record_error_event("bg_api_run", classify_error_category(code, raw_err), model_key=ctx["model_key"], status_code=code, detail=raw_err, bg_dir=eff_bg)
         finally:
             if not settled:
                 with contextlib.suppress(Exception):
@@ -421,6 +430,8 @@ def execute_background_api_run(
     _attach_scope_fields(result, payload)
     if err_msg:
         result["error"] = err_msg
+    if latched:
+        result["spend_cap_reached"] = True
     result["metadata_path"] = str(_write_job_metadata_600(eff_bg, job_id, result))
     return result
 
@@ -442,6 +453,8 @@ def dispatch_background_api_run(
         budget = gb.get_budget_status(quota_info=q_info, bg_dir=eff_bg)
     if not budget.get("configured"):
         return {"ok": False, "status": "UNCONFIGURED", "budget_state": "Not Configured", "error": "GEMINI_API_KEY is not configured."}
+    if budget.get("spend_cap_reached"):
+        return {"ok": False, "status": "BUDGET_LOW", "reason": "SPEND_CAP_REACHED", "budget_state": "Cap Reached", "spend_cap_reached": True, "low_windows": ["5h", "7d"], "windows": budget.get("windows", {}), "error": "Gemini API monthly spend cap reached; route to Gemini IDE Pool."}
     if low := [n for n, w in (budget.get("windows") or {}).items() if isinstance(w, dict) and not w.get("headroom_ok")]:
         return {"ok": False, "status": "BUDGET_LOW", "low_windows": low, "windows": budget.get("windows", {}), "error": "Gemini API Budget headroom below $1.00."}
     bridge_body: dict[str, Any] = {

@@ -15,13 +15,13 @@ REPO_ROOT = Path(__file__).resolve().parents[1]
 
 def test_step6_version_and_console_scripts() -> None:
     meta = tomllib.loads((REPO_ROOT / "pyproject.toml").read_text(encoding="utf-8"))
-    assert meta["project"]["version"] == agy_nexus.__version__ == "5.3.2"
+    assert meta["project"]["version"] == agy_nexus.__version__ == "5.4.0"
     scripts = meta["project"]["scripts"]
     assert scripts["agy-visual-matrix"] == "agy_nexus.cli_entrypoints:visual_matrix_main"
     assert scripts["agy-check-digest"] == "agy_nexus.cli_entrypoints:check_digest_main"
     assert scripts["agy-nexus-mcp"] == "agy_nexus.server:main"
     srv = (REPO_ROOT / "server.json").read_text(encoding="utf-8")
-    assert '"version": "5.3.2"' in srv and "agy-nexus-mcp:5.3.2" in srv
+    assert '"version": "5.4.0"' in srv and "agy-nexus-mcp:5.4.0" in srv
 
 
 def test_step6_cli_parsers_and_wrappers() -> None:
@@ -74,13 +74,13 @@ def test_step6_deployment_npm_snippet_and_relay_board() -> None:
     assert "## 28 MCP Tools" not in readme and "## 13 Subagent Roles" not in readme
 
     ref_doc = (REPO_ROOT / "docs" / "REFERENCE.md").read_text(encoding="utf-8")
-    for tok in ("v5.3.2", "## 28 MCP Tools", "## 13 Subagent Roles", "## Environment Variables & Paths", "## Terminal Telemetry Reference", "AGY-NEXUS v5.3.2"):
+    for tok in ("v5.4.0", "## 28 MCP Tools", "## 13 Subagent Roles", "## Environment Variables & Paths", "## Terminal Telemetry Reference", "AGY-NEXUS v5.4.0"):
         assert tok in ref_doc
     for rel_doc, marker in (
-        ("docs/CONCEPTS.md", "v5.3.2"),
-        ("docs/QUICKSTART.md", "v5.3.2"),
-        ("docs/ARCHITECTURE.md", "v5.3.2"),
-        ("CHANGELOG.md", "## [5.3.2]"),
+        ("docs/CONCEPTS.md", "v5.4.0"),
+        ("docs/QUICKSTART.md", "v5.4.0"),
+        ("docs/ARCHITECTURE.md", "v5.4.0"),
+        ("CHANGELOG.md", "## [5.4.0]"),
     ):
         assert marker in (REPO_ROOT / rel_doc).read_text(encoding="utf-8")
 
@@ -89,7 +89,7 @@ def test_step6_deployment_npm_snippet_and_relay_board() -> None:
     assert visual_matrix_main(["--spec", "{}", "--prefix", ""]) == 2
 
     ws_notes_js = (REPO_ROOT / "web" / "v9" / "v9_workspace_notes.js").read_text(encoding="utf-8")
-    assert "v9-ws-notes-status-board" in ws_notes_js and "v9-ws-notes-list" in ws_notes_js
+    assert "v9-ws-notes-status-board" not in ws_notes_js and "v9-ws-notes-list" in ws_notes_js
     assert "v9-ws-notes-split" not in ws_notes_js and "v9-ws-notes-reader" not in ws_notes_js
     ws_notes_css = (REPO_ROOT / "web" / "v9" / "v9_workspace_notes.css").read_text(encoding="utf-8")
     assert ".v9-ws-notes-list" in ws_notes_css and "@media (max-width: 759px)" in ws_notes_css

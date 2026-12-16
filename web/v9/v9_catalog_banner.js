@@ -215,13 +215,13 @@
   const isAppUnlocked = () => Boolean(V9.state && (V9.state.passphrase || V9.state.sessionUnlocked || V9.state.demoMode));
   function openPopover() {
     const pop = getEl("v9NoticePopover"); if (!pop) return;
-    V9._periodPopover?.closePeriodPopover?.(false); updateNoticeChrome(); pop.classList?.remove?.("hidden");
+    V9._periodPopover?.closePeriodPopover?.(false); V9.PoolPopover?.closePopover?.(false); updateNoticeChrome(); pop.classList?.remove?.("hidden");
     getEl("v9NoticeBtn")?.setAttribute?.("aria-expanded", "true"); getEl("v9Topbar")?.classList?.add?.("is-popover-open"); positionPopover();
   }
   function closePopover(restoreFocus) {
     const pop = getEl("v9NoticePopover"), btn = getEl("v9NoticeBtn"), wasOpen = Boolean(pop && !pop.classList?.contains?.("hidden"));
     if (wasOpen) { pop.classList?.add?.("hidden"); pop.style?.removeProperty?.("inset-inline-start"); pop.style?.removeProperty?.("inset-inline-end"); pop.style?.removeProperty?.("transform"); }
-    getEl("v9Topbar")?.classList?.remove?.("is-popover-open"); btn?.setAttribute?.("aria-expanded", "false");
+    if (getEl("v9PoolPopover")?.classList?.contains?.("hidden") !== false) getEl("v9Topbar")?.classList?.remove?.("is-popover-open"); btn?.setAttribute?.("aria-expanded", "false");
     if (wasOpen && restoreFocus && typeof btn?.focus === "function") btn.focus();
   }
   const togglePopover = () => { const pop = getEl("v9NoticePopover"); if (pop) { if (pop.classList?.contains?.("hidden")) openPopover(); else closePopover(false); } };

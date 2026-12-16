@@ -48,14 +48,16 @@ def _check_scroll_reset(cdp: Any, entry: dict[str, Any], vp_label: str) -> list[
     const r = el.getBoundingClientRect();
     return r.width > 0 && r.height > 0;
   }};
-  const deskA = byId("v9TabAnalytics"), deskB = byId("v9TabBilling"), deskD = byId("v9TabDocs"), deskW = byId("v9TabWorkspace");
+  const deskA = byId("v9TabAnalytics"), deskB = byId("v9TabBilling"), deskD = byId("v9TabDocs"), deskG = byId("v9TabGit"), deskW = byId("v9TabWorkspace");
   const mobA = byId("v9BnavAnalytics") || q('#v9MobileBottomNav [data-cockpit-tab="analytics"]');
   const mobB = byId("v9BnavBilling") || q('#v9MobileBottomNav [data-cockpit-tab="billing"]');
   const mobD = byId("v9BnavDocs") || q('#v9MobileBottomNav [data-cockpit-tab="docs"]');
+  const mobG = byId("v9BnavGit") || q('#v9MobileBottomNav [data-cockpit-tab="git"]');
   const genA = qAll('[data-cockpit-tab="analytics"]').find(vis) || q('[data-cockpit-tab="analytics"]');
   const genB = qAll('[data-cockpit-tab="billing"]').find(vis) || q('[data-cockpit-tab="billing"]');
   const genD = qAll('[data-cockpit-tab="docs"]').find(vis) || q('[data-cockpit-tab="docs"]');
-  const pairs = [[deskA, deskD], [deskA, deskB], [deskA, deskW], [mobA, mobD], [mobA, mobB], [genA, genD], [genA, genB]].filter(([a, b]) => a && b && a !== b);
+  const genG = qAll('[data-cockpit-tab="git"]').find(vis) || q('[data-cockpit-tab="git"]');
+  const pairs = [[deskA, deskD], [deskA, deskB], [deskA, deskG], [deskA, deskW], [mobA, mobD], [mobA, mobB], [mobA, mobG], [genA, genD], [genA, genB], [genA, genG]].filter(([a, b]) => a && b && a !== b);
   const chosen = pairs.find(([a, b]) => vis(a) && vis(b)) || (tabFlag === true ? pairs[0] : null);
   if (tabFlag !== false && chosen) {{
     const [tA, tB] = chosen;

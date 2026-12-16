@@ -467,14 +467,14 @@ console.log(JSON.stringify({
     assert "v9-pacer-grid" in out["lqHtml"] and "v9-pacer-legend" in out["lqHtml"] and "v9-pacer-bars" not in out["lqHtml"] and "v9-pacer-badge" not in out["lqHtml"] and "v9-pacer-exp-chip" not in out["lqHtml"]
     assert out["blend12"]["expPct"] == 0.0 and 80.0 < out["blend12"]["exhaustX"] < 95.0
     assert 20.0 < out["blendGentle"]["expPct"] < 45.0 and out["blendGentle"]["exhaustX"] is None
-    assert "Live Pool Headroom" in out["kpiHtml"] and "Google 77% · Partner 10%" in out["kpiHtml"] and "OK" in out["kpiHtml"]
+    assert "Live Pool Headroom" in out["kpiHtml"] and "Gemini 77% · Partner 10%" in out["kpiHtml"] and ">Cooldown<" in out["kpiHtml"] and "IDE Cooldown" in out["kpiHtml"]
     assert "2.0x Ultra" in out["billKpiHtml"] and "MTD Market Value" in out["billKpiHtml"]
     ide_tile = out["kpiHtml"].split('data-tile="use_in_ide"')[1]
     assert "Active IDE Model" in ide_tile and "Launch Card" not in ide_tile and "v9UseInIdeBtn" not in ide_tile
     assert "Gemini 4 Carbon" in ide_tile and "Gemini IDE Pool" in ide_tile
     assert "Cooldown active" in ide_tile
     assert "\n" not in ide_tile.split("v9-kpi-foot")[1]
-    assert out["stInactive10"] == "OK" and out["stActive22"] == "LOW LEFT" and out["stActive19"] == "NEAR LIMIT"
+    assert out["stInactive10"] == "Cooldown" and out["stActive22"] == "LOW LEFT" and out["stActive19"] == "NEAR LIMIT"
 
     ct, cm = out["cadToday"], out["cadMulti"]
     assert ct["foot"] == ""
@@ -510,5 +510,19 @@ def test_v471_css_contracts() -> None:
     assert ".v9-err-row-btn" in err_css and "text-decoration: none" in err_css
 
     qc_css = (V9_DIR / "v9_quota_cards.css").read_text(encoding="utf-8")
-    foot_block = re.search(r"\.v9-kpi-card \.v9-kpi-foot\s*\{([^}]+)\}", qc_css)
-    assert foot_block is not None and "white-space: nowrap" in foot_block.group(1) and "text-overflow: ellipsis" in foot_block.group(1)
+    chrome_css = (V9_DIR / "v9_workbench_chrome.css").read_text(encoding="utf-8")
+    assert len(qc_css.splitlines()) <= 500 and len(chrome_css.splitlines()) <= 500
+    assert "container-type: inline-size" in qc_css and ".v9-kpi-head-pill" in qc_css
+    foot_block = re.search(r"\.v9-kpi-foot,\s*\.v9-kpi-sub\s*\{([^}]+)\}", qc_css)
+    card_foot_block = re.search(r"\.v9-kpi-card\s+\.v9-kpi-foot\b[^{]*\{([^}]+)\}", qc_css)
+    stage_foot_block = re.search(r"\.v9-stage\s+:is\(#v9KpiGrid[^)]*\)\s*:is\([^)]*\.v9-kpi-foot[^)]*\)\s*\{([^}]+)\}", qc_css)
+    chrome_foot_block = re.search(
+        r":is\(#v9KpiGrid,\s*#v9BillingKpiGrid\)\s*:is\([^)]*\.v9-kpi-foot[^)]*\)[^{]*\{([^}]+)\}",
+        chrome_css,
+    )
+    assert card_foot_block is not None and "white-space: nowrap" not in card_foot_block.group(1) and "text-overflow: ellipsis" not in card_foot_block.group(1)
+    for blk in (foot_block, stage_foot_block, chrome_foot_block):
+        assert blk is not None
+        assert "white-space: normal" in blk.group(1) and "overflow: visible" in blk.group(1) and "text-overflow: clip" in blk.group(1)
+        assert "white-space: nowrap" not in blk.group(1) and "text-overflow: ellipsis" not in blk.group(1)
+

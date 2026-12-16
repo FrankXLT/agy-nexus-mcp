@@ -215,5 +215,44 @@
     return bundle;
   }
 
-  V9.DemoDocs = { DEMO_THUMBS_TUPLES, getDemoSessionBucket, getDemoDocFile, getDemoWorkspaceNotesBundle };
+  function getDemoHandoffDetail(ticket) {
+    const t = ticket && typeof ticket === "object" ? ticket : {};
+    const hid = String(t.handoff_id || t.ticket_id || t.id || "demo-01").trim();
+    const title = String(t.title || hid).trim();
+    const proj = String(t.project_name || t.repo_slug || t.project_id || "Showcase Project").trim();
+    const status = String(t.status || "STAGED").trim().toUpperCase();
+    const mode = String(t.execution_mode || "plan").trim().toLowerCase();
+    const hMode = String(t.handoff_mode || "feature_update").trim().toLowerCase();
+    const sid = String(t.claimed_by_conversation_id || t.target_conversation_id || t.conversation_id || t.session_id || "").trim();
+    const wfs = Array.isArray(t.workflow_ids) && t.workflow_ids.length ? t.workflow_ids : ["WF-02", "WF-03"];
+    const summary = String(t.summary || t.notes || t.wave_label || "").trim();
+    const user_goal_and_why = [
+      `- Advance **${title}** for **${proj}** (\`${hid}\`) inside a bounded execution wave.`,
+      summary ? `- Scope note: ${summary}` : "- Preserve existing modular line budgets (`<= 500L` per module) and cross-theme parity before staging.",
+    ].join("\n");
+    const what_user_sees = [
+      "- Clean two-line flush hairline inbox rows paired with a non-blocking right-edge Reader drawer on `860px` and `1440px` (`100dvh` sheet on `390px` mobile).",
+      "- Action buttons remain neutral monochrome (`Copy Run Prompt`, `Copy Brief`, `Open Docs`) with quiet workflow references anchored below.",
+    ].join("\n");
+    const brief_markdown = `## User Goal & Why\n\n${user_goal_and_why}\n\n## What the User Sees, Taps & Expects\n\n${what_user_sees}`;
+    const run_prompt = `Continue handoff ${hid}: ${title}\nProject: ${proj} | Status: ${status}\n\n${summary || `Review Goal & Why and verification gates for ${hid}.`}`;
+    const launch_card = {
+      model: mode === "fast" ? "Gemini 4 Hydrogen" : "Gemini 4 Carbon",
+      effort: mode === "fast" ? "medium" : "high",
+      execution_mode: mode,
+      handoff_mode: hMode,
+      pool: "Gemini IDE Pool",
+      session_mode: sid ? `Resume session ${sid.slice(0, 8)}` : "Open a New IDE Chat",
+      worktree_mode: "Keep Worktree OFF",
+      headline: mode === "fast" ? "Fast surgical execution path" : "Plan mode with Dual-Review gate",
+      reason: "Routes everyday implementation to Hydrogen/Flash on 20x Google pool while preserving weekly headroom.",
+    };
+    return {
+      ok: true, handoff_id: hid, title, status, project_name: proj, conversation_id: sid,
+      execution_mode: mode, handoff_mode: hMode, workflow_ids: wfs, launch_card,
+      user_goal_and_why, what_user_sees, brief_markdown, run_prompt, has_docs: true,
+    };
+  }
+
+  V9.DemoDocs = { DEMO_THUMBS_TUPLES, getDemoSessionBucket, getDemoDocFile, getDemoWorkspaceNotesBundle, getDemoHandoffDetail };
 })();

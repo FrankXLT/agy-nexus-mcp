@@ -11,7 +11,7 @@ WEB_DIR = REPO_ROOT / "web"
 V9_DIR = WEB_DIR / "v9"
 DIST_DIR = V9_DIR / "dist"
 MANIFEST_PATH = DIST_DIR / "bundle_manifest.json"
-APP_VERSION = "5.3.2"
+APP_VERSION = "5.4.0"
 
 BUNDLE_SPECS: tuple[tuple[str, str, tuple[str, ...]], ...] = (
     ("v9_auth_boot", "js", ("web/v9/v9_auth_boot.js",)),
@@ -26,14 +26,14 @@ BUNDLE_SPECS: tuple[tuple[str, str, tuple[str, ...]], ...] = (
         "web/v9/v9_quota_cards.css", "web/v9/v9_billing_client.css", "web/v9/v9_efficiency_card.css", "web/v9/v9_live_quota.css", "web/v9/v9_workspace.css",
         "web/v9/v9_tables_and_rail.css", "web/v9/v9_tables_singleline.css", "web/v9/v9_errors_drawer.css",
         "web/v9/v9_catalog_banner.css", "web/v9/v9_settings.css", "web/v9/v9_passkeys.css",
-        "web/v9/v9_notifications.css", "web/v9/v9_workspace_notes.css",
+        "web/v9/v9_notifications.css", "web/v9/v9_workspace_notes.css", "web/v9/v9_git.css", "web/v9/v9_git_rail.css", "web/v9/v9_workbench_chrome.css", "web/v9/v9_corners.css",
     )),
     ("v9_studio_js", "js", (
         "web/v9/v9_ui_shared.js", "web/v9/v9_state.js", "web/v9/v9_analytics_state.js", "web/v9/v9_workspaces_state.js",
-        "web/v9/v9_projects_modal.js", "web/v9/v9_cockpit_nav.js",
+        "web/v9/v9_projects_modal.js", "web/v9/v9_pool_popover.js", "web/v9/v9_cockpit_nav.js",
         "web/v9/v9_table_sort.js", "web/v9/v9_spark_bars.js",
         "web/v9/v9_caliper_bars.js", "web/v9/v9_demo_docs.js", "web/v9/v9_demo_quota.js",
-        "web/v9/v9_demo_recent.js", "web/v9/v9_demo_adapter.js", "web/v9/v9_catalog_banner.js",
+        "web/v9/v9_demo_recent.js", "web/v9/v9_demo_git.js", "web/v9/v9_demo_adapter.js", "web/v9/v9_catalog_banner.js",
         "web/v9/v9_billing_math.js", "web/v9/v9_billing.js",
         "web/v9/v9_billing_pool_chart.js", "web/v9/v9_billing_project_chart.js", "web/v9/v9_billing_client.js", "web/v9/v9_pacer_math.js",
         "web/v9/v9_burndown.js", "web/v9/v9_quota_caret.js", "web/v9/v9_charts.js",
@@ -43,10 +43,11 @@ BUNDLE_SPECS: tuple[tuple[str, str, tuple[str, ...]], ...] = (
         "web/v9/v9_errors_card.js", "web/v9/v9_live_quota.js", "web/v9/v9_efficiency_card.js",
         "web/v9/v9_project_view.js", "web/v9/v9_workload_tables.js", "web/v9/v9_analytics.js",
         "web/v9/v9_hierarchy.js", "web/v9/v9_markdown.js",
-        "web/v9/v9_handoffs_view.js", "web/v9/v9_workspace_notes.js", "web/v9/v9_workspace.js",
+        "web/v9/v9_handoff_drawer.js", "web/v9/v9_handoffs_view.js", "web/v9/v9_relay_drawer.js", "web/v9/v9_workspace_notes.js", "web/v9/v9_workspace.js",
         "web/v9/v9_gallery.js", "web/v9/v9_lightbox_pins.js", "web/v9/v9_lightbox.js",
         "web/v9/v9_lease_ui.js", "web/v9/v9_passkeys.js", "web/v9/v9_toast.js", "web/v9/v9_notifications.js",
-        "web/v9/v9_app.js",
+        "web/v9/v9_git_data.js", "web/v9/v9_git_graph.js", "web/v9/v9_git_inspector.js", "web/v9/v9_git_rail.js",
+        "web/v9/v9_git_view.js", "web/v9/v9_app.js",
     )),
 )
 

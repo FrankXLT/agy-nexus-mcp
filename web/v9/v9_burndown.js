@@ -20,6 +20,7 @@
   const getDoc = () => (typeof document !== "undefined" ? document : (winRef.document || gRef.document || null));
   const esc = (s) => (V9.escHtml ? V9.escHtml(s) : String(s ?? "")
     .replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;").replace(/"/g, "&quot;").replace(/'/g, "&#39;"));
+  const sfs = (px) => (V9.UiShared?.scaleFontPx ? V9.UiShared.scaleFontPx(px, 11) : Math.max(11, Math.round(px)));
   const normalizeSeriesLabel = (raw) => {
     const txt = String(raw ?? "").trim();
     if (!txt) return "";
@@ -60,7 +61,7 @@
       cardBg: cssVar("--bg-card", cssVar("--bg-surface", dark ? "#0F1624" : "#FFFFFF")),
       surface: cssVar("--bg-surface", dark ? "#0F1624" : "#FFFFFF"), elev: cssVar("--bg-elevated", dark ? "#172135" : "#F8FAFC"),
       guide: cssVar("--text-muted", dark ? "#94A3B8" : "#64748B"), poolGemini: cssVar("--v9-pool-gemini", dark ? "#60A5FA" : "#1D4ED8"),
-      poolPartner: cssVar("--v9-pool-partner", dark ? "#FB923C" : "#C2410C"), poolApi: cssVar("--v9-pool-api", cssVar("--v9-api-1", dark ? "#FBBF24" : "#D97706")),
+      poolPartner: cssVar("--v9-pool-partner", dark ? "#FB923C" : "#C2410C"), poolApi: cssVar("--v9-pool-api", cssVar("--v9-api-1", dark ? "#FBBF24" : "#B45309")),
       sunsetMuted: cssVar("--v9-sunset-muted", cssVar("--text-muted", dark ? "#94A3B8" : "#64748B")), alertOchre: cssVar("--v9-alert-ochre", cssVar("--v9-quota-low", dark ? "#FBBF24" : "#B45309")),
       danger: cssVar("--status-danger", cssVar("--v9-alert-brick", dark ? "#F87171" : "#B91C1C")),
     };
@@ -108,10 +109,11 @@
     const name = isX ? (winKey === "7d" ? "Elapsed (0d .. 7d)" : "Elapsed (0h .. 5h)") : "Remaining %";
     return {
       type: "value", min: 0, max: 100, interval: isX ? (narrow ? 50 : (winKey === "7d" ? 25 : 20)) : 25,
-      name, nameLocation: "middle", nameGap: isX ? 21 : (narrow ? 31 : 35), nameTextStyle: { color: t.muted, fontSize: 11, fontFamily: t.fontMono },
+      name, nameLocation: "middle", nameGap: isX ? (narrow ? 20 : 21) : (narrow ? 39 : 41), nameTextStyle: { color: t.muted, fontSize: sfs(11), fontFamily: t.fontMono },
       axisLine: isX ? { lineStyle: { color: t.spine } } : { show: false }, axisTick: { show: false },
       axisLabel: {
-        color: t.muted, fontSize: narrow ? 10 : 11, fontFamily: t.fontMono, margin: 6,
+        color: t.muted, fontSize: sfs(narrow ? 10 : 10.5), fontFamily: t.fontMono, margin: 8,
+        ...(isX ? { alignMinLabel: "left", alignMaxLabel: "right" } : {}),
         formatter: (v) => (!isX ? `${v}%` : (winKey === "7d" ? (v === 0 ? "0d" : (v === 100 ? "7d" : `${((v * 7) / 100).toFixed(1)}d`)) : `${Math.round((v * 5) / 10) / 10}h`)),
       },
       splitLine: { lineStyle: { color: t.grid, type: "dashed" } },
@@ -125,10 +127,10 @@
     const sbTag = "Standby \u00b7 100%";
     const mapPts = (pts, kind) => pts.map(([x, y]) => ({ value: [x, y], meta: { label: lbl, kind, isStandby: isSb && kind === sbTag, x, y } }));
     const halo = t.cardBg || t.surface, danger = t.danger || (t.dark ? "#F87171" : "#B91C1C");
-    if (Array.isArray(mod.avgPts) && mod.avgPts.length >= 2) series.push({ id: `${mod.poolKey}_${winKey}_avg`, name: `${lbl} Active Avg`, type: "line", smooth: false, symbol: "none", lineStyle: { color, width: 1.4, type: "dotted", opacity: 0.45 }, z: 1, data: mapPts(mod.avgPts, "Active-Period Avg") });
+    if (Array.isArray(mod.avgPts) && mod.avgPts.length >= 2) series.push({ id: `${mod.poolKey}_${winKey}_avg`, name: `${lbl} Active Avg`, type: "line", smooth: false, symbol: "none", lineStyle: { color, width: 1.5, type: "dotted", opacity: mod.poolKey === "api" ? 0.72 : 0.56 }, z: 1, data: mapPts(mod.avgPts, "Active-Period Avg") });
     if (Array.isArray(mod.projPts) && mod.projPts.length >= 2) {
       const { abovePts, belowPts } = splitProjPointsAt20(mod.projPts);
-      if (abovePts.length >= 2) series.push({ id: `${mod.poolKey}_${winKey}_proj`, name: `${lbl} Expected`, type: "line", smooth: false, showSymbol: false, symbol: "none", lineStyle: { color, width: 1.7, type: "dashed", opacity: 0.85 }, z: 2, data: mapPts(abovePts, "Expected at Reset") });
+      if (abovePts.length >= 2) series.push({ id: `${mod.poolKey}_${winKey}_proj`, name: `${lbl} Expected`, type: "line", smooth: false, showSymbol: false, symbol: "none", lineStyle: { color, width: 1.7, type: "dashed", opacity: 0.94 }, z: 2, data: mapPts(abovePts, "Expected at Reset") });
       if (belowPts.length >= 2) series.push({
         id: `${mod.poolKey}_${winKey}_proj_danger`, name: `${lbl} Expected`, type: "line", smooth: false, showSymbol: mod.exhaustX !== null, symbol: "circle",
         symbolSize: (_, p) => (p.dataIndex === belowPts.length - 1 && mod.exhaustX !== null ? 5.5 : 0),
@@ -136,14 +138,14 @@
       });
     }
     if (Array.isArray(mod.activePts) && mod.activePts.length >= 1) {
-      const ls = rank === 0 ? { color, width: 2.2, type: "solid", opacity: 0.72 }
-        : (rank === 1 ? { color, width: 2.2, type: [7, 5], opacity: 0.95 }
-          : (rank >= 2 ? { color, width: 2.2, type: [4, 4], dashOffset: 3, opacity: 0.95 }
-            : { color, width: isSb ? 1.8 : 2.3, type: "solid", opacity: isSb ? 0.65 : 1 }));
+      const ls = rank === 0 ? { color, width: 2.3, type: "solid", opacity: 0.92 }
+        : (rank === 1 ? { color, width: 2.3, type: [7, 5], opacity: 1 }
+          : (rank >= 2 ? { color, width: 2.3, type: [4, 4], dashOffset: 3, opacity: 1 }
+            : { color, width: isSb ? 2.0 : 2.4, type: "solid", opacity: isSb ? 0.88 : 1 }));
       const zVal = rank === 0 ? 2 : (rank === 1 ? 4 : (rank >= 2 ? 5 : (isSb ? 2 : 3)));
       series.push({
         id: `${mod.poolKey}_${winKey}_actual`, name: isSb ? `${lbl} \u00b7 ${sbTag}` : `${lbl} Actual`, type: "line", showSymbol: true, showAllSymbol: true, symbol: "circle",
-        symbolSize: (_, p) => (p.dataIndex === mod.activePts.length - 1 ? (isSb ? 5.5 : 7) : 0), itemStyle: { color, borderColor: halo, borderWidth: 1.5, opacity: rank === 0 ? 0.72 : (rank >= 1 ? 0.95 : (isSb ? 0.75 : 1)) },
+        symbolSize: (_, p) => (p.dataIndex === mod.activePts.length - 1 ? (isSb ? 5.5 : 7) : 0), itemStyle: { color, borderColor: halo, borderWidth: 1.5, opacity: rank === 0 ? 0.92 : (rank >= 1 ? 1 : (isSb ? 0.9 : 1)) },
         lineStyle: ls, smooth: false,
         emphasis: { focus: "series", scale: 1.3 }, z: zVal, data: mapPts(mod.activePts, isSb ? sbTag : "Actual"),
       });
@@ -153,7 +155,7 @@
   function buildPacerChartOption(winKey, pacerDoc, bundle, stateOpts) {
     const opts = stateOpts && typeof stateOpts === "object" ? stateOpts : {};
     const normWin = normalizeWindowFilter(winKey) === "7d" ? "7d" : "5h", t = readThemeTokens(opts.themeDoc || getDoc());
-    const narrow = Number(opts.widthPx || 440) < 380, filter = normalizePoolFilter(opts.poolFilter);
+    const narrow = Number(opts.widthPx || 440) < 420, filter = normalizePoolFilter(opts.poolFilter);
     const proj = computeWindowProjection(normWin, pacerDoc, bundle, opts.metric || V9.state?.metric || "steps", filter), series = [];
     const visible = [filter.google ? [proj.pools.google, t.poolGemini] : null, filter.partner ? [proj.pools.partner, t.poolPartner] : null, filter.api ? [proj.pools.api, t.poolApi] : null].filter(Boolean);
     const flat100 = visible.map(([m]) => m).filter((m) => Boolean(m && m.activePts?.length >= 2 && m.activePts.every(([, y]) => y >= 99.95)));
@@ -162,7 +164,7 @@
       animation: false, backgroundColor: "transparent", legend: { show: false },
       tooltip: {
         trigger: "item", confine: true, backgroundColor: t.elev, borderColor: t.spine, borderWidth: 1,
-        extraCssText: "font-variant-numeric:tabular-nums;", textStyle: { color: t.text, fontSize: 12, fontFamily: t.fontMono },
+        extraCssText: "font-variant-numeric:tabular-nums;", textStyle: { color: t.text, fontSize: sfs(12), fontFamily: t.fontMono },
         formatter: (p) => {
           const m = p?.data?.meta; if (!m) return "";
           const lbl = normalizeSeriesLabel(m.label);
@@ -171,7 +173,7 @@
           return `<strong>${esc(lbl)}</strong> \u00b7 ${esc(m.kind)}<br>Remaining: <strong>${fmtPct(m.y)}%</strong><br>Elapsed: ${esc(sp)} (${fmtPct(m.x)}%)`;
         },
       },
-      grid: { left: narrow ? 40 : 46, right: 14, top: 14, bottom: narrow ? 32 : 34, containLabel: false },
+      grid: { left: narrow ? 54 : 56, right: 16, top: 12, bottom: narrow ? 34 : 36, containLabel: false },
       xAxis: buildPacerAxis(true, normWin, t, narrow), yAxis: buildPacerAxis(false, normWin, t, narrow), series,
     };
   }
@@ -183,12 +185,12 @@
   function renderPacerFallbackSvg(host, winKey, opt, tokens) {
     if (!host) return;
     const t = tokens || readThemeTokens(getDoc()), normWin = normalizeWindowFilter(winKey) === "7d" ? "7d" : "5h";
-    const w = 480, h = 208, padL = 44, padR = 14, padT = 14, padB = 34, pw = w - padL - padR, ph = h - padT - padB;
+    const w = 480, h = 208, padL = 54, padR = 16, padT = 14, padB = 36, pw = w - padL - padR, ph = h - padT - padB;
     const pxN = (x) => padL + (clampPct(x) / 100) * pw, pyN = (y) => padT + ((100 - clampPct(y)) / 100) * ph;
     const px = (x) => pxN(x).toFixed(1), py = (y) => pyN(y).toFixed(1);
     const xTicks = normWin === "7d" ? [0, 25, 50, 75, 100] : [0, 20, 40, 60, 80, 100];
-    const xGrid = xTicks.map((tk) => `<line x1="${px(tk)}" y1="${padT}" x2="${px(tk)}" y2="${padT + ph}" stroke="${t.grid}" stroke-dasharray="3 3" /><text x="${px(tk)}" y="${padT + ph + 14}" text-anchor="middle" fill="${t.muted}" font-size="10" font-family="${esc(t.fontMono)}">${normWin === "7d" ? (tk === 0 ? "0d" : (tk === 100 ? "7d" : `${((tk * 7) / 100).toFixed(1)}d`)) : `${Math.round((tk * 5) / 100)}h`}</text>`).join("");
-    const yGrid = [0, 25, 50, 75, 100].map((tk) => `<line x1="${padL}" y1="${py(tk)}" x2="${padL + pw}" y2="${py(tk)}" stroke="${t.grid}" stroke-dasharray="3 3" /><text x="${padL - 6}" y="${Number(py(tk)) + 3}" text-anchor="end" fill="${t.muted}" font-size="10" font-family="${esc(t.fontMono)}">${tk}%</text>`).join("");
+    const xGrid = xTicks.map((tk) => `<line x1="${px(tk)}" y1="${padT}" x2="${px(tk)}" y2="${padT + ph}" stroke="${esc(t.grid)}" stroke-dasharray="3 3" /><text x="${px(tk)}" y="${padT + ph + 16}" text-anchor="${tk === 0 ? "start" : (tk === 100 ? "end" : "middle")}" fill="${esc(t.muted)}" font-size="${sfs(10)}" font-family="${esc(t.fontMono)}">${normWin === "7d" ? (tk === 0 ? "0d" : (tk === 100 ? "7d" : `${((tk * 7) / 100).toFixed(1)}d`)) : `${Math.round((tk * 5) / 100)}h`}</text>`).join("");
+    const yGrid = [0, 25, 50, 75, 100].map((tk) => `<line x1="${padL}" y1="${py(tk)}" x2="${padL + pw}" y2="${py(tk)}" stroke="${esc(t.grid)}" stroke-dasharray="3 3" /><text x="${padL - 8}" y="${Number(py(tk)) + 3}" text-anchor="end" fill="${esc(t.muted)}" font-size="${sfs(10)}" font-family="${esc(t.fontMono)}">${tk}%</text>`).join("");
     const ordered = (opt?.series || []).slice().sort((a, b) => (a.z ?? 0) - (b.z ?? 0));
     const sHtml = ordered.map((sr) => {
       const col = esc(sr.lineStyle?.color || t.poolGemini), lt = sr.lineStyle?.type || "solid", op = sr.lineStyle?.opacity ?? 1;
@@ -203,8 +205,8 @@
       const dotEl = dotPt ? `<circle cx="${px(dotPt[0])}" cy="${py(dotPt[1])}" r="${dotR}" fill="${dotCol}" stroke="var(--bg-card, ${esc(t.surface)})" stroke-width="${dotBw}" />` : "";
       return `${pathEl}${dotEl}`;
     }).join("");
-    const emptyMsg = !ordered.length ? `<text x="${padL + pw / 2}" y="${padT + ph / 2}" text-anchor="middle" fill="${t.sunsetMuted}" font-size="11" font-family="${esc(t.fontMono)}">No active cycle samples</text>` : "";
-    host.innerHTML = `<svg class="v9-pacer-svg" style="font-variant-numeric:tabular-nums;" viewBox="0 0 ${w} ${h}" role="img" aria-label="${normWin === "7d" ? "7-Day Pacer" : "5-Hour Pacer"} chart">${xGrid}${yGrid}<line x1="${padL}" y1="${padT}" x2="${padL}" y2="${padT + ph}" stroke="${t.spine}" /><line x1="${padL}" y1="${padT + ph}" x2="${padL + pw}" y2="${padT + ph}" stroke="${t.spine}" />${sHtml}${emptyMsg}</svg>`;
+    const emptyMsg = !ordered.length ? `<text x="${padL + pw / 2}" y="${padT + ph / 2}" text-anchor="middle" fill="${esc(t.sunsetMuted)}" font-size="${sfs(11)}" font-family="${esc(t.fontMono)}">No active cycle samples</text>` : "";
+    host.innerHTML = `<svg class="v9-pacer-svg" style="font-variant-numeric:tabular-nums;" viewBox="0 0 ${w} ${h}" role="img" aria-label="${normWin === "7d" ? "7-Day Pacer" : "5-Hour Pacer"} chart">${xGrid}${yGrid}<line x1="${padL}" y1="${padT}" x2="${padL}" y2="${padT + ph}" stroke="${esc(t.spine)}" /><line x1="${padL}" y1="${padT + ph}" x2="${padL + pw}" y2="${padT + ph}" stroke="${esc(t.spine)}" />${sHtml}${emptyMsg}</svg>`;
   }
 
   // --- Legacy #v9BurndownCard Support & Exported Burndown Helpers ---

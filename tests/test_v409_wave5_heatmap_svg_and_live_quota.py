@@ -374,11 +374,11 @@ assert.ok(kpiGrid.innerHTML.includes("Steps and Tools") && kpiGrid.innerHTML.inc
 assert.ok(!kpiGrid.innerHTML.includes("Quota &amp; Resets") && !kpiGrid.innerHTML.includes("Pool Split") && !kpiGrid.innerHTML.includes("API Retail Equivalent"), "Quota & Resets, Pool Split, and API Retail Equivalent must not appear in Analytics Row 1 KPI grid");
 const headroomTileHtml = kpiGrid.innerHTML.split('data-tile="headroom"')[1].split('data-tile="use_in_ide"')[0];
 const ideTileHtml = kpiGrid.innerHTML.split('data-tile="use_in_ide"')[1];
-assert.ok(headroomTileHtml.includes("Live Pool Headroom") && headroomTileHtml.includes("Google 53%") && headroomTileHtml.includes("Partner 100%") && headroomTileHtml.includes(">OK<"));
+assert.ok(headroomTileHtml.includes("Live Pool Headroom") && headroomTileHtml.includes("Gemini 53%") && headroomTileHtml.includes("Partner 100%") && headroomTileHtml.includes(">OK<"));
 assert.ok(kpiGrid.innerHTML.includes('id="v9UseInIdeCard"') && ideTileHtml.includes("Active IDE Model") && ideTileHtml.includes("Gemini 4 Carbon") && ideTileHtml.includes("Gemini IDE Pool"));
 assert.ok(!ideTileHtml.includes("Launch Card") && !ideTileHtml.includes("v9UseInIdeBtn") && !ideTileHtml.includes("v9UseInIdePopover"));
-assert.ok(liveQuotaCard.innerHTML.includes("Live Quota &amp; Burndown") && liveQuotaCard.innerHTML.includes(">OK<"));
-assert.ok(!liveQuotaCard.innerHTML.includes("v9-qr-prog") && liveQuotaCard.innerHTML.includes('data-state="nominal"'));
+assert.ok(liveQuotaCard.innerHTML.includes("Live Quota &amp; Burndown") && !liveQuotaCard.innerHTML.includes("v9LiveQuotaStatus") && !liveQuotaCard.innerHTML.includes(">OK<"));
+assert.ok(!liveQuotaCard.innerHTML.includes("v9-qr-prog") && liveQuotaCard.attrs["data-state"] === "nominal");
 assert.ok(liveQuotaCard.innerHTML.includes("5-Hour Pacer") && liveQuotaCard.innerHTML.includes("7-Day Pacer"));
 assert.ok(liveQuotaCard.innerHTML.includes("v9-pacer-legend") && liveQuotaCard.innerHTML.includes("Actual") && liveQuotaCard.innerHTML.includes("Active Avg") && liveQuotaCard.innerHTML.includes("Expected"));
 assert.ok(!liveQuotaCard.innerHTML.includes("v9-pacer-exp-chip") && !liveQuotaCard.innerHTML.includes("v9-pacer-bars") && !liveQuotaCard.innerHTML.includes("v9-pacer-track") && !liveQuotaCard.innerHTML.includes("v9PacerStatus"));
@@ -427,7 +427,7 @@ LQ.render(bundlePartnerActive);
 assert.ok(kpiGrid.innerHTML.includes('data-tile="use_in_ide"') && !kpiGrid.innerHTML.includes("data-schema-warn") && !kpiGrid.innerHTML.includes("&gt;50K MCP"));
 assert.ok(kpiGrid.innerHTML.includes("Claude Sonnet 5.5") && kpiGrid.innerHTML.includes("Partner IDE Pool"));
 assert.ok(QC.buildUseInIdeModel(bundlePartnerActive, false).launchCard.includes("Session & Branch"));
-assert.ok(liveQuotaCard.innerHTML.includes(">OK<") && kpiGrid.innerHTML.includes("Partner 82%"));
+assert.ok(liveQuotaCard.innerHTML.includes("Live Quota &amp; Burndown") && !liveQuotaCard.innerHTML.includes("v9LiveQuotaStatus") && kpiGrid.innerHTML.includes(">OK<") && kpiGrid.innerHTML.includes("Partner 82%"));
 assert.strictEqual(ctx.window.AgyV9.PacerMath.computeWindowProjection("7d", null, bundlePartnerActive, "steps").pools.partner.curRem, 81.5);
 assertNoLegacyPacing(kpiGrid.innerHTML + liveQuotaCard.innerHTML);
 
@@ -435,7 +435,7 @@ const bundleLow = JSON.parse(JSON.stringify(bundleCoolAndWarm));
 bundleLow.quota_and_pools.pools.google.bucket_5h.used_pct = 78.0;
 bundleLow.quota_and_pools.pools.google.bucket_5h.remaining_pct = 22.0;
 LQ.render(bundleLow);
-assert.ok(liveQuotaCard.innerHTML.includes(">LOW LEFT<") && liveQuotaCard.innerHTML.includes('data-state="warn"'));
+assert.ok(liveQuotaCard.innerHTML.includes("Live Quota &amp; Burndown") && liveQuotaCard.attrs["data-state"] === "warn" && QC.computeOverallQuotaStatus(bundleLow).pillHtml === "LOW LEFT");
 assertNoLegacyPacing(liveQuotaCard.innerHTML);
 
 const bundleLow18 = JSON.parse(JSON.stringify(bundleCoolAndWarm));
@@ -458,12 +458,13 @@ LQ.render(bundleCachedOff);
 assert.ok(!liveQuotaCard.innerHTML.includes("· offline"), "Must never append '· offline' when snapshot_age_seconds is null");
 assert.ok(liveQuotaCard.innerHTML.includes("v9-pacer-panel is-dimmed"));
 
-LQ.render({
+const bundleOfflineNoSamples = {
   period: { total_days: 30 }, kpis: {},
   quota_and_pools: { live_quota: { state: "IDE_OFFLINE", ls_alive: false }, pools: { google: { status: "HEALTHY", call_share_pct: 90 }, claude: { status: "HEALTHY", call_share_pct: 10 } } },
   model_usage_vs_target: [],
-});
-assert.ok(liveQuotaCard.innerHTML.includes("OFFLINE") && liveQuotaCard.innerHTML.includes("No active cycle samples"));
+};
+LQ.render(bundleOfflineNoSamples);
+assert.ok(liveQuotaCard.innerHTML.includes("Live Quota &amp; Burndown") && liveQuotaCard.innerHTML.includes("No active cycle samples") && QC.computeOverallQuotaStatus(bundleOfflineNoSamples).pillAria === "IDE OFFLINE");
 console.log("V409_WAVE5_UI_OK");
 """
 

@@ -69,7 +69,8 @@
     "model_caret_forbidden_svg_path": "M0 0h7L3.5 6Z",
     "live_quota_footer_id": "v9LiveQuotaFooter",
     "live_quota_footer_pools": ["Gemini Pool", "Partner Pool", "Metered API"],
-    "live_quota_footer_metrics": ["5h", "7d"]
+    "live_quota_footer_metrics": [],
+    "live_quota_footer_forbidden_tokens": ["$", "%", "Cap"]
   },
   "tables": {
     "model_workload": {
@@ -261,13 +262,29 @@
     },
     "handoffs_relays_docs_auth": {
       "handoffs_empty_race_forbidden": "No handoffs recorded",
-      "notes_inline_accordion_mode": true,
-      "notes_detached_split_forbidden": ["v9-ws-notes-split", "v9-ws-notes-reader"],
+      "handoffs_drawer_id": "v9HandoffDrawer",
+      "handoffs_inbox_row_class": "v9-ho-row",
+      "handoffs_forbidden_legacy_classes": [
+        "v9-handoff-card",
+        "v9-handoff-summary",
+        "v9-handoff-actions"
+      ],
+      "relays_slide_out_drawer_mode": true,
+      "relays_forbidden_legacy_classes": [
+        "v9-ws-notes-split",
+        "v9-ws-notes-reader",
+        "v9-ws-notes-card-body",
+        "v9-ws-notes-card-actions-bar"
+      ],
+      "relays_forbidden_proj_select_id": "v9WsNotesProjSelect",
+      "relays_drawer_id": "v9RelayDrawer",
+      "relays_inbox_row_class": "v9-ws-notes-row",
+      "relays_drawer_split_min_width_px": 820,
+      "relays_drawer_sheet_max_width_px": 819,
       "relays_quiet_action_height_px": 28,
       "scroll_list_min_bottom_pad_rem": 1.0,
-      "relays_proj_select_id": "v9WsNotesProjSelect",
       "relays_forbidden_pill_class": "v9-ws-notes-gemini-pill",
-      "status_board_min_margin_rem": 0.625
+      "relays_status_board_removed": true
     }
   }
 }

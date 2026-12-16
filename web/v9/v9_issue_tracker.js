@@ -23,8 +23,8 @@
   }
   function getInstalledVersion() {
     const st = V9.state || {};
-    const raw = st.version || st.releaseInfo?.installed_version || st.bundle?.version_info?.installed_version || st.bundle?.code_health?.version?.installed || st.bundle?.version || "5.3.2";
-    return asciiClean(String(raw).replace(/^v/i, ""), "5.3.2");
+    const raw = st.version || st.releaseInfo?.installed_version || st.bundle?.version_info?.installed_version || st.bundle?.code_health?.version?.installed || st.bundle?.version || "5.4.0";
+    return asciiClean(String(raw).replace(/^v/i, ""), "5.4.0");
   }
   function relativeTime(isoOrMs) {
     const raw = typeof isoOrMs === "string" ? isoOrMs.trim() : isoOrMs;
@@ -125,7 +125,7 @@
     const relHighlights = Array.isArray(rel.highlights) && rel.highlights.length
       ? rel.highlights.map((l) => asciiClean(l, "")).filter(Boolean).slice(0, 3)
       : (rawNotes
-        ? rawNotes.split(/\r?\n/).map((l) => asciiClean(l.replace(/^[-*+#\s]+/, ""), "")).filter((l) => l && !/^current release$/i.test(l)).slice(0, 3)
+        ? rawNotes.split(/\r?\n/).map((l) => asciiClean(l.replace(/^(?:[-*+]\s+|#+\s+)/, ""), "")).filter((l) => l && !/^current release$/i.test(l)).slice(0, 3)
         : ["Quiet UI metrology dashboard with live 5h/7d quota pacers and burn forensics.", "Studio-density profile drawer with code health watchlist and Price Book sync."]);
     const repo = asciiClean(d.repo || rel.repo || DEFAULT_REPO, DEFAULT_REPO), srcRaw = String(d.source || d.status || (d.live ? "github_live" : "cached")).toLowerCase();
     const isLive = Boolean(d.live === true || d.is_live === true || srcRaw.includes("live") || (srcRaw === "github" && !d.stale));
@@ -160,21 +160,21 @@
 
   function renderNewsfeedHtml(pulse) {
     const rel = pulse.release, sync = pulse.catalog;
+    const fmtMd = (v) => (typeof V9.UiShared?.formatInlineCodeHtml === "function" ? V9.UiShared.formatInlineCodeHtml(v, "v9-about-code") : String(v == null ? "" : v).split(/(`[^`]+`)/g).map((s, i) => (i % 2 === 1 ? `<code class="v9-about-code">${esc(s.slice(1, -1))}</code>` : esc(s.replace(/`/g, "")))).join(""));
     const effRev = sync?.effective_revision ?? 1, upRev = sync?.upstream_revision ?? effRev;
     const catVer = asciiClean(sync?.local_version || sync?.diff?.updated_at || "bundled", "bundled");
     const catStatus = sync ? (effRev < upRev ? `Update available (rev ${effRev} -> ${upRev})` : `Synced (rev ${effRev})`) : "Bundled baseline (rev 1)";
     const catLine = Array.isArray(sync?.diff?.summary_lines) && sync.diff.summary_lines.length ? asciiClean(sync.diff.summary_lines[0], `Price Book ${catVer}`) : `Price Book ${catVer}`;
     const relBtn = rel.url ? `<a class="v9-card-action-btn" href="${esc(rel.url)}" target="_blank" rel="noopener noreferrer">Release Notes</a>` : "";
-    const catUrl = safeHttpsUrl(sync?.html_url || sync?.url);
-    const catBtn = catUrl ? `<a class="v9-card-action-btn" href="${esc(catUrl)}" target="_blank" rel="noopener noreferrer">Catalog</a>` : "";
+    const catUrl = safeHttpsUrl(sync?.html_url || sync?.url), catBtn = catUrl ? `<a class="v9-card-action-btn" href="${esc(catUrl)}" target="_blank" rel="noopener noreferrer">Catalog</a>` : "";
     const pulseRows = pulse.items.length ? pulse.items.map((it) => {
       const link = it.url ? `<a class="v9-card-action-btn" href="${esc(it.url)}" target="_blank" rel="noopener noreferrer">Open</a>` : "";
       const age = it.updatedAt ? ` &middot; ${esc(relativeTime(it.updatedAt))}` : "";
-      return `<div class="v9-drawer-card-head"><div><strong>${esc(it.title)}</strong>${it.summary ? `<p class="v9-drawer-card-meta">${esc(it.summary)}${age}</p>` : ""}</div>${link}</div>`;
+      return `<div class="v9-drawer-card-head"><div><strong>${fmtMd(it.title)}</strong>${it.summary ? `<p class="v9-drawer-card-meta">${fmtMd(it.summary)}${age}</p>` : ""}</div>${link}</div>`;
     }).join("") : '<p class="v9-drawer-card-meta">No pinned announcements posted right now.</p>';
     return '<div class="v9-drawer-feed-list">'
-      + `<article class="v9-drawer-feed-card"><div class="v9-drawer-card-head"><h3>Live Release <span class="v9-mono-num">v${esc(rel.ver)}</span></h3><span class="va-pill" data-variant="status" data-state="${rel.updateReady ? "warn" : "nominal"}">${esc(rel.updateReady ? "Update Ready" : "Current")}</span></div><div class="v9-drawer-card-head"><p class="v9-drawer-card-meta">Source: ${esc(rel.sourceLabel)}</p>${relBtn}</div><ul class="v9-drawer-card-list">${rel.highlights.map((l) => `<li>${esc(l)}</li>`).join("")}</ul></article>`
-      + `<article class="v9-drawer-feed-card"><div class="v9-drawer-card-head"><h3>Price Book Catalog</h3><span class="va-pill" data-variant="status" data-state="nominal">Active</span></div><div class="v9-drawer-card-head"><p class="v9-drawer-card-meta">${esc(catStatus)} &middot; ${esc(catLine)}</p>${catBtn}</div></article>`
+      + `<article class="v9-drawer-feed-card"><div class="v9-drawer-card-head"><h3>Live Release <span class="v9-mono-num">v${esc(rel.ver)}</span></h3><span class="va-pill" data-variant="status" data-state="${rel.updateReady ? "warn" : "nominal"}">${esc(rel.updateReady ? "Update Ready" : "Current")}</span></div><div class="v9-drawer-card-head"><p class="v9-drawer-card-meta">Source: ${esc(rel.sourceLabel)}</p>${relBtn}</div><ul class="v9-drawer-card-list">${rel.highlights.map((l) => `<li>${fmtMd(l)}</li>`).join("")}</ul></article>`
+      + `<article class="v9-drawer-feed-card"><div class="v9-drawer-card-head"><h3>Price Book Catalog</h3><span class="va-pill" data-variant="status" data-state="nominal">Active</span></div><div class="v9-drawer-card-head"><p class="v9-drawer-card-meta">${esc(catStatus)} &middot; ${fmtMd(catLine)}</p>${catBtn}</div></article>`
       + `<article class="v9-drawer-feed-card v9-drawer-pulse-fallback"><div class="v9-drawer-card-head"><h3>Community Pulse</h3><span class="va-pill" data-variant="status" data-state="${pulse.isLive ? "nominal" : "muted"}">${esc(pulse.badgeText)}</span></div><div class="v9-drawer-card-head"><p class="v9-drawer-card-meta">Updated ${esc(relativeTime(pulse.fetchedAt))}</p><button type="button" id="v9PulseRefreshBtn" class="v9-card-action-btn"${pulseLoading ? " disabled" : ""}>${pulseLoading ? "Refreshing..." : "Refresh"}</button></div>${pulseRows}</article></div>`;
   }
   const clearPulseTimer = () => { if (pulseFailTimer) { clearTimeout(pulseFailTimer); pulseFailTimer = null; } };
@@ -183,7 +183,7 @@
     if (mount) mount.hidden = !live;
     if (panel?.classList) { live ? panel.classList.add("has-live-oaw-pulse") : panel.classList.remove("has-live-oaw-pulse"); }
   }
-  const onPulseLoaded = () => { pulseLoaded = true; clearPulseTimer(); setOawPulseState(true); };
+  const onPulseLoaded = () => { pulseLoaded = true; clearPulseTimer(); V9.UiShared?.enhanceShadowCode?.(getEl("v9DrawerOawPulse")?.shadowRoot, ".pulse-title, .pulse-summary", "v9-about-code"); setOawPulseState(true); };
   const onPulseOffline = () => { pulseLoaded = false; clearPulseTimer(); setOawPulseState(false); };
   function syncOawPulseTheme() {
     const pulseEl = getEl("v9DrawerOawPulse");

@@ -7,8 +7,9 @@ from pathlib import Path
 from typing import Any
 
 from agy_nexus.git_remote import count_project_captures_fast, read_project_git_remote, read_relay_cockpit_signals
+from agy_nexus.git_topology import summarize_project_git_cached
 from agy_nexus.hygiene import is_sensitive_filename, resolve_source_repo_root
-from agy_nexus.media_discovery import format_relative_age, parse_iso_epoch
+from agy_nexus.media_discovery import clean_truncated_backticks, format_relative_age, parse_iso_epoch
 from agy_nexus.model_pricing import classify_model_key, get_model_specs_map
 from agy_nexus.stats_series import _sum_slots, _sum_slots_usd, resolve_canonical_project, resolve_root_conversation
 from agy_nexus.telemetry_scanner import normalize_workspace_name, to_1h_slot
@@ -39,14 +40,14 @@ def _project_signal_keys(pid: str, pslug: str, pname: str, eff_ws: list[str]) ->
 def _pick_working_on_now(entry: dict[str, Any], working_map: dict[str, str], pid: str, pslug: str, pname: str, eff_ws: list[str]) -> str:
     """Resolve working_on_now from relay status board or latest non-retired session."""
     for key in _project_signal_keys(pid, pslug, pname, eff_ws):
-        if val := str(working_map.get(key) or "").strip(): return val[:240]
+        if val := str(working_map.get(key) or "").strip(): return clean_truncated_backticks(val, 240)
     sessions = [s for s in (entry.get("sessions") or ()) if isinstance(s, dict) and not s.get("is_retired") and str(s.get("status") or "").upper() != "RETIRED"]
     if not sessions: return ""
     top = max(sessions, key=lambda s: (bool(s.get("is_running")), float(s.get("last_updated_ts") or 0.0), int(s.get("step_count") or 0)))
     title, preview = str(top.get("title") or "").strip(), str(top.get("task_preview") or "").strip()
     if preview.lower() == "no active task checklist": preview = ""
-    if title and title.lower() != "untitled conversation" and not (preview and title == str(top.get("conversation_id") or "")[:8]): return title[:240]
-    return (preview or title)[:240]
+    if title and title.lower() != "untitled conversation" and not (preview and title == str(top.get("conversation_id") or "")[:8]): return clean_truncated_backticks(title, 240)
+    return clean_truncated_backticks(preview or title, 240)
 
 
 def enrich_cockpit_project_entry(
@@ -66,10 +67,12 @@ def enrich_cockpit_project_entry(
     remote = read_project_git_remote(eff_ws, project_slug=pslug, project_name=pname, demo_mode=demo_mode)
     unread_val = next((unread_map[k] for k in _project_signal_keys(pid, pslug, pname, eff_ws) if k in unread_map), 0)
     cap_kw: dict[str, Any] = {"brain_dir": brain_dir, **({"project_slug": pslug} if "project_slug" in inspect.signature(count_project_captures_fast).parameters else {})}
+    active_git_sess = sum(1 for s in sess_objs if bool(s.get("is_running")) or bool(s.get("is_pinned")))
     entry.update({
         "slug": pslug, "active_staged_handoffs": int(entry.get("staged_count") or 0) + int(entry.get("in_work_handoff_count") or 0),
         "unread_relays": int(unread_val or 0), "capture_count": count_project_captures_fast(cids, **cap_kw),
-        "working_on_now": _pick_working_on_now(entry, working_map, pid, pslug, pname, eff_ws), **remote,
+        "working_on_now": _pick_working_on_now(entry, working_map, pid, pslug, pname, eff_ws),
+        "git_summary": summarize_project_git_cached(eff_ws, project_slug=pslug, project_id=pid, active_sessions_count=active_git_sess), **remote,
     })
     return entry
 
@@ -159,7 +162,7 @@ def build_fleet_project_index(
         norm_sess = _normalize_project_sessions(proj_sessions.get(pid, []), active_jobs, now_ts)
         meta["running_count"] = sum(1 for s in norm_sess if s.get("is_running"))
         enriched = enrich_cockpit_project_entry({**meta, "sessions": norm_sess}, ws_paths=meta["workspaces"], bg_dir=bg_dir, brain_dir=brain_dir, relay_signals=relay_signals, demo_mode=demo_mode)
-        for k in ("slug", "repo_provider", "repo_label", "repo_url", "active_staged_handoffs", "unread_relays", "capture_count", "working_on_now"):
+        for k in ("slug", "repo_provider", "repo_label", "repo_url", "active_staged_handoffs", "unread_relays", "capture_count", "working_on_now", "git_summary"):
             meta[k] = enriched[k]
 
     ranked = sorted((pid for pid, st in proj_steps.items() if st > 0), key=lambda pid: (-proj_steps[pid], -(proj_meta.get(pid) or {}).get("running_count", 0), -(proj_meta.get(pid) or {}).get("staged_count", 0), pid))
@@ -425,7 +428,7 @@ def build_project_scope_payload(
         "completed_count": int(proj_meta.get("completed_count") or 0), "staged_handoffs": list(proj_meta.get("staged_handoffs") or [])[:10], "active_days": active_days,
         "repo_provider": cockpit["repo_provider"], "repo_label": cockpit["repo_label"], "repo_url": cockpit["repo_url"],
         "active_staged_handoffs": cockpit["active_staged_handoffs"], "unread_relays": cockpit["unread_relays"], "capture_count": cockpit["capture_count"],
-        "working_on_now": cockpit["working_on_now"], "sessions": compact_sessions,
+        "working_on_now": cockpit["working_on_now"], "git_summary": cockpit["git_summary"], "sessions": compact_sessions,
         "context_budget": {"max_session_steps": max_steps, "rollover_seam_steps": ROLLOVER_SEAM_STEPS, "budget_pct": round((max_steps / ROLLOVER_SEAM_STEPS) * 100.0, 1), "top_session_id": str(top_sess.get("conversation_id") or "") if top_sess else "", "top_session_title": str(top_sess.get("title") or "") if top_sess else "", "running_count": run_cnt, "idle_count": max(0, tot_cnt - run_cnt)},
         "code_health": scan_project_code_health(ws_path, allow_stale=allow_stale_health),
     }

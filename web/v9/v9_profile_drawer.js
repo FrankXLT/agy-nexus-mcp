@@ -12,7 +12,7 @@
   const SECTION_ALIASES = { health: "about", release: "about", changelog: "about", appearance: "settings", security: "settings", notifications: "settings", budget: "settings", quota: "settings" };
   const ESC_MAP = { "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" };
   const boundEvts = new WeakMap();
-  let activeSection = "profile", triggerRef = null, wantRestoreFocus = true;
+  let activeSection = "profile", triggerRef = null, wantRestoreFocus = true, pointerDownInside = false;
 
   const getEl = (id) => (typeof document !== "undefined" && typeof document.getElementById === "function" ? document.getElementById(id) : null);
   const qsa = (node, sel) => (node && typeof node.querySelectorAll === "function" ? Array.from(node.querySelectorAll(sel)) : []);
@@ -75,17 +75,27 @@
     renderIssueCard();
   }
 
+  function scrollTabIntoView(btn) {
+    const host = btn?.parentElement || btn?.parentNode;
+    if (!host || typeof host.scrollLeft !== "number" || !(host.scrollWidth > host.clientWidth)) return;
+    if (typeof btn.offsetLeft !== "number" || typeof btn.offsetWidth !== "number") return;
+    const left = btn.offsetLeft - 16, right = btn.offsetLeft + btn.offsetWidth + 16;
+    if (left < host.scrollLeft) host.scrollLeft = Math.max(0, left);
+    else if (right > host.scrollLeft + host.clientWidth) host.scrollLeft = Math.max(0, right - host.clientWidth);
+  }
+
   function switchSection(sectionName, opts) {
     const dlg = getDrawer();
-    const next = resolveSection(sectionName, dlg);
+    const prevSection = activeSection, next = resolveSection(sectionName, dlg);
     activeSection = next;
     if (dlg) {
+      if (prevSection && prevSection !== next) { const body = dlg.querySelector?.(".v9-drawer-body"); if (body) body.scrollTop = 0; }
       qsa(dlg, "[data-drawer-tab]").forEach((btn) => {
         const isSel = String(btn.getAttribute?.("data-drawer-tab") || "").trim().toLowerCase() === next;
         btn.setAttribute?.("aria-selected", isSel ? "true" : "false");
         btn.setAttribute?.("tabindex", isSel ? "0" : "-1");
         btn.classList?.toggle?.("is-active", isSel);
-        if (isSel && opts?.focusTab) btn.focus?.();
+        if (isSel) { scrollTabIntoView(btn); if (opts?.focusTab) btn.focus?.(); }
       });
       qsa(dlg, "[data-drawer-panel]").forEach((panel) => {
         const isMatch = String(panel.getAttribute?.("data-drawer-panel") || "").trim().toLowerCase() === next;
@@ -140,6 +150,7 @@
   }
 
   function close(restoreFocus) {
+    pointerDownInside = false;
     const dlg = getDrawer();
     const shouldRestore = restoreFocus !== false;
     wantRestoreFocus = shouldRestore;
@@ -210,7 +221,7 @@
     const mh = ch.modular_hygiene || data.modular_hygiene || data || {};
     const ph = ch.polyglot_health || data.polyglot_health || {};
     const rt = data.routing_telemetry || data.routing || {}, bk = data.backup_321 || data.backup || {};
-    const verText = asciiClean(ch.version?.status_label || ch.version?.installed || data.version || V9.state?.releaseInfo?.installed_version || "5.3.2", "5.3.2");
+    const verText = asciiClean(ch.version?.status_label || ch.version?.installed || data.version || V9.state?.releaseInfo?.installed_version || "5.4.0", "5.4.0");
     const sumText = `${Number(mh.compliant_500 ?? 0)}/${Number(mh.total_modules ?? 0)} <=500L | ${Number(mh.violations_over_650 ?? 0)} >650L | Slots ${Number(rt.active_slots ?? 0)} | Backup ${asciiClean(bk.short_sha || bk.status_label || "--", "--")}`;
     sumEls.forEach((el) => { el.textContent = sumText; });
     if (bodyEl) bodyEl.innerHTML = buildHealthMetricsHtml(mh, ph, rt, bk, verText) + buildWatchlistHtml(mh.watchlist_and_exceptions);
@@ -259,13 +270,13 @@
     const fromAbout = typeof V9.AboutModal?.resolveReleaseInfo === "function" ? V9.AboutModal.resolveReleaseInfo() : null;
     const rel = st.releaseInfo || st.bundle?.version_info || fromAbout || {};
     const ch = st.bundle?.code_health || {};
-    const verRaw = st.releaseInfo?.installed_version || st.bundle?.version_info?.installed_version || ch.version?.installed || st.bundle?.version || (fromAbout?.installed_version !== "5.0.0" ? fromAbout?.installed_version : "") || st.version || "5.3.2";
-    const ver = asciiClean(String(verRaw).replace(/^v/i, ""), "5.3.2");
+    const verRaw = st.releaseInfo?.installed_version || st.bundle?.version_info?.installed_version || ch.version?.installed || st.bundle?.version || (fromAbout?.installed_version !== "5.0.0" ? fromAbout?.installed_version : "") || st.version || "5.4.0";
+    const ver = asciiClean(String(verRaw).replace(/^v/i, ""), "5.4.0");
     const src = String(rel.source || rel.notes_source || (st.demoMode ? "demo" : "local_changelog")).toLowerCase();
     const srcLabel = src.includes("github") ? "GitHub Release" : (src.includes("demo") ? "Demo Snapshot" : "Local CHANGELOG");
     const rawNotes = String(rel.release_notes || rel.notes || fromAbout?.notes || "").trim();
     const highlights = rawNotes
-      ? rawNotes.split(/\r?\n/).map((l) => l.replace(/^[-*+#\s]+/, "").trim()).filter((l) => l && !/^current release$/i.test(l)).slice(0, 3)
+      ? rawNotes.split(/\r?\n/).map((l) => l.replace(/^(?:[-*+]\s+|#+\s+)/, "").trim()).filter((l) => l && !/^current release$/i.test(l)).slice(0, 3)
       : ["Quiet UI metrology dashboard with live 5h/7d quota pacers and burn forensics.", "Studio-density profile drawer with code health watchlist and Price Book sync."];
     return { ver, srcLabel, highlights, updateReady: Boolean(rel.update_available && !rel.opt_out) };
   }
@@ -276,11 +287,12 @@
     }
     const rel = getReleaseSnapshot();
     const sync = resolveCatalogSync();
+    const fmtMd = (v) => (typeof V9.UiShared?.formatInlineCodeHtml === "function" ? V9.UiShared.formatInlineCodeHtml(v, "v9-about-code") : String(v == null ? "" : v).split(/(`[^`]+`)/g).map((s, i) => (i % 2 === 1 ? `<code class="v9-about-code">${esc(s.slice(1, -1))}</code>` : esc(s.replace(/`/g, "")))).join(""));
     const effRev = sync?.effective_revision ?? 1, upRev = sync?.upstream_revision ?? effRev;
     const catVer = asciiClean(sync?.local_version || sync?.diff?.updated_at || "bundled", "bundled");
     const catStatus = sync ? (effRev < upRev ? `Update available (rev ${effRev} -> ${upRev})` : `Synced (rev ${effRev})`) : "Bundled baseline (rev 1)";
     const catLine = Array.isArray(sync?.diff?.summary_lines) && sync.diff.summary_lines.length ? asciiClean(sync.diff.summary_lines[0], `Price Book ${catVer}`) : `Price Book ${catVer}`;
-    const itemsHtml = rel.highlights.map((line) => asciiClean(line, "")).filter(Boolean).map((line) => `<li>${esc(line)}</li>`).join("");
+    const itemsHtml = rel.highlights.map((line) => asciiClean(line, "")).filter(Boolean).map((line) => `<li>${fmtMd(line)}</li>`).join("");
     const badgeState = rel.updateReady ? "warn" : "nominal", badgeText = rel.updateReady ? "Update Ready" : "Current";
     const html = '<div class="v9-drawer-feed-list">'
       + '<article class="v9-drawer-feed-card">'
@@ -290,7 +302,7 @@
       + '</article>'
       + '<article class="v9-drawer-feed-card">'
       + '<div class="v9-drawer-card-head"><h3>Price Book Catalog</h3><span class="va-pill" data-variant="status" data-state="nominal">Active</span></div>'
-      + `<p class="v9-drawer-card-meta">${esc(catStatus)} &middot; ${esc(catLine)}</p>`
+      + `<p class="v9-drawer-card-meta">${esc(catStatus)} &middot; ${fmtMd(catLine)}</p>`
       + '</article>'
       + '<article class="v9-drawer-feed-card is-muted">'
       + '<div class="v9-drawer-card-head"><h3>Community Pulse</h3><span class="va-pill" data-variant="status" data-state="muted">Standby</span></div>'
@@ -392,12 +404,18 @@
       && Array.from(document.querySelectorAll("dialog[open]")).some((d) => d && d !== dlg);
   }
 
-  function handleBackdropClick(dlg, ev) {
-    if (!isOpen() || !ev) return;
+  function isBackdropEvent(dlg, ev) {
+    if (!dlg || !ev || ev.target !== dlg) return false;
     const r = typeof dlg.getBoundingClientRect === "function" && Number.isFinite(ev.clientX) && Number.isFinite(ev.clientY) ? dlg.getBoundingClientRect() : null;
     const hasRect = Boolean(r && r.width > 0 && r.height > 0);
     const outside = hasRect && (ev.clientX < r.left || ev.clientX > r.right || ev.clientY < r.top || ev.clientY > r.bottom);
-    if (ev.target === dlg && (!hasRect || outside)) close(true);
+    return !hasRect || outside;
+  }
+
+  function handleBackdropClick(dlg, ev) {
+    if (!isOpen() || !ev) return;
+    if (pointerDownInside) { pointerDownInside = false; return; }
+    if (isBackdropEvent(dlg, ev)) close(true);
   }
 
   function handleDrawerKeydown(dlg, ev) {
@@ -437,7 +455,9 @@
     if (!dlg) return false;
     [getEl("v9ProfileDrawerCloseBtn"), ...qsa(dlg, "[data-drawer-close], [data-close-drawer]")].forEach((b) => bindOnce(b, "click", () => close(true)));
     bindOnce(dlg, "cancel", (ev) => { ev.preventDefault?.(); close(true); });
-    bindOnce(dlg, "close", () => { syncTriggerExpanded(false); if (wantRestoreFocus) (triggerRef || getTrigger())?.focus?.(); wantRestoreFocus = true; });
+    bindOnce(dlg, "close", () => { pointerDownInside = false; syncTriggerExpanded(false); if (wantRestoreFocus) (triggerRef || getTrigger())?.focus?.(); wantRestoreFocus = true; });
+    bindOnce(dlg, "pointerdown", (ev) => { if (ev) pointerDownInside = !isBackdropEvent(dlg, ev); });
+    bindOnce(dlg, "pointercancel", () => { pointerDownInside = false; });
     bindOnce(dlg, "click", (ev) => handleBackdropClick(dlg, ev));
     bindOnce(dlg, "keydown", (ev) => handleDrawerKeydown(dlg, ev));
     const tabs = qsa(dlg, "[data-drawer-tab]");

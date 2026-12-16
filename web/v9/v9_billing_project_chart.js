@@ -15,6 +15,7 @@
   const esc = (s) => (typeof V9.escHtml === "function" ? V9.escHtml(s) : String(s == null ? "" : s).replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c])));
   const readCss = (k, fb) => (typeof V9.cssVar === "function" ? V9.cssVar(k, fb) : fb);
   const isDark = () => String((typeof document !== "undefined" && (document.documentElement?.dataset?.theme || document.documentElement?.getAttribute?.("data-theme"))) || V9.state?.theme || "").trim().toLowerCase().startsWith("dark");
+  const sfs = (px) => (V9.UiShared?.scaleFontPx ? V9.UiShared.scaleFontPx(px, 11) : Math.max(11, Math.round(px)));
   const num = (v, fb = 0) => { const n = Number(v); return v !== "" && v != null && typeof v !== "boolean" && Number.isFinite(n) ? n : fb; };
   const round2 = (n) => Math.round(num(n, 0) * 100) / 100;
   const round4 = (n) => Math.round(num(n, 0) * 10000) / 10000;
@@ -42,7 +43,10 @@
   function sortBars(seriesList) {
     if (typeof V9.UiShared?.sortStackedSeriesLargestAtBottom === "function") return V9.UiShared.sortStackedSeriesLargestAtBottom(seriesList);
     const sum = (s) => (Array.isArray(s?.data) ? s.data.reduce((a, v) => a + num(v, 0), 0) : 0);
-    return seriesList.map((s, idx) => ({ idx, total: sum(s), s: Object.assign({}, s, { itemStyle: Object.assign({}, s.itemStyle || {}, { borderWidth: 0, borderColor: "transparent" }) }) })).sort((a, b) => (b.total - a.total) || (a.idx - b.idx)).map((e) => e.s);
+    return seriesList.map((s, idx) => {
+      const borderWidth = s.itemStyle?.borderWidth ?? 0, borderColor = s.itemStyle?.borderColor ?? "transparent";
+      return { idx, total: sum(s), s: Object.assign({}, s, { itemStyle: Object.assign({}, s.itemStyle || {}, { borderWidth, borderColor }) }) };
+    }).sort((a, b) => (b.total - a.total) || (a.idx - b.idx)).map((e) => e.s);
   }
   function fmtAxisUsd(v) {
     const n = num(v, 0), cents = Math.round(Math.abs(n) * 100), sign = n < 0 && cents > 0 ? "-" : "";
@@ -205,7 +209,7 @@
   function buildTooltip(parsed, text, elev, spineCol, gridCol, axisFont) {
     return {
       trigger: "axis", renderMode: "html", axisPointer: { type: "shadow" }, confine: true,
-      backgroundColor: elev, borderColor: spineCol, borderWidth: 1, extraCssText: "font-variant-numeric: tabular-nums;", textStyle: { color: text, fontSize: 12, fontFamily: axisFont },
+      backgroundColor: elev, borderColor: spineCol, borderWidth: 1, extraCssText: "font-variant-numeric: tabular-nums;", textStyle: { color: text, fontSize: sfs(12), fontFamily: axisFont },
       formatter: (params) => {
         const rawList = Array.isArray(params) ? params : (params ? [params] : []);
         if (!rawList.length) return "";
@@ -236,17 +240,18 @@
     if (!parsed.dates.length || parsed.totalUsd <= 0 || !defs.length) return null;
     const dark = isDark(), text = readCss("--text-primary", dark ? "#F1F5F9" : "#0F172A"), muted = readCss("--text-muted", dark ? "#94A3B8" : "#475569");
     const gridCol = readCss("--border-hairline", dark ? "#1E293B" : "#E2E8F0"), spineCol = readCss("--border-strong", dark ? "#334155" : "#CBD5E1");
-    const elev = readCss("--bg-elevated", dark ? "#1E293B" : "#F8FAFC"), axisFont = readCss("--font-mono", "monospace");
+    const elev = readCss("--bg-elevated", dark ? "#1E293B" : "#F8FAFC"), seamCol = readCss("--v9-bar-seam", readCss("--bg-surface", dark ? "#131720" : "#ffffff")), axisFont = readCss("--font-mono", "monospace");
     const multiDay = new Set(parsed.dates.map((d) => String(d || "").slice(0, 10))).size > 1, axisLabels = parsed.dates.map((d) => formatAxisBucketLabel(d, parsed.stepHours, multiDay));
     const widthPx = num(u.opts.widthPx, 0), barMaxW = parsed.stepHours === 1 ? 18 : (parsed.stepHours >= 168 ? 30 : 24), radius = parsed.dates.length > 31 ? 0 : [1, 1, 0, 0];
     let maxBin = 0;
     for (let i = 0; i < parsed.dates.length; i += 1) { let s = 0; for (let j = 0; j < defs.length; j += 1) s += num(defs[j].data[i], 0); if (s > maxBin) maxBin = s; }
-    const series = sortBars(defs.map((sd) => ({ name: sd.name, type: "bar", stack: "proj_usd", barMaxWidth: barMaxW, emphasis: { focus: "series" }, itemStyle: { color: sd.color, borderColor: "transparent", borderWidth: 0, borderRadius: radius }, data: sd.data })));
+    const rawSeries = defs.map((sd) => ({ name: sd.name, type: "bar", stack: "proj_usd", barMaxWidth: barMaxW, emphasis: { focus: "series" }, itemStyle: { color: sd.color, borderColor: seamCol, borderWidth: 1, borderRadius: radius }, data: sd.data }));
+    const series = sortBars(rawSeries).map((s) => ({ ...s, itemStyle: { ...(s.itemStyle || {}), borderColor: seamCol, borderWidth: 1 } }));
     return {
       animation: false, backgroundColor: "transparent", tooltip: buildTooltip(parsed, text, elev, spineCol, gridCol, axisFont), legend: { show: false },
       grid: { left: maxBin >= 1000 ? 60 : 52, right: 16, top: 28, bottom: 26, containLabel: false },
-      xAxis: { type: "category", data: axisLabels, axisLine: { lineStyle: { color: spineCol } }, axisTick: { show: false }, splitLine: { show: false }, axisLabel: { color: muted, fontSize: 11, fontFamily: axisFont, hideOverlap: true, interval: widthPx > 0 && widthPx < 480 ? Math.max(1, Math.floor(parsed.dates.length / 3)) : "auto" } },
-      yAxis: { type: "value", name: "USD", nameLocation: "end", nameGap: 10, nameTextStyle: { color: muted, fontSize: 11, fontFamily: axisFont }, min: 0, splitNumber: 4, axisLine: { show: false }, axisTick: { show: false }, axisLabel: { color: muted, fontSize: 11, fontFamily: axisFont, margin: 8, formatter: fmtAxisUsd }, splitLine: { lineStyle: { color: gridCol, type: "dashed" } } },
+      xAxis: { type: "category", data: axisLabels, axisLine: { lineStyle: { color: spineCol } }, axisTick: { show: false }, splitLine: { show: false }, axisLabel: { color: muted, fontSize: sfs(11), fontFamily: axisFont, hideOverlap: true, interval: widthPx > 0 && widthPx < 480 ? Math.max(1, Math.floor(parsed.dates.length / 3)) : "auto" } },
+      yAxis: { type: "value", name: "USD", nameLocation: "end", nameGap: 10, nameTextStyle: { color: muted, fontSize: sfs(11), fontFamily: axisFont }, min: 0, splitNumber: 4, axisLine: { show: false }, axisTick: { show: false }, axisLabel: { color: muted, fontSize: sfs(11), fontFamily: axisFont, margin: 8, formatter: fmtAxisUsd }, splitLine: { lineStyle: { color: gridCol, type: "dashed" } } },
       series,
     };
   }
@@ -280,26 +285,43 @@
     if (host.querySelector?.(".v9-warmup-box")) host.innerHTML = "";
     if (!projChart || projChart.getDom?.() !== host || projChart.isDisposed?.()) { disposeInstance(); projChart = root.echarts.init(host, null, { renderer: "svg" }); }
     attachResizeObserver(host); projChart.setOption(opt, true); lastWidthPx = widthPx;
-    if (host.clientWidth > 0 && host.clientHeight > 0) projChart.resize({ width: host.clientWidth, height: host.clientHeight });
+    if (host.clientWidth > 0 && host.clientHeight > 0) { try { projChart.resize({ width: host.clientWidth, height: host.clientHeight }); } catch (_e) {} }
     return opt;
   }
   function resize() {
-    const host = lastState?.hostEl;
-    if (!host || host.clientWidth === 0 || host.clientHeight === 0) return;
+    let host = lastState?.hostEl;
+    if (!host || host.isConnected === false) host = getEl("v9ProjectCostOverTimeChart");
+    if (!host || host.isConnected === false) return;
+    const w = host.clientWidth, h = host.clientHeight;
+    if (!(w > 0 && h > 0)) return;
     if (projChart && !projChart.isDisposed?.() && projChart.getDom?.() === host) {
-      const w = host.clientWidth, h = host.clientHeight;
       if (lastState?.bundle && (w < 480) !== (lastWidthPx < 480)) {
         const opt = buildProjectCostOption(lastState.bundle, lastState.scopeId || lastState.projectsRows, { topN: lastState.topN, widthPx: w, projectsRows: lastState.projectsRows, scopeProjectId: lastState.scopeId });
         if (opt) projChart.setOption(opt, true);
         lastWidthPx = w;
       }
-      projChart.resize({ width: w, height: h });
+      if (host.clientWidth > 0 && host.clientHeight > 0) { try { projChart.resize({ width: host.clientWidth, height: host.clientHeight }); } catch (_e) {} }
     } else if (lastState?.bundle) render(host, lastState.bundle, lastState.projectsRows, lastState.topN);
   }
-  if (typeof root.addEventListener === "function" && !V9._v9ProjectChartThemeBound) {
-    V9._v9ProjectChartThemeBound = true;
+  if (typeof root.addEventListener === "function" && V9._v9ProjectChartListenersWin !== root) {
+    V9._v9ProjectChartListenersWin = root;
     const onThemeOrPalette = () => { if (lastState?.hostEl && lastState?.bundle) render(lastState.hostEl, lastState.bundle, lastState.projectsRows, lastState.topN); };
     ["v9-theme-changed", "v9-palette-changed"].forEach((ev) => root.addEventListener(ev, onThemeOrPalette));
+    let densityPending = false;
+    const onDensity = () => {
+      const raf = typeof root.requestAnimationFrame === "function" ? root.requestAnimationFrame.bind(root) : (typeof requestAnimationFrame === "function" ? requestAnimationFrame : null);
+      if (!raf) { resize(); return; }
+      if (densityPending) return;
+      let ran = false;
+      try {
+        densityPending = true;
+        raf(() => { ran = true; densityPending = false; resize(); });
+      } catch (_e) {
+        densityPending = false;
+      }
+      if (ran) densityPending = false;
+    };
+    root.addEventListener("v9-density-changed", onDensity);
   }
   V9.BillingProjectChart = { buildProjectCostOption, resolveProjectColorMap, render, resize, dispose };
 })(typeof globalThis !== "undefined" ? globalThis : (typeof window !== "undefined" ? window : {}));

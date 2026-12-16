@@ -164,7 +164,7 @@ console.log(JSON.stringify({
 
 
 def test_v500_live_quota_respects_fmt_clock_and_fmt_usd(tmp_path: Path) -> None:
-    """Verify V9.fmtClock and V9.fmtUsd are respected for Live Quota reset clocks and scoped API budget USD."""
+    """Verify V9.fmtClock and V9.fmtUsd are respected in Live Quota helpers while scoped pacer stays color-only."""
     body = """
 const future5h = new Date(Date.now() + 2 * 3600e3 + 30e3).toISOString();
 const clockCalls = [], usdCalls = [];
@@ -188,30 +188,30 @@ const bundle = {
 };
 
 const customClock = V9.LiveQuota.formatPacerResetClock({ resetTime: future5h, state: "ACTIVE" });
+const customClock2 = V9.LiveQuota.formatPacerResetClock({ resetTime: future5h, state: "EXHAUSTED" });
+const customUsd = V9.PacerMath.fmtMetricValue(4.88, "cost");
 const customScopedHtml = V9.LiveQuota.renderScopedPacerHtml(bundle);
 
 delete V9.fmtClock;
 V9.fmtUsd = (v) => `$${Number(v || 0).toFixed(2)}`;
 V9.state.usdStyle = "cents";
 const fallbackClock = V9.LiveQuota.formatPacerResetClock({ resetTime: future5h, state: "ACTIVE" });
-const centsScopedHtml = V9.LiveQuota.renderScopedPacerHtml(bundle);
+const fallbackUsd = V9.PacerMath.fmtMetricValue(4.88, "cost");
+delete V9.fmtUsd;
+const nativeUsd = V9.PacerMath.fmtMetricValue(5, "cost");
 
-V9.state.usdStyle = "auto";
-const autoScopedHtml = V9.LiveQuota.renderScopedPacerHtml(bundle);
-
-console.log(JSON.stringify({ clockCalls, usdCalls, customClock, fallbackClock, customScopedHtml, centsScopedHtml, autoScopedHtml }));
+console.log(JSON.stringify({ clockCalls, usdCalls, customClock, customClock2, customUsd, fallbackClock, fallbackUsd, nativeUsd, customScopedHtml }));
 """
     out = _run_node(
         tmp_path, "v500_lq_fmt.cjs",
         ["v9_state.js", "v9_quota_cards.js", "v9_pacer_math.js", "v9_burndown.js", "v9_live_quota.js"],
         body,
     )
-    assert len(out["clockCalls"]) >= 2 and out["customClock"] == "CLK@14:45"
-    assert len(out["usdCalls"]) >= 2
-    assert out["fallbackClock"] != ""
-    assert "USD:4.88 of USD:5.00" in out["customScopedHtml"]
-    assert "$4.88 of $5.00" in out["centsScopedHtml"]
-    assert "$4.88 of $5" in out["autoScopedHtml"]
+    assert len(out["clockCalls"]) == 2 and out["customClock"] == "CLK@14:45" and out["customClock2"] == "CLK@14:45"
+    assert out["usdCalls"] == [4.88] and out["customUsd"] == "USD:4.88"
+    assert out["fallbackClock"] != "" and out["fallbackUsd"] == "$4.88" and out["nativeUsd"] == "$5.00"
+    assert all(lbl in out["customScopedHtml"] for lbl in ("Gemini Pool", "Partner Pool", "Metered API"))
+    assert all(bad not in out["customScopedHtml"] for bad in ("$", "%", "CLK@"))
 
 
 def test_v500_live_quota_css_budgets_and_syntax() -> None:

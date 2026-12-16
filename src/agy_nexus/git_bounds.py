@@ -19,8 +19,12 @@ _EXCLUDED_DIR_PREFIXES: tuple[str, ...] = (
 _EXCLUDED_EXACT_PATHS: frozenset[str] = frozenset(
     {
         "web/demo_snapshot.js",
+        "web/site/search-index.json",
+        "web/site/docs_data.js",
         "docs/search-index.json",
         "docs/docs_data.js",
+        "search-index.json",
+        "docs_data.js",
         "bundle_manifest.json",
     }
 )
@@ -58,7 +62,7 @@ def is_excluded_git_bounds_path(rel_path: str) -> bool:
         return True
 
     basename = parts[-1]
-    if basename == "bundle_manifest.json" or basename in _LOCKFILE_BASENAMES:
+    if basename in {"bundle_manifest.json", "demo_snapshot.js", "search-index.json", "docs_data.js"} or basename in _LOCKFILE_BASENAMES:
         return True
     return norm.lower().endswith(_EXCLUDED_EXTENSIONS)
 

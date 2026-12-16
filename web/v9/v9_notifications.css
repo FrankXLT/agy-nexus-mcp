@@ -78,11 +78,11 @@
   .v9-notif-form .v9-input,
   .v9-notif-field .v9-input {
     flex: 0 0 auto; inline-size: 100%; min-block-size: 28px; block-size: 28px;
-    padding: 0 0.55rem; font-size: 12px; background: var(--bg-surface); box-sizing: border-box;
+    padding: 0 0.55rem; font-size: var(--ts-sm); background: var(--bg-surface); box-sizing: border-box;
   }
   .v9-notif-card .v9-select:not(.hidden) {
     inline-size: auto; min-inline-size: 0; min-block-size: 28px; block-size: 28px;
-    padding: 0 0.5rem; font-size: 12px; flex-shrink: 0;
+    padding: 0 0.5rem; font-size: var(--ts-sm); flex-shrink: 0;
   }
   .v9-notif-btn-row {
     display: flex; flex-wrap: wrap; align-items: center; justify-content: flex-start; gap: 0.4rem; min-inline-size: 0;
@@ -93,10 +93,8 @@
   .v9-notif-btn {
     display: inline-flex; align-items: center; justify-content: center; flex: 0 0 auto;
     inline-size: auto; min-inline-size: 0; min-block-size: 28px; block-size: 28px;
-    padding: 0 0.6rem; font-size: 12px; white-space: nowrap;
+    padding: 0 0.6rem; font-size: var(--ts-sm); white-space: nowrap;
   }
-  .v9-notif-btn-row .hidden,
-  .v9-notif-btn-row [hidden] { display: none; }
 
   .v9-notif-feedback {
     margin: 0; padding: 0.42rem 0.62rem; border: 1px solid var(--border-subtle);
@@ -140,7 +138,7 @@
   }
   .v9-live-alert-meta, .v9-live-alert-time {
     font-family: var(--font-mono); font-variant-numeric: var(--font-nums);
-    font-size: 11px; color: var(--text-muted); line-height: 1.3; white-space: nowrap; flex-shrink: 0;
+    font-size: var(--ts-xs); color: var(--text-muted); line-height: 1.3; white-space: nowrap; flex-shrink: 0;
   }
   .v9-live-alert-body { margin: 0; font-size: var(--ts-xs); color: var(--text-secondary); line-height: 1.38; overflow-wrap: anywhere; }
   .v9-live-alert-actions { display: flex; flex-wrap: wrap; align-items: center; justify-content: flex-end; gap: 0.35rem; }
@@ -175,7 +173,7 @@
   .v9-live-toast.hidden, .v9-live-toast[hidden] { display: none; }
   .v9-live-toast-body { display: flex; flex-direction: column; gap: 0.14rem; flex: 1 1 11.5rem; min-inline-size: 0; }
   .v9-live-toast-title {
-    margin: 0; font-family: var(--font-sans); font-size: var(--ts-sm); font-weight: 700;
+    margin: 0; font-family: var(--font-sans); font-size: var(--ts-nav); font-weight: 700;
     line-height: 1.32; color: var(--text-primary); overflow-wrap: anywhere;
   }
   .v9-live-toast-detail {
@@ -263,7 +261,7 @@
   .v9-approval-scope-row .v9-approval-lbl { flex: 1 1 auto; min-inline-size: 0; }
   .v9-approval-scope-row .v9-select:not(.hidden) {
     flex: 0 1 auto; inline-size: auto; min-inline-size: 0; max-inline-size: 68%;
-    min-block-size: 28px; block-size: 28px; padding: 0 0.5rem; font-size: 12px; flex-shrink: 0;
+    min-block-size: 28px; block-size: 28px; padding: 0 0.5rem; font-size: var(--ts-sm); flex-shrink: 0;
   }
   .v9-approval-pill-row {
     display: flex; align-items: center; justify-content: space-between; gap: 0.45rem; flex-wrap: wrap;
@@ -284,7 +282,7 @@
     border: 1px solid transparent; border-radius: var(--radius-trough-pill, max(2px, calc(var(--radius-sm) - 2px)));
     background: transparent; color: var(--text-secondary);
     font-family: var(--font-mono); font-variant-numeric: var(--font-nums);
-    font-size: 12px; font-weight: 600; cursor: pointer; white-space: nowrap;
+    font-size: var(--ts-sm); font-weight: 600; cursor: pointer; white-space: nowrap;
     transition: background-color 0.14s ease, color 0.14s ease, border-color 0.14s ease, box-shadow 0.14s ease;
   }
   .v9-approval-pill:hover:not(:disabled) {
@@ -328,7 +326,7 @@
   .v9-approval-actions button {
     flex: 0 0 auto; inline-size: auto; min-inline-size: 0;
     min-block-size: 28px; block-size: 28px; padding: 0 0.72rem;
-    font-size: 12px; justify-content: center; text-align: center;
+    font-size: var(--ts-sm); justify-content: center; text-align: center;
   }
   .v9-approval-actions .v9-btn-quiet {
     flex: 0 0 auto; border-color: var(--border-subtle); background: transparent; color: var(--text-secondary);
@@ -341,9 +339,6 @@
     outline: 2px solid var(--v9-accent-focus, var(--accent-primary)); outline-offset: 2px;
   }
   .v9-approval-actions .v9-btn-primary { flex: 0 0 auto; inline-size: auto; font-weight: 700; }
-  .v9-approval-actions .v9-nav-btn.hidden,
-  .v9-approval-actions button.hidden,
-  .v9-approval-actions [hidden] { display: none; }
   .v9-approval-actions .v9-btn-primary:hover:not(:disabled) { color: #FFFFFF; }
   [data-theme="dark"] .v9-approval-actions .v9-btn-primary:hover:not(:disabled),
   [data-theme="dark-paper"] .v9-approval-actions .v9-btn-primary:hover:not(:disabled) { color: #090D16; }
@@ -384,11 +379,13 @@
 }
 
 @layer utilities {
+  .v9-notif-btn-row .hidden, .v9-notif-btn-row [hidden],
+  .v9-approval-actions .v9-nav-btn.hidden, .v9-approval-actions button.hidden, .v9-approval-actions [hidden] { display: none; }
   [data-form-factor="touch"] :is(#v9SettingsNotificationsMount, dialog#v9LeaseApprovalDialog) .v9-approval-pill {
     min-block-size: 24px; block-size: 24px;
   }
   [data-form-factor="touch"] :is(dialog#v9ProfileDrawer #v9SettingsPanelNotifications, dialog#v9SettingsDialog, #v9SettingsNotificationsMount, dialog#v9LeaseApprovalDialog, #v9LiveAlertsHost, #v9LiveToast, .v9-notif-card)
-  :is(.v9-nav-btn, .v9-notif-btn, .v9-notif-btn-row button, .v9-approval-actions button, .v9-live-alert-open, .v9-live-alert-dismiss, .v9-live-toast-view, .v9-live-toast-action, .v9-live-toast-close, .v9-live-toast-dismiss, .v9-input, input:not(.v9-switch):not([type="checkbox"]), .v9-select:not(.hidden), select:not(.hidden)):not(#v9ProfileDrawerCloseBtn):not(#v9LockBtn) {
+  :is(.v9-nav-btn, .v9-notif-btn, .v9-notif-btn-row button, .v9-approval-actions button, .v9-live-alert-open, .v9-live-alert-dismiss, .v9-live-toast-view, .v9-live-toast-action, .v9-live-toast-close, .v9-live-toast-dismiss):not(#v9ProfileDrawerCloseBtn):not(#v9LockBtn) {
     min-block-size: 28px; block-size: 28px;
   }
 
@@ -398,7 +395,7 @@
     .v9-notif-form .v9-toggle,
     .v9-notif-form .v9-toggle-row { min-block-size: 28px; padding: 0.24rem 0.58rem; }
     :is(#v9SettingsNotificationsMount, .v9-notif-card) :is(.v9-input, input:not(.v9-switch):not([type="checkbox"])) {
-      min-block-size: 28px; block-size: 28px; font-size: 12px;
+      min-block-size: 28px; block-size: 28px; font-size: var(--ts-sm);
     }
     :is(#v9SettingsNotificationsMount, .v9-notif-card) .v9-switch {
       min-block-size: 18px; block-size: 18px;
@@ -428,6 +425,10 @@
     .v9-approval-coissue-row { min-block-size: 28px; }
   }
 
+  @media (max-width: 640px), (pointer: coarse) {
+    .v9-notif-btn-row { row-gap: 0.62rem; }
+  }
+
   @media (pointer: coarse) {
     :is(#v9SettingsNotificationsMount, dialog#v9LeaseApprovalDialog) .v9-approval-pill {
       position: relative; min-block-size: 24px; block-size: 24px;
@@ -436,13 +437,21 @@
     :is(.v9-nav-btn, .v9-notif-btn, .v9-notif-btn-row button, .v9-approval-actions button, .v9-live-alert-open, .v9-live-alert-dismiss, .v9-live-toast-view, .v9-live-toast-action, .v9-live-toast-close, .v9-live-toast-dismiss):not(#v9ProfileDrawerCloseBtn):not(#v9LockBtn) {
       position: relative; inline-size: auto; min-inline-size: 0; min-block-size: 28px; block-size: 28px;
     }
-    .v9-approval-pill::after { content: ""; position: absolute; inset: -8px -2px; }
-    .v9-notif-card .v9-nav-btn::after, .v9-notif-btn-row .v9-nav-btn::after, .v9-notif-btn-row button::after,
+    :is(#v9SettingsNotificationsMount, .v9-notif-card) :is(.v9-nav-btn, .v9-notif-btn, .v9-notif-btn-row button, .v9-switch, .v9-toggle-row),
+    :is(#v9SettingsNotificationsMount, dialog#v9LeaseApprovalDialog) :is(.v9-approval-pill, .v9-approval-actions button) {
+      touch-action: manipulation;
+    }
+    :is(#v9SettingsNotificationsMount, .v9-notif-card) :is(.v9-input, input:not(.v9-switch):not([type="checkbox"]), .v9-select:not(.hidden), select:not(.hidden)) {
+      min-block-size: 34px; block-size: 34px;
+    }
+    .v9-approval-pill::after { content: ""; position: absolute; inset: -11px 0; }
+    .v9-notif-card .v9-nav-btn::after, .v9-notif-btn-row .v9-nav-btn::after,
+    .v9-notif-btn-row button::after, .v9-notif-btn::after,
     .v9-approval-actions .v9-nav-btn::after, .v9-approval-actions button::after,
     .v9-live-alert-open::after, .v9-live-alert-dismiss::after,
     .v9-live-toast-view::after, .v9-live-toast-action::after,
     .v9-live-toast-close::after, .v9-live-toast-dismiss::after {
-      content: ""; position: absolute; inset: -6px -2px;
+      content: ""; position: absolute; inset: -9px -2px;
     }
   }
 }

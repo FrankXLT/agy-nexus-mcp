@@ -18,7 +18,7 @@ import stat
 from typing import Any
 
 import agy_nexus.config as cfg
-from agy_nexus import cloud_http, gemini_budget as gb
+from agy_nexus import cloud_http, gemini_budget as gb, gemini_spend_latch as gsl
 from agy_nexus.config import _compact_json
 from agy_nexus.error_telemetry import classify_error_category, record_error_event
 from agy_nexus.handoff_queue_store import extract_worktree_repo_segment
@@ -50,8 +50,10 @@ class _AuditError(ValueError):
         self.status = status
 
 
-def _err_json(status: str, message: str) -> str:
-    return _compact_json({"ok": False, "status": status, "verdict": status, "issues": [], "cost_usd": 0.0, "error": str(message)[:200]})
+def _err_json(status: str, message: str, **extra: Any) -> str:
+    body: dict[str, Any] = {"ok": False, "status": status, "verdict": status, "issues": [], "cost_usd": 0.0, "error": str(message)[:200]}
+    body.update(extra)
+    return _compact_json(body)
 
 
 def _resolve_visual_model_id() -> str:
@@ -304,10 +306,18 @@ def run_visual_audit(image_paths: list[str] | str, workspace: str = "", focus: s
 
     gate = gb.acquire_start_gate()
     if not gate.get("ok"):
-        return _compact_json({
+        out: dict[str, Any] = {
             "ok": False, "status": "BUDGET_LOW", "verdict": "BUDGET_LOW",
             "low_windows": gate.get("low_windows", []), "issues": [], "cost_usd": 0.0,
-        })
+        }
+        if gate.get("spend_cap_reached"):
+            out.update({
+                "reason": "SPEND_CAP_REACHED",
+                "budget_state": "Cap Reached",
+                "spend_cap_reached": True,
+                "reset_time": gate.get("reset_time", ""),
+            })
+        return _compact_json(out)
     hold_id, settled = str(gate["hold_id"]), False
     try:
         resp = _post_generate(_resolve_visual_model_id(), _build_audit_payload(images, focus))
@@ -324,9 +334,17 @@ def run_visual_audit(image_paths: list[str] | str, workspace: str = "", focus: s
             **_parse_audit_verdict(resp),
         })
     except Exception as exc:
-        code = getattr(exc, "code", "")
-        record_error_event("api_visual_audit", classify_error_category(code, str(exc)), model_key="hydrogen", status_code=code, detail=str(exc), bg_dir=err_bg)
-        return _err_json("API_ERROR", f"{type(exc).__name__} {code}".strip())
+        code, detail, latched = gb.handle_api_http_error(
+            exc, source="api_visual_audit", model_key="hydrogen", kind="api_visual_audit", bg_dir=err_bg,
+        )
+        safe_detail = gsl.redact_error_detail(detail or f"{type(exc).__name__}: {exc}")
+        if not latched:
+            record_error_event(
+                "api_visual_audit", classify_error_category(code, safe_detail),
+                model_key="hydrogen", status_code=code, detail=safe_detail, bg_dir=err_bg,
+            )
+        err_extra = {"reason": "SPEND_CAP_REACHED", "budget_state": "Cap Reached", "spend_cap_reached": True} if latched else {}
+        return _err_json("API_ERROR", f"{type(exc).__name__} {code}".strip(), **err_extra)
     finally:
         if not settled:
             with contextlib.suppress(Exception):

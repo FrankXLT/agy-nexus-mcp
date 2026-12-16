@@ -1,5 +1,5 @@
 /* SPDX-License-Identifier: Apache-2.0 */
-/* AGY-Nexus /web/v9 — 4-Tab WAI-ARIA Settings & About/Glossary Dialogs (390px / 860px / 1440px) */
+/* AGY-Nexus /web/v9 -- 4-Tab WAI-ARIA Settings & About/Glossary Dialogs (390px / 860px / 1440px) */
 
 @layer views {
   dialog.v9-dialog:modal,
@@ -18,14 +18,16 @@
   /* 4-Tab WAI-ARIA Tablist & Panels */
   .v9-settings-tabs {
     display: flex; flex-wrap: nowrap; align-items: stretch; flex-shrink: 0; gap: 0.25rem;
-    padding: 0 0.85rem; overflow-x: auto; scrollbar-width: none; scroll-snap-type: inline proximity;
+    padding: 0 0.85rem; padding-inline-end: 1.25rem; scroll-padding-inline: 0.5rem 1.25rem;
+    overflow-x: auto; overflow-y: hidden; overscroll-behavior-x: contain; overscroll-behavior-y: auto;
+    -webkit-overflow-scrolling: touch; touch-action: pan-x pan-y; scrollbar-width: none; scroll-snap-type: inline proximity;
     border-block-end: 1px solid var(--border-subtle); background: var(--bg-elevated);
   }
   .v9-settings-tabs::-webkit-scrollbar { display: none; }
   .v9-settings-tab {
     position: relative; flex: 0 0 auto; display: inline-flex; align-items: center; justify-content: center;
     min-block-size: 28px; block-size: 28px; padding: 0 0.52rem; border: 0; background: transparent;
-    color: var(--text-secondary); font-family: var(--font-sans); font-size: 12.5px;
+    color: var(--text-secondary); font-family: var(--font-sans); font-size: var(--ts-nav);
     font-weight: 600; white-space: nowrap; scroll-snap-align: nearest; cursor: pointer;
     transition: color 0.14s ease, background-color 0.14s ease;
   }
@@ -47,7 +49,8 @@
     scrollbar-gutter: stable; overscroll-behavior: contain;
   }
   dialog#v9ProfileDrawer .v9-settings-body {
-    gap: 0.45rem; min-block-size: 0; padding: 0.55rem 0.25rem 0.65rem;
+    flex: 0 0 auto; gap: 0.45rem; min-block-size: 0; max-block-size: none; padding: 0.55rem 0.25rem 0.65rem;
+    overflow: visible; overscroll-behavior: auto; scrollbar-gutter: auto; touch-action: pan-y;
   }
   .v9-settings-panel { display: flex; flex-direction: column; gap: 0.45rem; min-inline-size: 0; }
   .v9-settings-panel:focus-visible {
@@ -91,9 +94,9 @@
     display: flex; flex-wrap: wrap; align-items: baseline; justify-content: space-between;
     gap: 0.14rem 0.35rem; inline-size: 100%; min-inline-size: 0;
   }
-  .v9-pal-name { font-size: var(--ts-sm); font-weight: 700; line-height: 1.2; color: var(--text-primary); min-inline-size: 0; }
+  .v9-pal-name { font-size: var(--ts-nav); font-weight: 700; line-height: 1.2; color: var(--text-primary); min-inline-size: 0; }
   .v9-pal-tag {
-    font-family: var(--font-mono); font-size: 11px; line-height: 1.2;
+    font-family: var(--font-mono); font-size: var(--ts-xs); line-height: 1.2;
     color: var(--text-muted); white-space: nowrap; max-inline-size: 100%;
   }
   .v9-pal-dots { display: inline-flex; flex-wrap: wrap; align-items: center; gap: 0.24rem; max-inline-size: 100%; }
@@ -107,15 +110,15 @@
   .v9-app-seg, .v9-seg {
     display: inline-grid; grid-auto-flow: column; grid-auto-columns: auto; inline-size: auto;
     flex-shrink: 0; min-block-size: 28px; block-size: 28px; padding: 2px; gap: 2px;
-    align-items: center; border: 1px solid var(--border-subtle); border-radius: var(--radius-sm);
+    align-items: center; overflow: visible; border: 1px solid var(--border-subtle); border-radius: var(--radius-sm);
     background: var(--bg-elevated); min-inline-size: 0; box-sizing: border-box;
   }
   .v9-app-btn, .v9-seg .v9-seg-btn {
-    box-sizing: border-box; display: inline-flex; align-items: center; justify-content: center;
+    position: relative; box-sizing: border-box; display: inline-flex; align-items: center; justify-content: center;
     min-inline-size: 0; min-block-size: 24px; block-size: 24px; padding: 0 0.52rem; border: 1px solid transparent;
-    border-radius: var(--radius-trough-pill, max(2px, calc(var(--radius-sm) - 2px))); background: transparent;
-    color: var(--text-secondary); font-family: var(--font-sans); font-size: 12px; font-weight: 500;
-    line-height: 1; white-space: nowrap; cursor: pointer;
+    border-radius: var(--radius-trough-pill, max(0px, calc(var(--radius-sm) - 2px))); background: transparent;
+    color: var(--text-secondary); font-family: var(--font-sans); font-size: var(--ts-sm); font-weight: 500;
+    line-height: 1; white-space: nowrap; touch-action: manipulation; cursor: pointer;
     transition: background-color 0.14s ease, color 0.14s ease, border-color 0.14s ease;
   }
   .v9-app-btn:hover:not(:disabled), .v9-seg .v9-seg-btn:hover:not(:disabled) { color: var(--text-primary); }
@@ -174,7 +177,7 @@
   #v9SettingsDisplayLocaleMount .v9-select,
   .v9-setting-row .v9-select {
     min-inline-size: 0; inline-size: auto; min-block-size: 28px; block-size: 28px;
-    padding: 0 0.5rem; font-size: 12px;
+    padding: 0 0.5rem; font-size: var(--ts-sm);
   }
   .v9-select:hover:not(:disabled) { border-color: var(--accent-primary); }
   .v9-select:focus-visible { outline: 2px solid var(--v9-accent-focus, var(--accent-primary)); outline-offset: 2px; }
@@ -187,7 +190,7 @@
     transition: background-color 0.15s ease, border-color 0.15s ease;
   }
   .v9-switch::before, .v9-switch-btn::before, input.v9-switch::before {
-    content: ""; position: absolute; inset: -13px -6px;
+    content: ""; position: absolute; inset: -14px -6px;
   }
   .v9-switch::after, .v9-switch-btn::after, input.v9-switch::after {
     content: ""; display: block; inline-size: 12px; block-size: 12px; border-radius: 999px;
@@ -290,14 +293,14 @@
     font-size: var(--ts-sm); color: var(--text-secondary); line-height: 1.55;
   }
   .v9-about-notes-source { margin-block-end: 0.4rem; font-family: var(--font-mono); font-size: var(--ts-xs); color: var(--text-muted); }
-  .v9-about-md-h { margin: 0.5rem 0 0.28rem; font-size: var(--ts-sm); font-weight: 700; color: var(--text-primary); }
+  .v9-about-md-h { margin: 0.5rem 0 0.28rem; font-size: var(--ts-base); font-weight: 700; color: var(--text-primary); }
   .v9-about-md-h:first-child { margin-block-start: 0; }
   .v9-about-md-list { margin: 0 0 0.45rem; padding-inline-start: 1.15rem; display: flex; flex-direction: column; gap: 0.22rem; }
   .v9-about-md-li { margin: 0; }
   .v9-about-md-p { margin: 0 0 0.42rem; }
   .v9-about-md-p:last-child, .v9-release-notes :last-child { margin-block-end: 0; }
   .v9-about-code, #v9AboutNotes code {
-    padding: 0.08rem 0.3rem; border: 1px solid var(--border-hairline); border-radius: 3px;
+    padding: 0.08rem 0.3rem; border: 1px solid var(--border-hairline); border-radius: var(--radius-xs);
     background: var(--bg-elevated); font-family: var(--font-mono); font-size: 0.9em; color: var(--text-primary);
     overflow-wrap: anywhere; word-break: break-word;
   }
@@ -418,7 +421,8 @@
     .v9-pal-card, .v9-app-seg, .v9-seg, .v9-toggle, .v9-toggle-row, .v9-select-row,
     .v9-lease-defaults-row, .v9-select, .v9-security-hint, .v9-inline-saved,
     .v9-about-banner, .v9-about-version-summary, #v9AboutNotes, .v9-release-notes,
-    .v9-upgrade-box, .v9-glossary-card, #v9SettingsBillingOverridesMount .v9-input { border: 1px solid CanvasText; }
+    .v9-about-code, #v9AboutNotes code, .v9-upgrade-box, .v9-glossary-card,
+    #v9SettingsBillingOverridesMount .v9-input { border: 1px solid CanvasText; }
     .v9-switch, .v9-switch-btn, input.v9-switch { border: 1px solid ButtonText; background: Canvas; }
     .v9-switch::after, .v9-switch-btn::after, input.v9-switch::after { background: ButtonText; }
     .v9-switch:checked, .v9-switch[aria-checked="true"], .v9-switch[aria-pressed="true"],
@@ -472,5 +476,17 @@
       block-size: 18px;
       max-block-size: 18px;
     }
+
+    dialog#v9ProfileDrawer :is(#v9SettingsTablist, .v9-settings-tabs) { padding-block: 8px; padding-inline: 0.65rem 1.25rem; scroll-padding-inline: 0.65rem 1.25rem; }
+    dialog#v9ProfileDrawer :is(#v9SettingsTablist, .v9-settings-tabs) .v9-settings-tab { position: relative; touch-action: manipulation; }
+    dialog#v9ProfileDrawer :is(#v9SettingsTablist, .v9-settings-tabs) .v9-settings-tab::before { content: ""; position: absolute; inset: -8px 0; }
+    dialog#v9ProfileDrawer :is(#v9SettingsTablist, .v9-settings-tabs) .v9-settings-tab[aria-selected="true"]::after { inset-block-end: -8px; }
+    dialog#v9ProfileDrawer :is(.v9-app-btn, .v9-seg .v9-seg-btn)::after { content: ""; position: absolute; inset: -11px 0; }
+    dialog#v9ProfileDrawer :is(#v9SettingsPriceBookBtn, #v9SettingsBudgetSaveBtn, #v9SettingsBillingResetBtn, #v9AboutRefreshBtn, #v9AboutCopyCmdBtn, .v9-about-link-btn, .v9-about-contrib-chip) { position: relative; touch-action: manipulation; }
+    dialog#v9ProfileDrawer :is(#v9SettingsPriceBookBtn, #v9SettingsBudgetSaveBtn, #v9SettingsBillingResetBtn, #v9AboutRefreshBtn, #v9AboutCopyCmdBtn, .v9-about-link-btn, .v9-about-contrib-chip)::after { content: ""; position: absolute; inset: -9px -2px; }
+    dialog#v9ProfileDrawer .v9-pal-card { min-block-size: 44px; }
+    dialog#v9ProfileDrawer .v9-settings-panel:not(#v9SettingsPanelSecurity) .v9-select { min-block-size: 36px; block-size: 36px; }
+    dialog#v9ProfileDrawer .v9-settings-budget-field .v9-input { min-block-size: 34px; block-size: 34px; }
+    .v9-setting-row { row-gap: 0.45rem; }
   }
 }

@@ -363,7 +363,7 @@ host.querySelectorAll("[data-v9-notes-scope]").find((b) => b.getAttribute("data-
 setTimeout(() => {
   (async () => {
     assert.strictEqual(pressedKey(), "core");
-    assert.deepStrictEqual(host.querySelectorAll(".v9-ws-notes-card").map((c) => c.getAttribute("data-note-id")), ["g1"]);
+    assert.deepStrictEqual(host.querySelectorAll(".v9-ws-notes-row").map((c) => c.getAttribute("data-note-id")), ["g1"]);
 
     ctx.window.AgyV9.state.demoMode = false;
     WN.render(host, { groups: [], messages: [{ id: "o1", kind: "FYI", scope: "oaw", sender_tag: "@alpha", target_project_ids: ["b"], summary: "Legacy", my_status: "unseen", counts: { unseen: 1 } }] });
@@ -382,7 +382,7 @@ setTimeout(() => {
     ctx.window.DEMO_SNAPSHOT = { workspace_notes: grpBundle };
     await WN.loadAndRender(host, { scope: "group" });
     WN.render(host, grpBundle);
-    assert.deepStrictEqual(host.querySelectorAll(".v9-ws-notes-card").map((c) => c.getAttribute("data-note-id")), ["g1", "g3"]);
+    assert.deepStrictEqual(host.querySelectorAll(".v9-ws-notes-row").map((c) => c.getAttribute("data-note-id")), ["g1", "g3"]);
     console.log("WAVE3_TOOLBAR_VM_OK");
   })().catch((err) => { console.error(err); process.exit(1); });
 }, 15);

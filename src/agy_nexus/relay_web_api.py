@@ -11,6 +11,7 @@ import urllib.parse
 
 import anyio
 
+from agy_nexus.handoff_reader import get_handoff_detail
 from agy_nexus.hygiene import scrub_nxl_tokens
 import agy_nexus.lane_guard as lane_guard
 from agy_nexus.recovery_auth import verify_recovery_password
@@ -327,6 +328,51 @@ async def handle_relay_api_request(
         f"[agy-nexus] http={method} rpc=web_relay tool={safe_scope}_{lock_tag} status=200 bytes={byte_len} ms={elapsed_ms}",
         flush=True,
     )
+    return True
+
+
+async def handle_handoff_detail_request(
+    headers: list[tuple[bytes, bytes]],
+    raw_qs: str,
+    t0: float,
+    send: Any,
+    method: str = "GET",
+    scope: dict[str, Any] | None = None,
+) -> bool:
+    """Serve authenticated GET/HEAD /web/api/handoffs/detail?handoff_id=<id>."""
+    if await reject_unapproved_password_header(send, headers, scope, method=method):
+        return True
+    auth = authorize_web_request(headers, check_passphrase_fn=verify_recovery_password, scope=scope)
+    if auth is None:
+        await _send_json_response(
+            send,
+            401,
+            {"ok": False, "locked": True, "status": "LOCKED", "error": "Unlock Studio to inspect handoff details."},
+            method=method,
+        )
+        return True
+    if method not in ("GET", "HEAD"):
+        await _send_json_response(
+            send,
+            405,
+            {"ok": False, "locked": False, "error": "Method not allowed."},
+            method=method,
+            extra_headers=[(b"allow", b"GET, HEAD")],
+        )
+        return True
+
+    qs_map = urllib.parse.parse_qs(raw_qs, keep_blank_values=True) if raw_qs else {}
+    raw_hid = (qs_map.get("handoff_id", [""])[0] or qs_map.get("id", [""])[0] or "").strip()
+    try:
+        status_code, payload = await anyio.to_thread.run_sync(get_handoff_detail, raw_hid)
+    except (OSError, ValueError, RuntimeError):
+        status_code, payload = (
+            500,
+            {"ok": False, "locked": False, "status": "HANDOFF_READ_ERROR", "error": "Handoff storage temporarily unavailable."},
+        )
+    byte_len = await _send_json_response(send, status_code, payload, method=method)
+    elapsed_ms = int((time.time() - t0) * 1000)
+    print(f"[agy-nexus] http={method} rpc=web_handoff_detail status={status_code} bytes={byte_len} ms={elapsed_ms}", flush=True)
     return True
 
 

@@ -22,6 +22,7 @@ from agy_nexus.code_health import get_code_health_summary
 import agy_nexus.config as cfg
 from agy_nexus.config import AGY_BG_DIR, AGY_BRAIN_DIR, AGY_DB_FILE, SESSION_STATE
 from agy_nexus.git_remote import count_project_captures_fast, read_project_git_remote, read_relay_cockpit_signals
+from agy_nexus.git_topology import summarize_project_git_cached
 from agy_nexus.handoff_queue import list_handoff_tickets
 from agy_nexus.hygiene import is_sensitive_filename
 import agy_nexus.image_pins as _image_pins
@@ -30,6 +31,7 @@ from agy_nexus.image_pins import (
     delete_image_pin, get_image_pin_summary, sanitize_scope, set_image_companion_note, update_image_pin,
 )
 from agy_nexus.media import ALLOWED_MEDIA_EXTENSIONS, count_brain_visual_captures, discover_visual_buckets, sign_media_url
+from agy_nexus.media_discovery import clean_truncated_backticks
 from agy_nexus.recovery_auth import verify_recovery_password
 from agy_nexus.session_status import check_uncommitted_work, evaluate_rollover_posture
 from agy_nexus.session_tree import build_project_session_tree
@@ -137,18 +139,20 @@ def _tree_project_cockpit(
     unread_map, working_map = relay_signals.get("unread_by_project") or {}, relay_signals.get("working_by_project") or {}
     sig_keys = (p_id, p_id.lower(), eff_slug.lower(), p_id.removeprefix("ws:").lower(), ws_slug)
     unread_relays = next((int(unread_map[k]) for k in sig_keys if k and k in unread_map), 0)
-    working_on_now = next((str(working_map[k]).strip()[:240] for k in (*sig_keys, p_norm) if k and str(working_map.get(k) or "").strip()), "")
+    working_on_now = next((clean_truncated_backticks(str(working_map[k]).strip(), 240) for k in (*sig_keys, p_norm) if k and str(working_map.get(k) or "").strip()), "")
     if not working_on_now:
         live = [s for s in raw_sessions if not (s.get("is_retired") or str(s.get("status") or "").upper() == "RETIRED")]
         if live:
             top = max(live, key=lambda s: (bool(s.get("is_running")), float(s.get("last_updated_ts") or 0.0), int(s.get("step_count") or 0)))
             title, preview = str(top.get("title") or "").strip(), str(top.get("task_preview") or "").strip()
             preview = "" if preview.lower() == "no active task checklist" else preview
-            working_on_now = (title if title and title.lower() != "untitled conversation" and not (preview and title == str(top.get("conversation_id") or "")[:8]) else (preview or title))[:240]
+            working_on_now = clean_truncated_backticks(title if title and title.lower() != "untitled conversation" and not (preview and title == str(top.get("conversation_id") or "")[:8]) else (preview or title), 240)
     remote = read_project_git_remote(proj_workspaces, project_slug=eff_slug or p_id, project_name=p_name)
+    active_git_sess = sum(1 for s in raw_sessions if bool(s.get("is_running")) or bool(s.get("is_pinned")))
     return {
         "slug": eff_slug, "workspaces": proj_workspaces, "active_staged_handoffs": staged + in_work,
         "unread_relays": unread_relays, "capture_count": proj_capture_count, "working_on_now": working_on_now, **remote,
+        "git_summary": summarize_project_git_cached(proj_workspaces, project_slug=eff_slug or p_id, project_id=p_id, active_sessions_count=active_git_sess),
     }
 
 

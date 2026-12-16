@@ -188,8 +188,13 @@ V9.BillingClient.render(homeB);
 const hasModeGroupHome = Boolean(document.getElementById("v9DailyCostModeGroup"));
 const hasSetCostMode = typeof V9.BillingPoolChart.setCostChartMode === "function";
 const dailyTitleHome = elems.v9DailyPoolTitle.textContent;
+const activeSeam = String(V9.Charts?.readThemeTokens?.()?.barSeam || "").trim().toLowerCase();
+const isSeamOk = (s) => {
+  const bc = String(s.itemStyle?.borderColor || "").trim().toLowerCase();
+  return s.itemStyle?.borderWidth === 1 && bc !== "transparent" && (bc === "#ffffff" || bc === "#0b1120" || (Boolean(activeSeam) && bc === activeSeam));
+};
 const homeModelOpt = V9.BillingPoolChart.buildDailyModelCostOption(homeB, { widthPx: 900 });
-const homeChartBorderOk = (homeModelOpt?.series || []).every((s) => s.itemStyle.borderWidth === 0 && s.itemStyle.borderColor === "transparent");
+const homeChartBorderOk = (homeModelOpt?.series || []).every(isSeamOk);
 const homeChartColors = Object.fromEntries((homeModelOpt?.series || []).map((s) => [s.name, s.itemStyle.color]));
 const modelTbl = elems.v9DailyModelTableWrap.querySelector('table[data-v9-table="daily_cost_models"]');
 const modelThs = modelTbl ? modelTbl.querySelectorAll("th").map((th) => th.textContent.replace(/\s+/g, " ").trim()) : [];
@@ -238,7 +243,7 @@ const expBtnBefore = projCard.querySelector(".v9-proj-rollup-btn");
 const expBtnInfoBefore = { text: expBtnBefore?.textContent || "", expanded: expBtnBefore?.getAttribute("aria-expanded") };
 const hasInlineRepoTags = Boolean(projCard.querySelector(".v9-bill-provider-pill, .v9-repo-tag-quiet, [data-repo-provider]"));
 const projOpt = V9.BillingProjectChart.buildProjectCostOption(homeB, null, { widthPx: 900 });
-const projChartBorderOk = (projOpt?.series || []).every((s) => s.itemStyle.borderWidth === 0 && s.itemStyle.borderColor === "transparent");
+const projChartBorderOk = (projOpt?.series || []).every(isSeamOk);
 const projColorMap = V9.BillingProjectChart.resolveProjectColorMap(homeB, null, 10);
 
 expBtnBefore?.click();
@@ -333,10 +338,15 @@ const pacerHome = {
   titles: elems.v9LiveQuotaCard.querySelectorAll(".v9-pacer-title").map((h) => h.textContent.trim()),
 };
 
-// 7. Zero white seams in v9_charts.js & v9_errors_card.js
-const [mOpt, sOpt, pOpt] = V9.Charts.buildPrimaryDailyOptions(homeB, "steps", V9.Charts.readThemeTokens(), 900);
-const [, , sessOpt] = V9.Charts.buildPrimaryDailyOptions(scopedB, "steps", V9.Charts.readThemeTokens(), 900);
-const checkNoSeam = (opt) => (opt?.series || []).filter((s) => s.type === "bar").every((s) => s.itemStyle.borderWidth === 0 && s.itemStyle.borderColor === "transparent");
+// 7. 1px card-surface segment dividers in v9_charts.js & zero-stroke SVG bars in v9_errors_card.js
+const seamTokens = V9.Charts.readThemeTokens();
+const activeSeam = String(seamTokens?.barSeam || seamTokens?.surface || "").trim().toLowerCase();
+const [mOpt, sOpt, pOpt] = V9.Charts.buildPrimaryDailyOptions(homeB, "steps", seamTokens, 900);
+const [, , sessOpt] = V9.Charts.buildPrimaryDailyOptions(scopedB, "steps", seamTokens, 900);
+const checkNoSeam = (opt) => (opt?.series || []).filter((s) => s.type === "bar").every((s) => {
+  const bc = String(s.itemStyle?.borderColor || "").trim().toLowerCase();
+  return s.itemStyle?.borderWidth === 1 && bc !== "transparent" && (bc === "#ffffff" || bc === "#0b1120" || (Boolean(activeSeam) && bc === activeSeam));
+});
 V9.ErrorsCard.render(homeB);
 const errRects = elems.v9ErrorsCard.querySelectorAll(".v9-err-plot-bar");
 const errRectsClean = errRects.length > 0 && errRects.every((r) => r.getAttribute("stroke") === "none" && r.getAttribute("stroke-width") === "0");

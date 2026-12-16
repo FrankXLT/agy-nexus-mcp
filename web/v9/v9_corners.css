@@ -1,0 +1,488 @@
+/* SPDX-License-Identifier: Apache-2.0 */
+/* AGY-Nexus /web/v9 -- Concentric Corner Radius Dial (sharp | subtle | rounded) */
+
+@layer views {
+  /* 1. Root Pane Radius Token & Sharp-Safe Popover Parity */
+  :root {
+    --pane-radius: var(--radius-card, 0px);
+  }
+
+  #v9PoolPopover {
+    border-radius: var(--radius-card);
+  }
+
+  :root:is([data-corners="subtle"], [data-corners="rounded"]) {
+    --pane-radius: var(--radius-card);
+  }
+
+  /* 2. Stage Spacing & Transparent Canvas Backdrop */
+  :root:is([data-corners="subtle"], [data-corners="rounded"]) .v9-cockpit-stage:is(
+    #v9AnalyticsView,
+    #v9BillingView,
+    #v9HandoffsView,
+    #v9RelaysView,
+    #v9GitView
+  ) {
+    inline-size: min(var(--v9-stage-max, 1480px), calc(100% - 1.5rem));
+    padding: calc(var(--density-row-py, 0.4rem) * 0.88) 0 calc(var(--density-card-pad, 0.9rem) * 1.4);
+    gap: calc(var(--density-grid-gap, 0.75rem) * 0.85);
+    background: transparent;
+    border-block-end: 0;
+  }
+
+  :root:is([data-corners="subtle"], [data-corners="rounded"]) #v9GitView.v9-cockpit-stage:has(.v9-git-scoped-shell) {
+    inline-size: 100%;
+    max-inline-size: none;
+    margin-inline: 0;
+    padding: 0;
+    gap: 0;
+  }
+
+  :root:is([data-corners="subtle"], [data-corners="rounded"]) #v9GitView .v9-git-scoped-shell .v9-git-main-stage {
+    padding: calc(var(--density-row-py, 0.4rem) * 0.88) calc(var(--density-card-pad, 0.9rem) * 0.85) calc(var(--density-card-pad, 0.9rem) * 1.1);
+  }
+
+  :root:is([data-corners="subtle"], [data-corners="rounded"]) :is(
+    #v9AnalyticsView .v9-daily-stack,
+    #v9BillingView #v9BillingSecondaryPair,
+    #v9BillingView #v9ClientBillingHost,
+    .v9-workbench,
+    .v9-billing-grid,
+    #v9GitView .v9-git-stage,
+    #v9GitView .v9-git-inspector-pane,
+    #v9GitView .v9-git-workarea,
+    :is(#v9RelaysView, #v9HandoffsView) .v9-ws-relays-main
+  ) {
+    gap: calc(var(--density-grid-gap, 0.75rem) * 0.8);
+  }
+
+  :root:is([data-corners="subtle"], [data-corners="rounded"]) :is(#v9RelaysView, #v9HandoffsView) :is(
+    .v9-ws-relays-shell,
+    .v9-handoffs-shell
+  ) {
+    gap: calc(var(--density-grid-gap, 0.75rem) * 0.8);
+    background: transparent;
+  }
+
+  /* 3. Cards & Primary Frames */
+  :root:is([data-corners="subtle"], [data-corners="rounded"]) :is(
+    .v9-card:not(#v9ScopedPacerBar),
+    .v9-lq-card,
+    #v9KpiGrid,
+    #v9BillingKpiGrid,
+    #v9GitKpiGrid,
+    .v9-cat-banner,
+    #v9ScopedPacerBar,
+    .v9-ws-notes-list,
+    :is(#v9RelaysView, #v9HandoffsView) :is(.v9-ws-notes-toolbar, .v9-handoffs-hdr, .va-empty-state),
+    #v9GitView :is(
+      .v9-git-hdr,
+      .v9-git-filterbar,
+      .v9-git-repo-list,
+      .v9-git-sibling-disclosure,
+      .v9-git-insp-head,
+      .v9-git-tree-card,
+      .v9-git-diff-reader
+    ),
+    .v9-git-stats-card,
+    #v9DocsView.v9-ws-wrap,
+    #v9DocsView .v9-ws-wrap,
+    .v9-errors-drawer,
+    .v9-err-card,
+    dialog.v9-dialog:not(#v9ProfileDrawer)
+  ) {
+    border-radius: var(--pane-radius);
+    border: 1px solid var(--border-subtle);
+    overflow: clip;
+  }
+
+  :root:is([data-corners="subtle"], [data-corners="rounded"]) #v9AnalyticsView .v9-cat-banner {
+    border-inline-start: 3px solid var(--accent-primary);
+  }
+  :root:is([data-corners="subtle"], [data-corners="rounded"]) #v9AnalyticsView .v9-cat-banner[data-tone="warn"] {
+    border-inline-start-color: var(--v9-chart-4, #B45309);
+  }
+  :root:is([data-corners="subtle"], [data-corners="rounded"]) #v9AnalyticsView .v9-cat-banner[data-tone="override"] {
+    border-inline-start-color: var(--v9-chart-2, #0F766E);
+  }
+
+  :root:is([data-corners="subtle"], [data-corners="rounded"]) :is(#v9AnalyticsView, #v9BillingView) .v9-card:not(#v9ScopedPacerBar) {
+    box-shadow: var(--v9-shadow-card);
+  }
+  :root:is([data-corners="subtle"], [data-corners="rounded"]) #v9ScopedPacerBar,
+  :root:is([data-corners="subtle"], [data-corners="rounded"]) #v9LiveQuotaHeadRight #v9ScopedPacerToggleBtn {
+    box-shadow: none;
+  }
+  :root:is([data-corners="subtle"], [data-corners="rounded"]) #v9LiveQuotaHeadRight #v9ScopedPacerToggleBtn {
+    border-radius: var(--radius-sm);
+  }
+  :root:is([data-corners="subtle"], [data-corners="rounded"]) :is(#v9AnalyticsView, #v9BillingView) .v9-card > :is(
+    .v9-card-head,
+    .v9-lq-head,
+    .v9-bd-head
+  ) {
+    border-start-start-radius: calc(var(--pane-radius) - 1px);
+    border-start-end-radius: calc(var(--pane-radius) - 1px);
+  }
+
+  :root:is([data-corners="subtle"], [data-corners="rounded"]) #v9GitView .v9-git-sibling-disclosure .v9-git-repo-list,
+  :root:is([data-corners="subtle"], [data-corners="rounded"]) #v9GitView .v9-git-stats-card .v9-git-insp-head {
+    border: 0;
+    border-radius: 0;
+  }
+  :root:is([data-corners="subtle"], [data-corners="rounded"]) #v9GitView .v9-git-workarea {
+    border-block-end: 0;
+    background: transparent;
+  }
+  :root:is([data-corners="subtle"], [data-corners="rounded"]) #v9GitView .v9-git-workarea .v9-git-tree-card {
+    overflow-x: clip;
+    overflow-y: auto;
+  }
+  :root:is([data-corners="subtle"], [data-corners="rounded"]) #v9GitView .v9-git-tree-head {
+    border-start-start-radius: calc(var(--pane-radius) - 1px);
+    border-start-end-radius: calc(var(--pane-radius) - 1px);
+  }
+
+  :root:is([data-corners="subtle"], [data-corners="rounded"]) #v9DocsView.v9-ws-wrap {
+    inline-size: min(var(--v9-stage-max, 1480px), calc(100% - 1.5rem));
+    margin-block: calc(var(--density-row-py, 0.4rem) * 0.88) calc(var(--density-card-pad, 0.9rem) * 1.4);
+    margin-inline: auto;
+    padding: 0;
+    gap: 0;
+    background: var(--bg-surface);
+  }
+  :root:is([data-corners="subtle"], [data-corners="rounded"]) #v9DocsView #v9DocsHomeRollup .v9-proj-list {
+    border-block-end: 0;
+  }
+  :root:is([data-corners="subtle"], [data-corners="rounded"]) #v9DocsHomeRollup > .v9-proj-row.is-home-row:last-child {
+    border-block-end: 0;
+  }
+
+  /* 4. Inner Panels & Nested Frames */
+  :root:is([data-corners="subtle"], [data-corners="rounded"]) #v9LiveQuotaCard .v9-pacer-grid {
+    gap: calc(var(--density-grid-gap, 0.75rem) * 0.75);
+    margin-inline: 0;
+    border-block: 0;
+  }
+  :root:is([data-corners="subtle"], [data-corners="rounded"]) #v9LiveQuotaCard .v9-pacer-panel {
+    border: 1px solid var(--border-hairline);
+    border-radius: var(--radius-inner);
+    background: var(--bg-elevated);
+    overflow: clip;
+  }
+  :root:is([data-corners="subtle"], [data-corners="rounded"]) :is(
+    .v9-warmup-box,
+    .v9-ws-pane,
+    .v9-ws-notes-code,
+    .v9-pin-tray,
+    .v9-chart-box,
+    #v9RelaysView .v9-ws-notes-handoffs,
+    #v9ScopedPacerBar .v9-spb-pill
+  ) {
+    border-radius: var(--radius-inner);
+  }
+  :root:is([data-corners="subtle"], [data-corners="rounded"]) #v9RelaysView .v9-ws-notes-handoffs {
+    border: 1px solid var(--border-subtle);
+  }
+  :root:is([data-corners="subtle"], [data-corners="rounded"]) :is(#v9AnalyticsView, #v9BillingView) .v9-card :is(
+    .va-table-wrap:not(#v9ProjTableWrap),
+    #v9ProjTableWrap:not(:has(> .v9-table-scroll)),
+    #v9ProjTableWrap > .v9-table-scroll,
+    .v9-table-wrap,
+    .v9-bill-table-scroll,
+    .v9-wire-loaded-card,
+    #v9WireCallsDrawer,
+    #v9SessionInspectorPanel,
+    .v9-bill-reconcile
+  ) {
+    border: 1px solid var(--border-hairline);
+    border-radius: var(--radius-inner);
+  }
+  :root:is([data-corners="subtle"], [data-corners="rounded"]) :is(#v9AnalyticsView, #v9BillingView) .v9-card #v9ProjTableWrap:has(> .v9-table-scroll) {
+    border: 0;
+    border-radius: 0;
+    overflow-x: visible;
+    overflow-y: visible;
+  }
+  :root:is([data-corners="subtle"], [data-corners="rounded"]) :is(#v9AnalyticsView, #v9BillingView) .v9-card :is(.v9-wire-loaded-card, #v9WireCallsDrawer) .va-table-wrap {
+    border: 0;
+    border-radius: 0;
+  }
+  :root:is([data-corners="subtle"], [data-corners="rounded"]) :is(#v9AnalyticsView, #v9BillingView) .v9-card :is(
+    .va-table-wrap:not(#v9ProjTableWrap),
+    #v9ProjTableWrap > .v9-table-scroll,
+    .v9-table-wrap,
+    .v9-table-scroll,
+    .v9-bill-table-scroll
+  ) {
+    overflow-x: auto;
+    -webkit-overflow-scrolling: touch;
+  }
+  [data-corners="subtle"] .v9-git-home-filter .va-tb-btn::before,
+  [data-corners="rounded"] .v9-git-home-filter .va-tb-btn::before,
+  :root:is([data-corners="subtle"], [data-corners="rounded"]) .v9-git-home-filter .va-tb-btn:is([aria-selected="true"], [aria-pressed="true"], [data-active="true"], .is-active)::before {
+    content: none;
+    display: none;
+    border: 0;
+  }
+  :root:is([data-corners="subtle"], [data-corners="rounded"]) #v9GitView .v9-git-home-filter {
+    box-sizing: border-box; block-size: 28px; min-block-size: 28px; max-block-size: 28px;
+    border: 0; border-radius: var(--radius-trough, var(--radius-sm));
+    box-shadow: inset 0 0 0 1px var(--border-strong, var(--border-subtle));
+    padding: 2px; gap: 2px; overflow: visible;
+  }
+  :root:is([data-corners="subtle"], [data-corners="rounded"]) #v9GitView .v9-git-home-filter .va-tb-btn {
+    border-radius: var(--radius-trough-pill, max(0px, calc(var(--radius-sm) - 2px)));
+  }
+
+  /* 5. Dark Mode Divider Parity */
+  :root:is([data-corners="subtle"], [data-corners="rounded"]):is([data-theme="dark"], [data-theme="dark-paper"]) :is(
+    #v9KpiGrid,
+    #v9BillingKpiGrid,
+    #v9GitKpiGrid,
+    .v9-ws-notes-list,
+    :is(#v9RelaysView, #v9HandoffsView) :is(.v9-ws-notes-toolbar, .v9-handoffs-hdr, .va-empty-state, .v9-ws-notes-handoffs),
+    #v9GitView :is(
+      .v9-git-hdr,
+      .v9-git-filterbar,
+      .v9-git-repo-list,
+      .v9-git-sibling-disclosure,
+      .v9-git-insp-head,
+      .v9-git-tree-card,
+      .v9-git-diff-reader
+    ),
+    .v9-git-stats-card,
+    #v9DocsView.v9-ws-wrap,
+    #v9DocsView .v9-ws-wrap
+  ) {
+    border-color: var(--v9-git-divider, var(--border-subtle));
+  }
+}
+
+@layer utilities {
+  :root:is([data-corners="subtle"], [data-corners="rounded"]) #v9ScopedPacerBar:is(.hidden, [hidden]) {
+    display: none;
+  }
+  /* Override @layer utilities KPI bands, pacer bar, workarea & docked drawers cleanly */
+  :root:is([data-corners="subtle"], [data-corners="rounded"]) :is(
+    #v9KpiGrid,
+    #v9BillingKpiGrid,
+    .v9-stage #v9BillingKpiGrid.va-kpi-gauge-grid.v9-kpi-four-up,
+    #v9GitKpiGrid.v9-git-kpi-grid,
+    #v9GitView #v9GitKpiGrid.v9-git-kpi-grid
+  ) {
+    border: 1px solid var(--border-subtle);
+    border-radius: var(--pane-radius);
+    overflow: clip;
+  }
+  :root:is([data-corners="subtle"], [data-corners="rounded"]) :is(
+    .v9-git-insp-head + #v9GitKpiGrid.v9-git-kpi-grid,
+    #v9GitView .v9-git-insp-head + #v9GitKpiGrid.v9-git-kpi-grid
+  ) {
+    border-block-start: 1px solid var(--border-subtle);
+  }
+  :root:is([data-corners="subtle"], [data-corners="rounded"]):is([data-theme="dark"], [data-theme="dark-paper"]) :is(
+    #v9KpiGrid,
+    #v9BillingKpiGrid,
+    .v9-stage #v9BillingKpiGrid.va-kpi-gauge-grid.v9-kpi-four-up,
+    #v9GitKpiGrid.v9-git-kpi-grid,
+    #v9GitView #v9GitKpiGrid.v9-git-kpi-grid,
+    #v9GitView .v9-git-insp-head + #v9GitKpiGrid.v9-git-kpi-grid
+  ) {
+    border-color: var(--v9-git-divider, var(--border-subtle));
+  }
+
+  @media (min-width: 480px) {
+    :root:is([data-corners="subtle"], [data-corners="rounded"]) #v9ScopedPacerBar .v9-spb-pill:not(.is-api-cap):not(.is-quiet-cap) {
+      padding: 0.1rem 0.42rem;
+      border: 1px solid var(--border-hairline);
+      background: var(--bg-elevated);
+    }
+  }
+
+  @media (min-width: 640px) {
+    :root:is([data-corners="subtle"], [data-corners="rounded"]) #v9LiveQuotaCard .v9-pacer-panel + .v9-pacer-panel {
+      border: 1px solid var(--border-hairline);
+    }
+    :root:is([data-corners="subtle"], [data-corners="rounded"]) dialog#v9ProfileDrawer {
+      border-start-start-radius: var(--pane-radius);
+      border-end-start-radius: var(--pane-radius);
+      border-start-end-radius: 0;
+      border-end-end-radius: 0;
+      overflow: clip;
+    }
+  }
+
+  @media (min-width: 680px) {
+    :root:is([data-corners="subtle"], [data-corners="rounded"]) dialog.v9-drops-drawer {
+      border-start-start-radius: var(--pane-radius);
+      border-end-start-radius: var(--pane-radius);
+      border-start-end-radius: 0;
+      border-end-end-radius: 0;
+      overflow: clip;
+    }
+  }
+
+  @media (min-width: 768px) {
+    :root:is([data-corners="subtle"], [data-corners="rounded"]) #v9GitView .v9-git-workarea {
+      gap: calc(var(--density-grid-gap, 0.75rem) * 0.8);
+    }
+    :root:is([data-corners="subtle"], [data-corners="rounded"]) #v9GitView .v9-git-workarea .v9-git-tree-card,
+    :root:is([data-corners="subtle"], [data-corners="rounded"]) #v9GitView .v9-git-workarea .v9-git-diff-reader,
+    :root:is([data-corners="subtle"], [data-corners="rounded"]) #v9GitView .v9-git-workarea[data-files-collapsed="true"] .v9-git-diff-reader,
+    :root:is([data-corners="subtle"], [data-corners="rounded"]) #v9GitView .v9-git-stage[data-files-collapsed="true"] .v9-git-workarea .v9-git-diff-reader {
+      border: 1px solid var(--border-subtle);
+      border-radius: var(--pane-radius);
+    }
+    :root:is([data-corners="subtle"], [data-corners="rounded"]):is([data-theme="dark"], [data-theme="dark-paper"]) #v9GitView .v9-git-workarea :is(
+      .v9-git-tree-card,
+      .v9-git-diff-reader
+    ) {
+      border-color: var(--v9-git-divider, var(--border-subtle));
+    }
+  }
+
+  @media (min-width: 820px) {
+    :root:is([data-corners="subtle"], [data-corners="rounded"]) :is(.v9-ws-relays-shell, .v9-handoffs-shell):has(> .v9-ws-relay-drawer:not([hidden]):not(.hidden):not([data-open="false"])) .v9-ws-relays-main {
+      border-inline-end: 0;
+    }
+    :root:is([data-corners="subtle"], [data-corners="rounded"]) .v9-ws-relay-drawer {
+      margin-inline-start: 0;
+      border: 1px solid var(--border-subtle);
+      border-radius: var(--pane-radius);
+      overflow: clip;
+    }
+    :root:is([data-corners="subtle"], [data-corners="rounded"]):is([data-theme="dark"], [data-theme="dark-paper"]) .v9-ws-relay-drawer {
+      border-color: var(--v9-git-divider, var(--border-subtle));
+    }
+  }
+
+  @media (min-width: 860px) {
+    :root:is([data-corners="subtle"], [data-corners="rounded"]) .v9-git-drawer {
+      border-start-start-radius: var(--pane-radius);
+      border-end-start-radius: var(--pane-radius);
+      border-start-end-radius: 0;
+      border-end-end-radius: 0;
+    }
+  }
+
+  @media (min-width: 680px) and (max-width: 1024px) {
+    :root:is([data-corners="subtle"], [data-corners="rounded"]) .v9-cockpit-stage:is(
+      #v9AnalyticsView,
+      #v9BillingView,
+      #v9HandoffsView,
+      #v9RelaysView,
+      #v9GitView:not(:has(.v9-git-scoped-shell))
+    ) {
+      inline-size: min(var(--v9-stage-max, 1480px), calc(100% - 1rem));
+    }
+    :root:is([data-corners="subtle"], [data-corners="rounded"]) #v9DocsView.v9-ws-wrap {
+      inline-size: min(var(--v9-stage-max, 1480px), calc(100% - 1rem));
+      gap: 0;
+    }
+  }
+
+  @media (max-width: 859px) {
+    :root:is([data-corners="subtle"], [data-corners="rounded"]) .v9-git-drawer {
+      border-radius: 0;
+    }
+  }
+
+  @media (max-width: 819px) {
+    :root:is([data-corners="subtle"], [data-corners="rounded"]) .v9-ws-relay-drawer {
+      border: 0;
+      border-radius: 0;
+    }
+  }
+
+  @media (max-width: 767px), (pointer: coarse) {
+    :root:is([data-corners="subtle"], [data-corners="rounded"]) #v9GitView .v9-git-home-filter { box-sizing: border-box; block-size: 28px; min-block-size: 28px; max-block-size: 28px; padding: 2px; gap: 2px; border: 0; border-radius: var(--radius-trough, var(--radius-sm)); box-shadow: inset 0 0 0 1px var(--border-strong, var(--border-subtle)); overflow: visible; }
+    :root:is([data-corners="subtle"], [data-corners="rounded"]) #v9GitView .v9-git-home-filter .va-tb-btn { box-sizing: border-box; block-size: 24px; min-block-size: 24px; max-block-size: 24px; border: 1px solid transparent; border-radius: var(--radius-trough-pill, max(0px, calc(var(--radius-sm) - 2px))); }
+    :root:is([data-corners="subtle"], [data-corners="rounded"]) #v9GitView .v9-git-home-filter .va-tb-btn:is([aria-pressed="true"], .is-active):not([aria-pressed="false"]) { border: 1px solid var(--accent-primary); border-inline-end-color: var(--accent-primary); border-block-end-color: var(--accent-primary); }
+  }
+
+  @media (max-width: 679px) {
+    :root:is([data-corners="subtle"], [data-corners="rounded"]) #v9ScopedPacerBar,
+    :root:is([data-corners="subtle"], [data-corners="rounded"]) #v9ScopedPacerBar.v9-scoped-pacer-bar {
+      border: 1px solid var(--border-subtle);
+      border-radius: var(--pane-radius);
+      box-shadow: none;
+      overflow: clip;
+    }
+    :root:is([data-corners="subtle"], [data-corners="rounded"]) .v9-cockpit-stage:is(
+      #v9AnalyticsView,
+      #v9BillingView,
+      #v9HandoffsView,
+      #v9RelaysView,
+      #v9DocsView.v9-ws-wrap,
+      #v9GitView:not(:has(.v9-git-scoped-shell))
+    ) {
+      inline-size: calc(100% - 0.75rem);
+      padding-block-end: calc(64px + env(safe-area-inset-bottom, 0px));
+    }
+    :root:is([data-corners="subtle"], [data-corners="rounded"]) #v9DocsView.v9-ws-wrap {
+      gap: 0;
+    }
+    :root:is([data-corners="subtle"], [data-corners="rounded"]) #v9GitView .v9-git-scoped-shell .v9-git-main-stage {
+      padding: calc(var(--density-row-py, 0.4rem) * 0.65) 0.375rem calc(64px + env(safe-area-inset-bottom, 0px));
+      padding-block-end: calc(64px + env(safe-area-inset-bottom, 0px));
+    }
+    :root:is([data-corners="subtle"], [data-corners="rounded"]) dialog.v9-drops-drawer {
+      border-radius: 0;
+    }
+  }
+
+  @media (max-width: 639px) {
+    :root:is([data-corners="subtle"], [data-corners="rounded"]) .v9-cockpit-stage:is(
+      #v9AnalyticsView,
+      #v9BillingView,
+      #v9HandoffsView,
+      #v9RelaysView,
+      #v9GitView:not(:has(.v9-git-scoped-shell))
+    ) {
+      inline-size: calc(100% - 0.75rem);
+      gap: calc(var(--density-grid-gap, 0.75rem) * 0.65);
+    }
+    :root:is([data-corners="subtle"], [data-corners="rounded"]) :is(
+      #v9AnalyticsView .v9-daily-stack,
+      #v9BillingView #v9BillingSecondaryPair,
+      #v9BillingView #v9ClientBillingHost,
+      .v9-workbench,
+      .v9-billing-grid,
+      #v9GitView .v9-git-stage,
+      #v9GitView .v9-git-inspector-pane,
+      #v9GitView .v9-git-workarea,
+      :is(#v9RelaysView, #v9HandoffsView) .v9-ws-relays-main,
+      :is(#v9RelaysView, #v9HandoffsView) :is(.v9-ws-relays-shell, .v9-handoffs-shell)
+    ) {
+      gap: calc(var(--density-grid-gap, 0.75rem) * 0.65);
+    }
+    :root:is([data-corners="subtle"], [data-corners="rounded"]) dialog#v9ProfileDrawer {
+      border-radius: 0;
+    }
+  }
+
+  @media (forced-colors: active) {
+    :root:is([data-corners="subtle"], [data-corners="rounded"]) :is(
+      .v9-card,
+      .v9-lq-card,
+      #v9KpiGrid,
+      #v9BillingKpiGrid,
+      #v9GitKpiGrid,
+      .v9-cat-banner,
+      #v9ScopedPacerBar,
+      .v9-ws-notes-list,
+      :is(#v9RelaysView, #v9HandoffsView) :is(.v9-ws-notes-toolbar, .v9-handoffs-hdr, .va-empty-state, .v9-ws-notes-handoffs, .v9-ws-relay-drawer),
+      #v9GitView :is(.v9-git-hdr, .v9-git-filterbar, .v9-git-repo-list, .v9-git-sibling-disclosure, .v9-git-insp-head, .v9-git-tree-card, .v9-git-diff-reader),
+      .v9-git-stats-card,
+      #v9DocsView.v9-ws-wrap,
+      #v9DocsView .v9-ws-wrap,
+      .v9-errors-drawer,
+      .v9-err-card,
+      dialog.v9-dialog
+    ) {
+      border-color: CanvasText;
+    }
+    :root:is([data-corners="subtle"], [data-corners="rounded"]) #v9GitView .v9-git-home-filter .va-tb-btn:is([aria-selected="true"], [aria-pressed="true"], [data-active="true"], .is-active):not([aria-pressed="false"]) { border-color: CanvasText; }
+  }
+}

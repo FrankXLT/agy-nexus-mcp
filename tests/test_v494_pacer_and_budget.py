@@ -12,6 +12,7 @@ import re
 import stat
 import subprocess
 import sys
+import time
 from typing import Any
 
 import pytest
@@ -24,7 +25,7 @@ if str(SRC_DIR) not in sys.path:
 from agy_nexus import (  # noqa: E402
     budget_web_api, config as cfg, gemini_budget, ls_quota_probe,
     praxis_guards, quota_history, quota_pacer_period, stats as stats_mod,
-    stats_budget_views, web_boot,
+    stats_budget_views, stats_swr, web_boot,
 )
 from agy_nexus.telemetry_scanner import DISPLAY_TZ  # noqa: E402
 
@@ -648,6 +649,133 @@ def test_v494_expired_active_rollover_and_standby_stitch_gap(tmp_path: Path) -> 
     stitched = quota_pacer_period.build_stitched_window_samples([cyc_er, cyc_nat], "5h")
     assert [round(s[1], 1) for s in stitched] == [0.0, 2.0, 0.0, 1.0]
     assert [s[2] for s in stitched] == [100.0, 60.0, 100.0, 80.0]
+
+
+def test_v494_spend_cap_reached_overlay_summary_and_ui_surface(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    """Verify Cap Reached latch propagates through stats_swr, web_boot._extract_quota_summary, and v9 UI resolvers."""
+    bg_dir, data_dir = tmp_path / "bg", tmp_path / "data"
+    bg_dir.mkdir()
+    data_dir.mkdir()
+    monkeypatch.setenv("GEMINI_API_KEY", "test-key-cap")
+    now_ep = datetime.now(timezone.utc).timestamp()
+    latch = gemini_budget.record_spend_cap_latch(reason="Monthly spending cap exceeded", source="test", bg_dir=bg_dir)
+    reset_iso = latch["reset_time"]
+    pools = {
+        "google": {"bucket_5h": {"remaining_pct": 84.0, "elapsed_pct": 40.0, "has_active_reset": True, "reset_time": reset_iso}},
+        "claude": {"bucket_5h": {"remaining_pct": 92.0, "elapsed_pct": 20.0, "has_active_reset": True, "reset_time": reset_iso}},
+    }
+    (bg_dir / "live_quota_snapshot.json").write_text(json.dumps({
+        "schema_version": 1, "ls_alive": True, "last_live_epoch": now_ep, "captured_epoch": now_ep, "pools": pools,
+    }), encoding="utf-8")
+    bundle = {
+        "gemini_api_budget": gemini_budget.get_budget_status(bg_dir=bg_dir),
+        "quota_and_pools": {"live_quota": {"state": "LIVE", "ls_alive": True, "is_fresh": True}, "pools": pools, "pacer_summary": {}},
+    }
+    overlaid = stats_swr.overlay_live_quota_on_bundle(bundle, bg_dir=bg_dir, data_dir=data_dir)
+    gab = overlaid["gemini_api_budget"]
+    assert gab["state"] == "Cap Reached" and gab["spend_cap_reached"] is True and gab["api_budget_ok"] is False
+
+    qs = web_boot._extract_quota_summary(overlaid["quota_and_pools"], api_budget=gab, bg_dir=bg_dir)
+    assert qs["api_rem_pct"] == 0.0 and qs["api_cap_reached"] is True and qs["api_cap_reset_time"] == reset_iso
+
+    node_body = f"""
+const bundle = {json.dumps(overlaid)}, qs = {json.dumps(qs)};
+const poolBtn = mkEl("v9PoolJumpBtn", "button"), kpiGrid = mkEl("v9BillingKpiGrid"), clientHost = mkEl("v9ClientBillingHost");
+V9.state.soloProject = "demo";
+V9.state.bundle = bundle;
+V9.state.bootDoc = {{ quota_summary: qs }};
+V9.CockpitNav.syncChrome();
+const navText = poolBtn.textContent, navTone = poolBtn.getAttribute("data-tone");
+const navHtml = poolBtn.innerHTML, navAria = poolBtn.getAttribute("aria-label");
+const navApiCap = poolBtn.getAttribute("data-api-cap"), navIdeState = poolBtn.getAttribute("data-ide-state");
+const budgetPill = V9.ApiBudget.resolveBudgetPill(bundle.gemini_api_budget);
+V9.BillingClient.render(bundle);
+const govHtml = kpiGrid.innerHTML;
+const footerHtml = V9.LiveQuota.renderPoolFooterLegendHtml(bundle);
+console.log(JSON.stringify({{ navText, navTone, navHtml, navAria, navApiCap, navIdeState, budgetPill, govHtml, footerHtml }}));
+"""
+    res = _run_node(
+        tmp_path, "cap_reached_ui.js",
+        ["v9_state.js", "v9_quota_cards.js", "v9_pacer_math.js", "v9_burndown.js", "v9_live_quota.js",
+         "v9_budget_limits.js", "v9_billing_math.js", "v9_billing_client.js", "v9_pool_popover.js", "v9_cockpit_nav.js"],
+        node_body,
+    )
+    assert "Gemini 84% \u00b7 Partner 92% \u00b7 API Cap" in (res["navAria"] or "")
+    assert "v9-pool-cap-dot" in res["navHtml"]
+    assert res["navApiCap"] == "true"
+    assert res["navIdeState"] == "nominal"
+    assert res["navTone"] is None
+    assert res["budgetPill"] == {"state": "crit", "label": "0% Cap Reached"}
+    assert 'data-gov-state="crit">0% Cap Reached</span>' in res["govHtml"]
+    assert all(lbl in res["footerHtml"] for lbl in ("Gemini Pool", "Partner Pool", "Metered API"))
+    assert all(tok not in res["footerHtml"] for tok in ("$", "%", "Cap Reached"))
+
+
+def test_swr_budget_signature_and_scoped_pill_cap_reached(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    """Verify SWR quota signature invalidation, cached bundle overlay + reset expiry, and color-only scoped pacer legend."""
+    from agy_nexus import gemini_spend_latch
+
+    bg_dir, data_dir, brain_dir, config_dir = tmp_path / "bg", tmp_path / "data", tmp_path / "brain", tmp_path / "cfg"
+    for d in (bg_dir, data_dir, brain_dir, config_dir):
+        d.mkdir()
+    db_file = tmp_path / "db.sqlite"
+    monkeypatch.setenv("GEMINI_API_KEY", "test-key-swr")
+    now_ep = time.time()
+    _, reset_iso = gemini_spend_latch.next_monthly_pst_reset_epoch(now_ep)
+    pools = {
+        "google": {"bucket_5h": {"remaining_pct": 84.0, "elapsed_pct": 40.0, "has_active_reset": True, "reset_time": reset_iso}},
+        "claude": {"bucket_5h": {"remaining_pct": 92.0, "elapsed_pct": 20.0, "has_active_reset": True, "reset_time": reset_iso}},
+    }
+    (bg_dir / "live_quota_snapshot.json").write_text(json.dumps({
+        "schema_version": 1, "ls_alive": True, "last_live_epoch": now_ep, "captured_epoch": now_ep, "pools": pools,
+    }), encoding="utf-8")
+
+    stats_swr.clear_swr_cache()
+    try:
+        gemini_budget.set_limits({"5h": 5.0}, bg_dir=bg_dir)
+        sig_ok = stats_swr.get_quota_signature(bg_dir, data_dir)
+        cached_bundle = {
+            "gemini_api_budget": gemini_budget.get_budget_status(bg_dir=bg_dir),
+            "quota_and_pools": {"live_quota": {"state": "LIVE", "ls_alive": True, "is_fresh": True}, "pools": pools, "pacer_summary": {}},
+        }
+        ck = stats_swr.build_stats_cache_key(
+            "current_month", "month", "to_date", 0, "", "", False, True,
+            data_dir=data_dir, brain_dir=brain_dir, db_file=db_file, config_dir=config_dir, bg_dir=bg_dir,
+        )
+        stats_swr._swr_cache_put(ck, cached_bundle, stats_swr._serialize_bundle(cached_bundle), sig_ok, time.monotonic(), stats_swr._SWR_CACHE_GEN)
+
+        gemini_budget.record_spend_cap_latch(reason="Monthly spending cap exceeded", source="test", bg_dir=bg_dir)
+        sig_latched = stats_swr.get_quota_signature(bg_dir, data_dir)
+        assert sig_latched != sig_ok
+
+        overlaid = stats_swr.get_cached_default_bundle(data_dir, bg_dir, brain_dir=brain_dir, db_file=db_file, config_dir=config_dir)
+        assert overlaid is not None and overlaid["gemini_api_budget"]["state"] == "Cap Reached"
+        assert overlaid["gemini_api_budget"]["spend_cap_reached"] is True
+        reset_ep = overlaid["gemini_api_budget"]["spend_cap_latch"]["reset_epoch"]
+        assert stats_swr._bundle_has_expired_reset(overlaid, reset_ep - 10.0) is False
+        assert stats_swr._bundle_has_expired_reset(overlaid, reset_ep + 1.0) is True
+
+        gemini_budget.set_limits({"5h": 5.0}, bg_dir=bg_dir)
+        assert stats_swr.get_quota_signature(bg_dir, data_dir) != sig_latched
+    finally:
+        stats_swr.clear_swr_cache()
+
+    node_body = """
+const c1 = V9.LiveQuota.renderScopedPacerHtml({ gemini_api_budget: { configured: true, spend_cap_reached: true, state: "OK", windows: { "5h": { limit_usd: 5.0, spent_usd: 0.0, headroom_usd: 5.0, headroom_ok: true } } } });
+const c2 = V9.LiveQuota.renderScopedPacerHtml({ gemini_api_budget: { configured: true, spend_cap_reached: false, state: "Cap Reached", windows: { "5h": { limit_usd: 5.0, spent_usd: 0.0, headroom_usd: 5.0, headroom_ok: true } } } });
+const c3 = V9.LiveQuota.renderScopedPacerHtml({ gemini_api_budget: { configured: true, spend_cap_reached: true, state: "Cap Reached", windows: {} } });
+console.log(JSON.stringify({ c1, c2, c3 }));
+"""
+    res = _run_node(
+        tmp_path, "scoped_pill_cap.js",
+        ["v9_state.js", "v9_quota_cards.js", "v9_pacer_math.js", "v9_burndown.js", "v9_live_quota.js"],
+        node_body,
+    )
+    for k in ("c1", "c2", "c3"):
+        assert all(p in res[k] for p in ('data-pool="google"', 'data-pool="partner"', 'data-pool="api"'))
+        assert all(lbl in res[k] for lbl in ("Gemini Pool", "Partner Pool", "Metered API"))
+        assert all(bad not in res[k] for bad in ('data-tone="fault"', "API Cap reached", "v9-pool-cap-dot", "$", "%"))
+
 
 
 

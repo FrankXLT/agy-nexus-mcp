@@ -120,7 +120,7 @@
     margin: 0; font-size: var(--ts-base, 0.92rem); font-weight: 700; color: var(--v9-drawer-ink);
     min-inline-size: 0; overflow-wrap: anywhere;
   }
-  .v9-auth-slot { font-size: 11px; font-weight: 600; color: var(--v9-drawer-muted); }
+  .v9-auth-slot { font-size: var(--ts-xs); font-weight: 600; color: var(--v9-drawer-muted); }
   #v9ProfileDrawerCloseBtn {
     position: relative;
     display: inline-flex; align-items: center; justify-content: center; gap: 0.3rem; flex-shrink: 0;
@@ -139,8 +139,10 @@
   .v9-drawer-tabs,
   .v9-drawer-nav {
     flex-shrink: 0; display: flex; flex-wrap: nowrap; align-items: stretch; gap: 0.12rem;
-    padding-block: 0; padding-inline-start: 0.85rem; padding-inline-end: 1.5rem; scroll-padding-inline-end: 1.5rem;
-    overflow-x: auto; scrollbar-width: none; scroll-snap-type: inline proximity;
+    padding-block: 0; padding-inline-start: 0.85rem; padding-inline-end: 1.5rem;
+    scroll-padding-inline-start: 0.85rem; scroll-padding-inline-end: 1.5rem;
+    overflow-x: auto; overflow-y: hidden; overscroll-behavior-x: contain; overscroll-behavior-y: none;
+    -webkit-overflow-scrolling: touch; touch-action: pan-x; scrollbar-width: none; scroll-snap-type: inline proximity;
     background: var(--v9-drawer-elevated); border-block-end: 1px solid var(--v9-drawer-border);
   }
   .v9-drawer-tabs::-webkit-scrollbar,
@@ -174,9 +176,10 @@
   .v9-drawer-body,
   .v9-profile-drawer-body {
     flex: 1 1 auto; min-block-size: 0; overflow-y: auto; overflow-x: hidden; overscroll-behavior: contain;
+    -webkit-overflow-scrolling: touch; touch-action: pan-y;
     scrollbar-gutter: stable; padding: 0.78rem 1rem; display: flex; flex-direction: column; gap: 0.72rem;
   }
-  dialog#v9ProfileDrawer [data-drawer-panel] { display: flex; flex-direction: column; gap: 0.8rem; min-inline-size: 0; }
+  dialog#v9ProfileDrawer [data-drawer-panel] { flex: 0 0 auto; display: flex; flex-direction: column; gap: 0.8rem; min-inline-size: 0; }
   dialog#v9ProfileDrawer [data-drawer-panel][hidden] { display: none; }
 
   .v9-operator-badge {
@@ -188,7 +191,7 @@
     border: 1px solid var(--v9-drawer-border); border-radius: var(--radius-pill, 999px);
     background: var(--v9-drawer-bg); color: var(--v9-drawer-secondary);
     font-family: var(--font-mono); font-variant-numeric: var(--font-nums, tabular-nums);
-    font-size: 11px; font-weight: 700; white-space: nowrap;
+    font-size: var(--ts-xs); font-weight: 700; white-space: nowrap;
   }
   .v9-readiness-pill[data-state="nominal"] { border-color: color-mix(in oklab, var(--v9-drawer-ok) 45%, transparent); background: var(--v9-drawer-ok-bg); color: var(--v9-drawer-ok); }
   .v9-readiness-pill[data-state="warn"] { border-color: color-mix(in oklab, var(--v9-drawer-warn) 45%, transparent); background: var(--v9-drawer-warn-bg); color: var(--v9-drawer-warn); }
@@ -202,22 +205,23 @@
   }
 
   #v9AboutHealthSection { display: flex; flex-direction: column; gap: 0.55rem; min-inline-size: 0; }
+  #v9HealthDrawer > summary { min-block-size: 40px; padding-block: 0.25rem; touch-action: manipulation; }
   .v9-health-grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 0.5rem; }
   .v9-health-metric {
     display: flex; flex-direction: column; gap: 0.14rem; padding: 0.5rem 0.6rem;
     border: 1px solid var(--v9-drawer-border); border-radius: var(--radius-sm, 6px);
     background: var(--v9-drawer-elevated); min-inline-size: 0;
   }
-  .v9-health-lbl { font-size: 11px; font-weight: 600; color: var(--v9-drawer-muted); }
+  .v9-health-lbl { font-size: var(--ts-xs); font-weight: 600; color: var(--v9-drawer-muted); }
   .v9-health-val { font-size: var(--ts-sm, 13px); font-weight: 700; color: var(--v9-drawer-ink); overflow-wrap: anywhere; }
-  .v9-health-sub { font-size: 11px; color: var(--v9-drawer-secondary); overflow-wrap: anywhere; }
+  .v9-health-sub { font-size: var(--ts-xs); color: var(--v9-drawer-secondary); overflow-wrap: anywhere; }
   .v9-health-table-wrap {
     max-block-size: 240px; overflow-x: hidden; overflow-y: auto;
     border: 1px solid var(--v9-drawer-border); border-radius: var(--radius-sm, 6px);
   }
   #v9HealthBody table {
     table-layout: fixed; inline-size: 100%; max-inline-size: 100%; min-inline-size: 0;
-    border-collapse: collapse; margin: 0; font-size: 11.5px;
+    border-collapse: collapse; margin: 0; font-size: var(--ts-xs);
   }
   #v9HealthBody th,
   #v9HealthBody td {
@@ -226,7 +230,7 @@
   }
   #v9HealthBody th {
     position: sticky; inset-block-start: 0; z-index: 1; background: var(--v9-drawer-elevated);
-    font-size: 11px; font-weight: 700; color: var(--v9-drawer-muted); text-align: start; white-space: nowrap;
+    font-size: var(--ts-xs); font-weight: 700; color: var(--v9-drawer-muted); text-align: start; white-space: nowrap;
   }
   #v9HealthBody tbody tr:last-child td { border-block-end: 0; }
   #v9HealthBody th:first-child,
@@ -236,16 +240,18 @@
   #v9HealthBody td:first-child { font-family: var(--font-mono); color: var(--v9-drawer-ink); }
   #v9HealthBody th:nth-child(2),
   #v9HealthBody td:nth-child(2) { inline-size: 3.1rem; text-align: end; white-space: nowrap; }
-  #v9HealthBody th:nth-child(3),
-  #v9HealthBody td:nth-child(3) { inline-size: 2.8rem; text-align: end; white-space: nowrap; }
+  #v9HealthBody th:nth-child(3):not(:last-child),
+  #v9HealthBody td:nth-child(3):not(:last-child) { inline-size: 2.8rem; text-align: end; white-space: nowrap; }
   #v9HealthBody td:nth-child(2),
-  #v9HealthBody td:nth-child(3) { font-family: var(--font-mono); font-variant-numeric: var(--font-nums, tabular-nums); }
+  #v9HealthBody td:nth-child(3):not(:last-child) { font-family: var(--font-mono); font-variant-numeric: var(--font-nums, tabular-nums); }
   #v9HealthBody th:nth-child(4),
-  #v9HealthBody td:nth-child(4) { inline-size: 4.2rem; text-align: end; white-space: nowrap; }
+  #v9HealthBody td:nth-child(4),
+  #v9HealthBody th:nth-child(3):last-child,
+  #v9HealthBody td:nth-child(3):last-child { inline-size: 5.4rem; text-align: end; white-space: nowrap; }
   .v9-health-pill {
     display: inline-flex; align-items: center; justify-content: center; padding: 0.08rem 0.36rem;
     border: 1px solid var(--v9-drawer-border); border-radius: var(--radius-pill, 999px);
-    font-family: var(--font-mono); font-size: 10.5px; font-weight: 700; line-height: 1.25; white-space: nowrap;
+    font-family: var(--font-mono); font-size: var(--ts-xs); font-weight: 700; line-height: 1.25; white-space: nowrap;
   }
   .v9-health-pill[data-state="nominal"] { border-color: color-mix(in oklab, var(--v9-drawer-ok) 45%, transparent); background: var(--v9-drawer-ok-bg); color: var(--v9-drawer-ok); }
   .v9-health-pill[data-state="warn"] { border-color: color-mix(in oklab, var(--v9-drawer-warn) 45%, transparent); background: var(--v9-drawer-warn-bg); color: var(--v9-drawer-warn); }
@@ -265,13 +271,20 @@
   .v9-drawer-feed-card h3,
   .v9-drawer-feed-card h4 { margin: 0; font-size: var(--ts-sm, 13px); font-weight: 700; color: var(--v9-drawer-ink); line-height: 1.3; }
   .v9-drawer-feed-card p { margin: 0; overflow-wrap: anywhere; }
-  .v9-drawer-card-meta { margin: 0; font-size: 11.5px; color: var(--v9-drawer-muted); }
-  .v9-drawer-card-list { margin: 0.1rem 0 0; padding-inline-start: 1.05rem; display: flex; flex-direction: column; gap: 0.2rem; color: var(--v9-drawer-ink); }
+  .v9-drawer-card-meta { margin: 0; font-size: var(--ts-xs); color: var(--v9-drawer-muted); }
+  .v9-drawer-card-list { margin: 0.1rem 0 0; padding-inline-start: 1.05rem; display: flex; flex-direction: column; gap: 0.2rem; color: var(--v9-drawer-ink); min-inline-size: 0; overflow-wrap: anywhere; }
+  .v9-drawer-card-list li { min-inline-size: 0; overflow-wrap: anywhere; }
+  #v9DrawerNewsfeedSlot code,
+  .v9-drawer-feed-card .v9-about-code {
+    padding: 0.06rem 0.28rem; border: 1px solid var(--v9-drawer-border); border-radius: var(--radius-xs);
+    background: var(--v9-drawer-bg); font-family: var(--font-mono); font-size: 0.9em; color: var(--v9-drawer-ink);
+    overflow-wrap: anywhere; word-break: break-word; box-decoration-break: clone; -webkit-box-decoration-break: clone;
+  }
   .v9-drawer-diag-grid { margin: 0; display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 0.45rem; min-inline-size: 0; }
   .v9-drawer-diag-grid > * { min-inline-size: 0; overflow-wrap: anywhere; }
   .v9-diag-row { display: flex; flex-direction: column; gap: 0.1rem; padding: 0.32rem 0.45rem; border: 1px solid var(--v9-drawer-border); border-radius: var(--radius-xs, 4px); background: var(--v9-drawer-bg); min-inline-size: 0; }
-  .v9-diag-row dt { font-size: 10.5px; text-transform: uppercase; letter-spacing: 0.04em; color: var(--v9-drawer-muted); font-weight: 600; }
-  .v9-diag-row dd { margin: 0; font-size: 11.5px; color: var(--v9-drawer-ink); overflow-wrap: anywhere; }
+  .v9-diag-row dt { font-size: var(--ts-xs); text-transform: uppercase; letter-spacing: 0.04em; color: var(--v9-drawer-muted); font-weight: 600; }
+  .v9-diag-row dd { margin: 0; font-size: var(--ts-xs); color: var(--v9-drawer-ink); overflow-wrap: anywhere; }
   .v9-drawer-actions { display: flex; flex-wrap: wrap; align-items: center; gap: 0.45rem; min-inline-size: 0; }
   :where(.v9-drawer-actions > :is(button, a)) {
     display: inline-flex; align-items: center; justify-content: center; gap: 0.3rem;
@@ -326,6 +339,7 @@
     dialog#v9ProfileDrawer { border-inline-start: 1px solid CanvasText; background: Canvas; color: CanvasText; }
     .v9-profile-slot-card, .v9-drawer-slot, .v9-drawer-slot-card, .v9-health-metric, .v9-readiness-pill,
     .v9-drawer-feed-card, .v9-diag-row, .v9-drawer-actions :is(.v9-nav-btn, button, a),
+    #v9DrawerNewsfeedSlot code, .v9-drawer-feed-card .v9-about-code,
     #v9ProfileDrawerCloseBtn, .v9-profile-footer #v9LockBtn, .v9-profile-drawer-footer #v9LockBtn { border-color: CanvasText; }
     .v9-drawer-tabs [data-drawer-tab][aria-selected="true"]::after,
     .v9-drawer-tabs [data-drawer-tab].is-active::after,
@@ -335,7 +349,39 @@
 }
 
 @layer utilities {
+  dialog#v9ProfileDrawer :is(#v9SettingsPanels, #v9AboutBody, .v9-settings-body, .v9-about-body) {
+    flex: 0 0 auto; min-block-size: 0; max-block-size: none; overflow: visible;
+    overscroll-behavior: auto; scrollbar-gutter: auto; touch-action: pan-y;
+  }
+  dialog#v9ProfileDrawer :is(#v9AboutBody, .v9-about-body) { padding: 0.15rem 0; }
+  dialog#v9ProfileDrawer :is(.v9-health-table-wrap, #v9HealthBody .v9-table-scroll, #v9HealthBody .va-table-wrap) {
+    max-block-size: none; overflow-x: auto; overflow-y: hidden; overscroll-behavior: auto; touch-action: pan-x pan-y;
+  }
+  dialog#v9ProfileDrawer :is(#v9AboutNotes, .v9-release-notes) {
+    max-block-size: none; overflow: visible; overscroll-behavior: auto; touch-action: pan-y;
+  }
+  dialog#v9ProfileDrawer #v9AboutNotes pre.v9-about-pre {
+    max-inline-size: 100%; overflow-x: auto; overflow-y: hidden; touch-action: pan-x pan-y;
+  }
+  dialog#v9ProfileDrawer #v9HealthBody table {
+    table-layout: fixed; inline-size: 100%; max-inline-size: 100%; border-collapse: collapse;
+  }
+  dialog#v9ProfileDrawer #v9HealthBody :is(th, td) {
+    min-inline-size: 0; block-size: auto; height: auto; min-block-size: 30px; padding: 0.3rem 0.22rem;
+  }
+  dialog#v9ProfileDrawer #v9HealthBody :is(th, td):first-child { inline-size: auto; min-inline-size: 0; }
+  dialog#v9ProfileDrawer #v9HealthBody :is(th, td):nth-child(2) { inline-size: 3.0rem; }
+  dialog#v9ProfileDrawer #v9HealthBody :is(th, td):nth-child(3):not(:last-child) { inline-size: 2.7rem; }
+  dialog#v9ProfileDrawer #v9HealthBody :is(th, td):nth-child(4),
+  dialog#v9ProfileDrawer #v9HealthBody :is(th, td):nth-child(3):last-child { inline-size: 5.5rem; text-align: end; }
+  dialog#v9ProfileDrawer #v9HealthBody .v9-status-tag,
+  dialog#v9ProfileDrawer #v9HealthBody .v9-health-pill {
+    padding: 0.08rem 0.28rem; font-size: var(--ts-xs); max-inline-size: 100%;
+  }
+
   @media (max-width: 640px), (pointer: coarse) {
+    #v9HealthDrawer > summary { min-block-size: 44px; }
+
     dialog#v9ProfileDrawer .v9-profile-header #v9ProfileDrawerCloseBtn,
     dialog#v9ProfileDrawer .v9-profile-drawer-header #v9ProfileDrawerCloseBtn,
     #v9ProfileDrawerCloseBtn {
@@ -347,6 +393,7 @@
       min-height: 28px;
       height: 28px;
       max-height: 28px;
+      touch-action: manipulation;
     }
 
     dialog#v9ProfileDrawer .v9-profile-footer #v9LockBtn,
@@ -356,13 +403,30 @@
       block-size: 28px;
       max-block-size: 28px;
       position: relative;
+      touch-action: manipulation;
     }
 
-    dialog#v9ProfileDrawer #v9DrawerNavTabs .v9-drawer-tab,
-    dialog#v9ProfileDrawer #v9DrawerNavTabs [data-drawer-tab] {
+    dialog#v9ProfileDrawer :is(.v9-drawer-tabs, .v9-drawer-nav) {
+      padding-block: 6px;
+      padding-inline: 0.75rem 1.5rem;
+      scroll-padding-inline: 0.75rem 1.5rem;
+    }
+
+    dialog#v9ProfileDrawer #v9DrawerNavTabs :is(.v9-drawer-tab, [data-drawer-tab]) {
       min-block-size: 32px;
       block-size: 32px;
       position: relative;
+      touch-action: manipulation;
+    }
+
+    dialog#v9ProfileDrawer #v9DrawerNavTabs :is(.v9-drawer-tab, [data-drawer-tab])::before {
+      content: "";
+      position: absolute;
+      inset: -6px 0;
+    }
+
+    dialog#v9ProfileDrawer :is(.v9-drawer-tabs, .v9-drawer-nav) [data-drawer-tab]:is([aria-selected="true"], .is-active)::after {
+      inset-block-end: -6px;
     }
   }
 

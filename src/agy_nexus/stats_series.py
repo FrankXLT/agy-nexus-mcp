@@ -10,7 +10,8 @@ from pathlib import Path
 from typing import Any
 
 from agy_nexus.git_remote import count_project_captures_fast, read_project_git_remote, read_relay_cockpit_signals
-from agy_nexus.media_discovery import format_relative_age, parse_iso_epoch
+from agy_nexus.git_topology import compute_registered_git_rollup, discover_registered_repos, merge_git_summaries, summarize_project_git_cached
+from agy_nexus.media_discovery import clean_truncated_backticks, format_relative_age, parse_iso_epoch
 from agy_nexus.model_pricing import classify_model_key, get_canonical_model_keys, load_model_catalog
 from agy_nexus.stats_budget_views import empty_rework_counters, extract_efficiency_fields, merge_rework_fields, session_epf_sample
 from agy_nexus.stats_metrics import compute_daily_range_metrics, sum_slots_in_set
@@ -162,15 +163,15 @@ def _pick_working_on_now(sessions: list[dict[str, Any]], working_map: dict[str, 
     """Resolve working_on_now from relay status board or most recent active session."""
     ws_slug, p_norm = (Path(ws_paths[0]).name.lower() if ws_paths else ""), re.sub(r"[^a-z0-9]+", "-", pname.lower()).strip("-")
     for key in (pid, pid.lower(), pid.removeprefix("ws:").lower(), ws_slug, p_norm):
-        if key and (val := str(working_map.get(key) or "").strip()): return val[:240]
+        if key and (val := str(working_map.get(key) or "").strip()): return clean_truncated_backticks(val, 240)
     live = [s for s in sessions if not s.get("is_retired") and str(s.get("status") or "").upper() != "RETIRED"]
     if not live: return ""
     top = max(live, key=lambda s: (bool(s.get("is_running")), float(s.get("last_updated_ts") or 0.0), int(s.get("step_count") or 0)))
     title, preview = str(top.get("title") or "").strip(), str(top.get("_task_preview") or top.get("task_preview") or "").strip()
     if preview.lower() == "no active task checklist": preview = ""
     if title and title.lower() != "untitled conversation" and not (preview and title == str(top.get("conversation_id") or "")[:8]):
-        return title[:240]
-    return (preview or title)[:240]
+        return clean_truncated_backticks(title, 240)
+    return clean_truncated_backticks(preview or title, 240)
 
 
 def _cockpit_fields(pb: dict[str, Any], relay_signals: dict[str, Any], *, brain_dir: Path | None = None) -> dict[str, Any]:
@@ -183,10 +184,12 @@ def _cockpit_fields(pb: dict[str, Any], relay_signals: dict[str, Any], *, brain_
     unread_map, working_map = relay_signals.get("unread_by_project") or {}, relay_signals.get("working_by_project") or {}
     pslug = re.sub(r"[^a-zA-Z0-9_-]+", "-", str(pb.get("slug") or "").strip() or (Path(ws_paths[0]).parent.name if ws_paths and "/worktrees/" in ws_paths[0] else ws_slug) or pid.removeprefix("ws:")).strip("-")[:64]
     unread_val = next((int(unread_map[k]) for k in (pid, pid.lower(), pid.removeprefix("ws:").lower(), ws_slug) if k and k in unread_map), 0)
+    active_git_sess = sum(1 for s in sessions if bool(s.get("is_running")) or bool(s.get("is_pinned")))
     return {
         "active_staged_handoffs": int(pb.get("staged_count") or 0) + int(pb.get("in_work_handoff_count") or 0),
         "unread_relays": unread_val, "capture_count": count_project_captures_fast(cids, brain_dir=brain_dir, project_slug=pslug),
         "working_on_now": _pick_working_on_now(sessions, working_map, pid, pname, ws_paths),
+        "git_summary": summarize_project_git_cached(ws_paths, project_slug=pslug or pid, project_id=pid, active_sessions_count=active_git_sess),
         **read_project_git_remote(ws_paths, project_slug=pslug or pid, project_name=pname, demo_mode=False),
     }
 
@@ -250,12 +253,7 @@ def _fold_archived_projects(
             ))
 
 
-def _build_project_buckets(
-    root_sess_stats: dict[str, dict[str, Any]], db_convs: dict[str, dict[str, Any]],
-    projects_map: dict[str, dict[str, Any]], tree_bundle: dict[str, Any],
-    *, l24_slots: set[str] | None = None, has_l24: bool = False, retired_cids: set[str] | None = None,
-    bg_dir: Path | None = None, now_ts: float | None = None, archived_projects: dict[str, Any] | None = None,
-) -> dict[str, dict[str, Any]]:
+def _build_project_buckets(root_sess_stats: dict[str, dict[str, Any]], db_convs: dict[str, dict[str, Any]], projects_map: dict[str, dict[str, Any]], tree_bundle: dict[str, Any], *, l24_slots: set[str] | None = None, has_l24: bool = False, retired_cids: set[str] | None = None, bg_dir: Path | None = None, now_ts: float | None = None, archived_projects: dict[str, Any] | None = None) -> dict[str, dict[str, Any]]:
     """Merge window telemetry, live session states, archived ledger projects, and handoff tickets into project buckets."""
     from .sessions import load_active_job_cids, normalize_session_run_state
     live_sess_map, live_proj_meta = {}, {}
@@ -316,11 +314,7 @@ def _build_project_buckets(
     return proj_buckets
 
 
-def _pack_top_project(
-    pb: dict[str, Any], p_idx: int, tot_win_steps: int, groups: list[list[str]],
-    *, l24_slots: set[str] | None = None, has_l24: bool = False, slot_idx: dict[str, int] | None = None,
-    relay_signals: dict[str, Any] | None = None, brain_dir: Path | None = None,
-) -> dict[str, Any]:
+def _pack_top_project(pb: dict[str, Any], p_idx: int, tot_win_steps: int, groups: list[list[str]], *, l24_slots: set[str] | None = None, has_l24: bool = False, slot_idx: dict[str, int] | None = None, relay_signals: dict[str, Any] | None = None, brain_dir: Path | None = None) -> dict[str, Any]:
     n_bins = len(groups)
     pb["color_slot"], pb["share_pct"], pb["window_cost_usd"] = p_idx, round((pb["window_steps"] / tot_win_steps) * 100.0, 1), round(pb["window_cost_micros"] / 1_000_000.0, 2)
     s1_st, s1_tk, s1_cs = pb.pop("_s1_steps"), pb.pop("_s1_toks"), pb.pop("_s1_cost")
@@ -403,6 +397,7 @@ def _build_other_projects_rollup(
         "running_count": o_run, "pinned_count": o_pin, "staged_count": o_stg, "in_work_handoff_count": o_inw, "superseded_count": o_sup,
         "staged_handoffs": o_handoffs, "active_staged_handoffs": o_stg + o_inw, "unread_relays": o_unread, "capture_count": o_caps,
         "working_on_now": next((p["working_on_now"] for p in ovf_summaries if p["working_on_now"]), ""),
+        "git_summary": merge_git_summaries([p.get("git_summary") for p in ovf_summaries]),
         "repo_provider": "", "repo_label": "", "repo_url": "", "window_steps": o_win_st, "window_tokens": o_win_tk, "window_cost_micros": o_win_cs,
         "window_cost_usd": round(o_win_cs / 1_000_000.0, 2), "share_pct": round((o_win_st / tot_win_steps) * 100.0, 1),
         "steps_series": _sum_slots(o_s1_st, groups, slot_idx), "tokens_series": _sum_slots(o_s1_tk, groups, slot_idx),
@@ -412,10 +407,7 @@ def _build_other_projects_rollup(
     return rollup
 
 
-def collect_slot_keys_from_agg(
-    flat: tuple[dict[str, Any] | None, ...], nested: tuple[dict[str, dict[str, Any]] | None, ...],
-    records: tuple[dict[str, dict[str, Any]] | None, ...] = (),
-) -> set[str]:
+def collect_slot_keys_from_agg(flat: tuple[dict[str, Any] | None, ...], nested: tuple[dict[str, dict[str, Any]] | None, ...], records: tuple[dict[str, dict[str, Any]] | None, ...] = ()) -> set[str]:
     """Collect all 1h/T12 slot keys across flat, model/subagent/workspace nested, and session/project record maps."""
     slots: set[str] = set()
     for d in flat:
@@ -431,18 +423,27 @@ def collect_slot_keys_from_agg(
     return slots
 
 
-def build_series_and_project_hierarchy(
-    *, period_key: str, trimmed_days: list[str], today_iso: str, now_hour: int,
-    s1_tot_steps: dict[str, int], s1_tot_toks: dict[str, int],
-    s1_mod_steps: dict[str, dict[str, int]], s1_mod_toks: dict[str, dict[str, int]],
-    s1_sub_steps: dict[str, dict[str, int]], s1_sub_toks: dict[str, dict[str, int]],
-    s1_ws_steps: dict[str, dict[str, int]], all_ws_list: list[dict[str, Any]],
-    subagent_list: list[dict[str, Any]], root_sess_stats: dict[str, dict[str, Any]],
-    db_convs: dict[str, dict[str, Any]], projects_map: dict[str, dict[str, Any]], tree_bundle: dict[str, Any],
-    s1_tot_cost: dict[str, int] | None = None, s1_mod_cost: dict[str, dict[str, int]] | None = None, s1_sub_cost: dict[str, dict[str, int]] | None = None,
-    l24_slots: set[str] | None = None, has_l24: bool = False, retired_cids: set[str] | None = None,
-    bg_dir: Path | None = None, brain_dir: Path | None = None, archived_projects: dict[str, Any] | None = None,
-) -> dict[str, Any]:
+def _compute_hierarchy_git_rollup(projects_map: dict[str, dict[str, Any]], proj_buckets: dict[str, dict[str, Any]], proj_summaries: list[Any], bg_dir: Path | None) -> dict[str, Any]:
+    """Compute canonical registered-repo git_rollup enriched with active/in-work session counts."""
+    reg_repos = [r for r in discover_registered_repos(projects_map=projects_map, include_summaries=True, include_pillars=False) if r.get("is_registered") is not False and not str(r.get("project_id") or "").startswith("ws:")]
+    if not reg_repos:
+        return merge_git_summaries(proj_summaries)
+    by_pid, by_path = {}, {}
+    for pid_k, pb in proj_buckets.items():
+        act = int(pb.get("running_count") or 0) + int(pb.get("in_work_handoff_count") or 0)
+        if pid_k: by_pid[str(pid_k)] = max(by_pid.get(str(pid_k), 0), act)
+        for wp in dict.fromkeys(str(w).rstrip("/") or str(w) for w in (pb.get("workspaces") or ()) if w):
+            by_path[wp] = by_path.get(wp, 0) + act
+            if (w_exp := str(Path(wp).expanduser()).rstrip("/")) and w_exp != wp: by_path[w_exp] = by_path.get(w_exp, 0) + act
+    for r in reg_repos:
+        if isinstance(summ := r.get("summary"), dict):
+            r_pid, dp_raw = str(r.get("project_id") or ""), str(r.get("display_path") or "").strip().rstrip("/")
+            dp_exp = str(Path(dp_raw).expanduser()).rstrip("/") if dp_raw else ""
+            summ["active_sessions_count"] = max(int(summ.get("active_sessions_count") or 0), by_pid.get(r_pid, 0), by_path.get(dp_raw, 0), by_path.get(dp_exp, 0))
+    return compute_registered_git_rollup(reg_repos, bg_dir=bg_dir, write_cache=bool(bg_dir))
+
+
+def build_series_and_project_hierarchy(*, period_key: str, trimmed_days: list[str], today_iso: str, now_hour: int, s1_tot_steps: dict[str, int], s1_tot_toks: dict[str, int], s1_mod_steps: dict[str, dict[str, int]], s1_mod_toks: dict[str, dict[str, int]], s1_sub_steps: dict[str, dict[str, int]], s1_sub_toks: dict[str, dict[str, int]], s1_ws_steps: dict[str, dict[str, int]], all_ws_list: list[dict[str, Any]], subagent_list: list[dict[str, Any]], root_sess_stats: dict[str, dict[str, Any]], db_convs: dict[str, dict[str, Any]], projects_map: dict[str, dict[str, Any]], tree_bundle: dict[str, Any], s1_tot_cost: dict[str, int] | None = None, s1_mod_cost: dict[str, dict[str, int]] | None = None, s1_sub_cost: dict[str, dict[str, int]] | None = None, l24_slots: set[str] | None = None, has_l24: bool = False, retired_cids: set[str] | None = None, bg_dir: Path | None = None, brain_dir: Path | None = None, archived_projects: dict[str, Any] | None = None) -> dict[str, Any]:
     """Assemble velocity_series, model_series, subagent_series, workspace_series, and Top-10 project_hierarchy."""
     extra_slots = collect_slot_keys_from_agg((s1_tot_steps, s1_tot_toks, s1_tot_cost), (s1_mod_steps, s1_mod_toks, s1_mod_cost, s1_sub_steps, s1_sub_toks, s1_sub_cost, s1_ws_steps), (root_sess_stats, archived_projects))
     eff_days = sorted(set(trimmed_days) | {sk[:10] for sk in extra_slots if len(sk) >= 10 and sk[4] == "-" and sk[7] == "-" and (not today_iso or sk[:10] <= today_iso)})
@@ -475,8 +476,10 @@ def build_series_and_project_hierarchy(
     top_projects = [_pack_top_project(pb, p_idx, tot_win_steps, groups, l24_slots=l24_slots, has_l24=has_l24, slot_idx=slot_idx, relay_signals=relay_signals, brain_dir=brain_dir) for p_idx, pb in enumerate(active_projs[:10])]
     other_projects = _build_other_projects_rollup(active_projs[10:], tot_win_steps, groups, slot_idx=slot_idx, relay_signals=relay_signals, brain_dir=brain_dir) if len(active_projs) > 10 else None
     for ip in idle_projs: _pack_idle_project(ip, relay_signals, brain_dir=brain_dir)
+    proj_groups = [*top_projects, *([other_projects] if other_projects else []), *idle_projs]
+    proj_summaries = [p.get("git_summary") for p in proj_groups]
     seen_cids, latest_cid, latest_ts = set(), "", -1.0
-    for pg in [*top_projects, *([other_projects] if other_projects else []), *idle_projs]:
+    for pg in proj_groups:
         for s in pg.get("sessions") or []:
             if scid := str(s.get("conversation_id") or ""):
                 seen_cids.add(scid)
@@ -487,5 +490,9 @@ def build_series_and_project_hierarchy(
         "model_series": {"keys": list(m_keys), "dates": labels, "step_hours": step_h, "layers": mod_layers, "token_layers": mod_tok_layers, "cost_layers": mod_cost_layers, "resolution": res_lbl},
         "subagent_series": {"keys": sub_keys, "dates": labels, "step_hours": step_h, "layers": sub_layers, "token_layers": sub_tok_layers, "cost_layers": sub_cost_layers, "resolution": res_lbl},
         "workspace_series": {"keys": ws_keys, "dates": labels, "step_hours": step_h, "layers": ws_layers, "resolution": res_lbl},
-        "project_hierarchy": {"dates": labels, "step_hours": step_h, "resolution": res_lbl, "active_projects_count": len(active_projs), "idle_projects_count": len(idle_projs), "total_sessions_count": len(seen_cids), "latest_session_id": latest_cid, "top_projects": top_projects, "other_projects": other_projects, "idle_projects": idle_projs},
+        "project_hierarchy": {
+            "dates": labels, "step_hours": step_h, "resolution": res_lbl, "active_projects_count": len(active_projs), "idle_projects_count": len(idle_projs),
+            "total_sessions_count": len(seen_cids), "latest_session_id": latest_cid, "top_projects": top_projects, "other_projects": other_projects, "idle_projects": idle_projs,
+            "git_rollup": _compute_hierarchy_git_rollup(projects_map, proj_buckets, proj_summaries, bg_dir),
+        },
     }

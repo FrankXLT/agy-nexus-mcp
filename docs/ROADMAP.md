@@ -1,17 +1,24 @@
 # AGY-Nexus MCP — Product Roadmap (`v5.3` & `v5.4`)
 
-This roadmap outlines the **Release 5.3** capabilities shipped through `v5.3.2` and the upcoming **Release 5.4** milestone for **AGY-Nexus MCP & Overwatch Studio**, extending **Overwatch Studio** with live OAW Pulse telemetry, three-stage lease discovery, dynamic local project groups, and integrated Git workspace inspection.
+This roadmap outlines the **Release 5.3** and **Release 5.4** capabilities shipped through `v5.4.0` alongside upcoming **Release 5.5** plans for **AGY-Nexus MCP & Overwatch Studio**, highlighting the 6-tab **Git Cockpit**, 3-stop Corners & 4-palette Heatmaps, Two-Speed Mobile-First Replies, and the 30-minute configurable Pending Approval Window.
 
 | Release | Milestone Title | Primary Focus | Status |
 | :--- | :--- | :--- | :--- |
 | **Release 5.3** | **OAW GitHub Identity, Visual Issue Tagging & Live Community Pulse** | Top-bar GitHub identity pill, redacted screen capture markup, version-scoped issue tracker, and live Newsfeed pulse | Shipped (`v5.3.0`) |
 | **Release 5.3.1** | **Live OAW Pulse Feed, Three-Stage Lease Discovery & Dynamic Project Groups** | Live Pulse feed & 6h Price Book sync, cold-start read-only discovery to project mount to write step-up, and untracked local project groups | Shipped (`v5.3.1`) |
 | **Release 5.3.2** | **Full `0h`-to-`5h` IDE Pacer Lines & Monotonic Period-Switch Timer Sync** | Continuous `0h` Gemini/Partner pre-spend plateaus, sub-hour `5h` backfill, expired-reset SWR refresh, and cross-period live timer sync | Shipped (`v5.3.2`) |
-| **Release 5.4** | **Live Git Tree Integration Inside Overwatch Workspaces** | Native branch/worktree browsing, commit lineage, staged vs. modified/untracked trees, and inline diffs | Planned |
+| **Release 5.4.0** | **Top-Level Git Cockpit, 4-Palette Heatmap & Two-Speed Mobile Stewardship** | 6-tab Git Cockpit & timeline rail, 3-stop Corners, 4-palette Heatmap ramps, 4-col Scoped Billing, mobile polish, Two-Speed Replies, and 30m lease window | Shipped (`v5.4.0`) |
+| **Release 5.5.0** | **Multi-Host Federation & Automated Relay Routing Rules** | Multi-workstation peer federation, saved relay rules, and extended CI release checks | Planned |
 
 ---
 
 ## [Shipped]
+
+### NEXUS-5.4.0 — Release 5.4: Top-Level Git Cockpit, 4-Palette Heatmap & Two-Speed Mobile Stewardship
+- **Wave / Target:** v5.4.0 (Released)
+- **Project / Pillar:** agy-nexus-mcp | projects
+- **Visibility / Pinned:** public | pinned=true
+- **Summary:** Shipped the 6th top-level Overwatch Studio Git Cockpit tab with branch/worktree selection, docked SVG timeline rail, and inline staged/changed diffs alongside 3-stop Concentric Corners, 4-palette light/dark Activity Heatmap ramps, wide-screen stage tiers & 4-column Scoped Billing symmetry, mobile portrait/landscape polish, Two-Speed Mobile-First Reply Modes with 3-bullet Roadmap Tally across all 15 Nexus tools, configurable 30-minute Pending Approval Windows with standing-fallback write-upgrade claim parity, and 1g container headroom.
 
 ### NEXUS-5.3.2 — v5.3.2: Full 0h-to-5h IDE Pacer Curves & Monotonic Period-Switch Timer Sync
 - **Wave / Target:** v5.3.2 (Released)
@@ -33,11 +40,11 @@ This roadmap outlines the **Release 5.3** capabilities shipped through `v5.3.2` 
 
 ## [Planned]
 
-### NEXUS-5.4.0 — Release 5.4: Live Git Tree & Cross-Session Evolution
-- **Wave / Target:** v5.4.0
+### NEXUS-5.5.0 — Release 5.5: Multi-Host Federation & Automated Relay Rules
+- **Wave / Target:** v5.5.0
 - **Project / Pillar:** agy-nexus-mcp | projects
 - **Visibility / Pinned:** public | pinned=true
-- **Summary:** Brings native Git workspace inspection directly into Overwatch Workspaces alongside active sessions, handoffs, documents, and visual captures, adding a branch and linked worktree browser, commit lineage inspector, unified staged vs. modified/untracked file trees, and an inline diff reader.
+- **Summary:** Extends Overwatch Studio with optional multi-workstation federation across trusted local hosts, configurable cross-chat Relay notification rules, and richer offline trace comparison workflows.
 
 ---
 
@@ -150,6 +157,6 @@ All planned Release 5.3 and Release 5.4 work preserves the established **AGY-Nex
 
 - **[01 · Overview](OVERVIEW.md)** — Core design principles and remote observation gallery model.
 - **[04 · Everyday Workflows](EVERYDAY_WORKFLOWS.md)** — Multi-agent handoffs, **Project Notes & Handoffs**, and **`Use in IDE`** flows.
-- **[05 · Reading Overwatch Studio](STUDIO_TOUR.md)** — Current `v5.3.2` **Unified Scope Cockpit** tour (`Analytics · Billing Metrics · Handoffs · Relays · Docs & Captures`).
+- **[05 · Reading Overwatch Studio](STUDIO_TOUR.md)** — Current `v5.4.0` **6-Tab Unified Scope Cockpit** tour (`Analytics · Billing Metrics · Handoffs · Relays · Docs & Captures · Git`).
 - **[06 · System Architecture & Security](ARCHITECTURE.md)** — Two-Doorway isolation, Passkeys, and `< 20 KB` wire compaction.
-- **[09 · Changelog](../CHANGELOG.md)** — Released milestones and upgrade notes through `v5.3.2`.
+- **[09 · Changelog](../CHANGELOG.md)** — Released milestones and upgrade notes through `v5.4.0`.

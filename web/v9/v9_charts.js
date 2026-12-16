@@ -8,12 +8,13 @@
   const PRIMARY_CHART_IDS = ["v9ModelChart", "v9SubagentChart", "v9ProjectChart"];
   const OPTIONAL_CHART_IDS = ["v9CadenceChart", "v9WireScatterWrap"];
   const boundModelCharts = typeof WeakSet === "function" ? new WeakSet() : null;
-  let layoutSyncRaf = 0, syncingLayout = false, legendSoloModel = "", modelLabelToKey = {};
+  let layoutSyncRaf = 0, densityRaf = 0, syncingLayout = false, legendSoloModel = "", modelLabelToKey = {};
   const readCss = (k, fb) => (typeof V9.cssVar === "function" ? V9.cssVar(k, fb) : fb);
   const isDarkTheme = () => String((typeof document !== "undefined" && (document?.documentElement?.dataset?.theme || document?.documentElement?.getAttribute?.("data-theme"))) || V9.state?.theme || "").startsWith("dark");
   const isHostMeasurable = (host) => Boolean(host && host.clientWidth > 0 && host.clientHeight > 0);
   const isDeferredHost = (el) => Boolean(el && typeof el.closest === "function" && el.closest('[data-v9-below-fold="1"]'));
   const isLiveAuth = (st = V9.state) => V9.isLiveAuthenticated?.() ?? Boolean(st && !st.demoMode && (st.sessionUnlocked || st.passphrase));
+  const sfs = (px) => (V9.UiShared?.scaleFontPx ? V9.UiShared.scaleFontPx(px, 11) : Math.max(11, Math.round(px)));
 
   function clearWatcher(map, id) { const u = map.get(id); if (typeof u === "function") u(); map.delete(id); }
 
@@ -166,9 +167,10 @@
     const fbCol = (i) => (typeof V9.getSeriesColor === "function" ? V9.getSeriesColor(i) : "#2563EB");
     const binCount = activeKeys.reduce((mx, k) => Math.max(mx, Array.isArray(layersObj?.[k]) ? layersObj[k].length : 0), 0);
     const borderRadius = binCount > 31 ? 0 : [1, 1, 0, 0];
+    const tok = tokens && (tokens.barSeam || tokens.surface) ? tokens : readThemeTokens(), seam = tok.barSeam || tok.surface || (isDarkTheme() ? "#0F172A" : "#FFFFFF");
     return activeKeys.map((k, idx) => ({
       name: labelsMap[k] || k, type: "bar", stack: "total", large: true, barMaxWidth: 28, emphasis: { focus: "series" },
-      itemStyle: { color: colorsMap[k] || fbCol(idx), borderColor: "transparent", borderWidth: 0, borderRadius },
+      itemStyle: { color: colorsMap[k] || fbCol(idx), borderColor: seam, borderWidth: 1, borderRadius },
       data: Array.isArray(layersObj[k]) ? layersObj[k] : [],
     }));
   }
@@ -189,13 +191,13 @@
     const fmtVal = (v) => (isCost ? (typeof V9.fmtUsd === "function" ? V9.fmtUsd(v) : `$${Number(v || 0).toFixed(2)}`) : (typeof V9.fmtNum === "function" ? V9.fmtNum(v) : String(Math.round(Number(v || 0)))));
     return {
       animation: false, backgroundColor: "transparent",
-      tooltip: { trigger: "axis", renderMode: "richText", axisPointer: { type: "shadow" }, confine: true, backgroundColor: t.elev, borderColor: t.spine, borderWidth: 1, valueFormatter: fmtVal, textStyle: { color: t.text, fontSize: 12, fontFamily: axisFont } },
+      tooltip: { trigger: "axis", renderMode: "richText", axisPointer: { type: "shadow" }, confine: true, backgroundColor: t.elev, borderColor: t.spine, borderWidth: 1, valueFormatter: fmtVal, textStyle: { color: t.text, fontSize: sfs(12), fontFamily: axisFont } },
       legend: { show: false },
       grid: { left: 52, right: 16, top: 32, bottom: 28, containLabel: false },
-      xAxis: { type: "category", data: formatted, axisLine: { lineStyle: { color: t.spine } }, axisTick: { show: false }, axisLabel: { color: t.muted, fontSize: 11, fontFamily: axisFont, hideOverlap: true, interval: widthPx < 440 ? Math.max(1, Math.floor(formatted.length / 4)) : "auto", formatter: shortenDisplayDate } },
+      xAxis: { type: "category", data: formatted, axisLine: { lineStyle: { color: t.spine } }, axisTick: { show: false }, axisLabel: { color: t.muted, fontSize: sfs(11), fontFamily: axisFont, hideOverlap: true, interval: widthPx < 440 ? Math.max(1, Math.floor(formatted.length / 4)) : "auto", formatter: shortenDisplayDate } },
       yAxis: {
-        type: "value", name: unitLabel, nameLocation: "end", nameGap: 12, nameTextStyle: { color: t.muted, fontSize: 11, fontFamily: axisFont },
-        splitNumber: 4, axisLine: { show: false }, axisLabel: { color: t.muted, fontSize: 11, fontFamily: axisFont, margin: 8, formatter: fmtVal },
+        type: "value", name: unitLabel, nameLocation: "end", nameGap: 12, nameTextStyle: { color: t.muted, fontSize: sfs(11), fontFamily: axisFont },
+        splitNumber: 4, axisLine: { show: false }, axisLabel: { color: t.muted, fontSize: sfs(11), fontFamily: axisFont, margin: 8, formatter: fmtVal },
         splitLine: { lineStyle: { color: t.grid, type: "dashed" } },
       },
       series: seriesList,
@@ -373,15 +375,15 @@
     const maxKb = pts.reduce((m, p) => Math.max(m, Number(p.value[1] || 0)), 0), showCap = maxKb >= 14;
     const wireSeries = { type: "scatter", symbolSize: 9, data: pts };
     if (showCap) {
-      wireSeries.markLine = { silent: true, symbol: "none", lineStyle: { color: t.danger, type: "dashed", width: 1.4 }, data: [{ yAxis: 20, label: { formatter: "20 KB cap", position: "insideEndTop", distance: 6, color: t.danger, fontSize: 11, fontWeight: 600, backgroundColor: t.surface, borderColor: t.danger, borderWidth: 1, padding: [2, 6], borderRadius: 3, textBorderColor: t.surface, textBorderWidth: 3 } }] };
+      wireSeries.markLine = { silent: true, symbol: "none", lineStyle: { color: t.danger, type: "dashed", width: 1.4 }, data: [{ yAxis: 20, label: { formatter: "20 KB cap", position: "insideEndTop", distance: 6, color: t.danger, fontSize: sfs(11), fontWeight: 600, backgroundColor: t.surface, borderColor: t.danger, borderWidth: 1, padding: [2, 6], borderRadius: 3, textBorderColor: t.surface, textBorderWidth: 3 } }] };
     }
     const opt = {
       animation: false, independentXSpan: true, yUnit: "wire_kb", backgroundColor: "transparent",
-      legend: { show: true, top: 2, right: 12, itemWidth: 8, itemHeight: 8, icon: "circle", selectedMode: false, textStyle: { color: t.sub, fontSize: narrow ? 10 : 11, fontFamily: axisFont }, data: ["Antigravity IDE", "Gemini Web / Cloud"] },
-      tooltip: { trigger: "item", confine: true, backgroundColor: t.elev, borderColor: t.spine, textStyle: { color: t.text, fontSize: 12 }, formatter: (p) => { const d = p?.data || {}, v = Array.isArray(d.value) ? d.value : [1, 0]; return `<strong>${esc(d.tool || "rpc")}</strong><br>${esc(d.product || "MCP Client")}<br>${Number(v[1] || 0).toFixed(2)} KB \u00b7 ${Math.round(Number(d.rawMs ?? v[0] ?? 0))} ms`; } },
+      legend: { show: true, top: 2, right: 12, itemWidth: 8, itemHeight: 8, icon: "circle", selectedMode: false, textStyle: { color: t.sub, fontSize: sfs(narrow ? 10 : 11), fontFamily: axisFont }, data: ["Antigravity IDE", "Gemini Web / Cloud"] },
+      tooltip: { trigger: "item", confine: true, backgroundColor: t.elev, borderColor: t.spine, textStyle: { color: t.text, fontSize: sfs(12) }, formatter: (p) => { const d = p?.data || {}, v = Array.isArray(d.value) ? d.value : [1, 0]; return `<strong>${esc(d.tool || "rpc")}</strong><br>${esc(d.product || "MCP Client")}<br>${Number(v[1] || 0).toFixed(2)} KB \u00b7 ${Math.round(Number(d.rawMs ?? v[0] ?? 0))} ms`; } },
       grid: { left: narrow ? 48 : 54, right: narrow ? 42 : 44, top: 34, bottom: 44, containLabel: false },
-      xAxis: { type: "log", name: "latency", nameLocation: "middle", nameGap: 24, min: 1, nameTextStyle: { color: t.muted, fontSize: 11, fontFamily: axisFont }, axisLine: { lineStyle: { color: t.spine } }, axisLabel: { color: t.muted, fontSize: narrow ? 10 : 11, fontFamily: axisFont, hideOverlap: true, formatter: (v) => { const n = Number(v || 0); return n >= 1000 ? `${Number((n / 1000).toFixed(2))}s` : (Math.round(n) === 0 ? "0" : `${Math.round(n)}ms`); } }, splitLine: { show: false } },
-      yAxis: { type: "value", name: "KB", nameGap: 12, min: 0, max: showCap ? Math.max(22, Math.ceil(maxKb * 1.15)) : (maxKb > 0 ? null : 1), nameTextStyle: { color: t.muted, fontSize: 11, fontFamily: axisFont }, axisLine: { show: false }, axisLabel: { color: t.muted, fontSize: 11, fontFamily: axisFont, margin: 8, hideOverlap: true }, splitLine: { lineStyle: { color: t.grid, type: "dashed" } } },
+      xAxis: { type: "log", name: "latency", nameLocation: "middle", nameGap: 24, min: 1, nameTextStyle: { color: t.muted, fontSize: sfs(11), fontFamily: axisFont }, axisLine: { lineStyle: { color: t.spine } }, axisLabel: { color: t.muted, fontSize: sfs(narrow ? 10 : 11), fontFamily: axisFont, hideOverlap: true, formatter: (v) => { const n = Number(v || 0); return n >= 1000 ? `${Number((n / 1000).toFixed(2))}s` : (Math.round(n) === 0 ? "0" : `${Math.round(n)}ms`); } }, splitLine: { show: false } },
+      yAxis: { type: "value", name: "KB", nameGap: 12, min: 0, max: showCap ? Math.max(22, Math.ceil(maxKb * 1.15)) : (maxKb > 0 ? null : 1), nameTextStyle: { color: t.muted, fontSize: sfs(11), fontFamily: axisFont }, axisLine: { show: false }, axisLabel: { color: t.muted, fontSize: sfs(11), fontFamily: axisFont, margin: 8, hideOverlap: true }, splitLine: { lineStyle: { color: t.grid, type: "dashed" } } },
       series: [wireSeries, { name: "Antigravity IDE", type: "scatter", data: [], itemStyle: { color: blueCol }, silent: true, tooltip: { show: false } }, { name: "Gemini Web / Cloud", type: "scatter", data: [], itemStyle: { color: tealCol }, silent: true, tooltip: { show: false } }],
     };
     return { warmupCount: calls.length, opt };
@@ -390,11 +392,7 @@
   let alignTimer = null;
   function scheduleRealign() {
     clearTimeout(alignTimer);
-    alignTimer = setTimeout(() => {
-      if (!V9.state?.bundle) return;
-      if (V9.state.surfaceView && V9.state.surfaceView !== "analytics") return;
-      renderAllCharts(V9.state.bundle);
-    }, 60);
+    alignTimer = setTimeout(() => { if (V9.state?.bundle && (!V9.state.cockpitView || V9.state.cockpitView === "analytics") && (!V9.state.surfaceView || V9.state.surfaceView === "analytics")) renderAllCharts(V9.state.bundle); }, 60);
   }
 
   function syncSecondaryAlignmentDom(isTwoUp) {
@@ -475,7 +473,7 @@
   }
 
   function syncChartsOnLayout(b) {
-    if (!b || (V9.state?.surfaceView && V9.state.surfaceView !== "analytics") || syncingLayout) return;
+    if (!b || (V9.state?.cockpitView && V9.state.cockpitView !== "analytics") || (V9.state?.surfaceView && V9.state.surfaceView !== "analytics") || syncingLayout) return;
     if (layoutSyncRaf) { cancelAnimationFrame(layoutSyncRaf); layoutSyncRaf = 0; }
     if (!PRIMARY_CHART_IDS.some((id) => hostNeedsSync(id, false)) && !OPTIONAL_CHART_IDS.some((id) => hostNeedsSync(id, true))) return;
     try { syncingLayout = true; renderAllCharts(b); } finally { syncingLayout = false; }
@@ -483,14 +481,20 @@
 
   function disposeAll() {
     clearTimeout(alignTimer);
-    if (layoutSyncRaf) { cancelAnimationFrame(layoutSyncRaf); layoutSyncRaf = 0; }
+    if (layoutSyncRaf) { cancelAnimationFrame(layoutSyncRaf); layoutSyncRaf = 0; } if (densityRaf && typeof cancelAnimationFrame === "function") { cancelAnimationFrame(densityRaf); densityRaf = 0; }
     legendSoloModel = ""; modelLabelToKey = {}; V9.QuotaCaret?.clearCache?.();
     [pendingMap, resizeMap].forEach((m) => { m.forEach((fn) => { if (typeof fn === "function") fn(); }); m.clear(); });
     chartMap.forEach((c) => { if (c && !c.isDisposed()) c.dispose(); });
     chartMap.clear(); V9.Burndown?.dispose?.();
   }
 
-  window.addEventListener?.("v9-palette-changed", () => { if (V9.state?.bundle && (!V9.state.surfaceView || V9.state.surfaceView === "analytics")) scheduleRealign(); });
+  const isAnalyticsActive = () => Boolean(V9.state?.bundle && (!V9.state.cockpitView || V9.state.cockpitView === "analytics") && (!V9.state.surfaceView || V9.state.surfaceView === "analytics"));
+  const runDensityRealign = () => { densityRaf = 0; if (!isAnalyticsActive()) return; try { syncChartsOnLayout(V9.state.bundle); } catch (_e) {} try { scheduleRealign(); } catch (_e) {} };
+  if (window && typeof window.addEventListener === "function" && V9._v9ChartsListenersWin !== window) {
+    V9._v9ChartsListenersWin = window;
+    window.addEventListener("v9-palette-changed", () => { if (isAnalyticsActive()) scheduleRealign(); });
+    window.addEventListener("v9-density-changed", () => { const raf = typeof window.requestAnimationFrame === "function" ? window.requestAnimationFrame.bind(window) : (typeof requestAnimationFrame === "function" ? requestAnimationFrame : null); if (densityRaf) return; let ran = false; if (!raf) { runDensityRealign(); return; } try { densityRaf = raf(() => { ran = true; runDensityRealign(); }); if (ran) densityRaf = 0; } catch (_e) { densityRaf = 0; } });
+  }
 
   V9.Charts = { renderAllCharts, renderModelChart, renderWireChart, syncChartsOnLayout, disposeAll, scheduleRealign, highlightSeries, readThemeTokens, extractExplicitBins, binSeriesForDisplay, trimLeadingTrailingZeroBins, buildPrimaryDailyOptions, formatShortDateLabel };
 })();

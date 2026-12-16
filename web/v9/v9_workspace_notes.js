@@ -2,15 +2,14 @@
 /* AGY-Nexus /web/v9 — Unified Workspace Project Notes, @gemini Requests & Handoff History */
 (() => {
   "use strict";
-  const V9 = (window.AgyV9 = window.AgyV9 || {});
-  const isLiveAuth = (s = V9.state) => (typeof V9.isLiveAuthenticated === "function"
-    ? V9.isLiveAuthenticated()
-    : Boolean(s && !s.demoMode && (s.sessionUnlocked || s.passphrase)));
+  const root = typeof window !== "undefined" ? window : globalThis;
+  const V9 = (root.AgyV9 = root.AgyV9 || root.V9 || {});
+  if (!root.V9) root.V9 = V9;
+  const isLiveAuth = (s = V9.state) => (typeof V9.isLiveAuthenticated === "function" ? V9.isLiveAuthenticated() : Boolean(s && !s.demoMode && (s.sessionUnlocked || s.passphrase)));
 
-  const ns = { scope: "all", projectId: "", projectIds: [], unreadOnly: false, showHistory: false, selectedId: "", expandedIds: new Set(), expandedSeeded: false, bundle: null, reqSeq: 0, hostEl: null, lastSolo: "" };
-  const setHidden = (node, hide) => { if (!node) return; node.hidden = Boolean(hide); if (hide) node.setAttribute("hidden", ""); else node.removeAttribute("hidden"); };
-  const getDefaultHost = () => (typeof document !== "undefined" && typeof document.getElementById === "function"
-    ? (document.getElementById("v9RelaysHost") || document.getElementById("v9WsNotesPanel")) : null);
+  const ns = { scope: "all", projectId: "", projectIds: [], unreadOnly: false, showHistory: false, selectedId: "", visibleMessages: [], rowById: new Map(), pendingAdvanceIdx: -1, shellEl: null, mainEl: null, bundle: null, reqSeq: 0, hostEl: null, lastSolo: "" };
+  const noteId = (msg, idx) => String((msg && msg.id) || `note-${idx}`);
+  const getDefaultHost = () => (typeof document !== "undefined" && typeof document.getElementById === "function" ? (document.getElementById("v9RelaysHost") || document.getElementById("v9WsNotesPanel")) : null);
 
   function el(tag, clsOrAttrs, text, kids) {
     const node = document.createElement(tag);
@@ -29,25 +28,16 @@
   }
 
   const clearNode = (node) => { while (node && node.firstChild) node.removeChild(node.firstChild); };
-
   function fmtTs(input, fallback) {
-    if (input !== undefined && input !== null && input !== "" && typeof V9.fmtDateTime === "function") {
-      const out = V9.fmtDateTime(input);
-      if (out) return out;
-    }
+    if (input !== undefined && input !== null && input !== "" && typeof V9.fmtDateTime === "function") { const out = V9.fmtDateTime(input); if (out) return out; }
     return fallback ? String(fallback) : "";
   }
-
   function isGeminiRequest(msg) {
     return Boolean(msg && (msg.is_gemini_request || String(msg.scope || "").toLowerCase() === "gemini"
       || (Array.isArray(msg.target_project_ids) && msg.target_project_ids.some((id) => String(id).toLowerCase() === "gemini"))
       || (Array.isArray(msg.target_tags) && msg.target_tags.some((t) => String(t).toLowerCase() === "@gemini"))));
   }
-
-  function normalizeProjectIds(projectFilter) {
-    const raw = Array.isArray(projectFilter) ? projectFilter : String(projectFilter || "").split(",");
-    return raw.map((id) => String(id || "").trim().toLowerCase()).filter(Boolean);
-  }
+  const normalizeProjectIds = (projectFilter) => (Array.isArray(projectFilter) ? projectFilter : String(projectFilter || "").split(",")).map((id) => String(id || "").trim().toLowerCase()).filter(Boolean);
 
   function matchesProject(msg, projectFilter) {
     const targets = normalizeProjectIds(projectFilter);
@@ -204,64 +194,116 @@
     "", msg.what_and_why || "", msg.technical_nugget ? `\nTechnical Note:\n${msg.technical_nugget}` : "",
   ].filter((l, i) => l !== "" || i === 3).join("\n").trim();
 
+  function reconcileNoteReceipts(msg, targetSt, actorRaw, res) {
+    const mid = String(msg.id || ""), resMsg = Array.isArray(res?.messages) ? (res.messages.find((m) => m && String(m.id || "") === mid) || res.messages[0]) : null;
+    const src = resMsg && typeof resMsg === "object" ? resMsg : (res && typeof res === "object" ? res : null);
+    if (src) {
+      if (src.receipts && typeof src.receipts === "object") msg.receipts = Object.assign({}, msg.receipts || {}, src.receipts);
+      if (src.counts && typeof src.counts === "object") msg.counts = Object.assign({}, msg.counts || {}, src.counts);
+      if (src.receipt_details && typeof src.receipt_details === "object") { msg.receipt_details = src.receipt_details; return; }
+    }
+    const cp = res?.caller_project && typeof res.caller_project === "object" ? res.caller_project : null;
+    const norm = (v) => String(v || "").trim().toLowerCase().replace(/^@/, "");
+    let actorKey = norm(actorRaw || cp?.project_id || cp?.slug || cp?.project_name);
+    const rd = msg.receipt_details && typeof msg.receipt_details === "object" ? msg.receipt_details : null;
+    if (!actorKey && rd && Array.isArray(rd.unseen) && rd.unseen.length === 1) actorKey = norm(rd.unseen[0]?.project_id || rd.unseen[0]?.slug || rd.unseen[0]?.project_name);
+    if (!actorKey && msg.receipts && typeof msg.receipts === "object") {
+      const uns = Object.entries(msg.receipts).filter(([, r]) => !r?.status || String(r.status).toLowerCase() === "unseen").map(([k]) => k);
+      if (uns.length === 1) actorKey = norm(uns[0]);
+    }
+    if (!actorKey) return;
+    let moved = null;
+    if (rd) {
+      ["read", "accepted", "replied", "skipped", "unseen"].forEach((bk) => {
+        if (!Array.isArray(rd[bk])) return;
+        rd[bk] = rd[bk].filter((r) => { const hit = r && [r.project_id, r.slug, r.project_name, r.tag].some((v) => norm(v) === actorKey); if (hit && !moved) moved = r; return !hit; });
+      });
+      if (!moved && cp && norm(cp.project_id || cp.slug) === actorKey) moved = { project_id: cp.project_id || actorKey, project_name: cp.project_name || cp.slug || actorKey, slug: cp.slug || "", tag: cp.tag || "" };
+      if (moved) { moved.status = targetSt; (rd[targetSt] = Array.isArray(rd[targetSt]) ? rd[targetSt] : []).push(moved); }
+    }
+    if (msg.receipts && typeof msg.receipts === "object") {
+      const rKey = Object.keys(msg.receipts).find((k) => norm(k) === actorKey) || moved?.project_id || (cp?.project_id && norm(cp.project_id) === actorKey ? cp.project_id : "");
+      if (rKey) msg.receipts[rKey] = Object.assign({}, msg.receipts[rKey] || {}, { status: targetSt });
+    } else if (moved?.project_id) msg.receipts = { [moved.project_id]: { status: targetSt } };
+  }
+
+  const cloneMap = (o) => (o && typeof o === "object" ? Object.assign({}, o) : o);
+  const cloneReceipts = (rd) => (!rd || typeof rd !== "object" ? rd : Object.assign({}, rd, Object.fromEntries(["read", "accepted", "replied", "skipped", "unseen"].filter((k) => Array.isArray(rd[k])).map((k) => [k, rd[k].map(cloneMap)]))));
+  function snapshotNoteState(msg, bundle) {
+    const receipts = msg.receipts && typeof msg.receipts === "object" ? Object.fromEntries(Object.entries(msg.receipts).map(([k, v]) => [k, cloneMap(v)])) : msg.receipts;
+    const projUnread = Array.isArray(bundle?.project_statuses) ? bundle.project_statuses.map((p) => (p && typeof p === "object" && Object.prototype.hasOwnProperty.call(p, "unread_count") ? { p, v: p.unread_count } : null)).filter(Boolean) : [];
+    return { hasSt: Object.prototype.hasOwnProperty.call(msg, "my_status"), st: msg.my_status, counts: cloneMap(msg.counts), bc: cloneMap(bundle?.counts), receipts, rd: cloneReceipts(msg.receipt_details), projUnread, adv: ns.pendingAdvanceIdx };
+  }
+  function restoreNoteState(msg, bundle, s) {
+    if (!s) return;
+    if (s.hasSt) msg.my_status = s.st; else delete msg.my_status;
+    if (s.counts !== undefined) msg.counts = s.counts; if (s.receipts !== undefined) msg.receipts = s.receipts; if (s.rd !== undefined) msg.receipt_details = s.rd;
+    if (bundle && s.bc !== undefined) bundle.counts = s.bc;
+    s.projUnread.forEach((e) => { e.p.unread_count = e.v; }); ns.pendingAdvanceIdx = s.adv;
+  }
+
   async function markNoteStatus(msg, status = "read") {
     if (!msg) return;
-    const targetSt = String(status || "read").trim().toLowerCase() === "skipped" ? "skipped" : "read", mid = String(msg.id || "");
-    if (mid) ns.expandedIds.add(mid);
+    const rawSt = String(status || "read").trim().toLowerCase(), mid = String(msg.id || "");
+    const targetSt = rawSt === "skipped" ? "skipped" : (rawSt === "unseen" || rawSt === "unread" ? "unseen" : "read");
+    const callerProj = String(V9.state?.soloProject || "").trim(), wasUnread = isUnreadNote(msg);
+    const actor = callerProj || String(ns.projectId || ns.bundle?.caller_project_id || ns.bundle?.caller_project || "").trim();
+    const prevSt = String(msg.my_status || (wasUnread ? "unseen" : "read")).toLowerCase(), seq = ns.reqSeq, origBundle = ns.bundle, snap = snapshotNoteState(msg, origBundle);
+    const drawerEl = typeof document !== "undefined" ? (document.getElementById?.("v9RelayDrawer") || ns.shellEl?.querySelector?.("#v9RelayDrawer")) : null;
+    const wasDrawerFocus = Boolean(V9.RelayDrawer?.isOpen?.() && typeof document !== "undefined" && document.activeElement && drawerEl?.contains?.(document.activeElement));
+    if (ns.selectedId === mid && (targetSt === "read" || targetSt === "skipped")) { const idx = ns.visibleMessages.findIndex((m, i) => noteId(m, i) === mid); if (idx >= 0) ns.pendingAdvanceIdx = idx; }
     msg.my_status = targetSt;
-    if (msg.counts && Number(msg.counts.unseen || 0) > 0) {
-      msg.counts.unseen = Math.max(0, Number(msg.counts.unseen) - 1);
-      msg.counts[targetSt] = Number(msg.counts[targetSt] || 0) + 1;
+    if (wasUnread && targetSt !== "unseen") {
+      if (msg.counts && Number(msg.counts.unseen || 0) > 0) { msg.counts.unseen = Math.max(0, Number(msg.counts.unseen) - 1); msg.counts[targetSt] = Number(msg.counts[targetSt] || 0) + 1; }
+      if (origBundle?.counts && Number(origBundle.counts.unread_count || 0) > 0) origBundle.counts.unread_count -= 1;
+    } else if (!wasUnread && targetSt === "unseen") {
+      if (msg.counts) { if (Number(msg.counts[prevSt] || 0) > 0) msg.counts[prevSt] = Math.max(0, Number(msg.counts[prevSt]) - 1); msg.counts.unseen = Number(msg.counts.unseen || 0) + 1; }
+      if (origBundle?.counts) origBundle.counts.unread_count = Number(origBundle.counts.unread_count || 0) + 1;
     }
-    if (ns.bundle?.counts && Number(ns.bundle.counts.unread_count || 0) > 0) ns.bundle.counts.unread_count -= 1;
+    reconcileNoteReceipts(msg, targetSt, actor, null);
     if (!V9.state?.demoMode && isLiveAuth() && typeof V9.apiFetch === "function" && msg.id) {
-      const body = { note_id: msg.id, status: targetSt }, callerProj = String(V9.state?.soloProject || "").trim();
-      if (callerProj) body.caller_project = callerProj;
-      const ep = targetSt === "skipped" ? "/web/api/workspace-notes/mark-status" : "/web/api/workspace-notes/read";
-      try { await V9.apiFetch(ep, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(body) }); } catch (_err) {}
+      const body = callerProj ? { note_id: msg.id, status: targetSt, caller_project: callerProj } : { note_id: msg.id, status: targetSt };
+      const ep = targetSt === "read" ? "/web/api/workspace-notes/read" : "/web/api/workspace-notes/mark-status";
+      let res = null, reqErr = null;
+      try { res = await V9.apiFetch(ep, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(body) }); } catch (err) { reqErr = err; }
+      if (seq !== ns.reqSeq || origBundle !== ns.bundle) return;
+      if (reqErr || (res && res.ok === false)) {
+        restoreNoteState(msg, origBundle, snap);
+        const stCode = reqErr?.status || res?.status;
+        if (stCode === 401 || stCode === 403) { V9.handleUnauthorized?.("Session locked — enter passphrase to view Relays."); return; }
+        if (typeof isLiveAuth === "function" && !isLiveAuth()) return;
+        V9.showToast?.("Could not update relay status"); render(ns.hostEl, origBundle); V9.CockpitNav?.syncChrome?.(); return;
+      }
+      if (typeof isLiveAuth === "function" && !isLiveAuth()) return;
+      if (res && typeof res === "object") reconcileNoteReceipts(msg, targetSt, actor, res);
     }
-    V9.showToast?.(targetSt === "skipped" ? "Note skipped" : "Marked read");
-    render(ns.hostEl, ns.bundle); V9.CockpitNav?.syncChrome?.();
+    if (seq !== ns.reqSeq || origBundle !== ns.bundle) return;
+    V9.showToast?.(targetSt === "skipped" ? "Note skipped" : (targetSt === "unseen" ? "Marked unread" : "Marked read"));
+    render(ns.hostEl, origBundle);
+    if (wasDrawerFocus && ns.unreadOnly && ns.visibleMessages.length === 0) ns.hostEl?.querySelector?.(".va-empty-actions button")?.focus?.();
+    V9.CockpitNav?.syncChrome?.();
   }
 
   function renderLockedPreview(containerEl, counts) {
     const host = containerEl || ns.hostEl || getDefaultHost();
     if (!host || typeof document.createElement !== "function") return null;
+    V9.RelayDrawer?.close?.({ restoreFocus: false }); ns.shellEl = null; ns.mainEl = null; ns.rowById.clear();
     const c = counts && typeof counts === "object" ? counts : {};
     const stats = [["Active 30d", c.active_30d_count], ["Unread", c.unread_count], ["Directed", c.directed_count], ["Stale", c.stale_count], ["Superseded", c.superseded_count], ["Active Projects", c.active_projects_count]]
       .map(([lbl, val]) => el("div", "v9-ws-notes-locked-stat", null, [el("dt", "v9-ws-notes-locked-lbl", lbl), el("dd", "v9-ws-notes-locked-val", String(Math.max(0, Number(val) || 0)))]));
     const card = el("section", { class: "v9-ws-notes-locked-card", "aria-label": "Relays locked summary" }, null, [
       el("div", "v9-ws-notes-locked-hdr", null, [el("span", "va-kicker", "Relays · 30d Summary"), el("span", { class: "v9-ws-notes-badge", "data-tone": "warn" }, "Locked")]),
-      el("dl", "v9-ws-notes-locked-grid", null, stats),
-      el("p", "v9-ws-notes-locked-prompt", "Sign in to Studio to view relays, @gemini requests, and project status."),
+      el("dl", "v9-ws-notes-locked-grid", null, stats), el("p", "v9-ws-notes-locked-prompt", "Sign in to Studio to view relays, @gemini requests, and project status."),
     ]);
     clearNode(host); host.appendChild(card); return card;
   }
 
-  function buildToolbar(bundle, unreadCount, visibleCount, precomputedChips, activeProjIds, isScoped, scopedLabel) {
+  function buildToolbar(bundle, unreadCount, visibleCount, scopedLabel) {
     const scopeBtns = [["all", "All"], ...collectBundleGroups(bundle).map((g) => [g.tag, g.label]), ["directed", "Directed"], ["gemini", "Gemini"]].map(([key, label]) => {
       const b = el("button", { type: "button", class: "va-tb-btn", "data-v9-notes-scope": key, "data-scope": key, "aria-pressed": ns.scope === key ? "true" : "false" }, label);
       b.addEventListener("click", () => { if (ns.scope !== key) { ns.scope = key; loadAndRender(ns.hostEl); } });
       return b;
     });
-    const chips = isScoped ? [] : (Array.isArray(precomputedChips) ? precomputedChips : collectProjectChips(bundle));
-    const activeSet = new Set(normalizeProjectIds(Array.isArray(activeProjIds) ? activeProjIds : resolveActiveScope(chips, bundle).ids));
-    let projSelect = null, selectedVal = "";
-    if (!isScoped) {
-      const opts = [el("option", { value: "" }, "All Projects"), ...chips.map((p) => {
-        const ids = Array.isArray(p.projectIds) && p.projectIds.length ? p.projectIds : [p.id], opt = el("option", { value: p.id }, p.label);
-        if (ids.some((pid) => activeSet.has(String(pid || "").trim().toLowerCase()))) { opt.selected = true; selectedVal = p.id; }
-        return opt;
-      })];
-      if (!selectedVal && opts.length) opts[0].selected = true;
-      projSelect = el("select", { id: "v9WsNotesProjSelect", class: "v9-select", "aria-label": "Filter relays by project" }, null, opts);
-      projSelect.value = selectedVal;
-      projSelect.addEventListener("change", () => {
-        const val = String(projSelect.value || "").trim(), hit = val ? chips.find((c) => c.id === val) : null;
-        ns.projectId = val; ns.projectIds = hit?.projectIds?.length ? hit.projectIds.slice() : (val ? [val] : []);
-        loadAndRender(ns.hostEl);
-      });
-    }
     const mkSwitch = (id, text, checked, onChange) => {
       const chk = el("input", { id, class: "v9-sr-only", type: "checkbox" });
       chk.checked = Boolean(checked); if (checked) chk.setAttribute("checked", "");
@@ -272,25 +314,8 @@
     refreshBtn.addEventListener("click", () => refresh());
     return el("div", "v9-ws-notes-toolbar", null, [
       el("div", "v9-ws-notes-toolbar-brand", null, [el("h2", "v9-ws-notes-title", scopedLabel ? `${scopedLabel} · Relays` : "Relays"), el("span", "v9-ws-notes-count", null, [el("span", "v9-ws-notes-unread-meta", `${unreadCount} unread · `), el("span", "v9-meta-inline", `${visibleCount} ${visibleCount === 1 ? "note" : "notes"}`)])]),
-      el("div", "v9-ws-notes-toolbar-controls", null, [
-        el("div", { class: "va-tb-group", role: "group", "aria-label": "Filter notes by scope" }, null, scopeBtns), projSelect,
-        mkSwitch("v9WsNotesUnreadChk", "Unread Only", ns.unreadOnly, (v) => { ns.unreadOnly = v; loadAndRender(ns.hostEl); }),
-        mkSwitch("v9WsNotesHistoryChk", "History", ns.showHistory, (v) => { ns.showHistory = v; loadAndRender(ns.hostEl); }), refreshBtn,
-      ]),
+      el("div", "v9-ws-notes-toolbar-controls", null, [el("div", { class: "va-tb-group", role: "group", "aria-label": "Filter notes by scope" }, null, scopeBtns), mkSwitch("v9WsNotesUnreadChk", "Unread Only", ns.unreadOnly, (v) => { ns.unreadOnly = v; loadAndRender(ns.hostEl); }), mkSwitch("v9WsNotesHistoryChk", "History", ns.showHistory, (v) => { ns.showHistory = v; loadAndRender(ns.hostEl); }), refreshBtn]),
     ]);
-  }
-
-  function buildStatusStrip(statuses) {
-    const cards = (Array.isArray(statuses) ? statuses : []).filter((s) => s && typeof s === "object").map((item) => {
-      const tsStr = fmtTs(item.updated_ts || item.updated_at, item.age);
-      return el("article", { class: item.is_stale ? "v9-ws-notes-status-card is-stale" : "v9-ws-notes-status-card" }, null, [
-        el("div", "v9-ws-notes-status-top", null, [el("span", "v9-ws-notes-status-name", item.project_name || item.slug || item.project_id || "Project"), tsStr ? el("span", "v9-ws-notes-age", tsStr) : null]),
-        el("div", "v9-ws-notes-status-line", `Working: ${item.working_on_now || "—"}`),
-        el("div", "v9-ws-notes-status-line", `Up Next: ${item.up_next || "—"}`),
-      ]);
-    });
-    const board = el("details", "v9-ws-notes-status-board", null, [el("summary", "v9-ws-notes-section-summary", `Project Status (${cards.length})`), el("div", "v9-ws-notes-status-strip", null, cards)]);
-    board.open = false; return board;
   }
 
   function buildHandoffStrip(bundle, activeProjIds) {
@@ -311,118 +336,80 @@
     wrap.open = stagedCount > 0 || (ns.showHistory && list.length > 0); return wrap;
   }
 
-  function buildReferenceList(refs) {
-    const items = (Array.isArray(refs) ? refs : []).filter((r) => r && typeof r === "object").map((r) => {
-      const sym = String(r.symbol || "").trim(), status = String(r.symbol_status || "").trim(), isStale = Boolean(r.symbol_stale || status === "STALE SYMBOL" || status === "SYMBOL_MISSING");
-      return el("li", "v9-ws-notes-ref-item", null, [
-        el("div", "v9-ws-notes-ref-main", null, [
-          r.repo_commit || r.commit ? el("code", "v9-ws-notes-code-chip", r.repo_commit || r.commit) : null, r.path_span || r.path ? el("code", "v9-ws-notes-code-chip", r.path_span || r.path) : null,
-          sym ? el("code", "v9-ws-notes-badge", sym.startsWith("#") ? sym : `#${sym}`) : null,
-          isStale ? el("span", { class: "v9-ws-notes-badge", "data-tone": "warn" }, String(r.stale_label || "").trim() || "[STALE SYMBOL]") : null,
-          r.session_id ? el("span", { class: "v9-ws-notes-badge", "data-tone": "muted" }, r.session_id) : null,
-        ]),
-        r.note ? el("p", "v9-ws-notes-ref-note", r.note) : null,
-      ]);
+  function selectNoteInPlace(targetId) {
+    const nextId = String(targetId || "");
+    ns.selectedId = nextId; V9.WorkspacesState?.setNotesSelectedId?.(nextId);
+    let hit = null;
+    ns.rowById.forEach((btn, id) => {
+      const active = Boolean(nextId && id === nextId);
+      btn.classList?.toggle?.("is-selected", active);
+      if (active) { btn.setAttribute("aria-current", "true"); hit = btn; } else btn.removeAttribute?.("aria-current");
     });
-    return el("section", "v9-ws-notes-sec", null, [el("h4", "v9-ws-notes-sec-lbl", "References"), el("ul", "v9-ws-notes-ref-list", null, items)]);
+    return hit;
   }
+  const buildDrawerOpts = (msg, messages, idx, triggerEl) => ({
+    msg, messages, index: idx, selectedId: noteId(msg, idx), hostEl: ns.hostEl, shellEl: ns.shellEl, mainEl: ns.mainEl, triggerEl,
+    onSelect: (_m, nextId) => selectNoteInPlace(nextId), onMarkStatus: (targetMsg, targetSt) => markNoteStatus(targetMsg, targetSt),
+    onCopy: (txt, lbl) => copyString(txt, lbl), formatRoute, fmtTs, isUnreadNote, isGeminiRequest, buildCopyPayload,
+  });
+  const selectAndOpenNote = (msg, mid, idx, triggerEl) => V9.RelayDrawer?.open?.(buildDrawerOpts(msg, ns.visibleMessages, idx, selectNoteInPlace(mid) || triggerEl));
 
-  function buildReceiptSection(msg) {
-    const rows = [], seen = new Set(), rd = msg.receipt_details && typeof msg.receipt_details === "object" ? msg.receipt_details : null;
-    ["read", "accepted", "replied", "skipped", "unseen"].forEach((st) => (rd && Array.isArray(rd[st]) ? rd[st] : []).forEach((r) => {
-      const pid = String(r?.project_id || r?.slug || r?.project_name || "");
-      if (pid && !seen.has(pid)) { seen.add(pid); rows.push({ label: r.project_name || r.slug || pid, status: st }); }
-    }));
-    if (!rows.length && msg.receipts && typeof msg.receipts === "object") Object.entries(msg.receipts).forEach(([pid, r]) => {
-      if (pid && !seen.has(pid)) { seen.add(pid); rows.push({ label: pid, status: String(r?.status || "unseen") }); }
-    });
-    return rows.length ? el("section", "v9-ws-notes-sec", null, [el("h4", "v9-ws-notes-sec-lbl", "Project Receipts"), el("div", "v9-ws-notes-receipts", null, rows.map((r) => el("span", { class: "v9-ws-notes-receipt-chip", "data-receipt-status": r.status }, `${r.label}: ${r.status}`)))]) : null;
-  }
-
-  function buildNoteActionsBar(msg, expanded) {
-    const unread = isUnreadNote(msg), btn = (act, label, extra) => el("button", Object.assign({ type: "button", class: "v9-card-action-btn", "data-relay-action": act }, extra || {}), label);
-    const markBtn = unread ? btn("mark-read", "Mark Read", { "data-tone": "accent" }) : null;
-    const skipBtn = unread ? btn("skip", "Skip") : null, copyNoteBtn = btn("copy-note", "Copy Note");
-    if (markBtn) markBtn.addEventListener("click", () => markNoteStatus(msg, "read"));
-    if (skipBtn) skipBtn.addEventListener("click", () => markNoteStatus(msg, "skipped"));
-    copyNoteBtn.addEventListener("click", () => copyString(buildCopyPayload(msg), "Note copied"));
-    const metaBadges = el("div", "v9-ws-notes-badges", null, [msg.area ? el("span", "v9-ws-notes-badge", msg.area) : null, isGeminiRequest(msg) ? el("span", { class: "v9-ws-notes-badge", "data-tone": "gemini" }, "@gemini Requests") : null, msg.superseded_by ? el("span", { class: "v9-ws-notes-badge", "data-tone": "muted" }, `Superseded by ${msg.superseded_by}`) : null]);
-    const bar = el("div", "v9-ws-notes-card-actions-bar", null, [metaBadges, el("div", "v9-ws-notes-actions", null, [markBtn, skipBtn, copyNoteBtn])]);
-    setHidden(bar, !expanded); return bar;
-  }
-
-  function buildNoteBody(msg, bodyId, hdrId, expanded) {
-    const secs = [el("section", "v9-ws-notes-sec", null, [el("h4", "v9-ws-notes-sec-lbl", "What & Why"), ...String(msg.what_and_why || "No description provided.").split(/\n{2,}/).map((p) => el("p", "v9-ws-notes-prose", p.trim()))])];
-    const nugget = String(msg.technical_nugget || "").trim();
-    if (nugget) {
-      const copyTechBtn = el("button", { type: "button", class: "v9-card-action-btn", "data-relay-action": "copy-tech" }, "Copy Technical Note");
-      copyTechBtn.addEventListener("click", () => copyString(nugget, "Technical note copied"));
-      secs.push(el("section", "v9-ws-notes-sec", null, [el("div", "v9-ws-notes-sec-hdr", null, [el("h4", "v9-ws-notes-sec-lbl", "Technical Note"), copyTechBtn]), el("pre", { class: "v9-ws-notes-code", tabindex: "0" }, null, [el("code", "", nugget)])]));
-    }
-    const receiptsSec = buildReceiptSection(msg); if (receiptsSec) secs.push(receiptsSec);
-    if (Array.isArray(msg.references) && msg.references.length) secs.push(buildReferenceList(msg.references));
-    const body = el("div", { id: bodyId, class: "v9-ws-notes-card-body", role: "region", "aria-labelledby": hdrId }, null, [el("div", "v9-ws-notes-card-body-inner", null, secs)]);
-    setHidden(body, !expanded); return body;
-  }
-
-  function buildNotesAccordion(messages) {
-    if (!ns.expandedSeeded) {
-      const dm = ns.selectedId && messages.find((m, i) => String(m.id || `note-${i}`) === ns.selectedId), seed = dm || messages.find((m) => isUnreadNote(m));
-      if (seed) { const sid = String(seed.id || `note-${messages.indexOf(seed)}`); ns.expandedIds.add(sid); ns.selectedId = sid; V9.WorkspacesState?.setNotesSelectedId?.(sid); }
-    }
-    const list = el("div", "v9-ws-notes-list");
+  function buildNotesList(messages) {
+    ns.rowById.clear();
+    const list = el("div", { class: "v9-ws-notes-list", role: "list", "aria-label": "Relay inbox" });
     messages.forEach((msg, idx) => {
-      const mid = String(msg.id || `note-${idx}`), expanded = ns.expandedIds.has(mid), unread = isUnreadNote(msg), tsStr = fmtTs(msg.created_ts || msg.created_at, msg.age || "");
-      const hasStale = Array.isArray(msg.references) && msg.references.some((r) => r && (r.symbol_stale || r.symbol_status === "STALE SYMBOL" || r.symbol_status === "SYMBOL_MISSING"));
-      const k = `${mid.replace(/[^a-zA-Z0-9_-]/g, "-")}-${idx}`, hdrId = `v9RelayHdr-${k}`, bodyId = `v9RelayBody-${k}`;
-      const hdrBtn = el("button", { type: "button", id: hdrId, class: "v9-ws-notes-row v9-ws-notes-card-hdr", "aria-expanded": expanded ? "true" : "false", "aria-controls": bodyId }, null, [
-        el("div", "v9-ws-notes-row-top", null, [
-          el("div", "v9-ws-notes-badges", null, [msg.kind ? el("span", { class: "v9-ws-notes-badge", "data-kind": msg.kind }, msg.kind) : null, isGeminiRequest(msg) ? el("span", { class: "v9-ws-notes-badge", "data-tone": "gemini" }, "@gemini") : null, hasStale ? el("span", { class: "v9-ws-notes-badge", "data-tone": "warn" }, "[STALE SYMBOL]") : null, msg.is_stale ? el("span", { class: "v9-ws-notes-badge", "data-tone": "warn" }, "Stale") : null, unread ? el("span", { class: "v9-ws-notes-badge", "data-tone": "accent" }, "Unread") : null]),
-          el("span", "v9-ws-notes-card-hdr-right", null, [tsStr ? el("span", "v9-ws-notes-age", tsStr) : null, el("span", { class: "v9-ws-notes-chevron", "aria-hidden": "true" })]),
-        ]),
-        el("span", "v9-ws-notes-summary", msg.summary || msg.header || mid), el("span", "v9-ws-notes-route", formatRoute(msg)),
+      const mid = noteId(msg, idx), selected = Boolean(ns.selectedId && mid === ns.selectedId), unread = isUnreadNote(msg), tsStr = fmtTs(msg.created_ts || msg.created_at, msg.age || "");
+      const unreadEl = unread ? el("span", "v9-ws-notes-unread", null, [el("span", { class: "v9-ws-notes-unread-dot", "aria-hidden": "true" }), el("span", "sr-only", "Unread")]) : null;
+      const badgeNodes = [];
+      if (msg.kind) badgeNodes.push(el("span", { class: "v9-ws-notes-badge", "data-kind": msg.kind }, msg.kind));
+      if (isGeminiRequest(msg) && badgeNodes.length < 2) badgeNodes.push(el("span", { class: "v9-ws-notes-badge", "data-tone": "gemini" }, "@gemini"));
+      else if (msg.is_stale && badgeNodes.length < 2) badgeNodes.push(el("span", { class: "v9-ws-notes-badge", "data-tone": "warn" }, "Stale"));
+      const rowAttrs = { type: "button", class: selected ? "v9-ws-notes-row is-selected" : "v9-ws-notes-row", "data-note-id": mid, "data-unread": unread ? "true" : "false" };
+      if (selected) rowAttrs["aria-current"] = "true";
+      const rowBtn = el("button", rowAttrs, null, [
+        el("div", "v9-ws-notes-row-top", null, [el("div", "v9-ws-notes-row-main", null, [unreadEl, el("span", "v9-ws-notes-summary", msg.summary || msg.header || mid)]), tsStr ? el("span", "v9-ws-notes-age", tsStr) : null]),
+        el("div", "v9-ws-notes-row-meta", null, [badgeNodes.length ? el("div", "v9-ws-notes-badges", null, badgeNodes) : null, el("span", "v9-ws-notes-route", formatRoute(msg))]),
       ]);
-      const actionsBar = buildNoteActionsBar(msg, expanded), bodyEl = buildNoteBody(msg, bodyId, hdrId, expanded);
-      const card = el("article", { class: "v9-ws-notes-card", "data-note-id": mid, "data-expanded": expanded ? "true" : "false", "data-unread": unread ? "true" : "false" }, null, [el("header", "v9-ws-notes-card-top", null, [hdrBtn, actionsBar]), bodyEl]);
-      hdrBtn.addEventListener("click", () => {
-        const nextOpen = !ns.expandedIds.has(mid); ns.expandedSeeded = true;
-        if (nextOpen) { ns.expandedIds.add(mid); ns.selectedId = mid; } else { ns.expandedIds.delete(mid); if (ns.selectedId === mid) ns.selectedId = ""; }
-        V9.WorkspacesState?.setNotesSelectedId?.(ns.selectedId);
-        card.setAttribute("data-expanded", nextOpen ? "true" : "false"); hdrBtn.setAttribute("aria-expanded", nextOpen ? "true" : "false");
-        setHidden(actionsBar, !nextOpen); setHidden(bodyEl, !nextOpen);
-      });
-      list.appendChild(card);
+      rowBtn.addEventListener("click", () => selectAndOpenNote(msg, mid, idx, rowBtn));
+      rowBtn.addEventListener("keydown", (ev) => { if (ev && (ev.key === "Enter" || ev.key === " ")) { ev.preventDefault(); selectAndOpenNote(msg, mid, idx, rowBtn); } });
+      ns.rowById.set(mid, rowBtn);
+      list.appendChild(rowBtn);
     });
     return list;
   }
 
   function syncScopeState(opts) {
-    const o = opts && typeof opts === "object" ? opts : {};
+    const o = opts && typeof opts === "object" ? opts : {}, solo = String(V9.state?.soloProject || "").trim();
     if (o.scope) ns.scope = o.scope;
-    const solo = String(V9.state?.soloProject || "").trim();
-    if ("projectId" in o) {
-      ns.projectId = String(o.projectId || "");
-      ns.projectIds = Array.isArray(o.projectIds) ? o.projectIds.filter(Boolean) : (ns.projectId ? [ns.projectId] : []);
-    } else if (Array.isArray(o.projectIds)) {
-      ns.projectIds = o.projectIds.filter(Boolean);
-      ns.projectId = ns.projectIds[0] || "";
-    } else if (solo) {
-      if (ns.lastSolo !== solo || !ns.projectId) { ns.projectId = solo; ns.projectIds = []; }
-    } else if (ns.lastSolo) { ns.projectId = ""; ns.projectIds = []; }
-    ns.lastSolo = solo;
+    ns.projectId = solo; ns.projectIds = solo ? [solo] : []; ns.lastSolo = solo;
   }
 
   function renderEmptyState(isError, errMsg) {
     const btn = el("button", { type: "button", class: "v9-nav-btn v9-btn-primary" }, isError ? "Retry" : "Reset filters");
-    btn.addEventListener("click", () => {
-      if (!isError) { ns.scope = "all"; ns.unreadOnly = false; ns.showHistory = false; if (!String(V9.state?.soloProject || "").trim()) { ns.projectId = ""; ns.projectIds = []; } }
-      loadAndRender(ns.hostEl);
-    });
+    btn.addEventListener("click", () => { if (!isError) { ns.scope = "all"; ns.unreadOnly = false; ns.showHistory = false; } loadAndRender(ns.hostEl); });
     return el("section", { class: "va-empty-state", "data-kind": isError ? "stale" : "filtered" }, null, [
       el("h3", "va-empty-title", isError ? "Relays unavailable" : "No matching relays"),
       el("p", "va-empty-copy", isError ? (errMsg || "Could not load workspace relays.") : "Adjust scope, project, or history filters to view relays."),
       el("div", "va-empty-actions", null, [btn]),
     ]);
+  }
+
+  function ensureRelaysShell(host) {
+    if (ns.shellEl && ns.mainEl && ns.shellEl.parentNode === host && ns.mainEl.parentNode === ns.shellEl) { clearNode(ns.mainEl); return { shell: ns.shellEl, main: ns.mainEl }; }
+    clearNode(host); ns.shellEl = el("div", "v9-ws-relays-shell"); ns.mainEl = el("div", "v9-ws-relays-main");
+    ns.shellEl.appendChild(ns.mainEl); host.appendChild(ns.shellEl); return { shell: ns.shellEl, main: ns.mainEl };
+  }
+
+  function reconcileSelection(messages) {
+    const list = Array.isArray(messages) ? messages : [];
+    let idx = ns.selectedId ? list.findIndex((m, i) => noteId(m, i) === ns.selectedId) : -1;
+    if (idx < 0 && ns.pendingAdvanceIdx >= 0) {
+      idx = list.length > 0 ? Math.min(ns.pendingAdvanceIdx, list.length - 1) : -1;
+      ns.selectedId = idx >= 0 ? noteId(list[idx], idx) : "";
+    } else if (idx < 0 && ns.selectedId) ns.selectedId = "";
+    ns.pendingAdvanceIdx = -1;
+    V9.WorkspacesState?.setNotesSelectedId?.(ns.selectedId);
+    return idx;
   }
 
   function render(containerEl, data) {
@@ -431,32 +418,31 @@
     ns.hostEl = host;
     const bundle = data && typeof data === "object" ? data : (ns.bundle || { ok: true, project_statuses: [], messages: [], counts: {} });
     if (bundle.locked === true) { renderLockedPreview(host, bundle.counts); return; }
-    ns.bundle = bundle; if (V9.state) V9.state.notesData = bundle;
+    ns.bundle = bundle;
+    if (V9.state) V9.state.notesData = bundle;
     syncScopeState();
     const groups = collectBundleGroups(bundle), rawSc = String(ns.scope || "all").trim().toLowerCase();
     const sc = ["all", "group", "directed", "gemini"].includes(rawSc) ? rawSc : (normGroupTag(rawSc) || "all");
     ns.scope = (["all", "group", "directed", "gemini"].includes(sc) || groups.some((g) => g.tag === sc)) ? sc : "all";
-    const isScoped = Boolean(String(V9.state?.soloProject || "").trim());
+    const isScoped = Boolean(ns.projectId);
     const projChips = collectProjectChips(bundle), scopeInfo = resolveActiveScope(projChips, bundle), activeProjIds = scopeInfo.ids;
     const messages = filterNotesLocally(bundle.messages, { scope: ns.scope, project_id: activeProjIds, unread_only: ns.unreadOnly, include_superseded: ns.showHistory });
+    ns.visibleMessages = messages;
+    const selectedIdx = reconcileSelection(messages);
     const signals = countSignals(bundle, V9.state && V9.state.wsTree), unreadCount = messages.filter(isUnreadNote).length;
-    const rawStatuses = Array.isArray(bundle.project_statuses) ? bundle.project_statuses : [], activeSet = new Set(normalizeProjectIds(activeProjIds));
-    const statuses = isScoped ? rawStatuses.filter((s) => s && [s.project_id, s.slug, s.project_name].some((v) => activeSet.has(String(v || "").trim().toLowerCase()))) : rawStatuses;
-    clearNode(host);
-    host.appendChild(buildToolbar(bundle, unreadCount, messages.length, projChips, activeProjIds, isScoped, isScoped ? scopeInfo.label : ""));
-    if (statuses.length) host.appendChild(buildStatusStrip(statuses));
-    if (host.id === "v9WsNotesPanel") host.appendChild(buildHandoffStrip(bundle, activeProjIds));
-    host.appendChild(messages.length ? buildNotesAccordion(messages) : renderEmptyState(false, ""));
+    const { shell, main } = ensureRelaysShell(host);
+    main.appendChild(buildToolbar(bundle, unreadCount, messages.length, isScoped ? scopeInfo.label : ""));
+    if (host.id === "v9WsNotesPanel") main.appendChild(buildHandoffStrip(bundle, activeProjIds));
+    if (messages.length) main.appendChild(buildNotesList(messages));
+    else { ns.rowById.clear(); main.appendChild(renderEmptyState(false, "")); }
+    if (V9.RelayDrawer?.isOpen?.()) {
+      if (selectedIdx >= 0) V9.RelayDrawer.sync(buildDrawerOpts(messages[selectedIdx], messages, selectedIdx, ns.rowById.get(ns.selectedId) || null));
+      else V9.RelayDrawer.close({ restoreFocus: false });
+    }
     V9.Workspace?.updateSignals?.(bundle, signals);
   }
-
   const fetchLiveNotes = (qs) => V9.apiFetch(`/web/api/workspace-notes?${qs}`);
-  async function fetchLockedPreview() {
-    const base = typeof V9.getBasePath === "function" ? V9.getBasePath() : "";
-    const res = await fetch(`${base}/web/api/workspace-notes`, { headers: { Accept: "application/json" } });
-    return res && res.ok ? res.json() : null;
-  }
-
+  async function fetchLockedPreview() { const base = typeof V9.getBasePath === "function" ? V9.getBasePath() : ""; const res = await fetch(`${base}/web/api/workspace-notes`, { headers: { Accept: "application/json" } }); return res && res.ok ? res.json() : null; }
   async function loadAndRender(containerEl, opts) {
     const host = containerEl || ns.hostEl || getDefaultHost();
     if (host) ns.hostEl = host;
@@ -471,24 +457,23 @@
         const qs = new URLSearchParams({ scope: "all", unread_only: "0", days: "30", include_superseded: "1" });
         if (ns.projectId) qs.set("caller_project", ns.projectId);
         data = await fetchLiveNotes(qs.toString());
-      } else { data = await fetchLockedPreview(); }
+      } else data = await fetchLockedPreview();
       if (seq !== ns.reqSeq) return null;
       if (!data || data.locked === true) { renderLockedPreview(host, data && data.counts); return data; }
       render(host, data); return data;
     } catch (err) {
       if (seq !== ns.reqSeq) return null;
       if (err && (err.status === 401 || err.status === 403)) { V9.handleUnauthorized?.("Session locked — enter passphrase to view Relays."); return null; }
-      if (host) { clearNode(host); host.appendChild(renderEmptyState(true, err && err.message)); }
+      if (host) { V9.RelayDrawer?.close?.({ restoreFocus: false }); ns.shellEl = null; ns.mainEl = null; ns.rowById.clear(); clearNode(host); host.appendChild(renderEmptyState(true, err && err.message)); }
       return null;
     }
   }
-
   const refresh = () => loadAndRender(ns.hostEl), setSubView = (sub) => V9.Workspace?.setSubView?.(sub);
   function reset() {
     ns.reqSeq += 1; ns.scope = "all"; ns.projectId = ""; ns.projectIds = []; ns.unreadOnly = false; ns.showHistory = false;
-    ns.selectedId = ""; ns.expandedIds.clear(); ns.expandedSeeded = false; ns.bundle = null; ns.lastSolo = "";
+    ns.selectedId = ""; ns.visibleMessages = []; ns.rowById.clear(); ns.pendingAdvanceIdx = -1; ns.shellEl = null; ns.mainEl = null; ns.bundle = null; ns.lastSolo = "";
+    V9.RelayDrawer?.reset?.();
     clearNode(ns.hostEl || getDefaultHost());
   }
-
   V9.WorkspaceNotes = { loadAndRender, render, refresh, setSubView, reset, renderLockedPreview, filterNotesLocally, countSignals, collectProjectChips, normGroupTag, msgGroupTags, collectBundleGroups, formatRoute };
 })();

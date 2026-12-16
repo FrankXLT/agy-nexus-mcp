@@ -326,7 +326,7 @@ console.log(JSON.stringify({
 
 
 def test_ui_lock_cat4_stacking_seams_heatmap_and_wire_scatter(tmp_path: Path) -> None:
-    """Verify bottom-up largest-first stacking, borderWidth:0, 52w mobile heatmap w/o $, and log wire scatter."""
+    """Verify bottom-up largest-first stacking, 1px card-surface seam border, 52w mobile heatmap w/o $, and log wire scatter."""
     probe = r"""
 const homeB = V9.DemoAdapter.getDemoStatsBundle("month", "to_date", 0), t = V9.Charts.readThemeTokens();
 const [mOpt, sOpt, pOpt] = V9.Charts.buildPrimaryDailyOptions(homeB, "steps", t, 900);
@@ -335,7 +335,7 @@ const bpOpt = V9.BillingProjectChart.buildProjectCostOption(homeB, null, { width
 const sumArr = (a) => (Array.isArray(a) ? a.reduce((s, v) => s + Number(v || 0), 0) : 0);
 const checkStack = (opt) => {
   const bars = (opt?.series || []).filter((s) => s.type === "bar"), totals = bars.map((s) => sumArr(s.data));
-  return { count: bars.length, desc: totals.every((v, i) => i === 0 || totals[i - 1] >= v - 1e-6), zeroBorder: bars.every((s) => s.itemStyle?.borderWidth === 0), totals };
+  return { count: bars.length, desc: totals.every((v, i) => i === 0 || totals[i - 1] >= v - 1e-6), seamBorder: bars.every((s) => s.itemStyle?.borderWidth === 1 && Boolean(s.itemStyle?.borderColor) && s.itemStyle.borderColor !== "transparent"), totals };
 };
 V9.ErrorsCard.render(homeB);
 const errRects = elems.v9ErrorsCard.querySelectorAll(".v9-err-plot-bar");
@@ -365,7 +365,7 @@ console.log(JSON.stringify({
 """
     res = _run_lock_vm(tmp_path, "cat4_charts.cjs", probe)
     for k, st in res["stacks"].items():
-        assert st["count"] > 0 and st["zeroBorder"], f"Zero-border check failed for {k}: {st}"
+        assert st["count"] > 0 and st["seamBorder"], f"1px seam-border check failed for {k}: {st}"
         assert st["desc"], f"Bottom-up largest-first stacking failed for {k}: {st['totals']}"
     assert res["errClean"]
     ch_cfg = UI_LOCK["charts"]
@@ -683,7 +683,7 @@ def test_ui_lock_cat1_wide_caliper_tracks() -> None:
 
 
 def test_ui_lock_cat1_live_quota_3col_pacer_legend(tmp_path: Path) -> None:
-    """Enforce 3-col pool legend (Gemini Pool, Partner Pool, Metered API with 5h/7d) in JS & CSS."""
+    """Enforce color-only 3-col pool legend (Gemini Pool, Partner Pool, Metered API; no $, %, Cap) in JS & CSS."""
     css_cfg, ch = UI_LOCK["css_contracts"], UI_LOCK["chrome"]
     lq_rules = _extract_css_rules((V9_DIR / css_cfg["live_quota_css"]).read_text(encoding="utf-8"))
     has_grid = any(
@@ -704,6 +704,10 @@ console.log(JSON.stringify({ cls: f?.className || "", text: (f?.textContent || "
     assert "v9-lq-footer-legend" in lq_res["cls"] and lq_res["cols"] >= 3
     for token in [*ch["live_quota_footer_pools"], *ch["live_quota_footer_metrics"]]:
         assert token in lq_res["text"], f"Missing {token!r} in #v9LiveQuotaFooter: {lq_res['text']!r}"
+    for forbidden in ch["live_quota_footer_forbidden_tokens"]:
+        assert forbidden not in lq_res["text"], (
+            f"Color-Only #v9LiveQuotaFooter must NOT contain {forbidden!r}: {lq_res['text']!r}"
+        )
 
 
 def test_ui_lock_cat1_quiet_row2_chrome() -> None:
@@ -1215,7 +1219,7 @@ console.log(JSON.stringify({ ledHide, ledShow, topChildCols, billChildCols }));
 
 
 def test_ui_lock_wave2_handoffs_relays_docs_and_auth(tmp_path: Path) -> None:
-    """Enforce Items 14, 15, 16: Handoffs loading/ellipsis, Relays chip & 860px split, list bottom pad, 860px gallery, mobile auth card."""
+    """Enforce Items 14, 15, 16: Handoffs loading/ellipsis, Wave 3C Relays drawer & single top-bar scope, list bottom pad, 860px gallery, mobile auth card."""
     w2 = UI_LOCK["wave2"]["handoffs_relays_docs_auth"]
     notes_rules = _extract_css_rules(_read_v9("v9_workspace_notes.css"))
     cockpit_rules = _extract_css_rules(_read_v9("v9_cockpit.css"))
@@ -1223,31 +1227,70 @@ def test_ui_lock_wave2_handoffs_relays_docs_and_auth(tmp_path: Path) -> None:
     shell_rules = _extract_css_rules(_read_v9("v9_shell.css"))
 
     probe = r"""
+ctx.document.removeEventListener = ctx.document.removeEventListener || (() => {});
+ctx.matchMedia = (q) => ({ matches: String(q || "").includes("819") && Number(ctx.innerWidth || 0) < 820, addEventListener() {}, removeEventListener() {}, addListener() {}, removeListener() {} });
+
 const host = seed("div", "v9HandoffsHost");
 V9.state.demoMode = false; V9.state.sessionUnlocked = true;
 V9.state.notesData = null; V9.state.wsTree = null; V9.state.wsTreeLoading = true;
 V9.HandoffsView.render(host);
 const loadingText = host.textContent || "";
 V9.state.wsTreeLoading = false;
-const longSummary = Array.from({ length: 30 }, () => "wordalpha").join(" ");
-V9.state.notesData = { handoff_tickets: [{ handoff_id: "h-1", title: "Short Title", status: "STAGED", summary: longSummary }] };
+const longTitle = Array.from({ length: 30 }, () => "wordalpha").join(" ");
+V9.state.notesData = {
+  handoff_tickets: [
+    { handoff_id: "h-1", title: longTitle, status: "STAGED", summary: "Brief summary" },
+    { handoff_id: "h-2", title: "Second Handoff", status: "IN_WORK" },
+  ],
+};
 V9.HandoffsView.render(host);
-const renderedSum = host.querySelector(".v9-handoff-summary")?.textContent || "";
-const cardBtns = (host.querySelectorAll(".v9-handoff-actions") || []).flatMap((a) => a.querySelectorAll("button") || []).map((b) => b.className || "");
+const legacyHoCards = (host.querySelectorAll(".v9-handoff-card") || []).length;
+const hoRows = host.querySelectorAll(".v9-ho-row") || [];
+const hoRowClasses = hoRows.map((r) => r.className || "");
+const renderedSum = hoRows[0]?.querySelector(".v9-ws-notes-summary")?.textContent || "";
+
+ctx.innerWidth = 860;
+hoRows[0]?.click();
+const hoDrawer = host.querySelector("#v9HandoffDrawer");
+const hoMain = host.querySelector(".v9-handoffs-main");
+const hoScrim = host.querySelector(".v9-ho-scrim");
+const hoDeskOpen = Boolean(V9.HandoffDrawer?.isOpen?.());
+const hoDeskAriaModal = hoDrawer?.getAttribute("aria-modal") || "";
+const hoDeskMainInert = Boolean(hoMain && (hoMain.inert || hoMain.getAttribute("inert") !== null));
+const hoDeskScrimOpen = Boolean(hoScrim && hoScrim.classList.contains("is-open") && !hoScrim.hidden);
+const hoDeskTitle = hoDrawer?.querySelector("#v9HandoffDrawerTitle")?.textContent || "";
+const hoActionBtns = (hoDrawer?.querySelector(".v9-ws-relay-actions")?.querySelectorAll("button") || []).map((b) => b.className || "");
+
+hoRows[1]?.click();
+const hoDeskTitleSecond = hoDrawer?.querySelector("#v9HandoffDrawerTitle")?.textContent || "";
+
+ctx.innerWidth = 390;
+ctx.dispatchEvent({ type: "resize" });
+const hoMobAriaModal = hoDrawer?.getAttribute("aria-modal") || "";
+const hoMobMainInert = Boolean(hoMain && (hoMain.inert || hoMain.getAttribute("inert") !== null));
+const hoMobScrimOpen = Boolean(hoScrim && hoScrim.classList.contains("is-open") && !hoScrim.hidden);
+V9.HandoffDrawer?.close?.({ restoreFocus: false });
+const hoClosedAfter = !V9.HandoffDrawer?.isOpen?.();
 
 const relaysHost = seed("div", "v9RelaysHost", elems.v9RelaysView);
 const noteBundle = {
   ok: true,
   active_projects: [{ project_id: "agy-nexus-mcp", label: "agy-nexus-mcp", count: 2 }],
+  project_statuses: [{ project_id: "agy-nexus-mcp", project_name: "agy-nexus-mcp", working_on_now: "Wave 3C", up_next: "Verify" }],
   handoff_tickets: [{ ticket_id: "t-1", project_id: "agy-nexus-mcp", status: "STAGED", title: "Finish cutover", age: "1h ago" }],
   messages: [
     {
-      id: "n-1", kind: "FYI", area: "ui", summary: "Relay test", scope: "oaw", recipient_count: 2,
-      sender_project_id: "agy-nexus-mcp", sender_tag: "@agy-nexus-mcp", what_and_why: "Body",
+      id: "n-1", kind: "FYI", area: "ui", summary: "Relay test one", scope: "oaw", recipient_count: 2,
+      sender_project_id: "agy-nexus-mcp", sender_tag: "@agy-nexus-mcp", what_and_why: "Body one",
+      my_status: "unseen", counts: { read: 0, skipped: 0, unseen: 1 },
+    },
+    {
+      id: "n-2", kind: "HANDOFF", area: "ui", summary: "Relay test two", scope: "directed", recipient_count: 1,
+      sender_project_id: "agy-nexus-mcp", sender_tag: "@agy-nexus-mcp", what_and_why: "Body two",
       my_status: "unseen", counts: { read: 0, skipped: 0, unseen: 1 },
     },
   ],
-  counts: { active_30d_count: 1, unread_count: 1, directed_count: 1, stale_count: 0, superseded_count: 0, active_projects_count: 1 },
+  counts: { active_30d_count: 2, unread_count: 2, directed_count: 1, stale_count: 0, superseded_count: 0, active_projects_count: 1 },
 };
 ctx.fetch = async () => ({ ok: true, status: 200, json: async () => noteBundle });
 V9.apiFetch = async () => noteBundle;
@@ -1260,74 +1303,120 @@ V9.state.soloProject = "";
   const historyChk = relaysHost.querySelector("#v9WsNotesHistoryChk");
   const unreadInSwitch = Boolean(unreadChk && unreadChk.closest(".v9-switch-pill")?.tagName === "LABEL");
   const historyInSwitch = Boolean(historyChk && historyChk.closest(".v9-switch-pill")?.tagName === "LABEL");
+  const statusBoard = relaysHost.querySelector(".v9-ws-notes-status-board");
+  const statusBoardOpen = Boolean(statusBoard && statusBoard.open);
+  const rows = relaysHost.querySelectorAll(".v9-ws-notes-row") || [];
+  const unscopedTitle = relaysHost.querySelector(".v9-ws-notes-title")?.textContent || "";
+
+  ctx.innerWidth = 860;
+  rows[0]?.click();
+  const drawer = relaysHost.querySelector("#v9RelayDrawer");
+  const mainEl = relaysHost.querySelector(".v9-ws-relays-main");
+  const scrimEl = relaysHost.querySelector(".v9-ws-relay-scrim");
+  const deskOpen = Boolean(V9.RelayDrawer?.isOpen?.());
+  const deskAriaModal = drawer?.getAttribute("aria-modal") || "";
+  const deskMainInert = Boolean(mainEl && (mainEl.inert || mainEl.getAttribute("inert") !== null));
+  const deskScrimOpen = Boolean(scrimEl && scrimEl.classList.contains("is-open") && !scrimEl.hidden);
+  const deskTitleFirst = drawer?.querySelector("#v9RelayDrawerTitle")?.textContent || "";
+
+  rows[1]?.click();
+  const deskTitleSecond = drawer?.querySelector("#v9RelayDrawerTitle")?.textContent || "";
+
+  ctx.innerWidth = 390;
+  ctx.dispatchEvent({ type: "resize" });
+  const mobAriaModal = drawer?.getAttribute("aria-modal") || "";
+  const mobMainInert = Boolean(mainEl && (mainEl.inert || mainEl.getAttribute("inert") !== null));
+  const mobScrimOpen = Boolean(scrimEl && scrimEl.classList.contains("is-open") && !scrimEl.hidden);
+  V9.RelayDrawer?.close?.({ restoreFocus: false });
+
+  V9.state.soloProject = "agy-nexus-mcp";
+  await V9.WorkspaceNotes.loadAndRender(relaysHost);
+  const scopedTitle = relaysHost.querySelector(".v9-ws-notes-title")?.textContent || "";
+  const scopedHasProjSelect = Boolean(relaysHost.querySelector("#v9WsNotesProjSelect"));
+
   console.log(JSON.stringify({
-    loadingText, renderedSum, fullLen: longSummary.length, cardBtns,
+    loadingText, legacyHoCards, hoRowClasses, renderedSum, fullLen: longTitle.length,
+    hoDeskOpen, hoDeskAriaModal, hoDeskMainInert, hoDeskScrimOpen, hoDeskTitle, hoDeskTitleSecond,
+    hoActionBtns, hoMobAriaModal, hoMobMainInert, hoMobScrimOpen, hoClosedAfter,
     relaysHtml: relaysHost.innerHTML || "",
-    hasProjSelect: sel?.tagName === "SELECT",
+    hasProjSelect: Boolean(sel),
     hasProjChip, unreadInSwitch, historyInSwitch,
+    hasStatusBoard: Boolean(statusBoard), statusBoardOpen,
+    rowCount: rows.length, unscopedTitle, scopedTitle, scopedHasProjSelect,
+    deskOpen, deskAriaModal, deskMainInert, deskScrimOpen, deskTitleFirst, deskTitleSecond,
+    mobAriaModal, mobMainInert, mobScrimOpen,
   }));
 })().catch((e) => { console.error(e); process.exit(1); });
 """
-    res = _run_lock_vm(tmp_path, "wave2_handoffs.cjs", probe, extra_files=["v9_workspace_notes.js"])
+    res = _run_lock_vm(tmp_path, "wave2_handoffs.cjs", probe, extra_files=["v9_handoff_drawer.js", "v9_relay_drawer.js", "v9_workspace_notes.js"])
     assert w2["handoffs_empty_race_forbidden"] not in res["loadingText"]
     assert "loading" in res["loadingText"].lower()
+    assert res["legacyHoCards"] == 0, f"Deleted .v9-handoff-card must stay removed: {res['legacyHoCards']}"
+    assert len(res["hoRowClasses"]) == 2 and all(
+        w2["handoffs_inbox_row_class"] in c and "v9-ws-notes-row" in c for c in res["hoRowClasses"]
+    ), f"Expected 2 Wave 3D .{w2['handoffs_inbox_row_class']} (.v9-ws-notes-row) rows: {res['hoRowClasses']}"
     r_sum = " ".join(res["renderedSum"].split())
     assert len(r_sum) == res["fullLen"] and not r_sum.endswith("..."), (
-        f"Handoff summary must preserve full text in DOM for CSS ellipsis: len={len(r_sum)} vs {res['fullLen']}: {r_sum!r}"
+        f"Handoff title in .v9-ws-notes-summary must preserve full text in DOM for CSS ellipsis: len={len(r_sum)} vs {res['fullLen']}: {r_sum!r}"
     )
-    assert res["cardBtns"], "Handoffs card must render action buttons in .v9-handoff-actions"
-    assert all("v9-card-action-btn" in cls and "v9-btn-primary" not in cls for cls in res["cardBtns"]), (
-        f"Handoffs card buttons must use .v9-card-action-btn (not .v9-btn-primary): {res['cardBtns']}"
+    assert res["hoDeskOpen"] and res["hoDeskAriaModal"] == "false" and not res["hoDeskMainInert"] and not res["hoDeskScrimOpen"], (
+        f"At >=820px, #{w2['handoffs_drawer_id']} must open non-modal leaving left inbox clickable: {res}"
+    )
+    assert " ".join(res["hoDeskTitle"].split()) == r_sum and res["hoDeskTitleSecond"] == "Second Handoff", (
+        f"Clicking .{w2['handoffs_inbox_row_class']} at >=820px must open/update #{w2['handoffs_drawer_id']}: {res}"
+    )
+    assert res["hoMobAriaModal"] == "true" and res["hoMobMainInert"] and res["hoMobScrimOpen"] and res["hoClosedAfter"], (
+        f"At <820px, #{w2['handoffs_drawer_id']} must switch to modal sheet with scrim & inert main: {res}"
+    )
+    assert res["hoActionBtns"], f"#{w2['handoffs_drawer_id']} must render action buttons in .v9-ws-relay-actions"
+    assert all("v9-card-action-btn" in cls and "v9-btn-primary" not in cls for cls in res["hoActionBtns"]), (
+        f"#{w2['handoffs_drawer_id']} .v9-ws-relay-actions buttons must use .v9-card-action-btn (not .v9-btn-primary): {res['hoActionBtns']}"
     )
 
     assert any(
-        ".v9-handoff-summary" in s
+        ".v9-ws-notes-summary" in s
         and re.search(r"white-space\s*:\s*nowrap", b)
         and re.search(r"overflow\s*:\s*hidden", b)
         and re.search(r"text-overflow\s*:\s*ellipsis", b)
         for s, b, _ in notes_rules
-    ), ".v9-handoff-summary must apply nowrap + overflow:hidden + text-overflow:ellipsis"
+    ), ".v9-ws-notes-summary must apply nowrap + overflow:hidden + text-overflow:ellipsis"
     assert any(
-        ".v9-handoff-actions" in s
-        and (re.search(r"margin-inline-start\s*:\s*auto", b) or re.search(r"justify-content\s*:\s*flex-end", b))
+        ".v9-ws-relay-actions" in s
+        and re.search(r"display\s*:\s*flex", b)
+        and re.search(r"align-items\s*:\s*center", b)
         for s, b, _ in notes_rules
-    ), ".v9-handoff-actions must align right via margin-inline-start: auto or justify-content: flex-end"
+    ), ".v9-ws-relay-actions must define flex action bar layout in slide-out drawer"
 
+    handoffs_js = _read_v9("v9_handoffs_view.js")
+    handoff_drawer_js = _read_v9("v9_handoff_drawer.js")
     notes_js = _read_v9("v9_workspace_notes.js")
+    drawer_js = _read_v9("v9_relay_drawer.js")
+    notes_css = _read_v9("v9_workspace_notes.css")
+    for forbidden_ho in w2["handoffs_forbidden_legacy_classes"]:
+        assert forbidden_ho not in handoffs_js and forbidden_ho not in handoff_drawer_js and forbidden_ho not in notes_css, (
+            f"Deleted Handoffs class {forbidden_ho!r} must stay removed in Wave 3D 2-line + drawer mode"
+        )
     assert "v9-ws-notes-toolbar" in notes_js and any(".v9-ws-notes-toolbar" in s for s, _b, _ in notes_rules), (
         ".v9-ws-notes-toolbar must exist in v9_workspace_notes.js and v9_workspace_notes.css"
     )
     assert w2["relays_forbidden_pill_class"] not in notes_js and w2["relays_forbidden_pill_class"] not in res["relaysHtml"], (
         f"Forbidden Relays pill class {w2['relays_forbidden_pill_class']!r} still present"
     )
-    assert res["hasProjSelect"] and not res["hasProjChip"], (
-        f"Relays must render <select id='{w2['relays_proj_select_id']}'> instead of .v9-ws-notes-proj-chip"
+    forbidden_sel = w2["relays_forbidden_proj_select_id"]
+    assert forbidden_sel not in notes_js and not res["hasProjSelect"] and not res["scopedHasProjSelect"] and not res["hasProjChip"], (
+        f"Relays must use single Row 1 top-bar scope without #{forbidden_sel} or .v9-ws-notes-proj-chip"
+    )
+    assert res["unscopedTitle"] == "Relays" and res["scopedTitle"] == "AGY Nexus MCP · Relays", (
+        f"Unexpected Relays top-bar scope titles: {res['unscopedTitle']!r} / {res['scopedTitle']!r}"
     )
     assert res["unreadInSwitch"] and res["historyInSwitch"], (
         "Relays #v9WsNotesUnreadChk and #v9WsNotesHistoryChk must sit inside <label class='...v9-switch-pill...'>"
     )
 
-    min_sb_margin = w2["status_board_min_margin_rem"]
-    def _has_min_block_margin(body: str) -> bool:
-        m_blk = re.search(r"(?:^|[;\s])margin-block\s*:\s*([^;]+)", body)
-        if m_blk:
-            vals = [float(x) for x in re.findall(r"(\d+(?:\.\d+)?)rem\b", m_blk.group(1))]
-            if vals and all(v >= min_sb_margin for v in vals):
-                return True
-        starts = _rem_vals(body, r"margin-block-start|margin-top")
-        ends = _rem_vals(body, r"margin-block-end|margin-bottom")
-        if any(v >= min_sb_margin for v in starts) and any(v >= min_sb_margin for v in ends):
-            return True
-        m_sh = re.search(r"(?:^|[;\s])margin\s*:\s*(\d+(?:\.\d+)?)rem(?:\s+(\d+(?:\.\d+)?)rem)?(?:\s+(\d+(?:\.\d+)?)rem)?", body)
-        if m_sh:
-            top = float(m_sh.group(1))
-            bot = float(m_sh.group(3) or m_sh.group(1))
-            if top >= min_sb_margin and bot >= min_sb_margin:
-                return True
-        return False
-
-    assert any(".v9-ws-notes-status-board" in s and _has_min_block_margin(b) for s, b, _ in notes_rules), (
-        f".v9-ws-notes-status-board must set margin-block >= {min_sb_margin}rem"
+    assert w2["relays_status_board_removed"] is True
+    assert not res["hasStatusBoard"], "Superseded Relays Project Status board must stay removed"
+    assert not any(".v9-ws-notes-status-board" in s for s, _b, _ in notes_rules) and "v9-ws-notes-status-board" not in notes_js, (
+        "Superseded .v9-ws-notes-status-board CSS and JS must stay removed"
     )
     assert any(
         ".v9-ws-notes-section-summary" in s and re.search(r"list-style\s*:\s*none", b)
@@ -1338,18 +1427,38 @@ V9.state.soloProject = "";
         for s, _b, _ in notes_rules
     ), ".v9-ws-notes-section-summary::before chevron rule must exist"
 
-    assert w2["notes_inline_accordion_mode"] is True
-    notes_css = _read_v9("v9_workspace_notes.css")
-    for forbidden_cls in w2["notes_detached_split_forbidden"]:
-        assert forbidden_cls not in notes_js and forbidden_cls not in notes_css, (
-            f"Detached Relay class {forbidden_cls!r} must stay removed in inline accordion mode"
+    assert w2["relays_slide_out_drawer_mode"] is True
+    for forbidden_cls in w2["relays_forbidden_legacy_classes"]:
+        assert forbidden_cls not in notes_js and forbidden_cls not in drawer_js and forbidden_cls not in notes_css, (
+            f"Superseded Relay class {forbidden_cls!r} must stay removed in Wave 3C slide-out drawer mode"
         )
+    assert res["rowCount"] == 2, f"Expected 2 dense .{w2['relays_inbox_row_class']} inbox rows, got {res['rowCount']}"
+    assert res["deskOpen"] and res["deskAriaModal"] == "false" and not res["deskMainInert"] and not res["deskScrimOpen"], (
+        f"At >=820px, #{w2['relays_drawer_id']} must open non-modal leaving left inbox clickable: {res}"
+    )
+    assert res["deskTitleFirst"] == "Relay test one" and res["deskTitleSecond"] == "Relay test two", (
+        f"Clicking left inbox row at >=820px must update #{w2['relays_drawer_id']}: {res}"
+    )
+    assert res["mobAriaModal"] == "true" and res["mobMainInert"] and res["mobScrimOpen"], (
+        f"At <820px, #{w2['relays_drawer_id']} must switch to full-width modal sheet with scrim & inert main: {res}"
+    )
+
     assert any(".v9-ws-notes-list" in s and "flex-direction: column" in b for s, b, _ in notes_rules)
-    assert any(".v9-ws-notes-card" in s for s, _b, _ in notes_rules)
+    assert any(f".{w2['relays_inbox_row_class']}" in s for s, _b, _ in notes_rules)
     assert any(
-        ".v9-ws-notes-actions .v9-card-action-btn" in s and f"{w2['relays_quiet_action_height_px']}px" in b
+        ".v9-ws-relay-drawer" in s and _has_at(at, rf"min-width\s*:\s*{w2['relays_drawer_split_min_width_px']}px")
+        and re.search(r"position\s*:\s*sticky", b)
+        for s, b, at in notes_rules
+    ), f".v9-ws-relay-drawer must dock sticky right at >= {w2['relays_drawer_split_min_width_px']}px"
+    assert any(
+        ".v9-ws-relay-drawer" in s and _has_at(at, rf"max-width\s*:\s*{w2['relays_drawer_sheet_max_width_px']}px")
+        and re.search(r"position\s*:\s*fixed", b) and re.search(r"inline-size\s*:\s*100%", b)
+        for s, b, at in notes_rules
+    ), f".v9-ws-relay-drawer must render full-width fixed sheet at <= {w2['relays_drawer_sheet_max_width_px']}px"
+    assert any(
+        ".v9-ws-relay-drawer .v9-card-action-btn" in s and f"{w2['relays_quiet_action_height_px']}px" in b
         for s, b, _ in notes_rules
-    ), "Expanded Relay card action pills must stay 28px quiet outline pills"
+    ), "Relay drawer action pills must stay 28px quiet outline pills"
     assert any(".v9-ws-notes-code" in s and "white-space: pre-wrap" in b and "overflow-wrap: anywhere" in b for s, b, _ in notes_rules)
 
     min_pad = w2["scroll_list_min_bottom_pad_rem"]

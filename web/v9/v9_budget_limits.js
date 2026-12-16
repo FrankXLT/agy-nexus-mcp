@@ -240,6 +240,27 @@
     return spent > 0 ? "Active spend" : "0 calls";
   }
 
+  function isCapLatched(b) {
+    if (!b || typeof b !== "object" || b.configured === false) return false;
+    const st = String(b.state || "").trim();
+    if (/^(not\s*configured|unconfigured)$/i.test(st)) return false;
+    return Boolean(b.spend_cap_reached || /cap.?reached/i.test(st));
+  }
+
+  function formatCapResetLabel(raw) {
+    const txt = String(raw || "").trim();
+    if (!txt) return "";
+    const ms = Date.parse(txt);
+    if (!Number.isFinite(ms)) return txt;
+    try {
+      return new Intl.DateTimeFormat("en-US", {
+        timeZone: "America/Los_Angeles", month: "short", day: "numeric", hour: "numeric", minute: "2-digit", timeZoneName: "short",
+      }).format(new Date(ms));
+    } catch (_err) {
+      return txt;
+    }
+  }
+
   function readWindowMetrics(b, winKey, bundle) {
     const budget = b && typeof b === "object" ? b : {};
     const w = (budget.windows && budget.windows[winKey]) || {};
@@ -251,8 +272,9 @@
     const rem = Number.isFinite(remRaw) ? Math.max(0, Math.round(remRaw * 100) / 100) : Math.max(0, Math.round((limit - spent) * 100) / 100);
     const over = spent > limit ? Math.round((spent - limit) * 100) / 100 : 0;
     const pctUsed = limit > 0 ? Math.min(100, Math.max(0, Math.round((spent / limit) * 1000) / 10)) : (spent > 0 ? 100 : 0);
-    const headroomOk = w.headroom_ok !== undefined ? Boolean(w.headroom_ok) : (limit <= 0 ? spent <= 0 : spent < limit);
-    const state = (limit > 0 && spent >= limit) || (limit <= 0 && spent > 0) ? "fault" : (!headroomOk || pctUsed >= 80 ? "warn" : "nominal");
+    const capLatched = isCapLatched(budget);
+    const headroomOk = capLatched ? false : (w.headroom_ok !== undefined ? Boolean(w.headroom_ok) : (limit <= 0 ? spent <= 0 : spent < limit));
+    const state = capLatched || (limit > 0 && spent >= limit) || (limit <= 0 && spent > 0) ? "fault" : (!headroomOk || pctUsed >= 80 ? "warn" : "nominal");
     return { limit, spent, rem, over, pctUsed, headroomOk, state, callsText: estimateWindowCalls(w, spent, pacerApi) };
   }
 
@@ -261,6 +283,9 @@
     const m5 = w5 || {}, m7 = w7 || {};
     const raw = String(budget.state || "").trim(), up = raw.toUpperCase();
     const uncfg = up === "NOT CONFIGURED" || up === "UNCONFIGURED" || budget.configured === false;
+    if (!uncfg && (budget.spend_cap_reached || /cap.?reached/i.test(raw))) {
+      return { state: "crit", label: "0% Cap Reached" };
+    }
     if (up === "OVER" || up === "BLOCKED" || up === "BUDGET_LOW" || (!uncfg && (m5.over > 0 || m7.over > 0 || m5.state === "fault" || m7.state === "fault"))) {
       return { state: "crit", label: up === "BLOCKED" ? "BLOCKED" : "OVER" };
     }
@@ -282,7 +307,12 @@
     const rev = pc.catalog_revision ?? sync?.effective_revision ?? sync?.bundled_revision ?? null;
     const dCount = Number(drift.drift_count || 0), dStat = String(drift.status || "").trim().toUpperCase();
     const bookTxt = ver ? `Price Book ${ver}${rev != null ? ` (rev ${rev})` : ""}` : (rev != null ? `Price Book rev ${rev}` : "Bundled Price Book");
-    const govTxt = budget.configured === false ? "API key not configured" : (budget.min_headroom_usd != null ? `Min headroom ${fmtUsd(budget.min_headroom_usd)}` : `Governor ${p.label}`);
+    const capLatched = isCapLatched(budget) || (budget.configured !== false && /cap.?reached/i.test(String(p.label || "")));
+    const resetLabel = capLatched ? formatCapResetLabel(budget.spend_cap_latch?.reset_time || budget.reset_time || bun.quota_summary?.api_cap_reset_time) : "";
+    const capTxt = resetLabel ? `Upstream 429 Cap Reached · Resets ${resetLabel}` : "Upstream 429 Cap Reached";
+    const govTxt = budget.configured === false
+      ? "API key not configured"
+      : (capLatched ? capTxt : (budget.min_headroom_usd != null ? `Min headroom ${fmtUsd(budget.min_headroom_usd)}` : `Governor ${p.label}`));
     const footTxt = [bookTxt, govTxt].filter(Boolean).join(" · ");
     const btnLabel = dStat === "DRIFT_DETECTED" && dCount > 0 ? `Price Book · ${dCount} drift` : (ver ? `Price Book (${ver})` : "Price Book");
     const syncPayload = sync || {

@@ -136,20 +136,52 @@
     return { source, pid, row: rowObj };
   }
 
+  const PALETTE_FALLBACKS = Object.freeze({
+    fjord: Object.freeze({
+      light: Object.freeze(["#355C7D", "#2E7D6B", "#6E4A8E", "#445394", "#5E7599", "#9A5B13", "#1F7478", "#9568A8", "#8C4A5E", "#4D7C5F"]),
+      dark: Object.freeze(["#7FA5CC", "#64B59A", "#CBB2F0", "#8B93E0", "#9EB4D4", "#E6B35A", "#56BFB8", "#E8BCE6", "#E096A8", "#7FD19C"]),
+    }),
+    jade: Object.freeze({
+      light: Object.freeze(["#047857", "#4D7C0F", "#701A75", "#4338CA", "#0D9488", "#B45309", "#0369A1", "#9333EA", "#BE185D", "#0F766E"]),
+      dark: Object.freeze(["#34D399", "#A3E635", "#E879F9", "#818CF8", "#129D90", "#FB923C", "#38BDF8", "#C084FC", "#FB7185", "#60A5FA"]),
+    }),
+    telemetry: Object.freeze({
+      light: Object.freeze(["#0072B2", "#008A64", "#5B4B8A", "#4338CA", "#D55E00", "#0084A8", "#882255", "#AA4499", "#6D28D9", "#3F6212"]),
+      dark: Object.freeze(["#56B4E9", "#34D399", "#9B89D9", "#22D3EE", "#FB713A", "#E69F00", "#FDE047", "#E07AC7", "#F472B6", "#A3E635"]),
+    }),
+  });
+
+  function activePaletteName() {
+    const docPal = typeof document !== "undefined" ? (document.documentElement?.getAttribute?.("data-palette") || document.documentElement?.dataset?.palette) : "";
+    return String(docPal || V9.state?.palette || "maritime").trim().toLowerCase() || "maritime";
+  }
+
+  function resolvePaletteSlotColor(slot, palName, dark) {
+    const defaultPal = dark ? PROJECT_PALETTE_DARK : PROJECT_PALETTE_LIGHT;
+    if (palName === "maritime") return defaultPal[slot];
+    const entry = Object.hasOwn(PALETTE_FALLBACKS, palName) ? PALETTE_FALLBACKS[palName] : null;
+    const fb = entry?.[dark ? "dark" : "light"] || defaultPal;
+    const raw = typeof V9.cssVar === "function" ? V9.cssVar(`--v9-series-${slot}`, fb[slot]) : fb[slot];
+    const col = safeCol(raw, fb[slot]);
+    const sl = slateColor().toLowerCase();
+    if (col.toLowerCase() !== sl) return col;
+    return fb[slot].toLowerCase() !== sl ? fb[slot] : defaultPal[slot];
+  }
+
   /** Resolve deterministic Top-10 project color (or Slate for Other/Unallocated/rank>=10). */
   function resolveProjectColor(bundleOrSource, projectId, fallbackRow) {
     const { source, pid, row } = unpackColorArgs(bundleOrSource, projectId, fallbackRow);
     if (isExcludedProject(pid, row)) return slateColor();
-    const palette = isDarkTheme() ? PROJECT_PALETTE_DARK : PROJECT_PALETTE_LIGHT;
+    const dark = isDarkTheme(), palName = activePaletteName();
     const rankMap = source ? resolveProjectRankMap(source) : new Map();
     if (rankMap.size > 0) {
       const rank = rankMap.get(pid);
-      return rank != null && rank >= 0 && rank < 10 ? palette[rank] : slateColor();
+      return rank != null && rank >= 0 && rank < 10 ? resolvePaletteSlotColor(rank, palName, dark) : slateColor();
     }
     const rawSlot = row && row.color_slot != null && row.color_slot !== "" ? Number(row.color_slot) : NaN;
     if (Number.isFinite(rawSlot)) {
       const slot = Math.trunc(rawSlot);
-      return slot >= 0 && slot < 10 ? palette[slot] : slateColor();
+      return slot >= 0 && slot < 10 ? resolvePaletteSlotColor(slot, palName, dark) : slateColor();
     }
     return slateColor();
   }
@@ -166,7 +198,7 @@
     return sum;
   }
 
-  /** Sort stacked bar series descending by window sum (largest at stack baseline) and strip bar borders. */
+  /** Sort stacked bar series descending by window sum (largest at stack baseline) and preserve caller bar borders. */
   function sortStackedSeriesLargestAtBottom(seriesList, getTotalFn) {
     if (!Array.isArray(seriesList)) return [];
     const barEntries = [];
@@ -177,7 +209,10 @@
       if (!isBar) continue;
       const totRaw = typeof getTotalFn === "function" ? Number(getTotalFn(s)) : sumSeriesPoints(s);
       const total = Number.isFinite(totRaw) ? totRaw : 0;
-      const itemStyle = Object.assign({}, s.itemStyle || {}, { borderWidth: 0, borderColor: "transparent" });
+      const itemStyle = Object.assign({}, s.itemStyle || {}, {
+        borderWidth: s.itemStyle?.borderWidth !== undefined ? s.itemStyle.borderWidth : 0,
+        borderColor: s.itemStyle?.borderColor !== undefined ? s.itemStyle.borderColor : "transparent",
+      });
       barEntries.push({ idx: i, total, series: Object.assign({}, s, { itemStyle }) });
       barIndices.push(i);
     }
@@ -187,6 +222,14 @@
       out[barIndices[k]] = barEntries[k].series;
     }
     return out;
+  }
+
+  /** Scale base ECharts font size against root computed fontSize (16px baseline), floored at minPx. */
+  function scaleFontPx(basePx, minPx) {
+    const rootPx = parseFloat(typeof document !== "undefined" && document.documentElement && typeof getComputedStyle === "function" ? getComputedStyle(document.documentElement).fontSize : "") || 16;
+    const floorPx = Number(minPx) || 11;
+    const base = Number(basePx);
+    return Math.max(floorPx, Math.round((Number.isFinite(base) ? base : floorPx) * (rootPx / 16)));
   }
 
   /** Render quiet bottom-blended card footer legend markup (.v9-table-footer-legend). */
@@ -238,6 +281,140 @@
     return cleaned;
   }
 
+  function scanBacktickPairs(str) {
+    const re = /`+/g;
+    const runs = [];
+    let m;
+    while ((m = re.exec(str)) !== null) {
+      runs.push({ start: m.index, end: m.index + m[0].length, len: m[0].length });
+    }
+    const pairs = [];
+    let i = 0;
+    while (i < runs.length) {
+      const open = runs[i];
+      let matchIdx = -1;
+      let emptyCloseIdx = -1;
+      for (let j = i + 1; j < runs.length; j += 1) {
+        if (runs[j].len === open.len) {
+          if (str.slice(open.end, runs[j].start).trim().length > 0) matchIdx = j;
+          else emptyCloseIdx = j;
+          break;
+        }
+      }
+      if (matchIdx !== -1) {
+        const close = runs[matchIdx];
+        pairs.push({ openStart: open.start, openEnd: open.end, closeStart: close.start, closeEnd: close.end });
+        i = matchIdx + 1;
+      } else if (emptyCloseIdx !== -1) {
+        i = emptyCloseIdx + 1;
+      } else {
+        i += 1;
+      }
+    }
+    return { runs, pairs };
+  }
+
+  /** Strip unpaired or empty backtick runs while preserving paired inline-code delimiters. */
+  function stripUnpairedBackticks(raw) {
+    const src = String(raw == null ? "" : raw);
+    if (!src.includes("`")) return src;
+    const { runs, pairs } = scanBacktickPairs(src);
+    if (!runs.length) return src;
+    const unmatched = runs.filter((r) => !pairs.some((p) => r.start >= p.openStart && r.end <= p.closeEnd));
+    if (!unmatched.length) return src;
+    let out = "";
+    let cursor = 0;
+    for (let i = 0; i < unmatched.length; i += 1) {
+      const r = unmatched[i];
+      out += src.slice(cursor, r.start);
+      cursor = out.endsWith(" ") && src[r.end] === " " ? r.end + 1 : r.end;
+    }
+    out += src.slice(cursor);
+    return out.trim();
+  }
+
+  /** Strip unpaired backticks and unwrap paired inline-code delimiters into clean plain text. */
+  function cleanInlineCodeText(raw) {
+    const stripped = stripUnpairedBackticks(raw);
+    if (!stripped) return "";
+    if (!stripped.includes("`")) return stripped.replace(/\s+/g, " ").trim();
+    const { pairs } = scanBacktickPairs(stripped);
+    let out = "";
+    let cursor = 0;
+    for (let i = 0; i < pairs.length; i += 1) {
+      const p = pairs[i];
+      out += stripped.slice(cursor, p.openStart);
+      out += stripped.slice(p.openEnd, p.closeStart).replace(/`+/g, "").trim();
+      cursor = p.closeEnd;
+    }
+    out += stripped.slice(cursor);
+    return out.replace(/`+/g, "").replace(/\s+/g, " ").trim();
+  }
+
+  /** Format paired inline code (`...` / ``...``) and bold (**...**) into safe escaped HTML. */
+  function formatInlineCodeHtml(raw, codeClass = "v9-about-code") {
+    const cleaned = stripUnpairedBackticks(raw);
+    if (!cleaned) return "";
+    const cls = esc(codeClass == null ? "v9-about-code" : codeClass);
+    const { pairs } = cleaned.includes("`") ? scanBacktickPairs(cleaned) : { pairs: [] };
+    const tokens = [];
+    let stashed = "";
+    let cursor = 0;
+    for (let i = 0; i < pairs.length; i += 1) {
+      const p = pairs[i];
+      stashed += cleaned.slice(cursor, p.openStart);
+      const inner = cleaned.slice(p.openEnd, p.closeStart).trim();
+      const idx = tokens.length;
+      tokens.push(`<code class="${cls}">${esc(inner)}</code>`);
+      stashed += `\uE000V9C${idx}\uE001`;
+      cursor = p.closeEnd;
+    }
+    stashed += cleaned.slice(cursor);
+    let html = esc(stashed);
+    html = html.replace(/\*\*([\s\S]+?)\*\*/g, (_m, inner) => (inner.trim() ? `<strong>${inner}</strong>` : ""));
+    html = html.replace(/\*\*/g, "");
+    if (tokens.length) {
+      html = html.replace(/\uE000V9C(\d+)\uE001/g, (_m, idx) => tokens[Number(idx)] || "");
+    }
+    return html;
+  }
+
+  const PULSE_SHADOW_CSS = [
+    "code.v9-about-code { padding: 0.06rem 0.28rem; border: 1px solid var(--_border-hairline, #CBD5E1); border-radius: 3px; background: var(--_bg-elevated, #F8FAFC); color: var(--_text-primary, inherit); font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace; font-size: 0.9em; font-weight: 500; overflow-wrap: anywhere; word-break: break-word; box-decoration-break: clone; -webkit-box-decoration-break: clone; }",
+    "@media (forced-colors: active) { code.v9-about-code { border-color: CanvasText; } }",
+  ].join("\n");
+
+  /** Format paired inline-code backticks and **bold** inside an open ShadowRoot once per node. */
+  function enhanceShadowCode(shadowRoot, selector = ".pulse-title, .pulse-summary", codeClass = "v9-about-code") {
+    if (!shadowRoot || typeof shadowRoot.querySelectorAll !== "function") return 0;
+    if (typeof shadowRoot.querySelector === "function" && !shadowRoot.querySelector('style[data-v9-pulse-code="1"]')) {
+      const doc = shadowRoot.ownerDocument || (typeof document !== "undefined" ? document : null);
+      if (doc && typeof doc.createElement === "function" && typeof shadowRoot.appendChild === "function") {
+        const style = doc.createElement("style");
+        if (typeof style.setAttribute === "function") style.setAttribute("data-v9-pulse-code", "1");
+        else if (style.dataset) style.dataset.v9PulseCode = "1";
+        style.textContent = PULSE_SHADOW_CSS;
+        shadowRoot.appendChild(style);
+      }
+    }
+    const nodes = shadowRoot.querySelectorAll(selector || ".pulse-title, .pulse-summary");
+    let updated = 0;
+    for (let i = 0; i < nodes.length; i += 1) {
+      const node = nodes[i];
+      if (!node || node.dataset?.v9CodeDone === "1") continue;
+      const raw = String(node.textContent || "");
+      if (node.dataset) node.dataset.v9CodeDone = "1";
+      if (raw.includes("`") || raw.includes("**")) {
+        const nextHtml = formatInlineCodeHtml(raw, codeClass);
+        if (nextHtml && nextHtml !== esc(raw)) {
+          node.innerHTML = nextHtml;
+          updated += 1;
+        }
+      }
+    }
+    return updated;
+  }
+
   V9.UiShared = {
     PROJECT_PALETTE_LIGHT,
     PROJECT_PALETTE_DARK,
@@ -245,7 +422,12 @@
     resolveProjectRankMap,
     slateColor,
     sortStackedSeriesLargestAtBottom,
+    scaleFontPx,
     renderTableFooterLegend,
     normalizeModelLabel,
+    stripUnpairedBackticks,
+    cleanInlineCodeText,
+    formatInlineCodeHtml,
+    enhanceShadowCode,
   };
 })(typeof globalThis !== "undefined" ? globalThis : (typeof window !== "undefined" ? window : {}));

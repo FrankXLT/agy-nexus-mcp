@@ -25,6 +25,7 @@ from typing import Any, Iterator
 import uuid
 
 import agy_nexus.config as cfg
+from agy_nexus import gemini_spend_latch as gsl
 from agy_nexus.gemini_key import is_gemini_key_configured
 
 MICROS = 1_000_000
@@ -78,7 +79,7 @@ def _entry_ts(rec: dict[str, Any]) -> float:
 
 
 def _empty_ledger() -> dict[str, Any]:
-    return {"version": 1, "limits_micros": dict(DEFAULT_LIMITS_MICROS), "entries": [], "holds": []}
+    return {"version": 1, "limits_micros": dict(DEFAULT_LIMITS_MICROS), "entries": [], "holds": [], "spend_cap_latch": None}
 
 
 def _read_unlocked(path: Path) -> dict[str, Any]:
@@ -101,6 +102,8 @@ def _read_unlocked(path: Path) -> dict[str, Any]:
         raw = data.get(key)
         if isinstance(raw, list):
             base[key] = [x for x in raw if isinstance(x, dict)]
+    if isinstance(data.get("spend_cap_latch"), dict):
+        base["spend_cap_latch"] = dict(data["spend_cap_latch"])
     return base
 
 
@@ -111,6 +114,8 @@ def _prune_ledger_records(ledger: dict[str, Any], now: float) -> None:
         kept = kept[-MAX_RETAINED_ENTRIES:]
     ledger["entries"] = kept
     ledger["holds"] = [h for h in ledger["holds"] if now - _entry_ts(h) <= HOLD_TTL_SECONDS]
+    if ledger.get("spend_cap_latch") is not None:
+        gsl.active_spend_cap_latch(ledger, now)
 
 
 def _read_pruned_ledger(path: Path | None = None, *, now: float | None = None) -> dict[str, Any]:
@@ -145,7 +150,7 @@ def _write_atomic_600(path: Path, data: dict[str, Any]) -> None:
 
 @contextlib.contextmanager
 def _locked_ledger(
-    bg_dir: str | Path | None = None, *, path: Path | None = None,
+    bg_dir: str | Path | None = None, *, path: Path | None = None, now: float | None = None,
 ) -> Iterator[tuple[dict[str, Any], Path]]:
     """Exclusive flock around read-modify-write; caller mutates the dict, which is persisted on exit."""
     if path is not None:
@@ -168,7 +173,7 @@ def _locked_ledger(
             if p.is_symlink():
                 raise OSError(errno.ELOOP, f"Refusing to access symlinked budget store file: {p.name}")
             ledger = _read_unlocked(p)
-            _prune_ledger_records(ledger, time.time())
+            _prune_ledger_records(ledger, float(now) if now is not None else time.time())
             yield ledger, p
             _write_atomic_600(p, ledger)
         finally:
@@ -183,7 +188,6 @@ def _load_google_pool(quota_info: dict[str, Any] | None, *, bg_dir: Path, now: f
         try:
             if snap_path.is_file() and not snap_path.is_symlink():
                 from agy_nexus.ls_quota_probe import read_quota_snapshot
-
                 snap = read_quota_snapshot(bg_dir, now_epoch=now)
                 if isinstance(snap, dict) and snap.get("state") == "LIVE" and snap.get("is_fresh"):
                     source = snap
@@ -192,8 +196,7 @@ def _load_google_pool(quota_info: dict[str, Any] | None, *, bg_dir: Path, now: f
     elif isinstance(quota_info, dict):
         lq = quota_info.get("live_quota")
         if quota_info.get("is_fresh") is False or (
-            isinstance(lq, dict)
-            and (lq.get("is_fresh") is False or (lq.get("is_fresh") is None and lq.get("ls_alive") is False))
+            isinstance(lq, dict) and (lq.get("is_fresh") is False or (lq.get("is_fresh") is None and lq.get("ls_alive") is False))
         ):
             return {}
         source = quota_info
@@ -201,27 +204,19 @@ def _load_google_pool(quota_info: dict[str, Any] | None, *, bg_dir: Path, now: f
     if isinstance(pools, dict):
         gp = pools.get("google")
         return gp if isinstance(gp, dict) else {}
-    if "bucket_5h" in source or "bucket_weekly" in source:
-        return source
-    return {}
+    return source if ("bucket_5h" in source or "bucket_weekly" in source) else {}
 
 
 def _resolve_window_clock(bucket: Any, now: float, secs: int) -> dict[str, Any]:
     """Resolve active Google Pool reset clock for one window, falling back to rolling [now - secs, now]."""
     win_secs = max(1, secs)
     fallback = {
-        "clock_mode": "rolling_fallback",
-        "window_start_epoch": round(now - win_secs, 3),
-        "elapsed_pct": 100.0,
-        "reset_epoch": None,
-        "reset_time": None,
+        "clock_mode": "rolling_fallback", "window_start_epoch": round(now - win_secs, 3),
+        "elapsed_pct": 100.0, "reset_epoch": None, "reset_time": None,
     }
-    if not isinstance(bucket, dict):
+    if not isinstance(bucket, dict) or bucket.get("has_active_reset") is not True or bool(bucket.get("standby")):
         return fallback
-    if bucket.get("has_active_reset") is not True or bool(bucket.get("standby")):
-        return fallback
-    rt_raw = bucket.get("reset_epoch")
-    rt_ep: float | None = None
+    rt_raw, rt_ep = bucket.get("reset_epoch"), None
     if not isinstance(rt_raw, bool) and isinstance(rt_raw, (int, float)) and math.isfinite(float(rt_raw)):
         rt_ep = float(rt_raw)
     elif isinstance(bucket.get("reset_time"), str):
@@ -231,69 +226,44 @@ def _resolve_window_clock(bucket: Any, now: float, secs: int) -> dict[str, Any]:
     win_start = max(now - win_secs, rt_ep - win_secs)
     elapsed_pct = round(max(0.0, min(100.0, ((now - win_start) / win_secs) * 100.0)), 2)
     return {
-        "clock_mode": "synced_google",
-        "window_start_epoch": round(win_start, 3),
-        "elapsed_pct": elapsed_pct,
-        "reset_epoch": round(rt_ep, 3),
-        "reset_time": _iso_utc(rt_ep),
+        "clock_mode": "synced_google", "window_start_epoch": round(win_start, 3),
+        "elapsed_pct": elapsed_pct, "reset_epoch": round(rt_ep, 3), "reset_time": _iso_utc(rt_ep),
     }
 
 
-def _resolve_google_clocks(
-    quota_info: dict[str, Any] | None, *, bg_dir: Path, now: float,
-) -> dict[str, dict[str, Any]]:
+def _resolve_google_clocks(quota_info: dict[str, Any] | None, *, bg_dir: Path, now: float) -> dict[str, dict[str, Any]]:
     google_pool = _load_google_pool(quota_info, bg_dir=bg_dir, now=now)
     clocks: dict[str, dict[str, Any]] = {}
     for name, secs in WINDOWS.items():
-        bucket = google_pool.get(_GOOGLE_BUCKET_KEYS[name])
-        if bucket is None and name == "7d":
-            bucket = google_pool.get("bucket_7d")
-        clocks[name] = _resolve_window_clock(bucket, now, secs)
+        bkt = google_pool.get(_GOOGLE_BUCKET_KEYS[name])
+        if bkt is None and name == "7d":
+            bkt = google_pool.get("bucket_7d")
+        clocks[name] = _resolve_window_clock(bkt, now, secs)
     return clocks
 
 
 def _window_spend(
-    ledger: dict[str, Any],
-    now: float,
-    *,
-    exclude_hold: str = "",
-    window_starts: dict[str, float] | None = None,
+    ledger: dict[str, Any], now: float, *, exclude_hold: str = "", window_starts: dict[str, float] | None = None,
 ) -> dict[str, int]:
-    out: dict[str, int] = {}
     holds = sum(int(h.get("micros") or 0) for h in ledger["holds"] if h.get("id") != exclude_hold)
-    for name, secs in WINDOWS.items():
-        start = window_starts[name] if (window_starts and name in window_starts) else (now - secs)
-        settled = sum(
-            int(e.get("micros") or 0)
-            for e in ledger["entries"]
-            if start <= _entry_ts(e) <= now
+    return {
+        name: holds + sum(
+            int(e.get("micros") or 0) for e in ledger["entries"]
+            if (window_starts[name] if (window_starts and name in window_starts) else (now - secs)) <= _entry_ts(e) <= now
         )
-        out[name] = settled + holds
-    return out
+        for name, secs in WINDOWS.items()
+    }
 
 
 def _spend_series(
-    ledger: dict[str, Any],
-    now: float,
-    secs: int,
-    lim_micros: int,
-    *,
-    window_start: float | None = None,
+    ledger: dict[str, Any], now: float, secs: int, lim_micros: int, *, window_start: float | None = None,
 ) -> list[dict[str, float]]:
     """Return monotonic [{elapsed_pct, remaining_usd}] burndown across [window_start, now]."""
     win_secs = max(1, secs)
     start = float(window_start) if window_start is not None else (now - win_secs)
-    end_pct = (
-        100.0
-        if window_start is None
-        else round(max(0.0, min(100.0, ((now - start) / win_secs) * 100.0)), 2)
-    )
+    end_pct = 100.0 if window_start is None else round(max(0.0, min(100.0, ((now - start) / win_secs) * 100.0)), 2)
     entries = sorted(
-        (
-            (ts_ep, max(0, int(e.get("micros") or 0)))
-            for e in (ledger.get("entries") or [])
-            if start <= (ts_ep := _entry_ts(e)) <= now
-        ),
+        ((ts_ep, max(0, int(e.get("micros") or 0))) for e in (ledger.get("entries") or []) if start <= (ts_ep := _entry_ts(e)) <= now),
         key=lambda t: t[0],
     )
     holds = sum(max(0, int(h.get("micros") or 0)) for h in (ledger.get("holds") or []))
@@ -304,8 +274,7 @@ def _spend_series(
         clamped = min(prev_rem, rem_usd)
         if clamped < prev_rem:
             if pct > pts[-1]["elapsed_pct"]:
-                pts.append({"elapsed_pct": pct, "remaining_usd": prev_rem})
-                pts.append({"elapsed_pct": pct, "remaining_usd": clamped})
+                pts.extend(({"elapsed_pct": pct, "remaining_usd": prev_rem}, {"elapsed_pct": pct, "remaining_usd": clamped}))
             elif len(pts) >= 2 and pts[-2]["elapsed_pct"] == pct:
                 pts[-1]["remaining_usd"] = clamped
             else:
@@ -316,72 +285,84 @@ def _spend_series(
     cum_micros = 0
     for ep, m in entries:
         cum_micros += m
-        pct = round(max(0.0, min(100.0, ((ep - start) / win_secs) * 100.0)), 2)
-        push(pct, round(max(0, lim_micros - cum_micros) / MICROS, 4))
-
+        push(round(max(0.0, min(100.0, ((ep - start) / win_secs) * 100.0)), 2), round(max(0, lim_micros - cum_micros) / MICROS, 4))
     push(end_pct, round(max(0, lim_micros - (cum_micros + holds)) / MICROS, 4))
     return pts
 
 
-def _summarize(
-    ledger: dict[str, Any],
-    now: float,
-    *,
-    clocks: dict[str, dict[str, Any]] | None = None,
-) -> dict[str, Any]:
+def _summarize(ledger: dict[str, Any], now: float, *, clocks: dict[str, dict[str, Any]] | None = None) -> dict[str, Any]:
     eff_clocks = clocks or {name: _resolve_window_clock(None, now, secs) for name, secs in WINDOWS.items()}
     win_starts = {
-        name: (
-            float(eff_clocks[name]["window_start_epoch"])
-            if eff_clocks[name]["clock_mode"] == "synced_google"
-            else (now - secs)
-        )
+        name: float(eff_clocks[name]["window_start_epoch"]) if eff_clocks[name]["clock_mode"] == "synced_google" else (now - secs)
         for name, secs in WINDOWS.items()
     }
     spent = _window_spend(ledger, now, window_starts=win_starts)
     windows: dict[str, Any] = {}
     for name, secs in WINDOWS.items():
-        lim = int(ledger["limits_micros"][name])
+        lim, clk = int(ledger["limits_micros"][name]), eff_clocks[name]
         headroom = lim - spent[name]
-        clk = eff_clocks[name]
         ws_arg = clk["window_start_epoch"] if clk["clock_mode"] == "synced_google" else None
         windows[name] = {
-            "limit_usd": round(lim / MICROS, 2),
-            "spent_usd": round(spent[name] / MICROS, 2),
-            "headroom_usd": round(headroom / MICROS, 2),
-            "headroom_ok": headroom >= MIN_HEADROOM_MICROS,
-            "clock_mode": clk["clock_mode"],
-            "elapsed_pct": clk["elapsed_pct"],
-            "reset_epoch": clk["reset_epoch"],
-            "reset_time": clk["reset_time"],
-            "window_start_epoch": clk["window_start_epoch"],
+            "limit_usd": round(lim / MICROS, 2), "spent_usd": round(spent[name] / MICROS, 2),
+            "headroom_usd": round(headroom / MICROS, 2), "headroom_ok": headroom >= MIN_HEADROOM_MICROS,
+            "clock_mode": clk["clock_mode"], "elapsed_pct": clk["elapsed_pct"], "reset_epoch": clk["reset_epoch"],
+            "reset_time": clk["reset_time"], "window_start_epoch": clk["window_start_epoch"],
             "series": _spend_series(ledger, now, secs, lim, window_start=ws_arg),
         }
     return windows
 
 
-def get_ledger_entries_and_limits(
-    *, bg_dir: str | Path | None = None, now_ts: float | None = None,
-) -> dict[str, Any]:
+def get_ledger_entries_and_limits(*, bg_dir: str | Path | None = None, now_ts: float | None = None) -> dict[str, Any]:
     """Return pruned read-only {entries, holds, limits_micros} sorted oldest-to-newest for pacer analytics."""
     p = (Path(bg_dir).expanduser() / LEDGER_NAME) if bg_dir is not None else _ledger_path()
     try:
         ledger = _read_pruned_ledger(p, now=now_ts)
     except OSError:
         ledger = _empty_ledger()
-    entries = sorted(ledger["entries"], key=_entry_ts)
     return {
-        "entries": [dict(e) for e in entries],
+        "entries": [dict(e) for e in sorted(ledger["entries"], key=_entry_ts)],
         "holds": [dict(h) for h in ledger["holds"]],
         "limits_micros": dict(ledger["limits_micros"]),
     }
 
 
+def record_spend_cap_latch(
+    *, reason: str = "", model_key: str = "", kind: str = "", source: str = "",
+    code: Any = 429, bg_dir: str | Path | None = None, now_ts: float | None = None, api_key: str = "",
+) -> dict[str, Any]:
+    """Persist an active monthly spend-cap latch and record an auth_budget_offline telemetry event."""
+    eff_bg = Path(bg_dir).expanduser() if bg_dir is not None else _ledger_path().parent
+    eff_now = float(now_ts) if now_ts is not None else time.time()
+    clean_reason = gsl.redact_error_detail(reason, api_key=api_key)
+    with _locked_ledger(bg_dir=eff_bg, now=eff_now) as (ledger, _p):
+        latch = gsl.set_spend_cap_latch(
+            ledger, eff_now, detail=clean_reason, source=source, model_key=model_key, kind=kind, code=code, api_key=api_key,
+        )
+    from agy_nexus.error_telemetry import record_error_event
+    record_error_event(
+        source or "gemini_api_budget", "auth_budget_offline", model_key=model_key,
+        detail=latch.get("reason") or "SPEND_CAP_REACHED", status_code=str(code or "429"), bg_dir=eff_bg, ts=eff_now,
+    )
+    return latch
+
+
+def handle_api_http_error(
+    exc: BaseException, *, source: str = "", model_key: str = "", kind: str = "",
+    bg_dir: str | Path | None = None, now_ts: float | None = None, api_key: str = "",
+) -> tuple[str, str, bool]:
+    """Inspect an API HTTP error; latch the monthly spend cap when HTTP 429 indicates spend exhaustion."""
+    code, detail = gsl.extract_http_error_detail(exc, api_key=api_key)
+    if gsl.is_spend_cap_429(code, detail):
+        record_spend_cap_latch(
+            reason=detail, model_key=model_key, kind=kind, source=source,
+            code=code or 429, bg_dir=bg_dir, now_ts=now_ts, api_key=api_key,
+        )
+        return code, detail, True
+    return code, detail, False
+
+
 def get_budget_status(
-    now_ts: float | None = None,
-    *,
-    quota_info: dict[str, Any] | None = None,
-    bg_dir: str | Path | None = None,
+    now_ts: float | None = None, *, quota_info: dict[str, Any] | None = None, bg_dir: str | Path | None = None,
 ) -> dict[str, Any]:
     """Return a read-only Gemini API Budget snapshot (never raises; `Not Configured` without GEMINI_API_KEY)."""
     configured = is_configured()
@@ -393,28 +374,35 @@ def get_budget_status(
     except OSError:
         ledger = _empty_ledger()
     windows = _summarize(ledger, now, clocks=clocks)
+    latch = gsl.active_spend_cap_latch(ledger, now)
+    latched = bool(configured and latch is not None)
+    if latched:
+        for w in windows.values():
+            w.update({"headroom_ok": False, "cap_reached": True, "headroom_pct": 0.0})
     all_ok = all(w["headroom_ok"] for w in windows.values())
-    return {
+    out: dict[str, Any] = {
         "ok": True,
         "label": "Gemini API Budget",
-        "state": "Not Configured" if not configured else ("OK" if all_ok else "LOW HEADROOM"),
+        "state": "Not Configured" if not configured else ("Cap Reached" if latched else ("OK" if all_ok else "LOW HEADROOM")),
         "configured": configured,
         "min_headroom_usd": MIN_HEADROOM_MICROS / MICROS,
+        "spend_cap_reached": latched,
+        "api_budget_ok": bool(configured and not latched and all_ok),
         "windows": windows,
     }
+    if latched and latch is not None:
+        out["spend_cap_latch"] = latch
+    return out
 
 
 def api_budget_ok(quota_info: dict[str, Any] | None = None, *, bg_dir: str | Path | None = None) -> bool:
     """True only when configured and >= $1 headroom remains in every window (used for Run Advisor chips)."""
     st = get_budget_status(quota_info=quota_info, bg_dir=bg_dir)
-    return bool(st["configured"]) and all(w["headroom_ok"] for w in st["windows"].values())
+    return bool(st["configured"]) and not st.get("spend_cap_reached") and all(w["headroom_ok"] for w in st["windows"].values())
 
 
 def set_limits(
-    updates: dict[str, Any],
-    *,
-    quota_info: dict[str, Any] | None = None,
-    bg_dir: str | Path | None = None,
+    updates: dict[str, Any], *, quota_info: dict[str, Any] | None = None, bg_dir: str | Path | None = None,
 ) -> dict[str, Any]:
     """Update 5h/7d window limits from USD values (silently ignoring legacy 28d). Raises ValueError on invalid input."""
     parsed: dict[str, int] = {}
@@ -437,36 +425,43 @@ def set_limits(
     eff_bg = Path(bg_dir).expanduser() if bg_dir is not None else _ledger_path().parent
     with _locked_ledger(bg_dir=eff_bg) as (ledger, _p):
         ledger["limits_micros"].update(parsed)
+        gsl.clear_spend_cap_latch(ledger)
     return get_budget_status(quota_info=quota_info, bg_dir=eff_bg)
 
 
-def acquire_start_gate(
-    quota_info: dict[str, Any] | None = None, *, bg_dir: str | Path | None = None,
-) -> dict[str, Any]:
+def acquire_start_gate(quota_info: dict[str, Any] | None = None, *, bg_dir: str | Path | None = None) -> dict[str, Any]:
     """Kickoff-only loose gate: lock, require >= $1 headroom in all windows, record a 25-cent hold."""
     if not is_configured():
         return {"ok": False, "status": "UNCONFIGURED"}
     eff_bg = Path(bg_dir).expanduser() if bg_dir is not None else _ledger_path().parent
     low: list[str] = []
     windows: dict[str, Any] = {}
+    latch: dict[str, Any] | None = None
     with _locked_ledger(bg_dir=eff_bg) as (ledger, _p):
         now = time.time()
         clocks = _resolve_google_clocks(quota_info, bg_dir=eff_bg, now=now)
+        latch = gsl.active_spend_cap_latch(ledger, now)
         windows = _summarize(ledger, now, clocks=clocks)
-        low = [n for n, w in windows.items() if not w["headroom_ok"]]
-        if not low:
-            hold_id = uuid.uuid4().hex[:12]
-            ledger["holds"].append({"id": hold_id, "ts": now, "micros": HOLD_MICROS})
-            return {"ok": True, "status": "CLEARED", "hold_id": hold_id}
+        if latch is None:
+            low = [n for n, w in windows.items() if not w["headroom_ok"]]
+            if not low:
+                hold_id = uuid.uuid4().hex[:12]
+                ledger["holds"].append({"id": hold_id, "ts": now, "micros": HOLD_MICROS})
+                return {"ok": True, "status": "CLEARED", "hold_id": hold_id}
     from agy_nexus.error_telemetry import record_error_event
-
-    record_error_event(
-        "gemini_api_budget",
-        "auth_budget_offline",
-        detail=f"BUDGET_LOW: {','.join(low)}",
-        status_code="BUDGET_LOW",
-        bg_dir=eff_bg,
-    )
+    if latch is not None:
+        record_error_event(
+            "gemini_api_budget", "auth_budget_offline",
+            detail=f"SPEND_CAP_REACHED: {latch.get('reason') or 'monthly spend cap reached'}",
+            status_code="SPEND_CAP_REACHED", bg_dir=eff_bg,
+        )
+        return {
+            "ok": False, "status": "BUDGET_LOW", "reason": "SPEND_CAP_REACHED",
+            "budget_state": "Cap Reached", "spend_cap_reached": True,
+            "low_windows": list(WINDOWS), "windows": windows,
+            "spend_cap_latch": latch, "reset_time": latch.get("reset_time", ""),
+        }
+    record_error_event("gemini_api_budget", "auth_budget_offline", detail=f"BUDGET_LOW: {','.join(low)}", status_code="BUDGET_LOW", bg_dir=eff_bg)
     return {"ok": False, "status": "BUDGET_LOW", "low_windows": low, "windows": windows}
 
 

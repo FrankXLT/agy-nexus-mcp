@@ -152,6 +152,7 @@ const doc = {{
   createElement: (t) => makeDomEl(t), createTextNode: (t) => ({{ textContent: String(t ?? "") }}),
   getElementById: (id) => byId[id] || null,
   querySelector: (s) => bodyEl.querySelector(s), querySelectorAll: (s) => bodyEl.querySelectorAll(s),
+  addEventListener() {{}}, removeEventListener() {{}},
 }};
 const fetchCalls = [];
 const nowTs = 1795600000;
@@ -200,6 +201,7 @@ ctx.window = ctx.globalThis = ctx;
 vm.runInNewContext(fs.readFileSync({json.dumps(str(V9_DIR / "v9_state.js"))}, "utf8"), ctx);
 vm.runInNewContext(fs.readFileSync({json.dumps(str(V9_DIR / "v9_analytics_state.js"))}, "utf8"), ctx);
 vm.runInNewContext(fs.readFileSync({json.dumps(str(V9_DIR / "v9_workspaces_state.js"))}, "utf8"), ctx);
+vm.runInNewContext(fs.readFileSync({json.dumps(str(V9_DIR / "v9_relay_drawer.js"))}, "utf8"), ctx);
 vm.runInNewContext(fs.readFileSync({json.dumps(str(V9_DIR / "v9_workspace_notes.js"))}, "utf8"), ctx);
 
 const V9 = ctx.AgyV9;
@@ -219,10 +221,12 @@ V9.Workspace = {{
   const initialCount = wsCountEl.textContent;
   const initialSubBadge = subBadgeEl.textContent;
   const statusCards = panelEl.querySelectorAll(".v9-ws-notes-status-card").map((c) => c.className);
+  const statusBoardNull = panelEl.querySelector(".v9-ws-notes-status-board") === null;
   const handoffDetails = panelEl.querySelector(".v9-ws-notes-handoffs");
   const handoffOpenInitial = handoffDetails.open;
   const handoffSummaryInitial = handoffDetails.querySelector("summary").textContent;
   const initialRows = panelEl.querySelectorAll(".v9-ws-notes-row").length;
+  panelEl.querySelector(".v9-ws-notes-row").click();
   const panelHasStaleRef = panelEl.innerHTML.includes("[STALE SYMBOL]");
   const markBtn = panelEl.querySelectorAll("button").find((b) => b.textContent === "Mark Read");
   markBtn.click();
@@ -249,7 +253,7 @@ V9.Workspace = {{
 
   console.log(JSON.stringify({{
     fetchCalls, signalUpdates, initialCount, initialSubBadge, afterMarkCount, toastText,
-    statusCards, handoffOpenInitial, handoffSummaryInitial, handoffSummaryWithHistory,
+    statusCards, statusBoardNull, handoffOpenInitial, handoffSummaryInitial, handoffSummaryWithHistory,
     initialRows, hadMarkBtn: Boolean(markBtn), hasMarkBtnAfter: Boolean(afterMarkBtn),
     gemFilteredRows, gemNoteMeta, panelHasStaleRef,
     lockedHasCard: Boolean(lockedHost.querySelector(".v9-ws-notes-locked-card")), lockedHas4: lockedHtml.includes("4"),
@@ -268,7 +272,7 @@ V9.Workspace = {{
     assert out["signalUpdates"][0]["unread"] == 1 and out["signalUpdates"][1]["unread"] == 0
     assert out["initialRows"] == 2 and out["hadMarkBtn"] is True and out["hasMarkBtnAfter"] is False
     assert out["panelHasStaleRef"] is True
-    assert "is-stale" in out["statusCards"][0] and "is-stale" not in out["statusCards"][1]
+    assert out["statusCards"] == [] and out["statusBoardNull"] is True
     assert out["handoffOpenInitial"] is True and "1 staged" in out["handoffSummaryInitial"] and "1 shown" in out["handoffSummaryInitial"]
     assert "2 shown" in out["handoffSummaryWithHistory"]
     assert out["gemFilteredRows"] == 1 and out["gemNoteMeta"] == "1 note"

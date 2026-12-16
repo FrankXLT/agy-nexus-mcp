@@ -14,6 +14,7 @@
   const esc = (s) => (typeof V9.escHtml === "function" ? V9.escHtml(s) : String(s == null ? "" : s).replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c])));
   const readCss = (k, fb) => (typeof V9.cssVar === "function" ? V9.cssVar(k, fb) : fb);
   const isDark = () => String((typeof document !== "undefined" && (document.documentElement?.dataset?.theme || document.documentElement?.getAttribute?.("data-theme"))) || V9.state?.theme || "").startsWith("dark");
+  const sfs = (px) => (V9.UiShared?.scaleFontPx ? V9.UiShared.scaleFontPx(px, 11) : Math.max(11, Math.round(px)));
   const num = (v, fb = 0) => { const n = Number(v); return v !== "" && v != null && typeof v !== "boolean" && Number.isFinite(n) ? n : fb; };
   const round1 = (n) => Math.round(num(n, 0) * 10) / 10, round2 = (n) => Math.round(num(n, 0) * 100) / 100, round4 = (n) => Math.round(num(n, 0) * 10000) / 10000;
   const fmtUsd2 = (v) => `$${round2(v).toLocaleString("en-US", { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`;
@@ -97,8 +98,13 @@
 
   function resolveModelMeta(bundle, mk) {
     const lists = [bundle?.project_scope?.billing?.model_rate_card, bundle?.project_billing?.model_rate_card, bundle?.home_billing?.model_rate_card, bundle?.model_rate_card, bundle?.project_scope?.model_usage_vs_target, bundle?.model_usage_vs_target, bundle?.model_balance, bundle?.model_breakdown, bundle?.project_scope?.model_breakdown];
-    for (let i = 0; i < lists.length; i += 1) { const hit = Array.isArray(lists[i]) ? lists[i].find((r) => r && (r.model_key === mk || r.key === mk)) : null; if (hit) return hit; }
-    return null;
+    let merged = null, dep = false;
+    for (let i = lists.length - 1; i >= 0; i -= 1) {
+      const hit = Array.isArray(lists[i]) ? lists[i].find((r) => r && (r.model_key === mk || r.key === mk)) : null;
+      if (hit) { merged = Object.assign(merged || {}, hit); if (isModelDeprecated(hit)) dep = true; }
+    }
+    if (merged && dep) merged.deprecated = true;
+    return merged;
   }
 
   function resolveModelSeries(bundle) {
@@ -163,7 +169,7 @@
     return {
       trigger: "axis", renderMode: "html", axisPointer: { type: "shadow" }, confine: true,
       backgroundColor: elev, borderColor: spineCol, borderWidth: 1, extraCssText: "font-variant-numeric: tabular-nums;",
-      textStyle: { color: text, fontSize: 12, fontFamily: axisFont },
+      textStyle: { color: text, fontSize: sfs(12), fontFamily: axisFont },
       formatter: (params) => {
         const rawList = Array.isArray(params) ? params : (params ? [params] : []);
         if (!rawList.length) return "";
@@ -187,18 +193,19 @@
     if (!parsed?.dates?.length || parsed.totals.all <= 0 || !defs.length) return null;
     const text = readCss("--text-primary", dark ? "#F1F5F9" : "#0F172A"), muted = readCss("--text-muted", dark ? "#94A3B8" : "#475569");
     const gridCol = readCss("--border-hairline", dark ? "#1E293B" : "#E2E8F0"), spineCol = readCss("--border-strong", dark ? "#334155" : "#CBD5E1");
-    const elev = readCss("--bg-elevated", dark ? "#1E293B" : "#F8FAFC"), axisFont = readCss("--font-mono", "monospace");
+    const elev = readCss("--bg-elevated", dark ? "#1E293B" : "#F8FAFC"), seamCol = readCss("--v9-bar-seam", readCss("--bg-surface", dark ? "#131720" : "#ffffff")), axisFont = readCss("--font-mono", "monospace");
     const multiDay = new Set(parsed.dates.map((d) => String(d || "").slice(0, 10))).size > 1, axisLabels = parsed.dates.map((d) => formatAxisBucketLabel(d, parsed.stepHours, multiDay));
     const widthPx = num(opts.widthPx, 0), barMaxW = parsed.stepHours === 1 ? 18 : (parsed.stepHours >= 168 ? 30 : 24), radius = parsed.dates.length > 31 ? 0 : [1, 1, 0, 0];
     let maxBin = 0;
     for (let i = 0; i < parsed.dates.length; i += 1) { let binSum = 0; for (let s = 0; s < defs.length; s += 1) binSum += num(defs[s].data[i], 0); if (binSum > maxBin) maxBin = binSum; }
-    const rawSeries = defs.map((sd) => ({ name: sd.name, type: "bar", stack: sd.stack, barMaxWidth: barMaxW, emphasis: { focus: "series" }, itemStyle: { color: sd.color, borderColor: "transparent", borderWidth: 0, borderRadius: radius }, data: sd.data }));
-    const series = V9.UiShared?.sortStackedSeriesLargestAtBottom ? V9.UiShared.sortStackedSeriesLargestAtBottom(rawSeries) : rawSeries.sort((a, b) => b.data.reduce((x, y) => x + num(y), 0) - a.data.reduce((x, y) => x + num(y), 0));
+    const rawSeries = defs.map((sd) => ({ name: sd.name, type: "bar", stack: sd.stack, barMaxWidth: barMaxW, emphasis: { focus: "series" }, itemStyle: { color: sd.color, borderColor: seamCol, borderWidth: 1, borderRadius: radius }, data: sd.data }));
+    const sorted = V9.UiShared?.sortStackedSeriesLargestAtBottom ? V9.UiShared.sortStackedSeriesLargestAtBottom(rawSeries) : rawSeries.sort((a, b) => b.data.reduce((x, y) => x + num(y), 0) - a.data.reduce((x, y) => x + num(y), 0));
+    const series = sorted.map((s) => ({ ...s, itemStyle: { ...(s.itemStyle || {}), borderColor: seamCol, borderWidth: 1 } }));
     return {
       animation: false, backgroundColor: "transparent", tooltip: buildCostTooltip(parsed, text, elev, spineCol, gridCol, axisFont), legend: { show: false },
       grid: { left: maxBin >= 1000 ? 60 : 52, right: 16, top: 28, bottom: 26, containLabel: false },
-      xAxis: { type: "category", data: axisLabels, axisLine: { lineStyle: { color: spineCol } }, axisTick: { show: false }, splitLine: { show: false }, axisLabel: { color: muted, fontSize: 11, fontFamily: axisFont, hideOverlap: true, interval: widthPx > 0 && widthPx < 480 ? Math.max(1, Math.floor(parsed.dates.length / 3)) : "auto" } },
-      yAxis: { type: "value", name: "USD", nameLocation: "end", nameGap: 10, nameTextStyle: { color: muted, fontSize: 11, fontFamily: axisFont }, min: 0, splitNumber: 4, axisLine: { show: false }, axisTick: { show: false }, axisLabel: { color: muted, fontSize: 11, fontFamily: axisFont, margin: 8, formatter: fmtAxisUsd }, splitLine: { lineStyle: { color: gridCol, type: "dashed" } } },
+      xAxis: { type: "category", data: axisLabels, axisLine: { lineStyle: { color: spineCol } }, axisTick: { show: false }, splitLine: { show: false }, axisLabel: { color: muted, fontSize: sfs(11), fontFamily: axisFont, hideOverlap: true, interval: widthPx > 0 && widthPx < 480 ? Math.max(1, Math.floor(parsed.dates.length / 3)) : "auto" } },
+      yAxis: { type: "value", name: "USD", nameLocation: "end", nameGap: 10, nameTextStyle: { color: muted, fontSize: sfs(11), fontFamily: axisFont }, min: 0, splitNumber: 4, axisLine: { show: false }, axisTick: { show: false }, axisLabel: { color: muted, fontSize: sfs(11), fontFamily: axisFont, margin: 8, formatter: fmtAxisUsd }, splitLine: { lineStyle: { color: gridCol, type: "dashed" } } },
       series,
     };
   }
@@ -411,19 +418,38 @@
   }
 
   function resize() {
-    const host = lastOpts?.hostEl || getEl("v9DailyPoolCostChart");
-    if (!host || host.clientWidth === 0 || host.clientHeight === 0) return;
+    let host = lastOpts?.hostEl;
+    if (!host || host.isConnected === false) host = getEl("v9DailyPoolCostChart");
+    if (!host || host.isConnected === false) return;
+    const w = num(host.clientWidth, 0), h = num(host.clientHeight, 0);
+    if (!(w > 0 && h > 0)) return;
     if (poolChart && !poolChart.isDisposed?.() && poolChart.getDom?.() === host) {
-      const w = host.clientWidth, h = host.clientHeight;
-      if (lastBundle && (w < 480) !== (lastWidthPx < 480)) { const opt = buildDailyModelCostOption(lastBundle, { ...(lastOpts || {}), widthPx: w }); if (opt) poolChart.setOption(opt, true); lastWidthPx = w; }
-      poolChart.resize({ width: w, height: h });
-    } else if (lastBundle) renderDailyPoolCostChart(lastBundle, lastOpts || {});
+      if (lastBundle && (lastWidthPx <= 0 || (w < 480) !== (lastWidthPx < 480))) {
+        const opt = buildDailyModelCostOption(lastBundle, { ...(lastOpts || {}), widthPx: w });
+        if (opt) try { poolChart.setOption(opt, true); } catch (_e) {}
+      }
+      lastWidthPx = w;
+      try { poolChart.resize({ width: w, height: h }); } catch (_e) {}
+    } else if (lastBundle) { try { renderDailyPoolCostChart(lastBundle, { ...(lastOpts || {}), hostEl: host }); } catch (_e) {} }
   }
 
-  if (typeof root.addEventListener === "function" && !V9._v9PoolChartThemeBound) {
-    V9._v9PoolChartThemeBound = true;
+  if (typeof root.addEventListener === "function" && V9._v9DailyPoolThemeWin !== root) {
+    V9._v9DailyPoolThemeWin = root;
     const onThemeOrPalette = () => { if (lastBundle && (getEl("v9DailyPoolCostChart") || getEl("v9BillingDailyPoolCard") || getEl("v9DailyPoolHost"))) renderDailyPoolCostChart(lastBundle, lastOpts || {}); };
     ["v9-theme-changed", "v9-palette-changed"].forEach((ev) => root.addEventListener(ev, onThemeOrPalette));
+    let densityPending = false;
+    const onDensity = () => {
+      const raf = typeof root.requestAnimationFrame === "function" ? root.requestAnimationFrame.bind(root) : (typeof requestAnimationFrame === "function" ? requestAnimationFrame : null);
+      if (!raf) { resize(); return; }
+      if (densityPending) return;
+      densityPending = true;
+      let ran = false;
+      try {
+        raf(() => { ran = true; densityPending = false; resize(); });
+      } catch (_e) { densityPending = false; }
+      if (ran) densityPending = false;
+    };
+    root.addEventListener("v9-density-changed", onDensity);
   }
 
   V9.BillingPoolChart = { buildDailyModelCostOption, buildModelTableRows, renderDailyPoolCostChart, resize, dispose };
