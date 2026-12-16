@@ -5,7 +5,7 @@ Companion runbook to [WORKFLOWS.md](../WORKFLOWS.md) covering Overwatch form-fac
 ---
 
 <a id="wf-03"></a>
-## WF-03 — Overwatch Analytics Across Form Factors (`v5.2.1 / v5.4.0`)
+## WF-03 — Overwatch Analytics Across Form Factors (`v5.2.1 / v5.4.0 / v5.4.1`)
 
 ### Auth Gate, Cockpit Chrome & Multi-Viewport Layouts
 - **Passkey-First / Passkey-Only External Auth (`web_routes.py`, `v9_auth_boot.js`)**:
@@ -33,13 +33,16 @@ Companion runbook to [WORKFLOWS.md](../WORKFLOWS.md) covering Overwatch form-fac
   - Reconciles `KPI Tile 1 == Model Breakdown == Project Cost Breakdown + unattributed` within `$0.01` across `1,461` archived `cost_ledger.json` records (zero fake `"Metered Gemini API"` rows; zero-proration marginal `COST`).
   - Displays Home KPIs (`Market Value`, `Actual Spend`, `Net Savings`, `Metered API` Tile 4), always-open 4-tier `Subscription Break-Even` (`per mo`), Plot-Over-Table `Daily Cost by Model` (`7` cols), and 6-col Top-10 `Client & Project Cost Breakdown`, plus clean `By Project · Billing`.
 
-### Cross-Tab Polish: Density (`d2`/`d3`), Corners Dial, 4 Palettes & Accordion Parity
+### Cross-Tab Polish: Density (`d2`/`d3`), Corners Dial, 4 Palettes & Approval/Settings Parity
 - **Density Reconnection (`v5.4.0 Pass 3`)**:
   - `#v9DensityGroup` (`Settings -> Appearance`) toggles **`Balanced` (`d2`, default: `42–44px` rows)** vs. **`Compact` (`d3`: `32–36px` rows, ~20–25% more rows above the fold)** across Analytics, Billing, Pacers, and KPI bands with coalesced `rAF` `v9-density-changed` resize sync and `>= 44px` touch halos.
 - **Corners Dial & 4 Palettes (`v5.4.0 Pass 4/5`)**:
   - `Settings -> Appearance` exposes `Sharp` (`0px` default), `Subtle`, and `Rounded` concentric tokens (`v9_corners.css`) across `Quiet Maritime`, `Nordic Fjord`, `Editorial Jade` (`#047857`/`#34D399`), and `Crisp Telemetry` (Okabe-Ito).
 - **Drawer, Relays Accordion & Backend Feeds**:
   - `#v9ProfileDrawer` hosts `Community Pulse` (`<oaw-pulse-feed>` `3500ms` silent collapse), `Issue Sub-Switcher` (`Known on This Version`, `My Issues`, `Report New`), `Visual Screen Tagging`, `Workstation Code Health`, `Settings`, and `Lock Studio`, aligned with **Wave 3 Inline `Relays` Accordion**, `< 8 KB` `/web/api/boot` gzip/ETag, `400-Day Quota History`, and `6-Hour Conditional Release Poller`.
+- **Approval & Settings UI Parity (`v5.4.1`, `390x844` / `860x1080` / `1440x900` Light/Dark)**:
+  - Standalone `/web/approve` (`< 15,360` bytes) and Studio `#v9LeaseApprovalDialog` render the explicit `No Expiry` pill alongside `2h`, `4h`, and `8h` in `Approve Lease Duration`; tapping `No Expiry` selects `Standing Read-Only` (`Standing Read-Only Discovery` for cross-project monitors) and disables `Idle Timer` pills, while `read_write` and `read_handoff` scopes disable `No Expiry` to enforce time-boxed write authority.
+  - `Settings -> Security -> Active Leases` clearly labels cross-project Standing Monitor leases with `All Projects` + `No Expiry` (`Active until revoked`) badges and single-project standing leases with a `No Expiry` badge and one-tap `Revoke`.
 
 ---
 

@@ -224,20 +224,22 @@ def test_stage2_discovery_browse_fail_closed_and_atomic_mount(sandbox: dict[str,
         with monkeypatch.context() as mp:
             mp.setattr(Path, "read_text", _guarded_read_text)
             srch = _mcp(client, 15, "unlock_sessions", {"lease_token": disc_tok, "search_query": "home assistant porch lights"})
+            saved = _mcp(client, 16, "list_saved_sessions", {"lease_token": disc_tok})
         assert srch["ok"] and srch["discovery_mode"] is True and srch["mounted"] is False
         assert any(s["conversation_id"] == _CONV_B and s.get("workspace_path") for s in srch["sessions"])
         assert "load_session_into_gemini(" in srch["assistant_guidance"] and "unlock_sessions(" in srch["assistant_guidance"]
+        assert saved["ok"] is True and saved["discovery_mode"] is True and saved["mounted"] is False
+        assert saved["lease"]["discovery"] is True and saved["lease"]["mounted"] is False
+        assert "task_content" not in json.dumps(saved) and "walkthrough_preview" not in json.dumps(saved)
+        for idx, (tool, args) in enumerate((("manage_background_run", {"action": "status"}), ("list_relay_headers", {"caller_project": "Alpha Core"})), start=17):
+            res_ro = _mcp(client, idx, tool, {**args, "lease_token": disc_tok})
+            assert res_ro["ok"] is True and res_ro["discovery_mode"] is True and res_ro["mounted"] is False
 
-        # Unpinned discovery must fail closed on all workspace/diff/media/session/bg/handoff/models/relay tools.
+        # Unpinned discovery must fail closed on workspace/diff/media/bg-tail-stop/handoff/models/relay-read-write tools.
         blocked: list[tuple[str, dict[str, Any]]] = [
-            ("ask_workspace_readonly", {"question": "status"}),
-            ("inspect_git_diff", {}),
-            ("inspect_visual_artifacts", {}),
-            ("list_saved_sessions", {}),
-            ("manage_background_run", {"action": "status"}),
-            ("send_handoff_and_resume", {"research_markdown": "# Task"}),
-            ("list_models_and_agents", {"style": "json"}),
-            ("list_relay_headers", {"caller_project": "Alpha Core"}),
+            ("ask_workspace_readonly", {"question": "status"}), ("inspect_git_diff", {}), ("inspect_visual_artifacts", {}),
+            ("manage_background_run", {"action": "tail"}), ("manage_background_run", {"action": "stop"}),
+            ("send_handoff_and_resume", {"research_markdown": "# Task"}), ("list_models_and_agents", {"style": "json"}),
             ("read_relay_messages", {"caller_project": "Alpha Core", "ids": ["rly-0001"]}),
             ("mark_relay_status", {"caller_project": "Alpha Core", "ids": ["rly-0001"], "status": "read"}),
             ("post_relay_message", {"caller_project": "Alpha Core", "to": "@core", "kind": "FYI", "area": "t", "summary": "s", "what_and_why": "w"}),

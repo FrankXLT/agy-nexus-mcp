@@ -21,22 +21,15 @@
 
   function el(tag, className, text, attrs) {
     const node = document.createElement(tag);
-    if (className) {
-      node.className = className;
-      if (String(className).split(/\s+/).includes("hidden")) node.classList?.add?.("hidden");
-    }
+    if (className) { node.className = className; if (String(className).split(/\s+/).includes("hidden")) node.classList?.add?.("hidden"); }
     if (text !== undefined && text !== null) node.textContent = String(text);
     if (attrs) {
       Object.entries(attrs).forEach(([k, v]) => {
         if (v === undefined || v === null) return;
         if (k === "role" || k === "for" || k.startsWith("aria-") || k.startsWith("data-")) {
           node.setAttribute?.(k, String(v));
-          if (k.startsWith("data-") && node.dataset) {
-            node.dataset[k.slice(5).replace(/-([a-z0-9])/g, (_, ch) => ch.toUpperCase())] = String(v);
-          }
-        } else {
-          node[k] = v;
-        }
+          if (k.startsWith("data-") && node.dataset) node.dataset[k.slice(5).replace(/-([a-z0-9])/g, (_, ch) => ch.toUpperCase())] = String(v);
+        } else node[k] = v;
       });
     }
     return node;
@@ -93,8 +86,8 @@
     return lease?.session_id ? 1 : 0;
   }
 
-  function scopeTierLabel(scope, standing) {
-    if (standing === true) return "Standing Read-Only";
+  function scopeTierLabel(scope, standing, isDisc) {
+    if (standing === true) return isDisc ? "Standing Monitor" : "Standing Read-Only";
     if (scope === "read_write") return "Timed Write & Relay";
     if (scope === "read_handoff") return "Timed Handoff";
     return "Timed Read-Only";
@@ -127,10 +120,10 @@
     });
   }
 
-  function buildLeaseSubEl(lease, isStanding, sessCount, lid, fmt) {
+  function buildLeaseSubEl(lease, isStanding, sessCount, lid, fmt, isDisc) {
     const mc = String(lease.match_code || "").trim(), handoffTxt = lease.handoff_id ? `Handoff ${lease.handoff_id}` : "";
     const tail = [mc ? `Match ${mc}` : "", `${sessCount} session(s)`, lid].filter(Boolean).join(" \u00b7 ");
-    if (isStanding) return el("div", "v9-pk-sub", ["Active until revoked", handoffTxt, tail].filter(Boolean).join(" \u00b7 "));
+    if (isStanding) return el("div", "v9-pk-sub", [isDisc ? "Standing Monitor \u00b7 Active until revoked" : "Until revoked", handoffTxt, tail].filter(Boolean).join(" \u00b7 "));
     const nowMs = Date.now(), maxDeadlineMs = Math.round(resolveDeadlineMs(lease.expires_at, lease.remaining_max_s));
     const idleDeadlineMs = Math.round(resolveDeadlineMs(lease.revisit_expires_at, lease.remaining_revisit_s));
     const remMax = Math.max(0, Math.round((maxDeadlineMs - nowMs) / 1000)), remIdle = Math.max(0, Math.round((idleDeadlineMs - nowMs) / 1000));
@@ -150,6 +143,11 @@
   }
 
   function buildLeaseControls(lease, lid, isStanding, isDisc, fmt, depsObj, triggerUpdate, onRevoke) {
+    if (isDisc && isStanding) {
+      return appendAll(el("div", "v9-pk-actions v9-lease-controls v9-lease-monitor-actions"), [appendAll(el("div", "v9-lease-ctrl-row v9-lease-ctrl-actions"), [
+        el("span", "v9-lease-monitor-note", "All projects \u00b7 Read-only until revoked"), mkBtn("v9-nav-btn v9-btn-danger-outline", "Revoke", () => onRevoke?.(lid), { "data-v9-revoke-lease": lid }),
+      ])]);
+    }
     const curScope = String(lease.scope || "read_only").trim() || "read_only", curDur = Number(lease.duration_hours || 0);
     const defaultMaxH = Number(depsObj.default_max_hours || DEFAULT_META.default_max_hours || 4);
     const defaultIdleS = Number(depsObj.default_revisit_seconds || DEFAULT_META.default_revisit_seconds || 3600);
@@ -194,14 +192,16 @@
     const lease = item && typeof item === "object" ? item : {}, lid = String(lease.lease_id || ""), isStanding = lease.standing === true, tier = isStanding ? "standing" : "timed";
     const fmt = typeof fmtSecs === "function" ? fmtSecs : formatDuration, depsObj = typeof deps === "function" ? { onRevoke: deps } : (deps && typeof deps === "object" ? deps : {});
     const onRevoke = depsObj.onRevoke || depsObj.revokeLease, onUpdate = depsObj.onUpdate || depsObj.updateLease;
-    const isDisc = Boolean(lease.discovery && (lease.mounted === false || lease.lease_mode === "discovery") && !String(lease.project_id || "").trim());
-    const projLabel = isDisc ? "Discovery (Unpinned)" : (lease.project_name || lease.project_id), titleTxt = lease.chat_label || projLabel || "Project";
+    const hasProjId = Boolean(String(lease.project_id || "").trim());
+    const isDisc = Boolean((lease.discovery || lease.lease_mode === "discovery") && lease.mounted !== true && !hasProjId), isMonitor = Boolean(isDisc && isStanding);
+    const projLabel = isDisc ? (isStanding ? "All Projects" : "Discovery (Unpinned)") : (lease.project_name || lease.project_id), titleTxt = lease.chat_label || projLabel || "Project";
     const matchCode = String(lease.match_code || "").trim(), sessCount = countLeaseSessions(lease), badges = el("div", "v9-pk-badges");
-    badges.appendChild(el("span", "v9-pk-badge v9-lease-tier-badge", scopeTierLabel(lease.scope, isStanding), { "data-tier": tier }));
-    if (projLabel) badges.appendChild(el("span", "v9-pk-badge", projLabel));
+    badges.appendChild(el("span", "v9-pk-badge v9-lease-tier-badge", scopeTierLabel(lease.scope, isStanding, isDisc), isMonitor ? { "data-tier": tier, "data-lease-mode": "monitor" } : { "data-tier": tier }));
+    if (projLabel) badges.appendChild(el("span", isDisc ? "v9-pk-badge v9-lease-scope-badge" : "v9-pk-badge", projLabel, isDisc ? { "data-lease-scope": isMonitor ? "all-projects" : "discovery" } : null));
+    if (isStanding) badges.appendChild(el("span", "v9-pk-badge v9-lease-no-expiry", "No Expiry", { "data-lease-expiry": "none" }));
     if (matchCode) badges.appendChild(el("span", "v9-pk-badge v9-lease-match-code", matchCode));
-    const meta = appendAll(el("div", "v9-pk-meta"), [el("div", "v9-pk-title", titleTxt), buildLeaseSubEl(lease, isStanding, sessCount, lid, fmt), badges]);
-    const card = el("div", "v9-lease-item", null, { "data-lease-id": lid, "data-tier": tier });
+    const meta = appendAll(el("div", "v9-pk-meta"), [el("div", "v9-pk-title", titleTxt), buildLeaseSubEl(lease, isStanding, sessCount, lid, fmt, isDisc), badges]);
+    const card = el("div", "v9-lease-item", null, { "data-lease-id": lid, "data-tier": tier, "data-lease-mode": isMonitor ? "monitor" : (isDisc ? "discovery" : "pinned") });
     const triggerUpdate = (patch) => {
       if (typeof onUpdate !== "function" || card.getAttribute?.("data-pending") === "1") return;
       setCardBusy(card, true);

@@ -182,6 +182,7 @@ def issue_session_lease(
     pid, sid, is_standing, is_disc = str(project_id or "").strip(), str(session_id or "").strip(), bool(standing), bool(discovery)
     if not is_disc and not pid: raise ValueError("project_id must be non-empty.")
     sc = "read_only" if is_disc else (scope.strip() if isinstance(scope, str) else "")
+    if not is_disc and is_standing and sc != "read_only": raise ValueError("Standing leases only allow scope='read_only'.")
     if not is_standing and not is_disc and sc not in ALLOWED_LEASE_SCOPES: raise ValueError(f"scope must be one of {ALLOWED_LEASE_SCOPES}, got {scope!r}.")
     dur_h_arg = None if is_standing or duration_hours is None else _parse_allowed_int(duration_hours, ALLOWED_LEASE_HOURS, "duration_hours")
     rev_arg = None if is_standing or revisit_seconds is None else _parse_allowed_int(revisit_seconds, ALLOWED_REVISIT_SECONDS, "revisit_seconds")

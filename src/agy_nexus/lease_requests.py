@@ -341,7 +341,7 @@ def create_and_wait_lease_request(
     else:
         eff_scope = scope.strip().lower() if isinstance(scope, str) else ""
         if eff_scope not in allowed_scopes: return _err("INVALID_LEASE_SCOPE", f"scope must be one of {allowed_scopes}, got {scope!r}.")
-        if is_standing: eff_scope = "read_only"
+        if is_standing and not is_disc and eff_scope != "read_only": return _err("INVALID_LEASE_SCOPE", "Standing leases only allow scope='read_only'.")
         err_res, meta = _resolve_direct_request_meta(caller_project, ident, reason, chat_label, eff_bg, req_kind=req_kind, target_project=target_project)
         if err_res is not None: return err_res
         caller, pid, project_name, conv_id = meta["caller"], meta["pid"], meta["project_name"], meta["conv_id"]
@@ -455,11 +455,11 @@ def respond_lease_request(
         req_kind = str(rec.get("request_kind") or "").strip().lower()
         is_disc, is_new_proj = bool(rec.get("discovery")) or req_kind == "discovery", req_kind == "new_project" or bool(rec.get("create_new_project"))
         req_scope = "read_only" if is_disc else (str(scope).strip().lower() if scope is not None and str(scope).strip() else "")
-        if standing is True and req_scope and req_scope != "read_only": raise ValueError("Standing leases only allow scope='read_only'.")
         explicit_timed = act == "approve" and (duration_hours is not None or (bool(req_scope) and req_scope != "read_only"))
         eff_standing = (bool(rec.get("standing", False)) and not explicit_timed) if standing is None else bool(standing)
         eff_scope = "read_only" if is_disc else (req_scope or str(rec.get("scope") or "read_only").strip().lower())
         if eff_scope not in allowed_scopes: raise ValueError(scrub_nxl_text(f"scope must be one of {allowed_scopes}, got {eff_scope!r}."))
+        if eff_standing and eff_scope != "read_only": raise ValueError("Standing leases only allow scope='read_only'.")
         eff_duration_hours = None if eff_standing else (session_leases._parse_allowed_int(duration_hours, session_leases.ALLOWED_LEASE_HOURS, "duration_hours") if act == "approve" and duration_hours is not None else duration_hours)
         eff_revisit = None if eff_standing else (session_leases._parse_allowed_int(revisit_seconds, session_leases.ALLOWED_REVISIT_SECONDS, "revisit_seconds") if revisit_seconds is not None else None)
         if act == "approve" and is_new_proj: boot_snapshot = dict(rec)

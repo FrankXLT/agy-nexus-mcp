@@ -4,11 +4,7 @@
   "use strict";
   const root = typeof window !== "undefined" ? window : globalThis;
   const boundEls = typeof WeakSet === "function" ? new WeakSet() : null;
-  const TRIGGERS = [
-    ["lease_approval", "Remote Lease Approvals"], ["build_status", "Build Complete or Stalled"],
-    ["relay_mention", "Project & @gemini Mentions"], ["quota_alert", "Quota Low < 20% or Refilled"],
-    ["stream_drop_spike", "Stream Disconnect Spikes"],
-  ];
+  const TRIGGERS = [["lease_approval", "Remote Lease Approvals"], ["build_status", "Build Complete or Stalled"], ["relay_mention", "Project & @gemini Mentions"], ["quota_alert", "Quota Low < 20% or Refilled"], ["stream_drop_spike", "Stream Disconnect Spikes"]];
   let config = null, notices = [], pendingRequests = [], activePushSub = null;
   const dismissedReqIds = new Set();
   let sseWanted = false, sseAbort = null, sseTimer = null, sseBackoffMs = 2000;
@@ -170,15 +166,17 @@
     if (!allowCo && coChk) coChk.checked = false;
     if (expEl) { if (isSt) expEl.textContent = "Until revoked"; else if (activeModalHasExpiry) updateModalCountdown(); else expEl.textContent = "—"; }
   }
+  const getDataNum = (b, attr, prop) => { const v = b?.getAttribute?.(attr) ?? b?.dataset?.[prop]; return v === "" || v == null ? NaN : Number(v); };
   function syncApprovalPills(dlg) {
     const d = dlg || getEl("v9LeaseApprovalDialog"); if (!d) return;
-    const scope = String(getEl("v9ApprovalScopeSelect")?.value || "read_only"), isSt = scope === "standing_read_only";
+    const scope = String(getEl("v9ApprovalScopeSelect")?.value || "read_only"), isSt = scope === "standing_read_only", allowNoExp = scope === "read_only" || isSt;
+    if (!Number.isFinite(selectedDurationHours) || selectedDurationHours <= 0) selectedDurationHours = 4;
     if (selectedIdleSeconds > selectedDurationHours * 3600) selectedIdleSeconds = Math.min(7200, selectedDurationHours * 3600);
-    getEl("v9ApprovalDurationRow")?.classList?.toggle?.("hidden", isSt);
-    getEl("v9ApprovalIdleRow")?.classList?.toggle?.("hidden", isSt);
-    (d.querySelectorAll?.("[data-v9-lease-duration]") || []).forEach((b) => { const h = Number(b.getAttribute("data-v9-lease-duration") || b.dataset?.v9LeaseDuration || 0); b.setAttribute("aria-pressed", String(h === selectedDurationHours)); b.disabled = modalBusy; });
+    getEl("v9ApprovalDurationRow")?.classList?.remove?.("hidden");
+    const idleRow = getEl("v9ApprovalIdleRow"); idleRow?.classList?.remove?.("hidden"); idleRow?.classList?.toggle?.("is-disabled", isSt);
+    (d.querySelectorAll?.("[data-v9-lease-duration]") || []).forEach((b) => { const h = getDataNum(b, "data-v9-lease-duration", "v9LeaseDuration"), isNoExp = h === 0, dis = isNoExp && !allowNoExp; b.disabled = modalBusy || dis; b.setAttribute("aria-disabled", String(dis)); b.setAttribute("aria-pressed", String(isNoExp ? (!dis && isSt) : (!isSt && h === selectedDurationHours))); });
     const idlePills = d.querySelectorAll?.("[data-v9-lease-idle]") || [];
-    idlePills.forEach((b) => { const s = Number(b.getAttribute("data-v9-lease-idle") || b.dataset?.v9LeaseIdle || 0), dis = s > selectedDurationHours * 3600; b.disabled = modalBusy || dis; b.setAttribute("aria-disabled", String(dis)); b.setAttribute("aria-pressed", String(!dis && s === selectedIdleSeconds)); });
+    idlePills.forEach((b) => { const s = getDataNum(b, "data-v9-lease-idle", "v9LeaseIdle"), dis = isSt || !Number.isFinite(s) || s > selectedDurationHours * 3600; b.disabled = modalBusy || dis; b.setAttribute("aria-disabled", String(dis)); b.setAttribute("aria-pressed", String(!dis && s === selectedIdleSeconds)); });
     const appBtn = getEl("v9ApprovalApproveBtn");
     if (appBtn) { appBtn.setAttribute?.("data-v9-lease-hours", String(selectedDurationHours)); appBtn.textContent = isSt ? "Approve Standing" : "Approve"; }
     else if (!idlePills.length) {
@@ -207,8 +205,8 @@
     const d = dlg || getEl("v9LeaseApprovalDialog"); if (!d || controlsWired || d.dataset?.v9ControlsWired === "1") return;
     controlsWired = true; if (d.dataset) d.dataset.v9ControlsWired = "1";
     bindOnce(getEl("v9ApprovalScopeSelect"), "change", () => { syncApprovalCoissueRow(d); syncApprovalPills(d); });
-    d.querySelectorAll?.("[data-v9-lease-duration]")?.forEach((b) => b.addEventListener("click", () => { const h = Number(b.getAttribute("data-v9-lease-duration") || b.dataset?.v9LeaseDuration || 4); if (Number.isFinite(h) && h > 0) selectedDurationHours = h; syncApprovalPills(d); }));
-    d.querySelectorAll?.("[data-v9-lease-idle]")?.forEach((b) => b.addEventListener("click", () => { if (b.disabled) return; const s = Number(b.getAttribute("data-v9-lease-idle") || b.dataset?.v9LeaseIdle || 3600); if (Number.isFinite(s) && s > 0) selectedIdleSeconds = s; syncApprovalPills(d); }));
+    d.querySelectorAll?.("[data-v9-lease-duration]")?.forEach((b) => b.addEventListener("click", () => { if (b.disabled || modalBusy || b.getAttribute?.("aria-disabled") === "true") return; const h = getDataNum(b, "data-v9-lease-duration", "v9LeaseDuration"), scopeEl = getEl("v9ApprovalScopeSelect"); if (h === 0) { if (scopeEl && scopeEl.value !== "read_only" && scopeEl.value !== "standing_read_only") return; if (scopeEl) scopeEl.value = "standing_read_only"; } else if (Number.isFinite(h) && h > 0) { selectedDurationHours = h; if (scopeEl && scopeEl.value === "standing_read_only") scopeEl.value = "read_only"; } else return; syncApprovalCoissueRow(d); syncApprovalPills(d); }));
+    d.querySelectorAll?.("[data-v9-lease-idle]")?.forEach((b) => b.addEventListener("click", () => { if (b.disabled || modalBusy || b.getAttribute?.("aria-disabled") === "true") return; const s = getDataNum(b, "data-v9-lease-idle", "v9LeaseIdle"); if (Number.isFinite(s) && s > 0) selectedIdleSeconds = s; syncApprovalPills(d); }));
     d.querySelectorAll?.("[data-v9-lease-action]")?.forEach((btn) => btn.addEventListener("click", () => respondToActiveLease(btn.getAttribute("data-v9-lease-action"), btn.id === "v9ApprovalApproveBtn" ? selectedDurationHours : Number(btn.getAttribute("data-v9-lease-hours") || selectedDurationHours || 4))));
   }
   function bindApprovalModalEvents() {
@@ -246,7 +244,10 @@
     if (projEl) projEl.textContent = isNewProj ? `${tp || req.requested_slug || cp || "New Project"} (New Project Bootstrap)` : (isDisc ? (cp ? `${cp} (Discovery)` : "Discovery (All Projects)") : (cp && tp && cp !== tp ? `${cp} -> ${tp}` : (tp || cp || "Unknown")));
     if (sessEl) sessEl.textContent = isNewProj ? `Create & mount new project (${String(req.requested_slug || tp || cp || "project")})` : (isDisc ? (req.requested_query ? `Query: ${req.requested_query}` : "Read-Only Discovery (Unpinned)") : (isUp ? `${sessBase} (Write Step-Up)` : sessBase));
     const rawSc = String(req.scope || "read_only"), coChk = getEl("v9ApprovalCoissueStanding");
-    if (scopeEl) { Array.from(scopeEl.options || scopeEl.querySelectorAll?.("option") || []).forEach((opt) => { opt.disabled = isDisc && (opt.value === "read_write" || opt.value === "read_handoff"); }); scopeEl.value = (req.standing === true || rawSc === "standing_read_only") ? "standing_read_only" : (!isDisc && (rawSc === "read_write" || rawSc === "read_handoff") ? rawSc : "read_only"); }
+    if (scopeEl) {
+      Array.from(scopeEl.options || scopeEl.querySelectorAll?.("option") || []).forEach((opt) => { if (!opt) return; opt.disabled = isDisc && (opt.value === "read_write" || opt.value === "read_handoff"); if (opt.value === "standing_read_only") opt.textContent = isDisc ? "Standing Read-Only Discovery (All Projects)" : "Standing Read-Only (Until Revoked)"; else if (opt.value === "read_only") opt.textContent = isDisc ? "Read-Only Discovery (Browse)" : "Read-Only (Workspaces & Notes)"; });
+      scopeEl.value = (req.standing === true || rawSc === "standing_read_only") ? "standing_read_only" : (!isDisc && (rawSc === "read_write" || rawSc === "read_handoff") ? rawSc : "read_only");
+    }
     if (coChk) coChk.checked = false; if (reasonEl) reasonEl.textContent = String(req.reason || "No reason provided");
     if (statusEl) { statusEl.textContent = ""; statusEl.classList?.add?.("hidden"); }
     modalBusy = false; setModalButtonsDisabled(false); if (activeModalHasExpiry) updateModalCountdown(); syncApprovalCoissueRow(dlg); syncApprovalPills(dlg);
@@ -444,45 +445,37 @@
     try { const res = await postJson("/web/api/notifications/webhook/test", {}); if (res && res.ok === false) throw new Error(res.error || "Webhook test failed."); setFeedback("v9WebhookStatus", `Webhook test delivered (HTTP ${res?.status || 200}).`, "ok"); getV9().showToast?.("Webhook test delivered"); }
     catch (err) { setFeedback("v9WebhookStatus", (err && err.message) || "Webhook test failed.", "error"); } finally { webhookBusy = false; }
   }
+  const mkNotifCard = (title, pillCls, pillTxt, pillAttrs) => { const c = el("section", "v9-notif-card", null, { "aria-label": title }), h = el("div", "v9-notif-card-hdr"); h.append(el("h4", "v9-notif-card-title", title), el("span", `v9-notif-pill${pillCls}`, pillTxt, pillAttrs)); c.appendChild(h); return c; };
   function buildTriggersCard(unlocked) {
-    const card = el("section", "v9-notif-card", null, { "aria-label": "Event Triggers" }), hdr = el("div", "v9-notif-card-hdr"), list = el("div", "v9-notif-triggers"), tr = config?.triggers || {};
-    hdr.append(el("h4", "v9-notif-card-title", "Event Triggers"), el("span", `v9-notif-pill${unlocked ? " is-ok" : " is-warn"}`, unlocked ? "Live" : "Locked"));
+    const card = mkNotifCard("Event Triggers", unlocked ? " is-ok" : " is-warn", unlocked ? "Live" : "Locked"), list = el("div", "v9-notif-triggers"), tr = config?.triggers || {};
     TRIGGERS.forEach(([key, label]) => list.appendChild(mkToggleRow("v9-toggle-row v9-notif-trig-row", label, { checked: tr[key] !== false, disabled: !unlocked, "data-v9-trigger": key }, (chk, inp) => saveTrigger(key, chk, inp))));
-    card.append(hdr, list); return card;
+    card.appendChild(list); return card;
   }
   function buildPushCard(unlocked) {
-    const card = el("section", "v9-notif-card", null, { "aria-label": "Device Web Push" }), hdr = el("div", "v9-notif-card-hdr"), btnRow = el("div", "v9-notif-btn-row");
     const sup = isPushSupported(), perm = sup ? String(root.Notification.permission || "default") : "unsupported", cnt = Array.isArray(config?.push?.subscriptions) ? config.push.subscriptions.length : 0, isSub = Boolean(activePushSub), tone = !sup ? "warn" : (perm === "denied" ? "error" : (isSub ? "ok" : ""));
-    hdr.append(el("h4", "v9-notif-card-title", "Device Web Push"), el("span", `v9-notif-pill${tone ? ` is-${tone}` : ""}`, sup ? (isSub ? "Active" : perm) : "Unsupported", { id: "v9PushSupportPill" }));
+    const card = mkNotifCard("Device Web Push", tone ? ` is-${tone}` : "", sup ? (isSub ? "Active" : perm) : "Unsupported", { id: "v9PushSupportPill" }), btnRow = el("div", "v9-notif-btn-row");
     btnRow.append(mkBtn(`v9-nav-btn${isSub ? "" : " v9-btn-primary"}`, isSub ? "Unsubscribe" : "Enable Push", togglePushSubscription, { id: "v9PushEnableBtn", disabled: !unlocked || pushBusy }), mkBtn("v9-nav-btn", "Send Test Push", sendTestPush, { id: "v9PushTestBtn", disabled: !unlocked || pushBusy || cnt === 0 }));
-    card.append(hdr, btnRow, el("p", "v9-notif-feedback", sup ? `Permission: ${perm} | Active subscriptions: ${cnt}` : `Headless/unsupported PushManager | Backend subscriptions: ${cnt}`, { id: "v9PushStatus", role: "status", "aria-live": "polite" })); return card;
+    card.append(btnRow, el("p", "v9-notif-feedback", sup ? `Permission: ${perm} | Active subscriptions: ${cnt}` : `Headless/unsupported PushManager | Backend subscriptions: ${cnt}`, { id: "v9PushStatus", role: "status", "aria-live": "polite" })); return card;
   }
   function buildWebhookCard(unlocked) {
-    const wh = config?.webhook || {}, hasSec = Boolean(wh.has_secret), card = el("section", "v9-notif-card", null, { "aria-label": "Outbound Webhook" }), hdr = el("div", "v9-notif-card-hdr"), form = el("div", "v9-notif-form"), btns = el("div", "v9-notif-btn-row");
-    hdr.append(el("h4", "v9-notif-card-title", "Outbound Webhook"), el("span", `v9-notif-pill${wh.enabled ? " is-ok" : ""}`, wh.enabled ? "Enabled" : "Disabled"));
+    const wh = config?.webhook || {}, hasSec = Boolean(wh.has_secret), card = mkNotifCard("Outbound Webhook", wh.enabled ? " is-ok" : "", wh.enabled ? "Enabled" : "Disabled"), form = el("div", "v9-notif-form"), btns = el("div", "v9-notif-btn-row");
     const uFld = el("label", "v9-notif-field", "Endpoint URL", { htmlFor: "v9WebhookUrl" }), sFld = el("label", "v9-notif-field", "Signing Secret", { htmlFor: "v9WebhookSecret" });
     uFld.appendChild(el("input", "v9-input", null, { type: "url", id: "v9WebhookUrl", value: String(wh.url || ""), placeholder: "https://hooks.example.com/nexus", disabled: !unlocked }));
     sFld.appendChild(el("input", "v9-input", null, { type: "password", id: "v9WebhookSecret", value: "", placeholder: hasSec ? "Configured (leave blank to keep)" : "HMAC-SHA256 signing secret", disabled: !unlocked }));
     btns.append(mkBtn("v9-nav-btn v9-btn-primary", "Save Webhook", () => saveWebhook(false), { id: "v9WebhookSaveBtn", disabled: !unlocked }), mkBtn(`v9-nav-btn${hasSec ? "" : " hidden"}`, "Clear Secret", () => saveWebhook(true), { id: "v9WebhookClearSecretBtn", disabled: !unlocked }), mkBtn("v9-nav-btn", "Send Test", testWebhook, { id: "v9WebhookTestBtn", disabled: !unlocked || !wh.url }));
     form.append(mkToggleRow("v9-toggle-row", "Enable Webhook Delivery", { id: "v9WebhookEnabled", checked: Boolean(wh.enabled), disabled: !unlocked }), uFld, sFld, mkToggleRow("v9-toggle-row", "Allow LAN targets", { id: "v9WebhookAllowLan", checked: Boolean(wh.allow_lan), disabled: !unlocked }), btns, el("p", "v9-notif-feedback", "", { id: "v9WebhookStatus", role: "status", "aria-live": "polite" }));
-    card.append(hdr, form); return card;
+    card.appendChild(form); return card;
   }
   function renderSettingsPanel() { const mount = getEl("v9SettingsNotificationsMount"); if (!mount) return; mount.textContent = ""; const u = isLiveUnlocked(), g = el("div", "v9-notif-grid"); g.append(buildTriggersCard(u), buildPushCard(u), buildWebhookCard(u)); mount.appendChild(g); }
   async function loadConfig() { if (!isLiveUnlocked()) { config = null; return null; } try { const res = await apiJson("/web/api/notifications/config"); if (res?.ok) config = res; } catch (_e) {} return config; }
-  function syncSettingsSection() {
-    if (syncInFlight) return syncInFlight; if (!getEl("v9SettingsNotificationsMount")?.children?.length) renderSettingsPanel(); if (!isLiveUnlocked()) return Promise.resolve(null); const p = (async () => { try { await Promise.all([loadConfig(), detectCurrentPushSub()]); const ae = typeof document !== "undefined" ? document.activeElement : null; if (ae && (ae.id === "v9WebhookUrl" || ae.id === "v9WebhookSecret")) return config; renderSettingsPanel(); return config; } finally { if (syncInFlight === p) syncInFlight = null; } })(); return (syncInFlight = p); }
+  function syncSettingsSection() { if (syncInFlight) return syncInFlight; if (!getEl("v9SettingsNotificationsMount")?.children?.length) renderSettingsPanel(); if (!isLiveUnlocked()) return Promise.resolve(null); const p = (async () => { try { await Promise.all([loadConfig(), detectCurrentPushSub()]); const ae = typeof document !== "undefined" ? document.activeElement : null; if (ae && (ae.id === "v9WebhookUrl" || ae.id === "v9WebhookSecret")) return config; renderSettingsPanel(); return config; } finally { if (syncInFlight === p) syncInFlight = null; } })(); return (syncInFlight = p); }
   function bindSwMessages() {
-    if (swListenerBound || typeof navigator === "undefined" || !navigator.serviceWorker?.addEventListener) return;
-    swListenerBound = true;
+    if (swListenerBound || typeof navigator === "undefined" || !navigator.serviceWorker?.addEventListener) return; swListenerBound = true;
     navigator.serviceWorker.addEventListener("message", (ev) => {
       const msg = ev?.data; if (!msg || typeof msg !== "object") return;
       if (msg.type === "nexus:open_lease_request" && msg.request_id) handleDeepLinkLease(msg.request_id);
       else if (msg.type === "nexus:lease_resolved" && msg.request_id) { const rid = String(msg.request_id), wasActive = activeModalReqId === rid; removeResolvedRequest(rid); if (wasActive) closeApprovalModal(false); }
-      else if (msg.type === "nexus:notification_click" && msg.payload) {
-        if (msg.payload.data?.focus_target) focusTelemetryNotice(msg.payload);
-        else if (msg.payload.data?.request_id) handleDeepLinkLease(msg.payload.data.request_id);
-        else if (msg.payload.url) navigateToNoticeUrl(msg.payload.url);
-      }
+      else if (msg.type === "nexus:notification_click" && msg.payload) { if (msg.payload.data?.focus_target) focusTelemetryNotice(msg.payload); else if (msg.payload.data?.request_id) handleDeepLinkLease(msg.payload.data.request_id); else if (msg.payload.url) navigateToNoticeUrl(msg.payload.url); }
     });
   }
   function bindVisibilityCheck() {

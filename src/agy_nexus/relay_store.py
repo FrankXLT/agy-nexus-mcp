@@ -94,9 +94,11 @@ def _locked_store(eff_now: float) -> Iterator[tuple[dict[str, Any], dict[str, bo
             _prune_expired_messages(doc, eff_now)
             _write_mode_600(store_path, json.dumps(doc, indent=2, ensure_ascii=False) + "\n")
 
-def _resolve_caller(caller_project: str, *, config_dir: Path | None, allow_gemini_caller: bool = False) -> tuple[dict[str, Any] | None, dict[str, Any] | None]:
-    if allow_gemini_caller and (caller_project or "").strip().lower() in (GEMINI_RECIPIENT_ID, f"@{GEMINI_RECIPIENT_ID}"):
-        return dict(GEMINI_META), None
+def _resolve_caller(caller_project: str, *, config_dir: Path | None, allow_gemini_caller: bool = False, allow_monitor_caller: bool = False) -> tuple[dict[str, Any] | None, dict[str, Any] | None]:
+    cp_low = (caller_project or "").strip().lower()
+    if allow_monitor_caller and cp_low in ("", "all", "all_projects", "all projects", "discovery", "discovery (all projects)", "monitor", "session monitor", GEMINI_RECIPIENT_ID, f"@{GEMINI_RECIPIENT_ID}"):
+        return {"project_id": "", "project_name": "Discovery (All Projects)", "slug": "discovery", "groups": []}, None
+    if allow_gemini_caller and cp_low in (GEMINI_RECIPIENT_ID, f"@{GEMINI_RECIPIENT_ID}"): return dict(GEMINI_META), None
     proj = lane_guard.resolve_project_identity(caller_project, config_dir=config_dir, require_existing_dir=False)
     if proj is None or proj.get("archived") or proj.get("is_archived"):
         return None, {"ok": False, "status": "RELAY_PROJECT_UNRESOLVED", "error": f"Unknown or archived caller_project: {caller_project!r}"}
@@ -300,14 +302,14 @@ def _filter_and_decorate_messages(doc: dict[str, Any], *, caller_pid: str, scope
         is_sender_gem_unseen = bool(caller_pid and dec["sender_project_id"] == caller_pid and GEMINI_RECIPIENT_ID in targets and dec.get("gemini_status") == "unseen")
         if unread_only:
             if not (((caller_pid in targets and dec["my_status"] == "unseen") or is_sender_gem_unseen or (scope_clean == GEMINI_RECIPIENT_ID and dec.get("gemini_status") == "unseen")) if caller_pid else (dec["counts"]["unseen"] > 0)): continue
-        elif restrict_to_caller_when_read and scope_clean != GEMINI_RECIPIENT_ID and not (caller_pid in targets or dec["sender_project_id"] == caller_pid): continue
+        elif restrict_to_caller_when_read and caller_pid and scope_clean != GEMINI_RECIPIENT_ID and not (caller_pid in targets or dec["sender_project_id"] == caller_pid): continue
         items.append(dec)
     items.sort(key=lambda item: _safe_ts(item.get("created_ts")), reverse=True)
     return items, scope_clean, eff_days
 
-def list_relay_headers(caller_project: str, scope: str = "all", unread_only: bool = True, days: int = 30, include_superseded: bool = False, now_ts: float | None = None, config_dir: Path | None = None, bg_dir: Path | None = None, include_statuses: bool = True) -> dict[str, Any]:
+def list_relay_headers(caller_project: str = "", scope: str = "all", unread_only: bool = True, days: int = 30, include_superseded: bool = False, now_ts: float | None = None, config_dir: Path | None = None, bg_dir: Path | None = None, include_statuses: bool = True, allow_monitor_caller: bool = False) -> dict[str, Any]:
     """Strictly read-only query returning compact relay headers and project status strip."""
-    caller, err = _resolve_caller(caller_project, config_dir=config_dir)
+    caller, err = _resolve_caller(caller_project, config_dir=config_dir, allow_monitor_caller=allow_monitor_caller)
     if err or caller is None: return scrub_nxl_tokens(err)  # type: ignore[return-value]
     eff_now, doc, project_index = float(now_ts) if now_ts is not None else time.time(), _read_store_readonly(), _project_lookup(config_dir)
     headers, scope_clean, eff_days = _filter_and_decorate_messages(doc, caller_pid=str(caller["project_id"]), scope=scope, unread_only=unread_only, days=days, include_superseded=include_superseded, include_body=False, restrict_to_caller_when_read=True, eff_now=eff_now, config_dir=config_dir, project_index=project_index)

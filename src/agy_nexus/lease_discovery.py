@@ -178,7 +178,7 @@ def build_discovery_search_payload(lease: dict[str, Any], search_query: str, sty
     tokens, projects_map = [t.strip().lower() for t in re.split(r"\s+", eff_q) if t.strip()], _load_projects_map()
     project_overrides = project_groups.load_project_groups().get("project_overrides") or {}
     matched_projects = [p for pid, p in projects_map.items() if match_project_aliases(eff_q, pid, str(p.get("name") or ""), list(p.get("workspace_paths") or []), project_overrides=project_overrides)]
-    matched_sessions = [s for s in _list_saved_sessions_internal(limit=100, status_filter="ALL") if isinstance(s, dict) and _session_matches_query(s, tokens, projects_map, project_overrides=project_overrides)][:25]
+    matched_sessions = [{k: v for k, v in s.items() if k not in ("task_preview", "pending_approval")} for s in _list_saved_sessions_internal(limit=100, status_filter="ALL", include_details=False) if isinstance(s, dict) and _session_matches_query(s, tokens, projects_map, project_overrides=project_overrides)][:25]
     return {
         "ok": True, "locked": False, "discovery_mode": True, "mounted": False, "lease": lease,
         "available_projects": scrub_nxl_tokens(matched_projects), "active_sessions_count": len(matched_sessions), "sessions": scrub_nxl_tokens(matched_sessions),
@@ -302,7 +302,7 @@ def _handle_cold_start_request(kind: str, **kw: Any) -> str:
         res = _call_lease_request(caller_project=kw["caller_project"].strip() or np_slug, session_identifier=np_slug, reason=kw["reason"], bg_dir=kw["eff_bg"], chat_label=kw["chat_label"], scope=kw["scope"], standing=kw["standing"], request_kind="new_project", target_project=np_slug)
         return _finalize_lease_request_result(res, eff_bg=kw["eff_bg"], np_slug=np_slug)
     if kind == "discovery_request":
-        res = _call_lease_request(caller_project=kw["caller_project"], session_identifier=kw["request_lease_session"].strip() or "discover", reason=kw["reason"], bg_dir=kw["eff_bg"], chat_label=kw["chat_label"], scope="read_only", standing=False, request_kind="discovery", search_query=kw["search_query"], target_session=kw["target_session"], target_project=kw["target_project"])
+        res = _call_lease_request(caller_project=kw["caller_project"], session_identifier=kw["request_lease_session"].strip() or "discover", reason=kw["reason"], bg_dir=kw["eff_bg"], chat_label=kw["chat_label"], scope="read_only", standing=bool(kw["standing"]), request_kind="discovery", search_query=kw["search_query"], target_session=kw["target_session"], target_project=kw["target_project"])
         if res.get("status") == "PENDING_TIMEOUT": res.setdefault("discovery_mode", True)
         return _finalize_lease_request_result(res, eff_bg=kw["eff_bg"])
     res = _call_lease_request(caller_project=kw["caller_project"], session_identifier=kw["request_lease_session"].strip(), reason=kw["reason"], bg_dir=kw["eff_bg"], chat_label=kw["chat_label"], scope=kw["scope"], standing=kw["standing"])
@@ -389,13 +389,16 @@ def _validate_lease_matches_lreq(lease: dict[str, Any], req_rec: dict[str, Any],
     req_kind = str(req_rec.get("request_kind") or "").strip()
     if is_discovery_lease(lease) and req_kind not in ("discovery", "new_project"): return lease_not_mounted_json("Unpinned discovery lease cannot resume non-discovery lease requests.")
     if is_mounted_lease(lease):
-        up_lid, req_pid, fb_lid = str(req_rec.get("upgrade_from_lease_id") or "").strip(), str(req_rec.get("project_id") or "").strip(), str(lease.get("fallback_from_lease_id") or "").strip()
+        up_lid, req_pid, fb_lid, lease_pid = str(req_rec.get("upgrade_from_lease_id") or "").strip(), str(req_rec.get("project_id") or "").strip(), str(lease.get("fallback_from_lease_id") or "").strip(), str(lease.get("project_id") or "").strip()
         cand_lids = {str(lease.get("lease_id") or "").strip(), fb_lid} - {""}
         req_sid, sid_l = str(req_rec.get("session_id") or "").strip(), ((orig_lease or {}) if fb_lid else lease)
         bound_sids = {str(sid_l.get("session_id") or "").strip(), *(str(s).strip() for s in (sid_l.get("session_ids") or []) if str(s).strip())} - {""}
         bad_up = (not up_lid or up_lid not in cand_lids) if req_kind == "write_upgrade" else bool(up_lid and up_lid not in cand_lids)
-        bad_sid = (not (req_sid and bound_sids and req_sid in bound_sids) if (req_sid or bound_sids) else False) if fb_lid else (not bool(lease.get("standing")) and bool(req_sid and bound_sids and req_sid not in bound_sids))
-        if req_kind == "discovery" or bad_up or bad_sid or req_pid != str(lease.get("project_id") or "").strip():
+        allow_proj_fb = bool(fb_lid and lease.get("standing") and up_lid == fb_lid and req_pid == lease_pid)
+        if allow_proj_fb: bad_sid = False
+        elif fb_lid: bad_sid = (up_lid != fb_lid and not (req_sid and bound_sids)) or (bool(req_sid or bound_sids) and req_sid not in bound_sids)
+        else: bad_sid = False if lease.get("standing") else bool(req_sid and bound_sids and req_sid not in bound_sids)
+        if req_kind == "discovery" or bad_up or bad_sid or req_pid != lease_pid:
             return lease_error_payload("LEASE_SCOPE_MISMATCH", f"Lease request {req_s} does not match the supplied mounted lease.")
     return None
 
@@ -442,10 +445,10 @@ def _handle_existing_token_unlock(**kw: Any) -> str:
             return _finalize_lease_request_result(res, eff_bg=eff_bg, np_slug=v_slug)
         if extract_new_project_request(target_project=tp)[0]: tp = v_slug
         if extract_new_project_request(request_lease_session=req_s)[0]: req_s_target = v_slug
-
     if is_discovery_lease(lease):
         cp_raw = str(kw["caller_project"] or "").strip()
-        if not (ts or tp or req_s_target or (cp_raw if not sq else "")):
+        imp_cp = cp_raw if (not sq and not lease.get("standing")) else ""
+        if not (ts or tp or req_s_target or imp_cp):
             if req_sc in ("read_write", "read_handoff"): return lease_not_mounted_json("Unpinned discovery lease cannot request write or handoff scope without target_session or target_project.")
             payload = build_discovery_search_payload(lease, kw["search_query"], kw["style"], eff_bg, data_dir=Path(cfg.AGY_DATA_DIR).expanduser(), brain_dir=Path(cfg.AGY_BRAIN_DIR).expanduser(), db_file=Path(cfg.AGY_DB_FILE).expanduser(), config_dir=Path(cfg.AGY_CONFIG_DIR).expanduser())
             return compact_payload_to_wire_budget(payload, serializer=cfg._compact_json)
@@ -455,7 +458,6 @@ def _handle_existing_token_unlock(**kw: Any) -> str:
         b_ok, b_err, mounted_lease = _mount_lease_atomically(eff_bg, tok, project_id=m_pid, session_id=m_sid, project_name=m_pname, workspace_path=m_ws)
         if not b_ok or not mounted_lease: return b_err
         lease = mounted_lease
-
     eff_ts = ts or req_s_target
     if (mismatch_err := _check_mounted_target_match(lease, tp=tp, ts=eff_ts, caller_project=kw["caller_project"], eff_bg=eff_bg)): return mismatch_err
     src_l = (_lookup_sanitized_lease_by_token(eff_bg, tok) or lease) if lease.get("fallback_from_lease_id") else lease
@@ -477,6 +479,7 @@ def handle_unlock_sessions_call(
     import agy_nexus.config as cfg
     from agy_nexus.lease_policy import lease_error_payload, lease_required_json
     eff_bg = Path(bg_dir).expanduser() if bg_dir is not None else Path(cfg.AGY_BG_DIR).expanduser()
+    if bool(standing) and str(scope or "read_only").strip().lower() in ("read_write", "read_handoff"): return lease_error_payload("INVALID_LEASE_SCOPE", "Standing leases only allow scope='read_only'.")
     req_s, ts, sq = str(request_lease_session or "").strip(), str(target_session or "").strip(), str(search_query or "").strip()
     tp, sp = str(target_project or "").strip(), str(spoken_passphrase or "").strip()
     tok, lreq_claim = str(lease_token or "").strip() or (sp if sp.startswith("nxl_") else ""), _extract_lreq_claim_id(req_id=req_s, ts=ts, sq=sq)
@@ -491,8 +494,7 @@ def handle_unlock_sessions_call(
         if not ok_np: return lease_error_payload("LEASE_INVALID_PROJECT_SLUG", err_np)
     kw = dict(lease_token=lease_token, spoken_passphrase=spoken_passphrase, search_query=search_query, style=style, request_lease_session=lreq_claim or request_lease_session, caller_project=caller_project, reason=reason, chat_label=chat_label, scope=scope, standing=standing, target_session=target_session, target_project=target_project, eff_bg=eff_bg, new_project_slug=np_slug)
     if lreq_claim and tok: return _handle_lreq_resume_with_token(req_s=lreq_claim, tok=tok, eff_bg=eff_bg, kw=kw)
-    if lreq_claim and (req_rec := _lookup_lease_request_record(eff_bg, lreq_claim)):
-        if req_rec.get("request_kind") == "write_upgrade" or str(req_rec.get("upgrade_from_lease_id") or "").strip():
-            return lease_required_json("Claiming a write_upgrade request requires its originating nxl_ lease_token alongside request_lease_session.")
+    if lreq_claim and (req_rec := _lookup_lease_request_record(eff_bg, lreq_claim)) and (req_rec.get("request_kind") == "write_upgrade" or str(req_rec.get("upgrade_from_lease_id") or "").strip()):
+        return lease_required_json("Claiming a write_upgrade request requires its originating nxl_ lease_token alongside request_lease_session.")
     if kind in ("resume_request", "direct_request", "discovery_request", "new_project_request"): return _handle_cold_start_request(kind, **kw)
     return _handle_existing_token_unlock(**kw)

@@ -290,16 +290,15 @@ def _normalize_tree_sessions(sessions: list[dict[str, Any]], eff_bg: Path, eff_b
 
 
 def build_project_session_tree(
-    active_only: bool = False,
-    project_filter: str = "",
-    limit: int = 25,
-    bg_dir: Path | None = None,
-    brain_dir: Path | None = None,
+    active_only: bool = False, project_filter: str = "", limit: int = 25,
+    bg_dir: Path | None = None, brain_dir: Path | None = None, include_details: bool = True,
 ) -> dict[str, Any]:
     """Build grouped Project -> Chat -> Session ID (+ Staged Handoff) hierarchy with 76-col ASCII tree."""
     eff_bg = bg_dir or cfg.AGY_BG_DIR
     eff_brain = brain_dir or cfg.AGY_BRAIN_DIR
-    sessions = _list_saved_sessions_internal(limit=max(10, min(limit, 200)), status_filter="ALL", include_subagents=False)
+    sessions = _list_saved_sessions_internal(
+        limit=max(10, min(limit, 200)), status_filter="ALL", include_subagents=False, include_details=include_details,
+    )
     _normalize_tree_sessions(sessions, eff_bg, eff_brain)
     projects_map = _load_projects_map()
     active_contexts = SESSION_STATE.get("active_contexts") or {}
@@ -341,16 +340,13 @@ def build_project_session_tree(
         mode = "WORKTREE" if "/worktrees/" in wpath else ("MAIN WRITER" if is_running else ("SHARED (READ-ONLY)" if other_writers else (str(slot_info.get("mode") or "PINNED") if is_pinned else "MAIN TREE")))
         status_badge = "[● RUNNING]" if is_running else ("[◉ PINNED · IDLE]" if is_pinned else f"[○ {st}]")
 
-        p_group = grouped.setdefault(
-            pid,
-            {
-                "project_id": pid, "project_name": pname,
-                "workspaces": list(projects_map.get(pid, {}).get("workspace_paths") or ([wpath] if wpath else [])),
-                "shared_repo": False, "running_count": 0, "pinned_count": 0,
-                "staged_count": 0, "in_work_handoff_count": 0, "completed_count": 0, "superseded_count": 0,
-                "staged_handoffs": [], "sessions": [],
-            },
-        )
+        p_group = grouped.setdefault(pid, {
+            "project_id": pid, "project_name": pname,
+            "workspaces": list(projects_map.get(pid, {}).get("workspace_paths") or ([wpath] if wpath else [])),
+            "shared_repo": False, "running_count": 0, "pinned_count": 0,
+            "staged_count": 0, "in_work_handoff_count": 0, "completed_count": 0, "superseded_count": 0,
+            "staged_handoffs": [], "sessions": [],
+        })
         if wpath and wpath not in p_group["workspaces"]:
             p_group["workspaces"].append(wpath)
         if ws_session_counts.get(wpath, 0) >= 2:
@@ -359,15 +355,16 @@ def build_project_session_tree(
         p_group["pinned_count"] += int(is_pinned)
         last_iso = str(s.get("last_updated") or "")
         last_ts = float(s.get("last_updated_ts") or 0.0) or parse_iso_epoch(last_iso)
-        p_group["sessions"].append({
+        sess_entry: dict[str, Any] = {
             "index": str(s.get("index") or ""), "conversation_id": cid, "title": title, "project_id": pid, "project_name": pname,
             "workspace_path": wpath, "workspace_short": Path(wpath).name if wpath else "unassigned",
             "status": st, "is_running": is_running, "is_retired": is_retired, "is_pinned": is_pinned, "status_badge": status_badge, "mode": mode,
             "shared_repo": ws_session_counts.get(wpath, 0) >= 2, "step_count": int(s.get("step_count") or 0),
-            "last_updated": last_iso, "last_updated_ts": last_ts,
-            "relative_age": _format_relative_age(last_iso, ts=last_ts),
-            "task_preview": str(s.get("task_preview") or ""),
-        })
+            "last_updated": last_iso, "last_updated_ts": last_ts, "relative_age": _format_relative_age(last_iso, ts=last_ts),
+        }
+        if include_details:
+            sess_entry["task_preview"] = str(s.get("task_preview") or "")
+        p_group["sessions"].append(sess_entry)
 
     _attach_handoffs_to_groups(grouped, projects_map, eff_bg, active_only, pf_clean, eff_brain=brain_dir, project_overrides=project_overrides)
     projects_list = _sort_and_index_tree_groups(grouped)

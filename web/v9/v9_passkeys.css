@@ -273,6 +273,13 @@
     background: var(--status-warn-bg, color-mix(in oklab, var(--accent-primary) 10%, var(--bg-surface)));
     color: var(--status-warn, var(--v9-alert-ochre, var(--accent-primary)));
   }
+  .v9-lease-tier-badge[data-lease-mode="monitor"], .v9-lease-scope-badge[data-lease-scope="all-projects"] { border-color: color-mix(in oklab, var(--accent-primary) 42%, var(--border-subtle)); background: color-mix(in oklab, var(--accent-primary) 10%, var(--bg-surface)); color: var(--accent-primary); }
+  .v9-lease-scope-badge[data-lease-scope="discovery"] { border-style: dashed; border-color: color-mix(in oklab, var(--status-warn, var(--v9-alert-ochre, var(--accent-primary))) 40%, var(--border-subtle)); background: var(--bg-surface); color: var(--text-secondary); }
+  .v9-lease-no-expiry { border-color: color-mix(in oklab, var(--status-ok, var(--accent-primary)) 36%, var(--border-subtle)); background: var(--status-ok-bg, color-mix(in oklab, var(--status-ok, var(--accent-primary)) 10%, var(--bg-surface))); color: var(--status-ok, var(--accent-primary)); }
+  [data-theme="dark"] .v9-lease-tier-badge[data-lease-mode="monitor"], [data-theme="dark-paper"] .v9-lease-tier-badge[data-lease-mode="monitor"],
+  [data-theme="dark"] .v9-lease-scope-badge[data-lease-scope="all-projects"], [data-theme="dark-paper"] .v9-lease-scope-badge[data-lease-scope="all-projects"],
+  [data-theme="dark"] .v9-lease-no-expiry, [data-theme="dark-paper"] .v9-lease-no-expiry { background: color-mix(in oklab, var(--accent-primary) 18%, var(--bg-surface)); color: var(--text-primary); }
+  .v9-lease-monitor-note { font-family: var(--font-sans); font-size: var(--ts-xs); color: var(--text-muted); line-height: 1.35; flex: 1 1 auto; min-inline-size: 0; }
 
   .v9-lease-quick-grant {
     display: flex; flex-wrap: wrap; align-items: center; gap: 0.35rem;
@@ -385,12 +392,12 @@
     .v9-pk-status, .v9-pk-badge, .v9-lease-countdown, .v9-lease-match-code, .v9-lease-pill-group,
     .v9-lease-default-pill-row, .v9-lease-default-pill-row .v9-approval-pills,
     .v9-lease-tier-summary, .v9-lease-tier-count, .v9-lease-tier-pill,
-    .v9-lease-tier-badge, .v9-lease-quick-grant, .v9-lease-req-status,
+    .v9-lease-tier-badge, .v9-lease-scope-badge, .v9-lease-no-expiry, .v9-lease-quick-grant, .v9-lease-req-status,
     .v9-lease-quick-grant .v9-select, .v9-lease-quick-grant .v9-input { border: 1px solid CanvasText; }
     .v9-lease-controls, .v9-pk-subsection + .v9-pk-subsection,
     .v9-lease-group:not(.hidden) ~ .v9-lease-group:not(.hidden),
     .v9-lease-tier-group:not(.hidden) ~ .v9-lease-tier-group:not(.hidden) { border-block-start-color: CanvasText; }
-    .v9-lease-tier-badge, .v9-lease-match-code, .v9-lease-req-status { background: Canvas; color: CanvasText; }
+    .v9-lease-tier-badge, .v9-lease-scope-badge, .v9-lease-no-expiry, .v9-lease-match-code, .v9-lease-req-status { background: Canvas; color: CanvasText; }
     .v9-lease-req-status[data-request-state="active"] { border-color: Highlight; }
     .v9-lease-req-status[data-request-state="empty"] { border-style: dashed; }
     .v9-lease-pill, .v9-lease-default-pill-row .v9-approval-pill { border: 1px solid transparent; color: ButtonText; }
