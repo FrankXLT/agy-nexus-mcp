@@ -395,7 +395,7 @@ def test_wave5_pass5b_billing_cockpit_and_scope_name_cache() -> None:
 
     out = _run_node_script(r"""
 loadV9("v9_ui_shared.js"); loadV9("v9_state.js"); loadV9("v9_cockpit_nav.js");
-const V9 = window.AgyV9, uuid = "a97e4c10-2600-4a91-8b2c-1e75c90a0301";
+const V9 = window.AgyV9, uuid = "99999999-0000-4000-8000-000000000301";
 const pickerTxt = seed("span", "v9ProjectPickerText", seed("button", "v9ProjectPickerBtn", document.body));
 V9.state.soloProject = uuid; V9.state.bundle = null;
 const uncached = V9.CockpitNav.resolveScopeDisplayName(uuid, null, V9.state);
