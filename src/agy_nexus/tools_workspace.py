@@ -35,7 +35,7 @@ from agy_nexus.hygiene import (
 )
 import agy_nexus.lease_policy as lease_policy
 from agy_nexus.lease_policy import require_mcp_lease
-from agy_nexus.reply_guidance import build_mode_guidance
+from agy_nexus.reply_guidance import PLAIN_PROSE_TRANSLATION_RULE, build_error_guidance, build_mode_guidance
 from agy_nexus.routing import _resolve_session_identifier, _session_matches_workspace
 from agy_nexus.search import _get_configured_mcp_servers, _search_workspaces_and_history
 from agy_nexus.session_leases import (
@@ -43,7 +43,7 @@ from agy_nexus.session_leases import (
     resolve_conv_project_and_workspace,
     resolve_session_identifier_readonly,
 )
-from agy_nexus.sessions import _get_selected_session_quick_status
+from agy_nexus.sessions import _get_selected_session_quick_status, _load_projects_map
 from agy_nexus.workspace import _host_git_inspect, _resolve_and_read_files, _resolve_workspace_str
 
 _ORIG_AGY_BG_DIR = AGY_BG_DIR
@@ -69,7 +69,7 @@ def _is_forbidden_scoped_uri(text: str) -> bool:
 def _authorize_workspace_lease(
     lease_token: str, spoken_passphrase: str, session_identifier: str, workspace_input: str = "",
 ) -> tuple[str | None, str, Path, list[str]]:
-    """Validate an nxl_ lease for a single session and return (err_json, conv_id, ws_path, extra_uris)."""
+    """Validate an nxl_ lease for a single session or mounted zero-session project and return (err_json, conv_id, ws_path, extra_uris)."""
     ok_base, err_base, lease = require_mcp_lease(lease_token, spoken_passphrase, touch=False)
     if not ok_base or not isinstance(lease, dict):
         return err_base or lease_error_json("LEASE_DENIED", "Lease denied."), "", Path(""), []
@@ -78,19 +78,37 @@ def _authorize_workspace_lease(
         return lease_error_json("LEASE_SCOPE_MISMATCH", "Scoped lease requires a single session_identifier (not ALL)."), "", Path(""), []
     if raw_ws.upper() in ("ALL", "*", "ALL_REPOS") or "," in raw_ws or ";" in raw_ws:
         return lease_error_json("LEASE_SCOPE_MISMATCH", "Scoped lease forbids cross-repo or multi-workspace queries."), "", Path(""), []
-    ok_sid, conv_id, err_sid = lease_policy.resolve_lease_session_target(lease, raw_sid, bg_dir=_bg_dir())
-    if not ok_sid or not conv_id:
+    ok_sid, conv_id, err_sid = lease_policy.resolve_lease_session_target(
+        lease, raw_sid, bg_dir=_bg_dir(), allow_zero_session_project=True,
+    )
+    if not ok_sid:
         return err_sid or lease_error_json("LEASE_SCOPE_MISMATCH", "Could not resolve session_identifier for scoped lease."), "", Path(""), []
     ws_hint = _resolve_workspace_str(raw_ws) if raw_ws else ""
     if raw_ws and not ws_hint:
         return lease_error_json("LEASE_SCOPE_MISMATCH", f"Workspace hint {raw_ws!r} is invalid or an umbrella root."), "", Path(""), []
-    ok_lease, err_json, _ = require_mcp_lease(lease_token, spoken_passphrase, conv_id=conv_id, workspace_hint=ws_hint, touch=False)
-    if not ok_lease:
-        return err_json or lease_error_json("LEASE_DENIED", "Lease denied."), "", Path(""), []
-    _, conv_ws, conv_uris = resolve_conv_project_and_workspace(conv_id, ws_hint)
-    ws_str = ws_hint or conv_ws
-    ws_path = Path(ws_str) if ws_str else Path("")
     umbrella_roots = get_umbrella_roots()
+    if conv_id:
+        ok_lease, err_json, _ = require_mcp_lease(lease_token, spoken_passphrase, conv_id=conv_id, workspace_hint=ws_hint, touch=False)
+        if not ok_lease:
+            return err_json or lease_error_json("LEASE_DENIED", "Lease denied."), "", Path(""), []
+        _, conv_ws, conv_uris = resolve_conv_project_and_workspace(conv_id, ws_hint)
+        ws_str = ws_hint or conv_ws
+    else:
+        lease_pid = str(lease.get("project_id") or "").strip()
+        lease_pname = str(lease.get("project_name") or "").strip()
+        if not lease_pid:
+            return lease_error_json("LEASE_PROJECT_UNRESOLVED", "Mounted lease has no project_id."), "", Path(""), []
+        if ws_hint and not lease_policy.canonical_project_matches(ws_hint, lease_pid, lease_pname):
+            return lease_error_json("LEASE_SCOPE_MISMATCH", f"Workspace hint {raw_ws!r} does not match leased project {lease_pname or lease_pid!r}."), "", Path(""), []
+        lease_ws = re.sub(r"^file://", "", str(lease.get("workspace_path") or "")).rstrip("/")
+        proj_paths = [
+            re.sub(r"^file://", "", str(p)).rstrip("/")
+            for p in (_load_projects_map().get(lease_pid, {}).get("workspace_paths") or [])
+            if str(p or "").strip()
+        ]
+        ws_str = ws_hint or lease_ws or (proj_paths[0] if proj_paths else "")
+        conv_uris = [p for p in (lease_ws, *proj_paths) if p]
+    ws_path = Path(ws_str) if ws_str else Path("")
     if not ws_str or not ws_path.is_dir() or ws_path.resolve() in umbrella_roots:
         return lease_error_json("LEASE_SCOPE_MISMATCH", f"Scoped lease requires a valid non-umbrella workspace directory (got {ws_str!r})."), "", Path(""), []
     clean_uris = [u for u in conv_uris if u and Path(u).resolve() not in umbrella_roots]
@@ -113,7 +131,7 @@ def validate_scoped_subpaths(raw_sub: str, conv_id: str, ws: Path, extra_uris: l
     if not raw_sub:
         return None
     umbrella_roots = get_umbrella_roots()
-    allowed_roots: list[Path] = [AGY_BRAIN_DIR.resolve() / conv_id]
+    allowed_roots: list[Path] = [AGY_BRAIN_DIR.resolve() / conv_id] if conv_id else []
     for cand_ws in (ws, *(Path(u) for u in extra_uris if u)):
         if str(cand_ws) and str(cand_ws) != ".":
             res_cand = cand_ws.resolve()
@@ -140,17 +158,21 @@ def validate_scoped_subpaths(raw_sub: str, conv_id: str, ws: Path, extra_uris: l
         if _is_forbidden_scoped_uri(cleaned):
             return lease_error_json("LEASE_SCOPE_MISMATCH", f"Virtual URI {raw_item!r} is not allowed under scoped lease.")
         if m_tr := re.match(r"^transcript:(.*)$", cleaned, flags=re.IGNORECASE):
+            if not conv_id:
+                return lease_error_json("LEASE_SCOPE_MISMATCH", f"Transcript URI {raw_item!r} is not allowed without a bound session.")
             t_spec = re.sub(r"#L\d+(?:-L?\d+)?$|:\d+(?:-\d+)?$", "", m_tr.group(1).strip())
             t_head = t_spec.split(":", 1)[0].split("/", 1)[0].strip().lower()
-            if t_head not in {"latest", "last", "full", "turn", "step", "recent"} and (not conv_id or t_head != conv_id.lower()):
+            if t_head not in {"latest", "last", "full", "turn", "step", "recent"} and t_head != conv_id.lower():
                 return lease_error_json("LEASE_SCOPE_MISMATCH", f"Cross-session transcript URI {raw_item!r} is not allowed under scoped lease.")
         if m_br := re.match(r"^brain:(.*)$", cleaned, flags=re.IGNORECASE):
+            if not conv_id:
+                return lease_error_json("LEASE_SCOPE_MISMATCH", f"Brain URI {raw_item!r} is not allowed without a bound session.")
             b_rest = re.sub(r"#L\d+(?:-L?\d+)?$|:\d+(?:-\d+)?$", "", m_br.group(1).strip()).lstrip("/")
             b_parts = [p for p in re.split(r"[/\\]", b_rest) if p]
             if not b_parts or ".." in b_parts:
                 return lease_error_json("LEASE_SCOPE_MISMATCH", f"Invalid brain URI {raw_item!r} under scoped lease.")
             if ":" in b_rest:
-                if not conv_id or b_rest.split(":", 1)[0].strip().lower() != conv_id.lower():
+                if b_rest.split(":", 1)[0].strip().lower() != conv_id.lower():
                     return lease_error_json("LEASE_SCOPE_MISMATCH", f"Cross-session brain URI {raw_item!r} is not allowed under scoped lease.")
             else:
                 seg0 = b_parts[0]
@@ -261,11 +283,12 @@ def ask_workspace_readonly(
         "configured_mcp_servers": [] if (raw_sub or sym_arg) else _get_configured_mcp_servers(),
         "available_repositories": [], "pinned_session_matches": [], "polyglot_symbol_matches": [], "code_search_matches": [], "historical_session_matches": [],
     }
-    search_bundle["historical_session_matches"] = [m for m in (search_bundle.get("historical_session_matches") or []) if str(m.get("conversation_id") or "") == conv_id]
+    search_bundle["historical_session_matches"] = [m for m in (search_bundle.get("historical_session_matches") or []) if conv_id and str(m.get("conversation_id") or "") == conv_id]
     search_bundle["available_repositories"] = [ws.name] if ws.is_dir() else []
     umbrella_roots = get_umbrella_roots()
+    brain_root = (AGY_BRAIN_DIR.resolve() / conv_id,) if conv_id else ()
     scoped_roots = tuple(dict.fromkeys([
-        *(r for r in (AGY_BRAIN_DIR.resolve() / conv_id, ws.resolve(), *(Path(u).resolve() for u in extra_uris if u)) if r not in umbrella_roots)
+        *(r for r in (*brain_root, ws.resolve(), *(Path(u).resolve() for u in extra_uris if u)) if r not in umbrella_roots)
     ]))
     file_result = _resolve_and_read_files(
         _derive_auto_subpath(raw_sub, search_bundle), ws=ws, session_dir=(AGY_BRAIN_DIR / conv_id) if conv_id else None,
@@ -287,9 +310,9 @@ def ask_workspace_readonly(
         "ok": True, "question": question, "conversation_id": conv_id, "workspace": auto_ws or str(ws),
         "assistant_guidance": build_mode_guidance(
             "status_checkin",
-            "Synthesize concisely using Two-Speed Mobile Reply (project + #ticket in prose, no 3+ col clipped tables). Sequential read-only calls permitted (one at a time).",
+            f"Synthesize concisely using Two-Speed Mobile Reply (project + #ticket in prose, no 3+ col clipped tables). {PLAIN_PROSE_TRANSLATION_RULE} Sequential read-only calls permitted (one at a time).",
         ),
-        "selected_session_status": _get_selected_session_quick_status(conv_id),
+        "selected_session_status": _get_selected_session_quick_status(conv_id) if conv_id else {},
         "file_details": file_result, "code_search_matches": search_bundle["code_search_matches"],
         "historical_session_matches": search_bundle["historical_session_matches"],
     }
@@ -316,7 +339,7 @@ def _unchanged_git_delta_json(ws_str: str, current_branch: str, current_hash: st
         "ok": True, "unchanged": True, "delta_mode": True, "workspace": ws_str,
         "branch": current_branch, "current_branch": current_branch, "git_tree_hash": current_hash,
         "diff_stat": "", "diff": "", "untracked_files": [],
-        "assistant_guidance": f"Git tree unchanged ({current_hash}); reuse cached diff.",
+        "assistant_guidance": f"Git tree unchanged ({current_hash}); reuse cached diff. {PLAIN_PROSE_TRANSLATION_RULE}",
     }))
 
 
@@ -328,8 +351,8 @@ def _format_git_diff_payload(
     """Assemble wire-budgeted, sanitized git diff JSON response."""
     return compact_payload_to_wire_budget(scrub_nxl_tokens({
         "ok": True, "unchanged": False, "delta_mode": delta_mode, "git_tree_hash": current_hash, "workspace": ws_str,
-        "assistant_guidance": build_mode_guidance("troubleshooting", f"{guidance_prefix} Sequential read-only calls permitted (one at a time)."),
-        "selected_session_status": _get_selected_session_quick_status(conv_id), "configured_mcp_servers": configured_mcps,
+        "assistant_guidance": build_mode_guidance("troubleshooting", f"{guidance_prefix} {PLAIN_PROSE_TRANSLATION_RULE} Sequential read-only calls permitted (one at a time)."),
+        "selected_session_status": _get_selected_session_quick_status(conv_id) if conv_id else {}, "configured_mcp_servers": configured_mcps,
         "branch": branch, "current_branch": branch,
         "status_short": sanitize_terminal_output(status_short, max_lines=64),
         "diff_stat": sanitize_terminal_output(diff_stat, max_lines=64),
@@ -425,4 +448,8 @@ def inspect_git_diff(
             str(host_res.get("status_short", "")), str(host_res.get("diff_stat", "")),
             host_res.get("untracked_files", []), safe_branch, diff_meta, current_hash, bool(req_hash),
         )
-    return _compact_json(scrub_nxl_tokens({"ok": False, "error": f"Unable to inspect git repository for workspace '{ws_str}'."}))
+    return _compact_json(scrub_nxl_tokens({
+        "ok": False,
+        "error": f"Unable to inspect git repository for workspace '{ws_str}'.",
+        "assistant_guidance": build_error_guidance(),
+    }))

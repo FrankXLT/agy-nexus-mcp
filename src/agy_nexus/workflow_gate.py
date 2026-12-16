@@ -20,6 +20,7 @@ from agy_nexus.reply_guidance import build_mode_guidance
 from agy_nexus.retirement import build_suggested_actions
 from agy_nexus.workflow_baseline import (
     PRIMARY_WORKFLOW_FILES,
+    _list_companion_workflow_files,
     discover_project_workflows,
     evaluate_handoff_quality,
 )
@@ -59,24 +60,54 @@ def find_workflows_doc_path(workspace_path: Path | str) -> Path | None:
     ws_res = ws.resolve()
     for rel in ("docs/WORKFLOWS.md", "docs/workflows.md", "WORKFLOWS.md"):
         cand = ws / rel
-        if cand.is_file():
-            try:
-                if cand.resolve().is_relative_to(ws_res):
-                    return cand
-            except OSError:
+        try:
+            if cand.is_symlink() or not cand.is_file():
                 continue
+            if "/" in rel and (ws / Path(rel).parent).is_symlink():
+                continue
+            cand_res = cand.resolve()
+            if cand_res.is_relative_to(ws_res) and cand_res != ws_res:
+                return cand
+        except OSError:
+            continue
     return None
 
 
+def _list_workflow_doc_files(ws_root: Path) -> list[Path]:
+    """Return [primary] plus any safe companion docs/workflows/*.md files."""
+    primary = find_workflows_doc_path(ws_root)
+    if not primary:
+        return []
+    return [primary, *_list_companion_workflow_files(ws_root)]
+
+
 def get_workflows_doc_fingerprint(workspace_path: Path | str) -> tuple[float, str]:
-    """Return (mtime, sha256[:16]) for docs/WORKFLOWS.md, or (0.0, '') if absent."""
-    doc = find_workflows_doc_path(workspace_path)
-    if not doc:
+    """Return (mtime, sha256[:16]) for docs/WORKFLOWS.md (+ companions), or (0.0, '') if absent."""
+    if not workspace_path:
         return 0.0, ""
+    ws = Path(workspace_path)
+    docs = _list_workflow_doc_files(ws)
+    if not docs:
+        return 0.0, ""
+    if len(docs) == 1:
+        try:
+            st = docs[0].stat()
+            digest = hashlib.sha256(docs[0].read_bytes()).hexdigest()[:16]
+            return float(st.st_mtime), digest
+        except OSError:
+            return 0.0, ""
+    ws_res = ws.resolve()
+    max_mtime = 0.0
+    hasher = hashlib.sha256()
     try:
-        st = doc.stat()
-        digest = hashlib.sha256(doc.read_bytes()).hexdigest()[:16]
-        return float(st.st_mtime), digest
+        ordered = sorted(docs, key=lambda p: p.resolve().relative_to(ws_res).as_posix())
+        for p in ordered:
+            st = p.stat()
+            max_mtime = max(max_mtime, float(st.st_mtime))
+            rel = p.resolve().relative_to(ws_res).as_posix()
+            file_digest = hashlib.sha256(p.read_bytes()).hexdigest()
+            hasher.update(f"{rel}:{file_digest}\n".encode("utf-8"))
+        return max_mtime, hasher.hexdigest()[:16]
     except OSError:
         return 0.0, ""
 
@@ -368,10 +399,10 @@ def validate_handoff_workflow_gates(
 
 
 def _git_touched_workflows(ws: Path, created_at_iso: str) -> bool:
-    """Return True if git shows docs/WORKFLOWS.md modified in working tree or committed since created_at."""
+    """Return True if git shows workflow docs modified in working tree or committed since created_at."""
     if not (ws / ".git").exists():
         return False
-    paths = ("docs/WORKFLOWS.md", "docs/workflows.md", "WORKFLOWS.md")
+    paths = ("docs/WORKFLOWS.md", "docs/workflows.md", "WORKFLOWS.md", "docs/workflows")
     try:
         st = subprocess.run(
             ["git", "-C", str(ws), "status", "--porcelain", "--", *paths],

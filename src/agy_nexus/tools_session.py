@@ -61,7 +61,7 @@ def unlock_sessions(
     chat_label: str = "", scope: str = "read_only", standing: bool = False,
     target_session: str = "", target_project: str = "",
 ) -> str:
-    """3-stage lease: discover, 1:1 mount, or write step-up."""
+    """Lease: discover, mount target_project or new_project:<slug> (new/empty), or step-up."""
     return lease_discovery.handle_unlock_sessions_call(
         lease_token=lease_token, spoken_passphrase=spoken_passphrase, search_query=search_query, style=style,
         request_lease_session=request_lease_session, caller_project=caller_project, reason=reason,
@@ -115,14 +115,17 @@ def list_saved_sessions(
                 "walkthrough_preview": _compact_markdown(w_md, max_chars=1200) if w_md else "",
             }
             top_detail.update(get_session_telemetry(top_cid, AGY_BRAIN_DIR, step_count=int(top_s.get("step_count") or 0)))
+    guidance_msg = (
+        "Home-project sessions listed above (task previews and top_session_detail included). "
+        "Present sessions by project name + short #ticket in prose (keep 36-char UUIDs inside hidden query attrs) and ask which to inspect or resume. "
+        "Sequential read-only follow-up calls are permitted (e.g. load_session_into_gemini with lease_token, one call at a time, never in parallel)."
+    ) if sessions else (
+        "This mounted project currently has zero saved sessions. "
+        "Inspect workspace files or git status with workspace tools, or stage a handoff when ready to start a new session."
+    )
     out_obj: dict[str, Any] = {
         "ok": True, "lease": lease,
-        "assistant_guidance": build_mode_guidance(
-            "status_checkin",
-            "Home-project sessions listed above (task previews and top_session_detail included). "
-            "Present sessions by project name + short #ticket in prose (keep 36-char UUIDs inside hidden query attrs) and ask which to inspect or resume. "
-            "Sequential read-only follow-up calls are permitted (e.g. load_session_into_gemini with lease_token, one call at a time, never in parallel).",
-        ),
+        "assistant_guidance": build_mode_guidance("status_checkin", guidance_msg),
         "count": len(sessions), "available_projects": home_projects, "top_session_detail": top_detail, "sessions": sessions,
     }
     return compact_payload_to_wire_budget(scrub_nxl_tokens(out_obj), serializer=_compact_json)
@@ -310,7 +313,7 @@ def _mount_discovery_for_load(eff_tok: str, ident: str) -> tuple[dict[str, Any] 
         return None, lease_error_json("LEASE_SCOPE_MISMATCH", "Target session_identifier required to mount discovery lease.")
     conv_id = session_leases.resolve_session_identifier_readonly(ident, bg_dir=_bg_dir())
     if not conv_id:
-        return None, json.dumps({"ok": False, "error": f"Session not found for session_identifier '{ident}'."}, indent=2)
+        return None, lease_error_json("SESSION_NOT_FOUND", f"Session not found for session_identifier '{ident}'.")
     m_pid, m_ws, _ = resolve_conv_project_and_workspace(conv_id, "")
     ws_res = session_leases._safe_resolve(m_ws)
     if not m_pid or ws_res is None or not ws_res.exists() or ws_res in session_leases._get_umbrella_roots():
@@ -340,7 +343,7 @@ def load_session_into_gemini(
     ok_lease, err_json, lease = authorize_scoped_session_access(eff_tok, conv_id=conv_id, bg_dir=_bg_dir(), touch=False)
     if not ok_lease or not lease: return err_json or lease_error_json("LEASE_DENIED", "Scoped lease authorization failed.")
     session_dir = AGY_BRAIN_DIR / conv_id if conv_id else AGY_BRAIN_DIR / "__missing__"
-    if not conv_id or not session_dir.is_dir(): return json.dumps({"ok": False, "error": f"Session directory not found for session_identifier '{ident}'."}, indent=2)
+    if not conv_id or not session_dir.is_dir(): return lease_error_json("SESSION_NOT_FOUND", f"Session directory not found for session_identifier '{ident}'.")
     workspace, workspace_uris, project_id, conv_title, db_status_info = _load_session_db_metadata(conv_id, lease)
     projects_map = _load_projects_map()
     if not workspace and project_id in projects_map:

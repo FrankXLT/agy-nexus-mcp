@@ -1,6 +1,6 @@
 # Quickstart & IDE Setup
 
-Get **AGY-Nexus MCP** (`v5.4.0`) running locally in five minutes over zero-port `--stdio`, then expand into the full **Overwatch Studio (`/web`)** and **`:8098` Host Companion** setup for remote **Google Gemini** steering and hands-off **Antigravity IDE** waves.
+Get **AGY-Nexus MCP** (`v5.4.1`) running locally in five minutes over zero-port `--stdio`, then expand into the full **Overwatch Studio (`/web`)** and **`:8098` Host Companion** setup for remote **Google Gemini** steering and hands-off **Antigravity IDE** waves.
 
 ---
 
@@ -9,7 +9,7 @@ Get **AGY-Nexus MCP** (`v5.4.0`) running locally in five minutes over zero-port 
 Run the public container image over zero-stdout JSON-RPC (`--stdio`) for local MCP clients such as VS Code, Claude Code, Copilot CLI, or MCP Inspector—no open HTTP ports or domain setup required:
 
 ```bash
-docker run -i --rm ghcr.io/frankxlt/agy-nexus-mcp:5.4.0 --stdio
+docker run -i --rm ghcr.io/frankxlt/agy-nexus-mcp:5.4.1 --stdio
 ```
 
 Diagnostics write strictly to `stderr`, keeping `stdout` clean for MCP messages, and safe catalog tools work immediately.
@@ -20,7 +20,7 @@ To let private session and workspace tools inspect your local state and reposito
 docker run -i --rm \
   -v "${HOME}/.gemini/antigravity:${HOME}/.gemini/antigravity:rw" \
   -v "${HOME}/agentic_workspace:${HOME}/agentic_workspace:ro" \
-  ghcr.io/frankxlt/agy-nexus-mcp:5.4.0 --stdio
+  ghcr.io/frankxlt/agy-nexus-mcp:5.4.1 --stdio
 ```
 
 Add the container directly to a local MCP client configuration (`mcpServers`):
@@ -30,7 +30,7 @@ Add the container directly to a local MCP client configuration (`mcpServers`):
   "mcpServers": {
     "agy-nexus-mcp": {
       "command": "docker",
-      "args": ["run", "-i", "--rm", "ghcr.io/frankxlt/agy-nexus-mcp:5.4.0", "--stdio"]
+      "args": ["run", "-i", "--rm", "ghcr.io/frankxlt/agy-nexus-mcp:5.4.1", "--stdio"]
     }
   }
 }
@@ -97,9 +97,11 @@ Once your HTTPS endpoint (`https://mcp.example.com/{PATH_SECRET}/mcp`) and Studi
    - Open `https://mcp.example.com/web` (or your dedicated Studio hostname) and register or tap your **WebAuthn Passkey** (`HttpOnly; SameSite=Strict` cookies; external access stays Passkey-only unless `AGY_RECOVERY_ALLOWED_IPS` is explicitly configured).
 3. **Request a per-chat lease from Gemini**
    - In a Gemini conversation, ask to check your project or call `unlock_sessions(caller_project="<repo>", chat_label="<short label>", scope="read_only")` (use `scope="read_handoff"` when dispatching staged waves).
+   - For a brand-new repository that does not exist on disk yet, pass `new_project:<slug>` (or `create_new_project=True`) to trigger a **Greenfield Cold-Start Lease** request.
    - AGY-Nexus holds the request for up to `25s` behind an approval prompt inside Studio displaying a **4-character match code**, `chat_label`, and requested scope.
 4. **Confirm the 4-character match code in Studio**
    - Verify the 4-character code, choose **Standing Read-Only** (`Active until revoked`) or a timed write/handoff lease using the **`2h · 4h · 8h`** duration pills and **`1h · 2h · 4h`** idle revisit timer pills (optionally checking **Also keep Standing Read-Only active after timer expires** on timed requests), and click **Approve** (or **Deny**).
+   - On greenfield requests, Studio approval triggers the `:8098` host bridge `ensure-project` bootstrap and mounts a **Zero-Session Project Mount** (`nxl_` token) that automatically binds to your first IDE session once created.
    - Each approved `nxl_` token stays bound to that single chat and home project, and outbound tool outputs scrub `nxl_` tokens automatically. Handoffs never auto-mint leases. Run `lock_bridge` to revoke the active chat's lease, or click **Lock All Leases** in Studio's **Security** tab to revoke all leases immediately.
 
 ---

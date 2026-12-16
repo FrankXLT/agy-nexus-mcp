@@ -1,6 +1,6 @@
 # Tools, Roles & Price Book
 
-Complete technical reference for **AGY-Nexus MCP (`v5.4.0`)**: all **28 MCP tools** across both doorways, the **13 synced subagent roles**, runtime environment variables and state paths, HTTP/ASGI ports and endpoints, the active US subscription & API rate book, and terminal telemetry formats.
+Complete technical reference for **AGY-Nexus MCP (`v5.4.1`)**: all **28 MCP tools** across both doorways, the **13 synced subagent roles**, runtime environment variables and state paths, HTTP/ASGI ports and endpoints, the active US subscription & API rate book, and terminal telemetry formats.
 
 ---
 
@@ -13,7 +13,7 @@ AGY-Nexus separates remote observation from local execution across two isolated 
 
 | Tool | Doorway | Category | Access | Description |
 | :--- | :--- | :--- | :--- | :--- |
-| `unlock_sessions` | Remote (/mcp) | Session & Access | Read | Verify an active per-chat `nxl_` lease or initiate a Studio 4-character match-code approval (`read_only` or `read_handoff`) with home-project stats. |
+| `unlock_sessions` | Remote (/mcp) | Session & Access | Read | Verify an active per-chat `nxl_` lease or initiate a Studio 4-character match-code approval (`read_only`, `read_handoff`, or `new_project:<slug>` greenfield cold-start & zero-session project mount) with home-project stats. |
 | `lock_bridge` | Remote (/mcp) | Session & Access | Write | Revoke only the calling chat's `nxl_` session lease (`session_leases.json`), leaving unrelated concurrent chats active. |
 | `list_saved_sessions` | Remote (/mcp) | Session & Access | Read | List recent Antigravity conversations scoped to the leased home project with `task.md` and `walkthrough.md` previews. |
 | `load_session_into_gemini` | Remote (/mcp) | Session & Access | Read | Load scoped session status, git summary, `last_seen_step` delta slices, image pins, 7-day signed `/web/media/` and `/web/gallery/` links, docs, and recent transcript turns. |
@@ -47,8 +47,10 @@ AGY-Nexus separates remote observation from local execution across two isolated 
 | Constraint | Value / Rule | Enforcement Point |
 | :--- | :--- | :--- |
 | **Per-Chat Lease Scopes** | `read_only` (standing or timed inspection) vs. `read_write` / `read_handoff` (timed `send_handoff_and_resume`, `export_notebook`, `stop`) | `lease_policy.require_mcp_lease` + `dual_leases.py` (`nxl_` SHA-256 `token_digest` only) |
+| **Greenfield & Zero-Session Mount** | `new_project:<slug>` match-code approval -> host bridge `ensure-project` on approve -> zero-session project mount (`allow_zero_session_project=True`, auto-binds first session) | `lease_discovery.py`, `lease_requests.py`, `lease_policy.py` (fails closed on `transcript:` / `brain:` URIs) |
 | **Lease Lifetimes** | Standing Read-Only (active until revoked) + 2h · 4h · 8h timed duration pills and 1h · 2h · 4h idle revisit timers (backend allows 1h–12h / 15m–4h) | `session_leases.json` (`0600`), atomic `fcntl.flock` + `os.replace` |
 | **MCP Wire Budget** | `< 20 KB` total (`<= 18.5 KB` raw inner JSON / `<= 19.8 KB` escaped outer JSON) | `hygiene.compact_payload_to_wire_budget` + `scrub_nxl_tokens` |
+| **Plain-Prose Mobile Translation** | No grey inline backtick pills for internal identifiers, parameter flags, error codes, or file paths; backticks reserved strictly for copy-paste runnable commands | `reply_guidance.py` (`PLAIN_PROSE_TRANSLATION_RULE`, `ERROR_REPLY_GUIDANCE`) |
 | **Sequential Turn Cap** | Sequential read-only calls only (`1` call at a time, up to `4` hops/turn; never parallel) | `mcp` FastMCP instructions (`tools_session`, `tools_workspace`) |
 
 ### Key Tool Parameter & URI Reference
@@ -127,7 +129,7 @@ All 13 canonical definitions live in [`agents/`](../agents/README.md) and sync t
 | `~/.gemini/antigravity/conversation_summaries.db` | Read-only SQLite URI | Source database for session titles, status, step counts, and workspace URIs. |
 | `ag_bridge.py` / `src/agy_nexus/` | Backend package | Root entrypoint shim and modular FastMCP server, lease policy, media, telemetry, `project_billing.py`, and web APIs. |
 | `host_bridge/` / `web/` | Companion & Studio | `:8098` host bridge + Studio PWA (`web/v9/` including `v9_cockpit_nav.js`, `v9_billing_client.{js,css}`, `sw.js`, `web/site/`). |
-| `agents/` / `skills/` / `scripts/` / `docs/` / `tests/` | Repo layout | Synced role templates, runbooks, build/check utilities, handbook docs, and `pytest` suite. |
+| `agents/` / `skills/` / `scripts/` / `docs/` / `tests/` | Repo layout | Synced role templates, runbooks, build/check utilities, handbook + **Modular Workflow Index** (`docs/WORKFLOWS.md` + `docs/workflows/*.md`), and `pytest` suite. |
 
 ---
 
@@ -148,13 +150,13 @@ All 13 canonical definitions live in [`agents/`](../agents/README.md) and sync t
 | `:8765` (HTTP/ASGI) | `/github-webhook-sync` | Webhook secret verification | Optional GitHub webhook sync proxy. |
 | Static (`web/site/` -> `/site/`) | `./`, `./demo/`, `./docs/` (`build/gh-pages/`) | Zero-leak static build (`scan_showcase_privacy`) | Three-route public project site (Overview, Interactive Demo, Docs Hub). |
 | `:8098` (Loopback) | `POST /agentapi`, `GET /health` | `X-Bridge-Token` + `HOST_BRIDGE_ALLOWED_CIDRS` | Host Companion for Language Server discovery, `60s` quota polling, and wakeups. |
-| `--stdio` (`0` ports) | `ghcr.io/frankxlt/agy-nexus-mcp:5.4.0 --stdio` | `nxl_` lease for private tools (`tools_praxis --stdio` local) | Zero-stdout JSON-RPC subprocess mode for local IDEs and MCP Inspector. |
+| `--stdio` (`0` ports) | `ghcr.io/frankxlt/agy-nexus-mcp:5.4.1 --stdio` | `nxl_` lease for private tools (`tools_praxis --stdio` local) | Zero-stdout JSON-RPC subprocess mode for local IDEs and MCP Inspector. |
 
 ### Host Companion Actions & CLI Entrypoints
 
 | Interface | Commands / Actions | Purpose |
 | :--- | :--- | :--- |
-| **Host Bridge (`POST /agentapi`)** | `discover`, `probe_quota`, `new-conversation`, `send-message`, `git-inspect` | Authenticated `:8098` actions invoked by `ag-bridge-mcp` and `agy-quota-poller`. |
+| **Host Bridge (`POST /agentapi`)** | `discover`, `probe_quota`, `ensure-project`, `new-conversation`, `send-message`, `git-inspect` | Authenticated `:8098` actions invoked by `ag-bridge-mcp` and `agy-quota-poller`. |
 | **CLI Self-Tests & Parity** | `python3 ag_bridge.py --self-test` · `python3 -m agy_nexus.tools_praxis --self-test` | Isolated sandbox verification for both doorways without mutating live state. |
 | **Catalog, Sync & Showcase** | `scripts/sync_agents.py --check` · `scripts/catalog_sync.py --render-docs --check` · `scripts/build_github_showcase.py` | Check 13-role parity, verify price-book docs, and build zero-leak static showcase routes. |
 
@@ -205,7 +207,7 @@ Terminal MCP callers (`get_session_tree` and `manage_background_run`) emit fixed
 
 ```text
 ╔══════════════════════════════════════════════════════════════════════════╗
-║ AGY-NEXUS v5.4.0 // PROJECT -> CHAT -> SESSION ID HIERARCHY (COPY-READY) ║
+║ AGY-NEXUS v5.4.1 // PROJECT -> CHAT -> SESSION ID HIERARCHY (COPY-READY) ║
 ╠══════════════════════════════════════════════════════════════════════════╣
 ║ SLOTS: 3 | STAGED: 0 | IN-WORK: 3 | PINNED: 24 | TTL: 119.5m             ║
 ║ 3-2-1 BACKUP: a83e7f8 (SYNCED ✓ · 23763.1 KB · 2h ago)                   ║
@@ -234,7 +236,7 @@ Terminal MCP callers (`get_session_tree` and `manage_background_run`) emit fixed
 
 ```text
 ════════════════════════════════════════╤═══════════════════════════════
-AGY-NEXUS v5.4.0 // 91d (Dec 2 ◄── Sep  ┆ Up to Date (v5.4.0)
+AGY-NEXUS v5.4.1 // 91d (Dec 2 ◄── Sep  ┆ Up to Date (v5.4.1)
 ════════════════════════════════════════╪═══════════════════════════════
 GOOGLE 20x :  90.4% [████████┼█] HEALTHY┆ 0x 429s | Ultra-20x (T:>=90%)
 PARTNER 1x :   9.6% [░┼░░░░░░░░] OK     ┆ 88.0% Wk Left | Lim <=14.3%/d
@@ -255,7 +257,7 @@ Sonnet 5.5  [█░░░░░░░░░░░░░]  8.2%   8,232   1.4B   
 
 ```text
 ════════════════════════════════════════
-AGY-NEXUS v5.4.0 // 91d (Dec 2 ◄── Sep
+AGY-NEXUS v5.4.1 // 91d (Dec 2 ◄── Sep
 ════════════════════════════════════════
 G-20x:  90% [████████┼█] OK | 0x 429s
 P-1x :  10% [░┼░░░░░░░░] OK | 88% WkLft

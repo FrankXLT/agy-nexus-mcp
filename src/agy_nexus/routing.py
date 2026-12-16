@@ -24,6 +24,7 @@ from agy_nexus.config import (
     get_workspace_pillar_roots,
 )
 import agy_nexus.config as cfg
+from agy_nexus.dual_leases import _extract_session_ids, is_discovery_lease, is_mounted_lease
 from agy_nexus.handoff_queue import resolve_session_from_handoff_id, slugify_token
 from agy_nexus.lane_guard import is_archived_workspace_path
 from agy_nexus.lease_policy import canonical_project_matches
@@ -301,20 +302,51 @@ def conv_matches_lease(conv_id: str, lease_pid: str, lease_pname: str = "", *, l
 
 
 def validate_lease_scope_targets(
-    lease: dict[str, Any], *, ticket: dict[str, Any] | None = None, conv_id: str = "",
+    lease: dict[str, Any],
+    *,
+    ticket: dict[str, Any] | None = None,
+    conv_id: str = "",
+    create_new_session: bool = False,
+    create_new_project: bool = False,
+    session_identifier: str = "",
 ) -> dict[str, Any] | None:
-    """Return a LEASE_SCOPE_MISMATCH error payload when `ticket` or `conv_id` falls outside `lease` scope."""
+    """Return a LEASE_SCOPE_MISMATCH error payload when `ticket`, `conv_id`, or `session_identifier` falls outside `lease` scope."""
+    del create_new_session, create_new_project
+    if not isinstance(lease, dict) or not is_mounted_lease(lease):
+        status = "LEASE_NOT_MOUNTED" if is_discovery_lease(lease) else "LEASE_SCOPE_MISMATCH"
+        return {"ok": False, "status": status, "error": "Lease is not mounted to a target project."}
     lpid, lpname = str(lease.get("project_id") or "").strip(), str(lease.get("project_name") or "").strip()
-    if ticket is not None and not ticket_matches_lease(ticket, lpid, lpname):
+    if not lpid:
+        return {"ok": False, "status": "LEASE_SCOPE_MISMATCH", "error": "Mounted lease has no bound project_id."}
+    bound_sids = _extract_session_ids(lease)
+    is_zero_session = not bound_sids and not bool(lease.get("standing"))
+    if ticket is not None:
         hid = str(ticket.get("handoff_id") or "")
-        return {"ok": False, "status": "LEASE_SCOPE_MISMATCH", "error": f"Staged handoff {hid!r} is outside lease project {lpname or lpid!r}."}
-    if conv_id and not conv_matches_lease(conv_id, lpid, lpname, lease=lease):
-        return {"ok": False, "status": "LEASE_SCOPE_MISMATCH", "error": f"Session {conv_id[:8]!r} is outside lease project {lpname or lpid!r}."}
+        if not ticket_matches_lease(ticket, lpid, lpname):
+            return {"ok": False, "status": "LEASE_SCOPE_MISMATCH", "error": f"Staged handoff {hid!r} is outside lease project {lpname or lpid!r}."}
+        t_cids = [str(ticket.get(k) or "").strip() for k in ("target_conversation_id", "claimed_by_conversation_id", "conversation_id", "session_id") if str(ticket.get(k) or "").strip()]
+        for t_cid in t_cids:
+            if not conv_matches_lease(t_cid, lpid, lpname, lease=lease) or is_zero_session:
+                return {"ok": False, "status": "LEASE_SCOPE_MISMATCH", "error": f"Staged handoff {hid!r} targets session {t_cid[:8]!r} outside lease scope for {lpname or lpid!r}."}
+    if conv_id and (not conv_matches_lease(conv_id, lpid, lpname, lease=lease) or is_zero_session):
+        return {"ok": False, "status": "LEASE_SCOPE_MISMATCH", "error": f"Session {conv_id[:8]!r} is outside lease scope for {lpname or lpid!r}."}
+    ident = str(session_identifier or "").strip()
+    if ident:
+        if ident.upper() in ("ALL", "*", "ALL_SESSIONS"):
+            return {"ok": False, "status": "LEASE_SCOPE_MISMATCH", "error": "Scoped lease requires a single session target."}
+        resolved_ident = session_leases.resolve_session_identifier_readonly(ident, bg_dir=cfg.AGY_BG_DIR)
+        if resolved_ident:
+            if not conv_matches_lease(resolved_ident, lpid, lpname, lease=lease) or is_zero_session:
+                return {"ok": False, "status": "LEASE_SCOPE_MISMATCH", "error": f"Session {resolved_ident[:8]!r} is outside lease scope for {lpname or lpid!r}."}
+        elif is_zero_session or (len(ident) >= 6 and bool(re.fullmatch(r"[0-9a-f-]+", ident, re.I))):
+            return {"ok": False, "status": "LEASE_SCOPE_MISMATCH", "error": f"Session identifier {ident!r} is outside lease scope for {lpname or lpid!r}."}
     return None
 
 
 def resolve_lease_workspace(lease: dict[str, Any]) -> str:
-    """Resolve primary workspace strictly from `lease['session_id']` / `lease['project_id']`, never global SESSION_STATE."""
+    """Resolve primary workspace strictly from `lease['session_id']` / `lease['workspace_path']` / `lease['project_id']`, never global SESSION_STATE."""
+    if not isinstance(lease, dict):
+        return ""
     lease_sid = str(lease.get("session_id") or "").strip()
     lease_pid = str(lease.get("project_id") or "").strip()
     lease_pname = str(lease.get("project_name") or "").strip()
@@ -324,7 +356,14 @@ def resolve_lease_workspace(lease: dict[str, Any]) -> str:
             ws_pid, _ = resolve_canonical_project_for_workspace(c_ws, "")
             if not ws_pid or not lease_pid or canonical_project_matches(ws_pid, lease_pid, lease_pname):
                 return c_ws
-    if lease_pid:
+    if lease_pid and is_mounted_lease(lease):
+        lease_ws = re.sub(r"^file://", "", str(lease.get("workspace_path") or "").strip()).rstrip("/")
+        if lease_ws and not is_archived_workspace_path(lease_ws) and ".." not in Path(lease_ws).parts:
+            ws_p = Path(os.path.expanduser(lease_ws))
+            if ws_p.is_dir() and _is_non_umbrella_ws(str(ws_p)):
+                ws_pid, _ = resolve_canonical_project_for_workspace(str(ws_p), "")
+                if canonical_project_matches(ws_pid or str(ws_p), lease_pid, lease_pname):
+                    return str(ws_p)
         raw_paths = [
             str(p or "").strip()
             for p in (_load_projects_map().get(lease_pid, {}).get("workspace_paths") or [])
@@ -392,8 +431,7 @@ def _resolve_target_session_for_handoff(
     persist: bool = True,
     update_selection: bool = True,
     lease_conv_id: str = "",
-    lease_project_id: str = "",
-    lease_project_name: str = "",
+    lease_project_id: str = "", lease_project_name: str = "", lease_zero_session: bool = False,
 ) -> tuple[str, str]:
     """Deterministically resolve the target conversation_id for send_handoff_and_resume and guard against stale cross-project misrouting."""
     def _finish(cid: str, reason: str, *, select: bool = False) -> tuple[str, str]:
@@ -426,6 +464,8 @@ def _resolve_target_session_for_handoff(
     if repo_hint:
         if current_conv and _session_matches_repo_hint(current_conv, repo_hint):
             return current_conv, f"selected_session_matched_repo ({repo_hint})"
+        if not update_selection and lease_zero_session:
+            return "", f"new_repo_unclaimed:{repo_hint}"
         # Current session is missing or belongs to a DIFFERENT repo (e.g., stale session from another project)!
         for s in sessions:
             sid = str(s.get("conversation_id") or "")
@@ -441,7 +481,7 @@ def _resolve_target_session_for_handoff(
     if not update_selection:
         if current_conv and (cfg.AGY_BRAIN_DIR / current_conv).is_dir():
             return current_conv, "selected_session"
-        if eff_lpid:
+        if eff_lpid and not lease_zero_session:
             for s in sessions:
                 sid = str(s.get("conversation_id") or "")
                 if sid and (cfg.AGY_BRAIN_DIR / sid).is_dir() and (sid == lease_cid or _session_in_lease_project(s, sid, eff_lpid, eff_lpname)):

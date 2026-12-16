@@ -14,6 +14,8 @@ from agy_nexus.dual_leases import (
     is_discovery_lease, mutate_lease_record, resolve_standing_fallback, sanitize_lease_summary,
 )
 from agy_nexus.handoff_queue_store import _parse_workspace_uris, _read_index_unlocked, _strip_ws_uri, canonicalize_handoff_id
+from agy_nexus.hygiene import scrub_nxl_text
+from agy_nexus.reply_guidance import build_error_guidance
 
 DEFAULT_LEASE_MAX_SECONDS = 14400
 DEFAULT_LEASE_REVISIT_SECONDS = 3600
@@ -32,9 +34,11 @@ def is_lease_token(token: str) -> bool:
     """Return True iff `token` is a string starting with the `nxl_` lease prefix."""
     return isinstance(token, str) and token.strip().startswith("nxl_")
 
-def lease_error_json(code: str, message: str) -> str:
+def lease_error_json(code: str, message: str, *, assistant_guidance: str = "") -> str:
     """Return compact JSON error payload for scoped session lease denial."""
-    return json.dumps({"ok": False, "locked": True, "status": code, "error": message}, separators=(",", ":"), ensure_ascii=False)
+    extra = scrub_nxl_text(assistant_guidance.strip()) if isinstance(assistant_guidance, str) and assistant_guidance.strip() else ""
+    guidance = scrub_nxl_text(build_error_guidance(extra or "Explain the lock or scope state clearly."))
+    return json.dumps({"ok": False, "locked": True, "status": str(code or "LEASE_DENIED"), "error": scrub_nxl_text(str(message or "")), "assistant_guidance": guidance}, separators=(",", ":"), ensure_ascii=False)
 
 def _resolve_bg_dir(bg_dir: Path | str | None = None) -> Path:
     """Resolve background state directory dynamically from `cfg.AGY_BG_DIR` when omitted."""
@@ -150,13 +154,11 @@ def set_approval_window_seconds(bg_dir: Path | str | None = None, approval_windo
     with _locked_leases(bg_dir, write=True) as (doc, _, state): doc["approval_window_seconds"], state["save"] = val, True
     return val
 
-
 def _is_lease_active(rec: dict[str, Any], now_ts: float) -> bool:
     """Return True if a stored lease record is unrevoked and active (standing or within windows)."""
     if rec.get("revoked"): return False
     if bool(rec.get("standing")): return True
     return now_ts < float(rec.get("expires_at") or 0.0) and now_ts < float(rec.get("revisit_expires_at") or 0.0)
-
 
 def _prune_leases(leases: list[dict[str, Any]], now_ts: float) -> list[dict[str, Any]]:
     """Keep all active leases and bound historical revoked/expired entries."""
@@ -166,21 +168,19 @@ def _prune_leases(leases: list[dict[str, Any]], now_ts: float) -> list[dict[str,
         closed = sorted(closed, key=lambda r: float(r.get("last_seen_at") or r.get("created_at") or 0.0))[-MAX_CLOSED_LEASES:]
     return [*closed, *active]
 
-
 def _sanitize_lease(rec: dict[str, Any], now_ts: float, *, fallback_from: dict[str, Any] | None = None, fallback_reason: str = "") -> dict[str, Any]:
     """Return non-secret lease summary (never exposes token_digest)."""
     return sanitize_lease_summary(rec, now_ts, fallback_from=fallback_from, fallback_reason=fallback_reason, default_revisit_s=DEFAULT_LEASE_REVISIT_SECONDS)
-
 
 def issue_session_lease(
     bg_dir: Path | str | None = None, *, project_id: str = "", session_id: str = "", project_name: str = "",
     duration_hours: int | None = None, revisit_seconds: int | None = None, handoff_id: str = "",
     scope: str = "read_only", chat_label: str = "", standing: bool = False, match_code: str = "",
-    discovery: bool = False, now: float | None = None,
+    discovery: bool = False, workspace_path: str = "", now: float | None = None,
 ) -> dict[str, Any]:
     """Mint an isolated 1-chat-to-1-lease `(token : project_id : session_id)` or standing/discovery record."""
     pid, sid, is_standing, is_disc = str(project_id or "").strip(), str(session_id or "").strip(), bool(standing), bool(discovery)
-    if not is_disc and (not pid or (not is_standing and not sid)): raise ValueError("Both project_id and session_id must be non-empty.")
+    if not is_disc and not pid: raise ValueError("project_id must be non-empty.")
     sc = "read_only" if is_disc else (scope.strip() if isinstance(scope, str) else "")
     if not is_standing and not is_disc and sc not in ALLOWED_LEASE_SCOPES: raise ValueError(f"scope must be one of {ALLOWED_LEASE_SCOPES}, got {scope!r}.")
     dur_h_arg = None if is_standing or duration_hours is None else _parse_allowed_int(duration_hours, ALLOWED_LEASE_HOURS, "duration_hours")
@@ -193,24 +193,24 @@ def issue_session_lease(
         raw_token, record = build_lease_record(
             project_id=pid, session_id=sid, project_name=project_name, scope="read_only" if (is_standing or is_disc) else sc,
             chat_label=chat_label, handoff_id=handoff_id, standing=is_standing, dur_h=dur_h, revisit_w=revisit_w,
-            now_ts=now_ts, match_code=match_code, discovery=is_disc, mounted=(False if is_disc else None),
+            now_ts=now_ts, match_code=match_code, discovery=is_disc, mounted=(False if is_disc else None), workspace_path=workspace_path,
         )
         doc["leases"], state["save"] = _prune_leases([*doc["leases"], record], now_ts), True
     return {"ok": True, "token": raw_token, "lease": _sanitize_lease(record, now_ts)}
 
 def bind_discovery_lease(
-    bg_dir: Path | str | None, raw_token: str, *, project_id: str, session_id: str, project_name: str = "", now: float | None = None,
+    bg_dir: Path | str | None, raw_token: str, *, project_id: str, session_id: str = "", project_name: str = "", workspace_path: str = "", now: float | None = None,
 ) -> dict[str, Any]:
     """Atomically mount an unpinned discovery lease to `(project_id, session_id)` under flock."""
     tok = raw_token.strip() if isinstance(raw_token, str) else ""
     if not is_lease_token(tok): return {"ok": False, "code": "LEASE_TOKEN_INVALID", "error": "Invalid or missing nxl_ session lease token."}
     pid, sid = str(project_id or "").strip(), str(session_id or "").strip()
-    if not pid or not sid: return {"ok": False, "code": "LEASE_INVALID_ARGS", "error": "Both project_id and session_id are required."}
+    if not pid: return {"ok": False, "code": "LEASE_INVALID_ARGS", "error": "project_id is required."}
     cand_digest, now_ts = hashlib.sha256(tok.encode("utf-8")).hexdigest(), float(now) if now is not None else time.time()
     with _locked_leases(bg_dir, write=True) as (doc, _, state):
         matched = next((rec for rec in reversed(doc["leases"]) if hmac.compare_digest(str(rec.get("token_digest") or ""), cand_digest)), None)
         if matched is None: return {"ok": False, "code": "LEASE_NOT_FOUND", "error": "Session lease token not recognized."}
-        if (err := bind_discovery_lease_in_place(matched, project_id=pid, session_id=sid, project_name=project_name, now_ts=now_ts, default_revisit_s=DEFAULT_LEASE_REVISIT_SECONDS)):
+        if (err := bind_discovery_lease_in_place(matched, project_id=pid, session_id=sid, project_name=project_name, workspace_path=workspace_path, now_ts=now_ts, default_revisit_s=DEFAULT_LEASE_REVISIT_SECONDS)):
             return err
         state["save"] = True
         return {"ok": True, "lease": _sanitize_lease(matched, now_ts)}
@@ -248,6 +248,8 @@ def append_handoff_session_id(bg_dir: Path | str | None, lease_id: str, new_sess
         rec = next((r for r in doc["leases"] if str(r.get("lease_id") or "") == lid), None)
         if rec is None: return {"ok": False, "code": "LEASE_NOT_FOUND", "lease_id": lid, "error": f"Lease '{lid}' not found."}
         if (err := _check_lease_usable(rec, now_ts, "read_handoff")): return err
+        if not str(rec.get("session_id") or "").strip():
+            rec["session_id"], rec["short_session_id"], state["save"] = new_sid, new_sid[:8], True
         sids = rec.setdefault("session_ids", [str(rec.get("session_id") or "").strip()] if rec.get("session_id") else [])
         if new_sid not in sids: sids.append(new_sid); state["save"] = True
         return {"ok": True, "lease": _sanitize_lease(rec, now_ts)}
@@ -281,7 +283,6 @@ def validate_scoped_lease(
             matched["last_seen_at"], state["save"] = now_ts, True
             if not is_standing: matched["revisit_expires_at"] = min(float(matched.get("expires_at") or 0.0), now_ts + int(matched.get("revisit_window_s") or DEFAULT_LEASE_REVISIT_SECONDS))
         return {"ok": True, "lease": _sanitize_lease(matched, now_ts)}
-
 
 def validate_lease_token_only(
     bg_dir: Path | str | None, raw_token: str, *, required_scope: str = "", now: float | None = None, touch: bool = True, allow_standing_fallback: bool = True,
@@ -467,7 +468,6 @@ def _ws_matches(ws_hint: str, known_paths: list[str]) -> bool:
     ws_res, umbrella_roots = _safe_resolve(ws_hint), _get_umbrella_roots()
     if ws_res is None or ws_res in umbrella_roots: return False
     return any((p := _safe_resolve(kp)) is not None and p not in umbrella_roots and (ws_res == p or ws_res.is_relative_to(p)) for kp in known_paths)
-
 
 def authorize_scoped_session_access(
     raw_token: str, *, conv_id: str, workspace_hint: str = "", bg_dir: Path | str | None = None,

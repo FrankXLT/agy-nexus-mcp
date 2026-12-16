@@ -11,9 +11,10 @@ from typing import Any
 import agy_nexus.config as cfg
 import agy_nexus.session_leases as session_leases
 from agy_nexus import sessions as _sessions
-from agy_nexus.dual_leases import is_discovery_lease
+from agy_nexus.dual_leases import _extract_session_ids, is_discovery_lease, is_mounted_lease
 from agy_nexus.handoff_queue_store import _parse_workspace_uris, _strip_ws_uri
 from agy_nexus.media_discovery import parse_iso_epoch
+from agy_nexus.reply_guidance import build_error_guidance
 from agy_nexus.retirement import is_session_retired
 from .sessions import load_active_job_cids, normalize_session_run_state
 
@@ -60,13 +61,19 @@ def lease_error_payload(code: str, message: str, **extra: Any) -> str:
     }
     for key, val in extra.items():
         payload[key] = scrub_nxl_tokens(val)
+    if not str(payload.get("assistant_guidance") or "").strip():
+        payload["assistant_guidance"] = scrub_nxl_text(build_error_guidance())
     return json.dumps(payload, separators=(",", ":"), ensure_ascii=False)
 
 
 def lease_required_json(message: str = "") -> str:
     """Return `LEASE_REQUIRED` JSON payload with explicit per-chat lease guidance."""
     msg = str(message or "").strip() or DEFAULT_LEASE_REQUIRED_MSG
-    return lease_error_payload("LEASE_REQUIRED", msg, assistant_guidance=LEASE_REQUIRED_GUIDANCE)
+    return lease_error_payload(
+        "LEASE_REQUIRED",
+        msg,
+        assistant_guidance=build_error_guidance(LEASE_REQUIRED_GUIDANCE),
+    )
 
 
 def _slugify_project(value: str) -> str:
@@ -76,40 +83,55 @@ def _slugify_project(value: str) -> str:
 
 def canonical_project_matches(caller_project: str, bound_pid: str, bound_pname: str = "") -> bool:
     """Return True if `caller_project` matches `bound_pid`, `bound_pname`, or its configured project paths."""
-    cp = str(caller_project or "").strip()
-    bpid = str(bound_pid or "").strip()
-    bpname = str(bound_pname or "").strip()
+    cp, bpid, bpname = str(caller_project or "").strip(), str(bound_pid or "").strip(), str(bound_pname or "").strip()
     if not cp or not bpid:
         return False
     cp_clean = _strip_ws_uri(cp).replace("\\", "/")
     if not cp_clean or ".." in Path(cp_clean).parts:
         return False
-    if cp == bpid or (bpname and cp.lower() == bpname.lower()):
-        return True
-    cp_slug = _slugify_project(cp)
-    if cp_slug and (cp_slug == _slugify_project(bpid) or (bpname and cp_slug == _slugify_project(bpname))):
+    if cp == bpid:
         return True
     proj_map = _sessions._load_projects_map()
     if cp in proj_map and cp != bpid:
         return False
-    bound_info = proj_map.get(bpid)
-    if not isinstance(bound_info, dict):
-        return False
-    map_name = str(bound_info.get("name") or "").strip()
-    if map_name and (cp.lower() == map_name.lower() or (cp_slug and cp_slug == _slugify_project(map_name))):
-        return True
     is_path_input = "/" in cp_clean or "\\" in cp or cp.startswith(("file://", "~"))
-    cp_res = session_leases._safe_resolve(cp_clean) if is_path_input else None
-    for raw_wp in bound_info.get("workspace_paths") or []:
-        wp_clean = _strip_ws_uri(str(raw_wp or "")).replace("\\", "/")
-        if not wp_clean or ".." in Path(wp_clean).parts:
-            continue
-        wp_base = Path(wp_clean).name
-        if not is_path_input and wp_base and (cp.lower() == wp_base.lower() or (cp_slug and cp_slug == _slugify_project(wp_base))):
+    cp_slug = _slugify_project(cp)
+    if not is_path_input:
+        if bpname and (cp.lower() == bpname.lower() or (cp_slug and cp_slug == _slugify_project(bpname))):
             return True
-        wp_res = session_leases._safe_resolve(wp_clean)
-        if cp_res is not None and wp_res is not None and (cp_res == wp_res or cp_res.is_relative_to(wp_res)):
+        if cp_slug and cp_slug == _slugify_project(bpid):
             return True
+    bound_info = proj_map.get(bpid)
+    if isinstance(bound_info, dict) and not is_path_input:
+        map_name = str(bound_info.get("name") or "").strip()
+        if map_name and (cp.lower() == map_name.lower() or (cp_slug and cp_slug == _slugify_project(map_name))):
+            return True
+    proj_root = session_leases._safe_resolve(str(cfg.AGY_PROJECTS_DIR))
+    cp_parts = Path(cp_clean).parts
+    if is_path_input and not Path(cp_clean).is_absolute() and not cp.startswith(("file://", "~")) and len(cp_parts) >= 2 and cp_parts[0].lower() == "projects":
+        cp_res = session_leases._safe_resolve(str(cfg.AGY_PROJECTS_DIR / Path(*cp_parts[1:])))
+    else:
+        cp_res = session_leases._safe_resolve(cp_clean if is_path_input else str(cfg.AGY_PROJECTS_DIR / cp_clean))
+    if isinstance(bound_info, dict):
+        for raw_wp in bound_info.get("workspace_paths") or []:
+            wp_clean = _strip_ws_uri(str(raw_wp or "")).replace("\\", "/")
+            if not wp_clean or ".." in Path(wp_clean).parts:
+                continue
+            wp_base = Path(wp_clean).name
+            if not is_path_input and wp_base and (cp.lower() == wp_base.lower() or (cp_slug and cp_slug == _slugify_project(wp_base))):
+                return True
+            wp_res = session_leases._safe_resolve(wp_clean)
+            if cp_res is not None and wp_res is not None and (cp_res == wp_res or cp_res.is_relative_to(wp_res)):
+                return True
+    if cp_res is not None and proj_root is not None and cp_res != proj_root and cp_res.is_relative_to(proj_root):
+        res_pid, _ = _sessions.resolve_canonical_project_for_workspace(str(cp_res), "")
+        if res_pid:
+            return res_pid == bpid
+        if bound_info is None:
+            top_slug = cp_res.relative_to(proj_root).parts[0]
+            top_s = _slugify_project(top_slug)
+            if top_slug.lower() == bpid.lower() or (top_s and top_s == _slugify_project(bpid)) or (bpname and (top_slug.lower() == bpname.lower() or (top_s and top_s == _slugify_project(bpname)))):
+                return True
     return False
 
 
@@ -285,23 +307,13 @@ def scope_tree_bundle(tree_bundle: dict[str, Any], lease_pid: str) -> dict[str, 
                     for s in pg["sessions"]:
                         if isinstance(s, dict):
                             _normalize_scoped_session(s, active_jobs, brain_dir)
-                    pg["running_count"] = sum(
-                        1 for s in pg["sessions"] if isinstance(s, dict) and bool(s.get("is_running"))
-                    )
-                    pg["pinned_count"] = sum(
-                        1 for s in pg["sessions"] if isinstance(s, dict) and bool(s.get("is_pinned"))
-                    )
+                    pg["running_count"] = sum(1 for s in pg["sessions"] if isinstance(s, dict) and bool(s.get("is_running")))
+                    pg["pinned_count"] = sum(1 for s in pg["sessions"] if isinstance(s, dict) and bool(s.get("is_pinned")))
                 if isinstance(pg.get("other_running_sessions"), list):
-                    pg["other_running_sessions"] = [
-                        s for s in pg["other_running_sessions"]
-                        if isinstance(s, dict) and _normalize_scoped_session(s, active_jobs, brain_dir)[1]
-                    ]
+                    pg["other_running_sessions"] = [s for s in pg["other_running_sessions"] if isinstance(s, dict) and _normalize_scoped_session(s, active_jobs, brain_dir)[1]]
                 if isinstance(pg.get("staged_handoffs"), list):
                     pg["staged_handoffs"] = filter_tickets_to_project(pg["staged_handoffs"], lease_pid)
-                    statuses = [
-                        str(h.get("status") or "STAGED").upper()
-                        for h in pg["staged_handoffs"] if isinstance(h, dict)
-                    ]
+                    statuses = [str(h.get("status") or "STAGED").upper() for h in pg["staged_handoffs"] if isinstance(h, dict)]
                     pg["staged_count"] = sum(1 for st in statuses if st == "STAGED")
                     pg["in_work_handoff_count"] = sum(1 for st in statuses if st == "IN_WORK")
                     pg["completed_count"] = sum(1 for st in statuses if st == "COMPLETED")
@@ -336,11 +348,9 @@ def scope_tree_bundle(tree_bundle: dict[str, Any], lease_pid: str) -> dict[str, 
             rt["selected_workspace"] = ""
     if "ascii_tree" in tree_bundle:
         from agy_nexus.session_tree import render_ascii_session_tree
-
         tree_bundle["ascii_tree"] = render_ascii_session_tree(
             scoped_projs if isinstance(tree_bundle.get("projects"), list) else [],
-            tree_bundle.get("routing_telemetry") or {},
-            tree_bundle.get("backup_321") or {},
+            tree_bundle.get("routing_telemetry") or {}, tree_bundle.get("backup_321") or {},
         )
     return tree_bundle
 
@@ -459,32 +469,28 @@ def resolve_job_for_lease(
 
 def resolve_lease_session_target(
     lease: Mapping[str, Any],
-    raw_ident: str,
+    raw_ident: str = "",
     *,
     bg_dir: Path | str | None = None,
+    allow_zero_session_project: bool = False,
 ) -> tuple[bool, str, str]:
     """Resolve `raw_ident` strictly to a single session_id within `lease` (fail-closed)."""
     ident = str(raw_ident or "").strip()
     if ident.upper() in ("ALL", "*", "ALL_SESSIONS"):
-        return False, "", lease_error_payload(
-            "LEASE_SCOPE_MISMATCH",
-            "Scoped nxl_ lease requires a single session_identifier.",
-        )
+        return False, "", lease_error_payload("LEASE_SCOPE_MISMATCH", "Scoped nxl_ lease requires a single session_identifier.")
     if ident.lower() in ("", "latest", "current", "active", "recent", "top", "last", "1"):
         sids = [str(s).strip() for s in (lease.get("session_ids") or []) if str(s).strip()]
+        bound_sids = _extract_session_ids(dict(lease))
         last_lease_sid = sids[-1] if sids else str(lease.get("session_id") or "").strip()
+        pid = str(lease.get("project_id") or "").strip()
         if not last_lease_sid and lease.get("standing"):
-            last_lease_sid = _resolve_latest_session_for_project(str(lease.get("project_id") or "").strip())
+            last_lease_sid = _resolve_latest_session_for_project(pid)
         if not last_lease_sid:
-            return False, "", lease_error_payload(
-                "LEASE_SCOPE_MISMATCH",
-                "Scoped nxl_ lease has no bound session_id.",
-            )
+            if allow_zero_session_project and is_mounted_lease(lease) and pid and not bound_sids and _resolve_latest_session_for_project(pid) == "":
+                return True, "", ""
+            return False, "", lease_error_payload("LEASE_SCOPE_MISMATCH", "Scoped nxl_ lease has no bound session_id.")
         return True, last_lease_sid, ""
     conv_id = session_leases.resolve_session_identifier_readonly(ident, bg_dir=bg_dir)
     if not conv_id:
-        return False, "", lease_error_payload(
-            "LEASE_SCOPE_MISMATCH",
-            f"Could not resolve session_identifier {ident!r} for scoped lease.",
-        )
+        return False, "", lease_error_payload("LEASE_SCOPE_MISMATCH", f"Could not resolve session_identifier {ident!r} for scoped lease.")
     return True, conv_id, ""

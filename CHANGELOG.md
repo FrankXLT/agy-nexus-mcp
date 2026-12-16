@@ -4,6 +4,16 @@ All notable changes to **AGY-Nexus MCP** (`agy-nexus-mcp`) are documented in thi
 
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [5.4.1] — 2026-12-16
+
+### Added & Changed
+- **Greenfield Cold-Start Bootstrap & Zero-Session Project Mount (`src/agy_nexus/lease_discovery.py`, `src/agy_nexus/lease_requests.py`, `src/agy_nexus/lease_web_routes.py`, `src/agy_nexus/dual_leases.py`)**:
+  - Added `new_project:<slug>` match-code approval, post-approval host bridge creation, zero-session mount and write-upgrade, and first-session lease attachment.
+- **Mobile Anti-Grey-Pill Plain-Prose Identifier Translation (`src/agy_nexus/reply_guidance.py`, `src/agy_nexus/config.py`, `src/agy_nexus/tools_session.py`, `src/agy_nexus/tools_workspace.py`)**:
+  - Added plain-prose identifier translation across read-only search and lease error responses (`<= 4200B` instructions, `<= 11500B` tools/list).
+- **Workflow Baseline Modularization & Synchronous Polling (`docs/WORKFLOWS.md`, `docs/workflows/*.md`, `src/agy_nexus/workflow_baseline.py`, `src/agy_nexus/workflow_gate.py`)**:
+  - Modularized the workflow baseline into a `< 500L` `docs/WORKFLOWS.md` index plus `docs/workflows/*.md` companions, enforcing synchronous 9-second foreground command polling and 450–500-step rotation.
+
 ## [5.4.0] — 2026-12-16
 
 ### Added

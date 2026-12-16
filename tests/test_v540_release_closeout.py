@@ -228,18 +228,19 @@ def test_v540_release_metadata_showcase_and_sw_parity() -> None:
     """Verify v5.4.0 version alignment across package, changelog, roadmap, web shell, and showcase."""
     import agy_nexus
 
-    assert agy_nexus.__version__ == "5.4.0"
-    assert 'version = "5.4.0"' in (REPO_ROOT / "pyproject.toml").read_text(encoding="utf-8")
+    assert agy_nexus.__version__ == "5.4.1"
+    assert 'version = "5.4.1"' in (REPO_ROOT / "pyproject.toml").read_text(encoding="utf-8")
     srv = json.loads((REPO_ROOT / "server.json").read_text(encoding="utf-8"))
-    assert srv["version"] == "5.4.0" and srv["packages"][0]["identifier"].endswith(":5.4.0")
+    assert srv["version"] == "5.4.1" and srv["packages"][0]["identifier"].endswith(":5.4.1")
     ch = (REPO_ROOT / "CHANGELOG.md").read_text(encoding="utf-8")
-    assert "## [5.4.0]" in ch and ch.index("## [5.4.0]") < ch.index("## [5.3.2]")
+    assert "## [5.4.1]" in ch and "## [5.4.0]" in ch and ch.index("## [5.4.1]") < ch.index("## [5.4.0]") < ch.index("## [5.3.2]")
     rm = (REPO_ROOT / "docs" / "ROADMAP.md").read_text(encoding="utf-8")
     shipped = rm.split("## [Shipped]", 1)[1].split("## [Planned]", 1)[0]
-    assert "### NEXUS-5.4.0" in shipped
+    assert "### NEXUS-5.4.1" in shipped and "### NEXUS-5.4.0" in shipped
     if "## [Planned]" in rm:
-        assert "### NEXUS-5.4.0" not in rm.split("## [Planned]", 1)[1]
-    assert 'CACHE_NAME = "agy-nexus-v5.4.0"' in (WEB_DIR / "sw.js").read_text(encoding="utf-8")
+        planned = rm.split("## [Planned]", 1)[1]
+        assert "### NEXUS-5.4.1" not in planned and "### NEXUS-5.4.0" not in planned
+    assert 'CACHE_NAME = "agy-nexus-v5.4.1"' in (WEB_DIR / "sw.js").read_text(encoding="utf-8")
     for rel in ("index.html", "v9/index.html", "site/index.html", "site/docs.html", "demo_snapshot.js"):
         txt = (WEB_DIR / rel).read_text(encoding="utf-8")
-        assert "5.4.0" in txt, f"Missing 5.4.0 in web/{rel}"
+        assert "5.4.1" in txt, f"Missing 5.4.1 in web/{rel}"
