@@ -7,7 +7,7 @@ from typing import Any
 from urllib.parse import parse_qsl, urlencode, urljoin, urlparse, urlsplit, urlunsplit
 
 from .visual_matrix_auth import DeadboltAuthError, authenticate_deadbolt_session, inject_deadbolt_cookies
-from .visual_matrix_checks import run_behavioral_dom_checks
+from .visual_matrix_checks import run_behavioral_dom_checks, wait_for_studio_hydration
 
 VIEWPORT_PRESETS: dict[str, tuple[int, int]] = {
     "390": (390, 844), "390px": (390, 844), "mobile": (390, 844),
@@ -407,6 +407,7 @@ def _render_case(cdp: CDPClient, case: dict[str, Any], spec: dict[str, Any]) -> 
     if theme in ("light", "dark"): cdp.eval_js(f"document.documentElement.setAttribute('data-theme', {json.dumps(theme)});")
     actions = ([*([{"type": "wait_selector", "selector": entry["wait_selector"]}] if entry.get("wait_selector") else []), *(entry.get("actions") or [])])
     failures = _run_actions(cdp, actions, vp_label)
+    failures.extend(wait_for_studio_hydration(cdp, entry, spec, vp_label))
     cdp.call("DOM.getDocument", {"depth": 0})
     audit = cdp.eval_js("(() => ({sw: document.documentElement ? document.documentElement.scrollWidth : 0, iw: window.innerWidth || 0, broken: Array.from(document.images || []).filter(i => !i.complete || i.naturalWidth === 0).map(i => i.getAttribute('src') || i.alt || '<img?>')}))()") or {}
     max_ov = int(entry.get("max_overflow_px", 2))

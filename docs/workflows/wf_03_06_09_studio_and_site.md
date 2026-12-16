@@ -69,7 +69,7 @@ Companion runbook to [WORKFLOWS.md](../WORKFLOWS.md) covering Overwatch form-fac
   - `v5.3.0/v5.3.2` unsmoothed `0h`-to-now curves with Douglas-Peucker simplification + monotonic cross-period timer sync; `v5.4.0` Wave 3 Flush Hairline Workbench Standard + flat `#v9ScopedPacerBar`, Wave 3D color-only pacer legend, Wave 3E narrow axes, Pass 3 `Balanced` (`d2`) vs. `Compact` (`d3`) rAF sync, Pass 4 `Corners Dial` + 4 palettes, and Pass 5 wide tiers (`1480px`/`1920px`/`2240px`, `>= 11px` font floor, `scroll-margin-top`).
 - **Docs Gallery Isolation, Relays & Showcase Gate**:
   - `#v9GalAllBtn` selects strictly `sessionCaps` while leaving **Shared Repo Assets** untouched; `Relays` evolved from **Wave 3 Inline `Relays` Card Expansion** (`28px` quiet pills) into `#v9RelayDrawer` (`v9_relay_drawer.js`) and `Handoffs` into `#v9HandoffDrawer` (`v9_handoff_drawer.js`).
-  - `scripts/build_github_showcase.py` enforces a fail-closed `0`-leak privacy check (redacting private remotes via `git_remote.py` and Notes via synthetic fixtures) and `scripts/visual_matrix.py` verifies `390x844`, `860x1080`, and `1440x900` Light/Dark parity without Playwright.
+  - `scripts/build_github_showcase.py` enforces a fail-closed `0`-leak privacy check (redacting private remotes via `git_remote.py` and Notes via synthetic fixtures), and `scripts/visual_matrix.py` (`visual_matrix_checks.py`) enforces a bounded post-Deadbolt Studio hydration wait (up to `8s` for hidden auth gate, populated project count selector, non-dash live quota header pill, and rendered workload rows, failing closed with `unhydrated_studio` on timeout) before capturing `390x844`, `860x1080`, and `1440x900` Light/Dark verification screenshots without Playwright.
 
 ---
 
