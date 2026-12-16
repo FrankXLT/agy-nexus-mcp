@@ -425,7 +425,7 @@ def _test_uploads_staging_and_host_bridge(app: Any, test_secret: str, rec_pw: st
         proj_id, proj_name = resolve_canonical_project_for_workspace(str(repo_root), "")
         proj_id = proj_id or repo_root.name
         with _temp_bg_dir() as bg_dir, _temp_active_context(dummy_cid, proj_id, str(repo_root), project_name=proj_name):
-            handoff_tok = session_leases.issue_session_lease(bg_dir, project_id=proj_id, project_name=proj_name, session_id=dummy_cid, scope="read_handoff")["token"]
+            handoff_tok = session_leases.issue_session_lease(bg_dir, project_id=proj_id, project_name=proj_name, session_id=dummy_cid, scope="read_handoff", workspace_path=str(repo_root))["token"]
             _run_host_bridge_checks(dummy_dir, dummy_cid, handoff_tok, test_secret)
     finally:
         shutil.rmtree(dummy_dir, ignore_errors=True)

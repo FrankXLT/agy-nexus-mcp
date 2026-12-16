@@ -343,37 +343,40 @@ def validate_lease_scope_targets(
     return None
 
 
-def resolve_lease_workspace(lease: dict[str, Any]) -> str:
-    """Resolve primary workspace strictly from `lease['session_id']` / `lease['workspace_path']` / `lease['project_id']`, never global SESSION_STATE."""
-    if not isinstance(lease, dict):
+def _validated_lease_ws(raw_ws: str, lease_pid: str, lease_pname: str) -> str:
+    """Resolve and validate candidate lease workspace (non-symlink, non-archived, non-umbrella, project-matched)."""
+    cleaned = re.sub(r"^file://", "", str(raw_ws or "").strip()).rstrip("/")
+    if not cleaned or ".." in Path(cleaned).parts: return ""
+    try:
+        ws_raw = Path(os.path.expanduser(cleaned))
+        if ws_raw.is_symlink(): return ""
+        ws_p = ws_raw.resolve()
+    except OSError:
         return ""
-    lease_sid = str(lease.get("session_id") or "").strip()
-    lease_pid = str(lease.get("project_id") or "").strip()
-    lease_pname = str(lease.get("project_name") or "").strip()
+    ws_str = str(ws_p)
+    if not ws_p.is_dir() or is_archived_workspace_path(ws_str) or not _is_non_umbrella_ws(ws_str): return ""
+    ws_pid, _ = resolve_canonical_project_for_workspace(ws_str, "")
+    if ws_pid: return ws_str if (not lease_pid or canonical_project_matches(ws_pid, lease_pid, lease_pname)) else ""
+    if not lease_pid: return ""
+    ok = canonical_project_matches(ws_str, lease_pid, lease_pname) or (lease_pid not in _load_projects_map() and canonical_project_matches(ws_p.name, lease_pid, lease_pname))
+    return ws_str if ok else ""
+
+
+def resolve_lease_workspace(lease: dict[str, Any]) -> str:
+    """Resolve primary workspace strictly from `lease['workspace_path']` / `lease['session_id']` / `lease['project_id']`, never global SESSION_STATE."""
+    if not isinstance(lease, dict): return ""
+    lease_sid, lease_pid, lease_pname = str(lease.get("session_id") or "").strip(), str(lease.get("project_id") or "").strip(), str(lease.get("project_name") or "").strip()
+    pinned_raw = str(lease.get("workspace_path") or "").strip()
+    pinned_ws = _validated_lease_ws(pinned_raw, lease_pid, lease_pname) if (pinned_raw and lease_pid and is_mounted_lease(lease)) else ""
+    if pinned_raw and not pinned_ws: return ""
     if lease_sid:
         c_pid, c_ws, _ = session_leases.resolve_conv_project_and_workspace(lease_sid, "")
-        if c_ws and _is_non_umbrella_ws(c_ws) and (not c_pid or not lease_pid or canonical_project_matches(c_pid, lease_pid, lease_pname)):
-            ws_pid, _ = resolve_canonical_project_for_workspace(c_ws, "")
-            if not ws_pid or not lease_pid or canonical_project_matches(ws_pid, lease_pid, lease_pname):
-                return c_ws
+        if c_ws and (not c_pid or not lease_pid or canonical_project_matches(c_pid, lease_pid, lease_pname)):
+            if (valid_c := _validated_lease_ws(c_ws, lease_pid, lease_pname)) and (not pinned_ws or valid_c == pinned_ws): return valid_c
+    if pinned_ws: return pinned_ws
     if lease_pid and is_mounted_lease(lease):
-        lease_ws = re.sub(r"^file://", "", str(lease.get("workspace_path") or "").strip()).rstrip("/")
-        if lease_ws and not is_archived_workspace_path(lease_ws) and ".." not in Path(lease_ws).parts:
-            ws_p = Path(os.path.expanduser(lease_ws))
-            if ws_p.is_dir() and _is_non_umbrella_ws(str(ws_p)):
-                ws_pid, _ = resolve_canonical_project_for_workspace(str(ws_p), "")
-                if canonical_project_matches(ws_pid or str(ws_p), lease_pid, lease_pname):
-                    return str(ws_p)
-        raw_paths = [
-            str(p or "").strip()
-            for p in (_load_projects_map().get(lease_pid, {}).get("workspace_paths") or [])
-            if str(p or "").strip() and _is_non_umbrella_ws(str(p or "").strip())
-        ]
-        for wp in raw_paths:
-            if Path(wp).is_dir():
-                return wp
-        if raw_paths:
-            return raw_paths[0]
+        raw_paths = [str(p or "").strip() for p in (_load_projects_map().get(lease_pid, {}).get("workspace_paths") or []) if str(p or "").strip() and _is_non_umbrella_ws(str(p or "").strip())]
+        return next((wp for wp in raw_paths if Path(wp).is_dir()), raw_paths[0] if raw_paths else "")
     return ""
 
 

@@ -465,3 +465,33 @@ checkRendered(pkElems.v9LeasesList);
 console.log(JSON.stringify({{ ok: true, monitorMode: true }}));
 """
     assert _run_node_cjs(tmp_path, "v541_leases_vm.cjs", vm_script) == {"ok": True, "monitorMode": True}
+
+
+def test_v541_standalone_unregistered_checkout_handoff_scope(tmp_path: Path, sandbox: dict[str, Any], monkeypatch: pytest.MonkeyPatch) -> None:
+    """Verify send_handoff_and_resume succeeds on an unregistered repo outside AGY_PROJECTS_DIR while blocking foreign paths."""
+    from agy_nexus.handoff import send_handoff_and_resume
+    for p in (sandbox["tmp"] / "cfg" / "projects").glob("*.json"): p.unlink()
+    ext_repo, foreign_repo = tmp_path / "runner" / "work" / "agy-nexus-mcp", tmp_path / "runner" / "work" / "other-repo"
+    for d in (ext_repo, foreign_repo): d.mkdir(parents=True, exist_ok=True); (d / "README.md").write_text("# repo\n", encoding="utf-8")
+    cid, bg = "77777777-7777-4777-8777-777777777777", sandbox["bg"]
+    (sandbox["brain"] / cid).mkdir(parents=True, exist_ok=True)
+    (ext_repo / "docs").mkdir(parents=True, exist_ok=True)
+    (ext_repo / "docs" / "WORKFLOWS.md").write_text("# WF\n## Common Terms\n- **Check**: Verify.\n## WF-01 — Check\n1. Run.\n", encoding="utf-8")
+    monkeypatch.setitem(cfg.SESSION_STATE.setdefault("active_contexts", {}), cid, {"project_id": "agy-nexus-mcp", "project_name": "", "workspace": str(ext_repo)})
+    monkeypatch.setitem(cfg.SESSION_STATE.setdefault("session_project_map", {}), cid, "agy-nexus-mcp")
+    monkeypatch.setitem(cfg.SESSION_STATE.setdefault("session_workspace_map", {}), cid, str(ext_repo))
+    tok = session_leases.issue_session_lease(bg, project_id="agy-nexus-mcp", project_name="", session_id=cid, scope="read_handoff", workspace_path=str(ext_repo))["token"]
+    ok_res = json.loads(send_handoff_and_resume(research_markdown="## User Goal\nVerify staging on standalone checkout.\n\n## End-to-End User Workflows\n- WF-01: User stages handoff.", workflow_ids="WF-01", session_identifier=cid, lease_token=tok, resume_headless=False))
+    assert ok_res["ok"] is True and ok_res["status"] == "STAGED_ONLY", f"ok_res={ok_res}"
+    bad_ext = json.loads(send_handoff_and_resume(research_markdown="# Foreign Check\nBlock cross repo.", workspace_path=str(foreign_repo), lease_token=tok, resume_headless=False))
+    assert bad_ext["ok"] is False and bad_ext["status"] in ("OUTSIDE_ALLOWED_ROOTS", "LEASE_SCOPE_MISMATCH")
+    bad_ws = json.loads(send_handoff_and_resume(research_markdown="# Foreign Pillar\nBlock alpha.", workspace_path=str(sandbox["ws_a"]), lease_token=tok, resume_headless=False))
+    assert bad_ws["ok"] is False and bad_ws["status"] == "LEASE_SCOPE_MISMATCH"
+    from agy_nexus.routing import resolve_lease_workspace
+    sym_ws = tmp_path / "sym_link" / "agy-nexus-mcp"; sym_ws.parent.mkdir(parents=True, exist_ok=True); sym_ws.symlink_to(foreign_repo)
+    assert resolve_lease_workspace({"mounted": True, "project_id": "agy-nexus-mcp", "workspace_path": str(sym_ws)}) == ""
+    monkeypatch.setitem(cfg.SESSION_STATE["session_workspace_map"], cid, str(sym_ws))
+    monkeypatch.setitem(cfg.SESSION_STATE["active_contexts"], cid, {"project_id": "agy-nexus-mcp", "project_name": "", "workspace": str(sym_ws)})
+    assert resolve_lease_workspace({"mounted": True, "project_id": "agy-nexus-mcp", "session_id": cid}) == ""
+    assert resolve_lease_workspace({"mounted": True, "project_id": "agy-nexus-mcp", "session_id": cid, "workspace_path": str(ext_repo)}) == str(ext_repo.resolve())
+

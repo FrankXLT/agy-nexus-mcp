@@ -358,11 +358,15 @@ def _extract_api_target_files(body_clean: str, ws_path: str, explicit_targets: A
             break
     return out
 
+def _ws_matches_lease_ws(target_ws: str, lease_ws: str) -> bool:
+    if not target_ws or not lease_ws: return False
+    try: return (t := Path(re.sub(r"^file://", "", target_ws)).expanduser().resolve()) == (l := Path(re.sub(r"^file://", "", lease_ws)).expanduser().resolve()) or t.is_relative_to(l)
+    except OSError: return False
 
-def _check_handoff_scope_and_lane(state_snap: tuple[str, str, list[str], str], caller_project: str, eff_pid: str, eff_pname: str, repo_slug: str, lease_pid: str, lease_pname: str, resume_headless: bool, allow_chained_publish: bool, use_api_run: bool, target_ws: str, err_msg: str) -> tuple[dict[str, Any] | None, bool, str]:
+def _check_handoff_scope_and_lane(state_snap: tuple[str, str, list[str], str], caller_project: str, eff_pid: str, eff_pname: str, repo_slug: str, lease_pid: str, lease_pname: str, resume_headless: bool, allow_chained_publish: bool, use_api_run: bool, target_ws: str, err_msg: str, lease_ws: str = "") -> tuple[dict[str, Any] | None, bool, str]:
     """Verify lease project match and home-lane guard before dispatch."""
     pid_ok = bool(eff_pid and (eff_pid == lease_pid or canonical_project_matches(eff_pid, lease_pid, lease_pname)))
-    ws_ok = canonical_project_matches(target_ws or eff_pname or repo_slug, lease_pid, lease_pname)
+    ws_ok = canonical_project_matches(target_ws or eff_pname or repo_slug, lease_pid, lease_pname) or _ws_matches_lease_ws(target_ws, lease_ws)
     if not ((pid_ok and (not target_ws or ws_ok)) if eff_pid else ws_ok):
         return None, allow_chained_publish, _abort_handoff(state_snap, {"ok": False, "status": "LEASE_SCOPE_MISMATCH", "error": err_msg})
     guard = enforce_home_lane_handoff_guard(caller_project, eff_pid, eff_pname, repo_slug, resume_headless, allow_chained_publish, target_ws=target_ws)
@@ -468,14 +472,14 @@ def send_handoff_and_resume(
     tgt = resolve_handoff_target(workspace_path=ws_for_tgt, project_name=project_name, repo_hint=repo_hint, session_title=session_title, activate_skills=activate_skills, body_clean=body_clean, conv_id=rollover_ref_cid, create_new_project=create_new_project, default_branch=default_branch, resume_headless=resume_headless, customization_edit_scope=customization_edit_scope, explicit_caller_ws=caller_gave_ws)
     if tgt["guard_error"]: return _abort_handoff(state_snap, tgt["guard_error"])
     eff_ws, eff_pid, eff_pname, repo_slug, eff_branch = tgt["eff_ws"], (tgt["eff_pid"] or tk_pid), tgt["eff_pname"], tgt["repo_slug"], tgt["default_branch"]
-    guard, allow_chained_publish, chk_err = _check_handoff_scope_and_lane(state_snap, caller_project, eff_pid, eff_pname, repo_slug, lease_pid, lease_pname, resume_headless, allow_chained_publish, use_api_run, eff_ws, f"Target project {eff_pname or eff_pid or repo_slug or 'unknown'!r} does not match lease project {lease_pname or lease_pid!r}.")
+    guard, allow_chained_publish, chk_err = _check_handoff_scope_and_lane(state_snap, caller_project, eff_pid, eff_pname, repo_slug, lease_pid, lease_pname, resume_headless, allow_chained_publish, use_api_run, eff_ws, f"Target project {eff_pname or eff_pid or repo_slug or 'unknown'!r} does not match lease project {lease_pname or lease_pid!r}.", lease_ws=resolve_lease_workspace(lease))
     if chk_err or not guard: return chk_err
     if tgt.get("force_new_session"): create_new_session, conv_id, routing_reason = True, "", str(tgt.get("routing_reason") or routing_reason)
     active_ws, edit_scope_clean, pre_iso_cid = (eff_ws or ("" if tgt["has_target_spec"] else resolve_lease_workspace(lease))), (customization_edit_scope or "none").strip().lower(), conv_id
     conv_id, create_new_session, create_new_project, routing_reason, eff_ws, active_ws, eff_pid, eff_pname, repo_slug = apply_global_scope_isolation(edit_scope_clean=edit_scope_clean, active_ws=active_ws, conv_id=conv_id, create_new_session=create_new_session, create_new_project=create_new_project, routing_reason=routing_reason, eff_ws=eff_ws, eff_pid=eff_pid, eff_pname=eff_pname, repo_slug=repo_slug, session_title=session_title, activate_skills=activate_skills, body_clean=body_clean, persist=False)
     if edit_scope_clean == "global":
         _restore_session_selection(state_snap)
-        guard, allow_chained_publish, chk_err = _check_handoff_scope_and_lane(state_snap, caller_project, eff_pid, eff_pname, repo_slug, lease_pid, lease_pname, resume_headless, allow_chained_publish, use_api_run, eff_ws or active_ws, "Global scope target does not match lease project.")
+        guard, allow_chained_publish, chk_err = _check_handoff_scope_and_lane(state_snap, caller_project, eff_pid, eff_pname, repo_slug, lease_pid, lease_pname, resume_headless, allow_chained_publish, use_api_run, eff_ws or active_ws, "Global scope target does not match lease project.", lease_ws=resolve_lease_workspace(lease))
         if chk_err or not guard: return chk_err
     closeout_escalated = bool(resumed_ticket_id and not is_pure_closeout and (caller_cnp or (pre_staged and pre_staged.get("handoff_mode") == "release_closeout")))
     wf_gate = validate_handoff_workflow_gates(raw_body=body_clean, workspace_path=active_ws, eff_handoff_mode=eff_handoff_mode, create_new_project=create_new_project, workflow_ids=workflow_ids, workflow_delta=workflow_delta, user_terms=user_terms, is_pure_closeout=is_pure_closeout, is_resume_staged=bool(resumed_ticket_id), conv_id=conv_id, project_name=eff_pname or repo_slug, strict_workflow_gate=closeout_escalated)
