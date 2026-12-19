@@ -4,6 +4,16 @@ All notable changes to **AGY-Nexus MCP** (`agy-nexus-mcp`) are documented in thi
 
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [5.4.2] — 2026-12-18
+
+### Added & Changed
+- **Project Scratchpad Uploads & Persistent Docs/Captures (`upload_targets.py`, `v9_upload.js`)**:
+  - Split `upload_targets.py` and routed retired or zero-session specific-repository uploads to fall back cleanly to `project_scratchpad` (`200 OK` instead of `404`), added `GET /api/workspace/scratchpad` + `/file` with hardened symlink checks, extracted `v9_upload.js`, and kept Docs & Captures persistently visible across `390px`, `860px`, and `1440px` viewports.
+- **PriceBook Revision 3 (`2026-12-18`), `Gemini Helium`, Zero-Drift Attribution & 11-Role Canonical Roster**:
+  - Shipped PriceBook Revision 3 (`2026-12-18`) adding `Gemini Helium` (`M556`–`M559`, `$1.50/$7.50/$0.075` per 1M, `Low`/`Medium`/`High`/`XHigh`, Sea-Teal swatch parity), `Orchestrator` and `Nano Banana 3` zero-drift attribution, `90/10` (`ultra-20x`) rebalance, and a permanent 11-role canonical subagent roster with retroactive legacy alias rollup (`ROLE_ALIASES`, keeping Hydrogen vs. Helium distinct in Model Workload).
+- **Local `DISPLAY_TZ` Wall-Clock Check-In Targets (`reply_guidance`)**:
+  - Embedded local `DISPLAY_TZ` wall-clock check-in targets (`3–18 min` clamped; omitted when idle or awaiting approval) directly in `<FollowUp label="...">` and `reply_guidance`.
+
 ## [5.4.1] — 2026-12-16
 
 ### Added & Changed
@@ -252,23 +262,7 @@ Rolls up pull requests 4 through 6 and Steps 1 through 5B on `develop`.
   - Restored the full `25`-tool tables, `13`-role roster, repository map, and comparison table in the README, and removed internal jargon.
   - The Nginx Proxy Manager snippet no longer repeats `proxy_http_version` and `proxy_set_header Connection` (NPM adds them when Websockets Support is `ON`; repeating them marked the host Offline), allows `/web/icon.svg` for gallery tab icons, and recommends a separate `agy-mcp` Overwatch app host plus staged IDE kickoff (headless resume off) as the safe default.
 
-### Efficiency & Quota Impact (user-observed, local usage calibration)
-
-Quota savings come from keeping scouting, mechanical edits, and screenshot checks on Flash-tier helpers and from running one bounded visual-matrix pass instead of repeated screenshot loops in the main chat. The figures below are a **user-observed workstation measurement**, not provider formulas: one isolated UI matrix run dropped from about `$8.95` to about `$0.35` of advertised Standard API value, which is roughly `S = 6.0%` of an AI Pro (`1x`) weekly allowance. That figure is scaled across the published plan multipliers (AI Pro `1x`, Ultra `5x`, Ultra `20x`).
-
-| Plan | Published Multiplier | Weekly Quota Saved per Matrix Run | Across a 10-Run Week |
-| :--- | :---: | :--- | :--- |
-| AI Pro | `1x` | `~6.0%` | `~60%` |
-| Ultra | `5x` | `~1.2%` | `~12%` |
-| Ultra | `20x` | `~0.3%` | `~3.0%` |
-
-Your own savings will vary with run size and plan; the local usage calibrator in `/web` shows your figure.
-
-### Fixed
-- **NPM Offline Host**: Removed the duplicate HTTP version and connection header lines from the documented Advanced snippet.
-
-### Changed
-- Bumped package, MCP Registry (`server.json`, `ghcr.io/frankxlt/agy-nexus-mcp:4.3.0`), and PWA cache metadata to `4.3.0`.
+- **Efficiency & Quota Impact & `4.3.0` Release Sync**: Documented user-observed workstation visual-matrix savings (`~$8.95 -> ~$0.35` API value; `~6.0%` AI Pro `1x`, `~1.2%` Ultra `5x`, `~0.3%` Ultra `20x` weekly quota saved per matrix run), removed duplicate NPM proxy headers (`NPM Offline Host`), and bumped package, `server.json`, GHCR `:4.3.0`, and PWA cache metadata.
 
 ## [4.2.0] — 2026-11-26
 

@@ -138,17 +138,21 @@ const mTbl = seed("table", ""); mTbl.setAttribute("data-v9-table", "models"); mT
 const sTbl = seed("table", ""); sTbl.setAttribute("data-v9-table", "subagents"); sTbl.tHead = seed("thead", "", sTbl); sTbl.appendChild(elems.v9SubagentTableBody);
 V9.applyTheme("white");
 const roleMap = {
-  "argon-surgeon": V9.getRolePoolColor("argon-surgeon"),
-  "flash-scout": V9.getRolePoolColor("flash-scout"),
-  "hydrogen-surgeon": V9.getRolePoolColor("hydrogen-surgeon"),
-  "neon-surgeon": V9.getRolePoolColor("neon-surgeon"),
-  "carbon-sentinel": V9.getRolePoolColor("carbon-sentinel"),
-  "claude-specialist": V9.getRolePoolColor("claude-specialist"),
-  "pool-failover": V9.getRolePoolColor("pool-failover"),
+  "gemini-surgeon": V9.getRolePoolColor("gemini-surgeon"),
+  "gemini-specialist": V9.getRolePoolColor("gemini-specialist"),
+  "repo-scout": V9.getRolePoolColor("repo-scout"),
+  "test-auditor": V9.getRolePoolColor("test-auditor"),
+  "primary-sentinel": V9.getRolePoolColor("primary-sentinel"),
+  "secondary-sentinel": V9.getRolePoolColor("secondary-sentinel"),
+  "partner-sentinel": V9.getRolePoolColor("partner-sentinel"),
+  "partner-backup": V9.getRolePoolColor("partner-backup"),
+  "partner-specialist": V9.getRolePoolColor("partner-specialist"),
+  "lead-architect": V9.getRolePoolColor("lead-architect"),
+  "swarm-orchestrator": V9.getRolePoolColor("swarm-orchestrator"),
   "unreg-custom": V9.getRolePoolColor({ role: "unreg-custom", is_registered: false }),
   "deprecated-role": V9.getRolePoolColor({ role: "old-agent", bound_model_key: "gemini_2_0_flash" }),
 };
-const roles = ["argon-surgeon", "flash-scout", "hydrogen-surgeon", "neon-surgeon", "carbon-sentinel", "claude-specialist", "pool-failover"];
+const roles = ["gemini-surgeon", "gemini-specialist", "repo-scout", "test-auditor", "primary-sentinel", "secondary-sentinel", "partner-specialist", "partner-backup"];
 const b = V9.state.bundle;
 b.subagent_series = {
   dates: ["2026-12-01", "2026-12-02", "2026-12-03"],
@@ -157,7 +161,7 @@ b.subagent_series = {
 };
 b.subagent_list = roles.map((r, i) => ({
   role: r, runs: 5 + i, steps: 100 + i * 20, tokens: 50000 + i * 1000,
-  steps_pct: 14.2, tokens_pct: 14.2, is_registered: true,
+  steps_pct: 12.5, tokens_pct: 12.5, is_registered: true,
 }));
 const [, optSub] = V9.Charts.buildPrimaryDailyOptions(b, "steps", V9.Charts.readThemeTokens(), 900);
 const chartCols = Object.fromEntries(optSub.series.map((s) => [s.name, s.itemStyle.color]));
@@ -216,15 +220,19 @@ console.log(JSON.stringify({ roleMap, chartCols, dotsDefault, dotsSortedRuns, do
 """
     res = _run_cockpit_vm(tmp_path, "v521_colors.js", probe, extra_files=RECLAMATION_VM_FILES)
     rm = res["roleMap"]
-    assert rm["argon-surgeon"] == "#4F46E5"
-    assert rm["flash-scout"] == "#0891B2"
-    assert rm["hydrogen-surgeon"] == "#0D9488"
-    assert rm["neon-surgeon"] == "#0284C7"
-    assert rm["carbon-sentinel"] == "#3B82F6"
-    assert rm["claude-specialist"] in ("#8B5CF6", "#6D28D9")
-    assert rm["pool-failover"] == "#D97706"
+    assert rm["gemini-surgeon"] == "#0D9488"
+    assert rm["repo-scout"] == "#0D9488"
+    assert rm["test-auditor"] == "#0D9488"
+    assert rm["gemini-specialist"] == "#0284C7"
+    assert rm["secondary-sentinel"] == "#0284C7"
+    assert rm["primary-sentinel"] == "#3B82F6"
+    assert rm["lead-architect"] == "#3B82F6"
+    assert rm["swarm-orchestrator"] == "#3B82F6"
+    assert rm["partner-specialist"] in ("#8B5CF6", "#6D28D9")
+    assert rm["partner-backup"] in ("#8B5CF6", "#6D28D9")
+    assert rm["partner-sentinel"] in ("#8B5CF6", "#6D28D9")
     assert rm["unreg-custom"] == "#64748B" and rm["deprecated-role"] == "#64748B"
-    for r in ("argon-surgeon", "flash-scout", "hydrogen-surgeon", "neon-surgeon", "carbon-sentinel", "claude-specialist", "pool-failover"):
+    for r in ("gemini-surgeon", "gemini-specialist", "repo-scout", "test-auditor", "primary-sentinel", "secondary-sentinel", "partner-specialist", "partner-backup"):
         assert rm[r] != "#64748B"
         assert res["chartCols"][r] == rm[r]
         assert res["dotsDefault"][r] == rm[r]
@@ -256,7 +264,7 @@ const [mOpt, sOpt, pOpt] = V9.Charts.buildPrimaryDailyOptions(scoped, "steps", V
 const zeroDates = Array.from({ length: 14 }, (_, i) => `2026-12-${String(i + 1).padStart(2, "0")}`);
 const zeroScoped = JSON.parse(JSON.stringify(scoped));
 zeroScoped.model_series = { dates: zeroDates.slice(), keys: ["hydrogen", "carbon"], layers: { hydrogen: zeroDates.map(() => 0), carbon: zeroDates.map(() => 0) } };
-zeroScoped.subagent_series = { dates: zeroDates.slice(), keys: ["hydrogen-surgeon"], layers: { "hydrogen-surgeon": zeroDates.map(() => 0) } };
+zeroScoped.subagent_series = { dates: zeroDates.slice(), keys: ["gemini-surgeon"], layers: { "gemini-surgeon": zeroDates.map(() => 0) } };
 const [zmOpt, zsOpt] = V9.Charts.buildPrimaryDailyOptions(zeroScoped, "steps", V9.Charts.readThemeTokens(), 920);
 
 V9.ProjectView.renderProjectSessionsCard(scoped);

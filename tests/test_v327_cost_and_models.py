@@ -36,11 +36,12 @@ def _load_script_module(rel_path: str, name: str):
 
 
 def test_eight_model_classification_and_distinct_placeholders() -> None:
-    """All 8 live models classify deterministically, keeping M417 Argon distinct from M427 Carbon."""
+    """All 9 catalog models classify deterministically, keeping Helium distinct and M417 Argon distinct from M427 Carbon."""
     keys = model_pricing.get_canonical_model_keys()
     assert keys == (
         "carbon",
         "neon",
+        "helium",
         "argon",
         "hydrogen",
         "flash_3_8",
@@ -54,6 +55,8 @@ def test_eight_model_classification_and_distinct_placeholders() -> None:
     assert model_pricing.classify_model_key("MODEL_PLACEHOLDER_M427") == "carbon"
     assert model_pricing.classify_model_key("MODEL_PLACEHOLDER_M437") == "carbon"
     assert model_pricing.classify_model_key("MODEL_PLACEHOLDER_M438") == "carbon"
+    assert model_pricing.classify_model_key("MODEL_PLACEHOLDER_M556") == "helium"
+    assert model_pricing.classify_model_key("gemini-helium") == "helium"
     assert model_pricing.classify_model_key("gemini-4-neon-high") == "neon"
     assert model_pricing.classify_model_key("gemini-4-hydrogen") == "hydrogen"
     assert model_pricing.classify_model_key("gemini-3.6-flash") == "flash_3_8"

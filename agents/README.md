@@ -1,28 +1,44 @@
-# Bundled Antigravity Agent Roles (`8-Model Multi-Agent Roster`)
+# Bundled Antigravity Agent Roles (`Canonical 11-Role Pool-and-Job Roster`)
 
-This directory contains the tracked agent definitions used by `agy-nexus-mcp`, `list_models_and_agents`, and `scripts/sync_agents.py`. All subagents enforce a `<= 120`-step ceiling and `model:` values compatible with Antigravity's YAML loader (`inherit`, `flash`, `pro`, `flash_lite`), while `targetModel` and `difficultyLevel` annotate the physical model and effort tier:
+This directory contains the 11 canonical tracked agent definitions used by `agy-nexus-mcp`, `list_models_and_agents`, `src/agy_nexus/role_aliases.py`, and `scripts/sync_agents.py`. All subagents enforce a `<= 120`-step ceiling (`<= 60` steps for shell-free sentinels) and `model:` values compatible with Antigravity's YAML loader (`inherit`, `flash`, `pro`, `flash_lite`), while `targetModel`, `difficultyLevel`, and `modelBinding` annotate the physical model, effort tier, and binding mode:
 
-| Agent File | Role | `model` Arg | `targetModel` | Effort | Tools | Primary Responsibility |
-| :--- | :--- | :---: | :--- | :---: | :--- | :--- |
-| `flash-scout.md` | Fast Codebase Mapper | `flash` | Gemini 4 Hydrogen | Low | Read-Only | Directory mapping, symbol indexing, fast grep scans |
-| `argon-architect.md` | System Blueprint Architect | `pro` | Gemini 4 Carbon | High | Read-Only | 1M+ context blueprinting, schema design, task decomposition |
-| `flash-surgeon.md` | High-Volume Code Writer | `flash` | Gemini 4 Hydrogen | Medium | Read-Write | Boilerplate, CRUD, version bumps, docs, test fixtures |
-| `hydrogen-surgeon.md` | Everyday Multi-File Surgeon | `flash` | Gemini 4 Hydrogen | Medium | Read-Write | Default everyday HTML, CSS, DOM wiring, API routes, tests, Python modules & `<= 500L` splits |
-| `neon-surgeon.md` | Frontend & Visual Surgeon | `pro` | Gemini 4 Neon | Medium | Read-Write | Strictly reserved for intricate SVG/ECharts geometry & complex multi-viewport grid math |
-| `argon-surgeon.md` | Deep Systems Surgeon | `pro` | Gemini 4 Neon | Medium | Read-Write | State machines, async concurrency, algorithms (`1–3` files) |
-| `flash-auditor.md` | Single Closeout Verifier | `flash` | Gemini 4 Hydrogen | Low | Read+Exec | Single closeout pass: full `pytest`, `--self-test`, `build_github_showcase.py --check`, visual matrix |
-| `argon-sentinel.md` | Invariant & Safety Auditor | `pro` | Gemini 4 Neon | High | Read-Only | Race conditions, resource leaks, and security invariant checks |
-| `carbon-sentinel.md` | Tab 1 Orthogonal Gate | `inherit` | Gemini 4 Carbon | High | Read-Only | Mode A Tab 1 security, auth & contract auditor (`0%` Partner) |
-| `claude-specialist.md` | Strike-2 Escalation Surgeon | `inherit` | Claude Sonnet 5.5 | Medium | Read-Write | Resolves Strike-2 bugs from `<3k` token escalation briefs |
-| `claude-sentinel.md` | Cross-Family Security Gate | `inherit` | Claude Sonnet 5.5 | High | Read-Only | Orthogonal auth, crypto, and `/dual-review` security audits |
-| `pool-failover.md` | Quota Arbitrage Dispatcher | `flash` | Claude Sonnet 5.5 / Gemini 4 Hydrogen | Medium | Read+Exec | Queries `quota-router.sh` for Partner Pool / Hydrogen failover routing |
-| `swarm-orchestrator.md` | Mission Control Orchestrator | `inherit` | Gemini 4 Carbon | Medium | Main Agent | Thin-orchestrator Dual-Tab routing loop |
+| Agent File | Role | `model` Arg | `targetModel` | Effort | Tools | Binding | Primary Responsibility |
+| :--- | :--- | :---: | :--- | :---: | :--- | :--- | :--- |
+| `lead-architect.md` | System Blueprint Architect | `pro` | Gemini 4 Carbon | High | `RO+Ex` | Standard | 1M+ context blueprinting, schema design, `OWNED_FILES` partitioning |
+| `swarm-orchestrator.md` | Mission Control Orchestrator | `inherit` | Gemini 4 Carbon | Medium | `RO` | Main Agent | Thin-orchestrator Dual-Tab routing loop (`< 250` Main-Chat steps) |
+| `repo-scout.md` | Fast Codebase Mapper | `flash` | Gemini Helium | Low | `RO+Ex` | Standard | Directory mapping, AST symbol slicing, fast grep scans |
+| `test-auditor.md` | Single Closeout Verifier | `flash` | Gemini Helium | Low | `RO+Ex` | Standard | Single closeout pass: bounded `pytest`, `--self-test`, `build_github_showcase.py --check`, visual matrix |
+| `gemini-surgeon.md` | Everyday Implementation Surgeon | `flash` | Gemini Helium | High | `RW+Ex` | Standard | Default everyday HTML, CSS, DOM wiring, API routes, Python modules, tests, docs & `<= 500L` splits |
+| `gemini-specialist.md` | Visualization & Deep Systems Specialist | `pro` | Gemini 4 Neon | Medium | `RW+Ex` | Standard | Intricate SVG/ECharts geometry, multi-viewport grid math, concurrency/state-machine modules (`1–2` files) |
+| `partner-specialist.md` | Strike-2 & `SHIFT_PARTNER` Surgeon | `pro` | Claude Sonnet 5.5 | Medium | `RW+Ex` | Explicit | Resolves Strike-2 bugs from `<3k` token escalation briefs; primary implementer under `SHIFT_PARTNER` |
+| `partner-backup.md` | Quota Arbitrage Dispatcher | `flash` | Claude Sonnet 5.5 | Medium | `RO+Ex` | Standard | Queries `quota-router.sh` for Partner Pool / Gemini Helium failover routing |
+| `primary-sentinel.md` | Primary Intra-Google Security Gate | `pro` | Gemini 4 Carbon | High | `RO` (shell-free) | Explicit | Mode A security, auth & contract auditor (`0%` Partner) |
+| `secondary-sentinel.md` | Invariant & Safety Auditor | `pro` | Gemini 4 Neon | High | `RO` (shell-free) | Standard | Race conditions, resource leaks, and 6-point invariant checks |
+| `partner-sentinel.md` | Cross-Family Security Gate | `pro` | Claude Sonnet 5.5 | High | `RO` (shell-free) | Explicit | Mode B orthogonal auth, crypto, and `/dual-review` security audits |
+
+## Legacy Alias Rollup Map
+
+For historical telemetry and backward compatibility (`src/agy_nexus/role_aliases.py`), the 12 superseded template names roll up deterministically into the canonical 11-role roster:
+
+| Legacy Name(s) | Canonical Role | Notes |
+| :--- | :--- | :--- |
+| `argon-architect` | `lead-architect` | High-context Carbon architect |
+| `flash-scout` | `repo-scout` | Helium Low reconnaissance mapper |
+| `flash-auditor` | `test-auditor` | Helium Low closeout verifier |
+| `flash-surgeon`, `hydrogen-surgeon` | `gemini-surgeon` | Consolidated Helium High everyday implementer |
+| `neon-surgeon`, `argon-surgeon` | `gemini-specialist` | Consolidated Neon Medium visualization & deep systems specialist |
+| `claude-specialist` | `partner-specialist` | Explicit non-inherited Claude Sonnet 5.5 binding |
+| `pool-failover` | `partner-backup` | `quota-router.sh` failover dispatcher |
+| `carbon-sentinel` | `primary-sentinel` | Explicit non-inherited Gemini 4 Carbon shell-free sentinel |
+| `argon-sentinel` | `secondary-sentinel` | Gemini 4 Neon shell-free sentinel |
+| `claude-sentinel` | `partner-sentinel` | Explicit non-inherited Claude Sonnet 5.5 shell-free sentinel |
 
 ## Routing & Verification Discipline
 
-- **Hydrogen-First Routing**: Route everyday HTML, CSS, DOM wiring, API routes, test files, and Python modules (`2–4` files, `1–2` owned files/dispatch) to `hydrogen-surgeon`; reserve `neon-surgeon` strictly for intricate SVG/ECharts geometry and complex multi-viewport grid math.
+- **Helium-First Routing**: Route everyday HTML, CSS, DOM wiring, API routes, test files, docs, and Python modules (`2–4` files, `1–2` owned files/dispatch) to `gemini-surgeon`; reserve `gemini-specialist` strictly for intricate SVG/ECharts geometry, complex multi-viewport grid math, or deep concurrency/state-machine modules.
 - **Single-Symbol AST Slicing**: Pull targeted AST slices via `polyglot_outline(..., symbol=...)` / `symbol:<path>#<sym>` before `view_file(StartLine=..., EndLine=...)` or full-file reads.
-- **Mid-Wave vs. Closeout Split**: Surgeons run only targeted single-file `pytest <touched_test_file>` mid-wave; `flash-auditor` runs the single closeout pass (`pytest`, `--self-test`, `scripts/build_github_showcase.py --check`, and `verify_visual_contract.py --matrix`) once at wave completion.
+- **Mid-Wave vs. Closeout Split**: Surgeons run only targeted single-file `pytest <touched_test_file>` mid-wave; `test-auditor` runs the single closeout pass (`pytest`, `--self-test`, `scripts/build_github_showcase.py --check`, and `verify_visual_contract.py --matrix`) once at wave completion.
+- **Shell-Free Sentinels & Explicit Bindings**: `primary-sentinel`, `secondary-sentinel`, and `partner-sentinel` omit `run_command` and inspect pre-built `review_diff.patch` bundles only (`<= 60` steps). `partner-specialist`, `primary-sentinel`, and `partner-sentinel` declare `modelBinding: explicit` (`model: pro` for Antigravity YAML loader compliance) so they never silently inherit an unintended tab model.
 
 ## Sync Parity & Installation
 

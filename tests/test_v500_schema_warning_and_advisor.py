@@ -123,12 +123,12 @@ def test_global_vs_workspace_mcp_discovery_and_filtering(tmp_path: Path, monkeyp
 
 
 def test_argon_surgeon_routing_to_hydrogen_and_neon() -> None:
-    assert run_advisor.route_surgeon_role("argon-surgeon", task_kind="code") == "hydrogen-surgeon"
-    assert run_advisor.route_surgeon_role("argon-surgeon", title="Refactor API route") == "hydrogen-surgeon"
-    assert run_advisor.route_surgeon_role("argon-surgeon", task_kind="ui") == "neon-surgeon"
-    assert run_advisor.route_surgeon_role("argon-surgeon", title="Fix ECharts SVG grid") == "neon-surgeon"
-    assert run_advisor.route_surgeon_role("argon-surgeon", files=["web/v9/chart.svg"]) == "neon-surgeon"
-    assert run_advisor.route_surgeon_role("flash-auditor", task_kind="ui") == "flash-auditor"
+    assert run_advisor.route_surgeon_role("argon-surgeon", task_kind="code") == "gemini-surgeon"
+    assert run_advisor.route_surgeon_role("argon-surgeon", title="Refactor API route") == "gemini-surgeon"
+    assert run_advisor.route_surgeon_role("argon-surgeon", task_kind="ui") == "gemini-specialist"
+    assert run_advisor.route_surgeon_role("argon-surgeon", title="Fix ECharts SVG grid") == "gemini-specialist"
+    assert run_advisor.route_surgeon_role("argon-surgeon", files=["web/v9/chart.svg"]) == "gemini-specialist"
+    assert run_advisor.route_surgeon_role("flash-auditor", task_kind="ui") == "test-auditor"
 
     q = {"pools": {"google": {"bucket_weekly": {"remaining_pct": 80.0}}}}
     code_setup = run_advisor.choose_recommended_setup(
@@ -137,14 +137,14 @@ def test_argon_surgeon_routing_to_hydrogen_and_neon() -> None:
     ui_setup = run_advisor.choose_recommended_setup(
         "plan", "proj-02", quota_info=q, surgeon_role="argon-surgeon", task_kind="ui",
     )
-    assert code_setup["surgeon_role"] == "hydrogen-surgeon"
-    assert ui_setup["surgeon_role"] == "neon-surgeon"
+    assert code_setup["surgeon_role"] == "gemini-surgeon"
+    assert ui_setup["surgeon_role"] == "gemini-specialist"
 
     tk_advice = run_advisor.format_launch_advice_for_ticket(
         {"handoff_id": "repo-99", "role": "argon-surgeon", "title": "Update charts SVG layout"},
         quota_info=q,
     )
-    assert tk_advice["recommended_setup"]["surgeon_role"] == "neon-surgeon"
+    assert tk_advice["recommended_setup"]["surgeon_role"] == "gemini-specialist"
 
 
 def test_run_advisor_4line_data_only_launch_card_and_checkin_advice(
@@ -161,7 +161,7 @@ def test_run_advisor_4line_data_only_launch_card_and_checkin_advice(
     lines = res["launch_card"].splitlines()
     assert len(lines) == 4
     assert lines[0].startswith("**Session & Branch:**")
-    assert lines[1].startswith("**Model & Mode:**") and "neon-surgeon" in lines[1]
+    assert lines[1].startswith("**Model & Mode:**") and "gemini-specialist" in lines[1]
     assert lines[2].startswith("**Quota Pools:**") and "Google 75% wk" in lines[2] and "Partner 85% wk" in lines[2]
     assert lines[3] == "**Prompt:** `Run handoff clean-01`"
     assert "MCP Schema Warning" not in res["launch_card"]

@@ -15,13 +15,13 @@ REPO_ROOT = Path(__file__).resolve().parents[1]
 
 def test_step6_version_and_console_scripts() -> None:
     meta = tomllib.loads((REPO_ROOT / "pyproject.toml").read_text(encoding="utf-8"))
-    assert meta["project"]["version"] == agy_nexus.__version__ == "5.4.1"
+    assert meta["project"]["version"] == agy_nexus.__version__ == "5.4.2"
     scripts = meta["project"]["scripts"]
     assert scripts["agy-visual-matrix"] == "agy_nexus.cli_entrypoints:visual_matrix_main"
     assert scripts["agy-check-digest"] == "agy_nexus.cli_entrypoints:check_digest_main"
     assert scripts["agy-nexus-mcp"] == "agy_nexus.server:main"
     srv = (REPO_ROOT / "server.json").read_text(encoding="utf-8")
-    assert '"version": "5.4.1"' in srv and "agy-nexus-mcp:5.4.1" in srv
+    assert '"version": "5.4.2"' in srv and "agy-nexus-mcp:5.4.2" in srv
 
 
 def test_step6_cli_parsers_and_wrappers() -> None:
@@ -33,7 +33,9 @@ def test_step6_cli_parsers_and_wrappers() -> None:
 
 
 def test_step6_partner_mode_resolution_and_footer(monkeypatch) -> None:
+    assert ht.resolve_partner_mode("partner-specialist", None) is True
     assert ht.resolve_partner_mode("claude-specialist", None) is True
+    assert ht.resolve_partner_mode("gemini-surgeon", None) is False
     assert ht.resolve_partner_mode("hydrogen-surgeon", None) is False
     assert ht.is_partner_conservation_active(None) is False
 
@@ -45,14 +47,14 @@ def test_step6_partner_mode_resolution_and_footer(monkeypatch) -> None:
     body = "# Feature\n1. one\n2. two\n3. three\n"
     default = ht.build_execution_lifecycle_footer("plan", "feature_update", body)
     partner = ht.build_execution_lifecycle_footer("plan", "feature_update", body, partner_mode=True)
-    assert "`neon-surgeon` (`model='pro'`" in default and "Partner-Conserving" not in default
+    assert '`gemini-surgeon` (`targetModel: "Gemini Helium"`' in default and "Partner-Conserving" not in default
     assert "Mandatory 4-Step Execution Lifecycle" in partner and "Partner-Conserving Dispatch" in partner
-    assert "`claude-specialist` (`model='inherit'`)" in partner and "claude-sentinel" in partner
-    assert "`neon-surgeon` (`model='pro'`" not in partner
-    assert "Main Agent Direct" in partner and "`model='pro'` or `model='flash'` subagent" in partner and "plan-mode approval" in partner
-    assert "`flash-auditor` call" not in partner and "delegate `pytest`" not in partner
+    assert "`partner-specialist` (`Claude Sonnet 5.5`" in partner and "partner-sentinel" in partner
+    assert '`gemini-surgeon` (`targetModel:' not in partner and '`gemini-specialist` (`targetModel:' not in partner
+    assert "Main Agent Direct" in partner and "do **NOT** spawn any Google subagent" in partner and "plan-mode approval" in partner
+    assert "`test-auditor` call" not in partner and "delegate `pytest`" not in partner and "no `test-auditor`" in partner
     wake = ht.build_existing_session_lifecycle_text("plan", "feature_update", body, "GATE", partner_mode=True)
-    assert "Partner-Conserving" in wake and "claude-specialist" in wake and wake.endswith("Gate: GATE")
+    assert "Partner-Conserving" in wake and "partner-specialist" in wake and wake.endswith("Gate: GATE")
 
 
 def test_step6_deployment_npm_snippet_and_relay_board() -> None:
@@ -71,16 +73,16 @@ def test_step6_deployment_npm_snippet_and_relay_board() -> None:
         "CHANGELOG.md",
     ):
         assert chapter_ref in readme and (REPO_ROOT / chapter_ref).is_file()
-    assert "## 28 MCP Tools" not in readme and "## 13 Subagent Roles" not in readme
+    assert "## 28 MCP Tools" not in readme and "## 11 Subagent Roles" not in readme
 
     ref_doc = (REPO_ROOT / "docs" / "REFERENCE.md").read_text(encoding="utf-8")
-    for tok in ("v5.4.1", "## 28 MCP Tools", "## 13 Subagent Roles", "## Environment Variables & Paths", "## Terminal Telemetry Reference", "AGY-NEXUS v5.4.1"):
+    for tok in ("v5.4.2", "## 28 MCP Tools", "## 11 Subagent Roles", "## Environment Variables & Paths", "## Terminal Telemetry Reference", "AGY-NEXUS v5.4.2"):
         assert tok in ref_doc
     for rel_doc, marker in (
-        ("docs/CONCEPTS.md", "v5.4.1"),
-        ("docs/QUICKSTART.md", "v5.4.1"),
-        ("docs/ARCHITECTURE.md", "v5.4.1"),
-        ("CHANGELOG.md", "## [5.4.1]"),
+        ("docs/CONCEPTS.md", "v5.4.2"),
+        ("docs/QUICKSTART.md", "v5.4.2"),
+        ("docs/ARCHITECTURE.md", "v5.4.2"),
+        ("CHANGELOG.md", "## [5.4.2]"),
     ):
         assert marker in (REPO_ROOT / rel_doc).read_text(encoding="utf-8")
 

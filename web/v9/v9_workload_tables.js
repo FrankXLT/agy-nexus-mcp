@@ -23,11 +23,20 @@
     return String(src == null ? "" : src).replace(/\s*\((?:inherit|inherited)\)\s*/gi, " ").replace(/\s+/g, " ").trim() || fb;
   };
 
+  const LEGACY_ROLE_MAP = {
+    "argon-architect": "lead-architect", "flash-scout": "repo-scout", "flash-auditor": "test-auditor", "hydrogen-surgeon": "gemini-surgeon",
+    "flash-surgeon": "gemini-surgeon", "neon-surgeon": "gemini-specialist", "argon-surgeon": "gemini-specialist", "claude-specialist": "partner-specialist",
+    "pool-failover": "partner-backup", "argon-sentinel": "primary-sentinel", "carbon-sentinel": "secondary-sentinel", "claude-sentinel": "partner-sentinel",
+  };
   const REGISTERED_ROLES = new Set([
-    "flash-scout", "argon-architect", "flash-surgeon", "hydrogen-surgeon", "neon-surgeon",
-    "argon-surgeon", "flash-auditor", "argon-sentinel", "carbon-sentinel", "claude-specialist", "claude-sentinel", "pool-failover",
+    "lead-architect", "repo-scout", "test-auditor", "gemini-surgeon", "gemini-specialist",
+    "partner-specialist", "partner-backup", "primary-sentinel", "secondary-sentinel", "partner-sentinel",
   ]);
-  const isRegisteredRole = (item) => (item && item.is_registered !== undefined ? Boolean(item.is_registered) : REGISTERED_ROLES.has(String((item && item.role) || "").trim().toLowerCase()));
+  const resolveCanonicalRole = (raw) => {
+    const k = String(raw == null ? "" : raw).trim().toLowerCase();
+    return !k ? "" : (typeof V9.resolveCanonicalRole === "function" ? String(V9.resolveCanonicalRole(k) || k).trim().toLowerCase() : (LEGACY_ROLE_MAP[k] || k));
+  };
+  const isRegisteredRole = (item) => (item && item.is_registered !== undefined ? Boolean(item.is_registered) : REGISTERED_ROLES.has(resolveCanonicalRole(item && item.role)));
 
   function sumLayer(layerMap, modelKey, fallback) {
     const arr = layerMap && layerMap[modelKey];
@@ -396,12 +405,34 @@
     if (V9.TableSort && table) V9.TableSort.bindSortHeaders(table, "subagents", () => renderSubagentSection((V9.state && V9.state.bundle) || b, rerenderFn), () => primaryCount);
   }
 
+  const SUB_SUM_KEYS = ["runs", "steps", "tokens", "cost", "cost_usd", "est_cost_usd", "api_retail_usd", "errors", "error_count", "share_pct", "total_steps", "tool_calls", "edit_ops", "unique_files_edited", "rework_loops", "read_bytes", "failed_tool_steps", "sessions_with_edits"];
+  const mergeRoleWin = (a, b) => (!a || !b) ? Object.assign({}, a || b) : ["steps_pct", "tokens_pct", "share_pct", "pct", "steps", "tokens", "runs"].reduce((o, k) => {
+    const aL = a.live !== false, bL = b.live !== false;
+    if ((aL && a[k] != null) || (bL && b[k] != null)) o[k] = (aL ? Number(a[k] || 0) : 0) + (bL ? Number(b[k] || 0) : 0);
+    return o;
+  }, Object.assign({}, a, { live: a.live !== false || b.live !== false }));
+  function mergeSubagentItems(a, b) {
+    const out = Object.assign({}, (Number(b.steps || 0) || Number(b.runs || 0)) > (Number(a.steps || 0) || Number(a.runs || 0)) ? b : a, { role: a.role });
+    SUB_SUM_KEYS.forEach((k) => { if (a[k] != null || b[k] != null) out[k] = Number(a[k] || 0) + Number(b[k] || 0); });
+    if (a.max_steps_per_run != null || b.max_steps_per_run != null) out.max_steps_per_run = Math.max(Number(a.max_steps_per_run || 0), Number(b.max_steps_per_run || 0));
+    out.avg_steps_per_run = Number(out.runs || 0) > 0 ? Number(out.steps || 0) / Number(out.runs || 0) : 0;
+    if (a.is_registered !== undefined || b.is_registered !== undefined) out.is_registered = Boolean(a.is_registered || b.is_registered || REGISTERED_ROLES.has(out.role));
+    if (a.is_read_only === false || b.is_read_only === false || String(a.role_mode || "").toUpperCase() === "RW" || String(b.role_mode || "").toUpperCase() === "RW") { out.is_read_only = false; out.role_mode = "RW"; }
+    ["last_5h", "last_7d", "prev_5h", "prev_7d"].forEach((w) => { if (a[w] || b[w]) out[w] = mergeRoleWin(a[w], b[w]); });
+    ["first_pass_clean_pct", "edits_per_file", "edits_per_file_per_session", "read_kb_per_edit", "read_kb_per_step", "tool_success_pct", "error_rate_pct"].forEach((k) => delete out[k]);
+    return out;
+  }
+  const normalizeSubagentList = (rawList) => Array.from((Array.isArray(rawList) ? rawList : []).reduce((m, raw) => {
+    if (!raw || typeof raw !== "object") return m;
+    const role = resolveCanonicalRole(raw.role) || "unknown", item = raw.role === role ? raw : Object.assign({}, raw, { role });
+    return m.set(role, m.has(role) ? mergeSubagentItems(m.get(role), item) : item);
+  }, new Map()).values());
   function renderSubagentSection(b, rerenderFn) {
     const tbody = document.getElementById("v9SubagentTableBody"), subEl = document.getElementById("v9SubPlotSub");
     if (!tbody || !b) return;
     const opMetric = V9.state?.metric === "tokens" ? "tokens" : "steps", isLive = b.live !== false && (!b.period || b.period.live !== false);
-    const list = (b.subagent_list?.length ? b.subagent_list : null) || (b.project_scope?.subagent_list?.length ? b.project_scope.subagent_list : null) || [];
-    if (V9.state?.soloSubagent && !list.some((r) => (r.role || "") === V9.state.soloSubagent)) V9.state.soloSubagent = "";
+    const list = normalizeSubagentList((b.subagent_list?.length ? b.subagent_list : null) || (b.project_scope?.subagent_list?.length ? b.project_scope.subagent_list : null) || []);
+    if (V9.state?.soloSubagent) { const sc = resolveCanonicalRole(V9.state.soloSubagent); V9.state.soloSubagent = list.some((r) => r.role === sc) ? sc : ""; }
     const totalRuns = list.reduce((s, r) => s + Number(r.runs || 0), 0), totalSteps = list.reduce((s, r) => s + Number(r.steps || 0), 0);
     const totalTok = list.reduce((s, r) => s + Number(r.tokens || 0), 0), totDenom = opMetric === "tokens" ? totalTok : totalSteps;
     const table = tbody.closest && tbody.closest("table"), TS = V9.TableSort, SB = V9.SparkBars;
@@ -462,8 +493,7 @@
   }
 
   V9.WorkloadTables = {
-    renderModelSection, renderSubagentSection,
-    renderModelTable: renderModelSection, renderSubagentTable: renderSubagentSection,
-    isRegisteredRole, aggregateDeprecatedModels,
+    renderModelSection, renderSubagentSection, renderModelTable: renderModelSection, renderSubagentTable: renderSubagentSection,
+    isRegisteredRole, aggregateDeprecatedModels, resolveCanonicalRole, normalizeSubagentList,
   };
 })();

@@ -163,14 +163,14 @@ def _test_stats_and_http_routes(test_secret: str, rec_pw: str) -> Any:
     stats_bundle = build_nexus_stats_bundle(data_dir=AGY_DATA_DIR, brain_dir=AGY_BRAIN_DIR, db_file=AGY_DB_FILE, config_dir=AGY_CONFIG_DIR, bg_dir=AGY_BG_DIR, period="current_month")
     assert "ascii_mobile_report" in stats_bundle and "model_series" in stats_bundle and "project_hierarchy" in stats_bundle
     assert isinstance(stats_bundle.get("usage_calibrator"), dict)
-    expected_8 = {
-        "MODEL_PLACEHOLDER_M427": "carbon", "MODEL_PLACEHOLDER_M417": "argon", "MODEL_PLACEHOLDER_M532": "neon", "MODEL_PLACEHOLDER_M525": "hydrogen",
+    expected_9 = {
+        "MODEL_PLACEHOLDER_M427": "carbon", "MODEL_PLACEHOLDER_M417": "argon", "MODEL_PLACEHOLDER_M532": "neon", "MODEL_PLACEHOLDER_M525": "hydrogen", "MODEL_PLACEHOLDER_M556": "helium",
         "MODEL_PLACEHOLDER_M318": "flash_3_8", "MODEL_PLACEHOLDER_M400": "claude_opus_5_5", "MODEL_PLACEHOLDER_M403": "claude_sonnet_5_5", "MODEL_OPENAI_GPT_OSS_120B_MEDIUM": "gpt_oss_120b",
     }
-    assert len(get_canonical_model_keys()) == 8
-    for raw_id, exp_mk in expected_8.items():
+    assert len(get_canonical_model_keys()) == 9
+    for raw_id, exp_mk in expected_9.items():
         assert classify_model_key(raw_id) == exp_mk, f"Expected {raw_id} -> {exp_mk}"
-    print(f"  [+] Telemetry & 8-Model Cost Engine ({stats_bundle['summary']['period_steps']} steps indexed): PASS")
+    print(f"  [+] Telemetry & 9-Model Cost Engine ({stats_bundle['summary']['period_steps']} steps indexed): PASS")
 
     praxis_tok, poly_tok = get_praxis_mcp_token(test_secret), get_polyglot_mcp_token(test_secret)
     app = build_nexus_http_app(test_secret, polyglot_token=poly_tok, praxis_token=praxis_tok)

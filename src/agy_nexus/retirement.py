@@ -178,8 +178,10 @@ def build_suggested_actions(
     phase: str, target: str = "", conv_id: str = "", step_count: int = 0,
     catches_count: int = 0, is_running: bool = False, handoff_id: str = "", has_visuals: bool = False,
     execution_mode: str = "plan", task_size_hint: str = "", api_budget_ok: bool = False, launcher_api_capable: bool = False,
+    avg_step_seconds: float | None = None, remaining_steps: int | None = None, handoff_mode: str = "", now_epoch: float | None = None,
 ) -> dict[str, Any]:
     """Generate job-focused 1-tap Yes transitions and @Agy Nexus Mcp XML chips with <=36-char Common Term labels."""
+    from agy_nexus.reply_guidance import ACTIVE_CLOCK_PHASES, compute_checkin_target_clock, format_checkin_followup_label
     from agy_nexus.run_advisor import build_ready_to_run_chips, clip_chip_label
     tgt = _clean_chip_text(target) or "target"
     tgt_short = tgt if len(tgt) <= 24 else tgt[:21] + "..."
@@ -193,12 +195,14 @@ def build_suggested_actions(
         q2 = f"@Agy Nexus Mcp Inspect {tgt} workspace via Nexus Server for the next task."
         xml = _elicit_group("Session retired cleanly — what next?", [("View Nexus Server Tree", q1), (f"New Task on {tgt_short}", q2)])
         return _ret_chips({"phase": "retired", "prompt": prompt, "actions": [prompt], "options": [{"label": "Yes", "value": q1}, {"label": clip_chip_label(f"Inspect {tgt_short}"), "value": q2}], "followup_xml": xml}, p_norm, is_running, has_visuals, tgt, cid, hid)
-    if p_norm == "in_flight" or is_running:
+    if p_norm in ACTIVE_CLOCK_PHASES or is_running:
         prompt = "Check in on the build?"
         ctx_meta = f" ({hid}, {tgt})" if hid else f" ({tgt})"
         q1 = f"@Agy Nexus Mcp Check in on {cid}{ctx_meta} via Nexus Server to inspect build progress, visual captures, and test status." if cid else (f"@Agy Nexus Mcp Check in on {hid or tgt} build via Nexus Server" if (hid or tgt != "target") else "@Agy Nexus Mcp Check in on the build via Nexus Server")
-        lbl = clip_chip_label(f"Check {tgt_short} Build") if tgt != "target" else "Check In on Build"
-        return {"phase": "in_flight", "prompt": prompt, "actions": [prompt], "options": [{"label": "Yes", "value": q1}], "followup_xml": f'<FollowUp label="{html.escape(lbl, quote=True)}" query="{html.escape(_clean_chip_text(q1), quote=True)}" />'}
+        clock_info = compute_checkin_target_clock(avg_step_seconds, remaining_steps, handoff_mode or task_size_hint, now_epoch, is_running or p_norm == "in_flight", p_norm)
+        base_lbl = f"Check {tgt_short} Build" if tgt != "target" else "Check Build"
+        lbl = format_checkin_followup_label(base_lbl, clock_info["clock_label"]) if clock_info["clock_label"] else (clip_chip_label(f"Check {tgt_short} Build") if tgt != "target" else "Check In on Build")
+        return {"phase": "in_flight", "prompt": prompt, "actions": [prompt], "options": [{"label": lbl if clock_info["clock_label"] else "Yes", "value": q1}], "followup_xml": f'<FollowUp label="{html.escape(lbl, quote=True)}" query="{html.escape(_clean_chip_text(q1), quote=True)}" />', **({"checkin_target_clock": clock_info} if clock_info["clock_label"] else {})}
     if p_norm in ("ready_to_ship", "audit_clean", "high_step_retirement") or (step_count or 0) >= 900:
         prompt = f"Ship {tgt} to GitHub?"
         q1 = f"@Agy Nexus Mcp Run release closeout on {cid} ({tgt}) to verify tests, commit, tag, push to GitHub, and retire the session." if cid else f"@Agy Nexus Mcp Ship {tgt} to GitHub and close out the session."

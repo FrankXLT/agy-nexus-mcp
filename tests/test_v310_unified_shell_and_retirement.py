@@ -56,11 +56,11 @@ WEB_DIR = PROJECT_ROOT / "web"
 
 
 def test_v310_version_bump() -> None:
-    """Verify package version is bumped to 5.4.1 across pyproject.toml and package."""
-    assert agy_nexus.__version__ == "5.4.1"
+    """Verify package version is bumped to 5.4.2 across pyproject.toml and package."""
+    assert agy_nexus.__version__ == "5.4.2"
 
     pyproject_text = (PROJECT_ROOT / "pyproject.toml").read_text(encoding="utf-8")
-    assert 'version = "5.4.1"' in pyproject_text
+    assert 'version = "5.4.2"' in pyproject_text
 
     manifest_data = json.loads((WEB_DIR / "manifest.webmanifest").read_text(encoding="utf-8"))
     assert manifest_data.get("handle_links") == "preferred"
@@ -278,7 +278,8 @@ def test_suggested_actions_job_first() -> None:
     a_flight = build_suggested_actions("in_flight", target="agy-nexus-mcp", conv_id="abcdef123456")
     assert a_flight["phase"] == "in_flight"
     assert a_flight["prompt"] == "Check in on the build?"
-    assert a_flight["options"][0]["label"] == "Yes"
+    lbl_flight = a_flight["options"][0]["label"]
+    assert "try ~" in lbl_flight and a_flight["checkin_target_clock"]["clock_label"] in lbl_flight and len(lbl_flight) <= 36
 
     # 2. ready_to_ship (replaces plumbing audit_clean / high_step_retirement)
     a_ship = build_suggested_actions("ready_to_ship", target="agy-nexus-mcp")

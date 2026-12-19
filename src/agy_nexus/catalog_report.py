@@ -5,8 +5,28 @@ from __future__ import annotations
 from typing import Any
 import urllib.parse
 
+from agy_nexus.role_aliases import CANONICAL_ROLE_SPECS, resolve_canonical_role
+
 GITHUB_REPO_ISSUES_URL = "https://github.com/FrankXLT/agy-nexus-mcp/issues/new"
 _IGNORED_UNMAPPED = frozenset({"", "auto", "default", "none", "null", "unspecified", "inherit", "flash", "flash_lite", "pro"})
+_RECOGNIZED_BUILTIN_MODELS = frozenset({
+    "orchestrator", "orchestrator (carbon)", "orchestrator (neon)", "gemini-pro-orchestrator",
+    "nano banana 3", "gemini-nano-banana-3", "nano_banana_3", "nano-banana-3",
+    "helium", "gemini helium", "gemini-helium", "gemini-4-helium",
+})
+_RECOGNIZED_BUILTIN_TOKENS = ("orchestrator", "nano banana 3", "nano_banana_3", "nano-banana-3")
+
+
+def _is_ignored_or_recognized_model(raw_id: str) -> bool:
+    """Return True for ignored placeholders or recognized built-in model identifiers."""
+    code = (raw_id or "").strip()
+    low = code.lower()
+    if low in _IGNORED_UNMAPPED or low in _RECOGNIZED_BUILTIN_MODELS:
+        return True
+    if not code.upper().startswith(("MODEL_PLACEHOLDER_", "MODEL_OPENAI_")) and any(tok in low for tok in _RECOGNIZED_BUILTIN_TOKENS):
+        return True
+    from agy_nexus.model_pricing import is_mapped_model_identifier
+    return is_mapped_model_identifier(code)
 
 
 def record_unmapped_model_hit(
@@ -18,7 +38,7 @@ def record_unmapped_model_hit(
 ) -> None:
     """Record one unmapped raw model barcode occurrence into a per-transcript accumulator."""
     code = (raw_id or "").strip()
-    if code.lower() in _IGNORED_UNMAPPED:
+    if _is_ignored_or_recognized_model(code):
         return
     rec = bucket.setdefault(code, {"steps": 0, "tokens": 0, "last_seen": "", "days": {}})
     rec["steps"] += 1
@@ -42,7 +62,7 @@ def fold_unmapped_models(
     if not isinstance(src, dict):
         return
     for raw_id, info in src.items():
-        if not isinstance(info, dict):
+        if not isinstance(info, dict) or _is_ignored_or_recognized_model(str(raw_id or "")):
             continue
         days = info.get("days")
         st_sum, tok_sum = 0, 0
@@ -95,11 +115,13 @@ def finalize_unmapped_models(
     drift_status: dict[str, Any] | None = None,
 ) -> list[dict[str, Any]]:
     """Produce sorted unmapped_models list enriched with optional LS drift findings and GitHub Issue URLs."""
-    merged: dict[str, dict[str, Any]] = {k: dict(v) for k, v in (raw_map or {}).items()}
+    merged: dict[str, dict[str, Any]] = {
+        k: dict(v) for k, v in (raw_map or {}).items() if not _is_ignored_or_recognized_model(str(k or ""))
+    }
     for f in (drift_status or {}).get("findings") or []:
         if isinstance(f, dict) and str(f.get("type") or "") == "UNKNOWN_MODEL_ID":
             code = str(f.get("model") or "").strip()
-            if code and code not in merged:
+            if code and code not in merged and not _is_ignored_or_recognized_model(code):
                 merged[code] = {
                     "id": code, "steps": 0, "tokens": 0,
                     "last_seen": str((drift_status or {}).get("checked_at") or ""),
@@ -120,21 +142,38 @@ def build_subagent_adjudication(
     short_labels: dict[str, str],
 ) -> dict[str, Any]:
     """Compare a subagent's intended targetModel against actual executed model telemetry."""
+    canonical_role = resolve_canonical_role(role_key)
+    canon_spec = CANONICAL_ROLE_SPECS.get(canonical_role) or {}
     spec = role_spec or {}
     intended_keys = [str(k) for k in (spec.get("intended_model_keys") or []) if str(k)]
+    if not intended_keys and canon_spec.get("default_model_key"):
+        intended_keys = [str(canon_spec["default_model_key"])]
     intended_mk = str(spec.get("intended_model_key") or (intended_keys[0] if intended_keys else ""))
     intended_lbl = str(spec.get("intended_model_label") or (short_labels.get(intended_mk, intended_mk) if intended_mk else ""))
-    yaml_mode = str(spec.get("yaml_model") or "")
+    target_model = str(spec.get("targetModel") or spec.get("target_model") or canon_spec.get("targetModel") or "")
+    effort = str(spec.get("effort") or canon_spec.get("effort") or "")
+    yaml_mode = str(spec.get("yaml_model") or ("" if not canon_spec else ("inherit" if not canon_spec.get("non_inherited") else "")))
     inh_flag = bool(is_inherited or yaml_mode == "inherit")
 
-    tot_votes = sum(max(0, int(v)) for v in (votes or {}).values())
-    actual_mk = max(votes.items(), key=lambda kv: kv[1])[0] if tot_votes > 0 else dom_mk
-    actual_cnt = int((votes or {}).get(actual_mk) or 0)
+    from agy_nexus.model_pricing import classify_model_key_status
+    merged_votes: dict[str, int] = {}
+    for mk_raw, cnt in (votes or {}).items():
+        c_val = max(0, int(cnt or 0))
+        if c_val <= 0:
+            continue
+        mk_key = mk_raw if mk_raw in short_labels else classify_model_key_status(mk_raw, "")[0]
+        merged_votes[mk_key] = merged_votes.get(mk_key, 0) + c_val
+
+    tot_votes = sum(merged_votes.values())
+    actual_mk = max(merged_votes.items(), key=lambda kv: kv[1])[0] if tot_votes > 0 else (
+        dom_mk if (not dom_mk or dom_mk in short_labels) else classify_model_key_status(dom_mk, "")[0]
+    )
+    actual_cnt = int(merged_votes.get(actual_mk) or 0)
     actual_pct = int(round((actual_cnt / tot_votes) * 100.0)) if tot_votes > 0 else 100
     actual_lbl = short_labels.get(actual_mk, actual_mk)
     shares = [
         {"key": mk, "label": short_labels.get(mk, mk), "steps": int(cnt), "pct": int(round((int(cnt) / tot_votes) * 100.0))}
-        for mk, cnt in sorted((votes or {}).items(), key=lambda kv: -kv[1]) if tot_votes > 0 and int(cnt) > 0
+        for mk, cnt in sorted(merged_votes.items(), key=lambda kv: -kv[1]) if tot_votes > 0 and int(cnt) > 0
     ]
     diverged = bool(
         intended_keys and (
@@ -153,6 +192,9 @@ def build_subagent_adjudication(
         status = "OBSERVED"
         text = f"Ran: {actual_pct}% {actual_lbl}{inh_suffix}"
     return {
+        "canonical_role": canonical_role,
+        "targetModel": target_model,
+        "effort": effort,
         "intended_model_key": intended_mk,
         "intended_model_keys": intended_keys,
         "intended_model_label": intended_lbl,

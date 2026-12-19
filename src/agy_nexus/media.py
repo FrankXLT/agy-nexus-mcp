@@ -192,20 +192,23 @@ def is_allowed_workspace_dir(ws_path: Path | str) -> bool:
 
 
 def _resolve_project_scope_dir(raw_slug: str, brain_dir: Path | None = None) -> tuple[str, Path] | None:
-    """Resolve a sanitized project slug to (clean_slug, '.projects/<slug>') without following symlinks."""
-    raw = (raw_slug or "").strip()
-    clean = re.sub(r"[^a-zA-Z0-9_-]", "", raw)[:64]
-    if not clean or raw in (".", "..") or clean in (".", "..") or ".." in raw or "/" in raw or "\\" in raw:
+    """Resolve an exact validated project slug to (slug, '.projects/<slug>') without following symlinks."""
+    raw = raw_slug or ""
+    if not re.fullmatch(r"[a-zA-Z0-9_-]{1,64}", raw):
         return None
     eff_brain = Path(brain_dir) if brain_dir is not None else cfg.AGY_BRAIN_DIR
     projects_dir = eff_brain / ".projects"
-    raw_proj = projects_dir / clean
-    if projects_dir.is_symlink() or raw_proj.is_symlink():
+    if projects_dir.is_symlink() or not projects_dir.is_dir():
         return None
     try:
-        b_root, p_root, cand = eff_brain.resolve(), projects_dir.resolve(), raw_proj.resolve()
-        if p_root.is_relative_to(b_root) and cand != p_root and cand.is_relative_to(p_root) and cand.is_dir():
-            return clean, cand
+        b_root, p_root = eff_brain.resolve(), projects_dir.resolve()
+        if not p_root.is_relative_to(b_root):
+            return None
+        raw_proj = projects_dir / raw
+        if raw_proj.is_symlink():
+            return None
+        if (cand := raw_proj.resolve()) != p_root and cand.is_relative_to(p_root) and cand.is_dir():
+            return raw, cand
     except Exception:
         pass
     return None
@@ -214,11 +217,14 @@ def _resolve_project_scope_dir(raw_slug: str, brain_dir: Path | None = None) -> 
 def _resolve_scope_base_dir(scope: str) -> Path | None:
     """Resolve 'brain:<conv_id>', 'project:<project_slug>', or 'repo:<repo_name>' to a canonical base directory."""
     if scope.startswith("brain:"):
-        conv_id = re.sub(r"[^a-zA-Z0-9_-]", "", scope.split(":", 1)[1])
-        if not conv_id:
+        conv_id = scope.split(":", 1)[1]
+        if not re.fullmatch(r"[a-zA-Z0-9_-]{1,64}", conv_id):
+            return None
+        raw_dir = cfg.AGY_BRAIN_DIR / conv_id
+        if raw_dir.is_symlink() or not raw_dir.is_dir():
             return None
         brain_root = cfg.AGY_BRAIN_DIR.resolve()
-        cand = (cfg.AGY_BRAIN_DIR / conv_id).resolve()
+        cand = raw_dir.resolve()
         if cand != brain_root and cand.is_relative_to(brain_root) and cand.is_dir():
             return cand
         return None
@@ -226,17 +232,20 @@ def _resolve_scope_base_dir(scope: str) -> Path | None:
         resolved = _resolve_project_scope_dir(scope.split(":", 1)[1])
         return resolved[1] if resolved else None
     if scope.startswith("repo:"):
-        repo_name = re.sub(r"[^a-zA-Z0-9_.-]", "", scope.split(":", 1)[1])
-        if not repo_name or repo_name in (".", ".."):
+        repo_name = scope.split(":", 1)[1]
+        if not re.fullmatch(r"[a-zA-Z0-9_.-]{1,128}", repo_name) or repo_name in (".", ".."):
             return None
         pkg_root = resolve_source_repo_root(__file__)
-        if pkg_root is not None and repo_name == pkg_root.name and pkg_root.is_dir():
+        if pkg_root is not None and repo_name == pkg_root.name and not pkg_root.is_symlink() and pkg_root.is_dir():
             return pkg_root.resolve()
         candidate_roots = list(cfg.get_workspace_pillar_roots()) + [cfg.AGY_GITLAB_DIR, cfg.AGY_DATA_DIR / "worktrees"]
         for root_dir in candidate_roots:
             if root_dir.is_dir():
                 root_res = root_dir.resolve()
-                cand = (root_dir / repo_name).resolve()
+                raw_dir = root_dir / repo_name
+                if raw_dir.is_symlink() or not raw_dir.is_dir():
+                    continue
+                cand = raw_dir.resolve()
                 if cand != root_res and cand.is_relative_to(root_res) and cand.is_dir():
                     return cand
         wt_root = cfg.AGY_DATA_DIR / "worktrees"
@@ -245,7 +254,10 @@ def _resolve_scope_base_dir(scope: str) -> Path | None:
             for wt_sub in sorted(wt_root.iterdir(), key=lambda p: p.name):
                 if not wt_sub.is_dir() or wt_sub.is_symlink():
                     continue
-                cand = (wt_sub / repo_name).resolve()
+                raw_dir = wt_sub / repo_name
+                if raw_dir.is_symlink() or not raw_dir.is_dir():
+                    continue
+                cand = raw_dir.resolve()
                 if cand != wt_res and cand.is_relative_to(wt_res) and cand.is_dir():
                     return cand
         return None
@@ -283,20 +295,22 @@ def verify_and_resolve_media(req_path: str) -> tuple[Path | None, bytes, int, st
     base_dir = _resolve_scope_base_dir(scope)
     if base_dir is None:
         return None, b"application/json", 404, "Media scope directory not found."
-
+    if (base_dir / "scratch").is_symlink() and (scope.startswith("project:") or rel_path == "scratch" or rel_path.startswith("scratch/")):
+        return None, b"application/json", 403, "Symlinked scratch directory rejected."
     try:
-        target = (base_dir / rel_path).resolve()
-        if target == base_dir or not target.is_relative_to(base_dir):
+        cur = base_dir
+        for seg in Path(rel_path).parts:
+            if (cur := cur / seg).is_symlink():
+                return None, b"application/json", 403, "Symlinked media path rejected."
+        if (target := cur.resolve()) == base_dir or not target.is_relative_to(base_dir):
             return None, b"application/json", 403, "Path escapes scope boundary."
     except Exception:
         return None, b"application/json", 403, "Invalid target path."
-
-    ext = target.suffix.lower()
-    if ext not in ALLOWED_MEDIA_EXTENSIONS:
+    if is_sensitive_filename(cur.name) or is_sensitive_filename(target.name):
+        return None, b"application/json", 403, "Sensitive media filename rejected."
+    if (ext := target.suffix.lower()) not in ALLOWED_MEDIA_EXTENSIONS:
         return None, b"application/json", 403, f"Unsupported media extension '{ext}'."
-    if not target.is_file():
-        return None, b"application/json", 404, "Media file not found."
-    return target, ALLOWED_MEDIA_EXTENSIONS[ext], 200, "OK"
+    return (target, ALLOWED_MEDIA_EXTENSIONS[ext], 200, "OK") if target.is_file() else (None, b"application/json", 404, "Media file not found.")
 
 
 def _collect_git_status_media(ws_path: Path) -> list[Path]:
@@ -322,20 +336,16 @@ def build_workspace_deep_link(
 
 def _append_media_candidate(
     entry: Path, base_res: Path, scope: str, safe_cid: str, relative: bool,
-    seen_realpaths: set[str], candidates: list[tuple[float, dict[str, Any]]], category: str = "session",
+    seen_realpaths: set[str], candidates: list[tuple[float, dict[str, Any]]],
+    category: str = "session", source: str = "",
 ) -> None:
     try:
         if entry.is_symlink():
             return
         rp = entry.resolve()
-        if rp == base_res or not rp.is_relative_to(base_res):
+        if rp == base_res or not rp.is_relative_to(base_res) or not rp.is_file() or rp.suffix.lower() not in ALLOWED_MEDIA_EXTENSIONS:
             return
-        if not rp.is_file() or rp.suffix.lower() not in ALLOWED_MEDIA_EXTENSIONS:
-            return
-        if is_sensitive_filename(entry.name) or is_sensitive_filename(rp.name):
-            return
-        rp_str = str(rp)
-        if rp_str in seen_realpaths:
+        if is_sensitive_filename(entry.name) or is_sensitive_filename(rp.name) or (rp_str := str(rp)) in seen_realpaths:
             return
         seen_realpaths.add(rp_str)
         st = rp.stat()
@@ -346,6 +356,8 @@ def _append_media_candidate(
             "modified_at": datetime.fromtimestamp(st.st_mtime, tz=timezone.utc).isoformat(),
             "signed_url": sign_media_url(scope, rel_str, relative=relative),
         }
+        if source:
+            item_dict.update({"source": source, **({"is_scratchpad": True} if source == "project_scratchpad" else {})})
         if safe_cid:
             item_dict["workspace_url"] = build_workspace_deep_link(safe_cid, rel_str, scope=scope)
         candidates.append((st.st_mtime, item_dict))
@@ -369,13 +381,15 @@ def discover_visual_buckets(
     safe_cid = re.sub(r"[^a-zA-Z0-9_-]", "", conv_id or "")
     sess_brain_dir: Path | None = None
     if safe_cid:
-        brain_root = eff_brain.resolve()
-        cand_brain = (eff_brain / safe_cid).resolve()
-        if cand_brain != brain_root and cand_brain.is_relative_to(brain_root) and cand_brain.is_dir():
-            sess_brain_dir = cand_brain
-            b_scope = f"brain:{safe_cid}"
-            for fpath in _walk_media_tree(sess_brain_dir, max_depth=3, allow_dot_dirs=frozenset({".user_uploaded"})):
-                _append_media_candidate(fpath, sess_brain_dir, b_scope, safe_cid, relative, seen_realpaths, session_cands, category="session")
+        raw_brain_dir = eff_brain / safe_cid
+        if not raw_brain_dir.is_symlink() and raw_brain_dir.is_dir():
+            brain_root = eff_brain.resolve()
+            cand_brain = raw_brain_dir.resolve()
+            if cand_brain != brain_root and cand_brain.is_relative_to(brain_root) and cand_brain.is_dir():
+                sess_brain_dir = cand_brain
+                b_scope = f"brain:{safe_cid}"
+                for fpath in _walk_media_tree(sess_brain_dir, max_depth=3, allow_dot_dirs=frozenset({".user_uploaded"})):
+                    _append_media_candidate(fpath, sess_brain_dir, b_scope, safe_cid, relative, seen_realpaths, session_cands, category="session")
 
     ws_res = Path(workspace_path).resolve() if (workspace_path and is_allowed_workspace_dir(workspace_path)) else None
     if r_lim > 0 and ws_res is not None:
@@ -398,26 +412,24 @@ def discover_visual_buckets(
             _append_media_candidate(fpath, ws_res, r_scope, safe_cid, relative, seen_realpaths, target_list, category=cat)
 
     if r_lim > 0:
-        slug_cands = [target_project_slug] if target_project_slug else (list(dict.fromkeys((ws_res.name, ws_res.name.lower()))) if ws_res is not None else [])
+        raw_tps = (target_project_slug or "").strip()
+        had_tps = bool(raw_tps)
+        if raw_tps.startswith("ws:"):
+            raw_tps = raw_tps[3:].strip()
+        slug_cands = ([raw_tps] if re.fullmatch(r"[a-zA-Z0-9_-]{1,64}", raw_tps) else []) if had_tps else (list(dict.fromkeys((ws_res.name, ws_res.name.lower()))) if ws_res is not None else [])
         for slug_cand in slug_cands:
             if not (rp_pair := _resolve_project_scope_dir(slug_cand, eff_brain)):
                 continue
             clean_slug, proj_res = rp_pair
             scratch_raw = proj_res / "scratch"
             try:
-                if scratch_raw.is_symlink() or not scratch_raw.is_dir():
-                    continue
-                scratch_res = scratch_raw.resolve()
-                if scratch_res == proj_res or not scratch_res.is_relative_to(proj_res):
+                if scratch_raw.is_symlink() or not scratch_raw.is_dir() or (scratch_res := scratch_raw.resolve()) == proj_res or not scratch_res.is_relative_to(proj_res):
                     continue
                 for udir in sorted(scratch_res.glob("uploads_*"), reverse=True):
-                    if udir.is_symlink() or not udir.is_dir():
-                        continue
-                    ures = udir.resolve()
-                    if ures == scratch_res or not ures.is_relative_to(scratch_res):
+                    if udir.is_symlink() or not udir.is_dir() or (ures := udir.resolve()) == scratch_res or not ures.is_relative_to(scratch_res):
                         continue
                     for fpath in _walk_media_tree(ures, max_depth=1):
-                        _append_media_candidate(fpath, proj_res, f"project:{clean_slug}", safe_cid, relative, seen_realpaths, repo_cands, category="repo_asset")
+                        _append_media_candidate(fpath, proj_res, f"project:{clean_slug}", safe_cid, relative, seen_realpaths, repo_cands, category="repo_asset", source="project_scratchpad")
             except Exception:
                 continue
 

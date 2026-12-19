@@ -106,8 +106,8 @@ const bundle = {
     { model_key: "sonnet", label: "Claude Sonnet 5.5", pool_key: "partner", actual_calls: 20, actual_pct: 20, target_pct: 25, est_tokens: 200, est_cost_usd: 0.2, last_5h: { steps_pct: 22, live: true }, last_7d: { steps_pct: 28, live: true } },
   ],
   subagent_list: [
-    { role: "hydrogen-surgeon", runs: 5, steps: 60, share_pct: 60, tokens: 500, est_cost_usd: 0.5, dominant_model_label: "Gemini 4 Hydrogen", last_5h: { steps_pct: 55, live: true }, last_7d: { steps_pct: 58, live: true } },
-    { role: "flash-surgeon", runs: 4, steps: 40, share_pct: 40, tokens: 300, est_cost_usd: 0.3, dominant_model_label: "Gemini 3.8 Flash", last_5h: { steps_pct: 45, live: true }, last_7d: { steps_pct: 42, live: true } },
+    { role: "gemini-surgeon", runs: 5, steps: 60, share_pct: 60, tokens: 500, est_cost_usd: 0.5, dominant_model_label: "Gemini Helium", last_5h: { steps_pct: 55, live: true }, last_7d: { steps_pct: 58, live: true } },
+    { role: "gemini-specialist", runs: 4, steps: 40, share_pct: 40, tokens: 300, est_cost_usd: 0.3, dominant_model_label: "Gemini 4 Neon", last_5h: { steps_pct: 45, live: true }, last_7d: { steps_pct: 42, live: true } },
   ],
   project_hierarchy: {
     dates: ["2026-12-01"], active_projects_count: 2, idle_projects_count: 0,

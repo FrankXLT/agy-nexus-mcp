@@ -336,7 +336,7 @@ def test_fast_closeout_preservation_and_plan_visual_gate() -> None:
 
     footer_plan = handoff_templates.build_execution_lifecycle_footer("plan", "feature_update", "Update web/v9/v9_app.js")
     assert "4. **Visual & Preview Gate**" in footer_plan
-    assert "flash-auditor" in footer_plan
+    assert "test-auditor" in footer_plan
     assert "verify_visual_contract.py --matrix" in footer_plan
 
     mode_plan, coerced_plan, _ = handoff_templates.resolve_execution_mode_with_reason(

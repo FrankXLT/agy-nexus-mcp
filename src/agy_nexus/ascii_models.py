@@ -78,44 +78,92 @@ def _ls_remaining_by_model_key(ls_configs: list[dict[str, Any]]) -> dict[str, in
 
 
 from agy_nexus.hygiene import resolve_package_resource_dir
+from agy_nexus.role_aliases import (
+    CANONICAL_11_ROLES,
+    CANONICAL_ROLE_SPECS,
+    get_role_aliases,
+    resolve_canonical_role,
+)
+
+_CANONICAL_ORDER = {role: idx for idx, role in enumerate(CANONICAL_11_ROLES)}
+_SYNC_SEVERITY = {"SYNCED": 0, "ALIAS": 1, "MISSING": 2, "PENDING": 3}
+
+
+def _extract_perms_from_tools(tools: Any) -> str:
+    if isinstance(tools, str):
+        tools = [t.strip() for t in tools.split(",") if t.strip()]
+    t_set = {str(t).strip() for t in (tools or [])}
+    has_w = bool(t_set & {"replace_file_content", "write_to_file", "multi_replace_file_content"})
+    has_ex = "run_command" in t_set
+    return "RW+Ex" if (has_w and has_ex) else ("RW" if has_w else ("RO+Ex" if has_ex else "RO"))
+
+
+def _resolve_agent_sync_state(
+    src_name: str,
+    canonical_role: str,
+    raw_text: str,
+    user_agents: Path,
+) -> str:
+    """Compare bundled agent markdown against canonical or legacy-alias files in user_agents."""
+    canonical_dst = user_agents / f"{canonical_role}.md"
+    src_dst = user_agents / src_name
+    sh1 = hashlib.sha256(raw_text.encode("utf-8")).hexdigest()
+    if canonical_dst.is_file():
+        sh2 = hashlib.sha256(canonical_dst.read_bytes()).hexdigest()
+        return "SYNCED" if sh1 == sh2 else "PENDING"
+    if src_dst != canonical_dst and src_dst.is_file():
+        sh2 = hashlib.sha256(src_dst.read_bytes()).hexdigest()
+        return "SYNCED" if sh1 == sh2 else "PENDING"
+    for alias in get_role_aliases(canonical_role):
+        if (user_agents / f"{alias}.md").is_file():
+            return "ALIAS"
+    return "MISSING"
 
 
 def _check_agent_roster_and_sync(agy_config_dir: Path) -> list[dict[str, str]]:
-    """Build tracked subagent summary with zero filesystem path disclosure."""
+    """Build tracked 11-role subagent summary with legacy alias resolution and zero path disclosure."""
     repo_agents = resolve_package_resource_dir("agents", __file__)
     user_agents = agy_config_dir / "agents"
-    rows: list[dict[str, str]] = []
     if not repo_agents.is_dir():
-        return rows
+        return []
+    by_role: dict[str, dict[str, str]] = {}
+    canonical_seen: set[str] = set()
     for src in sorted(repo_agents.glob("*.md")):
         if src.name.lower() == "readme.md":
             continue
         raw = src.read_text(encoding="utf-8", errors="replace")
         fm, _ = parse_markdown_frontmatter(raw)
-        dst = user_agents / src.name
-        if not dst.is_file():
-            sync_state = "MISSING"
-        else:
-            sh1 = hashlib.sha256(raw.encode("utf-8")).hexdigest()
-            sh2 = hashlib.sha256(dst.read_bytes()).hexdigest()
-            sync_state = "SYNCED" if sh1 == sh2 else "PENDING"
-        tools = fm.get("tools") or []
-        if isinstance(tools, str):
-            tools = [t.strip() for t in tools.split(",") if t.strip()]
-        t_set = {str(t).strip() for t in tools}
-        has_w = bool(t_set & {"replace_file_content", "write_to_file", "multi_replace_file_content"})
-        has_ex = "run_command" in t_set
-        perms = ("RW+Ex" if (has_w and has_ex) else ("RW" if has_w else ("RO+Ex" if has_ex else "RO")))
-        rows.append({
-            "role": str(fm.get("name") or src.stem),
+        raw_role = str(fm.get("name") or src.stem)
+        canonical_role = resolve_canonical_role(raw_role) or src.stem
+        is_canonical_src = src.stem == canonical_role
+        spec = CANONICAL_ROLE_SPECS.get(canonical_role)
+        sync_state = _resolve_agent_sync_state(src.name, canonical_role, raw, user_agents)
+        perms = _extract_perms_from_tools(fm.get("tools"))
+        row = {
+            "role": canonical_role,
             "model": str(fm.get("model") or "inherit"),
-            "target": str(fm.get("targetModel") or "-"),
-            "effort": str(fm.get("difficultyLevel") or "Medium"),
-            "perms": perms,
+            "target": str((fm.get("targetModel") if is_canonical_src or not spec else spec.get("targetModel")) or "-"),
+            "effort": str((fm.get("difficultyLevel") if is_canonical_src or not spec else spec.get("effort")) or "Medium"),
+            "perms": perms if (is_canonical_src or not spec) else str(spec.get("tool_class") or perms),
             "cap": "<=120",
             "sync": sync_state,
-        })
-    return rows
+        }
+        if canonical_role not in by_role or is_canonical_src:
+            if canonical_role in by_role and canonical_role not in canonical_seen:
+                prev_sync = by_role[canonical_role]["sync"]
+                if _SYNC_SEVERITY.get(prev_sync, 0) > _SYNC_SEVERITY.get(sync_state, 0):
+                    row["sync"] = prev_sync
+            by_role[canonical_role] = row
+            if is_canonical_src:
+                canonical_seen.add(canonical_role)
+        elif canonical_role not in canonical_seen:
+            prev = by_role[canonical_role]
+            if _SYNC_SEVERITY.get(sync_state, 0) > _SYNC_SEVERITY.get(prev["sync"], 0):
+                prev["sync"] = sync_state
+    return sorted(
+        by_role.values(),
+        key=lambda r: (_CANONICAL_ORDER.get(r["role"], len(_CANONICAL_ORDER)), r["role"]),
+    )
 
 
 def _sanitize_alert_text(text: Any) -> str:
@@ -175,7 +223,7 @@ def render_ascii_models_status(
     ls_configs: list[dict[str, Any]] | None = None,
     calibrator_alerts: list[dict[str, Any]] | None = None,
 ) -> str:
-    """Render deadbolt-safe <=76-col monospace 8-model, subagent, pricing, subscription & drift status."""
+    """Render deadbolt-safe <=76-col monospace 9-model, subagent, pricing, subscription & drift status."""
     d_dir = data_dir or AGY_DATA_DIR
     c_dir = agy_config_dir or AGY_CONFIG_DIR
     b_dir = bg_dir or AGY_BG_DIR
@@ -245,8 +293,10 @@ def render_ascii_models_status(
     cat_rev = int(cat.get("effective_catalog_revision") or cat.get("catalog_revision") or 1)
     ovr_s = "OVR" if cat.get("override_active") else "REPO"
     synced_cnt = sum(1 for r in roster if r["sync"] == "SYNCED")
+    alias_cnt = sum(1 for r in roster if r["sync"] == "ALIAS")
+    parity_s = f"{synced_cnt}/{len(roster)} SYNCED" + (f" ({alias_cnt} ALIAS)" if alias_cnt else "")
     lines.extend([
-        _box_full(f"Agent Parity: {synced_cnt}/{len(roster)} SYNCED | PriceBook r{cat_rev} ({ovr_s})"),
+        _box_full(f"Agent Parity: {parity_s} | PriceBook r{cat_rev} ({ovr_s})"),
         "╠══════════════════════════════════════════════════════════════════════════╣",
         _box_full(_format_subscription_tiers_line(cat.get("subscription_tiers") or [])),
         _box_full(

@@ -47,45 +47,46 @@ When standing up or modifying this project, enforce the following rules automati
 """
 
 
-_SAFE_ENV_TEMPLATES: frozenset[str] = frozenset({".env.example", ".env.sample", ".env.template", ".env.dist"})
+_SAFE_ENV_SUFFIXES: tuple[str, ...] = (".env.example", ".env.sample", ".env.template", ".env.dist")
+_SAFE_ENV_TEMPLATES: frozenset[str] = frozenset(_SAFE_ENV_SUFFIXES)
+_BATCH_PREFIX_RE = re.compile(r"^\d+_(?:\d+_)?")
 _SENSITIVE_FILENAMES: frozenset[str] = frozenset({
-    ".env", "credentials.json", "session_state.json", "antigravity_state.pbtxt",
-    "session_leases.json", "session_leases.lock", "lease_requests.json", "lease_requests.lock",
-    "passkeys.json", "passkeys.lock", "web_sessions.json", "web_sessions.lock",
-    "push_subscriptions.json", "webhook_config.json",
+    ".env", "credentials.json", "credentials.yaml", "credentials.yml", "secrets.json", "secrets.yaml", "secrets.yml",
+    "token.json", "session_state.json", "antigravity_state.pbtxt", "session_leases.json", "session_leases.lock",
+    "lease_requests.json", "lease_requests.lock", "passkeys.json", "passkeys.lock", "web_sessions.json", "web_sessions.lock",
+    "push_subscriptions.json", "webhook_config.json", "id_rsa", "id_ed25519", "id_ecdsa", "id_dsa",
+    ".netrc", ".npmrc", ".pypirc", ".git-credentials", ".pgpass", ".htpasswd",
 })
+_SENSITIVE_SUFFIXES: tuple[str, ...] = (".env", ".pem", ".key", ".key.bak", "secrets.env.bak", ".p12", ".pfx", ".jks", ".keystore", ".kdbx", ".ppk", ".tfvars")
 NXL_TOKEN_RE = re.compile(r"\bnxl_[A-Za-z0-9_-]{16,}")
 REDACTED_LEASE_TOKEN = "[REDACTED_LEASE_TOKEN]"
-
 
 def scrub_nxl_text(text: str) -> str:
     """Replace `nxl_` lease token occurrences in `text` with `[REDACTED_LEASE_TOKEN]`."""
     return NXL_TOKEN_RE.sub(REDACTED_LEASE_TOKEN, text if isinstance(text, str) else str(text))
 
-
 def scrub_nxl_tokens(value: Any) -> Any:
     """Recursively scrub `nxl_` lease tokens across strings, lists, tuples, and dicts."""
-    if isinstance(value, str):
-        return scrub_nxl_text(value)
-    if isinstance(value, list):
-        return [scrub_nxl_tokens(item) for item in value]
-    if isinstance(value, tuple):
-        return tuple(scrub_nxl_tokens(item) for item in value)
-    if isinstance(value, dict):
-        return {(scrub_nxl_text(k) if isinstance(k, str) else k): scrub_nxl_tokens(v) for k, v in value.items()}
+    if isinstance(value, str): return scrub_nxl_text(value)
+    if isinstance(value, list): return [scrub_nxl_tokens(item) for item in value]
+    if isinstance(value, tuple): return tuple(scrub_nxl_tokens(item) for item in value)
+    if isinstance(value, dict): return {(scrub_nxl_text(k) if isinstance(k, str) else k): scrub_nxl_tokens(v) for k, v in value.items()}
     return value
 
+def _is_sensitive_basename(low: str) -> bool:
+    if not low or low in _SAFE_ENV_TEMPLATES or low.endswith(_SAFE_ENV_SUFFIXES): return False
+    return (
+        low.startswith(("config.json", "mcp_config.json", "secrets.env", ".env."))
+        or (low.startswith(("client_secret", "service_account", "service-account")) and low.endswith(".json"))
+        or (".env." in low and not low.endswith(".")) or low in _SENSITIVE_FILENAMES or low.endswith(_SENSITIVE_SUFFIXES)
+    )
 
 def is_sensitive_filename(filename: str) -> bool:
     """Return True if filename is a secret/credential file that must never be indexed, searched, or read."""
     low = os.path.basename(filename or "").strip().lower()
-    if not low or low in _SAFE_ENV_TEMPLATES or low.endswith((".env.example", ".env.sample", ".env.template")):
-        return False
-    return (
-        low.startswith(("config.json", "mcp_config.json", "secrets.env", ".env."))
-        or low in _SENSITIVE_FILENAMES
-        or low.endswith((".env", ".pem", ".key", "secrets.env.bak"))
-    )
+    if not low: return False
+    stripped = _BATCH_PREFIX_RE.sub("", low)
+    return _is_sensitive_basename(low) or (bool(stripped) and stripped != low and _is_sensitive_basename(stripped))
 
 
 def parse_inline_line_spec(raw_sub: str) -> tuple[str, int, int, int]:

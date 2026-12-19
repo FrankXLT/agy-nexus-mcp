@@ -1,6 +1,6 @@
 # AGY-Nexus Price Book & Model Rate History
 
-> Generated deterministically from `src/agy_nexus/data/model_catalog.json` and `src/agy_nexus/data/cost_ledger.json` (**Catalog Revision `2`** · Updated `2026-11-24`).  
+> Generated deterministically from `src/agy_nexus/data/model_catalog.json` and `src/agy_nexus/data/cost_ledger.json` (**Catalog Revision `3`** · Updated `2026-12-18`).  
 > Do not edit by hand; regenerate via `python3 scripts/catalog_sync.py --render-docs`.
 
 ## Subscription Tiers (Official US)
@@ -19,6 +19,7 @@
 | Gemini 4 Carbon (`carbon`) | `2025-01-01` .. `2026-11-30` | $2.00 | $0.100 | $10.00 | `1048k/65k` | `1048k/262k` | `2026-11-24` | [pricing](https://ai.google.dev/gemini-api/docs/pricing) | Introductory rate through Nov 30 |
 | Gemini 4 Carbon (`carbon`) | `2026-12-01` .. `present` | $4.00 | $0.200 | $20.00 | `1048k/65k` | `1048k/262k` | `2026-11-24` | [pricing](https://ai.google.dev/gemini-api/docs/pricing) | Scheduled Dec 1 standard rate |
 | Gemini 4 Neon (`neon`) | `2025-01-01` .. `present` | $3.00 | $0.150 | $15.00 | `1048k/65k` | `1048k/262k` | `2026-11-24` | [pricing](https://ai.google.dev/gemini-api/docs/pricing) | Standard rate |
+| Gemini Helium (`helium`) | `2026-12-18` .. `present` | $1.50 | $0.075 | $7.50 | `1048k/65k` | `1048k/262k` | `2026-12-18` | [pricing](https://ai.google.dev/gemini-api/docs/pricing) | Launch rate (Dec 18, 2026) |
 | Gemini 4 Argon (`argon`) | `2025-01-01` .. `2026-11-30` | $2.00 | $0.100 | $10.00 | `1048k/65k` | `1048k/65k` | `2026-11-24` | [pricing](https://ai.google.dev/gemini-api/docs/pricing) | Introductory rate through Nov 30 |
 | Gemini 4 Argon (`argon`) | `2026-12-01` .. `present` | $4.00 | $0.200 | $20.00 | `1048k/65k` | `1048k/65k` | `2026-11-24` | [pricing](https://ai.google.dev/gemini-api/docs/pricing) | Scheduled Dec 1 standard rate |
 | Gemini 4 Hydrogen (`hydrogen`) | `2025-01-01` .. `present` | $1.50 | $0.075 | $7.50 | `1048k/65k` | `1048k/262k` | `2026-11-24` | [pricing](https://ai.google.dev/gemini-api/docs/pricing) | Standard rate |

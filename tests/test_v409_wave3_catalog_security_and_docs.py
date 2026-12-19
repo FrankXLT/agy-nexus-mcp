@@ -41,7 +41,7 @@ def test_wave3_json_schemas_and_strict_cli_parity() -> None:
     ok, errs, info = catalog_validator.validate_catalog_files_strict(
         DATA_DIR / "model_catalog.json", DATA_DIR / "cost_ledger.json", require_jsonschema=False,
     )
-    assert ok is True and errs == [] and info["model_count"] == 8
+    assert ok is True and errs == [] and info["model_count"] == 9
 
     # Cross-check with jsonschema when installed in CI / test env
     try:

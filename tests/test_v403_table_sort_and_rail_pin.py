@@ -526,8 +526,8 @@ const analyticsBundle = {
     { key: "argon", label: "Gemini 4 Argon", pool: "google", actual_calls: 50, steps: 50, actual_pct: 40, target_pct: 50, delta_pct: -10, est_tokens: 800000, tokens: 800000, est_cost_usd: 9.0 },
   ],
   subagent_list: [
-    { role: "flash-scout", model_label: "Gemini 3.8 Flash", runs: 8, steps: 160, tokens: 100000, est_cost_usd: 0.4, share_pct: 70 },
-    { role: "argon-sentinel", model_label: "Gemini 4 Argon", runs: 2, steps: 40, tokens: 400000, est_cost_usd: 3.1, share_pct: 30 },
+    { role: "repo-scout", model_label: "Gemini Helium", runs: 8, steps: 160, tokens: 100000, est_cost_usd: 0.4, share_pct: 70 },
+    { role: "secondary-sentinel", model_label: "Gemini 4 Neon", runs: 2, steps: 40, tokens: 400000, est_cost_usd: 3.1, share_pct: 30 },
   ],
   project_hierarchy: { top_projects: projects, idle_projects: [] },
 };
@@ -549,11 +549,11 @@ modelTable.dispatchClickOnHeader("steps");
 assert.ok(els.v9ModelTableBody.innerHTML.indexOf("Gemini 4 Carbon") < els.v9ModelTableBody.innerHTML.indexOf("Gemini 4 Argon"));
 modelTable.dispatchClickOnHeader("steps");
 assert.ok(els.v9ModelTableBody.innerHTML.indexOf("Gemini 4 Argon") < els.v9ModelTableBody.innerHTML.indexOf("Gemini 4 Carbon"));
-assert.ok(els.v9SubagentTableBody.innerHTML.indexOf("flash-scout") < els.v9SubagentTableBody.innerHTML.indexOf("argon-sentinel"));
+assert.ok(els.v9SubagentTableBody.innerHTML.indexOf("repo-scout") < els.v9SubagentTableBody.innerHTML.indexOf("secondary-sentinel"));
 subTable.dispatchClickOnHeader("steps");
-assert.ok(els.v9SubagentTableBody.innerHTML.indexOf("flash-scout") < els.v9SubagentTableBody.innerHTML.indexOf("argon-sentinel"));
+assert.ok(els.v9SubagentTableBody.innerHTML.indexOf("repo-scout") < els.v9SubagentTableBody.innerHTML.indexOf("secondary-sentinel"));
 subTable.dispatchClickOnHeader("steps");
-assert.ok(els.v9SubagentTableBody.innerHTML.indexOf("argon-sentinel") < els.v9SubagentTableBody.innerHTML.indexOf("flash-scout"));
+assert.ok(els.v9SubagentTableBody.innerHTML.indexOf("secondary-sentinel") < els.v9SubagentTableBody.innerHTML.indexOf("repo-scout"));
 
 // Switch to tokens mode: Model Workload & Subagent Workload switch active-metric column to Tokens
 V9.state.metric = "tokens";
@@ -575,22 +575,22 @@ modelTable.dispatchClickOnHeader("name");
 assert.ok(els.v9ModelTableBody.innerHTML.indexOf("Gemini 4 Argon") < els.v9ModelTableBody.innerHTML.indexOf("Gemini 4 Carbon"));
 
 subTable.dispatchClickOnHeader("tokens");
-assert.ok(els.v9SubagentTableBody.innerHTML.indexOf("argon-sentinel") < els.v9SubagentTableBody.innerHTML.indexOf("flash-scout"));
-const argonRoleColor = V9.getRolePoolColor({ role: "argon-sentinel", model_label: "Gemini 4 Argon" });
-assert.ok(els.v9SubagentTableBody.innerHTML.includes(`style="background:${argonRoleColor}"`), "argon-sentinel preserves deterministic role/pool color");
+assert.ok(els.v9SubagentTableBody.innerHTML.indexOf("secondary-sentinel") < els.v9SubagentTableBody.innerHTML.indexOf("repo-scout"));
+const secSentinelColor = V9.getRolePoolColor({ role: "secondary-sentinel", model_label: "Gemini 4 Neon" });
+assert.ok(els.v9SubagentTableBody.innerHTML.includes(`style="background:${secSentinelColor}"`), "secondary-sentinel preserves deterministic role/pool color");
 
 // Re-render same static subagent table with 4 rows and confirm WeakMap updates rowCountFn (no stale "2 rows" closure)
 const expandedBundle = Object.assign({}, analyticsBundle, {
   subagent_list: analyticsBundle.subagent_list.concat([
-    { role: "flash-surgeon", model_label: "Gemini 3.8 Flash", runs: 5, tokens: 250000, est_cost_usd: 0.9, share_pct: 10 },
-    { role: "argon-surgeon", model_label: "Gemini 4 Argon", runs: 1, tokens: 90000, est_cost_usd: 0.7, share_pct: 5 },
+    { role: "gemini-surgeon", model_label: "Gemini Helium", runs: 5, tokens: 250000, est_cost_usd: 0.9, share_pct: 10 },
+    { role: "gemini-specialist", model_label: "Gemini 4 Neon", runs: 1, tokens: 90000, est_cost_usd: 0.7, share_pct: 5 },
   ]),
 });
 V9.state.bundle = expandedBundle;
 V9.Analytics.renderAnalytics(expandedBundle, () => {}, {});
 subTable.dispatchClickOnHeader("runs");
 assert.ok(els.v9SortStatus.textContent.includes("4 rows"), "WeakMap bindSortHeaders must announce updated 4 rows, got: " + els.v9SortStatus.textContent);
-assert.ok(els.v9SubagentTableBody.innerHTML.indexOf("flash-surgeon") < els.v9SubagentTableBody.innerHTML.indexOf("argon-sentinel"));
+assert.ok(els.v9SubagentTableBody.innerHTML.indexOf("gemini-surgeon") < els.v9SubagentTableBody.innerHTML.indexOf("secondary-sentinel"));
 
 // 5. BillingClient dollar table carries sortable retail column & By-Model Daily Cost card (Cost by Model & Subagent Role retired)
 V9.BillingClient.render(analyticsBundle, {});

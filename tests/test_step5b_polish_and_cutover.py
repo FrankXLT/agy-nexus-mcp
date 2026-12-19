@@ -504,7 +504,7 @@ def test_step5b_overwatch_origin_separation(monkeypatch: pytest.MonkeyPatch) -> 
 def test_step5b_nov30_subagent_cutover_and_scrub() -> None:
     """Verify repo agents/*.md cut off sunset targets and /home/ paths, emit 0 agent sunset alerts, and align handoff_templates."""
     agent_files = sorted((REPO_ROOT / "agents").glob("*.md"))
-    assert len(agent_files) >= 13
+    assert len(agent_files) == 12
     for md in agent_files:
         text = md.read_text(encoding="utf-8")
         assert "/home/" not in text, f"Literal /home/ path found in {md.name}"
@@ -521,5 +521,7 @@ def test_step5b_nov30_subagent_cutover_and_scrub() -> None:
     from agy_nexus import handoff_templates
     footer = handoff_templates.build_execution_lifecycle_footer("plan", "feature_update", "Feature update")
     existing = handoff_templates.build_existing_session_lifecycle_text("plan", "feature_update", "Feature update", "Proceed")
-    assert '`argon-surgeon` (`model=\'pro\'`, `targetModel: "Gemini 4 Neon"`)' in footer
-    assert "argon-surgeon (model='pro', Gemini 4 Neon:" in existing
+    assert '`gemini-surgeon` (`targetModel: "Gemini Helium"`' in footer
+    assert '`gemini-specialist` (`targetModel: "Gemini 4 Neon"`' in footer
+    assert "gemini-surgeon (Gemini Helium," in existing
+    assert "gemini-specialist (Gemini 4 Neon," in existing

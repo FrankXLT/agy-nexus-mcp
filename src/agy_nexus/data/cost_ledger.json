@@ -1,7 +1,7 @@
 {
   "schema_version": 1,
-  "catalog_revision": 2,
-  "updated_at": "2026-11-24",
+  "catalog_revision": 3,
+  "updated_at": "2026-12-18",
   "currency": "USD",
   "micros_per_usd": 1000000,
   "tokens_per_rate_unit": 1000000,
@@ -47,6 +47,23 @@
           "source_url": "https://ai.google.dev/gemini-api/docs/pricing",
           "verified_at": "2026-11-24",
           "note": "Standard rate"
+        }
+      ]
+    },
+    "helium": {
+      "label": "Gemini Helium",
+      "source_url": "https://ai.google.dev/gemini-api/docs/pricing",
+      "verified_at": "2026-12-18",
+      "rate_epochs": [
+        {
+          "effective_from": "2026-12-18",
+          "effective_to": null,
+          "input_micros": 1500000,
+          "output_micros": 7500000,
+          "cache_read_micros": 75000,
+          "source_url": "https://ai.google.dev/gemini-api/docs/pricing",
+          "verified_at": "2026-12-18",
+          "note": "Launch rate (Dec 18, 2026)"
         }
       ]
     },
