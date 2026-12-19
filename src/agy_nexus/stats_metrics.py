@@ -4,27 +4,19 @@ agy_nexus.stats_metrics — Per-Run Subagent Range, Active-Day Project Range & T
 """
 from __future__ import annotations
 
+from copy import deepcopy
 from datetime import date, datetime, timedelta
 from pathlib import Path
 from typing import Any
 
-from agy_nexus.model_pricing import SUNSET_REPLACEMENTS, get_model_vendor_and_tier, resolve_rate_epoch
+from agy_nexus.model_pricing import _BUILTIN_IMAGE_MODELS, SUNSET_REPLACEMENTS, get_model_vendor_and_tier, resolve_rate_epoch
 from agy_nexus.project_billing import enrich_model_rate_rows
-from agy_nexus.stats_budget_views import (
-    READONLY_SUBAGENT_ROLES,
-    empty_rework_counters,
-    extract_efficiency_fields,
-    merge_rework_into,
-)
+from agy_nexus.role_aliases import CANONICAL_11_ROLES, CANONICAL_ROLE_SPECS, READONLY_CANONICAL_ROLES, resolve_canonical_role
+from agy_nexus.stats_budget_views import READONLY_SUBAGENT_ROLES, empty_rework_counters, extract_efficiency_fields, merge_rework_into
 from agy_nexus.telemetry_scanner import DISPLAY_TZ
 
 
-def compute_trailing_24h_slots(
-    start_d: date,
-    end_d: date,
-    today: date,
-    now_hour: int,
-) -> tuple[bool, set[str]]:
+def compute_trailing_24h_slots(start_d: date, end_d: date, today: date, now_hour: int) -> tuple[bool, set[str]]:
     """Return (has_last_24h, slot_1h_keys) for the trailing 24 hours inside [start_d, end_d]."""
     if not (start_d <= today <= end_d):
         return False, set()
@@ -60,42 +52,48 @@ def slot_key_epoch(slot_map: dict[str, Any] | None, tz: Any) -> float:
         return 0.0
 
 
-def init_subagent_role_record() -> dict[str, Any]:
+def _record_role_provenance(rec: dict[str, Any], role: str | None) -> str:
+    """Resolve role to canonical form, update rec['role'], and record any legacy alias."""
+    raw = str(role or "").strip()
+    if not (canon := resolve_canonical_role(raw)):
+        return ""
+    rec["role"] = canon
+    norm_raw = raw.lower().replace("_", "-")[:-3] if raw.lower().endswith(".md") else raw.lower().replace("_", "-")
+    if norm_raw and norm_raw != canon and isinstance((aliases := rec.setdefault("legacy_aliases", [])), list) and norm_raw not in aliases:
+        aliases.append(norm_raw)
+    return canon
+
+
+def init_subagent_role_record(role: str | None = None) -> dict[str, Any]:
     """Return a clean zero-initialized subagent role accumulator with per-run range tracking."""
-    return {
-        "runs": 0, "steps": 0, "tokens": 0, "cost_usd_micros": 0,
+    rec: dict[str, Any] = {
+        "runs": 0, "steps": 0, "tokens": 0, "cost_usd_micros": 0, "errors": 0,
         "min_steps_per_run": 0, "max_steps_per_run": 0, "last_run_steps": 0,
         "min_tokens_per_run": 0, "max_tokens_per_run": 0, "last_run_tokens": 0,
         "min_cost_micros_per_run": 0, "max_cost_micros_per_run": 0, "last_run_cost_micros": 0,
-        "over_120_runs": 0, "_latest_ts": -1.0,
-        "rework_counters": empty_rework_counters(),
-        "surviving_edited_lines": 0, "has_survival_data": False, "_edited_file_hashes": set(),
+        "over_120_runs": 0, "_latest_ts": -1.0, "legacy_aliases": [],
+        "rework_counters": empty_rework_counters(), "surviving_edited_lines": 0, "has_survival_data": False, "_edited_file_hashes": set(),
     }
+    if role:
+        _record_role_provenance(rec, role)
+    return rec
 
 
 def fold_subagent_run_sample(
-    rec: dict[str, Any],
-    steps: int,
-    tokens: int,
-    cost_micros: int,
-    *,
-    run_ts: float = 0.0,
-    over_120: bool = False,
+    rec: dict[str, Any], steps: int, tokens: int, cost_micros: int, *,
+    run_ts: float = 0.0, over_120: bool = False, role: str | None = None, errors: int = 0,
 ) -> None:
     """Fold one subagent run into role totals, min/max per-run bounds, >120-step flag, and latest run."""
+    if role:
+        _record_role_provenance(rec, role)
     st_i, tk_i, cm_i = max(0, int(steps)), max(0, int(tokens)), max(0, int(cost_micros))
     prev_runs = int(rec.get("runs") or 0)
-    rec["runs"] = prev_runs + 1
-    rec["steps"] = int(rec.get("steps") or 0) + st_i
-    rec["tokens"] = int(rec.get("tokens") or 0) + tk_i
-    rec["cost_usd_micros"] = int(rec.get("cost_usd_micros") or 0) + cm_i
+    rec["runs"], rec["steps"], rec["tokens"], rec["cost_usd_micros"] = prev_runs + 1, int(rec.get("steps") or 0) + st_i, int(rec.get("tokens") or 0) + tk_i, int(rec.get("cost_usd_micros") or 0) + cm_i
+    if errors or "errors" in rec:
+        rec["errors"] = int(rec.get("errors") or 0) + max(0, int(errors))
     if over_120 or st_i > 120:
         rec["over_120_runs"] = int(rec.get("over_120_runs") or 0) + 1
-    for k_min, k_max, val in (
-        ("min_steps_per_run", "max_steps_per_run", st_i),
-        ("min_tokens_per_run", "max_tokens_per_run", tk_i),
-        ("min_cost_micros_per_run", "max_cost_micros_per_run", cm_i),
-    ):
+    for k_min, k_max, val in (("min_steps_per_run", "max_steps_per_run", st_i), ("min_tokens_per_run", "max_tokens_per_run", tk_i), ("min_cost_micros_per_run", "max_cost_micros_per_run", cm_i)):
         if prev_runs == 0:
             rec[k_min], rec[k_max] = val, val
         else:
@@ -108,106 +106,97 @@ def fold_subagent_run_sample(
         rec["last_run_steps"], rec["last_run_tokens"], rec["last_run_cost_micros"] = st_i, tk_i, cm_i
 
 
-def merge_subagent_role_stats(dst: dict[str, Any], src: dict[str, Any]) -> None:
-    """Merge an archived/secondary subagent role accumulator into dst preserving min/max/latest."""
-    src_runs = int(src.get("runs") or 0)
-    if src_runs <= 0:
+def _merge_recent_models(dst: dict[str, Any], src_rm: Any) -> None:
+    """Deep-copy and merge src recent_models window lists into dst without aliasing."""
+    if not isinstance(src_rm, dict) or not isinstance((dst_rm := dst.setdefault("recent_models", {})), dict):
         return
+    for wk, src_items in (it for it in src_rm.items() if isinstance(it[1], list)):
+        merged = [deepcopy(x) for x in (dst_rm.get(wk) if isinstance(dst_rm.get(wk), list) else ()) if isinstance(x, dict)]
+        by_mk = {str(x["model_key"]): x for x in merged if x.get("model_key")}
+        for item in (x for x in src_items if isinstance(x, dict)):
+            if (mk := str(item.get("model_key") or "")) and mk in by_mk:
+                ex = by_mk[mk]
+                for kf in ("steps", "tokens", "cost_micros"):
+                    if kf in ex or kf in item:
+                        ex[kf] = int(ex.get(kf) or 0) + int(item.get(kf) or 0)
+                if "cost_micros" in ex:
+                    ex.update({ck: round(max(0, int(ex["cost_micros"])) / 1_000_000.0, 2) for ck in ("est_cost_usd", "api_retail_usd") if ck in ex})
+            else:
+                merged.append(cp := deepcopy(item))
+                if mk:
+                    by_mk[mk] = cp
+        tot_st, tot_tk = sum(max(0, int(x.get("steps") or 0)) for x in merged), sum(max(0, int(x.get("tokens") or 0)) for x in merged)
+        for x in (x for x in merged if "pct" in x or tot_st > 0 or tot_tk > 0):
+            st_i, tk_i = max(0, int(x.get("steps") or 0)), max(0, int(x.get("tokens") or 0))
+            x["pct"] = round((st_i / tot_st) * 100.0, 1) if tot_st > 0 else (round((tk_i / tot_tk) * 100.0, 1) if tot_tk > 0 else 0.0)
+        dst_rm[wk] = sorted(merged, key=lambda x: (-int(x.get("steps") or 0), -int(x.get("tokens") or 0), -int(x.get("cost_micros") or 0), str(x.get("model_key") or "")))
+
+
+def merge_subagent_role_stats(dst: dict[str, Any], src: dict[str, Any], *, role: str | None = None) -> None:
+    """Merge an archived/secondary subagent role accumulator into dst preserving min/max/latest."""
+    if (src_runs := int(src.get("runs") or 0)) <= 0:
+        return
+    if raw_role := (role or (str(src.get("role")) if src.get("role") else None)):
+        _record_role_provenance(dst, raw_role)
+    for al in src.get("legacy_aliases") or ():
+        if (al_s := str(al or "").strip()) and al_s != dst.get("role") and isinstance((aliases := dst.setdefault("legacy_aliases", [])), list) and al_s not in aliases:
+            aliases.append(al_s)
     dst_runs = int(dst.get("runs") or 0)
-    dst["runs"] = dst_runs + src_runs
-    dst["steps"] = int(dst.get("steps") or 0) + int(src.get("steps") or 0)
-    dst["tokens"] = int(dst.get("tokens") or 0) + int(src.get("tokens") or 0)
-    dst["cost_usd_micros"] = int(dst.get("cost_usd_micros") or 0) + int(src.get("cost_usd_micros") or 0)
-    dst["over_120_runs"] = int(dst.get("over_120_runs") or 0) + int(src.get("over_120_runs") or 0)
-    for k_min, k_max in (
-        ("min_steps_per_run", "max_steps_per_run"),
-        ("min_tokens_per_run", "max_tokens_per_run"),
-        ("min_cost_micros_per_run", "max_cost_micros_per_run"),
-    ):
-        s_min_raw, s_max_raw = src.get(k_min), src.get(k_max)
-        if s_min_raw is not None:
+    dst["runs"], dst["steps"], dst["tokens"] = dst_runs + src_runs, int(dst.get("steps") or 0) + int(src.get("steps") or 0), int(dst.get("tokens") or 0) + int(src.get("tokens") or 0)
+    dst["cost_usd_micros"], dst["over_120_runs"] = int(dst.get("cost_usd_micros") or 0) + int(src.get("cost_usd_micros") or 0), int(dst.get("over_120_runs") or 0) + int(src.get("over_120_runs") or 0)
+    if "errors" in src or "errors" in dst:
+        dst["errors"] = int(dst.get("errors") or 0) + max(0, int(src.get("errors") or 0))
+    for k_min, k_max in (("min_steps_per_run", "max_steps_per_run"), ("min_tokens_per_run", "max_tokens_per_run"), ("min_cost_micros_per_run", "max_cost_micros_per_run")):
+        if (s_min_raw := src.get(k_min)) is not None:
             s_min, d_min_raw = int(s_min_raw), dst.get(k_min)
             dst[k_min] = s_min if (dst_runs == 0 or d_min_raw is None) else min(int(d_min_raw), s_min)
-        if s_max_raw is not None:
+        if (s_max_raw := src.get(k_max)) is not None:
             dst[k_max] = max(int(dst.get(k_max) or 0), int(s_max_raw))
     src_ts = float(src.get("_latest_ts", -1.0))
     if dst_runs == 0 or src_ts >= float(dst.get("_latest_ts", -1.0)):
         dst["_latest_ts"] = src_ts
         for lk in ("last_run_steps", "last_run_tokens", "last_run_cost_micros"):
             dst[lk] = int(src.get(lk) or 0)
-    merge_rework_into(
-        dst,
-        src.get("rework_counters"),
-        surv=src.get("surviving_edited_lines"),
-        has_surv=bool(src.get("has_survival_data")),
-        file_hashes=src.get("_edited_file_hashes"),
-    )
+    _merge_recent_models(dst, src.get("recent_models"))
+    merge_rework_into(dst, src.get("rework_counters"), surv=src.get("surviving_edited_lines"), has_surv=bool(src.get("has_survival_data")), file_hashes=src.get("_edited_file_hashes"))
 
 
 def compute_daily_range_metrics(
-    s1_steps: dict[str, int],
-    s1_toks: dict[str, int],
-    s1_cost: dict[str, int],
-    l24_slots: set[str],
-    has_l24: bool,
-    *,
-    fallback_steps: int = 0,
-    fallback_tokens: int = 0,
-    fallback_cost_micros: int = 0,
+    s1_steps: dict[str, int], s1_toks: dict[str, int], s1_cost: dict[str, int], l24_slots: set[str], has_l24: bool, *,
+    fallback_steps: int = 0, fallback_tokens: int = 0, fallback_cost_micros: int = 0,
 ) -> dict[str, Any]:
     """Compute active-day min/avg/max and trailing-24h metrics across steps, tokens, and USD."""
-    d_st: dict[str, int] = {}
-    d_tk: dict[str, int] = {}
-    d_cm: dict[str, int] = {}
-    for sl_k, v in (s1_steps or {}).items():
-        d_st[sl_k[:10]] = d_st.get(sl_k[:10], 0) + int(v or 0)
-    for sl_k, v in (s1_toks or {}).items():
-        d_tk[sl_k[:10]] = d_tk.get(sl_k[:10], 0) + int(v or 0)
-    for sl_k, v in (s1_cost or {}).items():
-        d_cm[sl_k[:10]] = d_cm.get(sl_k[:10], 0) + int(v or 0)
+    d_st, d_tk, d_cm = {}, {}, {}
+    for dst_m, src_m in ((d_st, s1_steps), (d_tk, s1_toks), (d_cm, s1_cost)):
+        for sl_k, v in (src_m or {}).items():
+            dst_m[sl_k[:10]] = dst_m.get(sl_k[:10], 0) + int(v or 0)
     days = [d for d in (set(d_st) | set(d_tk) | set(d_cm)) if d_st.get(d, 0) > 0 or d_tk.get(d, 0) > 0 or d_cm.get(d, 0) > 0]
     if not days and (fallback_steps > 0 or fallback_tokens > 0 or fallback_cost_micros > 0):
-        st_v, tk_v, cm_v = int(fallback_steps), int(fallback_tokens), int(fallback_cost_micros)
-        usd_v = round(cm_v / 1_000_000.0, 4)
+        st_v, tk_v, usd_v = int(fallback_steps), int(fallback_tokens), round(int(fallback_cost_micros) / 1_000_000.0, 4)
         return {
-            "active_days": 1,
-            "min_daily_steps": st_v, "avg_daily_steps": float(st_v), "max_daily_steps": st_v,
+            "active_days": 1, "min_daily_steps": st_v, "avg_daily_steps": float(st_v), "max_daily_steps": st_v,
             "min_daily_tokens": tk_v, "avg_daily_tokens": tk_v, "max_daily_tokens": tk_v,
             "min_daily_cost_usd": usd_v, "avg_daily_cost_usd": usd_v, "max_daily_cost_usd": usd_v,
-            "has_last_24h": has_l24,
-            "last_24h_steps": 0 if has_l24 else None,
-            "last_24h_tokens": 0 if has_l24 else None,
-            "last_24h_cost_usd": 0.0 if has_l24 else None,
+            "has_last_24h": has_l24, "last_24h_steps": 0 if has_l24 else None, "last_24h_tokens": 0 if has_l24 else None, "last_24h_cost_usd": 0.0 if has_l24 else None,
         }
-    n_days = len(days)
-    st_vals = [d_st.get(d, 0) for d in days] or [0]
-    tk_vals = [d_tk.get(d, 0) for d in days] or [0]
-    cm_vals = [d_cm.get(d, 0) for d in days] or [0]
-    denom = max(1, n_days)
+    n_days, denom = len(days), max(1, len(days))
+    st_vals, tk_vals, cm_vals = [d_st.get(d, 0) for d in days] or [0], [d_tk.get(d, 0) for d in days] or [0], [d_cm.get(d, 0) for d in days] or [0]
     l24_st = sum_slots_in_set(s1_steps, l24_slots) if has_l24 else None
     l24_tk = sum_slots_in_set(s1_toks, l24_slots) if has_l24 else None
     l24_cm = sum_slots_in_set(s1_cost, l24_slots) if has_l24 else None
     return {
-        "active_days": n_days,
-        "min_daily_steps": min(st_vals),
-        "avg_daily_steps": round(sum(st_vals) / denom, 1) if n_days else 0.0,
-        "max_daily_steps": max(st_vals),
-        "min_daily_tokens": min(tk_vals),
-        "avg_daily_tokens": round(sum(tk_vals) / denom) if n_days else 0,
-        "max_daily_tokens": max(tk_vals),
-        "min_daily_cost_usd": round(min(cm_vals) / 1_000_000.0, 4),
-        "avg_daily_cost_usd": round((sum(cm_vals) / denom) / 1_000_000.0, 4) if n_days else 0.0,
-        "max_daily_cost_usd": round(max(cm_vals) / 1_000_000.0, 4),
-        "has_last_24h": has_l24,
-        "last_24h_steps": l24_st,
-        "last_24h_tokens": l24_tk,
+        "active_days": n_days, "min_daily_steps": min(st_vals), "avg_daily_steps": round(sum(st_vals) / denom, 1) if n_days else 0.0, "max_daily_steps": max(st_vals),
+        "min_daily_tokens": min(tk_vals), "avg_daily_tokens": round(sum(tk_vals) / denom) if n_days else 0, "max_daily_tokens": max(tk_vals),
+        "min_daily_cost_usd": round(min(cm_vals) / 1_000_000.0, 4), "avg_daily_cost_usd": round((sum(cm_vals) / denom) / 1_000_000.0, 4) if n_days else 0.0, "max_daily_cost_usd": round(max(cm_vals) / 1_000_000.0, 4),
+        "has_last_24h": has_l24, "last_24h_steps": l24_st, "last_24h_tokens": l24_tk,
         "last_24h_cost_usd": round(l24_cm / 1_000_000.0, 4) if l24_cm is not None else None,
     }
 
 
 _CANON_MODEL_LABELS: dict[str, str] = {
-    "carbon": "Gemini 4 Carbon", "hydrogen": "Gemini 4 Hydrogen", "neon": "Gemini 4 Neon", "argon": "Gemini 4 Argon",
-    "flash_3_8": "Gemini 3.8 Flash", "claude_sonnet_5_5": "Claude Sonnet 5.5", "claude_opus_5_5": "Claude Opus 5.5", "gpt_oss_120b": "GPT-OSS 120B",
+    "carbon": "Gemini 4 Carbon", "hydrogen": "Gemini 4 Hydrogen", "helium": "Gemini Helium",
+    "neon": "Gemini 4 Neon", "argon": "Gemini 4 Argon", "flash_3_8": "Gemini 3.8 Flash",
+    "claude_sonnet_5_5": "Claude Sonnet 5.5", "claude_opus_5_5": "Claude Opus 5.5", "gpt_oss_120b": "GPT-OSS 120B",
 }
 
 
@@ -249,6 +238,51 @@ def _apply_canon_subagent_labels(adj: dict[str, Any], recent_models: Any, dom_mk
                         item["label"] = canon_labels.get(mk_i, str(item.get("label") or mk_i))
 
 
+_CANON_ROLE_ORDER: dict[str, int] = {role: idx for idx, role in enumerate(CANONICAL_11_ROLES)}
+
+
+def _rollup_subagent_agg_by_canonical_role(agg: dict[str, Any]) -> tuple[dict[str, dict[str, Any]], dict[str, dict[str, int]], dict[str, bool], dict[str, dict[str, int]], dict[str, dict[str, int]], dict[str, dict[str, int]]]:
+    """Roll up raw/legacy subagent accumulators into canonical 11-role keys without altering model counters."""
+    roles: dict[str, dict[str, Any]] = {}
+    for raw_rk, raw_rv in (agg.get("subagent_roles") or {}).items():
+        canon_rk = resolve_canonical_role(raw_rk) or str(raw_rk)
+        dst = roles.setdefault(canon_rk, init_subagent_role_record(canon_rk))
+        _record_role_provenance(dst, raw_rk)
+        if isinstance(raw_rv, dict):
+            merge_subagent_role_stats(dst, raw_rv, role=raw_rk)
+    votes: dict[str, dict[str, int]] = {}
+    for raw_rk, vmap in (agg.get("role_model_votes") or {}).items():
+        dv = votes.setdefault(resolve_canonical_role(raw_rk) or str(raw_rk), {})
+        for mk, cnt in (vmap or {}).items():
+            dv[mk] = dv.get(mk, 0) + int(cnt or 0)
+    inh = {resolve_canonical_role(rk) or str(rk): True for rk, flag in (agg.get("role_inherited") or {}).items() if flag}
+    s1_out: list[dict[str, dict[str, int]]] = []
+    for sk in ("s1_sub_steps", "s1_sub_toks", "s1_sub_cost"):
+        ms: dict[str, dict[str, int]] = {}
+        for raw_rk, smap in (agg.get(sk) or {}).items():
+            ds = ms.setdefault(resolve_canonical_role(raw_rk) or str(raw_rk), {})
+            for sl_k, sv in (smap or {}).items():
+                ds[sl_k] = ds.get(sl_k, 0) + int(sv or 0)
+        s1_out.append(ms)
+    return roles, votes, inh, s1_out[0], s1_out[1], s1_out[2]
+
+
+def _resolve_effective_role_spec(rk: str, agent_role_specs: dict[str, dict[str, Any]] | None) -> tuple[dict[str, Any] | None, dict[str, Any] | None]:
+    """Return (canonical_spec, effective_adjudication_spec) for a canonical or ad-hoc role."""
+    canon_rk = resolve_canonical_role(rk) or rk
+    c_spec = CANONICAL_ROLE_SPECS.get(canon_rk)
+    file_spec = (agent_role_specs or {}).get(canon_rk.lower()) or (agent_role_specs or {}).get(rk.lower())
+    if c_spec is None:
+        return None, file_spec
+    def_mk = str(c_spec["default_model_key"])
+    return c_spec, {
+        "yaml_model": str((file_spec or {}).get("yaml_model") or ""), "is_inherit": bool((file_spec or {}).get("is_inherit")),
+        "intended_model_keys": [def_mk], "intended_model_key": def_mk, "intended_model_label": str(c_spec["targetModel"]),
+        "is_main_agent": not bool(c_spec.get("is_subagent", True)), "is_subagent": bool(c_spec.get("is_subagent", True)),
+        "is_read_only": canon_rk in READONLY_CANONICAL_ROLES,
+    }
+
+
 def build_subagent_list_rows(
     agg: dict[str, Any], act_d: int, act_w: float, l24_slots: set[str], has_l24: bool, *,
     resolve_model_fn: Any, short_labels: dict[str, str], e_iso: str, parent_model_map: dict[str, str],
@@ -258,35 +292,39 @@ def build_subagent_list_rows(
     from agy_nexus.catalog_report import build_subagent_adjudication
 
     canon_labels = get_canonical_model_labels(short_labels)
-    sorted_roles = sorted(agg["subagent_roles"].items(), key=lambda kv: kv[1]["steps"], reverse=True)
+    rolled_roles, rolled_votes, rolled_inh, s1_steps, s1_toks, s1_cost = _rollup_subagent_agg_by_canonical_role(agg)
+    sorted_roles = sorted(rolled_roles.items(), key=lambda kv: (-int(kv[1].get("steps", 0)), _CANON_ROLE_ORDER.get(kv[0], 999), kv[0]))
     shares_pct = normalize_share_pcts([int(rv.get("steps", 0)) for _, rv in sorted_roles])
     out: list[dict[str, Any]] = []
     for idx, (rk, rv) in enumerate(sorted_roles):
-        rv.pop("_latest_ts", None); rv.pop("_edited_file_hashes", None)
+        rv.pop("_latest_ts", None); rv.pop("_edited_file_hashes", None); rv.pop("role", None)
         tk, st_s, runs, cm_s = int(rv.get("tokens", 0)), int(rv.get("steps", 0)), int(rv.get("runs", 0)), int(rv.get("cost_usd_micros", 0))
-        votes = agg["role_model_votes"].get(rk) or {}
+        votes = rolled_votes.get(rk) or {}
         dom_mk = max(votes.items(), key=lambda kv: kv[1])[0] if votes else resolve_model_fn(rk, "", parent_model_map, main_mk, main_switch_date, e_iso, agent_target_map)[0]
-        r_spec = (agent_role_specs or {}).get(rk.lower())
-        is_reg, is_read_only = bool(r_spec and r_spec.get("is_subagent", True)), bool((r_spec and r_spec.get("is_read_only")) or rk.lower() in READONLY_SUBAGENT_ROLES)
-        adj = build_subagent_adjudication(rk, votes, dom_mk, bool(agg["role_inherited"].get(rk)), r_spec, short_labels)
+        c_spec, eff_spec = _resolve_effective_role_spec(rk, agent_role_specs)
+        is_reg = bool(eff_spec and eff_spec.get("is_subagent", True))
+        is_read_only = bool((eff_spec and eff_spec.get("is_read_only")) or rk.lower() in READONLY_SUBAGENT_ROLES or resolve_canonical_role(rk) in READONLY_CANONICAL_ROLES)
+        adj = build_subagent_adjudication(rk, votes, dom_mk, bool(rolled_inh.get(rk)), eff_spec, short_labels)
         _apply_canon_subagent_labels(adj, rv.get("recent_models"), dom_mk, canon_labels)
         dom_lbl, denom = canon_labels.get(dom_mk, dom_mk), max(1, runs)
-        l24_st = sum_slots_in_set(agg["s1_sub_steps"].get(rk), l24_slots) if has_l24 else None
-        l24_tk = sum_slots_in_set(agg["s1_sub_toks"].get(rk), l24_slots) if has_l24 else None
-        l24_cm = sum_slots_in_set(agg["s1_sub_cost"].get(rk), l24_slots) if has_l24 else None
+        l24_st = sum_slots_in_set(s1_steps.get(rk), l24_slots) if has_l24 else None
+        l24_tk = sum_slots_in_set(s1_toks.get(rk), l24_slots) if has_l24 else None
+        l24_cm = sum_slots_in_set(s1_cost.get(rk), l24_slots) if has_l24 else None
         eff_fields = extract_efficiency_fields(rv.get("rework_counters"), steps=st_s, surviving_lines=rv.get("surviving_edited_lines"), has_survival_data=rv.get("has_survival_data"), is_read_only=is_read_only, include_step_read=True)
         rv.update({
             "tok_per_day": round(tk / act_d), "tok_per_week": round(tk / act_w),
-            "avg_steps_per_run": round(st_s / denom, 1), "avg_tokens_per_run": round(tk / denom),
-            "avg_cost_usd_per_run": round((cm_s / denom) / 1_000_000.0, 4),
+            "avg_steps_per_run": round(st_s / denom, 1), "avg_tokens_per_run": round(tk / denom), "avg_cost_usd_per_run": round((cm_s / denom) / 1_000_000.0, 4),
             "min_cost_usd_per_run": round(int(rv.get("min_cost_micros_per_run", 0)) / 1_000_000.0, 4),
             "max_cost_usd_per_run": round(int(rv.get("max_cost_micros_per_run", 0)) / 1_000_000.0, 4),
             "last_run_cost_usd": round(int(rv.get("last_run_cost_micros", 0)) / 1_000_000.0, 4),
             "cost_usd_micros": cm_s, "est_cost_usd": round(cm_s / 1_000_000.0, 2),
             "share_pct": shares_pct[idx], "is_registered": is_reg, "is_read_only": is_read_only,
             "role_mode": "RO" if is_read_only else "RW", "dominant_model_key": dom_mk, "dominant_model_label": dom_lbl,
-            **adj, **eff_fields, "has_last_24h": has_l24, "last_24h_steps": l24_st, "last_24h_tokens": l24_tk,
-            "last_24h_cost_usd": round(l24_cm / 1_000_000.0, 4) if l24_cm is not None else None,
+            "target_model": str(c_spec["targetModel"]) if c_spec else str(adj.get("intended_model_label") or ""),
+            "effort": str(c_spec["effort"]) if c_spec else "", "tool_class": str(c_spec["tool_class"]) if c_spec else ("RO" if is_read_only else "RW"),
+            "pool": str(c_spec["pool"]) if c_spec else "", "legacy_aliases": sorted(str(a) for a in (rv.get("legacy_aliases") or []) if a),
+            "errors": int(rv.get("errors") or 0), **adj, **eff_fields, "has_last_24h": has_l24,
+            "last_24h_steps": l24_st, "last_24h_tokens": l24_tk, "last_24h_cost_usd": round(l24_cm / 1_000_000.0, 4) if l24_cm is not None else None,
         })
         out.append({"role": rk, **rv})
     return out
@@ -324,26 +362,16 @@ def _resolve_rate_date(end_d_iso: str, e_iso: str) -> tuple[date, str]:
 
 
 def build_model_comparison_rows(
-    agg: dict[str, Any],
-    quota_info: dict[str, Any],
-    e_iso: str,
-    l24_slots: set[str],
-    has_l24: bool,
-    *,
-    canonical_keys: list[str],
-    specs: dict[str, dict[str, Any]],
-    short_labels: dict[str, str],
-    resolve_rate_epoch_fn: Any = None,
-    bg_dir: Path | None = None,
-    model_tok_splits: dict[str, list[int]] | None = None,
-    model_cache_savings: dict[str, int] | None = None,
-    end_d_iso: str = "",
+    agg: dict[str, Any], quota_info: dict[str, Any], e_iso: str, l24_slots: set[str], has_l24: bool, *,
+    canonical_keys: list[str], specs: dict[str, dict[str, Any]], short_labels: dict[str, str],
+    resolve_rate_epoch_fn: Any = None, bg_dir: Path | None = None,
+    model_tok_splits: dict[str, list[int]] | None = None, model_cache_savings: dict[str, int] | None = None, end_d_iso: str = "",
 ) -> list[dict[str, Any]]:
     """Build 8-model workload comparison rows including token/cost shares, trailing-24h, and rate-card metrics."""
     targets = quota_info.get("target_model_allocation") or {}
-    tot_calls = max(1, sum(int(v) for v in agg["model_totals"].values()))
-    tot_tokens = max(1, sum(int(v) for v in agg["model_tokens"].values()))
-    tot_cost = max(1, sum(int(v) for v in agg["model_cost"].values()))
+    tot_calls = max(1, sum(int(v) for k, v in agg["model_totals"].items() if k not in _BUILTIN_IMAGE_MODELS))
+    tot_tokens = max(1, sum(int(v) for k, v in agg["model_tokens"].items() if k not in _BUILTIN_IMAGE_MODELS))
+    tot_cost = max(1, sum(int(v) for k, v in agg["model_cost"].items() if k not in _BUILTIN_IMAGE_MODELS))
     rate_d, rate_date_iso = _resolve_rate_date(end_d_iso, e_iso)
     rate_fn = resolve_rate_epoch_fn or resolve_rate_epoch
     eff_splits = model_tok_splits if model_tok_splits is not None else agg.get("model_tok_splits")
@@ -372,23 +400,17 @@ def build_model_comparison_rows(
         out.append({
             "model_key": mk, "label": str(tm.get("label") or sp.get("label") or mk),
             "short_label": str(sp.get("short_label") or short_labels.get(mk, mk)),
-            "pool": _normalize_pool_label(pool_raw, pool_key),
-            "pool_key": pool_key,
+            "pool": _normalize_pool_label(pool_raw, pool_key), "pool_key": pool_key,
             "vendor_family": _resolve_vendor_family(mk, sp, pool_key),
             "quota_group": str(tm.get("quota_group") or sp.get("quota_group") or "Gemini Models"),
             "rate_label": f"${epoch['input_micros'] / 1_000_000:.2f}/${epoch['output_micros'] / 1_000_000:.2f}",
             "actual_calls": ac, "est_tokens": tk_m, "cost_usd_micros": cm_m,
-            "est_cost_usd": round(cm_m / 1_000_000.0, 2),
-            "forecast_cost_micros": fm_m, "forecast_cost_usd": round(fm_m / 1_000_000.0, 2),
-            "actual_pct": ap, "token_share_pct": round((tk_m / tot_tokens) * 100.0, 1),
-            "cost_share_pct": round((cm_m / tot_cost) * 100.0, 1),
-            "target_pct": tp, "delta_pct": dp,
-            "has_last_24h": has_l24, "last_24h_steps": l24_st, "last_24h_tokens": l24_tk,
+            "est_cost_usd": round(cm_m / 1_000_000.0, 2), "forecast_cost_micros": fm_m, "forecast_cost_usd": round(fm_m / 1_000_000.0, 2),
+            "actual_pct": ap, "token_share_pct": round((tk_m / tot_tokens) * 100.0, 1), "cost_share_pct": round((cm_m / tot_cost) * 100.0, 1),
+            "target_pct": tp, "delta_pct": dp, "has_last_24h": has_l24, "last_24h_steps": l24_st, "last_24h_tokens": l24_tk,
             "last_24h_cost_usd": round(l24_cm / 1_000_000.0, 4) if l24_cm is not None else None,
             "status": "ON_TARGET" if abs(dp) <= 12.0 else ("OVER_TARGET" if dp > 12.0 else "UNDER_TARGET"),
-            "deprecated": bool(is_dep),
-            "sunset_date": sunset_dt,
-            "replacement_models": list(SUNSET_REPLACEMENTS.get(mk, ())),
+            "deprecated": bool(is_dep), "sunset_date": sunset_dt, "replacement_models": list(SUNSET_REPLACEMENTS.get(mk, ())),
         })
     enrich_model_rate_rows(out, end_d=rate_d, model_tok_splits=eff_splits, model_cache_savings=eff_savings, bg_dir=bg_dir)
     return out
@@ -415,23 +437,9 @@ def _add_pool_burn(acc: dict[str, list[int]], slots_5: set[str], slots_7: set[st
 
 
 def compute_pool_window_burn(
-    full_conv_cache: dict[str, dict[str, Any]],
-    db_convs: dict[str, dict[str, Any]],
-    quota_info: dict[str, Any],
-    now_loc: datetime,
-    *,
-    specs: dict[str, dict[str, Any]],
-    classify_fn: Any,
-    compute_cost_fn: Any,
-    split_fn: Any,
-    resolve_root_fn: Any,
-    resolve_subagent_fn: Any,
-    parent_model_map: dict[str, str],
-    main_mk: str,
-    main_switch_date: str,
-    agent_target_map: dict[str, str],
-    display_tz: Any,
-    bg_dir: Any,
+    full_conv_cache: dict[str, dict[str, Any]], db_convs: dict[str, dict[str, Any]], quota_info: dict[str, Any], now_loc: datetime, *,
+    specs: dict[str, dict[str, Any]], classify_fn: Any, compute_cost_fn: Any, split_fn: Any, resolve_root_fn: Any, resolve_subagent_fn: Any,
+    parent_model_map: dict[str, str], main_mk: str, main_switch_date: str, agent_target_map: dict[str, str], display_tz: Any, bg_dir: Any,
 ) -> dict[str, dict[str, Any]]:
     """Compute steps, tokens, and API-equivalent USD burned inside each pool's active 5h and 7d windows."""
     now_ep = now_loc.timestamp()

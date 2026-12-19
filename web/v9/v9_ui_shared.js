@@ -257,6 +257,11 @@
   }
 
   const MODEL_LABEL_RULES = [
+    [/^orchestrator[\s_.-]*\(?neon\)?$/i, "Orchestrator (Neon)"],
+    [/^orchestrator[\s_.-]*\(?carbon\)?$/i, "Orchestrator (Carbon)"],
+    [/^(?:gemini[\s_.-]*pro[\s_.-]*)?orchestrator$/i, "Orchestrator"],
+    [/^(?:gemini[\s_.-]*(?:4[\s_.-]*)?)?helium(?:[\s_.-]*(?:4|low|medium|high|xhigh))?$|^(?:model[\s_.-]*placeholder[\s_.-]*)?m55[6-9]$/i, "Gemini Helium"],
+    [/^(?:gemini[\s_.-]*)?nano[\s_.-]*banana(?:[\s_.-]*3)?$/i, "Nano Banana 3"],
     [/^(?:gemini[\s_.-]*4[\s_.-]*)?hydrogen(?:\s*4)?$/i, "Gemini 4 Hydrogen"],
     [/^(?:gemini[\s_.-]*4[\s_.-]*)?carbon(?:\s*4)?$/i, "Gemini 4 Carbon"],
     [/^(?:gemini[\s_.-]*4[\s_.-]*)?neon(?:\s*4)?$/i, "Gemini 4 Neon"],

@@ -62,7 +62,7 @@ def test_wave1_launch_card_clean_seam_worktrees_and_three_buttons() -> None:
     assert c_220["recommended_setup"]["worktree_recommendation"] == "Keep Worktree OFF"
     assert len(c_220["launch_card"].splitlines()) == 4
     assert "**Session & Branch:** Open a New IDE Chat · Keep Worktree OFF · `develop`" in c_220["launch_card"]
-    assert "**Model & Mode:** Gemini 4 Carbon · Plan · hydrogen-surgeon" in c_220["launch_card"]
+    assert "**Model & Mode:** Gemini 4 Carbon · Plan · gemini-surgeon" in c_220["launch_card"]
     assert "**Prompt:** `Run handoff repo-01`" in c_220["launch_card"]
     assert not re.search(r"\([^)]*`[^)]*\)", c_220["launch_card"])
 

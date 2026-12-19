@@ -7,6 +7,8 @@ from pathlib import Path
 import re
 from typing import Any
 
+from agy_nexus.role_aliases import resolve_canonical_role
+
 COMMON_TERMS: tuple[str, ...] = (
     "Nexus Server",
     "Praxis IDE Tools",
@@ -28,18 +30,21 @@ _BIG_HINTS = frozenset({
     "feature_update", "new_project", "staged_ide_build",
 })
 _PARTNER_SWITCH_THRESHOLD_PCT = 30.0
-_UI_CHART_HINT_RE = re.compile(r"(?:\b(?:ui|chart|charts|echarts|svg|grid|canvas|visual)\b|\.svg\b)", re.IGNORECASE)
+_UI_CHART_HINT_RE = re.compile(r"(?:\b(?:ui|chart|charts|echarts|svg|grid|canvas|visual|layout)\b|\.svg\b)", re.IGNORECASE)
 
 
 def route_surgeon_role(
     role: str = "", *, task_kind: str = "", title: str = "", files: list[str] | tuple[str, ...] | None = None,
 ) -> str:
-    """Route legacy argon-surgeon (or unspecified) tasks to neon-surgeon (UI/charts) or hydrogen-surgeon (code)."""
+    """Route everyday coding to gemini-surgeon (Gemini Helium), UI/chart/layout to gemini-specialist (Gemini 4 Neon), and normalize legacy role aliases."""
     raw = (role or "").strip()
-    if raw.lower() not in ("", "argon-surgeon", "argon"):
-        return raw
+    lowered = raw.lower()
     blob = " ".join((str(task_kind or ""), str(title or ""), " ".join(str(f) for f in (files or ()))))
-    return "neon-surgeon" if _UI_CHART_HINT_RE.search(blob) else "hydrogen-surgeon"
+    if lowered in ("", "argon"):
+        return "gemini-specialist" if _UI_CHART_HINT_RE.search(blob) else "gemini-surgeon"
+    if lowered.replace("_", "-").removesuffix(".md") == "argon-surgeon" and blob.strip():
+        return "gemini-specialist" if _UI_CHART_HINT_RE.search(blob) else "gemini-surgeon"
+    return resolve_canonical_role(raw)
 
 
 def is_compact_task(execution_mode: str = "plan", task_size_hint: str = "", handoff_mode: str = "") -> bool:
@@ -172,11 +177,10 @@ def _choose_setup_with_sw(
         why_text = f"Google {g_wk:.0f}% wk (<30%), Partner {p_wk:.0f}% wk"
     else:
         pool_name = "Gemini IDE Pool"
+        model_label = "Gemini Helium" if compact else "Gemini 4 Carbon"
         if g_wk is None:
-            model_label = "Gemini 4 Carbon"
             why_text = "Live pool telemetry unavailable; default Gemini IDE Pool"
         else:
-            model_label = "Gemini 4 Hydrogen" if compact else "Gemini 4 Carbon"
             p_tag = f"{p_wk:.0f}% wk" if p_wk is not None else "n/a"
             why_text = f"Google {g_wk:.0f}% wk, Partner {p_tag}"
 
@@ -190,7 +194,10 @@ def _choose_setup_with_sw(
         open_task_items=open_task_items, create_new_session=create_new_session, branch=branch,
         parallel_writer_active=parallel_writer_active, unmerged_side_branch=unmerged_side_branch,
     )
-    resolved_surgeon = route_surgeon_role(surgeon_role, task_kind=task_kind, title=title)
+    if use_partner and not (surgeon_role or "").strip():
+        resolved_surgeon = "partner-specialist"
+    else:
+        resolved_surgeon = route_surgeon_role(surgeon_role, task_kind=task_kind, title=title)
     recommended_setup: dict[str, Any] = {
         "task_size": "small_fix" if compact else "big_build", "path_label": path_label, "task_size_label": task_size_label,
         "pool": pool_name, "why": why_text, "model": model_label, "ide_mode": ide_mode, "surgeon_role": resolved_surgeon,
@@ -239,10 +246,18 @@ def build_launch_card(
     br = str((sw or {}).get("branch") or recommended_setup.get("branch") or "develop").strip("` ") or "develop"
     sess_rec = str((sw or {}).get("sess_rec") or recommended_setup.get("session_recommendation") or "Open a New IDE Chat").strip()
     wt_rec = str((sw or {}).get("wt_rec") or recommended_setup.get("worktree_recommendation") or "Keep Worktree OFF").strip()
-    model_label = str(recommended_setup.get("model") or "Gemini 4 Carbon").strip()
     compact = recommended_setup.get("task_size") == "small_fix"
+    model_label = str(recommended_setup.get("model") or ("Gemini Helium" if compact else "Gemini 4 Carbon")).strip()
+    if model_label == "Gemini 4 Hydrogen":
+        model_label = "Gemini Helium"
     ide_mode = str(recommended_setup.get("ide_mode") or ("Fast" if compact else "Plan")).strip()
-    agent_role = str(recommended_setup.get("surgeon_role") or recommended_setup.get("agent_role") or "hydrogen-surgeon").strip()
+    raw_role = str(recommended_setup.get("surgeon_role") or recommended_setup.get("agent_role") or "").strip()
+    if raw_role:
+        agent_role = route_surgeon_role(raw_role, task_kind=task_kind, title=title)
+    elif recommended_setup.get("pool") == "Partner IDE Pool" or "claude" in model_label.lower():
+        agent_role = "partner-specialist"
+    else:
+        agent_role = route_surgeon_role("", task_kind=task_kind, title=title)
     g_pct = _fmt_pool_pct(recommended_setup.get("gemini_weekly_remaining_pct"))
     p_pct = _fmt_pool_pct(recommended_setup.get("partner_weekly_remaining_pct"))
     q_parts = [f"Google {g_pct} wk", f"Partner {p_pct} wk"]

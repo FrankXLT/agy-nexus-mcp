@@ -18,9 +18,9 @@ DEC_1_TRANSITION_DATE = "2026-12-01"
 SUNSET_REPLACEMENTS: dict[str, tuple[str, ...]] = {"argon": ("carbon", "neon"), "flash_3_8": ("hydrogen",), "gpt_oss_120b": ("claude_sonnet_5_5",)}
 _VENDOR_BY_POOL = {"google": "Google", "claude": "Anthropic", "gpt_oss": "OpenAI"}
 _EMPTY_EPOCH: dict[str, Any] = {"input_micros": 0, "output_micros": 0, "cache_read_micros": 0, "note": ""}
-_CACHE_EPOCH = 0
-_CACHE_LOCK = threading.Lock()
-_SCOPE_TLS = threading.local()
+_BUILTIN_IMAGE_MODELS = frozenset({"nano_banana_3", "recognized"})
+_BUILTIN_IMAGE_TOKENS = ("nano banana 3", "gemini-nano-banana-3", "nano_banana_3", "nano-banana-3")
+_CACHE_EPOCH, _CACHE_LOCK, _SCOPE_TLS = 0, threading.Lock(), threading.local()
 
 
 class _CatalogBundle(NamedTuple):
@@ -190,9 +190,11 @@ def get_pool_target_split(profile: str = "ultra-20x") -> dict[str, Any]:
 
 _FAMILY_TOKEN_TABLE: tuple[tuple[str, tuple[str, ...]], ...] = (
     ("claude_opus_5_5", ("opus",)), ("claude_sonnet_5_5", ("sonnet", "claude")),
-    ("gpt_oss_120b", ("gpt", "120b")), ("neon", ("neon",)), ("hydrogen", ("hydrogen",)),
-    ("flash_3_8", ("flash", "3.8", "3.6", "m318", "m319", "m320", "m322")),
-    ("carbon", ("carbon", "m427", "m437", "m438")), ("argon", ("argon", "m417", "m418", "m419")),
+    ("gpt_oss_120b", ("gpt", "120b")), ("neon", ("neon",)),
+    ("helium", ("helium", "gemini helium", "gemini-helium", "gemini-4-helium")),
+    ("hydrogen", ("hydrogen",)), ("flash_3_8", ("flash", "3.8", "3.6", "m318", "m319", "m320", "m322")),
+    ("carbon", ("carbon", "m427", "m437", "m438", "orchestrator", "gemini-pro-orchestrator")),
+    ("argon", ("argon", "m417", "m418", "m419")),
 )
 
 
@@ -211,6 +213,8 @@ def classify_model_key_status(raw_model: str, agent_name: str = "") -> tuple[str
     if raw_up.startswith(("MODEL_PLACEHOLDER_", "MODEL_OPENAI_")):
         return "hydrogen", False
     s = f"{raw_model or ''} {agent_name or ''}".lower()
+    if any(tok in s for tok in _BUILTIN_IMAGE_TOKENS):
+        return "nano_banana_3", True
     for mk, toks in _FAMILY_TOKEN_TABLE:
         if any(tok in s for tok in toks):
             return mk, True
@@ -335,6 +339,8 @@ def _load_price_overrides(bg_dir: Path | str | None = None) -> dict[str, dict[st
 def _resolve_rate_epoch_raw(
     model_key: str, date_iso: str, *, forecast: bool = False, bg_dir: Path | str | None = None,
 ) -> tuple[dict[str, Any], bool]:
+    if model_key in _BUILTIN_IMAGE_MODELS:
+        return _EMPTY_EPOCH, False
     specs = _catalog_bundle().specs_map
     spec = specs.get(model_key) or specs.get("hydrogen") or specs["carbon"]
     epochs = spec.get("rate_epochs") or ()
@@ -400,7 +406,6 @@ def split_estimated_tokens(total_tokens: int) -> tuple[int, int, int]:
 def get_subscription_tiers(data_dir: Path | None = None) -> list[dict[str, Any]]:
     """Return normalized USD subscription tier definitions from the active model catalog."""
     from agy_nexus.tier_billing import get_subscription_tiers as _get_tiers
-
     return _get_tiers(data_dir, catalog=load_model_catalog(data_dir))
 
 
@@ -415,7 +420,6 @@ def build_billing_comparison(
 ) -> dict[str, Any]:
     """Compute Capacity-Aware Additive Subscription Billing comparison payload (USD-only)."""
     from agy_nexus.tier_billing import compute_tier_billing_comparison
-
     return compute_tier_billing_comparison(
         historical_cost_micros, forecast_cost_micros, window_days=window_days, active_days=active_days,
         active_profile=active_profile, drift_status=drift_status, model_token_splits=model_token_splits,
@@ -428,11 +432,7 @@ def build_billing_comparison(
 def format_usd(usd_or_micros: float | int, *, from_micros: bool = False) -> str:
     """Format USD amounts compactly for tables and ASCII columns."""
     val = (float(usd_or_micros or 0) / 1_000_000.0) if from_micros else float(usd_or_micros or 0.0)
-    if val >= 1000.0:
-        return f"${val:,.0f}"
-    if val >= 10.0:
-        return f"${val:.1f}"
-    return f"${val:.2f}"
+    return f"${val:,.0f}" if val >= 1000.0 else (f"${val:.1f}" if val >= 10.0 else f"${val:.2f}")
 
 
 def compute_fleet_cumulative_counts(

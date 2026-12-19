@@ -2,15 +2,16 @@
 /* AGY-Nexus /web/v9 - Deterministic Synthetic Rolling 5h/7d Decorator for Demo Snapshots */
 (() => {
   const SHORT_LABELS = {
-    carbon: "Carbon 4", neon: "Neon 4", argon: "Argon 4", hydrogen: "Hydrogen 4",
+    carbon: "Carbon 4", neon: "Neon 4", argon: "Argon 4", hydrogen: "Hydrogen 4", helium: "Helium",
     flash_3_8: "Flash 3.8", claude_opus_5_5: "Opus 5.5", claude_sonnet_5_5: "Sonnet 5.5", gpt_oss_120b: "GPT-OSS 120",
   };
   const CANON_MODELS = {
-    carbon: "Gemini 4 Carbon", neon: "Gemini 4 Neon", argon: "Gemini 4 Argon", hydrogen: "Gemini 4 Hydrogen",
+    carbon: "Gemini 4 Carbon", neon: "Gemini 4 Neon", argon: "Gemini 4 Argon", hydrogen: "Gemini 4 Hydrogen", helium: "Gemini Helium",
     flash_3_8: "Gemini 3.8 Flash", claude_opus_5_5: "Claude Opus 5.5", claude_sonnet_5_5: "Claude Sonnet 5.5", gpt_oss_120b: "GPT-OSS 120B",
   };
   const CANON_RULES = [
     [/^(?:gemini[\s_.-]*4[\s_.-]*)?hydrogen(?:\s*4)?$/i, "Gemini 4 Hydrogen"],
+    [/^(?:gemini[\s_.-]*)?helium(?:\s*4)?$/i, "Gemini Helium"],
     [/^(?:gemini[\s_.-]*4[\s_.-]*)?carbon(?:\s*4)?$/i, "Gemini 4 Carbon"],
     [/^(?:gemini[\s_.-]*4[\s_.-]*)?neon(?:\s*4)?$/i, "Gemini 4 Neon"],
     [/^(?:gemini[\s_.-]*4[\s_.-]*)?argon(?:\s*(?:4|pro))?$/i, "Gemini 4 Argon"],
@@ -19,17 +20,22 @@
     [/^(?:claude[\s_.-]*)?(?:opus[\s_.-]*5[\s_.-]*5|5[\s_.-]*5[\s_.-]*opus|opus)$/i, "Claude Opus 5.5"],
     [/^(?:gpt[\s_.-]*oss(?:[\s_.-]*120b)?|gpt[\s_.-]*120b|gpt_oss_120b)$/i, "GPT-OSS 120B"],
   ];
-  const GOOGLE_KEYS = new Set(["carbon", "neon", "argon", "hydrogen", "flash_3_8"]);
+  const GOOGLE_KEYS = new Set(["carbon", "neon", "argon", "hydrogen", "helium", "flash_3_8"]);
   const DEPRECATED_MODEL_KEYS = new Set(["argon", "flash_3_8", "gpt_oss_120b"]);
-  const MODEL_5H_WEIGHT = { carbon: 1.9, hydrogen: 2.2, neon: 1.4, argon: 0.72, flash_3_8: 1.15, claude_sonnet_5_5: 1.35, claude_opus_5_5: 0.9, gpt_oss_120b: 0.0 };
-  const MODEL_7D_WEIGHT = { carbon: 1.3, hydrogen: 1.5, neon: 1.25, argon: 0.92, flash_3_8: 1.05, claude_sonnet_5_5: 1.2, claude_opus_5_5: 1.0, gpt_oss_120b: 0.8 };
+  const MODEL_5H_WEIGHT = { carbon: 1.9, hydrogen: 2.2, helium: 1.55, neon: 1.4, argon: 0.72, flash_3_8: 1.15, claude_sonnet_5_5: 1.35, claude_opus_5_5: 0.9, gpt_oss_120b: 0.0 };
+  const MODEL_7D_WEIGHT = { carbon: 1.3, hydrogen: 1.5, helium: 1.3, neon: 1.25, argon: 0.92, flash_3_8: 1.05, claude_sonnet_5_5: 1.2, claude_opus_5_5: 1.0, gpt_oss_120b: 0.8 };
   const ROLE_MODELS = {
-    "flash-surgeon": { "5h": ["flash_3_8"], "7d": ["flash_3_8", "hydrogen"] }, "hydrogen-surgeon": { "5h": ["hydrogen"], "7d": ["hydrogen", "claude_sonnet_5_5"] },
-    "neon-surgeon": { "5h": ["neon"], "7d": ["neon", "hydrogen"] }, "argon-surgeon": { "5h": ["argon"], "7d": ["argon", "carbon"] },
-    "argon-sentinel": { "5h": ["argon"], "7d": ["argon", "carbon"] }, "carbon-sentinel": { "5h": ["carbon"], "7d": ["carbon", "argon"] },
-    "claude-sentinel": { "5h": ["claude_sonnet_5_5"], "7d": ["claude_sonnet_5_5", "argon"] }, "claude-specialist": { "5h": ["claude_sonnet_5_5"], "7d": ["claude_sonnet_5_5"] },
-    "flash-scout": { "5h": ["flash_3_8"], "7d": ["flash_3_8", "hydrogen"] }, "flash-auditor": { "5h": ["flash_3_8"], "7d": ["flash_3_8"] },
-    "argon-architect": { "5h": [], "7d": ["argon"] }, "pool-failover": { "5h": [], "7d": ["gpt_oss_120b"] },
+    "gemini-surgeon": { "5h": ["helium"], "7d": ["helium", "neon"] },
+    "repo-scout": { "5h": ["helium"], "7d": ["helium", "hydrogen"] },
+    "test-auditor": { "5h": ["helium"], "7d": ["helium"] },
+    "gemini-specialist": { "5h": ["neon"], "7d": ["neon", "helium"] },
+    "lead-architect": { "5h": [], "7d": ["carbon"] },
+    "swarm-orchestrator": { "5h": ["carbon"], "7d": ["carbon", "neon"] },
+    "primary-sentinel": { "5h": ["carbon"], "7d": ["carbon", "argon"] },
+    "secondary-sentinel": { "5h": ["neon"], "7d": ["neon", "carbon"] },
+    "partner-specialist": { "5h": ["claude_sonnet_5_5"], "7d": ["claude_sonnet_5_5"] },
+    "partner-backup": { "5h": [], "7d": ["claude_sonnet_5_5"] },
+    "partner-sentinel": { "5h": ["claude_sonnet_5_5"], "7d": ["claude_sonnet_5_5", "carbon"] },
   };
   const r1 = (v) => Number((Number(v || 0)).toFixed(1));
   const r2 = (v) => Number((Number(v || 0)).toFixed(2));
@@ -142,7 +148,7 @@
       return { google_pct: 0, partner_pct: 0, google_steps: 0, partner_steps: 0, google_tokens: 0, partner_tokens: 0, google_cost_micros: 0, partner_cost_micros: 0, top_models: [] };
     }
     const h = hashStr(`${pid}:${winName}`), gRatio = winName === "5h" ? [1.0, 0.88, 0.76, 0.65][h % 4] : [0.92, 0.82, 0.71, 0.62][h % 4];
-    const gPct = r1(gRatio * 100), pPct = r1(Math.max(0, 100 - gPct)), gPool = ["carbon", "hydrogen", "neon", "argon", "flash_3_8"];
+    const gPct = r1(gRatio * 100), pPct = r1(Math.max(0, 100 - gPct)), gPool = ["carbon", "hydrogen", "helium", "neon", "argon", "flash_3_8"];
     const m1 = gPool[h % gPool.length], m2 = gPool[(h + 2) % gPool.length];
     const pairs = pPct > 0 ? [[m1, r1(gPct * 0.68)], ["claude_sonnet_5_5", pPct], [m2, r1(gPct - r1(gPct * 0.68))]] : [[m1, 70.0], [m2, 30.0]];
     const topModels = pairs.filter(([, pct]) => pct > 0).map(([mk, pct]) => {

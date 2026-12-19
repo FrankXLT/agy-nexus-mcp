@@ -9,6 +9,16 @@
   const clean = (v) => String(v || "").replace(/[\u{1F300}-\u{1FAFF}\u2600-\u27BF\uFE0F\u200D]/gu, "").replace(/\*\*|`/g, "").replace(/\s+/g, " ").trim();
   const clearEl = (el) => { if (!el) return; if (typeof el.replaceChildren === "function") el.replaceChildren(); else while (el.firstChild) el.removeChild(el.firstChild); };
   const fmtWk = (v) => (v !== null && v !== undefined && v !== "" && Number.isFinite(Number(v)) ? `${Math.round(Number(v))}%` : "n/a");
+  const normalizeRole = (raw) => {
+    const r = clean(raw);
+    if (!r) return "";
+    return typeof V9.resolveCanonicalRole === "function" ? (clean(V9.resolveCanonicalRole(r)) || r) : r;
+  };
+  const normalizeModelModeLine = (rawLine) => {
+    const parts = clean(rawLine).split(/\s*\u00b7\s*/).filter(Boolean);
+    if (parts.length >= 3) parts[parts.length - 1] = normalizeRole(parts[parts.length - 1]);
+    return parts.join(" \u00b7 ");
+  };
 
   function parseCardLines(rawCard, launchLines) {
     const out = {};
@@ -37,7 +47,13 @@
     const handoffId = clean(e.handoff_id || e.handoffId || rec.handoff_id);
     const branch = clean(rec.branch || e.default_branch) || "develop";
     const sessionBranch = parsed.sessionBranch || `${clean(rec.session_recommendation) || "Open a New IDE Chat"} · ${clean(rec.worktree_recommendation) || "Keep Worktree OFF"} · ${branch}`;
-    const modelMode = parsed.modelMode || [clean(rec.model || e.modelName) || "Gemini 4 Carbon", clean(rec.ide_mode || e.ideMode) || "Plan", clean(rec.surgeon_role || rec.agent_role)].filter(Boolean).join(" · ");
+    const ideModeRaw = clean(rec.ide_mode || e.ideMode), isCompact = ideModeRaw.toLowerCase() === "fast" || clean(rec.task_size) === "small_fix";
+    const poolStr = clean(rec.pool || e.poolLabel || e.poolKey || e.pool), rawModel = clean(rec.model || e.modelName);
+    const isPartner = /partner|claude|opus|sonnet|anthropic/i.test(poolStr) || /claude|opus|sonnet/i.test(rawModel);
+    const modelLabel = rawModel || (isPartner ? "Claude Sonnet 5.5" : (isCompact ? "Gemini Helium" : "Gemini 4 Carbon"));
+    const ideMode = ideModeRaw || (isCompact ? "Fast" : "Plan");
+    const roleLabel = normalizeRole(rec.surgeon_role || rec.agent_role || e.surgeon_role || e.agent_role) || (isPartner ? "partner-specialist" : "gemini-surgeon");
+    const modelMode = parsed.modelMode ? normalizeModelModeLine(parsed.modelMode) : [modelLabel, ideMode, roleLabel].filter(Boolean).join(" · ");
     const qParts = [`Google ${fmtWk(rec.gemini_weekly_remaining_pct)} wk`, `Partner ${fmtWk(rec.partner_weekly_remaining_pct)} wk`];
     if (rec.background_api_run_eligible) qParts.push("Bg API Eligible"); else if (rec.api_budget_ok) qParts.push("API Budget OK");
     if (rec.path_label) qParts.push(clean(rec.path_label));

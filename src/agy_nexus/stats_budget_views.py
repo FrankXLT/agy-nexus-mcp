@@ -7,6 +7,11 @@ from pathlib import Path
 from typing import Any
 
 from agy_nexus.model_pricing import get_model_specs_map
+from agy_nexus.role_aliases import (
+    READONLY_CANONICAL_ROLES,
+    get_legacy_and_canonical_names,
+    resolve_canonical_role,
+)
 
 
 def _pct_pair(google_val: int | float, partner_val: int | float) -> dict[str, float]:
@@ -374,10 +379,11 @@ def build_rework_summary(
 
 
 REWORK_COUNTER_KEYS = ("edit_ops", "unique_files_edited", "rework_loops", "read_bytes", "failed_tool_steps", "gross_edited_lines")
-READONLY_SUBAGENT_ROLES = frozenset({
-    "flash-scout", "flash-auditor", "argon-sentinel", "carbon-sentinel",
-    "claude-sentinel", "argon-architect", "pool-failover",
-})
+READONLY_SUBAGENT_ROLES: frozenset[str] = frozenset(
+    name
+    for canonical in READONLY_CANONICAL_ROLES
+    for name in get_legacy_and_canonical_names(canonical)
+)
 EFFICIENCY_METRIC_KEYS = (
     "edit_ops", "unique_files_edited", "rework_loops", "read_bytes",
     "failed_tool_steps", "gross_edited_lines", "surviving_edited_lines",
@@ -482,4 +488,4 @@ def is_read_only_agent_frontmatter(stem: str, fm: dict[str, Any]) -> bool:
         [str(t).strip() for t in raw_tools if str(t).strip()] if isinstance(raw_tools, list)
         else ([p.strip().strip("[]\"'") for p in raw_tools.split(",") if p.strip().strip("[]\"'")] if isinstance(raw_tools, str) and raw_tools.strip() else [])
     )
-    return (not any(str(t).strip().lower() in _WRITE_TOOLS for t in tools_list)) if tools_list else (stem in READONLY_SUBAGENT_ROLES)
+    return (not any(str(t).strip().lower() in _WRITE_TOOLS for t in tools_list)) if tools_list else (resolve_canonical_role(stem) in READONLY_CANONICAL_ROLES)

@@ -502,7 +502,7 @@ def test_v48b2_remote_lease_approval_budget_and_cloud_review(tmp_path: Path, mon
 
     footer = handoff_templates.build_execution_lifecycle_footer("full", "standard", "Update auth middleware")
     step3 = footer[footer.index("3. **Audit"):]
-    assert step3.index("praxis_cloud_review") < step3.index("argon-sentinel")
+    assert step3.index("praxis_cloud_review") < step3.index("secondary-sentinel")
 
     sec_dir = ws_a / "src"
     sec_dir.mkdir(exist_ok=True)

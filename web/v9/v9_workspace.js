@@ -5,7 +5,7 @@
   const $ = (id) => document.getElementById(id);
   const isLiveAuth = () => (typeof V9.isLiveAuthenticated === "function"
     ? V9.isLiveAuthenticated() : Boolean(V9.state && !V9.state.demoMode && (V9.state.sessionUnlocked || V9.state.passphrase)));
-  let queuedFiles = [], bucketSeq = 0, docSeq = 0, initSeq = 0, activeDocPill = "tasks", uploadTargetMode = "session";
+  let bucketSeq = 0, docSeq = 0, initSeq = 0, activeDocPill = "tasks";
   let homeInspectSid = /^[a-zA-Z0-9_-]{1,64}$/.test(V9.urlParams?.get?.("session") || "") ? V9.urlParams.get("session") : "";
   let lastScopedPid = String(V9.state?.soloProject || "").trim();
 
@@ -118,6 +118,10 @@
     V9.Markdown?.renderDocument?.({ rel_path: "handoff-summary.md", content: md.join("\n") }, bucket);
   }
   async function viewDoc(relPath) {
+    if (V9.state.scratchpadDoc && relPath && relPath === V9.state.scratchpadDoc.rel_path) {
+      V9.Upload?.renderScratchpadDoc?.(V9.state.scratchpadDoc);
+      return;
+    }
     if (!relPath || !V9.state.selectedSession) return;
     if (relPath === "__handoff_summary__") { renderHandoffFallback(V9.state.bucket); return; }
     const seq = ++docSeq; V9.state.currentDocPath = relPath;
@@ -143,7 +147,9 @@
     V9.state.currentDocPath = targetPath || (activeDocPill === "handoff" ? "__handoff_summary__" : "");
     if (targetPath) { await viewDoc(targetPath); if (isStale?.()) return; }
     else if (activeDocPill === "handoff") renderHandoffFallback(bucket);
+    else if (V9.Upload?.hasScratchpadUploads?.(bucket)) { V9.Upload.renderScratchpadUpload(bucket.scratchpad_uploads, bucket.slug || bucket.repo_slug); return; }
     else V9.Markdown?.renderDocument?.(null, bucket);
+    if (activeDocPill !== "handoff" && V9.Upload?.hasScratchpadUploads?.(bucket)) V9.Upload.appendScratchpadSummary?.(bucket);
   }
   async function hydrateActiveDoc() {
     if (!String(V9.state.soloProject || "").trim() && !homeInspectSid) return;
@@ -185,10 +191,11 @@
     syncSessionSelectValues(cid);
     document.querySelectorAll("#v9NavRail [data-rail-sess]").forEach((b) => b.setAttribute("aria-current", String(b.getAttribute("data-rail-sess") === cid)));
     try {
-      const bucket = expectedDemo ? await V9.DemoAdapter.getDemoSessionBucket(cid) : await V9.apiFetch(`/web/api/sessions/${encodeURIComponent(cid)}/bucket`);
+      const rawBucket = expectedDemo ? await V9.DemoAdapter.getDemoSessionBucket(cid) : await V9.apiFetch(`/web/api/sessions/${encodeURIComponent(cid)}/bucket`);
       if (seq !== bucketSeq || Boolean(V9.state.demoMode) !== expectedDemo) return;
       if (!expectedDemo && !isLiveAuth()) return;
-      V9.state.bucket = bucket; updateSignals();
+      const bucket = V9.Upload?.mergeScratchpadIntoBucket ? V9.Upload.mergeScratchpadIntoBucket(rawBucket) : rawBucket;
+      V9.state.scratchpadDoc = null; V9.state.bucket = bucket; updateSignals();
       if (V9.Gallery) V9.Gallery.renderBucketGallery(bucket);
       maybeOpenPendingArtifact(bucket);
       await renderBucketDoc(bucket, () => seq !== bucketSeq);
@@ -294,12 +301,12 @@
     if (!pid) {
       applyDocsScopeContainers({ scoped: false, showBench: Boolean(homeInspectSid), showSessCtrl: false, scopeSub: "All Projects Rollup" });
       if ($("v9DocsHomeRollup")) renderHomeRollup(projects, tree);
-      return { scoped: false, firstSid: homeInspectSid };
+      return { scoped: false, firstSid: homeInspectSid, proj: null };
     }
     const pName = proj?.project_name || V9.ProjectView?.findProjectInBundle?.(V9.state.bundle, pid)?.project_name || pid;
     applyDocsScopeContainers({ scoped: true, showBench: true, showSessCtrl: sessions.length > 0, scopeSub: `${pName} · ${sessions.length} session${sessions.length === 1 ? "" : "s"}` });
     const curSid = V9.state.selectedSession || "", inScope = sessions.some((s) => (s.conversation_id || s.session_id) === curSid), targetSid = inScope ? curSid : (pickLatestSessionId(tree, pid) || String(sessions[0]?.conversation_id || sessions[0]?.session_id || ""));
-    return { scoped: true, firstSid: populateDocsSessionSelect(sessions, targetSid) || targetSid };
+    return { scoped: true, firstSid: populateDocsSessionSelect(sessions, targetSid) || targetSid, proj };
   }
   async function initWorkspace(forceRefresh) {
     const seq = ++initSeq, expectedDemo = Boolean(V9.state.demoMode);
@@ -318,12 +325,16 @@
       if (V9.state.wsMode !== "captures" && activeDocPill === "captures") activeDocPill = "tasks";
       syncPlanPillVisibility(V9.state.bucket); syncDocPillButtons(activeDocPill);
       applyWorkspaceMode(activeDocPill === "captures" ? "captures" : V9.state.wsMode); updateSignals();
-      const { scoped, firstSid } = syncDocsScopeUi(tree);
-      if (!firstSid) { bucketSeq += 1; docSeq += 1;
+      const { scoped, firstSid, proj } = syncDocsScopeUi(tree);
+      if (!firstSid) {
+        bucketSeq += 1; docSeq += 1;
         if (scoped) {
-          V9.state.selectedSession = null; V9.state.bucket = null; V9.state.currentDocPath = "";
+          V9.state.selectedSession = null; V9.state.bucket = null; V9.state.scratchpadDoc = null; V9.state.currentDocPath = "";
           syncPlanPillVisibility([]); syncDocPillButtons(activeDocPill); V9.Gallery?.reset?.(); V9.syncUrlState?.();
-          const el = $("v9DocContent"); if (el) el.innerHTML = `<div class="v9-empty">No sessions yet for this project. Use Upload Batch to stage files into Project Scratchpad.</div>`;
+          const slug = String(proj?.slug || proj?.repo_slug || proj?.project_slug || proj?.project_id || V9.state.soloProject || "").trim();
+          const loaded = slug && V9.Upload?.loadProjectScratchpadBucket ? await V9.Upload.loadProjectScratchpadBucket(slug, { isStale: () => seq !== initSeq || Boolean(V9.state.demoMode) !== expectedDemo }) : null;
+          if (seq !== initSeq || Boolean(V9.state.demoMode) !== expectedDemo) return;
+          if (!loaded) { const el = $("v9DocContent"); if (el) el.innerHTML = `<div class="v9-empty">No sessions yet for this project. Use Upload Batch to stage files into Project Scratchpad.</div>`; }
         }
         return;
       }
@@ -339,137 +350,13 @@
     }
   }
   function resetSensitiveState() {
-    initSeq += 1; bucketSeq += 1; docSeq += 1; queuedFiles = []; homeInspectSid = ""; lastScopedPid = "";
-    activeDocPill = "tasks"; uploadTargetMode = "session"; V9.state.docMode = "rendered";
+    initSeq += 1; bucketSeq += 1; docSeq += 1; homeInspectSid = ""; lastScopedPid = ""; activeDocPill = "tasks"; V9.state.docMode = "rendered"; V9.state.scratchpadDoc = null;
     $("v9DocRawBtn")?.setAttribute("aria-pressed", "false");
     ["v9DocsSessionCtrl", "v9UploadRefBar", "v9DocsSubbar", "v9WsWorkbench", "v9DocsHomeRollup"].forEach((id) => $(id)?.classList?.add("hidden"));
-    const dlg = $("v9UploadDialog"), inp = $("v9UploadInput");
-    if (dlg && dlg.open) dlg.close(); closeCapturesModal(); if (inp) inp.value = "";
-    ["v9DocContent", "v9DocMeta", "v9DocsScopeSub", "v9DocsHomeRollup", "v9DocsSessionSelect", "v9UploadList", "v9UploadResult", "v9UploadRefCode"].forEach((id) => { const el = $(id); if (el) el.innerHTML = ""; });
+    closeCapturesModal();
+    ["v9DocContent", "v9DocMeta", "v9DocsScopeSub", "v9DocsHomeRollup", "v9DocsSessionSelect"].forEach((id) => { const el = $(id); if (el) el.innerHTML = ""; });
     ["v9WsCount", "v9WsPaneCount"].forEach((id) => { const el = $(id); if (el) el.textContent = "0"; });
-    syncPlanPillVisibility([]); syncDocPillButtons("tasks"); setUploadTargetMode("session"); setSubView("docs", { skipUrlSync: true });
-  }
-  const projKey = (p) => String((p && (p.slug || p.project_slug || p.project_id || p.project_name)) || "");
-  function setUploadTargetMode(mode) {
-    uploadTargetMode = mode === "project_scratchpad" ? "project_scratchpad" : "session";
-    const isPad = uploadTargetMode === "project_scratchpad", sessSel = $("v9UploadSessionSelect"), projSel = $("v9UploadProjectSelect"), titleEl = $("v9UploadTitle"), resEl = $("v9UploadResult");
-    document.querySelectorAll("[data-v9-upload-target]").forEach((b) => b.setAttribute("aria-pressed", String(b.getAttribute("data-v9-upload-target") === uploadTargetMode)));
-    if (sessSel) { sessSel.disabled = isPad; sessSel.closest("label")?.classList?.toggle("hidden", isPad); }
-    if (titleEl) titleEl.textContent = isPad ? "Stage Project Scratchpad" : "Stage Session Captures";
-    if (resEl && !V9.state.demoMode && !V9.isStaticShowcase?.() && $("v9UploadRefBar")?.classList.contains("hidden")) {
-      resEl.textContent = isPad ? `Shared Project Scratchpad (.projects/${projSel?.value || "<slug>"}/scratch)` : "";
-    }
-  }
-  function populateUploadSessions(projSel, sessSel, preferredCid) {
-    if (!sessSel) return;
-    const proj = getDocProjects().find((p) => projKey(p) === (projSel ? projSel.value : ""));
-    sessSel.innerHTML = ""; sessSel.appendChild(mkEl("option", { value: "auto" }, "Latest session in project"));
-    let matched = false;
-    (Array.isArray(proj?.sessions) ? proj.sessions : []).forEach((s) => {
-      const cid = String(s?.conversation_id || s?.session_id || ""); if (!cid) return;
-      sessSel.appendChild(mkEl("option", { value: cid }, `${String(s.title || cid.slice(0, 8))} (${cid.slice(0, 8)})`));
-      if (preferredCid && cid === preferredCid) matched = true;
-    });
-    sessSel.value = matched ? preferredCid : "auto";
-  }
-  function populateUploadTargets() {
-    const projSel = $("v9UploadProjectSelect"), sessSel = $("v9UploadSessionSelect"), projects = getDocProjects();
-    if (projSel) {
-      projSel.innerHTML = "";
-      projects.forEach((p) => { const k = projKey(p); if (k) projSel.appendChild(mkEl("option", { value: k }, p.project_name || k)); });
-      const curCid = V9.state.selectedSession || "", owner = curCid ? projects.find((p) => (p.sessions || []).some((s) => (s.conversation_id || s.session_id) === curCid)) : null;
-      const pref = String(V9.state.soloProject || V9.state.selectedProject || V9.state.selectedProjectId || V9.state.bucket?.project_id || (owner ? projKey(owner) : "") || "");
-      const hit = pref ? projects.find((p) => projKey(p) === pref || p.project_id === pref || p.slug === pref) : null;
-      if (hit) projSel.value = projKey(hit); else if (projSel.options.length) projSel.value = projSel.options[0].value;
-    }
-    populateUploadSessions(projSel, sessSel, V9.state.selectedSession || "");
-  }
-  function setUploadFiles(fileList) {
-    const listEl = $("v9UploadList"), submitBtn = $("v9UploadSubmitBtn");
-    queuedFiles = Array.from(fileList || []).slice(0, 30);
-    if (listEl) listEl.textContent = queuedFiles.length ? `${queuedFiles.length} file(s): ${queuedFiles.map((f) => f.name).join(", ")}` : "No files queued.";
-    if (submitBtn) submitBtn.disabled = queuedFiles.length === 0 || V9.state.demoMode;
-  }
-  function openUploadWithFiles(fileList) {
-    const dlg = $("v9UploadDialog"), inp = $("v9UploadInput"), resEl = $("v9UploadResult"), refBar = $("v9UploadRefBar"), refCode = $("v9UploadRefCode");
-    if (inp) inp.value = ""; if (refBar) refBar.classList.add("hidden"); if (refCode) refCode.textContent = "";
-    populateUploadTargets(); setUploadTargetMode("session"); setUploadFiles(fileList || []);
-    if (resEl) resEl.textContent = V9.isStaticShowcase?.() ? "Read-only interactive showcase — file staging is disabled in static preview." : (V9.state.demoMode ? "Demo preview mode: unlock live session to upload files." : "");
-    if (dlg && !dlg.open) dlg.showModal();
-  }
-  function bindWorkspaceDropzones() {
-    const zones = ["v9GalPane", "v9WsWorkbench"].map((id) => $(id)).filter(Boolean), clearAll = () => zones.forEach((z) => z.classList.remove("is-drop-over"));
-    zones.forEach((el) => {
-      el.addEventListener("dragover", (e) => { const t = e.dataTransfer?.types; if (t && !Array.from(t).includes("Files")) return; e.preventDefault(); el.classList.add("is-drop-over"); });
-      el.addEventListener("dragleave", (e) => { if (!e.relatedTarget || !el.contains(e.relatedTarget)) el.classList.remove("is-drop-over"); });
-      el.addEventListener("drop", (e) => { e.preventDefault(); e.stopPropagation(); clearAll(); if (e.dataTransfer?.files?.length) openUploadWithFiles(e.dataTransfer.files); });
-    });
-  }
-  function renderScratchpadUpload(r, fallbackSlug) {
-    const rawFiles = Array.isArray(r?.files) ? r.files : (Array.isArray(r?.uploaded) ? r.uploaded : []);
-    if (!rawFiles.length) return;
-    const slug = String(r?.project_slug || fallbackSlug || "project"), scope = String(r?.media_scope || `project:${slug}`), relBase = String(r?.relative_folder || (r?.folder_name ? `scratch/${r.folder_name}` : "scratch")).replace(/\/+$/, "");
-    const images = rawFiles.filter((f) => f && f.signed_url).map((f) => { const n = String(f.saved_name || f.original_name || f.name || "capture"); return { name: n, scope, rel_path: String(f.rel_path || `${relBase}/${n}`), signed_url: String(f.signed_url), size: Number(f.bytes ?? f.size ?? 0), category: "scratchpad" }; });
-    const base = V9.state.bucket && typeof V9.state.bucket === "object" ? V9.state.bucket : { conversation_id: "", repo_slug: slug, visual_artifacts: [], repo_visual_assets: [], artifacts: [] };
-    if (images.length) {
-      const prev = Array.isArray(base.visual_artifacts) ? base.visual_artifacts : [], seen = new Set(prev.map((x) => x && (x.signed_url || `${x.scope}::${x.rel_path}`)));
-      V9.state.bucket = { ...base, visual_artifacts: [...images.filter((x) => !seen.has(x.signed_url) && !seen.has(`${x.scope}::${x.rel_path}`)), ...prev] }; V9.Gallery?.renderBucketGallery?.(V9.state.bucket);
-    }
-    if (!V9.state.selectedSession && V9.Markdown?.renderDocument) {
-      $("v9DocsSubbar")?.classList?.remove("hidden"); $("v9WsWorkbench")?.classList?.remove("hidden");
-      const lines = [`# Project Scratchpad (${slug})`, "", ...(r?.app_prompt ? [String(r.app_prompt), ""] : []), ...rawFiles.map((f) => { const nm = String(f.original_name || f.saved_name || f.name || "file").replace(/[\[\]()]/g, ""); return `- **${nm}** (${f.size_formatted || V9.fmtBytes?.(f.bytes ?? f.size ?? 0) || ""})${f.signed_url ? ` — ![${nm}](${f.signed_url})` : ""}`; })];
-      V9.Markdown.renderDocument({ rel_path: `${relBase}/INDEX.md`, content: lines.join("\n") }, V9.state.bucket || base, (url, alt) => V9.Lightbox?.openSingle?.([{ name: alt, signed_url: url, rel_path: url }], 0));
-    }
-  }
-  async function submitUploadBatch() {
-    const projSel = $("v9UploadProjectSelect"), sessSel = $("v9UploadSessionSelect"), submitBtn = $("v9UploadSubmitBtn"), resEl = $("v9UploadResult");
-    const refBar = $("v9UploadRefBar"), refCode = $("v9UploadRefCode"), projVal = projSel?.value || "", projObj = getDocProjects().find((p) => projKey(p) === projVal);
-    const projSlug = projObj?.slug || projObj?.repo_slug || projKey(projObj) || projVal, projId = projObj?.project_id || projVal, sessId = sessSel?.value || "";
-    const isPad = uploadTargetMode === "project_scratchpad", useWs = isPad || (Boolean(projSel || sessSel) && Boolean(projVal || sessId));
-    if (!queuedFiles.length || V9.state.demoMode || (!useWs && !V9.state.selectedSession)) return;
-    const fd = new FormData();
-    queuedFiles.forEach((f) => fd.append("files", f));
-    const lbl = $("v9UploadLabelInput")?.value.trim() || "";
-    if (lbl) fd.append("label", lbl);
-    fd.append("target_mode", uploadTargetMode);
-    if (projSlug) fd.append("project_slug", projSlug);
-    if (projId) fd.append("project_id", projId);
-    if (!isPad && sessId) fd.append("session_id", sessId);
-    const url = useWs ? "/web/api/workspaces/upload" : `/web/api/sessions/${encodeURIComponent(V9.state.selectedSession)}/upload`;
-    if (submitBtn) submitBtn.disabled = true;
-    try {
-      const prevCid = V9.state.selectedSession, r = await V9.apiFetch(url, { method: "POST", body: fd });
-      if (resEl) resEl.textContent = `Uploaded ${r.file_count || queuedFiles.length} file(s) -> ${r.folder_name || "uploads"}`;
-      const refText = String(r.app_prompt || r.batch_folder || r.relative_folder || "").trim();
-      if (refCode) refCode.textContent = refText;
-      if (refBar) refBar.classList.toggle("hidden", !refText);
-      const targetCid = r.conversation_id || prevCid;
-      if (isPad || r.target_mode === "project_scratchpad") renderScratchpadUpload(r, projSlug);
-      else if (targetCid) {
-        if (targetCid !== prevCid && r.project_id) { V9.state.selectedProjectId = r.project_id; V9.state.openProjects?.add?.(r.project_id); }
-        await selectSession(targetCid);
-        if (targetCid !== prevCid) { V9.syncUrlState?.(); V9.Hierarchy?.renderHierarchy?.(V9.state.bundle); }
-      }
-    } catch (err) {
-      if (err.status === 401 || err.status === 403) { V9.handleUnauthorized?.("Session locked (401) — enter passphrase to upload."); return; }
-      if (resEl) resEl.textContent = `Upload error: ${err.message}`;
-    } finally { if (submitBtn) submitBtn.disabled = false; }
-  }
-  function bindUploadModal() {
-    const dlg = $("v9UploadDialog"), drop = $("v9UploadDrop"), inp = $("v9UploadInput"), projSel = $("v9UploadProjectSelect"), sessSel = $("v9UploadSessionSelect");
-    $("v9OpenUploadBtn")?.addEventListener("click", () => openUploadWithFiles([]));
-    $("v9UploadCloseBtn")?.addEventListener("click", () => dlg?.close());
-    $("v9UploadCancelBtn")?.addEventListener("click", () => dlg?.close());
-    document.querySelectorAll("[data-v9-upload-target]").forEach((b) => b.addEventListener("click", () => setUploadTargetMode(b.getAttribute("data-v9-upload-target"))));
-    $("v9UploadCopyRefBtn")?.addEventListener("click", () => { const t = $("v9UploadRefCode")?.textContent || ""; if (t) V9.copyText(t, "Reference copied"); });
-    projSel?.addEventListener("change", () => { populateUploadSessions(projSel, sessSel, V9.state.selectedSession || ""); if (uploadTargetMode === "project_scratchpad") setUploadTargetMode("project_scratchpad"); });
-    drop?.addEventListener("click", () => inp?.click());
-    drop?.addEventListener("dragover", (e) => { e.preventDefault(); drop.classList.add("is-over"); });
-    drop?.addEventListener("dragleave", () => drop.classList.remove("is-over"));
-    drop?.addEventListener("drop", (e) => { e.preventDefault(); drop.classList.remove("is-over"); setUploadFiles(e.dataTransfer?.files); });
-    inp?.addEventListener("change", () => setUploadFiles(inp.files));
-    $("v9UploadSubmitBtn")?.addEventListener("click", submitUploadBatch);
-    bindWorkspaceDropzones();
+    syncPlanPillVisibility([]); syncDocPillButtons("tasks"); V9.Upload?.resetState?.(); setSubView("docs", { skipUrlSync: true });
   }
   function bindWorkspaceControls() {
     document.querySelectorAll("[data-v9-wsmode]").forEach((btn) => btn.addEventListener("click", () => applyWorkspaceMode(btn.getAttribute("data-v9-wsmode"))));
@@ -488,12 +375,13 @@
     $("v9CapturesCloseBtn")?.addEventListener("click", () => { closeCapturesModal(); applyWorkspaceMode(V9.state.wsMode); });
     $("v9CapturesDialog")?.addEventListener("close", (e) => { if (!e.currentTarget?.open) { closeCapturesModal(); applyWorkspaceMode(V9.state.wsMode); } });
     window.addEventListener("v9-theme-changed", () => { if (V9.state.cockpitView === "docs" && (V9.state.bucket || V9.state.selectedSession)) hydrateActiveDoc(); });
-    bindUploadModal();
+    V9.Upload?.bindUploadModal?.();
   }
   bindWorkspaceControls();
   V9.Workspace = {
-    initWorkspace, selectSession, updateSessionCountBadges, resetSensitiveState, pickLatestSessionId, setSubView, updateSignals,
-    openUploadWithFiles, selectDocPill, findDocForCategory, hydrateActiveDoc,
+    initWorkspace, selectSession, updateSessionCountBadges, resetSensitiveState, pickLatestSessionId, setSubView, updateSignals, selectDocPill, findDocForCategory, hydrateActiveDoc,
+    openUploadWithFiles: (...args) => V9.Upload?.openUploadWithFiles?.(...args),
+    ensureDocsVisible: () => { $("v9DocsSubbar")?.classList?.remove("hidden"); $("v9WsWorkbench")?.classList?.remove("hidden"); if (activeDocPill === "captures") { activeDocPill = "tasks"; syncDocPillButtons(activeDocPill); } applyWorkspaceMode(window.innerWidth >= 760 ? "split" : V9.state.wsMode); },
     clearHomeInspect: () => { homeInspectSid = ""; lastScopedPid = String(V9.state.soloProject || "").trim(); },
     syncResponsiveMode: () => (V9.state.cockpitView === "relays" ? closeCapturesModal() : applyWorkspaceMode(V9.state.wsMode)),
   };

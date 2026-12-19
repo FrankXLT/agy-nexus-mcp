@@ -65,7 +65,7 @@ def test_wave2_two_file_price_book_override_accept_reset_and_auto_retire(tmp_pat
     cat, led = catalog_sync.load_bundled_catalog_pair()
     assert int(cat["catalog_revision"]) >= 2 and cat.get("updated_at")
     assert all("rate_epochs" not in m and isinstance(m.get("public_api"), dict) and isinstance(m.get("antigravity_ide"), dict) for m in cat["models"])
-    assert len(led.get("models") or {}) == 8
+    assert len(led.get("models") or {}) == 9 and "helium" in (led.get("models") or {})
     assert catalog_sync.validate_catalog_pair(cat, led) == []
 
     merged = model_pricing.load_model_catalog(data_dir=tmp_path)
@@ -184,6 +184,10 @@ def test_wave2_subagent_adjudication_and_unmapped_model_detection(tmp_path: Path
     bg_dir = d_dir / "sidecar_data" / "ag-bridge-bg"
     cfg_dir = tmp_path / "cfg"
     (cfg_dir / "agents").mkdir(parents=True)
+    (cfg_dir / "agents" / "claude-sentinel.md").write_text(
+        "---\nname: claude-sentinel\nmodel: inherit\ntargetModel: Claude Sonnet 5.5\n---\n",
+        encoding="utf-8",
+    )
     bg_dir.mkdir(parents=True)
     (d_dir / "antigravity_state.pbtxt").write_text('last_selected_agent_model: "MODEL_PLACEHOLDER_M427"\n', encoding="utf-8")
 
@@ -201,7 +205,7 @@ def test_wave2_subagent_adjudication_and_unmapped_model_detection(tmp_path: Path
             {"type": "PLANNER_RESPONSE", "created_at": ts, "content": "auditing diff", "input_tokens": 2000, "output_tokens": 300},
         ]),
         (sub_ok, [
-            {"type": "PLANNER_RESPONSE", "created_at": ts, "model": "MODEL_PLACEHOLDER_M527", "content": "pytest pass", "input_tokens": 800, "output_tokens": 100},
+            {"type": "PLANNER_RESPONSE", "created_at": ts, "model": "MODEL_PLACEHOLDER_M556", "content": "pytest pass", "input_tokens": 800, "output_tokens": 100},
         ]),
     ):
         tpath = brain_dir / cid / ".system_generated" / "logs" / "transcript.jsonl"
@@ -227,11 +231,11 @@ def test_wave2_subagent_adjudication_and_unmapped_model_detection(tmp_path: Path
         period="current_month", include_ascii=False,
     )
     subs = {r["role"]: r for r in bundle["subagent_list"]}
-    cs = subs["claude-sentinel"]
-    fa = subs["flash-auditor"]
+    cs = subs["partner-sentinel"]
+    fa = subs["test-auditor"]
     assert cs["model_diverged"] is True and cs["adjudication_status"] == "REDIRECTED"
     assert cs["intended_model_key"] == "claude_sonnet_5_5" and cs["actual_model_key"] == "carbon"
-    assert "Intended: Sonnet 5.5" in cs["adjudication_text"] and "Carbon 4 (inherited)" in cs["adjudication_text"]
+    assert "Intended: Claude Sonnet 5.5" in cs["adjudication_text"] and "Carbon 4 (inherited)" in cs["adjudication_text"]
     assert fa["model_diverged"] is False and fa["adjudication_status"] == "ALIGNED"
 
     unmapped = bundle["unmapped_models"]
@@ -258,7 +262,7 @@ def test_wave2_subagent_adjudication_and_unmapped_model_detection(tmp_path: Path
     assert len(raw.encode("utf-8")) < 20_000
     parsed = json.loads(raw)
     assert parsed["unmapped_models"][0]["id"] == "MODEL_PLACEHOLDER_M610"
-    assert any(a["role"] == "claude-sentinel" and a["diverged"] is True for a in parsed["subagent_adjudication"])
+    assert any(a["role"] == "partner-sentinel" and a["diverged"] is True for a in parsed["subagent_adjudication"])
 
 
 def test_wave2_catalog_sync_script_workflow_and_docs(monkeypatch: pytest.MonkeyPatch) -> None:

@@ -505,8 +505,8 @@ def test_mode_a_upload_405_symlink_limit_and_pins_recovery(tmp_path: Path, brain
         h, s, d = _asgi_call(up_path, "GET")
         assert (h, s, d["ok"]) == (True, 405, False)
 
-    # 2. Content-Length exceeding MAX_BATCH_BYTES + 4096 aborts 413 before full buffering
-    too_big = uploads.MAX_BATCH_BYTES + 8192
+    # 2. Content-Length exceeding base64-aware JSON wire limit aborts 413 before full buffering
+    too_big = int(uploads.MAX_BATCH_BYTES * 4 / 3) + 65536 + 1024
     h_big, s_big, d_big = _asgi_call(
         "/web/api/workspaces/upload", "POST",
         headers=[(b"content-type", b"application/json"), (b"content-length", str(too_big).encode())],

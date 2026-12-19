@@ -1,6 +1,6 @@
-# AGY-Nexus MCP — User Workflows & Operational Baseline (`v5.4.1`)
+# AGY-Nexus MCP — User Workflows & Operational Baseline (`v5.4.2`)
 
-This index defines the primary user journeys, shared vocabulary, and operational invariants for **AGY-Nexus MCP** (`agy-nexus-mcp` `v5.4.1`, building on the `v5.4.0` baseline). It is organized as a **Modular Workflow Index** (`docs/WORKFLOWS.md` + `docs/workflows/*.md`) so AI coding assistants (Gemini Web/Mobile, Antigravity, and subagents) read the complete `WF-01..WF-12` baseline without truncation and drill into companion runbooks when needed.
+This index defines the primary user journeys, shared vocabulary, and operational invariants for **AGY-Nexus MCP** (`agy-nexus-mcp` `v5.4.2`, building on the `v5.4.1` baseline). It is organized as a **Modular Workflow Index** (`docs/WORKFLOWS.md` + `docs/workflows/*.md`) so AI coding assistants (Gemini Web/Mobile, Antigravity, and subagents) read the complete `WF-01..WF-12` baseline without truncation and drill into companion runbooks when needed.
 
 ---
 
@@ -64,7 +64,7 @@ This index defines the primary user journeys, shared vocabulary, and operational
 
 ---
 
-## Workflow 1: WF-01 — Voice & Mobile Session Check-Ins & Read-In (`v5.1.0 / v5.2.1 / v5.3.1 / v5.4.1`)
+## Workflow 1: WF-01 — Voice & Mobile Session Check-Ins & Read-In (`v5.1.0 / v5.2.1 / v5.3.1 / v5.4.1 / v5.4.2`)
 
 ### User Goal
 Ask Gemini from mobile or desktop for an immediate, accurate status check-in on any project or session without risking unintended edits, build restarts, or verbose jargon dumps.
@@ -84,13 +84,14 @@ Mobile check-ins must stay strictly read-only, fit `390px` screens cleanly, and 
 3. **Delta Read-In, Wire Caps & Visual Verification Links**:
    - `load_session_into_gemini(last_seen_step=...)`, `inspect_git_diff(git_tree_hash=...)` (`< 1 KB` unchanged fast path), 64-line Unicode sanitization, and `symbol:<path>#<sym>` AST slices keep responses `< 20 KB` (`17.5 KB` `get_session_tree` and `polyglot_map` caps).
    - Responses emit `workflow_status`, `WF-01..WF-NN` + `Common Terms`, **7-day** `%3A`-encoded `/web/media/` HTTPS links (**Percent-Encoded Media Scope**), `gallery_url` (**Signed Session Gallery Page**), **Top-Level Verified URL List** (`verified_urls`), **Embedded Plain-Label Web Links**, lightbox `pins`, and **Opt-In Gemini VM Visual Audit** (`Google-Agent` + `view_file`).
-4. **Two-Speed Mobile Reply & Plain-Prose Identifier Translation (`v5.4.1`)**:
+4. **Two-Speed Mobile Reply, Plain-Prose Translation & Timed Follow-Ups (`v5.4.1 / v5.4.2`)**:
    - All 15 Nexus tools enforce **Two-Speed Mobile Reply** (`Fast Scan` headline + 3-bullet **Roadmap Tally** [`Just finished`, `Now`, `Up next`] + bold-lead bullets -> `Key Details and Notes` -> `Receipt` -> `@Agy Nexus Mcp` `<FollowUp` / `<ElicitationsGroup>` chip) and **Plain-Prose Identifier Translation** (translating functions, flags, error codes, and paths into plain prose; backticks strictly for runnable commands; UUIDs strictly inside hidden `query` attributes; `v5.4.0` / `v5.4.1` parity).
+   - Running and headless check-in follow-up buttons display concrete **wall-clock check-in target times** so mobile callers know when to tap back for an update.
 5. **Detailed Runbook**: [WF-01 Detailed Runbook](workflows/wf_01_05_sessions_handoffs.md#wf-01)
 
 ---
 
-## Workflow 2: WF-02 — Clear Stage-Specific Handoffs (`v5.1.0 / v5.2.1 / v5.3.1 / v5.4.1`)
+## Workflow 2: WF-02 — Clear Stage-Specific Handoffs (`v5.1.0 / v5.2.1 / v5.3.1 / v5.4.1 / v5.4.2`)
 
 ### User Goal
 Delegate scoped work to Antigravity in clear human prose using four modes (`feature_update`, `new_project`, `bug_or_visual_fix`, `release_closeout`) with deterministic routing and zero cross-lane collisions.
@@ -106,14 +107,14 @@ Line-number code dumps caused a historical **42.6% rework rate**. Binding `WF-XX
    - `praxis_handoff_inbox` projects `< 4 KB` headers; `send_handoff_and_resume` enforces **Home Lane Kickoff Guard** (`CROSS_LANE_EXECUTION_BLOCKED`) and attaches the 4-line **Data-Only Launch Card** + `ready_to_run` chips; `praxis_claim_handoff` enforces **Workspace Claim Guard** (`WORKSPACE_MISMATCH`) and `320`/`450–500` seam warnings.
 3. **Surgical Fast-Path vs. 4-Step `plan` Coercion**:
    - Compact non-security fixes and `release_closeout` (**Fast-Closeout Preservation**) stay on **Surgical Fast-Path** (`< 250` Main Chat steps, **Hydrogen-First Surgeon Routing**, `< 18 KB` `praxis_review_bundle`), while `new_project`, multi-deliverable `feature_update`, `>= 6,500`-char specs, or security/auth changes coerce to full `plan` + `praxis_cloud_review` / sentinel review.
-4. **Headless 9-Second Polling, 450–500-Step Rotation & Plain-Prose Replies (`v5.4.1`)**:
+4. **Headless 9-Second Polling, 450–500-Step Rotation, Timed Follow-Ups & Plain-Prose Replies (`v5.4.1 / v5.4.2`)**:
    - Headless runs without a live GUI tab execute commands via **Foreground 9-Second Polling** (`WaitMsBeforeAsync=9000`) so agents avoid intermediate idle planner responses before short commands finish.
-   - Clean sessions rotate proactively via **450-to-500-Step Session Rotation** (`create_new_session=True` + `retire_session=True`) ahead of `700`-step limits, and replies apply **Plain-Prose Identifier Translation** + **Two-Speed Mobile Reply**.
+   - Clean sessions rotate proactively via **450-to-500-Step Session Rotation** (`create_new_session=True` + `retire_session=True`) ahead of `700`-step limits, running/headless handoff follow-up buttons carry **wall-clock check-in target times**, and replies apply **Plain-Prose Identifier Translation** + **Two-Speed Mobile Reply**.
 5. **Detailed Runbook**: [WF-02 Detailed Runbook](workflows/wf_01_05_sessions_handoffs.md#wf-02)
 
 ---
 
-## Workflow 3: WF-03 — Overwatch Analytics Across Form Factors (`v5.2.1 / v5.4.0 / v5.4.1`)
+## Workflow 3: WF-03 — Overwatch Analytics Across Form Factors (`v5.2.1 / v5.4.0 / v5.4.1 / v5.4.2`)
 
 ### User Goal
 Monitor operational telemetry, live quota burndowns, workload calipers, and client billing across phone (`390px`), unfolded foldable (`860px–900px`), and desktop (`1440px–2560px+`) viewports.
@@ -125,16 +126,16 @@ Clean separation between operational `Analytics` (`Steps · Tokens`) and financi
 1. **Passkey-Only External Auth & 6-Tab Cockpit**:
    - `_resolve_html_boot_auth` omits password controls off `AGY_RECOVERY_ALLOWED_IPS` (`403 RECOVERY_IP_NOT_ALLOWED`); approved IPs validate `< 10ms` with `HttpOnly SameSite=Strict` cookies.
    - Row 1 houses scope picker, `Launch`, monochrome `#v9PoolJumpBtn` + `#v9PoolPopover`, Bell `#v9NoticeBtn`, and `#v9ProfileBtn` (`#v9ProfileDrawer`); Row 2 renders `Analytics · Billing Metrics · Handoffs · Relays · Docs & Captures · Git` (collapsing `< 680px` into the `56px` mobile bottom dock) with `window.scrollY` persistence and `#v9Row2RepoLink`.
-2. **Ordered `Analytics`, Heatmaps, Pacers & `Billing Metrics`**:
-   - Orders `#v9KpiGrid` (`Steps and Tools`, `Tokens and Cache`, `Live Pool Headroom`, `Use in IDE` / scoped `Project Throughput`, `Session & Context Health`, `Workspace MCPs`) -> `Activity Heatmap` (`Jan 1–Dec 31` `>= 52w`, `3px` gutter, `1px` `<svg>` stepped month divider, `inset 0 0 0 2px` ring, grayscale `is-out`) -> `Live Quota & Burndown` / flat `#v9ScopedPacerBar` -> `Model` / `Subagent` / `Top Projects` calipers -> `MCP Wire Footprint` (`log`-X scatter + `Top MCP Sub-Tools`) -> `Errors` -> `Activity by Hour of Day` -> `Efficiency & Rework`.
-   - `Billing Metrics` delivers `$0.00` Market Value reconciliation across `Subscription Break-Even`, `Daily Cost by Model`, and `Client & Project Cost Breakdown`.
+2. **Ordered `Analytics`, Heatmaps, Pacers & `Billing Metrics` (`v5.4.2`)**:
+   - Orders `#v9KpiGrid` (`Steps and Tools`, `Tokens and Cache`, `Live Pool Headroom`, `Use in IDE` / scoped `Project Throughput`, `Session & Context Health`, `Workspace MCPs`) -> `Activity Heatmap` (`Jan 1–Dec 31` `>= 52w`, `3px` gutter, `1px` `<svg>` stepped month divider, `inset 0 0 0 2px` ring, grayscale `is-out`) -> `Live Quota & Burndown` / flat `#v9ScopedPacerBar` -> `Model` / `Subagent` (**11-role subagent rollup**) / `Top Projects` calipers -> `MCP Wire Footprint` (`log`-X scatter + `Top MCP Sub-Tools`) -> `Errors` -> `Activity by Hour of Day` -> `Efficiency & Rework`.
+   - `Billing Metrics` delivers `$0.00` Market Value reconciliation across `Subscription Break-Even`, `Daily Cost by Model`, and `Client & Project Cost Breakdown`, backed by **PriceBook `r3`** (`Gemini Helium` rates) and the **11-role subagent rollup**.
 3. **Density, Corners, 4 Palettes & Accordion Parity (`v5.3.0 / v5.4.0`)**:
    - Reconnects **`Balanced`** (`d2`, `42–44px` rows) vs. **`Compact`** (`d3`, `32–36px` rows) across Analytics tables, KPI strips, and Pacers with coalesced `rAF` resize sync, **Corners Dial** (`Sharp` / `Subtle` / `Rounded`), 4 Light/Dark palettes, Pass 6 mobile phone polish, and cross-tab parity with **Wave 3 Inline `Relays` Accordion**.
 4. **Detailed Runbook**: [WF-03 Detailed Runbook](workflows/wf_03_06_09_studio_and_site.md#wf-03)
 
 ---
 
-## Workflow 4: WF-04 — Unified Scope Docs & Captures, Handoffs & Project Scratchpad (`v5.2.0 / v5.2.1 / v5.4.0`)
+## Workflow 4: WF-04 — Unified Scope Docs & Captures, Handoffs & Project Scratchpad (`v5.2.0 / v5.2.1 / v5.4.0 / v5.4.2`)
 
 ### User Goal
 Inspect session docs (`Tasks · Plan · Handoff · Workflows · Captures`), annotate screenshots with optional-text `#1`/`#2`/`#3` pins, batch-upload captures (`Active Session` or `Project Scratchpad`), and export crisp stitched sheets or archives.
@@ -146,8 +147,8 @@ Keeps document reading, visual pin feedback, and multi-image Gemini exports uncl
 1. **Single Sub-Bar, Synchronous Scope Guard & Isolated Grids**:
    - `#v9DocsSubbar` and `#v9WsWorkbench` default `.hidden` synchronously on frame one when `All Projects` is active (`#v9DocsHomeRollup` shown).
    - Scoped galleries separate session captures from collapsed **Shared Repo Assets** (`#v9GalAllBtn` targets strictly `sessionCaps`).
-2. **Tap-to-Pin Lightbox, Uploads & `3072×3072` Batch Exports**:
-   - Users tap screenshots to place `#1`/`#2`/`#3` pins (`x_pct`, `y_pct`, optional `note`/`companion_note` in `0600` `image_pins.py`) without forced modals, upload to `brain/<conv_id>/scratch/` or `.projects/<slug>/scratch/`, and export `2`/`4`/`8` lossless `3072×3072` sheets via **Share Sheets (K)**, **`⬇ Sheets (K)`**, **`⬇ PNGs (N)`**, or **`⬇ ZIP (N)`**.
+2. **Tap-to-Pin Lightbox, Scratchpad Fallback Uploads & `3072×3072` Batch Exports (`v5.4.2`)**:
+   - Users tap screenshots to place `#1`/`#2`/`#3` pins (`x_pct`, `y_pct`, optional `note`/`companion_note` in `0600` `image_pins.py`) without forced modals, upload to `brain/<conv_id>/scratch/` or `.projects/<slug>/scratch/` (with **retired or zero-session repo uploads** automatically falling back to **Project Scratchpad** and surfacing in **Docs & Captures**), and export `2`/`4`/`8` lossless `3072×3072` sheets via **Share Sheets (K)**, **`⬇ Sheets (K)`**, **`⬇ PNGs (N)`**, or **`⬇ ZIP (N)`**.
 3. **Density Reconnection & Mobile Lightbox (`v5.4.0`)**:
    - Reconnects **`Balanced`** (`d2`) vs. **`Compact`** (`d3`) spacing across `#v9HandoffsView` (2-line inbox + `#v9HandoffDrawer`), `#v9DocsHomeRollup`, and `#v9DocsSubbar`, while `< 640px` `#v9LightboxDialog` reflows into a two-band header with clean filename truncation.
 4. **Detailed Runbook**: [WF-04 Detailed Runbook](workflows/wf_01_05_sessions_handoffs.md#wf-04)

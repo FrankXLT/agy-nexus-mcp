@@ -467,7 +467,7 @@ def test_ui_lock_cat5_backend_reconciliation_and_invariants(tmp_path: Path, monk
     proj_mkt = sum(r["market_value_usd"] for r in hb["project_cost_rows"]) + hb["unattributed_market_value_usd"]
     assert abs(rc_mkt - hb["summary"]["market_value_usd"]) <= tol and abs(rc_mkt - proj_mkt) <= tol
 
-    sub = next(r for r in b["subagent_list"] if r["role"] == "hydrogen-surgeon")
+    sub = next(r for r in b["subagent_list"] if r["role"] == "gemini-surgeon")
     assert sub["runs"] == inv["subagent_expected_runs"] and sub["max_steps_per_run"] < inv["subagent_max_steps_lt"]
     assert str(sub.get("dominant_model_label") or "").startswith("Gemini 4 ")
     wt = b["wire_telemetry"]

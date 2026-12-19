@@ -288,6 +288,9 @@ def _build_loaded_session_payload(
         "suggested_actions": build_suggested_actions(
             sess_phase, target=project_name or Path(workspace).name or "project",
             conv_id=conv_id, step_count=step_count, is_running=is_running, has_visuals=bool(visual_artifacts),
+            avg_step_seconds=db_status_info.get("avg_step_seconds"),
+            remaining_steps=(db_status_info.get("remaining_steps") if isinstance(db_status_info.get("remaining_steps"), int) and not isinstance(db_status_info.get("remaining_steps"), bool) else None),
+            handoff_mode=str(db_status_info.get("handoff_mode") or ""),
         ),
         "execution_status": db_status_info,
         "compaction_count": db_status_info.get("compaction_count", 0),

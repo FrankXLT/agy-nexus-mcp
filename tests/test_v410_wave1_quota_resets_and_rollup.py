@@ -22,13 +22,13 @@ def _extract_yaml_frontmatter(md_path: Path) -> str:
 
 
 def test_v410_agent_sync_and_yaml_hygiene() -> None:
-    """Verify 13 tracked agents + README, carbon-sentinel presence, sync_agents --check count, and clean YAML tools lists."""
+    """Verify 11 tracked agents + README, primary-sentinel presence, sync_agents --check count, and clean YAML tools lists."""
     agents_dir = REPO_ROOT / "agents"
     assert (agents_dir / "README.md").is_file()
-    assert (agents_dir / "carbon-sentinel.md").is_file()
+    assert (agents_dir / "primary-sentinel.md").is_file()
 
     agent_files = sorted(p for p in agents_dir.glob("*.md") if p.name.upper() != "README.MD")
-    assert len(agent_files) == 13, [p.name for p in agent_files]
+    assert len(agent_files) == 11, [p.name for p in agent_files]
 
     proc = subprocess.run(
         [sys.executable, str(SCRIPTS_DIR / "sync_agents.py"), "--check", "--json"],
@@ -39,10 +39,10 @@ def test_v410_agent_sync_and_yaml_hygiene() -> None:
     )
     assert proc.returncode == 0, proc.stderr
     report = json.loads(proc.stdout)
-    assert report["ok"] is True and report["total"] == 13 and len(report["agents"]) == 13
+    assert report["ok"] is True and report["total"] == 11 and len(report["agents"]) == 11
 
     forbidden_yaml_tools = ("call_mcp_tool", "list_resources", "read_resource")
-    sentinel_names = {"argon-sentinel.md", "carbon-sentinel.md", "claude-sentinel.md"}
+    sentinel_names = {"primary-sentinel.md", "secondary-sentinel.md", "partner-sentinel.md"}
     for md in agent_files:
         fm = _extract_yaml_frontmatter(md)
         for bad_tool in forbidden_yaml_tools:
@@ -53,13 +53,13 @@ def test_v410_agent_sync_and_yaml_hygiene() -> None:
 
 
 def test_v410_thin_coordinator_handoff_templates() -> None:
-    """Verify handoff_templates enforce <250 steps, all 12 canonical roles, anti-ad-hoc rules, and headings."""
+    """Verify handoff_templates enforce <250 steps, all 11 canonical roles, anti-ad-hoc rules, and headings."""
     from agy_nexus import handoff_templates
 
     allowlisted = (
-        "flash-scout", "argon-architect", "flash-surgeon", "hydrogen-surgeon",
-        "neon-surgeon", "argon-surgeon", "flash-auditor", "argon-sentinel",
-        "carbon-sentinel", "claude-specialist", "claude-sentinel", "pool-failover",
+        "lead-architect", "swarm-orchestrator", "repo-scout", "test-auditor",
+        "gemini-surgeon", "gemini-specialist", "partner-specialist", "partner-backup",
+        "primary-sentinel", "secondary-sentinel", "partner-sentinel",
     )
     fast_footer = handoff_templates.build_execution_lifecycle_footer("fast", "bug_or_visual_fix", "Fix CSS padding.")
     plan_footer = handoff_templates.build_execution_lifecycle_footer("plan", "feature_update", "Implement feature.")
@@ -80,12 +80,12 @@ def test_v410_thin_coordinator_handoff_templates() -> None:
 
 
 def test_v410_subagent_is_registered_and_quota_scrub(tmp_path: Path) -> None:
-    """Verify is_registered tagging on subagent rows and complete removal of legacy Quota Pacing labels."""
+    """Verify is_registered tagging on subagent rows (incl. legacy aliases) and complete removal of legacy Quota Pacing labels."""
     from agy_nexus import stats_aggregator, stats_metrics
 
     specs = stats_aggregator.load_agent_role_specs(tmp_path)
-    assert specs["hydrogen-surgeon"]["is_subagent"] is True
-    assert specs["carbon-sentinel"]["is_subagent"] is True
+    assert specs["gemini-surgeon"]["is_subagent"] is True
+    assert specs["primary-sentinel"]["is_subagent"] is True
     assert specs["swarm-orchestrator"]["is_subagent"] is False
 
     agg = stats_aggregator.init_agg_state()
@@ -111,8 +111,9 @@ def test_v410_subagent_is_registered_and_quota_scrub(tmp_path: Path) -> None:
         agent_role_specs=specs,
     )
     by_role = {r["role"]: r for r in rows}
-    for reg in ("flash-surgeon", "carbon-sentinel", "hydrogen-surgeon"):
+    for reg in ("gemini-surgeon", "primary-sentinel"):
         assert by_role[reg]["is_registered"] is True, reg
+    assert by_role["gemini-surgeon"]["steps"] == 65
     for unreg in ("research", "wave4-auditor", "swarm-orchestrator"):
         assert by_role[unreg]["is_registered"] is False, unreg
 

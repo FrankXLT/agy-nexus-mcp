@@ -11,7 +11,10 @@ import anyio
 
 from agy_nexus import __version__
 from agy_nexus.bucket_scanner import (
+    build_project_scratchpad_bucket_payload as _bs_build_scratchpad_bucket,
+    read_project_scratchpad_file as _bs_read_scratchpad_file,
     rewrite_markdown_media_links as _bs_rewrite_markdown_media_links,
+    scan_project_scratchpad_uploads as _bs_scan_scratchpad_uploads,
     scan_session_artifacts as _bs_scan_session_artifacts, scan_session_uploads as _bs_scan_session_uploads,
 )
 from agy_nexus.bucket_zip import (
@@ -36,6 +39,7 @@ from agy_nexus.recovery_auth import verify_recovery_password
 from agy_nexus.session_status import check_uncommitted_work, evaluate_rollover_posture
 from agy_nexus.session_tree import build_project_session_tree
 from agy_nexus.sessions import _load_projects_map, pick_primary_workspace_uri, resolve_canonical_project_for_workspace
+from agy_nexus.upload_targets import canonicalize_project_slug, count_project_scratchpad_captures
 from agy_nexus.uploads import validate_conv_id
 from agy_nexus.web_auth_routes import authorize_web_request, reject_if_cookie_csrf, reject_unapproved_password_header
 _INITIAL_BRAIN_DIR = AGY_BRAIN_DIR
@@ -45,46 +49,28 @@ def _resolve_session_workspace_info(conv_id: str) -> tuple[str, str, str]:
     """Resolve (ws_path, project_name, title) for conv_id from SESSION_STATE or SQLite without cross-session leakage."""
     contexts = SESSION_STATE.get("active_contexts") or {}
     slot = contexts.get(conv_id, {}) if isinstance(contexts, dict) else {}
-    ws_map = SESSION_STATE.get("session_workspace_map") or {}
-    pname_map = SESSION_STATE.get("session_project_name_map") or {}
-    pid_map = SESSION_STATE.get("session_project_map") or {}
-    title_map = SESSION_STATE.get("session_title_map") or {}
-
-    ws_path = str(slot.get("workspace") or ws_map.get(conv_id) or "").strip()
-    ws_path = re.sub(r"^file://", "", ws_path).rstrip("/")
-    project_name = str(slot.get("project_name") or pname_map.get(conv_id) or "").strip()
-    project_id = str(slot.get("project_id") or pid_map.get(conv_id) or "").strip()
-    title = str(slot.get("title") or title_map.get(conv_id) or "").strip()
-
+    ws_path = re.sub(r"^file://", "", str(slot.get("workspace") or (SESSION_STATE.get("session_workspace_map") or {}).get(conv_id) or "").strip()).rstrip("/")
+    project_name = str(slot.get("project_name") or (SESSION_STATE.get("session_project_name_map") or {}).get(conv_id) or "").strip()
+    project_id = str(slot.get("project_id") or (SESSION_STATE.get("session_project_map") or {}).get(conv_id) or "").strip()
+    title = str(slot.get("title") or (SESSION_STATE.get("session_title_map") or {}).get(conv_id) or "").strip()
     if (not ws_path or not project_id or not title) and AGY_DB_FILE.is_file():
         try:
             with closing(sqlite3.connect(f"file:{AGY_DB_FILE}?mode=ro", uri=True, timeout=3)) as conn:
-                row = conn.execute(
-                    "SELECT title, project_id, workspace_uris FROM conversation_summaries WHERE conversation_id = ? LIMIT 1",
-                    (conv_id,),
-                ).fetchone()
+                row = conn.execute("SELECT title, project_id, workspace_uris FROM conversation_summaries WHERE conversation_id = ? LIMIT 1", (conv_id,)).fetchone()
             if row:
                 if not title and row[0]:
-                    title = str(row[0]).strip()
-                    SESSION_STATE.setdefault("session_title_map", {})[conv_id] = title
+                    title = str(row[0]).strip(); SESSION_STATE.setdefault("session_title_map", {})[conv_id] = title
                 if not project_id and row[1]:
-                    project_id = str(row[1]).strip()
-                    SESSION_STATE.setdefault("session_project_map", {})[conv_id] = project_id
-                if not ws_path and row[2]:
-                    uris = json.loads(row[2])
-                    if isinstance(uris, list) and uris:
-                        clean_uris = [re.sub(r"^file://", "", str(u)).rstrip("/") for u in uris if u]
-                        ws_path = pick_primary_workspace_uri(clean_uris, title, project_id)
-                        if ws_path:
-                            SESSION_STATE.setdefault("session_workspace_map", {})[conv_id] = ws_path
+                    project_id = str(row[1]).strip(); SESSION_STATE.setdefault("session_project_map", {})[conv_id] = project_id
+                if not ws_path and row[2] and isinstance(uris := json.loads(row[2]), list) and uris:
+                    if ws_path := pick_primary_workspace_uri([re.sub(r"^file://", "", str(u)).rstrip("/") for u in uris if u], title, project_id):
+                        SESSION_STATE.setdefault("session_workspace_map", {})[conv_id] = ws_path
         except Exception:
             pass
-
     if not project_name and project_id:
         project_name = str(_load_projects_map().get(project_id, {}).get("name") or "").strip()
     if not project_name and (ws_path or project_id):
-        _, resolved_pname = resolve_canonical_project_for_workspace(ws_path, project_id)
-        project_name = str(resolved_pname or "").strip()
+        project_name = str(resolve_canonical_project_for_workspace(ws_path, project_id)[1] or "").strip()
     if not project_name and ws_path:
         project_name = Path(ws_path).name
     return ws_path, (project_name or "Workspace"), (title or conv_id[:8])
@@ -106,25 +92,14 @@ def scan_session_artifacts(conv_id: str) -> list[dict[str, Any]]:
 
 
 def _canonical_project_slug(raw_slug: str, workspaces: list[str], pid: str) -> str:
-    """Derive filesystem-safe canonical project slug from explicit slug, workspace leaf, or project_id."""
-    cand = (raw_slug or "").strip() or ((Path(workspaces[0]).parent.name if "/worktrees/" in workspaces[0] else Path(workspaces[0]).name) if workspaces else re.sub(r"[^a-z0-9_-]+", "-", pid.lower()).strip("-"))
-    return re.sub(r"[^a-zA-Z0-9_-]+", "-", cand).strip("-")[:64] if cand else ""
+    """Derive canonical project slug via `upload_targets.canonicalize_project_slug`."""
+    cand = (raw_slug or "").strip() or ((Path(workspaces[0]).parent.name if "/worktrees/" in workspaces[0] else Path(workspaces[0]).name) if workspaces else (pid or ""))
+    return canonicalize_project_slug(re.sub(r"\s+", "-", cand) if " " in cand else cand)
 
 
 def _count_project_scratchpad_captures(brain_dir: Path, clean_slug: str) -> int:
     """Count visual captures under `.projects/<clean_slug>/scratch/uploads_*`."""
-    if not clean_slug or ".." in clean_slug or "/" in clean_slug or "\\" in clean_slug:
-        return 0
-    proj_dir, pad_dir = brain_dir / ".projects" / clean_slug, brain_dir / ".projects" / clean_slug / "scratch"
-    if proj_dir.is_symlink() or pad_dir.is_symlink() or not pad_dir.is_dir():
-        return 0
-    cnt = 0
-    try:
-        for item in pad_dir.iterdir():
-            if not item.is_symlink() and item.is_dir() and item.name.startswith("uploads_"):
-                cnt += sum(1 for s in item.iterdir() if not s.is_symlink() and s.is_file() and s.suffix.lower() in ALLOWED_MEDIA_EXTENSIONS and not is_sensitive_filename(s.name))
-    except OSError: pass
-    return cnt
+    return count_project_scratchpad_captures(brain_dir, clean_slug)
 
 
 def _tree_project_cockpit(
@@ -216,23 +191,27 @@ def build_workspace_tree_payload(include_captures: bool = True) -> dict[str, Any
 
 
 def get_project_captures_payload(project_id: str) -> dict[str, Any]:
-    """Lazily count brain visual captures for every session belonging to project_id."""
+    """Lazily count brain visual captures and project scratchpad captures for project_id."""
     pid = (project_id or "").strip()
     if not pid:
         return {"ok": False, "error": "Missing project_id"}
-    tree_bundle = build_project_session_tree(active_only=False, limit=180)
+    eff_brain, tree_bundle = _eff_brain_dir(), build_project_session_tree(active_only=False, limit=180)
     counts: dict[str, int] = {}
-    matched = False
+    matched, clean_slug = False, ""
     for proj in tree_bundle.get("projects") or []:
         cand_id = str(proj.get("project_id") or "")
         if cand_id != pid and cand_id.lower() != pid.lower():
             continue
         matched = True
+        proj_ws = [str(w).rstrip("/") or str(w) for w in [*(proj.get("workspaces") or ()), *(s.get("workspace_path") for s in (proj.get("sessions") or ()) if s.get("workspace_path"))] if w]
+        clean_slug = clean_slug or _canonical_project_slug(str(proj.get("slug") or ""), proj_ws, cand_id)
         for s in proj.get("sessions") or []:
             cid = str(s.get("conversation_id") or "")
             if cid and validate_conv_id(cid):
-                counts[cid] = count_brain_visual_captures(cid, ALLOWED_MEDIA_EXTENSIONS, AGY_BRAIN_DIR)
-    return {"ok": True, "project_id": pid, "matched": matched, "counts": counts, "total_captures": sum(counts.values())}
+                counts[cid] = count_brain_visual_captures(cid, ALLOWED_MEDIA_EXTENSIONS, eff_brain)
+    clean_slug = clean_slug or canonicalize_project_slug(pid)
+    pad_caps = count_project_scratchpad_captures(eff_brain, clean_slug) if clean_slug else 0
+    return {"ok": True, "project_id": pid, "project_slug": clean_slug, "matched": matched or pad_caps > 0, "counts": counts, "scratchpad_captures": pad_caps, "total_captures": sum(counts.values()) + pad_caps}
 
 
 def _eff_brain_dir() -> Path:
@@ -250,44 +229,75 @@ def _format_bucket_visual(v: dict[str, Any], pins_index: dict[str, Any] | None =
     }
     if v.get("workspace_url"):
         item_vis["workspace_url"] = v["workspace_url"]
+    for opt_key in ("source", "is_scratchpad"):
+        if opt_key in v and v[opt_key] is not None:
+            item_vis[opt_key] = v[opt_key]
     images_map = pins_index.get("images") if isinstance(pins_index, dict) and isinstance(pins_index.get("images"), dict) else (pins_index if isinstance(pins_index, dict) else {})
     entry = images_map.get(f"{scope}::{rel_path.replace(chr(92), '/').lstrip('/')}") if scope and rel_path else None
     pins = list(entry.get("pins") or []) if isinstance(entry, dict) else []
-    item_vis["pins"] = pins
-    item_vis["pin_count"] = int(entry.get("pin_count") if isinstance(entry, dict) and entry.get("pin_count") is not None else len(pins))
+    item_vis["pins"], item_vis["pin_count"] = pins, int(entry.get("pin_count") if isinstance(entry, dict) and entry.get("pin_count") is not None else len(pins))
     if isinstance(entry, dict) and (comp := str(entry.get("companion_note") or "").strip()):
         item_vis["companion_note"] = comp
     return item_vis
 
 
 def get_session_bucket_payload(conv_id: str) -> dict[str, Any]:
-    """Assemble session bucket data (uploads, artifacts, session captures vs shared repo assets, rollover)."""
+    """Assemble session bucket data (uploads, scratchpad, artifacts, session captures vs shared repo assets, rollover)."""
     if not conv_id or not validate_conv_id(conv_id):
         return {"ok": False, "error": "Missing or invalid conversation_id"}
-
     ws_path, project_name, title = _resolve_session_workspace_info(conv_id)
+    slot = (SESSION_STATE.get("active_contexts") or {}).get(conv_id, {})
+    raw_pid = str((slot.get("project_id") if isinstance(slot, dict) else "") or (SESSION_STATE.get("session_project_map") or {}).get(conv_id) or "").strip()
+    raw_pslug = str((slot.get("project_slug") or slot.get("slug") if isinstance(slot, dict) else "") or "").strip() or (str(_load_projects_map().get(raw_pid, {}).get("slug") or "").strip() if raw_pid else "")
     repo_slug = Path(ws_path).name if ws_path else project_name.lower().replace(" ", "-")
-    clean_slug = _canonical_project_slug("", [ws_path] if ws_path else [], project_name)
+    clean_slug = _canonical_project_slug(raw_pslug, [ws_path] if ws_path else [], raw_pid or project_name)
 
-    uploads, artifacts = scan_session_uploads(conv_id), scan_session_artifacts(conv_id)
-    session_raw, repo_raw = discover_visual_buckets(
-        conv_id, workspace_path=ws_path, session_limit=40, repo_limit=30, relative=True, db_file=AGY_DB_FILE,
-    )
     eff_brain = _eff_brain_dir()
+    uploads, artifacts = scan_session_uploads(conv_id), scan_session_artifacts(conv_id)
+    pad_scan = _bs_scan_scratchpad_uploads(eff_brain, clean_slug) if clean_slug else {"upload_batches": [], "visual_artifacts": [], "docs": []}
+    session_raw, repo_raw = discover_visual_buckets(conv_id, workspace_path=ws_path, session_limit=40, repo_limit=30, relative=True, db_file=AGY_DB_FILE, target_project_slug=clean_slug, brain_dir=eff_brain)
     try:
         pins_index = build_session_pins_index(conv_id, brain_dir=eff_brain)
     except Exception:
         pins_index = {"images": {}}
     visual_items = [_format_bucket_visual(v, pins_index=pins_index) for v in session_raw]
     repo_visual_items = [_format_bucket_visual(v, pins_index=pins_index) for v in repo_raw[:30]]
-
-    posture = evaluate_rollover_posture(conv_id, ws_path=ws_path, brain_dir=eff_brain)
+    seen_repo = {(v["scope"], v["rel_path"]) for v in repo_visual_items}
+    for pv in pad_scan["visual_artifacts"]:
+        if (pv["scope"], pv["rel_path"]) not in seen_repo:
+            repo_visual_items.append(_format_bucket_visual(pv, pins_index=pins_index))
     return {
-        "ok": True, "conversation_id": conv_id, "title": title, "project_name": project_name, "slug": clean_slug,
-        "repo_slug": repo_slug, "workspace_path": ws_path, "uploads": uploads, "artifacts": artifacts,
-        "scratchpad_captures": _count_project_scratchpad_captures(eff_brain, clean_slug),
-        "visual_artifacts": visual_items, "repo_visual_assets": repo_visual_items, "rollover": posture,
+        "ok": True, "conversation_id": conv_id, "title": title, "project_name": project_name, "slug": clean_slug, "repo_slug": repo_slug,
+        "workspace_path": ws_path, "uploads": uploads, "scratchpad_uploads": pad_scan["upload_batches"], "scratchpad_docs": pad_scan["docs"],
+        "artifacts": artifacts, "scratchpad_captures": len(pad_scan["visual_artifacts"]),
+        "visual_artifacts": visual_items, "repo_visual_assets": repo_visual_items, "rollover": evaluate_rollover_posture(conv_id, ws_path=ws_path, brain_dir=eff_brain),
     }
+
+
+def _resolve_scratchpad_project_arg(project_raw: str, eff_brain: Path) -> str:
+    """Resolve optional `project_id` to its canonical slug without masking traversal or existing `.projects/<slug>`."""
+    raw = (project_raw or "").strip()
+    if not raw or any(t in raw for t in ("..", "/", "\\", "\x00")):
+        return raw
+    direct = canonicalize_project_slug(raw)
+    if direct and (eff_brain / ".projects" / direct).exists():
+        return direct
+    if p_entry := _load_projects_map().get(raw):
+        ws_list = p_entry.get("workspace_paths") or []
+        return str(p_entry.get("slug") or "").strip() or (_canonical_project_slug("", [str(ws_list[0])], raw) if ws_list else raw)
+    return raw
+
+
+def get_project_scratchpad_bucket_payload(project_raw: str) -> dict[str, Any]:
+    """Return project scratchpad upload batches, signed visuals, and docs for `project_raw`."""
+    eff_brain = _eff_brain_dir()
+    return _bs_build_scratchpad_bucket(eff_brain, _resolve_scratchpad_project_arg(project_raw, eff_brain))
+
+
+def get_project_scratchpad_file_payload(project_raw: str, rel_path: str) -> tuple[int, dict[str, Any]]:
+    """Safely fetch a project scratchpad file with traversal, symlink, sensitive-file, and 10 MB guards."""
+    eff_brain = _eff_brain_dir()
+    return _bs_read_scratchpad_file(eff_brain, _resolve_scratchpad_project_arg(project_raw, eff_brain), rel_path)
 
 
 def build_session_zip(
@@ -303,53 +313,50 @@ def build_session_zip(
 MAX_DOC_BYTES = 10 * 1024 * 1024
 
 
+def _resolve_confined_target(base_root: Path, sub_dir: Path, rel_parts: tuple[str, ...]) -> tuple[int, Path | None, str]:
+    """Verify `sub_dir` and all `rel_parts` segments are non-symlinks contained within `base_root` before resolving."""
+    if sub_dir.is_symlink():
+        return 403, None, "Symlink rejected"
+    cur = sub_dir
+    for part in rel_parts:
+        cur = cur / part
+        if cur.is_symlink():
+            return 403, None, "Symlink rejected"
+    resolved_base, resolved_sub = base_root.resolve(), sub_dir.resolve()
+    if resolved_sub == resolved_base or not resolved_sub.is_relative_to(resolved_base):
+        return 403, None, "Path traversal rejected"
+    target = cur.resolve()
+    if target == resolved_sub or not target.is_relative_to(resolved_sub) or not target.is_file():
+        return 404, None, "File not found"
+    return 200, target, ""
+
+
 def get_session_file_payload(conv_id: str, rel_path: str) -> tuple[int, dict[str, Any]]:
     """Safely fetch file content with path traversal guard, 10 MB cap, and media link rewriting."""
     if not conv_id or not validate_conv_id(conv_id) or not rel_path:
         return 400, {"ok": False, "error": "Missing or invalid conversation_id or rel_path"}
-
     clean_rel = rel_path.strip().lstrip("/")
-    if "\x00" in rel_path or "\x00" in clean_rel:
+    if not clean_rel or "\x00" in rel_path or "\x00" in clean_rel or "\\" in rel_path or "\\" in clean_rel:
         return 400, {"ok": False, "error": "Invalid path"}
-    if ".." in Path(clean_rel).parts or is_sensitive_filename(clean_rel):
+    rel_parts = Path(clean_rel).parts
+    if ".." in rel_parts or is_sensitive_filename(clean_rel) or any(is_sensitive_filename(p) for p in rel_parts):
         return 403, {"ok": False, "error": "Path traversal or sensitive file rejected"}
-
-    brain_dir = (AGY_BRAIN_DIR / conv_id).resolve()
-    raw_brain = brain_dir / clean_rel
-    if raw_brain.is_symlink():
-        return 403, {"ok": False, "error": "Symlink rejected"}
-    target = raw_brain.resolve()
-    if target == brain_dir or not target.is_relative_to(brain_dir) or not target.is_file():
-        if clean_rel.startswith("staged_handoffs/"):
-            staged_root = (AGY_BG_DIR / "staged_handoffs").resolve()
-            raw_stg = AGY_BG_DIR / clean_rel
-            if raw_stg.is_symlink():
-                return 403, {"ok": False, "error": "Symlink rejected"}
-            stg_file = raw_stg.resolve()
-            if stg_file != staged_root and stg_file.is_relative_to(staged_root) and stg_file.is_file():
-                target = stg_file
-            else:
-                return 404, {"ok": False, "error": "File not found"}
-        else:
-            return 404, {"ok": False, "error": "File not found"}
-
+    status_code, target, err_msg = _resolve_confined_target(AGY_BRAIN_DIR, AGY_BRAIN_DIR / conv_id, rel_parts)
+    if status_code == 404 and clean_rel.startswith("staged_handoffs/"):
+        status_code, target, err_msg = _resolve_confined_target(AGY_BG_DIR, AGY_BG_DIR / "staged_handoffs", rel_parts[1:])
+    if status_code != 200 or target is None:
+        return status_code, {"ok": False, "error": err_msg}
     if target.is_symlink() or is_sensitive_filename(target.name):
         return 403, {"ok": False, "error": "Sensitive or symlink file rejected"}
-
     try:
         st = target.stat()
         if st.st_size > MAX_DOC_BYTES:
             return 413, {"ok": False, "error": "File exceeds 10 MB preview limit"}
         raw_text = target.read_text(encoding="utf-8", errors="replace")
-    except Exception as e:
-        return 500, {"ok": False, "error": f"Failed reading file: {e}"}
-
+    except Exception:
+        return 500, {"ok": False, "error": "Failed reading file"}
     ws_path, _, _ = _resolve_session_workspace_info(conv_id)
-    rewritten_text = rewrite_markdown_media_links(raw_text, conv_id, ws_path=ws_path)
-    return 200, {
-        "ok": True, "conversation_id": conv_id, "rel_path": clean_rel,
-        "content": rewritten_text, "raw_content": raw_text, "size": st.st_size, "mtime": st.st_mtime,
-    }
+    return 200, {"ok": True, "conversation_id": conv_id, "rel_path": clean_rel, "content": rewrite_markdown_media_links(raw_text, conv_id, ws_path=ws_path), "raw_content": raw_text, "size": st.st_size, "mtime": st.st_mtime}
 
 
 def list_session_image_pins(conv_id: str, scope: str = "", rel_path: str = "") -> dict[str, Any]:
@@ -366,30 +373,23 @@ def list_session_image_pins(conv_id: str, scope: str = "", rel_path: str = "") -
         imgs = {k: v for k, v in imgs.items() if v.get("scope") == sanitize_scope(cs)}
     if cr:
         imgs = {k: v for k, v in imgs.items() if v.get("rel_path") == canonicalize_rel_path(cr)}
-    return {
-        "ok": True, "status": "OK", "conv_id": idx["conv_id"], "image_count": len(imgs),
-        "total_pins": sum(int(v.get("pin_count") or 0) for v in imgs.values()), "images": imgs,
-    }
+    return {"ok": True, "status": "OK", "conv_id": idx["conv_id"], "image_count": len(imgs), "total_pins": sum(int(v.get("pin_count") or 0) for v in imgs.values()), "images": imgs}
 
 
 async def _handle_pins_api_request(receive: Any, send: Any, cid: str, method: str, raw_qs: str) -> None:
     """Handle GET/POST/DELETE `/api/sessions/{cid}/pins` with offloaded 0600 pin store I/O."""
-    qs_map = urllib.parse.parse_qs(raw_qs, keep_blank_values=True)
-    brain, m_up, body = _eff_brain_dir(), method.upper(), {}
+    qs_map, brain, m_up, body = urllib.parse.parse_qs(raw_qs, keep_blank_values=True), _eff_brain_dir(), method.upper(), {}
     if m_up in ("POST", "DELETE"):
         chunks, total, more = [], 0, True
         while more:
             msg = await receive()
             chunk = msg.get("body", b"") or b""
-            total += len(chunk)
-            if total > 65536:
+            if (total := total + len(chunk)) > 65536:
                 await _send_json(send, 413, {"ok": False, "error": "Request body exceeds 64 KB limit"}); return
             chunks.append(chunk); more = msg.get("more_body", False)
         if raw_b := b"".join(chunks):
-            try:
-                parsed = json.loads(raw_b.decode("utf-8", errors="replace"))
-            except Exception:
-                await _send_json(send, 400, {"ok": False, "error": "Invalid JSON body"}); return
+            try: parsed = json.loads(raw_b.decode("utf-8", errors="replace"))
+            except Exception: await _send_json(send, 400, {"ok": False, "error": "Invalid JSON body"}); return
             if not isinstance(parsed, dict):
                 await _send_json(send, 400, {"ok": False, "error": "JSON object body required"}); return
             body = parsed
@@ -399,10 +399,8 @@ async def _handle_pins_api_request(receive: Any, send: Any, cid: str, method: st
         if m_up == "GET":
             res = await anyio.to_thread.run_sync(list_session_image_pins, cid, (qs_map.get("scope", [""])[0] or "").strip(), (qs_map.get("rel_path", [""])[0] or "").strip())
         elif m_up == "POST":
-            action = str(body.get("action") or "add").strip().lower()
-            sc, rp, pid, note_raw = str(body.get("scope") or "").strip(), str(body.get("rel_path") or "").strip(), str(body.get("pin_id") or "").strip() or None, body.get("note")
-            if action == "add":
-                fn = functools.partial(add_image_pin, cid, sc, rp, body.get("x_pct"), body.get("y_pct"), note="" if note_raw is None else str(note_raw), pin_id=pid, brain_dir=brain)
+            action, sc, rp, pid, note_raw = str(body.get("action") or "add").strip().lower(), str(body.get("scope") or "").strip(), str(body.get("rel_path") or "").strip(), str(body.get("pin_id") or "").strip() or None, body.get("note")
+            if action == "add": fn = functools.partial(add_image_pin, cid, sc, rp, body.get("x_pct"), body.get("y_pct"), note="" if note_raw is None else str(note_raw), pin_id=pid, brain_dir=brain)
             elif action == "update":
                 if not pid: raise ValueError("Missing pin_id")
                 fn = functools.partial(update_image_pin, cid, sc, rp, pid, x_pct=body.get("x_pct"), y_pct=body.get("y_pct"), note=None if note_raw is None else str(note_raw), brain_dir=brain)
@@ -412,13 +410,10 @@ async def _handle_pins_api_request(receive: Any, send: Any, cid: str, method: st
             elif action == "companion_note":
                 comp_raw = body["companion_note"] if "companion_note" in body else note_raw
                 fn = functools.partial(set_image_companion_note, cid, sc, rp, "" if comp_raw is None else str(comp_raw), brain_dir=brain)
-            else:
-                raise ValueError(f"Unsupported pin action: {action}")
+            else: raise ValueError(f"Unsupported pin action: {action}")
             res = {"status": "OK", **(await anyio.to_thread.run_sync(fn))}
         elif m_up == "DELETE":
-            pid = (qs_map.get("pin_id", [""])[0] or str(body.get("pin_id") or "")).strip()
-            sc = (qs_map.get("scope", [""])[0] or str(body.get("scope") or "")).strip()
-            rp = (qs_map.get("rel_path", [""])[0] or str(body.get("rel_path") or "")).strip()
+            pid, sc, rp = (qs_map.get("pin_id", [""])[0] or str(body.get("pin_id") or "")).strip(), (qs_map.get("scope", [""])[0] or str(body.get("scope") or "")).strip(), (qs_map.get("rel_path", [""])[0] or str(body.get("rel_path") or "")).strip()
             if not pid: raise ValueError("Missing pin_id")
             res = {"status": "OK", **(await anyio.to_thread.run_sync(functools.partial(delete_image_pin, cid, sc, rp, pid, brain_dir=brain)))}
         else:
@@ -429,50 +424,55 @@ async def _handle_pins_api_request(receive: Any, send: Any, cid: str, method: st
     except ValueError as exc: await _send_json(send, 400, {"ok": False, "error": str(exc)})
 
 
-async def handle_bucket_api_request(
-    scope: dict[str, Any], receive: Any, send: Any, req_path: str, method: str,
-    headers: list[tuple[bytes, bytes]], raw_qs: str = "",
-) -> None:
-    """ASGI handler for /web/api/workspace/tree, /web/api/sessions/{id}/bucket, pins, and file access."""
+async def handle_bucket_api_request(scope: dict[str, Any], receive: Any, send: Any, req_path: str, method: str, headers: list[tuple[bytes, bytes]], raw_qs: str = "") -> None:
+    """ASGI handler for /web/api/workspace/*, /web/api/sessions/{id}/bucket, pins, and file access."""
     qs_auth = urllib.parse.parse_qs(raw_qs, keep_blank_values=True)
     extra_pass = (qs_auth.get("passphrase", [""])[0] or "").strip()
     if await reject_unapproved_password_header(send, headers, scope, extra_passphrase=extra_pass, method=method):
         return
-    auth = authorize_web_request(headers, check_passphrase_fn=verify_recovery_password, extra_passphrase=extra_pass, scope=scope)
-    if auth is None:
-        await _send_json(send, 401, {"ok": False, "error": "Authentication required. Sign in with Passkey or approved-IP recovery password."}, [(b"cache-control", b"no-store")])
-        return
+    if (auth := authorize_web_request(headers, check_passphrase_fn=verify_recovery_password, extra_passphrase=extra_pass, scope=scope)) is None:
+        await _send_json(send, 401, {"ok": False, "error": "Authentication required. Sign in with Passkey or approved-IP recovery password."}, [(b"cache-control", b"no-store")]); return
     if method in ("POST", "PUT", "PATCH", "DELETE") and await reject_if_cookie_csrf(send, auth, method, headers, scope):
         return
 
-    if req_path.endswith("/web/api/workspace/tree") or req_path.endswith("/api/workspace/tree"):
-        qs_map = urllib.parse.parse_qs(raw_qs, keep_blank_values=True)
-        inc_raw = (qs_map.get("include_captures", ["1"])[0] or "1").strip().lower()
-        await _send_json(send, 200, await anyio.to_thread.run_sync(build_workspace_tree_payload, inc_raw not in ("0", "false", "no")))
-        return
+    if req_path.endswith(("/web/api/workspace/tree", "/api/workspace/tree")):
+        inc_raw = (qs_auth.get("include_captures", ["1"])[0] or "1").strip().lower()
+        await _send_json(send, 200, await anyio.to_thread.run_sync(build_workspace_tree_payload, inc_raw not in ("0", "false", "no"))); return
 
-    if req_path.endswith("/web/api/workspace/project-captures") or req_path.endswith("/api/workspace/project-captures"):
-        qs_map = urllib.parse.parse_qs(raw_qs, keep_blank_values=True)
-        pid_req = (qs_map.get("project_id", [""])[0] or "").strip()
-        if not pid_req:
-            await _send_json(send, 400, {"ok": False, "error": "Missing project_id"})
-            return
-        await _send_json(send, 200, await anyio.to_thread.run_sync(get_project_captures_payload, pid_req))
-        return
+    if req_path.endswith(("/web/api/workspace/project-captures", "/api/workspace/project-captures")):
+        if not (pid_req := (qs_auth.get("project_id", [""])[0] or "").strip()):
+            await _send_json(send, 400, {"ok": False, "error": "Missing project_id"}); return
+        await _send_json(send, 200, await anyio.to_thread.run_sync(get_project_captures_payload, pid_req)); return
+
+    if req_path.endswith(("/web/api/workspace/scratchpad/file", "/api/workspace/scratchpad/file")):
+        if method.upper() != "GET":
+            await _send_json(send, 405, {"ok": False, "error": f"Method {method} not allowed"}); return
+        qs_f = urllib.parse.parse_qs(raw_qs, keep_blank_values=False)
+        proj_req = (qs_f.get("project", [""])[0] or qs_f.get("project_slug", [""])[0] or qs_f.get("project_id", [""])[0] or "").strip()
+        sc_st, sc_body = await anyio.to_thread.run_sync(get_project_scratchpad_file_payload, proj_req, (qs_f.get("path", [""])[0] or "").strip())
+        await _send_json(send, sc_st, sc_body); return
+
+    if req_path.endswith(("/web/api/workspace/scratchpad", "/api/workspace/scratchpad")):
+        if method.upper() != "GET":
+            await _send_json(send, 405, {"ok": False, "error": f"Method {method} not allowed"}); return
+        proj_req = (qs_auth.get("project", [""])[0] or qs_auth.get("project_slug", [""])[0] or qs_auth.get("project_id", [""])[0] or "").strip()
+        if not proj_req:
+            await _send_json(send, 400, {"ok": False, "error": "Missing project"}); return
+        res = await anyio.to_thread.run_sync(get_project_scratchpad_bucket_payload, proj_req)
+        st_code = 200 if res.get("ok") else int(res.pop("status_code", 400))
+        res.pop("status_code", None)
+        await _send_json(send, st_code, res); return
 
     for pattern, kind in ((r"/api/sessions/([^/]+)/bucket$", "bucket"), (r"/api/sessions/([^/]+)/file$", "file"), (r"/api/sessions/([^/]+)/download-zip$", "zip"), (r"/api/sessions/([^/]+)/pins$", "pins")):
         if not (m_route := re.search(pattern, req_path)):
             continue
-        cid = m_route.group(1).strip()
-        if not validate_conv_id(cid):
-            await _send_json(send, 400, {"ok": False, "error": "Invalid conversation_id"})
-            return
+        if not validate_conv_id(cid := m_route.group(1).strip()):
+            await _send_json(send, 400, {"ok": False, "error": "Invalid conversation_id"}); return
         if kind == "bucket":
             await _send_json(send, 200, await anyio.to_thread.run_sync(get_session_bucket_payload, cid))
         elif kind == "file":
-            qs_map = urllib.parse.parse_qs(raw_qs, keep_blank_values=False)
-            rel_path = (qs_map.get("path", [""])[0] or "").strip()
-            status_code, payload = await anyio.to_thread.run_sync(get_session_file_payload, cid, rel_path)
+            qs_f = urllib.parse.parse_qs(raw_qs, keep_blank_values=False)
+            status_code, payload = await anyio.to_thread.run_sync(get_session_file_payload, cid, (qs_f.get("path", [""])[0] or "").strip())
             await _send_json(send, status_code, payload)
         elif kind == "pins":
             await _handle_pins_api_request(receive, send, cid, method, raw_qs)

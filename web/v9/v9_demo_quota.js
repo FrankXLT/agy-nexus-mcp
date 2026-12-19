@@ -9,8 +9,13 @@
     { key: "pro_1x", id: "google_ai_pro", label: "Google AI Pro", mo: 19.99, inc: 10, mult: "1x", stor: "5 TB", scale: 20, excl: [], notes: "$19.99/mo ($199.99/yr annual, 5 TB, $10/mo dev credits)" },
     { key: "plus", id: "google_ai_plus", label: "Google AI Plus", mo: 4.99, inc: 0, mult: "2x Free", stor: "400 GB", scale: 100, excl: ["carbon", "neon", "argon"], notes: "$4.99/mo (400 GB, 2x Free Gemini limits, Gemini 4 Hydrogen)" },
   ];
-  const CANON_MODELS = { carbon: "Gemini 4 Carbon", hydrogen: "Gemini 4 Hydrogen", neon: "Gemini 4 Neon", argon: "Gemini 4 Argon", flash_3_8: "Gemini 3.8 Flash", claude_sonnet_5_5: "Claude Sonnet 5.5", claude_opus_5_5: "Claude Opus 5.5", gpt_oss_120b: "GPT-OSS 120B" };
-  const MODEL_PRICE_DEFAULTS = { carbon: { inR: 4.0, caR: 0.2, outR: 20.0 }, argon: { inR: 2.5, caR: 0.125, outR: 15.0 }, flash_3_8: { inR: 0.5, caR: 0.05, outR: 3.0 } };
+  const CANON_MODELS = { carbon: "Gemini 4 Carbon", hydrogen: "Gemini 4 Hydrogen", helium: "Gemini Helium", neon: "Gemini 4 Neon", argon: "Gemini 4 Argon", flash_3_8: "Gemini 3.8 Flash", claude_sonnet_5_5: "Claude Sonnet 5.5", claude_opus_5_5: "Claude Opus 5.5", gpt_oss_120b: "GPT-OSS 120B" };
+  const MODEL_PRICE_DEFAULTS = { carbon: { inR: 4.0, caR: 0.2, outR: 20.0 }, helium: { inR: 1.5, caR: 0.075, outR: 7.5 }, argon: { inR: 2.5, caR: 0.125, outR: 15.0 }, flash_3_8: { inR: 0.5, caR: 0.05, outR: 3.0 } };
+  const LEGACY_ROLE_MAP = { "argon-architect": "lead-architect", "flash-scout": "repo-scout", "flash-auditor": "test-auditor", "hydrogen-surgeon": "gemini-surgeon", "flash-surgeon": "gemini-surgeon", "neon-surgeon": "gemini-specialist", "argon-surgeon": "gemini-specialist", "claude-specialist": "partner-specialist", "pool-failover": "partner-backup", "argon-sentinel": "primary-sentinel", "carbon-sentinel": "secondary-sentinel", "claude-sentinel": "partner-sentinel" };
+  const DEMO_ROLE_DEFAULTS = { code: "gemini-surgeon", ui: "gemini-specialist", scout: "repo-scout", auditor: "test-auditor", partner: "partner-specialist", default: "gemini-surgeon" };
+  const DEMO_TARGET_PCT = { carbon: 25, neon: 20, helium: 35, hydrogen: 10, claude_opus_5_5: 3, opus: 3, claude_sonnet_5_5: 7, sonnet: 7 };
+  const DEMO_CATALOG_SNAPSHOT = { catalog_revision: 3, updated_at: "2026-12-18", catalog_version: "2026-12-18", target_split: { google_target_pct: 90, partner_target_pct: 10, label: "90/10" }, model_targets: { carbon: 25, neon: 20, helium: 35, hydrogen: 10, opus: 3, sonnet: 7 }, role_defaults: DEMO_ROLE_DEFAULTS };
+  const resolveCanonRole = (raw) => { const k = String(raw || "").trim().replace(/^@+/, "").toLowerCase().replace(/[\s_]+/g, "-").replace(/\.md$/, ""); return !k ? "" : (typeof V9.resolveCanonicalRole === "function" ? String(V9.resolveCanonicalRole(k) || k).trim().toLowerCase() : (LEGACY_ROLE_MAP[k] || k)); };
   let activeLimits = Object.assign({}, DEFAULT_LIMITS), customLimitsActive = false;
 
   const round2 = (v) => Math.round(Number(v || 0) * 100) / 100, round3 = (v) => Math.round(Number(v || 0) * 1000) / 1000;
@@ -70,7 +75,7 @@
       const sameLimit = rw.limit_usd != null && Math.abs(Number(rw.limit_usd) - limit) < 0.005;
       windows[wk] = { limit_usd: limit, spent_usd: spent, headroom_usd: headroom, headroom_ok: headroomOk, elapsed_pct: clk.elapsed_pct, reset_time: clk.reset_time, clock_mode: clk.clock_mode, series: buildDemoBudgetSeries(sameLimit ? rw.series : null, limit, spent, clk.elapsed_pct) };
     });
-    return { state: allOk ? "OK" : "LOW HEADROOM", configured: true, windows };
+    return { state: allOk ? "OK" : "LOW HEADROOM", configured: true, catalog_version: String(rawBudget.catalog_version || b?.pricing_catalog?.catalog_version || DEMO_CATALOG_SNAPSHOT.catalog_version), windows };
   }
   function extractBucketRem(poolObj) {
     const bkt = poolObj?.bucket_weekly || poolObj?.bucket_7d; if (!bkt || typeof bkt !== "object") return null;
@@ -83,7 +88,7 @@
     const pRem = extractBucketRem(pools.claude || pools.partner) ?? (rawRec.partner_weekly_remaining_pct != null ? clampPct(rawRec.partner_weekly_remaining_pct) : null);
     const usePartner = Boolean(gRem !== null && gRem < 30 && pRem !== null && pRem > gRem);
     const pool = usePartner ? "Partner IDE Pool" : (rawRec.pool && !/tab\s*\d/i.test(rawRec.pool) ? String(rawRec.pool) : "Gemini IDE Pool"), ideMode = String(rawRec.ide_mode && !/tab\s*\d/i.test(rawRec.ide_mode) ? rawRec.ide_mode : "Plan");
-    const model = usePartner ? "Claude Sonnet 5.5" : canonModelLabel(rawRec.model || (ideMode === "Fast" ? "Gemini 4 Hydrogen" : "Gemini 4 Carbon")), surgeonRole = String(rawRec.surgeon_role || "hydrogen-surgeon");
+    const model = usePartner ? "Claude Sonnet 5.5" : canonModelLabel(rawRec.model || (ideMode === "Fast" ? "Gemini Helium" : "Gemini 4 Carbon")), surgeonRole = resolveCanonRole(rawRec.surgeon_role || rawRec.agent_role) || (usePartner ? DEMO_ROLE_DEFAULTS.partner : DEMO_ROLE_DEFAULTS.code);
     const sessRec = String(rawRec.session_recommendation || "Open a New IDE Chat"), wtRec = String(rawRec.worktree_recommendation || "Keep Worktree OFF"), branch = String(rawRec.branch || "develop").replace(/`/g, "").trim() || "develop";
     const scopePid = String(b?.scope?.project_id || b?.project_id || "").trim(), scopePname = String(b?.scope?.project_name || b?.project_name || "").trim();
     const rawHid = String(rawRec.handoff_id || "").trim(), handoffId = rawHid && rawHid !== "<handoff_id>" ? rawHid : "";
@@ -146,7 +151,7 @@
   }
   function buildDemoApiDigest(bundle) {
     const b = resolveBundle(bundle), snap = getSnapshot(), src = (b?.api_digest && typeof b.api_digest === "object" ? b.api_digest : null) || (snap?.api_digest && typeof snap.api_digest === "object" ? snap.api_digest : {});
-    const allowed = Array.isArray(src.allowed_cadences) && src.allowed_cadences.length ? src.allowed_cadences.slice() : [0, 2, 4, 6, 8, 12, 16, 24], cadence = Number.isFinite(Number(src.cadence_hours)) ? Number(src.cadence_hours) : 12, lastStatus = String(src.last_status || "never"), lastEval = src.last_evaluated_at || src.evaluated_at || null, mk = String(src.model_key || "hydrogen");
+    const allowed = Array.isArray(src.allowed_cadences) && src.allowed_cadences.length ? src.allowed_cadences.slice() : [0, 2, 4, 6, 8, 12, 16, 24], cadence = Number.isFinite(Number(src.cadence_hours)) ? Number(src.cadence_hours) : 12, lastStatus = String(src.last_status || "never"), lastEval = src.last_evaluated_at || src.evaluated_at || null, mk = String(src.model_key || "helium");
     return Object.assign({}, src, { cadence_hours: cadence, allowed_cadences: allowed, cadence_label: String(src.cadence_label || (cadence === 0 ? "Off" : `Every ${cadence}h`)), last_evaluated_at: lastEval, evaluated_at: lastEval, last_checked_at: src.last_checked_at || null, last_status: lastStatus, sessions_reviewed: Math.max(0, Math.round(Number(src.sessions_reviewed || 0))), cost_usd: Number.isFinite(Number(src.cost_usd)) ? Math.max(0, Number(src.cost_usd)) : 0, model_key: mk, model_label: canonModelLabel(src.model_label || mk, mk), rework_verdict: String(src.rework_verdict || ""), top_error_pattern: src.top_error_pattern ?? null, idle_mcp_summary: String(src.idle_mcp_summary || ""), skipped_idle: src.skipped_idle != null ? Boolean(src.skipped_idle) : lastStatus === "skipped_idle", idle_note: String(src.idle_note || ""), api_key_configured: Boolean(src.api_key_configured) });
   }
 
@@ -335,8 +340,9 @@
     if (!Array.isArray(list)) return;
     list.forEach((r) => {
       if (!r || typeof r !== "object") return;
+      if (r.role) r.role = resolveCanonRole(r.role) || r.role;
       r.dominant_model_label = canonModelLabel(r.dominant_model_label || r.dominant_model_key, r.dominant_model_key);
-      if (r.adjudication_text) r.adjudication_text = String(r.adjudication_text).replace(/\s*\((?:inherit|inherited)\)/gi, "").replace(/\b(Carbon|Hydrogen|Neon|Argon)\s*4\b/gi, "Gemini 4 $1").replace(/\bSonnet\s*5\.5\b/gi, "Claude Sonnet 5.5").replace(/\bOpus\s*5\.5\b/gi, "Claude Opus 5.5").replace(/\bFlash\s*3\.8\b/gi, "Gemini 3.8 Flash").replace(/\s+/g, " ").trim();
+      if (r.adjudication_text) r.adjudication_text = String(r.adjudication_text).replace(/\s*\((?:inherit|inherited)\)/gi, "").replace(/\b(Carbon|Hydrogen|Neon|Argon)\s*4\b/gi, "Gemini 4 $1").replace(/\bGemini\s+Helium\b/gi, "Helium").replace(/\bHelium(?:\s*4)?\b/gi, "Gemini Helium").replace(/\bSonnet\s*5\.5\b/gi, "Claude Sonnet 5.5").replace(/\bOpus\s*5\.5\b/gi, "Claude Opus 5.5").replace(/\bFlash\s*3\.8\b/gi, "Gemini 3.8 Flash").replace(/\s+/g, " ").trim();
       const steps = Math.max(0, Math.round(Number(r.steps || 0))); let runs = Math.max(steps > 0 ? 1 : 0, Math.round(Number(r.runs || 0)));
       const rawAvg = r.avg_steps_per_run != null ? Number(r.avg_steps_per_run) : (runs > 0 ? steps / runs : 0);
       if (steps > 0 && (rawAvg > 78 || (runs > 0 && steps / runs > 78))) runs = Math.max(runs, Math.ceil(steps / Math.min(72, Math.max(24, Math.round(rawAvg * 0.55)))));
@@ -367,8 +373,8 @@
   function reconcileModelsAndRateCard(b, directApiTotal) {
     const srcRaw = Array.isArray(b.model_usage_vs_target) && b.model_usage_vs_target.length ? b.model_usage_vs_target : (Array.isArray(b.home_billing?.model_rate_card) ? b.home_billing.model_rate_card : []), byKey = new Map();
     srcRaw.forEach((r) => { if (!r || typeof r !== "object") return; const mk = String(r.model_key || r.key || "").trim(); if (!mk || /metered/i.test(mk) || /metered\s*gemini\s*api/i.test(String(r.label || ""))) return; const lbl = canonModelLabel(r.label || r.short_label || mk, mk), pk = isPartnerKey(mk, r) ? "partner" : "google"; byKey.set(mk, Object.assign({}, r, { model_key: mk, label: lbl, short_label: lbl, pool_key: pk, pool: pk === "partner" ? "Partner" : "Google" })); });
-    const apiTargets = ["carbon", "argon", "flash_3_8"];
-    apiTargets.forEach((mk) => { if (!byKey.has(mk)) { const pd = MODEL_PRICE_DEFAULTS[mk], lbl = canonModelLabel(mk, mk); byKey.set(mk, { model_key: mk, label: lbl, short_label: lbl, pool: "Google", pool_key: "google", vendor_family: "google", input_usd_per_1m: pd.inR, cached_usd_per_1m: pd.caR, output_usd_per_1m: pd.outR, rate_label: `$${pd.inR.toFixed(2)}/$${pd.outR.toFixed(2)}`, actual_calls: 0, est_tokens: 0, est_cost_usd: 0, api_retail_usd: 0, uncached_input_tokens: 0, cached_input_tokens: 0, output_tokens: 0, cache_savings_usd: 0 }); } });
+    const hadHelium = byKey.has("helium"), hadHydrogen = byKey.has("hydrogen"), apiTargets = ["carbon", "argon", "flash_3_8"];
+    [...apiTargets, "helium"].forEach((mk) => { if (!byKey.has(mk)) { const pd = MODEL_PRICE_DEFAULTS[mk], lbl = canonModelLabel(mk, mk); byKey.set(mk, { model_key: mk, label: lbl, short_label: lbl, pool: "Google", pool_key: "google", vendor_family: "google", quota_group: "Gemini Models", deprecated: false, target_pct: DEMO_TARGET_PCT[mk] ?? 0, input_usd_per_1m: pd.inR, cached_usd_per_1m: pd.caR, output_usd_per_1m: pd.outR, rate_label: `$${pd.inR.toFixed(2)}/$${pd.outR.toFixed(2)}`, actual_calls: 0, est_tokens: 0, est_cost_usd: 0, api_retail_usd: 0, uncached_input_tokens: 0, cached_input_tokens: 0, output_tokens: 0, cache_savings_usd: 0 }); } });
     const rows = Array.from(byKey.values()), rawTargetTok = Math.max(0, Math.round(Number(b.kpis?.window_tokens || 0))) || rows.reduce((s, r) => s + Math.max(0, Math.round(Number(r.est_tokens ?? r.tokens ?? 0))), 0);
     const apiUsdCents = distributeCents([55, 27, 18], directApiTotal), apiByMk = {}; let totApiTok = 0;
     apiTargets.forEach((mk, i) => { const usd = apiUsdCents[i], tok = usd > 0 ? Math.round(usd * 320000) : 0; apiByMk[mk] = { usd, calls: usd > 0 ? Math.max(1, Math.round(usd * 5.5)) : 0, tok }; totApiTok += tok; });
@@ -382,7 +388,7 @@
       Object.assign(r, { calls, actual_calls: calls, ide_tokens: ideTok, direct_api_tokens: apiInfo.tok, tokens: totTok, est_tokens: totTok, uncached_input_tokens: uIn, cached_input_tokens: cIn, output_tokens: outT, input_tokens: uIn + cIn, total_input_tokens: uIn + cIn, cache_hit_pct: (uIn + cIn) > 0 ? round1((cIn / (uIn + cIn)) * 100) : 0, ide_retail_usd: ideUsd, api_retail_usd: ideUsd, est_cost_usd: ideUsd, direct_api_usd: apiInfo.usd, cost_usd: apiInfo.usd, market_value_usd: mktUsd, cost_usd_micros: Math.round(ideUsd * 1e6) });
     });
     const totMkt = round2(rows.reduce((s, r) => s + r.market_value_usd, 0)), totC = rows.reduce((s, r) => s + r.actual_calls, 0), totT = rows.reduce((s, r) => s + r.tokens, 0);
-    rows.forEach((r) => { r.cost_share_pct = totMkt > 0 ? round1((r.market_value_usd / totMkt) * 100) : 0; r.token_share_pct = totT > 0 ? round1((r.tokens / totT) * 100) : 0; r.actual_pct = totC > 0 ? round1((r.actual_calls / totC) * 100) : 0; });
+    rows.forEach((r) => { r.cost_share_pct = totMkt > 0 ? round1((r.market_value_usd / totMkt) * 100) : 0; r.token_share_pct = totT > 0 ? round1((r.tokens / totT) * 100) : 0; r.actual_pct = totC > 0 ? round1((r.actual_calls / totC) * 100) : 0; if ((!hadHelium && hadHydrogen && DEMO_TARGET_PCT[r.model_key] != null) || r.target_pct == null) r.target_pct = DEMO_TARGET_PCT[r.model_key] ?? 0; r.delta_pct = round1(r.actual_pct - Number(r.target_pct || 0)); });
     const rateCard = rows.map((r) => Object.assign({}, r)).sort((a, x) => (x.market_value_usd - a.market_value_usd) || (x.tokens - a.tokens) || a.model_key.localeCompare(x.model_key));
     if (b.kpis) b.kpis.window_tokens = totT;
     b.model_usage_vs_target = rows; b.model_rate_card = JSON.parse(JSON.stringify(rateCard));
@@ -450,6 +456,9 @@
   }
   function decorate(bundle) {
     if (!bundle || typeof bundle !== "object") return bundle;
+    if (!bundle.pricing_catalog || Number(bundle.pricing_catalog.catalog_revision || 0) < 3) bundle.pricing_catalog = { catalog_revision: 3, catalog_version: DEMO_CATALOG_SNAPSHOT.catalog_version, updated_at: DEMO_CATALOG_SNAPSHOT.updated_at };
+    if (!bundle.catalog_sync || Number(bundle.catalog_sync.effective_revision || 0) < 3) bundle.catalog_sync = { effective_revision: 3, upstream_revision: 3, bundled_revision: 3, local_version: DEMO_CATALOG_SNAPSHOT.catalog_version, update_available: false, override_active: false, diff: { revision_from: 3, revision_to: 3, updated_at: DEMO_CATALOG_SNAPSHOT.updated_at, summary_lines: ["Price Book 2026-12-18 (rev 3): Gemini Helium ($1.50/$7.50 per 1M), 90/10 target split"] } };
+    if (bundle.quota_and_pools && !bundle.quota_and_pools.tier_target_split) bundle.quota_and_pools.tier_target_split = Object.assign({}, DEMO_CATALOG_SNAPSHOT.target_split);
     bundle.gemini_api_budget = buildDemoBudget(bundle); bundle.run_advisor = buildDemoRunAdvisor(bundle);
     const tierBilling = buildDemoTierBilling(bundle);
     if (!bundle.tier_billing || !bundle.tier_billing.summary_tiles || !bundle.tier_billing.rows) bundle.tier_billing = tierBilling;
@@ -483,8 +492,7 @@
   }
 
   V9.DemoQuota = {
-    DEFAULT_LIMITS, getLimits, setLimits, resetLimits, canonModelLabel, distributeInts, distributeCents, reconcileTokenLayers,
-    normalizeSubagentList, buildDemoBudget, buildDemoRunAdvisor, buildDemoTierBilling, buildDemoApiDigest, buildDemoPacerPayload,
-    getQuotaBins, getDemoDrops, buildDailyCostByModel, buildDailyCostByPool, buildDailyCostByProject, enrichThreePoolSplits, filterWireHandshakes, decorate,
+    DEFAULT_LIMITS, DEMO_CATALOG_SNAPSHOT, DEMO_TARGET_PCT, DEMO_ROLE_DEFAULTS, resolveCanonRole, getLimits, setLimits, resetLimits, canonModelLabel, distributeInts, distributeCents, reconcileTokenLayers,
+    normalizeSubagentList, buildDemoBudget, buildDemoRunAdvisor, buildDemoTierBilling, buildDemoApiDigest, buildDemoPacerPayload, getQuotaBins, getDemoDrops, buildDailyCostByModel, buildDailyCostByPool, buildDailyCostByProject, enrichThreePoolSplits, filterWireHandshakes, decorate,
   };
 })();

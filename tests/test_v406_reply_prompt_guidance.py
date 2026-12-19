@@ -124,7 +124,11 @@ def test_v406_build_suggested_actions_xml_and_all_phases() -> None:
     assert a_ret["phase"] == "retired" and a_ret["prompt"] == "Start next task or view session tree?"
 
     for idx, act in enumerate((a_flight, a_ship, a_run, a_ret)):
-        assert act["options"][0]["label"] == "Yes"
+        if idx == 0:
+            lbl0 = str(act["options"][0]["label"])
+            assert f"~{act['checkin_target_clock']['clock_label']}" in lbl0
+        else:
+            assert act["options"][0]["label"] == "Yes"
         assert all(len(str(opt["label"])) <= 36 for opt in act["options"])
         assert all(str(opt["value"]).startswith("@Agy Nexus Mcp ") for opt in act["options"])
         root = ET.fromstring(act["followup_xml"])
@@ -285,16 +289,16 @@ def test_v406_all_tools_emit_reply_guidance_and_stay_under_wire_cap(
 
 
 def test_v406_version_docs_and_modular_line_budgets() -> None:
-    """Verify 5.0.0 version parity, preserved WORKFLOWS 1-6, and strict <=500L / <=220L budgets."""
-    assert agy_nexus.__version__ == "5.4.1"
-    assert 'version = "5.4.1"' in (REPO_ROOT / "pyproject.toml").read_text(encoding="utf-8")
-    assert "## [5.4.1]" in (REPO_ROOT / "CHANGELOG.md").read_text(encoding="utf-8").splitlines()[6]
+    """Verify 5.4.2 version parity, preserved WORKFLOWS 1-6, and strict <=500L / <=220L budgets."""
+    assert agy_nexus.__version__ == "5.4.2"
+    assert 'version = "5.4.2"' in (REPO_ROOT / "pyproject.toml").read_text(encoding="utf-8")
+    assert "## [5.4.2]" in (REPO_ROOT / "CHANGELOG.md").read_text(encoding="utf-8").splitlines()[6]
     wf_txt = (REPO_ROOT / "docs" / "WORKFLOWS.md").read_text(encoding="utf-8")
     for n in range(1, 7):
         assert f"## Workflow {n}:" in wf_txt
     assert "v4.1.0" in wf_txt and "@Agy Nexus Mcp" in wf_txt and "<FollowUp" in wf_txt
     assert (REPO_ROOT / "web" / "index.html").read_text(encoding="utf-8") == (REPO_ROOT / "web" / "v9" / "index.html").read_text(encoding="utf-8")
-    assert 'CACHE_NAME = "agy-nexus-v5.4.1"' in (REPO_ROOT / "web" / "sw.js").read_text(encoding="utf-8")
+    assert 'CACHE_NAME = "agy-nexus-v5.4.2"' in (REPO_ROOT / "web" / "sw.js").read_text(encoding="utf-8")
 
     budgets = {
         "retirement.py": 220, "handoff.py": 500, "run_advisor.py": 500, "tools_media.py": 500,

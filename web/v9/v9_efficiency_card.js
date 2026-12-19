@@ -5,7 +5,15 @@
   const V9 = (root.AgyV9 = root.AgyV9 || root.V9 || {});
   if (!root.V9) root.V9 = V9;
   const ESC_MAP = { "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" };
-  const RO_ROLES = new Set(["flash-scout", "flash-auditor", "argon-sentinel", "carbon-sentinel", "claude-sentinel", "argon-architect", "pool-failover"]);
+  const RO_ROLES = new Set([
+    "lead-architect", "swarm-orchestrator", "repo-scout", "test-auditor",
+    "partner-backup", "primary-sentinel", "secondary-sentinel", "partner-sentinel",
+  ]);
+  const LEGACY_RO_MAP = {
+    "argon-architect": "lead-architect", "flash-scout": "repo-scout", "flash-auditor": "test-auditor",
+    "pool-failover": "partner-backup", "argon-sentinel": "primary-sentinel",
+    "carbon-sentinel": "secondary-sentinel", "claude-sentinel": "partner-sentinel",
+  };
   const pulseTimers = new WeakMap();
 
   const esc = (s) => (V9.escHtml ? V9.escHtml(s) : String(s == null ? "" : s).replace(/[&<>"']/g, (c) => ESC_MAP[c]));
@@ -152,7 +160,11 @@
   function isReadOnlySubagentRole(item) {
     if (!item || typeof item !== "object") return false;
     if (item.is_read_only === true || String(item.role_mode || "").toUpperCase() === "RO") return true;
-    return RO_ROLES.has(String(item.role || "").toLowerCase());
+    const raw = String(item.role || "").trim().toLowerCase();
+    const role = typeof V9.resolveCanonicalRole === "function"
+      ? String(V9.resolveCanonicalRole(raw) || raw).trim().toLowerCase()
+      : (LEGACY_RO_MAP[raw] || raw);
+    return RO_ROLES.has(role);
   }
 
   function getSubagentSortMetrics(item) {

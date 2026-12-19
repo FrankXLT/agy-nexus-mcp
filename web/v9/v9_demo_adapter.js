@@ -108,7 +108,7 @@
   }
 
   const cleanDemoPool = (p) => { const s = String(p || "").trim(); return /^partner\b/i.test(s) ? "Partner" : (/^google\b/i.test(s) ? "Google" : s); };
-  const RO_SUBAGENTS = new Set(["flash-scout", "flash-auditor", "argon-sentinel", "carbon-sentinel", "claude-sentinel", "argon-architect", "pool-failover"]);
+  const RO_SUBAGENTS = new Set(["lead-architect", "swarm-orchestrator", "repo-scout", "test-auditor", "partner-backup", "primary-sentinel", "secondary-sentinel", "partner-sentinel"]);
   const ZERO_EFF_RS = { edit_ops: 0, unique_files_edited: 0, rework_loops: 0, read_bytes: 0, sessions_with_edits: 0, rework_rate_pct: null, first_pass_clean_pct: null, edits_per_file: null, edits_per_file_per_session: null, read_kb_per_edit: null };
   function normalizeEfficiencyRow(o, tCallsHint) {
     if (!o || typeof o !== "object") return o;

@@ -1,6 +1,6 @@
 # AGY-Nexus MCP — Product Roadmap (`v5.3` & `v5.4`)
 
-This roadmap outlines the **Release 5.3** and **Release 5.4** capabilities shipped through `v5.4.1` alongside upcoming **Release 5.5** plans for **AGY-Nexus MCP & Overwatch Studio**, highlighting the 6-tab **Git Cockpit**, 3-stop Corners & 4-palette Heatmaps, Two-Speed Mobile-First Replies, the 30-minute configurable Pending Approval Window, and Greenfield Cold-Start Bootstrap.
+This roadmap outlines the **Release 5.3** and **Release 5.4** capabilities shipped through `v5.4.2` alongside upcoming **Release 5.5–5.7** plans for **AGY-Nexus MCP & Overwatch Studio**, highlighting the 6-tab **Git Cockpit**, 3-stop Corners & 4-palette Heatmaps, Two-Speed Mobile-First Replies, Greenfield Cold-Start Bootstrap, Scratchpad Uploads, PriceBook Rev 3 (`Gemini Helium`), and `DISPLAY_TZ` wall-clock check-in targets.
 
 | Release | Milestone Title | Primary Focus | Status |
 | :--- | :--- | :--- | :--- |
@@ -9,11 +9,20 @@ This roadmap outlines the **Release 5.3** and **Release 5.4** capabilities shipp
 | **Release 5.3.2** | **Full `0h`-to-`5h` IDE Pacer Lines & Monotonic Period-Switch Timer Sync** | Continuous `0h` Gemini/Partner pre-spend plateaus, sub-hour `5h` backfill, expired-reset SWR refresh, and cross-period live timer sync | Shipped (`v5.3.2`) |
 | **Release 5.4.0** | **Top-Level Git Cockpit, 4-Palette Heatmap & Two-Speed Mobile Stewardship** | 6-tab Git Cockpit & timeline rail, 3-stop Corners, 4-palette Heatmap ramps, 4-col Scoped Billing, mobile polish, Two-Speed Replies, and 30m lease window | Shipped (`v5.4.0`) |
 | **Release 5.4.1** | **Greenfield Cold-Start Bootstrap, Plain-Prose IDs & Modular Workflow Baseline** | `new_project:<slug>` match-code approval, zero-session mount & bridge creation, mobile plain-prose identifier translation, and `< 500L` workflow baseline | Shipped (`v5.4.1`) |
-| **Release 5.5.0** | **Multi-Host Federation & Automated Relay Routing Rules** | Multi-workstation peer federation, saved relay rules, and extended CI release checks | Planned |
+| **Release 5.4.2** | **Scratchpad Uploads, PriceBook Rev 3 (`Gemini Helium`) & `DISPLAY_TZ` Check-Ins** | `upload_targets.py` split & `project_scratchpad` fallback, persistent Docs & Captures, PriceBook Rev 3 (`M556`–`M559`), 11-role roster (`ROLE_ALIASES`), and wall-clock `<FollowUp>` targets | Shipped (`v5.4.2`) |
+| **Release 5.5.0** | **Stats Engine, Collection & 3-Tier Transparency Contract** | Published vs. Passive D1 News-Read Scraped vs. Local-Only provenance classification and collection engine | Planned |
+| **Release 5.6.0** | **Stats Display, Provenance Dashboards & Transparency Views** | Overwatch Studio provenance dashboards, 3-tier transparency views, and telemetry display surfaces | Planned |
+| **Release 5.7.0** | **Multi-Host Workstation Federation, Automated Relay Rules & Offline Trace Comparison** | Multi-workstation peer federation, automated cross-chat relay routing rules, and offline trace comparison | Planned |
 
 ---
 
 ## [Shipped]
+
+### NEXUS-5.4.2 — Release 5.4.2: Scratchpad Uploads, PriceBook Rev 3 (`Gemini Helium`) & `DISPLAY_TZ` Check-Ins
+- **Wave / Target:** v5.4.2 (Released)
+- **Project / Pillar:** agy-nexus-mcp | projects
+- **Visibility / Pinned:** public | pinned=true
+- **Summary:** Shipped `upload_targets.py` split with retired/zero-session specific-repository uploads falling back to `project_scratchpad` (`200 OK` instead of `404`), `GET /api/workspace/scratchpad` + `/file` with hardened symlink checks, `v9_upload.js` extraction, and persistent Docs & Captures visibility across `390px`/`860px`/`1440px`; PriceBook Revision 3 (`2026-12-18`) adding `Gemini Helium` (`M556`–`M559`, `$1.50/$7.50/$0.075` per 1M, `Low`/`Medium`/`High`/`XHigh`, Sea-Teal swatch parity), `Orchestrator` and `Nano Banana 3` zero-drift attribution, `90/10` (`ultra-20x`) rebalance, and a permanent 11-role canonical subagent roster with retroactive legacy alias rollup (`ROLE_ALIASES`, keeping Hydrogen vs. Helium distinct in Model Workload); and local `DISPLAY_TZ` wall-clock check-in targets (`3–18 min` clamped; omitted when idle/approval) embedded directly in `<FollowUp label="...">` and `reply_guidance`.
 
 ### NEXUS-5.4.1 — Release 5.4.1: Greenfield Cold-Start Bootstrap, Plain-Prose IDs & Modular Workflow Baseline
 - **Wave / Target:** v5.4.1 (Released)
@@ -47,11 +56,23 @@ This roadmap outlines the **Release 5.3** and **Release 5.4** capabilities shipp
 
 ## [Planned]
 
-### NEXUS-5.5.0 — Release 5.5: Multi-Host Federation & Automated Relay Rules
+### NEXUS-5.5.0 — Release 5.5.0: Stats Engine, Collection & 3-Tier Transparency Contract
 - **Wave / Target:** v5.5.0
 - **Project / Pillar:** agy-nexus-mcp | projects
 - **Visibility / Pinned:** public | pinned=true
-- **Summary:** Extends Overwatch Studio with optional multi-workstation federation across trusted local hosts, configurable cross-chat Relay notification rules, and richer offline trace comparison workflows.
+- **Summary:** Defines the 3-Tier Transparency Contract (`Published` vs. `Passive D1 News-Read Scraped` vs. `Local-Only`) alongside the underlying stats collection and provenance classification engine.
+
+### NEXUS-5.6.0 — Release 5.6.0: Stats Display, Provenance Dashboards & Transparency Views
+- **Wave / Target:** v5.6.0
+- **Project / Pillar:** agy-nexus-mcp | projects
+- **Visibility / Pinned:** public | pinned=true
+- **Summary:** Surfaces 3-tier provenance dashboards, transparency inspection views, and telemetry display panels inside Overwatch Studio.
+
+### NEXUS-5.7.0 — Release 5.7.0: Multi-Host Workstation Federation, Automated Relay Rules & Offline Trace Comparison
+- **Wave / Target:** v5.7.0
+- **Project / Pillar:** agy-nexus-mcp | projects
+- **Visibility / Pinned:** public | pinned=true
+- **Summary:** Extends Overwatch Studio with optional multi-host workstation federation across trusted local hosts, automated cross-chat Relay routing rules, and richer offline trace comparison workflows.
 
 ---
 
@@ -164,6 +185,6 @@ All planned Release 5.3 and Release 5.4 work preserves the established **AGY-Nex
 
 - **[01 · Overview](OVERVIEW.md)** — Core design principles and remote observation gallery model.
 - **[04 · Everyday Workflows](EVERYDAY_WORKFLOWS.md)** — Multi-agent handoffs, **Project Notes & Handoffs**, and **`Use in IDE`** flows.
-- **[05 · Reading Overwatch Studio](STUDIO_TOUR.md)** — Current `v5.4.1` **6-Tab Unified Scope Cockpit** tour (`Analytics · Billing Metrics · Handoffs · Relays · Docs & Captures · Git`).
+- **[05 · Reading Overwatch Studio](STUDIO_TOUR.md)** — Current `v5.4.2` **6-Tab Unified Scope Cockpit** tour (`Analytics · Billing Metrics · Handoffs · Relays · Docs & Captures · Git`).
 - **[06 · System Architecture & Security](ARCHITECTURE.md)** — Two-Doorway isolation, Passkeys, and `< 20 KB` wire compaction.
-- **[09 · Changelog](../CHANGELOG.md)** — Released milestones and upgrade notes through `v5.4.1`.
+- **[09 · Changelog](../CHANGELOG.md)** — Released milestones and upgrade notes through `v5.4.2`.

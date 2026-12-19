@@ -329,10 +329,10 @@ def test_v471_node_colors_caret_halo_workload_table_and_span(tmp_path: Path) -> 
 Object.assign(cssVars, {
   "--v9-g-1": "VAR_G1", "--v9-g-2": "VAR_G2", "--v9-g-3": "VAR_G3",
   "--v9-p-1": "VAR_P1", "--v9-p-2": "VAR_P2", "--v9-sunset-muted": "VAR_SUNSET",
-  "--v9-series-3": "VAR_S3_ARGON", "--v9-series-6": "VAR_S6_FLASH", "--v9-pool-api": "VAR_API",
+  "--v9-series-3": "VAR_S3_ARGON", "--v9-series-5": "VAR_S5_HYDROGEN", "--v9-series-6": "VAR_S6_FLASH", "--v9-pool-api": "VAR_API",
 });
 const colors = {
-  carbon: V9.getModelColor("carbon"), neon: V9.getModelColor("neon"), hydrogen: V9.getModelColor("hydrogen"),
+  carbon: V9.getModelColor("carbon"), neon: V9.getModelColor("neon"), helium: V9.getModelColor("helium"), hydrogen: V9.getModelColor("hydrogen"),
   opus: V9.getModelColor("claude_opus_5_5"), sonnet: V9.getModelColor("claude_sonnet_5_5"),
   argon: V9.getModelColor("argon"), flash: V9.getModelColor("flash_3_8"), gpt: V9.getModelColor("gpt_oss_120b"),
   depObj: V9.getModelColor({ model_key: "custom_x", is_deprecated: true }),
@@ -373,7 +373,7 @@ console.log(JSON.stringify({
     files = ["v9_state.js", "v9_table_sort.js", "v9_spark_bars.js", "v9_caliper_bars.js", "v9_quota_caret.js", "v9_workload_tables.js", "v9_charts.js", "v9_analytics.js"]
     out = _run_node_v9(tmp_path, "v471_colors_tables.cjs", files, body)
     c = out["colors"]
-    assert c["carbon"] == "VAR_G1" and c["neon"] == "VAR_G2" and c["hydrogen"] == "VAR_G3"
+    assert c["carbon"] == "VAR_G1" and c["neon"] == "VAR_G2" and c["helium"] == "VAR_G3" and c["hydrogen"] == "VAR_S5_HYDROGEN"
     assert c["opus"] == "VAR_P1" and c["sonnet"] == "VAR_P2"
     assert c["argon"] == "VAR_S3_ARGON" and c["flash"] == "VAR_S6_FLASH" and c["gpt"] == "VAR_API"
     assert c["depObj"] == "VAR_SUNSET" and c["depLegacy"] == "VAR_SUNSET"

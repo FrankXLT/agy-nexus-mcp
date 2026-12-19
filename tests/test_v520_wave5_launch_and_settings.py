@@ -382,7 +382,7 @@ console.log(JSON.stringify({{
     assert [r["k"] for r in out["homeSwitchedRows"]] == ["Project", "Session & Branch", "Model & Mode", "Quota Pools", "Prompt"]
     assert out["homeSwitchedRows"][0]["v"] == "Project Alpha"
     assert out["homeSwitchedRows"][1]["v"] == "Open a New IDE Chat · Keep Worktree OFF · feat/alpha"
-    assert out["homeSwitchedRows"][2]["v"] == "Gemini 4 Hydrogen · Fast · flash-surgeon"
+    assert out["homeSwitchedRows"][2]["v"] == "Gemini 4 Hydrogen · Fast · gemini-surgeon"
     assert out["homeSwitchedRows"][3]["v"] == "Google 78% wk · Partner 91% wk · Staged Locally"
     assert out["homeSwitchedRows"][4]["v"] == "Run handoff alpha-04"
 

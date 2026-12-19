@@ -174,8 +174,8 @@ def test_v490_role_aware_subagent_list_and_top_projects(tmp_path: Path, monkeypa
         {"step_index": 1, "type": "PLANNER_RESPONSE", "status": "DONE", "model": "MODEL_PLACEHOLDER_M427", "created_at": iso_t,
          "tool_calls": [{"name": "write_to_file", "arguments": {"TargetFile": "/repo/main.py", "CodeContent": "x = 1\ny = 2"}}]},
     ])
-    ro_roles = ("flash-scout", "flash-auditor", "argon-sentinel", "carbon-sentinel", "claude-sentinel")
-    rw_roles = ("hydrogen-surgeon", "flash-surgeon")
+    ro_roles = ("repo-scout", "test-auditor", "secondary-sentinel", "primary-sentinel", "partner-sentinel")
+    rw_roles = ("gemini-surgeon", "gemini-specialist")
     db_convs: dict[str, dict[str, Any]] = {root_cid: {"project_id": "ws:demo-repo", "workspace": str(env["repo"]), "title": "Root", "step_count": 1, "is_subagent": False}}
     for idx, role in enumerate(ro_roles, 1):
         scid = f"cid-ro-{idx}"

@@ -277,10 +277,10 @@ def test_pillar2_hydrogen_first_routing_and_midwave_tests() -> None:
     for txt in (footer_plan, footer_fast, existing_plan, existing_fast):
         assert "polyglot_outline(..., symbol=...)" in txt and "symbol:<path>#<sym>" in txt
         assert "before full-file reads" in txt and "pytest <touched_test_file>" in txt
-        assert "closeout" in txt.lower() and "flash-auditor" in txt
+        assert "closeout" in txt.lower() and "test-auditor" in txt
     for txt in (footer_plan, existing_plan):
-        assert "hydrogen-surgeon" in txt and "$1.50/$7.50" in txt
-        assert "neon-surgeon" in txt and "SVG/ECharts" in txt and "grid math" in txt
+        assert "gemini-surgeon" in txt and "Gemini Helium" in txt
+        assert "gemini-specialist" in txt and "SVG/ECharts" in txt and "grid math" in txt
 
 
 # ---------------------------------------------------------------------------
