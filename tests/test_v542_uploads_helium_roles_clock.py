@@ -22,7 +22,8 @@ if str(SRC_DIR) not in sys.path:
 from agy_nexus import (  # noqa: E402
     bucket_api, catalog_report, catalog_sync, catalog_validator, config as cfg, handoff_templates,
     media as media_mod, model_pricing, reply_guidance, retirement, role_aliases, server, session_tree,
-    stats_aggregator, stats_budget_views, stats_metrics, telemetry_scanner, uploads, web_routes, wire_schemas,
+    stats_aggregator, stats_budget_views, stats_metrics, telemetry_scanner, uploads, visual_matrix,
+    visual_matrix_checks, visual_matrix_live, web_routes, wire_schemas,
 )
 
 _TEST_MEDIA_SECRET = "test-v542-hermetic-media-secret-0123456789abcdef"
@@ -433,3 +434,63 @@ def test_wall_clock_checkin_chips_and_schema_budgets(
     with TestClient(server.build_nexus_http_app(_TEST_MCP_SECRET), client=("127.0.0.1", 50001)) as client:
         r_tl = client.post(f"/{_TEST_MCP_SECRET}/mcp", json={"jsonrpc": "2.0", "id": 1, "method": "tools/list"})
         assert r_tl.status_code == 200 and len(r_tl.content) <= wire_schemas.NEXUS_TOOLS_LIST_MAX_BYTES
+
+
+def test_docs_hydration_wait_and_subagent_workload_spec() -> None:
+    """Verify post-click Docs hydration wait, Subagent Workload scroll/role helpers, and 16-plate live spec."""
+    class _StubCDP:
+        def __init__(self, responses: list[Any]) -> None:
+            self._responses, self.calls, self.scripts = list(responses), 0, []
+
+        def eval_js(self, expr: str, timeout: float = 15.0) -> Any:
+            self.scripts.append(expr)
+            idx = min(self.calls, len(self._responses) - 1)
+            self.calls += 1
+            return self._responses[idx]
+
+    assert visual_matrix_checks.wait_for_docs_hydration(_StubCDP([{"docs": True, "ready": False}]), {"wait_docs_hydration": False}, "1440x900") == []
+    cdp_delay = _StubCDP([{"docs": True, "ready": False, "why": ["v9-docs-loading"]}, {"docs": True, "ready": False, "why": ["docs_rows_pending"]}, {"docs": True, "ready": True, "why": []}])
+    assert visual_matrix_checks.wait_for_docs_hydration(cdp_delay, {"wait_docs_hydration": True, "docs_hydration_timeout_s": 0.5}, "390x844", poll_s=0.01, settle_s=0.0) == []
+    assert cdp_delay.calls == 3
+
+    fails = visual_matrix_checks.wait_for_docs_hydration(_StubCDP([{"docs": True, "ready": False, "why": ["v9-docs-loading"]}]), {"wait_docs_hydration": True, "docs_hydration_timeout_s": 0.05}, "1440x900", poll_s=0.01, settle_s=0.0)
+    assert fails == [{"check": "unhydrated_docs", "viewport": "1440x900", "measured": "v9-docs-loading"}]
+
+    cdp_sub = _StubCDP([{"ok": True, "scrollY": 640}, []])
+    assert visual_matrix_live.prepare_post_hydration_entry(cdp_sub, {"expand_selector": "#v9SubCard .v9-sub-rollup-btn", "scroll_selector": "#v9SubCard"}, "1440x900", settle_s=0.0) == []
+    assert "#v9SubCard" in cdp_sub.scripts[0]
+    assert visual_matrix_live.check_subagent_workload_dom(_StubCDP([[]]), {"check_subagent_roles": True}, "390x844") == []
+
+    spec = visual_matrix_live.build_v542_live_matrix_spec("http://127.0.0.1:8765/sec")
+    assert [e["name"] for e in spec["entries"]] == ["home_analytics", "subagent_workload", "billing", "docs"]
+    assert len(spec["entries"]) * len(spec["viewports"]) * len(spec["themes"]) == 16
+    assert spec["entries"][1]["scroll_selector"] == "#v9SubCard" and spec["entries"][3]["wait_docs_hydration"] is True
+
+
+def test_headless_docs_async_hydration(tmp_path: Path) -> None:
+    """Verify headless Chrome waits past 450ms v9-docs-loading and audits Subagent Workload DOM."""
+    try: binary = visual_matrix.discover_browser_binary()
+    except visual_matrix.BrowserNotFoundError: return
+    docs_html = (
+        "<!doctype html><html><head><style>body{margin:0}.hidden{display:none}table{width:100%}</style></head><body>"
+        "<div id='v9AuthOverlay' class='hidden'></div><main id='v9AppShell'>"
+        "<button id='v9ProjectPickerBtn' data-projects-count='2'><span id='v9ProjectPickerText'>All Projects (2)</span></button>"
+        "<button id='v9PoolJumpBtn'>Gemini 98% · Partner 100%</button>"
+        "<table><tbody id='v9ModelTableBody'><tr><td>Gemini Helium</td></tr></tbody></table>"
+        "<div id='v9HeatHost'><div class='v9-heat-cell'></div></div><button id='v9TabDocs' type='button'>Docs</button>"
+        "<div class='v9-card'><div class='v9-table-scroll'><table><tbody id='v9SubagentTableBody'>"
+        "<tr data-solo-sub='gemini-surgeon'><td data-col='role'><span class='v9-cell-main'>gemini-surgeon</span></td></tr></tbody></table></div></div>"
+        "<section id='v9DocsView' class='hidden'><div id='v9DocsHomeRollup'><div class='v9-docs-loading'>Loading project docs &amp; captures...</div></div>"
+        "<div id='v9WsWorkbench' class='hidden'><div id='v9DocContent'></div></div></section></main>"
+        "<script>window.AgyV9={state:{demoMode:false,bundle:{project_hierarchy:{active_projects_count:2},model_usage_vs_target:[{id:'helium'}],heatmap_series:[{date:'2026-12-18'}]}}};"
+        "document.getElementById('v9TabDocs').addEventListener('click',()=>{document.getElementById('v9DocsView').classList.remove('hidden');"
+        "setTimeout(()=>{document.getElementById('v9DocsHomeRollup').innerHTML='<div class=\"v9-proj-list\"><button class=\"v9-proj-row\">AGY Nexus MCP</button></div>';},450);});</script></body></html>"
+    )
+    (page := tmp_path / "docs_async_hydration.html").write_text(docs_html, encoding="utf-8")
+    with visual_matrix.HeadlessBrowser(binary) as cdp:
+        res = visual_matrix._render_case(cdp, {"entry": {"actions": [{"type": "click", "selector": "#v9TabDocs"}], "wait_docs_hydration": True, "check_studio_hydration": True, "check_subagent_roles": True, "docs_hydration_timeout_s": 4.0}, "theme": "light", "vp": (1440, 900), "url": page.as_uri()}, {"deadbolt_auth": True, "theme_query_param": False})
+        assert res["failures"] == [] and res["ok"] is True
+        cdp.eval_js("document.getElementById('v9SubagentTableBody').innerHTML='<tr><td>argon-surgeon (retired)</td></tr>';")
+        bad = visual_matrix_live.check_subagent_workload_dom(cdp, {"check_subagent_roles": True}, "1440x900")
+        assert bad and bad[0]["check"] == "legacy_chemical_role" and "argon-surgeon" in bad[0]["measured"]
+

@@ -309,9 +309,6 @@ def format_checkin_followup_label(base: str, clock_label: str, max_len: int = 36
     full = f"{clean_base} try ~{clean_clock}"
     if len(full) <= max_len:
         return full
-    paren = f"{clean_base} (~{clean_clock})"
-    if len(paren) <= max_len:
-        return paren
     suffix = f" try ~{clean_clock}"
     if len(suffix) < max_len:
         avail = max_len - len(suffix)
