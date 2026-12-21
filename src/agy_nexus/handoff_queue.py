@@ -55,6 +55,7 @@ def record_handoff_ticket(
     create_new_project: bool = False, default_branch: str = "", retire_after_closeout: bool = False,
     workflow_ids: list[str] | tuple[str, ...] | str = "", workflow_delta: str = "",
     workflows_doc_mtime: float | None = None, workflows_doc_sha256: str = "", wave_label: str = "",
+    target_agent_role: str = "",
 ) -> dict[str, Any]:
     """Atomically mint `<repo-slug>-NN` (or append), auto-supersede matching unclaimed tickets, and write file."""
     ts_iso = datetime.now(timezone.utc).isoformat()
@@ -100,6 +101,8 @@ def record_handoff_ticket(
                         ex["retire_after_closeout"] = True
                     if wave_clean:
                         ex["wave_label"] = wave_clean
+                    if target_agent_role:
+                        ex["target_agent_role"] = str(target_agent_role)
                     if wf_id_list:
                         ex["workflow_ids"] = list(dict.fromkeys([*(ex.get("workflow_ids") or []), *wf_id_list]))
                     if wf_delta_str and wf_delta_str != "unchanged":
@@ -126,7 +129,7 @@ def record_handoff_ticket(
             "title": title_clean, "wave_label": wave_clean, "status": eff_status, "project_id": project_id, "project_name": project_name or clean_slug,
             "workspace_path": workspace_path, "target_conversation_id": target_conversation_id,
             "claimed_by_conversation_id": claimed_by_conversation_id or (target_conversation_id if eff_status == "IN_WORK" else ""),
-            "rollover_from": rollover_from, "execution_mode": execution_mode, "handoff_mode": handoff_mode,
+            "rollover_from": rollover_from, "execution_mode": execution_mode, "handoff_mode": handoff_mode, "target_agent_role": str(target_agent_role or ""),
             "allow_chained_publish": allow_chained_publish, "create_new_project": bool(create_new_project),
             "default_branch": str(default_branch or ""), "retire_after_closeout": bool(retire_after_closeout),
             "workflow_ids": wf_id_list, "workflow_delta": wf_delta_str,

@@ -11,7 +11,7 @@ from typing import Any
 
 from agy_nexus.model_pricing import _BUILTIN_IMAGE_MODELS, SUNSET_REPLACEMENTS, get_model_vendor_and_tier, resolve_rate_epoch
 from agy_nexus.project_billing import enrich_model_rate_rows
-from agy_nexus.role_aliases import CANONICAL_11_ROLES, CANONICAL_ROLE_SPECS, READONLY_CANONICAL_ROLES, resolve_canonical_role
+from agy_nexus.role_aliases import CANONICAL_12_ROLES, CANONICAL_ROLE_SPECS, READONLY_CANONICAL_ROLES, resolve_canonical_role
 from agy_nexus.stats_budget_views import READONLY_SUBAGENT_ROLES, empty_rework_counters, extract_efficiency_fields, merge_rework_into
 from agy_nexus.telemetry_scanner import DISPLAY_TZ
 
@@ -238,11 +238,11 @@ def _apply_canon_subagent_labels(adj: dict[str, Any], recent_models: Any, dom_mk
                         item["label"] = canon_labels.get(mk_i, str(item.get("label") or mk_i))
 
 
-_CANON_ROLE_ORDER: dict[str, int] = {role: idx for idx, role in enumerate(CANONICAL_11_ROLES)}
+_CANON_ROLE_ORDER: dict[str, int] = {role: idx for idx, role in enumerate(CANONICAL_12_ROLES)}
 
 
 def _rollup_subagent_agg_by_canonical_role(agg: dict[str, Any]) -> tuple[dict[str, dict[str, Any]], dict[str, dict[str, int]], dict[str, bool], dict[str, dict[str, int]], dict[str, dict[str, int]], dict[str, dict[str, int]]]:
-    """Roll up raw/legacy subagent accumulators into canonical 11-role keys without altering model counters."""
+    """Roll up raw/legacy subagent accumulators into canonical 12-role keys without altering model counters."""
     roles: dict[str, dict[str, Any]] = {}
     for raw_rk, raw_rv in (agg.get("subagent_roles") or {}).items():
         canon_rk = resolve_canonical_role(raw_rk) or str(raw_rk)

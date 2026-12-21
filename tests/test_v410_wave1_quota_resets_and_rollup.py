@@ -28,7 +28,7 @@ def test_v410_agent_sync_and_yaml_hygiene() -> None:
     assert (agents_dir / "primary-sentinel.md").is_file()
 
     agent_files = sorted(p for p in agents_dir.glob("*.md") if p.name.upper() != "README.MD")
-    assert len(agent_files) == 11, [p.name for p in agent_files]
+    assert len(agent_files) == 12, [p.name for p in agent_files]
 
     proc = subprocess.run(
         [sys.executable, str(SCRIPTS_DIR / "sync_agents.py"), "--check", "--json"],
@@ -39,7 +39,7 @@ def test_v410_agent_sync_and_yaml_hygiene() -> None:
     )
     assert proc.returncode == 0, proc.stderr
     report = json.loads(proc.stdout)
-    assert report["ok"] is True and report["total"] == 11 and len(report["agents"]) == 11
+    assert report["ok"] is True and report["total"] == 12 and len(report["agents"]) == 12
 
     forbidden_yaml_tools = ("call_mcp_tool", "list_resources", "read_resource")
     sentinel_names = {"primary-sentinel.md", "secondary-sentinel.md", "partner-sentinel.md"}
@@ -58,8 +58,8 @@ def test_v410_thin_coordinator_handoff_templates() -> None:
 
     allowlisted = (
         "lead-architect", "swarm-orchestrator", "repo-scout", "test-auditor",
-        "gemini-surgeon", "gemini-specialist", "partner-specialist", "partner-backup",
-        "primary-sentinel", "secondary-sentinel", "partner-sentinel",
+        "gemini-surgeon", "rapid-prototyper", "gemini-specialist", "partner-specialist",
+        "partner-backup", "primary-sentinel", "secondary-sentinel", "partner-sentinel",
     )
     fast_footer = handoff_templates.build_execution_lifecycle_footer("fast", "bug_or_visual_fix", "Fix CSS padding.")
     plan_footer = handoff_templates.build_execution_lifecycle_footer("plan", "feature_update", "Implement feature.")
@@ -91,7 +91,7 @@ def test_v410_subagent_is_registered_and_quota_scrub(tmp_path: Path) -> None:
     agg = stats_aggregator.init_agg_state()
     for role, st in (
         ("flash-surgeon", 40), ("carbon-sentinel", 30), ("hydrogen-surgeon", 25),
-        ("research", 20), ("wave4-auditor", 15), ("swarm-orchestrator", 10),
+        ("research", 20), ("wave4-auditor", 15), ("custom-unknown-role", 12), ("swarm-orchestrator", 10),
     ):
         agg["subagent_roles"][role] = {
             "steps": st, "tokens": st * 1000, "runs": 1, "cost_usd_micros": st * 100,
@@ -111,10 +111,10 @@ def test_v410_subagent_is_registered_and_quota_scrub(tmp_path: Path) -> None:
         agent_role_specs=specs,
     )
     by_role = {r["role"]: r for r in rows}
-    for reg in ("gemini-surgeon", "primary-sentinel"):
+    for reg in ("gemini-surgeon", "primary-sentinel", "repo-scout", "test-auditor"):
         assert by_role[reg]["is_registered"] is True, reg
     assert by_role["gemini-surgeon"]["steps"] == 65
-    for unreg in ("research", "wave4-auditor", "swarm-orchestrator"):
+    for unreg in ("custom-unknown-role", "swarm-orchestrator"):
         assert by_role[unreg]["is_registered"] is False, unreg
 
     scrub_targets = (

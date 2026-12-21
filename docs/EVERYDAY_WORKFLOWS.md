@@ -1,6 +1,6 @@
 # Everyday Workflows
 
-**AGY-Nexus MCP v5.4.2** is built for the moments you step away from your desk—checking progress from your phone, approving scoped remote access in seconds (now with a configurable 30-minute pending window and Two-Speed Mobile-First replies), steering an IDE wave or Background API Run without guesswork, and reviewing pinned visual results or live Git diffs before you commit.
+**AGY-Nexus MCP v5.4.3** is built for the moments you step away from your desk—checking progress from your phone, approving scoped remote access in seconds (now with a configurable 30-minute pending window and Two-Speed Mobile-First replies), steering an IDE wave or Background API Run without guesswork, and reviewing pinned visual results or live Git diffs before you commit.
 
 This chapter walks through the seven everyday developer journeys from start to finish.
 
@@ -62,7 +62,7 @@ Whenever you check on a session, stage a handoff, or click **Launch Card** on Ov
 
 ```text
 Session & Branch: Open a New IDE Chat · Keep Worktree OFF · develop
-Model & Mode: Gemini 4 Carbon · Plan · hydrogen-surgeon
+Model & Mode: Gemini 4 Carbon · Plan · gemini-surgeon
 Quota Pools: Google 89% wk · Partner 100% wk · API Budget OK · Local
 Prompt: Run handoff <id>
 ```
@@ -70,7 +70,7 @@ Prompt: Run handoff <id>
 Read the four lines from top to bottom before clicking **Submit** in Antigravity IDE:
 
 1. **`Session & Branch`** — Tells you whether to open a new IDE chat or resume an existing slot, whether to keep worktree off (`Local` on `develop`) or open a **`New Worktree`** (switching its branch dropdown immediately from `main` to `develop` when a parallel writer is active), and the target branch.
-2. **`Model & Mode`** — Gives the exact model, mode (`Plan` or `Fast`), and surgeon role (`hydrogen-surgeon`, etc.), matching the **`Use in IDE`** KPI card (`Gemini 4 Carbon · Gemini IDE Pool`) on the **`Analytics`** view.
+2. **`Model & Mode`** — Gives the exact model, mode (`Plan` or `Fast`), and surgeon role (`gemini-surgeon`, `rapid-prototyper`, etc.), matching the **`Use in IDE`** KPI card (`Gemini 4 Carbon · Gemini IDE Pool`) on the **`Analytics`** view.
 3. **`Quota Pools`** — Reports measured Google and Partner weekly `%` remaining, API budget eligibility, and checkout path so you avoid mid-wave exhaustion. To inspect enabled tool overhead in **Overwatch Studio**, check **MCP Wire Footprint** and expand **Configured IDE MCP Servers** (**`Server | Scope | Tools | Schema KB`**, filtered to Workspace-Only servers when scoped to one workspace).
 4. **`Prompt`** — Gives the copy-ready prompt alongside **Copy Prompt** and **Copy Launch Card** controls in Studio and quick action chips in Gemini.
 
@@ -100,7 +100,7 @@ When delegating work from Gemini (`send_handoff_and_resume`) or dispatching a bo
 
 ## 5. Unified Scope Cockpit: `Billing Metrics`, `Handoffs`, `Relays` & Compact `< 4 KB` Inbox
 
-AGY-Nexus v5.4.2 delivers an **Analytics-First Symmetric 6-Tab Cockpit**: switch between **`Home`** (`All Projects`) and any repository via the searchable **`Projects`** modal, then navigate **`Analytics`**, **`Billing Metrics`**, **`Handoffs`**, **`Relays`**, **`Docs & Captures`**, and **`Git`** (**`Analytics · Billing · Handoffs · Relays · Docs · Git`** on phones) with zero tabs hidden when scoping—complete with Row 2's Calendar & Time Span selector across both **`Analytics`** and **`Billing Metrics`**, clickable **`Client & Project Cost Breakdown`** drill-downs into scoped **`Session & Wave Cost Ledger`** exports (**`Copy Client Summary`**), header-scoped **`Session ID`** filtering, and **`Project Scratchpad`** uploads:
+AGY-Nexus v5.4.3 delivers an **Analytics-First Symmetric 6-Tab Cockpit**: switch between **`Home`** (`All Projects`) and any repository via the searchable **`Projects`** modal, then navigate **`Analytics`**, **`Billing Metrics`**, **`Handoffs`**, **`Relays`**, **`Docs & Captures`**, and **`Git`** (**`Analytics · Billing · Handoffs · Relays · Docs · Git`** on phones) with zero tabs hidden when scoping—complete with Row 2's Calendar & Time Span selector across both **`Analytics`** and **`Billing Metrics`**, clickable **`Client & Project Cost Breakdown`** drill-downs into scoped **`Session & Wave Cost Ledger`** exports (**`Copy Client Summary`**), header-scoped **`Session ID`** filtering, and **`Project Scratchpad`** uploads:
 
 1. **Compact `< 4 KB` Handoff Inbox in the IDE (`praxis_handoff_inbox` → `praxis_claim_handoff`)**
    - At session startup, `praxis_handoff_inbox` returns **header-only summaries** (`id`, `wave_label`, `status`, `title`, and `workflow_ids`) kept strictly under `4 KB` instead of dumping multi-kilobyte specifications up front.

@@ -1,4 +1,4 @@
-"""Single source of truth for the permanent 11-role subagent roster and legacy aliases.
+"""Single source of truth for the permanent 12-role subagent roster and legacy aliases.
 
 Stdlib-only module with zero internal package imports so any layer can import
 canonical role metadata and retroactive alias normalization without circularity.
@@ -6,6 +6,7 @@ canonical role metadata and retroactive alias normalization without circularity.
 
 from __future__ import annotations
 
+import re
 from typing import Any
 
 
@@ -39,7 +40,7 @@ def _normalize_role_token(raw_role: str | None) -> str:
     """Normalize a raw role identifier to lowercase hyphenated form without .md."""
     if not raw_role:
         return ""
-    normalized = raw_role.strip().lower().replace("_", "-")
+    normalized = re.sub(r"[\s_]+", "-", raw_role.strip().lstrip("@").lower())
     return normalized[:-3] if normalized.endswith(".md") else normalized
 
 
@@ -51,13 +52,21 @@ CANONICAL_ROLE_SPECS: dict[str, dict[str, Any]] = {
         (), "Gemini 4 Carbon", "Medium", "RO", "google", "carbon", is_subagent=False
     ),
     "repo-scout": _spec(
-        ("flash-scout",), "Gemini Helium", "Low", "RO+Ex", "google", "helium"
+        ("flash-scout",), "Gemini 4 Hydrogen", "Low", "RO+Ex", "google", "hydrogen"
     ),
     "test-auditor": _spec(
-        ("flash-auditor",), "Gemini Helium", "Low", "RO+Ex", "google", "helium"
+        ("flash-auditor",), "Gemini 4 Hydrogen", "Low", "RO+Ex", "google", "hydrogen"
     ),
     "gemini-surgeon": _spec(
-        ("flash-surgeon", "hydrogen-surgeon"), "Gemini Helium", "High", "RW+Ex", "google", "helium"
+        ("flash-surgeon", "hydrogen-surgeon"),
+        "Gemini 4 Hydrogen",
+        "High",
+        "RW+Ex",
+        "google",
+        "hydrogen",
+    ),
+    "rapid-prototyper": _spec(
+        (), "Gemini Helium", "High", "RW+Ex", "google", "helium"
     ),
     "gemini-specialist": _spec(
         ("neon-surgeon", "argon-surgeon"), "Gemini 4 Neon", "Medium", "RW+Ex", "google", "neon"
@@ -99,10 +108,33 @@ CANONICAL_ROLE_SPECS: dict[str, dict[str, Any]] = {
     ),
 }
 
-CANONICAL_11_ROLES: tuple[str, ...] = tuple(CANONICAL_ROLE_SPECS.keys())
-SUBAGENT_10_ROLES: tuple[str, ...] = tuple(
+CANONICAL_12_ROLES: tuple[str, ...] = tuple(CANONICAL_ROLE_SPECS.keys())
+SUBAGENT_11_ROLES: tuple[str, ...] = tuple(
     role for role, spec in CANONICAL_ROLE_SPECS.items() if spec["is_subagent"]
 )
+SUBAGENT_TOP_CAP: int = 12
+CANONICAL_11_ROLES: tuple[str, ...] = CANONICAL_12_ROLES
+SUBAGENT_10_ROLES: tuple[str, ...] = SUBAGENT_11_ROLES
+
+_ROLE_TIER_MAP: dict[str, str] = {
+    "lead-architect": "high_gate",
+    "swarm-orchestrator": "high_gate",
+    "primary-sentinel": "high_gate",
+    "gemini-specialist": "specialist",
+    "secondary-sentinel": "specialist",
+    "partner-sentinel": "specialist",
+    "partner-specialist": "specialist",
+    "partner-backup": "specialist",
+    "gemini-surgeon": "core_workhorse",
+    "test-auditor": "low_mechanical",
+    "repo-scout": "low_mechanical",
+    "rapid-prototyper": "low_mechanical",
+}
+
+ROLE_COMPLEXITY_TIERS: dict[str, dict[str, str]] = {
+    role: {"tier": _ROLE_TIER_MAP[role], "css_var": f"--v9-role-{role}"}
+    for role in CANONICAL_12_ROLES
+}
 
 LEGACY_TO_CANONICAL: dict[str, str] = {
     _normalize_role_token(alias): canonical
@@ -111,7 +143,7 @@ LEGACY_TO_CANONICAL: dict[str, str] = {
 }
 
 ROLE_ALIASES: dict[str, str] = {
-    **{canonical: canonical for canonical in CANONICAL_11_ROLES},
+    **{canonical: canonical for canonical in CANONICAL_12_ROLES},
     **LEGACY_TO_CANONICAL,
 }
 
@@ -126,16 +158,61 @@ SHELL_FREE_SENTINEL_ROLES: frozenset[str] = frozenset(
 )
 
 
+_PARTNER_MARKERS: tuple[str, ...] = ("claude", "partner", "anthropic", "opus", "sonnet")
+
+
 def resolve_canonical_role(raw_role: str | None) -> str:
     """Resolve a raw or legacy role identifier to its canonical role name."""
     normalized = _normalize_role_token(raw_role)
     if not normalized:
         return ""
-    return ROLE_ALIASES.get(normalized, normalized)
+    if normalized in ROLE_ALIASES:
+        return ROLE_ALIASES[normalized]
+    has_partner = any(marker in normalized for marker in _PARTNER_MARKERS)
+    if normalized == "research" or normalized.endswith("-scout") or "flash-scout" in normalized:
+        return "repo-scout"
+    if normalized.endswith(("-argon-sentinel", "-neon-sentinel", "-secondary-sentinel")):
+        return "secondary-sentinel"
+    if normalized.endswith(("-claude-sentinel", "-partner-sentinel")):
+        return "partner-sentinel"
+    if normalized.endswith(("-carbon-sentinel", "-primary-sentinel")) or (
+        not has_partner and normalized.endswith("-sentinel")
+    ):
+        return "primary-sentinel"
+    if not has_partner and normalized.endswith("-architect"):
+        return "lead-architect"
+    if not has_partner and normalized.endswith("-auditor"):
+        return "test-auditor"
+    if normalized.endswith(("-claude-specialist", "-partner-specialist")):
+        return "partner-specialist"
+    if normalized.endswith(("-failover", "-partner-backup")):
+        return "partner-backup"
+    if normalized.endswith(("-neon-surgeon", "-argon-surgeon", "-gemini-specialist")):
+        return "gemini-specialist"
+    if normalized.endswith("-prototyper") or "helium-proto" in normalized:
+        return "rapid-prototyper"
+    if not has_partner and normalized.endswith("-surgeon"):
+        return "gemini-surgeon"
+    return normalized
+
+
+def rollup_slot_map_by_canonical_role(
+    slot_by_role: dict[str, dict[str, int]] | None,
+) -> dict[str, dict[str, int]]:
+    """Fold role-keyed slot maps into canonical role keys without mutating the input."""
+    rolled: dict[str, dict[str, int]] = {}
+    if not slot_by_role:
+        return rolled
+    for raw_rk, slot_map in slot_by_role.items():
+        canonical = resolve_canonical_role(raw_rk) or str(raw_rk)
+        dst = rolled.setdefault(canonical, {})
+        for slot_key, count in (slot_map or {}).items():
+            dst[slot_key] = dst.get(slot_key, 0) + int(count or 0)
+    return rolled
 
 
 def is_known_role(raw_role: str | None) -> bool:
-    """Return True if raw_role resolves to one of the 11 canonical roles."""
+    """Return True if raw_role resolves to one of the 12 canonical roles."""
     return resolve_canonical_role(raw_role) in CANONICAL_ROLE_SPECS
 
 
@@ -165,17 +242,22 @@ def get_legacy_and_canonical_names(canonical_role: str) -> tuple[str, ...]:
 
 __all__ = [
     "CANONICAL_11_ROLES",
+    "CANONICAL_12_ROLES",
     "CANONICAL_ROLE_SPECS",
     "LEGACY_TO_CANONICAL",
     "PARTNER_CANONICAL_ROLES",
     "READONLY_CANONICAL_ROLES",
     "ROLE_ALIASES",
+    "ROLE_COMPLEXITY_TIERS",
     "SHELL_FREE_SENTINEL_ROLES",
     "SUBAGENT_10_ROLES",
+    "SUBAGENT_11_ROLES",
+    "SUBAGENT_TOP_CAP",
     "get_legacy_and_canonical_names",
     "get_role_aliases",
     "is_known_role",
     "is_partner_role",
     "is_readonly_role",
     "resolve_canonical_role",
+    "rollup_slot_map_by_canonical_role",
 ]

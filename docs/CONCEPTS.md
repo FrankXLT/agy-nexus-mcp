@@ -1,6 +1,6 @@
 # Use Cases & Core Concepts
 
-**AGY-Nexus MCP** (`v5.4.2`) is a remote observation gallery and quota-aware coordinator for **Antigravity IDE**. It lets you check live coding progress from **Google Gemini** on your phone or browser, balance weekly reasoning headroom across pools, offload bounded work and independent reviews onto metered API budget, and dispatch scoped waves without exposing a host shell to the internet.
+**AGY-Nexus MCP** (`v5.4.3`) is a remote observation gallery and quota-aware coordinator for **Antigravity IDE**. It lets you check live coding progress from **Google Gemini** on your phone or browser, balance weekly reasoning headroom across pools, offload bounded work and independent reviews onto metered API budget, and dispatch scoped waves without exposing a host shell to the internet.
 
 ---
 
@@ -17,7 +17,7 @@ With **AGY-Nexus MCP**, remote check-ins stay strictly read-and-dispatch:
 2. **Read the deterministic 4-line Data-Only Launch Card & Plain-Prose Mobile Replies**
    - Every check-in, session tree, and **Use in IDE** recommendation returns a crisp 4-line **Data-Only Launch Card** (zero emojis or tutorial prose) tuned to live pool headroom and local git state:
      - **`Session & Branch`** — Whether to open a new IDE chat or resume an active slot, worktree posture (`Keep Worktree OFF` vs. `New Worktree` on `develop`), and target branch.
-     - **`Model & Mode`** — Exact model, mode (`Plan` or `Fast`), and surgeon role (`hydrogen-surgeon`, etc.) so a pre-scoped wave stays inside one clean context window.
+     - **`Model & Mode`** — Exact model, mode (`Plan` or `Fast`), and surgeon role (`gemini-surgeon`, `rapid-prototyper`, etc.) so a pre-scoped wave stays inside one clean context window.
      - **`Quota Pools`** — Live Google and Partner weekly `%` remaining, API budget eligibility, and checkout path.
      - **`Prompt`** — Copy-ready prompt (`Run handoff <id>`) alongside short (`<= 36`-char) reply chips for one-tap follow-ups.
    - **Plain-Prose Mobile Translation** keeps mobile replies crisp on `390px` screens: internal identifiers, parameter flags, error codes, and file paths are translated into everyday prose without grey inline backtick pills, reserving inline backticks strictly for copy-paste runnable commands.
@@ -67,7 +67,7 @@ When the same conversation that drafted a change also tests and signs off on it,
   - From `/praxis/`, agents can also invoke read-only `praxis_cloud_review`, `praxis_visual_audit` (`1–6` PNG/WebP captures), or `praxis_cloud_plan` (`<= 12` files) against the same two-window API budget.
 
 - **Tab 1 Intra-Pool Dual-Review (`0%` Partner Quota)**
-  - Separate planning, surgical implementation, and verification across Gemini tiers: scope waves on `Carbon 4`, route everyday implementation and bounded test checks to `Hydrogen 4` (`hydrogen-surgeon`, `flash-auditor`) or UI geometry to `Neon 4` (`neon-surgeon`), and audit diffs independently with read-only `carbon-sentinel` (`0%` Partner usage) under a `60`-step sentinel cap.
+  - Separate planning, surgical implementation, and verification across Gemini tiers: scope waves on `Carbon 4`, route everyday implementation and bounded test checks to `Hydrogen 4` (`gemini-surgeon`, `test-auditor`), UI geometry to `Neon 4` (`gemini-specialist`), or guardrailed isolated-worktree prototypes to `Gemini Helium` (`rapid-prototyper`), and audit diffs independently with read-only `primary-sentinel` (`0%` Partner usage) under a `60`-step sentinel cap.
 
 - **Efficiency & Rework**
   - Studio tracks `First-Pass Clean %`, `Edits per File per Session`, `KB Read per Edit`, and `Tool Success %` (neutral deterministic tiles with zero subjective status pills, zero churn tables, and zero automated idle digest spend) directly above `RW` / `RO` **Caliper share bars** (`▾ 5h` and `△ 7d` carets).

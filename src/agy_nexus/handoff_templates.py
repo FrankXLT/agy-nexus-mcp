@@ -7,11 +7,11 @@ from __future__ import annotations
 import re
 
 from agy_nexus.role_aliases import (
-    CANONICAL_11_ROLES,
-    LEGACY_TO_CANONICAL,
+    CANONICAL_12_ROLES,
     PARTNER_CANONICAL_ROLES,
-    SUBAGENT_10_ROLES,
-    resolve_canonical_role,
+    ROLE_ALIASES,
+    SUBAGENT_11_ROLES,
+    _normalize_role_token,
 )
 
 _NEGATED_SECURITY_RE = re.compile(
@@ -76,6 +76,7 @@ def resolve_execution_mode_with_reason(
     body_clean: str,
     allow_chained_publish: bool,
     resume_headless: bool,
+    target_agent_role: str = "",
 ) -> tuple[str, bool, str]:
     """Resolve effective execution_mode plus (coerced_from_fast, advisory_reason)."""
     mode_norm = (raw_exec_mode or "auto").strip().lower()
@@ -88,6 +89,8 @@ def resolve_execution_mode_with_reason(
     if mode_norm == "plan":
         return "plan", False, ""
     if mode_norm == "fast":
+        if eff_handoff_mode in ("prototype", "rapid_prototype") or normalize_target_agent_role(target_agent_role) == "rapid-prototyper":
+            return "plan", True, "Coerced execution_mode='fast' -> 'plan' for strong-spec prototype."
         if eff_handoff_mode == "new_project":
             return "plan", True, "Coerced execution_mode='fast' -> 'plan' for new_project architecture."
         if heavy_feature:
@@ -97,6 +100,8 @@ def resolve_execution_mode_with_reason(
                 f"Coerced execution_mode='fast' -> 'plan' for multi-deliverable/complex feature_update (chars={len(body_clean or '')}, deliverables={deliv_count}).",
             )
         return "fast", False, ""
+    if is_prototype_dispatch(eff_handoff_mode, target_agent_role):
+        return "plan", False, ""
     if eff_handoff_mode == "new_project":
         return "plan", False, ""
     if allow_chained_publish and resume_headless and not heavy_feature and not sec_hit:
@@ -118,16 +123,24 @@ def resolve_effective_execution_mode(
     body_clean: str,
     allow_chained_publish: bool,
     resume_headless: bool,
+    target_agent_role: str = "",
 ) -> str:
     """Resolve 'auto' execution mode proportionally to task scope and security risk."""
     eff_mode, _, _ = resolve_execution_mode_with_reason(
-        raw_exec_mode, eff_handoff_mode, body_clean, allow_chained_publish, resume_headless
+        raw_exec_mode, eff_handoff_mode, body_clean, allow_chained_publish, resume_headless, target_agent_role=target_agent_role
     )
     return eff_mode
 
 
-def is_surgical_fast_path(eff_exec_mode: str, eff_handoff_mode: str, body_clean: str) -> bool:
+def is_surgical_fast_path(
+    eff_exec_mode: str,
+    eff_handoff_mode: str,
+    body_clean: str,
+    target_agent_role: str = "",
+) -> bool:
     """Return True when a release_closeout or compact non-security bugfix qualifies for Main-Chat fast-path execution."""
+    if is_prototype_dispatch(eff_handoff_mode, target_agent_role):
+        return False
     if eff_exec_mode != "fast":
         return False
     if eff_handoff_mode == "release_closeout":
@@ -135,12 +148,12 @@ def is_surgical_fast_path(eff_exec_mode: str, eff_handoff_mode: str, body_clean:
     return eff_handoff_mode == "bug_or_visual_fix" and not touches_security_boundary(body_clean)
 
 
-_CANONICAL_ROLE_ALLOWLIST = ", ".join(f"`{role}`" for role in SUBAGENT_10_ROLES)
-_CANONICAL_11_ROLE_SET = frozenset(CANONICAL_11_ROLES)
+_CANONICAL_ROLE_ALLOWLIST = ", ".join(f"`{role}`" for role in SUBAGENT_11_ROLES)
+_CANONICAL_12_ROLE_SET = frozenset(CANONICAL_12_ROLES)
 
 _THIN_COORDINATOR_LAW = (
-    "**Thin-Coordinator Law**: Main Chat (`swarm-orchestrator` on `Gemini 4 Carbon`) stays a lightweight `< 250`-step coordinator and MUST obey the **10-role Canonical Subagent Allowlist** "
-    f"({_CANONICAL_ROLE_ALLOWLIST}; 11 permanent roles total including `swarm-orchestrator`). "
+    "**Thin-Coordinator Law**: Main Chat (`swarm-orchestrator` on `Gemini 4 Carbon`) stays a lightweight `< 250`-step coordinator and MUST obey the **11-role Canonical Subagent Allowlist** "
+    f"({_CANONICAL_ROLE_ALLOWLIST}; 12 permanent roles total including `swarm-orchestrator`). "
     "Never invent task-prefixed or ad-hoc `TypeName`s (e.g., `wave1-secondary-sentinel`, `diff-auditor`) or fall back to built-in `\"research\"` / `\"self\"`. "
     "If any canonical subagent role is missing from `<subagents>`, register that exact canonical role via `define_subagent` before `invoke_subagent`."
 )
@@ -154,19 +167,26 @@ def _clean_role_input(target_agent_role: str = "") -> str:
 
 
 def normalize_target_agent_role(target_agent_role: str = "") -> str:
-    """Resolve canonical 11-role or legacy alias target_agent_role strings via role_aliases."""
+    """Resolve canonical 12-role or legacy alias target_agent_role strings via role_aliases."""
     cleaned = _clean_role_input(target_agent_role)
     if not cleaned:
         return ""
     if cleaned in _DIRECT_ROLE_NAMES:
         return "main-agent"
-    mapped = LEGACY_TO_CANONICAL.get(cleaned) or resolve_canonical_role(cleaned)
-    return mapped if mapped in _CANONICAL_11_ROLE_SET else ""
+    mapped = ROLE_ALIASES.get(_normalize_role_token(cleaned), "")
+    return mapped if mapped in _CANONICAL_12_ROLE_SET else ""
 
 
 def is_valid_target_agent_role(target_agent_role: str = "") -> bool:
-    """Return True when target_agent_role is a canonical 11-role name, known legacy alias, or Main Agent direct target."""
+    """Return True when target_agent_role is a canonical 12-role name, known legacy alias, or Main Agent direct target."""
     return bool(normalize_target_agent_role(target_agent_role))
+
+
+def is_prototype_dispatch(eff_handoff_mode: str = "", target_agent_role: str = "") -> bool:
+    """Return True when a handoff uses prototype mode or targets rapid-prototyper."""
+    if (eff_handoff_mode or "").strip().lower() in ("prototype", "rapid_prototype"):
+        return True
+    return normalize_target_agent_role(target_agent_role) == "rapid-prototyper"
 
 
 def is_partner_conservation_active(quota_and_pools: dict | None = None, today_iso: str | None = None) -> bool:
@@ -187,7 +207,7 @@ def resolve_partner_mode(target_agent_role: str = "", quota_and_pools: dict | No
     cleaned = _clean_role_input(target_agent_role)
     if cleaned in _DIRECT_ROLE_NAMES:
         return True
-    canonical = resolve_canonical_role(cleaned)
+    canonical = ROLE_ALIASES.get(_normalize_role_token(cleaned), "")
     return canonical in PARTNER_CANONICAL_ROLES or is_partner_conservation_active(quota_and_pools)
 
 
@@ -202,16 +222,35 @@ _FAST_DISPATCH_BLOCK = (
 )
 
 _DEFAULT_DISPATCH_BLOCK = (
-    "2. **Implement (Parallel Surgeon Dispatch Matrix — Helium-First Routing)**: Delegate multi-file work (`1–2` owned files per dispatch, `40–80` target steps, hard `<= 120` cap, `<= 500L`/file, `650L` ceiling, functions `<= 100L`; surgeons inspect known targets via single-symbol AST reads first):\n"
-    "   - `gemini-surgeon` (`targetModel: \"Gemini Helium\"`, `High` effort — **DEFAULT**): backend/state/algorithmic Python, API routes, DOM wiring, test files, mechanical edits, docs, and everyday HTML/CSS modules (`2–4` files, `1–2` owned files/dispatch).\n"
+    "2. **Implement (Parallel Surgeon Dispatch Matrix — Hydrogen-First Routing)**: Delegate multi-file work (`1–2` owned files per dispatch, `40–80` target steps, hard `<= 120` cap, `<= 500L`/file, `650L` ceiling, functions `<= 100L`; surgeons inspect known targets via single-symbol AST reads first):\n"
+    "   - `gemini-surgeon` (`targetModel: \"Gemini 4 Hydrogen\"`, `High` effort — **DEFAULT**): backend/state/algorithmic Python, API routes, DOM wiring, test files, mechanical edits, docs, and everyday HTML/CSS modules (`2–4` files, `1–2` owned files/dispatch).\n"
     "   - `gemini-specialist` (`targetModel: \"Gemini 4 Neon\"`, `Medium` effort — **STRICTLY RESERVED**): complex UI layout, CSS grids, intricate SVG/ECharts geometry, and multi-viewport grid math only.\n"
+    "   - `rapid-prototyper` (`targetModel: \"Gemini Helium\"`, `High` effort): isolated worktree + Strong-Spec Guardrail Contract for first-pass prototyping.\n"
     "   - `lead-architect` (`targetModel: \"Gemini 4 Carbon\"`, `High` effort): 1M+ context blueprinting & `OWNED_FILES` task splits when needed.\n"
     f"   Update `docs/WORKFLOWS.md` whenever behavior changes. {_FOREGROUND_POLL_NOTE}\n"
 )
 
+def _build_strong_spec_guardrail_block(partner_mode: bool = False) -> str:
+    """Build Strong-Spec prototype guardrail block, omitting Gemini Helium phrasing when partner_mode=True."""
+    exploratory_subject = "Prototype creative freedom" if partner_mode else "Gemini Helium creative freedom"
+    role_tag = "Partner Prototype" if partner_mode else "`rapid-prototyper`"
+    return (
+        f"\n### Strong-Spec Rapid-Prototyper Guardrail Contract ({role_tag})\n"
+        "- **Hard Invariants (Zero Deviation Permitted)**: Quiet UI layer & semantic theme tokens (zero raw magic hex soup, zero `!important`), "
+        "`390px` / `860px` / `1440px` responsive breakpoints, exact backend-to-frontend API routes, JSON fields, DOM IDs & data hooks, "
+        "safe DOM construction (`textContent`/sanitizer, zero unguarded `innerHTML`), loading/empty/error states, "
+        "never modifying auth/security/lease middleware, never committing/pushing directly to `main`/`develop`, "
+        "and `<= 500L` modular hygiene (`<= 100L` functions).\n"
+        f"- **Bounded Exploratory Envelope**: {exploratory_subject} is strictly limited to spacing rhythm, draft micro-copy, "
+        "and competing layout compositions inside an isolated worktree / scratch prototype preview prior to Carbon + Hydrogen/Neon production promotion.\n"
+    )
+
+
+STRONG_SPEC_GUARDRAIL_BLOCK = _build_strong_spec_guardrail_block(partner_mode=False)
+
 _PARTNER_DISPATCH_BLOCK = (
     "2. **Implement (Main Agent Direct — Partner-Conserving, Gemini IDE Pool at 0% spend)**: Execute the Wave directly in Main Agent; do **NOT** spawn any Google subagent "
-    "(`gemini-specialist`, `lead-architect`, `gemini-surgeon`, `repo-scout`, `test-auditor`, `primary-sentinel`, `secondary-sentinel`) and do **NOT** pause for plan-mode approval (pre-scoped handoffs proceed immediately; slash `plan` is for raw ad-hoc chats only). "
+    "(`gemini-specialist`, `lead-architect`, `gemini-surgeon`, `rapid-prototyper`, `repo-scout`, `test-auditor`, `primary-sentinel`, `secondary-sentinel`) and do **NOT** pause for plan-mode approval (pre-scoped handoffs proceed immediately; slash `plan` is for raw ad-hoc chats only). "
     f"Keep files `<= 500L` (`650L` ceiling, functions `<= 100L`) and update `docs/WORKFLOWS.md` whenever behavior changes. {_FOREGROUND_POLL_NOTE}\n"
     "   - Optional delegation: only `partner-specialist` (`Claude Sonnet 5.5`, `1–2` owned files, `40–80` target steps, hard `<= 120` cap) or `partner-backup` on a genuinely Claude-led session (Anti-Masquerade: never spoof model identity on a Gemini tab).\n"
     "3. **Verify (Main Agent Direct)**: Run targeted single-file `pytest <touched_test_file>` checks mid-wave and save the full `pytest` + `--self-test` + `agy-visual-matrix` sweep for closeout with bounded flags (optionally include a 3-line `gotchas` summary via `praxis_update_handoff` / `reconcile_completed_tickets`). For review use `praxis_cloud_review` and, if needed, Mode B `partner-sentinel` (`Claude Sonnet 5.5`, `30–55` target steps, hard `<= 60`-step cap) on a genuinely Claude-led session fed strictly a pre-built `review_diff.patch` (`praxis_review_bundle`) + bounded test/lint digest (`bounded_check.py`) with ZERO broad repo scans or shell commands. Never fall back to `\"research\"` / `\"self\"` or any Google subagent.\n"
@@ -223,15 +262,21 @@ _PARTNER_VISUAL_STEP = (
 )
 
 
-def build_execution_lifecycle_footer(eff_exec_mode: str, eff_handoff_mode: str, body_clean: str, partner_mode: bool = False) -> str:
+def build_execution_lifecycle_footer(
+    eff_exec_mode: str,
+    eff_handoff_mode: str,
+    body_clean: str,
+    partner_mode: bool = False,
+    target_agent_role: str = "",
+) -> str:
     """Return proportional Tier 1 Surgical Fast-Path or Tier 2 Full 4-Step Dual-Review footer."""
-    if is_surgical_fast_path(eff_exec_mode, eff_handoff_mode, body_clean):
+    if is_surgical_fast_path(eff_exec_mode, eff_handoff_mode, body_clean, target_agent_role=target_agent_role):
         verify_step = (
             "3. **Release Gate & Verification**: Run targeted `pytest <touched_test_file>` checks mid-wave and save the full `pytest` + `--self-test` sweep for closeout (directly or 1 bounded `test-auditor` pass). Run `praxis_cloud_review` FIRST on Gemini API Budget (`0%` IDE pool cost, supporting automatic dual Helium+Carbon review on security changes) on unreviewed diffs before publishing/closing out; spawn IDE `primary-sentinel` + `secondary-sentinel` subagents ONLY as fallback when `praxis_cloud_review` returns `UNCONFIGURED`, `BUDGET_LOW`, or `API_ERROR` — passing pre-built `review_diff.patch` (`praxis_review_bundle`) + bounded test/lint digest (`bounded_check.py`) under a hard `<= 60`-step cap (`30–55` target steps, ZERO broad repo scans or shell commands). Optionally include a 3-line `gotchas` summary via `praxis_update_handoff` / `reconcile_completed_tickets`.\n"
             if eff_handoff_mode == "release_closeout"
             else "3. **Fast Verification**: Run targeted single-file `pytest <touched_test_file>` checks mid-wave and save the full `pytest` + `--self-test` sweep for closeout (directly or 1 quick `test-auditor` pass). When `4+` source modules or security/auth boundaries change, run `praxis_cloud_review` FIRST on Gemini API Budget (`0%` IDE pool cost, supporting automatic dual Helium+Carbon review on security changes) and spawn IDE `primary-sentinel` + `secondary-sentinel` ONLY as fallback when `praxis_cloud_review` returns `UNCONFIGURED`, `BUDGET_LOW`, or `API_ERROR` — passing pre-built `review_diff.patch` (`praxis_review_bundle`) + bounded test/lint digest (`bounded_check.py`) under a hard `<= 60`-step cap (`30–55` target steps, ZERO broad repo scans or shell commands; skipping dual-review otherwise). Optionally include a 3-line `gotchas` summary via `praxis_update_handoff` / `reconcile_completed_tickets`.\n"
         )
-        return (
+        footer = (
             "\n---\n\n"
             "## Surgical Fast-Path Lifecycle (`fast` Mode — Thin-Coordinator Direct)\n\n"
             f"- {_THIN_COORDINATOR_LAW}\n\n"
@@ -240,8 +285,8 @@ def build_execution_lifecycle_footer(eff_exec_mode: str, eff_handoff_mode: str, 
             + verify_step
             + "4. **Local Restart & Preview**: Restart `ag-bridge-mcp` whenever Python/web files change, run 1 concise browser check when `web/` UI changed, and halt at local staging if `allow_chained_publish=False`.\n"
         )
-    if partner_mode:
-        return (
+    elif partner_mode:
+        footer = (
             "\n---\n\n"
             "## Mandatory 4-Step Execution Lifecycle & Thin-Coordinator Verification Gate (Partner-Conserving Dispatch)\n\n"
             f"- {_THIN_COORDINATOR_LAW}\n\n"
@@ -249,17 +294,21 @@ def build_execution_lifecycle_footer(eff_exec_mode: str, eff_handoff_mode: str, 
             + _PARTNER_DISPATCH_BLOCK
             + _PARTNER_VISUAL_STEP
         )
-    return (
-        "\n---\n\n"
-        "## Mandatory 4-Step Execution Lifecycle & Thin-Coordinator Verification Gate\n\n"
-        f"- {_THIN_COORDINATOR_LAW}\n\n"
-        "1. **Scout (Single-Symbol AST Reads First — `agy-praxis-mcp` / Serena LSP / `repo-scout`)**: Read attached `SKILL.md` contracts first. `swarm-orchestrator`, scouts, and surgeons MUST prefer single-symbol AST reads (`polyglot_outline(..., symbol=...)` or `symbol:<path>#<sym>`) before full-file reads whenever inspecting known functions, classes, or CSS blocks (`85–95%` fewer read tokens). Use `agy-praxis-mcp` (`polyglot_map`, `polyglot_search`, `polyglot_outline`) or `serena` LSP directly when `< 3` files; delegate reconnaissance across `3+` unfamiliar modules to `repo-scout` (`Gemini Helium`, `Low` effort, `20–50` steps) to locate connected routes, static allowlists (e.g., `PWA_ASSETS`), caches, and responsive containers.\n"
-        "   - Optional Cloud Plan (`4+` file waves): When Gemini API Budget is healthy, optionally run `praxis_cloud_plan` for wave/symbol blueprinting (falling back cleanly to Polyglot/`lead-architect` if `UNCONFIGURED` or `BUDGET_LOW`).\n"
-        + _DEFAULT_DISPATCH_BLOCK
-        + "3. **Audit (`test-auditor` & `praxis_cloud_review`-First Review)**: Run targeted single-file `pytest <touched_test_file>` checks during intermediate waves and save the full `pytest` suite + `--self-test` sweep for the single closeout `test-auditor` (`Gemini Helium`, `Low` effort, `40–80` steps) pass (bounded flags). Optionally include a concise 3-line `gotchas` summary via `praxis_update_handoff` / `reconcile_completed_tickets`. Run `praxis_cloud_review` FIRST on Gemini API Budget (`0%` IDE pool cost, supporting automatic dual Helium+Carbon review on security changes); spawn Tab 1 IDE `primary-sentinel` (`Gemini 4 Carbon`) + `secondary-sentinel` (`Gemini 4 Neon`) subagents ONLY as fallback when `praxis_cloud_review` returns `UNCONFIGURED`, `BUDGET_LOW`, or `API_ERROR` — strictly shell-free read-only with a **hard `<= 60`-step cap (`30–55` target steps)**, fed pre-built `review_diff.patch` (`praxis_review_bundle`) + bounded test/lint digest (`bounded_check.py`) and touched `Lstart-Lend` spans for ZERO broad repo scans or shell commands (`0%` Partner quota; never `\"research\"` or `partner-sentinel` on Gemini tabs!). Escalate Strike-2 blockers via a `<3k` brief to Tab 2 (`partner-specialist` / Mode B `partner-sentinel`, or `partner-backup` for pool failover).\n"
-        "4. **Visual & Preview Gate**: If any `.html`, `.css`, or frontend `.js` files were modified, `swarm-orchestrator` MUST delegate `pytest` + `~/.gemini/config/skills/visual-architecture-system/scripts/verify_visual_contract.py --matrix ...` together in **one bounded `test-auditor` (`Gemini Helium`, `Low` effort) call** (leveraging `~/.cache/agy_visual_cache` instead of running multi-step screenshot loops in Main Chat), saving desktop + mobile screenshots to the session artifact directory and testing locked/unlocked flows across `390px` / `860px` / `1440px` on the target app's real port. When `allow_chained_publish=False`, halt at local staging + preview without pushing or redeploying (restarting `ag-bridge-mcp` whenever Python/web files change so fixes take effect in memory immediately).\n"
-        "   - Optional Visual Audit: When Gemini API Budget is healthy, optionally run `praxis_visual_audit` on captured matrix PNGs (falling back cleanly to local `test-auditor` checks if `UNCONFIGURED` or `BUDGET_LOW`).\n"
-    )
+    else:
+        footer = (
+            "\n---\n\n"
+            "## Mandatory 4-Step Execution Lifecycle & Thin-Coordinator Verification Gate\n\n"
+            f"- {_THIN_COORDINATOR_LAW}\n\n"
+            "1. **Scout (Single-Symbol AST Reads First — `agy-praxis-mcp` / Serena LSP / `repo-scout`)**: Read attached `SKILL.md` contracts first. `swarm-orchestrator`, scouts, and surgeons MUST prefer single-symbol AST reads (`polyglot_outline(..., symbol=...)` or `symbol:<path>#<sym>`) before full-file reads whenever inspecting known functions, classes, or CSS blocks (`85–95%` fewer read tokens). Use `agy-praxis-mcp` (`polyglot_map`, `polyglot_search`, `polyglot_outline`) or `serena` LSP directly when `< 3` files; delegate reconnaissance across `3+` unfamiliar modules to `repo-scout` (`Gemini 4 Hydrogen`, `Low` effort, `20–50` steps) to locate connected routes, static allowlists (e.g., `PWA_ASSETS`), caches, and responsive containers.\n"
+            "   - Optional Cloud Plan (`4+` file waves): When Gemini API Budget is healthy, optionally run `praxis_cloud_plan` for wave/symbol blueprinting (falling back cleanly to Polyglot/`lead-architect` if `UNCONFIGURED` or `BUDGET_LOW`).\n"
+            + _DEFAULT_DISPATCH_BLOCK
+            + "3. **Audit (`test-auditor` & `praxis_cloud_review`-First Review)**: Run targeted single-file `pytest <touched_test_file>` checks during intermediate waves and save the full `pytest` suite + `--self-test` sweep for the single closeout `test-auditor` (`Gemini 4 Hydrogen`, `Low` effort, `40–80` steps) pass (bounded flags). Optionally include a concise 3-line `gotchas` summary via `praxis_update_handoff` / `reconcile_completed_tickets`. Run `praxis_cloud_review` FIRST on Gemini API Budget (`0%` IDE pool cost, supporting automatic dual Helium+Carbon review on security changes); spawn Tab 1 IDE `primary-sentinel` (`Gemini 4 Carbon`) + `secondary-sentinel` (`Gemini 4 Neon`) subagents ONLY as fallback when `praxis_cloud_review` returns `UNCONFIGURED`, `BUDGET_LOW`, or `API_ERROR` — strictly shell-free read-only with a **hard `<= 60`-step cap (`30–55` target steps)**, fed pre-built `review_diff.patch` (`praxis_review_bundle`) + bounded test/lint digest (`bounded_check.py`) and touched `Lstart-Lend` spans for ZERO broad repo scans or shell commands (`0%` Partner quota; never `\"research\"` or `partner-sentinel` on Gemini tabs!). Escalate Strike-2 blockers via a `<3k` brief to Tab 2 (`partner-specialist` / Mode B `partner-sentinel`, or `partner-backup` for pool failover).\n"
+            "4. **Visual & Preview Gate**: If any `.html`, `.css`, or frontend `.js` files were modified, `swarm-orchestrator` MUST delegate `pytest` + `~/.gemini/config/skills/visual-architecture-system/scripts/verify_visual_contract.py --matrix ...` together in **one bounded `test-auditor` (`Gemini 4 Hydrogen`, `Low` effort) call** (leveraging `~/.cache/agy_visual_cache` instead of running multi-step screenshot loops in Main Chat), saving desktop + mobile screenshots to the session artifact directory and testing locked/unlocked flows across `390px` / `860px` / `1440px` on the target app's real port. When `allow_chained_publish=False`, halt at local staging + preview without pushing or redeploying (restarting `ag-bridge-mcp` whenever Python/web files change so fixes take effect in memory immediately).\n"
+            "   - Optional Visual Audit: When Gemini API Budget is healthy, optionally run `praxis_visual_audit` on captured matrix PNGs (falling back cleanly to local `test-auditor` checks if `UNCONFIGURED` or `BUDGET_LOW`).\n"
+        )
+    if is_prototype_dispatch(eff_handoff_mode, target_agent_role):
+        return footer + _build_strong_spec_guardrail_block(partner_mode=partner_mode)
+    return footer
 
 
 def build_existing_session_lifecycle_text(
@@ -268,10 +317,11 @@ def build_existing_session_lifecycle_text(
     body_clean: str,
     gate_directive: str,
     partner_mode: bool = False,
+    target_agent_role: str = "",
 ) -> str:
     """Return proportional lifecycle instructions for follow-up wakeup prompts on existing sessions."""
-    if is_surgical_fast_path(eff_exec_mode, eff_handoff_mode, body_clean):
-        return (
+    if is_surgical_fast_path(eff_exec_mode, eff_handoff_mode, body_clean, target_agent_role=target_agent_role):
+        text = (
             "Follow the Surgical Fast-Path Lifecycle (Thin-Coordinator Direct):\n"
             f"- {_THIN_COORDINATOR_LAW}\n"
             "1. Scout: Read attached SKILL.md contracts and prefer single-symbol AST reads (polyglot_outline(..., symbol=...) or symbol:<path>#<sym>) before full-file reads when inspecting known functions, classes, or CSS blocks (85-95% fewer read tokens) via polyglot_outline / view_file / serena (skip repo-scout and surgeons when < 3 files).\n"
@@ -279,8 +329,8 @@ def build_existing_session_lifecycle_text(
             "3. Verify: Run targeted single-file pytest <touched_test_file> checks mid-wave and save the full pytest + --self-test sweep for closeout (directly or 1 quick test-auditor pass). When 4+ source modules or security/auth boundaries change, run praxis_cloud_review FIRST on Gemini API Budget (0% IDE pool cost, supporting automatic dual Helium+Carbon review on security changes) and spawn IDE primary-sentinel + secondary-sentinel ONLY as fallback when praxis_cloud_review returns UNCONFIGURED, BUDGET_LOW, or API_ERROR — passing pre-built review_diff.patch (praxis_review_bundle) + bounded test/lint digest (bounded_check.py) under a hard <= 60-step cap (30-55 target steps, ZERO broad repo scans or shell commands; skipping dual-review otherwise); optionally include a 3-line gotchas summary when closing waves via praxis_update_handoff / reconcile_completed_tickets.\n"
             f"4. Gate: {gate_directive}"
         )
-    if partner_mode:
-        return (
+    elif partner_mode:
+        text = (
             "Follow the Partner-Conserving 4-Step Execution Lifecycle (Thin-Coordinator Hybrid):\n"
             f"- {_THIN_COORDINATOR_LAW}\n"
             "1. Scout: Read attached SKILL.md contracts first and prefer single-symbol AST reads (polyglot_outline(..., symbol=...) or symbol:<path>#<sym>) before full-file reads when inspecting known functions, classes, or CSS blocks (85-95% fewer read tokens) directly in Main Agent via agy-praxis-mcp or serena LSP (do not spawn repo-scout).\n"
@@ -288,12 +338,16 @@ def build_existing_session_lifecycle_text(
             + _PARTNER_VISUAL_STEP
             + f"Gate: {gate_directive}"
         )
-    return (
-        "Follow the Mandatory 4-Step Execution Lifecycle (Thin-Coordinator Hybrid):\n"
-        f"- {_THIN_COORDINATOR_LAW}\n"
-        "1. Scout: Read attached SKILL.md contracts first. swarm-orchestrator, scouts, and surgeons MUST prefer single-symbol AST reads (polyglot_outline(..., symbol=...) or symbol:<path>#<sym>) before full-file reads whenever inspecting known functions, classes, or CSS blocks (85-95% fewer read tokens). Use agy-praxis-mcp (polyglot_map, polyglot_search, polyglot_outline) or serena LSP directly when < 3 files, or delegate 3+ unfamiliar modules to repo-scout (Gemini Helium, Low effort, 20-50 steps). Optionally run praxis_cloud_plan for 4+ file waves when Gemini API Budget is healthy (falling back cleanly to Polyglot/lead-architect if UNCONFIGURED or BUDGET_LOW).\n"
-        f"2. Implement (Parallel Surgeon Dispatch Matrix — Helium-First Routing, 1-2 owned files/dispatch, 40-80 target steps, hard <= 120 cap, <= 500L/file, 650L ceiling, functions <= 100L; prefer single-symbol AST reads first): gemini-surgeon (Gemini Helium, High effort — DEFAULT: backend/state/algorithmic Python, API routes, DOM wiring, test files, mechanical edits, docs, everyday HTML/CSS across 2-4 files), gemini-specialist (Gemini 4 Neon, Medium effort — STRICTLY RESERVED: complex UI layout, CSS grids, intricate SVG/ECharts geometry & multi-viewport grid math), lead-architect (Gemini 4 Carbon, High effort: 1M+ context blueprinting & OWNED_FILES splits). Update docs/WORKFLOWS.md whenever behavior changes. {_FOREGROUND_POLL_NOTE}\n"
-        "3. Audit: Run targeted single-file pytest <touched_test_file> checks mid-wave and save the full pytest suite + --self-test sweep + (if .html/.css/.js changed) ~/.gemini/config/skills/visual-architecture-system/scripts/verify_visual_contract.py --matrix ... for the single closeout test-auditor (Gemini Helium, Low effort, 40-80 steps) pass (leveraging ~/.cache/agy_visual_cache instead of Main Chat screenshot loops, saving desktop + mobile screenshots to the session artifact directory across 390px / 860px / 1440px locked/unlocked flows). Optionally include a 3-line gotchas summary when closing waves via praxis_update_handoff / reconcile_completed_tickets. Run praxis_cloud_review FIRST on Gemini API Budget (0% IDE pool cost, supporting automatic dual Helium+Carbon review on security changes); spawn Tab 1 IDE primary-sentinel (Gemini 4 Carbon) + secondary-sentinel (Gemini 4 Neon) subagents ONLY as fallback when praxis_cloud_review returns UNCONFIGURED, BUDGET_LOW, or API_ERROR — strictly shell-free read-only with a hard <= 60-step cap (30-55 target steps), fed pre-built review_diff.patch (praxis_review_bundle) + bounded test/lint digest (bounded_check.py) and touched Lstart-Lend spans for ZERO broad repo scans or shell commands (0% Partner quota; never \"research\" or partner-sentinel on Gemini tabs!). Escalate Strike-2 blockers via a <3k brief to Tab 2 (partner-specialist / Mode B partner-sentinel, or partner-backup for pool failover).\n"
-        f"4. Gate: If UI changed, confirm the single bounded test-auditor --matrix verification passed (optionally running praxis_visual_audit on captured matrix PNGs when Gemini API Budget is healthy, falling back cleanly if UNCONFIGURED or BUDGET_LOW); restart ag-bridge-mcp whenever Python/web files change; {gate_directive}"
-    )
+    else:
+        text = (
+            "Follow the Mandatory 4-Step Execution Lifecycle (Thin-Coordinator Hybrid):\n"
+            f"- {_THIN_COORDINATOR_LAW}\n"
+            "1. Scout: Read attached SKILL.md contracts first. swarm-orchestrator, scouts, and surgeons MUST prefer single-symbol AST reads (polyglot_outline(..., symbol=...) or symbol:<path>#<sym>) before full-file reads whenever inspecting known functions, classes, or CSS blocks (85-95% fewer read tokens). Use agy-praxis-mcp (polyglot_map, polyglot_search, polyglot_outline) or serena LSP directly when < 3 files, or delegate 3+ unfamiliar modules to repo-scout (Gemini 4 Hydrogen, Low effort, 20-50 steps). Optionally run praxis_cloud_plan for 4+ file waves when Gemini API Budget is healthy (falling back cleanly to Polyglot/lead-architect if UNCONFIGURED or BUDGET_LOW).\n"
+            f"2. Implement (Parallel Surgeon Dispatch Matrix — Hydrogen-First Routing, 1-2 owned files/dispatch, 40-80 target steps, hard <= 120 cap, <= 500L/file, 650L ceiling, functions <= 100L; prefer single-symbol AST reads first): gemini-surgeon (Gemini 4 Hydrogen, High effort — DEFAULT: backend/state/algorithmic Python, API routes, DOM wiring, test files, mechanical edits, docs, everyday HTML/CSS across 2-4 files), gemini-specialist (Gemini 4 Neon, Medium effort — STRICTLY RESERVED: complex UI layout, CSS grids, intricate SVG/ECharts geometry & multi-viewport grid math), rapid-prototyper (Gemini Helium, High effort: isolated worktree + Strong-Spec Guardrail Contract for first-pass prototyping), lead-architect (Gemini 4 Carbon, High effort: 1M+ context blueprinting & OWNED_FILES splits). Update docs/WORKFLOWS.md whenever behavior changes. {_FOREGROUND_POLL_NOTE}\n"
+            "3. Audit: Run targeted single-file pytest <touched_test_file> checks mid-wave and save the full pytest suite + --self-test sweep + (if .html/.css/.js changed) ~/.gemini/config/skills/visual-architecture-system/scripts/verify_visual_contract.py --matrix ... for the single closeout test-auditor (Gemini 4 Hydrogen, Low effort, 40-80 steps) pass (leveraging ~/.cache/agy_visual_cache instead of Main Chat screenshot loops, saving desktop + mobile screenshots to the session artifact directory across 390px / 860px / 1440px locked/unlocked flows). Optionally include a 3-line gotchas summary when closing waves via praxis_update_handoff / reconcile_completed_tickets. Run praxis_cloud_review FIRST on Gemini API Budget (0% IDE pool cost, supporting automatic dual Helium+Carbon review on security changes); spawn Tab 1 IDE primary-sentinel (Gemini 4 Carbon) + secondary-sentinel (Gemini 4 Neon) subagents ONLY as fallback when praxis_cloud_review returns UNCONFIGURED, BUDGET_LOW, or API_ERROR — strictly shell-free read-only with a hard <= 60-step cap (30-55 target steps), fed pre-built review_diff.patch (praxis_review_bundle) + bounded test/lint digest (bounded_check.py) and touched Lstart-Lend spans for ZERO broad repo scans or shell commands (0% Partner quota; never \"research\" or partner-sentinel on Gemini tabs!). Escalate Strike-2 blockers via a <3k brief to Tab 2 (partner-specialist / Mode B partner-sentinel, or partner-backup for pool failover).\n"
+            f"4. Gate: If UI changed, confirm the single bounded test-auditor --matrix verification passed (optionally running praxis_visual_audit on captured matrix PNGs when Gemini API Budget is healthy, falling back cleanly if UNCONFIGURED or BUDGET_LOW); restart ag-bridge-mcp whenever Python/web files change; {gate_directive}"
+        )
+    if is_prototype_dispatch(eff_handoff_mode, target_agent_role):
+        return text.rstrip("\n") + "\n" + _build_strong_spec_guardrail_block(partner_mode=partner_mode)
+    return text
 

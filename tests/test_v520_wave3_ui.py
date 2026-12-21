@@ -107,12 +107,17 @@ def test_v520_wave3_demo_project_slug_deeplink(tmp_path: Path) -> None:
       ...((V9.state.notesData && Array.isArray(V9.state.notesData.project_statuses)) ? V9.state.notesData.project_statuses : []),
     ],
   };
+  const quietWsTree = V9.state.wsTree ? JSON.parse(JSON.stringify(V9.state.wsTree)) : { projects: [] };
+  const qProj = (quietWsTree.projects || []).find((p) => p.slug === "quiet-ui-skills");
+  if (qProj) qProj.capture_count = Math.max(Number(qProj.capture_count || 0), 3);
+  else (quietWsTree.projects = quietWsTree.projects || []).push({ project_id: "696506de-5df1-41da-9b5c-03c2e1b9128c", slug: "quiet-ui-skills", project_name: "Quiet UI Skills", capture_count: 3, sessions: [] });
   V9.state.bundle = bQuiet;
+  V9.state.wsTree = quietWsTree;
   V9.state.notesData = quietNotesWithStub;
   V9.state.soloProject = "quiet-ui-skills";
   V9.state.selectedProjectId = "quiet-ui-skills";
   const quietChrome = V9.CockpitNav.syncChrome({ view: "analytics" });
-  const quietDirectCounts = V9.CockpitNav.computeBadgeCounts(bQuiet, V9.state.wsTree, quietNotesWithStub, "quiet-ui-skills");
+  const quietDirectCounts = V9.CockpitNav.computeBadgeCounts(bQuiet, quietWsTree, quietNotesWithStub, "quiet-ui-skills");
   const quietRepoInfo = {
     hidden: Boolean(repoLink.hidden || repoLink.classList.contains("hidden")),
     href: repoLink.getAttribute("href") || "",

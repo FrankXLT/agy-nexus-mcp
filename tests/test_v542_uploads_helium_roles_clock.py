@@ -310,7 +310,7 @@ def test_pricebook_rev3_helium_orchestrator_and_nano_banana(_isolate_v542_env: d
 
 def test_canonical_11_role_rollup_ro_and_model_workload(_isolate_v542_env: dict[str, Path]) -> None:
     """Verify 12->11 role alias resolution, rollup merges, RO sets, handoff validation & distinct hydrogen/helium."""
-    assert len(role_aliases.CANONICAL_11_ROLES) == 11
+    assert len(role_aliases.CANONICAL_11_ROLES) == 12
     assert len(role_aliases.LEGACY_TO_CANONICAL) == 12
     expected_legacy = {
         "argon-architect": "lead-architect",

@@ -7,7 +7,7 @@ from pathlib import Path
 import re
 from typing import Any
 
-from agy_nexus.role_aliases import resolve_canonical_role
+from agy_nexus.role_aliases import PARTNER_CANONICAL_ROLES, resolve_canonical_role
 
 COMMON_TERMS: tuple[str, ...] = (
     "Nexus Server",
@@ -36,7 +36,7 @@ _UI_CHART_HINT_RE = re.compile(r"(?:\b(?:ui|chart|charts|echarts|svg|grid|canvas
 def route_surgeon_role(
     role: str = "", *, task_kind: str = "", title: str = "", files: list[str] | tuple[str, ...] | None = None,
 ) -> str:
-    """Route everyday coding to gemini-surgeon (Gemini Helium), UI/chart/layout to gemini-specialist (Gemini 4 Neon), and normalize legacy role aliases."""
+    """Route everyday coding to gemini-surgeon (Gemini 4 Hydrogen), UI/chart/layout to gemini-specialist (Gemini 4 Neon), and normalize legacy role aliases."""
     raw = (role or "").strip()
     lowered = raw.lower()
     blob = " ".join((str(task_kind or ""), str(title or ""), " ".join(str(f) for f in (files or ()))))
@@ -47,9 +47,18 @@ def route_surgeon_role(
     return resolve_canonical_role(raw)
 
 
+def _is_prototype_request(handoff_mode: str = "", target_agent_role: str = "", surgeon_role: str = "") -> bool:
+    """Return True when a request targets rapid-prototyper or prototype handoff_mode."""
+    if (handoff_mode or "").strip().lower() in ("prototype", "rapid_prototype"):
+        return True
+    return resolve_canonical_role(target_agent_role or surgeon_role) == "rapid-prototyper"
+
+
 def is_compact_task(execution_mode: str = "plan", task_size_hint: str = "", handoff_mode: str = "") -> bool:
     """Return True when a task is a compact Small Fix or Closeout rather than a Big Build."""
     hint_n, exec_n, hm_n = (task_size_hint or "").strip().lower(), (execution_mode or "").strip().lower(), (handoff_mode or "").strip().lower()
+    if hm_n in ("prototype", "rapid_prototype"):
+        return False
     if hint_n in _COMPACT_HINTS:
         return True
     if hint_n in _BIG_HINTS:
@@ -133,6 +142,7 @@ def _probe_launch_context(workspace: str = "", conv_id: str = "") -> dict[str, A
 def _select_session_and_worktree(
     *, compact: bool, session_steps: int | None, has_uncommitted_work: bool, open_task_items: int,
     create_new_session: bool, branch: str, parallel_writer_active: bool, unmerged_side_branch: bool,
+    force_worktree: bool = False,
 ) -> dict[str, Any]:
     clean = (not has_uncommitted_work) and (int(open_task_items or 0) == 0)
     st_cnt = int(session_steps or 0)
@@ -150,6 +160,8 @@ def _select_session_and_worktree(
     br_clean = (branch or "develop").strip("` ") or "develop"
     if parallel_writer_active:
         wt_rec, wt_line, wt_why = "New Worktree ON", "New Worktree ON", f"parallel writer on `{br_clean}`"
+    elif force_worktree:
+        wt_rec, wt_line, wt_why = "New Worktree ON", "New Worktree ON", "isolated prototype worktree"
     elif unmerged_side_branch:
         wt_rec, wt_line, wt_why = "Existing Worktree", "Existing Worktree", f"unmerged commits on `{br_clean}`"
     else:
@@ -166,19 +178,24 @@ def _choose_setup_with_sw(
     create_new_session: bool = False, branch: str = "develop",
     parallel_writer_active: bool = False, unmerged_side_branch: bool = False,
     surgeon_role: str = "", task_kind: str = "", schema_servers: Any = None, data_dir: Path | None = None,
+    target_agent_role: str = "",
 ) -> tuple[dict[str, Any], dict[str, Any]]:
-    compact = is_compact_task(execution_mode or "", task_size_hint, handoff_mode)
+    is_proto = _is_prototype_request(handoff_mode, target_agent_role, surgeon_role)
+    compact = False if is_proto else is_compact_task(execution_mode or "", task_size_hint, handoff_mode)
     hid_clean = (handoff_id or "").strip() or "<handoff_id>"
     g_wk, p_wk = _extract_pool_weekly_remaining(quota_info)
-    use_partner = bool(g_wk is not None and g_wk < _PARTNER_SWITCH_THRESHOLD_PCT and p_wk is not None and p_wk > g_wk)
+    use_partner_raw = bool(g_wk is not None and g_wk < _PARTNER_SWITCH_THRESHOLD_PCT and p_wk is not None and p_wk > g_wk)
+    use_partner = use_partner_raw and not is_proto
 
     if use_partner:
         pool_name, model_label = "Partner IDE Pool", "Claude Sonnet 5.5"
         why_text = f"Google {g_wk:.0f}% wk (<30%), Partner {p_wk:.0f}% wk"
     else:
         pool_name = "Gemini IDE Pool"
-        model_label = "Gemini Helium" if compact else "Gemini 4 Carbon"
-        if g_wk is None:
+        model_label = "Gemini Helium" if is_proto else ("Gemini 4 Hydrogen" if compact else "Gemini 4 Carbon")
+        if is_proto and use_partner_raw:
+            why_text = "Prototype pinned to Gemini Helium (override low Google wk)"
+        elif g_wk is None:
             why_text = "Live pool telemetry unavailable; default Gemini IDE Pool"
         else:
             p_tag = f"{p_wk:.0f}% wk" if p_wk is not None else "n/a"
@@ -193,11 +210,18 @@ def _choose_setup_with_sw(
         compact=compact, session_steps=session_steps, has_uncommitted_work=has_uncommitted_work,
         open_task_items=open_task_items, create_new_session=create_new_session, branch=branch,
         parallel_writer_active=parallel_writer_active, unmerged_side_branch=unmerged_side_branch,
+        force_worktree=is_proto,
     )
-    if use_partner and not (surgeon_role or "").strip():
-        resolved_surgeon = "partner-specialist"
+    role_in = (surgeon_role or "").strip() or (target_agent_role or "").strip()
+    if is_proto:
+        resolved_surgeon = "rapid-prototyper"
+    elif use_partner:
+        if not role_in or resolve_canonical_role(role_in) not in PARTNER_CANONICAL_ROLES:
+            resolved_surgeon = "partner-specialist"
+        else:
+            resolved_surgeon = route_surgeon_role(role_in, task_kind=task_kind, title=title)
     else:
-        resolved_surgeon = route_surgeon_role(surgeon_role, task_kind=task_kind, title=title)
+        resolved_surgeon = route_surgeon_role(role_in, task_kind=task_kind, title=title)
     recommended_setup: dict[str, Any] = {
         "task_size": "small_fix" if compact else "big_build", "path_label": path_label, "task_size_label": task_size_label,
         "pool": pool_name, "why": why_text, "model": model_label, "ide_mode": ide_mode, "surgeon_role": resolved_surgeon,
@@ -208,6 +232,9 @@ def _choose_setup_with_sw(
         "background_api_run_eligible": bg_api_eligible,
         "alternative_path": "Background API Run via Agy Launcher on Gemini API Budget" if bg_api_eligible else "",
     }
+    if is_proto:
+        recommended_setup["is_prototype"] = True
+        recommended_setup["guardrail_contract"] = "strong_spec_quiet_ui_connectivity"
     return recommended_setup, sw
 
 
@@ -219,6 +246,7 @@ def choose_recommended_setup(
     create_new_session: bool = False, branch: str = "develop",
     parallel_writer_active: bool = False, unmerged_side_branch: bool = False,
     surgeon_role: str = "", task_kind: str = "", schema_servers: Any = None, data_dir: Path | None = None,
+    target_agent_role: str = "",
 ) -> dict[str, Any]:
     """Compute recommended_setup with dual-pool selection and surgeon routing."""
     setup, _ = _choose_setup_with_sw(
@@ -228,7 +256,7 @@ def choose_recommended_setup(
         session_steps=session_steps, has_uncommitted_work=has_uncommitted_work, open_task_items=open_task_items,
         create_new_session=create_new_session, branch=branch, parallel_writer_active=parallel_writer_active,
         unmerged_side_branch=unmerged_side_branch, surgeon_role=surgeon_role, task_kind=task_kind,
-        schema_servers=schema_servers, data_dir=data_dir,
+        schema_servers=schema_servers, data_dir=data_dir, target_agent_role=target_agent_role,
     )
     return setup
 
@@ -247,9 +275,8 @@ def build_launch_card(
     sess_rec = str((sw or {}).get("sess_rec") or recommended_setup.get("session_recommendation") or "Open a New IDE Chat").strip()
     wt_rec = str((sw or {}).get("wt_rec") or recommended_setup.get("worktree_recommendation") or "Keep Worktree OFF").strip()
     compact = recommended_setup.get("task_size") == "small_fix"
-    model_label = str(recommended_setup.get("model") or ("Gemini Helium" if compact else "Gemini 4 Carbon")).strip()
-    if model_label == "Gemini 4 Hydrogen":
-        model_label = "Gemini Helium"
+    default_model = "Gemini Helium" if recommended_setup.get("is_prototype") else ("Gemini 4 Hydrogen" if compact else "Gemini 4 Carbon")
+    model_label = str(recommended_setup.get("model") or default_model).strip()
     ide_mode = str(recommended_setup.get("ide_mode") or ("Fast" if compact else "Plan")).strip()
     raw_role = str(recommended_setup.get("surgeon_role") or recommended_setup.get("agent_role") or "").strip()
     if raw_role:
@@ -258,6 +285,8 @@ def build_launch_card(
         agent_role = "partner-specialist"
     else:
         agent_role = route_surgeon_role("", task_kind=task_kind, title=title)
+    if "claude" in model_label.lower() and agent_role not in PARTNER_CANONICAL_ROLES:
+        agent_role = "partner-specialist"
     g_pct = _fmt_pool_pct(recommended_setup.get("gemini_weekly_remaining_pct"))
     p_pct = _fmt_pool_pct(recommended_setup.get("partner_weekly_remaining_pct"))
     q_parts = [f"Google {g_pct} wk", f"Partner {p_pct} wk"]
@@ -284,6 +313,7 @@ def build_recommended_setup(
     create_new_session: bool = False, branch: str = "develop",
     parallel_writer_active: bool = False, unmerged_side_branch: bool = False, project_name: str = "",
     surgeon_role: str = "", task_kind: str = "", schema_servers: Any = None, data_dir: Path | None = None,
+    target_agent_role: str = "",
 ) -> dict[str, Any]:
     """Build recommended_setup metadata and 4-line Data-Only Launch Card."""
     recommended_setup, sw = _choose_setup_with_sw(
@@ -293,7 +323,7 @@ def build_recommended_setup(
         session_steps=session_steps, has_uncommitted_work=has_uncommitted_work, open_task_items=open_task_items,
         create_new_session=create_new_session, branch=branch, parallel_writer_active=parallel_writer_active,
         unmerged_side_branch=unmerged_side_branch, surgeon_role=surgeon_role, task_kind=task_kind,
-        schema_servers=schema_servers, data_dir=data_dir,
+        schema_servers=schema_servers, data_dir=data_dir, target_agent_role=target_agent_role,
     )
     launch_card = build_launch_card(
         recommended_setup, sw=sw, title=title, project_name=project_name,
@@ -334,7 +364,7 @@ def build_handoff_launch_advice(
     workspace: str = "", conv_id: str = "", wave_label: str = "", title: str = "",
     create_new_session: bool = False, session_steps: int | None = None,
     has_uncommitted_work: bool | None = None, open_task_items: int | None = None,
-    surgeon_role: str = "", task_kind: str = "", schema_servers: Any = None,
+    surgeon_role: str = "", task_kind: str = "", schema_servers: Any = None, target_agent_role: str = "",
 ) -> dict[str, Any]:
     """Resolve live quota/budget/launcher/workspace capability defensively and return {recommended_setup, launch_card}."""
     q_info = quota_info if quota_info is not None else _safe_live_quota(data_dir, config_dir, bg_dir)
@@ -353,6 +383,7 @@ def build_handoff_launch_advice(
         parallel_writer_active=bool(ctx.get("parallel_writer_active")),
         unmerged_side_branch=bool(ctx.get("unmerged_side_branch")),
         surgeon_role=surgeon_role, task_kind=task_kind, schema_servers=schema_servers, data_dir=data_dir,
+        target_agent_role=target_agent_role,
     )
 
 
@@ -361,7 +392,7 @@ def attach_recommended_setup(
     handoff_mode: str = "", quota_info: dict[str, Any] | None = None, api_budget_ok: bool | None = None,
     launcher_api_capable: bool | None = None, workspace: str = "", conv_id: str = "", wave_label: str = "",
     title: str = "", create_new_session: bool = False,
-    surgeon_role: str = "", task_kind: str = "", schema_servers: Any = None,
+    surgeon_role: str = "", task_kind: str = "", schema_servers: Any = None, target_agent_role: str = "",
 ) -> dict[str, Any]:
     """Attach recommended_setup and launch_card onto a handoff or session response dict."""
     advice = build_handoff_launch_advice(
@@ -370,6 +401,7 @@ def attach_recommended_setup(
         launcher_api_capable=launcher_api_capable, workspace=workspace, conv_id=conv_id,
         wave_label=wave_label, title=title, create_new_session=create_new_session,
         surgeon_role=surgeon_role, task_kind=task_kind, schema_servers=schema_servers,
+        target_agent_role=target_agent_role,
     )
     payload["recommended_setup"], payload["launch_card"] = advice["recommended_setup"], advice["launch_card"]
     return payload
@@ -386,6 +418,7 @@ def format_launch_advice_for_ticket(
     cid = str(ticket.get("claimed_by_conversation_id") or ticket.get("target_conversation_id") or "")
     s_role = str(ticket.get("surgeon_role") or ticket.get("recommended_role") or ticket.get("role") or "")
     t_kind = str(ticket.get("task_kind") or "")
+    t_role = str(ticket.get("target_agent_role") or "")
     return build_handoff_launch_advice(
         handoff_id=str(ticket.get("handoff_id") or ""),
         execution_mode=str(ticket.get("execution_mode") or "plan"),
@@ -394,6 +427,7 @@ def format_launch_advice_for_ticket(
         workspace=str(ticket.get("workspace_path") or ""), conv_id=cid,
         wave_label=str(ticket.get("wave_label") or ""), title=str(ticket.get("title") or ""),
         create_new_session=not bool(cid), surgeon_role=s_role, task_kind=t_kind, schema_servers=schema_servers,
+        target_agent_role=t_role,
     )
 
 

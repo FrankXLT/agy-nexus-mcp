@@ -221,19 +221,19 @@ console.log(JSON.stringify({ roleMap, chartCols, dotsDefault, dotsSortedRuns, do
     res = _run_cockpit_vm(tmp_path, "v521_colors.js", probe, extra_files=RECLAMATION_VM_FILES)
     rm = res["roleMap"]
     assert rm["gemini-surgeon"] == "#0D9488"
-    assert rm["repo-scout"] == "#0D9488"
-    assert rm["test-auditor"] == "#0D9488"
-    assert rm["gemini-specialist"] == "#0284C7"
-    assert rm["secondary-sentinel"] == "#0284C7"
-    assert rm["primary-sentinel"] == "#3B82F6"
-    assert rm["lead-architect"] == "#3B82F6"
-    assert rm["swarm-orchestrator"] == "#3B82F6"
-    assert rm["partner-specialist"] in ("#8B5CF6", "#6D28D9")
-    assert rm["partner-backup"] in ("#8B5CF6", "#6D28D9")
-    assert rm["partner-sentinel"] in ("#8B5CF6", "#6D28D9")
-    assert rm["unreg-custom"] == "#64748B" and rm["deprecated-role"] == "#64748B"
+    assert rm["repo-scout"] == "rgba(15, 23, 42, 0.16)"
+    assert rm["test-auditor"] == "rgba(15, 23, 42, 0.24)"
+    assert rm["gemini-specialist"] == "#1D4ED8"
+    assert rm["secondary-sentinel"] == "#3B6998"
+    assert rm["primary-sentinel"] == "#BE123C"
+    assert rm["lead-architect"] == "#991B1B"
+    assert rm["swarm-orchestrator"] == "#D9480F"
+    assert rm["partner-specialist"] == "#0284C7"
+    assert rm["partner-backup"] == "#5B7CFA"
+    assert rm["partner-sentinel"] == "#4338CA"
+    assert rm["unreg-custom"] == "rgba(15, 23, 42, 0.12)" and rm["deprecated-role"] == "rgba(15, 23, 42, 0.12)"
     for r in ("gemini-surgeon", "gemini-specialist", "repo-scout", "test-auditor", "primary-sentinel", "secondary-sentinel", "partner-specialist", "partner-backup"):
-        assert rm[r] != "#64748B"
+        assert rm[r] != "rgba(15, 23, 42, 0.12)"
         assert res["chartCols"][r] == rm[r]
         assert res["dotsDefault"][r] == rm[r]
         assert res["dotsSortedRuns"][r] == rm[r]
@@ -520,6 +520,7 @@ const pacerPanels = elems.v9LiveQuotaCard.querySelectorAll(".v9-pacer-panel").ma
 
 const scoped = V9.DemoAdapter.getDemoStatsBundle("month", "to_date", 0, "agy-nexus-mcp");
 const scopedPillHtml = V9.LiveQuota.renderScopedPacerHtml(scoped);
+scoped.gemini_api_budget = { state: "OK", configured: true, windows: { "5h": { limit_usd: 5.0, spent_usd: 0.0, headroom_usd: 5.0 }, "7d": { limit_usd: 20.0, spent_usd: 1.11, headroom_usd: 18.89 } } };
 V9.state.bundle = scoped;
 V9.state.soloProject = scoped.project_scope?.project_id || "agy-nexus-mcp";
 V9.CockpitNav.syncChrome({ view: "analytics" });

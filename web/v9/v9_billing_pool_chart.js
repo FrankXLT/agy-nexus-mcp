@@ -19,10 +19,13 @@
   const round1 = (n) => Math.round(num(n, 0) * 10) / 10, round2 = (n) => Math.round(num(n, 0) * 100) / 100, round4 = (n) => Math.round(num(n, 0) * 10000) / 10000;
   const fmtUsd2 = (v) => `$${round2(v).toLocaleString("en-US", { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`;
   const fmtRate = (v) => { const n = num(v, NaN); return Number.isFinite(n) ? `$${n.toFixed(n > 0 && n < 0.1 ? 3 : 2)}` : ""; };
-  const safeCol = (c) => (typeof c === "string" && /^(#[0-9a-fA-F]{3,8}|var\(--[a-zA-Z0-9_-]+\)|rgba?\([0-9.,\s%]+\))$/.test(c.trim()) ? c.trim() : "#2563EB");
+  const VALID_COL_RE = /^(#[0-9a-fA-F]{3,8}|var\(--[a-zA-Z0-9_-]+(?:\s*,\s*(?:#[0-9a-fA-F]{3,8}|var\(--[a-zA-Z0-9_-]+\)|rgba?\([0-9.,\s%]+\)|hsla?\([0-9.,\s%]+\)|(?:Canvas|CanvasText|GrayText|Highlight|HighlightText|LinkText|ButtonText)))?\)|rgba?\([0-9.,\s%]+\)|hsla?\([0-9.,\s%]+\)|(?:Canvas|CanvasText|GrayText|Highlight|HighlightText|LinkText|ButtonText))$/;
+  const safeCol = (c) => (typeof c === "string" && VALID_COL_RE.test(c.trim()) ? c.trim() : "#2563EB");
   const mutedColor = () => safeCol(readCss("--v9-sunset-muted", readCss("--text-muted", isDark() ? "#94A3B8" : "#64748B")));
   const slateColor = () => safeCol(V9.UiShared?.slateColor ? V9.UiShared.slateColor() : mutedColor());
-  const isModelDeprecated = (o) => Boolean(o && (o.deprecated ?? o.is_deprecated ?? o.is_sunset ?? o.is_retired));
+  const depModelColor = (meta, idx) => safeCol(V9.getDeprecatedModelColor ? V9.getDeprecatedModelColor(meta, idx) : readCss("--v9-dep-0", isDark() ? "rgba(203, 213, 225, 0.22)" : "rgba(15, 23, 42, 0.26)"));
+  const depGroupColor = () => safeCol(V9.getDeprecatedGroupColor ? V9.getDeprecatedGroupColor() : readCss("--v9-dep-group", isDark() ? "rgba(203, 213, 225, 0.18)" : "rgba(15, 23, 42, 0.22)"));
+  const isModelDeprecated = (o) => Boolean(o && (o.is_deprecated || o.deprecated || o.is_sunset || o.is_retired));
   const normModelLabel = (raw, fb) => {
     const out = V9.UiShared?.normalizeModelLabel ? V9.UiShared.normalizeModelLabel(raw) : "";
     if (out) return out;
@@ -51,7 +54,7 @@
   }
 
   function resolveModelColor(meta, mk, idx) {
-    if (isModelDeprecated(meta)) return slateColor();
+    if (isModelDeprecated(meta)) return depModelColor(meta, idx);
     if (typeof V9.getModelColor === "function") return safeCol(V9.getModelColor(meta || mk, meta?.vendor_family || meta?.pool_key || meta?.pool, false));
     return safeCol(typeof V9.getSeriesColor === "function" ? V9.getSeriesColor(idx) : "#2563EB");
   }
@@ -181,7 +184,7 @@
           const dot = `<span style="display:inline-block;inline-size:8px;block-size:8px;border-radius:999px;background:${esc(safeCol(p?.color))};margin-inline-end:6px"></span>`;
           return `<div style="display:flex;align-items:center;justify-content:space-between;gap:14px;font-variant-numeric:tabular-nums"><span>${dot}${esc(p?.seriesName || "")}</span><strong>${esc(fmtUsd2(val))}</strong></div>`;
         }).join("");
-        const totRow = `<div style="display:flex;align-items:center;justify-content:space-between;gap:14px;margin-block-start:4px;padding-block-start:4px;border-block-start:1px solid ${esc(gridCol)};font-weight:700;font-variant-numeric:tabular-nums"><span>Total</span><span>${esc(fmtUsd2(total))}</span></div>`;
+        const totRow = `<div style="display:flex;align-items:center;justify-content:space-between;gap:14px;margin-block-start:4px;padding-block-start:4px;border-block-start:1px solid ${esc(safeCol(gridCol))};font-weight:700;font-variant-numeric:tabular-nums"><span>Total</span><span>${esc(fmtUsd2(total))}</span></div>`;
         return `<div style="font-weight:700;margin-block-end:4px">${esc(hdr)}</div>${rows}${totRow}`;
       },
     };
@@ -249,7 +252,7 @@
       const costUsd = round2(directApiUsd);
       if (calls <= 0 && marketUsd <= 0 && costUsd <= 0) return null;
       const { rateText, rateSort } = buildRateText(rc, u), isDep = isModelDeprecated(merged);
-      const color = isDep ? slateColor() : (cm?.color || resolveModelColor(merged, mk, idx));
+      const color = isDep ? depModelColor(merged, idx) : (cm?.color || resolveModelColor(merged, mk, idx));
       return { model_key: mk, label: normModelLabel(rawLbl, mk), color, is_deprecated: isDep, actual_calls: calls, tokens, input_tokens: inputTok, output_tokens: outputTok, rate_text: rateText, rate_sort: rateSort, cost_usd: costUsd, market_usd: marketUsd, raw_share_pct: num(u?.cost_share_pct ?? rc?.cost_share_pct, 0), raw: merged };
     }).filter(Boolean);
     const totMkt = rows.reduce((a, r) => a + r.market_usd, 0), totCost = rows.reduce((a, r) => a + r.cost_usd, 0);
@@ -295,7 +298,7 @@
       return acc;
     }, { cost_share_pct: 0, input_tokens: 0, output_tokens: 0, cost_usd: 0, market_usd: 0, pct5: 0, pct7: 0, prev5: 0, prev7: 0 });
     agg.cost_share_pct = round1(agg.cost_share_pct); agg.cost_usd = round2(agg.cost_usd); agg.market_usd = round2(agg.market_usd);
-    agg.color = slateColor(); agg.cal = { live5: isLive, live7: isLive, pct5: agg.pct5, pct7: agg.pct7, prev5: agg.prev5, prev7: agg.prev7 };
+    agg.color = depGroupColor(); agg.cal = { live5: isLive, live7: isLive, pct5: agg.pct5, pct7: agg.pct7, prev5: agg.prev5, prev7: agg.prev7 };
     return agg;
   }
 
@@ -306,7 +309,7 @@
 
   function buildDeprecatedSummaryHtml(depRows, agg, scaleMax, isLive, spanTag, bundle, isExp) {
     const ctrlIds = depRows.map((_, i) => `v9-bill-dep-model-${i}`).join(" "), namesTip = depRows.map((r) => r.label).filter(Boolean).join(", ");
-    return `<tr class="v9-row-compact v9-deprecated-summary-row" data-deprecated-summary="1"><td><div class="v9-tbl-name-wrap"><span class="v9-swatch-dot" style="background:${esc(agg.color)}"></span><button type="button" class="v9-deprecated-toggle-btn" aria-expanded="${isExp ? "true" : "false"}" aria-controls="${esc(ctrlIds)}" data-billing-dep-toggle="1" data-dep-count="${depRows.length}" title="${esc(namesTip)}">${isExp ? "\u25be" : "\u25b8"} Deprecated Models (${depRows.length})</button></div></td><td class="v9-bar-cell">${renderCostShareCell(agg, scaleMax, isLive, spanTag, bundle)}</td><td class="num v9-mono-num">${esc(fmtTok(agg.input_tokens))}</td><td class="num v9-mono-num">${esc(fmtTok(agg.output_tokens))}</td><td class="num v9-mono-num">\u2014</td><td class="num v9-mono-num">${esc(fmtUsd2(agg.cost_usd))}</td><td class="num v9-mono-num v9-bill-retail">${esc(fmtUsd2(agg.market_usd))}</td></tr>`;
+    return `<tr class="v9-row-compact v9-deprecated-summary-row v9-expand-rollup-row" data-deprecated-summary="1"><td><div class="v9-tbl-name-wrap"><span class="v9-swatch-dot" style="background:${esc(agg.color)}"></span><button type="button" class="v9-deprecated-toggle-btn" aria-expanded="${isExp ? "true" : "false"}" aria-controls="${esc(ctrlIds)}" data-billing-dep-toggle="1" data-dep-count="${depRows.length}" title="${esc(namesTip)}">${isExp ? "\u25be" : "\u25b8"} Deprecated Models (${depRows.length})</button></div></td><td class="v9-bar-cell">${renderCostShareCell(agg, scaleMax, isLive, spanTag, bundle)}</td><td class="num v9-mono-num">${esc(fmtTok(agg.input_tokens))}</td><td class="num v9-mono-num">${esc(fmtTok(agg.output_tokens))}</td><td class="num v9-mono-num">\u2014</td><td class="num v9-mono-num">${esc(fmtUsd2(agg.cost_usd))}</td><td class="num v9-mono-num v9-bill-retail">${esc(fmtUsd2(agg.market_usd))}</td></tr>`;
   }
 
   function renderModelTable(wrap, bundle, parsedArg = null) {

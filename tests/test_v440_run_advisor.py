@@ -58,12 +58,12 @@ def test_recommended_setup_4_line_card_and_pool_routing() -> None:
         assert res["recommended_setup"]["pool"] == "Gemini IDE Pool"
         assert res["recommended_setup"]["model"] == "Gemini 4 Carbon"
 
-    # Healthy Gemini pool: Big Build -> Gemini 4 Carbon (Plan); Compact -> Gemini Helium (Fast)
+    # Healthy Gemini pool: Big Build -> Gemini 4 Carbon (Plan); Compact -> Gemini 4 Hydrogen (Fast)
     big = build_recommended_setup(execution_mode="plan", handoff_id="proj-01", quota_info=_q(68.0, 90.0))
     _assert_data_card_shape(big["launch_card"], "proj-01", wt_rec="Keep Worktree OFF", model_name="Gemini 4 Carbon", ide_mode="Plan", quota_prefix="Google 68% wk · Partner 90% wk", path_label="Staged IDE Build")
 
     small = build_recommended_setup(execution_mode="fast", handoff_id="proj-02", quota_info=_q(68.0, 90.0))
-    _assert_data_card_shape(small["launch_card"], "proj-02", wt_rec="Keep Worktree OFF", model_name="Gemini Helium", ide_mode="Fast", quota_prefix="Google 68% wk · Partner 90% wk", path_label="Staged Locally")
+    _assert_data_card_shape(small["launch_card"], "proj-02", wt_rec="Keep Worktree OFF", model_name="Gemini 4 Hydrogen", ide_mode="Fast", quota_prefix="Google 68% wk · Partner 90% wk", path_label="Staged Locally")
     assert small["recommended_setup"]["background_api_run_eligible"] is False
 
     # Gemini weekly <30% AND Partner has higher headroom -> Partner IDE Pool + Claude Sonnet 5.5
@@ -198,7 +198,7 @@ def test_handoff_attaches_advisor_and_ticket_helper(
         quota_info=_q(85.0, 90.0),
     )
     assert ticket_advice["recommended_setup"]["ide_mode"] == "Fast"
-    assert ticket_advice["recommended_setup"]["model"] == "Gemini Helium"
+    assert ticket_advice["recommended_setup"]["model"] == "Gemini 4 Hydrogen"
 
     attached = attach_recommended_setup({}, handoff_id="advisor-repo-10", quota_info=_q(85.0, 90.0))
     assert "recommended_setup" in attached and "launch_card" in attached
