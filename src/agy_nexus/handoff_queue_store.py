@@ -11,6 +11,7 @@ from pathlib import Path
 import posixpath
 import re
 from typing import Any, Iterator
+import urllib.parse
 
 from agy_nexus.git_bounds import capture_head_sha, compute_authored_git_bounds, normalize_gotchas
 
@@ -29,15 +30,32 @@ def slugify_token(value: str, fallback: str = "general", max_len: int = 36) -> s
     return (cleaned[:max_len].rstrip("-") if cleaned else fallback) or fallback
 
 
+_WIN_ENCODED_DRIVE_RE = re.compile(r"^/[A-Za-z]%3[Aa](?:/|$)")
+_WIN_DRIVE_URI_RE = re.compile(r"^/[A-Za-z]:(?:/|$)")
+_WIN_DRIVE_ROOT_RE = re.compile(r"^[A-Za-z]:/+$")
+
+
 def _strip_ws_uri(workspace_path: str) -> str:
-    """Strip file:// scheme, normalize slashes, and trim trailing slash."""
+    """Strip file:// scheme, decode Windows/percent-encoded URIs, normalize slashes, and trim trailing slash."""
     raw = (workspace_path or "").strip()
     if not raw:
         return ""
-    if raw.startswith("file://"):
-        raw = raw[7:]
+    is_file_uri = raw.lower().startswith("file://")
+    if is_file_uri:
+        raw = re.sub(r"^file://(?:localhost)?", "", raw, flags=re.IGNORECASE)
+        raw = urllib.parse.unquote(raw)
+    elif _WIN_ENCODED_DRIVE_RE.match(raw):
+        raw = urllib.parse.unquote(raw)
     raw = raw.replace("\\", "/")
-    return raw.rstrip("/") if raw != "/" else raw
+    if _WIN_DRIVE_URI_RE.match(raw):
+        raw = raw[1:]
+    if re.match(r"^[A-Za-z]:(?:/|$)", raw):
+        raw = raw[0].upper() + raw[1:]
+    if raw == "/":
+        return raw
+    if _WIN_DRIVE_ROOT_RE.match(raw):
+        return raw[:3]
+    return raw.rstrip("/")
 
 
 def extract_worktree_repo_segment(workspace_path: str) -> str:
