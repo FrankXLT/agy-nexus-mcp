@@ -14,7 +14,7 @@
     --v9-g-1: #2563EB; --v9-g-2: #0284C7; --v9-g-3: #0D9488;
     --v9-p-1: #6D28D9; --v9-p-2: #8B5CF6;
     --v9-api-1: #B45309; --v9-api-2: #D97706;
-    --v9-sunset-muted: #64748B;
+    --v9-sunset-muted: #475569;
     --v9-alert-ochre: #B45309; --v9-alert-terracotta: #C2410C; --v9-alert-brick: #B91C1C;
     --v9-bar-seam: var(--bg-surface);
     --v9-pool-gemini: var(--v9-g-1); --v9-pool-partner: var(--v9-p-1); --v9-pool-api: var(--v9-api-1);
@@ -63,7 +63,7 @@
     --v9-g-1: #355C7D; --v9-g-2: #5E7599; --v9-g-3: #2E7D6B;
     --v9-p-1: #6E4A8E; --v9-p-2: #9568A8;
     --v9-api-1: #9A5B13; --v9-api-2: #B87D2B;
-    --v9-sunset-muted: #64748B;
+    --v9-sunset-muted: #475569;
     --v9-alert-ochre: #B45309; --v9-alert-terracotta: #C2410C; --v9-alert-brick: #B91C1C;
     --v9-bar-seam: var(--bg-surface, #FFFFFF);
     --v9-pool-gemini: var(--v9-g-1); --v9-pool-partner: var(--v9-p-1); --v9-pool-api: var(--v9-api-1);
@@ -108,7 +108,7 @@
     --v9-g-1: #047857; --v9-g-2: #0D9488; --v9-g-3: #4D7C0F;
     --v9-p-1: #701A75; --v9-p-2: #9333EA;
     --v9-api-1: #A16207; --v9-api-2: #CA8A04;
-    --v9-sunset-muted: #64748B;
+    --v9-sunset-muted: #475569;
     --v9-alert-ochre: #B45309; --v9-alert-terracotta: #C2410C; --v9-alert-brick: #B91C1C;
     --v9-bar-seam: var(--bg-surface, #FFFFFF);
     --v9-pool-gemini: var(--v9-g-1); --v9-pool-partner: var(--v9-p-1); --v9-pool-api: var(--v9-api-1);
@@ -153,7 +153,7 @@
     --v9-g-1: #0072B2; --v9-g-2: #D55E00; --v9-g-3: #008A64;
     --v9-p-1: #5B4B8A; --v9-p-2: #AA4499;
     --v9-api-1: #9E5800; --v9-api-2: #D97706;
-    --v9-sunset-muted: #64748B;
+    --v9-sunset-muted: #475569;
     --v9-alert-ochre: #B45309; --v9-alert-terracotta: #C2410C; --v9-alert-brick: #B91C1C;
     --v9-bar-seam: var(--bg-surface, #FFFFFF);
     --v9-pool-gemini: var(--v9-g-1); --v9-pool-partner: var(--v9-p-1); --v9-pool-api: var(--v9-api-1);
@@ -260,6 +260,48 @@
   --v9-accent-focus: var(--v9-g-1); --accent-primary: var(--v9-g-1); --accent-focal: var(--v9-g-1);
 }
 
+/* Unlayered 4-tier complexity role & card-blended deprecated model tokens (no color-mix for SVG/VALID_COL_RE parity) */
+:root, [data-theme="white"] {
+  --v9-role-lead-architect: #991B1B; --v9-role-swarm-orchestrator: #D9480F; --v9-role-primary-sentinel: #BE123C;
+  --v9-role-gemini-specialist: #1D4ED8; --v9-role-secondary-sentinel: #3B6998; --v9-role-partner-sentinel: #4338CA;
+  --v9-role-partner-specialist: #0284C7; --v9-role-partner-backup: #5B7CFA;
+  --v9-role-gemini-surgeon: #0D9488;
+  --v9-role-rapid-prototyper: rgba(15, 23, 42, 0.34); --v9-role-test-auditor: rgba(15, 23, 42, 0.24);
+  --v9-role-repo-scout: rgba(15, 23, 42, 0.16); --v9-role-other: rgba(15, 23, 42, 0.12);
+  --v9-dep-group: rgba(15, 23, 42, 0.22); --v9-dep-0: rgba(15, 23, 42, 0.26);
+  --v9-dep-1: rgba(15, 23, 42, 0.19); --v9-dep-2: rgba(15, 23, 42, 0.14); --v9-dep-3: rgba(15, 23, 42, 0.10);
+}
+[data-theme="paper"] {
+  --v9-role-lead-architect: #9B1C1C; --v9-role-swarm-orchestrator: #C8431C; --v9-role-primary-sentinel: #B81D3A;
+  --v9-role-gemini-specialist: #1E40AF; --v9-role-secondary-sentinel: #365F8A; --v9-role-partner-sentinel: #4338CA;
+  --v9-role-partner-specialist: #0369A1; --v9-role-partner-backup: #5470E0;
+  --v9-role-gemini-surgeon: #0F766E;
+  --v9-role-rapid-prototyper: rgba(41, 37, 36, 0.34); --v9-role-test-auditor: rgba(41, 37, 36, 0.24);
+  --v9-role-repo-scout: rgba(41, 37, 36, 0.16); --v9-role-other: rgba(41, 37, 36, 0.12);
+  --v9-dep-group: rgba(41, 37, 36, 0.22); --v9-dep-0: rgba(41, 37, 36, 0.26);
+  --v9-dep-1: rgba(41, 37, 36, 0.19); --v9-dep-2: rgba(41, 37, 36, 0.14); --v9-dep-3: rgba(41, 37, 36, 0.10);
+}
+[data-theme="dark-paper"] {
+  --v9-role-lead-architect: #E05263; --v9-role-swarm-orchestrator: #F07850; --v9-role-primary-sentinel: #F45D79;
+  --v9-role-gemini-specialist: #609AF8; --v9-role-secondary-sentinel: #7AA3CE; --v9-role-partner-sentinel: #818CF8;
+  --v9-role-partner-specialist: #4DB8EE; --v9-role-partner-backup: #99AEFF;
+  --v9-role-gemini-surgeon: #34D0C3;
+  --v9-role-rapid-prototyper: rgba(231, 229, 228, 0.34); --v9-role-test-auditor: rgba(231, 229, 228, 0.24);
+  --v9-role-repo-scout: rgba(231, 229, 228, 0.16); --v9-role-other: rgba(231, 229, 228, 0.12);
+  --v9-dep-group: rgba(231, 229, 228, 0.18); --v9-dep-0: rgba(231, 229, 228, 0.22);
+  --v9-dep-1: rgba(231, 229, 228, 0.16); --v9-dep-2: rgba(231, 229, 228, 0.11); --v9-dep-3: rgba(231, 229, 228, 0.08);
+}
+[data-theme="dark"] {
+  --v9-role-lead-architect: #DC2626; --v9-role-swarm-orchestrator: #F97316; --v9-role-primary-sentinel: #FB7185;
+  --v9-role-gemini-specialist: #3B82F6; --v9-role-secondary-sentinel: #6495C6; --v9-role-partner-sentinel: #6366F1;
+  --v9-role-partner-specialist: #38BDF8; --v9-role-partner-backup: #93A8FF;
+  --v9-role-gemini-surgeon: #2DD4BF;
+  --v9-role-rapid-prototyper: rgba(226, 232, 240, 0.34); --v9-role-test-auditor: rgba(226, 232, 240, 0.24);
+  --v9-role-repo-scout: rgba(226, 232, 240, 0.16); --v9-role-other: rgba(226, 232, 240, 0.12);
+  --v9-dep-group: rgba(203, 213, 225, 0.18); --v9-dep-0: rgba(203, 213, 225, 0.22);
+  --v9-dep-1: rgba(203, 213, 225, 0.16); --v9-dep-2: rgba(203, 213, 225, 0.11); --v9-dep-3: rgba(203, 213, 225, 0.08);
+}
+
 /* Forced Colors / accessibility-safe contrast parity (unlayered system-color override) */
 @media (forced-colors: active) {
   :root, [data-theme], [data-palette] {
@@ -268,6 +310,9 @@
     --v9-pool-api-tint: Canvas; --v9-chart-api: CanvasText;
     --v9-accent-focus: Highlight; --accent-primary: Highlight; --accent-focal: Highlight;
     --v9-bar-seam: Canvas;
+    --v9-dep-group: GrayText; --v9-dep-0: GrayText; --v9-dep-1: GrayText; --v9-dep-2: GrayText; --v9-dep-3: GrayText;
+    --v9-role-rapid-prototyper: GrayText; --v9-role-test-auditor: GrayText; --v9-role-repo-scout: GrayText;
+    --v9-role-other: GrayText;
   }
   .v9-swatch-dot, .v9-pool-dot, .v9-pal-dot {
     forced-color-adjust: none;

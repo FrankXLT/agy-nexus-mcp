@@ -98,7 +98,7 @@ def _render_session_markdown_docs(
             "## Execution Checklist\n"
             "- [x] Sync Quiet UI Studio `Analytics` tokens & zero-CDN ECharts adapters\n"
             "- [x] Reconcile `Billing Metrics`, `Per-Project Client Billing` & `Prompt Cache Savings`\n"
-            "- [x] Ship v5.4.2 6-Tab Unified Scope Cockpit, Greenfield Mount & Plain-Prose Guardrails\n"
+            "- [x] Ship v5.4.3 6-Tab Unified Scope Cockpit, 12-Role Roster & Complexity Palette\n"
             "- [x] Validate responsive `Analytics` (`390px / 820px / 1440px`) and `Docs & Captures` views\n"
         ),
         "implementation_plan.md": (

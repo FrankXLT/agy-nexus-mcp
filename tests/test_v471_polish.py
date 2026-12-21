@@ -376,7 +376,7 @@ console.log(JSON.stringify({
     assert c["carbon"] == "VAR_G1" and c["neon"] == "VAR_G2" and c["helium"] == "VAR_G3" and c["hydrogen"] == "VAR_S5_HYDROGEN"
     assert c["opus"] == "VAR_P1" and c["sonnet"] == "VAR_P2"
     assert c["argon"] == "VAR_S3_ARGON" and c["flash"] == "VAR_S6_FLASH" and c["gpt"] == "VAR_API"
-    assert c["depObj"] == "VAR_SUNSET" and c["depLegacy"] == "VAR_SUNSET"
+    assert c["depObj"] == "rgba(15, 23, 42, 0.10)" and c["depLegacy"] == "rgba(15, 23, 42, 0.10)"
     assert "VAR_S3_ARGON" not in out["chartCols"] and "VAR_S6_FLASH" not in out["chartCols"]
     assert out["ovLight"] == {"bw": 1, "bc": "#FAFAFA", "ebw": 1, "ebc": "#FAFAFA"}
     assert out["ovDark"] == {"bw": 1, "bc": "#0F1624", "ebw": 1, "ebc": "#0F1624"}

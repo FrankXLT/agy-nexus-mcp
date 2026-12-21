@@ -4,17 +4,17 @@
   const V9 = (window.AgyV9 = window.AgyV9 || {});
   const ESC_MAP = { "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" };
   const esc = (s) => (V9.escHtml ? V9.escHtml(s) : String(s == null ? "" : s).replace(/[&<>"']/g, (c) => ESC_MAP[c]));
-  const VALID_COL_RE = /^(#[0-9a-fA-F]{3,8}|var\(--[a-zA-Z0-9_-]+(?:\s*,\s*(?:#[0-9a-fA-F]{3,8}|var\(--[a-zA-Z0-9_-]+\)|rgba?\([0-9.,\s%]+\)))?\)|rgba?\([0-9.,\s%]+\)|hsla?\([0-9.,\s%]+\))$/;
+  const VALID_COL_RE = /^(#[0-9a-fA-F]{3,8}|var\(--[a-zA-Z0-9_-]+(?:\s*,\s*(?:#[0-9a-fA-F]{3,8}|var\(--[a-zA-Z0-9_-]+\)|rgba?\([0-9.,\s%]+\)|hsla?\([0-9.,\s%]+\)|(?:Canvas|CanvasText|GrayText|Highlight|HighlightText|LinkText|ButtonText)))?\)|rgba?\([0-9.,\s%]+\)|hsla?\([0-9.,\s%]+\)|(?:Canvas|CanvasText|GrayText|Highlight|HighlightText|LinkText|ButtonText))$/;
   const safeCol = (c) => (typeof c === "string" && VALID_COL_RE.test(c.trim()) ? c.trim() : "var(--accent-primary, #2563EB)");
   const fmtNum = (n) => (V9.fmtNum ? V9.fmtNum(n) : String(Math.round(Number(n || 0))));
-  const SUBAGENT_PRIMARY_CAP = 8;
-
-  const getSlateColor = () => safeCol(V9.UiShared?.slateColor ? V9.UiShared.slateColor() : (V9.cssVar ? V9.cssVar("--v9-sunset-muted", "#64748B") : "#64748B"));
-
+  const SUBAGENT_PRIMARY_CAP = 12;
+  const getDepColor = (m, idx) => safeCol(V9.getDeprecatedModelColor ? V9.getDeprecatedModelColor(m, idx) : (V9.cssVar ? V9.cssVar("--v9-dep-0", "rgba(15, 23, 42, 0.26)") : "rgba(15, 23, 42, 0.26)"));
+  const getDepGroupColor = () => safeCol(V9.getDeprecatedGroupColor ? V9.getDeprecatedGroupColor() : (V9.cssVar ? V9.cssVar("--v9-dep-group", "rgba(15, 23, 42, 0.22)") : "rgba(15, 23, 42, 0.22)"));
+  const isModelDep = (m) => Boolean(m && (m.is_deprecated || m.deprecated || m.is_sunset || m.is_retired));
   const colAt = (i, m) => {
-    const isDep = m ? (m.is_deprecated ?? m.is_sunset ?? m.deprecated ?? m.is_retired) : false;
-    if (m && typeof V9.getModelColor === "function") return V9.getModelColor(m, m.vendor_family || m.pool_key || m.pool, isDep);
-    return isDep ? getSlateColor() : (V9.getSeriesColor ? V9.getSeriesColor(i) : "#2563EB");
+    if (isModelDep(m)) return getDepColor(m, i);
+    if (m && typeof V9.getModelColor === "function") return V9.getModelColor(m, m.vendor_family || m.pool_key || m.pool, false);
+    return V9.getSeriesColor ? V9.getSeriesColor(i) : "#2563EB";
   };
 
   const normModelLabel = (raw, fb = "") => {
@@ -26,11 +26,11 @@
   const LEGACY_ROLE_MAP = {
     "argon-architect": "lead-architect", "flash-scout": "repo-scout", "flash-auditor": "test-auditor", "hydrogen-surgeon": "gemini-surgeon",
     "flash-surgeon": "gemini-surgeon", "neon-surgeon": "gemini-specialist", "argon-surgeon": "gemini-specialist", "claude-specialist": "partner-specialist",
-    "pool-failover": "partner-backup", "argon-sentinel": "primary-sentinel", "carbon-sentinel": "secondary-sentinel", "claude-sentinel": "partner-sentinel",
+    "pool-failover": "partner-backup", "carbon-sentinel": "primary-sentinel", "argon-sentinel": "secondary-sentinel", "claude-sentinel": "partner-sentinel",
   };
   const REGISTERED_ROLES = new Set([
     "lead-architect", "repo-scout", "test-auditor", "gemini-surgeon", "gemini-specialist",
-    "partner-specialist", "partner-backup", "primary-sentinel", "secondary-sentinel", "partner-sentinel",
+    "rapid-prototyper", "partner-specialist", "partner-backup", "primary-sentinel", "secondary-sentinel", "partner-sentinel",
   ]);
   const resolveCanonicalRole = (raw) => {
     const k = String(raw == null ? "" : raw).trim().toLowerCase();
@@ -179,7 +179,7 @@
   const buildErrPill = (cnt, rate) => (cnt > 0 ? ` <span class="v9-inline-err-pill" title="${esc(`${fmtNum(cnt)} errors (${Number(rate || 0).toFixed(1)}%)`)}">${fmtNum(cnt)} err</span>` : "");
 
   function renderModelRow(entry, ctx, extraCls, hiddenAttr) {
-    const m = entry.m || {}, mk = m.model_key || m.key || "", isDep = Boolean(m.is_deprecated || m.deprecated), col = colAt(entry.origIdx, m);
+    const m = entry.m || {}, mk = m.model_key || m.key || "", isDep = isModelDep(m), col = colAt(entry.origIdx, m);
     const label = entry.label || normModelLabel(m, mk), solo = Boolean(V9.state && V9.state.soloModel === mk);
     const cls = ["v9-row-click", "va-row-compact", extraCls || "", solo ? "is-solo" : (V9.state && V9.state.soloModel ? "is-dim" : "")].filter(Boolean).join(" ");
     const reps = Array.isArray(m.replacement_models) && m.replacement_models.length ? ` -> ${m.replacement_models.join(", ")}` : "";
@@ -209,7 +209,7 @@
   }
 
   function buildDeprecatedSummaryRow(depRows, ctx, isExp) {
-    const agg = ctx.depAgg || aggregateDeprecatedModels(depRows, ctx.metric), depColor = getSlateColor();
+    const agg = ctx.depAgg || aggregateDeprecatedModels(depRows, ctx.metric), depColor = getDepGroupColor();
     const barHtml = ctx.SB && ctx.SB.renderCaliperShareBar
       ? ctx.SB.renderCaliperShareBar({ sharePct: agg.sharePct, targetPct: agg.targetPct, last5hPct: agg.p5, last7dPct: agg.p7, live5h: ctx.isLive, live7d: ctx.isLive, color: depColor, spanTag: ctx.spanTag, scaleMax: ctx.scaleMax })
       : buildBarHtml({ sharePct: agg.sharePct, targetPct: agg.targetPct, color: depColor, spanTag: ctx.spanTag, scaleMax: ctx.scaleMax }, null, ctx.SB);
@@ -285,7 +285,7 @@
       name: { type: "text", get: (e) => e.label }, share: (e) => e.actualPct * 1e6 + Number(e.val || e.calls),
       calls: (e) => e.calls, steps: (e) => e.steps, tokens: (e) => e.tok,
     }) : enriched;
-    const activeRows = sorted.filter((e) => !(e.m && (e.m.is_deprecated || e.m.deprecated))), depRows = sorted.filter((e) => Boolean(e.m && (e.m.is_deprecated || e.m.deprecated)));
+    const activeRows = sorted.filter((e) => !isModelDep(e.m)), depRows = sorted.filter((e) => isModelDep(e.m));
     const depAgg = depRows.length > 0 ? aggregateDeprecatedModels(depRows, opMetric) : null;
     const isExp = Boolean((V9.state && V9.state.showDeprecatedModels) || (V9.state && V9.state.soloModel && depRows.some((e) => (e.m.model_key || e.m.key) === V9.state.soloModel)));
     const scalePts = (isExp ? activeRows.concat(depRows) : activeRows).map((e) => {
@@ -364,10 +364,10 @@
 
   function buildOtherRolesRow(tailEntries, isLive, metric, SB, isExpanded, isDim, scaleMax, preAgg) {
     const agg = preAgg || aggregateTailSubagents(tailEntries, metric), avgSteps = agg.runs > 0 ? agg.steps / agg.runs : 0;
-    const avgTxt = avgSteps > 0 && avgSteps < 10 ? avgSteps.toFixed(1) : fmtNum(avgSteps), slate = getSlateColor();
+    const avgTxt = avgSteps > 0 && avgSteps < 10 ? avgSteps.toFixed(1) : fmtNum(avgSteps), otherCol = safeCol(V9.cssVar ? V9.cssVar("--v9-role-other", "rgba(15, 23, 42, 0.12)") : "rgba(15, 23, 42, 0.12)");
     const barHtml = SB && SB.renderCaliperShareBar
-      ? SB.renderCaliperShareBar({ sharePct: agg.sharePct, last5hPct: agg.p5, last7dPct: agg.p7, live5h: isLive, live7d: isLive, color: slate, scaleMax })
-      : buildBarHtml({ sharePct: agg.sharePct, color: slate, scaleMax }, null, SB);
+      ? SB.renderCaliperShareBar({ sharePct: agg.sharePct, last5hPct: agg.p5, last7dPct: agg.p7, live5h: isLive, live7d: isLive, color: otherCol, scaleMax })
+      : buildBarHtml({ sharePct: agg.sharePct, color: otherCol, scaleMax }, null, SB);
     const chev = '<svg class="v9-sub-chev" width="10" height="10" viewBox="0 0 10 10" aria-hidden="true"><path d="M3 2l4 3-4 3z" fill="currentColor"/></svg>';
     return `<tr class="va-row-compact v9-expand-rollup-row v9-sub-rollup-row${isDim ? " is-dim" : ""}" data-sub-rollup="other">
       <td data-col="role" class="v9-cell-nowrap"><button type="button" class="v9-sub-rollup-btn" aria-expanded="${isExpanded ? "true" : "false"}">${chev}<span>Other Roles (${tailEntries.length})</span></button></td>

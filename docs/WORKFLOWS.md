@@ -1,6 +1,6 @@
-# AGY-Nexus MCP — User Workflows & Operational Baseline (`v5.4.2`)
+# AGY-Nexus MCP — User Workflows & Operational Baseline (`v5.4.3`)
 
-This index defines the primary user journeys, shared vocabulary, and operational invariants for **AGY-Nexus MCP** (`agy-nexus-mcp` `v5.4.2`, building on the `v5.4.1` baseline). It is organized as a **Modular Workflow Index** (`docs/WORKFLOWS.md` + `docs/workflows/*.md`) so AI coding assistants (Gemini Web/Mobile, Antigravity, and subagents) read the complete `WF-01..WF-12` baseline without truncation and drill into companion runbooks when needed.
+This index defines the primary user journeys, shared vocabulary, and operational invariants for **AGY-Nexus MCP** (`agy-nexus-mcp` `v5.4.3`, building on the `v5.4.2` baseline). It is organized as a **Modular Workflow Index** (`docs/WORKFLOWS.md` + `docs/workflows/*.md`) so AI coding assistants (Gemini Web/Mobile, Antigravity, and subagents) read the complete `WF-01..WF-12` baseline without truncation and drill into companion runbooks when needed.
 
 ---
 
@@ -54,13 +54,17 @@ This index defines the primary user journeys, shared vocabulary, and operational
 - **Two-Layer RAM Fleet Index & SWR Live Quota Overlay**: Sub-100ms span/project slicing (`fleet_index.py`) paired with `< 2ms` live quota overlay (`stats_swr.py`) and `< 8 KB` `/web/api/boot` snapshots.
 - **Mechanized Notifications (`frame_v=1`) & Topbar Bell Popover**: 5 active factual triggers (`Remote Lease Approvals`, `Build Complete or Stalled`, `Directed Notes & Gemini Mentions`, `Quota Low < 20% or Refilled`, `Stream Disconnect Spikes`) wired to `#v9NoticeBtn` (`dedupe_key` upserts), RFC 8291 Web Push, and HMAC webhooks.
 - **Gemini API Budget, Background API Run & API Code Review**: Two-window (`5h` `$5` / `7d` `$20`) AI Studio budget with HTTP 429 monthly spend-cap latch (`SPEND_CAP_REACHED`), `:8098` `/agentapi` Background API Runs at `0%` IDE burn, and Tier-0 `praxis_cloud_review` ahead of IDE sentinel fallback.
-- **Thin-Coordinator Handoff Lifecycle & Hydrogen-First Surgeon Routing**: `< 250`-step Main Chat (`Carbon 4`) delegating `<= 120`-step tasks (`hydrogen-surgeon` `$1.50/$7.50` default; `flash-surgeon` for docs/mechanical; `neon-surgeon` for SVG/ECharts/complex grids) and `<= 60`-step diff-scoped sentinels.
+- **Thin-Coordinator Handoff Lifecycle & Hydrogen-First Surgeon Routing**: `< 250`-step Main Chat (`Carbon 4`) delegating `<= 120`-step everyday tasks to `gemini-surgeon` on `Hydrogen 4` (`$1.50/$7.50` default), intricate SVG/ECharts/grid/state-machine modules to `gemini-specialist` on `Neon 4`, guardrailed isolated-worktree prototypes to `rapid-prototyper` on `Gemini Helium` (`prototype` mode), and `<= 60`-step audits to shell-free sentinels (`12` synced roles).
 - **Run Advisor Data-Only Launch Card, Wave & Clean-Seam Rollover**: Deterministic 4-line Launch Card (`Session & Branch`, `Model & Mode`, `Quota Pools`, `Prompt`) guiding `<= 250`-step Waves, `220`/`300` Wave-start checks, and `450–500`-step clean-seam rotations.
 - **Model & Connection Errors (`error_telemetry.py`, `stream_drops.py`)**: 5-category error classifier (`CACHE_VERSION = 2`) with 3 false-positive fixes, separate `Canceled or Interrupted` counter, Four-Hop stream drops, and `CACHE_VERSION = 12` 6 rework counters.
 - **Price Book, Catalog Security Validator & OAW Pulse Sync**: Two-file `model_catalog.json` + `cost_ledger.json` (`catalog_validator.py`), `catalog_override.json`, `unmapped_models` barcode alerts, Dec 1 Carbon epoch (`$2/$10` -> `$4/$20`), Nov 30 sunset suppression, and 6-hour `pulse_sync.py` checks.
 - **Protected-`main` PR CI Gate (`verify`) & MCP Wire Footprint**: `.github/workflows/ci.yml` checks (`pytest`, `--self-test`, `sync_agents.py --check`, `catalog_sync.py`, `build_github_showcase.py`, `--stdio` smoke) paired with `wire_schemas.py` (`tools/list` byte/KB caps) and `.agents/rules/*.md`.
 - **Git Cockpit Tab & Three-Tier Session Attribution**: Visual branch lanes, live uncommitted tips (`<N> uncommitted`, `No commits yet`), `72px`/`76px` docked Timeline rail + scrimless drawer, Tier 1/2/3 session-to-commit attribution (`RETIRED.json` + handoffs -> `Agy-Session`/`Agy-Handoff` trailers -> Git authors), `700`-step `Context` bar, and secret-scrubbed diff reader.
 - **Three-Route Public Project Site & GHCR Stdio Publishing**: `./` Overview, `./demo/` Live Showcase (`0`-leak privacy gate), `./docs/` Four-Layer 9-Chapter Docs, plus `ghcr.io/frankxlt/agy-nexus-mcp` `--stdio` OCI container and `registry.modelcontextprotocol.io` `server.json` OIDC publishing.
+- **Twelve-Role Wildcard Rollup**: Canonical `12`-role roster (`agents/README.md`, `role_aliases.py`) normalizing legacy aliases, wildcard tokens (`*-sentinel`, `*-surgeon`, `research`), and `s1_sub_*` variants into the `12` synced roles while keeping `Hydrogen 4` (`gemini-surgeon`) and `Gemini Helium` (`rapid-prototyper`) distinct.
+- **Complexity-Tier Subagent Colors**: Deterministic subagent palette mapping roles by reasoning/complexity tier across Studio workload charts and tables, keeping Carbon, Neon, Claude, Hydrogen, and Helium tiers visually distinct in Light and Dark themes.
+- **Card-Blended Deprecated Models**: Collapsible **Deprecated Models** and **Unregistered / Ad-hoc** rows shaded with card-blended muted panels in Studio Analytics & Billing tables so historical telemetry remains legible without competing with active models.
+- **Strong-Spec Rapid-Prototyper on Gemini Helium**: Guardrailed 12th role (`rapid-prototyper` on `Gemini Helium`, `prototype` mode) dispatched strictly in an isolated worktree under a **Strong-Spec Guardrail Contract** (`test-auditor` audit prior to `lead-architect` + `gemini-surgeon`/`gemini-specialist` promotion).
 
 ---
 
@@ -91,10 +95,10 @@ Mobile check-ins must stay strictly read-only, fit `390px` screens cleanly, and 
 
 ---
 
-## Workflow 2: WF-02 — Clear Stage-Specific Handoffs (`v5.1.0 / v5.2.1 / v5.3.1 / v5.4.1 / v5.4.2`)
+## Workflow 2: WF-02 — Clear Stage-Specific Handoffs (`v5.1.0 / v5.2.1 / v5.3.1 / v5.4.1 / v5.4.2 / v5.4.3`)
 
 ### User Goal
-Delegate scoped work to Antigravity in clear human prose using four modes (`feature_update`, `new_project`, `bug_or_visual_fix`, `release_closeout`) with deterministic routing and zero cross-lane collisions.
+Delegate scoped work to Antigravity in clear human prose using five modes (`feature_update`, `new_project`, `bug_or_visual_fix`, `prototype`, `release_closeout`) with deterministic routing and zero cross-lane collisions.
 
 ### Why It Matters
 Line-number code dumps caused a historical **42.6% rework rate**. Binding `WF-XX` sections, `Common Terms`, home-lane guards, and proportional execution keeps first-pass builds reliable.
@@ -105,8 +109,9 @@ Line-number code dumps caused a historical **42.6% rework rate**. Binding `WF-XX
    - Gates enforce `NEEDS_WORKFLOW_SPEC` (`new_project`), `WORKFLOW_BOOTSTRAP_REQUIRED`, `HANDOFF_REJECTED_PLAIN_LANGUAGE`, and matched `WF-XX` + `Common Terms` injection (never bypassed by `allow_chained_publish=True` except pure `release_closeout`).
 2. **Compact `< 4 KB` Inbox, Guards & Data-Only Launch Card**:
    - `praxis_handoff_inbox` projects `< 4 KB` headers; `send_handoff_and_resume` enforces **Home Lane Kickoff Guard** (`CROSS_LANE_EXECUTION_BLOCKED`) and attaches the 4-line **Data-Only Launch Card** + `ready_to_run` chips; `praxis_claim_handoff` enforces **Workspace Claim Guard** (`WORKSPACE_MISMATCH`) and `320`/`450–500` seam warnings.
-3. **Surgical Fast-Path vs. 4-Step `plan` Coercion**:
-   - Compact non-security fixes and `release_closeout` (**Fast-Closeout Preservation**) stay on **Surgical Fast-Path** (`< 250` Main Chat steps, **Hydrogen-First Surgeon Routing**, `< 18 KB` `praxis_review_bundle`), while `new_project`, multi-deliverable `feature_update`, `>= 6,500`-char specs, or security/auth changes coerce to full `plan` + `praxis_cloud_review` / sentinel review.
+3. **Surgical Fast-Path, 4-Step `plan` Coercion & Guardrailed Prototyping (`v5.4.3`)**:
+   - Compact non-security fixes and `release_closeout` (**Fast-Closeout Preservation**) stay on **Surgical Fast-Path** (`< 250` Main Chat steps, `Hydrogen-First` default via `gemini-surgeon` on `Hydrogen 4`, `< 18 KB` `praxis_review_bundle`), while `new_project`, multi-deliverable `feature_update`, `>= 6,500`-char specs, or security/auth changes coerce to full `plan` + `praxis_cloud_review` / sentinel review.
+   - `prototype` mode dispatches **Strong-Spec Rapid-Prototyper on Gemini Helium** (`rapid-prototyper`) strictly inside an isolated worktree under the **Strong-Spec Guardrail Contract**, audited by `test-auditor` before `lead-architect` (`Carbon 4`) and `gemini-surgeon`/`gemini-specialist` (`Hydrogen 4`/`Neon 4`) production promotion.
 4. **Headless 9-Second Polling, 450–500-Step Rotation, Timed Follow-Ups & Plain-Prose Replies (`v5.4.1 / v5.4.2`)**:
    - Headless runs without a live GUI tab execute commands via **Foreground 9-Second Polling** (`WaitMsBeforeAsync=9000`) so agents avoid intermediate idle planner responses before short commands finish.
    - Clean sessions rotate proactively via **450-to-500-Step Session Rotation** (`create_new_session=True` + `retire_session=True`) ahead of `700`-step limits, running/headless handoff follow-up buttons carry **wall-clock check-in target times**, and replies apply **Plain-Prose Identifier Translation** + **Two-Speed Mobile Reply**.
@@ -114,7 +119,7 @@ Line-number code dumps caused a historical **42.6% rework rate**. Binding `WF-XX
 
 ---
 
-## Workflow 3: WF-03 — Overwatch Analytics Across Form Factors (`v5.2.1 / v5.4.0 / v5.4.1 / v5.4.2`)
+## Workflow 3: WF-03 — Overwatch Analytics Across Form Factors (`v5.2.1 / v5.4.0 / v5.4.1 / v5.4.2 / v5.4.3`)
 
 ### User Goal
 Monitor operational telemetry, live quota burndowns, workload calipers, and client billing across phone (`390px`), unfolded foldable (`860px–900px`), and desktop (`1440px–2560px+`) viewports.
@@ -126,9 +131,9 @@ Clean separation between operational `Analytics` (`Steps · Tokens`) and financi
 1. **Passkey-Only External Auth & 6-Tab Cockpit**:
    - `_resolve_html_boot_auth` omits password controls off `AGY_RECOVERY_ALLOWED_IPS` (`403 RECOVERY_IP_NOT_ALLOWED`); approved IPs validate `< 10ms` with `HttpOnly SameSite=Strict` cookies.
    - Row 1 houses scope picker, `Launch`, monochrome `#v9PoolJumpBtn` + `#v9PoolPopover`, Bell `#v9NoticeBtn`, and `#v9ProfileBtn` (`#v9ProfileDrawer`); Row 2 renders `Analytics · Billing Metrics · Handoffs · Relays · Docs & Captures · Git` (collapsing `< 680px` into the `56px` mobile bottom dock) with `window.scrollY` persistence and `#v9Row2RepoLink`.
-2. **Ordered `Analytics`, Heatmaps, Pacers & `Billing Metrics` (`v5.4.2`)**:
-   - Orders `#v9KpiGrid` (`Steps and Tools`, `Tokens and Cache`, `Live Pool Headroom`, `Use in IDE` / scoped `Project Throughput`, `Session & Context Health`, `Workspace MCPs`) -> `Activity Heatmap` (`Jan 1–Dec 31` `>= 52w`, `3px` gutter, `1px` `<svg>` stepped month divider, `inset 0 0 0 2px` ring, grayscale `is-out`) -> `Live Quota & Burndown` / flat `#v9ScopedPacerBar` -> `Model` / `Subagent` (**11-role subagent rollup**) / `Top Projects` calipers -> `MCP Wire Footprint` (`log`-X scatter + `Top MCP Sub-Tools`) -> `Errors` -> `Activity by Hour of Day` -> `Efficiency & Rework`.
-   - `Billing Metrics` delivers `$0.00` Market Value reconciliation across `Subscription Break-Even`, `Daily Cost by Model`, and `Client & Project Cost Breakdown`, backed by **PriceBook `r3`** (`Gemini Helium` rates) and the **11-role subagent rollup**.
+2. **Ordered `Analytics`, Heatmaps, Pacers & `Billing Metrics` (`v5.4.2 / v5.4.3`)**:
+   - Orders `#v9KpiGrid` (`Steps and Tools`, `Tokens and Cache`, `Live Pool Headroom`, `Use in IDE` / scoped `Project Throughput`, `Session & Context Health`, `Workspace MCPs`) -> `Activity Heatmap` (`Jan 1–Dec 31` `>= 52w`, `3px` gutter, `1px` `<svg>` stepped month divider, `inset 0 0 0 2px` ring, grayscale `is-out`) -> `Live Quota & Burndown` / flat `#v9ScopedPacerBar` -> `Model` / `Subagent` (**12-role subagent rollup** via **Twelve-Role Wildcard Rollup**, `s1_sub_*` normalization, visible cap raised `8 -> 12`, **Complexity-Tier Subagent Colors**, and **Card-Blended Deprecated Models** shading) / `Top Projects` calipers -> `MCP Wire Footprint` (`log`-X scatter + `Top MCP Sub-Tools`) -> `Errors` -> `Activity by Hour of Day` -> `Efficiency & Rework`.
+   - `Billing Metrics` delivers `$0.00` Market Value reconciliation across `Subscription Break-Even`, `Daily Cost by Model`, and `Client & Project Cost Breakdown`, backed by **PriceBook `r3`** (`Gemini Helium` rates), the **12-role subagent rollup**, and **Card-Blended Deprecated Models**.
 3. **Density, Corners, 4 Palettes & Accordion Parity (`v5.3.0 / v5.4.0`)**:
    - Reconnects **`Balanced`** (`d2`, `42–44px` rows) vs. **`Compact`** (`d3`, `32–36px` rows) across Analytics tables, KPI strips, and Pacers with coalesced `rAF` resize sync, **Corners Dial** (`Sharp` / `Subtle` / `Rounded`), 4 Light/Dark palettes, Pass 6 mobile phone polish, and cross-tab parity with **Wave 3 Inline `Relays` Accordion**.
 4. **Detailed Runbook**: [WF-03 Detailed Runbook](workflows/wf_03_06_09_studio_and_site.md#wf-03)
@@ -176,7 +181,7 @@ Prevents stale worktrees, stuck `IN_WORK` tickets, outdated workflow baselines, 
 
 ---
 
-## Workflow 6: WF-06 — Quiet UI `v9.3.0` Live `/web` Studio & Interactive GitHub Pages Showcase (`v4.0.8 / v5.2.1 / v5.4.0`)
+## Workflow 6: WF-06 — Quiet UI `v9.3.0` Live `/web` Studio & Interactive GitHub Pages Showcase (`v4.0.8 / v5.2.1 / v5.4.0 / v5.4.3`)
 
 ### User Goal
 Serve Quiet UI `v9.3.0` as the primary `/web` and `/web/v9` studio backed by live Language Server probes, sortable caliper tables, unified `$0.00` billing, 4-tab settings in `#v9ProfileDrawer`, and a zero-leak GitHub Pages showcase (`gh-pages`).
@@ -190,8 +195,8 @@ Preserves strict security, visual polish, and bundle parity across live authenti
 2. **Tables, Calipers, Carets & Pacers (`v4.0.8` / `v4.7.2` / `v4.7.4`)**:
    - Implements **Multi-Column Table Sorting** (`Age`, preserved `origIdx`), **Hybrid Range Whiskers & Target/Seam Caret Bars** (`320│ / 700▾` on `Project Sessions`), `Model Workload` (`Avg | Lowest | Off`, `0–50%` zoomed caliper headers, `hourly_timeline` local-clock alignment, `STANDBY` expired rollover), `5-Hour` & `7-Day` Pacers (`v4.7.2` `< 20%` red tail, solo footer rows, `borderWidth: 0` bottom-up stacked bars), `inset: -3px -1px` flush topbar hit halos (`v4.7.4`), and `#v9GalAllBtn` excluding **Shared Repo Assets**.
    - **Full-Year Calendar Heatmap & Stepped Month Dividers (`WF-06`)**: Uses **Consistent Quartile Buckets Across Metrics**, **Clear Out-of-Window Desaturation** (`is-out`), **Full `Jan 1–Dec 31` (`>= 52w`) Right-Scrolled Strip & 1st-of-Month Headers**, `inset 0 0 0 2px` `.is-selected` rings, and `#v9GalAllBtn` excluding **Shared Repo Assets**.
-3. **Density, Corners, Palettes, Accordions & Showcase (`v5.3.0` / `v5.4.0`)**:
-   - Reconnects **`Balanced`** (`d2`) vs. **`Compact`** (`d3`) with coalesced `rAF` resize sync, **Corners Dial** (`Sharp`/`Subtle`/`Rounded`), 4 Light/Dark palettes, `--v9-stage-max` (`1480px`/`1920px`/`2240px`) wide tiers, **Wave 3 Inline `Relays` Card Expansion**, `OAW GitHub Login Pill`, `Community Pulse`, `Visual Screen Tagging`, and `scripts/build_github_showcase.py` (`0`-leak privacy gate + `scripts/visual_matrix.py` / `visual_matrix_checks.py` bounded post-Deadbolt Studio hydration wait of up to `8s` for hidden auth gate, populated project count selector, non-dash live quota header pill, and rendered workload rows, failing closed with `unhydrated_studio` on timeout before capturing `390x844`, `860x1080`, and `1440x900` Light/Dark verification screenshots).
+3. **Density, Corners, Palettes, Accordions & Showcase (`v5.3.0` / `v5.4.0` / `v5.4.3`)**:
+   - Reconnects **`Balanced`** (`d2`) vs. **`Compact`** (`d3`) with coalesced `rAF` resize sync, **Corners Dial** (`Sharp`/`Subtle`/`Rounded`), 4 Light/Dark palettes, **Complexity-Tier Subagent Colors** + `12`-row Subagent cap, **Card-Blended Deprecated Models** shading, `--v9-stage-max` (`1480px`/`1920px`/`2240px`) wide tiers, **Wave 3 Inline `Relays` Card Expansion**, `OAW GitHub Login Pill`, `Community Pulse`, `Visual Screen Tagging`, and `scripts/build_github_showcase.py` (`0`-leak privacy gate + `scripts/visual_matrix.py` / `visual_matrix_checks.py` bounded post-Deadbolt Studio hydration wait of up to `8s` for hidden auth gate, populated project count selector, non-dash live quota header pill, and rendered workload rows, failing closed with `unhydrated_studio` on timeout before capturing `390x844`, `860x1080`, and `1440x900` Light/Dark verification screenshots).
 4. **Detailed Runbook**: [WF-06 Detailed Runbook](workflows/wf_03_06_09_studio_and_site.md#wf-06)
 
 ---
@@ -213,7 +218,7 @@ Zero-secret `--stdio` container startup and OIDC-verified publishing let externa
 
 ---
 
-## Workflow 8: WF-08 — Shared Price Book Sync, Subagent Model Adjudication & Unmapped Barcode Alerts (`v4.1.0 / v5.0.0 / v5.2.1 / v5.3.1`)
+## Workflow 8: WF-08 — Shared Price Book Sync, Subagent Model Adjudication & Unmapped Barcode Alerts (`v4.1.0 / v5.0.0 / v5.2.1 / v5.3.1 / v5.4.3`)
 
 ### User Goal
 Keep API pricing and new `M*` model codes synced cleanly from upstream Price Books and OAW Pulse without manual JSON edits, track intended vs. inherited subagent execution, and reconcile 4-tier USD spillover accurately.
@@ -224,15 +229,16 @@ Protects pricing integrity against XSS/SSRF/tampering, eliminates false-positive
 ### End-to-End Summary
 1. **Two-File Price Book & Security Gate (`v4.1.0`)**:
    - `model_catalog.json` + `cost_ledger.json` validate against Draft 2020-12 schemas (`<= 256 KB`, `https://` vendor allowlist in `catalog_validator.py`), documented in `src/agy_nexus/data/README.md`, and sync via `.github/workflows/catalog-sync.yml` (`git diff --name-only` path allowlist, `AGY_CATALOG_BRANCH`) or `0600` `catalog_override.json` via `#v9NoticeBtn` / `#v9SettingsPriceBookBtn`.
-2. **Subagent Adjudication, Epochs & `tier_billing.py` (`v5.0.0` / `v5.2.1`)**:
+2. **Subagent Adjudication, Epochs, 12-Role Rollup & `tier_billing.py` (`v5.0.0` / `v5.2.1` / `v5.4.3`)**:
    - Displays `Intended: Sonnet 5.5 · Ran: 84% Carbon 4 (inherited)`, `unmapped_models` 1-click issue links, Dec 1 Carbon rate epoch (`$2/$10` -> `$4/$20`), Nov 30 sunset `MODEL_SUNSET` suppression, and USD-only `Subscription Break-Even` across `Ultra 20x`, `Ultra 5x`, `Pro`, and `Plus`.
+   - Enforces the permanent **12-role canonical roster** (`Hydrogen 4` everyday defaults for `gemini-surgeon`/`repo-scout`/`test-auditor`, plus `rapid-prototyper` on `Gemini Helium`), **Twelve-Role Wildcard Rollup** (`*-sentinel`, `*-surgeon`, `research`, `s1_sub_*`), **Complexity-Tier Subagent Colors**, and **Card-Blended Deprecated Models**.
 3. **6-Hour OAW Pulse Catalog Sync (`v5.3.1`)**:
    - `pulse_sync.py` runs conditional `ETag` `GET /v1/pricing` checks, displays human-readable `label` drift alerts in `#v9SettingsPulseDriftMount`, and submits opt-outable 6-hour anonymous boolean heartbeats (`POST /v1/heartbeat`).
 4. **Detailed Runbook**: [WF-08 Detailed Runbook](workflows/wf_07_08_11_12_platform_git.md#wf-08)
 
 ---
 
-## Workflow 9: WF-09 — Three-Route Public Project Site & Four-Layer Documentation (`v4.3.0 / v4.9.3 / v5.3.1`)
+## Workflow 9: WF-09 — Three-Route Public Project Site & Four-Layer Documentation (`v4.3.0 / v4.9.3 / v5.3.1 / v5.4.3`)
 
 ### User Goal
 Explore the public project site (`./` Overview, `./demo/` Live Studio Demo, `./docs/` Four-Layer Guide) comfortably across `390px`, `860px`, `900px`, and `1440px` viewports in all 4 themes.
@@ -243,8 +249,8 @@ Newcomers get a clear, searchable, zero-leak front door separated cleanly from p
 ### End-to-End Summary
 1. **Three Routes & Unified `46px` OAW Top Bar**:
    - `./` pairs an editorial hero with a `3x2` Demo Preview grid and `<oaw-pulse-feed>` `#community-pulse` grid (`docs/ROADMAP.md` channel sync); `./demo/` runs the full 6-tab cockpit showcase; all routes share the `46px` OAW Projects top bar and `Ctrl+K` universal search (`search-index.json`).
-2. **Four-Layer 9-Chapter `./docs/` Reader (`960px` / `860px`)**:
-   - `site_docs_builder.py` compiles chapters `01`–`09` (`Why & First Run`, `Workflows`, `Architecture`, `Reference`) while excluding internal baselines (`docs/WORKFLOWS.md`, `docs/workflows/*.md`, `docs/DISCOVERABILITY.md`).
+2. **Four-Layer 9-Chapter `./docs/` Reader (`960px` / `860px` · `v5.4.3`)**:
+   - `site_docs_builder.py` compiles `v5.4.3` chapters `01`–`09` (`Why & First Run`, `Workflows`, `Architecture`, `Reference`, documenting all `12` synced roles) while excluding internal baselines (`docs/WORKFLOWS.md`, `docs/workflows/*.md`, `docs/DISCOVERABILITY.md`).
    - Desktop (`>= 960px`) shows the **Active-Chapter Accordion TOC**, `< 960px` (`860px` foldable / `390px` phone) collapses into `#docsMobileSubbar` + `Chapters` `<dialog>`, **Single-Chapter Reader Mode** supports `#hash` / legacy-alias deep-linking + `28`-tool filter chips, and **Wave 3 `390x844` Public Docs Wide-Table Scroll Containment** wraps wide tables cleanly.
 3. **Detailed Runbook**: [WF-09 Detailed Runbook](workflows/wf_03_06_09_studio_and_site.md#wf-09)
 

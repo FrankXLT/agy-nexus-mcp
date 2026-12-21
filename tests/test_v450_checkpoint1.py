@@ -286,8 +286,8 @@ def test_v450_pool_split_headless_dec1_pricing_and_agent_precedence(tmp_path: Pa
         (bg_dir / f"job-{cid}.json").write_text(json.dumps({"conversation_id": cid, "model": jm}), encoding="utf-8")
 
     (cfg_dir / "agents" / "repo-scout.md").write_text("---\nname: repo-scout\nmodel: flash\ntargetModel: \"Gemini 3.8 Flash\"\n---\n", encoding="utf-8")
-    assert stats_aggregator.load_agent_target_map(cfg_dir)["repo-scout"] == "helium"
-    assert stats_aggregator.load_agent_role_specs(cfg_dir)["repo-scout"]["intended_model_key"] == "helium"
+    assert stats_aggregator.load_agent_target_map(cfg_dir)["repo-scout"] == "hydrogen"
+    assert stats_aggregator.load_agent_role_specs(cfg_dir)["repo-scout"]["intended_model_key"] == "hydrogen"
 
     fake_tree = {"projects": [{"project_id": "ws:hl", "project_name": "Headless", "workspaces": ["/hl"], "sessions": [{"conversation_id": c, "project_id": "ws:hl", "project_name": "Headless", "workspace_path": "/hl", "title": c, "step_count": 1, "status": "DONE", "last_updated_ts": datetime(2026, 12, 1, 10, 30, tzinfo=DISPLAY_TZ).timestamp()} for c in cids]}], "routing_telemetry": {}, "backup_321": {}}
     monkeypatch.setattr("agy_nexus.session_tree.build_project_session_tree", lambda **_: fake_tree)

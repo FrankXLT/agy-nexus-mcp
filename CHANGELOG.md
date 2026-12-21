@@ -4,6 +4,13 @@ All notable changes to **AGY-Nexus MCP** (`agy-nexus-mcp`) are documented in thi
 
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [5.4.3] — 2026-12-21
+
+### Added & Changed
+- **Twelve-Role Wildcard Rollup & Normalized Subagent Time-Series (`role_aliases.py`, `stats_series.py`, `stats_metrics.py`, `ascii_models.py`)**: Added 12th canonical role `rapid-prototyper` (`Gemini Helium`, `High`, `RW+Ex`), reverted `gemini-surgeon`/`repo-scout`/`test-auditor` to `Gemini 4 Hydrogen`, added deterministic wildcard prefix/suffix legacy rollup (folding `sprint19-sentinel`, `v960-argon-sentinel`, `v3-argon-sentinel`, `wave1-argon-sentinel`, `research`), folded `s1_sub_*` slot dicts before `sub_layers`, and raised the subagent series/table cap from `8` to `12`.
+- **Complexity-Tier Subagent Palette & Card-Blended Deprecated Models (`v9_palettes.css`, `v9_state.js`, `v9_workload_tables.js`, `v9_charts.js`, `v9_billing_pool_chart.js`)**: Replaced model-tied subagent colors with permanent 4-tier complexity colors (red/crimson/vermilion gatekeepers, blue/indigo specialists, teal-cyan `gemini-surgeon`, card-blended translucent ink mechanical/prototyping helpers) and shaded deprecated models in theme-aware card-blended translucent steps while keeping text labels readable.
+- **Strong-Spec Guardrail Contract for Rapid-Prototyper (`agents/rapid-prototyper.md`, `run_advisor.py`, `handoff_templates.py`, `handoff.py`)**: Embedded Quiet UI token, `390px`/`860px`/`1440px` responsive, backend-to-frontend connectivity, and `<= 500L` modular invariants with `New Worktree ON` for `rapid-prototyper` / `handoff_mode="prototype"`; restored `Gemini 4 Hydrogen` defaults in Run Advisor and handoff templates.
+
 ## [5.4.2] — 2026-12-18
 
 ### Added & Changed

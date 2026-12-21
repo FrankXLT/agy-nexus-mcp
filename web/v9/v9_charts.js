@@ -2,14 +2,14 @@
 /* AGY-Nexus /web/v9 -- 1-Col Daily ECharts Spine Stack, >=1100px Secondary Pair & Full-Width Wire */
 (() => {
   const V9 = (window.AgyV9 = window.AgyV9 || {});
-  const chartMap = new Map();
-  const resizeMap = new Map();
-  const pendingMap = new Map();
+  const chartMap = new Map(), resizeMap = new Map(), pendingMap = new Map();
   const PRIMARY_CHART_IDS = ["v9ModelChart", "v9SubagentChart", "v9ProjectChart"];
   const OPTIONAL_CHART_IDS = ["v9CadenceChart", "v9WireScatterWrap"];
   const boundModelCharts = typeof WeakSet === "function" ? new WeakSet() : null;
   let layoutSyncRaf = 0, densityRaf = 0, syncingLayout = false, legendSoloModel = "", modelLabelToKey = {};
   const readCss = (k, fb) => (typeof V9.cssVar === "function" ? V9.cssVar(k, fb) : fb);
+  const VALID_COL_RE = /^(#[0-9a-fA-F]{3,8}|var\(--[a-zA-Z0-9_-]+(?:\s*,\s*(?:#[0-9a-fA-F]{3,8}|var\(--[a-zA-Z0-9_-]+\)|rgba?\([0-9.,\s%]+\)|hsla?\([0-9.,\s%]+\)|(?:Canvas|CanvasText|GrayText|Highlight|HighlightText|LinkText|ButtonText)))?\)|rgba?\([0-9.,\s%]+\)|hsla?\([0-9.,\s%]+\)|(?:Canvas|CanvasText|GrayText|Highlight|HighlightText|LinkText|ButtonText))$/;
+  const safeCol = (c) => (typeof c === "string" && VALID_COL_RE.test(c.trim()) ? c.trim() : "#2563EB");
   const isDarkTheme = () => String((typeof document !== "undefined" && (document?.documentElement?.dataset?.theme || document?.documentElement?.getAttribute?.("data-theme"))) || V9.state?.theme || "").startsWith("dark");
   const isHostMeasurable = (host) => Boolean(host && host.clientWidth > 0 && host.clientHeight > 0);
   const isDeferredHost = (el) => Boolean(el && typeof el.closest === "function" && el.closest('[data-v9-below-fold="1"]'));
@@ -245,14 +245,15 @@
     [/(^|_)(claude_sonnet_5_5|sonnet)($|_)/, "--v9-p-2", "#8B5CF6", "#C4B5FD"],
   ];
 
-  function resolveModelSeriesColor(modelKey, meta) {
+  function resolveModelSeriesColor(modelKey, meta, stepIdx) {
     const keyStr = String(modelKey || meta?.model_key || meta?.key || "");
     const vendor = String(meta?.vendor_family ?? meta?.pool_key ?? meta?.pool ?? "");
-    const isDep = Boolean(meta?.is_deprecated ?? meta?.is_sunset ?? meta?.deprecated ?? meta?.is_retired);
-    if (typeof V9.getModelColor === "function") return V9.getModelColor(keyStr, vendor, isDep);
-    const keyNorm = keyStr.toLowerCase().replace(/[\s.-]+/g, "_"), dark = isDarkTheme();
-    const pick = (cssName, lightFb, darkFb) => readCss(cssName, dark ? darkFb : lightFb);
-    if (isDep || /(argon|flash_3_8|3_8_flash|gpt_oss|gemini_3_pro|gemini_3_flash|deprecated|retired)/.test(keyNorm)) return pick("--v9-sunset-muted", "#64748B", "#94A3B8");
+    const isDep = Boolean(meta?.is_deprecated || meta?.deprecated || meta?.is_sunset || meta?.is_retired);
+    const dark = isDarkTheme(), pick = (cssName, lightFb, darkFb) => readCss(cssName, dark ? darkFb : lightFb);
+    if (isDep) return safeCol(typeof V9.getDeprecatedModelColor === "function" ? V9.getDeprecatedModelColor(keyStr, stepIdx) : pick("--v9-dep-0", "rgba(15, 23, 42, 0.26)", "rgba(203, 213, 225, 0.22)"));
+    if (typeof V9.getModelColor === "function") return safeCol(V9.getModelColor(meta && (meta.model_key || meta.key) ? meta : keyStr, vendor, false));
+    const keyNorm = keyStr.toLowerCase().replace(/[\s.-]+/g, "_");
+    if (/(argon|flash_3_8|3_8_flash|gpt_oss|gemini_3_pro|gemini_3_flash|deprecated|retired)/.test(keyNorm)) return pick("--v9-dep-0", "rgba(15, 23, 42, 0.26)", "rgba(203, 213, 225, 0.22)");
     const hit = MODEL_COLOR_FALLBACKS.find(([re]) => re.test(keyNorm));
     if (hit) return pick(hit[1], hit[2], hit[3]);
     const vendorLow = vendor.toLowerCase();
@@ -291,9 +292,9 @@
     const mBinned = binSeriesForDisplay(mSeries.dates || [], mRawLayers, mKeys, Boolean(b?.project_scope));
     const modelRows = [b.model_usage_vs_target, b.model_balance, b.model_breakdown, b.project_scope?.model_breakdown].find((a) => Array.isArray(a) && a.length) || [];
     const mLabels = {}, mColors = {}, lblToKey = {}, mPools = {};
-    mKeys.forEach((k) => {
+    mKeys.forEach((k, idx) => {
       const meta = modelRows.find((m) => m && (m.model_key === k || m.key === k)), rawLbl = meta ? (meta.label || meta.short_label || k) : k;
-      mLabels[k] = normModelLbl(rawLbl) || rawLbl; mColors[k] = resolveModelSeriesColor(k, meta);
+      mLabels[k] = normModelLbl(rawLbl) || rawLbl; mColors[k] = resolveModelSeriesColor(k, meta, idx);
       lblToKey[mLabels[k]] = k; mPools[k] = isPartnerPool(k, meta) ? "claude" : "google";
     });
     modelLabelToKey = lblToKey;
@@ -322,11 +323,11 @@
   function buildPrimaryDailyOptions(b, metric, t, fullW) {
     const st = (V9.state = V9.state || {}), useCost = metric === "cost", useTok = metric === "tokens", unit = useCost ? "USD" : (useTok ? "tokens" : "steps");
     const mDates = (b.model_series && b.model_series.dates) || [], optModel = buildModelChartOption(b, metric, t, fullW, unit);
-    const sSeries = b.subagent_series || {}, sKeys = sSeries.keys || [], sColors = {}, subMeta = {};
-    (b.subagent_list || b.project_scope?.subagent_list || []).forEach((item) => { if (item && item.role) subMeta[item.role] = item; });
+    const sSeries = b.subagent_series || {}, sKeys = sSeries.keys || [], sColors = {}, subMeta = {}, normRole = (r) => (typeof V9.resolveCanonicalRole === "function" ? (V9.resolveCanonicalRole(r) || r) : r);
+    (b.subagent_list || b.project_scope?.subagent_list || []).forEach((item) => { if (item && item.role) { const rk = normRole(item.role); if (!subMeta[rk] || item.role === rk) subMeta[rk] = item; } });
     const sRawLayers = useCost ? (sSeries.cost_layers || sSeries.token_layers || sSeries.layers || {}) : (useTok ? (sSeries.token_layers || sSeries.layers || {}) : (sSeries.layers || {}));
     const sBinned = binSeriesForDisplay(sSeries.dates || mDates, sRawLayers, sKeys, Boolean(b?.project_scope));
-    sKeys.forEach((k, idx) => { sColors[k] = typeof V9.getRolePoolColor === "function" ? V9.getRolePoolColor(subMeta[k] || k) : (V9.getSeriesColor ? V9.getSeriesColor(idx) : "#2563EB"); });
+    sKeys.forEach((k, idx) => { sColors[k] = typeof V9.getRolePoolColor === "function" ? V9.getRolePoolColor(subMeta[normRole(k)] || subMeta[k] || k) : (V9.getSeriesColor ? V9.getSeriesColor(idx) : "#2563EB"); });
     if (st.soloSubagent && !sKeys.includes(st.soloSubagent)) st.soloSubagent = "";
     const optSub = makeStackedBarOption(sBinned.dates, sortStacked(buildStackedSeriesList(sKeys, sBinned.layers, {}, sColors, st.soloSubagent, t)), unit, t, fullW);
     optSub.yUnit = `subagent_${unit}`;
@@ -421,9 +422,7 @@
     const t = tokens || readThemeTokens(), host1 = document.getElementById("v9ModelChart");
     const fullW = widthPx || Math.max(280, Math.round((host1 && host1.clientWidth) || (window.innerWidth - 48)));
     const opM = V9.state?.metric === "tokens" ? "tokens" : "steps", [optModel, optSub, optProj] = buildPrimaryDailyOptions(b, opM, t, fullW);
-    if (window.QuietEChartsDefaults?.alignSharedAxes) {
-      window.QuietEChartsDefaults.alignSharedAxes([optModel, optSub, optProj], { containerWidth: window.innerWidth });
-    }
+    if (window.QuietEChartsDefaults?.alignSharedAxes) window.QuietEChartsDefaults.alignSharedAxes([optModel, optSub, optProj], { containerWidth: window.innerWidth });
     [["v9ModelChart", optModel], ["v9SubagentChart", optSub], ["v9ProjectChart", optProj]].forEach(([id, opt]) => {
       const host = document.getElementById(id), ch = getOrInitChart(id);
       if (ch) {

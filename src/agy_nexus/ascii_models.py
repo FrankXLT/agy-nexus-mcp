@@ -79,13 +79,13 @@ def _ls_remaining_by_model_key(ls_configs: list[dict[str, Any]]) -> dict[str, in
 
 from agy_nexus.hygiene import resolve_package_resource_dir
 from agy_nexus.role_aliases import (
-    CANONICAL_11_ROLES,
+    CANONICAL_12_ROLES,
     CANONICAL_ROLE_SPECS,
     get_role_aliases,
     resolve_canonical_role,
 )
 
-_CANONICAL_ORDER = {role: idx for idx, role in enumerate(CANONICAL_11_ROLES)}
+_CANONICAL_ORDER = {role: idx for idx, role in enumerate(CANONICAL_12_ROLES)}
 _SYNC_SEVERITY = {"SYNCED": 0, "ALIAS": 1, "MISSING": 2, "PENDING": 3}
 
 
@@ -121,7 +121,7 @@ def _resolve_agent_sync_state(
 
 
 def _check_agent_roster_and_sync(agy_config_dir: Path) -> list[dict[str, str]]:
-    """Build tracked 11-role subagent summary with legacy alias resolution and zero path disclosure."""
+    """Build tracked 12-role subagent summary with legacy alias resolution and zero path disclosure."""
     repo_agents = resolve_package_resource_dir("agents", __file__)
     user_agents = agy_config_dir / "agents"
     if not repo_agents.is_dir():

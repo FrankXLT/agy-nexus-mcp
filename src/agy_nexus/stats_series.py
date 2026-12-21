@@ -13,6 +13,7 @@ from agy_nexus.git_remote import count_project_captures_fast, read_project_git_r
 from agy_nexus.git_topology import compute_registered_git_rollup, discover_registered_repos, merge_git_summaries, summarize_project_git_cached
 from agy_nexus.media_discovery import clean_truncated_backticks, format_relative_age, parse_iso_epoch
 from agy_nexus.model_pricing import classify_model_key, get_canonical_model_keys, load_model_catalog
+from agy_nexus.role_aliases import SUBAGENT_TOP_CAP, resolve_canonical_role, rollup_slot_map_by_canonical_role
 from agy_nexus.stats_budget_views import empty_rework_counters, extract_efficiency_fields, merge_rework_fields, session_epf_sample
 from agy_nexus.stats_metrics import compute_daily_range_metrics, sum_slots_in_set
 from agy_nexus.telemetry_scanner import normalize_workspace_name
@@ -44,7 +45,7 @@ def resolve_subagent_model(agent_role: str, parent_id: str, parent_model_map: di
     if agent_target_map and r_low in agent_target_map:
         tgt = agent_target_map[r_low]
         if tgt != "inherit": return tgt, False
-    elif any(k in r_low for k in ("opus", "sonnet", "claude", "gpt", "120b", "neon", "hydrogen", "flash", "argon", "carbon")):
+    elif any(k in r_low for k in ("opus", "sonnet", "claude", "gpt", "120b", "neon", "hydrogen", "flash", "argon", "carbon", "helium")):
         return classify_model_key(r_low, r_low), False
     if parent_id and parent_model_map.get(parent_id):
         return classify_model_key(parent_model_map[parent_id]), True
@@ -458,15 +459,15 @@ def build_series_and_project_hierarchy(*, period_key: str, trimmed_days: list[st
     mod_layers = {mk: _sum_slots(s1_mod_steps.get(mk, {}), groups, slot_idx) for mk in m_keys}
     mod_tok_layers = {mk: _sum_slots(s1_mod_toks.get(mk, {}), groups, slot_idx) for mk in m_keys}
     mod_cost_layers = {mk: _sum_slots_usd((s1_mod_cost or {}).get(mk, {}), groups, slot_idx) for mk in m_keys}
-    sub_keys = [s["role"] for s in subagent_list[:8]] + (["other-subagents"] if len(subagent_list) > 8 else [])
-    other_sub = [s["role"] for s in subagent_list[8:]]
-    sub_layers = {k: (_sum_other_slots(s1_sub_steps, other_sub, n_bins, slot_idx) if k == "other-subagents" else _sum_slots(s1_sub_steps.get(k, {}), groups, slot_idx)) for k in sub_keys}
-    sub_tok_layers = {k: (_sum_other_slots(s1_sub_toks, other_sub, n_bins, slot_idx) if k == "other-subagents" else _sum_slots(s1_sub_toks.get(k, {}), groups, slot_idx)) for k in sub_keys}
-    sub_cost_layers = {k: ([round(v / 1_000_000.0, 4) if v else 0.0 for v in _sum_other_slots(s1_sub_cost or {}, other_sub, n_bins, slot_idx)] if k == "other-subagents" else _sum_slots_usd((s1_sub_cost or {}).get(k, {}), groups, slot_idx)) for k in sub_keys}
+    sub_steps_r, sub_toks_r, sub_cost_r = rollup_slot_map_by_canonical_role(s1_sub_steps), rollup_slot_map_by_canonical_role(s1_sub_toks), rollup_slot_map_by_canonical_role(s1_sub_cost)
+    canon_sub = list(dict.fromkeys(resolve_canonical_role(s["role"]) or s["role"] for s in subagent_list))
+    sub_keys, other_sub = canon_sub[:SUBAGENT_TOP_CAP] + (["other-subagents"] if len(canon_sub) > SUBAGENT_TOP_CAP else []), canon_sub[SUBAGENT_TOP_CAP:]
+    sub_layers = {k: (_sum_other_slots(sub_steps_r, other_sub, n_bins, slot_idx) if k == "other-subagents" else _sum_slots(sub_steps_r.get(k, {}), groups, slot_idx)) for k in sub_keys}
+    sub_tok_layers = {k: (_sum_other_slots(sub_toks_r, other_sub, n_bins, slot_idx) if k == "other-subagents" else _sum_slots(sub_toks_r.get(k, {}), groups, slot_idx)) for k in sub_keys}
+    sub_cost_layers = {k: ([round(v / 1_000_000.0, 4) if v else 0.0 for v in _sum_other_slots(sub_cost_r, other_sub, n_bins, slot_idx)] if k == "other-subagents" else _sum_slots_usd(sub_cost_r.get(k, {}), groups, slot_idx)) for k in sub_keys}
     ws_keys = [w["workspace"] for w in all_ws_list[:5]] + (["other-projects"] if len(all_ws_list) > 5 else [])
     other_ws = [w["workspace"] for w in all_ws_list[5:]]
     ws_layers = {k: (_sum_other_slots(s1_ws_steps, other_ws, n_bins, slot_idx) if k == "other-projects" else _sum_slots(s1_ws_steps.get(k, {}), groups, slot_idx)) for k in ws_keys}
-
     relay_signals = read_relay_cockpit_signals(bg_dir=bg_dir)
     proj_buckets = _build_project_buckets(root_sess_stats, db_convs, projects_map, tree_bundle, l24_slots=l24_slots, has_l24=has_l24, retired_cids=retired_cids, bg_dir=bg_dir, archived_projects=archived_projects)
     tot_win_steps = max(1, sum(p["window_steps"] for p in proj_buckets.values()))
