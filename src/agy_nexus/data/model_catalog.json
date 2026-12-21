@@ -1,7 +1,7 @@
 {
-  "catalog_revision": 3,
-  "updated_at": "2026-12-18",
-  "catalog_version": "2026-12-18",
+  "catalog_revision": 4,
+  "updated_at": "2026-12-21",
+  "catalog_version": "2026-12-21",
   "currency": "USD",
   "micros_per_usd": 1000000,
   "tokens_per_rate_unit": 1000000,
@@ -79,7 +79,11 @@
         "quota_group": "Gemini Models",
         "context_window": 1048576,
         "max_output_tokens": 65536,
-        "reasoning_tiers": ["Low", "Medium", "High"],
+        "reasoning_tiers": [
+          "Low",
+          "Medium",
+          "High"
+        ],
         "placeholders": [
           "MODEL_PLACEHOLDER_M427",
           "MODEL_PLACEHOLDER_M437",
@@ -90,7 +94,10 @@
           "Medium": "MODEL_PLACEHOLDER_M437",
           "High": "MODEL_PLACEHOLDER_M427"
         },
-        "target_pct": {"ultra-20x": 25.0, "ultra-5x": 20.0}
+        "target_pct": {
+          "ultra-20x": 25.0,
+          "ultra-5x": 20.0
+        }
       }
     },
     {
@@ -105,7 +112,11 @@
         "gemini-4-neon-low",
         "gemini-4-neon-xhigh"
       ],
-      "aliases": ["gemini 4 neon", "neon", "orchestrator (neon)"],
+      "aliases": [
+        "gemini 4 neon",
+        "neon",
+        "orchestrator (neon)"
+      ],
       "public_api": {
         "api_context_window": 1048576,
         "api_max_output_tokens": 262144,
@@ -118,7 +129,12 @@
         "quota_group": "Gemini Models",
         "context_window": 1048576,
         "max_output_tokens": 65536,
-        "reasoning_tiers": ["Low", "Medium", "High", "XHigh"],
+        "reasoning_tiers": [
+          "Low",
+          "Medium",
+          "High",
+          "XHigh"
+        ],
         "placeholders": [
           "MODEL_PLACEHOLDER_M532",
           "MODEL_PLACEHOLDER_M533",
@@ -131,7 +147,10 @@
           "High": "MODEL_PLACEHOLDER_M532",
           "XHigh": "MODEL_PLACEHOLDER_M535"
         },
-        "target_pct": {"ultra-20x": 20.0, "ultra-5x": 15.0}
+        "target_pct": {
+          "ultra-20x": 20.0,
+          "ultra-5x": 15.0
+        }
       }
     },
     {
@@ -148,7 +167,11 @@
         "gemini-helium-high",
         "gemini-helium-xhigh"
       ],
-      "aliases": ["gemini helium", "gemini 4 helium", "helium"],
+      "aliases": [
+        "gemini helium",
+        "gemini 4 helium",
+        "helium"
+      ],
       "public_api": {
         "api_context_window": 1048576,
         "api_max_output_tokens": 262144,
@@ -161,7 +184,12 @@
         "quota_group": "Gemini Models",
         "context_window": 1048576,
         "max_output_tokens": 65536,
-        "reasoning_tiers": ["Low", "Medium", "High", "XHigh"],
+        "reasoning_tiers": [
+          "Low",
+          "Medium",
+          "High",
+          "XHigh"
+        ],
         "placeholders": [
           "MODEL_PLACEHOLDER_M556",
           "MODEL_PLACEHOLDER_M557",
@@ -174,7 +202,10 @@
           "High": "MODEL_PLACEHOLDER_M556",
           "XHigh": "MODEL_PLACEHOLDER_M559"
         },
-        "target_pct": {"ultra-20x": 35.0, "ultra-5x": 30.0}
+        "target_pct": {
+          "ultra-20x": 35.0,
+          "ultra-5x": 30.0
+        }
       }
     },
     {
@@ -208,7 +239,11 @@
         "quota_group": "Gemini Models",
         "context_window": 1048576,
         "max_output_tokens": 65536,
-        "reasoning_tiers": ["Low", "Medium", "High"],
+        "reasoning_tiers": [
+          "Low",
+          "Medium",
+          "High"
+        ],
         "placeholders": [
           "MODEL_PLACEHOLDER_M417",
           "MODEL_PLACEHOLDER_M418",
@@ -219,7 +254,10 @@
           "Medium": "MODEL_PLACEHOLDER_M418",
           "High": "MODEL_PLACEHOLDER_M417"
         },
-        "target_pct": {"ultra-20x": 0.0, "ultra-5x": 0.0}
+        "target_pct": {
+          "ultra-20x": 0.0,
+          "ultra-5x": 0.0
+        }
       }
     },
     {
@@ -237,7 +275,10 @@
         "gemini-4-hydrogen-tiered-xhigh",
         "gemini-4-hydrogen-sonar"
       ],
-      "aliases": ["gemini 4 hydrogen", "hydrogen"],
+      "aliases": [
+        "gemini 4 hydrogen",
+        "hydrogen"
+      ],
       "public_api": {
         "api_context_window": 1048576,
         "api_max_output_tokens": 262144,
@@ -250,7 +291,12 @@
         "quota_group": "Gemini Models",
         "context_window": 1048576,
         "max_output_tokens": 65536,
-        "reasoning_tiers": ["Low", "Medium", "High", "XHigh"],
+        "reasoning_tiers": [
+          "Low",
+          "Medium",
+          "High",
+          "XHigh"
+        ],
         "placeholders": [
           "MODEL_PLACEHOLDER_M525",
           "MODEL_PLACEHOLDER_M526",
@@ -266,7 +312,10 @@
           "High": "MODEL_PLACEHOLDER_M525",
           "XHigh": "MODEL_PLACEHOLDER_M528"
         },
-        "target_pct": {"ultra-20x": 10.0, "ultra-5x": 10.0}
+        "target_pct": {
+          "ultra-20x": 10.0,
+          "ultra-5x": 10.0
+        }
       }
     },
     {
@@ -296,7 +345,7 @@
         "api_context_window": 1048576,
         "api_max_output_tokens": 65536,
         "source_url": "https://ai.google.dev/gemini-api/docs/pricing",
-        "verified_at": "2026-11-24"
+        "verified_at": "2026-12-21"
       },
       "antigravity_ide": {
         "pool_key": "google",
@@ -304,7 +353,11 @@
         "quota_group": "Gemini Models",
         "context_window": 1048576,
         "max_output_tokens": 65536,
-        "reasoning_tiers": ["Low", "Medium", "High"],
+        "reasoning_tiers": [
+          "Low",
+          "Medium",
+          "High"
+        ],
         "placeholders": [
           "MODEL_PLACEHOLDER_M318",
           "MODEL_PLACEHOLDER_M319",
@@ -320,7 +373,10 @@
           "High": "MODEL_PLACEHOLDER_M318",
           "Tiered": "MODEL_PLACEHOLDER_M322"
         },
-        "target_pct": {"ultra-20x": 0.0, "ultra-5x": 0.0}
+        "target_pct": {
+          "ultra-20x": 0.0,
+          "ultra-5x": 0.0
+        }
       }
     },
     {
@@ -334,7 +390,11 @@
         "claude-opus-5-5-medium",
         "claude-opus-5-5-high"
       ],
-      "aliases": ["claude opus 5.5", "opus 5.5", "opus"],
+      "aliases": [
+        "claude opus 5.5",
+        "opus 5.5",
+        "opus"
+      ],
       "public_api": {
         "api_context_window": 1000000,
         "api_max_output_tokens": 128000,
@@ -347,7 +407,11 @@
         "quota_group": "Claude and GPT models",
         "context_window": 200000,
         "max_output_tokens": 32000,
-        "reasoning_tiers": ["Low", "Medium", "High"],
+        "reasoning_tiers": [
+          "Low",
+          "Medium",
+          "High"
+        ],
         "placeholders": [
           "MODEL_PLACEHOLDER_M400",
           "MODEL_PLACEHOLDER_M401",
@@ -358,7 +422,10 @@
           "Medium": "MODEL_PLACEHOLDER_M401",
           "High": "MODEL_PLACEHOLDER_M402"
         },
-        "target_pct": {"ultra-20x": 3.0, "ultra-5x": 8.0}
+        "target_pct": {
+          "ultra-20x": 3.0,
+          "ultra-5x": 8.0
+        }
       }
     },
     {
@@ -392,7 +459,11 @@
         "quota_group": "Claude and GPT models",
         "context_window": 200000,
         "max_output_tokens": 64000,
-        "reasoning_tiers": ["Low", "Medium", "High"],
+        "reasoning_tiers": [
+          "Low",
+          "Medium",
+          "High"
+        ],
         "placeholders": [
           "MODEL_PLACEHOLDER_M403",
           "MODEL_PLACEHOLDER_M404",
@@ -403,7 +474,10 @@
           "Medium": "MODEL_PLACEHOLDER_M404",
           "High": "MODEL_PLACEHOLDER_M405"
         },
-        "target_pct": {"ultra-20x": 7.0, "ultra-5x": 17.0}
+        "target_pct": {
+          "ultra-20x": 7.0,
+          "ultra-5x": 17.0
+        }
       }
     },
     {
@@ -412,8 +486,15 @@
       "short_label": "GPT-OSS 120B",
       "short_11": "GPT-OSS 120",
       "short_7": "GPT-120",
-      "model_ids": ["gpt-oss-120b-medium"],
-      "aliases": ["gpt-oss 120b", "gpt_oss", "gpt-oss", "120b"],
+      "model_ids": [
+        "gpt-oss-120b-medium"
+      ],
+      "aliases": [
+        "gpt-oss 120b",
+        "gpt_oss",
+        "gpt-oss",
+        "120b"
+      ],
       "public_api": {
         "api_context_window": 131072,
         "api_max_output_tokens": 32768,
@@ -426,12 +507,19 @@
         "quota_group": "Claude and GPT models",
         "context_window": 128000,
         "max_output_tokens": 16384,
-        "reasoning_tiers": ["Medium"],
-        "placeholders": ["MODEL_OPENAI_GPT_OSS_120B_MEDIUM"],
+        "reasoning_tiers": [
+          "Medium"
+        ],
+        "placeholders": [
+          "MODEL_OPENAI_GPT_OSS_120B_MEDIUM"
+        ],
         "tier_placeholders": {
           "Medium": "MODEL_OPENAI_GPT_OSS_120B_MEDIUM"
         },
-        "target_pct": {"ultra-20x": 0.0, "ultra-5x": 0.0}
+        "target_pct": {
+          "ultra-20x": 0.0,
+          "ultra-5x": 0.0
+        }
       }
     }
   ]

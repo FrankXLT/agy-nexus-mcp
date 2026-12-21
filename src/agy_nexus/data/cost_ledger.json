@@ -1,7 +1,7 @@
 {
   "schema_version": 1,
-  "catalog_revision": 3,
-  "updated_at": "2026-12-18",
+  "catalog_revision": 4,
+  "updated_at": "2026-12-21",
   "currency": "USD",
   "micros_per_usd": 1000000,
   "tokens_per_rate_unit": 1000000,
@@ -118,13 +118,23 @@
       "rate_epochs": [
         {
           "effective_from": "2025-01-01",
-          "effective_to": "2026-12-31",
+          "effective_to": "2026-12-20",
           "input_micros": 750000,
           "output_micros": 3750000,
           "cache_read_micros": 75000,
           "source_url": "https://ai.google.dev/gemini-api/docs/pricing",
           "verified_at": "2026-11-24",
           "note": "Introductory rate through Dec 31"
+        },
+        {
+          "effective_from": "2026-12-21",
+          "effective_to": "2026-12-31",
+          "input_micros": 1500000,
+          "output_micros": 7500000,
+          "cache_read_micros": 150000,
+          "source_url": "https://models.dev/api.json",
+          "verified_at": "2026-12-21",
+          "note": "Synced from public rate feed (2026-12-21)"
         },
         {
           "effective_from": "2027-01-01",
