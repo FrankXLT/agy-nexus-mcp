@@ -50,6 +50,52 @@
 
   const parseIsoMs = (raw) => { if (raw == null || raw === "") return NaN; const ms = Date.parse(String(raw)); return Number.isFinite(ms) ? ms : NaN; };
 
+  /** Pick effective min(5h, 7d) bottleneck percentage and window tag ("5h" | "7d"). */
+  function resolvePoolBottleneck(rem5h, rem7d) {
+    const r5 = numOrNull(rem5h) !== null ? clampPct(rem5h) : null, r7 = numOrNull(rem7d) !== null ? clampPct(rem7d) : null;
+    if (r5 !== null && r7 !== null) return r7 < r5 - 0.05 ? { pct: r7, win: "7d", is7d: true } : { pct: r5, win: "5h", is7d: false };
+    return r7 !== null ? { pct: r7, win: "7d", is7d: true } : (r5 !== null ? { pct: r5, win: "5h", is7d: false } : { pct: null, win: null, is7d: false });
+  }
+
+  /** Resolve shared API budget object from bundle or pacerDoc. */
+  const resolveApiBudgetObj = (bundle, pacerDoc) => bundle?.gemini_api_budget || bundle?.quota_and_pools?.gemini_api_budget || pacerDoc?.gemini_api_budget || pacerDoc?.api_budget || null;
+
+  /** Detect active provider spend-cap latch or exhausted 28d budget across bundle and pacerDoc. */
+  function resolveApiCapInfo(bundle, pacerDoc) {
+    const b = resolveApiBudgetObj(bundle, pacerDoc), qs = bundle?.quota_summary || pacerDoc?.quota_summary || null, st = String(b?.state || "").trim();
+    const latch = b?.spend_cap_latch || pacerDoc?.spend_cap_latch || null, latched = Boolean(b?.spend_cap_reached || latch?.is_capped || latch?.active || /cap.?reached|spend.?cap/i.test(st) || bundle?.api_cap_reached || qs?.api_cap_reached || pacerDoc?.api_cap_reached || pacerDoc?.spend_cap_reached);
+    const cfg = b && typeof b === "object" ? (b.configured !== false && !/^(not\s*configured|unconfigured)$/i.test(st)) : Boolean(pacerDoc?.api || qs?.api_configured || latched);
+    if (!cfg) return { capped: false, configured: false, zeroLocalSpend: false, has28dExhausted: false, reason: "", shortTag: "", resetTime: "" };
+    const w28 = b?.windows?.["28d"] || pacerDoc?.api?.["28d"] || bundle?.quota_and_pools?.pacer_summary?.api?.["28d"] || null, lim28 = numOrNull(w28?.limit_usd);
+    const remU28 = numOrNull(w28?.headroom_usd) ?? numOrNull(w28?.remaining_usd), sp28 = numOrNull(w28?.spent_usd), remP28 = numOrNull(w28?.headroom_pct) ?? numOrNull(w28?.remaining_pct);
+    const has28dExhausted = Boolean(w28 && typeof w28 === "object" && (w28.cap_reached === true || (lim28 !== null && lim28 > 0 && ((remU28 !== null && remU28 <= 0) || (sp28 !== null && sp28 >= lim28) || (remP28 !== null && remP28 <= 0)))));
+    const capped = Boolean(latched || has28dExhausted);
+    const s5 = numOrNull(b?.windows?.["5h"]?.spent_usd ?? pacerDoc?.api?.["5h"]?.spent_usd), s7 = numOrNull(b?.windows?.["7d"]?.spent_usd ?? pacerDoc?.api?.["7d"]?.spent_usd);
+    const zeroLocalSpend = s5 !== null && s7 !== null && s5 <= 0 && s7 <= 0;
+    const shortTag = !capped ? "" : (has28dExhausted && !latched ? "28d Cap" : "Provider Cap");
+    const reason = !capped ? "" : (has28dExhausted && !latched ? "28d budget exhausted" : (zeroLocalSpend ? "Provider monthly spend cap latched (0% 5h/7d local spend)" : "Provider spend cap latched"));
+    return { capped, configured: true, zeroLocalSpend, has28dExhausted, reason, shortTag, resetTime: String(latch?.reset_time || b?.reset_time || qs?.api_cap_reset_time || bundle?.api_cap_reset_time || "") };
+  }
+
+  /** Resolve valid mid-window early-refill X coordinate strictly prior to firstX, or 0. */
+  function resolveRefillStartX(bkt, firstX, winHours, rstMs) {
+    const expX = numOrNull(bkt?.refill_elapsed_pct) ?? numOrNull(bkt?.early_refill_elapsed_pct) ?? numOrNull(bkt?.started_elapsed_pct);
+    if (expX !== null && expX >= 0 && expX < firstX - 0.05) return clampPct(expX);
+    const hasWin = Number.isFinite(rstMs) && winHours > 0, winMs = hasWin ? winHours * 3600000 : 0, winStartMs = hasWin ? rstMs - winMs : NaN;
+    if (hasWin) {
+      const stMs = parseIsoMs(bkt?.started_at ?? bkt?.started_ts);
+      if (Number.isFinite(stMs) && stMs > winStartMs && stMs < rstMs) { const el = clampPct(((stMs - winStartMs) / winMs) * 100); if (el < firstX - 0.05) return el; }
+    }
+    for (let i = (Array.isArray(bkt?.closed_cycles) ? bkt.closed_cycles.length : 0) - 1; i >= 0; i--) {
+      const c = bkt.closed_cycles[i];
+      if (!c || (!c.early_refill && c.closed_reason !== "early_refill")) continue;
+      const cMs = parseIsoMs(c.closed_at ?? c.close_ts);
+      const cEl = (hasWin && Number.isFinite(cMs) && cMs > winStartMs && cMs < rstMs) ? clampPct(((cMs - winStartMs) / winMs) * 100) : (!Number.isFinite(cMs) ? numOrNull(c.closed_elapsed_pct) : null);
+      if (cEl !== null && cEl >= 0 && cEl < firstX - 0.05) return clampPct(cEl);
+    }
+    return 0;
+  }
+
   /** Parse, sort, and trim genuine early-refill anchors while preserving flat 100% pre-spend plateaus. */
   function sanitizeCurvePairs(rawPts, meta) {
     if (!Array.isArray(rawPts)) return [];
@@ -276,33 +322,36 @@
     const rawWin = String(winKey || "").trim().toLowerCase();
     let pacerDoc = null, bundle = null;
     if (maybeBundle !== undefined) { pacerDoc = pacerDocOrBundle; bundle = maybeBundle; }
-    else if (pacerDocOrBundle && (pacerDocOrBundle.gemini_api_budget || pacerDocOrBundle.quota_and_pools)) { bundle = pacerDocOrBundle; }
-    else if (pacerDocOrBundle && (pacerDocOrBundle.api || pacerDocOrBundle.buckets)) { pacerDoc = pacerDocOrBundle; }
-    else { bundle = pacerDocOrBundle; }
-
-    const emptyRes = (state, limitUsd) => ({
-      poolKey: "api", label: "Gemini API", state, activePts: [], avgPts: [], projPts: [],
-      curRem: null, actPct: null, expPct: null, exhaustX: null, exhaustHours: null,
-      earlyRefill: false, hasData: false, elapsedPct: 0, limitUsd: limitUsd || 0, spentUsd: 0, headroomUsd: 0,
-      resetTime: null, clockMode: "rolling_fallback",
-    });
+    else if (pacerDocOrBundle && (pacerDocOrBundle.gemini_api_budget || pacerDocOrBundle.quota_and_pools)) bundle = pacerDocOrBundle;
+    else if (pacerDocOrBundle && (pacerDocOrBundle.api || pacerDocOrBundle.buckets)) pacerDoc = pacerDocOrBundle;
+    else bundle = pacerDocOrBundle;
+    const emptyRes = (state, limitUsd) => ({ poolKey: "api", label: "Gemini API", state, activePts: [], avgPts: [], projPts: [], curRem: null, actPct: null, expPct: null, exhaustX: null, exhaustHours: null, earlyRefill: false, hasData: false, elapsedPct: 0, limitUsd: limitUsd || 0, spentUsd: 0, headroomUsd: 0, resetTime: null, clockMode: "rolling_fallback" });
     if (rawWin === "28d") return emptyRes("UNCONFIGURED", 0);
-    const normWin = normalizeWindowFilter(winKey) === "7d" ? "7d" : "5h";
-    const b = bundle?.gemini_api_budget, pacerApi = pacerDoc?.api?.[normWin] || bundle?.quota_and_pools?.pacer_summary?.api?.[normWin] || null;
-    const budgetWin = b?.windows?.[normWin] || null;
-    const configured = b ? Boolean(b.configured !== false && b.state !== "Not Configured") : Boolean(pacerApi);
-    const wb = configured ? mergeApiWindow(budgetWin, pacerApi) : null, limitUsd = numOrNull(wb?.limit_usd);
+    const normWin = normalizeWindowFilter(winKey) === "7d" ? "7d" : "5h", winHours = normWin === "7d" ? 168 : 5;
+    const b = resolveApiBudgetObj(bundle, pacerDoc), pacerApi = pacerDoc?.api?.[normWin] || bundle?.quota_and_pools?.pacer_summary?.api?.[normWin] || null;
+    const capInfo = resolveApiCapInfo(bundle, pacerDoc), configured = b ? Boolean(b.configured !== false && !/^(not\s*configured|unconfigured)$/i.test(String(b.state || "").trim())) : Boolean(pacerApi || capInfo.capped);
+    const wb = configured ? mergeApiWindow(b?.windows?.[normWin] || null, pacerApi) : null, limitUsd = numOrNull(wb?.limit_usd);
+    const isCapped = Boolean(configured && (capInfo.capped || wb?.cap_reached));
+    if (isCapped) {
+      const effLim = limitUsd || 0, elPct = numOrNull(wb?.elapsed_pct) !== null ? clampPct(wb.elapsed_pct) : 100;
+      const spentUsd = wb ? Math.max(0, numOrNull(wb.spent_usd) ?? Math.max(0, effLim - (numOrNull(wb.headroom_usd) ?? effLim))) : 0;
+      const hasDrop = Boolean(Array.isArray(wb?.series) && wb.series.some((pt) => { const xRaw = Array.isArray(pt) ? numOrNull(pt[0]) : numOrNull(pt?.elapsed_pct); if (xRaw !== null && clampPct(xRaw) > elPct + 0.05) return false; const yP = Array.isArray(pt) ? numOrNull(pt[1]) : numOrNull(pt?.remaining_pct), yU = !Array.isArray(pt) ? numOrNull(pt?.remaining_usd) : null; return (yP !== null && yP < 99.95) || (yU !== null && effLim > 0 && yU < effLim - 0.005); }));
+      const activePts = (spentUsd > 0 || hasDrop) && effLim > 0 ? buildApiActivePts(wb?.series, effLim, elPct, 0) : [[0, 0], [elPct > 0.05 ? elPct : 0.1, 0]];
+      const lastX = activePts[activePts.length - 1][0], projPts = lastX < 99.95 ? [[lastX, 0], [100, 0]] : [], apiAvgPace = numOrNull(wb?.period_avg_pace_pct_per_day);
+      return {
+        poolKey: "api", label: "Gemini API", state: "CAP_REACHED", apiCap: true,
+        capReason: capInfo.capped ? (capInfo.reason || "API Cap reached") : `${normWin} API budget cap reached`, capTag: capInfo.capped ? (capInfo.shortTag || "Provider Cap") : `${normWin} Cap`,
+        activePts, avgPts: buildAvgCurvePts(apiAvgPace, winHours), projPts, curRem: 0, actPct: 0, expPct: 0, exhaustX: lastX, exhaustHours: 0,
+        earlyRefill: false, hasData: true, elapsedPct: elPct, limitUsd: effLim, spentUsd, headroomUsd: 0, resetTime: wb?.reset_time || capInfo.resetTime || null, clockMode: wb?.clock_mode || "rolling_fallback",
+      };
+    }
     if (!configured || !wb || limitUsd === null || limitUsd <= 0) return emptyRes(configured ? "EMPTY" : "UNCONFIGURED", limitUsd || 0);
-
     const spentUsd = Math.max(0, numOrNull(wb.spent_usd) ?? Math.max(0, limitUsd - (numOrNull(wb.headroom_usd) ?? limitUsd)));
-    const curRem = clampPct(Math.max(0, 100 * (1 - spentUsd / limitUsd)));
-    const elPct = numOrNull(wb.elapsed_pct) !== null ? clampPct(wb.elapsed_pct) : 100;
-    const winHours = normWin === "7d" ? 168 : 5, activePts = buildApiActivePts(wb.series, limitUsd, elPct, curRem);
-    const apiAvgPace = numOrNull(wb.period_avg_pace_pct_per_day);
-    const avgPts = buildAvgCurvePts(apiAvgPace, winHours);
+    const curRem = clampPct(Math.max(0, 100 * (1 - spentUsd / limitUsd))), elPct = numOrNull(wb.elapsed_pct) !== null ? clampPct(wb.elapsed_pct) : 100;
+    const activePts = buildApiActivePts(wb.series, limitUsd, elPct, curRem), apiAvgPace = numOrNull(wb.period_avg_pace_pct_per_day);
     const proj = projectCurveTail(activePts, apiAvgPace, winHours, { trailingPacePctPerDay: numOrNull(wb.trailing_pace_pct_per_day) });
     return {
-      poolKey: "api", label: "Gemini API", state: "ACTIVE", activePts, avgPts, projPts: proj.projPts,
+      poolKey: "api", label: "Gemini API", state: "ACTIVE", apiCap: false, activePts, avgPts: buildAvgCurvePts(apiAvgPace, winHours), projPts: proj.projPts,
       curRem, actPct: curRem, expPct: proj.expPct, exhaustX: proj.exhaustX, exhaustHours: proj.exhaustHours,
       earlyRefill: false, hasData: true, elapsedPct: elPct, limitUsd, spentUsd, headroomUsd: Math.max(0, limitUsd - spentUsd),
       resetTime: wb.reset_time || null, clockMode: wb.clock_mode || "rolling_fallback",
@@ -311,55 +360,48 @@
 
   /** Compute IDE pool (Google/Partner) pacer model with period average and 70/30 tail projection. */
   function computeIdePacerModel(winKey, poolKey, pacerDoc, bundle) {
-    const normWin = normalizeWindowFilter(winKey) === "7d" ? "7d" : "5h";
-    const label = poolKey === "google" ? "Google Pool" : "Partner Pool", winHours = normWin === "7d" ? 168 : 5;
+    const normWin = normalizeWindowFilter(winKey) === "7d" ? "7d" : "5h", label = poolKey === "google" ? "Google Pool" : "Partner Pool", winHours = normWin === "7d" ? 168 : 5;
     const bkt = resolvePacerBucket(normWin, poolKey, pacerDoc, bundle);
     if (!bkt) return { poolKey, label, state: "EMPTY", isStandby: false, activePts: [], avgPts: [], projPts: [], curRem: null, actPct: null, expPct: null, exhaustX: null, exhaustHours: null, earlyRefill: false, hasData: false, elapsedPct: 0, resetTime: null, sampleCount: 0 };
     const earlyRefill = Boolean(bkt.early_refill_detected);
     let activePts = sanitizeCurvePairs(bkt.active_curve, { earlyRefill, backfilled: Boolean(bkt.backfilled) });
     const rawRem = activePts.length ? activePts[activePts.length - 1][1] : numOrNull(bkt.remaining_pct);
     const isStandby = Boolean(bkt.standby === true || bkt.cycle_state === "STANDBY" || (rawRem !== null && rawRem >= 99.95 && bkt.cycle_state === "STANDBY"));
-    const rstRaw = bkt.reset_time ?? bkt.resetTime, rstMs = parseIsoMs(rstRaw);
-    const isExpired = !isStandby && Number.isFinite(rstMs) && (rstMs + 60000) <= Date.now();
+    const rstRaw = bkt.reset_time ?? bkt.resetTime, rstMs = parseIsoMs(rstRaw), isExpired = !isStandby && Number.isFinite(rstMs) && (rstMs + 60000) <= Date.now();
     if (isStandby || isExpired) {
-      return {
-        poolKey, label, state: "STANDBY", isStandby: true, standbyLabel: "Standby · 100%", activePts: [[0, 100], [100, 100]], avgPts: [], projPts: [],
-        curRem: 100, actPct: 100, expPct: 100, exhaustX: null, exhaustHours: null, earlyRefill: false, hasData: true, elapsedPct: 0, resetTime: null, sampleCount: isExpired ? 0 : (bkt.sample_count ?? 0),
-      };
+      return { poolKey, label, state: "STANDBY", isStandby: true, standbyLabel: "Standby · 100%", activePts: [[0, 100], [100, 100]], avgPts: [], projPts: [], curRem: 100, actPct: 100, expPct: 100, exhaustX: null, exhaustHours: null, earlyRefill: false, hasData: true, elapsedPct: 0, resetTime: null, sampleCount: isExpired ? 0 : (bkt.sample_count ?? 0) };
     }
     const bktRem = numOrNull(bkt.remaining_pct), bktEl = numOrNull(bkt.elapsed_pct) !== null ? clampPct(bkt.elapsed_pct) : (Number.isFinite(rstMs) ? resolveBucketElapsedPct(bkt, winHours * 3600) : null);
     if (!activePts.length && bktRem !== null && bktEl !== null) {
-      activePts = !earlyRefill && bktEl > 0.5 ? [[0, 100], [bktEl, clampPct(bktRem)]] : [[bktEl, clampPct(bktRem)]];
+      const sx = (earlyRefill && bktEl > 0.5) ? resolveRefillStartX(bkt, bktEl, winHours, rstMs) : 0, remC = clampPct(bktRem);
+      activePts = bktEl > 0.5 ? [[sx, 100], [bktEl, remC]] : (remC < 99.95 ? [[0, 100], [bktEl, remC]] : [[0, 100], [Math.max(0.1, bktEl), 100]]);
     } else if (activePts.length) {
-      if (!earlyRefill && activePts[0][0] > 0.5) activePts = [[0, 100], ...activePts];
+      if (activePts[0][0] > 0.5 && (activePts[0][1] < 99.95 || !earlyRefill)) activePts = [[earlyRefill ? resolveRefillStartX(bkt, activePts[0][0], winHours, rstMs) : 0, 100], ...activePts];
       const lastPt = activePts[activePts.length - 1], tailY = bktRem !== null ? clampPct(bktRem) : lastPt[1];
-      if (bktEl !== null && bktEl > lastPt[0] + 0.05 && (tailY >= 99.95 || tailY < lastPt[1] - 0.05)) {
-        activePts = [...activePts, [bktEl, tailY]];
+      if (bktEl !== null && bktEl > lastPt[0] + 0.05 && (tailY >= 99.95 || tailY < lastPt[1] - 0.05)) activePts = [...activePts, [bktEl, tailY]];
+      if (activePts.length === 1) {
+        const [x0, y0] = activePts[0];
+        if (x0 > 0.05) activePts = [[(earlyRefill && y0 < 99.95) ? resolveRefillStartX(bkt, x0, winHours, rstMs) : 0, 100], [x0, y0]];
+        else activePts = y0 < 99.95 ? [[0, 100], [x0, y0]] : [[x0, y0], [Math.max(0.1, bktEl ?? 0.1), y0]];
       }
     }
     const finalRem = activePts.length ? activePts[activePts.length - 1][1] : (bktRem !== null ? clampPct(bktRem) : null);
     const isCold = Boolean(bkt.cold_start === true || bkt.cycle_state === "COLD_START" || (activePts.length < 2 && finalRem !== null));
-    const elPct = activePts.length ? activePts[activePts.length - 1][0] : clampPct(bktEl ?? 0);
-    const isEmpty = activePts.length === 0 && finalRem === null, rawPace = numOrNull(bkt.active_pace_pct_per_day);
-    const periodAvg = numOrNull(bkt.period_avg_pace_pct_per_day);
+    const elPct = activePts.length ? activePts[activePts.length - 1][0] : clampPct(bktEl ?? 0), isEmpty = activePts.length === 0 && finalRem === null;
+    const rawPace = numOrNull(bkt.active_pace_pct_per_day), periodAvg = numOrNull(bkt.period_avg_pace_pct_per_day);
     let closedWeightedSum = 0, closedWeightTotal = 0;
     if (periodAvg === null && Array.isArray(bkt.closed_cycles)) {
       for (const c of bkt.closed_cycles) {
-        const cp = numOrNull(c?.active_pace_pct_per_day);
-        if (cp === null || cp <= 0.05) continue;
-        const rawDur = numOrNull(c?.closed_elapsed_hours);
-        const w = rawDur === null ? 1 : (rawDur > 0 ? rawDur : 0);
-        if (w > 0) { closedWeightedSum += cp * w; closedWeightTotal += w; }
+        const cp = numOrNull(c?.active_pace_pct_per_day), rawDur = numOrNull(c?.closed_elapsed_hours), w = rawDur === null ? 1 : (rawDur > 0 ? rawDur : 0);
+        if (cp !== null && cp > 0.05 && w > 0) { closedWeightedSum += cp * w; closedWeightTotal += w; }
       }
     }
     const histPace = periodAvg !== null ? (periodAvg > 0.05 ? periodAvg : null) : (closedWeightTotal > 0 ? closedWeightedSum / closedWeightTotal : null);
     const pace = histPace !== null ? histPace : (rawPace !== null && rawPace > 0.05 ? rawPace : null);
-    const avgPts = buildAvgCurvePts(pace, winHours);
-    const proj = activePts.length ? projectCurveTail(activePts, pace, winHours, { trailingPacePctPerDay: numOrNull(bkt.trailing_pace_pct_per_day) }) : { projPts: [], expPct: null, exhaustX: null, exhaustHours: null };
-    const curRem = finalRem;
+    const avgPts = buildAvgCurvePts(pace, winHours), proj = activePts.length ? projectCurveTail(activePts, pace, winHours, { trailingPacePctPerDay: numOrNull(bkt.trailing_pace_pct_per_day) }) : { projPts: [], expPct: null, exhaustX: null, exhaustHours: null };
     return {
       poolKey, label, state: isEmpty ? "EMPTY" : (isCold ? "COLD_START" : "ACTIVE"), isStandby: false, activePts, avgPts, projPts: proj.projPts,
-      curRem, actPct: curRem, expPct: proj.expPct, exhaustX: proj.exhaustX, exhaustHours: proj.exhaustHours, earlyRefill, hasData: activePts.length > 0 || avgPts.length > 0,
+      curRem: finalRem, actPct: finalRem, expPct: proj.expPct, exhaustX: proj.exhaustX, exhaustHours: proj.exhaustHours, earlyRefill, hasData: activePts.length > 0 || avgPts.length > 0,
       elapsedPct: elPct, resetTime: bkt.reset_time || null, sampleCount: bkt.sample_count ?? activePts.length,
     };
   }
@@ -446,7 +488,7 @@
 
   const api = {
     clampPct, numOrNull, normPool, normalizeWindowFilter, normalizePoolFilter,
-    resolveBucketElapsedPct, sanitizeCurvePairs, resolvePacerBucket,
+    resolveBucketElapsedPct, resolvePoolBottleneck, resolveApiCapInfo, resolveRefillStartX, sanitizeCurvePairs, resolvePacerBucket,
     observeSlopePerPct, computeTrailingPaceFromPts, projectCurveTail, buildAvgCurvePts,
     computeApiPacerModel, computeIdePacerModel, formatExhaustDuration, fmtMetricValue,
     computeWindowProjection, splitProjPointsAt20,

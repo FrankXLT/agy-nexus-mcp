@@ -467,7 +467,7 @@ console.log(JSON.stringify({
     assert "v9-pacer-grid" in out["lqHtml"] and "v9-pacer-legend" in out["lqHtml"] and "v9-pacer-bars" not in out["lqHtml"] and "v9-pacer-badge" not in out["lqHtml"] and "v9-pacer-exp-chip" not in out["lqHtml"]
     assert out["blend12"]["expPct"] == 0.0 and 80.0 < out["blend12"]["exhaustX"] < 95.0
     assert 20.0 < out["blendGentle"]["expPct"] < 45.0 and out["blendGentle"]["exhaustX"] is None
-    assert "Live Pool Headroom" in out["kpiHtml"] and "Gemini 77% · Partner 10%" in out["kpiHtml"] and ">Cooldown<" in out["kpiHtml"] and "IDE Cooldown" in out["kpiHtml"]
+    assert "Live Pool Headroom" in out["kpiHtml"] and "Gemini 77% (7d) · Partner 10% (7d)" in out["kpiHtml"] and ">Cooldown<" in out["kpiHtml"] and "IDE Cooldown" in out["kpiHtml"]
     assert "2.0x Ultra" in out["billKpiHtml"] and "MTD Market Value" in out["billKpiHtml"]
     ide_tile = out["kpiHtml"].split('data-tile="use_in_ide"')[1]
     assert "Active IDE Model" in ide_tile and "Launch Card" not in ide_tile and "v9UseInIdeBtn" not in ide_tile

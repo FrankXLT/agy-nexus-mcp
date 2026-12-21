@@ -303,13 +303,13 @@ console.log(JSON.stringify({{
 }}));
 """
     out = _run_node_vm(node_script)
-    assert out["prefix"] == "nexus_stats_cache_v5.4.3:"
+    assert out["prefix"] == "nexus_stats_cache_v5.4.4:"
     assert out["staleV1After"] is False and out["staleV490After"] is False and out["unrelatedKept"] is True
     assert out["warmSteps"] == 42
     assert out["reloadBypass"] is None and out["reloadAllowedSteps"] == 42
     assert out["expiredRead"] is None and out["deletedOnExpire"] is True
     sw = out["swChecks"]
-    assert sw["cacheName"] == "agy-nexus-v5.4.3"
+    assert sw["cacheName"] == "agy-nexus-v5.4.4"
     assert all(sw[k] is True for k in ("webRoot", "webSlash", "webIdx", "webV9", "apiStats", "navMode", "docDest", "htmlAccept"))
     assert sw["staticAsset"] is False
 
@@ -436,22 +436,22 @@ def test_v494_no_ytd_trim_and_foldable_topbar_clean() -> None:
 
 def test_v491_book_style_docs_version_parity_and_copy_hygiene(tmp_path: Path) -> None:
     """Verify 5.0.0 version parity across package/web artifacts and Four-Layer docs + copy hygiene."""
-    assert __version__ == "5.4.3"
-    assert 'version = "5.4.3"' in (REPO_ROOT / "pyproject.toml").read_text(encoding="utf-8")
+    assert __version__ == "5.4.4"
+    assert 'version = "5.4.4"' in (REPO_ROOT / "pyproject.toml").read_text(encoding="utf-8")
 
     srv_json = json.loads((REPO_ROOT / "server.json").read_text(encoding="utf-8"))
-    assert srv_json["version"] == "5.4.3" and srv_json["packages"][0]["identifier"].endswith(":5.4.3")
-    assert (REPO_ROOT / "CHANGELOG.md").read_text(encoding="utf-8").splitlines()[6].startswith("## [5.4.3]")
-    assert 'CACHE_NAME = "agy-nexus-v5.4.3"' in (REPO_ROOT / "web" / "sw.js").read_text(encoding="utf-8")
+    assert srv_json["version"] == "5.4.4" and srv_json["packages"][0]["identifier"].endswith(":5.4.4")
+    assert (REPO_ROOT / "CHANGELOG.md").read_text(encoding="utf-8").splitlines()[6].startswith("## [5.4.4]")
+    assert 'CACHE_NAME = "agy-nexus-v5.4.4"' in (REPO_ROOT / "web" / "sw.js").read_text(encoding="utf-8")
     for html_rel in ("web/index.html", "web/v9/index.html"):
         html_txt = (REPO_ROOT / html_rel).read_text(encoding="utf-8")
-        assert "?v=5.4.3" in html_txt
-        assert '<span id="v9AboutInstalled">5.4.3</span>' in html_txt and '<span id="v9AboutLatest">5.4.3</span>' in html_txt
+        assert "?v=5.4.4" in html_txt
+        assert '<span id="v9AboutInstalled">5.4.4</span>' in html_txt and '<span id="v9AboutLatest">5.4.4</span>' in html_txt
     site_idx = (REPO_ROOT / "web" / "site" / "index.html").read_text(encoding="utf-8")
-    assert "v5.4.3" in site_idx and "?v=5.4.3" in site_idx
+    assert "v5.4.4" in site_idx and "?v=5.4.4" in site_idx
     assert 'href="./docs/">Read the Docs</a>' in site_idx
     demo_txt = (REPO_ROOT / "web" / "demo_snapshot.js").read_text(encoding="utf-8")
-    assert 'version: "5.4.3"' in demo_txt and '"installed":"5.4.3"' in demo_txt
+    assert 'version: "5.4.4"' in demo_txt and '"installed":"5.4.4"' in demo_txt
 
     showcase_mod = _load_script_module("build_github_showcase_v494", "scripts/build_github_showcase.py")
     docs_mod = _load_script_module("site_docs_builder_v494", "scripts/site_docs_builder.py")

@@ -88,23 +88,35 @@
     return lim != null && lim > 0 && (remUsd != null || spent != null) ? clampPct((Math.max(0, remUsd != null ? remUsd : lim - Math.max(0, spent)) / lim) * 100) : null;
   }
 
+  function pickBottleneck(rem5h, rem7d) {
+    if (typeof V9.PacerMath?.resolvePoolBottleneck === "function") return V9.PacerMath.resolvePoolBottleneck(rem5h, rem7d);
+    const r5 = numOrNull(rem5h) !== null ? clampPct(rem5h) : null, r7 = numOrNull(rem7d) !== null ? clampPct(rem7d) : null;
+    if (r5 !== null && r7 !== null) return r7 < r5 - 0.05 ? { pct: r7, win: "7d", is7d: true } : { pct: r5, win: "5h", is7d: false };
+    return r7 !== null ? { pct: r7, win: "7d", is7d: true } : (r5 !== null ? { pct: r5, win: "5h", is7d: false } : { pct: null, win: null, is7d: false });
+  }
+  const fmtBot = (bn, compact) => (bn.pct != null ? `${Math.round(clampPct(bn.pct))}%${bn.is7d ? (compact ? " wk" : " (7d)") : ""}` : "--");
+
   function resolvePoolSummary(bundle, bootDoc) {
     const bun = bundle && typeof bundle === "object" ? bundle : null, boot = bootDoc && typeof bootDoc === "object" ? bootDoc : null;
-    const pools = bun?.quota_and_pools?.pools || null, qs = boot?.quota_summary || null;
+    const pools = bun?.quota_and_pools?.pools || null, qs = bun?.quota_summary || boot?.quota_summary || null;
     const gPool = pools?.google || null, pPool = pools?.claude || pools?.partner || null;
     const g5hRem = resolveBucketRem(gPool?.bucket_5h) ?? numOrNull(qs?.google_5h_rem), g7dRem = resolveBucketRem(gPool?.bucket_weekly) ?? numOrNull(qs?.google_7d_rem);
     const p5hRem = resolveBucketRem(pPool?.bucket_5h) ?? numOrNull(qs?.partner_5h_rem), p7dRem = resolveBucketRem(pPool?.bucket_weekly) ?? numOrNull(qs?.partner_7d_rem);
-    const gPct = g5hRem ?? g7dRem, pPct = p5hRem ?? p7dRem, gTxt = fmtPct(gPct), pTxt = fmtPct(pPct);
+    const gBn = pickBottleneck(g5hRem, g7dRem), pBn = pickBottleneck(p5hRem, p7dRem);
+    const gPct = gBn.pct, pPct = pBn.pct, gTxt = fmtBot(gBn, false), pTxt = fmtBot(pBn, false), gShort = fmtBot(gBn, true), pShort = fmtBot(pBn, true);
     const g5Txt = fmtPct(g5hRem ?? gPct), g7Txt = fmtPct(g7dRem), p5Txt = fmtPct(p5hRem ?? pPct), p7Txt = fmtPct(p7dRem);
 
-    const apiBudget = bun?.quota_and_pools?.gemini_api_budget || bun?.gemini_api_budget || null;
+    const apiBudget = bun?.quota_and_pools?.gemini_api_budget || bun?.gemini_api_budget || bun?.api_budget || boot?.gemini_api_budget || null;
     const apiSt = String(apiBudget?.state || "").trim().toUpperCase();
+    const capInfo = typeof V9.PacerMath?.resolveApiCapInfo === "function" ? V9.PacerMath.resolveApiCapInfo(bun || boot, boot) : null;
     const apiCfg = apiBudget && typeof apiBudget === "object"
       ? (apiBudget.configured !== false && apiSt !== "NOT CONFIGURED" && apiSt !== "UNCONFIGURED")
-      : Boolean(qs && (qs.api_configured === true || qs.api_cap_reached || qs.api_rem_pct != null || qs.api_5h_rem != null || qs.api_7d_rem != null));
+      : Boolean(capInfo?.configured || bun?.api_cap_reached || (qs && (qs.api_configured === true || qs.api_cap_reached || qs.api_rem_pct != null || qs.api_5h_rem != null || qs.api_7d_rem != null)));
     const capLatched = typeof V9.BudgetLimits?.isCapLatched === "function"
       ? V9.BudgetLimits.isCapLatched(apiBudget) : Boolean(apiCfg && (apiBudget?.spend_cap_reached || /cap.?reached/i.test(apiSt)));
-    const apiCap = Boolean(apiCfg && (apiBudget?.spend_cap_latch?.is_capped || capLatched || qs?.api_cap_reached || bun?.api_cap_reached));
+    const apiCap = capInfo ? (apiCfg && capInfo.capped) : Boolean(apiCfg && (apiBudget?.spend_cap_latch?.is_capped || apiBudget?.spend_cap_latch?.active || capLatched || qs?.api_cap_reached || bun?.api_cap_reached));
+    const apiCapScope = !apiCap ? "" : (capInfo?.shortTag || "Provider Cap");
+    const apiCapReason = !apiCap ? "" : (capInfo?.reason || ((numOrNull(apiBudget?.windows?.["5h"]?.spent_usd) ?? 0) <= 0 && (numOrNull(apiBudget?.windows?.["7d"]?.spent_usd) ?? 0) <= 0 && apiBudget?.windows ? "Provider monthly spend cap latched (0% 5h/7d local spend)" : "Provider spend cap latched"));
     let apiRemPct = null;
     if (!apiCap && apiCfg) {
       const wins = apiBudget?.windows ? ["5h", "7d"].map((k) => apiWinRem(apiBudget.windows[k])).filter((v) => v != null) : [];
@@ -114,8 +126,10 @@
     }
 
     const g5hReset = resolveResetShort(gPool?.bucket_5h, qs?.google_5h_reset_time || qs?.google_reset_time);
+    const g7dReset = resolveResetShort(gPool?.bucket_weekly, qs?.google_7d_reset_time);
     const p5hReset = resolveResetShort(pPool?.bucket_5h, qs?.partner_5h_reset_time || qs?.partner_reset_time);
-    const apiCapReset = formatCapResetShort(apiBudget?.spend_cap_latch?.reset_time || apiBudget?.reset_time || qs?.api_cap_reset_time || bun?.api_cap_reset_time || "");
+    const p7dReset = resolveResetShort(pPool?.bucket_weekly, qs?.partner_7d_reset_time);
+    const apiCapReset = formatCapResetShort(capInfo?.resetTime || apiBudget?.spend_cap_latch?.reset_time || apiBudget?.reset_time || qs?.api_cap_reset_time || bun?.api_cap_reset_time || "");
 
     const cat429 = (Array.isArray(bun?.error_summary?.by_category) ? bun.error_summary.by_category : []).find((c) => c && c.key === "rate_limit_429");
     const errTel = bun?.error_telemetry && typeof bun.error_telemetry === "object" ? bun.error_telemetry : null;
@@ -129,22 +143,22 @@
 
     const ideNums = [gPct, pPct].filter((v) => v != null && Number.isFinite(Number(v)));
     const ideState = (isCooldown || (ideNums.length ? Math.min(...ideNums) : 100) <= 10) ? "warn" : "nominal";
-    const fullIdeText = `Gemini ${gTxt} \u00b7 Partner ${pTxt}`, shortIdeText = `Gem ${gTxt} \u00b7 Prt ${pTxt}`, microIdeText = `G ${gTxt} \u00b7 P ${pTxt}`;
+    const fullIdeText = `Gemini ${gTxt} \u00b7 Partner ${pTxt}`, shortIdeText = `Gem ${gShort} \u00b7 Prt ${pShort}`, microIdeText = `G ${gShort} \u00b7 P ${pShort}`;
     const showApiRem = !apiCap && apiRemPct != null && apiRemPct < 100, apiRemTxt = showApiRem ? `API ${Math.round(apiRemPct)}%` : "";
     const fullText = apiCap ? `${fullIdeText} \u00b7 API Cap` : (showApiRem ? `${fullIdeText} \u00b7 ${apiRemTxt}` : fullIdeText);
     const shortText = apiCap ? `${shortIdeText} \u00b7 Cap` : (showApiRem ? `${shortIdeText} \u00b7 ${apiRemTxt}` : shortIdeText);
-    return { gPct, pPct, g5hRem, g7dRem, p5hRem, p7dRem, gTxt, pTxt, g5Txt, g7Txt, p5Txt, p7Txt, apiCap, apiCfg, apiRemPct, g5hReset, p5hReset, apiCapReset, cooldownSec, isCooldown, last429Ts, total429Count, ideState, fullIdeText, shortIdeText, microIdeText, apiRemTxt, fullText, shortText, text: fullText };
+    return { gPct, pPct, g5hRem, g7dRem, p5hRem, p7dRem, gTxt, pTxt, g5Txt, g7Txt, p5Txt, p7Txt, apiCap, apiCapScope, apiCapReason, apiCfg, apiRemPct, g5hReset, g7dReset, p5hReset, p7dReset, apiCapReset, cooldownSec, isCooldown, last429Ts, total429Count, ideState, fullIdeText, shortIdeText, microIdeText, apiRemTxt, fullText, shortText, text: fullText };
   }
 
   function renderPopoverHtml(bundle, bootDoc) {
     const s = resolvePoolSummary(bundle, bootDoc);
-    const gVal = s.g7dRem != null ? `${s.g5Txt} 5h \u00b7 ${s.g7Txt} 7d` : s.g5Txt;
-    const pVal = s.p7dRem != null ? `${s.p5Txt} 5h \u00b7 ${s.p7Txt} 7d` : s.p5Txt;
-    const gMeta = s.g5hReset ? `5h reset in ${s.g5hReset}` : "5h window ready";
-    const pMeta = s.p5hReset ? `5h reset in ${s.p5hReset}` : "5h window ready";
+    const gVal = s.g7dRem != null ? `${s.g5hRem != null ? `${s.g5Txt} 5h` : "-- 5h"} \u00b7 ${s.g7Txt} 7d` : s.g5Txt;
+    const pVal = s.p7dRem != null ? `${s.p5hRem != null ? `${s.p5Txt} 5h` : "-- 5h"} \u00b7 ${s.p7Txt} 7d` : s.p5Txt;
+    const fmtMeta = (r5, r7, has5, has7) => [r5 ? `5h reset in ${r5}` : "", r7 ? `7d reset in ${r7}` : ""].filter(Boolean).join(" \u00b7 ") || (has5 === null && has7 === null ? "Waiting for telemetry" : (has5 === null && has7 !== null ? "7d window active" : "5h window ready"));
+    const gMeta = fmtMeta(s.g5hReset, s.g7dReset, s.g5hRem, s.g7dRem), pMeta = fmtMeta(s.p5hReset, s.p7dReset, s.p5hRem, s.p7dRem);
     const apiValHtml = s.apiCap ? `<span class="v9-pool-cap-wrap"><span class="v9-pool-cap-dot" aria-hidden="true"></span>API Cap</span>`
       : esc(!s.apiCfg ? "Not configured" : (s.apiRemPct != null ? `${Math.round(s.apiRemPct)}% headroom` : "Active"));
-    const apiMeta = s.apiCap ? (s.apiCapReset ? `Resets ${s.apiCapReset}` : "Spend cap latched") : (s.apiCfg ? "Within budget limits" : "No API key configured");
+    const apiMeta = s.apiCap ? (s.apiCapReset ? `${s.apiCapReason} \u00b7 Resets ${s.apiCapReset}` : s.apiCapReason) : (s.apiCfg ? "Within budget limits" : "No API key configured");
     let rateRowHtml = "";
     if (s.isCooldown || s.last429Ts || s.total429Count > 0) {
       const age = fmtRelAge(s.last429Ts);
@@ -275,7 +289,7 @@
         ? `<span class="v9-pool-pill-short">${esc(summary.microIdeText)}</span>`
         : `<span class="v9-pool-pill-full">${esc(summary.fullIdeText)}${summary.apiCap ? capFull : remSuffix}</span>`
           + `<span class="v9-pool-pill-short" aria-hidden="true">${esc(summary.shortIdeText)}${summary.apiCap ? capShort : remSuffix}</span>`;
-      const fullLabel = `${summary.fullText} \u2014 Pool status and resets`;
+      const fullLabel = `${summary.fullText}${summary.apiCap && summary.apiCapReason ? ` (${summary.apiCapReason})` : ""} \u2014 Pool status and resets`;
       btn.setAttribute?.("data-ide-state", summary.ideState);
       btn.setAttribute?.("data-api-cap", summary.apiCap ? "true" : "false");
       btn.removeAttribute?.("data-tone");

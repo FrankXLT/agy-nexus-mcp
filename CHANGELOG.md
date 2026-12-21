@@ -4,6 +4,13 @@ All notable changes to **AGY-Nexus MCP** (`agy-nexus-mcp`) are documented in thi
 
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [5.4.4] — 2026-12-21
+
+### Fixed & Improved
+- **Seven-Day Pacer Solid Actual Curve (`v9_pacer_math.js`)**: Added `resolveRefillStartX` and enforced a minimum two-point `Actual` curve in `computeIdePacerModel` so non-standby buckets always prepend `[refillStartX, 100]` (`> 0` mid-window refill or `0` cycle origin) even when `earlyRefill` trims prior samples—eliminating floating orphan dots without a history line.
+- **Metered API Spend-Cap Pacer Clamp (`v9_pacer_math.js`)**: Added `resolveApiCapInfo` in `computeApiPacerModel` to detect active provider `spend_cap_reached`, `spend_cap_latch` (`is_capped` / `active`), top-level/`quota_summary.api_cap_reached`, and exhausted `28d` budget windows, clamping both `5-Hour` and `7-Day` `Metered API` curves cleanly to `0%` Capped (`curRem=0`, `headroomUsd=0`) alongside clear `Provider Cap` / `28d Cap` explanations.
+- **Explicit `5h` vs `7d` Pool Headroom Alignment (`v9_pool_popover.js`, `v9_cockpit_nav.js`, `v9_quota_cards.js`)**: Shared `resolvePoolBottleneck` across the top navigation pill (`#v9PoolJumpBtn`), pool popover (`#v9PoolPopover`), and Tile 3 (`Pool Headroom`) so all surfaces display consistent `min(5h, 7d)` headroom with compact `(7d)` / `wk` bottleneck tags and explicitly paired `5h` and `7d` reset countdowns while staying strictly within `<= 500`-line file budgets.
+
 ## [5.4.3] — 2026-12-21
 
 ### Added & Changed
@@ -417,32 +424,4 @@ Rolls up pull requests 4 through 6 and Steps 1 through 5B on `develop`.
 - **Docs, Cache & Showcase Refresh (`docs/WORKFLOWS.md`, `web/sw.js`, `web/demo_snapshot.js`)**:
   - Documented Activity Heatmap invariants in `docs/WORKFLOWS.md` Workflow 6, bumped PWA cache (`agy-nexus-v4.0.2`, `?v=4.0.2`), refreshed `demo_snapshot.js`, `build/gh-pages/` (`0` leaks), and dashboard screenshots.
 
-## [4.0.1] — 2026-11-22
-
-### Fixed
-- **Official 4-Tier Google AI Subscription Pricing (`src/agy_nexus/data/model_catalog.json`, `src/agy_nexus/model_pricing.py`, `src/agy_nexus/ascii_models.py`, `docs/WORKFLOWS.md`)**:
-  - Corrected `google_ai_ultra_20x` monthly rate from `$99.99/mo` (`99,990,000` micro-USD) to its official US price of **`$199.99/mo`** (`199,990,000` micro-USD, `30 TB` storage, `20x` Pro limits, `$100/mo` developer credits), fixing prorated window cost and break-even multiplier math in `/web`, the static GitHub Pages showcase, and ASCII billing summaries.
-  - Added **`Google AI Plus`** (`google_ai_plus`, `$4.99/mo`, `4,990,000` micro-USD, `400 GB` storage, `2x Free` Gemini limits, `Hydrogen 4`) alongside `Google AI Pro` (`$19.99/mo`, `5 TB`, `$10/mo` credits) and `Google AI Ultra (5x)` (`$99.99/mo`, `20 TB`, `$40/mo` credits) in `subscription_tiers`, and exposed `pool_multiplier` and `storage` in `build_billing_comparison()`.
-  - Updated `render_ascii_models_status()` (`src/agy_nexus/ascii_models.py`) to format the `SUBSCRIPTION TIERS` box row dynamically from `model_catalog.json` (`Plus $4.99 | Pro $19.99 | 5x $99.99 | 20x $199.99`) within the strict `<= 72`-char inner / `76`-col outer box budget.
-- **PWA Cache & Public Showcase Refresh (`web/`, `web/demo_snapshot.js`, `web/demo_thumb_health.png`)**:
-  - Bumped PWA cache & query tags (`CACHE_NAME = "agy-nexus-v4.0.1"`, `?v=4.0.1`), refreshed real-data `demo_snapshot.js` + `build/gh-pages/` (`0` leaks) + `web/demo_thumb_health.png` with accurate 4-tier break-even metrics.
-
-## [4.0.0] — 2026-11-22
-
-### Added
-- **Quiet UI `v9.3.0` Studio Cutover as Primary `/web` App (`web/index.html`, `web/v9/*`, `src/agy_nexus/web_routes.py`, `web/sw.js`, `web/manifest.webmanifest`)**:
-  - Promoted the clean-slate **Quiet UI `v9.3.0` + Apache ECharts `v5.6.0` SVG Studio** to primary live `/web` (`GET /web`, `/web/`, `/web/index.html`) while preserving `/web/v9` route and `/web/v9/*` asset compatibility with `Cache-Control: no-store`.
-  - Updated `web/sw.js` (`CACHE_NAME = "agy-nexus-v4.0.0"`, `sessionStorage.nexus_sw_reloaded = "4.0.0"`) and `web/manifest.webmanifest` to precache active Studio modules (`v9/*`, `demo_snapshot.js`, `gallery_select.js`, `sheet_builder.js`) while keeping HTML uncached.
-  - Added single-row sticky topbar (`<= 52px`) with invariant left navigation (`Analytics | Workspace <N>`), compound period stepper + 6-preset popover (`MTD`, `QTD`, `YTD`, `30d`, `90d`, `52w`), `[Steps | Tokens | $ Cost]` metric toggle, closed-by-default `Projects & Sessions` overlay drawer (`100vw` / `50vw` / `460px`), Dedicated Project Analytics (`src/agy_nexus/project_stats.py`), and responsive 2-bar Workspace (`100%` Docs + `[Captures (N)]` modal `< 760px`, `64%/36%` `1`-col `760–1279px`, `60%/40%` `2`-col `>= 1280px`) with `Fit | 1:1` + side-by-side **Compare** Lightbox.
-- **8-Model Registry, Effective-Dated Micro-USD Cost Ledger & Subscription Break-Even (`src/agy_nexus/data/model_catalog.json`, `src/agy_nexus/model_pricing.py`, `src/agy_nexus/cost_ledger.py`, `src/agy_nexus/telemetry_scanner.py`, `web/v9/v9_billing.js`)**:
-  - Cataloged all 8 live Antigravity models (`Gemini 4 Carbon`, `Neon`, `Argon`, `Hydrogen`, `Gemini 3.8 Flash`, `Claude Opus 5.5`, `Claude Sonnet 5.5`, `GPT-OSS 120B`) with effective-dated integer micro-USD rate epochs (`2026-12-01` / `2027-01-01` forecasts) and persistent `cost_ledger.json` (`CACHE_VERSION = 8`, `0600` mode) preserving historical spend even when old `brain/` chats are pruned.
-  - Added active-day `Min / Avg / Max` + `Last 24h` **Activity by Hour of Day** whiskers, `Est. $` + `Avg Tok/Run` columns across tables, and the **Subscription Break-Even & Client Billing** card (`Google AI Pro`, `Ultra 5x`, `Ultra 20x`).
-- **Deadbolt-Safe `76`-Col Model Matrix, 12-Subagent Sync & `01:45 AM` Drift Timer (`src/agy_nexus/ascii_models.py`, `scripts/sync_agents.py`, `scripts/check_model_drift.py`, `systemd/agy-model-drift-check.{service,timer}`)**:
-  - Added `list_models_and_agents(style="ascii", include_skills=False, include_rules=False)` and `manage_background_run(action="models", style="ascii")` returning a deadbolt-safe `76`-col status matrix alongside catalog-driven `ascii_default.py` & `ascii_rich.py` renderers.
-  - Expanded synced `agents/*.md` roster to 12 roles (adding `hydrogen-surgeon.md`, `neon-surgeon.md`, and `<= 120` step ceilings) with `sync_agents.py` SHA-256 verification and `01:45 AM` read-only drift monitoring (`model_drift_status.json`).
-- **Zero-Leak Real-Data Static Interactive GitHub Pages Showcase (`scripts/export_depersonalized_showcase.py`, `scripts/build_github_showcase.py`, `scripts/publish_to_github.py`)**:
-  - Added `scripts/build_github_showcase.py` bundling a self-contained static showcase (`build/gh-pages/` with `.nojekyll`, relative `./` asset paths, all 6 real-data window presets + `Last Month`, and 3–4 interactive Workspace sessions with rendered/raw Markdown and depersonalized PNG captures) gated by an automated `0`-leak privacy & PNG metadata scanner.
-  - Wired orphan `gh-pages` branch sync and GitHub Pages REST API configuration into `scripts/publish_to_github.py` (with `--dry-run`).
----
-
-> Older releases (`v1.0.0` – `v3.2.5`) are archived in [`docs/CHANGELOG_ARCHIVE.md`](docs/CHANGELOG_ARCHIVE.md).
+> Older releases (`v1.0.0` – `v4.0.1`) are archived in [`docs/CHANGELOG_ARCHIVE.md`](docs/CHANGELOG_ARCHIVE.md).

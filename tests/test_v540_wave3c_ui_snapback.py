@@ -401,10 +401,10 @@ const pacer7dHtml = elems.v9ScopedPacerHost.innerHTML;
 console.log(JSON.stringify({ okHtml, capHtml, coolHtml, rateHtml, syncLqHtml, hasSyncStatus: Boolean(syncStatusEl), freshLqHtml, pvHtml, qcHtml, pacer5h, pacer7dHtml }));
 """
     out = _run_wave3c_vm(tmp_path, "wave3c_analytics_probe.cjs", body)
-    assert "Gemini 88% \u00b7 Partner 90%" in out["okHtml"] and ">OK<" in out["okHtml"]
-    assert "Gemini 88% \u00b7 Partner 90%" in out["capHtml"] and ">API Cap<" in out["capHtml"]
-    assert "Gemini 88% \u00b7 Partner 90%" in out["coolHtml"] and ">Cooldown<" in out["coolHtml"]
-    assert "Gemini 88% \u00b7 Partner 90%" in out["rateHtml"] and ">Rate Limit<" in out["rateHtml"]
+    assert "Gemini 88% (7d) \u00b7 Partner 90% (7d)" in out["okHtml"] and ">OK<" in out["okHtml"]
+    assert "Gemini 88% (7d) \u00b7 Partner 90% (7d)" in out["capHtml"] and ">API Cap<" in out["capHtml"]
+    assert "Gemini 88% (7d) \u00b7 Partner 90% (7d)" in out["coolHtml"] and ">Cooldown<" in out["coolHtml"]
+    assert "Gemini 88% (7d) \u00b7 Partner 90% (7d)" in out["rateHtml"] and ">Rate Limit<" in out["rateHtml"]
     assert "v9-lq-gauge" not in out["syncLqHtml"] and "v9LiveQuotaStatus" not in out["syncLqHtml"]
     assert "v9-lq-gauge" not in out["freshLqHtml"] and "v9LiveQuotaStatus" not in out["freshLqHtml"]
     assert "Project Throughput" in out["pvHtml"] and "Project Throughput" in out["qcHtml"]

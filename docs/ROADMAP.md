@@ -1,6 +1,6 @@
 # AGY-Nexus MCP — Product Roadmap (`v5.3` & `v5.4`)
 
-This roadmap outlines the **Release 5.3** and **Release 5.4** capabilities shipped through `v5.4.3` alongside upcoming **Release 5.5–5.7** plans for **AGY-Nexus MCP & Overwatch Studio**, highlighting the 6-tab **Git Cockpit**, 3-stop Corners & 4-palette Heatmaps, Two-Speed Mobile-First Replies, Greenfield Cold-Start Bootstrap, Scratchpad Uploads, PriceBook Rev 3 (`Gemini Helium`), `DISPLAY_TZ` wall-clock check-in targets, and the **12-role wildcard rollup** with **Strong-Spec Rapid-Prototyper**.
+This roadmap outlines the **Release 5.3** and **Release 5.4** capabilities shipped through `v5.4.4` alongside upcoming **Release 5.5–5.7** plans for **AGY-Nexus MCP & Overwatch Studio**, highlighting the 6-tab **Git Cockpit**, 3-stop Corners & 4-palette Heatmaps, Two-Speed Mobile-First Replies, Greenfield Cold-Start Bootstrap, Scratchpad Uploads, PriceBook Rev 3 (`Gemini Helium`), `DISPLAY_TZ` wall-clock check-in targets, **12-role wildcard rollup**, and **7d Pacer Solid Curve + API Cap Clamp + 5h/7d Headroom Alignment**.
 
 | Release | Milestone Title | Primary Focus | Status |
 | :--- | :--- | :--- | :--- |
@@ -11,6 +11,7 @@ This roadmap outlines the **Release 5.3** and **Release 5.4** capabilities shipp
 | **Release 5.4.1** | **Greenfield Cold-Start Bootstrap, Plain-Prose IDs & Modular Workflow Baseline** | `new_project:<slug>` match-code approval, zero-session mount & bridge creation, mobile plain-prose identifier translation, and `< 500L` workflow baseline | Shipped (`v5.4.1`) |
 | **Release 5.4.2** | **Scratchpad Uploads, PriceBook Rev 3 (`Gemini Helium`) & `DISPLAY_TZ` Check-Ins** | `upload_targets.py` split & `project_scratchpad` fallback, persistent Docs & Captures, PriceBook Rev 3 (`M556`–`M559`), 11-role roster (`ROLE_ALIASES`), and wall-clock `<FollowUp>` targets | Shipped (`v5.4.2`) |
 | **Release 5.4.3** | **12-Role Wildcard Rollup, Complexity-Tier Palette & Strong-Spec Rapid-Prototyper** | Permanent 12-role roster (`rapid-prototyper` on `Gemini Helium`, `Hydrogen 4` everyday defaults), wildcard/`s1_sub_*` rollup (`8 -> 12` cap), complexity-tier colors, and card-blended deprecated models | Shipped (`v5.4.3`) |
+| **Release 5.4.4** | **7d Pacer Solid Curve, Metered API Cap Clamp & 5h/7d Headroom Alignment** | Continuous 7-day `Actual` origin/refill line (`earlyRefill` safe), `0%` Capped Metered API latch clamp, and explicit `(7d)` / `wk` Pool Headroom alignment | Shipped (`v5.4.4`) |
 | **Release 5.5.0** | **Stats Engine, Collection & 3-Tier Transparency Contract** | Published vs. Passive D1 News-Read Scraped vs. Local-Only provenance classification and collection engine | Planned |
 | **Release 5.6.0** | **Stats Display, Provenance Dashboards & Transparency Views** | Overwatch Studio provenance dashboards, 3-tier transparency views, and telemetry display surfaces | Planned |
 | **Release 5.7.0** | **Multi-Host Workstation Federation, Automated Relay Rules & Offline Trace Comparison** | Multi-workstation peer federation, automated cross-chat relay routing rules, and offline trace comparison | Planned |
@@ -18,6 +19,12 @@ This roadmap outlines the **Release 5.3** and **Release 5.4** capabilities shipp
 ---
 
 ## [Shipped]
+
+### NEXUS-5.4.4 — Release 5.4.4: 7d Pacer Solid Curve, Metered API Cap Clamp & 5h/7d Headroom Alignment
+- **Wave / Target:** v5.4.4 (Released)
+- **Project / Pillar:** agy-nexus-mcp | projects
+- **Visibility / Pinned:** public | pinned=true
+- **Summary:** Fixed three top-fold Analytics pacer and Pool Headroom contradictions across phones, foldables, and desktops: guaranteed a `>= 2`-point continuous solid `Actual` history curve in `computeIdePacerModel` (`resolveRefillStartX` for `earlyRefill` and cycle start anchors), clamped capped/28d-exhausted **Metered API** lines cleanly to `0%` (`resolveApiCapInfo` in `computeApiPacerModel`) to match active `API Cap` badges (`Provider Cap` / `28d Cap`), and aligned `#v9PoolJumpBtn`, `#v9PoolPopover`, and Tile 3 `Pool Headroom` on shared `resolvePoolBottleneck` `min(5h, 7d)` headroom with `(7d)` / `wk` tags and paired `5h` vs `7d` reset countdowns.
 
 ### NEXUS-5.4.3 — Release 5.4.3: 12-Role Wildcard Rollup, Complexity-Tier Palette & Strong-Spec Rapid-Prototyper
 - **Wave / Target:** v5.4.3 (Released)
@@ -192,6 +199,6 @@ All planned Release 5.3 and Release 5.4 work preserves the established **AGY-Nex
 
 - **[01 · Overview](OVERVIEW.md)** — Core design principles and remote observation gallery model.
 - **[04 · Everyday Workflows](EVERYDAY_WORKFLOWS.md)** — Multi-agent handoffs, **Project Notes & Handoffs**, and **`Use in IDE`** flows.
-- **[05 · Reading Overwatch Studio](STUDIO_TOUR.md)** — Current `v5.4.3` **6-Tab Unified Scope Cockpit** tour (`Analytics · Billing Metrics · Handoffs · Relays · Docs & Captures · Git`).
+- **[05 · Reading Overwatch Studio](STUDIO_TOUR.md)** — Current `v5.4.4` **6-Tab Unified Scope Cockpit** tour (`Analytics · Billing Metrics · Handoffs · Relays · Docs & Captures · Git`).
 - **[06 · System Architecture & Security](ARCHITECTURE.md)** — Two-Doorway isolation, Passkeys, and `< 20 KB` wire compaction.
-- **[09 · Changelog](../CHANGELOG.md)** — Released milestones and upgrade notes through `v5.4.3`.
+- **[09 · Changelog](../CHANGELOG.md)** — Released milestones and upgrade notes through `v5.4.4`.

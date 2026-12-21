@@ -207,42 +207,41 @@
   }
   function resolvePoolSummary(bundle, bootDoc) {
     if (typeof V9.PoolPopover?.resolvePoolSummary === "function") return V9.PoolPopover.resolvePoolSummary(bundle, bootDoc);
-    const resRem = typeof V9.QuotaCards?.resolveRemainingPct === "function" ? V9.QuotaCards.resolveRemainingPct : ((b) => (b && b.remaining_pct != null ? Number(b.remaining_pct) : (b && b.used_pct != null ? 100 - Number(b.used_pct) : 100)));
-    const pools = bundle?.quota_and_pools?.pools || null, qs = bootDoc?.quota_summary || null;
-    const pickPool = (poolObj, rem5, rem7) => {
-      if (poolObj && typeof poolObj === "object") {
-        const b5 = poolObj.bucket_5h, bw = poolObj.bucket_weekly;
-        const has5 = Boolean(b5 && (b5.remaining_pct != null || b5.used_pct != null)), hasW = Boolean(bw && (bw.remaining_pct != null || bw.used_pct != null));
-        if (has5 || hasW) return resRem(has5 ? b5 : bw);
-      }
-      if (rem5 != null) return resRem({ remaining_pct: rem5 });
-      if (rem7 != null) return resRem({ remaining_pct: rem7 });
-      return (poolObj && typeof poolObj === "object") ? resRem(poolObj.bucket_5h || poolObj.bucket_weekly) : null;
-    };
+    const resRem = typeof V9.QuotaCards?.resolveActualRemainingPct === "function" ? V9.QuotaCards.resolveActualRemainingPct : ((b) => (b && b.remaining_pct != null ? Number(b.remaining_pct) : (b && b.used_pct != null ? 100 - Number(b.used_pct) : null)));
+    const pools = bundle?.quota_and_pools?.pools || null, qs = bundle?.quota_summary || bootDoc?.quota_summary || null;
     const numOrNull = (v) => (v != null && v !== "" && typeof v !== "boolean" && Number.isFinite(Number(v)) ? Number(v) : null);
     const clampPct = (v) => Math.max(0, Math.min(100, v));
+    const pickBn = (poolObj, rem5, rem7) => {
+      const r5 = resRem(poolObj?.bucket_5h) ?? numOrNull(rem5), r7 = resRem(poolObj?.bucket_weekly) ?? numOrNull(rem7);
+      if (typeof V9.PacerMath?.resolvePoolBottleneck === "function") return V9.PacerMath.resolvePoolBottleneck(r5, r7);
+      const c5 = r5 != null ? clampPct(r5) : null, c7 = r7 != null ? clampPct(r7) : null;
+      if (c5 != null && c7 != null) return c7 < c5 - 0.05 ? { pct: c7, is7d: true } : { pct: c5, is7d: false };
+      return c7 != null ? { pct: c7, is7d: true } : (c5 != null ? { pct: c5, is7d: false } : { pct: null, is7d: false });
+    };
     const apiWinRem = (w) => {
       if (!w || typeof w !== "object") return null;
       const dir = numOrNull(w.headroom_pct) ?? numOrNull(w.remaining_pct), used = numOrNull(w.pct_used) ?? numOrNull(w.used_pct);
       if (dir != null || used != null) return clampPct(dir != null ? dir : 100 - used);
       const lim = numOrNull(w.limit_usd), remUsd = numOrNull(w.headroom_usd) ?? numOrNull(w.remaining_usd), spent = numOrNull(w.spent_usd);
-      if (lim != null && lim > 0 && (remUsd != null || spent != null)) return clampPct((Math.max(0, remUsd != null ? remUsd : lim - Math.max(0, spent)) / lim) * 100);
-      return null;
+      return lim != null && lim > 0 && (remUsd != null || spent != null) ? clampPct((Math.max(0, remUsd != null ? remUsd : lim - Math.max(0, spent)) / lim) * 100) : null;
     };
-    const apiBudget = bundle?.quota_and_pools?.gemini_api_budget || bundle?.gemini_api_budget || null;
+    const apiBudget = bundle?.quota_and_pools?.gemini_api_budget || bundle?.gemini_api_budget || bundle?.api_budget || bootDoc?.gemini_api_budget || null;
+    const capInfo = typeof V9.PacerMath?.resolveApiCapInfo === "function" ? V9.PacerMath.resolveApiCapInfo(bundle || bootDoc, bootDoc) : null;
     const apiSt = String(apiBudget?.state || "").trim().toUpperCase();
-    const apiCfg = apiBudget && typeof apiBudget === "object" ? (apiBudget.configured !== false && apiSt !== "NOT CONFIGURED" && apiSt !== "UNCONFIGURED") : true;
-    const apiCap = apiCfg && Boolean(apiBudget?.spend_cap_reached || /cap.?reached/i.test(apiSt) || qs?.api_cap_reached);
+    const apiCfg = apiBudget && typeof apiBudget === "object"
+      ? (apiBudget.configured !== false && apiSt !== "NOT CONFIGURED" && apiSt !== "UNCONFIGURED")
+      : Boolean(capInfo?.configured || bundle?.api_cap_reached || (qs && (qs.api_configured === true || qs.api_cap_reached || qs.api_rem_pct != null || qs.api_5h_rem != null || qs.api_7d_rem != null)));
+    const apiCap = capInfo ? (apiCfg && capInfo.capped) : (apiCfg && Boolean(apiBudget?.spend_cap_reached || apiBudget?.spend_cap_latch?.is_capped || apiBudget?.spend_cap_latch?.active || /cap.?reached/i.test(apiSt) || qs?.api_cap_reached || bundle?.api_cap_reached));
     const apiWins = (apiBudget && typeof apiBudget === "object" && apiCfg) ? ["5h", "7d"].map((k) => apiWinRem(apiBudget.windows?.[k])).filter((v) => v != null) : [];
     const qsApi = [qs?.api_rem_pct, qs?.api_5h_rem, qs?.api_7d_rem].map(numOrNull).filter((v) => v != null).map(clampPct);
-    const gPct = pickPool(pools?.google, qs?.google_5h_rem, qs?.google_7d_rem);
-    const pPct = pickPool(pools?.claude, qs?.partner_5h_rem, qs?.partner_7d_rem);
+    const gBn = pickBn(pools?.google, qs?.google_5h_rem, qs?.google_7d_rem), pBn = pickBn(pools?.claude || pools?.partner, qs?.partner_5h_rem, qs?.partner_7d_rem);
     const apiPct = apiWins.length ? Math.min(...apiWins) : (qsApi.length ? Math.min(...qsApi) : null);
-    const fmt = (v) => (v != null && Number.isFinite(Number(v)) ? `${Math.round(Number(v))}%` : "--");
-    const nums = [gPct, pPct, apiCap ? 0 : apiPct].filter((v) => v != null && Number.isFinite(Number(v))).map(Number);
+    const fmt = (bn) => (bn.pct != null && Number.isFinite(Number(bn.pct)) ? `${Math.round(Number(bn.pct))}%${bn.is7d ? " (7d)" : ""}` : "--");
+    const fmtA = (v) => (v != null && Number.isFinite(Number(v)) ? `${Math.round(Number(v))}%` : "--");
+    const nums = [gBn.pct, pBn.pct, apiCap ? 0 : apiPct].filter((v) => v != null && Number.isFinite(Number(v))).map(Number);
     const minPct = nums.length ? Math.min(...nums) : 100;
     const tone = apiCap || minPct < 20 ? "fault" : (minPct < 25 ? "warn" : "");
-    return { text: `G ${fmt(gPct)} \u00b7 P ${fmt(pPct)} \u00b7 API ${apiCap ? "0% Cap Reached" : fmt(apiPct)}`, tone };
+    return { text: `G ${fmt(gBn)} \u00b7 P ${fmt(pBn)} \u00b7 API ${apiCap ? "0% Cap Reached" : fmtA(apiPct)}`, tone };
   }
   const clearElChildren = (el) => { if (!el) return; if (typeof el.replaceChildren === "function") el.replaceChildren(); else while (el.firstChild) el.removeChild(el.firstChild); };
   function setRepoSvgContent(targetEl, provider, size) {

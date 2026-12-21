@@ -250,28 +250,26 @@
     if (isBoot && !doc.quota_and_pools) {
       const qs = doc.quota_summary && typeof doc.quota_summary === "object" ? doc.quota_summary : {};
       const mkB = (v, sb, rt) => { const n = numOrNull(v); return n !== null ? { remaining_pct: n, has_active_reset: n < 99.95 && !sb, ...(rt ? { reset_time: rt } : {}) } : null; };
-      const g5 = mkB(qs.google_5h_rem, qs.standby_google, qs.google_5h_reset_time), gw = mkB(qs.google_7d_rem, false), p5 = mkB(qs.partner_5h_rem, qs.standby_claude, qs.partner_5h_reset_time), pw = mkB(qs.partner_7d_rem, false);
+      const g5 = mkB(qs.google_5h_rem, qs.standby_google, qs.google_5h_reset_time || qs.google_reset_time), gw = mkB(qs.google_7d_rem, false, qs.google_7d_reset_time);
+      const p5 = mkB(qs.partner_5h_rem, qs.standby_claude, qs.partner_5h_reset_time || qs.partner_reset_time), pw = mkB(qs.partner_7d_rem, false, qs.partner_7d_reset_time);
       const alive = Boolean(g5 || gw || p5 || pw), cd = numOrNull(qs.cooldown_remaining_seconds ?? doc.cooldown_remaining_seconds) || 0, l429 = qs.last_429_ts ?? doc.last_429_ts ?? null, c429 = numOrNull(qs.total_429_count ?? doc.total_429_count) || 0;
       const apiCap = Boolean(qs.api_cap_reached || doc.api_cap_reached || doc.gemini_api_budget?.spend_cap_latch?.is_capped), apiRst = qs.api_cap_reset_time || doc.api_cap_reset_time || doc.gemini_api_budget?.spend_cap_latch?.reset_time || "";
       bundleLike = { quota_summary: qs, api_cap_reached: apiCap, gemini_api_budget: doc.gemini_api_budget || (apiCap ? { spend_cap_latch: { is_capped: true, reset_time: apiRst }, spend_cap_reached: true } : undefined), quota_and_pools: { pools: { google: { bucket_5h: g5, bucket_weekly: gw, cooldown_remaining_seconds: cd, last_429_ts: l429, total_429_count: c429 }, claude: { bucket_5h: p5, bucket_weekly: pw } }, live_quota: { state: alive ? "LIVE" : "IDE_OFFLINE", ls_alive: alive, is_fresh: alive } } };
     }
     const st = computeOverallQuotaStatus(bundleLike), g5r = resolveActualRemainingPct(st.gPool.bucket_5h), gwr = resolveActualRemainingPct(st.gPool.bucket_weekly), p5r = resolveActualRemainingPct(st.pPool.bucket_5h), pwr = resolveActualRemainingPct(st.pPool.bucket_weekly);
-    const minRem = (a, b) => { const vs = [a, b].filter((x) => x !== null); return vs.length ? Math.min(...vs) : null; };
-    const gRem = minRem(g5r, gwr), pRem = minRem(p5r, pwr), fmtP = (lbl, r) => `${lbl} ${r !== null ? `${fmtRemText(r)}%` : "--"}`, isOff = gRem === null && pRem === null;
-    const valText = isOff ? "IDE Offline" : `${fmtP("Gemini", gRem)} \u00b7 ${fmtP("Partner", pRem)}`, shortValText = valText;
+    const pickBn = (r5, r7) => (V9.PacerMath?.resolvePoolBottleneck ? V9.PacerMath.resolvePoolBottleneck(r5, r7) : (r5 !== null && r7 !== null ? (r7 < r5 - 0.05 ? { pct: clampPct(r7), is7d: true } : { pct: clampPct(r5), is7d: false }) : (r7 !== null ? { pct: clampPct(r7), is7d: true } : { pct: r5 !== null ? clampPct(r5) : null, is7d: false })));
+    const gBn = pickBn(g5r, gwr), pBn = pickBn(p5r, pwr), isOff = gBn.pct === null && pBn.pct === null;
+    const fmtP = (lbl, bn, cmp) => `${lbl} ${bn.pct !== null ? `${fmtRemText(bn.pct)}%${bn.is7d ? (cmp ? " wk" : " (7d)") : ""}` : "--"}`;
+    const valText = isOff ? "IDE Offline" : `${fmtP("Gemini", gBn, false)} \u00b7 ${fmtP("Partner", pBn, false)}`, shortValText = isOff ? "IDE Offline" : `${fmtP("Gemini", gBn, true)} \u00b7 ${fmtP("Partner", pBn, true)}`;
     const pillText = st.pillState === "demo" ? "DEMO" : (!st.hasG || (st.isOff && !st.lq?.is_fresh) ? "IDE OFFLINE" : (st.isStale ? "STALE" : (st.pillHtml || "OK")));
-    const nowMs = Date.now();
-    let earliest = null;
-    [["5h", st.g5], ["7d", st.gw], ["5h", st.p5], ["7d", st.pw]].forEach(([win, b]) => {
-      if (!b || !b.has_active_reset || isExpiredResetBucket(b, nowMs)) return;
-      const ms = b.reset_time ? Date.parse(String(b.reset_time)) : (numOrNull(b.reset_epoch) !== null ? Number(b.reset_epoch) * 1000 : NaN);
-      if (Number.isFinite(ms) && ms > nowMs - 60000 && (!earliest || ms < earliest.ms)) earliest = { ms, win, b };
-    });
-    const anyUsed = [g5r, gwr, p5r, pwr].some((x) => x !== null && x < 99.95);
+    const nowMs = Date.now(), hasRst = (b) => { if (!b || !b.has_active_reset || isExpiredResetBucket(b, nowMs)) return null; const r = formatCompactReset(b); return r && r.short !== "Active" && r.short !== "100%" ? r : null; };
+    const usePSub = (gBn.pct === null || ((g5r === null || g5r >= 99.95) && (gwr === null || gwr >= 99.95))) && ((p5r !== null && p5r < 99.95) || (pwr !== null && pwr < 99.95));
+    const s5b = usePSub ? st.p5 : st.g5, s7b = usePSub ? st.pw : st.gw, s5r = usePSub ? p5r : g5r, s7r = usePSub ? pwr : gwr;
+    const r5 = hasRst(s5b), r7 = hasRst(s7b), fmtR = (r, verb) => (r ? (r.short === "soon" ? (verb ? "Resets soon" : "soon") : (verb ? `Resets in ${r.short}` : r.short)) : "");
+    const anyUsed = [g5r, gwr, p5r, pwr].some((x) => x !== null && x < 99.95), capTag = (pillText === "API Cap" || st.apiCapTag) ? (st.apiCapTag || "Provider Cap") : "";
     let subtext = "Waiting for IDE telemetry";
-    if (earliest) { const rst = formatCompactReset(earliest.b); subtext = rst.short === "soon" ? `Resets soon \u00b7 ${earliest.win}` : `Resets in ${rst.short} \u00b7 ${earliest.win}`; }
-    else if (anyUsed) subtext = `5h: Gemini ${g5r !== null ? `${fmtRemText(g5r)}%` : "--"}/Partner ${p5r !== null ? `${fmtRemText(p5r)}%` : "--"} \u00b7 7d: Gemini ${gwr !== null ? `${fmtRemText(gwr)}%` : "--"}/Partner ${pwr !== null ? `${fmtRemText(pwr)}%` : "--"}`;
-    else if (gRem !== null || pRem !== null) subtext = "All windows 100% standby";
+    if (r5 || r7 || anyUsed) subtext = `5h ${s5r !== null ? `${fmtRemText(s5r)}%` : "--"}${r5 ? ` (${fmtR(r5, true)})` : ""} \u00b7 7d ${s7r !== null ? `${fmtRemText(s7r)}%` : "--"}${r7 ? ` (${fmtR(r7, !r5)})` : ""}${capTag ? ` \u00b7 ${capTag}` : ""}`;
+    else if (gBn.pct !== null || pBn.pct !== null) subtext = capTag ? `All windows 100% standby \u00b7 ${capTag}` : "All windows 100% standby";
     const capNote = st.pillAria || (pillText && pillText !== "OK" ? pillText : "");
     const tip = `Live Pool Headroom \u00b7 Gemini 5h ${g5r !== null ? `${fmtRemText(g5r)}%` : "--"}, 7d ${gwr !== null ? `${fmtRemText(gwr)}%` : "--"} \u00b7 Partner 5h ${p5r !== null ? `${fmtRemText(p5r)}%` : "--"}, 7d ${pwr !== null ? `${fmtRemText(pwr)}%` : "--"}${capNote ? ` \u00b7 ${capNote}` : ""}`;
     return { valText, shortValText, pillText, pillAria: st.pillAria || "", pillState: st.pillState, state: st.cardState, subtext, tip };
@@ -475,18 +473,20 @@
     const below = (pk, thr) => Boolean(poolMap[pk] && typeof poolMap[pk] === "object" && [poolMap[pk].bucket_5h, poolMap[pk].bucket_weekly].some((b) => { const rem = resolveActualRemainingPct(b); return rem !== null && rem < thr; }));
     const isNear = inspectPools.some((pk) => below(pk, 20)), isLow = !isNear && inspectPools.some((pk) => below(pk, 25));
     const isDemo = Boolean(V9.state?.demoMode), isStale = !isDemo && stateCode === "STALE", isOff = !isDemo && (stateCode === "IDE_OFFLINE" || lq.ls_alive === false);
-    const bApi = bundle?.gemini_api_budget, apiCap = Boolean(bApi?.spend_cap_latch?.is_capped || bApi?.spend_cap_latch?.active || bApi?.spend_cap_reached || /^(CAP REACHED|CAP_REACHED|SPEND_CAP_REACHED)$/i.test(String(bApi?.state || "").trim()) || bundle?.quota_summary?.api_cap_reached || bundle?.api_cap_reached);
+    const capInfo = V9.PacerMath?.resolveApiCapInfo ? V9.PacerMath.resolveApiCapInfo(bundle) : null, bApi = bundle?.gemini_api_budget;
+    const apiCap = capInfo ? capInfo.capped : Boolean(bApi?.spend_cap_latch?.is_capped || bApi?.spend_cap_latch?.active || bApi?.spend_cap_reached || /^(CAP REACHED|CAP_REACHED|SPEND_CAP_REACHED)$/i.test(String(bApi?.state || "").trim()) || bundle?.quota_summary?.api_cap_reached || bundle?.api_cap_reached);
+    const apiCapTag = apiCap ? (capInfo?.shortTag || "Provider Cap") : "", apiCapDesc = apiCap ? (capInfo?.reason || "Provider monthly spend cap latched") : "";
     const rl = buildRateLimitInfo(bundle, gPool, pPool), isCd = rl?.rateState === "cooldown" || (rl?.cooldown || 0) > 0, recent = Boolean(rl?.recent && (rl.recentMs != null ? rl.recentMs <= 4 * 3600000 : rl.count429 > 0));
     let pillHtml = isDemo ? "DEMO" : "OK", pillAria = isDemo ? "Demo snapshot preview" : "", pillState = isDemo ? "demo" : "nominal", pillCls = isDemo ? "v9-qr-pill is-demo" : "v9-qr-pill is-ok", cardState = "nominal";
     if (!isDemo && (!hasG || (isOff && !lq.is_fresh))) { pillAria = ageShort ? `IDE OFFLINE \u00b7 ${ageShort}` : "IDE OFFLINE"; pillHtml = ageShort ? `<span class="v9-off-pfx">IDE </span>OFFLINE \u00b7 ${V9.escHtml(ageShort)}` : `<span class="v9-off-pfx">IDE </span>OFFLINE`; pillState = "muted"; pillCls = "v9-qr-pill"; }
     else if (isStale) { pillHtml = ageShort ? `STALE \u00b7 ${V9.escHtml(ageShort)}` : "STALE"; pillState = "warn"; pillCls = "v9-qr-pill"; cardState = "warn"; }
     else if (isNear) { pillHtml = "NEAR LIMIT"; pillState = "fault"; pillCls = "v9-qr-pill"; cardState = "warn"; }
     else if (isLow) { pillHtml = "LOW LEFT"; pillState = "warn"; pillCls = "v9-qr-pill"; cardState = "warn"; }
-    else if (!isDemo && isCd && apiCap) { pillHtml = "Cooldown"; pillAria = `IDE Cooldown \u00b7 ${rl.rateText} \u00b7 Gemini API monthly cap reached`; pillState = "warn"; pillCls = "v9-qr-pill"; cardState = "warn"; }
+    else if (!isDemo && isCd && apiCap) { pillHtml = "Cooldown"; pillAria = `IDE Cooldown \u00b7 ${rl.rateText} \u00b7 ${apiCapDesc}`; pillState = "warn"; pillCls = "v9-qr-pill"; cardState = "warn"; }
     else if (!isDemo && isCd) { pillHtml = "Cooldown"; pillAria = `IDE Cooldown \u00b7 ${rl.rateText}`; pillState = "warn"; pillCls = "v9-qr-pill"; cardState = "warn"; }
-    else if (!isDemo && apiCap) { pillHtml = "API Cap"; pillAria = recent ? `IDE healthy \u00b7 Gemini API monthly cap reached \u00b7 ${rl.rateText}` : "IDE healthy \u00b7 Gemini API monthly cap reached"; pillState = "warn"; pillCls = "v9-qr-pill"; cardState = recent ? "warn" : "nominal"; }
+    else if (!isDemo && apiCap) { pillHtml = "API Cap"; pillAria = recent ? `IDE healthy \u00b7 ${apiCapDesc} \u00b7 ${rl.rateText}` : `IDE healthy \u00b7 ${apiCapDesc}`; pillState = "warn"; pillCls = "v9-qr-pill"; cardState = recent ? "warn" : "nominal"; }
     else if (!isDemo && recent) { pillHtml = "Rate Limit"; pillAria = `Recent rate limit \u00b7 ${rl.rateText}`; pillState = "warn"; pillCls = "v9-qr-pill"; cardState = "warn"; }
-    return { hasG, gPool, pPool, g5, gw, p5, pw, lq, activePools, isStale, isOff, isDimmed: Boolean(hasG && (isStale || (isOff && !lq.is_fresh))), pillHtml, pillAria, pillState, pillCls, cardState };
+    return { hasG, gPool, pPool, g5, gw, p5, pw, lq, activePools, isStale, isOff, isDimmed: Boolean(hasG && (isStale || (isOff && !lq.is_fresh))), apiCapTag, apiCapDesc, pillHtml, pillAria, pillState, pillCls, cardState };
   }
   function renderQuotaResetsCard() { return ""; }
   V9.QuotaCards = {
