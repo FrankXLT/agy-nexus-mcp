@@ -13,6 +13,7 @@ from agy_nexus.config import (
     AGY_BG_DIR, AGY_BRAIN_DIR, AGY_CONFIG_DIR, AGY_DB_FILE, AGY_GITLAB_DIR,
     AGY_PRESENCE_DIR, AGY_PROJECTS_DIR, SESSION_STATE, get_antigravity_config_repo, get_workspace_pillar_roots,
 )
+from agy_nexus.handoff_queue_store import _strip_ws_uri
 from agy_nexus.lane_guard import is_archived_project_record, is_archived_workspace_path
 from agy_nexus.media_discovery import clean_truncated_backticks, parse_iso_epoch
 from agy_nexus.retirement import is_session_retired
@@ -71,7 +72,8 @@ def _load_projects_map() -> dict[str, dict[str, Any]]:
                 git_folder = res.get("gitFolder") or {}
                 uri = (git_folder.get("folderUri") if isinstance(git_folder, dict) else "") or res.get("folderUri") or ""
                 if uri:
-                    raw_paths.append(str(uri).replace("file://", "").rstrip("/"))
+                    if cleaned_uri := _strip_ws_uri(str(uri)):
+                        raw_paths.append(cleaned_uri)
             if is_archived_project_record(data, raw_paths):
                 continue
             paths = [p for p in raw_paths if not is_archived_workspace_path(p)]
@@ -88,7 +90,7 @@ def resolve_canonical_project_for_workspace(ws_path: str, project_hint: str = ""
     if hint_clean and hint_clean in proj_map:
         return hint_clean, str(proj_map[hint_clean].get("name") or hint_clean)
 
-    ws_clean = re.sub(r"^file://", "", (ws_path or "").strip()).rstrip("/")
+    ws_clean = _strip_ws_uri(ws_path)
     alt_ws = ""
     if "/worktrees/" in ws_clean:
         m_wt = re.search(r"/worktrees/([^/]+)", ws_clean)
@@ -371,7 +373,7 @@ def _build_session_entry(
     try:
         workspace_uris_list = json.loads(raw_uris) if raw_uris else []
         if workspace_uris_list and isinstance(workspace_uris_list, list):
-            clean_uris = [re.sub(r"^file://", "", str(u)).rstrip("/") for u in workspace_uris_list if u]
+            clean_uris = [cu for u in workspace_uris_list if u and (cu := _strip_ws_uri(str(u)))]
             workspace_path = pick_primary_workspace_uri(clean_uris, title, project_id)
     except Exception:
         pass
