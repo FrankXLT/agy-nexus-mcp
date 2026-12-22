@@ -1,6 +1,6 @@
 # Tools, Roles & Price Book
 
-Complete technical reference for **AGY-Nexus MCP (`v5.4.4`)**: all **28 MCP tools** across both doorways, the **12 synced subagent roles**, runtime environment variables and state paths, HTTP/ASGI ports and endpoints, the active US subscription & API rate book, and terminal telemetry formats.
+Complete technical reference for **AGY-Nexus MCP (`v5.4.5`)**: all **28 MCP tools** across both doorways, the **12 synced subagent roles**, runtime environment variables and state paths, HTTP/ASGI ports and endpoints, the active US subscription & API rate book, and terminal telemetry formats.
 
 ---
 
@@ -151,7 +151,7 @@ All 12 canonical definitions live in [`agents/`](../agents/README.md) and sync t
 | `:8765` (HTTP/ASGI) | `/github-webhook-sync` | Webhook secret verification | Optional GitHub webhook sync proxy. |
 | Static (`web/site/` -> `/site/`) | `./`, `./demo/`, `./docs/` (`build/gh-pages/`) | Zero-leak static build (`scan_showcase_privacy`) | Three-route public project site (Overview, Interactive Demo, Docs Hub). |
 | `:8098` (Loopback) | `POST /agentapi`, `GET /health` | `X-Bridge-Token` + `HOST_BRIDGE_ALLOWED_CIDRS` | Host Companion for Language Server discovery, `60s` quota polling, and wakeups. |
-| `--stdio` (`0` ports) | `ghcr.io/frankxlt/agy-nexus-mcp:5.4.4 --stdio` | `nxl_` lease for private tools (`tools_praxis --stdio` local) | Zero-stdout JSON-RPC subprocess mode for local IDEs and MCP Inspector. |
+| `--stdio` (`0` ports) | `ghcr.io/frankxlt/agy-nexus-mcp:5.4.5 --stdio` | `nxl_` lease for private tools (`tools_praxis --stdio` local) | Zero-stdout JSON-RPC subprocess mode for local IDEs and MCP Inspector. |
 
 ### Host Companion Actions & CLI Entrypoints
 
@@ -190,11 +190,14 @@ Rates and tiers below reflect `src/agy_nexus/data/model_catalog.json` and `src/a
 
 | Model | Pool | Reasoning Tiers | `MODEL_PLACEHOLDER_*` Registry | Target (`Ultra 20x` / `5x`) |
 | :--- | :--- | :--- | :--- | :---: |
-| **Gemini 4 Carbon** | Google 20x | Low, Medium, High | `M438` (Low), `M437` (Medium), `M427` (High) | `30%` / `25%` |
+| **Gemini 4 Hydrogen** | Google 20x | Low, Medium, High, XHigh | `M527` (Low), `M526` (Medium), `M525` (High), `M528` (XHigh) | `45%` / `38%` |
+| **Gemini 4 Carbon** | Google 20x | Low, Medium, High | `M438` (Low), `M437` (Medium), `M427` (High) | `20%` / `17%` |
 | **Gemini 4 Neon** | Google 20x | Low, Medium, High, XHigh | `M534` (Low), `M533` (Medium), `M532` (High), `M535` (XHigh) | `20%` / `15%` |
-| **Gemini 4 Hydrogen** | Google 20x | Low, Medium, High, XHigh | `M527` (Low), `M526` (Medium), `M525` (High), `M528` (XHigh) | `40%` / `35%` |
-| **Claude Opus 5.5** | Partner 1x | Low, Medium, High | `M400` (Low), `M401` (Medium), `M402` (High) | `3%` / `8%` |
+| **Gemini Helium** | Google 20x | Low, Medium, High, XHigh | `M558` (Low), `M557` (Medium), `M556` (High), `M559` (XHigh) | `5%` / `5%` |
 | **Claude Sonnet 5.5** | Partner 1x | Low, Medium, High | `M403` (Low), `M404` (Medium), `M405` (High) | `7%` / `17%` |
+| **Claude Opus 5.5** | Partner 1x | Low, Medium, High | `M400` (Low), `M401` (Medium), `M402` (High) | `3%` / `8%` |
+
+*(Three retired/legacy catalog slots remain registered at `0%` target allocation for historical attribution, preserving `90/10` on Ultra 20x and `75/25` on Ultra 5x.)*
 
 For historical rate epochs and retired-model schedules, see [`PRICING_HISTORY.md`](PRICING_HISTORY.md).
 
@@ -208,7 +211,7 @@ Terminal MCP callers (`get_session_tree` and `manage_background_run`) emit fixed
 
 ```text
 ╔══════════════════════════════════════════════════════════════════════════╗
-║ AGY-NEXUS v5.4.4 // PROJECT -> CHAT -> SESSION ID HIERARCHY (COPY-READY) ║
+║ AGY-NEXUS v5.4.5 // PROJECT -> CHAT -> SESSION ID HIERARCHY (COPY-READY) ║
 ╠══════════════════════════════════════════════════════════════════════════╣
 ║ SLOTS: 3 | STAGED: 0 | IN-WORK: 3 | PINNED: 24 | TTL: 119.5m             ║
 ║ 3-2-1 BACKUP: a83e7f8 (SYNCED ✓ · 23763.1 KB · 2h ago)                   ║
@@ -237,7 +240,7 @@ Terminal MCP callers (`get_session_tree` and `manage_background_run`) emit fixed
 
 ```text
 ════════════════════════════════════════╤═══════════════════════════════
-AGY-NEXUS v5.4.4 // 91d (Dec 2 ◄── Sep  ┆ Up to Date (v5.4.4)
+AGY-NEXUS v5.4.5 // 91d (Dec 2 ◄── Sep  ┆ Up to Date (v5.4.5)
 ════════════════════════════════════════╪═══════════════════════════════
 GOOGLE 20x :  90.4% [████████┼█] HEALTHY┆ 0x 429s | Ultra-20x (T:>=90%)
 PARTNER 1x :   9.6% [░┼░░░░░░░░] OK     ┆ 88.0% Wk Left | Lim <=14.3%/d
@@ -258,7 +261,7 @@ Sonnet 5.5  [█░░░░░░░░░░░░░]  8.2%   8,232   1.4B   
 
 ```text
 ════════════════════════════════════════
-AGY-NEXUS v5.4.4 // 91d (Dec 2 ◄── Sep
+AGY-NEXUS v5.4.5 // 91d (Dec 2 ◄── Sep
 ════════════════════════════════════════
 G-20x:  90% [████████┼█] OK | 0x 429s
 P-1x :  10% [░┼░░░░░░░░] OK | 88% WkLft

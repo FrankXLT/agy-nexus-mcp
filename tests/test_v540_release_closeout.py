@@ -228,19 +228,19 @@ def test_v540_release_metadata_showcase_and_sw_parity() -> None:
     """Verify v5.4.0 version alignment across package, changelog, roadmap, web shell, and showcase."""
     import agy_nexus
 
-    assert agy_nexus.__version__ == "5.4.4"
-    assert 'version = "5.4.4"' in (REPO_ROOT / "pyproject.toml").read_text(encoding="utf-8")
+    assert agy_nexus.__version__ == "5.4.5"
+    assert 'version = "5.4.5"' in (REPO_ROOT / "pyproject.toml").read_text(encoding="utf-8")
     srv = json.loads((REPO_ROOT / "server.json").read_text(encoding="utf-8"))
-    assert srv["version"] == "5.4.4" and srv["packages"][0]["identifier"].endswith(":5.4.4")
+    assert srv["version"] == "5.4.5" and srv["packages"][0]["identifier"].endswith(":5.4.5")
     ch = (REPO_ROOT / "CHANGELOG.md").read_text(encoding="utf-8")
-    assert "## [5.4.4]" in ch and "## [5.4.3]" in ch and "## [5.4.1]" in ch and "## [5.4.0]" in ch and ch.index("## [5.4.4]") < ch.index("## [5.4.3]") < ch.index("## [5.4.1]") < ch.index("## [5.4.0]") < ch.index("## [5.3.2]")
+    assert "## [5.4.5]" in ch and "## [5.4.3]" in ch and "## [5.4.1]" in ch and "## [5.4.0]" in ch and ch.index("## [5.4.5]") < ch.index("## [5.4.3]") < ch.index("## [5.4.1]") < ch.index("## [5.4.0]") < ch.index("## [5.3.2]")
     rm = (REPO_ROOT / "docs" / "ROADMAP.md").read_text(encoding="utf-8")
     shipped = rm.split("## [Shipped]", 1)[1].split("## [Planned]", 1)[0]
-    assert "### NEXUS-5.4.4" in shipped and "### NEXUS-5.4.3" in shipped and "### NEXUS-5.4.1" in shipped and "### NEXUS-5.4.0" in shipped
+    assert "### NEXUS-5.4.5" in shipped and "### NEXUS-5.4.3" in shipped and "### NEXUS-5.4.1" in shipped and "### NEXUS-5.4.0" in shipped
     if "## [Planned]" in rm:
         planned = rm.split("## [Planned]", 1)[1]
-        assert "### NEXUS-5.4.4" not in planned and "### NEXUS-5.4.3" not in planned and "### NEXUS-5.4.1" not in planned and "### NEXUS-5.4.0" not in planned
-    assert 'CACHE_NAME = "agy-nexus-v5.4.4"' in (WEB_DIR / "sw.js").read_text(encoding="utf-8")
+        assert "### NEXUS-5.4.5" not in planned and "### NEXUS-5.4.3" not in planned and "### NEXUS-5.4.1" not in planned and "### NEXUS-5.4.0" not in planned
+    assert 'CACHE_NAME = "agy-nexus-v5.4.5"' in (WEB_DIR / "sw.js").read_text(encoding="utf-8")
     for rel in ("index.html", "v9/index.html", "site/index.html", "site/docs.html", "demo_snapshot.js"):
         txt = (WEB_DIR / rel).read_text(encoding="utf-8")
-        assert "5.4.4" in txt, f"Missing 5.4.4 in web/{rel}"
+        assert "5.4.5" in txt, f"Missing 5.4.5 in web/{rel}"

@@ -4,6 +4,15 @@ All notable changes to **AGY-Nexus MCP** (`agy-nexus-mcp`) are documented in thi
 
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [5.4.5] — 2026-12-21
+
+### Changed
+- **Hydrogen-First Model Target Guide Rebalance (`model_catalog.json`, `cost_ledger.json`, `docs/PRICING_HISTORY.md`, `web/v9/v9_demo_quota.js`)**:
+  - Advanced the bundled Price Book to **Catalog Revision `4`** (`2026-12-21`) and rebalanced locked `antigravity_ide.target_pct` guide markers to match the 12-role Hydrogen-first roster while keeping the `90/10` (`ultra-20x`) and `75/25` (`ultra-5x`) pool ratios unchanged.
+  - **`ultra-20x` (`90%` Google / `10%` Partner)**: Gemini 4 Hydrogen `45%` (was `10%`), Gemini 4 Carbon `20%` (was `25%`), Gemini 4 Neon `20%`, Gemini Helium `5%` (was `35%`, opt-in `rapid-prototyper` spikes), Claude Sonnet 5.5 `7%`, Claude Opus 5.5 `3%`, legacy retired slots `0%`.
+  - **`ultra-5x` (`75%` Google / `25%` Partner)**: Gemini 4 Hydrogen `38%` (was `10%`), Gemini 4 Carbon `17%` (was `20%`), Gemini 4 Neon `15%`, Gemini Helium `5%` (was `30%`), Claude Sonnet 5.5 `17%`, Claude Opus 5.5 `8%`, legacy retired slots `0%`.
+- **Docs, Demo Snapshot, Showcase & Regression Tests**: Updated `WF-03`, `WF-06`, `WF-08`, and `WF-09` baselines, `docs/REFERENCE.md`, `docs/ROADMAP.md`, `web/demo_snapshot.js`, `build/gh-pages/`, and PWA cache tags (`agy-nexus-v5.4.5`), archived `v4.0.2` into `docs/CHANGELOG_ARCHIVE.md` to stay under the `450`-line changelog budget, and added `tests/test_v545_target_guide_rebalance.py`.
+
 ## [5.4.4] — 2026-12-21
 
 ### Fixed & Improved
@@ -412,16 +421,4 @@ Rolls up pull requests 4 through 6 and Steps 1 through 5B on `develop`.
 - **Docs & PWA Cache Sync (`docs/WORKFLOWS.md`, `web/sw.js`, `src/agy_nexus/web_routes.py`, `web/demo_snapshot.js`)**:
   - Registered `v9_table_sort.js` and `v9_tables_and_rail.css` in `PWA_ASSETS` and `web/sw.js` (`CACHE_NAME = "agy-nexus-v4.0.3"`, `?v=4.0.3`), updated Workflow 6 in `docs/WORKFLOWS.md`, and refreshed `demo_snapshot.js` + `build/gh-pages/` (`0` leaks).
 
-## [4.0.2] — 2026-11-22
-
-### Fixed
-- **Activity Heatmap Quartiles Across Metrics (`web/v9/v9_heatmap.js`, `src/agy_nexus/stats.py`)**:
-  - Replaced linear max-day threshold ratios (`0.16 / 0.38 / 0.65`) on `Tokens` and `$ Cost` with uniform empirical non-zero quartiles (`computeQuartiles`, `P25 / P50 / P75`) over active in-window days (falling back to non-future 52-week strip days when `< 4` positive days exist in window), eliminating October/early-November washout on spike days so `Steps`, `Tokens`, and `$ Cost` match `Model Workload (Daily)`.
-- **Out-of-Window Desaturation & Contrast (`web/v9/v9_analytics.css`, `web/v9/v9_heatmap.js`)**:
-  - Updated `.v9-heat-cell.is-out` (`filter: grayscale(0.92); opacity: 0.28;`, `0.42` for `data-level="0"`, restoring `grayscale(0.25); opacity: 0.85;` on hover) across all 4 themes (`Pure White`, `Warm Paper`, `Dark Paper`, `Obsidian`) so out-of-window cells clearly recede behind vibrant in-window days.
-- **Full-Width Trailing 52w Strip & 1st-of-Month Headers (`src/agy_nexus/stats.py`, `web/v9/v9_heatmap.js`, `web/v9/v9_analytics.css`)**:
-  - Anchored trailing `364`-day (`52w–53w` Mon–Sun) heatmap strip at `end_d` for both `to_date` (`MTD` / `QTD` / `YTD` / `Last Month`) and `rolling` presets without popping into `47w` or leaving a right-hand gap (`repeat(keepCols, minmax(10px, 1fr))` shared across `.v9-heat-months` and `.v9-heat-grid`, `2px` mobile gap for `<= 560px` `26w` zero-scroll fit), and anchored `buildMonthLabels(cols)` directly onto the week containing the `1st` (`"-01"`) of each month.
-- **Docs, Cache & Showcase Refresh (`docs/WORKFLOWS.md`, `web/sw.js`, `web/demo_snapshot.js`)**:
-  - Documented Activity Heatmap invariants in `docs/WORKFLOWS.md` Workflow 6, bumped PWA cache (`agy-nexus-v4.0.2`, `?v=4.0.2`), refreshed `demo_snapshot.js`, `build/gh-pages/` (`0` leaks), and dashboard screenshots.
-
-> Older releases (`v1.0.0` – `v4.0.1`) are archived in [`docs/CHANGELOG_ARCHIVE.md`](docs/CHANGELOG_ARCHIVE.md).
+> Older releases (`v1.0.0` – `v4.0.2`) are archived in [`docs/CHANGELOG_ARCHIVE.md`](docs/CHANGELOG_ARCHIVE.md).

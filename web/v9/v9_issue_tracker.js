@@ -23,8 +23,8 @@
   }
   function getInstalledVersion() {
     const st = V9.state || {};
-    const raw = st.version || st.releaseInfo?.installed_version || st.bundle?.version_info?.installed_version || st.bundle?.code_health?.version?.installed || st.bundle?.version || "5.4.4";
-    return asciiClean(String(raw).replace(/^v/i, ""), "5.4.4");
+    const raw = st.version || st.releaseInfo?.installed_version || st.bundle?.version_info?.installed_version || st.bundle?.code_health?.version?.installed || st.bundle?.version || "5.4.5";
+    return asciiClean(String(raw).replace(/^v/i, ""), "5.4.5");
   }
   function relativeTime(isoOrMs) {
     const raw = typeof isoOrMs === "string" ? isoOrMs.trim() : isoOrMs;

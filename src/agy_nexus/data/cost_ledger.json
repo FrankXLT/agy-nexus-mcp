@@ -1,7 +1,7 @@
 {
   "schema_version": 1,
-  "catalog_revision": 3,
-  "updated_at": "2026-12-18",
+  "catalog_revision": 4,
+  "updated_at": "2026-12-21",
   "currency": "USD",
   "micros_per_usd": 1000000,
   "tokens_per_rate_unit": 1000000,

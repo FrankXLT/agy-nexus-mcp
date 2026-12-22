@@ -27,11 +27,11 @@ Companion runbook to [WORKFLOWS.md](../WORKFLOWS.md) covering GHCR/stdio/OIDC pu
 ---
 
 <a id="wf-08"></a>
-## WF-08 — Shared Price Book Sync, Subagent Model Adjudication & Unmapped Barcode Alerts (`v4.1.0 / v5.0.0 / v5.2.1 / v5.3.1`)
+## WF-08 — Shared Price Book Sync, Subagent Model Adjudication & Unmapped Barcode Alerts (`v4.1.0 / v5.0.0 / v5.2.1 / v5.3.1 / v5.4.5`)
 
 ### Two-File Price Book, Security Validator & Override Lifecycle
-- **Two-File Ground Truth (`v4.1.0`)**:
-  - `src/agy_nexus/data/model_catalog.json` stores `catalog_revision` + `updated_at` and separates `public_api` specs (`262,144` curated output floor) from locked `antigravity_ide` tier metadata.
+- **Two-File Ground Truth (`v4.1.0` / `v5.4.5`)**:
+  - `src/agy_nexus/data/model_catalog.json` stores `catalog_revision` (`4`, `2026-12-21`) + `updated_at` and separates `public_api` specs (`262,144` curated output floor) from locked `antigravity_ide` tier metadata (Hydrogen-first `target_pct`: `45/20/20/5` Google & `7/3` Partner on `ultra-20x`, `38/17/15/5` & `17/8` on `ultra-5x`, preserving `90/10` and `75/25`).
   - `src/agy_nexus/data/cost_ledger.json` stores `rate_epochs` compiled deterministically into `docs/PRICING_HISTORY.md` (`scripts/catalog_sync.py --render-docs`), documented in `src/agy_nexus/data/README.md` and `.github/WORKFLOWS_GOVERNANCE.md`.
 - **Defense-in-Depth Validator (`catalog_validator.py`)**:
   - Enforces Draft 2020-12 JSON schemas (`additionalProperties: false`, `0 <= rate <= 500_000_000`), `<= 256 KB` stored cap (`16 MiB` temporary `models.dev` feed cap), `NaN`/`Infinity`/duplicate-key checks, anti-XSS/bidi/Markdown-injection checks, and `https://`-only vendor host allowlisting across `--validate-strict`, CI, `accept_catalog_override`, and `load_model_catalog`.
