@@ -18,52 +18,34 @@
 
   function clearWatcher(map, id) { const u = map.get(id); if (typeof u === "function") u(); map.delete(id); }
 
-  function disposeChartEntry(id) {
-    const ex = chartMap.get(id);
-    if (ex && !ex.isDisposed()) ex.dispose();
-    chartMap.delete(id); clearWatcher(resizeMap, id);
-  }
-
+  function disposeChartEntry(id) { const ex = chartMap.get(id); if (ex && !ex.isDisposed()) ex.dispose(); chartMap.delete(id); clearWatcher(resizeMap, id); }
   function measureSizeDelta(host, chart) {
     const w = Math.round(host.clientWidth || 0), h = Math.round(host.clientHeight || 0);
     const cw = chart?.getWidth ? Math.round(chart.getWidth() || 0) : 0, ch = chart?.getHeight ? Math.round(chart.getHeight() || 0) : 0;
     return { w, h, mismatch: cw <= 0 || ch <= 0 || Math.abs(cw - w) > 1 || Math.abs(ch - h) > 1 };
   }
-
   function ensureChartSize(host, chart) {
     if (!chart || chart.isDisposed() || !isHostMeasurable(host)) return;
-    const { w, h, mismatch } = measureSizeDelta(host, chart);
-    if (mismatch) chart.resize({ width: w, height: h });
+    const { w, h, mismatch } = measureSizeDelta(host, chart); if (mismatch) chart.resize({ width: w, height: h });
   }
-
   function scheduleLayoutSync() {
     if (layoutSyncRaf) return;
     layoutSyncRaf = requestAnimationFrame(() => { layoutSyncRaf = 0; if (V9.state.bundle) syncChartsOnLayout(V9.state.bundle); });
   }
-
   function bindHostWatcher(map, id, host, handler) {
-    clearWatcher(map, id);
-    if (!host) return;
+    clearWatcher(map, id); if (!host) return;
     const ro = typeof window.ResizeObserver === "function" ? new window.ResizeObserver(handler) : null;
-    if (ro) ro.observe(host);
-    window.addEventListener("resize", handler);
+    if (ro) ro.observe(host); window.addEventListener("resize", handler);
     map.set(id, () => { if (ro) ro.disconnect(); window.removeEventListener("resize", handler); });
   }
-
   function watchUntilVisible(id, host) {
-    bindHostWatcher(pendingMap, id, host, () => {
-      if (host.isConnected !== false && isHostMeasurable(host)) { clearWatcher(pendingMap, id); scheduleLayoutSync(); }
-    });
+    bindHostWatcher(pendingMap, id, host, () => { if (host.isConnected !== false && isHostMeasurable(host)) { clearWatcher(pendingMap, id); scheduleLayoutSync(); } });
   }
-
   function attachResizeWatcher(id, host, chart) {
     bindHostWatcher(resizeMap, id, host, () => {
       if (!chart || chart.isDisposed() || host.isConnected === false || !isHostMeasurable(host)) return;
       const { w, h, mismatch } = measureSizeDelta(host, chart);
-      if (mismatch) {
-        chart.resize({ width: w, height: h });
-        if (V9.state.bundle) scheduleRealign();
-      }
+      if (mismatch) { chart.resize({ width: w, height: h }); if (V9.state.bundle) scheduleRealign(); }
     });
   }
 
@@ -127,9 +109,20 @@
     return { dates: dates.slice(first, last + 1), layers: sliced };
   }
 
-  function binSeriesForDisplay(rawDates, layersObj, keys, keepEmpty = false) {
+  const toPlotW = (cw) => { const n = Number(cw || 0); return n > 0 ? (V9.PeriodGrid?.containerToPlotWidth ? V9.PeriodGrid.containerToPlotWidth(n) : Math.max(200, Math.round(n - 68))) : 0; };
+
+  function binSeriesForDisplay(rawDates, layersObj, keys, keepEmpty = false, opts = {}) {
     const dates = Array.isArray(rawDates) ? rawDates : [];
     if (!dates.length) return { dates: [], layers: layersObj || {}, binNote: "" };
+    const PG = V9.PeriodGrid;
+    if (PG && typeof PG.binSeries === "function") {
+      const st = V9.state || {}, tf = st.timeframe || "month", mode = st.mode || "to_date";
+      const plotW = (Number(opts?.plotWidth) > 0 ? Number(opts.plotWidth) : 0) || (Number(opts?.containerWidth) > 0 ? toPlotW(opts.containerWidth) : 0) || PG.measureActivePlotWidth?.() || 0;
+      const subDayAvailable = dates.some((d) => /(?:T|\s)\d{2}(?::\d{2})?$/.test(String(d || "")));
+      const reqRes = st.resolution || PG.defaultResolutionFor(tf, mode, st.bundle, plotW);
+      const effRes = PG.autoCoarsenResolution(tf, mode, reqRes, plotW, { bundle: st.bundle, offset: st.offset || 0, subDayAvailable });
+      return PG.binSeries(dates, layersObj, keys, effRes, { keepEmpty, plotWidth: plotW });
+    }
     const daySet = new Set();
     let hasHours = false;
     dates.forEach((d) => { const s = String(d || ""); if (/\s\d{2}:00$/.test(s)) hasHours = true; daySet.add(s.slice(0, 10)); });
@@ -166,11 +159,13 @@
     const activeKeys = soloKey ? keys.filter((k) => k === soloKey) : keys;
     const fbCol = (i) => (typeof V9.getSeriesColor === "function" ? V9.getSeriesColor(i) : "#2563EB");
     const binCount = activeKeys.reduce((mx, k) => Math.max(mx, Array.isArray(layersObj?.[k]) ? layersObj[k].length : 0), 0);
-    const borderRadius = binCount > 31 ? 0 : [1, 1, 0, 0];
     const tok = tokens && (tokens.barSeam || tokens.surface) ? tokens : readThemeTokens(), seam = tok.barSeam || tok.surface || (isDarkTheme() ? "#0F172A" : "#FFFFFF");
+    const fbSeam = V9.UiShared?.resolveBarSeamStyle ? V9.UiShared.resolveBarSeamStyle(seam) : { borderColor: seam, borderWidth: 1 };
+    const ds = V9.UiShared?.resolveBarDensityStyle ? V9.UiShared.resolveBarDensityStyle(seam, binCount, 28) : (fbSeam.borderWidth === 0 ? { ...fbSeam, borderRadius: 0, barMaxWidth: null, barCategoryGap: "0%", barGap: "0%" } : { ...fbSeam, borderRadius: binCount > 31 ? 0 : [1, 1, 0, 0], barMaxWidth: 28 });
+    const layout = { ...(ds.barMaxWidth != null ? { barMaxWidth: ds.barMaxWidth } : {}), ...(ds.barCategoryGap !== undefined ? { barCategoryGap: ds.barCategoryGap } : {}), ...(ds.barGap !== undefined ? { barGap: ds.barGap } : {}) };
     return activeKeys.map((k, idx) => ({
-      name: labelsMap[k] || k, type: "bar", stack: "total", large: true, barMaxWidth: 28, emphasis: { focus: "series" },
-      itemStyle: { color: colorsMap[k] || fbCol(idx), borderColor: seam, borderWidth: 1, borderRadius },
+      name: labelsMap[k] || k, type: "bar", stack: "total", large: true, ...layout, emphasis: { focus: "series" },
+      itemStyle: { color: colorsMap[k] || fbCol(idx), borderColor: ds.borderColor, borderWidth: ds.borderWidth, borderRadius: ds.borderRadius },
       data: Array.isArray(layersObj[k]) ? layersObj[k] : [],
     }));
   }
@@ -289,7 +284,8 @@
     const st = (V9.state = V9.state || {}), useCost = metric === "cost", useTok = metric === "tokens", isLivePeriod = isLivePeriodBundle(b);
     const mSeries = b.model_series || {}, mKeys = mSeries.keys || [];
     const mRawLayers = useCost ? (mSeries.cost_layers || mSeries.token_layers || mSeries.layers || {}) : (useTok ? (mSeries.token_layers || mSeries.layers || {}) : (mSeries.layers || {}));
-    const mBinned = binSeriesForDisplay(mSeries.dates || [], mRawLayers, mKeys, Boolean(b?.project_scope));
+    const plotW = toPlotW(fullW);
+    const mBinned = binSeriesForDisplay(mSeries.dates || [], mRawLayers, mKeys, Boolean(b?.project_scope), { plotWidth: plotW });
     const modelRows = [b.model_usage_vs_target, b.model_balance, b.model_breakdown, b.project_scope?.model_breakdown].find((a) => Array.isArray(a) && a.length) || [];
     const mLabels = {}, mColors = {}, lblToKey = {}, mPools = {};
     mKeys.forEach((k, idx) => {
@@ -308,7 +304,8 @@
       QC.bindCaretToggle?.(() => { if (st.bundle) renderModelChart(st.bundle); });
       const explicitBins = isLivePeriod ? null : extractExplicitBins(st.quotaBinsCache);
       const cw = buildCaretWeights(mBinned.dates.length, mKeys, mBinned.layers, mPools, modelRows, effectiveSolo, useCost, useTok);
-      const overlay = (isLivePeriod || explicitBins) ? QC.buildChartOverlay?.(mBinned.dates, t, { soloModel: effectiveSolo, bundle: b, stepHours: mBinned.binNote === "1h" ? 1 : 24, isLivePeriod, ...cw, ...(explicitBins ? { binsPayload: explicitBins } : {}) }) : null;
+      const hideDots = Boolean(mBinned.hideDots || V9.PeriodGrid?.shouldHideDotsForBars?.(mBinned.dates.length, plotW));
+      const overlay = (isLivePeriod || explicitBins) ? QC.buildChartOverlay?.(mBinned.dates, t, { soloModel: effectiveSolo, bundle: b, stepHours: mBinned.stepHours || (mBinned.binNote === "1h" ? 1 : 24), hideDots, isLivePeriod, ...cw, ...(explicitBins ? { binsPayload: explicitBins } : {}) }) : null;
       if (overlay && overlay.rightYAxis && overlay.scatterSeries) {
         optModel.yAxis = [optModel.yAxis, overlay.rightYAxis]; optModel.series.push(overlay.scatterSeries);
         optModel.grid.right = Math.max(Number(optModel.grid?.right || 16), 44);
@@ -321,19 +318,20 @@
   }
 
   function buildPrimaryDailyOptions(b, metric, t, fullW) {
-    const st = (V9.state = V9.state || {}), useCost = metric === "cost", useTok = metric === "tokens", unit = useCost ? "USD" : (useTok ? "tokens" : "steps");
+    const st = (V9.state = V9.state || {}), useCost = metric === "cost", useTok = metric === "tokens", unit = useCost ? "USD" : (useTok ? "tokens" : "steps"), plotW = toPlotW(fullW);
     const mDates = (b.model_series && b.model_series.dates) || [], optModel = buildModelChartOption(b, metric, t, fullW, unit);
     const sSeries = b.subagent_series || {}, sKeys = sSeries.keys || [], sColors = {}, subMeta = {}, normRole = (r) => (typeof V9.resolveCanonicalRole === "function" ? (V9.resolveCanonicalRole(r) || r) : r);
     (b.subagent_list || b.project_scope?.subagent_list || []).forEach((item) => { if (item && item.role) { const rk = normRole(item.role); if (!subMeta[rk] || item.role === rk) subMeta[rk] = item; } });
     const sRawLayers = useCost ? (sSeries.cost_layers || sSeries.token_layers || sSeries.layers || {}) : (useTok ? (sSeries.token_layers || sSeries.layers || {}) : (sSeries.layers || {}));
-    const sBinned = binSeriesForDisplay(sSeries.dates || mDates, sRawLayers, sKeys, Boolean(b?.project_scope));
+    const sBinned = binSeriesForDisplay(sSeries.dates || mDates, sRawLayers, sKeys, Boolean(b?.project_scope), { plotWidth: plotW });
     sKeys.forEach((k, idx) => { sColors[k] = typeof V9.getRolePoolColor === "function" ? V9.getRolePoolColor(subMeta[normRole(k)] || subMeta[k] || k) : (V9.getSeriesColor ? V9.getSeriesColor(idx) : "#2563EB"); });
     if (st.soloSubagent && !sKeys.includes(st.soloSubagent)) st.soloSubagent = "";
     const optSub = makeStackedBarOption(sBinned.dates, sortStacked(buildStackedSeriesList(sKeys, sBinned.layers, {}, sColors, st.soloSubagent, t)), unit, t, fullW);
     optSub.yUnit = `subagent_${unit}`;
     let optProj;
     if (b.project_scope && b.project_sessions_series && V9.ProjectView?.buildProjectSessionsChartOption) {
-      optProj = V9.ProjectView.buildProjectSessionsChartOption(b, metric, t, fullW, { makeStackedBarOption, binSeriesForDisplay, buildStackedSeriesList });
+      const binProj = (d, l, k, ke, o) => binSeriesForDisplay(d, l, k, ke, { plotWidth: plotW, ...(o || {}) });
+      optProj = V9.ProjectView.buildProjectSessionsChartOption(b, metric, t, fullW, { makeStackedBarOption, binSeriesForDisplay: binProj, buildStackedSeriesList });
       if (Array.isArray(optProj?.series)) optProj.series = sortStacked(optProj.series);
     } else {
       const pHier = b.project_hierarchy || {}, oth = pHier.other_projects;
@@ -346,7 +344,7 @@
         pKeys.push(p.project_id); pLabels[p.project_id] = p.project_name || p.project_id;
         pColors[p.project_id] = resolveProjCol(p, b, idx); pRawLayers[p.project_id] = arr;
       });
-      const pBinned = binSeriesForDisplay(pHier.dates || mDates, pRawLayers, pKeys);
+      const pBinned = binSeriesForDisplay(pHier.dates || mDates, pRawLayers, pKeys, false, { plotWidth: plotW });
       optProj = makeStackedBarOption(pBinned.dates, sortStacked(buildStackedSeriesList(pKeys, pBinned.layers, pLabels, pColors, "", t)), unit, t, fullW);
       optProj.yUnit = `project_${unit}`;
     }
@@ -488,7 +486,7 @@
   }
 
   const isAnalyticsActive = () => Boolean(V9.state?.bundle && (!V9.state.cockpitView || V9.state.cockpitView === "analytics") && (!V9.state.surfaceView || V9.state.surfaceView === "analytics"));
-  const runDensityRealign = () => { densityRaf = 0; if (!isAnalyticsActive()) return; try { syncChartsOnLayout(V9.state.bundle); } catch (_e) {} try { scheduleRealign(); } catch (_e) {} };
+  const runDensityRealign = () => { densityRaf = 0; if (!isAnalyticsActive()) return; try { renderAllCharts(V9.state.bundle); } catch (_e) {} };
   if (window && typeof window.addEventListener === "function" && V9._v9ChartsListenersWin !== window) {
     V9._v9ChartsListenersWin = window;
     window.addEventListener("v9-palette-changed", () => { if (isAnalyticsActive()) scheduleRealign(); });

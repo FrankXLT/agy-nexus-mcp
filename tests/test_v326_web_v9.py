@@ -77,7 +77,7 @@ def test_classic_cross_link_navbar_invariance_and_workbench_dom() -> None:
 
     assert live_html == v9_html
     assert 'id="navV9Link"' not in live_html
-    assert 'CACHE_NAME = "agy-nexus-v5.4.6"' in sw_js
+    assert 'CACHE_NAME = "agy-nexus-v5.5.0"' in sw_js
     assert re.search(r'"v9/dist/v9_studio_js\.[0-9a-f]{8}\.min\.js"', sw_js)
 
     topbar_match = re.search(r"<header\b[^>]*class=\"v9-topbar\"[^>]*>([\s\S]*?)</header>", v9_html)
@@ -154,8 +154,8 @@ def test_classic_cross_link_navbar_invariance_and_workbench_dom() -> None:
     assert "overflow: visible;" in v9_ws_css and "#v9GalStatus:empty" in v9_ws_css
     assert "max-width: 679px" in v9_shell_css and ".v9-brand-mark" in v9_shell_css
     assert "grid: { left: 52," in v9_charts_js and "top: 32" in v9_charts_js and "nameGap: 12" in v9_charts_js
-    assert "borderColor: seam, borderWidth: 1" in v9_charts_js and "seam = tok.barSeam || tok.surface" in v9_charts_js
-    assert "borderColor: seamCol, borderWidth: 1" in v9_pool_chart_js and 'seamCol = readCss("--v9-bar-seam"' in v9_pool_chart_js
+    assert "resolveBarSeamStyle" in v9_charts_js and "borderColor: seam, borderWidth: 1" in v9_charts_js and "seam = tok.barSeam || tok.surface" in v9_charts_js
+    assert "resolveBarSeamStyle" in v9_pool_chart_js and "borderColor: seamCol, borderWidth: 1" in v9_pool_chart_js and 'seamCol = readCss("--v9-bar-seam"' in v9_pool_chart_js
     assert 'stroke="none" stroke-width="0"' in v9_errors_js
     assert "<summary" not in v9_hier_js and "data-proj-toggle" in v9_hier_js
     assert "data-rail-analytics" in v9_hier_js and "data-rail-ws" not in v9_hier_js

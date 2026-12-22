@@ -4,6 +4,17 @@ All notable changes to **AGY-Nexus MCP** (`agy-nexus-mcp`) are documented in thi
 
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [5.5.0] — 2026-12-22
+
+### Added
+- **Period-by-Resolution 3x7 Grid Date Selector (`v9_period_grid.js`, `v9_period_grid.css`)**: Replaced the flat timeframe pill bar with a 3-column × 7-row popover selector featuring a `28px` inset `To Date` vs. `Rolling` slide toggle (`MTD/QTD/YTD` vs. `30d/90d/52w`) and seven cadence rows (`6h`, `12h`, `1d`, `2d`, `1w`, `2w`, `1mo`).
+- **Dynamic Elapsed-Day `6px` Marker-Width DPI Muting & Foldable Menu Clamp**: Mutes cells producing `< 2` bars or `< 6px` rendered bar width (keeping `390px` `Year × 1w` active with dots auto-hidden below `8px` pitch), right-anchors and clamps `#v9PeriodPopover` against the visual viewport across `390px`–`1440px`, and wraps 4-card live KPI strips to `2 × 2` on `680px`–`960px` foldable widths.
+- **Early-YTD Sub-Day Base Slots (`stats_series.py`)**: Serves `1h` sub-day base slots when YTD spans `<= 92` elapsed days while keeping `> 92`-day Year windows on daily base slots (`< 20 KB`).
+
+### Changed
+- **Density-Tied Flush Stacked Bars**: Renders `1px` seams and standard spacing in `Comfortable` (`d2`) vs. `0px` seams, `0%` horizontal category spacing, square corners, and uncapped bar widths in `Compact` (`d3`), re-rendering live across Analytics and Billing charts.
+- **Roadmap & Documentation Sync**: Restructured `docs/ROADMAP.md` (`5.5.0` shipped; `6.0.0`, `6.1.0`, `6.2.0` planned), updated the Chapter 10 docs reader, registered `v9_period_grid.js`/`v9_period_grid.css` with `agy-nexus-v5.5.0`, and updated `WF-03`, `WF-06`, and `WF-09`.
+
 ## [5.4.6] — 2026-12-22
 
 ### Changed

@@ -886,9 +886,9 @@ console.log(JSON.stringify({ pillHiddenHandoffs, pillHiddenRelays, pillVisibleDo
     ), "Mobile <=679px Row 2 must collapse on handoffs/relays without collapsing 680px+"
     assert not any(_has_at(at, r"max-width\s*:\s*767px") and "#v9Row2Bar" in sel for sel, _b, at in cockpit_rules), "Row 2 collapse must NOT cover 680-767px"
     assert res["pWasOpen"] and res["nOpenedClosedP"] and res["pOpenedClosedN"], f"Sibling popovers must mutually close: {res}"
-    banner_js, app_js = _read_v9("v9_catalog_banner.js"), _read_v9("v9_app.js")
+    banner_js, app_js, period_grid_js = _read_v9("v9_catalog_banner.js"), _read_v9("v9_app.js"), _read_v9("v9_period_grid.js")
     assert "fixed" in banner_js or res["nPos"] == "fixed"
-    assert "fixed" in app_js or res["pPos"] == "fixed"
+    assert "fixed" in app_js or "fixed" in period_grid_js or res["pPos"] == "fixed"
 
 
 def test_ui_lock_wave2_profile_drawer_density_and_user_rename(tmp_path: Path) -> None:

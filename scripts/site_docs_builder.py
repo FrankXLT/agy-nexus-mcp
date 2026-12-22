@@ -101,9 +101,9 @@ _CHAPTER_SPECS: tuple[tuple[str, int, str, str, str, str, str | tuple[str, ...],
         "Full release history across CHANGELOG.md and docs/CHANGELOG_ARCHIVE.md.",
     ),
     (
-        "doc-roadmap", 10, GROUPS[3], "Roadmap (5.3 & 5.4)", "10 · Roadmap (5.3 & 5.4)", "04 · Reference",
-        "docs/ROADMAP.md", ["Roadmap", "5.3", "5.4", "GitHub Login", "Visual Redaction", "Git Tree"],
-        "Product roadmap detailing Release 5.3 GitHub sign-in, client-side redacted issue tagging & live Community Pulse, plus Release 5.4 Overwatch Git tree browsing.",
+        "doc-roadmap", 10, GROUPS[3], "Roadmap (5.5 & 6.x)", "10 · Roadmap (5.5 & 6.x)", "04 · Reference",
+        "docs/ROADMAP.md", ["Roadmap", "5.5", "6.0", "6.1", "6.2", "Period Grid", "DPI Muting", "Density Bar Borders", "Provenance"],
+        "Product roadmap covering shipped Release 5.5.0 Period Grid, DPI Muting & Density Bar Borders plus planned Release 6.0–6.2 Provenance & Federation milestones.",
     ),
 )
 

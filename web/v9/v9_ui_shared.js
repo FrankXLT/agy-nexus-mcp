@@ -232,6 +232,39 @@
     return Math.max(floorPx, Math.round((Number.isFinite(base) ? base : floorPx) * (rootPx / 16)));
   }
 
+  /** Read normalized active UI density token ("d2", "d3", "d4"), defaulting to "d2". */
+  function resolveActiveDensity() {
+    const rawDensity =
+      root.AgyV9?.state?.density
+      || (typeof document !== "undefined" && (document.documentElement?.getAttribute?.("data-density") || document.documentElement?.dataset?.density))
+      || "d2";
+    return String(rawDensity).trim().toLowerCase() || "d2";
+  }
+
+  /** Resolve stacked bar seam border style by active UI density (hairline in d2, borderless in d3/d4). */
+  function resolveBarSeamStyle(seamCol) {
+    const density = resolveActiveDensity();
+    if (density === "d3" || density === "d4") {
+      return { borderWidth: 0, borderColor: "transparent" };
+    }
+    return { borderWidth: 1, borderColor: seamCol };
+  }
+
+  /** Resolve stacked bar seam, gap, radius, and max-width style by active UI density (compact d3/d4 vs comfortable d2). */
+  function resolveBarDensityStyle(seamCol, binCount, defaultMaxW = 28) {
+    const density = resolveActiveDensity();
+    if (density === "d3" || density === "d4") {
+      return { borderColor: "transparent", borderWidth: 0, barCategoryGap: "0%", barGap: "0%", borderRadius: 0, barMaxWidth: null };
+    }
+    const maxW = Number(defaultMaxW);
+    return {
+      borderColor: seamCol,
+      borderWidth: 1,
+      barMaxWidth: maxW > 0 ? maxW : 28,
+      borderRadius: Number(binCount || 0) > 31 ? 0 : [1, 1, 0, 0],
+    };
+  }
+
   /** Render quiet bottom-blended card footer legend markup (.v9-table-footer-legend). */
   function renderTableFooterLegend(kind, _metric, opts) {
     const o = opts && typeof opts === "object" ? opts : {};
@@ -428,6 +461,8 @@
     slateColor,
     sortStackedSeriesLargestAtBottom,
     scaleFontPx,
+    resolveBarSeamStyle,
+    resolveBarDensityStyle,
     renderTableFooterLegend,
     normalizeModelLabel,
     stripUnpairedBackticks,

@@ -118,7 +118,8 @@
     };
   }
 
-  function syncUrlState() {
+  const VALID_RES = new Set(["6h", "12h", "1d", "2d", "1w", "2w", "1mo"]);
+  function syncUrlState(extra) {
     if (!win.history || typeof win.history.replaceState !== "function") return;
     const loc = win.location || {}, params = new URLSearchParams(String(loc.search || ""));
     if (state.demoMode && !isStaticShowcase()) params.set("demo", "1");
@@ -128,6 +129,11 @@
     else params.delete("project");
     if (state.anchorDate) params.set("anchor_date", state.anchorDate);
     else params.delete("anchor_date");
+    const rawRes = extra && extra.res !== undefined ? extra.res : state.resolution;
+    const normRes = String(rawRes || "").trim().toLowerCase();
+    if (VALID_RES.has(normRes)) params.set("res", normRes);
+    else params.delete("res");
+    params.delete("resolution");
     const cv = state.cockpitView ? normalizeCockpitView(state.cockpitView, "", hasProject, "") : "";
     if (cv) {
       state.cockpitView = cv;

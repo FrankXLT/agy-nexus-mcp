@@ -5,12 +5,12 @@ Companion runbook to [WORKFLOWS.md](../WORKFLOWS.md) covering Overwatch form-fac
 ---
 
 <a id="wf-03"></a>
-## WF-03 — Overwatch Analytics Across Form Factors (`v5.2.1 / v5.4.0 / v5.4.1 / v5.4.5`)
+## WF-03 — Overwatch Analytics Across Form Factors (`v5.2.1 / v5.4.0 / v5.4.1 / v5.4.5 / v5.5.0`)
 
 ### Auth Gate, Cockpit Chrome & Multi-Viewport Layouts
 - **Passkey-First / Passkey-Only External Auth (`web_routes.py`, `v9_auth_boot.js`)**:
   - `_resolve_html_boot_auth` + `apply_html_boot_gate` (`Vary: Accept-Encoding, Cookie`, `Cache-Control: no-store`) omit password controls server-side (`_omit_password_login_html`) off `AGY_RECOVERY_ALLOWED_IPS` (`403 RECOVERY_IP_NOT_ALLOWED`).
-  - On allowlisted IPs, `v9_auth_boot.js` clears legacy passphrases, validates via `POST /web/api/auth/verify` (`< 10ms`, `HttpOnly SameSite=Strict` cookie), and paints `< 100ms` cached stats (`nexus_stats_cache_v5.4.6:*`), synchronizing ECharts `.resize()` across tabs.
+  - On allowlisted IPs, `v9_auth_boot.js` clears legacy passphrases, validates via `POST /web/api/auth/verify` (`< 10ms`, `HttpOnly SameSite=Strict` cookie), and paints `< 100ms` cached stats (`nexus_stats_cache_v5.5.0:*`), synchronizing ECharts `.resize()` across tabs.
 - **Global `46px` Row 1 + Symmetric `38px` Row 2 + `56px` Mobile Dock**:
   - Row 1 houses `All Projects (N)` / `<Active Project> ×` (`Ctrl+K` `#v9ProjectsDialog`), `Launch`, monochrome `#v9PoolJumpBtn` (`G <pct>% · P <pct>%` `<= 430px`, `Gem <pct>% · Prt <pct>% · Cap` `431–679px`, `Gemini <pct>% · Partner <pct>% · API Cap` `>= 680px` using `min(5h, 7d)` with `(7d)`/`wk` bottleneck tags + `.v9-pool-cap-dot` beside `API Cap`, opening `#v9PoolPopover`), Bell `#v9NoticeBtn` (`dedupe_key` upserts), and `#v9ProfileBtn` (`28x28` at `<= 430px`) opening `#v9ProfileDrawer`.
   - Row 2 (`30–32px` controls, `#v9PeriodPickerBtn` sans-serif `QTD · ...` label, `[Steps Icon | Coin Icon]` on `Analytics`, `#v9Row2RepoLink` scoped GitHub/GitLab SVG) swaps cleanly across `Analytics`, `Billing Metrics`, `Handoffs`, `Relays`, `Docs & Captures`, and `Git` (`#git` hash routing, `window.scrollY` preserved across `Analytics <-> Billing Metrics`), collapsing `< 680px` into the 6-column `#v9MobileBottomNav` (`64px + safe-area` clearance; `40px` landscape topbar).
@@ -25,6 +25,9 @@ Companion runbook to [WORKFLOWS.md](../WORKFLOWS.md) covering Overwatch form-fac
   - Cards follow `#v9KpiGrid` -> `#v9HeatSection` -> `#v9LiveQuotaCard` / flat `#v9ScopedPacerBar` -> `#v9DailyStack` (`Model Workload`, `Subagent Workload`, `Top Projects` / `Project Sessions`, `#v9WireCard`, `#v9ErrorsCard`) -> `#v9CadenceCard` -> `#v9EfficiencyCard`.
 - **Calendar-Year Heatmap & Stepped Month Dividers**:
   - `to_date` presets (`MTD`/`QTD`/`YTD`) render full `Jan 1–Dec 31` (`>= 52w`) right-scrolled grids (`16px` desktop / `12px` `900px` / `10px` `390px`, `3px` gutter, zero `$`) with `is-out` matched-lightness grayscale, `1px` `.5`-centered `<svg class="v9-heat-divider-svg">` dividers, Monday-anchored month labels, and inward `inset 0 0 0 2px` `.is-selected` ring synced to the legend swatch.
+- **Period-by-Resolution 3x7 Grid, DPI Muting & Density-Tied Stacked Bars (`v5.5.0`)**:
+  - `#v9PeriodPickerBtn` opens the Period-by-Resolution 3x7 Grid (`28px` inset `To Date`/`Rolling` toggle switching `MTD/QTD/YTD` vs `30d/90d/52w` across `6h/12h/1d/2d/1w/2w/1mo`).
+  - Dynamic elapsed-day marker-width DPI muting auto-hides `5px–8px` dots on narrow `390px` phones and auto-coarsens incompatible buckets on resize/fold/mode flip; stacked bar borders tie to density (`d2` `1px` card seams vs `d3` `0px`/transparent).
 - **Pacers, Calipers & `Efficiency & Rework`**:
   - `5-Hour` & `7-Day` Pacers (`>= 640px` side-by-side) render continuous `>= 2`-point solid `Actual` curves (`resolveRefillStartX` prepending mid-window refill `100%` or `0` cycle start anchors even when `earlyRefill` trims prior samples) into forward dashed `Expected` projections (`Gemini IDE Pool` Blue/Teal, `Partner IDE Pool` Rose/Violet, `Metered API` Amber — clamped cleanly to `0%` Capped via `resolveApiCapInfo` when `spend_cap_latch`, `spend_cap_reached`, `api_cap_reached`, or `28d` exhaustion is active — `< 20%` danger red tail, `STANDBY` expired rollover, color-only footer legend, deduplicated `#v9ScopedPacerBar` dock).
   - Tables show 4-col `Model Workload` (`Avg | Lowest | Off`, **PriceBook Rev 4 Hydrogen-first white vertical target guide markers**: `45/20/20/5` Google & `7/3` Partner on `ultra-20x`, `38/17/15/5` & `17/8` on `ultra-5x`, `hourly_timeline` local-clock carets), 6-col `Subagent Workload` (`▸ Other Roles (N)`), 6-col `Top Projects` (`resolveProjectColor`, `▸ Other Projects (N)`), and `Project Sessions` (`320│ / 700▾`), all topped by `.v9-table-legend`.
@@ -47,11 +50,11 @@ Companion runbook to [WORKFLOWS.md](../WORKFLOWS.md) covering Overwatch form-fac
 ---
 
 <a id="wf-06"></a>
-## WF-06 — Quiet UI `v9.3.0` Live `/web` Studio & Interactive GitHub Pages Showcase (`v4.0.8 / v5.2.1 / v5.4.0 / v5.4.4 / v5.4.5 / v5.4.6`)
+## WF-06 — Quiet UI `v9.3.0` Live `/web` Studio & Interactive GitHub Pages Showcase (`v4.0.8 / v5.2.1 / v5.4.0 / v5.4.4 / v5.4.5 / v5.4.6 / v5.5.0`)
 
 ### Live `/web` Cutover, Asset Sync & `6-tab cockpit` Architecture
-- **Routes, Auth & Bundle Sync (`v4.0.8` .. `v5.4.6`)**:
-  - `/web`, `/web/index.html`, `/web/v9`, and `/web/v9/index.html` serve `v9.3.0` HTML (`Vary: Accept-Encoding, Cookie`, `no-store`) with `_WEB_ASSET_TAG` in `meta[name="agy-asset-tag"]` and `web/sw.js` (`agy-nexus-v5.4.6`), `v9_auth_boot.js`, and minified content-hashed `v9/dist/` bundles registered across `PWA_ASSETS` (`web_routes.py`), `SHELL_ASSETS` (`sw.js`), and `scripts/build_web_bundles.py`.
+- **Routes, Auth & Bundle Sync (`v4.0.8` .. `v5.5.0`)**:
+  - `/web`, `/web/index.html`, `/web/v9`, and `/web/v9/index.html` serve `v9.3.0` HTML (`Vary: Accept-Encoding, Cookie`, `no-store`) with `_WEB_ASSET_TAG` in `meta[name="agy-asset-tag"]` and `web/sw.js` (`agy-nexus-v5.5.0`), `v9_auth_boot.js`, and minified content-hashed `v9/dist/` bundles registered across `PWA_ASSETS` (`web_routes.py`), `SHELL_ASSETS` (`sw.js`), and `scripts/build_web_bundles.py`.
   - Interactive `workspace_url` / `/web/gallery/` use `AG_BRIDGE_OVERWATCH_URL`; `/web/media/` uses `get_public_base_url()`.
 - **6-Tab Cockpit & `v9ProfileDrawer` (`UI_LOCK` `v5.2.1` / `v5.4.0`)**:
   - Row 1 (`All Projects` pill, `Launch`, `#v9PoolJumpBtn` + `#v9PoolPopover`, `#v9NoticeBtn`, `#v9ProfileBtn` -> **`v9ProfileDrawer`**) pairs with Row 2 **`6-tab cockpit`** (`Analytics`, `Billing Metrics`, `Handoffs`, `Relays`, `Docs & Captures`, `` `Git` ``, plus `56px` mobile dock `< 680px`) and `window.scrollY` cross-tab persistence.
@@ -70,6 +73,8 @@ Companion runbook to [WORKFLOWS.md](../WORKFLOWS.md) covering Overwatch form-fac
 - **Full-Year Heatmap, `v5.3.2` / `v5.4.4` Pacer Curves & `v5.4.0` Pass 3–6 Polish**:
   - Full `Jan 1–Dec 31` (`>= 52w`) right-scrolled heatmaps (`is-out` grayscale, `.5`-centered `<svg>` month dividers, `inset 0 0 0 2px` `.is-selected`).
   - `v5.3.0/v5.3.2` unsmoothed `0h`-to-now curves with Douglas-Peucker simplification + monotonic cross-period timer sync; `v5.4.4` continuous `>= 2`-point 7d `Actual` curves (`resolveRefillStartX` for `earlyRefill` + cycle start anchors), `0%` Capped Metered API clamp (`resolveApiCapInfo` on latch/`28d` cap), and shared `resolvePoolBottleneck` `min(5h, 7d)` `(7d)`/`wk` Pool Headroom alignment; `v5.4.0` Wave 3 Flush Hairline Workbench Standard + flat `#v9ScopedPacerBar`, Wave 3D color-only pacer legend, Wave 3E narrow axes, Pass 3 `Balanced` (`d2`) vs. `Compact` (`d3`) rAF sync, Pass 4 `Corners Dial` + 4 palettes, and Pass 5 wide tiers (`1480px`/`1920px`/`2240px`, `>= 11px` font floor, `scroll-margin-top`).
+- **Period-by-Resolution Grid, Live Density Re-Render & YTD `1h` Slots (`v5.5.0`)**:
+  - `v9_period_grid.js` + `v9_period_grid.css` render the 3x7 Period-by-Resolution matrix (`To Date`/`Rolling` toggle, DPI dot muting, resize/fold auto-coarsen), `v9_charts.js` / `v9_billing*.js` listen for live `v9-density-changed` chart option re-render (`d2` `1px` seams vs `d3` `0px`), and stats serialization emits `1h` sub-day slots for early-YTD (`<= 92d`) windows while keeping `> 92d` Year windows daily (`< 20 KB`).
 - **Docs Gallery Isolation, Relays & Showcase Gate**:
   - `#v9GalAllBtn` selects strictly `sessionCaps` while leaving **Shared Repo Assets** untouched; `Relays` evolved from **Wave 3 Inline `Relays` Card Expansion** (`28px` quiet pills) into `#v9RelayDrawer` (`v9_relay_drawer.js`) and `Handoffs` into `#v9HandoffDrawer` (`v9_handoff_drawer.js`).
   - `scripts/build_github_showcase.py` enforces a fail-closed `0`-leak privacy check (redacting private remotes via `git_remote.py` and Notes via synthetic fixtures), and `scripts/visual_matrix.py` (`visual_matrix_checks.py`) enforces a bounded post-Deadbolt Studio hydration wait (up to `8s` for hidden auth gate, populated project count selector, non-dash live quota header pill, and rendered workload rows, failing closed with `unhydrated_studio` on timeout) before capturing `390x844`, `860x1080`, and `1440x900` Light/Dark verification screenshots without Playwright.
@@ -77,7 +82,7 @@ Companion runbook to [WORKFLOWS.md](../WORKFLOWS.md) covering Overwatch form-fac
 ---
 
 <a id="wf-09"></a>
-## WF-09 — Three-Route Public Project Site & Four-Layer Documentation (`v4.3.0 / v4.9.3 / v5.3.1 / v5.4.5 / v5.4.6`)
+## WF-09 — Three-Route Public Project Site & Four-Layer Documentation (`v4.3.0 / v4.9.3 / v5.3.1 / v5.4.5 / v5.4.6 / v5.5.0`)
 
 ### Public Routes (`./`, `./demo/`, `./docs/`) & Unified `46px` Top Bar
 - **Overview (`./`) & Community Pulse (`v4.9.5` .. `v5.3.1`)**:
@@ -86,9 +91,9 @@ Companion runbook to [WORKFLOWS.md](../WORKFLOWS.md) covering Overwatch form-fac
   - `./demo/` runs the full 6-tab cockpit showcase (`window.AGY_STATIC_SHOWCASE = true`, `DEMO_SNAPSHOT`, `V9.DemoDocs`).
   - `./`, `./demo/`, and `./docs/` share the `46px` OAW Projects bar (`All Projects` Row 1 checkmark, `Overview`/`Demo`/`Docs` tabs `>= 680px` folding into `Pages` `<= 679px`, `Ctrl+K` / `/` `#oawSearchDialog` backed by `search-index.json`, 9-dot `Research` `Preview`, and 4-theme `@FrankXLT` menu).
 
-### Four-Layer 9-Chapter `./docs/` Reader & Responsive Containment
+### Four-Layer 10-Chapter `./docs/` Reader & Responsive Containment
 - **Deterministic Compilation & Internal-Doc Exclusion (`site_docs_builder.py`)**:
-  - Compiles 9 chapters across 4 layers—**`Why & First Run`** (`01 · Overview`, `02 · Use Cases & Core Concepts`, `03 · Quickstart & IDE Setup`), **`Workflows`** (`04 · Everyday Workflows`, `05 · Reading Overwatch Studio`), **`Architecture`** (`06 · System Architecture & Security`), and **`Reference`** (`07 · Deployment & Reverse Proxy`, `08 · Tools, Roles & Price Book`, `09 · Changelog`)—into `docs_data.js` and `search-index.json`, explicitly excluding internal baselines (`docs/WORKFLOWS.md`, `docs/workflows/*.md`, `docs/DISCOVERABILITY.md`, `docs/QUIET_UI_V9_FIELD_REPORT.md`).
+  - Compiles 10 chapters across 4 layers—**`Why & First Run`** (`01 · Overview`, `02 · Use Cases & Core Concepts`, `03 · Quickstart & IDE Setup`), **`Workflows`** (`04 · Everyday Workflows`, `05 · Reading Overwatch Studio`), **`Architecture`** (`06 · System Architecture & Security`), and **`Reference`** (`07 · Deployment & Reverse Proxy`, `08 · Tools, Roles & Price Book`, `09 · Changelog`, `10 · Roadmap (5.5 & 6.x)`)—into `docs_data.js` and `search-index.json`, explicitly excluding internal baselines (`docs/WORKFLOWS.md`, `docs/workflows/*.md`, `docs/DISCOVERABILITY.md`, `docs/QUIET_UI_V9_FIELD_REPORT.md`).
 - **Active-Chapter Accordion TOC & Single-Chapter Reader Mode (`960px` / `860px`)**:
   - At `>= 960px`, the sticky left rail renders the **Active-Chapter Accordion TOC** (no `Quick Jumps`) expanding `h2` subsections for the active chapter synced to `#docsMobileSubbar` breadcrumbs; below `960px` (`860px` foldable, `900px` tablet, `390px` phone), the rail collapses into sticky `38px` `#docsMobileSubbar` + `<dialog id="docsTocDialog">` `Chapters` sheet.
-  - **Single-Chapter Reader Mode** (`docs_app.js`) resolves `#doc-overview` as Chapter `01` plus legacy aliases (`#doc-common-terms`, `#doc-workflows`, etc.), supports live `#docsSearchInput` (`9 chapters` / `N of 9 chapters`), `initToolsFilterBar` (`28` tools across 5 category chips), and **Wave 3 `390x844` Public Docs Wide-Table Scroll Containment** (`.doc-table-wrap` horizontal containment + `scroll-margin-block-start: 100px` anchor clearance).
+  - **Single-Chapter Reader Mode** (`docs_app.js`) resolves `#doc-overview` as Chapter `01` plus legacy aliases (`#doc-common-terms`, `#doc-workflows`, etc.), supports live `#docsSearchInput` (`10 chapters` / `N of 10 chapters`), `initToolsFilterBar` (`28` tools across 5 category chips), and **Wave 3 `390x844` Public Docs Wide-Table Scroll Containment** (`.doc-table-wrap` horizontal containment + `scroll-margin-block-start: 100px` anchor clearance).

@@ -275,7 +275,7 @@ console.log(JSON.stringify(fb));
 
 
 def test_wave5_1px_stacked_seams_and_errors_svg_stroke_none() -> None:
-    """Verify Model, Subagent, Projects, Daily Cost by Model & Project emit 1px surface seams while Errors SVG keeps stroke=none."""
+    """Verify stacked bar builders emit 1px surface seams in d2 and 0px transparent seams in d3 while Errors SVG keeps stroke=none."""
     out = _run_node_script(r"""
 loadV9("v9_ui_shared.js"); loadV9("v9_state.js"); loadV9("v9_charts.js");
 loadV9("v9_billing_pool_chart.js"); loadV9("v9_billing_project_chart.js"); loadV9("v9_errors_card.js");
@@ -290,18 +290,24 @@ const bundle = {
   daily_cost_by_project: { dates: d5, series: [{ project_id: "p1", label: "Alpha", data: [2, 2, 1, 1, 1] }, { project_id: "p2", label: "Beta", data: [1, 1, 1, 1, 1] }] },
   error_summary: { total_errors: 4, total_calls: 100, success_rate_pct: 96, by_category: [{ key: "rate_limit", count: 4, pct_of_calls: 4 }], daily_stacked: [{ date: "2026-12-01", rate_limit: 2, auth_budget_offline: 1, total: 3 }, { date: "2026-12-02", rate_limit: 1, total: 1 }] },
 };
-const [optM, optS, optP] = V9.Charts.buildPrimaryDailyOptions(bundle, "steps", V9.Charts.readThemeTokens(), 900);
-const optPool = V9.BillingPoolChart.buildDailyModelCostOption(bundle, { widthPx: 900 });
-const optBProj = V9.BillingProjectChart.buildProjectCostOption(bundle, { widthPx: 900 });
 const errCard = seed("article", "v9ErrorsCard", document.body);
-V9.ErrorsCard.render(bundle);
-const rects = errCard.querySelectorAll("rect.v9-err-plot-bar");
 const borders = (opt) => (opt?.series || []).filter((s) => s.type === "bar").map((s) => ({ w: s.itemStyle?.borderWidth, c: s.itemStyle?.borderColor }));
-console.log(JSON.stringify({ model: borders(optM), subagent: borders(optS), projects: borders(optP), dailyModel: borders(optPool), dailyProj: borders(optBProj), errCount: rects.length, errStrokeNone: rects.every((r) => r.getAttribute("stroke") === "none" && r.getAttribute("stroke-width") === "0") }));
+const res = {};
+for (const dens of ["d2", "d3"]) {
+  docEl.setAttribute("data-density", dens); V9.state.density = dens;
+  const [optM, optS, optP] = V9.Charts.buildPrimaryDailyOptions(bundle, "steps", V9.Charts.readThemeTokens(), 900);
+  const optPool = V9.BillingPoolChart.buildDailyModelCostOption(bundle, { widthPx: 900 });
+  const optBProj = V9.BillingProjectChart.buildProjectCostOption(bundle, { widthPx: 900 });
+  V9.ErrorsCard.render(bundle);
+  const rects = errCard.querySelectorAll("rect.v9-err-plot-bar");
+  res[dens] = { model: borders(optM), subagent: borders(optS), projects: borders(optP), dailyModel: borders(optPool), dailyProj: borders(optBProj), errCount: rects.length, errStrokeNone: rects.every((r) => r.getAttribute("stroke") === "none" && r.getAttribute("stroke-width") === "0") };
+}
+console.log(JSON.stringify(res));
 """)
-    for key in ("model", "subagent", "projects", "dailyModel", "dailyProj"):
-        assert len(out[key]) == 2 and all(item == {"w": 1, "c": "#FFFFFF"} for item in out[key]), f"{key}: {out[key]}"
-    assert out["errCount"] >= 2 and out["errStrokeNone"]
+    for dens, exp in (("d2", {"w": 1, "c": "#FFFFFF"}), ("d3", {"w": 0, "c": "transparent"})):
+        for key in ("model", "subagent", "projects", "dailyModel", "dailyProj"):
+            assert len(out[dens][key]) == 2 and all(item == exp for item in out[dens][key]), f"{dens}.{key}: {out[dens][key]}"
+        assert out[dens]["errCount"] >= 2 and out[dens]["errStrokeNone"]
 
 
 def test_wave5_symmetric_4kpi_scoped_billing_and_fallback_cache_hit() -> None:

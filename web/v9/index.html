@@ -37,7 +37,7 @@
     })();
   </script>
   <!-- AGY_BUNDLE_CSS -->
-  <link rel="stylesheet" href="/web/v9/dist/v9_studio_css.bef58c26.min.css?v=5.4.6" />
+  <link rel="stylesheet" href="/web/v9/dist/v9_studio_css.283662c7.min.css?v=5.5.0" />
   <!-- /AGY_BUNDLE_CSS -->
 </head>
 <body>
@@ -109,22 +109,24 @@
         <div class="v9-period-wrap" id="v9PeriodWrap">
           <div class="va-tb-group v9-period-stepper" role="group" aria-label="Time window">
             <button type="button" id="v9PrevPeriodBtn" class="va-tb-btn v9-step-btn" aria-label="Previous period"><svg width="12" height="12" viewBox="0 0 16 16" fill="none" aria-hidden="true"><path d="M10 3.5L5.5 8L10 12.5" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/></svg></button>
-            <button type="button" id="v9PeriodPickerBtn" class="va-tb-btn v9-period-trigger" aria-haspopup="menu" aria-expanded="false" aria-controls="v9PeriodPopover" aria-label="Select time period"><svg class="v9-ico v9-period-cal-ico" width="13" height="13" viewBox="0 0 16 16" fill="none" aria-hidden="true"><rect x="2" y="3" width="12" height="11" rx="1.6" stroke="currentColor" stroke-width="1.5"/><path d="M5 1.8v2.4M11 1.8v2.4M2 6.5h12" stroke="currentColor" stroke-width="1.5" stroke-linecap="round"/></svg><span id="v9PeriodTriggerLabel" class="v9-period-trigger-txt">&mdash;</span><svg class="v9-caret-down" width="10" height="10" viewBox="0 0 16 16" fill="none" aria-hidden="true"><path d="M4 6l4 4 4-4" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/></svg></button>
+            <button type="button" id="v9PeriodPickerBtn" class="va-tb-btn v9-period-trigger" aria-expanded="false" aria-controls="v9PeriodPopover" aria-label="Select time period"><svg class="v9-ico v9-period-cal-ico" width="13" height="13" viewBox="0 0 16 16" fill="none" aria-hidden="true"><rect x="2" y="3" width="12" height="11" rx="1.6" stroke="currentColor" stroke-width="1.5"/><path d="M5 1.8v2.4M11 1.8v2.4M2 6.5h12" stroke="currentColor" stroke-width="1.5" stroke-linecap="round"/></svg><span id="v9PeriodTriggerLabel" class="v9-period-trigger-txt">&mdash;</span><svg class="v9-caret-down" width="10" height="10" viewBox="0 0 16 16" fill="none" aria-hidden="true"><path d="M4 6l4 4 4-4" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/></svg></button>
             <button type="button" id="v9NextPeriodBtn" class="va-tb-btn v9-step-btn" aria-label="Next period"><svg width="12" height="12" viewBox="0 0 16 16" fill="none" aria-hidden="true"><path d="M6 3.5L10.5 8L6 12.5" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/></svg></button>
           </div>
-          <div id="v9PeriodPopover" class="v9-popover v9-period-popover hidden" role="menu" aria-labelledby="v9PeriodPickerBtn">
-            <div class="v9-period-group" role="group" aria-label="Calendar (Current)">
-              <div class="v9-pop-label" aria-hidden="true">Calendar (Current)</div>
-              <button type="button" class="v9-period-opt" role="menuitemradio" aria-checked="true" data-v9-tf="month" data-v9-mode="to_date"><svg class="v9-period-check" width="12" height="12" viewBox="0 0 16 16" fill="none" aria-hidden="true"><path d="M3.5 8.5L6.5 11.5L12.5 4.5" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/></svg><span class="v9-period-opt-title">This Month (MTD)</span><span class="v9-period-opt-hint">MTD</span></button>
-              <button type="button" class="v9-period-opt" role="menuitemradio" aria-checked="false" data-v9-tf="quarter" data-v9-mode="to_date"><svg class="v9-period-check" width="12" height="12" viewBox="0 0 16 16" fill="none" aria-hidden="true"><path d="M3.5 8.5L6.5 11.5L12.5 4.5" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/></svg><span class="v9-period-opt-title">This Quarter (QTD)</span><span class="v9-period-opt-hint">QTD</span></button>
-              <button type="button" class="v9-period-opt" role="menuitemradio" aria-checked="false" data-v9-tf="year" data-v9-mode="to_date"><svg class="v9-period-check" width="12" height="12" viewBox="0 0 16 16" fill="none" aria-hidden="true"><path d="M3.5 8.5L6.5 11.5L12.5 4.5" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/></svg><span class="v9-period-opt-title">This Year (YTD)</span><span class="v9-period-opt-hint">YTD</span></button>
+          <div id="v9PeriodPopover" class="v9-popover v9-period-popover hidden" role="dialog" aria-label="Time period and resolution">
+            <div class="v9-pgrid-mode-switch" data-active-mode="to_date" role="group" aria-label="Window mode">
+              <span class="v9-pgrid-mode-thumb" aria-hidden="true"></span>
+              <button type="button" class="v9-pgrid-mode-btn" data-v9-mode-tab="to_date" data-v9-mode="to_date" aria-pressed="true">To Date</button>
+              <button type="button" class="v9-pgrid-mode-btn" data-v9-mode-tab="rolling" data-v9-mode="rolling" aria-pressed="false">Rolling</button>
             </div>
-            <hr class="v9-menu-sep" />
-            <div class="v9-period-group" role="group" aria-label="Rolling Window">
-              <div class="v9-pop-label" aria-hidden="true">Rolling Window</div>
-              <button type="button" class="v9-period-opt" role="menuitemradio" aria-checked="false" data-v9-tf="month" data-v9-mode="rolling"><svg class="v9-period-check" width="12" height="12" viewBox="0 0 16 16" fill="none" aria-hidden="true"><path d="M3.5 8.5L6.5 11.5L12.5 4.5" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/></svg><span class="v9-period-opt-title">Last 30 Days</span><span class="v9-period-opt-hint">30d</span></button>
-              <button type="button" class="v9-period-opt" role="menuitemradio" aria-checked="false" data-v9-tf="quarter" data-v9-mode="rolling"><svg class="v9-period-check" width="12" height="12" viewBox="0 0 16 16" fill="none" aria-hidden="true"><path d="M3.5 8.5L6.5 11.5L12.5 4.5" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/></svg><span class="v9-period-opt-title">Last 90 Days</span><span class="v9-period-opt-hint">90d</span></button>
-              <button type="button" class="v9-period-opt" role="menuitemradio" aria-checked="false" data-v9-tf="year" data-v9-mode="rolling"><svg class="v9-period-check" width="12" height="12" viewBox="0 0 16 16" fill="none" aria-hidden="true"><path d="M3.5 8.5L6.5 11.5L12.5 4.5" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/></svg><span class="v9-period-opt-title">Last 52 Weeks</span><span class="v9-period-opt-hint">52w</span></button>
+            <div class="v9-pgrid-matrix" role="grid" aria-label="Period and resolution">
+              <div class="v9-pgrid-row v9-pgrid-head" role="row"><span class="v9-pgrid-corner" role="columnheader" aria-label="Resolution">Res</span><span class="v9-pgrid-col-lbl" role="columnheader" data-v9-pgrid-col="month">MTD</span><span class="v9-pgrid-col-lbl" role="columnheader" data-v9-pgrid-col="quarter">QTD</span><span class="v9-pgrid-col-lbl" role="columnheader" data-v9-pgrid-col="year">YTD</span></div>
+              <div class="v9-pgrid-row" role="row"><span class="v9-pgrid-row-lbl" role="rowheader">6h</span><button type="button" class="v9-pgrid-cell" role="gridcell" data-v9-tf="month" data-v9-res="6h" data-v9-mode="to_date" data-v9-pgrid-auto="1" aria-pressed="false">&mdash;</button><button type="button" class="v9-pgrid-cell" role="gridcell" data-v9-tf="quarter" data-v9-res="6h" data-v9-mode="to_date" data-v9-pgrid-auto="1" aria-pressed="false">&mdash;</button><button type="button" class="v9-pgrid-cell" role="gridcell" data-v9-tf="year" data-v9-res="6h" data-v9-mode="to_date" data-v9-pgrid-auto="1" aria-pressed="false">&mdash;</button></div>
+              <div class="v9-pgrid-row" role="row"><span class="v9-pgrid-row-lbl" role="rowheader">12h</span><button type="button" class="v9-pgrid-cell" role="gridcell" data-v9-tf="month" data-v9-res="12h" data-v9-mode="to_date" data-v9-pgrid-auto="1" aria-pressed="false">&mdash;</button><button type="button" class="v9-pgrid-cell" role="gridcell" data-v9-tf="quarter" data-v9-res="12h" data-v9-mode="to_date" data-v9-pgrid-auto="1" aria-pressed="false">&mdash;</button><button type="button" class="v9-pgrid-cell" role="gridcell" data-v9-tf="year" data-v9-res="12h" data-v9-mode="to_date" data-v9-pgrid-auto="1" aria-pressed="false">&mdash;</button></div>
+              <div class="v9-pgrid-row" role="row"><span class="v9-pgrid-row-lbl" role="rowheader">1d</span><button type="button" class="v9-pgrid-cell" role="gridcell" data-v9-tf="month" data-v9-res="1d" data-v9-mode="to_date" data-v9-pgrid-auto="1" aria-pressed="false">&mdash;</button><button type="button" class="v9-pgrid-cell" role="gridcell" data-v9-tf="quarter" data-v9-res="1d" data-v9-mode="to_date" data-v9-pgrid-auto="1" aria-pressed="false">&mdash;</button><button type="button" class="v9-pgrid-cell" role="gridcell" data-v9-tf="year" data-v9-res="1d" data-v9-mode="to_date" data-v9-pgrid-auto="1" aria-pressed="false">&mdash;</button></div>
+              <div class="v9-pgrid-row" role="row"><span class="v9-pgrid-row-lbl" role="rowheader">2d</span><button type="button" class="v9-pgrid-cell" role="gridcell" data-v9-tf="month" data-v9-res="2d" data-v9-mode="to_date" data-v9-pgrid-auto="1" aria-pressed="false">&mdash;</button><button type="button" class="v9-pgrid-cell" role="gridcell" data-v9-tf="quarter" data-v9-res="2d" data-v9-mode="to_date" data-v9-pgrid-auto="1" aria-pressed="false">&mdash;</button><button type="button" class="v9-pgrid-cell" role="gridcell" data-v9-tf="year" data-v9-res="2d" data-v9-mode="to_date" data-v9-pgrid-auto="1" aria-pressed="false">&mdash;</button></div>
+              <div class="v9-pgrid-row" role="row"><span class="v9-pgrid-row-lbl" role="rowheader">1w</span><button type="button" class="v9-pgrid-cell" role="gridcell" data-v9-tf="month" data-v9-res="1w" data-v9-mode="to_date" data-v9-pgrid-auto="1" aria-pressed="false">&mdash;</button><button type="button" class="v9-pgrid-cell" role="gridcell" data-v9-tf="quarter" data-v9-res="1w" data-v9-mode="to_date" data-v9-pgrid-auto="1" aria-pressed="false">&mdash;</button><button type="button" class="v9-pgrid-cell" role="gridcell" data-v9-tf="year" data-v9-res="1w" data-v9-mode="to_date" data-v9-pgrid-auto="1" aria-pressed="false">&mdash;</button></div>
+              <div class="v9-pgrid-row" role="row"><span class="v9-pgrid-row-lbl" role="rowheader">2w</span><button type="button" class="v9-pgrid-cell" role="gridcell" data-v9-tf="month" data-v9-res="2w" data-v9-mode="to_date" data-v9-pgrid-auto="1" aria-pressed="false">&mdash;</button><button type="button" class="v9-pgrid-cell" role="gridcell" data-v9-tf="quarter" data-v9-res="2w" data-v9-mode="to_date" data-v9-pgrid-auto="1" aria-pressed="false">&mdash;</button><button type="button" class="v9-pgrid-cell" role="gridcell" data-v9-tf="year" data-v9-res="2w" data-v9-mode="to_date" data-v9-pgrid-auto="1" aria-pressed="false">&mdash;</button></div>
+              <div class="v9-pgrid-row" role="row"><span class="v9-pgrid-row-lbl" role="rowheader">1mo</span><button type="button" class="v9-pgrid-cell" role="gridcell" data-v9-tf="month" data-v9-res="1mo" data-v9-mode="to_date" data-v9-pgrid-auto="1" aria-pressed="false">&mdash;</button><button type="button" class="v9-pgrid-cell" role="gridcell" data-v9-tf="quarter" data-v9-res="1mo" data-v9-mode="to_date" data-v9-pgrid-auto="1" aria-pressed="false">&mdash;</button><button type="button" class="v9-pgrid-cell" role="gridcell" data-v9-tf="year" data-v9-res="1mo" data-v9-mode="to_date" data-v9-pgrid-auto="1" aria-pressed="false">&mdash;</button></div>
             </div>
           </div>
         </div>
@@ -154,7 +156,7 @@
       <div id="v9AuthStatus" class="v9-auth-status" role="status" aria-live="polite"></div>
     </section>
     <!-- AGY_BUNDLE_AUTH -->
-    <script src="/web/v9/dist/v9_auth_boot.774dd42a.min.js?v=5.4.6"></script>
+    <script src="/web/v9/dist/v9_auth_boot.2a645a95.min.js?v=5.5.0"></script>
     <!-- /AGY_BUNDLE_AUTH -->
 
     <div id="v9AppShell" class="v9-app-shell hidden">
@@ -447,7 +449,7 @@
       </section>
       <section id="v9DrawerPanelAbout" class="v9-drawer-panel" role="tabpanel" aria-labelledby="v9DrawerTabAbout" data-drawer-panel="about" tabindex="0" hidden>
         <div id="v9AboutBody" class="v9-dialog-body v9-about-body">
-          <div class="v9-about-banner"><div class="v9-version-pair"><span class="v9-version-chip">Installed <span id="v9AboutInstalled">5.4.6</span></span><span class="v9-version-chip">Latest <span id="v9AboutLatest">5.4.6</span></span><span id="v9AboutBadge" class="v9-update-badge">Up to Date</span></div><button type="button" id="v9AboutRefreshBtn" class="v9-nav-btn">Check for Updates</button></div>
+          <div class="v9-about-banner"><div class="v9-version-pair"><span class="v9-version-chip">Installed <span id="v9AboutInstalled">5.5.0</span></span><span class="v9-version-chip">Latest <span id="v9AboutLatest">5.5.0</span></span><span id="v9AboutBadge" class="v9-update-badge">Up to Date</span></div><button type="button" id="v9AboutRefreshBtn" class="v9-nav-btn">Check for Updates</button></div>
           <div id="v9AboutStatus" class="v9-settings-hint" role="status" aria-live="polite"></div>
           <section id="v9AboutHealthSection" class="v9-about-section" aria-label="Workstation code health and backup"><details class="v9-card v9-audit-drawer" id="v9HealthDrawer"><summary><span id="v9HealthDrawerTitle">Workstation Code Health, Routing &amp; 3-2-1 Backup</span><span id="v9HealthSummary" class="v9-card-sub"></span></summary><div id="v9HealthBody"></div></details></section>
           <section id="v9ChangelogBody" class="v9-about-section" aria-label="Release notes"><div class="v9-pal-head"><h3 class="v9-settings-label">Release Notes</h3><span id="v9AboutNotesSource" class="v9-card-sub">Local CHANGELOG Fallback</span></div><div id="v9AboutNotes" class="v9-release-notes"></div></section>
@@ -467,10 +469,10 @@
   <div id="v9Toast" class="v9-toast hidden" role="status" aria-live="polite"></div>
 
   <!-- AGY_BUNDLE_DEFER -->
-  <script src="/web/v9/dist/v9_vendor.6e33bb74.min.js?v=5.4.6" defer></script>
-  <script src="/web/demo_snapshot.js?v=5.4.6" defer></script>
-  <script src="/web/v9/dist/v9_gallery_tools.cc494492.min.js?v=5.4.6" defer></script>
-  <script src="/web/v9/dist/v9_studio_js.35f13ad6.min.js?v=5.4.6" defer></script>
+  <script src="/web/v9/dist/v9_vendor.6e33bb74.min.js?v=5.5.0" defer></script>
+  <script src="/web/demo_snapshot.js?v=5.5.0" defer></script>
+  <script src="/web/v9/dist/v9_gallery_tools.cc494492.min.js?v=5.5.0" defer></script>
+  <script src="/web/v9/dist/v9_studio_js.b82e46bc.min.js?v=5.5.0" defer></script>
   <!-- /AGY_BUNDLE_DEFER -->
   <script type="module" src="https://pulse.oaworkbench.org/v1/pulse-feed.js"></script>
 </body>

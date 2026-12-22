@@ -9,6 +9,7 @@
   const KEYS = {
     timeframe: "nexus_v9_timeframe",
     horizonMode: "nexus_v9_horizon_mode",
+    resolution: "nexus_v9_resolution",
     clockFormat: "nexus_v9_clock_fmt",
     dateFormat: "nexus_v9_date_fmt",
     usdStyle: "nexus_v9_usd_style",
@@ -19,6 +20,7 @@
   };
   const VALID_TIMEFRAMES = new Set(["week", "month", "quarter", "year"]);
   const VALID_MODES = new Set(["to_date", "rolling"]);
+  const VALID_RESOLUTIONS = new Set(["6h", "12h", "1d", "2d", "1w", "2w", "1mo"]);
   const VALID_CLOCK = new Set(["auto", "24h", "12h"]);
   const VALID_DATE = new Set(["auto", "iso", "mdy", "dmy"]);
   const VALID_USD = new Set(["auto", "cents", "compact"]);
@@ -45,6 +47,10 @@
     const s = String(v || "").trim().toLowerCase();
     return VALID_MODES.has(s) ? s : "to_date";
   };
+  const normalizeResolution = (v) => {
+    const s = String(v || "").trim().toLowerCase();
+    return VALID_RESOLUTIONS.has(s) ? s : "";
+  };
   const normalizeClock = (v) => (VALID_CLOCK.has(v) ? v : "auto");
   const normalizeDate = (v) => (VALID_DATE.has(v) ? v : "auto");
   const normalizeUsdStyle = (v) => (VALID_USD.has(v) ? v : "auto");
@@ -60,23 +66,37 @@
     const params = new URLSearchParams(raw);
     const urlTf = (params.get("timeframe") || params.get("tf") || "").trim().toLowerCase();
     const urlHm = (params.get("horizon_mode") || params.get("mode") || "").trim().toLowerCase();
+    const urlRes = (params.get("resolution") || params.get("res") || "").trim().toLowerCase();
     const tf = VALID_TIMEFRAMES.has(urlTf) ? urlTf : normalizeTimeframe(lsGet(KEYS.timeframe));
     const hm = VALID_MODES.has(urlHm) ? urlHm : normalizeHorizonMode(lsGet(KEYS.horizonMode));
+    const res = VALID_RESOLUTIONS.has(urlRes)
+      ? urlRes
+      : (urlRes === "auto" ? "" : normalizeResolution(lsGet(KEYS.resolution)));
     state.timeframe = tf;
     state.mode = hm;
     state.horizonMode = hm;
-    return { timeframe: tf, mode: hm, horizonMode: hm };
+    state.resolution = res;
+    return { timeframe: tf, mode: hm, horizonMode: hm, resolution: res };
   }
 
-  function persistAnalyticsSpan(tf, hm) {
+  function persistResolution(res) {
+    const nextRes = normalizeResolution(res);
+    state.resolution = nextRes;
+    if (nextRes) lsSet(KEYS.resolution, nextRes);
+    else lsDel(KEYS.resolution);
+    return nextRes;
+  }
+
+  function persistAnalyticsSpan(tf, hm, res) {
     const nextTf = normalizeTimeframe(tf !== undefined ? tf : state.timeframe);
     const nextHm = normalizeHorizonMode(hm !== undefined ? hm : (state.mode || state.horizonMode));
+    const nextRes = persistResolution(res !== undefined ? res : state.resolution);
     state.timeframe = nextTf;
     state.mode = nextHm;
     state.horizonMode = nextHm;
     lsSet(KEYS.timeframe, nextTf);
     lsSet(KEYS.horizonMode, nextHm);
-    return { timeframe: nextTf, mode: nextHm, horizonMode: nextHm };
+    return { timeframe: nextTf, mode: nextHm, horizonMode: nextHm, resolution: nextRes };
   }
 
   function loadDisplayPrefs() {
@@ -282,11 +302,14 @@
 
   const AnalyticsState = {
     KEYS,
+    VALID_RESOLUTIONS,
     DEFAULT_DISPLAY_PREFS,
     normalizeTimeframe,
     normalizeHorizonMode,
+    normalizeResolution,
     restoreAnalyticsSpan,
     persistAnalyticsSpan,
+    persistResolution,
     loadDisplayPrefs,
     getDisplayPrefs,
     setDisplayPrefs,
@@ -303,7 +326,10 @@
 
   Object.assign(V9, {
     AnalyticsState,
+    VALID_RESOLUTIONS,
+    normalizeResolution,
     persistAnalyticsSpan,
+    persistResolution,
     restoreAnalyticsSpan,
     getDisplayPrefs,
     setDisplayPrefs,

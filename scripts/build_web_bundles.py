@@ -11,7 +11,7 @@ WEB_DIR = REPO_ROOT / "web"
 V9_DIR = WEB_DIR / "v9"
 DIST_DIR = V9_DIR / "dist"
 MANIFEST_PATH = DIST_DIR / "bundle_manifest.json"
-APP_VERSION = "5.4.6"
+APP_VERSION = "5.5.0"
 
 BUNDLE_SPECS: tuple[tuple[str, str, tuple[str, ...]], ...] = (
     ("v9_auth_boot", "js", ("web/v9/v9_auth_boot.js",)),
@@ -22,14 +22,14 @@ BUNDLE_SPECS: tuple[tuple[str, str, tuple[str, ...]], ...] = (
     ("v9_gallery_tools", "js", ("web/gallery_select.js", "web/sheet_builder.js")),
     ("v9_studio_css", "css", (
         "web/v9/v9_layers.css", "web/v9/vendor/quiet-ui-tokens.css", "web/v9/vendor/quiet-evidence-bundle.css",
-        "web/v9/v9_palettes.css", "web/v9/v9_shell.css", "web/v9/v9_cockpit.css", "web/v9/v9_profile_drawer.css", "web/v9/v9_profile_drawer_ext.css", "web/v9/v9_rail.css", "web/v9/v9_analytics.css",
+        "web/v9/v9_palettes.css", "web/v9/v9_shell.css", "web/v9/v9_cockpit.css", "web/v9/v9_profile_drawer.css", "web/v9/v9_profile_drawer_ext.css", "web/v9/v9_rail.css", "web/v9/v9_analytics.css", "web/v9/v9_period_grid.css",
         "web/v9/v9_quota_cards.css", "web/v9/v9_billing_client.css", "web/v9/v9_efficiency_card.css", "web/v9/v9_live_quota.css", "web/v9/v9_workspace.css",
         "web/v9/v9_tables_and_rail.css", "web/v9/v9_tables_singleline.css", "web/v9/v9_errors_drawer.css",
         "web/v9/v9_catalog_banner.css", "web/v9/v9_settings.css", "web/v9/v9_passkeys.css",
         "web/v9/v9_notifications.css", "web/v9/v9_workspace_notes.css", "web/v9/v9_git.css", "web/v9/v9_git_rail.css", "web/v9/v9_workbench_chrome.css", "web/v9/v9_corners.css",
     )),
     ("v9_studio_js", "js", (
-        "web/v9/v9_ui_shared.js", "web/v9/v9_state.js", "web/v9/v9_analytics_state.js", "web/v9/v9_workspaces_state.js",
+        "web/v9/v9_ui_shared.js", "web/v9/v9_state.js", "web/v9/v9_analytics_state.js", "web/v9/v9_period_grid.js", "web/v9/v9_workspaces_state.js",
         "web/v9/v9_projects_modal.js", "web/v9/v9_pool_popover.js", "web/v9/v9_cockpit_nav.js",
         "web/v9/v9_table_sort.js", "web/v9/v9_spark_bars.js",
         "web/v9/v9_caliper_bars.js", "web/v9/v9_demo_docs.js", "web/v9/v9_demo_quota.js",
