@@ -5,7 +5,7 @@ Companion runbook to [WORKFLOWS.md](../WORKFLOWS.md) covering session check-ins 
 ---
 
 <a id="wf-01"></a>
-## WF-01 — Voice & Mobile Session Check-Ins & Read-In (`v5.1.0 / v5.2.1 / v5.3.1 / v5.4.1`)
+## WF-01 — Voice & Mobile Session Check-Ins & Read-In (`v5.1.0 / v5.2.1 / v5.3.1 / v5.4.1 / v5.4.6`)
 
 ### Lease-Only MCP Gate & Three-Stage Cold-Start Onboarding
 - **Fail-Closed Per-Chat Isolation (`lease_policy.py`, `session_leases.py`, `lease_requests.py`)**:
@@ -41,18 +41,20 @@ Companion runbook to [WORKFLOWS.md](../WORKFLOWS.md) covering session check-ins 
   - `list_models_and_agents(style="ascii")` runs lease-free (`76`-col table, Dec 1 `$2/$10` -> `$4/$20` Carbon epoch, `13/13` `agents/*.md`, `usage_calibrator.py`).
   - `/web/api/boot` delivers `< 8 KB` / `< 250 ms` summaries; Workspace Notes run a 2-step `< 20 KB` scan without mutating foreign project receipts.
 
-### Two-Speed Mobile Reply & Plain-Prose Identifier Translation (`v5.4.1`)
-- **Two-Speed Mobile Reply & 4 Mode Shapes (`reply_guidance.py`, `config.py`)**:
-  - All 15 Nexus tools inject `REPLY_PROMPT_GUIDANCE` across `Status Check-In and Code Exploration`, `Handoff Launch or Approval`, `Brainstorming and Strategy`, and `Troubleshooting and Review Audits`.
-  - Replies pair a plain 1–2 sentence headline, 3-bullet `Roadmap` tally (`Just finished`, `Now`, `Up next`), and bold 2–4 word lead bullets above `Key Details and Notes`, a 1-line `Receipt`, and an `@Agy Nexus Mcp` chip.
-- **Mobile Anti-Fatigue & Plain-Prose Identifier Translation (`v5.4.1`)**:
+### Five Top-Down Mobile Reply Shapes & Plain-Prose Identifier Translation (`v5.4.6`)
+- **Five Top-Down Mobile Reply Shapes (`reply_guidance.py`, `config.py`, `v5.4.6`)**:
+  - Supersedes legacy Two-Speed `Roadmap` / `Key Details and Notes` / `Receipt` boilerplate: all 15 Nexus tools inject `REPLY_PROMPT_GUIDANCE` (`REPLY_MODE_ORDER` / `REPLY_MODE_SHAPES`) across `brainstorming` (`Brainstorming and Strategy`), `handoff_launch` (`Handoff Launch or Approval`), `status_checkin` (`Status Check-In and Code Exploration`), `completed_closeout` (`Completed Closeout and Clean Audits`), and `blocked_decision` (`Blocked or Decision Needed`), with `troubleshooting` routing clean audits to `completed_closeout` and active faults to `blocked_decision`.
+  - Each shape opens with a plain 1–2 sentence headline or verdict upfront (no filler openers), places tappable links or exact blockers immediately under line 1, uses 2–4 non-repetitive **bold 2–4 word lead** bullets, and ends with an optional 1-line `Note`, a single `Next` line, and an `@Agy Nexus Mcp` `<FollowUp>` / `<ElicitationsGroup>` chip.
+- **`load_session_into_gemini` Guidance Routing (`tools_session.py`, `v5.4.6`)**:
+  - Dynamically selects `status_checkin` when running, `blocked_decision` when awaiting approval (`pending_approval`) or killed without retirement, and `completed_closeout` when retired or completed.
+- **Mobile Anti-Fatigue, Wall-Clock Check-Ins & Plain-Prose Identifier Translation (`v5.4.1 / v5.4.6`)**:
   - `PLAIN_PROSE_TRANSLATION_RULE` and `ERROR_REPLY_GUIDANCE` translate internal function names, parameter flags, error status codes, and filesystem paths into everyday prose (no grey inline code pills; backticks strictly for runnable copy-paste commands).
-  - Prose uses human project names and `#ticket` IDs (UUIDs strictly inside hidden `query` attributes) and stacked bullets instead of clipped 3+ column tables.
+  - Prose uses human project names and `#ticket` IDs (36-char UUIDs strictly inside hidden `query` attributes; never raw Wave Session IDs in prose), local wall-clock check-in targets when running (omitting wait timers when idle or awaiting approval), and stacked bullets instead of clipped 3+ column tables.
 
 ---
 
 <a id="wf-02"></a>
-## WF-02 — Clear Stage-Specific Handoffs (`v5.1.0 / v5.2.1 / v5.3.1 / v5.4.1`)
+## WF-02 — Clear Stage-Specific Handoffs (`v5.1.0 / v5.2.1 / v5.3.1 / v5.4.1 / v5.4.6`)
 
 ### Four Handoff Modes & 4-Gate Pre-Flight Check
 - **Modes (`feature_update`, `new_project`, `bug_or_visual_fix`, `release_closeout`)**:
@@ -74,13 +76,13 @@ Companion runbook to [WORKFLOWS.md](../WORKFLOWS.md) covering session check-ins 
   - `lane_guard.py` blocks cross-lane `resume_headless=True` (`CROSS_LANE_EXECUTION_BLOCKED`) while permitting staged `resume_headless=False` (`allow_chained_publish=False`).
   - `praxis_claim_handoff` enforces `WORKSPACE_MISMATCH` (**Workspace Claim Guard**), `SESSION_SEAM_WARNING`, and `STALE_WORKTREE_WARNING`.
   - Closeout stamps **Handoff Git Bounds** (`head_sha_before`..`head_sha_after`, excluding `dist/` and showcase bundles) + 3-line `gotchas` + `Wave Complete` receipt.
-- **Data-Only Launch Card & Two-Tier Routing (`handoff_templates.py`)**:
+- **Headless Launch Card Suppression & Two-Tier Routing (`handoff.py`, `handoff_templates.py`)**:
   - **Tier 1 (`Surgical Fast-Path` & `Fast-Closeout Preservation`)**: Compact `< 6,500`-char non-security fixes, `<= 2,200`-char (`< 3` deliverables) chained runs, and `release_closeout` (even when prose mentions auth/deadbolt terms) stay in `fast` mode: `< 250`-step Main Chat (`Carbon 4`) uses `polyglot_outline(..., symbol=...)`, **Hydrogen-First Surgeon Routing** (`hydrogen-surgeon` `$1.50/$7.50` default; `flash-surgeon` for docs/mechanical; `neon-surgeon` strictly for SVG/ECharts/complex grids), `< 18 KB` `praxis_review_bundle`, and `bounded_check.py` (`<= 1500B`).
   - **Tier 2 (`plan` Coercion & Partner Mode)**: `new_project`, `>= 3`-deliverable or `>= 6,500`-char specs, and security/auth modules coerce to `plan` (`coerced_from_fast=True`) with `13`-agent Thin-Coordinator delegation, `praxis_cloud_review` Tier-0 / `<= 60`-step sentinel fallback, and single closeout `flash-auditor` sweep (`scripts/visual_matrix.py`). `SHIFT_PARTNER` (`google.weekly < 35%` or runway `< 0.70`, `partner.weekly >= 50%`) switches to Partner-conserving roles.
-- **v5.4.1 Headless 9-Second Polling, 450–500-Step Rotation & Plain-Prose Launch Replies**:
+- **v5.4.1 / v5.4.6 Headless 9-Second Polling, 450–500-Step Rotation & Headless Launch Card Suppression**:
   - **Foreground 9-Second Polling**: Headless runs lacking a live GUI tab execute short verification commands synchronously with a `9-second` (`WaitMsBeforeAsync=9000`) foreground wait so agents avoid intermediate idle planner turns prematurely.
   - **450-to-500-Step Session Rotation**: Clean sessions rotate proactively at `450–500` cumulative steps (alongside `220`/`300` Wave-start checks) via `create_new_session=True` + `retire_session=True` ahead of the `700`-step ceiling.
-  - **Plain-Prose Launch Replies**: Handoff Launch replies pair `Roadmap` tally + plain-prose `What Changes` + `Guardrails` + verbatim 4-line `Launch Card` (`U+2003` em-spaces) + `#ticket` references (no raw Wave Session IDs in visible prose).
+  - **Headless Launch Card Suppression & Top-Down Launch Replies (`handoff.py`, `v5.4.6`)**: Handoff Launch replies follow the `handoff_launch` top-down shape (1-sentence confirmation + 3–4 deliverable bullets + optional `Note` + `Next` line + `@Agy Nexus Mcp` chip, `#ticket` references, and zero raw Wave Session IDs in visible prose). Headless auto-runs where `resumed=true` (as well as `ALREADY_RUNNING` and background API runs) suppress the manual card via `include_card=False` and `launch_card_required=false`; the verbatim 4-line `Launch Card` (`U+2003` em-spaces) is emitted strictly when manually staged (`resume_headless=False`, `STAGED_ONLY`) or on a failed headless launch (`resumed=false`, `launch_card_required=true`).
 
 ---
 

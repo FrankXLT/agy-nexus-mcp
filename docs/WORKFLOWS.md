@@ -1,6 +1,6 @@
-# AGY-Nexus MCP — User Workflows & Operational Baseline (`v5.4.5`)
+# AGY-Nexus MCP — User Workflows & Operational Baseline (`v5.4.6`)
 
-This index defines the primary user journeys, shared vocabulary, and operational invariants for **AGY-Nexus MCP** (`agy-nexus-mcp` `v5.4.5`, building on the `v5.4.4` baseline). It is organized as a **Modular Workflow Index** (`docs/WORKFLOWS.md` + `docs/workflows/*.md`) so AI coding assistants (Gemini Web/Mobile, Antigravity, and subagents) read the complete `WF-01..WF-12` baseline without truncation and drill into companion runbooks when needed.
+This index defines the primary user journeys, shared vocabulary, and operational invariants for **AGY-Nexus MCP** (`agy-nexus-mcp` `v5.4.6`, building on the `v5.4.5` baseline). It is organized as a **Modular Workflow Index** (`docs/WORKFLOWS.md` + `docs/workflows/*.md`) so AI coding assistants (Gemini Web/Mobile, Antigravity, and subagents) read the complete `WF-01..WF-12` baseline without truncation and drill into companion runbooks when needed.
 
 ---
 
@@ -30,6 +30,8 @@ This index defines the primary user journeys, shared vocabulary, and operational
 - **Standing-Fallback Write-Upgrade Claim**: Matching rule in `lease_discovery._validate_lease_matches_lreq` allowing an expired timed token backed by a project-wide `standing` read-only lease to claim a `write_upgrade` for a newer session in the same project when `upgrade_from_lease_id` equals the fallback lease ID (`fb_lid == up_lid`), while rejecting cross-session peer hijacks (`up_lid != fb_lid`).
 - **Two-Speed Mobile Reply**: Reply structure built for `390px` screens pairing a Fast Scan top (plain 1–2 sentence headline, 3-bullet `Roadmap` tally, **bold 2–4 word lead** bullets) above `Key Details and Notes`, a 1-line `Receipt`, and a 1-tap `@Agy Nexus Mcp` `<FollowUp>` or `<ElicitationsGroup>` chip across 4 Mode Shapes (`Status Check-In and Code Exploration`, `Handoff Launch or Approval`, `Brainstorming and Strategy`, `Troubleshooting and Review Audits`).
 - **Roadmap Tally**: Compact 3-bullet progress anchor (`Just finished`, `Now`, `Up next`) shown near the top of multi-step check-in, handoff, and audit replies.
+- **Five Top-Down Reply Shapes**: `v5.4.6` mobile reply contract superseding the legacy **Two-Speed Mobile Reply** and **Roadmap Tally** boilerplate with a compact top-down flow (status/trade-off -> links/blockers -> 2–4 bullets -> single `Next` line + chip) across `brainstorming`, `handoff_launch`, `status_checkin`, `completed_closeout`, and `blocked_decision` (plus backward-compatible `troubleshooting`).
+- **Headless Launch Card Suppression**: `v5.4.6` rule setting `include_card=False` and `launch_card_required=false` when `resumed=true` on headless auto-runs, reserving the verbatim 4-line Launch Card strictly for handoffs staged manually or on failed headless launch (`launch_card_required=true`).
 - **Workflow IDs (`WF-01..WF-NN`) & Delta (`workflow_delta`)**: Numbered user journeys in `docs/WORKFLOWS.md` paired with explicit handoff declarations (`unchanged`, `update_existing`, `add_new`, `bootstrap`) verified at kickoff and `COMPLETED` closeout.
 - **Delta Read-In Slice**: Step-incremental `load_session_into_gemini(last_seen_step=...)`, `< 1 KB` `inspect_git_diff(git_tree_hash=...)` fast path, and 64-line Unicode terminal sanitizer keeping check-ins under `< 20 KB` (`17.5 KB` tree/map cap).
 - **Single-Symbol AST Slicer (`symbol:<path>#<sym>`)**: `O(1)` byte-sliced function/class/CSS reads (`< 2 KB`) indexed by `(start_byte, end_byte, body_ast_hash)` with `[STALE SYMBOL]` staleness detection.
@@ -68,7 +70,7 @@ This index defines the primary user journeys, shared vocabulary, and operational
 
 ---
 
-## Workflow 1: WF-01 — Voice & Mobile Session Check-Ins & Read-In (`v5.1.0 / v5.2.1 / v5.3.1 / v5.4.1 / v5.4.2`)
+## Workflow 1: WF-01 — Voice & Mobile Session Check-Ins & Read-In (`v5.1.0 / v5.2.1 / v5.3.1 / v5.4.1 / v5.4.2 / v5.4.6`)
 
 ### User Goal
 Ask Gemini from mobile or desktop for an immediate, accurate status check-in on any project or session without risking unintended edits, build restarts, or verbose jargon dumps.
@@ -88,14 +90,14 @@ Mobile check-ins must stay strictly read-only, fit `390px` screens cleanly, and 
 3. **Delta Read-In, Wire Caps & Visual Verification Links**:
    - `load_session_into_gemini(last_seen_step=...)`, `inspect_git_diff(git_tree_hash=...)` (`< 1 KB` unchanged fast path), 64-line Unicode sanitization, and `symbol:<path>#<sym>` AST slices keep responses `< 20 KB` (`17.5 KB` `get_session_tree` and `polyglot_map` caps).
    - Responses emit `workflow_status`, `WF-01..WF-NN` + `Common Terms`, **7-day** `%3A`-encoded `/web/media/` HTTPS links (**Percent-Encoded Media Scope**), `gallery_url` (**Signed Session Gallery Page**), **Top-Level Verified URL List** (`verified_urls`), **Embedded Plain-Label Web Links**, lightbox `pins`, and **Opt-In Gemini VM Visual Audit** (`Google-Agent` + `view_file`).
-4. **Two-Speed Mobile Reply, Plain-Prose Translation & Timed Follow-Ups (`v5.4.1 / v5.4.2`)**:
-   - All 15 Nexus tools enforce **Two-Speed Mobile Reply** (`Fast Scan` headline + 3-bullet **Roadmap Tally** [`Just finished`, `Now`, `Up next`] + bold-lead bullets -> `Key Details and Notes` -> `Receipt` -> `@Agy Nexus Mcp` `<FollowUp` / `<ElicitationsGroup>` chip) and **Plain-Prose Identifier Translation** (translating functions, flags, error codes, and paths into plain prose; backticks strictly for runnable commands; UUIDs strictly inside hidden `query` attributes; `v5.4.0` / `v5.4.1` parity).
-   - Running and headless check-in follow-up buttons display concrete **wall-clock check-in target times** so mobile callers know when to tap back for an update.
+4. **Five Top-Down Reply Shapes, Session Routing, Plain-Prose Translation & Timed Follow-Ups (`v5.4.1 / v5.4.2 / v5.4.6`)**:
+   - All 15 Nexus tools enforce **Five Top-Down Reply Shapes** (superseding legacy **Two-Speed Mobile Reply** and **Roadmap Tally** boilerplate with top-down status/trade-off -> links/blockers -> 2–4 bullets -> single `Next` line + `@Agy Nexus Mcp` `<FollowUp` / `<ElicitationsGroup>` chip) and **Plain-Prose Identifier Translation** (translating functions, flags, error codes, and paths into everyday prose; backticks strictly for runnable commands; UUIDs strictly inside hidden `query` attributes).
+   - `load_session_into_gemini` routes session reads across `completed_closeout`, `blocked_decision`, and `status_checkin` shapes, while running and headless check-in follow-up buttons display concrete **wall-clock check-in target times** so mobile callers know when to tap back for an update.
 5. **Detailed Runbook**: [WF-01 Detailed Runbook](workflows/wf_01_05_sessions_handoffs.md#wf-01)
 
 ---
 
-## Workflow 2: WF-02 — Clear Stage-Specific Handoffs (`v5.1.0 / v5.2.1 / v5.3.1 / v5.4.1 / v5.4.2 / v5.4.3`)
+## Workflow 2: WF-02 — Clear Stage-Specific Handoffs (`v5.1.0 / v5.2.1 / v5.3.1 / v5.4.1 / v5.4.2 / v5.4.3 / v5.4.6`)
 
 ### User Goal
 Delegate scoped work to Antigravity in clear human prose using five modes (`feature_update`, `new_project`, `bug_or_visual_fix`, `prototype`, `release_closeout`) with deterministic routing and zero cross-lane collisions.
@@ -107,14 +109,14 @@ Line-number code dumps caused a historical **42.6% rework rate**. Binding `WF-XX
 1. **4-Gate Pre-Flight & `read_handoff` Step-Up**:
    - Requires a mounted `read_handoff` `nxl_` lease matching `caller_project` (**Write-Upgrade Claim Priority** claims approved `lreq_*` upgrades even alongside standing/expired tokens; **Zero Auto-Minted Leases**; **Pending Lease Approval Window** `1800s` default; **Greenfield Cold-Start Lease** & **Zero-Session Project Mount**).
    - Gates enforce `NEEDS_WORKFLOW_SPEC` (`new_project`), `WORKFLOW_BOOTSTRAP_REQUIRED`, `HANDOFF_REJECTED_PLAIN_LANGUAGE`, and matched `WF-XX` + `Common Terms` injection (never bypassed by `allow_chained_publish=True` except pure `release_closeout`).
-2. **Compact `< 4 KB` Inbox, Guards & Data-Only Launch Card**:
-   - `praxis_handoff_inbox` projects `< 4 KB` headers; `send_handoff_and_resume` enforces **Home Lane Kickoff Guard** (`CROSS_LANE_EXECUTION_BLOCKED`) and attaches the 4-line **Data-Only Launch Card** + `ready_to_run` chips; `praxis_claim_handoff` enforces **Workspace Claim Guard** (`WORKSPACE_MISMATCH`) and `320`/`450–500` seam warnings.
+2. **Compact `< 4 KB` Inbox, Guards & Headless Launch Card Suppression (`v5.4.6`)**:
+   - `praxis_handoff_inbox` projects `< 4 KB` headers; `send_handoff_and_resume` enforces **Home Lane Kickoff Guard** (`CROSS_LANE_EXECUTION_BLOCKED`) and applies **Headless Launch Card Suppression** (`include_card=False`, `launch_card_required=false` when `resumed=true` on headless auto-runs), emitting the verbatim 4-line **Data-Only Launch Card** + `ready_to_run` chips strictly when staged manually or on failed headless launch (`launch_card_required=true`); `praxis_claim_handoff` enforces **Workspace Claim Guard** (`WORKSPACE_MISMATCH`) and `320`/`450–500` seam warnings.
 3. **Surgical Fast-Path, 4-Step `plan` Coercion & Guardrailed Prototyping (`v5.4.3`)**:
    - Compact non-security fixes and `release_closeout` (**Fast-Closeout Preservation**) stay on **Surgical Fast-Path** (`< 250` Main Chat steps, `Hydrogen-First` default via `gemini-surgeon` on `Hydrogen 4`, `< 18 KB` `praxis_review_bundle`), while `new_project`, multi-deliverable `feature_update`, `>= 6,500`-char specs, or security/auth changes coerce to full `plan` + `praxis_cloud_review` / sentinel review.
    - `prototype` mode dispatches **Strong-Spec Rapid-Prototyper on Gemini Helium** (`rapid-prototyper`) strictly inside an isolated worktree under the **Strong-Spec Guardrail Contract**, audited by `test-auditor` before `lead-architect` (`Carbon 4`) and `gemini-surgeon`/`gemini-specialist` (`Hydrogen 4`/`Neon 4`) production promotion.
-4. **Headless 9-Second Polling, 450–500-Step Rotation, Timed Follow-Ups & Plain-Prose Replies (`v5.4.1 / v5.4.2`)**:
+4. **Headless 9-Second Polling, 450–500-Step Rotation, Timed Follow-Ups & Five Top-Down Reply Shapes (`v5.4.1 / v5.4.2 / v5.4.6`)**:
    - Headless runs without a live GUI tab execute commands via **Foreground 9-Second Polling** (`WaitMsBeforeAsync=9000`) so agents avoid intermediate idle planner responses before short commands finish.
-   - Clean sessions rotate proactively via **450-to-500-Step Session Rotation** (`create_new_session=True` + `retire_session=True`) ahead of `700`-step limits, running/headless handoff follow-up buttons carry **wall-clock check-in target times**, and replies apply **Plain-Prose Identifier Translation** + **Two-Speed Mobile Reply**.
+   - Clean sessions rotate proactively via **450-to-500-Step Session Rotation** (`create_new_session=True` + `retire_session=True`) ahead of `700`-step limits, running/headless handoff follow-up buttons carry **wall-clock check-in target times**, and replies follow **Plain-Prose Identifier Translation** + **Five Top-Down Reply Shapes** (`handoff_launch` without a redundant card when `resumed=true`).
 5. **Detailed Runbook**: [WF-02 Detailed Runbook](workflows/wf_01_05_sessions_handoffs.md#wf-02)
 
 ---
@@ -181,7 +183,7 @@ Prevents stale worktrees, stuck `IN_WORK` tickets, outdated workflow baselines, 
 
 ---
 
-## Workflow 6: WF-06 — Quiet UI `v9.3.0` Live `/web` Studio & Interactive GitHub Pages Showcase (`v4.0.8 / v5.2.1 / v5.4.0 / v5.4.3 / v5.4.4 / v5.4.5`)
+## Workflow 6: WF-06 — Quiet UI `v9.3.0` Live `/web` Studio & Interactive GitHub Pages Showcase (`v4.0.8 / v5.2.1 / v5.4.0 / v5.4.3 / v5.4.4 / v5.4.5 / v5.4.6`)
 
 ### User Goal
 Serve Quiet UI `v9.3.0` as the primary `/web` and `/web/v9` studio backed by live Language Server probes, sortable caliper tables, unified `$0.00` billing, 4-tab settings in `#v9ProfileDrawer`, and a zero-leak GitHub Pages showcase (`gh-pages`).
@@ -195,8 +197,8 @@ Preserves strict security, visual polish, and bundle parity across live authenti
 2. **Tables, Calipers, Carets & Pacers (`v4.0.8` / `v4.7.2` / `v4.7.4` / `v5.4.4` / `v5.4.5`)**:
    - Implements **Multi-Column Table Sorting** (`Age`, preserved `origIdx`), **Hybrid Range Whiskers & Target/Seam Caret Bars** (`320│ / 700▾` on `Project Sessions`), `Model Workload` (`Avg | Lowest | Off`, **PriceBook `r4` Hydrogen-first white target guide bars**: `45/20/20/5` & `7/3` on `ultra-20x`, `38/17/15/5` & `17/8` on `ultra-5x`, `0–50%` zoomed caliper headers, `hourly_timeline` local-clock alignment, `STANDBY` expired rollover), `5-Hour` & `7-Day` Pacers (continuous `>= 2`-point `Actual` curve with `[refillStartX, 100]` origin/refill anchor even on `earlyRefill`, `0%` Capped Metered API clamp on active latch/28d exhaustion, `< 20%` red tail, solo footer rows, `borderWidth: 0` bottom-up stacked bars), `min(5h, 7d)` `(7d)`/`wk` Pool Headroom alignment across `#v9PoolJumpBtn`, `#v9PoolPopover`, and Tile 3, `inset: -3px -1px` flush topbar hit halos (`v4.7.4`), and `#v9GalAllBtn` excluding **Shared Repo Assets**.
    - **Full-Year Calendar Heatmap & Stepped Month Dividers (`WF-06`)**: Uses **Consistent Quartile Buckets Across Metrics**, **Clear Out-of-Window Desaturation** (`is-out`), **Full `Jan 1–Dec 31` (`>= 52w`) Right-Scrolled Strip & 1st-of-Month Headers**, `inset 0 0 0 2px` `.is-selected` rings, and `#v9GalAllBtn` excluding **Shared Repo Assets**.
-3. **Density, Corners, Palettes, Accordions & Showcase (`v5.3.0` / `v5.4.0` / `v5.4.3` / `v5.4.4` / `v5.4.5`)**:
-   - Reconnects **`Balanced`** (`d2`) vs. **`Compact`** (`d3`) with coalesced `rAF` resize sync, **Corners Dial** (`Sharp`/`Subtle`/`Rounded`), 4 Light/Dark palettes, **Complexity-Tier Subagent Colors** + `12`-row Subagent cap, **Card-Blended Deprecated Models** shading, `--v9-stage-max` (`1480px`/`1920px`/`2240px`) wide tiers, **Wave 3 Inline `Relays` Card Expansion**, `OAW GitHub Login Pill`, `Community Pulse`, `Visual Screen Tagging`, and `scripts/build_github_showcase.py` (`0`-leak privacy gate + `scripts/visual_matrix.py` / `visual_matrix_checks.py` bounded post-Deadbolt Studio hydration wait of up to `8s` for hidden auth gate, populated project count selector, non-dash live quota header pill, and rendered workload rows, failing closed with `unhydrated_studio` on timeout before capturing `390x844`, `860x1080`, and `1440x900` Light/Dark verification screenshots).
+3. **Density, Corners, Palettes, Accordions & Showcase (`v5.3.0` / `v5.4.0` / `v5.4.3` / `v5.4.4` / `v5.4.5` / `v5.4.6`)**:
+   - Reconnects **`Balanced`** (`d2`) vs. **`Compact`** (`d3`) with coalesced `rAF` resize sync, **Corners Dial** (`Sharp`/`Subtle`/`Rounded`), 4 Light/Dark palettes, **Complexity-Tier Subagent Colors** + `12`-row Subagent cap, **Card-Blended Deprecated Models** shading, `--v9-stage-max` (`1480px`/`1920px`/`2240px`) wide tiers, **Wave 3 Inline `Relays` Card Expansion**, `OAW GitHub Login Pill`, `Community Pulse`, `Visual Screen Tagging`, and `scripts/build_github_showcase.py` (`v5.4.6` parity + `0`-leak privacy gate + `scripts/visual_matrix.py` / `visual_matrix_checks.py` bounded post-Deadbolt Studio hydration wait of up to `8s` for hidden auth gate, populated project count selector, non-dash live quota header pill, and rendered workload rows, failing closed with `unhydrated_studio` on timeout before capturing `390x844`, `860x1080`, and `1440x900` Light/Dark verification screenshots).
 4. **Detailed Runbook**: [WF-06 Detailed Runbook](workflows/wf_03_06_09_studio_and_site.md#wf-06)
 
 ---
@@ -238,7 +240,7 @@ Protects pricing integrity against XSS/SSRF/tampering, eliminates false-positive
 
 ---
 
-## Workflow 9: WF-09 — Three-Route Public Project Site & Four-Layer Documentation (`v4.3.0 / v4.9.3 / v5.3.1 / v5.4.4 / v5.4.5`)
+## Workflow 9: WF-09 — Three-Route Public Project Site & Four-Layer Documentation (`v4.3.0 / v4.9.3 / v5.3.1 / v5.4.4 / v5.4.5 / v5.4.6`)
 
 ### User Goal
 Explore the public project site (`./` Overview, `./demo/` Live Studio Demo, `./docs/` Four-Layer Guide) comfortably across `390px`, `860px`, `900px`, and `1440px` viewports in all 4 themes.
@@ -249,8 +251,8 @@ Newcomers get a clear, searchable, zero-leak front door separated cleanly from p
 ### End-to-End Summary
 1. **Three Routes & Unified `46px` OAW Top Bar**:
    - `./` pairs an editorial hero with a `3x2` Demo Preview grid and `<oaw-pulse-feed>` `#community-pulse` grid (`docs/ROADMAP.md` channel sync); `./demo/` runs the full 6-tab cockpit showcase; all routes share the `46px` OAW Projects top bar and `Ctrl+K` universal search (`search-index.json`).
-2. **Four-Layer 9-Chapter `./docs/` Reader (`960px` / `860px` · `v5.4.5`)**:
-   - `site_docs_builder.py` compiles `v5.4.5` chapters `01`–`09` (`Why & First Run`, `Workflows`, `Architecture`, `Reference`, documenting all `12` synced roles) while excluding internal baselines (`docs/WORKFLOWS.md`, `docs/workflows/*.md`, `docs/DISCOVERABILITY.md`).
+2. **Four-Layer 9-Chapter `./docs/` Reader (`960px` / `860px` · `v5.4.5` / `v5.4.6`)**:
+   - `site_docs_builder.py` compiles `v5.4.6` chapters `01`–`09` (`Why & First Run`, `Workflows`, `Architecture`, `Reference`, documenting all `12` synced roles, **Five Top-Down Reply Shapes**, and **Headless Launch Card Suppression**) while excluding internal baselines (`docs/WORKFLOWS.md`, `docs/workflows/*.md`, `docs/DISCOVERABILITY.md`).
    - Desktop (`>= 960px`) shows the **Active-Chapter Accordion TOC**, `< 960px` (`860px` foldable / `390px` phone) collapses into `#docsMobileSubbar` + `Chapters` `<dialog>`, **Single-Chapter Reader Mode** supports `#hash` / legacy-alias deep-linking + `28`-tool filter chips, and **Wave 3 `390x844` Public Docs Wide-Table Scroll Containment** wraps wide tables cleanly.
 3. **Detailed Runbook**: [WF-09 Detailed Runbook](workflows/wf_03_06_09_studio_and_site.md#wf-09)
 

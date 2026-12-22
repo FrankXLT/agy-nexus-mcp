@@ -108,8 +108,8 @@ def test_pass7_two_speed_mobile_reply_and_tool_budget(sandbox: dict[str, Any]) -
     """Verify reply_guidance exports, cfg.mcp.instructions budget/markers, and 15-tool tools/list ceiling."""
     _ = sandbox
     assert reply_guidance.ROADMAP_TALLY_FIELDS == ("Just finished", "Now", "Up next")
-    assert reply_guidance.REPLY_MODE_ORDER == ("status_checkin", "handoff_launch", "brainstorming", "troubleshooting")
-    assert set(reply_guidance.REPLY_MODE_SHAPES) == set(reply_guidance.REPLY_MODE_ORDER)
+    assert reply_guidance.REPLY_MODE_ORDER == ("brainstorming", "handoff_launch", "status_checkin", "completed_closeout", "blocked_decision")
+    assert set(reply_guidance.REPLY_MODE_SHAPES) == set(reply_guidance.REPLY_MODE_ORDER) | {"troubleshooting"}
     assert {"fast_scan", "bottom_layer", "identifiers", "typography", "tables", "roadmap_fields"} <= set(reply_guidance.MOBILE_ANTI_FATIGUE_RULES)
     for mode_key in reply_guidance.REPLY_MODE_ORDER:
         spec = reply_guidance.get_reply_mode_spec(mode_key)
@@ -118,12 +118,13 @@ def test_pass7_two_speed_mobile_reply_and_tool_budget(sandbox: dict[str, Any]) -
         assert str(spec["summary"])[:40] in guided and "Pass 7 detail." in guided and reply_guidance.REPLY_PROMPT_GUIDANCE in guided
     assert reply_guidance.get_reply_mode_spec("handoff")["id"] == "handoff_launch"
     assert reply_guidance.get_reply_mode_spec("audit")["id"] == "troubleshooting"
+    assert reply_guidance.get_reply_mode_spec("completed")["id"] == "completed_closeout" and reply_guidance.get_reply_mode_spec("blocked")["id"] == "blocked_decision"
 
     instr = cfg.mcp.instructions
     assert len(instr.encode("utf-8")) <= 4200
-    for required in ("Fast Scan", "Roadmap", "Just finished", "Now", "Up next", "Key Details and Notes", "Receipt"):
-        assert required in instr
-        assert required in reply_guidance.REPLY_PROMPT_GUIDANCE or required in json.dumps(reply_guidance.MOBILE_ANTI_FATIGUE_RULES)
+    assert all(m in instr for m in ("Brainstorming", "Handoff Launch", "Status Check-In", "Completed Closeout", "Blocked", "Next"))
+    assert all(m in instr and m in reply_guidance.REPLY_PROMPT_GUIDANCE for m in ("Next", "Launch Card", "@Agy Nexus Mcp", "try ~10:08 PM"))
+    assert all(m not in instr and m not in reply_guidance.REPLY_PROMPT_GUIDANCE for m in ("Key Details and Notes", "1-line Receipt"))
     for banned in ("show Wave Session IDs", "untruncated session_id"):
         assert banned not in instr and banned not in reply_guidance.REPLY_PROMPT_GUIDANCE
 

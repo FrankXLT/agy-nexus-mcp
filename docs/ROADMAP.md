@@ -1,6 +1,6 @@
 # AGY-Nexus MCP — Product Roadmap (`v5.3` & `v5.4`)
 
-This roadmap outlines the **Release 5.3** and **Release 5.4** capabilities shipped through `v5.4.5` alongside upcoming **Release 5.5–5.7** plans for **AGY-Nexus MCP & Overwatch Studio**, highlighting the 6-tab **Git Cockpit**, 3-stop Corners & 4-palette Heatmaps, Two-Speed Mobile-First Replies, Greenfield Cold-Start Bootstrap, Scratchpad Uploads, PriceBook Rev 4 (**Hydrogen-First Target Guides**), `DISPLAY_TZ` wall-clock check-in targets, **12-role wildcard rollup**, and **7d Pacer Solid Curve + API Cap Clamp + 5h/7d Headroom Alignment**.
+This roadmap outlines the **Release 5.3** and **Release 5.4** capabilities shipped through `v5.4.6` alongside upcoming **Release 5.5–5.7** plans for **AGY-Nexus MCP & Overwatch Studio**, highlighting the 6-tab **Git Cockpit**, 3-stop Corners & 4-palette Heatmaps, Two-Speed Mobile-First Replies, Greenfield Cold-Start Bootstrap, Scratchpad Uploads, PriceBook Rev 4 (**Hydrogen-First Target Guides**), `DISPLAY_TZ` wall-clock check-in targets, **12-role wildcard rollup**, **7d Pacer Solid Curve + API Cap Clamp + 5h/7d Headroom Alignment**, and **Five Top-Down Mobile Reply Shapes & Headless Launch Card Suppression**.
 
 | Release | Milestone Title | Primary Focus | Status |
 | :--- | :--- | :--- | :--- |
@@ -13,6 +13,7 @@ This roadmap outlines the **Release 5.3** and **Release 5.4** capabilities shipp
 | **Release 5.4.3** | **12-Role Wildcard Rollup, Complexity-Tier Palette & Strong-Spec Rapid-Prototyper** | Permanent 12-role roster (`rapid-prototyper` on `Gemini Helium`, `Hydrogen 4` everyday defaults), wildcard/`s1_sub_*` rollup (`8 -> 12` cap), complexity-tier colors, and card-blended deprecated models | Shipped (`v5.4.3`) |
 | **Release 5.4.4** | **7d Pacer Solid Curve, Metered API Cap Clamp & 5h/7d Headroom Alignment** | Continuous 7-day `Actual` origin/refill line (`earlyRefill` safe), `0%` Capped Metered API latch clamp, and explicit `(7d)` / `wk` Pool Headroom alignment | Shipped (`v5.4.4`) |
 | **Release 5.4.5** | **Hydrogen-First Model Target Guide Rebalance (PriceBook Rev 4)** | Rebalanced white target guide markers (`45/20/20/5` Google & `7/3` Partner on `ultra-20x`; `38/17/15/5` & `17/8` on `ultra-5x`) preserving `90/10` & `75/25` splits | Shipped (`v5.4.5`) |
+| **Release 5.4.6** | **Five Top-Down Mobile Reply Shapes & Headless Launch Card Suppression** | Compact 5-shape top-down replies (`brainstorming`, `handoff_launch`, `status_checkin`, `completed_closeout`, `blocked_decision`), `launch_card_required` suppression on headless auto-runs (`resumed=true`), and `completed_closeout` / `blocked_decision` session routing | Shipped (`v5.4.6`) |
 | **Release 5.5.0** | **Stats Engine, Collection & 3-Tier Transparency Contract** | Published vs. Passive D1 News-Read Scraped vs. Local-Only provenance classification and collection engine | Planned |
 | **Release 5.6.0** | **Stats Display, Provenance Dashboards & Transparency Views** | Overwatch Studio provenance dashboards, 3-tier transparency views, and telemetry display surfaces | Planned |
 | **Release 5.7.0** | **Multi-Host Workstation Federation, Automated Relay Rules & Offline Trace Comparison** | Multi-workstation peer federation, automated cross-chat relay routing rules, and offline trace comparison | Planned |
@@ -20,6 +21,12 @@ This roadmap outlines the **Release 5.3** and **Release 5.4** capabilities shipp
 ---
 
 ## [Shipped]
+
+### NEXUS-5.4.6 — Release 5.4.6: Five Top-Down Mobile Reply Shapes & Headless Launch Card Suppression
+- **Wave / Target:** v5.4.6 (Released)
+- **Project / Pillar:** agy-nexus-mcp | projects
+- **Visibility / Pinned:** public | pinned=true
+- **Summary:** Standardized all Nexus MCP mobile replies into five compact top-down shapes (`brainstorming`, `handoff_launch`, `status_checkin`, `completed_closeout`, `blocked_decision`, plus backward-compatible `troubleshooting`), suppressed redundant Launch Cards (`include_card=False`, `launch_card_required=false`) on headless auto-runs (`resumed=true`) while preserving the verbatim 4-line card for handoffs staged manually or on failed headless launch (`launch_card_required=true`), and added `completed_closeout` and `blocked_decision` routing (for pending approval or killed unretired sessions) in `load_session_into_gemini`.
 
 ### NEXUS-5.4.5 — Release 5.4.5: Hydrogen-First Model Target Guide Rebalance (PriceBook Rev 4)
 - **Wave / Target:** v5.4.5 (Released)
@@ -206,6 +213,6 @@ All planned Release 5.3 and Release 5.4 work preserves the established **AGY-Nex
 
 - **[01 · Overview](OVERVIEW.md)** — Core design principles and remote observation gallery model.
 - **[04 · Everyday Workflows](EVERYDAY_WORKFLOWS.md)** — Multi-agent handoffs, **Project Notes & Handoffs**, and **`Use in IDE`** flows.
-- **[05 · Reading Overwatch Studio](STUDIO_TOUR.md)** — Current `v5.4.5` **6-Tab Unified Scope Cockpit** tour (`Analytics · Billing Metrics · Handoffs · Relays · Docs & Captures · Git`).
+- **[05 · Reading Overwatch Studio](STUDIO_TOUR.md)** — Current `v5.4.6` **6-Tab Unified Scope Cockpit** tour (`Analytics · Billing Metrics · Handoffs · Relays · Docs & Captures · Git`).
 - **[06 · System Architecture & Security](ARCHITECTURE.md)** — Two-Doorway isolation, Passkeys, and `< 20 KB` wire compaction.
-- **[09 · Changelog](../CHANGELOG.md)** — Released milestones and upgrade notes through `v5.4.5`.
+- **[09 · Changelog](../CHANGELOG.md)** — Released milestones and upgrade notes through `v5.4.6`.

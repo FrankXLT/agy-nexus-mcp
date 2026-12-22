@@ -2,4 +2,4 @@
 agy_nexus — Antigravity-to-Gemini Handshake MCP Server & Overwatch Dashboard Package.
 """
 
-__version__ = "5.4.5"
+__version__ = "5.4.6"
