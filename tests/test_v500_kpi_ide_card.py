@@ -223,7 +223,7 @@ console.log(JSON.stringify({{
     assert out["liveHeadroomPills"] == ["OK", "Rate Limit", "Cooldown", "API Cap"]
 
     # Analytics Cards 1-3 intact; Card 3 is Live Pool Headroom (operational), while API Retail Equivalent lives on Billing Metrics
-    for lbl in ("Steps and Tools", "Tokens and Cache", "Live Pool Headroom", "Pool Headroom", "Gemini 74% · Partner 85%"):
+    for lbl in ("Steps and Tools", "Tokens and Cache", "Live Pool Headroom", "Pool Headroom", "Gemini 74% (7d) · Partner 85% (7d)"):
         assert lbl in hm
     assert "API Retail Equivalent" not in hm and "Estimated API Value" not in hm
     assert "MTD Market Value" in bm and "2.1x Ultra" in bm and "MTD Net Savings" in bm

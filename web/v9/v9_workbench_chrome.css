@@ -169,9 +169,9 @@
     #v9KpiGrid .v9-kpi-head-pill, #v9BillingKpiGrid .v9-kpi-head-pill { flex: 0 0 auto; white-space: nowrap; }
     #v9KpiGrid .va-kpi-val,
     #v9KpiGrid .va-kpi-gauge-val {
-      white-space: nowrap; overflow: hidden; text-overflow: ellipsis; min-inline-size: 0;
-      font-size: clamp(0.78rem, 1.18vw, 1.16rem); line-height: 1.18;
+      white-space: nowrap; overflow: hidden; text-overflow: ellipsis; min-inline-size: 0; font-size: clamp(0.78rem, 1.18vw, 1.16rem); line-height: 1.18;
     }
+    #v9KpiGrid [data-tile="headroom"] .va-kpi-gauge-val { white-space: normal; overflow: visible; text-overflow: clip; }
   }
   :is(#v9GitKpiGrid, .v9-git-kpi-grid) :is(.va-kpi-gauge-stats, .va-kpi-stats, .v9-kpi-foot, .v9-git-kpi-sub),
   :is(#v9GitKpiGrid, .v9-git-kpi-grid) :is(.va-kpi-gauge-stats, .va-kpi-stats, .v9-kpi-foot, .v9-git-kpi-sub) > span,
