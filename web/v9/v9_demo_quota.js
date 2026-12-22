@@ -13,8 +13,8 @@
   const MODEL_PRICE_DEFAULTS = { carbon: { inR: 4.0, caR: 0.2, outR: 20.0 }, helium: { inR: 1.5, caR: 0.075, outR: 7.5 }, argon: { inR: 2.5, caR: 0.125, outR: 15.0 }, flash_3_8: { inR: 0.5, caR: 0.05, outR: 3.0 } };
   const LEGACY_ROLE_MAP = { "argon-architect": "lead-architect", "flash-scout": "repo-scout", "flash-auditor": "test-auditor", "hydrogen-surgeon": "gemini-surgeon", "flash-surgeon": "gemini-surgeon", "neon-surgeon": "gemini-specialist", "argon-surgeon": "gemini-specialist", "claude-specialist": "partner-specialist", "pool-failover": "partner-backup", "carbon-sentinel": "primary-sentinel", "argon-sentinel": "secondary-sentinel", "claude-sentinel": "partner-sentinel", "rapid-prototyper": "rapid-prototyper" };
   const DEMO_ROLE_DEFAULTS = { code: "gemini-surgeon", ui: "gemini-specialist", prototype: "rapid-prototyper", scout: "repo-scout", auditor: "test-auditor", partner: "partner-specialist", default: "gemini-surgeon" };
-  const DEMO_TARGET_PCT = { carbon: 25, neon: 20, helium: 35, hydrogen: 10, claude_opus_5_5: 3, opus: 3, claude_sonnet_5_5: 7, sonnet: 7 };
-  const DEMO_CATALOG_SNAPSHOT = { catalog_revision: 3, updated_at: "2026-12-18", catalog_version: "2026-12-18", target_split: { google_target_pct: 90, partner_target_pct: 10, label: "90/10" }, model_targets: { carbon: 25, neon: 20, helium: 35, hydrogen: 10, opus: 3, sonnet: 7 }, role_defaults: DEMO_ROLE_DEFAULTS };
+  const DEMO_TARGET_PCT = { carbon: 20, neon: 20, helium: 5, hydrogen: 45, claude_opus_5_5: 3, opus: 3, claude_sonnet_5_5: 7, sonnet: 7, argon: 0, flash_3_8: 0, gpt_oss_120b: 0 };
+  const DEMO_CATALOG_SNAPSHOT = { catalog_revision: 4, updated_at: "2026-12-21", catalog_version: "2026-12-21", target_split: { google_target_pct: 90, partner_target_pct: 10, label: "90/10" }, model_targets: { carbon: 20, neon: 20, helium: 5, hydrogen: 45, opus: 3, sonnet: 7 }, role_defaults: DEMO_ROLE_DEFAULTS };
   const resolveCanonRole = (raw) => { const k = String(raw || "").trim().replace(/^@+/, "").toLowerCase().replace(/[\s_]+/g, "-").replace(/\.md$/, ""); return !k ? "" : (typeof V9.resolveCanonicalRole === "function" ? String(V9.resolveCanonicalRole(k) || k).trim().toLowerCase() : (LEGACY_ROLE_MAP[k] || k)); };
   let activeLimits = Object.assign({}, DEFAULT_LIMITS), customLimitsActive = false;
 
@@ -370,7 +370,7 @@
     h.other_projects = { project_id: "__other_projects__", project_name: "Other Projects", is_rollup: true, color_slot: 10, projects_count: tailProjs.length, window_steps: totSt, window_tokens: totTk, window_cost_usd: totC, direct_api_usd: totC, market_value_usd: totC, share_pct: round1((totSt / fleetSteps) * 100), active_sessions_count: tailProjs.length, total_sessions: tailProjs.reduce((s, p) => s + p.total_sessions, 0), steps_series: sumArr("steps_series"), tokens_series: sumArr("tokens_series"), cost_series: sumArr("cost_series").map(round4), projects: tailProjs, sessions: tailProjs.flatMap((p) => p.sessions) };
     h.active_projects_count = (h.top_projects || []).length + tailProjs.length; h.idle_projects_count = h.idle_projects.length;
   }
-  function reconcileModelsAndRateCard(b, directApiTotal) {
+  function reconcileModelsAndRateCard(b, directApiTotal, forceTargets) {
     const srcRaw = Array.isArray(b.model_usage_vs_target) && b.model_usage_vs_target.length ? b.model_usage_vs_target : (Array.isArray(b.home_billing?.model_rate_card) ? b.home_billing.model_rate_card : []), byKey = new Map();
     srcRaw.forEach((r) => { if (!r || typeof r !== "object") return; const mk = String(r.model_key || r.key || "").trim(); if (!mk || /metered/i.test(mk) || /metered\s*gemini\s*api/i.test(String(r.label || ""))) return; const lbl = canonModelLabel(r.label || r.short_label || mk, mk), pk = isPartnerKey(mk, r) ? "partner" : "google"; byKey.set(mk, Object.assign({}, r, { model_key: mk, label: lbl, short_label: lbl, pool_key: pk, pool: pk === "partner" ? "Partner" : "Google" })); });
     const hadHelium = byKey.has("helium"), hadHydrogen = byKey.has("hydrogen"), apiTargets = ["carbon", "argon", "flash_3_8"];
@@ -388,7 +388,7 @@
       Object.assign(r, { calls, actual_calls: calls, ide_tokens: ideTok, direct_api_tokens: apiInfo.tok, tokens: totTok, est_tokens: totTok, uncached_input_tokens: uIn, cached_input_tokens: cIn, output_tokens: outT, input_tokens: uIn + cIn, total_input_tokens: uIn + cIn, cache_hit_pct: (uIn + cIn) > 0 ? round1((cIn / (uIn + cIn)) * 100) : 0, ide_retail_usd: ideUsd, api_retail_usd: ideUsd, est_cost_usd: ideUsd, direct_api_usd: apiInfo.usd, cost_usd: apiInfo.usd, market_value_usd: mktUsd, cost_usd_micros: Math.round(ideUsd * 1e6) });
     });
     const totMkt = round2(rows.reduce((s, r) => s + r.market_value_usd, 0)), totC = rows.reduce((s, r) => s + r.actual_calls, 0), totT = rows.reduce((s, r) => s + r.tokens, 0);
-    rows.forEach((r) => { r.cost_share_pct = totMkt > 0 ? round1((r.market_value_usd / totMkt) * 100) : 0; r.token_share_pct = totT > 0 ? round1((r.tokens / totT) * 100) : 0; r.actual_pct = totC > 0 ? round1((r.actual_calls / totC) * 100) : 0; if ((!hadHelium && hadHydrogen && DEMO_TARGET_PCT[r.model_key] != null) || r.target_pct == null) r.target_pct = DEMO_TARGET_PCT[r.model_key] ?? 0; r.delta_pct = round1(r.actual_pct - Number(r.target_pct || 0)); });
+    rows.forEach((r) => { r.cost_share_pct = totMkt > 0 ? round1((r.market_value_usd / totMkt) * 100) : 0; r.token_share_pct = totT > 0 ? round1((r.tokens / totT) * 100) : 0; r.actual_pct = totC > 0 ? round1((r.actual_calls / totC) * 100) : 0; const rawT = Number(r.target_pct); if (((forceTargets || (!hadHelium && hadHydrogen)) && DEMO_TARGET_PCT[r.model_key] != null) || r.target_pct == null || !Number.isFinite(rawT)) r.target_pct = DEMO_TARGET_PCT[r.model_key] ?? 0; r.delta_pct = round1(r.actual_pct - (Number.isFinite(Number(r.target_pct)) ? Number(r.target_pct) : 0)); });
     const rateCard = rows.map((r) => Object.assign({}, r)).sort((a, x) => (x.market_value_usd - a.market_value_usd) || (x.tokens - a.tokens) || a.model_key.localeCompare(x.model_key));
     if (b.kpis) b.kpis.window_tokens = totT;
     b.model_usage_vs_target = rows; b.model_rate_card = JSON.parse(JSON.stringify(rateCard));
@@ -456,8 +456,8 @@
   }
   function decorate(bundle) {
     if (!bundle || typeof bundle !== "object") return bundle;
-    if (!bundle.pricing_catalog || Number(bundle.pricing_catalog.catalog_revision || 0) < 3) bundle.pricing_catalog = { catalog_revision: 3, catalog_version: DEMO_CATALOG_SNAPSHOT.catalog_version, updated_at: DEMO_CATALOG_SNAPSHOT.updated_at };
-    if (!bundle.catalog_sync || Number(bundle.catalog_sync.effective_revision || 0) < 3) bundle.catalog_sync = { effective_revision: 3, upstream_revision: 3, bundled_revision: 3, local_version: DEMO_CATALOG_SNAPSHOT.catalog_version, update_available: false, override_active: false, diff: { revision_from: 3, revision_to: 3, updated_at: DEMO_CATALOG_SNAPSHOT.updated_at, summary_lines: ["Price Book 2026-12-18 (rev 3): Gemini Helium ($1.50/$7.50 per 1M), 90/10 target split"] } };
+    const prevCatRev = Number(bundle.pricing_catalog?.catalog_revision), needsRev4 = !bundle.pricing_catalog || !Number.isFinite(prevCatRev) || prevCatRev < 4; if (needsRev4) bundle.pricing_catalog = { catalog_revision: 4, catalog_version: DEMO_CATALOG_SNAPSHOT.catalog_version, updated_at: DEMO_CATALOG_SNAPSHOT.updated_at };
+    const prevSyncRev = Number(bundle.catalog_sync?.effective_revision); if (!bundle.catalog_sync || !Number.isFinite(prevSyncRev) || prevSyncRev < 4) bundle.catalog_sync = { effective_revision: 4, upstream_revision: 4, bundled_revision: 4, local_version: DEMO_CATALOG_SNAPSHOT.catalog_version, update_available: false, override_active: false, diff: { revision_from: 3, revision_to: 4, updated_at: DEMO_CATALOG_SNAPSHOT.updated_at, summary_lines: ["Price Book 2026-12-21 (rev 4): Hydrogen-first target guides (45/20/20/5 · 7/3), 90/10 split"] } };
     if (bundle.quota_and_pools && !bundle.quota_and_pools.tier_target_split) bundle.quota_and_pools.tier_target_split = Object.assign({}, DEMO_CATALOG_SNAPSHOT.target_split);
     bundle.gemini_api_budget = buildDemoBudget(bundle); bundle.run_advisor = buildDemoRunAdvisor(bundle);
     const tierBilling = buildDemoTierBilling(bundle);
@@ -466,7 +466,7 @@
     const hb = bundle.home_billing && typeof bundle.home_billing === "object" ? bundle.home_billing : (bundle.home_billing = { summary: {}, project_cost_rows: [] });
     const directApiTotal = round2(hb.summary?.direct_api_usd ?? tierBilling.api_metered_usd ?? bundle.gemini_api_budget?.windows?.["7d"]?.spent_usd ?? 0);
     ensureOtherProjectsRollup(bundle, directApiTotal);
-    const { totIdeUsd, totDirectApiUsd, totMarketUsd, rateCard } = reconcileModelsAndRateCard(bundle, directApiTotal);
+    const { totIdeUsd, totDirectApiUsd, totMarketUsd, rateCard } = reconcileModelsAndRateCard(bundle, directApiTotal, needsRev4);
     hb.model_rate_card = rateCard;
     const planUsd = round2(hb.summary?.plan_usd ?? tierBilling.active_plan_usd ?? 0), creditsUsd = round2(hb.summary?.credits_usd ?? tierBilling.credits_purchased_usd ?? 0);
     const unattrMkt = reconcileProjectCostRows(bundle, totDirectApiUsd, totIdeUsd, totMarketUsd, planUsd, creditsUsd);

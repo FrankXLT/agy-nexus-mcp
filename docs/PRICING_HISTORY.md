@@ -1,6 +1,6 @@
 # AGY-Nexus Price Book & Model Rate History
 
-> Generated deterministically from `src/agy_nexus/data/model_catalog.json` and `src/agy_nexus/data/cost_ledger.json` (**Catalog Revision `3`** · Updated `2026-12-18`).  
+> Generated deterministically from `src/agy_nexus/data/model_catalog.json` and `src/agy_nexus/data/cost_ledger.json` (**Catalog Revision `4`** · Updated `2026-12-21`).  
 > Do not edit by hand; regenerate via `python3 scripts/catalog_sync.py --render-docs`.
 
 ## Subscription Tiers (Official US)

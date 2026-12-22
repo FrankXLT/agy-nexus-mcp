@@ -364,19 +364,19 @@ def test_v544_sentinel_p1_edge_cases(tmp_path: Path) -> None:
 
 
 def test_v544_version_metadata_and_bundle_parity() -> None:
-    """Verify Release 5.4.4 version parity across package, docs, PWA shell, and demo snapshot."""
-    assert agy_nexus.__version__ == "5.4.4"
-    assert 'version = "5.4.4"' in (REPO_ROOT / "pyproject.toml").read_text(encoding="utf-8")
+    """Verify Release 5.4.5 version parity across package, docs, PWA shell, and demo snapshot."""
+    assert agy_nexus.__version__ == "5.4.5"
+    assert 'version = "5.4.5"' in (REPO_ROOT / "pyproject.toml").read_text(encoding="utf-8")
     srv = json.loads((REPO_ROOT / "server.json").read_text(encoding="utf-8"))
-    assert srv["version"] == "5.4.4" and srv["packages"][0]["identifier"] == "ghcr.io/frankxlt/agy-nexus-mcp:5.4.4"
+    assert srv["version"] == "5.4.5" and srv["packages"][0]["identifier"] == "ghcr.io/frankxlt/agy-nexus-mcp:5.4.5"
     ch = (REPO_ROOT / "CHANGELOG.md").read_text(encoding="utf-8")
-    assert "## [5.4.4]" in ch and ch.index("## [5.4.4]") < ch.index("## [5.4.3]")
+    assert "## [5.4.5]" in ch and ch.index("## [5.4.5]") < ch.index("## [5.4.3]")
     rm = (REPO_ROOT / "docs" / "ROADMAP.md").read_text(encoding="utf-8")
-    assert "### NEXUS-5.4.4" in rm and "Shipped (`v5.4.4`)" in rm
+    assert "### NEXUS-5.4.5" in rm and "Shipped (`v5.4.5`)" in rm
     wf = (REPO_ROOT / "docs" / "WORKFLOWS.md").read_text(encoding="utf-8")
-    assert "v5.4.4" in wf
-    assert 'CACHE_NAME = "agy-nexus-v5.4.4"' in (WEB_DIR / "sw.js").read_text(encoding="utf-8")
+    assert "v5.4.5" in wf
+    assert 'CACHE_NAME = "agy-nexus-v5.4.5"' in (WEB_DIR / "sw.js").read_text(encoding="utf-8")
     live_html = (WEB_DIR / "index.html").read_text(encoding="utf-8")
     assert live_html == (V9_DIR / "index.html").read_text(encoding="utf-8")
-    assert '<span id="v9AboutInstalled">5.4.4</span>' in live_html and "?v=5.4.4" in live_html
-    assert 'version: "5.4.4"' in (WEB_DIR / "demo_snapshot.js").read_text(encoding="utf-8")
+    assert '<span id="v9AboutInstalled">5.4.5</span>' in live_html and "?v=5.4.5" in live_html
+    assert 'version: "5.4.5"' in (WEB_DIR / "demo_snapshot.js").read_text(encoding="utf-8")

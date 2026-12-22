@@ -406,13 +406,13 @@ def test_v543_run_advisor_and_strong_spec_guardrail() -> None:
 
 
 def test_v543_version_metadata() -> None:
-    """Verify Release 5.4.4 version metadata parity across package, pyproject.toml, and server.json."""
-    assert agy_nexus.__version__ == "5.4.4"
+    """Verify Release 5.4.5 version metadata parity across package, pyproject.toml, and server.json."""
+    assert agy_nexus.__version__ == "5.4.5"
     pyproject_text = (ROOT_DIR / "pyproject.toml").read_text(encoding="utf-8")
-    assert 'version = "5.4.4"' in pyproject_text
+    assert 'version = "5.4.5"' in pyproject_text
     server_meta = json.loads((ROOT_DIR / "server.json").read_text(encoding="utf-8"))
-    assert server_meta["version"] == "5.4.4"
-    assert server_meta["packages"][0]["identifier"] == "ghcr.io/frankxlt/agy-nexus-mcp:5.4.4"
+    assert server_meta["version"] == "5.4.5"
+    assert server_meta["packages"][0]["identifier"] == "ghcr.io/frankxlt/agy-nexus-mcp:5.4.5"
 
 
 def test_v543_sentinel_p1_regressions(tmp_path: Path, _isolate_v543_env: dict[str, Path]) -> None:

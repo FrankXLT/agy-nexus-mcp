@@ -10,7 +10,7 @@
   };
   const QUICKSTARTS = {
     stdio: {
-      cmd: "docker run -i --rm ghcr.io/frankxlt/agy-nexus-mcp:5.4.4 --stdio",
+      cmd: "docker run -i --rm ghcr.io/frankxlt/agy-nexus-mcp:5.4.5 --stdio",
       caption: "Runs the Two-Doorway Setup locally in terminal mode — safe catalog tools work immediately without secrets.",
     },
     http: {

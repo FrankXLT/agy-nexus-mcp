@@ -1,7 +1,7 @@
 {
-  "catalog_revision": 3,
-  "updated_at": "2026-12-18",
-  "catalog_version": "2026-12-18",
+  "catalog_revision": 4,
+  "updated_at": "2026-12-21",
+  "catalog_version": "2026-12-21",
   "currency": "USD",
   "micros_per_usd": 1000000,
   "tokens_per_rate_unit": 1000000,
@@ -90,7 +90,7 @@
           "Medium": "MODEL_PLACEHOLDER_M437",
           "High": "MODEL_PLACEHOLDER_M427"
         },
-        "target_pct": {"ultra-20x": 25.0, "ultra-5x": 20.0}
+        "target_pct": {"ultra-20x": 20.0, "ultra-5x": 17.0}
       }
     },
     {
@@ -174,7 +174,7 @@
           "High": "MODEL_PLACEHOLDER_M556",
           "XHigh": "MODEL_PLACEHOLDER_M559"
         },
-        "target_pct": {"ultra-20x": 35.0, "ultra-5x": 30.0}
+        "target_pct": {"ultra-20x": 5.0, "ultra-5x": 5.0}
       }
     },
     {
@@ -266,7 +266,7 @@
           "High": "MODEL_PLACEHOLDER_M525",
           "XHigh": "MODEL_PLACEHOLDER_M528"
         },
-        "target_pct": {"ultra-20x": 10.0, "ultra-5x": 10.0}
+        "target_pct": {"ultra-20x": 45.0, "ultra-5x": 38.0}
       }
     },
     {

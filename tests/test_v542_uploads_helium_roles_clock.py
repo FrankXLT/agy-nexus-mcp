@@ -267,10 +267,10 @@ def test_pricebook_rev3_helium_orchestrator_and_nano_banana(_isolate_v542_env: d
         require_jsonschema=True,
     )
     assert ok is True and errs == []
-    assert (info["jsonschema_checked"], info["catalog_revision"], info["model_count"]) == (True, 3, 9)
+    assert (info["jsonschema_checked"], info["model_count"]) == (True, 9) and info["catalog_revision"] >= 3
 
     cat = model_pricing.load_model_catalog()
-    assert cat["catalog_revision"] == 3 and len(cat["models"]) == 9
+    assert cat["catalog_revision"] >= 3 and len(cat["models"]) == 9
     split = model_pricing.get_pool_target_split("ultra-20x")
     assert (split["google_target_pct"], split["partner_target_pct"], split["label"]) == (90.0, 10.0, "90/10")
 
