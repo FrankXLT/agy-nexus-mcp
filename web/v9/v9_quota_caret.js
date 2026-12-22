@@ -336,7 +336,7 @@
     const target = resolveTargetPool(opts?.soloModel !== undefined ? opts.soloModel : (V9.state?.soloModel || ""), opts);
     const single = Array.isArray(target) ? (target.length === 1 ? target[0] : "") : target;
     const poolLabel = single === "claude" ? "Partner" : (single === "google" ? "Google" : "Active Pools");
-    const modeLabel = mode === "lowest" ? "Lowest Quota" : "Avg Quota", t = themeTokens || {};
+    const modeLabel = mode === "lowest" ? "Lowest Quota" : "Avg Quota", t = themeTokens || {}, hideDots = Boolean(opts?.hideDots);
     const cardBg = readCardBg(t), dark = isDarkTheme();
     const axisColor = t.muted || t.sub || readCssProp("--text-muted") || (dark ? "#94a3b8" : "#475569");
     const accentColor = t.accent || t.chart1 || readCssProp("--v9-accent-focus") || readCssProp("--accent-primary") || (dark ? "#60a5fa" : "#2563eb");
@@ -349,7 +349,7 @@
       },
       scatterSeries: {
         id: "v9ModelQuotaCaret", name: modeLabel, type: "line", yAxisIndex: 1,
-        connectNulls: true, showSymbol: true, showAllSymbol: true, symbol: CARET_PATH, symbolSize: 7, z: 10,
+        connectNulls: true, showSymbol: !hideDots, showAllSymbol: !hideDots, symbol: CARET_PATH, symbolSize: hideDots ? 0 : 7, z: 10,
         lineStyle: { color: accentColor, width: 1, type: "dashed", opacity: 0.35 },
         itemStyle: { color: accentColor, borderColor: cardBg, borderWidth: 1, borderJoin: "round", opacity: 1 },
         emphasis: {

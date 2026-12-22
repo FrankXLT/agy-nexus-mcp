@@ -101,14 +101,12 @@ def resolve_canonical_project(meta: dict[str, Any], projects_map: dict[str, dict
 
 
 def build_base_slot_grid(period_key: str, trimmed_days: list[str], today_iso: str, now_hour: int) -> tuple[list[str], list[list[str]], int, str]:
-    """Generate calendar-aligned base slot groups (1h for Month/Quarter, 24h for Year) for adaptive client binning."""
+    """Generate calendar-aligned base slot groups (1h for <=92d spans incl. early YTD, 24h for >92d or full/prior Year)."""
     n_days, pk_low = len(trimmed_days), (period_key or "").strip().lower()
-    if pk_low in ("ytd", "last_year", "year_rolling", "year", "current_year") or pk_low.startswith("year_"):
+    if pk_low in ("last_year", "year_rolling") or pk_low.startswith("year_") or n_days > 92:
         step_h, res_lbl = 24, "24h daily"
-    elif pk_low in ("current_month", "last_month", "month", "last_90d", "quarter", "90d", "quarter_rolling") or pk_low.startswith(("month_", "quarter_")) or n_days <= 92:
-        step_h, res_lbl = 1, "1h base slots"
     else:
-        step_h, res_lbl = 24, "24h daily"
+        step_h, res_lbl = 1, "1h base slots"
     labels, groups = [], []
     for d_iso in trimmed_days:
         if step_h == 24:

@@ -8,7 +8,7 @@
 
   const TABLE_ID = "daily_cost_models";
   const DEFAULT_SORT = { key: "market", dir: "desc" };
-  let poolChart = null, poolRo = null, poolRoHost = null, lastBundle = null, lastOpts = null, lastWidthPx = 0;
+  let poolChart = null, poolRo = null, poolRoHost = null, lastBundle = null, lastOpts = null, lastWidthPx = 0, lastEffRes = "", lastSubDayAvail;
 
   const getEl = (id) => (typeof document !== "undefined" && typeof document.getElementById === "function" ? document.getElementById(id) : null);
   const esc = (s) => (typeof V9.escHtml === "function" ? V9.escHtml(s) : String(s == null ? "" : s).replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c])));
@@ -59,6 +59,12 @@
     return safeCol(typeof V9.getSeriesColor === "function" ? V9.getSeriesColor(idx) : "#2563EB");
   }
 
+  const MONTHS = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"];
+  const SUBDAY_RE = /(?:T|\s)\d{2}(?::\d{2})?$/;
+  const hasHourly = (arr) => Array.isArray(arr) && arr.some((d) => SUBDAY_RE.test(String(d || "")));
+  const slotUnit = (sh) => (sh === 1 ? "hours" : (sh < 24 ? `${sh}h buckets` : (sh === 48 ? "2-day buckets" : (sh === 336 ? "2-week buckets" : (sh >= 720 ? "months" : (sh >= 168 ? "weeks" : "days"))))));
+  const fmtMonthBucket = (s) => { const mm = /^(\d{4})-(\d{2})/.exec(s); return mm && +mm[2] >= 1 && +mm[2] <= 12 ? `${MONTHS[+mm[2] - 1]} ${mm[1]}` : ""; };
+
   function isoMonday(ds) {
     const m = /^(\d{4})-(\d{2})-(\d{2})/.exec(String(ds || "").trim());
     if (!m) return String(ds || "").trim().slice(0, 10);
@@ -69,34 +75,46 @@
 
   function resolveCadence(src, dates, bundle) {
     const sh = num(src?.step_hours, 0), res = String(src?.resolution || src?.cadence || "").trim().toLowerCase();
+    if (sh === 6 || res === "6h") return { stepHours: 6, tag: "(6h)", label: "6h" };
+    if (sh === 12 || res === "12h") return { stepHours: 12, tag: "(12h)", label: "12h" };
     if (sh === 1 || res === "1h" || res.includes("hour") || dates.some((d) => /\d{2}:\d{2}/.test(String(d || "")))) return { stepHours: 1, tag: "(Hourly)", label: "Hourly" };
+    if (sh === 48 || res === "2d") return { stepHours: 48, tag: "(2-Day)", label: "2-Day" };
+    if (sh >= 720 || res === "1mo" || res.includes("month")) return { stepHours: 720, tag: "(Monthly)", label: "Monthly" };
+    if (sh === 336 || res === "2w") return { stepHours: 336, tag: "(2-Week)", label: "2-Week" };
     if (sh >= 168 || res.includes("week")) return { stepHours: 168, tag: "(Weekly)", label: "Weekly" };
     if (sh === 24 || res.includes("daily") || res.includes("24h")) return { stepHours: 24, tag: "(Daily)", label: "Daily" };
     const fbTag = V9.Analytics?.resolveCadenceTag?.(bundle) || "(Daily)";
     return fbTag === "(Hourly)" ? { stepHours: 1, tag: "(Hourly)", label: "Hourly" } : (fbTag === "(Weekly)" ? { stepHours: 168, tag: "(Weekly)", label: "Weekly" } : { stepHours: 24, tag: "(Daily)", label: "Daily" });
   }
 
-  function adaptivelyBinSeries(rawDates, rawLayers, keys, cad) {
+  const resolvePlotW = (PG, cw) => { const w = num(cw, 0) > 0 ? num(cw, 0) : num(getEl("v9DailyPoolCostChart")?.clientWidth, 0); return (PG.containerToPlotWidth ? PG.containerToPlotWidth(w) : (w > 0 ? Math.max(200, Math.round(w - 68)) : 0)) || (PG.measureActivePlotWidth ? PG.measureActivePlotWidth() : 0); };
+  const resolveEffRes = (PG, bundle, plotW, subDay) => {
+    const tf = V9.state?.timeframe || "month", mode = V9.state?.mode || "to_date", reqRes = V9.state?.resolution || (PG.defaultResolutionFor ? PG.defaultResolutionFor(tf, mode, bundle, plotW) : "");
+    return reqRes ? (PG.autoCoarsenResolution ? PG.autoCoarsenResolution(tf, mode, reqRes, plotW, { bundle, offset: V9.state?.offset || 0, ...(typeof subDay === "boolean" ? { subDayAvailable: subDay } : {}) }) : reqRes) : "";
+  };
+  function adaptivelyBinSeries(rawDates, rawLayers, keys, cad, bundle, plotWidth) {
     const dates = Array.isArray(rawDates) ? rawDates.map((d) => String(d || "").trim()) : [], n = dates.length;
     const cleanLayer = (k) => { const a = Array.isArray(rawLayers?.[k]) ? rawLayers[k] : []; return Array.from({ length: n }, (_, i) => Math.max(0, num(a[i], 0))); };
-    if (!n) { const empty = {}; keys.forEach((k) => { empty[k] = []; }); return { dates: [], layers: empty, stepHours: cad.stepHours, cadenceTag: cad.tag, cadenceLabel: cad.label }; }
-    const isHourly = cad.stepHours === 1 || dates.some((d) => /\d{2}:\d{2}/.test(d)), daySet = new Set(dates.map((d) => d.slice(0, 10)).filter(Boolean));
+    if (!n) { const empty = {}; keys.forEach((k) => { empty[k] = []; }); return { dates: [], layers: empty, stepHours: cad.stepHours, cadenceTag: cad.tag, cadenceLabel: cad.label, effRes: "", subDayAvail: false }; }
+    const PG = V9.PeriodGrid, subDayAvail = dates.some((d) => SUBDAY_RE.test(String(d || "")));
+    const plotW = PG?.binSeries ? resolvePlotW(PG, plotWidth) : 0, effRes = PG?.binSeries ? resolveEffRes(PG, bundle, plotW, subDayAvail) : "";
+    if (effRes) {
+      const b = PG.binSeries(dates, rawLayers, keys, effRes, { plotWidth: plotW }), outLayers = {};
+      keys.forEach((k) => { outLayers[k] = (Array.isArray(b.layers?.[k]) ? b.layers[k] : []).map(round4); });
+      return { dates: b.dates || [], layers: outLayers, stepHours: b.stepHours || 24, cadenceTag: b.cadenceTag || "(Daily)", cadenceLabel: b.cadenceLabel || "Daily", effRes, subDayAvail };
+    }
+    const isHourly = cad.stepHours < 24 || dates.some((d) => /\d{2}:\d{2}/.test(d)), daySet = new Set(dates.map((d) => d.slice(0, 10)).filter(Boolean));
     const binDaily = isHourly && daySet.size >= 4 && daySet.size <= 92, binWeekly = (isHourly && daySet.size > 92) || (!isHourly && cad.stepHours < 168 && daySet.size > 92);
     if (!binDaily && !binWeekly) {
       const outLayers = {}; keys.forEach((k) => { outLayers[k] = cleanLayer(k).map(round4); });
-      const eff = isHourly ? { stepHours: 1, tag: "(Hourly)", label: "Hourly" } : (cad.stepHours >= 168 ? { stepHours: 168, tag: "(Weekly)", label: "Weekly" } : { stepHours: 24, tag: "(Daily)", label: "Daily" });
-      return { dates, layers: outLayers, stepHours: eff.stepHours, cadenceTag: eff.tag, cadenceLabel: eff.label };
+      const eff = isHourly && cad.stepHours >= 24 ? { stepHours: 1, tag: "(Hourly)", label: "Hourly" } : cad;
+      return { dates, layers: outLayers, stepHours: eff.stepHours, cadenceTag: eff.tag, cadenceLabel: eff.label, effRes: "", subDayAvail };
     }
     const weekly = binWeekly, buckets = new Map(), cols = keys.map(cleanLayer);
-    for (let i = 0; i < n; i += 1) {
-      const day = dates[i].slice(0, 10); if (!day) continue;
-      const bKey = weekly ? isoMonday(day) : day, acc = buckets.get(bKey) || new Array(keys.length).fill(0);
-      for (let j = 0; j < keys.length; j += 1) acc[j] += cols[j][i];
-      buckets.set(bKey, acc);
-    }
+    for (let i = 0; i < n; i += 1) { const day = dates[i].slice(0, 10); if (!day) continue; const bKey = weekly ? isoMonday(day) : day, acc = buckets.get(bKey) || new Array(keys.length).fill(0); for (let j = 0; j < keys.length; j += 1) acc[j] += cols[j][i]; buckets.set(bKey, acc); }
     const outDates = Array.from(buckets.keys()).sort(), outLayers = {};
     keys.forEach((k, j) => { outLayers[k] = outDates.map((bk) => round4(buckets.get(bk)[j])); });
-    return { dates: outDates, layers: outLayers, stepHours: weekly ? 168 : 24, cadenceTag: weekly ? "(Weekly)" : "(Daily)", cadenceLabel: weekly ? "Weekly" : "Daily" };
+    return { dates: outDates, layers: outLayers, stepHours: weekly ? 168 : 24, cadenceTag: weekly ? "(Weekly)" : "(Daily)", cadenceLabel: weekly ? "Weekly" : "Daily", effRes: "", subDayAvail };
   }
 
   function resolveModelMeta(bundle, mk) {
@@ -110,24 +128,27 @@
     return merged;
   }
 
-  function resolveModelSeries(bundle) {
-    const empty = { mode: "model", dates: [], models: [], totals: { all: 0 }, stepHours: 24, cadenceTag: "(Daily)", cadenceLabel: "Daily" };
+  function resolveModelSeries(bundle, plotWidth = 0) {
+    const empty = { mode: "model", dates: [], models: [], totals: { all: 0 }, stepHours: 24, cadenceTag: "(Daily)", cadenceLabel: "Daily", effRes: "", subDayAvail: false };
     if (!bundle || typeof bundle !== "object") return empty;
-    const isScoped = Boolean(bundle.project_scope);
+    const isScoped = Boolean(bundle.project_scope), wantsSubDay = V9.state?.resolution === "6h" || V9.state?.resolution === "12h";
     const dcm = isScoped ? (bundle.project_billing?.daily_cost_by_model || bundle.project_scope?.billing?.daily_cost_by_model || bundle.daily_cost_by_model) : (bundle.home_billing?.daily_cost_by_model || bundle.daily_cost_by_model);
+    const hasCL = (o) => Boolean(o && o.cost_layers && typeof o.cost_layers === "object" && Object.keys(o.cost_layers).length);
+    const ms = isScoped ? (hasCL(bundle.project_scope?.model_series) ? bundle.project_scope.model_series : (bundle.model_series || bundle.project_scope?.model_series || {})) : (hasCL(bundle.model_series) ? bundle.model_series : (bundle.project_scope?.model_series || bundle.model_series || {}));
+    const msCL = ms.cost_layers && typeof ms.cost_layers === "object" ? ms.cost_layers : {}, msLbl = ms.labels && typeof ms.labels === "object" ? ms.labels : {};
+    const msKeys = Array.from(new Set([...(Array.isArray(ms.keys) ? ms.keys : []), ...Object.keys(msCL)])).filter((k) => Array.isArray(msCL[k]) && !isMeteredFake(k, msLbl[k]));
+    const dcmOk = Boolean(dcm && Array.isArray(dcm.dates) && dcm.dates.length && Array.isArray(dcm.series) && dcm.series.length);
+    const useMsSubDay = dcmOk && wantsSubDay && !hasHourly(dcm.dates) && hasHourly(ms.dates) && msKeys.length > 0;
     let src = null, rawDates = [], costLayers = {}, rawKeys = [], labels = {};
-    if (dcm && Array.isArray(dcm.dates) && dcm.dates.length && Array.isArray(dcm.series) && dcm.series.length) {
+    if (dcmOk && !useMsSubDay) {
       src = dcm; rawDates = dcm.dates.map((d) => String(d || ""));
       dcm.series.forEach((s) => { const mk = String(s?.model_key || s?.key || "").trim(); if (!mk || !Array.isArray(s.data) || isMeteredFake(mk, s.label)) return; costLayers[mk] = s.data; rawKeys.push(mk); if (s.label) labels[mk] = s.label; });
     } else {
-      const hasCL = (o) => Boolean(o && o.cost_layers && typeof o.cost_layers === "object" && Object.keys(o.cost_layers).length);
-      const ms = isScoped ? (hasCL(bundle.project_scope?.model_series) ? bundle.project_scope.model_series : (bundle.model_series || bundle.project_scope?.model_series || {})) : (hasCL(bundle.model_series) ? bundle.model_series : (bundle.project_scope?.model_series || bundle.model_series || {}));
       src = ms; rawDates = Array.isArray(ms.dates) ? ms.dates.map((d) => String(d || "")) : [];
-      costLayers = ms.cost_layers && typeof ms.cost_layers === "object" ? ms.cost_layers : {}; labels = ms.labels && typeof ms.labels === "object" ? ms.labels : {};
-      rawKeys = Array.from(new Set([...(Array.isArray(ms.keys) ? ms.keys : []), ...Object.keys(costLayers)])).filter((k) => Array.isArray(costLayers[k]) && !isMeteredFake(k, labels[k]));
+      costLayers = msCL; labels = msLbl; rawKeys = msKeys;
     }
     if (!rawDates.length || !rawKeys.length) return empty;
-    const binned = adaptivelyBinSeries(rawDates, costLayers, rawKeys, resolveCadence(src, rawDates, bundle));
+    const binned = adaptivelyBinSeries(rawDates, costLayers, rawKeys, resolveCadence(src, rawDates, bundle), bundle, plotWidth);
     const models = rawKeys.map((mk, idx) => {
       const data = binned.layers[mk] || [], total = round2(data.reduce((a, v) => a + v, 0));
       if (total <= 0 && !data.some((v) => v > 0)) return null;
@@ -136,13 +157,13 @@
       const name = normModelLabel(rawLbl, mk);
       return { key: mk, name, legName: name, color: resolveModelColor(meta, mk, idx), data, total };
     }).filter(Boolean).sort((a, b) => b.total - a.total);
-    return { mode: "model", dates: binned.dates, models, totals: { all: round2(models.reduce((a, m) => a + m.total, 0)) }, stepHours: binned.stepHours, cadenceTag: binned.cadenceTag, cadenceLabel: binned.cadenceLabel };
+    return { mode: "model", dates: binned.dates, models, totals: { all: round2(models.reduce((a, m) => a + m.total, 0)) }, stepHours: binned.stepHours, cadenceTag: binned.cadenceTag, cadenceLabel: binned.cadenceLabel, effRes: binned.effRes || "", subDayAvail: binned.subDayAvail };
   }
 
   function formatAxisBucketLabel(raw, stepHours, multiDay) {
     const s = String(raw || "").trim();
     if (!s) return "";
-    if (stepHours === 1) {
+    if (stepHours < 24) {
       const m = /^(\d{4}-\d{2}-\d{2})[T ](\d{2}:\d{2})/.exec(s);
       if (m) {
         const clk = typeof V9.fmtClock === "function" ? (V9.fmtClock(`${m[1]}T${m[2]}:00`) || m[2]) : m[2];
@@ -151,21 +172,26 @@
         return `${dShort} ${clk}`.trim();
       }
     }
+    if (stepHours >= 720) { const mo = fmtMonthBucket(s); if (mo) return mo; }
     return V9.Charts?.formatShortDateLabel ? V9.Charts.formatShortDateLabel(s, true) : s.replace(/^(\d{4})-(\d{2}-\d{2})/, "$2");
   }
 
   function formatTooltipBucket(raw, stepHours) {
     const s = String(raw || "").trim();
     if (!s) return "";
-    if (stepHours === 1) {
+    if (stepHours < 24) {
       const m = /^(\d{4}-\d{2}-\d{2})[T ](\d{2}:\d{2})/.exec(s);
       if (m) {
         const d = typeof V9.fmtDate === "function" ? (V9.fmtDate(m[1]) || m[1]) : m[1], c = typeof V9.fmtClock === "function" ? (V9.fmtClock(`${m[1]}T${m[2]}:00`) || m[2]) : m[2];
         return `${d} ${c}`.trim();
       }
     }
+    if (stepHours >= 720) { const mo = fmtMonthBucket(s); if (mo) return mo; }
     const dFmt = typeof V9.fmtDate === "function" ? (V9.fmtDate(s.slice(0, 10)) || s) : s;
-    return stepHours >= 168 ? `Week of ${dFmt}` : dFmt;
+    if (stepHours >= 720) return `Month of ${dFmt}`;
+    if (stepHours === 336) return `2 weeks of ${dFmt}`;
+    if (stepHours >= 168) return `Week of ${dFmt}`;
+    return stepHours === 48 ? `2-day of ${dFmt}` : dFmt;
   }
 
   function buildCostTooltip(parsed, text, elev, spineCol, gridCol, axisFont) {
@@ -191,19 +217,22 @@
   }
 
   function buildDailyModelCostOption(bundle, opts = {}, parsedArg = null) {
-    const parsed = parsedArg || resolveModelSeries(bundle), dark = isDark();
+    const widthPx = num(opts.widthPx, 0), parsed = parsedArg || resolveModelSeries(bundle, widthPx), dark = isDark();
     const defs = (parsed.models || []).map((m) => ({ name: normModelLabel(m.name, m.key), color: m.color, stack: "model_usd", data: m.data.slice() }));
     if (!parsed?.dates?.length || parsed.totals.all <= 0 || !defs.length) return null;
     const text = readCss("--text-primary", dark ? "#F1F5F9" : "#0F172A"), muted = readCss("--text-muted", dark ? "#94A3B8" : "#475569");
     const gridCol = readCss("--border-hairline", dark ? "#1E293B" : "#E2E8F0"), spineCol = readCss("--border-strong", dark ? "#334155" : "#CBD5E1");
     const elev = readCss("--bg-elevated", dark ? "#1E293B" : "#F8FAFC"), seamCol = readCss("--v9-bar-seam", readCss("--bg-surface", dark ? "#131720" : "#ffffff")), axisFont = readCss("--font-mono", "monospace");
     const multiDay = new Set(parsed.dates.map((d) => String(d || "").slice(0, 10))).size > 1, axisLabels = parsed.dates.map((d) => formatAxisBucketLabel(d, parsed.stepHours, multiDay));
-    const widthPx = num(opts.widthPx, 0), barMaxW = parsed.stepHours === 1 ? 18 : (parsed.stepHours >= 168 ? 30 : 24), radius = parsed.dates.length > 31 ? 0 : [1, 1, 0, 0];
+    const barMaxW = parsed.stepHours < 24 ? 18 : (parsed.stepHours >= 168 ? 30 : 24);
+    const fbSeam = V9.UiShared?.resolveBarSeamStyle ? V9.UiShared.resolveBarSeamStyle(seamCol) : { borderColor: seamCol, borderWidth: 1 };
+    const ds = V9.UiShared?.resolveBarDensityStyle ? V9.UiShared.resolveBarDensityStyle(seamCol, parsed.dates.length, barMaxW) : (fbSeam.borderWidth === 0 ? { ...fbSeam, borderRadius: 0, barMaxWidth: null, barCategoryGap: "0%", barGap: "0%" } : { ...fbSeam, borderRadius: parsed.dates.length > 31 ? 0 : [1, 1, 0, 0], barMaxWidth: barMaxW });
+    const layout = { ...(ds.barMaxWidth != null ? { barMaxWidth: ds.barMaxWidth } : {}), ...(ds.barCategoryGap !== undefined ? { barCategoryGap: ds.barCategoryGap } : {}), ...(ds.barGap !== undefined ? { barGap: ds.barGap } : {}) };
     let maxBin = 0;
     for (let i = 0; i < parsed.dates.length; i += 1) { let binSum = 0; for (let s = 0; s < defs.length; s += 1) binSum += num(defs[s].data[i], 0); if (binSum > maxBin) maxBin = binSum; }
-    const rawSeries = defs.map((sd) => ({ name: sd.name, type: "bar", stack: sd.stack, barMaxWidth: barMaxW, emphasis: { focus: "series" }, itemStyle: { color: sd.color, borderColor: seamCol, borderWidth: 1, borderRadius: radius }, data: sd.data }));
+    const rawSeries = defs.map((sd) => ({ name: sd.name, type: "bar", stack: sd.stack, ...layout, emphasis: { focus: "series" }, itemStyle: { color: sd.color, borderColor: ds.borderColor, borderWidth: ds.borderWidth, borderRadius: ds.borderRadius }, data: sd.data }));
     const sorted = V9.UiShared?.sortStackedSeriesLargestAtBottom ? V9.UiShared.sortStackedSeriesLargestAtBottom(rawSeries) : rawSeries.sort((a, b) => b.data.reduce((x, y) => x + num(y), 0) - a.data.reduce((x, y) => x + num(y), 0));
-    const series = sorted.map((s) => ({ ...s, itemStyle: { ...(s.itemStyle || {}), borderColor: seamCol, borderWidth: 1 } }));
+    const series = sorted.map((s) => ({ ...s, itemStyle: { ...(s.itemStyle || {}), borderColor: ds.borderColor, borderWidth: ds.borderWidth, borderRadius: ds.borderRadius } }));
     return {
       animation: false, backgroundColor: "transparent", tooltip: buildCostTooltip(parsed, text, elev, spineCol, gridCol, axisFont), legend: { show: false },
       grid: { left: maxBin >= 1000 ? 60 : 52, right: 16, top: 28, bottom: 26, containLabel: false },
@@ -389,7 +418,7 @@
     if (poolChart && typeof poolChart.isDisposed === "function" && !poolChart.isDisposed()) poolChart.dispose();
     poolChart = null;
   }
-  function dispose() { disposeInstance(); lastBundle = null; lastOpts = null; lastWidthPx = 0; }
+  function dispose() { disposeInstance(); lastBundle = null; lastOpts = null; lastWidthPx = 0; lastEffRes = ""; lastSubDayAvail = undefined; }
   function attachResizeObserver(host) {
     if (!host || typeof root.ResizeObserver !== "function" || (poolRo && poolRoHost === host)) return;
     if (poolRo) { poolRo.disconnect(); poolRo = null; poolRoHost = null; }
@@ -397,7 +426,7 @@
   }
 
   function renderFallbackSummary(host, parsed) {
-    const slotLbl = parsed.stepHours === 1 ? "hours" : (parsed.stepHours >= 168 ? "weeks" : "days");
+    const slotLbl = slotUnit(parsed.stepHours);
     const parts = (parsed.models || []).slice(0, 5).map((m) => `${m.legName} ${fmtUsd2(m.total)}`);
     const aria = `${parsed.cadenceLabel} cost by model total ${fmtUsd2(parsed.totals.all)}`;
     host.innerHTML = `<div class="v9-warmup-box v9-pool-chart-fallback" role="img" aria-label="${esc(aria)}" style="flex-direction:column;gap:0.38rem;font-variant-numeric:tabular-nums"><strong style="color:var(--text-primary)">${esc(parsed.cadenceLabel)} Cost by Model \u00b7 ${esc(fmtUsd2(parsed.totals.all))}</strong><span>${esc(parts.join(" \u00b7 "))} (${parsed.dates.length} ${slotLbl})</span></div>`;
@@ -405,17 +434,19 @@
 
   function renderDailyPoolCostChart(bundle, opts = {}) {
     lastBundle = bundle; lastOpts = opts;
-    const parsed = resolveModelSeries(bundle), { cardEl, host, tableWrap } = ensureCardDom(opts);
+    const { cardEl, host, tableWrap } = ensureCardDom(opts);
+    const cw = host ? num(host.clientWidth, 0) : 0, widthPx = cw > 0 ? cw : num(opts.widthPx, 0);
+    const parsed = resolveModelSeries(bundle, widthPx);
     syncCardMeta(parsed, cardEl, bundle); renderModelTable(tableWrap, bundle, parsed);
     if (!host) return null;
-    const cw = num(host.clientWidth, 0), widthPx = cw > 0 ? cw : num(opts.widthPx, 0), opt = buildDailyModelCostOption(bundle, { ...opts, widthPx }, parsed);
+    const opt = buildDailyModelCostOption(bundle, { ...opts, widthPx }, parsed);
     if (!opt) { disposeInstance(); host.innerHTML = '<div class="v9-warmup-box">No cost activity in this window.</div>'; return null; }
     if (typeof root.echarts === "undefined" || typeof root.echarts.init !== "function") { disposeInstance(); renderFallbackSummary(host, parsed); return opt; }
     if (poolChart && poolChart.getDom?.() !== host) disposeInstance();
     if (host.clientWidth === 0 || host.clientHeight === 0) { attachResizeObserver(host); return opt; }
     if (host.querySelector?.(".v9-warmup-box")) host.innerHTML = "";
     if (!poolChart || poolChart.getDom?.() !== host || poolChart.isDisposed?.()) { disposeInstance(); poolChart = root.echarts.init(host, null, { renderer: "svg" }); }
-    attachResizeObserver(host); poolChart.setOption(opt, true); lastWidthPx = widthPx;
+    attachResizeObserver(host); poolChart.setOption(opt, true); lastWidthPx = widthPx; lastEffRes = parsed.effRes || ""; lastSubDayAvail = parsed.subDayAvail;
     if (host.clientWidth > 0 && host.clientHeight > 0) poolChart.resize({ width: host.clientWidth, height: host.clientHeight });
     return opt;
   }
@@ -427,9 +458,10 @@
     const w = num(host.clientWidth, 0), h = num(host.clientHeight, 0);
     if (!(w > 0 && h > 0)) return;
     if (poolChart && !poolChart.isDisposed?.() && poolChart.getDom?.() === host) {
-      if (lastBundle && (lastWidthPx <= 0 || (w < 480) !== (lastWidthPx < 480))) {
-        const opt = buildDailyModelCostOption(lastBundle, { ...(lastOpts || {}), widthPx: w });
-        if (opt) try { poolChart.setOption(opt, true); } catch (_e) {}
+      const PG = V9.PeriodGrid, curEffRes = lastBundle && PG?.binSeries ? resolveEffRes(PG, lastBundle, resolvePlotW(PG, w), lastSubDayAvail) : "";
+      if (lastBundle && (lastWidthPx <= 0 || (w < 480) !== (lastWidthPx < 480) || (curEffRes && curEffRes !== lastEffRes))) {
+        const parsed = resolveModelSeries(lastBundle, w), opt = buildDailyModelCostOption(lastBundle, { ...(lastOpts || {}), widthPx: w }, parsed);
+        if (opt) try { poolChart.setOption(opt, true); lastEffRes = parsed.effRes || curEffRes || ""; lastSubDayAvail = parsed.subDayAvail; } catch (_e) {}
       }
       lastWidthPx = w;
       try { poolChart.resize({ width: w, height: h }); } catch (_e) {}
@@ -441,14 +473,22 @@
     const onThemeOrPalette = () => { if (lastBundle && (getEl("v9DailyPoolCostChart") || getEl("v9BillingDailyPoolCard") || getEl("v9DailyPoolHost"))) renderDailyPoolCostChart(lastBundle, lastOpts || {}); };
     ["v9-theme-changed", "v9-palette-changed"].forEach((ev) => root.addEventListener(ev, onThemeOrPalette));
     let densityPending = false;
+    const runDensity = () => {
+      const cv = V9.state?.cockpitView;
+      if (lastBundle && (!cv || cv === "billing" || cv === "analytics") && (lastOpts?.hostEl || getEl("v9DailyPoolCostChart") || getEl("v9BillingDailyPoolCard") || getEl("v9DailyPoolHost"))) {
+        renderDailyPoolCostChart(lastBundle, lastOpts || {});
+        return;
+      }
+      resize();
+    };
     const onDensity = () => {
       const raf = typeof root.requestAnimationFrame === "function" ? root.requestAnimationFrame.bind(root) : (typeof requestAnimationFrame === "function" ? requestAnimationFrame : null);
-      if (!raf) { resize(); return; }
+      if (!raf) { runDensity(); return; }
       if (densityPending) return;
       densityPending = true;
       let ran = false;
       try {
-        raf(() => { ran = true; densityPending = false; resize(); });
+        raf(() => { ran = true; densityPending = false; runDensity(); });
       } catch (_e) { densityPending = false; }
       if (ran) densityPending = false;
     };

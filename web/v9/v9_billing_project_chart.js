@@ -9,7 +9,7 @@
   const PAL_L = ["#2563EB", "#0D9488", "#4F46E5", "#D97706", "#E11D48", "#7C3AED", "#059669", "#0284C7", "#EA580C", "#C026D3"];
   const PAL_D = ["#60A5FA", "#2DD4BF", "#818CF8", "#FBBF24", "#FB7185", "#A78BFA", "#34D399", "#38BDF8", "#FB923C", "#E879F9"];
   const OTHER_IDS = new Set(["__other__", "__other_projects__", "__other_sessions__"]);
-  let projChart = null, projRo = null, projRoHost = null, lastState = null, lastWidthPx = 0;
+  let projChart = null, projRo = null, projRoHost = null, lastState = null, lastWidthPx = 0, lastEffRes = "", lastSubDayAvail;
 
   const getEl = (id) => (typeof document !== "undefined" && typeof document.getElementById === "function" ? document.getElementById(id) : null);
   const esc = (s) => (typeof V9.escHtml === "function" ? V9.escHtml(s) : String(s == null ? "" : s).replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c])));
@@ -60,23 +60,45 @@
     d.setUTCDate(d.getUTCDate() - ((d.getUTCDay() + 6) % 7));
     return d.toISOString().slice(0, 10);
   }
+  const MONTHS = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"];
+  const SUBDAY_RE = /(?:T|\s)\d{2}(?::\d{2})?$/;
+  const hasHourly = (arr) => Array.isArray(arr) && arr.some((d) => SUBDAY_RE.test(String(d || "")));
+  const fmtMonthBucket = (s) => { const mm = /^(\d{4})-(\d{2})/.exec(s); return mm && +mm[2] >= 1 && +mm[2] <= 12 ? `${MONTHS[+mm[2] - 1]} ${mm[1]}` : ""; };
   function resolveCadence(src, dates, bundle) {
     const sh = num(src?.step_hours, 0), cad = String(src?.cadence || src?.resolution || "").trim().toLowerCase();
+    if (sh === 6 || cad === "6h") return { stepHours: 6, label: "6h" };
+    if (sh === 12 || cad === "12h") return { stepHours: 12, label: "12h" };
     if (sh === 1 || cad === "1h" || cad.includes("hour") || dates.some((d) => /\d{2}:\d{2}/.test(String(d || "")))) return { stepHours: 1, label: "Hourly" };
+    if (sh === 48 || cad === "2d") return { stepHours: 48, label: "2-Day" };
+    if (sh >= 720 || cad === "1mo" || cad.includes("month")) return { stepHours: 720, label: "Monthly" };
+    if (sh === 336 || cad === "2w") return { stepHours: 336, label: "2-Week" };
     if (sh >= 168 || cad.includes("week")) return { stepHours: 168, label: "Weekly" };
     if (sh === 24 || cad.includes("daily") || cad.includes("24h")) return { stepHours: 24, label: "Daily" };
     const fbTag = V9.Analytics?.resolveCadenceTag?.(bundle) || "(Daily)";
     return fbTag === "(Hourly)" ? { stepHours: 1, label: "Hourly" } : (fbTag === "(Weekly)" ? { stepHours: 168, label: "Weekly" } : { stepHours: 24, label: "Daily" });
   }
-  function adaptivelyBin(rawDates, rawLayers, keys, cad) {
+  const resolvePlotW = (PG, cw) => { const w = num(cw, 0) > 0 ? num(cw, 0) : num(getEl("v9ProjectCostOverTimeChart")?.clientWidth, 0); return (PG.containerToPlotWidth ? PG.containerToPlotWidth(w) : (w > 0 ? Math.max(200, Math.round(w - 68)) : 0)) || (PG.measureActivePlotWidth ? PG.measureActivePlotWidth() : 0); };
+  const resolveEffRes = (PG, bundle, plotW, subDay) => {
+    const tf = V9.state?.timeframe || "month", mode = V9.state?.mode || "to_date", reqRes = V9.state?.resolution || (PG.defaultResolutionFor ? PG.defaultResolutionFor(tf, mode, bundle, plotW) : "");
+    return reqRes ? (PG.autoCoarsenResolution ? PG.autoCoarsenResolution(tf, mode, reqRes, plotW, { bundle, offset: V9.state?.offset || 0, ...(typeof subDay === "boolean" ? { subDayAvailable: subDay } : {}) }) : reqRes) : "";
+  };
+  function adaptivelyBin(rawDates, rawLayers, keys, cad, bundle, plotWidth) {
     const dates = Array.isArray(rawDates) ? rawDates.map((d) => String(d || "").trim()) : [], n = dates.length;
     const clean = (k) => { const a = Array.isArray(rawLayers?.[k]) ? rawLayers[k] : []; return Array.from({ length: n }, (_, i) => Math.max(0, num(a[i], 0))); };
-    if (!n) return { dates: [], layers: {}, stepHours: cad.stepHours, cadenceLabel: cad.label };
-    const isHourly = cad.stepHours === 1 || dates.some((d) => /\d{2}:\d{2}/.test(d)), daySet = new Set(dates.map((d) => d.slice(0, 10)).filter(Boolean));
+    if (!n) return { dates: [], layers: {}, stepHours: cad.stepHours, cadenceLabel: cad.label, effRes: "", subDayAvail: false };
+    const PG = V9.PeriodGrid, subDayAvail = dates.some((d) => SUBDAY_RE.test(String(d || "")));
+    const plotW = PG?.binSeries ? resolvePlotW(PG, plotWidth) : 0, effRes = PG?.binSeries ? resolveEffRes(PG, bundle, plotW, subDayAvail) : "";
+    if (effRes) {
+      const b = PG.binSeries(dates, rawLayers, keys, effRes, { plotWidth: plotW }), out = {};
+      keys.forEach((k) => { out[k] = (Array.isArray(b.layers?.[k]) ? b.layers[k] : []).map(round4); });
+      return { dates: b.dates || [], layers: out, stepHours: b.stepHours || 24, cadenceLabel: b.cadenceLabel || "Daily", effRes, subDayAvail };
+    }
+    const isHourly = cad.stepHours < 24 || dates.some((d) => /\d{2}:\d{2}/.test(d)), daySet = new Set(dates.map((d) => d.slice(0, 10)).filter(Boolean));
     const binDaily = isHourly && daySet.size >= 4 && daySet.size <= 92, binWeekly = (isHourly && daySet.size > 92) || (!isHourly && cad.stepHours < 168 && daySet.size > 92);
     if (!binDaily && !binWeekly) {
       const out = {}; keys.forEach((k) => { out[k] = clean(k).map(round4); });
-      return { dates, layers: out, stepHours: isHourly ? 1 : (cad.stepHours >= 168 ? 168 : 24), cadenceLabel: isHourly ? "Hourly" : (cad.stepHours >= 168 ? "Weekly" : "Daily") };
+      const eff = isHourly && cad.stepHours >= 24 ? { stepHours: 1, label: "Hourly" } : cad;
+      return { dates, layers: out, stepHours: eff.stepHours, cadenceLabel: eff.label, effRes: "", subDayAvail };
     }
     const weekly = binWeekly, buckets = new Map(), cols = keys.map(clean);
     for (let i = 0; i < n; i += 1) {
@@ -87,7 +109,7 @@
     }
     const outDates = Array.from(buckets.keys()).sort(), outLayers = {};
     keys.forEach((k, j) => { outLayers[k] = outDates.map((bk) => round4(buckets.get(bk)[j])); });
-    return { dates: outDates, layers: outLayers, stepHours: weekly ? 168 : 24, cadenceLabel: weekly ? "Weekly" : "Daily" };
+    return { dates: outDates, layers: outLayers, stepHours: weekly ? 168 : 24, cadenceLabel: weekly ? "Weekly" : "Daily", effRes: "", subDayAvail };
   }
   function makeCurveAllocator(bundle, n) {
     let curve = new Array(n).fill(1);
@@ -100,15 +122,15 @@
     const cSum = curve.reduce((a, v) => a + v, 0);
     return (tot) => (tot <= 0 ? new Array(n).fill(0) : (cSum > 0 ? curve.map((c) => round4(tot * (c / cSum))) : new Array(n).fill(round4(tot / n))));
   }
-  function packParsedSeries(rawDates, items, otherData, cadSrc, bundle, rowsFb, tailIds = []) {
+  function packParsedSeries(rawDates, items, otherData, cadSrc, bundle, rowsFb, tailIds = [], plotWidth = 0) {
     const otherTotRaw = Array.isArray(otherData) ? otherData.reduce((a, v) => a + num(v, 0), 0) : 0, layerMap = {};
     items.forEach((it) => { layerMap[it.project_id] = it.data; });
     if (otherTotRaw > 0) layerMap.__other__ = otherData;
-    const binned = adaptivelyBin(rawDates, layerMap, Object.keys(layerMap), resolveCadence(cadSrc, rawDates, bundle));
+    const binned = adaptivelyBin(rawDates, layerMap, Object.keys(layerMap), resolveCadence(cadSrc, rawDates, bundle), bundle, plotWidth);
     const series = items.map((it) => { const d = binned.layers[it.project_id] || []; return { project_id: it.project_id, label: it.label, color: resolveColor(it, bundle, rowsFb), data: d, total: round2(d.reduce((a, v) => a + v, 0)) }; });
     const oData = binned.layers.__other__ || [], oTot = round2(oData.reduce((a, v) => a + v, 0));
     const otherSeries = otherTotRaw > 0 && oTot > 0 ? { project_id: "__other__", label: "Other", color: resolveSlate(), data: oData, total: oTot } : null;
-    return { dates: binned.dates, series, otherSeries, tailIds, totalUsd: round2(series.reduce((a, s) => a + s.total, 0) + (otherSeries?.total || 0)), stepHours: binned.stepHours, cadenceLabel: binned.cadenceLabel };
+    return { dates: binned.dates, series, otherSeries, tailIds, totalUsd: round2(series.reduce((a, s) => a + s.total, 0) + (otherSeries?.total || 0)), stepHours: binned.stepHours, cadenceLabel: binned.cadenceLabel, effRes: binned.effRes || "", subDayAvail: binned.subDayAvail };
   }
   function resolveMarketUsd(o, fb = null) {
     if (o?.market_value_usd != null && Number.isFinite(Number(o.market_value_usd))) return Math.max(0, num(o.market_value_usd, 0));
@@ -118,17 +140,20 @@
     if (retail != null && Number.isFinite(Number(retail))) return Math.max(0, num(retail, 0));
     return fb ? resolveMarketUsd(fb, null) : 0;
   }
-  function resolveScopedProjectSeries(bundle, projectsRows, scopePid) {
-    const empty = { dates: [], series: [], otherSeries: null, tailIds: [], totalUsd: 0, stepHours: 24, cadenceLabel: "Daily" };
+  function resolveScopedProjectSeries(bundle, projectsRows, scopePid, plotWidth = 0) {
+    const empty = { dates: [], series: [], otherSeries: null, tailIds: [], totalUsd: 0, stepHours: 24, cadenceLabel: "Daily", effRes: "", subDayAvail: false };
     const dcp = bundle?.home_billing?.daily_cost_by_project || bundle?.daily_cost_by_project, pHier = bundle?.project_hierarchy || {};
     const ps = bundle?.project_scope && typeof bundle.project_scope === "object" ? bundle.project_scope : null, aliases = new Set([scopePid]);
     const matches = (it) => Boolean(it && [it.project_id, it.id, it.slug, it.project_name, it.label].some((v) => v && aliases.has(String(v).trim())));
     if (ps && matches(ps)) [ps.project_id, ps.id, ps.slug, ps.project_name, ps.label].forEach((v) => { if (v) aliases.add(String(v).trim()); });
-    const dcpHit = Array.isArray(dcp?.dates) && dcp.dates.length && Array.isArray(dcp?.series) ? dcp.series.find((s) => s && !s.is_rollup && !s.is_other && matches(s) && Array.isArray(s.data)) : null;
+    const dcpHitRaw = Array.isArray(dcp?.dates) && dcp.dates.length && Array.isArray(dcp?.series) ? dcp.series.find((s) => s && !s.is_rollup && !s.is_other && matches(s) && Array.isArray(s.data)) : null;
     const oh = Array.isArray(pHier.other_projects) ? pHier.other_projects : (pHier.other_projects?.projects || []);
     const rowHit = [...(Array.isArray(projectsRows) ? projectsRows : []), ...(bundle?.home_billing?.project_cost_rows || [])].find((it) => it && !it.is_rollup && !it.is_other && matches(it));
-    const hit = dcpHit || [...(pHier.top_projects || []), ...oh, ...(rowHit ? [rowHit] : []), ...(ps ? [ps] : [])].find((it) => it && !it.is_rollup && !it.is_other && matches(it));
-    const srcDates = dcpHit ? dcp.dates.map((d) => String(d || "")) : pickDates(bundle, ps);
+    const hierHit = [...(pHier.top_projects || []), ...oh, ...(rowHit ? [rowHit] : []), ...(ps ? [ps] : [])].find((it) => it && !it.is_rollup && !it.is_other && matches(it));
+    const wantsSubDay = V9.state?.resolution === "6h" || V9.state?.resolution === "12h";
+    const useHierSubDay = Boolean(dcpHitRaw && wantsSubDay && !hasHourly(dcp.dates) && hasHourly(pHier.dates) && Array.isArray(hierHit?.cost_series) && hierHit.cost_series.length);
+    const dcpHit = useHierSubDay ? null : dcpHitRaw, hit = dcpHit || hierHit;
+    const srcDates = dcpHit ? dcp.dates.map((d) => String(d || "")) : (useHierSubDay ? pHier.dates.map((d) => String(d || "")) : pickDates(bundle, ps));
     if (!hit || !srcDates.length) return empty;
     const n = srcDates.length, arr = dcpHit ? dcpHit.data : (Array.isArray(hit.cost_series) && hit.cost_series.length ? hit.cost_series : (Array.isArray(hit.daily_costs) && hit.daily_costs.length ? hit.daily_costs : null));
     let rawData;
@@ -142,14 +167,14 @@
     }
     const cadSrc = dcpHit ? dcp : (pHier.dates?.length ? pHier : (dcp?.dates?.length ? dcp : (bundle?.model_series?.dates?.length ? bundle.model_series : (ps?.daily_cost_by_pool || bundle?.home_billing?.daily_cost_by_pool))));
     const pid = String(hit.project_id || ps?.project_id || scopePid), label = String(hit.project_name || hit.label || ps?.project_name || pid);
-    const res = packParsedSeries(srcDates, [Object.assign({}, hit, { project_id: pid, label, data: rawData })], null, cadSrc, bundle, projectsRows);
-    return res.totalUsd > 0 ? res : Object.assign(empty, { dates: res.dates, stepHours: res.stepHours, cadenceLabel: res.cadenceLabel });
+    const res = packParsedSeries(srcDates, [Object.assign({}, hit, { project_id: pid, label, data: rawData })], null, cadSrc, bundle, projectsRows, [], plotWidth);
+    return res.totalUsd > 0 ? res : Object.assign(empty, { dates: res.dates, stepHours: res.stepHours, cadenceLabel: res.cadenceLabel, effRes: res.effRes || "", subDayAvail: res.subDayAvail });
   }
-  function resolveFallbackFromHierarchy(bundle, projectsRows, effTopN) {
+  function resolveFallbackFromHierarchy(bundle, projectsRows, effTopN, plotWidth = 0) {
     const pHier = bundle?.project_hierarchy && typeof bundle.project_hierarchy === "object" ? bundle.project_hierarchy : {};
     const rowsIn = Array.isArray(projectsRows) && projectsRows.length ? projectsRows : (Array.isArray(bundle?.home_billing?.project_cost_rows) ? bundle.home_billing.project_cost_rows : []);
     const srcDates = [pHier.dates, bundle?.model_series?.dates, bundle?.home_billing?.daily_cost_by_pool?.dates, bundle?.daily_cost_by_pool?.dates].find((a) => Array.isArray(a) && a.length) || [];
-    if (!srcDates.length) return { dates: [], series: [], otherSeries: null, tailIds: [], totalUsd: 0, stepHours: 24, cadenceLabel: "Daily" };
+    if (!srcDates.length) return { dates: [], series: [], otherSeries: null, tailIds: [], totalUsd: 0, stepHours: 24, cadenceLabel: "Daily", effRes: "", subDayAvail: false };
     const n = srcDates.length, alloc = makeCurveAllocator(bundle, n), hierMap = new Map(), rowMap = new Map(), ids = [];
     const addId = (id) => { const k = String(id || "").trim(); if (k && !OTHER_IDS.has(k) && !ids.includes(k)) ids.push(k); };
     (pHier.top_projects || []).forEach((p) => { if (p?.project_id && !p.is_rollup) { hierMap.set(String(p.project_id), p); addId(p.project_id); } });
@@ -164,12 +189,16 @@
     const ohSeries = Array.isArray(oh?.cost_series) ? Array.from({ length: n }, (_, i) => Math.max(0, num(oh.cost_series[i], 0))) : alloc(resolveMarketUsd(oh));
     const otherData = Array.from({ length: n }, (_, i) => round4(ohSeries[i] + tail.reduce((s, t) => s + t.data[i], 0)));
     const cadSrc = pHier.dates?.length ? pHier : (bundle?.model_series?.dates?.length ? bundle.model_series : bundle?.home_billing?.daily_cost_by_pool);
-    return packParsedSeries(srcDates, top, otherData, cadSrc, bundle, rowsIn, tail.map((t) => t.project_id));
+    return packParsedSeries(srcDates, top, otherData, cadSrc, bundle, rowsIn, tail.map((t) => t.project_id), plotWidth);
   }
-  function resolveProjectSeries(bundle, projectsRows, topN, scopePid = "") {
-    if (scopePid) return resolveScopedProjectSeries(bundle, projectsRows, scopePid);
+  function resolveProjectSeries(bundle, projectsRows, topN, scopePid = "", plotWidth = 0) {
+    if (scopePid) return resolveScopedProjectSeries(bundle, projectsRows, scopePid, plotWidth);
     const dcp = bundle?.home_billing?.daily_cost_by_project || bundle?.daily_cost_by_project, effTopN = Math.max(1, Math.trunc(num(topN ?? dcp?.top_n, 10)));
-    if (!dcp || !Array.isArray(dcp.dates) || !dcp.dates.length || !Array.isArray(dcp.series) || !dcp.series.length) return resolveFallbackFromHierarchy(bundle, projectsRows, effTopN);
+    if (!dcp || !Array.isArray(dcp.dates) || !dcp.dates.length || !Array.isArray(dcp.series) || !dcp.series.length) return resolveFallbackFromHierarchy(bundle, projectsRows, effTopN, plotWidth);
+    const pHier = bundle?.project_hierarchy && typeof bundle.project_hierarchy === "object" ? bundle.project_hierarchy : null;
+    const wantsSubDay = V9.state?.resolution === "6h" || V9.state?.resolution === "12h";
+    const hasHierCost = Boolean(pHier && hasHourly(pHier.dates) && ((Array.isArray(pHier.top_projects) && pHier.top_projects.some((p) => Array.isArray(p?.cost_series) && p.cost_series.length)) || (Array.isArray(pHier.other_projects?.cost_series) && pHier.other_projects.cost_series.length)));
+    if (wantsSubDay && !hasHourly(dcp.dates) && hasHierCost) return resolveFallbackFromHierarchy(bundle, projectsRows, effTopN, plotWidth);
     const rawDates = dcp.dates.map((d) => String(d || "")), n = rawDates.length, rollups = [];
     const valid = dcp.series.filter((s) => s && s.project_id && Array.isArray(s.data)).map((s, idx) => {
       const pid = String(s.project_id).trim(), data = Array.from({ length: n }, (_, i) => Math.max(0, num(s.data[i], 0))), total = data.reduce((a, v) => a + v, 0);
@@ -179,7 +208,7 @@
     }).filter(Boolean).sort((a, b) => (b.total - a.total) || (a.idx - b.idx));
     const top = valid.slice(0, effTopN), tail = valid.slice(effTopN), rawOther = Array.isArray(dcp.other_series?.data) ? dcp.other_series.data : [];
     const otherData = Array.from({ length: n }, (_, i) => round4(Math.max(0, num(rawOther[i], 0)) + tail.reduce((s, t) => s + t.data[i], 0) + rollups.reduce((s, a) => s + a[i], 0)));
-    return packParsedSeries(rawDates, top, otherData, dcp, bundle, projectsRows, tail.map((t) => t.project_id));
+    return packParsedSeries(rawDates, top, otherData, dcp, bundle, projectsRows, tail.map((t) => t.project_id), plotWidth);
   }
   function resolveProjectColorMap(bundle, rows, topN) {
     const src = bundle && !bundle.home_billing && !bundle.project_hierarchy && Array.isArray(bundle.series) && Array.isArray(bundle.dates) ? { home_billing: { daily_cost_by_project: bundle } } : bundle;
@@ -193,18 +222,23 @@
     return map;
   }
   function formatAxisBucketLabel(raw, stepHours, multiDay) {
-    const s = String(raw || "").trim(), m = stepHours === 1 ? /^(\d{4}-\d{2}-\d{2})[T ](\d{2}:\d{2})/.exec(s) : null;
+    const s = String(raw || "").trim(), m = stepHours < 24 ? /^(\d{4}-\d{2}-\d{2})[T ](\d{2}:\d{2})/.exec(s) : null;
     if (m) {
       const clk = typeof V9.fmtClock === "function" ? (V9.fmtClock(`${m[1]}T${m[2]}:00`) || m[2]) : m[2];
       return multiDay ? `${V9.Charts?.formatShortDateLabel ? V9.Charts.formatShortDateLabel(m[1], true) : m[1].slice(5)} ${clk}`.trim() : clk;
     }
+    if (stepHours >= 720) { const mo = fmtMonthBucket(s); if (mo) return mo; }
     return s ? (V9.Charts?.formatShortDateLabel ? V9.Charts.formatShortDateLabel(s, true) : s.replace(/^(\d{4})-(\d{2}-\d{2})/, "$2")) : "";
   }
   function formatTooltipBucket(raw, stepHours) {
-    const s = String(raw || "").trim(), m = stepHours === 1 ? /^(\d{4}-\d{2}-\d{2})[T ](\d{2}:\d{2})/.exec(s) : null;
+    const s = String(raw || "").trim(), m = stepHours < 24 ? /^(\d{4}-\d{2}-\d{2})[T ](\d{2}:\d{2})/.exec(s) : null;
     if (m) return `${typeof V9.fmtDate === "function" ? (V9.fmtDate(m[1]) || m[1]) : m[1]} ${typeof V9.fmtClock === "function" ? (V9.fmtClock(`${m[1]}T${m[2]}:00`) || m[2]) : m[2]}`.trim();
+    if (stepHours >= 720) { const mo = fmtMonthBucket(s); if (mo) return mo; }
     const dFmt = s && typeof V9.fmtDate === "function" ? (V9.fmtDate(s.slice(0, 10)) || s) : s;
-    return dFmt ? (stepHours >= 168 ? `Week of ${dFmt}` : dFmt) : "";
+    if (!dFmt) return "";
+    if (stepHours >= 720) return `Month of ${dFmt}`;
+    if (stepHours === 336) return `2 weeks of ${dFmt}`;
+    return stepHours >= 168 ? `Week of ${dFmt}` : (stepHours === 48 ? `2-day of ${dFmt}` : dFmt);
   }
   function buildTooltip(parsed, text, elev, spineCol, gridCol, axisFont) {
     return {
@@ -233,20 +267,28 @@
     if (!scopePid && bundle?.project_scope && typeof bundle.project_scope === "object") scopePid = String(bundle.project_scope.project_id || bundle.project_scope.id || bundle.project_scope.slug || "").trim();
     return { opts, projectsRows, scopePid };
   }
-  function buildProjectCostOption(bundle, scopeProjectId, opts = {}, parsedArg = null) {
-    const u = unpackOptionArgs(bundle, scopeProjectId, opts), parsed = parsedArg || resolveProjectSeries(bundle, u.projectsRows, u.opts.topN, u.scopePid);
+  function buildProjectCostOption(bundle, scopeProjectId, opts = null, parsedArg = null) {
+    const u = unpackOptionArgs(bundle, scopeProjectId, opts), widthPx = num(u.opts.widthPx, 0), parsed = parsedArg || resolveProjectSeries(bundle, u.projectsRows, u.opts.topN, u.scopePid, widthPx);
     const defs = parsed.series.map((s) => ({ name: s.label, color: s.color, data: s.data }));
     if (parsed.otherSeries) defs.push({ name: parsed.otherSeries.label, color: parsed.otherSeries.color, data: parsed.otherSeries.data });
     if (!parsed.dates.length || parsed.totalUsd <= 0 || !defs.length) return null;
     const dark = isDark(), text = readCss("--text-primary", dark ? "#F1F5F9" : "#0F172A"), muted = readCss("--text-muted", dark ? "#94A3B8" : "#475569");
     const gridCol = readCss("--border-hairline", dark ? "#1E293B" : "#E2E8F0"), spineCol = readCss("--border-strong", dark ? "#334155" : "#CBD5E1");
     const elev = readCss("--bg-elevated", dark ? "#1E293B" : "#F8FAFC"), seamCol = readCss("--v9-bar-seam", readCss("--bg-surface", dark ? "#131720" : "#ffffff")), axisFont = readCss("--font-mono", "monospace");
+    const barMaxW = parsed.stepHours < 24 ? 18 : (parsed.stepHours >= 168 ? 30 : 24), fbRadius = parsed.dates.length > 31 ? 0 : [1, 1, 0, 0];
+    const fbSeam = V9.UiShared?.resolveBarSeamStyle ? V9.UiShared.resolveBarSeamStyle(seamCol) : { borderColor: seamCol, borderWidth: 1 };
+    const ds = V9.UiShared?.resolveBarDensityStyle
+      ? V9.UiShared.resolveBarDensityStyle(seamCol, parsed.dates.length, barMaxW)
+      : (fbSeam.borderWidth === 0 ? { ...fbSeam, borderRadius: 0, barMaxWidth: null, barCategoryGap: "0%", barGap: "0%" } : { ...fbSeam, borderRadius: fbRadius, barMaxWidth: barMaxW });
     const multiDay = new Set(parsed.dates.map((d) => String(d || "").slice(0, 10))).size > 1, axisLabels = parsed.dates.map((d) => formatAxisBucketLabel(d, parsed.stepHours, multiDay));
-    const widthPx = num(u.opts.widthPx, 0), barMaxW = parsed.stepHours === 1 ? 18 : (parsed.stepHours >= 168 ? 30 : 24), radius = parsed.dates.length > 31 ? 0 : [1, 1, 0, 0];
+    const layoutProps = { ...(ds.barMaxWidth != null ? { barMaxWidth: ds.barMaxWidth } : {}) };
+    if (ds.barCategoryGap != null) layoutProps.barCategoryGap = ds.barCategoryGap;
+    if (ds.barGap != null) layoutProps.barGap = ds.barGap;
+    const barStyle = { borderColor: ds.borderColor, borderWidth: ds.borderWidth, borderRadius: ds.borderRadius };
     let maxBin = 0;
     for (let i = 0; i < parsed.dates.length; i += 1) { let s = 0; for (let j = 0; j < defs.length; j += 1) s += num(defs[j].data[i], 0); if (s > maxBin) maxBin = s; }
-    const rawSeries = defs.map((sd) => ({ name: sd.name, type: "bar", stack: "proj_usd", barMaxWidth: barMaxW, emphasis: { focus: "series" }, itemStyle: { color: sd.color, borderColor: seamCol, borderWidth: 1, borderRadius: radius }, data: sd.data }));
-    const series = sortBars(rawSeries).map((s) => ({ ...s, itemStyle: { ...(s.itemStyle || {}), borderColor: seamCol, borderWidth: 1 } }));
+    const rawSeries = defs.map((sd) => ({ name: sd.name, type: "bar", stack: "proj_usd", ...layoutProps, emphasis: { focus: "series" }, itemStyle: { color: sd.color, ...barStyle }, data: sd.data }));
+    const series = sortBars(rawSeries).map((s) => ({ ...s, ...layoutProps, itemStyle: { ...(s.itemStyle || {}), ...barStyle } }));
     return {
       animation: false, backgroundColor: "transparent", tooltip: buildTooltip(parsed, text, elev, spineCol, gridCol, axisFont), legend: { show: false },
       grid: { left: maxBin >= 1000 ? 60 : 52, right: 16, top: 28, bottom: 26, containLabel: false },
@@ -256,7 +298,7 @@
     };
   }
   function disposeInstance() { if (projRo) { projRo.disconnect(); projRo = null; } projRoHost = null; if (projChart && typeof projChart.isDisposed === "function" && !projChart.isDisposed()) projChart.dispose(); projChart = null; }
-  function dispose() { disposeInstance(); lastState = null; lastWidthPx = 0; }
+  function dispose() { disposeInstance(); lastState = null; lastWidthPx = 0; lastEffRes = ""; lastSubDayAvail = undefined; }
   function attachResizeObserver(host) { if (!host || typeof root.ResizeObserver !== "function" || (projRo && projRoHost === host)) return; if (projRo) { projRo.disconnect(); projRo = null; projRoHost = null; } projRoHost = host; projRo = new root.ResizeObserver(() => resize()); projRo.observe(host); }
   function render(arg1, arg2, arg3, arg4) {
     let hostEl = arg1, bundle = arg2, projectsRows = arg3, topN = arg4, scopeId = "";
@@ -270,7 +312,7 @@
     if (!scopeId && bundle?.project_scope && typeof bundle.project_scope === "object") scopeId = String(bundle.project_scope.project_id || bundle.project_scope.id || bundle.project_scope.slug || "").trim();
     lastState = { hostEl: host, bundle, projectsRows, topN, scopeId };
     if (!host) return null;
-    const parsed = resolveProjectSeries(bundle, projectsRows, topN, scopeId), widthPx = num(host.clientWidth, 0);
+    const widthPx = num(host.clientWidth, 0), parsed = resolveProjectSeries(bundle, projectsRows, topN, scopeId, widthPx);
     const opt = buildProjectCostOption(bundle, scopeId || projectsRows, { topN, widthPx, projectsRows, scopeProjectId: scopeId }, parsed);
     if (!opt) { disposeInstance(); host.innerHTML = '<div class="v9-warmup-box">No project cost activity in this window.</div>'; return null; }
     if (typeof root.echarts === "undefined" || typeof root.echarts.init !== "function") {
@@ -284,7 +326,7 @@
     if (host.clientWidth === 0 || host.clientHeight === 0) { attachResizeObserver(host); return opt; }
     if (host.querySelector?.(".v9-warmup-box")) host.innerHTML = "";
     if (!projChart || projChart.getDom?.() !== host || projChart.isDisposed?.()) { disposeInstance(); projChart = root.echarts.init(host, null, { renderer: "svg" }); }
-    attachResizeObserver(host); projChart.setOption(opt, true); lastWidthPx = widthPx;
+    attachResizeObserver(host); projChart.setOption(opt, true); lastWidthPx = widthPx; lastEffRes = parsed.effRes || ""; lastSubDayAvail = parsed.subDayAvail;
     if (host.clientWidth > 0 && host.clientHeight > 0) { try { projChart.resize({ width: host.clientWidth, height: host.clientHeight }); } catch (_e) {} }
     return opt;
   }
@@ -292,14 +334,16 @@
     let host = lastState?.hostEl;
     if (!host || host.isConnected === false) host = getEl("v9ProjectCostOverTimeChart");
     if (!host || host.isConnected === false) return;
-    const w = host.clientWidth, h = host.clientHeight;
+    const w = num(host.clientWidth, 0), h = num(host.clientHeight, 0);
     if (!(w > 0 && h > 0)) return;
     if (projChart && !projChart.isDisposed?.() && projChart.getDom?.() === host) {
-      if (lastState?.bundle && (w < 480) !== (lastWidthPx < 480)) {
-        const opt = buildProjectCostOption(lastState.bundle, lastState.scopeId || lastState.projectsRows, { topN: lastState.topN, widthPx: w, projectsRows: lastState.projectsRows, scopeProjectId: lastState.scopeId });
-        if (opt) projChart.setOption(opt, true);
-        lastWidthPx = w;
+      const PG = V9.PeriodGrid, curEffRes = lastState?.bundle && PG?.binSeries ? resolveEffRes(PG, lastState.bundle, resolvePlotW(PG, w), lastSubDayAvail) : "";
+      if (lastState?.bundle && (lastWidthPx <= 0 || (w < 480) !== (lastWidthPx < 480) || (curEffRes && curEffRes !== lastEffRes))) {
+        const parsed = resolveProjectSeries(lastState.bundle, lastState.projectsRows, lastState.topN, lastState.scopeId, w);
+        const opt = buildProjectCostOption(lastState.bundle, lastState.scopeId || lastState.projectsRows, { topN: lastState.topN, widthPx: w, projectsRows: lastState.projectsRows, scopeProjectId: lastState.scopeId }, parsed);
+        if (opt) try { projChart.setOption(opt, true); lastEffRes = parsed.effRes || curEffRes || ""; lastSubDayAvail = parsed.subDayAvail; } catch (_e) {}
       }
+      lastWidthPx = w;
       if (host.clientWidth > 0 && host.clientHeight > 0) { try { projChart.resize({ width: host.clientWidth, height: host.clientHeight }); } catch (_e) {} }
     } else if (lastState?.bundle) render(host, lastState.bundle, lastState.projectsRows, lastState.topN);
   }
@@ -308,14 +352,22 @@
     const onThemeOrPalette = () => { if (lastState?.hostEl && lastState?.bundle) render(lastState.hostEl, lastState.bundle, lastState.projectsRows, lastState.topN); };
     ["v9-theme-changed", "v9-palette-changed"].forEach((ev) => root.addEventListener(ev, onThemeOrPalette));
     let densityPending = false;
+    const runDensity = () => {
+      const cv = V9.state?.cockpitView;
+      if (lastState?.bundle && (!cv || cv === "billing" || cv === "analytics")) {
+        const h = lastState.hostEl && lastState.hostEl.isConnected !== false ? lastState.hostEl : getEl("v9ProjectCostOverTimeChart");
+        if (h) { render(lastState.bundle, { hostEl: h, projectsRows: lastState.projectsRows, topN: lastState.topN, scopeProjectId: lastState.scopeId }); return; }
+      }
+      resize();
+    };
     const onDensity = () => {
       const raf = typeof root.requestAnimationFrame === "function" ? root.requestAnimationFrame.bind(root) : (typeof requestAnimationFrame === "function" ? requestAnimationFrame : null);
-      if (!raf) { resize(); return; }
+      if (!raf) { runDensity(); return; }
       if (densityPending) return;
       let ran = false;
       try {
         densityPending = true;
-        raf(() => { ran = true; densityPending = false; resize(); });
+        raf(() => { ran = true; densityPending = false; runDensity(); });
       } catch (_e) {
         densityPending = false;
       }

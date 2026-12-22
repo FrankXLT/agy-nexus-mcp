@@ -77,16 +77,40 @@ def _asgi_get(req_path: str) -> tuple[int, dict[str, str], bytes]:
 
 
 def test_year_timeframe_24h_slots_and_full_calendar_alignment(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
-    """Year periods must force 24h daily slots and preserve the full Year span across all series."""
+    """Early YTD (<=92d) unlocks 1h base slots; >92d Year windows and last_year/year_rolling/year_* stay 24h daily."""
     today = datetime.now(stats.DISPLAY_TZ).date()
     today_iso = today.strftime("%Y-%m-%d")
     short_days = [(today - timedelta(days=i)).strftime("%Y-%m-%d") for i in range(58, -1, -1)]
+    long_days = [(today - timedelta(days=i)).strftime("%Y-%m-%d") for i in range(119, -1, -1)]
+    boundary_92 = [(today - timedelta(days=i)).strftime("%Y-%m-%d") for i in range(91, -1, -1)]
+    boundary_93 = [(today - timedelta(days=i)).strftime("%Y-%m-%d") for i in range(92, -1, -1)]
 
-    for key in ("ytd", "last_year", "year", "year_rolling", "year_2025"):
+    for key in ("last_year", "year_rolling", "year_2025"):
         labels, _groups, step_h, res_lbl = build_base_slot_grid(key, short_days, today_iso, 16)
         assert step_h == 24
         assert res_lbl == "24h daily"
         assert labels == short_days
+
+    for key in ("ytd", "year"):
+        labels_s, _groups_s, step_s, res_s = build_base_slot_grid(key, short_days, today_iso, 16)
+        assert step_s == 1
+        assert res_s == "1h base slots"
+        assert len(labels_s) == 58 * 24 + 17
+
+        labels_92, _g92, step_92, res_92 = build_base_slot_grid(key, boundary_92, today_iso, 16)
+        assert step_92 == 1
+        assert res_92 == "1h base slots"
+        assert len(labels_92) == 91 * 24 + 17
+
+        labels_93, _g93, step_93, res_93 = build_base_slot_grid(key, boundary_93, today_iso, 16)
+        assert step_93 == 24
+        assert res_93 == "24h daily"
+        assert labels_93 == boundary_93
+
+        labels_l, _groups_l, step_l, res_l = build_base_slot_grid(key, long_days, today_iso, 16)
+        assert step_l == 24
+        assert res_l == "24h daily"
+        assert labels_l == long_days
 
     for key in ("current_month", "last_90d"):
         _labels, _groups, step_h, res_lbl = build_base_slot_grid(key, short_days[-14:], today_iso, 16)
@@ -123,15 +147,21 @@ def test_year_timeframe_24h_slots_and_full_calendar_alignment(tmp_path: Path, mo
     jan1 = f"{today.year}-01-01"
     expected_ytd_days = (today - date(today.year, 1, 1)).days + 1
     assert ytd["period"]["key"] == "ytd"
-    assert ytd["period"]["resolution"] == "24h daily"
-    assert ytd["velocity_series"]["step_hours"] == 24
-    assert ytd["velocity_series"]["dates"][0] == jan1
-    assert ytd["velocity_series"]["dates"][-1] == today_iso
-    assert len(ytd["velocity_series"]["dates"]) == expected_ytd_days
-    assert len(ytd["model_series"]["dates"]) == expected_ytd_days
-    assert len(ytd["workspace_series"]["dates"]) == expected_ytd_days
-    assert len(ytd["subagent_series"]["dates"]) == expected_ytd_days
-    assert len(ytd["project_hierarchy"]["dates"]) == expected_ytd_days
+    if expected_ytd_days <= 92:
+        assert ytd["period"]["resolution"] == "1h base slots"
+        assert ytd["velocity_series"]["step_hours"] == 1
+        assert ytd["velocity_series"]["dates"][0] == f"{jan1} 00:00"
+        assert ytd["velocity_series"]["dates"][-1].startswith(today_iso)
+    else:
+        assert ytd["period"]["resolution"] == "24h daily"
+        assert ytd["velocity_series"]["step_hours"] == 24
+        assert ytd["velocity_series"]["dates"][0] == jan1
+        assert ytd["velocity_series"]["dates"][-1] == today_iso
+        assert len(ytd["velocity_series"]["dates"]) == expected_ytd_days
+        assert len(ytd["model_series"]["dates"]) == expected_ytd_days
+        assert len(ytd["workspace_series"]["dates"]) == expected_ytd_days
+        assert len(ytd["subagent_series"]["dates"]) == expected_ytd_days
+        assert len(ytd["project_hierarchy"]["dates"]) == expected_ytd_days
 
     rolling = stats.build_nexus_stats_bundle(
         data_dir=tmp_path, brain_dir=tmp_path / "brain", db_file=tmp_path / "missing.db",
@@ -165,8 +195,8 @@ def test_web_routes_no_store_headers_and_pwa_assets_parity() -> None:
     html_txt = (REPO_ROOT / "web" / "index.html").read_text(encoding="utf-8")
     manifest = json.loads((REPO_ROOT / "web" / "v9" / "dist" / "bundle_manifest.json").read_text(encoding="utf-8"))
     bundles = manifest["bundles"]
-    assert f'/web/{bundles["v9_studio_css"]["rel_path"]}?v=5.4.6' in html_txt
-    assert f'/web/{bundles["v9_studio_js"]["rel_path"]}?v=5.4.6' in html_txt
+    assert f'/web/{bundles["v9_studio_css"]["rel_path"]}?v=5.5.0' in html_txt
+    assert f'/web/{bundles["v9_studio_js"]["rel_path"]}?v=5.5.0' in html_txt
     assert "web/v9/v9_heatmap.js" in bundles["v9_studio_js"]["sources"]
     assert "web/v9/v9_workspace.js" in bundles["v9_studio_js"]["sources"]
 
@@ -190,11 +220,11 @@ const ctx = {{
 }};
 vm.runInNewContext(swCode + "; globalThis.__sw = {{ CACHE_NAME, SHELL_ASSETS, SHELL_NAMES, isCacheableShellAsset }};", ctx);
 const sw = ctx.__sw;
-assert.ok(sw.CACHE_NAME.includes("5.4.6"));
+assert.ok(sw.CACHE_NAME.includes("5.5.0"));
 assert.ok(!sw.SHELL_ASSETS.includes("/web"));
 assert.ok(!sw.SHELL_ASSETS.includes("/web/index.html"));
-assert.ok(sw.SHELL_ASSETS.includes("{studio_js}?v=5.4.6"));
-assert.ok(sw.SHELL_ASSETS.includes("{studio_css}?v=5.4.6"));
+assert.ok(sw.SHELL_ASSETS.includes("{studio_js}?v=5.5.0"));
+assert.ok(sw.SHELL_ASSETS.includes("{studio_css}?v=5.5.0"));
 const bareReq = {{ headers: new Map() }};
 assert.strictEqual(sw.isCacheableShellAsset(new URL("https://nexus.example.com/web"), bareReq), false);
 assert.strictEqual(sw.isCacheableShellAsset(new URL("https://nexus.example.com/web/index.html"), bareReq), false);

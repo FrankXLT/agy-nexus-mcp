@@ -279,7 +279,7 @@ console.log(JSON.stringify({
 """
     out = _run_node_script(script)
     assert out["hasResizePacer"] is True and out["hasBillingResize"] is True
-    assert out["queuedRafBeforeFlush"] == 5 and out["timersQueuedAfterRaf"] >= 1
+    assert out["queuedRafBeforeFlush"] == 5 and out["timersQueuedAfterRaf"] == 0
     assert all(out["res"][k] >= 1 for k in ("p5", "p7", "m", "pool", "proj"))
     assert out["explicit"] == {"pool": 1, "proj": 1}
 
@@ -363,8 +363,8 @@ console.log(JSON.stringify({
     assert out["listenersBefore"] == out["listenersAfter"]
     assert out["handoffsCalls"] == {"setOptCalls": 0, "disposeCalls": 0}
     assert out["gitCalls"] == {"setOptCalls": 0, "disposeCalls": 0}
-    assert out["syncRaf1SetOpt"] > 0 and out["syncRaf1Timers"] >= 1
-    assert out["syncRaf2SetOpt"] > 0 and out["syncRaf2Timers"] >= 1
+    assert out["syncRaf1SetOpt"] > 0 and out["syncRaf1Timers"] == 0
+    assert out["syncRaf2SetOpt"] > 0 and out["syncRaf2Timers"] == 0
     assert out["hiddenPacerResizes"] == 0 and out["disconnectedAndZeroResizes"] == 0 and out["zeroWidthResizes"] == 0
     assert out["restoredPacerResizes"] == {"p5": 1, "p7": 1}
     assert out["projAfterPoolThrow"] == 1

@@ -43,27 +43,31 @@
     V9.QuotaCards?.renderBootSummary?.(bootDoc, (V9.state && V9.state.metric) || "steps");
   }
 
+  function resolveEffResolution(b, useDefault) {
+    const pg = V9.PeriodGrid, stRes = V9.state?.resolution;
+    if (!pg || (!stRes && !useDefault)) return "";
+    const p = (b && b.period) || {}, tf = p.timeframe || V9.state?.timeframe || "month";
+    const hm = p.horizon_mode || V9.state?.mode || "to_date", off = p.offset != null ? p.offset : V9.state?.offset, pw = pg.measureActivePlotWidth?.();
+    return stRes ? (pg.autoCoarsenResolution?.(tf, hm, stRes, pw, { bundle: b, offset: off }) || stRes) : (pg.defaultResolutionFor?.(tf, hm, b, pw, { offset: off }) || "");
+  }
+
   function resolveCadenceTag(b) {
-    const ms = (b && (b.model_series || b.velocity_series || b.subagent_series)) || {};
-    const p = (b && b.period) || {};
-    const msRes = String(ms.resolution || "").toLowerCase(), pRes = String(p.resolution || "").toLowerCase();
-    const dates = Array.isArray(ms.dates) ? ms.dates : [];
+    const pg = V9.PeriodGrid, eff = resolveEffResolution(b, false);
+    if (eff && pg?.CADENCE_TAGS?.[eff]) return pg.CADENCE_TAGS[eff];
+    const ms = (b && (b.model_series || b.velocity_series || b.subagent_series)) || {}, p = (b && b.period) || {};
+    const msRes = String(ms.resolution || "").toLowerCase(), pRes = String(p.resolution || "").toLowerCase(), dates = Array.isArray(ms.dates) ? ms.dates : [];
     if (dates.length) {
-      const daySet = new Set();
-      let hasHours = false;
-      dates.forEach((d) => {
-        const s = String(d || "").trim();
-        if (/(?:T|\s)\d{2}(?::\d{2})?$/.test(s)) hasHours = true;
-        daySet.add(s.slice(0, 10));
-      });
+      const daySet = new Set(); let hasHours = false;
+      dates.forEach((d) => { const s = String(d || "").trim(); if (/(?:T|\s)\d{2}(?::\d{2})?$/.test(s)) hasHours = true; daySet.add(s.slice(0, 10)); });
       if (daySet.size > 92 || msRes.includes("week") || pRes.includes("week") || Number(ms.step_hours || 0) >= 168) return "(Weekly)";
       if (daySet.size <= 3 && (hasHours || msRes === "1h" || msRes === "hourly" || pRes === "1h" || pRes === "hourly")) return "(Hourly)";
+      if (pg?.CADENCE_TAGS) { const d = resolveEffResolution(b, true); if (d && pg.CADENCE_TAGS[d]) return pg.CADENCE_TAGS[d]; }
       return "(Daily)";
     }
     if (msRes.includes("week") || pRes.includes("week") || Number(ms.step_hours || 0) >= 168) return "(Weekly)";
     if (msRes === "1h" || msRes.includes("hour") || pRes === "1h" || pRes.includes("hour") || Number(ms.step_hours || 0) === 1) return "(Hourly)";
-    const tf = String(p.timeframe || (V9.state && V9.state.timeframe) || "").toLowerCase();
-    const days = Number(p.total_days || p.window_days || 0);
+    if (pg?.CADENCE_TAGS) { const d = resolveEffResolution(b, true); if (d && pg.CADENCE_TAGS[d]) return pg.CADENCE_TAGS[d]; }
+    const tf = String(p.timeframe || V9.state?.timeframe || "").toLowerCase(), days = Number(p.total_days || p.window_days || 0);
     return tf === "year" && (days === 0 || days > 92) ? "(Weekly)" : "(Daily)";
   }
 
@@ -73,7 +77,7 @@
     const projTag = document.getElementById("v9ProjCadenceTag"), projTitle = document.getElementById("v9ProjPlotTitle");
     if (projTag) { projTag.textContent = tagText; if (projTag.dataset) projTag.dataset.metric = opM; return; }
     if (!projTitle) return;
-    const base = String(projTitle.textContent || "").replace(/\s*\((?:Hourly|Daily|Weekly)\)\s*$/i, "").trim() || (viewB && viewB.project_scope ? "Project Sessions" : "Top Projects");
+    const base = String(projTitle.textContent || "").replace(/\s*\((?:6h|12h|Hourly|Daily|2-Day|Weekly|2-Week|Monthly)\)\s*$/i, "").trim() || (viewB && viewB.project_scope ? "Project Sessions" : "Top Projects");
     if (typeof projTitle.innerHTML === "string" && typeof document.createElement === "function") projTitle.innerHTML = `<span id="v9ProjPlotLabel">${V9.escHtml(base)}</span> <span id="v9ProjCadenceTag" class="v9-cadence-tag" data-metric="${opM}">${V9.escHtml(tagText)}</span>`;
     if (!String(projTitle.textContent || "").includes(tagText)) projTitle.textContent = `${base} ${tagText}`;
   }
@@ -480,7 +484,9 @@
     hydrateBelowFoldSections(b);
     const heatHdr = document.getElementById("v9HeatHeading");
     if (heatHdr) heatHdr.textContent = (b && b.project_scope) ? "Project Activity Heatmap" : "Activity Heatmap";
-    const fmt = formatPeriodLabels((b && b.period) || {}, b), trigLabel = document.getElementById("v9PeriodTriggerLabel"), trigBtn = document.getElementById("v9PeriodPickerBtn");
+    const baseFmt = formatPeriodLabels((b && b.period) || {}, b), effRes = resolveEffResolution(b, true);
+    const fmt = (effRes && V9.PeriodGrid?.formatTriggerLabels) ? V9.PeriodGrid.formatTriggerLabels(baseFmt, effRes, b?.period) : baseFmt;
+    const trigLabel = document.getElementById("v9PeriodTriggerLabel"), trigBtn = document.getElementById("v9PeriodPickerBtn");
     if (trigLabel) trigLabel.innerHTML = `<span class="v9-p-long">${V9.escHtml(fmt.longText)}</span><span class="v9-p-short" aria-hidden="true">${V9.escHtml(fmt.shortText)}</span>`;
     if (trigBtn) trigBtn.title = fmt.fullTitle;
   }

@@ -149,16 +149,15 @@
   }
   #v9GitView .v9-git-insp-head + #v9GitKpiGrid.v9-git-kpi-grid { border-block-start: 0; }
   :is(#v9KpiGrid, #v9BillingKpiGrid, #v9GitKpiGrid, .v9-git-kpi-grid) > :is(.va-kpi-gauge-card, .va-kpi-card, .v9-kpi-card, .v9-bill-kpi-card, .v9-git-kpi-card, [data-billing-kpi="api_gov"]) {
-    border: 0; border-radius: 0; box-shadow: none; background: transparent;
+    border: 0; border-radius: 0; box-shadow: none; background: transparent; min-inline-size: 0;
     min-block-size: 0; block-size: auto; padding: var(--density-row-py, 0.4rem) var(--density-row-px, 0.65rem); gap: calc(var(--density-grid-gap, 0.75rem) * 0.22); justify-content: flex-start;
   }
   :is(#v9KpiGrid, #v9BillingKpiGrid, #v9GitKpiGrid, .v9-git-kpi-grid) > :nth-child(n + 2) { border-inline-start: 1px solid var(--border-hairline); }
   :is(#v9KpiGrid, #v9BillingKpiGrid, #v9GitKpiGrid, .v9-git-kpi-grid) :is(.va-kpi-gauge-head, .va-kpi-head, .v9-bill-kpi-head, .v9-git-kpi-head) {
     min-block-size: 1.15rem; gap: calc(var(--density-row-py, 0.4rem) * 0.55) calc(var(--density-row-px, 0.65rem) * 0.54);
   }
-  @media (min-width: 760px) {
-    #v9KpiGrid .va-kpi-head,
-    #v9KpiGrid .va-kpi-gauge-head {
+  @media (min-width: 961px) {
+    #v9KpiGrid .va-kpi-head, #v9KpiGrid .va-kpi-gauge-head {
       display: flex; flex-wrap: nowrap; align-items: center; justify-content: space-between;
       gap: calc(var(--density-row-py, 0.4rem) * 0.5) calc(var(--density-row-px, 0.65rem) * 0.46); white-space: nowrap; min-inline-size: 0;
     }
@@ -167,8 +166,7 @@
     }
     [data-tile="headroom"] .va-kpi-head-pill,
     #v9KpiGrid .v9-kpi-head-pill, #v9BillingKpiGrid .v9-kpi-head-pill { flex: 0 0 auto; white-space: nowrap; }
-    #v9KpiGrid .va-kpi-val,
-    #v9KpiGrid .va-kpi-gauge-val {
+    #v9KpiGrid .va-kpi-val, #v9KpiGrid .va-kpi-gauge-val {
       white-space: nowrap; overflow: hidden; text-overflow: ellipsis; min-inline-size: 0; font-size: clamp(0.78rem, 1.18vw, 1.16rem); line-height: 1.18;
     }
     #v9KpiGrid [data-tile="headroom"] .va-kpi-gauge-val { white-space: normal; overflow: visible; text-overflow: clip; }
@@ -408,6 +406,8 @@
     #v9GitView #v9GitKpiGrid.v9-git-kpi-grid :is(.va-kpi-gauge-val, .v9-git-kpi-val) { font-size: 0.86rem; line-height: 1.24; white-space: normal; overflow: visible; text-overflow: clip; overflow-wrap: normal; word-break: normal; display: flex; flex-wrap: wrap; align-items: baseline; gap: 0 calc(var(--density-row-px, 0.65rem) * 0.43); }
     .v9-git-kpi-tok { white-space: nowrap; }
   }
+  @media (max-width: 960px) {
+    :is(#v9KpiGrid, #v9BillingKpiGrid, .v9-stage #v9BillingKpiGrid.va-kpi-gauge-grid.v9-kpi-four-up, .va-kpi-row:is(#v9KpiGrid, #v9BillingKpiGrid)):not(.hidden):not([hidden]) { grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 0; min-inline-size: 0; } :is(#v9KpiGrid, #v9BillingKpiGrid) > :is(.va-kpi-gauge-card, .va-kpi-card, .v9-kpi-card, .v9-bill-kpi-card, [data-billing-kpi]) { min-inline-size: 0; min-block-size: 0; padding: var(--density-row-py, 0.4rem) calc(var(--density-row-px, 0.65rem) * 0.8); gap: calc(var(--density-grid-gap, 0.75rem) * 0.22); border-block-start: 0; } :is(#v9KpiGrid, #v9BillingKpiGrid) > :nth-child(n + 2) { border-inline-start: 0; } :is(#v9KpiGrid, #v9BillingKpiGrid) > :nth-child(2n) { border-inline-start: 1px solid var(--border-hairline); } :is(#v9KpiGrid, #v9BillingKpiGrid) > :nth-child(n + 3) { border-block-start: 1px solid var(--border-hairline); } :is([data-theme="dark"], [data-theme="dark-paper"]) :is(#v9KpiGrid, #v9BillingKpiGrid) > * { border-color: var(--v9-git-divider); } }
   @media (max-width: 759px) {
     :is(#v9RelaysView, #v9HandoffsView) .v9-ws-notes-panel { padding: 0; }
     :is(#v9KpiGrid, #v9BillingKpiGrid, .va-kpi-row:is(#v9KpiGrid, #v9BillingKpiGrid)):not(.hidden):not([hidden]) { grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 0; }

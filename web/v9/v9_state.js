@@ -2,7 +2,7 @@
 /* AGY-Nexus /web/v9 — Slim Core Utilities, Shared State & Standalone VM Fallback */
 ((global) => {
   const lsGet = (k) => { try { return localStorage.getItem(k); } catch (_e) { return null; } }, lsSet = (k, v) => { try { localStorage.setItem(k, String(v)); } catch (_e) {} }, lsDel = (k) => { try { localStorage.removeItem(k); } catch (_e) {} };
-  const VALID_PALETTES = new Set(["maritime", "fjord", "jade", "telemetry"]), VALID_APPEARANCES = new Set(["light", "dark", "auto"]), VALID_CARET_MODES = new Set(["avg", "lowest", "off"]), VALID_CORNERS = new Set(["sharp", "subtle", "rounded"]);
+  const VALID_PALETTES = new Set(["maritime", "fjord", "jade", "telemetry"]), VALID_APPEARANCES = new Set(["light", "dark", "auto"]), VALID_CARET_MODES = new Set(["avg", "lowest", "off"]), VALID_CORNERS = new Set(["sharp", "subtle", "rounded"]), VALID_RES = new Set(["6h", "12h", "1d", "2d", "1w", "2w", "1mo"]);
   const MARITIME_LIGHT = ["#2563EB", "#0D9488", "#6D28D9", "#4F46E5", "#0284C7", "#059669", "#0891B2", "#8B5CF6"], MARITIME_DARK = ["#60A5FA", "#2DD4BF", "#A78BFA", "#818CF8", "#38BDF8", "#34D399", "#22D3EE", "#C4B5FD"], GEMINI_SESSION_LIGHT = ["#2563EB", "#0284C7", "#0D9488", "#3B82F6", "#64748B"], GEMINI_SESSION_DARK = ["#60A5FA", "#38BDF8", "#2DD4BF", "#93C5FD", "#94A3B8"];
   const THEME_COLORS = { white: "#FFFFFF", paper: "#F6F4EF", "dark-paper": "#161513", dark: "#090D16" };
   const rawParams = new URLSearchParams(window.location.search), urlDemo = rawParams.get("demo") === "1", urlPass = rawParams.get("pass") || "";
@@ -50,12 +50,15 @@
     const origin = window.location && typeof window.location.origin === "string" ? window.location.origin : "";
     return origin ? `${origin}${s.startsWith("/") ? "" : "/"}${s}` : "";
   }
-  function syncUrlState() {
+  function syncUrlState(extra) {
     if (!window.history || typeof window.history.replaceState !== "function") return;
     const p = new URLSearchParams(window.location.search);
     if (state.demoMode && !isStaticShowcase()) p.set("demo", "1"); else p.delete("demo");
     if (state.soloProject) p.set("project", state.soloProject); else p.delete("project");
     if (state.anchorDate) p.set("anchor_date", state.anchorDate); else p.delete("anchor_date");
+    const rawRes = String((extra?.res !== undefined ? extra.res : state.resolution) || "").trim().toLowerCase();
+    if (VALID_RES.has(rawRes)) p.set("res", rawRes); else p.delete("res");
+    p.delete("resolution");
     const rawView = state.cockpitView || (state.surfaceView === "workspace" ? (state.wsSubView === "notes" ? "relays" : "docs") : state.surfaceView);
     const view = normalizeCockpitHash(rawView);
     state.cockpitView = view;
@@ -184,7 +187,7 @@
     if (isStaticShowcase() || !("serviceWorker" in navigator)) return;
     const hadController = Boolean(navigator.serviceWorker.controller);
     navigator.serviceWorker.register(`${getBasePath()}/web/sw.js`, { scope: `${getBasePath() || ""}/` }).catch(() => {});
-    const tag = document.querySelector('meta[name="agy-asset-tag"]')?.getAttribute("content") || "5.4.6"; let swReload = false;
+    const tag = document.querySelector('meta[name="agy-asset-tag"]')?.getAttribute("content") || "5.5.0"; let swReload = false;
     navigator.serviceWorker.addEventListener("controllerchange", () => { if (!hadController || swReload || sessionStorage.getItem("nexus_sw_reloaded") === tag) return; swReload = true; sessionStorage.setItem("nexus_sw_reloaded", tag); window.location.reload(); });
   }
   function syncShowcaseBar() { const el = typeof document !== "undefined" && document.getElementById ? document.getElementById("v9ShowcaseBar") : null; el?.classList?.toggle?.("hidden", !isStaticShowcase()); } const isLiveAuthenticated = () => Boolean(!state.demoMode && (state.sessionUnlocked || state.passphrase));
