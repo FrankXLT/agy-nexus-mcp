@@ -1,6 +1,6 @@
 ---
 name: agy-wave-planner
-description: Plan bounded development Waves (<= 250 steps), Session-ID roadmaps, Worktree OFF vs ON rules, Session Rollover, and verbatim 4-line Data-Only Launch Card presentation.
+description: Plan bounded development Waves (<= 250 steps), compact stacked Wave summaries, Worktree OFF vs ON rules, Session Rollover, and conditional 4-line Data-Only Launch Card UX.
 ---
 
 # `agy-wave-planner` — Bounded Wave Planning, Worktrees & Data-Only Launch Card
@@ -10,7 +10,7 @@ Use this repository skill whenever breaking a large feature sprint into **Waves*
 ## 1. Wave Sizing & Session-ID Roadmaps (`<= 250` Steps Target)
 1. **Keep Each Wave Focused**: Target each Wave at `<= 250` steps ending at a clean commit seam on `develop` (or the feature branch) rather than cramming 600+ steps into one overloaded handoff.
 2. **Tag `wave_label`**: Pass an explicit `wave_label` (e.g., `"Wave 1 of 2"`, `"Wave 2 of 2"`) on `send_handoff_and_resume` so `get_session_tree` and `praxis_handoff_inbox` map every Wave ticket directly to its Session ID.
-3. **Display Wave Roadmaps**: Whenever multiple Waves exist in a project tree or handoff response, summarize the Wave roadmap paired cleanly with each `Session ID` and `<repo-slug>-NN` handoff ID.
+3. **Concise Stacked Wave Summaries**: Whenever multiple Waves exist in a project tree or handoff response, summarize them as concise stacked bullets paired cleanly with each short 6-8 char Session ID (or `#ticket`; never full 36-char UUIDs in prose) and `<repo-slug>-NN` handoff ID rather than verbose `Roadmap` blocks.
 
 ## 2. Session Rollover (`220` / `300` Step Rule)
 - **Open a New IDE Chat (putting fresh-session actions first)** whenever a committed, clean session (`has_uncommitted_work == False` and `open_task_items == 0`) is at:
@@ -24,13 +24,14 @@ Use this repository skill whenever breaking a large feature sprint into **Waves*
 2. **`New Worktree ON`**: Only when a second active chat is concurrently editing the same repository. `New Worktree` defaults its branch dropdown to `main` (with a checkmark), so **immediately switch the branch from `main` to `develop`**.
 3. **`Existing Worktree`**: Only target one when continuing an unmerged side branch that already exists there.
 
-## 4. Verbatim 4-Line Data-Only Launch Card UX
-Render `launch_card` **verbatim** after one short opening sentence, and finish with `suggested_actions.followup_xml`:
-- Line 1 (`**Session & Branch:**`): `<Open a New IDE Chat | Stay in Current Tab> · <Keep Worktree OFF | New Worktree ON | Existing Worktree> · \`<branch>\`` (defaulting to `Keep Worktree OFF` on `develop`; if `New Worktree ON`, switch branch from `main` to `develop`).
-- Line 2 (`**Model & Mode:**`): `<Model> · <Fast | Plan> · <surgeon_role>` (for example `Gemini 4 Carbon · Plan · hydrogen-surgeon`).
-- Line 3 (`**Quota Pools:**`): `Google <X>% wk · Partner <Y>% wk` plus optional `Bg API Eligible` / `API Budget OK` and `Staged Locally` / `Staged IDE Build` labels (reporting any MCP schema metrics strictly in `bytes / KB`).
-- Line 4 (`**Prompt:**`): `` `Run handoff <handoff_id>` ``.
-- End with all three `<= 36`-char `ready_to_run` chips: **`Check In After IDE Run`**, the pool-labeled remote launch (**`Remote Launch (Uses Gemini Pool)`** or **`Remote Launch (Uses Gemini API)`**), and **`Revoke Chat Lease`**.
+## 4. Conditional 4-Line Data-Only Launch Card UX
+- **Staged Manually (`resume_headless=False`) or Failed Headless Launch (`launch_card_required=true`)**: Render `launch_card` **verbatim** ONLY when `launch_card_required=true` (when staged manually or on failed headless launch), after one short opening sentence, and finish with `suggested_actions.followup_xml`:
+  - Line 1 (`**Session & Branch:**`): `<Open a New IDE Chat | Stay in Current Tab> · <Keep Worktree OFF | New Worktree ON | Existing Worktree> · \`<branch>\`` (defaulting to `Keep Worktree OFF` on `develop`; if `New Worktree ON`, switch branch from `main` to `develop`).
+  - Line 2 (`**Model & Mode:**`): `<Model> · <Fast | Plan> · <surgeon_role>` (for example `Gemini 4 Carbon · Plan · hydrogen-surgeon`).
+  - Line 3 (`**Quota Pools:**`): `Google <X>% wk · Partner <Y>% wk` plus optional `Bg API Eligible` / `API Budget OK` and `Staged Locally` / `Staged IDE Build` labels (reporting any MCP schema metrics strictly in `bytes / KB`).
+  - Line 4 (`**Prompt:**`): `` `Run handoff <handoff_id>` ``.
+  - When `launch_card_required=true`, end with the 3-button `ready_to_run` action bar (`<= 36`-char chips): **`Check In After IDE Run`**, the pool-labeled **`Remote Launch`** (**`Remote Launch (Uses Gemini Pool)`** or **`Remote Launch (Uses Gemini API)`**), and **`Revoke Chat Lease`**.
+- **Auto-Launched Headlessly (`resumed=true`, `launch_card_required=false`)**: **OMIT** the manual 4-line Launch Card completely. Follow the compact **Handoff Launch** top-down shape (1-sentence confirmation -> `3–4` deliverable bullets -> optional `Note:` -> single `Next:` line) and end with `suggested_actions.followup_xml` (the `in_flight` wall-clock check-in chip), with no verbose `Roadmap`, `Key Details and Notes`, or `Receipt` boilerplate.
 
 ## 5. Checkpoint 4A Execution, Surgeon Routing & Closeout Rules
 1. **Single-Symbol Praxis Reads First**: Fetch targeted functions, classes, or CSS blocks via `polyglot_outline(..., symbol=...)` or `symbol:<path>#<sym>` (`O(1)` byte slices `< 2 KB`) before reading full files.

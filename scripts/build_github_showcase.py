@@ -98,7 +98,7 @@ def _render_session_markdown_docs(
             "## Execution Checklist\n"
             "- [x] Sync Quiet UI Studio `Analytics` tokens & zero-CDN ECharts adapters\n"
             "- [x] Reconcile `Billing Metrics`, `Per-Project Client Billing` & `Prompt Cache Savings`\n"
-            "- [x] Ship v5.4.5 Hydrogen-First Target Guide Rebalance (PriceBook rev 4, 90/10 & 75/25)\n"
+            "- [x] Ship v5.4.6 Five Top-Down Mobile Reply Shapes & Headless Launch Card Suppression\n"
             "- [x] Validate responsive `Analytics` (`390px / 820px / 1440px`) and `Docs & Captures` views\n"
         ),
         "implementation_plan.md": (

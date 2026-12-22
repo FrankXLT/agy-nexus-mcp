@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 """
-agy_nexus.reply_guidance — Two-Speed Mobile Reply Standards, Mode Shapes & Chip Guidance.
+agy_nexus.reply_guidance — Five Top-Down Mobile Reply Shapes, Mode Specs & Chip Guidance.
 """
 
 from __future__ import annotations
@@ -26,13 +26,13 @@ ERROR_REPLY_GUIDANCE: Final[str] = (
 
 MOBILE_ANTI_FATIGUE_RULES: Final[dict[str, object]] = {
     "fast_scan": (
-        "Top Fast Scan: plain 1-2 sentence headline with zero filler openers, "
-        "3-bullet Roadmap (Just finished, Now, Up next) on multi-step work, "
-        "and 1-line summary or decision bullets with **bold 2-4 word leads**."
+        "Top-Down Fast Scan: 1-2 sentence status or trade-off upfront (no filler openers), "
+        "tappable links or exact blocker right under line 1, and 2-4 non-repetitive bullets "
+        "with **bold 2-4 word leads** (no Roadmap or Key Details and Notes boilerplate)."
     ),
     "bottom_layer": (
-        "Bottom layer: Key Details and Notes (2-4 human-sentence bullets) + quiet 1-line Receipt "
-        "(Project · Pass & Ticket · Steps & Tests · plain-label link) + 1-tap @Agy Nexus Mcp chip."
+        "Bottom layer: optional 1-line Note + single Next line + 1-tap @Agy Nexus Mcp chip "
+        "(no Key Details and Notes or 1-line Receipt boilerplate; omit Launch Card when headless auto-launched)."
     ),
     "identifiers": (
         "Use human project names and short ticket numbers (#191) in prose; keep 36-char UUIDs "
@@ -51,50 +51,14 @@ MOBILE_ANTI_FATIGUE_RULES: Final[dict[str, object]] = {
 }
 
 REPLY_MODE_ORDER: Final[tuple[str, ...]] = (
-    "status_checkin",
-    "handoff_launch",
     "brainstorming",
-    "troubleshooting",
+    "handoff_launch",
+    "status_checkin",
+    "completed_closeout",
+    "blocked_decision",
 )
 
 REPLY_MODE_SHAPES: Final[dict[str, dict[str, object]]] = {
-    "status_checkin": {
-        "id": "status_checkin",
-        "title": "Status Check-In and Code Exploration",
-        "roadmap": True,
-        "sections": (
-            "Headline",
-            "Roadmap",
-            "Done & Running Now",
-            "Key Details and Notes",
-            "Receipt",
-            "FollowUp",
-        ),
-        "summary": (
-            "MODE Status Check-In: Plain headline -> 3-bullet Roadmap (Just finished, Now, Up next) "
-            "-> Done & Running Now (plain prose for functions/flags/paths, no code pills) "
-            "-> Key Details and Notes -> 1-line Receipt -> 1-tap <FollowUp>."
-        ),
-    },
-    "handoff_launch": {
-        "id": "handoff_launch",
-        "title": "Handoff Launch or Approval",
-        "roadmap": True,
-        "sections": (
-            "Goal",
-            "Roadmap",
-            "What Changes",
-            "Guardrails",
-            "Key Details and Notes",
-            "Launch Card",
-            "FollowUp",
-        ),
-        "summary": (
-            "MODE Handoff Launch: Plain Goal -> 3-bullet Roadmap -> What Changes (3-5 plain-prose outcome bullets) "
-            "-> Guardrails (branch & remote push OFF/ON) -> Key Details and Notes -> verbatim 4-line "
-            "Launch Card (U+2003 em-spaces) -> 1-tap <FollowUp>."
-        ),
-    },
     "brainstorming": {
         "id": "brainstorming",
         "title": "Brainstorming and Strategy",
@@ -103,32 +67,100 @@ REPLY_MODE_SHAPES: Final[dict[str, dict[str, object]]] = {
             "Core Trade-Off",
             "Stacked Options",
             "Recommendation",
-            "Key Details and Notes",
+            "Next",
             "ElicitationsGroup",
         ),
         "summary": (
-            "MODE Brainstorming: 2-sentence trade-off -> 2-3 stacked vertical options "
-            "(Name, How it works, Pro and Con in plain prose, no code pills) -> Recommendation "
-            "-> Key Details and Notes -> <ElicitationsGroup> 1-tap choices."
+            "MODE Brainstorming: 1-2 sentence trade-off -> 2-3 stacked options "
+            "(Name, how it works, pro/con in plain prose) -> Recommendation "
+            "-> single Next line -> <ElicitationsGroup> choices."
+        ),
+    },
+    "handoff_launch": {
+        "id": "handoff_launch",
+        "title": "Handoff Launch or Approval",
+        "roadmap": False,
+        "sections": (
+            "Launch Confirmation",
+            "Deliverables",
+            "Note",
+            "Next",
+            "Launch Card (manual/fallback only)",
+            "FollowUp",
+        ),
+        "summary": (
+            "MODE Handoff Launch: 1-sentence confirm (project + #ticket, branch, push OFF/ON, model; "
+            "no feature list) -> 3-4 deliverable bullets -> optional Note -> Next line + chip "
+            "(4-line Launch Card ONLY if manual/failed; omit if headless auto-launch)."
+        ),
+    },
+    "status_checkin": {
+        "id": "status_checkin",
+        "title": "Status Check-In and Code Exploration",
+        "roadmap": False,
+        "sections": (
+            "Progress & Health",
+            "Active Links",
+            "Newly Finished & Running",
+            "Next",
+            "FollowUp",
+        ),
+        "summary": (
+            "MODE Status Check-In: 1-sentence progress & step health -> active PR/CI/gallery link row "
+            "under line 1 (if any) -> 2-3 bullets (ONLY newly finished since last check-in + running now) "
+            "-> single Next line -> wall-clock check-in chip."
+        ),
+    },
+    "completed_closeout": {
+        "id": "completed_closeout",
+        "title": "Completed Closeout and Clean Audits",
+        "roadmap": False,
+        "sections": (
+            "Verdict",
+            "Artifact Links",
+            "Verified Highlights",
+            "Next",
+            "FollowUp",
+        ),
+        "summary": (
+            "MODE Completed Closeout: 1-2 sentence verdict -> tappable gallery/screenshot/release links "
+            "under line 1 -> 3-4 verified highlights (omit Needs Attention if clean; no Zero Blockers header) "
+            "-> single Next line -> follow-up choices."
+        ),
+    },
+    "blocked_decision": {
+        "id": "blocked_decision",
+        "title": "Blocked or Decision Needed",
+        "roadmap": False,
+        "sections": (
+            "Blocker Alert",
+            "Symptom & Fix",
+            "Note",
+            "Next",
+            "ElicitationsGroup",
+        ),
+        "summary": (
+            "MODE Blocked / Decision: 1-sentence alert naming exact blocker at top -> **Symptom** and "
+            "**Fix** bullets (plain prose, no code pills) -> optional 1-line healthy Note "
+            "-> single Next line -> fix choices."
         ),
     },
     "troubleshooting": {
         "id": "troubleshooting",
         "title": "Troubleshooting and Review Audits",
-        "roadmap": True,
+        "roadmap": False,
         "sections": (
-            "Verdict",
-            "Roadmap",
-            "Needs Attention",
-            "Verified Green",
-            "Key Details and Notes",
-            "Receipt",
+            "Verdict or Blocker",
+            "Artifact Links",
+            "Highlights or Symptom & Fix",
+            "Note",
+            "Next",
             "FollowUp",
         ),
         "summary": (
-            "MODE Troubleshooting & Audits: 1-sentence Verdict -> 3-bullet Roadmap -> Needs Attention "
-            "(translate error codes, paths, flags, and functions into plain prose, no code pills) "
-            "-> Verified Green -> Key Details and Notes -> 1-line Receipt -> 1-tap <FollowUp>."
+            "MODE Troubleshooting: Clean = Completed Closeout (verdict -> links -> 3-4 highlights, "
+            "omit Needs Attention); Active = Blocked alert (exact blocker -> **Symptom**/**Fix** "
+            "-> optional healthy Note) -> single Next line -> chips."
         ),
     },
 }
@@ -146,6 +178,22 @@ _MODE_ALIASES: Final[dict[str, str]] = {
     "brainstorm": "brainstorming",
     "brainstorming": "brainstorming",
     "brainstorming and strategy": "brainstorming",
+    "completed": "completed_closeout",
+    "completed_closeout": "completed_closeout",
+    "completed closeout": "completed_closeout",
+    "closeout": "completed_closeout",
+    "release_closeout": "completed_closeout",
+    "clean_audit": "completed_closeout",
+    "clean_closeout": "completed_closeout",
+    "blocked": "blocked_decision",
+    "blocked_decision": "blocked_decision",
+    "blocked decision": "blocked_decision",
+    "decision": "blocked_decision",
+    "decision_needed": "blocked_decision",
+    "needs_decision": "blocked_decision",
+    "drift": "blocked_decision",
+    "error": "blocked_decision",
+    "alert": "blocked_decision",
     "troubleshoot": "troubleshooting",
     "troubleshooting": "troubleshooting",
     "troubleshooting and visual audits": "troubleshooting",
@@ -156,14 +204,13 @@ _MODE_ALIASES: Final[dict[str, str]] = {
 }
 
 REPLY_PROMPT_GUIDANCE: Final[str] = (
-    "TWO-SPEED MOBILE REPLY: Fast Scan = plain 1-2 sentence headline (no filler), 3-bullet Roadmap "
-    "(Just finished/Now/Up next), **bold-lead** 1-line bullets; Bottom = Key Details and Notes + 1-line "
-    "Receipt. Use project + #ticket in prose (UUIDs only in query attrs). Translate internal functions, "
-    "parameter flags, error status codes, and file paths into plain everyday prose—never inline backtick "
-    "grey pills (backticks strictly for copy-paste runnable commands); plain text numbers/branches, stacked "
-    "bullets vs 3+ col tables. When running, show local clock check-in target (try ~10:08 PM) vs relative "
-    "minutes; omit timers when idle/awaiting approval. End with <FollowUp label=\"...\" query=\"@Agy Nexus Mcp ...\" /> or "
-    "<ElicitationsGroup message=\"...\"><Elicitation label=\"...\" query=\"@Agy Nexus Mcp ...\" />"
+    "FIVE TOP-DOWN SHAPES: Start with 1-2 sentence status/trade-off (no filler) -> links/blockers under "
+    "line 1 -> 2-4 non-repetitive bullets -> single Next line (omit Launch Card when headless auto-launched). "
+    "Use project + #ticket in prose (UUIDs only in query attrs). Translate internal names, flags, error "
+    "codes, and paths into plain prose—never inline backtick grey pills (backticks strictly for runnable "
+    "commands); plain numbers/branches, stacked bullets vs 3+ col tables. Show wall-clock target "
+    "(try ~10:08 PM) when running; omit timers when idle/awaiting approval. End with <FollowUp label=\"...\" query=\"@Agy Nexus Mcp ...\" /> "
+    "or <ElicitationsGroup message=\"...\"><Elicitation label=\"...\" query=\"@Agy Nexus Mcp ...\" />"
     "</ElicitationsGroup> (prefer suggested_actions.followup_xml)."
 )
 

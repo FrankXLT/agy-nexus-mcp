@@ -245,13 +245,14 @@ def test_v406_all_tools_emit_reply_guidance_and_stay_under_wire_cap(
         _, stop_pay = _call_mcp(client, secret, 30, "manage_background_run", {"action": "stop", "lease_token": tok})
         assert "STOP AND REPLY TO USER NOW" in stop_pay["assistant_guidance"]
 
-        for req_i, (cid_t, exp_phase, exp_tag) in enumerate((
-            (cid_run, "in_flight", "FollowUp"),
-            (cid_ship, "ready_to_ship", "ElicitationsGroup"),
-            (cid_ret, "retired", "ElicitationsGroup"),
+        for req_i, (cid_t, exp_phase, exp_tag, exp_mode_marker) in enumerate((
+            (cid_run, "in_flight", "FollowUp", "MODE Status Check-In:"),
+            (cid_ship, "ready_to_ship", "ElicitationsGroup", "MODE Completed Closeout:"),
+            (cid_ret, "retired", "ElicitationsGroup", "MODE Completed Closeout:"),
         ), 31):
             _, loaded = _call_mcp(client, secret, req_i, "load_session_into_gemini", {"session_identifier": cid_t, "lease_token": toks[cid_t]})
             assert cfg.REPLY_PROMPT_GUIDANCE in loaded["assistant_guidance"]
+            assert exp_mode_marker in loaded["assistant_guidance"]
             assert loaded["suggested_actions"]["phase"] == exp_phase
             assert ET.fromstring(loaded["suggested_actions"]["followup_xml"]).tag == exp_tag
 
@@ -261,6 +262,7 @@ def test_v406_all_tools_emit_reply_guidance_and_stay_under_wire_cap(
         })
         assert cfg.REPLY_PROMPT_GUIDANCE in staged["assistant_guidance"]
         assert "Do you understand the risk" not in staged["assistant_guidance"]
+        assert staged["launch_card_required"] is True
         assert "verbatim" in staged["assistant_guidance"] and "launch_card" in staged["assistant_guidance"]
         assert staged["handoff_id"] in staged["suggested_actions"]["followup_xml"]
         assert "@Agy Nexus Mcp " in staged["suggested_actions"]["followup_xml"]
@@ -272,6 +274,9 @@ def test_v406_all_tools_emit_reply_guidance_and_stay_under_wire_cap(
             "session_identifier": cid_ship, "workspace_path": str(repo_dir), "resume_headless": True, "lease_token": tok,
         })
         assert cfg.REPLY_PROMPT_GUIDANCE in resumed["assistant_guidance"]
+        assert resumed["launch_card_required"] is False
+        assert "omit" in resumed["assistant_guidance"] and "Launch Card" in resumed["assistant_guidance"]
+        assert "verbatim" not in resumed["assistant_guidance"]
         assert resumed["handoff_id"] in resumed["suggested_actions"]["followup_xml"]
         assert cid_ship in resumed["suggested_actions"]["followup_xml"]
         assert "recommended_setup" in resumed and len(resumed["launch_card"].splitlines()) == 4
@@ -282,6 +287,8 @@ def test_v406_all_tools_emit_reply_guidance_and_stay_under_wire_cap(
             "research_markdown": "# User Goal\nVerify offline fallback chip.",
             "session_identifier": cid_ship, "workspace_path": str(repo_dir), "resume_headless": True, "force_interrupt": True, "lease_token": tok,
         })
+        assert failed_res["launch_card_required"] is True
+        assert "MODE Blocked / Decision:" in failed_res["assistant_guidance"]
         assert failed_res["suggested_actions"]["phase"] == "ready_to_run"
         assert failed_res["handoff_id"] in failed_res["suggested_actions"]["followup_xml"]
         assert "recommended_setup" in failed_res and len(failed_res["launch_card"].splitlines()) == 4
@@ -289,16 +296,16 @@ def test_v406_all_tools_emit_reply_guidance_and_stay_under_wire_cap(
 
 
 def test_v406_version_docs_and_modular_line_budgets() -> None:
-    """Verify 5.4.5 version parity, preserved WORKFLOWS 1-6, and strict <=500L / <=220L budgets."""
-    assert agy_nexus.__version__ == "5.4.5"
-    assert 'version = "5.4.5"' in (REPO_ROOT / "pyproject.toml").read_text(encoding="utf-8")
-    assert "## [5.4.5]" in (REPO_ROOT / "CHANGELOG.md").read_text(encoding="utf-8").splitlines()[6]
+    """Verify 5.4.6 version parity, preserved WORKFLOWS 1-6, and strict <=500L / <=220L budgets."""
+    assert agy_nexus.__version__ == "5.4.6"
+    assert 'version = "5.4.6"' in (REPO_ROOT / "pyproject.toml").read_text(encoding="utf-8")
+    assert "## [5.4.6]" in (REPO_ROOT / "CHANGELOG.md").read_text(encoding="utf-8").splitlines()[6]
     wf_txt = (REPO_ROOT / "docs" / "WORKFLOWS.md").read_text(encoding="utf-8")
     for n in range(1, 7):
         assert f"## Workflow {n}:" in wf_txt
     assert "v4.1.0" in wf_txt and "@Agy Nexus Mcp" in wf_txt and "<FollowUp" in wf_txt
     assert (REPO_ROOT / "web" / "index.html").read_text(encoding="utf-8") == (REPO_ROOT / "web" / "v9" / "index.html").read_text(encoding="utf-8")
-    assert 'CACHE_NAME = "agy-nexus-v5.4.5"' in (REPO_ROOT / "web" / "sw.js").read_text(encoding="utf-8")
+    assert 'CACHE_NAME = "agy-nexus-v5.4.6"' in (REPO_ROOT / "web" / "sw.js").read_text(encoding="utf-8")
 
     budgets = {
         "retirement.py": 220, "handoff.py": 500, "run_advisor.py": 500, "tools_media.py": 500,

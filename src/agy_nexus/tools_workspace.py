@@ -310,7 +310,7 @@ def ask_workspace_readonly(
         "ok": True, "question": question, "conversation_id": conv_id, "workspace": auto_ws or str(ws),
         "assistant_guidance": build_mode_guidance(
             "status_checkin",
-            f"Synthesize concisely using Two-Speed Mobile Reply (project + #ticket in prose, no 3+ col clipped tables). {PLAIN_PROSE_TRANSLATION_RULE} Sequential read-only calls permitted (one at a time).",
+            f"Synthesize concisely using the matching Top-Down Reply Shape (project + #ticket in prose, no 3+ col clipped tables). {PLAIN_PROSE_TRANSLATION_RULE} Sequential read-only calls permitted (one at a time).",
         ),
         "selected_session_status": _get_selected_session_quick_status(conv_id) if conv_id else {},
         "file_details": file_result, "code_search_matches": search_bundle["code_search_matches"],

@@ -271,6 +271,8 @@ def _build_loaded_session_payload(
     is_retired = is_session_retired(conv_id, AGY_BRAIN_DIR)
     if is_retired: db_status_info["is_retired"] = True
     sess_phase = "in_flight" if is_running else ("retired" if is_retired else "ready_to_ship")
+    has_pending, is_killed = bool(docs_bundle.get("pending_approval")) and not is_retired, bool(db_status_info.get("killed")) and not is_retired
+    guidance_mode = "blocked_decision" if (has_pending or (not is_running and is_killed)) else ("status_checkin" if is_running else "completed_closeout")
     git_tree_hash = str(git_summary.get("git_tree_hash") or compute_git_tree_hash(ws_path))
     payload: dict[str, Any] = {
         "ok": True, "status": "LOADED", "conversation_id": conv_id, "title": conv_title,
@@ -279,7 +281,7 @@ def _build_loaded_session_payload(
         "git_tree_hash": git_tree_hash,
         "gallery_url": gallery_links["gallery_url"], "verified_urls": gallery_links["verified_urls"],
         "assistant_guidance": build_mode_guidance(
-            "status_checkin",
+            guidance_mode,
             "Session context loaded. Refer to sessions by project name + short #ticket in prose (UUIDs strictly in hidden query attrs). "
             "Sequential read-only follow-up calls are permitted (e.g. ask_workspace_readonly(file_subpath='transcript:latest', start_line=..., end_line=...) one call at a time, never in parallel). "
             "Hosted Gemini Web/Mobile strips binary MCP ImageContent blocks; share signed_url links or let Antigravity inspect images locally. "
