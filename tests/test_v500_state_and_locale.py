@@ -23,7 +23,7 @@ def test_v500_state_split_line_budgets_and_hygiene() -> None:
     """Verify JS syntax, line budgets, zero banned pictographs/terminology, and toAbsUrl backslash guard."""
     limits = {
         "v9_state.js": 200,
-        "v9_analytics_state.js": 350,
+        "v9_analytics_state.js": 500,  # <= 500L repo budget (includes v5.5.1 settle coordinator)
         "v9_workspaces_state.js": 280,
     }
     pictograph_re = re.compile(r"[🔒✦⬇◀▶✓✕\U0001F300-\U0001FAFF]")

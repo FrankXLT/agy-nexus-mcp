@@ -230,13 +230,18 @@
   function resizePacerCharts() {
     if (!isPacerHostVisible()) return;
     const doc = getDoc();
+    let needRerender = false;
     ["5h", "7d"].forEach((wk) => {
       const slot = chartSlots[wk], host = doc?.getElementById?.(`v9PacerHost${wk}`);
       if (!slot?.chart || slot.chart.isDisposed?.() || !host || host.isConnected === false) return;
       if (slot.chart.getDom && slot.chart.getDom() !== host) return;
       const w = Math.round(host.clientWidth || 0), h = Math.round(host.clientHeight || 0);
-      if (w > 0 && h > 0) { try { slot.chart.resize?.({ width: w, height: h }); } catch (_e) {} }
+      if (w > 0 && h > 0) {
+        try { slot.chart.resize?.({ width: w, height: h }); } catch (_e) {}
+        if (slot.lastNarrow !== null && (w < 420) !== slot.lastNarrow) needRerender = true;
+      }
     });
+    if (needRerender && lastBundle) { try { render(lastBundle); } catch (_e) {} }
   }
   function renderScopedPacerHtml() {
     return [

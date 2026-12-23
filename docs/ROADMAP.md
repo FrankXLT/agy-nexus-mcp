@@ -1,6 +1,6 @@
 # AGY-Nexus MCP — Product Roadmap (`v5.3`–`v5.5` & `v6.0–6.2`)
 
-This roadmap outlines the **Release 5.3** through **Release 5.5** capabilities shipped through `v5.5.0` alongside upcoming **Release 6.0–6.2** plans for **AGY-Nexus MCP & Overwatch Studio**, highlighting the 6-tab **Git Cockpit**, 3-stop Corners & 4-palette Heatmaps, Two-Speed Mobile-First Replies, Greenfield Cold-Start Bootstrap, Scratchpad Uploads, PriceBook Rev 4 (**Hydrogen-First Target Guides**), `DISPLAY_TZ` wall-clock check-in targets, **12-role wildcard rollup**, **7d Pacer Solid Curve + API Cap Clamp + 5h/7d Headroom Alignment**, **Five Top-Down Mobile Reply Shapes**, and the **Period-by-Resolution 3x7 Grid, Dynamic DPI Muting & Density Bar Borders**.
+This roadmap outlines the **Release 5.3** through **Release 5.5** capabilities shipped through `v5.5.1` alongside upcoming **Release 6.0–6.2** plans for **AGY-Nexus MCP & Overwatch Studio**, highlighting the 6-tab **Git Cockpit**, 3-stop Corners & 4-palette Heatmaps, Two-Speed Mobile-First Replies, Greenfield Cold-Start Bootstrap, Scratchpad Uploads, PriceBook Rev 4 (**Hydrogen-First Target Guides**), `DISPLAY_TZ` wall-clock check-in targets, **12-role wildcard rollup**, **7d Pacer Solid Curve + API Cap Clamp + 5h/7d Headroom Alignment**, **Five Top-Down Mobile Reply Shapes**, and the **Period-by-Resolution 3x7 Grid, Dynamic DPI Muting & Density Bar Borders**.
 
 | Release | Milestone Title | Primary Focus | Status |
 | :--- | :--- | :--- | :--- |
@@ -15,6 +15,7 @@ This roadmap outlines the **Release 5.3** through **Release 5.5** capabilities s
 | **Release 5.4.5** | **Hydrogen-First Model Target Guide Rebalance (PriceBook Rev 4)** | Rebalanced white target guide markers (`45/20/20/5` Google & `7/3` Partner on `ultra-20x`; `38/17/15/5` & `17/8` on `ultra-5x`) preserving `90/10` & `75/25` splits | Shipped (`v5.4.5`) |
 | **Release 5.4.6** | **Five Top-Down Mobile Reply Shapes & Headless Launch Card Suppression** | Compact 5-shape top-down replies (`brainstorming`, `handoff_launch`, `status_checkin`, `completed_closeout`, `blocked_decision`), `launch_card_required` suppression on headless auto-runs (`resumed=true`), and `completed_closeout` / `blocked_decision` session routing | Shipped (`v5.4.6`) |
 | **Release 5.5.0** | **Period-by-Resolution 3x7 Grid, Dynamic DPI Muting & Density Bar Borders** | 28px inset To Date / Rolling toggle (`MTD/QTD/YTD` vs `30d/90d/52w`), `6h/12h/1d/2d/1w/2w/1mo` matrix, elapsed-day marker-width DPI muting, early-YTD (`<=92d`) sub-day slots, and `d2`/`d3` stacked bar borders | Shipped (`v5.5.0`) |
+| **Release 5.5.1** | **Foldable Unfold-Fold-Unfold Round-Trip Scaling & Resolution Restore** | Non-destructive `preferredResolution` memory, `visualViewport`/`orientationchange`/`ResizeObserver` `160ms` settle reflow, narrow-tick pacer parity, and `overflow-x: clip` chart/pacer host containment | Shipped (`v5.5.1`) |
 | **Release 6.0.0** | **Provenance Stats Engine, Git Attribution & 3-Tier Transparency Contract** | Tier 1 passive read checks with zero-egress switch, Tier 2 opt-in weekly cohort JSON, Tier 3 local git trailers, step-to-commit cost slicing, 3-source parent-hunk blame, sub-cent commit classification, and MCP latency/wire rollups | Planned |
 | **Release 6.1.0** | **Provenance Dashboards, Code Survival & 3-Tier Disclosure Views** | Provenance Dashboards, 5-category delivery table, Agent Code Survival %, expandable wave/commit rows, log-latency Top MCP Sub-Tools, and side-by-side 3-Tier disclosure views in Settings and Newsfeed | Planned |
 | **Release 6.2.0** | **Multi-Host LAN Federation, Relay Rules & Closeout Resilience** | Multi-host LAN workstation federation, automated Cross-Chat Relay subscriptions & stack auto-skip rules, offline wave/session trace comparison, adaptive 10s–30s CI polling backoff with single-flake rerun, and XML chip escaping | Planned |
@@ -22,6 +23,12 @@ This roadmap outlines the **Release 5.3** through **Release 5.5** capabilities s
 ---
 
 ## [Shipped]
+
+### NEXUS-5.5.1 — Release 5.5.1: Foldable Unfold-Fold-Unfold Round-Trip Scaling & Resolution Restore
+- **Wave / Target:** v5.5.1 (Released)
+- **Project / Pillar:** agy-nexus-mcp | projects
+- **Visibility / Pinned:** public | pinned=true
+- **Summary:** Fixed lossless `820px`/`860px` -> `390px` -> `820px`/`860px` foldable round-trip scaling by separating `preferredResolution` from viewport-clamped effective `resolution` (preserving `localStorage` and URL `?res=` on fold), adding a unified `rAF` + `160ms` `visualViewport`/`orientationchange`/`ResizeObserver` settle coordinator that re-expands Heatmap, charts, pacers, and cockpit chrome after hinge handoff, and containing transient fold overflow via `max-inline-size: 100%; overflow-x: clip;` on chart and pacer hosts.
 
 ### NEXUS-5.5.0 — Release 5.5.0: Period-by-Resolution 3x7 Grid, Dynamic Marker-Width DPI Muting & Density-Tied Bar Borders
 - **Wave / Target:** v5.5.0 (Released)
@@ -222,4 +229,4 @@ All planned Release 5.3 and Release 5.4 work preserves the established **AGY-Nex
 - **[04 · Everyday Workflows](EVERYDAY_WORKFLOWS.md)** — Multi-agent handoffs, **Project Notes & Handoffs**, and **`Use in IDE`** flows.
 - **[05 · Reading Overwatch Studio](STUDIO_TOUR.md)** — Current `v5.4.6` **6-Tab Unified Scope Cockpit** tour (`Analytics · Billing Metrics · Handoffs · Relays · Docs & Captures · Git`).
 - **[06 · System Architecture & Security](ARCHITECTURE.md)** — Two-Doorway isolation, Passkeys, and `< 20 KB` wire compaction.
-- **[09 · Changelog](../CHANGELOG.md)** — Released milestones and upgrade notes through `v5.5.0`.
+- **[09 · Changelog](../CHANGELOG.md)** — Released milestones and upgrade notes through `v5.5.1`.

@@ -4,6 +4,12 @@ All notable changes to **AGY-Nexus MCP** (`agy-nexus-mcp`) are documented in thi
 
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [5.5.1] — 2026-12-22
+
+### Fixed
+- **Non-Destructive `preferredResolution` Round Trip (`v9_analytics_state.js`, `v9_app.js`, `v9_state.js`, `v9_workspaces_state.js`)**: Separated user-chosen `preferredResolution` from viewport-clamped effective `resolution` so folding to `390px` auto-coarsens chart buckets without overwriting `localStorage("nexus_v9_resolution")` or URL `?res=`, automatically restoring fine buckets (`6h`/`12h`/`1d`) on unfold back to `820px`/`860px`/`1440px`.
+- **Multi-Frame Post-Hinge Reflow & Overflow Containment (`v9_analytics_state.js`, `v9_app.js`, `v9_live_quota.js`, `v9_analytics.css`, `v9_live_quota.css`, `v9_shell.css`, `v9_workbench_chrome.css`)**: Added `createViewportSettleCoordinator` (`window.resize`, `visualViewport.resize`, `orientationchange`, and `ResizeObserver` `>= 4px` width delta with `rAF` + `160ms` settle pass), re-renders Heatmap on settled host/viewport deltas, preserves narrow-tick parity across `420px` on quota pacers, and applies `max-inline-size: 100%` + `overflow-x: clip` on chart/pacer hosts (`confine: true` tooltips intact) with `min-inline-size: 0` on shell/stage so transient fold overflow never locks Android Chrome zoom while keeping sticky bars intact.
+
 ## [5.5.0] — 2026-12-22
 
 ### Added

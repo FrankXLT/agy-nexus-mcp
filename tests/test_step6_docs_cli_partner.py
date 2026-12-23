@@ -15,13 +15,13 @@ REPO_ROOT = Path(__file__).resolve().parents[1]
 
 def test_step6_version_and_console_scripts() -> None:
     meta = tomllib.loads((REPO_ROOT / "pyproject.toml").read_text(encoding="utf-8"))
-    assert meta["project"]["version"] == agy_nexus.__version__ == "5.5.0"
+    assert meta["project"]["version"] == agy_nexus.__version__ == "5.5.1"
     scripts = meta["project"]["scripts"]
     assert scripts["agy-visual-matrix"] == "agy_nexus.cli_entrypoints:visual_matrix_main"
     assert scripts["agy-check-digest"] == "agy_nexus.cli_entrypoints:check_digest_main"
     assert scripts["agy-nexus-mcp"] == "agy_nexus.server:main"
     srv = (REPO_ROOT / "server.json").read_text(encoding="utf-8")
-    assert '"version": "5.5.0"' in srv and "agy-nexus-mcp:5.5.0" in srv
+    assert '"version": "5.5.1"' in srv and "agy-nexus-mcp:5.5.1" in srv
 
 
 def test_step6_cli_parsers_and_wrappers() -> None:
@@ -76,13 +76,13 @@ def test_step6_deployment_npm_snippet_and_relay_board() -> None:
     assert "## 28 MCP Tools" not in readme and "## 11 Subagent Roles" not in readme
 
     ref_doc = (REPO_ROOT / "docs" / "REFERENCE.md").read_text(encoding="utf-8")
-    for tok in ("v5.5.0", "## 28 MCP Tools", "## 12 Subagent Roles", "## Environment Variables & Paths", "## Terminal Telemetry Reference", "AGY-NEXUS v5.5.0"):
+    for tok in ("v5.5.1", "## 28 MCP Tools", "## 12 Subagent Roles", "## Environment Variables & Paths", "## Terminal Telemetry Reference", "AGY-NEXUS v5.5.1"):
         assert tok in ref_doc
     for rel_doc, marker in (
-        ("docs/CONCEPTS.md", "v5.5.0"),
-        ("docs/QUICKSTART.md", "v5.5.0"),
-        ("docs/ARCHITECTURE.md", "v5.5.0"),
-        ("CHANGELOG.md", "## [5.5.0]"),
+        ("docs/CONCEPTS.md", "v5.5.1"),
+        ("docs/QUICKSTART.md", "v5.5.1"),
+        ("docs/ARCHITECTURE.md", "v5.5.1"),
+        ("CHANGELOG.md", "## [5.5.1]"),
     ):
         assert marker in (REPO_ROOT / rel_doc).read_text(encoding="utf-8")
 

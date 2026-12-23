@@ -4,7 +4,7 @@
 @layer views {
   /* 1. Flush Hairline Workbench Stages (#v9AnalyticsView, #v9BillingView, #v9HandoffsView, #v9RelaysView, #v9DocsView, #v9GitView) */
   .v9-cockpit-stage:is(#v9AnalyticsView, #v9BillingView, #v9HandoffsView, #v9RelaysView, #v9DocsView, #v9GitView) {
-    inline-size: 100%; max-inline-size: var(--v9-stage-max, 1480px); margin-inline: auto; padding: 0 0 calc(var(--density-card-pad, 0.9rem) * 1.67); gap: 0;
+    inline-size: 100%; max-inline-size: var(--v9-stage-max, 1480px); min-inline-size: 0; margin-inline: auto; padding: 0 0 calc(var(--density-card-pad, 0.9rem) * 1.67); gap: 0;
     background: var(--bg-surface); border-block-end: 1px solid var(--border-subtle);
   }
   #v9GitView:has(.v9-git-scoped-shell) { border-block-end: 0; }

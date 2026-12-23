@@ -129,7 +129,7 @@
     else params.delete("project");
     if (state.anchorDate) params.set("anchor_date", state.anchorDate);
     else params.delete("anchor_date");
-    const rawRes = extra && extra.res !== undefined ? extra.res : state.resolution;
+    const rawRes = extra && extra.res !== undefined ? extra.res : (state.preferredResolution !== undefined ? state.preferredResolution : state.resolution);
     const normRes = String(rawRes || "").trim().toLowerCase();
     if (VALID_RES.has(normRes)) params.set("res", normRes);
     else params.delete("res");

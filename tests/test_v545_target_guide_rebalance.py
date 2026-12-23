@@ -174,45 +174,45 @@ console.log(JSON.stringify({{
 
 def test_v545_version_parity_and_roadmap_preservation() -> None:
     """Verify Release 5.4.5 version parity across manifests, bundles, site HTML, workflows, and demo snapshot."""
-    assert agy_nexus.__version__ == "5.5.0"
-    assert 'version = "5.5.0"' in (REPO_ROOT / "pyproject.toml").read_text(encoding="utf-8")
+    assert agy_nexus.__version__ == "5.5.1"
+    assert 'version = "5.5.1"' in (REPO_ROOT / "pyproject.toml").read_text(encoding="utf-8")
     srv = json.loads((REPO_ROOT / "server.json").read_text(encoding="utf-8"))
-    assert srv["version"] == "5.5.0" and srv["packages"][0]["identifier"] == "ghcr.io/frankxlt/agy-nexus-mcp:5.5.0"
+    assert srv["version"] == "5.5.1" and srv["packages"][0]["identifier"] == "ghcr.io/frankxlt/agy-nexus-mcp:5.5.1"
     mf = json.loads((V9_DIR / "dist" / "bundle_manifest.json").read_text(encoding="utf-8"))
-    assert mf["version"] == "5.5.0"
-    assert 'APP_VERSION = "5.5.0"' in (REPO_ROOT / "scripts" / "build_web_bundles.py").read_text(encoding="utf-8")
-    assert 'APP_VERSION = "5.5.0"' in (V9_DIR / "v9_auth_boot.js").read_text(encoding="utf-8")
+    assert mf["version"] == "5.5.1"
+    assert 'APP_VERSION = "5.5.1"' in (REPO_ROOT / "scripts" / "build_web_bundles.py").read_text(encoding="utf-8")
+    assert 'APP_VERSION = "5.5.1"' in (V9_DIR / "v9_auth_boot.js").read_text(encoding="utf-8")
 
     ch_lines = (REPO_ROOT / "CHANGELOG.md").read_text(encoding="utf-8").splitlines()
     ch = "\n".join(ch_lines)
-    assert ch_lines[6].startswith("## [5.5.0]")
-    assert ch.index("## [5.5.0]") < ch.index("## [5.4.6]") < ch.index("## [5.4.5]") < ch.index("## [5.4.4]") < ch.index("## [5.4.3]")
+    assert ch_lines[6].startswith("## [5.5.1]")
+    assert ch.index("## [5.5.1]") < ch.index("## [5.4.6]") < ch.index("## [5.4.5]") < ch.index("## [5.4.4]") < ch.index("## [5.4.3]")
     assert "## [4.0.2]" not in ch and "legacy retired slots" in ch
     assert "## [4.0.2]" in (REPO_ROOT / "docs" / "CHANGELOG_ARCHIVE.md").read_text(encoding="utf-8")
 
     rm = (REPO_ROOT / "docs" / "ROADMAP.md").read_text(encoding="utf-8")
     shipped, planned = rm.split("## [Planned]", 1)
-    assert "### NEXUS-5.5.0" in shipped and "Shipped (`v5.5.0`)" in shipped
+    assert "### NEXUS-5.5.1" in shipped and "Shipped (`v5.5.1`)" in shipped
     assert "### NEXUS-5.4.5" in shipped and "Shipped (`v5.4.5`)" in shipped
-    assert "through `v5.5.0`" in rm
+    assert "through `v5.5.1`" in rm
     for parked in ("Release 6.0.0", "Release 6.1.0", "Release 6.2.0", "### NEXUS-6.0.0", "### NEXUS-6.1.0", "### NEXUS-6.2.0"):
         assert parked in planned or (parked.startswith("Release ") and parked in rm)
-    assert "### NEXUS-5.5.0" not in planned
+    assert "### NEXUS-5.5.1" not in planned
     assert "### NEXUS-5.4.5" not in planned
 
     wf = (REPO_ROOT / "docs" / "WORKFLOWS.md").read_text(encoding="utf-8")
     for wf_id in ("WF-03", "WF-06", "WF-09"):
-        assert re.search(rf"{wf_id}.*v5\.5\.0", wf), f"{wf_id} missing v5.5.0 tag in docs/WORKFLOWS.md"
+        assert re.search(rf"{wf_id}.*v5\.5\.1", wf), f"{wf_id} missing v5.5.1 tag in docs/WORKFLOWS.md"
     assert re.search(r"WF-08.*v5\.4\.5", wf), "WF-08 missing v5.4.5 tag in docs/WORKFLOWS.md"
 
     ref = (REPO_ROOT / "docs" / "REFERENCE.md").read_text(encoding="utf-8")
     for pair in ("`45%` / `38%`", "`20%` / `17%`", "`20%` / `15%`", "`5%` / `5%`", "`7%` / `17%`", "`3%` / `8%`"):
         assert pair in ref, f"Missing target pair {pair} in docs/REFERENCE.md"
 
-    assert 'CACHE_NAME = "agy-nexus-v5.5.0"' in (WEB_DIR / "sw.js").read_text(encoding="utf-8")
+    assert 'CACHE_NAME = "agy-nexus-v5.5.1"' in (WEB_DIR / "sw.js").read_text(encoding="utf-8")
     live_html = (WEB_DIR / "index.html").read_text(encoding="utf-8")
     assert live_html == (V9_DIR / "index.html").read_text(encoding="utf-8")
-    assert '<span id="v9AboutInstalled">5.5.0</span>' in live_html and "?v=5.5.0" in live_html
-    assert "v5.5.0" in (WEB_DIR / "site" / "index.html").read_text(encoding="utf-8")
-    assert "v5.5.0" in (WEB_DIR / "site" / "docs.html").read_text(encoding="utf-8")
-    assert 'version: "5.5.0"' in (WEB_DIR / "demo_snapshot.js").read_text(encoding="utf-8")
+    assert '<span id="v9AboutInstalled">5.5.1</span>' in live_html and "?v=5.5.1" in live_html
+    assert "v5.5.1" in (WEB_DIR / "site" / "index.html").read_text(encoding="utf-8")
+    assert "v5.5.1" in (WEB_DIR / "site" / "docs.html").read_text(encoding="utf-8")
+    assert 'version: "5.5.1"' in (WEB_DIR / "demo_snapshot.js").read_text(encoding="utf-8")

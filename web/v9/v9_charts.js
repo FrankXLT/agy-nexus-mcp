@@ -119,7 +119,7 @@
       const st = V9.state || {}, tf = st.timeframe || "month", mode = st.mode || "to_date";
       const plotW = (Number(opts?.plotWidth) > 0 ? Number(opts.plotWidth) : 0) || (Number(opts?.containerWidth) > 0 ? toPlotW(opts.containerWidth) : 0) || PG.measureActivePlotWidth?.() || 0;
       const subDayAvailable = dates.some((d) => /(?:T|\s)\d{2}(?::\d{2})?$/.test(String(d || "")));
-      const reqRes = st.resolution || PG.defaultResolutionFor(tf, mode, st.bundle, plotW);
+      const reqRes = (st.preferredResolution !== undefined ? st.preferredResolution : st.resolution) || PG.defaultResolutionFor(tf, mode, st.bundle, plotW);
       const effRes = PG.autoCoarsenResolution(tf, mode, reqRes, plotW, { bundle: st.bundle, offset: st.offset || 0, subDayAvailable });
       return PG.binSeries(dates, layersObj, keys, effRes, { keepEmpty, plotWidth: plotW });
     }

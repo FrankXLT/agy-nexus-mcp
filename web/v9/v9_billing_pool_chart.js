@@ -89,7 +89,7 @@
 
   const resolvePlotW = (PG, cw) => { const w = num(cw, 0) > 0 ? num(cw, 0) : num(getEl("v9DailyPoolCostChart")?.clientWidth, 0); return (PG.containerToPlotWidth ? PG.containerToPlotWidth(w) : (w > 0 ? Math.max(200, Math.round(w - 68)) : 0)) || (PG.measureActivePlotWidth ? PG.measureActivePlotWidth() : 0); };
   const resolveEffRes = (PG, bundle, plotW, subDay) => {
-    const tf = V9.state?.timeframe || "month", mode = V9.state?.mode || "to_date", reqRes = V9.state?.resolution || (PG.defaultResolutionFor ? PG.defaultResolutionFor(tf, mode, bundle, plotW) : "");
+    const tf = V9.state?.timeframe || "month", mode = V9.state?.mode || "to_date", reqRes = (V9.state?.preferredResolution !== undefined ? V9.state.preferredResolution : V9.state?.resolution) || (PG.defaultResolutionFor ? PG.defaultResolutionFor(tf, mode, bundle, plotW) : "");
     return reqRes ? (PG.autoCoarsenResolution ? PG.autoCoarsenResolution(tf, mode, reqRes, plotW, { bundle, offset: V9.state?.offset || 0, ...(typeof subDay === "boolean" ? { subDayAvailable: subDay } : {}) }) : reqRes) : "";
   };
   function adaptivelyBinSeries(rawDates, rawLayers, keys, cad, bundle, plotWidth) {
@@ -131,7 +131,7 @@
   function resolveModelSeries(bundle, plotWidth = 0) {
     const empty = { mode: "model", dates: [], models: [], totals: { all: 0 }, stepHours: 24, cadenceTag: "(Daily)", cadenceLabel: "Daily", effRes: "", subDayAvail: false };
     if (!bundle || typeof bundle !== "object") return empty;
-    const isScoped = Boolean(bundle.project_scope), wantsSubDay = V9.state?.resolution === "6h" || V9.state?.resolution === "12h";
+    const isScoped = Boolean(bundle.project_scope), intentRes = V9.state?.preferredResolution !== undefined ? V9.state.preferredResolution : V9.state?.resolution, wantsSubDay = intentRes === "6h" || intentRes === "12h";
     const dcm = isScoped ? (bundle.project_billing?.daily_cost_by_model || bundle.project_scope?.billing?.daily_cost_by_model || bundle.daily_cost_by_model) : (bundle.home_billing?.daily_cost_by_model || bundle.daily_cost_by_model);
     const hasCL = (o) => Boolean(o && o.cost_layers && typeof o.cost_layers === "object" && Object.keys(o.cost_layers).length);
     const ms = isScoped ? (hasCL(bundle.project_scope?.model_series) ? bundle.project_scope.model_series : (bundle.model_series || bundle.project_scope?.model_series || {})) : (hasCL(bundle.model_series) ? bundle.model_series : (bundle.project_scope?.model_series || bundle.model_series || {}));
