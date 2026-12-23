@@ -75,28 +75,60 @@
     state.timeframe = tf;
     state.mode = hm;
     state.horizonMode = hm;
+    state.preferredResolution = res;
     state.resolution = res;
-    return { timeframe: tf, mode: hm, horizonMode: hm, resolution: res };
+    return { timeframe: tf, mode: hm, horizonMode: hm, resolution: res, preferredResolution: res };
   }
 
-  function persistResolution(res) {
+  function persistResolution(res, opts) {
     const nextRes = normalizeResolution(res);
     state.resolution = nextRes;
+    if (opts && opts.effectiveOnly === true) return nextRes;
+    state.preferredResolution = nextRes;
     if (nextRes) lsSet(KEYS.resolution, nextRes);
     else lsDel(KEYS.resolution);
     return nextRes;
   }
 
-  function persistAnalyticsSpan(tf, hm, res) {
+  function persistAnalyticsSpan(tf, hm, res, opts) {
     const nextTf = normalizeTimeframe(tf !== undefined ? tf : state.timeframe);
     const nextHm = normalizeHorizonMode(hm !== undefined ? hm : (state.mode || state.horizonMode));
-    const nextRes = persistResolution(res !== undefined ? res : state.resolution);
+    let nextRes;
+    if (opts && opts.preservePreferred === true) {
+      if (res !== undefined && res !== "") {
+        state.resolution = normalizeResolution(res);
+      }
+      nextRes = state.resolution || "";
+    } else {
+      const intentRes = state.preferredResolution !== undefined ? state.preferredResolution : state.resolution;
+      nextRes = persistResolution(res !== undefined ? res : intentRes);
+    }
     state.timeframe = nextTf;
     state.mode = nextHm;
     state.horizonMode = nextHm;
     lsSet(KEYS.timeframe, nextTf);
     lsSet(KEYS.horizonMode, nextHm);
-    return { timeframe: nextTf, mode: nextHm, horizonMode: nextHm, resolution: nextRes };
+    return {
+      timeframe: nextTf,
+      mode: nextHm,
+      horizonMode: nextHm,
+      resolution: nextRes,
+      preferredResolution: normalizeResolution(state.preferredResolution),
+    };
+  }
+
+  function getDesiredResolution(fallbackRes) {
+    const pref = state.preferredResolution !== undefined ? normalizeResolution(state.preferredResolution) : normalizeResolution(state.resolution);
+    return pref || normalizeResolution(fallbackRes);
+  }
+  function applyEffectiveResolution(pg, bundle, plotWidth, opts) {
+    const pref = state.preferredResolution !== undefined ? normalizeResolution(state.preferredResolution) : normalizeResolution(state.resolution);
+    const defRes = pg && typeof pg.defaultResolutionFor === "function" ? normalizeResolution(pg.defaultResolutionFor(state.timeframe, state.mode, bundle, plotWidth, opts)) : "";
+    const desired = pref || defRes || normalizeResolution(state.resolution);
+    if (!desired) return "";
+    const eff = pg && typeof pg.autoCoarsenResolution === "function" ? pg.autoCoarsenResolution(state.timeframe, state.mode, desired, plotWidth, opts) : desired;
+    state.resolution = eff || desired;
+    return state.resolution;
   }
 
   function loadDisplayPrefs() {
@@ -293,6 +325,118 @@
     return next;
   };
 
+  function resolveEntryWidth(entry) {
+    const cr = entry && entry.contentRect;
+    if (cr && Number.isFinite(cr.width)) return cr.width;
+    const bbs = entry && entry.borderBoxSize;
+    if (bbs && bbs[0] && Number.isFinite(bbs[0].inlineSize)) return bbs[0].inlineSize;
+    return entry && entry.target && Number.isFinite(entry.target.clientWidth) ? entry.target.clientWidth : NaN;
+  }
+
+  function collectViewportTargets(docObj, targetIds) {
+    const found = [];
+    if (!docObj) return found;
+    if (typeof docObj.getElementById === "function") {
+      for (const id of targetIds) { const el = id ? docObj.getElementById(id) : null; if (el) found.push(el); }
+    }
+    if (typeof docObj.querySelector === "function") { const st = docObj.querySelector(".v9-stage"); if (st) found.push(st); }
+    return found;
+  }
+
+  function createViewportSettleCoordinator(opts) {
+    const o = opts && typeof opts === "object" ? opts : {};
+    const onLayoutChange = typeof o.onLayoutChange === "function" ? o.onLayoutChange : null;
+    const settleMs = Number.isFinite(Number(o.settleMs)) && Number(o.settleMs) >= 0 ? Number(o.settleMs) : 160;
+    const minDeltaPx = Number.isFinite(Number(o.minDeltaPx)) && Number(o.minDeltaPx) >= 0 ? Number(o.minDeltaPx) : 4;
+    const targetIds = Array.isArray(o.targetIds) ? o.targetIds : ["v9AppShell"];
+    const w = o.winObj !== undefined ? o.winObj : win;
+    const d = o.docObj !== undefined ? o.docObj : (w && w.document);
+    const pickFn = (obj, k, fb) => (obj && typeof obj[k] === "function" ? obj[k].bind(obj) : fb);
+    const setT = pickFn(w, "setTimeout", typeof setTimeout === "function" ? setTimeout : null);
+    const clrT = pickFn(w, "clearTimeout", typeof clearTimeout === "function" ? clearTimeout : null);
+    const reqAF = pickFn(w, "requestAnimationFrame", typeof requestAnimationFrame === "function" ? requestAnimationFrame : null);
+    const canAF = pickFn(w, "cancelAnimationFrame", typeof cancelAnimationFrame === "function" ? cancelAnimationFrame : null);
+    const RO = (w && typeof w.ResizeObserver === "function" ? w.ResizeObserver : null) || (typeof ResizeObserver === "function" ? ResizeObserver : null);
+
+    let disposed = false, rafId = null, rafIsTimer = false, settleTimer = null, lastMeta = null, ro = null;
+    const observedEls = new Set(), lastWidths = new Map();
+    const makeMeta = (source) => ({ source, width: (w && w.innerWidth) || 0, height: (w && w.innerHeight) || 0, ts: Date.now() });
+    const safeRun = (fn) => { try { fn(); } catch (_e) {} };
+    const cancelPending = () => {
+      if (rafId !== null) { safeRun(() => (!rafIsTimer ? (canAF ? canAF(rafId) : undefined) : (clrT ? clrT(rafId) : undefined))); rafId = null; }
+      if (settleTimer !== null) { safeRun(() => clrT && clrT(settleTimer)); settleTimer = null; }
+    };
+    const schedule = (meta) => {
+      if (disposed) return;
+      lastMeta = meta;
+      if (rafId === null) {
+        let ran = false;
+        const runRaf = () => { ran = true; rafId = null; if (!disposed && onLayoutChange) safeRun(() => onLayoutChange(false, lastMeta)); };
+        if (reqAF) { rafIsTimer = false; safeRun(() => { rafId = reqAF(runRaf); }); if (ran) rafId = null; }
+        else if (setT) { rafIsTimer = true; safeRun(() => { rafId = setT(runRaf, 16); }); if (ran) rafId = null; }
+      }
+      if (disposed) return;
+      if (settleTimer !== null) { safeRun(() => clrT && clrT(settleTimer)); settleTimer = null; }
+      if (setT) safeRun(() => { settleTimer = setT(() => { settleTimer = null; if (!disposed && onLayoutChange) safeRun(() => onLayoutChange(true, lastMeta)); }, settleMs); });
+    };
+    const onWinResize = () => schedule(makeMeta("window-resize"));
+    const onVvResize = () => schedule(makeMeta("visual-viewport-resize"));
+    const onOrientation = () => schedule(makeMeta("orientationchange"));
+    const onResizeEntries = (entries) => {
+      if (disposed) return;
+      let changed = false;
+      for (const entry of entries || []) {
+        const rawW = resolveEntryWidth(entry);
+        if (!Number.isFinite(rawW)) continue;
+        const key = (entry && entry.target) || "__default__";
+        const lastObsW = lastWidths.has(key) ? lastWidths.get(key) : 0;
+        if (Math.abs(rawW - lastObsW) < minDeltaPx) continue;
+        lastWidths.set(key, rawW);
+        changed = true;
+      }
+      if (changed) schedule(makeMeta("resize-observer"));
+    };
+    function observeTargets() {
+      if (disposed || !d) return 0;
+      if (!ro && RO) safeRun(() => { ro = new RO(onResizeEntries); });
+      for (const el of collectViewportTargets(d, targetIds)) {
+        if (observedEls.has(el)) continue;
+        observedEls.add(el);
+        if (!lastWidths.has(el)) lastWidths.set(el, Number.isFinite(el.clientWidth) ? el.clientWidth : 0);
+        if (ro && typeof ro.observe === "function") safeRun(() => ro.observe(el));
+      }
+      return observedEls.size;
+    }
+    const vv = w && w.visualViewport;
+    if (w && typeof w.addEventListener === "function") {
+      w.addEventListener("resize", onWinResize);
+      w.addEventListener("orientationchange", onOrientation);
+    }
+    if (vv && typeof vv.addEventListener === "function") vv.addEventListener("resize", onVvResize);
+    observeTargets();
+    return {
+      trigger(immediateSettled) {
+        if (disposed) return;
+        const meta = makeMeta(immediateSettled ? "manual-settled" : "manual");
+        if (immediateSettled) { cancelPending(); if (onLayoutChange) safeRun(() => onLayoutChange(true, meta)); return; }
+        schedule(meta);
+      },
+      observeTargets,
+      dispose() {
+        if (disposed) return;
+        disposed = true;
+        cancelPending();
+        if (w && typeof w.removeEventListener === "function") {
+          safeRun(() => w.removeEventListener("resize", onWinResize));
+          safeRun(() => w.removeEventListener("orientationchange", onOrientation));
+        }
+        if (vv && typeof vv.removeEventListener === "function") safeRun(() => vv.removeEventListener("resize", onVvResize));
+        if (ro && typeof ro.disconnect === "function") safeRun(() => ro.disconnect());
+        ro = null; observedEls.clear(); lastWidths.clear();
+      },
+    };
+  }
+
   restoreAnalyticsSpan();
   loadDisplayPrefs();
   state.pacerPools = loadPacerPools();
@@ -310,6 +454,9 @@
     restoreAnalyticsSpan,
     persistAnalyticsSpan,
     persistResolution,
+    getDesiredResolution,
+    applyEffectiveResolution,
+    createViewportSettleCoordinator,
     loadDisplayPrefs,
     getDisplayPrefs,
     setDisplayPrefs,
@@ -331,6 +478,9 @@
     persistAnalyticsSpan,
     persistResolution,
     restoreAnalyticsSpan,
+    getDesiredResolution,
+    applyEffectiveResolution,
+    createViewportSettleCoordinator,
     getDisplayPrefs,
     setDisplayPrefs,
     getBillingOverrides,

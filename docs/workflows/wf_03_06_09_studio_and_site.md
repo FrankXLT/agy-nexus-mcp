@@ -5,12 +5,12 @@ Companion runbook to [WORKFLOWS.md](../WORKFLOWS.md) covering Overwatch form-fac
 ---
 
 <a id="wf-03"></a>
-## WF-03 — Overwatch Analytics Across Form Factors (`v5.2.1 / v5.4.0 / v5.4.1 / v5.4.5 / v5.5.0`)
+## WF-03 — Overwatch Analytics Across Form Factors (`v5.2.1 / v5.4.0 / v5.4.1 / v5.4.5 / v5.5.0 / v5.5.1`)
 
 ### Auth Gate, Cockpit Chrome & Multi-Viewport Layouts
 - **Passkey-First / Passkey-Only External Auth (`web_routes.py`, `v9_auth_boot.js`)**:
   - `_resolve_html_boot_auth` + `apply_html_boot_gate` (`Vary: Accept-Encoding, Cookie`, `Cache-Control: no-store`) omit password controls server-side (`_omit_password_login_html`) off `AGY_RECOVERY_ALLOWED_IPS` (`403 RECOVERY_IP_NOT_ALLOWED`).
-  - On allowlisted IPs, `v9_auth_boot.js` clears legacy passphrases, validates via `POST /web/api/auth/verify` (`< 10ms`, `HttpOnly SameSite=Strict` cookie), and paints `< 100ms` cached stats (`nexus_stats_cache_v5.5.0:*`), synchronizing ECharts `.resize()` across tabs.
+  - On allowlisted IPs, `v9_auth_boot.js` clears legacy passphrases, validates via `POST /web/api/auth/verify` (`< 10ms`, `HttpOnly SameSite=Strict` cookie), and paints `< 100ms` cached stats (`nexus_stats_cache_v5.5.1:*`), synchronizing ECharts `.resize()` across tabs.
 - **Global `46px` Row 1 + Symmetric `38px` Row 2 + `56px` Mobile Dock**:
   - Row 1 houses `All Projects (N)` / `<Active Project> ×` (`Ctrl+K` `#v9ProjectsDialog`), `Launch`, monochrome `#v9PoolJumpBtn` (`G <pct>% · P <pct>%` `<= 430px`, `Gem <pct>% · Prt <pct>% · Cap` `431–679px`, `Gemini <pct>% · Partner <pct>% · API Cap` `>= 680px` using `min(5h, 7d)` with `(7d)`/`wk` bottleneck tags + `.v9-pool-cap-dot` beside `API Cap`, opening `#v9PoolPopover`), Bell `#v9NoticeBtn` (`dedupe_key` upserts), and `#v9ProfileBtn` (`28x28` at `<= 430px`) opening `#v9ProfileDrawer`.
   - Row 2 (`30–32px` controls, `#v9PeriodPickerBtn` sans-serif `QTD · ...` label, `[Steps Icon | Coin Icon]` on `Analytics`, `#v9Row2RepoLink` scoped GitHub/GitLab SVG) swaps cleanly across `Analytics`, `Billing Metrics`, `Handoffs`, `Relays`, `Docs & Captures`, and `Git` (`#git` hash routing, `window.scrollY` preserved across `Analytics <-> Billing Metrics`), collapsing `< 680px` into the 6-column `#v9MobileBottomNav` (`64px + safe-area` clearance; `40px` landscape topbar).
@@ -25,9 +25,9 @@ Companion runbook to [WORKFLOWS.md](../WORKFLOWS.md) covering Overwatch form-fac
   - Cards follow `#v9KpiGrid` -> `#v9HeatSection` -> `#v9LiveQuotaCard` / flat `#v9ScopedPacerBar` -> `#v9DailyStack` (`Model Workload`, `Subagent Workload`, `Top Projects` / `Project Sessions`, `#v9WireCard`, `#v9ErrorsCard`) -> `#v9CadenceCard` -> `#v9EfficiencyCard`.
 - **Calendar-Year Heatmap & Stepped Month Dividers**:
   - `to_date` presets (`MTD`/`QTD`/`YTD`) render full `Jan 1–Dec 31` (`>= 52w`) right-scrolled grids (`16px` desktop / `12px` `900px` / `10px` `390px`, `3px` gutter, zero `$`) with `is-out` matched-lightness grayscale, `1px` `.5`-centered `<svg class="v9-heat-divider-svg">` dividers, Monday-anchored month labels, and inward `inset 0 0 0 2px` `.is-selected` ring synced to the legend swatch.
-- **Period-by-Resolution 3x7 Grid, DPI Muting & Density-Tied Stacked Bars (`v5.5.0`)**:
+- **Period-by-Resolution 3x7 Grid, DPI Muting & Foldable Round-Trip (`v5.5.0 / v5.5.1`)**:
   - `#v9PeriodPickerBtn` opens the Period-by-Resolution 3x7 Grid (`28px` inset `To Date`/`Rolling` toggle switching `MTD/QTD/YTD` vs `30d/90d/52w` across `6h/12h/1d/2d/1w/2w/1mo`).
-  - Dynamic elapsed-day marker-width DPI muting auto-hides `5px–8px` dots on narrow `390px` phones and auto-coarsens incompatible buckets on resize/fold/mode flip; stacked bar borders tie to density (`d2` `1px` card seams vs `d3` `0px`/transparent).
+  - Dynamic elapsed-day marker-width DPI muting auto-hides `5px–8px` dots on narrow `390px` phones and auto-coarsens incompatible buckets on fold/mode flip without overwriting saved `preferredResolution`, restoring fine buckets on unfold via a multi-frame `visualViewport`/`orientationchange`/`ResizeObserver` settle coordinator (`160ms`) and `overflow-x: clip` chart/pacer hosts; stacked bar borders tie to density (`d2` `1px` card seams vs `d3` `0px`/transparent).
 - **Pacers, Calipers & `Efficiency & Rework`**:
   - `5-Hour` & `7-Day` Pacers (`>= 640px` side-by-side) render continuous `>= 2`-point solid `Actual` curves (`resolveRefillStartX` prepending mid-window refill `100%` or `0` cycle start anchors even when `earlyRefill` trims prior samples) into forward dashed `Expected` projections (`Gemini IDE Pool` Blue/Teal, `Partner IDE Pool` Rose/Violet, `Metered API` Amber — clamped cleanly to `0%` Capped via `resolveApiCapInfo` when `spend_cap_latch`, `spend_cap_reached`, `api_cap_reached`, or `28d` exhaustion is active — `< 20%` danger red tail, `STANDBY` expired rollover, color-only footer legend, deduplicated `#v9ScopedPacerBar` dock).
   - Tables show 4-col `Model Workload` (`Avg | Lowest | Off`, **PriceBook Rev 4 Hydrogen-first white vertical target guide markers**: `45/20/20/5` Google & `7/3` Partner on `ultra-20x`, `38/17/15/5` & `17/8` on `ultra-5x`, `hourly_timeline` local-clock carets), 6-col `Subagent Workload` (`▸ Other Roles (N)`), 6-col `Top Projects` (`resolveProjectColor`, `▸ Other Projects (N)`), and `Project Sessions` (`320│ / 700▾`), all topped by `.v9-table-legend`.
@@ -50,11 +50,11 @@ Companion runbook to [WORKFLOWS.md](../WORKFLOWS.md) covering Overwatch form-fac
 ---
 
 <a id="wf-06"></a>
-## WF-06 — Quiet UI `v9.3.0` Live `/web` Studio & Interactive GitHub Pages Showcase (`v4.0.8 / v5.2.1 / v5.4.0 / v5.4.4 / v5.4.5 / v5.4.6 / v5.5.0`)
+## WF-06 — Quiet UI `v9.3.0` Live `/web` Studio & Interactive GitHub Pages Showcase (`v4.0.8 / v5.2.1 / v5.4.0 / v5.4.4 / v5.4.5 / v5.4.6 / v5.5.0 / v5.5.1`)
 
 ### Live `/web` Cutover, Asset Sync & `6-tab cockpit` Architecture
-- **Routes, Auth & Bundle Sync (`v4.0.8` .. `v5.5.0`)**:
-  - `/web`, `/web/index.html`, `/web/v9`, and `/web/v9/index.html` serve `v9.3.0` HTML (`Vary: Accept-Encoding, Cookie`, `no-store`) with `_WEB_ASSET_TAG` in `meta[name="agy-asset-tag"]` and `web/sw.js` (`agy-nexus-v5.5.0`), `v9_auth_boot.js`, and minified content-hashed `v9/dist/` bundles registered across `PWA_ASSETS` (`web_routes.py`), `SHELL_ASSETS` (`sw.js`), and `scripts/build_web_bundles.py`.
+- **Routes, Auth & Bundle Sync (`v4.0.8` .. `v5.5.1`)**:
+  - `/web`, `/web/index.html`, `/web/v9`, and `/web/v9/index.html` serve `v9.3.0` HTML (`Vary: Accept-Encoding, Cookie`, `no-store`) with `_WEB_ASSET_TAG` in `meta[name="agy-asset-tag"]` and `web/sw.js` (`agy-nexus-v5.5.1`), `v9_auth_boot.js`, and minified content-hashed `v9/dist/` bundles registered across `PWA_ASSETS` (`web_routes.py`), `SHELL_ASSETS` (`sw.js`), and `scripts/build_web_bundles.py`.
   - Interactive `workspace_url` / `/web/gallery/` use `AG_BRIDGE_OVERWATCH_URL`; `/web/media/` uses `get_public_base_url()`.
 - **6-Tab Cockpit & `v9ProfileDrawer` (`UI_LOCK` `v5.2.1` / `v5.4.0`)**:
   - Row 1 (`All Projects` pill, `Launch`, `#v9PoolJumpBtn` + `#v9PoolPopover`, `#v9NoticeBtn`, `#v9ProfileBtn` -> **`v9ProfileDrawer`**) pairs with Row 2 **`6-tab cockpit`** (`Analytics`, `Billing Metrics`, `Handoffs`, `Relays`, `Docs & Captures`, `` `Git` ``, plus `56px` mobile dock `< 680px`) and `window.scrollY` cross-tab persistence.

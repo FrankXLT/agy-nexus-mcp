@@ -54,6 +54,7 @@
     padding-block-end: 2rem;
     overflow-x: clip;
   }
+  .v9-app-shell { min-inline-size: 0; max-inline-size: 100%; }
 
   /* Sticky Topbar: 1-row >=820px, 2-row 680-819px, compact 2-row <680px */
   .v9-icon-sprite { display: none; }

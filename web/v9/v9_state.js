@@ -56,7 +56,7 @@
     if (state.demoMode && !isStaticShowcase()) p.set("demo", "1"); else p.delete("demo");
     if (state.soloProject) p.set("project", state.soloProject); else p.delete("project");
     if (state.anchorDate) p.set("anchor_date", state.anchorDate); else p.delete("anchor_date");
-    const rawRes = String((extra?.res !== undefined ? extra.res : state.resolution) || "").trim().toLowerCase();
+    const rawRes = String((extra?.res !== undefined ? extra.res : (state.preferredResolution !== undefined ? state.preferredResolution : state.resolution)) || "").trim().toLowerCase();
     if (VALID_RES.has(rawRes)) p.set("res", rawRes); else p.delete("res");
     p.delete("resolution");
     const rawView = state.cockpitView || (state.surfaceView === "workspace" ? (state.wsSubView === "notes" ? "relays" : "docs") : state.surfaceView);
@@ -187,7 +187,7 @@
     if (isStaticShowcase() || !("serviceWorker" in navigator)) return;
     const hadController = Boolean(navigator.serviceWorker.controller);
     navigator.serviceWorker.register(`${getBasePath()}/web/sw.js`, { scope: `${getBasePath() || ""}/` }).catch(() => {});
-    const tag = document.querySelector('meta[name="agy-asset-tag"]')?.getAttribute("content") || "5.5.0"; let swReload = false;
+    const tag = document.querySelector('meta[name="agy-asset-tag"]')?.getAttribute("content") || "5.5.1"; let swReload = false;
     navigator.serviceWorker.addEventListener("controllerchange", () => { if (!hadController || swReload || sessionStorage.getItem("nexus_sw_reloaded") === tag) return; swReload = true; sessionStorage.setItem("nexus_sw_reloaded", tag); window.location.reload(); });
   }
   function syncShowcaseBar() { const el = typeof document !== "undefined" && document.getElementById ? document.getElementById("v9ShowcaseBar") : null; el?.classList?.toggle?.("hidden", !isStaticShowcase()); } const isLiveAuthenticated = () => Boolean(!state.demoMode && (state.sessionUnlocked || state.passphrase));

@@ -60,7 +60,7 @@
   .v9-pacer-panel {
     display: flex; flex-direction: column; gap: var(--density-row-py, 0.4rem); padding: var(--density-row-py, 0.4rem) var(--density-row-px, 0.65rem);
     background: var(--bg-elevated); border: 1px solid var(--border-hairline); border-radius: var(--radius-inner, 4px);
-    min-inline-size: 0; container-type: inline-size;
+    min-inline-size: 0; max-inline-size: 100%; container-type: inline-size;
   }
   .v9-pacer-panel.is-dimmed .v9-pacer-host { opacity: 0.65; }
   .v9-pacer-panel-head {
@@ -68,7 +68,7 @@
     gap: calc(var(--density-row-py, 0.4rem) * 0.75) var(--density-row-px, 0.65rem); padding-block: calc(var(--density-row-py, 0.4rem) * 0.35); min-inline-size: 0;
   }
   .v9-pacer-title { margin: 0; font-size: var(--ts-nav); font-weight: 700; color: var(--text-primary); }
-  .v9-pacer-host { position: relative; flex: 0 0 auto; inline-size: 100%; min-inline-size: 0; min-block-size: 154px; block-size: 162px; }
+  .v9-pacer-host { position: relative; flex: 0 0 auto; inline-size: 100%; max-inline-size: 100%; min-inline-size: 0; min-block-size: 154px; block-size: 162px; overflow-x: clip; }
   .v9-pacer-host .v9-warmup-box { block-size: 100%; min-block-size: 100%; }
   .v9-pacer-svg { display: block; inline-size: 100%; block-size: 100%; min-block-size: 154px; }
 

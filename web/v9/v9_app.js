@@ -12,7 +12,7 @@
   const BADGE_IDS = ["v9BadgeHandoffs", "v9BnavBadgeHandoffs", "v9BadgeRelays", "v9BnavBadgeRelays", "v9BadgeDocs", "v9BnavBadgeDocs", "v9BadgeGit", "v9BnavBadgeGit"];
   const VIEW_SECTIONS = [["analytics", "v9AnalyticsView"], ["billing", "v9BillingView"], ["handoffs", "v9HandoffsView"], ["relays", "v9RelaysView"], ["docs", "v9DocsView"], ["git", "v9GitView"]];
   const resetScrollTop = () => { window.scrollTo?.(0, 0); if (document.documentElement) document.documentElement.scrollTop = 0; };
-  let statsSeq = 0, wsTreeSeq = 0, notesSeq = 0, bootFetched = false, gitReposBootPrefetched = false, lastPacerPeriodSig = "", lastMobileHeat = window.innerWidth <= 639, loadedBundlePid = "__init__", lastScopePid = "", activeRenderedView = "", visualDirty = false;
+  let statsSeq = 0, wsTreeSeq = 0, notesSeq = 0, bootFetched = false, gitReposBootPrefetched = false, lastPacerPeriodSig = "", lastMobileHeat = window.innerWidth <= 639, loadedBundlePid = "__init__", lastScopePid = "", activeRenderedView = "", visualDirty = false, lastHeatHostW = 0, lastHeatVw = 0, viewportCoord = null;
   const VIEW_ALIASES = { workspace: "docs", workspaces: "docs", files: "docs", captures: "docs", notes: "relays", [LEGACY_NOTES_TOKEN]: "relays", relay: "relays", pools: "billing", pools_billing: "billing", "pools-billing": "billing", "billing-metrics": "billing", billing_metrics: "billing", handoff: "handoffs", "git-cockpit": "git", git_cockpit: "git", branches: "git" };
   function normalizeView(raw, hasProject) {
     const scoped = hasProject !== undefined ? Boolean(hasProject) : Boolean(String(st.soloProject || "").trim());
@@ -42,7 +42,7 @@
     if (authOverlay) { if (unlocked) authOverlay.setAttribute?.("aria-hidden", "true"); else authOverlay.removeAttribute?.("aria-hidden"); }
     [["v9AuthOverlay", unlocked], ["v9AppShell", !unlocked], ["v9ProjectPickerBtn", !unlocked], ["v9LaunchCardBtn", !unlocked], ["v9Row2Bar", !unlocked], ["v9MobileBottomNav", !unlocked], ["v9NoticeWrap", !unlocked], ["v9LockBtn", !unlocked || isStatic], ...VIEW_SECTIONS.map(([key, id]) => [id, !(unlocked && view === key)])].forEach(([id, hide]) => document.getElementById(id)?.classList.toggle("hidden", hide));
     if (!unlocked) ["v9ClearProjectBtn", "v9PoolJumpBtn", "v9OpenUploadBtn", "v9Row2RepoLink"].forEach((id) => document.getElementById(id)?.classList.add("hidden"));
-    else { V9.CatalogBanner?.refreshUi?.(); syncCockpitChrome({ view }); if (V9.PoolPopover?.syncPill) V9.PoolPopover.syncPill(st.bundle, st.bootDoc, { unlocked }); else document.getElementById("v9PoolJumpBtn")?.classList.remove("hidden"); }
+    else { V9.CatalogBanner?.refreshUi?.(); syncCockpitChrome({ view }); viewportCoord?.observeTargets?.(); if (V9.PoolPopover?.syncPill) V9.PoolPopover.syncPill(st.bundle, st.bootDoc, { unlocked }); else document.getElementById("v9PoolJumpBtn")?.classList.remove("hidden"); }
   }
   function lockAndReset(reasonMsg) {
     statsSeq += 1; ++wsTreeSeq; ++notesSeq; bootFetched = false; gitReposBootPrefetched = false; lastPacerPeriodSig = ""; loadedBundlePid = "__init__"; lastScopePid = ""; activeRenderedView = ""; visualDirty = false; setUpdatingHint(false);
@@ -210,10 +210,11 @@
   };
   const isDemoPresetAvailable = (tf, hm) => !st.demoMode || (V9.DemoAdapter?.isPresetAvailable ? V9.DemoAdapter.isPresetAvailable(tf, hm) : ((tf === "month" && hm === "to_date") || (tf === "quarter" && hm === "rolling") || (tf === "year" && (hm === "to_date" || hm === "rolling"))));
   function syncEffResolution(b) {
-    const pg = V9.PeriodGrid; if (!pg || !st.resolution) return st.resolution || "";
-    const pw = pg.measureActivePlotWidth?.(), next = pg.autoCoarsenResolution?.(st.timeframe, st.mode, st.resolution || pg.defaultResolutionFor?.(st.timeframe, st.mode, b, pw), pw, { bundle: b, offset: st.offset });
-    if (next && next !== st.resolution) { st.resolution = next; V9.persistResolution?.(next); V9.syncUrlState?.({ res: next }); }
-    return st.resolution;
+    const pg = V9.PeriodGrid, pw = pg?.measureActivePlotWidth?.();
+    if (V9.AnalyticsState?.applyEffectiveResolution) return V9.AnalyticsState.applyEffectiveResolution(pg, b, pw, { bundle: b, offset: st.offset });
+    const desired = (st.preferredResolution !== undefined ? st.preferredResolution : st.resolution) || pg?.defaultResolutionFor?.(st.timeframe, st.mode, b, pw);
+    if (!pg || !desired) return st.resolution || "";
+    const eff = pg.autoCoarsenResolution?.(st.timeframe, st.mode, desired, pw, { bundle: b, offset: st.offset }) || desired; st.resolution = eff; return eff;
   }
   function syncPeriodGrid(popEl, extra) {
     const pg = V9.PeriodGrid; if (!pg?.syncPopover) return;
@@ -242,7 +243,7 @@
     if (wsBadge && totalSess != null && !st.wsTree) wsBadge.textContent = String(totalSess);
     V9.Analytics?.renderAnalytics?.(b, () => renderBundle(st.bundle), appActions);
     V9.ProfileDrawer?.renderHealthDrawer?.(b); V9.AboutModal?.renderHealth?.(b);
-    V9.Heatmap?.renderHeatmap?.(b); V9.Charts?.renderAllCharts?.(b); renderBillingSurface(b);
+    V9.Heatmap?.renderHeatmap?.(b); lastHeatHostW = Number(document.getElementById("v9HeatHost")?.clientWidth || 0); lastHeatVw = Number(window.innerWidth || 0); V9.Charts?.renderAllCharts?.(b); renderBillingSurface(b);
     syncControlButtons(); syncCockpitChrome();
     V9.HandoffsView?.render?.(document.getElementById("v9HandoffsHost"));
     scheduleViewCharts(st.cockpitView || "analytics", b);
@@ -299,7 +300,7 @@
   }
   async function loadStats(opts = {}) {
     const seq = ++statsSeq, authStatus = document.getElementById("v9AuthStatus"), boot = getAuthBoot(), scopePid = String(st.soloProject || "");
-    V9.syncUrlState?.({ res: st.resolution });
+    V9.syncUrlState?.({ res: st.preferredResolution !== undefined ? st.preferredResolution : st.resolution });
     if (st.demoMode) {
       st.pacerData = null; lastPacerPeriodSig = ""; setUpdatingHint(false);
       const b = V9.DemoAdapter.getDemoStatsBundle(st.timeframe, st.mode, st.offset, scopePid);
@@ -405,14 +406,13 @@
     pBtn?.addEventListener("keydown", (e) => { if (e.key === "ArrowDown") { e.preventDefault(); V9._periodPopover?.openPeriodPopover(true); } });
     pPop?.addEventListener("click", (e) => { popDetail = e.detail; if (!e.target?.closest?.(".v9-period-opt")) e.stopPropagation(); });
     const onModeToggle = (nextMode, coarsenedRes) => {
-      st.mode = nextMode; st.horizonMode = nextMode; st.offset = 0;
-      const pw = V9.PeriodGrid?.measureActivePlotWidth?.();
-      if (coarsenedRes) st.resolution = coarsenedRes;
-      else if (st.resolution) st.resolution = V9.PeriodGrid?.autoCoarsenResolution?.(st.timeframe, nextMode, st.resolution, pw, { bundle: st.bundle, offset: 0 }) || st.resolution;
-      V9.persistAnalyticsSpan?.(st.timeframe, st.mode, st.resolution); V9.syncUrlState?.({ res: st.resolution }); syncPeriodGrid(pPop); loadStats();
+      const prevMode = st.mode; st.mode = nextMode; st.horizonMode = nextMode; st.offset = 0; const pg = V9.PeriodGrid, pw = pg?.measureActivePlotWidth?.(), modeB = nextMode !== prevMode ? null : st.bundle;
+      const intentRes = st.preferredResolution !== undefined ? st.preferredResolution : st.resolution, desired = intentRes || pg?.defaultResolutionFor?.(st.timeframe, nextMode, modeB, pw, { offset: 0 });
+      const eff = coarsenedRes || pg?.autoCoarsenResolution?.(st.timeframe, nextMode, desired, pw, { bundle: modeB, offset: 0 }) || desired;
+      st.resolution = eff; V9.persistAnalyticsSpan?.(st.timeframe, st.mode, eff, { preservePreferred: true }); V9.syncUrlState?.({ res: intentRes }); syncPeriodGrid(pPop); loadStats();
     };
     const onSelectCell = (tf, mode, res, ev) => {
-      st.timeframe = tf; st.mode = mode; st.horizonMode = mode; st.resolution = res; st.offset = 0;
+      st.timeframe = tf; st.mode = mode; st.horizonMode = mode; st.preferredResolution = res; st.resolution = res; st.offset = 0;
       V9.persistAnalyticsSpan?.(tf, mode, res); V9.syncUrlState?.({ res }); V9._periodPopover?.closePeriodPopover((ev ? ev.detail : popDetail) === 0); loadStats();
     };
     const hasGrid = Boolean(V9.PeriodGrid?.mount?.(pPop, { onModeChange: onModeToggle, onModeToggle, onSelect: (s) => s && onSelectCell(s.tf, s.mode, s.res), onSelectCell, onClose: () => V9._periodPopover?.closePeriodPopover(true) }));
@@ -423,22 +423,24 @@
       if (opts.length && (e.key === "ArrowDown" || e.key === "ArrowUp")) { e.preventDefault(); opts[(idx + (e.key === "ArrowDown" ? 1 : opts.length - 1)) % opts.length].focus(); }
       else if (opts.length && (e.key === "Home" || e.key === "End")) { e.preventDefault(); opts[e.key === "Home" ? 0 : opts.length - 1].focus(); }
     });
-    if (!hasGrid) pPop?.querySelectorAll(".v9-period-opt[data-v9-tf]").forEach((opt) => opt.addEventListener("click", (e) => { if (!opt.disabled) onSelectCell(opt.getAttribute("data-v9-tf") || "month", opt.getAttribute("data-v9-mode") || "to_date", st.resolution, e); }));
+    if (!hasGrid) pPop?.querySelectorAll(".v9-period-opt[data-v9-tf]").forEach((opt) => opt.addEventListener("click", (e) => { if (!opt.disabled) onSelectCell(opt.getAttribute("data-v9-tf") || "month", opt.getAttribute("data-v9-mode") || "to_date", st.preferredResolution !== undefined ? st.preferredResolution : st.resolution, e); }));
     document.getElementById("v9PeriodTodayBtn")?.addEventListener("click", () => { st.offset = 0; loadStats(); });
     document.getElementById("v9PrevPeriodBtn")?.addEventListener("click", () => { st.offset -= 1; loadStats(); });
     document.getElementById("v9NextPeriodBtn")?.addEventListener("click", () => { if (st.offset < 0) { st.offset += 1; loadStats(); } });
     document.querySelectorAll("[data-v9-metric]").forEach((b) => b.addEventListener("click", () => { st.metric = b.getAttribute("data-v9-metric") || "steps"; if (st.bundle) renderBundle(st.bundle); }));
     document.getElementById("v9HeatWeeksBtn")?.addEventListener("click", () => { st.heatPinned = true; st.heatWeeks = st.heatWeeks <= 26 ? 53 : 26; if (st.bundle) V9.Heatmap?.renderHeatmap?.(st.bundle); });
-    window.addEventListener("resize", () => {
-      const nowMob = window.innerWidth <= 639;
-      if (nowMob !== lastMobileHeat) { lastMobileHeat = nowMob; if (!st.heatPinned) st.heatWeeks = nowMob ? 26 : 53; if (st.bundle) V9.Heatmap?.renderHeatmap?.(st.bundle); }
-      const prevRes = st.resolution;
-      if (st.bundle && syncEffResolution(st.bundle) !== prevRes) renderBundle(st.bundle);
-      else if (st.bundle && st.cockpitView === "analytics") { V9.Charts?.scheduleRealign?.(); V9.LiveQuota?.resizePacerCharts?.(); }
-      else if (st.bundle && st.cockpitView === "billing") { V9.Charts?.renderWireChart?.(st.bundle); V9.BillingClient?.resizeCharts?.(); }
-      if (pPop && !pPop.classList.contains("hidden")) syncPeriodGrid(pPop);
-      if (isUnlocked()) { syncCockpitChrome(); V9.Workspace?.syncResponsiveMode?.(); }
-    });
+    const handleViewportLayoutChange = (settled) => {
+      const sc = (fn) => { try { fn?.(); } catch (_e) {} }, vw = Number(window.innerWidth || 0), nowMob = vw <= 639, mobChanged = nowMob !== lastMobileHeat;
+      if (mobChanged) { lastMobileHeat = nowMob; if (!st.heatPinned) st.heatWeeks = nowMob ? 26 : 53; }
+      const prevRes = st.resolution, nextRes = st.bundle ? syncEffResolution(st.bundle) : prevRes;
+      if (st.bundle && nextRes !== prevRes) { sc(() => renderBundle(st.bundle)); if (pPop && !pPop.classList.contains("hidden")) sc(() => syncPeriodGrid(pPop)); sc(() => V9.Workspace?.syncResponsiveMode?.()); return; }
+      if (pPop && !pPop.classList.contains("hidden")) sc(() => syncPeriodGrid(pPop)); if (isUnlocked()) { sc(syncCockpitChrome); sc(() => V9.Workspace?.syncResponsiveMode?.()); sc(syncControlButtons); }
+      if (st.bundle && st.cockpitView === "analytics") {
+        const heatW = Number(document.getElementById("v9HeatHost")?.clientWidth || 0), avHid = Boolean(document.getElementById("v9AnalyticsView")?.classList?.contains?.("hidden")); if (!avHid && heatW > 0 && (mobChanged || Math.abs(heatW - lastHeatHostW) >= 2 || Math.abs(vw - lastHeatVw) >= 2)) { lastHeatHostW = heatW; lastHeatVw = vw; sc(() => V9.Heatmap?.renderHeatmap?.(st.bundle)); }
+        if (settled) { sc(() => V9.Charts?.syncChartsOnLayout?.(st.bundle)); sc(() => V9.Charts?.scheduleRealign?.()); } sc(() => V9.LiveQuota?.resizePacerCharts?.());
+      } else if (st.bundle && st.cockpitView === "billing") { sc(() => V9.Charts?.renderWireChart?.(st.bundle)); if (settled) sc(() => renderBillingSurface(st.bundle)); sc(() => V9.BillingClient?.resizeCharts?.()); }
+    };
+    viewportCoord = V9.AnalyticsState?.createViewportSettleCoordinator?.({ onLayoutChange: handleViewportLayoutChange, settleMs: 160, minDeltaPx: 4, targetIds: ["v9AppShell"] }) || null; if (!viewportCoord) window.addEventListener("resize", () => handleViewportLayoutChange(true));
   }
   function handleDeepLink() {
     const p = V9.urlParams, rawView = (p.get("view") || "").trim().toLowerCase();

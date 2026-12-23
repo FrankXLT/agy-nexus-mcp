@@ -35,7 +35,7 @@
   /* 52-Week Activity Heatmap Grid */
   #v9HeatHost { min-inline-size: 0; max-inline-size: 100%; }
   .v9-heat-outer { display: flex; flex-direction: column; gap: calc(var(--density-grid-gap, 0.75rem) * 0.55); min-inline-size: 0; }
-  .v9-heat-rails { display: flex; align-items: flex-start; gap: calc(var(--density-grid-gap, 0.75rem) * 0.55); inline-size: 100%; min-inline-size: 0; --v9-heat-cell: 16px; --v9-heat-gap: 3px; }
+  .v9-heat-rails { display: flex; align-items: flex-start; gap: calc(var(--density-grid-gap, 0.75rem) * 0.55); inline-size: 100%; max-inline-size: 100%; min-inline-size: 0; --v9-heat-cell: 16px; --v9-heat-gap: 3px; }
   .v9-heat-scroll { flex: 1 1 auto; min-inline-size: 0; overflow-x: auto; display: flex; justify-content: flex-start; padding: 3px; -webkit-overflow-scrolling: touch; }
   .v9-heat-layout { display: flex; align-items: flex-start; gap: calc(var(--density-grid-gap, 0.75rem) * 0.55); flex: 0 0 auto; inline-size: fit-content; max-inline-size: none; margin-inline: auto; min-inline-size: 0; --v9-heat-cell: 16px; --v9-heat-gap: 3px; }
   .v9-heat-dow { display: grid; grid-template-rows: repeat(7, var(--v9-heat-cell)); gap: var(--v9-heat-gap); padding-block-start: calc(1.15rem + 7px); font-family: var(--font-mono); font-size: var(--ts-xs); color: var(--text-muted); flex-shrink: 0; }
@@ -97,7 +97,7 @@
   #v9BillingCard, #v9BillingBody { block-size: auto; min-block-size: 0; max-block-size: none; overflow: visible; }
   .v9-stage .va-table-wrap, #v9WireCard .va-table-wrap { block-size: auto; min-block-size: 0; max-block-size: none; overflow-x: auto; overflow-y: visible; }
   #v9BillingCard .v9-table-scroll, #v9BillingCard .va-table-wrap { overflow-x: auto; overflow-y: visible; padding-block-end: calc(var(--density-row-py, 0.4rem) * 0.65); block-size: auto; min-block-size: 0; max-block-size: none; }
-  .v9-echarts-host { inline-size: 100%; block-size: 210px; min-inline-size: 0; position: relative; }
+  .v9-echarts-host { inline-size: 100%; max-inline-size: 100%; block-size: 210px; min-inline-size: 0; position: relative; overflow-x: clip; }
   .v9-echarts-host-daily { block-size: 224px; }
   .v9-echarts-host-compact { block-size: 210px; }
 

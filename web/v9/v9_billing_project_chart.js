@@ -79,7 +79,7 @@
   }
   const resolvePlotW = (PG, cw) => { const w = num(cw, 0) > 0 ? num(cw, 0) : num(getEl("v9ProjectCostOverTimeChart")?.clientWidth, 0); return (PG.containerToPlotWidth ? PG.containerToPlotWidth(w) : (w > 0 ? Math.max(200, Math.round(w - 68)) : 0)) || (PG.measureActivePlotWidth ? PG.measureActivePlotWidth() : 0); };
   const resolveEffRes = (PG, bundle, plotW, subDay) => {
-    const tf = V9.state?.timeframe || "month", mode = V9.state?.mode || "to_date", reqRes = V9.state?.resolution || (PG.defaultResolutionFor ? PG.defaultResolutionFor(tf, mode, bundle, plotW) : "");
+    const tf = V9.state?.timeframe || "month", mode = V9.state?.mode || "to_date", reqRes = (V9.state?.preferredResolution !== undefined ? V9.state.preferredResolution : V9.state?.resolution) || (PG.defaultResolutionFor ? PG.defaultResolutionFor(tf, mode, bundle, plotW) : "");
     return reqRes ? (PG.autoCoarsenResolution ? PG.autoCoarsenResolution(tf, mode, reqRes, plotW, { bundle, offset: V9.state?.offset || 0, ...(typeof subDay === "boolean" ? { subDayAvailable: subDay } : {}) }) : reqRes) : "";
   };
   function adaptivelyBin(rawDates, rawLayers, keys, cad, bundle, plotWidth) {
@@ -150,7 +150,7 @@
     const oh = Array.isArray(pHier.other_projects) ? pHier.other_projects : (pHier.other_projects?.projects || []);
     const rowHit = [...(Array.isArray(projectsRows) ? projectsRows : []), ...(bundle?.home_billing?.project_cost_rows || [])].find((it) => it && !it.is_rollup && !it.is_other && matches(it));
     const hierHit = [...(pHier.top_projects || []), ...oh, ...(rowHit ? [rowHit] : []), ...(ps ? [ps] : [])].find((it) => it && !it.is_rollup && !it.is_other && matches(it));
-    const wantsSubDay = V9.state?.resolution === "6h" || V9.state?.resolution === "12h";
+    const intentRes = V9.state?.preferredResolution !== undefined ? V9.state.preferredResolution : V9.state?.resolution, wantsSubDay = intentRes === "6h" || intentRes === "12h";
     const useHierSubDay = Boolean(dcpHitRaw && wantsSubDay && !hasHourly(dcp.dates) && hasHourly(pHier.dates) && Array.isArray(hierHit?.cost_series) && hierHit.cost_series.length);
     const dcpHit = useHierSubDay ? null : dcpHitRaw, hit = dcpHit || hierHit;
     const srcDates = dcpHit ? dcp.dates.map((d) => String(d || "")) : (useHierSubDay ? pHier.dates.map((d) => String(d || "")) : pickDates(bundle, ps));

@@ -44,7 +44,7 @@
   }
 
   function resolveEffResolution(b, useDefault) {
-    const pg = V9.PeriodGrid, stRes = V9.state?.resolution;
+    const pg = V9.PeriodGrid, stRes = V9.state?.preferredResolution !== undefined ? V9.state.preferredResolution : V9.state?.resolution;
     if (!pg || (!stRes && !useDefault)) return "";
     const p = (b && b.period) || {}, tf = p.timeframe || V9.state?.timeframe || "month";
     const hm = p.horizon_mode || V9.state?.mode || "to_date", off = p.offset != null ? p.offset : V9.state?.offset, pw = pg.measureActivePlotWidth?.();
