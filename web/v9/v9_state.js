@@ -187,7 +187,7 @@
     if (isStaticShowcase() || !("serviceWorker" in navigator)) return;
     const hadController = Boolean(navigator.serviceWorker.controller);
     navigator.serviceWorker.register(`${getBasePath()}/web/sw.js`, { scope: `${getBasePath() || ""}/` }).catch(() => {});
-    const tag = document.querySelector('meta[name="agy-asset-tag"]')?.getAttribute("content") || "5.5.1"; let swReload = false;
+    const tag = document.querySelector('meta[name="agy-asset-tag"]')?.getAttribute("content") || "5.5.2"; let swReload = false;
     navigator.serviceWorker.addEventListener("controllerchange", () => { if (!hadController || swReload || sessionStorage.getItem("nexus_sw_reloaded") === tag) return; swReload = true; sessionStorage.setItem("nexus_sw_reloaded", tag); window.location.reload(); });
   }
   function syncShowcaseBar() { const el = typeof document !== "undefined" && document.getElementById ? document.getElementById("v9ShowcaseBar") : null; el?.classList?.toggle?.("hidden", !isStaticShowcase()); } const isLiveAuthenticated = () => Boolean(!state.demoMode && (state.sessionUnlocked || state.passphrase));

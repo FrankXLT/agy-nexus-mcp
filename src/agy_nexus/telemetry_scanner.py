@@ -5,7 +5,7 @@ agy-nexus-mcp — Wire Telemetry Ledger, Quota & Resets & Transcript Mtime Scann
 
 from __future__ import annotations
 
-import fcntl, hashlib, json, os, re, sqlite3, threading, time
+import hashlib, json, os, re, sqlite3, threading, time
 from collections import Counter
 from datetime import datetime, timezone
 from pathlib import Path
@@ -14,6 +14,8 @@ from zoneinfo import ZoneInfo
 
 from agy_nexus.catalog_report import record_unmapped_model_hit
 from agy_nexus.digest_evidence import record_file_edit, record_step_mcp_calls
+from agy_nexus.file_lock import LOCK_EX, LOCK_UN, flock
+from agy_nexus.handoff_queue_store import _strip_ws_uri
 from agy_nexus.model_pricing import (classify_model_key, classify_model_key_status, compute_step_cost_micros, get_canonical_model_keys, get_placeholder_map, get_pool_target_split, get_target_allocation_map, split_estimated_tokens)
 from agy_nexus.wire_schemas import build_protocol_handshakes, resolve_schema_data_dir
 
@@ -353,7 +355,7 @@ def _track_step_rework(obj: dict[str, Any], c_txt: str, rw: dict[str, Any], day_
         if tname in _EDIT_TOOLS:
             rw["edit_ops"] += 1
             p_clean = str(next((args.get(k) for k in _FILE_PATH_KEYS if args.get(k)), "")).strip().strip('"\' ')
-            p_norm = os.path.normpath(p_clean[7:] if p_clean.startswith("file://") else p_clean) if p_clean else ""
+            p_norm = os.path.normpath(cu) if (p_clean and (cu := _strip_ws_uri(p_clean))) else ""
             if p_norm:
                 if p_norm in rw["needs_rework"]: rw["rework_loops"] += 1; rw["needs_rework"].discard(p_norm)
                 rw["edited_files"].add(p_norm)
@@ -491,8 +493,8 @@ def scan_transcript_stats(brain_dir: Path, bg_dir: Path | None = None) -> dict[s
         try:
             bg_dir.mkdir(parents=True, exist_ok=True)
             with _CACHE_LOCK, open(bg_dir / ".nexus_stats_cache.lock", "a+", encoding="utf-8") as lf:
-                fcntl.flock(lf.fileno(), fcntl.LOCK_EX)
+                flock(lf.fileno(), LOCK_EX)
                 try: _atomic_write_json_600(cache_file, cache)
-                finally: fcntl.flock(lf.fileno(), fcntl.LOCK_UN)
+                finally: flock(lf.fileno(), LOCK_UN)
         except Exception: pass
     return conv_cache

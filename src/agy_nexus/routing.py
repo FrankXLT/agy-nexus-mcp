@@ -26,6 +26,7 @@ from agy_nexus.config import (
 import agy_nexus.config as cfg
 from agy_nexus.dual_leases import _extract_session_ids, is_discovery_lease, is_mounted_lease
 from agy_nexus.handoff_queue import resolve_session_from_handoff_id, slugify_token
+from agy_nexus.handoff_queue_store import _strip_ws_uri
 from agy_nexus.lane_guard import is_archived_workspace_path
 from agy_nexus.lease_policy import canonical_project_matches
 from agy_nexus.sessions import (
@@ -157,8 +158,7 @@ def _session_matches_workspace(conv_id: str, ws: Path | str) -> bool:
                     db_uris = json.loads(row[0])
                     if isinstance(db_uris, list):
                         for u in db_uris:
-                            cp = Path(re.sub(r"^file://", "", str(u))).resolve()
-                            if cp == ws_p or cp.name.lower() == ws_p.name.lower():
+                            if (cu := _strip_ws_uri(str(u))) and ((cp := Path(cu).resolve()) == ws_p or cp.name.lower() == ws_p.name.lower()):
                                 return True
             finally:
                 con.close()
@@ -179,7 +179,7 @@ def _extract_handoff_repo_hint(
     umb_abs = {Path(u).resolve() for u in cfg.get_umbrella_roots()}
     arch_names = {"archive", "archived", ".archive"}
     for explicit in (workspace_path, project_name):
-        clean_exp = re.sub(r"^file://", "", (explicit or "").strip()).rstrip("/")
+        clean_exp = _strip_ws_uri(explicit)
         if not clean_exp or is_archived_workspace_path(clean_exp):
             continue
         resolved = _resolve_workspace_str(clean_exp)
@@ -345,7 +345,7 @@ def validate_lease_scope_targets(
 
 def _validated_lease_ws(raw_ws: str, lease_pid: str, lease_pname: str) -> str:
     """Resolve and validate candidate lease workspace (non-symlink, non-archived, non-umbrella, project-matched)."""
-    cleaned = re.sub(r"^file://", "", str(raw_ws or "").strip()).rstrip("/")
+    cleaned = _strip_ws_uri(str(raw_ws or ""))
     if not cleaned or ".." in Path(cleaned).parts: return ""
     try:
         ws_raw = Path(os.path.expanduser(cleaned))

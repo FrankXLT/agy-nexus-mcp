@@ -5,7 +5,6 @@ from __future__ import annotations
 from contextlib import contextmanager, suppress
 from datetime import datetime, timezone
 import errno
-import fcntl
 import hashlib
 import hmac
 import http.client
@@ -23,6 +22,7 @@ from urllib.parse import urlsplit
 import urllib.request
 
 import agy_nexus.config as cfg
+from agy_nexus.file_lock import LOCK_EX, LOCK_SH, LOCK_UN, flock, safe_fchmod_600
 from agy_nexus.hygiene import scrub_nxl_text, scrub_nxl_tokens
 
 CONFIG_FILENAME, CONFIG_LOCK_FILENAME = "webhook_config.json", "webhook_config.lock"
@@ -118,7 +118,7 @@ def _write_mode_600(path: Path, text: str) -> None:
     fd, tmp_name = tempfile.mkstemp(prefix=f".{path.name}.", suffix=".tmp", dir=str(path.parent))
     tmp_path, closed = Path(tmp_name), False
     try:
-        os.fchmod(fd, 0o600)
+        safe_fchmod_600(fd)
         with os.fdopen(fd, "w", encoding="utf-8") as fh:
             closed = True
             fh.write(text)
@@ -179,7 +179,7 @@ def _locked_config(
             raise WebhookStoreError(f"Refusing to open symlinked lock file: {lock_path.name}") from exc
         raise
     with os.fdopen(fd, "a+", encoding="utf-8") as lf:
-        fcntl.flock(lf.fileno(), fcntl.LOCK_EX if write else fcntl.LOCK_SH)
+        flock(lf.fileno(), LOCK_EX if write else LOCK_SH)
         try:
             if cfg_path.is_symlink():
                 raise WebhookStoreError(f"Refusing to access symlinked store file: {cfg_path.name}")
@@ -188,7 +188,7 @@ def _locked_config(
             if write and state["save"]:
                 _write_mode_600(cfg_path, json.dumps(doc, indent=2, ensure_ascii=False) + "\n")
         finally:
-            fcntl.flock(lf.fileno(), fcntl.LOCK_UN)
+            flock(lf.fileno(), LOCK_UN)
 
 
 def is_lan_webhook_env_enabled() -> bool:

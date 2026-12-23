@@ -10,6 +10,7 @@ from agy_nexus.config import (
     READONLY_ANNOTATIONS, SESSION_STATE, _compact_json, get_umbrella_roots, mcp,
 )
 from agy_nexus.delta_slices import compute_git_tree_hash, extract_transcript_delta, sanitize_terminal_output
+from agy_nexus.handoff_queue_store import _strip_ws_uri
 from agy_nexus.hygiene import (
     MODULAR_HYGIENE_STANDARDS, _compact_markdown, compact_payload_to_wire_budget, scrub_nxl_tokens, within_wire_budget,
 )
@@ -173,7 +174,7 @@ def _load_session_db_metadata(
             if row[0]:
                 uris = json.loads(row[0])
                 if uris and isinstance(uris, list):
-                    db_uris = [re.sub(r"^file://", "", str(u)).rstrip("/") for u in uris if u]
+                    db_uris = [du for u in uris if u and (du := _strip_ws_uri(str(u)))]
                     if db_uris:
                         workspace_uris = db_uris
                         workspace = pick_primary_workspace_uri(workspace_uris, conv_title, project_id)

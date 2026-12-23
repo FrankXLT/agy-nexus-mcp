@@ -1,6 +1,6 @@
 # Quickstart & IDE Setup
 
-Get **AGY-Nexus MCP** (`v5.5.1`) running locally in five minutes over zero-port `--stdio`, then expand into the full **Overwatch Studio (`/web`)** and **`:8098` Host Companion** setup for remote **Google Gemini** steering and hands-off **Antigravity IDE** waves.
+Get **AGY-Nexus MCP** (`v5.5.2`) running locally in five minutes over zero-port `--stdio`, then expand into the full **Overwatch Studio (`/web`)** and **`:8098` Host Companion** setup for remote **Google Gemini** steering and hands-off **Antigravity IDE** waves.
 
 ---
 
@@ -9,7 +9,7 @@ Get **AGY-Nexus MCP** (`v5.5.1`) running locally in five minutes over zero-port 
 Run the public container image over zero-stdout JSON-RPC (`--stdio`) for local MCP clients such as VS Code, Claude Code, Copilot CLI, or MCP Inspector—no open HTTP ports or domain setup required:
 
 ```bash
-docker run -i --rm ghcr.io/frankxlt/agy-nexus-mcp:5.5.1 --stdio
+docker run -i --rm ghcr.io/frankxlt/agy-nexus-mcp:5.5.2 --stdio
 ```
 
 Diagnostics write strictly to `stderr`, keeping `stdout` clean for MCP messages, and safe catalog tools work immediately.
@@ -20,7 +20,7 @@ To let private session and workspace tools inspect your local state and reposito
 docker run -i --rm \
   -v "${HOME}/.gemini/antigravity:${HOME}/.gemini/antigravity:rw" \
   -v "${HOME}/agentic_workspace:${HOME}/agentic_workspace:ro" \
-  ghcr.io/frankxlt/agy-nexus-mcp:5.5.1 --stdio
+  ghcr.io/frankxlt/agy-nexus-mcp:5.5.2 --stdio
 ```
 
 Add the container directly to a local MCP client configuration (`mcpServers`):
@@ -30,7 +30,7 @@ Add the container directly to a local MCP client configuration (`mcpServers`):
   "mcpServers": {
     "agy-nexus-mcp": {
       "command": "docker",
-      "args": ["run", "-i", "--rm", "ghcr.io/frankxlt/agy-nexus-mcp:5.5.1", "--stdio"]
+      "args": ["run", "-i", "--rm", "ghcr.io/frankxlt/agy-nexus-mcp:5.5.2", "--stdio"]
     }
   }
 }
@@ -42,6 +42,8 @@ If you cloned the repository locally instead of using Docker, verify both MCP do
 python3 ag_bridge.py --self-test
 python3 -m agy_nexus.tools_praxis --self-test
 ```
+
+> **Native Windows 11 Python Support (`v5.5.2`):** Installing from `requirements.txt` or `pyproject.toml` on Windows 11 automatically includes `tzdata>=2024.1` for IANA `DISPLAY_TZ` resolution, uses stdlib `msvcrt.locking` (`src/agy_nexus/file_lock.py`) for atomic JSON stores and `host_bridge`, and decodes percent-encoded `file://` drive-letter/UTF-8 workspace URIs while blocking UNC/SMB shares and control bytes.
 
 ---
 

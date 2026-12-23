@@ -7,7 +7,6 @@ import concurrent.futures
 from contextlib import contextmanager, suppress
 from datetime import datetime, timezone
 import errno
-import fcntl
 import hashlib
 import ipaddress
 import json
@@ -28,6 +27,7 @@ from requests.adapters import HTTPAdapter
 
 import agy_nexus.config as cfg
 from agy_nexus import webhook_notifier
+from agy_nexus.file_lock import LOCK_EX, LOCK_SH, LOCK_UN, flock, safe_fchmod_600
 
 VAPID_FILENAME, VAPID_LOCK_FILENAME = "vapid_keys.json", "vapid_keys.lock"
 SUBS_FILENAME, SUBS_LOCK_FILENAME = "push_subscriptions.json", "push_subscriptions.lock"
@@ -121,7 +121,7 @@ def _write_mode_600(path: Path, text: str) -> None:
     fd, tmp_name = tempfile.mkstemp(prefix=f".{path.name}.", suffix=".tmp", dir=str(path.parent))
     tmp_path, closed = Path(tmp_name), False
     try:
-        os.fchmod(fd, 0o600)
+        safe_fchmod_600(fd)
         with os.fdopen(fd, "w", encoding="utf-8") as fh:
             closed = True
             fh.write(text)
@@ -179,7 +179,7 @@ def _locked_store(
             raise WebPushStoreError(f"Refusing to open symlinked lock file: {lock_path.name}") from exc
         raise
     with os.fdopen(fd, "a+", encoding="utf-8") as lf:
-        fcntl.flock(lf.fileno(), fcntl.LOCK_EX if write else fcntl.LOCK_SH)
+        flock(lf.fileno(), LOCK_EX if write else LOCK_SH)
         try:
             if data_path.is_symlink():
                 raise WebPushStoreError(f"Refusing to access symlinked store file: {data_path.name}")
@@ -188,7 +188,7 @@ def _locked_store(
             if write and state["save"]:
                 _write_mode_600(data_path, json.dumps(doc, indent=2, ensure_ascii=False) + "\n")
         finally:
-            fcntl.flock(lf.fileno(), fcntl.LOCK_UN)
+            flock(lf.fileno(), LOCK_UN)
 
 
 def _generate_vapid_keypair(subject: str) -> dict[str, str]:

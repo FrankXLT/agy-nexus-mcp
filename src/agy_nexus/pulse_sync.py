@@ -4,7 +4,7 @@ from __future__ import annotations
 
 from contextlib import contextmanager, suppress
 from datetime import datetime, timezone
-import errno, fcntl, hashlib, json, os, platform, re, secrets, tempfile, time
+import errno, hashlib, json, os, platform, re, secrets, tempfile, time
 from pathlib import Path
 from typing import Any, Iterator
 import urllib.parse
@@ -12,6 +12,7 @@ import urllib.parse
 import requests
 
 from agy_nexus import __version__
+from agy_nexus.file_lock import LOCK_EX, LOCK_SH, LOCK_UN, flock, safe_fchmod_600
 from agy_nexus.gemini_key import read_gemini_api_key
 from agy_nexus.github_auth import _resolve_bg_dir as _gh_resolve_bg_dir, get_github_auth_status
 from agy_nexus.hygiene import resolve_source_repo_root
@@ -61,13 +62,13 @@ def _locked_sidecar(target: Path, *, write: bool) -> Iterator[None]:
     if target.is_symlink() or lock_path.is_symlink(): raise OSError(errno.ELOOP, f"Refusing symlinked sidecar path: {target.name}")
     fd = os.open(str(lock_path), os.O_RDWR | os.O_CREAT | getattr(os, "O_NOFOLLOW", 0), 0o600)
     with os.fdopen(fd, "a+", encoding="utf-8") as lf:
-        with suppress(OSError): os.fchmod(lf.fileno(), 0o600)
-        fcntl.flock(lf.fileno(), fcntl.LOCK_EX if write else fcntl.LOCK_SH)
+        with suppress(OSError): safe_fchmod_600(lf.fileno())
+        flock(lf.fileno(), LOCK_EX if write else LOCK_SH)
         try:
             if target.is_symlink(): raise OSError(errno.ELOOP, f"Refusing symlinked sidecar path: {target.name}")
             yield
         finally:
-            fcntl.flock(lf.fileno(), fcntl.LOCK_UN)
+            flock(lf.fileno(), LOCK_UN)
 
 def _atomic_write_text_600(target: Path, text: str) -> None:
     """Atomically write text to target with 0600 permissions via temp file + fsync."""
@@ -76,7 +77,7 @@ def _atomic_write_text_600(target: Path, text: str) -> None:
     fd, tmp_name = tempfile.mkstemp(prefix=f".{target.name}.", suffix=".tmp", dir=str(target.parent))
     tmp_path, closed = Path(tmp_name), False
     try:
-        os.fchmod(fd, 0o600)
+        safe_fchmod_600(fd)
         with os.fdopen(fd, "w", encoding="utf-8") as fh:
             closed = True; fh.write(text); fh.flush(); os.fsync(fh.fileno())
         os.replace(tmp_path, target); os.chmod(target, 0o600)

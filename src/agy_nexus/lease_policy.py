@@ -94,7 +94,7 @@ def canonical_project_matches(caller_project: str, bound_pid: str, bound_pname: 
     proj_map = _sessions._load_projects_map()
     if cp in proj_map and cp != bpid:
         return False
-    is_path_input = "/" in cp_clean or "\\" in cp or cp.startswith(("file://", "~"))
+    is_path_input = "/" in cp_clean or "\\" in cp or cp.lower().startswith(("file://", "~"))
     cp_slug = _slugify_project(cp)
     if not is_path_input:
         if bpname and (cp.lower() == bpname.lower() or (cp_slug and cp_slug == _slugify_project(bpname))):
@@ -108,7 +108,7 @@ def canonical_project_matches(caller_project: str, bound_pid: str, bound_pname: 
             return True
     proj_root = session_leases._safe_resolve(str(cfg.AGY_PROJECTS_DIR))
     cp_parts = Path(cp_clean).parts
-    if is_path_input and not Path(cp_clean).is_absolute() and not cp.startswith(("file://", "~")) and len(cp_parts) >= 2 and cp_parts[0].lower() == "projects":
+    if is_path_input and not Path(cp_clean).is_absolute() and not cp.lower().startswith(("file://", "~")) and len(cp_parts) >= 2 and cp_parts[0].lower() == "projects":
         cp_res = session_leases._safe_resolve(str(cfg.AGY_PROJECTS_DIR / Path(*cp_parts[1:])))
     else:
         cp_res = session_leases._safe_resolve(cp_clean if is_path_input else str(cfg.AGY_PROJECTS_DIR / cp_clean))

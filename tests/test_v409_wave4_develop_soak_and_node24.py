@@ -238,8 +238,10 @@ def test_wave4_node24_workflows_branch_sync_banner_and_budgets(tmp_path: Path) -
 
     sync_yml = (wf_dir / "catalog-sync.yml").read_text(encoding="utf-8")
     for tok in (
-        "catalog-sync-${{ github.ref_name || 'main' }}",
-        "ref: ${{ github.ref_name || 'main' }}",
+        "catalog-sync-${{ github.ref_name || 'develop' }}",
+        "ref: ${{ github.ref_name || 'develop' }}",
+        "BASE_BRANCH: ${{ github.ref_name || 'develop' }}",
+        'git checkout -B "$BOT_BRANCH" HEAD',
         "bot/catalog-sync-develop",
         "bot/catalog-sync",
         ".github/workflows/catalog-sync.yml",

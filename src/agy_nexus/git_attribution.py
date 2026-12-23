@@ -9,6 +9,7 @@ from typing import Any
 
 from agy_nexus.config import AGY_BG_DIR, AGY_BRAIN_DIR
 from agy_nexus.git_topology import _author_initials, run_git_readonly
+from agy_nexus.handoff_queue_store import _strip_ws_uri
 from agy_nexus.media_discovery import parse_iso_epoch
 from agy_nexus.model_pricing import classify_model_key, get_model_specs_map
 from agy_nexus.sessions import load_active_job_cids, normalize_session_run_state
@@ -239,8 +240,7 @@ def build_session_effort_metrics(
     }
 
 def _norm_path(raw_p: str) -> str:
-    s = str(raw_p or "").strip().removeprefix("file://").replace("\\", "/").rstrip("/")
-    return str(Path.home() / s[2:]) if s.startswith("~/") else s
+    return str(Path.home() / s[2:]) if (s := _strip_ws_uri(str(raw_p or ""))).startswith("~/") else s
 
 def _path_matches_repo(cand_ws: str, repo_paths: set[str], repo_slug: str) -> bool:
     if not (nc := _norm_path(cand_ws)) or nc in repo_paths: return True

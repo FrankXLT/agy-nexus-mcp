@@ -4,12 +4,13 @@ from __future__ import annotations
 
 from contextlib import contextmanager
 from datetime import date, datetime, timezone
-import fcntl, inspect, json, math, re, threading, time
+import inspect, json, math, re, threading, time
 from pathlib import Path
 from typing import Any, Callable, Iterator
 
 import agy_nexus.config as cfg
-from agy_nexus.handoff_queue_store import _write_mode_600
+from agy_nexus.file_lock import LOCK_EX, LOCK_SH, LOCK_UN, flock
+from agy_nexus.handoff_queue_store import _strip_ws_uri, _write_mode_600
 from agy_nexus.inventory import parse_markdown_frontmatter
 from agy_nexus.ls_quota_probe import parse_utc_epoch
 from agy_nexus.model_pricing import classify_model_key, classify_model_key_status, compute_step_cost_micros, get_canonical_model_keys, get_model_specs_map, resolve_rate_epoch, split_estimated_tokens
@@ -54,7 +55,7 @@ def _locked_json_file(path: Path, default_factory: Callable[[], dict[str, Any]],
         yield default_factory(), state; return
     path.parent.mkdir(parents=True, exist_ok=True)
     with (path.parent / f".{path.name}.lock").open("a+", encoding="utf-8") as lf:
-        fcntl.flock(lf.fileno(), fcntl.LOCK_EX if write else fcntl.LOCK_SH)
+        flock(lf.fileno(), LOCK_EX if write else LOCK_SH)
         try:
             doc = default_factory()
             if path.is_file() and not path.is_symlink() and path.stat().st_size <= MAX_STATE_BYTES:
@@ -64,7 +65,7 @@ def _locked_json_file(path: Path, default_factory: Callable[[], dict[str, Any]],
             yield doc, state
             if write and state["save"]: _write_mode_600(path, json.dumps(doc, indent=2, ensure_ascii=False) + "\n")
         finally:
-            fcntl.flock(lf.fileno(), fcntl.LOCK_UN)
+            flock(lf.fileno(), LOCK_UN)
 
 def _extract_token_row(mk_raw: str, val: Any, default_date: str) -> dict[str, Any] | None:
     mk = classify_model_key(mk_raw)
@@ -144,7 +145,7 @@ def extract_step_edit_metrics(step_obj: dict[str, Any]) -> tuple[list[str], int]
     if not isinstance(tcs, list) or not tcs: return [], 0
     touched, diff_lines = [], 0
     def _add_path(raw_p: Any) -> None:
-        if (s := (s[7:] if (s := str(raw_p or "").strip()).startswith("file://") else s)) and s not in touched: touched.append(s)
+        if (s := _strip_ws_uri(str(raw_p or ""))) and s not in touched: touched.append(s)
     for tc in (t for t in tcs if isinstance(t, dict)):
         name, raw_args = str(tc.get("name") or tc.get("tool") or "").strip().lower(), (tc.get("arguments") if tc.get("arguments") is not None else tc.get("args"))
         try: args: Any = json.loads(raw_args) if isinstance(raw_args, str) else raw_args

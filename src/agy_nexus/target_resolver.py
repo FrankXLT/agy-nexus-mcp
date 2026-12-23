@@ -16,6 +16,7 @@ import urllib.request
 import agy_nexus.config as cfg
 from agy_nexus.config import get_antigravity_config_repo
 from agy_nexus.handoff_queue import normalize_repo_slug, slugify_token
+from agy_nexus.handoff_queue_store import _strip_ws_uri
 from agy_nexus.inventory import evaluate_session_customization_scope
 from agy_nexus.reply_guidance import build_error_guidance
 from agy_nexus.routing import _extract_handoff_repo_hint, _resolve_target_session_for_handoff, _session_matches_repo_hint
@@ -208,7 +209,7 @@ def _sync_registered_new_project_identity(
 
 def _has_project_conversations(eff_pid: str, eff_ws: str) -> bool:
     """Return True if any non-subagent conversation exists for `eff_pid` or `eff_ws`."""
-    pid_clean, ws_clean = str(eff_pid or "").strip(), re.sub(r"^file://", "", str(eff_ws or "").strip()).rstrip("/")
+    pid_clean, ws_clean = str(eff_pid or "").strip(), _strip_ws_uri(str(eff_ws or ""))
     ws_res: Path | None = None
     if ws_clean:
         try:
@@ -219,7 +220,7 @@ def _has_project_conversations(eff_pid: str, eff_ws: str) -> bool:
             ws_res = None
 
     def _ws_match(raw_path: str) -> bool:
-        cleaned = re.sub(r"^file://", "", str(raw_path or "").strip()).rstrip("/")
+        cleaned = _strip_ws_uri(str(raw_path or ""))
         if ws_res is None or not cleaned:
             return False
         try:
@@ -261,12 +262,17 @@ def _has_project_conversations(eff_pid: str, eff_ws: str) -> bool:
 
 def _guard_outside_allowed_roots(raw_ws: str, edit_scope: str) -> dict[str, Any] | None:
     """Return OUTSIDE_ALLOWED_ROOTS guard payload if `raw_ws` violates 3-pillar containment."""
-    if not raw_ws:
+    if not (raw_ws or "").strip():
         return None
-    norm_ws, _, _ = normalize_pillar_target_path(raw_ws)
-    exp_ws = Path(os.path.expanduser(re.sub(r"^file://", "", raw_ws)))
-    is_exact_cfg = edit_scope == "global" and exp_ws.is_absolute() and exp_ws.resolve() == cfg.AGY_CONFIG_DIR.resolve()
-    if not norm_ws and not is_exact_cfg and (exp_ws.is_absolute() or any(pt in (".", "..") for pt in raw_ws.split("/")) or "/" in raw_ws):
+    cleaned_ws = _strip_ws_uri(raw_ws)
+    rejected = not cleaned_ws
+    if not rejected:
+        norm_ws, _, _ = normalize_pillar_target_path(raw_ws)
+        exp_ws = Path(os.path.expanduser(cleaned_ws))
+        is_exact_cfg = bool(edit_scope == "global" and exp_ws.is_absolute() and exp_ws.resolve() == cfg.AGY_CONFIG_DIR.resolve())
+        has_dot_or_sep = any(pt in (".", "..") for pt in cleaned_ws.split("/")) or "/" in raw_ws or "\\" in raw_ws
+        rejected = not norm_ws and not is_exact_cfg and (exp_ws.is_absolute() or has_dot_or_sep)
+    if rejected:
         return {
             "guard_error": {
                 "ok": False, "status": "OUTSIDE_ALLOWED_ROOTS", "requested_workspace_path": raw_ws,

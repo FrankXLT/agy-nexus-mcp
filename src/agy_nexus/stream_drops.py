@@ -10,7 +10,6 @@ from __future__ import annotations
 
 import contextlib
 from datetime import date, datetime, timedelta
-import fcntl
 import json
 import os
 from pathlib import Path
@@ -18,6 +17,7 @@ import re
 import tempfile
 from typing import Any, Callable, Iterator
 
+from agy_nexus.file_lock import LOCK_EX, LOCK_UN, flock, safe_fchmod_600
 from agy_nexus.telemetry_scanner import DISPLAY_TZ, to_1h_slot
 
 CANCELED_CATEGORY = "canceled_interrupted"
@@ -73,14 +73,14 @@ def lock_file(lock_path: Path) -> Iterator[None]:
     fd = os.open(lock_path, os.O_CREAT | os.O_RDWR | getattr(os, "O_NOFOLLOW", 0), 0o600)
     with os.fdopen(fd, "a+", encoding="utf-8") as fh:
         try:
-            os.fchmod(fh.fileno(), 0o600)
+            safe_fchmod_600(fh.fileno())
         except OSError:
             pass
-        fcntl.flock(fh.fileno(), fcntl.LOCK_EX)
+        flock(fh.fileno(), LOCK_EX)
         try:
             yield
         finally:
-            fcntl.flock(fh.fileno(), fcntl.LOCK_UN)
+            flock(fh.fileno(), LOCK_UN)
 
 
 def write_mode_600(path: Path, text: str) -> None:
@@ -89,7 +89,7 @@ def write_mode_600(path: Path, text: str) -> None:
     fd, tmp_name = tempfile.mkstemp(prefix=f".{path.name}.", suffix=".tmp", dir=str(path.parent))
     tmp_path, closed = Path(tmp_name), False
     try:
-        os.fchmod(fd, 0o600)
+        safe_fchmod_600(fd)
         with os.fdopen(fd, "w", encoding="utf-8") as fh:
             closed = True
             fh.write(text)

@@ -7,6 +7,7 @@ from pathlib import Path
 from typing import Any
 import urllib.error, urllib.parse, urllib.request
 
+from agy_nexus.file_lock import safe_fchmod_600
 from agy_nexus.media_discovery import clean_truncated_backticks
 
 from .hygiene import resolve_source_repo_root
@@ -139,7 +140,7 @@ def _write_cache_atomic(cache_path: Path | None, payload: dict[str, Any]) -> Non
         cache_path.parent.mkdir(parents=True, exist_ok=True)
         fd, tmp_name = tempfile.mkstemp(prefix=".github_release_cache.", suffix=".tmp", dir=str(cache_path.parent))
         tmp_p = Path(tmp_name)
-        os.fchmod(fd, 0o600)
+        safe_fchmod_600(fd)
         with os.fdopen(fd, "w", encoding="utf-8") as fh:
             fh.write(json.dumps(payload, indent=2) + "\n")
             fh.flush()

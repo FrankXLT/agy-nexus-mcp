@@ -29,6 +29,7 @@ from agy_nexus.catalog_sync import (
     get_catalog_sync_status,
     is_safe_https_url,
     load_bundled_catalog_pair,
+    resolve_catalog_upstream_branch,
     validate_catalog_pair,
 )
 from agy_nexus.catalog_validator import (
@@ -271,12 +272,14 @@ def cmd_propose_local_pr(model_code: str, model_key: str, *, push: bool = False)
                     REPO_CATALOG_PATH.write_text(json.dumps(cat, indent=2) + "\n", encoding="utf-8")
                     REPO_LEDGER_PATH.write_text(json.dumps(led, indent=2) + "\n", encoding="utf-8")
                     cmd_render_docs(check_only=False)
-    branch_cmd = ["git", "checkout", "-B", "bot/catalog-sync"]
+    target_branch = resolve_catalog_upstream_branch(REPO_ROOT)
+    bot_branch = "bot/catalog-sync-develop" if target_branch == "develop" else "bot/catalog-sync"
+    branch_cmd = ["git", "checkout", "-B", bot_branch]
     if push:
         subprocess.run(branch_cmd, cwd=str(REPO_ROOT), check=True)
     else:
         print(f"[catalog-sync] Dry-run staged proposal for {code} (target={target_key or 'unassigned'}).")
-        print(f"[catalog-sync] Next step when ready: {' '.join(branch_cmd)} -> commit -> open PR to main")
+        print(f"[catalog-sync] Next step when ready: {' '.join(branch_cmd)} -> commit -> open PR to {target_branch}")
     return 0
 
 
@@ -327,7 +330,8 @@ def main() -> int:
     if args.json:
         print(json.dumps(st, indent=2))
     else:
-        print(f"[catalog-sync] status={st['status']} branch={st.get('upstream_branch', 'main')} effective=r{st['effective_revision']} upstream=r{st['upstream_revision']} update={st['update_available']}")
+        branch_name = st.get("upstream_branch") or resolve_catalog_upstream_branch(REPO_ROOT)
+        print(f"[catalog-sync] status={st['status']} branch={branch_name} effective=r{st['effective_revision']} upstream=r{st['upstream_revision']} update={st['update_available']}")
     return 0
 
 

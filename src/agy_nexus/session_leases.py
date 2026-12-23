@@ -4,7 +4,7 @@ from __future__ import annotations
 
 from contextlib import closing, contextmanager, suppress
 from datetime import datetime, timezone
-import errno, fcntl, hashlib, hmac, json, os, re, secrets, shutil, sqlite3, tempfile, time
+import errno, hashlib, hmac, json, os, re, secrets, shutil, sqlite3, tempfile, time
 from pathlib import Path
 from typing import Any, Iterator
 
@@ -13,6 +13,7 @@ from agy_nexus.dual_leases import (
     bind_discovery_lease_in_place, build_lease_record, check_lease_record_usable,
     is_discovery_lease, mutate_lease_record, resolve_standing_fallback, sanitize_lease_summary,
 )
+from agy_nexus.file_lock import LOCK_EX, LOCK_SH, LOCK_UN, flock, safe_fchmod_600
 from agy_nexus.handoff_queue_store import _parse_workspace_uris, _read_index_unlocked, _strip_ws_uri, canonicalize_handoff_id
 from agy_nexus.hygiene import scrub_nxl_text
 from agy_nexus.reply_guidance import build_error_guidance
@@ -58,7 +59,7 @@ def _write_mode_600(path: Path, text: str) -> None:
     fd, tmp_name = tempfile.mkstemp(prefix=f".{path.name}.", suffix=".tmp", dir=str(path.parent))
     tmp_path, closed = Path(tmp_name), False
     try:
-        os.fchmod(fd, 0o600)
+        safe_fchmod_600(fd)
         with os.fdopen(fd, "w", encoding="utf-8") as fh:
             closed = True; fh.write(text); fh.flush(); os.fsync(fh.fileno())
         os.replace(tmp_path, path)
@@ -118,13 +119,13 @@ def _locked_leases(bg_dir: Path | str | None = None, *, write: bool = True) -> I
         if exc.errno == errno.ELOOP: raise LeaseStoreError(f"Refusing to open symlinked lock file: {lock_path.name}") from exc
         raise
     with os.fdopen(fd, "a+", encoding="utf-8") as lf:
-        fcntl.flock(lf.fileno(), fcntl.LOCK_EX if write else fcntl.LOCK_SH)
+        flock(lf.fileno(), LOCK_EX if write else LOCK_SH)
         try:
             if leases_path.is_symlink(): raise LeaseStoreError(f"Refusing to access symlinked store file: {leases_path.name}")
             doc = _load_leases_doc(leases_path)
             yield doc, leases_path, state
             if write and state["save"]: _write_mode_600(leases_path, json.dumps(doc, indent=2, ensure_ascii=False) + "\n")
-        finally: fcntl.flock(lf.fileno(), fcntl.LOCK_UN)
+        finally: flock(lf.fileno(), LOCK_UN)
 
 def get_lease_defaults(bg_dir: Path | str | None = None) -> dict[str, int]:
     """Return persisted global lease defaults (`max_duration_hours`, `revisit_seconds`)."""

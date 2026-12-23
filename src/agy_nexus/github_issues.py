@@ -2,12 +2,13 @@
 """agy_nexus.github_issues — Version-Scoped Known Issues, Community Pulse & Visual Issue Relay."""
 from __future__ import annotations
 
-import base64, fcntl, hashlib, html, ipaddress, json, os, re, subprocess, tempfile, time
+import base64, hashlib, html, ipaddress, json, os, re, subprocess, tempfile, time
 import urllib.error, urllib.parse, urllib.request
 from pathlib import Path
 from typing import Any
 
 from . import __version__, release_poller
+from .file_lock import LOCK_EX, LOCK_SH, LOCK_UN, flock, safe_fchmod_600
 from .release_poller import GITHUB_OWNER_REPO, _NoRedirect, _sanitize_etag, _sanitize_release_url, sanitize_release_text
 
 __all__ = [
@@ -58,7 +59,7 @@ def _atomic_write_bytes(target: Path, data: bytes) -> None:
     fd, tmp_name = tempfile.mkstemp(prefix=f".{target.name}.", suffix=".tmp", dir=str(target.parent))
     tmp_p = Path(tmp_name)
     try:
-        os.fchmod(fd, 0o600)
+        safe_fchmod_600(fd)
         with os.fdopen(fd, "wb") as fh:
             fh.write(data)
             fh.flush()
@@ -76,9 +77,9 @@ def _cache_op(section: str, key: str, value: dict[str, Any] | None = None) -> di
         path.parent.mkdir(parents=True, exist_ok=True, mode=0o700)
         os.chmod(path.parent, 0o700)
         fd = os.open(path.with_suffix(path.suffix + ".lock"), os.O_CREAT | os.O_RDWR, 0o600)
-        os.fchmod(fd, 0o600)
+        safe_fchmod_600(fd)
         with os.fdopen(fd, "r+", encoding="utf-8") as lfh:
-            fcntl.flock(lfh.fileno(), fcntl.LOCK_EX if value is not None else fcntl.LOCK_SH)
+            flock(lfh.fileno(), LOCK_EX if value is not None else LOCK_SH)
             try:
                 raw = path.read_text(encoding="utf-8") if (path.is_file() and not path.is_symlink() and path.stat().st_size <= _MAX_CACHE_BYTES) else "{}"
                 root = json.loads(raw)
@@ -93,7 +94,7 @@ def _cache_op(section: str, key: str, value: dict[str, Any] | None = None) -> di
                 _atomic_write_bytes(path, (json.dumps(root, indent=2) + "\n").encode("utf-8"))
                 return value
             finally:
-                fcntl.flock(lfh.fileno(), fcntl.LOCK_UN)
+                flock(lfh.fileno(), LOCK_UN)
     except Exception:
         return {}
 

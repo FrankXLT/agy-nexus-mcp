@@ -16,6 +16,7 @@ import urllib.parse
 from agy_nexus import __version__
 import agy_nexus.config as cfg
 from agy_nexus.config import SESSION_STATE
+from agy_nexus.handoff_queue_store import _strip_ws_uri
 from agy_nexus.media import MEDIA_TTL_SECONDS, _resolve_scope_base_dir, discover_visual_buckets, get_overwatch_base_url
 from agy_nexus.media_discovery import read_image_dimensions_fast
 from agy_nexus.recovery_auth import derive_media_hmac_key
@@ -113,10 +114,7 @@ def verify_and_resolve_gallery(req_path: str) -> tuple[str, int, str]:
 
 def _normalize_ws_path(raw_ws: str) -> str:
     """Strip file:// URI prefix, URL-decode, and trim trailing slashes."""
-    s = (raw_ws or "").strip()
-    if s.startswith("file://"):
-        s = urllib.parse.unquote(s[7:])
-    return s.rstrip("/")
+    return _strip_ws_uri(raw_ws)
 
 
 def _resolve_session_meta_readonly(conv_id: str) -> tuple[str, str, str]:

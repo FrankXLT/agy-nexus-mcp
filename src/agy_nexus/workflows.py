@@ -19,6 +19,7 @@ from typing import Any
 
 from agy_nexus import session_leases
 from agy_nexus.config import get_workspace_pillar_roots
+from agy_nexus.handoff_queue_store import _strip_ws_uri
 from agy_nexus.hygiene import scrub_nxl_text
 from agy_nexus.lease_policy import canonical_project_matches
 
@@ -76,13 +77,13 @@ def _load_notebook_session_meta(
             first_u = ""
             try:
                 uris = json.loads(str(row[4] or "[]"))
-                if uris and isinstance(uris, list):
-                    first_u = re.sub(r"^file://", "", str(uris[0])).rstrip("/")
+                if uris and isinstance(uris, list) and uris[0]:
+                    first_u = _strip_ws_uri(str(uris[0]))
             except Exception:
                 pass
             if not pid and first_u:
                 for map_pid, map_info in projects_map.items():
-                    ws_list = [re.sub(r"^file://", "", str(p)).rstrip("/") for p in (map_info.get("workspace_paths") or []) if p]
+                    ws_list = [stripped for p in (map_info.get("workspace_paths") or []) if p and (stripped := _strip_ws_uri(str(p)))]
                     if any(first_u == wp or first_u.startswith(wp.rstrip("/") + "/") for wp in ws_list):
                         pid = map_pid
                         break

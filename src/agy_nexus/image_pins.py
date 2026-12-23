@@ -7,11 +7,12 @@ from __future__ import annotations
 
 from contextlib import contextmanager, suppress
 from datetime import datetime, timezone
-import errno, fcntl, json, math, os, re, secrets, shutil, tempfile, threading, time
+import errno, json, math, os, re, secrets, shutil, tempfile, threading, time
 from pathlib import Path
 from typing import Any, Iterator
 
 import agy_nexus.config as cfg
+from agy_nexus.file_lock import LOCK_EX, LOCK_SH, LOCK_UN, flock, safe_fchmod_600
 from agy_nexus.hygiene import is_sensitive_filename, scrub_nxl_tokens
 from agy_nexus.uploads import validate_conv_id
 
@@ -118,7 +119,7 @@ def _write_mode_600(path: Path, text: str) -> None:
     fd, tmp_name = tempfile.mkstemp(prefix=f".{path.name}.", suffix=".tmp", dir=str(path.parent))
     tmp_path, closed = Path(tmp_name), False
     try:
-        os.fchmod(fd, 0o600)
+        safe_fchmod_600(fd)
         with os.fdopen(fd, "w", encoding="utf-8") as fh:
             closed = True; fh.write(text); fh.flush(); os.fsync(fh.fileno())
         os.replace(tmp_path, path)
@@ -186,7 +187,7 @@ def _locked_pins_doc(
             if exc.errno == errno.ELOOP: raise ImagePinStoreError(f"Refusing to open symlinked lock file: {lock_path.name}") from exc
             raise
         with os.fdopen(fd, "a+", encoding="utf-8") as lf:
-            fcntl.flock(lf.fileno(), fcntl.LOCK_EX if write else fcntl.LOCK_SH)
+            flock(lf.fileno(), LOCK_EX if write else LOCK_SH)
             try:
                 _reject_symlink(pins_path)
                 doc = _load_pins_doc(pins_path)
@@ -195,7 +196,7 @@ def _locked_pins_doc(
                     clean_doc = scrub_nxl_tokens(doc)
                     _write_mode_600(pins_path, json.dumps(clean_doc, indent=2, ensure_ascii=False) + "\n")
                     state["notes_written"] = _sync_notes_markdown(clean_cid, clean_doc, notes_path)
-            finally: fcntl.flock(lf.fileno(), fcntl.LOCK_UN)
+            finally: flock(lf.fileno(), LOCK_UN)
 
 def _compact_pin(pin: dict[str, Any]) -> dict[str, Any]:
     """Build compact wire-safe representation for one pin, omitting empty `note`."""

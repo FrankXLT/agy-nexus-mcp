@@ -9,7 +9,7 @@ import posixpath
 from typing import Any
 
 import agy_nexus.config as cfg
-from agy_nexus.handoff_queue_store import slugify_token
+from agy_nexus.handoff_queue_store import _strip_ws_uri, slugify_token
 import agy_nexus.project_groups as project_groups
 from agy_nexus.reply_guidance import build_mode_guidance
 
@@ -27,8 +27,9 @@ def _normalize_posix_path(path_str: str) -> str:
     cleaned = (path_str or "").strip()
     if not cleaned:
         return ""
-    if cleaned.startswith("file://"):
-        cleaned = cleaned[7:]
+    cleaned = _strip_ws_uri(cleaned)
+    if not cleaned:
+        return ""
     if cleaned.startswith("~"):
         cleaned = os.path.expanduser(cleaned)
     cleaned = cleaned.replace("\\", "/")
@@ -79,7 +80,7 @@ def _extract_raw_paths(data: dict[str, Any]) -> list[str]:
         git_folder = res.get("gitFolder") or {}
         uri = (git_folder.get("folderUri") if isinstance(git_folder, dict) else "") or res.get("folderUri") or ""
         if uri:
-            cleaned = str(uri).replace("file://", "").rstrip("/")
+            cleaned = _strip_ws_uri(str(uri))
             if cleaned:
                 paths.append(cleaned)
     return paths
@@ -191,7 +192,7 @@ def _expand_identifier_path(identifier: str) -> str:
     raw = (identifier or "").strip()
     if not raw:
         return ""
-    if raw.startswith("file://") or raw.startswith("~/") or raw.startswith("/"):
+    if raw.lower().startswith("file://") or raw.startswith("~/") or raw.startswith("/"):
         return _normalize_posix_path(raw)
     head, _, rest = raw.partition("/")
     attr_name = _PILLAR_ATTR_MAP.get(head.lower())

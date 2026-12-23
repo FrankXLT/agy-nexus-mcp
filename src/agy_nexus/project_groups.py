@@ -4,7 +4,6 @@ from __future__ import annotations
 
 from contextlib import contextmanager
 import errno
-import fcntl
 import json
 import os
 from pathlib import Path
@@ -13,7 +12,8 @@ import time
 from typing import Any, Iterator
 
 import agy_nexus.config as cfg
-from agy_nexus.handoff_queue_store import _write_mode_600, slugify_token
+from agy_nexus.file_lock import LOCK_EX, LOCK_SH, LOCK_UN, flock
+from agy_nexus.handoff_queue_store import _strip_ws_uri, _write_mode_600, slugify_token
 
 _INITIAL_CFG_DATA_DIR = Path(cfg.AGY_DATA_DIR).expanduser().resolve()
 RESERVED_GROUP_TAGS: frozenset[str] = frozenset({"all", "group", "directed", "gemini"})
@@ -104,13 +104,13 @@ def _flock_guard(lock_path: Path, *, exclusive: bool) -> Iterator[None]:
         yield
         return
     try:
-        fcntl.flock(fd, fcntl.LOCK_EX if exclusive else fcntl.LOCK_SH)
-        yield
-    finally:
+        flock(fd, LOCK_EX if exclusive else LOCK_SH)
         try:
-            fcntl.flock(fd, fcntl.LOCK_UN)
+            yield
         finally:
-            os.close(fd)
+            flock(fd, LOCK_UN)
+    finally:
+        os.close(fd)
 
 def _normalize_doc(raw: Any, *, strict: bool = False) -> dict[str, Any]:
     if not isinstance(raw, dict):
@@ -183,7 +183,7 @@ def _extract_manifest_meta(config_dir: Path | str | None, discovered_pids: set[s
             if isinstance(res, dict):
                 gf = res.get("gitFolder") or {}
                 uri = (gf.get("folderUri") if isinstance(gf, dict) else "") or res.get("folderUri") or ""
-                base = Path(str(uri).replace("file://", "").rstrip("/")).name if uri else ""
+                base = Path(cu).name if (cu := _strip_ws_uri(str(uri))) else ""
                 if base and base not in basenames:
                     basenames.append(base)
         meta[pid] = {"name": str(data.get("name") or "").strip(), "basenames": basenames}

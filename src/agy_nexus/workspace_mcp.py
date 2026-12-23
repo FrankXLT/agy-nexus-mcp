@@ -11,6 +11,7 @@ from pathlib import Path
 import sqlite3
 from typing import Any
 from agy_nexus import config as cfg
+from agy_nexus.handoff_queue_store import _strip_ws_uri
 
 PROJECT_CACHE_PREFIX = "project-mcps_"
 _WORKSPACE_CONFIG_RELS = (".mcp.json", ".agents/mcp_config.json", ".gemini/mcp_config.json")
@@ -111,12 +112,11 @@ def resolve_runtime_paths(
 
 def _strip_uri_to_path(raw: str) -> Path | None:
     """Normalize a file:// URI or filesystem path into a resolved directory Path if it exists."""
-    text = (raw or "").strip()
-    text = text[7:] if text.startswith("file://") else text
+    text = _strip_ws_uri(raw)
     if not text:
         return None
     try:
-        p = Path(text.rstrip("/") or "/").expanduser().resolve(strict=True)
+        p = Path(text).expanduser().resolve(strict=True)
         return p if p.is_dir() else None
     except (OSError, ValueError):
         return None

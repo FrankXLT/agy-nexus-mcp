@@ -2,12 +2,12 @@
 """agy_nexus.relay_symbol_check — Safe Repo Root Resolution & AST Symbol Reference Freshness."""
 from __future__ import annotations
 
-import re
 from pathlib import Path
 from typing import Any
 
 import agy_nexus.ast_slicer as ast_slicer
 import agy_nexus.config as cfg
+from agy_nexus.handoff_queue_store import _strip_ws_uri
 import agy_nexus.lane_guard as lane_guard
 
 
@@ -32,7 +32,7 @@ def resolve_repo_root(
 ) -> Path | None:
     """Resolve repo root safely from repo_commit (<slug>@<sha>) or explicit workspace via registry/pillar roots."""
     repo_slug = repo_commit.split("@", 1)[0].strip() if "@" in (repo_commit or "") else ""
-    ws_raw = re.sub(r"^file://", "", (workspace or "").strip())
+    ws_raw = _strip_ws_uri(workspace)
     key = (repo_slug.lower(), ws_raw)
     if cache is not None and key in cache:
         return cache[key]

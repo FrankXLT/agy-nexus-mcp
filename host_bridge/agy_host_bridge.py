@@ -4,6 +4,7 @@ agy_host_bridge.py — Authenticated Host Companion Daemon & Unified /agentapi H
 """
 from __future__ import annotations
 
+import errno
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 import json
 import os
@@ -14,6 +15,13 @@ import sys
 import threading
 import time
 import uuid
+
+try:
+    import fcntl as _fcntl
+    _msvcrt = None
+except ImportError:
+    _fcntl = None  # type: ignore[assignment]
+    import msvcrt as _msvcrt
 
 try:
     from host_bridge.bridge_security import (
@@ -380,21 +388,47 @@ def handle_agentapi_request(payload: dict) -> dict:
     return _log_err({"ok": False, "error": f"Unknown action: {action}"})
 
 
+def _lock_ex(fh, *, unlock: bool = False) -> None:
+    """Acquire or release an exclusive lock on fh across POSIX and Windows."""
+    if _fcntl is not None:
+        _fcntl.flock(fh.fileno(), _fcntl.LOCK_UN if unlock else _fcntl.LOCK_EX)
+        return
+    pos = fh.tell()
+    try:
+        fh.seek(0)
+        mode = _msvcrt.LK_UNLCK if unlock else _msvcrt.LK_NBLCK  # type: ignore[union-attr]
+        for attempt in range(1 if unlock else 50):
+            try:
+                _msvcrt.locking(fh.fileno(), mode, 1)  # type: ignore[union-attr]
+                return
+            except OSError as exc:
+                if unlock or attempt == 49 or exc.errno not in (errno.EACCES, errno.EAGAIN, errno.EDEADLK):
+                    raise
+                time.sleep(0.01)
+    finally:
+        fh.seek(pos)
+
+
 def _record_launcher_error(action: str, detail: str, status_code: int | str = "") -> None:
     try:
-        import fcntl as _fcntl
-        import time as _t
         low = f"{status_code} {detail}".lower()
         cat = "timeout_stream_drop" if any(k in low for k in ("timeout", "timed out", "eof", "reset", "killed")) else "auth_budget_offline"
         bg = AGY_DATA_DIR / "sidecar_data" / "ag-bridge-bg"
         bg.mkdir(parents=True, exist_ok=True)
         log_f = bg / "error_events.jsonl"
-        ev = json.dumps({"ts": round(_t.time(), 3), "source": "agy_launcher", "category": cat, "model_key": "", "status_code": str(status_code), "detail": f"{action}: {detail}"[:240]}, separators=(",", ":"))
+        ev = json.dumps({"ts": round(time.time(), 3), "source": "agy_launcher", "category": cat, "model_key": "", "status_code": str(status_code), "detail": f"{action}: {detail}"[:240]}, separators=(",", ":"))
         with open(bg / "error_events.lock", "a+", encoding="utf-8") as lf:
-            _fcntl.flock(lf.fileno(), _fcntl.LOCK_EX)
-            with open(log_f, "a", encoding="utf-8") as out:
-                out.write(ev + "\n")
-            os.chmod(log_f, 0o600)
+            _lock_ex(lf)
+            try:
+                with open(log_f, "a", encoding="utf-8") as out:
+                    out.write(ev + "\n")
+                try:
+                    os.chmod(log_f, 0o600)
+                except OSError:
+                    if _fcntl is not None:
+                        raise
+            finally:
+                _lock_ex(lf, unlock=True)
     except Exception:
         pass
 

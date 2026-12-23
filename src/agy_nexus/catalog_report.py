@@ -260,3 +260,46 @@ def render_pricing_history_markdown(catalog_obj: dict[str, Any], ledger_obj: dic
             )
     lines.append("")
     return "\n".join(lines)
+
+
+_RATE_DIFF_KEYS = ("input_micros", "output_micros", "cache_read_micros")
+
+
+def pick_diff_epochs(
+    old_eps: list[dict[str, Any]],
+    new_eps: list[dict[str, Any]],
+    ref_date: str,
+) -> tuple[dict[str, Any], dict[str, Any]]:
+    """Select active rate epochs as of ref_date, falling back to first differing epoch pair."""
+    def _norm_day(v: Any) -> str:
+        return str(v or "")[:10]
+
+    def _eff_from(ep: dict[str, Any]) -> str:
+        return _norm_day(ep.get("effective_from")) or "0000-01-01"
+
+    def _at_exact(eps: list[dict[str, Any]], day: str) -> dict[str, Any]:
+        for ep in eps:
+            et = _norm_day(ep.get("effective_to"))
+            if _eff_from(ep) <= day and (not et or day <= et):
+                return ep
+        return {}
+
+    def _at(eps: list[dict[str, Any]], day: str) -> dict[str, Any]:
+        hit = _at_exact(eps, day)
+        if hit:
+            return hit
+        future = [ep for ep in eps if _eff_from(ep) > day]
+        return future[0] if future else (eps[-1] if eps else {})
+
+    ref_day = _norm_day(ref_date)
+    old_sorted = sorted(old_eps, key=_eff_from)
+    new_sorted = sorted(new_eps, key=_eff_from)
+    o_cur, n_cur = _at(old_sorted, ref_day), _at(new_sorted, ref_day)
+    if all(o_cur.get(k) == n_cur.get(k) for k in _RATE_DIFF_KEYS):
+        dates = sorted({ef for ep in old_sorted + new_sorted if (ef := _norm_day(ep.get("effective_from")))})
+        for d in dates:
+            oe, ne = _at_exact(old_sorted, d), _at_exact(new_sorted, d)
+            if any(oe.get(k) != ne.get(k) for k in _RATE_DIFF_KEYS):
+                return oe, ne
+    return o_cur, n_cur
+

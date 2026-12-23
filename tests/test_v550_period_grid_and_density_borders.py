@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""tests/test_v550_period_grid_and_density_borders.py -- Release 5.5.1 Regression Suite."""
+"""tests/test_v550_period_grid_and_density_borders.py -- Release 5.5.2 Regression Suite."""
 from __future__ import annotations
 
 import json
@@ -446,7 +446,7 @@ def test_v550_roadmap_6x_docs_and_hygiene_budgets() -> None:
     roadmap = (REPO_ROOT / "docs" / "ROADMAP.md").read_text(encoding="utf-8")
     shipped_idx, planned_idx = roadmap.index("## [Shipped]"), roadmap.index("## [Planned]")
     shipped_sec, planned_sec = roadmap[shipped_idx:planned_idx], roadmap[planned_idx:]
-    assert "### NEXUS-5.5.1" in shipped_sec
+    assert "### NEXUS-5.5.2" in shipped_sec
     for heading in ("### NEXUS-6.0.0", "### NEXUS-6.1.0", "### NEXUS-6.2.0"):
         assert heading in planned_sec
     for phrase in ("Tier 1", "Tier 2", "Tier 3", "Agent Self-Rework", "Agent Code Survival", "Multi-Host LAN", "CI polling backoff", "XML chip"):

@@ -12,6 +12,7 @@ import subprocess
 import threading
 from typing import Any
 import urllib.error
+import urllib.parse
 import urllib.request
 import uuid
 
@@ -135,9 +136,11 @@ def list_antigravity_projects(projects_dir: Path) -> list[dict[str, Any]]:
                 uri = (res.get("gitFolder") or {}).get("folderUri") or res.get("folderUri") or ""
                 if uri:
                     uris.append(str(uri))
-                    paths.append(str(uri).replace("file://", "").rstrip("/"))
+                    clean_uri = _strip_ws_uri(str(uri))
+                    if clean_uri:
+                        paths.append(clean_uri)
             for legacy_p in data.get("paths") or []:
-                clean_lp = str(legacy_p).replace("file://", "").rstrip("/")
+                clean_lp = _strip_ws_uri(str(legacy_p))
                 if clean_lp and clean_lp not in paths:
                     paths.append(clean_lp)
             projects.append({"project_id": pid, "name": name, "workspace_uris": uris, "workspace_paths": paths})
@@ -146,9 +149,45 @@ def list_antigravity_projects(projects_dir: Path) -> list[dict[str, Any]]:
     return projects
 
 
+def _strip_ws_uri(workspace_path: str) -> str:
+    """Normalize a workspace path or file:// URI, rejecting remote hosts, UNC paths, and control bytes."""
+    raw = (workspace_path or "").strip()
+    if not raw:
+        return ""
+    if raw.lower().startswith("file://"):
+        rest = raw[7:]
+        parts = re.split(r"([/?#\\])", rest, maxsplit=1)
+        authority, delim, tail = parts[0], parts[1] if len(parts) > 1 else "", "".join(parts[1:])
+        if (authority and authority.lower() != "localhost") or (delim and delim != "/") or (authority.lower() == "localhost" and not delim):
+            return ""
+        raw = urllib.parse.unquote(tail if authority else rest)
+        if not raw.strip() or (raw != "/" and not raw.lstrip("/").strip()):
+            return ""
+    elif re.match(r"^file:[/\\]", raw, re.IGNORECASE):
+        return ""
+    elif re.match(r"^/[A-Za-z]%3[Aa](?:[/\\]|$)", raw):
+        raw = urllib.parse.unquote(raw)
+    if any(ord(ch) < 32 or ord(ch) == 127 for ch in raw):
+        return ""
+    raw = raw.replace("\\", "/")
+    if raw.startswith("//"):
+        return ""
+    if re.match(r"^/[A-Za-z]:(?:/|$)", raw):
+        raw = raw[1:]
+    if re.match(r"^[A-Za-z]:(?:/|$)", raw):
+        raw = raw[0].upper() + raw[1:]
+    if re.match(r"^[A-Za-z]:$", raw):
+        return ""
+    if raw == "/":
+        return raw
+    if re.match(r"^[A-Za-z]:/+$", raw):
+        return raw[:3]
+    return raw.rstrip("/")
+
+
 def normalize_host_workspace_path(raw_path: str, workspace_root: Path, gitlab_root: Path) -> Path | None:
     """Normalize shorthand ('projects/foo', '~/projects/foo', '/home/u/projects/foo') while leaving $HOME and / untouched."""
-    cleaned = re.sub(r"^file://", "", (raw_path or "").strip()).rstrip("/")
+    cleaned = _strip_ws_uri(raw_path or "")
     if not cleaned:
         return None
     if any(pt in (".", "..") for pt in cleaned.split("/")):

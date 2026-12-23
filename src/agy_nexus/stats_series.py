@@ -11,6 +11,7 @@ from typing import Any
 
 from agy_nexus.git_remote import count_project_captures_fast, read_project_git_remote, read_relay_cockpit_signals
 from agy_nexus.git_topology import compute_registered_git_rollup, discover_registered_repos, merge_git_summaries, summarize_project_git_cached
+from agy_nexus.handoff_queue_store import _strip_ws_uri
 from agy_nexus.media_discovery import clean_truncated_backticks, format_relative_age, parse_iso_epoch
 from agy_nexus.model_pricing import classify_model_key, get_canonical_model_keys, load_model_catalog
 from agy_nexus.role_aliases import SUBAGENT_TOP_CAP, resolve_canonical_role, rollup_slot_map_by_canonical_role
@@ -32,7 +33,7 @@ def load_projects_meta(agy_config_dir: Path) -> dict[str, dict[str, Any]]:
         try:
             data = json.loads(pfile.read_text(encoding="utf-8"))
             pid, name = str(data.get("id") or pfile.stem), str(data.get("name") or pfile.stem)
-            paths = [str(uri).replace("file://", "").rstrip("/") for res in (data.get("projectResources") or {}).get("resources") or [] if (uri := (res.get("gitFolder") or {}).get("folderUri") or res.get("folderUri") or "")]
+            paths = [cu for res in (data.get("projectResources") or {}).get("resources") or [] if (uri := (res.get("gitFolder") or {}).get("folderUri") or res.get("folderUri") or "") and (cu := _strip_ws_uri(str(uri)))]
             proj_map[pid] = {"project_id": pid, "name": name, "workspace_paths": paths}
         except Exception:
             continue

@@ -23,6 +23,7 @@ import uuid
 
 from agy_nexus import cloud_http, config as cfg, gemini_budget as gb, gemini_key, gemini_spend_latch as gsl, git_bounds, launcher_capability as lc
 from agy_nexus.error_telemetry import classify_error_category, record_error_event
+from agy_nexus.file_lock import safe_fchmod
 from agy_nexus.handoff_queue_store import extract_worktree_repo_segment
 from agy_nexus.hygiene import is_sensitive_filename, scrub_nxl_tokens
 
@@ -246,7 +247,7 @@ def _atomic_write_file(fpath: Path, text: str, mode: int, *, dir_mode: int | Non
     fd, tmp = tempfile.mkstemp(prefix=f".{fpath.name}.", suffix=".tmp", dir=str(fpath.parent))
     closed = False
     try:
-        os.fchmod(fd, mode)
+        safe_fchmod(fd, mode)
         with os.fdopen(fd, "w", encoding="utf-8") as fh:
             closed = True
             fh.write(text)

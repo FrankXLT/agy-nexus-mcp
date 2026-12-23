@@ -3,11 +3,8 @@
 from __future__ import annotations
 
 from datetime import datetime, timezone
-import hashlib
-import json
+import hashlib, json, re, time
 from pathlib import Path
-import re
-import time
 from typing import Any
 
 import agy_nexus.config as cfg
@@ -15,6 +12,7 @@ from agy_nexus.bg_api_runner import MAX_TARGET_FILES, _validate_target_path, dis
 from agy_nexus.config import AGY_CONFIG_DIR, AGY_DATA_DIR, AGY_GITLAB_DIR, HANDOFF_ANNOTATIONS, SESSION_STATE, mcp, pin_session_context
 from agy_nexus.dual_leases import _extract_session_ids
 from agy_nexus.handoff_queue import canonicalize_handoff_id, mark_ticket_status, record_handoff_ticket, resolve_staged_ticket_for_resume
+from agy_nexus.handoff_queue_store import _strip_ws_uri
 from agy_nexus.handoff_templates import build_execution_lifecycle_footer, build_existing_session_lifecycle_text, is_prototype_dispatch, resolve_effective_execution_mode, resolve_execution_mode_with_reason, resolve_partner_mode
 from agy_nexus.hygiene import ENFORCE_MODULAR_HYGIENE, MODULAR_HYGIENE_MARKDOWN_BLOCK, is_sensitive_filename, scrub_nxl_text, scrub_nxl_tokens
 from agy_nexus.inventory import _resolve_skill_directives, build_interjection_directive, evaluate_session_customization_scope  # noqa: F401
@@ -359,8 +357,9 @@ def _extract_api_target_files(body_clean: str, ws_path: str, explicit_targets: A
     return out
 
 def _ws_matches_lease_ws(target_ws: str, lease_ws: str) -> bool:
-    if not target_ws or not lease_ws: return False
-    try: return (t := Path(re.sub(r"^file://", "", target_ws)).expanduser().resolve()) == (l := Path(re.sub(r"^file://", "", lease_ws)).expanduser().resolve()) or t.is_relative_to(l)
+    tc, lc = _strip_ws_uri(target_ws), _strip_ws_uri(lease_ws)
+    if not tc or not lc: return False
+    try: return (t := Path(tc).expanduser().resolve()) == (l := Path(lc).expanduser().resolve()) or t.is_relative_to(l)
     except OSError: return False
 
 def _check_handoff_scope_and_lane(state_snap: tuple[str, str, list[str], str], caller_project: str, eff_pid: str, eff_pname: str, repo_slug: str, lease_pid: str, lease_pname: str, resume_headless: bool, allow_chained_publish: bool, use_api_run: bool, target_ws: str, err_msg: str, lease_ws: str = "") -> tuple[dict[str, Any] | None, bool, str]:

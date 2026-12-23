@@ -3,7 +3,6 @@
 from __future__ import annotations
 
 from datetime import date, timedelta
-import fcntl
 import json
 import os
 import tempfile
@@ -11,6 +10,7 @@ import threading
 from pathlib import Path
 from typing import Any
 
+from agy_nexus.file_lock import LOCK_EX, LOCK_UN, flock, safe_fchmod_600
 from agy_nexus.model_drift import (
     filter_drift_findings as filter_drift_findings,
     is_lagging_carbon_public_rate as is_lagging_carbon_public_rate,
@@ -49,7 +49,7 @@ def _atomic_write_json_600(target: Path, payload: dict[str, Any]) -> None:
     target.parent.mkdir(parents=True, exist_ok=True)
     fd, tmp_name = tempfile.mkstemp(prefix=f".{target.name}.", dir=str(target.parent))
     try:
-        os.fchmod(fd, 0o600)
+        safe_fchmod_600(fd)
         with os.fdopen(fd, "w", encoding="utf-8") as fh:
             fd = -1
             json.dump(payload, fh, separators=(",", ":"), ensure_ascii=False)
@@ -192,9 +192,9 @@ def merge_and_persist_cost_ledger(
     bg_dir.mkdir(parents=True, exist_ok=True)
     lock_path = bg_dir / ".cost_ledger.lock"
     with _LEDGER_LOCK, open(lock_path, "a+", encoding="utf-8") as lf:
-        fcntl.flock(lf.fileno(), fcntl.LOCK_EX)
+        flock(lf, LOCK_EX)
         try:
-            os.fchmod(lf.fileno(), 0o600)
+            safe_fchmod_600(lf.fileno())
         except OSError:
             pass
         try:
@@ -238,7 +238,7 @@ def merge_and_persist_cost_ledger(
                 _atomic_write_json_600(bg_dir / "cost_ledger.json", ledger)
             return ledger
         finally:
-            fcntl.flock(lf.fileno(), fcntl.LOCK_UN)
+            flock(lf, LOCK_UN)
 
 
 def _resolve_archived_project_meta(entry: dict[str, Any], projects_map: dict[str, dict[str, Any]] | None) -> tuple[str, str, str]:

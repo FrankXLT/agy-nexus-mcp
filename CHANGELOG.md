@@ -4,6 +4,17 @@ All notable changes to **AGY-Nexus MCP** (`agy-nexus-mcp`) are documented in thi
 
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [5.5.2] — 2026-12-23
+
+Thanks to `@PersimmonYY` for Issue `#30` & PR `#31`.
+
+### Added
+- **Cross-Platform Stdlib File Locking (`src/agy_nexus/file_lock.py`)**: Added stdlib-only file locking (`msvcrt.locking` on Windows, `fcntl.flock` on POSIX, plus `safe_fchmod*` guards) across all atomic JSON stores, `host_bridge`, and scripts.
+
+### Fixed
+- **Native Windows 11 `file://` URIs & `tzdata` Dependency (`pyproject.toml`, `requirements.txt`, `host_bridge`)**: Fixed native Windows 11 `file://` drive-letter & UTF-8 decoding with UNC/SMB SSRF and control-byte rejection across all call sites + `host_bridge`, and added `tzdata>=2024.1; sys_platform == 'win32'`.
+- **Price Book Sync Active-Date Epochs & `develop` Bot Target (`catalog_report.py`, `catalog_sync.py`, `scripts/catalog_sync.py`, `.github/workflows/catalog-sync.yml`)**: Fixed Price Book sync active-date epoch comparison (`pick_diff_epochs` / `compute_catalog_diff`) and defaulted `.github/workflows/catalog-sync.yml` / `scripts/catalog_sync.py` to `develop` with clean `git checkout -B "$BOT_BRANCH" HEAD` reset.
+
 ## [5.5.1] — 2026-12-22
 
 ### Fixed

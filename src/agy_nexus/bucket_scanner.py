@@ -6,9 +6,9 @@ from pathlib import Path
 import re
 import time
 from typing import Any
-import urllib.parse
 
 import agy_nexus.config as cfg
+from agy_nexus.handoff_queue_store import _strip_ws_uri
 from agy_nexus.hygiene import is_sensitive_filename
 from agy_nexus.media import ALLOWED_MEDIA_EXTENSIONS, is_allowed_workspace_dir, sign_media_url
 from agy_nexus.upload_targets import canonicalize_project_slug
@@ -83,9 +83,11 @@ def _rewrite_md_media_targets(md_content: str, scope_roots: list[tuple[Path, str
         if clean.startswith(("/web/media/", "http://", "https://", "data:", "#")):
             return target_path_str
 
-        fs_raw = urllib.parse.unquote(re.sub(r"^file://(?:localhost)?", "", clean, flags=re.IGNORECASE))
+        fs_raw = _strip_ws_uri(clean)
+        if not fs_raw:
+            return target_path_str
         target_path = Path(fs_raw)
-        if not fs_raw or ".." in target_path.parts or is_sensitive_filename(target_path.name):
+        if ".." in target_path.parts or is_sensitive_filename(target_path.name):
             return target_path_str
 
         if target_path.is_absolute():
